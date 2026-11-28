@@ -75,7 +75,7 @@ export class FinancialIndicatorStore {
     if (!isFinancial(config.spec)) return null;
     const metric = config.spec.kind;
     const currencies = new Set(this.page?.series.find((series) => series.metric === metric)?.points.flatMap((p) => (p.currency ? [p.currency] : [])));
-    const currency = currencies.size === 1 ? [...currencies][0] ?? null : "원문 통화";
+    const currency = currencies.size === 1 ? [...currencies][0] ?? null : currencies.size === 0 ? "KRW" : "원문 통화";
     return axisPriceFormat(financialAxisUnit(metric, currency), 0.01, geometry);
   }
 

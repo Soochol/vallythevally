@@ -13,7 +13,7 @@ import {
   type UTCTimestamp,
 } from "lightweight-charts";
 import { AxisLabelCache } from "./axisLabelCache";
-import { AXIS_WIDTH, axisPriceFormat, invalidateAxisMeasureCache, priceAxisWidth, type AxisGeometry } from "./axisFormat";
+import { AXIS_WIDTH, axisPriceFormat, invalidateAxisMeasureCache, priceAxisWidth, snapAxisWidth, type AxisGeometry } from "./axisFormat";
 import type { LastPriceHost } from "./lastPriceTag";
 import { fetchBarsPage, fetchJumpPage } from "../api/bars";
 import type { Bar } from "../api/generated/Bar";
@@ -264,6 +264,7 @@ export class ChartController {
   private readonly onNarrowChange = (): void => {
     this.narrow = this.narrowMedia.matches;
     this.paneLayoutDirty = true;
+    this.resetAxisFloors();
     this.applyAxisWidth();
     this.scheduleFrame();
   };
@@ -434,7 +435,7 @@ export class ChartController {
         invalidateAxisMeasureCache();
         this.indicatorLegend.invalidatePanelLayout();
         this.paneLayoutDirty = true;
-        this.lastAxisCeil = null;
+        this.resetAxisFloors();
         this.chart.applyOptions({ layout: { fontFamily: this.tokens.fontFamily } });
       }
     });
@@ -455,6 +456,7 @@ export class ChartController {
     if (prev?.settings.style !== next.settings.style) this.recreateMain(isIndex);
     const scale = shownScale(next.settings);
     if (!prev || shownScale(prev.settings) !== scale) {
+      if (prev) this.resetAxisFloors();
       this.chart.priceScale("right").applyOptions({ mode: PRICE_MODE[scale] });
       this.el.dataset.priceScale = scale;
       if (prev && scale === "percent") this.indicators.refreshPriceOverlays();
@@ -488,6 +490,7 @@ export class ChartController {
         } else {
           this.jumpInterval = null;
         }
+        if (prev && prev.symbol !== next.symbol) this.resetAxisFloors();
         if (prev && isIndexCode(prev.symbol) !== isIndex) {
           this.main.api.applyOptions({ priceFormat: priceFormat(isIndex, this.priceAxisGeometry()) });
           this.indicators.refreshPriceFormat();
@@ -520,6 +523,7 @@ export class ChartController {
     }
     if (configsChanged) {
       this.paneLayoutDirty = true;
+      this.resetAxisFloors();
       const configs = chartIndicators(next.settings, next.period, !isIndex);
       const panels = chartPanels(next.settings, next.period, !isIndex);
       this.withDataGuard(() => {
@@ -666,7 +670,7 @@ export class ChartController {
     this.tokens = tokens;
     invalidateAxisMeasureCache();
     this.indicatorLegend.invalidatePanelLayout();
-    this.lastAxisCeil = null;
+    this.resetAxisFloors();
     this.paneLayoutDirty = true;
     this.chart.applyOptions(this.chartOptions(false));
     applyMainColors(this.main, tokens);
@@ -931,7 +935,7 @@ export class ChartController {
   private priceAxisGeometry(percent = false): AxisGeometry {
     return {
       fontSize: () => this.chart.options().layout.fontSize,
-      width: () => this.axisBudgetWidth(),
+      width: () => this.rightAxisWidth(),
       formatted: () => this.axisLabels.record(this.main.api.getPane()),
       failed: (error) => this.axisLabels.failed(this.main.api.getPane(), error),
       toCoordinate: (value) => {
@@ -943,14 +947,28 @@ export class ChartController {
     };
   }
 
-  private axisStep: number = AXIS_WIDTH;
+  private rightAxisFloor = 0;
+  private leftAxisFloor = 0;
+  private axisFloorsDirty = false;
 
-  private axisWidth(): number {
-    return this.narrow ? 52 : this.axisStep;
+  private baseAxisWidth(): number {
+    return this.narrow ? 52 : AXIS_WIDTH;
   }
 
-  private axisBudgetWidth(): number {
-    return this.narrow ? AXIS_WIDTH : this.axisStep;
+  private rightAxisWidth(): number {
+    return Math.max(this.baseAxisWidth(), this.rightAxisFloor);
+  }
+
+  private leftAxisMinWidth(): number {
+    return Math.max(this.baseAxisWidth(), this.leftAxisFloor);
+  }
+
+  private resetAxisFloors(): void {
+    this.rightAxisFloor = 0;
+    this.leftAxisFloor = 0;
+    this.axisFloorsDirty = true;
+    this.lastAxisCeil = null;
+    this.lastAxisFontSize = null;
   }
 
   private leftAxisWidth(): number {
@@ -960,26 +978,32 @@ export class ChartController {
     } catch {
       this.paneLayoutDirty = true;
       this.scheduleFrame();
-      return this.axisWidth();
+      return this.leftAxisMinWidth();
     }
   }
 
   private applyAxisWidth(): void {
-    const width = this.axisWidth();
-    if (this.chart.options().rightPriceScale.minimumWidth !== width) {
-      this.paneLayoutDirty = true;
-      this.chart.priceScale("right").applyOptions({ minimumWidth: width });
-      if (this.leftAxisVisible) this.syncLeftPriceScale();
-    }
+    const rightWidth = this.rightAxisWidth();
+    const rightChanged = this.chart.options().rightPriceScale.minimumWidth !== rightWidth;
+    const leftChanged = this.leftAxisVisible && this.chart.options().leftPriceScale.minimumWidth !== this.leftAxisMinWidth();
+    if (!rightChanged && !leftChanged) return;
+    this.paneLayoutDirty = true;
+    const keepInitial = this.initialRange.held;
+    this.withDataGuard(() => {
+      if (rightChanged) this.chart.priceScale("right").applyOptions({ minimumWidth: rightWidth });
+      if (leftChanged) this.syncLeftPriceScale();
+      if (keepInitial) this.fitInitialRange();
+    });
   }
 
   private syncLeftPriceScale(): void {
     const visible = this.indicators.usesLeftAxis();
     const changed = visible !== this.leftAxisVisible;
     this.leftAxisVisible = visible;
+    if (!visible) this.leftAxisFloor = 0;
     const options = {
       visible,
-      minimumWidth: this.axisWidth(),
+      minimumWidth: this.leftAxisMinWidth(),
       alignLabels: true,
       entireTextOnly: true,
       borderColor: this.tokens.line,
@@ -1017,8 +1041,8 @@ export class ChartController {
         horzLines: { visible: this.view?.settings.showHorzGrid ?? true, color: t.gridH },
       },
       crosshair: { mode: CrosshairMode.Normal, vertLine: crossLine, horzLine: crossLine },
-      leftPriceScale: { visible: this.leftAxisVisible, minimumWidth: this.axisWidth(), alignLabels: true, entireTextOnly: true, borderColor: t.line },
-      rightPriceScale: { minimumWidth: this.axisWidth(), alignLabels: true, entireTextOnly: true, borderColor: t.line, scaleMargins: { top: PRICE_TOP_MARGIN, bottom: PRICE_BOTTOM_MARGIN } },
+      leftPriceScale: { visible: this.leftAxisVisible, minimumWidth: this.leftAxisMinWidth(), alignLabels: true, entireTextOnly: true, borderColor: t.line },
+      rightPriceScale: { minimumWidth: this.rightAxisWidth(), alignLabels: true, entireTextOnly: true, borderColor: t.line, scaleMargins: { top: PRICE_TOP_MARGIN, bottom: PRICE_BOTTOM_MARGIN } },
       timeScale: {
         borderColor: t.line,
         ...(includeRightOffset ? { rightOffset: this.rightOffset() } : {}),
@@ -1249,21 +1273,43 @@ export class ChartController {
   }
 
   private fitAxisWidth(): void {
+    const base = this.baseAxisWidth();
+    const resetting = this.axisFloorsDirty;
+    this.axisFloorsDirty = false;
+    let nextRight = Math.max(base, this.rightAxisFloor);
+    if (!resetting) {
+      const actualRight = this.chart.priceScale("right").width();
+      if (actualRight > nextRight) nextRight = snapAxisWidth(actualRight, base);
+    }
+
     const range = this.view && shownScale(this.view.settings) !== "percent" ? this.main.api.priceScale().getVisibleRange() : null;
     const maxPrice = range ? Math.max(Math.abs(range.from), Math.abs(range.to)) : Number.NaN;
-    if (!Number.isFinite(maxPrice)) {
+    if (Number.isFinite(maxPrice)) {
+      const ceil = Math.ceil(maxPrice);
+      const fontSize = this.tokens.fontSize;
+      if (ceil !== this.lastAxisCeil || fontSize !== this.lastAxisFontSize) {
+        this.lastAxisCeil = ceil;
+        this.lastAxisFontSize = fontSize;
+        const priceNeeded = priceAxisWidth(maxPrice, fontSize);
+        if (!this.narrow || priceNeeded > AXIS_WIDTH) {
+          nextRight = Math.max(nextRight, priceNeeded);
+        }
+      }
+    } else {
       this.lastAxisCeil = null;
-      this.axisStep = AXIS_WIDTH;
-      this.applyAxisWidth();
-      return;
     }
-    const ceil = Math.ceil(maxPrice);
-    const fontSize = this.tokens.fontSize;
-    if (ceil !== this.lastAxisCeil || fontSize !== this.lastAxisFontSize) {
-      this.lastAxisCeil = ceil;
-      this.lastAxisFontSize = fontSize;
-      this.axisStep = priceAxisWidth(maxPrice, fontSize);
+
+    if (nextRight > this.rightAxisFloor) this.rightAxisFloor = nextRight;
+
+    if (this.leftAxisVisible) {
+      let nextLeft = Math.max(base, this.leftAxisFloor);
+      if (!resetting) {
+        const actualLeft = this.leftAxisWidth();
+        if (actualLeft > nextLeft) nextLeft = snapAxisWidth(actualLeft, base);
+      }
+      if (nextLeft > this.leftAxisFloor) this.leftAxisFloor = nextLeft;
     }
+
     this.applyAxisWidth();
   }
 
@@ -1660,7 +1706,7 @@ export class ChartController {
 
   private syncBadgeLayout(): void {
     const chartWidth = this.el.clientWidth;
-    const rightAxisWidth = this.chart.priceScale("right").width() || this.axisWidth();
+    const rightAxisWidth = this.chart.priceScale("right").width() || this.rightAxisWidth();
     this.badge.setLayout({ chartWidth, rightAxisWidth });
     const badgeBox = this.badge.box(this.el);
     this.legend.setTopRowMaxRight(badgeBox ? badgeBox.left - 8 : null);
