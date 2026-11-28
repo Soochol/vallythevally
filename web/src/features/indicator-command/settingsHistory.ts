@@ -35,7 +35,16 @@ type CompareEntry = {
   readonly marks: Marks;
 };
 
-type Entry = PeriodEntry | CompareEntry;
+type OhlcChangeEntry = {
+  readonly kind: "ohlcChange";
+  readonly cellId: WindowId;
+  readonly before: boolean;
+  after: boolean;
+  at: number;
+  readonly marks: Marks;
+};
+
+type Entry = PeriodEntry | CompareEntry | OhlcChangeEntry;
 
 export type UndoScope = { kind: "chart"; cellId: WindowId } | { kind: "workspace" } | { kind: "open" };
 
@@ -104,6 +113,18 @@ function recordCompareChange(cellId: WindowId, before: readonly SymbolCode[], af
   if (past.length > SETTINGS_HISTORY_LIMIT) past.shift();
 }
 
+function recordOhlcChange(cellId: WindowId, before: boolean, after: boolean, now: number): void {
+  future.length = 0;
+  const top = past.at(-1);
+  if (top && top.kind === "ohlcChange" && top.cellId === cellId && now - top.at < SETTINGS_COALESCE_MS) {
+    top.after = after;
+    top.at = now;
+    return;
+  }
+  past.push({ kind: "ohlcChange", cellId, before, after, at: now, marks: marksNow() });
+  if (past.length > SETTINGS_HISTORY_LIMIT) past.shift();
+}
+
 function newerElsewhere(entry: Entry, scope: UndoScope): boolean {
   if (scope.kind === "open") return false;
   if (scope.kind === "workspace") return useLayoutStore.getState().steps.length > entry.marks.steps;
@@ -119,6 +140,11 @@ function applyEntry(entry: Entry, redo: boolean): "applied" | "missing" | "misma
     if (periodProfileOf(target.period) !== entry.profile) return "mismatch";
     const next = applyPeriodSettings(target.chartSettings, redo ? entry.after : entry.before);
     withoutSettingsHistory(() => store.setChartSettings(entry.cellId, next));
+    return "applied";
+  }
+  if (entry.kind === "ohlcChange") {
+    const showOhlcChange = redo ? entry.after : entry.before;
+    withoutSettingsHistory(() => store.setChartSettings(entry.cellId, { ...target.chartSettings, showOhlcChange }));
     return "applied";
   }
   const nextCompare = [...(redo ? entry.after : entry.before)];
@@ -158,6 +184,9 @@ export function watchChartSettings(now: () => number = () => performance.now()):
       }
       if (!sameCompare(old.chartSettings.compare, cell.chartSettings.compare)) {
         recordCompareChange(cell.id, old.chartSettings.compare, cell.chartSettings.compare, now());
+      }
+      if (old.chartSettings.showOhlcChange !== cell.chartSettings.showOhlcChange) {
+        recordOhlcChange(cell.id, old.chartSettings.showOhlcChange, cell.chartSettings.showOhlcChange, now());
       }
     }
   });

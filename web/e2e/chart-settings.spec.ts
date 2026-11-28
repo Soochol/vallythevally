@@ -527,6 +527,7 @@ test("범례 스위치를 끄면 통합 표시와 봉 값 줄만 한 줄로 남�
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(rows.name).toBeVisible();
   await expect(rows.compareRow).toBeVisible();
+  await expect(ohlc(page).locator(":scope > span").first()).toContainText("(");
 
   await choosePeriod(page, "일");
   await expectLegendOff(page);

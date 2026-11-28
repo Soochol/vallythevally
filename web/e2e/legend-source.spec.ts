@@ -202,6 +202,7 @@ for (const count of [4, 300, 3000]) test(`source ${count} uses bounded projectio
   expect(parked.nodes).toBe(before.nodes);
   await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "주", exact: true }).click();
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", "4");
+  await expect(cell(page).locator("[data-ohlc]")).toContainText("(+100.00%)");
   await frames(page, 30);
   await boundedFields(page);
   const narrowed = await page.evaluate(() => window.legendSources.projections.at(-1));
