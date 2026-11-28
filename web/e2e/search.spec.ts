@@ -80,6 +80,17 @@ test("초성 결과의 현재가·등락률·강조와 고른 한 종목의 추�
   await expect(samsung.getByLabel("등락률").locator(".sr-only")).toHaveText(`${rate > 0 ? "+" : rate < 0 ? "\u2212" : ""}${magnitude}`);
   await expect(samsung.locator("mark")).toHaveText(["삼성"]);
   await samsung.hover();
+  await expect(samsung).toHaveAttribute("aria-selected", "true");
+  const selectedStyle = await samsung.evaluate((el) => ({
+    bg: getComputedStyle(el).backgroundColor,
+    boxShadow: getComputedStyle(el).boxShadow,
+    borderLeftWidth: getComputedStyle(el).borderLeftWidth,
+    beforeContent: getComputedStyle(el, "::before").content,
+  }));
+  expect(selectedStyle.bg).not.toBe("rgba(0, 0, 0, 0)");
+  expect(selectedStyle.boxShadow).toBe("none");
+  expect(selectedStyle.borderLeftWidth).toBe("0px");
+  expect(selectedStyle.beforeContent).toBe("none");
   await expect(dialog.getByRole("img", { name: "삼성전자 60일 추세" })).toBeVisible();
   await input.press("Enter");
   await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 일");
