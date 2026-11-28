@@ -15,6 +15,7 @@ import { VenuePicker } from "../venue/VenuePicker";
 import { Attribution } from "../status/attribution";
 import { usePublicMode } from "../../public-mode/serverMode";
 import { ConnectionIndicator, useConnectionView } from "../status/ConnectionIndicator";
+import { ChartJumpChip } from "../workspace/ChartJumpChip";
 
 const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-text-2" } as const;
 
@@ -78,6 +79,7 @@ export function PhoneHeader({ cell, info, status }: { cell: ChartWindowState; in
             <strong className="text-h font-[600] text-text-3">—</strong>
           )}
           </div>
+          <ChartJumpChip cellId={cell.id} variant="phone" />
           <VenuePicker variant="phone" />
         </div>
         <div className="mt-0.5 flex items-center justify-between gap-2 text-xs text-text-2">

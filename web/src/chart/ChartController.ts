@@ -49,7 +49,7 @@ import { type BarInterval, barInterval, crosshairVisible, matchingBarTime, PERIO
 import { DaySeparators } from "./daySeparators";
 import { extremeChange, type ExtremeTag, ExtremeTags } from "./extremeTags";
 import { FineBars } from "./fineBars";
-import { JumpBadge } from "./jumpBadge";
+import { jumpBadgeEqual, type JumpBadgeState } from "./jumpBadge";
 import { type FetchJump, JumpableFeed, keepsJumpMode } from "./jumpFeed";
 import { type Extreme, findExtremes } from "./extremes";
 import { type OpenPort, openIndicatorPort } from "./indicators/client";
@@ -184,7 +184,7 @@ export interface ControllerDeps {
   onPanelStretch?: (stretches: Panel["stretch"][]) => void;
   onCompareRemove?: (code: SymbolCode) => void;
   onCorner?: (corner: { width: number; height: number }) => void;
-  badgeHost?: HTMLElement;
+  onJumpBadge?: (state: JumpBadgeState | null) => void;
 }
 
 /** 칸 하나의 차트 엔진 래퍼(frontend.md §5.4). React 밖의 명령형 객체다. */
@@ -214,8 +214,8 @@ export class ChartController {
   private lastLeftAxisWidth = 0;
   get venueAnchor(): HTMLElement { return this.legend.venueAnchor; }
   private readonly feed: JumpableFeed;
-  private readonly badge: JumpBadge;
-  private badgeVisible = false;
+  private readonly onJumpBadge?: (state: JumpBadgeState | null) => void;
+  private lastJumpBadge: JumpBadgeState | null = null;
   private jumpToken = 0;
   private jumpInterval: BarInterval | null = null;
   private enteringJump: { date: KstDate; interval: BarInterval } | null = null;
@@ -307,7 +307,7 @@ export class ChartController {
       applyTier: (tier) => this.indicatorLegend.setTier(tier),
     });
     this.extremeTags = new ExtremeTags(el);
-    this.badge = new JumpBadge(deps.badgeHost ?? el, () => this.feed.endMode());
+    this.onJumpBadge = deps.onJumpBadge;
     this.daySeparators = new DaySeparators(this.chart, {
       shown: () => this.view !== null && this.view.settings.showDaySeparators && isIntraday(this.view.period),
       bars: () => this.bars,
@@ -352,7 +352,6 @@ export class ChartController {
       this.crosshairMarker.refresh();
       this.applyAxisWidth();
       this.indicators.applyStretch();
-      this.syncBadgeLayout();
       this.reportCorner();
       this.scheduleFrame();
     });
@@ -883,7 +882,10 @@ export class ChartController {
     this.unwatch();
     this.stopMicroFeeds();
     this.feed.dispose();
-    this.badge.dispose();
+    if (this.lastJumpBadge !== null) {
+      this.lastJumpBadge = null;
+      this.onJumpBadge?.(null);
+    }
     this.fineBars.dispose();
     this.compare.dispose();
     this.indicators.dispose();
@@ -1211,6 +1213,14 @@ export class ChartController {
     this.indicatorLegend.setCellId(cellId);
   }
 
+  endJumpMode(): void {
+    this.feed.endMode();
+  }
+
+  jumpBadgeState(): JumpBadgeState | null {
+    return this.lastJumpBadge;
+  }
+
   setActive(active: boolean): void {
     if (this.active === active) return;
     this.active = active;
@@ -1345,8 +1355,6 @@ export class ChartController {
     const last = this.bars[lastIndex];
     const paneHeight = this.chart.panes()[0]?.getHeight() ?? 0;
     const obstacles: { left: number; top: number; right: number; bottom: number }[] = [];
-    const badgeBox = this.badge.box(this.el);
-    if (badgeBox) obstacles.push(badgeBox);
     if (found && last) {
       const firstX = xOf(first);
       const lastX = xOf(lastIndex);
@@ -1695,38 +1703,18 @@ export class ChartController {
   private renderBadge(): void {
     const mode = this.feed.mode;
     const view = this.view;
-    const visible = mode !== null && view !== null;
-    const prevVisible = this.badgeVisible;
-    const prevBox = this.badge.box(this.el);
-    this.badgeVisible = visible;
-    if (!visible) {
-      this.badge.show(null);
-    } else {
-      this.badge.show({
-        date: mode.date,
-        receiving: mode.entering || this.extendingJump || this.ready?.olderLoading === true,
-        unadjustedDays: mode.unadjustedDays,
-        compareHidden: this.feed.activeDate !== null && compareEntries(view).length > 0,
-      });
-    }
-    this.syncBadgeLayout();
-    const nextBox = this.badge.box(this.el);
-    const boxChanged =
-      prevBox?.left !== nextBox?.left
-      || prevBox?.top !== nextBox?.top
-      || prevBox?.right !== nextBox?.right
-      || prevBox?.bottom !== nextBox?.bottom;
-    if (prevVisible !== visible || boxChanged) {
-      this.scheduleFrame();
-    }
-  }
-
-  private syncBadgeLayout(): void {
-    const chartWidth = this.el.clientWidth;
-    const rightAxisWidth = this.chart.priceScale("right").width() || this.rightAxisWidth();
-    this.badge.setLayout({ chartWidth, rightAxisWidth });
-    const badgeBox = this.badge.box(this.el);
-    this.legend.setTopRowMaxRight(badgeBox ? badgeBox.left - 8 : null);
+    const next: JumpBadgeState | null =
+      mode !== null && view !== null
+        ? {
+            date: mode.date,
+            receiving: mode.entering || this.extendingJump || this.ready?.olderLoading === true,
+            unadjustedDays: mode.unadjustedDays,
+            compareHidden: this.feed.activeDate !== null && compareEntries(view).length > 0,
+          }
+        : null;
+    if (jumpBadgeEqual(this.lastJumpBadge, next)) return;
+    this.lastJumpBadge = next;
+    this.onJumpBadge?.(next);
   }
 
   private fitEndingAt(endT: UnixSeconds): void {
@@ -1949,7 +1937,6 @@ export class ChartController {
     const panels = view ? chartPanels(view.settings, this.period(), !isIndexCode(view.symbol)) : [];
     this.panelControls.render(panels, panes.map((pane) => pane.top));
     this.legend.setLeftAxisWidth(leftAxisWidth);
-    this.syncBadgeLayout();
     this.pendingPaneLayout = { panes, axisWidth, leftAxisWidth };
     return true;
   }

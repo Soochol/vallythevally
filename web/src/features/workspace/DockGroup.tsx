@@ -12,6 +12,7 @@ import { IntegratedBadge } from "../market-window/parts";
 import { ScreenerBadge } from "../screener/ScreenerPanel";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { AddWindowMenu } from "./AddWindowMenu";
+import { ChartJumpChip } from "./ChartJumpChip";
 import { ChartSettingsButton } from "./ChartSettingsButton";
 import type { DockInteraction } from "./dockInteraction";
 import { WINDOW_CONTENT } from "./contents";
@@ -244,6 +245,7 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
         </div>
         <span className="dock-tab-actions">
           {stripOverflow.overflowing && <TabListMenu group={group} onSelect={select} />}
+          {shown.kind === "chart" && <ChartJumpChip cellId={shown.id} variant="dock" />}
           {shown.kind === "chart" && <ChartSettingsButton cellId={shown.id} variant="dock" />}
           {maximized && <button type="button" className="dock-restore" aria-label="원래 크기로" title="원래 크기로" onClick={onToggleMaximize}><CollapseIcon size={14} /></button>}
         </span>
