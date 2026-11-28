@@ -203,7 +203,7 @@ export function ScannerWindow({ id }: { id: WindowId }) {
                   if (ev.listed) void openResult(queryClient, ev.code, id);
                 }}
               >
-                <span><span className="scn-badge" data-tone={ev.signal.toLowerCase()}>{ev.signalLabel}</span></span>
+                <span><span className="ui-badge scn-badge" data-signal={ev.signal.toLowerCase()} data-tone={ev.signal === "VOL" ? "up" : ev.signal === "HIGH" ? "warning" : ev.signal === "VI" ? "danger" : ev.signal === "PROG" ? "success" : "down"}>{ev.signalLabel}</span></span>
                 <span className="truncate">
                   <strong>{ev.name}</strong>
                 </span>

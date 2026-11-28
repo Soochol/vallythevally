@@ -118,12 +118,12 @@ export function HotkeysMenuContent() {
                     <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
                       {own.length === 0 && <span className="text-s text-text-3">없음</span>}
                       {own.map((key) => (
-                        <span key={key} className="sys-keychip">
+                        <span key={key} className="ui-chip sys-keychip">
                           <Pieces pieces={keyPieces(key)} />
                           <button type="button" className="icon-btn !h-5 !w-5" aria-label={`${a.name}에서 ${keyLabel(key)} 빼기`} onClick={() => { setNotice(null); setHotkeys(removeKey(hotkeys, a.id, key)); }}><CloseIcon size={12} /></button>
                         </span>
                       ))}
-                      <button type="button" className="sys-keychip sys-keychip-add" aria-label={`${a.name}에 키 더하기`} aria-pressed={recording} onClick={() => record(a.id)}>
+                      <button type="button" className="ui-chip sys-keychip sys-keychip-add" aria-label={`${a.name}에 키 더하기`} aria-pressed={recording} onClick={() => record(a.id)}>
                         {recording ? "키를 누르세요 · Esc 취소" : "+ 키"}
                       </button>
                     </span>

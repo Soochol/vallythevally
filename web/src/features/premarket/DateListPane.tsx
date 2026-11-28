@@ -108,9 +108,9 @@ export function DateListPane({
                   <span className="pm-day-dot" aria-hidden="true" />
                   <span className="pm-day-date">{formatShortDate(date)}</span>
                   {isPending ? (
-                    <span className="pm-day-tag" data-kind="wait">대기</span>
+                    <span className="ui-badge pm-day-tag" data-kind="wait" data-tone="accent">대기</span>
                   ) : isToday ? (
-                    <span className="pm-day-tag" data-kind="today">오늘</span>
+                    <span className="ui-badge pm-day-tag" data-kind="today" data-tone="up">오늘</span>
                   ) : (
                     <span className="pm-day-dow">{weekday}</span>
                   )}

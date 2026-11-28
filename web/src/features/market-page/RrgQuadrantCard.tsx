@@ -333,7 +333,11 @@ function RrgPlot({ seriesList }: { seriesList: readonly MarketOverviewRrgSeries[
         <div className="mk-rrg-readout" role="tooltip" data-testid="rrg-tooltip" data-quadrant={activeSeries.quadrant}>
           <div className="mk-rrg-readout-head">
             <strong>{activeSeries.name}</strong>
-            <span className="mk-rrg-quad-badge" data-quadrant={activeSeries.quadrant}>
+            <span
+              className="ui-badge mk-rrg-quad-badge"
+              data-quadrant={activeSeries.quadrant}
+              data-tone={activeSeries.quadrant === "leading" ? "up" : activeSeries.quadrant === "weakening" ? "warning" : activeSeries.quadrant === "lagging" ? "down" : "accent"}
+            >
               {rrgQuadrantCaption(activeSeries.quadrant)}
             </span>
           </div>

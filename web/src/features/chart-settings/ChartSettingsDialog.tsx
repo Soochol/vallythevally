@@ -182,8 +182,9 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
             role="tab"
             aria-label={s.label}
             aria-selected={activeSection === s.id}
+            data-size="xs"
             data-modified={isSectionModified(s.id, settings) ? "true" : undefined}
-            className="cs-dock-pill"
+            className="ui-chip cs-dock-pill"
             title={s.label}
             onClick={() => setActiveSection(s.id)}
           >

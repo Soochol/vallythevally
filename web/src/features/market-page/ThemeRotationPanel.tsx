@@ -29,7 +29,8 @@ function ThemeCardRow({ theme, onOpenLeader, busyLeader }: { theme: KiwoomTheme;
             <button
               key={leader}
               type="button"
-              className="mk-leader-chip"
+              className="ui-chip mk-leader-chip"
+              data-size="xs"
               disabled={busyLeader === leader}
               onClick={() => onOpenLeader(leader)}
             >

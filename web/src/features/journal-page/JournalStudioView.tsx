@@ -504,7 +504,7 @@ export function JournalStudioView({
                           <span className="jrn-r-name">{g.name}</span>
                           {isMulti ? (
                             <>
-                              <span className="jrn-cnt-pill">{`${g.trades.length}건`}</span>
+                              <span className="ui-badge jrn-cnt-pill" data-tone="accent">{`${g.trades.length}건`}</span>
                               {multiBadge !== "" && <span className="jrn-r-badge">{multiBadge}</span>}
                             </>
                           ) : (
@@ -722,7 +722,8 @@ export function JournalStudioView({
                               <button
                                 key={tg}
                                 type="button"
-                                className="jrn-m-tag"
+                                className="ui-chip jrn-m-tag"
+                                data-size="xs"
                                 aria-pressed={active}
                                 onClick={() => {
                                   toggleTradeTag(selectedTrade.id, tg, selectedTrade.defaultMemo, selectedTrade.defaultTags);

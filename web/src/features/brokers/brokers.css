@@ -159,7 +159,7 @@
 .br-tr-focus-label { display:inline-flex; flex:none; align-items:center; gap:var(--size-5); color:var(--text-2); white-space:nowrap; }
 .br-tr-focus-label b { color:var(--text); font-weight:700; }
 .br-tr-focus-peers { display:inline-flex; flex:1 1 auto; align-items:center; gap:var(--size-4); min-width:0; overflow-x:auto; }
-.br-tr-focus-chip { flex:none; padding:0 var(--size-5); border:var(--size-1) solid var(--line); border-radius:var(--r-s); background:var(--surface); color:var(--text); white-space:nowrap; }
+.br-tr-focus-chip { flex:none; color:var(--text); }
 .br-tr-focus-chip[data-muted] { color:var(--text-3); }
 .br-tr-clear-btn { flex:none; height:var(--size-20); padding:0 var(--size-6); border:var(--size-1) solid var(--line-strong); border-radius:var(--r-s); background:var(--surface); color:var(--text); font-size:var(--fs-xs); font-weight:600; white-space:nowrap; }
 .br-tr-clear-btn:hover { background:var(--raised); }
@@ -173,9 +173,7 @@
 .br-tr-event-chips { display:flex; flex:1 1 auto; align-items:center; gap:var(--size-4); min-width:0; overflow-x:auto; scrollbar-width:none; }
 .br-tr-event-chips::-webkit-scrollbar { display:none; }
 .br-tr-event-none { color:var(--text-3); white-space:nowrap; }
-.br-tr-ev-chip { display:inline-flex; flex:none; align-items:center; gap:var(--size-4); height:var(--size-20); padding:0 var(--size-6); border:var(--size-1) solid var(--line); border-radius:var(--r-s); background:var(--bg); color:var(--text); font-size:var(--fs-xs); white-space:nowrap; }
-.br-tr-ev-chip:hover { border-color:var(--line-strong); background:var(--hover); }
-.br-tr-ev-chip[aria-pressed=true] { border-color:color-mix(in srgb, var(--accent) 55%, transparent); background:var(--accent-soft); }
+.br-tr-ev-chip { flex:none; height:var(--size-20); color:var(--text); font-weight:500; }
 .br-tr-ev-time { color:var(--accent); font-family:var(--font-mono); font-weight:700; }
 .br-tr-ev-chip [data-tone=down] { color:var(--down); font-weight:600; }
 .br-tr-ev-chip [data-tone=up] { color:var(--up); font-weight:600; }

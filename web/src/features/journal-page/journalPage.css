@@ -354,17 +354,7 @@
 .jrn-r-title { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
 .jrn-r-name { font-size: var(--fs-b); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .jrn-r-badge { font-size: var(--fs-xs); color: var(--text-3); white-space: nowrap; flex: none; }
-.jrn-cnt-pill {
-  padding: 1px 6px;
-  border-radius: var(--r-pill);
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  line-height: 1.3;
-  white-space: nowrap;
-  flex: none;
-}
+.jrn-cnt-pill { flex: none; }
 .jrn-r-meta { display: flex; gap: 7px; font-size: var(--fs-xs); color: var(--text-3); white-space: nowrap; overflow: hidden; }
 .jrn-r-meta span { flex: none; }
 
@@ -590,17 +580,7 @@
 .jrn-gm-empty { font-size: var(--fs-xs); color: var(--text-3); }
 
 .jrn-memo-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
-.jrn-m-tag {
-  height: 24px;
-  padding: 0 8px;
-  border-radius: var(--r-s);
-  background: var(--surface);
-  font-size: var(--fs-xs);
-  font-weight: 500;
-  color: var(--text-3);
-}
-.jrn-m-tag:hover { color: var(--text-2); background: var(--raised); }
-.jrn-m-tag[aria-pressed="true"] { background: var(--text); color: var(--bg); font-weight: 600; }
+.jrn-m-tag { height: var(--size-24); padding-inline: var(--size-8); }
 
 .jrn-memo-area textarea {
   display: block;
@@ -761,20 +741,9 @@
 
 .jrn-tag-cloud-wrap { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line-subtle); }
 .jrn-tag-cloud { display: flex; flex-wrap: wrap; gap: 6px; }
-.jrn-tag-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 9px;
-  border-radius: var(--r-s);
-  background: var(--surface);
-  font-size: var(--fs-s);
-  color: var(--text-2);
-}
-.jrn-tag-chip:hover { background: var(--raised); color: var(--text); opacity: 1; }
-.jrn-tag-chip[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
-.jrn-tag-chip[aria-pressed="true"] em { color: var(--accent-ink); opacity: 0.78; }
+.jrn-tag-chip { gap: var(--size-5); padding-inline: var(--size-10); }
+.jrn-tag-chip:hover { opacity: 1; }
+.jrn-tag-chip[aria-pressed="true"] em { opacity: 0.85; }
 .jrn-tag-chip em { font-style: normal; font-size: var(--fs-xs); }
 .jrn-tag-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--text-3); flex: none; }
 

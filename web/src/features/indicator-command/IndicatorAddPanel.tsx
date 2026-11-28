@@ -224,7 +224,7 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
             <span role="group" aria-label="이동평균 기간" className="ia-ma-chips">
               {QUICK_MA_PERIODS.map((period) => {
                 const line = maLines.find((item) => item.spec.kind === "ma" && item.spec.period === period);
-                return <button key={period} type="button" className="ia-ma-chip" aria-pressed={line !== undefined} aria-label={`이동평균 ${period}`}
+                return <button key={period} type="button" className="ui-chip ia-ma-chip" data-size="xs" aria-pressed={line !== undefined} aria-label={`이동평균 ${period}`}
                   style={line ? { background: indicatorCssColor(shownColor(line.spec, line.style.colors), chartBg) } : undefined}
                   onClick={() => { toggleMa(period); refocus(); }}>{period}</button>;
               })}

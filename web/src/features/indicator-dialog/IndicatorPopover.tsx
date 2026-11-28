@@ -116,10 +116,10 @@ function PanelPlace({ cellId, config, onClose }: { cellId: WindowId; config: Ind
     {open && <div className="ip-place-body">
       <Row label="자리">
         <span role="group" aria-label="패널 자리" className="ip-chips">
-          <button type="button" className="ip-chip" aria-pressed={members.length === 1} onClick={() => { if (members.length > 1) store.splitIndicatorToNewPanel(cellId, config.id, panelIndex + 1); }}>따로</button>
+          <button type="button" className="ui-chip ip-chip" aria-pressed={members.length === 1} onClick={() => { if (members.length > 1) store.splitIndicatorToNewPanel(cellId, config.id, panelIndex + 1); }}>따로</button>
           {others.map(({ panel, members: group }) => {
             const names = group.map((item) => KINDS[item.spec.kind].label).join("·");
-            return <button key={panel.id} type="button" className="ip-chip" aria-pressed={false} disabled={group.length >= MAX_INDICATORS_PER_PANEL} title={group.length >= MAX_INDICATORS_PER_PANEL ? `한 패널에는 ${MAX_INDICATORS_PER_PANEL}개까지입니다` : undefined} onClick={() => store.mergeIndicatorIntoPanel(cellId, config.id, panel.id)}>{names} 패널에 합치기</button>;
+            return <button key={panel.id} type="button" className="ui-chip ip-chip" aria-pressed={false} disabled={group.length >= MAX_INDICATORS_PER_PANEL} title={group.length >= MAX_INDICATORS_PER_PANEL ? `한 패널에는 ${MAX_INDICATORS_PER_PANEL}개까지입니다` : undefined} onClick={() => store.mergeIndicatorIntoPanel(cellId, config.id, panel.id)}>{names} 패널에 합치기</button>;
           })}
           {members.length > 1 && <span className="ip-chip-note">{members.filter((item) => item.id !== config.id).map((item) => KINDS[item.spec.kind].label).join("·")}와 같은 패널</span>}
         </span>
@@ -129,9 +129,9 @@ function PanelPlace({ cellId, config, onClose }: { cellId: WindowId; config: Ind
       </Row>}
       <Row label="패널">
         <span role="group" aria-label="패널 순서와 접기" className="ip-chips">
-          <button type="button" className="ip-chip" disabled={panelIndex <= 0} onClick={() => store.movePanel(cellId, config.panel, -1)}>위로</button>
-          <button type="button" className="ip-chip" disabled={panelIndex < 0 || panelIndex >= settings.panels.length - 1} onClick={() => store.movePanel(cellId, config.panel, 1)}>아래로</button>
-          <button type="button" className="ip-chip" onClick={() => { store.togglePanel(cellId, config.panel); onClose(); }}>접기</button>
+          <button type="button" className="ui-chip ip-chip" disabled={panelIndex <= 0} onClick={() => store.movePanel(cellId, config.panel, -1)}>위로</button>
+          <button type="button" className="ui-chip ip-chip" disabled={panelIndex < 0 || panelIndex >= settings.panels.length - 1} onClick={() => store.movePanel(cellId, config.panel, 1)}>아래로</button>
+          <button type="button" className="ui-chip ip-chip" onClick={() => { store.togglePanel(cellId, config.panel); onClose(); }}>접기</button>
         </span>
       </Row>
       <p className="text-xs text-text-3">범례 줄을 끌어다 놓아도 패널을 합치고 나눌 수 있습니다.</p>

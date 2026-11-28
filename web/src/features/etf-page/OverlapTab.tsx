@@ -250,7 +250,7 @@ export function OverlapTab({ basket, funds, initialPair = null, onRemove, onOpen
         <section className="etf-card etf-card-wide" aria-label="비교 바구니 관리">
           <ul className="etf-basket-chips">
             {basket.map((code, index) => (
-              <li key={code} className="etf-basket-chip">
+              <li key={code} className="ui-chip etf-basket-chip" data-size="xs">
                 <span className="etf-basket-dot" data-slot={index} aria-hidden="true" />
                 <span className="etf-basket-chip-name">{nameOf(code)}</span>
                 <button

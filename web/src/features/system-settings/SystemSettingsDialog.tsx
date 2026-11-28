@@ -111,7 +111,7 @@ function SystemSettingsBody({ menu }: { menu: SystemMenuId | null }) {
                 <button type="button" className="icon-btn !h-11 !w-11 flex-none" aria-label="시스템 설정 목록으로" onClick={() => dispatch({ type: "back" })}><span className="rotate-90"><ChevronIcon size={18} /></span></button>
               )}
               <h2 ref={title} tabIndex={-1} className="min-w-0 truncate text-l font-semibold outline-none max-md:flex-1 max-md:text-center">{current.label}</h2>
-              {mock && <span className="mock-badge flex-none">모의투자</span>}
+              {mock && <span className="ui-badge mock-badge flex-none" data-tone="warning">모의투자</span>}
               <span className="flex-1 max-md:hidden" />
               <button type="button" className="icon-btn flex-none max-md:!h-11 max-md:!w-11" aria-label="닫기" onClick={close}><CloseIcon /></button>
             </header>

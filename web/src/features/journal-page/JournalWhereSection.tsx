@@ -443,7 +443,7 @@ export function JournalWhereSection({ periodTrades, filteredListCount, onScrollT
                   <button
                     key={x.tag}
                     type="button"
-                    className="jrn-tag-chip"
+                    className="ui-chip jrn-tag-chip"
                     aria-pressed={filters.tag === x.tag}
                     onClick={() => toggleFilter("tag", x.tag)}
                   >

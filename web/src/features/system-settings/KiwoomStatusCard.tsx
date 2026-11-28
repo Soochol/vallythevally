@@ -59,7 +59,7 @@ export function KiwoomStatusCard({ status, view, confirmations, onConfirm, busy,
       <div className="flex items-center gap-2">
         <span aria-hidden="true" className="conn-dot" data-tone={linkDotTone(status)} />
         <h3 className="text-m font-semibold">{titlesOf(broker)[view.stage]}</h3>
-        {status?.environment === "mock" && <span className="mock-badge" data-testid="kiwoom-environment">모의투자</span>}
+        {status?.environment === "mock" && <span className="ui-badge mock-badge" data-tone="warning" data-testid="kiwoom-environment">모의투자</span>}
       </div>
       {status && view.stage !== "inUseElsewhere" && <p className="text-m leading-relaxed text-text-2">{status.message}</p>}
       {view.stage === "inUseElsewhere" && <p className="text-m leading-relaxed text-text" data-testid="in-use-elsewhere">{IN_USE_ELSEWHERE_NOTICE}</p>}

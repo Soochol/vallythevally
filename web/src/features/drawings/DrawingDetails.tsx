@@ -316,9 +316,9 @@ export function DrawingDetails({ cellId, editor, anchor }: { cellId: WindowId; e
               모든 봉 주기
             </label>
             <div className="draw-quick-chips">
-              <button type="button" className="draw-chip-btn" onClick={() => draft(cellId, { periods: [...MINUTE_PERIODS] })}>분봉만</button>
-              <button type="button" className="draw-chip-btn" onClick={() => draft(cellId, { periods: [...CALENDAR_PERIODS] })}>일·주·월 이상</button>
-              <button type="button" className="draw-chip-btn" onClick={() => draft(cellId, { periods: [currentPeriod] })}>현재 주기({PERIOD_LABEL[currentPeriod]})만</button>
+              <button type="button" className="ui-chip draw-chip-btn" data-size="xs" onClick={() => draft(cellId, { periods: [...MINUTE_PERIODS] })}>분봉만</button>
+              <button type="button" className="ui-chip draw-chip-btn" data-size="xs" onClick={() => draft(cellId, { periods: [...CALENDAR_PERIODS] })}>일·주·월 이상</button>
+              <button type="button" className="ui-chip draw-chip-btn" data-size="xs" onClick={() => draft(cellId, { periods: [currentPeriod] })}>현재 주기({PERIOD_LABEL[currentPeriod]})만</button>
             </div>
           </div>
           <div className="draw-period-group">
