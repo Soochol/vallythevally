@@ -280,7 +280,11 @@ export class ChartController {
     this.narrowMedia = matchMedia("(max-width: 767px)");
     this.narrow = this.narrowMedia.matches;
     this.narrowMedia.addEventListener("change", this.onNarrowChange);
-    this.initialRange = new InitialRange(() => this.chart.timeScale(), () => ({ width: el.clientWidth, height: el.clientHeight }));
+    this.initialRange = new InitialRange(
+      () => this.chart.timeScale(),
+      () => ({ width: el.clientWidth, height: el.clientHeight }),
+      (callback) => requestAnimationFrame(callback),
+    );
     this.hostResize = new ResizeObserver(() => {
       this.initialRange.hostResized();
       if (this.pendingEnd !== null) requestAnimationFrame(() => this.flushPendingEnd());
@@ -435,6 +439,7 @@ export class ChartController {
       if (this.view?.settings.compare.length) this.renderLegend();
       this.scheduleFrame();
     });
+    this.chart.timeScale().subscribeSizeChange(() => this.scheduleFrame());
     // 캔버스 글자는 글꼴을 다 받은 뒤 다시 그려야 Pretendard로 보인다.
     void document.fonts?.ready.then(() => {
       if (!this.disposed) {
@@ -443,6 +448,7 @@ export class ChartController {
         this.paneLayoutDirty = true;
         this.resetAxisFloors();
         this.chart.applyOptions({ layout: { fontFamily: this.tokens.fontFamily } });
+        this.scheduleFrame();
       }
     });
   }
@@ -1300,7 +1306,7 @@ export class ChartController {
       if (ceil !== this.lastAxisCeil || fontSize !== this.lastAxisFontSize) {
         this.lastAxisCeil = ceil;
         this.lastAxisFontSize = fontSize;
-        const priceNeeded = priceAxisWidth(maxPrice, fontSize);
+        const priceNeeded = priceAxisWidth(maxPrice, fontSize, this.view !== null && isIndexCode(this.view.symbol));
         if (!this.narrow || priceNeeded > AXIS_WIDTH) {
           nextRight = Math.max(nextRight, priceNeeded);
         }
@@ -1321,6 +1327,7 @@ export class ChartController {
     }
 
     this.applyAxisWidth();
+    if (resetting) this.scheduleFrame();
   }
 
   private renderExtremes(): void {

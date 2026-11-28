@@ -14,6 +14,7 @@ function setup(n = 300) {
   const scale: RangeScale = {
     timeToIndex: (t) => (n === 0 ? null : (Number(t) - Number(toChartTime(1_700_000_000))) / 86_400) as ReturnType<RangeScale["timeToIndex"]>,
     setVisibleLogicalRange: (r) => { range = r as IRange<number>; calls.push(`range ${r.from}..${r.to}`); onRange(range); },
+    getVisibleLogicalRange: () => range,
     applyOptions: (o) => { calls.push(`lock ${String(o.lockVisibleTimeRangeOnResize)}`); },
   };
   const initial = new InitialRange(() => scale, () => host);
@@ -75,5 +76,59 @@ describe("holding the first range", () => {
     initial.fit({ bars: bars(300), period: "D", visibleBars: null, narrow: false });
     initial.forget();
     expect([initial.held, calls.length]).toEqual([false, 2]);
+  });
+
+  function setupDeferred(initialRange: IRange<number> | null = null) {
+    const calls: string[] = [];
+    const host = { width: 800, height: 400 };
+    const paints: (() => void)[] = [];
+    let current = initialRange;
+    const scale: RangeScale = {
+      timeToIndex: (t) => (Number(t) - Number(toChartTime(1_700_000_000))) / 86_400 as ReturnType<RangeScale["timeToIndex"]>,
+      setVisibleLogicalRange: (r) => { calls.push(`range ${r.from}..${r.to}`); },
+      getVisibleLogicalRange: () => current,
+      applyOptions: (o) => { calls.push(`lock ${String(o.lockVisibleTimeRangeOnResize)}`); },
+    };
+    const initial = new InitialRange(() => scale, () => host, (callback) => { paints.push(callback); });
+    return { initial, calls, paints, setCurrent: (next: IRange<number> | null) => { current = next; } };
+  }
+
+  test("stale range changes before a deferred fit paints do not release the hold", () => {
+    const { initial, calls, setCurrent } = setupDeferred({ from: -130, to: 7 });
+    initial.fit({ bars: bars(2), period: "Y", visibleBars: null, narrow: false });
+    initial.rangeChanged({ from: -130, to: 7 });
+    expect(initial.held).toBe(true);
+    expect(calls).toEqual(["lock true", "range -0.5..1.6"]);
+
+    setCurrent({ from: -0.5, to: 1.6 });
+    initial.rangeChanged({ from: -0.5, to: 1.6 });
+    expect(initial.held).toBe(true);
+    setCurrent({ from: 0.2, to: 2.3 });
+    initial.rangeChanged({ from: 0.2, to: 2.3 });
+    expect(initial.held).toBe(false);
+    expect(calls.at(-1)).toBe("lock false");
+  });
+
+  test("refitting an already-matching range releases immediately on a same-frame user scroll", () => {
+    const { initial, calls, setCurrent } = setupDeferred({ from: -0.5, to: 1.6 });
+    initial.fit({ bars: bars(2), period: "Y", visibleBars: null, narrow: false });
+    setCurrent({ from: -2.5, to: -0.4 });
+    initial.rangeChanged({ from: -2.5, to: -0.4 });
+    expect(initial.held).toBe(false);
+    expect(calls.at(-1)).toBe("lock false");
+  });
+
+  test("after the deferred paint finishes, a shifted or diverged settled range releases and older paints are ignored", () => {
+    const { initial, calls, paints, setCurrent } = setupDeferred({ from: -130, to: 7 });
+    initial.fit({ bars: bars(2), period: "Y", visibleBars: null, narrow: false });
+    initial.fit({ bars: bars(2), period: "Y", visibleBars: null, narrow: false });
+    paints[0]!();
+    initial.rangeChanged({ from: -130, to: 7 });
+    expect(initial.held).toBe(true);
+
+    setCurrent({ from: 0.2, to: 2.3 });
+    paints[1]!();
+    expect(initial.held).toBe(false);
+    expect(calls.at(-1)).toBe("lock false");
   });
 });

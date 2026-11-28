@@ -8,7 +8,13 @@ const SAME_RANGE = 0.001;
 const DESKTOP_BARS = 130;
 const NARROW_BARS = 90;
 
-export type RangeScale = Pick<ITimeScaleApi<Time>, "timeToIndex" | "setVisibleLogicalRange" | "applyOptions">;
+export type RangeScale = Pick<ITimeScaleApi<Time>, "timeToIndex" | "setVisibleLogicalRange" | "applyOptions"> & {
+  getVisibleLogicalRange(): IRange<number> | null;
+};
+
+function sameRange(a: IRange<number>, b: IRange<number>): boolean {
+  return Math.abs(a.from - b.from) < SAME_RANGE && Math.abs(a.to - b.to) < SAME_RANGE;
+}
 
 export interface HostSize {
   width: number;
@@ -32,9 +38,13 @@ export function initialRangeOf(input: FitInput, startIndex: number, endIndex: nu
 }
 
 export class InitialRange {
-  private fitted: { range: IRange<number>; host: HostSize } | null = null;
+  private fitted: { range: IRange<number>; host: HostSize; applied: boolean } | null = null;
 
-  constructor(private readonly scale: () => RangeScale, private readonly host: () => HostSize) {}
+  constructor(
+    private readonly scale: () => RangeScale,
+    private readonly host: () => HostSize,
+    private readonly afterNextPaint: (callback: () => void) => void = (callback) => callback(),
+  ) {}
 
   get held(): boolean {
     return this.fitted !== null;
@@ -49,10 +59,18 @@ export class InitialRange {
     const end = scale.timeToIndex(toChartTime(last.t), false);
     if (start === null || end === null) return null;
     const range = initialRangeOf(input, start, end);
+    const current = scale.getVisibleLogicalRange();
+    const entry = { range, host: this.host(), applied: current !== null && sameRange(current, range) };
     this.fitted = null;
     scale.applyOptions({ lockVisibleTimeRangeOnResize: true });
     scale.setVisibleLogicalRange(range);
-    this.fitted = { range, host: this.host() };
+    this.fitted = entry;
+    this.afterNextPaint(() => {
+      if (this.fitted !== entry) return;
+      entry.applied = true;
+      const settled = this.scale().getVisibleLogicalRange();
+      if (settled && !sameRange(settled, entry.range)) this.release();
+    });
     return range;
   }
 
@@ -68,8 +86,13 @@ export class InitialRange {
   }
 
   rangeChanged(range: IRange<number> | null): void {
-    const fitted = this.fitted?.range;
-    if (range && fitted && (Math.abs(range.from - fitted.from) >= SAME_RANGE || Math.abs(range.to - fitted.to) >= SAME_RANGE)) this.release();
+    const fitted = this.fitted;
+    if (!range || !fitted) return;
+    if (sameRange(range, fitted.range)) {
+      fitted.applied = true;
+      return;
+    }
+    if (fitted.applied) this.release();
   }
 
   forget(): void {

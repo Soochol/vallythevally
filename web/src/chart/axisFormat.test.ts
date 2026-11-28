@@ -158,6 +158,10 @@ test("축 폭은 6자리 이하는 72px이고 7자리 가격부터 80·88px 이�
   const canvas = stubCanvasText(0.55);
   try {
     expect(priceAxisWidth(193_400, 11)).toBe(72);
+    expect(priceAxisWidth(5_020, 11, false)).toBe(72);
+    expect(priceAxisWidth(5_020, 11, true)).toBe(72);
+    expect(priceAxisWidth(123_456, 11, false)).toBe(72);
+    expect(priceAxisWidth(123_456, 11, true)).toBe(88);
     expect(priceAxisWidth(1_160_000, 11)).toBe(80);
     expect(priceAxisWidth(1_523_000, 11)).toBe(80);
     expect(priceAxisWidth(99_999_999, 11)).toBe(88);

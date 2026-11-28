@@ -257,10 +257,11 @@ function axisMeasurer(): { baseSize(): number; widthAt(text: string, fontSize: n
   };
 }
 
-export function priceAxisWidth(maxPrice: number, fontSize: number): number {
+export function priceAxisWidth(maxPrice: number, fontSize: number, isIndex = false): number {
   const measurer = axisMeasurer();
   if (!measurer || !Number.isFinite(maxPrice)) return AXIS_WIDTH;
-  const widest = numberText(Math.ceil(Math.abs(maxPrice)), 0, true);
+  const integer = numberText(Math.ceil(Math.abs(maxPrice)), 0, true);
+  const widest = isIndex ? `${integer}.00` : integer;
   const textWidth = measurer.widthAt(widest, fontSize);
   return snapAxisWidth(textWidth + axisChrome(fontSize), AXIS_WIDTH);
 }

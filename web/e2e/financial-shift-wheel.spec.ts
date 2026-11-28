@@ -147,3 +147,41 @@ financialTest("초기 범위를 지키는 화면에서 재무 교체가 Shift �
 financialTest("초기 범위를 지키는 화면에서 재무 교체가 Shift 이동의 첫 paint보다 먼저 와도 이동이 남는다", async ({ page, scenario, financial }) => {
   await shiftAroundFinancialReplacement(page, scenario, financial, "initialHeld", "before first paint");
 });
+
+financialTest("초기 범위를 지키는 화면에서 같은 연도 재무 갱신과 Shift 이동이 한 프레임에 겹쳐도 다음 갱신이 이동을 되돌리지 않는다", async ({ page, scenario, financial }) => {
+  seedChart(scenario);
+  await page.addInitScript(installChartProbe);
+  await page.addInitScript(installFinancialViewportProbe);
+  const held = scenario.hold((url) => url.pathname === "/api/symbols/005930/financials");
+  await page.goto("/");
+  await held.received;
+  await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", "20");
+  await expect.poll(() => page.evaluate(() => Boolean(window.chartProbe) && window.financialViewportProbe.hasController())).toBe(true);
+  const initial = await settledViewport(page);
+  expect(initial.locked).toBe(true);
+
+  held.reply({ body: revenueSnapshot(financial, 1, [2017, 2018]) });
+  await expect.poll(() => page.evaluate(() => window.financialViewportProbe.deliveries.some((delivery) => delivery.page?.refreshVersion === 1))).toBe(true);
+  const settled = await settledViewport(page);
+  expect(settled.locked).toBe(true);
+
+  const box = (await chartOf(cell(page)).boundingBox())!;
+  await page.evaluate(() => { window.financialViewportProbe.scrolls.length = 0; window.financialViewportProbe.hold(); });
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.35);
+  await page.keyboard.down("Shift");
+  await page.mouse.wheel(0, -120);
+  await page.keyboard.up("Shift");
+  await expect.poll(() => page.evaluate(() => window.financialViewportProbe.scrolls.length)).toBe(1);
+  await page.evaluate((response) => window.financialViewportProbe.deliver(response), revenueSnapshot(financial, 2, [2017, 2018]));
+  await expect.poll(() => page.evaluate(() => window.financialViewportProbe.deliveries.some((delivery) => delivery.page?.refreshVersion === 2))).toBe(true);
+  await page.evaluate(() => window.financialViewportProbe.release());
+  const afterScroll = await settledViewport(page);
+  expect(afterScroll.locked).toBe(false);
+  expect(afterScroll.right).toBeCloseTo(settled.right - shiftPixels, 1);
+
+  await page.evaluate((response) => window.financialViewportProbe.deliver(response), revenueSnapshot(financial, 3, [2017, 2018]));
+  await expect.poll(() => page.evaluate(() => window.financialViewportProbe.deliveries.some((delivery) => delivery.page?.refreshVersion === 3))).toBe(true);
+  const afterNextRefresh = await settledViewport(page);
+  expect(afterNextRefresh.locked).toBe(false);
+  expect(afterNextRefresh.right).toBeCloseTo(afterScroll.right, 1);
+});
