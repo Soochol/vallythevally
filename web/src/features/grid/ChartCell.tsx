@@ -112,6 +112,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
 
   useEffect(() => {
     const c = new ChartController(chartEl.current!, {
+      cellId: cellIdRef.current,
       tokens: readThemeTokens(),
       onStatus: (s) => onStatusRef.current(s),
       socket: marketSocket,
@@ -134,7 +135,10 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
     };
   }, []);
 
-  useEffect(() => attachController(cellId, ctl.current!), [cellId]);
+  useEffect(() => {
+    ctl.current?.setCellId(cellId);
+    return attachController(cellId, ctl.current!);
+  }, [cellId]);
 
   useEffect(() => {
     ctl.current?.setActive(windowVisible);

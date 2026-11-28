@@ -417,3 +417,52 @@ test("지표 4개는 기본 펼침으로 시작하고 버튼 1클릭으로 접�
   await expect(pill).toContainText("▴");
   await expect(thirdRow).toBeVisible();
 });
+
+test("두 차트 칸 중 한 칸만 지표를 접어도 다른 칸은 펼쳐진 채 유지되고 새로고침 뒤에도 칸별로 복원된다", async ({ page, scenario }) => {
+  await page.addInitScript(installChartProbe);
+  seedCharts(
+    scenario,
+    [
+      chartWindow("cell-0", { indicators: movingAverages(4) }, "D"),
+      chartWindow("cell-1", { indicators: movingAverages(4) }, "D"),
+    ],
+    { rows: [["cell-0", "cell-1"]] },
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await ready(page, 1);
+  await ready(page, 2);
+
+  const first = cell(page, 1);
+  const second = cell(page, 2);
+  const firstFoldBox = first.locator("[data-indicator-fold-box]");
+  const secondFoldBox = second.locator("[data-indicator-fold-box]");
+  const firstPill = first.getByRole("button", { name: /^지표 4/ });
+  const secondPill = second.getByRole("button", { name: /^지표 4/ });
+  const firstRow = first.locator('[data-indicator-row="ma20"]');
+  const secondRow = second.locator('[data-indicator-row="ma20"]');
+
+  await expect(firstPill).toHaveAttribute("aria-expanded", "true");
+  await expect(secondPill).toHaveAttribute("aria-expanded", "true");
+  await expect(firstRow).toBeVisible();
+  await expect(secondRow).toBeVisible();
+
+  await firstPill.click();
+  await expect(firstFoldBox).toHaveAttribute("data-folded", "");
+  await expect(firstPill).toHaveAttribute("aria-expanded", "false");
+  await expect(firstRow).toBeHidden();
+  await expect(secondFoldBox).not.toHaveAttribute("data-folded", "");
+  await expect(secondPill).toHaveAttribute("aria-expanded", "true");
+  await expect(secondRow).toBeVisible();
+
+  await page.reload();
+  await ready(page, 1);
+  await ready(page, 2);
+
+  await expect(firstFoldBox).toHaveAttribute("data-folded", "");
+  await expect(firstPill).toHaveAttribute("aria-expanded", "false");
+  await expect(firstRow).toBeHidden();
+  await expect(secondFoldBox).not.toHaveAttribute("data-folded", "");
+  await expect(secondPill).toHaveAttribute("aria-expanded", "true");
+  await expect(secondRow).toBeVisible();
+});

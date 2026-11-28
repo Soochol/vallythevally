@@ -132,7 +132,8 @@ export class IndicatorLegend {
   private readonly rows = new Map<string, RowEls>();
   private tier: LegendTier = "compact";
   private open = false;
-  private readonly unsubscribePinned: () => void;
+  private cellId: string | undefined;
+  private unsubscribePinned: () => void;
 
   private layoutRows: readonly IndicatorRow[] = [];
   private layoutValues: readonly PriceLegendValues[] = [];
@@ -164,15 +165,31 @@ export class IndicatorLegend {
     private readonly overlay: HTMLElement,
     private readonly onCommand: (id: string, command: IndicatorCommand, anchor: HTMLElement, field?: string) => void,
     private readonly onFoldChange: () => void = () => {},
+    cellId?: string,
   ) {
+    this.cellId = cellId;
     this.priceBox.dataset.indicatorFoldBox = "";
     this.rowsBox.dataset.indicatorFoldPanel = "";
     this.priceBox.append(this.fold, this.rowsBox);
     this.fold.addEventListener("click", () => this.toggleFold());
     document.addEventListener?.("pointerdown", this.onDocumentPointerDown);
     document.addEventListener?.("keydown", this.onDocumentKeyDown);
-    this.unsubscribePinned = onIndicatorsPinnedChange(() => { this.open = false; this.syncFold(); this.onFoldChange(); });
+    this.unsubscribePinned = this.subscribePinned();
     this.syncFold();
+  }
+
+  private subscribePinned(): () => void {
+    return onIndicatorsPinnedChange(this.cellId, () => { this.open = false; this.syncFold(); this.onFoldChange(); });
+  }
+
+  setCellId(cellId: string): void {
+    if (this.cellId === cellId) return;
+    this.cellId = cellId;
+    this.unsubscribePinned();
+    this.unsubscribePinned = this.subscribePinned();
+    this.open = false;
+    this.syncFold();
+    this.onFoldChange();
   }
 
   setTier(tier: LegendTier): void {
@@ -183,7 +200,7 @@ export class IndicatorLegend {
   }
 
   private isFolded(): boolean {
-    return indicatorRowsFolded(this.tier, this.layoutRows.length, indicatorsPinnedOpen());
+    return indicatorRowsFolded(this.tier, this.layoutRows.length, indicatorsPinnedOpen(this.cellId));
   }
 
   private toggleFold(): void {
@@ -192,12 +209,12 @@ export class IndicatorLegend {
       this.syncFold();
       return;
     }
-    setIndicatorsPinnedOpen(this.isFolded());
+    setIndicatorsPinnedOpen(this.cellId, this.isFolded());
   }
 
   private syncFold(): void {
     const count = this.layoutRows.length;
-    const folded = indicatorRowsFolded(this.tier, count, indicatorsPinnedOpen());
+    const folded = indicatorRowsFolded(this.tier, count, indicatorsPinnedOpen(this.cellId));
     const foldable = this.tier === "minimal" ? count > 0 : count > FOLD_ABOVE_ROWS;
     if (!folded) this.open = false;
     const expanded = folded ? this.open : foldable;
