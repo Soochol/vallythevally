@@ -32,8 +32,10 @@ void _allPeriodsListed;
 export const isPeriod = (p: string): p is Period => (PERIODS as readonly string[]).includes(p);
 
 export type MinutePeriod = Extract<Period, `${number}m`>;
+export type CalendarPeriod = Exclude<Period, MinutePeriod>;
 export const isMinutePeriod = (p: string): p is MinutePeriod => isPeriod(p) && p.endsWith("m");
 export const MINUTE_PERIODS: readonly MinutePeriod[] = PERIODS.filter(isMinutePeriod);
+export const CALENDAR_PERIODS: readonly CalendarPeriod[] = PERIODS.filter((p): p is CalendarPeriod => !isMinutePeriod(p));
 
 export const PERIOD_LABEL: Record<Period, string> = {
   "1m": "1분",

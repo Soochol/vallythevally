@@ -109,6 +109,10 @@ test("피보나치 세부 설정 창은 화면 중앙에 560px 안으로 뜨고 
   await expect(dialog).toBeVisible();
 
   await dialog.getByRole("tab", { name: "보이기", exact: true }).click();
+  await expect(dialog.getByRole("checkbox", { name: "모든 봉 주기", exact: true })).not.toBeChecked();
+  await expect(dialog.getByRole("checkbox", { name: "일", exact: true })).toBeChecked();
+  await expect(dialog.getByRole("checkbox", { name: "주", exact: true })).not.toBeChecked();
+  await expect(dialog.getByRole("checkbox", { name: "1분", exact: true })).not.toBeChecked();
   await dialog.getByRole("button", { name: "분봉만", exact: true }).click();
   await expect(dialog.getByRole("checkbox", { name: "모든 봉 주기", exact: true })).not.toBeChecked();
   await expect(dialog.getByRole("checkbox", { name: "1분", exact: true })).toBeChecked();

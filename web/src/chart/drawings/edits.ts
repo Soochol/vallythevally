@@ -57,7 +57,7 @@ export class DrawingEdits {
     const target = this.target();
     if (!target) return [];
     const z = topZ(this.store.drawings(target.symbol));
-    const clones = drawings.map((d, i) => ({ ...d, id: this.newId(), locked: false, group: null, scope: target.scope, z: z + i + 1, revision: 0 }));
+    const clones = drawings.map((d, i) => ({ ...d, id: this.newId(), locked: false, group: null, scope: target.scope, periods: periodGroup(target.period), z: z + i + 1, revision: 0 }));
     this.store.commit(this.cellId, clones.map((after) => ({ kind: "create", after })));
     return clones;
   }

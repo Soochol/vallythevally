@@ -6,7 +6,7 @@ import { toolOf } from "../../chart/drawings/tools";
 import type { DrawingBody } from "../../chart/drawings/types";
 import type { WindowId } from "../../layout/kinds";
 import { formatPrice } from "../../lib/format";
-import { isIndexCode, isMinutePeriod } from "../../lib/symbol";
+import { CALENDAR_PERIODS, isIndexCode, isMinutePeriod, MINUTE_PERIODS, PERIOD_LABEL } from "../../lib/symbol";
 import { cellDrawing, useDrawingSession } from "../../stores/drawingSession";
 import { useLayoutStore } from "../../stores/layout";
 import { useUiStore } from "../../stores/ui";
@@ -23,9 +23,12 @@ function drawingSwatchColor(d: DrawingBody): string {
 
 function periodSummary(d: DrawingBody): string {
   if (d.periods === null) return "모든 봉";
-  if (d.periods.every(isMinutePeriod)) return "분봉";
-  if (d.periods.every((p) => !isMinutePeriod(p))) return "일 이상";
-  return `${d.periods.length}개 주기`;
+  const unique = [...new Set(d.periods)];
+  const [only] = unique;
+  if (unique.length === 1 && only !== undefined) return `${PERIOD_LABEL[only]}봉`;
+  if (unique.length === MINUTE_PERIODS.length && unique.every(isMinutePeriod)) return "분봉";
+  if (unique.length === CALENDAR_PERIODS.length && unique.every((p) => !isMinutePeriod(p))) return "일 이상";
+  return `${unique.length}개 주기`;
 }
 
 export function ObjectTreeBody({ cellId }: { cellId: WindowId }) {

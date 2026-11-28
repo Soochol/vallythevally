@@ -16,7 +16,7 @@ import { useActionKeys, useUiStore } from "../../stores/ui";
 import { ownsChartKeyboard } from "../overlay/topLayer";
 import { menuIndex } from "../overlay/position";
 import { isTypingTarget } from "../../lib/typingTarget";
-import { isMinutePeriod } from "../../lib/symbol";
+import { PERIOD_LABEL } from "../../lib/symbol";
 import { allShortcutsOf, keyTitle, shortcutOf, toolActionId, type ActionKeys } from "../../lib/hotkeys";
 
 export function toolTitle(tool: Tool, keys: ActionKeys, note?: string) {
@@ -247,13 +247,13 @@ function RemoveAllButton({ cellId, action }: { cellId: ReturnType<typeof useSele
   const all = view && surface ? surface.sync.drawings(view.symbol) : [];
   const here = view ? all.filter((d) => inScope(d.scope, layoutId, cellId) && (d.periods === null || d.periods.includes(view.period))) : [];
   const unlocked = here.filter((d) => !d.locked && !prefs.lockAll);
-  const group = view && isMinutePeriod(view.period) ? "분봉" : "일 이상";
+  const periodLabel = view ? `${PERIOD_LABEL[view.period]}봉` : "이 주기";
   return <div className="draw-group" data-open={open || undefined} ref={root}>
     <button type="button" className="draw-tool draw-tool-danger" aria-label="드로잉 지우기 메뉴" title="드로잉 전체 삭제 옵션" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
       <Icon path={DRAWING_ICONS.trash} />
     </button>
     {open && <Menu label="드로잉 전체 삭제" root={root} placement="right" onClose={() => setOpen(false)} items={[
-      { kind: "heading", label: `${group} 드로잉 ${here.length}개` },
+      { kind: "heading", label: `${periodLabel} 드로잉 ${here.length}개` },
       { kind: "action", label: `잠금 제외 모두 지우기 (${unlocked.length}개)`, icon: <Icon path={DRAWING_ICONS.trash} size={14} />, danger: true, disabled: unlocked.length === 0, onSelect: () => action(() => {
         if (!surface || unlocked.length === 0) return;
         surface.sync.commitWithUndo(cellId, unlocked.map((before) => ({ kind: "delete", before })), `드로잉 ${unlocked.length}개를 지웠습니다`);

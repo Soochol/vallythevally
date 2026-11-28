@@ -34,22 +34,26 @@ describe("new drawings take the top z and the target scope", () => {
     expect(commits).toEqual([{ ops: [{ kind: "create", after: placed }] }]);
   });
 
-  test("placing stores the period group of the target period", () => {
-    const minutes = setup([], { symbol: "005930", scope: SCOPE, period: "3m" }).edits.place(toolOf("hline")!, [{ t: 60, price: 50 }], {});
-    const dailyAndUp = setup([], { symbol: "005930", scope: SCOPE, period: "W" }).edits.place(toolOf("hline")!, [{ t: 60, price: 50 }], {});
-    expect(minutes?.periods).toEqual(["1m", "3m", "5m", "10m", "15m", "30m", "60m"]);
-    expect(dailyAndUp?.periods).toEqual(["D", "W", "M", "Q", "Y"]);
+  test("placing stores only the target period", () => {
+    const oneMinute = setup([], { symbol: "005930", scope: SCOPE, period: "1m" }).edits.place(toolOf("hline")!, [{ t: 60, price: 50 }], {});
+    const threeMinutes = setup([], { symbol: "005930", scope: SCOPE, period: "3m" }).edits.place(toolOf("hline")!, [{ t: 60, price: 50 }], {});
+    const daily = setup([], { symbol: "005930", scope: SCOPE, period: "D" }).edits.place(toolOf("hline")!, [{ t: 60, price: 50 }], {});
+    const weekly = setup([], { symbol: "005930", scope: SCOPE, period: "W" }).edits.place(toolOf("hline")!, [{ t: 60, price: 50 }], {});
+    expect(oneMinute?.periods).toEqual(["1m"]);
+    expect(threeMinutes?.periods).toEqual(["3m"]);
+    expect(daily?.periods).toEqual(["D"]);
+    expect(weekly?.periods).toEqual(["W"]);
   });
 
-  test("clones keep the original periods", () => {
-    const { edits } = setup([]);
-    expect(edits.clone([body("a", 1, { periods: null }), body("b", 2, { periods: ["D"] })]).map((d) => d.periods)).toEqual([null, ["D"]]);
+  test("clones default to only the target period regardless of original periods", () => {
+    const { edits } = setup([], { symbol: "005930", scope: SCOPE, period: "15m" });
+    expect(edits.clone([body("a", 1, { periods: null }), body("b", 2, { periods: ["D", "W"] }), body("c", 3, { periods: ["1m", "15m"] })]).map((d) => d.periods)).toEqual([["15m"], ["15m"], ["15m"]]);
   });
 
-  test("paste stores the period group of the target period", () => {
+  test("paste stores only the target period", () => {
     const { edits } = setup([], { symbol: "005930", scope: SCOPE, period: "5m" });
     const result = edits.paste(clipboard.copy([body("a", 1, { periods: ["D", "W", "M", "Q", "Y"] })], "005930")!, shiftBars)!;
-    expect(result.bodies[0]?.periods).toEqual(["1m", "3m", "5m", "10m", "15m", "30m", "60m"]);
+    expect(result.bodies[0]?.periods).toEqual(["5m"]);
   });
 
   test("clones keep their order above the top, unlocked and ungrouped", () => {
