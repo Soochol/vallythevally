@@ -1,4 +1,4 @@
-import { useId, useMemo } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { PreMarketDaySeries } from "../../api/generated/PreMarketDaySeries";
 import {
   buildBreakoutSegments,
@@ -8,12 +8,16 @@ import {
   CHART_VIEW_W,
   classifyBreakout,
   computeHistoricalBand,
+  formatKoreanWeekday,
   formatSecOfDay,
+  formatShortDate,
   formatSignedPct,
   formatVolumeValue,
+  formatWon,
   nearestBandAt,
   pointVolumeValue,
   PREMARKET_END_SEC,
+  resolveComparePillY,
   SPOOF_WATCH_START_SEC,
   type VolumeUnit,
 } from "./logic";
@@ -21,13 +25,49 @@ import {
 interface OverlayChartProps {
   readonly series: readonly PreMarketDaySeries[];
   readonly unit: VolumeUnit;
+  readonly compareSeries: PreMarketDaySeries | null;
+  readonly comparePinned: boolean;
+  readonly onClearPin: () => void;
 }
 
-export function OverlayChart({ series, unit }: OverlayChartProps) {
+export function OverlayChart({
+  series,
+  unit,
+  compareSeries,
+  comparePinned,
+  onClearPin,
+}: OverlayChartProps) {
   const gradPrefix = useId().replace(/:/g, "");
   const priceAboveGradId = `${gradPrefix}-p-above`;
   const volAboveGradId = `${gradPrefix}-v-above`;
   const belowGradId = `${gradPrefix}-below`;
+
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [stageSize, setStageSize] = useState<{ readonly width: number; readonly height: number }>({
+    width: CHART_VIEW_W,
+    height: CHART_VIEW_H,
+  });
+
+  useEffect(() => {
+    const node = stageRef.current;
+    if (!node) return;
+    const sync = (width: number, height: number) => {
+      const nextW = Math.round(width);
+      const nextH = Math.round(height);
+      if (nextW < 120 || nextH < 120) return;
+      setStageSize((prev) => (prev.width === nextW && prev.height === nextH ? prev : { width: nextW, height: nextH }));
+    };
+    const rect = node.getBoundingClientRect();
+    sync(rect.width, rect.height);
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      sync(entry.contentRect.width, entry.contentRect.height);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
 
   const focusSeries = series[series.length - 1] ?? null;
   const pastSeries = useMemo(
@@ -45,8 +85,8 @@ export function OverlayChart({ series, unit }: OverlayChartProps) {
   );
 
   const geom = useMemo(
-    () => buildChartGeometry(series, focusSeries, historicalBand, unit),
-    [series, focusSeries, historicalBand, unit],
+    () => buildChartGeometry(series, focusSeries, historicalBand, unit, stageSize.width, stageSize.height),
+    [series, focusSeries, historicalBand, unit, stageSize],
   );
 
   const priceSegments = useMemo(
@@ -134,6 +174,34 @@ export function OverlayChart({ series, unit }: OverlayChartProps) {
     return `${firstX},${botY} ${top} ${lastX},${botY}`;
   }, [focusSeries, geom, unit]);
 
+  const comparePaths = useMemo(() => {
+    if (!compareSeries || compareSeries.points.length === 0) return null;
+    const pts = compareSeries.points;
+    const lastPt = pts[pts.length - 1]!;
+    const priceLine =
+      pts.length >= 2
+        ? pts.map((p) => `${geom.xOf(p.secOfDay).toFixed(1)},${geom.yOf(p.expectedReturnPct).toFixed(1)}`).join(" ")
+        : null;
+    const volLine =
+      pts.length >= 2
+        ? pts.map((p) => `${geom.xOf(p.secOfDay).toFixed(1)},${geom.yVolOf(pointVolumeValue(p, unit)).toFixed(1)}`).join(" ")
+        : null;
+    const volArea =
+      volLine !== null
+        ? `${geom.xOf(pts[0]!.secOfDay).toFixed(1)},${geom.plotBottom.toFixed(1)} ${volLine} ${geom.xOf(lastPt.secOfDay).toFixed(1)},${geom.plotBottom.toFixed(1)}`
+        : null;
+    return {
+      date: compareSeries.date,
+      lastPt,
+      lastX: geom.xOf(lastPt.secOfDay),
+      lastPriceY: geom.yOf(lastPt.expectedReturnPct),
+      lastVolY: geom.yVolOf(pointVolumeValue(lastPt, unit)),
+      priceLine,
+      volLine,
+      volArea,
+    };
+  }, [compareSeries, geom, unit]);
+
   const isFocusWaiting = focusSeries !== null && focusSeries.source === "flow" && focusSeries.points.length === 0;
   const isFocusLive = focusSeries !== null && focusSeries.source === "flow" && focusSeries.points.length > 0;
   const lastFocusPt = focusSeries && focusSeries.points.length > 0 ? focusSeries.points[focusSeries.points.length - 1]! : null;
@@ -146,19 +214,63 @@ export function OverlayChart({ series, unit }: OverlayChartProps) {
     ? classifyBreakout(pointVolumeValue(lastFocusPt, unit), lastBand, (bp) => bp.minVol, (bp) => bp.maxVol)
     : "solo";
 
+  const focusPricePillY = lastFocusPt
+    ? Math.max(geom.plotTop + 10, Math.min(geom.priceBottom - 10, geom.yOf(lastFocusPt.expectedReturnPct)))
+    : null;
+  const focusVolPillY = lastFocusPt
+    ? Math.max(geom.volTop + 10, Math.min(geom.plotBottom - 10, geom.yVolOf(pointVolumeValue(lastFocusPt, unit))))
+    : null;
+
+  const comparePricePillY = comparePaths
+    ? resolveComparePillY(comparePaths.lastPriceY, focusPricePillY, geom.plotTop + 10, geom.priceBottom - 10)
+    : null;
+  const compareVolPillY = comparePaths
+    ? resolveComparePillY(comparePaths.lastVolY, focusVolPillY, geom.volTop + 10, geom.plotBottom - 10)
+    : null;
+
   const spoofX = geom.xOf(SPOOF_WATCH_START_SEC);
   const spoofW = Math.max(0, geom.xOf(PREMARKET_END_SEC) - spoofX);
   const dividerY = geom.priceBottom + CHART_PANEL_GAP / 2;
+  const bandDimmed = comparePaths !== null;
 
   return (
     <div className="pm-chart-pane" data-testid="premarket-compare-pane">
       <div className="pm-chart-wrap" data-testid="premarket-chart-wrap">
-        <div className="pm-svg-stage">
+        {comparePaths !== null && (
+          <div
+            className="pm-cmp-chip"
+            data-testid="premarket-compare-chip"
+            data-date={comparePaths.date}
+            data-pinned={comparePinned}
+          >
+            <span className="pm-cmp-swatch" aria-hidden="true" />
+            <span className="pm-cmp-date">
+              {formatShortDate(comparePaths.date)}({formatKoreanWeekday(comparePaths.date)})
+              {comparePinned ? " 고정" : ""}
+            </span>
+            <span className="pm-cmp-meta">
+              {formatSignedPct(comparePaths.lastPt.expectedReturnPct)} · {formatWon(comparePaths.lastPt.expectedPriceWon)}원 ·{" "}
+              {formatVolumeValue(pointVolumeValue(comparePaths.lastPt, unit), unit)}
+            </span>
+            {comparePinned && (
+              <button
+                type="button"
+                className="pm-cmp-close"
+                data-testid="premarket-compare-unpin"
+                aria-label="비교 고정 해제"
+                onClick={onClearPin}
+              >
+                ×
+              </button>
+            )}
+          </div>
+        )}
+
+        <div ref={stageRef} className="pm-svg-stage">
           <svg
             className="pm-chart-svg"
             data-testid="premarket-overlay-chart"
-            viewBox={`0 0 ${CHART_VIEW_W} ${CHART_VIEW_H}`}
-            preserveAspectRatio="none"
+            viewBox={`0 0 ${geom.viewWidth} ${geom.viewHeight}`}
             role="img"
             aria-label="장전 예상체결가 및 예상체결량 과거 범위 대비 차트"
           >
@@ -217,7 +329,7 @@ export function OverlayChart({ series, unit }: OverlayChartProps) {
             })}
 
             {priceBandPolys !== null && (
-              <g data-testid="premarket-price-band">
+              <g className="pm-band-group" data-testid="premarket-price-band" data-dimmed={bandDimmed}>
                 <polygon className="pm-band-outer" points={priceBandPolys.outer} />
                 <polygon className="pm-band-inner" points={priceBandPolys.inner} />
                 <polyline className="pm-band-median" points={priceBandPolys.median} />
@@ -256,7 +368,27 @@ export function OverlayChart({ series, unit }: OverlayChartProps) {
               </g>
             )}
 
-            {focusSeries && lastFocusPt && (
+            {comparePaths !== null && comparePricePillY !== null && (
+              <g data-testid="premarket-compare-price-series" data-date={comparePaths.date}>
+                {comparePaths.priceLine !== null && (
+                  <polyline className="pm-cmp-line" points={comparePaths.priceLine} />
+                )}
+                <circle
+                  className="pm-cmp-dot"
+                  cx={comparePaths.lastX}
+                  cy={comparePaths.lastPriceY}
+                  r={3.8}
+                />
+                <g transform={`translate(${(geom.plotRight + 5).toFixed(1)}, ${comparePricePillY.toFixed(1)})`}>
+                  <rect className="pm-cmp-pill-bg" x={0} y={-9} width={52} height={18} rx={9} />
+                  <text className="pm-cmp-pill-text" x={26} y={3.5} textAnchor="middle">
+                    {formatSignedPct(comparePaths.lastPt.expectedReturnPct, 1)}
+                  </text>
+                </g>
+              </g>
+            )}
+
+            {focusSeries && lastFocusPt && focusPricePillY !== null && (
               <g>
                 {isFocusLive && (
                   <line
@@ -286,23 +418,21 @@ export function OverlayChart({ series, unit }: OverlayChartProps) {
                   cy={geom.yOf(lastFocusPt.expectedReturnPct)}
                   r={4.2}
                 />
-                <g
-                  transform={`translate(${(geom.plotRight + 5).toFixed(1)}, ${Math.max(geom.plotTop + 10, Math.min(geom.priceBottom - 10, geom.yOf(lastFocusPt.expectedReturnPct))).toFixed(1)})`}
-                >
+                <g transform={`translate(${(geom.plotRight + 5).toFixed(1)}, ${focusPricePillY.toFixed(1)})`}>
                   <rect
                     className="pm-end-pill-bg"
                     data-kind="price"
                     data-state={priceEndState}
                     x={0}
-                    y={-9.5}
-                    width={50}
-                    height={19}
-                    rx={9.5}
+                    y={-9}
+                    width={52}
+                    height={18}
+                    rx={9}
                   />
                   <text
                     className="pm-end-pill-text"
                     data-state={priceEndState}
-                    x={25}
+                    x={26}
                     y={3.5}
                     textAnchor="middle"
                   >
@@ -319,10 +449,10 @@ export function OverlayChart({ series, unit }: OverlayChartProps) {
               x2={geom.plotRight}
               y2={dividerY}
             />
-            <text className="pm-panel-tag" x={geom.plotLeft + 4} y={geom.plotTop + 10}>
+            <text className="pm-panel-tag" x={geom.plotLeft + 4} y={geom.plotTop + 11}>
               예상가
             </text>
-            <text className="pm-panel-tag" x={geom.plotLeft + 4} y={geom.volTop + 10}>
+            <text className="pm-panel-tag" x={geom.plotLeft + 4} y={geom.volTop + 11}>
               예상물량
             </text>
 
@@ -341,7 +471,7 @@ export function OverlayChart({ series, unit }: OverlayChartProps) {
             </text>
 
             {volBandPolys !== null && (
-              <g data-testid="premarket-vol-band">
+              <g className="pm-band-group" data-testid="premarket-vol-band" data-dimmed={bandDimmed}>
                 <polygon className="pm-band-outer" points={volBandPolys.outer} />
                 <polygon className="pm-band-inner" points={volBandPolys.inner} />
                 <polyline className="pm-band-median" points={volBandPolys.median} />
@@ -393,7 +523,30 @@ export function OverlayChart({ series, unit }: OverlayChartProps) {
               </g>
             )}
 
-            {focusSeries && lastFocusPt && (
+            {comparePaths !== null && compareVolPillY !== null && (
+              <g data-testid="premarket-compare-vol-series" data-date={comparePaths.date}>
+                {comparePaths.volArea !== null && (
+                  <polygon className="pm-cmp-area" points={comparePaths.volArea} />
+                )}
+                {comparePaths.volLine !== null && (
+                  <polyline className="pm-cmp-line" points={comparePaths.volLine} />
+                )}
+                <circle
+                  className="pm-cmp-dot"
+                  cx={comparePaths.lastX}
+                  cy={comparePaths.lastVolY}
+                  r={3.6}
+                />
+                <g transform={`translate(${(geom.plotRight + 5).toFixed(1)}, ${compareVolPillY.toFixed(1)})`}>
+                  <rect className="pm-cmp-pill-bg" x={0} y={-9} width={52} height={18} rx={9} />
+                  <text className="pm-cmp-pill-text" x={26} y={3.5} textAnchor="middle">
+                    {formatVolumeValue(pointVolumeValue(comparePaths.lastPt, unit), unit, unit === "qty")}
+                  </text>
+                </g>
+              </g>
+            )}
+
+            {focusSeries && lastFocusPt && focusVolPillY !== null && (
               <g>
                 {(isFocusLive || volEndState === "above") && (
                   <circle
@@ -413,23 +566,21 @@ export function OverlayChart({ series, unit }: OverlayChartProps) {
                   cy={geom.yVolOf(pointVolumeValue(lastFocusPt, unit))}
                   r={4}
                 />
-                <g
-                  transform={`translate(${(geom.plotRight + 5).toFixed(1)}, ${Math.max(geom.volTop + 10, Math.min(geom.plotBottom - 10, geom.yVolOf(pointVolumeValue(lastFocusPt, unit)))).toFixed(1)})`}
-                >
+                <g transform={`translate(${(geom.plotRight + 5).toFixed(1)}, ${focusVolPillY.toFixed(1)})`}>
                   <rect
                     className="pm-end-pill-bg"
                     data-kind="vol"
                     data-state={volEndState}
                     x={0}
-                    y={-9.5}
-                    width={50}
-                    height={19}
-                    rx={9.5}
+                    y={-9}
+                    width={52}
+                    height={18}
+                    rx={9}
                   />
                   <text
                     className="pm-end-pill-text"
                     data-state={volEndState}
-                    x={25}
+                    x={26}
                     y={3.5}
                     textAnchor="middle"
                   >
@@ -444,7 +595,7 @@ export function OverlayChart({ series, unit }: OverlayChartProps) {
                 key={sec}
                 className="pm-axis-text"
                 x={geom.xOf(sec)}
-                y={CHART_VIEW_H - 7}
+                y={geom.viewHeight - 7}
                 textAnchor="middle"
               >
                 {formatSecOfDay(sec, false)}
@@ -452,7 +603,7 @@ export function OverlayChart({ series, unit }: OverlayChartProps) {
             ))}
           </svg>
 
-          {isFocusWaiting && populatedPastCount > 0 && (
+          {isFocusWaiting && populatedPastCount > 0 && comparePaths === null && (
             <div className="pm-waiting-hint" data-testid="premarket-waiting-hint">
               과거 {populatedPastCount}일 범위
             </div>
