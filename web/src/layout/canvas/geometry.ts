@@ -1,3 +1,4 @@
+import type { LadderDensity } from "../../features/order/orderSettings";
 import { contentMinSize, WINDOW_HEAD_HEIGHT, type WindowKind } from "../kinds";
 import type { Rect } from "../placement";
 
@@ -14,8 +15,8 @@ export const toPx = (rect: Rect, area: Area): Rect => ({ x: rect.x * area.w, y: 
 
 export const toRatio = (rect: Rect, area: Area): Rect => ({ x: rect.x / area.w, y: rect.y / area.h, w: rect.w / area.w, h: rect.h / area.h });
 
-export function minWindowSize(kind: WindowKind, rateHidden = false): Size {
-  const { w, h } = contentMinSize(kind, rateHidden);
+export function minWindowSize(kind: WindowKind, rateHidden = false, density: LadderDensity = "normal"): Size {
+  const { w, h } = contentMinSize(kind, rateHidden, density);
   return { w, h: h + WINDOW_HEAD_HEIGHT };
 }
 

@@ -42,6 +42,14 @@ describe("최고·최저 꼬리표 자리", () => {
     expect(140 + placement.top).toBeGreaterThanOrEqual(SURFACE.avoid.bottom);
   });
 
+  test("최고점이 범례 상자 안쪽에 놓여도 꼬리표는 범례 밖으로 피한다", () => {
+    const placement = placeExtremeLabel("high", { x: 100, y: 60 }, "최고 70,000", SURFACE);
+    const left = 100 + placement.left;
+    const top = 60 + placement.top;
+    expect(placement.overlap).toBe(0);
+    expect(left >= SURFACE.avoid.right || top >= SURFACE.avoid.bottom).toBe(true);
+  });
+
   test("패널 위·아래·좌·우 8px 안쪽에 가둔다", () => {
     const topEdge = placeExtremeLabel("high", { x: 600, y: 10 }, "최고 70,000", SURFACE);
     expect(10 + topEdge.top).toBeGreaterThanOrEqual(8);

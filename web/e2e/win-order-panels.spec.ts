@@ -387,6 +387,106 @@ test("등락률을 끈 10호가 창을 최소 폭 232px로 줄여도 잔량·체
   expect(await cutTexts(book)).toEqual([]);
 });
 
+test("초촘촘 호가주문 창은 340×394와 등락률 숨김 292×394까지 줄어들고 좁은 폭에서도 정보 카드·체결강도와 프리셋이 잘리지 않는다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  const api = tradingApi(scenario, [openOrder("0000001", "buy", 69_900, 10)]);
+  api.holdings = [HOLDING];
+  nxtTraded(scenario, true);
+  pinQuote(scenario, CODE, BASE);
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/fundamentals`, { body: { symbol: CODE, upperLimit: 91_000, lowerLimit: 49_000, ...FUNDAMENTAL_FIGURES } });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: askAtLastSnapshot() });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/trades`, { body: { symbol: CODE, venue: "combined", trades: [], skippedRows: 0 } });
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [
+    { id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS },
+    { id: "order", link: null, kind: "order", venue: "krx" },
+  ];
+  const canvas = { rects: { "cell-0": { x: 0.7, y: 0, w: 0.3, h: 0.3 }, order: { x: 0.01, y: 0.01, w: 0.05, h: 0.05 } }, order: ["cell-0", "order"] };
+  scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas", orderSettings: { ...DEFAULT_ORDER_SETTINGS, ladderDensity: "normal", rate: true } });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(ladderRows(page)).toHaveCount(20);
+  await expect(page.getByTestId("summary-quantity")).toContainText("120");
+  await expect(page.getByTestId("summary-buyable")).toContainText("500,000,000원");
+  lastTrade(scenario, BASE, 1, 123);
+  await expect(page.getByTestId("ladder-strength")).toContainText("101.50%");
+
+  const orderFrame = page.locator('[data-canvas-window="order"]');
+  const frameSize = async () => {
+    const box = (await orderFrame.boundingBox())!;
+    return { w: Math.round(box.width), h: Math.round(box.height) };
+  };
+  await expect.poll(frameSize).toEqual({ w: 420, h: 554 });
+
+  await openSettings(page);
+  await page.getByTestId("order-settings").getByRole("group", { name: "호가 간격" }).getByRole("button", { name: "초촘촘", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(win(page)).toHaveAttribute("data-ladder-density", "ultra");
+  await expect.poll(frameSize).toEqual({ w: 340, h: 394 });
+
+  const assertCompactLayout = async (label: string) => {
+    const ladderBox = (await page.getByTestId("price-ladder").boundingBox())!;
+    const priceBox = (await ladderRows(page).first().locator(".mw-px").boundingBox())!;
+    const card = infoCard(page);
+    const strength = page.getByTestId("ladder-strength");
+    await expect(card, label).toBeVisible();
+    await expect(strength, label).toBeVisible();
+    const cardBox = (await card.boundingBox())!;
+    const strengthBox = (await strength.boundingBox())!;
+    expect(cardBox.x, label).toBeGreaterThanOrEqual(priceBox.x + priceBox.width - 1);
+    expect(cardBox.x + cardBox.width, label).toBeLessThanOrEqual(ladderBox.x + ladderBox.width + 1);
+    expect(strengthBox.x + strengthBox.width, label).toBeLessThanOrEqual(priceBox.x + 1);
+    expect(strengthBox.x, label).toBeGreaterThanOrEqual(ladderBox.x - 1);
+
+    const quantityRow = page.getByTestId("order-quantity-row");
+    expect(await cutTexts(win(page)), label).toEqual([]);
+    for (const row of [quantityRow, page.getByTestId("order-summary"), page.locator(".od-account-bar")]) {
+      expect(await overlappingChildren(row), label).toEqual([]);
+    }
+    const presetFit = await quantityRow.evaluate((row) => {
+      const rowBox = row.getBoundingClientRect();
+      const buttons = [...row.querySelectorAll<HTMLElement>(".od-preset")];
+      return {
+        noHorizontalOverflow: row.scrollWidth <= row.clientWidth + 1,
+        count: buttons.length,
+        inside: buttons.every((button) => {
+          const box = button.getBoundingClientRect();
+          return box.width > 0 && box.left >= rowBox.left - 1 && box.right <= rowBox.right + 1;
+        }),
+      };
+    });
+    expect(presetFit, label).toEqual({ noHorizontalOverflow: true, count: 4, inside: true });
+  };
+
+  await assertCompactLayout("ultra 340px rate on");
+
+  const cycle = page.locator(".od-preset-cycle");
+  await expect(cycle).toBeVisible();
+  await expect(cycle).toHaveText("금액▾");
+  await cycle.click();
+  await expect(cycle).toHaveText("매수▾");
+  await cycle.click();
+  await expect(cycle).toHaveText("매도▾");
+  await cycle.click();
+  await expect(cycle).toHaveText("금액▾");
+
+  await openSettings(page);
+  await page.getByRole("checkbox", { name: "등락률 표시" }).uncheck();
+  await page.keyboard.press("Escape");
+  await expect.poll(frameSize).toEqual({ w: 292, h: 394 });
+  await assertCompactLayout("ultra 292px rate off");
+
+  await openSettings(page);
+  await page.getByRole("checkbox", { name: "등락률 표시" }).check();
+  await page.keyboard.press("Escape");
+  await expect.poll(frameSize).toEqual({ w: 340, h: 394 });
+  await orderFrame.evaluate((element) => { element.style.width = "420px"; });
+  await expect.poll(async () => Math.round((await orderFrame.boundingBox())!.width)).toBe(420);
+  await assertCompactLayout("ultra 420px rate on");
+});
+
 test("보유가 없으면 평단가 점 옆에 안내가 보이고 보유가 있으면 점이 가격 숫자 왼쪽에 있으며 끄면 사라진다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario).holdings = [];

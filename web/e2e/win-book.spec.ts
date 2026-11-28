@@ -1346,16 +1346,16 @@ test.describe("10호가 창 높이 축소", () => {
     await density.getByRole("button", { name: "촘촘", exact: true }).click();
     await expect.poll(rowHeight).toBe(20);
     await expect.poll(async () => (await ladderFit(page)).total).toBe(FULL_LADDER_ROWS);
-    expect((await ladderFit(page)).outside).toBe(0);
+    await expect.poll(async () => (await ladderFit(page)).outside).toBe(0);
 
     await setBookGroupHeight(page, 480);
     await expect.poll(async () => (await ladderFit(page)).total).toBeLessThan(FULL_LADDER_ROWS);
-    expect((await ladderFit(page)).outside).toBe(0);
+    await expect.poll(async () => (await ladderFit(page)).outside).toBe(0);
 
     await density.getByRole("button", { name: "초촘촘", exact: true }).click();
     await expect.poll(rowHeight).toBe(16);
     await expect.poll(async () => (await ladderFit(page)).total).toBe(FULL_LADDER_ROWS);
-    expect((await ladderFit(page)).outside).toBe(0);
+    await expect.poll(async () => (await ladderFit(page)).outside).toBe(0);
     await pollSaved(() => scenario.documents.uiState()["orderSettings"]).toMatchObject({ ladderDensity: "ultra" });
 
     await setBookGroupHeight(page, null);
@@ -1365,5 +1365,34 @@ test.describe("10호가 창 높이 축소", () => {
     await expect(book(page)).toHaveAttribute("data-ladder-density", "ultra");
     await expect.poll(rowHeight).toBe(16);
     await expect.poll(cardHeight).toBe(160);
+  });
+
+  test("초촘촘 10호가 창은 자유 배치에서 240×238까지 줄어들고 사다리 행이 밖으로 넘치지 않는다", async ({ page, scenario }) => {
+    const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+    const windows: LayoutWindow[] = [
+      { id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS },
+      { id: "book", link: null, kind: "book" },
+    ];
+    const canvas = { rects: { "cell-0": { x: 0.7, y: 0, w: 0.3, h: 0.3 }, book: { x: 0.01, y: 0.01, w: 0.05, h: 0.05 } }, order: ["cell-0", "book"] };
+    scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
+    scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas", orderSettings: { ladderDensity: "ultra", rate: true } });
+    scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/fundamentals`, { body: { symbol: CODE, upperLimit: 91000, lowerLimit: 49000, ...FUNDAMENTAL_FIGURES } });
+    scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: bookFitSnapshot() });
+    scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/trades`, { body: { symbol: CODE, venue: "combined", trades: [], skippedRows: 0 } });
+    pinQuote(scenario, CODE, BOOK_BASE, 1000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await expect(book(page)).toHaveAttribute("data-ladder-density", "ultra");
+
+    const bookFrame = page.locator('[data-canvas-window="book"]');
+    await expect.poll(async () => {
+      const box = (await bookFrame.boundingBox())!;
+      return { w: Math.round(box.width), h: Math.round(box.height) };
+    }).toEqual({ w: 240, h: 238 });
+    await expect.poll(async () => (await ladderFit(page)).outside).toBe(0);
+    const fit = await ladderFit(page);
+    expect(fit.total).toBeGreaterThanOrEqual(4);
+    expect(fit.asks).toBe(fit.bids);
   });
 });

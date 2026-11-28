@@ -8,7 +8,7 @@ export type DockSpace = { area: Size; gap: number; windows: readonly WindowRef[]
 export function windowMinSize(windows: readonly WindowRef[], window: WindowId): Size {
   const ref = windows.find((candidate) => candidate.id === window);
   if (!ref) throw new Error(`창 목록에 없는 창 ${window}의 최소 크기를 찾았습니다`);
-  return contentMinSize(ref.kind, ref.rateHidden);
+  return contentMinSize(ref.kind, ref.rateHidden, ref.ladderDensity);
 }
 
 export function tabsMinSize(windows: readonly WindowRef[], tabs: readonly WindowId[]): Size {

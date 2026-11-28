@@ -133,20 +133,36 @@ const stable = async (page: Page, n = 1) => {
   return measure(page, n);
 };
 
-test("1440px 한 칸에 지표 일곱 개를 띄워도 봉이 범례 아래 끝 위로 그려지지 않는다", async ({ page, scenario }) => {
+test("1440px 한 칸에 지표 일곱 개를 띄우고 접거나 펼쳐도 가격 패널 위 여백은 0.08로 고정되고 봉 세로 위치가 밀리지 않는다", async ({ page, scenario }) => {
   await page.addInitScript(installChartProbe);
   seedCharts(scenario, [chartWindow("cell-0", { indicators: movingAverages(7) })]);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await ready(page);
   await expect(page.locator("[data-legend-tier]").first()).toHaveAttribute("data-legend-tier", "compact");
-  await expect(cell(page).getByRole("button", { name: /^지표 7/ })).toBeVisible();
-  const measured = await stable(page);
-  expect(measured.tier).toBe("compact");
-  const legendBottom = measured.legend.bottom - measured.chart.y;
-  expect(measured.topMargin * measured.paneHeight).toBeGreaterThanOrEqual(legendBottom);
-  expect(measured.topBarY).not.toBeNull();
-  expect(measured.topBarY!).toBeGreaterThanOrEqual(legendBottom - 0.5);
+  const pill = cell(page).getByRole("button", { name: /^지표 7/ });
+  await expect(pill).toBeVisible();
+  await expect(pill).toHaveAttribute("aria-expanded", "true");
+  const expanded = await stable(page);
+  expect(expanded.tier).toBe("compact");
+  expect(expanded.topMargin).toBe(0.08);
+  expect(expanded.topBarY).not.toBeNull();
+  const expandedLegendBottom = expanded.legend.bottom - expanded.chart.y;
+  expect(expandedLegendBottom).toBeGreaterThan(expanded.topMargin * expanded.paneHeight);
+
+  await pill.click();
+  await expect(pill).toHaveAttribute("aria-expanded", "false");
+  const folded = await stable(page);
+  expect(folded.legend.height).toBeLessThan(expanded.legend.height);
+  expect(folded.topMargin).toBe(0.08);
+  expect(folded.topBarY).toBe(expanded.topBarY);
+
+  await pill.click();
+  await expect(pill).toHaveAttribute("aria-expanded", "true");
+  const reopened = await stable(page);
+  expect(reopened.legend.height).toBeCloseTo(expanded.legend.height, 1);
+  expect(reopened.topMargin).toBe(0.08);
+  expect(reopened.topBarY).toBe(expanded.topBarY);
 });
 
 test("여덟 칸에서는 범례가 가격 패널의 30%를 넘지 않고 날짜 글자가 가격축 위로 넘치지 않는다", async ({ page, scenario }) => {

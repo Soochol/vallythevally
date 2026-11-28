@@ -181,6 +181,14 @@ test("방향키로 고른 줄은 초점 테두리 없이 바탕만 있고 Alt �
   await expect(main(page, "086520")).toHaveAttribute("aria-current", "true");
   await expect(main(page, "086520")).toBeFocused();
   await expect(main(page, "086520")).toHaveCSS("outline-style", "none");
+  const activeStyle = await panel(page).locator('li[data-code="086520"]').evaluate((el) => ({
+    bg: getComputedStyle(el).backgroundColor,
+    beforeContent: getComputedStyle(el, "::before").content,
+    borderLeftWidth: getComputedStyle(el).borderLeftWidth,
+  }));
+  expect(activeStyle.bg).not.toBe("rgba(0, 0, 0, 0)");
+  expect(activeStyle.beforeContent).toBe("none");
+  expect(activeStyle.borderLeftWidth).toBe("0px");
   await page.keyboard.press("Alt+ArrowDown");
   await expect.poll(() => codes(page)).toEqual(["005930", "005935", "086520", "000660"]);
 });
