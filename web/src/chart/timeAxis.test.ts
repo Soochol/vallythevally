@@ -163,3 +163,51 @@ test("변경 중에 라이브러리가 오른쪽 오프셋을 동기로 바꿔�
   expect(f.scale.scrollPosition()).toBeCloseTo(-1.2, 8);
   expect(f.scale.getVisibleLogicalRange()!.to - index).toBeCloseTo(-1.2, 8);
 });
+
+test("분봉 차트에서 야간·주말 갭을 넘는 미래 시각을 반복 추가·제거해도 주 봉 앵커로 위치가 이동하지 않는다", () => {
+  const fridayClose = Date.parse("2026-11-06T19:55:00+09:00") / 1000;
+  const mainTimes = Array.from({ length: 40 }, (_, i) => fridayClose - (39 - i) * 60);
+  const bars = mainTimes.map((t) => ({ t }));
+  const mondayOpen = Date.parse("2026-11-09T08:00:00+09:00") / 1000;
+  const futureTimes = [
+    ...Array.from({ length: 4 }, (_, i) => fridayClose + (i + 1) * 60),
+    ...Array.from({ length: 21 }, (_, i) => mondayOpen + i * 60),
+  ];
+  const f = scaleOf(mainTimes, true);
+  const scroll = new PendingScroll(f.afterNextPaint);
+  const lastMain = mainTimes[mainTimes.length - 1]!;
+  const lastMainX = () => {
+    const idx = f.scale.timeToIndex(toChartTime(lastMain), false);
+    if (idx === null || !logical(idx)) throw new Error("마지막 주 봉 인덱스 없음");
+    return f.scale.logicalToCoordinate(idx);
+  };
+  const initialRange = f.scale.getVisibleLogicalRange()!;
+  const initialX = lastMainX();
+
+  for (let cycle = 0; cycle < 5; cycle++) {
+    preserveTimeRange(f.scale, "1m", scroll, () => f.change([...mainTimes, ...futureTimes]), bars);
+    f.paint();
+    expect(f.scale.getVisibleLogicalRange()).toEqual(initialRange);
+    expect(lastMainX()).toBeCloseTo(initialX!, 8);
+
+    preserveTimeRange(f.scale, "1m", scroll, () => f.change(mainTimes), bars);
+    f.paint();
+    expect(f.scale.getVisibleLogicalRange()).toEqual(initialRange);
+    expect(lastMainX()).toBeCloseTo(initialX!, 8);
+  }
+});
+
+test("시간축 변화가 없고 미적용 이동도 없으면 scrollToPosition을 호출하지 않는다", () => {
+  const base = Date.parse("2026-11-09T10:00:00+09:00") / 1000;
+  const mainTimes = Array.from({ length: 20 }, (_, i) => base + i * 60);
+  const f = scaleOf(mainTimes, true);
+  let calls = 0;
+  const rawScroll = f.scale.scrollToPosition;
+  f.scale.scrollToPosition = (next, animated) => {
+    calls++;
+    rawScroll(next, animated);
+  };
+  const scroll = new PendingScroll(f.afterNextPaint);
+  preserveTimeRange(f.scale, "1m", scroll, () => {}, mainTimes.map((t) => ({ t })));
+  expect(calls).toBe(0);
+});

@@ -322,6 +322,7 @@ export class ChartController {
         priceAxisGeometry: () => this.priceAxisGeometry(),
         requestFrame: () => this.requestLegendSources("indicators"),
         guard: (draw) => this.withDataGuard(draw),
+        preserve: (draw) => this.preserveTime(draw),
         axisFormatted: (pane, side) => this.axisLabels.record(pane, side),
         axisCoordinates: (pane, side) => this.axisLabels.lastCoordinates(pane, side),
         axisFailed: (pane, error, side) => this.axisLabels.failed(pane, error, side),
@@ -417,9 +418,9 @@ export class ChartController {
       this.emitPointedBar(visible ? barInterval(bar.t, this.period()) : null, visible ? bar.c : null);
     });
     this.chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
+      if (this.settingData) return;
       const r = this.chart.timeScale().getVisibleLogicalRange();
       this.initialRange.rangeChanged(r);
-      if (this.settingData) return;
       const left = this.leftT();
       const before = left === null ? -1 : barIndexAtOrAfter(this.bars, left);
       if (r && before >= 0 && before < LOAD_OLDER_WITHIN && (this.tickReplay === null || this.tickReplayCanLoadPrior())) this.feed.needOlder();
@@ -526,8 +527,10 @@ export class ChartController {
       this.paneLayoutDirty = true;
       const configs = chartIndicators(next.settings, next.period, !isIndex);
       const panels = chartPanels(next.settings, next.period, !isIndex);
-      this.withDataGuard(() => preserveTimeRange(this.chart.timeScale(), next.period, this.pendingScroll, () => this.indicators.setConfigs(configs, panels)));
-      this.syncLeftPriceScale();
+      this.withDataGuard(() => {
+        preserveTimeRange(this.chart.timeScale(), next.period, this.pendingScroll, () => this.indicators.setConfigs(configs, panels), this.bars);
+        this.syncLeftPriceScale();
+      });
     }
     if (prev !== null && prev.settings.candlesOnTop !== next.settings.candlesOnTop) this.indicators.syncPriceOrder();
     if (prev !== null && prev.settings.scalePriceOnly !== next.settings.scalePriceOnly) this.indicators.syncPriceScale();
@@ -612,7 +615,7 @@ export class ChartController {
         const lastPointIndex = drawn ? drawn.to - timeScale.scrollPosition() : null;
         const fitted = this.fitInitialRange();
         if (userShift !== 0 && fitted && lastPointIndex !== null) this.pendingScroll.scrollTo(timeScale, fitted.to - lastPointIndex + userShift);
-      } else preserveTimeRange(this.chart.timeScale(), this.period(), this.pendingScroll, draw);
+      } else preserveTimeRange(this.chart.timeScale(), this.period(), this.pendingScroll, draw, this.bars);
     });
     this.requestLegendSources("indicators");
     this.renderLegend();
@@ -670,7 +673,7 @@ export class ChartController {
     this.indicatorLegend.invalidatePanelLayout();
     this.lastAxisCeil = null;
     this.paneLayoutDirty = true;
-    this.chart.applyOptions(this.chartOptions());
+    this.chart.applyOptions(this.chartOptions(false));
     applyMainColors(this.main, tokens);
     this.indicators.setTheme();
     this.compare.setTheme();
@@ -814,10 +817,10 @@ export class ChartController {
       }
       this.requestTailLegendSources(next.length - 1);
     } else if (plan.preserveRange) {
-      this.withDataGuard(() => preserveTimeRange(this.chart.timeScale(), this.period(), this.pendingScroll, () => {
+      this.preserveTime(() => {
         this.setBars(next);
         this.indicators.reset(plan.history);
-      }));
+      });
       if (this.financialHoverTime !== null) this.hoverIndex = barIndexAt(this.bars, this.financialHoverTime);
       this.renderLegend();
     } else {
@@ -1009,7 +1012,7 @@ export class ChartController {
     return offset;
   }
 
-  private chartOptions(): DeepPartial<ChartOptions> {
+  private chartOptions(includeRightOffset = true): DeepPartial<ChartOptions> {
     const t = this.tokens;
     const percentage = axisPriceFormat("%", 0.01, this.priceAxisGeometry(true));
     const crossLine = { color: t.crosshair, style: LineStyle.Dashed, width: 1 as const, labelBackgroundColor: t.raised };
@@ -1031,7 +1034,7 @@ export class ChartController {
       rightPriceScale: { minimumWidth: this.axisWidth(), alignLabels: true, entireTextOnly: true, borderColor: t.line, scaleMargins: { top: this.priceTopMargin, bottom: PRICE_BOTTOM_MARGIN } },
       timeScale: {
         borderColor: t.line,
-        rightOffset: this.rightOffset(),
+        ...(includeRightOffset ? { rightOffset: this.rightOffset() } : {}),
         timeVisible: isIntraday(this.period()),
         secondsVisible: false,
         tickMarkFormatter: (time: Time, type: TickMarkType) => formatTickMark(time as UTCTimestamp, type, this.period()),
@@ -1049,9 +1052,13 @@ export class ChartController {
     return this.view?.period ?? "D";
   }
 
+  private preserveTime(change: () => void): void {
+    this.withDataGuard(() => preserveTimeRange(this.chart.timeScale(), this.period(), this.pendingScroll, change, this.bars));
+  }
+
   private recreateMain(isIndex: boolean): void {
     this.indicators.flush();
-    this.withDataGuard(() => preserveTimeRange(this.chart.timeScale(), this.period(), this.pendingScroll, () => {
+    this.preserveTime(() => {
       const replaced = this.main;
       this.indicators.detachMainSeries(replaced.api);
       this.main = addMainSeries(this.chart, this.view?.settings.style ?? "candle", this.tokens, isIndex, this.lastPriceHost, this.priceAxisGeometry());
@@ -1059,7 +1066,7 @@ export class ChartController {
       this.indicators.attachMainSeries(this.main.api);
       this.extensions.forEach((ext) => ext.reattach());
       this.setBars(this.bars);
-    }));
+    });
   }
 
   private setBars(bars: Bar[]): void {
@@ -1742,10 +1749,10 @@ export class ChartController {
       }
       return;
     }
-    this.withDataGuard(() => preserveTimeRange(this.chart.timeScale(), this.period(), this.pendingScroll, () => {
+    this.preserveTime(() => {
       this.setBars(bars);
       this.indicators.prepend(h);
-    }));
+    });
     if (this.financialHoverTime !== null) this.hoverIndex = barIndexAt(this.bars, this.financialHoverTime);
     this.compare.coverFrom(this.leftT());
     this.renderLegend();

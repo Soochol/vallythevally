@@ -1,10 +1,11 @@
 import { november9BarAt } from "./fixtures/frames";
 import type { Page } from "@playwright/test";
 import type { Layout } from "../src/api/generated/Layout";
+import { installChartProbe } from "./chart-probe";
 import { installFrameProbe } from "./frame-probe";
 import { parseChartSettings } from "../src/chart/settings";
 import { type Scenario, barTimes, cell, chartOf, DEFAULT_LAYOUT_ID, dragTowardPast, expect, test, firstChart, withFirstChart, pollSaved } from "./harness";
-import { addTyped, closeAdd } from "./indicator-ui";
+import { addTyped, closeAdd, kindOption, openAdd } from "./indicator-ui";
 
 test.use({ clockStart: "20261109100030" });
 
@@ -458,4 +459,103 @@ test("일목균형표 설정에서 표시 요소 토글·보기 프리셋·구�
   await expect(editor.getByRole("switch", { name: "전환선", exact: true })).toHaveAttribute("aria-checked", "false");
   await expect(editor.getByRole("switch", { name: "기준선", exact: true })).toHaveAttribute("aria-checked", "false");
   await expect(editor.getByRole("switch", { name: "후행스팬", exact: true })).toHaveAttribute("aria-checked", "false");
+});
+
+test("분봉 차트에서 일목균형표를 반복 토글 ON/OFF해도 가시 시간축 범위와 마지막 봉 화면 위치가 이동하지 않는다", async ({ page, scenario }) => {
+  await seedLayout(scenario, "1m", [], []);
+  await page.addInitScript(installChartProbe);
+  await page.addInitScript(installFrameProbe);
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect.poll(() => page.evaluate(() => Boolean(window.chartProbe))).toBe(true);
+
+  const settledViewport = () => page.evaluate(async () => {
+    let previous = "";
+    let equalFrames = 0;
+    for (let i = 0; i < 120; i++) {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      const scale = window.chartProbe.chart.timeScale();
+      const range = scale.getVisibleLogicalRange();
+      const main = window.frameProbe.snapshot().find((s) => s.type === "Candlestick");
+      const lastTime = main?.data.at(-1)?.time;
+      const lastX = lastTime !== undefined ? scale.timeToCoordinate(lastTime) : null;
+      const key = JSON.stringify([range, lastX, scale.width()]);
+      equalFrames = key === previous ? equalFrames + 1 : 0;
+      previous = key;
+      if (equalFrames >= 4 && range !== null && lastX !== null) return { range, lastX };
+    }
+    throw new Error("Viewport did not settle");
+  });
+
+  const baseline = await settledViewport();
+  const ichimokuOption = kindOption(page, "일목균형표");
+
+  await openAdd(page);
+  for (let cycle = 0; cycle < 3; cycle++) {
+    await ichimokuOption.click();
+    await expect(ichimokuOption).toHaveAttribute("aria-selected", "true");
+    await expect.poll(async () => (await series(page)).filter((s) => s.type === "Custom" && s.data.length > 0).length).toBe(6);
+    const afterOn = await settledViewport();
+    expect(afterOn.range.from).toBeCloseTo(baseline.range.from, 4);
+    expect(afterOn.range.to).toBeCloseTo(baseline.range.to, 4);
+    expect(afterOn.lastX).toBeCloseTo(baseline.lastX, 1);
+
+    await ichimokuOption.click();
+    await expect(ichimokuOption).toHaveAttribute("aria-selected", "false");
+    await expect.poll(async () => (await series(page)).filter((s) => s.type === "Custom" && s.data.length > 0).length).toBe(0);
+    const afterOff = await settledViewport();
+    expect(afterOff.range.from).toBeCloseTo(baseline.range.from, 4);
+    expect(afterOff.range.to).toBeCloseTo(baseline.range.to, 4);
+    expect(afterOff.lastX).toBeCloseTo(baseline.lastX, 1);
+  }
+  await closeAdd(page);
+
+  await openAdd(page);
+  await ichimokuOption.click();
+  await expect(ichimokuOption).toHaveAttribute("aria-selected", "true");
+  await closeAdd(page);
+  await expect.poll(async () => (await series(page)).filter((s) => s.type === "Custom" && s.data.length > 0).length).toBe(6);
+  const toggleBtn = page.locator("[data-indicator-row]", { hasText: "일목균형표" }).locator('[data-indicator-command="toggle"]');
+  await toggleBtn.click();
+  await expect.poll(async () => (await series(page)).filter((s) => s.type === "Custom" && s.data.length > 0).length).toBe(0);
+  const afterHide = await settledViewport();
+  expect(afterHide.range.from).toBeCloseTo(baseline.range.from, 4);
+  expect(afterHide.range.to).toBeCloseTo(baseline.range.to, 4);
+  expect(afterHide.lastX).toBeCloseTo(baseline.lastX, 1);
+
+  await toggleBtn.click();
+  await expect.poll(async () => (await series(page)).filter((s) => s.type === "Custom" && s.data.length > 0).length).toBe(6);
+  const afterShow = await settledViewport();
+  expect(afterShow.range.from).toBeCloseTo(baseline.range.from, 4);
+  expect(afterShow.range.to).toBeCloseTo(baseline.range.to, 4);
+  expect(afterShow.lastX).toBeCloseTo(baseline.lastX, 1);
+});
+
+test("일목균형표가 켜진 분봉 차트 초기 로드에서 워커 응답이 이중 오프셋을 만들지 않는다", async ({ page, scenario }) => {
+  await seedLayout(
+    scenario,
+    "1m",
+    [{ id: "i1", spec: ICHIMOKU_FOR_30_MINUTE_BARS, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } }],
+    [],
+  );
+  await page.addInitScript(installChartProbe);
+  await page.addInitScript(installFrameProbe);
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect.poll(() => page.evaluate(() => Boolean(window.chartProbe))).toBe(true);
+  await expect.poll(async () => (await series(page)).filter((s) => s.type === "Custom" && s.data.length > 0).length).toBe(6);
+
+  const info = await page.evaluate(async () => {
+    for (let i = 0; i < 6; i++) await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    const scale = window.chartProbe.chart.timeScale();
+    const range = scale.getVisibleLogicalRange();
+    const main = window.frameProbe.snapshot().find((s) => s.type === "Candlestick");
+    const lastTime = main?.data.at(-1)?.time;
+    const lastIndex = lastTime !== undefined ? scale.timeToIndex(lastTime, false) : null;
+    return { range, lastIndex };
+  });
+  expect(info.range).not.toBeNull();
+  expect(info.lastIndex).not.toBeNull();
+  const expectedRightOffset = Math.min(ICHIMOKU_FOR_30_MINUTE_BARS.displacement + 4, 32);
+  expect(info.range!.to - info.lastIndex!).toBeCloseTo(expectedRightOffset, 2);
 });

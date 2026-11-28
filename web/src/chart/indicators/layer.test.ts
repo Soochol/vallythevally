@@ -1320,3 +1320,124 @@ test("scalePriceOnly 설정은 가격 패널 지표와 일목 구름에만 autos
   expect(optionOf(rebuiltCloud, "priceFormat")).toBeDefined();
   layer.dispose();
 });
+
+test("워커 created·오류·broken 및 flush의 redraw는 preserve를 쓰고 일반 실시간 tail update는 guard만 쓴다", () => {
+  const events: ("guard" | "preserve")[] = [];
+  const active: FakeSeries[] = [];
+  const port: { listener?: PortListener } = {};
+  const add = (_definition: unknown, options: object, pane = 0) => {
+    const s = new FakeSeries();
+    s.pane = pane;
+    s.applyOptions(options);
+    active.push(s);
+    return s;
+  };
+  const chart = {
+    addSeries: add,
+    addCustomSeries: add,
+    removeSeries: (s: FakeSeries) => {
+      const idx = active.indexOf(s);
+      if (idx >= 0) active.splice(idx, 1);
+    },
+    panes: () => [],
+  };
+  const layer = new IndicatorLayer(
+    {
+      chart: chart as unknown as IChartApi,
+      tokens: () => TOKENS,
+      isIndex: () => false,
+      period: () => "1m",
+      requestFrame: () => {},
+      axisFormatted: () => {},
+      axisCoordinates: () => [],
+      axisFailed: () => {},
+      guard: (draw) => { events.push("guard"); draw(); },
+      preserve: (draw) => { events.push("preserve"); draw(); },
+    },
+    (listener) => {
+      port.listener = listener;
+      return { chart: 1, post: () => {}, close: () => {} };
+    },
+  );
+  layer.setConfigs([ICHIMOKU], []);
+  layer.reset({ bars: CONFIRMED, current: null, nextBefore: null });
+  events.length = 0;
+
+  port.listener?.message(structuredClone(created(1)));
+  expect(events).toEqual(["preserve"]);
+
+  events.length = 0;
+  const bar20 = bar(20);
+  layer.advance({ bars: CONFIRMED, current: bar20, nextBefore: null }, bar20, "live");
+  port.listener?.message(structuredClone(tail(1, { conversion: update(20, 2), spanA: update(25, 2) })));
+  layer.flush();
+  expect(events).toEqual(["guard", "guard"]);
+
+  events.length = 0;
+  const bar22 = bar(22);
+  layer.advance({ bars: [...CONFIRMED, bar20], current: bar22, nextBefore: null }, bar22, "live");
+  port.listener?.message(structuredClone(tail(1, { conversion: update(22, 3), spanA: set([...range(5, 20), ...range(22, 27)], 3) })));
+  layer.flush();
+  expect(events).toEqual(["guard", "preserve", "guard"]);
+
+  events.length = 0;
+  port.listener?.broken("worker crashed");
+  expect(events).toEqual(["preserve"]);
+  layer.dispose();
+});
+
+test("숨긴 재무지표는 setConfigs와 setFinancials에서 시리즈에 점을 다시 그리지 않는다", () => {
+  const rev: IndicatorConfig = { id: "rev", spec: { kind: "revenue" }, panel: "p-rev", visible: true, style: { colors: ["ind-1"], width: 1 } };
+  const panels: Panel[] = [{ id: "p-rev", stretch: 0.25 }];
+  const f = fixture("Y", [rev], panels);
+  const page: FinancialsPage = {
+    symbol: "005930",
+    period: "Y",
+    status: "ready",
+    reason: null,
+    failure: null,
+    corpCode: null,
+    fiscalMonth: 12,
+    shareClass: null,
+    shareClassReason: null,
+    lastCheckedAt: null,
+    lastAttemptAt: 1_700_000_000,
+    disclosureFailure: null,
+    refreshVersion: 1,
+    disclosureVersion: 0,
+    latestCorrections: false,
+    progress: { total: 1, completed: 1, failed: 0, pending: 0 },
+    series: [
+      {
+        metric: "revenue",
+        points: [
+          {
+            businessYear: 2024,
+            reportCode: "11011",
+            priceBucket: Date.parse("2024-01-01T00:00:00+09:00") / 1000,
+            period: { kind: "duration", start: "2024-01-01", end: "2024-12-31" },
+            status: "available",
+            value: 100_000,
+            reportedValue: 100_000,
+            basis: "CFS",
+            currency: "KRW",
+            reason: null,
+            inputs: [],
+          },
+        ],
+      },
+    ],
+  };
+  f.layer.setFinancials(page);
+  expect(f.active[0]!.data).toHaveLength(1);
+
+  f.layer.setConfigs([{ ...rev, visible: false }], panels);
+  expect(f.active[0]!.data).toEqual([]);
+
+  f.layer.setFinancials({ ...page, refreshVersion: 2 });
+  expect(f.active[0]!.data).toEqual([]);
+
+  f.layer.setConfigs([{ ...rev, visible: true }], panels);
+  expect(f.active[0]!.data).toHaveLength(1);
+  f.layer.dispose();
+});

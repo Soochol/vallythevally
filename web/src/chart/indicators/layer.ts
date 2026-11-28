@@ -117,6 +117,7 @@ export interface LayerHost {
   axisFailed(pane: ReturnType<IChartApi["panes"]>[number], error: unknown, side?: "right" | "left"): void;
   /** 시리즈에 그리는 동안 보이는 범위 변경으로 과거 페이지를 받지 않게 한다(주 시리즈의 setData와 같은 가드). */
   guard(draw: () => void): void;
+  preserve?(draw: () => void): void;
 }
 
 const GUIDES: Partial<Record<Kind, number[]>> = {
@@ -699,7 +700,8 @@ export class IndicatorLayer {
     const op = syncOp(prev, next, bar, kind, this.committedT);
     if (op === "create" || !this.history) {
       const keepQuotes = this.history !== null && isQuoteTail(prev, next, bar);
-      this.host.guard(() => {
+      const wrap = prev.length > 0 ? (draw: () => void) => this.preserveTime(draw) : (draw: () => void) => this.host.guard(draw);
+      wrap(() => {
         this.resetNow(h, keepQuotes);
         if (keepQuotes) {
           this.advanceQuoteTotals(bar);
@@ -757,13 +759,26 @@ export class IndicatorLayer {
     }
   }
 
+  private preserveTime(draw: () => void): void {
+    (this.host.preserve ?? this.host.guard)(draw);
+  }
+
   flush(): void {
-    if (this.queue.size > 0) this.host.guard(() => this.drain());
+    if (this.queue.size === 0) return;
+    const entries = this.queue.drain();
+    const redraws = entries.filter(([, pending]) => pending === "redraw");
+    const updates = entries.filter(([, pending]) => pending !== "redraw");
+    if (redraws.length > 0) this.preserveTime(() => this.applyDrained(redraws));
+    if (updates.length > 0) this.host.guard(() => this.applyDrained(updates));
   }
 
   private drain(): void {
+    this.applyDrained(this.queue.drain());
+  }
+
+  private applyDrained(entries: [Line, "redraw" | Point[]][]): void {
     let cloudDirty = false;
-    for (const [line, p] of this.queue.drain()) {
+    for (const [line, p] of entries) {
       try {
         if (p === "redraw") this.draw(line, line.points);
         else for (const pt of p) this.put(line, pt);
@@ -1036,10 +1051,12 @@ export class IndicatorLayer {
   }
 
   private onMessage(m: Exclude<FromWorker, { type: "fatal" }>): void {
-    this.host.guard(() => {
+    const run = () => {
       if (m.type === "created") for (const r of m.results) this.accept(r, r.ok ? r.lines : null);
       else for (const r of m.results) this.accept(r, null);
-    });
+    };
+    if (m.type === "created" || m.results.some((r) => !r.ok)) this.preserveTime(run);
+    else this.host.guard(run);
     this.host.requestFrame();
   }
 
@@ -1086,7 +1103,7 @@ export class IndicatorLayer {
   private onBroken(): void {
     this.broken = true;
     this.timesDirty = true;
-    this.host.guard(() => {
+    this.preserveTime(() => {
       for (const s of this.shown.values()) {
         if (s.status.kind === "hidden" || !usesWorker(s.config)) continue;
         s.status = { kind: "error", error: "calc", message: "" };
@@ -1411,7 +1428,7 @@ export class IndicatorLayer {
   }
 
   private drawFinancial(s: Shown): void {
-    if (!isFinancial(s.config.spec)) return;
+    if (!isFinancial(s.config.spec) || !s.config.visible) return;
     const period = this.host.period();
     const points = this.financialStore.availablePoints(s.config.spec.kind);
     for (const line of s.lines) {
