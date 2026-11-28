@@ -89,7 +89,7 @@ test("봉 모양을 바꾸면 팝오버가 열린 채 차트에 바로 반영된
   await expect.poll(() => mainSeriesTypes(page)).not.toContain("Line");
 });
 
-test("지표 버튼은 화면 폭과 상관없이 같은 더하기 창을 단추 아래에 열고 흐림 필터와 적용 버튼이 없다", async ({ page }) => {
+test("지표 버튼은 화면 폭과 상관없이 같은 더하기 창을 단추 아래에 열고 흐림 필터와 저장용 적용 버튼 없이 주기 일괄 적용만 둔다", async ({ page }) => {
   for (const width of [1440, 1000]) {
     await open(page, { width, height: 900 });
     await indicatorButton(page).click();
@@ -104,7 +104,9 @@ test("지표 버튼은 화면 폭과 상관없이 같은 더하기 창을 단추
     await expect(dialog.getByRole("option", { name: "거래량", exact: true })).toHaveAttribute("aria-selected", "true");
     const footer = dialog.locator("footer");
     await expect(footer.getByText("Enter", { exact: true })).toBeVisible();
-    await expect(footer.getByRole("button")).toHaveCount(0);
+    await expect(footer.getByRole("button", { name: "적용", exact: true })).toHaveCount(0);
+    await expect(footer.getByRole("button", { name: "일봉에 모두 적용", exact: true })).toBeVisible();
+    await expect(footer.getByRole("button")).toHaveCount(1);
     await dialog.getByRole("button", { name: "종목 비교", exact: true }).click();
     await expect(dialog.getByRole("listbox", { name: "비교 종목" })).toBeVisible();
     await expect(footer.getByRole("button")).toHaveCount(0);
