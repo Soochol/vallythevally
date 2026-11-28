@@ -1,9 +1,19 @@
 import { useEffect, useState } from "react";
+import type { Period } from "../../api/generated/Period";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import { isIntraday } from "../../chart/time";
 import type { WindowId } from "../../layout/kinds";
+import type { ShownVenue } from "../../lib/venue";
 import { chartWindows, type EditableLayout, type GroupSymbols, useLayoutStore } from "../../stores/layout";
 import { type ActiveTickReplayState, type TickReplayTarget, useTickReplayStore } from "../../stores/tickReplay";
 import type { ReplayEngine, ReplayEngineFrame } from "../replay-page/replayEngine";
+
+export function preservesTickReplay(
+  prev: { readonly symbol: SymbolCode; readonly venue: ShownVenue | null } | null,
+  next: { readonly symbol: SymbolCode; readonly venue: ShownVenue | null; readonly period: Period },
+): boolean {
+  return prev !== null && prev.symbol === next.symbol && prev.venue === next.venue && isIntraday(next.period);
+}
 
 export function matchesTickReplayWindow(
   layout: EditableLayout,

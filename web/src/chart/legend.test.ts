@@ -137,7 +137,7 @@ test("범례 머리줄의 정규장 배지는 setHead의 regularHoursOnly에 따
   const badge = head.children.find((child) => "regularHoursBadge" in child.dataset);
   expect(badge).toBeDefined();
   expect(badge!.textContent).toBe("정규장");
-  expect(badge!.title).toBe("정규장(09:00~15:30) 봉만 표시 중");
+  expect(badge!.title).toBe("정규장(09:00~15:30) 봉만 표시 중 · 분봉에만 적용되며 통합·NXT 장외 봉을 숨깁니다");
   expect(badge!.hidden).toBe(true);
 
   legend.setHead({ name: "삼성전자", sub: "005930", period: "3분", regularHoursOnly: true });

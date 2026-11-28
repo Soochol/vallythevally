@@ -405,6 +405,41 @@ async fn a_symbol_that_nxt_does_not_trade_keeps_the_unified_trades_tr_when_the_a
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_symbol_that_nxt_does_not_trade_still_registers_krx_trades_tr_and_delivers_krx_bar_updates() {
+    let mut rig = rig();
+    let mut peer = rig.connector.queue_connection();
+    let samsung = stock("005930");
+    rig.symbols.replace(nxt_listing(&[(samsung, false)]));
+    let kiwoom = KiwoomRest::new(ScriptedTransport::new().transport(), KiwoomAuth::new(Secret::new("k".into()), Secret::new("s".into()), None), rig.clock.clone());
+    let bars = Arc::new(BarService::new(kiwoom, rig.symbols.clone(), rig.clock.clone()));
+    let (stub_events, replaced) = mpsc::channel(1);
+    drop(stub_events);
+    let events = std::mem::replace(&mut rig.events, replaced);
+    let hub = MarketHub::spawn(bars, rig.stream.clone(), events, rig.clock.clone());
+    let out = Outbox::new();
+    let conn = hub.connect(out.clone());
+    settle().await;
+    out.take(true);
+
+    let key = domain::SeriesKey { feed: domain::Feed::new(samsung, Some(Venue::Krx)).unwrap(), period: domain::Period::M1 };
+    hub.watch(conn, vec![samsung], Venue::Krx);
+    hub.subscribe(conn, sub("krx-m1"), key);
+    settle().await;
+    let registered = settled(&mut peer).await;
+    assert!(registered.contains(&Control::register("H0STCNT0", "005930")), "NXT 불가 종목도 KRX 체결 TR을 등록한다: {registered:?}");
+    assert!(!registered.contains(&Control::register("H0UNCNT0", "005930")), "KRX에서 통합 체결 TR로 바꾸지 않는다: {registered:?}");
+    out.take(true);
+
+    peer.say(&frame("H0STCNT0", 46, &trade_fields()));
+    settle().await;
+    let messages = out.take(true).messages;
+    assert!(
+        messages.iter().any(|msg| matches!(msg, ServerMessage::Bar { sub, bar, .. } if sub == "krx-m1" && bar.c == 71_200.0 && bar.v == 15)),
+        "KRX 분봉 구독이 한투 H0STCNT0 체결을 받아 현재 봉을 갱신한다: {messages:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn program_broker_and_index_kinds_register_their_own_trs() {
     let rig = rig();
     let mut peer = rig.connector.queue_connection();

@@ -39,6 +39,7 @@ import { type ShownVenue, venueLabel } from "../lib/venue";
 import type { ReplayEngine, ReplayEngineFrame } from "../features/replay-page/replayEngine";
 import type { ReplaySession } from "../features/replay-page/replayModel";
 import { planTickReplayTransition, projectTickReplayBars } from "../features/tick-replay/chartBars";
+import { preservesTickReplay } from "../features/tick-replay/scope";
 import { displayBars, type FetchPage, filterRegularHistory, type History } from "./barFeed";
 import { barAtRightEdge, type JumpAnchor, jumpAnchor, jumpHeld, type JumpOutcome, jumpRoute, kstDateOf, lastBarBefore } from "./barJump";
 import { type CompareEntry, CompareLayer, compareVenue } from "./compare";
@@ -469,11 +470,7 @@ export class ChartController {
       });
     }
     const targetChanged = prev?.symbol !== next.symbol || prev.venue !== next.venue || prev.period !== next.period;
-    const preserveTickReplay =
-      this.tickReplay !== null
-      && prev !== null
-      && prev.symbol === next.symbol
-      && isIntraday(next.period);
+    const preserveTickReplay = this.tickReplay !== null && preservesTickReplay(prev, next);
     if (targetChanged) {
       if (this.tickReplay !== null && !preserveTickReplay) {
         this.detachTickReplayState();

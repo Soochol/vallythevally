@@ -2,9 +2,10 @@ import { describe, expect, test } from "vitest";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { DEFAULT_CHART_SETTINGS } from "../../chart/settings";
 import { windowId } from "../../layout/kinds";
+import type { ShownVenue } from "../../lib/venue";
 import type { EditableLayout, GroupSymbols } from "../../stores/layout";
 import type { TickReplayTarget } from "../../stores/tickReplay";
-import { matchesTickReplayWindow, shouldStopTickReplayOnLayout } from "./scope";
+import { matchesTickReplayWindow, preservesTickReplay, shouldStopTickReplayOnLayout } from "./scope";
 
 const SAMSUNG: SymbolCode = "005930";
 const HYNIX: SymbolCode = "000660";
@@ -107,5 +108,19 @@ describe("tick-replay scope", () => {
       windows: layout.windows.map((w) => (w.id === windowId("cell-unlinked") && w.kind === "chart" ? { ...w, symbol: HYNIX } : w)),
     };
     expect(shouldStopTickReplayOnLayout(switchedSource, {}, target)).toBe(true);
+  });
+
+  test("preserves tick replay only when symbol and venue stay the same on an intraday period", () => {
+    const combined = "combined" as ShownVenue;
+    const krx = "krx" as ShownVenue;
+    const nxt = "nxt" as ShownVenue;
+    const prev = { symbol: SAMSUNG, venue: combined };
+
+    expect(preservesTickReplay(prev, { symbol: SAMSUNG, venue: combined, period: "3m" })).toBe(true);
+    expect(preservesTickReplay(prev, { symbol: SAMSUNG, venue: krx, period: "1m" })).toBe(false);
+    expect(preservesTickReplay(prev, { symbol: SAMSUNG, venue: nxt, period: "1m" })).toBe(false);
+    expect(preservesTickReplay(prev, { symbol: HYNIX, venue: combined, period: "1m" })).toBe(false);
+    expect(preservesTickReplay(prev, { symbol: SAMSUNG, venue: combined, period: "D" })).toBe(false);
+    expect(preservesTickReplay(null, { symbol: SAMSUNG, venue: combined, period: "1m" })).toBe(false);
   });
 });
