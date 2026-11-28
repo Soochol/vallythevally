@@ -29,7 +29,7 @@ const TOKENS = {
   seriesFill: "#ffffff",
   fontFamily: "sans-serif",
   fontSize: 12,
-  ind: { "ind-1": "#111111", "ind-2": "#222222", "ind-3": "#333333", "ind-4": "#444444", "ind-5": "#555555" },
+  ind: { "ind-1": "#111111", "ind-2": "#222222", "ind-3": "#333333", "ind-4": "#444444", "ind-5": "#555555", "ind-6": "#666666", "ind-7": "#777777", "ind-8": "#888888" },
   cmp: { 1: "#111111", 2: "#222222", 3: "#333333" },
 } satisfies ThemeTokens;
 

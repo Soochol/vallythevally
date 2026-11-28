@@ -17,6 +17,7 @@ const CHIP_TEXT_PAIRS = [
 ] as const;
 
 const SERIES = Array.from({ length: 10 }, (_, index) => `--series-${index + 1}`);
+const INDICATORS = Array.from({ length: 8 }, (_, index) => `--ind-${index + 1}`);
 const SERIES_NEIGHBOURS = ["--up", "--down", "--danger", "--warning", "--success", "--accent"] as const;
 
 for (const theme of THEME_KEYS) {
@@ -97,8 +98,30 @@ for (const theme of THEME_KEYS) {
     });
   });
 
+  describe(`[${theme}] 지표 기본색 --ind-1~8`, () => {
+    const chartBg = color("--chart-bg");
+
+    it("여덟 개가 모두 정의돼 있다", () => {
+      for (const name of INDICATORS) expect(tokens.has(name), `${theme} ${name}`).toBe(true);
+    });
+
+    it("차트 바탕 --chart-bg 위에서 4.5:1 이상이다", () => {
+      for (const name of INDICATORS) {
+        expect(ratio(name, chartBg), `${theme} ${name} × --chart-bg`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+      }
+    });
+
+    it("서로 ΔE00 14 이상 떨어진다", () => {
+      for (const [index, first] of INDICATORS.entries()) {
+        for (const second of INDICATORS.slice(index + 1)) {
+          expect(deltaE2000(color(first), color(second)), `${theme} ${first} × ${second}`).toBeGreaterThanOrEqual(MIN_SERIES_DISTANCE);
+        }
+      }
+    });
+  });
+
   describe(`[${theme}] 드로잉 기본색 --draw`, () => {
-    const neighbours = ["--accent", "--up", "--down", ...[..."abcdefghij"].map((letter) => `--link-${letter}`), ...[1, 2, 3, 4, 5].map((index) => `--ind-${index}`)];
+    const neighbours = ["--accent", "--up", "--down", ...[..."abcdefghij"].map((letter) => `--link-${letter}`), ...INDICATORS];
 
     it("창 바탕 --bg 위에서 7:1 이상이다", () => {
       expect(ratio("--draw", surfaces["--bg"]), theme).toBeGreaterThanOrEqual(7);

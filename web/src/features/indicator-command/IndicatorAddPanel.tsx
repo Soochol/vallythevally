@@ -1,11 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { useSymbolInfo, useSymbolInfos, useSymbolSearch } from "../../api/queries";
 import { colorsFrom, indicatorCssColor, KINDS, shownColor, type IndicatorSpec, type SpecOf } from "../../chart/indicators/kinds";
 import { MAX_COMPARE, periodProfileOf } from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
+import { readChartBackgroundHex } from "../../chart/theme";
 import { PERIOD_LABEL, symbolSub } from "../../lib/symbol";
+import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme } from "../../persist/theme";
 import { useCell, useLayoutStore } from "../../stores/layout";
 import type { AddSection } from "../../stores/selection";
 import { useActiveWatchlist } from "../../stores/watchlist";
@@ -43,6 +45,8 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
   regionLabel?: string;
 }) {
   const cell = useCell(cellId);
+  const themeKey = useSyncExternalStore(subscribeTheme, () => appliedThemeKey(), () => DEFAULT_THEME_KEY);
+  const chartBg = themeKey ? readChartBackgroundHex() : "";
   const settings = cell.chartSettings;
   const name = useSymbolInfo(cell.symbol).data?.name ?? cell.symbol;
   const [input, setInput] = useState("");
@@ -219,7 +223,7 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
               {QUICK_MA_PERIODS.map((period) => {
                 const line = maLines.find((item) => item.spec.kind === "ma" && item.spec.period === period);
                 return <button key={period} type="button" className="ia-ma-chip" aria-pressed={line !== undefined} aria-label={`이동평균 ${period}`}
-                  style={line ? { background: indicatorCssColor(shownColor(line.spec, line.style.colors)) } : undefined}
+                  style={line ? { background: indicatorCssColor(shownColor(line.spec, line.style.colors), chartBg) } : undefined}
                   onClick={() => { toggleMa(period); refocus(); }}>{period}</button>;
               })}
             </span>

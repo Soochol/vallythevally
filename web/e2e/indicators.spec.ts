@@ -559,3 +559,80 @@ test("일목균형표가 켜진 분봉 차트 초기 로드에서 워커 응답�
   const expectedRightOffset = Math.min(ICHIMOKU_FOR_30_MINUTE_BARS.displacement + 4, 32);
   expect(info.range!.to - info.lastIndex!).toBeCloseTo(expectedRightOffset, 2);
 });
+
+test("이평선 6개는 모두 테마 토큰을 받고, 커스텀 밝은 HEX는 화이트 모드에서 원본을 보존한 채 대비 보정되어 표시된다", async ({ page, scenario }) => {
+  await page.goto("/?symbol=005930");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await openAdd(page);
+  const chips = page.getByRole("dialog", { name: "지표 더하기", exact: true }).getByRole("group", { name: "이동평균 기간" });
+  for (const period of [5, 10, 20, 60, 120, 240]) {
+    await chips.getByRole("button", { name: `이동평균 ${period}`, exact: true }).click();
+  }
+  await closeAdd(page);
+
+  const savedMaColors = () =>
+    parseChartSettings(firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID)).chartSettings)
+      .indicators.filter((i) => i.spec.kind === "ma")
+      .map((i) => i.style.colors[0]);
+
+  await pollSaved(savedMaColors).toEqual(["ind-2", "ind-3", "ind-4", "ind-5", "ind-6", "ind-7"]);
+
+  const ma20Row = page.locator("[data-indicator-row]", { hasText: "이동평균 단순 20" });
+  await expect(ma20Row).toBeVisible();
+  await ma20Row.locator("[data-indicator-edit]").click();
+  const bubble = page.getByRole("dialog", { name: "이동평균 단순 20 설정", exact: true });
+  await expect(bubble).toBeVisible();
+  const more = bubble.getByRole("button", { name: "색 더 보기", exact: true });
+  if ((await more.count()) > 0) await more.click();
+  await bubble.getByRole("group", { name: "색상표", exact: true }).getByRole("button", { name: "밝은 노랑 #F6E3A0", exact: true }).click();
+  await pollSaved(savedMaColors).toEqual(["ind-2", "ind-3", "#F6E3A0", "ind-5", "ind-6", "ind-7"]);
+  await page.keyboard.press("Escape");
+  await expect(bubble).toBeHidden();
+
+  const legendContrast = () =>
+    ma20Row.evaluate((row) => {
+      const valueSpan = row.querySelector<HTMLElement>("[data-indicator-values] > span");
+      const fg = valueSpan ? getComputedStyle(valueSpan).color : "";
+      const bg = getComputedStyle(document.documentElement).getPropertyValue("--chart-bg").trim();
+      const parseRgb = (text: string): [number, number, number] | null => {
+        const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(text);
+        if (hex) return [parseInt(hex[1]!, 16), parseInt(hex[2]!, 16), parseInt(hex[3]!, 16)];
+        const fn = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(text);
+        return fn ? [Number(fn[1]), Number(fn[2]), Number(fn[3])] : null;
+      };
+      const lin = (c: number) => {
+        const n = c / 255;
+        return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
+      };
+      const lum = ([r, g, b]: [number, number, number]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+      const fgRgb = parseRgb(fg);
+      const bgRgb = parseRgb(bg);
+      if (!fgRgb || !bgRgb) return { fg, bg, ratio: 0 };
+      const [hi, lo] = [lum(fgRgb), lum(bgRgb)].sort((a, b) => b - a) as [number, number];
+      return { fg, bg, ratio: (hi + 0.05) / (lo + 0.05) };
+    });
+
+  await expect.poll(async () => (await legendContrast()).fg).toBe("rgb(246, 227, 160)");
+
+  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  const sysDialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
+  await sysDialog.getByRole("tab", { name: /^일반/ }).click();
+  await sysDialog.getByRole("radiogroup", { name: "색상 모드", exact: true }).getByRole("radio", { name: "화이트", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await page.keyboard.press("Escape");
+
+  await expect.poll(async () => (await legendContrast()).fg).not.toBe("rgb(246, 227, 160)");
+  await expect.poll(async () => (await legendContrast()).ratio).toBeGreaterThanOrEqual(3.5);
+  expect(savedMaColors()).toEqual(["ind-2", "ind-3", "#F6E3A0", "ind-5", "ind-6", "ind-7"]);
+
+  await ma20Row.locator("[data-indicator-edit]").click();
+  await expect(bubble).toBeVisible();
+  await expect(bubble.getByText(/테마 대비 자동 보정 표시/)).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  await sysDialog.getByRole("tab", { name: /^일반/ }).click();
+  await sysDialog.getByRole("radiogroup", { name: "색상 모드", exact: true }).getByRole("radio", { name: "다크", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect.poll(async () => (await legendContrast()).fg).toBe("rgb(246, 227, 160)");
+});

@@ -13,6 +13,7 @@ import {
   type WhitespaceData,
 } from "lightweight-charts";
 import type { Bar } from "../../api/generated/Bar";
+import { adaptColorForBackground, INDICATOR_MIN_CONTRAST, isLightHex } from "../../lib/colorContrast";
 import type { ThemeTokens } from "../theme";
 import { toChartTime } from "../time";
 import type { Point } from "./protocol";
@@ -39,27 +40,31 @@ export interface IchimokuPalette {
   lagging: string;
 }
 
-function isLightColor(hex: string | undefined): boolean {
-  if (!hex) return false;
-  const clean = hex.trim();
-  if (!clean.startsWith("#") || (clean.length !== 7 && clean.length !== 4)) return false;
-  const full = clean.length === 4
-    ? `#${clean[1]}${clean[1]}${clean[2]}${clean[2]}${clean[3]}${clean[3]}`
-    : clean;
-  const r = Number.parseInt(full.slice(1, 3), 16);
-  const g = Number.parseInt(full.slice(3, 5), 16);
-  const b = Number.parseInt(full.slice(5, 7), 16);
-  return (r * 299 + g * 587 + b * 114) / 1000 > 140;
+export interface IchimokuLineOpacities {
+  conversion: number;
+  base: number;
+  spanA: number;
+  spanB: number;
+  lagging: number;
+}
+
+export function ichimokuLineOpacities(chartBg: string | undefined): IchimokuLineOpacities {
+  if (isLightHex(chartBg)) {
+    return { conversion: 0.98, base: 1, spanA: 0.86, spanB: 0.86, lagging: 0.92 };
+  }
+  return { conversion: 0.96, base: 0.98, spanA: 0.72, spanB: 0.72, lagging: 0.84 };
 }
 
 export function ichimokuPalette(tokens: ThemeTokens): IchimokuPalette {
-  const light = isLightColor(tokens.chartBg);
+  const light = isLightHex(tokens.chartBg);
+  const opacities = ichimokuLineOpacities(tokens.chartBg);
+  const bg = tokens.chartBg ?? "";
   return {
-    conversion: tokens.ind["ind-3"] || (light ? "#1A6E5C" : "#73D0BD"),
-    base: tokens.ind["ind-1"] || (light ? "#8C6214" : "#E3BE76"),
-    spanA: tokens.up || (light ? "#B61E31" : "#FF7272"),
-    spanB: tokens.down || (light ? "#1453BD" : "#6FABFF"),
-    lagging: tokens.ind["ind-2"] || (light ? "#463599" : "#B9A6FF"),
+    conversion: adaptColorForBackground(tokens.ind["ind-3"] || (light ? "#1A6E5C" : "#73D0BD"), bg, INDICATOR_MIN_CONTRAST, opacities.conversion),
+    base: adaptColorForBackground(tokens.ind["ind-1"] || (light ? "#8C6214" : "#E3BE76"), bg, INDICATOR_MIN_CONTRAST, opacities.base),
+    spanA: adaptColorForBackground(tokens.up || (light ? "#B61E31" : "#FF7272"), bg, INDICATOR_MIN_CONTRAST, opacities.spanA),
+    spanB: adaptColorForBackground(tokens.down || (light ? "#1453BD" : "#6FABFF"), bg, INDICATOR_MIN_CONTRAST, opacities.spanB),
+    lagging: adaptColorForBackground(tokens.ind["ind-2"] || (light ? "#463599" : "#B9A6FF"), bg, INDICATOR_MIN_CONTRAST, opacities.lagging),
   };
 }
 

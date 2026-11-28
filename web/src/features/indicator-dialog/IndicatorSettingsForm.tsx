@@ -1,9 +1,11 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import type { MaMethod } from "../../api/generated/MaMethod";
 import { INDICATOR_COLORS, indicatorCssColor, isFlow, KINDS, type IndicatorColor, type IndicatorToken } from "../../chart/indicators/kinds";
 import { loadValidator } from "../../chart/indicators/validate";
 import { BAR_OPACITY_MAX, BAR_OPACITY_MIN, DEFAULT_ICHIMOKU_STYLE, DEFAULT_VOLUME_OVERLAY_HEIGHT, ICHIMOKU_CLOUD_OPACITY_MAX, ICHIMOKU_CLOUD_OPACITY_MIN, VOLUME_OVERLAY_HEIGHT_MAX, VOLUME_OVERLAY_HEIGHT_MIN, VOLUME_OVERLAY_HEIGHT_STEP, type IchimokuStyle, type LineWidth } from "../../chart/settings";
 import { isHexColor, type HexColor } from "../../lib/colors";
+import { readChartBackgroundHex } from "../../chart/theme";
+import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme } from "../../persist/theme";
 import { Errors, Row } from "../dialog/DialogParts";
 import { Segmented } from "../ui/Segmented";
 import { Switch } from "../ui/Switch";
@@ -74,13 +76,15 @@ export function IndicatorSettingsForm({ draft, color, errors, onChange, lineSamp
 }) {
   const ids = useId();
   const more = useColorMore();
+  const themeKey = useSyncExternalStore(subscribeTheme, () => appliedThemeKey(), () => DEFAULT_THEME_KEY);
   const kind = draft.form.kind;
   const placed = placeErrors(kind, errors);
   const setText = (key: string, value: string) => onChange({ ...draft, form: { ...draft.form, text: { ...draft.form.text, [key]: value } } });
   const setEnabled = (key: string, on: boolean) => onChange({ ...draft, form: { ...draft.form, enabled: { ...draft.form.enabled, [key]: on } } });
   const lined = hasColor(draft.form);
   const notice = indicatorPeriodNotice(kind);
-  const css = indicatorCssColor(color);
+  const chartBg = themeKey ? readChartBackgroundHex() : "";
+  const css = indicatorCssColor(color, chartBg);
   return <div className="@container flex flex-col gap-4">
     {notice && <p className="text-xs text-text-3">{notice}</p>}
     {lined && lineSample && <svg role="img" aria-label="선 미리보기" className="h-[60px] w-full flex-none rounded-m bg-chart-bg shadow-[inset_0_0_0_1px_var(--line)]" viewBox="0 0 636 60" preserveAspectRatio="none" fill="none">
@@ -315,7 +319,7 @@ export function IndicatorSettingsForm({ draft, color, errors, onChange, lineSamp
               </button>)}
             </div>
           </Row>
-          <ColorTable label="선 색" value={color} theme={THEME_SWATCHES} width={draft.width} more={foldColors ? more : undefined} onChange={(next) => onChange({ ...draft, color: next })} />
+          <ColorTable label="선 색" value={color} theme={THEME_SWATCHES} width={draft.width} more={foldColors ? more : undefined} adaptContrast onChange={(next) => onChange({ ...draft, color: next })} />
         </section>
       )}
     </div>

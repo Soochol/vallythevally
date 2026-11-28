@@ -1,5 +1,8 @@
-import { useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { colorName, isHexColor, sameColor, type HexColor } from "../../lib/colors";
+import { adaptHexForBackground } from "../../lib/colorContrast";
+import { readChartBackgroundHex } from "../../chart/theme";
+import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme } from "../../persist/theme";
 import { ColorGrid, Swatch } from "./ColorGrid";
 import { ChevronIcon } from "../icons";
 import { type ColorMore } from "./colorMore";
@@ -7,23 +10,29 @@ import { ColorDialog, readRecent, rememberColor, resolvedColor } from "./ColorPi
 
 export interface ThemeSwatch<T extends string> { name: string; value: T; css: string }
 
-export function ColorTable<T extends string = never>({ label, value, theme = [], width = 1, more, onChange }: {
+export function ColorTable<T extends string = never>({ label, value, theme = [], width = 1, more, adaptContrast = false, onChange }: {
   label: string;
   value: HexColor | T;
   theme?: readonly ThemeSwatch<T>[];
   width?: number;
   more?: ColorMore;
+  adaptContrast?: boolean;
   onChange(color: HexColor | T): void;
 }) {
   const [recent] = useState(readRecent);
   const [custom, setCustom] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const themeKey = useSyncExternalStore(subscribeTheme, () => appliedThemeKey(), () => DEFAULT_THEME_KEY);
   const themed = theme.find((swatch) => swatch.value === value);
   const hex = isHexColor(value) ? value : resolvedColor(themed?.css ?? "");
+  const chartBg = adaptContrast && !themed && themeKey ? readChartBackgroundHex() : "";
+  const shownHex = chartBg ? adaptHexForBackground(hex, chartBg) : hex;
+  const adapted = adaptContrast && !themed && !sameColor(shownHex, hex);
   const chooseHex = (color: HexColor) => { rememberColor(color); onChange(color); };
   const folded = more !== undefined && !more.open;
   return <div role="group" aria-label={label} className="color-table">
-    <div className="color-table-head"><span>{label}</span><span><i style={{ background: themed?.css ?? hex }} />{themed?.name ?? colorName(hex)}</span></div>
+    <div className="color-table-head"><span>{label}</span><span><i style={{ background: themed?.css ?? shownHex }} />{themed?.name ?? colorName(hex)}</span></div>
+    {adapted && <div className="color-table-adapt"><i style={{ background: shownHex }} /><span>테마 대비 자동 보정 표시 ({shownHex})</span></div>}
     {theme.length > 0 && <>
       <div role="group" aria-label="테마 색" className="color-table-row" data-theme-row="">
         <span aria-hidden="true">테마</span>

@@ -4,6 +4,7 @@ import type { LineId } from "../../api/generated/LineId";
 import type { QuoteDepthSource } from "../../api/generated/QuoteDepthSource";
 import type { SpecValidation } from "../../wasm/indicators/indicators.js";
 import { isHexColor, PRESET_COLORS, type HexColor } from "../../lib/colors";
+import { adaptHexForBackground } from "../../lib/colorContrast";
 
 export type MicroLabelMode = "clean" | "verbose";
 
@@ -129,11 +130,12 @@ export type SpecOf<K extends IndicatorKind> = Extract<IndicatorSpec, { kind: K }
 export type Placement = "price" | "panel";
 export type Validate = (spec: IndicatorSpec) => SpecValidation;
 
-export const INDICATOR_COLORS = ["ind-1", "ind-2", "ind-3", "ind-4", "ind-5"] as const;
+export const INDICATOR_COLORS = ["ind-1", "ind-2", "ind-3", "ind-4", "ind-5", "ind-6", "ind-7", "ind-8"] as const;
 export type IndicatorToken = (typeof INDICATOR_COLORS)[number];
 export type IndicatorColor = IndicatorToken | HexColor;
 export const isIndicatorColor = (value: unknown): value is IndicatorColor => isHexColor(value) || INDICATOR_COLORS.some((c) => c === value);
-export const indicatorCssColor = (color: IndicatorColor): string => isHexColor(color) ? color : `var(--${color})`;
+export const indicatorCssColor = (color: IndicatorColor, backgroundHex = ""): string =>
+  isHexColor(color) ? (backgroundHex ? adaptHexForBackground(color, backgroundHex) : color) : `var(--${color})`;
 
 export type SpecField =
   | { key: string; label: string; type: "int"; unit?: string }

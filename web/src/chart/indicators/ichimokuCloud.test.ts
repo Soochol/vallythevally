@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { contrastRatioHex, INDICATOR_MIN_CONTRAST } from "../../lib/colorContrast";
 import type { ThemeTokens } from "../theme";
-import { IchimokuCloudView, ichimokuPalette } from "./ichimokuCloud";
+import { IchimokuCloudView, ichimokuLineOpacities, ichimokuPalette } from "./ichimokuCloud";
 
 const DARK_TOKENS: ThemeTokens = {
   chartBg: "#0B0B0B",
@@ -29,8 +30,28 @@ const DARK_TOKENS: ThemeTokens = {
     "ind-3": "#73D0BD",
     "ind-4": "#F49C73",
     "ind-5": "#A8B693",
+    "ind-6": "#6EC7F2",
+    "ind-7": "#F095C8",
+    "ind-8": "#D8DFE8",
   },
   cmp: { 1: "#F2B866", 2: "#EE9DD0", 3: "#6EC7D8" },
+};
+
+const LIGHT_TOKENS: ThemeTokens = {
+  ...DARK_TOKENS,
+  chartBg: "#F8F7F4",
+  up: "#B61E31",
+  down: "#1453BD",
+  ind: {
+    "ind-1": "#8C6214",
+    "ind-2": "#463599",
+    "ind-3": "#1A6E5C",
+    "ind-4": "#A84A1E",
+    "ind-5": "#4F613A",
+    "ind-6": "#0D6494",
+    "ind-7": "#A32D6D",
+    "ind-8": "#424652",
+  },
 };
 
 describe("ichimokuPalette", () => {
@@ -41,6 +62,16 @@ describe("ichimokuPalette", () => {
     expect(palette.conversion).toBe("#73D0BD");
     expect(palette.base).toBe("#E3BE76");
     expect(palette.lagging).toBe("#B9A6FF");
+  });
+
+  it("라이트·다크 모드 모두 알파 합성 뒤 실효 대비비가 기준 이상이다", () => {
+    for (const tokens of [DARK_TOKENS, LIGHT_TOKENS]) {
+      const palette = ichimokuPalette(tokens);
+      const opacities = ichimokuLineOpacities(tokens.chartBg);
+      for (const key of ["conversion", "base", "spanA", "spanB", "lagging"] as const) {
+        expect(contrastRatioHex(palette[key], tokens.chartBg, opacities[key])).toBeGreaterThanOrEqual(INDICATOR_MIN_CONTRAST);
+      }
+    }
   });
 
   it("기본 구름 옵션도 한국장 빨강·파랑을 사용한다", () => {
