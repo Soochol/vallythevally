@@ -1,5 +1,6 @@
 import { type IndicatorColor, type IndicatorToken } from "./indicators/kinds";
 import { isHexColor } from "../lib/colors";
+import { adaptHexForBackground } from "../lib/colorContrast";
 
 /** 차트가 쓰는 토큰 값. CSS 변수에서 읽는다(테마를 바꾸면 다시 읽어 setTheme). */
 export interface ThemeTokens {
@@ -51,9 +52,24 @@ export function readThemeTokens(root: HTMLElement = document.documentElement): T
     seriesFill: v("--series-fill"),
     fontFamily: v("--font-sans"),
     fontSize: Number.parseFloat(v("--fs-xs")) || 11,
-    ind: { "ind-1": v("--ind-1"), "ind-2": v("--ind-2"), "ind-3": v("--ind-3"), "ind-4": v("--ind-4"), "ind-5": v("--ind-5") },
+    ind: {
+      "ind-1": v("--ind-1"),
+      "ind-2": v("--ind-2"),
+      "ind-3": v("--ind-3"),
+      "ind-4": v("--ind-4"),
+      "ind-5": v("--ind-5"),
+      "ind-6": v("--ind-6"),
+      "ind-7": v("--ind-7"),
+      "ind-8": v("--ind-8"),
+    },
     cmp: { 1: v("--cmp-1"), 2: v("--cmp-2"), 3: v("--cmp-3") },
   };
 }
 
-export const indicatorColorValue = (tokens: ThemeTokens, color: IndicatorColor): string => isHexColor(color) ? color : tokens.ind[color];
+export function readChartBackgroundHex(root: HTMLElement | undefined = typeof document === "undefined" ? undefined : document.documentElement): string {
+  if (!root || typeof getComputedStyle !== "function") return "";
+  return getComputedStyle(root).getPropertyValue("--chart-bg").trim();
+}
+
+export const indicatorColorValue = (tokens: ThemeTokens, color: IndicatorColor): string =>
+  isHexColor(color) ? adaptHexForBackground(color, tokens.chartBg) : tokens.ind[color];

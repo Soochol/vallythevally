@@ -30,7 +30,7 @@ import { toChartTime } from "../time";
 import type { IndicatorPort, OpenPort } from "./client";
 import { applyToPoints, DrawQueue, pointAtTime } from "./drawQueue";
 import { FinancialIndicatorStore } from "./financialFamily";
-import { addIchimokuCloud, buildIchimokuCloudPoints, ichimokuPalette, type IchimokuCloudSeries } from "./ichimokuCloud";
+import { addIchimokuCloud, buildIchimokuCloudPoints, ichimokuLineOpacities, ichimokuPalette, type IchimokuCloudSeries } from "./ichimokuCloud";
 import { computeAnchoredVwap, resolveQuickAnchor } from "./anchoredVwap";
 import { isAnchoredVwap, isFinancial, isFinancialBar, isFlow, isInvestorFlow, isMicro, isProIndicator, isProgramFlow, isQuoteDepth, isQuoteTotals, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, isBarLine, lineColor, placementsOf, specLines, specName, nameParts, type NameToken } from "./kinds";
 import { computeBarVolumeProfile } from "./volumeProfile";
@@ -1289,19 +1289,21 @@ export class IndicatorLayer {
 
   private ichimokuLineStyle(config: IndicatorConfig, id: LineId) {
     const style = ichimokuStyleOf(config.style);
-    const palette = ichimokuPalette(this.host.tokens());
+    const tokens = this.host.tokens();
+    const palette = ichimokuPalette(tokens);
+    const opacities = ichimokuLineOpacities(tokens.chartBg);
     const baseWidth = config.style.width;
     switch (id) {
       case "conversion":
-        return { visible: config.visible && style.showConversion, color: palette.conversion, lineWidth: Math.max(1.6, baseWidth), lineStyle: "solid" as const, opacity: 0.96 };
+        return { visible: config.visible && style.showConversion, color: palette.conversion, lineWidth: Math.max(1.6, baseWidth), lineStyle: "solid" as const, opacity: opacities.conversion };
       case "base":
-        return { visible: config.visible && style.showBase, color: palette.base, lineWidth: Math.max(2, baseWidth), lineStyle: "solid" as const, opacity: 0.98 };
+        return { visible: config.visible && style.showBase, color: palette.base, lineWidth: Math.max(2, baseWidth), lineStyle: "solid" as const, opacity: opacities.base };
       case "spanA":
-        return { visible: config.visible && style.showSpanA, color: palette.spanA, lineWidth: 1, lineStyle: "solid" as const, opacity: 0.62 };
+        return { visible: config.visible && style.showSpanA, color: palette.spanA, lineWidth: 1, lineStyle: "solid" as const, opacity: opacities.spanA };
       case "spanB":
-        return { visible: config.visible && style.showSpanB, color: palette.spanB, lineWidth: 1, lineStyle: "solid" as const, opacity: 0.62 };
+        return { visible: config.visible && style.showSpanB, color: palette.spanB, lineWidth: 1, lineStyle: "solid" as const, opacity: opacities.spanB };
       case "lagging":
-        return { visible: config.visible && style.showLagging, color: palette.lagging, lineWidth: 1.2, lineStyle: "dashed" as const, opacity: 0.78 };
+        return { visible: config.visible && style.showLagging, color: palette.lagging, lineWidth: 1.2, lineStyle: "dashed" as const, opacity: opacities.lagging };
       default:
         return null;
     }

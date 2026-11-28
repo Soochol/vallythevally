@@ -1,0 +1,66 @@
+import { describe, expect, it } from "vitest";
+import type { HexColor } from "../lib/colors";
+import { contrastRatioHex, INDICATOR_MIN_CONTRAST } from "../lib/colorContrast";
+import { indicatorColorValue, type ThemeTokens } from "./theme";
+
+function makeTokens(chartBg: string, ind1: string, ind6: string): ThemeTokens {
+  return {
+    chartBg,
+    text: "#F3F1EC",
+    text2: "#B6B3AB",
+    text3: "#8E8B84",
+    line: "rgba(255,255,255,0.11)",
+    grid: "rgba(255,255,255,0.04)",
+    gridH: "rgba(255,255,255,0.06)",
+    daySeparator: "rgba(255,255,255,0.15)",
+    raised: "#242424",
+    onData: "#0B0B0B",
+    accent: "#F3F1EC",
+    crosshair: "#85827A",
+    up: "#FF7272",
+    down: "#6FABFF",
+    upVol: "rgba(255,114,114,0.3)",
+    downVol: "rgba(111,171,255,0.3)",
+    seriesLine: "#F3F1EC",
+    seriesFill: "rgba(243,241,236,0.08)",
+    fontFamily: "sans-serif",
+    fontSize: 11,
+    ind: {
+      "ind-1": ind1,
+      "ind-2": "#B9A6FF",
+      "ind-3": "#73D0BD",
+      "ind-4": "#F49C73",
+      "ind-5": "#A8B693",
+      "ind-6": ind6,
+      "ind-7": "#F095C8",
+      "ind-8": "#D8DFE8",
+    },
+    cmp: { 1: "#F2B866", 2: "#EE9DD0", 3: "#6EC7D8" },
+  };
+}
+
+describe("indicatorColorValue", () => {
+  const dark = makeTokens("#0B0B0B", "#E3BE76", "#6EC7F2");
+  const light = makeTokens("#FFFFFF", "#8C6214", "#0D6494");
+
+  it("테마 토큰은 현재 테마의 시맨틱 팔레트 값을 그대로 반환한다", () => {
+    expect(indicatorColorValue(dark, "ind-1")).toBe("#E3BE76");
+    expect(indicatorColorValue(light, "ind-1")).toBe("#8C6214");
+    expect(indicatorColorValue(dark, "ind-6")).toBe("#6EC7F2");
+    expect(indicatorColorValue(light, "ind-6")).toBe("#0D6494");
+  });
+
+  it("커스텀 HEX는 대비비가 충분한 테마에서는 원본을 유지하고 부족한 테마에서는 렌더링 시점에만 보정한다", () => {
+    const brightYellow = "#FACC15" as HexColor;
+    expect(indicatorColorValue(dark, brightYellow)).toBe("#FACC15");
+    const adaptedYellow = indicatorColorValue(light, brightYellow);
+    expect(adaptedYellow).not.toBe("#FACC15");
+    expect(contrastRatioHex(adaptedYellow, light.chartBg)).toBeGreaterThanOrEqual(INDICATOR_MIN_CONTRAST);
+
+    const deepNavy = "#1E293B" as HexColor;
+    expect(indicatorColorValue(light, deepNavy)).toBe("#1E293B");
+    const adaptedNavy = indicatorColorValue(dark, deepNavy);
+    expect(adaptedNavy).not.toBe("#1E293B");
+    expect(contrastRatioHex(adaptedNavy, dark.chartBg)).toBeGreaterThanOrEqual(INDICATOR_MIN_CONTRAST);
+  });
+});
