@@ -169,6 +169,10 @@ test("수집 폴더 미설정과 일봉 전환 시 깔끔한 상태 문구를 �
   const periods = page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("group", { name: "봉 주기" });
   await periods.getByRole("button", { name: "일", exact: true }).click();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await page.getByRole("button", { name: /^지표/ }).first().click();
+  await page.getByRole("dialog").getByRole("option", { name: "계층별 CVD", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await page.mouse.move(2, 2);
   await expect(cvdRow).toContainText("주식·ETF 분봉 전용");
 });
 

@@ -5,7 +5,7 @@ import type { KstDate } from "../src/api/generated/KstDate";
 import type { Layout } from "../src/api/generated/Layout";
 import type { ProgramSeriesPage } from "../src/api/generated/ProgramSeriesPage";
 import { kstDateOf } from "../src/chart/barJump";
-import { parseChartSettings } from "../src/chart/settings";
+import { extractPeriodSettings, parseChartSettings, serializeChartSettingsBundle } from "../src/chart/settings";
 import { installChartProbe } from "./chart-probe";
 import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, test, withFirstChart } from "./harness";
 import { selectMinute } from "./select-option";
@@ -187,6 +187,19 @@ test("일봉에서 외국인·기관·프로그램 순매수를 추가하고 단
   await periods.getByRole("button", { name: "주", exact: true }).click();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
+  await page.getByRole("button", { name: /^지표/ }).first().click();
+  const weeklyDialog = page.getByRole("dialog");
+  await weeklyDialog.getByRole("option", { name: "외국인 순매수", exact: true }).click();
+  await weeklyDialog.getByRole("option", { name: "프로그램 수급", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await page.mouse.move(2, 2);
+
+  await foreignRow.locator("[data-indicator-edit]").first().click();
+  const weeklyPopover = page.getByRole("dialog", { name: "외국인 순매수 설정" });
+  await weeklyPopover.getByRole("group", { name: "단위" }).getByRole("button", { name: "주", exact: true }).click();
+  await weeklyPopover.getByRole("button", { name: "설정 닫기" }).click();
+  await page.mouse.move(2, 2);
+
   const weekExpectedShares = `+${(expectedWeeklyShares / 1e4).toFixed(1)}만주`;
   await expect(foreignRow).toContainText(`순매수 ${weekExpectedShares}`);
   await expect(progRow).toContainText("순매수 +5.00억");
@@ -210,10 +223,12 @@ test("분봉으로 전환하면 외국인·기관은 설정을 보존한 채 안
       { id: "p-prog", stretch: 0.25 },
     ],
   };
+  const parsedDaily = parseChartSettings(chartSettings);
+  const wireSettings = serializeChartSettingsBundle(parsedDaily, "D", { minute: extractPeriodSettings(parsedDaily) });
   scenario.documents.saveLayout({
     ...layout,
     revision: layout.revision + 1,
-    windows: withFirstChart(layout, { symbol: "005930", venue: "combined", period: "D", chartSettings }),
+    windows: withFirstChart(layout, { symbol: "005930", venue: "combined", period: "D", chartSettings: wireSettings }),
   });
 
   const minSample = scenario.market.page({ symbol: "005930", period: "5m", venue: "combined" });

@@ -7,7 +7,7 @@ import type { FinancialsPage } from "../src/api/generated/FinancialsPage";
 import type { BarsPage } from "../src/api/generated/BarsPage";
 import type { Bar } from "../src/api/generated/Bar";
 import { toChartTime } from "../src/chart/time";
-import type { ChartSettings } from "../src/chart/settings";
+import { type ChartSettings, extractPeriodSettings, serializeChartSettingsBundle } from "../src/chart/settings";
 import { installChartProbe } from "./chart-probe";
 import { installFrameProbe } from "./frame-probe";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, withFirstChart, pickDesktopVenue, pollSaved } from "./harness";
@@ -29,7 +29,11 @@ async function seed(scenario: Scenario, compare = false, hidden = false) {
     { id: "ma", spec: { kind: "ma", method: "sma", period: 2 }, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } },
     { id: "revenue", spec: { kind: "revenue" }, panel: "revenue", visible: !hidden, style: { colors: ["ind-2"], width: 1 } },
   ], panels: [{ id: "revenue", stretch: 0.4 }] };
-  scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: withFirstChart(layout, { symbol: "005930", venue: "combined", period: "Y", chartSettings: settings }) });
+  const wireSettings = serializeChartSettingsBundle(settings, "Y", {
+    Q: extractPeriodSettings(settings),
+    D: extractPeriodSettings(settings),
+  });
+  scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: withFirstChart(layout, { symbol: "005930", venue: "combined", period: "Y", chartSettings: wireSettings }) });
 }
 
 function years(scenario: Scenario, count = 9, pageSize = count) {

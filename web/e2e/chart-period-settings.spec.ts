@@ -1,0 +1,302 @@
+import type { Page } from "@playwright/test";
+import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
+import {
+  type ChartSettings,
+  DEFAULT_CHART_SETTINGS,
+  type PeriodSettingsMap,
+  parseChartSettingsBundle,
+} from "../src/chart/settings";
+import { installChartProbe } from "./chart-probe";
+import { chooseSettingsMenu, openChartSettings } from "./chart-settings-menu";
+import {
+  type Scenario,
+  cell,
+  DEFAULT_LAYOUT_ID,
+  expect,
+  firstChart,
+  pollSaved,
+  test,
+  withFirstChart,
+} from "./harness";
+import { selectMinute } from "./select-option";
+
+const toolbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" });
+const popover = (page: Page) => page.getByRole("dialog", { name: "차트 설정", exact: true });
+const periodGroup = (page: Page) => toolbar(page).getByRole("group", { name: "봉 주기" });
+const minuteTrigger = (page: Page) => periodGroup(page).getByRole("button", { name: "분봉", exact: true });
+
+async function closeSettings(page: Page) {
+  if (await popover(page).isVisible()) {
+    await popover(page).getByRole("button", { name: "닫기", exact: true }).click();
+  }
+  await expect(popover(page)).toBeHidden();
+}
+
+async function pickPeriod(page: Page, label: string) {
+  await closeSettings(page);
+  await periodGroup(page).getByRole("button", { name: label, exact: true }).click();
+  await expect(cell(page)).toHaveAttribute("aria-label", new RegExp(` ${label}$`));
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+}
+
+async function pickMinute(page: Page, label: string) {
+  await closeSettings(page);
+  await selectMinute(minuteTrigger(page), { label });
+  await expect(cell(page)).toHaveAttribute("aria-label", new RegExp(` ${label}$`));
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+}
+
+function savedChart(scenario: Scenario, id: string): Extract<LayoutWindow, { kind: "chart" }> {
+  const win = scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.find(
+    (item): item is Extract<LayoutWindow, { kind: "chart" }> => item.kind === "chart" && item.id === id,
+  );
+  if (!win) throw new Error(`차트 ${id}를 찾을 수 없습니다`);
+  return win;
+}
+
+function savedTemplates(scenario: Scenario): PeriodSettingsMap {
+  const ui = scenario.documents.uiState() as { chartPeriodTemplates?: PeriodSettingsMap };
+  return ui.chartPeriodTemplates ?? {};
+}
+
+test("주기 프로필별로 표시·축·시간·지표를 독립 보관하고 분봉은 통합 유지하며 비교 종목과 새로고침 복원이 동작한다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  scenario.documents.saveLayout({
+    ...layout,
+    revision: layout.revision + 1,
+    windows: withFirstChart(layout, {
+      symbol: "005930",
+      venue: "combined",
+      period: "D",
+      chartSettings: { ...DEFAULT_CHART_SETTINGS, compare: ["000660"] },
+    }),
+  });
+
+  await page.addInitScript(installChartProbe);
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(cell(page).locator('[data-compare-row="000660"]')).toBeVisible();
+
+  await openChartSettings(page, "봉 · 선");
+  await expect(popover(page).getByRole("button", { name: "일봉에 모두 적용", exact: true })).toBeVisible();
+  await popover(page).getByRole("group", { name: "봉 모양" }).getByRole("button", { name: "라인", exact: true }).click();
+  await chooseSettingsMenu(page, "시간");
+  await popover(page).getByRole("group", { name: "화면에 보이는 봉" }).getByRole("button", { name: "240", exact: true }).click();
+  await closeSettings(page);
+
+  await toolbar(page).getByRole("button", { name: "지표", exact: true }).click();
+  const addDialog = page.getByRole("dialog", { name: "지표 더하기", exact: true });
+  await addDialog.getByRole("combobox", { name: "지표·비교 찾기" }).fill("이평 20");
+  await addDialog.getByRole("combobox", { name: "지표·비교 찾기" }).press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 20" })).toHaveCount(1);
+
+  await pickMinute(page, "3분");
+  await expect(cell(page).locator('[data-compare-row="000660"]')).toBeVisible();
+  await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 20" })).toHaveCount(0);
+
+  await openChartSettings(page, "봉 · 선");
+  await expect(popover(page).getByRole("button", { name: "분봉에 모두 적용", exact: true })).toBeVisible();
+  await expect(popover(page).getByRole("group", { name: "봉 모양" }).getByRole("button", { name: "캔들", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await chooseSettingsMenu(page, "시간");
+  await popover(page).getByRole("switch", { name: /^날짜 구분선/ }).click();
+  await popover(page).getByRole("switch", { name: /^정규장만 보기/ }).click();
+  await closeSettings(page);
+
+  await toolbar(page).getByRole("button", { name: "지표", exact: true }).click();
+  await addDialog.getByRole("combobox", { name: "지표·비교 찾기" }).fill("RSI");
+  await addDialog.getByRole("option", { name: "RSI", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "RSI 14" })).toHaveCount(1);
+
+  await pickMinute(page, "15분");
+  await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "RSI 14" })).toHaveCount(1);
+  await expect(cell(page).locator('[data-compare-row="000660"]')).toBeVisible();
+  await openChartSettings(page, "시간");
+  await expect(popover(page).getByRole("switch", { name: /^날짜 구분선/ })).toHaveAttribute("aria-checked", "true");
+  await expect(popover(page).getByRole("switch", { name: /^정규장만 보기/ })).toHaveAttribute("aria-checked", "true");
+
+  await pickPeriod(page, "일");
+  await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 20" })).toHaveCount(1);
+  await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "RSI 14" })).toHaveCount(0);
+  await expect(cell(page).locator('[data-compare-row="000660"]')).toBeVisible();
+  await pollSaved(() => {
+    const first = firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID));
+    const bundle = parseChartSettingsBundle(first.chartSettings, first.period);
+    return {
+      dailyStyle: bundle.chartSettings.style,
+      dailyBars: bundle.chartSettings.visibleBars,
+      minuteDaySep: bundle.settingsByPeriod?.minute?.showDaySeparators,
+      minuteRegular: bundle.settingsByPeriod?.minute?.regularHoursOnly,
+    };
+  }).toEqual({
+    dailyStyle: "line",
+    dailyBars: 240,
+    minuteDaySep: true,
+    minuteRegular: true,
+  });
+
+  await page.reload();
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 20" })).toHaveCount(1);
+  await expect(cell(page).locator('[data-compare-row="000660"]')).toBeVisible();
+
+  await pickMinute(page, "5분");
+  await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "RSI 14" })).toHaveCount(1);
+  await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 20" })).toHaveCount(0);
+  await openChartSettings(page, "시간");
+  await expect(popover(page).getByRole("switch", { name: /^날짜 구분선/ })).toHaveAttribute("aria-checked", "true");
+  await expect(popover(page).getByRole("switch", { name: /^정규장만 보기/ })).toHaveAttribute("aria-checked", "true");
+});
+
+test("같은 주기에 모두 적용은 연동 색과 무관하게 모든 차트와 기본 템플릿에 반영하고 되돌리기 토스트로 복구한다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const c1: LayoutWindow = {
+    id: "cell-0",
+    link: "a",
+    kind: "chart",
+    symbol: "005930",
+    venue: "combined",
+    period: "3m",
+    chartSettings: { ...DEFAULT_CHART_SETTINGS, compare: ["000660"] },
+  };
+  const c2: LayoutWindow = {
+    id: "cell-1",
+    link: "b",
+    kind: "chart",
+    symbol: "000660",
+    venue: "combined",
+    period: "15m",
+    chartSettings: { ...DEFAULT_CHART_SETTINGS, style: "bar", compare: ["035420"] },
+  };
+  const c3: LayoutWindow = {
+    id: "cell-2",
+    link: null,
+    kind: "chart",
+    symbol: "035420",
+    venue: "combined",
+    period: "D",
+    chartSettings: DEFAULT_CHART_SETTINGS,
+  };
+  scenario.documents.saveLayout({
+    ...layout,
+    revision: layout.revision + 1,
+    windows: [c1, c2, c3],
+    placement: {
+      v: 1,
+      dock: {
+        root: {
+          kind: "split",
+          dir: "row",
+          ratio: 0.34,
+          first: { kind: "group", id: "g1", tabs: ["cell-0"], active: "cell-0" },
+          second: {
+            kind: "split",
+            dir: "row",
+            ratio: 0.5,
+            first: { kind: "group", id: "g2", tabs: ["cell-1"], active: "cell-1" },
+            second: { kind: "group", id: "g3", tabs: ["cell-2"], active: "cell-2" },
+          },
+        },
+        floats: [],
+      },
+      canvas: null,
+    },
+  });
+
+  await page.goto("/");
+  await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
+  await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
+  await expect(cell(page, 3)).toHaveAttribute("aria-busy", "false");
+
+  await cell(page, 1).click();
+  await toolbar(page).getByRole("button", { name: "지표", exact: true }).click();
+  const addDialog = page.getByRole("dialog", { name: "지표 더하기", exact: true });
+  await addDialog.getByRole("combobox", { name: "지표·비교 찾기" }).fill("이평 20");
+  await addDialog.getByRole("combobox", { name: "지표·비교 찾기" }).press("Enter");
+  await page.keyboard.press("Escape");
+
+  await openChartSettings(page, "봉 · 선");
+  await popover(page).getByRole("group", { name: "봉 모양" }).getByRole("button", { name: "라인", exact: true }).click();
+  await chooseSettingsMenu(page, "시간");
+  await popover(page).getByRole("switch", { name: /^날짜 구분선/ }).click();
+
+  const applyAllBtn = popover(page).getByRole("button", { name: "분봉에 모두 적용", exact: true });
+  await expect(applyAllBtn).toBeVisible();
+  await applyAllBtn.click();
+
+  const toast = page.locator(".ui-toast").filter({ hasText: "분봉 차트 3개에 적용했습니다" });
+  await expect(toast).toBeVisible();
+  await expect(cell(page, 2).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 20" })).toHaveCount(1);
+  await expect(cell(page, 2).locator('[data-compare-row="035420"]')).toBeVisible();
+
+  await pollSaved(() => ({
+    c2Style: (savedChart(scenario, "cell-1").chartSettings as ChartSettings).style,
+    c2DaySep: (savedChart(scenario, "cell-1").chartSettings as ChartSettings).showDaySeparators,
+    c2Compare: (savedChart(scenario, "cell-1").chartSettings as ChartSettings).compare,
+    c3MinuteStyle: parseChartSettingsBundle(savedChart(scenario, "cell-2").chartSettings, "D").settingsByPeriod?.minute?.style,
+    templateStyle: savedTemplates(scenario).minute?.style,
+  })).toEqual({
+    c2Style: "line",
+    c2DaySep: true,
+    c2Compare: ["035420"],
+    c3MinuteStyle: "line",
+    templateStyle: "line",
+  });
+
+  await toast.getByRole("button", { name: "되돌리기", exact: true }).click();
+  await expect(cell(page, 2).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 20" })).toHaveCount(0);
+  await expect(cell(page, 2).locator('[data-compare-row="035420"]')).toBeVisible();
+  await pollSaved(() => ({
+    c2Style: (savedChart(scenario, "cell-1").chartSettings as ChartSettings).style,
+    c2DaySep: (savedChart(scenario, "cell-1").chartSettings as ChartSettings).showDaySeparators,
+    c3MinuteSlot: parseChartSettingsBundle(savedChart(scenario, "cell-2").chartSettings, "D").settingsByPeriod?.minute,
+    templateMinute: savedTemplates(scenario).minute,
+  })).toEqual({
+    c2Style: "bar",
+    c2DaySep: false,
+    c3MinuteSlot: undefined,
+    templateMinute: undefined,
+  });
+
+  await applyAllBtn.click();
+  await expect(page.locator(".ui-toast").filter({ hasText: "분봉 차트 3개에 적용했습니다" })).toBeVisible();
+  await pollSaved(() => savedTemplates(scenario).minute?.style).toBe("line");
+  await closeSettings(page);
+
+  await page.reload();
+  await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
+  await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
+  await expect(cell(page, 3)).toHaveAttribute("aria-busy", "false");
+  await expect(cell(page, 2).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 20" })).toHaveCount(1);
+
+  await cell(page, 3).click();
+  await selectMinute(minuteTrigger(page), { label: "5분" });
+  await expect(cell(page, 3)).toHaveAttribute("aria-label", / 5분$/);
+  await expect(cell(page, 3)).toHaveAttribute("aria-busy", "false");
+  await expect(cell(page, 3).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 20" })).toHaveCount(1);
+});
+
+test("하단 바 모두 적용 버튼 문구는 활성 주기 프로필 6종에 맞춰 바뀐다", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/?symbol=005930");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  const cases: readonly [string, string][] = [
+    ["일", "일봉에 모두 적용"],
+    ["주", "주봉에 모두 적용"],
+    ["월", "월봉에 모두 적용"],
+    ["분기", "분기봉에 모두 적용"],
+    ["연", "연봉에 모두 적용"],
+  ];
+  for (const [periodBtn, applyLabel] of cases) {
+    await pickPeriod(page, periodBtn);
+    await openChartSettings(page, "봉 · 선");
+    await expect(popover(page).getByRole("button", { name: applyLabel, exact: true })).toBeVisible();
+  }
+  await pickMinute(page, "5분");
+  await openChartSettings(page, "봉 · 선");
+  await expect(popover(page).getByRole("button", { name: "분봉에 모두 적용", exact: true })).toBeVisible();
+});
