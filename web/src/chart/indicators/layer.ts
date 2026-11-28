@@ -1435,10 +1435,10 @@ export class IndicatorLayer {
     const points = this.financialStore.availablePoints(s.config.spec.kind);
     for (const line of s.lines) {
       line.points = points;
+      line.series.applyOptions({ priceFormat: this.priceFormat(s.config) });
       if (line.overlay) line.series.setData(points.map((p, i) => ({ time: toChartTime(p.t), value: p.v, base: p.v, connect: i > 0 && this.financialStore.adjacent(points[i - 1]!.t, p.t, period) })));
       else line.series.setData(points.map((p) => ({ time: toChartTime(p.t), value: p.v, color: p.v >= 0 ? this.host.tokens().upVol : this.host.tokens().downVol })));
       line.drawnLastT = points.at(-1)?.t ?? null;
-      line.series.applyOptions({ priceFormat: this.priceFormat(s.config) });
     }
   }
 

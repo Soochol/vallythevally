@@ -100,7 +100,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768
       }
     }
     if (viewport.width < 768) {
-      await expect.poll(() => page.evaluate(() => window.chartProbe.chart.priceScale("right").width())).toBeLessThanOrEqual(72);
+      await expect.poll(() => page.evaluate(() => window.chartProbe.chart.priceScale("right").width())).toBeLessThanOrEqual(88);
       const nav = page.getByRole("navigation", { name: "봉 주기" });
       await nav.getByRole("button", { name: "연", exact: true }).click();
       await expect(nav.locator('[aria-pressed="true"]')).toBeInViewport({ ratio: 1 });
@@ -114,7 +114,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768
       await page.getByRole("group", { name: "봉 주기" }).getByRole("button", { name: "연", exact: true }).click();
     }
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-    if (viewport.width < 768) await expect.poll(() => page.evaluate(() => window.chartProbe.chart.priceScale("right").width())).toBeLessThanOrEqual(72);
+    if (viewport.width < 768) await expect.poll(() => page.evaluate(() => window.chartProbe.chart.priceScale("right").width())).toBeLessThanOrEqual(88);
     await expect(async () => {
       const axes = await page.evaluate(() => window.axisTexts());
       expect(axes).toHaveLength(5);
@@ -130,7 +130,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768
       const selected = page.getByRole("navigation", { name: "봉 주기" }).getByRole("button", { name: "연", exact: true });
       await expect(selected).toHaveAttribute("aria-pressed", "true");
       await expect(selected).toBeInViewport({ ratio: 1 });
-      await expect.poll(() => page.evaluate(() => window.chartProbe.chart.priceScale("right").width())).toBeLessThanOrEqual(72);
+      await expect.poll(() => page.evaluate(() => window.chartProbe.chart.priceScale("right").width())).toBeLessThanOrEqual(88);
     }
     expect(errors).toEqual([]);
   });

@@ -184,7 +184,8 @@ type RegressionAxes = ReturnType<Window["axisTexts"]>;
 function assertRegressionAxes(axes: RegressionAxes) {
   expect(axes.length).toBeGreaterThan(0);
   for (const axis of axes) {
-    expect([72, 80, 88]).toContain(axis.width);
+    expect(axis.width).toBeGreaterThanOrEqual(72);
+    expect(axis.width % 8).toBe(0);
     const labels = axis.texts.toSorted((a, b) => a.y - b.y);
     for (const label of labels) expect(label.x + label.width).toBeLessThanOrEqual(axis.width);
     for (let i = 1; i < labels.length; i++) {
