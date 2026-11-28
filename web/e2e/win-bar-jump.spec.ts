@@ -427,9 +427,10 @@ test("모드 중 새 기준일을 받는 동안 뱃지에 앞 기준일의 수�
   await expect(badge(page, 2)).not.toContainText("수정주가 미반영");
 });
 
-test("과거 보기 배지는 차트 상단 중앙에 독립 배치되고 범례가 커져도 겹치거나 위치가 흔들리지 않는다", async ({ page, scenario }) => {
+test("과거 보기 배지는 가격축 왼쪽 윗줄에 고정되고 범례를 밀지 않으며 호버로 숫자가 바뀌어도 흔들리지 않는다", async ({ page, scenario }) => {
   seed(scenario, [DAILY, MINUTE]);
   await ready(page);
+  const legendBoxBeforeJump = (await cell(page, 2).locator(".chart-legend").boundingBox())!;
   const date = dateBack(scenario, 8);
   await scrollTo(page, 1, 8);
   await cell(page, 1).focus();
@@ -439,13 +440,75 @@ test("과거 보기 배지는 차트 상단 중앙에 독립 배치되고 범례
   await expect(jumpBadge).toBeVisible();
   await expect(jumpBadge).toContainText(`과거 보기 ${date} · 실시간 멈춤`);
   await expect(cell(page, 2).locator(".chart-legend").getByRole("group", { name: "바로가기 모드" })).toHaveCount(0);
+  await expect.poll(() => jumpBadge.evaluate((el) => el.getAnimations().every((a) => a.playState !== "running"))).toBe(true);
   await frames(page);
 
   const chartBox = (await chartOf(cell(page, 2)).boundingBox())!;
+  const axisWidth = await page.evaluate(() => {
+    const probe = window.chartProbes.find((p) => p.chart.chartElement().closest("section")?.getAttribute("aria-label")?.startsWith("칸 2: "));
+    if (!probe) throw new Error("차트 좌표가 없습니다");
+    return probe.chart.priceScale("right").width();
+  });
   const badgeBox = (await jumpBadge.boundingBox())!;
+  const headBox = (await cell(page, 2).locator("[data-legend-head]").boundingBox())!;
   const legendBox = (await cell(page, 2).locator(".chart-legend").boundingBox())!;
-  expect(Math.abs((badgeBox.x + badgeBox.width / 2) - (chartBox.x + chartBox.width / 2))).toBeLessThanOrEqual(2);
-  expect(badgeBox.y + badgeBox.height).toBeLessThanOrEqual(legendBox.y + 0.5);
+  expect(Math.abs(legendBox.y - legendBoxBeforeJump.y)).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(badgeBox.y - headBox.y)).toBeLessThanOrEqual(4);
+  expect(badgeBox.x + badgeBox.width).toBeLessThanOrEqual(chartBox.x + chartBox.width - axisWidth);
+  expect(headBox.x + headBox.width).toBeLessThanOrEqual(badgeBox.x + 0.5);
+
+  const plotWidth = chartBox.width - axisWidth;
+  for (const ratio of [0.2, 0.35, 0.5, 0.65, 0.8]) {
+    await page.mouse.move(chartBox.x + plotWidth * ratio, chartBox.y + chartBox.height * 0.5);
+    await frames(page);
+    const hoveredBox = (await jumpBadge.boundingBox())!;
+    expect(Math.abs(hoveredBox.x - badgeBox.x)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(hoveredBox.y - badgeBox.y)).toBeLessThanOrEqual(0.5);
+  }
+});
+
+test("과거 보기 배지는 차트 폭이 좁아지면 단계적으로 축약되고 범례 머리줄과 겹치지 않는다", async ({ page, scenario }) => {
+  seed(scenario, [DAILY, MINUTE]);
+  await ready(page);
+  const date = dateBack(scenario, 8);
+  await scrollTo(page, 1, 8);
+  await cell(page, 1).focus();
+  await page.keyboard.press("Alt+KeyG");
+
+  const jumpBadge = badge(page, 2);
+  const head = cell(page, 2).locator("[data-legend-head]");
+  await expect(jumpBadge).toBeVisible();
+  await expect(jumpBadge).toHaveAttribute("data-tier", "full");
+  await expect(jumpBadge).toContainText(`과거 보기 ${date} · 실시간 멈춤`);
+  await frames(page);
+  const fullChart = (await chartOf(cell(page, 2)).boundingBox())!;
+  expect(fullChart.width).toBeGreaterThanOrEqual(560);
+  const fullBadge = (await jumpBadge.boundingBox())!;
+  const fullHead = (await head.boundingBox())!;
+  expect(fullHead.x + fullHead.width).toBeLessThanOrEqual(fullBadge.x + 0.5);
+
+  await page.setViewportSize({ width: 1040, height: 900 });
+  await expect(jumpBadge).toHaveAttribute("data-tier", "compact");
+  await expect(jumpBadge).toContainText(`${date} · 실시간 멈춤`);
+  await expect(jumpBadge).not.toContainText("과거 보기 ");
+  await frames(page);
+  const compactChart = (await chartOf(cell(page, 2)).boundingBox())!;
+  expect(compactChart.width).toBeGreaterThanOrEqual(420);
+  expect(compactChart.width).toBeLessThan(560);
+  const compactBadge = (await jumpBadge.boundingBox())!;
+  const compactHead = (await head.boundingBox())!;
+  expect(compactHead.x + compactHead.width).toBeLessThanOrEqual(compactBadge.x + 0.5);
+
+  await page.setViewportSize({ width: 820, height: 900 });
+  await expect(jumpBadge).toHaveAttribute("data-tier", "tiny");
+  await expect(jumpBadge).toContainText(`${date.slice(5)} · 멈춤`);
+  await expect(jumpBadge).not.toContainText("실시간 멈춤");
+  await frames(page);
+  const tinyChart = (await chartOf(cell(page, 2)).boundingBox())!;
+  expect(tinyChart.width).toBeLessThan(420);
+  const tinyBadge = (await jumpBadge.boundingBox())!;
+  const tinyHead = (await head.boundingBox())!;
+  expect(tinyHead.x + tinyHead.width).toBeLessThanOrEqual(tinyBadge.x + 0.5);
 });
 
 test("과거 보기 중 분봉 주기를 바꿔도 과거 날짜·배지·실시간 멈춤·비교 숨김이 유지되고 끝내기 누르면 현재 분봉의 실시간으로 돌아온다", async ({ page, scenario }) => {

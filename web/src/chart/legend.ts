@@ -266,6 +266,8 @@ export class Legend {
   private readonly seenTailShapes = new Map<string, Set<string>>();
   private active = true;
   private deferredFit: LayoutChange | null = null;
+  private leftAxisWidth = 0;
+  private topRowMaxRight: number | null = null;
 
   private readonly host: HTMLElement;
   private readonly presentationResize: ResizeObserver;
@@ -318,10 +320,32 @@ export class Legend {
   }
 
   setLeftAxisWidth(width: number): void {
+    this.leftAxisWidth = width;
     const nextLeft = width > 0 ? `${width + 16}px` : "";
     const nextMaxWidth = width > 0 ? `calc(100% - ${width + 90}px)` : "";
     if (this.root.style.left !== nextLeft) this.root.style.left = nextLeft;
     if (this.root.style.maxWidth !== nextMaxWidth) this.root.style.maxWidth = nextMaxWidth;
+    this.applyTopRowBudget();
+  }
+
+  setTopRowMaxRight(maxRight: number | null): void {
+    const next = maxRight === null ? null : Math.max(0, Math.floor(maxRight));
+    if (this.topRowMaxRight === next) return;
+    this.topRowMaxRight = next;
+    this.applyTopRowBudget();
+    this.fit("content");
+  }
+
+  private applyTopRowBudget(): void {
+    const legendLeft = this.leftAxisWidth > 0 ? this.leftAxisWidth + 16 : 20;
+    const budget = this.topRowMaxRight === null ? "" : `${Math.max(48, this.topRowMaxRight - legendLeft)}px`;
+    if (this.display.showLegend) {
+      if (this.head.style.maxWidth !== budget) this.head.style.maxWidth = budget;
+      if (this.ohlcLine.style.maxWidth !== "") this.ohlcLine.style.maxWidth = "";
+    } else {
+      if (this.head.style.maxWidth !== "") this.head.style.maxWidth = "";
+      if (this.ohlcLine.style.maxWidth !== budget) this.ohlcLine.style.maxWidth = budget;
+    }
   }
 
   setHead(h: { name: string; sub: string; period: string; regularHoursOnly?: boolean }): void {
@@ -361,6 +385,7 @@ export class Legend {
       this.ohlcLine.append(this.notice);
       this.head.after(this.ohlcLine);
     }
+    this.applyTopRowBudget();
   }
 
   get avoid(): LegendBox | null {
@@ -642,6 +667,7 @@ export class Legend {
     const classes = ohlcClasses(this.display);
     const line = el("div", classes.line);
     line.dataset.ohlcLine = "";
+    if (!this.display.showLegend && this.ohlcLine.style.maxWidth) line.style.maxWidth = this.ohlcLine.style.maxWidth;
     const group = el("div", classes.group);
     const ohlc = el("div", classes.values);
     ohlc.dataset.ohlc = "";

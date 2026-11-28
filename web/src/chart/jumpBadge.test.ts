@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { JumpBadge, jumpBadgeNotes, UNADJUSTED_NOTE } from "./jumpBadge";
+import { COMPACT_BELOW_WIDTH, JumpBadge, jumpBadgeNotes, jumpBadgeTier, TINY_BELOW_WIDTH, UNADJUSTED_NOTE } from "./jumpBadge";
 
 class FakeNode {
   className = "";
   title = "";
   type = "";
   hidden = false;
+  readonly style: Record<string, string> = {};
+  readonly dataset: Record<string, string> = {};
   readonly attrs = new Map<string, string>();
   readonly listeners = new Map<string, (() => void)[]>();
   readonly children: FakeNode[] = [];
@@ -120,5 +122,65 @@ describe("JumpBadge", () => {
 
     root.rect = { left: 380, top: 46, right: 380, bottom: 46, width: 0, height: 0 };
     expect(badge.box(parent as unknown as HTMLElement)).toBeNull();
+  });
+
+  test("jumpBadgeTier와 jumpBadgeNotes는 차트 폭에 따라 full·compact·tiny 단계를 고른다", () => {
+    expect(jumpBadgeTier(0)).toBe("full");
+    expect(jumpBadgeTier(-10)).toBe("full");
+    expect(jumpBadgeTier(COMPACT_BELOW_WIDTH)).toBe("full");
+    expect(jumpBadgeTier(COMPACT_BELOW_WIDTH - 1)).toBe("compact");
+    expect(jumpBadgeTier(TINY_BELOW_WIDTH)).toBe("compact");
+    expect(jumpBadgeTier(TINY_BELOW_WIDTH - 1)).toBe("tiny");
+    expect(jumpBadgeTier(1)).toBe("tiny");
+
+    const state = { date: "2026-10-28", receiving: true, unadjustedDays: [], compareHidden: true };
+    expect(jumpBadgeNotes(state, "full")).toEqual(["실시간 멈춤", "받는 중", "비교 숨김"]);
+    expect(jumpBadgeNotes(state, "compact")).toEqual(["실시간 멈춤", "받는 중", "비교 숨김"]);
+    expect(jumpBadgeNotes(state, "tiny")).toEqual(["멈춤", "받는 중", "비교↓"]);
+  });
+
+  test("setLayout은 오른쪽 가격축 여백·최대 폭·단계별 축약 문구와 전체 툴팁을 갱신한다", () => {
+    vi.stubGlobal("document", { createElement: (tag: string) => new FakeNode(tag) });
+    const parent = new FakeNode("div");
+    const badge = new JumpBadge(parent as unknown as HTMLElement, () => {});
+    const root = parent.children[0]!;
+    const text = root.children[1]!;
+    const warning = text.children[2]!;
+
+    badge.show({
+      date: "2026-10-28",
+      receiving: true,
+      unadjustedDays: ["2026-10-20"],
+      compareHidden: true,
+    });
+
+    expect(badge.setLayout({ chartWidth: 680, rightAxisWidth: 72.4 })).toBe(true);
+    expect(badge.setLayout({ chartWidth: 680, rightAxisWidth: 72.4 })).toBe(false);
+    expect(root.style.right).toBe("80px");
+    expect(root.style.maxWidth).toBe("calc(100% - 88px)");
+    expect(root.dataset.tier).toBe("full");
+    expect(text.textContent).toBe(`과거 보기 2026-10-28 · 실시간 멈춤 · 받는 중 · 비교 숨김 · ${UNADJUSTED_NOTE}`);
+    expect(text.title).toBe("");
+    expect(warning.title).toBe("수정주가를 반영하지 못한 날짜: 2026-10-20");
+
+    expect(badge.setLayout({ chartWidth: 480, rightAxisWidth: 64 })).toBe(true);
+    expect(root.style.right).toBe("72px");
+    expect(root.style.maxWidth).toBe("calc(100% - 80px)");
+    expect(root.dataset.tier).toBe("compact");
+    expect(text.textContent).toBe(`2026-10-28 · 실시간 멈춤 · 받는 중 · 비교 숨김 · ${UNADJUSTED_NOTE}`);
+    expect(text.title).toBe(`과거 보기 2026-10-28 · 실시간 멈춤 · 받는 중 · 비교 숨김 · ${UNADJUSTED_NOTE}`);
+    expect(warning.title).toBe("수정주가를 반영하지 못한 날짜: 2026-10-20");
+
+    expect(badge.setLayout({ chartWidth: 360, rightAxisWidth: 64 })).toBe(true);
+    expect(root.dataset.tier).toBe("tiny");
+    expect(text.textContent).toBe("10-28 · 멈춤 · 받는 중 · 비교↓ · 미반영");
+    expect(text.title).toBe(`과거 보기 2026-10-28 · 실시간 멈춤 · 받는 중 · 비교 숨김 · ${UNADJUSTED_NOTE}`);
+    expect(warning.title).toBe("수정주가를 반영하지 못한 날짜: 2026-10-20");
+
+    expect(badge.setLayout({ chartWidth: 680, rightAxisWidth: 64 })).toBe(true);
+    expect(root.dataset.tier).toBe("full");
+    expect(text.textContent).toBe(`과거 보기 2026-10-28 · 실시간 멈춤 · 받는 중 · 비교 숨김 · ${UNADJUSTED_NOTE}`);
+    expect(text.title).toBe("");
+    expect(warning.title).toBe("수정주가를 반영하지 못한 날짜: 2026-10-20");
   });
 });

@@ -156,17 +156,16 @@
 .chart-extreme b { font-weight:600; }
 .chart-jump {
   position:absolute;
-  top:var(--size-6);
-  left:50%;
-  transform:translateX(-50%);
+  top:var(--size-4);
+  right:var(--size-8);
   z-index:var(--z-chart-hud);
   pointer-events:auto;
   display:flex;
   align-items:center;
   gap:var(--size-6);
   max-width:calc(100% - var(--size-16));
-  min-height:var(--size-28);
-  padding:var(--size-2) var(--size-4) var(--size-2) var(--size-10);
+  min-height:var(--size-26);
+  padding:0 var(--size-2) 0 var(--size-10);
   border:var(--size-1) solid color-mix(in srgb, var(--warning) 58%, transparent);
   border-radius:var(--r-pill);
   background:color-mix(in srgb, var(--warning) 12%, var(--glass));
@@ -196,8 +195,8 @@
 .chart-jump-close { display:grid; place-items:center; flex:none; width:var(--size-24); height:var(--size-24); border-radius:var(--r-pill); color:var(--text-2); font-size:var(--fs-s); line-height:1; transition:background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .chart-jump-close:hover, .chart-jump-close:focus-visible { background:color-mix(in srgb, var(--warning) 18%, var(--hover)); color:var(--text); }
 @keyframes chart-jump-in {
-  from { opacity:0; transform:translate(-50%, calc(-1 * var(--size-4))); }
-  to { opacity:1; transform:translate(-50%, 0); }
+  from { opacity:0; transform:translateY(calc(-1 * var(--size-4))); }
+  to { opacity:1; transform:translateY(0); }
 }
 @keyframes chart-jump-pulse {
   0%, 100% { opacity:1; }
@@ -263,4 +262,3 @@
   [data-legend-tier=minimal] .chart-legend [data-price-row]>span:nth-child(2) { display:none !important; }
   [data-legend-tier=compact] .chart-legend [data-indicator-row] { position:relative; min-height:var(--size-18); }
 }
-[data-jump-active] .chart-legend { top:var(--size-40); }

@@ -214,6 +214,7 @@ export class ChartController {
   get venueAnchor(): HTMLElement { return this.legend.venueAnchor; }
   private readonly feed: JumpableFeed;
   private readonly badge: JumpBadge;
+  private badgeVisible = false;
   private jumpToken = 0;
   private jumpInterval: BarInterval | null = null;
   private enteringJump: { date: KstDate; interval: BarInterval } | null = null;
@@ -341,6 +342,7 @@ export class ChartController {
       this.crosshairMarker.refresh();
       this.applyAxisWidth();
       this.indicators.applyStretch();
+      this.syncBadgeLayout();
       this.reportCorner();
       this.scheduleFrame();
     });
@@ -868,7 +870,6 @@ export class ChartController {
     this.unwatch();
     this.stopMicroFeeds();
     this.feed.dispose();
-    this.el.removeAttribute("data-jump-active");
     this.badge.dispose();
     this.fineBars.dispose();
     this.compare.dispose();
@@ -1638,8 +1639,9 @@ export class ChartController {
     const mode = this.feed.mode;
     const view = this.view;
     const visible = mode !== null && view !== null;
-    const toggled = this.el.hasAttribute("data-jump-active") !== visible;
-    this.el.toggleAttribute("data-jump-active", visible);
+    const prevVisible = this.badgeVisible;
+    const prevBox = this.badge.box(this.el);
+    this.badgeVisible = visible;
     if (!visible) {
       this.badge.show(null);
     } else {
@@ -1650,10 +1652,24 @@ export class ChartController {
         compareHidden: this.feed.activeDate !== null && compareEntries(view).length > 0,
       });
     }
-    if (toggled) {
-      this.legend.fit("content");
+    this.syncBadgeLayout();
+    const nextBox = this.badge.box(this.el);
+    const boxChanged =
+      prevBox?.left !== nextBox?.left
+      || prevBox?.top !== nextBox?.top
+      || prevBox?.right !== nextBox?.right
+      || prevBox?.bottom !== nextBox?.bottom;
+    if (prevVisible !== visible || boxChanged) {
       this.scheduleFrame();
     }
+  }
+
+  private syncBadgeLayout(): void {
+    const chartWidth = this.el.clientWidth;
+    const rightAxisWidth = this.chart.priceScale("right").width() || this.axisWidth();
+    this.badge.setLayout({ chartWidth, rightAxisWidth });
+    const badgeBox = this.badge.box(this.el);
+    this.legend.setTopRowMaxRight(badgeBox ? badgeBox.left - 8 : null);
   }
 
   private fitEndingAt(endT: UnixSeconds): void {
@@ -1876,6 +1892,7 @@ export class ChartController {
     const panels = view ? chartPanels(view.settings, this.period(), !isIndexCode(view.symbol)) : [];
     this.panelControls.render(panels, panes.map((pane) => pane.top));
     this.legend.setLeftAxisWidth(leftAxisWidth);
+    this.syncBadgeLayout();
     this.pendingPaneLayout = { panes, axisWidth, leftAxisWidth };
     return true;
   }

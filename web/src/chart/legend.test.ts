@@ -37,6 +37,7 @@ class FakeEl {
   className = "";
   title = "";
   hidden = false;
+  readonly style: Record<string, string> = {};
   readonly dataset: Record<string, string> = {};
   readonly nodes: (FakeEl | FakeText)[] = [];
   parentElement: FakeEl | null = null;
@@ -59,6 +60,39 @@ class FakeEl {
       node.parentElement = this;
       this.nodes.push(node);
     }
+  }
+  prepend(...items: (FakeEl | FakeText | string)[]) {
+    const inserted = items.map((item) => {
+      const node = typeof item === "string" ? new FakeText(item) : item;
+      node.remove();
+      node.parentElement = this;
+      return node;
+    });
+    this.nodes.unshift(...inserted);
+  }
+  before(...items: (FakeEl | FakeText | string)[]) {
+    const parent = this.parentElement;
+    if (!parent) return;
+    const inserted = items.map((item) => {
+      const node = typeof item === "string" ? new FakeText(item) : item;
+      node.remove();
+      node.parentElement = parent;
+      return node;
+    });
+    const index = parent.nodes.indexOf(this);
+    if (index >= 0) parent.nodes.splice(index, 0, ...inserted);
+  }
+  after(...items: (FakeEl | FakeText | string)[]) {
+    const parent = this.parentElement;
+    if (!parent) return;
+    const inserted = items.map((item) => {
+      const node = typeof item === "string" ? new FakeText(item) : item;
+      node.remove();
+      node.parentElement = parent;
+      return node;
+    });
+    const index = parent.nodes.indexOf(this);
+    if (index >= 0) parent.nodes.splice(index + 1, 0, ...inserted);
   }
   replaceChildren(...items: (FakeEl | FakeText | string)[]) {
     for (const node of [...this.nodes]) node.remove();
@@ -149,5 +183,51 @@ test("범례 머리줄의 정규장 배지는 setHead의 regularHoursOnly에 따
 
   legend.setHead({ name: "삼성전자", sub: "005930", period: "3분", regularHoursOnly: false });
   expect(badge!.hidden).toBe(true);
+  legend.dispose();
+});
+
+test("setTopRowMaxRight는 showLegend 여부에 따라 윗줄에만 maxWidth를 걸고 해제한다", () => {
+  vi.stubGlobal("document", {
+    createElement: (tag: string) => new FakeEl(tag),
+    createTextNode: (text: string) => new FakeText(text),
+    fonts: { addEventListener: () => {}, removeEventListener: () => {}, ready: new Promise(() => {}) },
+  });
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  vi.stubGlobal("MutationObserver", class { observe() {} disconnect() {} });
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
+  vi.stubGlobal("requestAnimationFrame", () => 1);
+  vi.stubGlobal("cancelAnimationFrame", () => {});
+
+  const parent = new FakeEl("div");
+  const legend = new Legend(parent as unknown as HTMLElement, {
+    projectRows: () => [],
+    readViewport: () => ({ pricePane: null, axisWidth: 72 }),
+    applyTier: () => {},
+    reserveTop: () => {},
+  });
+  const head = (legend.root as unknown as FakeEl).children[0]!;
+  const ohlcLine = (legend.body as unknown as FakeEl).children[0]!;
+
+  legend.setTopRowMaxRight(320.8);
+  expect(head.style.maxWidth).toBe("300px");
+  expect(ohlcLine.style.maxWidth ?? "").toBe("");
+
+  legend.setLeftAxisWidth(60);
+  expect(head.style.maxWidth).toBe("244px");
+
+  legend.setDisplay({ showLegend: false, showOhlcChange: false });
+  expect(head.style.maxWidth).toBe("");
+  expect(ohlcLine.style.maxWidth).toBe("244px");
+
+  legend.setDisplay({ showLegend: true, showOhlcChange: false });
+  expect(head.style.maxWidth).toBe("244px");
+  expect(ohlcLine.style.maxWidth).toBe("");
+
+  legend.setTopRowMaxRight(40);
+  expect(head.style.maxWidth).toBe("48px");
+
+  legend.setTopRowMaxRight(null);
+  expect(head.style.maxWidth).toBe("");
+  expect(ohlcLine.style.maxWidth).toBe("");
   legend.dispose();
 });

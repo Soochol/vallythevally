@@ -240,7 +240,7 @@ test("화면 내 최고 꼬리표는 범례 상자와 겹치지 않는다", asyn
   expect(await page.evaluate((time) => window.chartProbe.chart.timeScale().timeToCoordinate(time) !== null, toChartTime(source.bars[peak]!.t))).toBe(true);
 });
 
-test("바로가기 모드의 알약은 범례 밖 상단 중앙에 있고 범례가 펼쳐져도 겹치거나 밀리지 않으며 닫기 버튼 이름은 바로가기 끝내기다", async ({ page, scenario }) => {
+test("바로가기 모드의 알약은 가격축 왼쪽 윗줄에 고정되고 범례를 아래로 밀지 않으며 접기·호버에도 위치가 고정된다", async ({ page, scenario }) => {
   await page.addInitScript(installChartProbe);
   seedCharts(scenario, [chartWindow("cell-0", { visibleBars: 50 }, "D"), chartWindow("cell-1", { visibleBars: 50, indicators: movingAverages(4) }, "5m")], { rows: [["cell-0", "cell-1"]] });
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -248,6 +248,10 @@ test("바로가기 모드의 알약은 범례 밖 상단 중앙에 있고 범례
   await page.goto("/");
   await ready(page, 1);
   await ready(page, 2);
+
+  const pane = cell(page, 2);
+  const legendBoxBeforeJump = (await pane.locator(".chart-legend").boundingBox())!;
+
   await page.evaluate(() => {
     const probe = window.chartProbes.find(({ chart }) => chart.chartElement().closest("section")?.getAttribute("aria-label")?.startsWith("칸 1: "));
     const count = Number(probe?.chart.chartElement().closest("section")?.querySelector("[data-bar-count]")?.getAttribute("data-bar-count"));
@@ -270,20 +274,22 @@ test("바로가기 모드의 알약은 범례 밖 상단 중앙에 있고 범례
   await expect(menu).toBeVisible();
   await menu.getByRole("menuitem", { name: /^바로가기 · / }).click();
 
-  const pane = cell(page, 2);
   const badge = pane.getByRole("group", { name: "바로가기 모드" });
   await expect(badge).toBeVisible();
   await expect(badge).toContainText(/과거 보기 \d{4}-\d{2}-\d{2} · 실시간 멈춤/);
   await expect(pane.locator(".chart-legend").getByRole("group", { name: "바로가기 모드" })).toHaveCount(0);
   await expect(pane.locator("[data-legend-head]").getByRole("group", { name: "바로가기 모드" })).toHaveCount(0);
+  await expect.poll(() => badge.evaluate((el) => el.getAnimations().every((a) => a.playState !== "running"))).toBe(true);
   await frames(page, 8);
 
-  const chartBox = (await chartOf(pane).boundingBox())!;
+  const measured = await measure(page, 2);
   const badgeBoxBefore = (await badge.boundingBox())!;
-  const legendBoxBefore = (await pane.locator(".chart-legend").boundingBox())!;
-  expect(Math.abs((badgeBoxBefore.x + badgeBoxBefore.width / 2) - (chartBox.x + chartBox.width / 2))).toBeLessThanOrEqual(2);
-  expect(badgeBoxBefore.y).toBeGreaterThanOrEqual(chartBox.y);
-  expect(badgeBoxBefore.y + badgeBoxBefore.height).toBeLessThanOrEqual(legendBoxBefore.y + 0.5);
+  const headBox = (await pane.locator("[data-legend-head]").boundingBox())!;
+  const legendBoxAfterJump = (await pane.locator(".chart-legend").boundingBox())!;
+  expect(Math.abs(legendBoxAfterJump.y - legendBoxBeforeJump.y)).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(badgeBoxBefore.y - headBox.y)).toBeLessThanOrEqual(4);
+  expect(badgeBoxBefore.x + badgeBoxBefore.width).toBeLessThanOrEqual(measured.chart.x + measured.chart.width - measured.axisWidth);
+  expect(headBox.x + headBox.width).toBeLessThanOrEqual(badgeBoxBefore.x + 0.5);
 
   const foldPill = pane.getByRole("button", { name: /^지표 4/ });
   await expect(foldPill).toHaveAttribute("aria-expanded", "true");
@@ -292,20 +298,25 @@ test("바로가기 모드의 알약은 범례 밖 상단 중앙에 있고 범례
   await frames(page, 6);
 
   const badgeBoxFolded = (await badge.boundingBox())!;
-  const legendBoxFolded = (await pane.locator(".chart-legend").boundingBox())!;
   expect(Math.abs(badgeBoxFolded.x - badgeBoxBefore.x)).toBeLessThanOrEqual(0.5);
   expect(Math.abs(badgeBoxFolded.y - badgeBoxBefore.y)).toBeLessThanOrEqual(0.5);
-  expect(badgeBoxFolded.y + badgeBoxFolded.height).toBeLessThanOrEqual(legendBoxFolded.y + 0.5);
 
   await foldPill.click();
   await expect(foldPill).toHaveAttribute("aria-expanded", "true");
   await frames(page, 6);
 
   const badgeBoxAfter = (await badge.boundingBox())!;
-  const legendBoxAfter = (await pane.locator(".chart-legend").boundingBox())!;
   expect(Math.abs(badgeBoxAfter.x - badgeBoxBefore.x)).toBeLessThanOrEqual(0.5);
   expect(Math.abs(badgeBoxAfter.y - badgeBoxBefore.y)).toBeLessThanOrEqual(0.5);
-  expect(badgeBoxAfter.y + badgeBoxAfter.height).toBeLessThanOrEqual(legendBoxAfter.y + 0.5);
+
+  const plotWidth = measured.chart.width - measured.axisWidth;
+  for (const ratio of [0.2, 0.45, 0.7, 0.85]) {
+    await page.mouse.move(measured.chart.x + plotWidth * ratio, measured.chart.y + measured.chart.height * 0.5);
+    await frames(page, 2);
+    const hoveredBox = (await badge.boundingBox())!;
+    expect(Math.abs(hoveredBox.x - badgeBoxBefore.x)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(hoveredBox.y - badgeBoxBefore.y)).toBeLessThanOrEqual(0.5);
+  }
 
   const close = badge.getByRole("button", { name: "바로가기 끝내기", exact: true });
   await expect(close).toBeVisible();
