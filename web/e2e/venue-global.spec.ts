@@ -80,7 +80,7 @@ test.describe("데스크톱", () => {
     await expect(menu).toContainText("거래소 · 모든 차트와 관심종목에 적용");
     await expect(menu.getByRole("menuitemradio")).toHaveCount(3);
     await expect(menu.getByRole("menuitemradio", { name: /^통합/ })).toContainText("KRX와 NXT를 합친 시세");
-    await expect(menu.getByRole("menuitemradio", { name: /^KRX/ })).toContainText("한국거래소 정규장 시세");
+    await expect(menu.getByRole("menuitemradio", { name: /^KRX/ })).toContainText("한국거래소 시세 (애프터마켓 포함)");
     await expect(menu.getByRole("menuitemradio", { name: /^NXT/ })).toContainText("넥스트레이드 시세 · 없는 종목은 통합");
     await expect(menu.getByRole("menuitemradio", { name: /^통합/ })).toHaveAttribute("aria-checked", "true");
   });

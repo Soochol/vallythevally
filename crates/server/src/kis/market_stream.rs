@@ -13,7 +13,7 @@ use crate::market_source::stream::{
     TradeSide,
 };
 use crate::market_source::vi::{ViReading, ViSignal, ViTurn};
-use crate::quotes::effective_book_venue;
+use crate::quotes::effective_venue;
 use crate::symbols::Directory;
 
 const OUT_BUFFER: usize = 4096;
@@ -196,7 +196,7 @@ fn subscription(symbol: Symbol, kind: StreamKind, app_venue: Venue, directory: O
         (Symbol::Index(code), StreamKind::Index) => Some(Subscription { tr_id: INDEX_TR_ID.to_owned(), tr_key: kis_index_code(code) }),
         (Symbol::Stock(code), kind) => {
             let tr_id = match kind {
-                StreamKind::Trades => tr_id(Channel::Trades, effective_book_venue(app_venue, directory.and_then(|d| d.get(symbol)).map(|info| info.nxt_enabled))),
+                StreamKind::Trades => tr_id(Channel::Trades, effective_venue(app_venue, directory.and_then(|d| d.get(symbol)).is_some_and(|info| info.nxt_enabled))),
                 StreamKind::Book(venue) => tr_id(Channel::Book, venue),
                 StreamKind::Program => tr_id(Channel::Program, Venue::Combined),
                 StreamKind::Brokers => tr_id(Channel::Brokers, Venue::Combined),

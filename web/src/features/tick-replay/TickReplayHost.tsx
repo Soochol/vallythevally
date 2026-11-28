@@ -4,6 +4,7 @@ import { isTypingTarget } from "../../lib/typingTarget";
 import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { type ActiveTickReplayState, useTickReplayStore } from "../../stores/tickReplay";
+import { useVenue } from "../../stores/ui";
 import { REPLAY_REASON } from "../book-replay/replay";
 import { ownsChartKeyboard } from "../overlay/topLayer";
 import { pageOfPath } from "../page-rail/pages";
@@ -29,8 +30,9 @@ function ActiveTickReplayHost({
   const layout = useLayoutStore((s) => s.layout);
   const groupSymbols = useLayoutStore((s) => s.groupSymbols);
   const layoutSession = useLayoutStore((s) => s.session);
+  const venue = useVenue();
 
-  const initialLayoutRef = useRef({ id: layout.id, session: layoutSession });
+  const initialLayoutRef = useRef({ id: layout.id, session: layoutSession, venue });
   const attachedRef = useRef(false);
   const controlUnsubRef = useRef<(() => void) | null>(null);
 
@@ -39,11 +41,12 @@ function ActiveTickReplayHost({
     if (
       layout.id !== initial.id
       || layoutSession !== initial.session
+      || venue !== initial.venue
       || shouldStopTickReplayOnLayout(layout, groupSymbols, target)
     ) {
       useTickReplayStore.getState().stop();
     }
-  }, [layout, groupSymbols, layoutSession, target]);
+  }, [layout, groupSymbols, layoutSession, venue, target]);
 
   useEffect(() => {
     const store = useTickReplayStore.getState();

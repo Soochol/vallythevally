@@ -10,7 +10,7 @@ import { encodeHogaSpan } from "../src/features/replay-page/hogaDecode";
 import { installChartProbe } from "./chart-probe";
 import { installFrameProbe } from "./frame-probe";
 import { daySummaryOf } from "./fixtures/scenario";
-import { cell, DEFAULT_LAYOUT_ID, expect, type Scenario, test } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, pollSaved, type Scenario, test } from "./harness";
 import { cellAt, FUNDAMENTAL_FIGURES, openOrder, ordersOn, pinQuote, tradingApi } from "./order-window";
 
 test.use({ clockStart: "20261126140000", viewport: { width: 1600, height: 960 } });
@@ -1107,4 +1107,33 @@ test("틱 복기 재생 중 이동평균선(MA)이 깜빡이거나 사라지지 
   expect(maUpdates).toBeGreaterThanOrEqual(4);
   await expect(maRow).toContainText("70,933");
   expect(errors).toEqual([]);
+});
+
+test("틱 복기 중 거래소를 바꾸면 틱 복기를 종료하고 선택한 거래소의 분봉을 다시 불러온다", async ({ page, scenario }) => {
+  await page.addInitScript(installChartProbe);
+  seedSixWindowLayout(scenario);
+  seedTickReplayMarket(scenario);
+  const barVenues: (string | null)[] = [];
+  page.on("request", (req) => {
+    const url = new URL(req.url());
+    if (url.pathname === "/api/bars" && url.searchParams.get("symbol") === CODE && url.searchParams.get("period") === "1m") {
+      barVenues.push(url.searchParams.get("venue"));
+    }
+  });
+
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  const menu = await rightClickBar(page, at(MIDNIGHT, 9, 2));
+  await menu.getByRole("menuitem", { name: /이 날 처음부터 틱 복기/ }).click();
+  await expect(dock(page)).toBeVisible();
+  await expect(chartHost(page)).toHaveAttribute("data-tick-replay", "active");
+
+  await pickDesktopVenue(page, "KRX");
+
+  await expect(dock(page)).toHaveCount(0);
+  await expect(chartHost(page)).not.toHaveAttribute("data-tick-replay", "active");
+  await expect(cell(page)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 KRX 1분$/);
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await pollSaved(() => barVenues.at(-1)).toBe("krx");
 });
