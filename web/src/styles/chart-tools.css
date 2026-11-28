@@ -119,6 +119,8 @@
 .ia-ma-chip:hover { border-color:var(--line-strong); color:var(--text); }
 .ia-ma-chip[aria-pressed=true] { border-color:transparent; background:var(--accent); color:var(--on-data); font-weight:600; }
 .ia-foot { display:flex; flex:none; align-items:center; min-height:var(--size-30); padding:0 var(--size-12); border-top:var(--size-1) solid var(--line); font-size:var(--fs-xs); color:var(--text-3); }
+.ia-foot-stacked { flex-direction:column; align-items:stretch; gap:var(--size-6); min-height:auto; padding:var(--size-8) var(--size-12); border-top-color:var(--line-subtle); }
+.ia-foot-scope { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ia-hints { display:flex; flex-wrap:wrap; gap:var(--size-10); }
 @media (hover:none), (width < 48rem) { .ia-hints { display:none; } }
 

@@ -21,8 +21,10 @@ import {
   extractPeriodSettings,
   type IndicatorAxis,
   type IndicatorConfig,
+  mergePeriodSettings,
   type Panel,
   PERIOD_PROFILES,
+  type PeriodApplyScope,
   type PeriodChartSettings,
   type PeriodProfile,
   periodProfileOf,
@@ -71,6 +73,7 @@ export interface PeriodApplyAllSnapshot {
 
 export interface PeriodApplyAllResult {
   readonly profile: PeriodProfile;
+  readonly scope: PeriodApplyScope;
   readonly appliedCount: number;
   readonly snapshot: PeriodApplyAllSnapshot;
 }
@@ -345,7 +348,7 @@ interface LayoutState {
   setScalePriceOnly(cellId: WindowId, on: boolean): void;
   setChartSettings(cellId: WindowId, settings: ChartSettings): void;
   patchPeriodSettings(cellId: WindowId, profile: PeriodProfile, edit: (settings: PeriodChartSettings) => PeriodChartSettings): void;
-  applyPeriodSettingsToAll(sourceCellId: WindowId): PeriodApplyAllResult | null;
+  applyPeriodSettingsToAll(sourceCellId: WindowId, scope?: PeriodApplyScope): PeriodApplyAllResult | null;
   restorePeriodSettingsBatch(snapshot: PeriodApplyAllSnapshot): void;
   addIndicator(cellId: WindowId, spec: IndicatorSpec, style: IndicatorConfig["style"], placement?: IndicatorPlacement): string | null;
   updateIndicator(cellId: WindowId, id: string, patch: Partial<Pick<IndicatorConfig, "spec" | "style" | "visible">>): void;
@@ -826,7 +829,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         if (next === current) return c;
         return withSettingsByPeriod(c, { ...c.settingsByPeriod, [profile]: next });
       }),
-    applyPeriodSettingsToAll: (sourceCellId) => {
+    applyPeriodSettingsToAll: (sourceCellId, scope = "all") => {
       const state = get();
       const charts = chartWindows(state.layout);
       const source = charts.find((c) => c.id === sourceCellId);
@@ -842,20 +845,26 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
           : chart.settingsByPeriod?.[profile];
         cells.set(chart.id, previous ? structuredClone(previous) : undefined);
       }
-      useUiStore.getState().setChartPeriodTemplate(profile, applied);
+      const baseTemplate = currentTemplate ?? DEFAULT_PERIOD_CHART_SETTINGS;
+      const nextTemplate = mergePeriodSettings(baseTemplate, applied, scope);
+      useUiStore.getState().setChartPeriodTemplate(profile, nextTemplate);
       patchWindows((w) => {
         if (!isChartWindow(w)) return w;
         if (periodProfileOf(w.period) === profile) {
-          const nextSettings = applyPeriodSettings(w.chartSettings, applied);
+          const merged = mergePeriodSettings(extractPeriodSettings(w.chartSettings), applied, scope);
+          const nextSettings = applyPeriodSettings(w.chartSettings, merged);
           const nextMap: PeriodSettingsMap = { ...w.settingsByPeriod };
           delete nextMap[profile];
           return withSettingsByPeriod({ ...w, chartSettings: nextSettings }, nextMap);
         }
-        const nextMap: PeriodSettingsMap = { ...w.settingsByPeriod, [profile]: structuredClone(applied) };
+        const base = w.settingsByPeriod?.[profile] ?? currentTemplate ?? DEFAULT_PERIOD_CHART_SETTINGS;
+        const merged = mergePeriodSettings(base, applied, scope);
+        const nextMap: PeriodSettingsMap = { ...w.settingsByPeriod, [profile]: merged };
         return withSettingsByPeriod(w, nextMap);
       });
       return {
         profile,
+        scope,
         appliedCount: charts.length,
         snapshot: {
           layoutId: state.layout.id,

@@ -15,6 +15,7 @@ import {
   MAX_INDICATORS_PER_PANEL,
   MERGED_PANEL_MIN_STRETCH,
   mergeIndicatorIntoPanel,
+  mergePeriodSettings,
   movePanel,
   overlayHeightOf,
   parseChartPeriodTemplates,
@@ -642,4 +643,49 @@ test("byPeriod 안에 깨진 주기 슬롯이 있어도 활성 설정과 정상 
     templates: { minute: validWeekly },
     clean: false,
   });
+});
+
+test("mergePeriodSettings는 all 범위에서 전체를 깊은 복사하고 indicators 범위에서는 표시·축·시간 설정을 보존한 채 지표와 패널만 깊은 복사해 교체한다", () => {
+  const target = extractPeriodSettings({
+    ...DEFAULT_CHART_SETTINGS,
+    style: "bar",
+    scale: "log",
+    visibleBars: 180,
+    showExtremes: true,
+    showLegend: false,
+    showOhlcChange: true,
+    extremeBasis: "extreme",
+    showDaySeparators: true,
+    showHorzGrid: false,
+    showVertGrid: false,
+    regularHoursOnly: true,
+    candlesOnTop: true,
+    scalePriceOnly: true,
+  });
+  const source = extractPeriodSettings(rsi);
+
+  const mergedAll = mergePeriodSettings(target, source, "all");
+  expect(mergedAll).toEqual(source);
+  expect(mergedAll).not.toBe(source);
+  expect(mergedAll.indicators).not.toBe(source.indicators);
+  expect(mergedAll.panels).not.toBe(source.panels);
+  mergedAll.indicators[0]!.visible = true;
+  expect(source.indicators[0]!.visible).toBe(false);
+
+  const mergedIndicators = mergePeriodSettings(target, source, "indicators");
+  expect(mergedIndicators).toEqual({
+    ...target,
+    indicators: source.indicators,
+    panels: source.panels,
+  });
+  expect(mergedIndicators.indicators).not.toBe(source.indicators);
+  expect(mergedIndicators.panels).not.toBe(source.panels);
+  mergedIndicators.indicators[0]!.style.width = 5;
+  mergedIndicators.panels[0]!.stretch = 0.9;
+  expect(source.indicators[0]!.style.width).toBe(2);
+  expect(source.panels[0]!.stretch).toBe(0.3);
+
+  const emptySource: typeof source = { ...source, indicators: [], panels: [] };
+  const cleared = mergePeriodSettings(target, emptySource, "indicators");
+  expect(cleared).toEqual({ ...target, indicators: [], panels: [] });
 });
