@@ -14,9 +14,9 @@ export type HotkeyAction =
   | { kind: "snapshot"; mode: "download" | "copy" }
   | { kind: "jump" };
 
-export type DrawingHotkey = { kind: "select" } | { kind: "magnet" } | { kind: "magnetStrength" } | { kind: "hideAll" } | { kind: "tool"; tool: DrawingTool };
+export type DrawingHotkey = { kind: "select" } | { kind: "magnet" } | { kind: "magnetStrength" } | { kind: "keepDrawing" } | { kind: "hideAll" } | { kind: "tool"; tool: DrawingTool };
 
-const DRAWING_HOTKEY_KINDS: ReadonlySet<string> = new Set<DrawingHotkey["kind"]>(["select", "magnet", "magnetStrength", "hideAll", "tool"]);
+const DRAWING_HOTKEY_KINDS: ReadonlySet<string> = new Set<DrawingHotkey["kind"]>(["select", "magnet", "magnetStrength", "keepDrawing", "hideAll", "tool"]);
 const isDrawingHotkey = (effect: HotkeyAction | DrawingHotkey): effect is DrawingHotkey => DRAWING_HOTKEY_KINDS.has(effect.kind);
 
 export interface KeyLike {
@@ -98,6 +98,7 @@ export const HOTKEY_ACTIONS: readonly HotkeyActionDef[] = [
   action("select", "선택 도구", "drawing", ["KeyV"], { kind: "select" }, true),
   action("magnet", "자석 켜기/끄기", "drawing", ["KeyG"], { kind: "magnet" }, true),
   action("magnetStrength", "자석 세기 바꾸기", "drawing", ["Shift+KeyG"], { kind: "magnetStrength" }, true),
+  action("keepDrawing", "연속 그리기", "drawing", ["Alt+KeyC"], { kind: "keepDrawing" }, true),
   action("hideAll", "모든 드로잉 숨기기", "drawing", ["Ctrl+Alt+KeyH"], { kind: "hideAll" }, true),
   ...TOOLS.map((tool) => action(toolActionId(tool.tool), tool.label, "tool", TOOL_DEFAULT_KEYS[tool.tool] ?? [], { kind: "tool", tool: tool.tool }, true)),
 ];

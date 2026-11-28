@@ -268,9 +268,101 @@ export function shapeBounds(s: Shape, pane: Pane, measure: TextMeasure = approxT
 
 const intersects = (a: Box, b: Box) => a.x1 <= b.x2 && b.x1 <= a.x2 && a.y1 <= b.y2 && b.y1 <= a.y2;
 
+export function segmentIntersectsBox(a: ScreenPoint, b: ScreenPoint, box: Box): boolean {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  let t0 = 0;
+  let t1 = 1;
+  const clip = (p: number, q: number): boolean => {
+    if (p === 0) return q >= 0;
+    const r = q / p;
+    if (p < 0) {
+      if (r > t1) return false;
+      if (r > t0) t0 = r;
+    } else {
+      if (r < t0) return false;
+      if (r < t1) t1 = r;
+    }
+    return true;
+  };
+  return (
+    clip(-dx, a.x - box.x1) &&
+    clip(dx, box.x2 - a.x) &&
+    clip(-dy, a.y - box.y1) &&
+    clip(dy, box.y2 - a.y)
+  );
+}
+
+function polylineIntersectsBox(points: readonly ScreenPoint[], closed: boolean, filled: boolean, box: Box): boolean {
+  if (points.length === 0) return false;
+  if (points.length === 1) return inBox(box, points[0]!);
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i]!;
+    const b = points[i + 1] ?? (closed ? points[0] : undefined);
+    if (b && segmentIntersectsBox(a, b, box)) return true;
+  }
+  if (closed && filled) {
+    return (
+      insidePolygon(points, { x: box.x1, y: box.y1 }) ||
+      insidePolygon(points, { x: box.x2, y: box.y1 }) ||
+      insidePolygon(points, { x: box.x2, y: box.y2 }) ||
+      insidePolygon(points, { x: box.x1, y: box.y2 })
+    );
+  }
+  return false;
+}
+
+export function shapeIntersectsBox(s: Shape, box: Box, pane: Pane, measure: TextMeasure = approxTextMeasure): boolean {
+  switch (s.kind) {
+    case "segment": {
+      const { a, b } = extendedSegment(s.a, s.b, s.extend ?? "none", pane);
+      return segmentIntersectsBox(a, b, box);
+    }
+    case "polyline":
+      return polylineIntersectsBox(s.points, s.closed, s.fill?.on === true, box);
+    case "rect": {
+      const edges = rectEdges(s.a, s.b, s.extend ?? "none", pane);
+      if (s.fill?.on) return intersects(edges, box);
+      const corners: ScreenPoint[] = [
+        { x: edges.x1, y: edges.y1 },
+        { x: edges.x2, y: edges.y1 },
+        { x: edges.x2, y: edges.y2 },
+        { x: edges.x1, y: edges.y2 },
+      ];
+      return polylineIntersectsBox(corners, true, false, box);
+    }
+    case "circle": {
+      const cx = Math.max(box.x1, Math.min(s.c.x, box.x2));
+      const cy = Math.max(box.y1, Math.min(s.c.y, box.y2));
+      return Math.hypot(s.c.x - cx, s.c.y - cy) <= s.r;
+    }
+    case "vline":
+      return s.x >= box.x1 && s.x <= box.x2 && box.y1 <= pane.height && box.y2 >= 0;
+    case "ellipse":
+    case "text":
+    case "hband":
+      return intersects(shapeBounds(s, pane, measure), box);
+  }
+}
+
+export function unionBoxes(boxes: readonly Box[]): Box | null {
+  if (boxes.length === 0) return null;
+  let x1 = Infinity;
+  let y1 = Infinity;
+  let x2 = -Infinity;
+  let y2 = -Infinity;
+  for (const b of boxes) {
+    if (b.x1 < x1) x1 = b.x1;
+    if (b.y1 < y1) y1 = b.y1;
+    if (b.x2 > x2) x2 = b.x2;
+    if (b.y2 > y2) y2 = b.y2;
+  }
+  return { x1, y1, x2, y2 };
+}
+
 export function idsInBox(items: readonly HitItem[], a: ScreenPoint, b: ScreenPoint, pane: Pane, measure: TextMeasure = approxTextMeasure): DrawingId[] {
   const box = normalize(a, b);
-  return items.filter((item) => item.shapes.some((s) => intersects(shapeBounds(s, pane, measure), box))).map((item) => item.id);
+  return items.filter((item) => item.shapes.some((s) => shapeIntersectsBox(s, box, pane, measure))).map((item) => item.id);
 }
 
 export function constrainAngle45(pivot: ScreenPoint, p: ScreenPoint): ScreenPoint {

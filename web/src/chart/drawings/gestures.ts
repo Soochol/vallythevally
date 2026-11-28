@@ -7,7 +7,7 @@ export interface Mods {
   shift: boolean;
 }
 
-export const CLONE_MODIFIER: CloneModifier = "ctrl";
+export const CLONE_MODIFIER: CloneModifier = "alt";
 
 export type PressMode = "select" | "draw" | "erase" | "measure";
 export type PressTarget = "empty" | "body" | "handle";
@@ -27,7 +27,7 @@ export type GestureRow =
 export function gesturesFor(clone: CloneModifier): readonly GestureRow[] {
   return [
     { kind: "drag", mode: "select", target: "body", mod: clone, action: "clone", label: "복제" },
-    { kind: "drag", mode: "select", target: "body", mod: "alt", action: "pan", label: "차트 옮기기" },
+    ...(clone === "alt" ? [] : [{ kind: "drag" as const, mode: "select" as const, target: "body" as const, mod: "alt" as const, action: "pan" as const, label: "차트 옮기기" }]),
     { kind: "drag", mode: "select", target: "body", mod: null, action: "move", label: "옮기기" },
     { kind: "drag", mode: "select", target: "handle", mod: "alt", action: "pan", label: "차트 옮기기" },
     { kind: "drag", mode: "select", target: "handle", mod: null, action: "handle", label: "점 옮기기" },

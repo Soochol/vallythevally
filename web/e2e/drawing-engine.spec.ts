@@ -55,8 +55,8 @@ test("drawing engine: handles, Shift 45°, clone, clipboard, undo and redo", asy
   const afterHandle = (await drawings(scenario))[0]!.points;
   const moved = (await mirror(page))[0]!; const p0 = moved.points[0]!; const p1 = moved.points[1]!;
   const x = (p0.x + p1.x) / 2; const y = (p0.y + p1.y) / 2;
-  await page.keyboard.down("Control"); await page.mouse.move(r.x + x, r.y + y); await page.mouse.down();
-  await page.mouse.move(r.x + x + 18, r.y + y + 24, { steps: 10 }); await page.mouse.up(); await page.keyboard.up("Control");
+  await page.keyboard.down("Alt"); await page.mouse.move(r.x + x, r.y + y); await page.mouse.down();
+  await page.mouse.move(r.x + x + 18, r.y + y + 24, { steps: 10 }); await page.mouse.up(); await page.keyboard.up("Alt");
   await pollSaved(async () => (await drawings(scenario)).length).toBe(2);
   expect((await drawings(scenario)).find((d) => d.id === original.id)!.points).toEqual(afterHandle);
   await cell(page).focus(); await page.keyboard.press("Control+c"); await page.keyboard.press("Control+v");

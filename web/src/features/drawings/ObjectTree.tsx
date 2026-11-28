@@ -92,9 +92,15 @@ export function ObjectTreeBody({ cellId }: { cellId: WindowId }) {
                 data-hidden={isHidden || undefined}
                 onMouseEnter={() => setCell({ hoveredId: d.id })}
                 onMouseLeave={() => { if (cellDrawing(useDrawingSession.getState(), cellId).hoveredId === d.id) setCell({ hoveredId: null }); }}
-                onClick={() => {
-                  useDrawingSession.getState().setTool(cellId, null);
-                  useDrawingSession.getState().select(cellId, [d.id]);
+                onClick={(e) => {
+                  const toggle = e.ctrlKey || e.metaKey;
+                  if (toggle) {
+                    useDrawingSession.setState({ tool: null, mode: null, pinnedTool: null });
+                    useDrawingSession.getState().select(cellId, [d.id], true);
+                  } else {
+                    useDrawingSession.getState().setTool(cellId, null);
+                    useDrawingSession.getState().select(cellId, [d.id]);
+                  }
                   surface?.focus();
                 }}
               >

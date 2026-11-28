@@ -126,7 +126,7 @@ test("고정 드로잉 도구는 도구 이름만 중복 없이 읽고 새로고
   const { prefs, extra } = parseUiState({ ...DEFAULT_UI_PREFS, drawing: { pinnedTools: ["hline", "trendline", "hline", "wrong", null], future: 9 } });
   expect(prefs.drawing.pinnedTools).toEqual(["hline", "trendline"]);
   expect(parseUiState(toUiState(prefs, extra)).prefs.drawing).toEqual(prefs.drawing);
-  expect(parseUiState({ ...DEFAULT_UI_PREFS, drawing: { pinnedTools: "hline" } }).prefs.drawing.pinnedTools).toEqual([]);
+  expect(parseUiState({ ...DEFAULT_UI_PREFS, drawing: { pinnedTools: "hline" } }).prefs.drawing.pinnedTools).toEqual(DEFAULT_UI_PREFS.drawing.pinnedTools);
 });
 
 

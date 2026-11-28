@@ -1,7 +1,8 @@
 import type { IPrimitivePaneRenderer, IPrimitivePaneView, ISeriesPrimitive, ISeriesPrimitiveAxisView, IPanePrimitive, PrimitiveHoveredItem, SeriesAttachedParameter } from "lightweight-charts";
 import { contrastRatio, parseColor } from "../../styles/colorMath";
 import { frameHit, type RenderFrame, type SnapIndicator } from "./frame";
-import { extendedSegment, HANDLE_DIAMETER_PX } from "./geometry";
+import { extendedSegment, HANDLE_DIAMETER_PX, normalize, type Box } from "./geometry";
+import { WEAK_RADIUS_PX } from "./magnet";
 import { prepareText, textFont, textLayout, type TextMeasure } from "./textLayout";
 import type { Shape } from "./toolSpec";
 import type { Fill, ScreenPoint, Stroke } from "./types";
@@ -107,11 +108,84 @@ export function paintShape(c: CanvasRenderingContext2D, s: Shape, pane: { width:
   c.restore();
 }
 
+function paintPillBadge(c: CanvasRenderingContext2D, text: string, x: number, y: number, background: string, pane: { width: number; height: number }) {
+  const ink = inkOn(background);
+  c.save();
+  c.font = `600 11px ${getComputedStyle(document.documentElement).getPropertyValue("--font-mono").trim() || "monospace"}`;
+  const padX = 6;
+  const h = 20;
+  const w = c.measureText(text).width + padX * 2;
+  const bx = Math.max(4, Math.min(pane.width - w - 4, x));
+  const by = Math.max(4, Math.min(pane.height - h - 4, y));
+  c.fillStyle = background;
+  c.beginPath();
+  if (typeof c.roundRect === "function") c.roundRect(bx, by, w, h, 5);
+  else c.rect(bx, by, w, h);
+  c.fill();
+  c.fillStyle = ink;
+  c.textAlign = "left";
+  c.textBaseline = "middle";
+  c.fillText(text, bx + padX, by + h / 2 + 0.5);
+  c.restore();
+}
+
+function paintGroupBox(c: CanvasRenderingContext2D, box: Box, pane: { width: number; height: number }) {
+  const accent = drawingColor("$accent");
+  const pad = 6;
+  const x1 = Math.max(1, box.x1 - pad);
+  const y1 = Math.max(1, box.y1 - pad);
+  const x2 = Math.min(pane.width - 1, box.x2 + pad);
+  const y2 = Math.min(pane.height - 1, box.y2 + pad);
+  if (x2 <= x1 || y2 <= y1) return;
+  c.save();
+  c.fillStyle = accent;
+  c.globalAlpha = 0.06;
+  c.fillRect(x1, y1, x2 - x1, y2 - y1);
+  c.globalAlpha = 0.78;
+  c.strokeStyle = accent;
+  c.lineWidth = 1.2;
+  c.setLineDash([5, 4]);
+  c.strokeRect(x1, y1, x2 - x1, y2 - y1);
+  c.restore();
+}
+
 function paintSnapIndicator(c: CanvasRenderingContext2D, snap: SnapIndicator, pane: { width: number; height: number }) {
   const accent = drawingColor(snap.strength === "strong" ? "$warning" : "$accent");
-  const ink = inkOn(accent);
   const { x, y } = snap.at;
   c.save();
+  if (snap.searching) {
+    c.beginPath();
+    c.arc(x, y, WEAK_RADIUS_PX, 0, Math.PI * 2);
+    c.strokeStyle = accent;
+    c.globalAlpha = 0.34;
+    c.lineWidth = 1.2;
+    c.setLineDash([3, 3]);
+    c.stroke();
+    c.restore();
+    return;
+  }
+  if (snap.strength === "weak") {
+    c.beginPath();
+    c.arc(x, y, WEAK_RADIUS_PX, 0, Math.PI * 2);
+    c.strokeStyle = accent;
+    c.globalAlpha = 0.28;
+    c.lineWidth = 1.2;
+    c.setLineDash([3, 3]);
+    c.stroke();
+    c.setLineDash([]);
+    c.globalAlpha = 1;
+  } else if (snap.cursor) {
+    c.beginPath();
+    c.moveTo(snap.cursor.x, snap.cursor.y);
+    c.lineTo(x, y);
+    c.strokeStyle = accent;
+    c.globalAlpha = 0.68;
+    c.lineWidth = 1.3;
+    c.setLineDash([3, 3]);
+    c.stroke();
+    c.setLineDash([]);
+    c.globalAlpha = 1;
+  }
   c.beginPath();
   c.arc(x, y, 10, 0, Math.PI * 2);
   c.fillStyle = accent;
@@ -125,23 +199,15 @@ function paintSnapIndicator(c: CanvasRenderingContext2D, snap: SnapIndicator, pa
   c.strokeStyle = accent;
   c.lineWidth = 2;
   c.stroke();
-  const label = `${snap.tag} ${snap.priceText}`;
+  const modeTag = snap.strength === "strong" ? "강" : "약";
+  const label = `${snap.tag} ${snap.priceText} · ${modeTag}`;
   c.font = `600 11px ${getComputedStyle(document.documentElement).getPropertyValue("--font-mono").trim() || "monospace"}`;
-  const padX = 6;
+  const w = c.measureText(label).width + 12;
   const h = 20;
-  const w = c.measureText(label).width + padX * 2;
-  const bx = Math.max(4, Math.min(pane.width - w - 4, x + 12 + w <= pane.width - 4 ? x + 12 : x - 12 - w));
-  const by = Math.max(4, Math.min(pane.height - h - 4, y - h - 8 >= 4 ? y - h - 8 : y + 10));
-  c.fillStyle = accent;
-  c.beginPath();
-  if (typeof c.roundRect === "function") c.roundRect(bx, by, w, h, 5);
-  else c.rect(bx, by, w, h);
-  c.fill();
-  c.fillStyle = ink;
-  c.textAlign = "left";
-  c.textBaseline = "middle";
-  c.fillText(label, bx + padX, by + h / 2 + 0.5);
+  const bx = x + 12 + w <= pane.width - 4 ? x + 12 : x - 12 - w;
+  const by = y - h - 8 >= 4 ? y - h - 8 : y + 10;
   c.restore();
+  paintPillBadge(c, label, bx, by, accent, pane);
 }
 
 export class DrawingLayer implements ISeriesPrimitive {
@@ -204,11 +270,24 @@ export class DrawingLayer implements ISeriesPrimitive {
     target.useMediaCoordinateSpace(({ context: c }) => {
       const f = this.frame;
       for (const item of f.items) {
-        for (const s of item.shapes) paintShape(c, s, f.pane);
-        if (item.hovered) {
+        if (item.ghost) {
+          c.save();
+          c.globalAlpha = 0.58;
+          for (const s of item.shapes) paintShape(c, s, f.pane);
+          c.restore();
+        } else {
+          for (const s of item.shapes) paintShape(c, s, f.pane);
+        }
+        if (item.hovered || item.boxHit) {
+          const accent = drawingColor("$accent");
           for (const p of item.anchors ?? []) {
-            c.save(); c.beginPath(); c.arc(p.x, p.y, HANDLE_DIAMETER_PX / 2 + 1, 0, Math.PI * 2);
-            c.strokeStyle = drawingColor("$accent"); c.lineWidth = 2; c.stroke(); c.restore();
+            c.save();
+            if (item.boxHit) {
+              c.beginPath(); c.arc(p.x, p.y, HANDLE_DIAMETER_PX / 2 + 3, 0, Math.PI * 2);
+              c.fillStyle = accent; c.globalAlpha = 0.24; c.fill(); c.globalAlpha = 1;
+            }
+            c.beginPath(); c.arc(p.x, p.y, HANDLE_DIAMETER_PX / 2 + 1, 0, Math.PI * 2);
+            c.strokeStyle = accent; c.lineWidth = 2; c.stroke(); c.restore();
           }
         }
         for (const p of item.handles) {
@@ -217,11 +296,21 @@ export class DrawingLayer implements ISeriesPrimitive {
           c.strokeStyle = drawingColor("$draw"); c.lineWidth = 1.5; c.stroke(); c.restore();
         }
       }
+      if (f.selectionGroupBox) paintGroupBox(c, f.selectionGroupBox, f.pane);
       for (const s of f.preview) paintShape(c, s, f.pane);
       if (f.transient) { c.save(); c.globalAlpha = f.transient.opacity; for (const s of f.transient.shapes) paintShape(c, s, f.pane); c.restore(); }
       if (f.box) {
         const { start: a, end: b } = f.box;
-        paintShape(c, { kind: "rect", a, b, stroke: { color: "$draw", width: 1, dash: "dashed" }, fill: { on: true, color: "$draw", opacity: 0.08 } }, f.pane);
+        paintShape(c, { kind: "rect", a, b, stroke: { color: "$accent", width: 1, dash: "dashed" }, fill: { on: true, color: "$accent", opacity: 0.1 } }, f.pane);
+        const box = normalize(a, b);
+        const hitCount = f.boxHits?.length ?? 0;
+        if (hitCount > 0 || box.x2 - box.x1 >= 14 || box.y2 - box.y1 >= 14) {
+          paintPillBadge(c, `${hitCount}개 선택 예정`, box.x1, box.y1 - 24, drawingColor("$accent"), f.pane);
+        }
+      }
+      if (f.clonePreview && f.clonePreview.count > 0) {
+        const { count, at } = f.clonePreview;
+        paintPillBadge(c, `+ ${count}개 복제`, at.x + 14, at.y - 24, drawingColor("$warning"), f.pane);
       }
       if (f.snapIndicator) paintSnapIndicator(c, f.snapIndicator, f.pane);
     });

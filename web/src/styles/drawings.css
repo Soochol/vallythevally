@@ -77,6 +77,11 @@
 .draw-tree-foot button { font-size:var(--fs-xs); padding:var(--size-4) var(--size-8); }
 
 .drawing-overlay { position:absolute; inset:0; z-index:var(--z-chart-drawing); pointer-events:none; }
+.draw-keep-hud { position:absolute; top:var(--size-8); left:50%; transform:translateX(-50%); z-index:var(--z-chart-quickbar); display:inline-flex; align-items:center; gap:var(--size-6); padding:var(--size-4) var(--size-10); border:var(--size-1) solid var(--accent); border-radius:var(--r-pill); background:var(--glass); backdrop-filter:var(--glass-blur); -webkit-backdrop-filter:var(--glass-blur); box-shadow:var(--shadow-s); font-size:var(--fs-xs); font-weight:600; color:var(--accent); pointer-events:auto; white-space:nowrap; }
+.draw-keep-dot { width:var(--size-6); height:var(--size-6); border-radius:var(--r-round); background:var(--accent); flex:none; }
+.draw-keep-exit { padding:var(--size-1) var(--size-6); border-radius:var(--r-s); background:var(--raised); color:var(--text-2); font-size:var(--fs-xs); font-weight:600; cursor:pointer; }
+.draw-keep-exit:hover { color:var(--text); background:var(--overlay); }
+.draw-bar-count { display:inline-flex; align-items:center; height:var(--size-24); padding:0 var(--size-8); border-radius:var(--r-pill); background:var(--accent-soft); color:var(--accent); font-size:var(--fs-xs); font-weight:700; white-space:nowrap; }
 .drawing-floating { display:flex; align-items:center; gap:var(--size-3); min-height:var(--size-38); padding:var(--size-4) var(--size-5); max-width:calc(100dvw - var(--size-16)); flex-wrap:wrap; pointer-events:auto; white-space:nowrap; }
 .ui-popover.drawing-floating { max-width:min(calc(100dvw - var(--size-16)), var(--floating-max, 100dvw)); }
 .drawing-floating .icon-btn { width:var(--size-28); height:var(--size-28); }
@@ -96,7 +101,10 @@
 .draw-tpl-row { display:flex; align-items:center; gap:var(--size-4); }
 .draw-tpl-apply { flex:1; min-width:0; display:flex; align-items:center; gap:var(--size-8); height:var(--size-28); padding:0 var(--size-8); border-radius:var(--r-s); text-align:left; font-size:var(--fs-s); }
 .draw-tpl-apply:hover { background:var(--hover); }
-.draw-tpl-apply>span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.draw-tpl-apply[data-active] { background:var(--accent-soft); color:var(--accent); font-weight:600; }
+.draw-tpl-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.draw-tpl-token { padding:0 var(--size-4); border-radius:var(--r-s); background:var(--raised); color:var(--text-3); font-size:var(--fs-xs); flex:none; }
+.draw-tpl-check { display:inline-grid; place-items:center; color:var(--accent); flex:none; }
 .draw-tpl-sample { width:var(--size-20); height:0; flex:none; border-top:2px solid var(--draw); }
 .draw-tpl-save { display:flex; align-items:center; gap:var(--size-6); padding-top:var(--size-6); border-top:var(--size-1) solid var(--line); }
 .draw-tpl-save .draw-input { flex:1; min-height:var(--size-28); height:var(--size-28); padding:0 var(--size-8); font-size:var(--fs-xs); }

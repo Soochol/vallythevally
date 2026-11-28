@@ -15,10 +15,11 @@ export function FavoritesQuickBar({ cellId }: { cellId: WindowId }) {
   const keys = useActionKeys();
   const barRef = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
+  const [dragPos, setDragPos] = useState<{ left: number; top: number } | null>(null);
   const [clamped, setClamped] = useState<{ left: number; top: number } | null>(null);
-  const drag = useRef<{ x: number; y: number; baseX: number; baseY: number } | null>(null);
+  const drag = useRef<{ x: number; y: number; baseX: number; baseY: number; last: { x: number; y: number } | null } | null>(null);
   const pinnedTools = prefs.pinnedTools.flatMap((id) => toolOf(id) ?? []);
-  const shown = cellId === activeCell && prefs.favoritesBar && !prefs.toolbarHidden && pinnedTools.length > 0;
+  const shown = cellId === activeCell && prefs.favoritesBar && pinnedTools.length > 0;
 
   useLayoutEffect(() => {
     if (!shown) return;
@@ -47,9 +48,18 @@ export function FavoritesQuickBar({ cellId }: { cellId: WindowId }) {
 
   const surface = surfaceFor(cellId);
   const setPrefs = useUiStore.getState().setDrawingPrefs;
-  const posStyle = prefs.favoritesBarAt
-    ? { left: clamped?.left ?? prefs.favoritesBarAt.x, top: clamped?.top ?? prefs.favoritesBarAt.y }
-    : { right: 76, bottom: 38 };
+  const posStyle = dragPos
+    ? { left: dragPos.left, top: dragPos.top }
+    : prefs.favoritesBarAt
+      ? { left: clamped?.left ?? prefs.favoritesBarAt.x, top: clamped?.top ?? prefs.favoritesBarAt.y }
+      : { right: 76, bottom: 38 };
+  const finishDrag = () => {
+    const moved = drag.current?.last ?? null;
+    drag.current = null;
+    setDragging(false);
+    setDragPos(null);
+    if (moved) setPrefs({ favoritesBarAt: moved });
+  };
 
   return (
     <div
@@ -75,7 +85,7 @@ export function FavoritesQuickBar({ cellId }: { cellId: WindowId }) {
           if (!el || !(host instanceof HTMLElement)) return;
           e.currentTarget.setPointerCapture(e.pointerId);
           setDragging(true);
-          drag.current = { x: e.clientX, y: e.clientY, baseX: el.offsetLeft, baseY: el.offsetTop };
+          drag.current = { x: e.clientX, y: e.clientY, baseX: el.offsetLeft, baseY: el.offsetTop, last: null };
         }}
         onPointerMove={(e) => {
           const d = drag.current;
@@ -84,12 +94,11 @@ export function FavoritesQuickBar({ cellId }: { cellId: WindowId }) {
           if (!d || !el || !(host instanceof HTMLElement)) return;
           const x = Math.max(8, Math.min(host.clientWidth - el.offsetWidth - 8, d.baseX + e.clientX - d.x));
           const y = Math.max(8, Math.min(host.clientHeight - el.offsetHeight - 8, d.baseY + e.clientY - d.y));
-          setPrefs({ favoritesBarAt: { x, y } });
+          d.last = { x, y };
+          setDragPos({ left: x, top: y });
         }}
-        onPointerUp={() => {
-          drag.current = null;
-          setDragging(false);
-        }}
+        onPointerUp={finishDrag}
+        onPointerCancel={finishDrag}
       >
         <Icon path={DRAWING_ICONS.grip} size={14} />
       </button>

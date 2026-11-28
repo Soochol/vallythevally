@@ -17,7 +17,7 @@ import { DrawingLayer, VLinePaneLayer } from "./DrawingLayer";
 import { fineDemand, frameHit, placementPreview, renderItem, visible, type RenderFrame, type SnapIndicator } from "./frame";
 import * as clipboard from "./clipboard";
 import { DrawingEdits, type ReorderDirection } from "./edits";
-import { idsInBox, shapeBounds, type NudgeKey } from "./geometry";
+import { idsInBox, shapeBounds, unionBoxes, type NudgeKey } from "./geometry";
 import { holds, resolvePress, type DragAction, type Mods } from "./gestures";
 import { matchDrawingHotkey, type DrawingHotkey } from "../../lib/hotkeys";
 import { captures, IDLE, step, type Context, type Effect, type Input, type Interaction } from "./interaction";
@@ -50,6 +50,7 @@ export class DrawingSurface implements ChartExtension {
   private paneLayers: (() => void)[] = [];
   private transient: (TransientShapes & { createdAt: number }) | null = null;
   private snapIndicator: SnapIndicator | null = null;
+  private lastPointer: ScreenPoint | null = null;
   private autoExitingMeasure = false;
   private readonly edits: DrawingEdits;
   private readonly frameListeners = new Set<() => void>();
@@ -73,7 +74,10 @@ export class DrawingSurface implements ChartExtension {
     on("pointerdown", (e) => this.onPointer(e, "down"));
     on("pointermove", (e) => this.onPointer(e, "move"));
     on("pointerup", (e) => this.onPointer(e, "up"));
-    on("pointerleave", () => { if (this.snapIndicator !== null) { this.snapIndicator = null; this.refresh(); } });
+    on("pointerleave", () => {
+      this.lastPointer = null;
+      if (this.snapIndicator !== null) { this.snapIndicator = null; this.refresh(); }
+    });
     on("pointercancel", () => this.reset());
     on("lostpointercapture", () => { if (this.pointer !== null) this.reset(); });
     on("contextmenu", (e) => this.contextMenu(e));
@@ -175,7 +179,8 @@ export class DrawingSurface implements ChartExtension {
       return raw;
     }
     const prefs = useUiStore.getState().prefs.drawing;
-    const mode = effectiveMagnet({ on: prefs.magnet, strength: prefs.magnetStrength }, holds(action, mods).has("invertMagnet"));
+    const invert = holds(action, mods).has("invertMagnet");
+    const mode = effectiveMagnet({ on: prefs.magnet, strength: prefs.magnetStrength }, invert);
     const snapped = snap({ logical, price: raw.price, y: at.y }, mode, [ohlcSource(frame.bars)], frame.axes.price);
     const t = logicalToT(frame.timeline, snapped.logical);
     if (t === null) {
@@ -188,7 +193,11 @@ export class DrawingSurface implements ChartExtension {
       const y = frame.axes.price.toY(snapped.price);
       const view = this.host.view();
       const tag = ohlcTag(frame.bars[snapped.logical], snapped.price) ?? "스냅";
-      this.snapIndicator = x !== null && y !== null ? { at: { x, y }, tag, priceText: formatPrice(snapped.price, isIndexCode(view?.symbol ?? "")), strength: mode } : null;
+      this.snapIndicator = x !== null && y !== null
+        ? { at: { x, y }, cursor: at, searching: false, tag, priceText: formatPrice(snapped.price, isIndexCode(view?.symbol ?? "")), strength: mode, inverted: invert }
+        : null;
+    } else if (showSnap && mode === "weak") {
+      this.snapIndicator = { at, cursor: at, searching: true, tag: "", priceText: "", strength: "weak", inverted: invert };
     } else if (showSnap) {
       this.snapIndicator = null;
     }
@@ -210,7 +219,17 @@ export class DrawingSurface implements ChartExtension {
     if (at.x < 0 || at.y < 0 || at.x >= f.pane.width || at.y >= f.pane.height) this.snapIndicator = null;
     else this.point(f, at, live.mode === "measure" ? "measure" : "place", mods);
     const after = this.snapIndicator;
-    const changed = (before === null) !== (after === null) || (before !== null && after !== null && (before.at.x !== after.at.x || before.at.y !== after.at.y || before.tag !== after.tag || before.strength !== after.strength));
+    const changed =
+      (before === null) !== (after === null) ||
+      (before !== null && after !== null && (
+        before.at.x !== after.at.x ||
+        before.at.y !== after.at.y ||
+        before.cursor?.x !== after.cursor?.x ||
+        before.cursor?.y !== after.cursor?.y ||
+        before.searching !== after.searching ||
+        before.tag !== after.tag ||
+        before.strength !== after.strength
+      ));
     if (changed) this.refresh();
   }
   private setMirror(next: string) {
@@ -226,6 +245,8 @@ export class DrawingSurface implements ChartExtension {
     if (rawDrawings.length === 0 && this.state.kind === "idle" && !this.transient && !hasEditor && !this.snapIndicator) {
       this.host.fineBars.demand([]);
       this.setMirror("[]");
+      this.mirror.dataset.boxHits = "0";
+      this.mirror.dataset.cloneCount = "0";
       const ts = this.host.chart.timeScale();
       return {
         items: [],
@@ -233,6 +254,9 @@ export class DrawingSurface implements ChartExtension {
         transient: undefined,
         snapIndicator: null,
         box: null,
+        boxHits: [],
+        selectionGroupBox: null,
+        clonePreview: null,
         pane: { width: ts.width(), height: this.host.chart.panes()[0]?.getHeight() ?? this.host.el.clientHeight },
         ctx: null,
         editable: this.editable,
@@ -245,17 +269,39 @@ export class DrawingSurface implements ChartExtension {
     const where = { layoutId, cellId: this.cellId, period: view?.period ?? "D", hideAll: prefs.hideAll, hiddenIds: cell.hiddenIds };
     this.host.fineBars.demand(fineDemand(f, c.drawings.filter((d) => visible(d, where)), c.ctx));
     let drawings = c.drawings;
+    const ghostIds = new Set<string>();
+    let clonePreview: RenderFrame["clonePreview"] = null;
     if (this.state.kind === "dragging") {
       const preview = this.state.preview;
-      drawings = this.state.action === "clone" ? [...drawings, ...preview.map((d) => ({ ...d, id: `${d.id}:preview` }))]
-        : drawings.map((d) => preview.find((p) => p.id === d.id) ?? d);
+      if (this.state.action === "clone") {
+        const ghosts = preview.map((d) => {
+          const id = `${d.id}:preview`;
+          ghostIds.add(id);
+          return { ...d, id };
+        });
+        drawings = [...drawings, ...ghosts];
+        if (this.lastPointer && ghosts.length > 0) clonePreview = { count: ghosts.length, at: this.lastPointer };
+      } else {
+        drawings = drawings.map((d) => preview.find((p) => p.id === d.id) ?? d);
+      }
     }
     if (hasEditor && cell.editor) drawings = drawings.map((d) => d.id === cell.editor?.draft.id ? cell.editor.draft : d);
-    const items = drawings.filter((d) => visible(d, where))
+    const rendered = drawings.filter((d) => visible(d, where))
       .map((d) => {
-        const item = renderItem(d, editable && cell.selected.includes(d.id), c.ctx);
-        return item === null ? null : cell.hoveredId === d.id ? { ...item, hovered: true } : item;
+        const isGhost = ghostIds.has(d.id);
+        const item = renderItem(d, !isGhost && editable && cell.selected.includes(d.id), c.ctx);
+        if (item === null) return null;
+        return { ...item, ...(cell.hoveredId === d.id ? { hovered: true } : {}), ...(isGhost ? { ghost: true } : {}) };
       }).filter((item) => item !== null);
+    const boxHits = this.state.kind === "box" ? idsInBox(rendered, this.state.start, this.state.end, f.pane) : [];
+    const boxHitSet = new Set(boxHits);
+    const items = boxHitSet.size === 0 ? rendered : rendered.map((item) => (boxHitSet.has(item.id) ? { ...item, boxHit: true } : item));
+    const selectedVisible = editable && cell.selected.length >= 2
+      ? items.filter((item) => !item.ghost && cell.selected.includes(item.id))
+      : [];
+    const selectionGroupBox = selectedVisible.length >= 2
+      ? unionBoxes(selectedVisible.flatMap((item) => item.shapes.map((s) => shapeBounds(s, f.pane))))
+      : null;
     const preview: Shape[] = [];
     if (this.state.kind === "placing" || this.state.kind === "drawing") preview.push(...placementPreview(this.state, prefs.lastStyle[this.state.tool.tool] ?? this.state.tool.defaultStyle(), c.ctx));
     if (this.state.kind === "measuring" || this.state.kind === "measured") preview.push(...measureShapes(this.state.start, this.state.end, c.ctx));
@@ -266,8 +312,10 @@ export class DrawingSurface implements ChartExtension {
       if (elapsed >= this.transient.fadeMs) this.transient = null;
       else transient = { shapes: this.transient.shapes, opacity: Math.max(0, 1 - Math.max(0, elapsed) / Math.max(1, this.transient.fadeMs)) };
     }
-    this.setMirror(JSON.stringify(items.map((i) => ({ id: i.id, tool: i.drawing.tool, selected: cell.selected.includes(i.id), points: i.drawing.points.map(c.ctx.toScreen), handles: i.handles, texts: i.shapes.flatMap((s) => (s.kind === "text" ? [s.text] : [])) }))));
-    return { items, preview, transient, snapIndicator: this.snapIndicator, box: this.state.kind === "box" ? this.state : null, pane: f.pane, ctx: c.ctx, editable };
+    this.setMirror(JSON.stringify(items.filter((i) => !i.ghost).map((i) => ({ id: i.id, tool: i.drawing.tool, selected: cell.selected.includes(i.id), points: i.drawing.points.map(c.ctx.toScreen), handles: i.handles, texts: i.shapes.flatMap((s) => (s.kind === "text" ? [s.text] : [])) }))));
+    this.mirror.dataset.boxHits = String(boxHits.length);
+    this.mirror.dataset.cloneCount = String(clonePreview?.count ?? 0);
+    return { items, preview, transient, snapIndicator: this.snapIndicator, box: this.state.kind === "box" ? this.state : null, boxHits, selectionGroupBox, clonePreview, pane: f.pane, ctx: c.ctx, editable };
   }
 
   private inPane(frame: RenderFrame, at: ScreenPoint) { return at.x >= 0 && at.y >= 0 && at.x < frame.pane.width && at.y < frame.pane.height; }
@@ -279,6 +327,7 @@ export class DrawingSurface implements ChartExtension {
     if (!this.editable || (kind === "down" && e.button !== 0) || this.cell().editor) return;
     if (this.pointer !== null && this.pointer !== e.pointerId) return;
     const at = this.local(e);
+    this.lastPointer = at;
     if (kind === "move" && (this.state.kind === "idle" || this.state.kind === "measured") && this.pointer === null) {
       this.previewSnap(at, modsOf(e));
       const frame = this.frame();
@@ -343,8 +392,13 @@ export class DrawingSurface implements ChartExtension {
         const style = effect.tool.initStyle ? effect.tool.initStyle(effect.points, baseStyle, this.context().ctx) : baseStyle;
         const body = this.edits.place(effect.tool, effect.points, style);
         if (!body) break;
-        if (!prefs.keepDrawing && session.pinnedTool !== body.tool) session.setTool(this.cellId, null);
-        session.select(this.cellId, [body.id]);
+        const continuous = prefs.keepDrawing || session.pinnedTool === body.tool;
+        if (continuous) {
+          session.select(this.cellId, []);
+        } else {
+          session.setTool(this.cellId, null);
+          session.select(this.cellId, [body.id]);
+        }
         if (effect.tool.text?.editOnPlace) this.openEditor(body.id, "text");
         break;
       }
@@ -454,6 +508,16 @@ export class DrawingSurface implements ChartExtension {
   private contextMenu(e: MouseEvent) {
     if (!this.editable) return;
     e.preventDefault(); e.stopImmediatePropagation();
+    const placing = this.state.kind === "placing" || this.state.kind === "drawing";
+    if (placing) {
+      this.input({ kind: "cancel" });
+      this.release();
+      this.snapIndicator = null;
+      if (!this.keepsDrawing()) useDrawingSession.getState().setTool(this.cellId, null);
+      this.refresh();
+      this.focus();
+      return;
+    }
     if (this.keepsDrawing()) { this.endDrawingRun(); return; }
     this.reset(); this.focus();
     const hit = frameHit(this.frame(), this.local(e)); const id = hit.kind === "empty" ? null : hit.id;
@@ -466,6 +530,7 @@ export class DrawingSurface implements ChartExtension {
     else if (hotkey.kind === "select") session.setTool(this.cellId, null);
     else if (hotkey.kind === "magnet") ui.setDrawingPrefs({ magnet: !prefs.magnet });
     else if (hotkey.kind === "magnetStrength") ui.setDrawingPrefs({ magnetStrength: prefs.magnetStrength === "weak" ? "strong" : "weak" });
+    else if (hotkey.kind === "keepDrawing") ui.setDrawingPrefs({ keepDrawing: !prefs.keepDrawing });
     else ui.setDrawingPrefs({ hideAll: !prefs.hideAll });
   }
   private onKey(e: KeyboardEvent) {
