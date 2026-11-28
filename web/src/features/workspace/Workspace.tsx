@@ -13,7 +13,7 @@ import type { WindowId } from "../../layout/kinds";
 import { useLayoutStore, windowRefs } from "../../stores/layout";
 import { touchWindowFromTarget } from "../../stores/activeWindow";
 import { useSelectionStore } from "../../stores/selection";
-import { useLadderRateShown, useUiStore } from "../../stores/ui";
+import { useLadderDensity, useLadderRateShown, useUiStore } from "../../stores/ui";
 import { CanvasWorkspace } from "./CanvasWorkspace";
 import { canvasPanelId } from "./canvasInteraction";
 import { Divider } from "./Divider";
@@ -42,7 +42,8 @@ export function Workspace() {
   const windows = useLayoutStore((s) => s.layout.windows);
   const saved = useLayoutStore((s) => s.layout.placement.dock);
   const rateShown = useLadderRateShown();
-  const refs = useMemo(() => windowRefs(windows, !rateShown), [windows, rateShown]);
+  const density = useLadderDensity();
+  const refs = useMemo(() => windowRefs(windows, !rateShown, density), [windows, rateShown, density]);
   const dock = useMemo(() => fitDock(saved, refs), [saved, refs]);
   const canvas = useMemo(() => canvasArea && fitCanvas(placement.canvas, refs, canvasArea), [placement.canvas, refs, canvasArea]);
   const themeStyle = useSyncExternalStore(subscribeTheme, () => appliedThemeStyle(), () => DEFAULT_THEME_STYLE);

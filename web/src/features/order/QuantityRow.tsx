@@ -14,6 +14,8 @@ const PRESET_GROUP_LABEL: Readonly<Record<PresetMode, string>> = {
   sell: "매도 비율 프리셋",
 };
 
+const nextPresetMode = (mode: PresetMode): PresetMode => (mode === "amount" ? "buy" : mode === "buy" ? "sell" : "amount");
+
 interface Props {
   readonly input: string;
   readonly mode: PresetMode;
@@ -149,6 +151,7 @@ export const QuantityRow = memo(function QuantityRow({ input, mode, buyRatio, am
     const target = event.currentTarget;
     if (target.selectionStart === target.selectionEnd) target.select();
   };
+  const currentModeLabel = PRESET_MODES.find((option) => option.value === mode)!.label;
   return (
     <div className="od-qty" data-testid="order-quantity-row" data-preset-mode={mode}>
       <input ref={field} className="od-qty-input" data-ratio-active={mode === "buy" && buyRatio !== null ? "" : undefined} aria-label="수량" inputMode="numeric" autoComplete="off" value={input} onChange={change} onKeyDown={nudge} onFocus={selectAllOnFocus} onClick={selectAllOnClick} />
@@ -169,6 +172,19 @@ export const QuantityRow = memo(function QuantityRow({ input, mode, buyRatio, am
           </button>
         ))}
       </div>
+      <button
+        type="button"
+        className="od-preset-cycle"
+        data-mode={mode}
+        aria-label="프리셋 기준 전환"
+        title="클릭해 금액·매수·매도 전환"
+        onClick={() => {
+          setPicked(null);
+          onMode(nextPresetMode(mode));
+        }}
+      >
+        {currentModeLabel}▾
+      </button>
       <div className="od-presets" role="group" aria-label={PRESET_GROUP_LABEL[mode]}>
         {buttons.map((button) => {
           const isBuyRatio = button.kind === "buyRatio";
