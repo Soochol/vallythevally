@@ -194,7 +194,6 @@ type LegendHost = {
   readonly projectRows: () => readonly LegendProjection[];
   readonly readViewport: () => LegendViewport;
   readonly applyTier: (tier: LegendTier) => void;
-  readonly reserveTop: (legendBottom: number, paneHeight: number) => void;
 };
 type GeometryBox = Pick<DOMRectReadOnly, "x" | "y" | "width" | "height">;
 type LegendGeometryInputs = {
@@ -742,7 +741,6 @@ export class Legend {
     } finally {
       measured.root.remove();
     }
-    this.presentationHost.reserveTop(this.avoidBox.bottom - viewport.pricePane.top, viewport.pricePane.height);
     this.presentation = { kind: "settled", inputs };
   }
 

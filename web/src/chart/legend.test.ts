@@ -125,7 +125,6 @@ test("범례 OHLC 갱신은 셀 DOM을 다시 만들지 않고 텍스트와 등�
     projectRows: () => [],
     readViewport: () => ({ pricePane: null, axisWidth: 72 }),
     applyTier: () => {},
-    reserveTop: () => {},
   });
   legend.setDisplay({ showLegend: true, showOhlcChange: true });
 
@@ -165,7 +164,6 @@ test("범례 머리줄의 정규장 배지는 setHead의 regularHoursOnly에 따
     projectRows: () => [],
     readViewport: () => ({ pricePane: null, axisWidth: 72 }),
     applyTier: () => {},
-    reserveTop: () => {},
   });
   const head = (legend.root as unknown as FakeEl).children[0]!;
   const badge = head.children.find((child) => "regularHoursBadge" in child.dataset);
@@ -203,7 +201,6 @@ test("setTopRowMaxRight는 showLegend 여부에 따라 윗줄에만 maxWidth를 
     projectRows: () => [],
     readViewport: () => ({ pricePane: null, axisWidth: 72 }),
     applyTier: () => {},
-    reserveTop: () => {},
   });
   const head = (legend.root as unknown as FakeEl).children[0]!;
   const ohlcLine = (legend.body as unknown as FakeEl).children[0]!;
