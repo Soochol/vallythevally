@@ -1173,11 +1173,12 @@ test("캔들을 지표 위에·가격만 축에 맞춤 설정은 값이 바뀔 �
   expect(state().revision).toBe(startRevision + 4);
 });
 
-test("주기 프로필 전환은 표시·축·시간·지표를 프로필별로 독립 보관하고 비교 종목은 유지한다", () => {
+test("주기 프로필 전환은 표시·축·시간·지표를 프로필별로 독립 보관하고 비교 종목과 봉 값 등락률은 유지한다", () => {
   useUiStore.getState().load(DEFAULT_UI_PREFS, {});
   const id = firstChart().id;
   state().setStyle(id, "line");
   state().setVisibleBars(id, 240);
+  state().setShowOhlcChange(id, true);
   state().addCompare(id, "000660");
   const maId = state().addIndicator(id, { kind: "ma", method: "sma", period: 20 }, { colors: ["ind-2"], width: 2 });
   expect(maId).not.toBeNull();
@@ -1187,6 +1188,7 @@ test("주기 프로필 전환은 표시·축·시간·지표를 프로필별로 
   expect(onFiveMin.period).toBe("5m");
   expect(onFiveMin.chartSettings.style).toBe("candle");
   expect(onFiveMin.chartSettings.visibleBars).toBeNull();
+  expect(onFiveMin.chartSettings.showOhlcChange).toBe(true);
   expect(onFiveMin.chartSettings.indicators.some((i) => i.id === maId)).toBe(false);
   expect(onFiveMin.chartSettings.compare).toEqual(["000660"]);
 
@@ -1199,13 +1201,20 @@ test("주기 프로필 전환은 표시·축·시간·지표를 프로필별로 
   expect(onFifteenMin.period).toBe("15m");
   expect(onFifteenMin.chartSettings.showDaySeparators).toBe(true);
   expect(onFifteenMin.chartSettings.regularHoursOnly).toBe(true);
+  expect(onFifteenMin.chartSettings.showOhlcChange).toBe(true);
   expect(onFifteenMin.chartSettings.indicators.some((i) => i.id === rsiId)).toBe(true);
   expect(onFifteenMin.chartSettings.compare).toEqual(["000660"]);
+
+  for (const period of ["W", "M", "Q", "Y"] as const) {
+    state().setPeriod(id, period);
+    expect(chartWindow(state().layout, id).chartSettings.showOhlcChange).toBe(true);
+  }
 
   state().setPeriod(id, "D");
   const backDaily = chartWindow(state().layout, id);
   expect(backDaily.chartSettings.style).toBe("line");
   expect(backDaily.chartSettings.visibleBars).toBe(240);
+  expect(backDaily.chartSettings.showOhlcChange).toBe(true);
   expect(backDaily.chartSettings.showDaySeparators).toBe(false);
   expect(backDaily.chartSettings.indicators.some((i) => i.id === maId)).toBe(true);
   expect(backDaily.chartSettings.indicators.some((i) => i.id === rsiId)).toBe(false);

@@ -227,7 +227,6 @@ test("주기별 기본 템플릿은 유효한 프로필만 왕복하고 틀린 �
     visibleBars: 180,
     showExtremes: true,
     showLegend: false,
-    showOhlcChange: true,
     extremeBasis: "extreme",
     showDaySeparators: true,
     showHorzGrid: false,
@@ -239,7 +238,7 @@ test("주기별 기본 템플릿은 유효한 프로필만 왕복하고 틀린 �
   const { prefs, extra } = parseUiState({
     lastLayoutId: null,
     theme: "dark",
-    chartPeriodTemplates: { minute: validMinute },
+    chartPeriodTemplates: { minute: { ...validMinute, showOhlcChange: true } },
   });
   expect(prefs.chartPeriodTemplates).toEqual({ minute: validMinute });
   expect(parseUiState(toUiState(prefs, extra)).prefs.chartPeriodTemplates).toEqual({ minute: validMinute });

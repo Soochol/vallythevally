@@ -1,7 +1,9 @@
 import { specName } from "../../chart/indicators/kinds";
 import {
   addIndicator as addIndicatorToSettings,
+  applyPeriodSettings,
   type ChartSettings,
+  DEFAULT_CHART_SETTINGS,
   extractPeriodSettings,
   type IndicatorConfig,
   mergeIndicatorIntoPanel as mergeIndicatorInSettings,
@@ -18,7 +20,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { forgetRemembered, rememberRemoved } from "../indicator-command/memory";
 
 function restoreIndicatorConfigs(periodSettings: PeriodChartSettings, configs: readonly IndicatorConfig[]): PeriodChartSettings {
-  let settings: ChartSettings = { v: 2, ...periodSettings, compare: [] };
+  let settings: ChartSettings = applyPeriodSettings(DEFAULT_CHART_SETTINGS, periodSettings);
   const restoredPanels = new Map<string, string>();
   for (const config of configs) {
     const added = addIndicatorToSettings(settings, config.spec, config.style, undefined, placementOfConfig(config));

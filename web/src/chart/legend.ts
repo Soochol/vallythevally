@@ -58,10 +58,11 @@ function prevCloseChange(value: number, prev: Bar | null): PrevCloseChange | nul
 }
 
 export function legendParts({ bar, prev, isIndex, period }: LegendBar): LegendParts {
-  const chg = prev ? bar.c - prev.c : 0;
+  const hasPrev = prev !== null && prev.c !== 0;
+  const chg = hasPrev ? bar.c - prev.c : 0;
   return {
     close: formatPrice(bar.c, isIndex),
-    change: prev ? `${formatChange(chg, isIndex)}  ${formatPercent((chg / prev.c) * 100)}` : "",
+    change: hasPrev ? `${formatChange(chg, isIndex)}  ${formatPercent((chg / prev.c) * 100)}` : "",
     dir: direction(chg),
     time: formatBarTime(bar.t, period),
     cells: [

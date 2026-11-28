@@ -594,13 +594,14 @@ test("봉 주기 12종은 6개 주기 프로필로 묶이며 분봉 7종은 모�
   });
 });
 
-test("주기별 설정 추출과 적용은 비교 종목을 제외하고 표시·축·시간·지표·패널만 교체한다", () => {
+test("주기별 설정 추출과 적용은 비교 종목과 봉 값 등락률을 제외하고 표시·축·시간·지표·패널만 교체한다", () => {
   const sourcePeriod = extractPeriodSettings(rsi);
   expect(sourcePeriod).not.toHaveProperty("v");
   expect(sourcePeriod).not.toHaveProperty("compare");
-  const target: ChartSettings = { ...DEFAULT_CHART_SETTINGS, compare: ["000660", "035420"] };
+  expect(sourcePeriod).not.toHaveProperty("showOhlcChange");
+  const target: ChartSettings = { ...DEFAULT_CHART_SETTINGS, compare: ["000660", "035420"], showOhlcChange: true };
   const applied = applyPeriodSettings(target, sourcePeriod);
-  expect(applied).toEqual({ ...rsi, compare: ["000660", "035420"] });
+  expect(applied).toEqual({ ...rsi, compare: ["000660", "035420"], showOhlcChange: true });
   expect(applied.indicators).not.toBe(sourcePeriod.indicators);
   expect(samePeriodSettings(extractPeriodSettings(applied), sourcePeriod)).toBe(true);
   expect(samePeriodSettings(sourcePeriod, DEFAULT_PERIOD_CHART_SETTINGS)).toBe(false);
@@ -638,10 +639,14 @@ test("byPeriod 안에 깨진 주기 슬롯이 있어도 활성 설정과 정상 
     settingsByPeriod: { W: validWeekly },
   });
   expect(warn).toHaveBeenCalledOnce();
-  expect(parsePeriodChartSettings({ ...validWeekly, compare: ["005930"] })).toEqual(validWeekly);
-  expect(parseChartPeriodTemplates({ minute: validWeekly, bad: validWeekly })).toEqual({
+  expect(parsePeriodChartSettings({ ...validWeekly, compare: ["005930"], showOhlcChange: false })).toEqual(validWeekly);
+  expect(parseChartPeriodTemplates({ minute: { ...validWeekly, showOhlcChange: false }, bad: validWeekly })).toEqual({
     templates: { minute: validWeekly },
     clean: false,
+  });
+  expect(parseChartPeriodTemplates({ minute: { ...validWeekly, showOhlcChange: false } })).toEqual({
+    templates: { minute: validWeekly },
+    clean: true,
   });
 });
 

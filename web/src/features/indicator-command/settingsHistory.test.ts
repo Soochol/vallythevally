@@ -110,4 +110,14 @@ test("다른 주기에서 편집한 뒤 원래 주기로 돌아와도 원래 주
   useLayoutStore.getState().setPeriod(CELL, "5m");
   expect(undoChartSettings({ kind: "open" })).toBe(true);
   expect(chartWindows(useLayoutStore.getState().layout).find((cell) => cell.id === CELL)!.chartSettings.compare).toEqual([]);
+
+  clock.now += SETTINGS_COALESCE_MS;
+  useLayoutStore.getState().setPeriod(CELL, "D");
+  useLayoutStore.getState().setShowOhlcChange(CELL, true);
+  useLayoutStore.getState().setPeriod(CELL, "W");
+  expect(chartWindows(useLayoutStore.getState().layout).find((cell) => cell.id === CELL)!.chartSettings.showOhlcChange).toBe(true);
+  expect(undoChartSettings({ kind: "open" })).toBe(true);
+  expect(chartWindows(useLayoutStore.getState().layout).find((cell) => cell.id === CELL)!.chartSettings.showOhlcChange).toBe(false);
+  expect(undoChartSettings({ kind: "open" }, true)).toBe(true);
+  expect(chartWindows(useLayoutStore.getState().layout).find((cell) => cell.id === CELL)!.chartSettings.showOhlcChange).toBe(true);
 });

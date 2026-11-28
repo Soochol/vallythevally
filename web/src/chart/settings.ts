@@ -217,12 +217,12 @@ export const DEFAULT_CHART_SETTINGS: ChartSettings = {
   scalePriceOnly: false,
 };
 
-export type PeriodChartSettings = Omit<ChartSettings, "v" | "compare">;
+export type PeriodChartSettings = Omit<ChartSettings, "v" | "compare" | "showOhlcChange">;
 export type PeriodSettingsMap = Partial<Record<PeriodProfile, PeriodChartSettings>>;
 export type PeriodApplyScope = "all" | "indicators";
 
 export function extractPeriodSettings(settings: ChartSettings): PeriodChartSettings {
-  const { v: _v, compare: _compare, ...periodSettings } = settings;
+  const { v: _v, compare: _compare, showOhlcChange: _showOhlcChange, ...periodSettings } = settings;
   return periodSettings;
 }
 
@@ -255,6 +255,7 @@ export function applyPeriodSettings(current: ChartSettings, periodSettings: Peri
     v: 2,
     ...cloned,
     compare: current.compare,
+    showOhlcChange: current.showOhlcChange,
   };
 }
 
@@ -278,7 +279,6 @@ export function samePeriodSettings(a: PeriodChartSettings, b: PeriodChartSetting
     && a.visibleBars === b.visibleBars
     && a.showExtremes === b.showExtremes
     && a.showLegend === b.showLegend
-    && a.showOhlcChange === b.showOhlcChange
     && a.extremeBasis === b.extremeBasis
     && a.showDaySeparators === b.showDaySeparators
     && a.showHorzGrid === b.showHorzGrid
@@ -327,7 +327,6 @@ function readPeriodScalarSettings(raw: Record<string, unknown>): PeriodScalarSet
     visibleBars = DEFAULT_CHART_SETTINGS.visibleBars,
     showExtremes = DEFAULT_CHART_SETTINGS.showExtremes,
     showLegend = DEFAULT_CHART_SETTINGS.showLegend,
-    showOhlcChange = DEFAULT_CHART_SETTINGS.showOhlcChange,
     extremeBasis = DEFAULT_CHART_SETTINGS.extremeBasis,
     showDaySeparators = DEFAULT_CHART_SETTINGS.showDaySeparators,
     showHorzGrid = DEFAULT_CHART_SETTINGS.showHorzGrid,
@@ -338,7 +337,7 @@ function readPeriodScalarSettings(raw: Record<string, unknown>): PeriodScalarSet
   } = raw;
   if (!isOneOf(CHART_STYLES, style) || !isOneOf(PRICE_SCALES, scale)) return null;
   if (!(visibleBars === null || isVisibleBars(visibleBars)) || typeof showExtremes !== "boolean") return null;
-  if (typeof showLegend !== "boolean" || typeof showOhlcChange !== "boolean" || !isOneOf(EXTREME_BASES, extremeBasis)) return null;
+  if (typeof showLegend !== "boolean" || !isOneOf(EXTREME_BASES, extremeBasis)) return null;
   if (typeof showDaySeparators !== "boolean" || typeof showHorzGrid !== "boolean" || typeof showVertGrid !== "boolean" || typeof regularHoursOnly !== "boolean") return null;
   if (typeof candlesOnTop !== "boolean" || typeof scalePriceOnly !== "boolean") return null;
   return {
@@ -347,7 +346,6 @@ function readPeriodScalarSettings(raw: Record<string, unknown>): PeriodScalarSet
     visibleBars,
     showExtremes,
     showLegend,
-    showOhlcChange,
     extremeBasis,
     showDaySeparators,
     showHorzGrid,
@@ -453,15 +451,17 @@ function readChartSettings(raw: unknown): ChartSettings | null {
   if (!isRecord(raw)) return null;
   const scalars = readPeriodScalarSettings(raw);
   if (!scalars) return null;
+  const { showOhlcChange = DEFAULT_CHART_SETTINGS.showOhlcChange } = raw;
+  if (typeof showOhlcChange !== "boolean") return null;
   if (!isCompareList(raw.compare)) return null;
-  if (raw.v === 1) return migrateV1({ ...scalars, compare: raw.compare, indicators: raw.indicators, panels: raw.panels });
+  if (raw.v === 1) return migrateV1({ ...scalars, showOhlcChange, compare: raw.compare, indicators: raw.indicators, panels: raw.panels });
   if (raw.v !== 2) return null;
   const parts = readIndicatorsAndPanels(raw);
   if (!parts) return null;
-  return { v: 2, compare: raw.compare, ...scalars, ...parts };
+  return { v: 2, compare: raw.compare, showOhlcChange, ...scalars, ...parts };
 }
 
-type V1Kept = PeriodScalarSettings & Pick<ChartSettings, "compare">;
+type V1Kept = PeriodScalarSettings & Pick<ChartSettings, "compare" | "showOhlcChange">;
 
 function migrateV1({ indicators, panels, ...kept }: V1Kept & { indicators: unknown; panels: unknown }): ChartSettings | null {
   if (!isEmptyArray(indicators) || !isEmptyArray(panels)) return null;
