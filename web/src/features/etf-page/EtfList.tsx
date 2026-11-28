@@ -71,7 +71,7 @@ function CompareDock({
       {basket.length > 0 && (
         <ul className="etf-basket-chips" aria-label="비교 바구니">
           {basket.map((code, index) => (
-            <li key={code} className="etf-basket-chip">
+            <li key={code} className="ui-chip etf-basket-chip" data-size="xs">
               <span className="etf-basket-dot" data-slot={index} aria-hidden="true" />
               <span className="etf-basket-chip-name">{nameOf(code)}</span>
               <button type="button" aria-label={`${nameOf(code)} 비교에서 빼기`} onClick={() => onToggleBasket(code)}>

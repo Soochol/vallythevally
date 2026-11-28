@@ -164,7 +164,7 @@ function ViTable({ query }: { query: UseQueryResult<MarketOverviewViCard> }) {
                         </span>
                       </td>
                       <td>
-                        <span className="mk-vi-badge">{viKindLabel(row)}</span>
+                        <span className="ui-badge mk-vi-badge" data-tone="warning">{viKindLabel(row)}</span>
                       </td>
                       <td className="mk-num">{formatViTime(row.triggeredAt)}</td>
                       <td className="mk-num" data-tone={row.dispersionRate === null ? "flat" : toneOf(row.dispersionRate)}>

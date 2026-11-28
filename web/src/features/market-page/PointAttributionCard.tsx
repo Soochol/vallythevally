@@ -61,7 +61,7 @@ export function PointAttributionCard({ scope, enabled }: { scope: MarketOverview
         <>
           <span>{note}</span>
           {attribution !== null && (
-            <span className="mk-pill-badge" data-testid="attribution-concentration">
+            <span className="ui-badge mk-pill-badge" data-size="sm" data-testid="attribution-concentration">
               상위 2종목 집중도 {formatPercent(attribution.topTwoConcentrationPct)}
             </span>
           )}

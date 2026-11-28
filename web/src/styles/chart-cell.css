@@ -18,21 +18,11 @@
 [data-indicator-row]:is(:hover, :has(:focus-visible)) [data-indicator-tools] > button[data-fade] { opacity: 1; }
 [data-indicator-row]:is(:hover, :has(:focus-visible)) [data-indicator-tools] > button[data-fade]:disabled { opacity: 0.4; }
 .indicator-axis-pill {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   height: var(--size-16);
   min-width: var(--size-18);
   padding: 0 var(--size-4);
-  border: var(--size-1) solid var(--line-strong);
-  border-radius: var(--r-s);
-  background: var(--raised);
-  color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: var(--fs-xs);
   font-weight: 700;
-  line-height: 1;
-  cursor: pointer;
 }
 .indicator-axis-pill[hidden] { display: none; }
 .indicator-axis-pill[data-axis-slot="right"] {

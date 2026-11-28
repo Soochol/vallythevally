@@ -111,33 +111,4 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.scn-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: var(--size-18);
-  padding: 0 var(--size-5);
-  border-radius: var(--r-s);
-  font-size: var(--fs-xs);
-  font-weight: 700;
-}
-.scn-badge[data-tone="vol"] {
-  background: var(--up-soft);
-  color: var(--up);
-}
-.scn-badge[data-tone="high"] {
-  background: var(--warning-soft);
-  color: var(--warning);
-}
-.scn-badge[data-tone="vi"] {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-.scn-badge[data-tone="prog"] {
-  background: var(--success-soft);
-  color: var(--success);
-}
-.scn-badge[data-tone="book"] {
-  background: var(--down-soft);
-  color: var(--down);
-}
+.scn-badge { font-weight: 700; }

@@ -42,7 +42,7 @@ export const HoldingSummary = memo(function HoldingSummary({ account, holding, o
           <b className="od-profit-value" data-alt={profit.alternate} title={profit.current}><span>{profit.current}</span></b>
         </button>
       </div>
-      <button type="button" ref={opener} className="od-buyable-chip" data-testid="summary-buyable" data-policy={policy ?? undefined} data-unpaid={orderable !== null && orderable.unpaid > 0 ? orderable.unpaid : undefined} aria-label={buyableName(policy)} aria-expanded={funds} disabled={orderable === null} title={buyableProblem ?? buyableName(policy)} onClick={() => setFunds((open) => !open)}>
+      <button type="button" ref={opener} className="ui-chip od-buyable-chip" data-size="xs" data-tone={policy === "cash_only" ? "success" : policy === "allow_margin" ? "warning" : undefined} data-testid="summary-buyable" data-policy={policy ?? undefined} data-unpaid={orderable !== null && orderable.unpaid > 0 ? orderable.unpaid : undefined} aria-label={buyableName(policy)} aria-expanded={funds} disabled={orderable === null} title={buyableProblem ?? buyableName(policy)} onClick={() => setFunds((open) => !open)}>
         {policy !== null
           ? <span className="od-policy-tag" data-testid="margin-policy" data-policy={policy}>{POLICY_LABEL[policy]}</span>
           : <span className="od-kv-label">매수 가능</span>}

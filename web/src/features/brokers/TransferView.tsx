@@ -710,7 +710,7 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
           </span>
           <div className="br-tr-focus-peers">
             {focusDetail.items.map((item) => (
-              <span key={item.peer} className="br-tr-focus-chip" data-muted={item.isOther ? "" : undefined}>
+              <span key={item.peer} className="ui-badge br-tr-focus-chip" data-muted={item.isOther ? "" : undefined}>
                 {`${focusDetail.side === "src" ? "→" : "←"}${item.peer} ${item.sharePct.toFixed(0)}%`}
               </span>
             ))}
@@ -870,7 +870,8 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
                 <button
                   key={ev.t}
                   type="button"
-                  className="br-tr-ev-chip"
+                  className="ui-chip br-tr-ev-chip"
+                  data-size="xs"
                   data-testid="broker-transfer-event-item"
                   aria-pressed={activeEventT === ev.t}
                   title={`${formatHm(ev.from)}~${formatHm(ev.to)} · 추정 ${formatCompactQty(ev.qty)}주 (${formatEokWon(ev.valueWon)}) · 포착 ${ev.covAvg.toFixed(0)}%`}

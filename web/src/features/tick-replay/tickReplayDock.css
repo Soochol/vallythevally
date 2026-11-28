@@ -116,46 +116,9 @@
   min-width: 11ch;
 }
 
-.trd-pill {
-  display: inline-flex;
-  align-items: center;
-  height: var(--size-20);
-  padding: 0 var(--s2);
-  border-radius: var(--r-pill);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  white-space: nowrap;
-  background: var(--raised);
-  color: var(--text-2);
-}
-
-.trd-pill[data-kind="open"] {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.trd-pill[data-kind="vi"] {
-  background: var(--warning-soft);
-  color: var(--warning);
-}
-
-.trd-pill[data-kind="gap"] {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
+.trd-pill,
 .trd-badge-archive {
-  display: inline-flex;
-  align-items: center;
-  height: var(--size-20);
-  padding: 0 var(--s2);
-  border-radius: var(--r-pill);
-  border: var(--size-1) solid var(--warning);
-  background: var(--warning-soft);
-  color: var(--warning);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  white-space: nowrap;
+  flex: none;
 }
 
 .trd-status-note {

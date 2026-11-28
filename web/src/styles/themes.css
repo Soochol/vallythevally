@@ -265,6 +265,7 @@
 :is([data-style="bento"], [data-style="carbon"]) .ui-chip[data-tone="danger"] { background: var(--danger-soft); }
 :is([data-style="bento"], [data-style="carbon"]) .ui-chip[data-tone="up"] { background: var(--up-soft); }
 :is([data-style="bento"], [data-style="carbon"]) .ui-chip[data-tone="down"] { background: var(--down-soft); }
+:is([data-style="bento"], [data-style="carbon"]) .ui-chip:is([aria-pressed="true"], [aria-selected="true"], [aria-expanded="true"]) { border-color: transparent; }
 
 :is([data-style="bento"], [data-style="carbon"]) .rate-badge {
   padding-inline: 7px;
@@ -360,15 +361,6 @@
   background: var(--accent-soft);
   color: var(--accent);
 }
-
-:is([data-style="bento"], [data-style="carbon"]) .mk-diagnosis-badge {
-  padding: var(--size-2) var(--size-10);
-  border-radius: var(--r-pill);
-  background: var(--raised);
-}
-
-:is([data-style="bento"], [data-style="carbon"]) .mk-diagnosis-badge[data-tone="up"] { background: var(--up-soft); }
-:is([data-style="bento"], [data-style="carbon"]) .mk-diagnosis-badge[data-tone="down"] { background: var(--down-soft); }
 
 :is([data-style="bento"], [data-style="carbon"]) .sys-dialog section[aria-label] {
   background: transparent;

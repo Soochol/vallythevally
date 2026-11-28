@@ -156,9 +156,9 @@ export function StyleFields({ fields, style, text, change, setText }: { fields: 
         input = (
           <div className="draw-field-stack">
             <div className="draw-quick-chips">
-              {hasGolden && <button type="button" className="draw-chip-btn" onClick={() => set(field.lens, levels.map((l) => ({ ...l, on: GOLDEN_LEVELS.has(l.value) })))}>황금비만</button>}
-              <button type="button" className="draw-chip-btn" onClick={() => set(field.lens, levels.map((l) => ({ ...l, on: true })))}>전체 켜기</button>
-              <button type="button" className="draw-chip-btn" onClick={() => set(field.lens, levels.map((l) => ({ ...l, on: false })))}>전체 끄기</button>
+              {hasGolden && <button type="button" className="ui-chip draw-chip-btn" data-size="xs" onClick={() => set(field.lens, levels.map((l) => ({ ...l, on: GOLDEN_LEVELS.has(l.value) })))}>황금비만</button>}
+              <button type="button" className="ui-chip draw-chip-btn" data-size="xs" onClick={() => set(field.lens, levels.map((l) => ({ ...l, on: true })))}>전체 켜기</button>
+              <button type="button" className="ui-chip draw-chip-btn" data-size="xs" onClick={() => set(field.lens, levels.map((l) => ({ ...l, on: false })))}>전체 끄기</button>
             </div>
             {levels.map((level, i) => {
               const replace = (patch: Partial<typeof level>) => set(field.lens, levels.map((l, j) => i === j ? { ...l, ...patch } : l));

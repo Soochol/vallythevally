@@ -450,8 +450,9 @@ export class IndicatorLegend {
     const values = el("span", "flex gap-1.5 font-medium");
     values.dataset.indicatorValues = "";
     const badge = el("span", "rounded-[9px] border border-line px-1.5 text-xs text-text-3");
-    const axis = el("button", "indicator-axis-pill");
+    const axis = el("button", "ui-chip indicator-axis-pill");
     axis.type = "button";
+    axis.dataset.size = "xs";
     axis.dataset.chartControl = "";
     axis.dataset.indicatorAxis = "";
     axis.dataset.indicatorCommand = "axis";

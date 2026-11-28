@@ -157,8 +157,6 @@
 .draw-input { min-height:var(--size-32); padding:var(--size-5) var(--size-8); border:var(--size-1) solid var(--line); border-radius:var(--r-s); background:var(--bg); color:var(--text); width:100%; }
 .draw-input:focus { outline:var(--size-1) solid var(--accent); border-color:var(--accent); }
 .draw-quick-chips { display:flex; flex-wrap:wrap; gap:var(--size-6); }
-.draw-chip-btn { padding:var(--size-3) var(--size-8); border:var(--size-1) solid var(--line); border-radius:var(--r-s); background:var(--bg); color:var(--text-2); font-size:var(--fs-xs); font-weight:600; transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
-.draw-chip-btn:hover { background:var(--hover); color:var(--text); border-color:var(--line-strong); }
 .draw-level { display:grid; grid-template-columns:var(--size-36) var(--size-60) var(--size-24) minmax(var(--size-24),1fr) var(--size-24); gap:var(--size-8); align-items:center; min-height:var(--size-32); }
 .draw-level .draw-input { min-height:var(--ctl-m); padding:0 var(--size-4); }
 .draw-level .icon-btn { width:var(--size-24); height:var(--size-24); }

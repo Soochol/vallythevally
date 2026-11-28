@@ -31,7 +31,8 @@ function DisclosureRadarBody({ radar }: { radar: MarketOverviewDisclosureRadar }
             <button
               key={entry.id}
               type="button"
-              className="mk-disc-chip"
+              className="ui-chip mk-disc-chip"
+              data-size="xs"
               data-category={entry.id}
               aria-pressed={filter === entry.id}
               onClick={() => setFilter(entry.id)}
@@ -60,7 +61,11 @@ function DisclosureRadarBody({ radar }: { radar: MarketOverviewDisclosureRadar }
                 onClick={() => send({ code: item.code, name: item.name })}
               >
                 <span className="mk-disc-date mk-num">{formatReceiptDate(item.receiptDate)}</span>
-                <span className="mk-disc-badge" data-category={item.category}>
+                <span
+                  className="ui-badge mk-disc-badge"
+                  data-category={item.category}
+                  data-tone={item.category === "contract" ? "success" : item.category === "earnings" ? "up" : item.category === "capital" ? "warning" : "neutral"}
+                >
                   {disclosureCategoryLabel(item.category)}
                 </span>
                 <span className="mk-disc-main">
@@ -95,7 +100,7 @@ export function DisclosureRadarCard({ scope, enabled }: { scope: MarketOverviewS
         <>
           <span>{scopeLabel(scope)} 기준 · OpenDART 핵심 공시</span>
           {radar !== null && (
-            <span className="mk-pill-badge" data-testid="disclosure-total">
+            <span className="ui-badge mk-pill-badge" data-size="sm" data-testid="disclosure-total">
               {radar.totalMatched > radar.items.length
                 ? `총 ${formatCount(radar.totalMatched)}건 중 최근 ${formatCount(radar.items.length)}건`
                 : `총 ${formatCount(radar.totalMatched)}건`}

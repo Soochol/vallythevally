@@ -153,7 +153,7 @@ export function ExpectedHeaderBar({ viState, auctionState, previousClose, varian
           aria-expanded={popoverOpen}
           onClick={() => setOpenKey((prev) => (prev === activeKey ? null : activeKey))}
         >
-          <span className="od-xbar-badge" data-testid="order-vi-badge" data-direction={dir}>
+          <span className="ui-badge od-xbar-badge" data-testid="order-vi-badge" data-direction={dir} data-tone={dir === "up" ? "up" : dir === "down" ? "down" : "warning"}>
             {directionBadgeLabel(trigger.direction)} · {marketLabel(trigger.market)}
           </span>
           <span className="od-xbar-timer" data-testid="order-vi-countdown" data-late={remainingSec <= 15 ? "" : undefined}>
@@ -192,7 +192,7 @@ export function ExpectedHeaderBar({ viState, auctionState, previousClose, varian
             data-testid="order-expected-popover"
           >
             <div className="od-xbar-pop-head">
-              <span className="od-xbar-badge" data-direction={dir}>
+              <span className="ui-badge od-xbar-badge" data-direction={dir} data-tone={dir === "up" ? "up" : dir === "down" ? "down" : "warning"}>
                 {directionBadgeLabel(trigger.direction)} · {marketLabel(trigger.market)}
               </span>
               {trigger.triggerPrice !== null && <span className="od-xbar-pop-meta">발동 {formatPrice(trigger.triggerPrice, false)}</span>}
@@ -238,7 +238,7 @@ export function ExpectedHeaderBar({ viState, auctionState, previousClose, varian
           aria-expanded={popoverOpen}
           onClick={() => setOpenKey((prev) => (prev === activeKey ? null : activeKey))}
         >
-          <span className="od-xbar-badge" data-direction="auction">
+          <span className="ui-badge od-xbar-badge" data-direction="auction" data-tone="warning">
             {auction.shortLabel}
           </span>
           <span className="od-xbar-timer" data-testid="order-auction-countdown" data-late={remainingSec <= 15 ? "" : undefined}>
@@ -272,7 +272,7 @@ export function ExpectedHeaderBar({ viState, auctionState, previousClose, varian
             data-testid="order-expected-popover"
           >
             <div className="od-xbar-pop-head">
-              <span className="od-xbar-badge" data-direction="auction">{auction.fullLabel}</span>
+              <span className="ui-badge od-xbar-badge" data-direction="auction" data-tone="warning">{auction.fullLabel}</span>
               <span className="od-xbar-timer" data-late={remainingSec <= 15 ? "" : undefined}>{formatCountdown(remainingSec)}</span>
             </div>
             <div className="od-xbar-pop-body">

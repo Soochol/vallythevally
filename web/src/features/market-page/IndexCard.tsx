@@ -340,7 +340,7 @@ export function IndexCard({
               <>
                 <div className="mk-diagnosis-text">
                   <div className="mk-diagnosis-head">
-                    <span className="mk-diagnosis-badge" data-tone={diagnosis.tone} data-kind={diagnosis.kind}>
+                    <span className="ui-badge mk-diagnosis-badge" data-tone={diagnosis.tone} data-kind={diagnosis.kind}>
                       {diagnosis.badge}
                     </span>
                     <span className="mk-diagnosis-score mk-num" data-tone={diagnosis.tone}>

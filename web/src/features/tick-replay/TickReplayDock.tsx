@@ -302,7 +302,7 @@ export function ExploreReplayDock({
               <span className="trd-clock trd-explore-clock" data-testid="explore-replay-time">
                 {formatReplayAt(pointedAt)}
               </span>
-              <span className="trd-pill" data-kind="open">1분 스냅샷</span>
+              <span className="ui-badge trd-pill" data-kind="open" data-tone="accent">1분 스냅샷</span>
             </>
           ) : (
             <span className="trd-hint-text" data-testid="explore-replay-guide">
@@ -365,6 +365,7 @@ export function TickReplayDock({
       if (sessionPillRef.current) {
         const pill = sessionPillFor(frame.inGap, frame.singlePrice, cursorSec);
         sessionPillRef.current.dataset.kind = pill.kind;
+        sessionPillRef.current.dataset.tone = pill.kind === "open" ? "accent" : pill.kind === "vi" ? "warning" : pill.kind === "gap" ? "danger" : "neutral";
         setText(sessionPillRef.current, pill.label);
       }
       const ratio = clamp((cursorSec - startSec) / spanSec, 0, 1);
@@ -379,6 +380,7 @@ export function TickReplayDock({
       if (sessionPillRef.current) {
         const pill = sessionPillFor(false, false, control.activeSecond);
         sessionPillRef.current.dataset.kind = pill.kind;
+        sessionPillRef.current.dataset.tone = pill.kind === "open" ? "accent" : pill.kind === "vi" ? "warning" : pill.kind === "gap" ? "danger" : "neutral";
         setText(sessionPillRef.current, pill.label);
       }
       const ratio = clamp((control.activeSecond - startSec) / spanSec, 0, 1);
@@ -488,11 +490,11 @@ export function TickReplayDock({
           <span ref={clockRef} className="trd-clock" data-testid="tick-replay-clock">
             {formatReplayClock(control.activeSecond, true)}
           </span>
-          <span ref={sessionPillRef} className="trd-pill" data-testid="tick-replay-session" data-kind="open">
+          <span ref={sessionPillRef} className="ui-badge trd-pill" data-testid="tick-replay-session" data-kind="open" data-tone="accent">
             정규장
           </span>
           {isArchive && (
-            <span className="trd-badge-archive" data-testid="tick-replay-archive-badge" title={REPLAY_ARCHIVE_TITLE}>
+            <span className="ui-badge trd-badge-archive" data-tone="warning" data-testid="tick-replay-archive-badge" title={REPLAY_ARCHIVE_TITLE}>
               KRX 단독
             </span>
           )}
