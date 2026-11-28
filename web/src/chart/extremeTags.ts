@@ -92,6 +92,22 @@ function candidateOffsets(side: ExtremeSide, width: number, height: number): rea
   ];
 }
 
+function escapeCandidates(
+  tag: Pick<ExtremeTag, "x" | "y">,
+  width: number,
+  height: number,
+  avoid: ExtremeBox | null,
+): readonly (readonly [number, number])[] {
+  if (avoid === null) return [];
+  return [
+    [avoid.right + 8, tag.y - height / 2],
+    [tag.x + 12, avoid.bottom + 6],
+    [tag.x - width / 2, avoid.bottom + 6],
+    [avoid.left, avoid.bottom + 6],
+    [avoid.right + 8, avoid.bottom + 6],
+  ];
+}
+
 export function placeExtremeLabel(
   side: ExtremeSide,
   tag: Pick<ExtremeTag, "x" | "y">,
@@ -104,13 +120,16 @@ export function placeExtremeLabel(
   const maxLeft = Math.max(PANE_EDGE_PX, surface.paneWidth - PANE_EDGE_PX - width);
   const maxTop = Math.max(PANE_EDGE_PX, surface.paneHeight - PANE_EDGE_PX - height);
   const obstacles = surface.obstacles ?? [];
-  const offsets = candidateOffsets(side, width, height);
+  const positions: (readonly [number, number])[] = [
+    ...candidateOffsets(side, width, height).map(([dx, dy]) => [tag.x + dx, tag.y + dy] as const),
+    ...escapeCandidates(tag, width, height, surface.avoid),
+  ];
 
   let best: { left: number; top: number; overlap: number; score: number } | null = null;
-  for (let index = 0; index < offsets.length; index++) {
-    const [dx, dy] = offsets[index]!;
-    const absLeft = clamp(tag.x + dx, PANE_EDGE_PX, maxLeft);
-    const absTop = clamp(tag.y + dy, PANE_EDGE_PX, maxTop);
+  for (let index = 0; index < positions.length; index++) {
+    const [rawLeft, rawTop] = positions[index]!;
+    const absLeft = clamp(rawLeft, PANE_EDGE_PX, maxLeft);
+    const absTop = clamp(rawTop, PANE_EDGE_PX, maxTop);
     const box: ExtremeBox = { left: absLeft, top: absTop, right: absLeft + width, bottom: absTop + height };
 
     let obstacleOverlap = 0;

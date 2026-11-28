@@ -62,7 +62,6 @@ import { chartIndicators, chartPanels } from "./indicators/shown";
 import { isTailChange } from "./indicators/sync";
 import type { QuoteKey, QuoteRange } from "./quotes/feed";
 import { Legend, type LegendBar, legendParts } from "./legend";
-import { priceTopMargin } from "./legendProjection";
 import { addMainSeries, applyMainColors, type MainSeries, priceFormat, setMainData, updateMainBar } from "./series";
 import { type ChartSettings, type Panel, type PriceScale, shownScale } from "./settings";
 import { composeSnapshot, snapshotFileName } from "./snapshot";
@@ -75,7 +74,7 @@ import { InitialRange, RIGHT_OFFSET } from "./initialRange";
 /** 왼쪽 끝이 이 봉 수 안으로 들어오면 과거 페이지를 받는다(frontend.md §5.7). */
 const LOAD_OLDER_WITHIN = 50;
 const MAX_JUMP_PRESERVE_PAGES = 12;
-const DEFAULT_PRICE_TOP_MARGIN = 0.14;
+const PRICE_TOP_MARGIN = 0.08;
 const PRICE_BOTTOM_MARGIN = 0.08;
 const STATUS_INTERVAL_MS = 250;
 
@@ -232,7 +231,6 @@ export class ChartController {
   private pendingBase: "full" | number | null = "full";
   private readonly pendingLegendSources = new Set<"indicators" | "compare">(["indicators", "compare"]);
   private legendLeftT: UnixSeconds | null = null;
-  private priceTopMargin = DEFAULT_PRICE_TOP_MARGIN;
   private ready: ReadyStatus | null = null;
   private settingData = false;
   private readonly initialRange: InitialRange;
@@ -301,7 +299,6 @@ export class ChartController {
         axisWidth: this.chart.priceScale("right").width() + this.leftAxisWidth(),
       }),
       applyTier: (tier) => this.indicatorLegend.setTier(tier),
-      reserveTop: (legendBottom, paneHeight) => this.reservePriceTop(legendBottom, paneHeight),
     });
     this.extremeTags = new ExtremeTags(el);
     this.badge = new JumpBadge(deps.badgeHost ?? el, () => this.feed.endMode());
@@ -956,13 +953,6 @@ export class ChartController {
     return this.narrow ? AXIS_WIDTH : this.axisStep;
   }
 
-  private reservePriceTop(legendBottom: number, paneHeight: number): void {
-    const margin = priceTopMargin(legendBottom, paneHeight);
-    if (Math.abs(margin - this.priceTopMargin) * paneHeight < 0.5) return;
-    this.priceTopMargin = margin;
-    this.chart.priceScale("right").applyOptions({ scaleMargins: { top: margin, bottom: PRICE_BOTTOM_MARGIN } });
-  }
-
   private leftAxisWidth(): number {
     if (!this.leftAxisVisible) return 0;
     try {
@@ -1028,7 +1018,7 @@ export class ChartController {
       },
       crosshair: { mode: CrosshairMode.Normal, vertLine: crossLine, horzLine: crossLine },
       leftPriceScale: { visible: this.leftAxisVisible, minimumWidth: this.axisWidth(), alignLabels: true, entireTextOnly: true, borderColor: t.line },
-      rightPriceScale: { minimumWidth: this.axisWidth(), alignLabels: true, entireTextOnly: true, borderColor: t.line, scaleMargins: { top: this.priceTopMargin, bottom: PRICE_BOTTOM_MARGIN } },
+      rightPriceScale: { minimumWidth: this.axisWidth(), alignLabels: true, entireTextOnly: true, borderColor: t.line, scaleMargins: { top: PRICE_TOP_MARGIN, bottom: PRICE_BOTTOM_MARGIN } },
       timeScale: {
         borderColor: t.line,
         ...(includeRightOffset ? { rightOffset: this.rightOffset() } : {}),
