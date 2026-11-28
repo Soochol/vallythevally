@@ -2,14 +2,14 @@ import { useEffect, useId, useState } from "react";
 import type { MaMethod } from "../../api/generated/MaMethod";
 import { INDICATOR_COLORS, indicatorCssColor, isFlow, KINDS, type IndicatorColor, type IndicatorToken } from "../../chart/indicators/kinds";
 import { loadValidator } from "../../chart/indicators/validate";
-import { BAR_OPACITY_MAX, BAR_OPACITY_MIN, DEFAULT_ICHIMOKU_STYLE, ICHIMOKU_CLOUD_OPACITY_MAX, ICHIMOKU_CLOUD_OPACITY_MIN, type IchimokuStyle, type LineWidth } from "../../chart/settings";
+import { BAR_OPACITY_MAX, BAR_OPACITY_MIN, DEFAULT_ICHIMOKU_STYLE, DEFAULT_VOLUME_OVERLAY_HEIGHT, ICHIMOKU_CLOUD_OPACITY_MAX, ICHIMOKU_CLOUD_OPACITY_MIN, VOLUME_OVERLAY_HEIGHT_MAX, VOLUME_OVERLAY_HEIGHT_MIN, VOLUME_OVERLAY_HEIGHT_STEP, type IchimokuStyle, type LineWidth } from "../../chart/settings";
 import { isHexColor, type HexColor } from "../../lib/colors";
 import { Errors, Row } from "../dialog/DialogParts";
 import { Segmented } from "../ui/Segmented";
 import { Switch } from "../ui/Switch";
 import { ColorTable, type ThemeSwatch } from "../color/ColorTable";
 import { useColorMore } from "../color/colorMore";
-import { canOverlayPrice, hasBarOpacity, hasColor, indicatorPeriodNotice, placeErrors, type Draft, type FieldError, type Validate } from "./indicatorForm";
+import { canOverlayPrice, hasBarOpacity, hasColor, hasOverlayHeight, indicatorPeriodNotice, placeErrors, type Draft, type FieldError, type Validate } from "./indicatorForm";
 
 const METHODS = [
   ["sma", "단순"],
@@ -224,6 +224,27 @@ export function IndicatorSettingsForm({ draft, color, errors, onChange, lineSamp
             <output htmlFor={`${ids}-opacity`} className="w-10 flex-none text-right text-s tabular-nums text-text-2">{percent(draft.barOpacity)}%</output>
           </span>
         </Row>}
+        {hasOverlayHeight(draft) && (() => {
+          const heightPct = percent(draft.overlayHeight ?? DEFAULT_VOLUME_OVERLAY_HEIGHT);
+          return (
+            <Row label="겹치기 높이" labelFor={`${ids}-overlay-height`}>
+              <span className="flex min-h-[var(--size-30)] min-w-0 items-center gap-2">
+                <input
+                  id={`${ids}-overlay-height`}
+                  type="range"
+                  min={Math.round(VOLUME_OVERLAY_HEIGHT_MIN * 100)}
+                  max={Math.round(VOLUME_OVERLAY_HEIGHT_MAX * 100)}
+                  step={Math.round(VOLUME_OVERLAY_HEIGHT_STEP * 100)}
+                  value={heightPct}
+                  aria-valuetext={`${heightPct}%`}
+                  className="min-w-0 flex-1 accent-[var(--accent)]"
+                  onChange={(e) => onChange({ ...draft, overlayHeight: Number(e.target.value) / 100 })}
+                />
+                <output htmlFor={`${ids}-overlay-height`} className="w-10 flex-none text-right text-s tabular-nums text-text-2">{heightPct}%</output>
+              </span>
+            </Row>
+          );
+        })()}
         {kind === "ichimoku" && (() => {
           const ichi = draft.ichimoku ?? DEFAULT_ICHIMOKU_STYLE;
           const minimal = ichi.showCloud && !ichi.showConversion && !ichi.showBase && !ichi.showLagging;

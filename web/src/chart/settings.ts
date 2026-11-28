@@ -40,7 +40,7 @@ export interface IndicatorConfig {
   spec: IndicatorSpec;
   panel: "price" | Panel["id"];
   visible: boolean;
-  style: { colors: IndicatorColor[]; width: LineWidth; barOpacity?: number; ichimoku?: IchimokuStyle };
+  style: { colors: IndicatorColor[]; width: LineWidth; barOpacity?: number; overlayHeight?: number; ichimoku?: IchimokuStyle };
   axis?: IndicatorAxis;
 }
 
@@ -48,6 +48,10 @@ export const DEFAULT_BAR_OPACITY = 0.38;
 export const DEFAULT_FLOW_BAR_OPACITY = 0.72;
 export const BAR_OPACITY_MIN = 0.1;
 export const BAR_OPACITY_MAX = 1;
+export const DEFAULT_VOLUME_OVERLAY_HEIGHT = 0.2;
+export const VOLUME_OVERLAY_HEIGHT_MIN = 0.1;
+export const VOLUME_OVERLAY_HEIGHT_MAX = 0.5;
+export const VOLUME_OVERLAY_HEIGHT_STEP = 0.05;
 
 export const defaultBarOpacity = (kind?: IndicatorKind): number =>
   kind === "foreignFlow" || kind === "institutionFlow" || kind === "programFlow"
@@ -56,6 +60,12 @@ export const defaultBarOpacity = (kind?: IndicatorKind): number =>
 
 export const barOpacityOf = (style: IndicatorConfig["style"], kind?: IndicatorKind): number =>
   style.barOpacity ?? defaultBarOpacity(kind);
+export const overlayHeightOf = (style: IndicatorConfig["style"]): number =>
+  style.overlayHeight ?? DEFAULT_VOLUME_OVERLAY_HEIGHT;
+export const volumeOverlayMargins = (style: IndicatorConfig["style"]): { top: number; bottom: number } => ({
+  top: Math.round((1 - overlayHeightOf(style)) * 100) / 100,
+  bottom: 0,
+});
 export const ichimokuStyleOf = (style: IndicatorConfig["style"]): IchimokuStyle => style.ichimoku ?? DEFAULT_ICHIMOKU_STYLE;
 export function sameIchimokuStyle(a: IchimokuStyle, b: IchimokuStyle): boolean {
   return a === b || (
@@ -69,6 +79,8 @@ export function sameIchimokuStyle(a: IchimokuStyle, b: IchimokuStyle): boolean {
   );
 }
 const isBarOpacity = (x: unknown): x is number => isNum(x) && x >= BAR_OPACITY_MIN && x <= BAR_OPACITY_MAX;
+const isVolumeOverlayHeight = (x: unknown): x is number =>
+  isNum(x) && x >= VOLUME_OVERLAY_HEIGHT_MIN && x <= VOLUME_OVERLAY_HEIGHT_MAX;
 const isIchimokuCloudOpacity = (x: unknown): x is number => isNum(x) && x >= ICHIMOKU_CLOUD_OPACITY_MIN && x <= ICHIMOKU_CLOUD_OPACITY_MAX;
 
 function readIchimokuStyle(raw: unknown): IchimokuStyle | null {
@@ -257,6 +269,8 @@ function readIndicator(raw: unknown): IndicatorConfig | null {
   if (!Array.isArray(colors) || !colors.every(isIndicatorColor)) return null;
   const barOpacity = style.barOpacity;
   if (barOpacity !== undefined && !isBarOpacity(barOpacity)) return null;
+  const overlayHeight = style.overlayHeight;
+  if (overlayHeight !== undefined && !isVolumeOverlayHeight(overlayHeight)) return null;
   const ichimoku = style.ichimoku === undefined ? undefined : readIchimokuStyle(style.ichimoku);
   if (style.ichimoku !== undefined && ichimoku === null) return null;
   const axis = raw.axis;
@@ -270,6 +284,7 @@ function readIndicator(raw: unknown): IndicatorConfig | null {
       colors,
       width: style.width,
       ...(barOpacity === undefined ? {} : { barOpacity }),
+      ...(overlayHeight === undefined ? {} : { overlayHeight }),
       ...(ichimoku === undefined || ichimoku === null ? {} : { ichimoku }),
     },
     ...(axis === undefined || axis === "auto" ? {} : { axis }),

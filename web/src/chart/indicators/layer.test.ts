@@ -531,6 +531,35 @@ test("가격 패널에 겹친 거래량은 0번 pane의 자기 축 아래 20%에
   expect(f.layer.rows(at(1))[0]).toMatchObject({ id: "volume", panel: null, values: [{ text: "500" }, { text: "250" }] });
 });
 
+test("가격 패널에 겹친 거래량은 overlayHeight 초기값과 변경값을 시리즈 재생성 없이 축 여백에 바로 반영한다", () => {
+  const plain: IndicatorConfig = { ...VOLUME, panel: "price", style: { ...VOLUME.style, overlayHeight: 0.35 } };
+  const plainFix = fixture("1m", [plain], []);
+  plainFix.layer.reset(history([bar(0), bar(1)]));
+  const plainSeries = plainFix.active[0]!;
+  const plainSeriesCount = plainFix.series.length;
+  expect(plainSeries.scaleOptions.at(-1)).toEqual({ mode: 0, scaleMargins: { top: 0.65, bottom: 0 } });
+
+  plainFix.layer.setConfigs([{ ...plain, style: { ...plain.style, overlayHeight: 0.45 } }], []);
+  expect(plainFix.series).toHaveLength(plainSeriesCount);
+  expect(plainFix.active[0]).toBe(plainSeries);
+  expect(plainSeries.scaleOptions.at(-1)).toEqual({ mode: 0, scaleMargins: { top: 0.55, bottom: 0 } });
+
+  const withMa: IndicatorConfig = { ...VOLUME, spec: { kind: "volume", maPeriod: 20 }, panel: "price", style: { ...VOLUME.style, overlayHeight: 0.3 } };
+  const maFix = fixture("1m", [withMa], []);
+  maFix.layer.reset(history([bar(0), bar(1)]));
+  maFix.reply(workerVolume(1, 500));
+  const [bars, ma] = maFix.active;
+  const maSeriesCount = maFix.series.length;
+  expect(bars!.scaleOptions.at(-1)).toEqual({ mode: 0, scaleMargins: { top: 0.7, bottom: 0 } });
+  expect(ma!.scaleOptions.at(-1)).toEqual({ mode: 0, scaleMargins: { top: 0.7, bottom: 0 } });
+
+  maFix.layer.setConfigs([{ ...withMa, style: { ...withMa.style, overlayHeight: 0.15 } }], []);
+  expect(maFix.series).toHaveLength(maSeriesCount);
+  expect(maFix.active).toEqual([bars, ma]);
+  expect(bars!.scaleOptions.at(-1)).toEqual({ mode: 0, scaleMargins: { top: 0.85, bottom: 0 } });
+  expect(ma!.scaleOptions.at(-1)).toEqual({ mode: 0, scaleMargins: { top: 0.85, bottom: 0 } });
+});
+
 test("거래량 막대의 알파는 barOpacity이고 별도 패널과 겹침, 테마 변경에 함께 따른다", () => {
   const f = fixture("1m", [VOLUME], VOLUME_PANELS);
   const bars = [bar(0, 80), bar(1, 100)];

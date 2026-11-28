@@ -10,6 +10,7 @@ import {
   formFromSpec,
   hasBarOpacity,
   hasColor,
+  hasOverlayHeight,
   indicatorPeriodNotice,
   nextColor,
   panelLabel,
@@ -138,15 +139,21 @@ test("편집은 그 지표의 설정과 모양으로, 추가는 기본값과 자
     visible: true,
     style: { colors: ["ind-2", "ind-4"], width: 2 },
   };
-  expect(startDraft(editing, "ma")).toEqual({ form: { kind: "volume", text: { maPeriod: "60" }, enabled: { maPeriod: true } }, color: "ind-4", width: 2, placement: "panel", barOpacity: 0.38 });
-  expect(startDraft({ ...editing, panel: "price", style: { ...editing.style, barOpacity: 0.8 } }, "volume")).toMatchObject({ placement: "price", barOpacity: 0.8 });
+  expect(startDraft(editing, "ma")).toEqual({ form: { kind: "volume", text: { maPeriod: "60" }, enabled: { maPeriod: true } }, color: "ind-4", width: 2, placement: "panel", barOpacity: 0.38, overlayHeight: 0.2 });
+  expect(startDraft({ ...editing, panel: "price", style: { ...editing.style, barOpacity: 0.8, overlayHeight: 0.35 } }, "volume")).toMatchObject({ placement: "price", barOpacity: 0.8, overlayHeight: 0.35 });
   expect(startDraft(null, "macd")).toEqual({ form: formFromSpec(KINDS.macd.defaults), color: "auto", width: 1, placement: "panel", barOpacity: 0.38 });
   expect(startDraft(null, "ma")).toMatchObject({ placement: "price" });
 });
 
-test("막대 불투명도는 거래량과 수급 막대 스타일에만 담고, 겹치기는 거래량만 고를 수 있다", () => {
+test("막대 불투명도는 거래량과 수급 막대 스타일에만 담고, 겹치기와 겹치기 높이는 거래량만 고를 수 있다", () => {
   const volume = { ...startDraft(null, "volume"), barOpacity: 0.55 };
+  expect(hasOverlayHeight(volume)).toBe(false);
   expect(draftStyle(volume, ["ind-1"])).toEqual({ colors: ["ind-1"], width: 1, barOpacity: 0.55 });
+  const overlaidVolume = { ...volume, placement: "price" as const, overlayHeight: 0.35 };
+  expect(hasOverlayHeight(overlaidVolume)).toBe(true);
+  expect(draftStyle(overlaidVolume, ["ind-1"])).toEqual({ colors: ["ind-1"], width: 1, barOpacity: 0.55, overlayHeight: 0.35 });
+  expect(hasOverlayHeight(startDraft(null, "ma"))).toBe(false);
+  expect(draftStyle({ ...startDraft(null, "ma"), overlayHeight: 0.4 }, ["ind-1"])).toEqual({ colors: ["ind-1"], width: 1 });
   expect(draftStyle({ ...startDraft(null, "macd"), barOpacity: 0.55 }, ["ind-1"])).toEqual({ colors: ["ind-1"], width: 1 });
   const foreignDraft = startDraft(null, "foreignFlow");
   expect(foreignDraft.barOpacity).toBe(0.72);

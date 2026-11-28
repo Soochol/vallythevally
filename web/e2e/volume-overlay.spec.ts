@@ -16,6 +16,7 @@ const paneCount = (page: Page) => page.evaluate(() => window.chartProbe.chart.pa
 const popover = (page: Page) => page.getByRole("dialog", { name: "거래량 설정", exact: true });
 const overlaySwitch = (page: Page) => popover(page).getByRole("switch", { name: "가격 패널에 겹치기", exact: true });
 const opacitySlider = (page: Page) => popover(page).getByRole("slider", { name: "막대 불투명도", exact: true });
+const overlayHeightSlider = (page: Page) => popover(page).getByRole("slider", { name: "겹치기 높이", exact: true });
 
 function volumeBars(page: Page) {
   return page.evaluate(async () => {
@@ -30,7 +31,8 @@ function volumeBars(page: Page) {
     const to = Math.min(data.length - 1, Math.floor(range?.to ?? data.length - 1));
     const max = Math.max(...data.slice(from, to + 1).map((d) => d.value ?? 0));
     const alphas = [...new Set(data.map((d) => Number(/,\s*([\d.]+)\)$/.exec(d.color ?? "")?.[1])))];
-    return { pane: found.index, height: panes[found.index]!.getHeight(), top: found.series.priceToCoordinate(max), bottom: found.series.priceToCoordinate(0), alphas, count: data.length };
+    const scaleMargins = found.series.priceScale().options().scaleMargins;
+    return { pane: found.index, height: panes[found.index]!.getHeight(), top: found.series.priceToCoordinate(max), bottom: found.series.priceToCoordinate(0), alphas, count: data.length, scaleMargins };
   });
 }
 
@@ -180,11 +182,65 @@ test("하나 더로 넣은 거래량은 말풍선에서 겹치기를 켜면 가�
   expect(saved(scenario).panels).toEqual([{ id: "p-volume", stretch: 0.25 }]);
 });
 
-test("1024×768 창에서 범례 팝오버의 두 조작이 창 안에 있다", async ({ page, scenario }) => {
+test("겹치기 높이는 겹칠 때만 막대 불투명도 아래에 보이고 축 여백·높이·저장·새로고침·처음 값으로를 따른다", async ({ page, scenario }) => {
+  await open(page, scenario);
+  await openPopover(page);
+  await expect(overlayHeightSlider(page)).toHaveCount(0);
+
+  await overlaySwitch(page).click();
+  await expect(overlayHeightSlider(page)).toBeVisible();
+  await expect(overlayHeightSlider(page)).toHaveValue("20");
+  await expect(popover(page).getByText("20%", { exact: true })).toBeVisible();
+  const [opacityBox, heightBox] = await Promise.all([opacitySlider(page).boundingBox(), overlayHeightSlider(page).boundingBox()]);
+  expect(opacityBox!.y).toBeLessThan(heightBox!.y);
+
+  const initialBars = await volumeBars(page);
+  if (!initialBars || initialBars.top === null) throw new Error("겹친 거래량 막대가 없습니다");
+  expect(initialBars.scaleMargins).toEqual({ top: 0.8, bottom: 0 });
+
+  await overlayHeightSlider(page).focus();
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowRight");
+  await expect(overlayHeightSlider(page)).toHaveValue("45");
+  await expect(popover(page).getByText("45%", { exact: true })).toBeVisible();
+
+  await expect.poll(() => volumeBars(page).then((bars) => bars?.scaleMargins)).toEqual({ top: 0.55, bottom: 0 });
+  const tallerBars = await volumeBars(page);
+  if (!tallerBars || tallerBars.top === null) throw new Error("높이를 바꾼 거래량 막대가 없습니다");
+  expect(tallerBars.top).toBeLessThan(initialBars.top - initialBars.height * 0.15);
+  expect(tallerBars.top).toBeGreaterThanOrEqual(tallerBars.height * 0.5);
+  expect(tallerBars.top).toBeLessThanOrEqual(tallerBars.height * 0.65);
+  await pollSaved(() => savedVolume(scenario)?.style.overlayHeight).toBe(0.45);
+
+  await page.reload();
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect.poll(() => volumeBars(page).then((bars) => bars?.scaleMargins)).toEqual({ top: 0.55, bottom: 0 });
+  const reloadedBars = await volumeBars(page);
+  if (!reloadedBars || reloadedBars.top === null) throw new Error("새로고침 뒤 거래량 막대가 없습니다");
+  expect(reloadedBars.top).toBeCloseTo(tallerBars.top, 0);
+
+  await openPopover(page);
+  await expect(overlayHeightSlider(page)).toHaveValue("45");
+  await expect(popover(page).getByText("45%", { exact: true })).toBeVisible();
+
+  await overlayHeightSlider(page).focus();
+  for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowLeft");
+  await expect(overlayHeightSlider(page)).toHaveValue("30");
+  await expect.poll(() => volumeBars(page).then((bars) => bars?.scaleMargins)).toEqual({ top: 0.7, bottom: 0 });
+  await pollSaved(() => savedVolume(scenario)?.style.overlayHeight).toBe(0.3);
+
+  await popover(page).getByRole("button", { name: "처음 값으로", exact: true }).click();
+  await expect(overlayHeightSlider(page)).toHaveValue("45");
+  await expect.poll(() => volumeBars(page).then((bars) => bars?.scaleMargins)).toEqual({ top: 0.55, bottom: 0 });
+  await pollSaved(() => savedVolume(scenario)?.style.overlayHeight).toBe(0.45);
+});
+
+test("1024×768 창에서 범례 팝오버의 거래량 조작이 창 안에 있다", async ({ page, scenario }) => {
   await page.setViewportSize({ width: 1024, height: 768 });
   await open(page, scenario);
   await openPopover(page);
-  for (const control of [overlaySwitch(page), opacitySlider(page)]) {
+  await overlaySwitch(page).click();
+  await expect(overlayHeightSlider(page)).toBeVisible();
+  for (const control of [overlaySwitch(page), opacitySlider(page), overlayHeightSlider(page)]) {
     const box = await control.boundingBox();
     if (!box) throw new Error("조작이 보이지 않습니다");
     expect(box.x).toBeGreaterThanOrEqual(0);

@@ -24,7 +24,7 @@ import { formatPrice, formatVolume } from "../../lib/format";
 import { displayBars, type History } from "../barFeed";
 import { TrackedValues } from "../legendShapes";
 import type { QuoteView } from "../quotes/feed";
-import { barOpacityOf, ichimokuStyleOf, type IndicatorConfig, type Panel } from "../settings";
+import { barOpacityOf, ichimokuStyleOf, overlayHeightOf, volumeOverlayMargins, type IndicatorConfig, type Panel } from "../settings";
 import { indicatorColorValue, type ThemeTokens } from "../theme";
 import { toChartTime } from "../time";
 import type { IndicatorPort, OpenPort } from "./client";
@@ -150,7 +150,6 @@ const transferOf = (c: Columns) => [c.t.buffer, c.o.buffer, c.h.buffer, c.l.buff
 
 const isVolumeOverPrice = (config: IndicatorConfig) => config.panel === "price" && config.spec.kind === "volume";
 const isOverlay = (config: IndicatorConfig, id: LineId) => config.panel === "price" && !isBarLine(id) && !isVolumeOverPrice(config);
-const VOLUME_OVER_PRICE_MARGINS = { top: 0.8, bottom: 0 };
 const EXCLUDE_AUTOSCALE = () => null;
 type OrderedSeries = Pick<ISeriesApi<SeriesType, Time>, "seriesOrder" | "setSeriesOrder">;
 
@@ -475,6 +474,9 @@ export class IndicatorLayer {
       if (prev.style !== config.style || prev.visible !== config.visible) this.styleLines(s);
       else if (prevLeaderById.get(config.id) !== this.isAxisLeader(config)) leaderChanged.push(s);
       if (barOpacityOf(prev.style, prev.spec.kind) !== barOpacityOf(config.style, config.spec.kind)) this.redrawBars(s);
+      if (isVolumeOverPrice(prev) && isVolumeOverPrice(config) && overlayHeightOf(prev.style) !== overlayHeightOf(config.style)) {
+        this.applyVolumeOverlayMargins(s);
+      }
     }
     if (this.canPatchSeries(prevConfigs, prevPanels, prevPaneById, prevSlotById, prevVolMergedById, survivingIds)) {
       for (const s of leaderChanged) this.styleLines(s);
@@ -1227,7 +1229,7 @@ export class IndicatorLayer {
           : { top: 0.14, bottom: 0.08 };
         series.priceScale().applyOptions({ mode: PriceScaleMode.Normal, scaleMargins });
       }
-      if (isVolumeOverPrice(config)) series.priceScale().applyOptions({ mode: PriceScaleMode.Normal, scaleMargins: VOLUME_OVER_PRICE_MARGINS });
+      if (isVolumeOverPrice(config)) series.priceScale().applyOptions({ mode: PriceScaleMode.Normal, scaleMargins: volumeOverlayMargins(config.style) });
       if ((isVolumeOverPrice(config) || mergedVolume) && id === "volume") series.setSeriesOrder(0);
       const guides = i === 0 ? (GUIDES[config.spec.kind] ?? []).map((price) => series.createPriceLine(this.guide(price))) : [];
       const same = kept[i]?.id === id ? kept[i] : undefined;
@@ -1701,6 +1703,13 @@ export class IndicatorLayer {
   private overlayPoint(pt: Point): OverlayPoint {
     const main = this.display[firstAtOrAfter(this.display, pt.t)];
     return { time: toChartTime(pt.t), value: pt.v, base: main?.t === pt.t ? main.c : pt.v };
+  }
+
+  private applyVolumeOverlayMargins(s: Shown): void {
+    const scaleMargins = volumeOverlayMargins(s.config.style);
+    for (const line of s.lines) {
+      line.series.priceScale().applyOptions({ mode: PriceScaleMode.Normal, scaleMargins });
+    }
   }
 
   private redrawBars(s: Shown): void {
