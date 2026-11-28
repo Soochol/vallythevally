@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from "vitest";
-import { DEFAULT_CHART_SETTINGS } from "../chart/settings";
+import { DEFAULT_CHART_SETTINGS, extractPeriodSettings } from "../chart/settings";
 import { detachWindow, moveFloat } from "../layout/dock/floats";
 import { useUiStore } from "./ui";
 import { orderEntryKey, type OrderEntry } from "../features/order/orderEntries";
@@ -1170,4 +1170,122 @@ test("캔들을 지표 위에·가격만 축에 맞춤 설정은 값이 바뀔 �
   expect(chartWindow(state().layout, id).chartSettings.candlesOnTop).toBe(false);
   expect(chartWindow(state().layout, id).chartSettings.scalePriceOnly).toBe(false);
   expect(state().revision).toBe(startRevision + 4);
+});
+
+test("주기 프로필 전환은 표시·축·시간·지표를 프로필별로 독립 보관하고 비교 종목은 유지한다", () => {
+  useUiStore.getState().load(DEFAULT_UI_PREFS, {});
+  const id = firstChart().id;
+  state().setStyle(id, "line");
+  state().setVisibleBars(id, 240);
+  state().addCompare(id, "000660");
+  const maId = state().addIndicator(id, { kind: "ma", method: "sma", period: 20 }, { colors: ["ind-2"], width: 2 });
+  expect(maId).not.toBeNull();
+
+  state().setPeriod(id, "5m");
+  const onFiveMin = chartWindow(state().layout, id);
+  expect(onFiveMin.period).toBe("5m");
+  expect(onFiveMin.chartSettings.style).toBe("candle");
+  expect(onFiveMin.chartSettings.visibleBars).toBeNull();
+  expect(onFiveMin.chartSettings.indicators.some((i) => i.id === maId)).toBe(false);
+  expect(onFiveMin.chartSettings.compare).toEqual(["000660"]);
+
+  state().setShowDaySeparators(id, true);
+  state().setRegularHoursOnly(id, true);
+  const rsiId = state().addIndicator(id, { kind: "rsi", period: 14, signal: null }, { colors: ["ind-3"], width: 1 });
+
+  state().setPeriod(id, "15m");
+  const onFifteenMin = chartWindow(state().layout, id);
+  expect(onFifteenMin.period).toBe("15m");
+  expect(onFifteenMin.chartSettings.showDaySeparators).toBe(true);
+  expect(onFifteenMin.chartSettings.regularHoursOnly).toBe(true);
+  expect(onFifteenMin.chartSettings.indicators.some((i) => i.id === rsiId)).toBe(true);
+  expect(onFifteenMin.chartSettings.compare).toEqual(["000660"]);
+
+  state().setPeriod(id, "D");
+  const backDaily = chartWindow(state().layout, id);
+  expect(backDaily.chartSettings.style).toBe("line");
+  expect(backDaily.chartSettings.visibleBars).toBe(240);
+  expect(backDaily.chartSettings.showDaySeparators).toBe(false);
+  expect(backDaily.chartSettings.indicators.some((i) => i.id === maId)).toBe(true);
+  expect(backDaily.chartSettings.indicators.some((i) => i.id === rsiId)).toBe(false);
+  expect(backDaily.chartSettings.compare).toEqual(["000660"]);
+});
+
+test("차트 A와 차트 B는 같은 주기 프로필에서도 서로 다른 설정을 독립 보관한다", () => {
+  useUiStore.getState().load(DEFAULT_UI_PREFS, {});
+  const a = firstChart().id;
+  const b = state().addChart(a, room)!;
+  state().setStyle(a, "line");
+  state().setStyle(b, "bar");
+  expect(chartWindow(state().layout, a).chartSettings.style).toBe("line");
+  expect(chartWindow(state().layout, b).chartSettings.style).toBe("bar");
+  state().setPeriod(a, "W");
+  state().setPeriod(a, "D");
+  expect(chartWindow(state().layout, a).chartSettings.style).toBe("line");
+  expect(chartWindow(state().layout, b).chartSettings.style).toBe("bar");
+});
+
+test("같은 주기에 모두 적용은 연동 색과 무관하게 모든 차트와 기본 템플릿에 반영하고 되돌리기로 완전 복구한다", () => {
+  useUiStore.getState().load(DEFAULT_UI_PREFS, {});
+  const c1 = firstChart().id;
+  const c2 = state().addChart(c1, room, undefined, { link: "b" })!;
+  const c3 = state().addChart(c1, room, undefined, { link: null })!;
+
+  state().setPeriod(c1, "3m");
+  state().setPeriod(c2, "15m");
+  state().setPeriod(c3, "D");
+
+  state().addCompare(c1, "000660");
+  state().addCompare(c2, "035420");
+  state().addCompare(c3, "051910");
+
+  state().setStyle(c1, "line");
+  state().setShowDaySeparators(c1, true);
+  state().addIndicator(c1, { kind: "ma", method: "ema", period: 10 }, { colors: ["ind-2"], width: 2 });
+  state().setStyle(c2, "bar");
+
+  const result = state().applyPeriodSettingsToAll(c1)!;
+  expect(result.profile).toBe("minute");
+  expect(result.appliedCount).toBe(3);
+
+  const expectedMinute = extractPeriodSettings(chartWindow(state().layout, c1).chartSettings);
+  expect(extractPeriodSettings(chartWindow(state().layout, c2).chartSettings)).toEqual(expectedMinute);
+  expect(chartWindow(state().layout, c2).chartSettings.compare).toEqual(["035420"]);
+  expect(chartWindow(state().layout, c3).period).toBe("D");
+  expect(chartWindow(state().layout, c3).settingsByPeriod?.minute).toEqual(expectedMinute);
+  expect(useUiStore.getState().prefs.chartPeriodTemplates.minute).toEqual(expectedMinute);
+
+  const c4 = state().addChart(c3, room)!;
+  state().setPeriod(c4, "5m");
+  expect(extractPeriodSettings(chartWindow(state().layout, c4).chartSettings)).toEqual(expectedMinute);
+
+  state().setPeriod(c3, "10m");
+  expect(extractPeriodSettings(chartWindow(state().layout, c3).chartSettings)).toEqual(expectedMinute);
+
+  state().restorePeriodSettingsBatch(result.snapshot);
+  expect(chartWindow(state().layout, c2).chartSettings.style).toBe("bar");
+  expect(chartWindow(state().layout, c2).chartSettings.showDaySeparators).toBe(false);
+  expect(chartWindow(state().layout, c2).chartSettings.compare).toEqual(["035420"]);
+  expect(chartWindow(state().layout, c3).chartSettings.style).toBe("candle");
+  expect(chartWindow(state().layout, c3).chartSettings.showDaySeparators).toBe(false);
+  expect(useUiStore.getState().prefs.chartPeriodTemplates.minute).toBeUndefined();
+});
+
+test("모두 적용으로 전역 템플릿과 같아진 칸이 다른 주기로 전환해도 이후 전역 템플릿 변경에 덮이지 않는다", () => {
+  useUiStore.getState().load(DEFAULT_UI_PREFS, {});
+  const c1 = firstChart().id;
+  const c2 = state().addChart(c1, room)!;
+  state().setPeriod(c2, "5m");
+  state().setStyle(c1, "line");
+  state().applyPeriodSettingsToAll(c1);
+
+  state().setPeriod(c1, "5m");
+  expect(chartWindow(state().layout, c1).settingsByPeriod?.D?.style).toBe("line");
+  expect(chartWindow(state().layout, c2).settingsByPeriod?.D?.style).toBe("line");
+
+  useUiStore.getState().setChartPeriodTemplate("D", extractPeriodSettings({ ...DEFAULT_CHART_SETTINGS, style: "area" }));
+  state().setPeriod(c1, "D");
+  state().setPeriod(c2, "D");
+  expect(chartWindow(state().layout, c1).chartSettings.style).toBe("line");
+  expect(chartWindow(state().layout, c2).chartSettings.style).toBe("line");
 });

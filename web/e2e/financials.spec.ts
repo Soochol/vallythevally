@@ -4,7 +4,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { FinancialsPage } from "../src/api/generated/FinancialsPage";
 import type { Layout } from "../src/api/generated/Layout";
 import type { Scenario } from "./fixtures/scenario";
-import { parseChartSettings, type ChartSettings } from "../src/chart/settings";
+import { extractPeriodSettings, parseChartSettings, type ChartSettings, type PeriodProfile, serializeChartSettingsBundle } from "../src/chart/settings";
 import { installFrameProbe } from "./frame-probe";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, firstChart, withFirstChart, pickDesktopVenue, pollSaved } from "./harness";
 
@@ -14,13 +14,15 @@ const row = (page: Page, id: string) => page.locator(`[data-indicator-row="${id}
 const detailValue = (indicator: Locator, name: string) => indicator.locator("details dl > div").filter({ has: indicator.page().locator("dt").getByText(name, { exact: true }) }).locator("dd").first();
 const data = (financial: FinancialFixture, symbol = "005930", period: "Q" | "Y" = "Y"): FinancialsPage => financial.page(symbol, period);
 
-async function seed(scenario: Scenario, period: "Q" | "Y" = "Y") {
+async function seed(scenario: Scenario, period: "Q" | "Y" = "Y", alsoPeriods: readonly PeriodProfile[] = []) {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const chartSettings: ChartSettings = { v: 2, style: "candle", scale: "normal", visibleBars: null, showExtremes: false, showLegend: true, showOhlcChange: false, extremeBasis: "last", showDaySeparators: false, showHorzGrid: true, showVertGrid: true, regularHoursOnly: false, candlesOnTop: false, scalePriceOnly: false, compare: [], indicators: [
     { id: "ma", spec: { kind: "ma", method: "sma", period: 5 }, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } },
     ...METRICS.map((kind) => ({ id: kind, spec: { kind }, panel: kind, visible: true, style: { colors: ["ind-2"], width: 1 } } satisfies ChartSettings["indicators"][number])),
   ], panels: METRICS.map((id) => ({ id, stretch: 0.3 })) };
-  scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: withFirstChart(layout, { symbol: "005930", venue: "combined", period, chartSettings }) });
+  const byPeriod = Object.fromEntries(alsoPeriods.map((p) => [p, extractPeriodSettings(chartSettings)]));
+  const wireSettings = alsoPeriods.length > 0 ? serializeChartSettingsBundle(chartSettings, period, byPeriod) : chartSettings;
+  scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: withFirstChart(layout, { symbol: "005930", venue: "combined", period, chartSettings: wireSettings }) });
   return chartSettings;
 }
 
@@ -57,7 +59,16 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
     await expect(page.locator("[data-indicator-row]").filter({ hasText: "DPS" })).toContainText("연간 전용");
     await choosePeriod(page, phone, "일");
     await expect(page.locator("[data-indicator-row]")).toHaveCount(1);
+    await choosePeriod(page, phone, "분기");
+    await expect(page.locator("[data-indicator-row]")).toHaveCount(7);
     await choosePeriod(page, phone, "연");
+    await page.getByRole("button", { name: /^지표/ }).first().click();
+    const annualDialog = page.getByRole("dialog");
+    for (const label of LABELS) {
+      await annualDialog.getByRole("option", { name: `${label}`, exact: true }).click();
+    }
+    await page.keyboard.press("Escape");
+    await page.mouse.move(2, 2);
     await expect(page.locator("[data-indicator-row]")).toHaveCount(7);
     await expect.poll(() => page.evaluate(() => window.frameProbe.snapshot().filter((s) => s.type === "Histogram").flatMap((s) => s.data).some((p) => "value" in p && p.value < 0))).toBe(true);
     await expect.poll(() => page.evaluate(() => window.frameProbe.snapshot().filter((s) => s.type === "Histogram").flatMap((s) => s.data).some((p) => "value" in p && p.value === 0))).toBe(true);
@@ -107,7 +118,7 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
       if (revenue?.points[0]) revenue.points[0] = { ...revenue.points[0], status: "failed", value: null };
       financial.show("ready", { status: "partial_failure", series: partial });
     };
-    await seed(scenario);
+    await seed(scenario, "Y", ["Q", "D"]);
     await page.addInitScript(installFrameProbe);
     await page.goto("/");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -209,7 +220,7 @@ test.describe("재무지원 경계", () => {
 
   test("결산월·기준변경·기간겹침·분모 0은 원금액과 사유를 보이고 빈칸을 연결하지 않는다", async ({ page, scenario, financial }) => {
     financial.show("edge");
-    await seed(scenario, "Q");
+    await seed(scenario, "Q", ["Y"]);
     await page.addInitScript(installFrameProbe);
     await page.goto("/");
       await pollSaved(async () => (await data(financial, "005930", "Q")).status).toBe("ready");

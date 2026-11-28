@@ -168,7 +168,7 @@ test("가로·세로 격자선 스위치는 각각 독립적으로 차트 격자
   await pollSaved(() => saved(scenario).showVertGrid).toBe(false);
 });
 
-test("보이는 봉 수는 고른 대로 맞추고, 봉 주기를 바꿔도 유지하며, 새로고침 뒤 복원한다", async ({ page, scenario }) => {
+test("보이는 봉 수는 고른 대로 맞추고, 다른 주기 프로필과 독립 보관하며, 새로고침 뒤 복원한다", async ({ page, scenario }) => {
   await open(page);
   await expectShownBars(page, 130);
   const settings = await openSettings(page, "시간");
@@ -180,7 +180,7 @@ test("보이는 봉 수는 고른 대로 맞추고, 봉 주기를 바꿔도 유�
   await pollSaved(() => saved(scenario).visibleBars).toBe(240);
 
   await choosePeriod(page, "주");
-  await expectShownBars(page, 240);
+  await expectShownBars(page, 130);
   await choosePeriod(page, "일");
   await expectShownBars(page, 240);
 
@@ -499,7 +499,7 @@ async function expectLegendOff(page: Page) {
   expect(venue.right).toBeLessThanOrEqual(values.left);
 }
 
-test("범례 스위치를 끄면 통합 표시와 봉 값 줄만 한 줄로 남기고, 봉 주기를 바꾸거나 새로고침해도 꺼진 채다", async ({ page, scenario }) => {
+test("범례 스위치를 끄면 통합 표시와 봉 값 줄만 한 줄로 남기고, 다른 주기 프로필과 독립 보관하며 새로고침해도 꺼진 채다", async ({ page, scenario }) => {
   showFallbackBadge(scenario);
   openWith(scenario, { indicators: [...DEFAULT_CHART_SETTINGS.indicators, PRICE_MA], compare: ["000660"] });
   await open(page);
@@ -525,11 +525,15 @@ test("범례 스위치를 끄면 통합 표시와 봉 값 줄만 한 줄로 남�
   await selectMinute(page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "분봉", exact: true }), { label: "5분" });
   await expect(cell(page)).toHaveAttribute("aria-label", / 5분$/);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(rows.name).toBeVisible();
+  await expect(rows.compareRow).toBeVisible();
+
+  await choosePeriod(page, "일");
   await expectLegendOff(page);
-  await pollSaved(() => firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID)).period).toBe("5m");
+  await pollSaved(() => firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID)).period).toBe("D");
 
   await reload(page);
-  await expect(cell(page)).toHaveAttribute("aria-label", /: 삼성전자 통합 5분$/);
+  await expect(cell(page)).toHaveAttribute("aria-label", /: 삼성전자 통합 일$/);
   await expectLegendOff(page);
   expect(saved(scenario)).toMatchObject({ showLegend: false, showOhlcChange: true });
   expect(saved(scenario)).not.toHaveProperty("showOhlc");

@@ -1,5 +1,5 @@
 import { type KeyboardEvent, type ReactNode, useId, useState } from "react";
-import { CHART_STYLE_LABEL, type ChartSettings, type ChartStyle, clampVisibleBars, DEFAULT_CHART_SETTINGS, type ExtremeBasis, type PriceScale, shownScale, VISIBLE_BARS_MAX, VISIBLE_BARS_MIN } from "../../chart/settings";
+import { CHART_STYLE_LABEL, type ChartSettings, type ChartStyle, clampVisibleBars, DEFAULT_CHART_SETTINGS, type ExtremeBasis, PERIOD_PROFILE_LABEL, periodProfileOf, type PriceScale, shownScale, VISIBLE_BARS_MAX, VISIBLE_BARS_MIN } from "../../chart/settings";
 import { useSymbolInfo } from "../../api/queries";
 import { PERIOD_LABEL } from "../../lib/symbol";
 import { useCell, useLayoutStore } from "../../stores/layout";
@@ -8,6 +8,7 @@ import { CloseIcon } from "../icons";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { Switch } from "../ui/Switch";
 import type { WindowId } from "../../layout/kinds";
+import { applyPeriodSettingsToAllWithUndo } from "./applyAll";
 import { CHART_SETTINGS_SECTIONS, type ChartSettingsSectionId } from "./menus";
 
 const BAR_PRESETS = [null, 60, 120, 240, 480] as const;
@@ -58,6 +59,7 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
   const settings = cell.chartSettings;
   const name = useSymbolInfo(cell.symbol).data?.name ?? cell.symbol;
   const cellName = `${name} · ${PERIOD_LABEL[cell.period]}`;
+  const profileLabel = PERIOD_PROFILE_LABEL[periodProfileOf(cell.period)];
   const { setChartSettings, setVisibleBars, setShowExtremes, setShowLegend, setShowOhlcChange, setExtremeBasis, setShowDaySeparators, setShowHorzGrid, setShowVertGrid, setRegularHoursOnly, setCandlesOnTop, setScalePriceOnly, setStyle, setScale } = useLayoutStore.getState();
   const [activeSection, setActiveSection] = useState<ChartSettingsSectionId>("bars");
   const [draft, setDraft] = useState<string | null>(null);
@@ -202,8 +204,18 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
         </div>
       </section>
       <footer className="cs-foot-bar">
-        <button type="button" className="cs-reset-btn cs-reset-compact" disabled={!anyModified} onClick={resetDefaults}>기본값 복원</button>
-        <span className="cs-foot">이 칸에만 · 바로 반영</span>
+        <div className="cs-foot-actions">
+          <button type="button" className="cs-reset-btn cs-reset-compact" disabled={!anyModified} onClick={resetDefaults}>기본값 복원</button>
+          <button
+            type="button"
+            className="cs-apply-all-btn"
+            title={`현재 ${profileLabel} 표시·축·시간 설정과 지표를 모든 차트의 ${profileLabel}에 적용하고 기본값으로 저장`}
+            onClick={() => applyPeriodSettingsToAllWithUndo(cellId)}
+          >
+            {`${profileLabel}에 모두 적용`}
+          </button>
+        </div>
+        <span className="cs-foot">{`이 칸 ${profileLabel}에만 · 바로 반영`}</span>
       </footer>
     </div>
   );

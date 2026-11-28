@@ -5,7 +5,7 @@ import type { LayoutSummary } from "../api/generated/LayoutSummary";
 import type { Watchlist } from "../api/generated/Watchlist";
 import type { Watchlists } from "../api/generated/Watchlists";
 import { ApiRequestError } from "../api/http";
-import { parseChartSettings } from "../chart/settings";
+import { parseChartSettingsBundle } from "../chart/settings";
 import { MAX_WINDOWS, windowId, WINDOW_KINDS, type WindowKind } from "../layout/kinds";
 import { parsePlacement } from "../layout/placement";
 import { isBrokerCards, isBrokerView } from "../features/brokers/prefs";
@@ -195,5 +195,6 @@ function restoreWindow(raw: LayoutWindow): WindowState {
       break;
   }
   const { venue: _venue, ...chart } = raw;
-  return { ...chart, id: windowId(raw.id), chartSettings: parseChartSettings(raw.chartSettings) };
+  const { chartSettings, settingsByPeriod } = parseChartSettingsBundle(raw.chartSettings, raw.period);
+  return { ...chart, id: windowId(raw.id), chartSettings, ...(settingsByPeriod ? { settingsByPeriod } : {}) };
 }

@@ -1,8 +1,46 @@
 import type { FlowAggregation, FlowDisplayMode, FlowUnit, IndicatorKind, IndicatorSpec } from "./indicators/kinds";
+import type { Period } from "../api/generated/Period";
 import type { QuoteDepthSource } from "../api/generated/QuoteDepthSource";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import { isHexColor, type HexColor } from "../lib/colors";
 import { isIndicatorColor, type IndicatorColor, KINDS, type MicroLabelMode, type Placement, placementOf, placementsOf } from "./indicators/kinds";
+
+export const PERIOD_PROFILES = ["minute", "D", "W", "M", "Q", "Y"] as const;
+export type PeriodProfile = (typeof PERIOD_PROFILES)[number];
+
+export const PERIOD_PROFILE_LABEL: Record<PeriodProfile, string> = {
+  minute: "분봉",
+  D: "일봉",
+  W: "주봉",
+  M: "월봉",
+  Q: "분기봉",
+  Y: "연봉",
+};
+
+export const isPeriodProfile = (value: unknown): value is PeriodProfile => isOneOf(PERIOD_PROFILES, value);
+
+export function periodProfileOf(period: Period): PeriodProfile {
+  switch (period) {
+    case "1m":
+    case "3m":
+    case "5m":
+    case "10m":
+    case "15m":
+    case "30m":
+    case "60m":
+      return "minute";
+    case "D":
+    case "W":
+    case "M":
+    case "Q":
+    case "Y":
+      return period;
+    default: {
+      const _exhaustive: never = period;
+      return _exhaustive;
+    }
+  }
+}
 
 export type ChartStyle = "candle" | "bar" | "line" | "area";
 export type PriceScale = "normal" | "log" | "percent";
@@ -179,6 +217,57 @@ export const DEFAULT_CHART_SETTINGS: ChartSettings = {
   scalePriceOnly: false,
 };
 
+export type PeriodChartSettings = Omit<ChartSettings, "v" | "compare">;
+export type PeriodSettingsMap = Partial<Record<PeriodProfile, PeriodChartSettings>>;
+
+export function extractPeriodSettings(settings: ChartSettings): PeriodChartSettings {
+  const { v: _v, compare: _compare, ...periodSettings } = settings;
+  return periodSettings;
+}
+
+export const DEFAULT_PERIOD_CHART_SETTINGS: PeriodChartSettings = extractPeriodSettings(DEFAULT_CHART_SETTINGS);
+
+export function applyPeriodSettings(current: ChartSettings, periodSettings: PeriodChartSettings): ChartSettings {
+  const cloned = structuredClone(periodSettings);
+  return {
+    v: 2,
+    ...cloned,
+    compare: current.compare,
+  };
+}
+
+function sameJsonValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((item, index) => sameJsonValue(item, b[index]));
+  }
+  if (isRecord(a) && isRecord(b)) {
+    const aKeys = Object.keys(a).filter((key) => a[key] !== undefined);
+    const bKeys = Object.keys(b).filter((key) => b[key] !== undefined);
+    return aKeys.length === bKeys.length && aKeys.every((key) => Object.hasOwn(b, key) && sameJsonValue(a[key], b[key]));
+  }
+  return false;
+}
+
+export function samePeriodSettings(a: PeriodChartSettings, b: PeriodChartSettings): boolean {
+  if (a === b) return true;
+  return a.style === b.style
+    && a.scale === b.scale
+    && a.visibleBars === b.visibleBars
+    && a.showExtremes === b.showExtremes
+    && a.showLegend === b.showLegend
+    && a.showOhlcChange === b.showOhlcChange
+    && a.extremeBasis === b.extremeBasis
+    && a.showDaySeparators === b.showDaySeparators
+    && a.showHorzGrid === b.showHorzGrid
+    && a.showVertGrid === b.showVertGrid
+    && a.regularHoursOnly === b.regularHoursOnly
+    && a.candlesOnTop === b.candlesOnTop
+    && a.scalePriceOnly === b.scalePriceOnly
+    && sameJsonValue(a.panels, b.panels)
+    && sameJsonValue(a.indicators, b.indicators);
+}
+
 export const CHART_STYLE_LABEL: Record<ChartStyle, string> = {
   candle: "캔들",
   bar: "바",
@@ -208,17 +297,11 @@ const isTopLevels = (x: unknown): x is number | null => x === null || (typeof x 
 const isDepthOpacity = (x: unknown): x is number => isNum(x) && x >= 0.2 && x <= 1;
 const isHexOrNull = (x: unknown): x is HexColor | null => x === null || isHexColor(x);
 
-export function parseChartSettings(raw: unknown): ChartSettings {
-  const parsed = readChartSettings(raw);
-  if (parsed) return parsed;
-  console.warn("chartSettings 모양이 틀려 기본 설정으로 엽니다", raw);
-  return DEFAULT_CHART_SETTINGS;
-}
+type PeriodScalarSettings = Omit<PeriodChartSettings, "indicators" | "panels">;
 
-function readChartSettings(raw: unknown): ChartSettings | null {
-  if (!isRecord(raw)) return null;
+function readPeriodScalarSettings(raw: Record<string, unknown>): PeriodScalarSettings | null {
   const {
-    v, style, scale, indicators, compare, panels,
+    style, scale,
     visibleBars = DEFAULT_CHART_SETTINGS.visibleBars,
     showExtremes = DEFAULT_CHART_SETTINGS.showExtremes,
     showLegend = DEFAULT_CHART_SETTINGS.showLegend,
@@ -232,22 +315,131 @@ function readChartSettings(raw: unknown): ChartSettings | null {
     scalePriceOnly = DEFAULT_CHART_SETTINGS.scalePriceOnly,
   } = raw;
   if (!isOneOf(CHART_STYLES, style) || !isOneOf(PRICE_SCALES, scale)) return null;
-  if (!isCompareList(compare)) return null;
   if (!(visibleBars === null || isVisibleBars(visibleBars)) || typeof showExtremes !== "boolean") return null;
   if (typeof showLegend !== "boolean" || typeof showOhlcChange !== "boolean" || !isOneOf(EXTREME_BASES, extremeBasis)) return null;
   if (typeof showDaySeparators !== "boolean" || typeof showHorzGrid !== "boolean" || typeof showVertGrid !== "boolean" || typeof regularHoursOnly !== "boolean") return null;
   if (typeof candlesOnTop !== "boolean" || typeof scalePriceOnly !== "boolean") return null;
-  const display = { showExtremes, showLegend, showOhlcChange, extremeBasis, showDaySeparators, showHorzGrid, showVertGrid, regularHoursOnly, candlesOnTop, scalePriceOnly };
-  if (v === 1) return migrateV1({ style, scale, compare, visibleBars, ...display, indicators, panels });
-  if (v !== 2 || !Array.isArray(indicators) || !Array.isArray(panels)) return null;
+  return {
+    style,
+    scale,
+    visibleBars,
+    showExtremes,
+    showLegend,
+    showOhlcChange,
+    extremeBasis,
+    showDaySeparators,
+    showHorzGrid,
+    showVertGrid,
+    regularHoursOnly,
+    candlesOnTop,
+    scalePriceOnly,
+  };
+}
+
+function readIndicatorsAndPanels(raw: Record<string, unknown>): Pick<ChartSettings, "indicators" | "panels"> | null {
+  const { indicators, panels } = raw;
+  if (!Array.isArray(indicators) || !Array.isArray(panels)) return null;
   const readPanels = panels.map(readPanel);
   const readIndicators = indicators.map(readIndicator);
   if (readPanels.includes(null) || readIndicators.includes(null)) return null;
-  const settings: ChartSettings = { v: 2, style, scale, compare, panels: readPanels as Panel[], indicators: readIndicators as IndicatorConfig[], visibleBars, ...display };
-  return panelsMatch(settings) ? settings : null;
+  const next = { panels: readPanels as Panel[], indicators: readIndicators as IndicatorConfig[] };
+  return panelsMatch(next) ? next : null;
 }
 
-type V1Kept = Pick<ChartSettings, "style" | "scale" | "compare" | "visibleBars" | "showExtremes" | "showLegend" | "showOhlcChange" | "extremeBasis" | "showDaySeparators" | "showHorzGrid" | "showVertGrid" | "regularHoursOnly" | "candlesOnTop" | "scalePriceOnly">;
+export function parsePeriodChartSettings(raw: unknown): PeriodChartSettings | null {
+  if (!isRecord(raw)) return null;
+  const scalars = readPeriodScalarSettings(raw);
+  if (!scalars) return null;
+  const parts = readIndicatorsAndPanels(raw);
+  if (!parts) return null;
+  return { ...scalars, ...parts };
+}
+
+export function parseChartPeriodTemplates(raw: unknown): { templates: PeriodSettingsMap; clean: boolean } {
+  if (raw === undefined) return { templates: {}, clean: true };
+  if (!isRecord(raw)) return { templates: {}, clean: false };
+  const templates: PeriodSettingsMap = {};
+  let clean = true;
+  for (const [key, value] of Object.entries(raw)) {
+    if (!isPeriodProfile(key)) {
+      clean = false;
+      continue;
+    }
+    const parsed = parsePeriodChartSettings(value);
+    if (parsed) templates[key] = parsed;
+    else clean = false;
+  }
+  return { templates, clean };
+}
+
+export function parseChartSettings(raw: unknown): ChartSettings {
+  const parsed = readChartSettings(raw);
+  if (parsed) return parsed;
+  console.warn("chartSettings 모양이 틀려 기본 설정으로 엽니다", raw);
+  return DEFAULT_CHART_SETTINGS;
+}
+
+export function parseChartSettingsBundle(raw: unknown, period: Period): { chartSettings: ChartSettings; settingsByPeriod?: PeriodSettingsMap } {
+  const chartSettings = readChartSettings(raw);
+  if (!chartSettings) {
+    console.warn("chartSettings 모양이 틀려 기본 설정으로 엽니다", raw);
+    return { chartSettings: DEFAULT_CHART_SETTINGS };
+  }
+  if (!isRecord(raw) || raw.byPeriod === undefined) return { chartSettings };
+  if (!isRecord(raw.byPeriod)) {
+    console.warn("chartSettings.byPeriod 모양이 틀려 무시합니다", raw.byPeriod);
+    return { chartSettings };
+  }
+  const activeProfile = periodProfileOf(period);
+  const settingsByPeriod: PeriodSettingsMap = {};
+  let hasAny = false;
+  for (const [key, value] of Object.entries(raw.byPeriod)) {
+    if (!isPeriodProfile(key) || key === activeProfile) continue;
+    const parsed = parsePeriodChartSettings(value);
+    if (parsed) {
+      settingsByPeriod[key] = parsed;
+      hasAny = true;
+    } else {
+      console.warn(`chartSettings.byPeriod.${key} 모양이 틀려 무시합니다`, value);
+    }
+  }
+  return hasAny ? { chartSettings, settingsByPeriod } : { chartSettings };
+}
+
+export function serializeChartSettingsBundle(
+  chartSettings: ChartSettings,
+  period: Period,
+  settingsByPeriod?: PeriodSettingsMap,
+): ChartSettings | (ChartSettings & { byPeriod: PeriodSettingsMap }) {
+  if (!settingsByPeriod) return chartSettings;
+  const activeProfile = periodProfileOf(period);
+  const byPeriod: PeriodSettingsMap = {};
+  let hasAny = false;
+  for (const profile of PERIOD_PROFILES) {
+    if (profile === activeProfile) continue;
+    const slot = settingsByPeriod[profile];
+    if (slot) {
+      byPeriod[profile] = slot;
+      hasAny = true;
+    }
+  }
+  if (!hasAny) return chartSettings;
+  return { ...chartSettings, byPeriod };
+}
+
+function readChartSettings(raw: unknown): ChartSettings | null {
+  if (!isRecord(raw)) return null;
+  const scalars = readPeriodScalarSettings(raw);
+  if (!scalars) return null;
+  if (!isCompareList(raw.compare)) return null;
+  if (raw.v === 1) return migrateV1({ ...scalars, compare: raw.compare, indicators: raw.indicators, panels: raw.panels });
+  if (raw.v !== 2) return null;
+  const parts = readIndicatorsAndPanels(raw);
+  if (!parts) return null;
+  return { v: 2, compare: raw.compare, ...scalars, ...parts };
+}
+
+type V1Kept = PeriodScalarSettings & Pick<ChartSettings, "compare">;
 
 function migrateV1({ indicators, panels, ...kept }: V1Kept & { indicators: unknown; panels: unknown }): ChartSettings | null {
   if (!isEmptyArray(indicators) || !isEmptyArray(panels)) return null;

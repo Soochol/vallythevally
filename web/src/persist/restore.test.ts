@@ -2,7 +2,8 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { Layout } from "../api/generated/Layout";
 import type { LayoutWindow } from "../api/generated/LayoutWindow";
 import { ApiRequestError } from "../api/http";
-import { DEFAULT_CHART_SETTINGS } from "../chart/settings";
+import { DEFAULT_CHART_SETTINGS, extractPeriodSettings } from "../chart/settings";
+import { toWireWindow } from "./layoutWire";
 import { chartWindows, DEFAULT_LAYOUT } from "../stores/layout";
 import type { SaveTarget } from "../stores/persist";
 import { restore, type RestoreSources } from "./restore";
@@ -329,4 +330,18 @@ test("사용자 자료를 읽지 못하면 던진다", async () => {
   const src = sources();
   src.uiState = async () => Promise.reject(new ApiRequestError("network", "서버에 연결하지 못했습니다"));
   await expect(restore(src)).rejects.toMatchObject({ code: "network" });
+});
+
+test("byPeriod가 담긴 차트 설정을 복원하고 toWireWindow로 손실 없이 직렬화한다", async () => {
+  const minuteSlot = extractPeriodSettings({ ...DEFAULT_CHART_SETTINGS, showDaySeparators: true, regularHoursOnly: true });
+  const dailySettings = { ...DEFAULT_CHART_SETTINGS, style: "line" as const, compare: ["000660"] };
+  const storedCell = cell({ period: "D", chartSettings: { ...dailySettings, byPeriod: { minute: minuteSlot } } });
+  const r = await restore(sources({ layouts: [layout("L1", storedCell)] }));
+  const restored = chartWindows(r.layout)[0]!;
+  expect(restored.chartSettings).toEqual(dailySettings);
+  expect(restored.settingsByPeriod).toEqual({ minute: minuteSlot });
+  expect(r.layoutDirty).toBe(false);
+  const wire = toWireWindow(restored);
+  expect(wire).not.toHaveProperty("settingsByPeriod");
+  expect(wire.kind === "chart" ? wire.chartSettings : null).toEqual({ ...dailySettings, byPeriod: { minute: minuteSlot } });
 });

@@ -11,7 +11,25 @@ import type { IndicatorSpec, Placement as IndicatorPlacement } from "../chart/in
 import type { SymbolInfo } from "../api/generated/SymbolInfo";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import * as edit from "../chart/settings";
-import { type ChartSettings, type ChartStyle, DEFAULT_CHART_SETTINGS, type ExtremeBasis, type IndicatorAxis, type IndicatorConfig, type Panel, type PriceScale } from "../chart/settings";
+import {
+  applyPeriodSettings,
+  type ChartSettings,
+  type ChartStyle,
+  DEFAULT_CHART_SETTINGS,
+  DEFAULT_PERIOD_CHART_SETTINGS,
+  type ExtremeBasis,
+  extractPeriodSettings,
+  type IndicatorAxis,
+  type IndicatorConfig,
+  type Panel,
+  PERIOD_PROFILES,
+  type PeriodChartSettings,
+  type PeriodProfile,
+  periodProfileOf,
+  type PeriodSettingsMap,
+  type PriceScale,
+  samePeriodSettings,
+} from "../chart/settings";
 import { bringToFront, fitCanvas } from "../layout/canvas/arrange";
 import type { Area } from "../layout/canvas/geometry";
 import { attachFloat, closeDockWindow, frontFloat, reconcileOrigins, type DockOrigins } from "../layout/dock/floats";
@@ -37,7 +55,25 @@ export type { GroupSymbols, ReclaimedWindow };
 type ChartWindowWire = Extract<LayoutWindow, { kind: "chart" }>;
 export type OtherWindowKind = Exclude<LayoutWindow, { kind: "chart" }>["kind"];
 
-export type ChartWindowState = Omit<ChartWindowWire, "id" | "chartSettings" | "venue"> & { id: WindowId; chartSettings: ChartSettings };
+export type ChartWindowState = Omit<ChartWindowWire, "id" | "chartSettings" | "venue"> & {
+  id: WindowId;
+  chartSettings: ChartSettings;
+  settingsByPeriod?: PeriodSettingsMap;
+};
+
+export interface PeriodApplyAllSnapshot {
+  readonly layoutId: string;
+  readonly session: number;
+  readonly profile: PeriodProfile;
+  readonly previousTemplate: PeriodChartSettings | undefined;
+  readonly cells: ReadonlyMap<WindowId, PeriodChartSettings | undefined>;
+}
+
+export interface PeriodApplyAllResult {
+  readonly profile: PeriodProfile;
+  readonly appliedCount: number;
+  readonly snapshot: PeriodApplyAllSnapshot;
+}
 export type WatchlistWindowState = { id: WindowId; link: LinkColor | null; kind: "watchlist"; list?: string };
 export type ScreenerWindowState = { id: WindowId; link: LinkColor | null; kind: "screener"; screen?: string };
 export type { BrokerCards, BrokerView };
@@ -308,6 +344,9 @@ interface LayoutState {
   setCandlesOnTop(cellId: WindowId, on: boolean): void;
   setScalePriceOnly(cellId: WindowId, on: boolean): void;
   setChartSettings(cellId: WindowId, settings: ChartSettings): void;
+  patchPeriodSettings(cellId: WindowId, profile: PeriodProfile, edit: (settings: PeriodChartSettings) => PeriodChartSettings): void;
+  applyPeriodSettingsToAll(sourceCellId: WindowId): PeriodApplyAllResult | null;
+  restorePeriodSettingsBatch(snapshot: PeriodApplyAllSnapshot): void;
   addIndicator(cellId: WindowId, spec: IndicatorSpec, style: IndicatorConfig["style"], placement?: IndicatorPlacement): string | null;
   updateIndicator(cellId: WindowId, id: string, patch: Partial<Pick<IndicatorConfig, "spec" | "style" | "visible">>): void;
   setIndicatorPlacement(cellId: WindowId, id: string, placement: IndicatorPlacement, panel?: Panel, at?: number): void;
@@ -321,6 +360,45 @@ interface LayoutState {
   setPanelStretches(cellId: WindowId, stretches: readonly Panel["stretch"][]): void;
   addCompare(cellId: WindowId, code: SymbolCode): void;
   removeCompare(cellId: WindowId, code: SymbolCode): void;
+}
+
+function withSettingsByPeriod(cell: ChartWindowState, nextMap: PeriodSettingsMap): ChartWindowState {
+  const { settingsByPeriod: _old, ...rest } = cell;
+  return Object.keys(nextMap).length > 0 ? { ...rest, settingsByPeriod: nextMap } : rest;
+}
+
+function cloneOtherSlots(
+  source: PeriodSettingsMap | undefined,
+  activeProfile: PeriodProfile,
+  templates: PeriodSettingsMap,
+): PeriodSettingsMap | undefined {
+  if (!source) return undefined;
+  const next: PeriodSettingsMap = {};
+  for (const key of PERIOD_PROFILES) {
+    const value = source[key];
+    if (key === activeProfile || value === undefined || templates[key] !== undefined) continue;
+    next[key] = structuredClone(value);
+  }
+  return Object.keys(next).length > 0 ? next : undefined;
+}
+
+function switchCellPeriod(cell: ChartWindowState, period: Period, templates: PeriodSettingsMap): ChartWindowState {
+  if (cell.period === period) return cell;
+  const prevProfile = periodProfileOf(cell.period);
+  const nextProfile = periodProfileOf(period);
+  if (prevProfile === nextProfile) return { ...cell, period };
+  const prevCurrent = extractPeriodSettings(cell.chartSettings);
+  const prevTemplate = templates[prevProfile];
+  const nextMap: PeriodSettingsMap = { ...cell.settingsByPeriod };
+  const nextTarget = nextMap[nextProfile] ?? templates[nextProfile] ?? DEFAULT_PERIOD_CHART_SETTINGS;
+  delete nextMap[nextProfile];
+  const keepPrev = !samePeriodSettings(prevCurrent, DEFAULT_PERIOD_CHART_SETTINGS)
+    || (prevTemplate !== undefined && !samePeriodSettings(prevCurrent, prevTemplate));
+  if (keepPrev) {
+    nextMap[prevProfile] = prevCurrent;
+  }
+  const nextChartSettings = applyPeriodSettings(cell.chartSettings, nextTarget);
+  return withSettingsByPeriod({ ...cell, period, chartSettings: nextChartSettings }, nextMap);
 }
 
 function returnTo(s: Pick<LayoutState, "layout" | "revision" | "groupSymbols">, step: ArrangementStep) {
@@ -561,10 +639,25 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       const dock = useCanvas ? null : fittedDock(layout);
       if (dock && targetGroup && !findGroup(dock.root, targetGroup)) return null;
       const source = chartWindow(layout, from);
+      const templates = useUiStore.getState().prefs.chartPeriodTemplates;
+      const sourceProfile = periodProfileOf(source.period);
+      const templateForSource = templates[sourceProfile];
+      const nextChartSettings = templateForSource
+        ? applyPeriodSettings(source.chartSettings, templateForSource)
+        : source.chartSettings;
+      const nextSettingsByPeriod = cloneOtherSlots(source.settingsByPeriod, sourceProfile, templates);
+      const { settingsByPeriod: _sourceByPeriod, ...sourceBase } = source;
       const link = resolveNewWindowLink(layout, "chart", lastUsedLink, groupSymbols, options?.activeWindow ?? source.id, options?.link);
       const leader = link === null ? undefined : chartWindows(layout).find((c) => c.link === link);
       const id = freeChartId(layout.windows);
-      const added = leader ? follow({ ...source, id, link }, leader) : { ...source, id, link };
+      const baseAdded: ChartWindowState = {
+        ...sourceBase,
+        id,
+        link,
+        chartSettings: nextChartSettings,
+        ...(nextSettingsByPeriod ? { settingsByPeriod: nextSettingsByPeriod } : {}),
+      };
+      const added = leader ? follow(baseAdded, leader) : baseAdded;
       const windows = [...layout.windows, added];
       if (useCanvas) {
         arrangeCanvas(windows, bringToFront(fitCanvas(layout.placement.canvas, windowRefs(windows), canvasArea), id));
@@ -705,7 +798,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     setBrokersCards: (id, cards) => patchWindows((w) => (w.id === id && w.kind === "brokers" ? withOptional(w, "cards", cards === "both" ? null : cards) : w)),
     pinSymbol: (id, code) =>
       patchWindows((w) => (w.id === id && PINNABLE.has(w.kind) && (code === null || !isIndexCode(code)) ? withOptional(w as PinnableWindowState | BrokersWindowState | OrderWindowState, "symbol", code) : w)),
-    setPeriod: (cellId, period) => patchCell(cellId, (c) => (c.period === period ? c : { ...c, period })),
+    setPeriod: (cellId, period) => patchCell(cellId, (c) => switchCellPeriod(c, period, useUiStore.getState().prefs.chartPeriodTemplates)),
     setStyle: (cellId, style) => patchSetting(cellId, "style", style),
     setScale: (cellId, scale) => patchSetting(cellId, "scale", scale),
     setVisibleBars: (cellId, n) => patchSetting(cellId, "visibleBars", n),
@@ -720,6 +813,78 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     setCandlesOnTop: (cellId, on) => patchSetting(cellId, "candlesOnTop", on),
     setScalePriceOnly: (cellId, on) => patchSetting(cellId, "scalePriceOnly", on),
     setChartSettings: (cellId, settings) => patchSettings(cellId, () => settings),
+    patchPeriodSettings: (cellId, profile, update) =>
+      patchCell(cellId, (c) => {
+        if (periodProfileOf(c.period) === profile) {
+          const current = extractPeriodSettings(c.chartSettings);
+          const next = update(current);
+          return next === current ? c : { ...c, chartSettings: applyPeriodSettings(c.chartSettings, next) };
+        }
+        const templates = useUiStore.getState().prefs.chartPeriodTemplates;
+        const current = c.settingsByPeriod?.[profile] ?? templates[profile] ?? DEFAULT_PERIOD_CHART_SETTINGS;
+        const next = update(current);
+        if (next === current) return c;
+        return withSettingsByPeriod(c, { ...c.settingsByPeriod, [profile]: next });
+      }),
+    applyPeriodSettingsToAll: (sourceCellId) => {
+      const state = get();
+      const charts = chartWindows(state.layout);
+      const source = charts.find((c) => c.id === sourceCellId);
+      if (!source) return null;
+      const profile = periodProfileOf(source.period);
+      const applied = extractPeriodSettings(source.chartSettings);
+      const currentTemplate = useUiStore.getState().prefs.chartPeriodTemplates[profile];
+      const previousTemplate = currentTemplate ? structuredClone(currentTemplate) : undefined;
+      const cells = new Map<WindowId, PeriodChartSettings | undefined>();
+      for (const chart of charts) {
+        const previous = periodProfileOf(chart.period) === profile
+          ? extractPeriodSettings(chart.chartSettings)
+          : chart.settingsByPeriod?.[profile];
+        cells.set(chart.id, previous ? structuredClone(previous) : undefined);
+      }
+      useUiStore.getState().setChartPeriodTemplate(profile, applied);
+      patchWindows((w) => {
+        if (!isChartWindow(w)) return w;
+        if (periodProfileOf(w.period) === profile) {
+          const nextSettings = applyPeriodSettings(w.chartSettings, applied);
+          const nextMap: PeriodSettingsMap = { ...w.settingsByPeriod };
+          delete nextMap[profile];
+          return withSettingsByPeriod({ ...w, chartSettings: nextSettings }, nextMap);
+        }
+        const nextMap: PeriodSettingsMap = { ...w.settingsByPeriod, [profile]: structuredClone(applied) };
+        return withSettingsByPeriod(w, nextMap);
+      });
+      return {
+        profile,
+        appliedCount: charts.length,
+        snapshot: {
+          layoutId: state.layout.id,
+          session: state.session,
+          profile,
+          previousTemplate,
+          cells,
+        },
+      };
+    },
+    restorePeriodSettingsBatch: (snapshot) => {
+      const state = get();
+      if (state.layout.id !== snapshot.layoutId || state.session !== snapshot.session) return;
+      useUiStore.getState().setChartPeriodTemplate(snapshot.profile, snapshot.previousTemplate);
+      patchWindows((w) => {
+        if (!isChartWindow(w) || !snapshot.cells.has(w.id)) return w;
+        const previousForProfile = snapshot.cells.get(w.id);
+        if (periodProfileOf(w.period) === snapshot.profile) {
+          const target = previousForProfile ?? snapshot.previousTemplate ?? DEFAULT_PERIOD_CHART_SETTINGS;
+          const nextMap: PeriodSettingsMap = { ...w.settingsByPeriod };
+          delete nextMap[snapshot.profile];
+          return withSettingsByPeriod({ ...w, chartSettings: applyPeriodSettings(w.chartSettings, target) }, nextMap);
+        }
+        const nextMap: PeriodSettingsMap = { ...w.settingsByPeriod };
+        if (previousForProfile !== undefined) nextMap[snapshot.profile] = structuredClone(previousForProfile);
+        else delete nextMap[snapshot.profile];
+        return withSettingsByPeriod(w, nextMap);
+      });
+    },
     addIndicator: (cellId, spec, style, placement) => {
       let added: string | null = null;
       patchSettings(cellId, (s) => {

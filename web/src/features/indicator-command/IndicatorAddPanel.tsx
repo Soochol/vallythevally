@@ -3,7 +3,7 @@ import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { useSymbolInfo, useSymbolInfos, useSymbolSearch } from "../../api/queries";
 import { colorsFrom, indicatorCssColor, KINDS, shownColor, type IndicatorSpec, type SpecOf } from "../../chart/indicators/kinds";
-import { MAX_COMPARE } from "../../chart/settings";
+import { MAX_COMPARE, periodProfileOf } from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
 import { PERIOD_LABEL, symbolSub } from "../../lib/symbol";
 import { useCell, useLayoutStore } from "../../stores/layout";
@@ -119,20 +119,22 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
     return addIndicatorCommand(cellId, spec, style, placement) !== null;
   };
 
+  const profile = periodProfileOf(cell.period);
+
   const toggleKind = (candidate: IndicatorCandidate) => {
     const kind = candidate.kind;
     const existing = settings.indicators.filter((item) => item.spec.kind === kind);
     if (existing.length > 0) return removeIndicatorsWithUndo(cellId, existing, `${KINDS[kind].label} ${existing.length}개를 지웠습니다`);
-    const last = rememberedOf(cellId, kind);
+    const last = rememberedOf(cellId, profile, kind);
     if (last.length === 0) return void addNew(candidate);
-    forgetRemembered(cellId, kind);
+    forgetRemembered(cellId, profile, kind);
     restoreIndicators(cellId, last);
   };
 
   const toggleMa = (period: number) => {
     const existing = settings.indicators.filter((item) => item.spec.kind === "ma" && item.spec.period === period);
     if (existing.length > 0) return removeIndicatorsWithUndo(cellId, existing, `이동평균 ${period} ${existing.length}개를 지웠습니다`);
-    const last = rememberedOf(cellId, "ma").filter((item) => item.spec.kind === "ma" && item.spec.period === period);
+    const last = rememberedOf(cellId, profile, "ma").filter((item) => item.spec.kind === "ma" && item.spec.period === period);
     if (last.length > 0) return restoreIndicators(cellId, last.slice(0, 1));
     const spec: SpecOf<"ma"> = { kind: "ma", method: "sma", period };
     useLayoutStore.getState().addIndicator(cellId, spec, { colors: colorsFrom(spec, nextColor(settings.indicators)), width: 1 }, "price");
