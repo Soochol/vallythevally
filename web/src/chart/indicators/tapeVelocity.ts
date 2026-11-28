@@ -2,6 +2,7 @@ import type { FeedTrade } from "../../api/generated/FeedTrade";
 import type { Period } from "../../api/generated/Period";
 import type { TapeVelocityPoint } from "../../api/generated/TapeVelocityPoint";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
+import { formatMillionWonValue } from "./flowSeries";
 import { bucketStartSec } from "./microFamily";
 
 export type TapeVelocityMetric = "tps" | "turnover" | "buyRatio";
@@ -16,12 +17,14 @@ const PERIOD_SECONDS: Readonly<Partial<Record<Period, number>>> = {
   "60m": 3600,
 };
 
+const dec1Fmt = new Intl.NumberFormat("ko-KR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
 export interface LiveTapeBucket {
   readonly t: UnixSeconds;
   tickCount: number;
   turnoverMillionWon: number;
-  buyVol: number;
-  sellVol: number;
+  buyTurnoverMillionWon: number;
+  sellTurnoverMillionWon: number;
   strength: number | null;
 }
 
@@ -37,26 +40,28 @@ export function applyLiveTradeToTape(
   let bucket = buckets.get(bucketT);
   if (!bucket) {
     const existing = points.get(bucketT);
+    const seedTurnover = existing ? Math.max(0, existing.turnoverMillionWon) : 0;
+    const seedBuyRatio = existing ? Math.min(100, Math.max(0, existing.buyRatioPct)) / 100 : 0.5;
     bucket = {
       t: bucketT,
       tickCount: existing ? Math.round(existing.tps * periodSec) : 0,
-      turnoverMillionWon: existing ? existing.turnoverMillionWon : 0,
-      buyVol: 0,
-      sellVol: 0,
+      turnoverMillionWon: seedTurnover,
+      buyTurnoverMillionWon: seedTurnover * seedBuyRatio,
+      sellTurnoverMillionWon: seedTurnover * (1 - seedBuyRatio),
       strength: existing?.strength ?? null,
     };
     buckets.set(bucketT, bucket);
   }
-  const absQty = Math.abs(tick.qty);
+  const tickTurnoverMillionWon = (tick.price * Math.abs(tick.qty)) / 1_000_000;
   bucket.tickCount += 1;
-  bucket.turnoverMillionWon += (tick.price * absQty) / 1_000_000;
-  if (tick.qty > 0) bucket.buyVol += absQty;
-  else bucket.sellVol += absQty;
+  bucket.turnoverMillionWon += tickTurnoverMillionWon;
+  if (tick.qty > 0) bucket.buyTurnoverMillionWon += tickTurnoverMillionWon;
+  else bucket.sellTurnoverMillionWon += tickTurnoverMillionWon;
   if (tick.strength !== null && Number.isFinite(tick.strength)) {
     bucket.strength = tick.strength;
   }
-  const totalVol = bucket.buyVol + bucket.sellVol;
-  const buyRatioPct = totalVol > 0 ? (bucket.buyVol / totalVol) * 100 : 50;
+  const totalTurnover = bucket.buyTurnoverMillionWon + bucket.sellTurnoverMillionWon;
+  const buyRatioPct = totalTurnover > 0 ? (bucket.buyTurnoverMillionWon / totalTurnover) * 100 : 50;
   const next: TapeVelocityPoint = {
     t: bucketT,
     tps: bucket.tickCount / periodSec,
@@ -77,4 +82,32 @@ export function tapeMetricValue(point: TapeVelocityPoint, metric: TapeVelocityMe
     case "buyRatio":
       return point.buyRatioPct;
   }
+}
+
+export function tapeMetricLabel(metric: TapeVelocityMetric): string {
+  switch (metric) {
+    case "tps":
+      return "체결속도";
+    case "turnover":
+      return "체결대금";
+    case "buyRatio":
+      return "매수우위";
+  }
+}
+
+export function formatTapeMetric(value: number, metric: TapeVelocityMetric): string {
+  if (!Number.isFinite(value)) return "—";
+  switch (metric) {
+    case "tps":
+      return `${dec1Fmt.format(value)}/초`;
+    case "turnover":
+      return value < 0 ? "—" : formatMillionWonValue(value, false);
+    case "buyRatio":
+      return `${dec1Fmt.format(value)}%`;
+  }
+}
+
+export function formatTapeStrength(strength: number | null | undefined): string {
+  if (strength === null || strength === undefined || !Number.isFinite(strength)) return "—";
+  return `${dec1Fmt.format(strength)}%`;
 }

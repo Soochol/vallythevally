@@ -1,15 +1,26 @@
 import type { Bar } from "../../api/generated/Bar";
+import type { FeedBrokers } from "../../api/generated/FeedBrokers";
 import type { FeedProgramRow } from "../../api/generated/FeedProgramRow";
 import type { FeedTrade } from "../../api/generated/FeedTrade";
+import type { ForeignBrokerSeriesPage } from "../../api/generated/ForeignBrokerSeriesPage";
+import type { ForeignBrokerSeriesPoint } from "../../api/generated/ForeignBrokerSeriesPoint";
 import type { MicroSeriesState } from "../../api/generated/MicroSeriesState";
 import type { Period } from "../../api/generated/Period";
 import type { ProgramSeriesPage } from "../../api/generated/ProgramSeriesPage";
 import type { ProgramSeriesPoint } from "../../api/generated/ProgramSeriesPoint";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { TapeVelocityPage } from "../../api/generated/TapeVelocityPage";
+import type { TapeVelocityPoint } from "../../api/generated/TapeVelocityPoint";
 import type { TickCvdPage } from "../../api/generated/TickCvdPage";
 import type { TickCvdPoint } from "../../api/generated/TickCvdPoint";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import { fetchProgramSeries, fetchTickCvd, type MicroRange } from "../../api/microSeries";
+import {
+  fetchForeignBrokerSeries,
+  fetchProgramSeries,
+  fetchTapeVelocity,
+  fetchTickCvd,
+  type MicroRange,
+} from "../../api/microSeries";
 import { isIndexCode } from "../../lib/symbol";
 import { kstDateOf } from "../barJump";
 import { type DateRange, mergeRanges, missingFromRanges, missingUnchunked, rangesContain } from "../quotes/coverage";
@@ -24,8 +35,16 @@ import {
   type ProgramFlowSeriesData,
 } from "./flowSeries";
 import {
+  applyLiveBrokersToPoints,
+  buildForeignBrokerFlowSeries,
+  type ForeignBrokerFlowSeriesData,
+} from "./foreignBrokerFlow";
+import {
   colorLine,
+  type ForeignBrokerFlowSpec,
+  isForeignBrokerFlow,
   isProgramFlow,
+  isTapeVelocity,
   isTickCvd,
   LINE_LABEL,
   lineColor,
@@ -35,6 +54,14 @@ import {
   specName,
 } from "./kinds";
 import type { IndicatorRow, LegendValue } from "./layer";
+import {
+  applyLiveTradeToTape,
+  formatTapeMetric,
+  formatTapeStrength,
+  type LiveTapeBucket,
+  tapeMetricLabel,
+  tapeMetricValue,
+} from "./tapeVelocity";
 
 export const MID_MIN_WON = 5_000_000;
 export const LARGE_MIN_WON = 30_000_000;
@@ -295,6 +322,8 @@ export interface MicroTarget {
 export interface MicroFamilyDeps {
   readonly fetchTickCvd?: (symbol: SymbolCode, period: Period, range: MicroRange, signal: AbortSignal) => Promise<TickCvdPage>;
   readonly fetchProgramSeries?: (symbol: SymbolCode, period: Period, range: MicroRange, signal: AbortSignal) => Promise<ProgramSeriesPage>;
+  readonly fetchTapeVelocity?: (symbol: SymbolCode, period: Period, range: MicroRange, signal: AbortSignal) => Promise<TapeVelocityPage>;
+  readonly fetchForeignBrokerSeries?: (symbol: SymbolCode, period: Period, range: MicroRange, signal: AbortSignal) => Promise<ForeignBrokerSeriesPage>;
 }
 
 export interface MicroFamilyHost {
@@ -304,6 +333,8 @@ export interface MicroFamilyHost {
   regularHoursOnly?(): boolean;
   onTickCvdChanged(from: UnixSeconds | null): void;
   onProgramChanged(from: UnixSeconds | null): void;
+  onTapeVelocityChanged(from: UnixSeconds | null): void;
+  onForeignBrokerChanged(): void;
 }
 
 interface SeriesStore<P extends { t: UnixSeconds }, L> {
@@ -315,6 +346,7 @@ interface SeriesStore<P extends { t: UnixSeconds }, L> {
   have: DateRange[];
   need: DateRange | null;
   liveLatestT: UnixSeconds | null;
+  liveLatestRegularT: UnixSeconds | null;
   pendingLive: L[];
   fetching: boolean;
   fetchFailed: boolean;
@@ -331,6 +363,7 @@ function emptyStore<P extends { t: UnixSeconds }, L>(): SeriesStore<P, L> {
     have: [],
     need: null,
     liveLatestT: null,
+    liveLatestRegularT: null,
     pendingLive: [],
     fetching: false,
     fetchFailed: false,
@@ -351,7 +384,15 @@ function resetStore<P extends { t: UnixSeconds }, L>(store: SeriesStore<P, L>, k
   store.have = [];
   store.need = null;
   store.liveLatestT = null;
+  store.liveLatestRegularT = null;
   store.pendingLive = [];
+}
+
+function recordLiveLatest<P extends { t: UnixSeconds }, L>(store: SeriesStore<P, L>, t: UnixSeconds): void {
+  if (store.liveLatestT === null || t > store.liveLatestT) store.liveLatestT = t;
+  if (isRegularHours(t) && (store.liveLatestRegularT === null || t > store.liveLatestRegularT)) {
+    store.liveLatestRegularT = t;
+  }
 }
 
 function rebuildMaxTByDay<P extends { t: UnixSeconds }, L>(store: SeriesStore<P, L>): void {
@@ -376,25 +417,50 @@ interface ProgramSeriesCacheEntry {
   readonly data: ProgramFlowSeriesData;
 }
 
+interface ForeignBrokerSeriesCacheEntry {
+  readonly rev: number;
+  readonly bars: readonly Bar[];
+  readonly period: Period;
+  readonly regularHoursOnly: boolean;
+  readonly spec: ForeignBrokerFlowSpec;
+  readonly data: ForeignBrokerFlowSeriesData;
+}
+
 export class MicroIndicatorController {
   private readonly fetchCvd: (symbol: SymbolCode, period: Period, range: MicroRange, signal: AbortSignal) => Promise<TickCvdPage>;
   private readonly fetchProgram: (symbol: SymbolCode, period: Period, range: MicroRange, signal: AbortSignal) => Promise<ProgramSeriesPage>;
+  private readonly fetchTape: (symbol: SymbolCode, period: Period, range: MicroRange, signal: AbortSignal) => Promise<TapeVelocityPage>;
+  private readonly fetchForeignBroker: (symbol: SymbolCode, period: Period, range: MicroRange, signal: AbortSignal) => Promise<ForeignBrokerSeriesPage>;
   private readonly cvd = emptyStore<TickCvdPoint, FeedTrade>();
   private readonly program = emptyStore<ProgramSeriesPoint, FeedProgramRow>();
+  private readonly tape = emptyStore<TapeVelocityPoint, FeedTrade>();
+  private readonly tapeBuckets = new Map<UnixSeconds, LiveTapeBucket>();
+  private readonly foreignBroker = emptyStore<ForeignBrokerSeriesPoint, FeedBrokers>();
   private readonly programSeriesCache = new Map<string, ProgramSeriesCacheEntry>();
+  private readonly foreignBrokerSeriesCache = new Map<string, ForeignBrokerSeriesCacheEntry>();
   private programRev = 0;
+  private foreignBrokerRev = 0;
   private readonly httpDayTradedWon = new Map<string, { t: UnixSeconds; won: number }>();
   private readonly liveDayTradedWon = new Map<string, number>();
   private target: MicroTarget | null = null;
   private cvdActive = false;
   private programActive = false;
   private programShareActive = false;
+  private tapeActive = false;
+  private foreignBrokerActive = false;
   private liveEnabled = true;
   private disposed = false;
 
   constructor(private readonly host: MicroFamilyHost, deps: MicroFamilyDeps = {}) {
     this.fetchCvd = deps.fetchTickCvd ?? fetchTickCvd;
     this.fetchProgram = deps.fetchProgramSeries ?? fetchProgramSeries;
+    this.fetchTape = deps.fetchTapeVelocity ?? fetchTapeVelocity;
+    this.fetchForeignBroker = deps.fetchForeignBrokerSeries ?? fetchForeignBrokerSeries;
+  }
+
+  private resetTape(key: string | null, state: MicroFeedState): void {
+    resetStore(this.tape, key, state);
+    this.tapeBuckets.clear();
   }
 
   setTarget(target: MicroTarget | null, sync = true): void {
@@ -413,10 +479,20 @@ export class MicroIndicatorController {
     this.liveEnabled = enabled;
     if (!enabled) {
       this.cvd.liveLatestT = null;
+      this.cvd.liveLatestRegularT = null;
       this.cvd.pendingLive = [];
       this.program.liveLatestT = null;
+      this.program.liveLatestRegularT = null;
       this.program.pendingLive = [];
       this.programRev++;
+      this.tape.liveLatestT = null;
+      this.tape.liveLatestRegularT = null;
+      this.tape.pendingLive = [];
+      this.tapeBuckets.clear();
+      this.foreignBroker.liveLatestT = null;
+      this.foreignBroker.liveLatestRegularT = null;
+      this.foreignBroker.pendingLive = [];
+      this.foreignBrokerRev++;
       this.liveDayTradedWon.clear();
     }
   }
@@ -429,22 +505,29 @@ export class MicroIndicatorController {
       resetStore(this.program, this.program.key, "loading");
       this.programRev++;
     }
+    if (this.tapeActive && this.tape.key !== null) this.resetTape(this.tape.key, "loading");
+    if (this.foreignBrokerActive && this.foreignBroker.key !== null) {
+      resetStore(this.foreignBroker, this.foreignBroker.key, "loading");
+      this.foreignBrokerRev++;
+    }
   }
 
   syncFeeds(): void {
     const target = this.target;
     const configs = this.host.configs();
     const programEligible = target !== null && !isIndexCode(target.symbol);
-    const cvdEligible = programEligible && isIntraday(target.period);
+    const intradayEligible = programEligible && isIntraday(target.period);
     const hasCvd = configs.some((c) => isTickCvd(c.spec) && c.visible);
     const hasProgram = configs.some((c) => isProgramFlow(c.spec) && c.visible);
     const hasProgramShare = configs.some((c) => isProgramFlow(c.spec) && c.visible && c.spec.showShare);
+    const hasTape = configs.some((c) => isTapeVelocity(c.spec) && c.visible);
+    const hasForeignBroker = configs.some((c) => isForeignBrokerFlow(c.spec) && c.visible);
     const prevShareActive = this.programShareActive;
 
-    this.cvdActive = cvdEligible && hasCvd;
+    this.cvdActive = intradayEligible && hasCvd;
     if (!hasCvd) {
       if (this.cvd.key !== null || this.cvd.points.size > 0) resetStore(this.cvd, null, "loading");
-    } else if (!cvdEligible) {
+    } else if (!intradayEligible) {
       if (this.cvd.state !== "unsupported" || this.cvd.key !== null) {
         resetStore(this.cvd, null, "unsupported");
         this.host.onTickCvdChanged(null);
@@ -458,7 +541,7 @@ export class MicroIndicatorController {
     }
 
     this.programActive = programEligible && hasProgram;
-    this.programShareActive = cvdEligible && hasProgramShare;
+    this.programShareActive = intradayEligible && hasProgramShare;
     if (!hasProgram) {
       if (this.program.key !== null || this.program.points.size > 0) {
         resetStore(this.program, null, "loading");
@@ -479,11 +562,48 @@ export class MicroIndicatorController {
         this.programRev++;
         this.httpDayTradedWon.clear();
         this.host.onProgramChanged(null);
-      } else if (!prevShareActive && this.programShareActive && !this.cvdActive && this.program.have.length > 0) {
+      } else if (!prevShareActive && this.programShareActive && !this.cvdActive && !this.tapeActive && this.program.have.length > 0) {
         resetStore(this.program, key, "loading");
         this.programRev++;
         this.httpDayTradedWon.clear();
         this.liveDayTradedWon.clear();
+      }
+    }
+
+    this.tapeActive = intradayEligible && hasTape;
+    if (!hasTape) {
+      if (this.tape.key !== null || this.tape.points.size > 0) this.resetTape(null, "loading");
+    } else if (!intradayEligible) {
+      if (this.tape.state !== "unsupported" || this.tape.key !== null) {
+        this.resetTape(null, "unsupported");
+        this.host.onTapeVelocityChanged(null);
+      }
+    } else {
+      const key = targetKey(target);
+      if (this.tape.key !== key) {
+        this.resetTape(key, "loading");
+        this.host.onTapeVelocityChanged(null);
+      }
+    }
+
+    this.foreignBrokerActive = intradayEligible && hasForeignBroker;
+    if (!hasForeignBroker) {
+      if (this.foreignBroker.key !== null || this.foreignBroker.points.size > 0) {
+        resetStore(this.foreignBroker, null, "loading");
+        this.foreignBrokerRev++;
+      }
+    } else if (!intradayEligible) {
+      if (this.foreignBroker.state !== "unsupported" || this.foreignBroker.key !== null) {
+        resetStore(this.foreignBroker, null, "unsupported");
+        this.foreignBrokerRev++;
+        this.host.onForeignBrokerChanged();
+      }
+    } else {
+      const key = targetKey(target);
+      if (this.foreignBroker.key !== key) {
+        resetStore(this.foreignBroker, key, "loading");
+        this.foreignBrokerRev++;
+        this.host.onForeignBrokerChanged();
       }
     }
 
@@ -497,13 +617,15 @@ export class MicroIndicatorController {
     if (!first || !last) return;
     const fromDate = kstDateOf(first.t);
     const toDate = kstDateOf(last.t);
-    const cvdNeed: DateRange = fromDate <= toDate ? { from: fromDate, to: toDate } : { from: toDate, to: fromDate };
-    if (this.cvdActive) this.coverCvd(this.target, cvdNeed);
+    const intradayNeed: DateRange = fromDate <= toDate ? { from: fromDate, to: toDate } : { from: toDate, to: fromDate };
+    if (this.cvdActive) this.coverCvd(this.target, intradayNeed);
     if (this.programActive) {
       const programTo = isIntraday(this.target.period) ? toDate : bucketInclusiveEndDate(last.t, this.target.period);
       const programNeed: DateRange = fromDate <= programTo ? { from: fromDate, to: programTo } : { from: programTo, to: fromDate };
       this.coverProgram(this.target, programNeed);
     }
+    if (this.tapeActive) this.coverTape(this.target, intradayNeed);
+    if (this.foreignBrokerActive) this.coverForeignBroker(this.target, intradayNeed);
   }
 
   applyLiveTrade(symbol: SymbolCode, tick: FeedTrade): boolean {
@@ -514,7 +636,10 @@ export class MicroIndicatorController {
     if (this.disposed || !this.liveEnabled || !this.target || this.target.symbol !== symbol || ticks.length === 0) return false;
     if (!isIntraday(this.target.period) || isIndexCode(symbol)) return false;
     const period = this.target.period;
-    let earliestT: UnixSeconds | null = null;
+    let earliestCvdT: UnixSeconds | null = null;
+    let latestCvdT: UnixSeconds | null = null;
+    let earliestTapeT: UnixSeconds | null = null;
+    let latestTapeT: UnixSeconds | null = null;
     for (let i = 0; i < ticks.length; i++) {
       const tick = ticks[i]!;
       const bucketT = bucketStartSec(tick.t, period);
@@ -524,19 +649,36 @@ export class MicroIndicatorController {
         if (this.cvdActive && !this.cvd.fetchFailed && !rangesContain(this.cvd.have, day)) {
           if (this.cvd.pendingLive.length < MAX_PENDING_LIVE) this.cvd.pendingLive.push(tick);
         }
+        if (this.tapeActive && !this.tape.fetchFailed && !rangesContain(this.tape.have, day)) {
+          if (this.tape.pendingLive.length < MAX_PENDING_LIVE) this.tape.pendingLive.push(tick);
+        }
       }
-      if (!this.cvdActive) continue;
-      const updated = applyLiveTradeToPoints(this.cvd.points, tick, period, this.cvd.maxTByDay);
-      if (!updated) continue;
-      if (this.cvd.state !== "ready") this.cvd.state = "ready";
-      if (this.cvd.liveLatestT === null || updated.t > this.cvd.liveLatestT) this.cvd.liveLatestT = updated.t;
-      if ((!this.regularFilterActive() || isRegularHours(updated.t)) && (earliestT === null || updated.t < earliestT)) {
-        earliestT = updated.t;
+      if (this.cvdActive) {
+        const updatedCvd = applyLiveTradeToPoints(this.cvd.points, tick, period, this.cvd.maxTByDay);
+        if (updatedCvd) {
+          if (this.cvd.state !== "ready") this.cvd.state = "ready";
+          recordLiveLatest(this.cvd, updatedCvd.t);
+          if (!this.regularFilterActive() || isRegularHours(updatedCvd.t)) {
+            if (earliestCvdT === null || updatedCvd.t < earliestCvdT) earliestCvdT = updatedCvd.t;
+            if (latestCvdT === null || updatedCvd.t > latestCvdT) latestCvdT = updatedCvd.t;
+          }
+        }
+      }
+      if (this.tapeActive) {
+        const updatedTape = applyLiveTradeToTape(this.tapeBuckets, this.tape.points, tick, period);
+        if (updatedTape) {
+          if (this.tape.state !== "ready") this.tape.state = "ready";
+          recordLiveLatest(this.tape, updatedTape.t);
+          if (!this.regularFilterActive() || isRegularHours(updatedTape.t)) {
+            if (earliestTapeT === null || updatedTape.t < earliestTapeT) earliestTapeT = updatedTape.t;
+            if (latestTapeT === null || updatedTape.t > latestTapeT) latestTapeT = updatedTape.t;
+          }
+        }
       }
     }
-    if (earliestT === null) return false;
-    this.host.onTickCvdChanged(earliestT);
-    return true;
+    if (earliestCvdT !== null) this.host.onTickCvdChanged(earliestCvdT === latestCvdT ? earliestCvdT : null);
+    if (earliestTapeT !== null) this.host.onTapeVelocityChanged(earliestTapeT === latestTapeT ? earliestTapeT : null);
+    return earliestCvdT !== null || earliestTapeT !== null;
   }
 
   applyLiveProgram(symbol: SymbolCode, row: FeedProgramRow): boolean {
@@ -552,10 +694,29 @@ export class MicroIndicatorController {
     const updated = applyLiveProgramToPoints(this.program.points, row, this.target.period, dayTraded);
     if (!updated) return false;
     if (this.program.state !== "ready") this.program.state = "ready";
-    if (this.program.liveLatestT === null || updated.t > this.program.liveLatestT) this.program.liveLatestT = updated.t;
+    recordLiveLatest(this.program, updated.t);
     this.programRev++;
     if (this.regularFilterActive() && !isRegularHours(updated.t)) return false;
     this.host.onProgramChanged(updated.t);
+    return true;
+  }
+
+  applyLiveBrokers(symbol: SymbolCode, snapshot: FeedBrokers): boolean {
+    if (this.disposed || !this.liveEnabled || !this.target || !this.foreignBrokerActive || this.target.symbol !== symbol) return false;
+    if (!isIntraday(this.target.period) || isIndexCode(symbol)) return false;
+    const bucketT = bucketStartSec(snapshot.t, this.target.period);
+    if (bucketT === null) return false;
+    const day = kstDateOf(bucketT);
+    if (!this.foreignBroker.fetchFailed && !rangesContain(this.foreignBroker.have, day) && this.foreignBroker.pendingLive.length < MAX_PENDING_LIVE) {
+      this.foreignBroker.pendingLive.push(snapshot);
+    }
+    const updated = applyLiveBrokersToPoints(this.foreignBroker.points, snapshot, this.target.period);
+    if (!updated) return false;
+    if (this.foreignBroker.state !== "ready") this.foreignBroker.state = "ready";
+    recordLiveLatest(this.foreignBroker, updated.t);
+    this.foreignBrokerRev++;
+    if (this.regularFilterActive() && !isRegularHours(updated.t)) return false;
+    this.host.onForeignBrokerChanged();
     return true;
   }
 
@@ -563,8 +724,8 @@ export class MicroIndicatorController {
     return Boolean(this.host.regularHoursOnly?.()) && this.target !== null && isIntraday(this.target.period);
   }
 
-  private effectiveLiveLatestT(liveLatestT: UnixSeconds | null): UnixSeconds | null {
-    return liveLatestT !== null && (!this.regularFilterActive() || isRegularHours(liveLatestT)) ? liveLatestT : null;
+  private effectiveLiveLatestT<P extends { t: UnixSeconds }, L>(store: SeriesStore<P, L>): UnixSeconds | null {
+    return this.regularFilterActive() ? store.liveLatestRegularT : store.liveLatestT;
   }
 
   cvdState(): MicroFeedState {
@@ -575,6 +736,14 @@ export class MicroIndicatorController {
     return this.program.state;
   }
 
+  tapeState(): MicroFeedState {
+    return this.tape.state;
+  }
+
+  foreignBrokerState(): MicroFeedState {
+    return this.foreignBroker.state;
+  }
+
   cvdPointAt(t: UnixSeconds): TickCvdPoint | undefined {
     return this.cvd.points.get(t);
   }
@@ -583,12 +752,28 @@ export class MicroIndicatorController {
     return this.program.points.get(t);
   }
 
+  tapePointAt(t: UnixSeconds): TapeVelocityPoint | undefined {
+    return this.tape.points.get(t);
+  }
+
+  foreignBrokerPointAt(t: UnixSeconds): ForeignBrokerSeriesPoint | undefined {
+    return this.foreignBroker.points.get(t);
+  }
+
   cvdLiveLatestT(): UnixSeconds | null {
-    return this.effectiveLiveLatestT(this.cvd.liveLatestT);
+    return this.effectiveLiveLatestT(this.cvd);
   }
 
   programLiveLatestT(): UnixSeconds | null {
-    return this.effectiveLiveLatestT(this.program.liveLatestT);
+    return this.effectiveLiveLatestT(this.program);
+  }
+
+  tapeLiveLatestT(): UnixSeconds | null {
+    return this.effectiveLiveLatestT(this.tape);
+  }
+
+  foreignBrokerLiveLatestT(): UnixSeconds | null {
+    return this.effectiveLiveLatestT(this.foreignBroker);
   }
 
   tickCvdRow(
@@ -693,11 +878,115 @@ export class MicroIndicatorController {
     return { id: config.id, name: specName(spec), color: primary, values, state: "ok", panel };
   }
 
+  tapeVelocityRow(
+    config: IndicatorConfig,
+    time: UnixSeconds | null,
+    tokens: ThemeTokens,
+    panel: IndicatorRow["panel"],
+  ): IndicatorRow {
+    if (!isTapeVelocity(config.spec)) {
+      return { id: config.id, name: specName(config.spec), color: tokens.text2, values: [], state: "ok", panel };
+    }
+    const spec = config.spec;
+    const lines = specLines(spec);
+    const primaryIdx = colorLine(spec);
+    const primary = primaryIdx !== null
+      ? indicatorColorValue(tokens, lineColor(spec, config.style.colors, primaryIdx))
+      : tokens.text2;
+    if (!config.visible) return { id: config.id, name: specName(spec), color: primary, values: [], state: "hidden", panel };
+    const state = this.tape.state;
+    const pt = this.resolvePoint(this.tape, time);
+    if (state === "loading" && !pt) return { id: config.id, name: specName(spec), color: primary, values: [], state: "pending", panel };
+    const statusText = microStateMessage(state);
+    if (statusText !== null) {
+      return { id: config.id, name: specName(spec), color: primary, values: [{ text: statusText, color: tokens.text2 }], state: "ok", panel };
+    }
+    const values: LegendValue[] = lines.map((lineId, i) => {
+      if (lineId === "tapeStrength") {
+        const color = indicatorColorValue(tokens, lineColor(spec, config.style.colors, i));
+        return { text: `${LINE_LABEL.tapeStrength} ${pt ? formatTapeStrength(pt.strength) : "—"}`, color };
+      }
+      const color = !pt ? tokens.text2 : pt.buyRatioPct > 50 ? tokens.up : pt.buyRatioPct < 50 ? tokens.down : tokens.text2;
+      const text = `${tapeMetricLabel(spec.metric)} ${pt ? formatTapeMetric(tapeMetricValue(pt, spec.metric), spec.metric) : "—"}`;
+      return { text, color };
+    });
+    return { id: config.id, name: specName(spec), color: primary, values, state: "ok", panel };
+  }
+
+  foreignBrokerSeriesFor(config: IndicatorConfig): ForeignBrokerFlowSeriesData {
+    if (!isForeignBrokerFlow(config.spec)) {
+      return { bar: [], cum: [], byTime: new Map() };
+    }
+    const bars = this.host.bars();
+    const period = this.target?.period ?? "1m";
+    const regularHoursOnly = this.regularFilterActive();
+    const cached = this.foreignBrokerSeriesCache.get(config.id);
+    if (
+      cached
+      && cached.rev === this.foreignBrokerRev
+      && cached.bars === bars
+      && cached.period === period
+      && cached.regularHoursOnly === regularHoursOnly
+      && cached.spec === config.spec
+    ) {
+      return cached.data;
+    }
+    const data = buildForeignBrokerFlowSeries(bars, this.foreignBroker.points, this.foreignBrokerLiveLatestT(), config.spec);
+    this.foreignBrokerSeriesCache.set(config.id, { rev: this.foreignBrokerRev, bars, period, regularHoursOnly, spec: config.spec, data });
+    return data;
+  }
+
+  foreignBrokerFlowRow(
+    config: IndicatorConfig,
+    time: UnixSeconds | null,
+    tokens: ThemeTokens,
+    panel: IndicatorRow["panel"],
+  ): IndicatorRow {
+    if (!isForeignBrokerFlow(config.spec)) {
+      return { id: config.id, name: specName(config.spec), color: tokens.text2, values: [], state: "ok", panel };
+    }
+    const spec = config.spec;
+    const lines = specLines(spec);
+    const primaryIdx = colorLine(spec);
+    const primary = primaryIdx !== null
+      ? indicatorColorValue(tokens, lineColor(spec, config.style.colors, primaryIdx))
+      : tokens.text2;
+    if (!config.visible) return { id: config.id, name: specName(spec), color: primary, values: [], state: "hidden", panel };
+    const state = this.foreignBroker.state;
+    const series = this.foreignBrokerSeriesFor(config);
+    const lastBarT = this.host.bars().at(-1)?.t ?? null;
+    const liveLatestT = this.foreignBrokerLiveLatestT();
+    const resolvedTime =
+      time !== null && lastBarT !== null && time === lastBarT && liveLatestT !== null && liveLatestT > time && series.byTime.has(liveLatestT)
+        ? liveLatestT
+        : time;
+    const entry = resolvedTime !== null ? series.byTime.get(resolvedTime) : undefined;
+    if (state === "loading" && !entry) return { id: config.id, name: specName(spec), color: primary, values: [], state: "pending", panel };
+    const statusText = microStateMessage(state);
+    if (statusText !== null) {
+      return { id: config.id, name: specName(spec), color: primary, values: [{ text: statusText, color: tokens.text2 }], state: "ok", panel };
+    }
+    const values: LegendValue[] = lines.map((lineId, i) => {
+      if (lineId === "foreignBrokerBar") {
+        const val = entry ? entry.bar : null;
+        const color = val === null || val === 0 ? tokens.text2 : val > 0 ? tokens.up : tokens.down;
+        return { text: `${LINE_LABEL.foreignBrokerBar} ${val === null ? "—" : formatFlowValue(val, "shares")}`, color };
+      }
+      const color = indicatorColorValue(tokens, lineColor(spec, config.style.colors, i));
+      const val = entry ? entry.cum : null;
+      return { text: `${LINE_LABEL.foreignBrokerCum} ${val === null ? "—" : formatFlowValue(val, "shares")}`, color };
+    });
+    return { id: config.id, name: specName(spec), color: primary, values, state: "ok", panel };
+  }
+
   dispose(): void {
     this.disposed = true;
     resetStore(this.cvd, null, "loading");
     resetStore(this.program, null, "loading");
+    this.resetTape(null, "loading");
+    resetStore(this.foreignBroker, null, "loading");
     this.programSeriesCache.clear();
+    this.foreignBrokerSeriesCache.clear();
     this.httpDayTradedWon.clear();
     this.liveDayTradedWon.clear();
   }
@@ -711,7 +1000,7 @@ export class MicroIndicatorController {
   private resolvePoint<P extends { t: UnixSeconds }, L>(store: SeriesStore<P, L>, time: UnixSeconds | null): P | undefined {
     if (time === null) return undefined;
     const lastBarT = this.host.bars().at(-1)?.t ?? null;
-    const liveLatestT = this.effectiveLiveLatestT(store.liveLatestT);
+    const liveLatestT = this.effectiveLiveLatestT(store);
     if (lastBarT !== null && time === lastBarT && liveLatestT !== null && liveLatestT > time) {
       const livePt = store.points.get(liveLatestT);
       if (livePt) return livePt;
@@ -755,7 +1044,7 @@ export class MicroIndicatorController {
         rebuildMaxTByDay(store);
         for (const tick of toReplay) {
           const updated = applyLiveTradeToPoints(store.points, tick, target.period, store.maxTByDay);
-          if (updated && (store.liveLatestT === null || updated.t > store.liveLatestT)) store.liveLatestT = updated.t;
+          if (updated) recordLiveLatest(store, updated.t);
         }
         if (store.points.size > 0) store.state = "ready";
         else store.state = page.state;
@@ -825,7 +1114,7 @@ export class MicroIndicatorController {
           const bucketT = bucketStartSec(row.t, target.period);
           const dayTraded = bucketT !== null ? this.dayTradedWonFor(kstDateOf(bucketT)) : undefined;
           const updated = applyLiveProgramToPoints(store.points, row, target.period, dayTraded);
-          if (updated && (store.liveLatestT === null || updated.t > store.liveLatestT)) store.liveLatestT = updated.t;
+          if (updated) recordLiveLatest(store, updated.t);
         }
         if (store.points.size > 0) store.state = "ready";
         else store.state = page.state;
@@ -845,6 +1134,127 @@ export class MicroIndicatorController {
           store.state = "failed";
           this.programRev++;
           this.host.onProgramChanged(null);
+        }
+      },
+    );
+  }
+
+  private coverTape(target: MicroTarget, need: DateRange): void {
+    this.tape.need = expandNeed(this.tape.need, need);
+    this.pumpTape(target);
+  }
+
+  private pumpTape(target: MicroTarget): void {
+    const store = this.tape;
+    if (this.disposed || !this.tapeActive || store.fetching || !store.need) return;
+    const chunks = missingFromRanges(store.need, store.have);
+    if (chunks.length === 0) return;
+    const chunk = chunks[0]!;
+    const gen = store.gen;
+    const ac = new AbortController();
+    store.fetching = true;
+    store.abort = ac;
+    this.fetchTape(target.symbol, target.period, { from: kstDayStartSec(chunk.from), to: kstDayEndSec(chunk.to) }, ac.signal).then(
+      (page) => {
+        if (this.disposed || gen !== store.gen) return;
+        store.fetching = false;
+        store.abort = null;
+        store.have = mergeRanges(store.have, chunk);
+        const toReplay: FeedTrade[] = [];
+        const remaining: FeedTrade[] = [];
+        for (const tick of store.pendingLive) {
+          const bucketT = bucketStartSec(tick.t, target.period);
+          if (bucketT !== null && dateInRange(kstDateOf(bucketT), chunk)) toReplay.push(tick);
+          else remaining.push(tick);
+        }
+        store.pendingLive = remaining;
+        for (const t of [...store.points.keys()]) {
+          if (dateInRange(kstDateOf(t), chunk)) store.points.delete(t);
+        }
+        for (const t of [...this.tapeBuckets.keys()]) {
+          if (dateInRange(kstDateOf(t), chunk)) this.tapeBuckets.delete(t);
+        }
+        for (const pt of page.points) store.points.set(pt.t, pt);
+        for (const tick of toReplay) {
+          const updated = applyLiveTradeToTape(this.tapeBuckets, store.points, tick, target.period);
+          if (updated) recordLiveLatest(store, updated.t);
+        }
+        if (store.points.size > 0) store.state = "ready";
+        else store.state = page.state;
+        this.host.onTapeVelocityChanged(null);
+        if (store.points.size > 0 || (page.state !== "disabled" && page.state !== "not_collected")) {
+          this.pumpTape(target);
+        }
+      },
+      () => {
+        if (this.disposed || gen !== store.gen) return;
+        store.fetching = false;
+        store.fetchFailed = true;
+        store.pendingLive = [];
+        store.abort = null;
+        if (store.points.size === 0 && store.state === "loading") {
+          store.state = "failed";
+          this.host.onTapeVelocityChanged(null);
+        }
+      },
+    );
+  }
+
+  private coverForeignBroker(target: MicroTarget, need: DateRange): void {
+    this.foreignBroker.need = expandNeed(this.foreignBroker.need, need);
+    this.pumpForeignBroker(target);
+  }
+
+  private pumpForeignBroker(target: MicroTarget): void {
+    const store = this.foreignBroker;
+    if (this.disposed || !this.foreignBrokerActive || store.fetching || !store.need) return;
+    const chunks = missingFromRanges(store.need, store.have);
+    if (chunks.length === 0) return;
+    const chunk = chunks[0]!;
+    const gen = store.gen;
+    const ac = new AbortController();
+    store.fetching = true;
+    store.abort = ac;
+    this.fetchForeignBroker(target.symbol, target.period, { from: kstDayStartSec(chunk.from), to: kstDayEndSec(chunk.to) }, ac.signal).then(
+      (page) => {
+        if (this.disposed || gen !== store.gen) return;
+        store.fetching = false;
+        store.abort = null;
+        store.have = mergeRanges(store.have, chunk);
+        const toReplay: FeedBrokers[] = [];
+        const remaining: FeedBrokers[] = [];
+        for (const snap of store.pendingLive) {
+          const bucketT = bucketStartSec(snap.t, target.period);
+          if (bucketT !== null && dateInRange(kstDateOf(bucketT), chunk)) toReplay.push(snap);
+          else remaining.push(snap);
+        }
+        store.pendingLive = remaining;
+        for (const t of [...store.points.keys()]) {
+          if (dateInRange(kstDateOf(t), chunk)) store.points.delete(t);
+        }
+        for (const pt of page.points) store.points.set(pt.t, pt);
+        for (const snap of toReplay) {
+          const updated = applyLiveBrokersToPoints(store.points, snap, target.period);
+          if (updated) recordLiveLatest(store, updated.t);
+        }
+        if (store.points.size > 0) store.state = "ready";
+        else store.state = page.state;
+        this.foreignBrokerRev++;
+        this.host.onForeignBrokerChanged();
+        if (store.points.size > 0 || (page.state !== "disabled" && page.state !== "not_collected")) {
+          this.pumpForeignBroker(target);
+        }
+      },
+      () => {
+        if (this.disposed || gen !== store.gen) return;
+        store.fetching = false;
+        store.fetchFailed = true;
+        store.pendingLive = [];
+        store.abort = null;
+        if (store.points.size === 0 && store.state === "loading") {
+          store.state = "failed";
+          this.foreignBrokerRev++;
+          this.host.onForeignBrokerChanged();
         }
       },
     );

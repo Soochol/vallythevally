@@ -92,7 +92,7 @@ export const VOLUME_OVERLAY_HEIGHT_MAX = 0.5;
 export const VOLUME_OVERLAY_HEIGHT_STEP = 0.05;
 
 export const defaultBarOpacity = (kind?: IndicatorKind): number =>
-  kind === "foreignFlow" || kind === "institutionFlow" || kind === "programFlow"
+  kind === "foreignFlow" || kind === "institutionFlow" || kind === "programFlow" || kind === "foreignBrokerFlow" || kind === "tapeVelocity"
     ? DEFAULT_FLOW_BAR_OPACITY
     : DEFAULT_BAR_OPACITY;
 

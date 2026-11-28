@@ -1,7 +1,9 @@
 import { describe, expect, test } from "vitest";
 import type { Bar } from "../../api/generated/Bar";
+import type { ForeignBrokerSeriesPage } from "../../api/generated/ForeignBrokerSeriesPage";
 import type { ProgramSeriesPage } from "../../api/generated/ProgramSeriesPage";
 import type { ProgramSeriesPoint } from "../../api/generated/ProgramSeriesPoint";
+import type { TapeVelocityPage } from "../../api/generated/TapeVelocityPage";
 import type { TickCvdPage } from "../../api/generated/TickCvdPage";
 import type { TickCvdPoint } from "../../api/generated/TickCvdPoint";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
@@ -177,6 +179,8 @@ describe("MicroIndicatorController", () => {
         configs: () => [CVD_CONFIG, PROGRAM_CONFIG],
         onTickCvdChanged: () => { cvdChanged++; },
         onProgramChanged: () => { programChanged++; },
+        onTapeVelocityChanged: () => {},
+        onForeignBrokerChanged: () => {},
       },
       {
         fetchTickCvd: async () => {
@@ -254,6 +258,8 @@ describe("MicroIndicatorController", () => {
         configs: () => [CVD_CONFIG, PROGRAM_CONFIG],
         onTickCvdChanged: () => {},
         onProgramChanged: () => {},
+        onTapeVelocityChanged: () => {},
+        onForeignBrokerChanged: () => {},
       },
       {
         fetchTickCvd: async (_symbol, period, range) => {
@@ -310,6 +316,8 @@ describe("MicroIndicatorController", () => {
         configs: () => [CVD_CONFIG],
         onTickCvdChanged: () => {},
         onProgramChanged: () => {},
+        onTapeVelocityChanged: () => {},
+        onForeignBrokerChanged: () => {},
       },
       {
         fetchTickCvd: (_symbol, _period, range) =>
@@ -369,6 +377,8 @@ describe("MicroIndicatorController", () => {
         configs: () => [shareConfig],
         onTickCvdChanged: () => {},
         onProgramChanged: () => {},
+        onTapeVelocityChanged: () => {},
+        onForeignBrokerChanged: () => {},
       },
       {
         fetchProgramSeries: () =>
@@ -449,6 +459,8 @@ describe("MicroIndicatorController", () => {
         configs: () => [CVD_CONFIG],
         onTickCvdChanged: () => {},
         onProgramChanged: () => {},
+        onTapeVelocityChanged: () => {},
+        onForeignBrokerChanged: () => {},
       },
       {
         fetchTickCvd: () =>
@@ -509,6 +521,8 @@ describe("MicroIndicatorController", () => {
         configs: () => [CVD_CONFIG, PROGRAM_CONFIG],
         onTickCvdChanged: () => {},
         onProgramChanged: () => {},
+        onTapeVelocityChanged: () => {},
+        onForeignBrokerChanged: () => {},
       },
       {
         fetchTickCvd: async () => ({
@@ -583,6 +597,8 @@ describe("MicroIndicatorController", () => {
         configs: () => [CVD_CONFIG],
         onTickCvdChanged: () => { cvdChangedCalls++; },
         onProgramChanged: () => {},
+        onTapeVelocityChanged: () => {},
+        onForeignBrokerChanged: () => {},
       },
       {
         fetchTickCvd: async () => Promise.reject(new Error("boom")),
@@ -603,6 +619,191 @@ describe("MicroIndicatorController", () => {
     expect(cvdChangedCalls).toBe(1);
     expect(ctl.cvdPointAt(t0)?.whaleNetMillionWon).toBeCloseTo(270, 5);
     expect(ctl.cvdPointAt(t0 + 60)?.whaleNetMillionWon).toBeCloseTo(370, 5);
+    ctl.dispose();
+  });
+
+  test("fetches tapeVelocity and foreignBrokerFlow, applies live trades/brokers, and reports unsupported on daily", async () => {
+    const t0 = Math.floor(Date.parse("2026-11-24T09:05:00+09:00") / 1000);
+    const t1 = t0 + 60;
+    const bars: Bar[] = [
+      { t: t0, o: 100, h: 101, l: 99, c: 100, v: 1000 },
+      { t: t1, o: 100, h: 102, l: 100, c: 101, v: 1200 },
+    ];
+    const tapeConfig: IndicatorConfig = {
+      id: "tv",
+      spec: { kind: "tapeVelocity", metric: "tps", showStrength: true },
+      panel: "p-tv",
+      visible: true,
+      style: { colors: ["ind-1", "ind-2"], width: 1 },
+    };
+    const brokerConfig: IndicatorConfig = {
+      id: "fb",
+      spec: { kind: "foreignBrokerFlow", source: "auto", displayMode: "both" },
+      panel: "p-fb",
+      visible: true,
+      style: { colors: ["ind-3", "ind-4"], width: 1 },
+    };
+    let tapeCalls = 0;
+    let brokerCalls = 0;
+    let tapeChanged = 0;
+    let brokerChanged = 0;
+    const ctl = new MicroIndicatorController(
+      {
+        bars: () => bars,
+        tokens: () => TOKENS,
+        configs: () => [tapeConfig, brokerConfig],
+        onTickCvdChanged: () => {},
+        onProgramChanged: () => {},
+        onTapeVelocityChanged: () => { tapeChanged++; },
+        onForeignBrokerChanged: () => { brokerChanged++; },
+      },
+      {
+        fetchTapeVelocity: async (symbol, period): Promise<TapeVelocityPage> => {
+          tapeCalls++;
+          return {
+            symbol,
+            period,
+            state: "ready",
+            points: [
+              { t: t0, tps: 2.0, turnoverMillionWon: 80, buyRatioPct: 65, strength: 115.5 },
+              { t: t1, tps: 3.0, turnoverMillionWon: 150, buyRatioPct: 70, strength: 128.0 },
+            ],
+          };
+        },
+        fetchForeignBrokerSeries: async (symbol, period): Promise<ForeignBrokerSeriesPage> => {
+          brokerCalls++;
+          return {
+            symbol,
+            period,
+            state: "ready",
+            points: [
+              { t: t0, foreignEstNetQty: 1_000, top5ForeignNetQty: 600 },
+              { t: t1, foreignEstNetQty: 2_500, top5ForeignNetQty: 1_100 },
+            ],
+          };
+        },
+      },
+    );
+
+    ctl.setTarget({ symbol: "005930", period: "1m" });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(tapeCalls).toBe(1);
+    expect(brokerCalls).toBe(1);
+    expect(ctl.tapeVelocityRow(tapeConfig, t1, TOKENS, null).values.map((v) => v.text)).toEqual([
+      "체결속도 3.0/초",
+      "체결강도 128.0%",
+    ]);
+    expect(ctl.foreignBrokerFlowRow(brokerConfig, t1, TOKENS, null).values.map((v) => v.text)).toEqual([
+      "분당 증감 +1,500주",
+      "누적 순매수 +2,500주",
+    ]);
+
+    expect(ctl.applyLiveTrades("005930", [
+      { t: t1 + 10, price: 100_000, qty: 300, venue: "krx", strength: 142.5 },
+    ])).toBe(true);
+    expect(ctl.applyLiveBrokers("005930", {
+      t: t1 + 15,
+      buys: [{ code: "044", name: "모간스탠리", qty: 5_000, qtyChange: 200 }],
+      sells: [{ code: "045", name: "유비에스증권", qty: 1_000, qtyChange: 0 }],
+      foreignEstNetQty: 4_000,
+    })).toBe(true);
+
+    expect(tapeChanged).toBeGreaterThanOrEqual(2);
+    expect(brokerChanged).toBeGreaterThanOrEqual(2);
+    expect(ctl.tapeVelocityRow(tapeConfig, t1, TOKENS, null).values.map((v) => v.text)).toEqual([
+      "체결속도 3.0/초",
+      "체결강도 142.5%",
+    ]);
+    expect(ctl.foreignBrokerFlowRow(brokerConfig, t1, TOKENS, null).values.map((v) => v.text)).toEqual([
+      "분당 증감 +3,000주",
+      "누적 순매수 +4,000주",
+    ]);
+
+    ctl.setTarget({ symbol: "005930", period: "D" });
+    expect(ctl.tapeVelocityRow(tapeConfig, t1, TOKENS, null).values.map((v) => v.text)).toEqual(["주식·ETF 분봉 전용"]);
+    expect(ctl.foreignBrokerFlowRow(brokerConfig, t1, TOKENS, null).values.map((v) => v.text)).toEqual(["주식·ETF 분봉 전용"]);
+    ctl.dispose();
+  });
+
+  test("preserves 15:30 live points under regularHoursOnly when post-15:30 frames arrive", async () => {
+    const t1529 = Math.floor(Date.parse("2026-11-24T15:29:00+09:00") / 1000);
+    const t1530 = t1529 + 60;
+    const t1531 = t1530 + 60;
+    const bars: Bar[] = [{ t: t1529, o: 100, h: 101, l: 99, c: 100, v: 1000 }];
+    const tapeConfig: IndicatorConfig = {
+      id: "tv",
+      spec: { kind: "tapeVelocity", metric: "tps", showStrength: true },
+      panel: "p-tv",
+      visible: true,
+      style: { colors: ["ind-1", "ind-2"], width: 1 },
+    };
+    const brokerConfig: IndicatorConfig = {
+      id: "fb",
+      spec: { kind: "foreignBrokerFlow", source: "auto", displayMode: "both" },
+      panel: "p-fb",
+      visible: true,
+      style: { colors: ["ind-3", "ind-4"], width: 1 },
+    };
+    const ctl = new MicroIndicatorController(
+      {
+        bars: () => bars,
+        tokens: () => TOKENS,
+        configs: () => [tapeConfig, brokerConfig],
+        regularHoursOnly: () => true,
+        onTickCvdChanged: () => {},
+        onProgramChanged: () => {},
+        onTapeVelocityChanged: () => {},
+        onForeignBrokerChanged: () => {},
+      },
+      {
+        fetchTapeVelocity: async (symbol, period): Promise<TapeVelocityPage> => ({
+          symbol,
+          period,
+          state: "ready",
+          points: [{ t: t1529, tps: 1.0, turnoverMillionWon: 50, buyRatioPct: 50, strength: 100.0 }],
+        }),
+        fetchForeignBrokerSeries: async (symbol, period): Promise<ForeignBrokerSeriesPage> => ({
+          symbol,
+          period,
+          state: "ready",
+          points: [{ t: t1529, foreignEstNetQty: 1_000, top5ForeignNetQty: 1_000 }],
+        }),
+      },
+    );
+
+    ctl.setTarget({ symbol: "005930", period: "1m" });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(ctl.applyLiveTrades("005930", [
+      { t: t1530 + 5, price: 100_000, qty: 100, venue: "krx", strength: 120.0 },
+    ])).toBe(true);
+    expect(ctl.applyLiveBrokers("005930", {
+      t: t1530 + 10,
+      buys: [],
+      sells: [],
+      foreignEstNetQty: 2_500,
+    })).toBe(true);
+
+    expect(ctl.tapeLiveLatestT()).toBe(t1530);
+    expect(ctl.foreignBrokerLiveLatestT()).toBe(t1530);
+
+    expect(ctl.applyLiveTrades("005930", [
+      { t: t1531 + 5, price: 100_000, qty: 100, venue: "krx", strength: 150.0 },
+    ])).toBe(false);
+    expect(ctl.applyLiveBrokers("005930", {
+      t: t1531 + 10,
+      buys: [],
+      sells: [],
+      foreignEstNetQty: 9_000,
+    })).toBe(false);
+
+    expect(ctl.tapeLiveLatestT()).toBe(t1530);
+    expect(ctl.foreignBrokerLiveLatestT()).toBe(t1530);
+    expect(ctl.tapeVelocityRow(tapeConfig, t1529, TOKENS, null).values[1]?.text).toBe("체결강도 120.0%");
+    expect(ctl.foreignBrokerFlowRow(brokerConfig, t1529, TOKENS, null).values[1]?.text).toBe("누적 순매수 +2,500주");
     ctl.dispose();
   });
 });

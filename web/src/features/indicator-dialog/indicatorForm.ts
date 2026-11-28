@@ -5,9 +5,11 @@ import {
   type IndicatorKind,
   isFinancial,
   isFlow,
+  isForeignBrokerFlow,
   isInvestorFlow,
   isProgramFlow,
   isQuote,
+  isTapeVelocity,
   isTickCvd,
   KINDS,
   colorLine,
@@ -48,9 +50,10 @@ export const hasOverlayHeight = (draft: Pick<Draft, "form" | "placement">): bool
 
 export function hasBarOpacity(target: IndicatorKind | SpecForm): boolean {
   if (typeof target === "string") {
-    return target === "volume" || isFlow(KINDS[target].defaults);
+    return target === "volume" || target === "tapeVelocity" || target === "foreignBrokerFlow" || isFlow(KINDS[target].defaults);
   }
-  if (target.kind === "volume") return true;
+  if (target.kind === "volume" || target.kind === "tapeVelocity") return true;
+  if (target.kind === "foreignBrokerFlow") return target.text.displayMode !== "line";
   if (!isFlow(KINDS[target.kind].defaults)) return false;
   return target.text.displayMode !== "line";
 }
@@ -204,5 +207,7 @@ export function indicatorPeriodNotice(kind: IndicatorKind): string | null {
   if (isInvestorFlow(spec)) return "주식·ETF 일봉 이상(일·주·월·분기·연봉)의 투자자별 순매수 자료입니다. 억 원 단위는 일별 순매수 주수에 종가를 곱한 추정치이며, 분봉이나 지수에서는 설정을 보존하고 안내 문구만 보입니다.";
   if (isProgramFlow(spec)) return "주식·ETF 분봉(0w 수집·실시간)과 일봉 이상(일별 프로그램 매매·당일 실시간)의 프로그램 순매수 자료입니다. 지수에서는 안내 문구만 보입니다.";
   if (isTickCvd(spec)) return "주식·ETF 분봉의 체결 수급 자료입니다. 일봉 이상이나 지수에서는 안내 문구만 보입니다.";
+  if (isTapeVelocity(spec)) return "주식·ETF 분봉의 체결속도·체결강도 자료입니다. 일봉 이상이나 지수에서는 안내 문구만 보입니다.";
+  if (isForeignBrokerFlow(spec)) return "주식·ETF 분봉의 거래원(0F) 외국계 추정 순매수 자료입니다. 일봉 이상이나 지수에서는 안내 문구만 보입니다.";
   return null;
 }

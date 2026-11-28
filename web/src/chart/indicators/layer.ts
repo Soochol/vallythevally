@@ -11,6 +11,7 @@ import {
 } from "lightweight-charts";
 import { axisPriceFormat, type AxisGeometry } from "../axisFormat";
 import type { Bar } from "../../api/generated/Bar";
+import type { FeedBrokers } from "../../api/generated/FeedBrokers";
 import type { FeedProgramRow } from "../../api/generated/FeedProgramRow";
 import type { FeedTrade } from "../../api/generated/FeedTrade";
 import type { FinancialsPage } from "../../api/generated/FinancialsPage";
@@ -32,10 +33,11 @@ import { applyToPoints, DrawQueue, pointAtTime } from "./drawQueue";
 import { FinancialIndicatorStore } from "./financialFamily";
 import { addIchimokuCloud, buildIchimokuCloudPoints, ichimokuLineOpacities, ichimokuPalette, type IchimokuCloudSeries } from "./ichimokuCloud";
 import { computeAnchoredVwap, resolveQuickAnchor } from "./anchoredVwap";
-import { isAnchoredVwap, isFinancial, isFinancialBar, isFlow, isInvestorFlow, isMicro, isProIndicator, isProgramFlow, isQuoteDepth, isQuoteTotals, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, isBarLine, lineColor, placementsOf, specLines, specName, nameParts, type NameToken } from "./kinds";
+import { isAnchoredVwap, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isMicroFeed, isProPriceOverlay, isProgramFlow, isQuoteDepth, isQuoteTotals, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type TapeVelocitySpec, isBarLine, lineColor, placementsOf, specLines, specName, nameParts, type NameToken } from "./kinds";
 import { computeBarVolumeProfile } from "./volumeProfile";
 import { InvestorFlowController, type InvestorFamilyDeps, type InvestorTarget } from "./investorFamily";
 import { type MicroFamilyDeps, MicroIndicatorController, type MicroTarget, tickCvdLineValue } from "./microFamily";
+import { tapeMetricValue } from "./tapeVelocity";
 import { addOverlayLine, type OverlayPoint, type OverlaySeries } from "./overlayLine";
 import type { BarTuple, Columns, EngineErrorKind, EngineResult, FromWorker, LineInfo, Point } from "./protocol";
 import { type QuoteFamilyDeps, QuoteIndicatorController, type QuoteTarget } from "./quoteFamily";
@@ -126,11 +128,12 @@ const GUIDES: Partial<Record<Kind, number[]>> = {
   foreignFlow: [0],
   institutionFlow: [0],
   programFlow: [0],
+  foreignBrokerFlow: [0],
 };
 
 function effectiveBarOpacity(config: IndicatorConfig): number {
   const base = barOpacityOf(config.style, config.spec.kind);
-  if (isFlow(config.spec) && config.spec.displayMode === "both") {
+  if ((isFlow(config.spec) || isForeignBrokerFlow(config.spec)) && config.spec.displayMode === "both") {
     return Math.max(0.1, Math.round(base * 0.65 * 100) / 100);
   }
   return base;
@@ -278,6 +281,10 @@ export class IndicatorLayer {
     return this.micro.applyLiveProgram(symbol, row);
   }
 
+  applyLiveBrokers(symbol: SymbolCode, snapshot: FeedBrokers): boolean {
+    return this.micro.applyLiveBrokers(symbol, snapshot);
+  }
+
   setQuoteTotals(view: QuoteView<QuoteTotalPoint> | null, from: UnixSeconds | null = null): void {
     this.quotes.setTotalsOverride(view);
     this.applyQuoteTotalsUpdate(from);
@@ -326,6 +333,8 @@ export class IndicatorLayer {
         regularHoursOnly: () => this.host.regularHoursOnly?.() ?? false,
         onTickCvdChanged: (from) => this.applyTickCvdUpdate(from),
         onProgramChanged: () => this.applyProgramUpdate(),
+        onTapeVelocityChanged: (from) => this.applyTapeVelocityUpdate(from),
+        onForeignBrokerChanged: () => this.applyForeignBrokerUpdate(),
       },
       microDeps,
     );
@@ -352,6 +361,22 @@ export class IndicatorLayer {
     for (const s of this.shown.values()) if (isProgramFlow(s.config.spec)) {
       this.updateProgramStatus(s);
       if (s.config.visible) this.syncProgramFlow(s);
+    }
+    this.host.requestFrame();
+  }
+
+  private applyTapeVelocityUpdate(from: UnixSeconds | null): void {
+    for (const s of this.shown.values()) if (isTapeVelocity(s.config.spec)) {
+      this.updateTapeVelocityStatus(s);
+      if (s.config.visible) this.syncTapeVelocity(s, from);
+    }
+    this.host.requestFrame();
+  }
+
+  private applyForeignBrokerUpdate(): void {
+    for (const s of this.shown.values()) if (isForeignBrokerFlow(s.config.spec)) {
+      this.updateForeignBrokerStatus(s);
+      if (s.config.visible) this.syncForeignBrokerFlow(s);
     }
     this.host.requestFrame();
   }
@@ -517,7 +542,13 @@ export class IndicatorLayer {
       } else if (isInvestorFlow(s.config.spec)) {
         this.updateInvestorStatus(s);
         if (s.config.visible) this.syncInvestorFlow(s);
-      } else if (isProIndicator(s.config.spec)) {
+      } else if (isTapeVelocity(s.config.spec)) {
+        this.updateTapeVelocityStatus(s);
+        if (s.config.visible) this.syncTapeVelocity(s, null);
+      } else if (isForeignBrokerFlow(s.config.spec)) {
+        this.updateForeignBrokerStatus(s);
+        if (s.config.visible) this.syncForeignBrokerFlow(s);
+      } else if (isProPriceOverlay(s.config.spec)) {
         this.syncProIndicator(s);
       }
     }
@@ -595,7 +626,7 @@ export class IndicatorLayer {
 
   private resetNow(h: History, keepQuotes = false): void {
     for (const s of this.shown.values()) {
-      if (keepQuotes && (isQuoteTotals(s.config.spec) || isQuoteDepth(s.config.spec) || isMicro(s.config.spec) || isInvestorFlow(s.config.spec))) continue;
+      if (keepQuotes && (isQuoteTotals(s.config.spec) || isQuoteDepth(s.config.spec) || isMicroFeed(s.config.spec) || isInvestorFlow(s.config.spec))) continue;
       this.clearLines(s);
       if (s.config.visible) s.status = { kind: "pending" };
     }
@@ -633,7 +664,13 @@ export class IndicatorLayer {
       } else if (isInvestorFlow(s.config.spec) && !keepQuotes) {
         this.updateInvestorStatus(s);
         if (s.config.visible) this.syncInvestorFlow(s);
-      } else if (isProIndicator(s.config.spec)) {
+      } else if (isTapeVelocity(s.config.spec) && !keepQuotes) {
+        this.updateTapeVelocityStatus(s);
+        if (s.config.visible) this.syncTapeVelocity(s, null);
+      } else if (isForeignBrokerFlow(s.config.spec) && !keepQuotes) {
+        this.updateForeignBrokerStatus(s);
+        if (s.config.visible) this.syncForeignBrokerFlow(s);
+      } else if (isProPriceOverlay(s.config.spec)) {
         this.syncProIndicator(s);
       }
     }
@@ -814,7 +851,7 @@ export class IndicatorLayer {
   refreshPriceFormat(): void {
     for (const s of this.shown.values()) {
       for (const line of s.lines) {
-        line.series.applyOptions({ priceFormat: this.priceFormat(s.config) });
+        line.series.applyOptions({ priceFormat: this.linePriceFormat(s.config, line.id) });
         line.legendDirty = true;
       }
       if (s.cloud) s.cloud.applyOptions({ priceFormat: this.priceFormat(s.config) });
@@ -873,6 +910,12 @@ export class IndicatorLayer {
       }
       if (isProgramFlow(config.spec)) {
         return { ...this.micro.programFlowRow(config, time, tokens, panelInfo), draggable };
+      }
+      if (isTapeVelocity(config.spec)) {
+        return { ...this.micro.tapeVelocityRow(config, time, tokens, panelInfo), draggable };
+      }
+      if (isForeignBrokerFlow(config.spec)) {
+        return { ...this.micro.foreignBrokerFlowRow(config, time, tokens, panelInfo), draggable };
       }
       if (isInvestorFlow(config.spec)) {
         return { ...this.investors.row(config, time, tokens, panelInfo), draggable };
@@ -1207,7 +1250,24 @@ export class IndicatorLayer {
             if (line.points.length) this.draw(line, line.points);
           }
         }
-      } else if (isProIndicator(s.config.spec)) {
+      } else if (isTapeVelocity(s.config.spec)) {
+        this.updateTapeVelocityStatus(s);
+        if (s.config.visible) {
+          for (const line of s.lines) {
+            line.points = this.buildTapeVelocityPoints(line, s.config.spec);
+            if (line.points.length) this.draw(line, line.points);
+          }
+        }
+      } else if (isForeignBrokerFlow(s.config.spec)) {
+        this.updateForeignBrokerStatus(s);
+        if (s.config.visible) {
+          const data = this.micro.foreignBrokerSeriesFor(s.config);
+          for (const line of s.lines) {
+            line.points = this.foreignBrokerLinePoints(line.id, data);
+            if (line.points.length) this.draw(line, line.points);
+          }
+        }
+      } else if (isProPriceOverlay(s.config.spec)) {
         this.syncProIndicator(s);
       } else {
         for (const line of s.lines) if (line.points.length) this.draw(line, line.points);
@@ -1237,18 +1297,27 @@ export class IndicatorLayer {
     });
   }
 
+  private linePriceFormat(config: IndicatorConfig, id: LineId): PriceFormat {
+    if (id === "programShare" || id === "tapeStrength") return axisPriceFormat("%", 0.1);
+    return this.priceFormat(config);
+  }
+
   private addPlot(config: IndicatorConfig, id: LineId, i: number, pane: number): Plot {
-    const priceFormat = id === "programShare" ? axisPriceFormat("%", 0.1) : this.priceFormat(config);
+    const priceFormat = this.linePriceFormat(config, id);
     const resolvedSlot = pane > 0 ? this.resolvedScaleOf(config).slot : "right";
     const scaleOverride = isVolumeOverPrice(config)
       ? { priceScaleId: `volume:${config.id}` }
       : id === "programShare"
         ? { priceScaleId: `programShare:${config.id}` }
-        : id === "flowCum"
-          ? { priceScaleId: `flowCum:${config.id}` }
-          : pane > 0 && resolvedSlot !== "right"
-            ? { priceScaleId: priceScaleIdFor(config, resolvedSlot) }
-            : {};
+        : id === "tapeStrength"
+          ? { priceScaleId: `tapeStrength:${config.id}` }
+          : id === "flowCum"
+            ? { priceScaleId: `flowCum:${config.id}` }
+            : id === "foreignBrokerCum" && isForeignBrokerFlow(config.spec) && config.spec.displayMode === "both"
+              ? { priceScaleId: `foreignBrokerCum:${config.id}` }
+              : pane > 0 && resolvedSlot !== "right"
+                ? { priceScaleId: priceScaleIdFor(config, resolvedSlot) }
+                : {};
     const options = { ...this.lineOptions(config, id, i), priceFormat, ...scaleOverride };
     const bar = isFinancial(config.spec) ? isFinancialBar(config.spec.kind) : isBarLine(id);
     if (!bar) return { overlay: true, series: addOverlayLine(this.host.chart, options, pane, isOverlay(config, id)) };
@@ -1384,6 +1453,14 @@ export class IndicatorLayer {
     if (isFlow(config.spec)) {
       return axisPriceFormat(config.spec.unit, config.spec.unit === "shares" ? 1 : 0.01, this.axisGeometry(config));
     }
+    if (isForeignBrokerFlow(config.spec)) {
+      return axisPriceFormat("shares", 1, this.axisGeometry(config));
+    }
+    if (isTapeVelocity(config.spec)) {
+      return config.spec.metric === "buyRatio"
+        ? axisPriceFormat("%", 0.1, this.axisGeometry(config))
+        : axisPriceFormat("index", 0.01, this.axisGeometry(config));
+    }
     if (config.panel === "price" && !isVolumeOverPrice(config)) {
       return axisPriceFormat(this.host.isIndex() ? "index" : "price", this.host.isIndex() ? 0.01 : 1, this.host.priceAxisGeometry?.() ?? this.axisGeometry(config));
     }
@@ -1461,6 +1538,18 @@ export class IndicatorLayer {
         this.syncProgramFlow(s);
       }
     }
+    const tapePt = this.micro.tapePointAt(bar.t);
+    if (tapePt) {
+      for (const s of this.shown.values()) if (s.config.visible && isTapeVelocity(s.config.spec)) {
+        this.syncTapeVelocity(s, bar.t);
+      }
+    }
+    const brokerPt = this.micro.foreignBrokerPointAt(bar.t);
+    if (brokerPt) {
+      for (const s of this.shown.values()) if (s.config.visible && isForeignBrokerFlow(s.config.spec)) {
+        this.syncForeignBrokerFlow(s);
+      }
+    }
   }
 
   private updateTickCvdStatus(s: Shown): void {
@@ -1477,6 +1566,22 @@ export class IndicatorLayer {
       return;
     }
     s.status = this.micro.programState() === "loading" ? { kind: "pending" } : { kind: "ready" };
+  }
+
+  private updateTapeVelocityStatus(s: Shown): void {
+    if (!s.config.visible) {
+      s.status = { kind: "hidden" };
+      return;
+    }
+    s.status = this.micro.tapeState() === "loading" ? { kind: "pending" } : { kind: "ready" };
+  }
+
+  private updateForeignBrokerStatus(s: Shown): void {
+    if (!s.config.visible) {
+      s.status = { kind: "hidden" };
+      return;
+    }
+    s.status = this.micro.foreignBrokerState() === "loading" ? { kind: "pending" } : { kind: "ready" };
   }
 
   private updateInvestorStatus(s: Shown): void {
@@ -1565,6 +1670,89 @@ export class IndicatorLayer {
     const data = this.micro.programSeriesFor(s.config);
     for (const line of s.lines) {
       line.points = this.programLinePoints(line.id, data);
+      this.queue.push(line, { op: "set", points: line.points });
+    }
+  }
+
+  private buildTapeVelocityPoints(line: Line, spec: TapeVelocitySpec): Point[] {
+    const out: Point[] = [];
+    let prevHad = true;
+    for (let i = 0; i < this.display.length; i++) {
+      const t = this.display[i]!.t;
+      const pt = this.micro.tapePointAt(t);
+      if (!pt) {
+        prevHad = false;
+        continue;
+      }
+      if (line.id === "tapeStrength") {
+        if (pt.strength === undefined) {
+          prevHad = false;
+          continue;
+        }
+        out.push(prevHad ? { t, v: pt.strength } : { t, v: pt.strength, break: true });
+      } else {
+        const v = tapeMetricValue(pt, spec.metric);
+        const up = pt.buyRatioPct >= 50;
+        out.push(prevHad ? { t, v, up } : { t, v, up, break: true });
+      }
+      prevHad = true;
+    }
+    const liveT = this.micro.tapeLiveLatestT();
+    const lastBarT = this.display.at(-1)?.t ?? null;
+    if (liveT !== null && (lastBarT === null || liveT > lastBarT)) {
+      const livePt = this.micro.tapePointAt(liveT);
+      if (livePt) {
+        if (line.id === "tapeStrength") {
+          if (livePt.strength !== undefined) out.push({ t: liveT, v: livePt.strength });
+        } else {
+          out.push({ t: liveT, v: tapeMetricValue(livePt, spec.metric), up: livePt.buyRatioPct >= 50 });
+        }
+      }
+    }
+    return out;
+  }
+
+  private syncTapeVelocity(s: Shown, from: UnixSeconds | null): void {
+    if (!isTapeVelocity(s.config.spec)) return;
+    const spec = s.config.spec;
+    if (from === null) {
+      for (const line of s.lines) {
+        line.points = this.buildTapeVelocityPoints(line, spec);
+        this.queue.push(line, { op: "set", points: line.points });
+      }
+      return;
+    }
+    const pt = this.micro.tapePointAt(from);
+    if (!pt) return;
+    for (const line of s.lines) {
+      if (line.id === "tapeStrength" && pt.strength === undefined) continue;
+      const lastT = line.points.at(-1)?.t ?? -Infinity;
+      if (from < lastT) {
+        line.points = this.buildTapeVelocityPoints(line, spec);
+        this.queue.push(line, { op: "set", points: line.points });
+      } else {
+        const point: Point = line.id === "tapeStrength"
+          ? { t: from, v: pt.strength! }
+          : { t: from, v: tapeMetricValue(pt, spec.metric), up: pt.buyRatioPct >= 50 };
+        line.points = applyToPoints(line.points, { op: "update", point });
+        this.queue.push(line, { op: "update", point });
+      }
+    }
+  }
+
+  private foreignBrokerLinePoints(
+    lineId: LineId,
+    data: ReturnType<MicroIndicatorController["foreignBrokerSeriesFor"]>,
+  ): Point[] {
+    if (lineId === "foreignBrokerBar") return data.bar;
+    if (lineId === "foreignBrokerCum") return data.cum;
+    return [];
+  }
+
+  private syncForeignBrokerFlow(s: Shown): void {
+    const data = this.micro.foreignBrokerSeriesFor(s.config);
+    for (const line of s.lines) {
+      line.points = this.foreignBrokerLinePoints(line.id, data);
       this.queue.push(line, { op: "set", points: line.points });
     }
   }
@@ -1757,8 +1945,8 @@ export class IndicatorLayer {
     const time = toChartTime(pt.t);
     if (!isBarLine(line.id)) return { time, value: pt.v };
     const t = this.host.tokens();
-    if (line.id === "volume") return { time, value: pt.v, color: withAlpha(pt.up !== false ? t.up : t.down, line.barOpacity) };
-    if (line.id === "flowBar") return { time, value: pt.v, color: withAlpha(pt.v >= 0 ? t.up : t.down, line.barOpacity) };
+    if (line.id === "volume" || line.id === "tapeBar") return { time, value: pt.v, color: withAlpha(pt.up !== false ? t.up : t.down, line.barOpacity) };
+    if (line.id === "flowBar" || line.id === "foreignBrokerBar") return { time, value: pt.v, color: withAlpha(pt.v >= 0 ? t.up : t.down, line.barOpacity) };
     return { time, value: pt.v, color: pt.v >= 0 ? t.upVol : t.downVol };
   }
 

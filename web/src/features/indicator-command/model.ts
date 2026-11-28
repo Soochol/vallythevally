@@ -1,4 +1,4 @@
-import { isFinancial, isInvestorFlow, isQuote, isTickCvd, KINDS, type IndicatorKind } from "../../chart/indicators/kinds";
+import { isFinancial, isForeignBrokerFlow, isInvestorFlow, isQuote, isTapeVelocity, isTickCvd, KINDS, type IndicatorKind } from "../../chart/indicators/kinds";
 import type { ChartSettings } from "../../chart/settings";
 import { parseIndicatorInput, type IndicatorCandidate } from "./parseInput";
 
@@ -18,7 +18,7 @@ export function indicatorPeriodBadge(kind: IndicatorKind): string | null {
   const spec = KINDS[kind].defaults;
   if (isFinancial(spec)) return "분기·연";
   if (isInvestorFlow(spec)) return "일봉+";
-  if (isQuote(spec) || isTickCvd(spec)) return "분봉";
+  if (isQuote(spec) || isTickCvd(spec) || isTapeVelocity(spec) || isForeignBrokerFlow(spec)) return "분봉";
   return null;
 }
 

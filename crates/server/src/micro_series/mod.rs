@@ -187,6 +187,36 @@ pub struct TapeVelocityPage {
     pub points: Vec<TapeVelocityPoint>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ForeignBrokerSeriesPoint {
+    pub t: UnixSeconds,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number")]
+    pub foreign_est_net_qty: Option<i64>,
+    #[ts(type = "number")]
+    pub top5_foreign_net_qty: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ForeignBrokerSeriesPage {
+    pub symbol: SymbolCode,
+    pub period: api::Period,
+    pub state: MicroSeriesState,
+    pub points: Vec<ForeignBrokerSeriesPoint>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BrokerMinuteBucket {
+    pub minute_unix: i64,
+    pub foreign_est_net_qty: Option<i64>,
+    pub top5_foreign_net_qty: i64,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct TickMinuteBucket {
     pub minute_unix: i64,
@@ -375,6 +405,160 @@ fn merge_program_minutes(date: KstDate, existing: &[ProgramMinuteBucket], added:
         });
     }
     slots.into_iter().flatten().collect()
+}
+
+const FOREIGN_BROKER_KEYWORDS: &[&str] = &[
+    "모건",
+    "모간",
+    "JP모간",
+    "제이피모간",
+    "골드만",
+    "메릴",
+    "UBS",
+    "유비에스",
+    "씨티",
+    "CLSA",
+    "HSBC",
+    "노무라",
+    "맥쿼리",
+    "다이와",
+    "도이치",
+    "BNP",
+    "SG",
+    "소시에테",
+    "제프리스",
+    "바클레이",
+    "크레디트",
+    "CS",
+    "홍콩상하이",
+    "미즈호",
+    "스탠다드",
+    "CIMB",
+];
+
+pub fn is_foreign_broker_name(name: &str) -> bool {
+    let normalized: String = name
+        .chars()
+        .filter(|ch| !ch.is_whitespace() && *ch != '.')
+        .collect::<String>()
+        .to_uppercase();
+    FOREIGN_BROKER_KEYWORDS.iter().any(|kw| normalized.contains(kw))
+}
+
+pub fn top5_foreign_net_qty(snapshot: &api::FeedBrokers) -> i64 {
+    let buy: i128 = snapshot
+        .buys
+        .iter()
+        .filter(|entry| is_foreign_broker_name(&entry.name))
+        .map(|entry| i128::from(entry.qty))
+        .sum();
+    let sell: i128 = snapshot
+        .sells
+        .iter()
+        .filter(|entry| is_foreign_broker_name(&entry.name))
+        .map(|entry| i128::from(entry.qty))
+        .sum();
+    (buy - sell).clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64
+}
+
+fn broker_minute_slot(day_start: i64, unix_sec: i64) -> Option<usize> {
+    let bucket = Period::M1.trade_bucket(KstTime::from_unix(unix_sec)).start().unix();
+    let offset = bucket - day_start;
+    if offset < 0 || offset >= (MINUTES_PER_DAY as i64) * 60 {
+        return None;
+    }
+    Some((offset / 60) as usize)
+}
+
+fn apply_broker_snapshot_to_slot(slots: &mut [Option<BrokerMinuteBucket>; MINUTES_PER_DAY], day_start: i64, snapshot: &api::FeedBrokers) {
+    let Some(minute_idx) = broker_minute_slot(day_start, snapshot.t.0) else {
+        return;
+    };
+    let prev_est = slots[minute_idx].and_then(|bucket| bucket.foreign_est_net_qty);
+    slots[minute_idx] = Some(BrokerMinuteBucket {
+        minute_unix: day_start + (minute_idx as i64) * 60,
+        foreign_est_net_qty: snapshot.foreign_est_net_qty.or(prev_est),
+        top5_foreign_net_qty: top5_foreign_net_qty(snapshot),
+    });
+}
+
+pub fn bucket_brokers_by_minute(date: KstDate, snapshots: &[api::FeedBrokers]) -> Vec<BrokerMinuteBucket> {
+    if snapshots.is_empty() {
+        return Vec::new();
+    }
+    let day_start = KstTime::from_kst_civil(date, TimeOfDay::MIDNIGHT).unix();
+    let mut slots: [Option<BrokerMinuteBucket>; MINUTES_PER_DAY] = [None; MINUTES_PER_DAY];
+    for snapshot in snapshots {
+        apply_broker_snapshot_to_slot(&mut slots, day_start, snapshot);
+    }
+    slots.into_iter().flatten().collect()
+}
+
+fn merge_broker_minutes(date: KstDate, existing: &[BrokerMinuteBucket], added: &[api::FeedBrokers]) -> Vec<BrokerMinuteBucket> {
+    if added.is_empty() {
+        return existing.to_vec();
+    }
+    let day_start = KstTime::from_kst_civil(date, TimeOfDay::MIDNIGHT).unix();
+    let mut slots: [Option<BrokerMinuteBucket>; MINUTES_PER_DAY] = [None; MINUTES_PER_DAY];
+    for bucket in existing {
+        let offset = bucket.minute_unix - day_start;
+        if offset >= 0 && offset < (MINUTES_PER_DAY as i64) * 60 {
+            slots[(offset / 60) as usize] = Some(*bucket);
+        }
+    }
+    for snapshot in added {
+        apply_broker_snapshot_to_slot(&mut slots, day_start, snapshot);
+    }
+    slots.into_iter().flatten().collect()
+}
+
+pub fn rollup_foreign_broker_day(
+    minutes: &[BrokerMinuteBucket],
+    period_secs: i64,
+    from: Option<i64>,
+    to: Option<i64>,
+) -> Vec<ForeignBrokerSeriesPoint> {
+    if minutes.is_empty() || period_secs <= 0 {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut idx = 0usize;
+    while idx < minutes.len() {
+        let bar_t = bucket_start(minutes[idx].minute_unix, period_secs);
+        let mut last = minutes[idx];
+        idx += 1;
+        while idx < minutes.len() && bucket_start(minutes[idx].minute_unix, period_secs) == bar_t {
+            let next = minutes[idx];
+            last = BrokerMinuteBucket {
+                minute_unix: next.minute_unix,
+                foreign_est_net_qty: next.foreign_est_net_qty.or(last.foreign_est_net_qty),
+                top5_foreign_net_qty: next.top5_foreign_net_qty,
+            };
+            idx += 1;
+        }
+        if in_requested_range(bar_t, from, to, period_secs) {
+            out.push(ForeignBrokerSeriesPoint {
+                t: UnixSeconds(bar_t),
+                foreign_est_net_qty: last.foreign_est_net_qty,
+                top5_foreign_net_qty: last.top5_foreign_net_qty,
+            });
+        }
+    }
+    out
+}
+
+pub fn aggregate_foreign_broker_day(
+    date: KstDate,
+    snapshots: &[api::FeedBrokers],
+    period: Period,
+    from: Option<i64>,
+    to: Option<i64>,
+) -> Vec<ForeignBrokerSeriesPoint> {
+    let Some(period_secs) = period_seconds(period) else {
+        return Vec::new();
+    };
+    let minutes = bucket_brokers_by_minute(date, snapshots);
+    rollup_foreign_broker_day(&minutes, period_secs, from, to)
 }
 
 pub fn period_seconds(period: Period) -> Option<i64> {
@@ -673,6 +857,7 @@ impl<V> DayLru<V> {
 pub struct MicroSeriesCache {
     ticks: Mutex<DayLru<TickMinuteBucket>>,
     program: Mutex<DayLru<ProgramMinuteBucket>>,
+    brokers: Mutex<DayLru<BrokerMinuteBucket>>,
 }
 
 impl Default for MicroSeriesCache {
@@ -686,6 +871,7 @@ impl MicroSeriesCache {
         Self {
             ticks: Mutex::new(DayLru::new()),
             program: Mutex::new(DayLru::new()),
+            brokers: Mutex::new(DayLru::new()),
         }
     }
 
@@ -750,6 +936,37 @@ impl MicroSeriesCache {
         self.program.lock().expect("micro program cache").insert(key, slice.cursor, Arc::clone(&built));
         Ok((true, built))
     }
+
+    async fn load_broker_minutes(
+        &self,
+        st: &AppState,
+        paths: CollectorPaths,
+        stock: StockCode,
+        date: KstDate,
+        date_str: &str,
+        now: KstTime,
+    ) -> Result<(bool, Arc<Vec<BrokerMinuteBucket>>), String> {
+        let key = (stock.as_str().to_owned(), date_str.to_owned());
+        let cached = self.brokers.lock().expect("micro brokers cache").peek(&key);
+        let after = cached.as_ref().map(|(cursor, _)| cursor.as_str());
+        let slice = st.collected.broker_day(paths, stock, date, date_str, after, now).await?;
+        if slice.source == BrokerDaySource::None {
+            return Ok((false, Arc::new(Vec::new())));
+        }
+        if !slice.reset
+            && let Some((_, prev_buckets)) = cached
+        {
+            if slice.snapshots.is_empty() {
+                return Ok((true, prev_buckets));
+            }
+            let merged = Arc::new(merge_broker_minutes(date, &prev_buckets, &slice.snapshots));
+            self.brokers.lock().expect("micro brokers cache").insert(key, slice.cursor, Arc::clone(&merged));
+            return Ok((true, merged));
+        }
+        let built = Arc::new(bucket_brokers_by_minute(date, &slice.snapshots));
+        self.brokers.lock().expect("micro brokers cache").insert(key, slice.cursor, Arc::clone(&built));
+        Ok((true, built))
+    }
 }
 
 pub fn routes() -> Router<Arc<AppState>> {
@@ -759,6 +976,7 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/symbols/{code}/program-series", get(program_series))
         .route("/api/symbols/{code}/volume-profile", get(volume_profile))
         .route("/api/symbols/{code}/tape-velocity", get(tape_velocity))
+        .route("/api/symbols/{code}/foreign-broker-series", get(foreign_broker_series))
         .route("/api/watch/micro", get(watch_micro))
         .layer(Extension(cache))
 }
@@ -972,7 +1190,7 @@ pub fn rollup_tape_velocity_day(
     }
     let mut grouped: BTreeMap<i64, (u64, u128, u64, u64)> = BTreeMap::new();
     for m in minutes {
-        let bucket = (m.minute_unix / period_secs) * period_secs;
+        let bucket = bucket_start(m.minute_unix, period_secs);
         let entry = grouped.entry(bucket).or_insert((0, 0, 0, 0));
         entry.0 = entry.0.saturating_add(m.tick_count);
         entry.1 = entry.1.saturating_add(m.total_traded_won);
@@ -985,7 +1203,7 @@ pub fn rollup_tape_velocity_day(
     for (bucket_t, (ticks, traded_won, buy_vol, sell_vol)) in grouped {
         cum_buy = cum_buy.saturating_add(buy_vol);
         cum_sell = cum_sell.saturating_add(sell_vol);
-        if from.is_some_and(|start| bucket_t < start) || to.is_some_and(|end| bucket_t > end) {
+        if !in_requested_range(bucket_t, from, to, period_secs) {
             continue;
         }
         let total_vol = buy_vol.saturating_add(sell_vol);
@@ -1156,6 +1374,80 @@ async fn tape_velocity(
         }));
     }
     Ok(Json(TapeVelocityPage {
+        symbol: symbol_code(query.stock),
+        period: query.period.into(),
+        state: MicroSeriesState::Ready,
+        points,
+    }))
+}
+
+async fn foreign_broker_series(
+    State(st): State<Arc<AppState>>,
+    Extension(cache): Extension<Arc<MicroSeriesCache>>,
+    Path(code): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Result<Json<ForeignBrokerSeriesPage>, ApiFailure> {
+    let query = parse_query(&code, &q)?;
+    let paths = st.collector_paths.snapshot();
+    if !paths_enabled(&paths) && paths.archive_dir().is_none() {
+        return Ok(Json(ForeignBrokerSeriesPage {
+            symbol: symbol_code(query.stock),
+            period: query.period.into(),
+            state: MicroSeriesState::Disabled,
+            points: Vec::new(),
+        }));
+    }
+    let now = st.clock.now();
+    let dates = match explicit_dates(query.from, query.to, now)? {
+        Some(dates) => dates,
+        None => {
+            let available = st
+                .collected
+                .broker_days(paths.clone(), query.stock, now)
+                .await
+                .map_err(|e| internal_error("거래원 수집 날짜 목록을 읽지 못했습니다", e))?;
+            let Some(latest_str) = available.days.last() else {
+                return Ok(Json(ForeignBrokerSeriesPage {
+                    symbol: symbol_code(query.stock),
+                    period: query.period.into(),
+                    state: MicroSeriesState::NotCollected,
+                    points: Vec::new(),
+                }));
+            };
+            let Some(latest) = KstDate::parse_yyyymmdd(latest_str) else {
+                return Err(internal_error("거래원 수집 날짜 형식이 잘못되었습니다", latest_str));
+            };
+            vec![latest]
+        }
+    };
+    let mut any_collected = false;
+    let mut points = Vec::new();
+    for date in dates {
+        let date_str = format_yyyymmdd(date);
+        let (collected, minutes) = cache
+            .load_broker_minutes(&st, paths.clone(), query.stock, date, &date_str, now)
+            .await
+            .map_err(|e| internal_error("수집 거래원 자료를 읽지 못했습니다", e))?;
+        if collected {
+            any_collected = true;
+            points.extend(rollup_foreign_broker_day(&minutes, query.period_secs, query.from, query.to));
+        }
+    }
+    if !any_collected {
+        let available = st
+            .collected
+            .broker_days(paths, query.stock, now)
+            .await
+            .map_err(|e| internal_error("거래원 수집 날짜 목록을 읽지 못했습니다", e))?;
+        let state = if available.days.is_empty() { MicroSeriesState::NotCollected } else { MicroSeriesState::Ready };
+        return Ok(Json(ForeignBrokerSeriesPage {
+            symbol: symbol_code(query.stock),
+            period: query.period.into(),
+            state,
+            points: Vec::new(),
+        }));
+    }
+    Ok(Json(ForeignBrokerSeriesPage {
         symbol: symbol_code(query.stock),
         period: query.period.into(),
         state: MicroSeriesState::Ready,
@@ -1936,5 +2228,65 @@ mod tests {
         assert!((weekly[0].sell_amount_million_won - 30.0).abs() < 1e-9);
         assert!((weekly[0].program_share_pct.unwrap() - 30.0).abs() < 1e-9);
         assert!((weekly[0].day_traded_million_won.unwrap() - 300.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn tape_velocity_rolls_up_metrics_and_aligns_mid_bucket_from() {
+        let day = date(23);
+        let ticks = vec![
+            tick(9, 0, 10, 100_000, 100),
+            tick(9, 1, 20, 100_000, 200),
+            tick(9, 2, 30, 100_000, -100),
+            tick(9, 5, 10, 100_000, 300),
+        ];
+        let minutes = bucket_ticks_by_minute(day, &ticks);
+        let mid_from = KstTime::from_kst_civil(day, TimeOfDay::hms(9, 2, 0).unwrap()).unix();
+        let points = rollup_tape_velocity_day(&minutes, 300, Some(mid_from), None);
+        assert_eq!(points.len(), 2);
+        assert_eq!(points[0].t.0, KstTime::from_kst_civil(day, TimeOfDay::hms(9, 0, 0).unwrap()).unix());
+        assert!((points[0].tps - (3.0 / 300.0)).abs() < 1e-9);
+        assert!((points[0].turnover_million_won - 40.0).abs() < 1e-9);
+        assert!((points[0].buy_ratio_pct - 75.0).abs() < 1e-9);
+        assert!((points[0].strength.unwrap() - 300.0).abs() < 1e-9);
+        assert_eq!(points[1].t.0, KstTime::from_kst_civil(day, TimeOfDay::hms(9, 5, 0).unwrap()).unix());
+        assert!((points[1].strength.unwrap() - 500.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn foreign_broker_aggregates_fid267_top5_aliases_and_close_grace() {
+        assert!(is_foreign_broker_name("모간스탠리"));
+        assert!(is_foreign_broker_name("유비에스증권"));
+        assert!(is_foreign_broker_name("H S B C"));
+        assert!(is_foreign_broker_name("C.L.S.A 증권"));
+        assert!(is_foreign_broker_name("소시에테제네랄"));
+        assert!(!is_foreign_broker_name("키움증권"));
+
+        let day = date(23);
+        let snap = |hh: u32, mm: u32, ss: u32, est: Option<i64>, buy_qty: u64, sell_qty: u64| api::FeedBrokers {
+            t: UnixSeconds(KstTime::from_kst_civil(day, TimeOfDay::hms(hh, mm, ss).unwrap()).unix()),
+            buys: vec![
+                api::FeedBroker { code: "044".into(), name: "모간스탠리".into(), qty: buy_qty, qty_change: 0 },
+                api::FeedBroker { code: "050".into(), name: "키움증권".into(), qty: 9999, qty_change: 0 },
+            ],
+            sells: vec![
+                api::FeedBroker { code: "045".into(), name: "유비에스증권".into(), qty: sell_qty, qty_change: 0 },
+            ],
+            foreign_est_net_qty: est,
+            foreign_est_net_change: None,
+        };
+        let snapshots = vec![
+            snap(9, 0, 10, Some(5_000), 3_000, 1_000),
+            snap(9, 3, 20, None, 4_500, 1_500),
+            snap(19, 59, 40, Some(8_000), 6_000, 2_000),
+            snap(20, 0, 5, Some(9_200), 7_200, 2_000),
+        ];
+        let points = aggregate_foreign_broker_day(day, &snapshots, Period::M5, None, None);
+        assert_eq!(points.len(), 2);
+        assert_eq!(points[0].t.0, KstTime::from_kst_civil(day, TimeOfDay::hms(9, 0, 0).unwrap()).unix());
+        assert_eq!(points[0].foreign_est_net_qty, Some(5_000));
+        assert_eq!(points[0].top5_foreign_net_qty, 3_000);
+        assert_eq!(points[1].t.0, KstTime::from_kst_civil(day, TimeOfDay::hms(19, 55, 0).unwrap()).unix());
+        assert_eq!(points[1].foreign_est_net_qty, Some(9_200));
+        assert_eq!(points[1].top5_foreign_net_qty, 5_200);
     }
 }
