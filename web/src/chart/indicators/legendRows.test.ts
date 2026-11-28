@@ -245,3 +245,42 @@ test("최소 단계의 지표 버튼은 1클릭으로 플로팅 목록을 열고
   expect(fold.lastElementChild?.textContent).toBe("▾");
   legend.dispose();
 });
+
+test("서로 다른 cellId의 지표 범례는 각자 독립적으로 접히고 펼쳐진다", () => {
+  const store = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => { store.set(key, value); },
+  });
+  resetIndicatorsPinnedCache();
+
+  const onFoldA = vi.fn();
+  const onFoldB = vi.fn();
+  const legendA = new IndicatorLegend(document.createElement("div"), () => {}, onFoldA, "cell-0");
+  const legendB = new IndicatorLegend(document.createElement("div"), () => {}, onFoldB, "cell-1");
+  legendA.render(MOVING_AVERAGES.slice(0, 4), []);
+  legendB.render(MOVING_AVERAGES.slice(0, 4), []);
+
+  const boxA = legendA.priceBox as unknown as FakeElement;
+  const foldA = boxA.children[0]!;
+  const boxB = legendB.priceBox as unknown as FakeElement;
+  const foldB = boxB.children[0]!;
+
+  expect(boxA.hasAttribute("data-folded")).toBe(false);
+  expect(boxB.hasAttribute("data-folded")).toBe(false);
+
+  foldA.dispatch("click");
+  expect(boxA.hasAttribute("data-folded")).toBe(true);
+  expect(foldA.getAttribute("aria-expanded")).toBe("false");
+  expect(boxB.hasAttribute("data-folded")).toBe(false);
+  expect(foldB.getAttribute("aria-expanded")).toBe("true");
+  expect(onFoldA).toHaveBeenCalledTimes(1);
+  expect(onFoldB).toHaveBeenCalledTimes(0);
+
+  legendB.setCellId("cell-0");
+  expect(boxB.hasAttribute("data-folded")).toBe(true);
+  expect(foldB.getAttribute("aria-expanded")).toBe("false");
+
+  legendA.dispose();
+  legendB.dispose();
+});

@@ -165,6 +165,7 @@ export type CellStatus =
 type ReadyStatus = Extract<CellStatus, { kind: "ready" }>;
 
 export interface ControllerDeps {
+  cellId?: string;
   tokens: ThemeTokens;
   onStatus: (s: CellStatus) => void;
   fetchPage?: FetchPage;
@@ -332,7 +333,12 @@ export class ChartController {
       { fetchInvestorNetShares: deps.fetchInvestorNetShares },
     );
     this.indicators.attachMainSeries(this.main.api);
-    this.indicatorLegend = new IndicatorLegend(el, (id, command, anchor, field) => deps.onIndicatorCommand?.(id, command, anchor, field), () => this.legend.fit("content"));
+    this.indicatorLegend = new IndicatorLegend(
+      el,
+      (id, command, anchor, field) => deps.onIndicatorCommand?.(id, command, anchor, field),
+      () => this.legend.fit("content"),
+      deps.cellId,
+    );
     this.compareLegend = new CompareLegend((code) => deps.onCompareRemove?.(code));
     this.legend.body.append(this.indicatorLegend.priceBox, this.compareLegend.box);
     this.resize = new ResizeObserver(() => {
@@ -1194,6 +1200,10 @@ export class ChartController {
   private active = true;
   private dirtyWhileInactive = false;
   private reportedCorner = { width: 0, height: 0 };
+
+  setCellId(cellId: string): void {
+    this.indicatorLegend.setCellId(cellId);
+  }
 
   setActive(active: boolean): void {
     if (this.active === active) return;
