@@ -1,4 +1,5 @@
 import type { LayoutWindow } from "../api/generated/LayoutWindow";
+import type { LadderDensity } from "../features/order/orderSettings";
 
 export const WINDOW_HEAD_HEIGHT = 34;
 export const MAX_WINDOWS = 50;
@@ -50,17 +51,48 @@ export interface WindowIdentity {
 
 export interface WindowRef extends WindowIdentity {
   rateHidden: boolean;
+  ladderDensity?: LadderDensity;
 }
 
 export const LADDER_RATE_WIDTH = 48;
 
 export const isLadderKind = (kind: WindowKind): boolean => kind === "book" || kind === "order";
 
+type LadderKind = "book" | "order";
+type DensityMinSizes = Readonly<Record<LadderDensity, WindowKindSpec["minSize"]>>;
+
 const withoutRate = ({ w, h }: WindowKindSpec["minSize"]): WindowKindSpec["minSize"] => Object.freeze({ w: w - LADDER_RATE_WIDTH, h });
 
-const RATE_HIDDEN_MIN_SIZES: Partial<Record<WindowKind, WindowKindSpec["minSize"]>> = {
-  book: withoutRate(WINDOW_KINDS.book.minSize),
-  order: withoutRate(WINDOW_KINDS.order.minSize),
-};
+const LADDER_DENSITY_MIN_SIZES: Readonly<Record<LadderKind, DensityMinSizes>> = Object.freeze({
+  book: Object.freeze({
+    ultra: Object.freeze({ w: 240, h: 204 }),
+    compact: Object.freeze({ w: 260, h: 252 }),
+    normal: WINDOW_KINDS.book.minSize,
+    spacious: WINDOW_KINDS.book.minSize,
+  }),
+  order: Object.freeze({
+    ultra: Object.freeze({ w: 340, h: 360 }),
+    compact: Object.freeze({ w: 380, h: 440 }),
+    normal: WINDOW_KINDS.order.minSize,
+    spacious: WINDOW_KINDS.order.minSize,
+  }),
+});
 
-export const contentMinSize = (kind: WindowKind, rateHidden = false): WindowKindSpec["minSize"] => (rateHidden ? RATE_HIDDEN_MIN_SIZES[kind] : undefined) ?? WINDOW_KINDS[kind].minSize;
+const withoutRateTable = (table: DensityMinSizes): DensityMinSizes => Object.freeze({
+  ultra: withoutRate(table.ultra),
+  compact: withoutRate(table.compact),
+  normal: withoutRate(table.normal),
+  spacious: withoutRate(table.spacious),
+});
+
+const LADDER_RATE_HIDDEN_MIN_SIZES: Readonly<Record<LadderKind, DensityMinSizes>> = Object.freeze({
+  book: withoutRateTable(LADDER_DENSITY_MIN_SIZES.book),
+  order: withoutRateTable(LADDER_DENSITY_MIN_SIZES.order),
+});
+
+export const contentMinSize = (kind: WindowKind, rateHidden = false, ladderDensity: LadderDensity = "normal"): WindowKindSpec["minSize"] => {
+  if (kind === "book" || kind === "order") {
+    return (rateHidden ? LADDER_RATE_HIDDEN_MIN_SIZES : LADDER_DENSITY_MIN_SIZES)[kind][ladderDensity];
+  }
+  return WINDOW_KINDS[kind].minSize;
+};

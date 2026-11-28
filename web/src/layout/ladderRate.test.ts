@@ -27,6 +27,27 @@ test("등락률을 끈 최소 폭은 호가주문 372px, 10호가 232px이고 �
   expect(minWindowSize("order", true)).toEqual({ w: 372, h: minWindowSize("order").h });
 });
 
+test("호가 간격별 최소 크기는 초촘촘·촘촘에서 완화되고 보통·여유와 다른 창은 그대로다", () => {
+  expect(contentMinSize("order", false, "ultra")).toEqual({ w: 340, h: 360 });
+  expect(contentMinSize("order", true, "ultra")).toEqual({ w: 292, h: 360 });
+  expect(contentMinSize("order", false, "compact")).toEqual({ w: 380, h: 440 });
+  expect(contentMinSize("order", true, "compact")).toEqual({ w: 332, h: 440 });
+  expect(contentMinSize("order", false, "normal")).toEqual({ w: 420, h: 520 });
+  expect(contentMinSize("order", false, "spacious")).toEqual({ w: 420, h: 520 });
+  expect(contentMinSize("book", false, "ultra")).toEqual({ w: 240, h: 204 });
+  expect(contentMinSize("book", true, "ultra")).toEqual({ w: 192, h: 204 });
+  expect(contentMinSize("book", false, "compact")).toEqual({ w: 260, h: 252 });
+  expect(contentMinSize("book", true, "compact")).toEqual({ w: 212, h: 252 });
+  expect(contentMinSize("book", false, "normal")).toEqual({ w: 280, h: 300 });
+  expect(contentMinSize("book", false, "spacious")).toEqual({ w: 280, h: 300 });
+  expect(contentMinSize("chart", false, "ultra")).toBe(contentMinSize("chart"));
+  expect(contentMinSize("chart", true, "ultra")).toBe(contentMinSize("chart"));
+  expect(minWindowSize("order", false, "ultra")).toEqual({ w: 340, h: 394 });
+  expect(minWindowSize("order", true, "ultra")).toEqual({ w: 292, h: 394 });
+  expect(minWindowSize("book", false, "ultra")).toEqual({ w: 240, h: 238 });
+  expect(minWindowSize("book", true, "ultra")).toEqual({ w: 192, h: 238 });
+});
+
 test("새로 여는 창의 기본 폭은 끈 동안 호가주문 392px, 10호가 272px이다", () => {
   expect(["order", "book", "watchlist"].map((kind) => placeNewWindow(kind as WindowKind, [], area, true).w)).toEqual([392, 272, 320]);
   expect(["order", "book"].map((kind) => placeNewWindow(kind as WindowKind, [], area).w)).toEqual([440, 320]);

@@ -12,19 +12,49 @@ const sameLine = (a: InfoLine, b: InfoLine): boolean =>
 const sameLines = (a: readonly InfoLine[], b: readonly InfoLine[]): boolean =>
   a === b || (a.length === b.length && a.every((line, index) => sameLine(line, b[index]!)));
 
+const SHORT_INFO_LABEL: Readonly<Record<string, string>> = {
+  시가: "시",
+  "시가 등락": "시",
+  고가: "고",
+  "고가 등락": "고",
+  저가: "저",
+  "저가 등락": "저",
+  기준가: "기",
+  평균가: "평",
+  거래량: "량",
+  동시간비: "비",
+  거래대금: "대금",
+  회전율: "회전",
+  예상체결가: "예상",
+  "예상 등락": "예상",
+  예상체결량: "예량",
+  상한가: "상한",
+  상한까지: "상한",
+  하한가: "하한",
+  하한까지: "하한",
+  상승VI: "+VI",
+  "상승VI 발동": "+VI",
+  하락VI: "-VI",
+  "하락VI 발동": "-VI",
+  시가총액: "시총",
+  상장주식: "주식",
+};
+
 const InfoRow = memo(function InfoRow({ line, onToggle }: { line: InfoLine; onToggle: (key: InfoKey) => void }) {
   const { item } = line;
-  const content = <><span>{item.label}</span><b data-tone={item.tone ?? undefined}>{item.value}</b></>;
+  const shortLabel = SHORT_INFO_LABEL[item.label] ?? item.label;
+  const tooltip = `${item.label} ${item.value}`;
+  const content = <><span data-short={shortLabel}><i>{item.label}</i></span><b data-tone={item.tone ?? undefined}>{item.value}</b></>;
   if (line.key === undefined) {
     return (
-      <div className="mw-card-row" data-testid="ladder-info" data-label={item.label} data-warn={item.tone === "warning" ? "" : undefined}>
+      <div className="mw-card-row" data-testid="ladder-info" data-label={item.label} data-warn={item.tone === "warning" ? "" : undefined} title={tooltip}>
         {content}
       </div>
     );
   }
   const key = line.key;
   return (
-    <button type="button" className="mw-card-row" data-testid="ladder-info" data-label={item.label} data-flipped={line.flipped ? "" : undefined} data-warn={item.tone === "warning" ? "" : undefined} aria-pressed={Boolean(line.flipped)} onClick={() => onToggle(key)}>
+    <button type="button" className="mw-card-row" data-testid="ladder-info" data-label={item.label} data-flipped={line.flipped ? "" : undefined} data-warn={item.tone === "warning" ? "" : undefined} title={tooltip} aria-pressed={Boolean(line.flipped)} onClick={() => onToggle(key)}>
       {content}
     </button>
   );
@@ -105,7 +135,7 @@ const TradeBox = memo(function TradeBox({ trades, strength, hold, release, previ
   const visibleTrades = trades.length > limit ? trades.slice(0, limit) : trades;
   return (
     <div className="mw-tbox">
-      <div className="mw-slot mw-strength" data-testid="ladder-strength"><span className="mw-strength-name">체결강도</span> <b>{formatStrength(strength)}</b></div>
+      <div className="mw-slot mw-strength" data-testid="ladder-strength"><span className="mw-strength-name" data-short="강도"><i>체결강도</i></span> <b>{formatStrength(strength)}</b></div>
       <div className="mw-tscroll" data-testid="ladder-trades" data-held={held ? "" : undefined} onScroll={(event) => onScroll(event.currentTarget)}>
         {visibleTrades.map((row) => <BoxTrade key={row.key} row={row} previousClose={previousClose} />)}
       </div>

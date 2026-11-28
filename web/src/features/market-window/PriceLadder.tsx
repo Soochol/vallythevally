@@ -159,7 +159,7 @@ const LadderLine = memo(function LadderLine({ row, side, columns, previousClose,
 }, sameLine);
 
 export const ladderColumns = (hasLeft: boolean, hasRight: boolean): string =>
-  `${hasLeft ? "var(--size-64) " : ""}minmax(0, 1fr) var(--mw-price-col, calc(var(--size-84) + var(--size-48))) minmax(0, 1fr)${hasRight ? " var(--size-64)" : ""}`;
+  `${hasLeft ? "var(--od-cell-w, var(--size-64)) " : ""}minmax(0, 1fr) var(--mw-price-col, calc(var(--size-84) + var(--size-48))) minmax(0, 1fr)${hasRight ? " var(--od-cell-w, var(--size-64))" : ""}`;
 
 export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPrices = null, expectedPrice = null, firstBidIndex = ROWS_ABOVE_BASE, rateShown = true }: Props) {
   const columns = ladderColumns(slots?.left !== undefined, slots?.right !== undefined);
