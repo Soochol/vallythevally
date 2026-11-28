@@ -21,6 +21,12 @@
   touch-action: none;
 }
 
+.trd-dock[data-mode="explore"] {
+  width: max-content;
+  max-width: calc(100% - var(--s5) * 2);
+  padding: var(--s2) var(--s3);
+}
+
 .trd-dock[data-dragging="true"] {
   cursor: grabbing;
 }
@@ -31,6 +37,27 @@
   gap: var(--s2);
   min-width: 0;
   flex-wrap: wrap;
+}
+
+.trd-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  margin-left: auto;
+}
+
+.trd-actions .trd-exit {
+  margin-left: 0;
+}
+
+.trd-hint-text {
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.trd-explore-clock {
+  min-width: 14ch;
 }
 
 .trd-grip {
@@ -244,6 +271,12 @@
   border-color: var(--accent);
   color: var(--accent-ink);
   filter: brightness(1.08);
+}
+
+.trd-play:disabled {
+  background: var(--raised);
+  border-color: var(--line);
+  color: var(--text-3);
 }
 
 .trd-exit {

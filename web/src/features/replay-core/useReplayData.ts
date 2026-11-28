@@ -12,7 +12,6 @@ import { isIndexCode } from "../../lib/symbol";
 import { usePublicMode } from "../../public-mode/serverMode";
 import { serverNow, useServerClock } from "../../stores/serverClock";
 import { dayBars, kstDateOf } from "../brokers/history";
-import { useBrokerDay } from "../brokers/useBrokerDay";
 import {
   AFTERMARKET_END_MIN,
   buildReplaySession,
@@ -128,8 +127,6 @@ export function useReplayData(code: SymbolCode, requestedDate: string | null) {
     retry: false,
   });
 
-  const brokerDay = useBrokerDay(code, activeDate ?? today, isToday, loadEnabled);
-
   const previousClose = useMemo(() => {
     if (activeDate === null) return null;
     const fromMeta = metaQuery.data?.previousClose;
@@ -197,7 +194,6 @@ export function useReplayData(code: SymbolCode, requestedDate: string | null) {
     },
     symbolInfo,
     bars1m,
-    brokerDay,
     session,
   };
 }

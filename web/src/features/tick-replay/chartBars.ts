@@ -4,8 +4,8 @@ import type { History } from "../../chart/barFeed";
 import { PERIOD_ORDER } from "../../chart/crosshairSync";
 import { isRegularHours, toChartTime } from "../../chart/time";
 import type { MinutePeriod } from "../../lib/symbol";
-import type { ReplayEngineFrame } from "../replay-page/replayEngine";
-import type { ReplayFrame, ReplayMinutePoint, ReplaySession } from "../replay-page/replayModel";
+import type { ReplayEngineFrame } from "../replay-core/replayEngine";
+import type { ReplayFrame, ReplayMinutePoint, ReplaySession } from "../replay-core/replayModel";
 
 export interface ProjectTickReplayBarsInput {
   readonly session: ReplaySession;

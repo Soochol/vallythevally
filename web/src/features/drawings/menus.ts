@@ -23,7 +23,7 @@ import { controllerFor } from "../grid/controllers";
 import { CameraIcon, ClockIcon, CopyIcon, DRAWING_ICONS, ExpandIcon, Icon, PlusIcon } from "../icons";
 import { jumpToBar } from "../jump/jumpToBar";
 import type { MenuItem } from "../menu/Menu";
-import { formatShortDay } from "../replay-page/replayModel";
+import { formatShortDay } from "../replay-core/replayModel";
 import { canCopyImage, saveSnapshot } from "../snapshot/saveSnapshot";
 import { secondOfDay } from "../trades/tape";
 

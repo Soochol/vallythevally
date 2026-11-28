@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import { barInterval } from "../chart/crosshairSync";
-import { ReplayEngine } from "../features/replay-page/replayEngine";
-import { buildReplaySession } from "../features/replay-page/replayModel";
+import { ReplayEngine } from "../features/replay-core/replayEngine";
+import { buildReplaySession } from "../features/replay-core/replayModel";
 import { windowId } from "../layout/kinds";
 import { DEFAULT_UI_PREFS } from "../persist/uiState";
 import { useBookReplayStore } from "./bookReplay";
@@ -121,5 +121,45 @@ describe("useTickReplayStore", () => {
       expect(active.session).toBe(enrichedSession);
       expect(active.session?.previousClose).toBe(70_000);
     }
+  });
+
+  test("returnToExplore disposes engine, keeps replay active in explore mode, and seeds pointed bar", () => {
+    const runId = useTickReplayStore.getState().start({
+      cellId: windowId("cell-0"),
+      symbol: CODE,
+      link: "a",
+      date: "20261125",
+      start: { kind: "atSec", sec: 9 * 3600 + 2 * 60 + 30 },
+      autoPlay: false,
+    });
+    const baseDay = {
+      symbol: CODE,
+      date: "20261125",
+      coverage: "collected" as const,
+      previousClose: 70_000,
+      covered: [[540, 545]] as [number, number][],
+      books: [],
+      trades: [],
+    };
+    const session = buildReplaySession({
+      day: baseDay,
+      bars1m: [],
+      quoteTotals: [],
+      programPoints: [],
+      previousClose: 70_000,
+      symbolKind: "common",
+    });
+    const engine = new ReplayEngine({ code: CODE, session, meta: null, initialSec: 9 * 3600 + 2 * 60 + 30 });
+    const disposeSpy = vi.spyOn(engine, "dispose");
+
+    useTickReplayStore.getState().attachEngine(runId, { session, engine, isArchive: false });
+    useTickReplayStore.getState().returnToExplore();
+
+    expect(disposeSpy).toHaveBeenCalledTimes(1);
+    expect(useTickReplayStore.getState().state).toEqual({ kind: "idle" });
+    expect(useUiStore.getState().prefs.bookReplay).toBe(true);
+    expect(useBookReplayStore.getState().pointed?.symbol).toBe(CODE);
+    expect(useBookReplayStore.getState().pointed?.bar.start).toBe(session.dayStartUnix + (9 * 60 + 2) * 60);
+    expect(useBookReplayStore.getState().pointedCellId).toBe(windowId("cell-0"));
   });
 });

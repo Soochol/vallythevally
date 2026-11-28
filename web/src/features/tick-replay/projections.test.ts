@@ -3,8 +3,8 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { windowId } from "../../layout/kinds";
 import type { ActiveTickReplayState } from "../../stores/tickReplay";
 import { REPLAY_REASON } from "../book-replay/replay";
-import type { ReplayEngineFrame } from "../replay-page/replayEngine";
-import { kstMidnightUnix, type ReplaySession } from "../replay-page/replayModel";
+import type { ReplayEngineFrame } from "../replay-core/replayEngine";
+import { kstMidnightUnix, type ReplaySession } from "../replay-core/replayModel";
 import { projectTickReplayBook, projectTickReplayProgram, projectTickReplayTrades } from "./projections";
 
 const CODE: SymbolCode = "005930";

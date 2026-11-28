@@ -32,7 +32,7 @@ const DAY: BookReplayDay = {
   trades: [[540, 32_410, 70_200, -15], [540, 32_420, 70_300, 25]],
 };
 
-const replayToggle = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "호가 복기", exact: true });
+const replayToggle = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "복기", exact: true });
 
 async function openReady(page: Page, scenario: Scenario, options?: { orderable?: { amount: number; cashAmount: number }; replayOn?: boolean }): Promise<Api> {
   await page.addInitScript(installChartProbe);

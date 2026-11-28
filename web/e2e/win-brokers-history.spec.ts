@@ -24,7 +24,7 @@ const FLOW = day({ source: "flow", snapshots: [kiwoom(at("08:10:00"), 10), kiwoo
 
 const window_ = (page: Page) => page.getByTestId("brokers-window");
 const card = (page: Page, name: string) => window_(page).getByTestId("broker-card").and(page.locator(`[data-broker="${name}"]`));
-const replayToggle = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "호가 복기", exact: true });
+const replayToggle = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "복기", exact: true });
 const brokerFeeds = (scenario: Scenario) => scenario.live.messages.filter((m) => m.type === "subscribe_feed" && m.kind === "brokers");
 
 async function barCoordinate(page: Page, time: number): Promise<{ x: number; y: number }> {
