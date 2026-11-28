@@ -13,6 +13,7 @@ import {
   MERGED_PANEL_MIN_STRETCH,
   mergeIndicatorIntoPanel,
   movePanel,
+  overlayHeightOf,
   parseChartSettings,
   readSpecShape,
   compareRefusal,
@@ -27,6 +28,7 @@ import {
   togglePanel,
   shownScale,
   updateIndicator,
+  volumeOverlayMargins,
 } from "./settings";
 
 afterEach(() => vi.restoreAllMocks());
@@ -197,6 +199,10 @@ test.each([
   ["막대 불투명도 1.01", ind({ style: { colors: ["ind-1"], width: 1, barOpacity: 1.01 } })],
   ["막대 불투명도가 문자열", ind({ style: { colors: ["ind-1"], width: 1, barOpacity: "0.5" } })],
   ["막대 불투명도가 null", ind({ style: { colors: ["ind-1"], width: 1, barOpacity: null } })],
+  ["겹치기 높이 0.09", ind({ style: { colors: ["ind-1"], width: 1, overlayHeight: 0.09 } })],
+  ["겹치기 높이 0.51", ind({ style: { colors: ["ind-1"], width: 1, overlayHeight: 0.51 } })],
+  ["겹치기 높이가 문자열", ind({ style: { colors: ["ind-1"], width: 1, overlayHeight: "0.2" } })],
+  ["겹치기 높이가 null", ind({ style: { colors: ["ind-1"], width: 1, overlayHeight: null } })],
   ["가격 지표가 지표 패널에", ind({ panel: "p1" })],
   ["지표 패널 지표가 가격 패널에", { ...rsi, indicators: [rsi.indicators[0], { ...rsi.indicators[1]!, panel: "price" }] }],
   ["지표 없는 패널", { ...rsi, panels: [...rsi.panels, { id: "p2", stretch: 1 }] }],
@@ -227,6 +233,27 @@ test.each([0.1, 0.8, 1])("막대 불투명도 %s는 그대로 읽는다", (barOp
   const saved = withVolume("p0", [{ id: "p0", stretch: 0.25 }, ...rsi.panels], { barOpacity });
   expect(parseChartSettings(saved)).toEqual(saved);
   expect(barOpacityOf(parseChartSettings(saved).indicators[0]!.style)).toBe(barOpacity);
+});
+
+test("겹치기 높이가 없는 옛 설정은 0.2 기본값과 여백 0.8로 읽는다", () => {
+  const old = withVolume("price");
+  const read = parseChartSettings(old);
+  expect(read).toEqual(old);
+  expect(read.indicators[0]!.style).not.toHaveProperty("overlayHeight");
+  expect(overlayHeightOf(read.indicators[0]!.style)).toBe(0.2);
+  expect(volumeOverlayMargins(read.indicators[0]!.style)).toEqual({ top: 0.8, bottom: 0 });
+});
+
+test.each([
+  [0.1, { top: 0.9, bottom: 0 }],
+  [0.35, { top: 0.65, bottom: 0 }],
+  [0.5, { top: 0.5, bottom: 0 }],
+] as const)("겹치기 높이 %s는 그대로 읽고 축 여백을 계산한다", (overlayHeight, expectedMargins) => {
+  const saved = withVolume("price", rsi.panels, { overlayHeight });
+  const read = parseChartSettings(saved);
+  expect(read).toEqual(saved);
+  expect(overlayHeightOf(read.indicators[0]!.style)).toBe(overlayHeight);
+  expect(volumeOverlayMargins(read.indicators[0]!.style)).toEqual(expectedMargins);
 });
 
 test("가격 패널에 겹친 거래량은 패널 없이 읽는다", () => {

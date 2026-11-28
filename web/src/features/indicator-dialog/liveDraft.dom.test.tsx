@@ -107,3 +107,59 @@ test("일목균형표 토글·보기 프리셋·구름대 불투명도 변경이
   expect(indicatorOf(id)?.spec).toEqual(initial.spec);
   expect(indicatorOf(id)?.style).toEqual(initial.style);
 });
+
+test("거래량 겹치기 높이 슬라이더는 겹칠 때만 막대 불투명도 바로 아래에 보이고 스토어 반영과 복원을 따른다", async () => {
+  const cellId = firstCellId();
+  const initial = chartWindows(useLayoutStore.getState().layout)[0]!.chartSettings.indicators.find((i) => i.spec.kind === "volume")!;
+  const revisionBeforeMount = useLayoutStore.getState().revision;
+  let revert = () => {};
+
+  render(<LiveIchimokuHarness cellId={cellId} initial={initial} onRevertReady={(fn) => { revert = fn; }} />);
+
+  await waitFor(() => {
+    expect(screen.getByRole("switch", { name: "가격 패널에 겹치기" }).getAttribute("aria-checked")).toBe("false");
+  });
+  expect(useLayoutStore.getState().revision).toBe(revisionBeforeMount);
+  expect(screen.queryByRole("slider", { name: "겹치기 높이" })).toBeNull();
+
+  fireEvent.click(screen.getByRole("switch", { name: "가격 패널에 겹치기" }));
+  await waitFor(() => {
+    expect(indicatorOf(initial.id)?.panel).toBe("price");
+  });
+
+  const opacity = screen.getByRole("slider", { name: "막대 불투명도" });
+  const overlayHeight = screen.getByRole("slider", { name: "겹치기 높이" }) as HTMLInputElement;
+  expect(screen.getAllByRole("slider")).toEqual([opacity, overlayHeight]);
+  expect(overlayHeight.value).toBe("20");
+
+  fireEvent.change(overlayHeight, { target: { value: "40" } });
+  await waitFor(() => {
+    expect(indicatorOf(initial.id)?.style.overlayHeight).toBe(0.4);
+  });
+
+  fireEvent.click(screen.getByRole("switch", { name: "가격 패널에 겹치기" }));
+  await waitFor(() => {
+    expect(screen.queryByRole("slider", { name: "겹치기 높이" })).toBeNull();
+    expect(indicatorOf(initial.id)?.panel).not.toBe("price");
+    expect(indicatorOf(initial.id)?.style).not.toHaveProperty("overlayHeight");
+  });
+
+  revert();
+  expect(indicatorOf(initial.id)?.panel).toBe(initial.panel);
+  expect(indicatorOf(initial.id)?.style).toEqual(initial.style);
+});
+
+test("겹쳐진 거래량을 overlayHeight 없이 열어도 마운트만으로 스토어를 갱신하지 않는다", async () => {
+  const cellId = firstCellId();
+  const volume = chartWindows(useLayoutStore.getState().layout)[0]!.chartSettings.indicators.find((i) => i.spec.kind === "volume")!;
+  useLayoutStore.getState().setIndicatorPlacement(cellId, volume.id, "price");
+  const initial = indicatorOf(volume.id)!;
+  const revisionBeforeMount = useLayoutStore.getState().revision;
+
+  render(<LiveIchimokuHarness cellId={cellId} initial={initial} onRevertReady={() => {}} />);
+
+  await waitFor(() => {
+    expect((screen.getByRole("slider", { name: "겹치기 높이" }) as HTMLInputElement).value).toBe("20");
+  });
+  expect(useLayoutStore.getState().revision).toBe(revisionBeforeMount);
+});
