@@ -1,4 +1,12 @@
-import { type ChartSettings, type PeriodProfile, periodProfileOf } from "../../chart/settings";
+import type { SymbolCode } from "../../api/generated/SymbolCode";
+import {
+  applyPeriodSettings,
+  extractPeriodSettings,
+  type PeriodChartSettings,
+  type PeriodProfile,
+  periodProfileOf,
+  samePeriodSettings,
+} from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
@@ -7,14 +15,27 @@ export const SETTINGS_HISTORY_LIMIT = 50;
 export const SETTINGS_COALESCE_MS = 700;
 
 interface Marks { readonly steps: number; readonly drawings: ReadonlyMap<WindowId, number> }
-interface Entry {
+
+type PeriodEntry = {
+  readonly kind: "period";
   readonly cellId: WindowId;
   readonly profile: PeriodProfile;
-  readonly before: ChartSettings;
-  after: ChartSettings;
+  readonly before: PeriodChartSettings;
+  after: PeriodChartSettings;
   at: number;
   readonly marks: Marks;
-}
+};
+
+type CompareEntry = {
+  readonly kind: "compare";
+  readonly cellId: WindowId;
+  readonly before: readonly SymbolCode[];
+  after: readonly SymbolCode[];
+  at: number;
+  readonly marks: Marks;
+};
+
+type Entry = PeriodEntry | CompareEntry;
 
 export type UndoScope = { kind: "chart"; cellId: WindowId } | { kind: "workspace" } | { kind: "open" };
 
@@ -48,15 +69,38 @@ export function clearSettingsHistory(): void {
   future.length = 0;
 }
 
-export function recordSettingsChange(cellId: WindowId, profile: PeriodProfile, before: ChartSettings, after: ChartSettings, now: number): void {
+export function clearPeriodSettingsHistory(profile: PeriodProfile): void {
+  const keep = (entry: Entry) => entry.kind !== "period" || entry.profile !== profile;
+  const nextPast = past.filter(keep);
+  const nextFuture = future.filter(keep);
+  past.splice(0, past.length, ...nextPast);
+  future.splice(0, future.length, ...nextFuture);
+}
+
+const sameCompare = (a: readonly SymbolCode[], b: readonly SymbolCode[]): boolean =>
+  a.length === b.length && a.every((code, index) => code === b[index]);
+
+function recordPeriodChange(cellId: WindowId, profile: PeriodProfile, before: PeriodChartSettings, after: PeriodChartSettings, now: number): void {
   future.length = 0;
   const top = past.at(-1);
-  if (top && top.cellId === cellId && top.profile === profile && now - top.at < SETTINGS_COALESCE_MS) {
+  if (top && top.kind === "period" && top.cellId === cellId && top.profile === profile && now - top.at < SETTINGS_COALESCE_MS) {
     top.after = after;
     top.at = now;
     return;
   }
-  past.push({ cellId, profile, before, after, at: now, marks: marksNow() });
+  past.push({ kind: "period", cellId, profile, before, after, at: now, marks: marksNow() });
+  if (past.length > SETTINGS_HISTORY_LIMIT) past.shift();
+}
+
+function recordCompareChange(cellId: WindowId, before: readonly SymbolCode[], after: readonly SymbolCode[], now: number): void {
+  future.length = 0;
+  const top = past.at(-1);
+  if (top && top.kind === "compare" && top.cellId === cellId && now - top.at < SETTINGS_COALESCE_MS) {
+    top.after = after;
+    top.at = now;
+    return;
+  }
+  past.push({ kind: "compare", cellId, before, after, at: now, marks: marksNow() });
   if (past.length > SETTINGS_HISTORY_LIMIT) past.shift();
 }
 
@@ -67,27 +111,35 @@ function newerElsewhere(entry: Entry, scope: UndoScope): boolean {
   return depth > (entry.marks.drawings.get(scope.cellId) ?? 0);
 }
 
-function apply(cellId: WindowId, profile: PeriodProfile, settings: ChartSettings): "applied" | "missing" | "mismatch" {
+function applyEntry(entry: Entry, redo: boolean): "applied" | "missing" | "mismatch" {
   const store = useLayoutStore.getState();
-  const target = chartWindows(store.layout).find((cell) => cell.id === cellId);
+  const target = chartWindows(store.layout).find((cell) => cell.id === entry.cellId);
   if (!target) return "missing";
-  if (periodProfileOf(target.period) !== profile) return "mismatch";
-  applying = true;
-  try { store.setChartSettings(cellId, settings); } finally { applying = false; }
+  if (entry.kind === "period") {
+    if (periodProfileOf(target.period) !== entry.profile) return "mismatch";
+    const next = applyPeriodSettings(target.chartSettings, redo ? entry.after : entry.before);
+    withoutSettingsHistory(() => store.setChartSettings(entry.cellId, next));
+    return "applied";
+  }
+  const nextCompare = [...(redo ? entry.after : entry.before)];
+  withoutSettingsHistory(() => store.setChartSettings(entry.cellId, { ...target.chartSettings, compare: nextCompare }));
   return "applied";
 }
 
 export function undoChartSettings(scope: UndoScope, redo = false): boolean {
   const from = redo ? future : past;
-  const entry = from.at(-1);
-  if (!entry || (!redo && newerElsewhere(entry, scope))) return false;
-  const outcome = apply(entry.cellId, entry.profile, redo ? entry.after : entry.before);
-  if (outcome === "mismatch") return false;
-  from.pop();
-  if (outcome === "missing") return true;
-  (redo ? past : future).push({ ...entry, at: 0, marks: redo ? marksNow() : entry.marks });
-  useSelectionStore.getState().showToast(redo ? "지표·차트 설정 변경을 다시 했습니다" : "지표·차트 설정 변경을 되돌렸습니다");
-  return true;
+  for (let i = from.length - 1; i >= 0; i -= 1) {
+    const entry = from[i]!;
+    if (!redo && newerElsewhere(entry, scope)) return false;
+    const outcome = applyEntry(entry, redo);
+    if (outcome === "mismatch") continue;
+    from.splice(i, 1);
+    if (outcome === "missing") return true;
+    (redo ? past : future).push({ ...entry, at: 0, marks: redo ? marksNow() : entry.marks });
+    useSelectionStore.getState().showToast(redo ? "지표·차트 설정 변경을 다시 했습니다" : "지표·차트 설정 변경을 되돌렸습니다");
+    return true;
+  }
+  return false;
 }
 
 export function watchChartSettings(now: () => number = () => performance.now()): () => void {
@@ -98,8 +150,14 @@ export function watchChartSettings(now: () => number = () => performance.now()):
     const before = new Map(chartWindows(prev.layout).map((cell) => [cell.id, cell]));
     for (const cell of chartWindows(state.layout)) {
       const old = before.get(cell.id);
-      if (old !== undefined && old.period === cell.period && old.chartSettings !== cell.chartSettings) {
-        recordSettingsChange(cell.id, periodProfileOf(cell.period), old.chartSettings, cell.chartSettings, now());
+      if (old === undefined || old.period !== cell.period || old.chartSettings === cell.chartSettings) continue;
+      const oldPeriod = extractPeriodSettings(old.chartSettings);
+      const nextPeriod = extractPeriodSettings(cell.chartSettings);
+      if (!samePeriodSettings(oldPeriod, nextPeriod)) {
+        recordPeriodChange(cell.id, periodProfileOf(cell.period), oldPeriod, nextPeriod, now());
+      }
+      if (!sameCompare(old.chartSettings.compare, cell.chartSettings.compare)) {
+        recordCompareChange(cell.id, old.chartSettings.compare, cell.chartSettings.compare, now());
       }
     }
   });

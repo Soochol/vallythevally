@@ -89,3 +89,25 @@ test("주기 전환은 설정 변경 이력을 쌓지 않으며 다른 주기에
   expect(undoChartSettings({ kind: "open" })).toBe(true);
   expect(style()).toBe("candle");
 });
+
+test("다른 주기에서 편집한 뒤 원래 주기로 돌아와도 원래 주기 되돌리기가 막히지 않고 비교 종목 되돌리기는 주기 전환 뒤에도 동작한다", () => {
+  useLayoutStore.getState().setStyle(CELL, "line");
+  clock.now += SETTINGS_COALESCE_MS;
+  useLayoutStore.getState().setPeriod(CELL, "5m");
+  useLayoutStore.getState().setStyle(CELL, "bar");
+  clock.now += SETTINGS_COALESCE_MS;
+  useLayoutStore.getState().setPeriod(CELL, "D");
+  expect(undoChartSettings({ kind: "open" })).toBe(true);
+  expect(style()).toBe("candle");
+
+  useLayoutStore.getState().setPeriod(CELL, "5m");
+  expect(style()).toBe("bar");
+  expect(undoChartSettings({ kind: "open" })).toBe(true);
+  expect(style()).toBe("candle");
+
+  useLayoutStore.getState().setPeriod(CELL, "D");
+  useLayoutStore.getState().addCompare(CELL, "000660");
+  useLayoutStore.getState().setPeriod(CELL, "5m");
+  expect(undoChartSettings({ kind: "open" })).toBe(true);
+  expect(chartWindows(useLayoutStore.getState().layout).find((cell) => cell.id === CELL)!.chartSettings.compare).toEqual([]);
+});

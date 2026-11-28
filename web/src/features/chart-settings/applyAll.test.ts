@@ -56,3 +56,18 @@ test("레이아웃이 바뀌면 모두 적용 되돌리기는 비활성화된다
   useLayoutStore.getState().load(structuredClone(DEFAULT_LAYOUT));
   expect(toast.undo?.available()).toBe(false);
 });
+
+test("같은 주기에 모두 적용 후 해당 주기의 이전 Ctrl+Z 이력을 무효화해 구버전 되돌리기를 막는다", () => {
+  const stop = watchChartSettings(() => 0);
+  try {
+    const second = useLayoutStore.getState().addChart(CELL, null)!;
+    useLayoutStore.getState().setStyle(CELL, "line");
+    useLayoutStore.getState().setStyle(second, "bar");
+    applyPeriodSettingsToAllWithUndo(second);
+    expect(chartWindow(useLayoutStore.getState().layout, CELL).chartSettings.style).toBe("bar");
+    expect(undoChartSettings({ kind: "open" })).toBe(false);
+    expect(chartWindow(useLayoutStore.getState().layout, CELL).chartSettings.style).toBe("bar");
+  } finally {
+    stop();
+  }
+});

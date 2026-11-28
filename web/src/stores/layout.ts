@@ -344,6 +344,7 @@ interface LayoutState {
   setCandlesOnTop(cellId: WindowId, on: boolean): void;
   setScalePriceOnly(cellId: WindowId, on: boolean): void;
   setChartSettings(cellId: WindowId, settings: ChartSettings): void;
+  patchPeriodSettings(cellId: WindowId, profile: PeriodProfile, edit: (settings: PeriodChartSettings) => PeriodChartSettings): void;
   applyPeriodSettingsToAll(sourceCellId: WindowId): PeriodApplyAllResult | null;
   restorePeriodSettingsBatch(snapshot: PeriodApplyAllSnapshot): void;
   addIndicator(cellId: WindowId, spec: IndicatorSpec, style: IndicatorConfig["style"], placement?: IndicatorPlacement): string | null;
@@ -386,12 +387,14 @@ function switchCellPeriod(cell: ChartWindowState, period: Period, templates: Per
   const prevProfile = periodProfileOf(cell.period);
   const nextProfile = periodProfileOf(period);
   if (prevProfile === nextProfile) return { ...cell, period };
-  const prevDefault = templates[prevProfile] ?? DEFAULT_PERIOD_CHART_SETTINGS;
   const prevCurrent = extractPeriodSettings(cell.chartSettings);
+  const prevTemplate = templates[prevProfile];
   const nextMap: PeriodSettingsMap = { ...cell.settingsByPeriod };
   const nextTarget = nextMap[nextProfile] ?? templates[nextProfile] ?? DEFAULT_PERIOD_CHART_SETTINGS;
   delete nextMap[nextProfile];
-  if (!samePeriodSettings(prevCurrent, prevDefault)) {
+  const keepPrev = !samePeriodSettings(prevCurrent, DEFAULT_PERIOD_CHART_SETTINGS)
+    || (prevTemplate !== undefined && !samePeriodSettings(prevCurrent, prevTemplate));
+  if (keepPrev) {
     nextMap[prevProfile] = prevCurrent;
   }
   const nextChartSettings = applyPeriodSettings(cell.chartSettings, nextTarget);
@@ -810,6 +813,19 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     setCandlesOnTop: (cellId, on) => patchSetting(cellId, "candlesOnTop", on),
     setScalePriceOnly: (cellId, on) => patchSetting(cellId, "scalePriceOnly", on),
     setChartSettings: (cellId, settings) => patchSettings(cellId, () => settings),
+    patchPeriodSettings: (cellId, profile, update) =>
+      patchCell(cellId, (c) => {
+        if (periodProfileOf(c.period) === profile) {
+          const current = extractPeriodSettings(c.chartSettings);
+          const next = update(current);
+          return next === current ? c : { ...c, chartSettings: applyPeriodSettings(c.chartSettings, next) };
+        }
+        const templates = useUiStore.getState().prefs.chartPeriodTemplates;
+        const current = c.settingsByPeriod?.[profile] ?? templates[profile] ?? DEFAULT_PERIOD_CHART_SETTINGS;
+        const next = update(current);
+        if (next === current) return c;
+        return withSettingsByPeriod(c, { ...c.settingsByPeriod, [profile]: next });
+      }),
     applyPeriodSettingsToAll: (sourceCellId) => {
       const state = get();
       const charts = chartWindows(state.layout);

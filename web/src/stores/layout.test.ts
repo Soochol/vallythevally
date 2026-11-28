@@ -1270,3 +1270,22 @@ test("같은 주기에 모두 적용은 연동 색과 무관하게 모든 차트
   expect(chartWindow(state().layout, c3).chartSettings.showDaySeparators).toBe(false);
   expect(useUiStore.getState().prefs.chartPeriodTemplates.minute).toBeUndefined();
 });
+
+test("모두 적용으로 전역 템플릿과 같아진 칸이 다른 주기로 전환해도 이후 전역 템플릿 변경에 덮이지 않는다", () => {
+  useUiStore.getState().load(DEFAULT_UI_PREFS, {});
+  const c1 = firstChart().id;
+  const c2 = state().addChart(c1, room)!;
+  state().setPeriod(c2, "5m");
+  state().setStyle(c1, "line");
+  state().applyPeriodSettingsToAll(c1);
+
+  state().setPeriod(c1, "5m");
+  expect(chartWindow(state().layout, c1).settingsByPeriod?.D?.style).toBe("line");
+  expect(chartWindow(state().layout, c2).settingsByPeriod?.D?.style).toBe("line");
+
+  useUiStore.getState().setChartPeriodTemplate("D", extractPeriodSettings({ ...DEFAULT_CHART_SETTINGS, style: "area" }));
+  state().setPeriod(c1, "D");
+  state().setPeriod(c2, "D");
+  expect(chartWindow(state().layout, c1).chartSettings.style).toBe("line");
+  expect(chartWindow(state().layout, c2).chartSettings.style).toBe("line");
+});

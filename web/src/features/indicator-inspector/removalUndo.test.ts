@@ -27,3 +27,18 @@ test("지표를 지우면 되돌리기 알림이 뜨고 눌러서 숨김 상태�
   toast.undo!.run();
   expect(indicators()).toHaveLength(before.length);
 });
+
+test("지표를 지운 뒤 다른 주기로 전환하고 되돌리기를 눌러도 원래 주기 프로필로만 복원된다", () => {
+  const rsiId = useLayoutStore.getState().addIndicator(CELL, { kind: "rsi", period: 14, signal: null }, { colors: ["ind-2"], width: 2 })!;
+  const rsi = indicators().find((item) => item.id === rsiId)!;
+  removeIndicatorWithUndo(CELL, rsi);
+  useLayoutStore.getState().setPeriod(CELL, "5m");
+
+  const toast = useSelectionStore.getState().toasts.at(-1)!;
+  expect(toast.undo?.available()).toBe(true);
+  toast.undo!.run();
+
+  expect(indicators().some((item) => item.spec.kind === "rsi")).toBe(false);
+  useLayoutStore.getState().setPeriod(CELL, "D");
+  expect(indicators().some((item) => item.spec.kind === "rsi")).toBe(true);
+});
