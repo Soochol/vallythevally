@@ -35,9 +35,10 @@ test("옛 라이트 설정은 다크로 옮기고 다른 설정과 모르는 키
     pageLink: "a",
     bookReplay: false,
     brokers: DEFAULT_UI_PREFS.brokers,
+    chartPeriodTemplates: {},
   });
   expect(extra).toEqual({ phone: { symbol: "000660" } });
-  expect(toUiState(prefs, extra)).toEqual({ ...raw, theme: "dark", orderSettings: DEFAULT_UI_PREFS.orderSettings, orderEntries: {}, hotkeys: {}, pageLink: "a", bookReplay: false, brokers: DEFAULT_UI_PREFS.brokers });
+  expect(toUiState(prefs, extra)).toEqual({ ...raw, theme: "dark", orderSettings: DEFAULT_UI_PREFS.orderSettings, orderEntries: {}, hotkeys: {}, pageLink: "a", bookReplay: false, brokers: DEFAULT_UI_PREFS.brokers, chartPeriodTemplates: {} });
 });
 
 test("마이그레이션이 넣은 처음 값(접힘·최근 종목 없음)은 경고 없이 기본값을 채운다", () => {
@@ -213,5 +214,42 @@ test("호가 복기는 없으면 경고 없이 꺼짐, 불리언이면 왕복하
   expect(off.prefs.bookReplay).toBe(false);
   expect(toUiState(off.prefs, off.extra)).toMatchObject({ bookReplay: false });
   expect(parseUiState({ lastLayoutId: null, theme: "dark", bookReplay: "yes" }).prefs.bookReplay).toBe(false);
+  expect(warn).toHaveBeenCalledOnce();
+});
+
+test("주기별 기본 템플릿은 유효한 프로필만 왕복하고 틀린 항목은 버리며 경고한다", () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const validMinute = {
+    style: "line",
+    scale: "log",
+    indicators: [],
+    panels: [],
+    visibleBars: 180,
+    showExtremes: true,
+    showLegend: false,
+    showOhlcChange: true,
+    extremeBasis: "extreme",
+    showDaySeparators: true,
+    showHorzGrid: false,
+    showVertGrid: true,
+    regularHoursOnly: true,
+    candlesOnTop: true,
+    scalePriceOnly: true,
+  };
+  const { prefs, extra } = parseUiState({
+    lastLayoutId: null,
+    theme: "dark",
+    chartPeriodTemplates: { minute: validMinute },
+  });
+  expect(prefs.chartPeriodTemplates).toEqual({ minute: validMinute });
+  expect(parseUiState(toUiState(prefs, extra)).prefs.chartPeriodTemplates).toEqual({ minute: validMinute });
+  expect(warn).not.toHaveBeenCalled();
+
+  const partial = parseUiState({
+    lastLayoutId: null,
+    theme: "dark",
+    chartPeriodTemplates: { minute: validMinute, D: { style: "bad" }, unknown: validMinute },
+  });
+  expect(partial.prefs.chartPeriodTemplates).toEqual({ minute: validMinute });
   expect(warn).toHaveBeenCalledOnce();
 });

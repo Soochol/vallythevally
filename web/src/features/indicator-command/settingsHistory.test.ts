@@ -77,3 +77,15 @@ test("Ctrl+Z는 되돌리기, Ctrl+Shift+Z와 Ctrl+Y는 다시 하기다", () =>
   expect(isUndoKey(key("KeyZ", { altKey: true }))).toBeNull();
   expect(isUndoKey(key("KeyZ", { ctrlKey: false }))).toBeNull();
 });
+
+test("주기 전환은 설정 변경 이력을 쌓지 않으며 다른 주기에서 이전 주기 되돌리기가 덮어쓰지 않는다", () => {
+  useLayoutStore.getState().setStyle(CELL, "line");
+  useLayoutStore.getState().setPeriod(CELL, "5m");
+  expect(style()).toBe("candle");
+  expect(undoChartSettings({ kind: "open" })).toBe(false);
+  expect(style()).toBe("candle");
+  useLayoutStore.getState().setPeriod(CELL, "D");
+  expect(style()).toBe("line");
+  expect(undoChartSettings({ kind: "open" })).toBe(true);
+  expect(style()).toBe("candle");
+});

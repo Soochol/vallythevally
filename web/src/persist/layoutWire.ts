@@ -1,8 +1,14 @@
 import type { LayoutWindow } from "../api/generated/LayoutWindow";
+import { serializeChartSettingsBundle } from "../chart/settings";
 import { isIndexCode } from "../lib/symbol";
 import type { WindowState } from "../stores/layout";
 
 export function toWireWindow(w: WindowState): LayoutWindow {
   if (w.kind !== "chart") return w;
-  return { ...w, venue: isIndexCode(w.symbol) ? null : "combined" };
+  const { settingsByPeriod, ...chart } = w;
+  return {
+    ...chart,
+    chartSettings: serializeChartSettingsBundle(w.chartSettings, w.period, settingsByPeriod),
+    venue: isIndexCode(w.symbol) ? null : "combined",
+  };
 }

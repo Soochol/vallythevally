@@ -2,25 +2,36 @@ import { afterEach, expect, test, vi } from "vitest";
 import {
   addCompare,
   addIndicator,
+  applyPeriodSettings,
   barOpacityOf,
   type ChartSettings,
   type IndicatorConfig,
   clampVisibleBars,
   DEFAULT_CHART_SETTINGS,
   DEFAULT_ICHIMOKU_STYLE,
+  DEFAULT_PERIOD_CHART_SETTINGS,
+  extractPeriodSettings,
   ichimokuStyleOf,
   MAX_INDICATORS_PER_PANEL,
   MERGED_PANEL_MIN_STRETCH,
   mergeIndicatorIntoPanel,
   movePanel,
   overlayHeightOf,
+  parseChartPeriodTemplates,
   parseChartSettings,
+  parseChartSettingsBundle,
+  parsePeriodChartSettings,
+  PERIOD_PROFILE_LABEL,
+  PERIOD_PROFILES,
+  periodProfileOf,
   readSpecShape,
   compareRefusal,
   removeCompare,
   removeIndicator,
   reorderPanel,
   sameIchimokuStyle,
+  samePeriodSettings,
+  serializeChartSettingsBundle,
   setIndicatorAxis,
   setIndicatorPlacement,
   setPanelStretches,
@@ -560,4 +571,75 @@ test("sameIchimokuStyle은 모든 필드가 같을 때만 true를 돌려주고 �
     ],
   };
   expect(parseChartSettings(custom)).toEqual(custom);
+});
+
+test("봉 주기 12종은 6개 주기 프로필로 묶이며 분봉 7종은 모두 minute 프로필이다", () => {
+  for (const minute of ["1m", "3m", "5m", "10m", "15m", "30m", "60m"] as const) {
+    expect(periodProfileOf(minute)).toBe("minute");
+  }
+  expect(periodProfileOf("D")).toBe("D");
+  expect(periodProfileOf("W")).toBe("W");
+  expect(periodProfileOf("M")).toBe("M");
+  expect(periodProfileOf("Q")).toBe("Q");
+  expect(periodProfileOf("Y")).toBe("Y");
+  expect(PERIOD_PROFILES).toEqual(["minute", "D", "W", "M", "Q", "Y"]);
+  expect(PERIOD_PROFILE_LABEL).toEqual({
+    minute: "분봉",
+    D: "일봉",
+    W: "주봉",
+    M: "월봉",
+    Q: "분기봉",
+    Y: "연봉",
+  });
+});
+
+test("주기별 설정 추출과 적용은 비교 종목을 제외하고 표시·축·시간·지표·패널만 교체한다", () => {
+  const sourcePeriod = extractPeriodSettings(rsi);
+  expect(sourcePeriod).not.toHaveProperty("v");
+  expect(sourcePeriod).not.toHaveProperty("compare");
+  const target: ChartSettings = { ...DEFAULT_CHART_SETTINGS, compare: ["000660", "035420"] };
+  const applied = applyPeriodSettings(target, sourcePeriod);
+  expect(applied).toEqual({ ...rsi, compare: ["000660", "035420"] });
+  expect(applied.indicators).not.toBe(sourcePeriod.indicators);
+  expect(samePeriodSettings(extractPeriodSettings(applied), sourcePeriod)).toBe(true);
+  expect(samePeriodSettings(sourcePeriod, DEFAULT_PERIOD_CHART_SETTINGS)).toBe(false);
+});
+
+test("v1·v2 옛 chartSettings와 byPeriod 번들을 하위 호환으로 읽고 왕복 직렬화한다", () => {
+  const v1 = { v: 1, style: "bar", scale: "log", indicators: [], compare: ["000660"], panels: [] };
+  expect(parseChartSettingsBundle(v1, "D")).toEqual({
+    chartSettings: { ...DEFAULT_CHART_SETTINGS, style: "bar", scale: "log", compare: ["000660"] },
+  });
+
+  const v2 = parseChartSettingsBundle(rsi, "D");
+  expect(v2).toEqual({ chartSettings: rsi });
+  expect(serializeChartSettingsBundle(v2.chartSettings, "D", v2.settingsByPeriod)).toEqual(rsi);
+
+  const minuteSlot = extractPeriodSettings({ ...DEFAULT_CHART_SETTINGS, showDaySeparators: true, regularHoursOnly: true, visibleBars: 180 });
+  const weeklySlot = extractPeriodSettings({ ...DEFAULT_CHART_SETTINGS, style: "area", scale: "log" });
+  const wire = serializeChartSettingsBundle(rsi, "D", { minute: minuteSlot, W: weeklySlot, D: extractPeriodSettings(DEFAULT_CHART_SETTINGS) });
+  expect(wire).toEqual({ ...rsi, byPeriod: { minute: minuteSlot, W: weeklySlot } });
+  expect(parseChartSettingsBundle(JSON.parse(JSON.stringify(wire)), "D")).toEqual({
+    chartSettings: rsi,
+    settingsByPeriod: { minute: minuteSlot, W: weeklySlot },
+  });
+});
+
+test("byPeriod 안에 깨진 주기 슬롯이 있어도 활성 설정과 정상 슬롯은 보존하고 경고한다", () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const validWeekly = extractPeriodSettings({ ...DEFAULT_CHART_SETTINGS, style: "bar" });
+  const bundle = parseChartSettingsBundle(
+    { ...rsi, byPeriod: { W: validWeekly, minute: { style: "broken" }, D: validWeekly, future: validWeekly } },
+    "D",
+  );
+  expect(bundle).toEqual({
+    chartSettings: rsi,
+    settingsByPeriod: { W: validWeekly },
+  });
+  expect(warn).toHaveBeenCalledOnce();
+  expect(parsePeriodChartSettings({ ...validWeekly, compare: ["005930"] })).toEqual(validWeekly);
+  expect(parseChartPeriodTemplates({ minute: validWeekly, bad: validWeekly })).toEqual({
+    templates: { minute: validWeekly },
+    clean: false,
+  });
 });

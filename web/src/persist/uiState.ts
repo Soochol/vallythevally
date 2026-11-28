@@ -8,6 +8,7 @@ import { isVenue } from "../lib/venue";
 import { DEFAULT_WATCH_COLUMNS, WATCH_COLUMNS, type WatchColumn } from "../lib/watchlist";
 import { NO_HOTKEY_OVERRIDES, parseHotkeys, type HotkeyOverrides } from "../lib/hotkeys";
 import { DEFAULT_DRAWING_PREFS, parseDrawingPrefs, type DrawingPrefs } from "../chart/drawings/prefs";
+import { parseChartPeriodTemplates, type PeriodSettingsMap } from "../chart/settings";
 
 import type { LayoutMode } from "../layout/modes";
 import { DEFAULT_BROKER_PREFS, parseBrokerPrefs, type BrokerPrefs } from "../features/brokers/prefs";
@@ -36,6 +37,7 @@ export interface UiPrefs {
   pageLink: LinkColor | null;
   bookReplay: boolean;
   brokers: BrokerPrefs;
+  chartPeriodTemplates: PeriodSettingsMap;
 }
 
 export type UiExtra = Record<string, unknown>;
@@ -57,6 +59,7 @@ export const DEFAULT_UI_PREFS: UiPrefs = {
   pageLink: "a",
   bookReplay: false,
   brokers: DEFAULT_BROKER_PREFS,
+  chartPeriodTemplates: {},
 };
 
 const isStringArray = (x: unknown): x is string[] => Array.isArray(x) && x.every((s) => typeof s === "string");
@@ -68,7 +71,7 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
     console.warn("UiState가 객체가 아니어서 기본값으로 엽니다", raw);
     return { prefs: DEFAULT_UI_PREFS, extra: {} };
   }
-  const { rightPanel: _rightPanel, panelWidth: _panelWidth, rightPanelWidth: _rightPanelWidth, lastLayoutId, theme, watchCollapsed: _watchCollapsed, recentSymbols, activeWatchlistId, watchColumns, drawing, lastMinute, pinnedMinutes: _pinnedMinutes, collapsedWatchGroups, indicatorWindow: _indicatorWindow, layoutMode, venue, orderSettings, orderEntries, hotkeys, pageLink, bookReplay, brokers, revision: _revision, ...extra } = raw as Record<string, unknown>;
+  const { rightPanel: _rightPanel, panelWidth: _panelWidth, rightPanelWidth: _rightPanelWidth, lastLayoutId, theme, watchCollapsed: _watchCollapsed, recentSymbols, activeWatchlistId, watchColumns, drawing, lastMinute, pinnedMinutes: _pinnedMinutes, collapsedWatchGroups, indicatorWindow: _indicatorWindow, layoutMode, venue, orderSettings, orderEntries, hotkeys, pageLink, bookReplay, brokers, chartPeriodTemplates, revision: _revision, ...extra } = raw as Record<string, unknown>;
   const bad: string[] = [];
   const pick = <T>(key: string, value: unknown, ok: (x: unknown) => x is T, fallback: T, missingOk = false): T => {
     if (ok(value)) return value;
@@ -78,6 +81,8 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
   pick("theme", theme, (x): x is Theme => x === "dark" || x === "light", DEFAULT_UI_PREFS.theme);
   const parsedHotkeys = parseHotkeys(hotkeys);
   if (!parsedHotkeys.clean) bad.push("hotkeys");
+  const parsedChartPeriodTemplates = parseChartPeriodTemplates(chartPeriodTemplates);
+  if (!parsedChartPeriodTemplates.clean) bad.push("chartPeriodTemplates");
   const prefs: UiPrefs = {
     lastLayoutId: pick("lastLayoutId", lastLayoutId, (x): x is string | null => x === null || typeof x === "string", null),
     theme: "dark",
@@ -93,6 +98,7 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
     pageLink: pick("pageLink", pageLink, (x): x is LinkColor | null => x === null || (typeof x === "string" && (LINK_COLORS as string[]).includes(x)), DEFAULT_UI_PREFS.pageLink, true),
     bookReplay: pick("bookReplay", bookReplay, (x): x is boolean => typeof x === "boolean", DEFAULT_UI_PREFS.bookReplay, true),
     brokers: parseBrokerPrefs(brokers),
+    chartPeriodTemplates: parsedChartPeriodTemplates.templates,
     lastMinute: pick("lastMinute", lastMinute, (x): x is MinutePeriod => typeof x === "string" && isMinutePeriod(x), DEFAULT_UI_PREFS.lastMinute, true),
     collapsedWatchGroups: [...new Set(pick("collapsedWatchGroups", collapsedWatchGroups, isStringArray, [], true))],
   };

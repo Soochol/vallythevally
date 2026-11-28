@@ -6,6 +6,7 @@ import type { LayoutMode } from "../layout/modes";
 import type { MinutePeriod } from "../lib/symbol";
 import type { WatchColumn } from "../lib/watchlist";
 import type { DrawingPrefs } from "../chart/drawings/prefs";
+import { type PeriodChartSettings, type PeriodProfile, samePeriodSettings } from "../chart/settings";
 import { actualKeys, type ActionKeys, type HotkeyOverrides } from "../lib/hotkeys";
 import { type BrokerPrefs, mergeBrokerPrefs } from "../features/brokers/prefs";
 import { type OrderEntries, type OrderEntry, orderEntryKey, withOrderEntry } from "../features/order/orderEntries";
@@ -38,6 +39,7 @@ interface UiStore {
   setPageLink(link: LinkColor | null): void;
   setBookReplay(enabled: boolean): void;
   setBrokerPrefs(patch: Partial<BrokerPrefs>): void;
+  setChartPeriodTemplate(profile: PeriodProfile, settings: PeriodChartSettings | undefined): void;
 }
 
 const withEntryAt = (entries: OrderEntries, [key, entry]: readonly [string, OrderEntry]): OrderEntries => withOrderEntry(entries, key, entry);
@@ -86,6 +88,18 @@ export const useUiStore = create<UiStore>()((set, get) => {
       edit((p) => {
         const brokers = mergeBrokerPrefs(p.brokers, patch);
         return brokers === p.brokers ? p : { ...p, brokers };
+      }),
+    setChartPeriodTemplate: (profile, settings) =>
+      edit((p) => {
+        const current = p.chartPeriodTemplates[profile];
+        if (settings === undefined) {
+          if (current === undefined) return p;
+          const next = { ...p.chartPeriodTemplates };
+          delete next[profile];
+          return { ...p, chartPeriodTemplates: next };
+        }
+        if (current !== undefined && samePeriodSettings(current, settings)) return p;
+        return { ...p, chartPeriodTemplates: { ...p.chartPeriodTemplates, [profile]: structuredClone(settings) } };
       }),
     setVenue: (venue) => edit((p) => (p.venue === venue ? p : { ...p, venue })),
     setDrawingPrefs: (patch) => edit((p) => ({ ...p, drawing: { ...p.drawing, ...patch } })),
