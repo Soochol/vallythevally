@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { usePreMarketCompare, usePreMarketDays } from "../../api/premarket";
 import { useSymbolInfo } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
@@ -8,6 +9,7 @@ import { FeedConnectGate, useLinkedSymbol } from "../market-window/MarketWindowG
 import { Popover } from "../overlay/Popover";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { useWindowVisible } from "../workspace/windowVisibility";
+import { DateListPane } from "./DateListPane";
 import {
   formatSecOfDay,
   formatSignedPct,
@@ -22,6 +24,11 @@ import {
 import { OverlayChart } from "./OverlayChart";
 import "./premarket.css";
 
+interface SymbolDateState {
+  readonly symbol: SymbolCode;
+  readonly date: string;
+}
+
 export function PreMarketWindow({ id }: { id: WindowId }) {
   const link = useFeedLink();
   const connected = link === null || link.state === "connected";
@@ -32,6 +39,8 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
   const [range, setRange] = useState<CompareRange>(10);
   const [unit, setUnit] = useState<VolumeUnit>("qty");
   const [helpOpen, setHelpOpen] = useState(false);
+  const [hoveredBySymbol, setHoveredBySymbol] = useState<SymbolDateState | null>(null);
+  const [pinnedBySymbol, setPinnedBySymbol] = useState<SymbolDateState | null>(null);
   const helpBtnRef = useRef<HTMLButtonElement>(null);
 
   const windowVisible = useWindowVisible();
@@ -46,8 +55,67 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
   const compareQuery = usePreMarketCompare(stockSymbol, rangeDates, windowVisible);
   const series = compareQuery.data?.series ?? [];
   const focusSeries = series[series.length - 1] ?? null;
+  const focusDate = focusSeries?.date ?? rangeDates[rangeDates.length - 1] ?? null;
   const pastCount = Math.max(0, series.length - 1);
   const lastFocusPt = focusSeries?.points[focusSeries.points.length - 1] ?? null;
+
+  const hoveredDate = useMemo(() => {
+    if (stockSymbol === null || hoveredBySymbol === null || hoveredBySymbol.symbol !== stockSymbol) return null;
+    if (hoveredBySymbol.date === focusDate || !rangeDates.includes(hoveredBySymbol.date)) return null;
+    return hoveredBySymbol.date;
+  }, [stockSymbol, hoveredBySymbol, focusDate, rangeDates]);
+
+  const pinnedDate = useMemo(() => {
+    if (stockSymbol === null || pinnedBySymbol === null || pinnedBySymbol.symbol !== stockSymbol) return null;
+    if (pinnedBySymbol.date === focusDate || !rangeDates.includes(pinnedBySymbol.date)) return null;
+    return pinnedBySymbol.date;
+  }, [stockSymbol, pinnedBySymbol, focusDate, rangeDates]);
+
+  const effectiveCompareDate = hoveredDate ?? pinnedDate;
+  const compareSeries = useMemo(
+    () => (effectiveCompareDate === null ? null : series.find((item) => item.date === effectiveCompareDate) ?? null),
+    [effectiveCompareDate, series],
+  );
+  const isShowingPinned = hoveredDate === null && pinnedDate !== null && compareSeries !== null;
+
+  const handleHoverDate = useCallback(
+    (date: string | null) => {
+      if (stockSymbol === null || date === null) {
+        setHoveredBySymbol(null);
+        return;
+      }
+      setHoveredBySymbol((prev) =>
+        prev !== null && prev.symbol === stockSymbol && prev.date === date ? prev : { symbol: stockSymbol, date },
+      );
+    },
+    [stockSymbol],
+  );
+
+  const handleTogglePin = useCallback(
+    (date: string) => {
+      if (stockSymbol === null) return;
+      setPinnedBySymbol((prev) =>
+        prev !== null && prev.symbol === stockSymbol && prev.date === date ? null : { symbol: stockSymbol, date },
+      );
+    },
+    [stockSymbol],
+  );
+
+  const handleClearPin = useCallback(() => {
+    setPinnedBySymbol(null);
+  }, []);
+
+  useEffect(() => {
+    if ((pinnedDate === null && hoveredDate === null) || helpOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setPinnedBySymbol(null);
+        setHoveredBySymbol(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [pinnedDate, hoveredDate, helpOpen]);
 
   const error = daysQuery.error?.message ?? compareQuery.error?.message ?? null;
   const loading = daysQuery.isLoading || compareQuery.isLoading;
@@ -68,12 +136,14 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
 
           {focusSeries && lastFocusPt ? (
             <div className="pm-head-metrics" data-testid="premarket-head-metrics">
+              <span className="pm-head-div" aria-hidden="true" />
               <span className="pm-hero-price">
                 <span className="pm-hero-pct pm-val" data-tone={valueTone(lastFocusPt.expectedReturnPct)}>
                   {formatSignedPct(lastFocusPt.expectedReturnPct)}
                 </span>
                 <span className="pm-hero-won">{formatWon(lastFocusPt.expectedPriceWon)}원</span>
               </span>
+              <span className="pm-head-div" aria-hidden="true" />
               <span className="pm-hero-vol">
                 <span className="pm-head-val pm-val" data-tone="accent">
                   {formatVolumeValue(pointVolumeValue(lastFocusPt, unit), unit)}
@@ -88,6 +158,7 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
             </div>
           ) : isFocusPending ? (
             <div className="pm-head-metrics" data-testid="premarket-head-metrics">
+              <span className="pm-head-div" aria-hidden="true" />
               <span className="pm-badge" data-tone="ext" data-testid="premarket-pending-badge">
                 <span className="pm-live-dot" aria-hidden="true" />
                 <span>08:50 대기</span>
@@ -98,10 +169,10 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
 
         {stockSymbol !== null && (
           <div className="pm-head-controls">
-            <div className="pm-ctrl-group" role="group" aria-label="비교 기간">
+            <div className="ui-seg" data-size="xs" role="group" aria-label="비교 기간">
               <button
                 type="button"
-                className="pm-seg-btn"
+                className="ui-seg-item"
                 data-testid="premarket-range-5"
                 aria-pressed={range === 5}
                 onClick={() => setRange(5)}
@@ -110,7 +181,7 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
               </button>
               <button
                 type="button"
-                className="pm-seg-btn"
+                className="ui-seg-item"
                 data-testid="premarket-range-10"
                 aria-pressed={range === 10}
                 onClick={() => setRange(10)}
@@ -119,10 +190,10 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
               </button>
             </div>
 
-            <div className="pm-ctrl-group" role="group" aria-label="물량 단위">
+            <div className="ui-seg" data-size="xs" role="group" aria-label="물량 단위">
               <button
                 type="button"
-                className="pm-seg-btn"
+                className="ui-seg-item"
                 data-testid="premarket-unit-qty"
                 aria-pressed={unit === "qty"}
                 onClick={() => setUnit("qty")}
@@ -131,7 +202,7 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
               </button>
               <button
                 type="button"
-                className="pm-seg-btn"
+                className="ui-seg-item"
                 data-testid="premarket-unit-turnover"
                 aria-pressed={unit === "turnover"}
                 onClick={() => setUnit("turnover")}
@@ -190,6 +261,10 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
                   <span className="pm-swatch-line" data-kind="price" data-state="below" aria-hidden="true" />
                   <span>과거 최저 하회</span>
                 </div>
+                <div className="pm-help-row">
+                  <span className="pm-swatch-line" data-kind="compare" aria-hidden="true" />
+                  <span>선택·호버 과거일 비교 선</span>
+                </div>
               </Popover>
             )}
           </div>
@@ -216,7 +291,24 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
         )
       ) : (
         <div className="pm-workspace">
-          <OverlayChart series={series} unit={unit} />
+          <DateListPane
+            rangeDates={rangeDates}
+            series={series}
+            focusDate={focusDate}
+            hoveredDate={hoveredDate}
+            pinnedDate={pinnedDate}
+            range={range}
+            onHoverDate={handleHoverDate}
+            onTogglePin={handleTogglePin}
+            onClearPin={handleClearPin}
+          />
+          <OverlayChart
+            series={series}
+            unit={unit}
+            compareSeries={compareSeries}
+            comparePinned={isShowingPinned}
+            onClearPin={handleClearPin}
+          />
         </div>
       )}
     </div>

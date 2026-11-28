@@ -101,7 +101,7 @@ function setupPreMarketMocks(scenario: Scenario) {
   );
 }
 
-test("장전 동시호가 창이 과거 2중 범위 밴드, 오늘 돌파 강조, 호버 툴바 제거, 기간·단위·도움말 전환 및 새로고침 복원을 보인다", async ({ page, scenario }) => {
+test("장전 동시호가 창이 과거 2중 범위 밴드, 오늘 돌파 강조, 슬림 날짜 리스트 호버·클릭 고정, 통일 타이포그래피, 기간·단위·도움말 전환 및 새로고침 복원을 보인다", async ({ page, scenario }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   setupPreMarketMocks(scenario);
 
@@ -115,13 +115,33 @@ test("장전 동시호가 창이 과거 2중 범위 밴드, 오늘 돌파 강조
   const win = page.getByTestId("premarket-window");
   await expect(win).toBeVisible();
   await expect(win).toHaveAttribute("data-symbol", "005930");
-  await expect(page.getByTestId("premarket-date-list")).toHaveCount(0);
   await expect(page.locator(".pm-chart-legend")).toHaveCount(0);
   await expect(page.locator(".pm-bg-line")).toHaveCount(0);
+
+  const dateList = page.getByTestId("premarket-date-list");
+  await expect(dateList).toBeVisible();
+  await expect(dateList.getByRole("listitem")).toHaveCount(10);
+  await expect(page.getByTestId("premarket-day-row-20261127")).toHaveAttribute("data-today", "true");
 
   await expect(page.getByTestId("premarket-head-metrics")).toContainText("+5.40%");
   await expect(page.getByTestId("premarket-head-metrics")).toContainText("76,200원");
   await expect(page.getByTestId("premarket-head-metrics")).toContainText("16.8만주");
+
+  const typography = await win.evaluate((root) => {
+    const metrics = root.querySelector(".pm-head-metrics");
+    const axis = root.querySelector(".pm-axis-text");
+    const svgEl = root.querySelector(".pm-chart-svg");
+    const bodyFont = getComputedStyle(document.body).fontFamily;
+    return {
+      bodyFont,
+      metricsFont: metrics ? getComputedStyle(metrics).fontFamily : "",
+      axisFont: axis ? getComputedStyle(axis).fontFamily : "",
+      preserveAspectRatio: svgEl?.getAttribute("preserveAspectRatio") ?? null,
+    };
+  });
+  expect(typography.metricsFont).toBe(typography.bodyFont);
+  expect(typography.axisFont).toBe(typography.bodyFont);
+  expect(typography.preserveAspectRatio).toBeNull();
 
   const svg = page.getByTestId("premarket-overlay-chart");
   await expect(svg).toContainText("08:50");
@@ -132,27 +152,59 @@ test("장전 동시호가 창이 과거 2중 범위 밴드, 오늘 돌파 강조
   await expect(page.getByTestId("premarket-vol-series")).toBeVisible();
   await expect(page.getByTestId("premarket-price-breakout").first()).toBeVisible();
   await expect(page.getByTestId("premarket-vol-breakout").first()).toBeVisible();
+  await expect(page.getByTestId("premarket-compare-price-series")).toHaveCount(0);
+
+  const pastRow = page.getByTestId("premarket-day-row-20261124");
+  const otherPastRow = page.getByTestId("premarket-day-row-20261126");
+  await pastRow.hover();
+  await expect(page.getByTestId("premarket-compare-price-series")).toHaveAttribute("data-date", "20261124");
+  await expect(page.getByTestId("premarket-compare-vol-series")).toHaveAttribute("data-date", "20261124");
+  await expect(page.getByTestId("premarket-compare-chip")).toHaveAttribute("data-pinned", "false");
 
   const box = await svg.boundingBox();
   expect(box).not.toBeNull();
   await page.mouse.move(box!.x + box!.width * 0.72, box!.y + box!.height * 0.38);
+  await expect(page.getByTestId("premarket-compare-price-series")).toHaveCount(0);
   await expect(page.getByTestId("premarket-tooltip")).toHaveCount(0);
+
+  await pastRow.click();
+  await expect(pastRow).toHaveAttribute("aria-pressed", "true");
+  await page.mouse.move(box!.x + box!.width * 0.72, box!.y + box!.height * 0.38);
+  await expect(page.getByTestId("premarket-compare-price-series")).toHaveAttribute("data-date", "20261124");
+  await expect(page.getByTestId("premarket-compare-chip")).toHaveAttribute("data-pinned", "true");
+
+  await otherPastRow.hover();
+  await expect(page.getByTestId("premarket-compare-price-series")).toHaveAttribute("data-date", "20261126");
+  await page.mouse.move(box!.x + box!.width * 0.72, box!.y + box!.height * 0.38);
+  await expect(page.getByTestId("premarket-compare-price-series")).toHaveAttribute("data-date", "20261124");
+
+  await page.getByTestId("premarket-compare-unpin").click();
+  await expect(page.getByTestId("premarket-compare-price-series")).toHaveCount(0);
+  await expect(pastRow).toHaveAttribute("aria-pressed", "false");
+
+  await pastRow.click();
+  await expect(page.getByTestId("premarket-compare-price-series")).toHaveAttribute("data-date", "20261124");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("premarket-compare-price-series")).toHaveCount(0);
 
   await page.getByTestId("premarket-help-btn").click();
   const help = page.getByTestId("premarket-help-popover");
   await expect(help).toBeVisible();
   await expect(help).toContainText("과거 9일 범위 대비 오늘");
+  await expect(help).toContainText("선택·호버 과거일 비교 선");
   await page.keyboard.press("Escape");
   await expect(help).toHaveCount(0);
 
   await page.getByTestId("premarket-range-5").click();
   await expect(page.getByTestId("premarket-range-5")).toHaveAttribute("aria-pressed", "true");
+  await expect(dateList.getByRole("listitem")).toHaveCount(5);
   await page.getByTestId("premarket-help-btn").click();
   await expect(page.getByTestId("premarket-help-popover")).toContainText("과거 4일 범위 대비 오늘");
   await page.keyboard.press("Escape");
 
   await page.getByTestId("premarket-range-10").click();
   await expect(page.getByTestId("premarket-range-10")).toHaveAttribute("aria-pressed", "true");
+  await expect(dateList.getByRole("listitem")).toHaveCount(10);
 
   await page.getByTestId("premarket-unit-turnover").click();
   await expect(page.getByTestId("premarket-head-metrics")).toContainText("억");

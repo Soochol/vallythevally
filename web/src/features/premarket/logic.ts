@@ -16,6 +16,8 @@ export const CHART_PAD_TOP = 18;
 export const CHART_PAD_BOTTOM = 26;
 export const CHART_PANEL_GAP = 22;
 
+const KOREAN_WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"] as const;
+
 export type CompareRange = 5 | 10;
 export type VolumeUnit = "qty" | "turnover";
 export type BreakoutState = "above" | "below" | "inside" | "solo";
@@ -46,6 +48,8 @@ export interface BreakoutSegment {
 }
 
 export interface ChartGeometry {
+  readonly viewWidth: number;
+  readonly viewHeight: number;
   readonly startSec: number;
   readonly plotLeft: number;
   readonly plotRight: number;
@@ -77,6 +81,34 @@ export function formatSecOfDay(sec: number, includeSeconds = true): string {
   const mm = String(m).padStart(2, "0");
   if (!includeSeconds) return `${hh}:${mm}`;
   return `${hh}:${mm}:${String(s).padStart(2, "0")}`;
+}
+
+export function formatShortDate(yyyymmdd: string): string {
+  if (yyyymmdd.length !== 8) return yyyymmdd;
+  return `${yyyymmdd.slice(4, 6)}/${yyyymmdd.slice(6, 8)}`;
+}
+
+function parseUtcDate(yyyymmdd: string): Date | null {
+  if (yyyymmdd.length !== 8) return null;
+  const y = Number(yyyymmdd.slice(0, 4));
+  const m = Number(yyyymmdd.slice(4, 6));
+  const d = Number(yyyymmdd.slice(6, 8));
+  if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d)) return null;
+  return new Date(Date.UTC(y, m - 1, d));
+}
+
+export function formatKoreanWeekday(yyyymmdd: string): string {
+  const dt = parseUtcDate(yyyymmdd);
+  if (!dt) return "";
+  return KOREAN_WEEKDAYS[dt.getUTCDay()] ?? "";
+}
+
+export function mondayEpochDay(yyyymmdd: string): number | null {
+  const dt = parseUtcDate(yyyymmdd);
+  if (!dt) return null;
+  const epochDay = Math.floor(dt.getTime() / 86_400_000);
+  const mondayOffset = (dt.getUTCDay() + 6) % 7;
+  return epochDay - mondayOffset;
 }
 
 export function formatSignedPct(value: number | null | undefined, decimals = 2): string {
@@ -118,6 +150,22 @@ export function selectRangeDates(available: readonly string[], range: CompareRan
   const limit = Math.min(range, MAX_COMPARE_DATES);
   if (available.length <= limit) return [...available];
   return available.slice(available.length - limit);
+}
+
+export function resolveComparePillY(
+  rawY: number,
+  focusPillY: number | null,
+  minY: number,
+  maxY: number,
+  minGap = 20,
+): number {
+  const clamped = Math.max(minY, Math.min(maxY, rawY));
+  if (focusPillY === null || Math.abs(clamped - focusPillY) >= minGap) return clamped;
+  const below = focusPillY + minGap;
+  if (below <= maxY) return below;
+  const above = focusPillY - minGap;
+  if (above >= minY) return above;
+  return clamped;
 }
 
 function quantile(sorted: readonly number[], q: number): number {
@@ -330,39 +378,45 @@ export function buildChartGeometry(
   focusSeries: PreMarketDaySeries | null,
   historicalBand: readonly HistoricalBandPoint[],
   unit: VolumeUnit,
+  viewWidth = CHART_VIEW_W,
+  viewHeight = CHART_VIEW_H,
 ): ChartGeometry {
   let minPct = 0;
   let maxPct = 0;
+  let peakVol = 0;
   for (const b of historicalBand) {
     if (b.minPct < minPct) minPct = b.minPct;
     if (b.maxPct > maxPct) maxPct = b.maxPct;
+    if (b.maxVol > peakVol) peakVol = b.maxVol;
+  }
+  for (const day of series) {
+    for (const pt of day.points) {
+      if (pt.expectedReturnPct < minPct) minPct = pt.expectedReturnPct;
+      if (pt.expectedReturnPct > maxPct) maxPct = pt.expectedReturnPct;
+      const v = pointVolumeValue(pt, unit);
+      if (v > peakVol) peakVol = v;
+    }
   }
   if (focusSeries) {
     for (const pt of focusSeries.points) {
       if (pt.expectedReturnPct < minPct) minPct = pt.expectedReturnPct;
       if (pt.expectedReturnPct > maxPct) maxPct = pt.expectedReturnPct;
+      const v = pointVolumeValue(pt, unit);
+      if (v > peakVol) peakVol = v;
     }
   }
   const span = Math.max(2, maxPct - minPct);
   const lo = Math.floor((minPct - span * 0.14) * 2) / 2;
   const hi = Math.ceil((maxPct + span * 0.16) * 2) / 2;
-
-  let peakVol = 0;
-  for (const b of historicalBand) {
-    if (b.maxVol > peakVol) peakVol = b.maxVol;
-  }
-  if (focusSeries) {
-    for (const pt of focusSeries.points) {
-      const v = pointVolumeValue(pt, unit);
-      if (v > peakVol) peakVol = v;
-    }
-  }
   const maxVol = Math.max(1, peakVol * 1.15);
 
+  const safeW = Math.max(CHART_PAD_LEFT + CHART_PAD_RIGHT + 80, Math.round(viewWidth));
+  const safeH = Math.max(CHART_PAD_TOP + CHART_PAD_BOTTOM + CHART_PANEL_GAP + 80, Math.round(viewHeight));
+
   const plotLeft = CHART_PAD_LEFT;
-  const plotRight = CHART_VIEW_W - CHART_PAD_RIGHT;
+  const plotRight = safeW - CHART_PAD_RIGHT;
   const plotTop = CHART_PAD_TOP;
-  const plotBottom = CHART_VIEW_H - CHART_PAD_BOTTOM;
+  const plotBottom = safeH - CHART_PAD_BOTTOM;
   const plotW = plotRight - plotLeft;
   const innerH = Math.max(1, plotBottom - plotTop - CHART_PANEL_GAP);
   const priceH = Math.round(innerH * 0.58);
@@ -391,6 +445,8 @@ export function buildChartGeometry(
   const xTicks = buildXTicks(startSec);
 
   return {
+    viewWidth: safeW,
+    viewHeight: safeH,
     startSec,
     plotLeft,
     plotRight,

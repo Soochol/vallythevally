@@ -6,18 +6,22 @@ import {
   buildChartGeometry,
   classifyBreakout,
   computeHistoricalBand,
+  formatKoreanWeekday,
   formatQty,
   formatSecOfDay,
+  formatShortDate,
   formatSignedPct,
   formatTurnover,
   formatVolumeValue,
   formatWon,
+  mondayEpochDay,
   nearestBandAt,
   nearestPointAt,
   pointVolumeValue,
   PREMARKET_END_SEC,
   PREMARKET_START_SEC,
   resolveChartStartSec,
+  resolveComparePillY,
   selectRangeDates,
   valueTone,
 } from "./logic";
@@ -184,5 +188,37 @@ describe("premarket logic", () => {
     expect(isKstPreMarketDaysPollWindow(Date.parse("2026-11-27T09:04:59+09:00"))).toBe(true);
     expect(isKstPreMarketDaysPollWindow(Date.parse("2026-11-27T09:05:00+09:00"))).toBe(false);
     expect(isKstPreMarketDaysPollWindow(Date.parse("2026-11-28T08:15:00+09:00"))).toBe(false);
+  });
+
+  test("formats short dates, Korean weekdays, week boundaries, and compare pill offset", () => {
+    expect(formatShortDate("20261127")).toBe("11/27");
+    expect(formatShortDate("bad")).toBe("bad");
+    expect(formatKoreanWeekday("20261123")).toBe("월");
+    expect(formatKoreanWeekday("20261127")).toBe("금");
+    expect(mondayEpochDay("20261123")).toBe(mondayEpochDay("20261127"));
+    expect(mondayEpochDay("20261120")).not.toBe(mondayEpochDay("20261123"));
+
+    expect(resolveComparePillY(100, null, 20, 200)).toBe(100);
+    expect(resolveComparePillY(100, 140, 20, 200)).toBe(100);
+    expect(resolveComparePillY(105, 100, 20, 200)).toBe(120);
+    expect(resolveComparePillY(195, 192, 20, 200)).toBe(172);
+  });
+
+  test("adapts chart geometry to 1:1 viewport size and includes all series points in Y scale", () => {
+    const pastSpike = makeDay("20261125", [
+      { sec: 31800, pct: 0.0, qty: 10000, turnover: 700 },
+      { sec: 31814, pct: 9.5, qty: 200000, turnover: 14000 },
+      { sec: 32400, pct: 1.0, qty: 30000, turnover: 2100 },
+    ]);
+    const today = makeDay("20261127", [
+      { sec: 31800, pct: 0.5, qty: 15000, turnover: 1050 },
+      { sec: 32400, pct: 2.0, qty: 40000, turnover: 2800 },
+    ]);
+    const band = computeHistoricalBand([pastSpike], "qty");
+    const geom = buildChartGeometry([pastSpike, today], today, band, "qty", 640, 320);
+    expect(geom.viewWidth).toBe(640);
+    expect(geom.viewHeight).toBe(320);
+    expect(geom.maxPct).toBeGreaterThanOrEqual(9.5);
+    expect(geom.maxVol).toBeGreaterThanOrEqual(200000);
   });
 });
