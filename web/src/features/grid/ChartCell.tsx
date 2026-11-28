@@ -1,6 +1,7 @@
 import { createPortal } from "react-dom";
 import { VenueFallbackBadge } from "../venue/VenuePicker";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useBookReplayDays } from "../../api/bookReplay";
 import { useFinancials } from "../../api/financials";
 import { financialRequest } from "../../chart/indicators/shown";
 import { useSymbolInfo, useSymbolInfos } from "../../api/queries";
@@ -9,17 +10,21 @@ import type { IndicatorCommand } from "../../chart/indicators/legendRows";
 import { nextIndicatorAxis, resolvePanelScales } from "../../chart/indicators/scales";
 import { crosshairGroupKey, crosshairSync } from "../../chart/crosshairSync";
 import { readThemeTokens } from "../../chart/theme";
-import { isMinutePeriod, PERIOD_LABEL } from "../../lib/symbol";
+import { formatKstClock, isIntraday } from "../../chart/time";
+import { isIndexCode, isMinutePeriod, PERIOD_LABEL } from "../../lib/symbol";
 import { shownVenue, venueLabel } from "../../lib/venue";
+import { useBookReplayStore } from "../../stores/bookReplay";
 import { chartNumber, chartWindows, useCell, useLayoutStore } from "../../stores/layout";
 import { marketSocket } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
+import { useTickReplayStore } from "../../stores/tickReplay";
 import { openIndicatorBubble } from "../indicator-command/open";
 import { removeIndicatorWithUndo } from "../indicator-inspector/removalUndo";
 import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme } from "../../persist/theme";
 import { useVenue } from "../../stores/ui";
 import { matchesSnapTarget, useChartPointerStore } from "../../stores/chartPointer";
 import { replayPointScheduler } from "../book-replay/pointScheduler";
+import { kstDateOf } from "../book-replay/replay";
 import { useBookReplayEnabled } from "../book-replay/useBookReplay";
 import { useTickReplayMatch } from "../tick-replay/scope";
 import { type CellAction, cellErrorView, olderErrorView } from "./cellError";
@@ -80,7 +85,12 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   const financial = useFinancials(cell.symbol, request.period, request.enabled);
   const theme = useSyncExternalStore(subscribeTheme, () => appliedThemeKey(), () => DEFAULT_THEME_KEY);
   const replayEnabled = useBookReplayEnabled();
+  const tickReplayActive = useTickReplayStore((s) => s.state.kind === "active");
   const tickReplay = useTickReplayMatch(cellId, cell.symbol);
+  const exploreMode = replayEnabled && !tickReplayActive;
+  const isMinuteStock = isMinutePeriod(cell.period) && !isIndexCode(cell.symbol);
+  const replayDaysQuery = useBookReplayDays(cell.symbol, exploreMode && isMinuteStock);
+  const hoveredReplay = useBookReplayStore((s) => (s.hovered?.cellId === cellId ? s.hovered : null));
   const pointerSnap = useChartPointerStore((s) => s.snap);
   const lastSnapSeq = useRef(0);
   const openSearch = useSelectionStore((s) => s.openSearch);
@@ -138,14 +148,31 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   }, [cellId, layoutId, layoutSession, crosshairScope, cell.symbol, cell.link]);
 
   useEffect(() => {
-    if (!replayEnabled) replayPointScheduler.cancel();
-    if (!replayEnabled || !ctl.current) return;
+    if (!exploreMode) {
+      replayPointScheduler.cancel();
+      useBookReplayStore.getState().clearHovered(cellId);
+      return;
+    }
+    if (!ctl.current) return;
     const symbol = cell.symbol;
-    return ctl.current.subscribePointedBar((bar, close) => {
-      if (bar === null) return;
-      replayPointScheduler.push(symbol, bar, close);
+    const stock = !isIndexCode(symbol);
+    const unsub = ctl.current.subscribePointedBar((bar, close) => {
+      if (bar === null) {
+        useBookReplayStore.getState().clearHovered(cellId);
+        return;
+      }
+      if (!isIntraday(bar.period)) {
+        useBookReplayStore.getState().clearHovered(cellId);
+      } else if (stock) {
+        useBookReplayStore.getState().setHovered({ cellId, symbol, bar, close });
+      }
+      replayPointScheduler.push(symbol, bar, close, cellId);
     });
-  }, [replayEnabled, cell.symbol]);
+    return () => {
+      unsub();
+      useBookReplayStore.getState().clearHovered(cellId);
+    };
+  }, [exploreMode, cellId, cell.symbol]);
 
   useEffect(() => {
     ctl.current?.apply({ symbol: cell.symbol, venue, period: cell.period, settings: chartSettings, info, previewIndicator: preview?.id ?? null, compareNames });
@@ -211,6 +238,14 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   };
   const olderError = status.kind === "ready" && status.olderError ? olderErrorView(status.olderError, cell.symbol) : null;
 
+  const hoveredReplayDate = hoveredReplay !== null ? kstDateOf(hoveredReplay.bar.start) : null;
+  const showSpaceTickHint =
+    exploreMode
+    && isMinuteStock
+    && hoveredReplay !== null
+    && hoveredReplayDate !== null
+    && (replayDaysQuery.data?.days.includes(hoveredReplayDate) ?? false);
+
   return (
     <section
       ref={sectionEl}
@@ -224,6 +259,17 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       {status.kind === "ready" && <AxisMode cellId={cellId} corner={corner} />}
       {venueAnchor && venue !== null && venue !== appVenue && createPortal(<VenueFallbackBadge />, venueAnchor)}
       <DrawingOverlay cellId={cellId} />
+      {showSpaceTickHint && hoveredReplay !== null && (
+        <div
+          className="chart-replay-space-hint"
+          data-testid="chart-replay-space-hint"
+          aria-hidden="true"
+        >
+          <kbd className="chart-replay-space-kbd">Space</kbd>
+          <span>여기서 틱 재생</span>
+          <span className="chart-replay-space-time">{formatKstClock(hoveredReplay.bar.start)}</span>
+        </div>
+      )}
       {showLoading && <div role="status" aria-label="차트 불러오는 중" className="pointer-events-none absolute inset-0 z-[15] grid place-items-center bg-chart-bg"><span className="chart-loading-label text-s text-text-3">차트 불러오는 중</span></div>}
       {olderError && (
         <div

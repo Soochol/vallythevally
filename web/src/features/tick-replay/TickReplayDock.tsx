@@ -1,6 +1,8 @@
-import { type PointerEvent, type RefObject, useEffect, useRef, useState } from "react";
+import { type PointerEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { UnixSeconds } from "../../api/generated/UnixSeconds";
+import type { WindowId } from "../../layout/kinds";
 import type { ActiveTickReplayState } from "../../stores/tickReplay";
-import { REPLAY_ARCHIVE_TITLE } from "../book-replay/ReplayStrip";
+import { formatReplayAt, REPLAY_ARCHIVE_TITLE } from "../book-replay/ReplayStrip";
 import { GripIcon, PauseIcon, PlayIcon } from "../icons";
 import {
   type PlaybackMode,
@@ -9,7 +11,7 @@ import {
   type TickReplayRate,
   WORKSPACE_TIME_SPEEDS,
   type WorkspaceTimeSpeed,
-} from "../replay-page/replayEngine";
+} from "../replay-core/replayEngine";
 import {
   formatReplayClock,
   formatReplayHM,
@@ -17,19 +19,47 @@ import {
   PREMARKET_START_MIN,
   REGULAR_END_MIN,
   REGULAR_START_MIN,
-} from "../replay-page/replayModel";
+} from "../replay-core/replayModel";
 import "./tickReplayDock.css";
 
-interface Props {
-  readonly active: ActiveTickReplayState;
-  readonly symbolName: string;
+export interface DockPos {
+  readonly x: number;
+  readonly y: number;
+}
+
+interface DraggableDockProps {
+  readonly mode: "explore" | "tick";
+  readonly testId: string;
+  readonly ariaLabel: string;
+  readonly playing?: boolean;
+  readonly anchorCellId?: WindowId;
   readonly workspaceRef: RefObject<HTMLElement | null>;
+  readonly pos: DockPos | null;
+  readonly onPosChange: (next: DockPos | null) => void;
+  readonly children: ReactNode;
+}
+
+export interface ExploreReplayDockProps {
+  readonly symbolName: string | null;
+  readonly pointedAt: UnixSeconds | null;
+  readonly canStartTick: boolean;
+  readonly startDisabledReason?: string;
+  readonly anchorCellId: WindowId;
+  readonly workspaceRef: RefObject<HTMLElement | null>;
+  readonly pos: DockPos | null;
+  readonly onPosChange: (next: DockPos | null) => void;
+  readonly onStartTick: () => void;
   readonly onExit: () => void;
 }
 
-interface DockPos {
-  readonly x: number;
-  readonly y: number;
+interface TickReplayDockProps {
+  readonly active: ActiveTickReplayState;
+  readonly symbolName: string;
+  readonly workspaceRef: RefObject<HTMLElement | null>;
+  readonly pos: DockPos | null;
+  readonly onPosChange: (next: DockPos | null) => void;
+  readonly onSwitchToExplore: () => void;
+  readonly onExit: () => void;
 }
 
 const EDGE_MARGIN = 8;
@@ -55,17 +85,24 @@ function sessionPillFor(inGap: boolean, singlePrice: boolean, cursorSec: number)
   return { kind: "open", label: "정규장" };
 }
 
-export function TickReplayDock({ active, symbolName, workspaceRef, onExit }: Props) {
-  const { target, load, session, engine, isArchive, control } = active;
+function DraggableReplayDock({
+  mode,
+  testId,
+  ariaLabel,
+  playing,
+  anchorCellId,
+  workspaceRef,
+  pos,
+  onPosChange,
+  children,
+}: DraggableDockProps) {
   const dockRef = useRef<HTMLElement>(null);
-  const clockRef = useRef<HTMLSpanElement>(null);
-  const sessionPillRef = useRef<HTMLSpanElement>(null);
-  const fillRef = useRef<HTMLDivElement>(null);
-  const thumbRef = useRef<HTMLDivElement>(null);
-  const scrubberRef = useRef<HTMLDivElement>(null);
-
-  const [pos, setPos] = useState<DockPos | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [anchorPos, setAnchorPos] = useState<DockPos | null>(null);
+  const posRef = useRef(pos);
+  posRef.current = pos;
+  const onPosChangeRef = useRef(onPosChange);
+  onPosChangeRef.current = onPosChange;
   const dragRef = useRef<{
     readonly pointerId: number;
     readonly originX: number;
@@ -75,6 +112,246 @@ export function TickReplayDock({ active, symbolName, workspaceRef, onExit }: Pro
     readonly maxX: number;
     readonly maxY: number;
   } | null>(null);
+
+  useLayoutEffect(() => {
+    const workspace = workspaceRef.current;
+    const dock = dockRef.current;
+    if (!workspace || !dock || pos !== null || anchorCellId === undefined) {
+      setAnchorPos(null);
+      return;
+    }
+    const updateAnchor = () => {
+      const chartEl = workspace.querySelector<HTMLElement>(`[data-cell="${anchorCellId}"]`);
+      if (!chartEl) {
+        setAnchorPos(null);
+        return;
+      }
+      const chartRect = chartEl.getBoundingClientRect();
+      const wsRect = workspace.getBoundingClientRect();
+      const dockRect = dock.getBoundingClientRect();
+      if (chartRect.width <= 0 || chartRect.height <= 0 || dockRect.width <= 0 || dockRect.height <= 0) return;
+      const chartLeft = chartRect.left - wsRect.left - workspace.clientLeft;
+      const chartTop = chartRect.top - wsRect.top - workspace.clientTop;
+      const maxX = Math.max(EDGE_MARGIN, workspace.clientWidth - dockRect.width - EDGE_MARGIN);
+      const maxY = Math.max(EDGE_MARGIN, workspace.clientHeight - dockRect.height - EDGE_MARGIN);
+      const nextX = clamp(chartLeft + (chartRect.width - dockRect.width) / 2, EDGE_MARGIN, maxX);
+      const nextY = clamp(chartTop + chartRect.height - dockRect.height - EDGE_MARGIN, EDGE_MARGIN, maxY);
+      setAnchorPos((prev) => (prev !== null && Math.abs(prev.x - nextX) < 0.5 && Math.abs(prev.y - nextY) < 0.5 ? prev : { x: nextX, y: nextY }));
+    };
+    updateAnchor();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(updateAnchor);
+    observer.observe(workspace);
+    observer.observe(dock);
+    const chartEl = workspace.querySelector<HTMLElement>(`[data-cell="${anchorCellId}"]`);
+    if (chartEl) observer.observe(chartEl);
+    return () => observer.disconnect();
+  }, [workspaceRef, pos, anchorCellId]);
+
+  useEffect(() => {
+    const workspace = workspaceRef.current;
+    const dock = dockRef.current;
+    if (!workspace || !dock || typeof ResizeObserver === "undefined") return;
+    const clampToWorkspace = () => {
+      const prev = posRef.current;
+      if (prev === null) return;
+      const dockRect = dock.getBoundingClientRect();
+      const maxX = Math.max(EDGE_MARGIN, workspace.clientWidth - dockRect.width - EDGE_MARGIN);
+      const maxY = Math.max(EDGE_MARGIN, workspace.clientHeight - dockRect.height - EDGE_MARGIN);
+      const nextX = clamp(prev.x, EDGE_MARGIN, maxX);
+      const nextY = clamp(prev.y, EDGE_MARGIN, maxY);
+      if (nextX !== prev.x || nextY !== prev.y) {
+        onPosChangeRef.current({ x: nextX, y: nextY });
+      }
+    };
+    const observer = new ResizeObserver(clampToWorkspace);
+    observer.observe(workspace);
+    observer.observe(dock);
+    return () => observer.disconnect();
+  }, [workspaceRef]);
+
+  const onDockPointerDown = (event: PointerEvent<HTMLElement>) => {
+    event.stopPropagation();
+    if (event.button !== 0 || isInteractiveDockControl(event.target)) return;
+    const dock = dockRef.current;
+    const workspace = workspaceRef.current;
+    if (!dock || !workspace) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const dockRect = dock.getBoundingClientRect();
+    const wsRect = workspace.getBoundingClientRect();
+    dragRef.current = {
+      pointerId: event.pointerId,
+      originX: event.clientX,
+      originY: event.clientY,
+      startX: dockRect.left - wsRect.left - workspace.clientLeft,
+      startY: dockRect.top - wsRect.top - workspace.clientTop,
+      maxX: Math.max(EDGE_MARGIN, workspace.clientWidth - dockRect.width - EDGE_MARGIN),
+      maxY: Math.max(EDGE_MARGIN, workspace.clientHeight - dockRect.height - EDGE_MARGIN),
+    };
+    setDragging(true);
+  };
+
+  const onDockPointerMove = (event: PointerEvent<HTMLElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    onPosChange({
+      x: clamp(drag.startX + event.clientX - drag.originX, EDGE_MARGIN, drag.maxX),
+      y: clamp(drag.startY + event.clientY - drag.originY, EDGE_MARGIN, drag.maxY),
+    });
+  };
+
+  const onDockPointerEnd = (event: PointerEvent<HTMLElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    setDragging(false);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+
+  const effectivePos = pos ?? anchorPos;
+  const posStyle = effectivePos === null
+    ? undefined
+    : { left: `${effectivePos.x}px`, top: `${effectivePos.y}px`, bottom: "auto", transform: "none" };
+
+  return (
+    <section
+      ref={dockRef}
+      className="trd-dock"
+      role="region"
+      aria-label={ariaLabel}
+      data-testid={testId}
+      data-replay-dock=""
+      data-mode={mode}
+      data-playing={playing === undefined ? undefined : playing ? "true" : "false"}
+      data-dragging={dragging ? "true" : "false"}
+      style={posStyle}
+      onPointerDown={onDockPointerDown}
+      onPointerMove={onDockPointerMove}
+      onPointerUp={onDockPointerEnd}
+      onPointerCancel={onDockPointerEnd}
+      onLostPointerCapture={onDockPointerEnd}
+    >
+      {children}
+    </section>
+  );
+}
+
+export function ExploreReplayDock({
+  symbolName,
+  pointedAt,
+  canStartTick,
+  startDisabledReason,
+  anchorCellId,
+  workspaceRef,
+  pos,
+  onPosChange,
+  onStartTick,
+  onExit,
+}: ExploreReplayDockProps) {
+  return (
+    <DraggableReplayDock
+      mode="explore"
+      testId="explore-replay-dock"
+      ariaLabel="복기 탐색 바"
+      anchorCellId={anchorCellId}
+      workspaceRef={workspaceRef}
+      pos={pos}
+      onPosChange={onPosChange}
+    >
+      <div className="trd-row">
+        <button
+          type="button"
+          className="trd-grip"
+          data-drag-handle=""
+          data-testid="explore-replay-drag-handle"
+          aria-label="리모콘 옮기기"
+          title="끌어서 리모콘 옮기기"
+        >
+          <GripIcon size={14} />
+        </button>
+
+        <div className="trd-seg" role="group" aria-label="복기 방식" data-testid="replay-mode-switch">
+          <button
+            type="button"
+            className="trd-seg-btn"
+            data-testid="replay-mode-explore"
+            aria-pressed="true"
+          >
+            포인터 탐색
+          </button>
+          <button
+            type="button"
+            className="trd-seg-btn"
+            data-testid="replay-mode-tick"
+            aria-pressed="false"
+            disabled={!canStartTick}
+            title={canStartTick ? "가리킨 봉에서 틱 재생 시작 (Space)" : startDisabledReason}
+            onClick={onStartTick}
+          >
+            틱 재생
+          </button>
+        </div>
+
+        <div className="trd-meta">
+          {pointedAt !== null && symbolName !== null ? (
+            <>
+              <span className="trd-symbol" data-testid="explore-replay-symbol">{symbolName}</span>
+              <span className="trd-clock trd-explore-clock" data-testid="explore-replay-time">
+                {formatReplayAt(pointedAt)}
+              </span>
+              <span className="trd-pill" data-kind="open">1분 스냅샷</span>
+            </>
+          ) : (
+            <span className="trd-hint-text" data-testid="explore-replay-guide">
+              분봉 차트를 가리키면 그 시각 호가 · Space로 틱 재생
+            </span>
+          )}
+        </div>
+
+        <div className="trd-actions">
+          <button
+            type="button"
+            className="trd-btn trd-play"
+            data-testid="explore-replay-start-tick"
+            disabled={!canStartTick}
+            title={canStartTick ? "가리킨 봉 시각부터 틱 재생 (Space)" : startDisabledReason}
+            onClick={onStartTick}
+          >
+            <PlayIcon size={10} />
+            <span>여기서 틱 재생</span>
+          </button>
+          <button
+            type="button"
+            className="trd-btn trd-exit"
+            data-testid="explore-replay-exit"
+            onClick={onExit}
+          >
+            실시간 복귀
+          </button>
+        </div>
+      </div>
+    </DraggableReplayDock>
+  );
+}
+
+export function TickReplayDock({
+  active,
+  symbolName,
+  workspaceRef,
+  pos,
+  onPosChange,
+  onSwitchToExplore,
+  onExit,
+}: TickReplayDockProps) {
+  const { target, load, session, engine, isArchive, control } = active;
+  const clockRef = useRef<HTMLSpanElement>(null);
+  const sessionPillRef = useRef<HTMLSpanElement>(null);
+  const fillRef = useRef<HTMLDivElement>(null);
+  const thumbRef = useRef<HTMLDivElement>(null);
+  const scrubberRef = useRef<HTMLDivElement>(null);
   const scrubbingRef = useRef(false);
 
   const startSec = session?.sessionStartSec ?? PREMARKET_START_MIN * 60;
@@ -113,68 +390,6 @@ export function TickReplayDock({ active, symbolName, workspaceRef, onExit }: Pro
 
     return engine.subscribeFrame(paint);
   }, [engine, startSec, spanSec]);
-
-  useEffect(() => {
-    const workspace = workspaceRef.current;
-    const dock = dockRef.current;
-    if (!workspace || !dock || typeof ResizeObserver === "undefined") return;
-    const clampToWorkspace = () => {
-      setPos((prev) => {
-        if (prev === null) return null;
-        const dockRect = dock.getBoundingClientRect();
-        const maxX = Math.max(EDGE_MARGIN, workspace.clientWidth - dockRect.width - EDGE_MARGIN);
-        const maxY = Math.max(EDGE_MARGIN, workspace.clientHeight - dockRect.height - EDGE_MARGIN);
-        const nextX = clamp(prev.x, EDGE_MARGIN, maxX);
-        const nextY = clamp(prev.y, EDGE_MARGIN, maxY);
-        return nextX === prev.x && nextY === prev.y ? prev : { x: nextX, y: nextY };
-      });
-    };
-    const observer = new ResizeObserver(clampToWorkspace);
-    observer.observe(workspace);
-    observer.observe(dock);
-    return () => observer.disconnect();
-  }, [workspaceRef]);
-
-  const onDockPointerDown = (event: PointerEvent<HTMLElement>) => {
-    event.stopPropagation();
-    if (event.button !== 0 || isInteractiveDockControl(event.target)) return;
-    const dock = dockRef.current;
-    const workspace = workspaceRef.current;
-    if (!dock || !workspace) return;
-    event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    const dockRect = dock.getBoundingClientRect();
-    const wsRect = workspace.getBoundingClientRect();
-    dragRef.current = {
-      pointerId: event.pointerId,
-      originX: event.clientX,
-      originY: event.clientY,
-      startX: dockRect.left - wsRect.left - workspace.clientLeft,
-      startY: dockRect.top - wsRect.top - workspace.clientTop,
-      maxX: Math.max(EDGE_MARGIN, workspace.clientWidth - dockRect.width - EDGE_MARGIN),
-      maxY: Math.max(EDGE_MARGIN, workspace.clientHeight - dockRect.height - EDGE_MARGIN),
-    };
-    setDragging(true);
-  };
-
-  const onDockPointerMove = (event: PointerEvent<HTMLElement>) => {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    setPos({
-      x: clamp(drag.startX + event.clientX - drag.originX, EDGE_MARGIN, drag.maxX),
-      y: clamp(drag.startY + event.clientY - drag.originY, EDGE_MARGIN, drag.maxY),
-    });
-  };
-
-  const onDockPointerEnd = (event: PointerEvent<HTMLElement>) => {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    dragRef.current = null;
-    setDragging(false);
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-  };
 
   const scrubFromClientX = (clientX: number, targetEl: HTMLDivElement) => {
     if (!engine) return;
@@ -224,25 +439,15 @@ export function TickReplayDock({ active, symbolName, workspaceRef, onExit }: Pro
     setMode({ kind: "tick", rateHz: 5, filter: "all" });
   };
 
-  const posStyle = pos === null
-    ? undefined
-    : { left: `${pos.x}px`, top: `${pos.y}px`, bottom: "auto", transform: "none" };
-
   return (
-    <section
-      ref={dockRef}
-      className="trd-dock"
-      role="region"
-      aria-label="틱 복기 재생 리모콘"
-      data-testid="tick-replay-dock"
-      data-playing={control.playing ? "true" : "false"}
-      data-dragging={dragging ? "true" : "false"}
-      style={posStyle}
-      onPointerDown={onDockPointerDown}
-      onPointerMove={onDockPointerMove}
-      onPointerUp={onDockPointerEnd}
-      onPointerCancel={onDockPointerEnd}
-      onLostPointerCapture={onDockPointerEnd}
+    <DraggableReplayDock
+      mode="tick"
+      testId="tick-replay-dock"
+      ariaLabel="틱 복기 재생 리모콘"
+      playing={control.playing}
+      workspaceRef={workspaceRef}
+      pos={pos}
+      onPosChange={onPosChange}
     >
       <div className="trd-row">
         <button
@@ -255,6 +460,27 @@ export function TickReplayDock({ active, symbolName, workspaceRef, onExit }: Pro
         >
           <GripIcon size={14} />
         </button>
+
+        <div className="trd-seg" role="group" aria-label="복기 방식" data-testid="replay-mode-switch">
+          <button
+            type="button"
+            className="trd-seg-btn"
+            data-testid="replay-mode-explore"
+            aria-pressed="false"
+            title="틱 재생을 멈추고 포인터 탐색으로 전환"
+            onClick={onSwitchToExplore}
+          >
+            포인터 탐색
+          </button>
+          <button
+            type="button"
+            className="trd-seg-btn"
+            data-testid="replay-mode-tick"
+            aria-pressed="true"
+          >
+            틱 재생
+          </button>
+        </div>
 
         <div className="trd-meta">
           <span className="trd-symbol" data-testid="tick-replay-symbol">{symbolName}</span>
@@ -407,6 +633,6 @@ export function TickReplayDock({ active, symbolName, workspaceRef, onExit }: Pro
         </div>
         <span className="trd-scrub-edge">{formatReplayHM(endSec)}</span>
       </div>
-    </section>
+    </DraggableReplayDock>
   );
 }

@@ -19,7 +19,7 @@ export const MAX_TOASTS = 3;
 
 const isUndo = (value: ToastUndo | ToastOptions): value is ToastUndo => "run" in value;
 
-export type SearchPurpose = "open" | "watch" | "page" | "replay";
+export type SearchPurpose = "open" | "watch" | "page";
 export interface PutTarget { listId: string; groupId: string | null }
 export type AddSection = "indicators" | "compare";
 export type ChartRightPanelTab = "indicators" | "settings";

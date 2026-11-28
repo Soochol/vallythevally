@@ -5,7 +5,7 @@ import { cell, expect, test, withFirstChart } from "./harness";
 test.use({ clockStart: "20261109100000", viewport: { width: 1440, height: 900 } });
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] } as const;
-const PAGES = [["시장 종합", "/market"], ["히트맵", "/heatmap"], ["ETF", "/etf"], ["호가 복기", "/replay"]] as const;
+const PAGES = [["시장 종합", "/market"], ["히트맵", "/heatmap"], ["ETF", "/etf"]] as const;
 const bar = (page: Page) => page.getByRole("toolbar", { name: "페이지 도구 막대" });
 
 for (const [label, path] of PAGES) {
@@ -23,19 +23,14 @@ for (const [label, path] of PAGES) {
 }
 
 for (const width of [1280, 1024, 832]) {
-  test(`${width}px에서 네 페이지의 위 막대가 가로로 넘치지 않는다`, async ({ page }) => {
+  test(`${width}px에서 세 페이지의 위 막대가 가로로 넘치지 않는다`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     for (const [label, path] of PAGES) {
       await page.goto(path);
       await expect(page.getByRole("main", { name: label, exact: true })).toBeVisible();
       const overflow = await bar(page).evaluate((el) => el.scrollWidth - el.clientWidth);
       expect(overflow).toBeLessThanOrEqual(0);
-      if (path === "/replay") {
-        await expect(bar(page).getByRole("button", { name: "종목 찾기" })).toHaveCount(0);
-        await expect(bar(page).getByRole("button", { name: /^보낼 연동 색/ })).toHaveCount(0);
-      } else {
-        await expect(bar(page).getByRole("button", { name: "종목 찾기" })).toBeVisible();
-      }
+      await expect(bar(page).getByRole("button", { name: "종목 찾기" })).toBeVisible();
     }
   });
 }
@@ -79,7 +74,7 @@ test.describe("390×844", () => {
     await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "시장 종합", exact: true }).click();
     const menu = page.getByRole("menu", { name: "페이지 이동" });
-    await expect(menu.getByRole("menuitemradio")).toHaveText(["작업 영역", "시장 종합", "히트맵", "ETF", "호가 복기", "매매 복기"]);
+    await expect(menu.getByRole("menuitemradio")).toHaveText(["작업 영역", "시장 종합", "히트맵", "ETF", "매매 복기"]);
     await expect(menu.getByRole("menuitemradio", { name: "시장 종합" })).toHaveAttribute("aria-checked", "true");
     await menu.getByRole("menuitemradio", { name: "히트맵" }).click();
     await expect(page).toHaveURL(/\/heatmap$/);

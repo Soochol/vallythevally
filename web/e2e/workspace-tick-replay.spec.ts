@@ -6,7 +6,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { OrderBook } from "../src/api/generated/OrderBook";
 import type { ProgramSeriesPage } from "../src/api/generated/ProgramSeriesPage";
 import { toChartTime } from "../src/chart/time";
-import { encodeHogaSpan } from "../src/features/replay-page/hogaDecode";
+import { encodeHogaSpan } from "../src/features/replay-core/hogaDecode";
 import { installChartProbe } from "./chart-probe";
 import { installFrameProbe } from "./frame-probe";
 import { daySummaryOf } from "./fixtures/scenario";
@@ -583,7 +583,7 @@ function seedTickReplayMarket(scenario: Scenario, overrides: TickReplayMarketOve
   return api;
 }
 
-async function rightClickBar(page: Page, unixTime: number) {
+async function hoverBar(page: Page, unixTime: number) {
   const pos = await page.evaluate((t) => {
     const probe = window.chartProbes.find((p) => p.chart.chartElement().closest("section")?.getAttribute("aria-label")?.startsWith("칸 1: "));
     if (!probe) throw new Error("차트 프로브가 없습니다");
@@ -592,15 +592,22 @@ async function rightClickBar(page: Page, unixTime: number) {
     if (x === null || x < 0 || x > probe.chart.timeScale().width()) throw new Error("봉이 차트 화면 밖입니다");
     return { x: box.x + x, y: box.y + box.height * 0.5 };
   }, toChartTime(unixTime));
+  await page.mouse.move(pos.x, pos.y);
+  return pos;
+}
+
+async function rightClickBar(page: Page, unixTime: number) {
+  const pos = await hoverBar(page, unixTime);
   await page.mouse.click(pos.x, pos.y, { button: "right" });
   const menu = page.getByRole("menu", { name: "드로잉 메뉴", exact: true });
   await expect(menu).toBeVisible();
   return menu;
 }
 
-const replayToggle = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "호가 복기", exact: true });
+const replayToggle = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "복기", exact: true });
 const chartHost = (page: Page) => cell(page).locator("[data-bar-count]");
 const dock = (page: Page) => page.getByTestId("tick-replay-dock");
+const exploreDock = (page: Page) => page.getByTestId("explore-replay-dock");
 const bookWin = (page: Page) => page.getByTestId("book-window");
 const orderWin = (page: Page) => page.getByTestId("order-window");
 const tradesWin = (page: Page) => page.getByTestId("trades-window");
@@ -658,7 +665,8 @@ test("틱 복기 재생은 호가 복기를 끄고 떠 있는 리모콘·분봉 
   const menu = await rightClickBar(page, at(MIDNIGHT, 9, 2));
   await menu.getByRole("menuitem", { name: /이 날 처음부터 틱 복기/ }).click();
 
-  await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "false");
+  await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "true");
+  await expect(replayToggle(page)).toHaveAttribute("data-replay-mode", "tick");
   await expect(dock(page)).toBeVisible();
   await expect(dock(page).getByTestId("tick-replay-buffering")).toHaveCount(0);
   await expect(chartHost(page)).toHaveAttribute("data-tick-replay", "active");
@@ -1136,4 +1144,74 @@ test("틱 복기 중 거래소를 바꾸면 틱 복기를 종료하고 선택한
   await expect(cell(page)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 KRX 1분$/);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await pollSaved(() => barVenues.at(-1)).toBe("krx");
+});
+
+test("통합 복기 탐색 중 분봉 호버 시 Space 호흡 힌트가 뜨고 Space로 즉시 틱 재생 및 포인터 탐색 복귀가 이어진다", async ({ page, scenario }) => {
+  seedSixWindowLayout(scenario);
+  seedTickReplayMarket(scenario);
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, {
+    body: {
+      symbol: CODE,
+      date: DATE,
+      coverage: "collected",
+      previousClose: 70_000,
+      covered: [[540, 545]],
+      books: [
+        {
+          minute: 542,
+          asks: [[71_200, 1_500], [71_300, 2_000]],
+          bids: [[71_100, 1_800], [71_000, 2_200]],
+          totalAsk: 3_500,
+          totalBid: 4_000,
+        },
+      ],
+      trades: [[542, 9 * 3600 + 2 * 60 + 45, 71_100, 120]],
+    },
+  });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  await replayToggle(page).click();
+  await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "true");
+  await expect(replayToggle(page)).toHaveAttribute("data-replay-mode", "explore");
+  await expect(exploreDock(page)).toBeVisible();
+  await expect(exploreDock(page)).toHaveAttribute("data-mode", "explore");
+
+  await hoverBar(page, at(MIDNIGHT, 9, 2));
+  const spaceHint = cell(page).getByTestId("chart-replay-space-hint");
+  await expect(spaceHint).toBeVisible();
+  await expect(spaceHint).toContainText("Space");
+  await expect(spaceHint).toContainText("여기서 틱 재생");
+  await expect(spaceHint).toContainText("09:02");
+  const hintStyle = await spaceHint.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { pointerEvents: s.pointerEvents, animationName: s.animationName };
+  });
+  expect(hintStyle.pointerEvents).toBe("none");
+  expect(hintStyle.animationName).not.toBe("none");
+
+  await page.keyboard.press("Space");
+  await expect(dock(page)).toBeVisible();
+  await expect(exploreDock(page)).toHaveCount(0);
+  await expect(spaceHint).toHaveCount(0);
+  await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "true");
+  await expect(replayToggle(page)).toHaveAttribute("data-replay-mode", "tick");
+  await expect(dock(page).getByTestId("tick-replay-buffering")).toHaveCount(0);
+  await expect(dock(page).getByTestId("tick-replay-clock")).toContainText("09:02:");
+  await expect(chartHost(page)).toHaveAttribute("data-tick-replay", "active");
+
+  await dock(page).getByTestId("replay-mode-explore").click();
+  await expect(dock(page)).toHaveCount(0);
+  await expect(exploreDock(page)).toBeVisible();
+  await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "true");
+  await expect(replayToggle(page)).toHaveAttribute("data-replay-mode", "explore");
+  await expect(bookWin(page)).toHaveAttribute("data-replay", "past");
+  await expect(orderWin(page)).toHaveAttribute("data-replay-locked", "");
+
+  await exploreDock(page).getByTestId("explore-replay-exit").click();
+  await expect(exploreDock(page)).toHaveCount(0);
+  await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "false");
+  await expect(replayToggle(page)).toHaveAttribute("data-replay-mode", "idle");
+  await expect(bookWin(page)).not.toHaveAttribute("data-replay");
+  await expect(orderWin(page)).not.toHaveAttribute("data-replay-locked");
 });

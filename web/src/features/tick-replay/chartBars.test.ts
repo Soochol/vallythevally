@@ -2,8 +2,8 @@ import { describe, expect, test } from "vitest";
 import type { Bar } from "../../api/generated/Bar";
 import { displayBars, type History } from "../../chart/barFeed";
 import { syncOp } from "../../chart/indicators/sync";
-import type { ReplayEngineFrame } from "../replay-page/replayEngine";
-import { kstMidnightUnix, type ReplayFrame, type ReplayMinutePoint, type ReplaySession } from "../replay-page/replayModel";
+import type { ReplayEngineFrame } from "../replay-core/replayEngine";
+import { kstMidnightUnix, type ReplayFrame, type ReplayMinutePoint, type ReplaySession } from "../replay-core/replayModel";
 import { planTickReplayTransition, projectTickReplayBars } from "./chartBars";
 
 const DATE = "20261125";

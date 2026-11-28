@@ -1,10 +1,11 @@
 import { create } from "zustand";
 import type { LinkColor } from "../api/generated/LinkColor";
 import type { SymbolCode } from "../api/generated/SymbolCode";
+import { barInterval } from "../chart/crosshairSync";
 import type { WindowId } from "../layout/kinds";
 import { replayPointScheduler } from "../features/book-replay/pointScheduler";
-import type { ReplayEngine, ReplayEngineControlState } from "../features/replay-page/replayEngine";
-import { PREMARKET_START_MIN, type ReplaySession } from "../features/replay-page/replayModel";
+import type { ReplayEngine, ReplayEngineControlState } from "../features/replay-core/replayEngine";
+import { kstMidnightUnix, PREMARKET_START_MIN, type ReplaySession } from "../features/replay-core/replayModel";
 import { useBookReplayStore } from "./bookReplay";
 import { useUiStore } from "./ui";
 
@@ -56,6 +57,7 @@ interface TickReplayStore {
   setLoad(runId: number, load: TickReplayLoadState): void;
   setControl(runId: number, control: ReplayEngineControlState): void;
   stop(): void;
+  returnToExplore(): void;
 }
 
 const IDLE_STATE: TickReplayState = { kind: "idle" };
@@ -169,12 +171,30 @@ export const useTickReplayStore = create<TickReplayStore>()((set, get) => ({
     }
     set({ state: IDLE_STATE });
   },
+  returnToExplore: () => {
+    const prev = get().state;
+    if (prev.kind === "idle") {
+      useUiStore.getState().setBookReplay(true);
+      return;
+    }
+    const frame = prev.engine?.getFrame() ?? null;
+    const sec = frame !== null ? Math.floor(frame.cursorMs / 1_000) : prev.control.activeSecond;
+    const dayStartUnix = prev.session?.dayStartUnix ?? kstMidnightUnix(prev.target.date);
+    const minuteStart = dayStartUnix + Math.floor(Math.max(0, sec) / 60) * 60;
+    const price = frame?.price ?? null;
+    const { symbol, cellId } = prev.target;
+    if (prev.engine !== null) {
+      prev.engine.dispose();
+    }
+    set({ state: IDLE_STATE });
+    useUiStore.getState().setBookReplay(true);
+    useBookReplayStore.getState().point(symbol, barInterval(minuteStart, "1m"), price, cellId);
+  },
 }));
 
 export function exitActiveReplay(): void {
   if (useTickReplayStore.getState().state.kind === "active") {
     useTickReplayStore.getState().stop();
-    return;
   }
   clearBookReplayForTickReplay();
 }

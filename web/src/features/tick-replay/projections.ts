@@ -5,7 +5,7 @@ import type { TradesReplayView } from "../book-replay/tradesReplay";
 import type { ProgramReplayView } from "../book-replay/useProgramReplay";
 import type { BookLevel } from "../market-window/ladder";
 import type { ProgramLine, ProgramRow } from "../program/program";
-import type { ReplayEngineFrame } from "../replay-page/replayEngine";
+import type { ReplayEngineFrame } from "../replay-core/replayEngine";
 import type { TradeRow } from "../trades/tape";
 
 const MAX_BOOK_REPLAY_TRADES = 10;
