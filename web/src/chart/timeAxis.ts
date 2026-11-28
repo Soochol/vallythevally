@@ -1,9 +1,11 @@
 import type { ITimeScaleApi, Logical, Time } from "lightweight-charts";
 import type { Period } from "../api/generated/Period";
+import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { barLength, logicalToT, tToLogical } from "./drawings/anchor";
 import { fromChartTime, toChartTime } from "./time";
 
 export type ChartTimeScale = Pick<ITimeScaleApi<Time>, "logicalToCoordinate" | "coordinateToTime" | "timeToIndex" | "getVisibleLogicalRange" | "scrollPosition" | "scrollToPosition">;
+export type AnchorBar = { readonly t: UnixSeconds };
 
 const isLogical = (index: number): index is Logical => Number.isFinite(index);
 
@@ -94,14 +96,58 @@ export class PendingScroll {
   }
 }
 
-export function preserveTimeRange(scale: ChartTimeScale, period: Period, scroll: PendingScroll, change: () => void): void {
+function pickBarAnchor(
+  scale: ChartTimeScale,
+  bars: readonly AnchorBar[],
+  range: { readonly from: number; readonly to: number },
+): { readonly index: number; readonly time: UnixSeconds } | null {
+  if (bars.length === 0) return null;
+  const firstIdx = scale.timeToIndex(toChartTime(bars[0]!.t), false);
+  const lastIdx = scale.timeToIndex(toChartTime(bars[bars.length - 1]!.t), false);
+  if (firstIdx === null || lastIdx === null) return null;
+  const target = Math.max(firstIdx, Math.min(lastIdx, Math.floor(range.to)));
+  let lo = 0;
+  let hi = bars.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    const idx = scale.timeToIndex(toChartTime(bars[mid]!.t), false);
+    if (idx !== null && idx <= target) lo = mid;
+    else hi = mid - 1;
+  }
+  const time = bars[lo]!.t;
+  const index = scale.timeToIndex(toChartTime(time), false);
+  return index === null ? null : { index, time };
+}
+
+export function preserveTimeRange(
+  scale: ChartTimeScale,
+  period: Period,
+  scroll: PendingScroll,
+  change: () => void,
+  bars?: readonly AnchorBar[],
+): void {
   const range = scale.getVisibleLogicalRange();
-  const index = range ? Math.max(0, Math.floor(range.to)) : 0;
-  const anchor = chartTimeProjection(scale, period).toTime(index);
+  const barAnchor = range && bars ? pickBarAnchor(scale, bars, range) : null;
+  const fallbackIndex = range ? Math.max(0, Math.floor(range.to)) : 0;
+  const fallbackAnchor = barAnchor === null && range ? chartTimeProjection(scale, period).toTime(fallbackIndex) : null;
   const unappliedShift = scroll.position(scale) - scale.scrollPosition();
   change();
-  if (!range || anchor === null) return;
-  const moved = chartTimeProjection(scale, period).toLogical(anchor);
+  if (!range) return;
+  let beforeIndex: number;
+  let moved: number | null;
+  if (barAnchor !== null) {
+    beforeIndex = barAnchor.index;
+    moved = scale.timeToIndex(toChartTime(barAnchor.time), false) ?? chartTimeProjection(scale, period).toLogical(barAnchor.time);
+  } else if (fallbackAnchor !== null) {
+    beforeIndex = fallbackIndex;
+    moved = chartTimeProjection(scale, period).toLogical(fallbackAnchor);
+  } else {
+    return;
+  }
   const current = scale.getVisibleLogicalRange();
-  if (moved !== null && current) scroll.scrollTo(scale, scale.scrollPosition() + unappliedShift + range.to + moved - index - current.to);
+  if (moved === null || !current) return;
+  const shift = range.to + moved - beforeIndex - current.to;
+  if (Math.abs(shift) > 1e-9 || unappliedShift !== 0) {
+    scroll.scrollTo(scale, scale.scrollPosition() + unappliedShift + shift);
+  }
 }
