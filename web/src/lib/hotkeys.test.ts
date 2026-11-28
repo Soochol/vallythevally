@@ -99,10 +99,11 @@ describe("기본 키는 지금의 단축키와 같다", () => {
     expect(tool("KeyX")).toEqual({ kind: "tool", tool: "text" });
   });
 
-  test("V·G·Shift+G·Ctrl+Alt+H는 드로잉 동작이다", () => {
+  test("V·G·Shift+G·Alt+C·Ctrl+Alt+H는 드로잉 동작이다", () => {
     expect(drawing(key("KeyV"))).toEqual({ kind: "select" });
     expect(drawing(key("KeyG"))).toEqual({ kind: "magnet" });
     expect(drawing(key("KeyG", { shiftKey: true }))).toEqual({ kind: "magnetStrength" });
+    expect(drawing(key("KeyC", { altKey: true }))).toEqual({ kind: "keepDrawing" });
     expect(drawing(key("KeyH", { ctrlKey: true, altKey: true }))).toEqual({ kind: "hideAll" });
     expect(drawing(key("KeyH", { metaKey: true, altKey: true }))).toEqual({ kind: "hideAll" });
   });

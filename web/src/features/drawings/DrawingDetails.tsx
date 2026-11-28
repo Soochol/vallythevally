@@ -2,7 +2,7 @@ import { type PointerEvent, type RefObject, useCallback, useEffect, useId, useLa
 import { Popover } from "../overlay/Popover";
 import { belowTopbar } from "../overlay/position";
 import { panelDomId, tabDomId, Tabs } from "../ui/Tabs";
-import { CloseIcon, DRAWING_ICONS, Icon } from "../icons";
+import { CheckIcon, CloseIcon, DRAWING_ICONS, Icon } from "../icons";
 import type { Period } from "../../api/generated/Period";
 import { drawingColor } from "../../chart/drawings/DrawingLayer";
 import { surfaceFor } from "../../chart/drawings/DrawingSurface";
@@ -16,7 +16,7 @@ import { useDrawingSession, type DrawingEditor } from "../../stores/drawingSessi
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { INPUT, StyleFields } from "./StyleFields";
-import { applyTemplateStyle, buildTemplateFromDrawing, BUILTIN_TEMPLATES } from "./templates";
+import { applyTemplateStyle, buildTemplateFromDrawing, BUILTIN_TEMPLATES, isSemanticToken, matchesTemplate, upsertTemplate } from "./templates";
 import { calendarTime, parseCalendarTime, parseSeconds } from "./timeInput";
 import type { WindowId } from "../../layout/kinds";
 
@@ -66,6 +66,8 @@ function DetailsTemplateMenu({ cellId, editor }: { cellId: WindowId; editor: Dra
   const tool = toolOf(editor.draft.tool);
   const hasBarStyle = Boolean(tool && (tool.bar.lineColor || tool.bar.width || tool.bar.dash || tool.bar.fill));
   const all = [...saved, ...BUILTIN_TEMPLATES];
+  const trimmed = name.trim();
+  const willOverwrite = trimmed.length > 0 && saved.some((s) => s.name.trim() === trimmed);
 
   const resetDefault = () => {
     draft(cellId, { style: defaultObjectStyle(editor.draft) });
@@ -80,10 +82,10 @@ function DetailsTemplateMenu({ cellId, editor }: { cellId: WindowId; editor: Dra
   };
 
   const savePreset = () => {
-    const label = name.trim() || `내 프리셋 ${saved.length + 1}`;
+    const label = trimmed || `내 프리셋 ${saved.length + 1}`;
     const tpl = buildTemplateFromDrawing(editor.draft, label);
     if (!tpl) return;
-    useUiStore.getState().setDrawingPrefs({ styleTemplates: [tpl, ...saved].slice(0, 20) });
+    useUiStore.getState().setDrawingPrefs({ styleTemplates: upsertTemplate(saved, tpl) });
     setName("");
   };
 
@@ -108,11 +110,14 @@ function DetailsTemplateMenu({ cellId, editor }: { cellId: WindowId; editor: Dra
               <div className="draw-tpl-list">
                 {all.map((tpl) => {
                   const isUser = saved.some((s) => s.id === tpl.id);
+                  const matched = matchesTemplate(editor.draft, tpl);
                   return (
                     <div key={tpl.id} className="draw-tpl-row">
-                      <button type="button" className="draw-tpl-apply" onClick={() => { draft(cellId, { style: applyTemplateStyle(editor.draft, tpl) }); setOpen(false); }}>
+                      <button type="button" className="draw-tpl-apply" data-active={matched || undefined} aria-pressed={matched} onClick={() => { draft(cellId, { style: applyTemplateStyle(editor.draft, tpl) }); setOpen(false); }}>
                         <span className="draw-tpl-sample" style={{ borderTopColor: drawingColor(tpl.color), borderTopWidth: tpl.width, borderTopStyle: tpl.dash }} />
-                        <span>{tpl.name}</span>
+                        <span className="draw-tpl-name">{tpl.name}</span>
+                        {isSemanticToken(tpl.color) && <span className="draw-tpl-token">테마</span>}
+                        {matched && <span className="draw-tpl-check" aria-hidden="true"><CheckIcon size={12} /></span>}
                       </button>
                       {isUser && (
                         <button type="button" className="icon-btn" aria-label={`${tpl.name} 삭제`} onClick={() => useUiStore.getState().setDrawingPrefs({ styleTemplates: saved.filter((s) => s.id !== tpl.id) })}>
@@ -125,7 +130,7 @@ function DetailsTemplateMenu({ cellId, editor }: { cellId: WindowId; editor: Dra
               </div>
               <div className="draw-tpl-save">
                 <input type="text" className="draw-input" aria-label="새 템플릿 이름" placeholder="프리셋 이름…" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); savePreset(); } }} />
-                <button type="button" className="btn-primary" onClick={savePreset}>저장</button>
+                <button type="button" className="btn-primary" onClick={savePreset}>{willOverwrite ? "덮어쓰기" : "저장"}</button>
               </div>
             </>
           )}

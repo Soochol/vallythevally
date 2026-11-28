@@ -1,6 +1,6 @@
 import { Popover } from "../overlay/Popover";
 import { ErrorState } from "../overlay/State";
-import { Icon, DRAWING_ICONS, CopyIcon, MoreIcon, CloseIcon } from "../icons";
+import { Icon, DRAWING_ICONS, CheckIcon, CopyIcon, MoreIcon, CloseIcon } from "../icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { bookReplayAvailable, useBookReplayAccess, useBookReplayDays } from "../../api/bookReplay";
@@ -15,6 +15,7 @@ import type { DrawingBody, Extend } from "../../chart/drawings/types";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { isIndexCode, isMinutePeriod } from "../../lib/symbol";
 import { cellDrawing, useDrawingSession } from "../../stores/drawingSession";
+import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { Menu } from "../menu/Menu";
 import { DashInput, WidthInput } from "./StyleFields";
@@ -22,7 +23,7 @@ import { drawingMenu, type TickReplayMenuContext } from "./menus";
 import { DrawingDetails, DrawingTextEditor } from "./DrawingDetails";
 import { FavoritesQuickBar } from "./FavoritesQuickBar";
 import { ObjectTree } from "./ObjectTree";
-import { applyTemplateStyle, buildTemplateFromDrawing, BUILTIN_TEMPLATES } from "./templates";
+import { applyTemplateStyle, buildTemplateFromDrawing, BUILTIN_TEMPLATES, isSemanticToken, matchesTemplate, upsertTemplate } from "./templates";
 import type { WindowId } from "../../layout/kinds";
 
 export function DrawingOverlay({ cellId }: { cellId: WindowId }) {
@@ -47,6 +48,7 @@ export function DrawingOverlay({ cellId }: { cellId: WindowId }) {
   const error = sync.loadError(view?.symbol ?? "");
   return <div data-chart-control ref={root} className="drawing-overlay" onPointerDown={(e) => e.stopPropagation()}>
     {error && <div className="draw-load-error"><ErrorState message={error} retry={() => sync.refresh()} /></div>}
+    <KeepDrawingHud cellId={cellId} />
     <FavoritesQuickBar cellId={cellId} />
     <ObjectTree cellId={cellId} />
     {cell.selected.length > 0 && cell.editor?.kind !== "text" && <FloatingBar cellId={cellId} />}
@@ -55,6 +57,34 @@ export function DrawingOverlay({ cellId }: { cellId: WindowId }) {
       onClose={(restore) => { setMore(false); useDrawingSession.getState().patchCell(cellId, { popup: null }); if (restore) surface.focus(); }} />}
     {cell.editor?.kind === "text" && <DrawingTextEditor cellId={cellId} editor={cell.editor} />}
   </div>;
+}
+
+function KeepDrawingHud({ cellId }: { cellId: WindowId }) {
+  const activeCell = useSelectionStore((s) => s.activeCell);
+  const activeTool = useDrawingSession((s) => s.tool);
+  const pinnedTool = useDrawingSession((s) => s.pinnedTool);
+  const keepDrawing = useUiStore((s) => s.prefs.drawing.keepDrawing);
+  if (cellId !== activeCell || activeTool === null || (!keepDrawing && pinnedTool !== activeTool)) return null;
+  const spec = toolOf(activeTool);
+  if (!spec) return null;
+  return (
+    <div className="draw-keep-hud" role="status" aria-live="polite" aria-label="연속 그리기 상태">
+      <span className="draw-keep-dot" aria-hidden="true" />
+      <span>연속 그리기 · {spec.label}</span>
+      <button
+        type="button"
+        className="draw-keep-exit"
+        aria-label="연속 그리기 종료"
+        onClick={() => {
+          useDrawingSession.getState().setTool(cellId, null);
+          if (keepDrawing) useUiStore.getState().setDrawingPrefs({ keepDrawing: false });
+          surfaceFor(cellId)?.focus();
+        }}
+      >
+        Esc 종료
+      </button>
+    </div>
+  );
 }
 
 function toggleExtendSide(current: Extend, side: "left" | "right"): Extend {
@@ -155,6 +185,7 @@ function FloatingBar({ cellId }: { cellId: WindowId }) {
   return <div ref={root} style={{ position: "absolute", left: position?.x, top: position?.y, visibility: shown ? undefined : "hidden" }}>{position && <Popover anchor={root} follow solid focus={false} dismiss={false} blockChartKeys={false} restoreFocus={false} onClose={() => {}} role="toolbar" aria-label="드로잉 스타일" className="drawing-floating" onPointerDown={(e) => { if (e.target instanceof HTMLButtonElement) e.preventDefault(); }}>
     <button type="button" className="draw-grip" aria-label="스타일 막대 옮기기" title="끌어서 막대 옮기기" onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, y: e.clientY, baseX: position?.x ?? 0, baseY: position?.y ?? 0 }; }}
       onPointerMove={(e) => { const d = drag.current; if (d) useDrawingSession.getState().patchCell(cellId, { toolbarAt: { x: d.baseX + e.clientX - d.x, y: d.baseY + e.clientY - d.y } }); }} onPointerUp={() => { drag.current = null; }}><Icon path={DRAWING_ICONS.grip} /></button>
+    {visibleSelected.length > 1 && <span className="draw-bar-count" aria-live="polite">{visibleSelected.length}개 선택</span>}
     {(common("lineColor") || common("width") || common("dash")) && <TemplatePicker first={first} change={change} />}
     {common("lineColor") && tool.bar.lineColor && <ColorPicker compact live label="선 색" value={drawingColor(tool.bar.lineColor.get(first.style))} rawValue={tool.bar.lineColor.get(first.style)} width={tool.bar.width?.get(first.style)}
       opacity={lineOpacityVal === undefined ? undefined : { value: lineOpacityVal, min: 0.1, max: 1, onChange: (v) => change((d) => ({ ...d, style: toolOf(d.tool)?.bar.lineOpacity?.set(d.style, v) ?? d.style })) }}
@@ -179,8 +210,8 @@ function FloatingBar({ cellId }: { cellId: WindowId }) {
     {visibleSelected.length === 1 && tool.bar.levels && <QuickFibButton first={first} change={change} />}
     {visibleSelected.length === 1 && tool.bar.riskBudget && <QuickRiskButton first={first} change={change} />}
     <span className="draw-bar-sep" />
-    <ZOrderButton onReorder={(dir) => surface.reorder(first.id, dir)} />
-    <button ref={detailsButton} className="icon-btn" aria-label="드로잉 세부 설정" title="좌표·글자·보이기 설정" aria-haspopup="dialog" aria-expanded={cell.editor?.kind === "settings"} onClick={() => { if (cell.editor) useDrawingSession.getState().patchCell(cellId, { editor: null }); else surface.openEditor(first.id); }}><Icon path={DRAWING_ICONS.settings} /></button>
+    {visibleSelected.length === 1 && <ZOrderButton onReorder={(dir) => surface.reorder(first.id, dir)} />}
+    {visibleSelected.length === 1 && <button ref={detailsButton} className="icon-btn" aria-label="드로잉 세부 설정" title="좌표·글자·보이기 설정" aria-haspopup="dialog" aria-expanded={cell.editor?.kind === "settings"} onClick={() => { if (cell.editor) useDrawingSession.getState().patchCell(cellId, { editor: null }); else surface.openEditor(first.id); }}><Icon path={DRAWING_ICONS.settings} /></button>}
     <button className="icon-btn" aria-label="드로잉 복제" title="복제" onClick={() => surface.clone()}><CopyIcon /></button>
     <button className="icon-btn" aria-label={visibleSelected.every((d) => d.locked) ? "잠금 풀기" : "잠금"} title="잠금" onClick={() => surface.updateSelected((d) => ({ ...d, locked: !visibleSelected.every((item) => item.locked) }))}><Icon path={visibleSelected.every((d) => d.locked) ? DRAWING_ICONS.lockAll : DRAWING_ICONS.unlocked} /></button>
     <button className="icon-btn" aria-label="드로잉 지우기" title="지우기 (Delete)" onClick={() => surface.remove(true)}><Icon path={DRAWING_ICONS.trash} /></button>
@@ -197,6 +228,8 @@ function TemplatePicker({ first, change }: { first: DrawingBody; change(update: 
   const anchor = useRef<HTMLButtonElement>(null);
   const saved = useUiStore((s) => s.prefs.drawing.styleTemplates);
   const all = [...saved, ...BUILTIN_TEMPLATES];
+  const trimmed = name.trim();
+  const willOverwrite = trimmed.length > 0 && saved.some((s) => s.name.trim() === trimmed);
 
   const applyTemplate = (tpl: DrawingTemplate) => {
     change((d) => ({ ...d, style: applyTemplateStyle(d, tpl) }));
@@ -204,10 +237,10 @@ function TemplatePicker({ first, change }: { first: DrawingBody; change(update: 
   };
 
   const saveCurrent = () => {
-    const label = name.trim() || `내 프리셋 ${saved.length + 1}`;
+    const label = trimmed || `내 프리셋 ${saved.length + 1}`;
     const tpl = buildTemplateFromDrawing(first, label);
     if (!tpl) return;
-    useUiStore.getState().setDrawingPrefs({ styleTemplates: [tpl, ...saved].slice(0, 20) });
+    useUiStore.getState().setDrawingPrefs({ styleTemplates: upsertTemplate(saved, tpl) });
     setName("");
   };
 
@@ -220,10 +253,13 @@ function TemplatePicker({ first, change }: { first: DrawingBody; change(update: 
       <div className="draw-tpl-list">
         {all.map((tpl) => {
           const isUser = saved.some((s) => s.id === tpl.id);
+          const matched = matchesTemplate(first, tpl);
           return <div key={tpl.id} className="draw-tpl-row">
-            <button type="button" className="draw-tpl-apply" onClick={() => applyTemplate(tpl)}>
+            <button type="button" className="draw-tpl-apply" data-active={matched || undefined} aria-pressed={matched} onClick={() => applyTemplate(tpl)}>
               <span className="draw-tpl-sample" style={{ borderTopColor: drawingColor(tpl.color), borderTopWidth: tpl.width, borderTopStyle: tpl.dash }} />
-              <span>{tpl.name}</span>
+              <span className="draw-tpl-name">{tpl.name}</span>
+              {isSemanticToken(tpl.color) && <span className="draw-tpl-token">테마</span>}
+              {matched && <span className="draw-tpl-check" aria-hidden="true"><CheckIcon size={12} /></span>}
             </button>
             {isUser && <button type="button" className="icon-btn" aria-label={`${tpl.name} 삭제`} onClick={() => useUiStore.getState().setDrawingPrefs({ styleTemplates: saved.filter((s) => s.id !== tpl.id) })}><CloseIcon size={12} /></button>}
           </div>;
@@ -231,7 +267,7 @@ function TemplatePicker({ first, change }: { first: DrawingBody; change(update: 
       </div>
       <div className="draw-tpl-save">
         <input type="text" className="draw-input" aria-label="새 템플릿 이름" placeholder="현재 스타일 저장 이름…" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); saveCurrent(); } }} />
-        <button type="button" className="btn-primary" onClick={saveCurrent}>저장</button>
+        <button type="button" className="btn-primary" onClick={saveCurrent}>{willOverwrite ? "덮어쓰기" : "저장"}</button>
       </div>
     </Popover>}
   </>;

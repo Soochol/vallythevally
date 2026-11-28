@@ -89,18 +89,58 @@ test("연속 그리기가 켜진 채 차트에서 우클릭하면 연속 그리�
   await expect(menu(page)).toBeVisible();
 });
 
-test("연속 그리기가 켜진 채 그리는 도중 우클릭하면 그리던 것을 취소하고 같은 해제가 일어난다", async ({ page, scenario }) => {
+test("연속 그리기가 켜진 채 그리는 도중 우클릭하면 현재 점만 취소하고 도구를 유지하며 한 번 더 우클릭하면 선택 도구로 돌아간다", async ({ page, scenario }) => {
   preset(scenario, { keepDrawing: true });
   await open(page);
   await cell(page).focus();
   await page.keyboard.press("T");
+  await expect(page.getByRole("status", { name: "연속 그리기 상태", exact: true })).toContainText("연속 그리기 · 추세선");
   const start = await chartPoint(page, 0.4, 0.4);
   await page.mouse.click(start.x, start.y);
+  await chartRightClick(page);
+  await picked(page, "추세선");
+  expect(keepSaved(scenario)).toBe(true);
+  await expect(menu(page)).toHaveCount(0);
+  expect(scenario.documents.drawings("005930")).toHaveLength(0);
   await chartRightClick(page);
   await picked(page, "선택 도구");
   await pollSaved(() => keepSaved(scenario)).toBe(false);
   await expect(menu(page)).toHaveCount(0);
+});
+
+test("연속 그리기가 꺼진 일반 모드에서 그리는 도중 우클릭하면 즉시 취소하고 선택 도구로 돌아간다", async ({ page, scenario }) => {
+  await open(page);
+  await cell(page).focus();
+  await page.keyboard.press("T");
+  await picked(page, "추세선");
+  const start = await chartPoint(page, 0.35, 0.5);
+  await page.mouse.click(start.x, start.y);
+  await chartRightClick(page);
+  await picked(page, "선택 도구");
+  await expect(menu(page)).toHaveCount(0);
+  const next = await chartPoint(page, 0.5, 0.4);
+  await page.mouse.click(next.x, next.y);
   expect(scenario.documents.drawings("005930")).toHaveLength(0);
+});
+
+test("연속 그리기 중 배치하면 플로팅 스타일 막대가 시야를 가리지 않고 Alt+C 단축키로 켜고 끌 수 있다", async ({ page, scenario }) => {
+  await open(page);
+  await cell(page).focus();
+  await page.keyboard.press("Alt+c");
+  await expect(keepButton(page)).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("H");
+  const hud = page.getByRole("status", { name: "연속 그리기 상태", exact: true });
+  await expect(hud).toContainText("연속 그리기 · 수평선");
+  const p1 = await chartPoint(page, 0.35, 0.4);
+  const p2 = await chartPoint(page, 0.55, 0.6);
+  await page.mouse.click(p1.x, p1.y);
+  await pollSaved(() => scenario.documents.drawings("005930").length).toBe(1);
+  await expect(page.getByRole("toolbar", { name: "드로잉 스타일", exact: true })).toHaveCount(0);
+  await page.mouse.click(p2.x, p2.y);
+  await pollSaved(() => scenario.documents.drawings("005930").length).toBe(2);
+  await hud.getByRole("button", { name: "연속 그리기 종료", exact: true }).click();
+  await picked(page, "선택 도구");
+  await expect(keepButton(page)).toHaveAttribute("aria-pressed", "false");
 });
 
 test("연속 그리기가 켜진 채 Esc를 누르면 같은 해제가 일어나고 그리던 것은 취소된다", async ({ page, scenario }) => {

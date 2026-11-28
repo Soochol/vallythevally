@@ -11,6 +11,8 @@ import {
   type HitItem,
   idsInBox,
   nudge,
+  segmentIntersectsBox,
+  unionBoxes,
 } from "./geometry";
 import { renderItem } from "./frame";
 import type { Shape, ToolContext } from "./toolSpec";
@@ -144,6 +146,19 @@ test("상자 고르기는 상자에 걸친 드로잉", () => {
   const a: HitItem = { id: "a", z: 1, shapes: [line(10, 10, 50, 50)], handles: [] };
   const b: HitItem = { id: "b", z: 2, shapes: [line(300, 300, 350, 350)], handles: [] };
   expect(idsInBox([a, b], { x: 40, y: 0 }, { x: 0, y: 40 }, pane)).toEqual(["a"]);
+});
+
+test("상자 고르기는 대각선 선분의 빈 모서리를 오탐하지 않고 실제 교차만 고른다", () => {
+  const diagonal: HitItem = { id: "diag", z: 1, shapes: [line(0, 0, 200, 200)], handles: [] };
+  const hollowRect: HitItem = { id: "hollow", z: 2, shapes: [{ kind: "rect", a: { x: 0, y: 0 }, b: { x: 200, y: 200 }, stroke, fill: { ...fill, on: false } }], handles: [] };
+  const filledRect: HitItem = { id: "filled", z: 3, shapes: [{ kind: "rect", a: { x: 0, y: 0 }, b: { x: 200, y: 200 }, stroke, fill }], handles: [] };
+  expect(segmentIntersectsBox({ x: 0, y: 0 }, { x: 200, y: 200 }, { x1: 150, y1: 0, x2: 200, y2: 50 })).toBe(false);
+  expect(segmentIntersectsBox({ x: 0, y: 0 }, { x: 200, y: 200 }, { x1: 90, y1: 90, x2: 110, y2: 110 })).toBe(true);
+  expect(idsInBox([diagonal], { x: 150, y: 0 }, { x: 200, y: 50 }, pane)).toEqual([]);
+  expect(idsInBox([diagonal], { x: 90, y: 90 }, { x: 110, y: 110 }, pane)).toEqual(["diag"]);
+  expect(idsInBox([hollowRect, filledRect], { x: 60, y: 60 }, { x: 140, y: 140 }, pane)).toEqual(["filled"]);
+  expect(unionBoxes([{ x1: 10, y1: 20, x2: 50, y2: 60 }, { x1: 5, y1: 30, x2: 90, y2: 40 }])).toEqual({ x1: 5, y1: 20, x2: 90, y2: 60 });
+  expect(unionBoxes([])).toBeNull();
 });
 
 test("두 점이 화면 밖에 있어도 연장해 화면을 지나는 선은 상자로 고른다", () => {

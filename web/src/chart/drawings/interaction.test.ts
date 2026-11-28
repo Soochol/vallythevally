@@ -100,7 +100,7 @@ describe("selection and editing", () => {
     const outside = { ...ctx, toScreen: (p: { t: number; price: number }) => p.t < 0 ? null : ctx.toScreen(p) };
     const line = { ...d, tool: hline.tool, points: [{ t: -100, price: 10 }], style: hline.defaultStyle() };
     const c = { ...context(null, [line]), ctx: outside };
-    const held = { ...mods, ctrl: clone };
+    const held = { ...mods, alt: clone };
     let s = step(IDLE, down(100, 10, "body", held), c).state;
     s = step(s, move(140, 30, held), c).state;
     expect(step(s, up(140, 30, held), c).effects).toMatchObject([
@@ -120,16 +120,16 @@ describe("selection and editing", () => {
     const s = step(IDLE, down(20, 20, "body"), c).state;
     expect(step(s, up(20, 20), c).effects).toEqual([{ kind: "mode", mode: "eraser", action: "erase", path: [{ x: 20, y: 20 }] }]);
     const alt = { ...mods, alt: true };
-    expect(captures(step(IDLE, down(20, 20, "body", alt), context()).state)).toBe(false);
+    expect(captures(step(IDLE, down(20, 20, "body", alt), context()).state)).toBe(true);
     expect(captures(step(IDLE, down(20, 20, "empty", alt), context()).state)).toBe(false);
   });
-  test("Ctrl click toggles; Ctrl drag body clones; empty Ctrl drag selects a box", () => {
-    const c = context(); const ctrl = { ...mods, ctrl: true };
+  test("Ctrl click toggles; Alt drag body clones; empty Ctrl drag selects a box", () => {
+    const c = context(); const ctrl = { ...mods, ctrl: true }; const alt = { ...mods, alt: true };
     let s = step(IDLE, down(20, 20, "body", ctrl), c).state;
     expect(step(s, up(20, 20, ctrl), c).effects).toEqual([{ kind: "select", ids: ["a"], toggle: true }]);
-    s = step(IDLE, down(20, 20, "body", ctrl), c).state;
-    s = step(s, move(30, 30, ctrl), c).state;
-    expect(step(s, up(30, 30, ctrl), c).effects).toMatchObject([{ kind: "change", clone: true, preview: [{ points: [{ t: 20, price: 20 }, { t: 60, price: 60 }] }] }]);
+    s = step(IDLE, down(20, 20, "body", alt), c).state;
+    s = step(s, move(30, 30, alt), c).state;
+    expect(step(s, up(30, 30, alt), c).effects).toMatchObject([{ kind: "change", clone: true, preview: [{ points: [{ t: 20, price: 20 }, { t: 60, price: 60 }] }] }]);
     s = step(IDLE, down(0, 0, "empty", ctrl), c).state;
     s = step(s, move(60, 60, ctrl), c).state;
     expect(step(s, up(60, 60, ctrl), c).effects).toMatchObject([{ kind: "box" }]);

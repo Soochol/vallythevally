@@ -2,19 +2,22 @@ import type { Period } from "../../api/generated/Period";
 import type { WindowId } from "../../layout/kinds";
 import { fineSpan, type Frame } from "./anchor";
 import type { FineSpan } from "./finePeriod";
-import { hitTest, type HitItem, type Pane } from "./geometry";
+import { hitTest, type Box, type HitItem, type Pane } from "./geometry";
 import type { Interaction } from "./interaction";
 import type { AxisLabel, HandleSpec, Shape, ToolContext } from "./toolSpec";
 import { toolOf } from "./tools";
-import type { DrawingBody, DrawingScope, ScreenPoint } from "./types";
+import type { DrawingBody, DrawingId, DrawingScope, ScreenPoint } from "./types";
 
 import type { MagnetStrength } from "./magnet";
 
 export interface SnapIndicator {
   at: ScreenPoint;
+  cursor?: ScreenPoint;
+  searching?: boolean;
   tag: string;
   priceText: string;
   strength: MagnetStrength;
+  inverted?: boolean;
 }
 
 export interface RenderItem extends HitItem {
@@ -22,6 +25,8 @@ export interface RenderItem extends HitItem {
   handleSpecs: readonly HandleSpec[];
   labels: readonly AxisLabel[];
   hovered?: boolean;
+  ghost?: boolean;
+  boxHit?: boolean;
 }
 export interface RenderFrame {
   items: RenderItem[];
@@ -29,6 +34,9 @@ export interface RenderFrame {
   transient?: { shapes: readonly Shape[]; opacity: number };
   snapIndicator?: SnapIndicator | null;
   box: { start: ScreenPoint; end: ScreenPoint } | null;
+  boxHits?: readonly DrawingId[];
+  selectionGroupBox?: Box | null;
+  clonePreview?: { count: number; at: ScreenPoint } | null;
   pane: Pane;
   ctx: ToolContext | null;
   editable: boolean;
