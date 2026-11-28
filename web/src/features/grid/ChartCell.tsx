@@ -14,6 +14,7 @@ import { formatKstClock, isIntraday } from "../../chart/time";
 import { isIndexCode, isMinutePeriod, PERIOD_LABEL } from "../../lib/symbol";
 import { shownVenue, venueLabel } from "../../lib/venue";
 import { useBookReplayStore } from "../../stores/bookReplay";
+import { useJumpBadgeStore } from "../../stores/jumpBadge";
 import { chartNumber, chartWindows, useCell, useLayoutStore } from "../../stores/layout";
 import { marketSocket } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
@@ -97,7 +98,6 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   const windowVisible = useWindowVisible();
   const sectionEl = useRef<HTMLElement>(null);
   const chartEl = useRef<HTMLDivElement>(null);
-  const badgeHostEl = useRef<HTMLDivElement>(null);
   const ctl = useRef<ChartController | null>(null);
   const [corner, setCorner] = useState({ width: 72, height: 28 });
   const [venueAnchor, setVenueAnchor] = useState<HTMLElement | null>(null);
@@ -106,9 +106,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   const cellIdRef = useRef(cellId);
   cellIdRef.current = cellId;
 
-  const chartInsetClass = "absolute inset-0";
-  const chartBoxClass = `isolate ${chartInsetClass}`;
-  const badgeHostClass = `pointer-events-none ${chartInsetClass} ${status.kind === "ready" ? "z-[6]" : "z-[15]"}`;
+  const chartBoxClass = "isolate absolute inset-0";
 
   useEffect(() => {
     const c = new ChartController(chartEl.current!, {
@@ -116,7 +114,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       tokens: readThemeTokens(),
       onStatus: (s) => onStatusRef.current(s),
       socket: marketSocket,
-      badgeHost: badgeHostEl.current!,
+      onJumpBadge: (next) => useJumpBadgeStore.getState().setJumpBadge(cellIdRef.current, next),
       onIndicatorCommand: (id, command, anchor, field) => {
         if (command !== "edit") return runIndicatorCommand(cellIdRef.current, id, command);
         openIndicatorBubble(cellIdRef.current, id, anchor, field ?? null);
@@ -136,8 +134,15 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   }, []);
 
   useEffect(() => {
-    ctl.current?.setCellId(cellId);
-    return attachController(cellId, ctl.current!);
+    const controller = ctl.current;
+    if (!controller) return;
+    controller.setCellId(cellId);
+    useJumpBadgeStore.getState().setJumpBadge(cellId, controller.jumpBadgeState());
+    const detach = attachController(cellId, controller);
+    return () => {
+      detach();
+      useJumpBadgeStore.getState().clearJumpBadge(cellId);
+    };
   }, [cellId]);
 
   useEffect(() => {
@@ -309,7 +314,6 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
           <CellState view={error} onAction={runCellAction} />
         </div>
       )}
-      <div ref={badgeHostEl} className={badgeHostClass} />
       {notice && <BeforeConnectCard notice={notice} />}
     </section>
   );

@@ -13,10 +13,23 @@
   .ui-seg-item:disabled, .ui-seg-item[aria-disabled=true] { color:var(--text-3); cursor:not-allowed; opacity:.5; }
   .ui-seg-item:disabled:hover, .ui-seg-item[aria-disabled=true]:hover { background:none; color:var(--text-3); }
 
-  .ui-chip { display:inline-flex; align-items:center; gap:var(--size-6); height:var(--ctl-s); padding:0 var(--s3); border:1px solid var(--line); border-radius:var(--r-s); color:var(--text-2); font-size:var(--fs-s); font-weight:500; white-space:nowrap; transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+  .ui-chip { display:inline-flex; align-items:center; gap:var(--size-6); height:var(--ctl-s); padding:0 var(--s3); border:var(--size-1) solid var(--line); border-radius:var(--r-s); color:var(--text-2); font-size:var(--fs-s); font-weight:500; white-space:nowrap; transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+  .ui-chip[data-size=xs] { gap:var(--size-4); height:var(--ctl-xs); padding:0 var(--size-6); border-radius:var(--r-pill); font-size:var(--fs-xs); font-weight:600; line-height:1; }
   .ui-chip:hover:not(:disabled) { background:var(--hover); border-color:var(--line-strong); color:var(--text); }
   .ui-chip:active:not(:disabled) { background:var(--raised); }
   .ui-chip[aria-pressed=true] { border-color:var(--accent); background:var(--accent-soft); color:var(--accent); font-weight:600; }
+  .ui-chip[data-tone=accent] { border-color:color-mix(in srgb, var(--accent) 48%, transparent); background:color-mix(in srgb, var(--accent) 10%, transparent); color:var(--accent); }
+  .ui-chip[data-tone=success] { border-color:color-mix(in srgb, var(--success) 48%, transparent); background:color-mix(in srgb, var(--success) 10%, transparent); color:var(--success); }
+  .ui-chip[data-tone=warning] { border-color:color-mix(in srgb, var(--warning) 48%, transparent); background:color-mix(in srgb, var(--warning) 12%, transparent); color:var(--warning); }
+  .ui-chip[data-tone=danger] { border-color:color-mix(in srgb, var(--danger) 48%, transparent); background:color-mix(in srgb, var(--danger) 10%, transparent); color:var(--danger); }
+  .ui-chip[data-tone=up] { border-color:color-mix(in srgb, var(--up) 48%, transparent); background:color-mix(in srgb, var(--up) 10%, transparent); color:var(--up); }
+  .ui-chip[data-tone=down] { border-color:color-mix(in srgb, var(--down) 48%, transparent); background:color-mix(in srgb, var(--down) 10%, transparent); color:var(--down); }
+  .ui-chip[data-tone=accent]:hover:not(:disabled) { border-color:var(--accent); background:var(--accent-soft); color:var(--accent); }
+  .ui-chip[data-tone=success]:hover:not(:disabled) { border-color:var(--success); background:var(--success-soft); color:var(--success); }
+  .ui-chip[data-tone=warning]:hover:not(:disabled) { border-color:var(--warning); background:color-mix(in srgb, var(--warning) 20%, transparent); color:var(--warning); }
+  .ui-chip[data-tone=danger]:hover:not(:disabled) { border-color:var(--danger); background:var(--danger-soft); color:var(--danger); }
+  .ui-chip[data-tone=up]:hover:not(:disabled) { border-color:var(--up); background:var(--up-soft); color:var(--up); }
+  .ui-chip[data-tone=down]:hover:not(:disabled) { border-color:var(--down); background:var(--down-soft); color:var(--down); }
   .ui-chip:disabled { color:var(--text-3); opacity:.48; cursor:not-allowed; }
   .ui-chip:disabled:hover { background:none; }
 
