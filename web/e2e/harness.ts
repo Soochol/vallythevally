@@ -166,6 +166,30 @@ export const test = base.extend<{ scenario: Scenario; clockStart: string | null 
       },
     );
     scenario.on(
+      (url) => /^\/api\/symbols\/[^/]+\/tape-velocity$/.test(url.pathname),
+      (request) => {
+        if (scenario.publicMode.kind === "public") {
+          return { status: 404, body: { error: { code: "not_found", message: "공개 리스너에 없는 경로입니다", reason: null, retryAt: null, manualActionRequired: false } } };
+        }
+        const url = new URL(request.url());
+        const symbol = decodeURIComponent(url.pathname.split("/")[3] ?? "");
+        const period = url.searchParams.get("period") ?? "1m";
+        return { body: { symbol, period, state: "disabled", points: [] } };
+      },
+    );
+    scenario.on(
+      (url) => /^\/api\/symbols\/[^/]+\/foreign-broker-series$/.test(url.pathname),
+      (request) => {
+        if (scenario.publicMode.kind === "public") {
+          return { status: 404, body: { error: { code: "not_found", message: "공개 리스너에 없는 경로입니다", reason: null, retryAt: null, manualActionRequired: false } } };
+        }
+        const url = new URL(request.url());
+        const symbol = decodeURIComponent(url.pathname.split("/")[3] ?? "");
+        const period = url.searchParams.get("period") ?? "1m";
+        return { body: { symbol, period, state: "disabled", points: [] } };
+      },
+    );
+    scenario.on(
       (url) => /^\/api\/symbols\/[^/]+\/investor-net-shares$/.test(url.pathname),
       (request) => {
         if (scenario.publicMode.kind === "public") {

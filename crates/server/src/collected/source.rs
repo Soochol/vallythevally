@@ -183,7 +183,7 @@ impl Collected {
         &self.store
     }
 
-    pub(super) async fn broker_day(
+    pub async fn broker_day(
         self: &Arc<Self>,
         paths: CollectorPaths,
         stock: StockCode,
@@ -228,7 +228,7 @@ impl Collected {
         Ok((date_str.to_owned(), primary))
     }
 
-    pub(super) async fn broker_days(self: &Arc<Self>, paths: CollectorPaths, stock: StockCode, now: KstTime) -> Result<BrokerDaysResult, String> {
+    pub async fn broker_days(self: &Arc<Self>, paths: CollectorPaths, stock: StockCode, now: KstTime) -> Result<BrokerDaysResult, String> {
         let native_days = self.days_for::<Brokers>(paths.clone(), stock, now).await?;
         let Some(archive_dir) = paths.archive_dir().map(Path::to_path_buf) else {
             return Ok(BrokerDaysResult { days: native_days, archive_days: Vec::new() });

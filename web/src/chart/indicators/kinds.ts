@@ -95,8 +95,10 @@ export const isFlow = (spec: IndicatorSpec): spec is FlowSpec => isInvestorFlow(
 export const isMicro = (spec: IndicatorSpec): spec is MicroSpec => isTickCvd(spec) || isProgramFlow(spec);
 export const isAnchoredVwap = (spec: IndicatorSpec): spec is AnchoredVwapSpec => spec.kind === "anchoredVwap";
 export const isVolumeProfile = (spec: IndicatorSpec): spec is VolumeProfileSpec => spec.kind === "volumeProfile";
+export const isProPriceOverlay = (spec: IndicatorSpec): spec is AnchoredVwapSpec | VolumeProfileSpec => isAnchoredVwap(spec) || isVolumeProfile(spec);
 export const isTapeVelocity = (spec: IndicatorSpec): spec is TapeVelocitySpec => spec.kind === "tapeVelocity";
 export const isForeignBrokerFlow = (spec: IndicatorSpec): spec is ForeignBrokerFlowSpec => spec.kind === "foreignBrokerFlow";
+export const isMicroFeed = (spec: IndicatorSpec): spec is MicroSpec | TapeVelocitySpec | ForeignBrokerFlowSpec => isMicro(spec) || isTapeVelocity(spec) || isForeignBrokerFlow(spec);
 export const isProIndicator = (spec: IndicatorSpec): spec is ProIndicatorSpec => isAnchoredVwap(spec) || isVolumeProfile(spec) || isTapeVelocity(spec) || isForeignBrokerFlow(spec);
 export const isTechnical = (spec: IndicatorSpec): spec is TechnicalSpec => !isFinancial(spec) && !isQuote(spec) && !isMicro(spec) && !isInvestorFlow(spec) && !isProIndicator(spec);
 export const isFinancialBar = (kind: FinancialMetric) => kind !== "owner_roe" && kind !== "debt_ratio";

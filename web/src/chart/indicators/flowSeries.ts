@@ -43,9 +43,9 @@ const intFmt = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 0 });
 const dec1Fmt = new Intl.NumberFormat("ko-KR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const dec2Fmt = new Intl.NumberFormat("ko-KR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export function formatMillionWonValue(value: number): string {
+export function formatMillionWonValue(value: number, signed = true): string {
   if (!Number.isFinite(value)) return "—";
-  const sign = value > 0 ? "+" : value < 0 ? MINUS : "";
+  const sign = signed ? (value > 0 ? "+" : value < 0 ? MINUS : "") : value < 0 ? MINUS : "";
   const abs = Math.abs(value);
   if (abs >= 1_000_000) return `${sign}${dec2Fmt.format(abs / 1_000_000)}조`;
   if (abs >= 100) return `${sign}${dec2Fmt.format(abs / 100)}억`;

@@ -32,6 +32,9 @@ test("지표 종류별 스케일 도메인을 분류한다", () => {
   expect(scaleDomainOf(INST_SHARES)).toBe("flow_shares");
   expect(scaleDomainOf({ ...INST_SHARES, aggregation: "cumulative" })).toBe("flow_shares_cum");
   expect(scaleDomainOf({ kind: "tickCvd", showWhale: true, showLarge: false, showMid: false, showRetail: false })).toBe("flow_won_cum");
+  expect(scaleDomainOf({ kind: "foreignBrokerFlow", source: "auto", displayMode: "both" })).toBe("flow_shares");
+  expect(scaleDomainOf({ kind: "foreignBrokerFlow", source: "auto", displayMode: "histogram" })).toBe("flow_shares");
+  expect(scaleDomainOf({ kind: "foreignBrokerFlow", source: "auto", displayMode: "line" })).toBe("flow_shares_cum");
   expect(scaleDomainOf({ kind: "owner_roe" })).toBe("percent");
   expect(scaleDomainOf({ kind: "revenue" })).toBe("financial_won");
 });

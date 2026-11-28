@@ -11,7 +11,7 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use server::app::{ApplicationInputs, application};
 use server::clock::{Clock, kst};
-use server::collected::kind::{CollectedKind, CollectedTradeTick, ProgramFlow, TradeTicks};
+use server::collected::kind::{Brokers, CollectedKind, CollectedTradeTick, ProgramFlow, TradeTicks};
 use server::config::{KisCredentials, Secret};
 use server::http::{AppState, router};
 use server::kis::auth::KisAuth;
@@ -1224,4 +1224,100 @@ async fn program_series_daily_omitted_from_aligns_to_higher_timeframe_bucket_sta
     assert!((pts[0]["netBuyAmountMillionWon"].as_f64().unwrap() - 350.0).abs() < 1e-6);
     assert_eq!(pts[1]["t"], kst(KstDate::new(2026, 11, 1).unwrap(), 0, 0, 0).unix());
     assert!((pts[1]["netBuyAmountMillionWon"].as_f64().unwrap() - 100.0).abs() < 1e-6);
+}
+
+fn broker_flow_row(recv_ms: i64, buy_qty: u64, sell_qty: u64, foreign_est: Option<i64>) -> FlowRow {
+    let values = Brokers::fids()
+        .iter()
+        .map(|&fid| match fid {
+            141 => Some("유비에스증권".to_owned()),
+            146 => Some("045".to_owned()),
+            161 => Some(sell_qty.to_string()),
+            151 => Some("모간스탠리".to_owned()),
+            156 => Some("044".to_owned()),
+            171 => Some(buy_qty.to_string()),
+            267 => foreign_est.map(|v| format!("{v:+}")),
+            _ => None,
+        })
+        .collect();
+    FlowRow { recv_ms, values }
+}
+
+#[tokio::test]
+async fn tape_velocity_and_foreign_broker_series_handle_disabled_not_collected_and_collected_data() {
+    let disabled = Harness::start(false).await;
+    let (st_tv, body_tv) = disabled.get("/api/symbols/005930/tape-velocity?period=1m").await;
+    assert_eq!(st_tv, 200);
+    assert_eq!(body_tv["state"], "disabled");
+    let (st_fb, body_fb) = disabled.get("/api/symbols/005930/foreign-broker-series?period=1m").await;
+    assert_eq!(st_fb, 200);
+    assert_eq!(body_fb["state"], "disabled");
+
+    let (st_daily_tv, _) = disabled.get("/api/symbols/005930/tape-velocity?period=D").await;
+    assert_eq!(st_daily_tv, 400);
+    let (st_daily_fb, _) = disabled.get("/api/symbols/005930/foreign-broker-series?period=D").await;
+    assert_eq!(st_daily_fb, 400);
+
+    let h = Harness::start(true).await;
+    let (st_nc_tv, body_nc_tv) = h.get("/api/symbols/005930/tape-velocity?period=1m").await;
+    assert_eq!(st_nc_tv, 200);
+    assert_eq!(body_nc_tv["state"], "not_collected");
+    let (st_nc_fb, body_nc_fb) = h.get("/api/symbols/005930/foreign-broker-series?period=1m").await;
+    assert_eq!(st_nc_fb, 200);
+    assert_eq!(body_nc_fb["state"], "not_collected");
+
+    write_complete(&h.data, CLOSED);
+    write_parquet(
+        &h.data,
+        CLOSED,
+        TradeTicks::TYPE_CODE,
+        "005930_AL",
+        &[
+            tick_sql(at_sec(23, 9, 0, 5) * 1000, "090005", 100_000, 300),
+            tick_sql(at_sec(23, 9, 0, 25) * 1000, "090025", 100_000, -100),
+        ],
+    );
+
+    let tick_flow = flow_path(&h.shared(), TODAY, TradeTicks::TYPE_CODE, "005930", "k1");
+    FlowWriter::open(&tick_flow, FlowDescription::new(TradeTicks::TYPE_CODE, "005930", TODAY, "k1", TradeTicks::fids()))
+        .unwrap()
+        .append(&[tick_flow_row(at_sec(24, 9, 5, 10) * 1000, "090510", 100_000, 200)])
+        .unwrap();
+
+    let broker_flow = flow_path(&h.shared(), TODAY, Brokers::TYPE_CODE, "005930", "k1");
+    FlowWriter::open(&broker_flow, FlowDescription::new(Brokers::TYPE_CODE, "005930", TODAY, "k1", Brokers::fids()))
+        .unwrap()
+        .append(&[
+            broker_flow_row(at_sec(24, 9, 5, 10) * 1000, 5_000, 1_500, Some(12_000)),
+            broker_flow_row(at_sec(24, 9, 6, 15) * 1000, 8_000, 2_000, Some(18_500)),
+        ])
+        .unwrap();
+
+    let links = flow_links_path(&h.shared(), TODAY, "k1");
+    std::fs::create_dir_all(links.parent().unwrap()).unwrap();
+    std::fs::write(&links, format!("{{\"t\":{},\"event\":\"live\"}}\n", at_sec(24, 8, 55, 0) * 1000)).unwrap();
+
+    let from = at_sec(23, 0, 0, 0);
+    let to = at_sec(24, 23, 59, 59);
+    let (st_tv2, tv) = h.get(&format!("/api/symbols/005930/tape-velocity?period=1m&from={from}&to={to}")).await;
+    assert_eq!(st_tv2, 200, "{tv}");
+    assert_eq!(tv["state"], "ready");
+    let tv_pts = tv["points"].as_array().unwrap();
+    assert_eq!(tv_pts.len(), 2, "{tv}");
+    assert_eq!(tv_pts[0]["t"], at_sec(23, 9, 0, 0));
+    assert!((tv_pts[0]["buyRatioPct"].as_f64().unwrap() - 75.0).abs() < 1e-6);
+    assert!((tv_pts[0]["strength"].as_f64().unwrap() - 300.0).abs() < 1e-6);
+    assert_eq!(tv_pts[1]["t"], at_sec(24, 9, 5, 0));
+
+    let (st_fb2, fb) = h.get(&format!("/api/symbols/005930/foreign-broker-series?period=1m&from={from}&to={to}")).await;
+    assert_eq!(st_fb2, 200, "{fb}");
+    assert_eq!(fb["state"], "ready");
+    let fb_pts = fb["points"].as_array().unwrap();
+    assert_eq!(fb_pts.len(), 2, "{fb}");
+    assert_eq!(fb_pts[0]["t"], at_sec(24, 9, 5, 0));
+    assert_eq!(fb_pts[0]["foreignEstNetQty"], 12_000);
+    assert_eq!(fb_pts[0]["top5ForeignNetQty"], 3_500);
+    assert_eq!(fb_pts[1]["t"], at_sec(24, 9, 6, 0));
+    assert_eq!(fb_pts[1]["foreignEstNetQty"], 18_500);
+    assert_eq!(fb_pts[1]["top5ForeignNetQty"], 6_000);
 }

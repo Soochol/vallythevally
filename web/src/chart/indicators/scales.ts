@@ -41,7 +41,7 @@ export function scaleDomainOf(spec: IndicatorSpec): ScaleDomain {
     case "tapeVelocity":
       return spec.metric === "buyRatio" ? "bound_0_100" : "volume";
     case "foreignBrokerFlow":
-      return "flow_shares_cum";
+      return spec.displayMode === "line" ? "flow_shares_cum" : "flow_shares";
     case "dps":
       return "financial_per_share";
     default:

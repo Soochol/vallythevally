@@ -1,3 +1,4 @@
+import type { ForeignBrokerSeriesPage } from "./generated/ForeignBrokerSeriesPage";
 import type { Period } from "./generated/Period";
 import type { ProgramSeriesPage } from "./generated/ProgramSeriesPage";
 import type { SymbolCode } from "./generated/SymbolCode";
@@ -51,6 +52,14 @@ export function tapeVelocityUrl(symbol: SymbolCode, period: Period, range?: Micr
 
 export function fetchTapeVelocity(symbol: SymbolCode, period: Period, range?: MicroRange, signal?: AbortSignal): Promise<TapeVelocityPage> {
   return getJson<TapeVelocityPage>(tapeVelocityUrl(symbol, period, range), signal);
+}
+
+export function foreignBrokerSeriesUrl(symbol: SymbolCode, period: Period, range?: MicroRange): string {
+  return `/api/symbols/${encodeURIComponent(symbol)}/foreign-broker-series?${microParams(period, range)}`;
+}
+
+export function fetchForeignBrokerSeries(symbol: SymbolCode, period: Period, range?: MicroRange, signal?: AbortSignal): Promise<ForeignBrokerSeriesPage> {
+  return getJson<ForeignBrokerSeriesPage>(foreignBrokerSeriesUrl(symbol, period, range), signal);
 }
 
 export function volumeProfileUrl(symbol: SymbolCode, range?: MicroRange & { readonly bins?: number }): string {

@@ -162,7 +162,7 @@ test("막대 불투명도는 거래량과 수급 막대 스타일에만 담고, 
   expect(hasBarOpacity(edit(foreignDraft.form, { displayMode: "line" }))).toBe(false);
   expect(draftStyle({ ...foreignDraft, form: edit(foreignDraft.form, { displayMode: "line" }) }, ["ind-1"])).toEqual({ colors: ["ind-1"], width: 1 });
   expect(KIND_ORDER.filter(canOverlayPrice)).toEqual(["volume"]);
-  expect(KIND_ORDER.filter(hasBarOpacity)).toEqual(["volume", "programFlow", "foreignFlow", "institutionFlow"]);
+  expect(KIND_ORDER.filter(hasBarOpacity)).toEqual(["volume", "tapeVelocity", "foreignBrokerFlow", "programFlow", "foreignFlow", "institutionFlow"]);
 });
 
 test("새 지표의 색은 이 칸에서 아직 쓰지 않은 첫 색이다", () => {

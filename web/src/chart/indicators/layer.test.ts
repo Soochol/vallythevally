@@ -1470,3 +1470,118 @@ test("숨긴 재무지표는 setConfigs와 setFinancials에서 시리즈에 점�
   expect(f.active[0]!.data).toHaveLength(1);
   f.layer.dispose();
 });
+
+test("체결강도·체결속도와 외국계 추정 순매수 지표가 분리된 가격축에 그려지고 실시간 갱신된다", async () => {
+  const series: FakeSeries[] = [];
+  const active: FakeSeries[] = [];
+  const add = (_definition: unknown, options: object, pane = 0) => {
+    const s = new FakeSeries();
+    s.pane = pane;
+    s.applyOptions(options);
+    series.push(s);
+    active.push(s);
+    return s;
+  };
+  const chart = {
+    addSeries: add,
+    addCustomSeries: add,
+    removeSeries: (s: FakeSeries) => active.splice(active.indexOf(s), 1),
+    panes: () => [],
+  };
+  const tvConfig: IndicatorConfig = {
+    id: "tv1",
+    spec: { kind: "tapeVelocity", metric: "tps", showStrength: true },
+    panel: "p-tv",
+    visible: true,
+    style: { colors: ["ind-1", "ind-2"], width: 1 },
+  };
+  const fbConfig: IndicatorConfig = {
+    id: "fb1",
+    spec: { kind: "foreignBrokerFlow", source: "auto", displayMode: "both" },
+    panel: "p-fb",
+    visible: true,
+    style: { colors: ["ind-3", "ind-4"], width: 1 },
+  };
+  const panels: Panel[] = [
+    { id: "p-tv", stretch: 0.25 },
+    { id: "p-fb", stretch: 0.25 },
+  ];
+  const layer = new IndicatorLayer(
+    {
+      chart: chart as unknown as IChartApi,
+      tokens: () => TOKENS,
+      isIndex: () => false,
+      period: () => "1m",
+      requestFrame: () => {},
+      axisFormatted: () => {},
+      axisCoordinates: () => [],
+      axisFailed: () => {},
+      guard: (draw) => draw(),
+    },
+    () => ({ chart: 1, post: () => {}, close: () => {} }),
+    undefined,
+    {
+      fetchTapeVelocity: async (symbol, period) => ({
+        symbol,
+        period,
+        state: "ready",
+        points: [
+          { t: at(0), tps: 2.0, turnoverMillionWon: 50, buyRatioPct: 60, strength: 112.0 },
+          { t: at(1), tps: 4.5, turnoverMillionWon: 120, buyRatioPct: 40, strength: 95.5 },
+        ],
+      }),
+      fetchForeignBrokerSeries: async (symbol, period) => ({
+        symbol,
+        period,
+        state: "ready",
+        points: [
+          { t: at(0), foreignEstNetQty: 1_000, top5ForeignNetQty: 800 },
+          { t: at(1), foreignEstNetQty: 2_800, top5ForeignNetQty: 1_500 },
+        ],
+      }),
+    },
+  );
+  layer.setMicroTarget({ symbol: "005930", period: "1m" }, false);
+  layer.setConfigs([tvConfig, fbConfig], panels);
+  layer.reset({ bars: [bar(0), bar(1)], current: null, nextBefore: null });
+  await Promise.resolve();
+  await Promise.resolve();
+  layer.flush();
+
+  expect(active).toHaveLength(4);
+  expect(active[0]!.data.map((d) => d.value)).toEqual([2.0, 4.5]);
+  expect(active[1]!.data.map((d) => d.value)).toEqual([112.0, 95.5]);
+  expect(active[1]!.options[0]).toMatchObject({ priceScaleId: "tapeStrength:tv1" });
+  expect(active[2]!.data.map((d) => d.value)).toEqual([1_000, 1_800]);
+  expect(active[3]!.data.map((d) => d.value)).toEqual([1_000, 2_800]);
+  expect(active[3]!.options[0]).toMatchObject({ priceScaleId: "foreignBrokerCum:fb1" });
+
+  layer.applyLiveTrades("005930", [{ t: at(1) + 20, price: 100_000, qty: 200, venue: "krx", strength: 131.2 }]);
+  layer.applyLiveBrokers("005930", {
+    t: at(1) + 25,
+    buys: [{ code: "044", name: "모건스탠리", qty: 5_000, qtyChange: 100 }],
+    sells: [],
+    foreignEstNetQty: 3_500,
+  });
+  layer.flush();
+
+  const rows = layer.rows(at(1));
+  expect(rows.find((r) => r.id === "tv1")?.values.map((v) => v.text)).toEqual(["체결속도 4.5/초", "체결강도 131.2%"]);
+  expect(rows.find((r) => r.id === "fb1")?.values.map((v) => v.text)).toEqual(["분당 증감 +2,500주", "누적 순매수 +3,500주"]);
+  expect(active[1]!.data.at(-1)?.value).toBeCloseTo(131.2, 5);
+  expect(active[3]!.data.at(-1)?.value).toBe(3_500);
+
+  const bar2 = bar(2);
+  layer.advance({ bars: [bar(0), bar(1), bar2], current: null, nextBefore: null }, bar2, "confirmed");
+  layer.applyLiveTrades("005930", [
+    { t: at(1) + 45, price: 100_000, qty: 100, venue: "krx", strength: 132.0 },
+    { t: at(2) + 10, price: 100_000, qty: 150, venue: "krx", strength: 135.0 },
+  ]);
+  layer.flush();
+
+  expect(active[0]!.data.map((d) => d.time)).toEqual([toChartTime(at(0)), toChartTime(at(1)), toChartTime(at(2))]);
+  expect(active[1]!.data.map((d) => d.time)).toEqual([toChartTime(at(0)), toChartTime(at(1)), toChartTime(at(2))]);
+  expect(active[1]!.data.at(-1)?.value).toBeCloseTo(135.0, 5);
+
+  layer.dispose();
+});

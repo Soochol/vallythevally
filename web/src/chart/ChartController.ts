@@ -53,7 +53,7 @@ import { JumpBadge } from "./jumpBadge";
 import { type FetchJump, JumpableFeed, keepsJumpMode } from "./jumpFeed";
 import { type Extreme, findExtremes } from "./extremes";
 import { type OpenPort, openIndicatorPort } from "./indicators/client";
-import { isProgramFlow, isTickCvd } from "./indicators/kinds";
+import { isForeignBrokerFlow, isProgramFlow, isTapeVelocity, isTickCvd } from "./indicators/kinds";
 import { IndicatorLayer } from "./indicators/layer";
 import { PanelControls } from "./panelControls";
 import { PanelDnd } from "./panelDnd";
@@ -251,6 +251,7 @@ export class ChartController {
   private readonly socket: MarketSocketLike | undefined;
   private tradeFeedSub: { symbol: SymbolCode; venue: ShownVenue | null; stop: () => void } | null = null;
   private programFeedSub: { symbol: SymbolCode; stop: () => void } | null = null;
+  private brokerFeedSub: { symbol: SymbolCode; stop: () => void } | null = null;
   private tickReplay: ActiveChartTickReplay | null = null;
   private readonly resize: ResizeObserver;
   private readonly hostResize: ResizeObserver;
@@ -1644,6 +1645,8 @@ export class ChartController {
     this.tradeFeedSub = null;
     this.programFeedSub?.stop();
     this.programFeedSub = null;
+    this.brokerFeedSub?.stop();
+    this.brokerFeedSub = null;
   }
 
   private syncMicroFeeds(): void {
@@ -1653,9 +1656,10 @@ export class ChartController {
     this.indicators.setMicroLive(liveAllowed);
     const eligible = this.active && liveAllowed && view !== null && socket !== undefined && !isIndexCode(view.symbol) && isIntraday(view.period);
     const wantTrades = eligible && view.settings.indicators.some(
-      (c) => c.visible && (isTickCvd(c.spec) || (isProgramFlow(c.spec) && c.spec.showShare)),
+      (c) => c.visible && (isTickCvd(c.spec) || isTapeVelocity(c.spec) || (isProgramFlow(c.spec) && c.spec.showShare)),
     );
     const wantProgram = eligible && view.settings.indicators.some((c) => isProgramFlow(c.spec) && c.visible);
+    const wantBrokers = eligible && view.settings.indicators.some((c) => isForeignBrokerFlow(c.spec) && c.visible);
 
     if (!wantTrades) {
       this.tradeFeedSub?.stop();
@@ -1682,6 +1686,19 @@ export class ChartController {
         this.indicators.applyLiveProgram(symbol, m.row);
       });
       this.programFeedSub = { symbol, stop };
+    }
+
+    if (!wantBrokers) {
+      this.brokerFeedSub?.stop();
+      this.brokerFeedSub = null;
+    } else if (!this.brokerFeedSub || this.brokerFeedSub.symbol !== view.symbol) {
+      this.brokerFeedSub?.stop();
+      const symbol = view.symbol;
+      const stop = socket.subscribeFeed({ symbol, kind: "brokers" }, (m) => {
+        if (this.disposed || m.type !== "feed_brokers") return;
+        this.indicators.applyLiveBrokers(symbol, m.brokers);
+      });
+      this.brokerFeedSub = { symbol, stop };
     }
   }
 
