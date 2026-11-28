@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { cell, chartOf, expect, saveChartShare, SEARCH_BUTTON_TITLE, test, type Scenario, pollSaved } from "./harness";
-import { bodyAlong, chartPoint, drawings, expandDock, mirror, open, pickTool, settledMirror } from "./drawing-probe";
+import { bodyAlong, chartPoint, drawings, expandDock, mirror, open, pickTool, settledMirror, showOnAllPeriods } from "./drawing-probe";
 import { TOOLS, toolsByGroup } from "../src/chart/drawings/tools";
 import type { Tool } from "../src/chart/drawings/toolSpec";
 
@@ -465,6 +465,8 @@ test.describe("봉을 읽는 도구", () => {
 
     await expect.poll(shownTools).toEqual(BAR_TOOLS);
 
+    await showOnAllPeriods(page);
+    await pollSaved(async () => (await saved()).every((d) => d.periods === null)).toBe(true);
     await choosePeriod(page, "주");
     await expectPainted("주봉");
     await choosePeriod(page, "일");

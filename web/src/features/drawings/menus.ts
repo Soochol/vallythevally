@@ -4,14 +4,13 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { DrawingSurface } from "../../chart/drawings/DrawingSurface";
 import { inScope } from "../../chart/drawings/frame";
 import { defaultObjectStyle } from "../../chart/drawings/objects";
-import { periodGroup } from "../../chart/drawings/periodGroup";
 import { toolOf } from "../../chart/drawings/tools";
 import type { ScreenPoint } from "../../chart/drawings/types";
 import { formatBarTime, formatKstClock } from "../../chart/time";
 import type { WindowId } from "../../layout/kinds";
 import { formatPrice } from "../../lib/format";
 import { shortcutOf, shortcutPreferringAlt, toolActionId } from "../../lib/hotkeys";
-import { isIndexCode, isMinutePeriod } from "../../lib/symbol";
+import { CALENDAR_PERIODS, isIndexCode, MINUTE_PERIODS, PERIOD_LABEL } from "../../lib/symbol";
 import { useDrawingSession } from "../../stores/drawingSession";
 import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
@@ -122,14 +121,14 @@ export function drawingMenu(
     const all = symbol ? surface.sync.drawings(symbol) : [];
     const here = view ? all.filter((d) => inScope(d.scope, layoutId, surface.cellId) && (d.periods === null || d.periods.includes(view.period))) : [];
     const removable = here.filter((d) => !d.locked && !prefs.lockAll);
-    const group = view && isMinutePeriod(view.period) ? "분봉" : "일 이상";
+    const periodLabel = view ? `${PERIOD_LABEL[view.period]}봉` : "이 주기";
     return [
       ...(at ? chartItems(surface, at, tickReplay) : []),
       { kind: "heading", label: here.length === all.length ? `드로잉 ${here.length}개` : `드로잉 ${here.length}개 · 모든 봉 주기 ${all.length}개` },
       ...(session.clip ? [action("붙여넣기", () => surface.paste())] : []),
       { kind: "check", label: "모든 드로잉 숨기기", checked: prefs.hideAll, onSelect: () => useUiStore.getState().setDrawingPrefs({ hideAll: !useUiStore.getState().prefs.drawing.hideAll }) },
       { kind: "check", label: "모든 드로잉 잠그기", checked: prefs.lockAll, onSelect: () => useUiStore.getState().setDrawingPrefs({ lockAll: !useUiStore.getState().prefs.drawing.lockAll }) },
-      { kind: "action", label: `${group} 드로잉 모두 지우기…`, icon: glyph(DRAWING_ICONS.trash), danger: true, disabled: removable.length === 0, onSelect: () => surface.sync.commitWithUndo(surface.cellId, removable.map((before) => ({ kind: "delete", before })), `드로잉 ${removable.length}개를 지웠습니다`) },
+      { kind: "action", label: `${periodLabel} 드로잉 모두 지우기…`, icon: glyph(DRAWING_ICONS.trash), danger: true, disabled: removable.length === 0, onSelect: () => surface.sync.commitWithUndo(surface.cellId, removable.map((before) => ({ kind: "delete", before })), `드로잉 ${removable.length}개를 지웠습니다`) },
     ];
   }
   const first = selected[0]; if (!first) return [];
@@ -144,7 +143,7 @@ export function drawingMenu(
       { kind: "heading" as const, label: "순서" },
       ...([ ["맨 앞으로", "front"], ["앞으로", "forward"], ["뒤로", "backward"], ["맨 뒤로", "back"] ] as const).map(([label, direction]) => action(label, () => surface.reorder(first.id, direction))),
       { kind: "heading" as const, label: "보이는 봉 주기" }, action("모든 봉 주기", () => periods(null)),
-      action("분봉만", () => periods(periodGroup("1m"))), action("일 이상만", () => periods(periodGroup("D"))),
+      action("분봉만", () => periods([...MINUTE_PERIODS])), action("일 이상만", () => periods([...CALENDAR_PERIODS])),
       action("지금 봉 주기만", () => periods([surface.host.view()?.period ?? "D"])),
     ] : []),
     { kind: "separator" }, action("기본 스타일로", () => surface.updateSelected((d) => ({ ...d, style: defaultObjectStyle(d) }))),

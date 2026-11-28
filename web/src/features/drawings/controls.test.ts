@@ -37,6 +37,14 @@ test("세부 설정 중앙 모달은 기존 글자·좌표·주기와 전체 스
   expect(html).not.toContain('type="datetime-local"');
 });
 
+test("세부 설정 보이기 탭은 단일 봉 주기 드로잉에서 해당 주기만 체크한다", () => {
+  const fiveMinute: DrawingBody = { ...drawing, periods: ["5m"] };
+  const html = renderToStaticMarkup(createElement(DrawingDetails, { cellId: windowId("cell-0"), editor: { kind: "settings", original: fiveMinute, draft: fiveMinute }, anchor: { current: null } }));
+  expect(html).toContain('data-checked="true"><input type="checkbox" checked=""/>5분');
+  expect(html).not.toContain('data-checked="true"><input type="checkbox" checked=""/>1분');
+  expect(html).not.toContain('data-checked="true"><input type="checkbox" checked=""/>일');
+});
+
 test("좌표 입력 이름은 도구가 정한 점 이름을 쓴다", () => {
   const xabcd = toolOf("xabcd")!;
   const pattern: DrawingBody = { ...drawing, id: "pattern", tool: "xabcd", style: JSON.parse(JSON.stringify(xabcd.defaultStyle()).replace(/"\$[a-z-]+"/g, '"#123456"')), points: [1, 2, 3, 4, 5].map((t) => ({ t, price: 100 + t })) };

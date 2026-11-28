@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { isMinutePeriod } from "../src/lib/symbol";
 import { isVenue } from "../src/lib/venue";
 import { cell, chartOf, expect, fixedWait, test, type Scenario, pollSaved } from "./harness";
-import { chartPoint, drawings, mirror, open, pickTool, settledMirror, expandDock, drawingDock } from "./drawing-probe";
+import { chartPoint, drawings, mirror, open, pickTool, settledMirror, expandDock, drawingDock, showOnAllPeriods } from "./drawing-probe";
 
 async function dragBetween(page: Page, from: [number, number], to: [number, number]) {
   const a = await chartPoint(page, ...from);
@@ -142,6 +142,8 @@ test("날짜·가격 범위, 기준봉 VWAP, 구간 거래량 프로파일을 �
   await dragBetween(page, [0.2, 0.3], [0.32, 0.45]);
   await pollSaved(async () => (await saved()).length).toBe(1);
   expect((await one("datepricerange")).points).toHaveLength(2);
+  await showOnAllPeriods(page);
+  await pollSaved(async () => (await one("datepricerange")).periods).toBeNull();
 
   await pickTool(page, "측정", "기준봉 VWAP");
   await clickAt(page, [0.4, 0.5]);
@@ -159,6 +161,8 @@ test("날짜·가격 범위, 기준봉 VWAP, 구간 거래량 프로파일을 �
   await vwapSettings.getByLabel("가격 라벨", { exact: true }).uncheck();
   await vwapSettings.getByRole("button", { name: "확인", exact: true }).click();
   await pollSaved(async () => (await one("avwap")).style).toMatchObject({ priceLabel: false });
+  await showOnAllPeriods(page);
+  await pollSaved(async () => (await one("avwap")).periods).toBeNull();
 
   await pickTool(page, "측정", "구간 거래량 프로파일");
   await dragBetween(page, [0.55, 0.5], [0.85, 0.5]);
@@ -185,6 +189,8 @@ test("날짜·가격 범위, 기준봉 VWAP, 구간 거래량 프로파일을 �
   await settings.getByLabel("POC 가격 라벨", { exact: true }).uncheck();
   await settings.getByRole("button", { name: "확인", exact: true }).click();
   await pollSaved(async () => (await one("volprofile")).style).toMatchObject({ rows: 12, widthPercent: 25, valuePercent: 35, pocLabel: false });
+  await showOnAllPeriods(page);
+  await pollSaved(async () => (await one("volprofile")).periods).toBeNull();
 
   await cell(page).focus();
   await page.keyboard.press("Escape");

@@ -10,7 +10,7 @@ import { defaultObjectStyle, reusableStyle } from "../../chart/drawings/objects"
 import { sameContent } from "../../chart/drawings/history";
 import { toolOf } from "../../chart/drawings/tools";
 import type { DrawingBody } from "../../chart/drawings/types";
-import { isMinutePeriod, PERIODS, PERIOD_LABEL } from "../../lib/symbol";
+import { CALENDAR_PERIODS, MINUTE_PERIODS, PERIODS, PERIOD_LABEL } from "../../lib/symbol";
 import { formatPercent, MINUS } from "../../lib/format";
 import { useDrawingSession, type DrawingEditor } from "../../stores/drawingSession";
 import { useSelectionStore } from "../../stores/selection";
@@ -45,8 +45,6 @@ function settlePoint(cellId: WindowId, index: number) {
 type DetailsTab = "style" | "text" | "coordinates" | "visibility";
 const SCREEN_EDGE = 8;
 const TEXT_EDITOR_WIDTH = 320;
-const MINUTE_PERIODS = PERIODS.filter(isMinutePeriod);
-const CALENDAR_PERIODS = PERIODS.filter((p) => !isMinutePeriod(p));
 
 function clampPosition(x: number, y: number, width: number, height: number) {
   const minY = belowTopbar();

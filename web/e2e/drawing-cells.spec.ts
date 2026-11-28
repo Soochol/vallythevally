@@ -73,7 +73,7 @@ async function selectLine(page: Page, n: number) {
 }
 
 test("칸 2에서 그린 추세선의 스타일 막대는 칸 2에만 뜨고 칸 1은 고르지 않은 채 선만 보인다", async ({ page, scenario }) => {
-  await ready(page, scenario);
+  await ready(page, scenario, "D", "D");
   await trendline(page, 2);
   await expect(page.getByRole("toolbar", { name: "드로잉 스타일", exact: true })).toHaveCount(1);
   await expect(styleBar(page, 1)).toHaveCount(0);
@@ -82,7 +82,7 @@ test("칸 2에서 그린 추세선의 스타일 막대는 칸 2에만 뜨고 칸
 });
 
 test("스타일 막대를 끌면 그 칸의 막대만 움직인다", async ({ page, scenario }) => {
-  await ready(page, scenario);
+  await ready(page, scenario, "D", "D");
   await trendline(page, 2);
   await selectLine(page, 1);
   await expect(styleBar(page, 1)).toBeVisible();
