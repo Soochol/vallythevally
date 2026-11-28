@@ -1,5 +1,6 @@
 import { beforeEach, expect, test } from "vitest";
 import { DEFAULT_CHART_SETTINGS, extractPeriodSettings } from "../chart/settings";
+import { normalizeHex } from "../lib/colors";
 import { detachWindow, moveFloat } from "../layout/dock/floats";
 import { useUiStore } from "./ui";
 import { orderEntryKey, type OrderEntry } from "../features/order/orderEntries";
@@ -1288,4 +1289,135 @@ test("모두 적용으로 전역 템플릿과 같아진 칸이 다른 주기로 
   state().setPeriod(c2, "D");
   expect(chartWindow(state().layout, c1).chartSettings.style).toBe("line");
   expect(chartWindow(state().layout, c2).chartSettings.style).toBe("line");
+});
+
+test("지표만 같은 주기에 모두 적용은 연동 색과 무관하게 모든 차트와 기본 템플릿의 지표·패널만 교체하고 표시·축·시간 설정과 비교 종목은 보존하며 되돌리기로 완전 복구한다", () => {
+  useUiStore.getState().load(DEFAULT_UI_PREFS, {});
+  const c1 = firstChart().id;
+  const c2 = state().addChart(c1, room, undefined, { link: "b" })!;
+  const c3 = state().addChart(c1, room, undefined, { link: null })!;
+  const c4 = state().addChart(c1, room, undefined, { link: "a" })!;
+
+  state().setPeriod(c1, "3m");
+  state().setPeriod(c2, "15m");
+  state().setPeriod(c3, "D");
+  state().setPeriod(c4, "5m");
+
+  state().setStyle(c4, "area");
+  state().setVisibleBars(c4, 120);
+  state().setPeriod(c4, "W");
+
+  state().addCompare(c1, "000660");
+  state().addCompare(c2, "035420");
+  state().addCompare(c3, "051910");
+
+  state().setStyle(c1, "line");
+  state().setShowDaySeparators(c1, true);
+  state().setRegularHoursOnly(c1, true);
+  const maId = state().addIndicator(c1, { kind: "ma", method: "ema", period: 10 }, { colors: [normalizeHex("#8B5CF6")!], width: 3 })!;
+  const rsiId = state().addIndicator(c1, { kind: "rsi", period: 7, signal: 3 }, { colors: ["ind-4"], width: 2 })!;
+  state().updateIndicator(c1, maId, { visible: false });
+  state().setIndicatorAxis(c1, rsiId, "left");
+  const rsiPanelId = chartWindow(state().layout, c1).chartSettings.indicators.find((i) => i.id === rsiId)!.panel;
+  state().setPanelStretches(c1, [0.2, 0.45]);
+  state().togglePanel(c1, rsiPanelId);
+
+  state().setStyle(c2, "bar");
+  state().setScale(c2, "log");
+  state().setVisibleBars(c2, 240);
+  state().setShowDaySeparators(c2, false);
+  state().setRegularHoursOnly(c2, false);
+  const c2BeforeIndicators = structuredClone(chartWindow(state().layout, c2).chartSettings.indicators);
+  const c2BeforePanels = structuredClone(chartWindow(state().layout, c2).chartSettings.panels);
+  const c4BeforeMinuteSlot = structuredClone(chartWindow(state().layout, c4).settingsByPeriod!.minute);
+
+  const result = state().applyPeriodSettingsToAll(c1, "indicators")!;
+  expect(result.profile).toBe("minute");
+  expect(result.scope).toBe("indicators");
+  expect(result.appliedCount).toBe(4);
+
+  const sourceSettings = chartWindow(state().layout, c1).chartSettings;
+  const c2After = chartWindow(state().layout, c2).chartSettings;
+  expect(c2After.indicators).toEqual(sourceSettings.indicators);
+  expect(c2After.panels).toEqual(sourceSettings.panels);
+  expect(c2After.style).toBe("bar");
+  expect(c2After.scale).toBe("log");
+  expect(c2After.visibleBars).toBe(240);
+  expect(c2After.showDaySeparators).toBe(false);
+  expect(c2After.regularHoursOnly).toBe(false);
+  expect(c2After.compare).toEqual(["035420"]);
+
+  const c3Minute = chartWindow(state().layout, c3).settingsByPeriod?.minute;
+  expect(c3Minute?.indicators).toEqual(sourceSettings.indicators);
+  expect(c3Minute?.panels).toEqual(sourceSettings.panels);
+  expect(c3Minute?.style).toBe("candle");
+  expect(c3Minute?.showDaySeparators).toBe(false);
+
+  const c4Minute = chartWindow(state().layout, c4).settingsByPeriod?.minute;
+  expect(c4Minute?.indicators).toEqual(sourceSettings.indicators);
+  expect(c4Minute?.panels).toEqual(sourceSettings.panels);
+  expect(c4Minute?.style).toBe("area");
+  expect(c4Minute?.visibleBars).toBe(120);
+
+  const templateMinute = useUiStore.getState().prefs.chartPeriodTemplates.minute;
+  expect(templateMinute?.indicators).toEqual(sourceSettings.indicators);
+  expect(templateMinute?.panels).toEqual(sourceSettings.panels);
+  expect(templateMinute?.style).toBe("candle");
+  expect(templateMinute?.showDaySeparators).toBe(false);
+
+  const c5 = state().addChart(c3, room)!;
+  state().setPeriod(c5, "5m");
+  expect(chartWindow(state().layout, c5).chartSettings.indicators).toEqual(sourceSettings.indicators);
+  expect(chartWindow(state().layout, c5).chartSettings.panels).toEqual(sourceSettings.panels);
+  expect(chartWindow(state().layout, c5).chartSettings.style).toBe("candle");
+
+  state().restorePeriodSettingsBatch(result.snapshot);
+  expect(chartWindow(state().layout, c2).chartSettings.indicators).toEqual(c2BeforeIndicators);
+  expect(chartWindow(state().layout, c2).chartSettings.panels).toEqual(c2BeforePanels);
+  expect(chartWindow(state().layout, c2).chartSettings.style).toBe("bar");
+  expect(chartWindow(state().layout, c2).chartSettings.compare).toEqual(["035420"]);
+  expect(chartWindow(state().layout, c3).settingsByPeriod?.minute).toBeUndefined();
+  expect(chartWindow(state().layout, c4).settingsByPeriod?.minute).toEqual(c4BeforeMinuteSlot);
+  expect(useUiStore.getState().prefs.chartPeriodTemplates.minute).toBeUndefined();
+});
+
+test("지표만 같은 주기에 모두 적용은 기존 기본 템플릿의 표시 설정을 유지하고 지표 0개 상태도 적용·복구한다", () => {
+  useUiStore.getState().load(DEFAULT_UI_PREFS, {});
+  const existingTemplate = extractPeriodSettings({
+    ...DEFAULT_CHART_SETTINGS,
+    style: "area",
+    scale: "log",
+    showDaySeparators: true,
+  });
+  useUiStore.getState().setChartPeriodTemplate("minute", existingTemplate);
+
+  const c1 = firstChart().id;
+  const c2 = state().addChart(c1, room)!;
+  state().setPeriod(c1, "3m");
+  state().setPeriod(c2, "D");
+
+  for (const ind of [...chartWindow(state().layout, c1).chartSettings.indicators]) {
+    state().removeIndicator(c1, ind.id);
+  }
+  state().setStyle(c1, "line");
+
+  const result = state().applyPeriodSettingsToAll(c1, "indicators")!;
+  expect(result.scope).toBe("indicators");
+
+  const updatedTemplate = useUiStore.getState().prefs.chartPeriodTemplates.minute;
+  expect(updatedTemplate?.style).toBe("area");
+  expect(updatedTemplate?.scale).toBe("log");
+  expect(updatedTemplate?.showDaySeparators).toBe(true);
+  expect(updatedTemplate?.indicators).toEqual([]);
+  expect(updatedTemplate?.panels).toEqual([]);
+
+  const c2Minute = chartWindow(state().layout, c2).settingsByPeriod?.minute;
+  expect(c2Minute?.style).toBe("area");
+  expect(c2Minute?.scale).toBe("log");
+  expect(c2Minute?.indicators).toEqual([]);
+  expect(c2Minute?.panels).toEqual([]);
+
+  state().restorePeriodSettingsBatch(result.snapshot);
+  expect(useUiStore.getState().prefs.chartPeriodTemplates.minute).toEqual(existingTemplate);
+  expect(chartWindow(state().layout, c2).settingsByPeriod?.minute).toBeUndefined();
 });

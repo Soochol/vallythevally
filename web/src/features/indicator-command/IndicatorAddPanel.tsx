@@ -3,12 +3,13 @@ import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { useSymbolInfo, useSymbolInfos, useSymbolSearch } from "../../api/queries";
 import { colorsFrom, indicatorCssColor, KINDS, shownColor, type IndicatorSpec, type SpecOf } from "../../chart/indicators/kinds";
-import { MAX_COMPARE, periodProfileOf } from "../../chart/settings";
+import { MAX_COMPARE, PERIOD_PROFILE_LABEL, periodProfileOf } from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
 import { PERIOD_LABEL, symbolSub } from "../../lib/symbol";
 import { useCell, useLayoutStore } from "../../stores/layout";
 import type { AddSection } from "../../stores/selection";
 import { useActiveWatchlist } from "../../stores/watchlist";
+import { applyPeriodSettingsToAllWithUndo } from "../chart-settings/applyAll";
 import { CloseIcon, SearchIcon } from "../icons";
 import { addButton } from "../indicator-dialog/compareForm";
 import { checkForm, draftStyle, nextColor, startDraft } from "../indicator-dialog/indicatorForm";
@@ -120,6 +121,7 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
   };
 
   const profile = periodProfileOf(cell.period);
+  const profileLabel = PERIOD_PROFILE_LABEL[profile];
 
   const toggleKind = (candidate: IndicatorCandidate) => {
     const kind = candidate.kind;
@@ -235,7 +237,20 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
       {comparing && !symbols.selectable && search.isFetching && <li role="presentation"><Skeleton label="비교 종목 찾는 중" /></li>}
       {comparing && search.isError && <li role="presentation"><ErrorState message="종목을 찾지 못했습니다. 다시 시도해 보세요." retry={() => void search.refetch()} /></li>}
     </ul>
-    <footer className="ia-foot">
+    <footer className={comparing ? "ia-foot" : "ia-foot ia-foot-stacked"}>
+      {!comparing && (
+        <div className="cs-foot-actions">
+          <span className="cs-foot ia-foot-scope">{`이 칸 ${profileLabel}에만 · 바로 반영`}</span>
+          <button
+            type="button"
+            className="cs-apply-all-btn"
+            title={`현재 ${profileLabel} 지표 구성을 모든 차트의 ${profileLabel}에 적용하고 기본값으로 저장`}
+            onClick={() => applyPeriodSettingsToAllWithUndo(cellId, "indicators")}
+          >
+            {`${profileLabel}에 모두 적용`}
+          </button>
+        </div>
+      )}
       {typedError ? <span role="alert" className="text-danger">{typedError}</span> : <span className="ia-hints"><span><Kbd>↑↓</Kbd> 고르기</span><span><Kbd>Enter</Kbd> {activeRow?.kind === "candidate" ? "더하기" : "켜고 끄기"}</span><span><Kbd>Esc</Kbd> 닫기</span></span>}
     </footer>
   </div>;

@@ -219,6 +219,7 @@ export const DEFAULT_CHART_SETTINGS: ChartSettings = {
 
 export type PeriodChartSettings = Omit<ChartSettings, "v" | "compare">;
 export type PeriodSettingsMap = Partial<Record<PeriodProfile, PeriodChartSettings>>;
+export type PeriodApplyScope = "all" | "indicators";
 
 export function extractPeriodSettings(settings: ChartSettings): PeriodChartSettings {
   const { v: _v, compare: _compare, ...periodSettings } = settings;
@@ -226,6 +227,27 @@ export function extractPeriodSettings(settings: ChartSettings): PeriodChartSetti
 }
 
 export const DEFAULT_PERIOD_CHART_SETTINGS: PeriodChartSettings = extractPeriodSettings(DEFAULT_CHART_SETTINGS);
+
+export function mergePeriodSettings(
+  target: PeriodChartSettings,
+  source: PeriodChartSettings,
+  scope: PeriodApplyScope,
+): PeriodChartSettings {
+  switch (scope) {
+    case "all":
+      return structuredClone(source);
+    case "indicators":
+      return {
+        ...structuredClone(target),
+        indicators: structuredClone(source.indicators),
+        panels: structuredClone(source.panels),
+      };
+    default: {
+      const _exhaustive: never = scope;
+      return _exhaustive;
+    }
+  }
+}
 
 export function applyPeriodSettings(current: ChartSettings, periodSettings: PeriodChartSettings): ChartSettings {
   const cloned = structuredClone(periodSettings);

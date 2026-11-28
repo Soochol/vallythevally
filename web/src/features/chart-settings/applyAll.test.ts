@@ -71,3 +71,43 @@ test("같은 주기에 모두 적용 후 해당 주기의 이전 Ctrl+Z 이력�
     stop();
   }
 });
+
+test("지표만 같은 주기에 모두 적용은 전용 토스트와 1클릭 되돌리기를 제공하고 다른 차트의 표시 설정은 유지한다", () => {
+  const stop = watchChartSettings(() => 0);
+  try {
+    const second = useLayoutStore.getState().addChart(CELL, null)!;
+    useLayoutStore.getState().setPeriod(CELL, "3m");
+    useLayoutStore.getState().setPeriod(second, "15m");
+    useLayoutStore.getState().setStyle(CELL, "line");
+    useLayoutStore.getState().setStyle(second, "bar");
+    const maId = useLayoutStore.getState().addIndicator(CELL, { kind: "ma", method: "sma", period: 20 }, { colors: ["ind-2"], width: 2 })!;
+    const secondBeforeIndicators = structuredClone(chartWindow(useLayoutStore.getState().layout, second).chartSettings.indicators);
+    const secondBeforePanels = structuredClone(chartWindow(useLayoutStore.getState().layout, second).chartSettings.panels);
+
+    const result = applyPeriodSettingsToAllWithUndo(CELL, "indicators")!;
+    expect(result.scope).toBe("indicators");
+    expect(result.appliedCount).toBe(2);
+
+    const secondAfter = chartWindow(useLayoutStore.getState().layout, second).chartSettings;
+    expect(secondAfter.style).toBe("bar");
+    expect(secondAfter.indicators.some((i) => i.id === maId)).toBe(true);
+    expect(useUiStore.getState().prefs.chartPeriodTemplates.minute?.style).toBe("candle");
+    expect(useUiStore.getState().prefs.chartPeriodTemplates.minute?.indicators.some((i) => i.id === maId)).toBe(true);
+    expect(undoChartSettings({ kind: "open" })).toBe(false);
+
+    const toast = useSelectionStore.getState().toasts.at(-1)!;
+    expect(toast.text).toBe("분봉 차트 2개에 지표를 적용했습니다");
+    expect(toast.tone).toBe("success");
+    expect(toast.undo?.available()).toBe(true);
+
+    toast.undo!.run();
+    expect(chartWindow(useLayoutStore.getState().layout, second).chartSettings.style).toBe("bar");
+    expect(chartWindow(useLayoutStore.getState().layout, second).chartSettings.indicators).toEqual(secondBeforeIndicators);
+    expect(chartWindow(useLayoutStore.getState().layout, second).chartSettings.panels).toEqual(secondBeforePanels);
+    expect(useUiStore.getState().prefs.chartPeriodTemplates.minute).toBeUndefined();
+    expect(toast.undo?.available()).toBe(false);
+    expect(undoChartSettings({ kind: "open" })).toBe(false);
+  } finally {
+    stop();
+  }
+});
