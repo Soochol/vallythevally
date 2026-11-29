@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import type { HeatmapBoardTheme } from "../../api/generated/HeatmapBoardTheme";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
@@ -7,19 +7,18 @@ import { heatmapBoardQuery } from "../../api/heatmapBoard";
 import { ApiRequestError } from "../../api/http";
 import { useSymbolInfos } from "../../api/queries";
 import { formatKstClockSeconds } from "../../chart/time";
-import { MAX_THEME_NAME_CHARS } from "../../lib/heatmapThemes";
 import { quoteBook } from "../../stores/realtime";
 import { useVenue } from "../../stores/ui";
-import { useWatchlistStore } from "../../stores/watchlist";
 import { DataAgeNote } from "../data-age/DataAgeNote";
-import { EmptyState, ErrorState } from "../overlay/State";
+import { ErrorState } from "../overlay/State";
 import { PageFrame } from "../pages/PageFrame";
 import { Notice } from "../ui/Notice";
 import { boardRows, hasTradedValue } from "./arrange";
-import { themeColors } from "./groupColors";
+import { FirstUseEmpty } from "./HeatmapEmpty";
 import { HeatmapGroup } from "./HeatmapGroup";
 import { HeatmapList } from "./HeatmapList";
 import { HeatmapToolbar } from "./HeatmapToolbar";
+import { filterThemeRows, normalizeSearchQuery } from "./search";
 import { parseSettings, withSettings, type HeatmapSettings } from "./settings";
 import { type ThemeChoice } from "./themeQuickEdit";
 import { type SaveIndicatorState, useHeatmapInlineEdit } from "./useHeatmapInlineEdit";
@@ -29,13 +28,11 @@ export interface HeatmapSection {
   key: string;
   title: string;
   symbols: readonly SymbolCode[];
-  color: string;
   theme: HeatmapBoardTheme;
 }
 
 export function heatmapSections(themes: readonly HeatmapBoardTheme[]): HeatmapSection[] {
-  const colors = themeColors(themes.map((theme) => theme.id));
-  return themes.map((theme) => ({ key: theme.id, title: theme.name, symbols: [...theme.members.map((m) => m.symbol), ...theme.missing], color: colors.get(theme.id)!, theme }));
+  return themes.map((theme) => ({ key: theme.id, title: theme.name, symbols: [...theme.members.map((m) => m.symbol), ...theme.missing], theme }));
 }
 
 const FRESHNESS_POLL_MS = 1000;
@@ -58,12 +55,15 @@ function useFreshestTime(asOf: number | null, codes: readonly SymbolCode[]): num
 
 function HeatmapSkeleton() {
   return (
-    <div className="hm-groups hm-skeleton" role="status" aria-label="보드를 불러오는 중">
+    <div className="hm-list-groups hm-skeleton" role="status" aria-label="보드를 불러오는 중">
       {[0, 1, 2, 3].map((i) => (
-        <div key={i} className="hm-skeleton-card" aria-hidden="true">
-          <span className="hm-skeleton-line" />
-          <span className="hm-skeleton-line" data-short="" />
-          <span className="hm-skeleton-map" />
+        <div key={i} className="hm-list-group hm-skeleton-group" aria-hidden="true">
+          <span className="hm-skeleton-head" />
+          <div className="hm-skeleton-rows">
+            {[0, 1, 2, 3].map((row) => (
+              <span key={row} className="hm-skeleton-row" />
+            ))}
+          </div>
         </div>
       ))}
     </div>
@@ -81,109 +81,12 @@ function SaveBadge({ state }: { state: SaveIndicatorState }) {
   );
 }
 
-function FirstUseEmpty({
-  onCreate,
-  onImport,
-}: {
-  onCreate(name: string): { ok: true; id: string } | { ok: false; problem: string };
-  onImport(listId: string): string[];
-}) {
-  const lists = useWatchlistStore((state) => state.lists);
-  const [mode, setMode] = useState<"idle" | "import" | "create">("idle");
-  const [name, setName] = useState("");
-  const [problem, setProblem] = useState<string | null>(null);
-  const [notices, setNotices] = useState<string[]>([]);
-  const nameInput = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (mode === "create") nameInput.current?.focus();
-  }, [mode]);
-
-  return (
-    <EmptyState title="테마가 없습니다">
-      <p className="hm-empty-hint">히트맵은 내가 고른 종목 묶음인 테마마다 목록과 지도를 보여 줍니다. 관심종목 그룹을 그대로 테마로 가져오거나, 빈 테마를 만들어 종목을 넣어 보세요.</p>
-      <div className="hm-empty-actions">
-        <button
-          type="button"
-          className="btn-primary"
-          aria-expanded={mode === "import"}
-          onClick={() => {
-            setMode((current) => (current === "import" ? "idle" : "import"));
-            setProblem(null);
-            setNotices([]);
-          }}
-        >
-          관심종목 그룹에서 가져오기
-        </button>
-        <button
-          type="button"
-          className="btn"
-          aria-expanded={mode === "create"}
-          onClick={() => {
-            setMode("create");
-            setProblem(null);
-            setNotices([]);
-            nameInput.current?.focus();
-          }}
-        >
-          테마 직접 만들기
-        </button>
-      </div>
-      {mode === "import" && (
-        <div className="hm-empty-panel" role="group" aria-label="관심종목 그룹에서 가져오기">
-          {lists.map((list) => (
-            <button key={list.id} type="button" className="btn btn-sm" onClick={() => setNotices(onImport(list.id))}>
-              {list.name} · 그룹 {list.groups.length}개
-            </button>
-          ))}
-        </div>
-      )}
-      {mode === "create" && (
-        <form
-          className="hm-empty-panel"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const result = onCreate(name);
-            if (result.ok) {
-              setName("");
-              setProblem(null);
-            } else {
-              setProblem(result.problem);
-            }
-          }}
-        >
-          <input
-            ref={nameInput}
-            className="ui-field hm-empty-input"
-            aria-label="새 테마 이름"
-            placeholder={`새 테마 이름 (${MAX_THEME_NAME_CHARS}자까지)`}
-            value={name}
-            autoComplete="off"
-            onChange={(event) => {
-              setName(event.target.value);
-              setProblem(null);
-            }}
-          />
-          <button type="submit" className="btn-primary btn-sm">테마 추가</button>
-        </form>
-      )}
-      {problem && <p className="hm-add-pop-error" role="alert">{problem}</p>}
-      {notices.length > 0 && (
-        <ul className="hm-add-pop-notices" role="status" aria-label="가져오기 결과">
-          {notices.map((notice) => <li key={notice}>{notice}</li>)}
-        </ul>
-      )}
-      <p className="hm-empty-hint">가져와도 관심종목은 그대로 남습니다.</p>
-    </EmptyState>
-  );
-}
-
 export function HeatmapPage() {
   const [params, setParams] = useSearchParams();
   const settings = useMemo(() => parseSettings(params), [params]);
   const change = useCallback((next: HeatmapSettings) => setParams((current) => withSettings(current, next), { replace: true }), [setParams]);
   const venue = useVenue();
-  const [listQuery, setListQuery] = useState("");
+  const [query, setQuery] = useState("");
   const board = useQuery(heatmapBoardQuery(venue, settings.order));
   const rawBoard = board.data;
 
@@ -210,6 +113,16 @@ export function HeatmapPage() {
 
   const settled = displayBoard !== undefined;
   const tradedKnown = useMemo(() => hasTradedValue(sections.flatMap((section) => boardRows(section.theme, nameOf))), [sections, nameOf]);
+  const needle = normalizeSearchQuery(query);
+  const searchMatchCount = useMemo(() => {
+    if (!needle) return null;
+    let total = 0;
+    for (const section of sections) {
+      total += filterThemeRows(section.title, boardRows(section.theme, nameOf), needle).length;
+    }
+    return total;
+  }, [sections, nameOf, needle]);
+
   const latest = useFreshestTime(displayBoard?.asOf ?? null, codes);
   const failed = board.isError;
   const lastText = latest === null ? "—" : formatKstClockSeconds(latest);
@@ -230,11 +143,11 @@ export function HeatmapPage() {
   ) : noThemes ? (
     <FirstUseEmpty onCreate={actions.create} onImport={actions.importFromWatchlist} />
   ) : settings.view === "list" ? (
-    <HeatmapList sections={sections} settings={settings} names={nameOf} themes={choices} query={listQuery} edit={actions} />
+    <HeatmapList sections={sections} settings={settings} names={nameOf} themes={choices} query={query} edit={actions} />
   ) : (
     <div className="hm-groups">
       {sections.map((section) => (
-        <HeatmapGroup key={section.key} section={section} settings={settings} names={nameOf} themes={choices} editable />
+        <HeatmapGroup key={section.key} section={section} settings={settings} names={nameOf} themes={choices} query={query} />
       ))}
     </div>
   );
@@ -257,8 +170,9 @@ export function HeatmapPage() {
           onChange={change}
           tradedKnown={!settled || tradedKnown}
           themeCount={sections.length}
-          listQuery={listQuery}
-          onListQueryChange={setListQuery}
+          query={query}
+          searchMatchCount={searchMatchCount}
+          onQueryChange={setQuery}
           onCreateTheme={actions.create}
           onImportWatchlist={actions.importFromWatchlist}
         />

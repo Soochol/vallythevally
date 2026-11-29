@@ -117,3 +117,25 @@ test("리스트 행을 누르면 고른 연동 색 차트에 종목이 열리고
   await expect(page).toHaveURL(/\/$/);
   await expect(cell(page, 2)).toHaveAttribute("aria-label", /^칸 2: 삼성물산/);
 });
+
+test("색 범위를 ±15로 바꾸면 리스트 테마 머리의 등락 강도 단계가 낮아지고 머리에 요약이 보인다", async ({ page, scenario }) => {
+  const rows: HeatmapTable = {
+    "005930": { rate: 2.0, traded: 300_000 },
+    "000660": { rate: 2.0, traded: 200_000 },
+    "028260": { rate: -2.0, traded: 250_000 },
+    "086520": { rate: -2.0, traded: 150_000 },
+  };
+  seedHeatmapThemes(scenario, rows);
+  await page.goto("/heatmap");
+  const chipsHead = listGroup(page, "반도체").locator(".hm-list-head");
+  await expect(chipsHead).toHaveAttribute("data-side", "up");
+  await expect(chipsHead).toHaveAttribute("data-level", "2");
+  await expect(chipsHead.locator(".hm-list-head-traded")).toHaveText("5,000억");
+  await expect(chipsHead.locator(".hm-list-head-meta .hm-breadth-bar")).toBeVisible();
+
+  await main(page).getByRole("tab", { name: "히트맵" }).click();
+  await main(page).getByRole("group", { name: "색 범위" }).getByRole("button", { name: "±15%" }).click();
+  await expect(page).toHaveURL(/[?&]range=15(&|$)/);
+  await main(page).getByRole("tab", { name: "리스트" }).click();
+  await expect(chipsHead).toHaveAttribute("data-level", "1");
+});

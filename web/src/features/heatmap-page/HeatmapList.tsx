@@ -10,9 +10,10 @@ import { quoteBook } from "../../stores/realtime";
 import { ChevronIcon, CloseIcon, GripIcon, PenIcon, PlusIcon } from "../icons";
 import { EmptyState } from "../overlay/State";
 import { useSendSymbol } from "../pages/sendSymbol";
-import { boardRows, sortRows, type SnapshotRow } from "./arrange";
-import { tradedText } from "./HeatmapGroup";
+import { boardRows, sortRows, tradedText, type SnapshotRow } from "./arrange";
+import { BreadthBar } from "./HeatmapGroup";
 import type { HeatmapSection } from "./HeatmapPage";
+import { filterThemeRows, normalizeSearchQuery } from "./search";
 import type { HeatmapSettings } from "./settings";
 import { rateIntensityLevel } from "./themeInlineEdit";
 import { TileMenu, type TileMenuState } from "./TileMenu";
@@ -340,6 +341,7 @@ function InlineSymbolAdd({
 interface GroupProps {
   section: HeatmapSection;
   rows: readonly SnapshotRow[];
+  range: HeatmapSettings["range"];
   names: ReadonlyMap<SymbolCode, string>;
   themes: readonly ThemeChoice[];
   dndEnabled: boolean;
@@ -363,6 +365,7 @@ interface GroupProps {
 const ListGroup = memo(function ListGroup({
   section,
   rows,
+  range,
   names,
   themes,
   dndEnabled,
@@ -421,10 +424,11 @@ const ListGroup = memo(function ListGroup({
   }, [edit, section.key]);
 
   const current = useMemo((): ThemeChoice => ({ id: section.key, name: section.title, symbols: section.symbols }), [section.key, section.title, section.symbols]);
-  const weighted = section.theme.summary?.weightedRate ?? null;
+  const summary = section.theme.summary;
+  const weighted = summary?.weightedRate ?? null;
   const weightedText = weighted === null ? "–" : formatPercent(weighted);
   const weightedSide = weighted === null ? "none" : rateSide(weighted);
-  const intensity = rateIntensityLevel(weighted);
+  const intensity = rateIntensityLevel(weighted, range);
 
   return (
     <section
@@ -536,52 +540,60 @@ const ListGroup = memo(function ListGroup({
           </span>
         )}
 
-        <div className="hm-list-head-actions">
-          {deleting ? (
-            <span className="hm-list-del-confirm">
-              <button type="button" className="hm-list-mini" data-danger="" aria-label={`${section.title} 지우기 확인`} onClick={() => onConfirmDelete(section.key)}>
-                지우기
-              </button>
-              <button type="button" className="hm-list-mini" aria-label={`${section.title} 지우기 취소`} onClick={onCancelDelete}>
-                취소
-              </button>
+        <div className="hm-list-head-slot">
+          {summary && !renaming && (
+            <span className="hm-list-head-meta">
+              <BreadthBar summary={summary} />
+              <span className="hm-list-head-traded">{tradedText(summary.tradedMillionWon)}</span>
             </span>
-          ) : (
-            <>
-              <button
-                type="button"
-                className="hm-list-head-icon"
-                data-active={adding ? "" : undefined}
-                aria-label={`${section.title} 종목 추가`}
-                title="종목 추가"
-                onClick={() => onToggleAdd(section.key)}
-              >
-                <PlusIcon size={12} />
-              </button>
-              <button
-                type="button"
-                className="hm-list-head-icon"
-                aria-label={`${section.title} 이름 바꾸기`}
-                title="테마 이름 수정"
-                onClick={() => onStartRename(section.key)}
-              >
-                <PenIcon size={11} />
-              </button>
-              <button
-                type="button"
-                className="hm-list-head-icon"
-                data-danger=""
-                aria-label={`${section.title} 지우기`}
-                title="테마 지우기"
-                onClick={() => {
-                  if (section.symbols.length === 0) onConfirmDelete(section.key);
-                  else onAskDelete(section.key);
-                }}
-              >
-                <CloseIcon size={11} />
-              </button>
-            </>
           )}
+          <div className="hm-list-head-actions">
+            {deleting ? (
+              <span className="hm-list-del-confirm">
+                <button type="button" className="hm-list-mini" data-danger="" aria-label={`${section.title} 지우기 확인`} onClick={() => onConfirmDelete(section.key)}>
+                  지우기
+                </button>
+                <button type="button" className="hm-list-mini" aria-label={`${section.title} 지우기 취소`} onClick={onCancelDelete}>
+                  취소
+                </button>
+              </span>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="hm-list-head-icon"
+                  data-active={adding ? "" : undefined}
+                  aria-label={`${section.title} 종목 추가`}
+                  title="종목 추가"
+                  onClick={() => onToggleAdd(section.key)}
+                >
+                  <PlusIcon size={12} />
+                </button>
+                <button
+                  type="button"
+                  className="hm-list-head-icon"
+                  aria-label={`${section.title} 이름 바꾸기`}
+                  title="테마 이름 수정"
+                  onClick={() => onStartRename(section.key)}
+                >
+                  <PenIcon size={11} />
+                </button>
+                <button
+                  type="button"
+                  className="hm-list-head-icon"
+                  data-danger=""
+                  aria-label={`${section.title} 지우기`}
+                  title="테마 지우기"
+                  onClick={() => {
+                    if (section.symbols.length === 0) onConfirmDelete(section.key);
+                    else onAskDelete(section.key);
+                  }}
+                >
+                  <CloseIcon size={11} />
+                </button>
+              </>
+            )}
+          </div>
         </div>
 
         <span className="hm-list-avg" data-side={weightedSide} aria-label={`거래대금 가중 평균 ${weightedText}`}>
@@ -710,13 +722,12 @@ export function HeatmapList({ sections, settings, names, themes, query, edit }: 
     edit.removeTheme(key);
   }, [edit]);
 
-  const needle = query.trim().toLowerCase();
+  const needle = normalizeSearchQuery(query);
   const visible = useMemo(() => sections.flatMap((section) => {
     const all = sortRows(boardRows(section.theme, names), settings.sort);
     if (!needle) return [{ section, rows: all }];
-    if (section.title.toLowerCase().includes(needle)) return [{ section, rows: all }];
-    const matched = all.filter((row) => row.name.toLowerCase().includes(needle) || row.code.toLowerCase().includes(needle));
-    return matched.length > 0 ? [{ section, rows: matched }] : [];
+    const matched = filterThemeRows(section.title, all, needle);
+    return matched.length > 0 || section.title.toLowerCase().includes(needle) ? [{ section, rows: matched }] : [];
   }), [sections, names, settings.sort, needle]);
 
   if (needle && visible.length === 0) {
@@ -730,6 +741,7 @@ export function HeatmapList({ sections, settings, names, themes, query, edit }: 
           key={section.key}
           section={section}
           rows={rows}
+          range={settings.range}
           names={names}
           themes={themes}
           dndEnabled={!needle}

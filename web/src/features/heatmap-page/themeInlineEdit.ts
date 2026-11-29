@@ -5,17 +5,18 @@ import type { HeatmapTheme } from "../../api/generated/HeatmapTheme";
 import type { HeatmapThemeOrder } from "../../api/generated/HeatmapThemeOrder";
 import type { HeatmapThemeSummary } from "../../api/generated/HeatmapThemeSummary";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import { type ColorRange, DEFAULT_COLOR_RANGE } from "../../lib/heat/colors";
 import { boardRows, sortRows } from "./arrange";
 import type { SortMode } from "./settings";
 
 export type RateIntensityLevel = 0 | 1 | 2 | 3;
 
-export function rateIntensityLevel(rate: number | null): RateIntensityLevel {
+export function rateIntensityLevel(rate: number | null, range: ColorRange = DEFAULT_COLOR_RANGE): RateIntensityLevel {
   if (rate === null) return 0;
   const magnitude = Math.abs(rate);
-  if (magnitude < 0.3) return 0;
-  if (magnitude < 1.5) return 1;
-  if (magnitude < 3.0) return 2;
+  if (magnitude < (range * 3) / 80) return 0;
+  if (magnitude < (range * 3) / 16) return 1;
+  if (magnitude < (range * 3) / 8) return 2;
   return 3;
 }
 
