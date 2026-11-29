@@ -16,7 +16,7 @@ export const DIRECTION_TEXT: Record<ChangeDirection, string> = { up: "text-up", 
 const RATE_BADGE: Record<ChangeDirection, string> = {
   up: "text-up font-[600]",
   down: "text-down font-[600]",
-  flat: "text-text-3 font-[500]",
+  flat: "text-text-2 font-[500]",
 };
 const RATE_MARK: Record<ChangeDirection, string> = { up: "▲", down: "▼", flat: "" };
 
