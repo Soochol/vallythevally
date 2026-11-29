@@ -1,5 +1,5 @@
 import { ownsChartKeyboard } from "../../features/overlay/topLayer";
-import type { Logical } from "lightweight-charts";
+import type { IPaneApi, Logical, Time } from "lightweight-charts";
 import { formatPrice } from "../../lib/format";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { DESKTOP_QUERY } from "../../lib/media";
@@ -48,7 +48,7 @@ export class DrawingSurface implements ChartExtension {
   private lastMirror = "";
   private editable = matchMedia(DESKTOP_QUERY).matches;
   private raf: number | null = null;
-  private paneLayers: (() => void)[] = [];
+  private paneLayers = new Map<IPaneApi<Time>, VLinePaneLayer>();
   private transient: (TransientShapes & { createdAt: number }) | null = null;
   private snapIndicator: SnapIndicator | null = null;
   private lastPointer: ScreenPoint | null = null;
@@ -99,6 +99,7 @@ export class DrawingSurface implements ChartExtension {
     this.cleanup.push(sync.subscribe(() => this.refresh()));
     this.cleanup.push(registerDrawingDepth(cellId, () => sync.history(cellId).past.length));
     this.cleanup.push(host.fineBars.subscribe(() => this.refresh()));
+    this.cleanup.push(host.onDrawingTargets(() => { this.attachPanes(); this.refresh(); }));
     this.cleanup.push(useDrawingSession.subscribe((s, old) => {
       if (this.isActive() && (s.tool !== old.tool || s.mode !== old.mode)) {
         if (this.autoExitingMeasure) {
@@ -117,17 +118,31 @@ export class DrawingSurface implements ChartExtension {
     this.cleanup.push(() => observer.disconnect());
   }
 
-  reattach() { this.host.series().attachPrimitive(this.layer); this.attachPanes(); this.refresh(); }
+  reattach() { this.host.series().attachPrimitive(this.layer); }
   private attachPanes() {
-    this.paneLayers.forEach((f) => f()); this.paneLayers = [];
-    for (const pane of this.host.chart.panes().slice(1)) {
-      const primitive = new VLinePaneLayer(() => this.layer.current().items.flatMap((item) => item.shapes.filter((shape): shape is Extract<Shape, { kind: "vline" }> => shape.kind === "vline")), () => pane.getHeight());
-      pane.attachPrimitive(primitive); this.paneLayers.push(() => pane.detachPrimitive(primitive));
+    const active = new Set(this.host.chart.panes().slice(1));
+    for (const [pane, primitive] of this.paneLayers) {
+      if (active.has(pane)) continue;
+      pane.detachPrimitive(primitive);
+      this.paneLayers.delete(pane);
     }
+    for (const pane of active) {
+      if (this.paneLayers.has(pane)) continue;
+      const primitive = new VLinePaneLayer(
+        () => this.layer.current().items.flatMap((item) => item.shapes.filter((shape): shape is Extract<Shape, { kind: "vline" }> => shape.kind === "vline")),
+        () => pane.getHeight(),
+      );
+      pane.attachPrimitive(primitive);
+      this.paneLayers.set(pane, primitive);
+    }
+  }
+  private detachPanes() {
+    for (const [pane, primitive] of this.paneLayers) pane.detachPrimitive(primitive);
+    this.paneLayers.clear();
   }
   dispose() {
     if (this.cell().editor !== null) keepDrawingEditor(this.cellId, false);
-    this.reset(); this.cleanup.forEach((f) => f()); this.paneLayers.forEach((f) => f()); this.host.fineBars.demand([]);
+    this.reset(); this.cleanup.forEach((f) => f()); this.detachPanes(); this.host.fineBars.demand([]);
     this.host.series().detachPrimitive(this.layer); this.mirror.remove();
     if (this.raf !== null) cancelAnimationFrame(this.raf);
     if (surfaces.get(this.cellId) === this) surfaces.delete(this.cellId);
