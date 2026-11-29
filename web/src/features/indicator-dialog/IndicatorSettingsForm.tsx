@@ -251,13 +251,14 @@ export function IndicatorSettingsForm({ draft, color, errors, onChange, lineSamp
         })()}
         {kind === "ichimoku" && (() => {
           const ichi = draft.ichimoku ?? DEFAULT_ICHIMOKU_STYLE;
-          const minimal = ichi.showCloud && !ichi.showConversion && !ichi.showBase && !ichi.showLagging;
+          const allShown = ichi.showCloud && ichi.showConversion && ichi.showBase && ichi.showSpanA && ichi.showSpanB && ichi.showLagging;
+          const minimal = ichi.showCloud && !ichi.showConversion && !ichi.showBase && ichi.showSpanA && ichi.showSpanB && !ichi.showLagging;
           return <>
           <Row label="보기 프리셋">
             <span role="group" aria-label="일목균형표 보기 모드" className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
-                aria-pressed={!minimal}
+                aria-pressed={allShown}
                 className="h-7 rounded-s border border-line bg-bg px-2.5 text-xs text-text-2 hover:text-text aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:font-semibold aria-pressed:text-accent-ink"
                 onClick={() => onChange({ ...draft, ichimoku: { ...ichi, showCloud: true, showConversion: true, showBase: true, showSpanA: true, showSpanB: true, showLagging: true } })}
               >

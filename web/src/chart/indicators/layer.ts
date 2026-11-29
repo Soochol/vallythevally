@@ -31,7 +31,7 @@ import { toChartTime } from "../time";
 import type { IndicatorPort, OpenPort } from "./client";
 import { applyToPoints, DrawQueue, pointAtTime } from "./drawQueue";
 import { FinancialIndicatorStore } from "./financialFamily";
-import { addIchimokuCloud, buildIchimokuCloudPoints, ichimokuLineOpacities, ichimokuPalette, type IchimokuCloudSeries } from "./ichimokuCloud";
+import { addIchimokuCloud, buildIchimokuCloudPoints, ichimokuLineOpacities, ichimokuLineWidth, ichimokuPalette, type IchimokuCloudSeries } from "./ichimokuCloud";
 import { computeAnchoredVwap, resolveQuickAnchor } from "./anchoredVwap";
 import { isAnchoredVwap, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isMicroFeed, isProPriceOverlay, isProgramFlow, isQuoteDepth, isQuoteTotals, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type TapeVelocitySpec, isBarLine, lineColor, placementsOf, specLines, specName, nameParts, type NameToken } from "./kinds";
 import { computeBarVolumeProfile } from "./volumeProfile";
@@ -936,7 +936,7 @@ export class IndicatorLayer {
         name: specName(config.spec),
         tokens: nameParts(config.spec).tokens,
         color: config.spec.kind === "ichimoku"
-          ? ichimokuPalette(tokens).conversion
+          ? ichimokuPalette(tokens, config.style.colors).conversion
           : primary < 0 ? tokens.text2 : indicatorColorValue(tokens, lineColor(config.spec, config.style.colors, primary)),
         values,
         state,
@@ -965,8 +965,8 @@ export class IndicatorLayer {
           const visibleIds: Partial<Record<LineId, boolean>> = {
             conversion: style.showConversion,
             base: style.showBase,
-            spanA: style.showSpanA || style.showCloud,
-            spanB: style.showSpanB || style.showCloud,
+            spanA: style.showSpanA,
+            spanB: style.showSpanB,
             lagging: style.showLagging,
           };
           for (const line of shown.lines) {
@@ -974,23 +974,25 @@ export class IndicatorLayer {
             this.syncLineLegend(line, config, totalTimes);
             slots.push(line.legendValues.values);
           }
-          const spanA = shown.lines.find((l) => l.id === "spanA")?.points ?? [];
-          const spanB = shown.lines.find((l) => l.id === "spanB")?.points ?? [];
-          const cloudTexts: string[] = [];
-          let ia = 0;
-          let ib = 0;
-          while (ia < spanA.length && ib < spanB.length) {
-            const a = spanA[ia]!;
-            const b = spanB[ib]!;
-            if (a.t < b.t) { ia++; continue; }
-            if (b.t < a.t) { ib++; continue; }
-            cloudTexts.push(this.ichimokuCloudStatusText(a.v, b.v));
-            ia++;
-            ib++;
-          }
-          if (cloudTexts.length > 0) {
-            if (cloudTexts.length < totalTimes) cloudTexts.push("—");
-            slots.push(cloudTexts);
+          if (style.showCloud) {
+            const spanA = shown.lines.find((l) => l.id === "spanA")?.points ?? [];
+            const spanB = shown.lines.find((l) => l.id === "spanB")?.points ?? [];
+            const cloudTexts: string[] = [];
+            let ia = 0;
+            let ib = 0;
+            while (ia < spanA.length && ib < spanB.length) {
+              const a = spanA[ia]!;
+              const b = spanB[ib]!;
+              if (a.t < b.t) { ia++; continue; }
+              if (b.t < a.t) { ib++; continue; }
+              cloudTexts.push(this.ichimokuCloudStatusText(a.v, b.v));
+              ia++;
+              ib++;
+            }
+            if (cloudTexts.length > 0) {
+              if (cloudTexts.length < totalTimes) cloudTexts.push("—");
+              slots.push(cloudTexts);
+            }
           }
         } else {
           for (const line of shown.lines) {
@@ -1335,7 +1337,7 @@ export class IndicatorLayer {
 
   private cloudOptions(config: IndicatorConfig) {
     const style = ichimokuStyleOf(config.style);
-    const palette = ichimokuPalette(this.host.tokens());
+    const palette = ichimokuPalette(this.host.tokens(), config.style.colors);
     return {
       visible: config.visible && style.showCloud,
       priceLineVisible: false,
@@ -1359,20 +1361,20 @@ export class IndicatorLayer {
   private ichimokuLineStyle(config: IndicatorConfig, id: LineId) {
     const style = ichimokuStyleOf(config.style);
     const tokens = this.host.tokens();
-    const palette = ichimokuPalette(tokens);
+    const palette = ichimokuPalette(tokens, config.style.colors);
     const opacities = ichimokuLineOpacities(tokens.chartBg);
     const baseWidth = config.style.width;
     switch (id) {
       case "conversion":
-        return { visible: config.visible && style.showConversion, color: palette.conversion, lineWidth: Math.max(1.6, baseWidth), lineStyle: "solid" as const, opacity: opacities.conversion };
+        return { visible: config.visible && style.showConversion, color: palette.conversion, lineWidth: ichimokuLineWidth(baseWidth, id), lineStyle: "solid" as const, opacity: opacities.conversion };
       case "base":
-        return { visible: config.visible && style.showBase, color: palette.base, lineWidth: Math.max(2, baseWidth), lineStyle: "solid" as const, opacity: opacities.base };
+        return { visible: config.visible && style.showBase, color: palette.base, lineWidth: ichimokuLineWidth(baseWidth, id), lineStyle: "solid" as const, opacity: opacities.base };
       case "spanA":
-        return { visible: config.visible && style.showSpanA, color: palette.spanA, lineWidth: 1, lineStyle: "solid" as const, opacity: opacities.spanA };
+        return { visible: config.visible && style.showSpanA, color: palette.spanA, lineWidth: ichimokuLineWidth(baseWidth, id), lineStyle: "solid" as const, opacity: opacities.spanA };
       case "spanB":
-        return { visible: config.visible && style.showSpanB, color: palette.spanB, lineWidth: 1, lineStyle: "solid" as const, opacity: opacities.spanB };
+        return { visible: config.visible && style.showSpanB, color: palette.spanB, lineWidth: ichimokuLineWidth(baseWidth, id), lineStyle: "solid" as const, opacity: opacities.spanB };
       case "lagging":
-        return { visible: config.visible && style.showLagging, color: palette.lagging, lineWidth: 1.2, lineStyle: "dashed" as const, opacity: opacities.lagging };
+        return { visible: config.visible && style.showLagging, color: palette.lagging, lineWidth: ichimokuLineWidth(baseWidth, id), lineStyle: "dashed" as const, opacity: opacities.lagging };
       default:
         return null;
     }
@@ -1387,13 +1389,13 @@ export class IndicatorLayer {
 
   private ichimokuLegendValues(config: IndicatorConfig, s: Shown, time: UnixSeconds, tokens: ThemeTokens): LegendValue[] {
     const style = ichimokuStyleOf(config.style);
-    const palette = ichimokuPalette(tokens);
+    const palette = ichimokuPalette(tokens, config.style.colors);
     const out: LegendValue[] = [];
     const labels: Partial<Record<LineId, { shown: boolean; color: string }>> = {
       conversion: { shown: style.showConversion, color: palette.conversion },
       base: { shown: style.showBase, color: palette.base },
-      spanA: { shown: style.showSpanA || style.showCloud, color: palette.spanA },
-      spanB: { shown: style.showSpanB || style.showCloud, color: palette.spanB },
+      spanA: { shown: style.showSpanA, color: palette.spanA },
+      spanB: { shown: style.showSpanB, color: palette.spanB },
       lagging: { shown: style.showLagging, color: palette.lagging },
     };
     let spanAVal: number | undefined;
@@ -1406,7 +1408,7 @@ export class IndicatorLayer {
       if (!info || !info.shown) continue;
       out.push({ text: this.legendText(config, pt), color: info.color });
     }
-    if (spanAVal !== undefined && spanBVal !== undefined) {
+    if (style.showCloud && spanAVal !== undefined && spanBVal !== undefined) {
       const bull = spanAVal >= spanBVal;
       out.push({ text: this.ichimokuCloudStatusText(spanAVal, spanBVal), color: bull ? palette.spanA : palette.spanB });
     }
