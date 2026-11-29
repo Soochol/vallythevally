@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { Venue } from "../../api/generated/Venue";
+import { useSymbolInfo } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { isIndexCode } from "../../lib/symbol";
 import { useStableCallback } from "../../lib/useStableCallback";
@@ -12,6 +12,7 @@ import { useOrderSettings, useUiStore } from "../../stores/ui";
 import { useCallAuctionSession } from "../../stores/callAuctionSession";
 import { exitActiveReplay } from "../../stores/tickReplay";
 import { useViSession } from "../../stores/viSession";
+import { useBookReplayOrderLock } from "../book-replay/useBookReplay";
 import { basePrice, buildLadderRows, defaultLadderPrices, type LadderPrices, type LadderRow } from "../market-window/ladder";
 import { infoSlot, replayTradeSlot, tradeSlot } from "../market-window/LadderSlots";
 import { useLinkedSymbol } from "../market-window/MarketWindowGate";
@@ -36,12 +37,12 @@ import { OrderTotalCell } from "./OrderTotals";
 import { fullRangePrices } from "./priceRange";
 import { QuantityRow } from "./QuantityRow";
 import { REPLAY_LOCKED_TEXT, statusOfReplayLocked } from "./statusText";
-import { useAccountBalance } from "./useAccountBalance";
+import { type AccountBalanceState, useAccountBalance } from "./useAccountBalance";
 import { useOrderAccount } from "./useOrderAccount";
 import { useOrderCommands } from "./useOrderCommands";
 import { type OrderAccess, useOrderAccess, useOrderData } from "./useOrderData";
 import { type OrderDrag, useOrderDrag } from "./useOrderDrag";
-import { useOrderWrites } from "./useOrderWrites";
+import { type OrderWrites, useOrderWrites } from "./useOrderWrites";
 import { ExpectedHeaderBar } from "./ExpectedHeaderBar";
 import { ViOrderOverlay } from "./ViOrderOverlay";
 
@@ -100,6 +101,7 @@ function OrderBody({
   choice,
   access,
   balance,
+  writes,
   accountPanel,
   onAccountPanelChange,
 }: {
@@ -108,7 +110,8 @@ function OrderBody({
   infoPager: InfoPager;
   choice: OrderAccountChoice;
   access: OrderAccess;
-  balance: TradingBalance | null;
+  balance: AccountBalanceState;
+  writes: OrderWrites;
   accountPanel: AccountPanelKind | null;
   onAccountPanelChange: (next: AccountPanelKind | null) => void;
 }) {
@@ -138,10 +141,6 @@ function OrderBody({
   const explorerOn = !replayViewingPast && exploring && fullPrices !== null;
 
   const data = useOrderData(accountRef, code, access.open, referencePrice, balance);
-  const writes = useOrderWrites(choice.current, code, orderVenue, id, {
-    blocked: replayLocked,
-    onBlocked: () => statusOfReplayLocked(exitActiveReplay),
-  });
   const fellBack = choice.fellBack;
   useEffect(() => {
     if (!fellBack) return;
@@ -289,7 +288,7 @@ function OrderBody({
         onInput={changeInput}
         onBuyRatio={setBuyRatio}
       />
-      <div className="bk-ladder od-ladder-wrap" data-stale={replay.kind === "live" && !feed.connected ? "" : undefined} data-exploring={explorerOn ? "" : undefined} data-state={shownLadder ? undefined : ""}>
+      <div className="bk-ladder od-ladder-wrap" data-stale={replay.kind === "live" && !feed.connected ? "" : undefined} data-orders-stale={data.problem?.ordersStale ? "" : undefined} data-exploring={explorerOn ? "" : undefined} data-state={shownLadder ? undefined : ""}>
         {replayLocked && (replay.kind === "none" || !shownLadder) && <OrderReplayBanner onUnlock={exitActiveReplay} />}
         {replay.kind === "none" ? (
           <EmptyState title={replay.reason} />
@@ -314,7 +313,7 @@ function OrderBody({
         actions={totalsActions}
         drag={drag}
       />
-      <OrderStatusBar status={writes.status} queued={writes.queued} blocked={data.blocked} feed={feedStatus} replay={market.replayEnabled ? replay : null} onUndo={commands.cancelOne} onReconcile={writes.reconcile} onDismiss={writes.dismiss} />
+      <OrderStatusBar status={writes.status} queued={writes.queued} blocked={data.blocked} dataProblem={data.problem} feed={feedStatus} replay={market.replayEnabled ? replay : null} onUndo={commands.cancelOne} onReconcile={writes.reconcile} onDismiss={writes.dismiss} />
       <DragGhost drag={drag} />
       {commands.confirm && <HighValueConfirm request={commands.confirm} onClose={commands.clearConfirm} />}
     </div>
@@ -322,9 +321,25 @@ function OrderBody({
 }
 
 function OrderStockWindow({ id, code, infoPager }: { id: WindowId; code: SymbolCode; infoPager: InfoPager }) {
+  const mock = useMockEnvironment();
+  const settings = useOrderSettings();
+  const orderVenue: Venue = mock ? "krx" : settings.venue;
   const choice = useOrderAccount();
   const access = useOrderAccess(choice);
   const balance = useAccountBalance(choice.current?.ref ?? null, access.open);
+  const symbolName = useSymbolInfo(code).data?.name ?? null;
+  const replayLocked = useBookReplayOrderLock(code, id);
+  const writes = useOrderWrites(
+    choice.current,
+    code,
+    orderVenue,
+    id,
+    {
+      blocked: replayLocked,
+      onBlocked: () => statusOfReplayLocked(exitActiveReplay),
+    },
+    symbolName,
+  );
   const [accountPanel, setAccountPanel] = useState<AccountPanelKind | null>(null);
   return (
     <OrderBody
@@ -335,6 +350,7 @@ function OrderStockWindow({ id, code, infoPager }: { id: WindowId; code: SymbolC
       choice={choice}
       access={access}
       balance={balance}
+      writes={writes}
       accountPanel={accountPanel}
       onAccountPanelChange={setAccountPanel}
     />

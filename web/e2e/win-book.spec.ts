@@ -1396,3 +1396,31 @@ test.describe("10호가 창 높이 축소", () => {
     expect(fit.asks).toBe(fit.bids);
   });
 });
+
+test("다른 페이지로 이동하면 10호가 book·trades 구독을 해제하고 돌아오면 다시 구독한다", async ({ page, scenario }) => {
+  await open(page, scenario, 70000);
+  const bookSub = await subOf(scenario, "book");
+  const tradeSub = await subOf(scenario, "trades");
+
+  await page.getByRole("navigation").getByRole("link", { name: "히트맵" }).click();
+  await pollSaved(() =>
+    scenario.live.messages.some((m) => m.type === "unsubscribe" && m.sub === bookSub)
+    && scenario.live.messages.some((m) => m.type === "unsubscribe" && m.sub === tradeSub),
+  ).toBe(true);
+
+  const beforeReturn = scenario.live.messages.filter((m) => m.type === "subscribe_feed" && m.kind === "book").length;
+  await page.getByRole("navigation").getByRole("link", { name: "작업 영역" }).click();
+  await pollSaved(() => scenario.live.messages.filter((m) => m.type === "subscribe_feed" && m.kind === "book").length).toBeGreaterThan(beforeReturn);
+});
+
+test("호가 스냅샷 응답을 기다리는 동안 빈 상태 대신 Skeleton(role=status)을 보인다", async ({ page, scenario }) => {
+  bookWindow(scenario, CODE);
+  replyBook(scenario, 70000, 1000);
+  const pending = scenario.hold((url) => url.pathname === `/api/symbols/${CODE}/order-book`);
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await windowTabs(page).getByRole("tab", { name: /^10호가/ }).click();
+  await expect(book(page).getByRole("status", { name: "호가 불러오는 중" })).toBeVisible();
+  pending.reply({ body: { symbol: CODE, asks: [{ price: 70100, quantity: 100 }], bids: [{ price: 70000, quantity: 100 }], totalAskQuantity: 100, totalBidQuantity: 100, afterHoursAskQuantity: null, afterHoursBidQuantity: null, bookTime: null, expected: null } });
+  await expect(page.getByTestId("price-ladder")).toBeVisible();
+});

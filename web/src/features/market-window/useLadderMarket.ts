@@ -14,6 +14,7 @@ import type { ReplayView } from "../book-replay/replay";
 import { useBookReplay, useBookReplayEnabled, useBookReplayOrderLock } from "../book-replay/useBookReplay";
 import type { LastTrade, TradeRow } from "../trades/tape";
 import { useTradeTape } from "../trades/useTradeTape";
+import { useWindowVisible } from "../workspace/windowVisibility";
 import { useFeedDownSince } from "./feedStatus";
 import { type ResolvedLadderMarket, resolveLadderMarket } from "./ladderMarket";
 import { type InfoKey, type InfoLine, type InfoPage, quoteInfoItems, toggleInfoKey } from "./quoteInfo";
@@ -61,11 +62,12 @@ export interface LadderMarket extends ResolvedLadderMarket {
 }
 
 export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGap: boolean, windowId?: WindowId): LadderMarket {
+  const windowVisible = useWindowVisible();
   const venue = useShownVenue(code);
   const replayEnabled = useBookReplayEnabled(code, windowId);
   const replayOrderLock = useBookReplayOrderLock(code, windowId);
   const replay = useBookReplay(code, windowId);
-  const liveEnabled = replay.kind === "live";
+  const liveEnabled = windowVisible && replay.kind === "live";
   const { state: tapeState, dispatch: tapeDispatch } = useTradeTape(marketSocket, code, venue, HISTORY_PAGES, liveEnabled);
   const shownVenue = tapeState.historyVenue ?? venue;
   const tradeList = useMemo(() => tradeRows(tapeState, shownVenue), [tapeState, shownVenue]);
@@ -79,13 +81,15 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
   const feed = useBookFeed(code, venue, trades.lastTrade, liveEnabled);
   const fundamentals = useFundamentals(code).data;
   const symbolInfo = useSymbolInfo(code).data;
-  const summary = useQuery(daySummaryQuery(code, venue)).data ?? null;
+  const summary = useQuery({ ...daySummaryQuery(code, venue), enabled: windowVisible }).data ?? null;
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
+    if (!windowVisible) return;
+    setNowMs(Date.now());
     const timer = setInterval(() => setNowMs(Date.now()), CLOCK_MS);
     return () => clearInterval(timer);
-  }, []);
+  }, [windowVisible]);
 
   const serverTimeOrigin = useServerClock((s) => s.serverTimeOrigin);
   const nowSeconds = Math.floor(nowMs / 1000);

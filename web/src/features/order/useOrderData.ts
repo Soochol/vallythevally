@@ -11,6 +11,7 @@ import { observeOrderExecutions } from "./orderSound";
 import { type PendingWrite, pendingWrites } from "./pendingWrites";
 import { fetchCommands, fetchExecutions, fetchOpenOrders, fetchOrderable } from "./orderApi";
 import { holdingOf } from "./holdingSummary";
+import type { AccountBalanceState } from "./useAccountBalance";
 import { ORDER_QUERY_KEY } from "./useOrderWrites";
 
 const POLL_MS = 5000;
@@ -31,12 +32,20 @@ export function useOrderAccess(choice: OrderAccountChoice): OrderAccess {
   return { open: true, reason: null };
 }
 
+export interface OrderDataProblem {
+  readonly label: string;
+  readonly staleSince: number | null;
+  readonly ordersStale: boolean;
+  readonly retry: () => void;
+}
+
 export interface OrderBoardData {
   readonly groups: ReadonlyMap<string, PriceGroup>;
   readonly blocked: boolean;
   readonly capacity: Capacity;
   readonly orderable: TradingOrderable | null;
   readonly buyableProblem: string | null;
+  readonly problem: OrderDataProblem | null;
   readonly openOrders: readonly TradingOpenOrder[];
   readonly openOrdersListedAt: number;
   readonly balance: TradingBalance | null;
@@ -51,7 +60,13 @@ function sellableQuantityOf(balance: TradingBalance | null, code: string): numbe
 
 const NONE: readonly never[] = [];
 
-export function useOrderData(account: string | null, code: string, open: boolean, referencePrice: number | null, balance: TradingBalance | null): OrderBoardData {
+export function useOrderData(
+  account: string | null,
+  code: string,
+  open: boolean,
+  referencePrice: number | null,
+  balanceState: AccountBalanceState,
+): OrderBoardData {
   const client = useQueryClient();
   const scope = account ?? NO_ACCOUNT;
   const openOrders = useQuery({ queryKey: [...ORDER_QUERY_KEY, scope, "open"], queryFn: ({ signal }) => fetchOpenOrders(account, signal), enabled: open, refetchInterval: POLL_MS, staleTime: 0, retry: false });
@@ -70,12 +85,32 @@ export function useOrderData(account: string | null, code: string, open: boolean
   });
   const orderableEnabled = open && referencePrice !== null;
   const buyable = useQuery({ queryKey: [...ORDERABLE_QUERY_KEY, scope, code, "buy"], queryFn: ({ signal }) => fetchOrderable(account, code, "buy", referencePrice!, signal), enabled: orderableEnabled, refetchInterval: POLL_MS * 3, staleTime: POLL_MS, retry: false });
+  const balance = balanceState.data;
   const orders = openOrders.data?.orders;
   const writes = useSyncExternalStore(pendingWrites.subscribe, pendingWrites.snapshot);
   const fetchedAt = openOrders.dataUpdatedAt;
   useEffect(() => { if (orders) pendingWrites.observe(code, { orders, at: fetchedAt }); }, [orders, fetchedAt, code]);
   const groups = useMemo(() => groupWithPending(orders ?? NONE, writes, code), [orders, writes, code]);
   const capacity = useMemo(() => ({ sellableQuantity: sellableQuantityOf(balance, code), buying: buyingPowerOf(buyable.data ?? null) }), [balance, buyable.data, code]);
+
+  const problem: OrderDataProblem | null = (() => {
+    const failed: { readonly label: string; readonly updatedAt: number; readonly refetch: () => void }[] = [];
+    if (openOrders.isError) failed.push({ label: "미체결 조회 실패", updatedAt: openOrders.dataUpdatedAt, refetch: () => { void openOrders.refetch(); } });
+    if (commands.isError) failed.push({ label: "주문 상태 조회 실패", updatedAt: commands.dataUpdatedAt, refetch: () => { void commands.refetch(); } });
+    if (balanceState.isError) failed.push({ label: "잔고 조회 실패", updatedAt: balanceState.updatedAt, refetch: balanceState.refetch });
+    if (executions.isError) failed.push({ label: "체결 내역 조회 실패", updatedAt: executions.dataUpdatedAt, refetch: () => { void executions.refetch(); } });
+    if (failed.length === 0) return null;
+    const timestamps = failed.map((item) => item.updatedAt).filter((ts) => ts > 0);
+    return {
+      label: failed[0]!.label,
+      staleSince: timestamps.length > 0 ? Math.min(...timestamps) : null,
+      ordersStale: openOrders.isError || commands.isError,
+      retry: () => {
+        for (const item of failed) item.refetch();
+      },
+    };
+  })();
+
   return {
     groups,
     blocked: commands.data?.blocked ?? false,
@@ -86,6 +121,7 @@ export function useOrderData(account: string | null, code: string, open: boolean
     orderable: buyable.data ?? null,
     capacity,
     buyableProblem: buyable.error?.message ?? null,
+    problem,
     pending: writes,
   };
 }

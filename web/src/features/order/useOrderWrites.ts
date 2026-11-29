@@ -34,6 +34,8 @@ export function statusOfBatch(result: OrderCommands, broker: Broker): OrderStatu
 
 interface Plan<T> {
   readonly action: string;
+  readonly symbolCode: string;
+  readonly symbolName: string | null;
   readonly mark: Extract<PendingDraft, { readonly key: string }>;
   readonly starting: OrderStatus;
   readonly coalesce: boolean;
@@ -41,6 +43,12 @@ interface Plan<T> {
   describe(result: T): OrderStatus;
   settled(result: T): readonly PendingDraft[];
   onResult?(result: T): void;
+}
+
+interface StatusEntry {
+  readonly status: OrderStatus;
+  readonly symbolCode: string | null;
+  readonly symbolName: string | null;
 }
 
 const acceptedOrderNo = (command: OrderCommand): string | null => command.state === "accepted" ? command.orderNo : null;
@@ -80,27 +88,33 @@ export function useOrderWrites(
   venue: Venue,
   windowId: string,
   guard?: OrderWriteGuard,
+  symbolName: string | null = null,
 ): OrderWrites {
   const queryClient = useQueryClient();
-  const [status, setStatus] = useState<OrderStatus | null>(null);
+  const [statusEntry, setStatusEntry] = useState<StatusEntry | null>(null);
   const [queued, setQueued] = useState(0);
   const guardRef = useRef(guard);
   guardRef.current = guard;
+  const rawStatus = statusEntry?.status ?? null;
   useEffect(() => {
-    if (status?.tone !== "ok" && status?.fades !== true) return;
-    const timer = setTimeout(() => setStatus(null), OK_STATUS_MS);
+    if (rawStatus?.tone !== "ok" && rawStatus?.fades !== true) return;
+    const timer = setTimeout(() => setStatusEntry(null), OK_STATUS_MS);
     return () => clearTimeout(timer);
-  }, [status]);
+  }, [rawStatus]);
   const tail = useRef<Promise<void>>(Promise.resolve());
   const accountRef = account?.ref ?? null;
   const broker = account?.broker ?? "kiwoom";
   const accountText = accountNumberText(broker, account?.tail ?? null);
   const writeScope = `${account?.state ?? ""}|${accountRef ?? ""}`;
-  useEffect(() => () => pendingWrites.clear(code), [code, writeScope]);
+  useEffect(() => () => pendingWrites.clear(), [writeScope]);
+
+  const setForPlan = useCallback((plan: Pick<Plan<unknown>, "symbolCode" | "symbolName">, next: OrderStatus) => {
+    setStatusEntry({ status: next, symbolCode: plan.symbolCode, symbolName: plan.symbolName });
+  }, []);
 
   const enqueue: <T>(plan: Plan<T>) => void = useCallback(<T,>(plan: Plan<T>) => {
     if (guardRef.current?.blocked) {
-      setStatus(guardRef.current.onBlocked());
+      setStatusEntry({ status: guardRef.current.onBlocked(), symbolCode: null, symbolName: null });
       return;
     }
     const ledgerKey = actionInAccount(plan.action, accountRef);
@@ -115,19 +129,19 @@ export function useOrderWrites(
         if (coalesced) orderLedger.settle(ledgerKey, "answered");
         else orderLedger.settleEach(windowId, ledgerKey, commandId, "answered");
         setQueued((n) => n - 1);
-        setStatus(guardRef.current.onBlocked());
+        setStatusEntry({ status: guardRef.current.onBlocked(), symbolCode: null, symbolName: null });
         return;
       }
       let settlement: Settlement = "answered";
-      setStatus(plan.starting);
+      setForPlan(plan, plan.starting);
       try {
         const result = await plan.call(commandId);
         plan.onResult?.(result);
         pendingWrites.resolve(plan.mark.key, plan.settled(result));
-        setStatus(plan.describe(result));
+        setForPlan(plan, plan.describe(result));
       } catch (error) {
         if (isUnanswered(error)) settlement = "unanswered";
-        setStatus(statusOfFailure(error, () => enqueue(plan), accountText));
+        setForPlan(plan, statusOfFailure(error, () => enqueue(plan), accountText));
       } finally {
         pendingWrites.resolve(plan.mark.key, []);
         if (coalesced) orderLedger.settle(ledgerKey, settlement);
@@ -137,13 +151,15 @@ export function useOrderWrites(
         void queryClient.invalidateQueries({ queryKey: EXECUTION_FORENSICS_QUERY_KEY });
       }
     });
-  }, [queryClient, accountRef, accountText, windowId]);
+  }, [queryClient, accountRef, accountText, windowId, setForPlan]);
 
   const place = useCallback((r: PlaceRequest) => {
     primeOrderSound();
     const action = placeAction(code, r.side, r.price, r.quantity, venue);
     enqueue<OrderCommand>({
       action,
+      symbolCode: code,
+      symbolName,
       coalesce: false,
       mark: { kind: "sending", key: `${action}|${++placeSequence}`, code, side: r.side, price: r.price, quantity: r.quantity, listedWhenIn: r.listedWhenIn },
       starting: statusOfSending(r.side, r.quantity, r.price),
@@ -157,13 +173,15 @@ export function useOrderWrites(
         if (command.state === "accepted") playOrderSound(r.side === "buy" ? "buy-accepted" : "sell-accepted");
       },
     });
-  }, [code, venue, enqueue, accountRef, broker]);
+  }, [code, symbolName, venue, enqueue, accountRef, broker]);
 
   const modifyAll = useCallback((targets: readonly TradingOpenOrder[], price: number) => {
     for (const order of targets) {
       const action = modifyAction(order.orderNo, price);
       enqueue<OrderCommand>({
         action,
+        symbolCode: code,
+        symbolName,
         coalesce: true,
         mark: { kind: "modifying", key: action, code, orderNo: order.orderNo },
         starting: statusOfModifying(order.price, price),
@@ -176,12 +194,14 @@ export function useOrderWrites(
         },
       });
     }
-  }, [code, enqueue, accountRef, broker]);
+  }, [code, symbolName, enqueue, accountRef, broker]);
 
   const cancelOne = useCallback((orderNo: string) => {
     const action = cancelAction(orderNo);
     enqueue<OrderCommand>({
       action,
+      symbolCode: code,
+      symbolName,
       coalesce: true,
       mark: { kind: "canceling", key: action, code, orderNo },
       starting: statusOfCanceling(),
@@ -189,12 +209,14 @@ export function useOrderWrites(
       describe: (command) => statusOfCommand(command, broker),
       settled: (command) => command.state === "accepted" ? [{ kind: "gone", code, orderNo }] : [],
     });
-  }, [code, enqueue, accountRef, broker]);
+  }, [code, symbolName, enqueue, accountRef, broker]);
 
   const cancelAtPrice = useCallback((side: OrderSide, price: number) => {
     const action = cancelBatchAction(code, side, price);
     enqueue<OrderCommands>({
       action,
+      symbolCode: code,
+      symbolName,
       coalesce: true,
       mark: { kind: "canceling-price", key: action, code, side, price },
       starting: statusOfCanceling({ side, price }),
@@ -202,19 +224,29 @@ export function useOrderWrites(
       describe: (result) => statusOfBatch(result, broker),
       settled: (result) => result.commands.flatMap((command) => command.state === "accepted" && command.targetOrderNo !== null ? [{ kind: "gone", code, orderNo: command.targetOrderNo } satisfies PendingDraft] : []),
     });
-  }, [code, enqueue, accountRef, broker]);
+  }, [code, symbolName, enqueue, accountRef, broker]);
 
   const reconcile = useCallback(() => {
     reconcileOrders(accountRef).then(
-      (result) => setStatus({ tone: "ok", text: `조회로 확인했습니다 · 미체결 ${result.openOrders.length}건, 정리 ${result.cleared}건` }),
-      (error: unknown) => setStatus(statusOfFailure(error)),
+      (result) => setStatusEntry({ status: { tone: "ok", text: `조회로 확인했습니다 · 미체결 ${result.openOrders.length}건, 정리 ${result.cleared}건` }, symbolCode: null, symbolName: null }),
+      (error: unknown) => setStatusEntry({ status: statusOfFailure(error), symbolCode: null, symbolName: null }),
     ).finally(() => {
       void queryClient.invalidateQueries({ queryKey: ORDER_QUERY_KEY });
       void queryClient.invalidateQueries({ queryKey: EXECUTION_FORENSICS_QUERY_KEY });
     });
   }, [queryClient, accountRef]);
 
-  const dismiss = useCallback(() => setStatus(null), []);
+  const say = useCallback((next: OrderStatus) => {
+    setStatusEntry({ status: next, symbolCode: null, symbolName: null });
+  }, []);
 
-  return { status, queued, place, modifyAll, cancelOne, cancelAtPrice, reconcile, say: setStatus, dismiss };
+  const dismiss = useCallback(() => setStatusEntry(null), []);
+
+  const status: OrderStatus | null = statusEntry === null
+    ? null
+    : statusEntry.symbolCode !== null && statusEntry.symbolCode !== code
+      ? { ...statusEntry.status, text: `${statusEntry.symbolName ?? statusEntry.symbolCode} · ${statusEntry.status.text}` }
+      : statusEntry.status;
+
+  return { status, queued, place, modifyAll, cancelOne, cancelAtPrice, reconcile, say, dismiss };
 }

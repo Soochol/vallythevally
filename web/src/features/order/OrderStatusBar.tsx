@@ -1,11 +1,14 @@
 import type { ReplayView } from "../book-replay/replay";
+import { formatClock } from "../market-window/format";
 import { FeedStatusLine, hasFeedStatusAlert, type LadderFeedStatus, MarketStatusLine, MarketStatusSlot, ReplayStatusLine } from "../market-window/MarketStatusBar";
 import type { OrderStatus, StatusTone } from "./statusText";
+import type { OrderDataProblem } from "./useOrderData";
 
 interface Props {
   readonly status: OrderStatus | null;
   readonly queued: number;
   readonly blocked: boolean;
+  readonly dataProblem?: OrderDataProblem | null;
   readonly feed?: LadderFeedStatus | null;
   readonly replay?: ReplayView | null;
   readonly onUndo: (orderNo: string) => void;
@@ -15,12 +18,15 @@ interface Props {
 
 const BLOCKED_TEXT = "결과를 확인하지 못한 주문이 있습니다";
 
-export function OrderStatusBar({ status, queued, blocked, feed = null, replay = null, onUndo, onReconcile, onDismiss }: Props) {
+export function OrderStatusBar({ status, queued, blocked, dataProblem = null, feed = null, replay = null, onUndo, onReconcile, onDismiss }: Props) {
   const unknown = blocked || status?.unknown === true;
   const shown = status !== null || queued > 0 || unknown;
   const tone: StatusTone = unknown ? "warn" : status?.tone ?? "info";
   const text = status?.text ?? (unknown ? BLOCKED_TEXT : null);
   const feedAlert = hasFeedStatusAlert(feed, replay?.kind ?? "live");
+  const problemText = dataProblem === null
+    ? null
+    : `${dataProblem.label}${dataProblem.staleSince !== null ? ` · ${formatClock(Math.floor(dataProblem.staleSince / 1000))} 기준` : ""}`;
   return (
     <MarketStatusSlot testId="order-status-slot">
       {shown ? (
@@ -32,6 +38,10 @@ export function OrderStatusBar({ status, queued, blocked, feed = null, replay = 
           {status?.undoOrderNo && <button type="button" className="mw-status-button" onClick={() => onUndo(status.undoOrderNo!)}>되돌리기</button>}
           {unknown && <button type="button" className="mw-status-button" onClick={onReconcile}>조회로 확인</button>}
           {status?.tone === "error" && !unknown && <button type="button" className="mw-status-button" onClick={onDismiss}>닫기</button>}
+        </MarketStatusLine>
+      ) : dataProblem !== null ? (
+        <MarketStatusLine testId="order-status" tone="warn" text={problemText}>
+          <button type="button" className="mw-status-button" onClick={dataProblem.retry}>다시 시도</button>
         </MarketStatusLine>
       ) : feedAlert && feed !== null ? (
         <FeedStatusLine feed={feed} />

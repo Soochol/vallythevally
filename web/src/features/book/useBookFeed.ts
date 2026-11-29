@@ -75,7 +75,7 @@ export function useBookFeed(code: SymbolCode, venue: Venue, lastTrade: LastTrade
     gcTime: 0,
     retry: false,
   });
-  const summary = useQuery(daySummaryQuery(code, venue));
+  const summary = useQuery({ ...daySummaryQuery(code, venue), enabled });
   const open = summary.data?.open ?? null;
   const high = summary.data?.high ?? null;
   const low = summary.data?.low ?? null;

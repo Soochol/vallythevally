@@ -43,6 +43,16 @@ test("정보란 칸 클릭·Enter·Space 뒤집기, 종목 탭 왕복 유지 및
 
   fireEvent.click(screen.getByRole("tab", { name: "종목" }));
   await waitFor(() => expect(infoSlotEl("상한가")).toBeTruthy());
+  const stockTab = screen.getByRole("tab", { name: "종목" });
+  const panel = screen.getByRole("tabpanel");
+  expect(panel.getAttribute("aria-labelledby")).toBe(stockTab.id);
+  expect(stockTab.getAttribute("aria-controls")).toBe(panel.id);
+
+  fireEvent.click(stockTab);
+  expect(infoSlotEl("상한가")).toBeTruthy();
+  expect(stockTab.getAttribute("aria-selected")).toBe("true");
+  expect(document.activeElement).toBe(stockTab);
+
   fireEvent.click(screen.getByRole("tab", { name: "시세" }));
   expect(infoSlotEl("시가 등락")?.textContent).toContain("−0.14%");
 

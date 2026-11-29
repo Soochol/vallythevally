@@ -40,6 +40,18 @@ function swallowNextClick(): void {
   setTimeout(() => window.removeEventListener("click", swallow, true), 0);
 }
 
+function swallowReleaseClick(): void {
+  const onUp = () => {
+    window.removeEventListener("pointerdown", cancel, true);
+    swallowNextClick();
+  };
+  const cancel = () => {
+    window.removeEventListener("pointerup", onUp);
+  };
+  window.addEventListener("pointerup", onUp, { once: true });
+  window.addEventListener("pointerdown", cancel, { capture: true, once: true });
+}
+
 export function useOrderDrag(ladder: RefObject<HTMLElement | null>, onDrop: (source: DragSource, outcome: DragOutcome) => void): OrderDrag {
   const views = useMemo(() => createValueStore<DragView | null>(null), []);
   const stop = useRef<(() => void) | null>(null);
@@ -52,6 +64,7 @@ export function useOrderDrag(ladder: RefObject<HTMLElement | null>, onDrop: (sou
     if (event.button !== 0 || !ladder.current) return;
     stop.current?.();
     const area = ladder.current;
+    const pointerId = event.pointerId;
     const start = { x: event.clientX, y: event.clientY };
     let moved = false;
     let finished = false;
@@ -63,18 +76,33 @@ export function useOrderDrag(ladder: RefObject<HTMLElement | null>, onDrop: (sou
       stop.current = null;
       views.set(null);
       if (!moved) return;
-      if (escaped) window.addEventListener("pointerup", swallowNextClick, { once: true });
-      else swallowNextClick();
-      drop.current(source, judgeDrag({ source, target, escaped }));
+      if (escaped) {
+        swallowReleaseClick();
+        return;
+      }
+      swallowNextClick();
+      drop.current(source, judgeDrag({ source, target, escaped: false }));
     };
     const onMove = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return;
       if (!moved && Math.hypot(e.clientX - start.x, e.clientY - start.y) < MOVE_THRESHOLD_PX) return;
       if (!moved) onMoved?.();
       moved = true;
       target = targetAt(area, origin, e.clientX, e.clientY);
       views.set({ source, x: e.clientX, y: e.clientY, target });
     };
-    const onUp = () => finish(false);
+    const onUp = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return;
+      finish(false);
+    };
+    const onCancel = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return;
+      finish(true);
+    };
+    const onBlur = () => finish(true);
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") finish(true);
+    };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       e.preventDefault();
@@ -83,10 +111,16 @@ export function useOrderDrag(ladder: RefObject<HTMLElement | null>, onDrop: (sou
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("blur", onBlur);
+    document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("keydown", onKey, true);
     stop.current = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("keydown", onKey, true);
     };
     aborting.current = () => finish(true);
