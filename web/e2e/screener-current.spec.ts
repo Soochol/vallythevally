@@ -236,8 +236,8 @@ test("폭 280px에서 추가 열이 있어도 가로 스크롤이 생기지 않�
 
   await panel(page).evaluate((aside) => {
     const target = aside as HTMLElement;
-    target.style.flex = "none";
     target.style.width = "280px";
+    target.style.maxWidth = "280px";
   });
 
   await expect.poll(async () => results(page).locator("[data-screener-scroll]").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);

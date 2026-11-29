@@ -55,7 +55,7 @@ test("제한된 관심종목은 실시간 아님을 표시하고 제한 해제 �
   scenario.live.emit({ type: "watch_limited", symbols: [] });
   await expect(button).toHaveAccessibleName("삼성전자 50,000 −1.96%");
   await expect(row(page, "005930")).not.toContainText("실시간 아님");
-  expect(requests).toHaveLength(1);
+  expect(requests.filter((url) => url.includes("005930"))).toHaveLength(1);
 });
 
 

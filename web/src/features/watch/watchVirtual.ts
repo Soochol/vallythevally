@@ -2,6 +2,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { rowKey, type WatchSection } from "../../lib/watchlist";
 
 export const WATCH_OVERSCAN_ROWS = 8;
+export const WATCH_VIRTUAL_THRESHOLD = 60;
 export const WATCH_DEFAULT_ROW_HEIGHT = 34;
 export const WATCH_PHONE_ROW_HEIGHT = 56;
 export const WATCH_GROUP_HEAD_HEIGHT = 28;
@@ -49,14 +50,21 @@ export function planWatchVirtual(
   const leased: SymbolCode[] = [];
   const seen = new Set<SymbolCode>();
 
+  let totalVisibleRows = 0;
+  for (const section of sections) {
+    if (grouped && section.group !== null && hidden.has(section.group.id)) continue;
+    totalVisibleRows += section.symbols.length;
+  }
+  const virtualize = totalVisibleRows > WATCH_VIRTUAL_THRESHOLD;
+
   let cursor = 0;
   let renderedSections = 0;
 
   for (const section of sections) {
     const count = section.symbols.length;
     if (!grouped) {
-      const start = Math.max(0, Math.min(count, Math.floor(viewTop / rowH)));
-      const end = Math.max(start, Math.min(count, Math.ceil(viewBottom / rowH)));
+      const start = virtualize ? Math.max(0, Math.min(count, Math.floor(viewTop / rowH))) : 0;
+      const end = virtualize ? Math.max(start, Math.min(count, Math.ceil(viewBottom / rowH))) : count;
       slices.push({
         start,
         end,
@@ -94,8 +102,8 @@ export function planWatchVirtual(
     const bodyHeight = count * rowH;
     const localTop = viewTop - bodyTop;
     const localBottom = viewBottom - bodyTop;
-    const start = Math.max(0, Math.min(count, Math.floor(localTop / rowH)));
-    const end = Math.max(start, Math.min(count, Math.ceil(localBottom / rowH)));
+    const start = virtualize ? Math.max(0, Math.min(count, Math.floor(localTop / rowH))) : 0;
+    const end = virtualize ? Math.max(start, Math.min(count, Math.ceil(localBottom / rowH))) : count;
     slices.push({
       start,
       end,

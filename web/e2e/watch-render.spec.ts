@@ -226,15 +226,15 @@ test("줄이 넘쳐 스크롤이 생긴 목록에서 열 머리 칸과 첫 줄 �
 
   await panel(page).evaluate((aside) => {
     const target = aside as HTMLElement;
-    target.style.flex = "none";
     target.style.width = "300px";
+    target.style.maxWidth = "300px";
   });
 
   const alignment = await panel(page).evaluate((aside) => {
     const head = aside.querySelector<HTMLElement>('[aria-hidden="true"].grid')!;
     const firstButton = aside.querySelector<HTMLElement>("li[data-row] [data-main]")!;
     const headCells = Array.from(head.children).map((el) => Math.round(el.getBoundingClientRect().right));
-    const rowCells = Array.from(firstButton.children).map((el) => Math.round(el.getBoundingClientRect().right));
+    const rowCells = Array.from(firstButton.querySelectorAll<HTMLElement>(":scope > :not(.sr-only)")).map((el) => Math.round(el.getBoundingClientRect().right));
     return { headCells, rowCells, overflows: firstButton.scrollWidth > firstButton.clientWidth };
   });
   expect(alignment.overflows).toBe(false);

@@ -615,6 +615,10 @@ test("아래로 스크롤한 뒤 ↑로 위 줄을 고르면 고른 줄의 위�
   });
   screener.showStatus(readyStatus());
   const many = Array.from({ length: 30 }, (_, i) => [`1103${String(i).padStart(2, "0")}`, `가상종목${i}`, "11-06"] as const);
+  scenario.on((url) => url.pathname.startsWith("/api/symbols/1103"), (request) => {
+    const code = new URL(request.url()).pathname.split("/").pop()!;
+    return { body: { code, name: `가상종목${code.slice(4)}`, kind: "common", market: "kospi", nxtEnabled: false } };
+  });
   screener.showResult(resultRows(many));
 
   await page.goto("/");
