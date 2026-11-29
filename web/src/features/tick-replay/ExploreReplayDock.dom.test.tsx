@@ -33,7 +33,7 @@ beforeEach(() => {
 resetDomAfterEach();
 
 describe("ExploreReplayDock", () => {
-  test("초미니멀 탐색 바는 세그먼트·시간·스냅샷 배지 없이 드래그 핸들, Space 틱 재생 버튼, 종목명, 종료 × 버튼만 표시한다", () => {
+  test("공용 .ui-mode-bar 탐색 바는 드래그 핸들, Space 틱 재생 버튼, 구분선, 종목명, Esc 키캡, 종료 × 버튼을 표시한다", () => {
     renderDock({ canStartTick: true });
 
     const dock = screen.getByTestId("explore-replay-dock");
@@ -41,11 +41,16 @@ describe("ExploreReplayDock", () => {
     const startBtn = screen.getByTestId("explore-replay-start-tick");
     const symbol = screen.getByTestId("explore-replay-symbol");
     const exitBtn = screen.getByTestId("explore-replay-exit");
+    const kbds = [...dock.querySelectorAll("kbd.ui-mode-bar-kbd")];
+    const seps = dock.querySelectorAll(".ui-mode-bar-sep");
 
+    expect(dock.classList.contains("ui-mode-bar")).toBe(true);
     expect(startBtn.querySelector("kbd")?.textContent).toBe("Space");
     expect(startBtn.textContent?.trim()).toBe("Space 여기서 틱 재생");
     expect(startBtn.textContent ?? "").not.toMatch(/\d{2}:\d{2}/);
     expect(symbol.textContent).toBe("삼성전자");
+    expect(kbds.map((el) => el.textContent)).toEqual(["Space", "Esc"]);
+    expect(seps).toHaveLength(2);
     expect(exitBtn.getAttribute("aria-label")).toBe("실시간 복귀");
 
     expect(screen.queryByTestId("replay-mode-switch")).toBeNull();
@@ -56,7 +61,8 @@ describe("ExploreReplayDock", () => {
 
     expect(dragHandle.compareDocumentPosition(startBtn) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
     expect(startBtn.compareDocumentPosition(symbol) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
-    expect(symbol.compareDocumentPosition(exitBtn) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(symbol.compareDocumentPosition(kbds[1]!) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(kbds[1]!.compareDocumentPosition(exitBtn) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
   });
 
   test("종목이 아직 가리켜지지 않으면 시작 버튼이 비활성화되고 차트 가리키기 안내를 표시한다", () => {

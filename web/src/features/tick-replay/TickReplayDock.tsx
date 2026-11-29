@@ -218,12 +218,13 @@ function DraggableReplayDock({
   return (
     <section
       ref={dockRef}
-      className="trd-dock"
+      className={mode === "explore" ? "trd-dock ui-mode-bar" : "trd-dock"}
       role="region"
       aria-label={ariaLabel}
       data-testid={testId}
       data-replay-dock=""
       data-mode={mode}
+      data-draggable={mode === "explore" ? "true" : undefined}
       data-playing={playing === undefined ? undefined : playing ? "true" : "false"}
       data-dragging={dragging ? "true" : "false"}
       style={posStyle}
@@ -260,49 +261,52 @@ export function ExploreReplayDock({
       pos={pos}
       onPosChange={onPosChange}
     >
-      <div className="trd-row">
+      <button
+        type="button"
+        className="ui-mode-bar-grip"
+        data-drag-handle=""
+        data-testid="explore-replay-drag-handle"
+        aria-label="리모콘 옮기기"
+        title="끌어서 리모콘 옮기기"
+      >
+        <GripIcon size={14} />
+      </button>
+
+      <button
+        type="button"
+        className="ui-mode-bar-cta"
+        data-testid="explore-replay-start-tick"
+        disabled={!canStartTick}
+        title={canStartTick ? "가리킨 봉 시각부터 틱 재생 (Space)" : startDisabledReason}
+        onClick={onStartTick}
+      >
+        <PlayIcon size={9} />
+        <kbd className="ui-mode-bar-kbd">Space</kbd>{" "}
+        <span>여기서 틱 재생</span>
+      </button>
+
+      <span className="ui-mode-bar-sep" aria-hidden="true" />
+
+      <div className="ui-mode-bar-status">
+        {symbolName !== null ? (
+          <>
+            <span className="ui-mode-bar-title" data-testid="explore-replay-symbol">{symbolName}</span>
+            {!canStartTick && statusNote && (
+              <span className="ui-mode-bar-note" data-testid="explore-replay-status">{statusNote}</span>
+            )}
+          </>
+        ) : (
+          <span className="ui-mode-bar-note" data-testid="explore-replay-guide">차트 가리키기</span>
+        )}
+      </div>
+
+      <span className="ui-mode-bar-sep" aria-hidden="true" />
+
+      <span className="ui-mode-bar-exit-wrap">
+        <kbd className="ui-mode-bar-kbd" aria-hidden="true">Esc</kbd>
         <button
           type="button"
-          className="trd-grip"
-          data-drag-handle=""
-          data-testid="explore-replay-drag-handle"
-          aria-label="리모콘 옮기기"
-          title="끌어서 리모콘 옮기기"
-        >
-          <GripIcon size={14} />
-        </button>
-
-        <button
-          type="button"
-          className="trd-btn trd-play trd-start-tick"
-          data-testid="explore-replay-start-tick"
-          disabled={!canStartTick}
-          title={canStartTick ? "가리킨 봉 시각부터 틱 재생 (Space)" : startDisabledReason}
-          onClick={onStartTick}
-        >
-          <PlayIcon size={9} />
-          <kbd className="trd-space-kbd">Space</kbd>{" "}
-          <span>여기서 틱 재생</span>
-        </button>
-
-        <span className="trd-sep" aria-hidden="true" />
-
-        <div className="trd-meta">
-          {symbolName !== null ? (
-            <>
-              <span className="trd-symbol" data-testid="explore-replay-symbol">{symbolName}</span>
-              {!canStartTick && statusNote && (
-                <span className="trd-disabled-note" data-testid="explore-replay-status">{statusNote}</span>
-              )}
-            </>
-          ) : (
-            <span className="trd-disabled-note" data-testid="explore-replay-guide">차트 가리키기</span>
-          )}
-        </div>
-
-        <button
-          type="button"
-          className="trd-close-icon"
+          className="ui-mode-bar-close"
           data-testid="explore-replay-exit"
           aria-label="실시간 복귀"
           title="실시간 복귀 (Esc)"
@@ -310,7 +314,7 @@ export function ExploreReplayDock({
         >
           <CloseIcon size={13} />
         </button>
-      </div>
+      </span>
     </DraggableReplayDock>
   );
 }

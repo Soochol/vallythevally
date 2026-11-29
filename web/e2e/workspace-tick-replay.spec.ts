@@ -1188,7 +1188,13 @@ test("통합 복기 탐색 중 차트 힌트 없이 하단 툴바의 Space 여�
   await expect(startBtn.locator("kbd")).toHaveText("Space");
   await expect(startBtn).toHaveText("Space 여기서 틱 재생");
   expect((await startBtn.textContent()) ?? "").not.toMatch(/\d{2}:\d{2}/);
+  await expect.poll(() => exploreDock(page).evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(32);
   await expect.poll(() => startBtn.evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(22);
+  await expect.poll(() => exploreDock(page).getByTestId("explore-replay-exit").evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return `${Math.round(r.width)}x${Math.round(r.height)}`;
+  })).toBe("22x22");
+  await expect(exploreDock(page).locator("kbd")).toHaveText(["Space", "Esc"]);
   await expect.poll(() => startBtn.evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
 
   await hoverBar(page, at(MIDNIGHT, 9, 2));
@@ -1202,12 +1208,12 @@ test("통합 복기 탐색 중 차트 힌트 없이 하단 툴바의 Space 여�
   await expect(exploreDock(page).getByTestId("explore-replay-time")).toHaveCount(0);
   await expect(exploreDock(page).getByTestId("explore-replay-status")).toHaveCount(0);
   await expect(exploreDock(page)).not.toContainText("1분 스냅샷");
-  await expect.poll(() => startBtn.evaluate((el) => getComputedStyle(el).animationName)).toBe("trd-space-breathe");
+  await expect.poll(() => startBtn.evaluate((el) => getComputedStyle(el).animationName)).toBe("ui-mode-bar-halo");
 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect.poll(() => startBtn.evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await expect.poll(() => startBtn.evaluate((el) => getComputedStyle(el).animationName)).toBe("trd-space-breathe");
+  await expect.poll(() => startBtn.evaluate((el) => getComputedStyle(el).animationName)).toBe("ui-mode-bar-halo");
 
   await page.keyboard.press("Space");
   await expect(dock(page)).toBeVisible();
@@ -1224,7 +1230,7 @@ test("통합 복기 탐색 중 차트 힌트 없이 하단 툴바의 Space 여�
   await expect(exploreDock(page)).toBeVisible();
   await expect(spaceHint).toHaveCount(0);
   await expect(startBtn).toBeEnabled();
-  await expect.poll(() => startBtn.evaluate((el) => getComputedStyle(el).animationName)).toBe("trd-space-breathe");
+  await expect.poll(() => startBtn.evaluate((el) => getComputedStyle(el).animationName)).toBe("ui-mode-bar-halo");
   await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "true");
   await expect(replayToggle(page)).toHaveAttribute("data-replay-mode", "explore");
   await expect(bookWin(page)).toHaveAttribute("data-replay", "past");

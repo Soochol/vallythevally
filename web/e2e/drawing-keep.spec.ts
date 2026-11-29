@@ -131,6 +131,12 @@ test("연속 그리기 중 배치하면 플로팅 스타일 막대가 시야를 
   await page.keyboard.press("H");
   const hud = page.getByRole("status", { name: "연속 그리기 상태", exact: true });
   await expect(hud).toContainText("연속 그리기 · 수평선");
+  await expect(hud.locator("kbd")).toHaveText("Esc");
+  await expect.poll(() => hud.evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(32);
+  await expect.poll(() => hud.getByTestId("keep-drawing-exit").evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return `${Math.round(r.width)}x${Math.round(r.height)}`;
+  })).toBe("22x22");
   const p1 = await chartPoint(page, 0.35, 0.4);
   const p2 = await chartPoint(page, 0.55, 0.6);
   await page.mouse.click(p1.x, p1.y);
@@ -204,4 +210,43 @@ test("보이기 손잡이를 키보드로 누르면 막대가 나타나고 초�
   await page.keyboard.press("Enter");
   await expect(dock(page).getByRole("button", { name: "추세선", exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.activeElement?.closest("section")?.getAttribute("aria-label") ?? document.activeElement?.tagName)).toMatch(/^칸 1/);
+});
+
+test("연속 그리기 상태 바는 드래그 핸들로 차트 위에서 옮길 수 있고 도구를 바꿔도 위치를 유지하며 경계 안에 머문다", async ({ page, scenario }) => {
+  preset(scenario, { keepDrawing: true });
+  await open(page);
+  await cell(page).focus();
+  await page.keyboard.press("T");
+  const hud = page.getByRole("status", { name: "연속 그리기 상태", exact: true });
+  await expect(hud).toBeVisible();
+  await expect.poll(() => hud.evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(32);
+
+  const cellBox = (await cell(page).boundingBox())!;
+  const before = (await hud.boundingBox())!;
+  const grip = (await hud.getByTestId("keep-drawing-drag-handle").boundingBox())!;
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2 + 120, grip.y + grip.height / 2 + 90, { steps: 4 });
+  await page.mouse.up();
+
+  const moved = (await hud.boundingBox())!;
+  expect(moved.x).toBeGreaterThan(before.x + 60);
+  expect(moved.y).toBeGreaterThan(before.y + 50);
+
+  await cell(page).focus();
+  await page.keyboard.press("H");
+  await expect(hud).toContainText("연속 그리기 · 수평선");
+  const afterSwitch = (await hud.boundingBox())!;
+  expect(Math.abs(afterSwitch.x - moved.x)).toBeLessThanOrEqual(2);
+  expect(Math.abs(afterSwitch.y - moved.y)).toBeLessThanOrEqual(2);
+
+  const gripAgain = (await hud.getByTestId("keep-drawing-drag-handle").boundingBox())!;
+  await page.mouse.move(gripAgain.x + gripAgain.width / 2, gripAgain.y + gripAgain.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(cellBox.x + cellBox.width + 400, cellBox.y + cellBox.height + 400, { steps: 4 });
+  await page.mouse.up();
+
+  const clamped = (await hud.boundingBox())!;
+  expect(clamped.x + clamped.width).toBeLessThanOrEqual(cellBox.x + cellBox.width - 7);
+  expect(clamped.y + clamped.height).toBeLessThanOrEqual(cellBox.y + cellBox.height - 7);
 });
