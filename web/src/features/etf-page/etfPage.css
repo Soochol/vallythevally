@@ -502,3 +502,46 @@
   .etf-flow-bar-row { grid-template-columns: var(--size-20) minmax(0, 1fr) var(--size-72); }
   .etf-flow-bar-track { display: none; }
 }
+
+.etf-holdings-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border-top: var(--size-1) solid var(--line); }
+.etf-holdings-empty { padding: var(--size-16); color: var(--text-2); font-size: var(--fs-s); text-align: center; }
+.etf-holding-row { display: flex; align-items: center; gap: var(--size-8); min-height: var(--size-60); padding: var(--size-6) var(--size-4); border-bottom: var(--size-1) solid var(--line); cursor: pointer; }
+.etf-holding-row[data-highlighted="true"] { background: var(--hover); box-shadow: inset var(--size-2) 0 0 var(--accent); }
+.etf-holding-main { display: flex; flex: 1; flex-direction: column; gap: var(--size-2); min-width: 0; }
+.etf-holding-line1 { display: flex; align-items: center; gap: var(--size-6); min-width: 0; }
+.etf-holding-line1 .etf-row-name { flex: 1; min-width: 0; min-height: var(--touch-min); display: inline-flex; align-items: center; margin-right: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-m); font-weight: 600; }
+.etf-holding-weight { flex: none; font-size: var(--fs-m); font-weight: 600; color: var(--text); }
+.etf-holding-line2 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-8); font-size: var(--fs-xs); }
+.etf-holding-reverse { flex: none; min-height: var(--touch-min); min-width: var(--touch-min); padding: 0 var(--size-10); }
+
+@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
+  .etf-layout:has(.etf-dock) { padding-bottom: calc(var(--size-120) + var(--size-48)); }
+  .etf-search, .etf-select, .etf-inline-search { height: var(--touch-min); min-height: var(--touch-min); }
+  .etf-item { min-height: var(--size-60); }
+  .etf-fund { min-height: var(--size-60); padding: var(--size-8) var(--size-10); }
+  .etf-fund-name { font-size: var(--fs-m); font-weight: 600; }
+  .etf-compare, .etf-item .etf-compare { width: var(--touch-min); height: var(--touch-min); min-width: var(--touch-min); min-height: var(--touch-min); }
+  .etf-rail-reset { display: inline-flex; align-items: center; min-height: var(--touch-min); }
+  .etf-back { min-height: var(--touch-min); min-width: var(--touch-min); padding: 0 var(--size-12); }
+  .etf-scope-bar { border-bottom: 0; padding: var(--size-4) 0; }
+  .etf-scope-group { gap: var(--size-6); padding-right: var(--size-6); }
+  .etf-scope-group + .etf-scope-group { padding-left: var(--size-6); }
+  .etf-scope-tab { height: var(--touch-min); min-height: var(--touch-min); min-width: var(--touch-min); padding: 0 var(--size-12); margin-bottom: 0; border: var(--size-1) solid var(--line); border-radius: var(--r-pill); background: var(--surface); font-size: var(--fs-s); }
+  .etf-scope-tab[aria-selected="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+  .etf-layout .ui-tabs { overflow-x: auto; scrollbar-width: none; gap: var(--size-6); padding-inline: 0; border-bottom: 0; }
+  .etf-layout .ui-tabs button { min-height: var(--touch-min); min-width: var(--touch-min); padding: 0 var(--size-12); border: var(--size-1) solid var(--line); border-radius: var(--r-pill); background: var(--surface); }
+  .etf-layout .ui-tabs [aria-selected="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+  .etf-dock { position: fixed; right: var(--safe-right); bottom: calc(var(--phone-tabs-h) + var(--safe-bottom)); left: var(--safe-left); z-index: var(--z-chrome); border-radius: var(--r-l) var(--r-l) 0 0; }
+  .etf-basket-chip { height: auto; min-height: var(--touch-min); padding-right: 0; }
+  .etf-basket-chip button { width: var(--touch-min); height: var(--touch-min); min-width: var(--touch-min); min-height: var(--touch-min); }
+  .etf-layout .btn-sm, .etf-dock-actions .btn, .etf-overlap-link, .etf-entity-actions .btn, .etf-row-actions .btn, .etf-show-all, .etf-table-tools .ui-chip { height: auto; min-height: var(--touch-min); min-width: var(--touch-min); padding: 0 var(--size-12); }
+  .etf-inline-search-wrap { width: 100%; }
+  .etf-sort-btn { min-height: var(--touch-min); min-width: var(--touch-min); }
+  .etf-help { position: relative; }
+  .etf-help::after { content: ""; position: absolute; inset: 50% auto auto 50%; width: var(--touch-min); height: var(--touch-min); transform: translate(-50%, -50%); }
+  .etf-matrix-cell { min-height: var(--touch-min); }
+}
+
+@media (orientation: landscape) and (height < 30rem) and (pointer: coarse) {
+  .etf-dock { right: var(--safe-right); bottom: var(--safe-bottom); left: calc(var(--size-54) + var(--size-2) + var(--safe-left)); }
+}
