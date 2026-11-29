@@ -124,19 +124,29 @@ struct Settled {
     state: OrderCommandState,
     reason: Option<OrderRejectReason>,
     order_no: Option<String>,
+    market_closed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlacedOrder {
+    pub command: api::OrderCommand,
+    pub market_closed: bool,
 }
 
 fn settle(result: Result<Page<OrderAck>, KiwoomError>, transmitted: bool, orders_on: bool) -> Settled {
-    let rejected = |reason| Settled { state: OrderCommandState::Rejected, reason: Some(reason), order_no: None };
-    let unknown = || Settled { state: OrderCommandState::Unknown, reason: None, order_no: None };
+    let rejected = |reason, market_closed| Settled { state: OrderCommandState::Rejected, reason: Some(reason), order_no: None, market_closed };
+    let unknown = || Settled { state: OrderCommandState::Unknown, reason: None, order_no: None, market_closed: false };
     match result {
         Ok(page) => match OrderNumber::parse(&page.body.ord_no) {
-            Some(number) => Settled { state: OrderCommandState::Accepted, reason: None, order_no: Some(number.as_str().to_owned()) },
+            Some(number) => Settled { state: OrderCommandState::Accepted, reason: None, order_no: Some(number.as_str().to_owned()), market_closed: false },
             None => unknown(),
         },
-        Err(KiwoomError::NotConnected) if !transmitted && !orders_on => rejected(OrderRejectReason::OrdersOff),
-        Err(e) if !transmitted => rejected(kiwoom_reason(&e)),
-        Err(e) if e.failure().is_some_and(kiwoom_said_no) => rejected(OrderRejectReason::KiwoomRejected),
+        Err(KiwoomError::NotConnected) if !transmitted && !orders_on => rejected(OrderRejectReason::OrdersOff, false),
+        Err(e) if !transmitted => rejected(kiwoom_reason(&e), false),
+        Err(e) if e.failure().is_some_and(kiwoom_said_no) => {
+            let market_closed = e.failure().is_some_and(super::service::is_kiwoom_market_closed);
+            rejected(OrderRejectReason::KiwoomRejected, market_closed)
+        }
         Err(_) => unknown(),
     }
 }
@@ -183,6 +193,10 @@ impl Trading {
     }
 
     pub async fn place(self: &Arc<Self>, input: api::OrderPlaceInput) -> Result<api::OrderCommand, TradingError> {
+        self.place_with_detail(input).await.map(|placed| placed.command)
+    }
+
+    pub async fn place_with_detail(self: &Arc<Self>, input: api::OrderPlaceInput) -> Result<PlacedOrder, TradingError> {
         if !valid_command_id(&input.command_id) {
             return Err(TradingError::BadRequest("command_id는 영문자·숫자·`-`·`_` 8~64자여야 합니다"));
         }
@@ -203,7 +217,7 @@ impl Trading {
         };
         let prepared = Prepared { command_id: input.command_id, account_ref, kind, order_type: Some(input.order_type), code: Some(code.as_str().to_owned()), venue: Some(venue), quantity: Some(quantity.get()), price: pricing.limit_price(), target_order_no: None };
         let work = Work::Place { code, side: input.side, quantity, pricing, venue, confirmed: input.confirm_high_value };
-        self.run_one(prepared, work).await
+        self.run_one_detail(prepared, work).await
     }
 
     pub async fn modify(self: &Arc<Self>, input: api::OrderModifyInput) -> Result<api::OrderCommand, TradingError> {
@@ -307,15 +321,19 @@ impl Trading {
     }
 
     async fn run_one(self: &Arc<Self>, prepared: Prepared, work: Work) -> Result<api::OrderCommand, TradingError> {
+        self.run_one_detail(prepared, work).await.map(|placed| placed.command)
+    }
+
+    async fn run_one_detail(self: &Arc<Self>, prepared: Prepared, work: Work) -> Result<PlacedOrder, TradingError> {
         let this = self.clone();
         tokio::spawn(async move { this.run_one_detached(prepared, work).await }).await.map_err(|_| TradingError::Journal("명령 작업이 끝나지 못했습니다".to_owned()))?
     }
 
-    async fn run_one_detached(self: &Arc<Self>, prepared: Prepared, work: Work) -> Result<api::OrderCommand, TradingError> {
+    async fn run_one_detached(self: &Arc<Self>, prepared: Prepared, work: Work) -> Result<PlacedOrder, TradingError> {
         self.ready().await?;
         let command = match self.journal.begin(&prepared, self.clock.now().unix()).await? {
             Begun::Created(command) => command,
-            Begun::Existing(command) => return Ok(command),
+            Begun::Existing(command) => return Ok(PlacedOrder { command, market_closed: false }),
             Begun::DifferentRequest => return Err(TradingError::BadRequest("같은 command_id가 다른 내용으로 왔습니다")),
         };
         let turn = self.turn_of(&command.account_ref);
@@ -325,13 +343,14 @@ impl Trading {
         done
     }
 
-    async fn execute(&self, command_id: &str, account_ref: &str, work: Work) -> Result<api::OrderCommand, TradingError> {
+    async fn execute(&self, command_id: &str, account_ref: &str, work: Work) -> Result<PlacedOrder, TradingError> {
         let now = || self.clock.now().unix();
         let outbound = match self.vet(command_id, account_ref, &work).await {
             Ok(outbound) => outbound,
             Err(Stop::Refuse(reason)) => {
                 self.journal.reject(command_id, reason, now()).await?;
-                return self.journal.get(command_id).await?.ok_or(TradingError::CommandNotFound);
+                let command = self.journal.get(command_id).await?.ok_or(TradingError::CommandNotFound)?;
+                return Ok(PlacedOrder { command, market_closed: false });
             }
             Err(Stop::Broken(why)) => return Err(TradingError::Journal(why)),
         };
@@ -343,12 +362,12 @@ impl Trading {
                     Ok(desk) => {
                         let (result, transmitted) = self.kis_send_once(&desk, &outbound).await;
                         let settled = settle_kis(result, transmitted, orders_on());
-                        Settled { state: settled.state, reason: settled.reason, order_no: settled.order_no }
+                        Settled { state: settled.state, reason: settled.reason, order_no: settled.order_no, market_closed: false }
                     }
-                    Err(TradingError::AccountChanged) => Settled { state: OrderCommandState::Rejected, reason: Some(OrderRejectReason::AccountChanged), order_no: None },
+                    Err(TradingError::AccountChanged) => Settled { state: OrderCommandState::Rejected, reason: Some(OrderRejectReason::AccountChanged), order_no: None, market_closed: false },
                     Err(_) => {
                         let settled = settle_kis(Err(crate::kis::rest::KisError::NotAdmitted), false, orders_on());
-                        Settled { state: settled.state, reason: settled.reason, order_no: settled.order_no }
+                        Settled { state: settled.state, reason: settled.reason, order_no: settled.order_no, market_closed: false }
                     }
                 }
             }
@@ -365,7 +384,8 @@ impl Trading {
             let _ = self.journal.finish_sending(command_id, OrderCommandState::Unknown, None, None, now()).await;
             return Err(e.into());
         }
-        self.journal.get(command_id).await?.ok_or(TradingError::CommandNotFound)
+        let command = self.journal.get(command_id).await?.ok_or(TradingError::CommandNotFound)?;
+        Ok(PlacedOrder { command, market_closed: settled.market_closed })
     }
 
     async fn send_once(&self, outbound: Outbound) -> (Result<Page<OrderAck>, KiwoomError>, Transmitted) {

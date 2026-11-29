@@ -483,6 +483,13 @@ impl AccumulateStore {
         row.as_ref().map(run_from_row).transpose()
     }
 
+    pub async fn delete_run(&self, id: i64) -> Result<bool, StoreError> {
+        let mut tx = self.db.begin_write().await?;
+        let changed = sqlx::query("DELETE FROM accumulate_runs WHERE id = ?").bind(id).execute(&mut *tx).await?.rows_affected();
+        tx.commit().await?;
+        Ok(changed > 0)
+    }
+
     pub async fn update_run_outcome(&self, id: i64, update: RunOutcomeUpdate<'_>) -> Result<Option<AccumulateRun>, StoreError> {
         let mut tx = self.db.begin_write().await?;
         let changed = sqlx::query(
@@ -529,6 +536,16 @@ impl AccumulateStore {
             .fetch_all(self.db.read())
             .await?;
         rows.iter().map(run_from_row).collect()
+    }
+
+    pub async fn pending_days_before(&self, trading_day: KstDate) -> Result<Vec<KstDate>, StoreError> {
+        let rows: Vec<i64> = sqlx::query_scalar("SELECT DISTINCT trading_day FROM accumulate_runs WHERE trading_day < ? AND trigger = 'scheduled' AND outcome = 'pending' ORDER BY trading_day ASC")
+            .bind(i64::from(date_yyyymmdd_u32(trading_day)))
+            .fetch_all(self.db.read())
+            .await?;
+        rows.into_iter()
+            .map(|raw| u32::try_from(raw).ok().and_then(parse_yyyymmdd_u32).ok_or_else(|| StoreError(format!("올바르지 않은 관측일입니다: {raw}"))))
+            .collect()
     }
 
     pub async fn today_live_spent_won(&self, trading_day: KstDate) -> Result<Won, StoreError> {
