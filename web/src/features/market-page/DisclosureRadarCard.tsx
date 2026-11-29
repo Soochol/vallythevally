@@ -65,7 +65,7 @@ function DisclosureRadarBody({ radar }: { radar: MarketOverviewDisclosureRadar }
                 <span
                   className="ui-badge mk-disc-badge"
                   data-category={item.category}
-                  data-tone={item.category === "contract" ? "success" : item.category === "earnings" ? "up" : item.category === "capital" ? "warning" : "neutral"}
+                  data-tone={item.category === "contract" ? "success" : item.category === "earnings" ? "accent" : item.category === "capital" ? "warning" : "neutral"}
                 >
                   {disclosureCategoryLabel(item.category)}
                 </span>

@@ -335,7 +335,7 @@ function RrgPlot({ seriesList }: { seriesList: readonly MarketOverviewRrgSeries[
             <span
               className="ui-badge mk-rrg-quad-badge"
               data-quadrant={activeSeries.quadrant}
-              data-tone={activeSeries.quadrant === "leading" ? "up" : activeSeries.quadrant === "weakening" ? "warning" : activeSeries.quadrant === "lagging" ? "down" : "accent"}
+              data-tone={activeSeries.quadrant === "leading" ? "up" : activeSeries.quadrant === "weakening" ? "warning" : activeSeries.quadrant === "lagging" ? "down" : "neutral"}
             >
               {rrgQuadrantCaption(activeSeries.quadrant)}
             </span>
