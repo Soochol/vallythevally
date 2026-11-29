@@ -269,11 +269,19 @@ function focusedRowKey(scroller: HTMLElement | null): string | null {
   return active.closest<HTMLElement>("li[data-row]")?.dataset.row ?? null;
 }
 
-function focusAndRevealRow(scroller: HTMLElement | null, key: string) {
+function focusAndRevealRow(scroller: HTMLElement | null, key: string, revealOffscreen?: (key: string) => boolean) {
   if (!scroller) return;
-  const line = scroller.querySelector<HTMLElement>(`li[data-row="${CSS.escape(key)}"]`);
+  const selector = `li[data-row="${CSS.escape(key)}"]`;
+  const line = scroller.querySelector<HTMLElement>(selector);
   const button = line?.querySelector<HTMLElement>("[data-main]");
-  if (!line || !button) return;
+  if (!line || !button) {
+    if (revealOffscreen?.(key)) {
+      requestAnimationFrame(() => {
+        scroller.querySelector<HTMLElement>(`${selector} [data-main]`)?.focus({ preventScroll: true });
+      });
+    }
+    return;
+  }
   button.focus({ preventScroll: true });
   const room = scroller.getBoundingClientRect();
   const at = line.getBoundingClientRect();
@@ -288,12 +296,13 @@ interface UseWatchKeysOptions {
   collapsed: readonly string[];
   scroller: RefObject<HTMLElement | null>;
   preview: RowPreviewStore;
+  revealOffscreen?: (key: string) => boolean;
 }
 
-export function useWatchKeys({ enabled, sender, list, collapsed, scroller, preview }: UseWatchKeysOptions) {
+export function useWatchKeys({ enabled, sender, list, collapsed, scroller, preview, revealOffscreen }: UseWatchKeysOptions) {
   const queryClient = useQueryClient();
-  const latest = useRef({ list, collapsed });
-  latest.current = { list, collapsed };
+  const latest = useRef({ list, collapsed, revealOffscreen });
+  latest.current = { list, collapsed, revealOffscreen };
 
   useEffect(() => {
     if (!enabled || sender === null) return;
@@ -347,7 +356,7 @@ export function useWatchKeys({ enabled, sender, list, collapsed, scroller, previ
       if (event.repeat) {
         pending = next;
         preview.set(key);
-        focusAndRevealRow(scroller.current, key);
+        focusAndRevealRow(scroller.current, key, latest.current.revealOffscreen);
         clearTimer();
         timer = setTimeout(commitPending, WATCH_REPEAT_COMMIT_MS);
         return;
@@ -356,7 +365,7 @@ export function useWatchKeys({ enabled, sender, list, collapsed, scroller, previ
       clearTimer();
       openSymbol(next.code);
       preview.set(null);
-      focusAndRevealRow(scroller.current, key);
+      focusAndRevealRow(scroller.current, key, latest.current.revealOffscreen);
     };
 
     const onKeyUp = (event: KeyboardEvent) => {

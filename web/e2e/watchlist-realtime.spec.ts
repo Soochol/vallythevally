@@ -40,11 +40,11 @@ test("실시간 시세와 봉 응답은 관심종목 줄과 차트를 바꾸고 
 
 test("제한된 관심종목은 실시간 아님을 표시하고 제한 해제 뒤 추가 조회 없이 회복한다", async ({ page, scenario }) => {
   const synthetic = Array.from({ length: 199 }, (_, i) => String(950_000 + i * 10));
-  putWatchlist(scenario, [...synthetic, "005930"]);
+  putWatchlist(scenario, [synthetic[0]!, "005930", ...synthetic.slice(1)]);
   for (const code of synthetic) scenario.reply(`/api/symbols/${code}`, { body: { code, name: `합성${code}`, kind: "common", market: "kospi", nxtEnabled: false } });
   const requests = countQuoteRequests(page);
   await page.goto("/");
-  await expect(panel(page).locator("li[data-code]")).toHaveCount(200);
+  await expect(panel(page)).toContainText("200종목");
   const button = row(page, "005930").locator("[data-main]");
   await expect(button).toHaveAccessibleName("삼성전자 50,000 −1.96%");
   scenario.live.emit({ type: "watch_limited", symbols: ["005930"] });

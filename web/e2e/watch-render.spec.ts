@@ -171,3 +171,38 @@ test("줄을 끄는 동안 대상 줄이 바뀔 때 다시 그려지는 줄 틀�
   expect(new Set(rendered).size).toBeLessThanOrEqual(3);
   expect(rendered.length).toBeLessThanOrEqual(3);
 });
+
+test("종목 1,000개 목록에서 DOM 줄 수와 시세 구독이 보이는 범위와 여유 줄 이하로 유지된다", async ({ page, scenario }) => {
+  const thousand = Array.from({ length: 1000 }, (_, i) => String(100_000 + i));
+  const current = scenario.documents.watchlists();
+  scenario.documents.saveWatchlists({
+    lists: current.lists.map((list, i) => (i === 0 ? { ...list, symbols: thousand } : list)),
+    revision: current.revision + 1,
+  });
+  scenario.on((url) => url.pathname.startsWith("/api/symbols/") && /^\/api\/symbols\/\d{6}$/.test(url.pathname), (request) => {
+    const code = new URL(request.url()).pathname.split("/").pop()!;
+    return { body: { code, name: `종목${code}`, kind: "common", market: "kospi", nxtEnabled: false } };
+  });
+  scenario.reply("/api/quotes", { body: thousand.slice(0, 60).map((code, i) => quote(code, 10_000 + i * 10)) });
+
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(panel(page)).toContainText("1000종목");
+  await expect(row(page, thousand[0]!)).toBeVisible();
+
+  const metrics = await panel(page).evaluate((aside) => {
+    const scroller = aside.querySelector<HTMLElement>(".overflow-y-auto")!;
+    const firstRow = aside.querySelector<HTMLElement>("li[data-row]")!;
+    return {
+      rendered: aside.querySelectorAll("li[data-row]").length,
+      maxExpected: Math.ceil(scroller.clientHeight / firstRow.getBoundingClientRect().height) + 18,
+    };
+  });
+  expect(metrics.rendered).toBeGreaterThan(0);
+  expect(metrics.rendered).toBeLessThanOrEqual(metrics.maxExpected);
+
+  await pollSaved(() => scenario.live.messages.some((frame) => frame.type === "watch")).toBe(true);
+  const watchFrames = scenario.live.messages.filter((frame) => frame.type === "watch");
+  const latestWatch = watchFrames[watchFrames.length - 1]!;
+  expect(latestWatch.symbols.length).toBeLessThanOrEqual(metrics.maxExpected);
+});
