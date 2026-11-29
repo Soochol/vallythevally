@@ -5,6 +5,7 @@ import { anyMarketOverviewCall, indexCardWithoutBreadth, marketOverviewBaseline,
 import { KIS_MARKET_SOURCE, KIWOOM_MARKET_SOURCE } from "./fixtures/market-source";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { cell, expect, fixedWait, type Scenario, test } from "./harness";
+import { expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
 
 const main = (page: Page) => page.getByRole("main", { name: "시장 종합", exact: true });
 const card = (page: Page, name: string) => main(page).getByRole("region", { name, exact: true });
@@ -832,30 +833,43 @@ test.describe("시장 종합 레이아웃", () => {
     });
   }
 
-  test("390px 시장 종합 조작 묶음은 묶음 안에서 줄을 바꾸지 않는다", async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
+  test("390px 시장 종합 막대는 구역 칩과 시장·기간 메뉴 두 개를 44px 이상으로 두고 지수 2열을 유지한다", async ({ page }) => {
+    await page.setViewportSize(PHONE.viewport);
     await page.goto("/market");
+    const freshness = page.locator(".page-frame-freshness");
+    await expect(freshness).toBeVisible();
+    expect((await freshness.boundingBox())!.height).toBeLessThanOrEqual(32);
+
+    const nav = main(page).getByRole("navigation", { name: "구역" });
+    await expect(nav.getByRole("button")).toHaveCount(5);
+    const navHeights = await nav.getByRole("button").evaluateAll((buttons) => buttons.map((b) => b.getBoundingClientRect().height));
+    for (const h of navHeights) expect(h).toBeGreaterThanOrEqual(43.5);
+
     const controls = page.locator(".mk-controls");
-    await expect(controls.getByRole("group", { name: "시장 범위" })).toBeVisible();
-    await expect(controls.getByRole("group", { name: "기간" })).toBeVisible();
-    const controlLayout = await controls.evaluate((row) => {
-      const rowBox = row.getBoundingClientRect();
-      const bundles = [...row.querySelectorAll<HTMLElement>('[role="group"]')].map((bundle) => {
-        const bundleBox = bundle.getBoundingClientRect();
-        const tops = [...bundle.querySelectorAll("button")].map((button) => button.getBoundingClientRect().top);
-        return { label: bundle.getAttribute("aria-label"), spread: Math.max(...tops) - Math.min(...tops), overflowRight: bundleBox.right - rowBox.right, overflowLeft: rowBox.left - bundleBox.left };
-      });
-      return { bundles, rowOverflow: row.scrollWidth - row.clientWidth };
-    });
-    expect(controlLayout.bundles.map((bundle) => bundle.label)).toEqual(["시장 범위", "기간"]);
-    for (const bundle of controlLayout.bundles) {
-      expect(bundle.spread, JSON.stringify(controlLayout)).toBeLessThanOrEqual(1);
-      expect(bundle.overflowRight, JSON.stringify(controlLayout)).toBeLessThanOrEqual(1);
-      expect(bundle.overflowLeft, JSON.stringify(controlLayout)).toBeLessThanOrEqual(1);
-    }
-    expect(controlLayout.rowOverflow, JSON.stringify(controlLayout)).toBeLessThanOrEqual(0);
-    const documentOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-    expect(documentOverflow).toBeLessThanOrEqual(0);
+    const scopeBtn = controls.getByRole("combobox", { name: "시장 범위", exact: true });
+    const periodBtn = controls.getByRole("combobox", { name: "기간", exact: true });
+    await expect(scopeBtn).toBeVisible();
+    await expect(periodBtn).toBeVisible();
+    const [scopeBox, periodBox] = [(await scopeBtn.boundingBox())!, (await periodBtn.boundingBox())!];
+    expect(scopeBox.height).toBeGreaterThanOrEqual(43.5);
+    expect(periodBox.height).toBeGreaterThanOrEqual(43.5);
+    expect(Math.abs(scopeBox.y - periodBox.y)).toBeLessThanOrEqual(1);
+
+    const index = card(page, "지수·폭");
+    const kospiBox = (await index.locator('.mk-market-card[data-market="kospi"]').boundingBox())!;
+    const kosdaqBox = (await index.locator('.mk-market-card[data-market="kosdaq"]').boundingBox())!;
+    expect(Math.abs(kospiBox.y - kosdaqBox.y)).toBeLessThanOrEqual(2);
+    expect(kosdaqBox.x).toBeGreaterThanOrEqual(kospiBox.x + kospiBox.width - 1);
+
+    await expectTouchTargets(page);
+    await expectNoHorizontalScroll(page);
+
+    await scopeBtn.click();
+    await page.getByRole("menu", { name: "시장 범위", exact: true }).getByRole("menuitemradio", { name: "코스닥", exact: true }).click();
+    await expect(page).toHaveURL(/scope=kosdaq/);
+    await periodBtn.click();
+    await page.getByRole("menu", { name: "기간", exact: true }).getByRole("menuitemradio", { name: "60일", exact: true }).click();
+    await expect(page).toHaveURL(/period=60/);
   });
 
   test("구역 내비에 단추가 5개 있고 수급을 누르면 누가 사고 파나 카드가 뷰포트에 들어오고 현재 구역이 된다", async ({ page }) => {
@@ -900,16 +914,41 @@ test.describe("시장 종합 레이아웃", () => {
     }
   });
 
-  test("390×844에서 문서 가로 스크롤이 없고 업종 지도의 패널이 지도 아래에 있다", async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
+  test("390×844에서 가로 넘침과 표 스크롤이 없고 업종 패널은 아래로, 종목 표는 3열로 보이며 터치 대상이 44px 이상이다", async ({ page, scenario }) => {
+    serveMarketRankings(scenario);
+    await page.setViewportSize(PHONE.viewport);
     await page.goto("/market");
-    const documentOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-    expect(documentOverflow).toBeLessThanOrEqual(0);
+    await expectNoHorizontalScroll(page);
+
     const sector = await revealCard(page, "업종 지도");
     await expect(sector.locator(".mk-tile").first()).toBeVisible();
     const mapBox = (await sector.locator(".mk-map").boundingBox())!;
     const panelBox = (await sector.getByTestId("sector-panel").boundingBox())!;
     expect(panelBox.y).toBeGreaterThanOrEqual(mapBox.y + mapBox.height - 1);
+    await expectTouchTargets(page, { allow: [".mk-tile"] });
+    await expectNoHorizontalScroll(page);
+
+    const stocks = await revealCard(page, "종목");
+    await expect(stocks.getByRole("button", { name: "삼성전자" })).toBeVisible();
+    await expect(stocks.locator(".mk-table thead th")).toHaveText(["종목", "현재가", "등락률"]);
+    const tableOverflow = await stocks.locator(".mk-table-wrap").evaluate((wrap) => wrap.scrollWidth - wrap.clientWidth);
+    expect(tableOverflow).toBeLessThanOrEqual(0);
+    await expectTouchTargets(page);
+    await expectNoHorizontalScroll(page);
+  });
+
+  test("390×844에서 카드 오류의 다시 시도 단추 높이가 44px 이상이다", async ({ page, scenario }) => {
+    scenario.on((url) => url.pathname === "/api/market-overview/turnover", () => ({
+      status: 503,
+      body: { error: { code: "kiwoom_unavailable", message: "키움이 응답하지 않습니다", reason: null, retryAt: null, manualActionRequired: false } },
+    }));
+    await page.setViewportSize(PHONE.viewport);
+    await page.goto("/market");
+    const turnover = await revealCard(page, "거래대금 추이");
+    const retry = turnover.getByRole("button", { name: "다시 시도", exact: true });
+    await expect(retry).toBeVisible();
+    expect((await retry.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
+    await expectTouchTargets(page);
   });
 
   test("Editorial과 Bento 다크·라이트에서 카드 안쪽 면 배경색이 통일되고 가로 스크롤이 없다", async ({ page }) => {

@@ -11,6 +11,7 @@ import type { RankingPage } from "../../api/generated/RankingPage";
 import type { RankingRow } from "../../api/generated/RankingRow";
 import { useMarketRanking, useMarketStreaks, useMarketVi } from "../../api/marketOverview";
 import { formatPrice } from "../../lib/format";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useMarketSource } from "../../stores/kiwoomLink";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { feedBrokerOf, useOverviewOn } from "../status/marketFeed";
@@ -61,22 +62,54 @@ function SymbolRows<T extends { code: string; name: string }>({ rows, keyOf, chi
   ));
 }
 
-function RankingTable({ query, tab }: { query: UseQueryResult<RankingPage>; tab: "value" | "gainers" | "losers" }) {
+function PhoneSymbolCell({ name, sub }: { name: string; sub: string }) {
+  return (
+    <div className="mk-stock-cell">
+      <button type="button" className="mk-stock-name">{name}</button>
+      <span className="mk-phone-sub mk-num">{sub}</span>
+    </div>
+  );
+}
+
+function RankingTable({ query, tab, desktop }: { query: UseQueryResult<RankingPage>; tab: "value" | "gainers" | "losers"; desktop: boolean }) {
+  const head: readonly (readonly [string, Align])[] = desktop
+    ? [["순위", "num"], ["종목", "text"], ["현재가", "num"], ["등락률", "num"], [tab === "value" ? "거래대금" : "거래량", "num"]]
+    : [["종목", "text"], ["현재가", "num"], ["등락률", "num"]];
   return (
     <Loaded query={query} label="종목 순위" skeleton={STOCK_SKELETON}>
       {(page) => (
-        <StockTable kind="ranking" head={[["순위", "num"], ["종목", "text"], ["현재가", "num"], ["등락률", "num"], [tab === "value" ? "거래대금" : "거래량", "num"]]} rows={page.rows}>
+        <StockTable kind="ranking" head={head} rows={page.rows}>
           {(rows) => (
             <SymbolRows rows={rows}>
-              {(row: RankingRow) => (
-                <>
-                  <td className="mk-num">{row.rank}</td>
-                  <td><SymbolName code={row.code} name={row.name} /></td>
-                  <td className="mk-num">{row.price === null ? "—" : formatPrice(row.price, false)}</td>
-                  <td className="mk-num" data-tone={row.changeRate === null ? "flat" : toneOf(row.changeRate)}>{row.changeRate === null ? "—" : signedRate(row.changeRate)}</td>
-                  <td className="mk-num">{row.figures.kind === "tradeAmount" ? eokOfWon(row.figures.tradeAmount) : "volume" in row.figures ? formatCount(Number(row.figures.volume)) : "—"}</td>
-                </>
-              )}
+              {(row: RankingRow) => {
+                const figureText = row.figures.kind === "tradeAmount" ? eokOfWon(row.figures.tradeAmount) : "volume" in row.figures ? formatCount(Number(row.figures.volume)) : "—";
+                const priceText = row.price === null ? "—" : formatPrice(row.price, false);
+                const rateTone = row.changeRate === null ? "flat" : toneOf(row.changeRate);
+                const rateText = row.changeRate === null ? "—" : signedRate(row.changeRate);
+                if (!desktop) {
+                  return (
+                    <>
+                      <td><PhoneSymbolCell name={row.name} sub={`${row.rank}위 · ${row.code}`} /></td>
+                      <td className="mk-num">
+                        <div className="mk-num-cell">
+                          <span>{priceText}</span>
+                          <span className="mk-phone-sub">{figureText}</span>
+                        </div>
+                      </td>
+                      <td className="mk-num" data-tone={rateTone}>{rateText}</td>
+                    </>
+                  );
+                }
+                return (
+                  <>
+                    <td className="mk-num">{row.rank}</td>
+                    <td><SymbolName code={row.code} name={row.name} /></td>
+                    <td className="mk-num">{priceText}</td>
+                    <td className="mk-num" data-tone={rateTone}>{rateText}</td>
+                    <td className="mk-num">{figureText}</td>
+                  </>
+                );
+              }}
             </SymbolRows>
           )}
         </StockTable>
@@ -108,26 +141,41 @@ function StockTable<T>({ kind, head, rows, emptyMessage = "순위가 비어 있�
   );
 }
 
-function StreakRows({ rows }: { rows: readonly MarketOverviewStreak[] }) {
+function StreakRows({ rows, desktop }: { rows: readonly MarketOverviewStreak[]; desktop: boolean }) {
+  const head: readonly (readonly [string, Align])[] = desktop
+    ? [["종목", "text"], ["연속", "num"], ["순매매", "num"], ["기간 등락률", "num"]]
+    : [["종목", "text"], ["순매매", "num"], ["기간 등락률", "num"]];
   return (
-    <StockTable kind="streak" head={[["종목", "text"], ["연속", "num"], ["순매매", "num"], ["기간 등락률", "num"]]} rows={rows}>
+    <StockTable kind="streak" head={head} rows={rows}>
       {(shown) => (
         <SymbolRows rows={shown}>
-          {(row: MarketOverviewStreak) => (
-            <>
-              <td><SymbolName code={row.code} name={row.name} /></td>
-              <td className="mk-num" data-tone={toneOf(Number(row.days))}>{Number(row.days) > 0 ? "+" : ""}{formatCount(Number(row.days))}일</td>
-              <td className="mk-num" data-tone={toneOf(row.netEok)}>{signedEok(row.netEok)}</td>
-              <td className="mk-num" data-tone={toneOf(row.periodChangeRate)}>{signedRate(row.periodChangeRate)}</td>
-            </>
-          )}
+          {(row: MarketOverviewStreak) => {
+            const daysText = `${Number(row.days) > 0 ? "+" : ""}${formatCount(Number(row.days))}일`;
+            if (!desktop) {
+              return (
+                <>
+                  <td><PhoneSymbolCell name={row.name} sub={`${row.code} · ${daysText}`} /></td>
+                  <td className="mk-num" data-tone={toneOf(row.netEok)}>{signedEok(row.netEok)}</td>
+                  <td className="mk-num" data-tone={toneOf(row.periodChangeRate)}>{signedRate(row.periodChangeRate)}</td>
+                </>
+              );
+            }
+            return (
+              <>
+                <td><SymbolName code={row.code} name={row.name} /></td>
+                <td className="mk-num" data-tone={toneOf(Number(row.days))}>{daysText}</td>
+                <td className="mk-num" data-tone={toneOf(row.netEok)}>{signedEok(row.netEok)}</td>
+                <td className="mk-num" data-tone={toneOf(row.periodChangeRate)}>{signedRate(row.periodChangeRate)}</td>
+              </>
+            );
+          }}
         </SymbolRows>
       )}
     </StockTable>
   );
 }
 
-function StreakTable({ query, subject }: { query: UseQueryResult<MarketOverviewStreaksCard>; subject: "foreign" | "institution" }) {
+function StreakTable({ query, subject, desktop }: { query: UseQueryResult<MarketOverviewStreaksCard>; subject: "foreign" | "institution"; desktop: boolean }) {
   return (
     <Loaded query={query} label="연속 매매" skeleton={STOCK_SKELETON}>
       {(card) => (
@@ -135,7 +183,7 @@ function StreakTable({ query, subject }: { query: UseQueryResult<MarketOverviewS
           {([["순매수 연속", card.buying], ["순매도 연속", card.selling]] as const).map(([title, part]) => (
             <section key={title} aria-label={title}>
               <h4>{title}</h4>
-              <PartView part={part}>{(board) => <StreakRows rows={board[subject]} />}</PartView>
+              <PartView part={part}>{(board) => <StreakRows rows={board[subject]} desktop={desktop} />}</PartView>
             </section>
           ))}
         </div>
@@ -144,7 +192,10 @@ function StreakTable({ query, subject }: { query: UseQueryResult<MarketOverviewS
   );
 }
 
-function ViTable({ query }: { query: UseQueryResult<MarketOverviewViCard> }) {
+function ViTable({ query, desktop }: { query: UseQueryResult<MarketOverviewViCard>; desktop: boolean }) {
+  const head: readonly (readonly [string, Align])[] = desktop
+    ? [["종목", "text"], ["방향", "text"], ["유형", "text"], ["발동 시각", "num"], ["괴리율", "num"]]
+    : [["종목", "text"], ["방향", "text"], ["괴리율", "num"]];
   return (
     <Loaded query={query} label="VI 발동" skeleton={STOCK_SKELETON}>
       {(card) => (
@@ -152,32 +203,51 @@ function ViTable({ query }: { query: UseQueryResult<MarketOverviewViCard> }) {
           {(events) => (
             <StockTable
               kind="vi"
-              head={[["종목", "text"], ["방향", "text"], ["유형", "text"], ["발동 시각", "num"], ["괴리율", "num"]]}
+              head={head}
               rows={events}
               emptyMessage="오늘 발동된 VI 종목이 없습니다"
             >
               {(shown) => (
                 <SymbolRows rows={shown} keyOf={(row, index) => `${row.code}-${row.triggeredAt}-${index}`}>
-                  {(row: MarketOverviewViEvent) => (
-                    <>
-                      <td>
-                        <SymbolName code={row.code} name={row.name} />
-                        <span className="mk-vi-market">{MARKET_LABEL[row.market]}</span>
-                      </td>
-                      <td>
-                        <span className="mk-vi-dir" data-tone={row.direction === "up" ? "up" : "down"}>
-                          {row.direction === "up" ? "상승 VI" : "하락 VI"}
-                        </span>
-                      </td>
-                      <td>
-                        <span className="ui-badge mk-vi-badge" data-tone="warning">{viKindLabel(row)}</span>
-                      </td>
-                      <td className="mk-num">{formatViTime(row.triggeredAt)}</td>
-                      <td className="mk-num" data-tone={row.dispersionRate === null ? "flat" : toneOf(row.dispersionRate)}>
-                        {row.dispersionRate === null ? "—" : signedRate(row.dispersionRate)}
-                      </td>
-                    </>
-                  )}
+                  {(row: MarketOverviewViEvent) => {
+                    if (!desktop) {
+                      return (
+                        <>
+                          <td>
+                            <PhoneSymbolCell name={row.name} sub={`${MARKET_LABEL[row.market]} · ${viKindLabel(row)} · ${formatViTime(row.triggeredAt)}`} />
+                          </td>
+                          <td>
+                            <span className="mk-vi-dir" data-tone={row.direction === "up" ? "up" : "down"}>
+                              {row.direction === "up" ? "상승 VI" : "하락 VI"}
+                            </span>
+                          </td>
+                          <td className="mk-num" data-tone={row.dispersionRate === null ? "flat" : toneOf(row.dispersionRate)}>
+                            {row.dispersionRate === null ? "—" : signedRate(row.dispersionRate)}
+                          </td>
+                        </>
+                      );
+                    }
+                    return (
+                      <>
+                        <td>
+                          <SymbolName code={row.code} name={row.name} />
+                          <span className="mk-vi-market">{MARKET_LABEL[row.market]}</span>
+                        </td>
+                        <td>
+                          <span className="mk-vi-dir" data-tone={row.direction === "up" ? "up" : "down"}>
+                            {row.direction === "up" ? "상승 VI" : "하락 VI"}
+                          </span>
+                        </td>
+                        <td>
+                          <span className="ui-badge mk-vi-badge" data-tone="warning">{viKindLabel(row)}</span>
+                        </td>
+                        <td className="mk-num">{formatViTime(row.triggeredAt)}</td>
+                        <td className="mk-num" data-tone={row.dispersionRate === null ? "flat" : toneOf(row.dispersionRate)}>
+                          {row.dispersionRate === null ? "—" : signedRate(row.dispersionRate)}
+                        </td>
+                      </>
+                    );
+                  }}
                 </SymbolRows>
               )}
             </StockTable>
@@ -201,6 +271,7 @@ export function StockTabs({
   onTabChange: (next: StockTab) => void;
   enabled: boolean;
 }) {
+  const desktop = useMediaQuery(DESKTOP_QUERY);
   const streaksOn = useOverviewOn("streaks");
   const marketSource = useMarketSource();
   const kiwoomFeedOn = streaksOn && feedBrokerOf(marketSource) !== "kis";
@@ -221,11 +292,11 @@ export function StockTabs({
       <Tabs label="종목 보기" idPrefix="mk" className="mk-tabs" items={STOCK_TABS.map((entry) => ({ id: entry.id, label: entry.label }))} value={tab} onChange={(id) => onTabChange(id as StockTab)} />
       <div role="tabpanel" id={panelDomId("mk", tab)} aria-labelledby={`mk-tab-${tab}`} className="mk-stock-panel">
         {viTab ? (
-          kiwoomFeedOn ? <ViTable query={vi} /> : <FeedUnavailable />
+          kiwoomFeedOn ? <ViTable query={vi} desktop={desktop} /> : <FeedUnavailable />
         ) : streakTab ? (
-          streaksOn ? <StreakTable key={tab} query={streaks} subject={tab} /> : <FeedUnavailable />
+          streaksOn ? <StreakTable key={tab} query={streaks} subject={tab} desktop={desktop} /> : <FeedUnavailable />
         ) : (
-          <RankingTable key={tab} query={ranking} tab={tab} />
+          <RankingTable key={tab} query={ranking} tab={tab} desktop={desktop} />
         )}
       </div>
     </CardShell>
