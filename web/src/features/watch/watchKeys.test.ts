@@ -7,7 +7,7 @@ import { useAccountStore } from "../../stores/account";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useWizardStore } from "../setup-wizard/wizardOpen";
-import { createRowPreviewStore, createRowSelectionStore, nextWatchRow, resolveWatchRow, visibleWatchRows, type WatchKeyEvent, watchKeyStep } from "./watchKeys";
+import { createActiveRowStore, createRowPreviewStore, createRowSelectionStore, nextWatchRow, resolveWatchRow, syncWatchActiveRows, visibleWatchRows, type WatchKeyEvent, watchKeyStep } from "./watchKeys";
 
 class KeyTarget extends EventTarget {
   constructor(
@@ -220,4 +220,40 @@ test("차트 없는 연동 색에 묶인 관심종목의 방향키 이동은 gro
   ];
   expect(resolveWatchRow(watchlist, rows, 1, { previewKey: null, focusedKey: null })).toEqual(rows[2]);
   expect(resolveWatchRow(watchlist, rows, -1, { previewKey: null, focusedKey: null })).toEqual(rows[0]);
+});
+
+test("showToast 같은 무관한 selection 변경 뒤 ActiveRowStore 줄 스냅숏 알림 횟수는 0이고 종목 전환은 바뀐 두 줄만 깨운다", () => {
+  const cell = windowId("cell-0");
+  const watchlist = windowId("watchlist");
+  useLayoutStore.getState().load(structuredClone(DEFAULT_LAYOUT));
+  useLayoutStore.getState().setLink(cell, "a");
+  useLayoutStore.getState().setLink(watchlist, "a");
+  useLayoutStore.getState().setSymbol(cell, { code: "005930" });
+  useSelectionStore.setState({ activeCell: cell });
+
+  const preview = createRowPreviewStore();
+  const selection = createRowSelectionStore();
+  const activeRow = createActiveRowStore();
+  const stopSync = syncWatchActiveRows(activeRow, watchlist, preview, selection);
+
+  const codes = ["005930", "086520", "000660", "005935", "035420"];
+  const calls: Record<string, number> = Object.fromEntries(codes.map((c) => [c, 0]));
+  const unsubs = codes.map((code) => {
+    const key = rowKey({ code, groupId: null });
+    return activeRow.subscribe(code, key, () => {
+      calls[code] = (calls[code] ?? 0) + 1;
+      activeRow.isActive(code, key);
+    });
+  });
+
+  useSelectionStore.getState().showToast("알림");
+  expect(Object.values(calls).reduce((sum, n) => sum + n, 0)).toBe(0);
+
+  useLayoutStore.getState().setSymbol(cell, { code: "000660" });
+  expect(calls).toEqual({ "005930": 1, "086520": 0, "000660": 1, "005935": 0, "035420": 0 });
+  expect(activeRow.isActive("000660", rowKey({ code: "000660", groupId: null }))).toBe(true);
+  expect(activeRow.isActive("005930", rowKey({ code: "005930", groupId: null }))).toBe(false);
+
+  for (const stop of unsubs) stop();
+  stopSync();
 });

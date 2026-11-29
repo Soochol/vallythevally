@@ -5,7 +5,7 @@ import { ApiRequestError } from "../../api/http";
 import { useSymbolInfo } from "../../api/queries";
 import { MAX_WATCH_GROUPS, nextGroupName, type Transfer, type WatchColumn, type WatchRowRef, rowKey } from "../../lib/watchlist";
 import type { WindowId } from "../../layout/kinds";
-import { chartWindow, useLayoutStore, watchedSymbol } from "../../stores/layout";
+import { chartWindow, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { emptyDragImage, SYMBOL_DRAG_MIME, useSymbolDragStore } from "../../stores/symbolDrag";
 import { useWatchlistStore } from "../../stores/watchlist";
@@ -18,7 +18,7 @@ import { QuoteCells, quoteCellIds } from "./QuoteCells";
 import { WatchViBadge } from "./WatchViBadge";
 import { removalUndo } from "./removalUndo";
 import type { WatchVariant } from "./columns";
-import type { RowPreviewStore } from "./watchKeys";
+import type { ActiveRowStore, RowPreviewStore } from "./watchKeys";
 
 export interface RowDrag {
   start(row: WatchRowRef): void;
@@ -37,7 +37,7 @@ interface RowProps {
   template: React.CSSProperties;
   variant: WatchVariant;
   sender: WindowId | null;
-  preview: RowPreviewStore | null;
+  activeRow: ActiveRowStore;
   selection: RowPreviewStore;
   editing: boolean;
   dropBefore: boolean;
@@ -47,37 +47,17 @@ interface RowProps {
   drag: RowDrag;
 }
 
-function useIsActiveRow(sender: WindowId | null, code: SymbolCode, key: string, preview: RowPreviewStore | null, selection: RowPreviewStore): boolean {
-  const subscribe = useCallback((listener: () => void) => {
-    const stopLayout = useLayoutStore.subscribe(listener);
-    const stopSelection = useSelectionStore.subscribe(listener);
-    const stopPreview = preview?.subscribe(key, listener);
-    const stopRowSelection = selection.subscribe(key, listener);
-    return () => {
-      stopLayout();
-      stopSelection();
-      stopPreview?.();
-      stopRowSelection();
-    };
-  }, [preview, selection, key]);
-  return useSyncExternalStore(subscribe, () => {
-    const pending = preview?.get() ?? null;
-    if (pending !== null) return pending === key;
-    const layoutState = useLayoutStore.getState();
-    if (sender !== null) {
-      const win = layoutState.layout.windows.find((w) => w.id === sender);
-      if (win && win.link === null) return selection.get() === key;
-    }
-    return watchedSymbol(layoutState.layout, sender, useSelectionStore.getState().activeCell, layoutState.groupSymbols) === code;
-  });
+function useIsActiveRow(activeRow: ActiveRowStore, code: SymbolCode, key: string): boolean {
+  const subscribe = useCallback((listener: () => void) => activeRow.subscribe(code, key, listener), [activeRow, code, key]);
+  return useSyncExternalStore(subscribe, () => activeRow.isActive(code, key));
 }
 
 const NO_OTHER_LISTS: readonly Watchlist[] = [];
 
-function WatchRowFrame({ list, code, groupId, index, last, columns, template, variant, sender, preview, selection, editing, dropBefore, dragging, onMoved, onNaming, drag }: RowProps) {
+function WatchRowFrame({ list, code, groupId, index, last, columns, template, variant, sender, activeRow, selection, editing, dropBefore, dragging, onMoved, onNaming, drag }: RowProps) {
   const row: WatchRowRef = { code, groupId };
   const key = rowKey(row);
-  const active = useIsActiveRow(sender, code, key, preview, selection);
+  const active = useIsActiveRow(activeRow, code, key);
   const [menu, setMenu] = useState<{ kind: "actions" | "transfer" | "group" | "addGroup"; x: number; y: number } | null>(null);
   const root = useRef<HTMLLIElement>(null);
   const button = useRef<HTMLButtonElement>(null);

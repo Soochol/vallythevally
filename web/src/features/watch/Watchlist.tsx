@@ -38,7 +38,7 @@ import { GroupHead, type HeadDrop, REFUSAL_NOTE, UngroupedHead } from "./GroupHe
 import { type GroupNaming, setCollapsed, startGroup } from "./groupActions";
 import { WatchColumnPicker } from "./WatchColumnPicker";
 import { type RowDrag, WatchRow } from "./WatchRow";
-import { createRowPreviewStore, createRowSelectionStore, useWatchKeys } from "./watchKeys";
+import { createActiveRowStore, createRowPreviewStore, createRowSelectionStore, syncWatchActiveRows, useWatchKeys, watchActiveTarget } from "./watchKeys";
 import { useFitted } from "../list/useFitted";
 import { useBeforeConnect } from "../status/beforeConnect";
 
@@ -275,6 +275,9 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns }: Watc
   const [focusRow, setFocusRow] = useState<WatchRowRef | null>(null);
   const preview = useMemo(() => createRowPreviewStore(), []);
   const selection = useMemo(() => createRowSelectionStore(), []);
+  const activePreview = variant === "desktop" ? preview : null;
+  const activeRow = useMemo(() => createActiveRowStore(watchActiveTarget(sender, activePreview?.get() ?? null, selection.get())), []);
+  useLayoutEffect(() => syncWatchActiveRows(activeRow, sender, activePreview, selection), [activeRow, sender, activePreview, selection]);
   const template = useMemo(() => ({ gridTemplateColumns: columnTemplate(variant, columns) }), [variant, columns]);
   const sections = watchSections(list);
 
@@ -420,7 +423,7 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns }: Watc
           template={template}
           variant={variant}
           sender={sender}
-          preview={variant === "desktop" ? preview : null}
+          activeRow={activeRow}
           selection={selection}
           editing={editing}
           dropBefore={sameSection ? here : joins}
