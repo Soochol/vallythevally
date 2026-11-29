@@ -79,6 +79,14 @@
   --size-656: 656px;
   --size-720: 720px;
   --size-760: 760px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --touch-min: 44px;
+  --phone-tabs-h: 56px;
+  --phone-head-h: 52px;
+  --kb-inset: 0px;
   color-scheme: dark;
 }
 

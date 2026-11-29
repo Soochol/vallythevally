@@ -143,7 +143,7 @@ export function PhoneScreener() {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   if (!shown || desktop) return null;
   return (
-    <div className="fixed inset-x-0 bottom-[56px] top-0 z-30 flex flex-col bg-bg">
+    <div className="fixed inset-x-0 bottom-[calc(var(--phone-tabs-h)+var(--safe-bottom))] top-[var(--safe-top)] z-30 flex flex-col bg-bg pl-[var(--safe-left)] pr-[var(--safe-right)]">
       <ScreenerPanel id={null} />
     </div>
   );

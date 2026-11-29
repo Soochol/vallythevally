@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from "react";
 
 export const DESKTOP_QUERY = "(width >= 48rem)";
+export const PHONE_QUERY = "(width < 48rem), ((height < 30rem) and (pointer: coarse))";
+export const PHONE_LANDSCAPE_QUERY = "(orientation: landscape) and (height < 30rem) and (pointer: coarse)";
 
 export function useMediaQuery(query: string): boolean {
   return useSyncExternalStore(

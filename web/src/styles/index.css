@@ -16,6 +16,9 @@
 @import "./landing.css";
 @import "./themes.css";
 
+@custom-variant phone (@media (width < 48rem), ((height < 30rem) and (pointer: coarse)));
+@custom-variant phone-land (@media (orientation: landscape) and (height < 30rem) and (pointer: coarse));
+
 /* Tailwind 테마는 토큰 변수만 가리킨다. 기본 색·글자 크기는 지워 토큰 밖의 값을 못 쓰게 한다. */
 @theme inline {
   --color-*: initial;
@@ -76,7 +79,12 @@
 }
 
 @layer base {
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   html, body, #root { height: 100%; min-width: 0; overflow: hidden; }
+  @media (pointer: coarse) {
+    button, a, [role="button"], [role="tab"], [role="option"], [role="menuitem"] { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+    .app-shell { overscroll-behavior: none; }
+  }
   body {
     font-family: var(--font-sans); font-size: var(--fs-m); line-height: 1.35;
     background: var(--bg); color: var(--text);

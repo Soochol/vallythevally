@@ -109,7 +109,7 @@ function ChartScreen({ page }: { page: PageId }) {
   }, [info, pushRecent]);
 
   const phoneGrid = onWorkspace
-    ? "max-md:grid-rows-[auto_auto_minmax(0,1fr)_56px] max-md:[grid-template-areas:'mhead'_'mper'_'grid'_'mtabs']"
+    ? "max-md:grid-rows-[auto_auto_minmax(0,1fr)_calc(var(--phone-tabs-h)+var(--safe-bottom))] max-md:[grid-template-areas:'mhead'_'mper'_'grid'_'mtabs']"
     : "max-md:grid-rows-[minmax(0,1fr)] max-md:[grid-template-areas:'grid']";
   const shownPage = isContentPage(page) ? page : null;
 
@@ -117,7 +117,7 @@ function ChartScreen({ page }: { page: PageId }) {
     <div
       inert={page === "home"}
       className={
-        "app-shell relative flex h-dvh min-h-0 min-w-0 flex-col overflow-hidden bg-bg max-md:grid max-md:grid-cols-[minmax(0,1fr)] " +
+        "app-shell relative flex h-dvh min-h-0 min-w-0 flex-col overflow-hidden bg-bg max-md:grid max-md:grid-cols-[minmax(0,1fr)] max-md:pl-[var(--safe-left)] max-md:pr-[var(--safe-right)] max-md:pt-[var(--safe-top)] " +
         phoneGrid +
         (page === "home" ? " invisible" : "")
       }
