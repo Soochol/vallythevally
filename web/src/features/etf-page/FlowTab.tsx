@@ -1,9 +1,8 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { type EtfFlowWindow, useEtfFlows } from "../../api/etf";
 import type { EtfFlowDirection } from "../../api/generated/EtfFlowDirection";
 import type { EtfFlowRankRow } from "../../api/generated/EtfFlowRankRow";
 import type { EtfFlowScope } from "../../api/generated/EtfFlowScope";
-import type { EtfFlowSort } from "../../api/generated/EtfFlowSort";
 import { Select } from "../menu/Select";
 import { Badge } from "../ui/Badge";
 import { Chip } from "../ui/Chip";
@@ -13,6 +12,7 @@ import { Failure, Loading, Notice } from "./EtfStates";
 import { HelpTip } from "./HelpTip";
 import { type KpiCell, KpiStrip } from "./KpiStrip";
 import { SharesNotConfiguredCard, SharesStatusBanner } from "./SharesStatusCard";
+import { SortHeader } from "./SortHeader";
 import {
   flowDirectionOf,
   formatAumWon,
@@ -21,7 +21,16 @@ import {
   formatSharesCount,
   formatSignedPercent,
 } from "./etfModel";
-import type { FlowFilterKey, FlowUrlState, FlowWindowOption } from "./etfUrlState";
+import {
+  DEFAULT_FLOW_STATE,
+  type FlowFilterKey,
+  type FlowUrlState,
+  type FlowWindowOption,
+  flowServerSortOf,
+} from "./etfUrlState";
+import { type SortAccessors, nextSort, sortRows } from "./tableSort";
+
+const VISIBLE_ROWS = 40;
 
 const WINDOW_CHOICES: readonly SegmentedOption<FlowWindowOption>[] = [
   { value: "1", label: "1일" },
@@ -43,13 +52,15 @@ const SCOPE_CHOICES: readonly { value: EtfFlowScope; label: string }[] = [
   { value: "passive", label: "패시브만" },
 ];
 
-const SORT_OPTIONS: readonly { value: EtfFlowSort; label: string }[] = [
-  { value: "amount", label: "순유입 금액순" },
-  { value: "flow_ratio", label: "AUM 대비 유입률순" },
-  { value: "share_pct", label: "좌수 증감률순" },
-  { value: "aum", label: "순자산총액순" },
-  { value: "streak", label: "연속 유출입일순" },
-];
+const FLOW_ACCESSORS: SortAccessors<EtfFlowRankRow> = {
+  name: (row) => row.name,
+  amount: (row) => row.netFlowWon,
+  share_pct: (row) => row.shareChangePct,
+  flow_ratio: (row) => row.flowToAumPct,
+  aum: (row) => row.aumWon,
+  streak: (row) => row.streakDays,
+  premium: (row) => row.premiumBps,
+};
 
 const toWindow = (value: FlowWindowOption): EtfFlowWindow =>
   value === "1" ? 1 : value === "20" ? 20 : value === "60" ? 60 : 5;
@@ -151,9 +162,18 @@ interface FlowTabProps {
 }
 
 export function FlowTab({ state, onChange, onOpenShares, onOpenAccumulation }: FlowTabProps) {
-  const { window: windowOption, direction, scope, filters, sort } = state;
+  const { window: windowOption, direction, scope, filters, order } = state;
+  const [showAll, setShowAll] = useState(false);
   const streakOnly = filters.includes("streak");
   const largeAumOnly = filters.includes("large");
+  const effectiveOrder = order ?? { key: "amount", descending: true };
+  const serverSort = flowServerSortOf(effectiveOrder);
+  const hasNonDefault =
+    windowOption !== "5" ||
+    direction !== "all" ||
+    scope !== "all" ||
+    filters.length > 0 ||
+    order !== null;
 
   const toggleFilter = (key: FlowFilterKey, next: boolean) => {
     const updated = next ? [...filters, key] : filters.filter((item) => item !== key);
@@ -161,7 +181,7 @@ export function FlowTab({ state, onChange, onOpenShares, onOpenAccumulation }: F
   };
 
   const windowDays = toWindow(windowOption);
-  const flows = useEtfFlows(windowDays, direction, scope, sort, 100);
+  const flows = useEtfFlows(windowDays, direction, scope, serverSort, 100);
 
   const filteredRows = useMemo(() => {
     const base = flows.data?.rows ?? [];
@@ -171,6 +191,12 @@ export function FlowTab({ state, onChange, onOpenShares, onOpenAccumulation }: F
       return true;
     });
   }, [flows.data, streakOnly, largeAumOnly]);
+
+  const sortedRows = useMemo(
+    () => sortRows(filteredRows, effectiveOrder, FLOW_ACCESSORS),
+    [filteredRows, effectiveOrder],
+  );
+  const shownRows = showAll ? sortedRows : sortedRows.slice(0, VISIBLE_ROWS);
 
   const topInflows = useMemo(
     () =>
@@ -274,6 +300,10 @@ export function FlowTab({ state, onChange, onOpenShares, onOpenAccumulation }: F
     },
   ];
 
+  const handleSort = (key: string) => {
+    onChange({ ...state, order: nextSort(effectiveOrder, key) });
+  };
+
   return (
     <>
       <SharesStatusBanner status={status} />
@@ -282,22 +312,18 @@ export function FlowTab({ state, onChange, onOpenShares, onOpenAccumulation }: F
         label="자금 흐름 필터"
         meta={periodLabel}
         below={
-          <div className="etf-chip-row" role="group" aria-label="자금 흐름 대상 필터">
-            {SCOPE_CHOICES.map((option) => (
-              <Chip
-                key={option.value}
-                pressed={scope === option.value}
-                onPressedChange={() => onChange({ ...state, scope: option.value })}
-              >
-                {option.label}
-              </Chip>
-            ))}
+          <div className="etf-chip-row" role="group" aria-label="자금 흐름 조건 필터">
             <Chip pressed={streakOnly} onPressedChange={(next) => toggleFilter("streak", next)}>
-              3일+ 연속 유출입
+              3일+ 연속
             </Chip>
             <Chip pressed={largeAumOnly} onPressedChange={(next) => toggleFilter("large", next)}>
               AUM 1,000억+
             </Chip>
+            {hasNonDefault && (
+              <button type="button" className="btn btn-sm" onClick={() => onChange(DEFAULT_FLOW_STATE)}>
+                초기화
+              </button>
+            )}
           </div>
         }
       >
@@ -322,11 +348,11 @@ export function FlowTab({ state, onChange, onOpenShares, onOpenAccumulation }: F
         />
         <span className="etf-controls-sep" aria-hidden="true" />
         <Select
-          label="자금 정렬"
-          className="etf-flow-sort"
-          value={sort}
-          options={SORT_OPTIONS}
-          onChange={(next) => onChange({ ...state, sort: next })}
+          label="대상"
+          className="etf-select"
+          value={scope}
+          options={SCOPE_CHOICES}
+          onChange={(next) => onChange({ ...state, scope: next })}
         />
       </ControlBar>
 
@@ -372,31 +398,73 @@ export function FlowTab({ state, onChange, onOpenShares, onOpenAccumulation }: F
 
           <section className="etf-card etf-card-wide" aria-label="자금 유출입 순위">
             <div className="etf-card-head">
-              <h3>자금 유출입 상세 순위 ({filteredRows.length}개)</h3>
+              <h3>자금 유출입 상세 순위 ({sortedRows.length}개)</h3>
+              <span className="etf-table-hint">행 클릭: 그 ETF의 좌수·자금</span>
             </div>
-            <div className="etf-table-wrap" data-scroll="">
+            <div className="etf-table-wrap">
               <table className="etf-table" aria-label="자금 유출입 랭킹 표">
                 <thead>
                   <tr>
                     <th scope="col">#</th>
-                    <th scope="col">ETF</th>
-                    <th scope="col" className="etf-num">{windowDays}일 추정 순유입</th>
-                    <th scope="col" className="etf-num">좌수 증감</th>
-                    <th scope="col" className="etf-num">AUM 대비</th>
-                    <th scope="col" className="etf-num">순자산총액</th>
-                    <th scope="col" className="etf-num">연속 흐름</th>
-                    <th scope="col">최근 10일</th>
-                    <th scope="col" className="etf-num">괴리율</th>
-                    <th scope="col" className="etf-num">차트</th>
+                    <SortHeader columnKey="name" label="ETF" sort={effectiveOrder} onSort={handleSort} />
+                    <SortHeader
+                      columnKey="amount"
+                      label={`${windowDays}일 추정 순유입`}
+                      sort={effectiveOrder}
+                      onSort={handleSort}
+                      numeric
+                    />
+                    <SortHeader
+                      columnKey="share_pct"
+                      label="좌수 증감"
+                      sort={effectiveOrder}
+                      onSort={handleSort}
+                      numeric
+                      hide="m"
+                    />
+                    <SortHeader
+                      columnKey="flow_ratio"
+                      label="AUM 대비"
+                      sort={effectiveOrder}
+                      onSort={handleSort}
+                      numeric
+                      hide="s"
+                    />
+                    <SortHeader
+                      columnKey="aum"
+                      label="순자산총액"
+                      sort={effectiveOrder}
+                      onSort={handleSort}
+                      numeric
+                      hide="s"
+                    />
+                    <SortHeader
+                      columnKey="streak"
+                      label="연속 흐름"
+                      sort={effectiveOrder}
+                      onSort={handleSort}
+                      numeric
+                      hide="m"
+                    />
+                    <th scope="col" className="etf-hide-m">최근 10일</th>
+                    <SortHeader
+                      columnKey="premium"
+                      label="괴리율"
+                      sort={effectiveOrder}
+                      onSort={handleSort}
+                      numeric
+                      hide="m"
+                    />
+                    <th scope="col" className="etf-num" aria-hidden="true" />
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredRows.length === 0 ? (
+                  {shownRows.length === 0 ? (
                     <tr className="etf-empty-row">
                       <td colSpan={10}>선택한 조건에 맞는 ETF가 없습니다</td>
                     </tr>
                   ) : (
-                    filteredRows.map((row, idx) => {
+                    shownRows.map((row, idx) => {
                       const flowDir = flowDirectionOf(row.netFlowWon);
                       return (
                         <tr
@@ -421,15 +489,15 @@ export function FlowTab({ state, onChange, onOpenShares, onOpenAccumulation }: F
                           <td className="etf-num" data-direction={flowDir}>
                             {formatFlowWon(row.netFlowWon, true)}
                           </td>
-                          <td className="etf-num" data-direction={flowDirectionOf(row.shareChange)}>
+                          <td className="etf-num etf-hide-m" data-direction={flowDirectionOf(row.shareChange)}>
                             {formatSharesCount(row.shareChange, true)}{" "}
                             <span className="etf-muted">({formatSignedPercent(row.shareChangePct)})</span>
                           </td>
-                          <td className="etf-num" data-direction={flowDir}>
+                          <td className="etf-num etf-hide-s" data-direction={flowDir}>
                             {formatSignedPercent(row.flowToAumPct)}
                           </td>
-                          <td className="etf-num">{formatAumWon(row.aumWon)}</td>
-                          <td className="etf-num">
+                          <td className="etf-num etf-hide-s">{formatAumWon(row.aumWon)}</td>
+                          <td className="etf-num etf-hide-m">
                             {row.streakDays >= 2 ? (
                               <Badge tone="up">▲ {row.streakDays}일</Badge>
                             ) : row.streakDays <= -2 ? (
@@ -438,22 +506,12 @@ export function FlowTab({ state, onChange, onOpenShares, onOpenAccumulation }: F
                               <span className="etf-muted">-</span>
                             )}
                           </td>
-                          <td>
+                          <td className="etf-hide-m">
                             <FlowSparkBars values={row.sparklineFlow} />
                           </td>
-                          <td className="etf-num etf-muted">{formatPremiumBps(row.premiumBps)}</td>
-                          <td className="etf-num">
-                            <button
-                              type="button"
-                              className="etf-mini-btn"
-                              aria-label={`${row.name} 좌수 차트`}
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                onOpenShares(row.code);
-                              }}
-                            >
-                              좌수 차트
-                            </button>
+                          <td className="etf-num etf-muted etf-hide-m">{formatPremiumBps(row.premiumBps)}</td>
+                          <td className="etf-num etf-row-chevron" aria-hidden="true">
+                            ›
                           </td>
                         </tr>
                       );
@@ -461,6 +519,16 @@ export function FlowTab({ state, onChange, onOpenShares, onOpenAccumulation }: F
                   )}
                 </tbody>
               </table>
+              {sortedRows.length > VISIBLE_ROWS && (
+                <button
+                  type="button"
+                  className="btn etf-show-all"
+                  aria-expanded={showAll}
+                  onClick={() => setShowAll(!showAll)}
+                >
+                  {showAll ? `상위 ${VISIBLE_ROWS}개만 보기` : `모두 보기 (${sortedRows.length}개)`}
+                </button>
+              )}
             </div>
           </section>
         </>

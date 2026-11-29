@@ -21,7 +21,6 @@ import { SharesTab, toSharesDays } from "./SharesTab";
 import { SimilarTab } from "./SimilarTab";
 import { Treemap } from "./Treemap";
 import {
-  type StyleFilter,
   type TabId,
   type TreemapLens,
   formatPercent,
@@ -39,7 +38,9 @@ import type {
   OverlapUrlState,
   ReverseUrlState,
   SharesUrlState,
+  SimilarUrlState,
 } from "./etfUrlState";
+import { nextSort } from "./tableSort";
 
 export type { TabId } from "./etfModel";
 export { TABS, tabOf } from "./ScopeBar";
@@ -193,11 +194,16 @@ function HoldingsTab({
         <CumulativeCurve curve={ranked} hoveredCode={hoveredCode} />
       </section>
       <section className="etf-card etf-card-wide" aria-label="구성 표">
-        <h3>구성 표</h3>
+        <div className="etf-card-head">
+          <h3>구성 표</h3>
+          <span className="etf-table-hint">행 클릭: 연동 차트로 보내기</span>
+        </div>
         <HoldingsTable
           ranked={ranked}
           changesByCode={changesByCode}
           hoveredCode={hoveredCode}
+          sort={state.order}
+          onSort={(key) => onChange({ ...state, order: nextSort(state.order, key) })}
           onHover={setHoveredCode}
           onPick={pick}
           onReverseStock={onOpenReverse}
@@ -220,6 +226,7 @@ interface EtfDetailProps {
   sharesState: SharesUrlState;
   overlapState: OverlapUrlState;
   reverseState: ReverseUrlState;
+  similarState: SimilarUrlState;
   drillBack: DrillBackAction | null;
   railOpen: boolean;
   railId: string;
@@ -230,7 +237,8 @@ interface EtfDetailProps {
   onHistoryChange: (next: HistoryUrlState) => void;
   onSharesChange: (next: SharesUrlState) => void;
   onOverlapChange: (next: OverlapUrlState) => void;
-  onReverseHstyle: (next: StyleFilter) => void;
+  onReverseChange: (next: ReverseUrlState) => void;
+  onSimilarChange: (next: SimilarUrlState) => void;
   onTab: (tab: TabId) => void;
   onToggleBasket: (code: string) => void;
   onStock: (code: string | null) => void;
@@ -253,6 +261,7 @@ function Panel({
   sharesState,
   overlapState,
   reverseState,
+  similarState,
   drillBack,
   onAccumulationChange,
   onFlowChange,
@@ -260,7 +269,8 @@ function Panel({
   onHistoryChange,
   onSharesChange,
   onOverlapChange,
-  onReverseHstyle,
+  onReverseChange,
+  onSimilarChange,
   onTab,
   onToggleBasket,
   onStock,
@@ -277,7 +287,6 @@ function Panel({
         state={overlapState}
         drillBack={drillBack}
         onChange={onOverlapChange}
-        onRemove={onToggleBasket}
         onOpenReverse={onOpenReverse}
       />
     );
@@ -289,7 +298,7 @@ function Panel({
         basket={basket}
         drillBack={drillBack}
         onStock={onStock}
-        onHstyle={onReverseHstyle}
+        onChange={onReverseChange}
         onOpenFund={onOpenFund}
         onToggleBasket={onToggleBasket}
       />
@@ -358,8 +367,12 @@ function Panel({
         key={fund.code}
         code={fund.code}
         fundName={fund.name}
+        basket={basket}
+        state={similarState}
+        onChange={onSimilarChange}
         onOpenFund={onOpenFund}
         onComparePair={onComparePair}
+        onToggleBasket={onToggleBasket}
       />
     );
   }

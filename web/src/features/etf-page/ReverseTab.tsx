@@ -1,19 +1,24 @@
-import { useState } from "react";
+import { type KeyboardEvent, useId, useMemo, useState } from "react";
 import { useEtfAccumulation, useEtfStock } from "../../api/etf";
 import type { EtfStockHolder } from "../../api/generated/EtfStockHolder";
 import { useSymbolSearch } from "../../api/queries";
 import { toward } from "../../lib/josa";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { Badge } from "../ui/Badge";
+import { Chip } from "../ui/Chip";
+import { Field } from "../ui/Field";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { Failure, Loading, Notice } from "./EtfStates";
 import type { DrillBackAction } from "./FundBar";
 import { MaMarks } from "./HoldingsTable";
+import { SortHeader } from "./SortHeader";
 import { type StyleFilter, formatPercent } from "./etfModel";
 import type { ReverseUrlState } from "./etfUrlState";
+import { type SortAccessors, type SortState, nextSort, sortRows } from "./tableSort";
 
 const SEARCH_RESULT_LIMIT = 8;
 const QUICK_PICK_LIMIT = 6;
+const VISIBLE_ROWS = 40;
 
 const STYLE_CHOICES: readonly SegmentedOption<StyleFilter>[] = [
   { value: "all", label: "전체" },
@@ -21,12 +26,18 @@ const STYLE_CHOICES: readonly SegmentedOption<StyleFilter>[] = [
   { value: "passive", label: "패시브" },
 ];
 
+const HOLDER_ACCESSORS: SortAccessors<EtfStockHolder> = {
+  name: (row) => row.fund.name,
+  style: (row) => row.fund.style,
+  weight: (row) => row.weightBps,
+};
+
 interface ReverseTabProps {
   state: ReverseUrlState;
   basket: readonly string[];
   drillBack?: DrillBackAction | null;
   onStock: (code: string | null) => void;
-  onHstyle: (next: StyleFilter) => void;
+  onChange: (next: ReverseUrlState) => void;
   onOpenFund: (code: string) => void;
   onToggleBasket: (code: string) => void;
 }
@@ -34,27 +45,42 @@ interface ReverseTabProps {
 function Holders({
   code,
   styleFilter,
+  sort,
   basket,
   drillBack,
   onStyleFilter,
+  onSort,
   onOpenFund,
   onToggleBasket,
 }: {
   code: string;
   styleFilter: StyleFilter;
+  sort: SortState | null;
   basket: readonly string[];
   drillBack: DrillBackAction | null;
   onStyleFilter: (next: StyleFilter) => void;
+  onSort: (key: string) => void;
   onOpenFund: (code: string) => void;
   onToggleBasket: (code: string) => void;
 }) {
+  const [showAll, setShowAll] = useState(false);
   const holders = useEtfStock(code);
   const send = useSendSymbol();
+
+  const allRows = useMemo(
+    () => (holders.data?.holders ?? []).toSorted((a, b) => b.weightBps - a.weightBps),
+    [holders.data],
+  );
+  const filteredRows = useMemo(
+    () => (styleFilter === "all" ? allRows : allRows.filter((row) => row.fund.style === styleFilter)),
+    [allRows, styleFilter],
+  );
+  const sortedRows = useMemo(() => sortRows(filteredRows, sort, HOLDER_ACCESSORS), [filteredRows, sort]);
+  const shownRows = showAll ? sortedRows : sortedRows.slice(0, VISIBLE_ROWS);
+
   if (holders.isPending) return <Loading label="담은 ETF를 불러오는 중입니다" />;
   if (holders.isError) return <Failure what="담은 ETF" retry={() => void holders.refetch()} />;
-  const allRows: EtfStockHolder[] = holders.data.holders.toSorted((a, b) => b.weightBps - a.weightBps);
-  const rows =
-    styleFilter === "all" ? allRows : allRows.filter((row) => row.fund.style === styleFilter);
+
   const label = holders.data.name ?? holders.data.code;
   const heaviest = Math.max(1, ...allRows.map((row) => row.weightBps));
   const activeCount = allRows.filter((row) => row.fund.style === "active").length;
@@ -109,37 +135,40 @@ function Holders({
       <section className="etf-card etf-card-wide" aria-label="담은 ETF">
         <div className="etf-card-head">
           <h3>
-            {label}을 담은 ETF {rows.length}개
+            {label}을 담은 ETF {sortedRows.length}개
           </h3>
-          {allRows.length > 0 && (
-            <Segmented
-              label="담은 ETF 유형"
-              mode="pressed"
-              size="sm"
-              className="etf-seg-inline"
-              options={STYLE_CHOICES}
-              value={styleFilter}
-              onChange={onStyleFilter}
-            />
-          )}
+          <div className="etf-entity-actions">
+            {allRows.length > 0 && (
+              <Segmented
+                label="담은 ETF 유형"
+                mode="pressed"
+                size="sm"
+                className="etf-seg-inline"
+                options={STYLE_CHOICES}
+                value={styleFilter}
+                onChange={onStyleFilter}
+              />
+            )}
+            <span className="etf-table-hint">행 클릭: 그 ETF의 구성</span>
+          </div>
         </div>
         {allRows.length === 0 ? (
           <Notice title="이 종목을 담은 ETF가 없습니다" wide={false} />
-        ) : rows.length === 0 ? (
+        ) : sortedRows.length === 0 ? (
           <Notice title="선택한 유형의 ETF가 없습니다" wide={false} />
         ) : (
-          <div className="etf-table-wrap" data-scroll="">
+          <div className="etf-table-wrap">
             <table className="etf-table" aria-label="담은 ETF 표">
               <thead>
                 <tr>
-                  <th scope="col">ETF</th>
-                  <th scope="col">유형</th>
-                  <th scope="col" className="etf-num">비중</th>
-                  <th scope="col" className="etf-num">비교</th>
+                  <SortHeader columnKey="name" label="ETF" sort={sort} onSort={onSort} />
+                  <SortHeader columnKey="style" label="유형" sort={sort} onSort={onSort} hide="s" />
+                  <SortHeader columnKey="weight" label="비중" sort={sort} onSort={onSort} numeric />
+                  <th scope="col" className="etf-num">동작</th>
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row) => {
+                {shownRows.map((row) => {
                   const picked = basket.includes(row.fund.code);
                   return (
                     <tr key={row.fund.code} data-code={row.fund.code} onClick={() => onOpenFund(row.fund.code)}>
@@ -149,7 +178,7 @@ function Holders({
                         </button>
                         <span className="etf-row-code">{row.fund.code}</span>
                       </td>
-                      <td>
+                      <td className="etf-hide-s">
                         <Badge tone={row.fund.style === "active" ? "accent" : "neutral"}>
                           {row.fund.style === "active" ? "액티브" : "패시브"}
                         </Badge>
@@ -162,24 +191,36 @@ function Holders({
                         <span className="etf-weight-value">{formatPercent(row.weightBps)}</span>
                       </td>
                       <td className="etf-num">
-                        <button
-                          type="button"
-                          className="etf-compare"
-                          aria-pressed={picked}
-                          aria-label={`${row.fund.name} 비교 담기`}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            onToggleBasket(row.fund.code);
-                          }}
-                        >
-                          {picked ? "담김" : "+비교"}
-                        </button>
+                        <span className="etf-row-actions">
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            aria-pressed={picked}
+                            aria-label={`${row.fund.name} 비교 담기`}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              onToggleBasket(row.fund.code);
+                            }}
+                          >
+                            {picked ? "담김" : "+비교"}
+                          </button>
+                        </span>
                       </td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
+            {sortedRows.length > VISIBLE_ROWS && (
+              <button
+                type="button"
+                className="btn etf-show-all"
+                aria-expanded={showAll}
+                onClick={() => setShowAll(!showAll)}
+              >
+                {showAll ? `상위 ${VISIBLE_ROWS}개만 보기` : `모두 보기 (${sortedRows.length}개)`}
+              </button>
+            )}
           </div>
         )}
       </section>
@@ -192,63 +233,121 @@ export function ReverseTab({
   basket,
   drillBack = null,
   onStock,
-  onHstyle,
+  onChange,
   onOpenFund,
   onToggleBasket,
 }: ReverseTabProps) {
-  const { stock, hstyle } = state;
+  const { stock, hstyle, order } = state;
+  const listboxId = useId();
   const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
   const search = useSymbolSearch(query.trim());
   const acc = useEtfAccumulation(5, "all");
   const quickPicks = (acc.data?.rows ?? []).slice(0, QUICK_PICK_LIMIT);
   const results = (query.trim() === "" ? [] : search.data?.rows ?? [])
     .filter((row) => row.kind !== "etf" && row.kind !== "index")
     .slice(0, SEARCH_RESULT_LIMIT);
+  const listOpen = open && results.length > 0;
+  const clampedActive = activeIndex >= 0 && activeIndex < results.length ? activeIndex : -1;
+  const activeOptionId = clampedActive >= 0 ? `${listboxId}-opt-${results[clampedActive]!.code}` : undefined;
+
+  const choose = (code: string) => {
+    setOpen(false);
+    setActiveIndex(-1);
+    onStock(code);
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "ArrowDown") {
+      if (results.length === 0) return;
+      event.preventDefault();
+      setOpen(true);
+      setActiveIndex((current) => (current + 1) % results.length);
+    } else if (event.key === "ArrowUp") {
+      if (results.length === 0) return;
+      event.preventDefault();
+      setOpen(true);
+      setActiveIndex((current) => (current <= 0 ? results.length - 1 : current - 1));
+    } else if (event.key === "Enter") {
+      if (!listOpen) return;
+      event.preventDefault();
+      const target = results[clampedActive >= 0 ? clampedActive : 0];
+      if (target !== undefined) choose(target.code);
+    } else if (event.key === "Escape") {
+      if (!open) return;
+      event.preventDefault();
+      setOpen(false);
+      setActiveIndex(-1);
+    }
+  };
 
   return (
     <>
       <section className="etf-card etf-card-wide" aria-label="종목 찾기">
-        <input
-          type="search"
-          className="ui-field etf-search"
-          aria-label="종목 이름·코드 검색"
-          placeholder="종목 이름·코드로 찾기"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
+        <div className="etf-combobox etf-sr-label">
+          <Field
+            type="search"
+            label="종목 검색"
+            role="combobox"
+            aria-label="종목 이름·코드 검색"
+            aria-expanded={listOpen}
+            aria-controls={listboxId}
+            aria-autocomplete="list"
+            aria-activedescendant={activeOptionId}
+            className="etf-search"
+            placeholder="종목 이름·코드로 찾기"
+            value={query}
+            onFocus={() => setOpen(true)}
+            onBlur={() => setOpen(false)}
+            onKeyDown={handleKeyDown}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setOpen(true);
+              setActiveIndex(-1);
+            }}
+          />
+          {listOpen && (
+            <ul id={listboxId} role="listbox" className="etf-stock-results" aria-label="종목 검색 결과">
+              {results.map((row, index) => {
+                const isActive = index === clampedActive;
+                return (
+                  <li
+                    key={row.code}
+                    id={`${listboxId}-opt-${row.code}`}
+                    role="option"
+                    data-code={row.code}
+                    data-active={isActive ? "true" : undefined}
+                    aria-selected={row.code === stock || isActive}
+                    onMouseDown={(event) => {
+                      event.preventDefault();
+                      choose(row.code);
+                    }}
+                    onClick={() => choose(row.code)}
+                  >
+                    <span>{row.name}</span>
+                    <span className="etf-row-code">{row.code}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
         {quickPicks.length > 0 && (
           <div className="etf-quick-picks" role="group" aria-label="최근 매집 인기 종목">
             <span className="etf-quick-label">최근 매집</span>
             {quickPicks.map((row) => (
-              <button
+              <Chip
                 key={row.code}
-                type="button"
-                className="etf-quick-btn"
                 data-code={row.code}
-                aria-pressed={row.code === stock}
-                onClick={() => onStock(row.code)}
+                pressed={row.code === stock}
+                onPressedChange={() => onStock(row.code)}
               >
                 {row.name}
-              </button>
+              </Chip>
             ))}
           </div>
-        )}
-        {results.length > 0 && (
-          <ul className="etf-stock-results" aria-label="종목 검색 결과">
-            {results.map((row) => (
-              <li key={row.code}>
-                <button
-                  type="button"
-                  data-code={row.code}
-                  aria-pressed={row.code === stock}
-                  onClick={() => onStock(row.code)}
-                >
-                  <span>{row.name}</span>
-                  <span className="etf-row-code">{row.code}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
         )}
       </section>
       {stock === null ? (
@@ -258,9 +357,11 @@ export function ReverseTab({
           key={stock}
           code={stock}
           styleFilter={hstyle}
+          sort={order}
           basket={basket}
           drillBack={drillBack}
-          onStyleFilter={onHstyle}
+          onStyleFilter={(next) => onChange({ ...state, hstyle: next })}
+          onSort={(key) => onChange({ ...state, order: nextSort(order, key) })}
           onOpenFund={onOpenFund}
           onToggleBasket={onToggleBasket}
         />

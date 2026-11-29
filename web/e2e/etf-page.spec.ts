@@ -376,8 +376,8 @@ test.describe("1440×900", () => {
       await expect(page.locator(".etf-flow-rank-box").first()).toBeVisible();
       const rankBox = await bgPair(".etf-flow-rank-box");
       expect(rankBox.inset, `${theme} TOP 상자`).not.toBe(rankBox.card);
-      const stickyHead = await bgPair(".etf-table-wrap[data-scroll] th");
-      expect(stickyHead.inset, `${theme} 붙박이 표 머리`).toBe(stickyHead.card);
+      const tableHead = await bgPair(".etf-table th");
+      expect(tableHead.inset, `${theme} 표 머리`).toBe("rgba(0, 0, 0, 0)");
 
       await page.goto("/etf?tab=overlap&basket=444200,091160");
       await page.getByRole("table", { name: "겹침 행렬" }).locator('[data-row="444200"][data-column="091160"]').click();
@@ -482,6 +482,90 @@ test.describe("1440×900", () => {
     await expect(fundButton(page, "444200").locator(".etf-fund-metric")).toHaveText("1.20조원");
     const codes = await list(page).locator("[data-code]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-code")));
     expect(codes).toEqual(["444200", "091160", "426030"]);
+  });
+
+  test("표 열 머리를 누르면 순서가 바뀌고 aria-sort가 따라 바뀐다", async ({ page }) => {
+    await page.goto("/etf?code=444200&tab=holdings");
+    const holdingsTable = page.getByRole("table", { name: "구성 종목 표" });
+    const weightHeader = holdingsTable.getByRole("columnheader", { name: /비중/ }).first();
+    await expect(weightHeader).toHaveAttribute("aria-sort", "none");
+
+    await weightHeader.getByRole("button").click();
+    await expect(weightHeader).toHaveAttribute("aria-sort", "descending");
+    await expect(holdingsTable.locator("tbody tr").first()).toHaveAttribute("data-code", "005380");
+
+    await weightHeader.getByRole("button").click();
+    await expect(weightHeader).toHaveAttribute("aria-sort", "ascending");
+    await expect(holdingsTable.locator("tbody tr").first()).toHaveAttribute("data-code", "0222D0");
+
+    await page.goto("/etf?tab=flows");
+    const flowTable = page.getByRole("table", { name: "자금 유출입 랭킹 표" });
+    const aumHeader = flowTable.getByRole("columnheader", { name: /순자산총액/ });
+    await expect(aumHeader).toHaveAttribute("aria-sort", "none");
+    await aumHeader.getByRole("button").click();
+    await expect(aumHeader).toHaveAttribute("aria-sort", "descending");
+    const firstDesc = await flowTable.locator("tbody tr").first().getAttribute("data-code");
+
+    await aumHeader.getByRole("button").click();
+    await expect(aumHeader).toHaveAttribute("aria-sort", "ascending");
+    const firstAsc = await flowTable.locator("tbody tr").first().getAttribute("data-code");
+    expect(firstAsc).not.toBe(firstDesc);
+  });
+
+  test("자금 흐름의 대상은 Select 하나이고 토글 칩은 둘이다", async ({ page }) => {
+    await page.goto("/etf?tab=flows");
+    const controls = page.getByRole("region", { name: "자금 흐름 필터" });
+    await expect(controls.getByRole("combobox", { name: "대상" })).toHaveCount(1);
+    await expect(controls.getByRole("combobox")).toHaveCount(1);
+    const chipGroup = controls.getByRole("group", { name: "자금 흐름 조건 필터" });
+    await expect(chipGroup.locator(".ui-chip")).toHaveCount(2);
+    await expect(chipGroup.getByRole("button", { name: "3일+ 연속" })).toBeVisible();
+    await expect(chipGroup.getByRole("button", { name: "AUM 1,000억+" })).toBeVisible();
+  });
+
+  test("좌수 차트에 초점을 두고 화살표를 누르면 툴팁 날짜가 하루씩 옮겨진다", async ({ page }) => {
+    await page.goto("/etf?code=444200&tab=shares");
+    const stage = page.locator(".etf-shares-stage");
+    await expect(stage).toBeVisible();
+    await stage.focus();
+
+    const tooltip = page.getByTestId("etf-shares-tooltip");
+    await expect(tooltip).toBeVisible();
+    const dateLast = await tooltip.locator("strong").textContent();
+
+    await page.keyboard.press("ArrowLeft");
+    const datePrev = await tooltip.locator("strong").textContent();
+    expect(datePrev).not.toBe(dateLast);
+
+    await page.keyboard.press("ArrowRight");
+    await expect(tooltip.locator("strong")).toHaveText(dateLast!);
+  });
+
+  test("편입 변경 날짜 띠는 한 줄이고 높이가 날짜 수와 무관하다", async ({ page, scenario }) => {
+    const pairs30 = Array.from({ length: 30 }, (_, index) => {
+      const day = String(30 - index).padStart(2, "0");
+      const prevDay = String(Math.max(1, 29 - index)).padStart(2, "0");
+      return {
+        before: `2026-10-${prevDay}`,
+        after: `2026-10-${day}`,
+        commonScale: 1,
+        added: 1,
+        removed: 0,
+        increased: 2,
+        decreased: 1,
+      };
+    });
+    scenario.reply("/api/etf/funds/444200/history", {
+      body: { code: "444200", firstCollectedOn: "2026-10-01", pairs: pairs30 },
+    });
+    await page.goto("/etf?code=444200&tab=history");
+    const timeline = page.locator(".etf-timeline");
+    const buttons = timeline.getByRole("button");
+    await expect(buttons).toHaveCount(30);
+    const tops = await buttons.evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().top)));
+    expect(new Set(tops).size).toBe(1);
+    const box = await timeline.boundingBox();
+    expect(box!.height).toBeLessThanOrEqual(84);
   });
 });
 

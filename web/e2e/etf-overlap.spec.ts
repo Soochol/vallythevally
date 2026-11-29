@@ -80,8 +80,8 @@ test("겹침에서 고른 칸은 주소에 남고 새로 고침해도 같은 쌍
 
 test("역추적에서 종목을 찾으면 담은 ETF가 보이고 행을 누르면 그 ETF의 구성 탭이 열린다", async ({ page }) => {
   await page.goto("/etf?tab=reverse");
-  await page.getByRole("searchbox", { name: "종목 이름·코드 검색" }).fill("삼성전자");
-  await page.getByRole("list", { name: "종목 검색 결과" }).locator('[data-code="005930"]').click();
+  await page.getByRole("combobox", { name: "종목 이름·코드 검색" }).fill("삼성전자");
+  await page.getByRole("listbox", { name: "종목 검색 결과" }).locator('[data-code="005930"]').click();
   await expect(page).toHaveURL(/stock=005930/);
   const rows = page.getByRole("table", { name: "담은 ETF 표" }).locator("tbody tr");
   const holders = etfHoldersOf("005930").holders;

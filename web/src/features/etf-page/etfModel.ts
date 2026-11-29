@@ -272,23 +272,26 @@ export function isMaInverseAligned(ma: EtfMaStates): boolean {
   return ma.ma20 === "below" && ma.ma60 === "below" && ma.ma120 === "below";
 }
 
-export type RadarChipFilter = "all" | "added" | "aligned" | "multi";
+export type AccumulationCondition = "added" | "aligned" | "multi";
 
 export function filterAccumulationRows(
   rows: readonly EtfAccumulationRow[],
-  chip: RadarChipFilter,
+  conditions: ReadonlySet<AccumulationCondition>,
   direction: EtfAccumulationDirection = "buy",
 ): EtfAccumulationRow[] {
-  if (direction === "sell") {
-    if (chip === "added") return rows.filter((row) => row.removedEtfCount > 0);
-    if (chip === "aligned") return rows.filter((row) => isMaInverseAligned(row.ma));
-    if (chip === "multi") return rows.filter((row) => row.sellingEtfCount >= 3);
-    return [...rows];
-  }
-  if (chip === "added") return rows.filter((row) => row.addedEtfCount > 0);
-  if (chip === "aligned") return rows.filter((row) => maAlignedCount(row.ma) === 3);
-  if (chip === "multi") return rows.filter((row) => row.buyingEtfCount >= 3);
-  return [...rows];
+  if (conditions.size === 0) return [...rows];
+  return rows.filter((row) => {
+    if (direction === "sell") {
+      if (conditions.has("added") && row.removedEtfCount <= 0) return false;
+      if (conditions.has("aligned") && !isMaInverseAligned(row.ma)) return false;
+      if (conditions.has("multi") && row.sellingEtfCount < 3) return false;
+      return true;
+    }
+    if (conditions.has("added") && row.addedEtfCount <= 0) return false;
+    if (conditions.has("aligned") && maAlignedCount(row.ma) !== 3) return false;
+    if (conditions.has("multi") && row.buyingEtfCount < 3) return false;
+    return true;
+  });
 }
 
 export interface RadarSummary {
@@ -319,7 +322,7 @@ export function radarSummary(
   return { total: rows.length, edgeStocks, trendStocks, topRow };
 }
 
-export type HistoryKindFilter = "all" | "changed" | "buy" | "sell";
+export type HistoryKindFilter = "all" | "changed" | "added" | "increased" | "decreased" | "removed" | "buy" | "sell";
 
 export interface DisplayedChangeRow {
   row: EtfChangeRow;
@@ -350,6 +353,9 @@ export function projectChangeRow(row: EtfChangeRow, xrayOn: boolean): DisplayedC
 
 export function filterChangeRows(rows: readonly DisplayedChangeRow[], filter: HistoryKindFilter): DisplayedChangeRow[] {
   if (filter === "changed") return rows.filter((item) => item.kind !== "unchanged");
+  if (filter === "added" || filter === "increased" || filter === "decreased" || filter === "removed") {
+    return rows.filter((item) => item.kind === filter);
+  }
   if (filter === "buy") return rows.filter((item) => item.kind === "added" || item.kind === "increased");
   if (filter === "sell") return rows.filter((item) => item.kind === "removed" || item.kind === "decreased");
   return [...rows];
