@@ -24,12 +24,12 @@ export function ConnectionIndicator({ view, short = false, className = "" }: { v
   const text = short ? shortConnectionText(view) : view.text;
   return (
     <span role="status" className={`flex min-w-0 items-center gap-1.5 ${className}`}>
-      <button type="button" className="flex min-w-0 items-center gap-1.5 rounded-s hover:text-text" title={`${name} 연결 설정 열기`} onClick={() => openSystemSettings("kiwoom")}>
+      <button type="button" className="flex min-w-0 items-center gap-1.5 rounded-s hover:text-text phone:min-h-11 phone:min-w-11" title={`${name} 연결 설정 열기`} onClick={() => openSystemSettings("kiwoom")}>
         <span aria-hidden="true" className="conn-dot" data-tone={view.tone} data-pulse={view.pulse || undefined} />
         <span className={`truncate ${view.tone === "red" ? "font-semibold text-danger" : ""}`}>{text}</span>
       </button>
       {view.action && (
-        <button type="button" aria-label={view.action.kind === "connect" ? `${name}에 연결` : undefined} title={error ?? undefined} className={STATUS_BUTTON} disabled={!view.action.enabled || busy} onClick={connect}>
+        <button type="button" aria-label={view.action.kind === "connect" ? `${name}에 연결` : undefined} title={error ?? undefined} className={`${STATUS_BUTTON} phone:h-11 phone:min-w-11 phone:px-3`} disabled={!view.action.enabled || busy} onClick={connect}>
           {view.action.label}
         </button>
       )}

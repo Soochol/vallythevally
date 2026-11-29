@@ -55,14 +55,14 @@ export function SentenceEditor({ screenEditing, chosen, entries, blocked, menu, 
   const invalid = !checked.ok;
   const summary = screenSummary(chosen.screen);
   return <section ref={section} aria-label="조건식 편집" className="flex-none border-b border-line">
-    <div ref={head} data-chart-control title={summary.full} className="flex h-[var(--win-head-h)] items-center gap-1 pl-2 pr-1.5">
+    <div ref={head} data-chart-control title={summary.full} className="flex h-[var(--win-head-h)] items-center gap-1 pl-2 pr-1.5 phone:h-[52px]">
       <fieldset disabled={busy} className="contents">
         <ScreenerMenu label="조건식 고르기" items={entries.map((entry) => ({ kind: "radio", label: entry.title, checked: entry.source.id === chosen.source.id, onSelect: () => choose(entry.source.id) }))}><span className="truncate text-b font-[700]">{chosen.title}</span><ChevronIcon /></ScreenerMenu>
         {chosen.dirty && <ChangedBadge />}
       </fieldset>
       <span className="min-w-1 flex-1" />
-      {!editing && chosen.dirty && <button type="button" title="저장 (Ctrl+S)" className="btn btn-sm flex-none" disabled={!canSave} onClick={save}>{busy ? "저장 중" : "저장"}</button>}
-      <button ref={opener} type="button" aria-haspopup="dialog" aria-expanded={editing} className="btn btn-sm flex-none gap-1 aria-expanded:border-accent aria-expanded:text-accent" onClick={() => onEditingChange(!editing)}><PenIcon size={14} />편집</button>
+      {!editing && chosen.dirty && <button type="button" title="저장 (Ctrl+S)" className="btn btn-sm flex-none phone:h-11 phone:min-w-11" disabled={!canSave} onClick={save}>{busy ? "저장 중" : "저장"}</button>}
+      <button ref={opener} type="button" aria-haspopup="dialog" aria-expanded={editing} className="btn btn-sm flex-none gap-1 aria-expanded:border-accent aria-expanded:text-accent phone:h-11 phone:min-w-11" onClick={() => onEditingChange(!editing)}><PenIcon size={14} />편집</button>
       <RunButton running={running} disabled={blocked || running || busy || invalid} title={blocked ? BLOCKED_HINT : undefined} onRun={onRun} />
       {menu(screenItems)}
     </div>
@@ -91,7 +91,7 @@ function screenSummary(screen: Screen): { line: string; full: string } {
 }
 
 function RunButton({ running, disabled, title = "실행 (Ctrl+Enter)", onRun }: { running: boolean; disabled: boolean; title?: string; onRun(): void }) {
-  return <button type="button" title={title} aria-keyshortcuts="Control+Enter Meta+Enter" className="btn-primary btn-sm flex flex-none items-center gap-1" disabled={disabled} onClick={onRun}>{running ? <SpinnerIcon /> : <PlayIcon />}{running ? "실행 중" : "실행"}</button>;
+  return <button type="button" title={title} aria-keyshortcuts="Control+Enter Meta+Enter" className="btn-primary btn-sm flex flex-none items-center gap-1 phone:h-11 phone:min-w-11" disabled={disabled} onClick={onRun}>{running ? <SpinnerIcon /> : <PlayIcon />}{running ? "실행 중" : "실행"}</button>;
 }
 
 interface WindowProps {

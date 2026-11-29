@@ -1,9 +1,13 @@
 pub mod evaluate;
+pub mod notify;
+pub mod runner;
 pub mod schedule;
 pub mod store;
 pub mod types;
 
 pub use evaluate::{AccountStatus, Evaluation, EvaluationInput, QuoteSnapshot, SymbolStatus, evaluate, reference_price, settled_carry};
+pub use notify::{format_alert, notify_if_needed};
+pub use runner::{AccumulateEnv, AccumulateEvent, AccumulateService, LiveAccumulateEnv};
 pub use schedule::{due_on, matches_calendar_day, next_run_date, next_trading_day, scheduled_time};
 pub use store::{AccumulateStore, RecordRunOutcome, RunOutcomeUpdate, StoreError};
 pub use types::{

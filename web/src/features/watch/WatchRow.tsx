@@ -190,7 +190,7 @@ function WatchRowFrame({ list, code, groupId, index, last, columns, template, va
         }}
         style={template}
         className={`grid gap-x-2 ${LIST_ROW_HEIGHT} w-full items-center ${grouped ? "pl-5" : "pl-3"} pr-3 text-left outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--accent)] phone:h-auto phone:min-h-[56px] phone:px-4 phone:py-2 ${
-          editing ? (grouped ? "phone:pr-[220px]" : "phone:pr-[176px]") : ""
+          editing ? (grouped ? "phone:pr-[240px]" : "phone:pr-[192px]") : ""
         }`}
       >
         <span className={`flex min-w-0 items-center gap-1 ${unknown ? "opacity-50" : ""}`}>
@@ -211,14 +211,14 @@ function WatchRowFrame({ list, code, groupId, index, last, columns, template, va
         editing && (
           <div className="absolute right-2 top-1/2 flex -translate-y-1/2 gap-1">
             {grouped && <GroupMoveMenu list={list} row={row} name={name} onNaming={onNaming} onMoved={onMoved} onRemoveFromList={() => remove(true)} />}
-            <TransferMenu list={list} row={row} name={name} buttonClass="icon-btn h-10 w-10" />
-            <button type="button" className="icon-btn h-10 w-10" aria-label={`${name} 위로`} disabled={index === 0} onClick={() => move(-1)}>
+            <TransferMenu list={list} row={row} name={name} buttonClass="icon-btn h-11 w-11" />
+            <button type="button" className="icon-btn h-11 w-11" aria-label={`${name} 위로`} disabled={index === 0} onClick={() => move(-1)}>
               <ArrowIcon dir="up" />
             </button>
-            <button type="button" className="icon-btn h-10 w-10" aria-label={`${name} 아래로`} disabled={last} onClick={() => move(1)}>
+            <button type="button" className="icon-btn h-11 w-11" aria-label={`${name} 아래로`} disabled={last} onClick={() => move(1)}>
               <ArrowIcon dir="down" />
             </button>
-            <button type="button" className="icon-btn h-10 w-10 text-danger" aria-label={`${name} 지우기`} onClick={() => remove()}>
+            <button type="button" className="icon-btn h-11 w-11 text-danger" aria-label={`${name} 지우기`} onClick={() => remove()}>
               <CloseIcon size={18} />
             </button>
           </div>
@@ -269,7 +269,7 @@ function GroupMoveMenu({ list, row, name, onNaming, onMoved, onRemoveFromList }:
       <button
         ref={button}
         type="button"
-        className="icon-btn h-10 w-10"
+        className="icon-btn h-11 w-11"
         title="그룹으로 옮기기"
         aria-label={`${name} 그룹으로 옮기기`}
         aria-haspopup="menu"

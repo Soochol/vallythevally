@@ -104,6 +104,12 @@ impl HubHandle {
         rx.await.ok().flatten()
     }
 
+    pub async fn is_krx_vi_active(&self, code: StockCode) -> bool {
+        let (reply, rx) = oneshot::channel();
+        self.send(HubInput::KrxViActive { code, reply });
+        rx.await.unwrap_or(false)
+    }
+
     /// 07:45 `BarService::clear_all` 바로 뒤에 부른다. 모든 키를 다시 시드하고 `reload { daily_reset }`을 보낸다.
     pub fn daily_reset(&self) {
         self.send(HubInput::DailyReset);
@@ -131,6 +137,7 @@ enum HubInput {
     SubscribeWhales(ConnId),
     UnsubscribeWhales(ConnId),
     Snapshot { key: SeriesKey, reply: oneshot::Sender<Option<HubSnapshot>> },
+    KrxViActive { code: StockCode, reply: oneshot::Sender<bool> },
     DailyReset,
     SourceSwitched,
     Seeded { key: SeriesKey, generation: u64, result: Result<Seed, BarError> },
@@ -425,6 +432,9 @@ impl MarketHub {
                     recent_confirmed: ks.recent_confirmed.iter().copied().collect(),
                 });
                 let _ = reply.send(snap);
+            }
+            HubInput::KrxViActive { code, reply } => {
+                let _ = reply.send(self.vi.is_active_at(code, ViMarket::Krx, now));
             }
             HubInput::DailyReset => {
                 self.broker_history.clear();

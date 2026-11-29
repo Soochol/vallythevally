@@ -330,6 +330,8 @@
 }
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
   [data-legend-head] { display:none; }
+  [data-indicator-edit], [data-indicator-fold], [data-compare-row] > button { position:relative; overflow:visible; }
+  [data-indicator-edit]::after, [data-indicator-fold]::after, [data-compare-row] > button::after { content:""; position:absolute; inset:50% auto auto 50%; width:max(100%, var(--touch-min)); height:max(100%, var(--touch-min)); transform:translate(-50%, -50%); }
 }
 .chart-extreme[data-extreme=high]>i { background:var(--up); }
 .chart-extreme[data-extreme=high] b { color:var(--up); }
