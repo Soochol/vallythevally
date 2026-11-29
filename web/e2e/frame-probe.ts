@@ -12,7 +12,7 @@ declare global {
         data: ReturnType<Series["data"]>;
         updates: Update[];
         scaleMode: PriceScaleMode;
-        style: { color: string | null; width: number | null; opacity: number | null; bullColor: string | null; bearColor: string | null };
+        style: { color: string | null; width: number | null; opacity: number | null; bullColor?: string; bearColor?: string };
       }[];
       candleY(price: number): number | null;
       hold(): void;
@@ -64,8 +64,8 @@ export function installFrameProbe(): void {
           color: "color" in options && typeof options.color === "string" ? options.color : null,
           width: "lineWidth" in options && typeof options.lineWidth === "number" ? options.lineWidth : null,
           opacity: "opacity" in options && typeof options.opacity === "number" ? options.opacity : null,
-          bullColor: "bullColor" in options && typeof options.bullColor === "string" ? options.bullColor : null,
-          bearColor: "bearColor" in options && typeof options.bearColor === "string" ? options.bearColor : null,
+          ...("bullColor" in options && typeof options.bullColor === "string" ? { bullColor: options.bullColor } : {}),
+          ...("bearColor" in options && typeof options.bearColor === "string" ? { bearColor: options.bearColor } : {}),
         },
       };
     }),
