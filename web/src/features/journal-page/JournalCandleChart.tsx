@@ -23,6 +23,7 @@ import { JumpableFeed } from "../../chart/jumpFeed";
 import { readThemeTokens, type ThemeTokens } from "../../chart/theme";
 import { formatBarTime, formatTickMark, fromChartTime, isIntraday, toChartTime } from "../../chart/time";
 import { PendingScroll } from "../../chart/timeAxis";
+import { attachChartPageZoomGuard } from "../../chart/wheelZoomGuard";
 import { subscribeTheme } from "../../persist/theme";
 import { buildBarFillClusters, findBarIndexForFill, JournalTradeOverlay } from "./journalChartOverlay";
 import {
@@ -401,6 +402,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
       }
     };
     chart.chartElement().addEventListener("wheel", onWheel, { capture: true, passive: false });
+    const detachWheelZoomGuard = boxRef.current ? attachChartPageZoomGuard(boxRef.current) : () => {};
 
     const onRangeChange = (range: { from: number; to: number } | null) => {
       if (boxRef.current && range !== null) {
@@ -460,6 +462,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
       chart.unsubscribeCrosshairMove(onCrosshair);
       chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRangeChange);
       chart.chartElement().removeEventListener("wheel", onWheel, true);
+      detachWheelZoomGuard();
       feedRef.current?.dispose();
       feedRef.current = null;
       chart.remove();

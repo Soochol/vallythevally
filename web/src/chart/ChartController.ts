@@ -70,6 +70,7 @@ import { chartTimeProjection, PendingScroll, preserveInitialOrTimeRange } from "
 import { formatBarTime, formatTickMark, fromChartTime, isIntraday, isRegularHours, toChartTime } from "./time";
 import type { ChartExtension, ExtensionFactory } from "./extensions";
 import { InitialRange, RIGHT_OFFSET } from "./initialRange";
+import { attachChartPageZoomGuard } from "./wheelZoomGuard";
 
 /** 왼쪽 끝이 이 봉 수 안으로 들어오면 과거 페이지를 받는다(frontend.md §5.7). */
 const LOAD_OLDER_WITHIN = 50;
@@ -248,6 +249,7 @@ export class ChartController {
   private lastRealtimeAt: UnixSeconds | null = null;
   private stalledAt: UnixSeconds | null = null;
   private readonly unwatch: () => void;
+  private readonly detachWheelZoomGuard: () => void;
   private readonly socket: MarketSocketLike | undefined;
   private tradeFeedSub: { symbol: SymbolCode; venue: ShownVenue | null; stop: () => void } | null = null;
   private programFeedSub: { symbol: SymbolCode; stop: () => void } | null = null;
@@ -294,6 +296,7 @@ export class ChartController {
     this.chart = createChart(el, { ...this.chartOptions(), autoSize: true });
     this.axisLabels = new AxisLabelCache(this.chart, () => this.scheduleFrame(), (series) => series === this.main.api);
     this.chart.chartElement().addEventListener("wheel", this.onWheel, { capture: true, passive: false });
+    this.detachWheelZoomGuard = attachChartPageZoomGuard(el);
     // 주 시리즈를 바꿔 붙이는 동안 가격 pane이 비어도 라이브러리가 지우지 않게 한다. 지우면 지표 패널이 0번이 된다.
     this.chart.panes()[0]?.setPreserveEmptyPane(true);
     this.main = addMainSeries(this.chart, "candle", this.tokens, false, this.lastPriceHost, this.priceAxisGeometry());
@@ -863,6 +866,7 @@ export class ChartController {
     this.el.removeEventListener("pointerleave", this.clearPointedBar);
     this.crosshairMarker.dispose();
     this.chart.chartElement().removeEventListener("wheel", this.onWheel, true);
+    this.detachWheelZoomGuard();
     this.extensions.forEach((ext) => ext.dispose());
     this.extensions.clear();
     if (this.frame !== null) cancelAnimationFrame(this.frame);
