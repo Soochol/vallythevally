@@ -333,14 +333,7 @@
 }
 
 @container wh-window (max-width: 440px) {
-  .wh-col-count,
   .wh-col-code {
     display: none;
-  }
-}
-
-@container wh-window (max-width: 380px) {
-  .wh-table {
-    min-width: 360px;
   }
 }

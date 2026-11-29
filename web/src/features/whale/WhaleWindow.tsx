@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WindowId } from "../../layout/kinds";
 import { formatPrice } from "../../lib/format";
@@ -15,6 +15,8 @@ import {
   aggregateWhaleRows,
   DEFAULT_WHALE_MIN_WON,
   filterWhaleEvents,
+  fitWhaleRankColumns,
+  fitWhaleStreamColumns,
   formatWhaleTime,
   formatWhaleWon,
   parseCustomWon,
@@ -48,8 +50,25 @@ export function WhaleWindow({ id }: { id: WindowId }) {
   const [view, setView] = useState<WhaleViewMode>("stream");
   const [query, setQuery] = useState("");
   const [rankSort, setRankSort] = useState<WhaleRankSort>("count");
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [bodyWidth, setBodyWidth] = useState(600);
 
   useEffect(() => dropPendingOpen, []);
+
+  useEffect(() => {
+    const element = bodyRef.current;
+    if (!element) return;
+    const sync = () => {
+      if (element.clientWidth > 0) setBodyWidth(element.clientWidth);
+    };
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const streamCols = useMemo(() => fitWhaleStreamColumns(bodyWidth), [bodyWidth]);
+  const rankCols = useMemo(() => fitWhaleRankColumns(bodyWidth), [bodyWidth]);
 
   const snapshot = paused ? frozenSnapshot : liveSnapshot;
 
@@ -175,7 +194,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
         />
       </div>
 
-      <div className="wh-body">
+      <div ref={bodyRef} className="wh-body">
         {!connected ? (
           <FeedConnectGate message={link?.message} />
         ) : view === "stream" ? (
@@ -184,13 +203,13 @@ export function WhaleWindow({ id }: { id: WindowId }) {
           ) : (
             <table className="wh-table" data-testid="whale-stream-table">
               <colgroup>
-                <col style={{ width: "68px" }} />
+                <col style={{ width: `${streamCols.timeWidth}px` }} />
                 <col />
-                <col style={{ width: "48px" }} />
-                <col style={{ width: "92px" }} />
-                <col style={{ width: "78px" }} />
-                <col className="wh-col-count" style={{ width: "64px" }} />
-                <col style={{ width: "84px" }} />
+                <col style={{ width: "44px" }} />
+                <col style={{ width: "86px" }} />
+                {streamCols.showPrice && <col style={{ width: "74px" }} />}
+                {streamCols.showCount && <col style={{ width: "64px" }} />}
+                {streamCols.showNet && <col style={{ width: "82px" }} />}
               </colgroup>
               <thead>
                 <tr>
@@ -198,9 +217,9 @@ export function WhaleWindow({ id }: { id: WindowId }) {
                   <th>종목</th>
                   <th className="wh-center">구분</th>
                   <th className="wh-num">체결금액</th>
-                  <th className="wh-num">체결가</th>
-                  <th className="wh-center wh-col-count">횟수</th>
-                  <th className="wh-num">순매수</th>
+                  {streamCols.showPrice && <th className="wh-num">체결가</th>}
+                  {streamCols.showCount && <th className="wh-center">횟수</th>}
+                  {streamCols.showNet && <th className="wh-num">순매수</th>}
                 </tr>
               </thead>
               <tbody>
@@ -223,7 +242,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
                         }
                       }}
                     >
-                      <td>{formatWhaleTime(ev.at)}</td>
+                      <td>{formatWhaleTime(ev.at, streamCols.compactTime)}</td>
                       <td>
                         <div className="wh-stock">
                           <span className="wh-stock-name">{nameOf(ev.symbol)}</span>
@@ -237,11 +256,15 @@ export function WhaleWindow({ id }: { id: WindowId }) {
                         <div className="wh-amt-bar" data-side={ev.side} style={{ width: `${barPct}%` }} />
                         <span className={`wh-amt-val ${ev.side === "buy" ? "wh-up" : "wh-down"}`}>{formatWhaleWon(ev.amountWon)}</span>
                       </td>
-                      <td className="wh-num">{formatPrice(ev.price, false)}</td>
-                      <td className="wh-center wh-col-count">
-                        <span className="wh-up">{summary?.buyCount ?? 0}</span>/<span className="wh-down">{summary?.sellCount ?? 0}</span>
-                      </td>
-                      <td className={`wh-num ${netWon > 0 ? "wh-up" : netWon < 0 ? "wh-down" : ""}`}>{formatWhaleWon(netWon, true)}</td>
+                      {streamCols.showPrice && <td className="wh-num">{formatPrice(ev.price, false)}</td>}
+                      {streamCols.showCount && (
+                        <td className="wh-center">
+                          <span className="wh-up">{summary?.buyCount ?? 0}</span>/<span className="wh-down">{summary?.sellCount ?? 0}</span>
+                        </td>
+                      )}
+                      {streamCols.showNet && (
+                        <td className={`wh-num ${netWon > 0 ? "wh-up" : netWon < 0 ? "wh-down" : ""}`}>{formatWhaleWon(netWon, true)}</td>
+                      )}
                     </tr>
                   );
                 })}
@@ -255,16 +278,16 @@ export function WhaleWindow({ id }: { id: WindowId }) {
             <colgroup>
               <col style={{ width: "36px" }} />
               <col />
-              <col style={{ width: "78px" }} />
+              {rankCols.showPrice && <col style={{ width: "78px" }} />}
+              <col style={{ width: "82px" }} />
               <col style={{ width: "86px" }} />
-              <col style={{ width: "92px" }} />
-              <col style={{ width: "92px" }} />
+              {rankCols.showTotal && <col style={{ width: "86px" }} />}
             </colgroup>
             <thead>
               <tr>
                 <th className="wh-center">#</th>
                 <th>종목</th>
-                <th className="wh-num">체결가</th>
+                {rankCols.showPrice && <th className="wh-num">체결가</th>}
                 <th
                   className="wh-center"
                   data-sortable=""
@@ -295,21 +318,23 @@ export function WhaleWindow({ id }: { id: WindowId }) {
                     순매수{rankSort === "net" ? " ▼" : ""}
                   </button>
                 </th>
-                <th
-                  className="wh-num"
-                  data-sortable=""
-                  data-sort-active={rankSort === "total" ? "" : undefined}
-                  aria-sort={rankSort === "total" ? "descending" : "none"}
-                >
-                  <button
-                    type="button"
-                    className="wh-sort-btn"
-                    onClick={() => setRankSort("total")}
-                    data-testid="whale-sort-total"
+                {rankCols.showTotal && (
+                  <th
+                    className="wh-num"
+                    data-sortable=""
+                    data-sort-active={rankSort === "total" ? "" : undefined}
+                    aria-sort={rankSort === "total" ? "descending" : "none"}
                   >
-                    총대금{rankSort === "total" ? " ▼" : ""}
-                  </button>
-                </th>
+                    <button
+                      type="button"
+                      className="wh-sort-btn"
+                      onClick={() => setRankSort("total")}
+                      data-testid="whale-sort-total"
+                    >
+                      총대금{rankSort === "total" ? " ▼" : ""}
+                    </button>
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -335,12 +360,12 @@ export function WhaleWindow({ id }: { id: WindowId }) {
                       <span className="wh-stock-code wh-col-code">{row.symbol}</span>
                     </div>
                   </td>
-                  <td className="wh-num">{formatPrice(row.lastPrice, false)}</td>
+                  {rankCols.showPrice && <td className="wh-num">{formatPrice(row.lastPrice, false)}</td>}
                   <td className="wh-center">
                     {row.totalCount} (<span className="wh-up">{row.buyCount}</span>/<span className="wh-down">{row.sellCount}</span>)
                   </td>
                   <td className={`wh-num ${row.netWon > 0 ? "wh-up" : row.netWon < 0 ? "wh-down" : ""}`}>{formatWhaleWon(row.netWon, true)}</td>
-                  <td className="wh-num">{formatWhaleWon(row.totalWon)}</td>
+                  {rankCols.showTotal && <td className="wh-num">{formatWhaleWon(row.totalWon)}</td>}
                 </tr>
               ))}
             </tbody>

@@ -53,3 +53,42 @@ test("고래 체결 창은 실시간 스트림·프리셋·커스텀 금액·종
   await page.getByTestId("whale-rank-table").locator('tbody tr[data-symbol="000660"]').click();
   await expect(cell(page)).toHaveAccessibleName(/SK하이닉스/);
 });
+
+test("좁은 폭 340px와 400px에서도 고래 체결 종목 이름 칸이 64px 이상 확보된다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [
+    { id: "cell-0", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS },
+    { id: "whale", link: "a", kind: "whale" },
+    ...layout.windows.filter((w) => w.kind !== "chart"),
+  ];
+  scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+
+  await page.goto("/");
+  await page.locator('[role=tab][data-window-id="whale"]').click();
+  const win = page.getByTestId("whale-window");
+  await expect(win).toBeVisible();
+
+  scenario.live.emit({
+    type: "whale_snapshot",
+    watchedCount: 10,
+    events: [
+      { id: 1, at: 1_764_205_210, symbol: "000660", side: "buy", price: 196_000, quantity: 1_200, amountWon: 235_200_000 },
+    ],
+    summaries: [
+      { symbol: "000660", buyCount: 1, sellCount: 0, buyWon: 235_200_000, sellWon: 0, netWon: 235_200_000, lastPrice: 196_000, lastAt: 1_764_205_210 },
+    ],
+  });
+
+  const nameCell = win.getByTestId("whale-stream-table").locator("tbody tr").first().locator("td").nth(1);
+  await expect(nameCell).toBeVisible();
+
+  for (const width of [400, 340]) {
+    await win.evaluate((el, w) => {
+      const target = el as HTMLElement;
+      target.style.width = `${w}px`;
+      target.style.maxWidth = `${w}px`;
+    }, width);
+    await expect.poll(async () => (await nameCell.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(64);
+  }
+});
