@@ -4,7 +4,7 @@ use domain::{Feed, Symbol, Venue};
 use setup::{DocumentKind, JSON_LIMIT, MAX_CHART_WINDOWS, MAX_HEATMAP_THEME_ID_BYTES, MAX_HEATMAP_THEME_NAME_CHARS, MAX_HEATMAP_THEME_SYMBOLS, MAX_HEATMAP_THEMES, MAX_WATCHLIST_ID_BYTES, MAX_WATCHLIST_NAME_CHARS, MAX_WATCHLISTS, MAX_WATCH_GROUPS};
 
 use crate::api::{self, ApiErrorCode, HeatmapThemes, LayoutInput, Screen, Screens, Watchlist, Watchlists, WindowContent};
-use crate::drawing_api::DrawingInput;
+use crate::drawing_api::{DrawingInput, PANEL_INDICATOR_ID_BYTES};
 use crate::http::{ApiFailure, AppState, symbol_list};
 use crate::screener::{RunnableScreen, parse_screen};
 use crate::userdata::{self, wire_name};
@@ -309,6 +309,20 @@ pub(crate) fn check_drawing(path_id: &str, d: &DrawingInput) -> Result<(), Refus
         && !GROUP_CHARS.contains(&group.chars().count())
     {
         return Err(invalid(format!("그룹 이름은 {}~{}자여야 합니다", GROUP_CHARS.start(), GROUP_CHARS.end())));
+    }
+    if let Some(panel) = &d.panel {
+        if d.tool.price_only() {
+            return Err(invalid(format!("{} 도구는 가격 패널에서만 그릴 수 있습니다", wire_name(&d.tool))));
+        }
+        if let Some(indicator_id) = &panel.indicator_id
+            && !PANEL_INDICATOR_ID_BYTES.contains(&indicator_id.len())
+        {
+            return Err(invalid(format!(
+                "패널 indicatorId는 {}~{}바이트여야 합니다",
+                PANEL_INDICATOR_ID_BYTES.start(),
+                PANEL_INDICATOR_ID_BYTES.end()
+            )));
+        }
     }
     Ok(())
 }

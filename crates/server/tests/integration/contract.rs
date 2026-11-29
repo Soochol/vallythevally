@@ -147,6 +147,7 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<Direction>(),
         generated::<Drawing>(),
         generated::<DrawingInput>(),
+        generated::<DrawingPanel>(),
         generated::<DrawingPoint>(),
         generated::<DrawingScope>(),
         generated::<DrawingTool>(),

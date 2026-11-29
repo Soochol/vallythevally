@@ -221,6 +221,7 @@ fn drawing_input(d: &Drawing) -> DrawingInput {
         z: d.z,
         group: d.group.clone(),
         scope: d.scope.clone(),
+        panel: d.panel.clone(),
         revision: d.revision,
     }
 }

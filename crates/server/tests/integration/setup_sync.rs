@@ -332,7 +332,9 @@ async fn fill(connector: &Connector) {
     connector.saved(&format!("/api/layouts/{LAYOUT_ONE}"), &layout(LAYOUT_ONE, "하나", 1_794_152_040_003, json!([charts[0], charts[2]]))).await;
     connector.saved(&format!("/api/layouts/{LAYOUT_TWO}"), &layout(LAYOUT_TWO, "둘", 1_794_152_040_004, charts)).await;
     connector.saved("/api/ui-state", &json!({"lastLayoutId": LAYOUT_TWO, "theme": "light", "watchCollapsed": true, "revision": 1_794_152_040_005_i64})).await;
-    connector.saved("/api/drawings/D1", &drawing("D1", "005930", json!({"kind": "symbol"}), 1_794_152_040_006)).await;
+    let mut d1 = drawing("D1", "005930", json!({"kind": "symbol"}), 1_794_152_040_006);
+    d1["panel"] = json!({"indicator": "rsi", "scale": "bound_0_100", "indicatorId": "rsi-1"});
+    connector.saved("/api/drawings/D1", &d1).await;
     connector.saved("/api/drawings/D2", &drawing("D2", "000660", json!({"kind": "layout", "layoutId": LAYOUT_ONE}), 1_794_152_040_007)).await;
     connector.saved("/api/drawings/D3", &drawing("D3", "005930", json!({"kind": "cell", "layoutId": LAYOUT_TWO, "windowId": "cell-1"}), 1_794_152_040_008)).await;
     connector.saved("/api/heatmap/themes", &json!({"themes": [{"id": "T1", "name": "반도체 소부장", "symbols": ["042700", "000660"]}], "revision": 1_794_152_040_009_i64})).await;
@@ -376,6 +378,7 @@ async fn what_one_pc_saves_the_other_pc_gets_with_the_same_revisions_and_a_setup
     let kinds: BTreeSet<String> = changed["kinds"].as_array().unwrap().iter().map(|kind| kind.as_str().unwrap().to_owned()).collect();
     assert_eq!(kinds, ["drawing", "heatmap_themes", "layout", "screens", "ui_state", "watchlists"].map(String::from).into());
     assert_eq!(b.snapshot().await, a.snapshot().await);
+    assert_eq!(b.get("/api/drawings?symbol=005930").await.1[0]["panel"], json!({"indicator": "rsi", "scale": "bound_0_100", "indicatorId": "rsi-1"}));
     assert_eq!(b.export().await, a.export().await);
     assert_eq!(b.sync_status().await["pendingDocuments"], 0);
     assert_eq!(b.sync_status().await["refusedDocuments"], 0);

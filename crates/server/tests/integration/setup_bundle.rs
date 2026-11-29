@@ -122,7 +122,9 @@ async fn fill(machine: &Machine) {
     machine.saved(&format!("/api/layouts/{LAYOUT_ONE}"), &layout(LAYOUT_ONE, "하나", 1_794_152_040_003_i64, json!([charts[0], charts[2]]))).await;
     machine.saved(&format!("/api/layouts/{LAYOUT_TWO}"), &layout(LAYOUT_TWO, "둘", 1_794_152_040_004_i64, charts)).await;
     machine.saved("/api/ui-state", &json!({"lastLayoutId": LAYOUT_TWO, "theme": "light", "watchCollapsed": true, "revision": 1_794_152_040_005_i64})).await;
-    machine.saved("/api/drawings/D1", &drawing("D1", "005930", json!({"kind": "symbol"}), 1_794_152_040_006_i64)).await;
+    let mut d1 = drawing("D1", "005930", json!({"kind": "symbol"}), 1_794_152_040_006_i64);
+    d1["panel"] = json!({"indicator": "rsi", "scale": "bound_0_100", "indicatorId": "rsi-1"});
+    machine.saved("/api/drawings/D1", &d1).await;
     machine.saved("/api/drawings/D2", &drawing("D2", "000660", json!({"kind": "layout", "layoutId": LAYOUT_ONE}), 1_794_152_040_007_i64)).await;
     machine.saved("/api/heatmap/themes", &json!({"themes": [
         {"id": "T1", "name": "반도체 소부장", "symbols": ["042700", "000660"]},
@@ -161,6 +163,8 @@ async fn an_exported_setup_imports_into_an_empty_database_with_every_response_eq
     assert_eq!((status, &answer["documents"]), (200, &json!(10)), "{answer}");
     let got = into.snapshot().await;
     assert_eq!(got, want);
+    assert_eq!(got["drawings"][0][0]["panel"], json!({"indicator": "rsi", "scale": "bound_0_100", "indicatorId": "rsi-1"}));
+    assert!(got["drawings"][0][1].get("panel").is_none());
     assert_eq!(got["layoutList"].as_array().unwrap().len(), 3);
     assert_eq!(into.export().await, bundle, "가져온 셋업을 다시 내보내면 같은 묶음이다");
     assert_eq!(into.import(&bundle).await.0, 200, "같은 묶음을 다시 가져와도 같다");
