@@ -1,6 +1,7 @@
 import type { IChartApi } from "lightweight-charts";
 import type { Bar } from "../api/generated/Bar";
 import type { CellView } from "./ChartController";
+import type { DrawingTarget } from "./drawings/panelTarget";
 import type { FineBars } from "./fineBars";
 import type { MainSeries } from "./series";
 
@@ -11,6 +12,8 @@ export interface ChartHost {
   bars(): readonly Bar[];
   view(): CellView | null;
   fineBars: FineBars;
+  drawingTargets(): readonly DrawingTarget[];
+  onDrawingTargets(listener: () => void): () => void;
 }
 export interface ChartExtension {
   reattach(): void;

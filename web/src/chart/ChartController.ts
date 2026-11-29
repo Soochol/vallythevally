@@ -47,6 +47,8 @@ import { CompareLegend } from "./compareLegend";
 import { CrosshairMarker } from "./crosshairMarker";
 import { type BarInterval, barInterval, crosshairVisible, matchingBarTime, PERIOD_ORDER, type PointedBar } from "./crosshairSync";
 import { DaySeparators } from "./daySeparators";
+import { ohlcSource } from "./drawings/magnet";
+import type { DrawingTarget } from "./drawings/panelTarget";
 import { extremeChange, type ExtremeTag, ExtremeTags } from "./extremeTags";
 import { FineBars } from "./fineBars";
 import { jumpBadgeEqual, type JumpBadgeState } from "./jumpBadge";
@@ -206,6 +208,7 @@ export class ChartController {
   private readonly daySeparators: DaySeparators;
   private readonly crosshairMarker: CrosshairMarker;
   private readonly pointedListeners = new Set<(bar: PointedBar, close: number | null) => void>();
+  private readonly drawingTargetListeners = new Set<() => void>();
   private pointerOwnsCrosshair = false;
   private elVisible = false;
   private pendingPaneLayout: { panes: PaneBounds[]; axisWidth: number; leftAxisWidth: number } | null = null;
@@ -356,12 +359,14 @@ export class ChartController {
       this.crosshairMarker.refresh();
       this.applyAxisWidth();
       this.indicators.applyStretch();
+      this.notifyDrawingTargets();
       this.reportCorner();
       this.scheduleFrame();
     });
     this.resize.observe(el);
     this.panelControls = new PanelControls(el, this.chart, () => {
       this.paneLayoutDirty = true;
+      this.notifyDrawingTargets();
       this.scheduleFrame();
     }, () => {
       this.paneLayoutDirty = true;
@@ -370,6 +375,7 @@ export class ChartController {
       let n = 0;
       const now = (this.view?.settings.panels ?? []).map((p) => drawn.some((d) => d.id === p.id) ? shown[n++] ?? p.stretch : p.stretch);
       deps.onPanelStretch?.(now);
+      this.notifyDrawingTargets();
       this.scheduleFrame();
     });
     this.panelDnd = new PanelDnd(el, {
@@ -546,6 +552,7 @@ export class ChartController {
         this.preserveTime(() => this.indicators.setConfigs(configs, panels));
         this.syncLeftPriceScale();
       });
+      this.notifyDrawingTargets();
     }
     if (prev !== null && prev.settings.candlesOnTop !== next.settings.candlesOnTop) this.indicators.syncPriceOrder();
     if (prev !== null && prev.settings.scalePriceOnly !== next.settings.scalePriceOnly) this.indicators.syncPriceScale();
@@ -869,6 +876,7 @@ export class ChartController {
     this.detachWheelZoomGuard();
     this.extensions.forEach((ext) => ext.dispose());
     this.extensions.clear();
+    this.drawingTargetListeners.clear();
     if (this.frame !== null) cancelAnimationFrame(this.frame);
     this.cancelLegendFrame();
     if (this.statusTimer !== null) clearTimeout(this.statusTimer);
@@ -894,9 +902,48 @@ export class ChartController {
   }
 
   attach(factory: ExtensionFactory): () => void {
-    const ext = factory({ el: this.el, chart: this.chart, series: () => this.main.api, bars: () => this.bars, view: () => this.view, fineBars: this.fineBars });
+    const ext = factory({
+      el: this.el,
+      chart: this.chart,
+      series: () => this.main.api,
+      bars: () => this.bars,
+      view: () => this.view,
+      fineBars: this.fineBars,
+      drawingTargets: () => this.drawingTargets(),
+      onDrawingTargets: (listener) => this.onDrawingTargets(listener),
+    });
     this.extensions.add(ext);
     return () => { if (this.extensions.delete(ext)) ext.dispose(); };
+  }
+
+  private notifyDrawingTargets(): void {
+    for (const listener of this.drawingTargetListeners) listener();
+  }
+
+  private priceDrawingTarget(): DrawingTarget {
+    return {
+      key: "price",
+      indicator: null,
+      scale: null,
+      paneIndex: 0,
+      series: this.main.api,
+      bounds: this.paneBounds()[0] ?? { top: 0, height: this.el.clientHeight },
+      state: "shown",
+      format: (value: number) => formatPrice(value, isIndexCode(this.view?.symbol ?? "")),
+      magnet: ohlcSource(this.bars),
+      label: "가격",
+    };
+  }
+
+  private drawingTargets(): readonly DrawingTarget[] {
+    return [this.priceDrawingTarget()];
+  }
+
+  private onDrawingTargets(listener: () => void): () => void {
+    this.drawingTargetListeners.add(listener);
+    return () => {
+      this.drawingTargetListeners.delete(listener);
+    };
   }
 
   private readonly onWheel = (event: WheelEvent): void => {
@@ -1093,6 +1140,7 @@ export class ChartController {
       this.chart.removeSeries(replaced.api);
       this.indicators.attachMainSeries(this.main.api);
       this.extensions.forEach((ext) => ext.reattach());
+      this.notifyDrawingTargets();
       this.setBars(this.bars);
     });
   }
