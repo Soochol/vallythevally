@@ -49,6 +49,8 @@ pub struct HogaArchive {
 struct HogaplayMeta {
     #[serde(default)]
     prev_close: Option<i64>,
+    #[serde(default)]
+    regular_session_close_ms: Option<i64>,
 }
 
 impl HogaArchive {
@@ -226,6 +228,13 @@ pub fn read_meta_previous_close(hogaplay_dir: &Path) -> Option<u64> {
     let bytes = std::fs::read(hogaplay_dir.join(META_FILE)).ok()?;
     let meta: HogaplayMeta = serde_json::from_slice(&bytes).ok()?;
     meta.prev_close.and_then(|value| u64::try_from(value).ok()).filter(|&value| value > 0)
+}
+
+pub fn read_meta_regular_session_close_ms(hogaplay_dir: &Path) -> Option<i64> {
+    let bytes = std::fs::read(hogaplay_dir.join(META_FILE)).ok()?;
+    let meta: HogaplayMeta = serde_json::from_slice(&bytes).ok()?;
+    meta.regular_session_close_ms
+        .filter(|&value| value > 0 && hhmmss_mmm_to_day_ms(value).is_some())
 }
 
 pub fn hhmmss_mmm_to_day_ms(ts_ms: i64) -> Option<i64> {

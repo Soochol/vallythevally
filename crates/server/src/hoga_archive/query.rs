@@ -15,7 +15,7 @@ use crate::shared_data::{Ladder, LevelQty, QuoteDay, QuoteMinute, VenueQuote};
 
 use super::{
     SNAPSHOTS_FILE, TRADES_FILE, day_minute_to_hhmmss_mmm, hhmmss_mmm_to_day_ms, hhmmss_mmm_to_sec,
-    read_meta_previous_close,
+    read_meta_previous_close, read_meta_regular_session_close_ms,
 };
 
 const SPAN_MINUTES: u16 = 5;
@@ -613,36 +613,49 @@ WITH parsed AS (
         ask_p6, ask_q6, ask_p7, ask_q7, ask_p8, ask_q8, ask_p9, ask_q9, ask_p10, ask_q10,
         bid_p1, bid_q1, bid_p2, bid_q2, bid_p3, bid_q3, bid_p4, bid_q4, bid_p5, bid_q5,
         bid_p6, bid_q6, bid_p7, bid_q7, bid_p8, bid_q8, bid_p9, bid_q9, bid_p10, bid_q10,
-        (CASE WHEN ask_p1 IS NOT NULL AND ask_p1 > 0 THEN 1 ELSE 0 END
-         + CASE WHEN ask_p2 IS NOT NULL AND ask_p2 > 0 THEN 1 ELSE 0 END
-         + CASE WHEN ask_p3 IS NOT NULL AND ask_p3 > 0 THEN 1 ELSE 0 END
-         + CASE WHEN ask_p4 IS NOT NULL AND ask_p4 > 0 THEN 1 ELSE 0 END) AS ask_cnt,
-        (CASE WHEN bid_p1 IS NOT NULL AND bid_p1 > 0 THEN 1 ELSE 0 END
-         + CASE WHEN bid_p2 IS NOT NULL AND bid_p2 > 0 THEN 1 ELSE 0 END
-         + CASE WHEN bid_p3 IS NOT NULL AND bid_p3 > 0 THEN 1 ELSE 0 END
-         + CASE WHEN bid_p4 IS NOT NULL AND bid_p4 > 0 THEN 1 ELSE 0 END) AS bid_cnt,
-        (CASE WHEN ask_p1 IS NOT NULL AND ask_p1 > 0 AND ask_q1 IS NOT NULL AND ask_q1 > 0 THEN CAST(ask_q1 AS BIGINT) ELSE 0 END
-         + CASE WHEN ask_p2 IS NOT NULL AND ask_p2 > 0 AND ask_q2 IS NOT NULL AND ask_q2 > 0 THEN CAST(ask_q2 AS BIGINT) ELSE 0 END
-         + CASE WHEN ask_p3 IS NOT NULL AND ask_p3 > 0 AND ask_q3 IS NOT NULL AND ask_q3 > 0 THEN CAST(ask_q3 AS BIGINT) ELSE 0 END
-         + CASE WHEN ask_p4 IS NOT NULL AND ask_p4 > 0 AND ask_q4 IS NOT NULL AND ask_q4 > 0 THEN CAST(ask_q4 AS BIGINT) ELSE 0 END
-         + CASE WHEN ask_p5 IS NOT NULL AND ask_p5 > 0 AND ask_q5 IS NOT NULL AND ask_q5 > 0 THEN CAST(ask_q5 AS BIGINT) ELSE 0 END
-         + CASE WHEN ask_p6 IS NOT NULL AND ask_p6 > 0 AND ask_q6 IS NOT NULL AND ask_q6 > 0 THEN CAST(ask_q6 AS BIGINT) ELSE 0 END
-         + CASE WHEN ask_p7 IS NOT NULL AND ask_p7 > 0 AND ask_q7 IS NOT NULL AND ask_q7 > 0 THEN CAST(ask_q7 AS BIGINT) ELSE 0 END
-         + CASE WHEN ask_p8 IS NOT NULL AND ask_p8 > 0 AND ask_q8 IS NOT NULL AND ask_q8 > 0 THEN CAST(ask_q8 AS BIGINT) ELSE 0 END
-         + CASE WHEN ask_p9 IS NOT NULL AND ask_p9 > 0 AND ask_q9 IS NOT NULL AND ask_q9 > 0 THEN CAST(ask_q9 AS BIGINT) ELSE 0 END
-         + CASE WHEN ask_p10 IS NOT NULL AND ask_p10 > 0 AND ask_q10 IS NOT NULL AND ask_q10 > 0 THEN CAST(ask_q10 AS BIGINT) ELSE 0 END
-         + CASE WHEN bid_p1 IS NOT NULL AND bid_p1 > 0 AND bid_q1 IS NOT NULL AND bid_q1 > 0 THEN CAST(bid_q1 AS BIGINT) ELSE 0 END
-         + CASE WHEN bid_p2 IS NOT NULL AND bid_p2 > 0 AND bid_q2 IS NOT NULL AND bid_q2 > 0 THEN CAST(bid_q2 AS BIGINT) ELSE 0 END
-         + CASE WHEN bid_p3 IS NOT NULL AND bid_p3 > 0 AND bid_q3 IS NOT NULL AND bid_q3 > 0 THEN CAST(bid_q3 AS BIGINT) ELSE 0 END
-         + CASE WHEN bid_p4 IS NOT NULL AND bid_p4 > 0 AND bid_q4 IS NOT NULL AND bid_q4 > 0 THEN CAST(bid_q4 AS BIGINT) ELSE 0 END
-         + CASE WHEN bid_p5 IS NOT NULL AND bid_p5 > 0 AND bid_q5 IS NOT NULL AND bid_q5 > 0 THEN CAST(bid_q5 AS BIGINT) ELSE 0 END
-         + CASE WHEN bid_p6 IS NOT NULL AND bid_p6 > 0 AND bid_q6 IS NOT NULL AND bid_q6 > 0 THEN CAST(bid_q6 AS BIGINT) ELSE 0 END
-         + CASE WHEN bid_p7 IS NOT NULL AND bid_p7 > 0 AND bid_q7 IS NOT NULL AND bid_q7 > 0 THEN CAST(bid_q7 AS BIGINT) ELSE 0 END
-         + CASE WHEN bid_p8 IS NOT NULL AND bid_p8 > 0 AND bid_q8 IS NOT NULL AND bid_q8 > 0 THEN CAST(bid_q8 AS BIGINT) ELSE 0 END
-         + CASE WHEN bid_p9 IS NOT NULL AND bid_p9 > 0 AND bid_q9 IS NOT NULL AND bid_q9 > 0 THEN CAST(bid_q9 AS BIGINT) ELSE 0 END
-         + CASE WHEN bid_p10 IS NOT NULL AND bid_p10 > 0 AND bid_q10 IS NOT NULL AND bid_q10 > 0 THEN CAST(bid_q10 AS BIGINT) ELSE 0 END) AS level_total
+        (CASE WHEN ask_p1 IS NOT NULL AND ask_p1 != 0 AND ask_q1 IS NOT NULL AND ask_q1 > 0 THEN 1 ELSE 0 END
+         + CASE WHEN ask_p2 IS NOT NULL AND ask_p2 != 0 AND ask_q2 IS NOT NULL AND ask_q2 > 0 THEN 1 ELSE 0 END
+         + CASE WHEN ask_p3 IS NOT NULL AND ask_p3 != 0 AND ask_q3 IS NOT NULL AND ask_q3 > 0 THEN 1 ELSE 0 END
+         + CASE WHEN ask_p4 IS NOT NULL AND ask_p4 != 0 AND ask_q4 IS NOT NULL AND ask_q4 > 0 THEN 1 ELSE 0 END
+         + CASE WHEN ask_p5 IS NOT NULL AND ask_p5 != 0 AND ask_q5 IS NOT NULL AND ask_q5 > 0 THEN 1 ELSE 0 END
+         + CASE WHEN ask_p6 IS NOT NULL AND ask_p6 != 0 AND ask_q6 IS NOT NULL AND ask_q6 > 0 THEN 1 ELSE 0 END
+         + CASE WHEN ask_p7 IS NOT NULL AND ask_p7 != 0 AND ask_q7 IS NOT NULL AND ask_q7 > 0 THEN 1 ELSE 0 END
+         + CASE WHEN ask_p8 IS NOT NULL AND ask_p8 != 0 AND ask_q8 IS NOT NULL AND ask_q8 > 0 THEN 1 ELSE 0 END
+         + CASE WHEN ask_p9 IS NOT NULL AND ask_p9 != 0 AND ask_q9 IS NOT NULL AND ask_q9 > 0 THEN 1 ELSE 0 END
+         + CASE WHEN ask_p10 IS NOT NULL AND ask_p10 != 0 AND ask_q10 IS NOT NULL AND ask_q10 > 0 THEN 1 ELSE 0 END) AS ask_cnt,
+        (CASE WHEN bid_p1 IS NOT NULL AND bid_p1 != 0 AND bid_q1 IS NOT NULL AND bid_q1 > 0 THEN 1 ELSE 0 END
+         + CASE WHEN bid_p2 IS NOT NULL AND bid_p2 != 0 AND bid_q2 IS NOT NULL AND bid_q2 > 0 THEN 1 ELSE 0 END
+         + CASE WHEN bid_p3 IS NOT NULL AND bid_p3 != 0 AND bid_q3 IS NOT NULL AND bid_q3 > 0 THEN 1 ELSE 0 END
+         + CASE WHEN bid_p4 IS NOT NULL AND bid_p4 != 0 AND bid_q4 IS NOT NULL AND bid_q4 > 0 THEN 1 ELSE 0 END
+         + CASE WHEN bid_p5 IS NOT NULL AND bid_p5 != 0 AND bid_q5 IS NOT NULL AND bid_q5 > 0 THEN 1 ELSE 0 END
+         + CASE WHEN bid_p6 IS NOT NULL AND bid_p6 != 0 AND bid_q6 IS NOT NULL AND bid_q6 > 0 THEN 1 ELSE 0 END
+         + CASE WHEN bid_p7 IS NOT NULL AND bid_p7 != 0 AND bid_q7 IS NOT NULL AND bid_q7 > 0 THEN 1 ELSE 0 END
+         + CASE WHEN bid_p8 IS NOT NULL AND bid_p8 != 0 AND bid_q8 IS NOT NULL AND bid_q8 > 0 THEN 1 ELSE 0 END
+         + CASE WHEN bid_p9 IS NOT NULL AND bid_p9 != 0 AND bid_q9 IS NOT NULL AND bid_q9 > 0 THEN 1 ELSE 0 END
+         + CASE WHEN bid_p10 IS NOT NULL AND bid_p10 != 0 AND bid_q10 IS NOT NULL AND bid_q10 > 0 THEN 1 ELSE 0 END) AS bid_cnt,
+        (CASE WHEN ask_p1 IS NOT NULL AND ask_p1 != 0 AND ask_q1 IS NOT NULL AND ask_q1 > 0 THEN CAST(ask_q1 AS BIGINT) ELSE 0 END
+         + CASE WHEN ask_p2 IS NOT NULL AND ask_p2 != 0 AND ask_q2 IS NOT NULL AND ask_q2 > 0 THEN CAST(ask_q2 AS BIGINT) ELSE 0 END
+         + CASE WHEN ask_p3 IS NOT NULL AND ask_p3 != 0 AND ask_q3 IS NOT NULL AND ask_q3 > 0 THEN CAST(ask_q3 AS BIGINT) ELSE 0 END
+         + CASE WHEN ask_p4 IS NOT NULL AND ask_p4 != 0 AND ask_q4 IS NOT NULL AND ask_q4 > 0 THEN CAST(ask_q4 AS BIGINT) ELSE 0 END
+         + CASE WHEN ask_p5 IS NOT NULL AND ask_p5 != 0 AND ask_q5 IS NOT NULL AND ask_q5 > 0 THEN CAST(ask_q5 AS BIGINT) ELSE 0 END
+         + CASE WHEN ask_p6 IS NOT NULL AND ask_p6 != 0 AND ask_q6 IS NOT NULL AND ask_q6 > 0 THEN CAST(ask_q6 AS BIGINT) ELSE 0 END
+         + CASE WHEN ask_p7 IS NOT NULL AND ask_p7 != 0 AND ask_q7 IS NOT NULL AND ask_q7 > 0 THEN CAST(ask_q7 AS BIGINT) ELSE 0 END
+         + CASE WHEN ask_p8 IS NOT NULL AND ask_p8 != 0 AND ask_q8 IS NOT NULL AND ask_q8 > 0 THEN CAST(ask_q8 AS BIGINT) ELSE 0 END
+         + CASE WHEN ask_p9 IS NOT NULL AND ask_p9 != 0 AND ask_q9 IS NOT NULL AND ask_q9 > 0 THEN CAST(ask_q9 AS BIGINT) ELSE 0 END
+         + CASE WHEN ask_p10 IS NOT NULL AND ask_p10 != 0 AND ask_q10 IS NOT NULL AND ask_q10 > 0 THEN CAST(ask_q10 AS BIGINT) ELSE 0 END
+         + CASE WHEN bid_p1 IS NOT NULL AND bid_p1 != 0 AND bid_q1 IS NOT NULL AND bid_q1 > 0 THEN CAST(bid_q1 AS BIGINT) ELSE 0 END
+         + CASE WHEN bid_p2 IS NOT NULL AND bid_p2 != 0 AND bid_q2 IS NOT NULL AND bid_q2 > 0 THEN CAST(bid_q2 AS BIGINT) ELSE 0 END
+         + CASE WHEN bid_p3 IS NOT NULL AND bid_p3 != 0 AND bid_q3 IS NOT NULL AND bid_q3 > 0 THEN CAST(bid_q3 AS BIGINT) ELSE 0 END
+         + CASE WHEN bid_p4 IS NOT NULL AND bid_p4 != 0 AND bid_q4 IS NOT NULL AND bid_q4 > 0 THEN CAST(bid_q4 AS BIGINT) ELSE 0 END
+         + CASE WHEN bid_p5 IS NOT NULL AND bid_p5 != 0 AND bid_q5 IS NOT NULL AND bid_q5 > 0 THEN CAST(bid_q5 AS BIGINT) ELSE 0 END
+         + CASE WHEN bid_p6 IS NOT NULL AND bid_p6 != 0 AND bid_q6 IS NOT NULL AND bid_q6 > 0 THEN CAST(bid_q6 AS BIGINT) ELSE 0 END
+         + CASE WHEN bid_p7 IS NOT NULL AND bid_p7 != 0 AND bid_q7 IS NOT NULL AND bid_q7 > 0 THEN CAST(bid_q7 AS BIGINT) ELSE 0 END
+         + CASE WHEN bid_p8 IS NOT NULL AND bid_p8 != 0 AND bid_q8 IS NOT NULL AND bid_q8 > 0 THEN CAST(bid_q8 AS BIGINT) ELSE 0 END
+         + CASE WHEN bid_p9 IS NOT NULL AND bid_p9 != 0 AND bid_q9 IS NOT NULL AND bid_q9 > 0 THEN CAST(bid_q9 AS BIGINT) ELSE 0 END
+         + CASE WHEN bid_p10 IS NOT NULL AND bid_p10 != 0 AND bid_q10 IS NOT NULL AND bid_q10 > 0 THEN CAST(bid_q10 AS BIGINT) ELSE 0 END) AS level_total
     FROM read_parquet($1)
     WHERE ts_ms >= 0
+      AND ts_ms < $2
       AND (ts_ms // 10000000) < 24
       AND ((ts_ms // 100000) % 100) < 60
       AND ((ts_ms // 1000) % 100) < 60
@@ -673,6 +686,7 @@ ORDER BY minute ASC
 ";
 
 const SESSION_CLOSE_SEC: u32 = 20 * 3600;
+const DEFAULT_REGULAR_SESSION_CLOSE_TS_MS: i64 = 153_000_000;
 
 struct ArchiveMinuteAcc {
     close_sec: u32,
@@ -687,12 +701,14 @@ pub fn read_quote_day(hogaplay_dir: &Path) -> Result<Option<QuoteDay>, String> {
         return Ok(None);
     }
     let path_s = path_str(&snaps_path)?;
+    let regular_close_ts_ms = read_meta_regular_session_close_ms(hogaplay_dir)
+        .unwrap_or(DEFAULT_REGULAR_SESSION_CLOSE_TS_MS);
     let conn = open_connection()?;
     let mut stmt = conn
         .prepare(QUOTE_MINUTES_QUERY)
         .map_err(|e| format!("아카이브 분 호가 조회 준비 실패({path_s}): {e}"))?;
     let mut rows = stmt
-        .query(params![path_s])
+        .query(params![path_s, regular_close_ts_ms])
         .map_err(|e| format!("아카이브 분 호가 조회 실행 실패({path_s}): {e}"))?;
 
     let mut by_minute: BTreeMap<u16, ArchiveMinuteAcc> = BTreeMap::new();
@@ -916,5 +932,106 @@ mod tests {
         assert_eq!(quote_day.minutes[1].combined.close.ask_total(), 720);
         assert_eq!(quote_day.minutes[1].combined.peak.ask_total(), 1_000);
         assert_eq!(quote_day.gaps, vec![(546 * 60, 20 * 3600)]);
+    }
+
+    fn write_snapshots_parquet(dir: &Path, rows: &[String]) {
+        std::fs::create_dir_all(dir).unwrap();
+        let conn = open_connection().unwrap();
+        conn.execute_batch(&format!(
+            "SET threads = 1; COPY ({}) TO '{}' (FORMAT parquet)",
+            rows.join(" UNION ALL "),
+            dir.join("snapshots.parquet").display()
+        ))
+        .unwrap();
+    }
+
+    fn book_row_sql(ts_ms: i64, seq: i32, asks: &[(i32, i64)], bids: &[(i32, i64)]) -> String {
+        let mut cols = vec![format!("{ts_ms}::BIGINT AS ts_ms"), format!("{seq}::INTEGER AS seq")];
+        for level in 0..10 {
+            let p = asks.get(level).map_or(0, |&(price, _)| price);
+            cols.push(format!("{p}::INTEGER AS ask_p{}", level + 1));
+        }
+        for level in 0..10 {
+            let q = asks.get(level).map_or(0, |&(_, qty)| qty);
+            cols.push(format!("{q}::BIGINT AS ask_q{}", level + 1));
+        }
+        for level in 0..10 {
+            let p = bids.get(level).map_or(0, |&(price, _)| price);
+            cols.push(format!("{p}::INTEGER AS bid_p{}", level + 1));
+        }
+        for level in 0..10 {
+            let q = bids.get(level).map_or(0, |&(_, qty)| qty);
+            cols.push(format!("{q}::BIGINT AS bid_q{}", level + 1));
+        }
+        let tot_ask: i64 = asks.iter().map(|&(_, q)| q).sum();
+        let tot_bid: i64 = bids.iter().map(|&(_, q)| q).sum();
+        cols.push(format!("{tot_ask}::BIGINT AS tot_ask"));
+        cols.push(format!("{tot_bid}::BIGINT AS tot_bid"));
+        format!("SELECT {}", cols.join(", "))
+    }
+
+    #[test]
+    fn quote_day_excludes_post_close_reexpansion_while_keeping_replay_reads() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hp = tmp.path().join("20240827").join("005930").join("hogaplay");
+        let deep_asks = [(76_100, 100), (76_200, 100), (76_300, 100), (76_400, 100)];
+        let deep_bids = [(76_000, 150), (75_900, 150), (75_800, 150), (75_700, 150)];
+        let auction_asks = [(76_100, 500), (76_200, 500), (76_300, 500), (76_400, 0), (76_500, 0)];
+        let auction_bids = [(76_000, 600), (75_900, 600), (75_800, 600), (75_700, 0), (75_600, 0)];
+        let sparse_asks = [
+            (76_100, 10), (76_200, 10), (76_300, 10), (0, 0), (76_500, 20),
+        ];
+        write_snapshots_parquet(
+            &hp,
+            &[
+                book_row_sql(151_950_000, 1, &deep_asks, &deep_bids),
+                book_row_sql(151_955_000, 2, &sparse_asks, &[]),
+                book_row_sql(152_010_000, 3, &auction_asks, &auction_bids),
+                book_row_sql(152_955_000, 4, &auction_asks, &auction_bids),
+                book_row_sql(153_000_000, 5, &deep_asks, &deep_bids),
+                book_row_sql(153_014_200, 6, &deep_asks, &deep_bids),
+            ],
+        );
+
+        let quote_day = read_quote_day(&hp).unwrap().unwrap();
+        let minutes: Vec<(u16, bool)> = quote_day.minutes.iter().map(|m| (m.minute, m.single_price)).collect();
+        assert_eq!(minutes, vec![(919, false), (920, true), (929, true)]);
+        assert_eq!(quote_day.gaps, vec![(930 * 60, 20 * 3600)]);
+
+        let span = read_span(&hp, 20240827, "005930", 930).unwrap();
+        let books = span.streams.iter().find(|s| s.kind == StreamKind::Book).unwrap();
+        assert_eq!(books.columns[0].len(), 3);
+        let day = read_day_data(&hp).unwrap();
+        assert_eq!(day.books.last().map(|b| b.minute), Some(930));
+    }
+
+    #[test]
+    fn quote_day_respects_meta_regular_session_close_on_shifted_session_day() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hp = tmp.path().join("20241114").join("005930").join("hogaplay");
+        std::fs::create_dir_all(&hp).unwrap();
+        std::fs::write(
+            hp.join("meta.json"),
+            r#"{"code":"005930","date":"20241114","regular_session_close_ms":163000000,"prev_close":76000}"#,
+        )
+        .unwrap();
+        let deep_asks = [(76_100, 100), (76_200, 100), (76_300, 100), (76_400, 100)];
+        let deep_bids = [(76_000, 150), (75_900, 150), (75_800, 150), (75_700, 150)];
+        let auction_asks = [(76_100, 500), (76_200, 500), (76_300, 500)];
+        let auction_bids = [(76_000, 600), (75_900, 600), (75_800, 600)];
+        write_snapshots_parquet(
+            &hp,
+            &[
+                book_row_sql(153_010_000, 1, &deep_asks, &deep_bids),
+                book_row_sql(161_950_000, 2, &deep_asks, &deep_bids),
+                book_row_sql(162_510_000, 3, &auction_asks, &auction_bids),
+                book_row_sql(163_014_000, 4, &deep_asks, &deep_bids),
+            ],
+        );
+
+        let quote_day = read_quote_day(&hp).unwrap().unwrap();
+        let minutes: Vec<(u16, bool)> = quote_day.minutes.iter().map(|m| (m.minute, m.single_price)).collect();
+        assert_eq!(minutes, vec![(930, false), (979, false), (985, true)]);
+        assert_eq!(quote_day.gaps, vec![(986 * 60, 20 * 3600)]);
     }
 }
