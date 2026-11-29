@@ -151,3 +151,25 @@ export function preserveTimeRange(
     scroll.scrollTo(scale, scale.scrollPosition() + unappliedShift + shift);
   }
 }
+
+export function preserveInitialOrTimeRange(
+  scale: ChartTimeScale,
+  period: Period,
+  scroll: PendingScroll,
+  change: () => void,
+  bars: readonly AnchorBar[] | undefined,
+  refitInitial: (() => { readonly to: number } | null) | null,
+): void {
+  if (refitInitial !== null) {
+    const userShift = scroll.unpaintedUserShift;
+    change();
+    const drawn = scale.getVisibleLogicalRange();
+    const lastPointIndex = drawn ? drawn.to - scale.scrollPosition() : null;
+    const fitted = refitInitial();
+    if (userShift !== 0 && fitted && lastPointIndex !== null) {
+      scroll.scrollTo(scale, fitted.to - lastPointIndex + userShift);
+    }
+    return;
+  }
+  preserveTimeRange(scale, period, scroll, change, bars);
+}
