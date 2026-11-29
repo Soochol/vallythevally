@@ -4,6 +4,7 @@ import type { PreMarketDaySeries } from "../src/api/generated/PreMarketDaySeries
 import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, type Scenario, test, windowTabs } from "./harness";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
+test.use({ clockStart: "20261127093000" });
 const addButton = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" });
 const kindItem = (page: Page, name: string) => page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: new RegExp(`^${name}`) });
 const tabOf = (page: Page, id: string) => windowTabs(page).locator(`[role=tab][data-window-id="${id}"]`);
@@ -526,4 +527,28 @@ test("실시간 폴링 중 오류가 나도 기존 차트를 유지하고 경고
   await notice.getByRole("button", { name: "다시 시도" }).click();
   await expect(win.getByTestId("premarket-head-metrics")).toContainText("+3.80%");
   await expect(notice).toHaveCount(0);
+});
+
+test.describe("주말·휴장일 최근 수집일 표기", () => {
+  test.use({ clockStart: "20261128100000" });
+
+  test("주말에는 마지막 수집일을 오늘 대신 최근과 MM/DD 날짜로 표기한다", async ({ page, scenario }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    setupPreMarketMocks(scenario);
+
+    await page.goto("/");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await addButton(page).click();
+    await kindItem(page, "장전 동시호가").click();
+
+    const win = page.getByTestId("premarket-window");
+    const focusRow = win.getByTestId("premarket-day-row-20261127");
+    await expect(focusRow).toBeVisible();
+    await expect(focusRow).toContainText("최근");
+    await expect(focusRow).not.toContainText("오늘");
+    await expect(win.getByTestId("premarket-focus-date")).toHaveText("11/27");
+
+    await win.getByTestId("premarket-help-btn").click();
+    await expect(page.getByTestId("premarket-help-popover")).toContainText("과거 9일 범위 대비 11/27");
+  });
 });

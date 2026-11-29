@@ -14,6 +14,7 @@ import {
   formatTurnover,
   formatVolumeValue,
   formatWon,
+  kstYyyymmdd,
   mondayEpochDay,
   nearestBandAt,
   nearestPointAt,
@@ -22,6 +23,7 @@ import {
   PREMARKET_START_SEC,
   resolveChartStartSec,
   resolveComparePillY,
+  resolveFocusDayMeta,
   selectRangeDates,
   valueTone,
 } from "./logic";
@@ -220,5 +222,24 @@ describe("premarket logic", () => {
     expect(geom.viewHeight).toBe(320);
     expect(geom.maxPct).toBeGreaterThanOrEqual(9.5);
     expect(geom.maxVol).toBeGreaterThanOrEqual(200000);
+  });
+
+  test("distinguishes actual today from most recent collected day on weekends or holidays", () => {
+    expect(kstYyyymmdd(Date.parse("2026-11-27T08:55:00+09:00"))).toBe("20261127");
+    expect(kstYyyymmdd(Date.parse("2026-11-28T00:05:00+09:00"))).toBe("20261128");
+
+    const sameDay = resolveFocusDayMeta("20261127", "20261127", 9);
+    expect(sameDay.isActualToday).toBe(true);
+    expect(sameDay.badgeLabel).toBe("오늘");
+    expect(sameDay.helpTitle).toBe("과거 9일 범위 대비 오늘");
+
+    const weekend = resolveFocusDayMeta("20261127", "20261128", 9);
+    expect(weekend.isActualToday).toBe(false);
+    expect(weekend.badgeLabel).toBe("최근");
+    expect(weekend.shortDate).toBe("11/27");
+    expect(weekend.helpTitle).toBe("과거 9일 범위 대비 11/27");
+
+    const soloWeekend = resolveFocusDayMeta("20261127", "20261128", 0);
+    expect(soloWeekend.helpTitle).toBe("11/27 예상체결 추이");
   });
 });

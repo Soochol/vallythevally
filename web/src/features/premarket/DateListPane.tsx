@@ -13,6 +13,7 @@ interface DateListPaneProps {
   readonly rangeDates: readonly string[];
   readonly series: readonly PreMarketDaySeries[];
   readonly focusDate: string | null;
+  readonly isFocusToday: boolean;
   readonly hoveredDate: string | null;
   readonly pinnedDate: string | null;
   readonly range: CompareRange;
@@ -25,6 +26,7 @@ export function DateListPane({
   rangeDates,
   series,
   focusDate,
+  isFocusToday,
   hoveredDate,
   pinnedDate,
   range,
@@ -110,7 +112,9 @@ export function DateListPane({
                   {isPending ? (
                     <span className="ui-badge pm-day-tag" data-kind="wait" data-tone="accent">대기</span>
                   ) : isToday ? (
-                    <span className="ui-badge pm-day-tag" data-kind="today" data-tone="up">오늘</span>
+                    <span className="ui-badge pm-day-tag" data-kind={isFocusToday ? "today" : "recent"} data-tone="up">
+                      {isFocusToday ? "오늘" : "최근"}
+                    </span>
                   ) : (
                     <span className="pm-day-dow">{weekday}</span>
                   )}

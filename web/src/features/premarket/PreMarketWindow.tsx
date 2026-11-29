@@ -5,6 +5,7 @@ import { useSymbolInfo } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { isIndexCode } from "../../lib/symbol";
 import { useFeedLink } from "../../stores/kiwoomLink";
+import { serverNow, useServerClock } from "../../stores/serverClock";
 import { FeedConnectGate, useLinkedSymbol } from "../market-window/MarketWindowGate";
 import { Popover } from "../overlay/Popover";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
@@ -16,7 +17,9 @@ import {
   formatSignedPct,
   formatVolumeValue,
   formatWon,
+  kstYyyymmdd,
   pointVolumeValue,
+  resolveFocusDayMeta,
   selectRangeDates,
   valueTone,
   type CompareRange,
@@ -45,6 +48,8 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
   const helpBtnRef = useRef<HTMLButtonElement>(null);
 
   const windowVisible = useWindowVisible();
+  const serverTimeOrigin = useServerClock((s) => s.serverTimeOrigin);
+  const todayKst = kstYyyymmdd(serverNow(serverTimeOrigin));
   const daysQuery = usePreMarketDays(stockSymbol, windowVisible);
   const availableDays = daysQuery.data?.days ?? [];
 
@@ -59,6 +64,10 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
   const focusDate = focusSeries?.date ?? rangeDates[rangeDates.length - 1] ?? null;
   const pastCount = Math.max(0, series.length - 1);
   const lastFocusPt = focusSeries?.points[focusSeries.points.length - 1] ?? null;
+  const focusMeta = useMemo(
+    () => resolveFocusDayMeta(focusDate, todayKst, pastCount),
+    [focusDate, todayKst, pastCount],
+  );
 
   const hoveredDate = useMemo(() => {
     if (stockSymbol === null || hoveredBySymbol === null || hoveredBySymbol.symbol !== stockSymbol) return null;
@@ -142,6 +151,11 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
           {focusSeries && lastFocusPt ? (
             <div className="pm-head-metrics" data-testid="premarket-head-metrics">
               <span className="pm-head-div" aria-hidden="true" />
+              {!focusMeta.isActualToday && focusMeta.shortDate !== "" && (
+                <span className="pm-head-date" data-testid="premarket-focus-date">
+                  {focusMeta.shortDate}
+                </span>
+              )}
               <span className="pm-hero-price">
                 <span className="pm-hero-pct pm-val" data-tone={valueTone(lastFocusPt.expectedReturnPct)}>
                   {formatSignedPct(lastFocusPt.expectedReturnPct)}
@@ -240,7 +254,7 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
                 data-testid="premarket-help-popover"
               >
                 <div className="pm-help-title">
-                  {pastCount > 0 ? `과거 ${pastCount}일 범위 대비 오늘` : "오늘 예상체결 추이"}
+                  {focusMeta.helpTitle}
                 </div>
                 <div className="pm-help-row">
                   <span className="pm-swatch-band" data-tier="outer" aria-hidden="true" />
@@ -300,6 +314,7 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
               rangeDates={rangeDates}
               series={series}
               focusDate={focusDate}
+              isFocusToday={focusMeta.isActualToday}
               hoveredDate={hoveredDate}
               pinnedDate={pinnedDate}
               range={range}

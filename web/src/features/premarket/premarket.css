@@ -7,6 +7,7 @@
 .pm-head-left { display:flex; align-items:center; gap:var(--size-6); min-width:0; overflow:hidden; white-space:nowrap; }
 .pm-sym-name { color:var(--text); font-size:var(--fs-b); font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .pm-head-div { flex:none; width:var(--size-1); height:var(--size-12); background:var(--line); }
+.pm-head-date { flex:none; color:var(--text-2); font-size:var(--fs-xs); font-weight:600; }
 .pm-head-metrics { display:flex; align-items:center; gap:var(--size-6); font-size:var(--fs-s); white-space:nowrap; }
 .pm-hero-price { display:inline-flex; align-items:baseline; gap:var(--size-6); }
 .pm-hero-pct { font-size:var(--fs-b); font-weight:700; line-height:1.2; }
