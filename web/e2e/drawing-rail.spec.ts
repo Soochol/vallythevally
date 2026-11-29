@@ -172,3 +172,104 @@ test("휴대폰 폭에는 막대가 없다", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("navigation", { name: "드로잉 도구" })).toHaveCount(0);
 });
+
+async function expectHorizontalFit(page: Page) {
+  const report = await rail(page).evaluate((nav) => {
+    const navRect = nav.getBoundingClientRect();
+    const overflowX = nav.scrollWidth - nav.clientWidth;
+    const outliers: { tag: string; label: string; left: number; right: number }[] = [];
+    for (const el of nav.querySelectorAll("*")) {
+      if (el.closest("[popover]")) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      if (rect.left < navRect.left - 0.5 || rect.right > navRect.right + 0.5) {
+        outliers.push({ tag: el.tagName, label: el.getAttribute("aria-label") ?? el.className.toString(), left: rect.left, right: rect.right });
+      }
+    }
+    return { overflowX, navLeft: navRect.left, navRight: navRect.right, outliers };
+  });
+  expect(report.overflowX).toBeLessThanOrEqual(0);
+  expect(report.outliers).toEqual([]);
+}
+
+test("1600×900 기본 고정 도구에서 막대 44px에 버튼·아이콘이 커지고 세로 빈 공간이 16px 이하다", async ({ page, scenario }) => {
+  await ready(page, scenario);
+  const bar = (await rail(page).boundingBox())!;
+  expect(Math.round(bar.width)).toBe(44);
+  const selectBtn = rail(page).getByRole("button", { name: "선택 도구", exact: true });
+  const btnBox = (await selectBtn.boundingBox())!;
+  expect(btnBox.width).toBeGreaterThanOrEqual(40);
+  expect(btnBox.height).toBeGreaterThanOrEqual(32);
+  const svgBox = (await selectBtn.locator("svg").boundingBox())!;
+  expect(Math.round(svgBox.width)).toBe(22);
+  expect(Math.round(svgBox.height)).toBe(22);
+  const scroll = rail(page).locator(".draw-rail-scroll");
+  await expect(scroll).toHaveAttribute("data-more", "");
+  const gap = await scroll.evaluate((el) => {
+    const last = el.lastElementChild?.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    return {
+      overflowY: el.scrollHeight - el.clientHeight,
+      tailSpace: last ? box.bottom - last.bottom : Infinity,
+    };
+  });
+  expect(gap.overflowY).toBeLessThanOrEqual(0);
+  expect(gap.tailSpace).toBeLessThanOrEqual(16);
+  await expectHorizontalFit(page);
+});
+
+test("1600×640에서는 스크롤 없이 모든 버튼이 보이고 좌우가 막대 안에 든다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 1600, height: 640 });
+  await ready(page, scenario);
+  const scroll = rail(page).locator(".draw-rail-scroll");
+  await expect(scroll).toHaveAttribute("data-more", "");
+  const metrics = await scroll.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const clipped: string[] = [];
+    for (const btn of el.querySelectorAll("button.draw-tool")) {
+      const rect = btn.getBoundingClientRect();
+      if (rect.top < box.top - 0.5 || rect.bottom > box.bottom + 0.5) clipped.push(btn.getAttribute("aria-label") ?? "");
+    }
+    return { scrollHeight: el.scrollHeight, clientHeight: el.clientHeight, clipped };
+  });
+  expect(metrics.scrollHeight).toBeLessThanOrEqual(metrics.clientHeight);
+  expect(metrics.clipped).toEqual([]);
+  for (const name of ["드로잉 단축키 도움말", "드로잉 도구 막대 숨기기"]) {
+    const box = (await rail(page).getByRole("button", { name, exact: true }).boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(640);
+  }
+  await expectHorizontalFit(page);
+});
+
+test("1600×480에서는 도움말·숨기기 버튼이 고정되고 스크롤 가장자리 표시와 지우기 메뉴가 동작한다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 1600, height: 480 });
+  await ready(page, scenario);
+  for (const name of ["드로잉 단축키 도움말", "드로잉 도구 막대 숨기기"]) {
+    const btn = rail(page).getByRole("button", { name, exact: true });
+    await expect(btn).toBeVisible();
+    const box = (await btn.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(480);
+  }
+  const scroll = rail(page).locator(".draw-rail-scroll");
+  await expect(scroll).toHaveAttribute("data-more", "down");
+  await expectHorizontalFit(page);
+  await scroll.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await expect(scroll).toHaveAttribute("data-more", "up");
+  await rail(page).getByRole("button", { name: "드로잉 지우기 메뉴", exact: true }).click();
+  const menu = page.getByRole("menu", { name: "드로잉 전체 삭제", exact: true });
+  await expect(menu).toBeVisible();
+  const bar = (await rail(page).boundingBox())!;
+  const opened = (await menu.boundingBox())!;
+  expect(opened.x).toBeGreaterThanOrEqual(bar.x + bar.width);
+});
+
+test("고정 도구가 0개면 고정 영역이 숨고 1600×900에서 버튼 높이가 40px이다", async ({ page, scenario }) => {
+  const state = scenario.documents.uiState();
+  scenario.documents.saveUiState({ ...state, drawing: { ...scenario.documents.uiPrefs().drawing, pinnedTools: [] }, revision: state.revision + 1 });
+  await ready(page, scenario);
+  await expect(rail(page).locator(".draw-pinned")).toBeHidden();
+  const btnBox = (await rail(page).getByRole("button", { name: "선택 도구", exact: true }).boundingBox())!;
+  expect(Math.round(btnBox.height)).toBe(40);
+});
