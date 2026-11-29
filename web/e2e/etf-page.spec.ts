@@ -434,6 +434,55 @@ test.describe("1440×900", () => {
     const [scopeBox, treemapBox] = await Promise.all([scopeBar.boundingBox(), treemapCard.boundingBox()]);
     expect(treemapBox!.y - (scopeBox!.y + scopeBox!.height)).toBeLessThanOrEqual(120);
   });
+
+  test("동시 매집에서 매도·20일로 바꾸고 ETF로 들어갔다가 돌아가기를 누르면 같은 조건이 남는다", async ({ page }) => {
+    await page.goto("/etf");
+    await page.getByRole("group", { name: "매집 방향" }).getByRole("button", { name: "동시 매도" }).click();
+    await page.getByRole("group", { name: "집계 기간" }).getByRole("button", { name: "20일" }).click();
+    await expect(page).toHaveURL(/dir=sell&win=20/);
+
+    await page.getByRole("table", { name: "동시 매도 종목 표" }).locator('tr[data-code="086520"]').click();
+    await page.getByRole("region", { name: "에코프로 매도 ETF 목록" }).locator('[data-fund-code="444200"]').click();
+    await expect(page).toHaveURL(/code=444200&tab=holdings/);
+
+    const backBtn = page.getByRole("button", { name: "← 동시 매집으로 돌아가기" });
+    await expect(backBtn).toBeVisible();
+    await backBtn.click();
+
+    await expect(page).toHaveURL(/dir=sell&win=20/);
+    await expect(page.getByRole("group", { name: "매집 방향" }).getByRole("button", { name: "동시 매도" })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("group", { name: "집계 기간" }).getByRole("button", { name: "20일" })).toHaveAttribute("aria-pressed", "true");
+    await expect(backBtn).toHaveCount(0);
+  });
+
+  test("주소의 dir·win·f로 열면 그 조건의 세그먼트와 칩이 눌려 있다", async ({ page }) => {
+    await page.goto("/etf?dir=sell&win=20&f=added");
+    await expect(page.getByRole("group", { name: "매집 방향" }).getByRole("button", { name: "동시 매도" })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("group", { name: "집계 기간" }).getByRole("button", { name: "20일" })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("group", { name: "동시 매집 필터" }).getByRole("button", { name: "편출 포함" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("목록 정렬을 순자산순으로 바꾸면 줄 오른쪽 값이 순자산이고 주소에 sort가 남아 새로 고침해도 같다", async ({ page, scenario }) => {
+    scenario.reply("/api/etf/funds", {
+      body: {
+        funds: ETF_DETAILS.map((detail) => ({
+          ...detail.fund,
+          latestAumWon: detail.fund.code === "444200" ? 1_200_000_000_000 : detail.fund.code === "091160" ? 500_000_000_000 : 100_000_000_000,
+        })),
+      },
+    });
+    await page.goto("/etf?code=444200&tab=holdings");
+    await selectOption(page.getByRole("combobox", { name: "정렬" }), "aum");
+    await expect(page).toHaveURL(/sort=aum/);
+    await expect(fundButton(page, "444200").locator(".etf-fund-metric")).toHaveText("1.20조원");
+    await expect(fundButton(page, "091160").locator(".etf-fund-metric")).toHaveText("5,000억원");
+
+    await page.reload();
+    await expect(page).toHaveURL(/sort=aum/);
+    await expect(fundButton(page, "444200").locator(".etf-fund-metric")).toHaveText("1.20조원");
+    const codes = await list(page).locator("[data-code]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-code")));
+    expect(codes).toEqual(["444200", "091160", "426030"]);
+  });
 });
 
 test.describe("390px", () => {

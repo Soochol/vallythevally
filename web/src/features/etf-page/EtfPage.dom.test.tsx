@@ -9,6 +9,7 @@ import type { EtfFundDetail } from "../../api/generated/EtfFundDetail";
 import type { EtfFundList } from "../../api/generated/EtfFundList";
 import type { EtfFundSummary } from "../../api/generated/EtfFundSummary";
 import type { EtfHistory } from "../../api/generated/EtfHistory";
+import type { EtfSharesSeries } from "../../api/generated/EtfSharesSeries";
 import { useSelectionStore } from "../../stores/selection";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
@@ -142,6 +143,86 @@ const ACCUMULATION: EtfAccumulation = {
   ],
 };
 
+const SHARES_SERIES = (code: string, name: string): EtfSharesSeries => ({
+  status: FLOWS.status,
+  code,
+  name,
+  inCatalog: true,
+  latest: {
+    date: "2026-11-18",
+    listedShares: 1_000_000,
+    aumWon: 500_000_000_000,
+    marketCapWon: 500_000_000_000,
+    nav: 10_000,
+    closePrice: 10_050,
+    premiumBps: 50,
+    netFlow1dWon: 3_000_000_000,
+    netFlow5dWon: 12_000_000_000,
+    netFlow20dWon: 25_000_000_000,
+    shareChange5dPct: 10,
+    shareChange20dPct: 20,
+    streakDays: 3,
+  },
+  points: [
+    {
+      date: "2026-11-17",
+      listedShares: 950_000,
+      shareDelta: 50_000,
+      nav: 9_900,
+      closePrice: 9_950,
+      aumWon: 470_000_000_000,
+      marketCapWon: 470_000_000_000,
+      netFlowWon: 2_000_000_000,
+      cumNetFlowWon: 2_000_000_000,
+      premiumBps: 50,
+      tradingValueWon: 10_000_000_000,
+      splitAdjusted: false,
+    },
+    {
+      date: "2026-11-18",
+      listedShares: 1_000_000,
+      shareDelta: 50_000,
+      nav: 10_000,
+      closePrice: 10_050,
+      aumWon: 500_000_000_000,
+      marketCapWon: 500_000_000_000,
+      netFlowWon: 3_000_000_000,
+      cumNetFlowWon: 5_000_000_000,
+      premiumBps: 50,
+      tradingValueWon: 12_000_000_000,
+      splitAdjusted: false,
+    },
+  ],
+});
+
+const ACCUMULATION_SELL_20: EtfAccumulation = {
+  ...ACCUMULATION,
+  window: 20,
+  direction: "sell",
+  rows: [
+    {
+      ...ACCUMULATION.rows[0]!,
+      buyingEtfCount: 0,
+      addedEtfCount: 0,
+      increasedEtfCount: 0,
+      sellingEtfCount: 2,
+      removedEtfCount: 1,
+      decreasedEtfCount: 1,
+      contributors: [
+        {
+          fundCode: "444200",
+          fundName: "KODEX AI반도체",
+          style: "active",
+          kind: "removed",
+          realChange: null,
+          beforeWeightBps: 2000,
+          afterWeightBps: null,
+        },
+      ],
+    },
+  ],
+};
+
 beforeEach(() => {
   localStorage.clear();
   useSelectionStore.setState({ dialog: null, toasts: [], toast: null });
@@ -165,7 +246,14 @@ function renderEtf(route = "/etf?code=444200&tab=history", overrides: { changesF
       return { body: url.searchParams.get("before") === "2026-11-12" ? EARLIER_CHANGES : LATEST_CHANGES };
     }
     if (pathname === "/api/etf/flows") return { body: FLOWS };
-    if (pathname === "/api/etf/accumulation") return { body: ACCUMULATION };
+    if (pathname === "/api/etf/accumulation") {
+      if (url.searchParams.get("direction") === "sell" && url.searchParams.get("window") === "20") {
+        return { body: ACCUMULATION_SELL_20 };
+      }
+      return { body: ACCUMULATION };
+    }
+    if (pathname === "/api/etf/funds/444200/shares") return { body: SHARES_SERIES("444200", "KODEX AI반도체") };
+    if (pathname === "/api/etf/funds/091160/shares") return { body: SHARES_SERIES("091160", "KODEX 반도체") };
     if (pathname === "/api/etf/stocks/000660") return { body: { code: "000660", name: "SK하이닉스", holders: [] } };
     return { body: {} };
   });
@@ -234,5 +322,39 @@ test("목록 토글 버튼이 aria-pressed와 레일 표시를 전환한다", as
   fireEvent.click(toggle);
   expect(toggle.getAttribute("aria-pressed")).toBe("false");
   expect(screen.queryByRole("complementary", { name: "ETF 목록" })).toBeNull();
+  client.clear();
+});
+
+test("동시 매집 드릴다운 뒤 돌아가기를 누르면 원래 조건이 복원된다", async () => {
+  const { client } = renderEtf("/etf");
+
+  await screen.findByRole("table", { name: "동시 매집 종목 표" });
+  fireEvent.click(screen.getByRole("button", { name: "동시 매도" }));
+  fireEvent.click(screen.getByRole("button", { name: "20일" }));
+
+  const toggleBtn = await screen.findByRole("button", { name: "SK하이닉스 매도 ETF 펼치기" });
+  fireEvent.click(toggleBtn);
+  fireEvent.click(await screen.findByRole("button", { name: "KODEX AI반도체 구성 보기" }));
+
+  const backBtn = await screen.findByRole("button", { name: "← 동시 매집으로 돌아가기" });
+  fireEvent.click(backBtn);
+
+  await screen.findByRole("table", { name: "동시 매도 종목 표" });
+  expect(screen.getByRole("button", { name: "동시 매도" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("button", { name: "20일" }).getAttribute("aria-pressed")).toBe("true");
+  client.clear();
+});
+
+test("좌수·자금 탭에서 ETF를 바꿔도 주소의 기간과 보조선 설정이 유지된다", async () => {
+  const { client } = renderEtf("/etf?code=444200&tab=shares");
+
+  await screen.findByRole("table", { name: "일별 상장좌수 원장 표" });
+  fireEvent.click(screen.getByRole("button", { name: "20일" }));
+  fireEvent.click(await screen.findByRole("button", { name: "순자산(AUM)" }));
+
+  fireEvent.click(screen.getByRole("list", { name: "ETF" }).querySelector('[data-code="091160"]')!);
+  expect(await screen.findByRole("heading", { name: "KODEX 반도체", level: 2 })).toBeTruthy();
+  expect((await screen.findByRole("button", { name: "20일" })).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("button", { name: "순자산(AUM)" }).getAttribute("aria-pressed")).toBe("true");
   client.clear();
 });

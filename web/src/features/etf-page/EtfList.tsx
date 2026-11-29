@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { EtfFundSummary } from "../../api/generated/EtfFundSummary";
 import { Select } from "../menu/Select";
 import { EmptyState, Skeleton } from "../overlay/State";
@@ -5,7 +6,6 @@ import { Badge } from "../ui/Badge";
 import { Field } from "../ui/Field";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import {
-  NO_FILTER,
   SORT_CHOICES,
   type FundFilter,
   type FundSort,
@@ -15,6 +15,7 @@ import {
   railMetricOf,
   sortFunds,
 } from "./etfModel";
+import { DEFAULT_LIST_STATE, type ListUrlState } from "./etfUrlState";
 
 const STYLE_CHOICES: readonly SegmentedOption<FundFilter["style"]>[] = [
   { value: "all", label: "전체" },
@@ -28,10 +29,8 @@ interface EtfListProps {
   id: string;
   funds: readonly EtfFundSummary[] | null;
   selected: string | null;
-  filter: FundFilter;
-  sort: FundSort;
-  onFilter: (filter: FundFilter) => void;
-  onSort: (sort: FundSort) => void;
+  state: ListUrlState;
+  onChange: (next: ListUrlState) => void;
   onSelect: (code: string) => void;
   basket: readonly string[];
   onToggleBasket: (code: string) => void;
@@ -65,21 +64,27 @@ export function EtfList({
   id,
   funds,
   selected,
-  filter,
-  sort,
-  onFilter,
-  onSort,
+  state,
+  onChange,
   onSelect,
   basket,
   onToggleBasket,
 }: EtfListProps) {
-  const shown = funds === null ? [] : sortFunds(filterFunds(funds, filter), sort);
+  const { filter, sort } = state;
+  const [queryInput, setQueryInput] = useState(filter.query);
+  const [prevQuery, setPrevQuery] = useState(filter.query);
+  if (filter.query !== prevQuery) {
+    setPrevQuery(filter.query);
+    setQueryInput(filter.query);
+  }
+  const activeFilter: FundFilter = { ...filter, query: queryInput };
+  const shown = funds === null ? [] : sortFunds(filterFunds(funds, activeFilter), sort);
   const issuerChoices = [
     { value: ALL_ISSUERS, label: "운용사 전체" },
     ...(funds === null ? [] : issuersOf(funds)).map((issuer) => ({ value: issuer, label: issuer })),
   ];
   const hasFilter =
-    filter.query.trim() !== "" || filter.style !== "all" || filter.issuer !== null || sort !== "name";
+    queryInput.trim() !== "" || filter.style !== "all" || filter.issuer !== null || sort !== "name";
 
   return (
     <aside id={id} className="etf-rail" aria-label="ETF 목록">
@@ -90,8 +95,12 @@ export function EtfList({
           aria-label="ETF 이름·코드 검색"
           className="etf-search"
           placeholder="이름·코드 검색"
-          value={filter.query}
-          onChange={(event) => onFilter({ ...filter, query: event.target.value })}
+          value={queryInput}
+          onChange={(event) => {
+            const nextQuery = event.target.value;
+            setQueryInput(nextQuery);
+            onChange({ ...state, filter: { ...filter, query: nextQuery } });
+          }}
         />
         <Segmented
           label="운용 방식"
@@ -100,7 +109,7 @@ export function EtfList({
           className="etf-seg"
           options={STYLE_CHOICES}
           value={filter.style}
-          onChange={(style) => onFilter({ ...filter, style })}
+          onChange={(style) => onChange({ ...state, filter: { ...activeFilter, style } })}
         />
         <div className="etf-selects">
           <Select
@@ -108,9 +117,17 @@ export function EtfList({
             className="etf-select"
             value={filter.issuer ?? ALL_ISSUERS}
             options={issuerChoices}
-            onChange={(value) => onFilter({ ...filter, issuer: value === ALL_ISSUERS ? null : value })}
+            onChange={(value) =>
+              onChange({ ...state, filter: { ...activeFilter, issuer: value === ALL_ISSUERS ? null : value } })
+            }
           />
-          <Select label="정렬" className="etf-select" value={sort} options={SORT_CHOICES} onChange={onSort} />
+          <Select
+            label="정렬"
+            className="etf-select"
+            value={sort}
+            options={SORT_CHOICES}
+            onChange={(nextSort: FundSort) => onChange({ ...state, sort: nextSort })}
+          />
         </div>
       </div>
       {funds === null ? (
@@ -193,8 +210,8 @@ export function EtfList({
             type="button"
             className="etf-rail-reset"
             onClick={() => {
-              onFilter(NO_FILTER);
-              onSort("name");
+              setQueryInput("");
+              onChange(DEFAULT_LIST_STATE);
             }}
           >
             필터 초기화

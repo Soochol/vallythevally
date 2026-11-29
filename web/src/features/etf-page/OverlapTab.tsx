@@ -1,11 +1,12 @@
-import { useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { etfFundQuery } from "../../api/etf";
 import type { EtfFundDetail } from "../../api/generated/EtfFundDetail";
 import type { EtfFundSummary } from "../../api/generated/EtfFundSummary";
+import { toward } from "../../lib/josa";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { Failure, Loading, Notice } from "./EtfStates";
+import type { DrillBackAction } from "./FundBar";
 import { HelpTip } from "./HelpTip";
 import {
   BASKET_LIMIT,
@@ -15,18 +16,14 @@ import {
   overlapBps,
   uniqueHoldings,
 } from "./etfModel";
+import type { OverlapUrlState, OverlapViewMode } from "./etfUrlState";
+
+export type { OverlapPair } from "./etfUrlState";
 
 const MAX_HEAT_PERCENT = 38;
 const FULL_BPS = 10_000;
 
-export interface OverlapPair {
-  rowCode: string;
-  columnCode: string;
-}
-
-type CompareView = "three" | "butterfly";
-
-const VIEW_OPTIONS: readonly SegmentedOption<CompareView>[] = [
+const VIEW_OPTIONS: readonly SegmentedOption<OverlapViewMode>[] = [
   { value: "three", label: "3-칼럼 알파 뷰" },
   { value: "butterfly", label: "공통 나비만" },
 ];
@@ -34,7 +31,9 @@ const VIEW_OPTIONS: readonly SegmentedOption<CompareView>[] = [
 interface OverlapTabProps {
   basket: readonly string[];
   funds: readonly EtfFundSummary[];
-  initialPair?: OverlapPair | null;
+  state: OverlapUrlState;
+  drillBack?: DrillBackAction | null;
+  onChange: (next: OverlapUrlState) => void;
   onRemove: (code: string) => void;
   onOpenReverse: (stockCode: string) => void;
 }
@@ -160,13 +159,16 @@ function ButterflyCard({
 function PairComparison({
   a,
   b,
+  view,
+  onView,
   onOpenReverse,
 }: {
   a: EtfFundDetail;
   b: EtfFundDetail;
+  view: OverlapViewMode;
+  onView: (next: OverlapViewMode) => void;
   onOpenReverse: (stockCode: string) => void;
 }) {
-  const [view, setView] = useState<CompareView>("three");
   const send = useSendSymbol();
   const overlap = overlapBps(a.holdings, b.holdings);
   const activeShare = Math.max(0, FULL_BPS - overlap);
@@ -188,7 +190,7 @@ function PairComparison({
             className="etf-seg-inline"
             options={VIEW_OPTIONS}
             value={view}
-            onChange={(next) => setView(next)}
+            onChange={onView}
           />
         </div>
         <div className="etf-share-meta">
@@ -229,10 +231,15 @@ function PairComparison({
   );
 }
 
-export function OverlapTab({ basket, funds, initialPair = null, onRemove, onOpenReverse }: OverlapTabProps) {
-  const initialKey = initialPair === null ? "" : `${initialPair.rowCode}:${initialPair.columnCode}`;
-  const [picked, setPicked] = useState<{ key: string; pair: OverlapPair } | null>(null);
-  const pair = picked !== null && picked.key === initialKey ? picked.pair : initialPair;
+export function OverlapTab({
+  basket,
+  funds,
+  state,
+  drillBack = null,
+  onChange,
+  onRemove,
+  onOpenReverse,
+}: OverlapTabProps) {
   const details = useQueries({ queries: basket.map((code) => etfFundQuery(code)) });
   const nameOf = (code: string) => funds.find((fund) => fund.code === code)?.name ?? code;
 
@@ -270,8 +277,10 @@ export function OverlapTab({ basket, funds, initialPair = null, onRemove, onOpen
   if (details.some((detail) => !detail.data)) return <Loading label="구성을 불러오는 중입니다" />;
 
   const loaded = details.map((detail) => detail.data!);
-  const rowFundActive = pair === null ? null : loaded.find((item) => item.fund.code === pair.rowCode) ?? null;
-  const columnFundActive = pair === null ? null : loaded.find((item) => item.fund.code === pair.columnCode) ?? null;
+  const rowFundActive =
+    state.cmp === null ? loaded[0] ?? null : loaded.find((item) => item.fund.code === state.cmp!.rowCode) ?? null;
+  const columnFundActive =
+    state.cmp === null ? loaded[1] ?? null : loaded.find((item) => item.fund.code === state.cmp!.columnCode) ?? null;
   const active =
     rowFundActive !== null && columnFundActive !== null && rowFundActive.fund.code !== columnFundActive.fund.code
       ? { a: rowFundActive, b: columnFundActive }
@@ -279,13 +288,20 @@ export function OverlapTab({ basket, funds, initialPair = null, onRemove, onOpen
   return (
     <>
       <section className="etf-card etf-card-wide" aria-label="겹침 행렬 카드">
-        <h3>
-          겹침 비율
-          <HelpTip
-            label="겹침 비율 설명"
-            text="두 ETF가 함께 담은 종목마다 더 작은 비중을 골라 모두 더한 값입니다. Σmin(비중 A, 비중 B)"
-          />
-        </h3>
+        <div className="etf-card-head">
+          <h3>
+            겹침 비율
+            <HelpTip
+              label="겹침 비율 설명"
+              text="두 ETF가 함께 담은 종목마다 더 작은 비중을 골라 모두 더한 값입니다. Σmin(비중 A, 비중 B)"
+            />
+          </h3>
+          {drillBack !== null && (
+            <button type="button" className="btn btn-sm" onClick={drillBack.onBack}>
+              ← {toward(drillBack.label)} 돌아가기
+            </button>
+          )}
+        </div>
         <div className="etf-table-wrap">
           <table className="etf-matrix" aria-label="겹침 행렬">
             <thead>
@@ -333,9 +349,9 @@ export function OverlapTab({ basket, funds, initialPair = null, onRemove, onOpen
                           }
                           disabled={row === column}
                           onClick={() =>
-                            setPicked({
-                              key: initialKey,
-                              pair: { rowCode: rowFund.fund.code, columnCode: columnFund.fund.code },
+                            onChange({
+                              ...state,
+                              cmp: { rowCode: rowFund.fund.code, columnCode: columnFund.fund.code },
                             })
                           }
                         >
@@ -355,6 +371,8 @@ export function OverlapTab({ basket, funds, initialPair = null, onRemove, onOpen
           key={`${active.a.fund.code}:${active.b.fund.code}`}
           a={active.a}
           b={active.b}
+          view={state.view}
+          onView={(next) => onChange({ ...state, view: next })}
           onOpenReverse={onOpenReverse}
         />
       ) : (

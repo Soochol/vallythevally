@@ -2,12 +2,15 @@ import { useState } from "react";
 import { useEtfAccumulation, useEtfStock } from "../../api/etf";
 import type { EtfStockHolder } from "../../api/generated/EtfStockHolder";
 import { useSymbolSearch } from "../../api/queries";
+import { toward } from "../../lib/josa";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { Badge } from "../ui/Badge";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { Failure, Loading, Notice } from "./EtfStates";
+import type { DrillBackAction } from "./FundBar";
 import { MaMarks } from "./HoldingsTable";
 import { type StyleFilter, formatPercent } from "./etfModel";
+import type { ReverseUrlState } from "./etfUrlState";
 
 const SEARCH_RESULT_LIMIT = 8;
 const QUICK_PICK_LIMIT = 6;
@@ -19,25 +22,32 @@ const STYLE_CHOICES: readonly SegmentedOption<StyleFilter>[] = [
 ];
 
 interface ReverseTabProps {
-  stock: string | null;
+  state: ReverseUrlState;
   basket: readonly string[];
+  drillBack?: DrillBackAction | null;
   onStock: (code: string | null) => void;
+  onHstyle: (next: StyleFilter) => void;
   onOpenFund: (code: string) => void;
   onToggleBasket: (code: string) => void;
 }
 
 function Holders({
   code,
+  styleFilter,
   basket,
+  drillBack,
+  onStyleFilter,
   onOpenFund,
   onToggleBasket,
 }: {
   code: string;
+  styleFilter: StyleFilter;
   basket: readonly string[];
+  drillBack: DrillBackAction | null;
+  onStyleFilter: (next: StyleFilter) => void;
   onOpenFund: (code: string) => void;
   onToggleBasket: (code: string) => void;
 }) {
-  const [styleFilter, setStyleFilter] = useState<StyleFilter>("all");
   const holders = useEtfStock(code);
   const send = useSendSymbol();
   if (holders.isPending) return <Loading label="담은 ETF를 불러오는 중입니다" />;
@@ -81,6 +91,11 @@ function Holders({
           </div>
         </dl>
         <div className="etf-entity-actions">
+          {drillBack !== null && (
+            <button type="button" className="btn btn-sm" onClick={drillBack.onBack}>
+              ← {toward(drillBack.label)} 돌아가기
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-sm"
@@ -104,7 +119,7 @@ function Holders({
               className="etf-seg-inline"
               options={STYLE_CHOICES}
               value={styleFilter}
-              onChange={(next) => setStyleFilter(next)}
+              onChange={onStyleFilter}
             />
           )}
         </div>
@@ -172,7 +187,16 @@ function Holders({
   );
 }
 
-export function ReverseTab({ stock, basket, onStock, onOpenFund, onToggleBasket }: ReverseTabProps) {
+export function ReverseTab({
+  state,
+  basket,
+  drillBack = null,
+  onStock,
+  onHstyle,
+  onOpenFund,
+  onToggleBasket,
+}: ReverseTabProps) {
+  const { stock, hstyle } = state;
   const [query, setQuery] = useState("");
   const search = useSymbolSearch(query.trim());
   const acc = useEtfAccumulation(5, "all");
@@ -230,7 +254,16 @@ export function ReverseTab({ stock, basket, onStock, onOpenFund, onToggleBasket 
       {stock === null ? (
         <Notice title="종목을 찾아 고르세요">고르면 그 종목을 담은 ETF가 보입니다</Notice>
       ) : (
-        <Holders key={stock} code={stock} basket={basket} onOpenFund={onOpenFund} onToggleBasket={onToggleBasket} />
+        <Holders
+          key={stock}
+          code={stock}
+          styleFilter={hstyle}
+          basket={basket}
+          drillBack={drillBack}
+          onStyleFilter={onHstyle}
+          onOpenFund={onOpenFund}
+          onToggleBasket={onToggleBasket}
+        />
       )}
     </>
   );

@@ -1,13 +1,20 @@
 import type { EtfFundSummary } from "../../api/generated/EtfFundSummary";
+import { toward } from "../../lib/josa";
 import { Badge } from "../ui/Badge";
 import { HelpTip } from "./HelpTip";
 import { type HoldingsBreadth, formatPercent } from "./etfModel";
+
+export interface DrillBackAction {
+  label: string;
+  onBack: () => void;
+}
 
 interface FundBarProps {
   fund: EtfFundSummary | null;
   fallback?: { code: string; name: string } | null;
   breadth: HoldingsBreadth | null;
   inBasket: boolean;
+  drillBack?: DrillBackAction | null;
   onToggleBasket: (code: string) => void;
   onOpenChart: (symbol: { code: string; name: string }) => void;
   onOpenFlows?: () => void;
@@ -18,6 +25,7 @@ export function FundBar({
   fallback = null,
   breadth,
   inBasket,
+  drillBack = null,
   onToggleBasket,
   onOpenChart,
   onOpenFlows,
@@ -35,10 +43,16 @@ export function FundBar({
           </div>
         </div>
         <div className="etf-entity-actions">
-          {onOpenFlows !== undefined && (
-            <button type="button" className="btn btn-sm" onClick={onOpenFlows}>
-              ← 자금 흐름
+          {drillBack !== null ? (
+            <button type="button" className="btn btn-sm" onClick={drillBack.onBack}>
+              ← {toward(drillBack.label)} 돌아가기
             </button>
+          ) : (
+            onOpenFlows !== undefined && (
+              <button type="button" className="btn btn-sm" onClick={onOpenFlows}>
+                ← 자금 흐름
+              </button>
+            )
           )}
           <button type="button" className="btn btn-sm" onClick={() => onOpenChart(fallback)}>
             ETF 차트
@@ -93,6 +107,11 @@ export function FundBar({
         </div>
       </dl>
       <div className="etf-entity-actions">
+        {drillBack !== null && (
+          <button type="button" className="btn btn-sm" onClick={drillBack.onBack}>
+            ← {toward(drillBack.label)} 돌아가기
+          </button>
+        )}
         <button
           type="button"
           className="btn btn-sm"

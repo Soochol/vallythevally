@@ -1,6 +1,6 @@
-import { useId, useState, useSyncExternalStore } from "react";
+import { useId, useMemo, useState, useSyncExternalStore } from "react";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSearchParams } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 import { etfAccumulationQuery, useEtfFunds } from "../../api/etf";
 import type { EtfAccumulation } from "../../api/generated/EtfAccumulation";
 import type { EtfDataStatus } from "../../api/generated/EtfDataStatus";
@@ -16,18 +16,43 @@ import { BasketDock } from "./BasketDock";
 import { EtfDetail } from "./EtfDetail";
 import { EtfList } from "./EtfList";
 import { Notice } from "./EtfStates";
-import type { OverlapPair } from "./OverlapTab";
-import { tabOf } from "./ScopeBar";
+import type { DrillBackAction } from "./FundBar";
+import { TABS, tabOf } from "./ScopeBar";
 import {
   BASKET_LIMIT,
-  NO_FILTER,
-  type FundFilter,
-  type FundSort,
+  type StyleFilter,
   type TabId,
   isGlobalTab,
   isMarketTab,
   parseBasket,
 } from "./etfModel";
+import {
+  type AccumulationUrlState,
+  type DrilldownFrom,
+  type FlowUrlState,
+  type HistoryUrlState,
+  type HoldingsUrlState,
+  type ListUrlState,
+  type OverlapUrlState,
+  type ReverseUrlState,
+  type SharesUrlState,
+  parseAccumulationState,
+  parseFlowState,
+  parseHistoryState,
+  parseHoldingsState,
+  parseListState,
+  parseOverlapState,
+  parseReverseState,
+  parseSharesState,
+  writeAccumulationState,
+  writeFlowState,
+  writeHistoryState,
+  writeHoldingsState,
+  writeListState,
+  writeOverlapState,
+  writeReverseState,
+  writeSharesState,
+} from "./etfUrlState";
 import "./etfPage.css";
 
 const SOURCE_LABEL: Record<EtfDataStatus["source"], string> = { snapshot: "스냅샷", collected: "수집" };
@@ -50,6 +75,17 @@ function writeRailPref(pref: "open" | "closed") {
     localStorage.setItem(RAIL_PREF_KEY, pref);
   } catch {
   }
+}
+
+function readDrilldownFrom(state: unknown): DrilldownFrom | null {
+  if (typeof state !== "object" || state === null || !("from" in state)) return null;
+  const from = (state as { from: unknown }).from;
+  if (typeof from !== "object" || from === null) return null;
+  const candidate = from as { tab?: unknown; search?: unknown };
+  if (typeof candidate.tab !== "string" || typeof candidate.search !== "string") return null;
+  const matched = TABS.find((item) => item.id === candidate.tab);
+  if (matched === undefined) return null;
+  return { tab: matched.id, search: candidate.search };
 }
 
 function readCachedFreshnessSuffix(
@@ -141,19 +177,63 @@ function Freshness({
 
 export function EtfPage() {
   const funds = useEtfFunds();
+  const location = useLocation();
   const [params, setParams] = useSearchParams();
-  const [filter, setFilter] = useState<FundFilter>(NO_FILTER);
-  const [sort, setSort] = useState<FundSort>("name");
   const [basketNotice, setBasketNotice] = useState<string | null>(null);
-  const [overlapPair, setOverlapPair] = useState<OverlapPair | null>(null);
   const [railPref, setRailPref] = useState<RailPref>(() => readRailPref());
   const narrow = useMediaQuery(NARROW_QUERY);
   const railId = useId();
+
   const code = params.get("code");
   const rawTab = params.get("tab");
-  const basket = parseBasket(params.get("basket"));
-  const stock = params.get("stock");
-  const pair = params.get("pair");
+  const rawBasket = params.get("basket");
+  const rawQ = params.get("q");
+  const rawStyle = params.get("style");
+  const rawIssuer = params.get("issuer");
+  const rawSort = params.get("sort");
+  const rawDir = params.get("dir");
+  const rawWin = params.get("win");
+  const rawScope = params.get("scope");
+  const rawF = params.get("f");
+  const rawSel = params.get("sel");
+  const rawOrder = params.get("order");
+  const rawLens = params.get("lens");
+  const rawPair = params.get("pair");
+  const rawXray = params.get("xray");
+  const rawKind = params.get("kind");
+  const rawRange = params.get("range");
+  const rawDays = params.get("days");
+  const rawOv = params.get("ov");
+  const rawCmp = params.get("cmp");
+  const rawView = params.get("view");
+  const rawStock = params.get("stock");
+  const rawHstyle = params.get("hstyle");
+
+  const basket = useMemo(() => parseBasket(rawBasket), [rawBasket]);
+  const listState = useMemo(
+    () => parseListState(params),
+    [rawQ, rawStyle, rawIssuer, rawSort],
+  );
+  const accumulationState = useMemo(
+    () => parseAccumulationState(params),
+    [rawDir, rawWin, rawScope, rawF, rawSel],
+  );
+  const flowState = useMemo(
+    () => parseFlowState(params),
+    [rawWin, rawDir, rawScope, rawF, rawOrder],
+  );
+  const holdingsState = useMemo(() => parseHoldingsState(params), [rawLens]);
+  const historyState = useMemo(
+    () => parseHistoryState(params),
+    [rawPair, rawXray, rawKind, rawRange],
+  );
+  const sharesState = useMemo(() => parseSharesState(params), [rawDays, rawOv]);
+  const overlapState = useMemo(
+    () => parseOverlapState(params, basket),
+    [rawCmp, rawView, basket],
+  );
+  const reverseState = useMemo(() => parseReverseState(params), [rawStock, rawHstyle]);
+
   const list = funds.data?.funds ?? null;
   const selected = list?.find((fund) => fund.code === code) ?? null;
 
@@ -176,76 +256,144 @@ export function EtfPage() {
           : "accumulation";
   const effectiveFund = selected ?? (fallbackToFirstFund ? list[0]! : null);
 
-  const go = (next: {
+  const writeActiveTabParams = (
+    query: URLSearchParams,
+    tab: TabId,
+    activeBasket: readonly string[],
+    overrides?: {
+      accumulation?: AccumulationUrlState;
+      flows?: FlowUrlState;
+      holdings?: HoldingsUrlState;
+      history?: HistoryUrlState;
+      shares?: SharesUrlState;
+      overlap?: OverlapUrlState;
+      reverse?: ReverseUrlState;
+    },
+  ) => {
+    if (tab === "accumulation") {
+      writeAccumulationState(query, overrides?.accumulation ?? accumulationState);
+    } else if (tab === "flows") {
+      writeFlowState(query, overrides?.flows ?? flowState);
+    } else if (tab === "holdings") {
+      writeHoldingsState(query, overrides?.holdings ?? holdingsState);
+    } else if (tab === "history") {
+      writeHistoryState(query, overrides?.history ?? historyState);
+    } else if (tab === "shares") {
+      writeSharesState(query, overrides?.shares ?? sharesState);
+    } else if (tab === "overlap") {
+      writeOverlapState(query, overrides?.overlap ?? overlapState, activeBasket);
+    } else if (tab === "reverse") {
+      writeReverseState(query, overrides?.reverse ?? reverseState);
+    }
+  };
+
+  const buildQuery = (next: {
     code?: string | null;
     tab?: TabId | null;
     basket?: readonly string[];
-    stock?: string | null;
-    pair?: string | null;
-  }) => {
+    list?: ListUrlState;
+    keepTabParams?: boolean;
+    overrides?: Parameters<typeof writeActiveTabParams>[3];
+  }): URLSearchParams => {
     const targetCode = next.code === undefined ? code : next.code;
     const targetTab = next.tab === undefined ? rawTab : next.tab;
     const targetBasket = next.basket ?? basket;
-    const targetStock = next.stock === undefined ? stock : next.stock;
-    const targetPair = next.pair === undefined ? (next.code === undefined ? pair : null) : next.pair;
+    const targetList = next.list ?? listState;
+    const resolvedTab: TabId = targetTab !== null ? tabOf(targetTab) : targetCode !== null ? "holdings" : "accumulation";
     const query = new URLSearchParams();
     if (targetCode !== null) query.set("code", targetCode);
     if (targetTab !== null) query.set("tab", targetTab);
     if (targetBasket.length > 0) query.set("basket", targetBasket.join(","));
-    if (targetStock !== null) query.set("stock", targetStock);
-    if (targetPair !== null) query.set("pair", targetPair);
-    setParams(query);
+    writeListState(query, targetList);
+    if (next.keepTabParams !== false) {
+      writeActiveTabParams(query, resolvedTab, targetBasket, next.overrides);
+    } else if (next.overrides !== undefined) {
+      writeActiveTabParams(query, resolvedTab, targetBasket, next.overrides);
+    }
+    return query;
   };
+
+  const replaceCondition = (query: URLSearchParams) => {
+    setParams(query, { replace: true, state: location.state });
+  };
+
+  const pushNavigation = (query: URLSearchParams, drillFrom: DrilldownFrom | null = null) => {
+    setParams(query, drillFrom === null ? { state: null } : { state: { from: drillFrom } });
+  };
+
+  const drillFrom = readDrilldownFrom(location.state);
+  const drillBack: DrillBackAction | null = useMemo(() => {
+    if (drillFrom === null) return null;
+    const sourceTab = TABS.find((item) => item.id === drillFrom.tab);
+    if (sourceTab === undefined) return null;
+    return {
+      label: sourceTab.label,
+      onBack: () => {
+        setParams(new URLSearchParams(drillFrom.search), { state: null });
+      },
+    };
+  }, [drillFrom, setParams]);
+
+  const currentOrigin = (): DrilldownFrom => ({ tab: effectiveTab, search: location.search });
 
   const toggleBasket = (next: string) => {
     if (basket.includes(next)) {
       setBasketNotice(null);
-      if (overlapPair !== null && (overlapPair.rowCode === next || overlapPair.columnCode === next)) {
-        setOverlapPair(null);
-      }
-      go({ basket: basket.filter((entry) => entry !== next) });
+      const nextBasket = basket.filter((entry) => entry !== next);
+      replaceCondition(buildQuery({ basket: nextBasket }));
     } else if (basket.length >= BASKET_LIMIT) {
       setBasketNotice(`비교 바구니는 ${BASKET_LIMIT}개까지 담을 수 있습니다. 하나를 빼고 담으세요`);
     } else {
       setBasketNotice(null);
-      go({ basket: [...basket, next] });
+      replaceCondition(buildQuery({ basket: [...basket, next] }));
     }
   };
 
   const clearBasket = () => {
     setBasketNotice(null);
-    setOverlapPair(null);
-    go({ basket: [] });
+    replaceCondition(buildQuery({ basket: [] }));
   };
 
   const handleSelectFund = (next: string) => {
-    setOverlapPair(null);
     const nextTab: TabId =
       effectiveTab === "flows"
         ? "shares"
         : effectiveTab === "history" || effectiveTab === "similar" || effectiveTab === "shares"
           ? effectiveTab
           : "holdings";
-    go({ code: next, tab: nextTab });
+    if (nextTab === effectiveTab) {
+      if (nextTab === "history") {
+        pushNavigation(
+          buildQuery({
+            code: next,
+            tab: nextTab,
+            overrides: { history: { ...historyState, pair: null, fullRange: false } },
+          }),
+        );
+        return;
+      }
+      pushNavigation(buildQuery({ code: next, tab: nextTab, keepTabParams: true }));
+      return;
+    }
+    pushNavigation(buildQuery({ code: next, tab: nextTab, keepTabParams: false }));
   };
 
   const handleComparePair = (codeA: string, codeB: string) => {
     setBasketNotice(null);
-    setOverlapPair({ rowCode: codeA, columnCode: codeB });
-    go({ code: null, tab: "overlap", basket: [codeA, codeB] });
+    pushNavigation(
+      buildQuery({ code: null, tab: "overlap", basket: [codeA, codeB], keepTabParams: false }),
+      currentOrigin(),
+    );
   };
 
   const handleTab = (next: TabId) => {
-    if (next !== "overlap") setOverlapPair(null);
     if (!isGlobalTab(next) && selected === null && !(next === "shares" && code !== null)) {
       if (railPref === "closed") {
         setRailPref("open");
         writeRailPref("open");
       }
-      go({ tab: next });
-      return;
     }
-    go({ tab: next });
+    pushNavigation(buildQuery({ tab: next, keepTabParams: false }));
   };
 
   const detailOpen = code !== null || rawTab !== null;
@@ -268,7 +416,7 @@ export function EtfPage() {
         <Freshness
           status={freshnessFund?.status ?? null}
           fundCode={effectiveFund?.code ?? code}
-          stockCode={stock}
+          stockCode={reverseState.stock}
         />
       }
     >
@@ -285,10 +433,8 @@ export function EtfPage() {
               id={railId}
               funds={list}
               selected={effectiveFund?.code ?? code}
-              filter={filter}
-              sort={sort}
-              onFilter={setFilter}
-              onSort={setSort}
+              state={listState}
+              onChange={(next) => replaceCondition(buildQuery({ list: next }))}
               onSelect={handleSelectFund}
               basket={basket}
               onToggleBasket={toggleBasket}
@@ -301,10 +447,7 @@ export function EtfPage() {
                   <button
                     type="button"
                     className="btn etf-back"
-                    onClick={() => {
-                      setOverlapPair(null);
-                      go({ code: null, tab: null });
-                    }}
+                    onClick={() => pushNavigation(buildQuery({ code: null, tab: null, keepTabParams: false }))}
                   >
                     목록
                   </button>
@@ -320,28 +463,53 @@ export function EtfPage() {
                     funds={list}
                     tab={effectiveTab}
                     basket={basket}
-                    stock={stock}
-                    pair={pair}
-                    overlapPair={overlapPair}
+                    accumulationState={accumulationState}
+                    flowState={flowState}
+                    holdingsState={holdingsState}
+                    historyState={historyState}
+                    sharesState={sharesState}
+                    overlapState={overlapState}
+                    reverseState={reverseState}
+                    drillBack={drillBack}
                     railOpen={desktopRailOpen}
                     railId={railId}
                     onToggleRail={toggleRail}
-                    onPair={(next) => go({ pair: next })}
+                    onAccumulationChange={(next) => replaceCondition(buildQuery({ overrides: { accumulation: next } }))}
+                    onFlowChange={(next) => replaceCondition(buildQuery({ overrides: { flows: next } }))}
+                    onHoldingsChange={(next) => replaceCondition(buildQuery({ overrides: { holdings: next } }))}
+                    onHistoryChange={(next) => replaceCondition(buildQuery({ overrides: { history: next } }))}
+                    onSharesChange={(next) => replaceCondition(buildQuery({ overrides: { shares: next } }))}
+                    onOverlapChange={(next) => replaceCondition(buildQuery({ overrides: { overlap: next } }))}
+                    onReverseHstyle={(nextHstyle: StyleFilter) =>
+                      replaceCondition(buildQuery({ overrides: { reverse: { ...reverseState, hstyle: nextHstyle } } }))
+                    }
                     onTab={handleTab}
                     onToggleBasket={toggleBasket}
-                    onStock={(next) => go({ stock: next })}
-                    onOpenFund={(next) => {
-                      setOverlapPair(null);
-                      go({ code: next, tab: "holdings" });
-                    }}
-                    onOpenShares={(next) => {
-                      setOverlapPair(null);
-                      go({ code: next, tab: "shares" });
-                    }}
-                    onOpenReverse={(stockCode) => {
-                      setOverlapPair(null);
-                      go({ tab: "reverse", stock: stockCode });
-                    }}
+                    onStock={(next) =>
+                      pushNavigation(buildQuery({ overrides: { reverse: { ...reverseState, stock: next } } }))
+                    }
+                    onOpenFund={(next) =>
+                      pushNavigation(
+                        buildQuery({ code: next, tab: "holdings", keepTabParams: false }),
+                        currentOrigin(),
+                      )
+                    }
+                    onOpenShares={(next) =>
+                      pushNavigation(
+                        buildQuery({ code: next, tab: "shares", keepTabParams: false }),
+                        currentOrigin(),
+                      )
+                    }
+                    onOpenReverse={(stockCode) =>
+                      pushNavigation(
+                        buildQuery({
+                          tab: "reverse",
+                          keepTabParams: false,
+                          overrides: { reverse: { stock: stockCode, hstyle: "all" } },
+                        }),
+                        currentOrigin(),
+                      )
+                    }
                     onComparePair={handleComparePair}
                   />
                 )}
@@ -355,10 +523,7 @@ export function EtfPage() {
               basketNotice={basketNotice}
               onToggleBasket={toggleBasket}
               onClearBasket={clearBasket}
-              onShowOverlap={() => {
-                setOverlapPair(null);
-                go({ tab: "overlap", code: null });
-              }}
+              onShowOverlap={() => pushNavigation(buildQuery({ tab: "overlap", code: null, keepTabParams: false }))}
             />
           )}
         </div>

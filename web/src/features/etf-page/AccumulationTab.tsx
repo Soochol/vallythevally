@@ -26,15 +26,14 @@ import {
   maAlignedCount,
   radarSummary,
 } from "./etfModel";
-
-type WindowOption = "5" | "20";
+import type { AccumulationUrlState, AccumulationWindowOption } from "./etfUrlState";
 
 const DIRECTION_CHOICES: readonly SegmentedOption<EtfAccumulationDirection>[] = [
   { value: "buy", label: "동시 매수" },
   { value: "sell", label: "동시 매도" },
 ];
 
-const WINDOW_CHOICES: readonly SegmentedOption<WindowOption>[] = [
+const WINDOW_CHOICES: readonly SegmentedOption<AccumulationWindowOption>[] = [
   { value: "5", label: "5일" },
   { value: "20", label: "20일" },
 ];
@@ -151,7 +150,7 @@ const CONTRIBUTOR_BADGE: Record<EtfChangeKind, { tone: BadgeTone; label: string 
   unchanged: { tone: "neutral", label: "유지" },
 };
 
-const toWindow = (value: WindowOption): EtfAccumulationWindow => (value === "20" ? 20 : 5);
+const toWindow = (value: AccumulationWindowOption): EtfAccumulationWindow => (value === "20" ? 20 : 5);
 
 const rowEtfCount = (row: EtfAccumulationRow, direction: EtfAccumulationDirection): number =>
   direction === "sell" ? row.sellingEtfCount : row.buyingEtfCount;
@@ -186,6 +185,8 @@ function overlapsAny(box: LabelBox, placed: readonly LabelBox[]): boolean {
 }
 
 interface AccumulationTabProps {
+  state: AccumulationUrlState;
+  onChange: (next: AccumulationUrlState) => void;
   onOpenFund: (code: string) => void;
   onOpenReverse: (code: string) => void;
 }
@@ -816,22 +817,22 @@ function AccumulationRows({
   );
 }
 
-export function AccumulationTab({ onOpenFund, onOpenReverse }: AccumulationTabProps) {
-  const [direction, setDirection] = useState<EtfAccumulationDirection>("buy");
-  const [windowOption, setWindowOption] = useState<WindowOption>("5");
-  const [style, setStyle] = useState<EtfAccumulationStyle>("active");
-  const [chip, setChip] = useState<RadarChipFilter>("all");
-  const [expanded, setExpanded] = useState<string | null>(null);
+export function AccumulationTab({ state, onChange, onOpenFund, onOpenReverse }: AccumulationTabProps) {
+  const { direction, window: windowOption, scope: style, filters, selected: expanded } = state;
   const send = useSendSymbol();
   const query = useEtfAccumulation(toWindow(windowOption), style, direction);
 
   const copy = DIRECTION_COPY[direction];
   const data = query.data ?? null;
   const period = data === null ? null : formatAccumulationPeriod(data.fromDate, data.toDate, data.collectedDays);
-  const filteredRows = useMemo(
-    () => (data === null ? [] : filterAccumulationRows(data.rows, chip, direction)),
-    [data, chip, direction],
-  );
+  const filteredRows = useMemo(() => {
+    if (data === null) return [];
+    if (filters.length === 0) return data.rows;
+    return filters.reduce<EtfAccumulationRow[]>(
+      (rows, item) => filterAccumulationRows(rows, item, direction),
+      data.rows,
+    );
+  }, [data, filters, direction]);
   const activeExpanded = filteredRows.some((row) => row.code === expanded) ? expanded : null;
 
   return (
@@ -851,10 +852,13 @@ export function AccumulationTab({ onOpenFund, onOpenReverse }: AccumulationTabPr
               {copy.chips.map((option) => (
                 <Chip
                   key={option.value}
-                  pressed={chip === option.value}
+                  pressed={option.value === "all" ? filters.length === 0 : filters.includes(option.value)}
                   onPressedChange={() => {
-                    setChip(option.value);
-                    setExpanded(null);
+                    onChange({
+                      ...state,
+                      filters: option.value === "all" ? [] : [option.value],
+                      selected: null,
+                    });
                   }}
                 >
                   {option.label}
@@ -873,9 +877,7 @@ export function AccumulationTab({ onOpenFund, onOpenReverse }: AccumulationTabPr
           value={direction}
           onChange={(next) => {
             if (next === direction) return;
-            setDirection(next);
-            setChip("all");
-            setExpanded(null);
+            onChange({ ...state, direction: next, filters: [], selected: null });
           }}
         />
         <span className="etf-controls-sep" aria-hidden="true" />
@@ -888,8 +890,7 @@ export function AccumulationTab({ onOpenFund, onOpenReverse }: AccumulationTabPr
           value={windowOption}
           onChange={(next) => {
             if (next === windowOption) return;
-            setWindowOption(next);
-            setExpanded(null);
+            onChange({ ...state, window: next, selected: null });
           }}
         />
         <span className="etf-controls-sep" aria-hidden="true" />
@@ -902,8 +903,7 @@ export function AccumulationTab({ onOpenFund, onOpenReverse }: AccumulationTabPr
           value={style}
           onChange={(next) => {
             if (next === style) return;
-            setStyle(next);
-            setExpanded(null);
+            onChange({ ...state, scope: next, selected: null });
           }}
         />
       </ControlBar>
@@ -925,7 +925,7 @@ export function AccumulationTab({ onOpenFund, onOpenReverse }: AccumulationTabPr
               rows={filteredRows}
               direction={direction}
               expanded={activeExpanded}
-              onToggle={(code) => setExpanded((current) => (current === code ? null : code))}
+              onToggle={(code) => onChange({ ...state, selected: activeExpanded === code ? null : code })}
             />
           )}
           <section className="etf-card etf-card-wide" aria-label={copy.tableSectionLabel}>
@@ -942,7 +942,7 @@ export function AccumulationTab({ onOpenFund, onOpenReverse }: AccumulationTabPr
                 rows={filteredRows}
                 direction={direction}
                 expanded={activeExpanded}
-                onToggle={(code) => setExpanded((current) => (current === code ? null : code))}
+                onToggle={(code) => onChange({ ...state, selected: activeExpanded === code ? null : code })}
                 onOpenFund={onOpenFund}
                 onSendStock={(row) => send({ code: row.code, name: row.name })}
                 onOpenReverse={onOpenReverse}

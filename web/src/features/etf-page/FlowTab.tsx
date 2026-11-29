@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { type EtfFlowWindow, useEtfFlows } from "../../api/etf";
 import type { EtfFlowDirection } from "../../api/generated/EtfFlowDirection";
 import type { EtfFlowRankRow } from "../../api/generated/EtfFlowRankRow";
@@ -21,10 +21,9 @@ import {
   formatSharesCount,
   formatSignedPercent,
 } from "./etfModel";
+import type { FlowFilterKey, FlowUrlState, FlowWindowOption } from "./etfUrlState";
 
-type WindowOption = "1" | "5" | "20" | "60";
-
-const WINDOW_CHOICES: readonly SegmentedOption<WindowOption>[] = [
+const WINDOW_CHOICES: readonly SegmentedOption<FlowWindowOption>[] = [
   { value: "1", label: "1일" },
   { value: "5", label: "5일" },
   { value: "20", label: "20일" },
@@ -52,7 +51,7 @@ const SORT_OPTIONS: readonly { value: EtfFlowSort; label: string }[] = [
   { value: "streak", label: "연속 유출입일순" },
 ];
 
-const toWindow = (value: WindowOption): EtfFlowWindow =>
+const toWindow = (value: FlowWindowOption): EtfFlowWindow =>
   value === "1" ? 1 : value === "20" ? 20 : value === "60" ? 60 : 5;
 
 function FlowSparkBars({ values }: { values: readonly number[] }) {
@@ -145,17 +144,21 @@ function RankBarsColumn({
 }
 
 interface FlowTabProps {
+  state: FlowUrlState;
+  onChange: (next: FlowUrlState) => void;
   onOpenShares: (code: string) => void;
   onOpenAccumulation: () => void;
 }
 
-export function FlowTab({ onOpenShares, onOpenAccumulation }: FlowTabProps) {
-  const [windowOption, setWindowOption] = useState<WindowOption>("5");
-  const [direction, setDirection] = useState<EtfFlowDirection>("all");
-  const [scope, setScope] = useState<EtfFlowScope>("all");
-  const [sort, setSort] = useState<EtfFlowSort>("amount");
-  const [streakOnly, setStreakOnly] = useState(false);
-  const [largeAumOnly, setLargeAumOnly] = useState(false);
+export function FlowTab({ state, onChange, onOpenShares, onOpenAccumulation }: FlowTabProps) {
+  const { window: windowOption, direction, scope, filters, sort } = state;
+  const streakOnly = filters.includes("streak");
+  const largeAumOnly = filters.includes("large");
+
+  const toggleFilter = (key: FlowFilterKey, next: boolean) => {
+    const updated = next ? [...filters, key] : filters.filter((item) => item !== key);
+    onChange({ ...state, filters: updated });
+  };
 
   const windowDays = toWindow(windowOption);
   const flows = useEtfFlows(windowDays, direction, scope, sort, 100);
@@ -284,15 +287,15 @@ export function FlowTab({ onOpenShares, onOpenAccumulation }: FlowTabProps) {
               <Chip
                 key={option.value}
                 pressed={scope === option.value}
-                onPressedChange={() => setScope(option.value)}
+                onPressedChange={() => onChange({ ...state, scope: option.value })}
               >
                 {option.label}
               </Chip>
             ))}
-            <Chip pressed={streakOnly} onPressedChange={setStreakOnly}>
+            <Chip pressed={streakOnly} onPressedChange={(next) => toggleFilter("streak", next)}>
               3일+ 연속 유출입
             </Chip>
-            <Chip pressed={largeAumOnly} onPressedChange={setLargeAumOnly}>
+            <Chip pressed={largeAumOnly} onPressedChange={(next) => toggleFilter("large", next)}>
               AUM 1,000억+
             </Chip>
           </div>
@@ -305,7 +308,7 @@ export function FlowTab({ onOpenShares, onOpenAccumulation }: FlowTabProps) {
           className="etf-seg-inline"
           options={WINDOW_CHOICES}
           value={windowOption}
-          onChange={(next) => setWindowOption(next)}
+          onChange={(next) => onChange({ ...state, window: next })}
         />
         <span className="etf-controls-sep" aria-hidden="true" />
         <Segmented
@@ -315,7 +318,7 @@ export function FlowTab({ onOpenShares, onOpenAccumulation }: FlowTabProps) {
           className="etf-seg-inline"
           options={DIRECTION_CHOICES}
           value={direction}
-          onChange={(next) => setDirection(next)}
+          onChange={(next) => onChange({ ...state, direction: next })}
         />
         <span className="etf-controls-sep" aria-hidden="true" />
         <Select
@@ -323,7 +326,7 @@ export function FlowTab({ onOpenShares, onOpenAccumulation }: FlowTabProps) {
           className="etf-flow-sort"
           value={sort}
           options={SORT_OPTIONS}
-          onChange={(next) => setSort(next)}
+          onChange={(next) => onChange({ ...state, sort: next })}
         />
       </ControlBar>
 

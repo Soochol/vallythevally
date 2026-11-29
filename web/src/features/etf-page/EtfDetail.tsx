@@ -11,16 +11,17 @@ import { AccumulationTab } from "./AccumulationTab";
 import { CumulativeCurve } from "./CumulativeCurve";
 import { Failure, Loading, Notice } from "./EtfStates";
 import { FlowTab } from "./FlowTab";
-import { FundBar } from "./FundBar";
+import { type DrillBackAction, FundBar } from "./FundBar";
 import { HistoryTab } from "./HistoryTab";
 import { HoldingsTable } from "./HoldingsTable";
-import { type OverlapPair, OverlapTab } from "./OverlapTab";
+import { OverlapTab } from "./OverlapTab";
 import { ReverseTab } from "./ReverseTab";
 import { ScopeBar } from "./ScopeBar";
-import { SharesTab } from "./SharesTab";
+import { SharesTab, toSharesDays } from "./SharesTab";
 import { SimilarTab } from "./SimilarTab";
 import { Treemap } from "./Treemap";
 import {
+  type StyleFilter,
   type TabId,
   type TreemapLens,
   formatPercent,
@@ -30,6 +31,15 @@ import {
   maAlignedCount,
   rankHoldings,
 } from "./etfModel";
+import type {
+  AccumulationUrlState,
+  FlowUrlState,
+  HistoryUrlState,
+  HoldingsUrlState,
+  OverlapUrlState,
+  ReverseUrlState,
+  SharesUrlState,
+} from "./etfUrlState";
 
 export type { TabId } from "./etfModel";
 export { TABS, tabOf } from "./ScopeBar";
@@ -107,8 +117,18 @@ function LensInfoBar({
   );
 }
 
-function HoldingsTab({ code, onOpenReverse }: { code: string; onOpenReverse: (stockCode: string) => void }) {
-  const [lens, setLens] = useState<TreemapLens>("weight");
+function HoldingsTab({
+  code,
+  state,
+  onChange,
+  onOpenReverse,
+}: {
+  code: string;
+  state: HoldingsUrlState;
+  onChange: (next: HoldingsUrlState) => void;
+  onOpenReverse: (stockCode: string) => void;
+}) {
+  const { lens } = state;
   const [hoveredCode, setHoveredCode] = useState<string | null>(null);
   const detail = useEtfFund(code);
   const history = useEtfHistory(code);
@@ -150,7 +170,7 @@ function HoldingsTab({ code, onOpenReverse }: { code: string; onOpenReverse: (st
             className="etf-lens-seg"
             options={LENS_OPTIONS}
             value={lens}
-            onChange={(next) => setLens(next)}
+            onChange={(next) => onChange({ ...state, lens: next })}
           />
         </div>
         <LensInfoBar
@@ -193,13 +213,24 @@ interface EtfDetailProps {
   funds: readonly EtfFundSummary[];
   tab: TabId;
   basket: readonly string[];
-  stock: string | null;
-  pair: string | null;
-  overlapPair: OverlapPair | null;
+  accumulationState: AccumulationUrlState;
+  flowState: FlowUrlState;
+  holdingsState: HoldingsUrlState;
+  historyState: HistoryUrlState;
+  sharesState: SharesUrlState;
+  overlapState: OverlapUrlState;
+  reverseState: ReverseUrlState;
+  drillBack: DrillBackAction | null;
   railOpen: boolean;
   railId: string;
   onToggleRail: () => void;
-  onPair: (after: string) => void;
+  onAccumulationChange: (next: AccumulationUrlState) => void;
+  onFlowChange: (next: FlowUrlState) => void;
+  onHoldingsChange: (next: HoldingsUrlState) => void;
+  onHistoryChange: (next: HistoryUrlState) => void;
+  onSharesChange: (next: SharesUrlState) => void;
+  onOverlapChange: (next: OverlapUrlState) => void;
+  onReverseHstyle: (next: StyleFilter) => void;
   onTab: (tab: TabId) => void;
   onToggleBasket: (code: string) => void;
   onStock: (code: string | null) => void;
@@ -215,10 +246,21 @@ function Panel({
   funds,
   tab,
   basket,
-  stock,
-  pair,
-  overlapPair,
-  onPair,
+  accumulationState,
+  flowState,
+  holdingsState,
+  historyState,
+  sharesState,
+  overlapState,
+  reverseState,
+  drillBack,
+  onAccumulationChange,
+  onFlowChange,
+  onHoldingsChange,
+  onHistoryChange,
+  onSharesChange,
+  onOverlapChange,
+  onReverseHstyle,
   onTab,
   onToggleBasket,
   onStock,
@@ -232,7 +274,9 @@ function Panel({
       <OverlapTab
         basket={basket}
         funds={funds}
-        initialPair={overlapPair}
+        state={overlapState}
+        drillBack={drillBack}
+        onChange={onOverlapChange}
         onRemove={onToggleBasket}
         onOpenReverse={onOpenReverse}
       />
@@ -241,19 +285,35 @@ function Panel({
   if (tab === "reverse") {
     return (
       <ReverseTab
-        stock={stock}
+        state={reverseState}
         basket={basket}
+        drillBack={drillBack}
         onStock={onStock}
+        onHstyle={onReverseHstyle}
         onOpenFund={onOpenFund}
         onToggleBasket={onToggleBasket}
       />
     );
   }
   if (tab === "accumulation") {
-    return <AccumulationTab onOpenFund={onOpenFund} onOpenReverse={onOpenReverse} />;
+    return (
+      <AccumulationTab
+        state={accumulationState}
+        onChange={onAccumulationChange}
+        onOpenFund={onOpenFund}
+        onOpenReverse={onOpenReverse}
+      />
+    );
   }
   if (tab === "flows") {
-    return <FlowTab onOpenShares={onOpenShares} onOpenAccumulation={() => onTab("accumulation")} />;
+    return (
+      <FlowTab
+        state={flowState}
+        onChange={onFlowChange}
+        onOpenShares={onOpenShares}
+        onOpenAccumulation={() => onTab("accumulation")}
+      />
+    );
   }
   if (tab === "shares") {
     const targetCode = fund?.code ?? requestedCode;
@@ -262,15 +322,35 @@ function Panel({
         <SharesTab
           key={targetCode}
           code={targetCode}
+          state={sharesState}
+          onChange={onSharesChange}
           onOpenFlows={() => onTab("flows")}
           onOpenHistory={() => onTab("history")}
         />
       );
     }
   }
-  if (tab === "holdings" && fund) return <HoldingsTab key={fund.code} code={fund.code} onOpenReverse={onOpenReverse} />;
+  if (tab === "holdings" && fund) {
+    return (
+      <HoldingsTab
+        key={fund.code}
+        code={fund.code}
+        state={holdingsState}
+        onChange={onHoldingsChange}
+        onOpenReverse={onOpenReverse}
+      />
+    );
+  }
   if (tab === "history" && fund) {
-    return <HistoryTab key={fund.code} code={fund.code} pair={pair} onPair={onPair} onOpenReverse={onOpenReverse} />;
+    return (
+      <HistoryTab
+        key={fund.code}
+        code={fund.code}
+        state={historyState}
+        onChange={onHistoryChange}
+        onOpenReverse={onOpenReverse}
+      />
+    );
   }
   if (tab === "similar" && fund) {
     return (
@@ -287,12 +367,13 @@ function Panel({
 }
 
 export function EtfDetail(props: EtfDetailProps) {
-  const { fund, requestedCode, tab, basket, railOpen, railId, onToggleRail, onTab, onToggleBasket } = props;
+  const { fund, requestedCode, tab, basket, sharesState, drillBack, railOpen, railId, onToggleRail, onTab, onToggleBasket } =
+    props;
   const send = useSendSymbol();
   const isFundScope = !isGlobalTab(tab);
   const fundDetail = useEtfFund(isFundScope && fund !== null ? fund.code : null);
   const outOfCatalogCode = tab === "shares" && fund === null ? requestedCode : null;
-  const outOfCatalogShares = useEtfShares(outOfCatalogCode, 60);
+  const outOfCatalogShares = useEtfShares(outOfCatalogCode, toSharesDays(sharesState.days));
   const fallback =
     outOfCatalogCode !== null && outOfCatalogShares.data !== undefined
       ? { code: outOfCatalogCode, name: outOfCatalogShares.data.name ?? outOfCatalogCode }
@@ -320,6 +401,7 @@ export function EtfDetail(props: EtfDetailProps) {
           fallback={fallback}
           breadth={breadth}
           inBasket={inBasket}
+          drillBack={drillBack}
           onToggleBasket={onToggleBasket}
           onOpenChart={send}
           onOpenFlows={fund === null ? () => onTab("flows") : undefined}

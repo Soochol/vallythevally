@@ -17,24 +17,23 @@ import {
   formatSharesCount,
   formatSignedPercent,
 } from "./etfModel";
+import type { SharesDaysOption, SharesOverlayKey, SharesUrlState } from "./etfUrlState";
 
-type DaysOption = "20" | "60" | "120";
-type OverlayKey = "shares" | "cumFlow" | "aum" | "nav";
-
-const DAYS_CHOICES: readonly SegmentedOption<DaysOption>[] = [
+const DAYS_CHOICES: readonly SegmentedOption<SharesDaysOption>[] = [
   { value: "20", label: "20일" },
   { value: "60", label: "60일" },
   { value: "120", label: "120일" },
 ];
 
-const OVERLAY_OPTIONS: readonly { key: OverlayKey; label: string; tone: string }[] = [
+const OVERLAY_OPTIONS: readonly { key: SharesOverlayKey; label: string; tone: string }[] = [
   { key: "shares", label: "상장좌수", tone: "accent" },
   { key: "cumFlow", label: "누적 순유입", tone: "series1" },
   { key: "aum", label: "순자산(AUM)", tone: "ind1" },
   { key: "nav", label: "NAV", tone: "series2" },
 ];
 
-const toDays = (value: DaysOption): EtfSharesDays => (value === "20" ? 20 : value === "120" ? 120 : 60);
+export const toSharesDays = (value: SharesDaysOption): EtfSharesDays =>
+  value === "20" ? 20 : value === "120" ? 120 : 60;
 
 const CHART_W = 900;
 const CHART_H = 370;
@@ -76,7 +75,7 @@ function SharesComboChart({
   overlays,
 }: {
   points: readonly EtfSharesPoint[];
-  overlays: Record<OverlayKey, boolean>;
+  overlays: Record<SharesOverlayKey, boolean>;
 }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -90,7 +89,7 @@ function SharesComboChart({
   const aumScale = useMemo(() => makeScale(points.map((p) => p.aumWon), false), [points]);
   const navScale = useMemo(() => makeScale(points.map((p) => p.nav), false), [points]);
 
-  const secondaryKey: OverlayKey | null = overlays.cumFlow
+  const secondaryKey: SharesOverlayKey | null = overlays.cumFlow
     ? "cumFlow"
     : overlays.aum
       ? "aum"
@@ -384,27 +383,30 @@ function SharesComboChart({
 
 interface SharesTabProps {
   code: string;
+  state: SharesUrlState;
+  onChange: (next: SharesUrlState) => void;
   onOpenFlows: () => void;
   onOpenHistory: () => void;
 }
 
-export function SharesTab({ code, onOpenFlows, onOpenHistory }: SharesTabProps) {
-  const [daysOption, setDaysOption] = useState<DaysOption>("60");
-  const [overlays, setOverlays] = useState<Record<OverlayKey, boolean>>({
-    shares: true,
-    cumFlow: true,
-    aum: false,
-    nav: false,
-  });
-  const series = useEtfShares(code, toDays(daysOption));
+export function SharesTab({ code, state, onChange, onOpenFlows, onOpenHistory }: SharesTabProps) {
+  const { days: daysOption, overlays: activeOverlays } = state;
+  const overlays = useMemo<Record<SharesOverlayKey, boolean>>(
+    () => ({
+      shares: activeOverlays.includes("shares"),
+      cumFlow: activeOverlays.includes("cumFlow"),
+      aum: activeOverlays.includes("aum"),
+      nav: activeOverlays.includes("nav"),
+    }),
+    [activeOverlays],
+  );
+  const series = useEtfShares(code, toSharesDays(daysOption));
 
-  const toggleOverlay = (key: OverlayKey) => {
-    setOverlays((prev) => {
-      const next = !prev[key];
-      const activeCount = Object.values(prev).filter(Boolean).length;
-      if (!next && activeCount <= 1) return prev;
-      return { ...prev, [key]: next };
-    });
+  const toggleOverlay = (key: SharesOverlayKey) => {
+    const active = activeOverlays.includes(key);
+    if (active && activeOverlays.length <= 1) return;
+    const next = active ? activeOverlays.filter((item) => item !== key) : [...activeOverlays, key];
+    onChange({ ...state, overlays: next });
   };
 
   if (series.isPending) return <Loading label="상장좌수·자금 흐름을 불러오는 중입니다" />;
@@ -516,7 +518,7 @@ export function SharesTab({ code, onOpenFlows, onOpenHistory }: SharesTabProps) 
               className="etf-seg-inline"
               options={DAYS_CHOICES}
               value={daysOption}
-              onChange={(next) => setDaysOption(next)}
+              onChange={(next) => onChange({ ...state, days: next })}
             />
           </div>
         </div>
