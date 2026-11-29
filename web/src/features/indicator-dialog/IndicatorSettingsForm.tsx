@@ -165,7 +165,21 @@ export function IndicatorSettingsForm({ draft, color, errors, onChange, lineSamp
             const disabled = isFlow(KINDS[kind].defaults) && f.key === "aggregation" && draft.form.text.displayMode === "both";
             return (
               <Row key={f.key} label={f.label}>
-                <Segmented label={f.label} mode="pressed" variant="boxed" options={f.options.map(([value, label]) => ({ value: String(value), label }))} value={text} disabled={disabled} onChange={(v) => setText(f.key, v)} />
+                <Segmented
+                  label={f.label}
+                  mode="pressed"
+                  variant="boxed"
+                  layout={f.layout}
+                  options={f.options.map(([value, label, detail]) => ({
+                    value: String(value),
+                    label,
+                    detail,
+                    ariaLabel: detail !== undefined ? `${label}(${detail})` : undefined,
+                  }))}
+                  value={text}
+                  disabled={disabled}
+                  onChange={(v) => setText(f.key, v)}
+                />
                 <Errors id={errorId} messages={errors} />
               </Row>
             );

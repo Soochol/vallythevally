@@ -61,6 +61,22 @@ test("Segmented는 라디오 묶음이면 고른 조각만 탭 순서에 두고 
   expect(toned).toContain('data-tone="up"');
   expect(toned).toContain('data-tone="down"');
   expect(toned.match(/data-tone=/g)).toHaveLength(2);
+  const grid = html(h(Segmented<string>, {
+    label: "표시 단위",
+    mode: "pressed",
+    variant: "boxed",
+    layout: "grid",
+    options: [
+      { value: "shares", label: "잔량", detail: "주", ariaLabel: "잔량(주)" },
+      { value: "density", label: "밀도", detail: "억 원/1%", ariaLabel: "밀도(억 원/1%)" },
+    ],
+    value: "density",
+    onChange: noop,
+  }));
+  expect(grid).toContain('data-layout="grid"');
+  expect(grid).toContain('aria-label="밀도(억 원/1%)"');
+  expect(grid).toContain('<span class="ui-seg-label">밀도</span>');
+  expect(grid).toContain('<span class="ui-seg-sub">억 원/1%</span>');
 });
 
 test("Tabs는 고른 탭만 탭 순서에 두고 탭과 패널 id를 잇는다", () => {

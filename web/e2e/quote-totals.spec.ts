@@ -183,3 +183,233 @@ test("서버에 호가 자료 폴더가 없으면 수집 폴더 미설정 안내
   await expect(totalsRow).toHaveCount(1);
   await expect(totalsRow).toContainText("수집 폴더 미설정");
 });
+
+const UNIT_BUTTONS = ["잔량(주)", "금액(억 원)", "밀도(억 원/1%)", "소화 시간(분/1%)"] as const;
+
+const THEME_CASES = [
+  { style: "editorial", theme: "dark" },
+  { style: "editorial", theme: "light" },
+  { style: "bento", theme: "dark" },
+  { style: "carbon", theme: "dark" },
+  { style: "glass", theme: "dark" },
+  { style: "forest", theme: "dark" },
+] as const;
+
+async function assertUnitGridNoOverlap(container: import("@playwright/test").Locator, context: string) {
+  const result = await container.evaluate((el) => {
+    const group = el.querySelector<HTMLElement>('[role="group"][aria-label="표시 단위"]');
+    if (!group) return { issues: ["표시 단위 그룹이 없습니다"], rows: 0, cols: 0 };
+    const gr = group.getBoundingClientRect();
+    const containerRect = el.getBoundingClientRect();
+    const issues: string[] = [];
+    if (gr.left < containerRect.left - 0.5 || gr.right > containerRect.right + 0.5) {
+      issues.push(`그룹이 컨테이너를 넘침 (${Math.round(gr.left)}..${Math.round(gr.right)} vs ${Math.round(containerRect.left)}..${Math.round(containerRect.right)})`);
+    }
+    const buttons = [...group.querySelectorAll<HTMLButtonElement>("button")].map((button) => {
+      const br = button.getBoundingClientRect();
+      const parts = [...button.querySelectorAll<HTMLElement>(".ui-seg-label, .ui-seg-sub")].map((part) => {
+        const pr = part.getBoundingClientRect();
+        return {
+          text: part.textContent?.trim() ?? "",
+          left: pr.left,
+          right: pr.right,
+          top: pr.top,
+          bottom: pr.bottom,
+          scrollWidth: part.scrollWidth,
+          clientWidth: part.clientWidth,
+        };
+      });
+      return {
+        name: button.getAttribute("aria-label") ?? button.textContent?.trim() ?? "",
+        left: br.left,
+        right: br.right,
+        top: br.top,
+        bottom: br.bottom,
+        parts,
+      };
+    });
+    if (buttons.length !== 4) issues.push(`단위 버튼 수가 4가 아님 (${buttons.length})`);
+    for (let i = 0; i < buttons.length; i++) {
+      const a = buttons[i]!;
+      if (a.left < gr.left - 0.5 || a.right > gr.right + 0.5 || a.top < gr.top - 0.5 || a.bottom > gr.bottom + 0.5) {
+        issues.push(`${a.name} 버튼이 그룹 밖으로 넘침`);
+      }
+      if (a.parts.length !== 2) issues.push(`${a.name} 라벨·단위 분리 누락`);
+      for (const p of a.parts) {
+        if (p.scrollWidth > p.clientWidth + 1) issues.push(`${a.name} 텍스트 잘림: ${p.text}`);
+        if (p.left < a.left - 0.5 || p.right > a.right + 0.5 || p.top < a.top - 0.5 || p.bottom > a.bottom + 0.5) {
+          issues.push(`${a.name} 텍스트가 버튼 밖으로 넘침: ${p.text}`);
+        }
+      }
+      if (a.parts.length === 2 && a.parts[0]!.bottom > a.parts[1]!.top + 0.5) {
+        issues.push(`${a.name} 라벨과 보조 단위가 겹침`);
+      }
+      for (let j = i + 1; j < buttons.length; j++) {
+        const b = buttons[j]!;
+        const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (overlapX > 0.5 && overlapY > 0.5) {
+          issues.push(`${a.name}와 ${b.name} 버튼이 겹침`);
+        }
+      }
+    }
+    const distinctRows = new Set(buttons.map((b) => Math.round(b.top / 4))).size;
+    const distinctCols = new Set(buttons.map((b) => Math.round(b.left / 4))).size;
+    return { issues, rows: distinctRows, cols: distinctCols };
+  });
+  expect(result.issues, context).toEqual([]);
+  expect(result.rows, `${context} 2행`).toBe(2);
+  expect(result.cols, `${context} 2열`).toBe(2);
+}
+
+test("300px 우측 패널과 팝오버에서 총잔량 표시 단위 4모드가 모든 테마에서 겹침 없이 2×2 그리드로 보인다", async ({ page, scenario }) => {
+  const sample = scenario.market.page({ symbol: "005930", period: "5m", venue: "combined" });
+  const bars = sample.current ? [...sample.bars, sample.current] : sample.bars;
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  scenario.documents.saveLayout({
+    ...layout,
+    revision: layout.revision + 1,
+    windows: withFirstChart(layout, {
+      symbol: "005930",
+      venue: "combined",
+      period: "5m",
+      chartSettings: {
+        v: 2,
+        style: "candle",
+        scale: "normal",
+        compare: [],
+        indicators: [{ id: "qt", spec: { kind: "quoteTotals", unit: "density" }, panel: "quotes", visible: true, style: { colors: ["ind-1"], width: 1 } }],
+        panels: [{ id: "quotes", stretch: 0.28 }],
+      },
+    }),
+  });
+  scenario.on(
+    (url, request) => request.method() === "GET" && /^\/api\/symbols\/[^/]+\/quote-totals$/.test(url.pathname),
+    (request) => {
+      const to = new URL(request.url()).searchParams.get("to") ?? "2026-11-09";
+      const body: QuoteTotalsPage = { available: true, venue: "combined", days: [{ date: to, state: "closed" }], points: bars.map((b) => samplePoint(b.t)) };
+      return { body };
+    },
+  );
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/?symbol=005930&period=5m");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  const totalsRow = page.locator("[data-indicator-row='qt']");
+  await expect(totalsRow).toContainText("총잔량 밀도");
+
+  await totalsRow.locator("[data-indicator-edit]").click();
+  const popover = page.getByRole("dialog", { name: "총잔량 밀도 설정", exact: true });
+  await expect(popover).toBeVisible();
+  for (const { style, theme } of THEME_CASES) {
+    await page.evaluate(({ s, t }) => {
+      document.documentElement.dataset.style = s;
+      document.documentElement.dataset.theme = t;
+    }, { s: style, t: theme });
+    await assertUnitGridNoOverlap(popover, `popover ${style}-${theme}`);
+  }
+  await page.keyboard.press("Escape");
+  await expect(popover).toHaveCount(0);
+
+  const gear = page.locator("[data-dock-group]").first().getByRole("button", { name: "차트 설정 패널", exact: true });
+  await gear.click();
+  const rightPanel = page.getByRole("complementary", { name: "차트 설정 패널", exact: true });
+  await expect(rightPanel).toBeVisible();
+  const panelBox = await rightPanel.boundingBox();
+  expect(Math.round(panelBox!.width)).toBe(300);
+
+  await totalsRow.locator("[data-indicator-edit]").click();
+  await expect(rightPanel.locator("[data-indicator-detail='quoteTotals']")).toBeVisible();
+  for (const { style, theme } of THEME_CASES) {
+    await page.evaluate(({ s, t }) => {
+      document.documentElement.dataset.style = s;
+      document.documentElement.dataset.theme = t;
+    }, { s: style, t: theme });
+    await assertUnitGridNoOverlap(rightPanel, `right-panel ${style}-${theme}`);
+  }
+});
+
+test("좁은 차트 폭에서 총잔량 4모드 레전드 이름·값·단위가 겹치지 않고 우측 Y축을 침범하지 않는다", async ({ page, scenario }) => {
+  const sample = scenario.market.page({ symbol: "005930", period: "5m", venue: "combined" });
+  const bars = sample.current ? [...sample.bars, sample.current] : sample.bars;
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  scenario.documents.saveLayout({
+    ...layout,
+    revision: layout.revision + 1,
+    windows: withFirstChart(layout, {
+      symbol: "005930",
+      venue: "combined",
+      period: "5m",
+      chartSettings: {
+        v: 2,
+        style: "candle",
+        scale: "normal",
+        compare: [],
+        indicators: [{ id: "qt", spec: { kind: "quoteTotals", unit: "shares" }, panel: "quotes", visible: true, style: { colors: ["ind-1"], width: 1 } }],
+        panels: [{ id: "quotes", stretch: 0.3 }],
+      },
+    }),
+  });
+  scenario.on(
+    (url, request) => request.method() === "GET" && /^\/api\/symbols\/[^/]+\/quote-totals$/.test(url.pathname),
+    (request) => {
+      const to = new URL(request.url()).searchParams.get("to") ?? "2026-11-09";
+      const body: QuoteTotalsPage = { available: true, venue: "combined", days: [{ date: to, state: "closed" }], points: bars.map((b) => samplePoint(b.t)) };
+      return { body };
+    },
+  );
+
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/?symbol=005930&period=5m");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  const totalsRow = page.locator("[data-indicator-row='qt']");
+  await expect(totalsRow).toContainText("총잔량");
+
+  const modeExpectations: readonly (readonly [buttonName: (typeof UNIT_BUTTONS)[number], expectedText: string])[] = [
+    ["잔량(주)", formatVolume(ASK_SHARES)],
+    ["금액(억 원)", formatEokAmount(ASK_WON)],
+    ["밀도(억 원/1%)", "/1%"],
+    ["소화 시간(분/1%)", "분/1%"],
+  ];
+
+  for (const [buttonName, expectedText] of modeExpectations) {
+    await totalsRow.locator("[data-indicator-edit]").click();
+    const popover = page.getByRole("dialog");
+    await expect(popover).toBeVisible();
+    await assertUnitGridNoOverlap(popover, `narrow-popover ${buttonName}`);
+    await popover.getByRole("button", { name: buttonName, exact: true }).click();
+    await page.keyboard.press("Escape");
+    await expect(totalsRow).toContainText(expectedText);
+
+    const legendIssues = await page.evaluate(() => {
+      const row = document.querySelector<HTMLElement>("[data-indicator-row='qt']");
+      if (!row) return ["총잔량 레전드 줄이 없습니다"];
+      const rr = row.getBoundingClientRect();
+      const name = row.querySelector<HTMLElement>("[data-indicator-edit]");
+      const values = row.querySelector<HTMLElement>("[data-indicator-values]");
+      if (!name || !values) return ["이름 또는 값 요소가 없습니다"];
+      const nr = name.getBoundingClientRect();
+      const vr = values.getBoundingClientRect();
+      const issues: string[] = [];
+      if (getComputedStyle(name).overflow === "visible") issues.push("이름 버튼 overflow가 visible임");
+      if (nr.right > vr.left + 0.5) issues.push(`이름(${Math.round(nr.right)})과 값(${Math.round(vr.left)})이 겹침`);
+      const spans = [...values.querySelectorAll<HTMLElement>("span")].map((s) => ({ text: s.textContent ?? "", r: s.getBoundingClientRect() }));
+      for (let i = 0; i < spans.length; i++) {
+        for (let j = i + 1; j < spans.length; j++) {
+          if (spans[i]!.r.right > spans[j]!.r.left + 0.5) {
+            issues.push(`값 겹침: ${spans[i]!.text} & ${spans[j]!.text}`);
+          }
+        }
+      }
+      const axisCanvases = [...document.querySelectorAll("canvas")]
+        .map((c) => c.getBoundingClientRect())
+        .filter((r) => r.width >= 40 && r.width <= 120 && r.right >= window.innerWidth - 2 && r.bottom > rr.top && r.top < rr.bottom);
+      const axisLeft = axisCanvases.length > 0 ? Math.min(...axisCanvases.map((r) => r.left)) : window.innerWidth;
+      if (rr.right > axisLeft + 0.5) {
+        issues.push(`레전드(${Math.round(rr.right)})가 우측 Y축(${Math.round(axisLeft)})을 침범함`);
+      }
+      return issues;
+    });
+    expect(legendIssues, `320px 레전드 ${buttonName}`).toEqual([]);
+  }
+});
