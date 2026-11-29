@@ -59,7 +59,7 @@ test("글자와 말풍선은 한 번 누르면 고르고, 두 번 누르면 글�
     const dialog = page.getByRole("dialog", { name: title });
     await expect(dialog).toBeVisible();
     await expect(editor).toBeHidden();
-    await dialog.getByRole("button", { name: "취소", exact: true }).click();
+    await dialog.getByRole("button", { name: "세부 설정 닫기", exact: true }).click();
     await expect(dialog).toBeHidden();
 
     await deselect(page);

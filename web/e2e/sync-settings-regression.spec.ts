@@ -69,7 +69,7 @@ test('server accepted extreme timestamp must not blank settings', async ({page,s
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({path:info.outputPath('extreme-time.png')});
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.getByRole('spinbutton',{name:'가격',exact:true}).fill('5500');
-  await page.getByRole('button',{name:'확인',exact:true}).click();
+  await page.getByRole('button',{name:'세부 설정 닫기',exact:true}).click();
   await pollSaved(async ()=>(await drawings(scenario))[0]?.points[0]?.price).toBe(5500);
   expect((await drawings(scenario))[0]?.points[0]?.t).toBe(9007199254740991);
   expect(errors).toEqual([]);
@@ -122,7 +122,7 @@ test('visible extreme timestamp has a safe numeric editor and preserves unrelate
   await seconds.fill('9007199254740992');
   await expect(seconds).toHaveValue(String(Number.MAX_SAFE_INTEGER));
   await page.getByRole('spinbutton',{name:'시작 가격'}).fill('5600');
-  await page.getByRole('button',{name:'확인',exact:true}).click();
+  await page.getByRole('button',{name:'세부 설정 닫기',exact:true}).click();
   await pollSaved(async ()=>(await drawings(scenario))[0]?.points[0]?.price).toBe(5600);
   expect((await drawings(scenario))[0]?.points[0]?.t).toBe(Number.MAX_SAFE_INTEGER);
 });

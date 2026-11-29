@@ -11,7 +11,7 @@ import { Switch } from "../ui/Switch";
 export const INPUT = "draw-input";
 export function ColorInput({ label, value, compact = false, onChange }: { label: string; value: string; compact?: boolean; onChange(v: string): void }) {
   const color = drawingColor(value);
-  return <ColorPicker label={label} value={color} compact={compact} onChange={onChange} />;
+  return <ColorPicker label={label} value={color} rawValue={value} live compact={compact} onChange={onChange} onRevert={onChange} />;
 }
 function ToggleRow({ label, checked, onChange }: { label: string; checked: boolean; onChange(v: boolean): void }) {
   return <Switch label={label} ariaLabel={label} checked={checked} className="draw-toggle" onChange={onChange} />;
@@ -46,10 +46,14 @@ export function DashInput({ label, value, onChange }: { label: string; value: Da
     { value: "dotted", label: "점선", icon: <DashGlyph dash="dotted" /> },
   ] as const)} onChange={onChange} />;
 }
-function NumberInput({ label, min, max, step, value, onChange }: { label?: string; min: number; max: number; step?: number; value: number; onChange(v: number): void }) {
+function NumberInput({ label, min, max, step, value, onChange }: { label?: string; min?: number; max?: number; step?: number | "any"; value: number; onChange(v: number): void }) {
   const [draft, setDraft] = useState<string | null>(null);
   return <input aria-label={label} className={INPUT} type="number" min={min} max={max} step={step} value={draft ?? value}
-    onChange={(e) => { const v = e.target.valueAsNumber; setDraft(e.target.value); if (Number.isFinite(v) && v >= min) onChange(Math.min(max, v)); }}
+    onChange={(e) => {
+      const v = e.target.valueAsNumber;
+      setDraft(e.target.value);
+      if (Number.isFinite(v) && (min === undefined || v >= min)) onChange(max === undefined ? v : Math.min(max, v));
+    }}
     onBlur={() => setDraft(null)} />;
 }
 
@@ -166,7 +170,7 @@ export function StyleFields({ fields, style, text, change, setText }: { fields: 
               return (
                 <div className="draw-level" role="group" aria-label={name} key={i}>
                   <Switch ariaLabel={`${name} 켜기`} checked={level.on} className="draw-switch" onChange={(on) => replace({ on })} />
-                  <input aria-label={`${name} 값`} className={INPUT} type="number" step="any" value={level.value} onChange={(e) => { if (Number.isFinite(e.target.valueAsNumber)) replace({ value: e.target.valueAsNumber }); }} />
+                  <NumberInput label={`${name} 값`} step="any" value={level.value} onChange={(value) => replace({ value })} />
                   <ColorInput compact label={`${name} 색`} value={level.color} onChange={(color) => replace({ color })} />
                   <LineSample label={`${name} 선 견본`} color={level.color} look={look} />
                   <button type="button" className="icon-btn" aria-label={`${name} 지우기`} onClick={() => set(field.lens, levels.filter((_, j) => j !== i))}><CloseIcon size={14} /></button>

@@ -22,6 +22,7 @@ import { DashInput, WidthInput } from "./StyleFields";
 import { drawingMenu, type TickReplayMenuContext } from "./menus";
 import { DrawingDetails, DrawingTextEditor } from "./DrawingDetails";
 import { FavoritesQuickBar } from "./FavoritesQuickBar";
+import { keepDrawingEditor } from "./liveEditor";
 import { ObjectTree } from "./ObjectTree";
 import { applyTemplateStyle, buildTemplateFromDrawing, BUILTIN_TEMPLATES, isSemanticToken, matchesTemplate, upsertTemplate } from "./templates";
 import type { WindowId } from "../../layout/kinds";
@@ -211,7 +212,7 @@ function FloatingBar({ cellId }: { cellId: WindowId }) {
     {visibleSelected.length === 1 && tool.bar.riskBudget && <QuickRiskButton first={first} change={change} />}
     <span className="draw-bar-sep" />
     {visibleSelected.length === 1 && <ZOrderButton onReorder={(dir) => surface.reorder(first.id, dir)} />}
-    {visibleSelected.length === 1 && <button ref={detailsButton} className="icon-btn" aria-label="드로잉 세부 설정" title="좌표·글자·보이기 설정" aria-haspopup="dialog" aria-expanded={cell.editor?.kind === "settings"} onClick={() => { if (cell.editor) useDrawingSession.getState().patchCell(cellId, { editor: null }); else surface.openEditor(first.id); }}><Icon path={DRAWING_ICONS.settings} /></button>}
+    {visibleSelected.length === 1 && <button ref={detailsButton} className="icon-btn" aria-label="드로잉 세부 설정" title="좌표·글자·보이기 설정" aria-haspopup="dialog" aria-expanded={cell.editor?.kind === "settings"} onClick={() => { if (cell.editor) keepDrawingEditor(cellId); else surface.openEditor(first.id); }}><Icon path={DRAWING_ICONS.settings} /></button>}
     <button className="icon-btn" aria-label="드로잉 복제" title="복제" onClick={() => surface.clone()}><CopyIcon /></button>
     <button className="icon-btn" aria-label={visibleSelected.every((d) => d.locked) ? "잠금 풀기" : "잠금"} title="잠금" onClick={() => surface.updateSelected((d) => ({ ...d, locked: !visibleSelected.every((item) => item.locked) }))}><Icon path={visibleSelected.every((d) => d.locked) ? DRAWING_ICONS.lockAll : DRAWING_ICONS.unlocked} /></button>
     <button className="icon-btn" aria-label="드로잉 지우기" title="지우기 (Delete)" onClick={() => surface.remove(true)}><Icon path={DRAWING_ICONS.trash} /></button>

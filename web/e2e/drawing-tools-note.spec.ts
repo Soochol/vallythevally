@@ -24,7 +24,7 @@ test("주석 도구: 글자·말풍선·가격 라벨·화살표를 놓고 새�
   await editor.fill("한글 메모");
   await editor.dispatchEvent("keydown", { key: "Enter", code: "Enter", isComposing: true });
   await expect(editor).toBeVisible();
-  expect((await drawings(scenario))[0]!.text).toBeNull();
+  await pollSaved(async () => (await drawings(scenario)).find((d) => d.tool === "text")?.text).toBe("한글 메모");
   await editor.press("Enter");
   await expect(editor).toBeHidden();
   await pollSaved(async () => (await drawings(scenario)).find((d) => d.tool === "text")?.text).toBe("한글 메모");
@@ -90,12 +90,17 @@ test("주석 도구: 공백뿐인 글자는 자리 표시로 남고, 바깥을 �
   await editor.fill("버릴 글자");
   await editor.press("Escape");
   await expect(editor).toBeHidden();
-  expect((await drawings(scenario)).map((d) => d.text)).not.toContain("버릴 글자");
+  await pollSaved(async () => (await drawings(scenario)).map((d) => d.text)).not.toContain("버릴 글자");
   await cell(page).focus(); await page.keyboard.press("X");
   await click(page, [0.2, 0.45]);
   await editor.fill("  ");
+  await expect(page.locator(".draw-text-editor").getByRole("button", { name: "확인", exact: true })).toHaveCount(0);
+  await expect(page.locator(".draw-text-editor").getByRole("button", { name: "취소", exact: true })).toHaveCount(0);
   await page.locator(".draw-text-editor").getByRole("button", { name: "세부 설정", exact: true }).click();
-  await page.getByRole("dialog", { name: "글자 세부 설정" }).getByRole("button", { name: "확인", exact: true }).click();
+  const textDialog = page.getByRole("dialog", { name: "글자 세부 설정" });
+  await expect(textDialog.getByRole("button", { name: "확인", exact: true })).toHaveCount(0);
+  await expect(textDialog.getByRole("button", { name: "취소", exact: true })).toHaveCount(0);
+  await textDialog.getByRole("button", { name: "세부 설정 닫기", exact: true }).click();
   await pollSaved(async () => (await drawings(scenario)).filter((d) => d.tool === "text").map((d) => d.text ?? "").sort()).toEqual(["", "", "", "바깥 누르기"]);
 
   await pickTool(page, "주석", "말풍선");
@@ -106,7 +111,7 @@ test("주석 도구: 공백뿐인 글자는 자리 표시로 남고, 바깥을 �
   const dialog = page.getByRole("dialog", { name: "말풍선 세부 설정" });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("switch", { name: "테두리", exact: true }).uncheck();
-  await dialog.getByRole("button", { name: "확인", exact: true }).click();
+  await dialog.getByRole("button", { name: "세부 설정 닫기", exact: true }).click();
   await pollSaved(async () => (await drawings(scenario)).find((d) => d.tool === "callout")).toMatchObject({ text: "배당", style: { border: false } });
   expect(errors).toEqual([]);
 });

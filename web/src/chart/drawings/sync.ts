@@ -120,6 +120,14 @@ export class DrawingSync {
   }
 
   history(cellId: WindowId) { return this.histories.get(cellId) ?? EMPTY_HISTORY; }
+  recordHistory(cellId: WindowId, ops: readonly DrawingOp[]): boolean {
+    const previous = this.history(cellId);
+    const next = record(previous, ops);
+    if (next === previous) return false;
+    this.histories.set(cellId, next);
+    this.emit();
+    return true;
+  }
   commit(cellId: WindowId, ops: readonly DrawingOp[], addHistory = true) {
     return this.write(ops, addHistory ? cellId : null);
   }

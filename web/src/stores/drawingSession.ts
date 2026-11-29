@@ -5,7 +5,7 @@ import type { ModeId } from "../chart/drawings/gestures";
 import type { WindowId } from "../layout/kinds";
 import { useSelectionStore } from "./selection";
 
-export type DrawingEditor = { kind: "settings" | "text"; original: DrawingBody; draft: DrawingBody };
+export type DrawingEditor = { kind: "settings" | "text"; original: DrawingBody; draft: DrawingBody; committed: DrawingBody };
 export interface Popup { x: number; y: number; id: string | null; fromChart?: boolean }
 
 export interface CellDrawing {
