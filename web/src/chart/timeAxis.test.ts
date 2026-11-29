@@ -1,7 +1,8 @@
-import type { Coordinate, Logical, Time } from "lightweight-charts";
+import type { Coordinate, IRange, Logical, Time } from "lightweight-charts";
 import { expect, test } from "vitest";
 import { fromScreen, timelineOf, toScreen } from "./drawings/anchor";
-import { chartTimeProjection, PendingScroll, preserveTimeRange, type ChartTimeScale } from "./timeAxis";
+import { InitialRange } from "./initialRange";
+import { chartTimeProjection, PendingScroll, preserveInitialOrTimeRange, preserveTimeRange, type ChartTimeScale } from "./timeAxis";
 import { toChartTime } from "./time";
 
 const year = (n: number) => Date.UTC(n, 0, 1) / 1000 - 32400;
@@ -210,4 +211,106 @@ test("시간축 변화가 없고 미적용 이동도 없으면 scrollToPosition�
   const scroll = new PendingScroll(f.afterNextPaint);
   preserveTimeRange(f.scale, "1m", scroll, () => {}, mainTimes.map((t) => ({ t })));
   expect(calls).toBe(0);
+});
+
+test("첫 그리기 전에 일목 미래 시각이 추가돼도 초기 범위가 유지되면 오른쪽 오프셋이 밀리지 않는다", () => {
+  const day = 86_400;
+  const start = Date.parse("2024-01-01T00:00:00+09:00") / 1000;
+  const mainTimes = Array.from({ length: 260 }, (_, i) => start + i * day);
+  const futureTimes = Array.from({ length: 26 }, (_, i) => start + (260 + i) * day);
+  const bars = mainTimes.map((t) => ({ t, o: 50_000, h: 50_100, l: 49_900, c: 50_000, v: 1_000 }));
+
+  let times = mainTimes;
+  let offset = 6;
+  let spacing = 6;
+  const width = 790;
+  const queue: ({ kind: "range"; value: IRange<number> } | { kind: "offset"; value: number })[] = [];
+  const afterPaint: (() => void)[] = [];
+  const visible = () => range(times.length - 1 + offset - width / spacing, times.length - 1 + offset);
+  const scale: ChartTimeScale & {
+    setVisibleLogicalRange(r: IRange<number>): void;
+    applyOptions(): void;
+  } = {
+    logicalToCoordinate: (i) => {
+      const x = width - 1 + (i - visible().to) * spacing;
+      const valid = (n: number): n is Coordinate => Number.isFinite(n);
+      return valid(x) ? x : null;
+    },
+    coordinateToTime: (x) => {
+      const index = Math.round(visible().to + (x - width + 1) / spacing);
+      const t = times[index];
+      return t === undefined ? null : toChartTime(t);
+    },
+    timeToIndex: (time: Time, nearest) => {
+      if (typeof time !== "number") return null;
+      let i = times.findIndex((t) => toChartTime(t) >= time);
+      if (i < 0 && nearest) i = times.length - 1;
+      const valid = (n: number): n is NonNullable<ReturnType<ChartTimeScale["timeToIndex"]>> => Number.isInteger(n) && n >= 0 && n < times.length;
+      return valid(i) && (nearest || toChartTime(times[i]!) === time) ? i : null;
+    },
+    getVisibleLogicalRange: visible,
+    scrollPosition: () => offset,
+    scrollToPosition: (next) => { queue.push({ kind: "offset", value: next }); },
+    setVisibleLogicalRange: (next) => { queue.push({ kind: "range", value: next }); },
+    applyOptions: () => {},
+  };
+  const paint = () => {
+    for (const op of queue.splice(0)) {
+      if (op.kind === "range") {
+        const span = op.value.to - op.value.from;
+        spacing = width / span;
+        offset = op.value.to - (times.length - 1);
+      } else {
+        offset = op.value;
+      }
+    }
+    afterPaint.splice(0).forEach((cb) => cb());
+  };
+
+  const initialRange = new InitialRange(() => scale, () => ({ width, height: 600 }), (cb) => afterPaint.push(cb));
+  const scroll = new PendingScroll((cb) => afterPaint.push(cb));
+  const fit = () => initialRange.fit({ bars, period: "D", visibleBars: 60, narrow: false, rightOffset: 30 });
+
+  fit();
+  expect(initialRange.held).toBe(true);
+
+  preserveInitialOrTimeRange(
+    scale,
+    "D",
+    scroll,
+    () => { times = [...mainTimes, ...futureTimes]; },
+    bars,
+    initialRange.held ? fit : null,
+  );
+  paint();
+
+  expect(scale.getVisibleLogicalRange()!.from).toBeCloseTo(200, 6);
+  expect(scale.getVisibleLogicalRange()!.to).toBeCloseTo(289, 6);
+
+  scroll.scrollByUser(scale, -3);
+  preserveInitialOrTimeRange(
+    scale,
+    "D",
+    scroll,
+    () => { times = [...mainTimes, ...futureTimes]; },
+    bars,
+    initialRange.held ? fit : null,
+  );
+  paint();
+  expect(scale.getVisibleLogicalRange()!.from).toBeCloseTo(197, 6);
+  expect(scale.getVisibleLogicalRange()!.to).toBeCloseTo(286, 6);
+
+  initialRange.release();
+  const scrolled = scale.getVisibleLogicalRange()!;
+  preserveInitialOrTimeRange(
+    scale,
+    "D",
+    scroll,
+    () => { times = mainTimes; },
+    bars,
+    initialRange.held ? fit : null,
+  );
+  paint();
+  expect(scale.getVisibleLogicalRange()!.from).toBeCloseTo(scrolled.from, 6);
+  expect(scale.getVisibleLogicalRange()!.to).toBeCloseTo(scrolled.to, 6);
 });

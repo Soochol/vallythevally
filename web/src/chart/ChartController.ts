@@ -66,7 +66,7 @@ import { addMainSeries, applyMainColors, type MainSeries, priceFormat, setMainDa
 import { type ChartSettings, type Panel, type PriceScale, shownScale } from "./settings";
 import { composeSnapshot, snapshotFileName } from "./snapshot";
 import type { ThemeTokens } from "./theme";
-import { chartTimeProjection, PendingScroll, preserveTimeRange } from "./timeAxis";
+import { chartTimeProjection, PendingScroll, preserveInitialOrTimeRange } from "./timeAxis";
 import { formatBarTime, formatTickMark, fromChartTime, isIntraday, isRegularHours, toChartTime } from "./time";
 import type { ChartExtension, ExtensionFactory } from "./extensions";
 import { InitialRange, RIGHT_OFFSET } from "./initialRange";
@@ -539,7 +539,7 @@ export class ChartController {
       const configs = chartIndicators(next.settings, next.period, !isIndex);
       const panels = chartPanels(next.settings, next.period, !isIndex);
       this.withDataGuard(() => {
-        preserveTimeRange(this.chart.timeScale(), next.period, this.pendingScroll, () => this.indicators.setConfigs(configs, panels), this.bars);
+        this.preserveTime(() => this.indicators.setConfigs(configs, panels));
         this.syncLeftPriceScale();
       });
     }
@@ -616,18 +616,7 @@ export class ChartController {
   };
 
   setFinancials(page: FinancialsPage | null, message?: string): void {
-    const draw = () => this.indicators.setFinancials(page, message);
-    this.withDataGuard(() => {
-      if (this.initialRange.held) {
-        const timeScale = this.chart.timeScale();
-        const userShift = this.pendingScroll.unpaintedUserShift;
-        draw();
-        const drawn = timeScale.getVisibleLogicalRange();
-        const lastPointIndex = drawn ? drawn.to - timeScale.scrollPosition() : null;
-        const fitted = this.fitInitialRange();
-        if (userShift !== 0 && fitted && lastPointIndex !== null) this.pendingScroll.scrollTo(timeScale, fitted.to - lastPointIndex + userShift);
-      } else preserveTimeRange(this.chart.timeScale(), this.period(), this.pendingScroll, draw, this.bars);
-    });
+    this.preserveTime(() => this.indicators.setFinancials(page, message));
     this.requestLegendSources("indicators");
     this.renderLegend();
   }
@@ -1079,7 +1068,14 @@ export class ChartController {
   }
 
   private preserveTime(change: () => void): void {
-    this.withDataGuard(() => preserveTimeRange(this.chart.timeScale(), this.period(), this.pendingScroll, change, this.bars));
+    this.withDataGuard(() => preserveInitialOrTimeRange(
+      this.chart.timeScale(),
+      this.period(),
+      this.pendingScroll,
+      change,
+      this.bars,
+      this.initialRange.held ? () => this.fitInitialRange() : null,
+    ));
   }
 
   private recreateMain(isIndex: boolean): void {
