@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 import { Badge } from "./Badge";
 import { Chip } from "./Chip";
 import { Field, SecretField, trimSecret } from "./Field";
+import { LiveStatus } from "./LiveStatus";
 import { Notice } from "./Notice";
 import { Segmented } from "./Segmented";
 import { Switch } from "./Switch";
@@ -89,4 +90,17 @@ test("Chip은 눌림을, Badge는 톤을, Notice는 톤에 맞는 역할을, Swi
   expect(sw).toContain('role="switch"');
   expect(sw).toContain('aria-checked="true"');
   expect(sw).toContain("주문 사용");
+});
+
+test("LiveStatus는 aria-pressed 없이 멈추기·이어 받기 라벨과 상태를 낸다", () => {
+  const running = html(h(LiveStatus, { live: true, stopped: false, onToggle: noop }));
+  expect(running).toContain('aria-label="멈추기"');
+  expect(running).toContain('data-state="live"');
+  expect(running).not.toContain("aria-pressed");
+  const paused = html(h(LiveStatus, { live: false, stopped: true, onToggle: noop }));
+  expect(paused).toContain('aria-label="이어 받기"');
+  expect(paused).toContain('data-state="idle"');
+  expect(paused).not.toContain("aria-pressed");
+  const failed = html(h(LiveStatus, { failure: "오류", stopped: false, onToggle: noop }));
+  expect(failed).toContain('data-state="failed"');
 });

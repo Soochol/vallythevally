@@ -97,4 +97,11 @@
   .ui-toast .ui-toast-close { flex:none; width:var(--ctl-s); height:var(--ctl-s); }
 
   .ui-confirm-detail { display:grid; gap:var(--size-4); margin:0; padding:0 var(--size-16) var(--size-8) var(--size-32); list-style:disc; color:var(--text-2); font-size:var(--fs-b); }
+
+  .ui-live-status { display:flex; flex:0 1 auto; align-items:center; justify-content:flex-end; gap:var(--size-6); min-width:0; overflow:hidden; font-size:var(--fs-s); color:var(--text-3); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .ui-live-dot { flex:none; width:var(--size-8); height:var(--size-8); border-radius:var(--r-pill); background:var(--text-3); }
+  .ui-live-dot[data-state="live"] { background:var(--success); }
+  .ui-live-dot[data-state="loading"] { background:var(--warning); }
+  .ui-live-dot[data-state="failed"] { background:var(--danger); }
+  .ui-live-pause { flex:none; width:var(--ctl-s); height:var(--ctl-s); }
 }

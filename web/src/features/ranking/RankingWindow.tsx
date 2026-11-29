@@ -8,16 +8,14 @@ import { useFeedLink, useMarketSource } from "../../stores/kiwoomLink";
 import { useLayoutStore, watchedSymbol } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
-import { PauseIcon, PlayIcon } from "../icons";
+import { LiveStatus } from "../ui/LiveStatus";
 import { dropPendingOpen, openResult, openResultInCell } from "../screener/resultActions";
 import { adaptRanking, brokerShortName, FEED_UNAVAILABLE_TEXT, feedMarkOf, rankingKindOn } from "../status/marketFeed";
 import { openSystemSettings } from "../system-settings/open";
 import { RankingHead } from "./RankingConditions";
 import { RankingTable } from "./RankingTable";
 import { choiceLabel, KIWOOM_TR, VENUE_LABEL } from "./rankingChoices";
-import { formatClock } from "../market-window/format";
 import { FeedConnectGate } from "../market-window/MarketWindowGate";
-import { DataAgeNote } from "../data-age/DataAgeNote";
 import { useDocumentVisible, useRankingFeed } from "./useRankingFeed";
 import "./ranking.css";
 
@@ -85,7 +83,18 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
         onChange={change}
         status={<>
           {mark !== null && <span className="rk-mark" data-testid="ranking-source-mark" title={`이 순위는 ${brokerShortName(mark)}에서 받았습니다`}>{brokerShortName(mark)}</span>}
-          <LiveStatus fetchedAt={page?.fetchedAt ?? null} failure={feed.failure} loading={connected && kindOn && ((page === null && feed.error === null && !feed.notPrepared) || feed.loadingMore)} live={connected && !stopped && visible} stopped={stopped} onToggle={() => setStopped(!stopped)} />
+          <LiveStatus
+            fetchedAt={page?.fetchedAt ?? null}
+            cadence="ranking"
+            failure={feed.failure}
+            loading={connected && kindOn && ((page === null && feed.error === null && !feed.notPrepared) || feed.loadingMore)}
+            live={connected && !stopped && visible}
+            stopped={stopped}
+            loadingLabel="순위를 받는 중"
+            statusTestId="ranking-status"
+            dotTestId="ranking-live"
+            onToggle={() => setStopped(!stopped)}
+          />
         </>}
       />
       <div className="rk-body">
@@ -128,19 +137,5 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
         </footer>
       )}
     </div>
-  );
-}
-
-function LiveStatus({ fetchedAt, failure, loading, live, stopped, onToggle }: { fetchedAt: number | null; failure: string | null; loading: boolean; live: boolean; stopped: boolean; onToggle(): void }) {
-  const state = failure !== null ? "failed" : loading ? "loading" : live ? "live" : "idle";
-  const title = failure !== null ? `받지 못했습니다 · ${failure}` : loading ? "순위를 받는 중" : stopped ? "멈춤" : undefined;
-  return (
-    <span className="rk-status" data-testid="ranking-status">
-      <span className="rk-dot" data-testid="ranking-live" data-state={state} title={title} aria-hidden="true" />
-      {fetchedAt !== null && <><span title="받은 시각"><span className="sr-only">받은 시각 </span>{formatClock(fetchedAt)}</span><DataAgeNote recordedAt={fetchedAt} cadence="ranking" /></>}
-      <button type="button" className="icon-btn rk-pause" aria-label={stopped ? "이어 받기" : "멈추기"} title={stopped ? "이어 받기" : "멈추기"} onClick={onToggle}>
-        {stopped ? <PlayIcon size={12} /> : <PauseIcon size={14} />}
-      </button>
-    </span>
   );
 }
