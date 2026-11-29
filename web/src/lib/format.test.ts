@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { direction, formatChange, formatDecimal, formatPercent, formatPrice, formatVolume, formatWonAmount } from "./format";
+import { direction, formatChange, formatDecimal, formatEokAmount, formatPercent, formatPrice, formatVolume, formatWonAmount } from "./format";
 
 describe("formatPrice", () => {
   test.each([
@@ -73,5 +73,30 @@ describe("formatDecimal", () => {
     [1234.567, "1,234.57"],
   ])("%d → %s", (x, want) => {
     expect(formatDecimal(x)).toBe(want);
+  });
+});
+
+describe("formatEokAmount", () => {
+  test.each([
+    [0, false, "0"],
+    [5_000, false, "5,000원"],
+    [99_990_000, false, "9,999만"],
+    [99_996_000, false, "1.00억"],
+    [100_000_000, false, "1.00억"],
+    [9_999_000_000, false, "99.99억"],
+    [10_000_000_000, false, "100억"],
+    [123_400_000_000, false, "1,234억"],
+    [1_000_000_000_000, false, "1.00조"],
+    [12_340_000_000_000, false, "12.34조"],
+    [120_000_000_000_000, false, "120조"],
+    [-250_000_000, false, "−2.50억"],
+    [-1_500_000_000_000, false, "−1.50조"],
+    [0, true, "0"],
+    [500_000_000, true, "+5.00억"],
+    [123_400_000_000, true, "+1,234억"],
+    [-99_990_000, true, "−9,999만"],
+    [-1_000_000_000_000, true, "−1.00조"],
+  ])("%d (signed=%s) → %s", (won, signed, want) => {
+    expect(formatEokAmount(won, { signed })).toBe(want);
   });
 });

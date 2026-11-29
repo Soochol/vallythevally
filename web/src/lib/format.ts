@@ -71,3 +71,30 @@ export function formatSignedMillionWonCompact(millionWon: number): string {
   const prefix = rounded > 0 ? "+" : MINUS;
   return `${prefix}${formatMillionWonCompact(rounded)}`;
 }
+
+export function formatEokAmount(won: number, options?: { readonly signed?: boolean }): string {
+  const rounded = Math.round(won);
+  if (rounded === 0) return "0";
+  const prefix = options?.signed ? (rounded > 0 ? "+" : MINUS) : rounded < 0 ? MINUS : "";
+  const absVal = Math.abs(rounded);
+  if (absVal >= 1e12) {
+    const jo = absVal / 1e12;
+    return `${prefix}${jo >= 100 ? int.format(Math.round(jo)) : two.format(jo)}조`;
+  }
+  if (absVal >= 1e8) {
+    const eok = absVal / 1e8;
+    if (eok >= 100) {
+      const wholeEok = Math.round(eok);
+      if (wholeEok >= 10_000) return `${prefix}${two.format(wholeEok / 10_000)}조`;
+      return `${prefix}${int.format(wholeEok)}억`;
+    }
+    if (Math.round(eok * 100) >= 10_000) return `${prefix}100억`;
+    return `${prefix}${two.format(eok)}억`;
+  }
+  if (absVal >= 1e4) {
+    const man = Math.round(absVal / 1e4);
+    if (man >= 10_000) return `${prefix}1.00억`;
+    return `${prefix}${int.format(man)}만`;
+  }
+  return `${prefix}${int.format(absVal)}원`;
+}
