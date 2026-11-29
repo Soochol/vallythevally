@@ -164,11 +164,13 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
   const [filterText, setFilterText] = useState("");
   const [onlyRising, setOnlyRising] = useState(false);
   const [onlyBothBuy, setOnlyBothBuy] = useState(false);
+  const [localSelected, setLocalSelected] = useState<SymbolCode | null>(null);
   const screenId = screen?.id ?? null;
   useEffect(() => {
     setFilterText("");
     setOnlyRising(false);
     setOnlyBothBuy(false);
+    setLocalSelected(null);
   }, [screenId]);
   const filteredRows = useMemo(() => {
     const q = filterText.trim().toLowerCase();
@@ -181,15 +183,24 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
     });
   }, [rows, filterText, onlyRising, onlyBothBuy]);
   const queryClient = useQueryClient();
-  const active = useWatchedSymbol(id);
+  const unlinked = useLayoutStore((s) => id !== null && (s.layout.windows.find((w) => w.id === id)?.link ?? null) === null);
+  const watched = useWatchedSymbol(id);
+  const active = unlinked ? localSelected : watched;
   const [editing, setEditing] = useState(false);
   const [keyboardFocus, setKeyboardFocus] = useState<KeyboardFocusRequest | null>(null);
-  const select = (code: SymbolCode) => void openResult(queryClient, code, id);
-  const selectByKey = (code: SymbolCode) => {
+  const select = useCallback((code: SymbolCode) => {
+    if (unlinked) setLocalSelected(code);
+    void openResult(queryClient, code, id);
+  }, [queryClient, id, unlinked]);
+  const selectByKey = useCallback((code: SymbolCode) => {
+    if (unlinked) setLocalSelected(code);
     setKeyboardFocus((previous) => ({ code, seq: (previous?.seq ?? 0) + 1 }));
     void openResult(queryClient, code, id);
-  };
-  const openInCell = (code: SymbolCode) => void openResultInCell(queryClient, code, id);
+  }, [queryClient, id, unlinked]);
+  const openInCell = useCallback((code: SymbolCode) => {
+    if (unlinked) setLocalSelected(code);
+    void openResultInCell(queryClient, code, id);
+  }, [queryClient, id, unlinked]);
   const execute = () => {
     void screenEditing.run().then((outcome) => {
       if (outcome.kind === "invalid" && desktop) setEditing(true);

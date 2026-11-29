@@ -575,3 +575,34 @@ for (const width of [320, 360]) {
     });
   });
 }
+
+test("연동 색이 꺼진 스크리너 창에서 줄 클릭과 방향키는 차트를 바꾸지 않고 창 안 선택을 옮긴다", async ({ scenario, screener, page }) => {
+  const layout = scenario.documents.layout();
+  scenario.documents.saveLayout({
+    ...layout,
+    revision: layout.revision + 1,
+    windows: layout.windows.map((w) => (w.kind === "screener" ? { ...w, link: null } : w)),
+  });
+  scenario.documents.saveScreens({
+    revision: 1,
+    screens: [{ id: "unlinked", name: "연동 끔 확인", markets: [], exclude: [], conditions: [{ kind: "new_high", period: "D", field: "close", n: 1, recentBars: 1 }] }],
+  });
+  screener.showStatus(readyStatus());
+  screener.showResult(resultRows([["110010", "가상전자", "11-06"], ["110020", "가상화학", "11-06"], ["110030", "가상바이오", "11-06"]]));
+
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  const initialChart = await cell(page).getAttribute("aria-label");
+  await openScreener(page);
+  await runButton(page).click();
+  await expect(rows(page)).toHaveCount(3);
+
+  await rows(page).nth(0).getByRole("button").click();
+  await expect(rows(page).nth(0).getByRole("button")).toHaveAttribute("aria-current", "true");
+  await expect(cell(page)).toHaveAttribute("aria-label", initialChart!);
+
+  await page.keyboard.press("ArrowDown");
+  await expect(rows(page).nth(1).getByRole("button")).toHaveAttribute("aria-current", "true");
+  await expect(rows(page).nth(0).getByRole("button")).not.toHaveAttribute("aria-current", "true");
+  await expect(cell(page)).toHaveAttribute("aria-label", initialChart!);
+});
