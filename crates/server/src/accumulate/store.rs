@@ -12,7 +12,7 @@ use crate::calendar::{date_yyyymmdd_u32, parse_yyyymmdd_u32};
 use crate::db::AppDb;
 
 const DEFAULT_RUN_LIMIT: u32 = 50;
-const MAX_RUN_LIMIT: u32 = 200;
+const MAX_RUN_LIMIT: u32 = 201;
 
 #[derive(Debug)]
 pub struct StoreError(pub String);
