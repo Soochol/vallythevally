@@ -169,11 +169,12 @@
   .od-tab { padding:0 var(--size-3); }
   .od-tab-short { display:none; }
   .od-tab-mini { display:inline; }
-  .od-gear-route { display:none; }
 }
 @container od-account (width < 350px) {
   .od-account-bar { gap:var(--size-2); padding:0 var(--size-4); }
   .od-account-pick { padding:0 var(--size-3); }
+  .od-settings { padding-left:var(--size-2); }
+  .od-gear { padding:0 var(--size-2); }
   .mw-head-nxt { display:none; }
 }
 .ui-popover.od-list-pop { max-height:var(--size-240); padding:var(--s2) var(--s4); font-size:var(--fs-xs); }

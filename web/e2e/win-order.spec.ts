@@ -1056,3 +1056,19 @@ test("미체결 조회가 실패하면 상태 줄에 경고와 다시 시도를 
   await expect(status(page)).toHaveCount(0);
   await expect(win(page).locator(".od-ladder-wrap")).not.toHaveAttribute("data-orders-stale", "");
 });
+
+test("창 폭이 372px로 줄어들어도 주문 경로 글자가 숨지 않는다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario);
+  await openOrderWindow(page, scenario);
+
+  await win(page).evaluate((element) => {
+    const target = element as HTMLElement;
+    target.style.flex = "none";
+    target.style.width = "372px";
+  });
+
+  const route = routeButton(page).locator(".od-gear-route");
+  await expect(route).toBeVisible();
+  await expect(route).toHaveText("SOR");
+});
