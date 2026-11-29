@@ -475,7 +475,9 @@ test("이동평균선 3개를 모두 숨김 처리해도 지표 3 접기 버튼�
   const current = cell(page);
   const foldBox = current.locator("[data-indicator-fold-box]");
   const pill = current.getByRole("button", { name: /^지표 3/ });
-  await expect(pill).toBeHidden();
+  await expect(pill).toBeVisible();
+  await expect(pill).not.toHaveAttribute("data-all-hidden", "");
+  await expect(pill).toHaveAttribute("aria-expanded", "true");
 
   for (const period of [5, 10, 20]) {
     const row = current.locator(`[data-indicator-row="ma${period}"]`);
@@ -505,7 +507,8 @@ test("이동평균선 3개를 모두 숨김 처리해도 지표 3 접기 버튼�
   await expect(ma5Row).toBeVisible();
   await ma5Row.getByRole("button", { name: /보이기/ }).click();
   await expect(ma5Row.getByRole("button", { name: /숨기기/ })).toHaveCount(1);
-  await expect(pill).toBeHidden();
+  await expect(pill).toBeVisible();
+  await expect(pill).not.toHaveAttribute("data-all-hidden", "");
 });
 
 test("이동평균선 4개를 모두 숨김 처리해도 지표 4 버튼이 유지되고 접기·펼침과 설정 열기가 동작한다", async ({ page, scenario }) => {
@@ -653,8 +656,17 @@ test("일·분봉과 주·월·분기·연봉 전환 및 소수 봉과 재무 �
   await expect(foldBox).toHaveAttribute("data-folded", "");
 
   await pickToolbarPeriod(page, "주");
-  await expect(foldBtn).toBeHidden();
+  await expect(foldBtn).toBeVisible();
+  await expect(foldBtn).toContainText("지표 3");
+  await expect(foldBox).toHaveAttribute("data-folded", "");
+  await expect(foldBtn).toHaveAttribute("aria-expanded", "false");
+  await expect(current.locator('[data-indicator-row="w-ma20"]')).toBeHidden();
+  await foldBtn.click();
+  await expect(foldBox).not.toHaveAttribute("data-folded", "");
+  await expect(foldBtn).toHaveAttribute("aria-expanded", "true");
   await expect(current.locator('[data-indicator-row="w-ma20"]')).toBeVisible();
+  await foldBtn.click();
+  await expect(foldBox).toHaveAttribute("data-folded", "");
 
   await pickToolbarPeriod(page, "월");
   await expect(foldBtn).toBeVisible();
@@ -765,4 +777,74 @@ test("좁은 폭 최소 단계에서 열린 지표 목록은 Escape와 단축키
   await expect(foldBtn).toBeVisible();
   await expect(foldBtn).toContainText("지표 2");
   await expect(foldBtn).toHaveAttribute("data-all-hidden", "");
+});
+
+test("가격 오버레이 지표가 1~3개인 주·일·월봉에서도 접기 버튼이 항상 보이고 토글 상태가 주기 전환과 새로고침에 유지된다", async ({ page, scenario }) => {
+  await page.addInitScript(installChartProbe);
+  replyPeriodBars(scenario, "W", 40);
+  replyPeriodBars(scenario, "D", 60);
+  replyPeriodBars(scenario, "M", 24);
+  replyPeriodBars(scenario, "Q", 12);
+
+  const byPeriod: PeriodSettingsMap = {
+    D: extractPeriodSettings(periodChartSettings(maIndicators([5, 20], { prefix: "d-ma" }))),
+    M: extractPeriodSettings(periodChartSettings(maIndicators([5, 20, 60], { prefix: "m-ma" }))),
+    Q: extractPeriodSettings(periodChartSettings([])),
+  };
+  const weekly = periodChartSettings(maIndicators([5], { prefix: "w-ma" }));
+  const bundle = serializeChartSettingsBundle(weekly, "W", byPeriod);
+  seedCharts(scenario, [{ id: "cell-0", kind: "chart", link: null, symbol: "005930", venue: "combined", period: "W", chartSettings: bundle }]);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await ready(page);
+
+  const current = cell(page);
+  const foldBox = current.locator("[data-indicator-fold-box]");
+  const foldBtn = current.locator("[data-indicator-fold]");
+
+  await expect(page.locator("[data-legend-tier]").first()).toHaveAttribute("data-legend-tier", "compact");
+  await expect(foldBtn).toBeVisible();
+  await expect(foldBtn).toContainText("지표 1");
+  await expect(foldBtn).toHaveAttribute("aria-expanded", "true");
+  await expect(foldBox).not.toHaveAttribute("data-folded", "");
+  await expect(current.locator('[data-indicator-row="w-ma5"]')).toBeVisible();
+
+  await foldBtn.click();
+  await expect(foldBox).toHaveAttribute("data-folded", "");
+  await expect(foldBtn).toHaveAttribute("aria-expanded", "false");
+  await expect(current.locator('[data-indicator-row="w-ma5"]')).toBeHidden();
+
+  await pickToolbarPeriod(page, "일");
+  await expect(foldBtn).toBeVisible();
+  await expect(foldBtn).toContainText("지표 2");
+  await expect(foldBox).toHaveAttribute("data-folded", "");
+  await expect(foldBtn).toHaveAttribute("aria-expanded", "false");
+  await expect(current.locator('[data-indicator-row="d-ma20"]')).toBeHidden();
+
+  await foldBtn.click();
+  await expect(foldBox).not.toHaveAttribute("data-folded", "");
+  await expect(foldBtn).toHaveAttribute("aria-expanded", "true");
+  await expect(current.locator('[data-indicator-row="d-ma20"]')).toBeVisible();
+
+  await pickToolbarPeriod(page, "월");
+  await expect(foldBtn).toBeVisible();
+  await expect(foldBtn).toContainText("지표 3");
+  await expect(foldBox).not.toHaveAttribute("data-folded", "");
+  await expect(foldBtn).toHaveAttribute("aria-expanded", "true");
+  await expect(current.locator('[data-indicator-row="m-ma60"]')).toBeVisible();
+
+  await foldBtn.click();
+  await expect(foldBox).toHaveAttribute("data-folded", "");
+  await expect(foldBtn).toHaveAttribute("aria-expanded", "false");
+
+  await page.reload();
+  await ready(page);
+  await expect(foldBtn).toBeVisible();
+  await expect(foldBtn).toContainText("지표 3");
+  await expect(foldBox).toHaveAttribute("data-folded", "");
+  await expect(foldBtn).toHaveAttribute("aria-expanded", "false");
+
+  await pickToolbarPeriod(page, "분기");
+  await expect(foldBtn).toBeHidden();
 });

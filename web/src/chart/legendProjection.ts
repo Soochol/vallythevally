@@ -9,7 +9,6 @@ export interface LegendTierInput {
 }
 
 export const MINIMAL_BELOW_WIDTH = 320;
-export const FOLD_ABOVE_ROWS = 3;
 
 export function legendTier({ chartWidth, phone }: LegendTierInput): LegendTier {
   if (phone || chartWidth < MINIMAL_BELOW_WIDTH) return "minimal";
@@ -20,14 +19,12 @@ export function denserTier(tier: LegendTier): LegendTier | null {
   return tier === "compact" ? "minimal" : null;
 }
 
-export function indicatorRowsFoldable(tier: LegendTier, rowCount: number, allHidden = false): boolean {
-  if (rowCount <= 0) return false;
-  if (tier === "minimal" || allHidden) return true;
-  return rowCount > FOLD_ABOVE_ROWS;
+export function indicatorRowsFoldable(rowCount: number): boolean {
+  return rowCount > 0;
 }
 
-export function indicatorRowsFolded(tier: LegendTier, rowCount: number, pinnedOpen: boolean, allHidden = false): boolean {
-  if (!indicatorRowsFoldable(tier, rowCount, allHidden)) return false;
+export function indicatorRowsFolded(tier: LegendTier, rowCount: number, pinnedOpen: boolean): boolean {
+  if (!indicatorRowsFoldable(rowCount)) return false;
   if (tier === "minimal") return true;
   return !pinnedOpen;
 }

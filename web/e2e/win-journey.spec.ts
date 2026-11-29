@@ -306,7 +306,7 @@ for (const mode of MODES) {
     await panel.getByRole("combobox", { name: "지표·비교 찾기" }).fill("이평 9");
     await panel.getByRole("combobox", { name: "지표·비교 찾기" }).press("Enter");
     await expect(panel.getByRole("combobox", { name: "지표·비교 찾기" })).toHaveValue("");
-    const fold = cell(page).locator("[data-indicator-fold]:visible");
+    const fold = cell(page).locator('[data-indicator-fold][aria-expanded="false"]:visible');
     if (await fold.count()) await fold.first().click();
     await cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" }).hover();
     await expect(cell(page).getByRole("button", { name: "이동평균 단순 9 설정 열기", exact: true })).toBeVisible();

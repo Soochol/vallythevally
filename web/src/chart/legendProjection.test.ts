@@ -34,31 +34,36 @@ describe("범례 단계", () => {
 });
 
 describe("지표 줄 접기", () => {
-  test("가격 패널 지표가 셋을 넘으면 접고 셋까지는 펼친다", () => {
-    expect(indicatorRowsFolded("compact", 3, false)).toBe(false);
-    expect(indicatorRowsFolded("compact", 4, false)).toBe(true);
-    expect(indicatorRowsFolded("compact", 7, false)).toBe(true);
+  test("가격 패널 지표가 하나 이상이면 개수와 무관하게 접기·펴기 버튼이 노출된다", () => {
+    expect(indicatorRowsFoldable(0)).toBe(false);
+    expect(indicatorRowsFoldable(-1)).toBe(false);
+    expect(indicatorRowsFoldable(1)).toBe(true);
+    expect(indicatorRowsFoldable(2)).toBe(true);
+    expect(indicatorRowsFoldable(3)).toBe(true);
+    expect(indicatorRowsFoldable(4)).toBe(true);
+    expect(indicatorRowsFoldable(7)).toBe(true);
   });
 
-  test("펼침을 고정해 두면 넷 이상도 접지 않는다", () => {
+  test("압축 단계는 가격 패널 지표가 하나 이상이면 개수와 무관하게 펼침 고정 설정을 따른다", () => {
+    expect(indicatorRowsFolded("compact", 0, false)).toBe(false);
+    expect(indicatorRowsFolded("compact", 0, true)).toBe(false);
+    expect(indicatorRowsFolded("compact", 1, false)).toBe(true);
+    expect(indicatorRowsFolded("compact", 2, false)).toBe(true);
+    expect(indicatorRowsFolded("compact", 3, false)).toBe(true);
+    expect(indicatorRowsFolded("compact", 4, false)).toBe(true);
+    expect(indicatorRowsFolded("compact", 7, false)).toBe(true);
+    expect(indicatorRowsFolded("compact", 1, true)).toBe(false);
+    expect(indicatorRowsFolded("compact", 2, true)).toBe(false);
+    expect(indicatorRowsFolded("compact", 3, true)).toBe(false);
+    expect(indicatorRowsFolded("compact", 4, true)).toBe(false);
     expect(indicatorRowsFolded("compact", 7, true)).toBe(false);
   });
 
   test("최소 단계는 지표가 하나라도 있으면 접고 펼침 고정도 따르지 않는다", () => {
     expect(indicatorRowsFolded("minimal", 1, true)).toBe(true);
+    expect(indicatorRowsFolded("minimal", 3, true)).toBe(true);
+    expect(indicatorRowsFolded("minimal", 7, false)).toBe(true);
     expect(indicatorRowsFolded("minimal", 0, false)).toBe(false);
-  });
-
-  test("가격 지표가 모두 숨김 상태이면 셋 이하라도 접기·펴기 버튼이 유지되고 펼침 고정을 따른다", () => {
-    expect(indicatorRowsFoldable("compact", 0, true)).toBe(false);
-    expect(indicatorRowsFoldable("compact", 1, false)).toBe(false);
-    expect(indicatorRowsFoldable("compact", 3, false)).toBe(false);
-    expect(indicatorRowsFoldable("compact", 1, true)).toBe(true);
-    expect(indicatorRowsFoldable("compact", 3, true)).toBe(true);
-    expect(indicatorRowsFoldable("compact", 4, true)).toBe(true);
-    expect(indicatorRowsFolded("compact", 3, false, true)).toBe(true);
-    expect(indicatorRowsFolded("compact", 3, true, true)).toBe(false);
-    expect(indicatorRowsFolded("compact", 1, false, true)).toBe(true);
-    expect(indicatorRowsFolded("minimal", 3, true, true)).toBe(true);
+    expect(indicatorRowsFolded("minimal", 0, true)).toBe(false);
   });
 });
