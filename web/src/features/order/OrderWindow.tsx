@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { Venue } from "../../api/generated/Venue";
+import { useSymbolInfo } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { isIndexCode } from "../../lib/symbol";
 import { useStableCallback } from "../../lib/useStableCallback";
@@ -12,6 +13,7 @@ import { useOrderSettings, useUiStore } from "../../stores/ui";
 import { useCallAuctionSession } from "../../stores/callAuctionSession";
 import { exitActiveReplay } from "../../stores/tickReplay";
 import { useViSession } from "../../stores/viSession";
+import { useBookReplayOrderLock } from "../book-replay/useBookReplay";
 import { basePrice, buildLadderRows, defaultLadderPrices, type LadderPrices, type LadderRow } from "../market-window/ladder";
 import { infoSlot, replayTradeSlot, tradeSlot } from "../market-window/LadderSlots";
 import { useLinkedSymbol } from "../market-window/MarketWindowGate";
@@ -41,7 +43,7 @@ import { useOrderAccount } from "./useOrderAccount";
 import { useOrderCommands } from "./useOrderCommands";
 import { type OrderAccess, useOrderAccess, useOrderData } from "./useOrderData";
 import { type OrderDrag, useOrderDrag } from "./useOrderDrag";
-import { useOrderWrites } from "./useOrderWrites";
+import { type OrderWrites, useOrderWrites } from "./useOrderWrites";
 import { ExpectedHeaderBar } from "./ExpectedHeaderBar";
 import { ViOrderOverlay } from "./ViOrderOverlay";
 
@@ -100,6 +102,7 @@ function OrderBody({
   choice,
   access,
   balance,
+  writes,
   accountPanel,
   onAccountPanelChange,
 }: {
@@ -109,6 +112,7 @@ function OrderBody({
   choice: OrderAccountChoice;
   access: OrderAccess;
   balance: TradingBalance | null;
+  writes: OrderWrites;
   accountPanel: AccountPanelKind | null;
   onAccountPanelChange: (next: AccountPanelKind | null) => void;
 }) {
@@ -138,10 +142,6 @@ function OrderBody({
   const explorerOn = !replayViewingPast && exploring && fullPrices !== null;
 
   const data = useOrderData(accountRef, code, access.open, referencePrice, balance);
-  const writes = useOrderWrites(choice.current, code, orderVenue, id, {
-    blocked: replayLocked,
-    onBlocked: () => statusOfReplayLocked(exitActiveReplay),
-  });
   const fellBack = choice.fellBack;
   useEffect(() => {
     if (!fellBack) return;
@@ -322,9 +322,25 @@ function OrderBody({
 }
 
 function OrderStockWindow({ id, code, infoPager }: { id: WindowId; code: SymbolCode; infoPager: InfoPager }) {
+  const mock = useMockEnvironment();
+  const settings = useOrderSettings();
+  const orderVenue: Venue = mock ? "krx" : settings.venue;
   const choice = useOrderAccount();
   const access = useOrderAccess(choice);
   const balance = useAccountBalance(choice.current?.ref ?? null, access.open);
+  const symbolName = useSymbolInfo(code).data?.name ?? null;
+  const replayLocked = useBookReplayOrderLock(code, id);
+  const writes = useOrderWrites(
+    choice.current,
+    code,
+    orderVenue,
+    id,
+    {
+      blocked: replayLocked,
+      onBlocked: () => statusOfReplayLocked(exitActiveReplay),
+    },
+    symbolName,
+  );
   const [accountPanel, setAccountPanel] = useState<AccountPanelKind | null>(null);
   return (
     <OrderBody
@@ -335,6 +351,7 @@ function OrderStockWindow({ id, code, infoPager }: { id: WindowId; code: SymbolC
       choice={choice}
       access={access}
       balance={balance}
+      writes={writes}
       accountPanel={accountPanel}
       onAccountPanelChange={setAccountPanel}
     />

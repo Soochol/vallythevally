@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { type Scenario, expect, pollSaved, test } from "./harness";
+import { type Scenario, expect, pollSaved, SEARCH_BUTTON_TITLE, test } from "./harness";
 import { BASE, cellAt, center, chipAt, dragChip, openOrder, openOrderWindow, ordersOn, status, tradingApi, win, writesTo } from "./order-window";
 
 const THREE = () => [openOrder("0000001", "buy", 70_000, 5), openOrder("0000002", "buy", 69_900, 3), openOrder("0000003", "sell", 70_100, 4)];
@@ -296,4 +296,47 @@ test("메뉴로 취소한 뒤 새로 더블클릭하면 신규 주문이 나간�
   await cellAt(page, "sell", 70_300).dblclick();
   await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
   expect(writesTo(api, "place")[0]!.body).toMatchObject({ side: "sell", price: 70_300, quantity: 10 });
+});
+
+test("주문 응답 전에 다른 종목으로 전환해도 이전 종목의 거절 결과가 새 종목 창 상태 줄에 남는다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario);
+  scenario.reply((url) => url.pathname === "/api/symbols/000660/order-book", {
+    body: { symbol: "000660", asks: [{ price: 196_100, quantity: 100 }], bids: [{ price: 196_000, quantity: 100 }], totalAskQuantity: 100, totalBidQuantity: 100, afterHoursAskQuantity: null, afterHoursBidQuantity: null, bookTime: null, expected: null },
+  });
+  scenario.reply((url) => url.pathname === "/api/symbols/000660/trades", { body: { symbol: "000660", venue: "combined", trades: [], skippedRows: 0 } });
+  const pendingPlace = scenario.hold((url, req) => url.pathname === "/api/trading/commands/place" && req.method() === "POST");
+
+  await openOrderWindow(page, scenario);
+  await cellAt(page, "sell", 70_300).dblclick();
+  await pendingPlace.received;
+
+  await page.getByTitle(SEARCH_BUTTON_TITLE).click();
+  const dialog = page.getByRole("dialog", { name: "종목 검색" });
+  await dialog.getByRole("combobox", { name: "종목 검색" }).fill("000660");
+  await dialog.getByRole("option").filter({ hasText: "000660" }).click();
+  await expect(win(page)).toHaveAttribute("data-symbol", "000660");
+
+  pendingPlace.reply({
+    body: {
+      commandId: "cmd-switched",
+      kind: "place",
+      state: "rejected",
+      code: "005930",
+      side: "sell",
+      price: 70_300,
+      quantity: 10,
+      orderNo: null,
+      targetOrderNo: null,
+      reason: "out_of_limit",
+      message: null,
+      createdAt: 1_764_200_000,
+      updatedAt: 1_764_200_000,
+    },
+  });
+
+  const bar = status(page);
+  await expect(bar).toContainText("삼성전자 · 거절");
+  await bar.getByRole("button", { name: "닫기" }).click();
+  await expect(bar).toHaveCount(0);
 });
