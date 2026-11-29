@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { SubErrorCode } from "../../api/generated/SubErrorCode";
+import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useVenue } from "../../stores/ui";
 import { formatReplayAt, REPLAY_ARCHIVE_TITLE, REPLAY_LIVE_TEXT, REPLAY_VENUE_TITLE, type ReplayStripView } from "../book-replay/ReplayStrip";
 import { CheckCircleIcon, ClockIcon, CloseIcon, InfoIcon, WarningIcon } from "../icons";
@@ -123,10 +124,14 @@ export function MarketFeedStatusBar({
   replayEnabled,
   showVenueBadge = false,
 }: MarketFeedStatusBarProps) {
+  const linkState = useKiwoomLinkStore((s) => s.status?.state ?? null);
+  const reconnecting = replay.kind === "live" && linkState !== null && linkState !== "connected";
   return (
     <MarketStatusSlot testId={testId}>
       {hasFeedStatusAlert(feed, replay.kind) ? (
         <FeedStatusLine feed={feed} subject={subject} />
+      ) : reconnecting ? (
+        <MarketStatusLine testId="feed-down" tone="warn" text="키움 다시 잇는 중" />
       ) : replayEnabled ? (
         <ReplayStatusLine view={replay} subject={subject} showVenueBadge={showVenueBadge} />
       ) : null}

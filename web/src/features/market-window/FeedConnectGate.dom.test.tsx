@@ -12,6 +12,7 @@ import { PreMarketWindow } from "../premarket/PreMarketWindow";
 import { ScannerWindow } from "../scanner/ScannerWindow";
 import { TapeMatrixWindow } from "../tape-matrix/TapeMatrixWindow";
 import { ThemesWindow } from "../themes/ThemesWindow";
+import { MarketWindowGate } from "./MarketWindowGate";
 
 const DISCONNECTED_KIWOOM: KiwoomLinkStatus = {
   environment: "real",
@@ -65,5 +66,26 @@ test("키움 미연결 시 스캐너·멀티호가·테마·장전 창은 공통
   await waitFor(() => expect(screen.getAllByText("키움 연결 전입니다")).toHaveLength(4));
   expect(screen.getAllByRole("button", { name: "연결" })).toHaveLength(4);
   expect(api.calls.filter((call) => call.pathname.startsWith("/api/kiwoom/themes"))).toEqual([]);
+  client.clear();
+});
+
+test("MarketWindowGate는 connecting 중이거나 연결 뒤 재연결 중에는 자식을 유지한다", async () => {
+  useKiwoomLinkStore.setState({ status: { ...DISCONNECTED_KIWOOM, state: "connecting", message: "연결 중" }, source: null });
+  const { client, rerender } = renderWithProviders(
+    <MarketWindowGate id={windowId("pm-1")}>{(code) => <div data-testid="kept-child">{code}</div>}</MarketWindowGate>,
+  );
+  expect(screen.getByTestId("kept-child").textContent).toBe("005930");
+
+  useKiwoomLinkStore.setState({ status: { ...DISCONNECTED_KIWOOM, state: "connected", message: "연결됨" }, source: null });
+  rerender(<MarketWindowGate id={windowId("pm-1")}>{(code) => <div data-testid="kept-child">{code}</div>}</MarketWindowGate>);
+  expect(screen.getByTestId("kept-child").textContent).toBe("005930");
+
+  useKiwoomLinkStore.setState({ status: { ...DISCONNECTED_KIWOOM, state: "disconnected", message: "잠시 끊김" }, source: null });
+  rerender(<MarketWindowGate id={windowId("pm-1")}>{(code) => <div data-testid="kept-child">{code}</div>}</MarketWindowGate>);
+  expect(screen.getByTestId("kept-child").textContent).toBe("005930");
+
+  useKiwoomLinkStore.setState({ status: { ...DISCONNECTED_KIWOOM, state: "noKey", message: "키 없음" }, source: null });
+  rerender(<MarketWindowGate id={windowId("pm-1")}>{(code) => <div data-testid="kept-child">{code}</div>}</MarketWindowGate>);
+  expect(screen.getByTestId("market-window-gate")).toBeTruthy();
   client.clear();
 });

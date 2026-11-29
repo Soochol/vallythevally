@@ -390,3 +390,19 @@ test("시세·관심종목·스크리너·지표 창의 안쪽 머리는 32px, �
   await windowTabs(page).getByRole("tab", { name: /^거래원 입체분석/ }).click();
   expect(await heightOf(page.getByTestId("brokers-window").locator(".mw-head"))).toBe(32);
 });
+
+test("키움 재연결 중에도 체결 창 줄은 지워지지 않고 바닥 상태 자리에 안내를 보인다", async ({ page, scenario }) => {
+  layoutWith(scenario, [{ id: "trades", link: null, kind: "trades" }]);
+  serve(scenario);
+  await start(page);
+  await windowTabs(page).getByRole("tab", { name: /^체결/ }).click();
+  await expect(page.getByTestId("trade-row")).toHaveCount(2);
+
+  scenario.live.emit({ type: "kiwoom_link", status: { ...CONNECTED_KIWOOM, state: "connecting", message: "키움 다시 연결 중" } });
+  await expect(page.getByTestId("trade-row")).toHaveCount(2);
+  await expect(page.getByTestId("market-window-gate")).toHaveCount(0);
+  await expect(page.getByTestId("trades-status-slot")).toContainText("키움 다시 잇는 중");
+
+  scenario.live.emit({ type: "kiwoom_link", status: CONNECTED_KIWOOM });
+  await expect(page.getByTestId("trades-status-slot").getByTestId("feed-down")).toHaveCount(0);
+});
