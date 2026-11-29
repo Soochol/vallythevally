@@ -1,4 +1,5 @@
 import { type RefObject, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { LAST_DOCKED_NOTICE } from "../../layout/dock/floats";
 import type { Edge } from "../../layout/dock/geometry";
 import { groupOfWindow, listGroups } from "../../layout/dock/tree";
@@ -10,13 +11,15 @@ import { Menu, type MenuItem } from "../menu/Menu";
 import { closeWindow, LAST_CHART_REASON, WINDOW_LIMIT_REASON } from "./manage";
 import { EDGE_LABEL, type DockCommand } from "./dockCommands";
 import { focusTab, type DockInteraction } from "./dockInteraction";
-import { focusWithoutActivation, tabLabel } from "./focus";
+import { focusWithoutActivation } from "./focus";
 import { mergeRepeatedReasons } from "./menuReasons";
+import { lookupCachedSymbolName, windowTabLabel } from "./tabLabel";
 
 const FOLDED_ORDER_REASON = "자리가 좁아 접혀 들어온 탭과는 순서를 바꿀 수 없습니다";
 
 export function DockTabMenu({ interaction, dock, root, maximized, onToggleMaximize }: { interaction: DockInteraction; dock: DockPlacement; root: RefObject<HTMLElement | null>; maximized: string | null; onToggleMaximize(group: string): void }) {
   const acted = useRef(false);
+  const queryClient = useQueryClient();
   const menu = interaction.menu;
   const layout = useLayoutStore((s) => s.layout);
   const canUndo = useLayoutStore((s) => s.steps.length > 0);
@@ -24,7 +27,8 @@ export function DockTabMenu({ interaction, dock, root, maximized, onToggleMaximi
   const window = layout.windows.find((window) => window.id === menu.window);
   const source = groupOfWindow(dock.root, menu.window);
   if (!window || !source) return null;
-  const name = window.kind === "chart" ? `칸 ${chartNumber(layout, window.id)} ${document.getElementById(`window-tab-${window.id}`)?.querySelector(".dock-tab-name")?.textContent ?? window.symbol}` : windowName(layout.windows, window);
+  const symbolName = lookupCachedSymbolName(queryClient);
+  const name = window.kind === "chart" ? `칸 ${chartNumber(layout, window.id)} ${symbolName(window.symbol) ?? window.symbol}` : windowName(layout.windows, window);
   const action = (label: string, command: DockCommand): MenuItem => {
     const plan = interaction.plan(command);
     const disabledReason = plan.kind === "blocked" ? plan.label : plan.kind === "unchanged" ? "이 묶음에 다른 탭이 있어야 나눌 수 있습니다" : undefined;
@@ -56,7 +60,7 @@ export function DockTabMenu({ interaction, dock, root, maximized, onToggleMaximi
   const destinations = listGroups(dock.root).filter((group) => group.id !== source.id);
   if (destinations.length) {
     items.push({ kind: "separator" }, { kind: "heading", label: "다른 묶음으로 옮기기" });
-    destinations.forEach((group) => items.push(action(tabLabel(group.active), { kind: "tab", window: window.id, group: group.id })));
+    destinations.forEach((group) => items.push(action(windowTabLabel(layout.windows, group.active, symbolName), { kind: "tab", window: window.id, group: group.id })));
   }
   items.push({ kind: "separator" }, { kind: "action", label: "배치 되돌리기", disabled: !canUndo, onSelect: () => {
     acted.current = true;

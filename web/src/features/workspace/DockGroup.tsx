@@ -1,4 +1,5 @@
 import { type KeyboardEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useShallow } from "zustand/react/shallow";
 import { useSymbolInfo } from "../../api/queries";
 import type { GroupNode } from "../../layout/dock/tree";
@@ -22,7 +23,8 @@ import { WINDOW_CONTENT } from "./contents";
 import { LinkDot } from "./LinkDot";
 import { closeWindow, LAST_CHART_REASON } from "./manage";
 import { SymbolDropOverlay } from "./SymbolDragOverlay";
-import { focusWithoutActivation, revealTab, tabLabel } from "./focus";
+import { focusWithoutActivation, revealTab } from "./focus";
+import { lookupCachedSymbolName, windowTabLabel } from "./tabLabel";
 
 export const tabId = (window: WindowId) => `window-tab-${window}`;
 const panelId = (group: string) => `window-panel-${group}`;
@@ -120,8 +122,17 @@ function useStripOverflow(scroller: RefObject<HTMLDivElement | null>, tabs: stri
 
 function TabListMenu({ group, onSelect }: { group: GroupNode; onSelect(tab: WindowId): void }) {
   const root = useRef<HTMLDivElement>(null);
+  const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
-  const items: MenuItem[] = group.tabs.map((tab) => ({ kind: "radio", label: tabLabel(tab), checked: tab === group.active, onSelect: () => onSelect(tab) }));
+  const symbolName = lookupCachedSymbolName(queryClient);
+  const items: MenuItem[] = open
+    ? group.tabs.map((tab) => ({
+        kind: "radio",
+        label: windowTabLabel(useLayoutStore.getState().layout.windows, tab, symbolName),
+        checked: tab === group.active,
+        onSelect: () => onSelect(tab),
+      }))
+    : [];
   return (
     <div ref={root} className="contents">
       <button type="button" className="dock-tab-list" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((now) => !now)}>탭 {group.tabs.length}개<ChevronIcon /></button>
