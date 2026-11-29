@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { WindowId } from "../../layout/kinds";
-import { addSymbolToTapeMatrix, loadTapeMatrixConfig, MAX_TAPE_MATRIX_SYMBOLS, priceToneClass } from "./TapeMatrixWindow";
+import { addSymbolToTapeMatrix, loadTapeMatrixConfig, MAX_TAPE_MATRIX_SYMBOLS, maxFitColumns, priceToneClass } from "./TapeMatrixWindow";
 
 describe("priceToneClass", () => {
   it("전일종가 대비 상승 호가는 매도·매수 구분 없이 tm-up을 반환한다", () => {
@@ -47,5 +47,11 @@ describe("tape matrix alphanumeric code support", () => {
     }
     expect(loadTapeMatrixConfig(id).symbols).toHaveLength(MAX_TAPE_MATRIX_SYMBOLS);
     expect(addSymbolToTapeMatrix(id, "999001")).toBe("limit");
+  });
+
+  it("좁은 창 폭에서는 들어가는 최대 열 수만 허용한다", () => {
+    expect(maxFitColumns(360)).toBe(2);
+    expect(maxFitColumns(540)).toBe(3);
+    expect(maxFitColumns(720)).toBe(4);
   });
 });

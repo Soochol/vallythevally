@@ -28,8 +28,16 @@ export interface TapeMatrixConfig {
 }
 
 export const MAX_TAPE_MATRIX_SYMBOLS = 12;
+const MIN_CARD_WIDTH = 160;
+const GRID_GAP = 8;
+const BODY_PAD_X = 20;
 const DEFAULT_SYMBOLS: readonly SymbolCode[] = ["005930"];
 const STORAGE_PREFIX = "vally:tape-matrix:";
+
+export function maxFitColumns(bodyWidth: number): number {
+  const inner = Math.max(0, bodyWidth - BODY_PAD_X);
+  return Math.max(1, Math.min(4, Math.floor((inner + GRID_GAP) / (MIN_CARD_WIDTH + GRID_GAP))));
+}
 
 export function loadTapeMatrixConfig(id: WindowId): TapeMatrixConfig {
   try {
@@ -243,6 +251,7 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
   const symbolsRef = useRef(config.symbols);
   symbolsRef.current = config.symbols;
   const bodyRef = useRef<HTMLDivElement>(null);
+  const [bodyWidth, setBodyWidth] = useState(720);
   const [draft, setDraft] = useState("");
   const [adding, setAdding] = useState(false);
   const [suggestOpen, setSuggestOpen] = useState(false);
@@ -272,6 +281,21 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
   }, [id]);
 
   useEffect(() => dropPendingOpen, []);
+
+  useEffect(() => {
+    const element = bodyRef.current;
+    if (!element) return;
+    const sync = () => {
+      if (element.clientWidth > 0) setBodyWidth(element.clientWidth);
+    };
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const fitCols = maxFitColumns(bodyWidth);
+  const effectiveCols = config.cols === "auto" ? null : Math.min(Number(config.cols), fitCols);
 
   const appendVerifiedSymbol = (code: SymbolCode, displayName?: string) => {
     if (config.symbols.includes(code)) {
@@ -362,7 +386,15 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
           mode="pressed"
           size="xs"
           value={config.cols}
-          options={COL_PRESETS.map((preset) => ({ value: preset.id, label: preset.label }))}
+          options={COL_PRESETS.map((preset) => {
+            const disabled = preset.id !== "auto" && Number(preset.id) > fitCols;
+            return {
+              value: preset.id,
+              label: preset.label,
+              disabled,
+              title: disabled ? "창이 좁음" : undefined,
+            };
+          })}
           onChange={(cols) => setConfig((prev) => ({ ...prev, cols }))}
         />
         <form className="tm-add-form" onSubmit={(event) => void addSymbol(event)}>
@@ -412,7 +444,13 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
         ) : config.symbols.length === 0 ? (
           <EmptyState title="감시할 종목을 추가해 주세요" />
         ) : (
-          <div className="tm-grid" data-cols={config.cols} data-testid="tape-matrix-grid">
+          <div
+            className="tm-grid"
+            data-cols={config.cols}
+            data-effective-cols={effectiveCols ?? "auto"}
+            data-testid="tape-matrix-grid"
+            style={effectiveCols !== null ? { gridTemplateColumns: `repeat(${effectiveCols}, minmax(0, 1fr))` } : undefined}
+          >
             {config.symbols.map((code, index) => (
               <TapeCard
                 key={code}

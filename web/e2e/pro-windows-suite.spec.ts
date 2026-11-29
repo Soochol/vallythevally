@@ -80,6 +80,18 @@ test("신규 창 3종(스캐너·테마·미니그리드)을 창 더하기에서
   await page.getByRole("button", { name: "추가", exact: true }).click();
   await expect(page.getByText("없는 종목코드입니다")).toBeVisible();
   expect(await page.locator('[data-testid^="tape-card-"]').count()).toBe(beforeInvalidCount);
+
+  const tmWin = page.getByTestId("tape-matrix-window");
+  await tmWin.getByRole("button", { name: "4열", exact: true }).click();
+  await tmWin.evaluate((el) => {
+    const target = el as HTMLElement;
+    target.style.width = "360px";
+    target.style.maxWidth = "360px";
+  });
+  await expect(tmWin.getByRole("button", { name: "4열", exact: true })).toBeDisabled();
+  await expect(tmWin.getByTestId("tape-matrix-grid")).toHaveAttribute("data-effective-cols", "2");
+  const cardOverflow = await tmWin.getByTestId("tape-card-042700").evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(cardOverflow).toBeLessThanOrEqual(0);
 });
 
 test("매매 복기 전용 페이지(/journal)가 네비게이션과 직접 경로로 열린다", async ({ page, scenario }) => {

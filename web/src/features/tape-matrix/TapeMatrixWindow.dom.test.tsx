@@ -118,7 +118,7 @@ test("화면 밖으로 나간 카드는 IntersectionObserver로 호가 구독을
   const secondCard = screen.getByTestId("tape-card-000660");
   const cb = callbacks.get(secondCard)!;
   act(() => {
-    cb([{ isIntersecting: false, target: secondCard } as IntersectionObserverEntry], {} as IntersectionObserver);
+    cb([{ isIntersecting: false, target: secondCard } as unknown as IntersectionObserverEntry], {} as IntersectionObserver);
   });
 
   expect(feedEnabled.get("005930")).toBe(true);

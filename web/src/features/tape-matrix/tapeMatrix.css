@@ -110,7 +110,7 @@
   gap: var(--s3);
 }
 .tm-grid[data-cols="auto"] {
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
 }
 .tm-grid[data-cols="2"] {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -152,6 +152,8 @@
   white-space: nowrap;
 }
 .tm-card-price {
+  flex: none;
+  white-space: nowrap;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -195,15 +197,17 @@
 }
 .tm-lvl {
   display: grid;
-  grid-template-columns: 1fr 66px 1fr;
+  grid-template-columns: minmax(0, 1fr) var(--size-54) minmax(0, 1fr);
   align-items: center;
   height: var(--size-18);
 }
 .tm-bar-wrap {
   position: relative;
+  min-width: 0;
   height: var(--size-14);
   display: flex;
   align-items: center;
+  overflow: hidden;
 }
 .tm-bar-ask {
   position: absolute;
@@ -229,6 +233,9 @@
 .tm-px {
   text-align: center;
   font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .tm-up {
   color: var(--up);
@@ -240,12 +247,19 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: var(--size-4);
   padding: var(--size-4) var(--size-6);
   border-top: var(--size-1) solid var(--line);
   background: var(--strip-bg, var(--surface));
   font-size: var(--fs-xs);
   font-family: var(--font-mono);
   color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.tm-card-foot > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .tm-limit {
   padding: var(--size-4) var(--size-6);
