@@ -8,9 +8,8 @@ import { toolOf } from "../../chart/drawings/tools";
 import type { ScreenPoint } from "../../chart/drawings/types";
 import { formatBarTime, formatKstClock } from "../../chart/time";
 import type { WindowId } from "../../layout/kinds";
-import { formatPrice } from "../../lib/format";
 import { shortcutOf, shortcutPreferringAlt, toolActionId } from "../../lib/hotkeys";
-import { CALENDAR_PERIODS, isIndexCode, MINUTE_PERIODS, PERIOD_LABEL } from "../../lib/symbol";
+import { CALENDAR_PERIODS, MINUTE_PERIODS, PERIOD_LABEL } from "../../lib/symbol";
 import { useDrawingSession } from "../../stores/drawingSession";
 import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
@@ -92,11 +91,11 @@ function chartItems(surface: DrawingSurface, at: ScreenPoint, tickReplay: TickRe
   const toast = useSelectionStore.getState().showToast;
   const watchlist = activeWatchlist(useWatchlistStore.getState().lists, useUiStore.getState().prefs.activeWatchlistId);
   return [
-    { kind: "heading", label: [formatPrice(point.price, isIndexCode(view.symbol)), ...(point.t === null ? [] : [formatBarTime(point.t, view.period)])].join(" · ") },
+    { kind: "heading", label: [point.target.format(point.price), ...(point.t === null ? [] : [formatBarTime(point.t, view.period)])].join(" · ") },
     ...tickReplayItems(surface, view.symbol, surface.barTimeAt(at), tickReplay),
-    { kind: "action", label: "이 가격에 수평선", icon: glyph(DRAWING_ICONS.hline), hint: shortcutPreferringAlt(keys, toolActionId("hline")), onSelect: () => surface.placeHorizontalLine(at) },
+    { kind: "action", label: point.target.key === "price" ? "이 가격에 수평선" : "이 값에 수평선", icon: glyph(DRAWING_ICONS.hline), hint: shortcutPreferringAlt(keys, toolActionId("hline")), onSelect: () => surface.placeHorizontalLine(at) },
     { kind: "action", label: "관심종목에 넣기", icon: createElement(PlusIcon), disabled: watchlist.symbols.includes(view.symbol), onSelect: () => { useWatchlistStore.getState().add(watchlist.id, view.symbol); toast(`${watchlist.name}에 넣었습니다`); } },
-    { kind: "action", label: "축 자동 맞춤", icon: createElement(ExpandIcon, { size: 14 }), onSelect: () => surface.fitPriceScale() },
+    { kind: "action", label: "축 자동 맞춤", icon: createElement(ExpandIcon, { size: 14 }), onSelect: () => surface.fitPriceScale(at) },
     ...jumpItems(surface),
     { kind: "separator" },
     ...(canCopyImage() ? [{ kind: "action" as const, label: "차트 이미지 복사", icon: createElement(CopyIcon, { size: 14 }), hint: shortcutOf(keys, "snapshotCopy"), onSelect: () => void saveSnapshot(surface.cellId, "copy") }] : []),

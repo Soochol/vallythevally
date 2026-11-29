@@ -5,12 +5,13 @@ import { inScope } from "../../chart/drawings/frame";
 import { toolOf } from "../../chart/drawings/tools";
 import type { DrawingBody } from "../../chart/drawings/types";
 import type { WindowId } from "../../layout/kinds";
-import { formatPrice } from "../../lib/format";
 import { CALENDAR_PERIODS, isIndexCode, isMinutePeriod, MINUTE_PERIODS, PERIOD_LABEL } from "../../lib/symbol";
 import { cellDrawing, useDrawingSession } from "../../stores/drawingSession";
 import { useLayoutStore } from "../../stores/layout";
 import { useUiStore } from "../../stores/ui";
 import { ArrowIcon, CloseIcon, DRAWING_ICONS, Icon } from "../icons";
+import { groupObjectTreeDrawings, type ObjectTreeItem } from "./objectTreeGroups";
+import { useDrawingTargets } from "./useDrawingTargets";
 
 function drawingSwatchColor(d: DrawingBody): string {
   const tool = toolOf(d.tool);
@@ -37,6 +38,7 @@ export function ObjectTreeBody({ cellId }: { cellId: WindowId }) {
   const prefs = useUiStore((s) => s.prefs.drawing);
   const [query, setQuery] = useState("");
   const surface = surfaceFor(cellId);
+  const targets = useDrawingTargets(surface);
   const view = surface?.host.view();
 
   const isIndex = view ? isIndexCode(view.symbol) : false;
@@ -51,6 +53,7 @@ export function ObjectTreeBody({ cellId }: { cellId: WindowId }) {
         return label.toLowerCase().includes(normalized) || (d.text ?? "").toLowerCase().includes(normalized);
       })
     : ordered;
+  const groups = groupObjectTreeDrawings(filtered, targets, isIndex);
 
   const setCell = (patch: Partial<typeof cell>) => useDrawingSession.getState().patchCell(cellId, patch);
   const toggleHidden = (id: string) => {
@@ -66,6 +69,66 @@ export function ObjectTreeBody({ cellId }: { cellId: WindowId }) {
   };
   const unlocked = all.filter((d) => !d.locked && !prefs.lockAll);
 
+  const renderRow = (item: ObjectTreeItem) => {
+    const d = item.drawing;
+    const tool = toolOf(d.tool);
+    const selected = cell.selected.includes(d.id);
+    const isHidden = prefs.hideAll || cell.hiddenIds.includes(d.id);
+    const dimmed = isHidden || item.resolution.kind === "hidden";
+    const meta = [item.valueText, periodSummary(d), item.statusLabel].filter(Boolean).join(" · ");
+    return (
+      <div
+        key={d.id}
+        role="listitem"
+        className="draw-tree-row"
+        data-selected={selected || undefined}
+        data-hidden={dimmed || undefined}
+        onMouseEnter={() => setCell({ hoveredId: d.id })}
+        onMouseLeave={() => { if (cellDrawing(useDrawingSession.getState(), cellId).hoveredId === d.id) setCell({ hoveredId: null }); }}
+        onClick={(e) => {
+          const toggle = e.ctrlKey || e.metaKey;
+          if (toggle) {
+            useDrawingSession.setState({ tool: null, mode: null, pinnedTool: null });
+            useDrawingSession.getState().select(cellId, [d.id], true);
+          } else {
+            useDrawingSession.getState().setTool(cellId, null);
+            useDrawingSession.getState().select(cellId, [d.id]);
+          }
+          surface?.focus();
+        }}
+      >
+        <span className="draw-tree-swatch" style={{ background: drawingSwatchColor(d) }} />
+        {tool && <Icon path={tool.icon} size={15} className="draw-tree-icon" />}
+        <span className="draw-tree-info">
+          <span className="draw-tree-name">{d.text?.trim() || tool?.label || d.tool}</span>
+          <span className="draw-tree-meta">{meta}</span>
+        </span>
+        <span className="draw-tree-acts" onClick={(e) => e.stopPropagation()}>
+          <button type="button" className="draw-tree-act" aria-label="앞으로 이동" title="앞으로 이동" onClick={() => surface?.reorder(d.id, "forward")}>
+            <ArrowIcon size={12} dir="up" />
+          </button>
+          <button type="button" className="draw-tree-act" aria-label="뒤로 이동" title="뒤로 이동" onClick={() => surface?.reorder(d.id, "backward")}>
+            <ArrowIcon size={12} dir="down" />
+          </button>
+          <button type="button" className="draw-tree-act" data-on={isHidden || undefined} aria-label={isHidden ? "보이기" : "숨기기"} title={isHidden ? "보이기" : "숨기기"} onClick={() => toggleHidden(d.id)}>
+            <Icon path={isHidden ? DRAWING_ICONS.eyeOff : DRAWING_ICONS.eye} size={13} />
+          </button>
+          <button type="button" className="draw-tree-act" data-on={d.locked || undefined} aria-label={d.locked ? "잠금 풀기" : "잠금"} title={d.locked ? "잠금 풀기" : "잠금"} onClick={() => {
+            surface?.sync.commit(cellId, [{ kind: "update", before: d, after: { ...d, locked: !d.locked } }]);
+          }}>
+            <Icon path={d.locked ? DRAWING_ICONS.lockAll : DRAWING_ICONS.unlocked} size={13} />
+          </button>
+          <button type="button" className="draw-tree-act" aria-label="지우기" title="지우기" onClick={() => {
+            surface?.sync.commitWithUndo(cellId, [{ kind: "delete", before: d }], "드로잉을 지웠습니다");
+            if (selected) useDrawingSession.getState().select(cellId, cell.selected.filter((x) => x !== d.id));
+          }}>
+            <Icon path={DRAWING_ICONS.trash} size={13} />
+          </button>
+        </span>
+      </div>
+    );
+  };
+
   return (
     <>
       <input
@@ -80,64 +143,17 @@ export function ObjectTreeBody({ cellId }: { cellId: WindowId }) {
         {filtered.length === 0 ? (
           <p className="draw-tree-empty">{all.length === 0 ? "이 차트에 드로잉이 없습니다" : "검색 결과가 없습니다"}</p>
         ) : (
-          filtered.map((d) => {
-            const tool = toolOf(d.tool);
-            const selected = cell.selected.includes(d.id);
-            const isHidden = prefs.hideAll || cell.hiddenIds.includes(d.id);
-            const firstPoint = d.points[0];
-            const meta = [firstPoint ? formatPrice(firstPoint.price, isIndex) : null, periodSummary(d)].filter(Boolean).join(" · ");
-            return (
-              <div
-                key={d.id}
-                role="listitem"
-                className="draw-tree-row"
-                data-selected={selected || undefined}
-                data-hidden={isHidden || undefined}
-                onMouseEnter={() => setCell({ hoveredId: d.id })}
-                onMouseLeave={() => { if (cellDrawing(useDrawingSession.getState(), cellId).hoveredId === d.id) setCell({ hoveredId: null }); }}
-                onClick={(e) => {
-                  const toggle = e.ctrlKey || e.metaKey;
-                  if (toggle) {
-                    useDrawingSession.setState({ tool: null, mode: null, pinnedTool: null });
-                    useDrawingSession.getState().select(cellId, [d.id], true);
-                  } else {
-                    useDrawingSession.getState().setTool(cellId, null);
-                    useDrawingSession.getState().select(cellId, [d.id]);
-                  }
-                  surface?.focus();
-                }}
-              >
-                <span className="draw-tree-swatch" style={{ background: drawingSwatchColor(d) }} />
-                {tool && <Icon path={tool.icon} size={15} className="draw-tree-icon" />}
-                <span className="draw-tree-info">
-                  <span className="draw-tree-name">{d.text?.trim() || tool?.label || d.tool}</span>
-                  <span className="draw-tree-meta">{meta}</span>
-                </span>
-                <span className="draw-tree-acts" onClick={(e) => e.stopPropagation()}>
-                  <button type="button" className="draw-tree-act" aria-label="앞으로 이동" title="앞으로 이동" onClick={() => surface?.reorder(d.id, "forward")}>
-                    <ArrowIcon size={12} dir="up" />
-                  </button>
-                  <button type="button" className="draw-tree-act" aria-label="뒤로 이동" title="뒤로 이동" onClick={() => surface?.reorder(d.id, "backward")}>
-                    <ArrowIcon size={12} dir="down" />
-                  </button>
-                  <button type="button" className="draw-tree-act" data-on={isHidden || undefined} aria-label={isHidden ? "보이기" : "숨기기"} title={isHidden ? "보이기" : "숨기기"} onClick={() => toggleHidden(d.id)}>
-                    <Icon path={isHidden ? DRAWING_ICONS.eyeOff : DRAWING_ICONS.eye} size={13} />
-                  </button>
-                  <button type="button" className="draw-tree-act" data-on={d.locked || undefined} aria-label={d.locked ? "잠금 풀기" : "잠금"} title={d.locked ? "잠금 풀기" : "잠금"} onClick={() => {
-                    surface?.sync.commit(cellId, [{ kind: "update", before: d, after: { ...d, locked: !d.locked } }]);
-                  }}>
-                    <Icon path={d.locked ? DRAWING_ICONS.lockAll : DRAWING_ICONS.unlocked} size={13} />
-                  </button>
-                  <button type="button" className="draw-tree-act" aria-label="지우기" title="지우기" onClick={() => {
-                    surface?.sync.commitWithUndo(cellId, [{ kind: "delete", before: d }], "드로잉을 지웠습니다");
-                    if (selected) useDrawingSession.getState().select(cellId, cell.selected.filter((x) => x !== d.id));
-                  }}>
-                    <Icon path={DRAWING_ICONS.trash} size={13} />
-                  </button>
-                </span>
-              </div>
-            );
-          })
+          groups.map((group) => (
+            <div key={group.key} className="draw-tree-group" data-missing={group.missing || undefined}>
+              <div className="draw-tree-group-head">{group.title}</div>
+              {group.sections.map((section) => (
+                <div key={section.key} className="draw-tree-section">
+                  {section.title !== null && <div className="draw-tree-subgroup-head">{section.title}</div>}
+                  {section.items.map(renderRow)}
+                </div>
+              ))}
+            </div>
+          ))
         )}
       </div>
       <div className="draw-tree-foot">
