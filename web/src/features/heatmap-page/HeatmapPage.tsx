@@ -17,6 +17,7 @@ import { ownsChartKeyboard } from "../overlay/topLayer";
 import { PageFrame } from "../pages/PageFrame";
 import { Notice } from "../ui/Notice";
 import { boardRows, hasTradedValue } from "./arrange";
+import { HeatmapAtlas } from "./HeatmapAtlas";
 import { FirstUseEmpty } from "./HeatmapEmpty";
 import { HeatmapGroup } from "./HeatmapGroup";
 import { HeatmapList } from "./HeatmapList";
@@ -109,8 +110,17 @@ export function HeatmapPage() {
   const sections = useMemo(() => heatmapSections(displayBoard?.themes ?? []), [displayBoard]);
   const choices = useMemo((): ThemeChoice[] => sections.map((section) => ({ id: section.key, name: section.title, symbols: section.symbols })), [sections]);
   const codes = useMemo(() => [...new Set(sections.flatMap((section) => section.symbols))], [sections]);
+  const missingCodes = useMemo(() => {
+    const known = new Set<SymbolCode>(extraNames.keys());
+    for (const section of sections) for (const member of section.theme.members) known.add(member.symbol);
+    const unresolved = new Set<SymbolCode>();
+    for (const section of sections) {
+      for (const code of section.theme.missing) if (!known.has(code)) unresolved.add(code);
+    }
+    return [...unresolved];
+  }, [sections, extraNames]);
   useEffect(() => (codes.length > 0 ? quoteBook.lease(codes) : undefined), [codes]);
-  const infos = useSymbolInfos(codes);
+  const infos = useSymbolInfos(missingCodes);
   const nameOf = useMemo(() => {
     const names = new Map(infos.map((info) => [info.code, info.name] as const));
     for (const [code, name] of extraNames) names.set(code, name);
@@ -159,10 +169,20 @@ export function HeatmapPage() {
     const previous = prevZoomRef.current;
     prevZoomRef.current = settings.zoom;
     if (previous === null || settings.zoom !== null) return;
-    const frame = window.requestAnimationFrame(() => {
-      bodyRef.current?.querySelector<HTMLElement>(`[data-zoom-trigger="${previous}"]`)?.focus();
+    const container = bodyRef.current;
+    if (!container) return;
+    const focusTrigger = () => {
+      const target = container.querySelector<HTMLElement>(`[data-zoom-trigger="${previous}"]`);
+      if (!target) return false;
+      target.focus();
+      return document.activeElement === target;
+    };
+    if (focusTrigger()) return;
+    const observer = new MutationObserver(() => {
+      if (focusTrigger()) observer.disconnect();
     });
-    return () => window.cancelAnimationFrame(frame);
+    observer.observe(container, { childList: true, subtree: true });
+    return () => observer.disconnect();
   }, [settings.zoom]);
 
   const tradedKnown = useMemo(() => hasTradedValue(sections.flatMap((section) => boardRows(section.theme, nameOf))), [sections, nameOf]);
@@ -210,6 +230,8 @@ export function HeatmapPage() {
     />
   ) : settings.view === "list" ? (
     <HeatmapList sections={sections} settings={settings} names={nameOf} themes={choices} query={query} edit={actions} onZoom={openZoom} />
+  ) : settings.map === "all" ? (
+    <HeatmapAtlas sections={sections} settings={settings} names={nameOf} themes={choices} query={query} edit={actions} onZoom={openZoom} />
   ) : (
     <div className="hm-groups">
       {sections.map((section) => (

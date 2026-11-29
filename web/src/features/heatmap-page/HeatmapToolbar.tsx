@@ -5,7 +5,7 @@ import { useWatchlistStore } from "../../stores/watchlist";
 import { CloseIcon, PlusIcon, SearchIcon } from "../icons";
 import { Popover } from "../overlay/Popover";
 import { Segmented } from "../ui/Segmented";
-import { HEATMAP_VIEWS, ORDER_LABEL, SIZE_LABEL, SIZE_MODES, SORT_LABEL, SORT_MODES, THEME_ORDERS, VIEW_LABEL, type HeatmapSettings } from "./settings";
+import { HEATMAP_VIEWS, MAP_LABEL, MAP_LAYOUTS, ORDER_LABEL, SIZE_LABEL, SIZE_MODES, SORT_LABEL, SORT_MODES, THEME_ORDERS, VIEW_LABEL, type HeatmapSettings } from "./settings";
 
 interface Props {
   settings: HeatmapSettings;
@@ -167,8 +167,15 @@ function AddThemePopover({
 export function HeatmapToolbar({ settings, onChange, zoomed, tradedKnown, themeCount, query, searchMatchCount, onQueryChange, onCreateTheme, onImportWatchlist }: Props) {
   const set = <K extends keyof HeatmapSettings>(key: K, value: HeatmapSettings[K]) => onChange({ ...settings, [key]: value });
   const isBoard = settings.view === "board" || zoomed;
+  const isAtlas = settings.view === "board" && settings.map === "all" && !zoomed;
+  const orderDisabled = zoomed || isAtlas;
   const noTradedNote = !tradedKnown && settings.size === "traded" ? "거래대금을 받지 못해 같은 크기로 보입니다" : undefined;
-  const orderDisabledReason = zoomed ? "확대 화면에서는 테마 순서를 바꿀 수 없습니다" : undefined;
+  const orderDisabledReason = zoomed
+    ? "확대 화면에서는 테마 순서를 바꿀 수 없습니다"
+    : isAtlas
+      ? "통합 지도는 넓이 순으로 놓입니다"
+      : undefined;
+  const mapDisabledReason = zoomed ? "확대 화면에서는 배치를 바꿀 수 없습니다" : undefined;
 
   return (
     <div className="hm-toolbar">
@@ -201,7 +208,7 @@ export function HeatmapToolbar({ settings, onChange, zoomed, tradedKnown, themeC
             label="테마 순서"
             mode="pressed"
             size="sm"
-            disabled={zoomed}
+            disabled={orderDisabled}
             value={settings.order}
             options={THEME_ORDERS.map((order) => ({ value: order, label: ORDER_LABEL[order], title: orderDisabledReason }))}
             onChange={(order) => set("order", order)}
@@ -220,6 +227,18 @@ export function HeatmapToolbar({ settings, onChange, zoomed, tradedKnown, themeC
         </span>
         {isBoard && (
           <>
+            <span className="hm-toolbar-ctl" title={mapDisabledReason}>
+              <span className="hm-toolbar-label" aria-hidden="true">배치</span>
+              <Segmented
+                label="배치"
+                mode="pressed"
+                size="sm"
+                disabled={zoomed}
+                value={settings.map}
+                options={MAP_LAYOUTS.map((layout) => ({ value: layout, label: MAP_LABEL[layout], title: mapDisabledReason }))}
+                onChange={(map) => set("map", map)}
+              />
+            </span>
             <span className="hm-toolbar-ctl" title={noTradedNote}>
               <span className="hm-toolbar-label" aria-hidden="true">칸 크기</span>
               <Segmented

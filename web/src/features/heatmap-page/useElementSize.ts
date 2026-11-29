@@ -5,9 +5,10 @@ export interface Size {
   h: number;
 }
 
-export function useElementSize(target: RefObject<HTMLElement | SVGElement | null>): Size {
+export function useElementSize(target: RefObject<HTMLElement | SVGElement | null>, enabled = true): Size {
   const [size, setSize] = useState<Size>({ w: 0, h: 0 });
   useLayoutEffect(() => {
+    if (!enabled) return;
     const node = target.current;
     if (!node) return;
     const read = () => {
@@ -19,6 +20,6 @@ export function useElementSize(target: RefObject<HTMLElement | SVGElement | null
     const observer = new ResizeObserver(read);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [target]);
+  }, [target, enabled]);
   return size;
 }
