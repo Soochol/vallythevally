@@ -72,6 +72,7 @@ export interface ToolContext {
   formatTime(t: UnixSeconds): string;
   logScale: boolean;
   lastPrice?: number | null;
+  units?: "price" | "value";
 }
 
 export interface HandleSpec {

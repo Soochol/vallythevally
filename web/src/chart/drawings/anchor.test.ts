@@ -280,6 +280,16 @@ describe("화면 좌표", () => {
     expect(ctx.timeAt(19)).toBe(kst(2026, 11, 3, 12));
     expect(ctx.timeAt(0)).toBe(kst(2026, 10, 29, 8));
   });
+
+  test("toolContext의 units는 기본 price에서 마지막 종가를, value에서는 null lastPrice를 둔다", () => {
+    const priceCtx = toolContext(frame, { price: String, time: String });
+    expect(priceCtx.units).toBe("price");
+    expect(priceCtx.lastPrice).toBe(1.5);
+
+    const valueCtx = toolContext(frame, { price: String, time: String }, "value");
+    expect(valueCtx.units).toBe("value");
+    expect(valueCtx.lastPrice).toBeNull();
+  });
 });
 
 describe("세부 봉 읽기", () => {

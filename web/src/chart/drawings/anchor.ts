@@ -342,7 +342,11 @@ export function fineSpan(f: Frame, t1: UnixSeconds, t2: UnixSeconds): FineSpan |
   return { from: Math.min(range.from, last.t), to: slotsOf(f).toTime(range.hi + 1) ?? Infinity };
 }
 
-export function toolContext(f: Frame, format: { price(p: number): string; time(t: UnixSeconds): string }): ToolContext {
+export function toolContext(
+  f: Frame,
+  format: { price(p: number): string; time(t: UnixSeconds): string },
+  units: "price" | "value" = "price",
+): ToolContext {
   return {
     toScreen: (p) => toScreen(f, p),
     fromScreen: (s) => fromScreen(f, s),
@@ -363,6 +367,7 @@ export function toolContext(f: Frame, format: { price(p: number): string; time(t
     formatPrice: format.price,
     formatTime: format.time,
     logScale: f.logScale,
-    lastPrice: f.bars.at(-1)?.c ?? null,
+    lastPrice: units === "price" ? f.bars.at(-1)?.c ?? null : null,
+    units,
   };
 }

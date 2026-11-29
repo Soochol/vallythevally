@@ -265,6 +265,7 @@ export class ChartController {
   private paneLayoutDirty = true;
   private lastAxisWidth = -1;
   private lastPaneHeights: number[] = [];
+  private lastNotifiedPaneBounds: PaneBounds[] = [];
   private lastAxisCeil: number | null = null;
   private lastAxisFontSize: number | null = null;
   private readonly onCorner: ControllerDeps["onCorner"];
@@ -920,14 +921,14 @@ export class ChartController {
     for (const listener of this.drawingTargetListeners) listener();
   }
 
-  private priceDrawingTarget(): DrawingTarget {
+  private priceDrawingTarget(bounds?: PaneBounds): DrawingTarget {
     return {
       key: "price",
       indicator: null,
       scale: null,
       paneIndex: 0,
       series: this.main.api,
-      bounds: this.paneBounds()[0] ?? { top: 0, height: this.el.clientHeight },
+      bounds: bounds ?? this.paneBounds()[0] ?? { top: 0, height: this.el.clientHeight },
       state: "shown",
       format: (value: number) => formatPrice(value, isIndexCode(this.view?.symbol ?? "")),
       magnet: ohlcSource(this.bars),
@@ -936,7 +937,8 @@ export class ChartController {
   }
 
   private drawingTargets(): readonly DrawingTarget[] {
-    return [this.priceDrawingTarget()];
+    const bounds = this.paneBounds();
+    return [this.priceDrawingTarget(bounds[0]), ...this.indicators.drawingTargets(bounds)];
   }
 
   private onDrawingTargets(listener: () => void): () => void {
@@ -1991,6 +1993,16 @@ export class ChartController {
     return false;
   }
 
+  private paneBoundsChanged(panes: readonly PaneBounds[]): boolean {
+    if (panes.length !== this.lastNotifiedPaneBounds.length) return true;
+    for (let i = 0; i < panes.length; i++) {
+      const prev = this.lastNotifiedPaneBounds[i]!;
+      const next = panes[i]!;
+      if (prev.top !== next.top || prev.height !== next.height) return true;
+    }
+    return false;
+  }
+
   private syncPaneLayout(): boolean {
     const axisWidth = this.chart.priceScale("right").width();
     const leftAxisWidth = this.leftAxisWidth();
@@ -2006,6 +2018,10 @@ export class ChartController {
     this.panelControls.render(panels, panes.map((pane) => pane.top));
     this.legend.setLeftAxisWidth(leftAxisWidth);
     this.pendingPaneLayout = { panes, axisWidth, leftAxisWidth };
+    if (this.paneBoundsChanged(panes)) {
+      this.lastNotifiedPaneBounds = panes;
+      this.notifyDrawingTargets();
+    }
     return true;
   }
 

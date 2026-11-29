@@ -28,3 +28,26 @@ export function parseDrawingPanel(panel: DrawingPanel): DrawingPanelRef | "unkno
   if (!isIndicatorKind(panel.indicator) || !isScaleDomain(panel.scale)) return "unknown";
   return { indicator: panel.indicator, scale: panel.scale, indicatorId: panel.indicatorId };
 }
+
+export type PanelResolution =
+  | { kind: "shown"; target: DrawingTarget }
+  | { kind: "hidden"; reason: "indicatorHidden" | "panelCollapsed" }
+  | { kind: "missing" };
+
+export function resolvePanel(panel: DrawingPanel | undefined, targets: readonly DrawingTarget[]): PanelResolution {
+  if (panel === undefined) {
+    const price = targets.find((t) => t.key === "price");
+    return price ? { kind: "shown", target: price } : { kind: "missing" };
+  }
+  const ref = parseDrawingPanel(panel);
+  if (ref === "unknown") return { kind: "missing" };
+  const match =
+    (ref.indicatorId !== null
+      ? targets.find((t) => t.key === ref.indicatorId && t.indicator === ref.indicator)
+      : undefined) ??
+    targets.find((t) => t.indicator === ref.indicator && t.scale === ref.scale);
+  if (match === undefined) return { kind: "missing" };
+  if (match.state === "hidden") return { kind: "hidden", reason: "indicatorHidden" };
+  if (match.state === "collapsed") return { kind: "hidden", reason: "panelCollapsed" };
+  return { kind: "shown", target: match };
+}
