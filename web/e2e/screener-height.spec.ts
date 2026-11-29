@@ -266,6 +266,18 @@ test("스크리너 창이 754px이면 결과가 18줄 이상 보이고, 패널�
   expect(await wholeRowsShown(page)).toBeGreaterThanOrEqual(2);
 });
 
+test("최소 창 높이(내용 206px)에서도 결과 줄이 1줄 이상 온전히 보인다", async ({ scenario, screener, page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await runReady(page, scenario, screener);
+  await panel(page).evaluate((el) => {
+    const target = el as HTMLElement;
+    target.style.flex = "none";
+    target.style.height = "206px";
+  });
+  await expect.poll(() => panel(page).evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(206);
+  expect(await wholeRowsShown(page)).toBeGreaterThanOrEqual(1);
+});
+
 test("창의 … 메뉴는 하나이고 조건식 일과 전체 다시 받기를 함께 담으며, 저장은 바뀐 것이 있을 때만 보인다", async ({ scenario, screener, page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await runReady(page, scenario, screener);

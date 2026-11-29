@@ -235,7 +235,7 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
     onReset: () => { setFilterText(""); setOnlyRising(false); setOnlyBothBuy(false); },
   };
   return (
-    <aside aria-label="스크리너" data-chart-control className="flex min-h-0 min-w-0 flex-1 flex-col" onPointerDownCapture={() => { lastTouchedWindow = id; }} onFocusCapture={() => { lastTouchedWindow = id; }}>
+    <aside aria-label="스크리너" data-chart-control className="screener-panel flex min-h-0 min-w-0 flex-1 flex-col" onPointerDownCapture={() => { lastTouchedWindow = id; }} onFocusCapture={() => { lastTouchedWindow = id; }}>
       {offline && status?.lastDay && <p className="flex-none border-b border-line px-3 py-1.5 text-xs text-text-2">저장된 일봉 {status.lastDay.slice(5).replace("-", "/")}까지 · 오늘 시세는 연결 뒤에 합칩니다</p>}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="max-h-[50%] flex-none overflow-y-auto">
@@ -646,7 +646,7 @@ function ResultList({ screen, result, rows, filteredRows, filter, running, rerun
   const hasBothMicro = rows.some((row) => row.programNetMillionWon !== undefined) && rows.some((row) => row.whaleNetMillionWon !== undefined);
   return (
     <section ref={sectionRef} aria-label="결과" aria-busy={running} className={`flex min-h-0 flex-1 flex-col ${running ? "opacity-50" : ""}`}>
-      <div className="flex h-7 flex-none items-center gap-1.5 pl-3 pr-1.5 text-s">
+      <div className="flex h-6 flex-none items-center gap-1.5 pl-3 pr-1.5 text-s">
         <span className="flex-none whitespace-nowrap text-text-2">
           <span className="font-[600] text-text">{hasFilter ? `${count(filteredRows.length)} / ${count(rows.length)}` : count(rows.length)}종목</span> · {dayLabel(result.asOf, result.asOf)} 기준
         </span>
@@ -657,7 +657,7 @@ function ResultList({ screen, result, rows, filteredRows, filter, running, rerun
         <ResultInfo result={result} />
       </div>
       {rows.length > 0 && (
-        <div className="flex h-8 flex-none items-center gap-1 border-t border-line-subtle bg-bg px-2.5">
+        <div className="flex h-7 flex-none items-center gap-1 border-t border-line-subtle bg-bg px-2.5">
           <label className="relative flex min-w-0 flex-1 items-center">
             <span className="pointer-events-none absolute left-1.5 text-text-3"><SearchIcon size={12} /></span>
             <input
@@ -897,7 +897,7 @@ function StatusFooterLine({ footer, status, onRetry }: { footer: StatusFooter; s
   if (footer.kind === "store" && status) return <StoreLine status={status} lastDay={footer.lastDay} />;
   const failed = footer.kind === "unreadable";
   return (
-    <footer role={failed ? "alert" : undefined} className="flex flex-none items-center gap-2 border-t border-line px-3 py-2">
+    <footer role={failed ? "alert" : undefined} className="flex h-7 flex-none items-center gap-2 border-t border-line px-3">
       <span className={`min-w-0 flex-1 truncate text-xs ${failed ? "text-danger" : "text-text-3"}`} title={failed ? footer.message : undefined}>
         {failed ? `저장소 상태를 ${footer.stale ? "다시 " : ""}읽지 못했습니다: ${footer.message}` : "저장소 상태를 읽는 중"}
       </span>
@@ -914,12 +914,14 @@ function StoreLine({ status, lastDay }: { status: ScreenerStatus; lastDay: KstDa
   const history = status.fullHistory.done < status.fullHistory.total ? `과거 이력 ${count(status.fullHistory.done)}/${count(status.fullHistory.total)}종목` : null;
   const unconfirmed = status.unconfirmed > 0 ? `확인 안 됨 ${count(status.unconfirmed)}종목` : null;
   const notes = [today ? "오늘 자료를 받을 수 있습니다" : todayConfirmed(status) ? "빠진 관측일 없음" : "당일 봉은 20:00 뒤에 받습니다", history, unconfirmed].filter((n) => n !== null);
+  const titleText = `KRX 일봉 · ${dayLabel(lastDay, status.needDay ?? lastDay)}까지`;
+  const noteText = notes.join(" · ");
   return (
-    <footer aria-label="KRX 일봉 저장소" className="flex flex-none items-center gap-2 border-t border-line px-3 py-2">
+    <footer aria-label="KRX 일봉 저장소" title={noteText ? `${titleText} · ${noteText}` : titleText} className="flex h-7 flex-none items-center gap-1.5 border-t border-line px-3">
       <span className="conn-dot" data-tone={today ? "amber" : "mint"} />
-      <span className="min-w-0 flex-1">
-        <span className="block text-s font-[600]">KRX 일봉 · {dayLabel(lastDay, status.needDay ?? lastDay)}까지</span>
-        <span className={`block truncate text-xs ${today ? "text-accent" : "text-text-3"}`}>{notes.join(" · ")}</span>
+      <span className="min-w-0 flex-1 truncate text-xs">
+        <span className="font-[600] text-text">{titleText}</span>
+        {noteText && <span className={today ? "text-accent" : "text-text-3"}> · {noteText}</span>}
       </span>
       <button
         type="button"
