@@ -19,9 +19,9 @@
   .od-ladder .mw-ladder, .od-colhead, .od-totals, .od-footer { margin-inline:auto; }
 }
 .od-ladder .mw-ladder { padding-bottom:var(--s4); }
-.od[data-ladder-density=ultra] { --mw-head-h:var(--size-28); --mw-footer-h:var(--size-24); --mw-status-h:var(--size-20); }
-.od[data-ladder-density=ultra] .od-summary { height:var(--size-26); }
-.od[data-ladder-density=ultra] .od-qty { height:var(--size-28); }
+.od:is([data-ladder-density=micro], [data-ladder-density=ultra]) { --mw-head-h:var(--size-28); --mw-footer-h:var(--size-24); --mw-status-h:var(--size-20); }
+.od:is([data-ladder-density=micro], [data-ladder-density=ultra]) .od-summary { height:var(--size-26); }
+.od:is([data-ladder-density=micro], [data-ladder-density=ultra]) .od-qty { height:var(--size-28); }
 .od-colhead { position:sticky; top:0; z-index:3; }
 .od-colhead:not(.od-replay-banner) span { text-align:center; }
 .od-colhead span[data-short] > i { font-style:normal; }

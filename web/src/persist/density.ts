@@ -1,38 +1,83 @@
-export type Density = "ultra" | "compact" | "normal" | "spacious";
+export type Density = "micro" | "ultra" | "compact" | "normal" | "spacious" | "relaxed" | "max";
+
+export type DensityStep = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+
+export interface DensitySpec {
+  readonly value: Density;
+  readonly step: DensityStep;
+  readonly label: string;
+  readonly listRowPx: number;
+  readonly tapeRowPx: number;
+  readonly ladderRowPx: number;
+}
 
 export const DENSITY_STORAGE_KEY = "vally.density";
 
 export const DEFAULT_DENSITY: Density = "compact";
 
-export const DENSITY_OPTIONS = [
-  { value: "ultra", label: "초촘촘" },
-  { value: "compact", label: "촘촘" },
-  { value: "normal", label: "보통" },
-  { value: "spacious", label: "여유" },
-] as const satisfies readonly { value: Density; label: string }[];
+export const MIN_DENSITY_STEP: DensityStep = 1;
 
-export const LIST_ROW_HEIGHT_BY_DENSITY: Readonly<Record<Density, number>> = {
-  ultra: 24,
-  compact: 28,
-  normal: 32,
-  spacious: 36,
+export const MAX_DENSITY_STEP: DensityStep = 7;
+
+export const DENSITY_SCALE = [
+  { value: "micro", step: 1, label: "최대 밀집", listRowPx: 20, tapeRowPx: 16, ladderRowPx: 14 },
+  { value: "ultra", step: 2, label: "초촘촘", listRowPx: 24, tapeRowPx: 18, ladderRowPx: 16 },
+  { value: "compact", step: 3, label: "촘촘", listRowPx: 28, tapeRowPx: 21, ladderRowPx: 20 },
+  { value: "normal", step: 4, label: "보통", listRowPx: 32, tapeRowPx: 24, ladderRowPx: 24 },
+  { value: "spacious", step: 5, label: "여유", listRowPx: 36, tapeRowPx: 28, ladderRowPx: 30 },
+  { value: "relaxed", step: 6, label: "더 여유", listRowPx: 40, tapeRowPx: 30, ladderRowPx: 32 },
+  { value: "max", step: 7, label: "최대 여유", listRowPx: 44, tapeRowPx: 32, ladderRowPx: 34 },
+] as const satisfies readonly DensitySpec[];
+
+export const DENSITY_OPTIONS = DENSITY_SCALE;
+
+const DENSITY_SPEC_BY_VALUE: Readonly<Record<Density, DensitySpec>> = {
+  micro: DENSITY_SCALE[0],
+  ultra: DENSITY_SCALE[1],
+  compact: DENSITY_SCALE[2],
+  normal: DENSITY_SCALE[3],
+  spacious: DENSITY_SCALE[4],
+  relaxed: DENSITY_SCALE[5],
+  max: DENSITY_SCALE[6],
 };
 
-export const TAPE_ROW_HEIGHT_BY_DENSITY: Readonly<Record<Density, number>> = {
-  ultra: 18,
-  compact: 21,
-  normal: 24,
-  spacious: 28,
+const mapDensity = <T,>(pick: (spec: DensitySpec) => T): Readonly<Record<Density, T>> => ({
+  micro: pick(DENSITY_SPEC_BY_VALUE.micro),
+  ultra: pick(DENSITY_SPEC_BY_VALUE.ultra),
+  compact: pick(DENSITY_SPEC_BY_VALUE.compact),
+  normal: pick(DENSITY_SPEC_BY_VALUE.normal),
+  spacious: pick(DENSITY_SPEC_BY_VALUE.spacious),
+  relaxed: pick(DENSITY_SPEC_BY_VALUE.relaxed),
+  max: pick(DENSITY_SPEC_BY_VALUE.max),
+});
+
+export const LIST_ROW_HEIGHT_BY_DENSITY: Readonly<Record<Density, number>> = mapDensity((spec) => spec.listRowPx);
+
+export const TAPE_ROW_HEIGHT_BY_DENSITY: Readonly<Record<Density, number>> = mapDensity((spec) => spec.tapeRowPx);
+
+export const LADDER_ROW_HEIGHT_BY_DENSITY: Readonly<Record<Density, number>> = mapDensity((spec) => spec.ladderRowPx);
+
+export const densitySpec = (density: Density): DensitySpec => DENSITY_SPEC_BY_VALUE[density];
+
+export const densityStep = (density: Density): DensityStep => DENSITY_SPEC_BY_VALUE[density].step;
+
+export const densityFromStep = (step: number): Density => {
+  if (!Number.isFinite(step)) return DEFAULT_DENSITY;
+  const clamped = Math.min(MAX_DENSITY_STEP, Math.max(MIN_DENSITY_STEP, Math.round(step)));
+  return DENSITY_SCALE[clamped - 1]?.value ?? DEFAULT_DENSITY;
 };
 
 export const listRowHeightPx = (density: Density): number => LIST_ROW_HEIGHT_BY_DENSITY[density];
 
 export const tapeRowHeightPx = (density: Density): number => TAPE_ROW_HEIGHT_BY_DENSITY[density];
 
-export const densityLabel = (density: Density): string => DENSITY_OPTIONS.find((option) => option.value === density)!.label;
+export const densityLabel = (density: Density): string => DENSITY_SPEC_BY_VALUE[density].label;
+
+const isDensity = (raw: unknown): raw is Density =>
+  typeof raw === "string" && Object.hasOwn(DENSITY_SPEC_BY_VALUE, raw);
 
 export const parseDensity = (raw: unknown): Density => {
-  if (raw === "ultra" || raw === "compact" || raw === "normal" || raw === "spacious") return raw;
+  if (isDensity(raw)) return raw;
   if (raw === "regular" || raw === "default") return "normal";
   return DEFAULT_DENSITY;
 };

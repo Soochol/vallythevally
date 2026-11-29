@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { DEFAULT_ORDER_SETTINGS } from "../src/features/order/orderSettings";
+import { densityStep, type Density } from "../src/persist/density";
 import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
 import { BASE, CODE, FUNDAMENTAL_FIGURES, SETTINGS, askAtLastSnapshot, cellAt, openOrderWindow, ordersOn, pinQuote, tradingApi, win, writesTo } from "./order-window";
 
@@ -10,15 +11,15 @@ const dialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설�
 const ladderRows = (page: Page) => win(page).locator(".mw-lr");
 const rowHeight = (page: Page) => ladderRows(page).first().evaluate((row) => Math.round(row.getBoundingClientRect().height));
 
-async function pickGlobalDensity(page: Page, label: "초촘촘" | "촘촘" | "보통" | "여유") {
+async function pickGlobalDensity(page: Page, target: Density) {
   await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
   await dialog(page).getByRole("tab", { name: /^일반/ }).click();
-  await dialog(page).getByRole("radio", { name: label, exact: true }).click();
+  await dialog(page).getByRole("slider", { name: "목록 밀도", exact: true }).fill(String(densityStep(target)));
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);
 }
 
-test("시스템 따름 호가주문창은 전역 4단계 목록 밀도와 1:1 연동하고 각 밀도에서 클릭이 맞는 가격에 닿는다", async ({ page, scenario }) => {
+test("시스템 따름 호가주문창은 전역 7단계 목록 밀도와 1:1 연동하고 각 밀도에서 클릭이 맞는 가격에 닿는다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario);
   await openOrderWindow(page, scenario);
@@ -31,20 +32,35 @@ test("시스템 따름 호가주문창은 전역 4단계 목록 밀도와 1:1 �
   await pollSaved(() => writesTo(api, "place").length).toBe(1);
   expect(writesTo(api, "place").at(-1)?.body).toMatchObject({ side: "buy", price: BASE - 100, quantity: 5 });
 
-  await pickGlobalDensity(page, "보통");
-  await expect(win(page)).toHaveAttribute("data-ladder-density", "normal");
-  await expect.poll(() => rowHeight(page)).toBe(24);
+  await pickGlobalDensity(page, "micro");
+  await expect(win(page)).toHaveAttribute("data-ladder-density", "micro");
+  await expect.poll(() => rowHeight(page)).toBe(14);
   await cellAt(page, "buy", BASE - 200).dblclick();
   await pollSaved(() => writesTo(api, "place").length).toBe(2);
   expect(writesTo(api, "place").at(-1)?.body).toMatchObject({ side: "buy", price: BASE - 200, quantity: 5 });
 
-  await pickGlobalDensity(page, "초촘촘");
+  await pickGlobalDensity(page, "ultra");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "ultra");
   await expect.poll(() => rowHeight(page)).toBe(16);
 
-  await pickGlobalDensity(page, "여유");
+  await pickGlobalDensity(page, "normal");
+  await expect(win(page)).toHaveAttribute("data-ladder-density", "normal");
+  await expect.poll(() => rowHeight(page)).toBe(24);
+
+  await pickGlobalDensity(page, "spacious");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "spacious");
   await expect.poll(() => rowHeight(page)).toBe(30);
+
+  await pickGlobalDensity(page, "relaxed");
+  await expect(win(page)).toHaveAttribute("data-ladder-density", "relaxed");
+  await expect.poll(() => rowHeight(page)).toBe(32);
+
+  await pickGlobalDensity(page, "max");
+  await expect(win(page)).toHaveAttribute("data-ladder-density", "max");
+  await expect.poll(() => rowHeight(page)).toBe(34);
+  await cellAt(page, "buy", BASE - 300).dblclick();
+  await pollSaved(() => writesTo(api, "place").length).toBe(3);
+  expect(writesTo(api, "place").at(-1)?.body).toMatchObject({ side: "buy", price: BASE - 300, quantity: 5 });
 });
 
 test("호가 간격을 직접 고르면 목록 밀도를 바꿔도 유지되고 저장된 normal 값도 그대로 지킨다", async ({ page, scenario }) => {
@@ -59,21 +75,21 @@ test("호가 간격을 직접 고르면 목록 밀도를 바꿔도 유지되고 
   await expect(win(page)).toHaveAttribute("data-ladder-density", "normal");
   await expect.poll(() => rowHeight(page)).toBe(24);
 
-  await pickGlobalDensity(page, "초촘촘");
+  await pickGlobalDensity(page, "micro");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "normal");
   await expect.poll(() => rowHeight(page)).toBe(24);
 
   await page.getByTestId("order-settings-button").click();
   const pop = page.getByTestId("order-settings");
   await pop.getByRole("button", { name: "시스템 따름", exact: true }).click();
-  await expect(win(page)).toHaveAttribute("data-ladder-density", "ultra");
-  await expect.poll(() => rowHeight(page)).toBe(16);
+  await expect(win(page)).toHaveAttribute("data-ladder-density", "micro");
+  await expect.poll(() => rowHeight(page)).toBe(14);
   await pop.getByRole("button", { name: "여유", exact: true }).click();
   await expect(win(page)).toHaveAttribute("data-ladder-density", "spacious");
   await expect.poll(() => rowHeight(page)).toBe(30);
   await page.keyboard.press("Escape");
 
-  await pickGlobalDensity(page, "촘촘");
+  await pickGlobalDensity(page, "max");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "spacious");
   await expect.poll(() => rowHeight(page)).toBe(30);
 });
@@ -109,11 +125,15 @@ test("시스템 따름 호가주문창은 자유 배치에서 전역 목록 밀�
   };
   await expect.poll(frameSize).toEqual({ w: 380, h: 474 });
 
-  await pickGlobalDensity(page, "초촘촘");
+  await pickGlobalDensity(page, "micro");
+  await expect(win(page)).toHaveAttribute("data-ladder-density", "micro");
+  await expect.poll(frameSize).toEqual({ w: 332, h: 354 });
+
+  await pickGlobalDensity(page, "ultra");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "ultra");
   await expect.poll(frameSize).toEqual({ w: 340, h: 394 });
 
-  await pickGlobalDensity(page, "보통");
-  await expect(win(page)).toHaveAttribute("data-ladder-density", "normal");
+  await pickGlobalDensity(page, "max");
+  await expect(win(page)).toHaveAttribute("data-ladder-density", "max");
   await expect.poll(frameSize).toEqual({ w: 420, h: 554 });
 });

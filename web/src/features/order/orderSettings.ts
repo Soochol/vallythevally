@@ -1,5 +1,8 @@
 import type { Venue } from "../../api/generated/Venue";
 import { isVenue } from "../../lib/venue";
+import { LADDER_ROW_HEIGHT_BY_DENSITY, type Density } from "../../persist/density";
+
+export { LADDER_ROW_HEIGHT_BY_DENSITY };
 
 export const AMOUNT_PRESET_COUNT = 4;
 export const MAX_PRESET_AMOUNT_MAN = 999_999;
@@ -19,10 +22,9 @@ const parseLadderSpacing = (value: unknown): LadderSpacing => {
   if (typeof value === "string" && LADDER_DENSITY_VALUES.has(value)) return value as LadderDensity;
   return DEFAULT_ORDER_SETTINGS.ladderDensity;
 };
-export const resolveLadderDensity = (spacing: LadderSpacing, density: LadderDensity): LadderDensity => (spacing === "auto" ? density : spacing);
+export const resolveLadderDensity = (spacing: LadderSpacing, density: Density): Density => (spacing === "auto" ? density : spacing);
 export const LADDER_DENSITY_LABEL = "호가 간격";
-export const LADDER_ROW_HEIGHT_BY_DENSITY: Readonly<Record<LadderDensity, number>> = { ultra: 16, compact: 20, normal: 24, spacious: 30 };
-export const ladderRowHeightPx = (density: LadderDensity): number => LADDER_ROW_HEIGHT_BY_DENSITY[density];
+export const ladderRowHeightPx = (density: Density): number => LADDER_ROW_HEIGHT_BY_DENSITY[density];
 export const KEEP_LAST_ENTRY_LABEL = "마지막 주문 수량 유지";
 export const ORDER_SOUND_LABEL = "주문 소리";
 

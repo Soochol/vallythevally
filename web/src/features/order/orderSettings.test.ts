@@ -12,11 +12,13 @@ describe("호가주문 설정", () => {
     expect(parseOrderSettings({ amountPresets: [5, 6, 7, 8], presetMode: "sell", ladderDensity: "compact", averageDot: false, divider: false, rate: false, skipSpreadGap: true, maskAccount: false, keepLastEntry: false, sound: false, venue: "nxt", account: "ref-b" })).toEqual({ amountPresets: [5, 6, 7, 8], presetMode: "sell", ladderDensity: "compact", averageDot: false, divider: false, rate: false, skipSpreadGap: true, maskAccount: false, keepLastEntry: false, sound: false, venue: "nxt", account: "ref-b" });
   });
 
-  it("호가 간격 밀도는 기본이 시스템 따름이고 없거나 모르는 값이면 시스템 따름이며 다섯 값을 읽고 전역 밀도와 1:1 연동한다", () => {
+  it("호가 간격 밀도는 기본이 시스템 따름이고 없거나 모르는 값이면 시스템 따름이며 다섯 선택지를 읽고 전역 7단계 밀도와 1:1 연동한다", () => {
     expect(LADDER_SPACINGS.map((option) => option.value)).toEqual(["auto", "ultra", "compact", "normal", "spacious"]);
     expect(DEFAULT_ORDER_SETTINGS.ladderDensity).toBe("auto");
     expect(parseOrderSettings({}).ladderDensity).toBe("auto");
     expect(parseOrderSettings({ ladderDensity: "wide" }).ladderDensity).toBe("auto");
+    expect(parseOrderSettings({ ladderDensity: "micro" }).ladderDensity).toBe("auto");
+    expect(parseOrderSettings({ ladderDensity: "max" }).ladderDensity).toBe("auto");
     expect(parseOrderSettings({ ladderDensity: 2 }).ladderDensity).toBe("auto");
     expect(parseOrderSettings({ ladderDensity: "auto" }).ladderDensity).toBe("auto");
     expect(parseOrderSettings({ ladderDensity: "system" }).ladderDensity).toBe("auto");
@@ -24,17 +26,23 @@ describe("호가주문 설정", () => {
     expect(parseOrderSettings({ ladderDensity: "compact" }).ladderDensity).toBe("compact");
     expect(parseOrderSettings({ ladderDensity: "normal" }).ladderDensity).toBe("normal");
     expect(parseOrderSettings({ ladderDensity: "spacious" }).ladderDensity).toBe("spacious");
+    expect(resolveLadderDensity("auto", "micro")).toBe("micro");
     expect(resolveLadderDensity("auto", "ultra")).toBe("ultra");
     expect(resolveLadderDensity("auto", "compact")).toBe("compact");
     expect(resolveLadderDensity("auto", "normal")).toBe("normal");
     expect(resolveLadderDensity("auto", "spacious")).toBe("spacious");
-    expect(resolveLadderDensity("ultra", "spacious")).toBe("ultra");
-    expect(resolveLadderDensity("spacious", "compact")).toBe("spacious");
-    expect(resolveLadderDensity("normal", "ultra")).toBe("normal");
+    expect(resolveLadderDensity("auto", "relaxed")).toBe("relaxed");
+    expect(resolveLadderDensity("auto", "max")).toBe("max");
+    expect(resolveLadderDensity("ultra", "max")).toBe("ultra");
+    expect(resolveLadderDensity("spacious", "micro")).toBe("spacious");
+    expect(resolveLadderDensity("normal", "relaxed")).toBe("normal");
+    expect(ladderRowHeightPx("micro")).toBe(14);
     expect(ladderRowHeightPx("ultra")).toBe(16);
     expect(ladderRowHeightPx("compact")).toBe(20);
     expect(ladderRowHeightPx("normal")).toBe(24);
     expect(ladderRowHeightPx("spacious")).toBe(30);
+    expect(ladderRowHeightPx("relaxed")).toBe(32);
+    expect(ladderRowHeightPx("max")).toBe(34);
   });
 
   it("프리셋 기준은 기본이 금액이고 모르는 값이면 금액이며 금액·매수·매도는 그대로 읽는다", () => {
