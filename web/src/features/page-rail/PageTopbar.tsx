@@ -13,7 +13,7 @@ export function PageTopbar({ page }: { page?: PageId }) {
   const openSearch = useSelectionStore((s) => s.openSearch);
   const showPageFind = page !== "journal";
   return (
-    <header role="toolbar" aria-label="페이지 도구 막대" className="desktop-topbar page-topbar ui-island relative z-20 mx-[var(--island-gap)] mt-[var(--island-gap)] h-[var(--island-h)] flex-none rounded-l max-md:hidden">
+    <header role="toolbar" aria-label="페이지 도구 막대" className="desktop-topbar page-topbar ui-island relative z-20 mx-[var(--island-gap)] mt-[var(--island-gap)] h-[var(--island-h)] flex-none rounded-l phone:hidden">
       <div className="topbar-zone" data-zone="app">
         <BrandLink />
         <MockBadge />

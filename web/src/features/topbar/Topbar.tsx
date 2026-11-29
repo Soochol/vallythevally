@@ -31,7 +31,7 @@ export function Topbar() {
   const addedCount = cell.chartSettings.indicators.length + cell.chartSettings.compare.length;
 
   return (
-    <header role="toolbar" aria-label="차트 도구 막대" className="desktop-topbar ui-island relative z-20 mx-[var(--island-gap)] mt-[var(--island-gap)] h-[var(--island-h)] flex-none rounded-l max-md:hidden">
+    <header role="toolbar" aria-label="차트 도구 막대" className="desktop-topbar ui-island relative z-20 mx-[var(--island-gap)] mt-[var(--island-gap)] h-[var(--island-h)] flex-none rounded-l phone:hidden">
       <div className="topbar-zone" data-zone="app">
         <BrandLink />
         <MockBadge />

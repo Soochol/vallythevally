@@ -34,7 +34,7 @@ export function WatchColumnPicker({ hidden }: { hidden: readonly WatchColumn[] }
       <button
         ref={trigger}
         type="button"
-        className={`inline-flex h-7 flex-none items-center gap-1 rounded-m px-1.5 text-xs font-[500] max-md:h-9 max-md:px-2 ${
+        className={`inline-flex h-7 flex-none items-center gap-1 rounded-m px-1.5 text-xs font-[500] phone:h-9 phone:px-2 ${
           open || !isDefault
             ? "bg-accent-soft text-accent shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_35%,transparent)]"
             : "text-text-2 hover:bg-[var(--hover)] hover:text-text"

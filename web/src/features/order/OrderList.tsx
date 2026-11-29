@@ -21,7 +21,7 @@ interface Props {
   onClose: () => void;
 }
 
-const ITEM_CLASS = "group flex h-8 shrink-0 items-center gap-2 rounded-m px-2 text-left hover:bg-[var(--hover)] focus-visible:bg-[var(--hover)] disabled:hover:bg-transparent max-md:h-[40px]";
+const ITEM_CLASS = "group flex h-8 shrink-0 items-center gap-2 rounded-m px-2 text-left hover:bg-[var(--hover)] focus-visible:bg-[var(--hover)] disabled:hover:bg-transparent phone:h-[40px]";
 
 let clearDblClickGuard: (() => void) | null = null;
 

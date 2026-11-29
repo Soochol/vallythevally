@@ -97,7 +97,7 @@
 .link-swatch-switch::after { content:""; position:absolute; top:var(--size-2); left:var(--size-2); width:var(--size-10); height:var(--size-10); border-radius:var(--r-round); background:var(--text-2); transition:transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .link-swatch-switch[data-on] { background:var(--accent); border-color:var(--accent); }
 .link-swatch-switch[data-on]::after { transform:translateX(var(--size-12)); background:var(--accent-ink); }
-@media (width < 48rem) { .link-swatch-grid { --swatch:var(--size-36); } }
+@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) { .link-swatch-grid { --swatch:var(--size-36); } }
 .dock-tab-close { opacity:var(--close-shown); }
 .dock-tab-close:disabled { opacity:calc(var(--close-shown) * .35); cursor:not-allowed; }
 .dock-tab-group { --close-shown:0; }

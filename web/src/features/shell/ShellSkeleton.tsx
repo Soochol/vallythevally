@@ -19,25 +19,25 @@ function Pane({ kind, lines }: { kind: "chart" | "side"; lines: number }) {
 
 export function ShellSkeleton({ restoring }: { restoring: boolean }) {
   return (
-    <div data-shell-skeleton aria-busy="true" aria-label={RESTORING_LABEL} className="app-shell relative flex h-dvh min-h-0 min-w-0 flex-col overflow-hidden bg-bg max-md:pb-[var(--safe-bottom)] max-md:pl-[var(--safe-left)] max-md:pr-[var(--safe-right)] max-md:pt-[var(--safe-top)]">
-      <header data-skeleton-part="topbar" className="desktop-topbar ui-island relative z-20 mx-[var(--island-gap)] mt-[var(--island-gap)] h-[var(--island-h)] flex-none rounded-l max-md:hidden">
+    <div data-shell-skeleton aria-busy="true" aria-label={RESTORING_LABEL} className="app-shell relative flex h-dvh min-h-0 min-w-0 flex-col overflow-hidden bg-bg phone:pb-[var(--safe-bottom)] phone:pl-[var(--safe-left)] phone:pr-[var(--safe-right)] phone:pt-[var(--safe-top)]">
+      <header data-skeleton-part="topbar" className="desktop-topbar ui-island relative z-20 mx-[var(--island-gap)] mt-[var(--island-gap)] h-[var(--island-h)] flex-none rounded-l phone:hidden">
         <span className="app-brand"><BrandIcon /><span>vally</span></span>
       </header>
       <div className="flex min-h-0 min-w-0 flex-1">
         <div className="relative flex min-h-0 min-w-0 flex-1">
           <div className="absolute inset-0 flex">
-            <span className="shell-skeleton-tools max-md:hidden" />
-            <div className="shell-skeleton-workspace max-md:m-0">
+            <span className="shell-skeleton-tools phone:hidden" />
+            <div className="shell-skeleton-workspace phone:m-0">
               <Pane kind="chart" lines={4} />
               <Pane kind="side" lines={6} />
             </div>
           </div>
         </div>
-        <nav data-skeleton-part="rail" aria-hidden="true" className="page-rail ui-island max-md:hidden">
+        <nav data-skeleton-part="rail" aria-hidden="true" className="page-rail ui-island phone:hidden">
           {Array.from({ length: 4 }, (_, index) => <Bone key={index} size="tile" />)}
         </nav>
       </div>
-      <footer data-skeleton-part="status" className="status-bar flex min-w-0 flex-none items-center border-t border-line px-3 text-s max-md:hidden">
+      <footer data-skeleton-part="status" className="status-bar flex min-w-0 flex-none items-center border-t border-line px-3 text-s phone:hidden">
         {restoring && <span className="shell-skeleton-status chart-loading-label">{RESTORING_STATUS}</span>}
       </footer>
     </div>

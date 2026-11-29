@@ -37,7 +37,7 @@
 .shell-search-symbol span { flex:none; color:var(--text-3); font-size:var(--fs-xs); }
 .shell-search-hint { flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-3); }
 .shell-search kbd { flex:none; padding-inline:var(--size-4); }
-@media (width < 48rem) { .desktop-topbar { display:none; } }
+@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) { .desktop-topbar { display:none; } }
 .desktop-topbar .venue-picker { display:inline-flex; flex:none; align-items:center; gap:var(--size-4); height:var(--ctl-m); padding-inline:var(--size-4); border:0; border-radius:0; font-size:var(--fs-s); }
 .desktop-topbar .venue-picker-prefix { color:var(--text-3); }
 .desktop-topbar .venue-picker-select { height:100%; gap:var(--size-4); color:var(--accent); font-weight:600; }

@@ -328,7 +328,7 @@
 [data-indicator-fold-box][data-folded] [data-indicator-row]>[data-indicator-tools] {
   margin-left:auto;
 }
-@media (width < 48rem) {
+@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
   [data-legend-head] { display:none; }
 }
 .chart-extreme[data-extreme=high]>i { background:var(--up); }
@@ -339,7 +339,7 @@
 .chart-extreme[data-extreme=low] b { color:var(--down); }
 .chart-extreme[data-extreme=low] .chart-extreme-line line { stroke:var(--down); }
 .chart-extreme[data-extreme=low]>span { border-color:color-mix(in srgb, var(--down) 35%, transparent); }
-@media (width >= 48rem) {
+@media (width >= 48rem) and (not ((height < 30rem) and (pointer: coarse))) {
   :is([data-legend-tier=compact],[data-legend-tier=minimal]) .chart-legend { top:var(--size-4); gap:var(--size-2); }
   :is([data-legend-tier=compact],[data-legend-tier=minimal]) .chart-legend>div { gap:var(--size-2); }
   :is([data-legend-tier=compact],[data-legend-tier=minimal]) .chart-legend>[data-legend-head] { min-height:var(--size-24); gap:var(--size-8); font-size:var(--fs-xs); }

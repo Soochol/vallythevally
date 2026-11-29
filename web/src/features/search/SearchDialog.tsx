@@ -229,7 +229,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
       ? <><Hint keys={["↵"]}>넣기</Hint><Hint keys={["Tab"]}>넣을 곳</Hint><Hint keys={["Esc"]}>닫기</Hint></>
       : <><Hint keys={["↑", "↓"]}>고르기</Hint><Hint keys={["↵"]}>{purpose === "page" ? "보낼 연동 색 차트에 열기" : "열기"}</Hint><Hint keys={["☆", "Ctrl+↵"]} joiner="·">관심종목</Hint><Hint keys={["Shift+↵"]}>비교</Hint><Hint keys={["Esc"]}>닫기</Hint></>;
 
-  return <CommandFrame solid labelledBy={`${ids}-title`} onClose={close} width="h-[min(640px,80dvh)] w-[min(840px,calc(100vw-32px))] max-md:h-[80dvh]">
+  return <CommandFrame solid labelledBy={`${ids}-title`} onClose={close} width="h-[min(640px,80dvh)] w-[min(840px,calc(100vw-32px))] phone:h-[80dvh]">
     <div className="flex min-h-0 flex-1 flex-col">
       <h2 id={`${ids}-title`} className="sr-only">{purpose === "watch" ? "관심종목에 넣을 종목 검색" : "종목 검색"}</h2>
       {purpose === "open" && mode.kind === "symbols" && (
@@ -277,7 +277,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
             aria-activedescendant={activeIndex >= 0 ? optionId(activeIndex) : undefined}
             autoComplete="off" spellCheck={false} className="min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-text-3" />
         </label>
-        <button type="button" aria-label="검색 닫기" title="검색 닫기 (Esc)" className="icon-btn md:order-last" onClick={close}><CloseIcon /></button>
+        <button type="button" aria-label="검색 닫기" title="검색 닫기 (Esc)" className="icon-btn order-last phone:order-none" onClick={close}><CloseIcon /></button>
         {mode.kind === "symbols" && <div role="group" aria-label="시장 필터" className="ui-seg max-md:w-full" data-size="sm">
           {MARKET_FILTERS.map(({ value, label }) => <button key={value} type="button" aria-pressed={market === value} onClick={() => setMarket(value)} className="ui-seg-item text-xs max-md:flex-1">{label}</button>)}
         </div>}
@@ -293,7 +293,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
             <li id={optionId(i)} role="option" aria-selected={i === activeIndex} aria-disabled={!selectable}
               data-symbol={row.kind === "symbol" && selectable ? row.info.code : undefined}
               onPointerMove={() => selectable && i !== activeIndex && setActive(i)} onClick={(e) => choose(row, e)}
-              className={`group/row ${ROW_GRID} ${row.kind === "symbol" ? SYMBOL_COLUMNS : COMMAND_COLUMNS} aria-selected:bg-[color-mix(in_srgb,var(--accent)_9%,transparent)] aria-disabled:cursor-default aria-disabled:opacity-70 max-md:min-h-[44px]`}>
+              className={`group/row ${ROW_GRID} ${row.kind === "symbol" ? SYMBOL_COLUMNS : COMMAND_COLUMNS} aria-selected:bg-[color-mix(in_srgb,var(--accent)_9%,transparent)] aria-disabled:cursor-default aria-disabled:opacity-70 phone:min-h-[44px]`}>
               {row.kind === "symbol" ? <>
                 <WatchStar included={watchlist.symbols.includes(row.info.code)} disabled={!selectable} addName={putName} removeName={watchlist.name} onToggle={() => toggleOrAdd(row.info, true)} />
                 <span className="flex min-w-0 items-baseline gap-2">
@@ -319,13 +319,13 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
         </ul>
         {selected?.kind === "symbol" ? <SearchPreview key={selected.info.code} info={selected.info} quote={bySymbol.get(selected.info.code)} />
           : commandMode ? null
-          : <aside className="w-[280px] flex-none space-y-3 border-l border-line p-4 text-text-2 max-md:hidden"><h3 className="font-semibold text-text">종목·명령 찾기</h3><p className="text-s">종목을 고르면 현재가와 60일 추세를 볼 수 있습니다</p><p className="text-xs text-text-3">&gt;로 시작하면 명령만 찾습니다</p></aside>}
+          : <aside className="w-[280px] flex-none space-y-3 border-l border-line p-4 text-text-2 phone:hidden"><h3 className="font-semibold text-text">종목·명령 찾기</h3><p className="text-s">종목을 고르면 현재가와 60일 추세를 볼 수 있습니다</p><p className="text-xs text-text-3">&gt;로 시작하면 명령만 찾습니다</p></aside>}
       </div>}
-      {purpose === "watch" && !commandMode ? <div className="flex flex-none items-center gap-3 border-t border-line px-4 py-2 text-xs text-text-3 max-md:px-3">
+      {purpose === "watch" && !commandMode ? <div className="flex flex-none items-center gap-3 border-t border-line px-4 py-2 text-xs text-text-3 phone:px-3">
         <PutTargetPill list={watchlist} group={putGroup} pillRef={pillRef} onBack={() => inputRef.current?.focus()} onType={(char) => { setInput((value) => value + char); inputRef.current?.focus(); }} />
         <span className="flex-1" />
-        <div role="group" aria-label="키 안내" className="flex items-center gap-3 max-md:hidden">{hints}</div>
-      </div> : <div role="group" aria-label="키 안내" className="flex flex-none items-center gap-3 border-t border-line px-4 py-2 text-xs text-text-3 max-md:hidden">{hints}</div>}
+        <div role="group" aria-label="키 안내" className="flex items-center gap-3 phone:hidden">{hints}</div>
+      </div> : <div role="group" aria-label="키 안내" className="flex flex-none items-center gap-3 border-t border-line px-4 py-2 text-xs text-text-3 phone:hidden">{hints}</div>}
     </div>
   </CommandFrame>;
 }

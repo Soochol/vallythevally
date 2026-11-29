@@ -9,7 +9,7 @@ import { ArrowIcon, ChevronIcon, CloseIcon, MoreIcon, PlusIcon } from "../icons"
 import { Menu, type MenuItem } from "../menu/Menu";
 import { type GroupNaming, setCollapsed } from "./groupActions";
 
-const GROUP_HEAD = "sticky top-0 z-[1] flex h-7 items-center gap-1.5 border-y border-line pl-1 pr-1.5 text-xs font-[600] text-text-2 max-md:h-11 max-md:pl-3";
+const GROUP_HEAD = "sticky top-0 z-[1] flex h-7 items-center gap-1.5 border-y border-line pl-1 pr-1.5 text-xs font-[600] text-text-2 phone:h-11 phone:pl-3";
 type HeadDropState = "idle" | "accept" | "refuse";
 const HEAD_FILL: Record<HeadDropState, string> = {
   idle: "bg-surface",
@@ -62,7 +62,7 @@ export function GroupHead({ list, group, collapsed, naming, onNaming, drop, pane
       <DropNote drop={drop} />
       <button
         type="button"
-        className="icon-btn h-6 w-6 flex-none text-accent hover:text-accent opacity-0 group-focus-within/head:opacity-100 group-hover/head:opacity-100 [@media(hover:none)]:opacity-100 max-md:h-10 max-md:w-10 max-md:opacity-100"
+        className="icon-btn h-6 w-6 flex-none text-accent hover:text-accent opacity-0 group-focus-within/head:opacity-100 group-hover/head:opacity-100 [@media(hover:none)]:opacity-100 phone:h-10 phone:w-10 phone:opacity-100"
         title={`${group.name}에 종목 넣기`}
         aria-label={`${group.name}에 종목 넣기`}
         aria-haspopup="dialog"
@@ -106,7 +106,7 @@ function GroupMenu({ list, group, onRename }: { list: Watchlist; group: WatchGro
       <button
         ref={button}
         type="button"
-        className="icon-btn h-6 w-6 max-md:h-10 max-md:w-10"
+        className="icon-btn h-6 w-6 phone:h-10 phone:w-10"
         title="그룹 메뉴"
         aria-label={`${group.name} 그룹 메뉴`}
         aria-haspopup="menu"
@@ -150,12 +150,12 @@ function GroupNameInput({ list, group, onDone }: { list: Watchlist; group: Watch
           e.stopPropagation();
           onDone();
         }}
-        className="h-6 min-w-0 flex-1 rounded-s border border-line bg-surface px-2 text-s outline-none focus:border-accent aria-invalid:border-danger max-md:h-9"
+        className="h-6 min-w-0 flex-1 rounded-s border border-line bg-surface px-2 text-s outline-none focus:border-accent aria-invalid:border-danger phone:h-9"
       />
-      <button type="submit" className="tb-btn h-6 text-s max-md:h-9" disabled={problem !== null}>
+      <button type="submit" className="tb-btn h-6 text-s phone:h-9" disabled={problem !== null}>
         바꾸기
       </button>
-      <button type="button" className="icon-btn h-6 w-6 max-md:h-9 max-md:w-9" aria-label="취소" onClick={onDone}>
+      <button type="button" className="icon-btn h-6 w-6 phone:h-9 phone:w-9" aria-label="취소" onClick={onDone}>
         <CloseIcon />
       </button>
       {problem && (

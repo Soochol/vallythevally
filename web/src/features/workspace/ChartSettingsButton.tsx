@@ -8,7 +8,7 @@ export function ChartSettingsButton({ cellId, variant = "dock" }: { cellId: Wind
   const open = useSelectionStore((s) => s.chartRightPanels[cellId] !== undefined);
   const settings = useCell(cellId).chartSettings;
   const modified = isChartSettingsModified(settings);
-  const className = variant === "dock" ? "dock-chart-settings max-md:hidden" : "window-action window-chart-settings max-md:hidden";
+  const className = variant === "dock" ? "dock-chart-settings phone:hidden" : "window-action window-chart-settings phone:hidden";
 
   return (
     <button

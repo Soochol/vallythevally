@@ -71,7 +71,7 @@ export function DrawingToolbar() {
   }, [shown]);
   if (!shown) return null;
   const helpDialog = help && <DrawingHelp anchor={helpAnchor} close={() => setHelp(false)} />;
-  if (hidden) return <nav data-chart-control aria-label="드로잉 도구" className="drawing-toolbar drawing-toolbar-hidden max-md:hidden">
+  if (hidden) return <nav data-chart-control aria-label="드로잉 도구" className="drawing-toolbar drawing-toolbar-hidden phone:hidden">
     <button ref={helpAnchor} type="button" className="draw-rail-handle" aria-label="드로잉 도구 막대 보이기" title="드로잉 도구 막대 보이기" onClick={() => { setToolbarHidden(false); surfaceFor(cellId)?.focus(); }}><span aria-hidden="true">»</span></button>
     {helpDialog}
   </nav>;
@@ -98,7 +98,7 @@ function DrawingRail({ help, setHelp, helpAnchor, helpDialog }: RailHelp) {
   const action = (f: () => void) => { f(); surfaceFor(cellId)?.focus(); };
   const pinnedButton = (tool: Tool, press?: GroupPress) => <button key={tool.tool} className="draw-tool" data-active-tool aria-label={`${tool.label} 고정 도구`} title={toolTitle(tool, keys, "고정")} aria-pressed={active === tool.tool} onClick={() => setTool(tool)} onDoubleClick={() => action(() => useDrawingSession.getState().setTool(cellId, tool.tool, true))} {...press}><Icon path={tool.icon} /></button>;
   const folded = pinnedTools.slice(shownPins);
-  return <nav data-chart-control aria-label="드로잉 도구" className="drawing-toolbar ui-island max-md:hidden">
+  return <nav data-chart-control aria-label="드로잉 도구" className="drawing-toolbar ui-island phone:hidden">
     <button className="draw-tool" data-active-tool aria-label="선택 도구" title={keyTitle("선택", keys, "select")} aria-pressed={active === null && mode === null} onClick={() => action(() => useDrawingSession.getState().setTool(cellId, null))}><Icon path={DRAWING_ICONS.pointer} /></button>
     <div className="draw-separator" />
     {[...toolsByGroup()].map(([group, tools]) => {

@@ -5,7 +5,7 @@
 .sys-dialog .sys-picker > div > span:last-child { display: flex; width: 100%; flex: 1; }
 .sys-keychip { gap: var(--size-4); padding: 0 var(--size-4) 0 var(--size-8); color: var(--text); }
 .sys-keychip-add { padding-right: var(--size-8); color: var(--text-2); }
-@media (width < 48rem) {
+@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
   .sys-dialog :is(.btn, .btn-ghost, .btn-primary, .btn-danger):not(.btn-sm) { min-height: var(--ctl-l); }
 }
 .system-btn .conn-flag { display: grid; flex: none; place-items: center; }

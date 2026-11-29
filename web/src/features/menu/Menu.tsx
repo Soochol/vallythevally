@@ -112,7 +112,7 @@ function MenuFilterInput({ filter }: { filter: MenuFilter }) {
   useEffect(() => input.current?.focus(), []);
   return <input ref={input} type="text" aria-label={filter.label} placeholder={filter.placeholder} value={filter.value} autoComplete="off" spellCheck={false}
     onChange={(e) => filter.onChange(e.target.value)}
-    className="mb-1 h-8 flex-none rounded-m border border-line bg-transparent px-2 text-s text-text outline-none placeholder:text-text-3 focus:border-accent max-md:h-10" />;
+    className="mb-1 h-8 flex-none rounded-m border border-line bg-transparent px-2 text-s text-text outline-none placeholder:text-text-3 focus:border-accent phone:h-10" />;
 }
 
 function MenuGroup({ item, onClose, register }: { item: Extract<MenuItem, { kind: "group" }>; onClose: Props["onClose"]; register(el: HTMLButtonElement | null): void }) {
@@ -147,7 +147,7 @@ function MenuButton({ item, onClose, register }: { item: Focusable; onClose: Pro
       data-option-value={checkable ? item.value : undefined}
       title={item.disabled && item.hint ? item.hint : undefined}
       disabled={item.disabled}
-      className={`group flex min-h-8 shrink-0 items-center gap-2 rounded-m px-2 text-left hover:bg-[var(--hover)] focus-visible:bg-[var(--hover)] disabled:hover:bg-transparent aria-checked:text-accent max-md:min-h-[40px] ${item.kind === "action" && item.danger ? "text-danger" : ""}`}
+      className={`group flex min-h-8 shrink-0 items-center gap-2 rounded-m px-2 text-left hover:bg-[var(--hover)] focus-visible:bg-[var(--hover)] disabled:hover:bg-transparent aria-checked:text-accent phone:min-h-[40px] ${item.kind === "action" && item.danger ? "text-danger" : ""}`}
       onClick={() => {
         item.onSelect();
         if (item.kind !== "check") onClose(true);

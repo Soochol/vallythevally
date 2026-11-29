@@ -213,7 +213,7 @@ export function ResultTable({ screen, asOf, rows, selected, keyboardFocus = null
       const rowShadow = rowIndex > 0 ? "shadow-[inset_0_1px_0_var(--line-subtle)]" : "";
       return <tr key={row.symbol} data-code={row.symbol} data-active={active || undefined} aria-selected={active} onClick={() => onSelect(row.symbol)}
         onContextMenu={desktop ? (e) => { e.preventDefault(); openMenu(row.symbol, e.clientX, e.clientY, false); } : undefined}
-        className={`${LIST_ROW_HEIGHT} cursor-pointer max-md:h-12 ${listRowFill(active)} ${rowShadow} has-[[data-result-row]:focus-visible]:shadow-[inset_0_0_0_2px_var(--accent)]`}>
+        className={`${LIST_ROW_HEIGHT} cursor-pointer phone:h-12 ${listRowFill(active)} ${rowShadow} has-[[data-result-row]:focus-visible]:shadow-[inset_0_0_0_2px_var(--accent)]`}>
         <td className="pl-3">
           <button type="button" data-chart-control data-result-row aria-current={active || undefined} className="block w-full min-w-0 text-left outline-none"
             onMouseDown={(e) => {

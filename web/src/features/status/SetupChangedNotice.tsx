@@ -49,7 +49,7 @@ export function SetupChangedNotice() {
   };
 
   return (
-    <div role="status" data-tone="info" className={`ui-toast fixed bottom-10 right-3 z-[var(--z-notice)] max-md:left-[calc(var(--size-12)+var(--safe-left))] max-md:right-[calc(var(--size-12)+var(--safe-right))] ${hasPhoneSaveBand ? "max-md:bottom-[calc(var(--phone-tabs-h)+var(--safe-bottom)+var(--size-48)+var(--size-8))]" : "max-md:bottom-[calc(var(--phone-tabs-h)+var(--safe-bottom)+var(--size-8))]"}`}>
+    <div role="status" data-tone="info" className={`ui-toast fixed bottom-10 right-3 z-[var(--z-notice)] phone:left-[calc(var(--size-12)+var(--safe-left))] phone:right-[calc(var(--size-12)+var(--safe-right))] phone-land:left-[calc(var(--phone-tabs-h)+var(--safe-left)+var(--size-12))] ${hasPhoneSaveBand ? "phone:bottom-[calc(var(--phone-tabs-h)+var(--safe-bottom)+var(--size-48)+var(--size-8))] phone-land:bottom-[calc(var(--safe-bottom)+var(--size-48)+var(--size-8))]" : "phone:bottom-[calc(var(--phone-tabs-h)+var(--safe-bottom)+var(--size-8))] phone-land:bottom-[calc(var(--safe-bottom)+var(--size-8))]"}`}>
       <span className="ui-toast-icon"><InfoIcon /></span>
       <span className="ui-toast-text">{setupChangedText(kinds)}</span>
       <button type="button" className="btn-primary btn-sm" disabled={busy} onClick={() => void refresh()}>새로 고침</button>

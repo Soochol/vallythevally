@@ -21,7 +21,7 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
   const lines = jumpBadgeTooltipLines(state);
   const label = jumpBadgeLabel(state);
   const hasUnadjusted = state.unadjustedDays.length > 0;
-  const className = variant === "phone" ? "ui-chip chart-jump-chip chart-jump-chip-phone" : "ui-chip chart-jump-chip max-md:hidden";
+  const className = variant === "phone" ? "ui-chip chart-jump-chip chart-jump-chip-phone" : "ui-chip chart-jump-chip phone:hidden";
 
   const exit = () => {
     setOpen(false);

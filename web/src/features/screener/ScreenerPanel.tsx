@@ -143,7 +143,7 @@ export function PhoneScreener() {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   if (!shown || desktop) return null;
   return (
-    <div className="fixed inset-x-0 bottom-[calc(var(--phone-tabs-h)+var(--safe-bottom))] top-[var(--safe-top)] z-30 flex flex-col bg-bg pl-[var(--safe-left)] pr-[var(--safe-right)]">
+    <div className="fixed inset-x-0 bottom-[calc(var(--phone-tabs-h)+var(--safe-bottom))] top-[var(--safe-top)] z-30 flex flex-col bg-bg pl-[var(--safe-left)] pr-[var(--safe-right)] phone-land:bottom-0 phone-land:left-[calc(var(--phone-tabs-h)+var(--safe-left))] phone-land:pb-[var(--safe-bottom)] phone-land:pl-0">
       <ScreenerPanel id={null} />
     </div>
   );
@@ -336,7 +336,7 @@ function ScreenHeader({ windowId, screenEditing, chosen, entries, block, status,
           onClick={onRun}
         >
           {running ? <SpinnerIcon /> : <PlayIcon />}
-          {running ? "실행 중" : "실행"}<kbd className="ml-1 text-xs max-md:hidden">Ctrl+↵</kbd>
+          {running ? "실행 중" : "실행"}<kbd className="ml-1 text-xs phone:hidden">Ctrl+↵</kbd>
         </button>
         <span className="min-w-0 text-xs leading-[1.4] text-text-2">{runHint(block, status)}</span>
       </div>

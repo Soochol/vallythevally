@@ -30,7 +30,7 @@ function PhonePageMenuButton() {
     onSelect: () => navigate(path),
   }));
   return (
-    <div ref={root} className="flex-none">
+    <div ref={root} className="flex-none phone-land:hidden">
       <button type="button" className="icon-btn h-9 w-9" aria-label="페이지 이동" title="페이지 이동" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
         <WorkspaceIcon size={19} />
       </button>
@@ -53,25 +53,26 @@ export function PhoneHeader({ cell, info, status }: { cell: ChartWindowState; in
   const dir = DIR_CLASS[direction(chg)];
 
   return (
-    <header className="hidden px-3 pb-1 pt-2 [grid-area:mhead] max-md:block">
-      <div className="min-w-0">
-        <div className="flex items-center gap-2">
+    <header className="hidden px-3 pb-1 pt-2 [grid-area:mhead] phone:block phone-land:flex phone-land:h-[var(--phone-head-h)] phone-land:items-center phone-land:border-b phone-land:border-line phone-land:px-2 phone-land:py-0">
+      <div className="min-w-0 phone-land:flex phone-land:items-center phone-land:gap-2">
+        <div className="flex items-center gap-2 phone-land:min-w-0">
           <PhonePageMenuButton />
-          <button type="button" className="min-w-0 flex-1 truncate text-left" aria-haspopup="dialog" onClick={() => openSearch()}>
-            <b className="text-l font-[600]">{info?.name ?? cell.symbol}</b>
-            <small className="ml-1 text-s text-text-3">{symbolSub(cell.symbol, info)}</small>
+          <button type="button" className="min-w-0 flex-1 truncate text-left phone-land:flex phone-land:min-h-11 phone-land:max-w-[160px] phone-land:flex-none phone-land:items-center" aria-haspopup="dialog" onClick={() => openSearch()}>
+            <b className="text-l font-[600] phone-land:truncate">{info?.name ?? cell.symbol}</b>
+            <small className="ml-1 text-s text-text-3 phone-land:hidden">{symbolSub(cell.symbol, info)}</small>
           </button>
-          <PhoneSystemButton />
-          <button type="button" className="icon-btn h-9 w-9 flex-none" title="차트 이미지 내려받기" aria-label="차트 이미지 내려받기" onClick={() => saveSnapshot(cell.id, "download")}><CameraIcon size={20} /></button>
+          <div className="flex-none phone-land:hidden"><PhoneSystemButton /></div>
+          <button type="button" className="icon-btn h-9 w-9 flex-none phone-land:hidden" title="차트 이미지 내려받기" aria-label="차트 이미지 내려받기" onClick={() => saveSnapshot(cell.id, "download")}><CameraIcon size={20} /></button>
         </div>
-        <div className="flex h-[32px] items-center gap-2">
-          <div className="flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden">
+        <div className="flex h-[32px] items-center gap-2 phone-land:h-auto phone-land:flex-none">
+          <div className="flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden phone-land:flex-none">
           {ready ? (
             <>
               <strong className={`text-h font-[600] tracking-[-0.02em] ${dir}`}>{formatPrice(ready.latest.c, isIndex)}</strong>
               {ready.prev && (
-                <span className={`whitespace-pre ${dir}`}>
-                  {formatChange(chg, isIndex)} {formatPercent((chg / ready.prev.c) * 100)}
+                <span className={`whitespace-pre ${dir} phone-land:text-b`}>
+                  <span className="phone-land:hidden">{formatChange(chg, isIndex)} </span>
+                  {formatPercent((chg / ready.prev.c) * 100)}
                 </span>
               )}
             </>
@@ -79,10 +80,12 @@ export function PhoneHeader({ cell, info, status }: { cell: ChartWindowState; in
             <strong className="text-h font-[600] text-text-3">—</strong>
           )}
           </div>
-          <ChartJumpChip cellId={cell.id} variant="phone" />
-          <VenuePicker variant="phone" />
+          <div className="flex flex-none items-center gap-2 phone-land:hidden">
+            <ChartJumpChip cellId={cell.id} variant="phone" />
+            <VenuePicker variant="phone" />
+          </div>
         </div>
-        <div className="mt-0.5 flex items-center justify-between gap-2 text-xs text-text-2">
+        <div className="mt-0.5 flex items-center justify-between gap-2 text-xs text-text-2 phone-land:hidden">
           {!publicMode && <ConnectionIndicator view={connection} />}
           <Attribution text="Lightweight Charts™" className="text-text-3 underline underline-offset-2" />
         </div>

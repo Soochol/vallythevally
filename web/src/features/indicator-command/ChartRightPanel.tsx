@@ -72,7 +72,7 @@ export function ChartRightPanel({ cellId, overlay }: { cellId: WindowId; overlay
       data-overlay={overlay ? "true" : undefined}
       data-chart-control=""
       data-chart-escape-owner=""
-      className="crp-panel max-md:hidden"
+      className="crp-panel phone:hidden"
       onKeyDown={onPanelKeyDown}
     >
       <header className="crp-head">
