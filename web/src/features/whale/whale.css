@@ -12,7 +12,7 @@
   container: wh-head / inline-size;
   box-sizing: border-box;
   flex: none;
-  height: var(--size-32);
+  height: var(--win-head-h);
   border-bottom: var(--size-1) solid var(--line);
 }
 
@@ -163,7 +163,9 @@
 }
 
 .wh-table th {
-  padding: var(--size-5) var(--size-6);
+  box-sizing: border-box;
+  height: var(--win-colhead-h);
+  padding: 0 var(--size-6);
   font-weight: 500;
   color: var(--text-3);
   text-align: left;

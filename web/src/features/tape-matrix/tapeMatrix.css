@@ -7,7 +7,7 @@
 }
 .tm-head {
   box-sizing: border-box;
-  height: var(--size-32);
+  height: var(--win-head-h);
   flex: none;
   display: flex;
   align-items: center;

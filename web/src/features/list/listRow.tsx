@@ -32,7 +32,7 @@ interface ListHeadProps {
 
 export function ListHead({ template, className = "", title, indent, children }: ListHeadProps) {
   return (
-    <div className={`grid h-7 flex-none items-center border-b border-line bg-bg px-3 ${LIST_HEAD} ${className}`} style={{ ...template, columnGap: LIST_COLUMN_GAP, paddingLeft: indent }} aria-hidden="true" title={title}>
+    <div className={`grid h-[var(--win-colhead-h)] flex-none items-center border-b border-line bg-bg px-3 ${LIST_HEAD} ${className}`} style={{ ...template, columnGap: LIST_COLUMN_GAP, paddingLeft: indent }} aria-hidden="true" title={title}>
       {children}
     </div>
   );

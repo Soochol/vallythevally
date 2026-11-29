@@ -3,7 +3,7 @@
   50% { opacity:0.35; }
 }
 .pm { container:pm / inline-size; --pm-side-w:calc(var(--size-120) + var(--size-8)); display:flex; flex:1; flex-direction:column; min-height:0; min-width:0; overflow:hidden; background:var(--strip-bg, var(--surface)); color:var(--text); font-family:var(--font-sans); font-variant-numeric:tabular-nums; }
-.pm-head { box-sizing:border-box; display:flex; flex:none; align-items:center; justify-content:space-between; gap:var(--size-6); height:var(--size-32); padding:0 var(--s3); border-bottom:var(--size-1) solid var(--line); font-size:var(--fs-xs); }
+.pm-head { box-sizing:border-box; display:flex; flex:none; align-items:center; justify-content:space-between; gap:var(--size-6); height:var(--win-head-h); padding:0 var(--s3); border-bottom:var(--size-1) solid var(--line); font-size:var(--fs-xs); }
 .pm-head-left { display:flex; align-items:center; gap:var(--size-6); min-width:0; overflow:hidden; white-space:nowrap; }
 .pm-sym-name { color:var(--text); font-size:var(--fs-b); font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .pm-head-div { flex:none; width:var(--size-1); height:var(--size-12); background:var(--line); }
@@ -33,7 +33,7 @@
 
 .pm-workspace { display:grid; flex:1; grid-template-columns:var(--pm-side-w) minmax(0, 1fr); min-height:0; min-width:0; overflow:hidden; }
 .pm-side { display:flex; flex-direction:column; min-height:0; min-width:0; border-right:var(--size-1) solid var(--line); background:var(--strip-bg, var(--surface)); overflow:hidden; font-variant-numeric:tabular-nums; }
-.pm-side-head { box-sizing:border-box; display:flex; flex:none; align-items:center; justify-content:space-between; height:var(--size-24); padding:0 var(--size-8); border-bottom:var(--size-1) solid var(--line); color:var(--text-3); font-size:var(--fs-xs); font-weight:500; }
+.pm-side-head { box-sizing:border-box; display:flex; flex:none; align-items:center; justify-content:space-between; height:var(--win-colhead-h); padding:0 var(--size-8); border-bottom:var(--size-1) solid var(--line); color:var(--text-3); font-size:var(--fs-xs); font-weight:500; }
 .pm-side-list { display:flex; flex:1; flex-direction:column; gap:var(--size-1); min-height:0; overflow-y:auto; overflow-x:hidden; padding:var(--size-4); }
 .pm-week-rule { flex:none; height:var(--size-1); margin:var(--size-3) var(--size-4); background:var(--line); }
 .pm-day-row { box-sizing:border-box; display:flex; flex:none; align-items:center; justify-content:space-between; gap:var(--size-4); width:100%; height:var(--row-h-sm); padding:0 var(--size-6); border:0; border-radius:var(--r-s); background:transparent; color:var(--text); font-size:var(--fs-xs); text-align:left; white-space:nowrap; cursor:pointer; transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
