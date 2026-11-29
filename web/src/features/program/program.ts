@@ -15,6 +15,9 @@ export const millionWonFromWon = (won: number): number => won / WON_PER_MILLION_
 
 export type ProgramSource = "history" | "live";
 
+export const millionWonOf = (source: ProgramSource, value: number): number =>
+  source === "history" ? millionWonFromWon(value) : value;
+
 export interface ProgramRow {
   readonly key: string;
   readonly source: ProgramSource;
@@ -37,7 +40,7 @@ export function liveRow(row: FeedProgramRow, sequence: number): ProgramRow {
     price: row.price,
     netQty: row.netQty,
     netQtyChange: row.netQtyChange,
-    netAmountMillionWon: row.netAmount,
+    netAmountMillionWon: millionWonOf("live", row.netAmount),
     buyQty: row.buyQty,
     sellQty: row.sellQty,
   };
@@ -55,7 +58,7 @@ export function historyRows(points: readonly ProgramTradePoint[], truncated = fa
       price: point.price,
       netQty: point.netQuantity,
       netQtyChange,
-      netAmountMillionWon: millionWonFromWon(point.netAmount),
+      netAmountMillionWon: millionWonOf("history", point.netAmount),
       buyQty: point.buyQuantity,
       sellQty: point.sellQuantity,
     };
