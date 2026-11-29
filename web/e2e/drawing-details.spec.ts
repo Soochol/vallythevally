@@ -1,3 +1,4 @@
+import { selectOption } from "./select-option";
 import type { Locator, Page } from "@playwright/test";
 import { cell, expect, pollSaved, test } from "./harness";
 import { chartPoint, drawingDock, drawings, mirror, open } from "./drawing-probe";
@@ -235,4 +236,80 @@ test("단축키 도움말은 480px 폭 안에서 도구 표와 묶음 넷으로 
   for (const title of ["그리기", "고르기", "옮기기·복제", "지우기"]) await expect(help.getByRole("region", { name: title, exact: true })).toBeVisible();
   const [drawing, selecting] = await Promise.all([box(help.getByRole("region", { name: "그리기", exact: true })), box(help.getByRole("region", { name: "고르기", exact: true }))]);
   expect(selecting.x).toBeGreaterThan(drawing.x + drawing.width - 1);
+});
+
+test("세부 설정은 취소·확인 없이 즉시 저장하고 닫기·바깥 클릭은 1회 Undo로 묶으며 Esc만 세션 전체를 되돌린다", async ({ page, scenario }) => {
+  await open(page);
+  await placeWith(page, "T", [[0.25, 0.7], [0.55, 0.35]], true);
+  await pollSaved(async () => (await drawings(scenario)).length).toBe(1);
+  const initial = (await drawings(scenario))[0]!;
+
+  await page.getByRole("button", { name: "드로잉 세부 설정", exact: true }).click();
+  const dialog = detailsDialog(page, "추세선");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "취소", exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "확인", exact: true })).toHaveCount(0);
+  await expect(dialog).toContainText("변경 즉시 저장 · Esc 되돌리기");
+
+  await selectOption(dialog.getByLabel("선 굵기"), "4");
+  await pollSaved(async () => (await drawings(scenario))[0]?.style).toMatchObject({ line: { width: 4 } });
+
+  await dialog.getByRole("tab", { name: "좌표", exact: true }).click();
+  const startPrice = dialog.getByLabel("시작 가격", { exact: true });
+  await startPrice.fill("");
+  expect((await drawings(scenario))[0]!.points[0]!.price).toBe(initial.points[0]!.price);
+  const nextPrice = initial.points[0]!.price + 25;
+  await startPrice.fill(String(nextPrice));
+  await pollSaved(async () => (await drawings(scenario))[0]?.points[0]?.price).toBe(nextPrice);
+
+  await dialog.getByRole("tab", { name: "보이기", exact: true }).click();
+  await dialog.getByRole("checkbox", { name: "모든 봉 주기", exact: true }).check();
+  await pollSaved(async () => (await drawings(scenario))[0]?.periods).toBeNull();
+
+  await page.mouse.click(10, 10);
+  await expect(dialog).toBeHidden();
+
+  await page.getByRole("button", { name: "드로잉 세부 설정", exact: true }).click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "세부 설정 닫기", exact: true }).click();
+  await expect(dialog).toBeHidden();
+
+  await cell(page).focus();
+  await page.keyboard.press("Control+z");
+  await pollSaved(async () => (await drawings(scenario))[0]).toMatchObject({
+    style: initial.style,
+    points: initial.points,
+    periods: initial.periods,
+  });
+
+  await page.keyboard.press("Control+y");
+  await pollSaved(async () => (await drawings(scenario))[0]).toMatchObject({
+    style: { line: { width: 4 } },
+    periods: null,
+  });
+  expect((await drawings(scenario))[0]!.points[0]!.price).toBe(nextPrice);
+  const settled = (await drawings(scenario))[0]!;
+
+  await page.getByRole("button", { name: "드로잉 세부 설정", exact: true }).click();
+  await expect(dialog).toBeVisible();
+  await selectOption(dialog.getByLabel("선 굵기"), "5");
+  await pollSaved(async () => (await drawings(scenario))[0]?.style).toMatchObject({ line: { width: 5 } });
+  await dialog.getByRole("tab", { name: "글자", exact: true }).click();
+  await dialog.getByRole("textbox", { name: "글자", exact: true }).fill("되돌릴 메모");
+  await pollSaved(async () => (await drawings(scenario))[0]?.text).toBe("되돌릴 메모");
+
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await pollSaved(async () => (await drawings(scenario))[0]).toMatchObject({
+    style: settled.style,
+    text: null,
+  });
+
+  await cell(page).focus();
+  await page.keyboard.press("Control+z");
+  await pollSaved(async () => (await drawings(scenario))[0]).toMatchObject({
+    style: initial.style,
+    points: initial.points,
+    periods: initial.periods,
+  });
 });

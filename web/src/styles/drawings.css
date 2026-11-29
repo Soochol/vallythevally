@@ -138,7 +138,7 @@
 .draw-details-body { min-height:0; flex:1 1 auto; overflow-y:auto; padding:var(--size-10) var(--size-14); }
 .draw-panel[hidden] { display:none; }
 .draw-settings-foot { display:flex; align-items:center; gap:var(--size-8); padding:var(--size-8) var(--size-14); flex-shrink:0; border-top:var(--size-1) solid var(--line); background:var(--surface); }
-.draw-settings-foot>span { flex:1; }
+.draw-settings-hint { margin-left:auto; text-align:right; font-size:var(--fs-xs); color:var(--text-3); }
 .draw-tpl-trigger { display:inline-flex; align-items:center; gap:var(--size-6); }
 .draw-tpl-actions { display:flex; flex-direction:column; gap:var(--size-2); padding-bottom:var(--size-6); border-bottom:var(--size-1) solid var(--line); }
 .draw-field { display:grid; grid-template-columns:var(--size-96) minmax(0,1fr); align-items:start; gap:var(--size-10); padding:var(--size-6) 0; }

@@ -1,8 +1,9 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
-import { DrawingDetails } from "./DrawingDetails";
+import { DrawingDetails, DrawingTextEditor } from "./DrawingDetails";
 import { DrawingToolbar } from "./DrawingToolbar";
+import { createDrawingEditor } from "./liveEditor";
 import { toolOf, toolsByGroup } from "../../chart/drawings/tools";
 import { hlineDefaults } from "../../chart/drawings/tools/hline";
 import type { Tool } from "../../chart/drawings/toolSpec";
@@ -29,17 +30,25 @@ test("드로잉 막대는 도구가 둘 이상인 그룹에 펼침 버튼을 두
   expect(html).toContain("드로잉 지우기 메뉴");
 });
 
-test("세부 설정 중앙 모달은 기존 글자·좌표·주기와 전체 스타일·템플릿·중앙 복귀를 제공한다", () => {
-  const html = renderToStaticMarkup(createElement(DrawingDetails, { cellId: windowId("cell-0"), editor: { kind: "settings", original: drawing, draft: drawing }, anchor: { current: null } }));
+test("세부 설정 중앙 모달은 기존 글자·좌표·주기와 전체 스타일·템플릿·중앙 복귀를 제공하고 취소·확인 버튼을 두지 않는다", () => {
+  const html = renderToStaticMarkup(createElement(DrawingDetails, { cellId: windowId("cell-0"), editor: createDrawingEditor("settings", drawing), anchor: { current: null } }));
   expect(html).toContain("data-chart-control");
   expect(html).not.toContain('aria-modal="true"');
-  for (const label of ["수평선 세부 설정", "선 색 선택", "선 굵기", "선 모양", "가격 라벨", "글자 모양", "가로 정렬", "세로 정렬", "모든 봉 주기", "템플릿", "중앙으로 이동", "분봉만"]) expect(html).toContain(label);
+  for (const label of ["수평선 세부 설정", "선 색 선택", "선 굵기", "선 모양", "가격 라벨", "글자 모양", "가로 정렬", "세로 정렬", "모든 봉 주기", "템플릿", "중앙으로 이동", "분봉만", "변경 즉시 저장 · Esc 되돌리기"]) expect(html).toContain(label);
+  expect(html).not.toContain(">취소<");
+  expect(html).not.toContain(">확인<");
   expect(html).not.toContain('type="datetime-local"');
+
+  const inline = renderToStaticMarkup(createElement(DrawingTextEditor, { cellId: windowId("cell-0"), editor: createDrawingEditor("text", drawing) }));
+  expect(inline).toContain("Enter 닫기 · Shift+Enter 줄바꿈 · Esc 되돌리기");
+  expect(inline).toContain(">세부 설정<");
+  expect(inline).not.toContain(">취소<");
+  expect(inline).not.toContain(">확인<");
 });
 
 test("세부 설정 보이기 탭은 단일 봉 주기 드로잉에서 해당 주기만 체크한다", () => {
   const fiveMinute: DrawingBody = { ...drawing, periods: ["5m"] };
-  const html = renderToStaticMarkup(createElement(DrawingDetails, { cellId: windowId("cell-0"), editor: { kind: "settings", original: fiveMinute, draft: fiveMinute }, anchor: { current: null } }));
+  const html = renderToStaticMarkup(createElement(DrawingDetails, { cellId: windowId("cell-0"), editor: createDrawingEditor("settings", fiveMinute), anchor: { current: null } }));
   expect(html).toContain('data-checked="true"><input type="checkbox" checked=""/>5분');
   expect(html).not.toContain('data-checked="true"><input type="checkbox" checked=""/>1분');
   expect(html).not.toContain('data-checked="true"><input type="checkbox" checked=""/>일');
@@ -48,18 +57,18 @@ test("세부 설정 보이기 탭은 단일 봉 주기 드로잉에서 해당 �
 test("좌표 입력 이름은 도구가 정한 점 이름을 쓴다", () => {
   const xabcd = toolOf("xabcd")!;
   const pattern: DrawingBody = { ...drawing, id: "pattern", tool: "xabcd", style: JSON.parse(JSON.stringify(xabcd.defaultStyle()).replace(/"\$[a-z-]+"/g, '"#123456"')), points: [1, 2, 3, 4, 5].map((t) => ({ t, price: 100 + t })) };
-  const html = renderToStaticMarkup(createElement(DrawingDetails, { cellId: windowId("cell-0"), editor: { kind: "settings", original: pattern, draft: pattern }, anchor: { current: null } }));
+  const html = renderToStaticMarkup(createElement(DrawingDetails, { cellId: windowId("cell-0"), editor: createDrawingEditor("settings", pattern), anchor: { current: null } }));
   expect(html).toContain('aria-label="점 A 가격"');
   expect(html).toContain('aria-label="점 X 시각"');
   expect(html).not.toContain('aria-label="점 2 가격"');
-  const line = renderToStaticMarkup(createElement(DrawingDetails, { cellId: windowId("cell-0"), editor: { kind: "settings", original: drawing, draft: drawing }, anchor: { current: null } }));
+  const line = renderToStaticMarkup(createElement(DrawingDetails, { cellId: windowId("cell-0"), editor: createDrawingEditor("settings", drawing), anchor: { current: null } }));
   expect(line).toContain('aria-label="가격"');
 });
 
 test("세부 설정은 탭으로 묶고 참·거짓은 스위치이며 피보나치 수준은 한 줄 다섯 칸이다", () => {
   const fib = toolOf("fib")!;
   const body: DrawingBody = { ...drawing, id: "fib", tool: "fib", style: JSON.parse(JSON.stringify(fib.defaultStyle()).replace(/"\$[a-z-]+"/g, '"#123456"')), points: [{ t: 1, price: 100 }, { t: 2, price: 200 }] };
-  const html = renderToStaticMarkup(createElement(DrawingDetails, { cellId: windowId("cell-0"), editor: { kind: "settings", original: body, draft: body }, anchor: { current: null } }));
+  const html = renderToStaticMarkup(createElement(DrawingDetails, { cellId: windowId("cell-0"), editor: createDrawingEditor("settings", body), anchor: { current: null } }));
   for (const tab of ["스타일", "좌표", "보이기"]) expect(html).toMatch(new RegExp(`role="tab"[^>]*>${tab}<`));
   expect(html).not.toMatch(/role="tab"[^>]*>글자</);
   expect(html).not.toContain("<details");

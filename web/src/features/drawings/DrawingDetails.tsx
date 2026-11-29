@@ -7,40 +7,17 @@ import type { Period } from "../../api/generated/Period";
 import { drawingColor } from "../../chart/drawings/DrawingLayer";
 import { surfaceFor } from "../../chart/drawings/DrawingSurface";
 import { defaultObjectStyle, reusableStyle } from "../../chart/drawings/objects";
-import { sameContent } from "../../chart/drawings/history";
 import { toolOf } from "../../chart/drawings/tools";
-import type { DrawingBody } from "../../chart/drawings/types";
 import { CALENDAR_PERIODS, MINUTE_PERIODS, PERIODS, PERIOD_LABEL } from "../../lib/symbol";
 import { formatPercent, MINUS } from "../../lib/format";
-import { useDrawingSession, type DrawingEditor } from "../../stores/drawingSession";
+import type { DrawingEditor } from "../../stores/drawingSession";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
+import { applyEditorPatch, applyEditorPoint, keepDrawingEditor, revertDrawingEditor, switchEditorKind } from "./liveEditor";
 import { INPUT, StyleFields } from "./StyleFields";
 import { applyTemplateStyle, buildTemplateFromDrawing, BUILTIN_TEMPLATES, isSemanticToken, matchesTemplate, upsertTemplate } from "./templates";
 import { calendarTime, parseCalendarTime, parseSeconds } from "./timeInput";
 import type { WindowId } from "../../layout/kinds";
-
-const close = (cellId: WindowId) => { useDrawingSession.getState().patchCell(cellId, { editor: null }); surfaceFor(cellId)?.focus(); };
-function confirm(cellId: WindowId, editor: DrawingEditor) {
-  const surface = surfaceFor(cellId); if (!surface) return;
-  const current = surface.sync.drawings(editor.original.symbol).find((d) => d.id === editor.original.id) ?? null;
-  if (!sameContent(current, editor.original)) { useSelectionStore.getState().showToast("다른 곳에서 바뀐 드로잉이라 수정하지 않았습니다"); close(cellId); return; }
-  surface.sync.commit(cellId, [{ kind: "update", before: editor.original, after: editor.draft }]);
-  const ui = useUiStore.getState(); ui.setDrawingPrefs({ lastStyle: { ...ui.prefs.drawing.lastStyle, [editor.draft.tool]: reusableStyle(editor.draft.style) } });
-  close(cellId);
-}
-const draft = (cellId: WindowId, patch: Partial<DrawingBody>) => useDrawingSession.getState().updateEditor(cellId, (editor) => ({ ...editor, draft: { ...editor.draft, ...patch } }));
-const meaningful = (text: string | null) => text?.trim() ? text : null;
-function settlePoint(cellId: WindowId, index: number) {
-  const ctx = surfaceFor(cellId)?.toolContext();
-  useDrawingSession.getState().updateEditor(cellId, (editor) => {
-    const typed = editor.draft.points[index]; const before = editor.original.points[index];
-    const setPoint = toolOf(editor.draft.tool)?.setPoint;
-    if (!typed || !before || !setPoint || !ctx) return editor;
-    const points = editor.draft.points.map((p, i) => i === index ? before : p);
-    return { ...editor, draft: { ...editor.draft, points: setPoint(points, index, typed, ctx) } };
-  });
-}
 
 type DetailsTab = "style" | "text" | "coordinates" | "visibility";
 const SCREEN_EDGE = 8;
@@ -56,6 +33,70 @@ function clampPosition(x: number, y: number, width: number, height: number) {
   };
 }
 
+function CoordinatePriceInput({ label, value, onCommit }: { label: string; value: number; onCommit(price: number): void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input
+      aria-label={label}
+      className={`${INPUT} draw-mono`}
+      type="number"
+      step="any"
+      value={draft ?? value}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        if (Number.isFinite(e.target.valueAsNumber)) onCommit(e.target.valueAsNumber);
+      }}
+      onBlur={() => setDraft(null)}
+    />
+  );
+}
+
+function CoordinateCalendarInput({ label, value, onCommit }: { label: string; value: string; onCommit(t: number): void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input
+      aria-label={label}
+      className={INPUT}
+      type="datetime-local"
+      step={1}
+      value={draft ?? value}
+      onChange={(e) => {
+        const next = e.target.value;
+        setDraft(next);
+        const t = parseCalendarTime(next);
+        if (t !== null) onCommit(t);
+      }}
+      onBlur={() => setDraft(null)}
+    />
+  );
+}
+
+function CoordinateSecondsInput({ label, value, onCommit }: { label: string; value: number; onCommit(t: number): void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input
+      aria-label={label}
+      className={`${INPUT} draw-mono`}
+      type="text"
+      inputMode="numeric"
+      value={draft ?? String(value)}
+      onChange={(e) => {
+        const next = e.target.value;
+        if (next === "" || next === "-") {
+          setDraft(next);
+          return;
+        }
+        const t = parseSeconds(next);
+        if (t !== null) {
+          setDraft(next);
+          onCommit(t);
+        }
+      }}
+      onBlur={() => setDraft(null)}
+    />
+  );
+}
+
 function DetailsTemplateMenu({ cellId, editor }: { cellId: WindowId; editor: DrawingEditor }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
@@ -68,7 +109,7 @@ function DetailsTemplateMenu({ cellId, editor }: { cellId: WindowId; editor: Dra
   const willOverwrite = trimmed.length > 0 && saved.some((s) => s.name.trim() === trimmed);
 
   const resetDefault = () => {
-    draft(cellId, { style: defaultObjectStyle(editor.draft) });
+    applyEditorPatch(cellId, { style: defaultObjectStyle(editor.draft) });
     setOpen(false);
   };
 
@@ -111,7 +152,7 @@ function DetailsTemplateMenu({ cellId, editor }: { cellId: WindowId; editor: Dra
                   const matched = matchesTemplate(editor.draft, tpl);
                   return (
                     <div key={tpl.id} className="draw-tpl-row">
-                      <button type="button" className="draw-tpl-apply" data-active={matched || undefined} aria-pressed={matched} onClick={() => { draft(cellId, { style: applyTemplateStyle(editor.draft, tpl) }); setOpen(false); }}>
+                      <button type="button" className="draw-tpl-apply" data-active={matched || undefined} aria-pressed={matched} onClick={() => { applyEditorPatch(cellId, { style: applyTemplateStyle(editor.draft, tpl) }); setOpen(false); }}>
                         <span className="draw-tpl-sample" style={{ borderTopColor: drawingColor(tpl.color), borderTopWidth: tpl.width, borderTopStyle: tpl.dash }} />
                         <span className="draw-tpl-name">{tpl.name}</span>
                         {isSemanticToken(tpl.color) && <span className="draw-tpl-token">테마</span>}
@@ -211,8 +252,8 @@ export function DrawingDetails({ cellId, editor, anchor }: { cellId: WindowId; e
       fields={tool.settings[kind] ?? []}
       style={editor.draft.style}
       text={editor.draft.text}
-      change={(style) => draft(cellId, { style })}
-      setText={(text) => draft(cellId, { text: text || null })}
+      change={(style) => applyEditorPatch(cellId, { style })}
+      setText={(text) => applyEditorPatch(cellId, { text })}
     />
   );
 
@@ -227,8 +268,8 @@ export function DrawingDetails({ cellId, editor, anchor }: { cellId: WindowId; e
     <div role="tabpanel" id={panelDomId(ids, id)} aria-labelledby={tabDomId(ids, id)} hidden={tab !== id} className="draw-panel">{children}</div>
   );
 
-  const p0 = editor.draft.points[0];
-  const pLast = editor.draft.points.length >= 2 ? editor.draft.points[1] : undefined;
+  const p0 = editor.committed.points[0];
+  const pLast = editor.committed.points.length >= 2 ? editor.committed.points[1] : undefined;
   const priceDiff = p0 && pLast ? pLast.price - p0.price : null;
   const pricePct = p0 && priceDiff !== null && p0.price > 0 ? (priceDiff / p0.price) * 100 : null;
   const barsSpan = p0 && pLast && ctx ? ctx.barsBetween(p0.t, pLast.t) : null;
@@ -237,8 +278,8 @@ export function DrawingDetails({ cellId, editor, anchor }: { cellId: WindowId; e
   const togglePeriod = (p: Period, checked: boolean) => {
     const current = editor.draft.periods ?? [...PERIODS];
     const next = checked ? [...new Set([...current, p])] : current.filter((v) => v !== p);
-    if (next.length === PERIODS.length) draft(cellId, { periods: null });
-    else if (next.length > 0) draft(cellId, { periods: next });
+    if (next.length === PERIODS.length) applyEditorPatch(cellId, { periods: null });
+    else if (next.length > 0) applyEditorPatch(cellId, { periods: next });
   };
 
   return (
@@ -247,7 +288,7 @@ export function DrawingDetails({ cellId, editor, anchor }: { cellId: WindowId; e
       anchor={anchor}
       anchorRect={() => undefined}
       solid
-      onClose={() => close(cellId)}
+      onClose={(reason) => (reason === "escape" ? revertDrawingEditor(cellId) : keepDrawingEditor(cellId))}
       className="draw-details"
       data-dragging={dragging ? "true" : undefined}
       style={pos ? { left: pos.x, top: pos.y } : undefined}
@@ -270,7 +311,7 @@ export function DrawingDetails({ cellId, editor, anchor }: { cellId: WindowId; e
         </div>
         <div className="draw-dialog-actions">
           <button type="button" className="icon-btn" aria-label="중앙으로 이동" title="중앙으로 이동" onClick={centerModal}>⌖</button>
-          <button type="button" className="icon-btn" aria-label="세부 설정 닫기" onClick={() => close(cellId)}><CloseIcon /></button>
+          <button type="button" className="icon-btn" aria-label="세부 설정 닫기" onClick={() => keepDrawingEditor(cellId)}><CloseIcon /></button>
         </div>
       </div>
       <Tabs label="세부 설정 묶음" idPrefix={ids} items={tabs} value={tab} onChange={(id) => setTab(id as DetailsTab)} className="draw-tabs" />
@@ -288,25 +329,34 @@ export function DrawingDetails({ cellId, editor, anchor }: { cellId: WindowId; e
               {barsSpan !== null && <span className="draw-coord-bars">{barsSpan.count}봉</span>}
             </div>
           )}
-          {editor.draft.points.map((p, i) => {
+          {editor.committed.points.map((p, i) => {
             const role = tool.pointRoles?.[i];
             const value = role?.uses === "price" ? null : calendarTime(p.t);
             const name = role?.label ?? `점 ${i + 1}`;
-            const fieldName = (field: string) => name === field ? field : `${name} ${field}`;
-            const update = (patch: Partial<typeof p>) => draft(cellId, { points: editor.draft.points.map((point, j) => i === j ? { ...point, ...patch } : point) });
+            const fieldName = (field: string) => (name === field ? field : `${name} ${field}`);
             return (
-              <fieldset className="draw-coordinate" key={i}>
+              <fieldset className="draw-coordinate" key={`${editor.original.id}-${i}`}>
                 <legend>{name}</legend>
                 <div className="draw-coordinate-grid">
                   {role?.uses !== "time" && (
                     <label>
                       <span>가격</span>
-                      <input aria-label={fieldName("가격")} className={`${INPUT} draw-mono`} type="number" step="any" value={p.price} onBlur={() => settlePoint(cellId, i)} onChange={(e) => { if (Number.isFinite(e.target.valueAsNumber)) update({ price: e.target.valueAsNumber }); }} />
+                      <CoordinatePriceInput label={fieldName("가격")} value={p.price} onCommit={(price) => applyEditorPoint(cellId, i, { price })} />
                     </label>
                   )}
                   {role?.uses !== "price" && (value === null
-                    ? <label><span>시각 (Unix 초)</span><input aria-label={fieldName("시각 (Unix 초)")} className={`${INPUT} draw-mono`} type="text" inputMode="numeric" value={p.t} onBlur={() => settlePoint(cellId, i)} onChange={(e) => { const t = parseSeconds(e.target.value); if (t !== null) update({ t }); }} /></label>
-                    : <label><span>시각 (KST)</span><input aria-label={fieldName("시각")} className={INPUT} type="datetime-local" step={1} value={value} onBlur={() => settlePoint(cellId, i)} onChange={(e) => { const t = parseCalendarTime(e.target.value); if (t !== null) update({ t }); }} /></label>)}
+                    ? (
+                      <label>
+                        <span>시각 (Unix 초)</span>
+                        <CoordinateSecondsInput label={fieldName("시각 (Unix 초)")} value={p.t} onCommit={(t) => applyEditorPoint(cellId, i, { t })} />
+                      </label>
+                    )
+                    : (
+                      <label>
+                        <span>시각 (KST)</span>
+                        <CoordinateCalendarInput label={fieldName("시각")} value={value} onCommit={(t) => applyEditorPoint(cellId, i, { t })} />
+                      </label>
+                    ))}
                 </div>
               </fieldset>
             );
@@ -315,13 +365,13 @@ export function DrawingDetails({ cellId, editor, anchor }: { cellId: WindowId; e
         {panel("visibility", <>
           <div className="draw-visibility-top">
             <label className="draw-visibility-all">
-              <input type="checkbox" checked={editor.draft.periods === null} onChange={(e) => draft(cellId, { periods: e.target.checked ? null : [...PERIODS] })} />
+              <input type="checkbox" checked={editor.draft.periods === null} onChange={(e) => applyEditorPatch(cellId, { periods: e.target.checked ? null : [...PERIODS] })} />
               모든 봉 주기
             </label>
             <div className="draw-quick-chips">
-              <button type="button" className="ui-chip draw-chip-btn" data-size="xs" onClick={() => draft(cellId, { periods: [...MINUTE_PERIODS] })}>분봉만</button>
-              <button type="button" className="ui-chip draw-chip-btn" data-size="xs" onClick={() => draft(cellId, { periods: [...CALENDAR_PERIODS] })}>일·주·월 이상</button>
-              <button type="button" className="ui-chip draw-chip-btn" data-size="xs" onClick={() => draft(cellId, { periods: [currentPeriod] })}>현재 주기({PERIOD_LABEL[currentPeriod]})만</button>
+              <button type="button" className="ui-chip draw-chip-btn" data-size="xs" onClick={() => applyEditorPatch(cellId, { periods: [...MINUTE_PERIODS] })}>분봉만</button>
+              <button type="button" className="ui-chip draw-chip-btn" data-size="xs" onClick={() => applyEditorPatch(cellId, { periods: [...CALENDAR_PERIODS] })}>일·주·월 이상</button>
+              <button type="button" className="ui-chip draw-chip-btn" data-size="xs" onClick={() => applyEditorPatch(cellId, { periods: [currentPeriod] })}>현재 주기({PERIOD_LABEL[currentPeriod]})만</button>
             </div>
           </div>
           <div className="draw-period-group">
@@ -350,9 +400,7 @@ export function DrawingDetails({ cellId, editor, anchor }: { cellId: WindowId; e
       </div>
       <div className="draw-settings-foot">
         <DetailsTemplateMenu cellId={cellId} editor={editor} />
-        <span />
-        <button className="btn" type="button" onClick={() => close(cellId)}>취소</button>
-        <button className="btn-primary" type="button" onClick={() => confirm(cellId, { ...editor, draft: { ...editor.draft, text: meaningful(editor.draft.text) } })}>확인</button>
+        <span className="draw-settings-hint">변경 즉시 저장 · Esc 되돌리기</span>
       </div>
     </Popover>
   );
@@ -361,15 +409,49 @@ export function DrawingDetails({ cellId, editor, anchor }: { cellId: WindowId; e
 export function DrawingTextEditor({ cellId, editor }: { cellId: WindowId; editor: DrawingEditor }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const anchor = useRef<HTMLDivElement>(null);
-  const surface = surfaceFor(cellId); const p = editor.draft.points.at(-1); const at = p ? surface?.toolContext().toScreen(p) : null;
-  const typed = { ...editor, draft: { ...editor.draft, text: meaningful(editor.draft.text) } };
-  const submit = () => typed.draft.text === meaningful(editor.original.text) ? close(cellId) : confirm(cellId, typed);
+  const surface = surfaceFor(cellId);
+  const p = editor.draft.points.at(-1);
+  const at = p ? surface?.toolContext().toScreen(p) : null;
   useEffect(() => { ref.current?.focus(); ref.current?.select(); }, []);
-  return <div data-chart-control ref={anchor} style={{ position: "absolute", left: Math.max(8, Math.min(at?.x ?? 80, (surface?.frame().pane.width ?? 500) - TEXT_EDITOR_WIDTH)), top: Math.max(8, Math.min(at?.y ?? 80, (surface?.frame().pane.height ?? 400) - 160)) }}><Popover anchor={anchor} onClose={(reason) => reason === "outside" ? submit() : close(cellId)} className="draw-text-editor">
-    <textarea ref={ref} className={INPUT} aria-label="드로잉 글자" rows={3} value={editor.draft.text ?? ""} onChange={(e) => draft(cellId, { text: e.target.value })} onKeyDown={(e) => {
-      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); }
-      if (e.key === "Escape") { e.preventDefault(); close(cellId); }
-    }} /><div><span>Enter 확인 · Shift+Enter 줄바꿈</span><button type="button" className="btn btn-sm" onClick={() => useDrawingSession.getState().patchCell(cellId, { editor: { ...typed, kind: "settings" } })}>세부 설정</button><button type="button" className="btn btn-sm" onClick={() => close(cellId)}>취소</button><button type="button" className="btn-primary btn-sm" onClick={submit}>확인</button></div>
-  </Popover></div>;
+  return (
+    <div
+      data-chart-control
+      ref={anchor}
+      style={{
+        position: "absolute",
+        left: Math.max(8, Math.min(at?.x ?? 80, (surface?.frame().pane.width ?? 500) - TEXT_EDITOR_WIDTH)),
+        top: Math.max(8, Math.min(at?.y ?? 80, (surface?.frame().pane.height ?? 400) - 160)),
+      }}
+    >
+      <Popover
+        anchor={anchor}
+        onClose={(reason) => (reason === "escape" ? revertDrawingEditor(cellId) : keepDrawingEditor(cellId))}
+        className="draw-text-editor"
+      >
+        <textarea
+          ref={ref}
+          className={INPUT}
+          aria-label="드로잉 글자"
+          rows={3}
+          value={editor.draft.text ?? ""}
+          onChange={(e) => applyEditorPatch(cellId, { text: e.target.value })}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              keepDrawingEditor(cellId);
+            }
+            if (e.key === "Escape") {
+              e.preventDefault();
+              revertDrawingEditor(cellId);
+            }
+          }}
+        />
+        <div>
+          <span>Enter 닫기 · Shift+Enter 줄바꿈 · Esc 되돌리기</span>
+          <button type="button" className="btn btn-sm" onClick={() => switchEditorKind(cellId, "settings")}>세부 설정</button>
+        </div>
+      </Popover>
+    </div>
+  );
 }

@@ -265,3 +265,37 @@ test("acquire tracks mounted symbols by refcount and refresh skips released symb
   await settle();
   expect(fetched).toEqual([]);
 });
+
+test("recordHistory groups live updates without history into a single undoable entry and skips no-op ops", async () => {
+  const remote = new Map<string, Drawing>([[body.id, saved(body, 1)]]);
+  const { sync } = setup(async (_input, options) => {
+    if (options?.method === "PUT") {
+      const next: DrawingBody = JSON.parse(String(options.body));
+      const value = saved(next, next.revision);
+      remote.set(next.id, value);
+      return Response.json(value);
+    }
+    return Response.json([...remote.values()]);
+  });
+  await sync.load(body.symbol);
+  const initial = sync.drawings(body.symbol)[0]!;
+  const firstEdit: DrawingBody = { ...initial, text: "첫 변경" };
+  expect(sync.commit(CELL, [{ kind: "update", before: initial, after: firstEdit }], false)).toBe(true);
+  const afterFirst = sync.drawings(body.symbol)[0]!;
+  const secondEdit: DrawingBody = { ...afterFirst, text: "둘째 변경" };
+  expect(sync.commit(CELL, [{ kind: "update", before: afterFirst, after: secondEdit }], false)).toBe(true);
+  await vi.waitFor(() => expect(sync.save.kind).toBe("saved"));
+  expect(sync.history(CELL).past).toHaveLength(0);
+
+  expect(sync.recordHistory(CELL, [{ kind: "update", before: initial, after: initial }])).toBe(false);
+  expect(sync.history(CELL).past).toHaveLength(0);
+
+  const final = sync.drawings(body.symbol)[0]!;
+  expect(sync.recordHistory(CELL, [{ kind: "update", before: initial, after: final }])).toBe(true);
+  expect(sync.history(CELL).past).toHaveLength(1);
+
+  sync.undo(CELL);
+  await vi.waitFor(() => expect(sync.save.kind).toBe("saved"));
+  expect(remote.get(body.id)?.text).toBeNull();
+  expect(sync.history(CELL).past).toHaveLength(0);
+});

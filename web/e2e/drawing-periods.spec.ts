@@ -158,7 +158,7 @@ test("고른 드로잉의 보이는 봉 주기를 메뉴와 세부 설정으로 
   await dialog.getByRole("tab", { name: "보이기", exact: true }).click();
   await dialog.getByRole("button", { name: "현재 주기(일)만", exact: true }).click();
   await dialog.getByRole("checkbox", { name: "5분", exact: true }).check();
-  await dialog.getByRole("button", { name: "확인", exact: true }).click();
+  await dialog.getByRole("button", { name: "세부 설정 닫기", exact: true }).click();
   await pollSaved(async () => (await drawings(scenario))[0]?.periods).toEqual(["D", "5m"]);
   await goTo(page, "5m"); await expect.poll(() => shownIds(page)).toEqual([line.id]);
   await goTo(page, "1m"); await expect.poll(() => shownIds(page)).toEqual([]);

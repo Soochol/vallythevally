@@ -99,12 +99,12 @@ test("포지션 세부 설정: 목표가와 손절가를 진입가 반대쪽에 
   await dialog.getByRole("tab", { name: "좌표", exact: true }).click();
   await dialog.getByLabel("목표 가격").fill(String(entry!.price - 100));
   await dialog.getByLabel("손절 가격").fill(String(entry!.price + 100));
-  await dialog.getByRole("button", { name: "확인", exact: true }).click();
+  await dialog.getByRole("button", { name: "세부 설정 닫기", exact: true }).click();
   await pollSaved(async () => (await savedOf(scenario, "long")).points).toEqual([entry, { ...target, price: entry!.price }, { ...stop, price: entry!.price }]);
   await page.getByRole("button", { name: "드로잉 세부 설정" }).click();
   await dialog.getByRole("tab", { name: "좌표", exact: true }).click();
   await dialog.getByLabel("목표 시각", { exact: true }).fill(await dialog.getByLabel("진입 시각", { exact: true }).inputValue());
-  await dialog.getByRole("button", { name: "확인", exact: true }).click();
+  await dialog.getByRole("button", { name: "세부 설정 닫기", exact: true }).click();
   await pollSaved(async () => (await savedOf(scenario, "long")).points[1]!.t).not.toBe(target!.t);
   expect((await savedOf(scenario, "long")).points[1]!.t).toBeGreaterThan(entry!.t);
 });
@@ -159,7 +159,7 @@ test("날짜·가격 범위, 기준봉 VWAP, 구간 거래량 프로파일을 �
   await page.getByRole("button", { name: "드로잉 세부 설정" }).click();
   const vwapSettings = page.getByRole("dialog", { name: "기준봉 VWAP 세부 설정" });
   await vwapSettings.getByLabel("가격 라벨", { exact: true }).uncheck();
-  await vwapSettings.getByRole("button", { name: "확인", exact: true }).click();
+  await vwapSettings.getByRole("button", { name: "세부 설정 닫기", exact: true }).click();
   await pollSaved(async () => (await one("avwap")).style).toMatchObject({ priceLabel: false });
   await showOnAllPeriods(page);
   await pollSaved(async () => (await one("avwap")).periods).toBeNull();
@@ -187,7 +187,7 @@ test("날짜·가격 범위, 기준봉 VWAP, 구간 거래량 프로파일을 �
     await settings.getByLabel(label, { exact: true }).pressSequentially(typed);
   }
   await settings.getByLabel("POC 가격 라벨", { exact: true }).uncheck();
-  await settings.getByRole("button", { name: "확인", exact: true }).click();
+  await settings.getByRole("button", { name: "세부 설정 닫기", exact: true }).click();
   await pollSaved(async () => (await one("volprofile")).style).toMatchObject({ rows: 12, widthPercent: 25, valuePercent: 35, pocLabel: false });
   await showOnAllPeriods(page);
   await pollSaved(async () => (await one("volprofile")).periods).toBeNull();
@@ -289,7 +289,7 @@ test("일봉 차트의 구간 거래량 프로파일은 분봉을 받아 계산�
   await page.getByRole("button", { name: "드로잉 세부 설정" }).click();
   const settings = page.getByRole("dialog", { name: "구간 거래량 프로파일 세부 설정" });
   await settings.getByLabel("계산 기준 라벨", { exact: true }).uncheck();
-  await settings.getByRole("button", { name: "확인", exact: true }).click();
+  await settings.getByRole("button", { name: "세부 설정 닫기", exact: true }).click();
   await pollSaved(async () => scenario.documents.drawings(FINE_SYMBOL)[0]!.style).toMatchObject({ basisLabel: false });
   await expect.poll(() => textsOf(page, profile.id)).toEqual([]);
   expect(errors).toEqual([]);

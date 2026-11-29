@@ -31,6 +31,7 @@ import type { DrawingPoint } from "../../api/generated/DrawingPoint";
 import { modeOf, registeredModes, type ModeContext, type TransientShapes } from "./modes";
 import type { WindowId } from "../../layout/kinds";
 import { registerDrawingDepth, undoChartSettings } from "../../features/indicator-command/settingsHistory";
+import { createDrawingEditor, keepDrawingEditor } from "../../features/drawings/liveEditor";
 
 const surfaces = new Map<WindowId, DrawingSurface>();
 export const surfaceFor = (cellId: WindowId) => surfaces.get(cellId);
@@ -125,6 +126,7 @@ export class DrawingSurface implements ChartExtension {
     }
   }
   dispose() {
+    if (this.cell().editor !== null) keepDrawingEditor(this.cellId, false);
     this.reset(); this.cleanup.forEach((f) => f()); this.paneLayers.forEach((f) => f()); this.host.fineBars.demand([]);
     this.host.series().detachPrimitive(this.layer); this.mirror.remove();
     if (this.raf !== null) cancelAnimationFrame(this.raf);
@@ -241,8 +243,7 @@ export class DrawingSurface implements ChartExtension {
     const view = this.host.view();
     const cell = this.cell();
     const rawDrawings = view ? this.sync.drawings(view.symbol) : [];
-    const hasEditor = cell.editor !== null && cell.editor.draft.symbol === view?.symbol;
-    if (rawDrawings.length === 0 && this.state.kind === "idle" && !this.transient && !hasEditor && !this.snapIndicator) {
+    if (rawDrawings.length === 0 && this.state.kind === "idle" && !this.transient && !this.snapIndicator) {
       this.host.fineBars.demand([]);
       this.setMirror("[]");
       this.mirror.dataset.boxHits = "0";
@@ -285,7 +286,6 @@ export class DrawingSurface implements ChartExtension {
         drawings = drawings.map((d) => preview.find((p) => p.id === d.id) ?? d);
       }
     }
-    if (hasEditor && cell.editor) drawings = drawings.map((d) => d.id === cell.editor?.draft.id ? cell.editor.draft : d);
     const rendered = drawings.filter((d) => visible(d, where))
       .map((d) => {
         const isGhost = ghostIds.has(d.id);
@@ -466,12 +466,13 @@ export class DrawingSurface implements ChartExtension {
     useDrawingSession.getState().select(this.cellId, []);
   }
   openEditor(id: string, kind: "settings" | "text" = "settings") {
+    if (this.cell().editor !== null) keepDrawingEditor(this.cellId, false);
     const d = this.edits.find(id);
     if (!d) return;
     if (!this.frame().ctx) this.layer.refresh();
     const session = useDrawingSession.getState();
     session.select(this.cellId, [d.id]);
-    session.patchCell(this.cellId, { editor: { kind, original: d, draft: d }, popup: null });
+    session.patchCell(this.cellId, { editor: createDrawingEditor(kind, d), popup: null });
   }
   reorder(id: string, direction: ReorderDirection, targetId?: string, dropPosition: "above" | "below" = "below") { this.edits.reorder(id, direction, targetId, dropPosition); }
   selectionBounds() {
