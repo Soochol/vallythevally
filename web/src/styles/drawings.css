@@ -89,10 +89,7 @@
 .draw-tree-foot button { font-size:var(--fs-xs); padding:var(--size-4) var(--size-8); }
 
 .drawing-overlay { position:absolute; inset:0; z-index:var(--z-chart-drawing); pointer-events:none; }
-.draw-keep-hud { position:absolute; top:var(--size-8); left:50%; transform:translateX(-50%); z-index:var(--z-chart-quickbar); display:inline-flex; align-items:center; gap:var(--size-6); padding:var(--size-4) var(--size-10); border:var(--size-1) solid var(--accent); border-radius:var(--r-pill); background:var(--glass); backdrop-filter:var(--glass-blur); -webkit-backdrop-filter:var(--glass-blur); box-shadow:var(--shadow-s); font-size:var(--fs-xs); font-weight:600; color:var(--accent); pointer-events:auto; white-space:nowrap; }
-.draw-keep-dot { width:var(--size-6); height:var(--size-6); border-radius:var(--r-round); background:var(--accent); flex:none; }
-.draw-keep-exit { padding:var(--size-1) var(--size-6); border-radius:var(--r-s); background:var(--raised); color:var(--text-2); font-size:var(--fs-xs); font-weight:600; cursor:pointer; }
-.draw-keep-exit:hover { color:var(--text); background:var(--overlay); }
+.draw-keep-hud { position:absolute; top:var(--size-8); left:50%; transform:translateX(-50%); z-index:var(--z-chart-quickbar); max-width:calc(100% - var(--size-16)); pointer-events:auto; }
 .draw-bar-count { display:inline-flex; align-items:center; height:var(--size-24); padding:0 var(--size-8); border-radius:var(--r-pill); background:var(--accent-soft); color:var(--accent); font-size:var(--fs-xs); font-weight:700; white-space:nowrap; }
 .drawing-floating { display:flex; align-items:center; gap:var(--size-3); min-height:var(--size-38); padding:var(--size-4) var(--size-5); max-width:calc(100dvw - var(--size-16)); flex-wrap:wrap; pointer-events:auto; white-space:nowrap; }
 .ui-popover.drawing-floating { max-width:min(calc(100dvw - var(--size-16)), var(--floating-max, 100dvw)); }

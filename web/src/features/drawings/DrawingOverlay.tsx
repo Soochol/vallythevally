@@ -1,8 +1,8 @@
 import { Popover } from "../overlay/Popover";
 import { ErrorState } from "../overlay/State";
-import { Icon, DRAWING_ICONS, CheckIcon, CopyIcon, MoreIcon, CloseIcon } from "../icons";
+import { Icon, DRAWING_ICONS, CheckIcon, CopyIcon, MoreIcon, CloseIcon, GripIcon } from "../icons";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { bookReplayAvailable, useBookReplayAccess, useBookReplayDays } from "../../api/bookReplay";
 import { drawingColor } from "../../chart/drawings/DrawingLayer";
 import { ColorPicker } from "../color/ColorPicker";
@@ -60,30 +60,161 @@ export function DrawingOverlay({ cellId }: { cellId: WindowId }) {
   </div>;
 }
 
-function KeepDrawingHud({ cellId }: { cellId: WindowId }) {
+const HUD_EDGE_MARGIN = 8;
+const INTERACTIVE_HUD_CONTROL = "button:not([data-drag-handle]), input, select, textarea, a";
+
+function clampHudCoord(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+export function KeepDrawingHud({ cellId }: { cellId: WindowId }) {
   const activeCell = useSelectionStore((s) => s.activeCell);
   const activeTool = useDrawingSession((s) => s.tool);
   const pinnedTool = useDrawingSession((s) => s.pinnedTool);
+  const savedPos = useDrawingSession((s) => cellDrawing(s, cellId).keepHudAt);
   const keepDrawing = useUiStore((s) => s.prefs.drawing.keepDrawing);
-  if (cellId !== activeCell || activeTool === null || (!keepDrawing && pinnedTool !== activeTool)) return null;
-  const spec = toolOf(activeTool);
-  if (!spec) return null;
+  const barRef = useRef<HTMLDivElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const savedPosRef = useRef(savedPos);
+  savedPosRef.current = savedPos;
+  const dragRef = useRef<{
+    readonly pointerId: number;
+    readonly originX: number;
+    readonly originY: number;
+    readonly startX: number;
+    readonly startY: number;
+    readonly maxX: number;
+    readonly maxY: number;
+  } | null>(null);
+  const spec = activeTool === null ? undefined : toolOf(activeTool);
+  const shown = cellId === activeCell && activeTool !== null && (keepDrawing || pinnedTool === activeTool) && spec !== undefined;
+
+  useLayoutEffect(() => {
+    if (!shown) return;
+    const bar = barRef.current;
+    const host = bar?.offsetParent instanceof HTMLElement ? bar.offsetParent : bar?.parentElement;
+    if (!bar || !(host instanceof HTMLElement)) return;
+    const clampToHost = () => {
+      const prev = savedPosRef.current;
+      if (prev === null) return;
+      const barRect = bar.getBoundingClientRect();
+      if (host.clientWidth <= 0 || host.clientHeight <= 0 || barRect.width <= 0 || barRect.height <= 0) return;
+      const maxX = Math.max(HUD_EDGE_MARGIN, host.clientWidth - barRect.width - HUD_EDGE_MARGIN);
+      const maxY = Math.max(HUD_EDGE_MARGIN, host.clientHeight - barRect.height - HUD_EDGE_MARGIN);
+      const nextX = clampHudCoord(prev.x, HUD_EDGE_MARGIN, maxX);
+      const nextY = clampHudCoord(prev.y, HUD_EDGE_MARGIN, maxY);
+      if (nextX !== prev.x || nextY !== prev.y) {
+        useDrawingSession.getState().patchCell(cellId, { keepHudAt: { x: nextX, y: nextY } });
+      }
+    };
+    clampToHost();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(clampToHost);
+    observer.observe(host);
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, [shown, cellId, spec?.label]);
+
+  if (!shown || !spec) return null;
+
+  const onHudPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    event.stopPropagation();
+    if (event.button !== 0) return;
+    if (event.target instanceof Element && event.target.closest(INTERACTIVE_HUD_CONTROL) !== null) return;
+    const bar = barRef.current;
+    const host = bar?.offsetParent instanceof HTMLElement ? bar.offsetParent : bar?.parentElement;
+    if (!bar || !(host instanceof HTMLElement)) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    const barRect = bar.getBoundingClientRect();
+    const hostRect = host.getBoundingClientRect();
+    dragRef.current = {
+      pointerId: event.pointerId,
+      originX: event.clientX,
+      originY: event.clientY,
+      startX: barRect.left - hostRect.left - host.clientLeft,
+      startY: barRect.top - hostRect.top - host.clientTop,
+      maxX: Math.max(HUD_EDGE_MARGIN, host.clientWidth - barRect.width - HUD_EDGE_MARGIN),
+      maxY: Math.max(HUD_EDGE_MARGIN, host.clientHeight - barRect.height - HUD_EDGE_MARGIN),
+    };
+    setDragging(true);
+  };
+
+  const onHudPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    useDrawingSession.getState().patchCell(cellId, {
+      keepHudAt: {
+        x: clampHudCoord(drag.startX + event.clientX - drag.originX, HUD_EDGE_MARGIN, drag.maxX),
+        y: clampHudCoord(drag.startY + event.clientY - drag.originY, HUD_EDGE_MARGIN, drag.maxY),
+      },
+    });
+  };
+
+  const onHudPointerEnd = (event: PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    setDragging(false);
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+
+  const posStyle = savedPos === null
+    ? undefined
+    : { left: `${savedPos.x}px`, top: `${savedPos.y}px`, transform: "none" };
+
   return (
-    <div className="draw-keep-hud" role="status" aria-live="polite" aria-label="연속 그리기 상태">
-      <span className="draw-keep-dot" aria-hidden="true" />
-      <span>연속 그리기 · {spec.label}</span>
+    <div
+      ref={barRef}
+      className="ui-mode-bar draw-keep-hud"
+      role="status"
+      aria-live="polite"
+      aria-label="연속 그리기 상태"
+      data-testid="keep-drawing-hud"
+      data-draggable="true"
+      data-dragging={dragging ? "true" : "false"}
+      style={posStyle}
+      onPointerDown={onHudPointerDown}
+      onPointerMove={onHudPointerMove}
+      onPointerUp={onHudPointerEnd}
+      onPointerCancel={onHudPointerEnd}
+      onLostPointerCapture={onHudPointerEnd}
+    >
       <button
         type="button"
-        className="draw-keep-exit"
-        aria-label="연속 그리기 종료"
-        onClick={() => {
-          useDrawingSession.getState().setTool(cellId, null);
-          if (keepDrawing) useUiStore.getState().setDrawingPrefs({ keepDrawing: false });
-          surfaceFor(cellId)?.focus();
-        }}
+        className="ui-mode-bar-grip"
+        data-drag-handle=""
+        data-testid="keep-drawing-drag-handle"
+        aria-label="연속 그리기 상태 바 옮기기"
+        title="끌어서 옮기기"
       >
-        Esc 종료
+        <GripIcon size={14} />
       </button>
+      <span className="ui-mode-bar-status">
+        <span className="ui-mode-bar-dot" aria-hidden="true" />
+        <span className="ui-mode-bar-title">연속 그리기</span>{" "}
+        <span className="ui-mode-bar-sub">· {spec.label}</span>
+      </span>
+      <span className="ui-mode-bar-sep" aria-hidden="true" />
+      <span className="ui-mode-bar-exit-wrap">
+        <kbd className="ui-mode-bar-kbd" aria-hidden="true">Esc</kbd>
+        <button
+          type="button"
+          className="ui-mode-bar-close"
+          data-testid="keep-drawing-exit"
+          aria-label="연속 그리기 종료"
+          title="연속 그리기 종료 (Esc)"
+          onClick={() => {
+            useDrawingSession.getState().setTool(cellId, null);
+            if (keepDrawing) useUiStore.getState().setDrawingPrefs({ keepDrawing: false });
+            surfaceFor(cellId)?.focus();
+          }}
+        >
+          <CloseIcon size={13} />
+        </button>
+      </span>
     </div>
   );
 }
