@@ -1,4 +1,5 @@
 import { type KeyboardEvent, useEffect, useId, useRef } from "react";
+import type { IndicatorKind } from "../../chart/indicators/kinds";
 import type { WindowId } from "../../layout/kinds";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { useCell } from "../../stores/layout";
@@ -6,6 +7,7 @@ import { type ChartRightPanelTab, useSelectionStore } from "../../stores/selecti
 import { ChartSettingsSections, isChartSettingsModified } from "../chart-settings/ChartSettingsDialog";
 import { CloseIcon } from "../icons";
 import { IndicatorAddPanel } from "./IndicatorAddPanel";
+import { IndicatorDetailPanel } from "./IndicatorDetailPanel";
 import { isUndoKey, undoChartSettings } from "./settingsHistory";
 
 export const CHART_RIGHT_PANEL_DOCK_MIN_WIDTH = 620;
@@ -30,6 +32,12 @@ export function ChartRightPanel({ cellId, overlay }: { cellId: WindowId; overlay
       if (sel.dialog !== null || sel.chartPop !== null) return;
       const inside = event.target instanceof Node && rootRef.current?.contains(event.target) === true;
       if (!inside && sel.activeCell !== cellId) return;
+      const currentPanel = sel.chartRightPanels[cellId];
+      if (currentPanel?.tab === "indicators" && currentPanel.detail !== null) {
+        event.preventDefault();
+        sel.closeChartRightPanelDetail(cellId, true);
+        return;
+      }
       event.preventDefault();
       sel.closeChartRightPanel(cellId);
       if (inside) {
@@ -47,6 +55,15 @@ export function ChartRightPanel({ cellId, overlay }: { cellId: WindowId; overlay
   const tabDomId = (tab: ChartRightPanelTab) => `${id}-${tab}`;
   const close = () => useSelectionStore.getState().closeChartRightPanel(cellId);
   const selectTab = (tab: ChartRightPanelTab) => useSelectionStore.getState().openChartRightPanel(cellId, tab);
+  const openDetail = (kind: IndicatorKind) => {
+    const first = cell.chartSettings.indicators.find((item) => item.spec.kind === kind);
+    if (!first) return;
+    useSelectionStore.getState().openChartRightPanelDetail(cellId, {
+      kind,
+      indicatorId: first.id,
+      field: null,
+    });
+  };
 
   const onTabKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
@@ -100,13 +117,18 @@ export function ChartRightPanel({ cellId, overlay }: { cellId: WindowId; overlay
       </header>
       <div className="crp-body">
         {panel.tab === "indicators" ? (
-          <IndicatorAddPanel
-            cellId={cellId}
-            section={panel.addSection}
-            focusNonce={panel.focusNonce}
-            embedded
-            onSection={(section) => useSelectionStore.getState().setChartRightPanelAddSection(cellId, section)}
-          />
+          <>
+            <IndicatorAddPanel
+              cellId={cellId}
+              section={panel.addSection}
+              focusNonce={panel.focusNonce}
+              embedded
+              hidden={panel.detail !== null}
+              onSection={(section) => useSelectionStore.getState().setChartRightPanelAddSection(cellId, section)}
+              onConfigure={openDetail}
+            />
+            {panel.detail !== null && <IndicatorDetailPanel cellId={cellId} detail={panel.detail} />}
+          </>
         ) : (
           <ChartSettingsSections cellId={cellId} embedded />
         )}

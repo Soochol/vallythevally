@@ -377,11 +377,13 @@ test("우측 패널 지표 탭의 같은 주기에 모두 적용은 표시 설�
   await expect(cell(page, 1).locator("[data-indicator-row]").filter({ hasText: "RSI 7" })).toHaveCount(1);
 
   await cell(page, 1).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 20" }).locator("[data-indicator-edit]").click();
-  const bubble = page.getByRole("dialog", { name: "이동평균 단순 20 설정", exact: true });
-  await bubble.getByRole("group", { name: "굵기" }).getByRole("button", { name: "3", exact: true }).click();
-  await bubble.getByRole("group", { name: "테마 색", exact: true }).getByRole("button", { name: /^테마 4 / }).click();
+  const maDetail = rightPanel.getByRole("region", { name: "이동평균 설정", exact: true });
+  await expect(maDetail).toBeVisible();
+  await maDetail.getByRole("button", { name: "이동평균 20 색·굵기", exact: true }).click();
+  await maDetail.getByRole("group", { name: "굵기" }).getByRole("button", { name: "3", exact: true }).click();
+  await maDetail.getByRole("group", { name: "테마 색", exact: true }).getByRole("button", { name: /^테마 4 / }).click();
   await page.keyboard.press("Escape");
-  await expect(bubble).toBeHidden();
+  await expect(maDetail).toHaveCount(0);
 
   await rightPanel.getByRole("tab", { name: "차트 설정", exact: true }).click();
   await rightPanel.getByRole("group", { name: "봉 모양" }).getByRole("button", { name: "라인", exact: true }).click();

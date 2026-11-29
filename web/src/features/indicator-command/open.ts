@@ -1,4 +1,5 @@
 import type { WindowId } from "../../layout/kinds";
+import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore, type AddSection } from "../../stores/selection";
 
 export const CHART_POP_TRIGGERS = "[data-indicator-edit],[data-indicator-token],[data-chart-pop-opener]";
@@ -14,6 +15,16 @@ export function addAnchorOf(cellId: WindowId): HTMLElement | null {
 
 export function openIndicatorBubble(cellId: WindowId, indicatorId: string, anchor: HTMLElement, field: string | null = null): void {
   const selection = useSelectionStore.getState();
+  const panelEl = document.querySelector<HTMLElement>(`[data-chart-right-panel="${CSS.escape(cellId)}"]`);
+  if (shown(panelEl)) {
+    const indicator = chartWindows(useLayoutStore.getState().layout)
+      .find((cell) => cell.id === cellId)
+      ?.chartSettings.indicators.find((item) => item.id === indicatorId);
+    if (indicator) {
+      selection.openChartRightPanelDetail(cellId, { kind: indicator.spec.kind, indicatorId, field });
+      return;
+    }
+  }
   const current = selection.chartPop;
   if (current?.kind === "indicator" && current.cellId === cellId && current.indicatorId === indicatorId) {
     if (field !== null) selection.openChartPop({ ...current, field });
