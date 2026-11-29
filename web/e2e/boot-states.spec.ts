@@ -31,7 +31,7 @@ test("레이아웃 응답을 붙잡은 동안 틀 뼈대가 보이고 응답을 
     status: await rectOf(skeleton.locator("[data-skeleton-part=status]")),
   };
   await expect(skeleton.locator("[data-skeleton-part=status]").getByText(RESTORING_STATUS, { exact: true })).toBeVisible();
-  await expect(skeleton.locator("[data-skeleton-part=topbar]").getByText("vally", { exact: true })).toBeVisible();
+  await expect(skeleton.locator("[data-skeleton-part=topbar]").getByText("tikk", { exact: true })).toBeVisible();
   await expect(TOPBAR(page)).toHaveCount(0);
   held.reply({ body: scenario.documents.layout(DEFAULT_LAYOUT_ID) });
   await expect(TOPBAR(page)).toBeVisible();

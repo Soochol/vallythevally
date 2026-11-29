@@ -22,8 +22,11 @@
 .topbar-pill-div { width:var(--size-1); height:var(--size-12); background:var(--line); flex:none; }
 .topbar-pill-count { min-width:var(--size-14); height:var(--size-14); padding:0 var(--size-4); border-radius:var(--r-pill); background:var(--raised); color:var(--text); font-size:var(--fs-xs); font-variant-numeric:tabular-nums; line-height:var(--size-14); text-align:center; }
 .topbar-pill-btn[aria-expanded=true] .topbar-pill-count { background:var(--accent); color:var(--accent-ink); }
-.app-brand { display:flex; align-items:center; gap:var(--size-4); padding-right:var(--size-4); font-size:var(--fs-m); font-weight:700; letter-spacing:0.04em; }
+.app-brand { --brand-weight:800; display:flex; align-items:center; gap:var(--size-4); padding-right:var(--size-4); font-size:var(--fs-m); font-weight:var(--brand-weight); letter-spacing:-0.01em; }
 .app-brand svg { color:var(--accent); }
+.brand-wordmark { --brand-weight:800; font-weight:var(--brand-weight); letter-spacing:-0.01em; }
+.brand-idot { position:relative; display:inline-block; line-height:1; }
+.brand-idot::after { content:""; position:absolute; left:50%; top:0; width:0.2em; height:0.2em; margin-left:-0.1em; border-radius:var(--r-round); background:var(--accent); }
 .mock-badge { flex:none; font-weight:700; }
 .desktop-topbar .topbar-search-slot { display:flex; flex:1 1 0; align-items:center; justify-content:center; gap:var(--size-8); min-width:var(--size-320); }
 .topbar-clock { display:inline-flex; flex:none; align-items:center; gap:var(--size-6); height:var(--ctl-m); padding-inline:var(--size-6); color:var(--text); white-space:nowrap; user-select:none; }

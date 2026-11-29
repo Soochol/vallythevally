@@ -27,8 +27,11 @@ export const GripIcon = ({ size = 14 }: P) => <Icon size={size} path="M9 5h.01M1
 
 export const BrandIcon = ({ size = 22 }: P) => (
   <Icon size={size}>
-    <path d="M2.5 6.5 8 17l4-6.5 4 6.5 5.5-10.5" strokeWidth={2.2} />
-    <circle cx="12" cy="20.5" r="1.3" fill="currentColor" stroke="none" />
+    <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.7}>
+      <path d="M8 3.5V16a3.5 3.5 0 0 0 3.5 3.5h1" />
+      <path d="M3.5 9.5h14.5v10" />
+    </g>
+    <circle cx="18" cy="4.6" r="2.1" fill="currentColor" stroke="none" />
   </Icon>
 );
 export const SearchIcon = ({ size }: P) => (

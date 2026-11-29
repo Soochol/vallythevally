@@ -5,6 +5,7 @@ import { useAccountStore } from "../../stores/account";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useSetupChangeStore } from "../../stores/setupChange";
 import { PROVIDER_NAME } from "../account/provider";
+import { BrandWordmark } from "../brand";
 import { BrandIcon } from "../icons";
 import { Kbd } from "../ui/Kbd";
 import { KiwoomIpHelp } from "../system-settings/KiwoomIpHelp";
@@ -63,9 +64,9 @@ export function SetupWizard() {
 
 function Logo() {
   return (
-    <span className="flex items-center gap-2 text-l font-bold">
-      <BrandIcon size={24} />
-      vally
+    <span className="flex items-center gap-2 text-l">
+      <span className="text-accent"><BrandIcon size={24} /></span>
+      <BrandWordmark />
     </span>
   );
 }

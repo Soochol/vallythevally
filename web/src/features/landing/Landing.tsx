@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMediaQuery } from "../../lib/media";
 import { useAccountStore } from "../../stores/account";
+import { BrandWordmark } from "../brand";
 import { PageShortcuts } from "./PageShortcuts";
 import { LandingBar } from "./LandingBar";
 import { ScrollStory } from "./ScrollStory";
@@ -39,7 +40,7 @@ export function Landing() {
         </section>
       </main>
       <footer className="landing-footer">
-        <span className="text-m font-bold text-text-2">vally</span>
+        <BrandWordmark className="text-m text-text-2" />
         <span>시세는 사용자 PC의 키움 REST API 연결에서만 가져옵니다.</span>
       </footer>
     </div>
