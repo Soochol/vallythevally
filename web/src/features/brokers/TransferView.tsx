@@ -139,10 +139,6 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
   const [focusNode, setFocusNode] = useState<FocusNode | null>(null);
   const [hoveredLink, setHoveredLink] = useState<HoveredLink | null>(null);
   const [stageSize, setStageSize] = useState<StageSize>({ width: DEFAULT_STAGE_WIDTH, height: DEFAULT_STAGE_HEIGHT });
-  const selection = useMemo<RangeSelection>(
-    () => (customSelection !== null ? { kind: "custom", ...customSelection } : { kind: "preset", preset: rangePreset }),
-    [customSelection, rangePreset],
-  );
 
   const stageRef = useRef<HTMLDivElement>(null);
   const brushRef = useRef<HTMLDivElement>(null);
@@ -167,6 +163,12 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
 
   const minT = steps.length > 0 ? steps[0]!.t : axis.from;
   const maxT = steps.length > 0 ? steps[steps.length - 1]!.t : axis.to;
+  const selection = useMemo<RangeSelection>(() => {
+    if (customSelection !== null && customSelection.range.to >= minT && customSelection.range.from <= maxT) {
+      return { kind: "custom", ...customSelection };
+    }
+    return { kind: "preset", preset: rangePreset };
+  }, [customSelection, rangePreset, minT, maxT]);
   const brushAxis = useMemo<BoardAxis>(
     () => (maxT > minT ? { from: minT, to: maxT } : axis),
     [axis, minT, maxT],

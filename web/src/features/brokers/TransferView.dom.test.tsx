@@ -115,3 +115,23 @@ test("포커스한 노드가 필터 전환으로 사라지면 모든 링크와 �
     expect(node.getAttribute("opacity")).toBe("1");
   }
 });
+
+test("다른 날짜 스냅샷으로 바뀌면 이전 날짜의 사용자 선택 구간이 초기화되어 전체 구간이 표시된다", () => {
+  const view = render(<TransferView snapshots={SNAPSHOTS} gapBefore={GAP_BEFORE} gaps={[]} bars={BARS} axis={AXIS} />);
+  const fullRange = screen.getByTestId("broker-transfer-range").textContent;
+
+  const eventItem = screen.getAllByTestId("broker-transfer-event-item")[0]!;
+  fireEvent.click(eventItem);
+  expect(screen.getByTestId("broker-transfer-preset-all").getAttribute("aria-pressed")).toBe("false");
+
+  const nextDayOffset = 86_400;
+  const nextSnapshots = SNAPSHOTS.map((snap) => ({ ...snap, t: snap.t + nextDayOffset }));
+  const nextBars = BARS.map((bar) => ({ ...bar, t: bar.t + nextDayOffset }));
+  const nextAxis = { from: AXIS.from + nextDayOffset, to: AXIS.to + nextDayOffset };
+
+  view.rerender(<TransferView snapshots={nextSnapshots} gapBefore={GAP_BEFORE} gaps={[]} bars={nextBars} axis={nextAxis} />);
+
+  expect(screen.getByTestId("broker-transfer-preset-all").getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByTestId("broker-transfer-range").textContent).toBe(fullRange);
+  expect(screen.getAllByTestId("broker-transfer-link").length).toBeGreaterThan(0);
+});
