@@ -2,6 +2,7 @@ import type { Bar } from "../api/generated/Bar";
 import type { Period } from "../api/generated/Period";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { type Direction, direction, formatChange, formatPercent, formatPrice } from "../lib/format";
+import { PHONE_QUERY } from "../lib/media";
 import type { PaneBounds } from "./indicators/legendRows";
 import { denserTier, legendTier, reserveLegendFields, type LegendField, type LegendProjection, type LegendTier } from "./legendProjection";
 import { OptionalTrackedValues, TrackedValues, valueShape } from "./legendShapes";
@@ -10,8 +11,8 @@ import { formatBarTime, formatKstClock } from "./time";
 
 const ROW_SURFACE = "pr-1 rounded-s bg-[color-mix(in_srgb,var(--chart-bg)_78%,transparent)]";
 const ROW = `w-max ${ROW_SURFACE}`;
-const OHLC_LINE = `relative z-[6] flex items-center ${ROW_SURFACE} max-md:w-auto`;
-const OHLC = "flex flex-wrap gap-x-3 whitespace-nowrap text-s max-md:gap-x-1.5";
+const OHLC_LINE = `relative z-[6] flex items-center ${ROW_SURFACE} phone:w-auto`;
+const OHLC = "flex flex-wrap gap-x-3 whitespace-nowrap text-s phone:gap-x-1.5";
 const VENUE_AND_OHLC = "flex min-w-0 items-baseline gap-x-2 gap-y-1 [&>:empty]:hidden";
 const OHLC_ALONE = { line: `w-max ${OHLC_LINE}`, group: VENUE_AND_OHLC, values: OHLC };
 const OHLC_ALONE_WITH_CHANGE = { ...OHLC_ALONE, line: `w-fit max-w-full ${OHLC_LINE}` };
@@ -82,7 +83,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, te
 }
 
 function priceFields() {
-  const row = el("div", `${ROW} flex items-baseline gap-2 whitespace-nowrap max-md:hidden`);
+  const row = el("div", `${ROW} flex items-baseline gap-2 whitespace-nowrap phone:hidden`);
   row.dataset.priceRow = "";
   const fields = {
     close: el("span", "text-xl font-semibold tracking-[-0.02em]"),
@@ -229,11 +230,11 @@ export class Legend {
   readonly body = el("div", "relative z-[4] flex min-w-0 flex-col gap-2");
   private readonly name = el("span", "pointer-events-none min-w-0 truncate text-l font-semibold");
   private readonly sub = el("span", "flex-none text-s text-text-3");
-  readonly venueAnchor = el("span", "inline-flex flex-none max-md:hidden");
+  readonly venueAnchor = el("span", "inline-flex flex-none phone:hidden");
   private readonly period = el("span", "flex-none text-s text-text-3");
-  private readonly regularBadge = el("span", `${NEUTRAL_PILL} flex-none max-md:hidden`, "정규장");
+  private readonly regularBadge = el("span", `${NEUTRAL_PILL} flex-none phone:hidden`, "정규장");
   private readonly price = priceFields();
-  private readonly notice = el("span", `${WARNING_PILL} break-keep max-md:hidden`);
+  private readonly notice = el("span", `${WARNING_PILL} break-keep phone:hidden`);
   private readonly head = el("div", "relative z-[6] flex min-w-0 max-w-full items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-s bg-[color-mix(in_srgb,var(--chart-bg)_78%,transparent)] pr-1");
   private readonly ohlcLine = el("div", OHLC_ALONE.line);
   private readonly venueAndOhlc = el("div", OHLC_ALONE.group);
@@ -289,7 +290,7 @@ export class Legend {
 
   constructor(private readonly parent: HTMLElement, private readonly presentationHost: LegendHost) {
     this.host = parent.closest<HTMLElement>("[data-chart-overlay-host]") ?? parent;
-    this.phoneMedia = matchMedia("(width < 48rem)");
+    this.phoneMedia = matchMedia(PHONE_QUERY);
     this.phone = this.phoneMedia.matches;
     this.phoneMedia.addEventListener("change", this.onPhoneChange);
     this.head.dataset.legendHead = "";

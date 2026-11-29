@@ -16,7 +16,7 @@ const LONG_PRESS_MS = 450;
 const isMenuPeriod = (p: Period): p is (typeof MENU)[number] => (MENU as readonly Period[]).includes(p);
 
 const CHIP =
-  "h-[36px] min-w-[44px] flex-none rounded-full border border-line px-3 text-text-2 aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:font-[600] aria-pressed:text-accent-ink";
+  "h-[36px] min-w-[44px] flex-none rounded-full border border-line px-3 text-text-2 aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:font-[600] aria-pressed:text-accent-ink phone-land:h-11 phone-land:min-w-11";
 
 export function PeriodChips({ cell }: { cell: ChartWindowState }) {
   const setPeriod = useLayoutStore((s) => s.setPeriod);
@@ -67,8 +67,8 @@ export function PeriodChips({ cell }: { cell: ChartWindowState }) {
   const chips: readonly Period[] = isMenuPeriod(cell.period) ? [cell.period, ...CHIPS] : CHIPS;
 
   return (
-    <div ref={root} className="relative hidden border-b border-line [grid-area:mper] max-md:flex">
-      <nav ref={navigation} aria-label="봉 주기" className="flex min-w-0 flex-1 gap-1 overflow-x-auto px-3 pb-2 [scrollbar-width:none]">
+    <div ref={root} className="relative hidden border-b border-line [grid-area:mper] phone:flex phone-land:h-[var(--phone-head-h)] phone-land:min-w-0 phone-land:items-center">
+      <nav ref={navigation} aria-label="봉 주기" className="flex min-w-0 flex-1 gap-1 overflow-x-auto px-3 pb-2 [scrollbar-width:none] phone-land:items-center phone-land:px-2 phone-land:pb-0">
         {chips.map((p) => (
           <button
             key={p}
@@ -107,7 +107,7 @@ export function PeriodChips({ cell }: { cell: ChartWindowState }) {
         aria-label="지표"
         data-chart-pop-opener="add"
         title={keyTitle("지표", keys, "indicators")}
-        className="mb-2 mr-3 grid h-[36px] w-[44px] flex-none place-items-center rounded-full border border-line text-text"
+        className="mb-2 mr-3 grid h-[36px] w-[44px] flex-none place-items-center rounded-full border border-line text-text phone-land:mb-0 phone-land:mr-2 phone-land:h-11 phone-land:w-11"
         onClick={(event) => toggleIndicatorAdd(cell.id, event.currentTarget)}
       >
         <IndicatorIcon />

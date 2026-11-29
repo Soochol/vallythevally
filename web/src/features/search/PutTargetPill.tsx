@@ -54,7 +54,7 @@ export function PutTargetPill({ list, group, pillRef, onType, onBack }: { list: 
           onType(e.key);
         }
       }}
-      className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-[var(--line-strong)] pl-2.5 pr-2 text-xs hover:bg-[var(--hover)] max-md:h-9">
+      className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-[var(--line-strong)] pl-2.5 pr-2 text-xs hover:bg-[var(--hover)] phone:h-9">
       <span className="flex-none text-text-3">넣을 곳</span>
       <span aria-hidden="true" className={`h-3.5 w-[3px] flex-none rounded-s ${group ? "bg-accent" : "bg-text-3"}`} />
       <span className="min-w-0 max-w-[9rem] truncate font-semibold text-text">{shownName}</span>

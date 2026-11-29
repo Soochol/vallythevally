@@ -33,7 +33,7 @@ export function SearchPreview({ info, quote }: { info: SymbolInfo; quote: Quote 
   const low = Math.min(...values);
   const range = Math.max(...values) - low || 1;
   const points = values.map((v, i) => `${4 + i * 252 / Math.max(1, values.length - 1)},${92 - (v - low) * 84 / range}`).join(" ");
-  return <aside aria-label="종목 미리보기" className="w-[280px] flex-none space-y-4 overflow-y-auto border-l border-line p-4 max-md:hidden">
+  return <aside aria-label="종목 미리보기" className="w-[280px] flex-none space-y-4 overflow-y-auto border-l border-line p-4 phone:hidden">
     <div><h3 className="text-l font-semibold">{info.name}</h3><p className="text-xs text-text-3">{info.code} · {MARKET_LABEL[info.market]} · {KIND_LABEL[info.kind]}</p></div>
     <QuoteValue quote={quote} large />
     <div className="rounded-m border border-line bg-chart-bg p-2"><p className="mb-2 text-xs text-text-3">60일 추세</p>

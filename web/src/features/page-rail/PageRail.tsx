@@ -13,7 +13,7 @@ export function PageRail({ page }: { page: PageId }) {
   const mode = useSyncExternalStore(subscribeTheme, () => appliedThemeMode(), () => DEFAULT_THEME_MODE);
   const nextMode = mode === "dark" ? "light" : "dark";
   return (
-    <nav aria-label="페이지 메뉴" className="page-rail ui-island max-md:hidden">
+    <nav aria-label="페이지 메뉴" className="page-rail ui-island phone:hidden">
       {RAIL_PAGES.map(({ id, path, label }) => {
         const Glyph = ICONS[id];
         return (

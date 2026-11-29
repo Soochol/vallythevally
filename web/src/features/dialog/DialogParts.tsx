@@ -62,7 +62,7 @@ export function DialogFrame({ labelledBy, width, onClose, panelRef, panelStyle, 
         onKeyDown={(e) => onDialogKeyDown(e, onClose)}
         className={
           `ui-dialog flex ${width} flex-col overflow-hidden rounded-l outline-none ` +
-          "max-md:max-h-[min(85dvh,calc(100dvh-var(--safe-top)-var(--size-8)))] max-md:w-screen max-md:rounded-b-none max-md:pb-[var(--safe-bottom)] max-md:pl-[var(--safe-left)] max-md:pr-[var(--safe-right)]" +
+          "phone:max-h-[min(85dvh,calc(100dvh-var(--safe-top)-var(--size-8)))] phone:w-screen phone:rounded-b-none phone:pb-[var(--safe-bottom)] phone:pl-[var(--safe-left)] phone:pr-[var(--safe-right)]" +
           (panelClassName ? ` ${panelClassName}` : "")
         }
       >

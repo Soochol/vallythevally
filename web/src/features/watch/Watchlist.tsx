@@ -74,7 +74,7 @@ export function PhoneWatch() {
   const [naming, onNaming] = useState<string | null>(null);
   if (!shown) return null;
   return (
-    <section aria-label="관심종목" className="fixed inset-x-0 bottom-[calc(var(--phone-tabs-h)+var(--safe-bottom))] top-[var(--safe-top)] z-30 flex flex-col bg-bg pl-[var(--safe-left)] pr-[var(--safe-right)] md:hidden">
+    <section aria-label="관심종목" className="fixed inset-x-0 bottom-[calc(var(--phone-tabs-h)+var(--safe-bottom))] top-[var(--safe-top)] z-30 hidden flex-col bg-bg pl-[var(--safe-left)] pr-[var(--safe-right)] phone:flex phone-land:bottom-0 phone-land:left-[calc(var(--phone-tabs-h)+var(--safe-left))] phone-land:pb-[var(--safe-bottom)] phone-land:pl-0">
       <WatchHead window={null} hidden={NO_COLUMNS} onNaming={onNaming}>
         <button type="button" className="tb-btn h-9 text-s" aria-pressed={editing} onClick={() => setEditing(!editing)}>
           {editing ? "완료" : "편집"}
@@ -98,7 +98,7 @@ function WatchHead({ window, hidden, children, onNaming }: { window: WindowId | 
   const [naming, setNaming] = useState<Naming | null>(null);
   const offline = useBeforeConnect() !== null;
   return (
-    <div className="flex h-[var(--win-head-h)] flex-none items-center gap-1 border-b border-line pl-1.5 pr-1 max-md:h-12">
+    <div className="flex h-[var(--win-head-h)] flex-none items-center gap-1 border-b border-line pl-1.5 pr-1 phone:h-12">
       <h2 className="sr-only">관심종목</h2>
       {naming ? (
         <NameInput window={window} naming={naming} onDone={() => setNaming(null)} />
@@ -111,7 +111,7 @@ function WatchHead({ window, hidden, children, onNaming }: { window: WindowId | 
           <WatchColumnPicker hidden={hidden} />
           <button
             type="button"
-            className="inline-flex h-7 flex-none items-center gap-1 rounded-m pl-1.5 pr-[9px] text-s font-[600] text-text shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-[var(--hover)] hover:shadow-[inset_0_0_0_1px_var(--accent)] max-md:h-9 max-md:pl-[9px] max-md:pr-3"
+            className="inline-flex h-7 flex-none items-center gap-1 rounded-m pl-1.5 pr-[9px] text-s font-[600] text-text shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-[var(--hover)] hover:shadow-[inset_0_0_0_1px_var(--accent)] phone:h-9 phone:pl-[9px] phone:pr-3"
             title={`${list.name}에 넣기 (종목 검색)`}
             aria-label="관심종목에 넣기"
             aria-haspopup="dialog"
@@ -169,7 +169,7 @@ function ListMenu({ window, list, hidden, onName, onNaming }: { window: WindowId
       <button
         ref={button}
         type="button"
-        className="tb-btn h-7 min-w-0 max-w-full gap-1 px-1.5 max-md:h-10"
+        className="tb-btn h-7 min-w-0 max-w-full gap-1 px-1.5 phone:h-10"
         title="관심종목 목록과 열"
         aria-label={`관심종목 목록: ${list.name}`}
         aria-haspopup="menu"
@@ -225,12 +225,12 @@ function NameInput({ window, naming, onDone }: { window: WindowId | null; naming
           e.stopPropagation();
           onDone();
         }}
-        className="h-7 min-w-0 flex-1 rounded-s border border-line bg-surface px-2 text-m outline-none focus:border-accent aria-invalid:border-danger max-md:h-10"
+        className="h-7 min-w-0 flex-1 rounded-s border border-line bg-surface px-2 text-m outline-none focus:border-accent aria-invalid:border-danger phone:h-10"
       />
-      <button type="submit" className="tb-btn h-7 text-s max-md:h-10" disabled={problem !== null}>
+      <button type="submit" className="tb-btn h-7 text-s phone:h-10" disabled={problem !== null}>
         {naming.kind === "create" ? "만들기" : "바꾸기"}
       </button>
-      <button type="button" className="icon-btn max-md:h-10 max-md:w-10" aria-label="취소" onClick={onDone}>
+      <button type="button" className="icon-btn phone:h-10 phone:w-10" aria-label="취소" onClick={onDone}>
         <CloseIcon />
       </button>
       {problem && (
@@ -438,7 +438,7 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns }: Watc
 
   return (
     <>
-      <ListHead template={template} className="max-md:px-4" indent={grouped && variant === "desktop" ? GROUPED_INDENT : undefined} title="끌거나 Alt+↑↓로 순서를 바꿉니다">
+      <ListHead template={template} className="phone:px-4" indent={grouped && variant === "desktop" ? GROUPED_INDENT : undefined} title="끌거나 Alt+↑↓로 순서를 바꿉니다">
         <span>종목</span>
         {columns.map((c) => (
           <span key={c} className="text-right">
