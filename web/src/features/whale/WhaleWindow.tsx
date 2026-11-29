@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { WhaleEvent } from "../../api/generated/WhaleEvent";
 import type { WindowId } from "../../layout/kinds";
 import { formatPrice } from "../../lib/format";
 import { useSymbolInfos } from "../../api/queries";
@@ -9,6 +10,7 @@ import { useLayoutStore, watchedSymbol } from "../../stores/layout";
 import { whaleBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { FeedConnectGate } from "../market-window/MarketWindowGate";
+import { useWindowedRows } from "../market-window/useWindowedRows";
 import { dropPendingOpen, openResult } from "../screener/resultActions";
 import { symbolDragProps } from "../../stores/symbolDrag";
 import {
@@ -22,11 +24,126 @@ import {
   parseCustomWon,
   summarizeWhaleEvents,
   WHALE_MIN_PRESETS,
+  type WhaleFilteredSummary,
+  type WhaleRankColumns,
+  type WhaleRankRow,
   type WhaleRankSort,
   type WhaleSideFilter,
+  type WhaleStreamColumns,
   type WhaleViewMode,
 } from "./whaleModel";
 import "./whale.css";
+
+const NOOP_SUBSCRIBE = () => () => {};
+const subscribeWhaleBook = (onStoreChange: () => void) => whaleBook.subscribe(onStoreChange);
+
+const WhaleStreamRow = memo(function WhaleStreamRow({
+  ev,
+  name,
+  summary,
+  maxAmount,
+  cols,
+  selected,
+  windowId,
+  onSelect,
+}: {
+  ev: WhaleEvent;
+  name: string;
+  summary: WhaleFilteredSummary | undefined;
+  maxAmount: number;
+  cols: WhaleStreamColumns;
+  selected: boolean;
+  windowId: WindowId;
+  onSelect: (code: SymbolCode) => void;
+}) {
+  const netWon = summary?.netWon ?? 0;
+  const barPct = Math.min(100, Math.round((ev.amountWon / maxAmount) * 100));
+  return (
+    <tr
+      tabIndex={0}
+      data-symbol={ev.symbol}
+      data-selected={selected ? "" : undefined}
+      {...symbolDragProps({ code: ev.symbol, name, sourceWindow: windowId })}
+      onClick={() => onSelect(ev.symbol)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onSelect(ev.symbol);
+        }
+      }}
+    >
+      <td>{formatWhaleTime(ev.at, cols.compactTime)}</td>
+      <td>
+        <div className="wh-stock">
+          <span className="wh-stock-name">{name}</span>
+          <span className="wh-stock-code wh-col-code">{ev.symbol}</span>
+        </div>
+      </td>
+      <td className="wh-center">
+        <span className="wh-side" data-side={ev.side}>{ev.side === "buy" ? "매수" : "매도"}</span>
+      </td>
+      <td className="wh-num wh-amt-cell">
+        <div className="wh-amt-bar" data-side={ev.side} style={{ width: `${barPct}%` }} />
+        <span className={`wh-amt-val ${ev.side === "buy" ? "wh-up" : "wh-down"}`}>{formatWhaleWon(ev.amountWon)}</span>
+      </td>
+      {cols.showPrice && <td className="wh-num">{formatPrice(ev.price, false)}</td>}
+      {cols.showCount && (
+        <td className="wh-center">
+          <span className="wh-up">{summary?.buyCount ?? 0}</span>/<span className="wh-down">{summary?.sellCount ?? 0}</span>
+        </td>
+      )}
+      {cols.showNet && (
+        <td className={`wh-num ${netWon > 0 ? "wh-up" : netWon < 0 ? "wh-down" : ""}`}>{formatWhaleWon(netWon, true)}</td>
+      )}
+    </tr>
+  );
+});
+
+const WhaleRankTableRow = memo(function WhaleRankTableRow({
+  row,
+  rank,
+  cols,
+  selected,
+  windowId,
+  onSelect,
+}: {
+  row: WhaleRankRow;
+  rank: number;
+  cols: WhaleRankColumns;
+  selected: boolean;
+  windowId: WindowId;
+  onSelect: (code: SymbolCode) => void;
+}) {
+  return (
+    <tr
+      tabIndex={0}
+      data-symbol={row.symbol}
+      data-selected={selected ? "" : undefined}
+      {...symbolDragProps({ code: row.symbol, name: row.name, sourceWindow: windowId })}
+      onClick={() => onSelect(row.symbol)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onSelect(row.symbol);
+        }
+      }}
+    >
+      <td className="wh-center">{rank}</td>
+      <td>
+        <div className="wh-stock">
+          <span className="wh-stock-name">{row.name}</span>
+          <span className="wh-stock-code wh-col-code">{row.symbol}</span>
+        </div>
+      </td>
+      {cols.showPrice && <td className="wh-num">{formatPrice(row.lastPrice, false)}</td>}
+      <td className="wh-center">
+        {row.totalCount} (<span className="wh-up">{row.buyCount}</span>/<span className="wh-down">{row.sellCount}</span>)
+      </td>
+      <td className={`wh-num ${row.netWon > 0 ? "wh-up" : row.netWon < 0 ? "wh-down" : ""}`}>{formatWhaleWon(row.netWon, true)}</td>
+      {cols.showTotal && <td className="wh-num">{formatWhaleWon(row.totalWon)}</td>}
+    </tr>
+  );
+});
 
 function useWatched(id: WindowId): SymbolCode | null {
   const activeCell = useSelectionStore((s) => s.activeCell);
@@ -38,13 +155,12 @@ export function WhaleWindow({ id }: { id: WindowId }) {
   const link = useFeedLink();
   const connected = link === null || link.state === "connected";
   const watched = useWatched(id);
-  const liveSnapshot = useSyncExternalStore(
-    (onStoreChange) => whaleBook.subscribe(onStoreChange),
-    () => whaleBook.getSnapshot(),
-  );
-
   const [paused, setPaused] = useState(false);
-  const [frozenSnapshot, setFrozenSnapshot] = useState(liveSnapshot);
+  const [frozenSnapshot, setFrozenSnapshot] = useState(() => whaleBook.getSnapshot());
+  const snapshot = useSyncExternalStore(
+    paused ? NOOP_SUBSCRIBE : subscribeWhaleBook,
+    () => (paused ? frozenSnapshot : whaleBook.getSnapshot()),
+  );
   const [minWon, setMinWon] = useState<number>(DEFAULT_WHALE_MIN_WON);
   const [customInput, setCustomInput] = useState("");
   const [side, setSide] = useState<WhaleSideFilter>("all");
@@ -52,27 +168,12 @@ export function WhaleWindow({ id }: { id: WindowId }) {
   const [query, setQuery] = useState("");
   const [rankSort, setRankSort] = useState<WhaleRankSort>("count");
   const [clearedAfterId, setClearedAfterId] = useState<number | null>(null);
-  const bodyRef = useRef<HTMLDivElement>(null);
   const [bodyWidth, setBodyWidth] = useState(600);
 
   useEffect(() => dropPendingOpen, []);
 
-  useEffect(() => {
-    const element = bodyRef.current;
-    if (!element) return;
-    const sync = () => {
-      if (element.clientWidth > 0) setBodyWidth(element.clientWidth);
-    };
-    sync();
-    const observer = new ResizeObserver(sync);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-
   const streamCols = useMemo(() => fitWhaleStreamColumns(bodyWidth), [bodyWidth]);
   const rankCols = useMemo(() => fitWhaleRankColumns(bodyWidth), [bodyWidth]);
-
-  const snapshot = paused ? frozenSnapshot : liveSnapshot;
 
   const seenCodes = useMemo(() => {
     const set = new Set<SymbolCode>();
@@ -87,7 +188,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
     return map;
   }, [symbolInfos]);
 
-  const nameOf = (code: SymbolCode): string => nameByCode.get(code) ?? code;
+  const nameOf = useCallback((code: SymbolCode): string => nameByCode.get(code) ?? code, [nameByCode]);
 
   const visibleEvents = useMemo(
     () => (clearedAfterId === null ? snapshot.events : snapshot.events.filter((ev) => ev.id > clearedAfterId)),
@@ -96,8 +197,22 @@ export function WhaleWindow({ id }: { id: WindowId }) {
 
   const filtered = useMemo(
     () => filterWhaleEvents(visibleEvents, minWon, side, query, nameOf),
-    [visibleEvents, minWon, side, query, nameByCode],
+    [visibleEvents, minWon, side, query, nameOf],
   );
+
+  const windowed = useWindowedRows(view === "stream" ? filtered.length : 0);
+
+  useEffect(() => {
+    const element = windowed.scroller.current;
+    if (!element) return;
+    const sync = () => {
+      if (element.clientWidth > 0) setBodyWidth(element.clientWidth);
+    };
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [windowed.scroller]);
 
   const filteredSummaryBySymbol = useMemo(
     () => (view === "stream" ? summarizeWhaleEvents(filtered) : null),
@@ -106,7 +221,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
 
   const rankRows = useMemo(
     () => (view === "rank" ? aggregateWhaleRows(filtered, rankSort, nameOf) : []),
-    [view, filtered, rankSort, nameByCode],
+    [view, filtered, rankSort, nameOf],
   );
 
   const totals = useMemo(() => {
@@ -120,7 +235,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
   }, [filtered]);
 
   const togglePause = () => {
-    if (!paused) setFrozenSnapshot(liveSnapshot);
+    if (!paused) setFrozenSnapshot(whaleBook.getSnapshot());
     setPaused((p) => !p);
   };
 
@@ -138,9 +253,9 @@ export function WhaleWindow({ id }: { id: WindowId }) {
     if (parsed !== null) setMinWon(parsed);
   };
 
-  const selectSymbol = (code: SymbolCode) => {
+  const selectSymbol = useCallback((code: SymbolCode) => {
     void openResult(queryClient, code, id);
-  };
+  }, [queryClient, id]);
 
   const maxAmount = useMemo(() => {
     let max = 300_000_000;
@@ -149,6 +264,9 @@ export function WhaleWindow({ id }: { id: WindowId }) {
     }
     return max;
   }, [filtered]);
+
+  const streamColCount = 4 + (streamCols.showPrice ? 1 : 0) + (streamCols.showCount ? 1 : 0) + (streamCols.showNet ? 1 : 0);
+  const visibleStreamSlice = filtered.slice(windowed.range.start, windowed.range.end);
 
   return (
     <div className="wh-window" data-testid="whale-window">
@@ -209,82 +327,62 @@ export function WhaleWindow({ id }: { id: WindowId }) {
         />
       </div>
 
-      <div ref={bodyRef} className="wh-body">
+      <div ref={windowed.scroller} className="wh-body" onScroll={windowed.onScroll}>
         {!connected ? (
           <FeedConnectGate message={link?.message} />
         ) : view === "stream" ? (
           filtered.length === 0 ? (
             <p className="wh-empty" data-testid="whale-empty">조건에 맞는 고래 체결이 없습니다</p>
           ) : (
-            <table className="wh-table" data-testid="whale-stream-table">
-              <colgroup>
-                <col style={{ width: `${streamCols.timeWidth}px` }} />
-                <col />
-                <col style={{ width: "44px" }} />
-                <col style={{ width: "86px" }} />
-                {streamCols.showPrice && <col style={{ width: "74px" }} />}
-                {streamCols.showCount && <col style={{ width: "64px" }} />}
-                {streamCols.showNet && <col style={{ width: "82px" }} />}
-              </colgroup>
-              <thead>
-                <tr>
-                  <th>시각</th>
-                  <th>종목</th>
-                  <th className="wh-center">구분</th>
-                  <th className="wh-num">체결금액</th>
-                  {streamCols.showPrice && <th className="wh-num">체결가</th>}
-                  {streamCols.showCount && <th className="wh-center">횟수</th>}
-                  {streamCols.showNet && <th className="wh-num">순매수</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.slice(0, 200).map((ev) => {
-                  const summary = filteredSummaryBySymbol?.get(ev.symbol);
-                  const netWon = summary?.netWon ?? 0;
-                  const barPct = Math.min(100, Math.round((ev.amountWon / maxAmount) * 100));
-                  return (
-                    <tr
-                      key={ev.id}
-                      tabIndex={0}
-                      data-symbol={ev.symbol}
-                      data-selected={watched === ev.symbol ? "" : undefined}
-                      {...symbolDragProps({ code: ev.symbol, name: nameOf(ev.symbol), sourceWindow: id })}
-                      onClick={() => selectSymbol(ev.symbol)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          selectSymbol(ev.symbol);
-                        }
-                      }}
-                    >
-                      <td>{formatWhaleTime(ev.at, streamCols.compactTime)}</td>
-                      <td>
-                        <div className="wh-stock">
-                          <span className="wh-stock-name">{nameOf(ev.symbol)}</span>
-                          <span className="wh-stock-code wh-col-code">{ev.symbol}</span>
-                        </div>
-                      </td>
-                      <td className="wh-center">
-                        <span className="wh-side" data-side={ev.side}>{ev.side === "buy" ? "매수" : "매도"}</span>
-                      </td>
-                      <td className="wh-num wh-amt-cell">
-                        <div className="wh-amt-bar" data-side={ev.side} style={{ width: `${barPct}%` }} />
-                        <span className={`wh-amt-val ${ev.side === "buy" ? "wh-up" : "wh-down"}`}>{formatWhaleWon(ev.amountWon)}</span>
-                      </td>
-                      {streamCols.showPrice && <td className="wh-num">{formatPrice(ev.price, false)}</td>}
-                      {streamCols.showCount && (
-                        <td className="wh-center">
-                          <span className="wh-up">{summary?.buyCount ?? 0}</span>/<span className="wh-down">{summary?.sellCount ?? 0}</span>
-                        </td>
-                      )}
-                      {streamCols.showNet && (
-                        <td className={`wh-num ${netWon > 0 ? "wh-up" : netWon < 0 ? "wh-down" : ""}`}>{formatWhaleWon(netWon, true)}</td>
-                      )}
+            <div ref={windowed.list}>
+              <table className="wh-table" data-testid="whale-stream-table">
+                <colgroup>
+                  <col style={{ width: `${streamCols.timeWidth}px` }} />
+                  <col />
+                  <col style={{ width: "44px" }} />
+                  <col style={{ width: "86px" }} />
+                  {streamCols.showPrice && <col style={{ width: "74px" }} />}
+                  {streamCols.showCount && <col style={{ width: "64px" }} />}
+                  {streamCols.showNet && <col style={{ width: "82px" }} />}
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th>시각</th>
+                    <th>종목</th>
+                    <th className="wh-center">구분</th>
+                    <th className="wh-num">체결금액</th>
+                    {streamCols.showPrice && <th className="wh-num">체결가</th>}
+                    {streamCols.showCount && <th className="wh-center">횟수</th>}
+                    {streamCols.showNet && <th className="wh-num">순매수</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {windowed.spacing.paddingTop > 0 && (
+                    <tr className="wh-spacer-row" aria-hidden="true">
+                      <td colSpan={streamColCount} style={{ height: windowed.spacing.paddingTop }} />
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                  )}
+                  {visibleStreamSlice.map((ev) => (
+                    <WhaleStreamRow
+                      key={ev.id}
+                      ev={ev}
+                      name={nameOf(ev.symbol)}
+                      summary={filteredSummaryBySymbol?.get(ev.symbol)}
+                      maxAmount={maxAmount}
+                      cols={streamCols}
+                      selected={watched === ev.symbol}
+                      windowId={id}
+                      onSelect={selectSymbol}
+                    />
+                  ))}
+                  {windowed.spacing.paddingBottom > 0 && (
+                    <tr className="wh-spacer-row" aria-hidden="true">
+                      <td colSpan={streamColCount} style={{ height: windowed.spacing.paddingBottom }} />
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
           )
         ) : rankRows.length === 0 ? (
           <p className="wh-empty" data-testid="whale-empty">집계할 고래 체결이 없습니다</p>
@@ -354,34 +452,15 @@ export function WhaleWindow({ id }: { id: WindowId }) {
             </thead>
             <tbody>
               {rankRows.map((row, idx) => (
-                <tr
+                <WhaleRankTableRow
                   key={row.symbol}
-                  tabIndex={0}
-                  data-symbol={row.symbol}
-                  data-selected={watched === row.symbol ? "" : undefined}
-                  {...symbolDragProps({ code: row.symbol, name: row.name, sourceWindow: id })}
-                  onClick={() => selectSymbol(row.symbol)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      selectSymbol(row.symbol);
-                    }
-                  }}
-                >
-                  <td className="wh-center">{idx + 1}</td>
-                  <td>
-                    <div className="wh-stock">
-                      <span className="wh-stock-name">{row.name}</span>
-                      <span className="wh-stock-code wh-col-code">{row.symbol}</span>
-                    </div>
-                  </td>
-                  {rankCols.showPrice && <td className="wh-num">{formatPrice(row.lastPrice, false)}</td>}
-                  <td className="wh-center">
-                    {row.totalCount} (<span className="wh-up">{row.buyCount}</span>/<span className="wh-down">{row.sellCount}</span>)
-                  </td>
-                  <td className={`wh-num ${row.netWon > 0 ? "wh-up" : row.netWon < 0 ? "wh-down" : ""}`}>{formatWhaleWon(row.netWon, true)}</td>
-                  {rankCols.showTotal && <td className="wh-num">{formatWhaleWon(row.totalWon)}</td>}
-                </tr>
+                  row={row}
+                  rank={idx + 1}
+                  cols={rankCols}
+                  selected={watched === row.symbol}
+                  windowId={id}
+                  onSelect={selectSymbol}
+                />
               ))}
             </tbody>
           </table>

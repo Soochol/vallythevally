@@ -222,6 +222,21 @@
   background: var(--accent-soft);
 }
 
+.wh-table tbody tr.wh-spacer-row {
+  height: auto;
+  border-bottom: none;
+  cursor: default;
+}
+
+.wh-table tbody tr.wh-spacer-row:hover {
+  background: transparent;
+}
+
+.wh-table tbody tr.wh-spacer-row td {
+  padding: 0;
+  height: auto;
+}
+
 .wh-table td {
   box-sizing: border-box;
   height: var(--tape-row-h);
