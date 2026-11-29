@@ -312,6 +312,10 @@
   .hm-zoom-cols span:last-child { display: none; }
 }
 
+@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
+  .hm-list-search input { font-size: var(--fs-l); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .hm-tile, .hm-chip, .hm-atlas-agg { transition: none; }
 }

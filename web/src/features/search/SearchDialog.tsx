@@ -63,7 +63,7 @@ const commandRowsOf = (commands: readonly SearchCommand[], query: string, comman
 const directionOf = (rate: number): ChangeDirection => rate > 0 ? "up" : rate < 0 ? "down" : "flat";
 
 const ROW_GRID = "grid min-h-[36px] cursor-pointer items-center gap-2 rounded-m px-3 text-s phone:text-m";
-const SYMBOL_COLUMNS = "grid-cols-[20px_minmax(0,1fr)_56px_96px_72px] max-md:grid-cols-[20px_minmax(0,1fr)_96px_72px] phone:grid-cols-[44px_minmax(0,1fr)_88px_72px]";
+const SYMBOL_COLUMNS = "grid-cols-[20px_minmax(0,1fr)_56px_96px_72px] phone:grid-cols-[44px_minmax(0,1fr)_88px_72px]";
 const COMMAND_COLUMNS = "grid-cols-[20px_minmax(0,1fr)_auto]";
 
 export function SearchDialog() {
@@ -229,11 +229,11 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
       ? <><Hint keys={["↵"]}>넣기</Hint><Hint keys={["Tab"]}>넣을 곳</Hint><Hint keys={["Esc"]}>닫기</Hint></>
       : <><Hint keys={["↑", "↓"]}>고르기</Hint><Hint keys={["↵"]}>{purpose === "page" ? "보낼 연동 색 차트에 열기" : "열기"}</Hint><Hint keys={["☆", "Ctrl+↵"]} joiner="·">관심종목</Hint><Hint keys={["Shift+↵"]}>비교</Hint><Hint keys={["Esc"]}>닫기</Hint></>;
 
-  return <CommandFrame solid labelledBy={`${ids}-title`} onClose={close} width="h-[min(640px,80dvh)] w-[min(840px,calc(100vw-32px))] phone:h-[80dvh]">
+  return <CommandFrame solid labelledBy={`${ids}-title`} onClose={close} width="h-[min(640px,80dvh)] w-[min(840px,calc(100vw-32px))]">
     <div className="flex min-h-0 flex-1 flex-col">
       <h2 id={`${ids}-title`} className="sr-only">{purpose === "watch" ? "관심종목에 넣을 종목 검색" : "종목 검색"}</h2>
       {purpose === "open" && mode.kind === "symbols" && (
-        <div className="flex flex-none flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-2 text-xs" data-testid="search-target-bar">
+        <div className="flex flex-none flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-2 text-xs" data-testid="search-target-bar" data-search-secondary="">
           <span className="text-text-3">변경 대상</span>
           <div role="group" aria-label="변경 대상" className="ui-seg" data-size="sm">
             {targetOptions.map((option) => (
@@ -268,17 +268,17 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
           </button>
         </div>
       )}
-      <div className="flex flex-none flex-wrap items-center gap-2 border-b border-line px-4 py-3 focus-within:border-accent">
+      <div className="flex flex-none flex-wrap items-center gap-2 border-b border-line px-4 py-3 focus-within:border-accent phone-land:py-1">
         <label className="flex min-w-[180px] flex-1 items-center gap-2 text-l text-text-3">
           <SearchIcon size={20} />
           <input ref={inputRef} onKeyDown={onKeyDown} autoFocus value={input} onChange={(e) => setInput(e.target.value)}
             placeholder="종목 이름, 코드, 초성 · >로 명령" aria-label="종목 검색" role="combobox"
             aria-expanded={!offline && rows.length > 0} aria-controls={offline ? undefined : `${ids}-list`} aria-autocomplete="list"
             aria-activedescendant={activeIndex >= 0 ? optionId(activeIndex) : undefined}
-            autoComplete="off" spellCheck={false} className="min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-text-3 phone:min-h-11" />
+            autoComplete="off" spellCheck={false} className="min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-text-3 phone:h-11 phone:text-l" />
         </label>
         <button type="button" aria-label="검색 닫기" title="검색 닫기 (Esc)" className="icon-btn order-last phone:order-none phone:h-11 phone:w-11" onClick={close}><CloseIcon /></button>
-        {mode.kind === "symbols" && <div role="group" aria-label="시장 필터" className="ui-seg max-md:w-full" data-size="sm">
+        {mode.kind === "symbols" && <div role="group" aria-label="시장 필터" data-search-secondary="" className="ui-seg max-md:w-full" data-size="sm">
           {MARKET_FILTERS.map(({ value, label }) => <button key={value} type="button" aria-pressed={market === value} onClick={() => setMarket(value)} className="ui-seg-item text-xs max-md:flex-1">{label}</button>)}
         </div>}
       </div>
@@ -289,7 +289,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
         <ul ref={list} id={`${ids}-list`} role="listbox" aria-label={purpose === "watch" ? "관심종목에 넣을 종목" : query === "" ? "관심종목과 최근 본 종목" : "검색 결과"}
           aria-busy={!selectable && !search.isError} className="min-w-0 flex-1 overflow-auto p-1">
           {rows.map((row, i) => <Fragment key={row.kind === "symbol" ? `${row.group}-${row.info.code}` : row.command.id}>
-            {row.group !== rows[i - 1]?.group && <li role="presentation" className="px-3 pb-1 pt-3 text-xs text-text-3">{row.kind === "command" ? COMMAND_ROW_LABEL[row.group] : GROUP_LABEL[row.group]}</li>}
+            {row.group !== rows[i - 1]?.group && <li role="presentation" className="px-3 pb-1 pt-3 text-xs text-text-3 phone-land:pt-1">{row.kind === "command" ? COMMAND_ROW_LABEL[row.group] : GROUP_LABEL[row.group]}</li>}
             <li id={optionId(i)} role="option" aria-selected={i === activeIndex} aria-disabled={!selectable}
               data-symbol={row.kind === "symbol" && selectable ? row.info.code : undefined}
               onPointerMove={() => selectable && i !== activeIndex && setActive(i)} onClick={(e) => choose(row, e)}
@@ -301,7 +301,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
                   <span className="flex-none whitespace-nowrap text-xs text-text-3"><Marked text={row.info.code} query={query} /></span>
                   {putGroup?.symbols.includes(row.info.code) && <span className="max-w-[9rem] flex-none truncate text-xs text-text-2">✓ {putGroup.name}에 있음</span>}
                 </span>
-                <span data-cell="market" className="justify-self-start whitespace-nowrap rounded-s border border-line bg-surface px-1 text-xs text-text-2 max-md:hidden">{row.info.kind === "etf" || row.info.kind === "etn" ? KIND_LABEL[row.info.kind] : MARKET_LABEL[row.info.market]}</span>
+                <span data-cell="market" className="justify-self-start whitespace-nowrap rounded-s border border-line bg-surface px-1 text-xs text-text-2 phone:hidden">{row.info.kind === "etf" || row.info.kind === "etn" ? KIND_LABEL[row.info.kind] : MARKET_LABEL[row.info.market]}</span>
                 <QuoteCells quote={bySymbol.get(row.info.code)} />
               </> : <>
                 <span className="text-text-3">{row.command.icon ? <row.command.icon size={16} /> : <ChevronIcon size={16} />}</span>
