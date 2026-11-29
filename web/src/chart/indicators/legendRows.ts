@@ -4,7 +4,7 @@ import { iconMarkup, type MarkupIcon } from "../../features/icons";
 import { axisSlotLabel, type ResolvedAxisSlot } from "./scales";
 import { type FinancialReport, indicatorErrorText, type IndicatorRow, type PriceLegendValues } from "./layer";
 import type { FinancialDetailRow } from "../financials";
-import { FOLD_ABOVE_ROWS, indicatorRowsFolded, type LegendField, type LegendProjection, type LegendTier } from "../legendProjection";
+import { indicatorRowsFoldable, indicatorRowsFolded, type LegendField, type LegendProjection, type LegendTier } from "../legendProjection";
 import { sameSlotSignature, type SlotSignature, slotSignature } from "../legendShapes";
 import { indicatorsPinnedOpen, onIndicatorsPinnedChange, setIndicatorsPinnedOpen } from "../legendFold";
 
@@ -132,6 +132,7 @@ export class IndicatorLegend {
   private readonly rows = new Map<string, RowEls>();
   private tier: LegendTier = "compact";
   private open = false;
+  private pendingExpand = false;
   private cellId: string | undefined;
   private unsubscribePinned: () => void;
 
@@ -151,13 +152,15 @@ export class IndicatorLegend {
     if (typeof Node !== "undefined" && target instanceof Node && typeof this.priceBox.contains === "function" && this.priceBox.contains(target)) return;
     if (typeof Element !== "undefined" && target instanceof Element && target.closest(".ip-popover, .ui-popover")) return;
     this.open = false;
+    this.pendingExpand = false;
     this.syncFold();
   };
 
   private readonly onDocumentKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== "Escape" || !this.open) return;
-    if (typeof document.querySelector === "function" && document.querySelector(".ip-popover") !== null) return;
+    if (typeof document.querySelector === "function" && document.querySelector(".ip-popover, .ui-popover") !== null) return;
     this.open = false;
+    this.pendingExpand = false;
     this.syncFold();
   };
 
@@ -188,42 +191,67 @@ export class IndicatorLegend {
     this.unsubscribePinned();
     this.unsubscribePinned = this.subscribePinned();
     this.open = false;
+    this.pendingExpand = false;
     this.syncFold();
     this.onFoldChange();
   }
 
   setTier(tier: LegendTier): void {
+    const keepOpen = this.pendingExpand && tier === "minimal" && this.tier === "compact";
+    this.pendingExpand = false;
     if (this.tier === tier) return;
     this.tier = tier;
-    this.open = false;
+    this.open = keepOpen;
     this.syncFold();
   }
 
-  private isFolded(): boolean {
-    return indicatorRowsFolded(this.tier, this.layoutRows.length, indicatorsPinnedOpen(this.cellId));
+  private foldState(tier: LegendTier = this.tier): {
+    readonly count: number;
+    readonly hiddenCount: number;
+    readonly allHidden: boolean;
+    readonly foldable: boolean;
+    readonly folded: boolean;
+    readonly expanded: boolean;
+  } {
+    const count = this.layoutRows.length;
+    let hiddenCount = 0;
+    for (const row of this.layoutRows) if (row.state === "hidden") hiddenCount++;
+    const allHidden = count > 0 && hiddenCount === count;
+    const pinnedOpen = indicatorsPinnedOpen(this.cellId);
+    const foldable = indicatorRowsFoldable(tier, count, allHidden);
+    const folded = indicatorRowsFolded(tier, count, pinnedOpen, allHidden);
+    const expanded = folded ? (tier === this.tier && this.open) : foldable;
+    return { count, hiddenCount, allHidden, foldable, folded, expanded };
   }
 
   private toggleFold(): void {
     if (this.tier === "minimal") {
+      this.pendingExpand = false;
       this.open = !this.open;
       this.syncFold();
       return;
     }
-    setIndicatorsPinnedOpen(this.cellId, this.isFolded());
+    const expanding = this.foldState().folded;
+    this.pendingExpand = expanding;
+    setIndicatorsPinnedOpen(this.cellId, expanding);
   }
 
   private syncFold(): void {
-    const count = this.layoutRows.length;
-    const folded = indicatorRowsFolded(this.tier, count, indicatorsPinnedOpen(this.cellId));
-    const foldable = this.tier === "minimal" ? count > 0 : count > FOLD_ABOVE_ROWS;
+    const { count, hiddenCount, allHidden, foldable, folded, expanded } = this.foldState();
     if (!folded) this.open = false;
-    const expanded = folded ? this.open : foldable;
     this.priceBox.toggleAttribute("data-folded", folded);
     this.priceBox.toggleAttribute("data-open", folded && this.open);
     if (folded) this.rowsBox.dataset.chartControl = "";
     else delete this.rowsBox.dataset.chartControl;
     this.fold.hidden = !foldable;
+    this.fold.toggleAttribute("data-all-hidden", allHidden);
+    this.fold.classList.toggle("opacity-60", allHidden);
     this.fold.setAttribute("aria-expanded", String(expanded));
+    this.fold.title = allHidden
+      ? `숨겨진 지표 ${count}개 · 눌러서 ${expanded ? "접기" : "펼치기"}`
+      : hiddenCount > 0
+        ? `지표 ${count}개 (숨김 ${hiddenCount}개) · 눌러서 ${expanded ? "접기" : "펼치기"}`
+        : "";
     const label = this.fold.firstElementChild;
     if (label && label.textContent !== `지표 ${count}`) label.textContent = `지표 ${count}`;
     const caret = this.fold.lastElementChild;
@@ -231,11 +259,20 @@ export class IndicatorLegend {
     if (caret && caret.textContent !== nextCaret) caret.textContent = nextCaret;
   }
 
+  private priceRowsChanged(rows: readonly IndicatorRow[]): boolean {
+    let index = 0;
+    for (const row of rows) {
+      if (row.panel) continue;
+      const prev = this.layoutRows[index];
+      if (!prev || prev.id !== row.id || prev.state !== row.state) return true;
+      index++;
+    }
+    return index !== this.layoutRows.length;
+  }
+
   render(rows: IndicatorRow[], panes: readonly PaneBounds[] | null, axisWidth?: number, leftAxisWidth = 0): void {
     const focused = document.activeElement;
-    let priceRowCount = 0;
-    for (const row of rows) if (!row.panel) priceRowCount++;
-    if (priceRowCount !== this.layoutRows.length) {
+    if (this.priceRowsChanged(rows)) {
       this.layoutRows = rows.filter((row) => !row.panel);
       this.layoutSignature = null;
       this.syncFold();
@@ -266,7 +303,7 @@ export class IndicatorLegend {
           const slotIndex = row.panel.slotIndex ?? 0;
           const memberCount = row.panel.memberCount ?? 1;
           const collapsed = row.panel.collapsed === true;
-          const layoutKey = `${r.lastCollapsed}:${r.lastHasDetail}:${slotIndex}:${memberCount}`;
+          const layoutKey = `${r.lastCollapsed}:${r.lastHasDetail}:${slotIndex}:${memberCount}:${collapsed ? `${r.lastState}:${r.lastName}` : ""}`;
           const entry = { elements: r, paneTop, paneHeight, layoutKey, slotIndex, collapsed };
           const list = panelGroups.get(row.panel.index);
           if (list) list.push(entry);
@@ -371,14 +408,16 @@ export class IndicatorLegend {
     return changed;
   }
 
-  projection(): LegendProjection {
+  projection(tier: LegendTier = this.tier): LegendProjection {
+    const { count, foldable, folded } = this.foldState(tier);
     const root = el("div", this.priceBox.className);
     root.dataset.indicatorFoldBox = "";
-    root.toggleAttribute("data-folded", this.priceBox.hasAttribute("data-folded"));
+    root.toggleAttribute("data-folded", folded);
     const rowsBox = el("div", ROWS_BOX);
-    if (!this.fold.hidden) {
+    if (foldable) {
       const fold = foldButton();
-      fold.firstElementChild!.textContent = this.fold.firstElementChild?.textContent ?? "";
+      fold.firstElementChild!.textContent = `지표 ${count}`;
+      if (fold.lastElementChild) fold.lastElementChild.textContent = folded ? "▾" : "▴";
       root.append(fold);
     }
     root.append(rowsBox);

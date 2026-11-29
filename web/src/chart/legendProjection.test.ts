@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { denserTier, indicatorRowsFolded, legendTier } from "./legendProjection";
+import { denserTier, indicatorRowsFoldable, indicatorRowsFolded, legendTier } from "./legendProjection";
 
 const measured = (chartWidth: number, paneHeight: number, phone = false) => legendTier({ chartWidth, paneHeight, phone });
 
@@ -47,5 +47,18 @@ describe("지표 줄 접기", () => {
   test("최소 단계는 지표가 하나라도 있으면 접고 펼침 고정도 따르지 않는다", () => {
     expect(indicatorRowsFolded("minimal", 1, true)).toBe(true);
     expect(indicatorRowsFolded("minimal", 0, false)).toBe(false);
+  });
+
+  test("가격 지표가 모두 숨김 상태이면 셋 이하라도 접기·펴기 버튼이 유지되고 펼침 고정을 따른다", () => {
+    expect(indicatorRowsFoldable("compact", 0, true)).toBe(false);
+    expect(indicatorRowsFoldable("compact", 1, false)).toBe(false);
+    expect(indicatorRowsFoldable("compact", 3, false)).toBe(false);
+    expect(indicatorRowsFoldable("compact", 1, true)).toBe(true);
+    expect(indicatorRowsFoldable("compact", 3, true)).toBe(true);
+    expect(indicatorRowsFoldable("compact", 4, true)).toBe(true);
+    expect(indicatorRowsFolded("compact", 3, false, true)).toBe(true);
+    expect(indicatorRowsFolded("compact", 3, true, true)).toBe(false);
+    expect(indicatorRowsFolded("compact", 1, false, true)).toBe(true);
+    expect(indicatorRowsFolded("minimal", 3, true, true)).toBe(true);
   });
 });

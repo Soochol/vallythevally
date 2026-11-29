@@ -456,3 +456,111 @@ test("두 차트 칸 중 한 칸만 지표를 접어도 다른 칸은 펼쳐진 
   await expect(secondPill).toHaveAttribute("aria-expanded", "true");
   await expect(secondRow).toBeVisible();
 });
+
+test("이동평균선 3개를 모두 숨김 처리해도 지표 3 접기 버튼이 유지되어 접고 펼치며 다시 켤 수 있다", async ({ page, scenario }) => {
+  await page.addInitScript(installChartProbe);
+  seedCharts(scenario, [chartWindow("cell-0", { indicators: movingAverages(3) }, "D")]);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await ready(page);
+
+  const current = cell(page);
+  const foldBox = current.locator("[data-indicator-fold-box]");
+  const pill = current.getByRole("button", { name: /^지표 3/ });
+  await expect(pill).toBeHidden();
+
+  for (const period of [5, 10, 20]) {
+    const row = current.locator(`[data-indicator-row="ma${period}"]`);
+    await row.hover();
+    await row.getByRole("button", { name: /숨기기/ }).click();
+    await expect(row.getByRole("button", { name: /보이기/ })).toBeVisible();
+  }
+
+  await expect(pill).toBeVisible();
+  await expect(pill).toHaveAttribute("data-all-hidden", "");
+  await expect(pill).toHaveAttribute("aria-expanded", "true");
+
+  await pill.click();
+  await expect(foldBox).toHaveAttribute("data-folded", "");
+  await expect(pill).toHaveAttribute("aria-expanded", "false");
+  await expect(current.locator('[data-indicator-row="ma5"]')).toBeHidden();
+
+  await page.reload();
+  await ready(page);
+  await expect(pill).toBeVisible();
+  await expect(foldBox).toHaveAttribute("data-folded", "");
+  await expect(pill).toHaveAttribute("aria-expanded", "false");
+
+  await pill.click();
+  await expect(foldBox).not.toHaveAttribute("data-folded", "");
+  const ma5Row = current.locator('[data-indicator-row="ma5"]');
+  await expect(ma5Row).toBeVisible();
+  await ma5Row.getByRole("button", { name: /보이기/ }).click();
+  await expect(ma5Row.getByRole("button", { name: /숨기기/ })).toHaveCount(1);
+  await expect(pill).toBeHidden();
+});
+
+test("이동평균선 4개를 모두 숨김 처리해도 지표 4 버튼이 유지되고 접기·펼침과 설정 열기가 동작한다", async ({ page, scenario }) => {
+  await page.addInitScript(installChartProbe);
+  seedCharts(scenario, [chartWindow("cell-0", { indicators: movingAverages(4) }, "D")]);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await ready(page);
+
+  const current = cell(page);
+  const foldBox = current.locator("[data-indicator-fold-box]");
+  const pill = current.getByRole("button", { name: /^지표 4/ });
+  await expect(pill).toBeVisible();
+
+  for (const period of [5, 10, 20, 60]) {
+    const row = current.locator(`[data-indicator-row="ma${period}"]`);
+    await row.hover();
+    await row.getByRole("button", { name: /숨기기/ }).click();
+    await expect(row.getByRole("button", { name: /보이기/ })).toBeVisible();
+  }
+
+  await expect(pill).toBeVisible();
+  await expect(pill).toHaveAttribute("data-all-hidden", "");
+  await pill.click();
+  await expect(foldBox).toHaveAttribute("data-folded", "");
+  await expect(pill).toHaveAttribute("aria-expanded", "false");
+
+  await pill.click();
+  await expect(foldBox).not.toHaveAttribute("data-folded", "");
+  const ma20Row = current.locator('[data-indicator-row="ma20"]');
+  await expect(ma20Row).toBeVisible();
+  await ma20Row.locator("[data-indicator-edit]").click();
+  await expect(page.getByRole("dialog", { name: "이동평균 단순 20 설정", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await ma20Row.getByRole("button", { name: /보이기/ }).click();
+  await expect(pill).toBeVisible();
+  await expect(pill).not.toHaveAttribute("data-all-hidden", "");
+});
+
+test("좁은 폭에서 넘쳐 최소 단계가 된 3개 이동평균선을 드롭다운에서 연속 숨김해도 목록이 닫히지 않고 모두 숨긴 뒤에도 지표 3 버튼이 남는다", async ({ page, scenario }) => {
+  await page.addInitScript(installChartProbe);
+  seedCharts(scenario, [chartWindow("cell-0", { indicators: movingAverages(3) }, "D")], { keepOthers: true });
+  saveChartShare(scenario, 0.25);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await ready(page);
+
+  const current = cell(page);
+  const pill = current.getByRole("button", { name: /^지표 3/ });
+  await expect(page.locator("[data-legend-tier]").first()).toHaveAttribute("data-legend-tier", "minimal");
+  await expect(pill).toBeVisible();
+  await pill.click();
+  await expect(pill).toHaveAttribute("aria-expanded", "true");
+
+  for (const period of [5, 10, 20]) {
+    const row = current.locator(`[data-indicator-row="ma${period}"]`);
+    await expect(row).toBeVisible();
+    await row.hover();
+    await row.getByRole("button", { name: /숨기기/ }).click();
+    await expect(row.getByRole("button", { name: /보이기/ })).toBeVisible();
+  }
+
+  await frames(page, 12);
+  await expect(pill).toBeVisible();
+  await expect(pill).toHaveAttribute("data-all-hidden", "");
+});

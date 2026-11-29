@@ -300,7 +300,7 @@ export class ChartController {
     this.crosshairMarker = new CrosshairMarker({ element: el, chart: this.chart, bars: () => this.bars, period: () => this.period() });
     el.addEventListener("pointerleave", this.clearPointedBar);
     this.legend = new Legend(el, {
-      projectRows: () => [this.indicatorLegend.projection(), this.compareLegend.projection()],
+      projectRows: (tier) => [this.indicatorLegend.projection(tier), this.compareLegend.projection()],
       readViewport: () => ({
         pricePane: this.paneBounds()[0] ?? null,
         axisWidth: this.chart.priceScale("right").width() + this.leftAxisWidth(),

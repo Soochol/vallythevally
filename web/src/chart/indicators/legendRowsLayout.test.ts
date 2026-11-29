@@ -113,3 +113,16 @@ test("합쳐진 패널의 지표 줄은 서로 겹치지 않게 세로로 쌓고
   expect(first?.style.left).toBe("68px");
   expect(second?.style.left).toBe("68px");
 });
+
+test("접힌 합친 패널의 첫 지표 상태가 숨김으로 바뀌면 옆 지표의 가로 위치를 다시 잰다", () => {
+  const overlay = new FakeElement("div");
+  const legend = new IndicatorLegend(overlay as unknown as HTMLElement, () => {});
+  const collapsed = (firstState: IndicatorRow["state"]): IndicatorRow[] => [
+    { id: "vol", name: "거래량", color: "#000", values: firstState === "ok" ? [{ text: "100", color: "#000" }] : [], state: firstState, draggable: true, panel: { index: 0, count: 1, collapsed: true, panelId: "p1", slotIndex: 0, memberCount: 2, axisSlot: "right", axisExplicit: false } },
+    { id: "rsi", name: "RSI 14", color: "#000", values: [{ text: "55", color: "#000" }], state: "ok", draggable: true, panel: { index: 0, count: 1, collapsed: true, panelId: "p1", slotIndex: 1, memberCount: 2, axisSlot: "left", axisExplicit: false } },
+  ];
+  legend.render(collapsed("ok"), [{ top: 0, height: 300 }, { top: 300, height: 30 }], 72, 0);
+  operations = [];
+  legend.render(collapsed("hidden"), [{ top: 0, height: 300 }, { top: 300, height: 30 }], 72, 0);
+  expect(operations).toContain("read");
+});
