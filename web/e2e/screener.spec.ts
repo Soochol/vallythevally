@@ -644,3 +644,29 @@ test("아래로 스크롤한 뒤 ↑로 위 줄을 고르면 고른 줄의 위�
   });
   expect(gap).toBeGreaterThanOrEqual(-0.5);
 });
+
+test("결과 목록을 아래로 스크롤해도 개수 줄과 결과 내 검색 입력이 그대로 보인다", async ({ scenario, screener, page }) => {
+  await page.setViewportSize({ width: 1280, height: 520 });
+  scenario.documents.saveScreens({
+    revision: 1,
+    screens: [{ id: "sticky-filter", name: "필터 고정 확인", markets: [], exclude: [], conditions: [{ kind: "new_high", period: "D", field: "close", n: 1, recentBars: 1 }] }],
+  });
+  screener.showStatus(readyStatus());
+  const many = Array.from({ length: 40 }, (_, i) => [`1104${String(i).padStart(2, "0")}`, `가상종목${i}`, "11-06"] as const);
+  screener.showResult(resultRows(many));
+
+  await page.goto("/");
+  await openScreener(page);
+  await runButton(page).click();
+  await expect(rows(page).first()).toBeVisible();
+
+  const search = results(page).getByRole("searchbox", { name: "결과 내 검색" });
+  const beforeTop = (await search.boundingBox())!.y;
+
+  await results(page).locator("[data-screener-scroll]").evaluate((box) => {
+    box.scrollTop = box.scrollHeight;
+  });
+
+  await expect(search).toBeVisible();
+  expect((await search.boundingBox())!.y).toBeCloseTo(beforeTop, 1);
+});

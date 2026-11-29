@@ -251,11 +251,13 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
             </header>
           )}
         </div>
-        <div className="min-h-0 flex-1 overflow-auto">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           {screen ? (
             <Results screen={screen} run={run} rows={rows} filteredRows={filteredRows} filter={resultFilter} status={status} block={block} onRun={execute} onEdit={desktop ? () => setEditing(true) : () => openDialog(id)} selected={active} keyboardFocus={keyboardFocus} onSelect={select} onOpenInCell={openInCell} />
           ) : (
-            <NoScreen query={screens} onCreate={createScreen} onPreset={createPreset} />
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <NoScreen query={screens} onCreate={createScreen} onPreset={createPreset} />
+            </div>
           )}
         </div>
       </div>
@@ -535,7 +537,7 @@ function Results({ screen, run, rows, filteredRows, filter, status, block, onRun
   if (result) return (
     <>
       {failure && (
-        <div role="alert" className="flex flex-none items-start gap-2 border-b border-line px-3 py-2">
+        <div role="alert" className="flex max-h-[40%] flex-none items-start gap-2 overflow-y-auto border-b border-line px-3 py-2">
           <span className="min-w-0 flex-1 text-s">
             <span className="block text-danger">실행하지 못했습니다: {message}</span>
             <span className="block text-xs text-text-2">{KEPT_RESULT}</span>
@@ -547,13 +549,15 @@ function Results({ screen, run, rows, filteredRows, filter, status, block, onRun
     </>
   );
   if (failure) return (
-    <StatePanel title="실행하지 못했습니다" tone="danger" action={<RetryButton disabled={block !== null} onClick={onRun} />}>
-      결과 없음. {message}
-    </StatePanel>
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <StatePanel title="실행하지 못했습니다" tone="danger" action={<RetryButton disabled={block !== null} onClick={onRun} />}>
+        결과 없음. {message}
+      </StatePanel>
+    </div>
   );
-  if (run?.kind === "running") return <FirstRun universe={status?.fullHistory.total ?? null} />;
+  if (run?.kind === "running") return <div className="min-h-0 flex-1 overflow-y-auto"><FirstRun universe={status?.fullHistory.total ?? null} /></div>;
   const { title, body } = NOT_RUN[block ?? "ready"];
-  return <StatePanel title={title}>{body}</StatePanel>;
+  return <div className="min-h-0 flex-1 overflow-y-auto"><StatePanel title={title}>{body}</StatePanel></div>;
 }
 
 function FirstRun({ universe }: { universe: number | null }) {
@@ -626,7 +630,7 @@ function ResultList({ screen, result, rows, filteredRows, filter, running, rerun
   const hasFilter = filter.query.trim() !== "" || filter.onlyRising || filter.onlyBothBuy;
   const hasBothMicro = rows.some((row) => row.programNetMillionWon !== undefined) && rows.some((row) => row.whaleNetMillionWon !== undefined);
   return (
-    <section aria-label="결과" aria-busy={running} className={`flex flex-col ${running ? "opacity-50" : ""}`}>
+    <section aria-label="결과" aria-busy={running} className={`flex min-h-0 flex-1 flex-col ${running ? "opacity-50" : ""}`}>
       <div className="flex h-7 flex-none items-center gap-1.5 pl-3 pr-1.5 text-s">
         <span className="flex-none whitespace-nowrap text-text-2">
           <span className="font-[600] text-text">{hasFilter ? `${count(filteredRows.length)} / ${count(rows.length)}` : count(rows.length)}종목</span> · {dayLabel(result.asOf, result.asOf)} 기준
@@ -698,24 +702,30 @@ function ResultList({ screen, result, rows, filteredRows, filter, running, rerun
         </p>
       )}
       {rows.length === 0 ? (
-        <StatePanel
-          title="결과 없음"
-          action={<button type="button" className="btn btn-sm" onClick={onEdit}><PenIcon size={14} />조건식 고치기</button>}
-        >
-          {result.missingSummary > 0
-            ? `확인한 자료에서는 조건을 모두 만족하는 종목이 없습니다. 자료 누락 ${count(result.missingSummary)}종목은 판정할 수 없습니다.`
-            : `대상 ${count(result.universe)}종목 가운데 조건을 모두 만족하는 종목이 없습니다.`}
-          {left > 0 && ` 상장 기간이나 이력이 짧아 ${count(left)}종목이 빠졌습니다.`}
-        </StatePanel>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <StatePanel
+            title="결과 없음"
+            action={<button type="button" className="btn btn-sm" onClick={onEdit}><PenIcon size={14} />조건식 고치기</button>}
+          >
+            {result.missingSummary > 0
+              ? `확인한 자료에서는 조건을 모두 만족하는 종목이 없습니다. 자료 누락 ${count(result.missingSummary)}종목은 판정할 수 없습니다.`
+              : `대상 ${count(result.universe)}종목 가운데 조건을 모두 만족하는 종목이 없습니다.`}
+            {left > 0 && ` 상장 기간이나 이력이 짧아 ${count(left)}종목이 빠졌습니다.`}
+          </StatePanel>
+        </div>
       ) : filteredRows.length === 0 ? (
-        <StatePanel
-          title="필터 조건에 맞는 종목이 없습니다"
-          action={<button type="button" className="btn btn-sm" onClick={filter.onReset}>필터 초기화</button>}
-        >
-          검색어나 필터를 풀면 결과를 다시 볼 수 있습니다.
-        </StatePanel>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <StatePanel
+            title="필터 조건에 맞는 종목이 없습니다"
+            action={<button type="button" className="btn btn-sm" onClick={filter.onReset}>필터 초기화</button>}
+          >
+            검색어나 필터를 풀면 결과를 다시 볼 수 있습니다.
+          </StatePanel>
+        </div>
       ) : (
-        <ResultTable screen={screen} asOf={result.asOf} rows={filteredRows} selected={selected} keyboardFocus={keyboardFocus} sort={sort} onSort={useScreenerStore.getState().setSort} onSelect={onSelect} onOpenInCell={onOpenInCell} />
+        <div data-screener-scroll className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]">
+          <ResultTable screen={screen} asOf={result.asOf} rows={filteredRows} selected={selected} keyboardFocus={keyboardFocus} sort={sort} onSort={useScreenerStore.getState().setSort} onSelect={onSelect} onOpenInCell={onOpenInCell} />
+        </div>
       )}
     </section>
   );
