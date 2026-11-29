@@ -15,7 +15,7 @@ const watched = (scenario: Scenario, code: string) => scenario.live.messages.som
 
 test("테마마다 타일 지도가 보이고 칸 색이 등락률 부호를 따른다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
-  await page.goto("/heatmap?view=board");
+  await page.goto("/heatmap?view=board&map=themes");
   await expect(group(page, "반도체").locator(".hm-tile")).toHaveCount(2);
   await expect(group(page, "지주").locator(".hm-tile")).toHaveCount(2);
   await expect(tile(page, "005930")).toHaveAttribute("data-side", "up");
@@ -29,7 +29,7 @@ test("테마마다 타일 지도가 보이고 칸 색이 등락률 부호를 따
   await expect(legend(page)).toHaveAttribute("title", /칸 색 = 등락률/);
   await expect(legend(page)).toHaveAttribute("title", /시세 없음/);
   await expect(main(page).getByRole("button", { name: "보기 설정" })).toHaveCount(0);
-  for (const label of ["테마 순서", "종목 정렬", "칸 크기", "색 범위"]) await expect(main(page).getByRole("group", { name: label })).toBeVisible();
+  for (const label of ["테마 순서", "종목 정렬", "배치", "칸 크기", "색 범위"]) await expect(main(page).getByRole("group", { name: label })).toBeVisible();
   const big = (await tile(page, "005930").boundingBox())!;
   const small = (await tile(page, "000660").boundingBox())!;
   expect(big.width * big.height).toBeGreaterThan(small.width * small.height);
@@ -113,7 +113,7 @@ test("칸을 누르면 고른 연동 색 차트에 그 종목이 열리고 작�
 
 test("테마 머리에 거래대금 가중 평균과 거래대금 합, 상승·하락 수, 대장주가 보인다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
-  await page.goto("/heatmap?view=board");
+  await page.goto("/heatmap?view=board&map=themes");
   const chips = group(page, "반도체");
   await expect(chips.getByLabel(/^거래대금 가중 평균/)).toHaveAccessibleName("거래대금 가중 평균 +0.80%");
   await expect(chips.getByLabel(/^거래대금 가중 평균/)).toHaveAttribute("data-side", "up");
@@ -134,7 +134,7 @@ test("테마 머리에 거래대금 가중 평균과 거래대금 합, 상승·�
 test("테마 순서는 기본이 가중 평균 등락률 높은 순이고 바꾸면 주소에 남는다", async ({ page, scenario }) => {
   const asked = seedHeatmapThemes(scenario, table());
   const titles = () => main(page).locator(".hm-group h2").allTextContents();
-  await page.goto("/heatmap?view=board");
+  await page.goto("/heatmap?view=board&map=themes");
   await expect.poll(titles).toEqual(["지주", "반도체"]);
   const order = main(page).getByRole("group", { name: "테마 순서" });
   await order.getByRole("button", { name: "내 순서" }).click();
@@ -150,7 +150,7 @@ test("테마 순서는 기본이 가중 평균 등락률 높은 순이고 바꾸
 
 test("시세를 받지 못한 종목은 빈 칸으로 남고 요약에서 뺐다고 알린다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table(), { revision: 100, themes: [{ id: "chips", name: "반도체", symbols: ["005930", "999990"] }] });
-  await page.goto("/heatmap?view=board");
+  await page.goto("/heatmap?view=board&map=themes");
   await expect(tile(page, "999990")).toHaveAttribute("data-side", "none");
   await expect(group(page, "반도체").getByRole("note")).toHaveText("시세를 받지 못해 요약에서 뺀 종목: 999990");
   await expect(group(page, "반도체").getByLabel("테마 요약")).toContainText("상승 1 · 보합 0 · 하락 0");

@@ -12,7 +12,7 @@ import type { HeatmapSettings } from "./settings";
 import { TileMenu, type TileMenuState } from "./TileMenu";
 import { addSymbolToThemeNow, addToActiveWatchlist, removeSymbolFromThemeNow, type ThemeChoice } from "./themeQuickEdit";
 import type { TileRect } from "./treemap";
-import { useElementSize } from "./useElementSize";
+import { type Size, useElementSize } from "./useElementSize";
 import type { InlineEditActions } from "./useHeatmapInlineEdit";
 
 export const MAP_WIDTH = 160;
@@ -29,6 +29,7 @@ const ARROW_TO_DIRECTION: Record<string, NavDirection> = {
 };
 
 interface TileProps {
+  themeId: string;
   row: SnapshotRow;
   rect: TileRect;
   mapWidth: number;
@@ -64,6 +65,7 @@ function useLiveRate(code: SymbolCode, fallback: number | null): LiveRate {
 }
 
 const Tile = memo(function Tile({
+  themeId,
   row,
   rect,
   mapWidth,
@@ -91,6 +93,7 @@ const Tile = memo(function Tile({
       className="hm-tile"
       tabIndex={tabIndex}
       data-code={row.code}
+      data-theme={themeId}
       data-side={rate === null ? "none" : rateSide(rate)}
       data-strong={rate !== null && needsStrongInk(rate, range)}
       data-dim={dimmed ? "true" : undefined}
@@ -163,24 +166,36 @@ const Tile = memo(function Tile({
   );
 });
 
+interface CardOrigin {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 interface CardProps {
   row: SnapshotRow;
   rect: TileRect;
   mapWidth: number;
   mapHeight: number;
+  cardOrigin?: CardOrigin;
   themeName: string;
   themeTraded: number;
 }
 
-function TileCard({ row, rect, mapWidth, mapHeight, themeName, themeTraded }: CardProps) {
+function TileCard({ row, rect, mapWidth, mapHeight, cardOrigin, themeName, themeTraded }: CardProps) {
   const subscribe = useMemo(() => (listener: () => void) => quoteBook.subscribe(row.code, listener), [row.code]);
   const quote = useSyncExternalStore(subscribe, () => quoteBook.get(row.code)).quote;
   const rate = quote?.changeRate ?? row.changeRate;
   const expected = quote?.source === "expected";
   const traded = row.tradedMillionWon === null ? "–" : tradedText(row.tradedMillionWon);
   const share = row.tradedMillionWon === null || themeTraded <= 0 ? null : `${((row.tradedMillionWon / themeTraded) * 100).toFixed(1)}%`;
-  const right = rect.x + rect.w / 2 > mapWidth / 2;
-  const below = rect.y + rect.h / 2 <= mapHeight / 2;
+  const originX = cardOrigin?.x ?? 0;
+  const originY = cardOrigin?.y ?? 0;
+  const boundsW = cardOrigin?.w ?? mapWidth;
+  const boundsH = cardOrigin?.h ?? mapHeight;
+  const right = originX + rect.x + rect.w / 2 > boundsW / 2;
+  const below = originY + rect.y + rect.h / 2 <= boundsH / 2;
   const topPct = below ? Math.min(rect.y + rect.h, mapHeight) : Math.max(rect.y, 0);
   return (
     <div
@@ -224,7 +239,10 @@ export interface ThemeMapProps {
   names: ReadonlyMap<SymbolCode, string>;
   mapWidth?: number;
   mapHeight?: number;
+  measuredSize?: Size;
+  cardOrigin?: CardOrigin;
   fill?: boolean;
+  largeText?: boolean;
   edit?: InlineEditActions;
 }
 
@@ -238,13 +256,17 @@ export const ThemeMap = memo(function ThemeMap({
   names,
   mapWidth = MAP_WIDTH,
   mapHeight = MAP_HEIGHT,
+  measuredSize,
+  cardOrigin,
   fill = false,
+  largeText = false,
   edit,
 }: ThemeMapProps) {
   const client = useQueryClient();
   const send = useSendSymbol();
   const map = useRef<HTMLDivElement>(null);
-  const size = useElementSize(map);
+  const observedSize = useElementSize(map, measuredSize === undefined);
+  const size = measuredSize ?? observedSize;
   const [menu, setMenu] = useState<TileMenuState | null>(null);
   const [card, setCard] = useState<SymbolCode | null>(null);
   const [activeCode, setActiveCode] = useState<SymbolCode | null>(null);
@@ -341,7 +363,8 @@ export const ThemeMap = memo(function ThemeMap({
           const px = { w: (rect.w / mapWidth) * size.w, h: (rect.h / mapHeight) * size.h };
           return (
             <Tile
-              key={row.code}
+              key={`${theme.id}:${row.code}`}
+              themeId={theme.id}
               row={row}
               rect={rect}
               mapWidth={mapWidth}
@@ -349,7 +372,7 @@ export const ThemeMap = memo(function ThemeMap({
               range={range}
               label={tileLabel(px.w, px.h)}
               lines={nameLines(px.h)}
-              big={fill && px.w >= 120 && px.h >= 70}
+              big={largeText && px.w >= 120 && px.h >= 70}
               dimmed={dimmed.has(row.code)}
               tabIndex={row.code === tabCode ? 0 : -1}
               onActivate={setActiveCode}
@@ -370,6 +393,7 @@ export const ThemeMap = memo(function ThemeMap({
           rect={cardRect}
           mapWidth={mapWidth}
           mapHeight={mapHeight}
+          cardOrigin={cardOrigin}
           themeName={theme.name}
           themeTraded={themeTraded}
         />

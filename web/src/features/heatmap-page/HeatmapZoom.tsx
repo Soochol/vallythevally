@@ -169,7 +169,9 @@ export function HeatmapZoom({
                 names={names}
                 mapWidth={layoutW}
                 mapHeight={layoutH}
+                measuredSize={measured}
                 fill
+                largeText
                 edit={edit}
               />
             )}

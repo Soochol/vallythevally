@@ -95,6 +95,7 @@ test("칩을 누르면 테마가 확대되고 Esc·전체 테마·뒤로 가기�
 
   await chip.click();
   await expect(page).toHaveURL(/[?&]zoom=chips(&|$)/);
+  await expect(main(page).getByRole("region", { name: "반도체 확대" })).toBeVisible();
   await page.goBack();
   await expect(page).not.toHaveURL(/[?&]zoom=/);
   await expect(main(page).getByRole("button", { name: "반도체 확대" })).toBeFocused();
@@ -103,7 +104,7 @@ test("칩을 누르면 테마가 확대되고 Esc·전체 테마·뒤로 가기�
 test("없는 테마 id의 zoom 주소로 열면 전체 화면이 보이고 주소에서 zoom이 빠진다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
   await page.goto("/heatmap?view=board&zoom=no-such-theme");
-  await expect(main(page).getByRole("region", { name: "반도체 지도" })).toBeVisible();
+  await expect(main(page).getByRole("region", { name: "통합 지도" })).toBeVisible();
   await expect(page).not.toHaveURL(/[?&]zoom=/);
 });
 

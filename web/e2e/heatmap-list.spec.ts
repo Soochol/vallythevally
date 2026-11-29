@@ -52,10 +52,10 @@ test("리스트 탭은 미니 일봉 캔들 없이 24px 행과 등락 강도 헤
 
   await main(page).getByRole("tab", { name: "히트맵" }).click();
   await expect(page).toHaveURL(/[?&]view=board(&|$)/);
-  await expect(main(page).getByRole("region", { name: "반도체 지도" })).toBeVisible();
+  await expect(main(page).getByRole("region", { name: "통합 지도" })).toBeVisible();
   await page.reload();
   await expect(main(page).getByRole("tab", { name: "히트맵" })).toHaveAttribute("aria-selected", "true");
-  await expect(main(page).getByRole("region", { name: "반도체 지도" })).toBeVisible();
+  await expect(main(page).getByRole("region", { name: "통합 지도" })).toBeVisible();
 });
 
 test("리스트 뷰에서 검색·정렬·접기 펼치기와 실시간 시세 갱신이 동작한다", async ({ page, scenario }) => {
