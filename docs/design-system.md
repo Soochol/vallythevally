@@ -21,12 +21,13 @@
 | 쓰는 곳 | 부품 | 규칙 |
 |---|---|---|
 | 버튼 | `.btn-primary`(화면에 하나) · `.btn` · `.btn-ghost`(도구 막대 안) · `.btn-danger` | 크기는 `.btn-sm` 26px · 기본 30px · `.btn-lg` 36px. 비활성(`:disabled`·`aria-disabled`)은 `--raised` 면과 `--text-3` 글자이고 `opacity`를 쓰지 않는다. `tb-btn`·`seg-btn`·`icon-btn`은 지금 화면이 쓰므로 남긴다 |
-| 하나 고르기 | `Segmented`(2~6개, `radiogroup`+화살표 또는 `aria-pressed`) · 공용 `Select` | 고른 조각은 `--raised` 면과 `--text`. 브라우저 기본 `select`는 쓰지 않는다 |
+| 하나 고르기 | `Segmented`(2~6개, `radiogroup`+화살표 또는 `aria-pressed`, 방향 강조 `tone: "up" \| "down"`) · 공용 `Select` | 고른 조각은 `--raised` 면과 `--text`. 브라우저 기본 `select`는 쓰지 않는다 |
 | 켜고 끄기 | `Chip`(`pressed`·`onPressedChange`) · `ui-switch` | 켜지면 `--accent-soft` 면과 `--accent` 글자. 설정의 참·거짓은 `ui-switch` |
 | 탭 | `Tabs`(밑줄, `tablist`·`tab`, 좌우 화살표·Home·End) | `tabDomId`·`panelDomId`로 탭과 `tabpanel`을 잇는다. 값 고르기는 `Segmented` |
 | 입력 | `Field` · `SecretField` | 높이 36px. 라벨·도움말·오류를 `aria-describedby`로, 오류를 `aria-invalid`로 잇는다. `SecretField`는 칸 안에 보기·붙여넣기를 두고 앞뒤 공백을 자른다. 좁은 폭에서 세로로 쌓여도 높이는 줄지 않는다 |
 | 배지·키캡 | `Badge`(neutral·accent·success·warning·danger) · `Kbd` | 배지 11px, 높이 18px. 키 하나에 `Kbd` 하나 |
-| 상태 판 | `EmptyState` · `ErrorState`(`detail`은 "자세히" 안) · `Skeleton`(`rows`·`shape`·`minHeight`) | 가운데 정렬, 아이콘 24px, 제목 14px/600, 설명 12px `--text-2`, 버튼은 `.btn`. 뼈대는 움직이지 않고 0.4초 뒤에 보인다 |
+| 상태 판 | `EmptyState` · `ErrorState`(`detail`은 "자세히" 안) · `Skeleton`(`rows`·`shape`·`minHeight`) | 가운데 정렬, 아이콘 24px, 제목 14px/600, 설명 12px `--text-2`, 버튼은 `.btn`. 뼈대는 움직이지 않고 0.4초 뒤에 보인다. 자료 전체가 없을 때만 처음 `Skeleton` → 실패 `ErrorState`(다시 시도) → 없음 `EmptyState`를 쓰고, 자료가 이미 있는데 갱신·실시간만 실패하면 내용을 지우지 않고 `Notice` 띠나 `MarketStatusLine`으로 알린다 |
+| 실시간 상태 | `LiveStatus`(상태 점·받은 시각·멈추기/이어 받기 아이콘 버튼) | 버튼은 `aria-label`("멈추기"/"이어 받기")만 두고 `aria-pressed`를 쓰지 않는다 |
 | 알림 띠 | `Notice`(info·warning·danger) | 아이콘, 문장, 버튼 하나 |
 | 알림 | `showToast(text, { tone, undo })` | `tone`은 info(기본)·success·warning·error. 아래 가운데(상태 줄 위 12px)에 셋까지 쌓이고 닫기 버튼이 있다. error는 저절로 사라지지 않는다. 포인터를 올리거나 초점이 있으면 시간을 멈춘다. 둘째 인수로 되돌리기만 주는 옛 호출도 된다 |
 | 메뉴 | `Menu` 항목의 `shortcut`·`icon`·`disabledReason` | 비활성 사유는 둘째 줄(11px `--text-2`). 최대 폭 320px, 긴 이름은 줄인다 |
@@ -35,6 +36,8 @@
 | 겹침 표면 | `.ui-island`·`.ui-toast`·`.ui-tooltip`·가림막 위 `.ui-dialog`는 불투명, `Popover`·`Menu`는 유리 | 작고 잠깐 뜨는 메뉴·팝오버만 흐림(`backdrop-filter`)을 쓴다. `Popover`·`DialogFrame`의 `solid`는 흐림 없이 `--overlay`(대화상자는 `--glass-solid`)로 그린다 |
 
 화면 높이가 줄면 내용 영역 안에서 스크롤하게 한다. 대화상자 하단의 저장과 취소는 내용 밖에 둔다. 페이지 자체의 크기를 늘리거나 필요한 조작을 잘라 숨기지 않는다. 탭은 좌우 화살표, Tab, Escape와 닫은 뒤 포커스 복귀를 확인한다.
+
+작업 영역 창 안의 머리 높이는 `--win-head-h`(32px), 표 열 머리는 `--win-colhead-h`(24px)로 맞춘다. 목록형 창(관심종목·스크리너·순위·스캐너·테마) 행은 `--row-h`에 `--list-fs`(13px), 촘촘한 시세 창(체결·프로그램 체결·거래원·고래) 행은 `--tape-row-h`(24px, 밀도 무관)에 `--list-fs`(13px)를 쓴다. 띠 배경은 `--strip-bg`(glass에서 투명 허용), 붙박이 열 머리와 가림 면은 항상 불투명한 `--strip-cover`(glass에서 `--glass-solid`)를 쓴다. 고른 줄(`data-active`, `--accent-soft` 바탕) 안의 흐린 글자(`.text-text-3`)는 `--text-2`로 올려 대비를 지킨다.
 
 ### 화면 틀
 
