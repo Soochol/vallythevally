@@ -314,36 +314,59 @@ impl From<Venue> for OrderRoute {
     }
 }
 
-struct LimitOrdinary;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OrderPricing {
+    Limit(NonZeroU64),
+    Market,
+    BestLimit,
+}
 
-impl Serialize for LimitOrdinary {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str("0")
+impl OrderPricing {
+    pub fn limit_price(self) -> Option<u64> {
+        match self {
+            OrderPricing::Limit(price) => Some(price.get()),
+            OrderPricing::Market | OrderPricing::BestLimit => None,
+        }
+    }
+
+    fn kiwoom_trade_type(self) -> &'static str {
+        match self {
+            OrderPricing::Limit(_) => "0",
+            OrderPricing::Market => "3",
+            OrderPricing::BestLimit => "6",
+        }
+    }
+
+    fn kiwoom_unit_price(self) -> String {
+        match self {
+            OrderPricing::Limit(price) => price.to_string(),
+            OrderPricing::Market | OrderPricing::BestLimit => String::new(),
+        }
     }
 }
 
 #[derive(Serialize)]
-pub struct LimitOrder {
+pub struct NewOrder {
     dmst_stex_tp: OrderRoute,
     stk_cd: String,
     ord_qty: String,
     ord_uv: String,
-    trde_tp: LimitOrdinary,
+    trde_tp: &'static str,
 }
 
-impl LimitOrder {
-    pub fn new(route: OrderRoute, code: StockCode, quantity: NonZeroU64, price: NonZeroU64) -> LimitOrder {
-        LimitOrder { dmst_stex_tp: route, stk_cd: code.as_str().to_owned(), ord_qty: quantity.to_string(), ord_uv: price.to_string(), trde_tp: LimitOrdinary }
+impl NewOrder {
+    pub fn new(route: OrderRoute, code: StockCode, quantity: NonZeroU64, pricing: OrderPricing) -> NewOrder {
+        NewOrder { dmst_stex_tp: route, stk_cd: code.as_str().to_owned(), ord_qty: quantity.to_string(), ord_uv: pricing.kiwoom_unit_price(), trde_tp: pricing.kiwoom_trade_type() }
     }
 }
 
 #[derive(Serialize)]
 #[serde(transparent)]
-pub struct BuyOrder(pub LimitOrder);
+pub struct BuyOrder(pub NewOrder);
 
 #[derive(Serialize)]
 #[serde(transparent)]
-pub struct SellOrder(pub LimitOrder);
+pub struct SellOrder(pub NewOrder);
 
 #[derive(Serialize)]
 pub struct ModifyOrder {

@@ -138,7 +138,7 @@ async fn sending_command_after_restart_stays_unknown() {
     let f = on().await;
     let journal = f.state.accounts.market().journal.clone();
     let account_ref = f.state.accounts.market().enabled_record().unwrap().account_ref.unwrap();
-    let prepared = Prepared { command_id: "cmd-restart-01".into(), account_ref, kind: OrderCommandKind::Buy, code: Some("005930".into()), venue: Some(domain::Venue::Krx), quantity: Some(1), price: Some(71_000), target_order_no: None };
+    let prepared = Prepared { command_id: "cmd-restart-01".into(), account_ref, kind: OrderCommandKind::Buy, order_type: None, code: Some("005930".into()), venue: Some(domain::Venue::Krx), quantity: Some(1), price: Some(71_000), target_order_no: None };
     assert!(matches!(journal.begin(&prepared, 1).await.unwrap(), Begun::Created(_)));
     journal.mark_sending("cmd-restart-01", 2).await.unwrap();
     let stale = Prepared { command_id: "cmd-restart-02".into(), ..prepared };
@@ -479,7 +479,7 @@ async fn a_batch_adopts_a_cancel_already_journaled_under_its_command_id() {
 async fn a_repeated_batch_lists_adopted_and_new_commands_in_the_first_order() {
     let f = on().await;
     let journal = &f.state.accounts.market().journal;
-    let cancel = |order_no: &str| Prepared { command_id: format!("batch-order-01_{order_no}"), account_ref: "x".into(), kind: OrderCommandKind::Cancel, code: None, venue: None, quantity: None, price: None, target_order_no: Some(order_no.into()) };
+    let cancel = |order_no: &str| Prepared { command_id: format!("batch-order-01_{order_no}"), account_ref: "x".into(), kind: OrderCommandKind::Cancel, order_type: None, code: None, venue: None, quantity: None, price: None, target_order_no: Some(order_no.into()) };
     let batch = PreparedBatch { batch_id: "batch-order-01".into(), account_ref: "x".into(), code: "005930".into(), side: crate::api::OrderSide::Buy, price: 71_000 };
     journal.begin(&cancel("0000002"), 1).await.unwrap();
     let BatchBegun::Created(first) = journal.begin_batch(&batch, &[cancel("0000001"), cancel("0000002")], 2).await.unwrap() else { panic!("새 배치") };
@@ -880,4 +880,99 @@ async fn a_batch_waiting_for_the_turn_lists_after_the_write_ahead_of_it() {
     assert_eq!(batch["commands"].as_array().unwrap().len(), 1, "{batch}");
     let cancelled: Vec<Value> = writes(&f).into_iter().map(|(_, body)| body["orig_ord_no"].clone()).collect();
     assert_eq!(cancelled, [json!("0020001"), json!("0020002")], "이미 취소 접수된 주문에 다시 보내지 않는다");
+}
+
+#[tokio::test]
+async fn market_and_best_limit_orders_send_broker_codes_with_empty_price_and_keep_limit_unchanged() {
+    let f = on().await;
+
+    let (code, default_limit) = order(&f.app, PLACE, buy("cmd-type-limit0", 2, 71_000)).await;
+    assert_eq!((code, default_limit["state"].clone(), default_limit["price"].clone()), (StatusCode::OK, json!("accepted"), json!(71_000)), "{default_limit}");
+
+    let (code, explicit_limit) = order(&f.app, PLACE, json!({"commandId": "cmd-type-limit1", "code": "005930", "side": "buy", "quantity": 2, "price": 71_000, "orderType": "limit"})).await;
+    assert_eq!((code, explicit_limit["state"].clone(), explicit_limit["price"].clone()), (StatusCode::OK, json!("accepted"), json!(71_000)), "{explicit_limit}");
+
+    let (code, market_buy) = order(&f.app, PLACE, json!({"commandId": "cmd-type-mkt001", "code": "005930", "side": "buy", "quantity": 3, "orderType": "market"})).await;
+    assert_eq!((code, market_buy["state"].clone(), market_buy["price"].clone()), (StatusCode::OK, json!("accepted"), Value::Null), "{market_buy}");
+
+    let (code, best_buy) = order(&f.app, PLACE, json!({"commandId": "cmd-type-best01", "code": "005930", "side": "buy", "quantity": 2, "price": null, "orderType": "best_limit"})).await;
+    assert_eq!((code, best_buy["state"].clone(), best_buy["price"].clone()), (StatusCode::OK, json!("accepted"), Value::Null), "{best_buy}");
+
+    let (code, market_sell) = order(&f.app, PLACE, json!({"commandId": "cmd-type-mkt002", "code": "005930", "side": "sell", "quantity": 2, "orderType": "market"})).await;
+    assert_eq!((code, market_sell["state"].clone(), market_sell["price"].clone()), (StatusCode::OK, json!("accepted"), Value::Null), "{market_sell}");
+
+    assert_eq!(
+        writes(&f),
+        vec![
+            ("kt10000", json!({"dmst_stex_tp": "KRX", "stk_cd": "005930", "ord_qty": "2", "ord_uv": "71000", "trde_tp": "0"})),
+            ("kt10000", json!({"dmst_stex_tp": "KRX", "stk_cd": "005930", "ord_qty": "2", "ord_uv": "71000", "trde_tp": "0"})),
+            ("kt10000", json!({"dmst_stex_tp": "KRX", "stk_cd": "005930", "ord_qty": "3", "ord_uv": "", "trde_tp": "3"})),
+            ("kt10000", json!({"dmst_stex_tp": "KRX", "stk_cd": "005930", "ord_qty": "2", "ord_uv": "", "trde_tp": "6"})),
+            ("kt10001", json!({"dmst_stex_tp": "KRX", "stk_cd": "005930", "ord_qty": "2", "ord_uv": "", "trde_tp": "3"})),
+        ]
+    );
+
+    let orderable_uvs: Vec<String> = f
+        .fake
+        .sent()
+        .iter()
+        .filter(|s| s.api_id == Endpoint::Trading(TradingApiId::Kt00011))
+        .map(|s| serde_json::from_str::<Value>(&s.body).unwrap()["uv"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(orderable_uvs, vec!["71000", "71000", "100000", "100000"]);
+
+    let (code, replay) = order(&f.app, PLACE, json!({"commandId": "cmd-type-mkt001", "code": "005930", "side": "buy", "quantity": 3, "orderType": "market"})).await;
+    assert_eq!((code, replay), (StatusCode::OK, market_buy));
+
+    let (code, conflict) = order(&f.app, PLACE, json!({"commandId": "cmd-type-mkt001", "code": "005930", "side": "buy", "quantity": 3, "orderType": "best_limit"})).await;
+    assert_eq!(code, StatusCode::BAD_REQUEST, "같은 command_id에 다른 주문 유형은 거절한다: {conflict}");
+
+    for bad in [
+        json!({"commandId": "cmd-bad-type001", "code": "005930", "side": "buy", "quantity": 1}),
+        json!({"commandId": "cmd-bad-type002", "code": "005930", "side": "buy", "quantity": 1, "price": 71_000, "orderType": "market"}),
+        json!({"commandId": "cmd-bad-type003", "code": "005930", "side": "buy", "quantity": 1, "price": 71_000, "orderType": "best_limit"}),
+    ] {
+        let (code, body) = order(&f.app, PLACE, bad.clone()).await;
+        assert_eq!(code, StatusCode::BAD_REQUEST, "{bad}: {body}");
+    }
+    assert_eq!(writes(&f).len(), 5);
+}
+
+#[tokio::test]
+async fn market_and_best_limit_vet_amounts_against_the_upper_price_limit() {
+    let f = on().await;
+
+    refused(&f, json!({"commandId": "cmd-mkt-bp0001", "code": "005930", "side": "buy", "quantity": 11, "orderType": "market"}), "buy_over_buying_power").await;
+    refused(&f, json!({"commandId": "cmd-best-bp001", "code": "005930", "side": "buy", "quantity": 11, "orderType": "best_limit"}), "buy_over_buying_power").await;
+
+    let (code, fits) = order(&f.app, PLACE, json!({"commandId": "cmd-mkt-bp0002", "code": "005930", "side": "buy", "quantity": 10, "orderType": "market"})).await;
+    assert_eq!((code, fits["state"].clone()), (StatusCode::OK, json!("accepted")), "{fits}");
+
+    refused(&f, json!({"commandId": "cmd-mkt-high01", "code": "005930", "side": "sell", "quantity": 1_000, "orderType": "market", "confirmHighValue": false}), "high_value_unconfirmed").await;
+    refused(&f, json!({"commandId": "cmd-mkt-cap001", "code": "005930", "side": "sell", "quantity": 5_001, "orderType": "market", "confirmHighValue": true}), "over_single_order_cap").await;
+
+    let no_band = on().await;
+    set_band(&no_band, "", "");
+    refused(&no_band, json!({"commandId": "cmd-mkt-nolim1", "code": "005930", "side": "buy", "quantity": 1, "orderType": "market"}), "limits_unavailable").await;
+}
+
+#[tokio::test]
+async fn mock_environment_allows_krx_market_and_best_limit_and_refuses_non_krx() {
+    let f = on_in(KiwoomEnvironment::Mock).await;
+
+    let (code, market) = order(&f.app, PLACE, json!({"commandId": "cmd-mock-mkt01", "code": "005930", "side": "buy", "quantity": 1, "venue": "krx", "orderType": "market"})).await;
+    assert_eq!((code, market["state"].clone()), (StatusCode::OK, json!("accepted")), "{market}");
+
+    let (code, best) = order(&f.app, PLACE, json!({"commandId": "cmd-mock-best1", "code": "005930", "side": "buy", "quantity": 1, "venue": "krx", "orderType": "best_limit"})).await;
+    assert_eq!((code, best["state"].clone()), (StatusCode::OK, json!("accepted")), "{best}");
+
+    refused(&f, json!({"commandId": "cmd-mock-sor01", "code": "005930", "side": "buy", "quantity": 1, "venue": "combined", "orderType": "market"}), "mock_krx_only").await;
+
+    assert_eq!(
+        writes(&f),
+        vec![
+            ("kt10000", json!({"dmst_stex_tp": "KRX", "stk_cd": "005930", "ord_qty": "1", "ord_uv": "", "trde_tp": "3"})),
+            ("kt10000", json!({"dmst_stex_tp": "KRX", "stk_cd": "005930", "ord_qty": "1", "ord_uv": "", "trde_tp": "6"})),
+        ]
+    );
 }

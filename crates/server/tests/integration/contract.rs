@@ -59,6 +59,7 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<OrderReconciliation>(),
         generated::<OrderRejectReason>(),
         generated::<OrderSide>(),
+        generated::<OrderType>(),
         generated::<AutoOrderEvent>(),
         generated::<AutoOrderList>(),
         generated::<AutoOrderMasterInput>(),

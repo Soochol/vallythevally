@@ -9,7 +9,7 @@ use serde::de::DeserializeOwned;
 use serde_json::json;
 
 use super::kis_account::KisAccountNumber;
-use super::request::{OrderNumber, OrderRoute};
+use super::request::{OrderNumber, OrderPricing, OrderRoute};
 use super::service::{OpenEntry, Trading, TradingError, Verified, centi, integer, non_negative, price, stock_code, unsigned};
 use super::tr::KisTradingApiId;
 use crate::api::{self, OrderSide};
@@ -21,6 +21,8 @@ use crate::kiwoom::rest::Priority;
 
 const MAX_PAGES: usize = 100;
 const LIMIT_ORDER: &str = "00";
+const MARKET_ORDER: &str = "01";
+const BEST_LIMIT_ORDER: &str = "03";
 const BUYABLE_ORDER_KIND: &str = "01";
 const ORDINARY_SELL: &str = "01";
 const REVISE: &str = "01";
@@ -306,14 +308,14 @@ impl KisTarget {
 }
 
 pub(super) enum KisOutbound {
-    Place { side: OrderSide, route: OrderRoute, code: StockCode, quantity: NonZeroU64, price: NonZeroU64 },
+    Place { side: OrderSide, route: OrderRoute, code: StockCode, quantity: NonZeroU64, pricing: OrderPricing },
     Modify { target: KisTarget, price: NonZeroU64 },
     Cancel { target: KisTarget },
 }
 
 impl KisOutbound {
-    pub(super) fn place(side: OrderSide, venue: Venue, code: StockCode, quantity: NonZeroU64, price: NonZeroU64) -> KisOutbound {
-        KisOutbound::Place { side, route: OrderRoute::from(venue), code, quantity, price }
+    pub(super) fn place(side: OrderSide, venue: Venue, code: StockCode, quantity: NonZeroU64, pricing: OrderPricing) -> KisOutbound {
+        KisOutbound::Place { side, route: OrderRoute::from(venue), code, quantity, pricing }
     }
 
     fn api(&self) -> KisTradingApiId {
@@ -333,11 +335,18 @@ impl KisOutbound {
             })
         };
         match self {
-            KisOutbound::Place { side, route, code, quantity, price } => json!({
-                "CANO": account.cano(), "ACNT_PRDT_CD": account.product(), "PDNO": code.as_str(), "ORD_DVSN": LIMIT_ORDER,
-                "ORD_QTY": quantity.to_string(), "ORD_UNPR": price.to_string(), "EXCG_ID_DVSN_CD": route_code(*route),
-                "SLL_TYPE": if *side == OrderSide::Sell { ORDINARY_SELL } else { "" }, "CNDT_PRIC": "",
-            }),
+            KisOutbound::Place { side, route, code, quantity, pricing } => {
+                let (ord_dvsn, ord_unpr) = match pricing {
+                    OrderPricing::Limit(price) => (LIMIT_ORDER, price.to_string()),
+                    OrderPricing::Market => (MARKET_ORDER, "0".to_owned()),
+                    OrderPricing::BestLimit => (BEST_LIMIT_ORDER, "0".to_owned()),
+                };
+                json!({
+                    "CANO": account.cano(), "ACNT_PRDT_CD": account.product(), "PDNO": code.as_str(), "ORD_DVSN": ord_dvsn,
+                    "ORD_QTY": quantity.to_string(), "ORD_UNPR": ord_unpr, "EXCG_ID_DVSN_CD": route_code(*route),
+                    "SLL_TYPE": if *side == OrderSide::Sell { ORDINARY_SELL } else { "" }, "CNDT_PRIC": "",
+                })
+            }
             KisOutbound::Modify { target, price } => revise(target, REVISE, price.get()),
             KisOutbound::Cancel { target } => revise(target, CANCEL, 0),
         }

@@ -21,6 +21,8 @@
 - **의존성**: 복호화에 RustCrypto `aes` 0.8·`cbc` 0.1을 더한다. 공식 샘플과 같은 알고리즘이고, 순수 Rust라 빌드 도구가 늘지 않는다. TLS에 쓰는 `rustls`·`ring`은 AES-CBC 블록 복호화를 공개 API로 주지 않는다.
 - **상·하한가(한투 계좌)**: 기억이 없을 때의 조회는 지금처럼 키움 `ka10001`이다. 화면이 종목 기본 정보를 읽으면 시세 공급원의 값을 기억하므로 보통은 조회하지 않는다. 키움 키가 없고 기억도 없으면 그 조회가 실패해 주문이 거절된다.
 
+(2026-11-29 개정) **주식 모으기**([ADR 0052](0052-stock-accumulation-runs-in-the-server-scheduler.md))를 위해 신규 주문 입력(`OrderPlaceInput`)에 `orderType`(`limit` 기본, `market`, `best_limit`)을 더한다. 키움 `trde_tp`(`"0"`·`"3"`·`"6"`, 단가 없는 유형은 `ord_uv = ""`)와 한투 `ORD_DVSN`(`"00"`·`"01"`·`"03"`, 단가 없는 유형은 `ORD_UNPR = "0"`)의 근거는 [`docs/sources/broker-order-types.md`](../sources/broker-order-types.md)에 적는다. `market`과 `best_limit`은 주문 가격이 없으므로 호가 단위 검사를 건너뛰고, 1회 상한·고액 확인·매수 가능 금액 검사는 그날의 상한가(`fetch_price_band`의 위쪽)로 어림한다. `order_commands.price`는 `NULL`로 남기고, 정정 대상 제한(`ordinary_limit`)과 호가주문창 UI는 그대로 둔다.
+
 ## 결정
 
 - **할 수 있는 것**
