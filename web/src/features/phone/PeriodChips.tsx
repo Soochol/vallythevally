@@ -16,7 +16,7 @@ const LONG_PRESS_MS = 450;
 const isMenuPeriod = (p: Period): p is (typeof MENU)[number] => (MENU as readonly Period[]).includes(p);
 
 const CHIP =
-  "h-11 min-w-[52px] flex-none snap-start rounded-full border border-line px-3 text-text-2 aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:font-[600] aria-pressed:text-accent-ink";
+  "h-11 min-w-[52px] flex-none snap-center first:snap-start last:snap-end rounded-full border border-line px-3 text-text-2 aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:font-[600] aria-pressed:text-accent-ink";
 
 export function PeriodChips({ cell }: { cell: ChartWindowState }) {
   const setPeriod = useLayoutStore((s) => s.setPeriod);
@@ -35,7 +35,7 @@ export function PeriodChips({ cell }: { cell: ChartWindowState }) {
     if (!nav || !selected) return;
     let active = true;
     const keepSelectedVisible = () => {
-      if (active && nav.clientWidth > 0) selected.scrollIntoView({ block: "nearest", inline: "nearest" });
+      if (active && nav.clientWidth > 0) selected.scrollIntoView({ block: "nearest", inline: "center" });
     };
     keepSelectedVisible();
     const resize = new ResizeObserver(keepSelectedVisible);
@@ -68,7 +68,7 @@ export function PeriodChips({ cell }: { cell: ChartWindowState }) {
 
   return (
     <div ref={root} className="relative hidden border-b border-line [grid-area:mper] phone:flex phone-land:h-[var(--phone-head-h)] phone-land:min-w-0 phone-land:items-center">
-      <nav ref={navigation} aria-label="봉 주기" className="flex min-w-0 flex-1 snap-x snap-proximity gap-1 overflow-x-auto px-3 pb-2 [scrollbar-width:none] [mask-image:linear-gradient(90deg,currentColor_calc(100%-24px),transparent)] [-webkit-mask-image:linear-gradient(90deg,currentColor_calc(100%-24px),transparent)] phone-land:items-center phone-land:px-2 phone-land:pb-0">
+      <nav ref={navigation} aria-label="봉 주기" className="flex min-w-0 flex-1 snap-x snap-proximity scroll-pl-3 scroll-pr-6 gap-1 overflow-x-auto pb-2 pl-3 pr-6 [scrollbar-width:none] [mask-image:linear-gradient(90deg,currentColor_calc(100%-24px),transparent)] [-webkit-mask-image:linear-gradient(90deg,currentColor_calc(100%-24px),transparent)] phone-land:items-center phone-land:scroll-pl-2 phone-land:pb-0 phone-land:pl-2">
         {chips.map((p) => (
           <button
             key={p}

@@ -405,3 +405,7 @@ button.od-cellbtn:not(:disabled) small span { text-decoration:underline dotted; 
 .od-vi-pop-mrow [data-tone=down] { color:var(--down); }
 .od-vi-pop-date { display:inline-flex; align-items:center; gap:var(--size-4); white-space:nowrap; color:var(--text); }
 .od-vi-pop-trap { padding:0 var(--size-4); border-radius:var(--r-s); background:var(--danger-soft); color:var(--danger); font-style:normal; font-weight:700; }
+
+@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
+  .od-qty-input { font-size:var(--fs-l); }
+}

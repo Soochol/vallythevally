@@ -49,6 +49,7 @@ import { useUiStore } from "./stores/ui";
 import { DrawingToolbar } from "./features/drawings/DrawingToolbar";
 import { WindowVisibleProvider } from "./features/workspace/windowVisibility";
 import { Workspace } from "./features/workspace/Workspace";
+import { installKeyboardInset } from "./lib/keyboardInset";
 import { DESKTOP_QUERY, useMediaQuery } from "./lib/media";
 import type { WindowId } from "./layout/kinds";
 import { applyStoredDensity } from "./persist/density";
@@ -66,6 +67,7 @@ export function ChartRoute() {
   const publicMode = usePublicMode();
   useWizardOpening(account);
   useRefetchNamesOnConnect();
+  useEffect(() => installKeyboardInset(), []);
   if (account?.state === "signed_out") return <Landing />;
   if (account?.state === "owner_mismatch") return <ReplaceLocalScreen status={account} />;
   return (

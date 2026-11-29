@@ -1,5 +1,6 @@
 import { Popover } from "../overlay/Popover";
-import { type CSSProperties, type ReactNode, type Ref, useState } from "react";
+import { type CSSProperties, type ReactNode, type Ref, useCallback, useRef, useState } from "react";
+import { useSheetDrag } from "./useSheetDrag";
 
 const FOCUSABLE = "button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea, [tabindex='0']";
 
@@ -45,12 +46,30 @@ const OPEN_FRAME = ".ui-dialog-backdrop:not([data-command-frame])";
 
 export function DialogFrame({ labelledBy, width, onClose, panelRef, panelStyle, panelClassName, children, variant, size = "default", solid, scrim = true, placement = "center" }: FrameProps) {
   const [nested] = useState(() => typeof document !== "undefined" && document.querySelector(OPEN_FRAME) !== null);
+  const innerRef = useRef<HTMLDivElement | null>(null);
+  const bindPanelRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      innerRef.current = node;
+      if (typeof panelRef === "function") panelRef(node);
+      else if (panelRef && typeof panelRef === "object") (panelRef as { current: HTMLDivElement | null }).current = node;
+    },
+    [panelRef],
+  );
+  const sheetEnabled = variant !== "drawer";
+  const onPointerDown = useSheetDrag(innerRef, sheetEnabled, onClose);
+  const sheetClass =
+    variant === "drawer"
+      ? ""
+      : variant === "command"
+        ? " phone:h-auto phone:max-h-full phone:w-screen phone:rounded-b-none phone:pb-[max(0px,calc(var(--safe-bottom)-var(--kb-inset)))] phone:pl-[var(--safe-left)] phone:pr-[var(--safe-right)]"
+        : " phone:max-h-[min(calc(85dvh+var(--kb-inset)),calc(100dvh-var(--safe-top)-var(--size-8)))] phone:w-screen phone:rounded-b-none phone:pb-[max(var(--safe-bottom),var(--kb-inset))] phone:pl-[var(--safe-left)] phone:pr-[var(--safe-right)]";
+
   return (
     <Popover backdrop data-command-frame={variant === "command" ? "" : undefined} data-drawer={variant === "drawer" ? "" : undefined} data-nested={nested ? "" : undefined} data-no-scrim={scrim ? undefined : ""} data-placement={placement === "center" ? undefined : placement} onClose={onClose}
       className={`ui-dialog-backdrop fixed inset-0 flex justify-center${scrim ? " bg-[var(--scrim)]" : ""}`}
     >
       <div
-        ref={panelRef}
+        ref={bindPanelRef}
         style={panelStyle}
         role="dialog"
         aria-modal="true"
@@ -60,12 +79,18 @@ export function DialogFrame({ labelledBy, width, onClose, panelRef, panelStyle, 
         data-solid={solid ? "" : undefined}
         tabIndex={-1}
         onKeyDown={(e) => onDialogKeyDown(e, onClose)}
+        onPointerDown={onPointerDown}
         className={
-          `ui-dialog flex ${width} flex-col overflow-hidden rounded-l outline-none ` +
-          "phone:max-h-[min(85dvh,calc(100dvh-var(--safe-top)-var(--size-8)))] phone:w-screen phone:rounded-b-none phone:pb-[var(--safe-bottom)] phone:pl-[var(--safe-left)] phone:pr-[var(--safe-right)]" +
+          `ui-dialog flex ${width} flex-col overflow-hidden rounded-l outline-none` +
+          sheetClass +
           (panelClassName ? ` ${panelClassName}` : "")
         }
       >
+        {sheetEnabled && (
+          <div data-sheet-handle="" aria-hidden="true" className="ui-sheet-handle">
+            <span />
+          </div>
+        )}
         {children}
       </div>
     </Popover>

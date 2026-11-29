@@ -19,7 +19,25 @@
 .ui-tabs button:disabled { color:var(--text-3); cursor:not-allowed; }
 .ui-tabs [aria-selected=true] { border-color:var(--accent); color:var(--accent); font-weight:600; }
 .ui-tabs button span { margin-left:var(--size-8); padding:var(--size-4) var(--size-8); border-radius:var(--r-s); background:var(--raised); color:var(--text-2); font-size:var(--fs-xs); }
-@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) { .ui-dialog-backdrop { padding:0; align-items:flex-end; } .ui-dialog { max-height:min(85dvh, calc(100dvh - var(--safe-top) - var(--size-8))); padding-bottom:var(--safe-bottom); padding-left:var(--safe-left); padding-right:var(--safe-right); } .screen-fields { padding:var(--size-16); gap:var(--size-16); } .screen-part + .screen-part { padding-top:var(--size-16); } .ui-dialog-head { padding:var(--size-16) var(--size-16); } .ui-dialog-foot { padding:var(--size-16) var(--size-16); } .ui-tabs { gap:var(--size-16); padding-inline:var(--size-16); } }
+.ui-sheet-handle { display:none; }
+@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
+  .ui-dialog-backdrop { padding:0; align-items:flex-end; }
+  .ui-dialog-backdrop[data-command-frame] { align-items:stretch; padding:calc(var(--safe-top) + var(--size-8)) 0 var(--kb-inset); }
+  .ui-dialog { max-height:min(calc(85dvh + var(--kb-inset)), calc(100dvh - var(--safe-top) - var(--size-8))); padding-bottom:max(var(--safe-bottom), var(--kb-inset)); padding-left:var(--safe-left); padding-right:var(--safe-right); overscroll-behavior:contain; transition:transform var(--dur) var(--ease); }
+  .ui-dialog[data-dragging] { transition:none; }
+  .ui-dialog-backdrop[data-command-frame] > .ui-dialog { height:auto; max-height:100%; padding-bottom:max(0px, calc(var(--safe-bottom) - var(--kb-inset))); }
+  .ui-dialog :is(ul, .overflow-auto, .overflow-y-auto) { overscroll-behavior:contain; }
+  .ui-sheet-handle { display:flex; flex:none; align-items:center; justify-content:center; min-height:var(--size-24); width:100%; cursor:grab; touch-action:none; }
+  .ui-sheet-handle > span { width:var(--size-36); height:var(--size-4); border-radius:var(--r-round); background:var(--line-strong); }
+  .screen-fields { padding:var(--size-16); gap:var(--size-16); }
+  .screen-part + .screen-part { padding-top:var(--size-16); }
+  .ui-dialog-head { padding:var(--size-16) var(--size-16); }
+  .ui-dialog-foot { padding:var(--size-16) var(--size-16); }
+  .ui-tabs { gap:var(--size-16); padding-inline:var(--size-16); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-dialog { transition:none; }
+}
 .ui-popover { pointer-events:auto; position:fixed; inset:auto; margin:0; max-width:calc(100vw - var(--size-16)); max-height:calc(100dvh - var(--size-16)); overflow:auto; border:0; border-radius:var(--r-l); background:var(--glass); -webkit-backdrop-filter:var(--glass-blur); backdrop-filter:var(--glass-blur); color:var(--text); box-shadow:var(--shadow); font:var(--fs-s)/1.5 var(--font-sans); scrollbar-width:thin; outline:none; }
 .ui-island { background:var(--bg); box-shadow:none; }
 .ui-popover[role=menu] { position:fixed; inset:auto; padding:var(--size-4); max-width:min(var(--size-320), calc(100vw - var(--size-16))); }
@@ -50,4 +68,21 @@
 .ui-switch[data-size=sm] .ui-switch-track { width:var(--size-28); height:var(--size-16); }
 .ui-switch[data-size=sm] .ui-switch-track>span { top:var(--size-2); left:var(--size-2); width:var(--size-12); height:var(--size-12); }
 .ui-switch[data-size=sm][aria-checked=true] .ui-switch-track>span { left:var(--size-14); }
+}
+
+@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="reset"]),
+  select,
+  textarea {
+    font-size: var(--fs-l);
+  }
+}
+
+@media (orientation: landscape) and (height < 30rem) and (pointer: coarse) {
+  .ui-dialog-backdrop[data-command-frame]:has(input:focus) .ui-sheet-handle,
+  :root[data-kb-open] .ui-dialog-backdrop[data-command-frame] .ui-sheet-handle,
+  .ui-dialog-backdrop[data-command-frame]:has(input:focus) [data-search-secondary],
+  :root[data-kb-open] .ui-dialog-backdrop[data-command-frame] [data-search-secondary] {
+    display: none;
+  }
 }
