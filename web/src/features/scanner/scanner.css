@@ -4,6 +4,7 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  min-width: 0;
   overflow: hidden;
 }
 .scn-head {
@@ -13,37 +14,28 @@
   display: flex;
   align-items: center;
   gap: var(--size-6);
+  min-width: 0;
   padding: 0 var(--s3);
   border-bottom: var(--size-1) solid var(--line);
   background: var(--strip-bg, var(--surface));
-  overflow-x: auto;
+  overflow: hidden;
   white-space: nowrap;
 }
 .scn-spacer {
   flex: 1;
-}
-.scn-ctrl {
-  height: var(--ctl-xs);
-  padding: 0 var(--size-6);
-  border: var(--size-1) solid var(--line-strong);
-  border-radius: var(--r-s);
-  font-size: var(--fs-xs);
-  color: var(--text-2);
-  flex: none;
-}
-.scn-ctrl:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-.scn-ctrl[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent);
+  min-width: 0;
 }
 .scn-body {
   flex: 1;
   min-height: 0;
   overflow: auto;
+}
+.scn-state-wrap {
+  display: flex;
+  flex: 1;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
 }
 .scn-colhead,
 .scn-row {
@@ -65,9 +57,16 @@
   }
 }
 @container scn (width < 360px) {
+  .scn-head {
+    gap: var(--size-4);
+    padding: 0 var(--s2);
+  }
+  .scn-head .ui-live-status > :not(.ui-live-dot):not(.ui-live-pause) {
+    display: none;
+  }
   .scn-colhead,
   .scn-row {
-    grid-template-columns: 58px minmax(72px, 1fr) 64px 58px;
+    grid-template-columns: 64px minmax(72px, 1fr) 64px 58px;
   }
   .scn-colhead > :nth-child(5),
   .scn-row > :nth-child(5) {
@@ -85,6 +84,23 @@
   font-size: var(--fs-xs);
   font-weight: 500;
 }
+.scn-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.scn-sort-btn:hover {
+  color: var(--text);
+}
+.scn-colhead [aria-sort="descending"] .scn-sort-btn,
+.scn-colhead [aria-sort="ascending"] .scn-sort-btn {
+  color: var(--text);
+  font-weight: 600;
+}
 .scn-row {
   height: var(--row-h);
   width: 100%;
@@ -97,6 +113,17 @@
 }
 .scn-row:hover {
   background: var(--hover);
+}
+.scn-row[data-active] {
+  background: var(--accent-soft);
+}
+.scn-row[data-active] .scn-muted {
+  color: var(--text-2);
+}
+.scn-row.scn-unlisted,
+.scn-row.scn-unlisted strong {
+  color: var(--text-3);
+  cursor: default;
 }
 .scn-num {
   text-align: right;
@@ -114,4 +141,30 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.scn-badge { font-weight: 700; }
+.scn-badge {
+  font-weight: 600;
+}
+.scn-sig-vol .ui-badge-dot {
+  background: var(--series-1);
+}
+.scn-sig-gain .ui-badge-dot {
+  background: var(--series-2);
+}
+.scn-sig-prog .ui-badge-dot {
+  background: var(--series-3);
+}
+.scn-foot {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: var(--size-24);
+  padding: 0 var(--s3);
+  border-top: var(--size-1) solid var(--line);
+  background: var(--strip-bg, var(--surface));
+  color: var(--danger);
+  font-size: var(--fs-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
