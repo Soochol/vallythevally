@@ -7,7 +7,6 @@ import { Badge } from "../ui/Badge";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { Failure, Loading, Notice } from "./EtfStates";
 import { MaMarks } from "./HoldingsTable";
-import { type KpiCell, KpiStrip } from "./KpiStrip";
 import { type StyleFilter, formatPercent } from "./etfModel";
 
 const SEARCH_RESULT_LIMIT = 8;
@@ -50,56 +49,48 @@ function Holders({
   const heaviest = Math.max(1, ...allRows.map((row) => row.weightBps));
   const activeCount = allRows.filter((row) => row.fund.style === "active").length;
   const passiveCount = allRows.length - activeCount;
-  const activePct = allRows.length === 0 ? 0 : Math.round((activeCount / allRows.length) * 100);
   const topHolder = allRows[0] ?? null;
-
-  const kpiCells: readonly KpiCell[] = [
-    {
-      label: "선택 종목",
-      valueClassName: "etf-reverse-stock-head",
-      value: (
-        <>
-          <span>{label}</span>
-          <span className="etf-ma-cell">
-            <MaMarks ma={holders.data.ma} />
-          </span>
-        </>
-      ),
-      sub: (
-        <button
-          type="button"
-          className="btn btn-sm"
-          aria-label={`${label} 연동 차트로 보내기`}
-          onClick={() => send({ code: holders.data.code, name: holders.data.name ?? undefined })}
-        >
-          차트로 보내기
-        </button>
-      ),
-    },
-    {
-      label: "편입 ETF",
-      value: `${allRows.length}개`,
-    },
-    {
-      label: "액티브 / 패시브",
-      value: `${activeCount} / ${passiveCount}`,
-      sub: (
-        <span className="etf-summary-bar" aria-hidden="true">
-          <i style={{ width: `${activePct}%` }} />
-        </span>
-      ),
-    },
-    {
-      label: "최고 비중 ETF",
-      valueClassName: "etf-reverse-top-name",
-      value: topHolder ? topHolder.fund.name : "-",
-      sub: topHolder ? formatPercent(topHolder.weightBps) : undefined,
-    },
-  ];
 
   return (
     <>
-      <KpiStrip label="종목 요약" cells={kpiCells} />
+      <header className="etf-card etf-card-wide etf-entity-bar" data-kind="bar" aria-label="종목 요약">
+        <div className="etf-entity-id">
+          <h2>{label}</h2>
+          <div className="etf-entity-sub">
+            <span className="etf-entity-code">{holders.data.code}</span>
+            <span>이평선 20·60·120</span>
+            <span className="etf-ma-cell">
+              <MaMarks ma={holders.data.ma} />
+            </span>
+          </div>
+        </div>
+        <dl className="etf-entity-stats" aria-label="종목 요약 지표">
+          <div className="etf-entity-stat">
+            <dt>편입 ETF</dt>
+            <dd>{allRows.length}개</dd>
+          </div>
+          <div className="etf-entity-stat">
+            <dt>액티브 / 패시브</dt>
+            <dd>
+              {activeCount} / {passiveCount}
+            </dd>
+          </div>
+          <div className="etf-entity-stat">
+            <dt>최고 비중 ETF</dt>
+            <dd>{topHolder ? `${topHolder.fund.name} ${formatPercent(topHolder.weightBps)}` : "-"}</dd>
+          </div>
+        </dl>
+        <div className="etf-entity-actions">
+          <button
+            type="button"
+            className="btn btn-sm"
+            aria-label={`${label} 연동 차트로 보내기`}
+            onClick={() => send({ code: holders.data.code, name: holders.data.name ?? undefined })}
+          >
+            차트로 보내기
+          </button>
+        </div>
+      </header>
       <section className="etf-card etf-card-wide" aria-label="담은 ETF">
         <div className="etf-card-head">
           <h3>

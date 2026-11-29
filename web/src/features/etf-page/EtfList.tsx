@@ -5,15 +5,14 @@ import { Badge } from "../ui/Badge";
 import { Field } from "../ui/Field";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import {
-  BASKET_LIMIT,
+  NO_FILTER,
   SORT_CHOICES,
   type FundFilter,
   type FundSort,
+  type RailMetric,
   filterFunds,
-  flowDirectionOf,
-  formatFlowWon,
-  formatPercent,
   issuersOf,
+  railMetricOf,
   sortFunds,
 } from "./etfModel";
 
@@ -26,6 +25,7 @@ const STYLE_CHOICES: readonly SegmentedOption<FundFilter["style"]>[] = [
 const ALL_ISSUERS = "";
 
 interface EtfListProps {
+  id: string;
   funds: readonly EtfFundSummary[] | null;
   selected: string | null;
   filter: FundFilter;
@@ -34,61 +34,35 @@ interface EtfListProps {
   onSort: (sort: FundSort) => void;
   onSelect: (code: string) => void;
   basket: readonly string[];
-  basketNotice: string | null;
   onToggleBasket: (code: string) => void;
-  onClearBasket: () => void;
-  onShowOverlap: () => void;
 }
 
-function CompareDock({
-  funds,
-  basket,
-  basketNotice,
-  onToggleBasket,
-  onClearBasket,
-  onShowOverlap,
-}: Pick<EtfListProps, "basket" | "basketNotice" | "onToggleBasket" | "onClearBasket" | "onShowOverlap"> & {
-  funds: readonly EtfFundSummary[];
-}) {
-  const nameOf = (code: string) => funds.find((fund) => fund.code === code)?.name ?? code;
+function RailMetricCell({ metric }: { metric: RailMetric }) {
+  if (metric.kind === "flow") {
+    return (
+      <span className="etf-fund-metric" data-direction={metric.direction} aria-label={metric.ariaLabel}>
+        {metric.text}
+      </span>
+    );
+  }
+  if (metric.kind === "activity") {
+    return (
+      <span className="etf-fund-metric etf-fund-activity" aria-label={metric.ariaLabel}>
+        {metric.buys > 0 && <span className="etf-act-up">▲{metric.buys}</span>}
+        {metric.sells > 0 && <span className="etf-act-down">▼{metric.sells}</span>}
+        {metric.buys === 0 && metric.sells === 0 && <span className="etf-muted">-</span>}
+      </span>
+    );
+  }
   return (
-    <div className="etf-basket">
-      <div className="etf-basket-head">
-        <div className="etf-basket-count" role="status">
-          비교 바구니 {basket.length}/{BASKET_LIMIT}
-        </div>
-        {basket.length > 0 && (
-          <button type="button" className="etf-basket-clear" onClick={onClearBasket}>
-            비우기
-          </button>
-        )}
-      </div>
-      {basketNotice !== null && (
-        <div className="etf-basket-notice" role="alert">
-          {basketNotice}
-        </div>
-      )}
-      {basket.length > 0 && (
-        <ul className="etf-basket-chips" aria-label="비교 바구니">
-          {basket.map((code, index) => (
-            <li key={code} className="ui-chip etf-basket-chip" data-size="xs">
-              <span className="etf-basket-dot" data-slot={index} aria-hidden="true" />
-              <span className="etf-basket-chip-name">{nameOf(code)}</span>
-              <button type="button" aria-label={`${nameOf(code)} 비교에서 빼기`} onClick={() => onToggleBasket(code)}>
-                ×
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <button type="button" className="btn etf-overlap-link" disabled={basket.length < 2} onClick={onShowOverlap}>
-        겹침 보기
-      </button>
-    </div>
+    <span className="etf-fund-metric" aria-label={metric.kind === "top5" ? metric.ariaLabel : undefined}>
+      {metric.text}
+    </span>
   );
 }
 
 export function EtfList({
+  id,
   funds,
   selected,
   filter,
@@ -97,18 +71,18 @@ export function EtfList({
   onSort,
   onSelect,
   basket,
-  basketNotice,
   onToggleBasket,
-  onClearBasket,
-  onShowOverlap,
 }: EtfListProps) {
   const shown = funds === null ? [] : sortFunds(filterFunds(funds, filter), sort);
   const issuerChoices = [
     { value: ALL_ISSUERS, label: "운용사 전체" },
     ...(funds === null ? [] : issuersOf(funds)).map((issuer) => ({ value: issuer, label: issuer })),
   ];
+  const hasFilter =
+    filter.query.trim() !== "" || filter.style !== "all" || filter.issuer !== null || sort !== "name";
+
   return (
-    <aside className="etf-rail" aria-label="ETF 목록">
+    <aside id={id} className="etf-rail" aria-label="ETF 목록">
       <div className="etf-rail-top">
         <Field
           type="search"
@@ -147,6 +121,7 @@ export function EtfList({
         <ul className="etf-list" aria-label="ETF">
           {shown.map((fund) => {
             const picked = basket.includes(fund.code);
+            const metric = railMetricOf(fund, sort);
             const activity = fund.recentActivity;
             const buys = activity === null ? 0 : activity.added + activity.increased;
             const sells = activity === null ? 0 : activity.removed + activity.decreased;
@@ -161,41 +136,34 @@ export function EtfList({
                   onClick={() => onSelect(fund.code)}
                 >
                   <span className="etf-fund-name">{fund.name}</span>
-                  <span className="etf-fund-right">
-                    {fund.netFlow5dWon !== null && (
-                      <span
-                        className="etf-fund-flow"
-                        data-direction={flowDirectionOf(fund.netFlow5dWon)}
-                        aria-label={`5일 순유입 ${formatFlowWon(fund.netFlow5dWon, true)}`}
-                      >
-                        {formatFlowWon(fund.netFlow5dWon, true)}
-                      </span>
-                    )}
-                    <span className="etf-fund-code">{fund.code}</span>
-                  </span>
+                  <RailMetricCell metric={metric} />
                   <span className="etf-fund-meta">
+                    <span className="etf-fund-code">{fund.code}</span>
                     <Badge tone={fund.style === "active" ? "accent" : "neutral"}>
                       {fund.style === "active" ? "액티브" : "패시브"}
                     </Badge>
                     <span className="etf-fund-issuer">{fund.issuer}</span>
-                    {hasActivity && (
+                    {metric.kind === "top5" ? (
                       <span
-                        className="etf-fund-activity"
-                        aria-label={`최근 리밸런싱${buys > 0 ? ` 매수 ${buys}건` : ""}${sells > 0 ? ` 매도 ${sells}건` : ""}`}
+                        className="etf-conc"
+                        role="img"
+                        aria-label={metric.ariaLabel}
+                        title={metric.ariaLabel}
                       >
-                        {buys > 0 && <span className="etf-act-up">▲{buys}</span>}
-                        {sells > 0 && <span className="etf-act-down">▼{sells}</span>}
+                        <i style={{ width: `${metric.widthPct}%` }} />
                       </span>
+                    ) : (
+                      metric.kind !== "activity" &&
+                      hasActivity && (
+                        <span
+                          className="etf-fund-activity"
+                          aria-label={`최근 리밸런싱${buys > 0 ? ` 매수 ${buys}건` : ""}${sells > 0 ? ` 매도 ${sells}건` : ""}`}
+                        >
+                          {buys > 0 && <span className="etf-act-up">▲{buys}</span>}
+                          {sells > 0 && <span className="etf-act-down">▼{sells}</span>}
+                        </span>
+                      )
                     )}
-                    <span
-                      className="etf-conc"
-                      role="img"
-                      aria-label={`상위 5 비중 ${formatPercent(fund.top5WeightBps)}`}
-                      title={`상위 5 비중 ${formatPercent(fund.top5WeightBps)}`}
-                    >
-                      <i style={{ width: `${Math.min(100, fund.top5WeightBps / 100)}%` }} />
-                    </span>
-                    <span className="etf-conc-value">{formatPercent(fund.top5WeightBps)}</span>
                   </span>
                 </button>
                 <button
@@ -206,7 +174,7 @@ export function EtfList({
                   data-basket-code={fund.code}
                   onClick={() => onToggleBasket(fund.code)}
                 >
-                  비교
+                  {picked ? "✓" : "+"}
                 </button>
               </li>
             );
@@ -219,18 +187,20 @@ export function EtfList({
         </ul>
       )}
       <div className="etf-rail-foot" role="status">
-        {funds === null ? "" : `${shown.length}개 / 전체 ${funds.length}개`}
+        <span>{funds === null ? "" : `${shown.length}개 / 전체 ${funds.length}개`}</span>
+        {funds !== null && hasFilter && (
+          <button
+            type="button"
+            className="etf-rail-reset"
+            onClick={() => {
+              onFilter(NO_FILTER);
+              onSort("name");
+            }}
+          >
+            필터 초기화
+          </button>
+        )}
       </div>
-      {funds !== null && (
-        <CompareDock
-          funds={funds}
-          basket={basket}
-          basketNotice={basketNotice}
-          onToggleBasket={onToggleBasket}
-          onClearBasket={onClearBasket}
-          onShowOverlap={onShowOverlap}
-        />
-      )}
     </aside>
   );
 }
