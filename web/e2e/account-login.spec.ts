@@ -3,6 +3,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import type { AccountStatus } from "../src/api/generated/AccountStatus";
 import { cell, expect, fixedWait, test, type Scenario } from "./harness";
+import { openPhoneMoreItem } from "./phone";
 
 const passTime = async (page: Page, ms: number) => {
   await page.clock.runFor(ms);
@@ -306,7 +307,7 @@ test.describe("휴대폰 폭", () => {
     await shot(page, "account-mismatch-phone.png");
     scenario.live.setAccount(SIGNED_IN);
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-    await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+    await openPhoneMoreItem(page, "시스템 설정");
     await dialog(page).getByRole("tab", { name: "계정", exact: true }).click();
     await expect(dialog(page).getByText(ACCOUNT_ID.slice(0, 8), { exact: true })).toBeVisible();
     await shot(page, "account-menu-phone.png");

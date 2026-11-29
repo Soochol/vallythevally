@@ -672,7 +672,7 @@ test("390x844에서 범례를 끄면 봉 값 줄만 남고 휴대폰 머리의 �
   await expect(ohlc(page)).toBeVisible();
   await expect(legendRows(page).maRow).toBeHidden();
   await expect(legendRows(page).compareRow).toBeHidden();
-  await expect(page.getByRole("group", { name: "거래소", exact: true })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "거래소", exact: true })).toBeVisible();
 });
 
 test("봉 값 등락률 스위치는 시·고·저·종 옆에 직전 봉 종가 대비 %를 붙이고, 십자선이 가리키는 봉을 따른다", async ({ page, scenario }) => {

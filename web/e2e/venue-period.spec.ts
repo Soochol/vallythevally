@@ -78,7 +78,6 @@ test.describe("휴대폰 390px", () => {
     const expectCellShows = watchCell(page, "005930");
     await page.goto("/?symbol=005930");
     await expect(page.getByRole("toolbar", { name: "차트 도구 막대" })).toBeHidden();
-    const venues = page.getByRole("group", { name: "거래소" });
     const chips = page.getByRole("navigation", { name: "봉 주기" });
     await expectCellShows("삼성전자 통합 일", "combined", "D");
 
@@ -86,9 +85,9 @@ test.describe("휴대폰 390px", () => {
     await expectCellShows("삼성전자 통합 5분", "combined", "5m");
     await choose(chips, "월");
     await expectCellShows("삼성전자 통합 월", "combined", "M");
-    await choose(venues, "KRX");
+    await pickDesktopVenue(page, "KRX");
     await expectCellShows("삼성전자 KRX 월", "krx", "M");
-    await choose(venues, "NXT");
+    await pickDesktopVenue(page, "NXT");
     await expectCellShows("삼성전자 NXT 월", "nxt", "M");
   });
 });

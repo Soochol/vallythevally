@@ -2,19 +2,24 @@ import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import type { CellStatus } from "../../chart/ChartController";
 import { direction, formatChange, formatPercent, formatPrice } from "../../lib/format";
 import { isIndexCode, symbolSub } from "../../lib/symbol";
+import { shownVenue } from "../../lib/venue";
 import { usePublicMode } from "../../public-mode/serverMode";
 import type { ChartWindowState } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { Attribution } from "../status/attribution";
+import { useVenue } from "../../stores/ui";
+import { BookIcon } from "../icons";
 import { ConnectionIndicator, useConnectionView } from "../status/ConnectionIndicator";
-import { VenuePicker } from "../venue/VenuePicker";
+import { VenueFallbackBadge, VenuePicker } from "../venue/VenuePicker";
 import { ChartJumpChip } from "../workspace/ChartJumpChip";
 
 const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-text-2" } as const;
 
 export function PhoneHeader({ cell, info, status }: { cell: ChartWindowState; info: SymbolInfo | undefined; status: CellStatus }) {
   const openSearch = useSelectionStore((s) => s.openSearch);
+  const openPhoneBook = useSelectionStore((s) => s.openPhoneBook);
+  const appVenue = useVenue();
   const isIndex = isIndexCode(cell.symbol);
+  const effectiveVenue = shownVenue(cell.symbol, appVenue, info);
   const connection = useConnectionView();
   const publicMode = usePublicMode();
   const ready = status.kind === "ready" ? status : null;
@@ -25,35 +30,46 @@ export function PhoneHeader({ cell, info, status }: { cell: ChartWindowState; in
     <header className="hidden px-3 pb-1 pt-2 [grid-area:mhead] phone:block phone-land:flex phone-land:h-[var(--phone-head-h)] phone-land:items-center phone-land:border-b phone-land:border-line phone-land:px-2 phone-land:py-0">
       <div className="min-w-0 phone-land:flex phone-land:items-center phone-land:gap-2">
         <div className="flex items-center gap-2 phone-land:min-w-0">
-          <button type="button" className="flex min-h-11 min-w-0 flex-1 items-baseline gap-1 overflow-hidden py-2 text-left phone-land:max-w-[160px] phone-land:flex-none phone-land:items-center phone-land:py-0" aria-haspopup="dialog" onClick={() => openSearch()}>
+          <button type="button" className="flex min-h-11 min-w-0 flex-1 items-baseline gap-1 overflow-hidden py-1.5 text-left phone-land:max-w-[160px] phone-land:flex-none phone-land:items-center phone-land:py-0" aria-haspopup="dialog" onClick={() => openSearch()}>
             <b className="min-w-0 truncate text-l font-[600]">{info?.name ?? cell.symbol}</b>
             <small className="flex-none text-s text-text-3 phone-land:hidden">{symbolSub(cell.symbol, info)}</small>
           </button>
-        </div>
-        <div className="flex min-h-11 items-center gap-2 phone-land:h-auto phone-land:min-h-0 phone-land:flex-none">
-          <div className="flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden phone-land:flex-none">
-          {ready ? (
-            <>
-              <strong className={`text-h font-[600] tracking-[-0.02em] ${dir}`}>{formatPrice(ready.latest.c, isIndex)}</strong>
-              {ready.prev && (
-                <span className={`whitespace-pre ${dir} phone-land:text-b`}>
-                  <span className="phone-land:hidden">{formatChange(chg, isIndex)} </span>
-                  {formatPercent((chg / ready.prev.c) * 100)}
-                </span>
-              )}
-            </>
-          ) : (
-            <strong className="text-h font-[600] text-text-3">—</strong>
-          )}
-          </div>
-          <div className="flex flex-none items-center gap-2 phone-land:hidden">
+          <div className="flex flex-none items-center gap-1.5 phone-land:hidden">
             <ChartJumpChip cellId={cell.id} variant="phone" />
+            {!isIndex && effectiveVenue !== null && effectiveVenue !== appVenue && <VenueFallbackBadge />}
             <VenuePicker variant="phone" />
+            {!isIndex && !publicMode && (
+              <button
+                type="button"
+                className="inline-flex h-11 min-w-11 flex-none items-center justify-center gap-1 rounded-pill border border-line bg-hover px-3 text-s font-[600] text-text hover:bg-raised"
+                aria-haspopup="dialog"
+                aria-label="호가"
+                title="호가 · 체결 보기"
+                onClick={() => openPhoneBook()}
+              >
+                <BookIcon size={16} />
+                <span>호가</span>
+              </button>
+            )}
           </div>
         </div>
-        <div className="mt-0.5 flex items-center justify-between gap-2 text-xs text-text-2 phone-land:hidden">
-          {!publicMode && <ConnectionIndicator view={connection} />}
-          <Attribution text="Lightweight Charts™" className="text-text-3 underline underline-offset-2" />
+        <div className="flex min-h-11 items-center justify-between gap-2 phone-land:h-auto phone-land:min-h-0 phone-land:flex-none">
+          <div className="flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden tabular-nums phone-land:flex-none">
+            {ready ? (
+              <>
+                <strong className={`text-xl font-[700] leading-none tracking-[-0.02em] ${dir} phone-land:text-h phone-land:font-[600]`}>{formatPrice(ready.latest.c, isIndex)}</strong>
+                {ready.prev && (
+                  <span className={`truncate whitespace-pre text-b ${dir}`}>
+                    <span className="phone-land:hidden">{formatChange(chg, isIndex)} </span>
+                    {formatPercent((chg / ready.prev.c) * 100)}
+                  </span>
+                )}
+              </>
+            ) : (
+              <strong className="text-xl font-[700] leading-none text-text-3 phone-land:text-h">—</strong>
+            )}
+          </div>
+          {!publicMode && <ConnectionIndicator view={connection} short className="flex-none text-xs text-text-2 phone-land:hidden" />}
         </div>
       </div>
     </header>

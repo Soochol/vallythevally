@@ -15,6 +15,7 @@ import { useSymbolInfo } from "./api/queries";
 import type { CellStatus } from "./chart/ChartController";
 import { ChartCell } from "./features/grid/ChartCell";
 import { PeriodChips } from "./features/phone/PeriodChips";
+import { PhoneBook } from "./features/phone/PhoneBook";
 import { PhoneHeader } from "./features/phone/PhoneHeader";
 import { PhoneMore } from "./features/phone/PhoneMore";
 import { PhoneTabs } from "./features/phone/PhoneTabs";
@@ -158,6 +159,7 @@ function ChartScreen({ page }: { page: PageId }) {
       <StatusBar />
       {page !== "home" && <PhoneTabs page={page} />}
       {page !== "home" && <PhoneMore page={page} />}
+      {onWorkspace && <PhoneBook cell={cell} info={info} />}
       <PhoneWatch />
       <PhoneScreener />
       <PhoneSaveBand />

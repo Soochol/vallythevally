@@ -157,7 +157,7 @@ test.describe("휴대폰 390px", () => {
     const saved = layoutSaved(page, { venue: "combined", period: "10m" });
     await choose(chips, "10분");
     await expectTenMinuteBars(page, requested, "삼성전자 통합 10분", { symbol: "005930", venue: "combined", period: "10m" });
-    await choose(page.getByRole("group", { name: "거래소" }), "KRX");
+    await pickDesktopVenue(page, "KRX");
     await expectTenMinuteBars(page, requested, "삼성전자 KRX 10분", { symbol: "005930", venue: "krx", period: "10m" });
     await saved;
     await pollSaved(() => scenario.documents.uiState().venue).toBe("krx");

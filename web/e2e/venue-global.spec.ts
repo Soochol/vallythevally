@@ -29,7 +29,6 @@ function recordBars(page: Page): BarRequest[] {
 
 const lastRequest = (seen: BarRequest[], symbol: string) => seen.filter((r) => r.symbol === symbol).at(-1);
 const venues = (page: Page) => page.getByRole("group", { name: "거래소", exact: true });
-const venueButton = (page: Page, name: string) => venues(page).getByRole("button", { name, exact: true });
 const topbarCombo = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("combobox", { name: "거래소", exact: true });
 const fallbackBadge = (c: Locator) => c.getByText("통합", { exact: true });
 const savedVenue = (scenario: Scenario) => scenario.documents.uiState().venue;
@@ -215,12 +214,12 @@ test.describe("데스크톱", () => {
 test.describe("휴대폰 390px", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("머리의 거래소 묶음이 같은 앱 전체 설정을 바꾼다", async ({ page, scenario }) => {
+  test("머리의 거래소 단추가 같은 앱 전체 설정을 바꾼다", async ({ page, scenario }) => {
     const seen = recordBars(page);
     await page.goto("/?symbol=005930");
     await drawn(cell(page), /^칸 1: 삼성전자 통합 일$/);
     await expect(page.getByRole("toolbar", { name: "차트 도구 막대" })).toBeHidden();
-    await venueButton(page, "KRX").click();
+    await pickDesktopVenue(page, "KRX");
     await drawn(cell(page), /^칸 1: 삼성전자 KRX 일$/);
     expect(lastRequest(seen, "005930")?.venue).toBe("krx");
     await pollSaved(() => savedVenue(scenario)).toBe("krx");
