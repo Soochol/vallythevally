@@ -165,7 +165,10 @@ export function ThemesWindow({ id }: { id: WindowId }) {
                     <div className="thm-bar-up" style={{ width: `${upPct}%` }} />
                     <div className="thm-bar-down" style={{ width: `${downPct}%` }} />
                   </div>
-                  <span className="thm-num thm-meta">{theme.rising}/{theme.stockCount} ({upPct}%)</span>
+                  <span className="thm-num thm-meta thm-ratio" title={`상승 ${theme.rising} / 전체 ${theme.stockCount}`}>
+                    <span className="thm-ratio-full">{theme.rising}/{theme.stockCount} ({upPct}%)</span>
+                    <span className="thm-ratio-compact">{upPct}%</span>
+                  </span>
                 </button>
                 {isOpen && <ThemeMembersPanel code={theme.code} leaders={theme.leaders ?? []} polling={polling} windowId={id} />}
               </div>

@@ -78,6 +78,14 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+.thm-ratio {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.thm-ratio-compact {
+  display: none;
+}
 .thm-up {
   color: var(--up);
 }
@@ -121,11 +129,20 @@
   font-variant-numeric: tabular-nums;
 }
 @container thm (width < 360px) {
+  .thm-count {
+    display: none;
+  }
   .thm-row {
-    grid-template-columns: var(--size-16) minmax(72px, 1fr) 60px 60px;
+    grid-template-columns: var(--size-16) minmax(72px, 1fr) 58px 44px;
   }
   .thm-bar {
     display: none;
+  }
+  .thm-ratio-full {
+    display: none;
+  }
+  .thm-ratio-compact {
+    display: inline;
   }
   .thm-member {
     grid-template-columns: 42px minmax(64px, 1fr) 64px 58px;
