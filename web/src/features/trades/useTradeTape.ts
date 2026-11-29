@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { SubErrorCode } from "../../api/generated/SubErrorCode";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { TradeTape } from "../../api/generated/TradeTape";
 import type { Venue } from "../../api/generated/Venue";
 import { getJson } from "../../api/http";
 import type { MarketSocketLike } from "../../api/socket";
 import { useFrameFold } from "../../lib/useFrameFold";
+import { useFeedDownSince } from "../market-window/feedStatus";
 import { emptyTape, MAX_TAPE_ROWS, type TapeAction, type TapeState, tapeReducer } from "./tape";
 
 export type HistoryStatus = "loading" | "ready" | "failed";
@@ -19,7 +21,7 @@ interface Held {
 }
 
 export function useTradeTape(
-  socket: Pick<MarketSocketLike, "subscribeFeed">,
+  socket: Pick<MarketSocketLike, "subscribeFeed"> & Partial<Pick<MarketSocketLike, "watch">>,
   code: SymbolCode,
   venue: Venue,
   historyPages?: number,
@@ -30,7 +32,9 @@ export function useTradeTape(
   const state = held.code === code && held.venue === venue ? held.tape : emptyTape;
   const dispatch = useCallback((action: TapeAction) => fold((previous) => ({ code, venue, tape: tapeReducer(previous.code === code && previous.venue === venue ? previous.tape : emptyTape, action) })), [fold, code, venue]);
   const [history, setHistory] = useState<HistoryStatus>("loading");
-  const [feedError, setFeedError] = useState<string | null>(null);
+  const [rejected, setRejected] = useState<SubErrorCode | null>(null);
+  const [linkLive, setLinkLive] = useState(true);
+  const [socketOpen, setSocketOpen] = useState(true);
   const [attempt, setAttempt] = useState(0);
   const wasEnabled = useRef(enabled);
   const retry = useCallback(() => {
@@ -41,7 +45,8 @@ export function useTradeTape(
   if (source.code !== code || source.venue !== venue) {
     setSource({ code, venue });
     setHistory("loading");
-    setFeedError(null);
+    setRejected(null);
+    setLinkLive(true);
   }
 
   useEffect(() => {
@@ -53,16 +58,32 @@ export function useTradeTape(
       wasEnabled.current = true;
       dispatch({ type: "reset" });
       setHistory("loading");
-      setFeedError(null);
+      setRejected(null);
+      setLinkLive(true);
     }
     const nowSeconds = () => Date.now() / 1000;
-    return socket.subscribeFeed({ symbol: code, kind: "trades", venue }, (event) => {
-      if (event.type === "feed_trades") dispatch({ type: "live", trades: event.trades, receivedAt: Date.now() });
-      else if (event.type === "feed_link") dispatch({ type: "link", live: event.live, at: event.at });
-      else if (event.type === "resync") dispatch({ type: "resync", at: nowSeconds() });
-      else if (event.type === "feed_subscribed") setFeedError(null);
-      else if (event.type === "sub_error") setFeedError(event.code);
+    const stopWatch = socket.watch?.((connection) => setSocketOpen(connection.socket === "open"));
+    const stopFeed = socket.subscribeFeed({ symbol: code, kind: "trades", venue }, (event) => {
+      if (event.type === "feed_trades") {
+        setLinkLive(true);
+        dispatch({ type: "live", trades: event.trades, receivedAt: Date.now() });
+      } else if (event.type === "feed_link") {
+        setLinkLive(event.live);
+        dispatch({ type: "link", live: event.live, at: event.at });
+      } else if (event.type === "resync") {
+        setRejected(null);
+        dispatch({ type: "resync", at: nowSeconds() });
+      } else if (event.type === "feed_subscribed") {
+        setLinkLive(true);
+        setRejected(null);
+      } else if (event.type === "sub_error") {
+        setRejected(event.code);
+      }
     });
+    return () => {
+      stopWatch?.();
+      stopFeed();
+    };
   }, [socket, code, venue, dispatch, enabled]);
 
   useEffect(() => {
@@ -99,5 +120,7 @@ export function useTradeTape(
     return () => controller.abort();
   }, [code, venue, historyPages, minWon, dispatch, attempt, enabled]);
 
-  return { state, dispatch, history, feedError, retry };
+  const connected = linkLive && socketOpen;
+  const downSince = useFeedDownSince(connected);
+  return { state, dispatch, history, rejected, connected, downSince, retry };
 }

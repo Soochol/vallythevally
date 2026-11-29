@@ -5,12 +5,12 @@ import type { WindowId } from "../../layout/kinds";
 import { formatDecimal } from "../../lib/format";
 import { marketSocket } from "../../stores/realtime";
 import { useVenue } from "../../stores/ui";
-import { ReplayStrip } from "../book-replay/ReplayStrip";
 import { resolveReplayPreviousClose } from "../book-replay/replay";
 import { useTradesReplay } from "../book-replay/useTradesReplay";
 import { useBookReplayEnabled, useWorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
 import { MarketWindowGate } from "../market-window/MarketWindowGate";
 import { MarketSymbolName, useDayQuote } from "../market-window/MarketHead";
+import { MarketFeedStatusBar } from "../market-window/MarketStatusBar";
 import { Notice } from "../ui/Notice";
 import { RatioBar, Segmented } from "../market-window/parts";
 import { formatQuantity } from "../market-window/format";
@@ -34,7 +34,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
   const isLive = cursor.kind === "live";
   const [minKey, setMinKey] = useState<MinAmountKey>("all");
   const minWon = minAmountWon(minKey);
-  const { state, history, feedError, retry } = useTradeTape(marketSocket, code, venue, undefined, windowVisible && isLive, minWon);
+  const { state, history, rejected, connected, downSince, retry } = useTradeTape(marketSocket, code, venue, undefined, windowVisible && isLive, minWon);
   const quote = useDayQuote(code, venue, windowVisible);
   const replay = useTradesReplay(code, cursor, venue, minWon, id);
   const previousClose =
@@ -84,8 +84,6 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
           {integratedOnly && <span className="mw-integrated" data-testid="trade-integrated-only" title="이 종목은 선택한 거래소로 조회되지 않아 통합 값을 보입니다"><span>통합</span><span className="tr-detail"> 기준</span></span>}
         </div>
       </div>
-      {replayEnabled && <ReplayStrip view={replay} subject="체결" showVenueBadge={false} />}
-      {isLive && feedError !== null && <Notice tone="danger" className="mw-notice">실시간 체결을 받지 못합니다</Notice>}
       {isLive && history === "failed" && <Notice tone="danger" className="mw-notice" action={{ label: "다시 시도", onClick: retry }}>당일 체결을 불러오지 못했습니다</Notice>}
       <div className="tr-body" data-testid="trade-body">
         {replay.kind === "none" ? (
@@ -124,6 +122,13 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
           </div>
         )}
       </div>
+      <MarketFeedStatusBar
+        testId="trades-status-slot"
+        feed={{ connected, rejected, downSince }}
+        subject="체결"
+        replay={replay}
+        replayEnabled={replayEnabled}
+      />
     </div>
   );
 }

@@ -1,8 +1,7 @@
 import type { ReactNode } from "react";
 import type { SubErrorCode } from "../../api/generated/SubErrorCode";
 import { useVenue } from "../../stores/ui";
-import type { ReplayView } from "../book-replay/replay";
-import { formatReplayAt, REPLAY_ARCHIVE_TITLE, REPLAY_LIVE_TEXT, REPLAY_VENUE_TITLE } from "../book-replay/ReplayStrip";
+import { formatReplayAt, REPLAY_ARCHIVE_TITLE, REPLAY_LIVE_TEXT, REPLAY_VENUE_TITLE, type ReplayStripView } from "../book-replay/ReplayStrip";
 import { CheckCircleIcon, ClockIcon, CloseIcon, InfoIcon, WarningIcon } from "../icons";
 import { feedDownText, feedRejectionText, type FeedSubject } from "./feedStatus";
 
@@ -31,12 +30,13 @@ interface StatusLineProps {
   readonly text: string | null;
   readonly testId?: string;
   readonly kind?: string;
+  readonly venueScope?: string;
   readonly children?: ReactNode;
 }
 
-export function MarketStatusLine({ tone, text, testId, kind, children }: StatusLineProps) {
+export function MarketStatusLine({ tone, text, testId, kind, venueScope, children }: StatusLineProps) {
   return (
-    <div className="mw-status" role="status" data-testid={testId} data-tone={tone} data-kind={kind}>
+    <div className="mw-status" role="status" data-testid={testId} data-tone={tone} data-kind={kind} data-venue-scope={venueScope}>
       <span className="mw-status-icon" aria-hidden="true"><StatusToneIcon tone={tone} /></span>
       {text !== null && <span className="mw-status-text">{text}</span>}
       {children}
@@ -50,7 +50,7 @@ export interface LadderFeedStatus {
   readonly downSince: number | null;
 }
 
-export function hasFeedStatusAlert(feed: LadderFeedStatus | null | undefined, replayKind: ReplayView["kind"]): boolean {
+export function hasFeedStatusAlert(feed: LadderFeedStatus | null | undefined, replayKind: ReplayStripView["kind"]): boolean {
   return feed != null && replayKind === "live" && (feed.rejected !== null || !feed.connected);
 }
 
@@ -64,17 +64,33 @@ export function FeedStatusLine({ feed, subject = "호가" }: { readonly feed: La
   return null;
 }
 
-export function ReplayStatusLine({ view, trailing }: { readonly view: ReplayView; readonly trailing?: ReactNode }) {
+export function ReplayStatusLine({
+  view,
+  subject = "호가",
+  showVenueBadge = true,
+  trailing,
+}: {
+  readonly view: ReplayStripView;
+  readonly subject?: string;
+  readonly showVenueBadge?: boolean;
+  readonly trailing?: ReactNode;
+}) {
   const appVenue = useVenue();
   if (view.kind === "past") {
     const isArchive = view.venueScope === "krx_archive";
     return (
-      <MarketStatusLine testId="replay-strip" kind="past" tone="replay" text={`수집 호가 · ${formatReplayAt(view.at)}`}>
+      <MarketStatusLine
+        testId="replay-strip"
+        kind="past"
+        tone="replay"
+        venueScope={isArchive ? "krx_archive" : undefined}
+        text={`수집 ${subject} · ${formatReplayAt(view.at)}`}
+      >
         {isArchive ? (
           <span className="mw-replay-archive" data-testid="replay-archive-badge" title={REPLAY_ARCHIVE_TITLE}>
             KRX 단독
           </span>
-        ) : appVenue !== "combined" ? (
+        ) : showVenueBadge && appVenue !== "combined" ? (
           <span className="mw-integrated mw-replay-venue" data-testid="replay-venue" title={REPLAY_VENUE_TITLE}>
             통합
           </span>
@@ -86,23 +102,53 @@ export function ReplayStatusLine({ view, trailing }: { readonly view: ReplayView
   if (view.kind === "none") {
     return <MarketStatusLine testId="replay-strip" kind="none" tone="warn" text={view.reason} />;
   }
-  return <MarketStatusLine testId="replay-strip" kind="live" tone="info" text={REPLAY_LIVE_TEXT}>{trailing}</MarketStatusLine>;
+  const liveText = subject === "호가" ? REPLAY_LIVE_TEXT : `실시간 · 차트를 가리키면 그 시각 ${subject}`;
+  return <MarketStatusLine testId="replay-strip" kind="live" tone="info" text={liveText}>{trailing}</MarketStatusLine>;
+}
+
+interface MarketFeedStatusBarProps {
+  readonly testId: string;
+  readonly feed: LadderFeedStatus;
+  readonly subject: FeedSubject;
+  readonly replay: ReplayStripView;
+  readonly replayEnabled: boolean;
+  readonly showVenueBadge?: boolean;
+}
+
+export function MarketFeedStatusBar({
+  testId,
+  feed,
+  subject,
+  replay,
+  replayEnabled,
+  showVenueBadge = false,
+}: MarketFeedStatusBarProps) {
+  return (
+    <MarketStatusSlot testId={testId}>
+      {hasFeedStatusAlert(feed, replay.kind) ? (
+        <FeedStatusLine feed={feed} subject={subject} />
+      ) : replayEnabled ? (
+        <ReplayStatusLine view={replay} subject={subject} showVenueBadge={showVenueBadge} />
+      ) : null}
+    </MarketStatusSlot>
+  );
 }
 
 interface BookStatusBarProps {
   readonly feed: LadderFeedStatus;
-  readonly replay: ReplayView;
+  readonly replay: ReplayStripView;
   readonly replayEnabled: boolean;
 }
 
 export function BookStatusBar({ feed, replay, replayEnabled }: BookStatusBarProps) {
   return (
-    <MarketStatusSlot testId="book-status-slot">
-      {hasFeedStatusAlert(feed, replay.kind) ? (
-        <FeedStatusLine feed={feed} />
-      ) : replayEnabled ? (
-        <ReplayStatusLine view={replay} />
-      ) : null}
-    </MarketStatusSlot>
+    <MarketFeedStatusBar
+      testId="book-status-slot"
+      feed={feed}
+      subject="호가"
+      replay={replay}
+      replayEnabled={replayEnabled}
+      showVenueBadge
+    />
   );
 }

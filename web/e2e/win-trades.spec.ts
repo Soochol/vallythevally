@@ -207,6 +207,26 @@ test("다른 페이지로 이동하면 체결 실시간 구독을 해제하고 �
   await expect(rows(page)).toHaveCount(4);
 });
 
+test("체결 구독 거절과 링크 끊김을 바닥 상태 자리에 표시하고 복구 시 지운다", async ({ page, scenario }) => {
+  tradesOf(scenario, "combined");
+  const sub = await openTradesWindow(page, scenario);
+  await expect(rows(page)).toHaveCount(4);
+
+  const slot = page.getByTestId("trades-status-slot");
+  scenario.live.emit({ type: "sub_error", sub, code: "realtime_limit" });
+  await expect(slot.getByTestId("feed-rejected")).toContainText("실시간 자리가 부족해 체결이 갱신되지 않습니다");
+
+  scenario.live.emit({ type: "feed_subscribed", sub, kind: "trades" });
+  await expect(slot.getByTestId("feed-rejected")).toHaveCount(0);
+
+  scenario.live.emit({ type: "feed_link", sub, live: false, at: at("10:00:10") });
+  await expect(slot.getByTestId("feed-down")).toContainText("실시간 끊김");
+  await expect(slot.getByTestId("feed-down")).toContainText("다시 잇는 중");
+
+  scenario.live.emit({ type: "feed_link", sub, live: true, at: at("10:00:40") });
+  await expect(slot.getByTestId("feed-down")).toHaveCount(0);
+});
+
 test.describe("체결 창 띠 반응형", () => {
   const TRADES_STRIP_ROW_HEIGHT = 32;
   const SHORT_WINDOW_HEIGHT = 250;
