@@ -195,8 +195,10 @@ button.mw-card-row:focus-visible { outline:var(--size-1) solid var(--accent); ou
 .pg-unit { margin-left:calc(-1 * var(--size-3)); color:var(--text-2); font-size:var(--fs-xs); }
 .pg-cap { color:var(--text-3); font-size:var(--fs-xs); }
 .pg-amount { font-size:var(--fs-xs); font-weight:600; }
-.pg-head[data-direction=up] .pg-net b, .pg-head[data-direction=up] .pg-amount { color:var(--up); }
-.pg-head[data-direction=down] .pg-net b, .pg-head[data-direction=down] .pg-amount { color:var(--down); }
+.pg-head[data-direction=up] .pg-net b { color:var(--up); }
+.pg-head[data-direction=down] .pg-net b { color:var(--down); }
+.pg-amount[data-dir=up] { color:var(--up); }
+.pg-amount[data-dir=down] { color:var(--down); }
 .pg-spark { flex:none; margin-left:auto; width:var(--size-54); height:var(--size-14); overflow:visible; }
 .pg-spark polyline { stroke:var(--text-3); stroke-width:1.5; }
 .pg-head[data-direction=up] .pg-spark polyline { stroke:var(--up); }

@@ -106,6 +106,7 @@ const Summary = memo(function Summary({ code, latest, trend, fallbackDate }: { c
   const net = latest?.netQty ?? 0;
   const amount = eokFromMillionWon(latest?.netAmountMillionWon ?? 0);
   const direction = net > 0 ? "up" : net < 0 ? "down" : "flat";
+  const amountDirection = amount > 0 ? "up" : amount < 0 ? "down" : undefined;
   const points = useMemo(() => sparklinePoints(trend, SPARK_WIDTH, SPARK_HEIGHT), [trend]);
   const buy = latest?.buyQty ?? 0;
   const sell = latest?.sellQty ?? 0;
@@ -117,7 +118,7 @@ const Summary = memo(function Summary({ code, latest, trend, fallbackDate }: { c
         <span className="pg-cap">순매수</span>
         <b data-testid="program-net-qty">{withSign(net, formatQuantity(Math.abs(net)))}</b>
         <span className="pg-unit">주</span>
-        <span className="pg-amount" data-testid="program-net-amount">{withSign(amount, formatEokAmount(Math.abs(amount)))}</span>
+        <span className="pg-amount" data-dir={amountDirection} data-testid="program-net-amount">{withSign(amount, formatEokAmount(Math.abs(amount)))}</span>
       </span>
       <span className="pg-totals">
         <span>매수 <b data-testid="program-buy-qty">{formatQuantity(buy)}</b> · 매도 <b data-testid="program-sell-qty">{formatQuantity(sell)}</b></span>
