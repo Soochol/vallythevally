@@ -1,4 +1,4 @@
-import { memo, type PointerEvent, type UIEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, memo, type PointerEvent, type UIEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { MINUS } from "../../lib/format";
 import type { BrokerCards } from "../../stores/layout";
@@ -13,6 +13,16 @@ const BAR_VIEW_WIDTH = 184;
 const NUMBER_ROW_HEIGHT_PX = 16;
 const NUMBER_ROW_OVERSCAN = 16;
 const NUMBER_VIEWPORT_HEIGHT_PX = 104;
+const CURSOR_STEP_SECONDS = 60;
+
+export function quantizeCursorTime(axis: BoardAxis, ratio: number, stepSeconds: number): UnixSeconds {
+  const span = axis.to - axis.from;
+  if (span <= 0) return axis.from;
+  const step = Math.max(1, stepSeconds);
+  const offset = Math.max(0, Math.min(span, ratio * span));
+  const bucketStart = axis.from + Math.floor(offset / step) * step;
+  return Math.min(axis.to, bucketStart + step - 1);
+}
 
 const CardBarsPlot = memo(function CardBarsPlot({ bins, peak, height }: { bins: readonly number[]; peak: number; height: number }) {
   const mid = height / 2;
@@ -109,11 +119,11 @@ const BrokerCard = memo(function BrokerCard({
   mode,
   binSeconds,
   cursor,
-  cursorRatio,
+  showCursor,
   dimFuture,
   selected,
   onSelect,
-  onCursor,
+  onHoverRatio,
 }: {
   track: BrokerTrack;
   axis: BoardAxis;
@@ -121,11 +131,11 @@ const BrokerCard = memo(function BrokerCard({
   mode: BrokerCards;
   binSeconds: number;
   cursor: UnixSeconds | null;
-  cursorRatio: number | null;
+  showCursor: boolean;
   dimFuture: boolean;
   selected: boolean;
   onSelect(code: string): void;
-  onCursor(t: UnixSeconds | null): void;
+  onHoverRatio(ratio: number | null): void;
 }) {
   const barHeight = mode === "both" ? 46 : 64;
   const { bins, peak } = useMemo(
@@ -144,10 +154,10 @@ const BrokerCard = memo(function BrokerCard({
     if (rect.width <= 0) return;
     const ratio = (event.clientX - rect.left) / rect.width;
     if (ratio < 0 || ratio > 1) {
-      onCursor(null);
+      onHoverRatio(null);
       return;
     }
-    onCursor(Math.round(axis.from + ratio * (axis.to - axis.from)));
+    onHoverRatio(ratio);
   };
 
   return (
@@ -162,11 +172,11 @@ const BrokerCard = memo(function BrokerCard({
         </span>
       </div>
       {mode !== "numbers" && (
-        <span className="br-bars" data-testid="broker-bars" onPointerMove={handleMove} onPointerLeave={() => onCursor(null)}>
+        <span className="br-bars" data-testid="broker-bars" onPointerMove={handleMove} onPointerLeave={() => onHoverRatio(null)}>
           <CardBarsPlot bins={bins} peak={peak} height={barHeight} />
           <CardGapLayer ranges={gapRanges} />
-          {dimFuture && cursorRatio !== null && <span className="br-future" data-testid="broker-future-shade" style={{ left: `${cursorRatio * 100}%` }} aria-hidden />}
-          {cursorRatio !== null && <span className="br-cursor" data-testid="broker-cursor" style={{ left: `${cursorRatio * 100}%` }} />}
+          {dimFuture && showCursor && <span className="br-future" data-testid="broker-future-shade" aria-hidden />}
+          {showCursor && <span className="br-cursor" data-testid="broker-cursor" />}
         </span>
       )}
       {mode !== "bars" && <BrokerNumberRows rows={rows} mode={mode} />}
@@ -197,6 +207,9 @@ export function BoardView({
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(600);
+  const rafRef = useRef<number | null>(null);
+  const pendingRatioRef = useRef<number | null>(null);
+  const lastCursorRef = useRef<UnixSeconds | null>(null);
 
   useEffect(() => {
     const element = containerRef.current;
@@ -207,14 +220,55 @@ export function BoardView({
     return () => observer.disconnect();
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
+
   const columns = width < 460 ? 2 : 3;
   const binSeconds = barBinSeconds(width / columns);
+  const stepSeconds = Math.min(binSeconds, CURSOR_STEP_SECONDS);
   const gapRanges = useMemo(() => axisGapRanges(gaps, axis), [gaps, axis]);
   const span = axis.to - axis.from;
   const cursorRatio = cursor !== null && span > 0 && cursor >= axis.from && cursor <= axis.to ? (cursor - axis.from) / span : null;
 
+  const handleHoverRatio = useCallback(
+    (ratio: number | null) => {
+      if (ratio === null) {
+        if (rafRef.current !== null) {
+          cancelAnimationFrame(rafRef.current);
+          rafRef.current = null;
+        }
+        pendingRatioRef.current = null;
+        containerRef.current?.style.removeProperty("--br-cursor");
+        if (lastCursorRef.current !== null) {
+          lastCursorRef.current = null;
+          onCursor(null);
+        }
+        return;
+      }
+      pendingRatioRef.current = ratio;
+      if (rafRef.current !== null) return;
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = null;
+        const nextRatio = pendingRatioRef.current;
+        if (nextRatio === null) return;
+        containerRef.current?.style.setProperty("--br-cursor", `${nextRatio * 100}%`);
+        const nextTime = quantizeCursorTime(axis, nextRatio, stepSeconds);
+        if (lastCursorRef.current !== nextTime) {
+          lastCursorRef.current = nextTime;
+          onCursor(nextTime);
+        }
+      });
+    },
+    [axis, stepSeconds, onCursor],
+  );
+
+  const cursorStyle = cursorRatio !== null ? ({ "--br-cursor-sync": `${cursorRatio * 100}%` } as CSSProperties) : undefined;
+
   return (
-    <div ref={containerRef} className="br-body" onPointerLeave={() => onCursor(null)}>
+    <div ref={containerRef} className="br-body" style={cursorStyle} onPointerLeave={() => handleHoverRatio(null)}>
       <div className="br-cards">
         {tracks.map((track) => (
           <BrokerCard
@@ -225,11 +279,11 @@ export function BoardView({
             mode={mode}
             binSeconds={binSeconds}
             cursor={cursor}
-            cursorRatio={cursorRatio}
+            showCursor={cursorRatio !== null}
             dimFuture={dimFuture}
             selected={selected === track.code}
             onSelect={onSelect}
-            onCursor={onCursor}
+            onHoverRatio={handleHoverRatio}
           />
         ))}
       </div>

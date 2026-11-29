@@ -17,10 +17,18 @@ export const CHART_PAD_BOTTOM = 26;
 export const CHART_PANEL_GAP = 22;
 
 const KOREAN_WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"] as const;
+const KST_OFFSET_MS = 9 * 3600 * 1000;
 
 export type CompareRange = 5 | 10;
 export type VolumeUnit = "qty" | "turnover";
 export type BreakoutState = "above" | "below" | "inside" | "solo";
+
+export interface FocusDayMeta {
+  readonly isActualToday: boolean;
+  readonly badgeLabel: "오늘" | "최근";
+  readonly shortDate: string;
+  readonly helpTitle: string;
+}
 
 export interface HistoricalBandPoint {
   readonly secOfDay: number;
@@ -86,6 +94,27 @@ export function formatSecOfDay(sec: number, includeSeconds = true): string {
 export function formatShortDate(yyyymmdd: string): string {
   if (yyyymmdd.length !== 8) return yyyymmdd;
   return `${yyyymmdd.slice(4, 6)}/${yyyymmdd.slice(6, 8)}`;
+}
+
+export function kstYyyymmdd(nowMs: number): string {
+  const kst = new Date(nowMs + KST_OFFSET_MS);
+  const y = kst.getUTCFullYear();
+  const m = String(kst.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(kst.getUTCDate()).padStart(2, "0");
+  return `${y}${m}${d}`;
+}
+
+export function resolveFocusDayMeta(focusDate: string | null, todayKst: string, pastCount: number): FocusDayMeta {
+  const isActualToday = focusDate !== null && focusDate === todayKst;
+  const shortDate = focusDate !== null ? formatShortDate(focusDate) : "";
+  const subject = isActualToday || shortDate === "" ? "오늘" : shortDate;
+  const helpTitle = pastCount > 0 ? `과거 ${pastCount}일 범위 대비 ${subject}` : `${subject} 예상체결 추이`;
+  return {
+    isActualToday,
+    badgeLabel: isActualToday ? "오늘" : "최근",
+    shortDate,
+    helpTitle,
+  };
 }
 
 function parseUtcDate(yyyymmdd: string): Date | null {

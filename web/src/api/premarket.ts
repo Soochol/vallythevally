@@ -62,6 +62,8 @@ export function usePreMarketCompare(symbol: SymbolCode | null, days: readonly st
     enabled: active,
     staleTime: STALE_MS,
     gcTime: GC_TIME_MS,
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery?.queryKey[2] === symbol ? previousData : undefined,
     refetchInterval: (query) =>
       active && query.state.data?.series.some((s) => s.source === "flow") ? LIVE_FLOW_POLL_MS : false,
     retry: false,

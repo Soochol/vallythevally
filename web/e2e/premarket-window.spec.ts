@@ -4,6 +4,7 @@ import type { PreMarketDaySeries } from "../src/api/generated/PreMarketDaySeries
 import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, type Scenario, test, windowTabs } from "./harness";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
+test.use({ clockStart: "20261127093000" });
 const addButton = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" });
 const kindItem = (page: Page, name: string) => page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: new RegExp(`^${name}`) });
 const tabOf = (page: Page, id: string) => windowTabs(page).locator(`[role=tab][data-window-id="${id}"]`);
@@ -456,6 +457,7 @@ test("08:00 대기 상태에서 과거 범위 밴드가 보이고 틱이 들어�
   await tabOf(page, "premarket").click();
 
   await expect(page.getByTestId("premarket-pending-badge")).toBeVisible();
+  await expect(page.getByTestId("premarket-pending-badge")).toHaveAttribute("data-tone", "neutral");
   await expect(page.getByTestId("premarket-waiting-hint")).toContainText("과거 2일 범위");
   await expect(page.getByTestId("premarket-price-band")).toBeVisible();
   await expect(page.getByTestId("premarket-vol-band")).toBeVisible();
@@ -465,7 +467,204 @@ test("08:00 대기 상태에서 과거 범위 밴드가 보이고 틱이 들어�
   await expect(page.getByTestId("premarket-pending-badge")).toHaveCount(0);
   await expect(page.getByTestId("premarket-waiting-hint")).toHaveCount(0);
   await expect(page.getByTestId("premarket-live-badge")).toBeVisible();
+  await expect(page.getByTestId("premarket-live-badge")).toHaveAttribute("data-tone", "accent");
   await expect(page.getByTestId("premarket-price-series")).toBeVisible();
   await expect(page.getByTestId("premarket-vol-series")).toBeVisible();
   await expect(page.getByTestId("premarket-head-metrics")).toContainText("+3.50%");
+});
+
+test("실시간 폴링 중 오류가 나도 기존 차트를 유지하고 경고 알림으로 재시도할 수 있다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [
+    { id: "cell-0", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS },
+    { id: "premarket", link: "a", kind: "premarket" },
+    ...layout.windows.filter((w) => w.kind !== "chart"),
+  ];
+  scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+
+  let compareHits = 0;
+  scenario.on(
+    (url) => /^\/api\/symbols\/005930\/premarket\/days$/.test(url.pathname),
+    () => ({ body: { symbol: "005930", days: ["20261126", "20261127"] } }),
+  );
+  scenario.on(
+    (url) => /^\/api\/symbols\/005930\/premarket\/compare$/.test(url.pathname),
+    () => {
+      compareHits++;
+      if (compareHits === 2) {
+        return { status: 500, body: { error: { code: "internal", message: "일시 오류", reason: null, retryAt: null, manualActionRequired: false } } };
+      }
+      const pct = compareHits >= 3 ? 3.8 : 2.1;
+      const flowDay: PreMarketDaySeries = {
+        date: "20261127",
+        source: "flow",
+        points: [
+          { secOfDay: 31800, expectedPriceWon: 71400, expectedReturnPct: 2.0, expectedQty: 10000, expectedTurnoverMillionWon: 714 },
+          { secOfDay: 32100, expectedPriceWon: 72600, expectedReturnPct: pct, expectedQty: 24000, expectedTurnoverMillionWon: 1742 },
+        ],
+        lateDropPct: 0,
+        classification: "genuineGap",
+        openPriceWon: null,
+        return0900Pct: null,
+        return0905Pct: null,
+        return0910Pct: null,
+      };
+      return { body: { symbol: "005930", series: [SAMSUNG_SERIES["20261126"]!, flowDay] } };
+    },
+  );
+
+  await page.clock.install({ time: Date.parse("2026-11-27T08:55:00+09:00") });
+  await page.goto("/");
+  await tabOf(page, "premarket").click();
+  const win = page.getByTestId("premarket-window");
+  await expect(win.getByTestId("premarket-overlay-chart")).toBeVisible();
+  await expect(win.getByTestId("premarket-head-metrics")).toContainText("+2.10%");
+
+  await page.clock.runFor(5_500);
+  await expect(win.getByTestId("premarket-overlay-chart")).toBeVisible();
+  const notice = win.getByRole("status").filter({ hasText: "새 자료를 받지 못했습니다" });
+  await expect(notice).toBeVisible();
+
+  await notice.getByRole("button", { name: "다시 시도" }).click();
+  await expect(win.getByTestId("premarket-head-metrics")).toContainText("+3.80%");
+  await expect(notice).toHaveCount(0);
+});
+
+test.describe("주말·휴장일 최근 수집일 표기", () => {
+  test.use({ clockStart: "20261128100000" });
+
+  test("주말에는 마지막 수집일을 오늘 대신 최근과 MM/DD 날짜로 표기한다", async ({ page, scenario }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    setupPreMarketMocks(scenario);
+
+    await page.goto("/");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await addButton(page).click();
+    await kindItem(page, "장전 동시호가").click();
+
+    const win = page.getByTestId("premarket-window");
+    const focusRow = win.getByTestId("premarket-day-row-20261127");
+    await expect(focusRow).toBeVisible();
+    await expect(focusRow).toContainText("최근");
+    await expect(focusRow).not.toContainText("오늘");
+    await expect(win.getByTestId("premarket-focus-date")).toHaveText("11/27");
+
+    await win.getByTestId("premarket-help-btn").click();
+    await expect(page.getByTestId("premarket-help-popover")).toContainText("과거 9일 범위 대비 11/27");
+  });
+});
+
+test("비교 기간을 전환하는 동안 이전 차트를 유지해 스켈레톤 깜빡임이 없다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [
+    { id: "cell-0", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS },
+    { id: "premarket", link: "a", kind: "premarket" },
+    ...layout.windows.filter((w) => w.kind !== "chart"),
+  ];
+  scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+
+  let releaseFiveDay: (() => void) | null = null;
+  let fiveDayInFlight = false;
+  const fiveDayPending = new Promise<void>((resolve) => {
+    releaseFiveDay = resolve;
+  });
+
+  scenario.on(
+    (url) => /^\/api\/symbols\/005930\/premarket\/days$/.test(url.pathname),
+    () => ({ body: { symbol: "005930", days: [...TEN_DATES] } }),
+  );
+  scenario.on(
+    (url) => /^\/api\/symbols\/005930\/premarket\/compare$/.test(url.pathname),
+    async (req) => {
+      const wanted = (new URL(req.url()).searchParams.get("days") ?? "").split(",").filter(Boolean);
+      if (wanted.length === 5) {
+        fiveDayInFlight = true;
+        await fiveDayPending;
+      }
+      const series = wanted.map((d) => SAMSUNG_SERIES[d]).filter((s): s is PreMarketDaySeries => s !== undefined);
+      return { body: { symbol: "005930", series } };
+    },
+  );
+
+  await page.goto("/");
+  await tabOf(page, "premarket").click();
+  const win = page.getByTestId("premarket-window");
+  await expect(win.getByTestId("premarket-overlay-chart")).toBeVisible();
+
+  await win.getByTestId("premarket-range-5").click();
+  await pollSaved(() => fiveDayInFlight).toBe(true);
+  await expect(win.getByTestId("premarket-overlay-chart")).toBeVisible();
+  await expect(win.locator(".ui-skeleton")).toHaveCount(0);
+  await expect(win.locator(".pm-workspace")).toHaveAttribute("aria-busy", "true");
+
+  releaseFiveDay!();
+  await expect(win.locator(".pm-workspace")).toHaveAttribute("aria-busy", "false");
+  await expect(win.getByTestId("premarket-date-list").getByRole("listitem")).toHaveCount(5);
+});
+
+test("최소 폭 420px에서도 실시간 배지와 비교 칩이 잘리지 않는다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [
+    { id: "cell-0", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS },
+    { id: "premarket", link: "a", kind: "premarket" },
+    ...layout.windows.filter((w) => w.kind !== "chart"),
+  ];
+  scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+
+  scenario.on(
+    (url) => /^\/api\/symbols\/005930\/premarket\/days$/.test(url.pathname),
+    () => ({ body: { symbol: "005930", days: ["20261126", "20261127"] } }),
+  );
+  scenario.on(
+    (url) => /^\/api\/symbols\/005930\/premarket\/compare$/.test(url.pathname),
+    () => {
+      const flowDay: PreMarketDaySeries = {
+        date: "20261127",
+        source: "flow",
+        points: [
+          { secOfDay: 31800, expectedPriceWon: 71400, expectedReturnPct: 2.0, expectedQty: 10000, expectedTurnoverMillionWon: 714 },
+          { secOfDay: 32340, expectedPriceWon: 76200, expectedReturnPct: 5.4, expectedQty: 168000, expectedTurnoverMillionWon: 12801 },
+        ],
+        lateDropPct: 0,
+        classification: "genuineGap",
+        openPriceWon: null,
+        return0900Pct: null,
+        return0905Pct: null,
+        return0910Pct: null,
+      };
+      return { body: { symbol: "005930", series: [SAMSUNG_SERIES["20261126"]!, flowDay] } };
+    },
+  );
+
+  await page.goto("/");
+  await tabOf(page, "premarket").click();
+  const win = page.getByTestId("premarket-window");
+  await expect(win.getByTestId("premarket-live-badge")).toBeVisible();
+
+  await win.evaluate((el) => {
+    const target = el as HTMLElement;
+    target.style.width = "420px";
+    target.style.maxWidth = "420px";
+  });
+
+  const headBox = await win.locator(".pm-head").boundingBox();
+  const liveBox = await win.getByTestId("premarket-live-badge").boundingBox();
+  expect(headBox).not.toBeNull();
+  expect(liveBox).not.toBeNull();
+  expect(liveBox!.x + liveBox!.width).toBeLessThanOrEqual(headBox!.x + headBox!.width + 1);
+  const headOverflow = await win.locator(".pm-head").evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(headOverflow).toBeLessThanOrEqual(1);
+
+  await win.getByTestId("premarket-day-row-20261126").click();
+  const chip = win.getByTestId("premarket-compare-chip");
+  await expect(chip).toBeVisible();
+  const wrapBox = await win.locator(".pm-chart-wrap").boundingBox();
+  const chipBox = await chip.boundingBox();
+  expect(wrapBox).not.toBeNull();
+  expect(chipBox).not.toBeNull();
+  expect(chipBox!.x).toBeGreaterThanOrEqual(wrapBox!.x - 1);
+  expect(chipBox!.x + chipBox!.width).toBeLessThanOrEqual(wrapBox!.x + wrapBox!.width + 1);
 });

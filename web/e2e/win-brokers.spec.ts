@@ -385,3 +385,95 @@ test("이동 하위 옵션은 탭 전환·종목 변경·새로고침 뒤에도 
   await expect(win.getByTestId("broker-transfer-sankey")).toBeVisible();
   await assertOptions("broker-transfer-preset-peak");
 });
+
+test("이동 보기는 최소 창 크기 360x300에서도 하단 브러시와 경로 버튼에 접근할 수 있다", async ({ page, scenario }) => {
+  scenario.on((url) => url.pathname === "/api/symbols/005930/brokers", () => ({
+    body: brokerDay({ source: "flow", snapshots: [...TRANSFER_SNAPSHOTS], cursor: "f:1:7" }),
+  }));
+  scenario.reply((url) => url.pathname === "/api/bars" && url.searchParams.get("period") === "1m", {
+    body: { symbol: "005930", venue: "combined", period: "1m", bars: [...TRANSFER_BARS], current: null, nextBefore: null, seq: null },
+  });
+
+  await openBrokersWindow(page, scenario);
+  const win = window_(page);
+  await win.getByRole("group", { name: "보기" }).getByRole("button", { name: "이동", exact: true }).click();
+  await expect(win.getByTestId("broker-transfer-sankey")).toBeVisible();
+
+  await win.evaluate((el) => {
+    const target = el as HTMLElement;
+    target.style.flex = "none";
+    target.style.width = "360px";
+    target.style.height = "266px";
+    target.style.maxWidth = "360px";
+    target.style.maxHeight = "266px";
+  });
+
+  const detailsToggle = win.getByTestId("broker-transfer-details-toggle");
+  await detailsToggle.scrollIntoViewIfNeeded();
+  await expect(detailsToggle).toBeVisible();
+  await detailsToggle.click();
+  await expect(detailsToggle).toHaveAttribute("aria-expanded", "true");
+  const winBox = await win.boundingBox();
+  const btnBox = await detailsToggle.boundingBox();
+  expect(winBox).not.toBeNull();
+  expect(btnBox).not.toBeNull();
+  expect(btnBox!.y + btnBox!.height).toBeLessThanOrEqual(winBox!.y + winBox!.height + 2);
+});
+
+test("최소 폭 360px에서 거래원 창 머리글의 종목명이 잘리지 않고 가로 넘침이 없다", async ({ page, scenario }) => {
+  scenario.on((url) => url.pathname === "/api/symbols/005930/brokers", () => ({
+    body: brokerDay({ source: "flow", snapshots: [...TRANSFER_SNAPSHOTS], cursor: "f:1:7" }),
+  }));
+
+  await openBrokersWindow(page, scenario);
+  const win = window_(page);
+  await expect(win.getByTestId("broker-card").first()).toBeVisible();
+
+  await win.evaluate((el) => {
+    const target = el as HTMLElement;
+    target.style.width = "360px";
+    target.style.maxWidth = "360px";
+  });
+
+  const symName = win.getByTestId("market-symbol-name");
+  await expect(symName).toBeVisible();
+  const symBox = await symName.boundingBox();
+  expect(symBox).not.toBeNull();
+  expect(symBox!.width).toBeGreaterThanOrEqual(48);
+
+  const headOverflow = await win.locator(".br-bar").evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(headOverflow).toBeLessThanOrEqual(1);
+});
+
+test("좁은 폭 360px에서도 이동 도구 막대의 신뢰도와 구간 표지가 가로 스크롤 없이 노출된다", async ({ page, scenario }) => {
+  scenario.on((url) => url.pathname === "/api/symbols/005930/brokers", () => ({
+    body: brokerDay({ source: "flow", snapshots: [...TRANSFER_SNAPSHOTS], cursor: "f:1:7" }),
+  }));
+  scenario.reply((url) => url.pathname === "/api/bars" && url.searchParams.get("period") === "1m", {
+    body: { symbol: "005930", venue: "combined", period: "1m", bars: [...TRANSFER_BARS], current: null, nextBefore: null, seq: null },
+  });
+
+  await openBrokersWindow(page, scenario);
+  const win = window_(page);
+  await win.getByRole("group", { name: "보기" }).getByRole("button", { name: "이동", exact: true }).click();
+  await expect(win.getByTestId("broker-transfer-sankey")).toBeVisible();
+
+  await win.evaluate((el) => {
+    const target = el as HTMLElement;
+    target.style.width = "360px";
+    target.style.maxWidth = "360px";
+  });
+
+  const winBox = await win.boundingBox();
+  const confBox = await win.getByTestId("broker-transfer-confidence").boundingBox();
+  const rangeBox = await win.getByTestId("broker-transfer-range").boundingBox();
+  expect(winBox).not.toBeNull();
+  expect(confBox).not.toBeNull();
+  expect(rangeBox).not.toBeNull();
+  expect(confBox!.x).toBeGreaterThanOrEqual(winBox!.x - 1);
+  expect(confBox!.x + confBox!.width).toBeLessThanOrEqual(winBox!.x + winBox!.width + 1);
+  expect(rangeBox!.x).toBeGreaterThanOrEqual(winBox!.x - 1);
+  expect(rangeBox!.x + rangeBox!.width).toBeLessThanOrEqual(winBox!.x + winBox!.width + 1);
+  const barOverflow = await win.locator(".br-tr-bar").evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(barOverflow).toBeLessThanOrEqual(1);
+});

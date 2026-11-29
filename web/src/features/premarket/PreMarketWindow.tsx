@@ -5,9 +5,11 @@ import { useSymbolInfo } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { isIndexCode } from "../../lib/symbol";
 import { useFeedLink } from "../../stores/kiwoomLink";
+import { serverNow, useServerClock } from "../../stores/serverClock";
 import { FeedConnectGate, useLinkedSymbol } from "../market-window/MarketWindowGate";
 import { Popover } from "../overlay/Popover";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
+import { Notice } from "../ui/Notice";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { DateListPane } from "./DateListPane";
 import {
@@ -15,7 +17,9 @@ import {
   formatSignedPct,
   formatVolumeValue,
   formatWon,
+  kstYyyymmdd,
   pointVolumeValue,
+  resolveFocusDayMeta,
   selectRangeDates,
   valueTone,
   type CompareRange,
@@ -44,6 +48,8 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
   const helpBtnRef = useRef<HTMLButtonElement>(null);
 
   const windowVisible = useWindowVisible();
+  const serverTimeOrigin = useServerClock((s) => s.serverTimeOrigin);
+  const todayKst = kstYyyymmdd(serverNow(serverTimeOrigin));
   const daysQuery = usePreMarketDays(stockSymbol, windowVisible);
   const availableDays = daysQuery.data?.days ?? [];
 
@@ -58,6 +64,10 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
   const focusDate = focusSeries?.date ?? rangeDates[rangeDates.length - 1] ?? null;
   const pastCount = Math.max(0, series.length - 1);
   const lastFocusPt = focusSeries?.points[focusSeries.points.length - 1] ?? null;
+  const focusMeta = useMemo(
+    () => resolveFocusDayMeta(focusDate, todayKst, pastCount),
+    [focusDate, todayKst, pastCount],
+  );
 
   const hoveredDate = useMemo(() => {
     if (stockSymbol === null || hoveredBySymbol === null || hoveredBySymbol.symbol !== stockSymbol) return null;
@@ -119,8 +129,13 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
 
   const error = daysQuery.error?.message ?? compareQuery.error?.message ?? null;
   const loading = daysQuery.isLoading || compareQuery.isLoading;
+  const switchingRange = compareQuery.isPlaceholderData && compareQuery.isFetching;
   const isFocusPending = focusSeries !== null && focusSeries.source === "flow" && lastFocusPt === null;
   const isFocusLive = focusSeries !== null && focusSeries.source === "flow" && lastFocusPt !== null;
+  const retry = () => {
+    void daysQuery.refetch();
+    void compareQuery.refetch();
+  };
 
   return (
     <div
@@ -137,20 +152,25 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
           {focusSeries && lastFocusPt ? (
             <div className="pm-head-metrics" data-testid="premarket-head-metrics">
               <span className="pm-head-div" aria-hidden="true" />
+              {!focusMeta.isActualToday && focusMeta.shortDate !== "" && (
+                <span className="pm-head-date" data-testid="premarket-focus-date">
+                  {focusMeta.shortDate}
+                </span>
+              )}
               <span className="pm-hero-price">
                 <span className="pm-hero-pct pm-val" data-tone={valueTone(lastFocusPt.expectedReturnPct)}>
                   {formatSignedPct(lastFocusPt.expectedReturnPct)}
                 </span>
                 <span className="pm-hero-won">{formatWon(lastFocusPt.expectedPriceWon)}원</span>
               </span>
-              <span className="pm-head-div" aria-hidden="true" />
+              <span className="pm-head-div pm-head-div-vol" aria-hidden="true" />
               <span className="pm-hero-vol">
                 <span className="pm-head-val pm-val" data-tone="accent">
                   {formatVolumeValue(pointVolumeValue(lastFocusPt, unit), unit)}
                 </span>
               </span>
               {isFocusLive && (
-                <span className="ui-badge pm-badge" data-tone="up" data-testid="premarket-live-badge">
+                <span className="ui-badge pm-badge" data-tone="accent" data-testid="premarket-live-badge">
                   <span className="pm-live-dot" aria-hidden="true" />
                   <span>{formatSecOfDay(lastFocusPt.secOfDay, false)}</span>
                 </span>
@@ -159,7 +179,7 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
           ) : isFocusPending ? (
             <div className="pm-head-metrics" data-testid="premarket-head-metrics">
               <span className="pm-head-div" aria-hidden="true" />
-              <span className="ui-badge pm-badge" data-tone="accent" data-testid="premarket-pending-badge">
+              <span className="ui-badge pm-badge" data-tone="neutral" data-testid="premarket-pending-badge">
                 <span className="pm-live-dot" aria-hidden="true" />
                 <span>08:50 대기</span>
               </span>
@@ -235,7 +255,7 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
                 data-testid="premarket-help-popover"
               >
                 <div className="pm-help-title">
-                  {pastCount > 0 ? `과거 ${pastCount}일 범위 대비 오늘` : "오늘 예상체결 추이"}
+                  {focusMeta.helpTitle}
                 </div>
                 <div className="pm-help-row">
                   <span className="pm-swatch-band" data-tier="outer" aria-hidden="true" />
@@ -273,14 +293,8 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
 
       {stockSymbol === null ? (
         <EmptyState title="주식을 선택하면 장전 예상체결 추이를 볼 수 있습니다" />
-      ) : error !== null ? (
-        <ErrorState
-          message={error}
-          retry={() => {
-            void daysQuery.refetch();
-            void compareQuery.refetch();
-          }}
-        />
+      ) : error !== null && series.length === 0 ? (
+        <ErrorState message="장전 예상체결 자료를 받지 못했습니다" detail={error} retry={retry} />
       ) : loading && series.length === 0 ? (
         <Skeleton label="장전 예상체결 자료를 불러오는 중입니다" rows={6} />
       ) : rangeDates.length === 0 ? (
@@ -290,26 +304,34 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
           <EmptyState title="수집된 장전 예상체결 자료가 없습니다" />
         )
       ) : (
-        <div className="pm-workspace">
-          <DateListPane
-            rangeDates={rangeDates}
-            series={series}
-            focusDate={focusDate}
-            hoveredDate={hoveredDate}
-            pinnedDate={pinnedDate}
-            range={range}
-            onHoverDate={handleHoverDate}
-            onTogglePin={handleTogglePin}
-            onClearPin={handleClearPin}
-          />
-          <OverlayChart
-            series={series}
-            unit={unit}
-            compareSeries={compareSeries}
-            comparePinned={isShowingPinned}
-            onClearPin={handleClearPin}
-          />
-        </div>
+        <>
+          {error !== null && (
+            <Notice tone="warning" className="pm-stale-notice" action={{ label: "다시 시도", onClick: retry }}>
+              새 자료를 받지 못했습니다
+            </Notice>
+          )}
+          <div className="pm-workspace" aria-busy={switchingRange}>
+            <DateListPane
+              rangeDates={rangeDates}
+              series={series}
+              focusDate={focusDate}
+              isFocusToday={focusMeta.isActualToday}
+              hoveredDate={hoveredDate}
+              pinnedDate={pinnedDate}
+              range={range}
+              onHoverDate={handleHoverDate}
+              onTogglePin={handleTogglePin}
+              onClearPin={handleClearPin}
+            />
+            <OverlayChart
+              series={series}
+              unit={unit}
+              compareSeries={compareSeries}
+              comparePinned={isShowingPinned}
+              onClearPin={handleClearPin}
+            />
+          </div>
+        </>
       )}
     </div>
   );

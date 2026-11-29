@@ -88,8 +88,9 @@ const CONFIDENCE_LABELS: Record<TransferConfidence, string> = {
 const DEFAULT_STAGE_WIDTH = 560;
 const DEFAULT_STAGE_HEIGHT = 320;
 const MIN_STAGE_WIDTH = 280;
-const MIN_STAGE_HEIGHT = 220;
-const BRUSH_WIDTH = 800;
+const MIN_STAGE_HEIGHT = 120;
+const MIN_BRUSH_WIDTH = 200;
+const BRUSH_HANDLE_WIDTH = 12;
 const BRUSH_HEIGHT = 38;
 const BRUSH_PLOT_BOTTOM = 26;
 const BRUSH_PLOT_TOP = 3;
@@ -139,10 +140,7 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
   const [focusNode, setFocusNode] = useState<FocusNode | null>(null);
   const [hoveredLink, setHoveredLink] = useState<HoveredLink | null>(null);
   const [stageSize, setStageSize] = useState<StageSize>({ width: DEFAULT_STAGE_WIDTH, height: DEFAULT_STAGE_HEIGHT });
-  const selection = useMemo<RangeSelection>(
-    () => (customSelection !== null ? { kind: "custom", ...customSelection } : { kind: "preset", preset: rangePreset }),
-    [customSelection, rangePreset],
-  );
+  const [brushWidth, setBrushWidth] = useState(DEFAULT_STAGE_WIDTH);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const brushRef = useRef<HTMLDivElement>(null);
@@ -162,11 +160,31 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
     return () => observer.disconnect();
   }, [snapshots.length]);
 
+  useEffect(() => {
+    const element = brushRef.current;
+    if (element === null) return;
+    const syncBrushWidth = () => {
+      const measured = Math.round(element.clientWidth);
+      const nextW = measured > 0 ? Math.max(MIN_BRUSH_WIDTH, measured) : Math.max(MIN_BRUSH_WIDTH, stageSize.width);
+      setBrushWidth((prev) => (prev === nextW ? prev : nextW));
+    };
+    syncBrushWidth();
+    const observer = new ResizeObserver(syncBrushWidth);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [snapshots.length, stageSize.width]);
+
   const steps = useMemo(() => buildTransferSteps(snapshots, gapBefore, bars), [snapshots, gapBefore, bars]);
   const events = useMemo(() => detectTransferEvents(steps, mode), [steps, mode]);
 
   const minT = steps.length > 0 ? steps[0]!.t : axis.from;
   const maxT = steps.length > 0 ? steps[steps.length - 1]!.t : axis.to;
+  const selection = useMemo<RangeSelection>(() => {
+    if (customSelection !== null && customSelection.range.to >= minT && customSelection.range.from <= maxT) {
+      return { kind: "custom", ...customSelection };
+    }
+    return { kind: "preset", preset: rangePreset };
+  }, [customSelection, rangePreset, minT, maxT]);
   const brushAxis = useMemo<BoardAxis>(
     () => (maxT > minT ? { from: minT, to: maxT } : axis),
     [axis, minT, maxT],
@@ -217,6 +235,12 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
     [summary, showOther, stageSize.width, stageSize.height],
   );
 
+  const effectiveFocus = useMemo(() => {
+    if (focusNode === null) return null;
+    const pool = focusNode.side === "src" ? sankey.srcNodes : sankey.dstNodes;
+    return pool.some((node) => node.name === focusNode.name) ? focusNode : null;
+  }, [focusNode, sankey.srcNodes, sankey.dstNodes]);
+
   const brushSeries = useMemo(() => {
     const inRangeBars = bars.filter((bar) => bar.t >= brushAxis.from && bar.t <= brushAxis.to);
     const pricePoints =
@@ -265,8 +289,8 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
     return summary.edges
       .filter((edge) => {
         if (!showOther && edge.isOther) return false;
-        if (focusNode !== null) {
-          return focusNode.side === "src" ? edge.src === focusNode.name : edge.dst === focusNode.name;
+        if (effectiveFocus !== null) {
+          return effectiveFocus.side === "src" ? edge.src === effectiveFocus.name : edge.dst === effectiveFocus.name;
         }
         return true;
       })
@@ -276,22 +300,22 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
       })
       .slice(0, 8)
       .map((edge) => ({ edge, sharePct: (edge.qty / totalFlow) * 100 }));
-  }, [summary.edges, showOther, focusNode]);
+  }, [summary.edges, showOther, effectiveFocus]);
 
   const focusDetail = useMemo(() => {
-    if (focusNode === null) return null;
+    if (effectiveFocus === null) return null;
     const related = summary.edges
-      .filter((edge) => (focusNode.side === "src" ? edge.src === focusNode.name : edge.dst === focusNode.name))
+      .filter((edge) => (effectiveFocus.side === "src" ? edge.src === effectiveFocus.name : edge.dst === effectiveFocus.name))
       .filter((edge) => showOther || !edge.isOther)
       .sort((a, b) => b.qty - a.qty);
     const total = related.reduce((acc, edge) => acc + edge.qty, 0);
     if (total <= 0) return null;
     return {
-      side: focusNode.side,
-      name: focusNode.name,
+      side: effectiveFocus.side,
+      name: effectiveFocus.name,
       total,
       items: related.slice(0, 4).map((edge) => {
-        const peer = focusNode.side === "src" ? edge.dst : edge.src;
+        const peer = effectiveFocus.side === "src" ? edge.dst : edge.src;
         return {
           peer,
           qty: edge.qty,
@@ -300,7 +324,7 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
         };
       }),
     };
-  }, [focusNode, summary.edges, showOther]);
+  }, [effectiveFocus, summary.edges, showOther]);
 
   if (snapshots.length < 2) {
     return (
@@ -325,7 +349,7 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
     setFocusNode(null);
   };
 
-  const xOfTime = (t: UnixSeconds) => ((clamp(t, brushAxis.from, brushAxis.to) - brushAxis.from) / brushSpan) * BRUSH_WIDTH;
+  const xOfTime = (t: UnixSeconds) => ((clamp(t, brushAxis.from, brushAxis.to) - brushAxis.from) / brushSpan) * brushWidth;
   const yOfPrice = (price: number) =>
     BRUSH_PLOT_TOP + (1 - (price - brushSeries.minPrice) / brushSeries.priceSpan) * (BRUSH_PLOT_BOTTOM - BRUSH_PLOT_TOP - 4);
 
@@ -537,15 +561,15 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
 
             {sankey.links.map((link, index) => {
               const isFocused =
-                focusNode === null ||
-                (focusNode.side === "src" && focusNode.name === link.edge.src) ||
-                (focusNode.side === "dst" && focusNode.name === link.edge.dst);
+                effectiveFocus === null ||
+                (effectiveFocus.side === "src" && effectiveFocus.name === link.edge.src) ||
+                (effectiveFocus.side === "dst" && effectiveFocus.name === link.edge.dst);
               const isHovered = hoveredLink?.link.id === link.id;
               const opacity = isHovered
                 ? link.edge.isOther
                   ? 0.45
                   : 0.85
-                : focusNode !== null
+                : effectiveFocus !== null
                   ? isFocused
                     ? link.edge.isOther
                       ? 0.34
@@ -573,14 +597,14 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
             })}
 
             {[...sankey.srcNodes, ...sankey.dstNodes].map((node) => {
-              const isSelected = focusNode !== null && focusNode.side === node.side && focusNode.name === node.name;
+              const isSelected = effectiveFocus !== null && effectiveFocus.side === node.side && effectiveFocus.name === node.name;
               const isConnected =
-                focusNode === null ||
+                effectiveFocus === null ||
                 isSelected ||
                 sankey.links.some((link) =>
-                  focusNode.side === "src"
-                    ? link.edge.src === focusNode.name && node.side === "dst" && link.edge.dst === node.name
-                    : link.edge.dst === focusNode.name && node.side === "src" && link.edge.src === node.name,
+                  effectiveFocus.side === "src"
+                    ? link.edge.src === effectiveFocus.name && node.side === "dst" && link.edge.dst === node.name
+                    : link.edge.dst === effectiveFocus.name && node.side === "src" && link.edge.src === node.name,
                 );
               const midY = node.y + node.height / 2;
               const labelX = node.side === "src" ? node.x - 8 : node.x + node.width + 8;
@@ -732,7 +756,7 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
           onPointerUp={handleBrushUp}
           onPointerCancel={handleBrushUp}
         >
-          <svg className="br-tr-brush-svg" viewBox={`0 0 ${BRUSH_WIDTH} ${BRUSH_HEIGHT}`} preserveAspectRatio="none">
+          <svg className="br-tr-brush-svg" viewBox={`0 0 ${brushWidth} ${BRUSH_HEIGHT}`}>
             <defs>
               <pattern id={gapHatchId} width="6" height="6" patternTransform="rotate(-45 0 0)" patternUnits="userSpaceOnUse">
                 <line x1="0" y1="0" x2="0" y2="6" stroke="var(--line-strong)" strokeWidth="2" />
@@ -742,9 +766,9 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
             {brushSeries.gapBands.map((band, index) => (
               <rect
                 key={index}
-                x={(band.left / 100) * BRUSH_WIDTH}
+                x={(band.left / 100) * brushWidth}
                 y={0}
-                width={Math.max(4, (band.width / 100) * BRUSH_WIDTH)}
+                width={Math.max(4, (band.width / 100) * brushWidth)}
                 height={BRUSH_PLOT_BOTTOM}
                 fill={`url(#${gapHatchId})`}
               />
@@ -773,7 +797,7 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
             <rect
               x={selX1}
               y={0}
-              width={Math.max(0, BRUSH_WIDTH - selX1)}
+              width={Math.max(0, brushWidth - selX1)}
               height={BRUSH_PLOT_BOTTOM}
               fill="var(--scrim)"
               fillOpacity={0.55}
@@ -795,9 +819,9 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
             <rect
               className="br-tr-brush-handle"
               data-testid="broker-transfer-brush-left"
-              x={selX0 - 5}
+              x={clamp(selX0 - BRUSH_HANDLE_WIDTH / 2, 0, brushWidth - BRUSH_HANDLE_WIDTH)}
               y={3}
-              width={10}
+              width={BRUSH_HANDLE_WIDTH}
               height={20}
               rx={2}
               fill="var(--accent)"
@@ -806,9 +830,9 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
             <rect
               className="br-tr-brush-handle"
               data-testid="broker-transfer-brush-right"
-              x={selX1 - 5}
+              x={clamp(selX1 - BRUSH_HANDLE_WIDTH / 2, 0, brushWidth - BRUSH_HANDLE_WIDTH)}
               y={3}
-              width={10}
+              width={BRUSH_HANDLE_WIDTH}
               height={20}
               rx={2}
               fill="var(--accent)"
@@ -849,9 +873,9 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
               );
             })}
 
-            <line x1={0} y1={BRUSH_PLOT_BOTTOM} x2={BRUSH_WIDTH} y2={BRUSH_PLOT_BOTTOM} stroke="var(--line)" />
+            <line x1={0} y1={BRUSH_PLOT_BOTTOM} x2={brushWidth} y2={BRUSH_PLOT_BOTTOM} stroke="var(--line)" />
             {tickTimes.map((t, index) => {
-              const tx = clamp(xOfTime(t), 22, BRUSH_WIDTH - 22);
+              const tx = clamp(xOfTime(t), 22, brushWidth - 22);
               return (
                 <text key={index} x={tx} y={BRUSH_HEIGHT - 2} textAnchor="middle" fill="var(--text-3)" fontSize={11}>
                   {formatHm(t)}

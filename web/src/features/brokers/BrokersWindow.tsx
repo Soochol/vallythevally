@@ -274,7 +274,7 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
         <TableView snapshots={grid.snapshots} cursor={displayCursor} />
       )}
       {showContent && view === "transfer" && (
-        <TransferView snapshots={transferData.snapshots} gapBefore={transferData.gapBefore} gaps={gaps} bars={bars} axis={axis} />
+        <TransferView key={displayDate} snapshots={transferData.snapshots} gapBefore={transferData.gapBefore} gaps={gaps} bars={bars} axis={axis} />
       )}
     </div>
   );
