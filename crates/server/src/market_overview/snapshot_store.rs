@@ -1,0 +1,363 @@
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use domain::{KstDate, KstTime};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
+use super::dto::{MarketOverviewPhase, MarketOverviewScope};
+use crate::api::Market;
+use crate::db::AppDb;
+
+pub const SNAPSHOT_SAVE_INTERVAL_SECS: i64 = 5 * 60;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SnapshotMetric {
+    VenueShare,
+    Attribution,
+    SessionDna,
+    BrokerBook,
+    IntradayFlow,
+}
+
+impl SnapshotMetric {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            SnapshotMetric::VenueShare => "venue_share",
+            SnapshotMetric::Attribution => "attribution",
+            SnapshotMetric::SessionDna => "session_dna",
+            SnapshotMetric::BrokerBook => "broker_book",
+            SnapshotMetric::IntradayFlow => "intraday_flow",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SnapshotScope {
+    All,
+    Kospi,
+    Kosdaq,
+}
+
+impl SnapshotScope {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            SnapshotScope::All => "all",
+            SnapshotScope::Kospi => "kospi",
+            SnapshotScope::Kosdaq => "kosdaq",
+        }
+    }
+
+    pub const fn from_scope(scope: MarketOverviewScope) -> SnapshotScope {
+        match scope {
+            MarketOverviewScope::All => SnapshotScope::All,
+            MarketOverviewScope::Kospi => SnapshotScope::Kospi,
+            MarketOverviewScope::Kosdaq => SnapshotScope::Kosdaq,
+        }
+    }
+
+    pub const fn from_market(market: Market) -> SnapshotScope {
+        match market {
+            Market::Kospi => SnapshotScope::Kospi,
+            Market::Kosdaq => SnapshotScope::Kosdaq,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StoredSnapshot<T> {
+    pub trading_day: KstDate,
+    pub saved_at: i64,
+    pub value: T,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct LastSaved {
+    trading_day: KstDate,
+    saved_at: i64,
+    phase: MarketOverviewPhase,
+}
+
+#[derive(Default)]
+pub struct SnapshotThrottle {
+    entries: Mutex<HashMap<(SnapshotMetric, SnapshotScope), LastSaved>>,
+}
+
+fn phase_rank(phase: MarketOverviewPhase) -> u8 {
+    match phase {
+        MarketOverviewPhase::PreMarket => 0,
+        MarketOverviewPhase::Regular => 1,
+        MarketOverviewPhase::AfterMarket => 2,
+        MarketOverviewPhase::Closed => 3,
+    }
+}
+
+fn is_closing_transition(prev: MarketOverviewPhase, next: MarketOverviewPhase) -> bool {
+    phase_rank(next) > phase_rank(prev) && matches!(next, MarketOverviewPhase::AfterMarket | MarketOverviewPhase::Closed)
+}
+
+impl SnapshotThrottle {
+    pub fn should_save(
+        &self,
+        metric: SnapshotMetric,
+        scope: SnapshotScope,
+        trading_day: KstDate,
+        now: KstTime,
+        phase: MarketOverviewPhase,
+        force: bool,
+    ) -> bool {
+        let entries = self.entries.lock().expect("스냅샷 쓰로틀 잠금");
+        let Some(last) = entries.get(&(metric, scope)) else {
+            return true;
+        };
+        if trading_day < last.trading_day {
+            return false;
+        }
+        if trading_day > last.trading_day || force {
+            return true;
+        }
+        if is_closing_transition(last.phase, phase) {
+            return true;
+        }
+        now.unix().saturating_sub(last.saved_at) >= SNAPSHOT_SAVE_INTERVAL_SECS
+    }
+
+    pub fn mark_saved(
+        &self,
+        metric: SnapshotMetric,
+        scope: SnapshotScope,
+        trading_day: KstDate,
+        now: KstTime,
+        phase: MarketOverviewPhase,
+    ) {
+        let mut entries = self.entries.lock().expect("스냅샷 쓰로틀 잠금");
+        entries.insert((metric, scope), LastSaved { trading_day, saved_at: now.unix(), phase });
+    }
+}
+
+fn parse_iso_date(raw: &str) -> Option<KstDate> {
+    let bytes = raw.as_bytes();
+    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+        return None;
+    }
+    let year: i32 = raw[0..4].parse().ok()?;
+    let month: u8 = raw[5..7].parse().ok()?;
+    let day: u8 = raw[8..10].parse().ok()?;
+    KstDate::new(year, month, day)
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct PersistParams {
+    pub metric: SnapshotMetric,
+    pub scope: SnapshotScope,
+    pub trading_day: KstDate,
+    pub now: KstTime,
+    pub phase: MarketOverviewPhase,
+    pub force: bool,
+}
+
+pub async fn persist_snapshot<T: Serialize>(
+    db: &AppDb,
+    throttle: &SnapshotThrottle,
+    params: PersistParams,
+    value: &T,
+) -> bool {
+    let PersistParams { metric, scope, trading_day, now, phase, force } = params;
+    if !throttle.should_save(metric, scope, trading_day, now, phase, force) {
+        return false;
+    }
+    let payload = match serde_json::to_string(value) {
+        Ok(payload) => payload,
+        Err(error) => {
+            tracing::warn!(metric = metric.as_str(), scope = scope.as_str(), %error, "시장 종합 스냅샷 직렬화에 실패했습니다");
+            return false;
+        }
+    };
+    let day_str = trading_day.to_string();
+    let saved_at = now.unix().max(0);
+    let mut tx = match db.begin_write().await {
+        Ok(tx) => tx,
+        Err(error) => {
+            tracing::warn!(metric = metric.as_str(), scope = scope.as_str(), %error, "시장 종합 스냅샷 쓰기 트랜잭션을 열지 못했습니다");
+            return false;
+        }
+    };
+    let result = sqlx::query(
+        "INSERT INTO market_overview_snapshots (metric, scope_key, trading_day, saved_at, payload) \
+         VALUES (?, ?, ?, ?, ?) \
+         ON CONFLICT(metric, scope_key) DO UPDATE SET \
+           trading_day = excluded.trading_day, \
+           saved_at = excluded.saved_at, \
+           payload = excluded.payload \
+         WHERE excluded.trading_day >= market_overview_snapshots.trading_day",
+    )
+    .bind(metric.as_str())
+    .bind(scope.as_str())
+    .bind(&day_str)
+    .bind(saved_at)
+    .bind(&payload)
+    .execute(&mut *tx)
+    .await;
+    if let Err(error) = result {
+        tracing::warn!(metric = metric.as_str(), scope = scope.as_str(), %error, "시장 종합 스냅샷을 저장하지 못했습니다");
+        return false;
+    }
+    if let Err(error) = tx.commit().await {
+        tracing::warn!(metric = metric.as_str(), scope = scope.as_str(), %error, "시장 종합 스냅샷 커밋에 실패했습니다");
+        return false;
+    }
+    throttle.mark_saved(metric, scope, trading_day, now, phase);
+    true
+}
+
+pub async fn load_snapshot<T: DeserializeOwned>(
+    db: &AppDb,
+    metric: SnapshotMetric,
+    scope: SnapshotScope,
+) -> Option<StoredSnapshot<T>> {
+    let row: Option<(String, i64, String)> = match sqlx::query_as(
+        "SELECT trading_day, saved_at, payload FROM market_overview_snapshots WHERE metric = ? AND scope_key = ?",
+    )
+    .bind(metric.as_str())
+    .bind(scope.as_str())
+    .fetch_optional(db.read())
+    .await
+    {
+        Ok(row) => row,
+        Err(error) => {
+            tracing::warn!(metric = metric.as_str(), scope = scope.as_str(), %error, "시장 종합 스냅샷을 읽지 못했습니다");
+            return None;
+        }
+    };
+    let (day_raw, saved_at, payload) = row?;
+    let Some(trading_day) = parse_iso_date(&day_raw) else {
+        tracing::warn!(metric = metric.as_str(), scope = scope.as_str(), day = %day_raw, "저장된 스냅샷 날짜 형식이 올바르지 않습니다");
+        return None;
+    };
+    match serde_json::from_str::<T>(&payload) {
+        Ok(value) => Some(StoredSnapshot { trading_day, saved_at, value }),
+        Err(error) => {
+            tracing::warn!(metric = metric.as_str(), scope = scope.as_str(), %error, "저장된 시장 종합 스냅샷 역직렬화에 실패했습니다");
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use domain::TimeOfDay;
+
+    use super::*;
+    use crate::market_overview::dto::MarketOverviewVenueShare;
+
+    fn day(y: i32, m: u8, d: u8) -> KstDate {
+        KstDate::new(y, m, d).unwrap()
+    }
+
+    fn at(d: KstDate, h: u32, m: u32, s: u32) -> KstTime {
+        KstTime::from_kst_civil(d, TimeOfDay::hms(h, m, s).unwrap())
+    }
+
+    fn sample_venue(krx: f64, nxt: f64) -> MarketOverviewVenueShare {
+        MarketOverviewVenueShare {
+            krx_trade_value_eok: krx,
+            nxt_trade_value_eok: nxt,
+            krx_ratio_pct: krx / (krx + nxt) * 100.0,
+            nxt_ratio_pct: nxt / (krx + nxt) * 100.0,
+            snapshot_day: None,
+        }
+    }
+
+    #[test]
+    fn throttle_debounces_within_interval_and_flushes_on_close_or_new_day() {
+        let throttle = SnapshotThrottle::default();
+        let d1 = day(2026, 11, 6);
+        let d2 = day(2026, 11, 9);
+        assert!(throttle.should_save(SnapshotMetric::VenueShare, SnapshotScope::All, d1, at(d1, 10, 0, 0), MarketOverviewPhase::Regular, false));
+        throttle.mark_saved(SnapshotMetric::VenueShare, SnapshotScope::All, d1, at(d1, 10, 0, 0), MarketOverviewPhase::Regular);
+
+        assert!(!throttle.should_save(SnapshotMetric::VenueShare, SnapshotScope::All, d1, at(d1, 10, 4, 59), MarketOverviewPhase::Regular, false));
+        assert!(throttle.should_save(SnapshotMetric::VenueShare, SnapshotScope::All, d1, at(d1, 10, 5, 0), MarketOverviewPhase::Regular, false));
+        assert!(throttle.should_save(SnapshotMetric::VenueShare, SnapshotScope::All, d1, at(d1, 10, 1, 0), MarketOverviewPhase::Regular, true));
+
+        throttle.mark_saved(SnapshotMetric::VenueShare, SnapshotScope::All, d1, at(d1, 15, 29, 0), MarketOverviewPhase::Regular);
+        assert!(throttle.should_save(SnapshotMetric::VenueShare, SnapshotScope::All, d1, at(d1, 15, 30, 0), MarketOverviewPhase::AfterMarket, false));
+        throttle.mark_saved(SnapshotMetric::VenueShare, SnapshotScope::All, d1, at(d1, 15, 30, 0), MarketOverviewPhase::AfterMarket);
+        assert!(!throttle.should_save(SnapshotMetric::VenueShare, SnapshotScope::All, d1, at(d1, 15, 32, 0), MarketOverviewPhase::AfterMarket, false));
+        assert!(throttle.should_save(SnapshotMetric::VenueShare, SnapshotScope::All, d1, at(d1, 20, 0, 0), MarketOverviewPhase::Closed, false));
+
+        throttle.mark_saved(SnapshotMetric::VenueShare, SnapshotScope::All, d2, at(d2, 9, 1, 0), MarketOverviewPhase::Regular);
+        assert!(!throttle.should_save(SnapshotMetric::VenueShare, SnapshotScope::All, d1, at(d2, 9, 10, 0), MarketOverviewPhase::Regular, true));
+    }
+
+    #[tokio::test]
+    async fn sqlite_store_persists_loads_updates_monotonically_and_handles_corrupt_payload() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = AppDb::open(&tmp.path().join("vally.db")).await.unwrap();
+        let throttle = SnapshotThrottle::default();
+        let d1 = day(2026, 11, 6);
+        let d2 = day(2026, 11, 9);
+
+        assert!(load_snapshot::<MarketOverviewVenueShare>(&db, SnapshotMetric::VenueShare, SnapshotScope::All).await.is_none());
+
+        let v1 = sample_venue(800.0, 200.0);
+        assert!(
+            persist_snapshot(
+                &db,
+                &throttle,
+                PersistParams { metric: SnapshotMetric::VenueShare, scope: SnapshotScope::All, trading_day: d1, now: at(d1, 15, 30, 0), phase: MarketOverviewPhase::AfterMarket, force: false },
+                &v1,
+            )
+            .await
+        );
+        let loaded = load_snapshot::<MarketOverviewVenueShare>(&db, SnapshotMetric::VenueShare, SnapshotScope::All).await.unwrap();
+        assert_eq!(loaded.trading_day, d1);
+        assert_eq!(loaded.saved_at, at(d1, 15, 30, 0).unix());
+        assert_eq!(loaded.value, v1);
+
+        let v2 = sample_venue(900.0, 100.0);
+        assert!(
+            !persist_snapshot(
+                &db,
+                &throttle,
+                PersistParams { metric: SnapshotMetric::VenueShare, scope: SnapshotScope::All, trading_day: d1, now: at(d1, 15, 31, 0), phase: MarketOverviewPhase::AfterMarket, force: false },
+                &v2,
+            )
+            .await
+        );
+        assert!(
+            persist_snapshot(
+                &db,
+                &throttle,
+                PersistParams { metric: SnapshotMetric::VenueShare, scope: SnapshotScope::All, trading_day: d2, now: at(d2, 9, 5, 0), phase: MarketOverviewPhase::Regular, force: false },
+                &v2,
+            )
+            .await
+        );
+        let loaded2 = load_snapshot::<MarketOverviewVenueShare>(&db, SnapshotMetric::VenueShare, SnapshotScope::All).await.unwrap();
+        assert_eq!(loaded2.trading_day, d2);
+        assert_eq!(loaded2.value, v2);
+
+        let fresh_throttle = SnapshotThrottle::default();
+        assert!(
+            persist_snapshot(
+                &db,
+                &fresh_throttle,
+                PersistParams { metric: SnapshotMetric::VenueShare, scope: SnapshotScope::All, trading_day: d1, now: at(d2, 9, 10, 0), phase: MarketOverviewPhase::Regular, force: true },
+                &v1,
+            )
+            .await
+        );
+        let still_d2 = load_snapshot::<MarketOverviewVenueShare>(&db, SnapshotMetric::VenueShare, SnapshotScope::All).await.unwrap();
+        assert_eq!(still_d2.trading_day, d2);
+        assert_eq!(still_d2.value, v2);
+
+        let mut tx = db.begin_write().await.unwrap();
+        sqlx::query("UPDATE market_overview_snapshots SET payload = '{broken' WHERE metric = 'venue_share' AND scope_key = 'all'")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        assert!(load_snapshot::<MarketOverviewVenueShare>(&db, SnapshotMetric::VenueShare, SnapshotScope::All).await.is_none());
+    }
+}

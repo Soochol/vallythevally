@@ -1,7 +1,7 @@
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import type { MarketOverviewSessionDna } from "../../api/generated/MarketOverviewSessionDna";
 import { useMarketPro } from "../../api/marketOverview";
-import { CardShell, EmptyNote, Loaded, PartView, ScopeBasisBadge } from "./CardPart";
+import { CardShell, EmptyNote, Loaded, PartView, ScopeBasisBadge, SnapshotBadge } from "./CardPart";
 import { formatCount, signedEok, toneOf } from "./marketFormat";
 import { SESSION_SUBJECTS, sessionBarPercent, sessionMaxAbsEok } from "./proFormat";
 
@@ -71,13 +71,19 @@ function SessionDnaBody({ dna }: { dna: MarketOverviewSessionDna }) {
 
 export function SessionDnaCard({ scope, enabled }: { scope: MarketOverviewScope; enabled: boolean }) {
   const query = useMarketPro(scope, { enabled });
-  const day = query.data?.sessionDna.status === "ok" ? query.data.sessionDna.value.day : null;
+  const dna = query.data?.sessionDna.status === "ok" ? query.data.sessionDna.value : null;
+  const day = dna?.day ?? null;
 
   return (
     <CardShell
       title="장중 세션 DNA"
       card="session-dna"
-      basis={<ScopeBasisBadge scope={scope} />}
+      basis={
+        <>
+          <ScopeBasisBadge scope={scope} />
+          <SnapshotBadge day={dna?.snapshotDay} />
+        </>
+      }
       controls={<span className="mk-card-meta mk-num">{day === null ? "08:00–20:00 KST" : `${day} · 08:00–20:00 KST`}</span>}
     >
       <Loaded query={query} label="장중 세션 DNA" skeleton={DNA_SKELETON}>

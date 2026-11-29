@@ -8,9 +8,10 @@ use domain::{KstTime, Symbol, SymbolKind};
 
 use super::dto::*;
 use super::overview_source;
-use super::samples::SampleValue;
+use super::samples::{Sample, SampleValue};
 use super::shared;
 use super::session::{observation_day, phase};
+use super::snapshot_store::{PersistParams, SnapshotMetric, SnapshotScope, load_snapshot, persist_snapshot};
 use super::MarketOverview;
 use crate::api::{self, ApiErrorBody, Broker, Market};
 use crate::bars::BarError;
@@ -213,15 +214,9 @@ async fn program_days(env: &CardEnv<'_>, market: Market, period: MarketOverviewP
     Ok(rows.split_off(keep).into_iter().map(|r| MarketOverviewProgramDay { date: api::KstDate(r.date), arbitrage_eok: r.arbitrage_eok, non_arbitrage_eok: r.non_arbitrage_eok, total_eok: r.total_eok }).collect())
 }
 
-pub async fn intraday_flow(State(st): State<Arc<AppState>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewIntradayFlow>, ApiFailure> {
-    let params = Params::parse(&query)?;
-    let now = st.clock.now();
-    let (samples, source) = match st.shared_data.is_enabled() {
-        true => (shared::samples(&st, now, params.market), shared::broker(&st)),
-        false => (st.market_overview.samples.samples(now, params.market), overview_source(&st).broker),
-    };
+fn build_intraday_points(samples: &[Sample]) -> Vec<MarketOverviewIntradayPoint> {
     let mut points: BTreeMap<i64, MarketOverviewIntradayPoint> = BTreeMap::new();
-    for sample in &samples {
+    for sample in samples {
         let point = points.entry(sample.at).or_insert(MarketOverviewIntradayPoint { at: api::UnixSeconds(sample.at), individual_eok: None, foreign_eok: None, institution_eok: None, program_eok: None });
         match &sample.value {
             SampleValue::Investors { individual_eok, foreign_eok, institution_eok } => {
@@ -230,8 +225,66 @@ pub async fn intraday_flow(State(st): State<Arc<AppState>>, Query(query): Query<
             SampleValue::Program { total_million_won, .. } => point.program_eok = Some(*total_million_won as f64 / MILLION_WON_PER_EOK),
         }
     }
-    let latest = samples.iter().map(|s| s.received_at).max().map(KstTime::from_unix);
-    Ok(Json(MarketOverviewIntradayFlow { context: Answers { latest, source }.context(&st.clock, params.market), day: api::KstDate(observation_day(now)), points: points.into_values().collect() }))
+    points.into_values().collect()
+}
+
+pub(crate) async fn capture_intraday_flow_snapshots(st: &AppState, now: KstTime, force: bool) {
+    let today = observation_day(now);
+    let market_phase = phase(now);
+    for market in [Market::Kospi, Market::Kosdaq] {
+        let samples = match st.shared_data.is_enabled() {
+            true => shared::samples(st, now, market),
+            false => st.market_overview.samples.samples(now, market),
+        };
+        if samples.is_empty() {
+            continue;
+        }
+        let points = build_intraday_points(&samples);
+        if !points.is_empty() {
+            persist_snapshot(
+                &st.db,
+                &st.market_overview.snapshot_throttle,
+                PersistParams { metric: SnapshotMetric::IntradayFlow, scope: SnapshotScope::from_market(market), trading_day: today, now, phase: market_phase, force },
+                &points,
+            )
+            .await;
+        }
+    }
+}
+
+pub async fn intraday_flow(State(st): State<Arc<AppState>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewIntradayFlow>, ApiFailure> {
+    let params = Params::parse(&query)?;
+    let now = st.clock.now();
+    let today = observation_day(now);
+    let market_phase = phase(now);
+    let (samples, source) = match st.shared_data.is_enabled() {
+        true => (shared::samples(&st, now, params.market), shared::broker(&st)),
+        false => (st.market_overview.samples.samples(now, params.market), overview_source(&st).broker),
+    };
+    let points = build_intraday_points(&samples);
+    let scope_key = SnapshotScope::from_market(params.market);
+    if !points.is_empty() {
+        persist_snapshot(
+            &st.db,
+            &st.market_overview.snapshot_throttle,
+            PersistParams { metric: SnapshotMetric::IntradayFlow, scope: scope_key, trading_day: today, now, phase: market_phase, force: false },
+            &points,
+        )
+        .await;
+        let latest = samples.iter().map(|s| s.received_at).max().map(KstTime::from_unix);
+        return Ok(Json(MarketOverviewIntradayFlow { context: Answers { latest, source }.context(&st.clock, params.market), day: api::KstDate(today), points, snapshot_day: None }));
+    }
+    if let Some(stored) = load_snapshot::<Vec<MarketOverviewIntradayPoint>>(&st.db, SnapshotMetric::IntradayFlow, scope_key).await
+        && !stored.value.is_empty()
+    {
+        return Ok(Json(MarketOverviewIntradayFlow {
+            context: Answers { latest: Some(KstTime::from_unix(stored.saved_at)), source }.context(&st.clock, params.market),
+            day: api::KstDate(stored.trading_day),
+            points: stored.value,
+            snapshot_day: Some(api::KstDate(stored.trading_day)),
+        }));
+    }
+    Ok(Json(MarketOverviewIntradayFlow { context: Answers { latest: None, source }.context(&st.clock, params.market), day: api::KstDate(today), points, snapshot_day: None }))
 }
 
 const MILLION_WON_PER_EOK: f64 = 100.0;

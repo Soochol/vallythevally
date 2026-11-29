@@ -3,7 +3,7 @@ import type { MarketOverviewHistogramBucket } from "../../api/generated/MarketOv
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import type { MarketOverviewVenueShare } from "../../api/generated/MarketOverviewVenueShare";
 import { useMarketDerived } from "../../api/marketOverview";
-import { CardShell, EmptyNote, Loaded, PartView, ScopeBasisBadge } from "./CardPart";
+import { CardShell, EmptyNote, Loaded, PartView, ScopeBasisBadge, SnapshotBadge } from "./CardPart";
 import { bucketTone, formatPercent } from "./derivedFormat";
 import { formatCount, formatEok } from "./marketFormat";
 
@@ -93,7 +93,10 @@ export function BreadthXrayCard({ scope, enabled }: { scope: MarketOverviewScope
               <PartView part={card.histogram} onRetry={() => void query.refetch()}>{(buckets) => <HistogramPlot buckets={buckets} />}</PartView>
             </section>
             <section className="mk-xray-part mk-xray-venue" aria-label="거래소 거래대금 비중">
-              <h4>거래소 거래대금 비중 (KRX · NXT)</h4>
+              <div className="mk-part-head">
+                <h4>거래소 거래대금 비중 (KRX · NXT)</h4>
+                <SnapshotBadge day={card.venueShare.status === "ok" ? card.venueShare.value.snapshotDay : undefined} />
+              </div>
               <PartView part={card.venueShare} onRetry={() => void query.refetch()}>{(share) => <VenueShareView share={share} />}</PartView>
             </section>
           </div>

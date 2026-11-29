@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { ApiErrorCode } from "../../api/generated/ApiErrorCode";
 import type { Broker } from "../../api/generated/Broker";
+import type { KstDate } from "../../api/generated/KstDate";
 import type { MarketOverviewPart } from "../../api/generated/MarketOverviewPart";
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import { ApiRequestError } from "../../api/http";
@@ -10,7 +11,7 @@ import { EmptyState, Skeleton, type SkeletonShape } from "../overlay/State";
 import { brokerShortName, FEED_UNAVAILABLE_TEXT, feedMarkOf } from "../status/marketFeed";
 import { openSystemSettings } from "../system-settings/open";
 import { Badge } from "../ui/Badge";
-import { scopeLabel } from "./derivedFormat";
+import { formatSnapshotDayLabel, scopeLabel } from "./derivedFormat";
 import { marketBasisOf } from "./marketSections";
 
 const NOT_PREPARED_HINT = "수집기가 장중(평일 08:00–20:00)에 자료를 채우면 1분마다 자동으로 갱신됩니다";
@@ -32,6 +33,15 @@ export function FeedUnavailable() {
 
 export function ScopeBasisBadge({ scope }: { scope: MarketOverviewScope }) {
   return <Badge>{scopeLabel(scope)}</Badge>;
+}
+
+export function SnapshotBadge({ day }: { day: KstDate | undefined }) {
+  if (day === undefined) return null;
+  return (
+    <span className="mk-basis-item" data-testid="snapshot-fallback-badge" data-snapshot-day={day}>
+      <Badge tone="warning">{formatSnapshotDayLabel(day)}</Badge>
+    </span>
+  );
 }
 
 export function MarketBasisBadge({ scope }: { scope: MarketOverviewScope }) {

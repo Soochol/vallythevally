@@ -20,6 +20,12 @@ export const scopeLabel = (scope: MarketOverviewScope): string => SCOPE_LABEL[sc
 
 export const formatPercent = (value: number): string => `${oneDecimal.format(value)}%`;
 
+export function formatSnapshotDayLabel(day: string): string {
+  const match = /^\d{4}-(\d{2})-(\d{2})$/.exec(day);
+  if (match !== null) return `${match[1]}/${match[2]} 마감 기준`;
+  return `${day} 마감 기준`;
+}
+
 export function bucketTone(label: string): "up" | "down" | "flat" {
   const trimmed = label.trim();
   if (trimmed.includes("-0.5~+0.5") || trimmed.includes("−0.5~+0.5")) return "flat";

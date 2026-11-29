@@ -1082,4 +1082,77 @@ test.describe("시장 종합 레이아웃", () => {
     await axis.evaluate((node) => (node as HTMLElement).blur());
     await expect(axis).toHaveAttribute("data-active", "false");
   });
+
+  test("직전 영업일 스냅샷 폴백 응답은 5개 지표 카드에 MM/DD 마감 기준 배지를 보이고 실시간에는 숨긴다", async ({ page, scenario }) => {
+    const derivedBase = marketOverviewBaseline(new URL("http://host/api/market-overview/derived?scope=all"), "GET")!.body as {
+      venueShare: { status: "ok"; value: Record<string, unknown> };
+      attribution: { status: "ok"; value: Record<string, unknown> };
+    };
+    const proBase = marketOverviewBaseline(new URL("http://host/api/market-overview/pro?scope=all"), "GET")!.body as {
+      sessionDna: { status: "ok"; value: Record<string, unknown> };
+      brokerBook: { status: "ok"; value: Record<string, unknown> };
+    };
+    const intradayBase = marketOverviewBaseline(new URL("http://host/api/market-overview/flow/intraday?market=kospi"), "GET")!.body as Record<string, unknown>;
+
+    scenario.reply((url) => url.pathname === "/api/market-overview/derived", {
+      body: {
+        ...derivedBase,
+        phase: "closed",
+        venueShare: { status: "ok", value: { ...derivedBase.venueShare.value, snapshotDay: "2026-11-06" } },
+        attribution: { status: "ok", value: { ...derivedBase.attribution.value, snapshotDay: "2026-11-06" } },
+      },
+    });
+    scenario.reply((url) => url.pathname === "/api/market-overview/pro", {
+      body: {
+        ...proBase,
+        phase: "closed",
+        sessionDna: { status: "ok", value: { ...proBase.sessionDna.value, day: "2026-11-06", activeWindow: null, snapshotDay: "2026-11-06" } },
+        brokerBook: { status: "ok", value: { ...proBase.brokerBook.value, snapshotDay: "2026-11-06" } },
+      },
+    });
+    scenario.reply((url) => url.pathname === "/api/market-overview/flow/intraday", {
+      body: {
+        ...intradayBase,
+        day: "2026-11-06",
+        snapshotDay: "2026-11-06",
+      },
+    });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/market");
+
+    const xray = card(page, "시장 체력 X-Ray");
+    const xrayBadge = xray.getByRole("region", { name: "거래소 거래대금 비중" }).getByTestId("snapshot-fallback-badge");
+    await expect(xrayBadge).toBeVisible();
+    await expect(xrayBadge.locator(".ui-badge")).toHaveText("11/06 마감 기준");
+    await expect(xrayBadge.locator(".ui-badge")).toHaveAttribute("data-tone", "warning");
+
+    const attribution = card(page, "지수 기여도");
+    await expect(attribution.getByTestId("snapshot-fallback-badge").locator(".ui-badge")).toHaveText("11/06 마감 기준");
+
+    const flow = await revealCard(page, "누가 사고 파나");
+    await expect(flow.getByRole("img", { name: "장중 누적선" })).toBeVisible();
+    await expect(flow.getByRole("region", { name: "오늘 누적선" }).getByTestId("snapshot-fallback-badge").locator(".ui-badge")).toHaveText("11/06 마감 기준");
+
+    const dna = await revealCard(page, "장중 세션 DNA");
+    await expect(dna.getByTestId("snapshot-fallback-badge").locator(".ui-badge")).toHaveText("11/06 마감 기준");
+    await expect(dna.getByText("진행 중")).toHaveCount(0);
+
+    const book = await revealCard(page, "창구·호가 압력");
+    await expect(book.getByTestId("snapshot-fallback-badge").locator(".ui-badge")).toHaveText("11/06 마감 기준");
+
+    scenario.reply((url) => url.pathname === "/api/market-overview/derived", { body: derivedBase });
+    scenario.reply((url) => url.pathname === "/api/market-overview/pro", { body: proBase });
+    scenario.reply((url) => url.pathname === "/api/market-overview/flow/intraday", { body: intradayBase });
+
+    await page.reload();
+    await expect(card(page, "시장 체력 X-Ray").getByTestId("snapshot-fallback-badge")).toHaveCount(0);
+    await expect(card(page, "지수 기여도").getByTestId("snapshot-fallback-badge")).toHaveCount(0);
+    await revealCard(page, "누가 사고 파나");
+    await expect(card(page, "누가 사고 파나").getByTestId("snapshot-fallback-badge")).toHaveCount(0);
+    await revealCard(page, "장중 세션 DNA");
+    await expect(card(page, "장중 세션 DNA").getByTestId("snapshot-fallback-badge")).toHaveCount(0);
+    await revealCard(page, "창구·호가 압력");
+    await expect(card(page, "창구·호가 압력").getByTestId("snapshot-fallback-badge")).toHaveCount(0);
+  });
 });
