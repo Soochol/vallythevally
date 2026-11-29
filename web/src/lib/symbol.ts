@@ -5,6 +5,8 @@ import type { SymbolInfo } from "../api/generated/SymbolInfo";
 import type { SymbolKind } from "../api/generated/SymbolKind";
 
 export const isIndexCode = (code: SymbolCode) => code.startsWith("IDX:");
+export const STOCK_CODE_PATTERN = /^[0-9A-Z]{6}$/;
+export const isStockCode = (value: unknown): value is SymbolCode => typeof value === "string" && STOCK_CODE_PATTERN.test(value);
 
 export const MARKET_LABEL: Record<Market, string> = { kospi: "코스피", kosdaq: "코스닥" };
 export const KIND_LABEL: Record<SymbolKind, string> = {

@@ -38,18 +38,58 @@ test("고래 체결 창은 실시간 스트림·프리셋·커스텀 금액·종
   };
   scenario.live.emit(snapshot);
 
-  await expect(page.getByTestId("whale-watched-count")).toContainText("42");
-  await expect(page.getByTestId("whale-stream-table").locator("tbody tr")).toHaveCount(1);
+  const win = page.getByTestId("whale-window");
+  await expect(win.getByTestId("whale-watched-count")).toContainText("42");
+  await expect(win.getByTestId("whale-stream-table").locator("tbody tr")).toHaveCount(1);
 
-  await page.getByTestId("whale-preset-30m").click();
-  await expect(page.getByTestId("whale-stream-table").locator("tbody tr")).toHaveCount(2);
+  await win.getByRole("radiogroup", { name: "최소 금액" }).getByRole("radio", { name: "3천" }).click();
+  await expect(win.getByTestId("whale-stream-table").locator("tbody tr")).toHaveCount(2);
 
-  await page.getByTestId("whale-custom-min").fill("2억");
-  await expect(page.getByTestId("whale-stream-table").locator("tbody tr")).toHaveCount(1);
+  await win.getByRole("textbox", { name: "사용자 정의 최소 금액" }).fill("2억");
+  await expect(win.getByTestId("whale-stream-table").locator("tbody tr")).toHaveCount(1);
 
-  await page.getByTestId("whale-view-rank").click();
-  await expect(page.getByTestId("whale-rank-table").locator("tbody tr")).toHaveCount(1);
+  await win.getByRole("radiogroup", { name: "뷰 모드" }).getByRole("radio", { name: "종목집계" }).click();
+  await expect(win.getByTestId("whale-rank-table").locator("tbody tr")).toHaveCount(1);
 
-  await page.getByTestId("whale-rank-table").locator('tbody tr[data-symbol="000660"]').click();
+  await win.getByTestId("whale-rank-table").locator('tbody tr[data-symbol="000660"]').click();
   await expect(cell(page)).toHaveAccessibleName(/SK하이닉스/);
+});
+
+test("좁은 폭 340px와 400px에서도 고래 체결 종목 이름 칸이 64px 이상 확보된다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [
+    { id: "cell-0", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS },
+    { id: "whale", link: "a", kind: "whale" },
+    ...layout.windows.filter((w) => w.kind !== "chart"),
+  ];
+  scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+
+  await page.goto("/");
+  await page.locator('[role=tab][data-window-id="whale"]').click();
+  const win = page.getByTestId("whale-window");
+  await expect(win).toBeVisible();
+
+  scenario.live.emit({
+    type: "whale_snapshot",
+    watchedCount: 10,
+    events: [
+      { id: 1, at: 1_764_205_210, symbol: "000660", side: "buy", price: 196_000, quantity: 1_200, amountWon: 235_200_000 },
+    ],
+    summaries: [
+      { symbol: "000660", buyCount: 1, sellCount: 0, buyWon: 235_200_000, sellWon: 0, netWon: 235_200_000, lastPrice: 196_000, lastAt: 1_764_205_210 },
+    ],
+  });
+
+  const nameCell = win.getByTestId("whale-stream-table").locator("tbody tr").first().locator("td").nth(1);
+  await expect(nameCell).toBeVisible();
+
+  for (const width of [400, 340]) {
+    await win.evaluate((el, w) => {
+      const target = el as HTMLElement;
+      target.style.width = `${w}px`;
+      target.style.maxWidth = `${w}px`;
+    }, width);
+    await expect.poll(async () => (await nameCell.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(64);
+  }
 });

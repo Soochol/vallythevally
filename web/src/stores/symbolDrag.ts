@@ -3,7 +3,7 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import { WINDOW_KINDS, type WindowId, type WindowKind } from "../layout/kinds";
 import { useLayoutStore } from "./layout";
 import { useSelectionStore } from "./selection";
-import { addSymbolToTapeMatrix } from "../features/tape-matrix/TapeMatrixWindow";
+import { addSymbolToTapeMatrix, MAX_TAPE_MATRIX_SYMBOLS } from "../features/tape-matrix/TapeMatrixWindow";
 
 export const SYMBOL_DRAG_MIME = "application/x-vally-symbol";
 
@@ -117,6 +117,8 @@ export function applySymbolDrop(
     const result = addSymbolToTapeMatrix(windowId, payload.code);
     if (result === "duplicate") {
       useSelectionStore.getState().showToast(`${payload.name}(${payload.code})는 이미 호가 미니 그리드에 있습니다`);
+    } else if (result === "limit") {
+      useSelectionStore.getState().showToast(`최대 ${MAX_TAPE_MATRIX_SYMBOLS}종목까지 감시할 수 있습니다`);
     }
     if (surface === "tab") useLayoutStore.getState().selectTab(windowId);
     useSymbolDragStore.getState().end();

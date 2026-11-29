@@ -9,13 +9,17 @@ export interface WhaleBookSnapshot {
   readonly events: readonly WhaleEvent[];
   readonly summaries: ReadonlyMap<SymbolCode, WhaleStockSummary>;
   readonly watchedCount: number;
+  readonly initialized: boolean;
 }
 
 export class WhaleBook {
   private events: WhaleEvent[] = [];
   private summaries = new Map<SymbolCode, WhaleStockSummary>();
   private watchedCount = 0;
-  private snapshot: WhaleBookSnapshot = { events: this.events, summaries: this.summaries, watchedCount: 0 };
+  private initialized = false;
+  private pendingEvents: WhaleEvent[] = [];
+  private rafId: number | null = null;
+  private snapshot: WhaleBookSnapshot = { events: this.events, summaries: this.summaries, watchedCount: 0, initialized: false };
   private readonly listeners = new Set<() => void>();
   private unsubSocket: (() => void) | null = null;
 
@@ -32,34 +36,71 @@ export class WhaleBook {
     }
     return () => {
       this.listeners.delete(listener);
-      if (this.listeners.size === 0 && this.unsubSocket !== null) {
-        this.unsubSocket();
-        this.unsubSocket = null;
+      if (this.listeners.size === 0) {
+        if (this.rafId !== null && typeof cancelAnimationFrame === "function") {
+          cancelAnimationFrame(this.rafId);
+          this.rafId = null;
+        }
+        this.pendingEvents = [];
+        if (this.unsubSocket !== null) {
+          this.unsubSocket();
+          this.unsubSocket = null;
+        }
       }
     };
   }
 
   clear(): void {
+    if (this.rafId !== null && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    this.pendingEvents = [];
     this.events = [];
     this.summaries = new Map();
+    this.watchedCount = 0;
+    this.initialized = false;
     this.publish();
   }
 
   private onEvent(event: WhaleSocketEvent): void {
     if (event.type === "whale_snapshot") {
+      if (this.rafId !== null && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+      this.pendingEvents = [];
       this.events = event.events.slice(0, MAX_EVENTS);
       const nextSummaries = new Map<SymbolCode, WhaleStockSummary>();
       for (const s of event.summaries) nextSummaries.set(s.symbol, s);
       this.summaries = nextSummaries;
       this.watchedCount = event.watchedCount;
+      this.initialized = true;
       this.publish();
       return;
     }
-    this.events = [event.event, ...this.events.slice(0, MAX_EVENTS - 1)];
-    const nextSummaries = new Map(this.summaries);
-    nextSummaries.set(event.summary.symbol, event.summary);
-    this.summaries = nextSummaries;
+    this.pendingEvents.push(event.event);
+    this.summaries.set(event.summary.symbol, event.summary);
     this.watchedCount = event.watchedCount;
+    this.initialized = true;
+    if (typeof requestAnimationFrame !== "function") {
+      this.flushPending();
+      return;
+    }
+    if (this.rafId === null) {
+      this.rafId = requestAnimationFrame(() => {
+        this.rafId = null;
+        this.flushPending();
+      });
+    }
+  }
+
+  private flushPending(): void {
+    if (this.pendingEvents.length === 0) return;
+    const incoming = this.pendingEvents.reverse();
+    this.pendingEvents = [];
+    this.events = [...incoming, ...this.events].slice(0, MAX_EVENTS);
+    this.summaries = new Map(this.summaries);
     this.publish();
   }
 
@@ -68,6 +109,7 @@ export class WhaleBook {
       events: this.events,
       summaries: this.summaries,
       watchedCount: this.watchedCount,
+      initialized: this.initialized,
     };
     for (const listener of this.listeners) listener();
   }

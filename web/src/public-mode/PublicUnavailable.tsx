@@ -4,7 +4,7 @@ import { usePublicMode } from "./serverMode";
 
 export const PUBLIC_UNAVAILABLE_TITLE = "실시간·차트 연결은 준비 중입니다";
 
-export const PUBLIC_UNAVAILABLE_KINDS: ReadonlySet<WindowKind> = new Set<WindowKind>(["chart", "trades", "book", "program", "brokers", "order", "premarket"]);
+export const PUBLIC_UNAVAILABLE_KINDS: ReadonlySet<WindowKind> = new Set<WindowKind>(["chart", "trades", "book", "program", "brokers", "order", "premarket", "tape_matrix"]);
 
 export function isPublicUnavailable(kind: WindowKind, publicMode: boolean): boolean {
   return publicMode && PUBLIC_UNAVAILABLE_KINDS.has(kind);

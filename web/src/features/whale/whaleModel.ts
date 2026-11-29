@@ -64,10 +64,49 @@ export function formatWhaleWon(won: number, signed = false): string {
   return `${sign}${Math.round(abs / 10_000).toLocaleString("ko-KR")}만`;
 }
 
-export function formatWhaleTime(unixSeconds: number): string {
+export interface WhaleStreamColumns {
+  readonly compactTime: boolean;
+  readonly timeWidth: number;
+  readonly showPrice: boolean;
+  readonly showNet: boolean;
+  readonly showCount: boolean;
+}
+
+export interface WhaleRankColumns {
+  readonly showPrice: boolean;
+  readonly showTotal: boolean;
+}
+
+const STREAM_NAME_MIN = 96;
+const STREAM_SIDE_W = 44;
+const STREAM_AMOUNT_W = 86;
+const STREAM_PRICE_W = 74;
+const STREAM_NET_W = 82;
+const STREAM_COUNT_W = 64;
+
+export function fitWhaleStreamColumns(width: number): WhaleStreamColumns {
+  const compactTime = width < 400;
+  const timeWidth = compactTime ? 48 : 68;
+  let used = timeWidth + STREAM_NAME_MIN + STREAM_SIDE_W + STREAM_AMOUNT_W;
+  const showPrice = used + STREAM_PRICE_W <= width;
+  if (showPrice) used += STREAM_PRICE_W;
+  const showNet = showPrice && used + STREAM_NET_W <= width;
+  if (showNet) used += STREAM_NET_W;
+  const showCount = showNet && used + STREAM_COUNT_W <= width;
+  return { compactTime, timeWidth, showPrice, showNet, showCount };
+}
+
+export function fitWhaleRankColumns(width: number): WhaleRankColumns {
+  const showTotal = width >= 370;
+  const showPrice = width >= 440;
+  return { showPrice, showTotal };
+}
+
+export function formatWhaleTime(unixSeconds: number, compact = false): string {
   const date = new Date(unixSeconds * 1000);
   const hh = String((date.getUTCHours() + 9) % 24).padStart(2, "0");
   const mm = String(date.getUTCMinutes()).padStart(2, "0");
+  if (compact) return `${hh}:${mm}`;
   const ss = String(date.getUTCSeconds()).padStart(2, "0");
   return `${hh}:${mm}:${ss}`;
 }
@@ -88,16 +127,22 @@ export function filterWhaleEvents(
   });
 }
 
-export function aggregateWhaleRows(
-  events: readonly WhaleEvent[],
-  sort: WhaleRankSort,
-  nameOf: (code: SymbolCode) => string,
-): WhaleRankRow[] {
+export interface WhaleFilteredSummary {
+  readonly buyCount: number;
+  readonly sellCount: number;
+  readonly totalCount: number;
+  readonly buyWon: number;
+  readonly sellWon: number;
+  readonly totalWon: number;
+  readonly netWon: number;
+  readonly lastPrice: number;
+  readonly lastAt: number;
+}
+
+export function summarizeWhaleEvents(events: readonly WhaleEvent[]): ReadonlyMap<SymbolCode, WhaleFilteredSummary> {
   const map = new Map<
     SymbolCode,
     {
-      symbol: SymbolCode;
-      name: string;
       buyCount: number;
       sellCount: number;
       buyWon: number;
@@ -110,8 +155,6 @@ export function aggregateWhaleRows(
     let row = map.get(ev.symbol);
     if (!row) {
       row = {
-        symbol: ev.symbol,
-        name: nameOf(ev.symbol),
         buyCount: 0,
         sellCount: 0,
         buyWon: 0,
@@ -133,11 +176,28 @@ export function aggregateWhaleRows(
       row.lastPrice = ev.price;
     }
   }
-  const rows: WhaleRankRow[] = Array.from(map.values(), (row) => ({
+  const result = new Map<SymbolCode, WhaleFilteredSummary>();
+  for (const [symbol, row] of map) {
+    result.set(symbol, {
+      ...row,
+      totalCount: row.buyCount + row.sellCount,
+      totalWon: row.buyWon + row.sellWon,
+      netWon: row.buyWon - row.sellWon,
+    });
+  }
+  return result;
+}
+
+export function aggregateWhaleRows(
+  events: readonly WhaleEvent[],
+  sort: WhaleRankSort,
+  nameOf: (code: SymbolCode) => string,
+): WhaleRankRow[] {
+  const summarized = summarizeWhaleEvents(events);
+  const rows: WhaleRankRow[] = Array.from(summarized.entries(), ([symbol, row]) => ({
+    symbol,
+    name: nameOf(symbol),
     ...row,
-    totalCount: row.buyCount + row.sellCount,
-    totalWon: row.buyWon + row.sellWon,
-    netWon: row.buyWon - row.sellWon,
   }));
   rows.sort((a, b) => {
     if (sort === "net") return b.netWon - a.netWon || b.totalWon - a.totalWon;
