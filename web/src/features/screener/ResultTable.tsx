@@ -20,7 +20,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { addRowToCompare } from "../list/symbolRowMenu";
 import { ClockIcon, SortIcon } from "../icons";
 import { ResultRowMenu, type ResultMenuState } from "./ResultRowMenu";
-import { activeScreenerColumns } from "./ScreenerColumnPicker";
+import { activeScreenerColumns, SCREENER_EXTRA_WIDTH } from "./ScreenerColumnPicker";
 import {
   LIST_COLUMN_GAP,
   LIST_EDGE,
@@ -39,13 +39,6 @@ const BASE_COLUMNS: readonly { key: ResultSortKey; label: string }[] = [
   { key: "close", label: WATCH_COLUMN_LABEL.price },
   { key: "changeRate", label: "등락률" },
 ];
-const EXTRA_COLUMN_WIDTH: Record<ScreenerExtraColumn, number> = {
-  tradedMillionWon: 64,
-  programNetMillionWon: 74,
-  whaleNetMillionWon: 74,
-  viCount: 44,
-  matchedDate: 54,
-};
 const CELL_AFTER_FIRST = "pl-1";
 export const RESULT_KEYS_HINT = "↑↓ 결과 이동 · ↵ 칸에 열기";
 
@@ -83,13 +76,14 @@ interface Props {
   rows: readonly ScreenerRow[];
   selected: SymbolCode | null;
   keyboardFocus?: KeyboardFocusRequest | null;
+  fittedExtra?: readonly ScreenerExtraColumn[];
   sort: ResultSort;
   onSort(sort: ResultSort): void;
   onSelect(code: SymbolCode): void;
   onOpenInCell(code: SymbolCode): void;
 }
 
-export function ResultTable({ screen, asOf, rows, selected, keyboardFocus = null, sort, onSort, onSelect, onOpenInCell }: Props) {
+export function ResultTable({ screen, asOf, rows, selected, keyboardFocus = null, fittedExtra, sort, onSort, onSelect, onOpenInCell }: Props) {
   const table = useRef<HTMLTableElement>(null);
   const lastPointerPos = useRef<{ x: number; y: number } | null>(null);
   const handledKeyboardSeq = useRef(keyboardFocus?.seq ?? 0);
@@ -132,10 +126,11 @@ export function ResultTable({ screen, asOf, rows, selected, keyboardFocus = null
     if (document.activeElement?.closest("tbody") === root.tBodies[0]) row.querySelector("button")?.focus({ preventScroll: true });
   }, [selected, rows]);
 
-  const activeExtra = useMemo(
+  const computedExtra = useMemo(
     () => activeScreenerColumns(rows, extraColumns, hiddenAutoColumns),
     [rows, extraColumns, hiddenAutoColumns],
   );
+  const activeExtra = fittedExtra ?? computedExtra;
   const columns: { key: ResultSortKey; label: string }[] = useMemo(
     () => [
       ...BASE_COLUMNS,
@@ -156,20 +151,11 @@ export function ResultTable({ screen, asOf, rows, selected, keyboardFocus = null
   }, [rows]);
 
   const lastIndex = columns.length - 1;
-  const fixedColsWidth =
-    LIST_PRICE_WIDTH +
-    LIST_COLUMN_GAP +
-    LIST_RATE_WIDTH +
-    LIST_COLUMN_GAP +
-    (lastIndex === 2 ? LIST_EDGE : 0) +
-    activeExtra.reduce((sum, col, extraIdx) => sum + EXTRA_COLUMN_WIDTH[col] + LIST_COLUMN_GAP + (extraIdx === activeExtra.length - 1 ? LIST_EDGE : 0), 0);
-  const minTableWidth = activeExtra.length > 0 ? 112 + fixedColsWidth : undefined;
   return <>
   <table
     ref={table}
     aria-label={`${screen.name} 결과`}
     className="w-full table-fixed border-collapse text-b tabular-nums"
-    style={minTableWidth ? { minWidth: minTableWidth } : undefined}
     onPointerDown={(e) => {
       lastPointerPos.current = { x: e.clientX, y: e.clientY };
       blurRowFocus();
@@ -189,7 +175,7 @@ export function ResultTable({ screen, asOf, rows, selected, keyboardFocus = null
       {activeExtra.map((col, extraIdx) => (
         <col
           key={col}
-          style={{ width: EXTRA_COLUMN_WIDTH[col] + LIST_COLUMN_GAP + (extraIdx === activeExtra.length - 1 ? LIST_EDGE : 0) }}
+          style={{ width: SCREENER_EXTRA_WIDTH[col] + LIST_COLUMN_GAP + (extraIdx === activeExtra.length - 1 ? LIST_EDGE : 0) }}
         />
       ))}
     </colgroup>

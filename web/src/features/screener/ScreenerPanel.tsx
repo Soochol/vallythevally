@@ -55,7 +55,8 @@ import { Menu, type MenuItem } from "../menu/Menu";
 import { ownsChartKeyboard } from "../overlay/topLayer";
 import { DataAgeNote } from "../data-age/DataAgeNote";
 import { type KeyboardFocusRequest, RESULT_KEYS_HINT, ResultTable } from "./ResultTable";
-import { ScreenerColumnPicker } from "./ScreenerColumnPicker";
+import { activeScreenerColumns, fitScreenerColumns, ScreenerColumnPicker } from "./ScreenerColumnPicker";
+import { useFitted } from "../list/useFitted";
 import { dropPendingOpen, openResult, openResultInCell, pendingResultCode, sendToNewWatchlist, sendToWatchlist } from "./resultActions";
 import { nextResult, resultKeyAction } from "./results";
 
@@ -626,11 +627,23 @@ function ResultInfo({ result }: { result: ScreenerResult }) {
 
 function ResultList({ screen, result, rows, filteredRows, filter, running, rerun, onRun, onEdit, selected, keyboardFocus, onSelect, onOpenInCell }: ResultListProps) {
   const sort = useScreenerStore((s) => s.sort);
+  const extraColumns = useScreenerStore((s) => s.extraColumns);
+  const hiddenAutoColumns = useScreenerStore((s) => s.hiddenAutoColumns);
+  const sectionRef = useRef<HTMLElement>(null);
+  const chosenExtra = useMemo(
+    () => activeScreenerColumns(rows, extraColumns, hiddenAutoColumns),
+    [rows, extraColumns, hiddenAutoColumns],
+  );
+  const fittedExtra = useFitted(sectionRef, chosenExtra, fitScreenerColumns);
+  const hiddenExtra = useMemo(
+    () => chosenExtra.filter((col) => !fittedExtra.includes(col)),
+    [chosenExtra, fittedExtra],
+  );
   const left = result.excluded.listedTooShort + result.excluded.historyShort;
   const hasFilter = filter.query.trim() !== "" || filter.onlyRising || filter.onlyBothBuy;
   const hasBothMicro = rows.some((row) => row.programNetMillionWon !== undefined) && rows.some((row) => row.whaleNetMillionWon !== undefined);
   return (
-    <section aria-label="결과" aria-busy={running} className={`flex min-h-0 flex-1 flex-col ${running ? "opacity-50" : ""}`}>
+    <section ref={sectionRef} aria-label="결과" aria-busy={running} className={`flex min-h-0 flex-1 flex-col ${running ? "opacity-50" : ""}`}>
       <div className="flex h-7 flex-none items-center gap-1.5 pl-3 pr-1.5 text-s">
         <span className="flex-none whitespace-nowrap text-text-2">
           <span className="font-[600] text-text">{hasFilter ? `${count(filteredRows.length)} / ${count(rows.length)}` : count(rows.length)}종목</span> · {dayLabel(result.asOf, result.asOf)} 기준
@@ -638,7 +651,7 @@ function ResultList({ screen, result, rows, filteredRows, filter, running, rerun
         <span className="min-w-0 flex-1 truncate text-right">
           <DataAgeNote recordedAt={result.collectionCompletedAt} cadence="screener" />
         </span>
-        {rows.length > 0 && <ScreenerColumnPicker rows={rows} />}
+        {rows.length > 0 && <ScreenerColumnPicker rows={rows} hidden={hiddenExtra} />}
         <ResultInfo result={result} />
       </div>
       {rows.length > 0 && (
@@ -724,7 +737,7 @@ function ResultList({ screen, result, rows, filteredRows, filter, running, rerun
         </div>
       ) : (
         <div data-screener-scroll className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]">
-          <ResultTable screen={screen} asOf={result.asOf} rows={filteredRows} selected={selected} keyboardFocus={keyboardFocus} sort={sort} onSort={useScreenerStore.getState().setSort} onSelect={onSelect} onOpenInCell={onOpenInCell} />
+          <ResultTable screen={screen} asOf={result.asOf} rows={filteredRows} selected={selected} keyboardFocus={keyboardFocus} fittedExtra={fittedExtra} sort={sort} onSort={useScreenerStore.getState().setSort} onSelect={onSelect} onOpenInCell={onOpenInCell} />
         </div>
       )}
     </section>
