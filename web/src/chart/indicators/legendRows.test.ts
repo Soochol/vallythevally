@@ -286,6 +286,45 @@ test("서로 다른 cellId의 지표 범례는 각자 독립적으로 접히고 
   legendB.dispose();
 });
 
+test("가격 오버레이 지표 1~3개도 압축 단계에서 접기 버튼이 항상 보이고 클릭으로 접기·펼치기가 전환된다", () => {
+  const onFoldChange = vi.fn();
+  const legend = new IndicatorLegend(document.createElement("div"), () => {}, onFoldChange);
+  const box = legend.priceBox as unknown as FakeElement;
+  const fold = box.children[0]!;
+
+  for (const count of [1, 2, 3]) {
+    legend.render(MOVING_AVERAGES.slice(0, count), []);
+    expect(fold.hidden).toBe(false);
+    expect(foldLabel(legend)).toBe(`지표 ${count}`);
+    expect(box.hasAttribute("data-folded")).toBe(false);
+    expect(fold.getAttribute("aria-expanded")).toBe("true");
+    expect(fold.lastElementChild?.textContent).toBe("▴");
+  }
+
+  fold.dispatch("click");
+  expect(indicatorsPinnedOpen()).toBe(false);
+  expect(box.hasAttribute("data-folded")).toBe(true);
+  expect(fold.getAttribute("aria-expanded")).toBe("false");
+  expect(fold.lastElementChild?.textContent).toBe("▾");
+
+  legend.render(MOVING_AVERAGES.slice(0, 1), []);
+  expect(fold.hidden).toBe(false);
+  expect(foldLabel(legend)).toBe("지표 1");
+  expect(box.hasAttribute("data-folded")).toBe(true);
+  expect(fold.getAttribute("aria-expanded")).toBe("false");
+
+  fold.dispatch("click");
+  expect(indicatorsPinnedOpen()).toBe(true);
+  expect(box.hasAttribute("data-folded")).toBe(false);
+  expect(fold.getAttribute("aria-expanded")).toBe("true");
+  expect(fold.lastElementChild?.textContent).toBe("▴");
+  expect(onFoldChange).toHaveBeenCalledTimes(2);
+
+  legend.render([VOLUME_PANE], []);
+  expect(fold.hidden).toBe(true);
+  legend.dispose();
+});
+
 test("가격 오버레이 지표 1~3개를 모두 숨겨도 지표 접기 버튼이 유지되고 접기·펼치기가 동작한다", () => {
   const legend = newLegend();
   const threeVisible = MOVING_AVERAGES.slice(0, 3);
@@ -294,8 +333,11 @@ test("가격 오버레이 지표 1~3개를 모두 숨겨도 지표 접기 버튼
   const fold = box.children[0]!;
 
   legend.render(threeVisible, []);
-  expect(fold.hidden).toBe(true);
+  expect(fold.hidden).toBe(false);
   expect(fold.hasAttribute("data-all-hidden")).toBe(false);
+  expect(foldLabel(legend)).toBe("지표 3");
+  expect(fold.getAttribute("aria-expanded")).toBe("true");
+  expect(box.hasAttribute("data-folded")).toBe(false);
 
   legend.render(threeHidden, []);
   expect(fold.hidden).toBe(false);
@@ -316,7 +358,7 @@ test("가격 오버레이 지표 1~3개를 모두 숨겨도 지표 접기 버튼
   expect(fold.lastElementChild?.textContent).toBe("▴");
 
   legend.render([threeVisible[0]!, ...threeHidden.slice(1)], []);
-  expect(fold.hidden).toBe(true);
+  expect(fold.hidden).toBe(false);
   expect(fold.hasAttribute("data-all-hidden")).toBe(false);
 
   legend.render([], []);
@@ -356,7 +398,9 @@ test("projection은 후보 단계만 계산하고 현재 단계와 열린 드롭
   const compactProjection = legend.projection("compact");
   const compactRoot = compactProjection.root as unknown as FakeElement;
   expect(compactRoot.hasAttribute("data-folded")).toBe(false);
-  expect(compactRoot.children).toHaveLength(1);
+  expect(compactRoot.children).toHaveLength(2);
+  expect(compactRoot.firstElementChild?.firstElementChild?.textContent).toBe("지표 3");
+  expect(compactRoot.firstElementChild?.lastElementChild?.textContent).toBe("▴");
 
   const minimalProjection = legend.projection("minimal");
   const minimalRoot = minimalProjection.root as unknown as FakeElement;

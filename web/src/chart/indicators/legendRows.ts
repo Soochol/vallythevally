@@ -222,8 +222,8 @@ export class IndicatorLegend {
     for (const row of this.layoutRows) if (row.state === "hidden") hiddenCount++;
     const allHidden = count > 0 && hiddenCount === count;
     const pinnedOpen = indicatorsPinnedOpen(this.cellId);
-    const foldable = indicatorRowsFoldable(tier, count, allHidden);
-    const folded = indicatorRowsFolded(tier, count, pinnedOpen, allHidden);
+    const foldable = indicatorRowsFoldable(count);
+    const folded = indicatorRowsFolded(tier, count, pinnedOpen);
     const expanded = folded ? (tier === this.tier && this.open) : foldable;
     return { count, hiddenCount, allHidden, foldable, folded, expanded };
   }
