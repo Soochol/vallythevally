@@ -315,7 +315,7 @@ const HEADER_FIT_SPECS: readonly { readonly kind: WindowKind; readonly window: L
   { kind: "watchlist", window: { id: "watchlist", link: null, kind: "watchlist" }, headSelector: 'aside[aria-label="관심종목"] > div:first-child' },
   { kind: "screener", window: { id: "screener", link: null, kind: "screener" }, headSelector: 'aside[aria-label="스크리너"] header, section[aria-label="조건식 편집"] > div:first-child' },
   { kind: "indicators", window: { id: "indicators", link: null, kind: "indicators" }, headSelector: ".ia-head" },
-  { kind: "book", window: { id: "book", link: null, kind: "book" }, headSelector: '[data-testid="book-window"] .od-head' },
+  { kind: "book", window: { id: "book", link: null, kind: "book" }, headSelector: '[data-testid="book-window"] .mw-head' },
   { kind: "trades", window: { id: "trades", link: null, kind: "trades" }, headSelector: '[data-testid="trades-window"] .mw-head' },
   { kind: "program", window: { id: "program", link: null, kind: "program" }, headSelector: '[data-testid="program-window"] .mw-head' },
   { kind: "brokers", window: { id: "brokers", link: null, kind: "brokers" }, headSelector: '[data-testid="brokers-window"] .mw-head' },

@@ -186,8 +186,8 @@ export const AccountBand = memo(function AccountBand({
     <div className="od-account" data-testid="order-account" data-mock={mock ? "" : undefined} data-anchor-ready={anchorReady}>
       <div className="od-account-bar">
         <span className="od-head-inline" data-testid="order-symbol-head">
-          <b className="od-head-name" data-testid="order-symbol-name" title={symbolName ?? undefined}>{symbolName ?? symbolCode}</b>
-          {nxtTraded && <span className="od-head-nxt" data-testid="order-symbol-nxt"><Badge>NXT</Badge></span>}
+          <b className="mw-head-name" data-testid="order-symbol-name" title={symbolName ?? undefined}>{symbolName ?? symbolCode}</b>
+          {nxtTraded && <span className="mw-head-nxt" data-testid="order-symbol-nxt"><Badge>NXT</Badge></span>}
         </span>
         <AccountLabel choice={choice} maskAccount={maskAccount} onPick={onPick} />
         {mock && <Badge tone="accent" className="od-env"><span data-testid="account-mock">모의투자</span></Badge>}

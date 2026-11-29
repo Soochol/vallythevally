@@ -375,16 +375,31 @@ test("시세·관심종목·스크리너·지표 창의 안쪽 머리는 32px, �
   await windowTabs(page).getByRole("tab", { name: /^지표/ }).click();
   expect(await heightOf(page.locator(".ia-head"))).toBe(32);
 
+  const headMetrics = async (win: Locator) => {
+    const head = win.locator(".mw-head");
+    const name = win.getByTestId("market-symbol-name");
+    await expect(head).toBeVisible();
+    await expect(name).toBeVisible();
+    return {
+      height: Math.round((await head.boundingBox())!.height),
+      paddingLeft: await head.evaluate((el) => getComputedStyle(el).paddingLeft),
+      nameFontSize: await name.evaluate((el) => getComputedStyle(el).fontSize),
+    };
+  };
+
   await openBook(page);
-  expect(await heightOf(page.getByTestId("book-window").locator(".od-head"))).toBe(32);
+  const bookMetrics = await headMetrics(page.getByTestId("book-window"));
+  expect(bookMetrics.height).toBe(32);
   expect(await heightOf(page.getByTestId("book-window").locator(".mw-lhead"))).toBe(24);
 
   await windowTabs(page).getByRole("tab", { name: /^체결/ }).click();
-  expect(await heightOf(page.getByTestId("trades-window").locator(".mw-head"))).toBe(32);
+  const tradesMetrics = await headMetrics(page.getByTestId("trades-window"));
+  expect(tradesMetrics).toEqual(bookMetrics);
   expect(await heightOf(page.getByTestId("trades-window").locator(".tr-head"))).toBe(24);
 
   await windowTabs(page).getByRole("tab", { name: /^프로그램 체결/ }).click();
-  expect(await heightOf(page.getByTestId("program-window").locator(".mw-head"))).toBe(32);
+  const programMetrics = await headMetrics(page.getByTestId("program-window"));
+  expect(programMetrics).toEqual(bookMetrics);
   expect(await heightOf(page.getByTestId("program-window").locator(".pg-th"))).toBe(24);
 
   await windowTabs(page).getByRole("tab", { name: /^거래원 입체분석/ }).click();
