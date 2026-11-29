@@ -17,9 +17,15 @@ use crate::kiwoom::error::{Category, Failure};
 use crate::kiwoom::rest::{Dispatch, KiwoomError, MergeScope, Page, Priority, SendOnce, Transmitted};
 use crate::kiwoom::wire::StockBasicInfoResponse;
 
-const DEFAULT_CONFIRM_WON: u64 = 100_000_000;
+pub(super) const DEFAULT_CONFIRM_WON: u64 = 100_000_000;
 const DEFAULT_CAP_WON: u64 = 500_000_000;
 const COMMAND_ID_LEN: std::ops::RangeInclusive<usize> = 8..=64;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AccountReadiness {
+    pub available: bool,
+    pub confirm_won: u64,
+}
 
 #[derive(Clone, Copy)]
 struct OrderLimits {
@@ -394,6 +400,25 @@ impl Trading {
     fn info_of(&self, code: StockCode) -> Result<SymbolInfo, Stop> {
         let directory = self.symbols.updates().borrow().clone();
         directory.and_then(|dir| dir.get(Symbol::Stock(code)).cloned()).ok_or(Stop::Refuse(OrderRejectReason::UnknownSymbol))
+    }
+
+    pub(super) async fn readiness(&self, account_ref: &str) -> AccountReadiness {
+        let Ok(record) = self.enabled_record() else {
+            return AccountReadiness { available: false, confirm_won: DEFAULT_CONFIRM_WON };
+        };
+        let confirm_won = OrderLimits::of(&record).confirm_won;
+        if record.account_ref.as_deref() != Some(account_ref) || self.is_mismatched() {
+            return AccountReadiness { available: false, confirm_won };
+        }
+        let broker_ok = match self.broker() {
+            Broker::Kiwoom => self.rest().is_ok_and(|rest| rest.blocked().is_none()),
+            Broker::Kis => self.kis_desk().is_ok_and(|desk| desk.rest.auth().halted().is_none()),
+        };
+        if !broker_ok {
+            return AccountReadiness { available: false, confirm_won };
+        }
+        let unknown_clear = self.journal.blocking_unknown(account_ref).await.is_ok_and(|count| count == 0);
+        AccountReadiness { available: unknown_clear, confirm_won }
     }
 
     async fn vet(&self, command_id: &str, account_ref: &str, work: &Work) -> Result<Outbound, Stop> {

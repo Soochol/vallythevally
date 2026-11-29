@@ -177,6 +177,13 @@ impl Accounts {
         Ok(status)
     }
 
+    pub async fn readiness(&self, account_ref: &str) -> super::orders::AccountReadiness {
+        match self.by_ref(Some(account_ref)) {
+            Ok(service) => service.readiness(account_ref).await,
+            Err(_) => super::orders::AccountReadiness { available: false, confirm_won: super::orders::DEFAULT_CONFIRM_WON },
+        }
+    }
+
     pub async fn set_enabled(&self, input: api::OrdersSwitchInput) -> Result<api::OrdersStatus, TradingError> {
         let service = self.by_key(input.key_id.as_deref())?;
         let _one_at_a_time = self.enabling.lock().await;

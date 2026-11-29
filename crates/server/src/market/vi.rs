@@ -209,6 +209,11 @@ impl ViBoard {
         self.rows.get(&(code, market)).is_some_and(|row| row.active)
     }
 
+    pub fn is_active_at(&self, code: StockCode, market: ViMarket, now: KstTime) -> bool {
+        let key = (code, market);
+        self.rows.get(&key).is_some_and(|row| row.active) && self.active_until.get(&key).is_none_or(|&until| now < until)
+    }
+
     pub fn active_keys(&self) -> BTreeSet<(StockCode, ViMarket)> {
         self.rows.iter().filter(|(_, row)| row.active).map(|(&key, _)| key).collect()
     }

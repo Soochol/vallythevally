@@ -38,6 +38,7 @@ pub enum AlertSource {
     ServerWatch,
     Systemd,
     Deploy,
+    Accumulate,
 }
 
 impl AlertSource {
@@ -48,6 +49,7 @@ impl AlertSource {
             AlertSource::ServerWatch => "server",
             AlertSource::Systemd => "systemd",
             AlertSource::Deploy => "deploy",
+            AlertSource::Accumulate => "accumulate",
         }
     }
 }
@@ -88,6 +90,8 @@ pub enum AlertCode {
     MorningBrief,
     DailyCloseReport,
     IncidentResolved,
+    AccumulateSkipped,
+    AccumulateFailed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -133,6 +137,8 @@ impl AlertCode {
             AlertCode::MorningBrief => "morning_brief",
             AlertCode::DailyCloseReport => "daily_close_report",
             AlertCode::IncidentResolved => "incident_resolved",
+            AlertCode::AccumulateSkipped => "accumulate_skipped",
+            AlertCode::AccumulateFailed => "accumulate_failed",
         }
     }
 
@@ -151,7 +157,8 @@ impl AlertCode {
             | AlertCode::FinalizeFailed
             | AlertCode::DiskCritical
             | AlertCode::FinancialsAuthHalted
-            | AlertCode::FinancialsStorageHalted => Severity::P1Critical,
+            | AlertCode::FinancialsStorageHalted
+            | AlertCode::AccumulateFailed => Severity::P1Critical,
             AlertCode::HandoffCompleted
             | AlertCode::SharedJobMoved
             | AlertCode::ChildRestarting
@@ -161,7 +168,8 @@ impl AlertCode {
             | AlertCode::StageDegraded
             | AlertCode::DiskWarning
             | AlertCode::FinancialsRateLimited
-            | AlertCode::DeployPromotionFailed => Severity::P2Warning,
+            | AlertCode::DeployPromotionFailed
+            | AlertCode::AccumulateSkipped => Severity::P2Warning,
             AlertCode::MorningBrief | AlertCode::DailyCloseReport | AlertCode::IncidentResolved => Severity::P3Info,
         }
     }
@@ -192,7 +200,9 @@ impl AlertCode {
             | AlertCode::DeployPromotionFailed
             | AlertCode::MorningBrief
             | AlertCode::DailyCloseReport
-            | AlertCode::IncidentResolved => PolicyRule { pending_secs: 0, backoff_secs: NO_BACKOFF, escalate_after_secs: None },
+            | AlertCode::IncidentResolved
+            | AlertCode::AccumulateSkipped
+            | AlertCode::AccumulateFailed => PolicyRule { pending_secs: 0, backoff_secs: NO_BACKOFF, escalate_after_secs: None },
         }
     }
 }

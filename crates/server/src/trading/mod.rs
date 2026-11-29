@@ -17,6 +17,7 @@ mod tr;
 pub use routes::routes;
 pub use accounts::Accounts;
 pub use auto_orders::{AutoOrderBroadcast, AutoOrderEngine};
+pub use orders::AccountReadiness;
 pub use service::{AccountChanged, Trading, TradingError};
 pub use switch::{ORDER_SWITCH_FILE_NAME, SwitchStore};
 pub use kis_account::{HtsId, KisAccountNumber, KisAccountSettings};

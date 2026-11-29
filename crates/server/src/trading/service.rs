@@ -357,6 +357,10 @@ impl Trading {
         self.state.lock().expect("계좌 상태 잠금")
     }
 
+    pub(super) fn is_mismatched(&self) -> bool {
+        self.lock().mismatch
+    }
+
     pub(super) fn enabled_record(&self) -> Result<SwitchRecord, TradingError> {
         let _switch = self.switch_lock.lock().expect("스위치 잠금");
         let record = match self.record() {

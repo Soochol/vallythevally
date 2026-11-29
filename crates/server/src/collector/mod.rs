@@ -48,6 +48,11 @@ impl CollectorBoard {
         self
     }
 
+    pub fn with_telegram_arc(mut self, telegram: Option<Arc<Telegram>>) -> CollectorBoard {
+        self.telegram = telegram;
+        self
+    }
+
     pub fn with_alert_state_dir(mut self, dir: Option<PathBuf>) -> CollectorBoard {
         self.alert_state_dir = dir;
         self
