@@ -29,7 +29,7 @@ function HotkeySheetBody() {
             className="min-w-0 flex-1 bg-transparent text-s text-text outline-none placeholder:text-text-3" />
         </label>
         <button type="button" className="btn" onClick={() => openSystemSettings("hotkeys")}>바꾸기</button>
-        <button type="button" aria-label="단축키 판 닫기" title="닫기 (Esc)" className="icon-btn" onClick={close}><CloseIcon /></button>
+        <button type="button" aria-label="단축키 판 닫기" title="닫기 (Esc)" className="icon-btn phone:h-11 phone:w-11" onClick={close}><CloseIcon /></button>
       </div>
       <div className="min-h-0 flex-1 overflow-auto px-4 pb-4">
         {sections.length === 0 ? <EmptyState title="맞는 단축키가 없습니다">동작 이름이나 키로 다시 찾아 보세요.</EmptyState> : sections.map((section) => <section key={section.group} aria-label={section.label}>

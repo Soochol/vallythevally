@@ -22,7 +22,7 @@ export function SystemButton() {
 
 export function PhoneSystemButton() {
   return (
-    <button type="button" className="icon-btn h-9 w-9 flex-none" aria-haspopup="dialog" aria-label="시스템 설정" title="시스템 설정" onClick={() => openSystemSettings()}>
+    <button type="button" className="icon-btn h-11 w-11 flex-none" aria-haspopup="dialog" aria-label="시스템 설정" title="시스템 설정" onClick={() => openSystemSettings()}>
       <GearIcon size={20} />
     </button>
   );

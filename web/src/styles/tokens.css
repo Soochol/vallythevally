@@ -55,6 +55,7 @@
   --size-38: 38px;
   --size-40: 40px;
   --size-42: 42px;
+  --size-44: 44px;
   --size-48: 48px;
   --size-54: 54px;
   --size-60: 60px;
@@ -315,3 +316,7 @@
 }
 
 [data-density="compact"] { --row-h: 28px; --row-h-sm: 21px; }
+
+@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
+  :root { --list-fs: var(--fs-m); }
+}

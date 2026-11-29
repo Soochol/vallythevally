@@ -233,7 +233,7 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
           ) : chosen ? (
             <ScreenHeader windowId={id} screenEditing={screenEditing} chosen={chosen} entries={view.entries} block={block} status={status} rows={filteredRows} onRun={execute} />
           ) : (
-            <header className="flex h-[var(--win-head-h)] flex-none items-center gap-1 border-b border-line bg-[var(--strip-bg,var(--surface))] pl-3 pr-1.5">
+            <header className="flex h-[var(--win-head-h)] flex-none items-center gap-1 border-b border-line bg-[var(--strip-bg,var(--surface))] pl-3 pr-1.5 phone:h-[52px]">
               <h2 className="text-b font-[700]">스크리너</h2>
               <span className="flex-1" />
               <PanelMenu screen={null} rows={filteredRows} status={status} />
@@ -319,7 +319,7 @@ function ScreenHeader({ windowId, screenEditing, chosen, entries, block, status,
         <ScreenPicker windowId={windowId} screenEditing={screenEditing} entries={entries} chosen={chosen} />
         {chosen.dirty && <ChangedBadge />}
         <span className="flex-1" />
-        <button type="button" className="tb-btn h-7 gap-1 px-2 text-s text-text-2" title="조건식 편집" onClick={() => openDialog(windowId)}>
+        <button type="button" className="tb-btn h-7 gap-1 px-2 text-s text-text-2 phone:h-11 phone:min-w-11" title="조건식 편집" onClick={() => openDialog(windowId)}>
           <PenIcon size={14} />
           편집
         </button>
@@ -328,7 +328,7 @@ function ScreenHeader({ windowId, screenEditing, chosen, entries, block, status,
       <div className="mt-2.5 flex items-center gap-2.5">
         <button
           type="button"
-          className="btn-primary flex h-8 flex-none items-center gap-1.5 px-4 text-s disabled:cursor-not-allowed disabled:opacity-40"
+          className="btn-primary flex h-8 flex-none items-center gap-1.5 px-4 text-s disabled:cursor-not-allowed disabled:opacity-40 phone:h-11 phone:min-w-11"
           disabled={!status || block !== null || running}
           aria-label={running ? "실행 중" : "실행"}
           title="실행 (Ctrl+↵)"
@@ -362,7 +362,7 @@ function ScreenPicker({ windowId, screenEditing, entries, chosen }: { windowId: 
         aria-haspopup="menu"
         aria-expanded={menu.open}
         onClick={menu.toggle}
-        className="flex min-w-0 max-w-full items-center gap-1.5 rounded-m px-1.5 py-1 hover:bg-raised"
+        className="flex min-w-0 max-w-full items-center gap-1.5 rounded-m px-1.5 py-1 hover:bg-raised phone:min-h-11"
       >
         <span className="truncate text-l font-[600]">{name}</span>
         <ChevronIcon />
@@ -405,7 +405,7 @@ function PanelMenu({ screen, rows, status, lead = [] }: { screen: Screen | null;
       <button
         ref={menu.button}
         type="button"
-        className="icon-btn"
+        className="icon-btn phone:h-11 phone:w-11"
         title={lead.length ? "조건식 저장·이름 바꾸기, 관심종목으로 보내기, 전체 다시 받기" : "관심종목으로 보내기, 전체 다시 받기"}
         aria-label={PANEL_MENU}
         aria-haspopup="menu"
@@ -446,15 +446,15 @@ function NoScreen({ query, onCreate, onPreset }: { query: UseQueryResult<Screens
       title="저장한 조건식이 없습니다"
       action={
         <div className="flex flex-col items-center gap-2.5">
-          <button type="button" className="btn-primary btn-sm" onClick={onCreate}>
+          <button type="button" className="btn-primary btn-sm phone:h-11 phone:px-4" onClick={onCreate}>
             <PlusIcon size={14} />새 조건식
           </button>
-          <div role="group" aria-label="추천 프리셋" className="flex max-w-[260px] flex-wrap justify-center gap-1">
+          <div role="group" aria-label="추천 프리셋" className="flex max-w-[260px] flex-wrap justify-center gap-1 phone:max-w-full phone:gap-2">
             {SCREENER_QUICK_PRESETS.map((preset) => (
               <button
                 key={preset.id}
                 type="button"
-                className="h-6 rounded-s border border-line bg-raised px-2 text-xs text-text-2 hover:border-accent hover:text-text"
+                className="h-6 rounded-s border border-line bg-raised px-2 text-xs text-text-2 hover:border-accent hover:text-text phone:h-11 phone:min-w-11 phone:px-3 phone:text-s"
                 onClick={() => onPreset(preset)}
               >
                 {preset.label}
@@ -471,7 +471,7 @@ function NoScreen({ query, onCreate, onPreset }: { query: UseQueryResult<Screens
 
 function RetryButton({ onClick, label = RETRY, disabled = false }: { onClick(): void; label?: ReactNode; disabled?: boolean }) {
   return (
-    <button type="button" className="btn btn-sm flex-none" disabled={disabled} onClick={onClick}>
+    <button type="button" className="btn btn-sm flex-none phone:h-11 phone:min-w-11" disabled={disabled} onClick={onClick}>
       {label}
     </button>
   );
@@ -514,6 +514,7 @@ interface ResultsProps {
 }
 
 function Results({ screen, run, rows, filteredRows, filter, status, block, onRun, onEdit, selected, keyboardFocus, onSelect, onOpenInCell }: ResultsProps) {
+  const desktop = useMediaQuery(DESKTOP_QUERY);
   const result = shownResult(run);
   const storeVersion = useScreenerStore((s) => s.storeVersion);
   const rerun = block === null ? rerunReason(run, storeVersion, status) : null;
@@ -542,7 +543,7 @@ function Results({ screen, run, rows, filteredRows, filter, status, block, onRun
   );
   if (run?.kind === "running") return <FirstRun universe={status?.fullHistory.total ?? null} />;
   const { title, body } = NOT_RUN[block ?? "ready"];
-  return <StatePanel title={title}>{body}</StatePanel>;
+  return <StatePanel title={title}>{block === null && !desktop ? "행을 누르면 차트에서 엽니다" : body}</StatePanel>;
 }
 
 function FirstRun({ universe }: { universe: number | null }) {
@@ -592,7 +593,7 @@ function ResultInfo({ result }: { result: ScreenerResult }) {
   };
   return (
     <>
-      <button ref={button} type="button" data-chart-control className="icon-btn h-[var(--ctl-xs)] w-[var(--ctl-xs)] flex-none" aria-label={RESULT_INFO} title={RESULT_INFO} aria-expanded={open} aria-describedby={id} onClick={toggle}>
+      <button ref={button} type="button" data-chart-control className="icon-btn h-[var(--ctl-xs)] w-[var(--ctl-xs)] flex-none phone:h-11 phone:w-11" aria-label={RESULT_INFO} title={RESULT_INFO} aria-expanded={open} aria-describedby={id} onClick={toggle}>
         <InfoIcon size={14} />
       </button>
       <div ref={pop} id={id} popover="auto" role="tooltip" aria-label="결과 자료" className="ui-popover ui-tooltip" onToggle={(event) => setOpen((event.nativeEvent as ToggleEvent).newState === "open")}>
@@ -627,7 +628,7 @@ function ResultList({ screen, result, rows, filteredRows, filter, running, rerun
         <ResultInfo result={result} />
       </div>
       {rows.length > 0 && (
-        <div className="flex h-8 flex-none items-center gap-1 border-t border-line-subtle bg-bg px-2.5">
+        <div className="flex h-8 flex-none items-center gap-1 border-t border-line-subtle bg-bg px-2.5 phone:h-auto phone:py-1.5">
           <label className="relative flex min-w-0 flex-1 items-center">
             <span className="pointer-events-none absolute left-1.5 text-text-3"><SearchIcon size={12} /></span>
             <input
@@ -636,13 +637,13 @@ function ResultList({ screen, result, rows, filteredRows, filter, running, rerun
               placeholder="종목명·코드"
               value={filter.query}
               onChange={(e) => filter.onQuery(e.target.value)}
-              className="h-[var(--ctl-xs)] w-full min-w-0 rounded-s border border-line-strong bg-bg pl-6 pr-5 text-xs text-text outline-none placeholder:text-text-3 focus:border-accent"
+              className="h-[var(--ctl-xs)] w-full min-w-0 rounded-s border border-line-strong bg-bg pl-6 pr-5 text-xs text-text outline-none placeholder:text-text-3 focus:border-accent phone:h-11 phone:pr-11 phone:text-l"
             />
             {filter.query && (
               <button
                 type="button"
                 aria-label="검색 지우기"
-                className="absolute right-1 grid size-4 place-items-center rounded-s text-text-3 hover:text-text"
+                className="absolute right-1 grid size-4 place-items-center rounded-s text-text-3 hover:text-text phone:right-0 phone:size-11"
                 onClick={() => filter.onQuery("")}
               >
                 <CloseIcon size={11} />
@@ -653,7 +654,7 @@ function ResultList({ screen, result, rows, filteredRows, filter, running, rerun
             type="button"
             aria-pressed={filter.onlyRising}
             onClick={filter.onToggleRising}
-            className={`h-[var(--ctl-xs)] flex-none rounded-s px-2 text-xs font-[500] ${
+            className={`h-[var(--ctl-xs)] flex-none rounded-s px-2 text-xs font-[500] phone:h-11 phone:min-w-11 phone:px-3 phone:text-s ${
               filter.onlyRising
                 ? "bg-up-soft text-up shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--up)_35%,transparent)]"
                 : "border border-line bg-bg text-text-2 hover:bg-hover hover:text-text"
@@ -666,7 +667,7 @@ function ResultList({ screen, result, rows, filteredRows, filter, running, rerun
               type="button"
               aria-pressed={filter.onlyBothBuy}
               onClick={filter.onToggleBothBuy}
-              className={`h-[var(--ctl-xs)] flex-none rounded-s px-2 text-xs font-[500] ${
+              className={`h-[var(--ctl-xs)] flex-none rounded-s px-2 text-xs font-[500] phone:h-11 phone:min-w-11 phone:px-3 phone:text-s ${
                 filter.onlyBothBuy
                   ? "bg-accent-soft text-accent shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_35%,transparent)]"
                   : "border border-line bg-bg text-text-2 hover:bg-hover hover:text-text"
@@ -681,7 +682,7 @@ function ResultList({ screen, result, rows, filteredRows, filter, running, rerun
         <p className="mx-3 mb-2 flex flex-none items-center gap-2 rounded-s bg-accent-soft px-2 py-1.5 text-xs text-accent">
           {rerun.kind === "new_day" ? `${dayLabel(rerun.day, result.asOf)} 자료가 들어왔습니다` : "저장소 자료가 바뀌었습니다"}
           <span className="flex-1" />
-          <button type="button" className="font-[600] underline underline-offset-2" disabled={running} onClick={onRun}>
+          <button type="button" className="font-[600] underline underline-offset-2 phone:min-h-11" disabled={running} onClick={onRun}>
             새 자료로 다시 실행
           </button>
         </p>
@@ -689,7 +690,7 @@ function ResultList({ screen, result, rows, filteredRows, filter, running, rerun
       {rows.length === 0 ? (
         <StatePanel
           title="결과 없음"
-          action={<button type="button" className="btn btn-sm" onClick={onEdit}><PenIcon size={14} />조건식 고치기</button>}
+          action={<button type="button" className="btn btn-sm phone:h-11" onClick={onEdit}><PenIcon size={14} />조건식 고치기</button>}
         >
           {result.missingSummary > 0
             ? `확인한 자료에서는 조건을 모두 만족하는 종목이 없습니다. 자료 누락 ${count(result.missingSummary)}종목은 판정할 수 없습니다.`
@@ -699,7 +700,7 @@ function ResultList({ screen, result, rows, filteredRows, filter, running, rerun
       ) : filteredRows.length === 0 ? (
         <StatePanel
           title="필터 조건에 맞는 종목이 없습니다"
-          action={<button type="button" className="btn btn-sm" onClick={filter.onReset}>필터 초기화</button>}
+          action={<button type="button" className="btn btn-sm phone:h-11" onClick={filter.onReset}>필터 초기화</button>}
         >
           검색어나 필터를 풀면 결과를 다시 볼 수 있습니다.
         </StatePanel>
@@ -765,7 +766,7 @@ function UpdateBand({ status }: { status: ScreenerStatus }) {
           </span>
           <span className="flex-none text-s tabular-nums text-text-2">{progressLabel(update)}</span>
           <span className="flex-1" />
-          <button type="button" className="btn btn-sm flex-none" onClick={() => void cancel().catch(showCommandError)}>
+          <button type="button" className="btn btn-sm flex-none phone:h-11 phone:min-w-11" onClick={() => void cancel().catch(showCommandError)}>
             취소
           </button>
         </div>
@@ -796,7 +797,7 @@ function UpdateBand({ status }: { status: ScreenerStatus }) {
           {retry.kind !== "operator" && (
             <button
               type="button"
-              className="btn-primary btn-sm flex-none"
+              className="btn-primary btn-sm flex-none phone:h-11 phone:min-w-11"
               disabled={retry.kind === "waiting" || offline || needsKiwoom}
               title={refreshTitle}
               onClick={() => run(update.full)}
@@ -824,7 +825,7 @@ function UpdateBand({ status }: { status: ScreenerStatus }) {
           <span className="conn-dot" data-tone="amber" />
           <span className="text-s font-[600]">아직 받은 KRX 일봉이 없습니다</span>
           <span className="flex-1" />
-          <button type="button" className="btn-primary btn-sm flex-none" disabled={offline || needsKiwoom} title={refreshTitle} aria-label={offline ? "처음 받기 (연결 뒤에 쓸 수 있습니다)" : undefined} onClick={() => run(false)}>
+          <button type="button" className="btn-primary btn-sm flex-none phone:h-11 phone:min-w-11" disabled={offline || needsKiwoom} title={refreshTitle} aria-label={offline ? "처음 받기 (연결 뒤에 쓸 수 있습니다)" : undefined} onClick={() => run(false)}>
             {waitLabel("처음 받기")}
           </button>
         </div>
@@ -842,7 +843,7 @@ function UpdateBand({ status }: { status: ScreenerStatus }) {
           <span className="conn-dot" data-tone="amber" />
           <span className="text-s font-[600]">자료가 모자랍니다</span>
           <span className="flex-1" />
-          <button type="button" className="btn-primary btn-sm flex-none" disabled={offline || needsKiwoom} title={refreshTitle} aria-label={offline ? "업데이트 (연결 뒤에 쓸 수 있습니다)" : undefined} onClick={() => run(false)}>
+          <button type="button" className="btn-primary btn-sm flex-none phone:h-11 phone:min-w-11" disabled={offline || needsKiwoom} title={refreshTitle} aria-label={offline ? "업데이트 (연결 뒤에 쓸 수 있습니다)" : undefined} onClick={() => run(false)}>
             {waitLabel("업데이트")}
           </button>
         </div>
@@ -887,7 +888,7 @@ function StoreLine({ status, lastDay }: { status: ScreenerStatus; lastDay: KstDa
       </span>
       <button
         type="button"
-        className={`btn btn-sm flex-none ${today ? "border-accent text-accent" : ""}`}
+        className={`btn btn-sm flex-none phone:h-11 phone:min-w-11 ${today ? "border-accent text-accent" : ""}`}
         disabled={offline || needsKiwoom}
         title={needsKiwoom ? SCREENER_REFRESH_TOOLTIP : undefined}
         aria-label={offline ? "업데이트 (연결 뒤에 쓸 수 있습니다)" : undefined}

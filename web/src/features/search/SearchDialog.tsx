@@ -62,8 +62,8 @@ const commandRowsOf = (commands: readonly SearchCommand[], query: string, comman
 
 const directionOf = (rate: number): ChangeDirection => rate > 0 ? "up" : rate < 0 ? "down" : "flat";
 
-const ROW_GRID = "grid min-h-[36px] cursor-pointer items-center gap-2 rounded-m px-3 text-s";
-const SYMBOL_COLUMNS = "grid-cols-[20px_minmax(0,1fr)_56px_96px_72px] max-md:grid-cols-[20px_minmax(0,1fr)_96px_72px]";
+const ROW_GRID = "grid min-h-[36px] cursor-pointer items-center gap-2 rounded-m px-3 text-s phone:text-m";
+const SYMBOL_COLUMNS = "grid-cols-[20px_minmax(0,1fr)_56px_96px_72px] max-md:grid-cols-[20px_minmax(0,1fr)_96px_72px] phone:grid-cols-[44px_minmax(0,1fr)_88px_72px]";
 const COMMAND_COLUMNS = "grid-cols-[20px_minmax(0,1fr)_auto]";
 
 export function SearchDialog() {
@@ -249,7 +249,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
               </button>
             ))}
           </div>
-          <span className="ml-auto text-text-3"><Kbd>Tab</Kbd> 전환</span>
+          <span className="ml-auto text-text-3 phone:hidden [@media(hover:none)]:hidden"><Kbd>Tab</Kbd> 전환</span>
         </div>
       )}
       {purpose === "open" && mode.kind === "symbols" && activeWinLocked && activeWin && (
@@ -275,9 +275,9 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
             placeholder="종목 이름, 코드, 초성 · >로 명령" aria-label="종목 검색" role="combobox"
             aria-expanded={!offline && rows.length > 0} aria-controls={offline ? undefined : `${ids}-list`} aria-autocomplete="list"
             aria-activedescendant={activeIndex >= 0 ? optionId(activeIndex) : undefined}
-            autoComplete="off" spellCheck={false} className="min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-text-3" />
+            autoComplete="off" spellCheck={false} className="min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-text-3 phone:min-h-11" />
         </label>
-        <button type="button" aria-label="검색 닫기" title="검색 닫기 (Esc)" className="icon-btn order-last phone:order-none" onClick={close}><CloseIcon /></button>
+        <button type="button" aria-label="검색 닫기" title="검색 닫기 (Esc)" className="icon-btn order-last phone:order-none phone:h-11 phone:w-11" onClick={close}><CloseIcon /></button>
         {mode.kind === "symbols" && <div role="group" aria-label="시장 필터" className="ui-seg max-md:w-full" data-size="sm">
           {MARKET_FILTERS.map(({ value, label }) => <button key={value} type="button" aria-pressed={market === value} onClick={() => setMarket(value)} className="ui-seg-item text-xs max-md:flex-1">{label}</button>)}
         </div>}
@@ -306,7 +306,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
               </> : <>
                 <span className="text-text-3">{row.command.icon ? <row.command.icon size={16} /> : <ChevronIcon size={16} />}</span>
                 <span className="min-w-0 truncate"><Marked text={row.command.label} query={query} /></span>
-                {row.command.shortcut && <span className="flex items-center gap-0.5 text-text-3">{keyParts(row.command.shortcut).map((part, index) => <Kbd key={index}>{part}</Kbd>)}</span>}
+                {row.command.shortcut && <span className="flex items-center gap-0.5 text-text-3 phone:hidden [@media(hover:none)]:hidden">{keyParts(row.command.shortcut).map((part, index) => <Kbd key={index}>{part}</Kbd>)}</span>}
               </>}
             </li>
           </Fragment>)}
@@ -357,7 +357,7 @@ function WatchStar({ included, disabled, addName, removeName, onToggle }: { incl
   return <><span className="sr-only">{included ? "관심종목" : ""}</span><span aria-hidden="true" title={disabled ? undefined : `${included ? `${removeName}에서 빼기` : `${addName}에 넣기`} · Ctrl+↵`}
     onPointerMove={(e) => e.stopPropagation()} onMouseDown={(e) => e.preventDefault()}
     onClick={(e) => { e.stopPropagation(); if (!disabled) onToggle(); }}
-    className={`group/star flex h-5 w-5 flex-none items-center justify-center rounded-s ${disabled ? "" : "hover:bg-hover"} ${included ? "text-warning" : "text-text-3 opacity-0 group-hover/row:opacity-100 group-aria-selected/row:opacity-100"} ${disabled ? "" : "hover:text-warning"}`}>
+    className={`group/star flex h-5 w-5 flex-none items-center justify-center rounded-s phone:h-11 phone:w-11 [@media(hover:none)]:h-11 [@media(hover:none)]:w-11 ${disabled ? "" : "hover:bg-hover"} ${included ? "text-warning" : "text-text-3 opacity-0 group-hover/row:opacity-100 group-aria-selected/row:opacity-100 phone:opacity-100 [@media(hover:none)]:opacity-100"} ${disabled ? "" : "hover:text-warning"}`}>
     <Icon size={14} path={ICON_PATHS.star} fill={included ? "currentColor" : "none"} />
   </span></>;
 }

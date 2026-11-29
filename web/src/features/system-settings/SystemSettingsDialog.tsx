@@ -74,7 +74,7 @@ function SystemSettingsBody({ menu }: { menu: SystemMenuId | null }) {
           <nav aria-label="시스템 설정 메뉴" className="flex w-[208px] flex-none flex-col gap-1 overflow-y-auto border-r border-line p-3 phone:w-full phone:flex-1 phone:border-r-0 phone:p-0">
             <div className="flex items-center justify-between px-2 pb-2 pt-1 phone:h-12 phone:px-4 phone:pb-0">
               <span aria-hidden="true" className="text-m font-semibold">시스템 설정</span>
-              <button type="button" className="icon-btn hidden phone:grid" aria-label="닫기" onClick={close}><CloseIcon /></button>
+              <button type="button" className="icon-btn hidden phone:grid phone:!h-11 phone:!w-11" aria-label="닫기" onClick={close}><CloseIcon /></button>
             </div>
             <div role="tablist" aria-orientation="vertical" aria-label="시스템 설정 메뉴" onKeyDown={onKeyDown} className="flex flex-col">
               {groupedMenus(menus).map(({ group, menus: groupMenus }) => (

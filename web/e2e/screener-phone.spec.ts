@@ -237,14 +237,14 @@ test("휴대폰에서 삭제가 서버 오류로 실패하면 대화상자와 �
   expect((await stored(scenario)).screens.map((screen) => screen.id)).toEqual(["b"]);
 });
 
-test("휴대폰 대화상자의 조건은 문장 한 줄로 120px 안에 들고 토큰은 32px이다", async ({ scenario, page }) => {
+test("휴대폰 대화상자의 조건은 문장 한 줄로 120px 안에 들고 토큰은 44px이다", async ({ scenario, page }) => {
   const screen: Screen = { id: "h", name: "문장 조건", markets: [], exclude: [], conditions: [{ kind: "new_high", period: "D", recentBars: 20, field: "high", n: 60 }] };
   await startPhone(scenario, page, [screen]);
   const dialog = await editChosen(page);
   const line = dialog.getByRole("list", { name: "조건", exact: true }).getByRole("listitem");
   await expect(line).toHaveCount(1);
   expect((await line.boundingBox())!.height).toBeLessThanOrEqual(120);
-  expect((await dialog.getByRole("button", { name: "조건 1 신고가 기간", exact: true }).boundingBox())!.height).toBe(32);
+  expect((await dialog.getByRole("button", { name: "조건 1 신고가 기간", exact: true }).boundingBox())!.height).toBe(44);
   await expect(dialog.getByText("최근 기간은 마지막 봉을 포함한 실제 봉 개수입니다", { exact: false })).toHaveCount(1);
   const name = (await dialog.getByText("이름", { exact: true }).boundingBox())!;
   const field = (await nameField(dialog).boundingBox())!;
