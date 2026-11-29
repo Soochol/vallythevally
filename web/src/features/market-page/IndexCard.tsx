@@ -352,10 +352,13 @@ export function IndexCard({
                     {diagnosis.axes.map((axis) => (
                       <li
                         key={axis.id}
+                        tabIndex={0}
                         data-axis={axis.id}
                         data-active={activeAxis === axis.id ? "true" : "false"}
                         onMouseEnter={() => setActiveAxis(axis.id)}
                         onMouseLeave={() => setActiveAxis(null)}
+                        onFocus={() => setActiveAxis(axis.id)}
+                        onBlur={() => setActiveAxis(null)}
                       >
                         <span className="mk-radar-axis-name">{axis.label}</span>
                         <span className="mk-radar-bar" aria-hidden="true">

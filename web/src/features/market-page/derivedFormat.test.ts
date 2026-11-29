@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverviewIndexCard";
 import { attributionBarPercent, bucketTone, formatPercent, formatViTime, maSparklinePath, maSparklinePoints, scopeLabel, thrustToneOf, viKindLabel } from "./derivedFormat";
-import { activeMarketOf, resolveFreshness, scopeOf } from "./MarketPage";
+import { resolveFreshness } from "./MarketPage";
+import { activeMarketOf, scopeOf } from "./marketUrlState";
 
 describe("derivedFormat", () => {
   it("범위 이름과 URL 해석을 처리한다", () => {

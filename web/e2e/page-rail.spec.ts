@@ -194,6 +194,7 @@ test.describe("종목 보내기", () => {
     serveMarketRankings(scenario);
     await page.goto("/market");
     await expect(page.getByRole("button", { name: "보낼 연동 색: B" })).toBeVisible();
+    await page.getByRole("region", { name: "종목", exact: true }).scrollIntoViewIfNeeded();
     await page.getByRole("button", { name: "삼성물산", exact: true }).click();
     await expect(page).toHaveURL(/\/$/);
     await expect(cell(page, 2)).toHaveAttribute("aria-label", /^칸 2: 삼성물산/);
@@ -211,6 +212,7 @@ test.describe("종목 보내기", () => {
     await page.getByRole("menuitemradio", { name: /^C · 창 0개/ }).click();
     await expect(page.getByRole("button", { name: "보낼 연동 색: C" })).toBeVisible();
     await expect.poll(() => scenario.documents.uiState().pageLink).toBe("c");
+    await page.getByRole("region", { name: "종목", exact: true }).scrollIntoViewIfNeeded();
     await page.getByRole("button", { name: "삼성물산", exact: true }).click();
     await expect(page).toHaveURL(/\/$/);
     await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성물산/);
