@@ -299,3 +299,22 @@ export function findWindowRowFontSizeViolations(files: readonly SourceFile[]): R
   }
   return violations;
 }
+
+export const FORBIDDEN_SEGMENT_CLASSES: readonly string[] = ["wh-seg", "rk-kind", "od-tab"];
+const FORBIDDEN_SEGMENT_PATTERN = new RegExp(`(?:^|[^\\w-])\\.(${FORBIDDEN_SEGMENT_CLASSES.join("|")})(?![\\w-])`, "g");
+
+export function findCustomSegmentViolations(files: readonly SourceFile[]): RuleViolation[] {
+  const violations: RuleViolation[] = [];
+  for (const file of files) {
+    if (!isStyleSheet(file.path)) continue;
+    const css = file.text.replace(BLOCK_COMMENT, "");
+    const reported = new Set<string>();
+    for (const match of css.matchAll(FORBIDDEN_SEGMENT_PATTERN)) {
+      const name = match[1]!;
+      if (reported.has(name)) continue;
+      reported.add(name);
+      violations.push({ path: file.path, rule: "자체 세그먼트 클래스 금지", detail: `.${name}` });
+    }
+  }
+  return violations;
+}

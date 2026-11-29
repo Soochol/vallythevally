@@ -47,6 +47,19 @@ test("Segmented는 라디오 묶음이면 고른 조각만 탭 순서에 두고 
   expect(pressed).toContain('role="group"');
   expect(pressed).toContain('aria-pressed="true"');
   expect(pressed).not.toContain('role="radio"');
+  const toned = html(h(Segmented<string>, {
+    label: "방향",
+    options: [
+      { value: "all", label: "전체" },
+      { value: "buy", label: "매수", tone: "up" },
+      { value: "sell", label: "매도", tone: "down" },
+    ],
+    value: "buy",
+    onChange: noop,
+  }));
+  expect(toned).toContain('data-tone="up"');
+  expect(toned).toContain('data-tone="down"');
+  expect(toned.match(/data-tone=/g)).toHaveLength(2);
 });
 
 test("Tabs는 고른 탭만 탭 순서에 두고 탭과 패널 id를 잇는다", () => {
