@@ -192,7 +192,7 @@ function emptyAlternatives(): LayoutAlternatives {
 type LegendViewport = { readonly pricePane: PaneBounds | null; readonly axisWidth: number };
 export type LegendBox = { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number };
 type LegendHost = {
-  readonly projectRows: () => readonly LegendProjection[];
+  readonly projectRows: (tier: LegendTier) => readonly LegendProjection[];
   readonly readViewport: () => LegendViewport;
   readonly applyTier: (tier: LegendTier) => void;
 };
@@ -277,6 +277,7 @@ export class Legend {
   private presentation: PresentationState = { kind: "invalidated" };
   private presentationFrame: number | null = null;
   private tier: LegendTier = "compact";
+  private measuringTier: LegendTier | null = null;
   private avoidBox: LegendBox | null = null;
   private pointed = false;
   private disposed = false;
@@ -689,7 +690,8 @@ export class Legend {
       head.append(price.row);
       body.append(line);
     }
-    for (const projected of this.presentationHost.projectRows()) {
+    const projectionTier = this.measuringTier ?? this.tier;
+    for (const projected of this.presentationHost.projectRows(projectionTier)) {
       body.append(projected.root);
       fields.push(...projected.fields);
     }
@@ -699,12 +701,16 @@ export class Legend {
     return { root, fields };
   }
 
-  private applyTier(tier: LegendTier, desktop: boolean): void {
-    this.tier = tier;
+  private applyHostTier(tier: LegendTier, desktop: boolean): void {
     if (this.host.dataset.legendTier !== tier) this.host.dataset.legendTier = tier;
     if (desktop) {
       if (this.host.dataset.legendDensity !== "compact") this.host.dataset.legendDensity = "compact";
     } else delete this.host.dataset.legendDensity;
+  }
+
+  private applyTier(tier: LegendTier, desktop: boolean): void {
+    this.tier = tier;
+    this.applyHostTier(tier, desktop);
     this.presentationHost.applyTier(tier);
     this.mountPriceRow();
   }
@@ -723,24 +729,29 @@ export class Legend {
     }
     const paneBottom = chartBox.y + viewport.pricePane.top + viewport.pricePane.height;
     const plotRight = chartBox.x + chartBox.width - viewport.axisWidth;
-    const measureProjection = () => {
+    const measureProjection = (tier: LegendTier) => {
+      this.applyHostTier(tier, inputs.desktop);
+      this.measuringTier = tier;
       const projection = this.projection();
       this.parent.append(projection.root);
       reserveLegendFields(projection.fields);
       return { root: projection.root, content: this.contentBounds(projection.root), origin: projection.root.getBoundingClientRect() };
     };
-    this.applyTier(legendTier({ chartWidth: chartBox.width, paneHeight: viewport.pricePane.height, phone: !inputs.desktop }), inputs.desktop);
-    let measured = measureProjection();
+    let resolvedTier = legendTier({ chartWidth: chartBox.width, paneHeight: viewport.pricePane.height, phone: !inputs.desktop });
+    let measured: ReturnType<typeof measureProjection> | null = null;
     try {
-      const nextFromCompact = this.tier === "compact" && (measured.content.right > plotRight + 0.5 || measured.content.bottom > paneBottom + 0.5) ? denserTier(this.tier) : null;
+      measured = measureProjection(resolvedTier);
+      const nextFromCompact = resolvedTier === "compact" && (measured.content.right > plotRight + 0.5 || measured.content.bottom > paneBottom + 0.5) ? denserTier(resolvedTier) : null;
       if (nextFromCompact) {
         measured.root.remove();
-        this.applyTier(nextFromCompact, inputs.desktop);
-        measured = measureProjection();
+        resolvedTier = nextFromCompact;
+        measured = measureProjection(resolvedTier);
       }
+      this.applyTier(resolvedTier, inputs.desktop);
       this.avoidBox = { left: measured.origin.left - chartBox.x, top: measured.origin.top - chartBox.y, right: measured.content.right - chartBox.x, bottom: measured.content.bottom - chartBox.y };
     } finally {
-      measured.root.remove();
+      this.measuringTier = null;
+      measured?.root.remove();
     }
     this.presentation = { kind: "settled", inputs };
   }

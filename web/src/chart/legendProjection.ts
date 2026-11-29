@@ -20,9 +20,16 @@ export function denserTier(tier: LegendTier): LegendTier | null {
   return tier === "compact" ? "minimal" : null;
 }
 
-export function indicatorRowsFolded(tier: LegendTier, rowCount: number, pinnedOpen: boolean): boolean {
-  if (tier === "minimal") return rowCount > 0;
-  return rowCount > FOLD_ABOVE_ROWS && !pinnedOpen;
+export function indicatorRowsFoldable(tier: LegendTier, rowCount: number, allHidden = false): boolean {
+  if (rowCount <= 0) return false;
+  if (tier === "minimal" || allHidden) return true;
+  return rowCount > FOLD_ABOVE_ROWS;
+}
+
+export function indicatorRowsFolded(tier: LegendTier, rowCount: number, pinnedOpen: boolean, allHidden = false): boolean {
+  if (!indicatorRowsFoldable(tier, rowCount, allHidden)) return false;
+  if (tier === "minimal") return true;
+  return !pinnedOpen;
 }
 
 export interface LegendField {

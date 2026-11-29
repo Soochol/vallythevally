@@ -284,3 +284,109 @@ test("서로 다른 cellId의 지표 범례는 각자 독립적으로 접히고 
   legendA.dispose();
   legendB.dispose();
 });
+
+test("가격 오버레이 지표 1~3개를 모두 숨겨도 지표 접기 버튼이 유지되고 접기·펼치기가 동작한다", () => {
+  const legend = newLegend();
+  const threeVisible = MOVING_AVERAGES.slice(0, 3);
+  const threeHidden = threeVisible.map((row) => ({ ...row, state: "hidden" as const }));
+  const box = legend.priceBox as unknown as FakeElement;
+  const fold = box.children[0]!;
+
+  legend.render(threeVisible, []);
+  expect(fold.hidden).toBe(true);
+  expect(fold.hasAttribute("data-all-hidden")).toBe(false);
+
+  legend.render(threeHidden, []);
+  expect(fold.hidden).toBe(false);
+  expect(fold.hasAttribute("data-all-hidden")).toBe(true);
+  expect(foldLabel(legend)).toBe("지표 3");
+  expect(fold.getAttribute("aria-expanded")).toBe("true");
+  expect(box.hasAttribute("data-folded")).toBe(false);
+
+  fold.dispatch("click");
+  expect(fold.hidden).toBe(false);
+  expect(box.hasAttribute("data-folded")).toBe(true);
+  expect(fold.getAttribute("aria-expanded")).toBe("false");
+  expect(fold.lastElementChild?.textContent).toBe("▾");
+
+  fold.dispatch("click");
+  expect(box.hasAttribute("data-folded")).toBe(false);
+  expect(fold.getAttribute("aria-expanded")).toBe("true");
+  expect(fold.lastElementChild?.textContent).toBe("▴");
+
+  legend.render([threeVisible[0]!, ...threeHidden.slice(1)], []);
+  expect(fold.hidden).toBe(true);
+  expect(fold.hasAttribute("data-all-hidden")).toBe(false);
+
+  legend.render([], []);
+  expect(fold.hidden).toBe(true);
+  legend.dispose();
+});
+
+test("가격 오버레이 지표 4개 이상을 모두 숨겨도 지표 N 버튼과 접기 상태가 유지된다", () => {
+  const legend = newLegend();
+  const fourHidden = MOVING_AVERAGES.slice(0, 4).map((row) => ({ ...row, state: "hidden" as const }));
+  const box = legend.priceBox as unknown as FakeElement;
+  const fold = box.children[0]!;
+
+  legend.render(fourHidden, []);
+  expect(fold.hidden).toBe(false);
+  expect(fold.hasAttribute("data-all-hidden")).toBe(true);
+  expect(foldLabel(legend)).toBe("지표 4");
+  expect(fold.getAttribute("aria-expanded")).toBe("true");
+
+  fold.dispatch("click");
+  expect(fold.hidden).toBe(false);
+  expect(box.hasAttribute("data-folded")).toBe(true);
+  expect(fold.getAttribute("aria-expanded")).toBe("false");
+  legend.dispose();
+});
+
+test("projection은 후보 단계만 계산하고 현재 단계와 열린 드롭다운 상태를 훼손하지 않는다", () => {
+  const legend = newLegend();
+  legend.render(MOVING_AVERAGES.slice(0, 3), []);
+  legend.setTier("minimal");
+  const box = legend.priceBox as unknown as FakeElement;
+  const fold = box.children[0]!;
+
+  fold.dispatch("click");
+  expect(box.hasAttribute("data-open")).toBe(true);
+
+  const compactProjection = legend.projection("compact");
+  const compactRoot = compactProjection.root as unknown as FakeElement;
+  expect(compactRoot.hasAttribute("data-folded")).toBe(false);
+  expect(compactRoot.children).toHaveLength(1);
+
+  const minimalProjection = legend.projection("minimal");
+  const minimalRoot = minimalProjection.root as unknown as FakeElement;
+  expect(minimalRoot.hasAttribute("data-folded")).toBe(true);
+  expect(minimalRoot.children).toHaveLength(2);
+  expect(minimalRoot.firstElementChild?.firstElementChild?.textContent).toBe("지표 3");
+
+  legend.setTier("minimal");
+  expect(box.hasAttribute("data-open")).toBe(true);
+  legend.dispose();
+});
+
+test("접힌 압축 단계에서 펼침을 눌렀다가 넘침으로 최소 단계가 되면 플로팅 목록을 바로 열어 둔다", () => {
+  const legend = newLegend();
+  legend.render(MOVING_AVERAGES.slice(0, 4), []);
+  const box = legend.priceBox as unknown as FakeElement;
+  const fold = box.children[0]!;
+
+  fold.dispatch("click");
+  expect(box.hasAttribute("data-folded")).toBe(true);
+
+  fold.dispatch("click");
+  expect(box.hasAttribute("data-folded")).toBe(false);
+  legend.setTier("minimal");
+  expect(box.hasAttribute("data-folded")).toBe(true);
+  expect(box.hasAttribute("data-open")).toBe(true);
+  expect(fold.getAttribute("aria-expanded")).toBe("true");
+
+  legend.setTier("compact");
+  expect(box.hasAttribute("data-open")).toBe(false);
+  legend.setTier("minimal");
+  expect(box.hasAttribute("data-open")).toBe(false);
+  legend.dispose();
+});

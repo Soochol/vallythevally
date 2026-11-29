@@ -270,3 +270,55 @@ test("setTopRowMaxRight는 showLegend 여부에 따라 윗줄에만 maxWidth를 
   expect(ohlcLine.style.maxWidth).toBe("");
   legend.dispose();
 });
+
+test("refreshPresentation은 압축 단계가 넘쳐 최소 단계로 내려갈 때 applyTier를 최종 단계 한 번만 부른다", () => {
+  const rafQueue: (() => void)[] = [];
+  class RectFakeEl extends FakeEl {
+    inert = false;
+    constructor(tag: string, private width = 0) { super(tag); }
+    cloneNode() { return new RectFakeEl(this.tagName, this.width); }
+    querySelector() { return null; }
+    querySelectorAll(): RectFakeEl[] {
+      const out: RectFakeEl[] = [];
+      for (const child of this.children) {
+        const rectChild = child as RectFakeEl;
+        out.push(rectChild, ...rectChild.querySelectorAll());
+      }
+      return out;
+    }
+    getBoundingClientRect() { return { x: 0, y: 0, left: 0, top: 0, right: this.width, bottom: 20, width: this.width, height: 20 }; }
+    getClientRects() { return this.width > 0 ? [this.getBoundingClientRect()] : []; }
+  }
+  vi.stubGlobal("document", {
+    createElement: (tag: string) => new RectFakeEl(tag),
+    createTextNode: (text: string) => new FakeText(text),
+    createRange: () => ({ selectNodeContents: () => {}, getClientRects: () => [] }),
+    fonts: { addEventListener: () => {}, removeEventListener: () => {}, ready: new Promise(() => {}) },
+  });
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  vi.stubGlobal("MutationObserver", class { observe() {} disconnect() {} });
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
+  vi.stubGlobal("requestAnimationFrame", (cb: () => void) => { rafQueue.push(cb); return rafQueue.length; });
+  vi.stubGlobal("cancelAnimationFrame", () => {});
+  vi.stubGlobal("getComputedStyle", () => ({ font: "", letterSpacing: "", fontFeatureSettings: "", fontVariantNumeric: "", paddingLeft: "0px", paddingRight: "0px", borderLeftWidth: "0px", borderRightWidth: "0px" }));
+
+  const parent = new RectFakeEl("div", 360);
+  const applied: string[] = [];
+  const projectedTiers: string[] = [];
+  const legend = new Legend(parent as unknown as HTMLElement, {
+    projectRows: (tier) => {
+      projectedTiers.push(tier);
+      const root = new RectFakeEl("div", tier === "compact" ? 340 : 120);
+      return [{ root: root as unknown as HTMLElement, fields: [] }];
+    },
+    readViewport: () => ({ pricePane: { top: 0, height: 300 }, axisWidth: 72 }),
+    applyTier: (tier) => { applied.push(tier); },
+  });
+
+  legend.fit("content");
+  while (rafQueue.length > 0) rafQueue.shift()!();
+
+  expect(projectedTiers).toEqual(["compact", "minimal"]);
+  expect(applied).toEqual(["minimal"]);
+  legend.dispose();
+});
