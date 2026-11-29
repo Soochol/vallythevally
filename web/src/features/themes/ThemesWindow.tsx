@@ -8,6 +8,7 @@ import { ChevronIcon } from "../icons";
 import { FeedConnectGate } from "../market-window/MarketWindowGate";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { dropPendingOpen, openResult } from "../screener/resultActions";
+import { Badge } from "../ui/Badge";
 import { Segmented } from "../ui/Segmented";
 import { symbolDragProps } from "../../stores/symbolDrag";
 import { resolveThemeMemberRole } from "./themeRole";
@@ -52,7 +53,7 @@ function ThemeMembersPanel({ code, leaders, windowId }: { code: string; leaders:
             {...symbolDragProps({ code: member.symbol, name: member.name, sourceWindow: windowId })}
             onClick={() => void openResult(queryClient, member.symbol, windowId)}
           >
-            <span className="thm-role" data-leader={role.isLeader ? "true" : undefined}>{role.label}</span>
+            <Badge tone={role.isLeader ? "accent" : "neutral"} className="thm-role">{role.label}</Badge>
             <span className="thm-name">{member.name}</span>
             <span className="thm-num">{member.price.toLocaleString("ko-KR")}</span>
             <span className={`thm-num ${member.changeRate > 0 ? "thm-up" : member.changeRate < 0 ? "thm-down" : ""}`}>
