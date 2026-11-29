@@ -1,3 +1,4 @@
+import { BrandWordmark } from "../brand";
 import { BrandIcon } from "../icons";
 import "./shellStates.css";
 
@@ -21,7 +22,7 @@ export function ShellSkeleton({ restoring }: { restoring: boolean }) {
   return (
     <div data-shell-skeleton aria-busy="true" aria-label={RESTORING_LABEL} className="app-shell relative flex h-dvh min-h-0 min-w-0 flex-col overflow-hidden bg-bg phone:pb-[var(--safe-bottom)] phone:pl-[var(--safe-left)] phone:pr-[var(--safe-right)] phone:pt-[var(--safe-top)]">
       <header data-skeleton-part="topbar" className="desktop-topbar ui-island relative z-20 mx-[var(--island-gap)] mt-[var(--island-gap)] h-[var(--island-h)] flex-none rounded-l phone:hidden">
-        <span className="app-brand"><BrandIcon /><span>vally</span></span>
+        <span className="app-brand"><BrandIcon /><BrandWordmark /></span>
       </header>
       <div className="flex min-h-0 min-w-0 flex-1">
         <div className="relative flex min-h-0 min-w-0 flex-1">

@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { Link } from "react-router";
+import { BrandWordmark } from "../brand";
 import { BrandIcon } from "../icons";
 import { pathOfPage } from "../page-rail/pages";
 import { LoginPopover } from "./LoginPopover";
@@ -11,9 +12,9 @@ export function LandingBar({ initialFailure, signedOut }: { initialFailure: stri
   const { leaving, error, login } = useLoginStart();
   return (
     <header className="landing-bar">
-      <span className="flex items-center gap-2 text-xl font-bold tracking-tight">
+      <span className="flex items-center gap-2 text-xl">
         <span className="text-accent"><BrandIcon size={24} /></span>
-        vally
+        <BrandWordmark />
       </span>
       {signedOut ? (
         <button ref={button} type="button" aria-expanded={open} className="landing-login" onClick={() => setOpen((value) => !value)}>

@@ -11,7 +11,7 @@ const PAGES = [["시장 종합", "/market"], ["히트맵", "/heatmap"], ["ETF", 
 const rail = (page: Page) => page.getByRole("navigation", { name: "페이지 메뉴" });
 const railLink = (page: Page, name: string) => rail(page).getByRole("link", { name, exact: true });
 const workspace = (page: Page) => page.getByRole("main", { name: "작업 영역" });
-const brand = (page: Page) => page.getByRole("link", { name: "vally", exact: true });
+const brand = (page: Page) => page.getByRole("link", { name: "tikk", exact: true });
 const landing = (page: Page) => page.getByTestId("landing");
 const barRequests = (scenario: Scenario) => scenario.requests.filter((r) => new URL(r.url()).pathname === "/api/bars").length;
 const unsubscribes = (scenario: Scenario) => scenario.live.messages.filter((m) => m.type === "unsubscribe").length;
@@ -128,7 +128,7 @@ test("다른 페이지에서 누른 키는 숨은 작업 영역에 닿지 않는
   await expect(groups).toHaveCount(1);
 });
 
-test("vally 로고를 누르면 랜딩으로 가고, 로그인 상태 랜딩에 작업 영역 열기와 바로가기 5개가 있다", async ({ page, scenario }) => {
+test("tikk 로고를 누르면 랜딩으로 가고, 로그인 상태 랜딩에 작업 영역 열기와 바로가기 5개가 있다", async ({ page, scenario }) => {
   scenario.live.account = SIGNED_IN;
   await page.goto("/");
   await expect(cell(page)).toBeVisible();
