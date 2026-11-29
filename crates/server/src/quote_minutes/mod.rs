@@ -19,6 +19,7 @@ use crate::shared_data::{MinuteVenue, QuoteDay};
 pub use cache::QuoteCache;
 
 pub const MAX_RANGE_DAYS: i64 = 31;
+pub const QUOTE_BAND_PPM: u32 = 5_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -47,6 +48,16 @@ pub struct QuoteTotalPoint {
     pub ask: i64,
     #[ts(type = "number")]
     pub bid: i64,
+    #[ts(type = "number")]
+    pub ask_won: i64,
+    #[ts(type = "number")]
+    pub bid_won: i64,
+    #[ts(type = "number")]
+    pub ask_band_won: i64,
+    #[ts(type = "number")]
+    pub bid_band_won: i64,
+    pub ask_span_ppm: u32,
+    pub bid_span_ppm: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

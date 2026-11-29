@@ -56,6 +56,19 @@ pub struct Ladder {
     pub bids: Vec<LevelQty>,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SideBandTotals {
+    pub won: i64,
+    pub band_won: i64,
+    pub span_ppm: u32,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LadderBandTotals {
+    pub ask: SideBandTotals,
+    pub bid: SideBandTotals,
+}
+
 impl Ladder {
     pub fn is_empty(&self) -> bool {
         self.asks.is_empty() && self.bids.is_empty()
@@ -69,8 +82,60 @@ impl Ladder {
         self.bids.iter().map(|level| level.1).sum()
     }
 
+    pub fn band_totals(&self, band_ppm: u32) -> LadderBandTotals {
+        let mid = match (self.asks.first(), self.bids.first()) {
+            (Some(ask), Some(bid)) => (ask.0 as f64 + bid.0 as f64) * 0.5,
+            (Some(ask), None) => ask.0 as f64,
+            (None, Some(bid)) => bid.0 as f64,
+            (None, None) => return LadderBandTotals::default(),
+        };
+        if mid <= 0.0 {
+            return LadderBandTotals::default();
+        }
+        LadderBandTotals {
+            ask: side_band_totals(&self.asks, mid, band_ppm),
+            bid: side_band_totals(&self.bids, mid, band_ppm),
+        }
+    }
+
     fn total(&self) -> i64 {
         self.ask_total() + self.bid_total()
+    }
+}
+
+fn side_band_totals(levels: &[LevelQty], mid: f64, band_ppm: u32) -> SideBandTotals {
+    if levels.is_empty() {
+        return SideBandTotals::default();
+    }
+    let band = f64::from(band_ppm) / 1_000_000.0;
+    let mut won: i128 = 0;
+    let mut band_won: i128 = 0;
+    let mut prev_d = 0.0_f64;
+    let mut max_d = 0.0_f64;
+    for &LevelQty(price, qty) in levels {
+        let level_won = i128::from(price) * i128::from(qty);
+        won += level_won;
+        let d = (price as f64 - mid).abs() / mid;
+        if d > max_d {
+            max_d = d;
+        }
+        if d <= band {
+            band_won += level_won;
+        } else if prev_d < band {
+            let weight = (band - prev_d) / (d - prev_d);
+            band_won += ((level_won as f64) * weight).round() as i128;
+        }
+        prev_d = d;
+    }
+    let span_ppm = if max_d >= band {
+        band_ppm
+    } else {
+        (max_d * 1_000_000.0).round().min(f64::from(band_ppm)) as u32
+    };
+    SideBandTotals {
+        won: won.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64,
+        band_won: band_won.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64,
+        span_ppm,
     }
 }
 

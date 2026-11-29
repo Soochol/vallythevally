@@ -214,3 +214,52 @@ fn quote_days_lists_every_day_with_live_or_closed_data() {
     assert_eq!(quote_days(tmp.path()).unwrap(), days);
     assert!(!read_quote_day(tmp.path(), DATE, "005930").unwrap().unwrap().closed);
 }
+
+#[test]
+fn ladder_band_totals_cover_straddling_short_mixed_tick_and_one_sided_books() {
+    let band_ppm = server::quote_minutes::QUOTE_BAND_PPM;
+
+    let straddling = ladder(&[(100_200, 10), (100_600, 100), (101_000, 50)], &[(99_800, 20), (99_400, 80)]);
+    let res = straddling.band_totals(band_ppm);
+    assert_eq!((straddling.ask_total(), straddling.bid_total()), (160, 100));
+    assert_eq!(res.ask.won, 100_200 * 10 + 100_600 * 100 + 101_000 * 50);
+    assert_eq!(res.ask.band_won, 100_200 * 10 + 100_600 * 75);
+    assert_eq!(res.ask.span_ppm, band_ppm);
+    assert_eq!(res.bid.won, 99_800 * 20 + 99_400 * 80);
+    assert_eq!(res.bid.band_won, 99_800 * 20 + 99_400 * 60);
+    assert_eq!(res.bid.span_ppm, band_ppm);
+
+    let short = ladder(&[(100_100, 10), (100_200, 20), (100_300, 30)], &[(99_900, 15), (99_800, 25)]);
+    let short_res = short.band_totals(band_ppm);
+    assert_eq!(short_res.ask.band_won, short_res.ask.won);
+    assert_eq!(short_res.ask.span_ppm, 3_000);
+    assert_eq!(short_res.bid.band_won, short_res.bid.won);
+    assert_eq!(short_res.bid.span_ppm, 2_000);
+
+    let mixed_tick = ladder(
+        &[
+            (199_600, 10), (199_700, 10), (199_800, 10), (199_900, 10), (200_000, 10),
+            (200_500, 50), (201_000, 50), (201_500, 50), (202_000, 50), (202_500, 50),
+        ],
+        &[
+            (199_400, 10), (199_300, 10), (199_200, 10), (199_100, 10), (199_000, 10),
+            (198_900, 10), (198_800, 10), (198_700, 10), (198_600, 10), (198_400, 10),
+        ],
+    );
+    let mixed_res = mixed_tick.band_totals(band_ppm);
+    assert_eq!(mixed_res.ask.span_ppm, band_ppm);
+    assert_eq!(mixed_res.bid.span_ppm, band_ppm);
+
+    let ask_only = ladder(&[(100_000, 10), (100_200, 20)], &[]);
+    let ask_only_res = ask_only.band_totals(band_ppm);
+    assert_eq!(ask_only_res.ask.won, 100_000 * 10 + 100_200 * 20);
+    assert_eq!(ask_only_res.ask.band_won, ask_only_res.ask.won);
+    assert_eq!(ask_only_res.ask.span_ppm, 2_000);
+    assert_eq!((ask_only_res.bid.won, ask_only_res.bid.band_won, ask_only_res.bid.span_ppm), (0, 0, 0));
+
+    let single_ask_only = ladder(&[(100_000, 10)], &[]);
+    let single_res = single_ask_only.band_totals(band_ppm);
+    assert_eq!(single_res.ask.won, 1_000_000);
+    assert_eq!(single_res.ask.band_won, 1_000_000);
+    assert_eq!(single_res.ask.span_ppm, 0);
+}

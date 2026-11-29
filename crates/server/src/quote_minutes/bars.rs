@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use domain::{KstDate, KstTime, Period};
 
-use super::{QuoteDepthPoint, QuoteDepthSource, QuoteTotalPoint};
+use super::{QUOTE_BAND_PPM, QuoteDepthPoint, QuoteDepthSource, QuoteTotalPoint};
 use crate::api::UnixSeconds;
 use crate::clock::kst;
 use crate::shared_data::{Ladder, MinuteVenue, QuoteDay, QuoteMinute};
@@ -28,7 +28,18 @@ pub fn total_points(date: KstDate, day: &QuoteDay, period: Period, venue: Minute
                 &prev_minute.venue(venue).close
             }
         };
-        points.push(QuoteTotalPoint { t: UnixSeconds(t), ask: close.ask_total(), bid: close.bid_total() });
+        let band = close.band_totals(QUOTE_BAND_PPM);
+        points.push(QuoteTotalPoint {
+            t: UnixSeconds(t),
+            ask: close.ask_total(),
+            bid: close.bid_total(),
+            ask_won: band.ask.won,
+            bid_won: band.bid.won,
+            ask_band_won: band.ask.band_won,
+            bid_band_won: band.bid.band_won,
+            ask_span_ppm: band.ask.span_ppm,
+            bid_span_ppm: band.bid.span_ppm,
+        });
     });
     points
 }
