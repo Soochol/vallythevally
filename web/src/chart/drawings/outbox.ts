@@ -1,7 +1,7 @@
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { isPeriod } from "../../lib/symbol";
 import { RETRY_DELAYS_MS } from "../../persist/saver";
-import { type DrawingBody, type DrawingId, type DrawingOp, type DrawingPoint, type DrawingScope, isDrawingTool, TOOL_POINTS } from "./types";
+import { type DrawingBody, type DrawingId, type DrawingOp, type DrawingPanel, type DrawingPoint, type DrawingScope, isDrawingTool, TOOL_POINTS } from "./types";
 
 export type Want = { kind: "put"; body: DrawingBody; reserved?: true } | { kind: "delete" };
 
@@ -139,6 +139,23 @@ function parseScope(raw: unknown): DrawingScope | null {
   return null;
 }
 
+const PANEL_TOKEN_PATTERN = /^[A-Za-z0-9_]{1,32}$/;
+const PANEL_ID_MAX_BYTES = 64;
+const UTF8_ENCODER = new TextEncoder();
+
+function parsePanel(raw: unknown): DrawingPanel | null {
+  const f = fields(raw);
+  if (f === null) return null;
+  const { indicator, scale, indicatorId } = f;
+  if (typeof indicator !== "string" || !PANEL_TOKEN_PATTERN.test(indicator)) return null;
+  if (typeof scale !== "string" || !PANEL_TOKEN_PATTERN.test(scale)) return null;
+  if (indicatorId === undefined || indicatorId === null) return { indicator, scale, indicatorId: null };
+  if (typeof indicatorId !== "string") return null;
+  const bytes = UTF8_ENCODER.encode(indicatorId).length;
+  if (bytes < 1 || bytes > PANEL_ID_MAX_BYTES) return null;
+  return { indicator, scale, indicatorId };
+}
+
 export function parseDrawingBody(raw: unknown): DrawingBody | null {
   const f = fields(raw);
   if (f === null) return null;
@@ -157,11 +174,17 @@ export function parseDrawingBody(raw: unknown): DrawingBody | null {
     periods = valid;
   }
   const scope = parseScope(f.scope);
+  let panel: DrawingPanel | undefined;
+  if (f.panel !== undefined && f.panel !== null) {
+    const parsed = parsePanel(f.panel);
+    if (parsed === null) return null;
+    panel = parsed;
+  }
   if (text !== null && typeof text !== "string") return null;
   if (typeof locked !== "boolean" || typeof hidden !== "boolean") return null;
   if (typeof z !== "number" || !Number.isFinite(z) || (group !== null && typeof group !== "string")) return null;
   if (scope === null || !isRevision(revision) || style === undefined) return null;
-  return { id, symbol, tool, points, text, style, locked, hidden, periods, z, group, scope, revision };
+  return { id, symbol, tool, points, text, style, locked, hidden, periods, z, group, scope, ...(panel !== undefined ? { panel } : {}), revision };
 }
 
 function parseWant(raw: unknown): Want | null {

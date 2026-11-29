@@ -518,7 +518,8 @@ async fn every_user_route_saves_for_its_account_and_hides_it_from_the_other() {
     let (Pair { site, alice, bob }, _idp) = pair(&[]).await;
     let themes = themes_body(2, &[("t1", "반도체", vec!["005930".into(), "000660".into()])]);
     let layout = layout_body(&site, "L-alice", "앨리스 배치", 5).await;
-    let drawing = drawing_body("D1", "005930", 1.5, json!({"kind": "layout", "layoutId": "L-alice"}), 7);
+    let mut drawing = drawing_body("D1", "005930", 1.5, json!({"kind": "layout", "layoutId": "L-alice"}), 7);
+    drawing["panel"] = json!({"indicator": "rsi", "scale": "bound_0_100", "indicatorId": "rsi-1"});
     for (path, body) in [("/api/watchlists", watchlists_body(3, "앨리스")), ("/api/screens", screens_body(4)), ("/api/heatmap/themes", themes.clone()), ("/api/ui-state", ui_state_body(6, "light"))] {
         let before_alice = site.public(&alice, "GET", path, None).await;
         assert_eq!(before_alice.status, 200, "{path}: {}", head(&before_alice.text()));
@@ -695,6 +696,13 @@ async fn bad_bodies_are_refused_with_the_same_status_code_and_message_as_the_ope
         }),
         ("PUT", "/api/drawings/D1", drawing_body("D1", "005930", 0.0, json!({"kind": "layout", "layoutId": "nope"}), 1).to_string()),
         ("PUT", "/api/drawings/D1", drawing_body("D1", "005930", 0.0, json!({"kind": "cell", "layoutId": DEFAULT_LAYOUT, "windowId": "cell-3"}), 1).to_string()),
+        ("PUT", "/api/drawings/D1", {
+            let mut body = drawing_body("D1", "005930", 0.0, json!({"kind": "symbol"}), 1);
+            body["tool"] = json!("long");
+            body["points"] = json!([{"t": 1, "price": 1.0}, {"t": 2, "price": 2.0}, {"t": 3, "price": 3.0}]);
+            body["panel"] = json!({"indicator": "rsi", "scale": "bound_0_100", "indicatorId": "rsi-1"});
+            body.to_string()
+        }),
         ("PUT", "/api/drawings/D1", {
             let mut body = drawing_body("D1", "005930", 0.0, json!({"kind": "symbol"}), 1);
             body["style"] = json!({"pad": "x".repeat(setup::JSON_LIMIT)});

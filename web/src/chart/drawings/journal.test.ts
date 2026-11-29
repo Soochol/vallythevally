@@ -360,4 +360,25 @@ describe("drawing journal boundaries and migration", () => {
     expect(f.values[stageKey(pending.uuid)]).toBeDefined();
     expect(f.values[completionKey("d-2")]).toBeUndefined();
   });
+
+  test("stage preserves panel on PUT intent and round-trips through storage and recovery", async () => {
+    const f = fixture();
+    const journal = f.journal();
+    const panel = { indicator: "rsi", scale: "bound_0_100", indicatorId: "rsi-1" };
+    const staged = journal.stage({
+      id: "panel-d",
+      symbol: "005930",
+      want: { kind: "put", body: { ...body("panel-d"), panel } },
+      observedRevision: 0,
+    }, () => 100);
+    expect(staged.want.kind === "put" && staged.want.body.panel).toEqual(panel);
+    expect(parseJournalRecord(JSON.parse(f.values[stageKey(staged.uuid)]!))).toEqual(staged);
+    expect(f.journal().snapshot().intents).toEqual([staged]);
+    expect(await journal.admit(staged)).toBe(true);
+
+    const recovered = await f.journal().recover("panel-d");
+    expect(recovered).toEqual(staged);
+    expect(recovered?.want.kind === "put" && recovered.want.body.panel).toEqual(panel);
+    expect(parseJournalRecord(JSON.parse(f.values[recordKey("panel-d")]!))).toEqual(staged);
+  });
 });

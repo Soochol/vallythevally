@@ -1,20 +1,27 @@
 import type { IndicatorConfig, IndicatorAxis, Panel } from "../settings";
 import { isFinancial, isFinancialBar, isFlow, type IndicatorSpec } from "./kinds";
 
-export type ScaleDomain =
-  | "bound_0_100"
-  | "volume"
-  | "quote_won"
-  | "quote_density"
-  | "quote_minutes"
-  | "oscillator_zero"
-  | "flow_won"
-  | "flow_won_cum"
-  | "flow_shares"
-  | "flow_shares_cum"
-  | "percent"
-  | "financial_won"
-  | "financial_per_share";
+export const SCALE_DOMAINS = [
+  "bound_0_100",
+  "volume",
+  "quote_won",
+  "quote_density",
+  "quote_minutes",
+  "oscillator_zero",
+  "flow_won",
+  "flow_won_cum",
+  "flow_shares",
+  "flow_shares_cum",
+  "percent",
+  "financial_won",
+  "financial_per_share",
+] as const;
+
+export type ScaleDomain = (typeof SCALE_DOMAINS)[number];
+
+const SCALE_DOMAIN_SET: ReadonlySet<string> = new Set(SCALE_DOMAINS);
+
+export const isScaleDomain = (value: string): value is ScaleDomain => SCALE_DOMAIN_SET.has(value);
 
 export type ResolvedAxisSlot = "right" | "left" | "overlay";
 

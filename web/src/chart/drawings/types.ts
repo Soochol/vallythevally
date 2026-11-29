@@ -1,10 +1,11 @@
 import type { Drawing } from "../../api/generated/Drawing";
 import type { DrawingInput } from "../../api/generated/DrawingInput";
+import type { DrawingPanel } from "../../api/generated/DrawingPanel";
 import type { DrawingPoint } from "../../api/generated/DrawingPoint";
 import type { DrawingScope } from "../../api/generated/DrawingScope";
 import type { DrawingTool } from "../../api/generated/DrawingTool";
 
-export type { Drawing, DrawingInput, DrawingPoint, DrawingScope, DrawingTool };
+export type { Drawing, DrawingInput, DrawingPanel, DrawingPoint, DrawingScope, DrawingTool };
 
 export type DrawingBody = DrawingInput;
 export type DrawingId = DrawingBody["id"];

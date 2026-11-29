@@ -2,6 +2,6 @@
 import type { UnixSeconds } from "./UnixSeconds";
 
 /**
- * 봉 순서가 아니라 시각과 가격. `t`는 봉 시작과 맞을 필요가 없다.
+ * 봉 순서가 아니라 시각과 붙은 축의 값(가격 패널은 가격). `t`는 봉 시작과 맞을 필요가 없다.
  */
 export type DrawingPoint = { t: UnixSeconds, price: number, };

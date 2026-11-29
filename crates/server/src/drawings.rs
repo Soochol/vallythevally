@@ -64,6 +64,7 @@ fn read_drawing(r: &SqliteRow) -> Result<Drawing, StoreError> {
         (scope, ..) => return Err(corrupt("scope", scope)),
     };
     let periods: Option<String> = r.get("periods");
+    let panel: Option<String> = r.get("panel");
     Ok(Drawing {
         id: r.get("id"),
         symbol: SymbolCode(r.get("symbol")),
@@ -77,6 +78,7 @@ fn read_drawing(r: &SqliteRow) -> Result<Drawing, StoreError> {
         z: r.get("z"),
         group: r.get("group_name"),
         scope,
+        panel: panel.map(|p| serde_json::from_str(&p).map_err(|e| corrupt("panel", e))).transpose()?,
         revision: Revision(r.get("revision")),
         updated_at: UnixSeconds(r.get("updated_at")),
     })
@@ -127,12 +129,12 @@ pub(crate) async fn store_drawing(tx: &mut SqliteConnection, input: &DrawingInpu
         }
     }
     sqlx::query(
-        "INSERT INTO drawings (id, symbol, tool, points, text, style, locked, hidden, periods, z, group_name, scope, layout_id, window_id, updated_at, revision)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        "INSERT INTO drawings (id, symbol, tool, points, text, style, locked, hidden, periods, z, group_name, scope, layout_id, window_id, panel, updated_at, revision)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET symbol = excluded.symbol, tool = excluded.tool, points = excluded.points, text = excluded.text,
                                        style = excluded.style, locked = excluded.locked, hidden = excluded.hidden, periods = excluded.periods,
                                        z = excluded.z, group_name = excluded.group_name, scope = excluded.scope, layout_id = excluded.layout_id,
-                                       window_id = excluded.window_id, updated_at = excluded.updated_at, revision = excluded.revision",
+                                       window_id = excluded.window_id, panel = excluded.panel, updated_at = excluded.updated_at, revision = excluded.revision",
     )
     .bind(&input.id)
     .bind(&input.symbol.0)
@@ -148,6 +150,7 @@ pub(crate) async fn store_drawing(tx: &mut SqliteConnection, input: &DrawingInpu
     .bind(scope)
     .bind(layout_id)
     .bind(window_id)
+    .bind(input.panel.as_ref().map(|p| serde_json::to_string(p).expect("패널은 언제나 직렬화된다")))
     .bind(updated_at.0)
     .bind(input.revision.0)
     .execute(&mut *tx)
@@ -205,7 +208,7 @@ mod tests {
     use crate::app::{ApplicationInputs, application};
     use crate::clock::{Clock, kst};
     use crate::config::Secret;
-    use crate::drawing_api::{DrawingPoint, DrawingTool};
+    use crate::drawing_api::{DrawingPanel, DrawingPoint, DrawingTool, IndicatorKindName, ScaleDomainName};
     use crate::kiwoom::auth::KiwoomAuth;
     use crate::kiwoom::rest::KiwoomRest;
     use crate::kiwoom::rest::testing::FakeTransport;
@@ -233,6 +236,14 @@ mod tests {
         DrawingScope::Cell { layout_id: layout_id.into(), window_id: window_id(window) }
     }
 
+    fn rsi_panel() -> DrawingPanel {
+        DrawingPanel {
+            indicator: IndicatorKindName::try_from("rsi".to_owned()).unwrap(),
+            scale: ScaleDomainName::try_from("bound_0_100".to_owned()).unwrap(),
+            indicator_id: Some("rsi-1".to_owned()),
+        }
+    }
+
     fn input(id: &str, symbol: &str, z: f64, scope: DrawingScope, revision: i64) -> DrawingInput {
         DrawingInput {
             id: id.into(),
@@ -247,6 +258,7 @@ mod tests {
             z,
             group: Some("그룹 1".into()),
             scope,
+            panel: None,
             revision: Revision(revision),
         }
     }
@@ -254,16 +266,19 @@ mod tests {
     #[sqlx::test(migrations = "./migrations")]
     async fn drawings_round_trip_every_field_and_list_by_z_within_one_symbol(_: SqlitePoolOptions, opts: SqliteConnectOptions) {
         let db = AppDb::connect(opts).await.unwrap();
-        let top = upsert_drawing(&db, input("A", "005930", 2.5, DrawingScope::Symbol, 1), UnixSeconds(100)).await.unwrap();
+        let top = upsert_drawing(&db, DrawingInput { panel: Some(rsi_panel()), ..input("A", "005930", 2.5, DrawingScope::Symbol, 1) }, UnixSeconds(100)).await.unwrap();
         let bottom = upsert_drawing(&db, DrawingInput { group: None, periods: None, text: None, ..input("B", "005930", -1.0, cell(DEFAULT_ID, "cell-0"), 1) }, UnixSeconds(200)).await.unwrap();
         let layout = DrawingScope::Layout { layout_id: DEFAULT_ID.into() };
         upsert_drawing(&db, input("C", "000660", 0.0, layout.clone(), 1), UnixSeconds(300)).await.unwrap();
-        assert_eq!(list_drawings_of(&db, "005930").await.unwrap(), [bottom, top.clone()], "z 오름차순, 다른 종목은 빠진다");
+        let listed = list_drawings_of(&db, "005930").await.unwrap();
+        assert_eq!(listed, [bottom.clone(), top.clone()], "z 오름차순, 다른 종목은 빠진다");
+        assert_eq!((&listed[0].panel, &listed[1].panel), (&None, &Some(rsi_panel())));
         assert_eq!(top.updated_at, UnixSeconds(100));
 
-        let moved = upsert_drawing(&db, DrawingInput { z: 9.0, locked: false, ..input("A", "005930", 0.0, layout, 2) }, UnixSeconds(400)).await.unwrap();
+        let moved = upsert_drawing(&db, DrawingInput { z: 9.0, locked: false, panel: None, ..input("A", "005930", 0.0, layout, 2) }, UnixSeconds(400)).await.unwrap();
         let listed = list_drawings_of(&db, "005930").await.unwrap();
         assert_eq!(listed.last(), Some(&moved), "같은 id는 바꾼다");
+        assert_eq!(listed.last().unwrap().panel, None);
         assert_eq!(listed.len(), 2);
         assert!(list_drawings_of(&db, "IDX:001").await.unwrap().is_empty());
     }
@@ -397,14 +412,123 @@ mod tests {
     fn wire_shape_matches_the_contract() {
         let mut d = input("A", "005930", 1.5, cell("L", "cell-2"), 7);
         d.periods = Some(vec![Period::M60]);
-        let v = serde_json::to_value(d.saved_at(UnixSeconds(9))).unwrap();
+        let v = serde_json::to_value(d.clone().saved_at(UnixSeconds(9))).unwrap();
         assert_eq!(v["tool"], "trendline");
         assert_eq!(v["scope"], json!({"kind": "cell", "layoutId": "L", "windowId": "cell-2"}));
         assert_eq!(v["points"][0], json!({"t": 1_794_100_000, "price": 193_400.5}));
         assert_eq!((v["periods"].clone(), v["group"].clone(), v["revision"].clone(), v["updatedAt"].clone()), (json!(["60m"]), json!("그룹 1"), json!(7), json!(9)));
+        assert!(!v.as_object().unwrap().contains_key("panel"), "panel이 None이면 JSON 키가 없다");
+        d.panel = Some(rsi_panel());
+        let with_panel = serde_json::to_value(d.clone().saved_at(UnixSeconds(9))).unwrap();
+        assert_eq!(with_panel["panel"], json!({"indicator": "rsi", "scale": "bound_0_100", "indicatorId": "rsi-1"}));
+        d.panel = Some(DrawingPanel { indicator_id: None, ..rsi_panel() });
+        let without_id = serde_json::to_value(d.saved_at(UnixSeconds(9))).unwrap();
+        assert_eq!(without_id["panel"], json!({"indicator": "rsi", "scale": "bound_0_100", "indicatorId": null}));
         assert_eq!(serde_json::to_value(DrawingScope::Symbol).unwrap(), json!({"kind": "symbol"}));
         assert_eq!(serde_json::to_value(DrawingScope::Layout { layout_id: "L".into() }).unwrap(), json!({"kind": "layout", "layoutId": "L"}));
         assert_eq!(serde_json::to_value(DrawingTool::Pricelabel).unwrap(), json!("pricelabel"));
+    }
+
+    #[test]
+    fn legacy_drawing_json_without_panel_or_with_null_panel_deserializes_as_none() {
+        let legacy: DrawingInput = serde_json::from_value(body(1)).unwrap();
+        assert_eq!(legacy.panel, None);
+
+        let mut with_null = body(1);
+        with_null["panel"] = Value::Null;
+        let parsed: DrawingInput = serde_json::from_value(with_null).unwrap();
+        assert_eq!(parsed.panel, None);
+
+        let mut without_indicator_id = body(1);
+        without_indicator_id["panel"] = json!({"indicator": "rsi", "scale": "bound_0_100"});
+        let parsed: DrawingInput = serde_json::from_value(without_indicator_id).unwrap();
+        assert_eq!(parsed.panel, Some(DrawingPanel { indicator_id: None, ..rsi_panel() }));
+    }
+
+    #[test]
+    fn panel_rejects_malformed_fields_and_pins_the_six_price_only_tools() {
+        let max_name = "a".repeat(32);
+        let too_long_name = "a".repeat(33);
+        for good in ["a", "rsi", "bound_0_100", "A_z_9", max_name.as_str()] {
+            assert_eq!(IndicatorKindName::try_from(good.to_owned()).unwrap().as_str(), good);
+            assert_eq!(ScaleDomainName::try_from(good.to_owned()).unwrap().as_str(), good);
+        }
+        for bad in ["", too_long_name.as_str(), "rsi-1", "rsi 1", "rsi.1", "rsi/1", "한글"] {
+            assert!(IndicatorKindName::try_from(bad.to_owned()).is_err(), "{bad:?}");
+            assert!(ScaleDomainName::try_from(bad.to_owned()).is_err(), "{bad:?}");
+            let mut bad_ind = body(1);
+            bad_ind["panel"] = json!({"indicator": bad, "scale": "bound_0_100", "indicatorId": null});
+            assert!(serde_json::from_value::<DrawingInput>(bad_ind).is_err(), "indicator {bad:?}");
+            let mut bad_scale = body(1);
+            bad_scale["panel"] = json!({"indicator": "rsi", "scale": bad, "indicatorId": null});
+            assert!(serde_json::from_value::<DrawingInput>(bad_scale).is_err(), "scale {bad:?}");
+        }
+
+        let max_id = "x".repeat(64);
+        let too_long_id = "x".repeat(65);
+        for good_id in [None, Some("rsi-1"), Some(max_id.as_str())] {
+            let mut d = input("A", "005930", 0.0, DrawingScope::Symbol, 1);
+            d.panel = Some(DrawingPanel { indicator_id: good_id.map(str::to_owned), ..rsi_panel() });
+            assert!(check_drawing("A", &d).is_ok(), "{good_id:?}");
+        }
+        for bad_id in ["", too_long_id.as_str()] {
+            let mut d = input("A", "005930", 0.0, DrawingScope::Symbol, 1);
+            d.panel = Some(DrawingPanel { indicator_id: Some(bad_id.to_owned()), ..rsi_panel() });
+            assert!(check_drawing("A", &d).is_err(), "{bad_id:?}");
+        }
+
+        use DrawingTool::*;
+        let price_only = [Long, Short, Avwap, Volprofile, Regression, Barspattern];
+        let all_tools = [
+            Trendline, Ray, Extline, Hline, Hray, Vline, Channel, Fib, Fibext, Rect, Ellipse, Arrow,
+            Path, Brush, Text, Callout, Pricelabel, Pricerange, Daterange, Long, Short, Crossline,
+            Regression, Pitchfork, Fibfan, Fibtime, Gannfan, Gannbox, Triangle, Datepricerange,
+            Avwap, Volprofile, Elliott, Elliottabc, Xabcd, Headshoulders, Highlighter, Anchoredtext,
+            Curve, Disjointchannel, Pricenote, Arrowup, Arrowdown, Barspattern,
+        ];
+        assert_eq!(price_only.len(), 6);
+        assert_eq!(all_tools.len(), 44);
+        let mut price_only_count = 0;
+        for tool in all_tools {
+            let expected_price_only = price_only.contains(&tool);
+            assert_eq!(tool.price_only(), expected_price_only, "{tool:?}");
+            if expected_price_only {
+                price_only_count += 1;
+            }
+            let points = vec![DrawingPoint { t: UnixSeconds(0), price: 50.0 }; *tool.point_count().start()];
+            let d = DrawingInput { tool, points, panel: Some(rsi_panel()), ..input("A", "005930", 0.0, DrawingScope::Symbol, 1) };
+            assert_eq!(check_drawing("A", &d).is_err(), expected_price_only, "{tool:?}");
+        }
+        assert_eq!(price_only_count, 6);
+    }
+
+    #[tokio::test]
+    async fn migration_0033_preserves_existing_drawings_and_enforces_panel_json_check() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("vally.db");
+        {
+            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).foreign_keys(true)).await.unwrap();
+            sqlx::migrate!("./migrations").run_to(32, &pool).await.unwrap();
+            sqlx::query(
+                "INSERT INTO drawings (id, symbol, tool, points, text, style, locked, hidden, periods, z, group_name, scope, layout_id, window_id, updated_at, revision)
+                 VALUES ('A', '005930', 'trendline', '[{\"t\":1794100000,\"price\":193400.5},{\"t\":1794200000,\"price\":201500.0}]', '목표', '{\"v\":1}', 1, 0, '[\"D\"]', 2.5, '그룹 1', 'symbol', NULL, NULL, 100, 7)",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+            pool.close().await;
+        }
+
+        let migrated = AppDb::open(&path).await.unwrap();
+        let raw_panel: Option<String> = sqlx::query_scalar("SELECT panel FROM drawings WHERE id = 'A'").fetch_one(migrated.read()).await.unwrap();
+        assert_eq!(raw_panel, None);
+        let listed = list_drawings_of(&migrated, "005930").await.unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!((listed[0].id.as_str(), &listed[0].panel, listed[0].revision, listed[0].updated_at), ("A", &None, Revision(7), UnixSeconds(100)));
+
+        let mut tx = migrated.begin_write().await.unwrap();
+        let bad = sqlx::query("UPDATE drawings SET panel = '{bad' WHERE id = 'A'").execute(&mut *tx).await.unwrap_err();
+        assert!(bad.to_string().contains("CHECK"), "{bad}");
     }
 
     struct Fixture {
@@ -481,6 +605,13 @@ mod tests {
             ("/api/drawings/D1", with(&|v| v["scope"] = json!({"kind": "cell", "layoutId": DEFAULT_ID, "windowId": "cell 0"})), StatusCode::BAD_REQUEST, "bad_request"),
             ("/api/drawings/D1", with(&|v| v["scope"] = json!({"kind": "cell", "layoutId": DEFAULT_ID, "slot": 0})), StatusCode::BAD_REQUEST, "bad_request"),
             ("/api/drawings/D1", with(&|v| v["scope"] = json!({"kind": "cell", "layoutId": DEFAULT_ID})), StatusCode::BAD_REQUEST, "bad_request"),
+            ("/api/drawings/D1", with(&|v| v["panel"] = json!({"indicator": "", "scale": "bound_0_100", "indicatorId": null})), StatusCode::BAD_REQUEST, "bad_request"),
+            ("/api/drawings/D1", with(&|v| v["panel"] = json!({"indicator": "rsi-1", "scale": "bound_0_100", "indicatorId": null})), StatusCode::BAD_REQUEST, "bad_request"),
+            ("/api/drawings/D1", with(&|v| v["panel"] = json!({"indicator": "rsi", "scale": "bound_0_100", "indicatorId": ""})), StatusCode::BAD_REQUEST, "bad_request"),
+            ("/api/drawings/D1", with(&|v| {
+                v["tool"] = json!("long");
+                v["panel"] = json!({"indicator": "rsi", "scale": "bound_0_100", "indicatorId": "rsi-1"});
+            }), StatusCode::BAD_REQUEST, "bad_request"),
             ("/api/drawings/D1", with(&|v| v["revision"] = json!(null)), StatusCode::BAD_REQUEST, "bad_request"),
             ("/api/drawings/D1", with(&|v| v["style"] = json!({"pad": "x".repeat(JSON_LIMIT)})), StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large"),
             ("/api/drawings/D1", with(&|v| v["revision"] = json!(1)), StatusCode::CONFLICT, "stale_revision"),
@@ -498,10 +629,13 @@ mod tests {
             v["points"] = json!(brush);
             v["group"] = json!("가".repeat(100));
             v["scope"] = json!({"kind": "cell", "layoutId": DEFAULT_ID, "windowId": "cell-0"});
+            v["panel"] = json!({"indicator": "rsi", "scale": "bound_0_100", "indicatorId": "rsi-1"});
         });
         assert!(near_limit.len() < JSON_LIMIT, "{}", near_limit.len());
         let (s, v) = send(&f.app, "PUT", "/api/drawings/D1", near_limit).await;
         assert_eq!((s, v["points"].as_array().map(Vec::len)), (StatusCode::OK, Some(1000)), "붓 1,000점과 한글 100자 그룹은 받는다");
+        assert_eq!(v["panel"], json!({"indicator": "rsi", "scale": "bound_0_100", "indicatorId": "rsi-1"}));
+        assert_eq!(send(&f.app, "GET", "/api/drawings?symbol=005930", Body::empty()).await.1[0]["panel"], v["panel"]);
 
         for uri in ["/api/drawings", "/api/drawings?symbol=", "/api/drawings?symbol=abc"] {
             let (s, v) = send(&f.app, "GET", uri, Body::empty()).await;

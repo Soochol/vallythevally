@@ -71,9 +71,91 @@ impl DrawingTool {
             Brush | Highlighter => 2..=1000,
         }
     }
+
+    pub const fn price_only(self) -> bool {
+        use DrawingTool::*;
+        matches!(self, Long | Short | Avwap | Volprofile | Regression | Barspattern)
+    }
 }
 
-/// 봉 순서가 아니라 시각과 가격. `t`는 봉 시작과 맞을 필요가 없다.
+pub const PANEL_NAME_BYTES: RangeInclusive<usize> = 1..=32;
+pub const PANEL_INDICATOR_ID_BYTES: RangeInclusive<usize> = 1..=64;
+
+fn is_panel_name(text: &str) -> bool {
+    PANEL_NAME_BYTES.contains(&text.len()) && text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(try_from = "String", into = "String")]
+#[ts(type = "string")]
+pub struct IndicatorKindName(String);
+
+impl IndicatorKindName {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for IndicatorKindName {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Self, String> {
+        if is_panel_name(&text) {
+            Ok(IndicatorKindName(text))
+        } else {
+            Err(format!("지표 종류 이름은 {}~{}바이트의 A-Z a-z 0-9 _여야 합니다: {text:?}", PANEL_NAME_BYTES.start(), PANEL_NAME_BYTES.end()))
+        }
+    }
+}
+
+impl From<IndicatorKindName> for String {
+    fn from(name: IndicatorKindName) -> String {
+        name.0
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(try_from = "String", into = "String")]
+#[ts(type = "string")]
+pub struct ScaleDomainName(String);
+
+impl ScaleDomainName {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for ScaleDomainName {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Self, String> {
+        if is_panel_name(&text) {
+            Ok(ScaleDomainName(text))
+        } else {
+            Err(format!("축 도메인 이름은 {}~{}바이트의 A-Z a-z 0-9 _여야 합니다: {text:?}", PANEL_NAME_BYTES.start(), PANEL_NAME_BYTES.end()))
+        }
+    }
+}
+
+impl From<ScaleDomainName> for String {
+    fn from(name: ScaleDomainName) -> String {
+        name.0
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DrawingPanel {
+    #[ts(type = "string")]
+    pub indicator: IndicatorKindName,
+    #[ts(type = "string")]
+    pub scale: ScaleDomainName,
+    #[serde(default)]
+    pub indicator_id: Option<String>,
+}
+
+/// 봉 순서가 아니라 시각과 붙은 축의 값(가격 패널은 가격). `t`는 봉 시작과 맞을 필요가 없다.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct DrawingPoint {
@@ -121,6 +203,9 @@ pub struct Drawing {
     /// 그룹 이름. 같은 종목에서 이름이 같으면 한 그룹이다.
     pub group: Option<String>,
     pub scope: DrawingScope,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub panel: Option<DrawingPanel>,
     pub revision: Revision,
     pub updated_at: UnixSeconds,
 }
@@ -143,12 +228,15 @@ pub struct DrawingInput {
     pub z: f64,
     pub group: Option<String>,
     pub scope: DrawingScope,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub panel: Option<DrawingPanel>,
     pub revision: Revision,
 }
 
 impl DrawingInput {
     pub fn saved_at(self, updated_at: UnixSeconds) -> Drawing {
-        let DrawingInput { id, symbol, tool, points, text, style, locked, hidden: _, periods, z, group, scope, revision } = self;
-        Drawing { id, symbol, tool, points, text, style, locked, hidden: false, periods, z, group, scope, revision, updated_at }
+        let DrawingInput { id, symbol, tool, points, text, style, locked, hidden: _, periods, z, group, scope, panel, revision } = self;
+        Drawing { id, symbol, tool, points, text, style, locked, hidden: false, periods, z, group, scope, panel, revision, updated_at }
     }
 }

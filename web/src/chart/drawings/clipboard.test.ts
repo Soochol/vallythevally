@@ -93,4 +93,18 @@ describe("붙여넣기", () => {
     expect(clip.pastes).toBe(0);
     expect(clip.items[0]?.id).toBe("a");
   });
+
+  test("panel은 유지하고 scope만 바꾼다. 가격 패널 드로잉은 panel 키를 만들지 않는다", () => {
+    const panel = { indicator: "rsi", scale: "bound_0_100", indicatorId: "rsi-1" };
+    const subpaneClip = copy([body("p", 1, { panel, scope: { kind: "symbol" } })], "005930");
+    if (subpaneClip === null) throw new Error("clip");
+    const pastedSubpane = paste(subpaneClip, target("000660")).bodies[0];
+    expect(pastedSubpane?.panel).toEqual(panel);
+    expect(pastedSubpane?.scope).toEqual({ kind: "layout", layoutId: "L1" });
+
+    const priceClip = copy([body("main", 1, { scope: { kind: "symbol" } })], "005930");
+    if (priceClip === null) throw new Error("clip");
+    const pastedPrice = paste(priceClip, target("000660")).bodies[0];
+    expect(pastedPrice !== undefined && Object.hasOwn(pastedPrice, "panel")).toBe(false);
+  });
 });
