@@ -419,3 +419,28 @@ test("이동 보기는 최소 창 크기 360x300에서도 하단 브러시와 �
   expect(btnBox).not.toBeNull();
   expect(btnBox!.y + btnBox!.height).toBeLessThanOrEqual(winBox!.y + winBox!.height + 2);
 });
+
+test("최소 폭 360px에서 거래원 창 머리글의 종목명이 잘리지 않고 가로 넘침이 없다", async ({ page, scenario }) => {
+  scenario.on((url) => url.pathname === "/api/symbols/005930/brokers", () => ({
+    body: brokerDay({ source: "flow", snapshots: [...TRANSFER_SNAPSHOTS], cursor: "f:1:7" }),
+  }));
+
+  await openBrokersWindow(page, scenario);
+  const win = window_(page);
+  await expect(win.getByTestId("broker-card").first()).toBeVisible();
+
+  await win.evaluate((el) => {
+    const target = el as HTMLElement;
+    target.style.width = "360px";
+    target.style.maxWidth = "360px";
+  });
+
+  const symName = win.getByTestId("market-symbol-name");
+  await expect(symName).toBeVisible();
+  const symBox = await symName.boundingBox();
+  expect(symBox).not.toBeNull();
+  expect(symBox!.width).toBeGreaterThanOrEqual(48);
+
+  const headOverflow = await win.locator(".br-bar").evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(headOverflow).toBeLessThanOrEqual(1);
+});
