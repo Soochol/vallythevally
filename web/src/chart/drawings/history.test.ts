@@ -36,9 +36,40 @@ describe("sameContent", () => {
   test("서버가 언제나 false로 돌려주는 hidden은 비교하지 않는다", () => {
     expect(sameContent({ ...body("a", 100), hidden: true }, body("a", 100))).toBe(true);
   });
+
+  test("panel 추가·수정·제거를 내용 변경으로 구분한다", () => {
+    const price = body("a", 100);
+    const rsi = { ...price, panel: { indicator: "rsi", scale: "bound_0_100", indicatorId: "rsi-1" } };
+    const otherIndicator = { ...price, panel: { indicator: "macd", scale: "bound_0_100", indicatorId: "rsi-1" } };
+    const otherScale = { ...price, panel: { indicator: "rsi", scale: "oscillator_zero", indicatorId: "rsi-1" } };
+    const otherId = { ...price, panel: { indicator: "rsi", scale: "bound_0_100", indicatorId: null } };
+
+    expect(sameContent(price, rsi)).toBe(false);
+    expect(sameContent(rsi, otherIndicator)).toBe(false);
+    expect(sameContent(rsi, otherScale)).toBe(false);
+    expect(sameContent(rsi, otherId)).toBe(false);
+    expect(sameContent(rsi, price)).toBe(false);
+    expect(sameContent(rsi, { ...price, panel: { indicatorId: "rsi-1", scale: "bound_0_100", indicator: "rsi" } })).toBe(true);
+  });
 });
 
 describe("record", () => {
+  test("panel 변경도 update 이력으로 기록한다", () => {
+    const price = body("a", 100);
+    const rsi = { ...price, panel: { indicator: "rsi", scale: "bound_0_100", indicatorId: "rsi-1" } };
+    const edited = { ...price, panel: { indicator: "rsi", scale: "bound_0_100", indicatorId: "rsi-2" } };
+
+    const added = record(EMPTY_HISTORY, [{ kind: "update", before: price, after: rsi }]);
+    expect(added.past).toEqual([[{ kind: "update", before: price, after: rsi }]]);
+
+    const changed = record(added, [{ kind: "update", before: rsi, after: edited }]);
+    expect(changed.past).toHaveLength(2);
+    expect(changed.past[1]).toEqual([{ kind: "update", before: rsi, after: edited }]);
+
+    const removed = record(changed, [{ kind: "update", before: edited, after: price }]);
+    expect(removed.past).toHaveLength(3);
+    expect(removed.past[2]).toEqual([{ kind: "update", before: edited, after: price }]);
+  });
   test("한 동작이 한 칸이고, 새 기록은 다시 하기를 지운다", () => {
     let h = record(EMPTY_HISTORY, [{ kind: "create", after: body("a", 100) }]);
     const undo = planUndo(h, viewOf(body("a", 100)));

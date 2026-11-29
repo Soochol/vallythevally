@@ -99,6 +99,55 @@ describe("legacy journal boundary", () => {
     expect(parseDrawingBody(body("a", 1))).toEqual(body("a", 1));
     expect(parseDrawingBody({ ...body("a", 1), points: [{ t: 1.5, price: 1 }, { t: 2, price: 1 }] })).toBeNull();
   });
+
+  test("parseDrawingBody retains valid panel anchors including future indicator names", () => {
+    const withId = { ...body("a", 1), panel: { indicator: "rsi", scale: "bound_0_100", indicatorId: "rsi-1" } };
+    expect(parseDrawingBody(withId)).toEqual(withId);
+
+    const future = { ...body("a", 1), panel: { indicator: "future_osc_2", scale: "custom_scale_01", indicatorId: null } };
+    expect(parseDrawingBody(future)).toEqual(future);
+
+    const omittedId = { ...body("a", 1), panel: { indicator: "macd", scale: "oscillator_zero" } };
+    expect(parseDrawingBody(omittedId)).toEqual({
+      ...body("a", 1),
+      panel: { indicator: "macd", scale: "oscillator_zero", indicatorId: null },
+    });
+
+    const maxBytesId = { ...body("a", 1), panel: { indicator: "rsi", scale: "bound_0_100", indicatorId: "a".repeat(64) } };
+    expect(parseDrawingBody(maxBytesId)).toEqual(maxBytesId);
+  });
+
+  test("legacy body without panel or with null panel parses without a panel key", () => {
+    const omitted = parseDrawingBody(body("a", 1));
+    expect(omitted).toEqual(body("a", 1));
+    expect(omitted !== null && Object.hasOwn(omitted, "panel")).toBe(false);
+
+    const explicitNull = parseDrawingBody({ ...body("a", 1), panel: null });
+    expect(explicitNull).toEqual(body("a", 1));
+    expect(explicitNull !== null && Object.hasOwn(explicitNull, "panel")).toBe(false);
+  });
+
+  test("parseDrawingBody rejects malformed panel values", () => {
+    const base = body("a", 1);
+    const badPanels: unknown[] = [
+      "rsi",
+      123,
+      [],
+      { indicator: "", scale: "bound_0_100", indicatorId: null },
+      { indicator: "a".repeat(33), scale: "bound_0_100", indicatorId: null },
+      { indicator: "rsi-1", scale: "bound_0_100", indicatorId: null },
+      { indicator: "rsi", scale: "", indicatorId: null },
+      { indicator: "rsi", scale: "a".repeat(33), indicatorId: null },
+      { indicator: "rsi", scale: "bound-0-100", indicatorId: null },
+      { indicator: "rsi", scale: "bound_0_100", indicatorId: "" },
+      { indicator: "rsi", scale: "bound_0_100", indicatorId: "a".repeat(65) },
+      { indicator: "rsi", scale: "bound_0_100", indicatorId: "가".repeat(22) },
+      { indicator: "rsi", scale: "bound_0_100", indicatorId: 42 },
+    ];
+    for (const panel of badPanels) {
+      expect(parseDrawingBody({ ...base, panel })).toBeNull();
+    }
+  });
 });
 
 test("operations select PUT or DELETE", () => {
