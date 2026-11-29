@@ -54,7 +54,7 @@ import { Badge } from "../ui/Badge";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { ownsChartKeyboard } from "../overlay/topLayer";
 import { DataAgeNote } from "../data-age/DataAgeNote";
-import { RESULT_KEYS_HINT, ResultTable } from "./ResultTable";
+import { type KeyboardFocusRequest, RESULT_KEYS_HINT, ResultTable } from "./ResultTable";
 import { ScreenerColumnPicker } from "./ScreenerColumnPicker";
 import { dropPendingOpen, openResult, openResultInCell, pendingResultCode, sendToNewWatchlist, sendToWatchlist } from "./resultActions";
 import { nextResult, resultKeyAction } from "./results";
@@ -183,7 +183,12 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
   const queryClient = useQueryClient();
   const active = useWatchedSymbol(id);
   const [editing, setEditing] = useState(false);
+  const [keyboardFocus, setKeyboardFocus] = useState<KeyboardFocusRequest | null>(null);
   const select = (code: SymbolCode) => void openResult(queryClient, code, id);
+  const selectByKey = (code: SymbolCode) => {
+    setKeyboardFocus((previous) => ({ code, seq: (previous?.seq ?? 0) + 1 }));
+    void openResult(queryClient, code, id);
+  };
   const openInCell = (code: SymbolCode) => void openResultInCell(queryClient, code, id);
   const execute = () => {
     void screenEditing.run().then((outcome) => {
@@ -204,7 +209,7 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
   };
   const createScreen = desktop ? createInPanel : () => createInDialog(screenEditing, id);
   useMountedWindow(id);
-  useResultKeys({ rows: filteredRows, active, onSelect: select, onRun: execute }, () => ownsKeys(id));
+  useResultKeys({ rows: filteredRows, active, onSelect: selectByKey, onRun: execute }, () => ownsKeys(id));
   useEffect(() => dropPendingOpen, []);
   const band = status !== undefined && showsUpdateBand(status);
   const offline = useFeedBeforeConnect() !== null;
@@ -237,7 +242,7 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
         </div>
         <div className="min-h-0 flex-1 overflow-auto">
           {screen ? (
-            <Results screen={screen} run={run} rows={rows} filteredRows={filteredRows} filter={resultFilter} status={status} block={block} onRun={execute} onEdit={desktop ? () => setEditing(true) : () => openDialog(id)} selected={active} onSelect={select} onOpenInCell={openInCell} />
+            <Results screen={screen} run={run} rows={rows} filteredRows={filteredRows} filter={resultFilter} status={status} block={block} onRun={execute} onEdit={desktop ? () => setEditing(true) : () => openDialog(id)} selected={active} keyboardFocus={keyboardFocus} onSelect={select} onOpenInCell={openInCell} />
           ) : (
             <NoScreen query={screens} onCreate={createScreen} onPreset={createPreset} />
           )}
@@ -503,11 +508,12 @@ interface ResultsProps {
   onRun(): void;
   onEdit(): void;
   selected: SymbolCode | null;
+  keyboardFocus: KeyboardFocusRequest | null;
   onSelect(code: SymbolCode): void;
   onOpenInCell(code: SymbolCode): void;
 }
 
-function Results({ screen, run, rows, filteredRows, filter, status, block, onRun, onEdit, selected, onSelect, onOpenInCell }: ResultsProps) {
+function Results({ screen, run, rows, filteredRows, filter, status, block, onRun, onEdit, selected, keyboardFocus, onSelect, onOpenInCell }: ResultsProps) {
   const result = shownResult(run);
   const storeVersion = useScreenerStore((s) => s.storeVersion);
   const rerun = block === null ? rerunReason(run, storeVersion, status) : null;
@@ -526,7 +532,7 @@ function Results({ screen, run, rows, filteredRows, filter, status, block, onRun
           <RetryButton disabled={block !== null} onClick={onRun} />
         </div>
       )}
-      <ResultList screen={screen} result={result} rows={rows} filteredRows={filteredRows} filter={filter} running={run?.kind === "running"} rerun={rerun} onRun={onRun} onEdit={onEdit} selected={selected} onSelect={onSelect} onOpenInCell={onOpenInCell} />
+      <ResultList screen={screen} result={result} rows={rows} filteredRows={filteredRows} filter={filter} running={run?.kind === "running"} rerun={rerun} onRun={onRun} onEdit={onEdit} selected={selected} keyboardFocus={keyboardFocus} onSelect={onSelect} onOpenInCell={onOpenInCell} />
     </>
   );
   if (failure) return (
@@ -603,7 +609,7 @@ function ResultInfo({ result }: { result: ScreenerResult }) {
   );
 }
 
-function ResultList({ screen, result, rows, filteredRows, filter, running, rerun, onRun, onEdit, selected, onSelect, onOpenInCell }: ResultListProps) {
+function ResultList({ screen, result, rows, filteredRows, filter, running, rerun, onRun, onEdit, selected, keyboardFocus, onSelect, onOpenInCell }: ResultListProps) {
   const sort = useScreenerStore((s) => s.sort);
   const left = result.excluded.listedTooShort + result.excluded.historyShort;
   const hasFilter = filter.query.trim() !== "" || filter.onlyRising || filter.onlyBothBuy;
@@ -698,7 +704,7 @@ function ResultList({ screen, result, rows, filteredRows, filter, running, rerun
           검색어나 필터를 풀면 결과를 다시 볼 수 있습니다.
         </StatePanel>
       ) : (
-        <ResultTable screen={screen} asOf={result.asOf} rows={filteredRows} selected={selected} sort={sort} onSort={useScreenerStore.getState().setSort} onSelect={onSelect} onOpenInCell={onOpenInCell} />
+        <ResultTable screen={screen} asOf={result.asOf} rows={filteredRows} selected={selected} keyboardFocus={keyboardFocus} sort={sort} onSort={useScreenerStore.getState().setSort} onSelect={onSelect} onOpenInCell={onOpenInCell} />
       )}
     </section>
   );

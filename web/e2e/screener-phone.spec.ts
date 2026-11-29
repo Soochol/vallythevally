@@ -259,4 +259,8 @@ test("휴대폰 결과 줄은 48px이고 실행 버튼에 키 안내가 없다",
   await runButton(page).click();
   await expect(rows(page).first()).toBeVisible();
   expect((await rows(page).first().boundingBox())!.height).toBe(48);
+  await rows(page).nth(0).getByRole("button").focus();
+  await page.keyboard.press("Tab");
+  await expect(rows(page).nth(1).getByRole("button")).toBeFocused();
+  expect(await rows(page).nth(1).getByRole("button").evaluate((el) => el.matches(":focus-visible"))).toBe(true);
 });

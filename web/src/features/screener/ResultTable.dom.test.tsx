@@ -1,0 +1,126 @@
+// @vitest-environment happy-dom
+import { useState } from "react";
+import { fireEvent, screen } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
+import type { Screen } from "../../api/generated/Screen";
+import type { ScreenerRow } from "../../api/generated/ScreenerRow";
+import { DEFAULT_SORT } from "../../lib/screener";
+import { windowId } from "../../layout/kinds";
+import { useSelectionStore } from "../../stores/selection";
+import { renderWithProviders } from "../../test/domHarness";
+import { resetDomAfterEach } from "../../test/domSetup";
+import { type KeyboardFocusRequest, ResultTable } from "./ResultTable";
+
+const SCREEN: Screen = { id: "s", name: "신고가", markets: [], exclude: [], conditions: [] };
+const ROWS: ScreenerRow[] = [
+  { symbol: "005930", name: "삼성전자", close: 70_000, changeRate: 2.5, matchedDate: "2026-11-12", latestBarDate: "2026-11-12", provisional: false },
+  { symbol: "000660", name: "SK하이닉스", close: 180_000, changeRate: -1.5, matchedDate: "2026-11-11", latestBarDate: "2026-11-11", provisional: false },
+  { symbol: "035420", name: "NAVER", close: 210_000, changeRate: 0.5, matchedDate: "2026-11-10", latestBarDate: "2026-11-12", provisional: false },
+];
+
+beforeEach(() => {
+  useSelectionStore.setState({ dialog: null, activeCell: windowId("cell-0"), toasts: [], toast: null });
+});
+
+resetDomAfterEach();
+
+function renderTable(options: { selected?: string | null; keyboardFocus?: KeyboardFocusRequest | null; onSelect?: (code: string) => void } = {}) {
+  const onSelect = options.onSelect ?? vi.fn();
+  const rendered = renderWithProviders(
+    <div>
+      <input aria-label="외부 검색" />
+      <ResultTable
+        screen={SCREEN}
+        asOf="2026-11-12"
+        rows={ROWS}
+        selected={options.selected ?? null}
+        keyboardFocus={options.keyboardFocus ?? null}
+        sort={DEFAULT_SORT}
+        onSort={vi.fn()}
+        onSelect={onSelect}
+        onOpenInCell={vi.fn()}
+      />
+    </div>,
+  );
+  return { ...rendered, onSelect };
+}
+
+test("마우스 클릭은 행을 선택하되 행 버튼에 키 포커스를 남기지 않고 기존 행 포커스도 해제한다", () => {
+  const { onSelect } = renderTable({ selected: "005930" });
+  const firstButton = screen.getByRole("button", { name: "삼성전자" });
+  const secondButton = screen.getByRole("button", { name: "SK하이닉스" });
+
+  firstButton.focus();
+  expect(document.activeElement).toBe(firstButton);
+
+  fireEvent.pointerDown(secondButton, { pointerType: "mouse", clientX: 40, clientY: 60, button: 0 });
+  const mouseDown = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 });
+  secondButton.dispatchEvent(mouseDown);
+  expect(mouseDown.defaultPrevented).toBe(true);
+  fireEvent.click(secondButton);
+
+  expect(onSelect).toHaveBeenCalledWith("000660");
+  expect(document.activeElement).not.toBe(firstButton);
+  expect(document.activeElement).not.toBe(secondButton);
+});
+
+test("마우스 포인터 이동은 행 버튼의 키 포커스를 해제하되 같은 좌표 이동과 외부 입력 초점은 유지한다", () => {
+  renderTable({ selected: "005930" });
+  const table = screen.getByRole("table", { name: "신고가 결과" });
+  const firstButton = screen.getByRole("button", { name: "삼성전자" });
+  const externalInput = screen.getByRole("textbox", { name: "외부 검색" });
+
+  fireEvent.pointerDown(firstButton, { pointerType: "mouse", clientX: 20, clientY: 30, button: 0 });
+  firstButton.focus();
+  expect(document.activeElement).toBe(firstButton);
+
+  fireEvent.pointerMove(table, { pointerType: "mouse", clientX: 20, clientY: 30 });
+  expect(document.activeElement).toBe(firstButton);
+
+  fireEvent.pointerMove(table, { pointerType: "mouse", clientX: 28, clientY: 50 });
+  expect(document.activeElement).not.toBe(firstButton);
+
+  externalInput.focus();
+  fireEvent.pointerMove(table, { pointerType: "mouse", clientX: 36, clientY: 70 });
+  expect(document.activeElement).toBe(externalInput);
+});
+
+test("키보드 이동 요청은 해당 행 버튼으로 초점을 옮기고 마우스 우클릭은 행 버튼에 초점을 주지 않는다", () => {
+  const onSelect = vi.fn();
+  function Harness() {
+    const [selected, setSelected] = useState<string | null>("005930");
+    const [keyboardFocus, setKeyboardFocus] = useState<KeyboardFocusRequest | null>(null);
+    return (
+      <div>
+        <button
+          type="button"
+          onClick={() => {
+            setSelected("000660");
+            setKeyboardFocus((prev) => ({ code: "000660", seq: (prev?.seq ?? 0) + 1 }));
+          }}
+        >
+          키보드 이동
+        </button>
+        <ResultTable
+          screen={SCREEN}
+          asOf="2026-11-12"
+          rows={ROWS}
+          selected={selected}
+          keyboardFocus={keyboardFocus}
+          sort={DEFAULT_SORT}
+          onSort={vi.fn()}
+          onSelect={onSelect}
+          onOpenInCell={vi.fn()}
+        />
+      </div>
+    );
+  }
+  renderWithProviders(<Harness />);
+  const secondButton = screen.getByRole("button", { name: "SK하이닉스" });
+
+  fireEvent.click(screen.getByRole("button", { name: "키보드 이동" }));
+  expect(document.activeElement).toBe(secondButton);
+
+  fireEvent.contextMenu(secondButton, { clientX: 50, clientY: 80 });
+  expect(document.activeElement).not.toBe(secondButton);
+});
