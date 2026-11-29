@@ -444,3 +444,36 @@ test("최소 폭 360px에서 거래원 창 머리글의 종목명이 잘리지 �
   const headOverflow = await win.locator(".br-bar").evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(headOverflow).toBeLessThanOrEqual(1);
 });
+
+test("좁은 폭 360px에서도 이동 도구 막대의 신뢰도와 구간 표지가 가로 스크롤 없이 노출된다", async ({ page, scenario }) => {
+  scenario.on((url) => url.pathname === "/api/symbols/005930/brokers", () => ({
+    body: brokerDay({ source: "flow", snapshots: [...TRANSFER_SNAPSHOTS], cursor: "f:1:7" }),
+  }));
+  scenario.reply((url) => url.pathname === "/api/bars" && url.searchParams.get("period") === "1m", {
+    body: { symbol: "005930", venue: "combined", period: "1m", bars: [...TRANSFER_BARS], current: null, nextBefore: null, seq: null },
+  });
+
+  await openBrokersWindow(page, scenario);
+  const win = window_(page);
+  await win.getByRole("group", { name: "보기" }).getByRole("button", { name: "이동", exact: true }).click();
+  await expect(win.getByTestId("broker-transfer-sankey")).toBeVisible();
+
+  await win.evaluate((el) => {
+    const target = el as HTMLElement;
+    target.style.width = "360px";
+    target.style.maxWidth = "360px";
+  });
+
+  const winBox = await win.boundingBox();
+  const confBox = await win.getByTestId("broker-transfer-confidence").boundingBox();
+  const rangeBox = await win.getByTestId("broker-transfer-range").boundingBox();
+  expect(winBox).not.toBeNull();
+  expect(confBox).not.toBeNull();
+  expect(rangeBox).not.toBeNull();
+  expect(confBox!.x).toBeGreaterThanOrEqual(winBox!.x - 1);
+  expect(confBox!.x + confBox!.width).toBeLessThanOrEqual(winBox!.x + winBox!.width + 1);
+  expect(rangeBox!.x).toBeGreaterThanOrEqual(winBox!.x - 1);
+  expect(rangeBox!.x + rangeBox!.width).toBeLessThanOrEqual(winBox!.x + winBox!.width + 1);
+  const barOverflow = await win.locator(".br-tr-bar").evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(barOverflow).toBeLessThanOrEqual(1);
+});

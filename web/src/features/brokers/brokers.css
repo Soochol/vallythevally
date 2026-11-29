@@ -114,9 +114,8 @@
   .br-tbl-head > span, .br-tbl-name, .br-tbl-qty, .br-tbl-tot-label, .br-tbl-tot-val { padding:0 var(--size-4); }
 }
 .br-tr { display:flex; flex:1; flex-direction:column; min-height:0; min-width:0; overflow-y:auto; overflow-x:hidden; background:var(--surface); }
-.br-tr-bar { display:flex; flex:none; align-items:center; justify-content:space-between; gap:var(--size-6); min-height:var(--size-28); padding:var(--size-2) var(--s3); border-bottom:var(--size-1) solid var(--line); background:var(--surface); overflow-x:auto; scrollbar-width:none; }
-.br-tr-bar::-webkit-scrollbar { display:none; }
-.br-tr-controls { display:inline-flex; flex:none; align-items:center; gap:var(--size-4); }
+.br-tr-bar { display:flex; flex:none; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--size-4) var(--size-6); min-height:var(--size-28); padding:var(--size-2) var(--s3); border-bottom:var(--size-1) solid var(--line); background:var(--surface); }
+.br-tr-controls { display:inline-flex; flex:0 1 auto; flex-wrap:wrap; align-items:center; gap:var(--size-4); min-width:0; }
 .br-tr-controls .ui-seg { height:var(--ctl-xs); }
 .br-tr-controls .ui-seg .ui-seg-item { height:var(--size-18); padding:0 var(--size-6); font-size:var(--fs-xs); white-space:nowrap; }
 .br-tr-toggle { display:inline-flex; flex:none; align-items:center; height:var(--ctl-xs); padding:0 var(--size-6); border:var(--size-1) solid var(--line-strong); border-radius:var(--r-s); background:var(--chart-bg); color:var(--text-2); font-size:var(--fs-xs); font-weight:500; white-space:nowrap; }
@@ -129,7 +128,7 @@
 .br-tr-preset:hover:not(:disabled) { border-color:var(--line-strong); background:var(--hover); color:var(--text); }
 .br-tr-preset[aria-pressed=true] { border-color:var(--line-strong); background:var(--raised); color:var(--text); font-weight:600; }
 .br-tr-preset:disabled { opacity:.45; cursor:not-allowed; }
-.br-tr-kpi { display:inline-flex; flex:none; align-items:center; gap:var(--size-8); margin-left:auto; font-size:var(--fs-xs); white-space:nowrap; }
+.br-tr-kpi { display:inline-flex; flex:0 1 auto; flex-wrap:wrap; align-items:center; gap:var(--size-3) var(--size-6); margin-left:auto; min-width:0; font-size:var(--fs-xs); white-space:nowrap; }
 .br-tr-kpi-item { display:inline-flex; align-items:baseline; gap:var(--size-3); white-space:nowrap; }
 .br-tr-kpi-label { color:var(--text-3); }
 .br-tr-kpi-sep { color:var(--text-3); }
@@ -205,6 +204,9 @@
 .br-tr-dot[data-group=retail] { background:var(--series-1); }
 .br-tr-dot[data-group=domestic] { background:linear-gradient(135deg, var(--down) 50%, var(--up) 50%); }
 .br-tr-dot[data-group=other] { background:var(--text-3); }
+@container brokers (width < 580px) {
+  .br-tr-kpi { margin-left:0; }
+}
 @container brokers (width < 520px) {
   .br-tr-pair-list { grid-template-columns:1fr; }
 }
