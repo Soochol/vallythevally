@@ -4,9 +4,9 @@ import type { RankingRow } from "../../api/generated/RankingRow";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { LIST_COLUMN_GAP, LIST_EDGE, RateBadge, listRowFill } from "../list/listRow";
 import { useFitted } from "../list/useFitted";
+import { useListCursor } from "../list/useListCursor";
 import { type Column, RANK_WIDTH, columnsFor, fitRankingColumns, placesOf } from "./rankingColumns";
 import { RANKING_NAME } from "./rankingKinds";
-import { nextCode } from "./rankingRows";
 import { RankingRowMenu, type RankingMenuState } from "./RankingRowMenu";
 import { symbolDragProps } from "../../stores/symbolDrag";
 
@@ -38,35 +38,20 @@ export function RankingTable({ ranking, rows, cursor, watched, onChoose, onOpenI
   const columns = useFitted(scroller, all, fit);
   const table = useRef<HTMLTableElement>(null);
   const [menu, setMenu] = useState<RankingMenuState | null>(null);
-  useEffect(() => {
-    if (cursor === null) return;
-    [...(table.current?.querySelectorAll<HTMLTableRowElement>("tbody tr") ?? [])].find((tr) => tr.dataset.code === cursor)?.scrollIntoView({ block: "nearest" });
-  }, [cursor]);
   const menuRow = menu && rows.find((row) => row.code === menu.code);
   useEffect(() => { if (menu && !menuRow) setMenu(null); }, [menu, menuRow]);
   const openMenu = (code: SymbolCode, x: number, y: number) => setMenu({ code, kind: "actions", x, y });
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
-      const line = cursor === null ? null : [...(table.current?.querySelectorAll<HTMLTableRowElement>("tbody tr") ?? [])].find((tr) => tr.dataset.code === cursor);
-      if (!line || cursor === null) return;
-      e.preventDefault();
-      const box = line.getBoundingClientRect();
-      openMenu(cursor, box.x, box.bottom);
-      return;
-    }
-    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      const next = nextCode(rows, cursor, e.key === "ArrowDown" ? 1 : -1);
-      if (next !== null) onCursor(next);
-    } else if (e.key === "Enter") {
-      const row = rows.find((r) => r.code === cursor);
-      if (row) {
-        e.preventDefault();
-        onChoose(row);
-      }
-    }
-  };
+  const { onKeyDown, keyShortcuts } = useListCursor({
+    items: rows,
+    keyOf: (row) => row.code,
+    cursor,
+    onCursor,
+    onActivate: onChoose,
+    onContextMenu: (row, box) => openMenu(row.code, box.x, box.bottom),
+    container: table,
+    rowSelector: "tbody tr",
+    rowAttribute: "data-code",
+  });
   return (
     <div
       ref={scroller}
@@ -74,7 +59,7 @@ export function RankingTable({ ranking, rows, cursor, watched, onChoose, onOpenI
       tabIndex={0}
       data-chart-control
       aria-label="순위 표"
-      aria-keyshortcuts="ArrowUp ArrowDown Enter Shift+F10"
+      aria-keyshortcuts={keyShortcuts}
       data-testid="ranking-scroll"
       onKeyDown={onKeyDown}
       onScroll={(e) => {

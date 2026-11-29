@@ -157,6 +157,10 @@ test("줄을 누르면 같은 연동 색의 차트가 그 종목으로 바뀌고
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Enter");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
+  await page.keyboard.press("Home");
+  await expect(rowOf(page, "005930")).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("End");
+  await expect(rows(page).last()).toHaveAttribute("aria-selected", "true");
 
   await windowTabs(page).locator('[role=tab][data-window-id="ranking"] + .link-dot').click();
   await page.getByRole("menuitemradio", { name: /^B/ }).click();
