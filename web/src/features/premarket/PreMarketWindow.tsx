@@ -129,6 +129,7 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
 
   const error = daysQuery.error?.message ?? compareQuery.error?.message ?? null;
   const loading = daysQuery.isLoading || compareQuery.isLoading;
+  const switchingRange = compareQuery.isPlaceholderData && compareQuery.isFetching;
   const isFocusPending = focusSeries !== null && focusSeries.source === "flow" && lastFocusPt === null;
   const isFocusLive = focusSeries !== null && focusSeries.source === "flow" && lastFocusPt !== null;
   const retry = () => {
@@ -309,7 +310,7 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
               새 자료를 받지 못했습니다
             </Notice>
           )}
-          <div className="pm-workspace">
+          <div className="pm-workspace" aria-busy={switchingRange}>
             <DateListPane
               rangeDates={rangeDates}
               series={series}
