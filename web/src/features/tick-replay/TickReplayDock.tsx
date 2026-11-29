@@ -314,13 +314,14 @@ export function ExploreReplayDock({
         <div className="trd-actions">
           <button
             type="button"
-            className="trd-btn trd-play"
+            className="trd-btn trd-play trd-start-tick"
             data-testid="explore-replay-start-tick"
             disabled={!canStartTick}
             title={canStartTick ? "가리킨 봉 시각부터 틱 재생 (Space)" : startDisabledReason}
             onClick={onStartTick}
           >
             <PlayIcon size={10} />
+            <kbd className="trd-space-kbd">Space</kbd>{" "}
             <span>여기서 틱 재생</span>
           </button>
           <button
