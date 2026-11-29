@@ -11,6 +11,7 @@ import { whaleBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { FeedConnectGate } from "../market-window/MarketWindowGate";
 import { useWindowedRows } from "../market-window/useWindowedRows";
+import { EmptyState, Skeleton } from "../overlay/State";
 import { dropPendingOpen, openResult } from "../screener/resultActions";
 import { symbolDragProps } from "../../stores/symbolDrag";
 import {
@@ -265,6 +266,21 @@ export function WhaleWindow({ id }: { id: WindowId }) {
     return max;
   }, [filtered]);
 
+  const hasActiveFilter =
+    side !== "all"
+    || query.trim() !== ""
+    || minWon !== DEFAULT_WHALE_MIN_WON
+    || customInput.trim() !== ""
+    || clearedAfterId !== null;
+
+  const resetFilters = () => {
+    setSide("all");
+    setQuery("");
+    setCustomInput("");
+    setMinWon(DEFAULT_WHALE_MIN_WON);
+    setClearedAfterId(null);
+  };
+
   const streamColCount = 4 + (streamCols.showPrice ? 1 : 0) + (streamCols.showCount ? 1 : 0) + (streamCols.showNet ? 1 : 0);
   const visibleStreamSlice = filtered.slice(windowed.range.start, windowed.range.end);
 
@@ -330,10 +346,17 @@ export function WhaleWindow({ id }: { id: WindowId }) {
       <div ref={windowed.scroller} className="wh-body" onScroll={windowed.onScroll}>
         {!connected ? (
           <FeedConnectGate message={link?.message} />
-        ) : view === "stream" ? (
-          filtered.length === 0 ? (
-            <p className="wh-empty" data-testid="whale-empty">조건에 맞는 고래 체결이 없습니다</p>
+        ) : !snapshot.initialized ? (
+          <Skeleton label="고래 체결을 불러오는 중" rows={6} />
+        ) : snapshot.watchedCount === 0 && snapshot.events.length === 0 ? (
+          <EmptyState title="감시 중인 종목이 없습니다" />
+        ) : filtered.length === 0 ? (
+          hasActiveFilter ? (
+            <EmptyState title="조건에 맞는 체결이 없습니다" action="필터 지우기" onAction={resetFilters} />
           ) : (
+            <EmptyState title="아직 고래 체결이 없습니다" />
+          )
+        ) : view === "stream" ? (
             <div ref={windowed.list}>
               <table className="wh-table" data-testid="whale-stream-table">
                 <colgroup>
@@ -383,9 +406,6 @@ export function WhaleWindow({ id }: { id: WindowId }) {
                 </tbody>
               </table>
             </div>
-          )
-        ) : rankRows.length === 0 ? (
-          <p className="wh-empty" data-testid="whale-empty">집계할 고래 체결이 없습니다</p>
         ) : (
           <table className="wh-table" data-testid="whale-rank-table">
             <colgroup>
