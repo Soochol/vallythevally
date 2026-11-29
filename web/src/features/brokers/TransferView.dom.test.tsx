@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, expect, test } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
 import type { Bar } from "../../api/generated/Bar";
 import type { FeedBroker } from "../../api/generated/FeedBroker";
 import type { FeedBrokers } from "../../api/generated/FeedBrokers";
@@ -134,4 +134,33 @@ test("다른 날짜 스냅샷으로 바뀌면 이전 날짜의 사용자 선택 
   expect(screen.getByTestId("broker-transfer-preset-all").getAttribute("aria-pressed")).toBe("true");
   expect(screen.getByTestId("broker-transfer-range").textContent).toBe(fullRange);
   expect(screen.getAllByTestId("broker-transfer-link").length).toBeGreaterThan(0);
+});
+
+test("브러시 SVG는 컨테이너 실측 폭을 viewBox로 사용하고 비등방성 왜곡 없이 12px 핸들을 유지한다", () => {
+  const callbacks: (() => void)[] = [];
+  vi.stubGlobal(
+    "ResizeObserver",
+    class ResizeObserver {
+      constructor(callback: () => void) {
+        callbacks.push(callback);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+
+  render(<TransferView snapshots={SNAPSHOTS} gapBefore={GAP_BEFORE} gaps={[]} bars={BARS} axis={AXIS} />);
+
+  const brushWrap = screen.getByTestId("broker-transfer-brush");
+  Object.defineProperty(brushWrap, "clientWidth", { value: 420, configurable: true });
+  act(() => {
+    for (const cb of callbacks) cb();
+  });
+
+  const brushSvg = brushWrap.querySelector("svg");
+  expect(brushSvg?.getAttribute("viewBox")).toBe("0 0 420 38");
+  expect(brushSvg?.getAttribute("preserveAspectRatio")).toBeNull();
+  expect(Number(screen.getByTestId("broker-transfer-brush-left").getAttribute("width"))).toBeGreaterThanOrEqual(12);
+  expect(Number(screen.getByTestId("broker-transfer-brush-right").getAttribute("width"))).toBeGreaterThanOrEqual(12);
 });
