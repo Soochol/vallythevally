@@ -53,14 +53,18 @@ const emit = (scenario: Scenario, sub: string, trades: FeedTrade[]) => scenario.
 
 test("당일 체결을 먼저 구독한 뒤 조회하고 겹치는 행은 실시간만 남기며 새 체결이 맨 위에 붙는다", async ({ page, scenario }) => {
   tradesOf(scenario, "combined");
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/day-summary", {
+    body: { symbol: "005930", venue: "combined", price: 71_300, previousClose: 71_200, open: 71_000, high: 71_500, low: 70_900, volume: 125_000, tradeValueWon: 8_900_000_000, t: at("10:00:03") },
+  });
   const sub = await openTradesWindow(page, scenario);
   await expect(rows(page)).toHaveCount(4);
-  await expect(page.getByTestId("trade-cumulative")).toHaveText("744");
+  await expect(page.getByTestId("trade-cumulative")).toHaveText("125,000");
   await expect(rows(page).first()).toContainText("10:00:03");
   expect(feedRequests(scenario)[0]).toMatchObject({ symbol: "005930", kind: "trades", venue: "combined" });
 
   emit(scenario, sub, [live("10:00:02", 71_250, 30, "krx", 112.34), live("10:00:04", 71_400, -5, "krx", 113.5)]);
   await expect(rows(page)).toHaveCount(4);
+  await expect(page.getByTestId("trade-cumulative")).toHaveText("125,035");
   await expect(page.getByTestId("trades-window")).not.toContainText("10:00:03");
   await expect(rows(page).nth(0)).toContainText("10:00:04");
   await expect(rows(page).nth(0)).toContainText("71,400");

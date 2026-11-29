@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { FeedTrade } from "../../api/generated/FeedTrade";
 import type { TradeTape } from "../../api/generated/TradeTape";
 import type { Venue } from "../../api/generated/Venue";
-import { cumulativeQuantity, emptyTape, MAX_TAPE_ROWS, minAmountWon, recentBuySell, tapeReducer, visibleEntries, type TapeAction } from "./tape";
+import { cumulativeDayVolume, cumulativeQuantity, emptyTape, MAX_TAPE_ROWS, minAmountWon, recentBuySell, tapeReducer, visibleEntries, type TapeAction } from "./tape";
 
 const DAY = Date.UTC(2026, 10, 9) / 1000 - 9 * 3600;
 const at = (hhmmss: string): number => {
@@ -133,4 +133,14 @@ test("초기화하면 앞 거래소의 조회·실시간 체결과 체결강도�
   expect(reset.strength).toBeNull();
   expect(reset.historyVenue).toBeNull();
   expect(times(reset, "krx")).toEqual([]);
+});
+
+test("조회가 500건으로 잘려도 누적은 당일 거래량과 같다", () => {
+  const history = tapeOf(Array.from({ length: MAX_TAPE_ROWS }, (_, i) => print("09:30:00", 70_000 + i, 2)));
+  const beforeLive = run({ type: "history", tape: history });
+  expect(cumulativeDayVolume(beforeLive, "combined", 12_345_678)).toBe(12_345_678);
+  const afterLive = tapeReducer(beforeLive, { type: "live", trades: [live("10:00:00", 71_000, 30, "krx"), live("10:00:01", 71_100, -15, "nxt")], receivedAt: 0 });
+  expect(cumulativeDayVolume(afterLive, "combined", 12_345_678)).toBe(12_345_723);
+  expect(cumulativeDayVolume(afterLive, "krx", 10_000_000)).toBe(10_000_030);
+  expect(cumulativeDayVolume(afterLive, "combined", null)).toBe(cumulativeQuantity(afterLive, "combined"));
 });

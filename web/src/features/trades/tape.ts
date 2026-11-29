@@ -130,10 +130,20 @@ function addTotals(totals: VenueTotals, row: TradeRow): VenueTotals {
   return { ...totals, unknown: totals.unknown + row.quantity };
 }
 
+export function liveQuantity(state: TapeState, venue: Venue): number {
+  if (venue === "combined") return state.liveTotals.krx + state.liveTotals.nxt + state.liveTotals.unknown;
+  return venue === "krx" ? state.liveTotals.krx : state.liveTotals.nxt;
+}
+
 export function cumulativeQuantity(state: TapeState, venue: Venue): number {
   if (venue === "combined") return [state.historyTotals, state.liveTotals].reduce((sum, t) => sum + t.krx + t.nxt + t.unknown, 0);
   const own = (t: VenueTotals) => (venue === "krx" ? t.krx : t.nxt);
   return own(state.historyTotals) + state.historyTotals.unknown + own(state.liveTotals);
+}
+
+export function cumulativeDayVolume(state: TapeState, venue: Venue, daySummaryVolume: number | null): number {
+  if (daySummaryVolume === null) return cumulativeQuantity(state, venue);
+  return daySummaryVolume + liveQuantity(state, venue);
 }
 
 const totalsOf = (rows: readonly TradeRow[]): VenueTotals => rows.reduce(addTotals, NO_TOTALS);

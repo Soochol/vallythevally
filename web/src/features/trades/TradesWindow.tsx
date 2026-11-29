@@ -17,7 +17,7 @@ import { formatQuantity } from "../market-window/format";
 import { useWindowedRows } from "../market-window/useWindowedRows";
 import { EmptyState } from "../overlay/State";
 import { TradeRow } from "./TradeRow";
-import { cumulativeQuantity, formatSecond, MIN_AMOUNT_OPTIONS, minAmountWon, recentBuySell, visibleEntries, type MinAmountKey } from "./tape";
+import { cumulativeDayVolume, formatSecond, MIN_AMOUNT_OPTIONS, minAmountWon, recentBuySell, visibleEntries, type MinAmountKey } from "./tape";
 import { useTradeTape } from "./useTradeTape";
 import "./trades.css";
 
@@ -48,7 +48,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
     replay.kind === "past"
       ? replay.cumVolume
       : replay.kind === "live"
-        ? cumulativeQuantity(state, effectiveVenue)
+        ? cumulativeDayVolume(state, effectiveVenue, quote.volume)
         : null;
   const integratedOnly =
     replay.kind === "past"
