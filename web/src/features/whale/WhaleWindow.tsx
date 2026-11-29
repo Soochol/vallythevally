@@ -20,6 +20,7 @@ import {
   formatWhaleTime,
   formatWhaleWon,
   parseCustomWon,
+  summarizeWhaleEvents,
   WHALE_MIN_PRESETS,
   type WhaleRankSort,
   type WhaleSideFilter,
@@ -96,6 +97,11 @@ export function WhaleWindow({ id }: { id: WindowId }) {
   const filtered = useMemo(
     () => filterWhaleEvents(visibleEvents, minWon, side, query, nameOf),
     [visibleEvents, minWon, side, query, nameByCode],
+  );
+
+  const filteredSummaryBySymbol = useMemo(
+    () => (view === "stream" ? summarizeWhaleEvents(filtered) : null),
+    [view, filtered],
   );
 
   const rankRows = useMemo(
@@ -233,7 +239,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
               </thead>
               <tbody>
                 {filtered.slice(0, 200).map((ev) => {
-                  const summary = snapshot.summaries.get(ev.symbol);
+                  const summary = filteredSummaryBySymbol?.get(ev.symbol);
                   const netWon = summary?.netWon ?? 0;
                   const barPct = Math.min(100, Math.round((ev.amountWon / maxAmount) * 100));
                   return (

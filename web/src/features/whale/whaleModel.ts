@@ -127,16 +127,22 @@ export function filterWhaleEvents(
   });
 }
 
-export function aggregateWhaleRows(
-  events: readonly WhaleEvent[],
-  sort: WhaleRankSort,
-  nameOf: (code: SymbolCode) => string,
-): WhaleRankRow[] {
+export interface WhaleFilteredSummary {
+  readonly buyCount: number;
+  readonly sellCount: number;
+  readonly totalCount: number;
+  readonly buyWon: number;
+  readonly sellWon: number;
+  readonly totalWon: number;
+  readonly netWon: number;
+  readonly lastPrice: number;
+  readonly lastAt: number;
+}
+
+export function summarizeWhaleEvents(events: readonly WhaleEvent[]): ReadonlyMap<SymbolCode, WhaleFilteredSummary> {
   const map = new Map<
     SymbolCode,
     {
-      symbol: SymbolCode;
-      name: string;
       buyCount: number;
       sellCount: number;
       buyWon: number;
@@ -149,8 +155,6 @@ export function aggregateWhaleRows(
     let row = map.get(ev.symbol);
     if (!row) {
       row = {
-        symbol: ev.symbol,
-        name: nameOf(ev.symbol),
         buyCount: 0,
         sellCount: 0,
         buyWon: 0,
@@ -172,11 +176,28 @@ export function aggregateWhaleRows(
       row.lastPrice = ev.price;
     }
   }
-  const rows: WhaleRankRow[] = Array.from(map.values(), (row) => ({
+  const result = new Map<SymbolCode, WhaleFilteredSummary>();
+  for (const [symbol, row] of map) {
+    result.set(symbol, {
+      ...row,
+      totalCount: row.buyCount + row.sellCount,
+      totalWon: row.buyWon + row.sellWon,
+      netWon: row.buyWon - row.sellWon,
+    });
+  }
+  return result;
+}
+
+export function aggregateWhaleRows(
+  events: readonly WhaleEvent[],
+  sort: WhaleRankSort,
+  nameOf: (code: SymbolCode) => string,
+): WhaleRankRow[] {
+  const summarized = summarizeWhaleEvents(events);
+  const rows: WhaleRankRow[] = Array.from(summarized.entries(), ([symbol, row]) => ({
+    symbol,
+    name: nameOf(symbol),
     ...row,
-    totalCount: row.buyCount + row.sellCount,
-    totalWon: row.buyWon + row.sellWon,
-    netWon: row.buyWon - row.sellWon,
   }));
   rows.sort((a, b) => {
     if (sort === "net") return b.netWon - a.netWon || b.totalWon - a.totalWon;
