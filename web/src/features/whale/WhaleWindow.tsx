@@ -50,6 +50,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
   const [view, setView] = useState<WhaleViewMode>("stream");
   const [query, setQuery] = useState("");
   const [rankSort, setRankSort] = useState<WhaleRankSort>("count");
+  const [clearedAfterId, setClearedAfterId] = useState<number | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [bodyWidth, setBodyWidth] = useState(600);
 
@@ -87,9 +88,14 @@ export function WhaleWindow({ id }: { id: WindowId }) {
 
   const nameOf = (code: SymbolCode): string => nameByCode.get(code) ?? code;
 
+  const visibleEvents = useMemo(
+    () => (clearedAfterId === null ? snapshot.events : snapshot.events.filter((ev) => ev.id > clearedAfterId)),
+    [snapshot.events, clearedAfterId],
+  );
+
   const filtered = useMemo(
-    () => filterWhaleEvents(snapshot.events, minWon, side, query, nameOf),
-    [snapshot.events, minWon, side, query, nameByCode],
+    () => filterWhaleEvents(visibleEvents, minWon, side, query, nameOf),
+    [visibleEvents, minWon, side, query, nameByCode],
   );
 
   const rankRows = useMemo(
@@ -113,8 +119,11 @@ export function WhaleWindow({ id }: { id: WindowId }) {
   };
 
   const handleClear = () => {
-    whaleBook.clear();
-    if (paused) setFrozenSnapshot(whaleBook.getSnapshot());
+    let maxId = clearedAfterId ?? 0;
+    for (const ev of snapshot.events) {
+      if (ev.id > maxId) maxId = ev.id;
+    }
+    setClearedAfterId(maxId);
   };
 
   const applyCustomAmount = (raw: string) => {
@@ -153,7 +162,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
           <button type="button" className="wh-action-btn" aria-pressed={paused} onClick={togglePause} data-testid="whale-pause">
             {paused ? "재생" : "일시정지"}
           </button>
-          <button type="button" className="wh-action-btn" onClick={handleClear} data-testid="whale-clear">클리어</button>
+          <button type="button" className="wh-action-btn" onClick={handleClear} data-testid="whale-clear">비우기</button>
         </div>
       </div>
 
