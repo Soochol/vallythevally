@@ -116,3 +116,14 @@ test("메뉴로 취소한 주문의 답이 없으면 상태 막대가 알리고 
   const [first, second] = batchWrites(scenario);
   expect(batchIdOf(second!)).toBe(batchIdOf(first!));
 });
+
+test("칩을 끄는 동안 창이 초점을 잃으면 끌기가 중단되고 이후 마우스를 놓아도 취소되지 않는다", async ({ page, scenario }) => {
+  const api = await open(page, scenario, TWO_AT_BASE());
+  await dragChip(page, chipAt(page, "buy", BASE), OUTSIDE, false);
+  await expect(page.getByTestId("order-ghost")).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await expect(page.getByTestId("order-ghost")).toHaveCount(0);
+  await page.mouse.up();
+  expect(api.writes).toHaveLength(0);
+  await expect(chipAt(page, "buy", BASE)).toHaveText("12");
+});
