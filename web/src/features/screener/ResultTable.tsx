@@ -4,7 +4,7 @@ import type { ScreenerResult } from "../../api/generated/ScreenerResult";
 import type { ScreenerRow } from "../../api/generated/ScreenerRow";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
-import { direction, formatMillionWonCompact, formatPercent, formatPrice, MINUS } from "../../lib/format";
+import { direction, formatMillionWonCompact, formatPercent, formatPrice, formatSignedMillionWonCompact, MINUS } from "../../lib/format";
 import {
   matchedDateText,
   nextSort,
@@ -270,7 +270,7 @@ export function ResultTable({ screen, asOf, rows, selected, keyboardFocus = null
           if (col === "programNetMillionWon") {
             const val = row.programNetMillionWon;
             return (
-              <td key={col} className={`${pad} text-right text-xs`}>
+              <td key={col} className={`${pad} text-right text-xs`} title={val === undefined ? undefined : formatSignedMillion(val)}>
                 {val === undefined ? (
                   <span className="text-text-3">—</span>
                 ) : (
@@ -278,7 +278,7 @@ export function ResultTable({ screen, asOf, rows, selected, keyboardFocus = null
                     {showBars && maxes.program > 0 && val !== 0 && (
                       <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("signed", val)}`} style={{ width: `${barWidthPct(val, maxes.program)}%` }} />
                     )}
-                    <span className={`relative font-[500] ${amountTone(val)}`}>{formatSignedMillion(val)}</span>
+                    <span className={`relative font-[500] ${amountTone(val)}`}>{formatSignedMillionWonCompact(val)}</span>
                   </span>
                 )}
               </td>
@@ -287,7 +287,7 @@ export function ResultTable({ screen, asOf, rows, selected, keyboardFocus = null
           if (col === "whaleNetMillionWon") {
             const val = row.whaleNetMillionWon;
             return (
-              <td key={col} className={`${pad} text-right text-xs`}>
+              <td key={col} className={`${pad} text-right text-xs`} title={val === undefined ? undefined : formatSignedMillion(val)}>
                 {val === undefined ? (
                   <span className="text-text-3">—</span>
                 ) : (
@@ -295,7 +295,7 @@ export function ResultTable({ screen, asOf, rows, selected, keyboardFocus = null
                     {showBars && maxes.whale > 0 && val !== 0 && (
                       <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("signed", val)}`} style={{ width: `${barWidthPct(val, maxes.whale)}%` }} />
                     )}
-                    <span className={`relative font-[500] ${amountTone(val)}`}>{formatSignedMillion(val)}</span>
+                    <span className={`relative font-[500] ${amountTone(val)}`}>{formatSignedMillionWonCompact(val)}</span>
                   </span>
                 )}
               </td>

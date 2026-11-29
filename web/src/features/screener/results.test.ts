@@ -85,7 +85,9 @@ test("미시 수급 값이 있으면 프로그램·고래·VI 열을 함께 표�
   expect(html).toContain('aria-label="프로그램 순으로 정렬"');
   expect(html).toContain('aria-label="고래 순으로 정렬"');
   expect(html).toContain('aria-label="VI 순으로 정렬"');
-  expect(html).toContain("+1,300백만");
-  expect(html).toContain("−250백만");
+  expect(html).toContain("+13.0억");
+  expect(html).toContain("−2.5억");
+  expect(html).toContain('title="+1,300백만"');
+  expect(html).toContain('title="−250백만"');
   expect(html).toContain("2회");
 });

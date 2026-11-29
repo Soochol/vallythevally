@@ -135,7 +135,7 @@ test("프로그램 순매수와 신고가 조건식을 만들고 실행해 프�
 
   fireEvent.click(within(editor).getAllByRole("button", { name: "실행" })[0]!);
   expect(await screen.findByText("가상교차급증")).toBeTruthy();
-  expect(screen.getByText("+1,700백만")).toBeTruthy();
+  expect(screen.getByText("+17.0억")).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "스크리너 열 설정" }));
   const colDialog = await screen.findByRole("dialog", { name: "스크리너 열 설정" });

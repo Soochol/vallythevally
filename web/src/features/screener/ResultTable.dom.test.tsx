@@ -149,3 +149,34 @@ test("고른 줄은 data-active를 가져 흐린 글자를 --text-2로 올리는
   expect(activeRow.querySelector(".text-text-3")).toBeTruthy();
   expect(componentsCss).toMatch(/\[data-active\]\s+\.text-text-3[^{]*\{\s*color\s*:\s*var\(--text-2\)\s*;?\s*\}/);
 });
+
+test("프로그램·고래 순매수 큰 값은 조·억 축약 표기로 그리고 원래 백만 단위는 title에 남긴다", () => {
+  renderWithProviders(
+    <ResultTable
+      screen={SCREEN}
+      asOf="2026-11-12"
+      rows={[
+        {
+          symbol: "005930",
+          name: "삼성전자",
+          close: 70_000,
+          changeRate: 2.5,
+          matchedDate: "2026-11-12",
+          latestBarDate: "2026-11-12",
+          provisional: false,
+          programNetMillionWon: 1_234_567,
+          whaleNetMillionWon: -34_500,
+        },
+      ]}
+      selected={null}
+      sort={DEFAULT_SORT}
+      onSort={vi.fn()}
+      onSelect={vi.fn()}
+      onOpenInCell={vi.fn()}
+    />,
+  );
+  const programCell = screen.getByTitle("+1,234,567백만");
+  const whaleCell = screen.getByTitle("−34,500백만");
+  expect(programCell.textContent).toBe("+1.2조");
+  expect(whaleCell.textContent).toBe("−345억");
+});
