@@ -22,8 +22,11 @@ const TODAY: TradePrint[] = [
 const tradesOf = (scenario: Scenario, venue: Venue) => scenario.on(
   (url) => url.pathname === "/api/symbols/005930/trades",
   (request) => {
-    const asked = new URL(request.url()).searchParams.get("venue") as Venue;
-    const trades = asked === "combined" ? TODAY : TODAY.filter((t) => t.exchange === asked);
+    const params = new URL(request.url()).searchParams;
+    const asked = params.get("venue") as Venue;
+    const minAmount = Number(params.get("min_amount") ?? "0");
+    const byVenue = asked === "combined" ? TODAY : TODAY.filter((t) => t.exchange === asked);
+    const trades = minAmount > 0 ? byVenue.filter((t) => t.price * Math.abs(t.quantity) >= minAmount) : byVenue;
     return { body: { symbol: "005930", venue: asked === "nxt" && venue === "combined" ? "combined" : asked, trades, skippedRows: 0 } };
   },
 );

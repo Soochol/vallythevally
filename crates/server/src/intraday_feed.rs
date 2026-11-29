@@ -133,6 +133,13 @@ fn pages_param(q: &HashMap<String, String>) -> Result<Option<usize>, ApiFailure>
         .transpose()
 }
 
+fn min_amount_param(q: &HashMap<String, String>) -> Result<u64, ApiFailure> {
+    match q.get("min_amount") {
+        None => Ok(0),
+        Some(s) => s.parse::<u64>().map_err(|_| ApiFailure::bad_request(format!("min_amount는 0 이상의 정수여야 합니다: {s}"))),
+    }
+}
+
 async fn trades(State(st): State<Arc<AppState>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::TradeTape>, ApiFailure> {
     let requested = venue_param(&q)?.unwrap_or(Venue::Combined);
     let limit = match q.get("limit") {
@@ -140,11 +147,12 @@ async fn trades(State(st): State<Arc<AppState>>, Path(code): Path<String>, Query
         Some(s) => s.parse::<usize>().ok().filter(|n| (1..=MAX_TRADE_LIMIT).contains(n)).ok_or_else(|| ApiFailure::bad_request(format!("limit은 1~{MAX_TRADE_LIMIT}입니다: {s}")))?,
     };
     let max_pages = pages_param(&q)?.unwrap_or(MAX_PAGES);
+    let min_amount = min_amount_param(&q)?;
     let stock = listed_stock(&st, &code).await?;
     let nxt_enabled = symbol_list(&st).await?.get(Symbol::Stock(stock)).is_some_and(|info| info.nxt_enabled);
     let venue = effective_venue(requested, nxt_enabled);
     require(&st, Lookup::Trades, MarketFeature::Trades)?;
-    let (trades, skipped_rows) = walk_trades(st.source.as_ref(), stock, venue, limit, max_pages).await.map_err(|e| Lookup::Trades.failure(e, st.clock.now()))?;
+    let (trades, skipped_rows) = walk_trades(st.source.as_ref(), stock, venue, limit, max_pages, min_amount).await.map_err(|e| Lookup::Trades.failure(e, st.clock.now()))?;
     Ok(Json(api::TradeTape { symbol: symbol_code(stock), venue: venue.into(), trades, skipped_rows }))
 }
 
@@ -394,14 +402,18 @@ fn collected_program_point(row: CollectedProgramRow) -> api::ProgramTradePoint {
     }
 }
 
-async fn walk_trades(source: &dyn MarketSource, code: StockCode, venue: Venue, limit: usize, max_pages: usize) -> Result<(Vec<api::TradePrint>, u32), BarError> {
+async fn walk_trades(source: &dyn MarketSource, code: StockCode, venue: Venue, limit: usize, max_pages: usize, min_amount: u64) -> Result<(Vec<api::TradePrint>, u32), BarError> {
     let (mut trades, mut skipped) = (Vec::new(), 0);
     let mut seen_keys = HashSet::new();
     let mut cont: Option<Cursor> = None;
     for _ in 0..max_pages {
         let priority = if cont.is_none() { Priority::Screen } else { Priority::ScreenBulk };
         let page = source.trades_page(code, venue, cont.clone(), priority).await?;
-        trades.extend(page.rows);
+        if min_amount == 0 {
+            trades.extend(page.rows);
+        } else {
+            trades.extend(page.rows.into_iter().filter(|row| row.price.saturating_mul(row.quantity.unsigned_abs()) >= min_amount));
+        }
         skipped += page.skipped;
         if trades.len() >= limit {
             break;

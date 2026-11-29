@@ -144,3 +144,19 @@ test("조회가 500건으로 잘려도 누적은 당일 거래량과 같다", ()
   expect(cumulativeDayVolume(afterLive, "krx", 10_000_000)).toBe(10_000_030);
   expect(cumulativeDayVolume(afterLive, "combined", null)).toBe(cumulativeQuantity(afterLive, "combined"));
 });
+
+test("큰 체결 1건 뒤 작은 체결 600건이 와도 1억 필터에 그 1건이 남는다", () => {
+  const actions: TapeAction[] = [
+    { type: "live", trades: [live("10:00:00", 100_000, 1_500, "krx")], receivedAt: 0 },
+    ...Array.from({ length: 600 }, (_, i): TapeAction => ({
+      type: "live",
+      trades: [live("10:01:00", 70_000, 1 + (i % 3), "krx")],
+      receivedAt: 0,
+    })),
+  ];
+  const state = run(...actions);
+  expect(visibleEntries(state, "combined", minAmountWon("all")).entries).toHaveLength(MAX_TAPE_ROWS);
+  const big = visibleEntries(state, "combined", minAmountWon("100m")).entries;
+  expect(big).toHaveLength(1);
+  expect(big[0]).toMatchObject({ kind: "trade", price: 100_000, quantity: 1_500 });
+});

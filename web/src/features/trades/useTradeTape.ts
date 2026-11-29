@@ -9,8 +9,8 @@ import { emptyTape, MAX_TAPE_ROWS, type TapeAction, type TapeState, tapeReducer 
 
 export type HistoryStatus = "loading" | "ready" | "failed";
 
-export const tradeHistoryPath = (code: SymbolCode, venue: Venue, pages?: number): string =>
-  `/api/symbols/${encodeURIComponent(code)}/trades?venue=${venue}&limit=${MAX_TAPE_ROWS}${pages === undefined ? "" : `&pages=${pages}`}`;
+export const tradeHistoryPath = (code: SymbolCode, venue: Venue, pages?: number, minWon = 0): string =>
+  `/api/symbols/${encodeURIComponent(code)}/trades?venue=${venue}&limit=${MAX_TAPE_ROWS}${pages === undefined ? "" : `&pages=${pages}`}${minWon > 0 ? `&min_amount=${minWon}` : ""}`;
 
 interface Held {
   readonly code: SymbolCode;
@@ -24,6 +24,7 @@ export function useTradeTape(
   venue: Venue,
   historyPages?: number,
   enabled = true,
+  minWon = 0,
 ) {
   const [held, fold] = useFrameFold<Held>(() => ({ code, venue, tape: emptyTape }));
   const state = held.code === code && held.venue === venue ? held.tape : emptyTape;
@@ -71,7 +72,7 @@ export function useTradeTape(
       dispatch({ type: "history", tape });
       setHistory("ready");
     };
-    const fetchTape = (pages?: number) => getJson<TradeTape>(tradeHistoryPath(code, venue, pages), controller.signal);
+    const fetchTape = (pages?: number) => getJson<TradeTape>(tradeHistoryPath(code, venue, pages, minWon), controller.signal);
     if (historyPages !== undefined) {
       fetchTape(historyPages).then(settle, () => {
         if (!controller.signal.aborted) setHistory("failed");
@@ -96,7 +97,7 @@ export function useTradeTape(
       );
     }
     return () => controller.abort();
-  }, [code, venue, historyPages, dispatch, attempt, enabled]);
+  }, [code, venue, historyPages, minWon, dispatch, attempt, enabled]);
 
   return { state, dispatch, history, feedError, retry };
 }

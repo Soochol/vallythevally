@@ -30,10 +30,10 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
   const replayEnabled = useBookReplayEnabled(code, id);
   const cursor = useWorkspaceReplayCursor(code, id);
   const isLive = cursor.kind === "live";
-  const { state, history, feedError, retry } = useTradeTape(marketSocket, code, venue, undefined, isLive);
-  const quote = useDayQuote(code, venue);
   const [minKey, setMinKey] = useState<MinAmountKey>("all");
   const minWon = minAmountWon(minKey);
+  const { state, history, feedError, retry } = useTradeTape(marketSocket, code, venue, undefined, isLive, minWon);
+  const quote = useDayQuote(code, venue);
   const replay = useTradesReplay(code, cursor, venue, minWon, id);
   const previousClose =
     replay.kind === "past"
