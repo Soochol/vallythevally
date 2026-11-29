@@ -8,6 +8,7 @@ import { useFeedLink } from "../../stores/kiwoomLink";
 import { FeedConnectGate, useLinkedSymbol } from "../market-window/MarketWindowGate";
 import { Popover } from "../overlay/Popover";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
+import { Notice } from "../ui/Notice";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { DateListPane } from "./DateListPane";
 import {
@@ -121,6 +122,10 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
   const loading = daysQuery.isLoading || compareQuery.isLoading;
   const isFocusPending = focusSeries !== null && focusSeries.source === "flow" && lastFocusPt === null;
   const isFocusLive = focusSeries !== null && focusSeries.source === "flow" && lastFocusPt !== null;
+  const retry = () => {
+    void daysQuery.refetch();
+    void compareQuery.refetch();
+  };
 
   return (
     <div
@@ -273,14 +278,8 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
 
       {stockSymbol === null ? (
         <EmptyState title="주식을 선택하면 장전 예상체결 추이를 볼 수 있습니다" />
-      ) : error !== null ? (
-        <ErrorState
-          message={error}
-          retry={() => {
-            void daysQuery.refetch();
-            void compareQuery.refetch();
-          }}
-        />
+      ) : error !== null && series.length === 0 ? (
+        <ErrorState message="장전 예상체결 자료를 받지 못했습니다" detail={error} retry={retry} />
       ) : loading && series.length === 0 ? (
         <Skeleton label="장전 예상체결 자료를 불러오는 중입니다" rows={6} />
       ) : rangeDates.length === 0 ? (
@@ -290,26 +289,33 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
           <EmptyState title="수집된 장전 예상체결 자료가 없습니다" />
         )
       ) : (
-        <div className="pm-workspace">
-          <DateListPane
-            rangeDates={rangeDates}
-            series={series}
-            focusDate={focusDate}
-            hoveredDate={hoveredDate}
-            pinnedDate={pinnedDate}
-            range={range}
-            onHoverDate={handleHoverDate}
-            onTogglePin={handleTogglePin}
-            onClearPin={handleClearPin}
-          />
-          <OverlayChart
-            series={series}
-            unit={unit}
-            compareSeries={compareSeries}
-            comparePinned={isShowingPinned}
-            onClearPin={handleClearPin}
-          />
-        </div>
+        <>
+          {error !== null && (
+            <Notice tone="warning" className="pm-stale-notice" action={{ label: "다시 시도", onClick: retry }}>
+              새 자료를 받지 못했습니다
+            </Notice>
+          )}
+          <div className="pm-workspace">
+            <DateListPane
+              rangeDates={rangeDates}
+              series={series}
+              focusDate={focusDate}
+              hoveredDate={hoveredDate}
+              pinnedDate={pinnedDate}
+              range={range}
+              onHoverDate={handleHoverDate}
+              onTogglePin={handleTogglePin}
+              onClearPin={handleClearPin}
+            />
+            <OverlayChart
+              series={series}
+              unit={unit}
+              compareSeries={compareSeries}
+              comparePinned={isShowingPinned}
+              onClearPin={handleClearPin}
+            />
+          </div>
+        </>
       )}
     </div>
   );

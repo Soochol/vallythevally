@@ -469,3 +469,61 @@ test("08:00 대기 상태에서 과거 범위 밴드가 보이고 틱이 들어�
   await expect(page.getByTestId("premarket-vol-series")).toBeVisible();
   await expect(page.getByTestId("premarket-head-metrics")).toContainText("+3.50%");
 });
+
+test("실시간 폴링 중 오류가 나도 기존 차트를 유지하고 경고 알림으로 재시도할 수 있다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [
+    { id: "cell-0", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS },
+    { id: "premarket", link: "a", kind: "premarket" },
+    ...layout.windows.filter((w) => w.kind !== "chart"),
+  ];
+  scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+
+  let compareHits = 0;
+  scenario.on(
+    (url) => /^\/api\/symbols\/005930\/premarket\/days$/.test(url.pathname),
+    () => ({ body: { symbol: "005930", days: ["20261126", "20261127"] } }),
+  );
+  scenario.on(
+    (url) => /^\/api\/symbols\/005930\/premarket\/compare$/.test(url.pathname),
+    () => {
+      compareHits++;
+      if (compareHits === 2) {
+        return { status: 500, body: { error: { code: "internal", message: "일시 오류", reason: null, retryAt: null, manualActionRequired: false } } };
+      }
+      const pct = compareHits >= 3 ? 3.8 : 2.1;
+      const flowDay: PreMarketDaySeries = {
+        date: "20261127",
+        source: "flow",
+        points: [
+          { secOfDay: 31800, expectedPriceWon: 71400, expectedReturnPct: 2.0, expectedQty: 10000, expectedTurnoverMillionWon: 714 },
+          { secOfDay: 32100, expectedPriceWon: 72600, expectedReturnPct: pct, expectedQty: 24000, expectedTurnoverMillionWon: 1742 },
+        ],
+        lateDropPct: 0,
+        classification: "genuineGap",
+        openPriceWon: null,
+        return0900Pct: null,
+        return0905Pct: null,
+        return0910Pct: null,
+      };
+      return { body: { symbol: "005930", series: [SAMSUNG_SERIES["20261126"]!, flowDay] } };
+    },
+  );
+
+  await page.clock.install({ time: Date.parse("2026-11-27T08:55:00+09:00") });
+  await page.goto("/");
+  await tabOf(page, "premarket").click();
+  const win = page.getByTestId("premarket-window");
+  await expect(win.getByTestId("premarket-overlay-chart")).toBeVisible();
+  await expect(win.getByTestId("premarket-head-metrics")).toContainText("+2.10%");
+
+  await page.clock.runFor(5_500);
+  await expect(win.getByTestId("premarket-overlay-chart")).toBeVisible();
+  const notice = win.getByRole("status").filter({ hasText: "새 자료를 받지 못했습니다" });
+  await expect(notice).toBeVisible();
+
+  await notice.getByRole("button", { name: "다시 시도" }).click();
+  await expect(win.getByTestId("premarket-head-metrics")).toContainText("+3.80%");
+  await expect(notice).toHaveCount(0);
+});

@@ -31,6 +31,7 @@
 .pm-swatch-line[data-state=below] { background:var(--down); }
 .pm-swatch-line[data-kind=compare] { background:var(--series-1); }
 
+.pm-stale-notice { flex:none; border-top:0; border-right:0; border-left:0; border-radius:0; }
 .pm-workspace { display:grid; flex:1; grid-template-columns:var(--pm-side-w) minmax(0, 1fr); min-height:0; min-width:0; overflow:hidden; }
 .pm-side { display:flex; flex-direction:column; min-height:0; min-width:0; border-right:var(--size-1) solid var(--line); background:var(--strip-bg, var(--surface)); overflow:hidden; font-variant-numeric:tabular-nums; }
 .pm-side-head { box-sizing:border-box; display:flex; flex:none; align-items:center; justify-content:space-between; height:var(--win-colhead-h); padding:0 var(--size-8); border-bottom:var(--size-1) solid var(--line); color:var(--text-3); font-size:var(--fs-xs); font-weight:500; }
