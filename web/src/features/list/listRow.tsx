@@ -39,7 +39,7 @@ export function ListHead({ template, className = "", title, indent, children }: 
 }
 
 export function SymbolName({ name, code, id }: { name: string; code: SymbolCode; id?: string }) {
-  return <b id={id} title={name === code ? code : `${name} ${code}`} className="block min-w-0 truncate text-b font-[600] tracking-[-0.01em] text-text-name">{name}</b>;
+  return <b id={id} title={name === code ? code : `${name} ${code}`} className="block min-w-0 truncate text-b font-[600] tracking-[-0.01em] text-text-name phone:text-m">{name}</b>;
 }
 
 export function PriceText({ children, direction, id }: { children: ReactNode; direction?: ChangeDirection; id?: string }) {

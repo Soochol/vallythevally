@@ -51,7 +51,8 @@ test("토스트가 탭 줄과 safe-area 위에 놓인다", async ({ page, scenar
   await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "관심종목" }).click();
   const watch = page.locator("section[aria-label='관심종목']");
   await watch.getByRole("button", { name: "편집" }).click();
-  await watch.getByRole("button", { name: "삼성전자 지우기" }).click();
+  await watch.getByRole("button", { name: "삼성전자 행 동작" }).click();
+  await page.getByRole("menu", { name: "삼성전자 행 동작" }).getByRole("menuitem", { name: "관심종목에서 빼기" }).click();
   const toastStack = page.locator(".ui-toast-stack");
   await expectSafeAreaRespected(page, toastStack);
   const toastBottom = await toastStack.evaluate((el) => el.getBoundingClientRect().bottom);
@@ -111,7 +112,8 @@ test("배너와 저장 실패 띠가 safe-area 안에 놓인다", async ({ page,
   await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "관심종목" }).click();
   const watch = page.locator("section[aria-label='관심종목']");
   await watch.getByRole("button", { name: "편집" }).click();
-  await watch.getByRole("button", { name: "삼성전자 지우기" }).click();
+  await watch.getByRole("button", { name: "삼성전자 행 동작" }).click();
+  await page.getByRole("menu", { name: "삼성전자 행 동작" }).getByRole("menuitem", { name: "관심종목에서 빼기" }).click();
   await expectSafeAreaRespected(page, page.getByTestId("shell-banner"));
   await expectSafeAreaRespected(page, page.getByTestId("phone-save-band"));
 });

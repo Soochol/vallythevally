@@ -285,6 +285,12 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
   const [hover, setHover] = useState<{ target: DropTarget; how: DropHow } | null>(null);
   const [dragged, setDragged] = useState<WatchRowRef | null>(null);
   const [slotHover, setSlotHover] = useState<"move" | "copy" | null>(null);
+  const [swipedRow, setSwipedRow] = useState<string | null>(null);
+  const swipedRowRef = useRef<string | null>(null);
+  swipedRowRef.current = swipedRow;
+  useEffect(() => {
+    if (editing) setSwipedRow(null);
+  }, [editing]);
   const localScroller = useRef<HTMLDivElement>(null);
   const scroller = scrollerRef ?? localScroller;
   const [focusRow, setFocusRow] = useState<WatchRowRef | null>(null);
@@ -432,15 +438,98 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
     }
     endDrag();
   };
-  const latest = useRef<DragState>(null as unknown as DragState);
+  const pointerStart = (e: React.PointerEvent<HTMLButtonElement>, row: WatchRowRef) => {
+    if (e.button > 0) return;
+    e.preventDefault();
+    setSwipedRow(null);
+    setDragged(row);
+    const pointerId = e.pointerId;
+    let raf: number | null = null;
+    let lastY = e.clientY;
+    let targetRef: { target: DropTarget; index: number | null } | null = null;
+
+    const updateTarget = () => {
+      raf = null;
+      const box = scroller.current;
+      if (!box) return;
+      const items = box.querySelectorAll<HTMLLIElement>("li[data-row]");
+      let hit: { target: DropTarget; index: number | null } | null = null;
+      for (const item of items) {
+        const rect = item.getBoundingClientRect();
+        if (lastY >= rect.top && lastY <= rect.bottom) {
+          const code = item.dataset.code;
+          const rawGroup = item.dataset.groupId ?? "";
+          const groupId = rawGroup === "" ? null : rawGroup;
+          const idx = Number(item.dataset.rowIndex);
+          if (code) {
+            hit = {
+              target: { groupId, before: code },
+              index: Number.isFinite(idx) ? idx : null,
+            };
+          }
+          break;
+        }
+      }
+      targetRef = hit;
+      if (!hit) {
+        setHover(null);
+        return;
+      }
+      const currentList = latest.current.list;
+      if (row.groupId !== hit.target.groupId && "refusal" in dropRow(currentList, row, hit.target, "move")) {
+        setHover(null);
+        return;
+      }
+      setHover((now) =>
+        now !== null && now.how === "move" && now.target.groupId === hit.target.groupId && now.target.before === hit.target.before
+          ? now
+          : { target: hit.target, how: "move" },
+      );
+    };
+
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      lastY = ev.clientY;
+      if (raf === null) raf = requestAnimationFrame(updateTarget);
+    };
+
+    const finish = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+      if (raf !== null) {
+        cancelAnimationFrame(raf);
+        if (ev.type === "pointerup") updateTarget();
+      }
+      if (ev.type === "pointerup" && targetRef !== null) {
+        const currentList = latest.current.list;
+        const store = useWatchlistStore.getState();
+        const { target, index: targetIndex } = targetRef;
+        if (row.groupId === target.groupId) {
+          if (targetIndex !== null) store.move(currentList.id, row, targetIndex);
+        } else if ("list" in dropRow(currentList, row, target, "move")) {
+          store.dropRow(currentList.id, row, target, "move");
+          if (target.groupId !== null) setCollapsed(target.groupId, false);
+        }
+      }
+      endDrag();
+    };
+
+    window.addEventListener("pointermove", onMove, { passive: true });
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+  };
+  const latest = useRef<DragState & { pointerStart(e: React.PointerEvent<HTMLButtonElement>, row: WatchRowRef): void }>(null as unknown as DragState & { pointerStart(e: React.PointerEvent<HTMLButtonElement>, row: WatchRowRef): void });
   useLayoutEffect(() => {
-    latest.current = { list, dragged, hover, hoverOver, dropOn, start: setDragged, end: endDrag };
+    latest.current = { list, dragged, hover, hoverOver, dropOn, start: setDragged, end: endDrag, pointerStart };
   });
   const rowDrag = useMemo<RowDrag>(() => ({
     start: (row) => latest.current.start(row),
     over: (e, row) => latest.current.hoverOver(e, { groupId: row.groupId, before: row.code }),
     drop: (e, row, index) => latest.current.dropOn(e, { groupId: row.groupId, before: row.code }, index),
     end: () => latest.current.end(),
+    pointerStart: (e, row) => latest.current.pointerStart(e, row),
   }), []);
   const slotFull = list.groups.length >= MAX_WATCH_GROUPS;
   const slotHowFor = (e: React.DragEvent): "move" | "copy" => (dragged?.groupId != null && copyKeyHeld(e) ? "copy" : "move");
@@ -500,9 +589,10 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
       const i = slice.start + offset;
       const here = hover !== null && hover.target.groupId === sectionId && hover.target.before === code;
       const joins = here && sectionId !== null && hoverVerdict !== null && "list" in hoverVerdict;
+      const key = rowKey({ code, groupId: sectionId });
       return (
         <WatchRow
-          key={rowKey({ code, groupId: sectionId })}
+          key={key}
           list={list}
           code={code}
           groupId={sectionId}
@@ -515,6 +605,8 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
           activeRow={activeRow}
           selection={selection}
           editing={editing}
+          swipeOpen={swipedRow === key}
+          onSwipeOpen={setSwipedRow}
           dropBefore={sameSection ? here : joins}
           dragging={dragged !== null && dragged.code === code && dragged.groupId === sectionId}
           onMoved={setFocusRow}
@@ -555,7 +647,10 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
         role={grouped ? "group" : undefined}
         aria-label={grouped ? list.name : undefined}
         className={scrollClass}
-        onScroll={measureViewport}
+        onScroll={() => {
+          if (swipedRowRef.current !== null) setSwipedRow(null);
+          measureViewport();
+        }}
         onDragLeave={leave}
       >
         {!grouped ? (
