@@ -1,0 +1,89 @@
+// @vitest-environment happy-dom
+import { fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
+import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
+import type { BoardAxis, BrokerTrack } from "./board";
+import { BoardView } from "./BoardView";
+
+const at = (clock: string) => Date.parse(`2026-11-09T${clock}+09:00`) / 1000;
+
+const AXIS: BoardAxis = { from: at("09:00:00"), to: at("09:10:00") };
+const TRACKS: readonly BrokerTrack[] = [
+  {
+    code: "151",
+    name: "키움",
+    cumulative: 400,
+    events: [
+      { t: at("09:02:00"), net: 100, cumulative: 100, first: true, gap: false },
+      { t: at("09:05:00"), net: 300, cumulative: 400, first: false, gap: false },
+    ],
+  },
+];
+
+beforeEach(() => {
+  installDomShims();
+});
+
+resetDomAfterEach();
+
+test("같은 분 구간 안의 포인터 이동은 onCursor를 중복 호출하지 않고 커서 위치만 갱신한다", () => {
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+    frames.push(cb);
+    return frames.length;
+  });
+  vi.stubGlobal("cancelAnimationFrame", () => {});
+
+  const onCursor = vi.fn();
+  const { container } = render(
+    <BoardView
+      tracks={TRACKS}
+      axis={AXIS}
+      gaps={[]}
+      mode="bars"
+      cursor={null}
+      selected={null}
+      onSelect={() => {}}
+      onCursor={onCursor}
+    />,
+  );
+
+  const bars = screen.getByTestId("broker-bars");
+  vi.spyOn(bars, "getBoundingClientRect").mockReturnValue({
+    x: 0,
+    y: 0,
+    left: 0,
+    top: 0,
+    right: 200,
+    bottom: 64,
+    width: 200,
+    height: 64,
+    toJSON: () => ({}),
+  });
+
+  fireEvent.pointerMove(bars, { clientX: 42 });
+  fireEvent.pointerMove(bars, { clientX: 46 });
+  expect(frames).toHaveLength(1);
+  expect(onCursor).not.toHaveBeenCalled();
+
+  frames.shift()!(16);
+  expect(onCursor).toHaveBeenCalledTimes(1);
+  expect(onCursor).toHaveBeenLastCalledWith(at("09:02:59"));
+  const body = container.querySelector(".br-body") as HTMLElement;
+  expect(body.style.getPropertyValue("--br-cursor")).toBe("23%");
+
+  fireEvent.pointerMove(bars, { clientX: 50 });
+  frames.shift()!(32);
+  expect(onCursor).toHaveBeenCalledTimes(1);
+  expect(body.style.getPropertyValue("--br-cursor")).toBe("25%");
+
+  fireEvent.pointerMove(bars, { clientX: 110 });
+  frames.shift()!(48);
+  expect(onCursor).toHaveBeenCalledTimes(2);
+  expect(onCursor).toHaveBeenLastCalledWith(at("09:05:59"));
+
+  fireEvent.pointerLeave(bars);
+  expect(onCursor).toHaveBeenCalledTimes(3);
+  expect(onCursor).toHaveBeenLastCalledWith(null);
+  expect(body.style.getPropertyValue("--br-cursor")).toBe("");
+});

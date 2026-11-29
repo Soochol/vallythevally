@@ -1,12 +1,14 @@
-import { Fragment, memo, type PointerEvent, useMemo } from "react";
+import { type CSSProperties, Fragment, memo, type PointerEvent, useCallback, useEffect, useMemo, useRef } from "react";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { MINUS } from "../../lib/format";
 import { formatQuantity, withSign } from "../market-window/format";
 import { cumulativeUntil, foreignSum, isForeignBroker, listOrder, type BoardAxis, type BrokerTrack, type TrackRun } from "./board";
+import { quantizeCursorTime } from "./BoardView";
 
 const signed = (value: number) => withSign(value, formatQuantity(Math.abs(value)).replace("-", MINUS));
 const SPARK_W = 200;
 const SPARK_H = 22;
+const CURSOR_STEP_SECONDS = 60;
 const EMPTY_RUNS: readonly TrackRun[] = [];
 
 const TrajectoryPlot = memo(function TrajectoryPlot({ runs, cumulative, axis }: { runs: readonly TrackRun[]; cumulative: number | null; axis: BoardAxis }) {
@@ -78,30 +80,76 @@ export function ListView({
   cursor: UnixSeconds | null;
   onCursor(t: UnixSeconds | null): void;
 }) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const rafRef = useRef<number | null>(null);
+  const pendingRatioRef = useRef<number | null>(null);
+  const lastCursorRef = useRef<UnixSeconds | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
+
   const { rows, sellStart } = useMemo(() => listOrder(tracks), [tracks]);
   const span = axis.to - axis.from;
   const cursorRatio = cursor !== null && span > 0 && cursor >= axis.from && cursor <= axis.to ? (cursor - axis.from) / span : null;
 
-  const nets = rows.map((row) => cumulativeUntil(row, cursor));
-  let maxAbs = 0;
-  for (const net of nets) maxAbs = Math.max(maxAbs, Math.abs(net ?? 0));
+  const { nets, maxAbs, foreignTotal } = useMemo(() => {
+    const nextNets = rows.map((row) => cumulativeUntil(row, cursor));
+    let peak = 0;
+    for (const net of nextNets) peak = Math.max(peak, Math.abs(net ?? 0));
+    return { nets: nextNets, maxAbs: peak, foreignTotal: foreignSum(rows, cursor) };
+  }, [rows, cursor]);
 
-  const foreignTotal = foreignSum(rows, cursor);
+  const setHoverRatio = useCallback(
+    (ratio: number | null) => {
+      if (ratio === null) {
+        if (rafRef.current !== null) {
+          cancelAnimationFrame(rafRef.current);
+          rafRef.current = null;
+        }
+        pendingRatioRef.current = null;
+        containerRef.current?.style.removeProperty("--br-cursor");
+        if (lastCursorRef.current !== null) {
+          lastCursorRef.current = null;
+          onCursor(null);
+        }
+        return;
+      }
+      pendingRatioRef.current = ratio;
+      if (rafRef.current !== null) return;
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = null;
+        const nextRatio = pendingRatioRef.current;
+        if (nextRatio === null) return;
+        containerRef.current?.style.setProperty("--br-cursor", `${nextRatio * 100}%`);
+        const nextTime = quantizeCursorTime(axis, nextRatio, CURSOR_STEP_SECONDS);
+        if (lastCursorRef.current !== nextTime) {
+          lastCursorRef.current = nextTime;
+          onCursor(nextTime);
+        }
+      });
+    },
+    [axis, onCursor],
+  );
 
   const handleMove = (event: PointerEvent<HTMLSpanElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
     if (rect.width <= 0) return;
     const ratio = (event.clientX - rect.left) / rect.width;
     if (ratio < 0 || ratio > 1) {
-      onCursor(null);
+      setHoverRatio(null);
       return;
     }
-    onCursor(Math.round(axis.from + ratio * (axis.to - axis.from)));
+    setHoverRatio(ratio);
   };
+
+  const cursorStyle = cursorRatio !== null ? ({ "--br-cursor-sync": `${cursorRatio * 100}%` } as CSSProperties) : undefined;
 
   return (
     <>
-      <div className="br-body" onPointerLeave={() => onCursor(null)}>
+      <div ref={containerRef} className="br-body" style={cursorStyle} onPointerLeave={() => setHoverRatio(null)}>
         <div className="br-list">
           {rows.map((row, index) => {
             const net = nets[index] ?? null;
@@ -115,9 +163,9 @@ export function ListView({
                     <span data-testid="broker-name">{row.name}</span>
                     {foreign && <span className="br-fb">외</span>}
                   </span>
-                  <span className="br-spark" onPointerMove={handleMove} onPointerLeave={() => onCursor(null)}>
+                  <span className="br-spark" onPointerMove={handleMove} onPointerLeave={() => setHoverRatio(null)}>
                     <TrajectoryPlot runs={runsByCode.get(row.code) ?? EMPTY_RUNS} cumulative={row.cumulative} axis={axis} />
-                    {cursorRatio !== null && <span className="br-cursor" data-testid="broker-cursor" style={{ left: `${cursorRatio * 100}%` }} />}
+                    {cursorRatio !== null && <span className="br-cursor" data-testid="broker-cursor" />}
                   </span>
                   <span className="br-row-net" data-tone={tone}>
                     <span data-testid="broker-cumulative">{net === null ? "-" : signed(net)}</span>

@@ -39,8 +39,8 @@
 .br-bars svg { display:block; width:100%; }
 .br-gaps { position:absolute; inset:0; pointer-events:none; overflow:hidden; }
 .br-gap { position:absolute; top:0; bottom:0; min-width:var(--size-2); background:repeating-linear-gradient(-45deg, var(--line-strong) 0 2px, transparent 2px 6px); }
-.br-future { position:absolute; top:0; right:0; bottom:0; background:color-mix(in srgb, var(--chart-bg) 62%, transparent); pointer-events:none; }
-.br-cursor { position:absolute; top:0; bottom:0; width:0; border-left:var(--size-1) dashed var(--text-3); pointer-events:none; }
+.br-future { position:absolute; top:0; right:0; bottom:0; left:var(--br-cursor, var(--br-cursor-sync)); background:color-mix(in srgb, var(--chart-bg) 62%, transparent); pointer-events:none; }
+.br-cursor { position:absolute; top:0; bottom:0; left:var(--br-cursor, var(--br-cursor-sync)); width:0; border-left:var(--size-1) dashed var(--text-3); pointer-events:none; }
 .br-nums { display:grid; align-content:start; gap:var(--size-1); min-height:var(--size-60); font-size:var(--fs-xs); }
 .br-nums[data-mode=numbers] { display:block; height:calc(var(--size-96) + var(--size-8)); min-height:0; overflow-y:auto; padding-right:var(--size-2); scrollbar-width:thin; }
 .br-nums-list { display:grid; align-content:start; gap:0; }
