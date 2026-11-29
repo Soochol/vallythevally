@@ -448,3 +448,39 @@ async fn native_quote_minutes_takes_priority_over_hogaplay_archive_on_overlappin
     assert_eq!(krx_pts[0], json!({"t": unix("20261120", 9, 0), "ask": 400, "bid": 800}));
     assert_eq!(krx_pts[1], json!({"t": unix(MONDAY, 9, 0), "ask": 99, "bid": 48}));
 }
+
+#[tokio::test]
+async fn hogaplay_archive_hides_closing_auction_and_post_1530_reexpansion_like_native() {
+    let archive_root = tempfile::tempdir().unwrap();
+    let archive_dir = archive_root.path().join("parquet");
+    write_hogaplay_snapshots(
+        &archive_dir,
+        "20240827",
+        CODE,
+        &[
+            (151_830_000, 1, 76_100, 76_000, 100, 4),
+            (151_950_000, 2, 76_100, 76_000, 120, 4),
+            (152_015_000, 3, 76_200, 76_100, 900, 3),
+            (152_955_000, 4, 76_200, 76_100, 950, 3),
+            (153_000_000, 5, 76_200, 76_100, 500, 4),
+            (153_014_200, 6, 76_200, 76_100, 600, 4),
+        ],
+    );
+    let harness = start_with_paths(server::shared_data::CollectorPaths::archive_only(archive_dir)).await;
+
+    let one = harness.totals("period=1m&venue=combined&from=2024-08-27&to=2024-08-27").await;
+    assert_eq!(one, shown(&[("15:18", 400, 800), ("15:19", 480, 960)]));
+
+    let five = harness.totals("period=5m&venue=combined&from=2024-08-27&to=2024-08-27").await;
+    assert_eq!(five, shown(&[("15:15", 480, 960)]));
+
+    let sixty = harness.totals("period=60m&venue=combined&from=2024-08-27&to=2024-08-27").await;
+    assert!(sixty.is_empty());
+
+    let krx_one = harness.totals("period=1m&venue=krx&from=2024-08-27&to=2024-08-27").await;
+    assert_eq!(krx_one, shown(&[("15:18", 400, 800), ("15:19", 480, 960)]));
+
+    let depth_one = harness.depth("period=1m&venue=combined&source=close&from=2024-08-27&to=2024-08-27").await;
+    let depth_times: Vec<&str> = depth_one.iter().map(|(t, _, _)| t.as_str()).collect();
+    assert_eq!(depth_times, vec!["15:18", "15:19"]);
+}
