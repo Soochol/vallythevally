@@ -168,7 +168,7 @@ test("빠른 응답(<400ms) 동안에는 차트 로딩 판 자체가 보이지 �
   await page.goto("/");
   await held.received;
 
-  const cover = cell(page).getByRole("status", { name: "차트 불러오는 중" });
+  const cover = cell(page).locator('[role="status"][aria-label="차트 불러오는 중"]');
   await expect(cover).toHaveCount(1);
   const stateAt = (milliseconds: number) =>
     cover.evaluate((node, time) => {
