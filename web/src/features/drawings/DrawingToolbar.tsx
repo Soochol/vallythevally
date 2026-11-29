@@ -1,7 +1,7 @@
 import { Popover } from "../overlay/Popover";
 import { Menu } from "../menu/Menu";
 import { Icon, DRAWING_ICONS, CloseIcon, StarIcon } from "../icons";
-import { type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { surfaceFor } from "../../chart/drawings/DrawingSurface";
 import { inScope } from "../../chart/drawings/frame";
 import { gestureSections } from "../../chart/drawings/gestures";
@@ -25,6 +25,57 @@ export function toolTitle(tool: Tool, keys: ActionKeys, note?: string) {
 }
 
 const GROUP_LABEL = { line: "선", fib: "피보나치·갠", shape: "도형", note: "주석", measure: "측정", pattern: "패턴" };
+
+const RAIL_SELECT_SLOTS = 1;
+const RAIL_UTILITY_SLOTS = 7;
+const RAIL_END_SLOTS = 2;
+
+export function railSlotCount({ groups, modes, pinned }: { groups: number; modes: number; pinned: number }): number {
+  return RAIL_SELECT_SLOTS + groups + modes + RAIL_UTILITY_SLOTS + RAIL_END_SLOTS + pinned;
+}
+
+export type ScrollOverflow = "" | "up" | "down" | "up down";
+
+export function scrollOverflow({ scrollTop, clientHeight, scrollHeight }: { scrollTop: number; clientHeight: number; scrollHeight: number }): ScrollOverflow {
+  const up = scrollTop > 1;
+  const down = scrollTop + clientHeight < scrollHeight - 1;
+  if (up && down) return "up down";
+  if (up) return "up";
+  if (down) return "down";
+  return "";
+}
+
+interface DrawingRailStyle extends CSSProperties {
+  readonly "--rail-slots": number;
+  readonly "--pins": number;
+}
+
+function useScrollOverflow(scroller: React.RefObject<HTMLElement | null>, pinnedCount: number, shownPins: number): ScrollOverflow {
+  const [more, setMore] = useState<ScrollOverflow>("");
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (!element) return;
+    const update = () => {
+      const next = scrollOverflow(element);
+      setMore((prev) => (prev === next ? prev : next));
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    element.addEventListener("scroll", update, { passive: true });
+    update();
+    return () => {
+      observer.disconnect();
+      element.removeEventListener("scroll", update);
+    };
+  }, [scroller]);
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (!element) return;
+    const next = scrollOverflow(element);
+    setMore((prev) => (prev === next ? prev : next));
+  }, [scroller, pinnedCount, shownPins]);
+  return more;
+}
 
 const setToolbarHidden = (toolbarHidden: boolean) => useUiStore.getState().setDrawingPrefs({ toolbarHidden });
 
@@ -89,8 +140,16 @@ function DrawingRail({ help, setHelp, helpAnchor, helpDialog }: RailHelp) {
   const prefs = useUiStore((s) => s.prefs.drawing);
   const keys = useActionKeys();
   const pinnedRun = useRef<HTMLDivElement>(null);
+  const scrollArea = useRef<HTMLDivElement>(null);
   const pinnedTools = prefs.pinnedTools.flatMap((id) => toolOf(id) ?? []);
   const shownPins = usePinnedRoom(pinnedRun, pinnedTools.length);
+  const scrollMore = useScrollOverflow(scrollArea, pinnedTools.length, shownPins);
+  const toolGroups = [...toolsByGroup()];
+  const railModes = MODES.filter((m) => m.id !== "demo");
+  const railStyle: DrawingRailStyle = {
+    "--rail-slots": railSlotCount({ groups: toolGroups.length, modes: railModes.length, pinned: pinnedTools.length }),
+    "--pins": pinnedTools.length,
+  };
   const [lastTools, setLastTools] = useState<Partial<Record<Tool["group"], Tool>>>({});
   useEffect(() => { const tool = active && toolOf(active); if (tool) setLastTools((s) => ({ ...s, [tool.group]: tool })); }, [active]);
   const setTool = (tool: Tool) => { useDrawingSession.getState().setTool(cellId, tool.tool); surfaceFor(cellId)?.focus(); };
@@ -98,32 +157,34 @@ function DrawingRail({ help, setHelp, helpAnchor, helpDialog }: RailHelp) {
   const action = (f: () => void) => { f(); surfaceFor(cellId)?.focus(); };
   const pinnedButton = (tool: Tool, press?: GroupPress) => <button key={tool.tool} className="draw-tool" data-active-tool aria-label={`${tool.label} 고정 도구`} title={toolTitle(tool, keys, "고정")} aria-pressed={active === tool.tool} onClick={() => setTool(tool)} onDoubleClick={() => action(() => useDrawingSession.getState().setTool(cellId, tool.tool, true))} {...press}><Icon path={tool.icon} /></button>;
   const folded = pinnedTools.slice(shownPins);
-  return <nav data-chart-control aria-label="드로잉 도구" className="drawing-toolbar ui-island phone:hidden">
-    <button className="draw-tool" data-active-tool aria-label="선택 도구" title={keyTitle("선택", keys, "select")} aria-pressed={active === null && mode === null} onClick={() => action(() => useDrawingSession.getState().setTool(cellId, null))}><Icon path={DRAWING_ICONS.pointer} /></button>
-    <div className="draw-separator" />
-    {[...toolsByGroup()].map(([group, tools]) => {
-      const t = tools.find((tool) => tool.tool === active) ?? lastTools[group] ?? tools[0]!;
-      const groupButton = (press?: GroupPress) => <button className="draw-tool" data-active-tool data-pinned-run={pinned === t.tool || undefined} title={toolTitle(t, keys, pinned === t.tool ? "연속" : undefined)} aria-label={t.label} aria-pressed={active === t.tool} onClick={() => setTool(t)} onDoubleClick={() => action(() => useDrawingSession.getState().setTool(cellId, t.tool, true))} {...press}><Icon path={t.icon} /></button>;
-      return tools.length > 1
-        ? <ToolGroup key={group} label={`${GROUP_LABEL[group]} 도구`} tools={tools} keys={keys} onChoose={setTool}>{groupButton}</ToolGroup>
-        : <div className="draw-group" key={group}>{groupButton()}</div>;
-    })}
-    <div ref={pinnedRun} className="draw-pinned">
-      {pinnedTools.length > 0 && pinnedTools.slice(0, shownPins - 1).map((tool) => pinnedButton(tool))}
-      {pinnedTools.length > 0 && (folded.length > 0
-        ? <ToolGroup label="고정 도구" tools={folded} keys={keys} onChoose={setTool} pinnable={false}>{(press) => pinnedButton(pinnedTools[shownPins - 1]!, press)}</ToolGroup>
-        : pinnedButton(pinnedTools[shownPins - 1]!))}
+  return <nav data-chart-control aria-label="드로잉 도구" className="drawing-toolbar ui-island phone:hidden" style={railStyle}>
+    <div ref={scrollArea} className="draw-rail-scroll" data-more={scrollMore}>
+      <button className="draw-tool" data-active-tool aria-label="선택 도구" title={keyTitle("선택", keys, "select")} aria-pressed={active === null && mode === null} onClick={() => action(() => useDrawingSession.getState().setTool(cellId, null))}><Icon path={DRAWING_ICONS.pointer} /></button>
+      <div className="draw-separator" />
+      {toolGroups.map(([group, tools]) => {
+        const t = tools.find((tool) => tool.tool === active) ?? lastTools[group] ?? tools[0]!;
+        const groupButton = (press?: GroupPress) => <button className="draw-tool" data-active-tool data-pinned-run={pinned === t.tool || undefined} title={toolTitle(t, keys, pinned === t.tool ? "연속" : undefined)} aria-label={t.label} aria-pressed={active === t.tool} onClick={() => setTool(t)} onDoubleClick={() => action(() => useDrawingSession.getState().setTool(cellId, t.tool, true))} {...press}><Icon path={t.icon} /></button>;
+        return tools.length > 1
+          ? <ToolGroup key={group} label={`${GROUP_LABEL[group]} 도구`} tools={tools} keys={keys} onChoose={setTool}>{groupButton}</ToolGroup>
+          : <div className="draw-group" key={group}>{groupButton()}</div>;
+      })}
+      <div ref={pinnedRun} className="draw-pinned">
+        {pinnedTools.length > 0 && pinnedTools.slice(0, shownPins - 1).map((tool) => pinnedButton(tool))}
+        {pinnedTools.length > 0 && (folded.length > 0
+          ? <ToolGroup label="고정 도구" tools={folded} keys={keys} onChoose={setTool} pinnable={false}>{(press) => pinnedButton(pinnedTools[shownPins - 1]!, press)}</ToolGroup>
+          : pinnedButton(pinnedTools[shownPins - 1]!))}
+      </div>
+      <div className="draw-separator" />
+      {railModes.map((m) => <button key={m.id} className="draw-tool" data-active-tool aria-label={m.label} title={m.label} aria-pressed={mode === m.id} onClick={() => action(() => useDrawingSession.setState({ tool: null, mode: mode === m.id ? null : m.id }))}><Icon path={m.icon} /></button>)}
+      <MagnetButton action={action} keys={keys} />
+      <button className="draw-tool" aria-label="연속 그리기" title={keyTitle("연속 그리기", keys, "keepDrawing")} aria-pressed={prefs.keepDrawing} onClick={() => action(() => setPrefs({ keepDrawing: !prefs.keepDrawing }))}><Icon path={DRAWING_ICONS.keepDrawing} /></button>
+      <button className="draw-tool" aria-label="즐겨찾기 퀵 바" title={prefs.favoritesBar ? "즐겨찾기 퀵 바 숨기기" : "즐겨찾기 퀵 바 보이기"} aria-pressed={prefs.favoritesBar} onClick={() => action(() => setPrefs({ favoritesBar: !prefs.favoritesBar }))}><StarIcon size={16} /></button>
+      <div className="draw-separator" />
+      <button className="draw-tool" data-tone={prefs.lockAll ? "warn" : undefined} aria-label="모든 드로잉 잠그기" title={prefs.lockAll ? "모든 드로잉 잠금 풀기" : "모든 드로잉 잠그기"} aria-pressed={prefs.lockAll} onClick={() => action(() => setPrefs({ lockAll: !prefs.lockAll }))}><Icon path={prefs.lockAll ? DRAWING_ICONS.lockAll : DRAWING_ICONS.unlocked} /></button>
+      <button className="draw-tool" data-tone={prefs.hideAll ? "warn" : undefined} aria-label="모든 드로잉 숨기기" title={keyTitle(prefs.hideAll ? "모든 드로잉 보이기" : "모든 드로잉 숨기기", keys, "hideAll")} aria-pressed={prefs.hideAll} onClick={() => action(() => setPrefs({ hideAll: !prefs.hideAll }))}><Icon path={prefs.hideAll ? DRAWING_ICONS.eyeOff : DRAWING_ICONS.eye} /></button>
+      <button className="draw-tool" aria-label="개체 트리" title="개체 트리 열기/닫기" aria-pressed={treeOpen} onClick={() => action(() => useDrawingSession.getState().patchCell(cellId, { objectTreeOpen: !treeOpen }))}><Icon path={DRAWING_ICONS.tree} /></button>
+      <RemoveAllButton cellId={cellId} action={action} />
     </div>
-    <div className="draw-separator" />
-    {MODES.filter((m) => m.id !== "demo").map((m) => <button key={m.id} className="draw-tool" data-active-tool aria-label={m.label} title={m.label} aria-pressed={mode === m.id} onClick={() => action(() => useDrawingSession.setState({ tool: null, mode: mode === m.id ? null : m.id }))}><Icon path={m.icon} /></button>)}
-    <MagnetButton action={action} keys={keys} />
-    <button className="draw-tool" aria-label="연속 그리기" title={keyTitle("연속 그리기", keys, "keepDrawing")} aria-pressed={prefs.keepDrawing} onClick={() => action(() => setPrefs({ keepDrawing: !prefs.keepDrawing }))}><Icon path={DRAWING_ICONS.keepDrawing} /></button>
-    <button className="draw-tool" aria-label="즐겨찾기 퀵 바" title={prefs.favoritesBar ? "즐겨찾기 퀵 바 숨기기" : "즐겨찾기 퀵 바 보이기"} aria-pressed={prefs.favoritesBar} onClick={() => action(() => setPrefs({ favoritesBar: !prefs.favoritesBar }))}><StarIcon size={16} /></button>
-    <div className="draw-separator" />
-    <button className="draw-tool" data-tone={prefs.lockAll ? "warn" : undefined} aria-label="모든 드로잉 잠그기" title={prefs.lockAll ? "모든 드로잉 잠금 풀기" : "모든 드로잉 잠그기"} aria-pressed={prefs.lockAll} onClick={() => action(() => setPrefs({ lockAll: !prefs.lockAll }))}><Icon path={prefs.lockAll ? DRAWING_ICONS.lockAll : DRAWING_ICONS.unlocked} /></button>
-    <button className="draw-tool" data-tone={prefs.hideAll ? "warn" : undefined} aria-label="모든 드로잉 숨기기" title={keyTitle(prefs.hideAll ? "모든 드로잉 보이기" : "모든 드로잉 숨기기", keys, "hideAll")} aria-pressed={prefs.hideAll} onClick={() => action(() => setPrefs({ hideAll: !prefs.hideAll }))}><Icon path={prefs.hideAll ? DRAWING_ICONS.eyeOff : DRAWING_ICONS.eye} /></button>
-    <button className="draw-tool" aria-label="개체 트리" title="개체 트리 열기/닫기" aria-pressed={treeOpen} onClick={() => action(() => useDrawingSession.getState().patchCell(cellId, { objectTreeOpen: !treeOpen }))}><Icon path={DRAWING_ICONS.tree} /></button>
-    <RemoveAllButton cellId={cellId} action={action} />
     <div className="draw-toolbar-end">
       <button ref={helpAnchor} className="draw-tool" aria-label="드로잉 단축키 도움말" title="드로잉 단축키" onClick={() => setHelp(!help)}>?</button>
       <button className="draw-tool" aria-label="드로잉 도구 막대 숨기기" title="드로잉 도구 막대 숨기기" onClick={() => action(() => setToolbarHidden(true))}><span aria-hidden="true">«</span></button>
