@@ -480,7 +480,7 @@ test("창 안쪽 폭 358px의 거래대금 순위는 가로로 넘치지 않고 
 });
 
 test("창 안쪽 폭 242px에서도 넘치지 않고 그 순위의 값 열이 보인다", async ({ page, scenario }) => {
-  serveRankings(scenario);
+  serveRankings(scenario, { limited: true, hidden: 12 });
   openLayout(scenario);
   await open(page);
   await shapeWindow(page, { width: 242 });
@@ -489,6 +489,8 @@ test("창 안쪽 폭 242px에서도 넘치지 않고 그 순위의 값 열이 �
   expect(await overflow(page)).toBeLessThanOrEqual(0);
   await expect(rowOf(page, "005930").locator('td[data-col="tradeAmount"]')).toBeVisible();
   await expect(rowOf(page, "005930").locator('td[data-col="tradeAmount"]')).toHaveText("1,000억");
+  const foot = await page.getByTestId("ranking-foot").evaluate((el) => ({ scrollWidth: el.scrollWidth, clientWidth: el.clientWidth }));
+  expect(foot.scrollWidth).toBeLessThanOrEqual(foot.clientWidth);
 });
 
 for (const width of [160, 200, 220]) {

@@ -39,9 +39,9 @@
 .rk-tone-down { color:var(--down); }
 .rk-tone-flat { color:var(--text-3); }
 .rk-unlisted, .rk-unlisted td, .rk-unlisted .rk-name b { color:var(--text-3); }
-.rk-foot { display:flex; flex:none; align-items:center; gap:var(--s3); height:var(--size-32); padding:0 var(--s4); border-top:var(--size-1) solid var(--line); font-size:var(--fs-s); color:var(--text-2); white-space:nowrap; }
+.rk-foot { display:flex; flex:none; align-items:center; gap:var(--s3); min-width:0; height:var(--size-32); padding:0 var(--s4); border-top:var(--size-1) solid var(--line); overflow:hidden; font-size:var(--fs-s); color:var(--text-2); white-space:nowrap; }
 .rk-foot > :not(.rk-grow) { flex:none; }
-.rk-foot > .rk-failure { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.rk-foot > .rk-failure, .rk-foot > .rk-foot-note, .rk-foot > .rk-hidden { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .rk-source, .rk-hidden { color:var(--text-3); font-size:var(--fs-xs); }
 .rk-hidden::before { content:"·"; margin-right:var(--s3); }
 .rk-mark { flex:none; padding:0 var(--s3); border:var(--size-1) solid var(--line); border-radius:var(--r-pill); font-size:var(--fs-xs); color:var(--text-3); }
