@@ -257,7 +257,7 @@ export function ResultTable({ screen, asOf, rows, selected, keyboardFocus = null
                 {val === undefined ? (
                   <span className="text-text-3">—</span>
                 ) : (
-                  <span className="relative inline-flex h-[22px] w-full items-center justify-end overflow-hidden rounded-s px-1">
+                  <span className="relative inline-flex h-[var(--ctl-xs)] w-full items-center justify-end overflow-hidden rounded-s px-1">
                     {showBars && maxes.traded > 0 && (
                       <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("accent", val)}`} style={{ width: `${barWidthPct(val, maxes.traded)}%` }} />
                     )}
@@ -274,7 +274,7 @@ export function ResultTable({ screen, asOf, rows, selected, keyboardFocus = null
                 {val === undefined ? (
                   <span className="text-text-3">—</span>
                 ) : (
-                  <span className="relative inline-flex h-[22px] w-full items-center justify-end overflow-hidden rounded-s px-1">
+                  <span className="relative inline-flex h-[var(--ctl-xs)] w-full items-center justify-end overflow-hidden rounded-s px-1">
                     {showBars && maxes.program > 0 && val !== 0 && (
                       <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("signed", val)}`} style={{ width: `${barWidthPct(val, maxes.program)}%` }} />
                     )}
@@ -291,7 +291,7 @@ export function ResultTable({ screen, asOf, rows, selected, keyboardFocus = null
                 {val === undefined ? (
                   <span className="text-text-3">—</span>
                 ) : (
-                  <span className="relative inline-flex h-[22px] w-full items-center justify-end overflow-hidden rounded-s px-1">
+                  <span className="relative inline-flex h-[var(--ctl-xs)] w-full items-center justify-end overflow-hidden rounded-s px-1">
                     {showBars && maxes.whale > 0 && val !== 0 && (
                       <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("signed", val)}`} style={{ width: `${barWidthPct(val, maxes.whale)}%` }} />
                     )}
