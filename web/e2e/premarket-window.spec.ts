@@ -603,3 +603,68 @@ test("비교 기간을 전환하는 동안 이전 차트를 유지해 스켈레�
   await expect(win.locator(".pm-workspace")).toHaveAttribute("aria-busy", "false");
   await expect(win.getByTestId("premarket-date-list").getByRole("listitem")).toHaveCount(5);
 });
+
+test("최소 폭 420px에서도 실시간 배지와 비교 칩이 잘리지 않는다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [
+    { id: "cell-0", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS },
+    { id: "premarket", link: "a", kind: "premarket" },
+    ...layout.windows.filter((w) => w.kind !== "chart"),
+  ];
+  scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+
+  scenario.on(
+    (url) => /^\/api\/symbols\/005930\/premarket\/days$/.test(url.pathname),
+    () => ({ body: { symbol: "005930", days: ["20261126", "20261127"] } }),
+  );
+  scenario.on(
+    (url) => /^\/api\/symbols\/005930\/premarket\/compare$/.test(url.pathname),
+    () => {
+      const flowDay: PreMarketDaySeries = {
+        date: "20261127",
+        source: "flow",
+        points: [
+          { secOfDay: 31800, expectedPriceWon: 71400, expectedReturnPct: 2.0, expectedQty: 10000, expectedTurnoverMillionWon: 714 },
+          { secOfDay: 32340, expectedPriceWon: 76200, expectedReturnPct: 5.4, expectedQty: 168000, expectedTurnoverMillionWon: 12801 },
+        ],
+        lateDropPct: 0,
+        classification: "genuineGap",
+        openPriceWon: null,
+        return0900Pct: null,
+        return0905Pct: null,
+        return0910Pct: null,
+      };
+      return { body: { symbol: "005930", series: [SAMSUNG_SERIES["20261126"]!, flowDay] } };
+    },
+  );
+
+  await page.goto("/");
+  await tabOf(page, "premarket").click();
+  const win = page.getByTestId("premarket-window");
+  await expect(win.getByTestId("premarket-live-badge")).toBeVisible();
+
+  await win.evaluate((el) => {
+    const target = el as HTMLElement;
+    target.style.width = "420px";
+    target.style.maxWidth = "420px";
+  });
+
+  const headBox = await win.locator(".pm-head").boundingBox();
+  const liveBox = await win.getByTestId("premarket-live-badge").boundingBox();
+  expect(headBox).not.toBeNull();
+  expect(liveBox).not.toBeNull();
+  expect(liveBox!.x + liveBox!.width).toBeLessThanOrEqual(headBox!.x + headBox!.width + 1);
+  const headOverflow = await win.locator(".pm-head").evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(headOverflow).toBeLessThanOrEqual(1);
+
+  await win.getByTestId("premarket-day-row-20261126").click();
+  const chip = win.getByTestId("premarket-compare-chip");
+  await expect(chip).toBeVisible();
+  const wrapBox = await win.locator(".pm-chart-wrap").boundingBox();
+  const chipBox = await chip.boundingBox();
+  expect(wrapBox).not.toBeNull();
+  expect(chipBox).not.toBeNull();
+  expect(chipBox!.x).toBeGreaterThanOrEqual(wrapBox!.x - 1);
+  expect(chipBox!.x + chipBox!.width).toBeLessThanOrEqual(wrapBox!.x + wrapBox!.width + 1);
+});

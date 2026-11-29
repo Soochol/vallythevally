@@ -163,7 +163,7 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
                 </span>
                 <span className="pm-hero-won">{formatWon(lastFocusPt.expectedPriceWon)}원</span>
               </span>
-              <span className="pm-head-div" aria-hidden="true" />
+              <span className="pm-head-div pm-head-div-vol" aria-hidden="true" />
               <span className="pm-hero-vol">
                 <span className="pm-head-val pm-val" data-tone="accent">
                   {formatVolumeValue(pointVolumeValue(lastFocusPt, unit), unit)}
