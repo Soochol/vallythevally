@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
+import { normalizeHex } from "../lib/colors";
 import {
   addCompare,
   addIndicator,
@@ -553,8 +554,13 @@ test("sameIchimokuStyle은 모든 필드가 같을 때만 true를 돌려주고 �
   expect(sameIchimokuStyle(DEFAULT_ICHIMOKU_STYLE, { ...DEFAULT_ICHIMOKU_STYLE, showSpanB: false })).toBe(false);
   expect(sameIchimokuStyle(DEFAULT_ICHIMOKU_STYLE, { ...DEFAULT_ICHIMOKU_STYLE, showLagging: false })).toBe(false);
   expect(sameIchimokuStyle(DEFAULT_ICHIMOKU_STYLE, { ...DEFAULT_ICHIMOKU_STYLE, cloudOpacity: 0.3 })).toBe(false);
+  const orange = normalizeHex("#F49C73")!;
+  const teal = normalizeHex("#2AA89A")!;
+  expect(sameIchimokuStyle(DEFAULT_ICHIMOKU_STYLE, { ...DEFAULT_ICHIMOKU_STYLE, spanAColor: orange })).toBe(false);
+  expect(sameIchimokuStyle(DEFAULT_ICHIMOKU_STYLE, { ...DEFAULT_ICHIMOKU_STYLE, spanBColor: teal })).toBe(false);
+  expect(sameIchimokuStyle({ ...DEFAULT_ICHIMOKU_STYLE, spanAColor: orange, spanBColor: teal }, { ...DEFAULT_ICHIMOKU_STYLE, spanAColor: orange, spanBColor: teal })).toBe(true);
 
-  const custom = {
+  const legacy = {
     ...DEFAULT_CHART_SETTINGS,
     indicators: [
       ...DEFAULT_CHART_SETTINGS.indicators,
@@ -571,7 +577,43 @@ test("sameIchimokuStyle은 모든 필드가 같을 때만 true를 돌려주고 �
       },
     ],
   };
-  expect(parseChartSettings(custom)).toEqual(custom);
+  expect(parseChartSettings(legacy)).toEqual(legacy);
+
+  const withCloudColors = {
+    ...DEFAULT_CHART_SETTINGS,
+    indicators: [
+      ...DEFAULT_CHART_SETTINGS.indicators,
+      {
+        id: "ichi-2",
+        spec: { kind: "ichimoku" as const, conversion: 9, base: 26, spanB: 52, displacement: 26 },
+        panel: "price" as const,
+        visible: true,
+        style: {
+          colors: ["ind-2" as const],
+          width: 1 as const,
+          ichimoku: { ...DEFAULT_ICHIMOKU_STYLE, spanAColor: orange, spanBColor: teal },
+        },
+      },
+    ],
+  };
+  expect(parseChartSettings(withCloudColors)).toEqual(withCloudColors);
+
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const invalidCloudColor = {
+    ...withCloudColors,
+    indicators: [
+      ...DEFAULT_CHART_SETTINGS.indicators,
+      {
+        ...withCloudColors.indicators[1]!,
+        style: {
+          ...withCloudColors.indicators[1]!.style,
+          ichimoku: { ...DEFAULT_ICHIMOKU_STYLE, spanAColor: "not-a-hex" },
+        },
+      },
+    ],
+  };
+  expect(parseChartSettings(invalidCloudColor)).toEqual(DEFAULT_CHART_SETTINGS);
+  warn.mockRestore();
 });
 
 test("봉 주기 12종은 6개 주기 프로필로 묶이며 분봉 7종은 모두 minute 프로필이다", () => {

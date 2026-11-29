@@ -1253,6 +1253,59 @@ test("일목균형표 선 색과 선 굵기 변경은 시리즈 재생성 없이
   const row = f.layer.rows(at(10))[0]!;
   expect(row.color).toBe("#F49C73");
   expect(row.values.map((v) => v.color)).toEqual(["#F49C73", "#A8B693", "#FF7272", "#6FABFF", "#D8DFE8", "#FF7272"]);
+
+  const cloud = f.series[LINES.length]!;
+  const customBull = normalizeHex("#E8A838")!;
+  const customBear = normalizeHex("#9B7EDE")!;
+  const customCloud: IndicatorConfig = {
+    ...restyled,
+    style: {
+      ...restyled.style,
+      ichimoku: {
+        showCloud: true,
+        showConversion: false,
+        showBase: false,
+        showSpanA: true,
+        showSpanB: true,
+        showLagging: false,
+        cloudOpacity: 0.18,
+        spanAColor: customBull,
+        spanBColor: customBear,
+      },
+    },
+  };
+  f.layer.setConfigs([customCloud], []);
+
+  expect(f.series).toHaveLength(createdSeriesCount);
+  expect(optionOf(f.line("spanA"), "color")).toBe(customBull);
+  expect(optionOf(f.line("spanB"), "color")).toBe(customBear);
+  expect(optionOf(cloud, "bullColor")).toBe(customBull);
+  expect(optionOf(cloud, "bearColor")).toBe(customBear);
+  const cloudRow = f.layer.rows(at(10))[0]!;
+  expect(cloudRow.color).toBe(customBull);
+  expect(cloudRow.values.map((v) => v.color)).toEqual([customBull, customBear, customBull]);
+
+  const resetCloud: IndicatorConfig = {
+    ...customCloud,
+    style: {
+      ...customCloud.style,
+      ichimoku: {
+        showCloud: true,
+        showConversion: false,
+        showBase: false,
+        showSpanA: true,
+        showSpanB: true,
+        showLagging: false,
+        cloudOpacity: 0.18,
+      },
+    },
+  };
+  f.layer.setConfigs([resetCloud], []);
+  expect(optionOf(f.line("spanA"), "color")).toBe("#FF7272");
+  expect(optionOf(f.line("spanB"), "color")).toBe("#6FABFF");
+  expect(optionOf(cloud, "bullColor")).toBe("#FF7272");
+  expect(optionOf(cloud, "bearColor")).toBe("#6FABFF");
+  expect(f.layer.rows(at(10))[0]?.color).toBe("#FF7272");
 });
 
 test("일목균형표 기간 파라미터 변경은 워커 엔진을 다시 계산하고 새 선·구름·범례에 반영한다", () => {

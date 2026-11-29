@@ -32,7 +32,7 @@ const ICHIMOKU_PERIOD_PRESETS = [
   { label: "단기 (7·22·44)", conversion: "7", base: "22", spanB: "44", displacement: "22" },
 ] as const;
 
-const ICHIMOKU_TOGGLES: readonly (readonly [key: keyof Omit<IchimokuStyle, "cloudOpacity">, label: string])[] = [
+const ICHIMOKU_TOGGLES: readonly (readonly [key: keyof Pick<IchimokuStyle, "showCloud" | "showConversion" | "showBase" | "showSpanA" | "showSpanB" | "showLagging">, label: string])[] = [
   ["showCloud", "구름대"],
   ["showConversion", "전환선"],
   ["showBase", "기준선"],
@@ -40,6 +40,21 @@ const ICHIMOKU_TOGGLES: readonly (readonly [key: keyof Omit<IchimokuStyle, "clou
   ["showSpanB", "선행스팬 2"],
   ["showLagging", "후행스팬"],
 ];
+
+const ICHIMOKU_SPAN_A_THEME: readonly ThemeSwatch<"">[] = [{ name: "테마 상승", value: "", css: "var(--up)" }];
+const ICHIMOKU_SPAN_B_THEME: readonly ThemeSwatch<"">[] = [{ name: "테마 하락", value: "", css: "var(--down)" }];
+
+function withIchimokuColor(
+  ichi: IchimokuStyle,
+  key: "spanAColor" | "spanBColor",
+  next: HexColor | "",
+): IchimokuStyle {
+  if (next === "") {
+    const { [key]: _removed, ...rest } = ichi;
+    return rest;
+  }
+  return { ...ichi, [key]: next };
+}
 
 const THEME_SWATCHES: readonly ThemeSwatch<IndicatorToken>[] = INDICATOR_COLORS.map((token, i) => ({ name: `테마 ${i + 1}`, value: token, css: indicatorCssColor(token) }));
 
@@ -321,6 +336,29 @@ export function IndicatorSettingsForm({ draft, color, errors, onChange, lineSamp
             </div>
           </Row>
           <ColorTable label="선 색" value={color} theme={THEME_SWATCHES} width={draft.width} more={foldColors ? more : undefined} adaptContrast onChange={(next) => onChange({ ...draft, color: next })} />
+          {kind === "ichimoku" && (() => {
+            const ichi = draft.ichimoku ?? DEFAULT_ICHIMOKU_STYLE;
+            return <>
+              <ColorTable
+                label="선행스팬 A (양운)"
+                value={ichi.spanAColor ?? ""}
+                theme={ICHIMOKU_SPAN_A_THEME}
+                width={draft.width}
+                more={foldColors ? more : undefined}
+                adaptContrast
+                onChange={(next) => onChange({ ...draft, ichimoku: withIchimokuColor(ichi, "spanAColor", next) })}
+              />
+              <ColorTable
+                label="선행스팬 B (음운)"
+                value={ichi.spanBColor ?? ""}
+                theme={ICHIMOKU_SPAN_B_THEME}
+                width={draft.width}
+                more={foldColors ? more : undefined}
+                adaptContrast
+                onChange={(next) => onChange({ ...draft, ichimoku: withIchimokuColor(ichi, "spanBColor", next) })}
+              />
+            </>;
+          })()}
         </section>
       )}
     </div>
