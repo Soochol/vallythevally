@@ -117,4 +117,18 @@ describe("지우개", () => {
     expect(preview.map((s) => s.kind)).toEqual(["polyline", "circle"]);
     expect(eraser.preview([{ x: 10, y: 10 }], mode([])).map((s) => s.kind)).toEqual(["circle"]);
   });
+
+  test("전달받은 mode.items에 든 드로잉만 지우고 다른 패널 드로잉은 건드리지 않는다", () => {
+    const subpane = body("subpane", {
+      points: [{ t: 100, price: 100 }, { t: 300, price: 100 }],
+      z: 10,
+      panel: { indicator: "rsi", scale: "bound_0_100", indicatorId: "rsi-1" },
+    });
+    const priceOnlyMode = mode([low]);
+    const subpaneOnlyMode = mode([subpane]);
+    expect(deleted(eraser.finish([{ x: 200, y: 100 }], false, priceOnlyMode).ops)).toEqual(["low"]);
+    expect(deleted(eraser.finish([{ x: 200, y: 50 }, { x: 200, y: 150 }], false, priceOnlyMode).ops)).toEqual(["low"]);
+    expect(deleted(eraser.finish([{ x: 200, y: 100 }], false, subpaneOnlyMode).ops)).toEqual(["subpane"]);
+    expect(deleted(eraser.finish([{ x: 200, y: 50 }, { x: 200, y: 150 }], false, subpaneOnlyMode).ops)).toEqual(["subpane"]);
+  });
 });

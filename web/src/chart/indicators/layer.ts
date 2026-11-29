@@ -28,7 +28,7 @@ import type { QuoteView } from "../quotes/feed";
 import { barOpacityOf, ichimokuStyleOf, overlayHeightOf, volumeOverlayMargins, type IndicatorConfig, type Panel } from "../settings";
 import { indicatorColorValue, type ThemeTokens } from "../theme";
 import { toChartTime } from "../time";
-import type { MagnetSource } from "../drawings/magnet";
+import type { MagnetCandidate, MagnetSource } from "../drawings/magnet";
 import type { DrawingTarget } from "../drawings/panelTarget";
 import type { IndicatorPort, OpenPort } from "./client";
 import type { PaneBounds } from "./legendRows";
@@ -1096,15 +1096,16 @@ export class IndicatorLayer {
       const state: DrawingTarget["state"] = !config.visible ? "hidden" : panel?.collapsed ? "collapsed" : "shown";
       const bounds = panes[paneIndex] ?? { top: 0, height: 0 };
       const scale = scaleDomainOf(config.spec);
+      const label = specName(config.spec);
       const magnet: MagnetSource = (barIndex) => {
-        const values: number[] = [];
+        const candidates: MagnetCandidate[] = [];
         for (const line of magnetLines) {
           const datum = line.series.dataByIndex(barIndex);
           if (datum && "value" in datum && typeof datum.value === "number" && Number.isFinite(datum.value)) {
-            values.push(datum.value);
+            candidates.push({ value: datum.value, tag: label });
           }
         }
-        return values;
+        return candidates;
       };
       targets.push({
         key: config.id,
@@ -1116,7 +1117,7 @@ export class IndicatorLayer {
         state,
         format: (value: number) => primary.series.priceFormatter().format(value),
         magnet,
-        label: specName(config.spec),
+        label,
       });
     }
     targets.sort((a, b) => a.paneIndex - b.paneIndex);

@@ -22,7 +22,8 @@ export function parseDateRangeStyle(raw: unknown): DateRangeStyle {
 export function dateRangeText(p0: DrawingPoint, p1: DrawingPoint, ctx: ToolContext): string {
   const duration = formatDuration(p1.t - p0.t);
   const bars = ctx.barsBetween(p0.t, p1.t);
-  return bars === null ? duration : `${bars.count}봉, ${duration}\n거래량 ${formatVolume(bars.volume)}`;
+  if (bars === null) return duration;
+  return ctx.units === "value" ? `${bars.count}봉, ${duration}` : `${bars.count}봉, ${duration}\n거래량 ${formatVolume(bars.volume)}`;
 }
 
 const L = at<DateRangeStyle>();

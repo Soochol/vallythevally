@@ -43,4 +43,15 @@ describe("가격 노트", () => {
     const textShape = shapes.find((s) => s.kind === "text");
     expect(textShape?.kind === "text" && textShape.text).toBe("1,100원");
   });
+
+  test("units가 value이면 showGap과 lastPrice가 있어도 괴리율을 표시하지 않는다", () => {
+    const style = priceNoteDefaults();
+    const valueCtx: ToolContext = { ...ctx, units: "value", formatPrice: (p) => p.toFixed(2) };
+    const shapes = pricenote.shapes(
+      { points: [{ t: 100, price: 70.5 }, { t: 220, price: 80 }], style, text: "과매수", selected: false },
+      valueCtx,
+    );
+    const textShape = shapes.find((s) => s.kind === "text");
+    expect(textShape?.kind === "text" && textShape.text).toBe("70.50\n과매수");
+  });
 });

@@ -75,6 +75,7 @@ export const avwap = defineTool<AvwapStyle>({
   group: "measure",
   label: "기준봉 VWAP",
   icon: "M5 4 V20 M5 15 C9 9 12 14 15 10 S19 8 21 7",
+  reach: "price",
   placement: { kind: "points", count: 1 },
   pointRoles: [{ label: "기준봉", uses: "time" }],
   defaultStyle: avwapDefaults,

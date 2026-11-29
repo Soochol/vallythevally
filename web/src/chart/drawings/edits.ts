@@ -6,7 +6,7 @@ import { nudge, type NudgeContext, type NudgeKey } from "./geometry";
 import { periodGroup } from "./periodGroup";
 import type { Tool } from "./toolSpec";
 import { toolOf } from "./tools";
-import type { DrawingBody, DrawingOp, DrawingScope } from "./types";
+import type { DrawingBody, DrawingOp, DrawingPanel, DrawingScope } from "./types";
 
 export interface DrawingStore {
   drawings(symbol: string): DrawingBody[];
@@ -44,11 +44,12 @@ export class DrawingEdits {
     return target ? this.store.drawings(target.symbol).find((d) => d.id === id) : undefined;
   }
 
-  place(tool: Tool, points: DrawingPoint[], style: unknown): DrawingBody | null {
+  place(tool: Tool, points: DrawingPoint[], style: unknown, panel?: DrawingPanel): DrawingBody | null {
     const target = this.target();
     if (!target) return null;
     const body: DrawingBody = { id: this.newId(), symbol: target.symbol, tool: tool.tool, points, style, text: null, locked: false, hidden: false,
-      z: topZ(this.store.drawings(target.symbol)) + 1, periods: periodGroup(target.period), scope: target.scope, group: null, revision: 0 };
+      z: topZ(this.store.drawings(target.symbol)) + 1, periods: periodGroup(target.period), scope: target.scope, group: null, revision: 0,
+      ...(panel === undefined ? {} : { panel }) };
     this.store.commit(this.cellId, [{ kind: "create", after: body }]);
     return body;
   }

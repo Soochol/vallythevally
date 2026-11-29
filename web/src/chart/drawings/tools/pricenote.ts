@@ -87,7 +87,7 @@ export const pricenote = defineTool<PriceNoteStyle>({
       );
     }
     let header = ctx.formatPrice(p0.price);
-    if (style.showGap && ctx.lastPrice != null && ctx.lastPrice > 0) {
+    if (ctx.units !== "value" && style.showGap && ctx.lastPrice != null && ctx.lastPrice > 0) {
       const pct = ((p0.price - ctx.lastPrice) / ctx.lastPrice) * 100;
       const sign = pct > 0 ? "+" : "";
       header = `${header} (${sign}${pct.toFixed(1)}%)`;

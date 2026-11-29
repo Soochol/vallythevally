@@ -141,11 +141,14 @@ export interface ToolDrawing<S> {
   selected: boolean;
 }
 
+export type ToolReach = "any" | "price";
+
 export interface ToolSpec<S> {
   tool: DrawingTool;
   group: "line" | "fib" | "shape" | "note" | "measure" | "pattern";
   label: string;
   icon: string;
+  reach?: ToolReach;
   placement: Placement;
   pointRoles?: readonly PointRole[];
   text?: { editOnPlace: boolean };
@@ -165,7 +168,7 @@ export interface ToolSpec<S> {
   eraseAlong?(points: readonly DrawingPoint[], eraser: readonly ScreenPoint[], radius: number, ctx: ToolContext): DrawingPoint[][];
 }
 
-export type Tool = ToolSpec<unknown>;
+export type Tool = Omit<ToolSpec<unknown>, "reach"> & { readonly reach: ToolReach };
 
 function eraseLens<S, V>(lens: Lens<S, V>, parse: (raw: unknown) => S): Lens<unknown, V> {
   return { get: (raw) => lens.get(parse(raw)), set: (raw, v) => lens.set(parse(raw), v) };
@@ -206,6 +209,7 @@ export function defineTool<S>(spec: ToolSpec<S>): Tool {
   const { bar, settings, fineRange, initStyle, moveBody, anchors } = spec;
   return {
     ...spec,
+    reach: spec.reach ?? "any",
     defaultStyle: () => spec.defaultStyle(),
     parseStyle: parse,
     initStyle: initStyle && ((points, raw, ctx) => initStyle(points, parse(raw), ctx)),

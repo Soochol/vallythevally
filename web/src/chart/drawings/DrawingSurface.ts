@@ -19,7 +19,7 @@ import { idsInBox, shapeBounds, unionBoxes, type Hit, type NudgeKey } from "./ge
 import { holds, resolvePress, type DragAction, type Mods } from "./gestures";
 import { matchDrawingHotkey, type DrawingHotkey } from "../../lib/hotkeys";
 import { captures, IDLE, step, type Context, type Effect, type Input, type Interaction } from "./interaction";
-import { effectiveMagnet, ohlcSource, ohlcTag, snap } from "./magnet";
+import { effectiveMagnet, ohlcSource, snap } from "./magnet";
 import { measureShapes } from "./modes/measure";
 import { resolvePanel, type DrawingTarget, type PanelResolution } from "./panelTarget";
 import type { DrawingSync } from "./sync";
@@ -411,7 +411,7 @@ export class DrawingSurface implements ChartExtension {
     if (showSnap && snapped.onCandidate && mode !== "off") {
       const x = frame.axes.time.coordinateOf(snapped.logical);
       const y = frame.axes.price.toY(snapped.price);
-      const tag = target.key === "price" ? (ohlcTag(frame.bars[snapped.logical], snapped.price) ?? "스냅") : target.label;
+      const tag = snapped.tag ?? "스냅";
       this.snapIndicator = x !== null && y !== null
         ? { at: { x, y }, cursor: at, searching: false, tag, priceText: target.format(snapped.price), strength: mode, inverted: invert }
         : null;

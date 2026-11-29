@@ -24,7 +24,7 @@ export const hray = defineTool<HLineStyle>({
     return [
       { kind: "segment", a, b: { x: right, y: a.y }, stroke: style.line },
       ...lineText(style, text, a.y, Math.max(a.x, 0), right),
-      ...hlineGapShapes(p.price, a.y, style, text, right, ctx.lastPrice),
+      ...hlineGapShapes(p.price, a.y, style, text, right, ctx.lastPrice, ctx.units),
     ];
   },
   handles({ points }, ctx) {

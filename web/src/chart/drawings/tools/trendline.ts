@@ -98,7 +98,7 @@ function statsLines(p0: DrawingPoint, p1: DrawingPoint, a: ScreenPoint, b: Scree
   const diff = p1.price - p0.price;
   const sign = diff > 0 ? "+" : "";
   const count = stats.bars ? ctx.barsBetween(p0.t, p1.t)?.count : undefined;
-  const percent = stats.percent && p0.price !== 0 ? `${sign}${((diff / p0.price) * 100).toFixed(2)}%` : null;
+  const percent = ctx.units !== "value" && stats.percent && p0.price !== 0 ? `${sign}${((diff / p0.price) * 100).toFixed(2)}%` : null;
   const lines = [
     joined([stats.priceDiff ? `${sign}${ctx.formatPrice(diff)}` : null, percent !== null && stats.priceDiff ? `(${percent})` : percent], " "),
     joined([count === undefined ? null : `${count}봉`, stats.duration ? formatDuration(p1.t - p0.t) : null], ", "),

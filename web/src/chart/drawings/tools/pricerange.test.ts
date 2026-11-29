@@ -79,4 +79,12 @@ describe("가격 범위", () => {
     });
     expect(pricerange.parseStyle(null)).toEqual(style);
   });
+
+  test("units가 value이면 변화율 %를 생략하고 formatPrice로 차이만 적는다", () => {
+    const valueCtx: ToolContext = { ...ctx, units: "value", formatPrice: (p) => p.toFixed(2) };
+    const up = pricerange.shapes({ points: [{ t: 1000, price: 30 }, { t: 3000, price: 70.5 }], style, text: null, selected: false }, valueCtx);
+    expect(up.find((s) => s.kind === "text")).toMatchObject({ text: "+40.50" });
+    const down = pricerange.shapes({ points: [{ t: 1000, price: 70.5 }, { t: 3000, price: 30 }], style, text: null, selected: false }, valueCtx);
+    expect(down.find((s) => s.kind === "text")).toMatchObject({ text: "-40.50" });
+  });
 });

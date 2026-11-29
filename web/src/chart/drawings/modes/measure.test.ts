@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { IDLE, step, type Context } from "../interaction";
-import { ohlcTag } from "../magnet";
+import { DOWN, UP } from "../styleKit";
 import type { ToolContext } from "../toolSpec";
 import { measure, measureShapes } from "./measure";
 import { modeOf } from ".";
@@ -67,12 +67,22 @@ describe("빠른 측정 모드", () => {
     expect(dragEnd.state.kind).toBe("measured");
   });
 
-  test("ohlcTag는 봉의 시·고·저·종을 구분한다", () => {
-    const b = { t: 0, o: 100, h: 120, l: 90, c: 110, v: 10 };
-    expect(ohlcTag(b, 120)).toBe("고가");
-    expect(ohlcTag(b, 90)).toBe("저가");
-    expect(ohlcTag(b, 110)).toBe("종가");
-    expect(ohlcTag(b, 100)).toBe("시가");
-    expect(ohlcTag(b, 105)).toBeNull();
+  test("units가 value이면 등락률과 거래량을 생략하고 오름은 UP, 내림은 DOWN 색을 쓴다", () => {
+    const valueCtx: ToolContext = { ...ctx, units: "value", formatPrice: (p) => p.toFixed(2) };
+    const rising = measureShapes({ t: 1000, price: 30 }, { t: 2000, price: 55.5 }, valueCtx);
+    expect(rising[0]).toMatchObject({ kind: "rect", fill: { color: UP }, stroke: { color: UP } });
+    const risingLabel = rising.find((s) => s.kind === "text");
+    const risingText = risingLabel?.kind === "text" ? risingLabel.text : "";
+    expect(risingText).toBe("+25.50\n5봉, 16분");
+    expect(risingText).not.toContain("%");
+    expect(risingText).not.toContain("거래량");
+
+    const falling = measureShapes({ t: 1000, price: 55.5 }, { t: 2000, price: 30 }, valueCtx);
+    expect(falling[0]).toMatchObject({ kind: "rect", fill: { color: DOWN }, stroke: { color: DOWN } });
+    const fallingLabel = falling.find((s) => s.kind === "text");
+    const fallingText = fallingLabel?.kind === "text" ? fallingLabel.text : "";
+    expect(fallingText).toBe("-25.50\n5봉, 16분");
+    expect(fallingText).not.toContain("%");
+    expect(fallingText).not.toContain("거래량");
   });
 });

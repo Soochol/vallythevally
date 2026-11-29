@@ -90,8 +90,8 @@ export const hlineSettings: SettingsTabs<HLineStyle> = {
   ],
 };
 
-export function hlineGapShapes(price: number, y: number, style: HLineStyle, text: string | null, right: number, lastPrice: number | null | undefined): Shape[] {
-  if (!(style.gapLabel ?? true) || lastPrice === undefined || lastPrice === null || lastPrice === 0) return [];
+export function hlineGapShapes(price: number, y: number, style: HLineStyle, text: string | null, right: number, lastPrice: number | null | undefined, units?: "price" | "value"): Shape[] {
+  if (units === "value" || !(style.gapLabel ?? true) || lastPrice === undefined || lastPrice === null || lastPrice === 0) return [];
   const pct = ((price - lastPrice) / Math.abs(lastPrice)) * 100;
   const offsetY = text !== null && text !== "" && style.label.align === "right" && style.label.vAlign === "top" ? TEXT_GAP + 2 : -TEXT_GAP;
   const baseline = offsetY > 0 ? "top" : "bottom";
@@ -125,7 +125,7 @@ export const hline = defineTool<HLineStyle>({
     return [
       { kind: "segment", a: { x: 0, y }, b: { x: ctx.paneWidth, y }, stroke: style.line },
       ...lineText(style, text, y, 0, ctx.paneWidth),
-      ...hlineGapShapes(p.price, y, style, text, ctx.paneWidth, ctx.lastPrice),
+      ...hlineGapShapes(p.price, y, style, text, ctx.paneWidth, ctx.lastPrice, ctx.units),
     ];
   },
   handles({ points }, ctx) {
