@@ -282,7 +282,7 @@ export function IndexCard({
     <CardShell
       title="지수·폭"
       card="index"
-      note="코스피 · 코스닥 동시 감시 · 카드를 눌러 아래 범위 전환"
+      hint="지수 타일을 누르면 그 시장으로 좁히고, 다시 누르면 전체로 돌아갑니다"
       source={kospiQuery.data?.context.source ?? kosdaqQuery.data?.context.source}
     >
       {!on ? (

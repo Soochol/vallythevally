@@ -3,8 +3,8 @@ import type { MarketOverviewHistogramBucket } from "../../api/generated/MarketOv
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import type { MarketOverviewVenueShare } from "../../api/generated/MarketOverviewVenueShare";
 import { useMarketDerived } from "../../api/marketOverview";
-import { CardShell, EmptyNote, Loaded, PartView } from "./CardPart";
-import { bucketTone, formatPercent, scopeLabel } from "./derivedFormat";
+import { CardShell, EmptyNote, Loaded, PartView, ScopeBasisBadge } from "./CardPart";
+import { bucketTone, formatPercent } from "./derivedFormat";
 import { formatCount, formatEok } from "./marketFormat";
 
 const XRAY_SKELETON = { shape: "chart", minHeight: "var(--mk-skeleton-xray)" } as const;
@@ -84,16 +84,16 @@ function VenueShareView({ share }: { share: MarketOverviewVenueShare }) {
 export function BreadthXrayCard({ scope, enabled }: { scope: MarketOverviewScope; enabled: boolean }) {
   const query = useMarketDerived(scope, { enabled });
   return (
-    <CardShell title="시장 체력 X-Ray" card="xray" note={`${scopeLabel(scope)} 기준 · 9구간 등락률 분포 · 거래소 비중`}>
+    <CardShell title="시장 체력 X-Ray" card="xray" basis={<ScopeBasisBadge scope={scope} />}>
       <Loaded query={query} label="시장 체력 X-Ray" skeleton={XRAY_SKELETON}>
         {(card) => (
           <div className="mk-xray-grid">
             <section className="mk-xray-part" aria-label="등락률 9구간 분포">
-              <h3>등락률 9구간 분포</h3>
+              <h4>등락률 9구간 분포</h4>
               <PartView part={card.histogram} onRetry={() => void query.refetch()}>{(buckets) => <HistogramPlot buckets={buckets} />}</PartView>
             </section>
             <section className="mk-xray-part mk-xray-venue" aria-label="거래소 거래대금 비중">
-              <h3>거래소 거래대금 비중 (KRX · NXT)</h3>
+              <h4>거래소 거래대금 비중 (KRX · NXT)</h4>
               <PartView part={card.venueShare} onRetry={() => void query.refetch()}>{(share) => <VenueShareView share={share} />}</PartView>
             </section>
           </div>

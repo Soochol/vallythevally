@@ -2,6 +2,7 @@ import type { MarketOverviewAttributionRow } from "../../api/generated/MarketOve
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import { useMarketDerived } from "../../api/marketOverview";
 import { useSendSymbol } from "../pages/sendSymbol";
+import { Badge } from "../ui/Badge";
 import { CardShell, EmptyNote, Loaded, PartView } from "./CardPart";
 import { attributionBarPercent, formatPercent, MARKET_LABEL } from "./derivedFormat";
 import { signedPoints, signedRate, toneOf } from "./marketFormat";
@@ -22,7 +23,7 @@ function AttributionGroup({
   const send = useSendSymbol();
   return (
     <section className="mk-attr-group" aria-label={title}>
-      <h3>{title}</h3>
+      <h4>{title}</h4>
       {rows.length === 0 ? (
         <EmptyNote>해당 기여 종목이 없습니다</EmptyNote>
       ) : (
@@ -51,21 +52,21 @@ function AttributionGroup({
 export function PointAttributionCard({ scope, enabled }: { scope: MarketOverviewScope; enabled: boolean }) {
   const query = useMarketDerived(scope, { enabled });
   const attribution = query.data?.attribution.status === "ok" ? query.data.attribution.value : null;
-  const note = attribution === null ? "지수 등락 기여 종목" : `${MARKET_LABEL[attribution.market]} 기준 · 지수 변동 ${signedPoints(attribution.indexChangePoints)}pt`;
 
   return (
     <CardShell
       title="지수 기여도"
       card="attribution"
-      note={
-        <>
-          <span>{note}</span>
-          {attribution !== null && (
-            <span className="ui-badge mk-pill-badge" data-size="sm" data-testid="attribution-concentration">
-              상위 2종목 집중도 {formatPercent(attribution.topTwoConcentrationPct)}
+      basis={
+        attribution === null ? undefined : (
+          <>
+            <Badge>{MARKET_LABEL[attribution.market]}</Badge>
+            <Badge>지수 {signedPoints(attribution.indexChangePoints)}pt</Badge>
+            <span className="mk-basis-item" data-testid="attribution-concentration">
+              <Badge>상위 2종목 집중도 {formatPercent(attribution.topTwoConcentrationPct)}</Badge>
             </span>
-          )}
-        </>
+          </>
+        )
       }
     >
       <Loaded query={query} label="지수 기여도" skeleton={ATTRIBUTION_SKELETON}>

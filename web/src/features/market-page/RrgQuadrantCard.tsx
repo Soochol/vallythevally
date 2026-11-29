@@ -5,8 +5,7 @@ import type { MarketOverviewRrgSeries } from "../../api/generated/MarketOverview
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import { useMarketPro } from "../../api/marketOverview";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
-import { CardShell, EmptyNote, Loaded, PartView } from "./CardPart";
-import { scopeLabel } from "./derivedFormat";
+import { CardShell, EmptyNote, Loaded, PartView, ScopeBasisBadge } from "./CardPart";
 import { formatCount, signedRate, toneOf } from "./marketFormat";
 import {
   computeRrgBounds,
@@ -439,10 +438,11 @@ export function RrgQuadrantCard({ scope, enabled }: { scope: MarketOverviewScope
     <CardShell
       title="로테이션 RRG"
       card="rrg"
-      note={
+      basis={<ScopeBasisBadge scope={scope} />}
+      controls={
         <>
           <Segmented label="RRG 대상" mode="pressed" size="sm" value={mode} options={RRG_MODES} onChange={(next) => setMode(next)} />
-          <span>{asOf === null ? `${scopeLabel(scope)} 기준` : `${scopeLabel(scope)} · ${asOf}`}</span>
+          {asOf !== null && <span className="mk-card-meta mk-num">{asOf}</span>}
         </>
       }
     >

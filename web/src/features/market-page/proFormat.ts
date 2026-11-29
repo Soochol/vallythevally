@@ -132,20 +132,6 @@ export function sessionBarPercent(deltaEok: number, maxAbs: number): number {
   return Math.min(100, Math.max(deltaEok === 0 ? 0 : 4, raw));
 }
 
-export function venueSplitOf(krxTradeValueEok: number, nxtTradeValueEok: number): {
-  krxPct: number;
-  nxtPct: number;
-  totalEok: number;
-} {
-  const krx = Math.max(0, Number.isFinite(krxTradeValueEok) ? krxTradeValueEok : 0);
-  const nxt = Math.max(0, Number.isFinite(nxtTradeValueEok) ? nxtTradeValueEok : 0);
-  const totalEok = krx + nxt;
-  if (totalEok <= 0) return { krxPct: 0, nxtPct: 0, totalEok: 0 };
-  const krxPct = Math.round((krx / totalEok) * 1000) / 10;
-  const nxtPct = Math.round((100 - krxPct) * 10) / 10;
-  return { krxPct, nxtPct, totalEok };
-}
-
 export function orderbookPressureOf(
   book: Pick<MarketOverviewBrokerBook, "totalBidRemaining" | "totalAskRemaining" | "buyPressurePct">,
 ): { buyPct: number; sellPct: number } {
