@@ -315,10 +315,13 @@
   color-scheme: light;
 }
 
+[data-density="micro"] { --row-h: 20px; --row-h-sm: 16px; --tape-row-h: 16px; }
 [data-density="ultra"] { --row-h: 24px; --row-h-sm: 18px; --tape-row-h: 18px; }
 [data-density="compact"] { --row-h: 28px; --row-h-sm: 21px; --tape-row-h: 21px; }
 [data-density="normal"] { --row-h: 32px; --row-h-sm: 24px; --tape-row-h: 24px; }
 [data-density="spacious"] { --row-h: 36px; --row-h-sm: 28px; --tape-row-h: 28px; }
+[data-density="relaxed"] { --row-h: 40px; --row-h-sm: 30px; --tape-row-h: 30px; }
+[data-density="max"] { --row-h: 44px; --row-h-sm: 32px; --tape-row-h: 32px; }
 
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
   :root { --list-fs: var(--fs-m); }

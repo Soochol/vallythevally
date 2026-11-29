@@ -11,7 +11,7 @@ beforeEach(() => {
   applyDensity("compact");
 });
 
-test("호가 간격은 다섯 선택지를 보이고 시스템 따름일 때 전역 4단계 밀도에 맞춘 안내를 aria-describedby로 잇는다", () => {
+test("호가 간격은 다섯 선택지를 보이고 시스템 따름일 때 전역 7단계 밀도에 맞춘 안내를 aria-describedby로 잇는다", () => {
   const onChange = vi.fn();
   const { container } = render(<LadderSpacingField value="auto" onChange={onChange} />);
 
@@ -25,6 +25,9 @@ test("호가 간격은 다섯 선택지를 보이고 시스템 따름일 때 전
   const note = document.getElementById(describedBy!);
   expect(note?.textContent).toBe("목록 밀도(촘촘)를 따라 20px 줄입니다");
 
+  act(() => applyDensity("micro"));
+  expect(note?.textContent).toBe("목록 밀도(최대 밀집)를 따라 14px 줄입니다");
+
   act(() => applyDensity("ultra"));
   expect(note?.textContent).toBe("목록 밀도(초촘촘)를 따라 16px 줄입니다");
 
@@ -33,6 +36,12 @@ test("호가 간격은 다섯 선택지를 보이고 시스템 따름일 때 전
 
   act(() => applyDensity("spacious"));
   expect(note?.textContent).toBe("목록 밀도(여유)를 따라 30px 줄입니다");
+
+  act(() => applyDensity("relaxed"));
+  expect(note?.textContent).toBe("목록 밀도(더 여유)를 따라 32px 줄입니다");
+
+  act(() => applyDensity("max"));
+  expect(note?.textContent).toBe("목록 밀도(최대 여유)를 따라 34px 줄입니다");
 
   fireEvent.click(screen.getByRole("button", { name: "초촘촘" }));
   expect(onChange).toHaveBeenCalledWith("ultra");

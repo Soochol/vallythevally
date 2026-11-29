@@ -11,7 +11,7 @@ import { type PeriodChartSettings, type PeriodProfile, samePeriodSettings } from
 import { actualKeys, type ActionKeys, type HotkeyOverrides } from "../lib/hotkeys";
 import { type BrokerPrefs, mergeBrokerPrefs } from "../features/brokers/prefs";
 import { type OrderEntries, type OrderEntry, orderEntryKey, withOrderEntry } from "../features/order/orderEntries";
-import { resolveLadderDensity, type LadderDensity, type OrderSettings } from "../features/order/orderSettings";
+import { resolveLadderDensity, type OrderSettings } from "../features/order/orderSettings";
 import { appliedDensity, DEFAULT_DENSITY, subscribeDensity, type Density } from "../persist/density";
 import { DEFAULT_UI_PREFS, MAX_RECENT, type Theme, type UiExtra, type UiPrefs } from "../persist/uiState";
 import { registerWindowReclaim } from "./windowReclaim";
@@ -156,13 +156,13 @@ export const ladderRateHidden = (): boolean => !useUiStore.getState().prefs.orde
 export const useDensity = (): Density =>
   useSyncExternalStore(subscribeDensity, () => appliedDensity(), () => DEFAULT_DENSITY);
 
-export const useLadderDensity = (): LadderDensity => {
+export const useLadderDensity = (): Density => {
   const spacing = useUiStore((s) => s.prefs.orderSettings.ladderDensity);
   const density = useDensity();
   return resolveLadderDensity(spacing, density);
 };
 
-export const ladderDensity = (): LadderDensity =>
+export const ladderDensity = (): Density =>
   resolveLadderDensity(useUiStore.getState().prefs.orderSettings.ladderDensity, appliedDensity());
 
 export const useActionKeys = (): ActionKeys => actualKeys(useUiStore((s) => s.prefs.hotkeys));

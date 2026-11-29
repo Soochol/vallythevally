@@ -33,7 +33,7 @@ test("테마와 밀도를 바꾸면 즉시 적용되고 새로고침·다른 페
 
   await dialog(page).getByRole("radiogroup", { name: "스타일", exact: true }).getByRole("radio", { name: "소프트 벤토", exact: true }).click();
   await dialog(page).getByRole("radiogroup", { name: "색상 모드", exact: true }).getByRole("radio", { name: "화이트", exact: true }).click();
-  await dialog(page).getByRole("radiogroup", { name: "목록 밀도", exact: true }).getByRole("radio", { name: "보통", exact: true }).click();
+  await dialog(page).getByRole("slider", { name: "목록 밀도", exact: true }).fill("4");
 
   await expect(root(page)).toHaveAttribute("data-style", "bento");
   await expect(root(page)).toHaveAttribute("data-theme", "light");

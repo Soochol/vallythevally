@@ -27,13 +27,16 @@ beforeEach(() => {
   applyDensity("normal");
 });
 
-test("가상 스크롤 행 높이가 4단계 목록 밀도 변경을 즉시 따른다", () => {
+test("가상 스크롤 행 높이가 7단계 목록 밀도 변경을 즉시 따른다", () => {
   render(<Probe count={100} />);
   const list = screen.getByTestId("probe-list");
   const bottomAt = () => Number(list.getAttribute("data-bottom"));
   const endAt = () => Number(list.getAttribute("data-end"));
 
   expect(bottomAt()).toBe((100 - endAt()) * 24);
+
+  act(() => applyDensity("micro"));
+  expect(bottomAt()).toBe((100 - endAt()) * 16);
 
   act(() => applyDensity("ultra"));
   expect(bottomAt()).toBe((100 - endAt()) * 18);
@@ -43,4 +46,10 @@ test("가상 스크롤 행 높이가 4단계 목록 밀도 변경을 즉시 따�
 
   act(() => applyDensity("spacious"));
   expect(bottomAt()).toBe((100 - endAt()) * 28);
+
+  act(() => applyDensity("relaxed"));
+  expect(bottomAt()).toBe((100 - endAt()) * 30);
+
+  act(() => applyDensity("max"));
+  expect(bottomAt()).toBe((100 - endAt()) * 32);
 });

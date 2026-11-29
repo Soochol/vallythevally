@@ -1,7 +1,8 @@
 import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
-import { DENSITY_STORAGE_KEY } from "../src/persist/density";
+import { DENSITY_STORAGE_KEY, densityStep, type Density } from "../src/persist/density";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, windowTabs } from "./harness";
+import { openPhoneMoreItem } from "./phone";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -11,8 +12,6 @@ const panel = (page: Page) => page.getByRole("complementary", { name: "관심종
 const rows = (page: Page) => panel(page).locator("li[data-code]");
 const root = (page: Page) => page.locator("html");
 const frames = (page: Page): Locator[] => [page.getByRole("toolbar", { name: "차트 도구 막대" }), windowTabs(page).first(), page.locator("footer.status-bar")];
-
-type DensityLabel = "초촘촘" | "촘촘" | "보통" | "여유";
 
 function seed(scenario: Scenario) {
   scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "all", name: "기본", symbols: CODES }] });
@@ -50,7 +49,14 @@ async function openSettings(page: Page) {
   await dialog(page).getByRole("tab", { name: /^일반/ }).click();
 }
 
-const density = (page: Page, name: DensityLabel) => dialog(page).getByRole("radio", { name, exact: true });
+const densitySlider = (page: Page) => dialog(page).getByRole("slider", { name: "목록 밀도", exact: true });
+const densityReadout = (page: Page) => dialog(page).getByTestId("density-readout");
+const densityTicks = (page: Page) => dialog(page).getByTestId("density-ticks").locator("> *");
+const densityReset = (page: Page) => dialog(page).getByRole("button", { name: "기본값", exact: true });
+
+async function setDensity(page: Page, target: Density) {
+  await densitySlider(page).fill(String(densityStep(target)));
+}
 
 const rowHeight = (page: Page) => rows(page).first().evaluate((el) => Math.round(el.getBoundingClientRect().height));
 const tradeRowHeight = (page: Page) => page.getByTestId("trade-row").first().evaluate((el) => Math.round(el.getBoundingClientRect().height));
@@ -66,59 +72,110 @@ const visibleRows = (page: Page) =>
 
 const heights = (page: Page) => Promise.all(frames(page).map((frame) => frame.evaluate((el) => el.getBoundingClientRect().height)));
 
-test("저장된 값이 없는 처음에는 촘촘 28px 줄이고 일반 메뉴에 4단계 목록 밀도와 화면 배율 안내가 보인다", async ({ scenario, page }) => {
+test("저장된 값이 없는 처음에는 촘촘 28px 줄이고 일반 메뉴에 7단계 밀도 슬라이더와 화면 배율 안내가 보인다", async ({ scenario, page }) => {
   seed(scenario);
   await open(page);
   await expect(root(page)).toHaveAttribute("data-density", "compact");
   await expect.poll(() => rowHeight(page)).toBe(28);
   await openSettings(page);
-  await expect(density(page, "촘촘")).toBeChecked();
-  await expect(density(page, "초촘촘")).not.toBeChecked();
-  await expect(density(page, "보통")).not.toBeChecked();
-  await expect(density(page, "여유")).not.toBeChecked();
+  await expect(densitySlider(page)).toHaveValue("3");
+  await expect(densityTicks(page)).toHaveCount(7);
+  await expect(densityReadout(page)).toContainText("촘촘");
+  await expect(densityReadout(page)).toContainText("목록 28px · 호가 20px");
+  await expect(densityReset(page)).toBeDisabled();
   const zoomRegion = dialog(page).getByRole("region", { name: "화면 배율" });
   await expect(zoomRegion).toBeVisible();
   await expect(zoomRegion).toContainText("글자와 화면 전체 크기는 확대/축소로 바꿉니다");
 });
 
-test("네 단계 목록 밀도를 고르면 대화상자를 닫지 않아도 관심종목과 체결 창 줄 높이가 즉시 바뀐다", async ({ scenario, page }) => {
+test("일곱 단계 목록 밀도 슬라이더를 움직이면 대화상자를 닫지 않아도 관심종목과 체결 창 줄 높이가 즉시 바뀌고 기본값 복원이 동작한다", async ({ scenario, page }) => {
   seedWithTrades(scenario);
   await open(page);
   const compactRows = await visibleRows(page);
 
   await openSettings(page);
-  await density(page, "초촘촘").click();
+  await setDensity(page, "micro");
   await expect(dialog(page)).toBeVisible();
-  await expect(root(page)).toHaveAttribute("data-density", "ultra");
-  await expect.poll(() => rowHeight(page)).toBe(24);
+  await expect(root(page)).toHaveAttribute("data-density", "micro");
+  await expect(densityReadout(page)).toContainText("최대 밀집");
+  await expect(densityReadout(page)).toContainText("목록 20px · 호가 14px");
+  await expect(densityReset(page)).toBeEnabled();
+  await expect.poll(() => rowHeight(page)).toBe(20);
   expect(await visibleRows(page)).toBeGreaterThan(compactRows);
 
-  await density(page, "보통").click();
+  await setDensity(page, "ultra");
+  await expect(root(page)).toHaveAttribute("data-density", "ultra");
+  await expect.poll(() => rowHeight(page)).toBe(24);
+
+  await setDensity(page, "normal");
   await expect(root(page)).toHaveAttribute("data-density", "normal");
   await expect.poll(() => rowHeight(page)).toBe(32);
 
-  await density(page, "여유").click();
+  await setDensity(page, "spacious");
   await expect(root(page)).toHaveAttribute("data-density", "spacious");
   await expect.poll(() => rowHeight(page)).toBe(36);
-  const spaciousRows = await visibleRows(page);
-  expect(spaciousRows).toBeLessThan(compactRows);
+
+  await setDensity(page, "relaxed");
+  await expect(root(page)).toHaveAttribute("data-density", "relaxed");
+  await expect.poll(() => rowHeight(page)).toBe(40);
+
+  await setDensity(page, "max");
+  await expect(root(page)).toHaveAttribute("data-density", "max");
+  await expect(densityReadout(page)).toContainText("최대 여유");
+  await expect(densityReadout(page)).toContainText("목록 44px · 호가 34px");
+  await expect.poll(() => rowHeight(page)).toBe(44);
+  expect(await visibleRows(page)).toBeLessThan(compactRows);
 
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);
   await windowTabs(page).getByRole("tab", { name: /^체결/ }).click();
   await expect(page.getByTestId("trade-row").first()).toBeVisible();
-  await expect.poll(() => tradeRowHeight(page)).toBe(28);
+  await expect.poll(() => tradeRowHeight(page)).toBe(32);
 
   await openSettings(page);
-  await density(page, "보통").click();
+  await setDensity(page, "relaxed");
+  await expect.poll(() => tradeRowHeight(page)).toBe(30);
+  await setDensity(page, "spacious");
+  await expect.poll(() => tradeRowHeight(page)).toBe(28);
+  await setDensity(page, "normal");
   await expect.poll(() => tradeRowHeight(page)).toBe(24);
-  await density(page, "촘촘").click();
-  await expect.poll(() => tradeRowHeight(page)).toBe(21);
-  await density(page, "초촘촘").click();
+  await setDensity(page, "ultra");
   await expect.poll(() => tradeRowHeight(page)).toBe(18);
+  await setDensity(page, "micro");
+  await expect.poll(() => tradeRowHeight(page)).toBe(16);
+
+  await densityReset(page).click();
+  await expect(root(page)).toHaveAttribute("data-density", "compact");
+  await expect(densitySlider(page)).toHaveValue("3");
+  await expect(densityReset(page)).toBeDisabled();
+  await expect.poll(() => tradeRowHeight(page)).toBe(21);
 });
 
-test("이전 localStorage 값 default를 보통 32px로 읽고 여유로 바꾼 뒤 새로 고침해도 36px이 유지된다", async ({ scenario, page }) => {
+test("키보드 방향키와 Home·End로 슬라이더 단계를 이동할 수 있다", async ({ scenario, page }) => {
+  seed(scenario);
+  await open(page);
+  await openSettings(page);
+  const slider = densitySlider(page);
+  await slider.focus();
+
+  await page.keyboard.press("ArrowRight");
+  await expect(slider).toHaveValue("4");
+  await expect(root(page)).toHaveAttribute("data-density", "normal");
+
+  await page.keyboard.press("End");
+  await expect(slider).toHaveValue("7");
+  await expect(root(page)).toHaveAttribute("data-density", "max");
+
+  await page.keyboard.press("Home");
+  await expect(slider).toHaveValue("1");
+  await expect(root(page)).toHaveAttribute("data-density", "micro");
+
+  await page.keyboard.press("ArrowRight");
+  await expect(slider).toHaveValue("2");
+  await expect(root(page)).toHaveAttribute("data-density", "ultra");
+});
+
+test("이전 localStorage 값 default를 보통 32px로 읽고 최대 여유로 바꾼 뒤 새로 고침해도 44px이 유지된다", async ({ scenario, page }) => {
   seed(scenario);
   await page.addInitScript((key) => {
     if (localStorage.getItem(key) === null) localStorage.setItem(key, "default");
@@ -128,44 +185,44 @@ test("이전 localStorage 값 default를 보통 32px로 읽고 여유로 바꾼 
   await expect.poll(() => rowHeight(page)).toBe(32);
 
   await openSettings(page);
-  await expect(density(page, "보통")).toBeChecked();
-  await density(page, "여유").click();
-  await expect.poll(() => rowHeight(page)).toBe(36);
+  await expect(densitySlider(page)).toHaveValue("4");
+  await setDensity(page, "max");
+  await expect.poll(() => rowHeight(page)).toBe(44);
 
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(root(page)).toHaveAttribute("data-density", "spacious");
-  await expect.poll(() => rowHeight(page)).toBe(36);
+  await expect(root(page)).toHaveAttribute("data-density", "max");
+  await expect.poll(() => rowHeight(page)).toBe(44);
   await openSettings(page);
-  await expect(density(page, "여유")).toBeChecked();
+  await expect(densitySlider(page)).toHaveValue("7");
 });
 
-test("초촘촘과 여유에서도 위 막대와 탭 줄과 상태 줄의 높이는 그대로다", async ({ scenario, page }) => {
+test("최대 밀집과 최대 여유에서도 위 막대와 탭 줄과 상태 줄의 높이는 그대로다", async ({ scenario, page }) => {
   seed(scenario);
   await open(page);
   await expect.poll(() => rowHeight(page)).toBe(28);
   const compact = await heights(page);
   await openSettings(page);
-  await density(page, "여유").click();
-  await expect.poll(() => rowHeight(page)).toBe(36);
+  await setDensity(page, "max");
+  await expect.poll(() => rowHeight(page)).toBe(44);
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);
   expect(await heights(page)).toEqual(compact);
 
   await openSettings(page);
-  await density(page, "초촘촘").click();
-  await expect.poll(() => rowHeight(page)).toBe(24);
+  await setDensity(page, "micro");
+  await expect.poll(() => rowHeight(page)).toBe(20);
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);
   expect(await heights(page)).toEqual(compact);
 });
 
-test("초촘촘에서 보이는 모든 글자가 11px 이상이다", async ({ scenario, page }) => {
+test("최대 밀집에서 보이는 모든 글자가 11px 이상이다", async ({ scenario, page }) => {
   seed(scenario);
   await open(page);
   await openSettings(page);
-  await density(page, "초촘촘").click();
-  await expect.poll(() => rowHeight(page)).toBe(24);
+  await setDensity(page, "micro");
+  await expect.poll(() => rowHeight(page)).toBe(20);
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);
   const small = await page.evaluate(() => {
@@ -186,7 +243,7 @@ test("다른 브라우저 문맥은 보통을 고른 문맥이 있어도 촘촘�
   seed(scenario);
   await open(page);
   await openSettings(page);
-  await density(page, "보통").click();
+  await setDensity(page, "normal");
   await expect.poll(() => rowHeight(page)).toBe(32);
   const fresh = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   try {
@@ -212,7 +269,31 @@ test("저장소를 쓸 수 없어도 촘촘 28px로 그리고 오류 화면이 �
   await expect.poll(() => rowHeight(page)).toBe(28);
   await expect(cell(page)).toBeVisible();
   await openSettings(page);
-  await density(page, "보통").click();
+  await setDensity(page, "normal");
   await expect.poll(() => rowHeight(page)).toBe(32);
   expect(errors).toEqual([]);
+});
+
+test.describe("360px 모바일 폭", () => {
+  test.use({ viewport: { width: 360, height: 800 } });
+
+  test("목록 밀도 슬라이더가 가로 스크롤 없이 표시되고 조작할 수 있다", async ({ scenario, page }) => {
+    seed(scenario);
+    await page.goto("/?symbol=005930");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await openPhoneMoreItem(page, "시스템 설정");
+    await dialog(page).getByRole("tab", { name: /^일반/ }).click();
+    await expect(densitySlider(page)).toBeVisible();
+    await expect(densityReadout(page)).toBeVisible();
+    await setDensity(page, "max");
+    await expect(root(page)).toHaveAttribute("data-density", "max");
+    await expect(densityReadout(page)).toContainText("최대 여유");
+    const overflow = await page.evaluate(() => ({
+      doc: document.documentElement.scrollWidth - window.innerWidth,
+      dialog: document.querySelector<HTMLElement>('[role="dialog"]')?.scrollWidth ?? 0,
+      dialogClient: document.querySelector<HTMLElement>('[role="dialog"]')?.clientWidth ?? 0,
+    }));
+    expect(overflow.doc).toBe(0);
+    expect(overflow.dialog).toBeLessThanOrEqual(overflow.dialogClient);
+  });
 });
