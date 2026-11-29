@@ -80,7 +80,7 @@
   z-index: 2;
   height: var(--size-24);
   border-bottom: var(--size-1) solid var(--line);
-  background: var(--strip-bg, var(--surface));
+  background: var(--strip-cover);
   color: var(--text-3);
   font-size: var(--fs-xs);
   font-weight: 500;

@@ -1,10 +1,17 @@
 import type { Page } from "@playwright/test";
-import { cell, expect, test } from "./harness";
+import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
+import { cell, DEFAULT_LAYOUT_ID, expect, test } from "./harness";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
 const dialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
 const root = (page: Page) => page.locator("html");
+
+function alphaOf(color: string): number {
+  const rgba = /^rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)$/.exec(color.trim());
+  if (rgba) return Number(rgba[1]);
+  return /^rgb\(/.test(color.trim()) ? 1 : 0;
+}
 
 test("테마와 밀도를 바꾸면 즉시 적용되고 새로고침·다른 페이지 이동 뒤에도 유지된다", async ({ page }) => {
   await page.goto("/?symbol=005930");
@@ -35,4 +42,69 @@ test("테마와 밀도를 바꾸면 즉시 적용되고 새로고침·다른 페
   await page.goto("/market");
   await expect(root(page)).toHaveAttribute("data-style", "bento");
   await expect(root(page)).toHaveAttribute("data-theme", "light");
+});
+
+test("glass 테마에서 붙박이 열 머리와 가림 면 배경은 불투명(알파 1)이다", async ({ page, scenario }) => {
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [
+    ...layout.windows,
+    { id: "book", link: null, kind: "book" },
+    { id: "trades", link: null, kind: "trades" },
+    { id: "scanner", link: null, kind: "scanner" },
+  ];
+  scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/order-book", {
+    body: {
+      symbol: "005930",
+      asks: Array.from({ length: 10 }, (_, i) => ({ price: 70_100 + i * 100, quantity: 1_000 })),
+      bids: Array.from({ length: 10 }, (_, i) => ({ price: 70_000 - i * 100, quantity: 1_000 })),
+      totalAskQuantity: 10_000,
+      totalBidQuantity: 10_000,
+      afterHoursAskQuantity: null,
+      afterHoursBidQuantity: null,
+      bookTime: null,
+      expected: null,
+    },
+  });
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", {
+    body: { symbol: "005930", venue: "combined", trades: [{ time: "10:00:01", price: 70_000, quantity: 10, exchange: "krx" }], skippedRows: 0 },
+  });
+  scenario.on("/api/rankings", () => ({
+    status: 200,
+    body: {
+      source: "kiwoom",
+      fetchedAt: 1_764_200_000,
+      rows: Array.from({ length: 20 }, (_, i) => ({
+        rank: i + 1,
+        code: String(100_000 + i),
+        name: `종목${i + 1}`,
+        listed: true,
+        price: 50_000 + i * 100,
+        changeRate: 3.2,
+        figures: { kind: "turnover", tradeAmount: 150_000_000_000 },
+      })),
+      hidden: 0,
+      end: true,
+      limited: false,
+    },
+  }));
+  await page.addInitScript(() => localStorage.setItem("vally.theme", "glass-dark"));
+  await page.goto("/?symbol=005930");
+  await expect(root(page)).toHaveAttribute("data-style", "glass");
+
+  await page.locator('[role=tab][data-window-id="book"]').click();
+  const mwBox = page.getByTestId("book-window").locator(".mw-box");
+  await expect(mwBox).toBeVisible();
+  expect(alphaOf(await mwBox.evaluate((el) => getComputedStyle(el).backgroundColor))).toBe(1);
+
+  await page.locator('[role=tab][data-window-id="trades"]').click();
+  const trHead = page.getByTestId("trades-window").locator(".tr-head");
+  await expect(trHead).toBeVisible();
+  expect(alphaOf(await trHead.evaluate((el) => getComputedStyle(el).backgroundColor))).toBe(1);
+
+  await page.locator('[role=tab][data-window-id="scanner"]').click();
+  const scnHead = page.getByTestId("scanner-window").locator(".scn-colhead");
+  await expect(scnHead).toBeVisible();
+  await page.getByTestId("scanner-window").locator(".scn-body").evaluate((el) => { el.scrollTop = 120; });
+  expect(alphaOf(await scnHead.evaluate((el) => getComputedStyle(el).backgroundColor))).toBe(1);
 });

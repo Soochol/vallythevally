@@ -245,3 +245,23 @@ export function findUi2Violations(files: readonly SourceFile[], markedFolders: r
     .filter((file) => file.path !== tokensPath && markedFolders.some((folder) => isInside(file.path, folder)))
     .flatMap(checkFile);
 }
+
+const CSS_RULE_BLOCK = /([^{}]+)\{([^{}]*)\}/g;
+const STICKY_POSITION = /\bposition\s*:\s*sticky\b/i;
+const STRIP_BG_USE = /var\(\s*--strip-bg\b/;
+
+export function findStickyStripBgViolations(files: readonly SourceFile[]): RuleViolation[] {
+  const violations: RuleViolation[] = [];
+  for (const file of files) {
+    if (!isStyleSheet(file.path)) continue;
+    const css = file.text.replace(BLOCK_COMMENT, "");
+    for (const match of css.matchAll(CSS_RULE_BLOCK)) {
+      const selector = match[1]!.trim();
+      const body = match[2]!;
+      if (STICKY_POSITION.test(body) && STRIP_BG_USE.test(body)) {
+        violations.push({ path: file.path, rule: "붙박이 면에 --strip-bg 금지", detail: selector });
+      }
+    }
+  }
+  return violations;
+}
