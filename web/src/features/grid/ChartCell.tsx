@@ -6,6 +6,7 @@ import { useFinancials } from "../../api/financials";
 import { financialRequest } from "../../chart/indicators/shown";
 import { useSymbolInfo, useSymbolInfos } from "../../api/queries";
 import { type CellStatus, ChartController } from "../../chart/ChartController";
+import { attachChartPageZoomGuard } from "../../chart/wheelZoomGuard";
 import type { IndicatorCommand } from "../../chart/indicators/legendRows";
 import { nextIndicatorAxis, resolvePanelScales } from "../../chart/indicators/scales";
 import { crosshairGroupKey, crosshairSync } from "../../chart/crosshairSync";
@@ -131,6 +132,12 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       c.dispose();
       ctl.current = null;
     };
+  }, []);
+
+  useEffect(() => {
+    const section = sectionEl.current;
+    if (!section) return;
+    return attachChartPageZoomGuard(section);
   }, []);
 
   useEffect(() => {

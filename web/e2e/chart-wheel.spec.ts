@@ -26,12 +26,18 @@ async function positions(page: Page): Promise<number[]> {
 
 async function wheel(page: Page, deltaX: number, deltaY: number, key?: "Shift" | "Control" | "Meta") {
   if (key) await page.keyboard.down(key);
-  const delivered = page.evaluate(() => new Promise<void>((resolve) => {
-    document.addEventListener("wheel", () => requestAnimationFrame(() => requestAnimationFrame(() => resolve())), { once: true, capture: true });
+  const delivered = page.evaluate(() => new Promise<{ defaultPrevented: boolean; target: string }>((resolve) => {
+    window.addEventListener("wheel", (event) => {
+      const target = event.target instanceof Element
+        ? `${event.target.tagName.toLowerCase()}${event.target.getAttribute("data-panel-resize") ? `[data-panel-resize="${event.target.getAttribute("data-panel-resize")}"]` : ""}`
+        : "";
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve({ defaultPrevented: event.defaultPrevented, target })));
+    }, { once: true, capture: true });
   }));
   await page.mouse.wheel(deltaX, deltaY);
-  await delivered;
+  const result = await delivered;
   if (key) await page.keyboard.up(key);
+  return result;
 }
 
 test.beforeEach(async ({ page, scenario }) => {
@@ -114,7 +120,8 @@ test("드로잉을 잡고 있는 동안 휠로 차트가 이동하거나 확대�
   await page.mouse.down();
   try {
     for (const key of [undefined, "Shift", "Control"] as const) {
-      await wheel(page, 0, -100, key);
+      const result = await wheel(page, 0, -100, key);
+      if (key === "Control") expect(result.defaultPrevented).toBe(true);
       expect(await positions(page)).toEqual(before);
     }
   } finally {
@@ -122,4 +129,40 @@ test("드로잉을 잡고 있는 동안 휠로 차트가 이동하거나 확대�
   }
   await wheel(page, 0, -100, "Shift");
   expect((await positions(page))[0]).toBeGreaterThan(before[0]! + 10);
+});
+
+for (const key of ["Control", "Meta"] as const) {
+  test(`패널 구분선 위에서 ${key}+휠을 돌려도 브라우저 페이지 줌으로 새지 않는다`, async ({ page }) => {
+    const separator = cell(page).getByRole("separator", { name: "패널 높이 조절" }).first();
+    await expect(separator).toBeVisible();
+    const box = (await separator.boundingBox())!;
+    const width = await page.evaluate(() => innerWidth);
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    const zoomed = await wheel(page, 0, -100, key);
+    expect(zoomed.target).toMatch(/^div\[data-panel-resize="[^"]+"\]$/);
+    expect(zoomed.defaultPrevented).toBe(true);
+    expect(await page.evaluate(() => innerWidth)).toBe(width);
+    const horizontal = await wheel(page, 100, 0, key);
+    expect(horizontal.defaultPrevented).toBe(true);
+    const plain = await wheel(page, 0, -100);
+    expect(plain.defaultPrevented).toBe(false);
+  });
+}
+
+test("범례와 축 경계 위에서 Control+휠은 페이지 줌을 막고 일반 휠은 가로채지 않는다", async ({ page }) => {
+  const legendRow = cell(page).locator("[data-indicator-row]").first();
+  await expect(legendRow).toBeVisible();
+  const legendBox = (await legendRow.boundingBox())!;
+  await page.mouse.move(legendBox.x + legendBox.width / 2, legendBox.y + legendBox.height / 2);
+  expect((await wheel(page, 0, -100, "Control")).defaultPrevented).toBe(true);
+  expect((await wheel(page, 0, -100, "Meta")).defaultPrevented).toBe(true);
+  expect((await wheel(page, 0, -100)).defaultPrevented).toBe(false);
+
+  const axisMode = cell(page).getByRole("combobox", { name: "가격축 방식" });
+  await expect(axisMode).toBeVisible();
+  const axisBox = (await axisMode.boundingBox())!;
+  await page.mouse.move(axisBox.x + axisBox.width / 2, axisBox.y + axisBox.height / 2);
+  expect((await wheel(page, 0, -100, "Control")).defaultPrevented).toBe(true);
+  expect((await wheel(page, 0, -100, "Meta")).defaultPrevented).toBe(true);
+  expect((await wheel(page, 0, -100)).defaultPrevented).toBe(false);
 });
