@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { normalizeHex } from "../lib/colors";
+import { INDICATOR_COLORS, type IndicatorColor } from "./indicators/kinds";
 import {
   addCompare,
   addIndicator,
@@ -387,6 +388,26 @@ test("비교 종목을 빼면 나머지 순서를 지키고, 없는 종목이면
 test("사용자 지정 선 색과 굵기 5는 저장한 차트 설정에서 손실 없이 복원한다", () => {
   const raw = { ...DEFAULT_CHART_SETTINGS, panels: [], indicators: [{ id: "custom", spec: { kind: "ma", method: "sma", period: 20 }, panel: "price", visible: true, style: { colors: ["#8B5CF6"], width: 5 } }] };
   expect(parseChartSettings(JSON.parse(JSON.stringify(raw)))).toEqual(raw);
+});
+
+test("기존 ind-1~8, 새 ind-9~12, 커스텀 HEX 색은 그대로 복원하고 범위 밖 ind-13은 거절한다", () => {
+  const colors: readonly IndicatorColor[] = [...INDICATOR_COLORS, normalizeHex("#4D8EFF")!];
+  const saved: ChartSettings = {
+    ...DEFAULT_CHART_SETTINGS,
+    panels: [],
+    indicators: colors.map((color, i) => ({
+      id: `ma-${i + 1}`,
+      spec: { kind: "ma", method: "sma", period: 5 + i },
+      panel: "price",
+      visible: true,
+      style: { colors: [color], width: 1 },
+    })),
+  };
+  expect(parseChartSettings(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  expect(parseChartSettings(ind({ style: { colors: ["ind-13"], width: 1 } }))).toEqual(DEFAULT_CHART_SETTINGS);
+  expect(warn).toHaveBeenCalledOnce();
 });
 
 test("패널 접힘은 저장한 높이와 지표 표시를 보존하고 과거 설정도 읽는다", () => {

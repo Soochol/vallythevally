@@ -3,7 +3,12 @@ import type { HexColor } from "../lib/colors";
 import { contrastRatioHex, INDICATOR_MIN_CONTRAST } from "../lib/colorContrast";
 import { indicatorColorValue, type ThemeTokens } from "./theme";
 
-function makeTokens(chartBg: string, ind1: string, ind6: string): ThemeTokens {
+function makeTokens(
+  chartBg: string,
+  ind1: string,
+  ind6: string,
+  extra: Pick<ThemeTokens["ind"], "ind-9" | "ind-10" | "ind-11" | "ind-12">,
+): ThemeTokens {
   return {
     chartBg,
     text: "#F3F1EC",
@@ -34,20 +39,39 @@ function makeTokens(chartBg: string, ind1: string, ind6: string): ThemeTokens {
       "ind-6": ind6,
       "ind-7": "#F095C8",
       "ind-8": "#D8DFE8",
+      ...extra,
     },
     cmp: { 1: "#F2B866", 2: "#EE9DD0", 3: "#6EC7D8" },
   };
 }
 
 describe("indicatorColorValue", () => {
-  const dark = makeTokens("#0B0B0B", "#E3BE76", "#6EC7F2");
-  const light = makeTokens("#FFFFFF", "#8C6214", "#0D6494");
+  const dark = makeTokens("#0B0B0B", "#E3BE76", "#6EC7F2", {
+    "ind-9": "#00A3B4",
+    "ind-10": "#DC62F2",
+    "ind-11": "#7EE048",
+    "ind-12": "#4D8EFF",
+  });
+  const light = makeTokens("#FFFFFF", "#8C6214", "#0D6494", {
+    "ind-9": "#047B8B",
+    "ind-10": "#AD14D6",
+    "ind-11": "#1C7E12",
+    "ind-12": "#3452F9",
+  });
 
   it("테마 토큰은 현재 테마의 시맨틱 팔레트 값을 그대로 반환한다", () => {
     expect(indicatorColorValue(dark, "ind-1")).toBe("#E3BE76");
     expect(indicatorColorValue(light, "ind-1")).toBe("#8C6214");
     expect(indicatorColorValue(dark, "ind-6")).toBe("#6EC7F2");
     expect(indicatorColorValue(light, "ind-6")).toBe("#0D6494");
+    expect(indicatorColorValue(dark, "ind-9")).toBe("#00A3B4");
+    expect(indicatorColorValue(light, "ind-9")).toBe("#047B8B");
+    expect(indicatorColorValue(dark, "ind-10")).toBe("#DC62F2");
+    expect(indicatorColorValue(light, "ind-10")).toBe("#AD14D6");
+    expect(indicatorColorValue(dark, "ind-11")).toBe("#7EE048");
+    expect(indicatorColorValue(light, "ind-11")).toBe("#1C7E12");
+    expect(indicatorColorValue(dark, "ind-12")).toBe("#4D8EFF");
+    expect(indicatorColorValue(light, "ind-12")).toBe("#3452F9");
   });
 
   it("커스텀 HEX는 대비비가 충분한 테마에서는 원본을 유지하고 부족한 테마에서는 렌더링 시점에만 보정한다", () => {

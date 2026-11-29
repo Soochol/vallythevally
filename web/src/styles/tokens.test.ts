@@ -17,7 +17,7 @@ const CHIP_TEXT_PAIRS = [
 ] as const;
 
 const SERIES = Array.from({ length: 10 }, (_, index) => `--series-${index + 1}`);
-const INDICATORS = Array.from({ length: 8 }, (_, index) => `--ind-${index + 1}`);
+const INDICATORS = Array.from({ length: 12 }, (_, index) => `--ind-${index + 1}`);
 const SERIES_NEIGHBOURS = ["--up", "--down", "--danger", "--warning", "--success", "--accent"] as const;
 
 for (const theme of THEME_KEYS) {
@@ -98,10 +98,10 @@ for (const theme of THEME_KEYS) {
     });
   });
 
-  describe(`[${theme}] 지표 기본색 --ind-1~8`, () => {
+  describe(`[${theme}] 지표 기본색 --ind-1~12`, () => {
     const chartBg = color("--chart-bg");
 
-    it("여덟 개가 모두 정의돼 있다", () => {
+    it("열두 개가 모두 정의돼 있다", () => {
       for (const name of INDICATORS) expect(tokens.has(name), `${theme} ${name}`).toBe(true);
     });
 

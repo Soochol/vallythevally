@@ -35,6 +35,10 @@ const DARK_TOKENS: ThemeTokens = {
     "ind-6": "#6EC7F2",
     "ind-7": "#F095C8",
     "ind-8": "#D8DFE8",
+    "ind-9": "#00A3B4",
+    "ind-10": "#DC62F2",
+    "ind-11": "#7EE048",
+    "ind-12": "#4D8EFF",
   },
   cmp: { 1: "#F2B866", 2: "#EE9DD0", 3: "#6EC7D8" },
 };
@@ -53,6 +57,10 @@ const LIGHT_TOKENS: ThemeTokens = {
     "ind-6": "#0D6494",
     "ind-7": "#A32D6D",
     "ind-8": "#424652",
+    "ind-9": "#047B8B",
+    "ind-10": "#AD14D6",
+    "ind-11": "#1C7E12",
+    "ind-12": "#3452F9",
   },
 };
 
