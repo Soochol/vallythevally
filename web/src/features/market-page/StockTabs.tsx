@@ -18,6 +18,9 @@ import { Tabs, panelDomId } from "../ui/Tabs";
 import { CardShell, EmptyNote, FeedUnavailable, Loaded, MarketBasisBadge, PartView, ScopeBasisBadge } from "./CardPart";
 import { formatViTime, MARKET_LABEL, viKindLabel } from "./derivedFormat";
 import { formatCount, formatEok, signedEok, signedRate, toneOf } from "./marketFormat";
+import type { StockTab } from "./marketUrlState";
+
+export type { StockTab };
 
 export const STOCK_TABS = [
   { id: "value", label: "거래대금" },
@@ -26,8 +29,7 @@ export const STOCK_TABS = [
   { id: "foreign", label: "외국인 연속" },
   { id: "institution", label: "기관 연속" },
   { id: "vi", label: "VI 발동" },
-] as const;
-export type StockTab = (typeof STOCK_TABS)[number]["id"];
+] as const satisfies readonly { id: StockTab; label: string }[];
 
 const EXCLUDES = { etfEtn: true, preferred: false } as const;
 
@@ -97,7 +99,11 @@ function StockTable<T>({ kind, head, rows, emptyMessage = "순위가 비어 있�
         </thead>
         <tbody>{children(shown)}</tbody>
       </table>
-      {rows.length > VISIBLE_ROWS && !expanded && <button type="button" className="btn btn-sm mk-more" onClick={() => setExpanded(true)}>더 보기 ({rows.length - VISIBLE_ROWS})</button>}
+      {rows.length > VISIBLE_ROWS && (
+        <button type="button" className="btn btn-sm mk-more" onClick={() => setExpanded((open) => !open)}>
+          {expanded ? "접기" : `더 보기 (${rows.length - VISIBLE_ROWS})`}
+        </button>
+      )}
     </div>
   );
 }
@@ -182,15 +188,26 @@ function ViTable({ query }: { query: UseQueryResult<MarketOverviewViCard> }) {
   );
 }
 
-export function StockTabs({ scope, market, enabled }: { scope: MarketOverviewScope; market: Market; enabled: boolean }) {
-  const [tab, setTab] = useState<StockTab>("value");
+export function StockTabs({
+  scope,
+  market,
+  tab,
+  onTabChange,
+  enabled,
+}: {
+  scope: MarketOverviewScope;
+  market: Market;
+  tab: StockTab;
+  onTabChange: (next: StockTab) => void;
+  enabled: boolean;
+}) {
   const streaksOn = useOverviewOn("streaks");
   const marketSource = useMarketSource();
   const kiwoomFeedOn = streaksOn && feedBrokerOf(marketSource) !== "kis";
   const streakTab = tab === "foreign" || tab === "institution";
   const viTab = tab === "vi";
   const rankingTab = !streakTab && !viTab;
-  const streaks = useMarketStreaks(market, { enabled: enabled && streaksOn });
+  const streaks = useMarketStreaks(market, { enabled: enabled && streakTab && streaksOn });
   const vi = useMarketVi(scope, { enabled: enabled && viTab && kiwoomFeedOn });
   const ranking = useMarketRanking(rankingOf(rankingTab ? tab : "value", scope), { enabled: enabled && rankingTab });
   const source = viTab ? (kiwoomFeedOn ? vi.data?.source : undefined) : streakTab ? (streaksOn ? streaks.data?.context.source : undefined) : ranking.data?.source;
@@ -201,14 +218,14 @@ export function StockTabs({ scope, market, enabled }: { scope: MarketOverviewSco
       basis={streakTab ? <MarketBasisBadge scope={scope} /> : <ScopeBasisBadge scope={scope} />}
       source={source}
     >
-      <Tabs label="종목 보기" idPrefix="mk" className="mk-tabs" items={STOCK_TABS.map((entry) => ({ id: entry.id, label: entry.label }))} value={tab} onChange={(id) => setTab(id as StockTab)} />
+      <Tabs label="종목 보기" idPrefix="mk" className="mk-tabs" items={STOCK_TABS.map((entry) => ({ id: entry.id, label: entry.label }))} value={tab} onChange={(id) => onTabChange(id as StockTab)} />
       <div role="tabpanel" id={panelDomId("mk", tab)} aria-labelledby={`mk-tab-${tab}`} className="mk-stock-panel">
         {viTab ? (
           kiwoomFeedOn ? <ViTable query={vi} /> : <FeedUnavailable />
         ) : streakTab ? (
-          streaksOn ? <StreakTable query={streaks} subject={tab} /> : <FeedUnavailable />
+          streaksOn ? <StreakTable key={tab} query={streaks} subject={tab} /> : <FeedUnavailable />
         ) : (
-          <RankingTable query={ranking} tab={tab} />
+          <RankingTable key={tab} query={ranking} tab={tab} />
         )}
       </div>
     </CardShell>

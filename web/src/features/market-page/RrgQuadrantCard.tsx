@@ -7,6 +7,7 @@ import { useMarketPro } from "../../api/marketOverview";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { CardShell, EmptyNote, Loaded, PartView, ScopeBasisBadge } from "./CardPart";
 import { formatCount, signedRate, toneOf } from "./marketFormat";
+import type { RrgMode } from "./marketUrlState";
 import {
   computeRrgBounds,
   formatRrgIndex,
@@ -26,7 +27,11 @@ const PAD_R = 26;
 const PAD_T = 26;
 const PAD_B = 46;
 
-type RrgMode = "themes" | "sectors";
+export interface RrgPinRequest {
+  code: string;
+  seq: number;
+}
+
 type QuadrantFilter = "all" | MarketOverviewRrgQuadrant;
 
 const RRG_MODES: readonly SegmentedOption<RrgMode>[] = [
@@ -151,12 +156,33 @@ function placeNodeLabels(
   return positions;
 }
 
-function RrgPlot({ seriesList }: { seriesList: readonly MarketOverviewRrgSeries[] }) {
+function RrgPlot({
+  seriesList,
+  externalPin,
+}: {
+  seriesList: readonly MarketOverviewRrgSeries[];
+  externalPin: RrgPinRequest | null;
+}) {
   const [hoveredCode, setHoveredCode] = useState<string | null>(null);
-  const [pinnedCode, setPinnedCode] = useState<string | null>(null);
-  const [quadrantFilter, setQuadrantFilter] = useState<QuadrantFilter>("all");
+  const [localPin, setLocalPin] = useState<{ code: string | null; afterSeq: number }>({ code: null, afterSeq: 0 });
+  const [localFilter, setLocalFilter] = useState<{ value: QuadrantFilter; afterSeq: number }>({ value: "all", afterSeq: 0 });
 
   if (seriesList.length === 0) return <EmptyNote>표시할 RRG 궤적 자료가 없습니다</EmptyNote>;
+
+  const extSeq = externalPin?.seq ?? 0;
+  const hasExternalMatch =
+    externalPin !== null && seriesList.some((series) => series.code === externalPin.code);
+  const pinnedCode =
+    hasExternalMatch && extSeq > localPin.afterSeq ? externalPin.code : localPin.code;
+  const quadrantFilter: QuadrantFilter =
+    hasExternalMatch && extSeq > localFilter.afterSeq ? "all" : localFilter.value;
+
+  const togglePin = (code: string) => {
+    setLocalPin({ code: pinnedCode === code ? null : code, afterSeq: extSeq });
+  };
+  const selectFilter = (next: QuadrantFilter) => {
+    setLocalFilter({ value: next, afterSeq: extSeq });
+  };
 
   const visibleList =
     quadrantFilter === "all"
@@ -283,11 +309,11 @@ function RrgPlot({ seriesList }: { seriesList: readonly MarketOverviewRrgSeries[
                 onMouseLeave={() => setHoveredCode((current) => (current === series.code ? null : current))}
                 onFocus={() => setHoveredCode(series.code)}
                 onBlur={() => setHoveredCode((current) => (current === series.code ? null : current))}
-                onClick={() => setPinnedCode((current) => (current === series.code ? null : series.code))}
+                onClick={() => togglePin(series.code)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" || event.key === " ") {
                     event.preventDefault();
-                    setPinnedCode((current) => (current === series.code ? null : series.code));
+                    togglePin(series.code);
                   }
                 }}
               >
@@ -329,7 +355,7 @@ function RrgPlot({ seriesList }: { seriesList: readonly MarketOverviewRrgSeries[
       </div>
 
       <div className="mk-rrg-sidebar">
-        <div className="mk-rrg-readout" role="tooltip" data-testid="rrg-tooltip" data-quadrant={activeSeries.quadrant}>
+        <div className="mk-rrg-readout" data-testid="rrg-tooltip" data-quadrant={activeSeries.quadrant}>
           <div className="mk-rrg-readout-head">
             <strong>{activeSeries.name}</strong>
             <span
@@ -383,7 +409,7 @@ function RrgPlot({ seriesList }: { seriesList: readonly MarketOverviewRrgSeries[
                 className="mk-rrg-filter-btn"
                 data-quadrant={entry.id}
                 aria-pressed={quadrantFilter === entry.id}
-                onClick={() => setQuadrantFilter(entry.id)}
+                onClick={() => selectFilter(entry.id)}
               >
                 <span>{entry.label}</span>
                 <span className="mk-num">{count}</span>
@@ -408,7 +434,7 @@ function RrgPlot({ seriesList }: { seriesList: readonly MarketOverviewRrgSeries[
                   onMouseLeave={() => setHoveredCode((current) => (current === series.code ? null : current))}
                   onFocus={() => setHoveredCode(series.code)}
                   onBlur={() => setHoveredCode((current) => (current === series.code ? null : current))}
-                  onClick={() => setPinnedCode((current) => (current === series.code ? null : series.code))}
+                  onClick={() => togglePin(series.code)}
                 >
                   <i className="mk-rrg-chip-dot" data-quadrant={series.quadrant} aria-hidden="true" />
                   <span className="mk-rrg-chip-name">{series.name}</span>
@@ -424,13 +450,32 @@ function RrgPlot({ seriesList }: { seriesList: readonly MarketOverviewRrgSeries[
   );
 }
 
-function RrgContent({ rrg, mode }: { rrg: MarketOverviewRrg; mode: RrgMode }) {
+function RrgContent({
+  rrg,
+  mode,
+  externalPin,
+}: {
+  rrg: MarketOverviewRrg;
+  mode: RrgMode;
+  externalPin: RrgPinRequest | null;
+}) {
   const list = mode === "themes" ? rrg.themes : rrg.sectors;
-  return <RrgPlot key={mode} seriesList={list} />;
+  return <RrgPlot key={mode} seriesList={list} externalPin={mode === "sectors" ? externalPin : null} />;
 }
 
-export function RrgQuadrantCard({ scope, enabled }: { scope: MarketOverviewScope; enabled: boolean }) {
-  const [mode, setMode] = useState<RrgMode>("themes");
+export function RrgQuadrantCard({
+  scope,
+  mode,
+  onModeChange,
+  externalPin = null,
+  enabled,
+}: {
+  scope: MarketOverviewScope;
+  mode: RrgMode;
+  onModeChange: (next: RrgMode) => void;
+  externalPin?: RrgPinRequest | null;
+  enabled: boolean;
+}) {
   const query = useMarketPro(scope, { enabled });
   const asOf = query.data?.rrg.status === "ok" ? query.data.rrg.value.asOf : null;
 
@@ -441,7 +486,7 @@ export function RrgQuadrantCard({ scope, enabled }: { scope: MarketOverviewScope
       basis={<ScopeBasisBadge scope={scope} />}
       controls={
         <>
-          <Segmented label="RRG 대상" mode="pressed" size="sm" value={mode} options={RRG_MODES} onChange={(next) => setMode(next)} />
+          <Segmented label="RRG 대상" mode="pressed" size="sm" value={mode} options={RRG_MODES} onChange={onModeChange} />
           {asOf !== null && <span className="mk-card-meta mk-num">{asOf}</span>}
         </>
       }
@@ -449,7 +494,7 @@ export function RrgQuadrantCard({ scope, enabled }: { scope: MarketOverviewScope
       <Loaded query={query} label="로테이션 RRG" skeleton={RRG_SKELETON}>
         {(card) => (
           <PartView part={card.rrg} onRetry={() => void query.refetch()}>
-            {(rrg) => <RrgContent rrg={rrg} mode={mode} />}
+            {(rrg) => <RrgContent rrg={rrg} mode={mode} externalPin={externalPin} />}
           </PartView>
         )}
       </Loaded>

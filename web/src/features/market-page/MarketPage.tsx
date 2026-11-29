@@ -1,8 +1,6 @@
 import { useCallback, useState } from "react";
 import { useSearchParams } from "react-router";
-import type { Market } from "../../api/generated/Market";
 import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverviewIndexCard";
-import type { MarketOverviewPeriod } from "../../api/generated/MarketOverviewPeriod";
 import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhase";
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import { MARKET_REFRESH_MS, useMarketIndex } from "../../api/marketOverview";
@@ -22,38 +20,26 @@ import { IndexCard } from "./IndexCard";
 import { MaThrustCard } from "./MaThrustCard";
 import { MarketSection } from "./MarketSection";
 import { PointAttributionCard } from "./PointAttributionCard";
-import { RrgQuadrantCard } from "./RrgQuadrantCard";
+import { RrgQuadrantCard, type RrgPinRequest } from "./RrgQuadrantCard";
 import { SectionNav } from "./SectionNav";
 import { SectorCard } from "./SectorCard";
 import { SessionDnaCard } from "./SessionDnaCard";
 import { StockTabs } from "./StockTabs";
 import { TurnoverCard } from "./TurnoverCard";
 import { MARKET_SECTIONS, type MarketSectionId } from "./marketSections";
+import {
+  activeMarketOf,
+  applyMarketUrlPatch,
+  parseMarketUrlState,
+  PERIODS,
+  SCOPES,
+  type MarketUrlPatch,
+} from "./marketUrlState";
 import "./marketPage.css";
-
-export const SCOPES = [
-  { id: "all", label: "전체" },
-  { id: "kospi", label: "코스피" },
-  { id: "kosdaq", label: "코스닥" },
-] as const satisfies readonly { id: MarketOverviewScope; label: string }[];
-
-export const PERIODS = ["5", "20", "60"] as const satisfies readonly MarketOverviewPeriod[];
-const DEFAULT_SCOPE: MarketOverviewScope = "all";
-const DEFAULT_PERIOD: MarketOverviewPeriod = "20";
 
 const PHASE_LABEL: Record<MarketOverviewPhase, string> = { closed: "장 마감", preMarket: "장전", regular: "정규장", afterMarket: "시간외" };
 
 const [PULSE_SECTION, BREADTH_SECTION, FLOW_SECTION, ROTATION_SECTION, STOCKS_SECTION] = MARKET_SECTIONS;
-
-export function scopeOf(scopeParam: string | null, legacyMarketParam: string | null): MarketOverviewScope {
-  if (scopeParam === "all" || scopeParam === "kospi" || scopeParam === "kosdaq") return scopeParam;
-  if (legacyMarketParam === "kospi" || legacyMarketParam === "kosdaq") return legacyMarketParam;
-  return DEFAULT_SCOPE;
-}
-
-export const periodOf = (value: string | null): MarketOverviewPeriod => (value === "5" || value === "60" ? value : DEFAULT_PERIOD);
-
-export const activeMarketOf = (scope: MarketOverviewScope): Market => (scope === "kosdaq" ? "kosdaq" : "kospi");
 
 export interface ResolvedFreshness {
   phase: MarketOverviewPhase | null;
@@ -121,10 +107,10 @@ export function MarketPage() {
   const connected = link === null || link.state === "connected";
   const indexOn = useOverviewOn("index");
   const indexEnabled = connected && indexOn;
-  const scope = scopeOf(params.get("scope"), params.get("market"));
+  const { scope, period, tab, sector, rrg } = parseMarketUrlState(params);
   const activeMarket = activeMarketOf(scope);
-  const period = periodOf(params.get("period"));
   const [visibleSections, setVisibleSections] = useState<Record<MarketSectionId, boolean>>(INITIAL_VISIBLE);
+  const [rrgPin, setRrgPin] = useState<RrgPinRequest | null>(null);
 
   const handleVisibleChange = useCallback((id: MarketSectionId, visible: boolean) => {
     setVisibleSections((current) => (current[id] === visible ? current : { ...current, [id]: visible }));
@@ -139,13 +125,23 @@ export function MarketPage() {
     target.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
   }, []);
 
-  const change = (next: { scope?: MarketOverviewScope; period?: MarketOverviewPeriod }) => {
-    const query = new URLSearchParams(params);
-    query.delete("market");
-    query.set("scope", next.scope ?? scope);
-    query.set("period", next.period ?? period);
-    setParams(query, { replace: true });
-  };
+  const change = useCallback(
+    (patch: MarketUrlPatch) => {
+      setParams((current) => applyMarketUrlPatch(current, patch), { replace: true });
+    },
+    [setParams],
+  );
+
+  const handleJumpRrg = useCallback(
+    (code: string) => {
+      change({ rrg: "sectors" });
+      setRrgPin((current) => ({ code, seq: (current?.seq ?? 0) + 1 }));
+      const target = document.querySelector<HTMLElement>('[data-card="rrg"]');
+      target?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+    },
+    [change],
+  );
+
   const kospiQuery = useMarketIndex("kospi", { enabled: indexEnabled && scope !== "kosdaq" });
   const kosdaqQuery = useMarketIndex("kosdaq", { enabled: indexEnabled && scope !== "kospi" });
   const resolved = resolveFreshness(scope, kospiQuery, kosdaqQuery);
@@ -189,26 +185,61 @@ export function MarketPage() {
           </MarketSection>
 
           <MarketSection section={BREADTH_SECTION} onVisibleChange={handleVisibleChange}>
-            <BreadthXrayCard scope={scope} enabled={connected} />
-            <MaThrustCard scope={scope} enabled={connected} />
-            <PointAttributionCard scope={scope} enabled={connected} />
-            <TurnoverCard scope={scope} market={activeMarket} period={period} enabled={connected} />
+            {(inView) => (
+              <>
+                <BreadthXrayCard scope={scope} enabled={connected && inView} />
+                <MaThrustCard scope={scope} enabled={connected && inView} />
+                <PointAttributionCard scope={scope} enabled={connected && inView} />
+                <TurnoverCard scope={scope} market={activeMarket} period={period} enabled={connected && inView} />
+              </>
+            )}
           </MarketSection>
 
           <MarketSection section={FLOW_SECTION} onVisibleChange={handleVisibleChange}>
-            <FlowCard scope={scope} market={activeMarket} period={period} enabled={connected} />
-            <SessionDnaCard scope={scope} enabled={connected} />
-            <BrokerBookCard scope={scope} enabled={connected} />
+            {(inView) => (
+              <>
+                <FlowCard scope={scope} market={activeMarket} period={period} enabled={connected && inView} />
+                <SessionDnaCard scope={scope} enabled={connected && inView} />
+                <BrokerBookCard scope={scope} enabled={connected && inView} />
+              </>
+            )}
           </MarketSection>
 
           <MarketSection section={ROTATION_SECTION} onVisibleChange={handleVisibleChange}>
-            <SectorCard scope={scope} market={activeMarket} enabled={connected} />
-            <RrgQuadrantCard scope={scope} enabled={connected} />
+            {(inView) => (
+              <>
+                <SectorCard
+                  scope={scope}
+                  market={activeMarket}
+                  selectedSector={sector}
+                  onSelectSector={(code) => change({ sector: code })}
+                  onJumpRrg={handleJumpRrg}
+                  enabled={connected && inView}
+                />
+                <RrgQuadrantCard
+                  scope={scope}
+                  mode={rrg}
+                  onModeChange={(next) => change({ rrg: next })}
+                  externalPin={rrgPin}
+                  enabled={connected && inView}
+                />
+              </>
+            )}
           </MarketSection>
 
           <MarketSection section={STOCKS_SECTION} onVisibleChange={handleVisibleChange}>
-            <StockTabs scope={scope} market={activeMarket} enabled={connected} />
-            <DisclosureRadarCard scope={scope} enabled={connected} />
+            {(inView) => (
+              <>
+                <StockTabs
+                  scope={scope}
+                  market={activeMarket}
+                  tab={tab}
+                  onTabChange={(next) => change({ tab: next })}
+                  enabled={connected && inView}
+                />
+                <DisclosureRadarCard scope={scope} enabled={connected && inView} />
+              </>
+            )}
           </MarketSection>
         </div>
       )}
