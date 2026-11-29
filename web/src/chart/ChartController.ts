@@ -483,6 +483,7 @@ export class ChartController {
       });
     }
     const targetChanged = prev?.symbol !== next.symbol || prev.venue !== next.venue || prev.period !== next.period;
+    if ((prev !== null && targetChanged) || !next.settings.showLegend) this.indicatorLegend.closeFold();
     const preserveTickReplay = this.tickReplay !== null && preservesTickReplay(prev, next);
     if (targetChanged) {
       if (this.tickReplay !== null && !preserveTickReplay) {
@@ -1224,6 +1225,7 @@ export class ChartController {
     this.legend.setActive(active);
     this.indicators.setActive(active);
     if (!active) {
+      this.indicatorLegend.closeFold();
       if (this.frame !== null) {
         cancelAnimationFrame(this.frame);
         this.frame = null;

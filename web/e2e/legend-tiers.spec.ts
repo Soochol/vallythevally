@@ -1,11 +1,19 @@
 import type { Page } from "@playwright/test";
+import type { Bar } from "../src/api/generated/Bar";
 import type { BarsPage } from "../src/api/generated/BarsPage";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { Period } from "../src/api/generated/Period";
-import { type ChartSettings, DEFAULT_CHART_SETTINGS } from "../src/chart/settings";
+import {
+  type ChartSettings,
+  DEFAULT_CHART_SETTINGS,
+  extractPeriodSettings,
+  type PeriodSettingsMap,
+  serializeChartSettingsBundle,
+} from "../src/chart/settings";
 import { toChartTime } from "../src/chart/time";
 import { installChartProbe } from "./chart-probe";
 import { cell, chartOf, expect, saveChartShare, type Scenario, test } from "./harness";
+import { selectMinute } from "./select-option";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -563,4 +571,198 @@ test("좁은 폭에서 넘쳐 최소 단계가 된 3개 이동평균선을 드�
   await frames(page, 12);
   await expect(pill).toBeVisible();
   await expect(pill).toHaveAttribute("data-all-hidden", "");
+});
+
+function maIndicators(periods: readonly number[], options: { visible?: boolean; prefix?: string } = {}): ChartSettings["indicators"] {
+  const { visible = true, prefix = "ma" } = options;
+  return periods.map((period, i) => ({
+    id: `${prefix}${period}`,
+    spec: { kind: "ma", method: "sma", period },
+    panel: "price",
+    visible,
+    style: { colors: [COLORS[i % COLORS.length]!], width: 1 },
+  }));
+}
+
+function periodChartSettings(extra: ChartSettings["indicators"], patch: Partial<ChartSettings> = {}): ChartSettings {
+  return {
+    ...DEFAULT_CHART_SETTINGS,
+    visibleBars: 40,
+    ...patch,
+    indicators: [...DEFAULT_CHART_SETTINGS.indicators, ...extra],
+  };
+}
+
+function replyPeriodBars(scenario: Scenario, period: Period, count: number): void {
+  const bars: Bar[] = scenario.market.page({ symbol: "005930", venue: "combined", period, limit: Math.max(count, 60) }).bars.slice(-count);
+  scenario.reply(
+    (url) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === "005930" && url.searchParams.get("period") === period,
+    { body: { symbol: "005930", venue: "combined", period, bars, current: null, nextBefore: null, seq: null } },
+  );
+}
+
+async function pickToolbarPeriod(page: Page, label: string): Promise<void> {
+  const group = page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("group", { name: "봉 주기" });
+  if (/^\d+분$/.test(label)) {
+    await selectMinute(group.getByRole("button", { name: "분봉", exact: true }), { label });
+  } else {
+    await group.getByRole("button", { name: label, exact: true }).click();
+  }
+  await expect(cell(page)).toHaveAttribute("aria-label", new RegExp(` ${label}$`));
+  await ready(page);
+}
+
+test("일·분봉과 주·월·분기·연봉 전환 및 소수 봉과 재무 패널에서도 지표 접기 UI와 개수가 유지된다", async ({ page, scenario }) => {
+  await page.addInitScript(installChartProbe);
+  replyPeriodBars(scenario, "5m", 60);
+  replyPeriodBars(scenario, "D", 60);
+  replyPeriodBars(scenario, "W", 40);
+  replyPeriodBars(scenario, "M", 24);
+  replyPeriodBars(scenario, "Q", 8);
+  replyPeriodBars(scenario, "Y", 4);
+
+  const byPeriod: PeriodSettingsMap = {
+    minute: extractPeriodSettings(periodChartSettings(maIndicators([5, 10, 20, 60], { prefix: "min-ma" }))),
+    W: extractPeriodSettings(periodChartSettings(maIndicators([5, 20, 60], { prefix: "w-ma" }))),
+    M: extractPeriodSettings(periodChartSettings(maIndicators([5, 20, 60], { visible: false, prefix: "m-ma" }))),
+    Q: extractPeriodSettings(periodChartSettings(
+      [
+        ...maIndicators([5, 20, 60, 120, 240], { prefix: "q-ma" }),
+        { id: "q-bb", spec: { kind: "bollinger", period: 20, k: 2 }, panel: "price", visible: true, style: { colors: ["ind-1", "ind-2", "ind-3"], width: 1 } },
+        { id: "q-ichi", spec: { kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 }, panel: "price", visible: true, style: { colors: ["ind-1", "ind-2", "ind-3", "ind-4", "ind-5"], width: 1 } },
+        { id: "fin-rev", spec: { kind: "revenue" }, panel: "p-rev", visible: true, style: { colors: ["ind-1"], width: 1 } },
+      ],
+      { panels: [...DEFAULT_CHART_SETTINGS.panels, { id: "p-rev", stretch: 0.3 }] },
+    )),
+    Y: extractPeriodSettings(periodChartSettings(maIndicators([5, 20, 60, 120], { prefix: "y-ma" }))),
+  };
+  const daily = periodChartSettings(maIndicators([5, 10, 20, 60], { prefix: "d-ma" }));
+  const bundle = serializeChartSettingsBundle(daily, "D", byPeriod);
+  seedCharts(scenario, [{ id: "cell-0", kind: "chart", link: null, symbol: "005930", venue: "combined", period: "D", chartSettings: bundle }]);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await ready(page);
+
+  const current = cell(page);
+  const foldBox = current.locator("[data-indicator-fold-box]");
+  const foldBtn = current.locator("[data-indicator-fold]");
+
+  await expect(foldBtn).toContainText("지표 4");
+  await foldBtn.click();
+  await expect(foldBox).toHaveAttribute("data-folded", "");
+
+  await pickToolbarPeriod(page, "주");
+  await expect(foldBtn).toBeHidden();
+  await expect(current.locator('[data-indicator-row="w-ma20"]')).toBeVisible();
+
+  await pickToolbarPeriod(page, "월");
+  await expect(foldBtn).toBeVisible();
+  await expect(foldBtn).toContainText("지표 3");
+  await expect(foldBtn).toHaveAttribute("data-all-hidden", "");
+  await expect(foldBox).toHaveAttribute("data-folded", "");
+
+  await pickToolbarPeriod(page, "분기");
+  await expect(foldBtn).toBeVisible();
+  await expect(foldBtn).toContainText("지표 7");
+  await expect(foldBox).toHaveAttribute("data-folded", "");
+  await foldBtn.click();
+  await expect(foldBtn).toHaveAttribute("aria-expanded", "true");
+  await expect(current.locator('[data-indicator-row="q-ma5"] [data-indicator-values]')).not.toHaveText("—");
+  await expect(current.locator('[data-indicator-row="q-ma20"] [data-indicator-values]')).toHaveText("—");
+  await expect(current.locator('[data-indicator-row="q-ma60"] [data-indicator-values]')).toHaveText("—");
+  await expect(current.locator('[data-indicator-row="q-ma120"] [data-indicator-values]')).toHaveText("—");
+  await expect(current.locator('[data-indicator-row="q-ma240"] [data-indicator-values]')).toHaveText("—");
+  await expect(current.locator('[data-indicator-row="q-bb"] [data-indicator-values]')).toHaveText("———");
+  await expect(current.locator('[data-indicator-row="q-ichi"] [data-indicator-values]')).toHaveText("—————");
+
+  await pickToolbarPeriod(page, "연");
+  await expect(foldBtn).toBeVisible();
+  await expect(foldBtn).toContainText("지표 4");
+  await expect(foldBtn).toHaveAttribute("aria-expanded", "true");
+  for (const period of [5, 20, 60, 120]) {
+    const row = current.locator(`[data-indicator-row="y-ma${period}"]`);
+    await expect(row.locator("[data-indicator-values]")).toHaveText("—");
+    await row.hover();
+    await row.getByRole("button", { name: /숨기기/ }).click();
+    await expect(row.getByRole("button", { name: /보이기/ })).toBeVisible();
+  }
+  await expect(foldBtn).toBeVisible();
+  await expect(foldBtn).toHaveAttribute("data-all-hidden", "");
+  await foldBtn.click();
+  await expect(foldBox).toHaveAttribute("data-folded", "");
+
+  await pickToolbarPeriod(page, "5분");
+  await expect(foldBtn).toBeVisible();
+  await expect(foldBtn).toContainText("지표 4");
+  await expect(foldBox).toHaveAttribute("data-folded", "");
+});
+
+test("좁은 폭 최소 단계에서 열린 지표 목록은 Escape와 단축키 주기 전환으로 닫히며 범례 숨김 주기를 거쳐도 다시 열리지 않는다", async ({ page, scenario }) => {
+  await page.addInitScript(installChartProbe);
+  replyPeriodBars(scenario, "D", 60);
+  replyPeriodBars(scenario, "W", 40);
+  replyPeriodBars(scenario, "M", 24);
+  replyPeriodBars(scenario, "Q", 6);
+  replyPeriodBars(scenario, "Y", 1);
+
+  const byPeriod: PeriodSettingsMap = {
+    W: extractPeriodSettings(periodChartSettings(maIndicators([5, 20, 60], { prefix: "w-ma" }), { showLegend: false })),
+    M: extractPeriodSettings(periodChartSettings(maIndicators([5, 20, 60], { prefix: "m-ma" }))),
+    Q: extractPeriodSettings(periodChartSettings(maIndicators([5, 20, 60, 120], { prefix: "q-ma" }))),
+    Y: extractPeriodSettings(periodChartSettings(maIndicators([5, 20], { visible: false, prefix: "y-ma" }))),
+  };
+  const daily = periodChartSettings(maIndicators([5, 10, 20, 60], { prefix: "d-ma" }));
+  const bundle = serializeChartSettingsBundle(daily, "D", byPeriod);
+  seedCharts(
+    scenario,
+    [{ id: "cell-0", kind: "chart", link: null, symbol: "005930", venue: "combined", period: "D", chartSettings: bundle }],
+    { keepOthers: true },
+  );
+  saveChartShare(scenario, 0.22);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await ready(page);
+
+  const current = cell(page);
+  const foldBox = current.locator("[data-indicator-fold-box]");
+  const foldBtn = current.locator("[data-indicator-fold]");
+  await expect(page.locator("[data-legend-tier]").first()).toHaveAttribute("data-legend-tier", "minimal");
+
+  await foldBtn.click();
+  await expect(foldBox).toHaveAttribute("data-open", "");
+  await expect(foldBtn).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(foldBox).not.toHaveAttribute("data-open", "");
+  await expect(foldBtn).toHaveAttribute("aria-expanded", "false");
+
+  await foldBtn.click();
+  await expect(foldBox).toHaveAttribute("data-open", "");
+  await page.keyboard.press("w");
+  await expect(current).toHaveAttribute("aria-label", / 주$/);
+  await ready(page);
+  await page.keyboard.press("m");
+  await expect(current).toHaveAttribute("aria-label", / 월$/);
+  await ready(page);
+  await expect(foldBox).not.toHaveAttribute("data-open", "");
+  await expect(foldBtn).toBeVisible();
+  await expect(foldBtn).toContainText("지표 3");
+  await expect(foldBtn).toHaveAttribute("aria-expanded", "false");
+
+  await foldBtn.click();
+  await expect(foldBox).toHaveAttribute("data-open", "");
+  await page.keyboard.press("BracketRight");
+  await expect(current).toHaveAttribute("aria-label", / 분기$/);
+  await ready(page);
+  await expect(foldBox).not.toHaveAttribute("data-open", "");
+  await expect(foldBtn).toContainText("지표 4");
+
+  await page.keyboard.press("BracketRight");
+  await expect(current).toHaveAttribute("aria-label", / 연$/);
+  await ready(page);
+  await expect(foldBox).not.toHaveAttribute("data-open", "");
+  await expect(foldBtn).toBeVisible();
+  await expect(foldBtn).toContainText("지표 2");
+  await expect(foldBtn).toHaveAttribute("data-all-hidden", "");
 });
