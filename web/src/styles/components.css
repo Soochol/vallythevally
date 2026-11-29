@@ -105,3 +105,5 @@
   .ui-live-dot[data-state="failed"] { background:var(--danger); }
   .ui-live-pause { flex:none; width:var(--ctl-s); height:var(--ctl-s); }
 }
+
+[data-active] .text-text-3, [data-active] .rk-tone-flat { color:var(--text-2); }

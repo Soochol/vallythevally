@@ -91,6 +91,7 @@ export function RankingTable({ ranking, rows, cursor, watched, onChoose, onOpenI
                 data-testid="ranking-row"
                 data-code={row.code}
                 data-listed={row.listed}
+                data-active={row.code === watched || undefined}
                 aria-selected={row.code === cursor}
                 aria-current={row.code === watched ? "true" : undefined}
                 className={`rk-line ${listRowFill(row.code === watched)} ${row.listed ? "" : "rk-unlisted"} ${row.code === cursor ? "rk-cursor" : ""}`}
