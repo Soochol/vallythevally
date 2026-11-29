@@ -102,7 +102,7 @@
   font-weight: 600;
 }
 .scn-row {
-  height: var(--row-h);
+  height: var(--tape-row-h);
   width: 100%;
   border-bottom: var(--size-1) solid var(--line-subtle);
   text-align: left;

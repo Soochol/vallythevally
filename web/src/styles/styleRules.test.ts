@@ -176,4 +176,13 @@ describe("창 행 글자 크기 토큰 규칙", () => {
   it("지금 저장소의 창 행 선택자는 --list-fs·--mw-row-fs만 쓴다", () => {
     expect(findWindowRowFontSizeViolations(sources)).toEqual([]);
   });
+
+  it("호가창 기본 --mw-row-h는 체결 줄 토큰 --tape-row-h를 빌리지 않는다", () => {
+    const marketWindowCss = rawSources["/src/styles/market-window.css"];
+    expect(marketWindowCss).toBeDefined();
+    const block = marketWindowCss!.match(/\.bk,\s*\.od\s*\{([^}]*)\}/)?.[1];
+    expect(block).toBeDefined();
+    expect(block).toMatch(/--mw-row-h:\s*var\(--size-24\)/);
+    expect(block).not.toContain("--tape-row-h");
+  });
 });

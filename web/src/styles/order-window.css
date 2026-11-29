@@ -246,13 +246,15 @@ button.od-cellbtn:not(:disabled) small span { text-decoration:underline dotted; 
 .od-gear[aria-expanded=true] { background:var(--accent-soft); color:var(--accent); }
 .od-gear[data-warn] { color:var(--warning); }
 .ui-popover.od-settings-pop { display:flex; flex-direction:column; gap:var(--s3); width:var(--size-220); padding:var(--s4); font-size:var(--fs-xs); }
-.od-settings-pop fieldset { margin:0; padding:0; border:0; }
+.od-settings-pop fieldset { margin:0; padding:0; border:0; min-width:0; }
 .od-settings-pop legend { margin-bottom:var(--s2); padding:0; color:var(--text-2); }
 .od-settings-presets { display:grid; grid-template-columns:repeat(4, 1fr); gap:var(--s2); }
 .od-settings-presets input { width:100%; min-width:0; height:var(--size-24); padding:0 var(--s2); border:var(--size-1) solid var(--line-strong); border-radius:var(--r-s); background:transparent; color:var(--text); text-align:right; }
 .od-settings-flag { display:flex; align-items:center; gap:var(--s3); color:var(--text); }
 .od-settings-flag small { color:var(--text-2); font-size:var(--fs-xs); }
 .od-settings-head { margin:0; color:var(--text-2); }
+.od-spacing-seg { width:100%; flex-wrap:wrap; row-gap:var(--size-4); }
+.od-settings-note { margin:var(--size-6) 0 0; color:var(--text-2); font-size:var(--fs-s); }
 
 .od-ladder[data-divider] .mw-lr:not([data-empty]) + .mw-lr:not([data-empty]) .od-cell { padding-top:var(--size-1); background-clip:content-box; }
 .od-ladder .mw-trade-price { margin-left:calc(var(--size-5) + var(--size-1)); }

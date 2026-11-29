@@ -193,16 +193,16 @@ test("순위·스캐너·테마·고래·미니그리드 창의 머리·열 머�
   await page.locator('[role=tab][data-window-id="ranking"]').click();
   expect((await measure(page.getByTestId("ranking-window").locator(".rk-row").first())).height).toBe(32);
   expect((await measure(page.getByTestId("ranking-window").locator(".rk-table thead th").first())).height).toBe(24);
-  expect(await measure(page.getByTestId("ranking-row").first().locator("td").first())).toEqual({ height: 34, fontSize: 13 });
+  expect(await measure(page.getByTestId("ranking-row").first().locator("td").first())).toEqual({ height: 32, fontSize: 13 });
 
   await page.locator('[role=tab][data-window-id="scanner"]').click();
   expect((await measure(page.getByTestId("scanner-window").locator(".scn-head"))).height).toBe(32);
   expect((await measure(page.getByTestId("scanner-window").locator(".scn-colhead"))).height).toBe(24);
-  expect(await measure(page.getByTestId("scanner-row-005930"))).toEqual({ height: 34, fontSize: 13 });
+  expect(await measure(page.getByTestId("scanner-row-005930"))).toEqual({ height: 24, fontSize: 13 });
 
   await page.locator('[role=tab][data-window-id="themes"]').click();
   expect((await measure(page.getByTestId("themes-window").locator(".thm-head"))).height).toBe(32);
-  expect(await measure(page.getByTestId("theme-row-100"))).toEqual({ height: 34, fontSize: 13 });
+  expect(await measure(page.getByTestId("theme-row-100"))).toEqual({ height: 32, fontSize: 13 });
 
   await page.locator('[role=tab][data-window-id="whale"]').click();
   scenario.live.emit({

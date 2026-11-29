@@ -29,7 +29,7 @@ async function action(page: Page, code: string, name: string) {
   await page.getByRole("menu", { name: /행 동작$/ }).getByRole("menuitem", { name: new RegExp(`^${name}(?: |$)`) }).click();
 }
 
-test("13종목이 34px 한 줄로 세로 스크롤 없이 보인다", async ({ scenario, page }) => {
+test("13종목이 32px 한 줄로 세로 스크롤 없이 보인다", async ({ scenario, page }) => {
   const symbols = ["005930", "086520", "005935", "000020", "000810", "000815", "0030R0", "900110", "0004Y0", "021045", "03481K", "159910", "0205H0"];
   await seed(scenario, symbols);
   await page.goto("/?symbol=005930");
@@ -39,7 +39,7 @@ test("13종목이 34px 한 줄로 세로 스크롤 없이 보인다", async ({ s
   await expect(list.locator("li")).toHaveCount(13);
   await expect.poll(() => list.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
   for (const item of await list.locator("li").all()) {
-    await expect(item).toHaveJSProperty("offsetHeight", 34);
+    await expect(item).toHaveJSProperty("offsetHeight", 32);
   }
   await expect(panel(page).getByText("끌거나 Alt+↑↓로 순서를 바꿉니다", { exact: true })).toHaveCount(0);
   await mkdir(path.resolve("../target/ux-screens"), { recursive: true });

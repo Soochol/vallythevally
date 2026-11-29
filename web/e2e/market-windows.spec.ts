@@ -92,36 +92,36 @@ const rowMetrics = (rows: Locator, text: string) => rows.evaluateAll((elements, 
   return { height: Math.round(row.getBoundingClientRect().height * 10) / 10, fontSize: parseFloat(getComputedStyle(target).fontSize) };
 }), text);
 
-async function expectRows(rows: Locator, text: string) {
+async function expectRows(rows: Locator, text: string, expectedHeight: number) {
   await expect(rows.first()).toBeVisible();
   const metrics = await rowMetrics(rows, text);
   expect(metrics.length).toBeGreaterThan(0);
   for (const metric of metrics) {
-    expect(metric.height, JSON.stringify(metric)).toBe(24);
+    expect(metric.height, JSON.stringify(metric)).toBe(expectedHeight);
     expect(metric.fontSize, JSON.stringify(metric)).toBeGreaterThanOrEqual(12);
   }
 }
 
-test("네 시세 창 모두 창 안에 종목 이름을 보이고 자료 줄은 24px에 12px 이상 글자다", async ({ page, scenario }) => {
+test("네 시세 창 모두 창 안에 종목 이름을 보이고 기본 촘촘 밀도에서 자료 줄은 규격 높이에 12px 이상 글자다", async ({ page, scenario }) => {
   layoutWith(scenario, [{ id: "book", link: null, kind: "book" }]);
   serve(scenario);
   await start(page);
 
   await openBook(page);
   await expect(page.getByTestId("book-window").getByTestId("market-symbol-name")).toHaveText(NAME);
-  await expectRows(page.getByTestId("price-ladder").locator(".mw-lr:not([data-empty])"), ".mw-qty-value");
+  await expectRows(page.getByTestId("price-ladder").locator(".mw-lr:not([data-empty])"), ".mw-qty-value", 20);
 
   await addWindow(page, "trades");
   const trades = page.getByTestId("trades-window");
   await expect(trades.getByTestId("market-symbol-name")).toHaveText(NAME);
   await expect(trades.getByTestId("trade-row")).toHaveCount(2);
-  await expectRows(trades.getByTestId("trade-row"), ".tr-qty");
+  await expectRows(trades.getByTestId("trade-row"), ".tr-qty", 21);
 
   await addWindow(page, "program");
   const program = page.locator("[data-dock-group]").filter({ has: page.getByTestId("program-window") });
   await expect(program.getByTestId("market-symbol-name")).toHaveText(NAME);
   await expect(program.getByTestId("program-row")).toHaveCount(3);
-  await expectRows(program.getByTestId("program-row"), ".pg-change em");
+  await expectRows(program.getByTestId("program-row"), ".pg-change em", 21);
 
   await addWindow(page, "brokers");
   const brokers = page.getByTestId("brokers-window");
@@ -130,8 +130,8 @@ test("네 시세 창 모두 창 안에 종목 이름을 보이고 자료 줄은 
   await expect(brokers.getByTestId("broker-card")).toHaveCount(2);
   await brokers.getByRole("group", { name: "보기" }).getByRole("button", { name: "거래원" }).click();
   await expect(brokers.getByTestId("broker-row")).toHaveCount(2);
-  await expectRows(brokers.getByTestId("broker-row"), "[data-testid='broker-name']");
-  await expectRows(brokers.getByTestId("broker-row"), "[data-testid='broker-cumulative']");
+  await expectRows(brokers.getByTestId("broker-row"), "[data-testid='broker-name']", 21);
+  await expectRows(brokers.getByTestId("broker-row"), "[data-testid='broker-cumulative']", 21);
 });
 
 test("프로그램 체결 표의 숫자 열 머리와 값은 오른쪽 끝이 같고 현재가는 전일 대비 색이다", async ({ page, scenario }) => {

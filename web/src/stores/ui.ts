@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { create } from "zustand";
 import type { Venue } from "../api/generated/Venue";
 import type { SymbolCode } from "../api/generated/SymbolCode";
@@ -10,7 +11,8 @@ import { type PeriodChartSettings, type PeriodProfile, samePeriodSettings } from
 import { actualKeys, type ActionKeys, type HotkeyOverrides } from "../lib/hotkeys";
 import { type BrokerPrefs, mergeBrokerPrefs } from "../features/brokers/prefs";
 import { type OrderEntries, type OrderEntry, orderEntryKey, withOrderEntry } from "../features/order/orderEntries";
-import type { LadderDensity, OrderSettings } from "../features/order/orderSettings";
+import { resolveLadderDensity, type LadderDensity, type OrderSettings } from "../features/order/orderSettings";
+import { appliedDensity, DEFAULT_DENSITY, subscribeDensity, type Density } from "../persist/density";
 import { DEFAULT_UI_PREFS, MAX_RECENT, type Theme, type UiExtra, type UiPrefs } from "../persist/uiState";
 import { registerWindowReclaim } from "./windowReclaim";
 
@@ -151,9 +153,17 @@ export const useLadderRateShown = (): boolean => useUiStore((s) => s.prefs.order
 
 export const ladderRateHidden = (): boolean => !useUiStore.getState().prefs.orderSettings.rate;
 
-export const useLadderDensity = (): LadderDensity => useUiStore((s) => s.prefs.orderSettings.ladderDensity);
+export const useDensity = (): Density =>
+  useSyncExternalStore(subscribeDensity, () => appliedDensity(), () => DEFAULT_DENSITY);
 
-export const ladderDensity = (): LadderDensity => useUiStore.getState().prefs.orderSettings.ladderDensity;
+export const useLadderDensity = (): LadderDensity => {
+  const spacing = useUiStore((s) => s.prefs.orderSettings.ladderDensity);
+  const density = useDensity();
+  return resolveLadderDensity(spacing, density);
+};
+
+export const ladderDensity = (): LadderDensity =>
+  resolveLadderDensity(useUiStore.getState().prefs.orderSettings.ladderDensity, appliedDensity());
 
 export const useActionKeys = (): ActionKeys => actualKeys(useUiStore((s) => s.prefs.hotkeys));
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_ORDER_SETTINGS, ladderRowHeightPx, MAX_PRESET_AMOUNT_MAN, parseOrderSettings, withAmountPreset } from "./orderSettings";
+import { DEFAULT_ORDER_SETTINGS, LADDER_SPACINGS, ladderRowHeightPx, MAX_PRESET_AMOUNT_MAN, parseOrderSettings, resolveLadderDensity, withAmountPreset } from "./orderSettings";
 
 describe("호가주문 설정", () => {
   it("없거나 깨진 값은 기본값이다", () => {
@@ -12,15 +12,25 @@ describe("호가주문 설정", () => {
     expect(parseOrderSettings({ amountPresets: [5, 6, 7, 8], presetMode: "sell", ladderDensity: "compact", averageDot: false, divider: false, rate: false, skipSpreadGap: true, maskAccount: false, keepLastEntry: false, sound: false, venue: "nxt", account: "ref-b" })).toEqual({ amountPresets: [5, 6, 7, 8], presetMode: "sell", ladderDensity: "compact", averageDot: false, divider: false, rate: false, skipSpreadGap: true, maskAccount: false, keepLastEntry: false, sound: false, venue: "nxt", account: "ref-b" });
   });
 
-  it("호가 간격 밀도는 기본이 보통이고 없거나 모르는 값이면 보통이며 초촘촘·촘촘·보통·여유를 그대로 읽는다", () => {
-    expect(DEFAULT_ORDER_SETTINGS.ladderDensity).toBe("normal");
-    expect(parseOrderSettings({}).ladderDensity).toBe("normal");
-    expect(parseOrderSettings({ ladderDensity: "wide" }).ladderDensity).toBe("normal");
-    expect(parseOrderSettings({ ladderDensity: 2 }).ladderDensity).toBe("normal");
+  it("호가 간격 밀도는 기본이 시스템 따름이고 없거나 모르는 값이면 시스템 따름이며 다섯 값을 읽고 전역 밀도와 1:1 연동한다", () => {
+    expect(LADDER_SPACINGS.map((option) => option.value)).toEqual(["auto", "ultra", "compact", "normal", "spacious"]);
+    expect(DEFAULT_ORDER_SETTINGS.ladderDensity).toBe("auto");
+    expect(parseOrderSettings({}).ladderDensity).toBe("auto");
+    expect(parseOrderSettings({ ladderDensity: "wide" }).ladderDensity).toBe("auto");
+    expect(parseOrderSettings({ ladderDensity: 2 }).ladderDensity).toBe("auto");
+    expect(parseOrderSettings({ ladderDensity: "auto" }).ladderDensity).toBe("auto");
+    expect(parseOrderSettings({ ladderDensity: "system" }).ladderDensity).toBe("auto");
     expect(parseOrderSettings({ ladderDensity: "ultra" }).ladderDensity).toBe("ultra");
     expect(parseOrderSettings({ ladderDensity: "compact" }).ladderDensity).toBe("compact");
     expect(parseOrderSettings({ ladderDensity: "normal" }).ladderDensity).toBe("normal");
     expect(parseOrderSettings({ ladderDensity: "spacious" }).ladderDensity).toBe("spacious");
+    expect(resolveLadderDensity("auto", "ultra")).toBe("ultra");
+    expect(resolveLadderDensity("auto", "compact")).toBe("compact");
+    expect(resolveLadderDensity("auto", "normal")).toBe("normal");
+    expect(resolveLadderDensity("auto", "spacious")).toBe("spacious");
+    expect(resolveLadderDensity("ultra", "spacious")).toBe("ultra");
+    expect(resolveLadderDensity("spacious", "compact")).toBe("spacious");
+    expect(resolveLadderDensity("normal", "ultra")).toBe("normal");
     expect(ladderRowHeightPx("ultra")).toBe(16);
     expect(ladderRowHeightPx("compact")).toBe(20);
     expect(ladderRowHeightPx("normal")).toBe(24);

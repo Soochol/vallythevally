@@ -187,13 +187,17 @@ describe("공통 치수 토큰", () => {
     return value;
   };
 
-  it("조밀 밀도에서 --row-h가 28px이고 기본은 34px이며 시세 행·목록 글자·창 머리 토큰이 규격과 일치한다", () => {
-    expect(token("--row-h")).toBe("34px");
+  it("네 단계 목록 밀도의 --row-h·--row-h-sm·--tape-row-h와 목록 글자·창 머리 토큰이 규격과 일치한다", () => {
+    expect(token("--row-h")).toBe("32px");
+    expect(token("--row-h-sm")).toBe("24px");
     expect(token("--tape-row-h")).toBe("24px");
     expect(token("--list-fs")).toBe("var(--fs-b)");
     expect(token("--win-head-h")).toBe("32px");
     expect(token("--win-colhead-h")).toBe("24px");
-    expect(tokensCss).toMatch(/\[data-density="compact"\]\s*\{[^}]*--row-h:\s*28px/);
+    expect(tokensCss).toMatch(/\[data-density="ultra"\]\s*\{[^}]*--row-h:\s*24px[^}]*--row-h-sm:\s*18px[^}]*--tape-row-h:\s*18px/);
+    expect(tokensCss).toMatch(/\[data-density="compact"\]\s*\{[^}]*--row-h:\s*28px[^}]*--row-h-sm:\s*21px[^}]*--tape-row-h:\s*21px/);
+    expect(tokensCss).toMatch(/\[data-density="normal"\]\s*\{[^}]*--row-h:\s*32px[^}]*--row-h-sm:\s*24px[^}]*--tape-row-h:\s*24px/);
+    expect(tokensCss).toMatch(/\[data-density="spacious"\]\s*\{[^}]*--row-h:\s*36px[^}]*--row-h-sm:\s*28px[^}]*--tape-row-h:\s*28px/);
   });
 
   it("스위스 에디토리얼 모서리와 간격·조작부 높이가 규격과 일치한다", () => {
