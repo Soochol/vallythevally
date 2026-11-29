@@ -1,7 +1,6 @@
 import { createPortal } from "react-dom";
 import { VenueFallbackBadge } from "../venue/VenuePicker";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { useBookReplayDays } from "../../api/bookReplay";
 import { useFinancials } from "../../api/financials";
 import { financialRequest } from "../../chart/indicators/shown";
 import { useSymbolInfo, useSymbolInfos } from "../../api/queries";
@@ -11,7 +10,7 @@ import type { IndicatorCommand } from "../../chart/indicators/legendRows";
 import { nextIndicatorAxis, resolvePanelScales } from "../../chart/indicators/scales";
 import { crosshairGroupKey, crosshairSync } from "../../chart/crosshairSync";
 import { readThemeTokens } from "../../chart/theme";
-import { formatKstClock, isIntraday } from "../../chart/time";
+import { isIntraday } from "../../chart/time";
 import { isIndexCode, isMinutePeriod, PERIOD_LABEL } from "../../lib/symbol";
 import { shownVenue, venueLabel } from "../../lib/venue";
 import { useBookReplayStore } from "../../stores/bookReplay";
@@ -26,7 +25,6 @@ import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme } from "../../persis
 import { useVenue } from "../../stores/ui";
 import { matchesSnapTarget, useChartPointerStore } from "../../stores/chartPointer";
 import { replayPointScheduler } from "../book-replay/pointScheduler";
-import { kstDateOf } from "../book-replay/replay";
 import { useBookReplayEnabled } from "../book-replay/useBookReplay";
 import { useTickReplayMatch } from "../tick-replay/scope";
 import { type CellAction, cellErrorView, olderErrorView } from "./cellError";
@@ -90,9 +88,6 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   const tickReplayActive = useTickReplayStore((s) => s.state.kind === "active");
   const tickReplay = useTickReplayMatch(cellId, cell.symbol);
   const exploreMode = replayEnabled && !tickReplayActive;
-  const isMinuteStock = isMinutePeriod(cell.period) && !isIndexCode(cell.symbol);
-  const replayDaysQuery = useBookReplayDays(cell.symbol, exploreMode && isMinuteStock);
-  const hoveredReplay = useBookReplayStore((s) => (s.hovered?.cellId === cellId ? s.hovered : null));
   const pointerSnap = useChartPointerStore((s) => s.snap);
   const lastSnapSeq = useRef(0);
   const openSearch = useSelectionStore((s) => s.openSearch);
@@ -254,14 +249,6 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   };
   const olderError = status.kind === "ready" && status.olderError ? olderErrorView(status.olderError, cell.symbol) : null;
 
-  const hoveredReplayDate = hoveredReplay !== null ? kstDateOf(hoveredReplay.bar.start) : null;
-  const showSpaceTickHint =
-    exploreMode
-    && isMinuteStock
-    && hoveredReplay !== null
-    && hoveredReplayDate !== null
-    && (replayDaysQuery.data?.days.includes(hoveredReplayDate) ?? false);
-
   return (
     <section
       ref={sectionEl}
@@ -275,17 +262,6 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       {status.kind === "ready" && <AxisMode cellId={cellId} corner={corner} />}
       {venueAnchor && venue !== null && venue !== appVenue && createPortal(<VenueFallbackBadge />, venueAnchor)}
       <DrawingOverlay cellId={cellId} />
-      {showSpaceTickHint && hoveredReplay !== null && (
-        <div
-          className="chart-replay-space-hint"
-          data-testid="chart-replay-space-hint"
-          aria-hidden="true"
-        >
-          <kbd className="chart-replay-space-kbd">Space</kbd>
-          <span>여기서 틱 재생</span>
-          <span className="chart-replay-space-time">{formatKstClock(hoveredReplay.bar.start)}</span>
-        </div>
-      )}
       {showLoading && <div role="status" aria-label="차트 불러오는 중" className="chart-loading-cover pointer-events-none absolute inset-0 z-[15] grid place-items-center"><span className="chart-loading-label text-s text-text-3">차트 불러오는 중</span></div>}
       {olderError && (
         <div

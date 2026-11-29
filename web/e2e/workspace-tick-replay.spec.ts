@@ -1146,7 +1146,7 @@ test("틱 복기 중 거래소를 바꾸면 틱 복기를 종료하고 선택한
   await pollSaved(() => barVenues.at(-1)).toBe("krx");
 });
 
-test("통합 복기 탐색 중 분봉 호버 시 Space 호흡 힌트가 뜨고 Space로 즉시 틱 재생 및 포인터 탐색 복귀가 이어진다", async ({ page, scenario }) => {
+test("통합 복기 탐색 중 차트 힌트 없이 하단 툴바의 Space 여기서 틱 재생 버튼이 호흡하고 Space·클릭으로 틱 재생 및 탐색 복귀가 이어진다", async ({ page, scenario }) => {
   seedSixWindowLayout(scenario);
   seedTickReplayMarket(scenario);
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, {
@@ -1177,18 +1177,29 @@ test("통합 복기 탐색 중 분봉 호버 시 Space 호흡 힌트가 뜨고 S
   await expect(exploreDock(page)).toBeVisible();
   await expect(exploreDock(page)).toHaveAttribute("data-mode", "explore");
 
-  await hoverBar(page, at(MIDNIGHT, 9, 2));
   const spaceHint = cell(page).getByTestId("chart-replay-space-hint");
-  await expect(spaceHint).toBeVisible();
-  await expect(spaceHint).toContainText("Space");
-  await expect(spaceHint).toContainText("여기서 틱 재생");
-  await expect(spaceHint).toContainText("09:02");
-  const hintStyle = await spaceHint.evaluate((el) => {
-    const s = getComputedStyle(el);
-    return { pointerEvents: s.pointerEvents, animationName: s.animationName };
-  });
-  expect(hintStyle.pointerEvents).toBe("none");
-  expect(hintStyle.animationName).not.toBe("none");
+  const startBtn = exploreDock(page).getByTestId("explore-replay-start-tick");
+  await expect(spaceHint).toHaveCount(0);
+  await expect(startBtn).toBeDisabled();
+  await expect(startBtn.locator("kbd")).toHaveText("Space");
+  await expect(startBtn).toHaveText("Space 여기서 틱 재생");
+  expect((await startBtn.textContent()) ?? "").not.toMatch(/\d{2}:\d{2}/);
+  await expect.poll(() => startBtn.evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
+
+  await hoverBar(page, at(MIDNIGHT, 9, 2));
+  await expect(spaceHint).toHaveCount(0);
+  await expect(startBtn).toBeEnabled();
+  await expect(startBtn.locator("kbd")).toHaveText("Space");
+  await expect(startBtn).toHaveText("Space 여기서 틱 재생");
+  await expect(startBtn).not.toContainText("09:02");
+  expect((await startBtn.textContent()) ?? "").not.toMatch(/\d{2}:\d{2}/);
+  await expect(exploreDock(page).getByTestId("explore-replay-time")).toContainText("09:02");
+  await expect.poll(() => startBtn.evaluate((el) => getComputedStyle(el).animationName)).toBe("trd-space-breathe");
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect.poll(() => startBtn.evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect.poll(() => startBtn.evaluate((el) => getComputedStyle(el).animationName)).toBe("trd-space-breathe");
 
   await page.keyboard.press("Space");
   await expect(dock(page)).toBeVisible();
@@ -1203,10 +1214,23 @@ test("통합 복기 탐색 중 분봉 호버 시 Space 호흡 힌트가 뜨고 S
   await dock(page).getByTestId("replay-mode-explore").click();
   await expect(dock(page)).toHaveCount(0);
   await expect(exploreDock(page)).toBeVisible();
+  await expect(spaceHint).toHaveCount(0);
+  await expect(startBtn).toBeEnabled();
+  await expect.poll(() => startBtn.evaluate((el) => getComputedStyle(el).animationName)).toBe("trd-space-breathe");
   await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "true");
   await expect(replayToggle(page)).toHaveAttribute("data-replay-mode", "explore");
   await expect(bookWin(page)).toHaveAttribute("data-replay", "past");
   await expect(orderWin(page)).toHaveAttribute("data-replay-locked", "");
+
+  await startBtn.click();
+  await expect(dock(page)).toBeVisible();
+  await expect(exploreDock(page)).toHaveCount(0);
+  await expect(dock(page).getByTestId("tick-replay-buffering")).toHaveCount(0);
+  await expect(dock(page).getByTestId("tick-replay-clock")).toContainText("09:02:");
+
+  await dock(page).getByTestId("replay-mode-explore").click();
+  await expect(dock(page)).toHaveCount(0);
+  await expect(exploreDock(page)).toBeVisible();
 
   await exploreDock(page).getByTestId("explore-replay-exit").click();
   await expect(exploreDock(page)).toHaveCount(0);
