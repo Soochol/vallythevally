@@ -33,7 +33,7 @@ import { applyToPoints, DrawQueue, pointAtTime } from "./drawQueue";
 import { FinancialIndicatorStore } from "./financialFamily";
 import { addIchimokuCloud, buildIchimokuCloudPoints, ichimokuLineOpacities, ichimokuLineWidth, ichimokuPalette, ichimokuSwatchColor, type IchimokuCloudSeries } from "./ichimokuCloud";
 import { computeAnchoredVwap, resolveQuickAnchor } from "./anchoredVwap";
-import { isAnchoredVwap, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isMicroFeed, isProPriceOverlay, isProgramFlow, isQuoteDepth, isQuoteTotals, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type TapeVelocitySpec, isBarLine, lineColor, placementsOf, specLines, specName, nameParts, type NameToken } from "./kinds";
+import { isAnchoredVwap, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isMicroFeed, isProPriceOverlay, isProgramFlow, isQuoteDepth, isQuoteTotals, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type QuoteTotalsSpec, type TapeVelocitySpec, isBarLine, lineColor, placementsOf, specLines, specName, nameParts, type NameToken } from "./kinds";
 import { computeBarVolumeProfile } from "./volumeProfile";
 import { InvestorFlowController, type InvestorFamilyDeps, type InvestorTarget } from "./investorFamily";
 import { type MicroFamilyDeps, MicroIndicatorController, type MicroTarget, tickCvdLineValue } from "./microFamily";
@@ -41,6 +41,7 @@ import { tapeMetricValue } from "./tapeVelocity";
 import { addOverlayLine, type OverlayPoint, type OverlaySeries } from "./overlayLine";
 import type { BarTuple, Columns, EngineErrorKind, EngineResult, FromWorker, LineInfo, Point } from "./protocol";
 import { type QuoteFamilyDeps, QuoteIndicatorController, type QuoteTarget } from "./quoteFamily";
+import { avgTurnoverPerMinAt, buildAvgTurnoverPerMin, quoteTotalValue } from "./quoteTotals";
 import { priceScaleIdFor, type ResolvedAxisSlot, type ResolvedScale, resolvePanelScales, scaleDomainOf } from "./scales";
 import { syncOp } from "./sync";
 
@@ -320,6 +321,7 @@ export class IndicatorLayer {
         bars: () => this.display,
         tokens: () => this.host.tokens(),
         configs: () => this.configs,
+        period: () => this.host.period(),
         onTotalsChanged: (_view, from) => this.applyQuoteTotalsUpdate(from),
         onDepthChanged: () => this.applyQuoteDepthUpdate(),
       },
@@ -787,11 +789,31 @@ export class IndicatorLayer {
     const view = this.quotes.totalsView();
     const quotePt = view?.at(bar.t);
     if (!quotePt) return;
-    const prevBar = this.display.length >= 2 ? this.display[this.display.length - 2] : undefined;
-    const brk = prevBar !== undefined && !view?.at(prevBar.t);
+    const lastIdx = this.display.length - 1;
+    if (lastIdx < 0 || this.display[lastIdx]!.t !== bar.t) return;
+    const prevBar = lastIdx >= 1 ? this.display[lastIdx - 1] : undefined;
+    const prevPt = prevBar ? view?.at(prevBar.t) : undefined;
+    let curAvg: number | undefined;
+    let prevAvg: number | undefined;
     for (const s of this.shown.values()) if (s.config.visible && isQuoteTotals(s.config.spec)) {
+      const spec = s.config.spec;
+      if (spec.unit === "turnover" && curAvg === undefined) {
+        const period = this.host.period();
+        curAvg = avgTurnoverPerMinAt(this.display, lastIdx, period);
+        prevAvg = prevBar !== undefined ? avgTurnoverPerMinAt(this.display, lastIdx - 1, period) : undefined;
+      }
       for (const line of s.lines) {
-        const qp: Point = brk ? { t: bar.t, v: this.quoteValue(line, quotePt), break: true } : { t: bar.t, v: this.quoteValue(line, quotePt) };
+        const v = this.quoteValue(line, quotePt, spec, curAvg);
+        if (v === null) {
+          if (line.points.at(-1)?.t === bar.t) {
+            line.points = line.points.slice(0, -1);
+            this.queue.push(line, { op: "set", points: line.points });
+          }
+          continue;
+        }
+        const prevVal = prevPt ? this.quoteValue(line, prevPt, spec, prevAvg) : null;
+        const brk = prevBar !== undefined && prevVal === null;
+        const qp: Point = brk ? { t: bar.t, v, break: true } : { t: bar.t, v };
         line.points = applyToPoints(line.points, { op: "update", point: qp });
         this.queue.push(line, { op: "update", point: qp });
       }
@@ -1219,8 +1241,9 @@ export class IndicatorLayer {
       else if (isQuoteTotals(s.config.spec)) {
         this.updateQuoteStatus(s);
         if (s.config.visible) {
+          const avgTurnovers = s.config.spec.unit === "turnover" ? buildAvgTurnoverPerMin(this.display, this.host.period()) : undefined;
           for (const line of s.lines) {
-            line.points = this.buildQuotePoints(line, this.quotes.totalsView());
+            line.points = this.buildQuotePoints(line, this.quotes.totalsView(), s.config.spec, avgTurnovers);
             if (line.points.length) this.draw(line, line.points);
           }
         }
@@ -1463,10 +1486,21 @@ export class IndicatorLayer {
         ? axisPriceFormat("%", 0.1, this.axisGeometry(config))
         : axisPriceFormat("index", 0.01, this.axisGeometry(config));
     }
+    if (isQuoteTotals(config.spec)) {
+      switch (config.spec.unit) {
+        case "shares":
+          return axisPriceFormat("volume", 0.01, this.axisGeometry(config));
+        case "won":
+        case "density":
+          return axisPriceFormat("KRW", 1, this.axisGeometry(config));
+        case "turnover":
+          return axisPriceFormat("분", 0.1, this.axisGeometry(config));
+      }
+    }
     if (config.panel === "price" && !isVolumeOverPrice(config)) {
       return axisPriceFormat(this.host.isIndex() ? "index" : "price", this.host.isIndex() ? 0.01 : 1, this.host.priceAxisGeometry?.() ?? this.axisGeometry(config));
     }
-    const unit = config.spec.kind === "volume" || isQuoteTotals(config.spec) ? "volume" : config.spec.kind === "macd" || config.spec.kind === "rsi" || config.spec.kind === "stochSlow" || isMicro(config.spec) || this.host.isIndex() ? "index" : "price";
+    const unit = config.spec.kind === "volume" ? "volume" : config.spec.kind === "macd" || config.spec.kind === "rsi" || config.spec.kind === "stochSlow" || isMicro(config.spec) || this.host.isIndex() ? "index" : "price";
     return axisPriceFormat(unit, 0.01, this.axisGeometry(config));
   }
 
@@ -1785,11 +1819,16 @@ export class IndicatorLayer {
     s.status = state === "loading" ? { kind: "pending" } : { kind: "ready" };
   }
 
-  private quoteValue(line: Line, pt: QuoteTotalPoint): number {
-    return line.id === "quoteAsk" ? pt.ask : pt.bid;
+  private quoteValue(line: Line, pt: QuoteTotalPoint, spec: QuoteTotalsSpec, avgTurnover?: number): number | null {
+    return quoteTotalValue(spec.unit, line.id === "quoteAsk" ? "ask" : "bid", pt, avgTurnover);
   }
 
-  private buildQuotePoints(line: Line, view: QuoteView<QuoteTotalPoint> | null): Point[] {
+  private buildQuotePoints(
+    line: Line,
+    view: QuoteView<QuoteTotalPoint> | null,
+    spec: QuoteTotalsSpec,
+    avgTurnovers?: Float64Array,
+  ): Point[] {
     if (!view) return [];
     const out: Point[] = [];
     let prevHad = true;
@@ -1800,22 +1839,32 @@ export class IndicatorLayer {
         prevHad = false;
         continue;
       }
-      out.push(prevHad ? { t, v: this.quoteValue(line, pt) } : { t, v: this.quoteValue(line, pt), break: true });
+      const v = this.quoteValue(line, pt, spec, avgTurnovers?.[i]);
+      if (v === null) {
+        prevHad = false;
+        continue;
+      }
+      out.push(prevHad ? { t, v } : { t, v, break: true });
       prevHad = true;
     }
     return out;
   }
 
   private syncQuoteTotals(s: Shown, from: UnixSeconds | null): void {
+    if (!isQuoteTotals(s.config.spec)) return;
+    const spec = s.config.spec;
     const view = this.quotes.totalsView();
     if (!view || from === null) {
+      const avgTurnovers = view && spec.unit === "turnover" ? buildAvgTurnoverPerMin(this.display, this.host.period()) : undefined;
       for (const line of s.lines) {
-        line.points = this.buildQuotePoints(line, view);
+        line.points = this.buildQuotePoints(line, view, spec, avgTurnovers);
         this.queue.push(line, { op: "set", points: line.points });
       }
       return;
     }
     const start = firstAtOrAfter(this.display, from);
+    const period = this.host.period();
+    let fullAvgTurnovers: Float64Array | undefined;
     for (const line of s.lines) {
       let pIdx = firstAtOrAfter(line.points, from);
       let lastDrawnT = line.points.at(-1)?.t ?? -Infinity;
@@ -1826,15 +1875,22 @@ export class IndicatorLayer {
         while (pIdx < line.points.length && line.points[pIdx]!.t < t) pIdx++;
         const existing = pIdx < line.points.length && line.points[pIdx]!.t === t ? pIdx : -1;
         const q = view.at(t);
-        if (!q) {
+        const avgTurnover = spec.unit === "turnover" ? avgTurnoverPerMinAt(this.display, i, period) : undefined;
+        const v = q ? this.quoteValue(line, q, spec, avgTurnover) : null;
+        if (v === null) {
           if (existing >= 0) {
             needRedraw = true;
             break;
           }
           continue;
         }
-        const brk = i > 0 && !view.at(this.display[i - 1]!.t);
-        const point: Point = brk ? { t, v: this.quoteValue(line, q), break: true } : { t, v: this.quoteValue(line, q) };
+        let brk = false;
+        if (i > 0) {
+          const prevQ = view.at(this.display[i - 1]!.t);
+          const prevAvg = spec.unit === "turnover" ? avgTurnoverPerMinAt(this.display, i - 1, period) : undefined;
+          brk = !prevQ || this.quoteValue(line, prevQ, spec, prevAvg) === null;
+        }
+        const point: Point = brk ? { t, v, break: true } : { t, v };
         if (existing >= 0) {
           updates.push({ index: existing, point });
           pIdx++;
@@ -1848,7 +1904,10 @@ export class IndicatorLayer {
       }
       if (!needRedraw && pIdx < line.points.length) needRedraw = true;
       if (needRedraw) {
-        line.points = this.buildQuotePoints(line, view);
+        if (spec.unit === "turnover" && fullAvgTurnovers === undefined) {
+          fullAvgTurnovers = buildAvgTurnoverPerMin(this.display, period);
+        }
+        line.points = this.buildQuotePoints(line, view, spec, fullAvgTurnovers);
         this.queue.push(line, { op: "set", points: line.points });
       } else {
         for (const u of updates) {

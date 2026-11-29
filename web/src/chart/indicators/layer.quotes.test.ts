@@ -54,10 +54,25 @@ const TOKENS = { text2: "text2", line: "line", up: "#FF6B78", down: "#5B9BFF", u
 const T0 = Date.parse("2026-11-09T09:00:00+09:00") / 1000;
 const at = (minute: number): UnixSeconds => T0 + minute * 60;
 const bar = (minute: number): Bar => ({ t: at(minute), o: 100, h: 110, l: 90, c: 100 + minute, v: 1000 });
-const TOTALS: IndicatorConfig = { id: "totals", spec: { kind: "quoteTotals" }, panel: "quotes", visible: true, style: { colors: ["ind-1"], width: 1 } };
+const TOTALS: IndicatorConfig = { id: "totals", spec: { kind: "quoteTotals", unit: "shares" }, panel: "quotes", visible: true, style: { colors: ["ind-1"], width: 1 } };
+
+function pointOf(minute: number, ask: number, bid: number, extra: Partial<QuoteTotalPoint> = {}): QuoteTotalPoint {
+  return {
+    t: at(minute),
+    ask,
+    bid,
+    askWon: ask * 100_000,
+    bidWon: bid * 100_000,
+    askBandWon: ask * 50_000,
+    bidBandWon: bid * 50_000,
+    askSpanPpm: 5_000,
+    bidSpanPpm: 5_000,
+    ...extra,
+  };
+}
 
 function totalsView(values: Record<number, [number, number]>, state: QuoteState = "ready"): QuoteView<QuoteTotalPoint> {
-  const points = new Map(Object.entries(values).map(([minute, [ask, bid]]) => [at(Number(minute)), { t: at(Number(minute)), ask, bid }]));
+  const points = new Map(Object.entries(values).map(([minute, [ask, bid]]) => [at(Number(minute)), pointOf(Number(minute), ask, bid)]));
   return { state, at: (t) => points.get(t) };
 }
 
@@ -179,5 +194,82 @@ test("체결로 범례 폭을 다시 잴 때 히트맵 점을 다시 훑지 않�
   expect(bidTracked.shapeVersion).toBe(bidAfterTicks + 1);
   expect(refreshed[0]!.slots[0]).toContain(`${formatPrice(999_000, false)} ${formatVolume(5_000_000)}`);
   expect(refreshed[0]!.slots[1]).toContain(`${formatPrice(998_000, false)} ${formatVolume(6_000_000)}`);
+  layer.dispose();
+});
+
+test("총잔량 표시 단위를 바꾸면 선과 범례를 새 단위로 다시 그리고 span이 0이면 선을 끊는다", () => {
+  const series: StrictSeries[] = [];
+  const add = () => {
+    const s = new StrictSeries();
+    series.push(s);
+    return s;
+  };
+  const chart = { addSeries: add, addCustomSeries: add, removeSeries: () => {}, panes: () => [] };
+  const layer = new IndicatorLayer(
+    { chart: chart as unknown as IChartApi, tokens: () => TOKENS, isIndex: () => false, period: () => "1m", requestFrame: () => {}, axisFormatted: () => {}, axisCoordinates: () => [], axisFailed: () => {}, guard: (draw) => draw() },
+    () => ({ chart: 1, post: () => {}, close: () => {} }),
+  );
+  const bars: Bar[] = [
+    { t: at(0), o: 100_000, h: 100_000, l: 100_000, c: 100_000, v: 10_000 },
+    { t: at(1), o: 100_000, h: 100_000, l: 100_000, c: 100_000, v: 10_000 },
+    { t: at(2), o: 100_000, h: 100_000, l: 100_000, c: 100_000, v: 10_000 },
+  ];
+  const points = new Map<UnixSeconds, QuoteTotalPoint>([
+    [at(0), { t: at(0), ask: 50_000, bid: 80_000, askWon: 5_000_000_000, bidWon: 8_000_000_000, askBandWon: 2_500_000_000, bidBandWon: 4_000_000_000, askSpanPpm: 5_000, bidSpanPpm: 5_000 }],
+    [at(1), { t: at(1), ask: 50_000, bid: 80_000, askWon: 5_000_000_000, bidWon: 8_000_000_000, askBandWon: 2_500_000_000, bidBandWon: 4_000_000_000, askSpanPpm: 0, bidSpanPpm: 5_000 }],
+    [at(2), { t: at(2), ask: 60_000, bid: 90_000, askWon: 6_000_000_000, bidWon: 9_000_000_000, askBandWon: 3_000_000_000, bidBandWon: 4_500_000_000, askSpanPpm: 5_000, bidSpanPpm: 5_000 }],
+  ]);
+  const view: QuoteView<QuoteTotalPoint> = { state: "ready", at: (t) => points.get(t) };
+
+  const densityConfig: IndicatorConfig = { ...TOTALS, spec: { kind: "quoteTotals", unit: "density" } };
+  layer.setConfigs([densityConfig], [{ id: "quotes", stretch: 0.25 }]);
+  layer.reset({ bars, current: null, nextBefore: null });
+  layer.setQuoteTotals(view);
+  layer.flush();
+
+  const [askDensity, bidDensity] = series.slice(-2) as [StrictSeries, StrictSeries];
+  expect(askDensity.data).toEqual([
+    { time: toChartTime(at(0)), value: 5_000_000_000, base: 5_000_000_000 },
+    { time: toChartTime(at(2)), value: 6_000_000_000, base: 6_000_000_000, break: true },
+  ]);
+  expect(bidDensity.data).toHaveLength(3);
+  expect(layer.rows(at(0))[0]).toMatchObject({
+    name: "총잔량 밀도",
+    values: [
+      { text: "50.00억/1%", color: TOKENS.down },
+      { text: "80.00억/1%", color: TOKENS.up },
+    ],
+  });
+  expect(layer.rows(at(1))[0]!.values.map((v) => v.text)).toEqual(["—", "80.00억/1%"]);
+
+  const wonConfig: IndicatorConfig = { ...TOTALS, spec: { kind: "quoteTotals", unit: "won" } };
+  layer.setConfigs([wonConfig], [{ id: "quotes", stretch: 0.25 }]);
+  layer.flush();
+  const [askWon] = series.slice(-2) as [StrictSeries, StrictSeries];
+  expect(askWon.data.map((d) => d.value)).toEqual([5_000_000_000, 5_000_000_000, 6_000_000_000]);
+  expect(layer.rows(at(0))[0]!.values.map((v) => v.text)).toEqual(["50.00억", "80.00억"]);
+
+  const turnoverConfig: IndicatorConfig = { ...TOTALS, spec: { kind: "quoteTotals", unit: "turnover" } };
+  layer.setConfigs([turnoverConfig], [{ id: "quotes", stretch: 0.25 }]);
+  layer.flush();
+  const [askTurn] = series.slice(-2) as [StrictSeries, StrictSeries];
+  expect(askTurn.data.map((d) => d.value)).toEqual([5, 6]);
+  expect(layer.rows(at(2))[0]).toMatchObject({
+    name: "총잔량 소화 시간",
+    values: [
+      { text: "6.0분/1%", color: TOKENS.down },
+      { text: "9.0분/1%", color: TOKENS.up },
+    ],
+  });
+
+  const setsBeforeAdvance = askTurn.setDataCalls;
+  askTurn.updates.length = 0;
+  const liveBar: Bar = { t: at(2), o: 100_000, h: 100_000, l: 100_000, c: 100_000, v: 40_000 };
+  layer.advance({ bars: bars.slice(0, 2), current: liveBar, nextBefore: null }, liveBar, "live");
+  layer.flush();
+  expect(askTurn.setDataCalls).toBe(setsBeforeAdvance);
+  expect(askTurn.updates).toHaveLength(1);
+  expect(askTurn.data.at(-1)?.value).toBeCloseTo(3, 6);
+
   layer.dispose();
 });

@@ -23,7 +23,10 @@ test("지표 종류별 스케일 도메인을 분류한다", () => {
   expect(scaleDomainOf({ kind: "rsi", period: 14, signal: null })).toBe("bound_0_100");
   expect(scaleDomainOf({ kind: "stochSlow", k: 5, d: 3, smooth: 3 })).toBe("bound_0_100");
   expect(scaleDomainOf({ kind: "volume", maPeriod: 20 })).toBe("volume");
-  expect(scaleDomainOf({ kind: "quoteTotals" })).toBe("volume");
+  expect(scaleDomainOf({ kind: "quoteTotals", unit: "shares" })).toBe("volume");
+  expect(scaleDomainOf({ kind: "quoteTotals", unit: "won" })).toBe("quote_won");
+  expect(scaleDomainOf({ kind: "quoteTotals", unit: "density" })).toBe("quote_density");
+  expect(scaleDomainOf({ kind: "quoteTotals", unit: "turnover" })).toBe("quote_minutes");
   expect(scaleDomainOf({ kind: "macd", fast: 12, slow: 26, signal: 9 })).toBe("oscillator_zero");
   expect(scaleDomainOf(PROG_BAR)).toBe("flow_won");
   expect(scaleDomainOf(PROG_CUM)).toBe("flow_won_cum");

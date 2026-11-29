@@ -4,6 +4,9 @@ import { isFinancial, isFinancialBar, isFlow, type IndicatorSpec } from "./kinds
 export type ScaleDomain =
   | "bound_0_100"
   | "volume"
+  | "quote_won"
+  | "quote_density"
+  | "quote_minutes"
   | "oscillator_zero"
   | "flow_won"
   | "flow_won_cum"
@@ -32,8 +35,18 @@ export function scaleDomainOf(spec: IndicatorSpec): ScaleDomain {
     case "stochSlow":
       return "bound_0_100";
     case "volume":
-    case "quoteTotals":
       return "volume";
+    case "quoteTotals":
+      switch (spec.unit) {
+        case "shares":
+          return "volume";
+        case "won":
+          return "quote_won";
+        case "density":
+          return "quote_density";
+        case "turnover":
+          return "quote_minutes";
+      }
     case "macd":
       return "oscillator_zero";
     case "tickCvd":

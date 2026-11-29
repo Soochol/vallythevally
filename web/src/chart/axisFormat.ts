@@ -2,7 +2,7 @@ import type { PriceFormatCustom } from "lightweight-charts";
 import type { FinancialMetric } from "../api/generated/FinancialMetric";
 import { MINUS } from "../lib/format";
 
-export type AxisUnit = "price" | "index" | "volume" | "KRW" | "eok" | "shares" | "%" | "원/주" | { currency: string };
+export type AxisUnit = "price" | "index" | "volume" | "KRW" | "eok" | "shares" | "%" | "원/주" | "분" | { currency: string };
 export interface AxisGeometry {
   toCoordinate(value: number): number | null;
   lastCoordinates(): number[];
@@ -30,7 +30,7 @@ function numberText(value: number, digits: number, grouped: boolean): string {
   return format.format(value);
 }
 const decimal = (v: number, digits: number) => numberText(v, digits, false);
-const suffix = (unit: AxisUnit) => typeof unit === "object" ? unit.currency : unit === "%" || unit === "원/주" ? unit : unit === "eok" ? "억" : "";
+const suffix = (unit: AxisUnit) => typeof unit === "object" ? unit.currency : unit === "%" || unit === "원/주" || unit === "분" ? unit : unit === "eok" ? "억" : "";
 const signed = (value: number, text: string) => `${value < 0 ? MINUS : ""}${text}`;
 const scientific = (value: number, digits: number) => signed(value, Math.abs(value).toExponential(digits).replace("e+", "e"));
 const isExtreme = (value: number, unit: AxisUnit) => Math.abs(value) >= (unit === "KRW" ? EXTREME_KRW_THRESHOLD : EXTREME_THRESHOLD);
@@ -76,7 +76,7 @@ export function formatAxisValue(value: number, unit: AxisUnit, precision?: numbe
     const digits = precision ?? (label === "만" || scaled >= 100 ? 0 : label === "조" ? 1 : 2);
     return signed(value, `${decimal(scaled, digits)}${label}${suffix(unit)}`);
   }
-  return signed(value, numberText(v, precision ?? (unit === "원/주" || unit === "KRW" ? 0 : 2), true) + suffix(unit));
+  return signed(value, numberText(v, precision ?? (unit === "원/주" || unit === "KRW" ? 0 : unit === "분" ? 1 : 2), true) + suffix(unit));
 }
 
 function volumeLabel(value: number, scale: (typeof VOLUME_SCALES)[number] | undefined, digits: number): string {

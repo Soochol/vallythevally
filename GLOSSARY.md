@@ -178,6 +178,12 @@ _Avoid_: 전 종목 시세 캐시
 한 종목의 1분 동안 10호가를 거래소(통합·KRX·NXT)별 종가 사다리(`close`), 총잔량 최대 시점 사다리(`peak`), 가격별 최대 잔량 사다리(`priceMax`)로 줄인 **공용 자료**. **단일가 호가**는 종가와 표시(`singlePrice`)에만 남기고 두 최댓값에서는 뺀다. 수집기가 장중(`quote-minutes-live/`)과 닫힌 날(`quote-minutes/`) 파일로 만들고 서버는 요청한 종목만 읽는다([ADR 0050](docs/adr/0050-quote-minutes-are-shared-data-made-by-the-collector.md)).
 _Avoid_: 호가 봉, 호가 스냅샷, 분별 호가
 
+**총잔량 밀도**:
+종가 10호가 사다리에서 중간값 기준 ±0.5% 대역 안의 호가 금액을 실제 덮은 폭으로 나눈 값(억 원/1%). 호가단위 경계에서의 계단 점프를 줄인다([ADR 0055](docs/adr/0055-quote-totals-show-density-over-a-fixed-band.md)).
+
+**소화 시간**:
+**총잔량 밀도**를 최근 20분 평균 분당 거래대금으로 나눈 값(분/1%). 호가 벽을 현재 거래 속도로 소화하는 데 걸리는 시간 규모를 보인다([ADR 0055](docs/adr/0055-quote-totals-show-density-over-a-fixed-band.md)).
+
 **세션**:
 **공개 모드**에서 브라우저가 로그인한 뒤 쿠키(`__Host-vally_session`)로 가리키는 로그인 상태. 값의 SHA-256만 서버에 두고, 30일 안 쓰거나 만든 지 90일이 지나면 만료한다. 로그아웃과 계정 삭제가 폐기한다.
 _Avoid_: 토큰, 로그인 쿠키
