@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useEtfChanges, useEtfHistory } from "../../api/etf";
 import type { EtfChangeKind } from "../../api/generated/EtfChangeKind";
 import type { EtfChangePair } from "../../api/generated/EtfChangePair";
@@ -19,6 +19,7 @@ import {
   pairOf,
   projectChangeRow,
 } from "./etfModel";
+import type { HistoryUrlState, HistoryXrayOption } from "./etfUrlState";
 
 const KIND_LABEL: Record<EtfChangeKind, string> = {
   added: "편입",
@@ -41,9 +42,7 @@ const COUNT_KINDS = [
   ["decreased", "줄임"],
 ] as const;
 
-type XrayOption = "on" | "off";
-
-const XRAY_OPTIONS: readonly SegmentedOption<XrayOption>[] = [
+const XRAY_OPTIONS: readonly SegmentedOption<HistoryXrayOption>[] = [
   { value: "on", label: "보정 ON · 실질 증감" },
   { value: "off", label: "보정 OFF · 원본 수량" },
 ];
@@ -57,8 +56,8 @@ const KIND_FILTERS: readonly { value: HistoryKindFilter; label: string }[] = [
 
 interface HistoryTabProps {
   code: string;
-  pair: string | null;
-  onPair: (after: string) => void;
+  state: HistoryUrlState;
+  onChange: (next: HistoryUrlState) => void;
   onOpenReverse: (stockCode: string) => void;
 }
 
@@ -220,14 +219,20 @@ function ChangeRow({
 function Changes({
   code,
   pair,
+  xray,
+  kindFilter,
+  onXray,
+  onKindFilter,
   onOpenReverse,
 }: {
   code: string;
   pair: { before: string; after: string };
+  xray: HistoryXrayOption;
+  kindFilter: HistoryKindFilter;
+  onXray: (next: HistoryXrayOption) => void;
+  onKindFilter: (next: HistoryKindFilter) => void;
   onOpenReverse: (stockCode: string) => void;
 }) {
-  const [xray, setXray] = useState<XrayOption>("on");
-  const [kindFilter, setKindFilter] = useState<HistoryKindFilter>("all");
   const changes = useEtfChanges(code, pair);
   const send = useSendSymbol();
 
@@ -276,7 +281,7 @@ function Changes({
           className="etf-xray-seg"
           options={XRAY_OPTIONS}
           value={xray}
-          onChange={(next) => setXray(next)}
+          onChange={onXray}
         />
       </div>
       <div className="etf-chip-row" role="group" aria-label="증감 구분 필터">
@@ -284,7 +289,7 @@ function Changes({
           <Chip
             key={option.value}
             pressed={kindFilter === option.value}
-            onPressedChange={() => setKindFilter(option.value)}
+            onPressedChange={() => onKindFilter(option.value)}
           >
             {option.label}
           </Chip>
@@ -326,13 +331,12 @@ function Changes({
   );
 }
 
-export function HistoryTab({ code, pair, onPair, onOpenReverse }: HistoryTabProps) {
-  const [fullRangeCode, setFullRangeCode] = useState<string | null>(null);
+export function HistoryTab({ code, state, onChange, onOpenReverse }: HistoryTabProps) {
   const history = useEtfHistory(code);
   if (history.isPending) return <Loading label="편입 변경을 불러오는 중입니다" />;
   if (history.isError) return <Failure what="편입 변경" retry={() => void history.refetch()} />;
   const { pairs, firstCollectedOn } = history.data;
-  const selected = pairOf(pairs, pair);
+  const selected = pairOf(pairs, state.pair);
   if (selected === null) {
     return (
       <Notice title="수집을 시작한 날부터 쌓입니다">
@@ -341,7 +345,7 @@ export function HistoryTab({ code, pair, onPair, onOpenReverse }: HistoryTabProp
     );
   }
   const rangePair = fullRangePair(pairs);
-  const fullRange = fullRangeCode === code && rangePair !== null;
+  const fullRange = state.fullRange && rangePair !== null;
   const activePair = fullRange && rangePair !== null ? rangePair : { before: selected.before, after: selected.after };
 
   return (
@@ -351,16 +355,17 @@ export function HistoryTab({ code, pair, onPair, onOpenReverse }: HistoryTabProp
         selected={selected}
         fullRange={fullRange}
         rangePair={rangePair}
-        onPair={(after) => {
-          setFullRangeCode(null);
-          onPair(after);
-        }}
-        onToggleFullRange={(next) => setFullRangeCode(next ? code : null)}
+        onPair={(after) => onChange({ ...state, pair: after, fullRange: false })}
+        onToggleFullRange={(next) => onChange({ ...state, fullRange: next })}
       />
       <Changes
         key={`${code}:${activePair.before}:${activePair.after}`}
         code={code}
         pair={activePair}
+        xray={state.xray}
+        kindFilter={state.kind}
+        onXray={(next) => onChange({ ...state, xray: next })}
+        onKindFilter={(next) => onChange({ ...state, kind: next })}
         onOpenReverse={onOpenReverse}
       />
     </>

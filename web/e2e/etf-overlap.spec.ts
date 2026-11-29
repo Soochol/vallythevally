@@ -63,6 +63,21 @@ test("행렬 칸을 누르면 나비 막대에 공통 종목이 보이고 종목
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스/);
 });
 
+test("겹침에서 고른 칸은 주소에 남고 새로 고침해도 같은 쌍이 열린다", async ({ page }) => {
+  await page.goto("/etf?tab=overlap&basket=444200,091160,426030");
+  await expect(page.getByRole("region", { name: "겹침 대비 차별화 요약" })).toContainText(`${MEGA.fund.name} × ${SEMI.fund.name}`);
+  await expect(page).not.toHaveURL(/cmp=/);
+
+  await matrix(page).locator('[data-row="444200"][data-column="426030"]').click();
+  await expect(page).toHaveURL(/cmp=444200%3A426030/);
+  await expect(page.getByRole("region", { name: "겹침 대비 차별화 요약" })).toContainText("TIME 미국나스닥100액티브");
+
+  await page.reload();
+  await expect(page).toHaveURL(/cmp=444200%3A426030/);
+  await expect(page.getByRole("region", { name: "겹침 대비 차별화 요약" })).toContainText("TIME 미국나스닥100액티브");
+  await expect(matrix(page).locator('[data-row="444200"][data-column="426030"]')).toHaveAttribute("aria-pressed", "true");
+});
+
 test("역추적에서 종목을 찾으면 담은 ETF가 보이고 행을 누르면 그 ETF의 구성 탭이 열린다", async ({ page }) => {
   await page.goto("/etf?tab=reverse");
   await page.getByRole("searchbox", { name: "종목 이름·코드 검색" }).fill("삼성전자");
