@@ -141,6 +141,9 @@ test("떠 있는 10호가 창에서 체결 상자와 체결 수량 가림 면의
     { id: "book", link: null, kind: "book" },
   ];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/fundamentals", {
+    body: { symbol: "005930", upperLimit: null, lowerLimit: null },
+  });
   scenario.reply((url) => url.pathname === "/api/symbols/005930/order-book", {
     body: {
       symbol: "005930",
@@ -169,7 +172,12 @@ test("떠 있는 10호가 창에서 체결 상자와 체결 수량 가림 면의
   await expect(mwBox).toBeVisible();
   await expect(tradeQty).toBeVisible();
   const [boxBg, qtyBg] = await Promise.all([
-    mwBox.evaluate((el) => getComputedStyle(el).backgroundColor),
+    mwBox.evaluate((el) => {
+      const style = getComputedStyle(el);
+      if (style.backgroundColor !== "rgba(0, 0, 0, 0)" && style.backgroundColor !== "transparent") return style.backgroundColor;
+      const match = /rgba?\([^)]+\)/.exec(style.backgroundImage);
+      return match ? match[0] : style.backgroundColor;
+    }),
     tradeQty.evaluate((el) => getComputedStyle(el).backgroundColor),
   ]);
   expect(qtyBg).toBe(boxBg);

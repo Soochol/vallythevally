@@ -370,7 +370,7 @@ test("시세·관심종목·스크리너·지표 창의 안쪽 머리는 32px, �
   expect(await heightOf(page.locator('aside[aria-label="관심종목"] > div[aria-hidden="true"]'))).toBe(24);
 
   await windowTabs(page).getByRole("tab", { name: /^스크리너/ }).click();
-  expect(await heightOf(page.locator('section[aria-label="조건식 편집"] > div').first())).toBe(32);
+  expect(await heightOf(page.locator('aside[aria-label="스크리너"] header, section[aria-label="조건식 편집"] > div:first-child').first())).toBe(32);
 
   await windowTabs(page).getByRole("tab", { name: /^지표/ }).click();
   expect(await heightOf(page.locator(".ia-head"))).toBe(32);

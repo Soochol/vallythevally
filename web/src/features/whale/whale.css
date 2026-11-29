@@ -223,7 +223,9 @@
 }
 
 .wh-table td {
-  padding: var(--size-4) var(--size-6);
+  box-sizing: border-box;
+  height: var(--tape-row-h);
+  padding: 0 var(--size-6);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

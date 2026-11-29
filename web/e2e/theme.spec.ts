@@ -13,6 +13,13 @@ function alphaOf(color: string): number {
   return /^rgb\(/.test(color.trim()) ? 1 : 0;
 }
 
+function paintedColorOf(el: Element): string {
+  const style = getComputedStyle(el);
+  if (style.backgroundColor !== "rgba(0, 0, 0, 0)" && style.backgroundColor !== "transparent") return style.backgroundColor;
+  const match = /rgba?\([^)]+\)/.exec(style.backgroundImage);
+  return match ? match[0] : style.backgroundColor;
+}
+
 test("테마와 밀도를 바꾸면 즉시 적용되고 새로고침·다른 페이지 이동 뒤에도 유지된다", async ({ page }) => {
   await page.goto("/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -53,6 +60,9 @@ test("glass 테마에서 붙박이 열 머리와 가림 면 배경은 불투명(
     { id: "scanner", link: null, kind: "scanner" },
   ];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/fundamentals", {
+    body: { symbol: "005930", upperLimit: null, lowerLimit: null },
+  });
   scenario.reply((url) => url.pathname === "/api/symbols/005930/order-book", {
     body: {
       symbol: "005930",
@@ -94,8 +104,11 @@ test("glass 테마에서 붙박이 열 머리와 가림 면 배경은 불투명(
 
   await page.locator('[role=tab][data-window-id="book"]').click();
   const mwBox = page.getByTestId("book-window").locator(".mw-box");
+  const mwQty = page.getByTestId("book-window").locator(".mw-trade-qty").first();
   await expect(mwBox).toBeVisible();
-  expect(alphaOf(await mwBox.evaluate((el) => getComputedStyle(el).backgroundColor))).toBe(1);
+  await expect(mwQty).toBeVisible();
+  expect(alphaOf(await mwBox.evaluate(paintedColorOf))).toBe(1);
+  expect(alphaOf(await mwQty.evaluate((el) => getComputedStyle(el).backgroundColor))).toBe(1);
 
   await page.locator('[role=tab][data-window-id="trades"]').click();
   const trHead = page.getByTestId("trades-window").locator(".tr-head");

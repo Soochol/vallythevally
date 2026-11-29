@@ -313,7 +313,7 @@ test("접힌 동안 탭을 끌어 접힌 묶음에 놓으면 저장에는 창이
 
 const HEADER_FIT_SPECS: readonly { readonly kind: WindowKind; readonly window: LayoutWindow; readonly headSelector: string }[] = [
   { kind: "watchlist", window: { id: "watchlist", link: null, kind: "watchlist" }, headSelector: 'aside[aria-label="관심종목"] > div:first-child' },
-  { kind: "screener", window: { id: "screener", link: null, kind: "screener" }, headSelector: 'section[aria-label="조건식 편집"] > div:first-child' },
+  { kind: "screener", window: { id: "screener", link: null, kind: "screener" }, headSelector: 'aside[aria-label="스크리너"] header, section[aria-label="조건식 편집"] > div:first-child' },
   { kind: "indicators", window: { id: "indicators", link: null, kind: "indicators" }, headSelector: ".ia-head" },
   { kind: "book", window: { id: "book", link: null, kind: "book" }, headSelector: '[data-testid="book-window"] .od-head' },
   { kind: "trades", window: { id: "trades", link: null, kind: "trades" }, headSelector: '[data-testid="trades-window"] .mw-head' },
