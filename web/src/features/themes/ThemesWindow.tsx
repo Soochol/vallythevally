@@ -110,14 +110,6 @@ export function ThemesWindow({ id }: { id: WindowId }) {
           onChange={setSort}
         />
         <span className="thm-spacer" />
-        {query.data?.complete === false && (
-          <Badge tone="warning" className="thm-incomplete">
-            {`일부만 받음 · ${query.data.skipped}개 빠짐`}
-          </Badge>
-        )}
-        {query.isError && query.data !== undefined && (
-          <span className="thm-stale" role="status" data-testid="themes-stale">받지 못했습니다</span>
-        )}
         <span className="thm-meta thm-count">{themes.length > 0 ? `${themes.length}개 테마` : "테마 리더보드"}</span>
         {connected && (
           <LiveStatus
@@ -132,6 +124,18 @@ export function ThemesWindow({ id }: { id: WindowId }) {
           />
         )}
       </div>
+      {(query.data?.complete === false || (query.isError && query.data !== undefined)) && (
+        <div className="thm-notice">
+          {query.data?.complete === false && (
+            <Badge tone="warning" className="thm-incomplete">
+              {`일부만 받음 · ${query.data.skipped}개 빠짐`}
+            </Badge>
+          )}
+          {query.isError && query.data !== undefined && (
+            <span className="thm-stale" role="status" data-testid="themes-stale">받지 못했습니다</span>
+          )}
+        </div>
+      )}
       <div className="thm-body">
         {!connected ? (
           <FeedConnectGate message={link?.message} />

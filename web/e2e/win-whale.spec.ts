@@ -42,7 +42,7 @@ test("고래 체결 창은 실시간 스트림·프리셋·커스텀 금액·종
   await expect(win.getByTestId("whale-watched-count")).toContainText("42");
   await expect(win.getByTestId("whale-stream-table").locator("tbody tr")).toHaveCount(1);
 
-  await win.getByRole("radiogroup", { name: "최소 금액" }).getByRole("radio", { name: "3천만" }).click();
+  await win.getByRole("radiogroup", { name: "최소 금액" }).getByRole("radio", { name: "3천" }).click();
   await expect(win.getByTestId("whale-stream-table").locator("tbody tr")).toHaveCount(2);
 
   await win.getByRole("textbox", { name: "사용자 정의 최소 금액" }).fill("2억");
