@@ -217,6 +217,12 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
     [summary, showOther, stageSize.width, stageSize.height],
   );
 
+  const effectiveFocus = useMemo(() => {
+    if (focusNode === null) return null;
+    const pool = focusNode.side === "src" ? sankey.srcNodes : sankey.dstNodes;
+    return pool.some((node) => node.name === focusNode.name) ? focusNode : null;
+  }, [focusNode, sankey.srcNodes, sankey.dstNodes]);
+
   const brushSeries = useMemo(() => {
     const inRangeBars = bars.filter((bar) => bar.t >= brushAxis.from && bar.t <= brushAxis.to);
     const pricePoints =
@@ -265,8 +271,8 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
     return summary.edges
       .filter((edge) => {
         if (!showOther && edge.isOther) return false;
-        if (focusNode !== null) {
-          return focusNode.side === "src" ? edge.src === focusNode.name : edge.dst === focusNode.name;
+        if (effectiveFocus !== null) {
+          return effectiveFocus.side === "src" ? edge.src === effectiveFocus.name : edge.dst === effectiveFocus.name;
         }
         return true;
       })
@@ -276,22 +282,22 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
       })
       .slice(0, 8)
       .map((edge) => ({ edge, sharePct: (edge.qty / totalFlow) * 100 }));
-  }, [summary.edges, showOther, focusNode]);
+  }, [summary.edges, showOther, effectiveFocus]);
 
   const focusDetail = useMemo(() => {
-    if (focusNode === null) return null;
+    if (effectiveFocus === null) return null;
     const related = summary.edges
-      .filter((edge) => (focusNode.side === "src" ? edge.src === focusNode.name : edge.dst === focusNode.name))
+      .filter((edge) => (effectiveFocus.side === "src" ? edge.src === effectiveFocus.name : edge.dst === effectiveFocus.name))
       .filter((edge) => showOther || !edge.isOther)
       .sort((a, b) => b.qty - a.qty);
     const total = related.reduce((acc, edge) => acc + edge.qty, 0);
     if (total <= 0) return null;
     return {
-      side: focusNode.side,
-      name: focusNode.name,
+      side: effectiveFocus.side,
+      name: effectiveFocus.name,
       total,
       items: related.slice(0, 4).map((edge) => {
-        const peer = focusNode.side === "src" ? edge.dst : edge.src;
+        const peer = effectiveFocus.side === "src" ? edge.dst : edge.src;
         return {
           peer,
           qty: edge.qty,
@@ -300,7 +306,7 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
         };
       }),
     };
-  }, [focusNode, summary.edges, showOther]);
+  }, [effectiveFocus, summary.edges, showOther]);
 
   if (snapshots.length < 2) {
     return (
@@ -537,15 +543,15 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
 
             {sankey.links.map((link, index) => {
               const isFocused =
-                focusNode === null ||
-                (focusNode.side === "src" && focusNode.name === link.edge.src) ||
-                (focusNode.side === "dst" && focusNode.name === link.edge.dst);
+                effectiveFocus === null ||
+                (effectiveFocus.side === "src" && effectiveFocus.name === link.edge.src) ||
+                (effectiveFocus.side === "dst" && effectiveFocus.name === link.edge.dst);
               const isHovered = hoveredLink?.link.id === link.id;
               const opacity = isHovered
                 ? link.edge.isOther
                   ? 0.45
                   : 0.85
-                : focusNode !== null
+                : effectiveFocus !== null
                   ? isFocused
                     ? link.edge.isOther
                       ? 0.34
@@ -573,14 +579,14 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
             })}
 
             {[...sankey.srcNodes, ...sankey.dstNodes].map((node) => {
-              const isSelected = focusNode !== null && focusNode.side === node.side && focusNode.name === node.name;
+              const isSelected = effectiveFocus !== null && effectiveFocus.side === node.side && effectiveFocus.name === node.name;
               const isConnected =
-                focusNode === null ||
+                effectiveFocus === null ||
                 isSelected ||
                 sankey.links.some((link) =>
-                  focusNode.side === "src"
-                    ? link.edge.src === focusNode.name && node.side === "dst" && link.edge.dst === node.name
-                    : link.edge.dst === focusNode.name && node.side === "src" && link.edge.src === node.name,
+                  effectiveFocus.side === "src"
+                    ? link.edge.src === effectiveFocus.name && node.side === "dst" && link.edge.dst === node.name
+                    : link.edge.dst === effectiveFocus.name && node.side === "src" && link.edge.src === node.name,
                 );
               const midY = node.y + node.height / 2;
               const labelX = node.side === "src" ? node.x - 8 : node.x + node.width + 8;

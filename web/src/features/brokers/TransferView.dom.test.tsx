@@ -7,6 +7,7 @@ import type { FeedBrokers } from "../../api/generated/FeedBrokers";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { useUiStore } from "../../stores/ui";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
+import { OTHER_BROKER_LABEL } from "./transfer";
 import { TransferView } from "./TransferView";
 
 const at = (clock: string) => Date.parse(`2026-11-09T${clock}+09:00`) / 1000;
@@ -74,4 +75,43 @@ test("TransferView는 집계 단위 전환 없이 개별 창구 기준으로 동
   expect(screen.getByTestId("broker-transfer-preset-peak").getAttribute("aria-pressed")).toBe("true");
   expect(screen.getByTestId("broker-transfer-details-toggle").getAttribute("aria-expanded")).toBe("true");
   expect(screen.getByTestId("broker-transfer-pairs")).toBeTruthy();
+});
+
+test("포커스한 노드가 필터 전환으로 사라지면 모든 링크와 노드가 기본 투명도로 복귀한다", () => {
+  const snapshotsWithOther: readonly FeedBrokers[] = [
+    { t: at("09:20:00"), sells: [entry("141", "삼성", 100)], buys: [entry("151", "키움", 50)] },
+    { t: at("09:22:00"), sells: [entry("141", "삼성", 300)], buys: [entry("151", "키움", 100)] },
+    { t: at("09:24:00"), sells: [entry("141", "삼성", 500)], buys: [entry("151", "키움", 150)] },
+  ];
+  const barsWithOther: readonly Bar[] = [
+    { t: at("09:20:00"), o: 71_000, h: 71_100, l: 70_900, c: 71_000, v: 500 },
+    { t: at("09:22:00"), o: 71_000, h: 71_100, l: 70_900, c: 71_000, v: 500 },
+    { t: at("09:24:00"), o: 71_000, h: 71_100, l: 70_900, c: 71_000, v: 500 },
+  ];
+  render(
+    <TransferView
+      snapshots={snapshotsWithOther}
+      gapBefore={snapshotsWithOther.map(() => false)}
+      gaps={[]}
+      bars={barsWithOther}
+      axis={{ from: at("09:20:00"), to: at("09:24:00") }}
+    />,
+  );
+
+  const otherNode = screen.getAllByTestId("broker-transfer-node").find((node) => node.getAttribute("data-name") === OTHER_BROKER_LABEL);
+  expect(otherNode).toBeTruthy();
+  fireEvent.click(otherNode!);
+  expect(screen.getByTestId("broker-transfer-focus")).toBeTruthy();
+
+  fireEvent.click(screen.getByTestId("broker-transfer-toggle-other"));
+
+  expect(screen.queryByTestId("broker-transfer-focus")).toBeNull();
+  const links = screen.getAllByTestId("broker-transfer-link");
+  expect(links.length).toBeGreaterThan(0);
+  for (const link of links) {
+    expect(link.getAttribute("fill-opacity")).toBe("0.52");
+  }
+  for (const node of screen.getAllByTestId("broker-transfer-node")) {
+    expect(node.getAttribute("opacity")).toBe("1");
+  }
 });
