@@ -2,11 +2,13 @@
 
 pub mod account;
 pub mod account_routes;
+pub mod accumulate;
 pub mod alert;
 pub mod api;
 pub mod app;
 pub mod bars;
 pub mod book_replay;
+pub mod calendar;
 pub mod clock;
 pub mod collected;
 pub mod collected_store;

@@ -21,7 +21,9 @@ const HOLDS_USER_DATA: &str = "SELECT
   + (SELECT COUNT(*) FROM layouts WHERE revision <> 0) + (SELECT COUNT(*) FROM layouts) - 1
   + (SELECT COUNT(*) FROM ui_state WHERE revision <> 0) + (SELECT COUNT(*) FROM watchlist_revision WHERE revision <> 0)
   + (SELECT COUNT(*) FROM screens WHERE revision <> 0) + (SELECT COUNT(*) FROM watchlists) - 1
-  + (SELECT COUNT(*) FROM heatmap_themes) + (SELECT COUNT(*) FROM heatmap_theme_revision WHERE revision <> 0) > 0";
+  + (SELECT COUNT(*) FROM heatmap_themes) + (SELECT COUNT(*) FROM heatmap_theme_revision WHERE revision <> 0)
+  + (SELECT COUNT(*) FROM accumulate_rules) + (SELECT COUNT(*) FROM accumulate_runs)
+  + (SELECT COUNT(*) FROM accumulate_settings WHERE paused <> 0 OR daily_limit_won <> 1000000 OR updated_at <> 0) > 0";
 
 #[derive(Debug)]
 pub struct DbError(pub String);
@@ -205,6 +207,9 @@ mod tests {
             "UPDATE sync_state SET initial_done = 1",
             "INSERT INTO watchlists (id, name, position) VALUES ('x', '둘째', 1)",
             "INSERT INTO layouts (id, name, sync, position, updated_at) VALUES ('y', '둘째', '{}', 1, 0)",
+            "INSERT INTO accumulate_rules (id, code, account_ref, mode, basis, amount_won, quantity, carry_enabled, carry_won, cycle, weekdays, month_day, at_minute, order_kind, price_cap_won, enabled, total_quantity, total_cost_won, created_at, updated_at) VALUES ('r1', '005930', 'acc1', 'dry_run', 'amount', 100000, 0, 1, 0, 'daily', 0, 0, 545, 'market', NULL, 1, 0, 0, 1, 1)",
+            "INSERT INTO accumulate_runs (rule_id, trading_day, trigger, outcome, reason, code, account_ref, quantity, price_won, amount_won, filled_quantity, filled_amount_won, command_id, notified, created_at, updated_at) VALUES ('r1', 20261130, 'scheduled', 'dry_run', NULL, '005930', 'acc1', 1, 58400, 58400, 0, 0, NULL, 0, 1, 1)",
+            "UPDATE accumulate_settings SET paused = 1, updated_at = 1 WHERE id = 1",
         ] {
             let tmp = tempfile::tempdir().unwrap();
             let path = tmp.path().join("vally.db");
