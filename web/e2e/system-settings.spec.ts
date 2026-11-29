@@ -2,6 +2,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { cell, expect, test } from "./harness";
+import { openPhoneMoreItem } from "./phone";
 import { DEFAULT_SYSTEM_SETTINGS } from "./fixtures/scenario";
 
 const dialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
@@ -131,7 +132,7 @@ test.describe("360px 폭", () => {
   test("목록 → 내용 → 목록이 되고 초점이 돌아오며 가로 스크롤이 없다", async ({ page }) => {
     await page.goto("/?symbol=005930");
     await expect(cell(page)).toBeVisible();
-    await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+    await openPhoneMoreItem(page, "시스템 설정");
     await expect(dialog(page)).toBeVisible();
     await expect(dialog(page).getByRole("tabpanel")).toHaveCount(0);
     await expect(menu(page, "일반")).toBeVisible();

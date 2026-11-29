@@ -3,6 +3,7 @@ import { fillNumber, expandEditor, savedEditor, addCondition, chooseKind } from 
 import type { Page } from "@playwright/test";
 import type { Screen } from "../src/api/generated/Screen";
 import type { ScreenerResult } from "../src/api/generated/ScreenerResult";
+import { openPhoneMoreItem } from "./phone";
 import { type Scenario, expect, test } from "./screener-harness";
 import { selectOption } from "./select-option";
 import { editor, openResultDetails, openScreener, panel, results, rowOf, rows, runButton, savedTo, updateBand, waitForUpdateToFinish } from "./screener-page";
@@ -140,7 +141,7 @@ test("개별 누락으로 판정할 수 없는 빈 결과는 조건 불일치와
 for (const width of [1440, 1024, 390, 360, 320]) {
   test(`결과 자료와 오래된 최신 봉 날짜가 ${width}px 화면에서 유지된다`, async ({ scenario, page }, info) => {
     await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
-    const open = width < 600 ? async (p: Page) => { await p.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "스크리너" }).click(); } : openScreener;
+    const open = width < 600 ? (p: Page) => openPhoneMoreItem(p, "스크리너") : openScreener;
     await prepare(scenario, page, open);
     await execute(page);
     const halted = currentResult().rows.find((r) => r.symbol === "110040")!;

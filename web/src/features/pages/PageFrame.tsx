@@ -1,12 +1,8 @@
-import { type ReactNode, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Link, useLocation, useNavigate } from "react-router";
 import { useSymbolInfo } from "../../api/queries";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useUiStore } from "../../stores/ui";
-import { ChevronIcon } from "../icons";
-import { Menu, type MenuItem } from "../menu/Menu";
-import { pageOfPath, pathOfPage, RAIL_PAGES } from "../page-rail/pages";
 import { Freshness, type FreshnessClock } from "./Freshness";
 import { LinkColorPicker } from "./LinkColorPicker";
 import { usePageSlot } from "./pageSlot";
@@ -21,25 +17,6 @@ interface PageFrameProps {
   fullWidth?: boolean;
   hideLinkColorPicker?: boolean;
   children: ReactNode;
-}
-
-function PageTitleMenu({ title }: { title: string }) {
-  const navigate = useNavigate();
-  const current = pageOfPath(useLocation().pathname);
-  const root = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
-  const items: MenuItem[] = RAIL_PAGES.map(({ id, path, label }) => ({ kind: "radio", label, checked: id === current, onSelect: () => navigate(path) }));
-  return (
-    <div ref={root} className="page-frame-title-menu">
-      <h1 className="page-frame-title">
-        <button type="button" className="page-frame-title-button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-          {title}
-          <ChevronIcon size={14} />
-        </button>
-      </h1>
-      {open && <Menu label="페이지 이동" root={root} items={items} onClose={() => setOpen(false)} />}
-    </div>
-  );
 }
 
 export function PageFrame({ title, freshness, fresh, actions, fullWidth = false, hideLinkColorPicker = false, children }: PageFrameProps) {
@@ -62,8 +39,7 @@ export function PageFrame({ title, freshness, fresh, actions, fullWidth = false,
       ) : (
         <>
           <header className="page-frame-bar">
-            <Link to={pathOfPage("workspace")} className="page-frame-back" aria-label="작업 영역으로">‹</Link>
-            <PageTitleMenu title={title} />
+            <h1 className="page-frame-title">{title}</h1>
             <div className="page-frame-spacer" />
             {!hideLinkColorPicker && <LinkColorPicker />}
           </header>

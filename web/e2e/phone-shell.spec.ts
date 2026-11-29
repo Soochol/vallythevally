@@ -1,5 +1,5 @@
 import { DEFAULT_LAYOUT_ID, expect, test } from "./harness";
-import { emulateSafeArea, expectNoHorizontalScroll, expectSafeAreaRespected, PHONE, SAFE_AREA } from "./phone";
+import { emulateSafeArea, expectNoHorizontalScroll, expectSafeAreaRespected, openPhoneMoreItem, PHONE, SAFE_AREA } from "./phone";
 
 test.use(PHONE);
 
@@ -7,12 +7,12 @@ test("작업 영역 머리와 탭 줄이 safe-area 안에 놓이고 탭 단추 �
   await page.goto("/");
   await emulateSafeArea(page);
   const tabs = page.getByRole("navigation", { name: "휴대폰 탭" });
-  const header = page.locator("header").filter({ has: page.getByRole("button", { name: "페이지 이동" }) });
+  const header = page.locator("[class*='grid-area:mhead']");
   await expectSafeAreaRespected(page, tabs);
   await expectSafeAreaRespected(page, header);
   await expectNoHorizontalScroll(page);
   const buttonHeights = await tabs.getByRole("button").evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().height)));
-  expect(buttonHeights.length).toBe(4);
+  expect(buttonHeights.length).toBe(5);
   for (const height of buttonHeights) expect(height).toBeGreaterThanOrEqual(48);
 });
 
@@ -34,7 +34,7 @@ test("관심종목 화면이 safe-area 안에 놓인다", async ({ page, scenari
 test("스크리너 화면이 safe-area 안에 놓인다", async ({ page }) => {
   await page.goto("/");
   await emulateSafeArea(page);
-  await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "스크리너" }).click();
+  await openPhoneMoreItem(page, "스크리너");
   const screener = page.locator("aside[aria-label='스크리너']");
   await expectSafeAreaRespected(page, screener);
   await expectNoHorizontalScroll(page);
@@ -68,7 +68,7 @@ test("검색 시트와 시스템 설정 시트가 safe-area 안에 놓인다", a
   await page.keyboard.press("Escape");
   await expect(searchDialog).toHaveCount(0);
 
-  await page.getByRole("button", { name: /시스템 설정/ }).click();
+  await openPhoneMoreItem(page, "시스템 설정");
   const settingsDialog = page.getByRole("dialog", { name: "시스템 설정" });
   await expectSafeAreaRespected(page, settingsDialog);
 });

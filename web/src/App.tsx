@@ -16,6 +16,7 @@ import type { CellStatus } from "./chart/ChartController";
 import { ChartCell } from "./features/grid/ChartCell";
 import { PeriodChips } from "./features/phone/PeriodChips";
 import { PhoneHeader } from "./features/phone/PhoneHeader";
+import { PhoneMore } from "./features/phone/PhoneMore";
 import { PhoneTabs } from "./features/phone/PhoneTabs";
 import { ChartPopHost } from "./features/indicator-command/ChartPopHost";
 import { watchChartSettings } from "./features/indicator-command/settingsHistory";
@@ -109,10 +110,13 @@ function ChartScreen({ page }: { page: PageId }) {
   useEffect(() => {
     if (info) pushRecent(info.code);
   }, [info, pushRecent]);
+  useEffect(() => {
+    if (page !== "workspace") useSelectionStore.getState().setPhoneTab("chart");
+  }, [page]);
 
   const phoneGrid = onWorkspace
     ? "phone:grid-rows-[auto_auto_minmax(0,1fr)_calc(var(--phone-tabs-h)+var(--safe-bottom))] phone:[grid-template-areas:'mhead'_'mper'_'grid'_'mtabs'] phone-land:grid-cols-[calc(var(--phone-tabs-h)+var(--safe-left))_auto_minmax(0,1fr)] phone-land:grid-rows-[var(--phone-head-h)_minmax(0,1fr)] phone-land:[grid-template-areas:'mtabs_mhead_mper'_'mtabs_grid_grid'] phone-land:pl-0"
-    : "phone:grid-rows-[minmax(0,1fr)] phone:[grid-template-areas:'grid']";
+    : "phone:grid-rows-[minmax(0,1fr)_calc(var(--phone-tabs-h)+var(--safe-bottom))] phone:[grid-template-areas:'grid'_'mtabs'] phone-land:grid-cols-[calc(var(--phone-tabs-h)+var(--safe-left))_minmax(0,1fr)] phone-land:grid-rows-[minmax(0,1fr)] phone-land:[grid-template-areas:'mtabs_grid'] phone-land:pl-0";
   const shownPage = isContentPage(page) ? page : null;
 
   return (
@@ -152,7 +156,8 @@ function ChartScreen({ page }: { page: PageId }) {
       )}
       <ShellBanner />
       <StatusBar />
-      {onWorkspace && <PhoneTabs />}
+      {page !== "home" && <PhoneTabs page={page} />}
+      {page !== "home" && <PhoneMore page={page} />}
       <PhoneWatch />
       <PhoneScreener />
       <PhoneSaveBand />

@@ -5,6 +5,7 @@ import { emptyStatus, highResult, readyStatus, resultRows, runError, symbolInfo 
 import { chooseKind, expectKind, expectSentence, expectSentences, fillNumber, renameScreen, expandEditor, savedEditor, addCondition, toggleExclude, screenAction } from "./sentence-editor";
 import { selectOption } from "./select-option";
 import type { Locator, Page } from "@playwright/test";
+import { openPhoneMoreItem } from "./phone";
 import { type Scenario, cell, chartOf, expect, SEARCH_BUTTON_TITLE, test } from "./screener-harness";
 import { editor, excludedLine, expectCellOn, expectRows, openScreener, panel, pickPeriod, pickVenue, rail, results, rows, runButton, savedTo, screenChooser, storeLine, updateBand, waitForUpdateToFinish } from "./screener-page";
 
@@ -20,7 +21,7 @@ async function expectWatchlistOfResults(page: Page) {
 
 const SEEDED_SCREEN: Screen = { id: "seeded", name: SCREEN_NAME, markets: [], exclude: ["etf"], conditions: [{ kind: "new_high", period: "D", recentBars: 20, field: "high", n: 60 }] };
 const phoneTabs = (page: Page) => page.getByRole("navigation", { name: "휴대폰 탭" });
-const openPhoneScreener = (page: Page) => phoneTabs(page).getByRole("button", { name: "스크리너" }).click();
+const openPhoneScreener = (page: Page) => openPhoneMoreItem(page, "스크리너");
 
 async function runSeededScreen(scenario: Scenario, page: Page, openPanel: (page: Page) => Promise<void>) {
   const layout = scenario.documents.layout();
@@ -511,7 +512,7 @@ test.describe("휴대폰 390px", () => {
 
     await openPhoneScreener(page);
     await rows(page).nth(1).getByRole("button").click();
-    await expect(phoneTabs(page).getByRole("button", { name: "차트" })).toHaveAttribute("aria-pressed", "true");
+    await expect(phoneTabs(page).getByRole("button", { name: "차트" })).toHaveAttribute("aria-current", "page");
     await expect(panel(page)).toBeHidden();
     await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 가상전자우 통합 일");
     await expect(chartOf(cell(page))).not.toHaveAttribute("data-bar-count", "0");
@@ -524,7 +525,7 @@ for (const width of [320, 360]) {
 
     test("편집 대화상자는 모든 종류와 판정에서 모든 칸이 가로 스크롤 없이 화면 안에 보인다", async ({ page }) => {
       await page.goto("/");
-      await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "스크리너" }).click();
+      await openPhoneScreener(page);
       await panel(page).getByRole("button", { name: "새 조건식" }).first().click();
       const dialog = editor(page, "새 조건식");
       const pick = (name: string, value: string) => selectOption(dialog.getByRole("combobox", { name: `조건 1 ${name}` }), value);

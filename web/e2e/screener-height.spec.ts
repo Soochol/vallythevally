@@ -2,6 +2,7 @@ import { writeFile } from "node:fs/promises";
 import type { Locator, Page } from "@playwright/test";
 import { allResult, currentResult, emptyStatus, readyStatus, runError } from "./fixtures/screener";
 import type { Screen } from "../src/api/generated/Screen";
+import { openPhoneMoreItem } from "./phone";
 import { cell, chartOf, expect, test } from "./screener-harness";
 import { closeEditorWindow, expandEditor, renameScreen, sentenceEditor } from "./sentence-editor";
 import { openResultDetails, openScreener, panel, results, rowOf, rows, runButton, storeLine, updateBand, waitForUpdateToFinish } from "./screener-page";
@@ -14,7 +15,7 @@ const screen: Screen = {
 const metadata = (page: Page) => results(page).getByLabel("결과 자료");
 
 async function openPanel(page: Page, width: number) {
-  if (width < 768) await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "스크리너" }).click();
+  if (width < 768) await openPhoneMoreItem(page, "스크리너");
   else await openScreener(page);
 }
 

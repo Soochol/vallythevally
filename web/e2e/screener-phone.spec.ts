@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { Screen } from "../src/api/generated/Screen";
 import type { Screens } from "../src/api/generated/Screens";
+import { openPhoneMoreItem } from "./phone";
 import { type Scenario, expect, test } from "./screener-harness";
 import { openScreener, panel, rows, runButton, savedTo, screenChooser } from "./screener-page";
 import { allResult, readyStatus } from "./fixtures/screener";
@@ -26,7 +27,7 @@ async function store(scenario: Scenario, screens: Screen[]) {
 }
 
 async function openPhone(page: Page) {
-  await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "스크리너" }).click();
+  await openPhoneMoreItem(page, "스크리너");
   await expect(screenChooser(page).or(panel(page).getByText("저장한 조건식이 없습니다"))).toBeVisible();
 }
 

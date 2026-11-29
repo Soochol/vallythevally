@@ -1,32 +1,77 @@
-import { type PhoneTab, useSelectionStore } from "../../stores/selection";
-import { ChartIcon, FunnelIcon, ListIcon, SearchIcon } from "../icons";
+import { useNavigate } from "react-router";
+import { useSelectionStore } from "../../stores/selection";
+import { ChartIcon, ListIcon, MarketIcon, MoreIcon, SearchIcon } from "../icons";
+import { type PageId, pathOfPage } from "../page-rail/pages";
 
-export function PhoneTabs() {
-  const searching = useSelectionStore((s) => s.dialog?.kind === "search");
+const TAB_CLASS =
+  "flex min-h-12 flex-col items-center justify-center gap-0.5 text-xs text-text-3 aria-[current=page]:text-accent aria-pressed:text-accent aria-expanded:text-accent phone-land:min-h-11";
+
+const MORE_PAGES: readonly PageId[] = ["heatmap", "etf", "journal"];
+
+export function PhoneTabs({ page }: { page: PageId }) {
+  const navigate = useNavigate();
+  const dialogKind = useSelectionStore((s) => s.dialog?.kind ?? null);
   const tab = useSelectionStore((s) => s.phoneTab);
-  const { openSearch, closeDialog, setPhoneTab } = useSelectionStore.getState();
-  const show = (t: PhoneTab) => {
+  const { openSearch, openPhoneMore, closeDialog, setPhoneTab } = useSelectionStore.getState();
+
+  const searching = dialogKind === "search";
+  const moreOpen = dialogKind === "phone-more";
+  const modalActive = searching || moreOpen;
+  const onWorkspace = page === "workspace";
+  const watchActive = onWorkspace && tab === "watch" && !modalActive;
+  const screenerActive = onWorkspace && tab === "screener" && !modalActive;
+  const chartCurrent = onWorkspace && tab === "chart" && !modalActive;
+  const marketCurrent = page === "market" && !modalActive;
+  const morePageCurrent = MORE_PAGES.includes(page) && !modalActive;
+
+  const openChart = () => {
     closeDialog();
-    setPhoneTab(t);
+    setPhoneTab("chart");
+    if (!onWorkspace) navigate(pathOfPage("workspace"));
   };
-  const cls = "flex min-h-12 flex-col items-center justify-center gap-0.5 text-xs text-text-3 aria-pressed:text-accent phone-land:min-h-11";
+
+  const openWatch = () => {
+    closeDialog();
+    setPhoneTab("watch");
+    if (!onWorkspace) navigate(pathOfPage("workspace"));
+  };
+
+  const openMarket = () => {
+    closeDialog();
+    setPhoneTab("chart");
+    if (page !== "market") navigate(pathOfPage("market"));
+  };
+
+  const triggerSearch = () => {
+    openSearch(onWorkspace ? "open" : "page");
+  };
+
+  const toggleMore = () => {
+    if (moreOpen) closeDialog();
+    else openPhoneMore();
+  };
+
   return (
-    <nav aria-label="휴대폰 탭" className="ui-island mx-auto mb-[calc(var(--safe-bottom)+var(--size-4))] mt-1 hidden w-[min(calc(100%-1.5rem),22rem)] grid-cols-4 rounded-[var(--r-pill)] [grid-area:mtabs] phone:grid phone-land:m-0 phone-land:h-full phone-land:w-full phone-land:grid-cols-1 phone-land:grid-rows-4 phone-land:!rounded-none phone-land:!border-0 phone-land:!border-r phone-land:!border-r-line phone-land:!bg-bg phone-land:pl-[var(--safe-left)]">
-      <button type="button" className={cls} aria-pressed={!searching && tab === "chart"} onClick={() => show("chart")}>
+    <nav aria-label="휴대폰 탭" className="ui-island mx-auto mb-[calc(var(--safe-bottom)+var(--size-4))] mt-1 hidden w-[min(calc(100%-1.5rem),24rem)] grid-cols-5 rounded-[var(--r-pill)] [grid-area:mtabs] phone:grid phone-land:m-0 phone-land:h-full phone-land:w-full phone-land:grid-cols-1 phone-land:grid-rows-5 phone-land:!rounded-none phone-land:!border-0 phone-land:!border-r phone-land:!border-r-line phone-land:!bg-bg phone-land:pl-[var(--safe-left)]">
+      <button type="button" className={TAB_CLASS} aria-current={chartCurrent ? "page" : undefined} onClick={openChart}>
         <ChartIcon size={22} />
         <span className="phone-land:sr-only">차트</span>
       </button>
-      <button type="button" className={cls} aria-pressed={!searching && tab === "watch"} onClick={() => show("watch")}>
+      <button type="button" className={TAB_CLASS} aria-pressed={watchActive} onClick={openWatch}>
         <ListIcon size={22} />
         <span className="phone-land:sr-only">관심종목</span>
       </button>
-      <button type="button" className={cls} aria-pressed={!searching && tab === "screener"} onClick={() => show("screener")}>
-        <FunnelIcon size={22} />
-        <span className="phone-land:sr-only">스크리너</span>
+      <button type="button" className={TAB_CLASS} aria-current={marketCurrent ? "page" : undefined} onClick={openMarket}>
+        <MarketIcon size={22} />
+        <span className="phone-land:sr-only">시장</span>
       </button>
-      <button type="button" className={cls} aria-pressed={searching} onClick={() => openSearch()}>
+      <button type="button" className={TAB_CLASS} aria-pressed={searching} onClick={triggerSearch}>
         <SearchIcon size={22} />
         <span className="phone-land:sr-only">검색</span>
+      </button>
+      <button type="button" className={TAB_CLASS} aria-haspopup="dialog" aria-expanded={moreOpen} aria-current={morePageCurrent ? "page" : undefined} aria-pressed={screenerActive || undefined} onClick={toggleMore}>
+        <MoreIcon size={22} />
+        <span className="phone-land:sr-only">더보기</span>
       </button>
     </nav>
   );

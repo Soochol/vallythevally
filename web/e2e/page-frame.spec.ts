@@ -69,14 +69,14 @@ test("시세 응답을 붙잡아 60초를 넘기면 신선도가 받지 못함�
 test.describe("390×844", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("페이지 제목 메뉴로 시장 종합에서 히트맵으로 바로 간다", async ({ page }) => {
+  test("하단 더보기 시트로 시장 종합에서 히트맵으로 바로 간다", async ({ page }) => {
     await page.goto("/market");
     await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "시장 종합", exact: true }).click();
-    const menu = page.getByRole("menu", { name: "페이지 이동" });
-    await expect(menu.getByRole("menuitemradio")).toHaveText(["작업 영역", "시장 종합", "히트맵", "ETF", "매매 복기"]);
-    await expect(menu.getByRole("menuitemradio", { name: "시장 종합" })).toHaveAttribute("aria-checked", "true");
-    await menu.getByRole("menuitemradio", { name: "히트맵" }).click();
+    await expect(page.locator(".page-frame-bar h1")).toHaveText("시장 종합");
+    await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "더보기", exact: true }).click();
+    const more = page.getByRole("dialog", { name: "더보기", exact: true });
+    await expect(more).toBeVisible();
+    await more.getByRole("button", { name: "히트맵", exact: true }).click();
     await expect(page).toHaveURL(/\/heatmap$/);
     await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
   });
