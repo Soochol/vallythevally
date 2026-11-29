@@ -1,7 +1,12 @@
 import type { HeatmapBoardTheme } from "../../api/generated/HeatmapBoardTheme";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import { formatWonAmount } from "../../lib/format";
 import { layoutTiles, type TileRect } from "./treemap";
 import type { SizeMode, SortMode } from "./settings";
+
+const MILLION_WON = 1_000_000;
+
+export const tradedText = (millionWon: number) => formatWonAmount(millionWon * MILLION_WON);
 
 export interface SnapshotRow {
   code: SymbolCode;

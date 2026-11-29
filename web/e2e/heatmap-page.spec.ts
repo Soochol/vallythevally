@@ -8,7 +8,6 @@ const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compa
 const main = (page: Page) => page.getByRole("main", { name: "히트맵", exact: true });
 const group = (page: Page, name: string) => main(page).getByRole("region", { name: `${name} 지도` });
 const tile = (page: Page, code: string) => main(page).locator(`.hm-tile[data-code="${code}"]`);
-const settings = (page: Page) => page.getByRole("dialog", { name: "보기 설정" });
 const legend = (page: Page) => main(page).getByRole("img", { name: /^색 범위/ });
 const fill = (target: Locator) => target.evaluate((el) => (el as HTMLElement).style.background);
 const table = (): HeatmapTable => structuredClone(HEATMAP_TABLE);
@@ -27,11 +26,10 @@ test("테마마다 타일 지도가 보이고 칸 색이 등락률 부호를 따
   await expect(tile(page, "086520")).toHaveAccessibleName("에코프로 −4.00%");
   await expect(legend(page)).toHaveAccessibleName("색 범위 −8%에서 +8%");
   await expect(page.getByRole("status", { name: "자료 신선도" })).toContainText("시세");
-  await expect(legend(page)).toContainText("칸 색 = 등락률");
-  await expect(legend(page)).toContainText("시세 없음");
-  await expect(main(page).getByRole("group", { name: "색 범위" })).toBeVisible();
-  await main(page).getByRole("button", { name: "보기 설정" }).click();
-  for (const label of ["테마 순서", "칸 크기", "칸 정렬"]) await expect(settings(page).getByRole("group", { name: label })).toBeVisible();
+  await expect(legend(page)).toHaveAttribute("title", /칸 색 = 등락률/);
+  await expect(legend(page)).toHaveAttribute("title", /시세 없음/);
+  await expect(main(page).getByRole("button", { name: "보기 설정" })).toHaveCount(0);
+  for (const label of ["테마 순서", "종목 정렬", "칸 크기", "색 범위"]) await expect(main(page).getByRole("group", { name: label })).toBeVisible();
   const big = (await tile(page, "005930").boundingBox())!;
   const small = (await tile(page, "000660").boundingBox())!;
   expect(big.width * big.height).toBeGreaterThan(small.width * small.height);
@@ -53,19 +51,22 @@ test("색 범위를 ±3으로 바꾸면 범례와 칸 색이 바뀌고 주소에
   await expect(main(page).getByRole("group", { name: "색 범위" }).getByRole("button", { name: "±3%" })).toHaveAttribute("aria-pressed", "true");
 });
 
-test("크기 기준과 칸 정렬은 주소에 남고 정렬 기준을 글자로 보인다", async ({ page, scenario }) => {
+test("크기 기준과 종목 정렬은 주소에 남고 툴바에서 바로 바뀐다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
   await page.goto("/heatmap?view=board&size=equal&sort=name");
   await expect(tile(page, "005930")).toBeVisible();
   const a = (await tile(page, "005930").boundingBox())!;
   const b = (await tile(page, "000660").boundingBox())!;
   expect(a.width * a.height).toBeCloseTo(b.width * b.height, 0);
-  await main(page).getByRole("button", { name: "보기 설정" }).click();
-  await expect(settings(page).getByText("칸 정렬: 이름 가나다순")).toBeVisible();
-  await settings(page).getByRole("group", { name: "칸 정렬" }).getByRole("button", { name: "거래대금" }).click();
-  await expect(settings(page).getByText(/칸 정렬: 거래대금 높은 순/)).toBeVisible();
+  const sortGroup = main(page).getByRole("group", { name: "종목 정렬" });
+  const sizeGroup = main(page).getByRole("group", { name: "칸 크기" });
+  await expect(sortGroup.getByRole("button", { name: "이름" })).toHaveAttribute("aria-pressed", "true");
+  await expect(sizeGroup.getByRole("button", { name: "같게" })).toHaveAttribute("aria-pressed", "true");
+  await sortGroup.getByRole("button", { name: "거래대금" }).click();
+  await expect(sortGroup.getByRole("button", { name: "거래대금" })).toHaveAttribute("aria-pressed", "true");
   await expect(page).toHaveURL(/sort=traded/);
-  await settings(page).getByRole("group", { name: "칸 크기" }).getByRole("button", { name: "거래대금" }).click();
+  await sizeGroup.getByRole("button", { name: "거래대금" }).click();
+  await expect(sizeGroup.getByRole("button", { name: "거래대금" })).toHaveAttribute("aria-pressed", "true");
   await expect(page).not.toHaveURL(/size=/);
 });
 
@@ -135,8 +136,7 @@ test("테마 순서는 기본이 가중 평균 등락률 높은 순이고 바꾸
   const titles = () => main(page).locator(".hm-group h2").allTextContents();
   await page.goto("/heatmap?view=board");
   await expect.poll(titles).toEqual(["지주", "반도체"]);
-  await main(page).getByRole("button", { name: "보기 설정" }).click();
-  const order = settings(page).getByRole("group", { name: "테마 순서" });
+  const order = main(page).getByRole("group", { name: "테마 순서" });
   await order.getByRole("button", { name: "내 순서" }).click();
   await expect.poll(titles).toEqual(["반도체", "지주"]);
   await expect(page).toHaveURL(/[?&]order=custom(&|$)/);
@@ -162,4 +162,46 @@ test("테마가 없으면 테마를 만들라고 안내한다", async ({ page, s
   await expect(main(page).getByText("테마가 없습니다")).toBeVisible();
   await expect(main(page).getByText(/테마마다 목록과 지도를 보여 줍니다/)).toBeVisible();
   await expect(main(page).locator(".hm-tile")).toHaveCount(0);
+});
+
+test("히트맵 보기에서 검색하면 맞지 않는 칸이 흐려지고 자리는 그대로이며 보기를 바꿔도 검색어가 남는다", async ({ page, scenario }) => {
+  seedHeatmapThemes(scenario, table());
+  await page.goto("/heatmap?view=board");
+  await expect(tile(page, "005930")).toBeVisible();
+
+  const positions = async () => main(page).locator(".hm-tile").evaluateAll((nodes) =>
+    Object.fromEntries(nodes.map((node) => {
+      const el = node as HTMLElement;
+      return [el.dataset.code, { left: el.style.left, top: el.style.top }];
+    })),
+  );
+  const before = await positions();
+
+  const search = main(page).getByRole("searchbox", { name: "종목·테마 검색" });
+  await search.fill("삼성전자");
+  await expect(tile(page, "005930")).not.toHaveAttribute("data-dim", "true");
+  await expect(tile(page, "005930")).toHaveCSS("opacity", "1");
+  await expect(tile(page, "000660")).toHaveAttribute("data-dim", "true");
+  await expect(tile(page, "000660")).toHaveCSS("opacity", "0.16");
+  await expect(tile(page, "028260")).toHaveAttribute("data-dim", "true");
+  await expect(tile(page, "086520")).toHaveAttribute("data-dim", "true");
+  await expect(main(page).locator(".hm-search-count")).toHaveText("1건");
+  expect(await positions()).toEqual(before);
+
+  await search.fill("반도체");
+  await expect(tile(page, "005930")).not.toHaveAttribute("data-dim", "true");
+  await expect(tile(page, "000660")).not.toHaveAttribute("data-dim", "true");
+  await expect(tile(page, "028260")).toHaveAttribute("data-dim", "true");
+  await expect(tile(page, "086520")).toHaveAttribute("data-dim", "true");
+  await expect(main(page).locator(".hm-search-count")).toHaveText("2건");
+
+  await main(page).getByRole("tab", { name: "리스트" }).click();
+  await expect(search).toHaveValue("반도체");
+  await expect(main(page).getByRole("region", { name: "반도체 목록" }).locator(".hm-list-row")).toHaveCount(2);
+  await expect(main(page).getByRole("region", { name: "지주 목록" })).toHaveCount(0);
+
+  await main(page).getByRole("tab", { name: "히트맵" }).click();
+  await search.fill("없는종목XYZ");
+  await expect(main(page).locator('.hm-tile[data-dim="true"]')).toHaveCount(4);
+  await expect(main(page).locator(".hm-search-count")).toHaveText("0건");
 });
