@@ -166,6 +166,15 @@ pub fn application_with_source(inputs: ApplicationInputs, startup: impl Into<Sys
         route.clone(),
     );
     let accounts = crate::trading::Accounts::new(keys.clone(), rest.clone(), account_feed, clock.clone(), order_switch.unwrap_or_else(crate::trading::SwitchStore::memory), db.clone(), symbols.clone());
+    let collector_paths = Arc::new(crate::shared_data::CollectorPathsSlot::new());
+    let accumulate_env = Arc::new(crate::accumulate::LiveAccumulateEnv::new(
+        collector_paths.clone(),
+        accounts.clone(),
+        symbols.clone(),
+        hub.clone(),
+        shared_source.clone(),
+    ));
+    let accumulate = crate::accumulate::AccumulateService::new(crate::accumulate::AccumulateStore::new(db.clone()), clock.clone(), accumulate_env, None);
     let auto_orders = crate::trading::AutoOrderEngine::new(db.clone(), clock.clone());
     let auto_orders_boot = auto_orders.clone();
     tokio::spawn(async move {
@@ -193,6 +202,7 @@ pub fn application_with_source(inputs: ApplicationInputs, startup: impl Into<Sys
         registered,
         seat_rules,
         accounts,
+        accumulate,
         auto_orders,
         rankings: RankingCache::with_generation(generation.clone()),
         market_overview: MarketOverview::with_generation(generation.clone()),
@@ -201,7 +211,7 @@ pub fn application_with_source(inputs: ApplicationInputs, startup: impl Into<Sys
         market_control,
         public_usage: Default::default(),
         shared_data: crate::shared_data::SharedData::new(),
-        collector_paths: Arc::new(crate::shared_data::CollectorPathsSlot::new()),
+        collector_paths,
         book_replay: crate::book_replay::BookReplay::new(collected_store.clone()),
         collected,
         quote_minutes: Arc::new(crate::quote_minutes::QuoteCache::with_archive(Arc::clone(collected_store.archive()))),
@@ -403,18 +413,29 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
         _ => AccountState::local_only(),
     };
     let mut collector = crate::collector::CollectorBoard::configured(config.collector_admins.clone(), config.collector_socket.clone(), account.is_linked() || config.public.is_some());
-    if let Some(board) = collector.take() {
-        let telegram_path = config.collector_telegram.clone().or_else(|| std::env::var_os("HOME").filter(|home| !home.is_empty()).map(|home| crate::collector::telegram::default_path(std::path::Path::new(&home))));
+    let default_telegram_path = || std::env::var_os("HOME").filter(|home| !home.is_empty()).map(|home| crate::collector::telegram::default_path(std::path::Path::new(&home)));
+    let accumulate_telegram: Option<Arc<crate::collector::telegram::Telegram>> = if let Some(board) = collector.take() {
+        let telegram_path = config.collector_telegram.clone().or_else(default_telegram_path);
         let telegram = match telegram_path.map(|path| crate::collector::telegram::Telegram::load(&path)).transpose() {
-            Ok(telegram) => telegram.flatten(),
+            Ok(telegram) => telegram.flatten().map(Arc::new),
             Err(e) => {
                 tracing::error!(error = %e, "수집 경보 텔레그램 설정 파일을 쓸 수 없습니다");
                 return Err(StartFailure);
             }
         };
         let alert_state_dir = config.collector_socket.as_deref().and_then(std::path::Path::parent).map(std::path::Path::to_path_buf);
-        collector = Some(board.with_telegram(telegram).with_alert_state_dir(alert_state_dir));
-    }
+        collector = Some(board.with_telegram_arc(telegram.clone()).with_alert_state_dir(alert_state_dir));
+        telegram
+    } else {
+        let telegram_path = config.collector_telegram.clone().or_else(|| config.clock_start.is_none().then(default_telegram_path).flatten());
+        match telegram_path.map(|path| crate::collector::telegram::Telegram::load(&path)).transpose() {
+            Ok(telegram) => telegram.flatten().map(Arc::new),
+            Err(e) => {
+                tracing::warn!(error = %e, "텔레그램 설정 파일을 쓸 수 없어 주식 모으기 알림을 끕니다");
+                None
+            }
+        }
+    };
     let factory = LaneFactory { transport: lane_transport, clock: clock.clone(), environment: config.kiwoom_environment, spacing: kiwoom_spacing, ws_url: lane_ws_url, bases };
     let key_setup = KeySetup { store: key_file, keys: startup.keys, market: startup.market, factory };
     let kis_factory = kis.map(|transport| KisFactory { transport, clock: clock.clone(), token_base: kis_token_base, feed: kis_feed });
@@ -436,6 +457,10 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
         tracing::info!("VALLY_HOGA_DATA_DIR과 VALLY_SHARED_DATA_DIR이 없어 분 호가·호가 복기·수집 거래원을 끕니다");
     }
     state.collector_paths.configure(collector_paths);
+    if let Some(telegram) = accumulate_telegram {
+        state.accumulate.set_alert_sink(Some(Arc::new(crate::alert::TelegramSink::from_arc(telegram))));
+    }
+    state.accumulate.spawn_scheduler();
     if let Some(shared_dir) = state.collector_paths.shared_dir() {
         state.screener.read_daily_micro(shared_dir.to_path_buf());
     }
