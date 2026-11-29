@@ -88,8 +88,7 @@ export class DrawingSurface implements ChartExtension {
   private raf: number | null = null;
   private paneLayers = new Map<IPaneApi<Time>, VLinePaneLayer>();
   private transient: (TransientShapes & { createdAt: number; key: TargetKey }) | null = null;
-  private snapIndicator: SnapIndicator | null = null;
-  private snapKey: TargetKey | null = null;
+  private snapState: { indicator: SnapIndicator; key: TargetKey } | null = null;
   private lastPointer: ScreenPoint | null = null;
   private autoExitingMeasure = false;
   private readonly edits: DrawingEdits;
@@ -116,9 +115,8 @@ export class DrawingSurface implements ChartExtension {
     on("pointerup", (e) => this.onPointer(e, "up"));
     on("pointerleave", () => {
       this.lastPointer = null;
-      if (this.snapIndicator !== null || this.snapKey !== null) {
-        this.snapIndicator = null;
-        this.snapKey = null;
+      if (this.snapState !== null) {
+        this.snapState = null;
         this.refresh();
       }
     });
@@ -132,8 +130,7 @@ export class DrawingSurface implements ChartExtension {
         const next = this.input({ kind: "finish" });
         if (next.kind === "idle") {
           this.pressKey = null;
-          this.snapIndicator = null;
-          this.snapKey = null;
+          this.snapState = null;
         }
         return;
       }
@@ -191,7 +188,7 @@ export class DrawingSurface implements ChartExtension {
   private bindingBounds(target: DrawingTarget): { top: number; height: number } {
     const height = target.bounds.height > 0
       ? target.bounds.height
-      : (this.host.chart.panes()[target.paneIndex]?.getHeight() ?? this.host.el.clientHeight);
+      : (this.host.chart.panes()[target.paneIndex]?.getHeight() ?? (target.paneIndex === 0 ? this.host.el.clientHeight : 0));
     return { top: target.bounds.top, height };
   }
 
@@ -238,9 +235,8 @@ export class DrawingSurface implements ChartExtension {
             this.release();
           }
         }
-        if (this.snapKey === key) {
-          this.snapIndicator = null;
-          this.snapKey = null;
+        if (this.snapState?.key === key) {
+          this.snapState = null;
         }
         if (this.transient?.key === key) {
           this.transient = null;
@@ -311,7 +307,7 @@ export class DrawingSurface implements ChartExtension {
   }
 
   focus() { this.host.el.parentElement?.focus({ preventScroll: true }); }
-  reset() { this.state = IDLE; this.pressKey = null; this.snapIndicator = null; this.snapKey = null; this.release(); this.refresh(); }
+  reset() { this.state = IDLE; this.pressKey = null; this.snapState = null; this.release(); this.refresh(); }
 
   refresh() {
     if (this.raf !== null) return;
@@ -408,6 +404,18 @@ export class DrawingSurface implements ChartExtension {
     return false;
   }
 
+  private isBlockedOnTarget(tool: DrawingBody["tool"], target: DrawingTarget): boolean {
+    return target.paneIndex > 0 && toolReach(tool) === "price";
+  }
+
+  private clampToBinding(binding: TargetBinding, at: ScreenPoint): ScreenPoint {
+    const bounds = this.bindingBounds(binding.target);
+    return {
+      x: at.x,
+      y: Math.max(0, Math.min(Math.max(0, bounds.height), at.y - bounds.top)),
+    };
+  }
+
   private panelOfTarget(target: DrawingTarget, tool: DrawingBody["tool"]): DrawingPanel | undefined {
     if (tool === "vline" || target.key === "price" || target.indicator === null || target.scale === null) return undefined;
     return { indicator: target.indicator, scale: target.scale, indicatorId: target.key };
@@ -418,19 +426,16 @@ export class DrawingSurface implements ChartExtension {
     if (!raw) return null;
     const logical = tToLogical(frame.timeline, raw.t);
     if (logical === null || logical < -0.5) {
-      this.snapIndicator = null;
-      this.snapKey = null;
+      this.snapState = null;
       return raw;
     }
     const start = startAt(frame.timeline, Math.floor(logical));
     if (start !== null && start > raw.t) {
-      this.snapIndicator = null;
-      this.snapKey = null;
+      this.snapState = null;
       return raw;
     }
     if (start !== null && raw.t >= start + barLength(frame.timeline.period, start)) {
-      this.snapIndicator = null;
-      this.snapKey = null;
+      this.snapState = null;
       return raw;
     }
     const prefs = useUiStore.getState().prefs.drawing;
@@ -440,8 +445,7 @@ export class DrawingSurface implements ChartExtension {
     const snapped = snap({ logical, price: raw.price, y: at.y }, mode, [magnetSource], frame.axes.price);
     const t = logicalToT(frame.timeline, snapped.logical);
     if (t === null) {
-      this.snapIndicator = null;
-      this.snapKey = null;
+      this.snapState = null;
       return null;
     }
     const showSnap = action === "place" || action === "handle" || action === "measure";
@@ -449,16 +453,13 @@ export class DrawingSurface implements ChartExtension {
       const x = frame.axes.time.coordinateOf(snapped.logical);
       const y = frame.axes.price.toY(snapped.price);
       const tag = snapped.tag ?? "스냅";
-      this.snapIndicator = x !== null && y !== null
-        ? { at: { x, y }, cursor: at, searching: false, tag, priceText: target.format(snapped.price), strength: mode, inverted: invert }
+      this.snapState = x !== null && y !== null
+        ? { key: target.key, indicator: { at: { x, y }, cursor: at, searching: false, tag, priceText: target.format(snapped.price), strength: mode, inverted: invert } }
         : null;
-      this.snapKey = this.snapIndicator ? target.key : null;
     } else if (showSnap && mode === "weak") {
-      this.snapIndicator = { at, cursor: at, searching: true, tag: "", priceText: "", strength: "weak", inverted: invert };
-      this.snapKey = target.key;
+      this.snapState = { key: target.key, indicator: { at, cursor: at, searching: true, tag: "", priceText: "", strength: "weak", inverted: invert } };
     } else if (showSnap) {
-      this.snapIndicator = null;
-      this.snapKey = null;
+      this.snapState = null;
     }
     return { t, price: snapped.price };
   }
@@ -468,36 +469,32 @@ export class DrawingSurface implements ChartExtension {
     const liveToolSpec = live.tool === null ? null : toolOf(live.tool) ?? null;
     const wantsSnap = (liveToolSpec !== null && liveToolSpec.placement.kind !== "freehand") || live.mode === "measure";
     if (!wantsSnap) {
-      if (this.snapIndicator !== null || this.snapKey !== null) {
-        this.snapIndicator = null;
-        this.snapKey = null;
+      if (this.snapState !== null) {
+        this.snapState = null;
         this.refresh();
       }
       return;
     }
-    const before = this.snapIndicator;
-    const beforeKey = this.snapKey;
+    const before = this.snapState;
     const hitInfo = this.hitAt(at);
-    if (!hitInfo || (live.tool !== null && hitInfo.binding.target.paneIndex > 0 && toolReach(live.tool) === "price")) {
-      this.snapIndicator = null;
-      this.snapKey = null;
+    if (!hitInfo || (live.tool !== null && this.isBlockedOnTarget(live.tool, hitInfo.binding.target))) {
+      this.snapState = null;
     } else {
       const target = hitInfo.binding.target;
       this.point(target, this.projection(target), hitInfo.localAt, live.mode === "measure" ? "measure" : "place", mods);
-      this.snapKey = this.snapIndicator ? target.key : null;
     }
-    const after = this.snapIndicator;
+    const after = this.snapState;
     const changed =
-      beforeKey !== this.snapKey ||
+      before?.key !== after?.key ||
       (before === null) !== (after === null) ||
       (before !== null && after !== null && (
-        before.at.x !== after.at.x ||
-        before.at.y !== after.at.y ||
-        before.cursor?.x !== after.cursor?.x ||
-        before.cursor?.y !== after.cursor?.y ||
-        before.searching !== after.searching ||
-        before.tag !== after.tag ||
-        before.strength !== after.strength
+        before.indicator.at.x !== after.indicator.at.x ||
+        before.indicator.at.y !== after.indicator.at.y ||
+        before.indicator.cursor?.x !== after.indicator.cursor?.x ||
+        before.indicator.cursor?.y !== after.indicator.cursor?.y ||
+        before.indicator.searching !== after.indicator.searching ||
+        before.indicator.tag !== after.indicator.tag ||
+        before.indicator.strength !== after.indicator.strength
       ));
     if (changed) this.refresh();
   }
@@ -556,11 +553,11 @@ export class DrawingSurface implements ChartExtension {
     });
     const activeKey = this.pressKey ?? "price";
     const isActive = key === activeKey;
-    const hasSnap = this.snapIndicator !== null && (this.snapKey ?? activeKey) === key;
+    const snapIndicator = this.snapState?.key === key ? this.snapState.indicator : null;
     const hasTransient = this.transient !== null && this.transient.key === key;
     const pressPane = this.state.kind === "box" ? (this.bindings.get(activeKey)?.target.paneIndex ?? 0) : -1;
     const inBoxPane = this.state.kind === "box" && target.paneIndex === pressPane;
-    if (targetDrawings.length === 0 && (!isActive || this.state.kind === "idle") && !hasTransient && !hasSnap && !inBoxPane) {
+    if (targetDrawings.length === 0 && (!isActive || this.state.kind === "idle") && !hasTransient && snapIndicator === null && !inBoxPane) {
       if (key === "price") this.host.fineBars.demand([]);
       this.mirrorEntries.set(key, []);
       this.boxHitCounts.set(key, 0);
@@ -662,7 +659,7 @@ export class DrawingSurface implements ChartExtension {
       items,
       preview,
       transient,
-      snapIndicator: hasSnap ? this.snapIndicator : null,
+      snapIndicator,
       box: isActive && this.state.kind === "box" ? this.state : null,
       boxHits,
       selectionGroupBox,
@@ -724,13 +721,12 @@ export class DrawingSurface implements ChartExtension {
       if (
         live.tool !== null &&
         (
-          (hitInfo !== null && hitInfo.binding.target.paneIndex > 0 && toolReach(live.tool) === "price") ||
+          (hitInfo !== null && this.isBlockedOnTarget(live.tool, hitInfo.binding.target)) ||
           (hitInfo === null && this.hiddenPaneAt(at))
         )
       ) {
-        if (this.snapIndicator !== null || this.snapKey !== null) {
-          this.snapIndicator = null;
-          this.snapKey = null;
+        if (this.snapState !== null) {
+          this.snapState = null;
           this.refresh();
         }
         this.setCursor("not-allowed");
@@ -747,18 +743,20 @@ export class DrawingSurface implements ChartExtension {
         const binding = this.bindings.get(this.pressKey);
         if (!binding) {
           this.reset();
+          e.preventDefault();
+          e.stopImmediatePropagation();
           return;
         }
-        const bounds = this.bindingBounds(binding.target);
-        const localAt: ScreenPoint = {
-          x: at.x,
-          y: Math.max(0, Math.min(Math.max(0, bounds.height), at.y - bounds.top)),
-        };
+        const localAt = this.clampToBinding(binding, at);
         this.focus();
         useDrawingSession.getState().patchCell(this.cellId, { popup: null });
         const next = this.input({ kind: "down", at: localAt, mods: modsOf(e), hit: { kind: "empty" } }, this.context(binding.target));
         if (next.kind === "idle" && this.pointer === null) {
           this.pressKey = null;
+        }
+        if ((next.kind === "idle" || next.kind === "measured") && this.snapState !== null) {
+          this.snapState = null;
+          this.refresh();
         }
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -767,10 +765,11 @@ export class DrawingSurface implements ChartExtension {
       const hitInfo = this.hitAt(at);
       const live = this.liveTool();
       if (!hitInfo) {
+        if (this.state.kind === "measured") this.reset();
         if (live.tool !== null && this.hiddenPaneAt(at)) toast("숨긴 지표 위에는 그릴 수 없습니다");
         return;
       }
-      if (live.tool !== null && hitInfo.binding.target.paneIndex > 0 && toolReach(live.tool) === "price") {
+      if (live.tool !== null && this.isBlockedOnTarget(live.tool, hitInfo.binding.target)) {
         toast("이 도구는 가격 패널에만 그립니다");
         return;
       }
@@ -795,9 +794,8 @@ export class DrawingSurface implements ChartExtension {
     }
     if (this.pressKey === null) {
       if (kind === "up") {
-        if ((this.state.kind === "idle" || this.state.kind === "measured") && (this.snapIndicator !== null || this.snapKey !== null)) {
-          this.snapIndicator = null;
-          this.snapKey = null;
+        if ((this.state.kind === "idle" || this.state.kind === "measured") && this.snapState !== null) {
+          this.snapState = null;
           this.refresh();
         }
         this.release();
@@ -809,11 +807,7 @@ export class DrawingSurface implements ChartExtension {
       this.reset();
       return;
     }
-    const bounds = this.bindingBounds(binding.target);
-    const localAt: ScreenPoint = {
-      x: at.x,
-      y: Math.max(0, Math.min(Math.max(0, bounds.height), at.y - bounds.top)),
-    };
+    const localAt = this.clampToBinding(binding, at);
     const wasCaptured = captures(this.state);
     const capturedHere = this.pointer !== null;
     this.input({ kind, at: localAt, mods: modsOf(e) }, this.context(binding.target));
@@ -825,9 +819,8 @@ export class DrawingSurface implements ChartExtension {
       if (this.state.kind === "idle") {
         this.pressKey = null;
       }
-      if ((this.state.kind === "idle" || this.state.kind === "measured") && (this.snapIndicator !== null || this.snapKey !== null)) {
-        this.snapIndicator = null;
-        this.snapKey = null;
+      if ((this.state.kind === "idle" || this.state.kind === "measured") && this.snapState !== null) {
+        this.snapState = null;
         this.refresh();
       }
       this.release();
@@ -1066,7 +1059,7 @@ export class DrawingSurface implements ChartExtension {
   }
 
   private pointOnBinding(binding: TargetBinding, hostX: number, hostY: number): { price: number; t: DrawingPoint["t"] | null } | null {
-    const localY = hostY - binding.target.bounds.top;
+    const localY = hostY - this.bindingBounds(binding.target).top;
     const frame = this.projection(binding.target);
     const onBar = fromScreen(frame, { x: hostX, y: localY });
     if (onBar) return onBar;
@@ -1113,8 +1106,7 @@ export class DrawingSurface implements ChartExtension {
     this.input({ kind: "cancel" });
     this.release();
     this.pressKey = null;
-    this.snapIndicator = null;
-    this.snapKey = null;
+    this.snapState = null;
     session.setTool(this.cellId, null);
     if (useUiStore.getState().prefs.drawing.keepDrawing) useUiStore.getState().setDrawingPrefs({ keepDrawing: false });
     this.focus();
@@ -1129,8 +1121,7 @@ export class DrawingSurface implements ChartExtension {
       this.input({ kind: "cancel" });
       this.release();
       this.pressKey = null;
-      this.snapIndicator = null;
-      this.snapKey = null;
+      this.snapState = null;
       if (!this.keepsDrawing()) useDrawingSession.getState().setTool(this.cellId, null);
       this.refresh();
       this.focus();

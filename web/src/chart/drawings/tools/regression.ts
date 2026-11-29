@@ -159,7 +159,6 @@ export const regression = defineTool<RegressionStyle>({
   group: "line",
   label: "회귀 채널",
   icon: "M3 17 L21 9 M3 21 L21 13 M3 13 L21 5",
-  reach: "price",
   placement: { kind: "points", count: 2 },
   pointRoles: [
     { label: "시작", uses: "time" },

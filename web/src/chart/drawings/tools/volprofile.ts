@@ -185,7 +185,6 @@ export const volprofile = defineTool<VolProfileStyle>({
   group: "measure",
   label: "구간 거래량 프로파일",
   icon: "M4 4 V20 M4 6 H9 M4 9 H14 M4 12 H19 M4 15 H12 M4 18 H7",
-  reach: "price",
   placement: { kind: "points", count: 2 },
   pointRoles: [
     { label: "시작", uses: "time" },

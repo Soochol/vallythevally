@@ -91,7 +91,6 @@ function positionTool(side: PositionSide): Tool {
     group: "measure",
     label: side === "long" ? "매수 포지션" : "매도 포지션",
     icon: side === "long" ? "M4 5 H20 V19 H4 Z M4 12 H20 M9 9 L12 6 L15 9" : "M4 5 H20 V19 H4 Z M4 12 H20 M9 15 L12 18 L15 15",
-    reach: "price",
     placement: { kind: "points", count: 3, oneClick: (entry, ctx) => placePosition(side, entry, ctx) },
     pointRoles: [
       { label: "진입", uses: "both" },

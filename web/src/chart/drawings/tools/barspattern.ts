@@ -80,7 +80,6 @@ export const barspattern = defineTool<BarsPatternStyle>({
   group: "pattern",
   label: "봉 패턴",
   icon: "M5 17 V9 M5 12 H7 V15 H5 M10 15 V6 M10 8 H12 V13 H10 M15 18 V10 M15 12 H17 V16 H15 M19 14 V5 M19 7 H21 V11 H19",
-  reach: "price",
   placement: { kind: "points", count: 3 },
   pointRoles: [
     { label: "원본 시작", uses: "both" },
