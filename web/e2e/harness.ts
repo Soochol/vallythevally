@@ -222,6 +222,32 @@ export const test = base.extend<{ scenario: Scenario; clockStart: string | null 
         return { body: { state: "disabled", rows: [] } };
       },
     );
+    scenario.on(
+      (url) => url.pathname === "/api/accumulate",
+      () => {
+        if (scenario.publicMode.kind === "public") {
+          return { status: 404, body: { error: { code: "not_found", message: "공개 리스너에 없는 경로입니다", reason: null, retryAt: null, manualActionRequired: false } } };
+        }
+        return {
+          body: {
+            settings: { paused: false, dailyLimitWon: 1_000_000, updatedAt: 1700000000 },
+            rules: [],
+            accounts: [],
+            todaySpentWon: 0,
+            monthFilledWon: 0,
+          },
+        };
+      },
+    );
+    scenario.on(
+      (url) => url.pathname === "/api/accumulate/runs",
+      () => {
+        if (scenario.publicMode.kind === "public") {
+          return { status: 404, body: { error: { code: "not_found", message: "공개 리스너에 없는 경로입니다", reason: null, retryAt: null, manualActionRequired: false } } };
+        }
+        return { body: { runs: [], nextBeforeId: null } };
+      },
+    );
     const throttle = cpuThrottleRate();
     if (throttle !== null) {
       const apply = async (page: Page) => { await (await context.newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: throttle }); };

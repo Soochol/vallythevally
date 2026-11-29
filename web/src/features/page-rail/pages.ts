@@ -1,4 +1,4 @@
-export type PageId = "workspace" | "home" | "market" | "heatmap" | "etf" | "journal";
+export type PageId = "workspace" | "home" | "market" | "heatmap" | "etf" | "journal" | "accumulate";
 
 export interface PageEntry {
   id: PageId;
@@ -12,6 +12,7 @@ export const RAIL_PAGES = [
   { id: "heatmap", path: "/heatmap", label: "히트맵" },
   { id: "etf", path: "/etf", label: "ETF" },
   { id: "journal", path: "/journal", label: "매매 복기" },
+  { id: "accumulate", path: "/accumulate", label: "모으기" },
 ] as const satisfies readonly PageEntry[];
 
 export const HOME_PAGE = { id: "home", path: "/home", label: "랜딩" } as const satisfies PageEntry;
@@ -19,6 +20,12 @@ export const HOME_PAGE = { id: "home", path: "/home", label: "랜딩" } as const
 export const ALL_PAGES: readonly PageEntry[] = [...RAIL_PAGES, HOME_PAGE];
 
 export const SHORTCUT_PAGES = RAIL_PAGES.filter((page) => page.id !== "workspace");
+
+export const visibleRailPages = (publicMode: boolean) =>
+  publicMode ? RAIL_PAGES.filter((page) => page.id !== "accumulate") : RAIL_PAGES;
+
+export const visibleShortcutPages = (publicMode: boolean) =>
+  publicMode ? SHORTCUT_PAGES.filter((page) => page.id !== "accumulate") : SHORTCUT_PAGES;
 
 export const JOURNAL_ANALYTICS_PATH = "/journal/analytics";
 
@@ -30,6 +37,7 @@ export function pageOfPath(pathname: string): PageId | null {
 
 export const pathOfPage = (id: PageId): string => ALL_PAGES.find((page) => page.id === id)!.path;
 
-export type ContentPageId = "market" | "heatmap" | "etf" | "journal";
+export type ContentPageId = "market" | "heatmap" | "etf" | "journal" | "accumulate";
 
-export const isContentPage = (id: PageId): id is ContentPageId => id === "market" || id === "heatmap" || id === "etf" || id === "journal";
+export const isContentPage = (id: PageId): id is ContentPageId =>
+  id === "market" || id === "heatmap" || id === "etf" || id === "journal" || id === "accumulate";

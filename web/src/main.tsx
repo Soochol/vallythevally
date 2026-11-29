@@ -39,10 +39,12 @@ installBrowserContextMenuGuard();
 void start();
 if (serverMode === "local") marketSocket.start();
 
+const registeredPages = serverMode === "public" ? ALL_PAGES.filter((page) => page.id !== "accumulate") : ALL_PAGES;
+
 const router = createBrowserRouter([
   {
     element: <ShellErrorBoundary><ChartRoute /></ShellErrorBoundary>,
-    children: [...ALL_PAGES.map(({ path }) => ({ path })), { path: JOURNAL_ANALYTICS_PATH }],
+    children: [...registeredPages.map(({ path }) => ({ path })), { path: JOURNAL_ANALYTICS_PATH }],
   },
   { path: "/collector", element: <CollectorPage /> },
   { path: "*", element: <Navigate to="/" replace /> },
