@@ -40,6 +40,9 @@ export async function openCompare(page: Page): Promise<Locator> {
 }
 
 export const indicatorBubble = (page: Page, name: string | RegExp): Locator => page.getByRole("dialog", { name });
+export const rightPanel = (page: Page): Locator => page.getByRole("complementary", { name: "차트 설정 패널" });
+export const configButton = (page: Page, label: string): Locator => rightPanel(page).getByRole("button", { name: `${label} 설정`, exact: true });
+export const detailRegion = (page: Page, name: string | RegExp): Locator => rightPanel(page).getByRole("region", { name });
 
 export async function openPanelPlace(page: Page, rowId: string): Promise<Locator> {
   await page.locator(`[data-indicator-row="${rowId}"] [data-indicator-edit]`).click();

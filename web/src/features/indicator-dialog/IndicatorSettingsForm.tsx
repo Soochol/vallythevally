@@ -81,13 +81,14 @@ export function useValidator(): Validate | "loading" | "failed" {
   return validate;
 }
 
-export function IndicatorSettingsForm({ draft, color, errors, onChange, lineSample = true, foldColors = false }: {
+export function IndicatorSettingsForm({ draft, color, errors, onChange, lineSample = true, foldColors = false, only }: {
   draft: Draft;
   color: IndicatorColor;
   errors: readonly FieldError[];
   onChange(draft: Draft): void;
   lineSample?: boolean;
   foldColors?: boolean;
+  only?: "values" | "line";
 }) {
   const ids = useId();
   const more = useColorMore();
@@ -97,16 +98,18 @@ export function IndicatorSettingsForm({ draft, color, errors, onChange, lineSamp
   const setText = (key: string, value: string) => onChange({ ...draft, form: { ...draft.form, text: { ...draft.form.text, [key]: value } } });
   const setEnabled = (key: string, on: boolean) => onChange({ ...draft, form: { ...draft.form, enabled: { ...draft.form.enabled, [key]: on } } });
   const lined = hasColor(draft.form);
-  const notice = indicatorPeriodNotice(kind);
+  const showValues = only !== "line";
+  const showLine = only !== "values" && lined;
+  const notice = showValues ? indicatorPeriodNotice(kind) : null;
   const chartBg = themeKey ? readChartBackgroundHex() : "";
   const css = indicatorCssColor(color, chartBg);
   return <div className="@container flex flex-col gap-4">
     {notice && <p className="text-xs text-text-3">{notice}</p>}
-    {lined && lineSample && <svg role="img" aria-label="선 미리보기" className="h-[60px] w-full flex-none rounded-m bg-chart-bg shadow-[inset_0_0_0_1px_var(--line)]" viewBox="0 0 636 60" preserveAspectRatio="none" fill="none">
+    {showLine && lineSample && <svg role="img" aria-label="선 미리보기" className="h-[60px] w-full flex-none rounded-m bg-chart-bg shadow-[inset_0_0_0_1px_var(--line)]" viewBox="0 0 636 60" preserveAspectRatio="none" fill="none">
       <path d="M0 44 C 50 42, 80 18, 140 24 S 230 48, 290 38 S 390 8, 450 16 S 560 34, 636 12" stroke={css} strokeWidth={draft.width} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
     </svg>}
-    <div className={lined ? "grid gap-5 @min-[600px]:grid-cols-[minmax(0,1fr)_320px]" : "flex flex-col gap-3"}>
-      <section aria-labelledby={`${ids}-values`} className="flex min-w-0 flex-col gap-3">
+    <div className={showValues && showLine ? "grid gap-5 @min-[600px]:grid-cols-[minmax(0,1fr)_320px]" : "flex flex-col gap-3"}>
+      {showValues && <section aria-labelledby={`${ids}-values`} className="flex min-w-0 flex-col gap-3">
         <h4 id={`${ids}-values`} className="text-xs text-text-3">설정값</h4>
         {KINDS[kind].fields.length === 0 && <p className="text-s text-text-3">정할 값이 없는 지표입니다.</p>}
         {kind === "ichimoku" && (
@@ -315,7 +318,7 @@ export function IndicatorSettingsForm({ draft, color, errors, onChange, lineSamp
                     ariaLabel={label}
                     label={label}
                     checked={checked}
-                    className="min-h-[var(--size-30)] text-s"
+                    className="min-h-[var(--size-30)] min-w-0 text-s"
                     onChange={(next) => onChange({ ...draft, ichimoku: { ...ichi, [key]: next } })}
                   />
                 );
@@ -324,8 +327,8 @@ export function IndicatorSettingsForm({ draft, color, errors, onChange, lineSamp
           </Row>
         </>;
         })()}
-      </section>
-      {lined && (
+      </section>}
+      {showLine && (
         <section aria-labelledby={`${ids}-line`} className="flex min-w-0 flex-col gap-3">
           <h4 id={`${ids}-line`} className="text-xs text-text-3">선</h4>
           <Row label="선 굵기">

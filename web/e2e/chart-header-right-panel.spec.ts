@@ -136,7 +136,7 @@ test("차트 설정 톱니 버튼은 300px 고정 도킹 패널을 지표 탭으
   await pollSaved(() => settings(scenario).visibleBars).toBe(120);
 });
 
-test("범례 1줄 조작 말풍선과 우측 패널이 공존하고 Esc는 말풍선 다음 우측 패널 순으로 닫으며 바꾼 값을 유지한다", async ({ page, scenario }) => {
+test("우측 패널이 열려 있을 때 범례 숫자 토큰은 패널 설정 화면을 열고 Esc는 목록 복귀 다음 패널 닫기 순으로 동작하며 바꾼 값을 유지한다", async ({ page, scenario }) => {
   seed(scenario, [{ id: "m20", spec: { kind: "ma", method: "sma", period: 20 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } }]);
   await open(page);
 
@@ -145,15 +145,18 @@ test("범례 1줄 조작 말풍선과 우측 패널이 공존하고 Esc는 말�
   await expect(rightPanel(page)).toBeVisible();
 
   await cell(page).locator('[data-indicator-row="m20"] [data-indicator-token]').click();
-  const bubble = page.getByRole("dialog", { name: "이동평균 단순 20 설정", exact: true });
-  await expect(bubble).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "이동평균 단순 20 설정", exact: true })).toHaveCount(0);
+  const detail = rightPanel(page).getByRole("region", { name: "이동평균 설정", exact: true });
+  await expect(detail).toBeVisible();
   await expect(rightPanel(page)).toBeVisible();
 
-  await bubble.getByRole("group", { name: "자주 쓰는 기간" }).getByRole("button", { name: "60", exact: true }).click();
+  const period = detail.locator('[data-ma-line="m20"] input[data-field="period"]');
+  await expect(period).toBeFocused();
+  await period.fill("60");
   await pollSaved(() => settings(scenario).indicators[0]?.spec).toEqual({ kind: "ma", method: "sma", period: 60 });
 
   await page.keyboard.press("Escape");
-  await expect(bubble).toBeHidden();
+  await expect(detail).toHaveCount(0);
   await expect(rightPanel(page)).toBeVisible();
 
   await page.keyboard.press("Escape");

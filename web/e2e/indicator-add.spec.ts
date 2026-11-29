@@ -1,7 +1,9 @@
 import type { Page } from "@playwright/test";
 import type { Layout } from "../src/api/generated/Layout";
 import { parseChartSettings } from "../src/chart/settings";
+import { installFrameProbe } from "./frame-probe";
 import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, test, withFirstChart, type Scenario } from "./harness";
+import { configButton, detailRegion, rightPanel } from "./indicator-ui";
 
 test.use({ clockStart: "20261109100030" });
 
@@ -272,4 +274,395 @@ test("도킹된 지표 창에는 Esc 닫기 안내가 없고 Esc로 검색 입�
   await search.press("Escape");
   await expect(search).toHaveValue("");
   await expect(region).toBeVisible();
+});
+
+const openRightPanel = async (page: Page) => {
+  await page.locator("[data-dock-group]").first().getByRole("button", { name: "차트 설정 패널", exact: true }).click();
+  await expect(rightPanel(page)).toBeVisible();
+};
+
+const panelSearch = (page: Page) => rightPanel(page).getByRole("combobox", { name: "지표·비교 찾기" });
+const panelOption = (page: Page, name: string) => rightPanel(page).getByRole("option", { name, exact: true });
+const probeSeries = (page: Page) => page.evaluate(() => window.frameProbe.snapshot());
+
+test("패널에서 RSI를 켜고 설정으로 들어가 기간을 9로 바꾸면 범례 이름과 지표 계산 결과가 바로 바뀌고 말풍선은 뜨지 않는다", async ({ page, scenario }) => {
+  seed(scenario, [MA20]);
+  await page.addInitScript(installFrameProbe);
+  await open(page);
+  await openRightPanel(page);
+
+  await panelOption(page, "RSI").click();
+  await expect(panelOption(page, "RSI")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("[data-indicator-row]", { hasText: "RSI 14" })).toBeVisible();
+
+  const lastRsiValue = async () => {
+    const custom = (await probeSeries(page)).filter((s) => s.type === "Custom" && s.data.length > 0);
+    if (custom.length < 2) return null;
+    const rsi = custom.at(-1);
+    const point = rsi?.data.at(-1);
+    return point && "value" in point ? point.value : null;
+  };
+  await expect.poll(lastRsiValue).not.toBeNull();
+  const valueAt14 = await lastRsiValue();
+
+  await configButton(page, "RSI").click();
+  const detail = detailRegion(page, "RSI 14 설정");
+  await expect(detail).toBeVisible();
+
+  await detail.locator('input[data-field="period"]').fill("9");
+  await expect(page.locator("[data-indicator-row]", { hasText: "RSI 9" })).toBeVisible();
+  await pollSaved(() => specs(scenario)).toEqual([
+    { kind: "ma", method: "sma", period: 20 },
+    { kind: "rsi", period: 9, signal: null },
+  ]);
+  await expect.poll(lastRsiValue).not.toBe(valueAt14);
+  await expect(page.getByRole("dialog", { name: /RSI.*설정$/ })).toHaveCount(0);
+});
+
+test("설정 화면에서 목록 단추와 Esc 한 번은 목록으로 돌아오고 검색어가 남으며, 목록에서 Esc는 패널을 닫는다", async ({ page, scenario }) => {
+  seed(scenario, [MA20, RSI], [{ id: "p2", stretch: 1 }]);
+  await open(page);
+  await openRightPanel(page);
+
+  await panelSearch(page).fill("rsi");
+  await configButton(page, "RSI").click();
+  const detail = detailRegion(page, "RSI 14 설정");
+  await expect(detail).toBeVisible();
+
+  await detail.getByRole("button", { name: "지표 목록으로", exact: true }).click();
+  await expect(detail).toHaveCount(0);
+  await expect(panelSearch(page)).toHaveValue("rsi");
+  await expect(panelSearch(page)).toBeFocused();
+
+  await panelSearch(page).press("ArrowRight");
+  await expect(detail).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await expect(detail).toHaveCount(0);
+  await expect(rightPanel(page)).toBeVisible();
+  await expect(panelSearch(page)).toHaveValue("rsi");
+  await expect(panelSearch(page)).toBeFocused();
+
+  await page.keyboard.press("Escape");
+  await expect(rightPanel(page)).toBeHidden();
+});
+
+test("패널이 열려 있을 때 범례의 숫자 토큰을 누르면 패널의 그 입력칸에 초점이 가고 값이 선택되며, 패널을 닫으면 말풍선을 연다", async ({ page, scenario }) => {
+  seed(scenario, [MA20, RSI], [{ id: "p2", stretch: 1 }]);
+  await open(page);
+  await openRightPanel(page);
+
+  await row(page, "rsi").locator('[data-indicator-token="period"]').click();
+  await expect(page.getByRole("dialog", { name: "RSI 14 설정", exact: true })).toHaveCount(0);
+  const detail = detailRegion(page, "RSI 14 설정");
+  await expect(detail).toBeVisible();
+
+  const period = detail.locator('input[data-field="period"]');
+  await expect(period).toBeFocused();
+  const selection = await period.evaluate((el) => {
+    const input = el as HTMLInputElement;
+    return { start: input.selectionStart, end: input.selectionEnd, value: input.value };
+  });
+  expect(selection).toEqual({ start: 0, end: 2, value: "14" });
+
+  await rightPanel(page).getByRole("button", { name: "패널 닫기", exact: true }).click();
+  await expect(rightPanel(page)).toBeHidden();
+
+  await row(page, "rsi").locator('[data-indicator-token="period"]').click();
+  const bubble = page.getByRole("dialog", { name: "RSI 14 설정", exact: true });
+  await expect(bubble).toBeVisible();
+  await expect(bubble.locator('input[data-field="period"]')).toBeFocused();
+});
+
+test("이동평균 설정 화면에서 선 하나의 기간·색·굵기를 바꾸고 숨기고 지우며, 알림의 되돌리기로 살려도 범례는 선마다 한 줄이다", async ({ page, scenario }) => {
+  const ma60 = line("m60", { kind: "ma", method: "sma", period: 60 }, "ind-3");
+  seed(scenario, [MA20, ma60]);
+  await open(page);
+  await openRightPanel(page);
+
+  await configButton(page, "이동평균").click();
+  const detail = detailRegion(page, "이동평균 설정");
+  await expect(detail).toBeVisible();
+
+  const lineRow = detail.locator('[data-ma-line="m20"]');
+  await lineRow.locator('input[data-field="period"]').fill("25");
+  await expect(row(page, "m20")).toContainText("이동평균 단순 25");
+
+  await lineRow.getByRole("button", { name: "이동평균 25 색·굵기", exact: true }).click();
+  await lineRow.getByRole("group", { name: "굵기" }).getByRole("button", { name: "3", exact: true }).click();
+  await lineRow.getByRole("group", { name: "테마 색" }).getByRole("button", { name: /^테마 4 / }).click();
+  await pollSaved(() => settings(scenario).indicators.find((item) => item.id === "m20")).toMatchObject({
+    spec: { kind: "ma", method: "sma", period: 25 },
+    style: { colors: ["ind-4"], width: 3 },
+  });
+
+  await lineRow.getByRole("button", { name: "지표 숨기기", exact: true }).click();
+  await pollSaved(() => settings(scenario).indicators.find((item) => item.id === "m20")?.visible).toBe(false);
+
+  await lineRow.getByRole("button", { name: "지표 지우기", exact: true }).click();
+  await pollSaved(() => settings(scenario).indicators.map((item) => item.id)).toEqual(["m60"]);
+
+  await page.getByRole("button", { name: "되돌리기", exact: true }).click();
+  await pollSaved(() => specs(scenario)).toEqual([
+    { kind: "ma", method: "sma", period: 60 },
+    { kind: "ma", method: "sma", period: 25 },
+  ]);
+  await expect(page.locator("[data-indicator-row]")).toHaveCount(2);
+  await expect(page.locator("[data-indicator-row]", { hasText: "이동평균 단순 60" })).toBeVisible();
+  await expect(page.locator("[data-indicator-row]", { hasText: "이동평균 단순 25" })).toBeVisible();
+});
+
+test("일목균형표의 구름대만 보기·표시 요소 토글·스팬 색·구름대 불투명도·기간 프리셋이 패널에서 바로 반영되고 새로고침 뒤에도 남는다", async ({ page, scenario }) => {
+  const ichimoku = line("i1", { kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 }, "ind-1");
+  seed(scenario, [ichimoku]);
+  await page.addInitScript(installFrameProbe);
+  await open(page);
+  await openRightPanel(page);
+
+  const ichimokuState = async () => {
+    const custom = (await probeSeries(page)).filter((s) => s.type === "Custom" && s.data.length > 0);
+    const cloud = custom.find((s) => "spanA" in (s.data.at(-1) ?? {}));
+    const lines = custom.filter((s) => !("spanA" in (s.data.at(-1) ?? {})));
+    return {
+      cloudVisible: cloud?.visible ?? null,
+      cloudOpacity: cloud?.style.opacity ?? null,
+      lineVisibility: lines.map((s) => s.visible),
+    };
+  };
+  const savedIchimoku = () => settings(scenario).indicators.find((i) => i.id === "i1");
+
+  await expect.poll(ichimokuState).toEqual({
+    cloudVisible: true,
+    cloudOpacity: 0.18,
+    lineVisibility: [true, true, true, true, true],
+  });
+
+  await configButton(page, "일목균형표").click();
+  const detail = detailRegion(page, "일목균형표 9 26 52 26 설정");
+  await expect(detail).toBeVisible();
+
+  await detail.getByRole("switch", { name: "구름대", exact: true }).click();
+  await expect.poll(ichimokuState).toEqual({
+    cloudVisible: false,
+    cloudOpacity: 0.18,
+    lineVisibility: [true, true, true, true, true],
+  });
+
+  await detail.getByRole("switch", { name: "전환선", exact: true }).click();
+  await detail.getByRole("switch", { name: "후행스팬", exact: true }).click();
+  await expect.poll(ichimokuState).toEqual({
+    cloudVisible: false,
+    cloudOpacity: 0.18,
+    lineVisibility: [false, true, true, true, false],
+  });
+
+  await detail.getByRole("button", { name: "구름대만 보기", exact: true }).click();
+  await detail.getByLabel("구름대 불투명도", { exact: true }).fill("30");
+  await expect.poll(ichimokuState).toEqual({
+    cloudVisible: true,
+    cloudOpacity: 0.3,
+    lineVisibility: [false, false, true, true, false],
+  });
+
+  const moreBtn = detail.getByRole("button", { name: "색 더 보기", exact: true }).first();
+  if (await moreBtn.isVisible()) await moreBtn.click();
+
+  const spanAGroup = detail.getByRole("group", { name: "선행스팬 A (양운)" });
+  const spanBGroup = detail.getByRole("group", { name: "선행스팬 B (음운)" });
+  await spanAGroup.getByRole("button", { name: "청록 #5FCDB8", exact: true }).click();
+  await spanBGroup.getByRole("button", { name: "진한 파랑 #4A7FE0", exact: true }).click();
+  await detail.getByRole("button", { name: "단기 (7·22·44)", exact: true }).click();
+
+  await pollSaved(() => savedIchimoku()?.spec).toEqual({
+    kind: "ichimoku",
+    conversion: 7,
+    base: 22,
+    spanB: 44,
+    displacement: 22,
+  });
+  await pollSaved(() => savedIchimoku()?.style.ichimoku).toEqual({
+    showCloud: true,
+    showConversion: false,
+    showBase: false,
+    showSpanA: true,
+    showSpanB: true,
+    showLagging: false,
+    cloudOpacity: 0.3,
+    spanAColor: "#5FCDB8",
+    spanBColor: "#4A7FE0",
+  });
+
+  await page.reload();
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect.poll(ichimokuState).toEqual({
+    cloudVisible: true,
+    cloudOpacity: 0.3,
+    lineVisibility: [false, false, true, true, false],
+  });
+  await expect(row(page, "i1")).toContainText("일목균형표 7 22 44 22");
+});
+
+test("설정 화면에서 지우면 같은 종류가 더 있으면 그 지표로 옮기고 없으면 목록으로 돌아오며, 스위치를 끄고 다시 켜면 마지막 설정으로 돌아온다", async ({ page, scenario }) => {
+  const rsi2 = line("rsi2", { kind: "rsi", period: 9, signal: null }, "ind-5", "p3");
+  seed(scenario, [RSI, rsi2], [{ id: "p2", stretch: 1 }, { id: "p3", stretch: 1 }]);
+  await open(page);
+  await openRightPanel(page);
+
+  await configButton(page, "RSI").click();
+  const firstDetail = detailRegion(page, "RSI 14 설정");
+  await expect(firstDetail).toBeVisible();
+
+  await firstDetail.getByRole("button", { name: "지표 지우기", exact: true }).click();
+  const secondDetail = detailRegion(page, "RSI 9 설정");
+  await expect(secondDetail).toBeVisible();
+
+  await secondDetail.locator('input[data-field="period"]').fill("7");
+  await pollSaved(() => specs(scenario)).toEqual([{ kind: "rsi", period: 7, signal: null }]);
+
+  await secondDetail.getByRole("button", { name: "지표 목록으로", exact: true }).click();
+  await panelOption(page, "RSI").click();
+  await pollSaved(() => specs(scenario)).toEqual([]);
+
+  await panelOption(page, "RSI").click();
+  await pollSaved(() => specs(scenario)).toEqual([{ kind: "rsi", period: 7, signal: null }]);
+
+  await configButton(page, "RSI").click();
+  const restoredDetail = detailRegion(page, "RSI 7 설정");
+  await expect(restoredDetail).toBeVisible();
+  await restoredDetail.getByRole("button", { name: "지표 지우기", exact: true }).click();
+  await expect(restoredDetail).toHaveCount(0);
+  await expect(panelSearch(page)).toBeVisible();
+});
+
+test("설정 화면에서 Ctrl+Z가 방금 바꾼 값을 되돌리고 입력칸에도 되돌린 값이 보인다", async ({ page, scenario }) => {
+  seed(scenario, [RSI], [{ id: "p2", stretch: 1 }]);
+  await open(page);
+  await openRightPanel(page);
+
+  await configButton(page, "RSI").click();
+  const detail = detailRegion(page, "RSI 14 설정");
+  await expect(detail).toBeVisible();
+
+  const period = detail.locator('input[data-field="period"]');
+  await period.fill("9");
+  await pollSaved(() => specs(scenario)).toEqual([{ kind: "rsi", period: 9, signal: null }]);
+
+  await detail.getByRole("button", { name: "처음 값으로", exact: true }).focus();
+  await page.keyboard.press("Control+z");
+
+  await expect(row(page, "rsi")).toContainText("RSI 14");
+  await expect(period).toHaveValue("14");
+  await pollSaved(() => specs(scenario)).toEqual([{ kind: "rsi", period: 14, signal: null }]);
+});
+
+test("봉 주기를 바꿔 그 지표가 없는 주기 프로필로 가면 설정 화면이 목록으로 돌아간다", async ({ page, scenario }) => {
+  seed(scenario, [RSI], [{ id: "p2", stretch: 1 }]);
+  await open(page);
+  await openRightPanel(page);
+
+  await configButton(page, "RSI").click();
+  const detail = detailRegion(page, "RSI 14 설정");
+  await expect(detail).toBeVisible();
+
+  await toolbar(page).getByRole("group", { name: "봉 주기" }).getByRole("button", { name: "주", exact: true }).click();
+  await expect(cell(page)).toHaveAttribute("aria-label", / 주$/);
+  await expect(detail).toHaveCount(0);
+  await expect(panelSearch(page)).toBeVisible();
+});
+
+test("설정 화면의 색 직접 고르기 창에서 Esc는 그 창만 닫는다", async ({ page, scenario }) => {
+  seed(scenario, [RSI], [{ id: "p2", stretch: 1 }]);
+  await open(page);
+  await openRightPanel(page);
+
+  await configButton(page, "RSI").click();
+  const detail = detailRegion(page, "RSI 14 설정");
+  await expect(detail).toBeVisible();
+
+  const moreBtn = detail.getByRole("button", { name: "색 더 보기", exact: true });
+  if (await moreBtn.isVisible()) await moreBtn.click();
+
+  await detail.getByRole("button", { name: "직접 고르기", exact: true }).click();
+  const colorDialog = page.getByRole("dialog", { name: "선 색", exact: true });
+  await expect(colorDialog).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await expect(colorDialog).toBeHidden();
+  await expect(detail).toBeVisible();
+  await expect(rightPanel(page)).toBeVisible();
+});
+
+test("목록 화면 바닥의 일봉에 모두 적용이 다른 일봉 차트 칸에 지표를 적용한다", async ({ page, scenario }) => {
+  seed(scenario, [MA20]);
+  await open(page);
+
+  await toolbar(page).getByRole("button", { name: "창 더하기", exact: true }).click();
+  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^차트/ }).click();
+  await expect(page.locator("[data-cell]")).toHaveCount(2);
+
+  await openRightPanel(page);
+  await panelOption(page, "RSI").click();
+  await expect(panelOption(page, "RSI")).toHaveAttribute("aria-selected", "true");
+  await rightPanel(page).getByRole("button", { name: "일봉에 모두 적용", exact: true }).click();
+
+  await pollSaved(() => {
+    const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+    const charts = layout.windows.filter((w) => w.kind === "chart");
+    return charts.map((w) =>
+      w.kind === "chart"
+        ? parseChartSettings(w.chartSettings).indicators.map((item) => item.spec.kind)
+        : [],
+    );
+  }).toEqual([["ma", "rsi"], ["ma", "rsi"]]);
+});
+
+test("일목균형표 설정 화면에서 색상표를 펼쳐도 고정·덮기 패널과 Editorial·Bento에서 패널 밖으로 넘치지 않는다", async ({ page, scenario }) => {
+  const ichimoku = line("i1", { kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 }, "ind-1");
+  seed(scenario, [ichimoku]);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await open(page);
+  await openRightPanel(page);
+
+  await configButton(page, "일목균형표").click();
+  const detail = detailRegion(page, "일목균형표 9 26 52 26 설정");
+  await expect(detail).toBeVisible();
+
+  const moreBtn = detail.getByRole("button", { name: "색 더 보기", exact: true }).first();
+  if (await moreBtn.isVisible()) await moreBtn.click();
+
+  const assertNoOverflow = async () => {
+    const overflow = await rightPanel(page).evaluate((panel) => {
+      const box = panel.getBoundingClientRect();
+      const offenders: string[] = [];
+      for (const el of panel.querySelectorAll<HTMLElement>("*")) {
+        if (el.closest("[popover]")) continue;
+        const style = getComputedStyle(el);
+        if (style.display === "none" || style.visibility === "hidden") continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) continue;
+        if (rect.right > box.right + 1 || rect.left < box.left - 1) {
+          offenders.push(`${el.tagName}.${el.className}: [${Math.round(rect.left)},${Math.round(rect.right)}] vs [${Math.round(box.left)},${Math.round(box.right)}]`);
+        }
+      }
+      return offenders;
+    });
+    expect(overflow).toEqual([]);
+  };
+
+  for (const styleName of ["editorial", "bento"] as const) {
+    await page.evaluate((s) => { document.documentElement.dataset.style = s; }, styleName);
+    await expect(rightPanel(page)).not.toHaveAttribute("data-overlay", "true");
+    await assertNoOverflow();
+  }
+
+  await toolbar(page).getByRole("button", { name: "창 더하기", exact: true }).click();
+  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^차트/ }).click();
+  await expect(page.locator("[data-cell]")).toHaveCount(2);
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await expect(rightPanel(page)).toHaveAttribute("data-overlay", "true");
+
+  for (const styleName of ["editorial", "bento"] as const) {
+    await page.evaluate((s) => { document.documentElement.dataset.style = s; }, styleName);
+    await assertNoOverflow();
+  }
 });

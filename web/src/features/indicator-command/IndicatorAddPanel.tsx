@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { useSymbolInfo, useSymbolInfos, useSymbolSearch } from "../../api/queries";
-import { colorsFrom, indicatorCssColor, KINDS, shownColor, type IndicatorSpec, type SpecOf } from "../../chart/indicators/kinds";
+import { colorsFrom, indicatorCssColor, KINDS, shownColor, type IndicatorKind, type IndicatorSpec } from "../../chart/indicators/kinds";
 import { MAX_COMPARE, PERIOD_PROFILE_LABEL, periodProfileOf } from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
 import { readChartBackgroundHex } from "../../chart/theme";
@@ -12,7 +12,7 @@ import { useCell, useLayoutStore } from "../../stores/layout";
 import type { AddSection } from "../../stores/selection";
 import { useActiveWatchlist } from "../../stores/watchlist";
 import { applyPeriodSettingsToAllWithUndo } from "../chart-settings/applyAll";
-import { CloseIcon, SearchIcon } from "../icons";
+import { ChevronRightIcon, CloseIcon, SearchIcon } from "../icons";
 import { addButton } from "../indicator-dialog/compareForm";
 import { checkForm, draftStyle, nextColor, startDraft } from "../indicator-dialog/indicatorForm";
 import { useValidator } from "../indicator-dialog/IndicatorSettingsForm";
@@ -23,6 +23,7 @@ import { searchList } from "../search/searchList";
 import { Kbd } from "../ui/Kbd";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { addIndicatorCommand, executeCommand } from "./execute";
+import { toggleMaPeriod } from "./maActions";
 import { forgetRemembered, rememberedOf } from "./memory";
 import { addRows, indicatorPeriodBadge, QUICK_MA_PERIODS, stepRow, type AddRow } from "./model";
 import type { IndicatorCandidate } from "./parseInput";
@@ -36,7 +37,7 @@ const SECTIONS = [
 type SymbolRow = { kind: "symbol"; key: string; info: SymbolInfo; on: boolean; reason: string | null };
 type Row = AddRow | SymbolRow;
 
-export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = false, focusNonce = 0, embedded = false, dismissable = true, regionLabel }: {
+export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = false, focusNonce = 0, embedded = false, dismissable = true, hidden = false, regionLabel, onConfigure }: {
   cellId: WindowId;
   section: AddSection;
   onSection(section: AddSection): void;
@@ -44,7 +45,9 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
   focusNonce?: number;
   embedded?: boolean;
   dismissable?: boolean;
+  hidden?: boolean;
   regionLabel?: string;
+  onConfigure?(kind: IndicatorKind): void;
 }) {
   const cell = useCell(cellId);
   const themeKey = useSyncExternalStore(subscribeTheme, () => appliedThemeKey(), () => DEFAULT_THEME_KEY);
@@ -88,11 +91,11 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
 
   useEffect(() => { setActive(0); }, [input, section]);
   useEffect(() => {
-    if (focusNonce > 0) inputRef.current?.focus();
+    if (focusNonce > 0 && !hidden) inputRef.current?.focus();
   }, [focusNonce]);
   useEffect(() => {
-    if (activeIndex >= 0) document.getElementById(optionId(activeIndex))?.scrollIntoView({ block: "nearest" });
-  }, [activeIndex]);
+    if (activeIndex >= 0 && !hidden) document.getElementById(optionId(activeIndex))?.scrollIntoView({ block: "nearest" });
+  }, [activeIndex, hidden]);
 
   const specOf = (candidate: IndicatorCandidate): IndicatorSpec | null => {
     if (candidate.errors.length > 0) return null;
@@ -107,7 +110,7 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
     return { style: draftStyle(draft, colorsFrom(spec, nextColor(settings.indicators))), placement: draft.placement };
   };
 
-  const previewed = activeRow?.kind === "candidate" ? activeRow.candidate : null;
+  const previewed = !hidden && activeRow?.kind === "candidate" ? activeRow.candidate : null;
   useEffect(() => {
     const spec = previewed ? specOf(previewed) : null;
     if (!previewed || !spec) return useIndicatorPreview.getState().set(cellId, null);
@@ -138,15 +141,6 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
     restoreIndicators(cellId, last);
   };
 
-  const toggleMa = (period: number) => {
-    const existing = settings.indicators.filter((item) => item.spec.kind === "ma" && item.spec.period === period);
-    if (existing.length > 0) return removeIndicatorsWithUndo(cellId, existing, `이동평균 ${period} ${existing.length}개를 지웠습니다`);
-    const last = rememberedOf(cellId, profile, "ma").filter((item) => item.spec.kind === "ma" && item.spec.period === period);
-    if (last.length > 0) return restoreIndicators(cellId, last.slice(0, 1));
-    const spec: SpecOf<"ma"> = { kind: "ma", method: "sma", period };
-    useLayoutStore.getState().addIndicator(cellId, spec, { colors: colorsFrom(spec, nextColor(settings.indicators)), width: 1 }, "price");
-  };
-
   const toggleSymbol = (row: SymbolRow) => {
     if (row.on) return useLayoutStore.getState().removeCompare(cellId, row.info.code);
     if (row.reason !== null || !symbols.selectable && query !== "") return;
@@ -164,7 +158,7 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
   const full = settings.compare.length >= MAX_COMPARE;
   const typedError = activeRow?.kind === "candidate" ? activeRow.candidate.errors[0]?.message ?? null : null;
 
-  return <div className="ia-panel" data-chart-control="" role={regionLabel ? "region" : undefined} aria-label={regionLabel}>
+  return <div className="ia-panel" hidden={hidden} data-chart-control="" role={regionLabel ? "region" : undefined} aria-label={regionLabel}>
     <header className="ia-head">
       {embedded ? <span className="ia-sub-cell">{name} · {PERIOD_LABEL[cell.period]}</span> : <h3 className="ia-title"><span>더하기</span><small>{name} · {PERIOD_LABEL[cell.period]}</small></h3>}
       <Segmented label="더할 것" mode="pressed" size="sm" options={SECTIONS} value={section} onChange={(next) => { onSection(next); setInput(""); refocus(); }} />
@@ -180,6 +174,16 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
             setActive(stepRow(activeIndex, event.key === "ArrowDown" ? 1 : -1, rows.length));
+          } else if (
+            event.key === "ArrowRight"
+            && onConfigure
+            && activeRow?.kind === "switch"
+            && activeRow.count > 0
+            && event.currentTarget.selectionStart === event.currentTarget.value.length
+            && event.currentTarget.selectionEnd === event.currentTarget.value.length
+          ) {
+            event.preventDefault();
+            onConfigure(activeRow.candidate.kind);
           } else if (event.key === "Enter" && activeRow) {
             event.preventDefault();
             run(activeRow);
@@ -221,7 +225,20 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
           <li id={optionId(index)} role="option" aria-label={KINDS[kind].label} aria-selected={on} aria-checked={on} data-current={current || undefined}
             className="ui-switch ia-row" onMouseEnter={() => setActive(index)} onClick={() => run(row)}>
             <span className="ia-row-name"><span>{KINDS[kind].label}</span>{row.count > 1 && <small>{row.count}개</small>}{badge && <span className="ui-badge" data-tone="warning">{badge}</span>}</span>
-            {on && KINDS[kind].fields.length > 0 && <button type="button" className="ia-more" aria-label={`${KINDS[kind].label} 하나 더`} title="같은 지표를 하나 더 넣습니다. 값은 범례에서 바꿉니다" onClick={(event) => { event.stopPropagation(); addNew(row.candidate); refocus(); }}>하나 더</button>}
+            {on && onConfigure && (
+              <button
+                type="button"
+                className="ia-config"
+                data-indicator-config={kind}
+                aria-label={`${KINDS[kind].label} 설정`}
+                title="패널 안에서 이 지표를 설정합니다"
+                onClick={(event) => { event.stopPropagation(); onConfigure(kind); }}
+              >
+                <span>설정</span>
+                <ChevronRightIcon size={11} />
+              </button>
+            )}
+            {on && !onConfigure && KINDS[kind].fields.length > 0 && <button type="button" className="ia-more" aria-label={`${KINDS[kind].label} 하나 더`} title="같은 지표를 하나 더 넣습니다. 값은 범례나 패널의 설정에서 바꿉니다" onClick={(event) => { event.stopPropagation(); addNew(row.candidate); refocus(); }}>하나 더</button>}
             <span aria-hidden="true" className="ui-switch-track"><span /></span>
           </li>
           {kind === "ma" && <li role="presentation" className="ia-ma">
@@ -230,7 +247,7 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
                 const line = maLines.find((item) => item.spec.kind === "ma" && item.spec.period === period);
                 return <button key={period} type="button" className="ui-chip ia-ma-chip" data-size="xs" aria-pressed={line !== undefined} aria-label={`이동평균 ${period}`}
                   style={line ? { background: indicatorCssColor(shownColor(line.spec, line.style.colors), chartBg) } : undefined}
-                  onClick={() => { toggleMa(period); refocus(); }}>{period}</button>;
+                  onClick={() => { toggleMaPeriod(cellId, period); refocus(); }}>{period}</button>;
               })}
             </span>
           </li>}
@@ -259,7 +276,7 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
           </button>
         </div>
       )}
-      {typedError ? <span role="alert" className="text-danger">{typedError}</span> : <span className="ia-hints"><span><Kbd>↑↓</Kbd> 고르기</span><span><Kbd>Enter</Kbd> {activeRow?.kind === "candidate" ? "더하기" : "켜고 끄기"}</span><span><Kbd>Esc</Kbd> {dismissable ? "닫기" : "입력 지우기"}</span></span>}
+      {typedError ? <span role="alert" className="text-danger">{typedError}</span> : <span className="ia-hints"><span><Kbd>↑↓</Kbd> 고르기</span><span><Kbd>Enter</Kbd> {activeRow?.kind === "candidate" ? "더하기" : "켜고 끄기"}</span>{onConfigure && !comparing && <span><Kbd>→</Kbd> 설정</span>}<span><Kbd>Esc</Kbd> {dismissable ? "닫기" : "입력 지우기"}</span></span>}
     </footer>
   </div>;
 }

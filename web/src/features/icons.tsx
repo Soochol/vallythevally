@@ -389,4 +389,5 @@ export const LockIcon = ({ size = 14 }: P) => (
 );
 export const TrashIcon = ({ size = 14 }: P) => <Icon size={size} path={DRAWING_ICONS.trash} />;
 export const ArrowLeftIcon = ({ size = 14 }: P) => <Icon size={size} path="M19 12H5M11 6l-6 6 6 6" />;
+export const ChevronLeftIcon = ({ size = 12 }: P) => <Icon size={size} path="m15 6-6 6 6 6" />;
 export const ChevronRightIcon = ({ size = 12 }: P) => <Icon size={size} path="m9 6 6 6-6 6" />;
