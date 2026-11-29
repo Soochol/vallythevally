@@ -1,5 +1,5 @@
-import { type KeyboardEvent, useMemo, useRef, useState } from "react";
-import { useEtfChanges, useEtfFund, useEtfHistory } from "../../api/etf";
+import { useMemo, useState } from "react";
+import { useEtfChanges, useEtfFund, useEtfHistory, useEtfShares } from "../../api/etf";
 import type { EtfChangeRow } from "../../api/generated/EtfChangeRow";
 import type { EtfFundSummary } from "../../api/generated/EtfFundSummary";
 import type { EtfHolding } from "../../api/generated/EtfHolding";
@@ -7,22 +7,20 @@ import { ApiRequestError } from "../../api/http";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { panelDomId, tabDomId } from "../ui/Tabs";
-import { rovingIndex } from "../ui/roving";
 import { AccumulationTab } from "./AccumulationTab";
 import { CumulativeCurve } from "./CumulativeCurve";
 import { Failure, Loading, Notice } from "./EtfStates";
 import { FlowTab } from "./FlowTab";
+import { FundBar } from "./FundBar";
 import { HistoryTab } from "./HistoryTab";
 import { HoldingsTable } from "./HoldingsTable";
-import { type KpiCell, KpiStrip } from "./KpiStrip";
 import { type OverlapPair, OverlapTab } from "./OverlapTab";
 import { ReverseTab } from "./ReverseTab";
+import { ScopeBar } from "./ScopeBar";
 import { SharesTab } from "./SharesTab";
 import { SimilarTab } from "./SimilarTab";
 import { Treemap } from "./Treemap";
 import {
-  BASKET_LIMIT,
-  type HoldingsBreadth,
   type TabId,
   type TreemapLens,
   formatPercent,
@@ -34,144 +32,13 @@ import {
 } from "./etfModel";
 
 export type { TabId } from "./etfModel";
-
-const GLOBAL_TABS = [
-  { id: "accumulation", label: "동시 매집" },
-  { id: "flows", label: "자금 흐름" },
-  { id: "overlap", label: "겹침" },
-  { id: "reverse", label: "역추적" },
-] as const;
-
-const FUND_TABS = [
-  { id: "holdings", label: "구성" },
-  { id: "history", label: "편입 변경" },
-  { id: "shares", label: "좌수·자금" },
-  { id: "similar", label: "유사 ETF" },
-] as const;
-
-export const TABS = [...GLOBAL_TABS, ...FUND_TABS] as const;
-
-export const tabOf = (value: string | null): TabId => TABS.find((tab) => tab.id === value)?.id ?? "holdings";
+export { TABS, tabOf } from "./ScopeBar";
 
 const LENS_OPTIONS: readonly SegmentedOption<TreemapLens>[] = [
   { value: "weight", label: "비중 강도" },
   { value: "ma", label: "이평선 추세" },
   { value: "flow", label: "최근 매집" },
 ];
-
-function ScopeBar({
-  tab,
-  fund,
-  basketCount,
-  onTab,
-}: {
-  tab: TabId;
-  fund: EtfFundSummary | null;
-  basketCount: number;
-  onTab: (tab: TabId) => void;
-}) {
-  const bar = useRef<HTMLDivElement>(null);
-  const ordered = TABS;
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.nativeEvent.isComposing) return;
-    if (event.key === "ArrowUp" || event.key === "ArrowDown") return;
-    const buttons = Array.from(bar.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? []);
-    const current = buttons.findIndex((node) => node === document.activeElement);
-    const target = rovingIndex(ordered.length, Math.max(0, current), event.key);
-    if (target === null) return;
-    event.preventDefault();
-    buttons[target]?.focus();
-    onTab(ordered[target]!.id);
-  };
-
-  return (
-    <div className="etf-scope-bar">
-      <div ref={bar} role="tablist" aria-label="ETF 상세" className="etf-scope-tabs" onKeyDown={onKeyDown}>
-        <div role="presentation" className="etf-scope-group" data-zone="global">
-          {GLOBAL_TABS.map((item) => {
-            const selected = item.id === tab;
-            return (
-              <button
-                key={item.id}
-                id={tabDomId("etf", item.id)}
-                type="button"
-                role="tab"
-                className="etf-scope-tab"
-                aria-selected={selected}
-                aria-controls={panelDomId("etf", item.id)}
-                aria-label={item.label}
-                tabIndex={selected ? 0 : -1}
-                onClick={() => onTab(item.id)}
-              >
-                <span>{item.label}</span>
-                {item.id === "overlap" && (
-                  <span className="etf-scope-tag" aria-hidden="true">
-                    {basketCount}/{BASKET_LIMIT}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-        <span className="etf-scope-divider" aria-hidden="true" />
-        <div role="presentation" className="etf-scope-group" data-zone="fund">
-          {FUND_TABS.map((item) => {
-            const selected = item.id === tab;
-            return (
-              <button
-                key={item.id}
-                id={tabDomId("etf", item.id)}
-                type="button"
-                role="tab"
-                className="etf-scope-tab"
-                aria-selected={selected}
-                aria-controls={panelDomId("etf", item.id)}
-                aria-label={item.label}
-                tabIndex={selected ? 0 : -1}
-                onClick={() => onTab(item.id)}
-              >
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-      {fund !== null && (
-        <span className="etf-scope-fund" title={fund.name}>
-          {fund.name}
-        </span>
-      )}
-    </div>
-  );
-}
-
-function SummaryCells({ fund, breadth }: { fund: EtfFundSummary; breadth: HoldingsBreadth | null }) {
-  const hasBreadth = breadth !== null && breadth.evaluated > 0;
-  const cells: readonly KpiCell[] = [
-    { label: "종목 수", value: `${fund.holdingsCount}개` },
-    { label: "상위 5 비중", value: formatPercent(fund.top5WeightBps) },
-    {
-      label: "실효 종목 수",
-      value: fund.effectiveHoldings.toFixed(1),
-      help: "비중이 같은 종목 몇 개와 맞먹는지 나타냅니다. 1 ÷ Σ(비중²)이며 작을수록 몇몇 종목에 몰려 있습니다.",
-    },
-    { label: "구성 기준일", value: fund.status.holdingsAsOf },
-    {
-      label: "이평선 건전성",
-      value: hasBreadth ? `${breadth.above20Pct}%` : "-",
-      help: "20일 이동평균선 상회 비중과 20·60·120일선 정배열(3▲) 비중입니다.",
-      sub: hasBreadth ? (
-        <>
-          <span>20일↑ · 정배열 {breadth.aligned3Pct}%</span>
-          <span className="etf-summary-bar" aria-hidden="true">
-            <i style={{ width: `${breadth.above20Pct}%` }} />
-          </span>
-        </>
-      ) : undefined,
-    },
-  ];
-  return <KpiStrip label="요약 지표" cells={cells} wide={false} />;
-}
 
 function LensInfoBar({
   lens,
@@ -326,10 +193,12 @@ interface EtfDetailProps {
   funds: readonly EtfFundSummary[];
   tab: TabId;
   basket: readonly string[];
-  basketNotice: string | null;
   stock: string | null;
   pair: string | null;
   overlapPair: OverlapPair | null;
+  railOpen: boolean;
+  railId: string;
+  onToggleRail: () => void;
   onPair: (after: string) => void;
   onTab: (tab: TabId) => void;
   onToggleBasket: (code: string) => void;
@@ -393,7 +262,6 @@ function Panel({
         <SharesTab
           key={targetCode}
           code={targetCode}
-          hasCatalogHero={fund !== null}
           onOpenFlows={() => onTab("flows")}
           onOpenHistory={() => onTab("history")}
         />
@@ -419,56 +287,43 @@ function Panel({
 }
 
 export function EtfDetail(props: EtfDetailProps) {
-  const { fund, tab, basket, basketNotice, onTab, onToggleBasket } = props;
+  const { fund, requestedCode, tab, basket, railOpen, railId, onToggleRail, onTab, onToggleBasket } = props;
   const send = useSendSymbol();
-  const showFundHero = !isGlobalTab(tab) && fund !== null;
-  const fundDetail = useEtfFund(showFundHero ? fund.code : null);
+  const isFundScope = !isGlobalTab(tab);
+  const fundDetail = useEtfFund(isFundScope && fund !== null ? fund.code : null);
+  const outOfCatalogCode = tab === "shares" && fund === null ? requestedCode : null;
+  const outOfCatalogShares = useEtfShares(outOfCatalogCode, 60);
+  const fallback =
+    outOfCatalogCode !== null && outOfCatalogShares.data !== undefined
+      ? { code: outOfCatalogCode, name: outOfCatalogShares.data.name ?? outOfCatalogCode }
+      : null;
   const breadth = useMemo(
     () => (fundDetail.data ? holdingsBreadth(fundDetail.data.holdings) : null),
     [fundDetail.data],
   );
   const inBasket = fund !== null && basket.includes(fund.code);
+  const showFundBar = isFundScope && (fund !== null || fallback !== null);
 
   return (
-    <section className="etf-detail" aria-label={showFundHero ? `${fund.name} 상세` : "ETF 상세"}>
-      <ScopeBar tab={tab} fund={fund} basketCount={basket.length} onTab={onTab} />
-      {basketNotice !== null && (
-        <div className="etf-basket-notice etf-detail-basket-notice" role="alert">
-          {basketNotice}
-        </div>
-      )}
-      {showFundHero && (
-        <>
-          <header className="etf-hero">
-            <div className="etf-hero-copy">
-              <h2>{fund.name}</h2>
-              <div className="etf-chips">
-                <span>{fund.code}</span>
-                <span>{fund.style === "active" ? "액티브" : "패시브"}</span>
-                <span>{fund.issuer}</span>
-                {fund.benchmark !== "" && <span>{fund.benchmark}</span>}
-              </div>
-            </div>
-            <div className="etf-hero-actions">
-              <button
-                type="button"
-                className="btn btn-sm"
-                aria-pressed={inBasket}
-                onClick={() => onToggleBasket(fund.code)}
-              >
-                {inBasket ? "비교 담김" : "+ 비교 담기"}
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => send({ code: fund.code, name: fund.name })}
-              >
-                ETF 차트
-              </button>
-            </div>
-          </header>
-          <SummaryCells fund={fund} breadth={breadth} />
-        </>
+    <section className="etf-detail" aria-label={isFundScope && fund !== null ? `${fund.name} 상세` : "ETF 상세"}>
+      <ScopeBar
+        tab={tab}
+        basketCount={basket.length}
+        railOpen={railOpen}
+        railId={railId}
+        onToggleRail={onToggleRail}
+        onTab={onTab}
+      />
+      {showFundBar && (
+        <FundBar
+          fund={fund}
+          fallback={fallback}
+          breadth={breadth}
+          inBasket={inBasket}
+          onToggleBasket={onToggleBasket}
+          onOpenChart={send}
+          onOpenFlows={fund === null ? () => onTab("flows") : undefined}
+        />
       )}
       <div role="tabpanel" id={panelDomId("etf", tab)} aria-labelledby={tabDomId("etf", tab)} className="etf-panel">
         <Panel {...props} />

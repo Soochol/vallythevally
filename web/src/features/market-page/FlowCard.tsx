@@ -1,10 +1,12 @@
 import { memo, useMemo, useState, type PointerEvent } from "react";
 import type { Market } from "../../api/generated/Market";
 import type { MarketOverviewPeriod } from "../../api/generated/MarketOverviewPeriod";
+import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import { useMarketFlow, useMarketIntraday } from "../../api/marketOverview";
 import { formatKstClock } from "../../chart/time";
 import { useOverviewOn } from "../status/marketFeed";
-import { CardError, CardShell, EmptyNote, FeedUnavailable, Loaded } from "./CardPart";
+import { Badge } from "../ui/Badge";
+import { CardError, CardShell, EmptyNote, FeedUnavailable, Loaded, MarketBasisBadge } from "./CardPart";
 import { cumulativeLines, lastValues, linePath, nearestTime, SUBJECT_LABEL, SUBJECTS, spreadLabels, valuesAt, yFraction, zeroY, type CumulativeLines, type Subject } from "./cumulativeLines";
 import { investorTotals } from "./investorTotals";
 import { signedEok, toneOf } from "./marketFormat";
@@ -128,14 +130,24 @@ function IntradayLines({ market, enabled }: { market: Market; enabled: boolean }
   );
 }
 
-export function FlowCard({ market, period, enabled }: { market: Market; period: MarketOverviewPeriod; enabled: boolean }) {
+export function FlowCard({ scope, market, period, enabled }: { scope: MarketOverviewScope; market: Market; period: MarketOverviewPeriod; enabled: boolean }) {
   const on = useOverviewOn("flow");
   const query = useMarketFlow(market, period, { enabled: enabled && on });
   return (
-    <CardShell title="누가 사고 파나" card="flow" note={`최근 ${period}거래일 순매수 · 오늘 누적선`} source={query.data?.context.source}>
+    <CardShell
+      title="누가 사고 파나"
+      card="flow"
+      basis={
+        <>
+          <MarketBasisBadge scope={scope} />
+          <Badge>{period}일</Badge>
+        </>
+      }
+      source={query.data?.context.source}
+    >
       <div className="mk-flow">
         <section className="mk-flow-part" aria-label="주체별 순매수">
-          <h3>주체별 순매수 · 최근 {period}거래일</h3>
+          <h4>주체별 순매수 · 최근 {period}거래일</h4>
           {!on ? <FeedUnavailable /> : <Loaded query={query} label="주체별 수급" skeleton={BARS_SKELETON}>
             {(card) => {
               const investors = card.investors.status === "ok" ? card.investors.value : null;
@@ -151,7 +163,7 @@ export function FlowCard({ market, period, enabled }: { market: Market; period: 
           </Loaded>}
         </section>
         <section className="mk-flow-part mk-flow-lines" aria-label="오늘 누적선">
-          <h3>오늘 누적선</h3>
+          <h4>오늘 누적선</h4>
           <IntradayLines market={market} enabled={enabled} />
         </section>
       </div>

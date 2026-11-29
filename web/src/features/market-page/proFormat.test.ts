@@ -19,7 +19,6 @@ import {
   sessionBarPercent,
   sessionMaxAbsEok,
   signedShares,
-  venueSplitOf,
 } from "./proFormat";
 
 const sampleSeries: MarketOverviewRrgSeries[] = [
@@ -73,16 +72,13 @@ describe("proFormat", () => {
     expect(formatRrgIndex(101.456)).toBe("101.46");
   });
 
-  it("세션 DNA 막대 스케일과 거래소 비중을 계산한다", () => {
+  it("세션 DNA 막대 스케일을 계산한다", () => {
     expect(sessionMaxAbsEok([])).toBe(1);
     expect(sessionMaxAbsEok(sampleWindows)).toBe(320);
     expect(sessionBarPercent(0, 320)).toBe(0);
     expect(sessionBarPercent(160, 320)).toBe(50);
     expect(sessionBarPercent(-320, 320)).toBe(100);
     expect(sessionBarPercent(1, 1000)).toBe(4);
-
-    expect(venueSplitOf(80_000, 20_000)).toEqual({ krxPct: 80, nxtPct: 20, totalEok: 100_000 });
-    expect(venueSplitOf(0, 0)).toEqual({ krxPct: 0, nxtPct: 0, totalEok: 0 });
   });
 
   it("호가 잔량 주수와 공시 분류·필터·날짜를 서식화한다", () => {

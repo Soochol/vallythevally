@@ -13,6 +13,7 @@ const percent = (bps: number) => `${(bps / 100).toFixed(2)}%`;
 
 test("목록 검색과 액티브 필터가 행을 줄인다", async ({ page }) => {
   await page.goto("/etf");
+  await page.getByRole("button", { name: "목록" }).click();
   await expect(list(page).locator(".etf-fund")).toHaveCount(ETF_FUNDS.funds.length);
 
   await page.getByRole("searchbox", { name: "ETF 이름·코드 검색" }).fill("반도체");
@@ -31,6 +32,7 @@ test("목록 검색과 액티브 필터가 행을 줄인다", async ({ page }) =
 
 test("ETF를 고르면 주소가 /etf?code=...가 되고 새로 고침해도 같은 ETF가 열린다", async ({ page }) => {
   await page.goto("/etf");
+  await page.getByRole("button", { name: "목록" }).click();
   await fundButton(page, "444200").click();
   await expect(page).toHaveURL(/\/etf\?code=444200&tab=holdings$/);
   await expect(page.getByRole("heading", { name: MEGA.fund.name, level: 2 })).toBeVisible();
@@ -45,10 +47,10 @@ test("요약 4칸과 트리맵·표가 응답 값과 맞다", async ({ page }) =
   await page.goto("/etf?code=444200&tab=holdings");
   const summary = page.getByLabel("요약 지표");
   await expect(summary).toContainText("종목 수");
-  await expect(summary.locator(".etf-summary-cell").nth(0).locator("dd")).toHaveText(`${MEGA.fund.holdingsCount}개`);
-  await expect(summary.locator(".etf-summary-cell").nth(1).locator("dd")).toHaveText(percent(MEGA.fund.top5WeightBps));
-  await expect(summary.locator(".etf-summary-cell").nth(2).locator("dd")).toHaveText(MEGA.fund.effectiveHoldings.toFixed(1));
-  await expect(summary.locator(".etf-summary-cell").nth(3).locator("dd")).toHaveText(MEGA.fund.status.holdingsAsOf);
+  await expect(summary.locator(".etf-entity-stat").nth(0).locator("dd")).toHaveText(`${MEGA.fund.holdingsCount}개`);
+  await expect(summary.locator(".etf-entity-stat").nth(1).locator("dd")).toHaveText(percent(MEGA.fund.top5WeightBps));
+  await expect(summary.locator(".etf-entity-stat").nth(2).locator("dd")).toHaveText(MEGA.fund.effectiveHoldings.toFixed(1));
+  await expect(summary.locator(".etf-entity-stat").nth(3).locator("dd")).toHaveText("67% · 33%");
 
   const treemap = page.getByRole("group", { name: "구성 종목 트리맵" });
   await expect(treemap.getByRole("button")).toHaveCount(MEGA.holdings.length);
@@ -178,6 +180,7 @@ test.describe("1440×900", () => {
 
   test("정렬을 바꾸면 목록 순서가 바뀐다", async ({ page }) => {
     await page.goto("/etf");
+    await page.getByRole("button", { name: "목록" }).click();
     const codes = () => list(page).locator("[data-code]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-code")));
     const byTop5 = ETF_FUNDS.funds.toSorted((a, b) => b.top5WeightBps - a.top5WeightBps).map((fund) => fund.code);
     await selectOption(page.getByRole("combobox", { name: "정렬" }), "top5");
@@ -186,9 +189,11 @@ test.describe("1440×900", () => {
 
   test("목록에서 비교 토글로 둘을 담으면 칩 둘과 겹침 보기가 보인다", async ({ page }) => {
     await page.goto("/etf");
+    await page.getByRole("button", { name: "목록" }).click();
     const toggle = (code: string) => page.locator(`.etf-compare[data-basket-code="${code}"]`);
-    await expect(page.getByRole("button", { name: "겹침 보기" })).toBeDisabled();
+    await expect(page.getByRole("list", { name: "비교 바구니" })).toHaveCount(0);
     await toggle("444200").click();
+    await expect(page.getByRole("button", { name: "겹침 보기" })).toBeDisabled();
     await toggle("091160").click();
     await expect(toggle("444200")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("list", { name: "비교 바구니" }).locator("li")).toHaveCount(2);
@@ -296,6 +301,7 @@ test.describe("1440×900", () => {
 
   test("목록의 최근 리밸런싱 배지는 선택·비선택 모두 4.5:1 대비를 지키고 최근 리밸런싱순으로 정렬된다", async ({ page }) => {
     await page.goto("/etf");
+    await page.getByRole("button", { name: "목록" }).click();
     const megaRow = fundButton(page, "444200");
     const activity = megaRow.locator(".etf-fund-activity");
     await expect(activity).toBeVisible();
@@ -380,6 +386,54 @@ test.describe("1440×900", () => {
       expect(uniqueItem.inset, `${theme} 고유 베팅 줄`).not.toBe(uniqueItem.card);
     }
   });
+
+  test("시장 탭에서는 목록이 접혀 있고 목록 버튼으로 펼치며 ETF 탭으로 가면 펴진다", async ({ page }) => {
+    await page.goto("/etf");
+    const railToggle = page.getByRole("button", { name: "목록" });
+    await expect(railToggle).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByRole("complementary", { name: "ETF 목록" })).toHaveCount(0);
+
+    await page.getByRole("tab", { name: "구성" }).click();
+    await expect(page.getByRole("complementary", { name: "ETF 목록" })).toBeVisible();
+    await expect(railToggle).toHaveAttribute("aria-pressed", "true");
+
+    await page.getByRole("tab", { name: "자금 흐름" }).click();
+    await expect(page.getByRole("complementary", { name: "ETF 목록" })).toHaveCount(0);
+    await expect(railToggle).toHaveAttribute("aria-pressed", "false");
+
+    await railToggle.click();
+    await expect(railToggle).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("complementary", { name: "ETF 목록" })).toBeVisible();
+  });
+
+  test("ETF를 고르지 않고 구성 탭을 누르면 첫 ETF가 열리지 않고 고르라는 안내가 보인다", async ({ page }) => {
+    await page.goto("/etf");
+    await page.getByRole("tab", { name: "구성" }).click();
+    await expect(page).toHaveURL(/\/etf\?tab=holdings$/);
+    await expect(page.getByText("ETF를 고르세요", { exact: true })).toBeVisible();
+    await expect(page.getByRole("complementary", { name: "ETF 목록" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2 })).toHaveCount(0);
+  });
+
+  test("목록 정렬을 종목 수순으로 바꾸면 줄 오른쪽 값이 바뀌고 필터 초기화로 돌아간다", async ({ page }) => {
+    await page.goto("/etf?code=444200&tab=holdings");
+    await selectOption(page.getByRole("combobox", { name: "정렬" }), "count");
+    await expect(fundButton(page, "444200").locator(".etf-fund-metric")).toHaveText(`${MEGA.fund.holdingsCount}종목`);
+    const reset = page.getByRole("button", { name: "필터 초기화" });
+    await expect(reset).toBeVisible();
+    await reset.click();
+    await expect(reset).toHaveCount(0);
+    await expect(fundButton(page, "444200").locator(".etf-fund-metric")).toHaveText("-");
+  });
+
+  test("1440px에서 ETF 탭 본문이 탭 줄 아래 120px 안에서 시작한다", async ({ page }) => {
+    await page.goto("/etf?code=444200&tab=holdings");
+    const scopeBar = page.locator(".etf-scope-bar");
+    const treemapCard = page.getByRole("region", { name: "트리맵" });
+    await expect(treemapCard).toBeVisible();
+    const [scopeBox, treemapBox] = await Promise.all([scopeBar.boundingBox(), treemapCard.boundingBox()]);
+    expect(treemapBox!.y - (scopeBox!.y + scopeBox!.height)).toBeLessThanOrEqual(120);
+  });
 });
 
 test.describe("390px", () => {
@@ -401,5 +455,15 @@ test.describe("390px", () => {
     await page.goto("/etf?code=091160");
     await expect(page.getByRole("heading", { name: "KODEX 반도체", level: 2 })).toBeVisible();
     await expect(list(page)).toBeHidden();
+  });
+
+  test("390px 상세에서 비교 독이 보이고 탭 줄은 한 줄이다", async ({ page }) => {
+    await page.goto("/etf?code=444200&tab=holdings&basket=444200,091160");
+    await expect(page.getByRole("list", { name: "비교 바구니" }).locator("li")).toHaveCount(2);
+    await expect(page.getByRole("button", { name: "겹침 보기" })).toBeVisible();
+    const tabs = page.getByRole("tablist", { name: "ETF 상세" }).getByRole("tab");
+    const tops = await tabs.evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().top)));
+    expect(new Set(tops).size).toBe(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 });

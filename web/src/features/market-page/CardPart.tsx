@@ -3,11 +3,15 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import type { ApiErrorCode } from "../../api/generated/ApiErrorCode";
 import type { Broker } from "../../api/generated/Broker";
 import type { MarketOverviewPart } from "../../api/generated/MarketOverviewPart";
+import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import { ApiRequestError } from "../../api/http";
 import { useMarketSource } from "../../stores/kiwoomLink";
 import { EmptyState, Skeleton, type SkeletonShape } from "../overlay/State";
 import { brokerShortName, FEED_UNAVAILABLE_TEXT, feedMarkOf } from "../status/marketFeed";
 import { openSystemSettings } from "../system-settings/open";
+import { Badge } from "../ui/Badge";
+import { scopeLabel } from "./derivedFormat";
+import { marketBasisOf } from "./marketSections";
 
 const NOT_PREPARED_HINT = "수집기가 장중(평일 08:00–20:00)에 자료를 채우면 1분마다 자동으로 갱신됩니다";
 
@@ -26,15 +30,49 @@ export function FeedUnavailable() {
   );
 }
 
-export function CardShell({ title, note, source, card, children }: { title: string; note?: ReactNode; source?: Broker; card: string; children: ReactNode }) {
+export function ScopeBasisBadge({ scope }: { scope: MarketOverviewScope }) {
+  return <Badge>{scopeLabel(scope)}</Badge>;
+}
+
+export function MarketBasisBadge({ scope }: { scope: MarketOverviewScope }) {
+  const basis = marketBasisOf(scope);
+  if (basis.fallback) {
+    return (
+      <span className="mk-basis-item" title={basis.tooltip}>
+        <Badge tone="warning">{basis.label}</Badge>
+      </span>
+    );
+  }
+  return <Badge>{basis.label}</Badge>;
+}
+
+export function CardShell({
+  title,
+  basis,
+  controls,
+  hint,
+  source,
+  card,
+  children,
+}: {
+  title: string;
+  basis?: ReactNode;
+  controls?: ReactNode;
+  hint?: ReactNode;
+  source?: Broker;
+  card: string;
+  children: ReactNode;
+}) {
   return (
     <section className="mk-card" aria-label={title} data-card={card}>
       <header className="mk-card-head">
-        <h2>{title}</h2>
+        <h3>{title}</h3>
         <FeedMark received={source} />
-        {note !== undefined && <span className="mk-card-note">{note}</span>}
+        {basis !== undefined && <span className="mk-card-basis">{basis}</span>}
+        {controls !== undefined && <span className="mk-card-controls">{controls}</span>}
       </header>
-      {children}
+      <div className="mk-card-body">{children}</div>
+      {hint !== undefined && <footer className="mk-card-hint">{hint}</footer>}
     </section>
   );
 }

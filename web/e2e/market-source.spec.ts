@@ -63,7 +63,7 @@ test("시세 공급원이 한투이고 시장 개요를 키움에서 받으면 �
   const marks = main(page).getByTestId("feed-source-mark");
   await expect(marks.first()).toHaveText("키움");
   await expect.poll(() => marks.count()).toBeGreaterThanOrEqual(5);
-  for (const card of ["지수·폭", "업종 지도", "누가 사고 파나", "거래대금 추이", "종목"]) await expect(main(page).getByRole("region", { name: card }).getByTestId("feed-source-mark")).toHaveText("키움");
+  for (const card of ["지수·폭", "업종 지도", "누가 사고 파나", "거래대금 추이", "종목"]) await expect(main(page).getByRole("region", { name: card, exact: true }).getByTestId("feed-source-mark")).toHaveText("키움");
 
   scenario.live.source(KIWOOM_MARKET_SOURCE);
   await expect(marks).toHaveCount(0);
@@ -97,9 +97,9 @@ test("한투로만 받을 때 시장 종합의 연속 매매 카드 자리에 �
   scenario.live.marketSource = KIS_MARKET_SOURCE;
   serveMarketRankings(scenario);
   await page.goto("/market");
-  const stocks = main(page).getByRole("region", { name: "종목" });
+  const stocks = main(page).getByRole("region", { name: "종목", exact: true });
   await expect(stocks.getByRole("button", { name: "삼성전자" })).toBeVisible();
-  await expect(main(page).getByRole("region", { name: "지수·폭" }).getByText("코스피", { exact: true })).toBeVisible();
+  await expect(main(page).getByRole("region", { name: "지수·폭", exact: true }).getByText("코스피", { exact: true })).toBeVisible();
   for (const tab of ["외국인 연속", "기관 연속"]) {
     await stocks.getByRole("tab", { name: tab }).click();
     await expect(stocks.getByTestId("feed-unavailable")).toContainText("한투로는 받을 수 없습니다. 키움 키를 더하면 보입니다");

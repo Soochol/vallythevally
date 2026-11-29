@@ -1,8 +1,8 @@
 import type { MarketOverviewMaHistoryPoint } from "../../api/generated/MarketOverviewMaHistoryPoint";
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import { useMarketDerived } from "../../api/marketOverview";
-import { CardShell, EmptyNote, Loaded, PartView } from "./CardPart";
-import { formatPercent, maSparklinePath, maSparklinePoints, scopeLabel, thrustToneOf } from "./derivedFormat";
+import { CardShell, EmptyNote, Loaded, PartView, ScopeBasisBadge } from "./CardPart";
+import { formatPercent, maSparklinePath, maSparklinePoints, thrustToneOf } from "./derivedFormat";
 import { formatCount } from "./marketFormat";
 
 const MA_SKELETON = { shape: "chart", minHeight: "var(--mk-skeleton-derived)" } as const;
@@ -41,7 +41,7 @@ function MaSparkline({ history }: { history: readonly MarketOverviewMaHistoryPoi
 export function MaThrustCard({ scope, enabled }: { scope: MarketOverviewScope; enabled: boolean }) {
   const query = useMarketDerived(scope, { enabled });
   return (
-    <CardShell title="시장 추세 체력" card="ma-thrust" note={`${scopeLabel(scope)} 기준 · 이동평균선 상회 종목 비율`}>
+    <CardShell title="시장 추세 체력" card="ma-thrust" basis={<ScopeBasisBadge scope={scope} />}>
       <Loaded query={query} label="시장 추세 체력" skeleton={MA_SKELETON}>
         {(card) => (
           <PartView part={card.maThrust} onRetry={() => void query.refetch()}>

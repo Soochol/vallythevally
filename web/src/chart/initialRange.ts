@@ -50,6 +50,10 @@ export class InitialRange {
     return this.fitted !== null;
   }
 
+  get pending(): boolean {
+    return this.fitted !== null && !this.fitted.applied;
+  }
+
   fit(input: FitInput): IRange<number> | null {
     const first = input.bars[0];
     const last = input.bars.at(-1);

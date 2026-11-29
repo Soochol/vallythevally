@@ -617,7 +617,7 @@ export class ChartController {
   };
 
   setFinancials(page: FinancialsPage | null, message?: string): void {
-    this.preserveTime(() => this.indicators.setFinancials(page, message));
+    this.preserveTime(() => this.indicators.setFinancials(page, message), true);
     this.requestLegendSources("indicators");
     this.renderLegend();
   }
@@ -1068,14 +1068,15 @@ export class ChartController {
     return this.view?.period ?? "D";
   }
 
-  private preserveTime(change: () => void): void {
+  private preserveTime(change: () => void, refitHeld = false): void {
+    const refit = refitHeld ? this.initialRange.held : this.initialRange.pending;
     this.withDataGuard(() => preserveInitialOrTimeRange(
       this.chart.timeScale(),
       this.period(),
       this.pendingScroll,
       change,
       this.bars,
-      this.initialRange.held ? () => this.fitInitialRange() : null,
+      refit ? () => this.fitInitialRange() : null,
     ));
   }
 

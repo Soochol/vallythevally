@@ -308,9 +308,6 @@
   background: transparent;
 }
 
-:is([data-style="bento"], [data-style="carbon"]) .mk-card,
-:is([data-style="bento"], [data-style="carbon"]) .mk-market-card,
-:is([data-style="bento"], [data-style="carbon"]) .mk-command-summary,
 :is([data-style="bento"], [data-style="carbon"]) .hm-group,
 :is([data-style="bento"], [data-style="carbon"]) .hm-list-group,
 :is([data-style="bento"], [data-style="carbon"]) .hm-zoom-side,
@@ -322,6 +319,17 @@
   background: var(--surface);
 }
 
+:is([data-style="bento"], [data-style="carbon"]) .mk-page {
+  --mk-gap: var(--size-10);
+  --mk-card-bg: var(--surface);
+  --mk-card-pad: var(--size-16);
+  --mk-card-rule: 0;
+  --mk-card-border: 0;
+  --mk-well: var(--bg);
+  --mk-well-line: 0;
+  --mk-bar-bg: var(--bg);
+}
+
 :is([data-style="bento"], [data-style="carbon"]) .ui-island,
 :is([data-style="bento"], [data-style="carbon"]) .shell-skeleton-tools,
 :is([data-style="bento"], [data-style="carbon"]) .shell-skeleton-pane {
@@ -330,12 +338,6 @@
   background: var(--surface);
 }
 
-:is([data-style="bento"], [data-style="carbon"]) .mk-market-card[data-focused="true"] {
-  border-top: 0;
-  box-shadow: inset 0 0 0 1.5px var(--accent);
-}
-
-:is([data-style="bento"], [data-style="carbon"]) .mk-scope-bar,
 :is([data-style="bento"], [data-style="carbon"]) .etf-scope-bar {
   padding: var(--size-8) var(--size-12);
   border: 0;
@@ -394,9 +396,6 @@
 :is([data-style="bento"], [data-style="carbon"])[data-theme="light"] .window-frame,
 :is([data-style="bento"], [data-style="carbon"])[data-theme="light"] .status-bar,
 :is([data-style="bento"], [data-style="carbon"])[data-theme="light"] .mk-card,
-:is([data-style="bento"], [data-style="carbon"])[data-theme="light"] .mk-market-card,
-:is([data-style="bento"], [data-style="carbon"])[data-theme="light"] .mk-command-summary,
-:is([data-style="bento"], [data-style="carbon"])[data-theme="light"] .mk-scope-bar,
 :is([data-style="bento"], [data-style="carbon"])[data-theme="light"] .hm-group,
 :is([data-style="bento"], [data-style="carbon"])[data-theme="light"] .hm-list-group,
 :is([data-style="bento"], [data-style="carbon"])[data-theme="light"] .hm-zoom-side,
@@ -438,9 +437,6 @@
 [data-style="glass"] .window-frame,
 [data-style="glass"] .status-bar,
 [data-style="glass"] .mk-card,
-[data-style="glass"] .mk-market-card,
-[data-style="glass"] .mk-command-summary,
-[data-style="glass"] .mk-scope-bar,
 [data-style="glass"] .hm-group,
 [data-style="glass"] .hm-list-group,
 [data-style="glass"] .hm-zoom-side,
@@ -745,9 +741,6 @@
   background: transparent;
 }
 
-[data-style="glass"] .mk-card,
-[data-style="glass"] .mk-market-card,
-[data-style="glass"] .mk-command-summary,
 [data-style="glass"] .hm-group,
 [data-style="glass"] .hm-list-group,
 [data-style="glass"] .hm-zoom-side,
@@ -756,7 +749,17 @@
   padding: var(--size-16);
 }
 
-[data-style="glass"] .mk-scope-bar,
+[data-style="glass"] .mk-page {
+  --mk-gap: var(--size-10);
+  --mk-card-bg: var(--glass);
+  --mk-card-pad: var(--size-16);
+  --mk-card-rule: 0;
+  --mk-card-border: 0;
+  --mk-well: var(--bg);
+  --mk-well-line: var(--size-1) solid var(--line-subtle);
+  --mk-bar-bg: var(--glass-solid);
+}
+
 [data-style="glass"] .etf-scope-bar {
   padding: var(--size-8) var(--size-12);
 }
@@ -813,9 +816,6 @@
   [data-style="glass"] .window-frame,
   [data-style="glass"] .status-bar,
   [data-style="glass"] .mk-card,
-  [data-style="glass"] .mk-market-card,
-  [data-style="glass"] .mk-command-summary,
-  [data-style="glass"] .mk-scope-bar,
   [data-style="glass"] .hm-group,
   [data-style="glass"] .hm-list-group,
   [data-style="glass"] .hm-zoom-side,
@@ -840,9 +840,6 @@
   [data-style="glass"] .window-frame,
   [data-style="glass"] .status-bar,
   [data-style="glass"] .mk-card,
-  [data-style="glass"] .mk-market-card,
-  [data-style="glass"] .mk-command-summary,
-  [data-style="glass"] .mk-scope-bar,
   [data-style="glass"] .hm-group,
   [data-style="glass"] .hm-list-group,
   [data-style="glass"] .hm-zoom-side,
@@ -867,10 +864,6 @@
 [data-style="forest"] .dock-group,
 [data-style="forest"] .window-frame,
 [data-style="forest"] .status-bar,
-[data-style="forest"] .mk-card,
-[data-style="forest"] .mk-market-card,
-[data-style="forest"] .mk-command-summary,
-[data-style="forest"] .mk-scope-bar,
 [data-style="forest"] .hm-group,
 [data-style="forest"] .hm-list-group,
 [data-style="forest"] .hm-zoom-side,
@@ -1155,9 +1148,6 @@
   background: transparent;
 }
 
-[data-style="forest"] .mk-card,
-[data-style="forest"] .mk-market-card,
-[data-style="forest"] .mk-command-summary,
 [data-style="forest"] .hm-group,
 [data-style="forest"] .hm-list-group,
 [data-style="forest"] .hm-zoom-side,
@@ -1166,7 +1156,17 @@
   padding: var(--size-16);
 }
 
-[data-style="forest"] .mk-scope-bar,
+[data-style="forest"] .mk-page {
+  --mk-gap: var(--size-10);
+  --mk-card-bg: var(--surface);
+  --mk-card-pad: var(--size-16);
+  --mk-card-rule: var(--size-1) solid var(--line);
+  --mk-card-border: var(--size-1) solid var(--line);
+  --mk-well: var(--bg);
+  --mk-well-line: var(--size-1) solid var(--line-subtle);
+  --mk-bar-bg: var(--bg);
+}
+
 [data-style="forest"] .etf-scope-bar,
 [data-style="forest"] .hm-overview {
   padding: var(--size-6) var(--size-10);
@@ -1208,9 +1208,6 @@
 [data-style="forest"][data-theme="light"] .window-frame,
 [data-style="forest"][data-theme="light"] .status-bar,
 [data-style="forest"][data-theme="light"] .mk-card,
-[data-style="forest"][data-theme="light"] .mk-market-card,
-[data-style="forest"][data-theme="light"] .mk-command-summary,
-[data-style="forest"][data-theme="light"] .mk-scope-bar,
 [data-style="forest"][data-theme="light"] .hm-group,
 [data-style="forest"][data-theme="light"] .hm-list-group,
 [data-style="forest"][data-theme="light"] .hm-zoom-side,

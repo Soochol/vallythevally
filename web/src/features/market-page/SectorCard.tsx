@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import type { Market } from "../../api/generated/Market";
+import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import type { MarketOverviewSector } from "../../api/generated/MarketOverviewSector";
 import type { MarketOverviewSectorFlow } from "../../api/generated/MarketOverviewSectorFlow";
 import { useMarketSectors, useMarketThemes } from "../../api/marketOverview";
@@ -8,7 +9,7 @@ import { useMarketSource } from "../../stores/kiwoomLink";
 import { useElementSize } from "../heatmap-page/useElementSize";
 import { feedBrokerOf, useOverviewOn } from "../status/marketFeed";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
-import { CardError, CardShell, EmptyNote, FeedUnavailable, Loaded, PartView } from "./CardPart";
+import { CardError, CardShell, EmptyNote, FeedUnavailable, Loaded, MarketBasisBadge, PartView } from "./CardPart";
 import { ThemeRotationPanel } from "./ThemeRotationPanel";
 import { formatEok, signedEok, signedRate, toneOf } from "./marketFormat";
 import { layoutSectorMap, SECTOR_RATE_RANGE, sectorTileLabel, sectorTileTier } from "./sectorMap";
@@ -99,7 +100,7 @@ function SectorFlowDetail({ sector, flow, whole }: { sector: MarketOverviewSecto
   return (
     <div className="mk-sector-flow" role="region" aria-label={`${sector.name} 주체별 수급`}>
       <div className="mk-sector-flow-head">
-        <h3>{sector.name} 주체별 수급</h3>
+        <h4>{sector.name} 주체별 수급</h4>
         <span className="mk-num" data-tone={toneOf(sector.changeRate)}>{signedRate(sector.changeRate)}</span>
         <span className="mk-sector-flow-val mk-num">거래대금 {formatEok(sector.tradeValueEok)}</span>
       </div>
@@ -134,7 +135,7 @@ function SectorPreviewBar({ sector }: { sector: MarketOverviewSector }) {
   );
 }
 
-export function SectorCard({ market, enabled }: { market: Market; enabled: boolean }) {
+export function SectorCard({ scope, market, enabled }: { scope: MarketOverviewScope; market: Market; enabled: boolean }) {
   const on = useOverviewOn("sectors");
   const streaksOn = useOverviewOn("streaks");
   const marketSource = useMarketSource();
@@ -148,12 +149,13 @@ export function SectorCard({ market, enabled }: { market: Market; enabled: boole
     <CardShell
       title="업종 지도"
       card="sector"
-      note={
+      basis={<MarketBasisBadge scope={scope} />}
+      controls={
         <>
           <Segmented label="업종 보기" mode="pressed" size="sm" value={mode} options={SECTOR_MODES} onChange={(next) => setMode(next)} />
           {mode === "sectors" && (
             <>
-              <span>칸 크기 거래대금 · 색 등락률</span>
+              <span className="mk-card-meta">칸 크기 거래대금 · 색 등락률</span>
               <SectorLegend />
             </>
           )}
