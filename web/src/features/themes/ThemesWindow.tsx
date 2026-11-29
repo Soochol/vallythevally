@@ -24,10 +24,10 @@ function ThemeMembersPanel({ code, windowId }: { code: string; windowId: WindowI
   const queryClient = useQueryClient();
   const query = useKiwoomThemeMembers(code, true, 1);
 
-  if (query.isPending) {
+  if (query.isPending && query.data === undefined) {
     return <div className="thm-members"><span className="thm-meta">구성 종목을 불러오는 중…</span></div>;
   }
-  if (query.isError) {
+  if (query.isError && query.data === undefined) {
     return (
       <div className="thm-members">
         <ErrorState message="구성 종목을 불러오지 못했습니다" retry={() => void query.refetch()} />
@@ -40,6 +40,12 @@ function ThemeMembersPanel({ code, windowId }: { code: string; windowId: WindowI
   }
   return (
     <div className="thm-members">
+      {query.isError && (
+        <div className="thm-members-stale" role="status">
+          <span>받지 못했습니다</span>
+          <button type="button" className="btn btn-sm" onClick={() => void query.refetch()}>다시 시도</button>
+        </div>
+      )}
       {members.map((member, index) => (
         <button
           key={member.symbol}
@@ -100,14 +106,17 @@ export function ThemesWindow({ id }: { id: WindowId }) {
           onChange={setSort}
         />
         <span className="thm-spacer" />
+        {query.isError && query.data !== undefined && (
+          <span className="thm-stale" role="status" data-testid="themes-stale">받지 못했습니다</span>
+        )}
         <span className="thm-meta">{themes.length > 0 ? `${themes.length}개 테마` : "테마 리더보드"}</span>
       </div>
       <div className="thm-body">
         {!connected ? (
           <FeedConnectGate message={link?.message} />
-        ) : query.isPending ? (
+        ) : query.isPending && query.data === undefined ? (
           <Skeleton label="테마 리더보드를 불러오는 중" rows={8} />
-        ) : query.isError ? (
+        ) : query.isError && query.data === undefined ? (
           <ErrorState message="테마 목록을 불러오지 못했습니다" retry={() => void query.refetch()} />
         ) : themes.length === 0 ? (
           <EmptyState title="표시할 테마가 없습니다" />

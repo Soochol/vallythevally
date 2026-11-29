@@ -26,6 +26,21 @@
   font-size: var(--fs-xs);
   color: var(--text-3);
 }
+.thm-stale {
+  flex: none;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--warning);
+}
+.thm-members-stale {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-6);
+  padding: var(--size-2) var(--size-6);
+  font-size: var(--fs-xs);
+  color: var(--warning);
+}
 .thm-body {
   flex: 1;
   min-height: 0;
