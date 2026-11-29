@@ -112,7 +112,7 @@
   .br-tbl-head, .br-tbl-row { grid-template-columns:minmax(0, 1.1fr) minmax(var(--size-32), 0.65fr) minmax(var(--size-42), 0.8fr) minmax(0, 1.1fr) minmax(var(--size-32), 0.65fr) minmax(var(--size-42), 0.8fr); }
   .br-tbl-head > span, .br-tbl-name, .br-tbl-qty, .br-tbl-tot-label, .br-tbl-tot-val { padding:0 var(--size-4); }
 }
-.br-tr { display:flex; flex:1; flex-direction:column; min-height:0; min-width:0; overflow:hidden; background:var(--surface); }
+.br-tr { display:flex; flex:1; flex-direction:column; min-height:0; min-width:0; overflow-y:auto; overflow-x:hidden; background:var(--surface); }
 .br-tr-bar { display:flex; flex:none; align-items:center; justify-content:space-between; gap:var(--size-6); min-height:var(--size-28); padding:var(--size-2) var(--s3); border-bottom:var(--size-1) solid var(--line); background:var(--surface); overflow-x:auto; scrollbar-width:none; }
 .br-tr-bar::-webkit-scrollbar { display:none; }
 .br-tr-controls { display:inline-flex; flex:none; align-items:center; gap:var(--size-4); }
@@ -140,7 +140,7 @@
 .br-tr-conf[data-level=medium] { border-color:color-mix(in srgb, var(--warning) 40%, transparent); background:var(--warning-soft); color:var(--warning); }
 .br-tr-conf[data-level=low] { border-color:color-mix(in srgb, var(--danger) 40%, transparent); background:var(--danger-soft); color:var(--danger); }
 .br-tr-range-tag { color:var(--text-2); font-family:var(--font-mono); font-size:var(--fs-xs); font-weight:500; white-space:nowrap; }
-.br-tr-stage { position:relative; display:flex; flex:1 1 0; align-items:stretch; justify-content:center; min-height:var(--size-220); padding:var(--size-2) var(--size-4); background:var(--chart-bg); overflow:hidden; }
+.br-tr-stage { position:relative; display:flex; flex:1 1 0; align-items:stretch; justify-content:center; min-height:var(--size-120); padding:var(--size-2) var(--size-4); background:var(--chart-bg); overflow:hidden; }
 .br-tr-sankey { display:block; width:100%; height:100%; user-select:none; }
 .br-tr-empty-stage { margin:auto; padding:var(--s4); color:var(--text-3); font-size:var(--fs-s); }
 .br-tr-link { cursor:pointer; }
