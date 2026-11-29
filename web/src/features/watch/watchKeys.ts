@@ -22,11 +22,113 @@ export interface RowPreviewStore {
   get(): string | null;
   set(key: string | null): void;
   subscribe(key: string, listener: () => void): () => void;
+  subscribeAny(listener: () => void): () => void;
+}
+
+export type ActiveWatchTarget =
+  | { readonly kind: "none" }
+  | { readonly kind: "row"; readonly key: string }
+  | { readonly kind: "code"; readonly code: SymbolCode };
+
+export interface ActiveRowStore {
+  get(): ActiveWatchTarget;
+  isActive(code: SymbolCode, key: string): boolean;
+  set(target: ActiveWatchTarget): void;
+  subscribe(code: SymbolCode, key: string, listener: () => void): () => void;
+}
+
+const sameActiveTarget = (a: ActiveWatchTarget, b: ActiveWatchTarget): boolean => {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === "none") return true;
+  if (a.kind === "row" && b.kind === "row") return a.key === b.key;
+  if (a.kind === "code" && b.kind === "code") return a.code === b.code;
+  return false;
+};
+
+export function createActiveRowStore(initial: ActiveWatchTarget = { kind: "none" }): ActiveRowStore {
+  let current: ActiveWatchTarget = initial;
+  const byKey = new Map<string, Set<() => void>>();
+  const byCode = new Map<SymbolCode, Set<() => void>>();
+
+  const addBucket = <K,>(map: Map<K, Set<() => void>>, id: K, listener: () => void) => {
+    let bucket = map.get(id);
+    if (!bucket) {
+      bucket = new Set();
+      map.set(id, bucket);
+    }
+    bucket.add(listener);
+  };
+
+  const removeBucket = <K,>(map: Map<K, Set<() => void>>, id: K, listener: () => void) => {
+    const bucket = map.get(id);
+    if (!bucket) return;
+    bucket.delete(listener);
+    if (bucket.size === 0) map.delete(id);
+  };
+
+  const collect = (target: ActiveWatchTarget, out: Set<() => void>) => {
+    const bucket = target.kind === "row" ? byKey.get(target.key) : target.kind === "code" ? byCode.get(target.code) : undefined;
+    if (bucket) for (const listener of bucket) out.add(listener);
+  };
+
+  return {
+    get: () => current,
+    isActive: (code, key) => (current.kind === "row" ? current.key === key : current.kind === "code" ? current.code === code : false),
+    set: (next) => {
+      if (sameActiveTarget(current, next)) return;
+      const previous = current;
+      current = next;
+      const affected = new Set<() => void>();
+      collect(previous, affected);
+      collect(next, affected);
+      for (const listener of affected) listener();
+    },
+    subscribe: (code, key, listener) => {
+      addBucket(byKey, key, listener);
+      addBucket(byCode, code, listener);
+      return () => {
+        removeBucket(byKey, key, listener);
+        removeBucket(byCode, code, listener);
+      };
+    },
+  };
+}
+
+export function watchActiveTarget(sender: WindowId | null, previewKey: string | null, selectedKey: string | null): ActiveWatchTarget {
+  if (previewKey !== null) return { kind: "row", key: previewKey };
+  const layoutState = useLayoutStore.getState();
+  if (sender !== null) {
+    const win = layoutState.layout.windows.find((w) => w.id === sender);
+    if (win && win.link === null) return selectedKey === null ? { kind: "none" } : { kind: "row", key: selectedKey };
+  }
+  const watched = watchedSymbol(layoutState.layout, sender, useSelectionStore.getState().activeCell, layoutState.groupSymbols);
+  return watched === null ? { kind: "none" } : { kind: "code", code: watched };
+}
+
+export function syncWatchActiveRows(
+  activeRow: ActiveRowStore,
+  sender: WindowId | null,
+  preview: RowPreviewStore | null,
+  selection: RowPreviewStore,
+): () => void {
+  const sync = () => activeRow.set(watchActiveTarget(sender, preview?.get() ?? null, selection.get()));
+  sync();
+  const stopLayout = useLayoutStore.subscribe(sync);
+  const stopSelection = useSelectionStore.subscribe(sync);
+  const stopPreview = preview?.subscribeAny(sync);
+  const stopRowSelection = selection.subscribeAny(sync);
+  return () => {
+    stopLayout();
+    stopSelection();
+    stopPreview?.();
+    stopRowSelection();
+  };
 }
 
 export function createRowPreviewStore(): RowPreviewStore {
   let current: string | null = null;
   const listeners = new Map<string, Set<() => void>>();
+  const anyListeners = new Set<() => void>();
   const notifyKey = (key: string) => {
     const bucket = listeners.get(key);
     if (bucket) for (const listener of bucket) listener();
@@ -45,6 +147,7 @@ export function createRowPreviewStore(): RowPreviewStore {
         notifyKey(previous);
         notifyKey(next);
       }
+      for (const listener of anyListeners) listener();
     },
     subscribe: (key, listener) => {
       let bucket = listeners.get(key);
@@ -58,12 +161,19 @@ export function createRowPreviewStore(): RowPreviewStore {
         if (bucket.size === 0) listeners.delete(key);
       };
     },
+    subscribeAny: (listener) => {
+      anyListeners.add(listener);
+      return () => {
+        anyListeners.delete(listener);
+      };
+    },
   };
 }
 
 export function createRowSelectionStore(): RowPreviewStore {
   let current: string | null = null;
   const listeners = new Map<string, Set<() => void>>();
+  const anyListeners = new Set<() => void>();
   const notifyKey = (key: string) => {
     const bucket = listeners.get(key);
     if (bucket) for (const listener of bucket) listener();
@@ -76,6 +186,7 @@ export function createRowSelectionStore(): RowPreviewStore {
       current = next;
       if (previous !== null) notifyKey(previous);
       if (next !== null) notifyKey(next);
+      for (const listener of anyListeners) listener();
     },
     subscribe: (key, listener) => {
       let bucket = listeners.get(key);
@@ -87,6 +198,12 @@ export function createRowSelectionStore(): RowPreviewStore {
       return () => {
         bucket.delete(listener);
         if (bucket.size === 0) listeners.delete(key);
+      };
+    },
+    subscribeAny: (listener) => {
+      anyListeners.add(listener);
+      return () => {
+        anyListeners.delete(listener);
       };
     },
   };
@@ -152,11 +269,19 @@ function focusedRowKey(scroller: HTMLElement | null): string | null {
   return active.closest<HTMLElement>("li[data-row]")?.dataset.row ?? null;
 }
 
-function focusAndRevealRow(scroller: HTMLElement | null, key: string) {
+function focusAndRevealRow(scroller: HTMLElement | null, key: string, revealOffscreen?: (key: string) => boolean) {
   if (!scroller) return;
-  const line = scroller.querySelector<HTMLElement>(`li[data-row="${CSS.escape(key)}"]`);
+  const selector = `li[data-row="${CSS.escape(key)}"]`;
+  const line = scroller.querySelector<HTMLElement>(selector);
   const button = line?.querySelector<HTMLElement>("[data-main]");
-  if (!line || !button) return;
+  if (!line || !button) {
+    if (revealOffscreen?.(key)) {
+      requestAnimationFrame(() => {
+        scroller.querySelector<HTMLElement>(`${selector} [data-main]`)?.focus({ preventScroll: true });
+      });
+    }
+    return;
+  }
   button.focus({ preventScroll: true });
   const room = scroller.getBoundingClientRect();
   const at = line.getBoundingClientRect();
@@ -171,12 +296,13 @@ interface UseWatchKeysOptions {
   collapsed: readonly string[];
   scroller: RefObject<HTMLElement | null>;
   preview: RowPreviewStore;
+  revealOffscreen?: (key: string) => boolean;
 }
 
-export function useWatchKeys({ enabled, sender, list, collapsed, scroller, preview }: UseWatchKeysOptions) {
+export function useWatchKeys({ enabled, sender, list, collapsed, scroller, preview, revealOffscreen }: UseWatchKeysOptions) {
   const queryClient = useQueryClient();
-  const latest = useRef({ list, collapsed });
-  latest.current = { list, collapsed };
+  const latest = useRef({ list, collapsed, revealOffscreen });
+  latest.current = { list, collapsed, revealOffscreen };
 
   useEffect(() => {
     if (!enabled || sender === null) return;
@@ -230,7 +356,7 @@ export function useWatchKeys({ enabled, sender, list, collapsed, scroller, previ
       if (event.repeat) {
         pending = next;
         preview.set(key);
-        focusAndRevealRow(scroller.current, key);
+        focusAndRevealRow(scroller.current, key, latest.current.revealOffscreen);
         clearTimer();
         timer = setTimeout(commitPending, WATCH_REPEAT_COMMIT_MS);
         return;
@@ -239,7 +365,7 @@ export function useWatchKeys({ enabled, sender, list, collapsed, scroller, previ
       clearTimer();
       openSymbol(next.code);
       preview.set(null);
-      focusAndRevealRow(scroller.current, key);
+      focusAndRevealRow(scroller.current, key, latest.current.revealOffscreen);
     };
 
     const onKeyUp = (event: KeyboardEvent) => {

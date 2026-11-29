@@ -213,3 +213,35 @@ test("범위를 바꾸고 다른 화면을 다녀온 최신 결과는 뒤늦은 
   await expect(newestPrice).toHaveText("61,500*");
   await expect(panel(page).getByRole("alert")).toHaveCount(0);
 });
+
+test("폭 280px에서 추가 열이 있어도 가로 스크롤이 생기지 않고 빠진 열은 열 팝오버에 숨김으로 표시한다", async ({ scenario, screener, page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  scenario.documents.saveScreens({ screens: [screen], revision: 1 });
+  screener.showStatus(readyStatus());
+  const baseline = currentResult();
+  screener.showResult({
+    ...baseline,
+    rows: baseline.rows.map((r, index) => ({
+      ...r,
+      programNetMillionWon: 1200 + index * 50,
+      whaleNetMillionWon: 800 + index * 30,
+      viCount: 2,
+    })),
+  });
+
+  await page.goto("/");
+  await openScreener(page);
+  await runButton(page).click();
+  await expect(rows(page)).toHaveCount(baseline.rows.length);
+
+  await panel(page).evaluate((aside) => {
+    const target = aside as HTMLElement;
+    target.style.width = "280px";
+    target.style.maxWidth = "280px";
+  });
+
+  await expect.poll(async () => results(page).locator("[data-screener-scroll]").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await results(page).getByRole("button", { name: "스크리너 열 설정" }).click();
+  const pop = page.getByRole("dialog", { name: "스크리너 열 설정" });
+  await expect(pop).toContainText("창이 좁아 숨김");
+});

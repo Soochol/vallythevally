@@ -55,7 +55,7 @@ export function SentenceEditor({ screenEditing, chosen, entries, blocked, menu, 
   const invalid = !checked.ok;
   const summary = screenSummary(chosen.screen);
   return <section ref={section} aria-label="조건식 편집" className="flex-none border-b border-line">
-    <div ref={head} data-chart-control className="flex h-[var(--win-head-h)] items-center gap-1 pl-2 pr-1.5 phone:h-[52px]">
+    <div ref={head} data-chart-control title={summary.full} className="flex h-[var(--win-head-h)] items-center gap-1 pl-2 pr-1.5 phone:h-[52px]">
       <fieldset disabled={busy} className="contents">
         <ScreenerMenu label="조건식 고르기" items={entries.map((entry) => ({ kind: "radio", label: entry.title, checked: entry.source.id === chosen.source.id, onSelect: () => choose(entry.source.id) }))}><span className="truncate text-b font-[700]">{chosen.title}</span><ChevronIcon /></ScreenerMenu>
         {chosen.dirty && <ChangedBadge />}
@@ -66,7 +66,7 @@ export function SentenceEditor({ screenEditing, chosen, entries, blocked, menu, 
       <RunButton running={running} disabled={blocked || running || busy || invalid} title={blocked ? BLOCKED_HINT : undefined} onRun={onRun} />
       {menu(screenItems)}
     </div>
-    <p data-screen-summary title={summary.full} className="mx-2.5 mb-2 truncate rounded-s border border-line-subtle bg-[color-mix(in_srgb,var(--raised)_35%,transparent)] px-2 py-1 text-xs text-text-2">{summary.line}</p>
+    <p data-screen-summary title={summary.full} className="screener-summary mx-2.5 mb-1.5 truncate rounded-s border border-line-subtle bg-[color-mix(in_srgb,var(--raised)_35%,transparent)] px-2 py-0.5 text-xs text-text-2">{summary.line}</p>
     {rename !== null && <Popover anchor={head} focusTarget={renameOpener} role="dialog" aria-label="조건식 이름 바꾸기" onClose={() => setRename(null)} className="p-3">
       <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); change((d) => ({ ...d, name: rename })); setRename(null); }}>
         <label className="text-s">조건식 이름<input autoFocus aria-label="조건식 이름" value={rename} onChange={(e) => setRename(e.target.value)} className="ui-field mt-1 w-full px-2" /></label>

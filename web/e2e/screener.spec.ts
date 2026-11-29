@@ -575,3 +575,102 @@ for (const width of [320, 360]) {
     });
   });
 }
+
+test("연동 색이 꺼진 스크리너 창에서 줄 클릭과 방향키는 차트를 바꾸지 않고 창 안 선택을 옮긴다", async ({ scenario, screener, page }) => {
+  const layout = scenario.documents.layout();
+  scenario.documents.saveLayout({
+    ...layout,
+    revision: layout.revision + 1,
+    windows: layout.windows.map((w) => (w.kind === "screener" ? { ...w, link: null } : w)),
+  });
+  scenario.documents.saveScreens({
+    revision: 1,
+    screens: [{ id: "unlinked", name: "연동 끔 확인", markets: [], exclude: [], conditions: [{ kind: "new_high", period: "D", field: "close", n: 1, recentBars: 1 }] }],
+  });
+  screener.showStatus(readyStatus());
+  screener.showResult(resultRows([["110010", "가상전자", "11-06"], ["110020", "가상화학", "11-06"], ["110030", "가상바이오", "11-06"]]));
+
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  const initialChart = await cell(page).getAttribute("aria-label");
+  await openScreener(page);
+  await runButton(page).click();
+  await expect(rows(page)).toHaveCount(3);
+
+  await rows(page).nth(0).getByRole("button").click();
+  await expect(rows(page).nth(0).getByRole("button")).toHaveAttribute("aria-current", "true");
+  await expect(cell(page)).toHaveAttribute("aria-label", initialChart!);
+
+  await page.keyboard.press("ArrowDown");
+  await expect(rows(page).nth(1).getByRole("button")).toHaveAttribute("aria-current", "true");
+  await expect(rows(page).nth(0).getByRole("button")).not.toHaveAttribute("aria-current", "true");
+  await expect(cell(page)).toHaveAttribute("aria-label", initialChart!);
+});
+
+test("아래로 스크롤한 뒤 ↑로 위 줄을 고르면 고른 줄의 위쪽이 고정 표 머리 아래에 놓인다", async ({ scenario, screener, page }) => {
+  await page.setViewportSize({ width: 1280, height: 520 });
+  scenario.documents.saveScreens({
+    revision: 1,
+    screens: [{ id: "scroll-up", name: "위 이동 확인", markets: [], exclude: [], conditions: [{ kind: "new_high", period: "D", field: "close", n: 1, recentBars: 1 }] }],
+  });
+  screener.showStatus(readyStatus());
+  const many = Array.from({ length: 30 }, (_, i) => [`1103${String(i).padStart(2, "0")}`, `가상종목${i}`, "11-06"] as const);
+  scenario.on((url) => url.pathname.startsWith("/api/symbols/1103"), (request) => {
+    const code = new URL(request.url()).pathname.split("/").pop()!;
+    return { body: { code, name: `가상종목${code.slice(4)}`, kind: "common", market: "kospi", nxtEnabled: false } };
+  });
+  screener.showResult(resultRows(many));
+
+  await page.goto("/");
+  await openScreener(page);
+  await runButton(page).click();
+  await expect(rows(page).first()).toBeVisible();
+
+  await results(page).locator("table").evaluate((table) => {
+    let scroller = table.parentElement;
+    while (scroller && scroller.scrollHeight <= scroller.clientHeight) scroller = scroller.parentElement;
+    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+  });
+  const lastCode = many[many.length - 1]![0];
+  const lastRow = results(page).locator(`tr[data-code="${lastCode}"]`);
+  await lastRow.getByRole("button").click();
+  await expect(lastRow.getByRole("button")).toHaveAttribute("aria-current", "true");
+
+  for (let step = 0; step < 15; step++) {
+    await page.keyboard.press("ArrowUp");
+  }
+  const targetCode = many[many.length - 1 - 15]![0];
+  const targetRow = results(page).locator(`tr[data-code="${targetCode}"]`);
+  await expect(targetRow.getByRole("button")).toHaveAttribute("aria-current", "true");
+  const gap = await targetRow.evaluate((tr) => {
+    const thead = tr.closest("table")!.querySelector("thead")!.getBoundingClientRect();
+    return tr.getBoundingClientRect().top - thead.bottom;
+  });
+  expect(gap).toBeGreaterThanOrEqual(-0.5);
+});
+
+test("결과 목록을 아래로 스크롤해도 개수 줄과 결과 내 검색 입력이 그대로 보인다", async ({ scenario, screener, page }) => {
+  await page.setViewportSize({ width: 1280, height: 520 });
+  scenario.documents.saveScreens({
+    revision: 1,
+    screens: [{ id: "sticky-filter", name: "필터 고정 확인", markets: [], exclude: [], conditions: [{ kind: "new_high", period: "D", field: "close", n: 1, recentBars: 1 }] }],
+  });
+  screener.showStatus(readyStatus());
+  const many = Array.from({ length: 40 }, (_, i) => [`1104${String(i).padStart(2, "0")}`, `가상종목${i}`, "11-06"] as const);
+  screener.showResult(resultRows(many));
+
+  await page.goto("/");
+  await openScreener(page);
+  await runButton(page).click();
+  await expect(rows(page).first()).toBeVisible();
+
+  const search = results(page).getByRole("searchbox", { name: "결과 내 검색" });
+  const beforeTop = (await search.boundingBox())!.y;
+
+  await results(page).locator("[data-screener-scroll]").evaluate((box) => {
+    box.scrollTop = box.scrollHeight;
+  });
+
+  await expect(search).toBeVisible();
+  expect((await search.boundingBox())!.y).toBeCloseTo(beforeTop, 1);
+});

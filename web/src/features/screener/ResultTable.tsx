@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerResult } from "../../api/generated/ScreenerResult";
 import type { ScreenerRow } from "../../api/generated/ScreenerRow";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
-import { direction, formatMillionWonCompact, formatPercent, formatPrice, MINUS } from "../../lib/format";
+import { direction, formatMillionWonCompact, formatPercent, formatPrice, formatSignedMillionWonCompact, MINUS } from "../../lib/format";
 import {
   matchedDateText,
   nextSort,
@@ -14,13 +14,14 @@ import {
   type ScreenerExtraColumn,
 } from "../../lib/screener";
 import { WATCH_COLUMN_LABEL } from "../../lib/watchlist";
-import { useCell } from "../../stores/layout";
+import { chartWindow, useLayoutStore } from "../../stores/layout";
 import { useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
 import { addRowToCompare } from "../list/symbolRowMenu";
 import { ClockIcon, SortIcon } from "../icons";
+import { visibleRowRange } from "../order/priceRange";
 import { ResultRowMenu, type ResultMenuState } from "./ResultRowMenu";
-import { activeScreenerColumns } from "./ScreenerColumnPicker";
+import { activeScreenerColumns, SCREENER_EXTRA_WIDTH } from "./ScreenerColumnPicker";
 import {
   LIST_COLUMN_GAP,
   LIST_EDGE,
@@ -39,13 +40,6 @@ const BASE_COLUMNS: readonly { key: ResultSortKey; label: string }[] = [
   { key: "close", label: WATCH_COLUMN_LABEL.price },
   { key: "changeRate", label: "등락률" },
 ];
-const EXTRA_COLUMN_WIDTH: Record<ScreenerExtraColumn, number> = {
-  tradedMillionWon: 64,
-  programNetMillionWon: 74,
-  whaleNetMillionWon: 74,
-  viCount: 44,
-  matchedDate: 54,
-};
 const CELL_AFTER_FIRST = "pl-1";
 export const RESULT_KEYS_HINT = "↑↓ 결과 이동 · ↵ 칸에 열기";
 
@@ -77,19 +71,186 @@ export interface KeyboardFocusRequest {
   seq: number;
 }
 
+const DEFAULT_ROW_HEIGHT = 34;
+const PHONE_ROW_HEIGHT = 48;
+const FIRST_PAINT_HEIGHT = 600;
+const VIRTUAL_OVERSCAN = 12;
+
+interface ColumnMaxes {
+  readonly traded: number;
+  readonly program: number;
+  readonly whale: number;
+}
+
+interface ResultRowProps {
+  readonly row: ScreenerRow;
+  readonly rowIndex: number;
+  readonly active: boolean;
+  readonly menuOpen: boolean;
+  readonly desktop: boolean;
+  readonly screen: Screen;
+  readonly asOf: ScreenerResult["asOf"];
+  readonly lastIndex: number;
+  readonly activeExtra: readonly ScreenerExtraColumn[];
+  readonly showBars: boolean;
+  readonly maxes: ColumnMaxes;
+  readonly onSelect: (code: SymbolCode) => void;
+  readonly onOpenMenu: (code: SymbolCode, x: number, y: number, restoreFocus: boolean) => void;
+}
+
+const ResultRow = memo(function ResultRow({
+  row,
+  rowIndex,
+  active,
+  menuOpen,
+  desktop,
+  screen,
+  asOf,
+  lastIndex,
+  activeExtra,
+  showBars,
+  maxes,
+  onSelect,
+  onOpenMenu,
+}: ResultRowProps) {
+  const rowShadow = rowIndex > 0 ? "shadow-[inset_0_1px_0_var(--line-subtle)]" : "";
+  return (
+    <tr
+      data-code={row.symbol}
+      data-active={active || undefined}
+      aria-selected={active}
+      onClick={() => onSelect(row.symbol)}
+      onContextMenu={desktop ? (e) => { e.preventDefault(); onOpenMenu(row.symbol, e.clientX, e.clientY, false); } : undefined}
+      className={`${LIST_ROW_HEIGHT} scroll-mt-7 cursor-pointer phone:h-12 ${listRowFill(active)} ${rowShadow} has-[[data-result-row]:focus-visible]:shadow-[inset_0_0_0_2px_var(--accent)]`}
+    >
+      <td className="pl-3">
+        <button
+          type="button"
+          data-chart-control
+          data-result-row
+          aria-current={active || undefined}
+          className="block w-full min-w-0 text-left outline-none"
+          onMouseDown={(e) => {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+          }}
+          aria-haspopup={desktop ? "menu" : undefined}
+          aria-expanded={desktop ? menuOpen : undefined}
+          aria-keyshortcuts={desktop ? "Shift+Enter Shift+F10" : undefined}
+          onKeyDown={desktop ? (e) => {
+            if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+              e.preventDefault();
+              const box = e.currentTarget.getBoundingClientRect();
+              onOpenMenu(row.symbol, box.x, box.bottom, true);
+            } else if (e.shiftKey && e.key === "Enter" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+              e.preventDefault();
+              const cellId = useSelectionStore.getState().activeCell;
+              addRowToCompare(cellId, chartWindow(useLayoutStore.getState().layout, cellId), row.symbol, row.name);
+            }
+          } : undefined}
+        >
+          <SymbolName name={row.name} code={row.symbol} />
+        </button>
+      </td>
+      <td className={CELL_AFTER_FIRST} title={`최신 일봉 ${row.latestBarDate}${row.provisional ? " · 당일 요약 잠정" : ""}`}>
+        <PriceText>
+          <span className="inline-flex flex-row-reverse items-center gap-0.5">
+            {formatPrice(row.close, false)}
+            {row.provisional && <span aria-label="잠정" className="text-warning">*</span>}
+            {row.latestBarDate !== asOf && <span role="img" aria-label={`최신 일봉 ${row.latestBarDate.slice(5)}`} className="mr-0.5 inline-flex text-text-3"><ClockIcon /></span>}
+          </span>
+        </PriceText>
+      </td>
+      <td className={`${CELL_AFTER_FIRST} ${lastIndex === 2 ? "pr-3" : ""}`}>
+        {row.changeRate === null ? <span className="block text-right text-xs text-text-3">—</span> : <RateBadge direction={direction(row.changeRate)}>{formatPercent(row.changeRate)}</RateBadge>}
+      </td>
+      {activeExtra.map((col, extraIdx) => {
+        const pad = `${CELL_AFTER_FIRST} ${extraIdx === activeExtra.length - 1 ? "pr-3" : ""}`;
+        if (col === "tradedMillionWon") {
+          const val = row.tradedMillionWon;
+          return (
+            <td key={col} className={`${pad} text-right text-xs`}>
+              {val === undefined ? (
+                <span className="text-text-3">—</span>
+              ) : (
+                <span className="relative inline-flex h-[var(--ctl-xs)] w-full items-center justify-end overflow-hidden rounded-s px-1">
+                  {showBars && maxes.traded > 0 && (
+                    <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("accent", val)}`} style={{ width: `${barWidthPct(val, maxes.traded)}%` }} />
+                  )}
+                  <span className="relative text-text-2">{formatMillionWonCompact(val)}</span>
+                </span>
+              )}
+            </td>
+          );
+        }
+        if (col === "programNetMillionWon") {
+          const val = row.programNetMillionWon;
+          return (
+            <td key={col} className={`${pad} text-right text-xs`} title={val === undefined ? undefined : formatSignedMillion(val)}>
+              {val === undefined ? (
+                <span className="text-text-3">—</span>
+              ) : (
+                <span className="relative inline-flex h-[var(--ctl-xs)] w-full items-center justify-end overflow-hidden rounded-s px-1">
+                  {showBars && maxes.program > 0 && val !== 0 && (
+                    <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("signed", val)}`} style={{ width: `${barWidthPct(val, maxes.program)}%` }} />
+                  )}
+                  <span className={`relative font-[500] ${amountTone(val)}`}>{formatSignedMillionWonCompact(val)}</span>
+                </span>
+              )}
+            </td>
+          );
+        }
+        if (col === "whaleNetMillionWon") {
+          const val = row.whaleNetMillionWon;
+          return (
+            <td key={col} className={`${pad} text-right text-xs`} title={val === undefined ? undefined : formatSignedMillion(val)}>
+              {val === undefined ? (
+                <span className="text-text-3">—</span>
+              ) : (
+                <span className="relative inline-flex h-[var(--ctl-xs)] w-full items-center justify-end overflow-hidden rounded-s px-1">
+                  {showBars && maxes.whale > 0 && val !== 0 && (
+                    <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("signed", val)}`} style={{ width: `${barWidthPct(val, maxes.whale)}%` }} />
+                  )}
+                  <span className={`relative font-[500] ${amountTone(val)}`}>{formatSignedMillionWonCompact(val)}</span>
+                </span>
+              )}
+            </td>
+          );
+        }
+        if (col === "viCount") {
+          return (
+            <td key={col} className={`${pad} text-right text-xs text-text-2`}>
+              {row.viCount === undefined ? <span className="text-text-3">—</span> : `${row.viCount.toLocaleString("ko-KR")}회`}
+            </td>
+          );
+        }
+        const matched = matchedDateText(screen, row.matchedDate, asOf);
+        return (
+          <td key={col} className={`${pad} text-right text-xs ${matched.current ? "font-[600] text-accent" : "text-text-3"}`}>
+            {matched.text}
+          </td>
+        );
+      })}
+    </tr>
+  );
+});
+
 interface Props {
   screen: Screen;
   asOf: ScreenerResult["asOf"];
   rows: readonly ScreenerRow[];
   selected: SymbolCode | null;
   keyboardFocus?: KeyboardFocusRequest | null;
+  fittedExtra?: readonly ScreenerExtraColumn[];
+  scrollerRef?: RefObject<HTMLDivElement | null>;
   sort: ResultSort;
   onSort(sort: ResultSort): void;
   onSelect(code: SymbolCode): void;
   onOpenInCell(code: SymbolCode): void;
 }
 
-export function ResultTable({ screen, asOf, rows, selected, keyboardFocus = null, sort, onSort, onSelect, onOpenInCell }: Props) {
+export const ResultTable = memo(function ResultTable({ screen, asOf, rows, selected, keyboardFocus = null, fittedExtra, scrollerRef, sort, onSort, onSelect, onOpenInCell }: Props) {
   const table = useRef<HTMLTableElement>(null);
   const lastPointerPos = useRef<{ x: number; y: number } | null>(null);
   const handledKeyboardSeq = useRef(keyboardFocus?.seq ?? 0);
@@ -98,44 +259,100 @@ export function ResultTable({ screen, asOf, rows, selected, keyboardFocus = null
   const extraColumns = useScreenerStore((s) => s.extraColumns);
   const hiddenAutoColumns = useScreenerStore((s) => s.hiddenAutoColumns);
   const showBars = useScreenerStore((s) => s.showBars);
+  const [viewport, setViewport] = useState(() => ({
+    top: 0,
+    height: FIRST_PAINT_HEIGHT,
+    rowHeight: desktop ? DEFAULT_ROW_HEIGHT : PHONE_ROW_HEIGHT,
+  }));
 
-  const blurRowFocus = () => {
+  const resolveScroller = useCallback((): HTMLElement | null => {
+    if (scrollerRef?.current) return scrollerRef.current;
+    return table.current?.closest<HTMLElement>("[data-screener-scroll]") ?? null;
+  }, [scrollerRef]);
+
+  const measureViewport = useCallback(() => {
+    const scroller = resolveScroller();
+    const rowHeight = desktop
+      ? (scroller ? parseFloat(getComputedStyle(scroller).getPropertyValue("--row-h")) : 0) || DEFAULT_ROW_HEIGHT
+      : PHONE_ROW_HEIGHT;
+    if (!scroller) {
+      setViewport((prev) => (prev.rowHeight === rowHeight ? prev : { ...prev, rowHeight }));
+      return;
+    }
+    const top = Math.floor(Math.max(0, scroller.scrollTop) / rowHeight) * rowHeight;
+    const height = scroller.clientHeight > 0 ? scroller.clientHeight : FIRST_PAINT_HEIGHT;
+    setViewport((prev) => (prev.top === top && prev.height === height && prev.rowHeight === rowHeight ? prev : { top, height, rowHeight }));
+  }, [desktop, resolveScroller]);
+
+  useLayoutEffect(() => {
+    measureViewport();
+    const scroller = resolveScroller();
+    if (!scroller) return;
+    scroller.addEventListener("scroll", measureViewport, { passive: true });
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measureViewport) : null;
+    observer?.observe(scroller);
+    return () => {
+      scroller.removeEventListener("scroll", measureViewport);
+      observer?.disconnect();
+    };
+  }, [measureViewport, resolveScroller]);
+
+  const blurRowFocus = useCallback(() => {
     const root = table.current;
     const activeEl = document.activeElement;
     if (root && activeEl instanceof HTMLElement && activeEl.closest("tbody") === root.tBodies[0]) {
       activeEl.blur();
     }
-  };
-  const openMenu = (code: SymbolCode, x: number, y: number, restoreFocus: boolean) => {
+  }, []);
+  const openMenu = useCallback((code: SymbolCode, x: number, y: number, restoreFocus: boolean) => {
     if (restoreFocus) table.current?.querySelector<HTMLButtonElement>(`tr[data-code="${code}"] button`)?.focus();
     else blurRowFocus();
     setMenu({ code, kind: "actions", x, y, restoreFocus });
-  };
-  const cellId = useSelectionStore((s) => s.activeCell);
-  const cell = useCell(cellId);
+  }, [blurRowFocus]);
   const menuRow = menu && rows.find((row) => row.symbol === menu.code);
   useEffect(() => { if (menu && !menuRow) setMenu(null); }, [menu, menuRow]);
+
+  const revealCode = useCallback((code: SymbolCode, focus: boolean) => {
+    const root = table.current;
+    const existing = root && [...root.querySelectorAll<HTMLTableRowElement>("tbody tr[data-code]")].find((candidate) => candidate.dataset.code === code);
+    if (existing) {
+      existing.scrollIntoView({ block: "nearest" });
+      if (focus) existing.querySelector<HTMLButtonElement>("button[data-result-row]")?.focus({ preventScroll: true });
+      return;
+    }
+    const scroller = resolveScroller();
+    const index = rows.findIndex((candidate) => candidate.symbol === code);
+    if (!scroller || index < 0) return;
+    const rowTop = index * viewport.rowHeight;
+    const rowBottom = rowTop + viewport.rowHeight;
+    const headHeight = root?.tHead?.getBoundingClientRect().height ?? 28;
+    if (rowTop < scroller.scrollTop + headHeight) scroller.scrollTop = Math.max(0, rowTop - headHeight);
+    else if (rowBottom > scroller.scrollTop + scroller.clientHeight) scroller.scrollTop = Math.max(0, rowBottom - scroller.clientHeight);
+    measureViewport();
+    if (focus) {
+      requestAnimationFrame(() => {
+        table.current?.querySelector<HTMLButtonElement>(`tr[data-code="${CSS.escape(code)}"] button[data-result-row]`)?.focus({ preventScroll: true });
+      });
+    }
+  }, [rows, viewport.rowHeight, resolveScroller, measureViewport]);
+
   useEffect(() => {
     if (!keyboardFocus || keyboardFocus.seq === handledKeyboardSeq.current) return;
     handledKeyboardSeq.current = keyboardFocus.seq;
-    const root = table.current;
-    const row = root && [...root.querySelectorAll<HTMLTableRowElement>("tbody tr")].find((candidate) => candidate.dataset.code === keyboardFocus.code);
-    if (!row) return;
-    row.scrollIntoView({ block: "nearest" });
-    row.querySelector<HTMLButtonElement>("button[data-result-row]")?.focus({ preventScroll: true });
-  }, [keyboardFocus]);
+    revealCode(keyboardFocus.code, true);
+  }, [keyboardFocus, revealCode]);
   useEffect(() => {
+    if (!selected) return;
     const root = table.current;
-    const row = root && [...root.querySelectorAll<HTMLTableRowElement>("tbody tr")].find((row) => row.dataset.code === selected);
-    if (!root || !row) return;
-    row.scrollIntoView({ block: "nearest" });
-    if (document.activeElement?.closest("tbody") === root.tBodies[0]) row.querySelector("button")?.focus({ preventScroll: true });
-  }, [selected, rows]);
+    const shouldFocus = Boolean(root && document.activeElement?.closest("tbody") === root.tBodies[0]);
+    revealCode(selected, shouldFocus);
+  }, [selected, rows, revealCode]);
 
-  const activeExtra = useMemo(
+  const computedExtra = useMemo(
     () => activeScreenerColumns(rows, extraColumns, hiddenAutoColumns),
     [rows, extraColumns, hiddenAutoColumns],
   );
+  const activeExtra = fittedExtra ?? computedExtra;
   const columns: { key: ResultSortKey; label: string }[] = useMemo(
     () => [
       ...BASE_COLUMNS,
@@ -143,7 +360,7 @@ export function ResultTable({ screen, asOf, rows, selected, keyboardFocus = null
     ],
     [activeExtra],
   );
-  const maxes = useMemo(() => {
+  const maxes = useMemo<ColumnMaxes>(() => {
     let traded = 0;
     let program = 0;
     let whale = 0;
@@ -155,21 +372,17 @@ export function ResultTable({ screen, asOf, rows, selected, keyboardFocus = null
     return { traded, program, whale };
   }, [rows]);
 
+  const range = visibleRowRange(viewport.top, viewport.height, rows.length, viewport.rowHeight, VIRTUAL_OVERSCAN);
+  const topSpacerHeight = range.start * viewport.rowHeight;
+  const bottomSpacerHeight = (rows.length - range.end) * viewport.rowHeight;
+  const visibleRows = rows.slice(range.start, range.end);
+
   const lastIndex = columns.length - 1;
-  const fixedColsWidth =
-    LIST_PRICE_WIDTH +
-    LIST_COLUMN_GAP +
-    LIST_RATE_WIDTH +
-    LIST_COLUMN_GAP +
-    (lastIndex === 2 ? LIST_EDGE : 0) +
-    activeExtra.reduce((sum, col, extraIdx) => sum + EXTRA_COLUMN_WIDTH[col] + LIST_COLUMN_GAP + (extraIdx === activeExtra.length - 1 ? LIST_EDGE : 0), 0);
-  const minTableWidth = activeExtra.length > 0 ? 112 + fixedColsWidth : undefined;
   return <>
   <table
     ref={table}
     aria-label={`${screen.name} 결과`}
     className="w-full table-fixed border-collapse text-b tabular-nums"
-    style={minTableWidth ? { minWidth: minTableWidth } : undefined}
     onPointerDown={(e) => {
       lastPointerPos.current = { x: e.clientX, y: e.clientY };
       blurRowFocus();
@@ -189,7 +402,7 @@ export function ResultTable({ screen, asOf, rows, selected, keyboardFocus = null
       {activeExtra.map((col, extraIdx) => (
         <col
           key={col}
-          style={{ width: EXTRA_COLUMN_WIDTH[col] + LIST_COLUMN_GAP + (extraIdx === activeExtra.length - 1 ? LIST_EDGE : 0) }}
+          style={{ width: SCREENER_EXTRA_WIDTH[col] + LIST_COLUMN_GAP + (extraIdx === activeExtra.length - 1 ? LIST_EDGE : 0) }}
         />
       ))}
     </colgroup>
@@ -208,115 +421,31 @@ export function ResultTable({ screen, asOf, rows, selected, keyboardFocus = null
         </th>
       ))}
     </tr></thead>
-    <tbody>{rows.map((row, rowIndex) => {
-      const active = row.symbol === selected;
-      const rowShadow = rowIndex > 0 ? "shadow-[inset_0_1px_0_var(--line-subtle)]" : "";
-      return <tr key={row.symbol} data-code={row.symbol} data-active={active || undefined} aria-selected={active} onClick={() => onSelect(row.symbol)}
-        onContextMenu={desktop ? (e) => { e.preventDefault(); openMenu(row.symbol, e.clientX, e.clientY, false); } : undefined}
-        className={`${LIST_ROW_HEIGHT} cursor-pointer phone:h-12 ${listRowFill(active)} ${rowShadow} has-[[data-result-row]:focus-visible]:shadow-[inset_0_0_0_2px_var(--accent)]`}>
-        <td className="pl-3">
-          <button type="button" data-chart-control data-result-row aria-current={active || undefined} className="block w-full min-w-0 text-left outline-none"
-            onMouseDown={(e) => {
-              if (e.button !== 0) return;
-              e.preventDefault();
-              if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-            }}
-            aria-haspopup={desktop ? "menu" : undefined} aria-expanded={desktop ? menu?.code === row.symbol : undefined}
-            aria-keyshortcuts={desktop ? "Shift+Enter Shift+F10" : undefined}
-            onKeyDown={desktop ? (e) => {
-              if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
-                e.preventDefault();
-                const box = e.currentTarget.getBoundingClientRect();
-                openMenu(row.symbol, box.x, box.bottom, true);
-              } else if (e.shiftKey && e.key === "Enter" && !e.ctrlKey && !e.metaKey && !e.altKey) {
-                e.preventDefault();
-                addRowToCompare(cellId, cell, row.symbol, row.name);
-              }
-            } : undefined}>
-            <SymbolName name={row.name} code={row.symbol} />
-          </button>
-        </td>
-        <td className={CELL_AFTER_FIRST} title={`최신 일봉 ${row.latestBarDate}${row.provisional ? " · 당일 요약 잠정" : ""}`}>
-          <PriceText>
-            <span className="inline-flex flex-row-reverse items-center gap-0.5">
-              {formatPrice(row.close, false)}
-              {row.provisional && <span aria-label="잠정" className="text-warning">*</span>}
-              {row.latestBarDate !== asOf && <span role="img" aria-label={`최신 일봉 ${row.latestBarDate.slice(5)}`} className="mr-0.5 inline-flex text-text-3"><ClockIcon /></span>}
-            </span>
-          </PriceText>
-        </td>
-        <td className={`${CELL_AFTER_FIRST} ${lastIndex === 2 ? "pr-3" : ""}`}>
-          {row.changeRate === null ? <span className="block text-right text-xs text-text-3">—</span> : <RateBadge direction={direction(row.changeRate)}>{formatPercent(row.changeRate)}</RateBadge>}
-        </td>
-        {activeExtra.map((col, extraIdx) => {
-          const pad = `${CELL_AFTER_FIRST} ${extraIdx === activeExtra.length - 1 ? "pr-3" : ""}`;
-          if (col === "tradedMillionWon") {
-            const val = row.tradedMillionWon;
-            return (
-              <td key={col} className={`${pad} text-right text-xs`}>
-                {val === undefined ? (
-                  <span className="text-text-3">—</span>
-                ) : (
-                  <span className="relative inline-flex h-[var(--ctl-xs)] w-full items-center justify-end overflow-hidden rounded-s px-1">
-                    {showBars && maxes.traded > 0 && (
-                      <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("accent", val)}`} style={{ width: `${barWidthPct(val, maxes.traded)}%` }} />
-                    )}
-                    <span className="relative text-text-2">{formatMillionWonCompact(val)}</span>
-                  </span>
-                )}
-              </td>
-            );
-          }
-          if (col === "programNetMillionWon") {
-            const val = row.programNetMillionWon;
-            return (
-              <td key={col} className={`${pad} text-right text-xs`}>
-                {val === undefined ? (
-                  <span className="text-text-3">—</span>
-                ) : (
-                  <span className="relative inline-flex h-[var(--ctl-xs)] w-full items-center justify-end overflow-hidden rounded-s px-1">
-                    {showBars && maxes.program > 0 && val !== 0 && (
-                      <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("signed", val)}`} style={{ width: `${barWidthPct(val, maxes.program)}%` }} />
-                    )}
-                    <span className={`relative font-[500] ${amountTone(val)}`}>{formatSignedMillion(val)}</span>
-                  </span>
-                )}
-              </td>
-            );
-          }
-          if (col === "whaleNetMillionWon") {
-            const val = row.whaleNetMillionWon;
-            return (
-              <td key={col} className={`${pad} text-right text-xs`}>
-                {val === undefined ? (
-                  <span className="text-text-3">—</span>
-                ) : (
-                  <span className="relative inline-flex h-[var(--ctl-xs)] w-full items-center justify-end overflow-hidden rounded-s px-1">
-                    {showBars && maxes.whale > 0 && val !== 0 && (
-                      <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("signed", val)}`} style={{ width: `${barWidthPct(val, maxes.whale)}%` }} />
-                    )}
-                    <span className={`relative font-[500] ${amountTone(val)}`}>{formatSignedMillion(val)}</span>
-                  </span>
-                )}
-              </td>
-            );
-          }
-          if (col === "viCount") {
-            return (
-              <td key={col} className={`${pad} text-right text-xs text-text-2`}>
-                {row.viCount === undefined ? <span className="text-text-3">—</span> : `${row.viCount.toLocaleString("ko-KR")}회`}
-              </td>
-            );
-          }
-          const matched = matchedDateText(screen, row.matchedDate, asOf);
-          return (
-            <td key={col} className={`${pad} text-right text-xs ${matched.current ? "font-[600] text-accent" : "text-text-3"}`}>
-              {matched.text}
-            </td>
-          );
-        })}
-      </tr>;
-    })}</tbody>
+    <tbody>
+      {topSpacerHeight > 0 && <tr aria-hidden="true" style={{ height: topSpacerHeight }}><td colSpan={columns.length} className="p-0" /></tr>}
+      {visibleRows.map((row, offset) => {
+        const rowIndex = range.start + offset;
+        return (
+          <ResultRow
+            key={row.symbol}
+            row={row}
+            rowIndex={rowIndex}
+            active={row.symbol === selected}
+            menuOpen={menu?.code === row.symbol}
+            desktop={desktop}
+            screen={screen}
+            asOf={asOf}
+            lastIndex={lastIndex}
+            activeExtra={activeExtra}
+            showBars={showBars}
+            maxes={maxes}
+            onSelect={onSelect}
+            onOpenMenu={openMenu}
+          />
+        );
+      })}
+      {bottomSpacerHeight > 0 && <tr aria-hidden="true" style={{ height: bottomSpacerHeight }}><td colSpan={columns.length} className="p-0" /></tr>}
+    </tbody>
   </table>
   {menu && menuRow && <ResultRowMenu row={menuRow} menu={menu} root={table} onOpen={() => onOpenInCell(menu.code)}
     onWatchlists={() => {
@@ -325,4 +454,4 @@ export function ResultTable({ screen, asOf, rows, selected, keyboardFocus = null
     }}
     onClose={() => setMenu((current) => current === menu ? null : current)} />}
   </>;
-}
+});

@@ -1,3 +1,7 @@
+.screener-panel { container: screener / size; }
+@container screener (max-height: 240px) {
+  .screener-summary { display: none; }
+}
 .screen-fields { padding:var(--size-24); gap:var(--size-24); }
 .screen-part { display:flex; flex-direction:column; gap:var(--size-16); }
 .screen-part + .screen-part { padding-top:var(--size-24); border-top:var(--size-1) solid var(--line); }

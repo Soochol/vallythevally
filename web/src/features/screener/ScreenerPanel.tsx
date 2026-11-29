@@ -55,7 +55,8 @@ import { Menu, type MenuItem } from "../menu/Menu";
 import { ownsChartKeyboard } from "../overlay/topLayer";
 import { DataAgeNote } from "../data-age/DataAgeNote";
 import { type KeyboardFocusRequest, RESULT_KEYS_HINT, ResultTable } from "./ResultTable";
-import { ScreenerColumnPicker } from "./ScreenerColumnPicker";
+import { activeScreenerColumns, fitScreenerColumns, ScreenerColumnPicker } from "./ScreenerColumnPicker";
+import { useFitted } from "../list/useFitted";
 import { dropPendingOpen, openResult, openResultInCell, pendingResultCode, sendToNewWatchlist, sendToWatchlist } from "./resultActions";
 import { nextResult, resultKeyAction } from "./results";
 
@@ -164,11 +165,13 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
   const [filterText, setFilterText] = useState("");
   const [onlyRising, setOnlyRising] = useState(false);
   const [onlyBothBuy, setOnlyBothBuy] = useState(false);
+  const [localSelected, setLocalSelected] = useState<SymbolCode | null>(null);
   const screenId = screen?.id ?? null;
   useEffect(() => {
     setFilterText("");
     setOnlyRising(false);
     setOnlyBothBuy(false);
+    setLocalSelected(null);
   }, [screenId]);
   const filteredRows = useMemo(() => {
     const q = filterText.trim().toLowerCase();
@@ -181,15 +184,24 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
     });
   }, [rows, filterText, onlyRising, onlyBothBuy]);
   const queryClient = useQueryClient();
-  const active = useWatchedSymbol(id);
+  const unlinked = useLayoutStore((s) => id !== null && (s.layout.windows.find((w) => w.id === id)?.link ?? null) === null);
+  const watched = useWatchedSymbol(id);
+  const active = unlinked ? localSelected : watched;
   const [editing, setEditing] = useState(false);
   const [keyboardFocus, setKeyboardFocus] = useState<KeyboardFocusRequest | null>(null);
-  const select = (code: SymbolCode) => void openResult(queryClient, code, id);
-  const selectByKey = (code: SymbolCode) => {
+  const select = useCallback((code: SymbolCode) => {
+    if (unlinked) setLocalSelected(code);
+    void openResult(queryClient, code, id);
+  }, [queryClient, id, unlinked]);
+  const selectByKey = useCallback((code: SymbolCode) => {
+    if (unlinked) setLocalSelected(code);
     setKeyboardFocus((previous) => ({ code, seq: (previous?.seq ?? 0) + 1 }));
     void openResult(queryClient, code, id);
-  };
-  const openInCell = (code: SymbolCode) => void openResultInCell(queryClient, code, id);
+  }, [queryClient, id, unlinked]);
+  const openInCell = useCallback((code: SymbolCode) => {
+    if (unlinked) setLocalSelected(code);
+    void openResultInCell(queryClient, code, id);
+  }, [queryClient, id, unlinked]);
   const execute = () => {
     void screenEditing.run().then((outcome) => {
       if (outcome.kind === "invalid" && desktop) setEditing(true);
@@ -223,7 +235,7 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
     onReset: () => { setFilterText(""); setOnlyRising(false); setOnlyBothBuy(false); },
   };
   return (
-    <aside aria-label="스크리너" data-chart-control className="flex min-h-0 min-w-0 flex-1 flex-col" onPointerDownCapture={() => { lastTouchedWindow = id; }} onFocusCapture={() => { lastTouchedWindow = id; }}>
+    <aside aria-label="스크리너" data-chart-control className="screener-panel flex min-h-0 min-w-0 flex-1 flex-col" onPointerDownCapture={() => { lastTouchedWindow = id; }} onFocusCapture={() => { lastTouchedWindow = id; }}>
       {offline && status?.lastDay && <p className="flex-none border-b border-line px-3 py-1.5 text-xs text-text-2">저장된 일봉 {status.lastDay.slice(5).replace("-", "/")}까지 · 오늘 시세는 연결 뒤에 합칩니다</p>}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="max-h-[50%] flex-none overflow-y-auto">
@@ -240,11 +252,13 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
             </header>
           )}
         </div>
-        <div className="min-h-0 flex-1 overflow-auto">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           {screen ? (
             <Results screen={screen} run={run} rows={rows} filteredRows={filteredRows} filter={resultFilter} status={status} block={block} onRun={execute} onEdit={desktop ? () => setEditing(true) : () => openDialog(id)} selected={active} keyboardFocus={keyboardFocus} onSelect={select} onOpenInCell={openInCell} />
           ) : (
-            <NoScreen query={screens} onCreate={createScreen} onPreset={createPreset} />
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <NoScreen query={screens} onCreate={createScreen} onPreset={createPreset} />
+            </div>
           )}
         </div>
       </div>
@@ -525,7 +539,7 @@ function Results({ screen, run, rows, filteredRows, filter, status, block, onRun
   if (result) return (
     <>
       {failure && (
-        <div role="alert" className="flex flex-none items-start gap-2 border-b border-line px-3 py-2">
+        <div role="alert" className="flex max-h-[40%] flex-none items-start gap-2 overflow-y-auto border-b border-line px-3 py-2">
           <span className="min-w-0 flex-1 text-s">
             <span className="block text-danger">실행하지 못했습니다: {message}</span>
             <span className="block text-xs text-text-2">{KEPT_RESULT}</span>
@@ -537,13 +551,15 @@ function Results({ screen, run, rows, filteredRows, filter, status, block, onRun
     </>
   );
   if (failure) return (
-    <StatePanel title="실행하지 못했습니다" tone="danger" action={<RetryButton disabled={block !== null} onClick={onRun} />}>
-      결과 없음. {message}
-    </StatePanel>
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <StatePanel title="실행하지 못했습니다" tone="danger" action={<RetryButton disabled={block !== null} onClick={onRun} />}>
+        결과 없음. {message}
+      </StatePanel>
+    </div>
   );
-  if (run?.kind === "running") return <FirstRun universe={status?.fullHistory.total ?? null} />;
+  if (run?.kind === "running") return <div className="min-h-0 flex-1 overflow-y-auto"><FirstRun universe={status?.fullHistory.total ?? null} /></div>;
   const { title, body } = NOT_RUN[block ?? "ready"];
-  return <StatePanel title={title}>{block === null && !desktop ? "행을 누르면 차트에서 엽니다" : body}</StatePanel>;
+  return <div className="min-h-0 flex-1 overflow-y-auto"><StatePanel title={title}>{block === null && !desktop ? "행을 누르면 차트에서 엽니다" : body}</StatePanel></div>;
 }
 
 function FirstRun({ universe }: { universe: number | null }) {
@@ -612,23 +628,37 @@ function ResultInfo({ result }: { result: ScreenerResult }) {
 
 function ResultList({ screen, result, rows, filteredRows, filter, running, rerun, onRun, onEdit, selected, keyboardFocus, onSelect, onOpenInCell }: ResultListProps) {
   const sort = useScreenerStore((s) => s.sort);
+  const setSort = useScreenerStore((s) => s.setSort);
+  const extraColumns = useScreenerStore((s) => s.extraColumns);
+  const hiddenAutoColumns = useScreenerStore((s) => s.hiddenAutoColumns);
+  const sectionRef = useRef<HTMLElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const chosenExtra = useMemo(
+    () => activeScreenerColumns(rows, extraColumns, hiddenAutoColumns),
+    [rows, extraColumns, hiddenAutoColumns],
+  );
+  const fittedExtra = useFitted(sectionRef, chosenExtra, fitScreenerColumns);
+  const hiddenExtra = useMemo(
+    () => chosenExtra.filter((col) => !fittedExtra.includes(col)),
+    [chosenExtra, fittedExtra],
+  );
   const left = result.excluded.listedTooShort + result.excluded.historyShort;
   const hasFilter = filter.query.trim() !== "" || filter.onlyRising || filter.onlyBothBuy;
   const hasBothMicro = rows.some((row) => row.programNetMillionWon !== undefined) && rows.some((row) => row.whaleNetMillionWon !== undefined);
   return (
-    <section aria-label="결과" aria-busy={running} className={`flex flex-col ${running ? "opacity-50" : ""}`}>
-      <div className="flex h-7 flex-none items-center gap-1.5 pl-3 pr-1.5 text-s">
+    <section ref={sectionRef} aria-label="결과" aria-busy={running} className={`flex min-h-0 flex-1 flex-col ${running ? "opacity-50" : ""}`}>
+      <div className="flex h-6 flex-none items-center gap-1.5 pl-3 pr-1.5 text-s phone:h-auto phone:min-h-11">
         <span className="flex-none whitespace-nowrap text-text-2">
           <span className="font-[600] text-text">{hasFilter ? `${count(filteredRows.length)} / ${count(rows.length)}` : count(rows.length)}종목</span> · {dayLabel(result.asOf, result.asOf)} 기준
         </span>
         <span className="min-w-0 flex-1 truncate text-right">
           <DataAgeNote recordedAt={result.collectionCompletedAt} cadence="screener" />
         </span>
-        {rows.length > 0 && <ScreenerColumnPicker rows={rows} />}
+        {rows.length > 0 && <ScreenerColumnPicker rows={rows} hidden={hiddenExtra} />}
         <ResultInfo result={result} />
       </div>
       {rows.length > 0 && (
-        <div className="flex h-8 flex-none items-center gap-1 border-t border-line-subtle bg-bg px-2.5 phone:h-auto phone:py-1.5">
+        <div className="flex h-7 flex-none items-center gap-1 border-t border-line-subtle bg-bg px-2.5 phone:h-auto phone:py-1.5">
           <label className="relative flex min-w-0 flex-1 items-center">
             <span className="pointer-events-none absolute left-1.5 text-text-3"><SearchIcon size={12} /></span>
             <input
@@ -688,24 +718,30 @@ function ResultList({ screen, result, rows, filteredRows, filter, running, rerun
         </p>
       )}
       {rows.length === 0 ? (
-        <StatePanel
-          title="결과 없음"
-          action={<button type="button" className="btn btn-sm phone:h-11" onClick={onEdit}><PenIcon size={14} />조건식 고치기</button>}
-        >
-          {result.missingSummary > 0
-            ? `확인한 자료에서는 조건을 모두 만족하는 종목이 없습니다. 자료 누락 ${count(result.missingSummary)}종목은 판정할 수 없습니다.`
-            : `대상 ${count(result.universe)}종목 가운데 조건을 모두 만족하는 종목이 없습니다.`}
-          {left > 0 && ` 상장 기간이나 이력이 짧아 ${count(left)}종목이 빠졌습니다.`}
-        </StatePanel>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <StatePanel
+            title="결과 없음"
+            action={<button type="button" className="btn btn-sm phone:h-11" onClick={onEdit}><PenIcon size={14} />조건식 고치기</button>}
+          >
+            {result.missingSummary > 0
+              ? `확인한 자료에서는 조건을 모두 만족하는 종목이 없습니다. 자료 누락 ${count(result.missingSummary)}종목은 판정할 수 없습니다.`
+              : `대상 ${count(result.universe)}종목 가운데 조건을 모두 만족하는 종목이 없습니다.`}
+            {left > 0 && ` 상장 기간이나 이력이 짧아 ${count(left)}종목이 빠졌습니다.`}
+          </StatePanel>
+        </div>
       ) : filteredRows.length === 0 ? (
-        <StatePanel
-          title="필터 조건에 맞는 종목이 없습니다"
-          action={<button type="button" className="btn btn-sm phone:h-11" onClick={filter.onReset}>필터 초기화</button>}
-        >
-          검색어나 필터를 풀면 결과를 다시 볼 수 있습니다.
-        </StatePanel>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <StatePanel
+            title="필터 조건에 맞는 종목이 없습니다"
+            action={<button type="button" className="btn btn-sm phone:h-11" onClick={filter.onReset}>필터 초기화</button>}
+          >
+            검색어나 필터를 풀면 결과를 다시 볼 수 있습니다.
+          </StatePanel>
+        </div>
       ) : (
-        <ResultTable screen={screen} asOf={result.asOf} rows={filteredRows} selected={selected} keyboardFocus={keyboardFocus} sort={sort} onSort={useScreenerStore.getState().setSort} onSelect={onSelect} onOpenInCell={onOpenInCell} />
+        <div ref={scrollRef} data-screener-scroll className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]">
+          <ResultTable screen={screen} asOf={result.asOf} rows={filteredRows} selected={selected} keyboardFocus={keyboardFocus} fittedExtra={fittedExtra} scrollerRef={scrollRef} sort={sort} onSort={setSort} onSelect={onSelect} onOpenInCell={onOpenInCell} />
+        </div>
       )}
     </section>
   );
@@ -862,7 +898,7 @@ function StatusFooterLine({ footer, status, onRetry }: { footer: StatusFooter; s
   if (footer.kind === "store" && status) return <StoreLine status={status} lastDay={footer.lastDay} />;
   const failed = footer.kind === "unreadable";
   return (
-    <footer role={failed ? "alert" : undefined} className="flex flex-none items-center gap-2 border-t border-line px-3 py-2">
+    <footer role={failed ? "alert" : undefined} className="flex h-7 flex-none items-center gap-2 border-t border-line px-3 phone:h-auto phone:py-1.5">
       <span className={`min-w-0 flex-1 truncate text-xs ${failed ? "text-danger" : "text-text-3"}`} title={failed ? footer.message : undefined}>
         {failed ? `저장소 상태를 ${footer.stale ? "다시 " : ""}읽지 못했습니다: ${footer.message}` : "저장소 상태를 읽는 중"}
       </span>
@@ -879,12 +915,14 @@ function StoreLine({ status, lastDay }: { status: ScreenerStatus; lastDay: KstDa
   const history = status.fullHistory.done < status.fullHistory.total ? `과거 이력 ${count(status.fullHistory.done)}/${count(status.fullHistory.total)}종목` : null;
   const unconfirmed = status.unconfirmed > 0 ? `확인 안 됨 ${count(status.unconfirmed)}종목` : null;
   const notes = [today ? "오늘 자료를 받을 수 있습니다" : todayConfirmed(status) ? "빠진 관측일 없음" : "당일 봉은 20:00 뒤에 받습니다", history, unconfirmed].filter((n) => n !== null);
+  const titleText = `KRX 일봉 · ${dayLabel(lastDay, status.needDay ?? lastDay)}까지`;
+  const noteText = notes.join(" · ");
   return (
-    <footer aria-label="KRX 일봉 저장소" className="flex flex-none items-center gap-2 border-t border-line px-3 py-2">
+    <footer aria-label="KRX 일봉 저장소" title={noteText ? `${titleText} · ${noteText}` : titleText} className="flex h-7 flex-none items-center gap-1.5 border-t border-line px-3 phone:h-auto phone:py-1.5">
       <span className="conn-dot" data-tone={today ? "amber" : "mint"} />
-      <span className="min-w-0 flex-1">
-        <span className="block text-s font-[600]">KRX 일봉 · {dayLabel(lastDay, status.needDay ?? lastDay)}까지</span>
-        <span className={`block truncate text-xs ${today ? "text-accent" : "text-text-3"}`}>{notes.join(" · ")}</span>
+      <span className="min-w-0 flex-1 truncate text-xs">
+        <span className="font-[600] text-text">{titleText}</span>
+        {noteText && <span className={today ? "text-accent" : "text-text-3"}> · {noteText}</span>}
       </span>
       <button
         type="button"

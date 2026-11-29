@@ -7,7 +7,31 @@ import {
 } from "../../lib/screener";
 import { useScreenerStore } from "../../stores/screener";
 import { CheckIcon, SlidersIcon } from "../icons";
+import { LIST_COLUMN_GAP, LIST_EDGE, LIST_PRICE_WIDTH, LIST_RATE_WIDTH } from "../list/listRow";
 import { Popover } from "../overlay/Popover";
+
+export const SCREENER_EXTRA_WIDTH: Record<ScreenerExtraColumn, number> = {
+  tradedMillionWon: 64,
+  programNetMillionWon: 74,
+  whaleNetMillionWon: 74,
+  viCount: 44,
+  matchedDate: 54,
+};
+
+const SCREENER_BASE_WIDTH = LIST_EDGE * 2 + 96 + LIST_COLUMN_GAP + LIST_PRICE_WIDTH + LIST_COLUMN_GAP + LIST_RATE_WIDTH;
+
+export function fitScreenerColumns(chosen: readonly ScreenerExtraColumn[], width: number): readonly ScreenerExtraColumn[] {
+  if (width <= 0 || chosen.length === 0) return chosen;
+  let used = SCREENER_BASE_WIDTH;
+  const kept: ScreenerExtraColumn[] = [];
+  for (const column of chosen) {
+    const next = used + SCREENER_EXTRA_WIDTH[column] + LIST_COLUMN_GAP;
+    if (next > width) continue;
+    used = next;
+    kept.push(column);
+  }
+  return kept.length === chosen.length ? chosen : kept;
+}
 
 export function autoScreenerColumns(rows: readonly ScreenerRow[]): ReadonlySet<ScreenerExtraColumn> {
   const auto = new Set<ScreenerExtraColumn>();
@@ -28,7 +52,9 @@ export function activeScreenerColumns(
   );
 }
 
-export function ScreenerColumnPicker({ rows }: { rows: readonly ScreenerRow[] }) {
+const NO_HIDDEN: readonly ScreenerExtraColumn[] = [];
+
+export function ScreenerColumnPicker({ rows, hidden = NO_HIDDEN }: { rows: readonly ScreenerRow[]; hidden?: readonly ScreenerExtraColumn[] }) {
   const extraColumns = useScreenerStore((s) => s.extraColumns);
   const hiddenAutoColumns = useScreenerStore((s) => s.hiddenAutoColumns);
   const showBars = useScreenerStore((s) => s.showBars);
@@ -107,9 +133,11 @@ export function ScreenerColumnPicker({ rows }: { rows: readonly ScreenerRow[] })
                     <span className={checked ? "font-[500] text-text" : "text-text-2"}>
                       {SCREENER_COLUMN_LABEL[column]}
                     </span>
-                    {isAuto && (
+                    {hidden.includes(column) ? (
+                      <span className="ml-auto text-xs text-text-3">창이 좁아 숨김</span>
+                    ) : isAuto ? (
                       <span className="ml-auto text-xs text-text-3">조건</span>
-                    )}
+                    ) : null}
                   </button>
                 </li>
               );
