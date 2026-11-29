@@ -1396,3 +1396,19 @@ test.describe("10호가 창 높이 축소", () => {
     expect(fit.asks).toBe(fit.bids);
   });
 });
+
+test("다른 페이지로 이동하면 10호가 book·trades 구독을 해제하고 돌아오면 다시 구독한다", async ({ page, scenario }) => {
+  await open(page, scenario, 70000);
+  const bookSub = await subOf(scenario, "book");
+  const tradeSub = await subOf(scenario, "trades");
+
+  await page.getByRole("navigation").getByRole("link", { name: "히트맵" }).click();
+  await pollSaved(() =>
+    scenario.live.messages.some((m) => m.type === "unsubscribe" && m.sub === bookSub)
+    && scenario.live.messages.some((m) => m.type === "unsubscribe" && m.sub === tradeSub),
+  ).toBe(true);
+
+  const beforeReturn = scenario.live.messages.filter((m) => m.type === "subscribe_feed" && m.kind === "book").length;
+  await page.getByRole("navigation").getByRole("link", { name: "작업 영역" }).click();
+  await pollSaved(() => scenario.live.messages.filter((m) => m.type === "subscribe_feed" && m.kind === "book").length).toBeGreaterThan(beforeReturn);
+});
