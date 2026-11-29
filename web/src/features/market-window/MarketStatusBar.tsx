@@ -4,7 +4,7 @@ import { useVenue } from "../../stores/ui";
 import type { ReplayView } from "../book-replay/replay";
 import { formatReplayAt, REPLAY_ARCHIVE_TITLE, REPLAY_LIVE_TEXT, REPLAY_VENUE_TITLE } from "../book-replay/ReplayStrip";
 import { CheckCircleIcon, ClockIcon, CloseIcon, InfoIcon, WarningIcon } from "../icons";
-import { feedDownText, feedRejectionText } from "./FeedStrip";
+import { feedDownText, feedRejectionText, type FeedSubject } from "./feedStatus";
 
 export type MarketStatusTone = "info" | "ok" | "error" | "warn" | "replay";
 
@@ -54,9 +54,9 @@ export function hasFeedStatusAlert(feed: LadderFeedStatus | null | undefined, re
   return feed != null && replayKind === "live" && (feed.rejected !== null || !feed.connected);
 }
 
-export function FeedStatusLine({ feed }: { readonly feed: LadderFeedStatus }) {
+export function FeedStatusLine({ feed, subject = "호가" }: { readonly feed: LadderFeedStatus; readonly subject?: FeedSubject }) {
   if (feed.rejected !== null) {
-    return <MarketStatusLine testId="feed-rejected" tone="warn" text={feedRejectionText(feed.rejected)} />;
+    return <MarketStatusLine testId="feed-rejected" tone="warn" text={feedRejectionText(feed.rejected, subject)} />;
   }
   if (!feed.connected) {
     return <MarketStatusLine testId="feed-down" tone="warn" text={feedDownText(feed.downSince)} />;
