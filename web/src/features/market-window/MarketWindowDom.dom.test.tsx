@@ -10,6 +10,7 @@ import { resetDomAfterEach } from "../../test/domSetup";
 import { BookWindow } from "../book/BookWindow";
 import { OrderWindow } from "../order/OrderWindow";
 import { BASE, CODE, setupOrderEnv } from "../order/orderTestHarness";
+import { feedRejectionText } from "./feedStatus";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -298,4 +299,14 @@ test("10호가창과 호가주문창은 하단 상태바에서 실시간 끊김�
 
   client.clear();
   unmount();
+});
+
+test("feedRejectionText는 호가·체결·프로그램 대상어에 맞는 조사로 거절 문장을 만든다", () => {
+  expect(feedRejectionText("realtime_limit")).toBe("실시간 자리가 부족해 호가가 갱신되지 않습니다");
+  expect(feedRejectionText("realtime_limit", "체결")).toBe("실시간 자리가 부족해 체결이 갱신되지 않습니다");
+  expect(feedRejectionText("kiwoom_unavailable", "프로그램")).toBe("키움에 연결되지 않아 프로그램이 갱신되지 않습니다");
+  expect(feedRejectionText("bad_request", "호가")).toBe("호가를 구독하지 못했습니다");
+  expect(feedRejectionText("bad_request", "체결")).toBe("체결을 구독하지 못했습니다");
+  expect(feedRejectionText("bad_request", "프로그램")).toBe("프로그램을 구독하지 못했습니다");
+  expect(feedRejectionText("unknown_symbol", "체결")).toBe("알 수 없는 종목입니다");
 });

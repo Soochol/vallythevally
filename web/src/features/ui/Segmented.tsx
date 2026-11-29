@@ -1,7 +1,9 @@
 import { type KeyboardEvent, type ReactNode, useRef } from "react";
 import { rovingTarget } from "./roving";
 
-export interface SegmentedOption<T extends string> { value: T; label: ReactNode; disabled?: boolean; title?: string }
+export type SegmentedTone = "up" | "down";
+
+export interface SegmentedOption<T extends string> { value: T; label: ReactNode; disabled?: boolean; title?: string; tone?: SegmentedTone }
 
 interface Props<T extends string> {
   label: string;
@@ -65,6 +67,7 @@ export function Segmented<T extends string>({
             tabIndex={radio && index !== entryIndex ? -1 : undefined}
             disabled={itemDisabled}
             title={option.title}
+            data-tone={option.tone}
             className="ui-seg-item"
             onClick={() => onChange(option.value)}
           >

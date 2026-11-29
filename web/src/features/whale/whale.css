@@ -12,7 +12,7 @@
   container: wh-head / inline-size;
   box-sizing: border-box;
   flex: none;
-  height: var(--size-32);
+  height: var(--win-head-h);
   border-bottom: var(--size-1) solid var(--line);
 }
 
@@ -158,12 +158,14 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--surface);
+  background: var(--strip-cover);
   border-bottom: var(--size-1) solid var(--line);
 }
 
 .wh-table th {
-  padding: var(--size-5) var(--size-6);
+  box-sizing: border-box;
+  height: var(--win-colhead-h);
+  padding: 0 var(--size-6);
   font-weight: 500;
   color: var(--text-3);
   text-align: left;
@@ -201,8 +203,9 @@
 }
 
 .wh-table tbody tr {
-  height: var(--row-h-sm);
+  height: var(--tape-row-h);
   border-bottom: var(--size-1) solid var(--line);
+  font-size: var(--list-fs);
   cursor: pointer;
 }
 
@@ -220,7 +223,9 @@
 }
 
 .wh-table td {
-  padding: var(--size-4) var(--size-6);
+  box-sizing: border-box;
+  height: var(--tape-row-h);
+  padding: 0 var(--size-6);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -241,6 +246,7 @@
 
 .wh-stock-code {
   color: var(--text-3);
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
 
@@ -248,6 +254,7 @@
   display: inline-block;
   padding: 1px var(--size-5);
   border-radius: var(--r-s);
+  font-size: var(--fs-xs);
   font-weight: 700;
 }
 

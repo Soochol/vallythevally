@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 import { Badge } from "./Badge";
 import { Chip } from "./Chip";
 import { Field, SecretField, trimSecret } from "./Field";
+import { LiveStatus } from "./LiveStatus";
 import { Notice } from "./Notice";
 import { Segmented } from "./Segmented";
 import { Switch } from "./Switch";
@@ -47,6 +48,19 @@ test("Segmented는 라디오 묶음이면 고른 조각만 탭 순서에 두고 
   expect(pressed).toContain('role="group"');
   expect(pressed).toContain('aria-pressed="true"');
   expect(pressed).not.toContain('role="radio"');
+  const toned = html(h(Segmented<string>, {
+    label: "방향",
+    options: [
+      { value: "all", label: "전체" },
+      { value: "buy", label: "매수", tone: "up" },
+      { value: "sell", label: "매도", tone: "down" },
+    ],
+    value: "buy",
+    onChange: noop,
+  }));
+  expect(toned).toContain('data-tone="up"');
+  expect(toned).toContain('data-tone="down"');
+  expect(toned.match(/data-tone=/g)).toHaveLength(2);
 });
 
 test("Tabs는 고른 탭만 탭 순서에 두고 탭과 패널 id를 잇는다", () => {
@@ -76,4 +90,17 @@ test("Chip은 눌림을, Badge는 톤을, Notice는 톤에 맞는 역할을, Swi
   expect(sw).toContain('role="switch"');
   expect(sw).toContain('aria-checked="true"');
   expect(sw).toContain("주문 사용");
+});
+
+test("LiveStatus는 aria-pressed 없이 멈추기·이어 받기 라벨과 상태를 낸다", () => {
+  const running = html(h(LiveStatus, { live: true, stopped: false, onToggle: noop }));
+  expect(running).toContain('aria-label="멈추기"');
+  expect(running).toContain('data-state="live"');
+  expect(running).not.toContain("aria-pressed");
+  const paused = html(h(LiveStatus, { live: false, stopped: true, onToggle: noop }));
+  expect(paused).toContain('aria-label="이어 받기"');
+  expect(paused).toContain('data-state="idle"');
+  expect(paused).not.toContain("aria-pressed");
+  const failed = html(h(LiveStatus, { failure: "오류", stopped: false, onToggle: noop }));
+  expect(failed).toContain('data-state="failed"');
 });

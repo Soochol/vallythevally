@@ -16,7 +16,7 @@ export const DIRECTION_TEXT: Record<ChangeDirection, string> = { up: "text-up", 
 const RATE_BADGE: Record<ChangeDirection, string> = {
   up: "text-up font-[600]",
   down: "text-down font-[600]",
-  flat: "text-text-3 font-[500]",
+  flat: "text-text-2 font-[500]",
 };
 const RATE_MARK: Record<ChangeDirection, string> = { up: "▲", down: "▼", flat: "" };
 
@@ -32,7 +32,7 @@ interface ListHeadProps {
 
 export function ListHead({ template, className = "", title, indent, children }: ListHeadProps) {
   return (
-    <div className={`grid h-7 flex-none items-center border-b border-line bg-bg px-3 ${LIST_HEAD} ${className}`} style={{ ...template, columnGap: LIST_COLUMN_GAP, paddingLeft: indent }} aria-hidden="true" title={title}>
+    <div className={`grid h-[var(--win-colhead-h)] flex-none items-center border-b border-line bg-bg px-3 ${LIST_HEAD} ${className}`} style={{ ...template, columnGap: LIST_COLUMN_GAP, paddingLeft: indent }} aria-hidden="true" title={title}>
       {children}
     </div>
   );
@@ -49,9 +49,9 @@ export function PriceText({ children, direction, id }: { children: ReactNode; di
 export function RateBadge({ direction, children: signed, id, cell }: { direction: ChangeDirection; children: string; id?: string; cell?: string }) {
   const magnitude = signed.replace(/^[+−]/, "");
   return (
-    <span id={id} data-cell={cell} data-direction={direction} className={`rate-badge inline-flex h-[22px] w-full items-center justify-end gap-0.5 whitespace-nowrap rounded-s px-1.5 text-right text-xs leading-none ${RATE_BADGE[direction]}`}>
+    <span id={id} data-cell={cell} data-direction={direction} className={`rate-badge inline-flex h-[var(--ctl-xs)] w-full items-center justify-end gap-0.5 whitespace-nowrap rounded-s px-1.5 text-right text-xs leading-none ${RATE_BADGE[direction]}`}>
       <span aria-hidden="true" className="inline-flex items-center gap-0.5">
-        {RATE_MARK[direction] && <span className="scale-75 leading-none">{RATE_MARK[direction]}</span>}
+        {RATE_MARK[direction] && <span className="text-xs leading-none">{RATE_MARK[direction]}</span>}
         <span>{magnitude}</span>
       </span>
       <span className="sr-only">{signed}</span>

@@ -195,7 +195,7 @@ export function ResultTable({ screen, asOf, rows, selected, keyboardFocus = null
     </colgroup>
     <thead className={`sticky top-0 z-10 border-b border-line bg-[color-mix(in_srgb,var(--raised)_45%,var(--surface))] ${LIST_HEAD}`}><tr title={RESULT_KEYS_HINT}>
       {columns.map(({ key, label }, index) => (
-        <th key={key} scope="col" aria-sort={sort.key === key ? sort.descending ? "descending" : "ascending" : "none"} className={`h-7 font-normal ${index === 0 ? "pl-3" : index === lastIndex ? `${CELL_AFTER_FIRST} pr-3` : CELL_AFTER_FIRST}`}>
+        <th key={key} scope="col" aria-sort={sort.key === key ? sort.descending ? "descending" : "ascending" : "none"} className={`h-[var(--win-colhead-h)] font-normal ${index === 0 ? "pl-3" : index === lastIndex ? `${CELL_AFTER_FIRST} pr-3` : CELL_AFTER_FIRST}`}>
           <button
             type="button"
             data-chart-control
@@ -211,7 +211,7 @@ export function ResultTable({ screen, asOf, rows, selected, keyboardFocus = null
     <tbody>{rows.map((row, rowIndex) => {
       const active = row.symbol === selected;
       const rowShadow = rowIndex > 0 ? "shadow-[inset_0_1px_0_var(--line-subtle)]" : "";
-      return <tr key={row.symbol} data-code={row.symbol} aria-selected={active} onClick={() => onSelect(row.symbol)}
+      return <tr key={row.symbol} data-code={row.symbol} data-active={active || undefined} aria-selected={active} onClick={() => onSelect(row.symbol)}
         onContextMenu={desktop ? (e) => { e.preventDefault(); openMenu(row.symbol, e.clientX, e.clientY, false); } : undefined}
         className={`${LIST_ROW_HEIGHT} cursor-pointer max-md:h-12 ${listRowFill(active)} ${rowShadow} has-[[data-result-row]:focus-visible]:shadow-[inset_0_0_0_2px_var(--accent)]`}>
         <td className="pl-3">
@@ -257,7 +257,7 @@ export function ResultTable({ screen, asOf, rows, selected, keyboardFocus = null
                 {val === undefined ? (
                   <span className="text-text-3">—</span>
                 ) : (
-                  <span className="relative inline-flex h-[22px] w-full items-center justify-end overflow-hidden rounded-s px-1">
+                  <span className="relative inline-flex h-[var(--ctl-xs)] w-full items-center justify-end overflow-hidden rounded-s px-1">
                     {showBars && maxes.traded > 0 && (
                       <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("accent", val)}`} style={{ width: `${barWidthPct(val, maxes.traded)}%` }} />
                     )}
@@ -274,7 +274,7 @@ export function ResultTable({ screen, asOf, rows, selected, keyboardFocus = null
                 {val === undefined ? (
                   <span className="text-text-3">—</span>
                 ) : (
-                  <span className="relative inline-flex h-[22px] w-full items-center justify-end overflow-hidden rounded-s px-1">
+                  <span className="relative inline-flex h-[var(--ctl-xs)] w-full items-center justify-end overflow-hidden rounded-s px-1">
                     {showBars && maxes.program > 0 && val !== 0 && (
                       <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("signed", val)}`} style={{ width: `${barWidthPct(val, maxes.program)}%` }} />
                     )}
@@ -291,7 +291,7 @@ export function ResultTable({ screen, asOf, rows, selected, keyboardFocus = null
                 {val === undefined ? (
                   <span className="text-text-3">—</span>
                 ) : (
-                  <span className="relative inline-flex h-[22px] w-full items-center justify-end overflow-hidden rounded-s px-1">
+                  <span className="relative inline-flex h-[var(--ctl-xs)] w-full items-center justify-end overflow-hidden rounded-s px-1">
                     {showBars && maxes.whale > 0 && val !== 0 && (
                       <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("signed", val)}`} style={{ width: `${barWidthPct(val, maxes.whale)}%` }} />
                     )}

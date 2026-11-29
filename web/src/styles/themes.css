@@ -25,11 +25,13 @@
   border-radius: var(--r-l);
   background: var(--surface);
   --strip-bg: var(--surface);
+  --strip-cover: var(--surface);
 }
 
 :is([data-style="bento"], [data-style="carbon"]) .dock-group[data-kind="chart"] {
   background: var(--chart-bg);
   --strip-bg: var(--chart-bg);
+  --strip-cover: var(--chart-bg);
 }
 
 :is([data-style="bento"], [data-style="carbon"]) .dock-group[data-active-cell],
@@ -124,6 +126,14 @@
   background: var(--surface);
   color: var(--accent);
   box-shadow: var(--seg-shadow);
+}
+
+:is([data-style="bento"], [data-style="carbon"]) .ui-seg-item[data-tone="up"]:is([aria-checked="true"], [aria-pressed="true"], [aria-selected="true"]) {
+  color: var(--up);
+}
+
+:is([data-style="bento"], [data-style="carbon"]) .ui-seg-item[data-tone="down"]:is([aria-checked="true"], [aria-pressed="true"], [aria-selected="true"]) {
+  color: var(--down);
 }
 
 :is([data-style="bento"], [data-style="carbon"]) .desktop-topbar .topbar-zone > .ui-seg {
@@ -458,8 +468,10 @@
   border-radius: var(--r-pill);
 }
 
-[data-style="glass"] .dock-group {
+[data-style="glass"] .dock-group,
+[data-style="glass"] .window-frame {
   --strip-bg: transparent;
+  --strip-cover: var(--glass-solid);
 }
 
 [data-style="glass"] .dock-group[data-active-cell],
@@ -555,6 +567,18 @@
   background: var(--accent-soft);
   color: var(--accent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent);
+}
+
+[data-style="glass"] .ui-seg-item[data-tone="up"]:is([aria-checked="true"], [aria-pressed="true"], [aria-selected="true"]) {
+  background: var(--up-soft);
+  color: var(--up);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--up) 42%, transparent);
+}
+
+[data-style="glass"] .ui-seg-item[data-tone="down"]:is([aria-checked="true"], [aria-pressed="true"], [aria-selected="true"]) {
+  background: var(--down-soft);
+  color: var(--down);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--down) 42%, transparent);
 }
 
 [data-style="glass"] .desktop-topbar .topbar-zone > .ui-seg {
@@ -871,11 +895,13 @@
 [data-style="forest"] .dock-group,
 [data-style="forest"] .window-frame {
   --strip-bg: var(--surface);
+  --strip-cover: var(--surface);
 }
 
 [data-style="forest"] .dock-group[data-kind="chart"] {
   background: var(--chart-bg);
   --strip-bg: var(--chart-bg);
+  --strip-cover: var(--chart-bg);
 }
 
 [data-style="forest"] .dock-group[data-active-cell],
@@ -976,6 +1002,14 @@
   background: var(--surface);
   color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+[data-style="forest"] .ui-seg-item[data-tone="up"]:is([aria-checked="true"], [aria-pressed="true"], [aria-selected="true"]) {
+  color: var(--up);
+}
+
+[data-style="forest"] .ui-seg-item[data-tone="down"]:is([aria-checked="true"], [aria-pressed="true"], [aria-selected="true"]) {
+  color: var(--down);
 }
 
 [data-style="forest"] .desktop-topbar .topbar-zone > .ui-seg {

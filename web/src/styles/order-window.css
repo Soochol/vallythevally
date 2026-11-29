@@ -59,7 +59,7 @@
 .od-ghost[data-cancel] { border:var(--size-1) solid var(--danger); background:var(--danger-soft); color:var(--danger); font-weight:700; }
 .od-ghost[data-side=sell] b { color:var(--down); } .od-ghost[data-side=buy] b { color:var(--up); }
 
-.od-totals { position:relative; z-index:3; display:flex; flex:none; justify-content:space-between; padding:var(--s2) var(--s4); border-top:var(--size-1) solid var(--line); background:var(--strip-bg, var(--bg)); user-select:none; }
+.od-totals { position:relative; z-index:3; display:flex; flex:none; justify-content:space-between; padding:var(--s2) var(--s4); border-top:var(--size-1) solid var(--line); background:var(--strip-bg, var(--surface)); user-select:none; }
 .od-total { width:var(--od-cell-w, var(--size-64)); height:var(--size-20); padding:0; border:var(--size-1) solid var(--line); border-radius:var(--r-s); font-size:var(--fs-xs); font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; color:var(--text); transition:background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
 .od-total[data-side=sell] { background:color-mix(in srgb, var(--down) 7%, transparent); }
 .od-total[data-side=buy] { background:color-mix(in srgb, var(--up) 7%, transparent); }
@@ -143,7 +143,7 @@
 
 .od-queue { flex:none; color:var(--text-3); white-space:nowrap; }
 
-.od-account { container:od-account / inline-size; box-sizing:border-box; flex:none; height:var(--mw-head-h, var(--size-32)); border-bottom:var(--size-1) solid var(--line); }
+.od-account { container:od-account / inline-size; box-sizing:border-box; flex:none; height:var(--mw-head-h, var(--win-head-h)); border-bottom:var(--size-1) solid var(--line); }
 .od-account[data-mock] { background:var(--warning-soft); }
 .od-account-bar { box-sizing:border-box; height:100%; display:flex; align-items:center; gap:var(--size-5); padding:0 var(--s3); font-size:var(--fs-xs); min-width:0; }
 .od-head-inline { display:inline-flex; align-items:center; gap:var(--size-4); flex:0 1 auto; min-width:0; }
@@ -311,7 +311,7 @@ button.od-cellbtn:not(:disabled) small span { text-decoration:underline dotted; 
 .od-account-radio[data-checked] { border-color:var(--accent); background:radial-gradient(circle, var(--accent) 40%, transparent 45%); }
 .od-account-manage { display:block; width:100%; margin-top:var(--s2); padding-top:var(--s3); border-top:var(--size-1) solid var(--line); text-align:left; }
 
-.od-head { box-sizing:border-box; display:flex; flex:none; align-items:center; gap:var(--size-5); height:var(--mw-head-h, var(--size-32)); padding:0 var(--s3); border-bottom:var(--size-1) solid var(--line); font-variant-numeric:tabular-nums; }
+.od-head { box-sizing:border-box; display:flex; flex:none; align-items:center; gap:var(--size-5); height:var(--mw-head-h, var(--win-head-h)); padding:0 var(--s3); border-bottom:var(--size-1) solid var(--line); font-variant-numeric:tabular-nums; }
 .od-head[data-mock] { background:var(--warning-soft); }
 .od-head-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--fs-b); font-weight:700; }
 .od-head-price { flex:none; margin-left:var(--s2); font-size:var(--fs-b); font-weight:700; }

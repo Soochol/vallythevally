@@ -80,7 +80,7 @@
 .ia-popover { display:flex; flex-direction:column; width:min(var(--size-340), calc(100vw - var(--size-24))); max-height:min(var(--size-480), calc(100dvh - var(--size-24))); padding:0; overflow:hidden; background:var(--raised); }
 .ia-panel { display:flex; flex:1; flex-direction:column; min-width:0; min-height:0; background:var(--surface); }
 .ia-popover .ia-panel, .crp-panel .ia-panel { background:transparent; }
-.ia-head { display:flex; flex:none; align-items:center; justify-content:space-between; gap:var(--size-8); padding:var(--size-10) var(--size-12) 0; }
+.ia-head { box-sizing:border-box; display:flex; flex:none; align-items:center; justify-content:space-between; gap:var(--size-8); height:var(--win-head-h); padding:0 var(--size-12); }
 .ia-sub-cell { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--fs-xs); color:var(--text-3); }
 .ia-title { display:flex; min-width:0; align-items:baseline; gap:var(--size-6); font-size:var(--fs-m); font-weight:600; color:var(--text); }
 .ia-title>small { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--fs-xs); font-weight:400; color:var(--text-3); }

@@ -152,6 +152,7 @@ function WatchRowFrame({ list, code, groupId, index, last, columns, template, va
       ref={root}
       data-code={code}
       data-row={rowKey(row)}
+      data-active={active || undefined}
       draggable={variant === "desktop"}
       onDragStart={(e) => {
         e.dataTransfer.effectAllowed = "copyMove";

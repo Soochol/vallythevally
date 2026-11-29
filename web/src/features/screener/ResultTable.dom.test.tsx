@@ -9,6 +9,7 @@ import { windowId } from "../../layout/kinds";
 import { useSelectionStore } from "../../stores/selection";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
+import componentsCss from "../../styles/components.css?raw";
 import { type KeyboardFocusRequest, ResultTable } from "./ResultTable";
 
 const SCREEN: Screen = { id: "s", name: "신고가", markets: [], exclude: [], conditions: [] };
@@ -123,4 +124,28 @@ test("키보드 이동 요청은 해당 행 버튼으로 초점을 옮기고 마
 
   fireEvent.contextMenu(secondButton, { clientX: 50, clientY: 80 });
   expect(document.activeElement).not.toBe(secondButton);
+});
+
+test("고른 줄은 data-active를 가져 흐린 글자를 --text-2로 올리는 규칙이 적용된다", () => {
+  renderWithProviders(
+    <ResultTable
+      screen={SCREEN}
+      asOf="2026-11-12"
+      rows={[
+        { symbol: "005930", name: "삼성전자", close: 70_000, changeRate: null, matchedDate: "2026-11-10", latestBarDate: "2026-11-12", provisional: false },
+        { symbol: "000660", name: "SK하이닉스", close: 180_000, changeRate: null, matchedDate: "2026-11-10", latestBarDate: "2026-11-12", provisional: false },
+      ]}
+      selected="005930"
+      sort={DEFAULT_SORT}
+      onSort={vi.fn()}
+      onSelect={vi.fn()}
+      onOpenInCell={vi.fn()}
+    />,
+  );
+  const activeRow = document.querySelector('tr[data-code="005930"]')!;
+  const otherRow = document.querySelector('tr[data-code="000660"]')!;
+  expect(activeRow.hasAttribute("data-active")).toBe(true);
+  expect(otherRow.hasAttribute("data-active")).toBe(false);
+  expect(activeRow.querySelector(".text-text-3")).toBeTruthy();
+  expect(componentsCss).toMatch(/\[data-active\]\s+\.text-text-3[^{]*\{\s*color\s*:\s*var\(--text-2\)\s*;?\s*\}/);
 });

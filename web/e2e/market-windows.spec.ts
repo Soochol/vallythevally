@@ -348,3 +348,45 @@ test("차트 없는 연동 색에 보낸 종목은 새로고침 뒤에도 프로
   await expect(reloaded.getByTestId("market-symbol-name")).toHaveText(NAME);
   await expect(page.getByText("연동된 종목이 없습니다")).toHaveCount(0);
 });
+
+test("시세·관심종목·스크리너·지표 창의 안쪽 머리는 32px, 열 머리는 24px이다", async ({ page, scenario }) => {
+  layoutWith(scenario, [
+    { id: "book", link: null, kind: "book" },
+    { id: "trades", link: null, kind: "trades" },
+    { id: "program", link: null, kind: "program" },
+    { id: "brokers", link: null, kind: "brokers" },
+    { id: "indicators", link: null, kind: "indicators" },
+  ]);
+  serve(scenario);
+  await start(page);
+
+  const heightOf = async (locator: Locator) => {
+    await expect(locator).toBeVisible();
+    return Math.round((await locator.boundingBox())!.height);
+  };
+
+  await windowTabs(page).getByRole("tab", { name: /^관심종목/ }).click();
+  expect(await heightOf(page.locator('aside[aria-label="관심종목"] > div').first())).toBe(32);
+  expect(await heightOf(page.locator('aside[aria-label="관심종목"] > div[aria-hidden="true"]'))).toBe(24);
+
+  await windowTabs(page).getByRole("tab", { name: /^스크리너/ }).click();
+  expect(await heightOf(page.locator('aside[aria-label="스크리너"] header, section[aria-label="조건식 편집"] > div:first-child').first())).toBe(32);
+
+  await windowTabs(page).getByRole("tab", { name: /^지표/ }).click();
+  expect(await heightOf(page.locator(".ia-head"))).toBe(32);
+
+  await openBook(page);
+  expect(await heightOf(page.getByTestId("book-window").locator(".od-head"))).toBe(32);
+  expect(await heightOf(page.getByTestId("book-window").locator(".mw-lhead"))).toBe(24);
+
+  await windowTabs(page).getByRole("tab", { name: /^체결/ }).click();
+  expect(await heightOf(page.getByTestId("trades-window").locator(".mw-head"))).toBe(32);
+  expect(await heightOf(page.getByTestId("trades-window").locator(".tr-head"))).toBe(24);
+
+  await windowTabs(page).getByRole("tab", { name: /^프로그램 체결/ }).click();
+  expect(await heightOf(page.getByTestId("program-window").locator(".mw-head"))).toBe(32);
+  expect(await heightOf(page.getByTestId("program-window").locator(".pg-th"))).toBe(24);
+
+  await windowTabs(page).getByRole("tab", { name: /^거래원 입체분석/ }).click();
+  expect(await heightOf(page.getByTestId("brokers-window").locator(".mw-head"))).toBe(32);
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findUi2Violations, findUndefinedTokens, type SourceFile } from "./styleRules";
+import { findCustomSegmentViolations, findUi2Violations, findUndefinedTokens, FORBIDDEN_SEGMENT_CLASSES, type SourceFile } from "./styleRules";
 
 const TOKENS_PATH = "/src/styles/tokens.css";
 const TOKENS_TEXT = ":root { --text: #fff; --fs-s: 12px; }";
@@ -58,5 +58,15 @@ describe("정의되지 않은 토큰 범위", () => {
       { path: "/src/features/a/a.css", text: ".a { gap: var(--gap); }" },
     ];
     expect(findUndefinedTokens(template, TOKENS_PATH, TOKENS_TEXT)).toEqual([]);
+  });
+});
+
+describe("자체 세그먼트 클래스 금지 규칙", () => {
+  it("금지 목록의 자체 세그먼트 클래스를 CSS에서 잡는다", () => {
+    const css = FORBIDDEN_SEGMENT_CLASSES.map((name) => `.${name} { display: inline-flex; }`).join("\n");
+    expect(findCustomSegmentViolations([{ path: "/src/features/x/x.css", text: css }]).map((v) => v.detail)).toEqual(
+      FORBIDDEN_SEGMENT_CLASSES.map((name) => `.${name}`),
+    );
+    expect(findCustomSegmentViolations([{ path: "/src/features/x/x.css", text: ".ui-seg { display: inline-flex; }" }])).toEqual([]);
   });
 });

@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
+import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { selectOption } from "./select-option";
-import { cell, chartOf, expect, SEARCH_BUTTON_TITLE, test, windowTabs } from "./harness";
+import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test, windowTabs } from "./harness";
 
 test.use({ clockStart: "20261109100030", viewport: { width: 1440, height: 900 } });
 
@@ -131,4 +132,53 @@ test("종목을 바꾸는 동안 차트 칸은 뼈대 막대 없이 차트 배�
   held.reply({ body: scenario.market.page({ symbol: "086520" }) });
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(label).toBeHidden();
+});
+
+test("떠 있는 10호가 창에서 체결 상자와 체결 수량 가림 면의 배경색이 같다", async ({ page, scenario }) => {
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [
+    ...layout.windows,
+    { id: "book", link: null, kind: "book" },
+  ];
+  scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/fundamentals", {
+    body: { symbol: "005930", upperLimit: null, lowerLimit: null },
+  });
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/order-book", {
+    body: {
+      symbol: "005930",
+      asks: Array.from({ length: 10 }, (_, i) => ({ price: 70_100 + i * 100, quantity: 1_000 })),
+      bids: Array.from({ length: 10 }, (_, i) => ({ price: 70_000 - i * 100, quantity: 1_000 })),
+      totalAskQuantity: 10_000,
+      totalBidQuantity: 10_000,
+      afterHoursAskQuantity: null,
+      afterHoursBidQuantity: null,
+      bookTime: null,
+      expected: null,
+    },
+  });
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", {
+    body: { symbol: "005930", venue: "combined", trades: [{ time: "10:00:01", price: 70_000, quantity: 120, exchange: "krx" }], skippedRows: 0 },
+  });
+  await open(page);
+  const bookTab = page.locator('[role=tab][data-window-id="book"]');
+  await bookTab.click({ button: "right" });
+  await page.getByRole("menu", { name: "창 배치" }).getByRole("menuitem", { name: "띄우기" }).click();
+
+  const floated = page.locator('[data-dock-float="book"]');
+  await expect(floated).toBeVisible();
+  const mwBox = floated.locator(".mw-box");
+  const tradeQty = floated.locator(".mw-trade-qty").first();
+  await expect(mwBox).toBeVisible();
+  await expect(tradeQty).toBeVisible();
+  const [boxBg, qtyBg] = await Promise.all([
+    mwBox.evaluate((el) => {
+      const style = getComputedStyle(el);
+      if (style.backgroundColor !== "rgba(0, 0, 0, 0)" && style.backgroundColor !== "transparent") return style.backgroundColor;
+      const match = /rgba?\([^)]+\)/.exec(style.backgroundImage);
+      return match ? match[0] : style.backgroundColor;
+    }),
+    tradeQty.evaluate((el) => getComputedStyle(el).backgroundColor),
+  ]);
+  expect(qtyBg).toBe(boxBg);
 });

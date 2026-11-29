@@ -98,7 +98,7 @@ function WatchHead({ window, hidden, children, onNaming }: { window: WindowId | 
   const [naming, setNaming] = useState<Naming | null>(null);
   const offline = useBeforeConnect() !== null;
   return (
-    <div className="flex h-9 flex-none items-center gap-1 border-b border-line pl-1.5 pr-1 max-md:h-12">
+    <div className="flex h-[var(--win-head-h)] flex-none items-center gap-1 border-b border-line pl-1.5 pr-1 max-md:h-12">
       <h2 className="sr-only">관심종목</h2>
       {naming ? (
         <NameInput window={window} naming={naming} onDone={() => setNaming(null)} />

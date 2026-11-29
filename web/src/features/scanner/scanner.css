@@ -8,7 +8,7 @@
 }
 .scn-head {
   box-sizing: border-box;
-  height: var(--size-32);
+  height: var(--win-head-h);
   flex: none;
   display: flex;
   align-items: center;
@@ -78,9 +78,9 @@
   position: sticky;
   top: 0;
   z-index: 2;
-  height: var(--size-24);
+  height: var(--win-colhead-h);
   border-bottom: var(--size-1) solid var(--line);
-  background: var(--strip-bg, var(--surface));
+  background: var(--strip-cover);
   color: var(--text-3);
   font-size: var(--fs-xs);
   font-weight: 500;
@@ -90,7 +90,10 @@
   width: 100%;
   border-bottom: var(--size-1) solid var(--line-subtle);
   text-align: left;
-  font-size: var(--fs-xs);
+  font-size: var(--list-fs);
+}
+.scn-row strong {
+  font-weight: 600;
 }
 .scn-row:hover {
   background: var(--hover);

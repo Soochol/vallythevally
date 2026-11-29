@@ -245,3 +245,76 @@ export function findUi2Violations(files: readonly SourceFile[], markedFolders: r
     .filter((file) => file.path !== tokensPath && markedFolders.some((folder) => isInside(file.path, folder)))
     .flatMap(checkFile);
 }
+
+const CSS_RULE_BLOCK = /([^{}]+)\{([^{}]*)\}/g;
+const STICKY_POSITION = /\bposition\s*:\s*sticky\b/i;
+const STRIP_BG_USE = /var\(\s*--strip-bg\b/;
+
+export function findStickyStripBgViolations(files: readonly SourceFile[]): RuleViolation[] {
+  const violations: RuleViolation[] = [];
+  for (const file of files) {
+    if (!isStyleSheet(file.path)) continue;
+    const css = file.text.replace(BLOCK_COMMENT, "");
+    for (const match of css.matchAll(CSS_RULE_BLOCK)) {
+      const selector = match[1]!.trim();
+      const body = match[2]!;
+      if (STICKY_POSITION.test(body) && STRIP_BG_USE.test(body)) {
+        violations.push({ path: file.path, rule: "붙박이 면에 --strip-bg 금지", detail: selector });
+      }
+    }
+  }
+  return violations;
+}
+
+const WINDOW_ROW_SELECTORS = new Set([
+  ".rk-window",
+  ".scn-row",
+  ".thm-row",
+  ".tr-row",
+  ".pg-table",
+  ".br-row",
+  ".br-det-tr",
+  ".wh-table tbody tr",
+  ".mw-lr",
+]);
+const ALLOWED_ROW_FONT_SIZE = /^var\(\s*(?:--list-fs|--mw-row-fs)\b/;
+
+export function findWindowRowFontSizeViolations(files: readonly SourceFile[]): RuleViolation[] {
+  const violations: RuleViolation[] = [];
+  for (const file of files) {
+    if (!isStyleSheet(file.path)) continue;
+    const css = file.text.replace(BLOCK_COMMENT, "");
+    for (const match of css.matchAll(CSS_RULE_BLOCK)) {
+      const selectors = match[1]!.split(",").map((part) => part.trim().replace(/\s+/g, " "));
+      const matched = selectors.filter((selector) => WINDOW_ROW_SELECTORS.has(selector));
+      if (matched.length === 0) continue;
+      for (const { property, value } of declarationsOf(match[2]!, true)) {
+        if (property !== "font-size") continue;
+        const clean = withoutImportant(value);
+        if (!ALLOWED_ROW_FONT_SIZE.test(clean)) {
+          violations.push({ path: file.path, rule: "창 행 글자 크기 토큰", detail: `${matched.join(", ")}: ${clean}` });
+        }
+      }
+    }
+  }
+  return violations;
+}
+
+export const FORBIDDEN_SEGMENT_CLASSES: readonly string[] = ["wh-seg", "rk-kind", "od-tab"];
+const FORBIDDEN_SEGMENT_PATTERN = new RegExp(`(?:^|[^\\w-])\\.(${FORBIDDEN_SEGMENT_CLASSES.join("|")})(?![\\w-])`, "g");
+
+export function findCustomSegmentViolations(files: readonly SourceFile[]): RuleViolation[] {
+  const violations: RuleViolation[] = [];
+  for (const file of files) {
+    if (!isStyleSheet(file.path)) continue;
+    const css = file.text.replace(BLOCK_COMMENT, "");
+    const reported = new Set<string>();
+    for (const match of css.matchAll(FORBIDDEN_SEGMENT_PATTERN)) {
+      const name = match[1]!;
+      if (reported.has(name)) continue;
+      reported.add(name);
+      violations.push({ path: file.path, rule: "자체 세그먼트 클래스 금지", detail: `.${name}` });
+    }
+  }
+  return violations;
+}

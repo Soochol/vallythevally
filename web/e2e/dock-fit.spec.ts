@@ -310,3 +310,45 @@ test("접힌 동안 탭을 끌어 접힌 묶음에 놓으면 저장에는 창이
   await expect.poll(() => shownGroups(page)).toEqual([["cell-0"], ["brokers"], ["order", "watchlist"]]);
   expect(savedRoot(scenario)).toEqual(expected);
 });
+
+const HEADER_FIT_SPECS: readonly { readonly kind: WindowKind; readonly window: LayoutWindow; readonly headSelector: string }[] = [
+  { kind: "watchlist", window: { id: "watchlist", link: null, kind: "watchlist" }, headSelector: 'aside[aria-label="관심종목"] > div:first-child' },
+  { kind: "screener", window: { id: "screener", link: null, kind: "screener" }, headSelector: 'aside[aria-label="스크리너"] header, section[aria-label="조건식 편집"] > div:first-child' },
+  { kind: "indicators", window: { id: "indicators", link: null, kind: "indicators" }, headSelector: ".ia-head" },
+  { kind: "book", window: { id: "book", link: null, kind: "book" }, headSelector: '[data-testid="book-window"] .od-head' },
+  { kind: "trades", window: { id: "trades", link: null, kind: "trades" }, headSelector: '[data-testid="trades-window"] .mw-head' },
+  { kind: "program", window: { id: "program", link: null, kind: "program" }, headSelector: '[data-testid="program-window"] .mw-head' },
+  { kind: "brokers", window: { id: "brokers", link: null, kind: "brokers" }, headSelector: '[data-testid="brokers-window"] .mw-head' },
+];
+
+test("창 뿌리는 inline-size 컨테이너이며 기본 창 머리는 minSize.w 폭에서 가로 넘침이 없다", async ({ page, scenario }) => {
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [CHART, ...HEADER_FIT_SPECS.map((spec) => spec.window)];
+  scenario.documents.saveLayout({
+    ...layout,
+    windows,
+    placement: { v: 1, dock: { root: row(0.65, group("g1", ["cell-0"]), group("g2", HEADER_FIT_SPECS.map((s) => s.window.id))), floats: [] }, canvas: null },
+    revision: layout.revision + 1,
+  });
+  await open(page);
+
+  for (const spec of HEADER_FIT_SPECS) {
+    await tabOf(page, spec.window.id).click();
+    const minW = WINDOW_KINDS[spec.kind].minSize.w;
+    const host = page.locator(`[role=tabpanel][data-window-id="${spec.window.id}"] .dock-window-host`);
+    await expect(host).toBeVisible();
+    expect(await host.evaluate((el) => getComputedStyle(el).containerType), spec.kind).toBe("inline-size");
+    const head = page.locator(spec.headSelector);
+    await expect(head).toBeVisible();
+    const overflowPx = await head.evaluate((el, width) => {
+      const panel = el.closest<HTMLElement>(".dock-window-host");
+      if (!panel) return -1;
+      const previous = panel.style.width;
+      panel.style.width = `${width}px`;
+      const delta = el.scrollWidth - el.clientWidth;
+      panel.style.width = previous;
+      return delta;
+    }, minW);
+    expect(overflowPx, `${spec.kind} at ${minW}px`).toBeLessThanOrEqual(0);
+  }
+});

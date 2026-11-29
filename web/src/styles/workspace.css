@@ -1,6 +1,6 @@
 .workspace { position:relative; flex:1; min-width:0; min-height:0; margin:var(--island-gap); overflow:hidden; }
-.dock-group { position:absolute; box-sizing:border-box; display:flex; flex-direction:column; min-width:0; min-height:0; overflow:hidden; contain:layout paint; border:var(--size-1) solid var(--line); border-radius:var(--r-l); background:var(--bg); transition:border-color var(--dur) var(--ease); --strip-bg:var(--bg); }
-.dock-group[data-kind=chart] { background:var(--chart-bg); --strip-bg:var(--chart-bg); }
+.dock-group { position:absolute; box-sizing:border-box; display:flex; flex-direction:column; min-width:0; min-height:0; overflow:hidden; contain:layout paint; border:var(--size-1) solid var(--line); border-radius:var(--r-l); background:var(--bg); transition:border-color var(--dur) var(--ease); --strip-bg:var(--bg); --strip-cover:var(--bg); }
+.dock-group[data-kind=chart] { background:var(--chart-bg); --strip-bg:var(--chart-bg); --strip-cover:var(--chart-bg); }
 .dock-group[data-active-cell] { border-color:var(--line-strong); }
 .dock-tabs { display:flex; flex:none; align-items:stretch; gap:var(--size-6); height:var(--size-34); padding:0 var(--size-8); border-bottom:var(--size-1) solid var(--line); }
 .dock-tabs-lead { display:flex; flex:0 1 auto; align-items:stretch; gap:var(--size-4); min-width:0; margin-right:auto; }
@@ -10,8 +10,8 @@
 .dock-tab-scroll { display:flex; align-items:stretch; gap:var(--size-6); min-width:0; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; }
 .dock-tab-scroll::-webkit-scrollbar { display:none; }
 .dock-tab-viewport::before, .dock-tab-viewport::after { content:""; position:absolute; top:0; bottom:0; z-index:1; width:var(--size-24); opacity:0; pointer-events:none; }
-.dock-tab-viewport::before { left:0; background:linear-gradient(to right, var(--strip-bg), transparent); }
-.dock-tab-viewport::after { right:0; background:linear-gradient(to left, var(--strip-bg), transparent); }
+.dock-tab-viewport::before { left:0; background:linear-gradient(to right, var(--strip-cover), transparent); }
+.dock-tab-viewport::after { right:0; background:linear-gradient(to left, var(--strip-cover), transparent); }
 .dock-tab-viewport[data-hidden-before]::before, .dock-tab-viewport[data-hidden-after]::after { opacity:1; }
 .dock-tab-list { display:flex; flex:none; align-items:center; align-self:center; gap:var(--size-4); height:var(--size-24); padding:0 var(--size-6); border-radius:var(--r-s); color:var(--text-2); font-size:var(--fs-s); white-space:nowrap; transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .dock-tab-list:hover { background:var(--hover); color:var(--text); }
@@ -121,7 +121,7 @@ html.dock-resizing-row, html.dock-resizing-row * { cursor:row-resize !important;
 .dock-junction:hover, .dock-junction[data-dragging] { background:var(--accent); }
 .dock-junction-line { position:absolute; z-index:var(--z-dock-divider); pointer-events:none; border-radius:var(--r-pill); background:var(--accent); }
 html.dock-resizing-junction, html.dock-resizing-junction * { cursor:move !important; user-select:none !important; }
-.dock-window-host { display:flex; flex:1; flex-direction:column; min-width:0; min-height:0; }
+.dock-window-host { container-type:inline-size; display:flex; flex:1; flex-direction:column; min-width:0; min-height:0; }
 .dock-add { display:grid; flex:none; place-items:center; align-self:center; width:var(--size-26); height:var(--size-26); border-radius:var(--r-m); color:var(--text-3); transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .dock-add:hover, .dock-add:focus-visible { background:var(--hover); color:var(--text); }
 .dock-chart-settings { position:relative; display:grid; flex:none; place-items:center; align-self:center; width:var(--size-26); height:var(--size-26); border-radius:var(--r-m); color:var(--text-3); transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
@@ -151,7 +151,7 @@ html.dock-dragging[data-dock-cursor="nwse-resize"], html.dock-dragging[data-dock
 html.dock-dragging[data-dock-cursor="nesw-resize"], html.dock-dragging[data-dock-cursor="nesw-resize"] * { cursor:nesw-resize !important; }
 .canvas-workspace { position:absolute; inset:0; display:flex; flex-direction:column; }
 .canvas-stage { position:relative; flex:1; min-width:0; min-height:0; overflow:hidden; isolation:isolate; }
-.window-frame { --frame-ring:var(--line-strong); box-sizing:border-box; position:absolute; display:flex; flex-direction:column; overflow:visible; isolation:isolate; border:var(--size-1) solid var(--frame-ring); border-radius:var(--r-l); background:var(--surface); }
+.window-frame { --frame-ring:var(--line-strong); --strip-bg:var(--surface); --strip-cover:var(--surface); box-sizing:border-box; position:absolute; display:flex; flex-direction:column; overflow:visible; isolation:isolate; border:var(--size-1) solid var(--frame-ring); border-radius:var(--r-l); background:var(--surface); }
 .window-surface { position:relative; display:flex; flex:1; flex-direction:column; min-width:0; min-height:0; overflow:hidden; contain:layout paint; border-radius:inherit; }
 .window-frame[data-active-cell] { --frame-ring:var(--accent); }
 .canvas-stage:not([data-canvas-dragging]) .window-frame[data-front] { box-shadow:var(--shadow-s); }
