@@ -19,7 +19,7 @@ function Pane({ kind, lines }: { kind: "chart" | "side"; lines: number }) {
 
 export function ShellSkeleton({ restoring }: { restoring: boolean }) {
   return (
-    <div data-shell-skeleton aria-busy="true" aria-label={RESTORING_LABEL} className="app-shell relative flex h-dvh min-h-0 min-w-0 flex-col overflow-hidden bg-bg">
+    <div data-shell-skeleton aria-busy="true" aria-label={RESTORING_LABEL} className="app-shell relative flex h-dvh min-h-0 min-w-0 flex-col overflow-hidden bg-bg max-md:pb-[var(--safe-bottom)] max-md:pl-[var(--safe-left)] max-md:pr-[var(--safe-right)] max-md:pt-[var(--safe-top)]">
       <header data-skeleton-part="topbar" className="desktop-topbar ui-island relative z-20 mx-[var(--island-gap)] mt-[var(--island-gap)] h-[var(--island-h)] flex-none rounded-l max-md:hidden">
         <span className="app-brand"><BrandIcon /><span>vally</span></span>
       </header>
