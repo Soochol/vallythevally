@@ -5,9 +5,11 @@ import { useSymbolSearch } from "../../api/queries";
 import { formatPercent, formatPrice } from "../../lib/format";
 import { rateSide } from "../../lib/heat/colors";
 import { MAX_THEME_SYMBOLS } from "../../lib/heatmapThemes";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { isIndexCode } from "../../lib/symbol";
 import { quoteBook } from "../../stores/realtime";
-import { ChevronIcon, CloseIcon, ExpandIcon, GripIcon, PenIcon, PlusIcon } from "../icons";
+import { ChevronIcon, CloseIcon, ExpandIcon, GripIcon, MoreIcon, PenIcon, PlusIcon } from "../icons";
+import { Menu, type MenuItem } from "../menu/Menu";
 import { EmptyState } from "../overlay/State";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { boardRows, sortRows, tradedText, type SnapshotRow } from "./arrange";
@@ -39,6 +41,7 @@ interface ListProps {
 interface RowProps {
   themeId: string;
   row: SnapshotRow;
+  desktop?: boolean;
   dndEnabled: boolean;
   customSort: boolean;
   dragRef: RefObject<ListDrag | null>;
@@ -77,6 +80,7 @@ function useLiveRowQuote(code: SymbolCode, fallbackRate: number | null) {
 export const ListRow = memo(function ListRow({
   themeId,
   row,
+  desktop = true,
   dndEnabled,
   customSort,
   dragRef,
@@ -112,7 +116,7 @@ export const ListRow = memo(function ListRow({
         aria-haspopup="menu"
         aria-keyshortcuts="Shift+F10"
         onClick={(event) => {
-          if ((event.target as Element).closest(".hm-list-rm")) return;
+          if ((event.target as Element).closest(".hm-list-rm, .hm-list-row-more")) return;
           onSend(row);
         }}
         onContextMenu={(event) => {
@@ -132,7 +136,7 @@ export const ListRow = memo(function ListRow({
           onMenu(row.code, box.x, box.bottom);
         }}
         onDragStart={(event) => {
-          if ((event.target as Element).closest(".hm-list-rm")) {
+          if ((event.target as Element).closest(".hm-list-rm, .hm-list-row-more")) {
             event.preventDefault();
             return;
           }
@@ -197,18 +201,34 @@ export const ListRow = memo(function ListRow({
           {expected && <span aria-hidden="true">*</span>}
         </span>
         <span className="hm-list-traded">{traded}</span>
-        <button
-          type="button"
-          className="hm-list-rm"
-          aria-label={`${row.name} 빼기`}
-          title="이 테마에서 빼기"
-          onClick={(event) => {
-            event.stopPropagation();
-            onRemove(row.code, row.name);
-          }}
-        >
-          <CloseIcon size={11} />
-        </button>
+        {desktop ? (
+          <button
+            type="button"
+            className="hm-list-rm"
+            aria-label={`${row.name} 빼기`}
+            title="이 테마에서 빼기"
+            onClick={(event) => {
+              event.stopPropagation();
+              onRemove(row.code, row.name);
+            }}
+          >
+            <CloseIcon size={11} />
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="hm-list-row-more"
+            aria-label={`${row.name} 메뉴`}
+            aria-haspopup="menu"
+            onClick={(event) => {
+              event.stopPropagation();
+              const box = event.currentTarget.getBoundingClientRect();
+              onMenu(row.code, box.right, box.bottom);
+            }}
+          >
+            <MoreIcon size={16} />
+          </button>
+        )}
       </div>
     </li>
   );
@@ -350,6 +370,7 @@ interface GroupProps {
   range: HeatmapSettings["range"];
   names: ReadonlyMap<SymbolCode, string>;
   themes: readonly ThemeChoice[];
+  desktop: boolean;
   dndEnabled: boolean;
   customSort: boolean;
   collapsed: boolean;
@@ -376,6 +397,7 @@ const ListGroup = memo(function ListGroup({
   range,
   names,
   themes,
+  desktop,
   dndEnabled,
   customSort,
   collapsed,
@@ -397,6 +419,8 @@ const ListGroup = memo(function ListGroup({
 }: GroupProps) {
   const send = useSendSymbol();
   const root = useRef<HTMLUListElement>(null);
+  const groupMenuBtn = useRef<HTMLButtonElement>(null);
+  const [groupMenuOpen, setGroupMenuOpen] = useState(false);
   const [menu, setMenu] = useState<TileMenuState | null>(null);
   const [draggingGroup, setDraggingGroup] = useState(false);
   const [groupDrop, setGroupDrop] = useState<"before" | "after" | null>(null);
@@ -439,6 +463,22 @@ const ListGroup = memo(function ListGroup({
   const weightedText = weighted === null ? "–" : formatPercent(weighted);
   const weightedSide = weighted === null ? "none" : rateSide(weighted);
   const intensity = rateIntensityLevel(weighted, range);
+
+  const groupMenuItems: MenuItem[] = [
+    { kind: "action", label: "확대", onSelect: () => onZoom(section.key) },
+    { kind: "action", label: "종목 추가", onSelect: () => onToggleAdd(section.key) },
+    { kind: "action", label: "이름 바꾸기", onSelect: () => onStartRename(section.key) },
+    { kind: "separator" },
+    {
+      kind: "action",
+      label: "지우기",
+      danger: true,
+      onSelect: () => {
+        if (section.symbols.length === 0) onConfirmDelete(section.key);
+        else onAskDelete(section.key);
+      },
+    },
+  ];
 
   return (
     <section
@@ -568,7 +608,7 @@ const ListGroup = memo(function ListGroup({
                   취소
                 </button>
               </span>
-            ) : (
+            ) : desktop ? (
               <>
                 <button
                   type="button"
@@ -613,6 +653,32 @@ const ListGroup = memo(function ListGroup({
                   <CloseIcon size={11} />
                 </button>
               </>
+            ) : (
+              <>
+                <button
+                  ref={groupMenuBtn}
+                  type="button"
+                  className="hm-list-head-more"
+                  data-zoom-trigger={section.key}
+                  aria-label={`${section.title} 메뉴`}
+                  aria-haspopup="menu"
+                  aria-expanded={groupMenuOpen}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setGroupMenuOpen((open) => !open);
+                  }}
+                >
+                  <MoreIcon size={16} />
+                </button>
+                {groupMenuOpen && (
+                  <Menu
+                    label={`${section.title} 메뉴`}
+                    root={groupMenuBtn}
+                    items={groupMenuItems}
+                    onClose={() => setGroupMenuOpen(false)}
+                  />
+                )}
+              </>
             )}
           </div>
         </div>
@@ -636,6 +702,7 @@ const ListGroup = memo(function ListGroup({
                   key={row.code}
                   themeId={section.key}
                   row={row}
+                  desktop={desktop}
                   dndEnabled={dndEnabled}
                   customSort={customSort}
                   dragRef={dragRef}
@@ -686,6 +753,7 @@ const ListGroup = memo(function ListGroup({
 });
 
 export function HeatmapList({ sections, settings, names, themes, query, edit, onZoom }: ListProps) {
+  const desktop = useMediaQuery(DESKTOP_QUERY);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [addingId, setAddingId] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -768,6 +836,7 @@ export function HeatmapList({ sections, settings, names, themes, query, edit, on
             range={settings.range}
             names={names}
             themes={themes}
+            desktop={desktop}
             dndEnabled={!needle}
             customSort={settings.sort === "custom"}
             collapsed={collapsed.has(section.key)}

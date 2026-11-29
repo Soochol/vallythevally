@@ -1,10 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type FocusEvent, type KeyboardEvent, memo, type PointerEvent, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type FocusEvent, type KeyboardEvent, memo, type PointerEvent, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { formatPercent, formatPrice } from "../../lib/format";
 import { needsStrongInk, rateFill, rateSide } from "../../lib/heat/colors";
 import { nameLines, tileLabel, type TileLabel } from "../../lib/heat/tileLabel";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { quoteBook } from "../../stores/realtime";
+import { DialogFrame } from "../dialog/DialogParts";
+import { CloseIcon } from "../icons";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { tradedText, type Arrangement, type SnapshotRow } from "./arrange";
 import { type NavDirection, nearestInDirection } from "./mapNav";
@@ -229,6 +232,98 @@ function TileCard({ row, rect, mapWidth, mapHeight, cardOrigin, themeName, theme
   );
 }
 
+interface TileSheetProps {
+  row: SnapshotRow;
+  themeName: string;
+  themeTraded: number;
+  onSend(): void;
+  onAddToWatchlist(): void;
+  onRemove(): void;
+  onClose(): void;
+}
+
+function TileSheet({ row, themeName, themeTraded, onSend, onAddToWatchlist, onRemove, onClose }: TileSheetProps) {
+  const titleId = useId();
+  const subscribe = useMemo(() => (listener: () => void) => quoteBook.subscribe(row.code, listener), [row.code]);
+  const quote = useSyncExternalStore(subscribe, () => quoteBook.get(row.code)).quote;
+  const rate = quote?.changeRate ?? row.changeRate;
+  const expected = quote?.source === "expected";
+  const side = rate === null ? "none" : rateSide(rate);
+  const traded = row.tradedMillionWon === null ? "–" : tradedText(row.tradedMillionWon);
+  const share = row.tradedMillionWon === null || themeTraded <= 0 ? null : `${((row.tradedMillionWon / themeTraded) * 100).toFixed(1)}%`;
+
+  return (
+    <DialogFrame labelledBy={titleId} width="w-[420px] max-w-full" onClose={onClose}>
+      <div className="ui-dialog-head">
+        <div className="hm-sheet-title-wrap">
+          <h2 id={titleId}>{row.name}</h2>
+          <span className="hm-sheet-sub">{row.code} · {themeName}</span>
+        </div>
+        <button type="button" className="icon-btn hm-sheet-close" aria-label="닫기" onClick={onClose}>
+          <CloseIcon size={16} />
+        </button>
+      </div>
+      <div className="hm-sheet-body">
+        <dl className="hm-sheet-metrics">
+          <div>
+            <dt>현재가</dt>
+            <dd>
+              {quote ? formatPrice(quote.price, false) : "–"}
+              {expected && <span aria-hidden="true">*</span>}
+            </dd>
+          </div>
+          <div>
+            <dt>등락률</dt>
+            <dd data-side={side}>{rate === null ? "–" : formatPercent(rate)}</dd>
+          </div>
+          <div>
+            <dt>거래대금</dt>
+            <dd>{traded}</dd>
+          </div>
+          {share && (
+            <div>
+              <dt>{themeName} 안 비중</dt>
+              <dd>{share}</dd>
+            </div>
+          )}
+        </dl>
+        <div className="hm-sheet-actions">
+          <button
+            type="button"
+            className="btn-primary hm-sheet-action"
+            onClick={() => {
+              onSend();
+              onClose();
+            }}
+          >
+            차트에서 열기
+          </button>
+          <button
+            type="button"
+            className="btn hm-sheet-action"
+            onClick={() => {
+              onAddToWatchlist();
+              onClose();
+            }}
+          >
+            관심
+          </button>
+          <button
+            type="button"
+            className="btn hm-sheet-action hm-sheet-danger"
+            onClick={() => {
+              onRemove();
+              onClose();
+            }}
+          >
+            테마에서 빼기
+          </button>
+        </div>
+      </div>
+    </DialogFrame>
+  );
+}
+
 export interface ThemeMapProps {
   theme: ThemeChoice;
   arrangement: Arrangement;
@@ -262,6 +357,7 @@ export const ThemeMap = memo(function ThemeMap({
   largeText = false,
   edit,
 }: ThemeMapProps) {
+  const desktop = useMediaQuery(DESKTOP_QUERY);
   const client = useQueryClient();
   const send = useSendSymbol();
   const map = useRef<HTMLDivElement>(null);
@@ -269,6 +365,7 @@ export const ThemeMap = memo(function ThemeMap({
   const size = measuredSize ?? observedSize;
   const [menu, setMenu] = useState<TileMenuState | null>(null);
   const [card, setCard] = useState<SymbolCode | null>(null);
+  const [sheetCode, setSheetCode] = useState<SymbolCode | null>(null);
   const [activeCode, setActiveCode] = useState<SymbolCode | null>(null);
 
   const pressTimer = useRef<number | null>(null);
@@ -325,21 +422,31 @@ export const ThemeMap = memo(function ThemeMap({
     map.current?.querySelector<HTMLButtonElement>(`.hm-tile[data-code="${target}"]`)?.focus();
   }, [rectsList]);
 
-  const sendRow = useCallback((row: SnapshotRow) => send({ code: row.code, name: row.name }), [send]);
+  const sendRow = useCallback((row: SnapshotRow) => {
+    if (!desktop) {
+      setCard(null);
+      setSheetCode(row.code);
+      return;
+    }
+    send({ code: row.code, name: row.name });
+  }, [desktop, send]);
 
   const showCard = (event: { target: EventTarget }) => {
+    if (!desktop) return;
     const code = (event.target as HTMLElement).closest<HTMLElement>(".hm-tile")?.dataset.code;
     setCard((code as SymbolCode | undefined) ?? null);
   };
 
   const hideCard = (event: PointerEvent<HTMLDivElement> | FocusEvent<HTMLDivElement>) => {
+    if (!desktop) return;
     if (event.relatedTarget instanceof Node && map.current?.contains(event.relatedTarget)) return;
     setCard(null);
   };
 
   const tabCode = activeCode !== null && arrangement.rects.has(activeCode) ? activeCode : (arrangement.rows[0]?.code ?? null);
-  const cardRow = card === null ? undefined : arrangement.rows.find((row) => row.code === card);
-  const cardRect = card === null ? undefined : arrangement.rects.get(card);
+  const cardRow = desktop && card !== null ? arrangement.rows.find((row) => row.code === card) : undefined;
+  const cardRect = desktop && card !== null ? arrangement.rects.get(card) : undefined;
+  const sheetRow = !desktop && sheetCode !== null ? arrangement.rows.find((row) => row.code === sheetCode) : undefined;
 
   return (
     <div className="hm-map-frame" data-fill={fill ? "" : undefined}>
@@ -396,6 +503,20 @@ export const ThemeMap = memo(function ThemeMap({
           cardOrigin={cardOrigin}
           themeName={theme.name}
           themeTraded={themeTraded}
+        />
+      )}
+      {sheetRow && !menu && (
+        <TileSheet
+          row={sheetRow}
+          themeName={theme.name}
+          themeTraded={themeTraded}
+          onSend={() => send({ code: sheetRow.code, name: sheetRow.name })}
+          onAddToWatchlist={() => addToActiveWatchlist(sheetRow.code, sheetRow.name)}
+          onRemove={() => {
+            if (edit) edit.removeSymbol(theme.id, sheetRow.code, sheetRow.name);
+            else void removeSymbolFromThemeNow(client, theme, sheetRow.code, sheetRow.name);
+          }}
+          onClose={() => setSheetCode(null)}
         />
       )}
       {menu && (

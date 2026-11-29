@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { formatPercent } from "../../lib/format";
 import { rateSide } from "../../lib/heat/colors";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { arrange, boardRows, sortRows, type SnapshotRow } from "./arrange";
 import { SummaryLine } from "./HeatmapGroup";
@@ -40,6 +41,7 @@ export function HeatmapZoom({
   onExit,
   onSelectTheme,
 }: HeatmapZoomProps) {
+  const desktop = useMediaQuery(DESKTOP_QUERY);
   const send = useSendSymbol();
   const mapWrapRef = useRef<HTMLDivElement>(null);
   const listRootRef = useRef<HTMLUListElement>(null);
@@ -259,6 +261,7 @@ export function HeatmapZoom({
                   key={row.code}
                   themeId={section.key}
                   row={row}
+                  desktop={desktop}
                   dndEnabled={!needle}
                   customSort={settings.sort === "custom"}
                   dragRef={dragRef}

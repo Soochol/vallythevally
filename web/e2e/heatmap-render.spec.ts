@@ -3,6 +3,7 @@ import type { HeatmapThemes } from "../src/api/generated/HeatmapThemes";
 import { boardOf } from "../dev/fakeHeatmapBoard";
 import { HEATMAP_NAMES, heatmapQuote, QUOTED_AT, type HeatmapTable } from "./fixtures/heatmap-data";
 import { expect, pollSaved, test, type Scenario } from "./harness";
+import { expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
 
 test.use({ clockStart: "20261109100000", viewport: { width: 1440, height: 900 } });
 
@@ -183,4 +184,34 @@ test("기본 리스트 탭은 여덟 테마를 24px 초밀집 행과 등락 강�
   const rowBox = (await main(page).locator(".hm-list-row").first().boundingBox())!;
   expect(rowBox.height).toBeLessThanOrEqual(25);
   await expect(main(page).locator(".hm-list-head").first()).toHaveAttribute("data-level", /^[0-3]$/);
+});
+
+test.describe("휴대폰 히트맵 보기", () => {
+  test.use(PHONE);
+
+  test("390×844에서 지도 높이가 폭의 1.2배 이상이고 칸을 누르면 하단 시트가 열리며 차트로 이동한다", async ({ page, scenario }) => {
+    seedWideBoard(scenario, wideTable());
+    await page.goto("/heatmap?view=board");
+    const atlasBox = (await main(page).locator(".hm-atlas").boundingBox())!;
+    expect(atlasBox.height / atlasBox.width).toBeGreaterThanOrEqual(1.2);
+
+    await page.goto("/heatmap?view=board&map=themes");
+    const mapBox = (await main(page).locator(".hm-map").first().boundingBox())!;
+    expect(mapBox.height / mapBox.width).toBeGreaterThanOrEqual(1.2);
+    await expectTouchTargets(page, { allow: [".hm-tile"] });
+    await expectNoHorizontalScroll(page);
+
+    const firstTile = tile(page, CODES[0]!);
+    await firstTile.click();
+    await expect(page.locator(".hm-tile-card")).toHaveCount(0);
+    const sheet = page.getByRole("dialog", { name: STOCK_NAMES[0]!, exact: true });
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "차트에서 열기", exact: true })).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "관심", exact: true })).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "테마에서 빼기", exact: true })).toBeVisible();
+    await expectTouchTargets(page);
+
+    await sheet.getByRole("button", { name: "차트에서 열기", exact: true }).click();
+    await expect(page).toHaveURL(/\/$/);
+  });
 });
