@@ -20,22 +20,21 @@ function tileFill(
     const { ma20, ma60, ma120 } = holding.ma;
     if (ma20 === null && ma60 === null && ma120 === null) return "var(--raised)";
     const aligned = maAlignedCount(holding.ma);
-    if (aligned === 3) return "color-mix(in srgb, var(--up) 30%, var(--surface))";
-    if (aligned === 2) return "color-mix(in srgb, var(--up) 18%, var(--surface))";
-    if (aligned === 1) return "color-mix(in srgb, var(--warning) 20%, var(--surface))";
-    return "color-mix(in srgb, var(--down) 26%, var(--surface))";
+    if (aligned === 3) return "color-mix(in srgb, var(--up) 30%, var(--etf-inset))";
+    if (aligned === 2) return "color-mix(in srgb, var(--up) 18%, var(--etf-inset))";
+    if (aligned === 1) return "color-mix(in srgb, var(--warning) 20%, var(--etf-inset))";
+    return "color-mix(in srgb, var(--down) 26%, var(--etf-inset))";
   }
   if (lens === "flow") {
     if (changeRow === undefined) return "var(--raised)";
-    if (changeRow.kind === "added") return "color-mix(in srgb, var(--accent) 30%, var(--surface))";
-    if (changeRow.kind === "increased") return "color-mix(in srgb, var(--up) 28%, var(--surface))";
-    if (changeRow.kind === "decreased" || changeRow.kind === "removed") {
-      return "color-mix(in srgb, var(--down) 28%, var(--surface))";
-    }
+    if (changeRow.kind === "added") return "color-mix(in srgb, var(--etf-kind-added) 30%, var(--etf-inset))";
+    if (changeRow.kind === "increased") return "color-mix(in srgb, var(--etf-kind-increased) 28%, var(--etf-inset))";
+    if (changeRow.kind === "decreased") return "color-mix(in srgb, var(--etf-kind-decreased) 28%, var(--etf-inset))";
+    if (changeRow.kind === "removed") return "color-mix(in srgb, var(--etf-kind-removed) 28%, var(--etf-inset))";
     return "var(--raised)";
   }
   const mix = Math.round(MIN_MIX_PERCENT + (holding.weightBps / heaviest) * (MAX_MIX_PERCENT - MIN_MIX_PERCENT));
-  return `color-mix(in srgb, var(--accent) ${mix}%, var(--surface))`;
+  return `color-mix(in srgb, var(--accent) ${mix}%, var(--etf-inset))`;
 }
 
 interface TreemapProps {

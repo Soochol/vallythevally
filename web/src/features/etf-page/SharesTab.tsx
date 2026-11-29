@@ -8,6 +8,7 @@ import { Chip } from "../ui/Chip";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { Failure, Loading, Notice } from "./EtfStates";
 import { HelpTip } from "./HelpTip";
+import { type KpiCell, KpiStrip } from "./KpiStrip";
 import { SharesNotConfiguredCard, SharesStatusBanner } from "./SharesStatusCard";
 import {
   flowDirectionOf,
@@ -473,49 +474,47 @@ export function SharesTab({ code, hasCatalogHero, onOpenFlows, onOpenHistory }: 
       : null;
   const hasSplit = points.some((p) => p.splitAdjusted);
 
+  const kpiCells: readonly KpiCell[] = [
+    {
+      label: "현재 상장좌수",
+      value: formatSharesCount(latest.listedShares),
+      sub: (
+        <span data-direction={flowDirectionOf(lastPoint.shareDelta)}>
+          전일 대비 {formatSharesCount(lastPoint.shareDelta, true)} ({formatSignedPercent(daySharePct)})
+        </span>
+      ),
+    },
+    {
+      label: "순자산총액 (AUM)",
+      value: formatAumWon(latest.aumWon),
+      sub: `NAV ${Math.round(latest.nav).toLocaleString("ko-KR")}원 · 괴리율 ${formatPremiumBps(latest.premiumBps)}`,
+    },
+    {
+      label: "5일 누적 순유입",
+      value: formatFlowWon(latest.netFlow5dWon, true),
+      valueClassName: "etf-flow-kpi",
+      valueDirection: flowDirectionOf(latest.netFlow5dWon),
+      sub: `좌수 ${formatSignedPercent(latest.shareChange5dPct)}${
+        Math.abs(latest.streakDays) >= 2
+          ? ` · ${latest.streakDays > 0 ? `▲${latest.streakDays}일 연속` : `▼${Math.abs(latest.streakDays)}일 연속`}`
+          : ""
+      }`,
+    },
+    {
+      label: "20일 누적 순유입",
+      value: formatFlowWon(latest.netFlow20dWon, true),
+      valueClassName: "etf-flow-kpi",
+      valueDirection: flowDirectionOf(latest.netFlow20dWon),
+      sub: `좌수 ${formatSignedPercent(latest.shareChange20dPct)}`,
+    },
+  ];
+
   return (
     <>
       {extraHero}
       <SharesStatusBanner status={status} />
 
-      <dl className="etf-radar-kpis etf-card-wide" aria-label="상장좌수 요약">
-        <div className="etf-summary-cell">
-          <dt>현재 상장좌수</dt>
-          <dd>{formatSharesCount(latest.listedShares)}</dd>
-          <dd className="etf-summary-sub">
-            <span data-direction={flowDirectionOf(lastPoint.shareDelta)}>
-              전일 대비 {formatSharesCount(lastPoint.shareDelta, true)} ({formatSignedPercent(daySharePct)})
-            </span>
-          </dd>
-        </div>
-        <div className="etf-summary-cell">
-          <dt>순자산총액 (AUM)</dt>
-          <dd>{formatAumWon(latest.aumWon)}</dd>
-          <dd className="etf-summary-sub">
-            NAV {Math.round(latest.nav).toLocaleString("ko-KR")}원 · 괴리율{" "}
-            {formatPremiumBps(latest.premiumBps)}
-          </dd>
-        </div>
-        <div className="etf-summary-cell">
-          <dt>5일 누적 순유입</dt>
-          <dd className="etf-flow-kpi" data-direction={flowDirectionOf(latest.netFlow5dWon)}>
-            {formatFlowWon(latest.netFlow5dWon, true)}
-          </dd>
-          <dd className="etf-summary-sub">
-            좌수 {formatSignedPercent(latest.shareChange5dPct)}
-            {Math.abs(latest.streakDays) >= 2
-              ? ` · ${latest.streakDays > 0 ? `▲${latest.streakDays}일 연속` : `▼${Math.abs(latest.streakDays)}일 연속`}`
-              : ""}
-          </dd>
-        </div>
-        <div className="etf-summary-cell">
-          <dt>20일 누적 순유입</dt>
-          <dd className="etf-flow-kpi" data-direction={flowDirectionOf(latest.netFlow20dWon)}>
-            {formatFlowWon(latest.netFlow20dWon, true)}
-          </dd>
-          <dd className="etf-summary-sub">좌수 {formatSignedPercent(latest.shareChange20dPct)}</dd>
-        </div>
-      </dl>
+      <KpiStrip label="상장좌수 요약" cells={kpiCells} />
 
       <section className="etf-card etf-card-wide" aria-label="상장좌수·자금 유출입 차트">
         <div className="etf-card-head">
@@ -527,7 +526,7 @@ export function SharesTab({ code, hasCatalogHero, onOpenFlows, onOpenHistory }: 
               text="상단은 상장좌수 및 보조 추이선, 하단은 일별 추정 순유입·순유출(Δ상장좌수 × 당일 NAV) 막대입니다."
             />
           </h3>
-          <div className="etf-acc-controls">
+          <div className="etf-controls">
             <div className="etf-chip-row" role="group" aria-label="보조 추이선">
               {OVERLAY_OPTIONS.map((option) => (
                 <Chip
@@ -545,7 +544,7 @@ export function SharesTab({ code, hasCatalogHero, onOpenFlows, onOpenHistory }: 
               label="시계열 기간"
               mode="pressed"
               size="sm"
-              className="etf-acc-seg"
+              className="etf-seg-inline"
               options={DAYS_CHOICES}
               value={daysOption}
               onChange={(next) => setDaysOption(next)}

@@ -185,7 +185,7 @@ function PairComparison({
             label="비교 보기 방식"
             mode="pressed"
             size="sm"
-            className="etf-acc-seg"
+            className="etf-seg-inline"
             options={VIEW_OPTIONS}
             value={view}
             onChange={(next) => setView(next)}

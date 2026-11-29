@@ -8,8 +8,10 @@ import { Select } from "../menu/Select";
 import { Badge } from "../ui/Badge";
 import { Chip } from "../ui/Chip";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
+import { ControlBar } from "./ControlBar";
 import { Failure, Loading, Notice } from "./EtfStates";
 import { HelpTip } from "./HelpTip";
+import { type KpiCell, KpiStrip } from "./KpiStrip";
 import { SharesNotConfiguredCard, SharesStatusBanner } from "./SharesStatusCard";
 import {
   flowDirectionOf,
@@ -200,59 +202,130 @@ export function FlowTab({ onOpenShares, onOpenAccumulation }: FlowTabProps) {
       ? `${fromDate} ~ ${toDate} · KRX ${status.collectedDays}영업일 수집`
       : `KRX ${status.collectedDays}영업일 수집`;
 
+  const kpiCells: readonly KpiCell[] = [
+    {
+      label: `${windowDays}일 순자금 합계`,
+      value: formatFlowWon(summary.totalNetFlowWon, true),
+      valueClassName: "etf-flow-kpi",
+      valueDirection: flowDirectionOf(summary.totalNetFlowWon),
+      sub: (
+        <>
+          <span>
+            유입 {formatFlowWon(summary.inflowTotalWon, false)} · 유출{" "}
+            {formatFlowWon(Math.abs(summary.outflowTotalWon), false)}
+          </span>
+          <span className="etf-pair-bar" aria-hidden="true">
+            <i className="etf-pair-bar-buy" style={{ width: `${inflowPct}%` }} />
+            <i className="etf-pair-bar-sell" style={{ width: `${100 - inflowPct}%` }} />
+          </span>
+        </>
+      ),
+    },
+    {
+      label: "설정 · 환매 확산도",
+      value: (
+        <>
+          <span className="etf-flow-up">{summary.inflowEtfCount}</span> /{" "}
+          <span className="etf-flow-down">{summary.outflowEtfCount}</span>
+        </>
+      ),
+      sub: `전체 ${summary.totalEtfCount}개 중 유입 비중 ${inflowPct}%`,
+    },
+    {
+      label: "최대 자금 유입",
+      value:
+        summary.topInflowCode !== null && summary.topInflowName !== null ? (
+          <button
+            type="button"
+            className="etf-flow-kpi-link"
+            onClick={() => onOpenShares(summary.topInflowCode!)}
+          >
+            {summary.topInflowName}
+          </button>
+        ) : (
+          "-"
+        ),
+      sub:
+        summary.topInflowWon !== null ? (
+          <span className="etf-flow-up">{formatFlowWon(summary.topInflowWon, true)}</span>
+        ) : undefined,
+    },
+    {
+      label: "최대 자금 유출",
+      value:
+        summary.topOutflowCode !== null && summary.topOutflowName !== null ? (
+          <button
+            type="button"
+            className="etf-flow-kpi-link"
+            onClick={() => onOpenShares(summary.topOutflowCode!)}
+          >
+            {summary.topOutflowName}
+          </button>
+        ) : (
+          "-"
+        ),
+      sub:
+        summary.topOutflowWon !== null ? (
+          <span className="etf-flow-down">{formatFlowWon(summary.topOutflowWon, true)}</span>
+        ) : undefined,
+    },
+  ];
+
   return (
     <>
       <SharesStatusBanner status={status} />
 
-      <section className="etf-card etf-card-wide" aria-label="자금 흐름 필터">
-        <div className="etf-acc-controls">
-          <Segmented
-            label="자금 집계 기간"
-            mode="pressed"
-            size="sm"
-            className="etf-acc-seg"
-            options={WINDOW_CHOICES}
-            value={windowOption}
-            onChange={(next) => setWindowOption(next)}
-          />
-          <span className="etf-controls-sep" aria-hidden="true" />
-          <Segmented
-            label="유출입 방향"
-            mode="pressed"
-            size="sm"
-            className="etf-acc-seg"
-            options={DIRECTION_CHOICES}
-            value={direction}
-            onChange={(next) => setDirection(next)}
-          />
-          <span className="etf-controls-sep" aria-hidden="true" />
-          <Select
-            label="자금 정렬"
-            className="etf-flow-sort"
-            value={sort}
-            options={SORT_OPTIONS}
-            onChange={(next) => setSort(next)}
-          />
-          <span className="etf-acc-period">{periodLabel}</span>
-        </div>
-        <div className="etf-chip-row" role="group" aria-label="자금 흐름 대상 필터">
-          {SCOPE_CHOICES.map((option) => (
-            <Chip
-              key={option.value}
-              pressed={scope === option.value}
-              onPressedChange={() => setScope(option.value)}
-            >
-              {option.label}
+      <ControlBar
+        label="자금 흐름 필터"
+        meta={periodLabel}
+        below={
+          <div className="etf-chip-row" role="group" aria-label="자금 흐름 대상 필터">
+            {SCOPE_CHOICES.map((option) => (
+              <Chip
+                key={option.value}
+                pressed={scope === option.value}
+                onPressedChange={() => setScope(option.value)}
+              >
+                {option.label}
+              </Chip>
+            ))}
+            <Chip pressed={streakOnly} onPressedChange={setStreakOnly}>
+              3일+ 연속 유출입
             </Chip>
-          ))}
-          <Chip pressed={streakOnly} onPressedChange={setStreakOnly}>
-            3일+ 연속 유출입
-          </Chip>
-          <Chip pressed={largeAumOnly} onPressedChange={setLargeAumOnly}>
-            AUM 1,000억+
-          </Chip>
-        </div>
-      </section>
+            <Chip pressed={largeAumOnly} onPressedChange={setLargeAumOnly}>
+              AUM 1,000억+
+            </Chip>
+          </div>
+        }
+      >
+        <Segmented
+          label="자금 집계 기간"
+          mode="pressed"
+          size="sm"
+          className="etf-seg-inline"
+          options={WINDOW_CHOICES}
+          value={windowOption}
+          onChange={(next) => setWindowOption(next)}
+        />
+        <span className="etf-controls-sep" aria-hidden="true" />
+        <Segmented
+          label="유출입 방향"
+          mode="pressed"
+          size="sm"
+          className="etf-seg-inline"
+          options={DIRECTION_CHOICES}
+          value={direction}
+          onChange={(next) => setDirection(next)}
+        />
+        <span className="etf-controls-sep" aria-hidden="true" />
+        <Select
+          label="자금 정렬"
+          className="etf-flow-sort"
+          value={sort}
+          options={SORT_OPTIONS}
+          onChange={(next) => setSort(next)}
+        />
+      </ControlBar>
 
       {status.collectedDays < 2 ? (
         <Notice title="상장좌수 자료가 2영업일 이상 쌓이면 자금 흐름이 집계됩니다">
@@ -260,76 +333,7 @@ export function FlowTab({ onOpenShares, onOpenAccumulation }: FlowTabProps) {
         </Notice>
       ) : (
         <>
-          <dl className="etf-radar-kpis etf-card-wide" aria-label="자금 흐름 요약">
-            <div className="etf-summary-cell">
-              <dt>{windowDays}일 순자금 합계</dt>
-              <dd className="etf-flow-kpi" data-direction={flowDirectionOf(summary.totalNetFlowWon)}>
-                {formatFlowWon(summary.totalNetFlowWon, true)}
-              </dd>
-              <dd className="etf-summary-sub">
-                <span>
-                  유입 {formatFlowWon(summary.inflowTotalWon, false)} · 유출{" "}
-                  {formatFlowWon(Math.abs(summary.outflowTotalWon), false)}
-                </span>
-                <span className="etf-pair-bar" aria-hidden="true">
-                  <i className="etf-pair-bar-buy" style={{ width: `${inflowPct}%` }} />
-                  <i className="etf-pair-bar-sell" style={{ width: `${100 - inflowPct}%` }} />
-                </span>
-              </dd>
-            </div>
-            <div className="etf-summary-cell">
-              <dt>설정 · 환매 확산도</dt>
-              <dd>
-                <span className="etf-flow-up">{summary.inflowEtfCount}</span> /{" "}
-                <span className="etf-flow-down">{summary.outflowEtfCount}</span>
-              </dd>
-              <dd className="etf-summary-sub">
-                전체 {summary.totalEtfCount}개 중 유입 비중 {inflowPct}%
-              </dd>
-            </div>
-            <div className="etf-summary-cell">
-              <dt>최대 자금 유입</dt>
-              <dd>
-                {summary.topInflowCode !== null && summary.topInflowName !== null ? (
-                  <button
-                    type="button"
-                    className="etf-flow-kpi-link"
-                    onClick={() => onOpenShares(summary.topInflowCode!)}
-                  >
-                    {summary.topInflowName}
-                  </button>
-                ) : (
-                  "-"
-                )}
-              </dd>
-              {summary.topInflowWon !== null && (
-                <dd className="etf-summary-sub">
-                  <span className="etf-flow-up">{formatFlowWon(summary.topInflowWon, true)}</span>
-                </dd>
-              )}
-            </div>
-            <div className="etf-summary-cell">
-              <dt>최대 자금 유출</dt>
-              <dd>
-                {summary.topOutflowCode !== null && summary.topOutflowName !== null ? (
-                  <button
-                    type="button"
-                    className="etf-flow-kpi-link"
-                    onClick={() => onOpenShares(summary.topOutflowCode!)}
-                  >
-                    {summary.topOutflowName}
-                  </button>
-                ) : (
-                  "-"
-                )}
-              </dd>
-              {summary.topOutflowWon !== null && (
-                <dd className="etf-summary-sub">
-                  <span className="etf-flow-down">{formatFlowWon(summary.topOutflowWon, true)}</span>
-                </dd>
-              )}
-            </div>
-          </dl>
+          <KpiStrip label="자금 흐름 요약" cells={kpiCells} />
 
           <section className="etf-card etf-card-wide" aria-label="설정·환매 상위 비교">
             <div className="etf-card-head">

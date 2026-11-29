@@ -12,9 +12,9 @@ import { AccumulationTab } from "./AccumulationTab";
 import { CumulativeCurve } from "./CumulativeCurve";
 import { Failure, Loading, Notice } from "./EtfStates";
 import { FlowTab } from "./FlowTab";
-import { HelpTip } from "./HelpTip";
 import { HistoryTab } from "./HistoryTab";
 import { HoldingsTable } from "./HoldingsTable";
+import { type KpiCell, KpiStrip } from "./KpiStrip";
 import { type OverlapPair, OverlapTab } from "./OverlapTab";
 import { ReverseTab } from "./ReverseTab";
 import { SharesTab } from "./SharesTab";
@@ -146,45 +146,31 @@ function ScopeBar({
 }
 
 function SummaryCells({ fund, breadth }: { fund: EtfFundSummary; breadth: HoldingsBreadth | null }) {
-  const cells = [
-    ["종목 수", `${fund.holdingsCount}개`, null],
-    ["상위 5 비중", formatPercent(fund.top5WeightBps), null],
-    [
-      "실효 종목 수",
-      fund.effectiveHoldings.toFixed(1),
-      "비중이 같은 종목 몇 개와 맞먹는지 나타냅니다. 1 ÷ Σ(비중²)이며 작을수록 몇몇 종목에 몰려 있습니다.",
-    ],
-    ["구성 기준일", fund.status.holdingsAsOf, null],
-  ] as const;
   const hasBreadth = breadth !== null && breadth.evaluated > 0;
-  return (
-    <dl className="etf-summary" aria-label="요약 지표">
-      {cells.map(([label, value, help]) => (
-        <div key={label} className="etf-summary-cell">
-          <dt>
-            {label}
-            {help !== null && <HelpTip label={`${label} 설명`} text={help} />}
-          </dt>
-          <dd>{value}</dd>
-        </div>
-      ))}
-      <div className="etf-summary-cell">
-        <dt>
-          이평선 건전성
-          <HelpTip label="이평선 건전성 설명" text="20일 이동평균선 상회 비중과 20·60·120일선 정배열(3▲) 비중입니다." />
-        </dt>
-        <dd>{hasBreadth ? `${breadth.above20Pct}%` : "-"}</dd>
-        {hasBreadth && (
-          <dd className="etf-summary-sub">
-            <span>20일↑ · 정배열 {breadth.aligned3Pct}%</span>
-            <span className="etf-summary-bar" aria-hidden="true">
-              <i style={{ width: `${breadth.above20Pct}%` }} />
-            </span>
-          </dd>
-        )}
-      </div>
-    </dl>
-  );
+  const cells: readonly KpiCell[] = [
+    { label: "종목 수", value: `${fund.holdingsCount}개` },
+    { label: "상위 5 비중", value: formatPercent(fund.top5WeightBps) },
+    {
+      label: "실효 종목 수",
+      value: fund.effectiveHoldings.toFixed(1),
+      help: "비중이 같은 종목 몇 개와 맞먹는지 나타냅니다. 1 ÷ Σ(비중²)이며 작을수록 몇몇 종목에 몰려 있습니다.",
+    },
+    { label: "구성 기준일", value: fund.status.holdingsAsOf },
+    {
+      label: "이평선 건전성",
+      value: hasBreadth ? `${breadth.above20Pct}%` : "-",
+      help: "20일 이동평균선 상회 비중과 20·60·120일선 정배열(3▲) 비중입니다.",
+      sub: hasBreadth ? (
+        <>
+          <span>20일↑ · 정배열 {breadth.aligned3Pct}%</span>
+          <span className="etf-summary-bar" aria-hidden="true">
+            <i style={{ width: `${breadth.above20Pct}%` }} />
+          </span>
+        </>
+      ) : undefined,
+    },
+  ];
+  return <KpiStrip label="요약 지표" cells={cells} wide={false} />;
 }
 
 function LensInfoBar({
@@ -238,6 +224,7 @@ function LensInfoBar({
             <span className="etf-lens-swatch" data-swatch="accent">편입</span>
             <span className="etf-lens-swatch" data-swatch="up">늘림</span>
             <span className="etf-lens-swatch" data-swatch="down">줄임</span>
+            <span className="etf-lens-swatch" data-swatch="warn">편출</span>
             <span className="etf-lens-swatch" data-swatch="none">유지</span>
           </>
         ) : (

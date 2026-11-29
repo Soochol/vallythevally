@@ -10,9 +10,11 @@ import { useSendSymbol } from "../pages/sendSymbol";
 import { Badge, type BadgeTone } from "../ui/Badge";
 import { Chip } from "../ui/Chip";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
+import { ControlBar } from "./ControlBar";
 import { Failure, Loading, Notice } from "./EtfStates";
 import { HelpTip } from "./HelpTip";
 import { MaLegend, MaMarks } from "./HoldingsTable";
+import { type KpiCell, KpiStrip } from "./KpiStrip";
 import {
   type RadarChipFilter,
   filterAccumulationRows,
@@ -198,35 +200,21 @@ function RadarKpiStrip({
   const copy = DIRECTION_COPY[direction];
   const summary = useMemo(() => radarSummary(rows, direction), [rows, direction]);
   const trendPct = summary.total === 0 ? 0 : Math.round((summary.trendStocks / summary.total) * 100);
-  return (
-    <dl className="etf-radar-kpis etf-card-wide" aria-label={copy.kpiLabel}>
-      <div className="etf-summary-cell">
-        <dt>{copy.kpiTotal}</dt>
-        <dd>{summary.total}종목</dd>
-      </div>
-      <div className="etf-summary-cell">
-        <dt>{copy.kpiEdge}</dt>
-        <dd>{summary.edgeStocks}종목</dd>
-      </div>
-      <div className="etf-summary-cell">
-        <dt>{copy.kpiTop}</dt>
-        <dd>{summary.topRow ? summary.topRow.name : "-"}</dd>
-        {summary.topRow && (
-          <dd className="etf-summary-sub">
-            {rowEtfCount(summary.topRow, direction)}
-            {copy.kpiTopUnit}
-          </dd>
-        )}
-      </div>
-      <div className="etf-summary-cell">
-        <dt>{copy.kpiTrend}</dt>
-        <dd>{summary.trendStocks}종목</dd>
-        <dd className="etf-summary-sub">
-          {copy.kpiTrendSub} {trendPct}%
-        </dd>
-      </div>
-    </dl>
-  );
+  const cells: readonly KpiCell[] = [
+    { label: copy.kpiTotal, value: `${summary.total}종목` },
+    { label: copy.kpiEdge, value: `${summary.edgeStocks}종목` },
+    {
+      label: copy.kpiTop,
+      value: summary.topRow ? summary.topRow.name : "-",
+      sub: summary.topRow ? `${rowEtfCount(summary.topRow, direction)}${copy.kpiTopUnit}` : undefined,
+    },
+    {
+      label: copy.kpiTrend,
+      value: `${summary.trendStocks}종목`,
+      sub: `${copy.kpiTrendSub} ${trendPct}%`,
+    },
+  ];
+  return <KpiStrip label={copy.kpiLabel} cells={cells} />;
 }
 
 function ConvictionRadar({
@@ -848,72 +836,77 @@ export function AccumulationTab({ onOpenFund, onOpenReverse }: AccumulationTabPr
 
   return (
     <>
-      <section className="etf-card etf-card-wide" aria-label="동시 매집 조건">
-        <div className="etf-acc-controls">
-          <Segmented
-            label="매집 방향"
-            mode="pressed"
-            size="sm"
-            className="etf-acc-seg"
-            options={DIRECTION_CHOICES}
-            value={direction}
-            onChange={(next) => {
-              if (next === direction) return;
-              setDirection(next);
-              setChip("all");
-              setExpanded(null);
-            }}
-          />
-          <span className="etf-controls-sep" aria-hidden="true" />
-          <Segmented
-            label="집계 기간"
-            mode="pressed"
-            size="sm"
-            className="etf-acc-seg"
-            options={WINDOW_CHOICES}
-            value={windowOption}
-            onChange={(next) => {
-              if (next === windowOption) return;
-              setWindowOption(next);
-              setExpanded(null);
-            }}
-          />
-          <span className="etf-controls-sep" aria-hidden="true" />
-          <Segmented
-            label="대상 ETF"
-            mode="pressed"
-            size="sm"
-            className="etf-acc-seg"
-            options={STYLE_CHOICES}
-            value={style}
-            onChange={(next) => {
-              if (next === style) return;
-              setStyle(next);
-              setExpanded(null);
-            }}
-          />
-          <span className="etf-acc-period" role="status">
-            {period ?? (data === null ? "" : `수집일 ${data.collectedDays}일`)}
-          </span>
-          <HelpTip label={copy.helpLabel} text={copy.helpText} />
-        </div>
-        {data !== null && data.rows.length > 0 && (
-          <div className="etf-chip-row" role="group" aria-label="동시 매집 필터">
-            {copy.chips.map((option) => (
-              <Chip
-                key={option.value}
-                pressed={chip === option.value}
-                onPressedChange={() => {
-                  setChip(option.value);
-                  setExpanded(null);
-                }}
-              >
-                {option.label}
-              </Chip>
-            ))}
-          </div>
-        )}
-      </section>
+      <ControlBar
+        label="동시 매집 조건"
+        meta={
+          <>
+            <span role="status">{period ?? (data === null ? "" : `수집일 ${data.collectedDays}일`)}</span>
+            <HelpTip label={copy.helpLabel} text={copy.helpText} />
+          </>
+        }
+        below={
+          data !== null &&
+          data.rows.length > 0 && (
+            <div className="etf-chip-row" role="group" aria-label="동시 매집 필터">
+              {copy.chips.map((option) => (
+                <Chip
+                  key={option.value}
+                  pressed={chip === option.value}
+                  onPressedChange={() => {
+                    setChip(option.value);
+                    setExpanded(null);
+                  }}
+                >
+                  {option.label}
+                </Chip>
+              ))}
+            </div>
+          )
+        }
+      >
+        <Segmented
+          label="매집 방향"
+          mode="pressed"
+          size="sm"
+          className="etf-seg-inline"
+          options={DIRECTION_CHOICES}
+          value={direction}
+          onChange={(next) => {
+            if (next === direction) return;
+            setDirection(next);
+            setChip("all");
+            setExpanded(null);
+          }}
+        />
+        <span className="etf-controls-sep" aria-hidden="true" />
+        <Segmented
+          label="집계 기간"
+          mode="pressed"
+          size="sm"
+          className="etf-seg-inline"
+          options={WINDOW_CHOICES}
+          value={windowOption}
+          onChange={(next) => {
+            if (next === windowOption) return;
+            setWindowOption(next);
+            setExpanded(null);
+          }}
+        />
+        <span className="etf-controls-sep" aria-hidden="true" />
+        <Segmented
+          label="대상 ETF"
+          mode="pressed"
+          size="sm"
+          className="etf-seg-inline"
+          options={STYLE_CHOICES}
+          value={style}
+          onChange={(next) => {
+            if (next === style) return;
+            setStyle(next);
+            setExpanded(null);
+          }}
+        />
+      </ControlBar>
       {query.isPending ? (
         <Loading label={copy.loadingLabel} />
       ) : query.isError ? (
