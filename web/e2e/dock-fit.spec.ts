@@ -1,5 +1,6 @@
 import type { Locator, Page, Request } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
+import { DEFAULT_ORDER_SETTINGS } from "../src/features/order/orderSettings";
 import { countOverlaps } from "../src/layout/canvas/geometry";
 import { listGroups } from "../src/layout/dock/tree";
 import { WINDOW_HEAD_HEIGHT, WINDOW_KIND_LIST, WINDOW_KINDS, type WindowKind } from "../src/layout/kinds";
@@ -64,7 +65,13 @@ async function open(page: Page) {
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 
-test.beforeEach(({ scenario }) => stubMarket(scenario));
+test.beforeEach(({ scenario }) => {
+  stubMarket(scenario);
+  scenario.documents.saveUiState({
+    ...scenario.documents.uiState(),
+    orderSettings: { ...DEFAULT_ORDER_SETTINGS, ladderDensity: "normal" },
+  });
+});
 
 test("차트와 호가주문을 나란히 둔 배치를 1024로 줄여도 호가주문 묶음 폭이 420px 아래로 내려가지 않고 넓히면 그대로 돌아온다", async ({ page, scenario }) => {
   seed(scenario, [CHART, ORDER], row(0.6, group("g1", ["cell-0"]), group("g2", ["order"])));

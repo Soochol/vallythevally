@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
+import { DEFAULT_ORDER_SETTINGS } from "../src/features/order/orderSettings";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, windowTabs } from "./harness";
 import { type Api, BASE, center, CODE, dragChip, FUNDAMENTAL_FIGURES, openOrder, openOrderWindow, ordersOn, pinQuote, SETTINGS, snapshot, tradingApi, win, writesTo } from "./order-window";
 
@@ -103,6 +104,10 @@ test.describe("낮은 10호가 창 동시호가", () => {
       { id: "book", link: null, kind: "book" },
     ];
     scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+    scenario.documents.saveUiState({
+      ...scenario.documents.uiState(),
+      orderSettings: { ...DEFAULT_ORDER_SETTINGS, ladderDensity: "normal" },
+    });
     pinQuote(scenario, CODE, 70_600, 600);
     scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/fundamentals`, { body: { symbol: CODE, upperLimit: 91_000, lowerLimit: 49_000, ...FUNDAMENTAL_FIGURES } });
     scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: {
