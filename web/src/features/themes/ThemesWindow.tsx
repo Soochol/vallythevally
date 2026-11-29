@@ -10,17 +10,12 @@ import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { dropPendingOpen, openResult } from "../screener/resultActions";
 import { Segmented } from "../ui/Segmented";
 import { symbolDragProps } from "../../stores/symbolDrag";
+import { resolveThemeMemberRole } from "./themeRole";
 import "./themes.css";
 
 type SortKey = "rate" | "breadth" | "count";
 
-function roleLabel(index: number): string {
-  if (index === 0) return "대장주";
-  if (index === 1) return "2등주";
-  return "후발주";
-}
-
-function ThemeMembersPanel({ code, windowId }: { code: string; windowId: WindowId }) {
+function ThemeMembersPanel({ code, leaders, windowId }: { code: string; leaders: readonly string[]; windowId: WindowId }) {
   const queryClient = useQueryClient();
   const query = useKiwoomThemeMembers(code, true, 1);
 
@@ -46,24 +41,27 @@ function ThemeMembersPanel({ code, windowId }: { code: string; windowId: WindowI
           <button type="button" className="btn btn-sm" onClick={() => void query.refetch()}>다시 시도</button>
         </div>
       )}
-      {members.map((member, index) => (
-        <button
-          key={member.symbol}
-          type="button"
-          className="thm-member"
-          data-testid={`theme-member-${member.symbol}`}
-          {...symbolDragProps({ code: member.symbol, name: member.name, sourceWindow: windowId })}
-          onClick={() => void openResult(queryClient, member.symbol, windowId)}
-        >
-          <span className="thm-role" data-rank={index}>{roleLabel(index)}</span>
-          <span className="thm-name">{member.name}</span>
-          <span className="thm-num">{member.price.toLocaleString("ko-KR")}</span>
-          <span className={`thm-num ${member.changeRate > 0 ? "thm-up" : member.changeRate < 0 ? "thm-down" : ""}`}>
-            {formatPercent(member.changeRate)}
-          </span>
-          <span className="thm-num thm-meta">{member.volume.toLocaleString("ko-KR")}</span>
-        </button>
-      ))}
+      {members.map((member, index) => {
+        const role = resolveThemeMemberRole(member, leaders, index);
+        return (
+          <button
+            key={member.symbol}
+            type="button"
+            className="thm-member"
+            data-testid={`theme-member-${member.symbol}`}
+            {...symbolDragProps({ code: member.symbol, name: member.name, sourceWindow: windowId })}
+            onClick={() => void openResult(queryClient, member.symbol, windowId)}
+          >
+            <span className="thm-role" data-leader={role.isLeader ? "true" : undefined}>{role.label}</span>
+            <span className="thm-name">{member.name}</span>
+            <span className="thm-num">{member.price.toLocaleString("ko-KR")}</span>
+            <span className={`thm-num ${member.changeRate > 0 ? "thm-up" : member.changeRate < 0 ? "thm-down" : ""}`}>
+              {formatPercent(member.changeRate)}
+            </span>
+            <span className="thm-num thm-meta">{member.volume.toLocaleString("ko-KR")}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -146,7 +144,7 @@ export function ThemesWindow({ id }: { id: WindowId }) {
                   </div>
                   <span className="thm-num thm-meta">{theme.rising}/{theme.stockCount} ({upPct}%)</span>
                 </button>
-                {isOpen && <ThemeMembersPanel code={theme.code} windowId={id} />}
+                {isOpen && <ThemeMembersPanel code={theme.code} leaders={theme.leaders ?? []} windowId={id} />}
               </div>
             );
           })
