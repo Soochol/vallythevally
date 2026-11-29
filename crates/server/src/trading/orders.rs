@@ -7,11 +7,11 @@ use domain::{StockCode, Symbol, SymbolInfo, Venue};
 use super::journal::{BatchBegun, Begun, JournalError, Prepared, PreparedBatch};
 use super::kis::{KisOrigin, KisOutbound, KisTarget, kis_order_number, kis_reason, settle_kis};
 use super::memory::PriceBand;
-use super::request::{BuyOrder, CancelOrder, LimitOrder, ModifyOrder, OrderAck, OrderNumber, OrderRoute, SellOrder, TradingRequest};
+use super::request::{BuyOrder, CancelOrder, ModifyOrder, NewOrder, OrderAck, OrderNumber, OrderPricing, OrderRoute, SellOrder, TradingRequest};
 use super::service::{OpenEntry, Trading, TradingError};
 use super::switch::SwitchRecord;
 use super::tick;
-use crate::api::{self, Broker, KiwoomEnvironment, OrderCommandKind, OrderCommandState, OrderRejectReason, OrderSide};
+use crate::api::{self, Broker, KiwoomEnvironment, OrderCommandKind, OrderCommandState, OrderRejectReason, OrderSide, OrderType};
 use crate::kiwoom::api::StockBasicInfo;
 use crate::kiwoom::error::{Category, Failure};
 use crate::kiwoom::rest::{Dispatch, KiwoomError, MergeScope, Page, Priority, SendOnce, Transmitted};
@@ -34,7 +34,7 @@ impl OrderLimits {
 }
 
 enum Work {
-    Place { code: StockCode, side: OrderSide, quantity: NonZeroU64, price: NonZeroU64, venue: Venue, confirmed: bool },
+    Place { code: StockCode, side: OrderSide, quantity: NonZeroU64, pricing: OrderPricing, venue: Venue, confirmed: bool },
     Modify { order_no: OrderNumber, price: NonZeroU64, confirmed: bool },
     Cancel { order_no: OrderNumber, listed: Option<Box<OpenEntry>> },
 }
@@ -181,15 +181,22 @@ impl Trading {
             return Err(TradingError::BadRequest("command_id는 영문자·숫자·`-`·`_` 8~64자여야 합니다"));
         }
         let code = StockCode::parse(&input.code).map_err(|_| TradingError::BadRequest("종목코드가 올바르지 않습니다"))?;
-        let (quantity, price) = (positive(input.quantity, "수량은 0보다 크고 너무 크지 않아야 합니다")?, positive(input.price, "가격은 0보다 크고 너무 크지 않아야 합니다")?);
+        let quantity = positive(input.quantity, "수량은 0보다 크고 너무 크지 않아야 합니다")?;
+        let pricing = match (input.order_type, input.price) {
+            (OrderType::Limit, Some(price)) => OrderPricing::Limit(positive(price, "가격은 0보다 크고 너무 크지 않아야 합니다")?),
+            (OrderType::Limit, None) => return Err(TradingError::BadRequest("지정가 주문은 가격이 필요합니다")),
+            (OrderType::Market | OrderType::BestLimit, Some(price)) if price > 0 => return Err(TradingError::BadRequest("시장가·최유리지정가 주문에는 가격을 지정할 수 없습니다")),
+            (OrderType::Market, _) => OrderPricing::Market,
+            (OrderType::BestLimit, _) => OrderPricing::BestLimit,
+        };
         let venue = input.venue.map_or(Venue::Krx, Into::into);
         let account_ref = Self::account_ref_of_record(self.enabled_record()?)?;
         let kind = match input.side {
             OrderSide::Buy => OrderCommandKind::Buy,
             OrderSide::Sell => OrderCommandKind::Sell,
         };
-        let prepared = Prepared { command_id: input.command_id, account_ref, kind, code: Some(code.as_str().to_owned()), venue: Some(venue), quantity: Some(quantity.get()), price: Some(price.get()), target_order_no: None };
-        let work = Work::Place { code, side: input.side, quantity, price, venue, confirmed: input.confirm_high_value };
+        let prepared = Prepared { command_id: input.command_id, account_ref, kind, order_type: Some(input.order_type), code: Some(code.as_str().to_owned()), venue: Some(venue), quantity: Some(quantity.get()), price: pricing.limit_price(), target_order_no: None };
+        let work = Work::Place { code, side: input.side, quantity, pricing, venue, confirmed: input.confirm_high_value };
         self.run_one(prepared, work).await
     }
 
@@ -200,7 +207,7 @@ impl Trading {
         let order_no = self.order_number(&input.order_no)?;
         let price = positive(input.price, "가격은 0보다 크고 너무 크지 않아야 합니다")?;
         let account_ref = Self::account_ref_of_record(self.enabled_record()?)?;
-        let prepared = Prepared { command_id: input.command_id, account_ref, kind: OrderCommandKind::Modify, code: None, venue: None, quantity: None, price: Some(price.get()), target_order_no: Some(order_no.as_str().to_owned()) };
+        let prepared = Prepared { command_id: input.command_id, account_ref, kind: OrderCommandKind::Modify, order_type: None, code: None, venue: None, quantity: None, price: Some(price.get()), target_order_no: Some(order_no.as_str().to_owned()) };
         self.run_one(prepared, Work::Modify { order_no, price, confirmed: input.confirm_high_value }).await
     }
 
@@ -210,7 +217,7 @@ impl Trading {
         }
         let order_no = self.order_number(&input.order_no)?;
         let account_ref = Self::account_ref_of_record(self.enabled_record()?)?;
-        let prepared = Prepared { command_id: input.command_id, account_ref, kind: OrderCommandKind::Cancel, code: None, venue: None, quantity: None, price: None, target_order_no: Some(order_no.as_str().to_owned()) };
+        let prepared = Prepared { command_id: input.command_id, account_ref, kind: OrderCommandKind::Cancel, order_type: None, code: None, venue: None, quantity: None, price: None, target_order_no: Some(order_no.as_str().to_owned()) };
         self.run_one(prepared, Work::Cancel { order_no, listed: None }).await
     }
 
@@ -237,7 +244,7 @@ impl Trading {
         let listed: HashMap<String, OpenEntry> = entries.into_iter().filter(|e| e.order.code == code.as_str() && e.order.side == input.side && e.order.price == input.price && e.order.open_quantity > 0).map(|e| (e.order.order_no.clone(), e)).collect();
         let mut targets: Vec<String> = listed.keys().cloned().collect();
         targets.sort();
-        let cancels: Vec<Prepared> = targets.iter().map(|order_no| Prepared { command_id: format!("{}_{order_no}", input.batch_id), account_ref: account_ref.clone(), kind: OrderCommandKind::Cancel, code: None, venue: None, quantity: None, price: None, target_order_no: Some(order_no.clone()) }).collect();
+        let cancels: Vec<Prepared> = targets.iter().map(|order_no| Prepared { command_id: format!("{}_{order_no}", input.batch_id), account_ref: account_ref.clone(), kind: OrderCommandKind::Cancel, order_type: None, code: None, venue: None, quantity: None, price: None, target_order_no: Some(order_no.clone()) }).collect();
         let begun = self.journal.begin_batch(&batch, &cancels, self.clock.now().unix()).await?;
         let BatchBegun::Created(commands) = &begun else {
             return self.batch_reply(account_ref, begun).await;
@@ -415,7 +422,7 @@ impl Trading {
             return Err(OrderRejectReason::UnknownPending.into());
         }
         match work {
-            Work::Place { code, side, quantity, price, venue, confirmed } => {
+            Work::Place { code, side, quantity, pricing, venue, confirmed } => {
                 if mock && *venue != Venue::Krx {
                     return Err(OrderRejectReason::MockKrxOnly.into());
                 }
@@ -423,10 +430,22 @@ impl Trading {
                 if *venue == Venue::Nxt && !info.nxt_enabled {
                     return Err(OrderRejectReason::NxtUnavailable.into());
                 }
-                let amount = price.get().checked_mul(quantity.get()).ok_or(OrderRejectReason::InvalidOrder)?;
-                check_terms(price.get(), amount, info.kind, *confirmed, limits)?;
-                self.verified(Priority::Order).await?;
-                self.check_price_band(*code, price.get()).await?;
+                let (check_price, amount) = match *pricing {
+                    OrderPricing::Limit(price) => {
+                        let amount = price.get().checked_mul(quantity.get()).ok_or(OrderRejectReason::InvalidOrder)?;
+                        check_terms(price.get(), amount, info.kind, *confirmed, limits)?;
+                        self.verified(Priority::Order).await?;
+                        self.check_price_band(*code, price.get()).await?;
+                        (price.get(), amount)
+                    }
+                    OrderPricing::Market | OrderPricing::BestLimit => {
+                        self.verified(Priority::Order).await?;
+                        let upper = self.price_band(*code).await?.upper();
+                        let amount = upper.checked_mul(quantity.get()).ok_or(OrderRejectReason::InvalidOrder)?;
+                        check_amount_limits(amount, *confirmed, limits)?;
+                        (upper, amount)
+                    }
+                };
                 match side {
                     OrderSide::Sell => {
                         let balance = self.balance_at(Priority::Order).await?;
@@ -436,16 +455,16 @@ impl Trading {
                         }
                     }
                     OrderSide::Buy => {
-                        let orderable = self.orderable_at(*code, OrderSide::Buy, price.get(), Priority::Order).await?;
+                        let orderable = self.orderable_at(*code, OrderSide::Buy, check_price, Priority::Order).await?;
                         if amount > orderable.amount {
                             return Err(OrderRejectReason::BuyOverBuyingPower.into());
                         }
                     }
                 }
                 if self.broker() == Broker::Kis {
-                    return Ok(Outbound::Kis(KisOutbound::place(*side, *venue, *code, *quantity, *price)));
+                    return Ok(Outbound::Kis(KisOutbound::place(*side, *venue, *code, *quantity, *pricing)));
                 }
-                let order = LimitOrder::new(OrderRoute::from(*venue), *code, *quantity, *price);
+                let order = NewOrder::new(OrderRoute::from(*venue), *code, *quantity, *pricing);
                 Ok(match side {
                     OrderSide::Buy => Outbound::Buy(BuyOrder(order)),
                     OrderSide::Sell => Outbound::Sell(SellOrder(order)),
@@ -521,6 +540,13 @@ impl Trading {
         Ok(band)
     }
 
+    async fn price_band(&self, code: StockCode) -> Result<PriceBand, Stop> {
+        if let Some(band) = self.bands.of_day(code, self.clock.now().kst_date()) {
+            return Ok(band);
+        }
+        self.fetch_price_band(code).await
+    }
+
     async fn check_price_band(&self, code: StockCode, price: u64) -> Result<(), Stop> {
         if self.bands.of_day(code, self.clock.now().kst_date()).is_some_and(|band| band.contains(price)) {
             return Ok(());
@@ -532,10 +558,7 @@ impl Trading {
     }
 }
 
-fn check_terms(price: u64, amount: u64, kind: domain::SymbolKind, confirmed: bool, limits: OrderLimits) -> Result<(), Stop> {
-    if !tick::is_on_tick(price, kind) {
-        return Err(OrderRejectReason::OffTick.into());
-    }
+fn check_amount_limits(amount: u64, confirmed: bool, limits: OrderLimits) -> Result<(), Stop> {
     if amount > limits.cap_won {
         return Err(OrderRejectReason::OverSingleOrderCap.into());
     }
@@ -543,4 +566,11 @@ fn check_terms(price: u64, amount: u64, kind: domain::SymbolKind, confirmed: boo
         return Err(OrderRejectReason::HighValueUnconfirmed.into());
     }
     Ok(())
+}
+
+fn check_terms(price: u64, amount: u64, kind: domain::SymbolKind, confirmed: bool, limits: OrderLimits) -> Result<(), Stop> {
+    if !tick::is_on_tick(price, kind) {
+        return Err(OrderRejectReason::OffTick.into());
+    }
+    check_amount_limits(amount, confirmed, limits)
 }

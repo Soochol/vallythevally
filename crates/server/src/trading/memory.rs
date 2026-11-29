@@ -24,6 +24,10 @@ impl PriceBand {
     pub(super) fn contains(self, price: u64) -> bool {
         price >= self.lower && price <= self.upper
     }
+
+    pub(super) fn upper(self) -> u64 {
+        self.upper
+    }
 }
 
 #[derive(Default)]

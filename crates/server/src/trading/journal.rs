@@ -5,7 +5,7 @@ use sqlx::Row;
 use sqlx::SqliteConnection;
 use sqlx::sqlite::SqliteRow;
 
-use crate::api::{OrderCommand, OrderCommandKind, OrderCommandState, OrderRejectReason, OrderSide, UnixSeconds};
+use crate::api::{OrderCommand, OrderCommandKind, OrderCommandState, OrderRejectReason, OrderSide, OrderType, UnixSeconds};
 use crate::db::AppDb;
 
 const RECENT_COMMANDS: i64 = 50;
@@ -29,6 +29,7 @@ pub struct Prepared {
     pub command_id: String,
     pub account_ref: String,
     pub kind: OrderCommandKind,
+    pub order_type: Option<OrderType>,
     pub code: Option<String>,
     pub venue: Option<Venue>,
     pub quantity: Option<u64>,
@@ -38,7 +39,11 @@ pub struct Prepared {
 
 impl Prepared {
     fn fingerprint(&self) -> String {
-        format!("{}|{}|{}|{}|{}|{}", wire(&self.kind), self.code.as_deref().unwrap_or(""), self.venue.map_or("", Venue::as_wire), self.quantity.unwrap_or(0), self.price.unwrap_or(0), self.target_order_no.as_deref().unwrap_or(""))
+        let base = format!("{}|{}|{}|{}|{}|{}", wire(&self.kind), self.code.as_deref().unwrap_or(""), self.venue.map_or("", Venue::as_wire), self.quantity.unwrap_or(0), self.price.unwrap_or(0), self.target_order_no.as_deref().unwrap_or(""));
+        match self.order_type {
+            Some(kind @ (OrderType::Market | OrderType::BestLimit)) => format!("{base}|{}", wire(&kind)),
+            None | Some(OrderType::Limit) => base,
+        }
     }
 }
 

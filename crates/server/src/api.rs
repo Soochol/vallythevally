@@ -3009,6 +3009,16 @@ pub struct OrderCommand {
     pub updated_at: UnixSeconds,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum OrderType {
+    #[default]
+    Limit,
+    Market,
+    BestLimit,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -3021,8 +3031,12 @@ pub struct OrderPlaceInput {
     pub side: OrderSide,
     #[ts(type = "number")]
     pub quantity: u64,
-    #[ts(type = "number")]
-    pub price: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub price: Option<u64>,
+    #[serde(default)]
+    #[ts(as = "Option<OrderType>", optional)]
+    pub order_type: OrderType,
     pub venue: Option<Venue>,
     #[serde(default)]
     pub confirm_high_value: bool,

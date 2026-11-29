@@ -859,3 +859,36 @@ async fn kis_executions_history_preserves_already_finalized_days_within_a_wider_
     let day_5 = history["days"].as_array().unwrap().iter().find(|d| d["day"] == "2026-11-05").unwrap();
     assert_eq!(day_5["executions"][0]["venue"], "nxt", "이미 확정된 과거일의 NXT 거래소 기록을 넓은 구간 동기화가 덮어쓰지 않는다");
 }
+
+#[tokio::test]
+async fn kis_market_and_best_limit_orders_send_ord_dvsn_with_zero_price_and_vet_with_upper_limit() {
+    let f = kis_fixture(Some(KIS_ACCOUNT), None).await;
+    let (_, reference_b) = f.enable_both().await;
+
+    let (code, limit) = order_call(&f.app, "/api/trading/commands/place", json!({"account": reference_b, "commandId": "cmd-kis-type-lim", "code": "005930", "side": "buy", "quantity": 2, "price": 71_000, "venue": "krx"})).await;
+    assert_eq!((code, limit["state"].clone(), limit["price"].clone()), (StatusCode::OK, json!("accepted"), json!(71_000)), "{limit}");
+
+    let (code, market_buy) = order_call(&f.app, "/api/trading/commands/place", json!({"account": reference_b, "commandId": "cmd-kis-type-mkt", "code": "005930", "side": "buy", "quantity": 3, "venue": "krx", "orderType": "market"})).await;
+    assert_eq!((code, market_buy["state"].clone(), market_buy["price"].clone()), (StatusCode::OK, json!("accepted"), Value::Null), "{market_buy}");
+
+    let (code, best_buy) = order_call(&f.app, "/api/trading/commands/place", json!({"account": reference_b, "commandId": "cmd-kis-type-bst", "code": "005930", "side": "buy", "quantity": 2, "venue": "krx", "orderType": "best_limit"})).await;
+    assert_eq!((code, best_buy["state"].clone(), best_buy["price"].clone()), (StatusCode::OK, json!("accepted"), Value::Null), "{best_buy}");
+
+    let (code, market_sell) = order_call(&f.app, "/api/trading/commands/place", json!({"account": reference_b, "commandId": "cmd-kis-type-sll", "code": "005930", "side": "sell", "quantity": 2, "venue": "krx", "orderType": "market"})).await;
+    assert_eq!((code, market_sell["state"].clone(), market_sell["price"].clone()), (StatusCode::OK, json!("accepted"), Value::Null), "{market_sell}");
+
+    let writes = f.kis.writes();
+    assert_eq!(writes.len(), 4);
+    assert_eq!((writes[0].tr_id.as_str(), writes[0].body["ORD_DVSN"].clone(), writes[0].body["ORD_UNPR"].clone(), writes[0].body["ORD_QTY"].clone()), ("TTTC0012U", json!("00"), json!("71000"), json!("2")));
+    assert_eq!((writes[1].tr_id.as_str(), writes[1].body["ORD_DVSN"].clone(), writes[1].body["ORD_UNPR"].clone(), writes[1].body["ORD_QTY"].clone()), ("TTTC0012U", json!("01"), json!("0"), json!("3")));
+    assert_eq!((writes[2].tr_id.as_str(), writes[2].body["ORD_DVSN"].clone(), writes[2].body["ORD_UNPR"].clone(), writes[2].body["ORD_QTY"].clone()), ("TTTC0012U", json!("03"), json!("0"), json!("2")));
+    assert_eq!((writes[3].tr_id.as_str(), writes[3].body["ORD_DVSN"].clone(), writes[3].body["ORD_UNPR"].clone(), writes[3].body["SLL_TYPE"].clone()), ("TTTC0011U", json!("01"), json!("0"), json!("01")));
+
+    let buyable_prices: Vec<String> = f.kis.sent().into_iter().filter(|s| s.tr_id == "TTTC8908R").map(|s| s.query("ORD_UNPR").unwrap().to_owned()).collect();
+    assert_eq!(buyable_prices, vec!["71000", "100000", "100000"]);
+
+    let writes_before = f.kis.writes().len();
+    let (code, over) = order_call(&f.app, "/api/trading/commands/place", json!({"account": reference_b, "commandId": "cmd-kis-mkt-over", "code": "005930", "side": "buy", "quantity": 11, "venue": "krx", "orderType": "market"})).await;
+    assert_eq!((code, over["state"].clone(), over["reason"].clone()), (StatusCode::OK, json!("rejected"), json!("buy_over_buying_power")), "{over}");
+    assert_eq!(f.kis.writes().len(), writes_before);
+}
