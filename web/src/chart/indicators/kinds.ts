@@ -141,12 +141,18 @@ export const isIndicatorColor = (value: unknown): value is IndicatorColor => isH
 export const indicatorCssColor = (color: IndicatorColor, backgroundHex = ""): string =>
   isHexColor(color) ? (backgroundHex ? adaptHexForBackground(color, backgroundHex) : color) : `var(--${color})`;
 
+export type ChoiceOption =
+  | readonly [value: string, label: string]
+  | readonly [value: string, label: string, detail: string];
+
+export type ChoiceLayout = "inline" | "grid";
+
 export type SpecField =
   | { key: string; label: string; type: "int"; unit?: string }
   | { key: string; label: string; type: "float" }
   | { key: string; label: string; type: "optionalInt"; unit?: string; toggle: string; start: number; max?: number }
   | { key: string; label: string; type: "method" }
-  | { key: string; label: string; type: "choice"; options: readonly (readonly [value: string, label: string])[] }
+  | { key: string; label: string; type: "choice"; layout?: ChoiceLayout; options: readonly ChoiceOption[] }
   | { key: string; label: string; type: "flag" }
   | { key: string; label: string; type: "percent"; min: number; max: number; step: number }
   | { key: string; label: string; type: "color"; token: "up" | "down" };
@@ -300,11 +306,12 @@ export const KINDS: Registry = {
         key: "unit",
         label: "표시 단위",
         type: "choice",
+        layout: "grid",
         options: [
-          ["shares", "잔량(주)"],
-          ["won", "금액(억 원)"],
-          ["density", "밀도(억 원/1%)"],
-          ["turnover", "소화 시간(분/1%)"],
+          ["shares", "잔량", "주"],
+          ["won", "금액", "억 원"],
+          ["density", "밀도", "억 원/1%"],
+          ["turnover", "소화 시간", "분/1%"],
         ],
       },
     ],

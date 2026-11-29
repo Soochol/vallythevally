@@ -11,7 +11,7 @@ import { indicatorsPinnedOpen, onIndicatorsPinnedChange, setIndicatorsPinnedOpen
 export type IndicatorCommand = "edit" | "toggle" | "remove" | "collapse" | "axis";
 
 const ROW =
-  "group pointer-events-auto flex w-max max-w-full items-center gap-1.5 whitespace-nowrap rounded-s pr-1 text-s " +
+  "group pointer-events-auto flex w-max max-w-full items-center gap-1.5 overflow-x-clip whitespace-nowrap rounded-s pr-1 text-s " +
   "bg-[color-mix(in_srgb,var(--chart-bg)_78%,transparent)]";
 const BTN = "grid size-[18px] place-items-center rounded-s text-xs text-text-2 hover:bg-raised hover:text-text";
 const FOLD_BUTTON = "pointer-events-auto flex min-h-6 w-max items-center gap-1 rounded-s px-1.5 text-xs text-text-2 hover:text-text bg-[color-mix(in_srgb,var(--chart-bg)_78%,transparent)]";
@@ -490,10 +490,10 @@ export class IndicatorLegend {
     const tokens = el("span", "indicator-tokens");
     tokens.dataset.indicatorTokens = "";
     tokens.hidden = true;
-    const values = el("span", "flex gap-1.5 font-medium");
+    const values = el("span", "flex flex-none items-center gap-1.5 font-medium tabular-nums");
     values.dataset.indicatorValues = "";
-    const badge = el("span", "rounded-[9px] border border-line px-1.5 text-xs text-text-3");
-    const axis = el("button", "ui-chip indicator-axis-pill");
+    const badge = el("span", "flex-none rounded-[9px] border border-line px-1.5 text-xs text-text-3");
+    const axis = el("button", "ui-chip indicator-axis-pill flex-none");
     axis.type = "button";
     axis.dataset.size = "xs";
     axis.dataset.chartControl = "";
@@ -502,7 +502,7 @@ export class IndicatorLegend {
     axis.hidden = true;
     labelButton(axis, "Y축 전환");
     if (interactive) axis.addEventListener("click", () => this.onCommand(id, "axis", axis));
-    const tools = el("span", "flex gap-px");
+    const tools = el("span", "flex flex-none gap-px");
     tools.dataset.indicatorTools = "";
     const button = (icon: MarkupIcon, label: string, command: IndicatorCommand) => {
       const b = el("button", BTN);

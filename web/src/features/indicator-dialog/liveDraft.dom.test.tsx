@@ -196,3 +196,45 @@ test("겹쳐진 거래량을 overlayHeight 없이 열어도 마운트만으로 �
   });
   expect(useLayoutStore.getState().revision).toBe(revisionBeforeMount);
 });
+
+test("총잔량 표시 단위는 2×2 그리드와 보조 단위 설명으로 렌더링되고 선택 시 즉시 반영 및 복원된다", async () => {
+  const cellId = firstCellId();
+  const id = useLayoutStore.getState().addIndicator(
+    cellId,
+    { kind: "quoteTotals", unit: "density" },
+    { colors: ["ind-1"], width: 1 },
+    "panel",
+  )!;
+  const initial = indicatorOf(id)!;
+  let revert = () => {};
+
+  render(<LiveIchimokuHarness cellId={cellId} initial={initial} onRevertReady={(fn) => { revert = fn; }} />);
+
+  const group = screen.getByRole("group", { name: "표시 단위" });
+  expect(group.getAttribute("data-layout")).toBe("grid");
+  const expected = [
+    ["잔량(주)", "잔량", "주"],
+    ["금액(억 원)", "금액", "억 원"],
+    ["밀도(억 원/1%)", "밀도", "억 원/1%"],
+    ["소화 시간(분/1%)", "소화 시간", "분/1%"],
+  ] as const;
+  for (const [ariaName, label, detail] of expected) {
+    const button = within(group).getByRole("button", { name: ariaName });
+    expect(button.querySelector(".ui-seg-label")?.textContent).toBe(label);
+    expect(button.querySelector(".ui-seg-sub")?.textContent).toBe(detail);
+  }
+  expect(within(group).getByRole("button", { name: "밀도(억 원/1%)" }).getAttribute("aria-pressed")).toBe("true");
+
+  fireEvent.click(within(group).getByRole("button", { name: "소화 시간(분/1%)" }));
+  await waitFor(() => {
+    expect(indicatorOf(id)?.spec).toEqual({ kind: "quoteTotals", unit: "turnover" });
+  });
+
+  fireEvent.click(within(group).getByRole("button", { name: "잔량(주)" }));
+  await waitFor(() => {
+    expect(indicatorOf(id)?.spec).toEqual({ kind: "quoteTotals", unit: "shares" });
+  });
+
+  revert();
+  expect(indicatorOf(id)?.spec).toEqual({ kind: "quoteTotals", unit: "density" });
+});

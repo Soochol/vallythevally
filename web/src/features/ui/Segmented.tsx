@@ -3,7 +3,17 @@ import { rovingTarget } from "./roving";
 
 export type SegmentedTone = "up" | "down";
 
-export interface SegmentedOption<T extends string> { value: T; label: ReactNode; disabled?: boolean; title?: string; tone?: SegmentedTone }
+export type SegmentedLayout = "inline" | "grid";
+
+export interface SegmentedOption<T extends string> {
+  value: T;
+  label: ReactNode;
+  detail?: ReactNode;
+  ariaLabel?: string;
+  disabled?: boolean;
+  title?: string;
+  tone?: SegmentedTone;
+}
 
 interface Props<T extends string> {
   label: string;
@@ -13,6 +23,7 @@ interface Props<T extends string> {
   mode?: "radio" | "pressed";
   size?: "xs" | "sm" | "md";
   variant?: "default" | "boxed";
+  layout?: SegmentedLayout;
   disabled?: boolean;
   className?: string;
   describedBy?: string;
@@ -26,6 +37,7 @@ export function Segmented<T extends string>({
   mode = "radio",
   size = "md",
   variant = "default",
+  layout = "inline",
   disabled = false,
   className = "",
   describedBy,
@@ -54,6 +66,7 @@ export function Segmented<T extends string>({
       aria-describedby={describedBy}
       data-size={size}
       data-variant={variant === "boxed" ? "boxed" : undefined}
+      data-layout={layout === "grid" ? "grid" : undefined}
       className={className ? `ui-seg ${className}` : "ui-seg"}
       onKeyDown={onKeyDown}
     >
@@ -65,6 +78,7 @@ export function Segmented<T extends string>({
             key={option.value}
             type="button"
             role={radio ? "radio" : undefined}
+            aria-label={option.ariaLabel}
             aria-checked={radio ? chosen : undefined}
             aria-pressed={radio ? undefined : chosen}
             tabIndex={radio && index !== entryIndex ? -1 : undefined}
@@ -74,7 +88,14 @@ export function Segmented<T extends string>({
             className="ui-seg-item"
             onClick={() => onChange(option.value)}
           >
-            {option.label}
+            {option.detail !== undefined ? (
+              <>
+                <span className="ui-seg-label">{option.label}</span>
+                <span className="ui-seg-sub">{option.detail}</span>
+              </>
+            ) : (
+              option.label
+            )}
           </button>
         );
       })}

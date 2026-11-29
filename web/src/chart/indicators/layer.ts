@@ -1511,6 +1511,7 @@ export class IndicatorLayer {
     }
     const side = slot;
     return {
+      fontSize: () => this.host.chart.options?.().layout.fontSize ?? this.host.tokens().fontSize,
       formatted: () => {
         const series = this.shown.get(config.id)?.lines[0]?.series;
         if (series) this.host.axisFormatted(series.getPane(), side);

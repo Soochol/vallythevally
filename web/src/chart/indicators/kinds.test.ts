@@ -64,11 +64,12 @@ test("총잔량은 호가지표이고 선 둘을 아래 패널에 그린다", ()
       key: "unit",
       label: "표시 단위",
       type: "choice",
+      layout: "grid",
       options: [
-        ["shares", "잔량(주)"],
-        ["won", "금액(억 원)"],
-        ["density", "밀도(억 원/1%)"],
-        ["turnover", "소화 시간(분/1%)"],
+        ["shares", "잔량", "주"],
+        ["won", "금액", "억 원"],
+        ["density", "밀도", "억 원/1%"],
+        ["turnover", "소화 시간", "분/1%"],
       ],
     },
   ]);
