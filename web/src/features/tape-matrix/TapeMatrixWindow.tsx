@@ -1,11 +1,14 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { useSymbolInfo } from "../../api/queries";
+import type { SymbolInfo } from "../../api/generated/SymbolInfo";
+import { getJson } from "../../api/http";
+import { symbolInfoQuery, useSymbolInfo, useSymbolSearch } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { formatPercent } from "../../lib/format";
-import { isStockCode } from "../../lib/symbol";
+import { isIndexCode, isStockCode } from "../../lib/symbol";
 import { useFeedLink } from "../../stores/kiwoomLink";
+import { useSelectionStore } from "../../stores/selection";
 import { useVenue } from "../../stores/ui";
 import { useBookFeed } from "../book/useBookFeed";
 import { CloseIcon } from "../icons";
@@ -177,10 +180,18 @@ const COL_PRESETS: readonly { readonly id: GridCols; readonly label: string }[] 
 ];
 
 export function TapeMatrixWindow({ id }: { id: WindowId }) {
+  const queryClient = useQueryClient();
   const link = useFeedLink();
   const connected = link === null || link.state === "connected";
   const [config, setConfig] = useState<TapeMatrixConfig>(() => loadTapeMatrixConfig(id));
   const [draft, setDraft] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [suggestOpen, setSuggestOpen] = useState(false);
+  const trimmedDraft = draft.trim();
+  const searchQuery = useSymbolSearch(suggestOpen && trimmedDraft.length > 0 ? trimmedDraft : "");
+  const suggestions = (searchQuery.data?.rows ?? [])
+    .filter((row) => !isIndexCode(row.code) && isStockCode(row.code))
+    .slice(0, 6);
 
   useEffect(() => {
     saveTapeMatrixConfig(id, config);
@@ -205,16 +216,61 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
 
   useEffect(() => dropPendingOpen, []);
 
-  const addSymbol = (event: FormEvent) => {
-    event.preventDefault();
-    const cleaned = draft.trim().toUpperCase();
-    if (!isStockCode(cleaned)) return;
-    if (config.symbols.includes(cleaned)) {
+  const appendVerifiedSymbol = (code: SymbolCode, displayName?: string) => {
+    if (config.symbols.includes(code)) {
+      const label = displayName ? `${displayName}(${code})` : code;
+      useSelectionStore.getState().showToast(`${label}는 이미 호가 미니 그리드에 있습니다`);
       setDraft("");
+      setSuggestOpen(false);
       return;
     }
-    setConfig((prev) => ({ ...prev, symbols: [...prev.symbols, cleaned] }));
+    setConfig((prev) => (prev.symbols.includes(code) ? prev : { ...prev, symbols: [...prev.symbols, code] }));
     setDraft("");
+    setSuggestOpen(false);
+  };
+
+  const addSymbol = async (event: FormEvent) => {
+    event.preventDefault();
+    if (adding) return;
+    const raw = draft.trim();
+    if (raw === "") {
+      useSelectionStore.getState().showToast("종목코드나 종목명을 입력하세요");
+      return;
+    }
+    const upper = raw.toUpperCase();
+    setAdding(true);
+    try {
+      if (isStockCode(upper)) {
+        if (config.symbols.includes(upper)) {
+          useSelectionStore.getState().showToast(`${upper}는 이미 호가 미니 그리드에 있습니다`);
+          setDraft("");
+          setSuggestOpen(false);
+          return;
+        }
+        const info = await queryClient.fetchQuery(symbolInfoQuery(upper));
+        if (isIndexCode(info.code)) {
+          useSelectionStore.getState().showToast("지수는 호가 미니 그리드에 추가할 수 없습니다");
+          return;
+        }
+        appendVerifiedSymbol(info.code, info.name);
+        return;
+      }
+      const rows = await queryClient.fetchQuery({
+        queryKey: ["symbols", raw, undefined, undefined],
+        queryFn: ({ signal }) => getJson<SymbolInfo[]>(`/api/symbols?q=${encodeURIComponent(raw)}`, signal),
+        staleTime: 60_000,
+      });
+      const match = rows.find((row) => !isIndexCode(row.code) && isStockCode(row.code));
+      if (!match) {
+        useSelectionStore.getState().showToast("맞는 종목을 찾지 못했습니다");
+        return;
+      }
+      appendVerifiedSymbol(match.code, match.name);
+    } catch {
+      useSelectionStore.getState().showToast("없는 종목코드입니다");
+    } finally {
+      setAdding(false);
+    }
   };
 
   const removeSymbol = (code: SymbolCode) => {
@@ -243,17 +299,43 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
           options={COL_PRESETS.map((preset) => ({ value: preset.id, label: preset.label }))}
           onChange={(cols) => setConfig((prev) => ({ ...prev, cols }))}
         />
-        <form className="tm-add-form" onSubmit={addSymbol}>
-          <input
-            type="text"
-            className="tm-input"
-            placeholder="종목코드 6자리"
-            aria-label="종목코드 추가"
-            value={draft}
-            maxLength={6}
-            onChange={(e) => setDraft(e.target.value)}
-          />
-          <button type="submit" className="tm-add-btn">추가</button>
+        <form className="tm-add-form" onSubmit={(event) => void addSymbol(event)}>
+          <div className="tm-search-wrap">
+            <input
+              type="text"
+              className="tm-input"
+              placeholder="종목명·코드"
+              aria-label="종목코드 추가"
+              value={draft}
+              onFocus={() => setSuggestOpen(true)}
+              onBlur={() => setTimeout(() => setSuggestOpen(false), 120)}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                setSuggestOpen(true);
+              }}
+            />
+            {suggestOpen && trimmedDraft.length > 0 && suggestions.length > 0 && (
+              <div className="tm-suggest" role="listbox" aria-label="종목 검색 결과">
+                {suggestions.map((row) => (
+                  <button
+                    key={row.code}
+                    type="button"
+                    role="option"
+                    aria-selected={false}
+                    className="tm-suggest-item"
+                    onMouseDown={(event) => {
+                      event.preventDefault();
+                      appendVerifiedSymbol(row.code, row.name);
+                    }}
+                  >
+                    <span className="tm-suggest-name">{row.name}</span>
+                    <span className="tm-suggest-code">{row.code}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <button type="submit" className="tm-add-btn" disabled={adding}>추가</button>
         </form>
         <span className="tm-spacer" />
         <span className="tm-meta">{config.symbols.length}종목 동시 감시</span>

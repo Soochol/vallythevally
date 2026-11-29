@@ -15,7 +15,8 @@
   padding: 0 var(--s3);
   border-bottom: var(--size-1) solid var(--line);
   background: var(--strip-bg, var(--surface));
-  overflow-x: auto;
+  position: relative;
+  z-index: 2;
   white-space: nowrap;
 }
 .tm-add-form {
@@ -23,6 +24,49 @@
   align-items: center;
   gap: var(--size-4);
   flex: none;
+}
+.tm-search-wrap {
+  position: relative;
+}
+.tm-suggest {
+  position: absolute;
+  top: calc(100% + var(--size-2));
+  left: 0;
+  z-index: 20;
+  min-width: var(--size-180);
+  max-height: var(--size-220);
+  overflow-y: auto;
+  padding: var(--size-3);
+  border: var(--size-1) solid var(--line-strong);
+  border-radius: var(--r-m);
+  background: var(--glass-solid);
+  box-shadow: var(--shadow-s);
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-1);
+}
+.tm-suggest-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-8);
+  padding: var(--size-4) var(--size-6);
+  border-radius: var(--r-s);
+  font-size: var(--fs-xs);
+  color: var(--text);
+  text-align: left;
+}
+.tm-suggest-item:hover {
+  background: var(--hover);
+}
+.tm-suggest-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tm-suggest-code {
+  flex: none;
+  color: var(--text-3);
+  font-family: var(--font-mono);
 }
 .tm-input {
   width: 96px;

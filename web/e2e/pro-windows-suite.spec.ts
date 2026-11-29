@@ -26,6 +26,19 @@ test("신규 창 3종(스캐너·테마·미니그리드)을 창 더하기에서
       skipped: 0,
     },
   }));
+  scenario.on("/api/symbols/042700", () => ({
+    status: 200,
+    body: {
+      code: "042700",
+      name: "한미반도체",
+      market: "kospi",
+      kind: "common",
+      sector: null,
+      nxtEligible: false,
+      tickSize: 100,
+      listed: true,
+    },
+  }));
   for (const code of ["005930", "000660", "035420", "035720", "042700"]) {
     scenario.on(`/api/symbols/${code}/order-book`, () => ({
       status: 200,
@@ -61,6 +74,12 @@ test("신규 창 3종(스캐너·테마·미니그리드)을 창 더하기에서
   await page.getByLabel("종목코드 추가").fill("042700");
   await page.getByRole("button", { name: "추가", exact: true }).click();
   await expect(page.getByTestId("tape-card-042700")).toBeVisible();
+
+  const beforeInvalidCount = await page.locator('[data-testid^="tape-card-"]').count();
+  await page.getByLabel("종목코드 추가").fill("999999");
+  await page.getByRole("button", { name: "추가", exact: true }).click();
+  await expect(page.getByText("없는 종목코드입니다")).toBeVisible();
+  expect(await page.locator('[data-testid^="tape-card-"]').count()).toBe(beforeInvalidCount);
 });
 
 test("매매 복기 전용 페이지(/journal)가 네비게이션과 직접 경로로 열린다", async ({ page, scenario }) => {
