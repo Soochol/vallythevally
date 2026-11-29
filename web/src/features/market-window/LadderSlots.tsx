@@ -1,4 +1,4 @@
-import { memo, type ReactNode, useEffect, useRef, useState } from "react";
+import { memo, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { formatPrice } from "../../lib/format";
 import { formatStrength } from "./format";
 import type { InfoPager, LadderTrades } from "./useLadderMarket";
@@ -60,7 +60,15 @@ const InfoRow = memo(function InfoRow({ line, onToggle }: { line: InfoLine; onTo
   );
 }, (a, b) => a.onToggle === b.onToggle && sameLine(a.line, b.line));
 
-const InfoTabs = memo(function InfoTabs({ page, select }: { page: InfoPage; select: InfoPager["select"] }) {
+const InfoTabs = memo(function InfoTabs({
+  idBase,
+  page,
+  select,
+}: {
+  idBase: string;
+  page: InfoPage;
+  select: InfoPager["select"];
+}) {
   const refs = useRef<Partial<Record<InfoPage, HTMLButtonElement | null>>>({});
   const flipPage = () => select(otherInfoPage(page));
   const choose = (target: InfoPage) => {
@@ -70,22 +78,40 @@ const InfoTabs = memo(function InfoTabs({ page, select }: { page: InfoPage; sele
   return (
     <div className="mw-card-dots" role="tablist" aria-label="상세 정보" onClick={flipPage} onDoubleClick={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
       {INFO_TABS.map(({ page: tabPage, label }) => (
-        <button key={tabPage} ref={(node) => { refs.current[tabPage] = node; }} type="button" role="tab" aria-label={label} title={label} aria-selected={page === tabPage} tabIndex={page === tabPage ? 0 : -1}
+        <button
+          key={tabPage}
+          id={`${idBase}-tab-${tabPage}`}
+          ref={(node) => { refs.current[tabPage] = node; }}
+          type="button"
+          role="tab"
+          aria-label={label}
+          title={label}
+          aria-selected={page === tabPage}
+          aria-controls={`${idBase}-panel`}
+          tabIndex={page === tabPage ? 0 : -1}
+          onClick={(event) => {
+            event.stopPropagation();
+            choose(tabPage);
+          }}
           onKeyDown={(event) => {
             if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
             event.preventDefault();
             choose(otherInfoPage(tabPage));
-          }} />
+          }}
+        />
       ))}
     </div>
   );
 });
 
 const InfoCard = memo(function InfoCard({ lines, rows, page, select, toggle }: { lines: readonly InfoLine[]; rows: number; page: InfoPage; select: InfoPager["select"]; toggle: InfoPager["toggle"] }) {
+  const idBase = useId();
   return (
     <div className="mw-card" data-testid="ladder-info-card" style={{ height: `calc(${rows} * var(--mw-row-h, var(--size-24)))` }}>
-      {lines.map((line, index) => <InfoRow key={index} line={line} onToggle={toggle} />)}
-      <InfoTabs page={page} select={select} />
+      <div id={`${idBase}-panel`} className="mw-card-panel" role="tabpanel" aria-labelledby={`${idBase}-tab-${page}`}>
+        {lines.map((line, index) => <InfoRow key={index} line={line} onToggle={toggle} />)}
+      </div>
+      <InfoTabs idBase={idBase} page={page} select={select} />
     </div>
   );
 }, (a, b) => a.rows === b.rows && a.page === b.page && a.select === b.select && a.toggle === b.toggle && sameLines(a.lines, b.lines));

@@ -78,6 +78,8 @@
 .mw-info-cell { min-width:0; pointer-events:auto; }
 .mw-card { box-sizing:border-box; display:flex; flex-direction:column; min-width:0; overflow:hidden; border-left:var(--size-1) solid var(--line-strong); background:var(--strip-cover); font-size:var(--mw-card-fs, var(--fs-xs)); white-space:nowrap; user-select:none; }
 .mw-card > * { flex:none; height:var(--mw-row-h, var(--size-24)); }
+.mw-card > .mw-card-panel { flex:1; height:auto; min-height:0; display:flex; flex-direction:column; }
+.mw-card-panel > * { flex:none; height:var(--mw-row-h, var(--size-24)); }
 .mw-card-row > span[data-short] > i, .mw-strength-name[data-short] > i { font-style:normal; }
 @container (width < 110px) {
   .mw-card-row { padding:0 var(--size-3); gap:var(--size-2); }
