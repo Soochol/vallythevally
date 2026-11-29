@@ -9,7 +9,7 @@ use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::get;
-use domain::{KstDate, KstTime, StockCode, Symbol, TimeOfDay, Weekday};
+use domain::{KstDate, KstTime, StockCode, Symbol, TimeOfDay};
 use duckdb::params;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -489,90 +489,6 @@ fn resolve_snapshot_date(
     }
 }
 
-#[derive(Deserialize)]
-struct CachedHolidaysFile {
-    version: u32,
-    year: i32,
-    holidays: Vec<CachedHolidayEntry>,
-}
-
-#[derive(Deserialize)]
-struct CachedHolidayEntry {
-    date: u32,
-}
-
-#[derive(Deserialize)]
-struct CalendarOverridesFile {
-    version: u32,
-    days: Vec<CalendarOverrideEntry>,
-}
-
-#[derive(Deserialize)]
-struct CalendarOverrideEntry {
-    kind: String,
-    date: u32,
-}
-
-fn date_yyyymmdd_u32(date: KstDate) -> u32 {
-    date.year().cast_unsigned() * 10_000 + u32::from(date.month()) * 100 + u32::from(date.day())
-}
-
-fn calendar_dirs(paths: &CollectorPaths) -> Vec<PathBuf> {
-    let mut dirs = Vec::new();
-    let mut push = |candidate: PathBuf| {
-        if !dirs.contains(&candidate) && candidate.is_dir() {
-            dirs.push(candidate);
-        }
-    };
-    if let Some(hoga_dir) = paths.hoga_dir() {
-        push(hoga_dir.join("calendar"));
-        if let Some(parent) = hoga_dir.parent() {
-            push(parent.join("calendar"));
-        }
-    }
-    if let Some(shared_dir) = paths.shared_dir() {
-        push(shared_dir.join("calendar"));
-        if let Some(parent) = shared_dir.parent() {
-            push(parent.join("calendar"));
-        }
-    }
-    dirs
-}
-
-fn is_closed_by_calendar_files(paths: &CollectorPaths, date: KstDate) -> Option<bool> {
-    let target = date_yyyymmdd_u32(date);
-    let year = date.year();
-    let dirs = calendar_dirs(paths);
-    for dir in &dirs {
-        let path = dir.join("overrides.json");
-        let Ok(raw) = std::fs::read_to_string(&path) else { continue };
-        let Ok(file) = serde_json::from_str::<CalendarOverridesFile>(&raw) else { continue };
-        if file.version != 1 {
-            continue;
-        }
-        if let Some(entry) = file.days.iter().find(|entry| entry.date == target) {
-            if entry.kind == "open" {
-                return Some(false);
-            }
-            if entry.kind == "closed" {
-                return Some(true);
-            }
-        }
-    }
-    for dir in &dirs {
-        let path = dir.join(format!("holidays-{year}.json"));
-        let Ok(raw) = std::fs::read_to_string(&path) else { continue };
-        let Ok(file) = serde_json::from_str::<CachedHolidaysFile>(&raw) else { continue };
-        if file.version != 1 || file.year != year || file.holidays.is_empty() {
-            continue;
-        }
-        if file.holidays.iter().any(|entry| entry.date == target) {
-            return Some(true);
-        }
-    }
-    None
-}
-
 fn is_premarket_pending_window(paths: &CollectorPaths, now: KstTime) -> bool {
     if paths.shared_dir().is_none() {
         return false;
@@ -581,11 +497,7 @@ fn is_premarket_pending_window(paths: &CollectorPaths, now: KstTime) -> bool {
     if time < PENDING_DAY_START || time >= PENDING_DAY_END {
         return false;
     }
-    let today = now.kst_date();
-    match is_closed_by_calendar_files(paths, today) {
-        Some(closed) => !closed,
-        None => !matches!(today.weekday(), Weekday::Sat | Weekday::Sun),
-    }
+    crate::calendar::is_trading_day(paths, now.kst_date())
 }
 
 fn append_pending_today(paths: &CollectorPaths, now: KstTime, days: &mut Vec<String>) {

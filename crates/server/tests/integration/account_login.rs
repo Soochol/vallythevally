@@ -494,7 +494,8 @@ async fn another_account_is_a_mismatch_until_the_local_setup_is_replaced() {
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["state"], "signed_in");
 
-    let fresh = Machine::new().run(None).await;
+    let fresh_machine = Machine::new();
+    let fresh = fresh_machine.run(None).await;
     assert_eq!(connector.get("/api/setup/export").await.1, fresh.get("/api/setup/export").await.1, "로컬 셋업이 첫 마이그레이션의 기본 상태다");
     let (status, body) = connector.post("/api/account/replace-local", &json!({"confirm": true})).await;
     assert_eq!((status, body["error"]["code"].clone()), (409, json!("conflict")), "소유가 같으면 쓸 수 없다");
