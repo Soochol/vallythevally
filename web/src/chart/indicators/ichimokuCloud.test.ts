@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { normalizeHex } from "../../lib/colors";
 import { contrastRatioHex, INDICATOR_MIN_CONTRAST } from "../../lib/colorContrast";
-import type { LineWidth } from "../settings";
+import { DEFAULT_ICHIMOKU_STYLE, type LineWidth } from "../settings";
 import type { ThemeTokens } from "../theme";
-import { IchimokuCloudView, ichimokuLineOpacities, ichimokuLineWidth, ichimokuPalette } from "./ichimokuCloud";
+import { IchimokuCloudView, ichimokuLineOpacities, ichimokuLineWidth, ichimokuPalette, ichimokuSwatchColor } from "./ichimokuCloud";
 
 const DARK_TOKENS: ThemeTokens = {
   chartBg: "#0B0B0B",
@@ -99,6 +99,37 @@ describe("ichimokuPalette", () => {
     for (const key of ["conversion", "base", "spanA", "spanB", "lagging"] as const) {
       expect(contrastRatioHex(customHex[key], LIGHT_TOKENS.chartBg, lightOpacities[key])).toBeGreaterThanOrEqual(INDICATOR_MIN_CONTRAST);
     }
+  });
+
+  it("사용자 지정 선행스팬 A(양운)·B(음운) 색상은 라이트·다크 배경에서 대비 보정되어 반영된다", () => {
+    const brightYellow = normalizeHex("#F6E3A0")!;
+    const deepNavy = normalizeHex("#1B2A4A")!;
+    const dark = ichimokuPalette(DARK_TOKENS, ["ind-1"], { spanAColor: brightYellow, spanBColor: deepNavy });
+    expect(dark.spanA).toBe("#F6E3A0");
+    expect(dark.spanB).not.toBe(DARK_TOKENS.down);
+    const darkOpacities = ichimokuLineOpacities(DARK_TOKENS.chartBg);
+    expect(contrastRatioHex(dark.spanA, DARK_TOKENS.chartBg, darkOpacities.spanA)).toBeGreaterThanOrEqual(INDICATOR_MIN_CONTRAST);
+    expect(contrastRatioHex(dark.spanB, DARK_TOKENS.chartBg, darkOpacities.spanB)).toBeGreaterThanOrEqual(INDICATOR_MIN_CONTRAST);
+
+    const light = ichimokuPalette(LIGHT_TOKENS, ["ind-1"], { spanAColor: brightYellow, spanBColor: deepNavy });
+    expect(light.spanA).not.toBe("#F6E3A0");
+    expect(light.spanA).not.toBe(LIGHT_TOKENS.up);
+    expect(light.spanB).toBe("#1B2A4A");
+    const lightOpacities = ichimokuLineOpacities(LIGHT_TOKENS.chartBg);
+    expect(contrastRatioHex(light.spanA, LIGHT_TOKENS.chartBg, lightOpacities.spanA)).toBeGreaterThanOrEqual(INDICATOR_MIN_CONTRAST);
+    expect(contrastRatioHex(light.spanB, LIGHT_TOKENS.chartBg, lightOpacities.spanB)).toBeGreaterThanOrEqual(INDICATOR_MIN_CONTRAST);
+  });
+});
+
+describe("ichimokuSwatchColor", () => {
+  it("전환선이 켜져 있으면 전환선 색을, 구름대만 보기에서는 양운 색을, 선행스팬 B만 켜지면 음운 색을 돌려준다", () => {
+    const palette = ichimokuPalette(DARK_TOKENS, ["ind-1"], {
+      spanAColor: normalizeHex("#F49C73")!,
+      spanBColor: normalizeHex("#2AA89A")!,
+    });
+    expect(ichimokuSwatchColor(DEFAULT_ICHIMOKU_STYLE, palette)).toBe(palette.conversion);
+    expect(ichimokuSwatchColor({ ...DEFAULT_ICHIMOKU_STYLE, showConversion: false, showBase: false, showLagging: false }, palette)).toBe(palette.spanA);
+    expect(ichimokuSwatchColor({ ...DEFAULT_ICHIMOKU_STYLE, showCloud: false, showConversion: false, showBase: false, showSpanA: false, showSpanB: true, showLagging: false }, palette)).toBe(palette.spanB);
   });
 });
 

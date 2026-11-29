@@ -59,6 +59,8 @@ export interface IchimokuStyle {
   showSpanB: boolean;
   showLagging: boolean;
   cloudOpacity: number;
+  spanAColor?: HexColor;
+  spanBColor?: HexColor;
 }
 
 export const ICHIMOKU_CLOUD_OPACITY_MIN = 0.08;
@@ -114,6 +116,8 @@ export function sameIchimokuStyle(a: IchimokuStyle, b: IchimokuStyle): boolean {
     && a.showSpanB === b.showSpanB
     && a.showLagging === b.showLagging
     && a.cloudOpacity === b.cloudOpacity
+    && a.spanAColor === b.spanAColor
+    && a.spanBColor === b.spanBColor
   );
 }
 const isBarOpacity = (x: unknown): x is number => isNum(x) && x >= BAR_OPACITY_MIN && x <= BAR_OPACITY_MAX;
@@ -132,6 +136,8 @@ function readIchimokuStyle(raw: unknown): IchimokuStyle | null {
     || typeof raw.showLagging !== "boolean"
     || !isIchimokuCloudOpacity(raw.cloudOpacity)
   ) return null;
+  if (raw.spanAColor !== undefined && !isHexColor(raw.spanAColor)) return null;
+  if (raw.spanBColor !== undefined && !isHexColor(raw.spanBColor)) return null;
   return {
     showCloud: raw.showCloud,
     showConversion: raw.showConversion,
@@ -140,6 +146,8 @@ function readIchimokuStyle(raw: unknown): IchimokuStyle | null {
     showSpanB: raw.showSpanB,
     showLagging: raw.showLagging,
     cloudOpacity: raw.cloudOpacity,
+    ...(raw.spanAColor === undefined ? {} : { spanAColor: raw.spanAColor }),
+    ...(raw.spanBColor === undefined ? {} : { spanBColor: raw.spanBColor }),
   };
 }
 

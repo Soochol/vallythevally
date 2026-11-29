@@ -31,7 +31,7 @@ import { toChartTime } from "../time";
 import type { IndicatorPort, OpenPort } from "./client";
 import { applyToPoints, DrawQueue, pointAtTime } from "./drawQueue";
 import { FinancialIndicatorStore } from "./financialFamily";
-import { addIchimokuCloud, buildIchimokuCloudPoints, ichimokuLineOpacities, ichimokuLineWidth, ichimokuPalette, type IchimokuCloudSeries } from "./ichimokuCloud";
+import { addIchimokuCloud, buildIchimokuCloudPoints, ichimokuLineOpacities, ichimokuLineWidth, ichimokuPalette, ichimokuSwatchColor, type IchimokuCloudSeries } from "./ichimokuCloud";
 import { computeAnchoredVwap, resolveQuickAnchor } from "./anchoredVwap";
 import { isAnchoredVwap, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isMicroFeed, isProPriceOverlay, isProgramFlow, isQuoteDepth, isQuoteTotals, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type TapeVelocitySpec, isBarLine, lineColor, placementsOf, specLines, specName, nameParts, type NameToken } from "./kinds";
 import { computeBarVolumeProfile } from "./volumeProfile";
@@ -936,7 +936,7 @@ export class IndicatorLayer {
         name: specName(config.spec),
         tokens: nameParts(config.spec).tokens,
         color: config.spec.kind === "ichimoku"
-          ? ichimokuPalette(tokens, config.style.colors).conversion
+          ? ichimokuSwatchColor(ichimokuStyleOf(config.style), ichimokuPalette(tokens, config.style.colors, ichimokuStyleOf(config.style)))
           : primary < 0 ? tokens.text2 : indicatorColorValue(tokens, lineColor(config.spec, config.style.colors, primary)),
         values,
         state,
@@ -1337,7 +1337,7 @@ export class IndicatorLayer {
 
   private cloudOptions(config: IndicatorConfig) {
     const style = ichimokuStyleOf(config.style);
-    const palette = ichimokuPalette(this.host.tokens(), config.style.colors);
+    const palette = ichimokuPalette(this.host.tokens(), config.style.colors, style);
     return {
       visible: config.visible && style.showCloud,
       priceLineVisible: false,
@@ -1361,7 +1361,7 @@ export class IndicatorLayer {
   private ichimokuLineStyle(config: IndicatorConfig, id: LineId) {
     const style = ichimokuStyleOf(config.style);
     const tokens = this.host.tokens();
-    const palette = ichimokuPalette(tokens, config.style.colors);
+    const palette = ichimokuPalette(tokens, config.style.colors, style);
     const opacities = ichimokuLineOpacities(tokens.chartBg);
     const baseWidth = config.style.width;
     switch (id) {
@@ -1389,7 +1389,7 @@ export class IndicatorLayer {
 
   private ichimokuLegendValues(config: IndicatorConfig, s: Shown, time: UnixSeconds, tokens: ThemeTokens): LegendValue[] {
     const style = ichimokuStyleOf(config.style);
-    const palette = ichimokuPalette(tokens, config.style.colors);
+    const palette = ichimokuPalette(tokens, config.style.colors, style);
     const out: LegendValue[] = [];
     const labels: Partial<Record<LineId, { shown: boolean; color: string }>> = {
       conversion: { shown: style.showConversion, color: palette.conversion },

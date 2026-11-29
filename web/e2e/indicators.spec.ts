@@ -479,6 +479,8 @@ test("일목균형표 기간 파라미터·선 색상·선 굵기·구름/선 �
     return {
       cloudLastTime: cloud ? Number(cloud.data.at(-1)!.time) : null,
       cloudVisible: cloud?.visible ?? null,
+      cloudBullColor: cloud?.style.bullColor ?? null,
+      cloudBearColor: cloud?.style.bearColor ?? null,
       lineCount: lines.length,
       lineWidths: lines.map((s) => s.style.width),
       lineColors: lines.map((s) => s.style.color),
@@ -542,9 +544,12 @@ test("일목균형표 기간 파라미터·선 색상·선 굵기·구름/선 �
   await editor.getByRole("group", { name: "굵기", exact: true }).getByRole("button", { name: "3", exact: true }).click();
   await expect.poll(async () => (await readState()).lineWidths).toEqual([3.6, 4, 3, 3, 3.2]);
 
-  const more = editor.getByRole("button", { name: "색 더 보기", exact: true });
+  const lineColorGroup = editor.getByRole("group", { name: "선 색", exact: true });
+  const spanAColorGroup = editor.getByRole("group", { name: "선행스팬 A (양운)", exact: true });
+  const spanBColorGroup = editor.getByRole("group", { name: "선행스팬 B (음운)", exact: true });
+  const more = lineColorGroup.getByRole("button", { name: "색 더 보기", exact: true });
   if ((await more.count()) > 0) await more.click();
-  await editor.getByRole("group", { name: "테마 색", exact: true }).getByRole("button", { name: /^테마 4 / }).click();
+  await lineColorGroup.getByRole("group", { name: "테마 색", exact: true }).getByRole("button", { name: /^테마 4 / }).click();
   await expect.poll(async () => (await readState()).lineColors[0]).not.toBe(initial.lineColors[0]);
   const themed = await readState();
   expect(themed.lineColors[1]).not.toBe(initial.lineColors[1]);
@@ -555,16 +560,49 @@ test("일목균형표 기간 파라미터·선 색상·선 굵기·구름/선 �
   expect(themedLegend.swatchColor).not.toBe(initialLegend.swatchColor);
   expect(themedLegend.values[0]?.color).toBe(themedLegend.swatchColor);
 
-  await editor.getByRole("group", { name: "색상표", exact: true }).getByRole("button", { name: "진한 파랑 #4A7FE0", exact: true }).click();
+  await lineColorGroup.getByRole("group", { name: "색상표", exact: true }).getByRole("button", { name: "진한 파랑 #4A7FE0", exact: true }).click();
   await expect.poll(async () => (await readState()).lineColors[0]).not.toBe(themed.lineColors[0]);
-  const hexStyled = await readState();
   const hexLegend = await legendState();
   expect(hexLegend.swatchColor).not.toBe(themedLegend.swatchColor);
+
+  await spanAColorGroup.getByRole("group", { name: "색상표", exact: true }).getByRole("button", { name: "청록 #5FCDB8", exact: true }).click();
+  await spanBColorGroup.getByRole("group", { name: "색상표", exact: true }).getByRole("button", { name: "보라 #A48CFA", exact: true }).click();
+  await expect.poll(async () => {
+    const s = await readState();
+    return { a: s.lineColors[2], b: s.lineColors[3], bull: s.cloudBullColor, bear: s.cloudBearColor };
+  }).toEqual({
+    a: "#5FCDB8",
+    b: "#A48CFA",
+    bull: "#5FCDB8",
+    bear: "#A48CFA",
+  });
+
+  await editor.getByRole("button", { name: "구름대만 보기", exact: true }).click();
+  const cloudStyled = await readState();
+  const cloudLegend = await legendState();
+  expect(cloudLegend.values).toHaveLength(3);
+  expect(cloudLegend.swatchColor).toBe(cloudLegend.values[0]?.color);
+  expect(cloudLegend.values[0]?.color).not.toBe(cloudLegend.values[1]?.color);
 
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(async () => (await legendState()).tokens).toEqual(["7", "22", "44", "10"]);
-  await expect.poll(readState).toEqual(hexStyled);
+  await expect.poll(readState).toEqual(cloudStyled);
+
+  await page.locator('[data-indicator-row="i1"] [data-indicator-edit]').click();
+  const reopened = page.getByRole("dialog", { name: "일목균형표 7 22 44 10 설정", exact: true });
+  await expect(reopened).toBeVisible();
+  await reopened.getByRole("group", { name: "선행스팬 A (양운)", exact: true }).getByRole("button", { name: /^테마 상승/ }).click();
+  await reopened.getByRole("group", { name: "선행스팬 B (음운)", exact: true }).getByRole("button", { name: /^테마 하락/ }).click();
+  await expect.poll(async () => {
+    const s = await readState();
+    return { a: s.lineColors[2], b: s.lineColors[3], bull: s.cloudBullColor, bear: s.cloudBearColor };
+  }).toEqual({
+    a: initial.lineColors[2],
+    b: initial.lineColors[3],
+    bull: initial.cloudBullColor,
+    bear: initial.cloudBearColor,
+  });
 });
 
 test("분봉 차트에서 일목균형표를 반복 토글 ON/OFF해도 가시 시간축 범위와 마지막 봉 화면 위치가 이동하지 않는다", async ({ page, scenario }) => {

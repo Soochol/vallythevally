@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { IndicatorConfig } from "../../chart/settings";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
@@ -94,6 +94,26 @@ test("일목균형표 토글·보기 프리셋·구름대 불투명도 변경이
     expect(indicatorOf(id)?.style.colors).toEqual(["ind-4", "ind-5", "ind-6", "ind-7", "ind-8"]);
   });
 
+  const spanAGroup = screen.getByRole("group", { name: "선행스팬 A (양운)" });
+  const spanBGroup = screen.getByRole("group", { name: "선행스팬 B (음운)" });
+  fireEvent.click(within(spanAGroup).getByRole("button", { name: "청록 #5FCDB8" }));
+  fireEvent.click(within(spanBGroup).getByRole("button", { name: "진한 파랑 #4A7FE0" }));
+  await waitFor(() => {
+    expect(indicatorOf(id)?.style.ichimoku?.spanAColor).toBe("#5FCDB8");
+    expect(indicatorOf(id)?.style.ichimoku?.spanBColor).toBe("#4A7FE0");
+  });
+
+  fireEvent.click(within(spanAGroup).getByRole("button", { name: /^테마 상승/ }));
+  await waitFor(() => {
+    expect(indicatorOf(id)?.style.ichimoku?.spanAColor).toBeUndefined();
+    expect(indicatorOf(id)?.style.ichimoku?.spanBColor).toBe("#4A7FE0");
+  });
+
+  fireEvent.click(within(spanAGroup).getByRole("button", { name: "청록 #5FCDB8" }));
+  await waitFor(() => {
+    expect(indicatorOf(id)?.style.ichimoku?.spanAColor).toBe("#5FCDB8");
+  });
+
   fireEvent.click(screen.getByRole("button", { name: "단기 (7·22·44)" }));
   await waitFor(() => {
     expect(indicatorOf(id)?.spec).toEqual({
@@ -111,6 +131,8 @@ test("일목균형표 토글·보기 프리셋·구름대 불투명도 변경이
       showSpanB: true,
       showLagging: false,
       cloudOpacity: 0.3,
+      spanAColor: "#5FCDB8",
+      spanBColor: "#4A7FE0",
     });
   });
 
