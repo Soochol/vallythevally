@@ -13,6 +13,7 @@ export interface ResultMenuState {
   kind: "actions" | "watchlists";
   x: number;
   y: number;
+  restoreFocus: boolean;
 }
 
 interface Props {

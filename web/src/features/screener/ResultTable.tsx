@@ -72,33 +72,58 @@ function barWidthPct(value: number, maxAbs: number): number {
   return Math.max(4, Math.min(100, Math.round((Math.abs(value) / maxAbs) * 100)));
 }
 
+export interface KeyboardFocusRequest {
+  code: SymbolCode;
+  seq: number;
+}
+
 interface Props {
   screen: Screen;
   asOf: ScreenerResult["asOf"];
   rows: readonly ScreenerRow[];
   selected: SymbolCode | null;
+  keyboardFocus?: KeyboardFocusRequest | null;
   sort: ResultSort;
   onSort(sort: ResultSort): void;
   onSelect(code: SymbolCode): void;
   onOpenInCell(code: SymbolCode): void;
 }
 
-export function ResultTable({ screen, asOf, rows, selected, sort, onSort, onSelect, onOpenInCell }: Props) {
+export function ResultTable({ screen, asOf, rows, selected, keyboardFocus = null, sort, onSort, onSelect, onOpenInCell }: Props) {
   const table = useRef<HTMLTableElement>(null);
+  const lastPointerPos = useRef<{ x: number; y: number } | null>(null);
+  const handledKeyboardSeq = useRef(keyboardFocus?.seq ?? 0);
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const [menu, setMenu] = useState<ResultMenuState | null>(null);
   const extraColumns = useScreenerStore((s) => s.extraColumns);
   const hiddenAutoColumns = useScreenerStore((s) => s.hiddenAutoColumns);
   const showBars = useScreenerStore((s) => s.showBars);
 
-  const openMenu = (code: SymbolCode, x: number, y: number) => {
-    table.current?.querySelector<HTMLButtonElement>(`tr[data-code="${code}"] button`)?.focus();
-    setMenu({ code, kind: "actions", x, y });
+  const blurRowFocus = () => {
+    const root = table.current;
+    const activeEl = document.activeElement;
+    if (root && activeEl instanceof HTMLElement && activeEl.closest("tbody") === root.tBodies[0]) {
+      activeEl.blur();
+    }
+  };
+  const openMenu = (code: SymbolCode, x: number, y: number, restoreFocus: boolean) => {
+    if (restoreFocus) table.current?.querySelector<HTMLButtonElement>(`tr[data-code="${code}"] button`)?.focus();
+    else blurRowFocus();
+    setMenu({ code, kind: "actions", x, y, restoreFocus });
   };
   const cellId = useSelectionStore((s) => s.activeCell);
   const cell = useCell(cellId);
   const menuRow = menu && rows.find((row) => row.symbol === menu.code);
   useEffect(() => { if (menu && !menuRow) setMenu(null); }, [menu, menuRow]);
+  useEffect(() => {
+    if (!keyboardFocus || keyboardFocus.seq === handledKeyboardSeq.current) return;
+    handledKeyboardSeq.current = keyboardFocus.seq;
+    const root = table.current;
+    const row = root && [...root.querySelectorAll<HTMLTableRowElement>("tbody tr")].find((candidate) => candidate.dataset.code === keyboardFocus.code);
+    if (!row) return;
+    row.scrollIntoView({ block: "nearest" });
+    row.querySelector<HTMLButtonElement>("button[data-result-row]")?.focus({ preventScroll: true });
+  }, [keyboardFocus]);
   useEffect(() => {
     const root = table.current;
     const row = root && [...root.querySelectorAll<HTMLTableRowElement>("tbody tr")].find((row) => row.dataset.code === selected);
@@ -140,7 +165,23 @@ export function ResultTable({ screen, asOf, rows, selected, sort, onSort, onSele
     activeExtra.reduce((sum, col, extraIdx) => sum + EXTRA_COLUMN_WIDTH[col] + LIST_COLUMN_GAP + (extraIdx === activeExtra.length - 1 ? LIST_EDGE : 0), 0);
   const minTableWidth = activeExtra.length > 0 ? 112 + fixedColsWidth : undefined;
   return <>
-  <table ref={table} aria-label={`${screen.name} 결과`} className="w-full table-fixed border-collapse text-b tabular-nums" style={minTableWidth ? { minWidth: minTableWidth } : undefined}>
+  <table
+    ref={table}
+    aria-label={`${screen.name} 결과`}
+    className="w-full table-fixed border-collapse text-b tabular-nums"
+    style={minTableWidth ? { minWidth: minTableWidth } : undefined}
+    onPointerDown={(e) => {
+      lastPointerPos.current = { x: e.clientX, y: e.clientY };
+      blurRowFocus();
+    }}
+    onPointerMove={(e) => {
+      if (e.pointerType !== "mouse") return;
+      const previous = lastPointerPos.current;
+      if (previous && previous.x === e.clientX && previous.y === e.clientY) return;
+      lastPointerPos.current = { x: e.clientX, y: e.clientY };
+      blurRowFocus();
+    }}
+  >
     <colgroup>
       <col />
       <col style={{ width: LIST_PRICE_WIDTH + LIST_COLUMN_GAP }} />
@@ -169,25 +210,24 @@ export function ResultTable({ screen, asOf, rows, selected, sort, onSort, onSele
     </tr></thead>
     <tbody>{rows.map((row, rowIndex) => {
       const active = row.symbol === selected;
-      const rowShadow = active
-        ? rowIndex > 0
-          ? "shadow-[inset_2px_0_0_var(--accent),inset_0_1px_0_var(--line-subtle)]"
-          : "shadow-[inset_2px_0_0_var(--accent)]"
-        : rowIndex > 0
-          ? "shadow-[inset_0_1px_0_var(--line-subtle)]"
-          : "";
+      const rowShadow = rowIndex > 0 ? "shadow-[inset_0_1px_0_var(--line-subtle)]" : "";
       return <tr key={row.symbol} data-code={row.symbol} aria-selected={active} onClick={() => onSelect(row.symbol)}
-        onContextMenu={desktop ? (e) => { e.preventDefault(); openMenu(row.symbol, e.clientX, e.clientY); } : undefined}
-        className={`${LIST_ROW_HEIGHT} cursor-pointer max-md:h-12 ${listRowFill(active)} ${rowShadow}`}>
+        onContextMenu={desktop ? (e) => { e.preventDefault(); openMenu(row.symbol, e.clientX, e.clientY, false); } : undefined}
+        className={`${LIST_ROW_HEIGHT} cursor-pointer max-md:h-12 ${listRowFill(active)} ${rowShadow} has-[[data-result-row]:focus-visible]:shadow-[inset_0_0_0_2px_var(--accent)]`}>
         <td className="pl-3">
-          <button type="button" data-chart-control data-result-row aria-current={active || undefined} className="block w-full min-w-0 text-left"
+          <button type="button" data-chart-control data-result-row aria-current={active || undefined} className="block w-full min-w-0 text-left outline-none"
+            onMouseDown={(e) => {
+              if (e.button !== 0) return;
+              e.preventDefault();
+              if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+            }}
             aria-haspopup={desktop ? "menu" : undefined} aria-expanded={desktop ? menu?.code === row.symbol : undefined}
             aria-keyshortcuts={desktop ? "Shift+Enter Shift+F10" : undefined}
             onKeyDown={desktop ? (e) => {
               if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
                 e.preventDefault();
                 const box = e.currentTarget.getBoundingClientRect();
-                openMenu(row.symbol, box.x, box.bottom);
+                openMenu(row.symbol, box.x, box.bottom, true);
               } else if (e.shiftKey && e.key === "Enter" && !e.ctrlKey && !e.metaKey && !e.altKey) {
                 e.preventDefault();
                 addRowToCompare(cellId, cell, row.symbol, row.name);
@@ -279,7 +319,10 @@ export function ResultTable({ screen, asOf, rows, selected, sort, onSort, onSele
     })}</tbody>
   </table>
   {menu && menuRow && <ResultRowMenu row={menuRow} menu={menu} root={table} onOpen={() => onOpenInCell(menu.code)}
-    onWatchlists={() => { table.current?.querySelector<HTMLButtonElement>(`tr[data-code="${menu.code}"] button`)?.focus(); setMenu({ ...menu, kind: "watchlists" }); }}
+    onWatchlists={() => {
+      if (menu.restoreFocus) table.current?.querySelector<HTMLButtonElement>(`tr[data-code="${menu.code}"] button`)?.focus();
+      setMenu({ ...menu, kind: "watchlists" });
+    }}
     onClose={() => setMenu((current) => current === menu ? null : current)} />}
   </>;
 }
