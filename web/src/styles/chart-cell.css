@@ -1,5 +1,12 @@
 .chart-loading-label { visibility:hidden; animation:chart-loading-label-in 0s linear .4s forwards; }
 @keyframes chart-loading-label-in { to { visibility:visible; } }
+.chart-loading-cover {
+  background: color-mix(in srgb, var(--chart-bg) 82%, transparent);
+  opacity: 0;
+  visibility: hidden;
+  animation: chart-loading-cover-in 0s linear .4s forwards;
+}
+@keyframes chart-loading-cover-in { to { opacity: 1; visibility: visible; } }
 .indicator-collapsed {
   height: var(--size-30);
   margin-top: calc(-1 * var(--size-4));

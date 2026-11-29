@@ -279,7 +279,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
           <span className="chart-replay-space-time">{formatKstClock(hoveredReplay.bar.start)}</span>
         </div>
       )}
-      {showLoading && <div role="status" aria-label="차트 불러오는 중" className="pointer-events-none absolute inset-0 z-[15] grid place-items-center bg-chart-bg"><span className="chart-loading-label text-s text-text-3">차트 불러오는 중</span></div>}
+      {showLoading && <div role="status" aria-label="차트 불러오는 중" className="chart-loading-cover pointer-events-none absolute inset-0 z-[15] grid place-items-center"><span className="chart-loading-label text-s text-text-3">차트 불러오는 중</span></div>}
       {olderError && (
         <div
           role="alert"

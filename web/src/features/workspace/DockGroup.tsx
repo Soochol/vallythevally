@@ -1,9 +1,13 @@
 import { type KeyboardEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useShallow } from "zustand/react/shallow";
 import { useSymbolInfo } from "../../api/queries";
 import type { GroupNode } from "../../layout/dock/tree";
 import type { WindowId } from "../../layout/kinds";
 import type { Rect } from "../../layout/placement";
 import { PERIOD_LABEL } from "../../lib/symbol";
+import { isPublicUnavailable } from "../../public-mode/PublicUnavailable";
+import { usePublicMode } from "../../public-mode/serverMode";
 import { chartNumber, chartWindows, useCell, useLayoutStore, useWindowName, type WindowState } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { applySymbolDrop, hasDraggedSymbol, isSymbolDropKind, readDraggedSymbol, useSymbolDragStore } from "../../stores/symbolDrag";
@@ -19,7 +23,8 @@ import { WINDOW_CONTENT } from "./contents";
 import { LinkDot } from "./LinkDot";
 import { closeWindow, LAST_CHART_REASON } from "./manage";
 import { SymbolDropOverlay } from "./SymbolDragOverlay";
-import { focusWithoutActivation, revealTab, tabLabel } from "./focus";
+import { focusWithoutActivation, revealTab } from "./focus";
+import { lookupCachedSymbolName, windowTabLabel } from "./tabLabel";
 
 export const tabId = (window: WindowId) => `window-tab-${window}`;
 const panelId = (group: string) => `window-panel-${group}`;
@@ -117,8 +122,17 @@ function useStripOverflow(scroller: RefObject<HTMLDivElement | null>, tabs: stri
 
 function TabListMenu({ group, onSelect }: { group: GroupNode; onSelect(tab: WindowId): void }) {
   const root = useRef<HTMLDivElement>(null);
+  const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
-  const items: MenuItem[] = group.tabs.map((tab) => ({ kind: "radio", label: tabLabel(tab), checked: tab === group.active, onSelect: () => onSelect(tab) }));
+  const symbolName = lookupCachedSymbolName(queryClient);
+  const items: MenuItem[] = open
+    ? group.tabs.map((tab) => ({
+        kind: "radio",
+        label: windowTabLabel(useLayoutStore.getState().layout.windows, tab, symbolName),
+        checked: tab === group.active,
+        onSelect: () => onSelect(tab),
+      }))
+    : [];
   return (
     <div ref={root} className="contents">
       <button type="button" className="dock-tab-list" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((now) => !now)}>탭 {group.tabs.length}개<ChevronIcon /></button>
@@ -135,11 +149,14 @@ const TAB_KEYS: Record<string, (index: number, count: number) => number> = {
 };
 
 export function DockGroup({ group, rect, number, interaction, maximized, onToggleMaximize }: { group: GroupNode; rect: Rect; number: number; interaction: Pick<DockInteraction, "selectTab" | "keyTab" | "pressTab" | "contextTab" | "grabbed">; maximized: boolean; onToggleMaximize(): void }) {
-  const windows = useLayoutStore((s) => s.layout.windows);
+  const groupWindows = useLayoutStore(
+    useShallow((s) => group.tabs.map((tab) => s.layout.windows.find((w) => w.id === tab) ?? null)),
+  );
   const activeCell = useSelectionStore((s) => s.activeCell);
+  const publicMode = usePublicMode();
   const dragPayload = useSymbolDragStore((s) => s.payload);
   const dragTarget = useSymbolDragStore((s) => s.target);
-  const shown = windows.find((w) => w.id === group.active);
+  const shown = groupWindows.find((w) => w !== null && w.id === group.active) ?? null;
   const strip = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const stripOverflow = useStripOverflow(strip, group.tabs.join(" "));
@@ -199,8 +216,8 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
         <div className="dock-tabs-lead">
           <div className="dock-tab-viewport" data-hidden-before={stripOverflow.hiddenBefore ? "" : undefined} data-hidden-after={stripOverflow.hiddenAfter ? "" : undefined}>
             <div ref={strip} role="tablist" aria-label={`창 묶음 ${number}`} className="dock-tab-scroll">
-              {group.tabs.map((tab) => {
-                const window = windows.find((w) => w.id === tab);
+              {group.tabs.map((tab, tabIndex) => {
+                const window = groupWindows[tabIndex] ?? null;
                 if (!window) return null;
                 const selected = tab === group.active;
                 const canDropTab = isSymbolDropKind(window.kind);
@@ -245,8 +262,8 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
         </div>
         <span className="dock-tab-actions">
           {stripOverflow.overflowing && <TabListMenu group={group} onSelect={select} />}
-          {shown.kind === "chart" && <ChartJumpChip cellId={shown.id} variant="dock" />}
-          {shown.kind === "chart" && <ChartSettingsButton cellId={shown.id} variant="dock" />}
+          {shown.kind === "chart" && !isPublicUnavailable(shown.kind, publicMode) && <ChartJumpChip cellId={shown.id} variant="dock" />}
+          {shown.kind === "chart" && !isPublicUnavailable(shown.kind, publicMode) && <ChartSettingsButton cellId={shown.id} variant="dock" />}
           {maximized && <button type="button" className="dock-restore" aria-label="원래 크기로" title="원래 크기로" onClick={onToggleMaximize}><CollapseIcon size={14} /></button>}
         </span>
       </div>

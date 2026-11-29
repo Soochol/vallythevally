@@ -352,3 +352,18 @@ test("창 뿌리는 inline-size 컨테이너이며 기본 창 머리는 minSize.
     expect(overflowPx, `${spec.kind} at ${minW}px`).toBeLessThanOrEqual(0);
   }
 });
+
+test("크게 보기 중에도 탭 메뉴의 다른 묶음으로 옮기기 목적지 라벨이 비지 않는다", async ({ page, scenario }) => {
+  const root = row(0.5, group("g1", ["cell-0"]), group("g2", ["brokers"]));
+  seed(scenario, [CHART, BROKERS], root);
+  await open(page);
+
+  await tabOf(page, "cell-0").click({ button: "right" });
+  const menu = page.getByRole("menu", { name: "창 배치" });
+  await menu.getByRole("menuitem", { name: /^크게 보기/ }).click();
+  await expect(page.getByRole("button", { name: "원래 크기로" })).toBeVisible();
+
+  await tabOf(page, "cell-0").click({ button: "right" });
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "거래원 입체분석" })).toBeVisible();
+});

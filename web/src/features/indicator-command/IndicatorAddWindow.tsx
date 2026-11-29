@@ -7,5 +7,5 @@ export function IndicatorAddWindow() {
   const cellId = useSelectionStore((s) => s.activeCell);
   const opened = useLayoutStore((s) => `${s.session}:${s.layout.id}`);
   const [section, setSection] = useState<AddSection>("indicators");
-  return <IndicatorAddPanel key={`${opened}:${cellId}`} cellId={cellId} section={section} onSection={setSection} regionLabel="지표" />;
+  return <IndicatorAddPanel key={`${opened}:${cellId}`} cellId={cellId} section={section} onSection={setSection} dismissable={false} regionLabel="지표" />;
 }

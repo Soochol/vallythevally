@@ -1,9 +1,18 @@
 import type { WindowKind } from "../layout/kinds";
 import { EmptyState } from "../features/overlay/State";
+import { usePublicMode } from "./serverMode";
 
 export const PUBLIC_UNAVAILABLE_TITLE = "실시간·차트 연결은 준비 중입니다";
 
 export const PUBLIC_UNAVAILABLE_KINDS: ReadonlySet<WindowKind> = new Set<WindowKind>(["chart", "trades", "book", "program", "brokers", "order", "premarket"]);
+
+export function isPublicUnavailable(kind: WindowKind, publicMode: boolean): boolean {
+  return publicMode && PUBLIC_UNAVAILABLE_KINDS.has(kind);
+}
+
+export function useIsPublicUnavailable(kind: WindowKind): boolean {
+  return isPublicUnavailable(kind, usePublicMode());
+}
 
 export function PublicUnavailable() {
   return (

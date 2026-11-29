@@ -162,3 +162,28 @@ test("가격보다 오래된 재무자료를 먼저 받아도 첫 가격 봉부�
   expect(bounds.range!.from).toBeCloseTo(bounds.first! - 0.5, 3);
   expect(bounds.range!.to).toBeCloseTo(bounds.last! + 0.6, 3);
 });
+
+test("빠른 응답(<400ms) 동안에는 차트 로딩 판 자체가 보이지 않고 400ms 이후에 나타난다", async ({ page, scenario }) => {
+  const held = scenario.hold((url) => url.pathname === "/api/bars");
+  await page.goto("/");
+  await held.received;
+
+  const cover = cell(page).locator('[role="status"][aria-label="차트 불러오는 중"]');
+  await expect(cover).toHaveCount(1);
+  const stateAt = (milliseconds: number) =>
+    cover.evaluate((node, time) => {
+      const anim = node.getAnimations()[0]!;
+      anim.pause();
+      anim.currentTime = time;
+      const style = getComputedStyle(node);
+      return { visibility: style.visibility, opacity: style.opacity };
+    }, milliseconds);
+
+  expect(await stateAt(0)).toEqual({ visibility: "hidden", opacity: "0" });
+  expect(await stateAt(399)).toEqual({ visibility: "hidden", opacity: "0" });
+  expect(await stateAt(400)).toEqual({ visibility: "visible", opacity: "1" });
+
+  held.reply({ body: scenario.market.page({ symbol: "005930" }) });
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(cover).toHaveCount(0);
+});

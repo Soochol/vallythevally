@@ -108,7 +108,15 @@ export function Workspace() {
       <div ref={parking} hidden inert />
       {windows.map((window) => {
         const group = groupOfWindow(shown.root, window.id);
-        const panel = mode === "canvas" ? canvasPanelId(window.id) : shown.floats.some((float) => float.window === window.id) ? floatPanelId(window.id) : group?.active === window.id && (!maximizedGroup || group.id === maximizedGroup.group.id) ? `window-panel-${group.id}` : null;
+        const panel = mode === "canvas"
+          ? (canvas && canvasArea ? canvasPanelId(window.id) : null)
+          : boxes
+            ? (shown.floats.some((float) => float.window === window.id)
+                ? floatPanelId(window.id)
+                : group?.active === window.id && (!maximizedGroup || group.id === maximizedGroup.group.id)
+                  ? `window-panel-${group.id}`
+                  : null)
+            : null;
         return <WindowHost key={window.id} window={window} panel={panel} parking={parking} />;
       })}
       {mode === "dock" && interaction.dragging && <div className="dock-input-shield" data-cursor={interaction.dragCursor ?? undefined} aria-hidden="true" />}

@@ -36,13 +36,14 @@ const SECTIONS = [
 type SymbolRow = { kind: "symbol"; key: string; info: SymbolInfo; on: boolean; reason: string | null };
 type Row = AddRow | SymbolRow;
 
-export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = false, focusNonce = 0, embedded = false, regionLabel }: {
+export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = false, focusNonce = 0, embedded = false, dismissable = true, regionLabel }: {
   cellId: WindowId;
   section: AddSection;
   onSection(section: AddSection): void;
   autoFocus?: boolean;
   focusNonce?: number;
   embedded?: boolean;
+  dismissable?: boolean;
   regionLabel?: string;
 }) {
   const cell = useCell(cellId);
@@ -182,6 +183,9 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
           } else if (event.key === "Enter" && activeRow) {
             event.preventDefault();
             run(activeRow);
+          } else if (event.key === "Escape" && !dismissable && input !== "") {
+            event.preventDefault();
+            setInput("");
           }
         }} />
       {input !== "" && <button type="button" className="ia-clear" aria-label="입력 지우기" onClick={() => { setInput(""); refocus(); }}><CloseIcon size={12} /></button>}
@@ -255,7 +259,7 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
           </button>
         </div>
       )}
-      {typedError ? <span role="alert" className="text-danger">{typedError}</span> : <span className="ia-hints"><span><Kbd>↑↓</Kbd> 고르기</span><span><Kbd>Enter</Kbd> {activeRow?.kind === "candidate" ? "더하기" : "켜고 끄기"}</span><span><Kbd>Esc</Kbd> 닫기</span></span>}
+      {typedError ? <span role="alert" className="text-danger">{typedError}</span> : <span className="ia-hints"><span><Kbd>↑↓</Kbd> 고르기</span><span><Kbd>Enter</Kbd> {activeRow?.kind === "candidate" ? "더하기" : "켜고 끄기"}</span><span><Kbd>Esc</Kbd> {dismissable ? "닫기" : "입력 지우기"}</span></span>}
     </footer>
   </div>;
 }

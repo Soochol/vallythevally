@@ -254,3 +254,22 @@ test("차트 설정·지표·우측 상단 메뉴·단축키·시스템 설정 �
   await expect(system).toBeVisible();
   expect(await bg(system)).toBe(glassRaised);
 });
+
+test("도킹된 지표 창에는 Esc 닫기 안내가 없고 Esc로 검색 입력을 지운다", async ({ page, scenario }) => {
+  seed(scenario, [MA20]);
+  await open(page);
+  await toolbar(page).getByRole("button", { name: "창 더하기", exact: true }).click();
+  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^지표/ }).click();
+
+  const region = page.getByRole("region", { name: "지표", exact: true });
+  await expect(region).toBeVisible();
+  await expect(region.locator(".ia-hints")).not.toContainText("닫기");
+  await expect(region.locator(".ia-hints")).toContainText("입력 지우기");
+
+  const search = region.getByRole("combobox", { name: "지표·비교 찾기" });
+  await search.fill("rsi");
+  await expect(search).toHaveValue("rsi");
+  await search.press("Escape");
+  await expect(search).toHaveValue("");
+  await expect(region).toBeVisible();
+});
