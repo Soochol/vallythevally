@@ -1,9 +1,8 @@
 import { type PointerEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { WindowId } from "../../layout/kinds";
 import type { ActiveTickReplayState } from "../../stores/tickReplay";
-import { formatReplayAt, REPLAY_ARCHIVE_TITLE } from "../book-replay/ReplayStrip";
-import { GripIcon, PauseIcon, PlayIcon } from "../icons";
+import { REPLAY_ARCHIVE_TITLE } from "../book-replay/ReplayStrip";
+import { CloseIcon, GripIcon, PauseIcon, PlayIcon } from "../icons";
 import {
   type PlaybackMode,
   type ReplayEngineFrame,
@@ -41,9 +40,9 @@ interface DraggableDockProps {
 
 export interface ExploreReplayDockProps {
   readonly symbolName: string | null;
-  readonly pointedAt: UnixSeconds | null;
   readonly canStartTick: boolean;
   readonly startDisabledReason?: string;
+  readonly statusNote?: string;
   readonly anchorCellId: WindowId;
   readonly workspaceRef: RefObject<HTMLElement | null>;
   readonly pos: DockPos | null;
@@ -241,9 +240,9 @@ function DraggableReplayDock({
 
 export function ExploreReplayDock({
   symbolName,
-  pointedAt,
   canStartTick,
   startDisabledReason,
+  statusNote,
   anchorCellId,
   workspaceRef,
   pos,
@@ -273,66 +272,44 @@ export function ExploreReplayDock({
           <GripIcon size={14} />
         </button>
 
-        <div className="trd-seg" role="group" aria-label="복기 방식" data-testid="replay-mode-switch">
-          <button
-            type="button"
-            className="trd-seg-btn"
-            data-testid="replay-mode-explore"
-            aria-pressed="true"
-          >
-            포인터 탐색
-          </button>
-          <button
-            type="button"
-            className="trd-seg-btn"
-            data-testid="replay-mode-tick"
-            aria-pressed="false"
-            disabled={!canStartTick}
-            title={canStartTick ? "가리킨 봉에서 틱 재생 시작 (Space)" : startDisabledReason}
-            onClick={onStartTick}
-          >
-            틱 재생
-          </button>
-        </div>
+        <button
+          type="button"
+          className="trd-btn trd-play trd-start-tick"
+          data-testid="explore-replay-start-tick"
+          disabled={!canStartTick}
+          title={canStartTick ? "가리킨 봉 시각부터 틱 재생 (Space)" : startDisabledReason}
+          onClick={onStartTick}
+        >
+          <PlayIcon size={9} />
+          <kbd className="trd-space-kbd">Space</kbd>{" "}
+          <span>여기서 틱 재생</span>
+        </button>
+
+        <span className="trd-sep" aria-hidden="true" />
 
         <div className="trd-meta">
-          {pointedAt !== null && symbolName !== null ? (
+          {symbolName !== null ? (
             <>
               <span className="trd-symbol" data-testid="explore-replay-symbol">{symbolName}</span>
-              <span className="trd-clock trd-explore-clock" data-testid="explore-replay-time">
-                {formatReplayAt(pointedAt)}
-              </span>
-              <span className="ui-badge trd-pill" data-kind="open" data-tone="accent">1분 스냅샷</span>
+              {!canStartTick && statusNote && (
+                <span className="trd-disabled-note" data-testid="explore-replay-status">{statusNote}</span>
+              )}
             </>
           ) : (
-            <span className="trd-hint-text" data-testid="explore-replay-guide">
-              분봉 차트를 가리키면 그 시각 호가 · Space로 틱 재생
-            </span>
+            <span className="trd-disabled-note" data-testid="explore-replay-guide">차트 가리키기</span>
           )}
         </div>
 
-        <div className="trd-actions">
-          <button
-            type="button"
-            className="trd-btn trd-play trd-start-tick"
-            data-testid="explore-replay-start-tick"
-            disabled={!canStartTick}
-            title={canStartTick ? "가리킨 봉 시각부터 틱 재생 (Space)" : startDisabledReason}
-            onClick={onStartTick}
-          >
-            <PlayIcon size={10} />
-            <kbd className="trd-space-kbd">Space</kbd>{" "}
-            <span>여기서 틱 재생</span>
-          </button>
-          <button
-            type="button"
-            className="trd-btn trd-exit"
-            data-testid="explore-replay-exit"
-            onClick={onExit}
-          >
-            실시간 복귀
-          </button>
-        </div>
+        <button
+          type="button"
+          className="trd-close-icon"
+          data-testid="explore-replay-exit"
+          aria-label="실시간 복귀"
+          title="실시간 복귀 (Esc)"
+          onClick={onExit}
+        >
+          <CloseIcon size={13} />
+        </button>
       </div>
     </DraggableReplayDock>
   );

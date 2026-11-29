@@ -24,7 +24,7 @@
 .trd-dock[data-mode="explore"] {
   width: max-content;
   max-width: calc(100% - var(--s5) * 2);
-  padding: var(--s2) var(--s3);
+  padding: var(--s2) var(--size-6);
 }
 
 .trd-dock[data-dragging="true"] {
@@ -39,25 +39,44 @@
   flex-wrap: wrap;
 }
 
-.trd-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s2);
-  margin-left: auto;
+.trd-dock[data-mode="explore"] .trd-row {
+  gap: var(--size-6);
+  flex-wrap: nowrap;
 }
 
-.trd-actions .trd-exit {
-  margin-left: 0;
+.trd-sep {
+  width: var(--size-1);
+  height: var(--size-12);
+  background: var(--line);
+  flex: none;
 }
 
-.trd-hint-text {
+.trd-disabled-note {
   font-size: var(--fs-xs);
-  color: var(--text-2);
+  color: var(--text-3);
   white-space: nowrap;
 }
 
-.trd-explore-clock {
-  min-width: 14ch;
+.trd-close-icon {
+  display: grid;
+  place-items: center;
+  width: var(--ctl-xs);
+  height: var(--ctl-xs);
+  flex: none;
+  border-radius: var(--r-s);
+  color: var(--text-3);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.trd-close-icon:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.trd-close-icon:active {
+  background: color-mix(in srgb, var(--danger) 24%, transparent);
+  color: var(--danger);
 }
 
 .trd-grip {
@@ -243,7 +262,10 @@
 }
 
 .trd-start-tick {
-  gap: var(--s2);
+  height: var(--ctl-xs);
+  padding: 0 var(--size-6);
+  gap: var(--size-5);
+  line-height: 1;
 }
 
 .trd-start-tick:not(:disabled) {
@@ -254,10 +276,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: var(--size-18);
-  padding: 0 var(--size-6);
+  height: var(--size-16);
+  padding: 0 var(--size-5);
   border: var(--size-1) solid color-mix(in srgb, var(--accent-ink) 34%, transparent);
-  border-radius: var(--r-s);
+  border-radius: max(var(--size-1), calc(var(--r-s) - var(--size-1)));
   background: color-mix(in srgb, var(--accent-ink) 14%, transparent);
   color: var(--accent-ink);
   font-family: var(--font-mono);

@@ -299,14 +299,16 @@ function ExploreReplayHost({
   }, [onWorkspace]);
 
   const symbolName = symbol !== null ? (symbolInfo?.name ?? symbol) : null;
-  const pointedAt = sourcePoint !== null ? sourcePoint.bar.end - 1 : null;
+  const statusNote = sourcePoint !== null && targetChart !== null && stockSymbol !== null && !daysQuery.isPending && !hasCollectedDay
+    ? "수집 없음"
+    : undefined;
 
   return (
     <ExploreReplayDock
       symbolName={symbolName}
-      pointedAt={pointedAt}
       canStartTick={canStartTick}
       startDisabledReason={startDisabledReason}
+      statusNote={statusNote}
       anchorCellId={targetChart?.id ?? activeCell}
       workspaceRef={workspaceRef}
       pos={pos}
