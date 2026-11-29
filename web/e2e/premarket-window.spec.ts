@@ -457,6 +457,7 @@ test("08:00 대기 상태에서 과거 범위 밴드가 보이고 틱이 들어�
   await tabOf(page, "premarket").click();
 
   await expect(page.getByTestId("premarket-pending-badge")).toBeVisible();
+  await expect(page.getByTestId("premarket-pending-badge")).toHaveAttribute("data-tone", "neutral");
   await expect(page.getByTestId("premarket-waiting-hint")).toContainText("과거 2일 범위");
   await expect(page.getByTestId("premarket-price-band")).toBeVisible();
   await expect(page.getByTestId("premarket-vol-band")).toBeVisible();
@@ -466,6 +467,7 @@ test("08:00 대기 상태에서 과거 범위 밴드가 보이고 틱이 들어�
   await expect(page.getByTestId("premarket-pending-badge")).toHaveCount(0);
   await expect(page.getByTestId("premarket-waiting-hint")).toHaveCount(0);
   await expect(page.getByTestId("premarket-live-badge")).toBeVisible();
+  await expect(page.getByTestId("premarket-live-badge")).toHaveAttribute("data-tone", "accent");
   await expect(page.getByTestId("premarket-price-series")).toBeVisible();
   await expect(page.getByTestId("premarket-vol-series")).toBeVisible();
   await expect(page.getByTestId("premarket-head-metrics")).toContainText("+3.50%");

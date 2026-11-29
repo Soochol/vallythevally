@@ -170,7 +170,7 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
                 </span>
               </span>
               {isFocusLive && (
-                <span className="ui-badge pm-badge" data-tone="up" data-testid="premarket-live-badge">
+                <span className="ui-badge pm-badge" data-tone="accent" data-testid="premarket-live-badge">
                   <span className="pm-live-dot" aria-hidden="true" />
                   <span>{formatSecOfDay(lastFocusPt.secOfDay, false)}</span>
                 </span>
@@ -179,7 +179,7 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
           ) : isFocusPending ? (
             <div className="pm-head-metrics" data-testid="premarket-head-metrics">
               <span className="pm-head-div" aria-hidden="true" />
-              <span className="ui-badge pm-badge" data-tone="accent" data-testid="premarket-pending-badge">
+              <span className="ui-badge pm-badge" data-tone="neutral" data-testid="premarket-pending-badge">
                 <span className="pm-live-dot" aria-hidden="true" />
                 <span>08:50 대기</span>
               </span>
