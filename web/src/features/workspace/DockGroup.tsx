@@ -1,4 +1,5 @@
 import { type KeyboardEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { useSymbolInfo } from "../../api/queries";
 import type { GroupNode } from "../../layout/dock/tree";
 import type { WindowId } from "../../layout/kinds";
@@ -137,12 +138,14 @@ const TAB_KEYS: Record<string, (index: number, count: number) => number> = {
 };
 
 export function DockGroup({ group, rect, number, interaction, maximized, onToggleMaximize }: { group: GroupNode; rect: Rect; number: number; interaction: Pick<DockInteraction, "selectTab" | "keyTab" | "pressTab" | "contextTab" | "grabbed">; maximized: boolean; onToggleMaximize(): void }) {
-  const windows = useLayoutStore((s) => s.layout.windows);
+  const groupWindows = useLayoutStore(
+    useShallow((s) => group.tabs.map((tab) => s.layout.windows.find((w) => w.id === tab) ?? null)),
+  );
   const activeCell = useSelectionStore((s) => s.activeCell);
   const publicMode = usePublicMode();
   const dragPayload = useSymbolDragStore((s) => s.payload);
   const dragTarget = useSymbolDragStore((s) => s.target);
-  const shown = windows.find((w) => w.id === group.active);
+  const shown = groupWindows.find((w) => w !== null && w.id === group.active) ?? null;
   const strip = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const stripOverflow = useStripOverflow(strip, group.tabs.join(" "));
@@ -202,8 +205,8 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
         <div className="dock-tabs-lead">
           <div className="dock-tab-viewport" data-hidden-before={stripOverflow.hiddenBefore ? "" : undefined} data-hidden-after={stripOverflow.hiddenAfter ? "" : undefined}>
             <div ref={strip} role="tablist" aria-label={`창 묶음 ${number}`} className="dock-tab-scroll">
-              {group.tabs.map((tab) => {
-                const window = windows.find((w) => w.id === tab);
+              {group.tabs.map((tab, tabIndex) => {
+                const window = groupWindows[tabIndex] ?? null;
                 if (!window) return null;
                 const selected = tab === group.active;
                 const canDropTab = isSymbolDropKind(window.kind);
