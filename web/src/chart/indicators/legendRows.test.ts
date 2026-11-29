@@ -65,6 +65,7 @@ class FakeElement {
 
 beforeEach(() => {
   vi.stubGlobal("document", { createElement: (tag: string) => new FakeElement(tag), activeElement: null });
+  vi.stubGlobal("Element", FakeElement);
   vi.stubGlobal("HTMLElement", FakeElement);
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
   vi.stubGlobal("getComputedStyle", () => ({ marginTop: "0px" }));
@@ -388,5 +389,78 @@ test("접힌 압축 단계에서 펼침을 눌렀다가 넘침으로 최소 단�
   expect(box.hasAttribute("data-open")).toBe(false);
   legend.setTier("minimal");
   expect(box.hasAttribute("data-open")).toBe(false);
+  legend.dispose();
+});
+
+test("closeFold는 열린 최소 단계 목록을 닫고 대기 중인 펼침 전환도 취소한다", () => {
+  const legend = newLegend();
+  legend.render(MOVING_AVERAGES.slice(0, 4), []);
+  const box = legend.priceBox as unknown as FakeElement;
+  const fold = box.children[0]!;
+
+  legend.setTier("minimal");
+  fold.dispatch("click");
+  expect(box.hasAttribute("data-open")).toBe(true);
+  expect(fold.getAttribute("aria-expanded")).toBe("true");
+
+  legend.closeFold();
+  expect(box.hasAttribute("data-open")).toBe(false);
+  expect(fold.getAttribute("aria-expanded")).toBe("false");
+
+  legend.setTier("compact");
+  fold.dispatch("click");
+  expect(box.hasAttribute("data-folded")).toBe(true);
+  fold.dispatch("click");
+  legend.closeFold();
+  legend.setTier("minimal");
+  expect(box.hasAttribute("data-open")).toBe(false);
+  expect(fold.getAttribute("aria-expanded")).toBe("false");
+  legend.dispose();
+});
+
+test("최소 단계 플로팅 목록은 숨겨진 행 내부 ui-popover와 무관하게 Escape로 닫히고 설정 팝오버가 열렸을 때는 유지된다", () => {
+  const listeners = new Map<string, Set<(event: Record<string, unknown>) => void>>();
+  let ipPopoverOpen = false;
+  vi.stubGlobal("document", {
+    createElement: (tag: string) => new FakeElement(tag),
+    activeElement: null,
+    addEventListener: (type: string, listener: (event: Record<string, unknown>) => void) => {
+      const set = listeners.get(type) ?? new Set();
+      set.add(listener);
+      listeners.set(type, set);
+    },
+    removeEventListener: (type: string, listener: (event: Record<string, unknown>) => void) => {
+      listeners.get(type)?.delete(listener);
+    },
+    querySelector: (selector: string) => {
+      if (selector === ".ip-popover") return ipPopoverOpen ? new FakeElement("div") : null;
+      if (selector.includes(".ui-popover")) return new FakeElement("div");
+      return null;
+    },
+  });
+  const dispatchKey = (event: Record<string, unknown>) => {
+    for (const listener of listeners.get("keydown") ?? []) listener(event);
+  };
+
+  const legend = newLegend();
+  legend.render(MOVING_AVERAGES.slice(0, 4), []);
+  legend.setTier("minimal");
+  const box = legend.priceBox as unknown as FakeElement;
+  const fold = box.children[0]!;
+
+  fold.dispatch("click");
+  expect(box.hasAttribute("data-open")).toBe(true);
+
+  ipPopoverOpen = true;
+  dispatchKey({ key: "Escape", defaultPrevented: false, target: null });
+  expect(box.hasAttribute("data-open")).toBe(true);
+
+  ipPopoverOpen = false;
+  dispatchKey({ key: "Escape", defaultPrevented: true, target: null });
+  expect(box.hasAttribute("data-open")).toBe(true);
+
+  dispatchKey({ key: "Escape", defaultPrevented: false, target: null });
+  expect(box.hasAttribute("data-open")).toBe(false);
+  expect(fold.getAttribute("aria-expanded")).toBe("false");
   legend.dispose();
 });

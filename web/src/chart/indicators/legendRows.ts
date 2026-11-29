@@ -1,5 +1,5 @@
 import { domSelect } from "../../features/menu/domSelect";
-import { mountLayer } from "../../features/overlay/topLayer";
+import { mountLayer, ownsChartKeyboard } from "../../features/overlay/topLayer";
 import { iconMarkup, type MarkupIcon } from "../../features/icons";
 import { axisSlotLabel, type ResolvedAxisSlot } from "./scales";
 import { type FinancialReport, indicatorErrorText, type IndicatorRow, type PriceLegendValues } from "./layer";
@@ -151,17 +151,14 @@ export class IndicatorLegend {
     const target = event.target;
     if (typeof Node !== "undefined" && target instanceof Node && typeof this.priceBox.contains === "function" && this.priceBox.contains(target)) return;
     if (typeof Element !== "undefined" && target instanceof Element && target.closest(".ip-popover, .ui-popover")) return;
-    this.open = false;
-    this.pendingExpand = false;
-    this.syncFold();
+    this.closeFold();
   };
 
   private readonly onDocumentKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== "Escape" || !this.open) return;
-    if (typeof document.querySelector === "function" && document.querySelector(".ip-popover, .ui-popover") !== null) return;
-    this.open = false;
-    this.pendingExpand = false;
-    this.syncFold();
+    if (event.defaultPrevented || ownsChartKeyboard(event)) return;
+    if (typeof document.querySelector === "function" && document.querySelector(".ip-popover") !== null) return;
+    this.closeFold();
   };
 
   constructor(
@@ -194,6 +191,13 @@ export class IndicatorLegend {
     this.pendingExpand = false;
     this.syncFold();
     this.onFoldChange();
+  }
+
+  closeFold(): void {
+    if (!this.open && !this.pendingExpand) return;
+    this.open = false;
+    this.pendingExpand = false;
+    this.syncFold();
   }
 
   setTier(tier: LegendTier): void {
