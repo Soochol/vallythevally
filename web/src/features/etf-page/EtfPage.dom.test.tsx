@@ -143,6 +143,7 @@ const ACCUMULATION: EtfAccumulation = {
 };
 
 beforeEach(() => {
+  localStorage.clear();
   useSelectionStore.setState({ dialog: null, toasts: [], toast: null });
 });
 
@@ -216,5 +217,22 @@ test("자금 유입(flows) 및 ETF 매수 축적(accumulation) 탭 전환과 상
   fireEvent.click(toggleBtn);
   expect((await screen.findAllByText("KODEX AI반도체")).length).toBeGreaterThanOrEqual(1);
   expect(screen.getByText("늘림").getAttribute("data-tone")).toBe("up");
+  client.clear();
+});
+
+test("목록 토글 버튼이 aria-pressed와 레일 표시를 전환한다", async () => {
+  const { client } = renderEtf("/etf");
+
+  const toggle = await screen.findByRole("button", { name: "목록" });
+  expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  expect(screen.queryByRole("complementary", { name: "ETF 목록" })).toBeNull();
+
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("complementary", { name: "ETF 목록" })).toBeTruthy();
+
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  expect(screen.queryByRole("complementary", { name: "ETF 목록" })).toBeNull();
   client.clear();
 });

@@ -16,6 +16,7 @@ import {
   fullRangePair,
   holdingsBreadth,
   isGlobalTab,
+  isMarketTab,
   issuersOf,
   maAlignedCount,
   NO_FILTER,
@@ -23,6 +24,7 @@ import {
   pairOf,
   parseBasket,
   projectChangeRow,
+  railMetricOf,
   rankHoldings,
   sortFunds,
   squarify,
@@ -270,5 +272,44 @@ describe("편입 변경 표시와 X-Ray 투영", () => {
     expect(filterChangeRows(projected, "changed").map((p) => p.row.code)).toEqual(["000660", "402340"]);
     expect(filterChangeRows(projected, "buy").map((p) => p.row.code)).toEqual(["000660", "402340"]);
     expect(filterChangeRows(projected, "sell")).toEqual([]);
+  });
+});
+
+describe("railMetricOf and isMarketTab", () => {
+  const sample: EtfFundSummary = {
+    ...fund("444200", "SOL 코리아메가테크액티브", "active", "신한자산운용", { added: 1, removed: 1, increased: 2, decreased: 0 }, 520_000_000_000, 12_500_000_000),
+    holdingsCount: 24,
+    top5WeightBps: 6350,
+    effectiveHoldings: 9.4,
+  };
+  const sparse = fund("091160", "KODEX 반도체", "passive", "삼성자산운용", null, null, null);
+
+  it("정렬 8종마다 알맞은 표시 값을 돌려주고 null은 -로 표기한다", () => {
+    expect(railMetricOf(sample, "name")).toEqual({ kind: "flow", text: "+125억", direction: "up", ariaLabel: "5일 순유입 +125억" });
+    expect(railMetricOf(sample, "flow_in")).toEqual({ kind: "flow", text: "+125억", direction: "up", ariaLabel: "5일 순유입 +125억" });
+    expect(railMetricOf(sample, "flow_out")).toEqual({ kind: "flow", text: "+125억", direction: "up", ariaLabel: "5일 순유입 +125억" });
+    expect(railMetricOf(sparse, "name")).toEqual({ kind: "flow", text: "-", direction: "flat", ariaLabel: "5일 순유입 -" });
+
+    expect(railMetricOf(sample, "aum")).toEqual({ kind: "aum", text: "5,200억원" });
+    expect(railMetricOf(sparse, "aum")).toEqual({ kind: "aum", text: "-" });
+
+    expect(railMetricOf(sample, "top5")).toEqual({ kind: "top5", text: "63.50%", widthPct: 63.5, ariaLabel: "상위 5 비중 63.50%" });
+    expect(railMetricOf(sample, "effective")).toEqual({ kind: "effective", text: "실효 9.4" });
+
+    expect(railMetricOf(sample, "activity")).toEqual({ kind: "activity", buys: 3, sells: 1, text: "▲3 ▼1", ariaLabel: "최근 리밸런싱 매수 3건 매도 1건" });
+    expect(railMetricOf(sparse, "activity")).toEqual({ kind: "activity", buys: 0, sells: 0, text: "-", ariaLabel: "최근 리밸런싱 없음" });
+
+    expect(railMetricOf(sample, "count")).toEqual({ kind: "count", text: "24종목" });
+  });
+
+  it("시장 그룹 탭만 isMarketTab이 참이다", () => {
+    expect(isMarketTab("accumulation")).toBe(true);
+    expect(isMarketTab("flows")).toBe(true);
+    expect(isMarketTab("reverse")).toBe(true);
+    expect(isMarketTab("overlap")).toBe(false);
+    expect(isMarketTab("holdings")).toBe(false);
+    expect(isMarketTab("history")).toBe(false);
+    expect(isMarketTab("shares")).toBe(false);
+    expect(isMarketTab("similar")).toBe(false);
   });
 });

@@ -2,7 +2,6 @@ import { type MouseEvent, useMemo, useRef, useState } from "react";
 import { type EtfSharesDays, useEtfShares } from "../../api/etf";
 import type { EtfSharesPoint } from "../../api/generated/EtfSharesPoint";
 import { ApiRequestError } from "../../api/http";
-import { useSendSymbol } from "../pages/sendSymbol";
 import { Badge } from "../ui/Badge";
 import { Chip } from "../ui/Chip";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
@@ -385,12 +384,11 @@ function SharesComboChart({
 
 interface SharesTabProps {
   code: string;
-  hasCatalogHero: boolean;
   onOpenFlows: () => void;
   onOpenHistory: () => void;
 }
 
-export function SharesTab({ code, hasCatalogHero, onOpenFlows, onOpenHistory }: SharesTabProps) {
+export function SharesTab({ code, onOpenFlows, onOpenHistory }: SharesTabProps) {
   const [daysOption, setDaysOption] = useState<DaysOption>("60");
   const [overlays, setOverlays] = useState<Record<OverlayKey, boolean>>({
     shares: true,
@@ -398,7 +396,6 @@ export function SharesTab({ code, hasCatalogHero, onOpenFlows, onOpenHistory }: 
     aum: false,
     nav: false,
   });
-  const send = useSendSymbol();
   const series = useEtfShares(code, toDays(daysOption));
 
   const toggleOverlay = (key: OverlayKey) => {
@@ -422,42 +419,15 @@ export function SharesTab({ code, hasCatalogHero, onOpenFlows, onOpenHistory }: 
     );
   }
 
-  const { status, name, inCatalog, latest, points } = series.data;
-  const displayName = name ?? code;
-
-  const extraHero = !hasCatalogHero ? (
-    <header className="etf-hero etf-card-wide">
-      <div className="etf-hero-copy">
-        <h2>{displayName}</h2>
-        <div className="etf-chips">
-          <span>{code}</span>
-          <span>KRX 전종목 확장</span>
-        </div>
-      </div>
-      <div className="etf-hero-actions">
-        <button type="button" className="btn btn-sm" onClick={onOpenFlows}>
-          ← 자금 흐름
-        </button>
-        <button type="button" className="btn btn-sm" onClick={() => send({ code, name: displayName })}>
-          ETF 차트
-        </button>
-      </div>
-    </header>
-  ) : null;
+  const { status, inCatalog, latest, points } = series.data;
 
   if (status.state === "not_configured") {
-    return (
-      <>
-        {extraHero}
-        <SharesNotConfiguredCard />
-      </>
-    );
+    return <SharesNotConfiguredCard />;
   }
 
   if (latest === null || points.length === 0) {
     return (
       <>
-        {extraHero}
         <SharesStatusBanner status={status} />
         <Notice title="수집된 상장좌수 시계열이 아직 없습니다">
           KRX 일별매매정보가 수집되면 날짜별 상장좌수와 순자금 유출입이 여기에 표시됩니다.
@@ -511,7 +481,6 @@ export function SharesTab({ code, hasCatalogHero, onOpenFlows, onOpenHistory }: 
 
   return (
     <>
-      {extraHero}
       <SharesStatusBanner status={status} />
 
       <KpiStrip label="상장좌수 요약" cells={kpiCells} />
@@ -557,7 +526,7 @@ export function SharesTab({ code, hasCatalogHero, onOpenFlows, onOpenHistory }: 
       <section className="etf-card etf-card-wide" aria-label="일별 상장좌수 원장">
         <div className="etf-card-head">
           <h3>일별 상장좌수 · 자금 유출입 원장 ({points.length}영업일)</h3>
-          <div className="etf-hero-actions">
+          <div className="etf-entity-actions">
             <button type="button" className="btn btn-sm" onClick={onOpenFlows}>
               전체 자금 흐름
             </button>

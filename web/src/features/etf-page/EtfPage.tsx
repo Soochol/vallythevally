@@ -1,14 +1,23 @@
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useId, useState, useSyncExternalStore } from "react";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
 import { etfAccumulationQuery, useEtfFunds } from "../../api/etf";
+import type { EtfAccumulation } from "../../api/generated/EtfAccumulation";
 import type { EtfDataStatus } from "../../api/generated/EtfDataStatus";
+import type { EtfFlowRanking } from "../../api/generated/EtfFlowRanking";
+import type { EtfFundDetail } from "../../api/generated/EtfFundDetail";
+import type { EtfSharesSeries } from "../../api/generated/EtfSharesSeries";
+import type { EtfSharesStatus } from "../../api/generated/EtfSharesStatus";
+import type { EtfStockHolders } from "../../api/generated/EtfStockHolders";
+import { useMediaQuery } from "../../lib/media";
 import { ErrorState } from "../overlay/State";
 import { PageFrame } from "../pages/PageFrame";
-import { EtfDetail, tabOf } from "./EtfDetail";
+import { BasketDock } from "./BasketDock";
+import { EtfDetail } from "./EtfDetail";
 import { EtfList } from "./EtfList";
 import { Notice } from "./EtfStates";
 import type { OverlapPair } from "./OverlapTab";
+import { tabOf } from "./ScopeBar";
 import {
   BASKET_LIMIT,
   NO_FILTER,
@@ -16,16 +25,118 @@ import {
   type FundSort,
   type TabId,
   isGlobalTab,
+  isMarketTab,
   parseBasket,
 } from "./etfModel";
 import "./etfPage.css";
 
 const SOURCE_LABEL: Record<EtfDataStatus["source"], string> = { snapshot: "스냅샷", collected: "수집" };
+const NARROW_QUERY = "(width < 56.25rem)";
+const RAIL_PREF_KEY = "vally.etf.rail";
 
-function Freshness({ status }: { status: EtfDataStatus | null }) {
+type RailPref = "open" | "closed" | null;
+
+function readRailPref(): RailPref {
+  try {
+    const value = localStorage.getItem(RAIL_PREF_KEY);
+    return value === "open" || value === "closed" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeRailPref(pref: "open" | "closed") {
+  try {
+    localStorage.setItem(RAIL_PREF_KEY, pref);
+  } catch {
+  }
+}
+
+function readCachedFreshnessSuffix(
+  queryClient: QueryClient,
+  fundCode: string | null,
+  stockCode: string | null,
+): string {
+  let maAsOf: string | null = null;
+  if (fundCode !== null) {
+    maAsOf = queryClient.getQueryData<EtfFundDetail>(["etf", "fund", fundCode])?.maAsOf ?? null;
+  }
+  if (maAsOf === null && stockCode !== null) {
+    maAsOf = queryClient.getQueryData<EtfStockHolders>(["etf", "stock", stockCode])?.maAsOf ?? null;
+  }
+  if (maAsOf === null) {
+    for (const [, data] of queryClient.getQueriesData<EtfAccumulation>({ queryKey: ["etf", "accumulation"] })) {
+      if (data?.maAsOf !== null && data?.maAsOf !== undefined) {
+        maAsOf = data.maAsOf;
+        break;
+      }
+    }
+  }
+
+  let krxStatus: EtfSharesStatus | null = null;
+  if (fundCode !== null) {
+    for (const [, data] of queryClient.getQueriesData<EtfSharesSeries>({ queryKey: ["etf", "shares", fundCode] })) {
+      if (data?.status.latestDate !== null && data?.status.latestDate !== undefined) {
+        krxStatus = data.status;
+        break;
+      }
+    }
+  }
+  if (krxStatus === null) {
+    for (const [, data] of queryClient.getQueriesData<EtfFlowRanking>({ queryKey: ["etf", "flows"] })) {
+      if (data?.status.latestDate !== null && data?.status.latestDate !== undefined) {
+        krxStatus = data.status;
+        break;
+      }
+    }
+  }
+  if (krxStatus === null) {
+    for (const [, data] of queryClient.getQueriesData<EtfSharesSeries>({ queryKey: ["etf", "shares"] })) {
+      if (data?.status.latestDate !== null && data?.status.latestDate !== undefined) {
+        krxStatus = data.status;
+        break;
+      }
+    }
+  }
+
+  const parts: string[] = [];
+  if (maAsOf !== null) parts.push(`이평 ${maAsOf}`);
+  if (krxStatus !== null && krxStatus.latestDate !== null) {
+    parts.push(`KRX 좌수 ${krxStatus.latestDate} (${krxStatus.collectedDays}영업일)`);
+  }
+  return parts.length > 0 ? ` · ${parts.join(" · ")}` : "";
+}
+
+function Freshness({
+  status,
+  fundCode,
+  stockCode,
+}: {
+  status: EtfDataStatus | null;
+  fundCode: string | null;
+  stockCode: string | null;
+}) {
+  const queryClient = useQueryClient();
+  const suffix = useSyncExternalStore(
+    (onChange) => queryClient.getQueryCache().subscribe(onChange),
+    () => readCachedFreshnessSuffix(queryClient, fundCode, stockCode),
+    () => "",
+  );
   if (status === null) return null;
-  if (status.refreshFailed) return <span data-tone="failed">갱신 실패 · 마지막 성공 기준일 {status.holdingsAsOf}</span>;
-  return <span>자료 출처 {SOURCE_LABEL[status.source]} · 기준일 {status.holdingsAsOf}</span>;
+  if (status.refreshFailed) {
+    return (
+      <span data-tone="failed">
+        갱신 실패 · 마지막 성공 기준일 {status.holdingsAsOf}
+        {suffix}
+      </span>
+    );
+  }
+  return (
+    <span>
+      자료 출처 {SOURCE_LABEL[status.source]} · 기준일 {status.holdingsAsOf}
+      {suffix}
+    </span>
+  );
 }
 
 export function EtfPage() {
@@ -35,6 +146,9 @@ export function EtfPage() {
   const [sort, setSort] = useState<FundSort>("name");
   const [basketNotice, setBasketNotice] = useState<string | null>(null);
   const [overlapPair, setOverlapPair] = useState<OverlapPair | null>(null);
+  const [railPref, setRailPref] = useState<RailPref>(() => readRailPref());
+  const narrow = useMediaQuery(NARROW_QUERY);
+  const railId = useId();
   const code = params.get("code");
   const rawTab = params.get("tab");
   const basket = parseBasket(params.get("basket"));
@@ -123,18 +237,26 @@ export function EtfPage() {
 
   const handleTab = (next: TabId) => {
     if (next !== "overlap") setOverlapPair(null);
-    if (!isGlobalTab(next) && selected === null && list !== null && list.length > 0) {
-      if (next === "shares" && code !== null) {
-        go({ code, tab: next });
-        return;
+    if (!isGlobalTab(next) && selected === null && !(next === "shares" && code !== null)) {
+      if (railPref === "closed") {
+        setRailPref("open");
+        writeRailPref("open");
       }
-      go({ code: list[0]!.code, tab: next });
+      go({ tab: next });
       return;
     }
     go({ tab: next });
   };
 
   const detailOpen = code !== null || rawTab !== null;
+  const desktopRailOpen = railPref !== null ? railPref === "open" : !isMarketTab(effectiveTab);
+  const showRail = narrow ? !detailOpen : desktopRailOpen;
+  const toggleRail = () => {
+    const next = desktopRailOpen ? "closed" : "open";
+    setRailPref(next);
+    writeRailPref(next);
+  };
+
   const missingCode = code !== null && selected === null && !isGlobalTab(effectiveTab) && effectiveTab !== "shares";
   const freshnessFund = effectiveFund ?? list?.[0] ?? null;
 
@@ -142,42 +264,51 @@ export function EtfPage() {
     <PageFrame
       title="ETF"
       fresh={{ failed: freshnessFund?.status.refreshFailed === true }}
-      freshness={<Freshness status={freshnessFund?.status ?? null} />}
+      freshness={
+        <Freshness
+          status={freshnessFund?.status ?? null}
+          fundCode={effectiveFund?.code ?? code}
+          stockCode={stock}
+        />
+      }
     >
       {funds.isError ? (
         <ErrorState message="ETF 목록을 불러오지 못했습니다" retry={() => void funds.refetch()} />
       ) : (
-        <div className="etf-layout" data-view={detailOpen ? "detail" : "list"}>
-          <EtfList
-            funds={list}
-            selected={effectiveFund?.code ?? code}
-            filter={filter}
-            sort={sort}
-            onFilter={setFilter}
-            onSort={setSort}
-            onSelect={handleSelectFund}
-            basket={basket}
-            basketNotice={basketNotice}
-            onToggleBasket={toggleBasket}
-            onClearBasket={clearBasket}
-            onShowOverlap={() => {
-              setOverlapPair(null);
-              go({ tab: "overlap", code: null });
-            }}
-          />
+        <div
+          className="etf-layout"
+          data-view={detailOpen ? "detail" : "list"}
+          data-rail={desktopRailOpen ? "open" : "closed"}
+        >
+          {showRail && (
+            <EtfList
+              id={railId}
+              funds={list}
+              selected={effectiveFund?.code ?? code}
+              filter={filter}
+              sort={sort}
+              onFilter={setFilter}
+              onSort={setSort}
+              onSelect={handleSelectFund}
+              basket={basket}
+              onToggleBasket={toggleBasket}
+            />
+          )}
           <div className="etf-main">
             {list !== null && (
               <>
-                <button
-                  type="button"
-                  className="btn etf-back"
-                  onClick={() => {
-                    setOverlapPair(null);
-                    go({ code: null, tab: null });
-                  }}
-                >
-                  목록
-                </button>
+                {narrow && (
+                  <button
+                    type="button"
+                    className="btn etf-back"
+                    onClick={() => {
+                      setOverlapPair(null);
+                      go({ code: null, tab: null });
+                    }}
+                  >
+                    목록
+                  </button>
+                )}
                 {missingCode ? (
                   <Notice title="찾을 수 없음" role="alert" wide={false}>
                     {code} 코드의 ETF가 목록에 없습니다. 왼쪽 목록에서 고르세요.
@@ -189,10 +320,12 @@ export function EtfPage() {
                     funds={list}
                     tab={effectiveTab}
                     basket={basket}
-                    basketNotice={basketNotice}
                     stock={stock}
                     pair={pair}
                     overlapPair={overlapPair}
+                    railOpen={desktopRailOpen}
+                    railId={railId}
+                    onToggleRail={toggleRail}
                     onPair={(next) => go({ pair: next })}
                     onTab={handleTab}
                     onToggleBasket={toggleBasket}
@@ -215,6 +348,19 @@ export function EtfPage() {
               </>
             )}
           </div>
+          {list !== null && (
+            <BasketDock
+              funds={list}
+              basket={basket}
+              basketNotice={basketNotice}
+              onToggleBasket={toggleBasket}
+              onClearBasket={clearBasket}
+              onShowOverlap={() => {
+                setOverlapPair(null);
+                go({ tab: "overlap", code: null });
+              }}
+            />
+          )}
         </div>
       )}
     </PageFrame>

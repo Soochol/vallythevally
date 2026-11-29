@@ -15,8 +15,9 @@
   min-height: 0;
   align-items: start;
 }
+.etf-layout[data-rail="closed"] { grid-template-columns: minmax(0, 1fr); }
 .etf-rail, .etf-detail, .etf-card { border: 0; border-radius: 0; background: var(--bg); }
-.etf-rail { display: flex; flex-direction: column; position: sticky; top: var(--size-4); max-height: calc(100dvh - var(--size-84)); min-height: var(--size-320); overflow: hidden; border-right: var(--size-1) solid var(--line); padding-right: var(--size-12); }
+.etf-rail { grid-column: 1; grid-row: 1 / 3; display: flex; flex-direction: column; position: sticky; top: var(--size-4); max-height: calc(100dvh - var(--size-84)); min-height: var(--size-320); overflow: hidden; border-right: var(--size-1) solid var(--line); padding-right: var(--size-12); }
 .etf-rail-top { display: flex; flex-direction: column; gap: var(--size-8); padding: 0 0 var(--size-10); border-bottom: var(--size-1) solid var(--line); }
 .etf-rail-top .ui-field-label { display: none; }
 .etf-search { width: 100%; height: var(--ctl-m); min-height: var(--ctl-m); padding: 0 var(--size-4); border: 0; border-bottom: var(--size-1) solid var(--line-strong); border-radius: 0; background: transparent; font-size: var(--fs-s); }
@@ -34,13 +35,15 @@
 .etf-fund:hover { background: var(--hover); }
 .etf-fund[aria-pressed="true"] { background: var(--accent-soft); }
 .etf-fund-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-s); }
-.etf-fund-right { display: inline-flex; align-items: center; gap: var(--size-6); align-self: center; }
-.etf-fund-flow { font-size: var(--fs-xs); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.etf-fund-flow[data-direction="up"] { color: var(--up); }
-.etf-fund-flow[data-direction="down"] { color: var(--down); }
-.etf-fund-flow[data-direction="flat"] { color: var(--text-3); }
+.etf-fund-metric { align-self: center; font-size: var(--fs-xs); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.etf-fund-metric[data-direction="up"] { color: var(--up); }
+.etf-fund-metric[data-direction="down"] { color: var(--down); }
+.etf-fund-metric[data-direction="flat"] { color: var(--text-3); }
+.etf-fund[aria-pressed="true"] .etf-fund-metric[data-direction="up"] { color: color-mix(in srgb, var(--up) 72%, var(--text)); }
+.etf-fund[aria-pressed="true"] .etf-fund-metric[data-direction="down"] { color: color-mix(in srgb, var(--down) 72%, var(--text)); }
+.etf-fund[aria-pressed="true"] .etf-fund-metric[data-direction="flat"] { color: var(--text-2); }
 .etf-fund-code { align-self: center; color: var(--text-3); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
-.etf-fund-meta { display: flex; grid-column: 1 / -1; align-items: center; gap: var(--size-8); color: var(--text-3); font-size: var(--fs-xs); }
+.etf-fund-meta { display: flex; grid-column: 1 / -1; align-items: center; gap: var(--size-8); color: var(--text-3); font-size: var(--fs-xs); min-width: 0; }
 .etf-fund[aria-pressed="true"] .etf-fund-code, .etf-fund[aria-pressed="true"] .etf-fund-meta { color: var(--text-2); }
 .etf-fund-issuer { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .etf-fund-activity { display: inline-flex; flex: none; align-items: center; gap: var(--size-4); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -50,16 +53,13 @@
 .etf-fund[aria-pressed="true"] .etf-act-down { color: color-mix(in srgb, var(--down) 72%, var(--text)); }
 .etf-conc { display: block; flex: none; width: var(--size-48); height: var(--size-4); border-radius: var(--r-s); background: var(--raised); overflow: hidden; }
 .etf-conc i { display: block; height: 100%; background: var(--accent); }
-.etf-conc-value { flex: none; min-width: var(--size-36); text-align: right; font-variant-numeric: tabular-nums; }
-.etf-compare { min-width: var(--size-42); height: var(--size-24); margin-right: var(--size-4); padding: 0 var(--size-8); border: var(--size-1) solid var(--line-strong); border-radius: var(--r-pill); color: var(--text-2); font-size: var(--fs-xs); }
+.etf-compare { display: inline-grid; place-items: center; min-width: var(--size-28); height: var(--size-28); padding: 0 var(--size-8); border: var(--size-1) solid var(--line-strong); border-radius: var(--r-s); color: var(--text-2); font-size: var(--fs-xs); font-weight: 600; }
+.etf-item .etf-compare { width: var(--size-28); margin-right: var(--size-4); padding: 0; font-size: var(--fs-s); }
 .etf-compare:hover { background: var(--hover); color: var(--text); }
 .etf-compare[aria-pressed="true"] { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
-.etf-rail-foot { padding: var(--size-6) var(--size-12); border-top: var(--size-1) solid var(--line); color: var(--text-2); font-size: var(--fs-xs); }
-.etf-basket { display: flex; flex-direction: column; gap: var(--size-6); padding: var(--size-8) var(--size-12); border-top: var(--size-1) solid var(--line); background: transparent; }
-.etf-basket-head { display: flex; align-items: center; justify-content: space-between; gap: var(--size-8); }
-.etf-basket-count { color: var(--text-2); font-size: var(--fs-xs); font-weight: 600; }
-.etf-basket-clear { height: var(--size-20); padding: 0 var(--size-6); border-radius: var(--r-s); color: var(--text-2); font-size: var(--fs-xs); }
-.etf-basket-clear:hover { background: var(--hover); color: var(--text); }
+.etf-rail-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--size-8); padding: var(--size-6) var(--size-12); border-top: var(--size-1) solid var(--line); color: var(--text-2); font-size: var(--fs-xs); }
+.etf-rail-reset { color: var(--accent); font-size: var(--fs-xs); text-decoration: underline; }
+.etf-basket-count { flex: none; color: var(--text-2); font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; }
 .etf-basket-chips { display: flex; flex-wrap: wrap; min-width: 0; max-width: 100%; gap: var(--size-4); margin: 0; padding: 0; list-style: none; }
 .etf-basket-chip { min-width: 0; max-width: 100%; padding-right: var(--size-4); color: var(--text); }
 .etf-basket-dot { flex: none; width: var(--size-6); height: var(--size-6); border-radius: var(--r-pill); background: var(--accent); }
@@ -70,32 +70,28 @@
 .etf-basket-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .etf-basket-chip button { flex: none; width: var(--size-20); height: var(--size-20); color: var(--text-2); }
 .etf-basket-chip button:hover { color: var(--text); }
-.etf-overlap-link { width: 100%; height: var(--ctl-s); padding: 0 var(--size-8); font-size: var(--fs-xs); font-weight: 600; }
+.etf-overlap-link { min-height: var(--size-28); padding: 0 var(--size-10); font-size: var(--fs-xs); font-weight: 600; }
 .etf-basket-notice { padding: var(--size-5) var(--size-8); border-radius: var(--r-s); background: var(--warning-soft); color: var(--warning); font-size: var(--fs-xs); }
 
-.etf-main { min-width: 0; }
+.etf-main { grid-column: 2; grid-row: 1; min-width: 0; }
+.etf-layout[data-rail="closed"] .etf-main { grid-column: 1; }
 .etf-back { display: none; margin-bottom: var(--size-8); }
-.etf-detail { display: flex; flex-direction: column; gap: var(--size-16); padding: 0; min-width: 0; }
+.etf-detail { display: flex; flex-direction: column; gap: var(--size-12); padding: 0; min-width: 0; }
 
-.etf-scope-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-10); padding: 0; border: 0; border-bottom: var(--size-1) solid var(--line); border-radius: 0; background: var(--bg); }
-.etf-scope-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-12); min-width: 0; }
-.etf-scope-group { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-10); min-width: 0; }
-.etf-detail-basket-notice { display: none; }
-.etf-scope-divider { width: var(--size-1); height: var(--size-16); margin: 0 var(--size-2); background: var(--line); }
+.etf-scope-bar { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--size-8); padding: 0; border: 0; border-bottom: var(--size-1) solid var(--line); border-radius: 0; background: var(--bg); min-width: 0; }
+.etf-rail-toggle { flex: none; min-height: var(--size-28); }
+.etf-rail-toggle[aria-pressed="true"] { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
+.etf-scope-tabs { display: flex; flex: 1; flex-wrap: nowrap; align-items: center; gap: var(--size-4); min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.etf-scope-tabs::-webkit-scrollbar { display: none; }
+.etf-scope-group { display: flex; flex: none; flex-wrap: nowrap; align-items: center; gap: var(--size-10); padding-right: var(--size-10); }
+.etf-scope-group + .etf-scope-group { padding-left: var(--size-12); border-left: var(--size-1) solid var(--line); }
+.etf-scope-group-label { color: var(--text-3); font-size: var(--fs-xs); white-space: nowrap; }
+.etf-scope-group[data-active="true"] .etf-scope-group-label { color: var(--text-2); font-weight: 600; }
 .etf-scope-tab { display: inline-flex; align-items: center; gap: var(--size-6); height: var(--ctl-l); padding: 0 var(--size-2); border: 0; border-bottom: var(--size-2) solid transparent; margin-bottom: calc(-1 * var(--size-1)); border-radius: 0; color: var(--text-3); font-size: var(--fs-s); font-weight: 500; white-space: nowrap; transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
 .etf-scope-tab:hover { background: transparent; color: var(--text); }
 .etf-scope-tab[aria-selected="true"] { background: transparent; color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
 .etf-scope-tag { padding: 0; border-radius: 0; background: transparent; color: var(--text-3); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .etf-scope-tab[aria-selected="true"] .etf-scope-tag { background: transparent; color: var(--text-2); }
-.etf-scope-fund { max-width: var(--size-220); padding: 0; border-radius: 0; background: transparent; color: var(--text-2); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-.etf-hero { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--size-12); }
-.etf-hero-copy { min-width: 0; }
-.etf-hero h2 { margin: 0; font-size: var(--fs-h); font-weight: 600; letter-spacing: -0.03em; }
-.etf-hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-6); }
-.etf-hero-actions button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
-.etf-chips { display: flex; flex-wrap: wrap; gap: var(--size-10); margin-top: var(--size-5); color: var(--text-3); font-size: var(--fs-xs); }
-.etf-chips span { padding: 0; border-radius: 0; background: transparent; }
 
 .etf-summary-cell { padding: var(--size-10) 0; border-top: var(--size-1) solid var(--line); border-radius: 0; background: transparent; min-width: 0; }
 .etf-summary-cell dt { display: flex; align-items: center; gap: var(--size-4); color: var(--text-3); font-size: var(--fs-xs); }
@@ -112,6 +108,24 @@
 .etf-panel { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--size-20); min-width: 0; }
 .etf-card { display: flex; flex-direction: column; gap: var(--size-10); min-width: 0; padding: var(--size-14) 0 0; border-top: var(--size-1) solid var(--line); background: var(--etf-card-bg); }
 .etf-kpis { --etf-kpi-count: 4; display: grid; grid-template-columns: repeat(var(--etf-kpi-count), minmax(0, 1fr)); gap: var(--size-12); margin: 0; padding: 0; border-top: 0; background: transparent; }
+.etf-entity-bar { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--size-8) var(--size-16); padding: var(--size-4) 0; border-top: 0; }
+.etf-entity-id { display: flex; flex-direction: column; gap: var(--size-2); min-width: 0; flex: 0 1 auto; }
+.etf-entity-id h2 { margin: 0; font-size: var(--fs-l); font-weight: 600; letter-spacing: -0.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.etf-entity-sub { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-8); color: var(--text-3); font-size: var(--fs-xs); }
+.etf-entity-code { font-variant-numeric: tabular-nums; }
+.etf-entity-stats { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-4) var(--size-16); margin: 0 auto 0 0; padding-left: var(--size-16); border-left: var(--size-1) solid var(--line); min-width: 0; }
+.etf-entity-stat { display: flex; flex-direction: column; min-width: 0; }
+.etf-entity-stat dt { display: flex; align-items: center; gap: var(--size-4); color: var(--text-3); font-size: var(--fs-xs); white-space: nowrap; }
+.etf-entity-stat dd { margin: 0; font-size: var(--fs-b); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.etf-entity-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-6); margin-left: auto; }
+.etf-entity-actions .btn { min-height: var(--size-28); }
+.etf-entity-actions button[aria-pressed="true"] { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
+.etf-dock { grid-column: 2; grid-row: 2; position: sticky; bottom: var(--size-8); z-index: 6; gap: var(--size-6); min-width: 0; max-width: 100%; padding: var(--size-8) var(--size-12); border: var(--size-1) solid var(--line-strong); border-radius: var(--r-m); background: var(--glass-solid); box-shadow: var(--shadow-s); }
+.etf-layout[data-rail="closed"] .etf-dock { grid-column: 1; }
+.etf-dock-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-8); min-width: 0; }
+.etf-dock .etf-basket-chips { flex: 1 1 var(--size-180); }
+.etf-dock-actions { display: inline-flex; flex: none; align-items: center; gap: var(--size-6); margin-left: auto; }
+.etf-dock-actions .btn { min-height: var(--size-28); }
 .etf-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--size-8); }
 .etf-card h3 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-4); margin: 0; color: var(--text-2); font-size: var(--fs-s); font-weight: 600; }
 .etf-card-wide { grid-column: 1 / -1; }
@@ -293,8 +307,6 @@
 .etf-stock-results button { display: flex; gap: var(--size-8); padding: var(--size-5) var(--size-10); border: var(--size-1) solid var(--line); border-radius: var(--r-m); background: var(--etf-inset); font-size: var(--fs-s); }
 .etf-stock-results button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
 .etf-stock-results button[aria-pressed="true"] .etf-row-code { color: var(--text-2); }
-.etf-reverse-stock-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-8); }
-.etf-reverse-top-name { font-size: var(--fs-m); }
 
 .etf-timeline { display: flex; flex-wrap: wrap; gap: var(--size-6); margin: 0; padding: 0; list-style: none; }
 .etf-timeline button { display: flex; flex-direction: column; gap: var(--size-3); padding: var(--size-6) var(--size-10); border: var(--size-1) solid var(--line); border-radius: var(--r-m); background: var(--etf-inset); text-align: left; font-size: var(--fs-xs); min-width: var(--size-168); }
@@ -455,15 +467,21 @@
   .etf-alpha-grid, .etf-flow-split-grid, .etf-shares-setup { grid-template-columns: minmax(0, 1fr); }
 }
 
+@media (width < 68.75rem) {
+  .etf-entity-stats { flex-basis: 100%; order: 3; margin: 0; padding-left: 0; border-left: 0; }
+}
+
 @media (width < 56.25rem) {
   .etf-layout { grid-template-columns: minmax(0, 1fr); }
+  .etf-rail, .etf-main { grid-column: 1; grid-row: 1; }
+  .etf-dock { grid-column: 1; grid-row: 2; }
   .etf-layout[data-view="list"] .etf-main, .etf-layout[data-view="detail"] .etf-rail { display: none; }
-  .etf-rail { position: static; max-height: none; }
+  .etf-rail { position: static; max-height: none; border-right: 0; padding-right: 0; }
   .etf-back { display: inline-flex; }
-  .etf-detail-basket-notice { display: block; }
+  .etf-rail-toggle, .etf-scope-group-label { display: none; }
+  .etf-item .etf-compare { width: var(--size-32); height: var(--size-32); min-width: var(--size-32); min-height: var(--size-32); }
   .etf-kpis, .etf-kpis[data-count="5"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .etf-panel { grid-template-columns: minmax(0, 1fr); }
-  .etf-scope-divider { display: none; }
   .etf-table-tools .etf-ma-legend { margin-left: 0; }
 }
 

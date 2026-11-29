@@ -17,6 +17,10 @@ export function isGlobalTab(tab: TabId): tab is GlobalTabId {
   return tab === "accumulation" || tab === "flows" || tab === "overlap" || tab === "reverse";
 }
 
+export function isMarketTab(tab: TabId): boolean {
+  return tab === "accumulation" || tab === "flows" || tab === "reverse";
+}
+
 export type StyleFilter = EtfStyle | "all";
 
 export interface FundFilter {
@@ -406,4 +410,47 @@ export function formatPremiumBps(bps: number | null): string {
 export function flowDirectionOf(value: number | null): "up" | "down" | "flat" {
   if (value === null || value === 0) return "flat";
   return value > 0 ? "up" : "down";
+}
+
+export type RailMetric =
+  | { kind: "flow"; text: string; direction: "up" | "down" | "flat"; ariaLabel: string }
+  | { kind: "aum"; text: string }
+  | { kind: "top5"; text: string; widthPct: number; ariaLabel: string }
+  | { kind: "effective"; text: string }
+  | { kind: "activity"; buys: number; sells: number; text: string; ariaLabel: string }
+  | { kind: "count"; text: string };
+
+export function railMetricOf(fund: EtfFundSummary, sort: FundSort): RailMetric {
+  if (sort === "aum") return { kind: "aum", text: formatAumWon(fund.latestAumWon) };
+  if (sort === "top5") {
+    const text = formatPercent(fund.top5WeightBps);
+    return {
+      kind: "top5",
+      text,
+      widthPct: Math.min(100, fund.top5WeightBps / 100),
+      ariaLabel: `상위 5 비중 ${text}`,
+    };
+  }
+  if (sort === "effective") return { kind: "effective", text: `실효 ${fund.effectiveHoldings.toFixed(1)}` };
+  if (sort === "activity") {
+    const activity = fund.recentActivity;
+    const buys = activity === null ? 0 : activity.added + activity.increased;
+    const sells = activity === null ? 0 : activity.removed + activity.decreased;
+    const hasActivity = buys > 0 || sells > 0;
+    const text = hasActivity
+      ? [buys > 0 ? `▲${buys}` : "", sells > 0 ? `▼${sells}` : ""].filter((part) => part !== "").join(" ")
+      : "-";
+    const ariaLabel = hasActivity
+      ? `최근 리밸런싱${buys > 0 ? ` 매수 ${buys}건` : ""}${sells > 0 ? ` 매도 ${sells}건` : ""}`
+      : "최근 리밸런싱 없음";
+    return { kind: "activity", buys, sells, text, ariaLabel };
+  }
+  if (sort === "count") return { kind: "count", text: `${fund.holdingsCount}종목` };
+  const text = formatFlowWon(fund.netFlow5dWon, true);
+  return {
+    kind: "flow",
+    text,
+    direction: flowDirectionOf(fund.netFlow5dWon),
+    ariaLabel: `5일 순유입 ${text}`,
+  };
 }
