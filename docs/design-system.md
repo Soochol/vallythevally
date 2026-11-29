@@ -139,12 +139,12 @@ ETF 화면(`web/src/features/etf-page/`)은 목록과 상세 두 칸이다. 목�
 ## 색상 선택 연결하기
 
 1. 팝업으로 고를 때는 `features/color/ColorPicker.tsx`를 사용한다. `label`, 현재 CSS 색, 선 굵기와 `onChange`를 전달한다. 작은 도구 막대에서는 `compact`를 켠다. 드로잉이 이 방식을 쓴다.
-2. 폼 안에 펼쳐 고를 때는 `features/color/ColorTable.tsx`를 사용한다. 테마 줄(선택), 색상표, 최근 줄, HEX 표시와 "직접 고르기"를 그린다. "직접 고르기"는 `ColorDialog`의 사용자 지정 화면을 연다. 지표 설정이 이 방식을 쓰고 `theme`에 `ind-1`~`ind-5`를 넘긴다.
+2. 폼 안에 펼쳐 고를 때는 `features/color/ColorTable.tsx`를 사용한다. 테마 줄(선택), 색상표, 최근 줄, HEX 표시와 "직접 고르기"를 그린다. "직접 고르기"는 `ColorDialog`의 사용자 지정 화면을 연다. 지표 설정이 이 방식을 쓰고 `theme`에 `ind-1`~`ind-12`를 넘긴다.
 3. 입력이나 저장소에서 온 색은 `normalizeHex` 또는 `isHexColor`로 검사한다. 선택기가 반환한 `HexColor`는 정규화된 `#RRGGBB`이다.
 4. 색상표는 `lib/colors.ts`의 `COLOR_TABLE`이다. 열 10개(빨강·주황·노랑·라임·초록·청록·하늘·파랑·보라·분홍)와 줄 4개(밝게·기본·진하게·무채색)다. 두 선택기의 표는 같은 `ColorGrid`이고, 스와치는 `aria-label`(색 이름과 HEX)과 `aria-pressed`를 갖는다. 값을 바꾸면 개수, 중복과 색 변환 시험을 실행한다.
 5. 최근 8색은 `vv.recent-colors.v1`에 저장한다. 선택창에서 취소하면 부모의 색은 바뀌지 않는다. 지표의 색과 굵기는 지표 추가 또는 변경 적용 때 차트 설정에 저장한다.
 
-지표의 테마 줄에서 고른 색은 `ind-1`부터 `ind-5` 토큰으로, 색상표·최근 줄·직접 고르기에서 고른 색은 HEX로 저장한다. 이 구분은 [ADR 0013](adr/0013-indicator-theme-and-custom-colors.md)을 따른다.
+지표의 테마 줄에서 고른 색은 `ind-1`부터 `ind-12` 토큰으로, 색상표·최근 줄·직접 고르기에서 고른 색은 HEX로 저장한다. 이 구분은 [ADR 0013](adr/0013-indicator-theme-and-custom-colors.md)을 따른다.
 
 ## 선 굵기 검증하기
 

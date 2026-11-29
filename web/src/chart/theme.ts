@@ -61,6 +61,10 @@ export function readThemeTokens(root: HTMLElement = document.documentElement): T
       "ind-6": v("--ind-6"),
       "ind-7": v("--ind-7"),
       "ind-8": v("--ind-8"),
+      "ind-9": v("--ind-9"),
+      "ind-10": v("--ind-10"),
+      "ind-11": v("--ind-11"),
+      "ind-12": v("--ind-12"),
     },
     cmp: { 1: v("--cmp-1"), 2: v("--cmp-2"), 3: v("--cmp-3") },
   };

@@ -36,7 +36,9 @@ export function ColorTable<T extends string = never>({ label, value, theme = [],
     {theme.length > 0 && <>
       <div role="group" aria-label="테마 색" className="color-table-row" data-theme-row="">
         <span aria-hidden="true">테마</span>
-        {theme.map((swatch) => <Swatch key={swatch.value} name={swatch.name} css={swatch.css} hex={resolvedColor(swatch.css)} pressed={swatch.value === value} onClick={() => onChange(swatch.value)} />)}
+        <div className="color-table-swatches">
+          {theme.map((swatch) => <Swatch key={swatch.value} name={swatch.name} css={swatch.css} hex={resolvedColor(swatch.css)} pressed={swatch.value === value} onClick={() => onChange(swatch.value)} />)}
+        </div>
       </div>
     </>}
     {more && <button type="button" className="color-more" aria-expanded={more.open} onClick={more.toggle}>{more.open ? "색 줄이기" : "색 더 보기"}<span aria-hidden="true" data-open={more.open}><ChevronIcon /></span></button>}

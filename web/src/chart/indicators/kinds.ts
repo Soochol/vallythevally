@@ -134,7 +134,7 @@ export type SpecOf<K extends IndicatorKind> = Extract<IndicatorSpec, { kind: K }
 export type Placement = "price" | "panel";
 export type Validate = (spec: IndicatorSpec) => SpecValidation;
 
-export const INDICATOR_COLORS = ["ind-1", "ind-2", "ind-3", "ind-4", "ind-5", "ind-6", "ind-7", "ind-8"] as const;
+export const INDICATOR_COLORS = ["ind-1", "ind-2", "ind-3", "ind-4", "ind-5", "ind-6", "ind-7", "ind-8", "ind-9", "ind-10", "ind-11", "ind-12"] as const;
 export type IndicatorToken = (typeof INDICATOR_COLORS)[number];
 export type IndicatorColor = IndicatorToken | HexColor;
 export const isIndicatorColor = (value: unknown): value is IndicatorColor => isHexColor(value) || INDICATOR_COLORS.some((c) => c === value);

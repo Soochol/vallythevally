@@ -1234,6 +1234,10 @@ test("일목균형표 선 색과 선 굵기 변경은 시리즈 재생성 없이
       "ind-6": "#6EC7F2",
       "ind-7": "#F095C8",
       "ind-8": "#D8DFE8",
+      "ind-9": "#00A3B4",
+      "ind-10": "#DC62F2",
+      "ind-11": "#7EE048",
+      "ind-12": "#4D8EFF",
     },
   } as ThemeTokens;
   f.layer.setTheme();
