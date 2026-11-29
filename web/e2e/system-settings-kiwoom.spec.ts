@@ -10,6 +10,7 @@ import type { OrdersAccount } from "../src/api/generated/OrdersAccount";
 import type { PublicIpCheck } from "../src/api/generated/PublicIpCheck";
 import { cell, expect, test, type Scenario } from "./harness";
 import { CONNECTED_KIWOOM, keyEntry, keyListOf } from "./fixtures/scenario";
+import { openPhoneMoreItem } from "./phone";
 
 const SCREENS = path.resolve("../target/ux-screens");
 const FAKE_APP_KEY = "FAKEAPPKEYabcdefgh7Z2D";
@@ -35,10 +36,15 @@ const expandKey = (page: Page, alias: string) => accounts(page).getByRole("butto
 const singleKey = (link: KiwoomLinkStatus) => keyListOf(keyEntry("k1", "키 1", link, { market: true }));
 const twoKeys = () => keyListOf(keyEntry("k1", "주계좌", CONNECTED_KIWOOM, { market: true }), keyEntry("k2", "보조", { ...CONNECTED_KIWOOM, appKeyTail: "5678" }));
 
+async function openSystemSettings(page: Page) {
+  if ((page.viewportSize()?.width ?? 1440) < 768) await openPhoneMoreItem(page, "시스템 설정");
+  else await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+}
+
 async function openKiwoom(page: Page) {
   await page.goto("/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  await openSystemSettings(page);
   await expect(dialog(page)).toBeVisible();
   if (await panel(page).count() === 0) await dialog(page).getByRole("tab", { name: /^증권사 · 계좌/ }).click();
   await expect(panel(page)).toBeVisible();
@@ -149,7 +155,7 @@ test.describe("360px 폭", () => {
     scenario.on(route("POST", "/api/system/kiwoom/ip-check"), () => ({ body: { ip: "2001:db8:aaaa:bbbb:cccc:dddd:eeee:ffff", checkedAt: serverSeconds(scenario) } satisfies PublicIpCheck }));
     await page.goto("/?symbol=005930");
     await expect(cell(page)).toBeVisible();
-    await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+    await openSystemSettings(page);
     await dialog(page).getByRole("tab", { name: /^증권사 · 계좌/ }).click();
     await expect(panel(page)).toContainText(BLOCKED_MESSAGE);
     await panel(page).getByRole("button", { name: "내 공인 IP 확인" }).click();

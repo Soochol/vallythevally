@@ -24,7 +24,7 @@ const SLICES: readonly { readonly name: string; readonly screens: readonly Scree
 ];
 
 const SCREEN_ALLOW: Partial<Record<ScreenId, readonly string[]>> = {
-  chart: ["a[href='https://www.tradingview.com/']"],
+  "indicator-add": ["[data-indicator-edit]"],
 };
 
 async function seedWatchlist(scenario: Scenario) {

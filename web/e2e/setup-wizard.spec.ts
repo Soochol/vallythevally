@@ -10,6 +10,7 @@ import type { RegisteredIpInput } from "../src/api/generated/RegisteredIpInput";
 import type { SyncStatus } from "../src/api/generated/SyncStatus";
 import { cell, chartOf, expect, fixedWait, test, type Scenario, pollSaved } from "./harness";
 import { CONNECTED_KIWOOM, SYNCED } from "./fixtures/scenario";
+import { openPhoneMoreItem } from "./phone";
 
 const passTime = async (page: Page, ms: number) => {
   await page.clock.runFor(ms);
@@ -255,7 +256,8 @@ for (const viewport of [{ name: "1440×900", width: 1440, height: 900, tag: "des
       });
       await page.goto("/");
       await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-      await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+      if (viewport.width < 768) await openPhoneMoreItem(page, "시스템 설정");
+      else await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
       await dialog.getByRole("tab", { name: "계정", exact: true }).click();
       const sync = dialog.getByRole("region", { name: "동기화" });
