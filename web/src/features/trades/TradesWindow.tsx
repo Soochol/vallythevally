@@ -16,6 +16,7 @@ import { RatioBar, Segmented } from "../market-window/parts";
 import { formatQuantity } from "../market-window/format";
 import { useWindowedRows } from "../market-window/useWindowedRows";
 import { EmptyState } from "../overlay/State";
+import { useWindowVisible } from "../workspace/windowVisibility";
 import { TradeRow } from "./TradeRow";
 import { cumulativeDayVolume, formatSecond, MIN_AMOUNT_OPTIONS, minAmountWon, recentBuySell, visibleEntries, type MinAmountKey } from "./tape";
 import { useTradeTape } from "./useTradeTape";
@@ -27,13 +28,14 @@ export function TradesWindow({ id }: { id: WindowId }) {
 }
 
 function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue: Venue }) {
+  const windowVisible = useWindowVisible();
   const replayEnabled = useBookReplayEnabled(code, id);
   const cursor = useWorkspaceReplayCursor(code, id);
   const isLive = cursor.kind === "live";
   const [minKey, setMinKey] = useState<MinAmountKey>("all");
   const minWon = minAmountWon(minKey);
-  const { state, history, feedError, retry } = useTradeTape(marketSocket, code, venue, undefined, isLive, minWon);
-  const quote = useDayQuote(code, venue);
+  const { state, history, feedError, retry } = useTradeTape(marketSocket, code, venue, undefined, windowVisible && isLive, minWon);
+  const quote = useDayQuote(code, venue, windowVisible);
   const replay = useTradesReplay(code, cursor, venue, minWon, id);
   const previousClose =
     replay.kind === "past"

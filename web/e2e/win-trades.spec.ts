@@ -193,6 +193,20 @@ test("체결창은 /api/quotes 대신 당일 요약을 한 번 읽고 10초가 �
   expect(count("/api/quotes")).toBe(0);
 });
 
+test("다른 페이지로 이동하면 체결 실시간 구독을 해제하고 돌아오면 다시 구독한다", async ({ page, scenario }) => {
+  tradesOf(scenario, "combined");
+  const firstSub = await openTradesWindow(page, scenario);
+  await expect(rows(page)).toHaveCount(4);
+
+  await page.getByRole("navigation").getByRole("link", { name: "히트맵" }).click();
+  await pollSaved(() => scenario.live.messages.some((m) => m.type === "unsubscribe" && m.sub === firstSub)).toBe(true);
+
+  const beforeReturn = feedRequests(scenario).length;
+  await page.getByRole("navigation").getByRole("link", { name: "작업 영역" }).click();
+  await pollSaved(() => feedRequests(scenario).length).toBeGreaterThan(beforeReturn);
+  await expect(rows(page)).toHaveCount(4);
+});
+
 test.describe("체결 창 띠 반응형", () => {
   const TRADES_STRIP_ROW_HEIGHT = 32;
   const SHORT_WINDOW_HEIGHT = 250;
