@@ -108,6 +108,7 @@ test("실시간 프로그램 상태는 행과 추이 길이를 상한 안에 유
   expect(state.firstLiveTime).toBe("09:05:00");
   expect(state.latest?.netQty).toBe((MAX_LIVE_PROGRAM_LINES + 49) * 10);
   expect(state.lines.length).toBeLessThanOrEqual(MAX_LIVE_PROGRAM_LINES);
+  expect(state.droppedLines).toBe(50);
   expect(state.trend.length).toBeLessThanOrEqual(MAX_PROGRAM_TREND_POINTS);
   const vertices = sparklinePoints(Array.from({ length: 2_000 }, (_, i) => Math.sin(i / 10) * 100), 100, 16).split(" ");
   expect(vertices.length).toBeLessThanOrEqual(200);

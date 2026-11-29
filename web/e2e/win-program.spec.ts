@@ -209,3 +209,19 @@ test("프로그램 구독 거절과 링크 끊김을 바닥 상태 자리에 표
   await emitLive(scenario, (sub) => ({ type: "feed_link", sub, live: true, at: kstSeconds("09:02:30") }));
   await expect(slot.getByTestId("feed-down")).toHaveCount(0);
 });
+
+test("프로그램 표는 400개 조회 점에서도 300줄로 잘리지 않고 맨 처음 시각까지 스크롤된다", async ({ page, scenario }) => {
+  const pad2 = (n: number) => String(n).padStart(2, "0");
+  const manyPoints: ProgramTradePoint[] = Array.from({ length: 400 }, (_, i) => {
+    const mins = Math.floor(i / 60);
+    const secs = i % 60;
+    return point(`09:${pad2(mins)}:${pad2(secs)}`, (i + 1) * 10);
+  });
+  linkStock(scenario, "005930", manyPoints);
+  await openProgramWindow(page);
+  await expect(rowsOf(page).first()).toContainText("09:06:39");
+  await page.locator(".pg-body").evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect(page.getByTestId("program-window").locator(".pg-time", { hasText: "09:00:00" })).toBeVisible();
+});

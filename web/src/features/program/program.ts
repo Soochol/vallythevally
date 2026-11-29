@@ -116,6 +116,7 @@ export interface ProgramLiveState {
   readonly lastTickSeconds: number | null;
   readonly latest: ProgramRow | null;
   readonly lines: readonly ProgramLine[];
+  readonly droppedLines: number;
   readonly trend: readonly number[];
   readonly sequence: number;
 }
@@ -125,6 +126,7 @@ export const EMPTY_PROGRAM_LIVE: ProgramLiveState = {
   lastTickSeconds: null,
   latest: null,
   lines: [],
+  droppedLines: 0,
   trend: [],
   sequence: 0,
 };
@@ -171,10 +173,11 @@ export function reduceProgramLive(state: ProgramLiveState, action: ProgramLiveAc
   if (action.type === "gap") {
     if (state.lines.at(-1)?.kind === "gap") return state;
     const gap: ProgramLine = { kind: "gap", key: `gap-${state.sequence}`, time: formatKstClockSeconds(action.at) };
-    const nextLines = state.lines.length >= MAX_LIVE_PROGRAM_LINES
+    const overflowed = state.lines.length >= MAX_LIVE_PROGRAM_LINES;
+    const nextLines = overflowed
       ? [...state.lines.slice(-(MAX_LIVE_PROGRAM_LINES - 1)), gap]
       : [...state.lines, gap];
-    return { ...state, lines: nextLines, sequence: state.sequence + 1 };
+    return { ...state, lines: nextLines, droppedLines: state.droppedLines + (overflowed ? 1 : 0), sequence: state.sequence + 1 };
   }
   if (state.lastTickSeconds !== null) {
     if (action.row.t < state.lastTickSeconds) return state;
@@ -192,17 +195,20 @@ export function reduceProgramLive(state: ProgramLiveState, action: ProgramLiveAc
   const row = liveRow(action.row, state.sequence);
   const firstLiveTime = state.firstLiveTime ?? row.time;
   let nextLines = state.lines;
+  let droppedLines = state.droppedLines;
   if (row.netQtyChange !== 0) {
     const entry: ProgramLine = { kind: "row", row };
-    nextLines = state.lines.length >= MAX_LIVE_PROGRAM_LINES
+    const overflowed = state.lines.length >= MAX_LIVE_PROGRAM_LINES;
+    nextLines = overflowed
       ? [...state.lines.slice(-(MAX_LIVE_PROGRAM_LINES - 1)), entry]
       : [...state.lines, entry];
+    if (overflowed) droppedLines += 1;
   }
   const appendedTrend = [...state.trend, row.netQty];
   const trend = appendedTrend.length > MAX_PROGRAM_TREND_POINTS
     ? downsampleMinMax(appendedTrend, Math.floor(MAX_PROGRAM_TREND_POINTS / 2))
     : appendedTrend;
-  return { firstLiveTime, lastTickSeconds: action.row.t, latest: row, lines: nextLines, trend, sequence: state.sequence + 1 };
+  return { firstLiveTime, lastTickSeconds: action.row.t, latest: row, lines: nextLines, droppedLines, trend, sequence: state.sequence + 1 };
 }
 
 export function sparklinePoints(netQtys: readonly number[], width: number, height: number): string {

@@ -25,7 +25,6 @@ import { ErrorState, EmptyState, Skeleton } from "../overlay/State";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { boldKeys, type ColumnWidths, EMPTY_PROGRAM_LIVE, eokFromMillionWon, formatEokAmount, historyRows, isHistoryFresherThanLive, keepProgramHistory, nonZeroChangeLines, type ProgramLine, type ProgramLiveState, type ProgramRow, reduceProgramLive, rowsOf, sparklinePoints, widestSoFar } from "./program";
 
-const VISIBLE_ROWS = 300;
 const SPARK_WIDTH = 100;
 const SPARK_HEIGHT = 16;
 const CLOCK_TICK_MS = 60_000;
@@ -135,8 +134,18 @@ const Summary = memo(function Summary({ code, latest, trend, fallbackDate }: { c
 
 const TONE_CLASS = { up: "mw-up", down: "mw-down", flat: undefined } as const;
 
-const Table = memo(function Table({ lines, previousClose }: { lines: readonly ProgramLine[]; previousClose: number | null }) {
-  const visible = useMemo(() => nonZeroChangeLines(lines).slice(-VISIBLE_ROWS).reverse(), [lines]);
+const Table = memo(function Table({
+  lines,
+  previousClose,
+  truncated = false,
+  droppedLines = 0,
+}: {
+  lines: readonly ProgramLine[];
+  previousClose: number | null;
+  truncated?: boolean;
+  droppedLines?: number;
+}) {
+  const visible = useMemo(() => nonZeroChangeLines(lines).reverse(), [lines]);
   const rows = useMemo(() => rowsOf(visible), [visible]);
   const bold = useMemo(() => boldKeys(rows), [rows]);
   const widths = useWidestColumns(rows);
@@ -161,6 +170,11 @@ const Table = memo(function Table({ lines, previousClose }: { lines: readonly Pr
             ),
           )}
         </div>
+        {(droppedLines > 0 || truncated) && (
+          <div className="pg-truncated" data-testid="program-truncated">
+            {droppedLines > 0 ? `이전 ${droppedLines}줄은 보이지 않습니다` : "이전 줄 중 일부는 보이지 않습니다"}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -227,7 +241,7 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     [historyAheadOfLive, past, live.firstLiveTime, isFallbackHistory],
   );
   const keptHistoryLines = useMemo(
-    () => nonZeroChangeLines(keptHistory.map((row): ProgramLine => ({ kind: "row", row }))).slice(-VISIBLE_ROWS),
+    () => nonZeroChangeLines(keptHistory.map((row): ProgramLine => ({ kind: "row", row }))),
     [keptHistory],
   );
   const keptHistoryTrend = useMemo(
@@ -298,7 +312,7 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
   const content = history.isPending && !hasLive ? <Skeleton label="프로그램 매매 불러오는 중" />
     : history.isError && !hasLive ? <ErrorState message="프로그램 매매를 불러오지 못했습니다" retry={() => void history.refetch()} />
     : history.isSuccess && past.length === 0 && !hasLive ? <EmptyState title="이 종목은 프로그램 매매 자료가 없습니다" />
-    : <Table lines={lines} previousClose={effectivePreviousClose} />;
+    : <Table lines={lines} previousClose={effectivePreviousClose} truncated={history.data?.truncated === true} droppedLines={live.droppedLines} />;
   return (
     <div className="mw-frame pg" data-testid="program-window" data-symbol={code}>
       {showData ? <Summary code={code} latest={latest} trend={trend} fallbackDate={fallbackDate} /> : <div className="mw-head"><MarketSymbolName code={code} /></div>}

@@ -295,10 +295,12 @@ test("호가 복기 ON 후 봉을 가리키면 4창이 동기화되고 4종 실�
 
   await expect(bookWin(page)).toHaveAttribute("data-replay", "past");
   await expect(bookWin(page).getByTestId("replay-strip")).toContainText("수집 호가 · 11/23 09:04:59");
+  await expect(bookWin(page).getByTestId("replay-strip")).toHaveClass(/mw-status/);
   await expect(bookWin(page).getByTestId("price-ladder")).toContainText("71,200");
 
   await expect(tradesWin(page)).toHaveAttribute("data-replay", "past");
   await expect(tradesWin(page).getByTestId("replay-strip")).toContainText("수집 체결 · 11/23 09:04:59");
+  await expect(tradesWin(page).getByTestId("replay-strip")).toHaveClass(/mw-status/);
   await expect(tradesWin(page).getByTestId("trade-strength")).toHaveText("250.00%");
   await expect(tradesWin(page).getByTestId("trade-cumulative")).toHaveText("3,500");
   await expect(tradesWin(page).getByTestId("trade-row")).toHaveCount(3);
@@ -306,6 +308,7 @@ test("호가 복기 ON 후 봉을 가리키면 4창이 동기화되고 4종 실�
 
   await expect(programWin(page)).toHaveAttribute("data-replay", "past");
   await expect(programWin(page).getByTestId("replay-strip")).toContainText("수집 프로그램 · 11/23 09:04:59");
+  await expect(programWin(page).getByTestId("replay-strip")).toHaveClass(/mw-status/);
   await expect(programWin(page).getByTestId("program-net-qty")).toHaveText("+2,000");
   await expect(programWin(page).getByTestId("program-buy-qty")).toHaveText("2,500");
   await expect(programWin(page).getByTestId("program-sell-qty")).toHaveText("500");
