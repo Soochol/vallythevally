@@ -11,7 +11,7 @@ const landing = (page: Page) => page.getByTestId("landing");
 const pathOf = (request: { url(): string }) => new URL(request.url()).pathname;
 
 function listenerOnlyForbidden(scenario: Scenario) {
-  const forbidden = scenario.requests.map(pathOf).filter((p) => p.startsWith("/api/bars") || p === "/api/quotes" || p.startsWith("/api/system/") || p.startsWith("/api/account") || p.startsWith("/api/trading/"));
+  const forbidden = scenario.requests.map(pathOf).filter((p) => p.startsWith("/api/bars") || p === "/api/quotes" || p.startsWith("/api/system/") || p.startsWith("/api/account") || p.startsWith("/api/trading/") || p.startsWith("/api/accumulate"));
   expect(forbidden).toEqual([]);
   expect(scenario.live.opened).toBe(0);
 }
@@ -42,5 +42,8 @@ test("로그인 뒤 순위 창·히트맵·공개 불가 창이 금지 경로 �
   seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
   await page.goto("/heatmap");
   await expect(page.getByRole("main", { name: "히트맵", exact: true }).locator('.hm-list-row[data-code="005930"]')).toContainText("+2.00%");
+  await expect(page.getByRole("navigation", { name: "페이지 메뉴" }).getByRole("link", { name: "모으기", exact: true })).toHaveCount(0);
+  await page.goto("/accumulate");
+  await expect(page).toHaveURL(/\/$/);
   listenerOnlyForbidden(scenario);
 });

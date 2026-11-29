@@ -6,7 +6,7 @@ import { type PageId, pathOfPage } from "../page-rail/pages";
 const TAB_CLASS =
   "flex min-h-12 flex-col items-center justify-center gap-0.5 text-xs text-text-3 aria-[current=page]:text-accent aria-pressed:text-accent aria-expanded:text-accent phone-land:min-h-11";
 
-const MORE_PAGES: readonly PageId[] = ["heatmap", "etf", "journal"];
+const MORE_PAGES: readonly PageId[] = ["heatmap", "etf", "journal", "accumulate"];
 
 export function PhoneTabs({ page }: { page: PageId }) {
   const navigate = useNavigate();
