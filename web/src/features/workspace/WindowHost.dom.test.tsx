@@ -49,6 +49,7 @@ test("WindowHost는 같은 창 id·kind·panel로 부모가 다시 그려질 때
 
   view.rerender(<WindowHost window={secondWindow} panel="panel-trades" parking={parking} />);
   expect(renderCount).toBe(2);
+  expect(panelEl.querySelector('[data-testid="probe-trades"]')).toBeTruthy();
 
   panelEl.remove();
 });
