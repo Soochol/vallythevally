@@ -1035,3 +1035,24 @@ test("매수 비율 토글 모드는 입력 수량을 유지하고 호가별 수
   await pollSaved(() => writesTo(api, "place")).toHaveLength(2);
   expect(writesTo(api, "place")[1]!.body).toMatchObject({ side: "buy", price: 70_000, quantity: 8 });
 });
+
+test("미체결 조회가 실패하면 상태 줄에 경고와 다시 시도를 보이고 사다리에 stale 표시를 건다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario, [openOrder("0000001", "buy", 70_000, 5)]);
+  let failOpen = true;
+  scenario.on((url) => url.pathname === "/api/trading/open-orders", () => {
+    if (failOpen) {
+      return { status: 500, body: { error: { code: "internal", message: "조회 실패", reason: null, retryAt: null, manualActionRequired: false } } };
+    }
+    return { body: { orders: [openOrder("0000001", "buy", 70_000, 5)] } };
+  });
+
+  await openOrderWindow(page, scenario);
+  await expect(status(page)).toContainText("미체결 조회 실패");
+  await expect(win(page).locator(".od-ladder-wrap")).toHaveAttribute("data-orders-stale", "");
+
+  failOpen = false;
+  await status(page).getByRole("button", { name: "다시 시도" }).click();
+  await expect(status(page)).toHaveCount(0);
+  await expect(win(page).locator(".od-ladder-wrap")).not.toHaveAttribute("data-orders-stale", "");
+});

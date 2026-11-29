@@ -79,7 +79,14 @@ function hubOf(client: QueryClient): BalanceHub {
   return hub;
 }
 
-export function useAccountBalance(account: string | null, enabled: boolean): TradingBalance | null {
+export interface AccountBalanceState {
+  readonly data: TradingBalance | null;
+  readonly isError: boolean;
+  readonly updatedAt: number;
+  readonly refetch: () => void;
+}
+
+export function useAccountBalance(account: string | null, enabled: boolean): AccountBalanceState {
   const client = useQueryClient();
   const balance = useQuery({
     queryKey: balanceQueryKey(account),
@@ -102,5 +109,12 @@ export function useAccountBalance(account: string | null, enabled: boolean): Tra
     return quoteBook.lease(codesKey.split("\0"), { front: true });
   }, [codesKey]);
 
-  return balance.data ?? null;
+  return {
+    data: balance.data ?? null,
+    isError: balance.isError,
+    updatedAt: balance.dataUpdatedAt,
+    refetch: () => {
+      void balance.refetch();
+    },
+  };
 }
