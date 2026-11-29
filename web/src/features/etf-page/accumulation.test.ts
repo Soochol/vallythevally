@@ -52,10 +52,12 @@ describe("동시 매집 모델", () => {
       sampleRow({ code: "402340", name: "SK스퀘어", buyingEtfCount: 1, addedEtfCount: 1, ma: { ma20: "above", ma60: "below", ma120: "below" } }),
       sampleRow({ code: "035420", name: "NAVER", buyingEtfCount: 2, addedEtfCount: 0, ma: { ma20: "above", ma60: "above", ma120: "above" } }),
     ];
-    expect(filterAccumulationRows(rows, "all", "buy").map((r) => r.code)).toEqual(["000660", "402340", "035420"]);
-    expect(filterAccumulationRows(rows, "added", "buy").map((r) => r.code)).toEqual(["000660", "402340"]);
-    expect(filterAccumulationRows(rows, "aligned", "buy").map((r) => r.code)).toEqual(["000660", "035420"]);
-    expect(filterAccumulationRows(rows, "multi", "buy").map((r) => r.code)).toEqual(["000660"]);
+    expect(filterAccumulationRows(rows, new Set(), "buy").map((r) => r.code)).toEqual(["000660", "402340", "035420"]);
+    expect(filterAccumulationRows(rows, new Set(["added"]), "buy").map((r) => r.code)).toEqual(["000660", "402340"]);
+    expect(filterAccumulationRows(rows, new Set(["aligned"]), "buy").map((r) => r.code)).toEqual(["000660", "035420"]);
+    expect(filterAccumulationRows(rows, new Set(["multi"]), "buy").map((r) => r.code)).toEqual(["000660"]);
+    expect(filterAccumulationRows(rows, new Set(["added", "aligned"]), "buy").map((r) => r.code)).toEqual(["000660"]);
+    expect(filterAccumulationRows(rows, new Set(["added", "aligned", "multi"]), "buy").map((r) => r.code)).toEqual(["000660"]);
     expect(radarSummary(rows, "buy")).toEqual({
       total: 3,
       edgeStocks: 2,
@@ -104,10 +106,11 @@ describe("동시 매집 모델", () => {
         ma: { ma20: "below", ma60: null, ma120: null },
       }),
     ];
-    expect(filterAccumulationRows(rows, "all", "sell").map((r) => r.code)).toEqual(["086520", "005930", "051910"]);
-    expect(filterAccumulationRows(rows, "added", "sell").map((r) => r.code)).toEqual(["086520", "051910"]);
-    expect(filterAccumulationRows(rows, "aligned", "sell").map((r) => r.code)).toEqual(["086520"]);
-    expect(filterAccumulationRows(rows, "multi", "sell").map((r) => r.code)).toEqual(["086520"]);
+    expect(filterAccumulationRows(rows, new Set(), "sell").map((r) => r.code)).toEqual(["086520", "005930", "051910"]);
+    expect(filterAccumulationRows(rows, new Set(["added"]), "sell").map((r) => r.code)).toEqual(["086520", "051910"]);
+    expect(filterAccumulationRows(rows, new Set(["aligned"]), "sell").map((r) => r.code)).toEqual(["086520"]);
+    expect(filterAccumulationRows(rows, new Set(["multi"]), "sell").map((r) => r.code)).toEqual(["086520"]);
+    expect(filterAccumulationRows(rows, new Set(["added", "aligned"]), "sell").map((r) => r.code)).toEqual(["086520"]);
     expect(radarSummary(rows, "sell")).toEqual({
       total: 3,
       edgeStocks: 2,

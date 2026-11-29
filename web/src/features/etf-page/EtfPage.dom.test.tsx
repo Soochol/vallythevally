@@ -279,7 +279,7 @@ test("ETF 변경 이력 타임라인, 쌍 선택, CU 보정 토글, 단일 수�
   expect(table.textContent).toContain("+27.7%");
   expect(table.textContent).toContain("유지");
 
-  fireEvent.click(screen.getByRole("button", { name: /보정 OFF/ }));
+  fireEvent.click(screen.getByRole("switch", { name: "CU 배율 보정" }));
   expect(table.textContent).toContain("+20.0%");
   expect(table.textContent).toContain("CU 노이즈");
 

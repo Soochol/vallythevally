@@ -59,6 +59,7 @@ describe("etfUrlState", () => {
       scope: "all" as const,
       filters: ["added", "multi"] as const,
       selected: "000660",
+      order: null,
     };
     writeAccumulationState(query, custom);
     expect(query.toString()).toBe("dir=sell&win=20&scope=all&f=added%2Cmulti&sel=000660");
@@ -77,7 +78,7 @@ describe("etfUrlState", () => {
       direction: "inflow" as const,
       scope: "catalog" as const,
       filters: ["streak", "large"] as const,
-      sort: "aum" as const,
+      order: { key: "aum", descending: true },
     };
     writeFlowState(query, custom);
     expect(query.get("win")).toBe("20");
@@ -92,31 +93,31 @@ describe("etfUrlState", () => {
     const holdingsQuery = new URLSearchParams();
     writeHoldingsState(holdingsQuery, DEFAULT_HOLDINGS_STATE);
     expect(holdingsQuery.toString()).toBe("");
-    writeHoldingsState(holdingsQuery, { lens: "ma" });
+    writeHoldingsState(holdingsQuery, { lens: "ma", order: null });
     expect(holdingsQuery.toString()).toBe("lens=ma");
-    expect(parseHoldingsState(holdingsQuery)).toEqual({ lens: "ma" });
+    expect(parseHoldingsState(holdingsQuery)).toEqual({ lens: "ma", order: null });
 
     const historyQuery = new URLSearchParams();
     writeHistoryState(historyQuery, DEFAULT_HISTORY_STATE);
     expect(historyQuery.toString()).toBe("");
-    const customHistory = { pair: "2026-11-14", xray: "off" as const, kind: "buy" as const, fullRange: true };
+    const customHistory = { pair: "2026-11-14", xray: "off" as const, kind: "added" as const, fullRange: true, order: null };
     writeHistoryState(historyQuery, customHistory);
     expect(parseHistoryState(historyQuery)).toEqual(customHistory);
 
     const sharesQuery = new URLSearchParams();
     writeSharesState(sharesQuery, DEFAULT_SHARES_STATE);
     expect(sharesQuery.toString()).toBe("");
-    const customShares = { days: "120" as const, overlays: ["aum", "shares"] as const };
+    const customShares = { days: "120" as const, overlays: ["aum", "shares"] as const, order: null };
     writeSharesState(sharesQuery, customShares);
     expect(sharesQuery.get("days")).toBe("120");
     expect(sharesQuery.get("ov")).toBe("shares,aum");
-    expect(parseSharesState(sharesQuery)).toEqual({ days: "120", overlays: ["shares", "aum"] });
+    expect(parseSharesState(sharesQuery)).toEqual({ days: "120", overlays: ["shares", "aum"], order: null });
 
     const reverseQuery = new URLSearchParams();
     writeReverseState(reverseQuery, DEFAULT_REVERSE_STATE);
     expect(reverseQuery.toString()).toBe("");
-    writeReverseState(reverseQuery, { stock: "005930", hstyle: "passive" });
-    expect(parseReverseState(reverseQuery)).toEqual({ stock: "005930", hstyle: "passive" });
+    writeReverseState(reverseQuery, { stock: "005930", hstyle: "passive", order: null });
+    expect(parseReverseState(reverseQuery)).toEqual({ stock: "005930", hstyle: "passive", order: null });
   });
 
   it("모르는 값과 잘못된 조각은 기본값으로 읽는다", () => {
@@ -167,11 +168,12 @@ describe("etfUrlState", () => {
       xray: "on",
       kind: "all",
       fullRange: false,
+      order: null,
     });
     expect(parseHoldingsState(legacyHistory)).toEqual(DEFAULT_HOLDINGS_STATE);
 
     const legacyReverse = new URLSearchParams("tab=reverse&stock=005930");
-    expect(parseReverseState(legacyReverse)).toEqual({ stock: "005930", hstyle: "all" });
+    expect(parseReverseState(legacyReverse)).toEqual({ stock: "005930", hstyle: "all", order: null });
     expect(parseFlowState(legacyReverse)).toEqual(DEFAULT_FLOW_STATE);
 
     const orderQuery = new URLSearchParams();

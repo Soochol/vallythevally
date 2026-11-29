@@ -1,4 +1,4 @@
-import { type MouseEvent, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type PointerEvent, useMemo, useRef, useState } from "react";
 import { type EtfSharesDays, useEtfShares } from "../../api/etf";
 import type { EtfSharesPoint } from "../../api/generated/EtfSharesPoint";
 import { ApiRequestError } from "../../api/http";
@@ -9,6 +9,7 @@ import { Failure, Loading, Notice } from "./EtfStates";
 import { HelpTip } from "./HelpTip";
 import { type KpiCell, KpiStrip } from "./KpiStrip";
 import { SharesNotConfiguredCard, SharesStatusBanner } from "./SharesStatusCard";
+import { SortHeader } from "./SortHeader";
 import {
   flowDirectionOf,
   formatAumWon,
@@ -18,6 +19,9 @@ import {
   formatSignedPercent,
 } from "./etfModel";
 import type { SharesDaysOption, SharesOverlayKey, SharesUrlState } from "./etfUrlState";
+import { type SortAccessors, nextSort, sortRows } from "./tableSort";
+
+const LEDGER_VISIBLE_ROWS = 10;
 
 const DAYS_CHOICES: readonly SegmentedOption<SharesDaysOption>[] = [
   { value: "20", label: "20일" },
@@ -31,6 +35,17 @@ const OVERLAY_OPTIONS: readonly { key: SharesOverlayKey; label: string; tone: st
   { key: "aum", label: "순자산(AUM)", tone: "ind1" },
   { key: "nav", label: "NAV", tone: "series2" },
 ];
+
+const LEDGER_ACCESSORS: SortAccessors<EtfSharesPoint> = {
+  date: (point) => point.date,
+  shares: (point) => point.listedShares,
+  delta: (point) => (point.splitAdjusted ? 0 : point.shareDelta),
+  flow: (point) => (point.splitAdjusted ? 0 : point.netFlowWon),
+  cumFlow: (point) => point.cumNetFlowWon,
+  aum: (point) => point.aumWon,
+  nav: (point) => point.nav,
+  close: (point) => point.closePrice,
+};
 
 export const toSharesDays = (value: SharesDaysOption): EtfSharesDays =>
   value === "20" ? 20 : value === "120" ? 120 : 60;
@@ -123,13 +138,34 @@ function SharesComboChart({
     );
   }, [count]);
 
-  const handleMouseMove = (event: MouseEvent<SVGRectElement>) => {
+  const updatePointerIndex = (event: PointerEvent<SVGRectElement>) => {
     const svg = svgRef.current;
     if (svg === null || count === 0) return;
     const rect = svg.getBoundingClientRect();
+    if (rect.width <= 0) return;
     const relX = ((event.clientX - rect.left) / rect.width) * CHART_W;
     const ratio = Math.max(0, Math.min(1, (relX - PAD_L) / PLOT_W));
     setHoveredIdx(Math.round(ratio * (count - 1)));
+  };
+
+  const handleStageKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (count === 0) return;
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      setHoveredIdx((current) => Math.max(0, (current ?? count - 1) - 1));
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      setHoveredIdx((current) => Math.min(count - 1, current === null ? 0 : current + 1));
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      setHoveredIdx(0);
+    } else if (event.key === "End") {
+      event.preventDefault();
+      setHoveredIdx(count - 1);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      setHoveredIdx(null);
+    }
   };
 
   const latest = points[count - 1]!;
@@ -167,13 +203,22 @@ function SharesComboChart({
               일별 순유출
             </span>
             <span className="etf-lens-note">
-              구간 누적 {formatFlowWon(latest.cumNetFlowWon, true)} · 차트에 올리면 날짜별 좌수·자금·NAV를 보입니다
+              구간 누적 {formatFlowWon(latest.cumNetFlowWon, true)} · 포인터나 좌우 화살표로 날짜별 좌수·자금·NAV를 봅니다
             </span>
           </>
         )}
       </div>
 
-      <div className="etf-shares-stage" ref={stageRef}>
+      <div
+        className="etf-shares-stage"
+        ref={stageRef}
+        tabIndex={0}
+        role="group"
+        aria-label="일자별 상장좌수 및 추정 순자금 유출입 차트"
+        onFocus={() => setHoveredIdx((current) => (current === null && count > 0 ? count - 1 : current))}
+        onBlur={() => setHoveredIdx(null)}
+        onKeyDown={handleStageKeyDown}
+      >
         <svg
           ref={svgRef}
           className="etf-shares-svg"
@@ -324,8 +369,9 @@ function SharesComboChart({
             width={PLOT_W}
             height={BOT_BOT - TOP_Y}
             className="etf-shares-hit"
-            onMouseMove={handleMouseMove}
-            onMouseLeave={() => setHoveredIdx(null)}
+            onPointerMove={updatePointerIndex}
+            onPointerDown={updatePointerIndex}
+            onPointerLeave={() => setHoveredIdx(null)}
           />
         </svg>
 
@@ -390,7 +436,8 @@ interface SharesTabProps {
 }
 
 export function SharesTab({ code, state, onChange, onOpenFlows, onOpenHistory }: SharesTabProps) {
-  const { days: daysOption, overlays: activeOverlays } = state;
+  const { days: daysOption, overlays: activeOverlays, order } = state;
+  const [showAllLedger, setShowAllLedger] = useState(false);
   const overlays = useMemo<Record<SharesOverlayKey, boolean>>(
     () => ({
       shares: activeOverlays.includes("shares"),
@@ -409,6 +456,14 @@ export function SharesTab({ code, state, onChange, onOpenFlows, onOpenHistory }:
     onChange({ ...state, overlays: next });
   };
 
+  const points = series.data?.points ?? [];
+  const effectiveOrder = order ?? { key: "date", descending: true };
+  const sortedLedger = useMemo(
+    () => sortRows(points, effectiveOrder, LEDGER_ACCESSORS),
+    [points, effectiveOrder],
+  );
+  const shownLedger = showAllLedger ? sortedLedger : sortedLedger.slice(0, LEDGER_VISIBLE_ROWS);
+
   if (series.isPending) return <Loading label="상장좌수·자금 흐름을 불러오는 중입니다" />;
   if (series.isError) {
     const missing = series.error instanceof ApiRequestError && series.error.code === "not_found";
@@ -421,7 +476,7 @@ export function SharesTab({ code, state, onChange, onOpenFlows, onOpenHistory }:
     );
   }
 
-  const { status, inCatalog, latest, points } = series.data;
+  const { status, inCatalog, latest } = series.data;
 
   if (status.state === "not_configured") {
     return <SharesNotConfiguredCard />;
@@ -481,6 +536,10 @@ export function SharesTab({ code, state, onChange, onOpenFlows, onOpenHistory }:
     },
   ];
 
+  const handleSort = (key: string) => {
+    onChange({ ...state, order: nextSort(effectiveOrder, key) });
+  };
+
   return (
     <>
       <SharesStatusBanner status={status} />
@@ -539,22 +598,22 @@ export function SharesTab({ code, state, onChange, onOpenFlows, onOpenHistory }:
             )}
           </div>
         </div>
-        <div className="etf-table-wrap" data-scroll="">
+        <div className="etf-table-wrap">
           <table className="etf-table" aria-label="일별 상장좌수 원장 표">
             <thead>
               <tr>
-                <th scope="col">기준일</th>
-                <th scope="col" className="etf-num">상장좌수</th>
-                <th scope="col" className="etf-num">좌수 증감</th>
-                <th scope="col" className="etf-num">추정 순유입/유출</th>
-                <th scope="col" className="etf-num">구간 누적</th>
-                <th scope="col" className="etf-num">순자산총액</th>
-                <th scope="col" className="etf-num">NAV</th>
-                <th scope="col" className="etf-num">종가 (괴리율)</th>
+                <SortHeader columnKey="date" label="기준일" sort={effectiveOrder} onSort={handleSort} />
+                <SortHeader columnKey="shares" label="상장좌수" sort={effectiveOrder} onSort={handleSort} numeric />
+                <SortHeader columnKey="delta" label="좌수 증감" sort={effectiveOrder} onSort={handleSort} numeric hide="s" />
+                <SortHeader columnKey="flow" label="추정 순유입/유출" sort={effectiveOrder} onSort={handleSort} numeric />
+                <SortHeader columnKey="cumFlow" label="구간 누적" sort={effectiveOrder} onSort={handleSort} numeric hide="m" />
+                <SortHeader columnKey="aum" label="순자산총액" sort={effectiveOrder} onSort={handleSort} numeric hide="s" />
+                <SortHeader columnKey="nav" label="NAV" sort={effectiveOrder} onSort={handleSort} numeric hide="m" />
+                <SortHeader columnKey="close" label="종가 (괴리율)" sort={effectiveOrder} onSort={handleSort} numeric hide="m" />
               </tr>
             </thead>
             <tbody>
-              {[...points].reverse().map((point) => (
+              {shownLedger.map((point) => (
                 <tr key={point.date} data-date={point.date}>
                   <td>
                     <span className="etf-kind-cell">
@@ -563,7 +622,7 @@ export function SharesTab({ code, state, onChange, onOpenFlows, onOpenHistory }:
                     </span>
                   </td>
                   <td className="etf-num">{point.listedShares.toLocaleString("ko-KR")}</td>
-                  <td className="etf-num" data-direction={flowDirectionOf(point.shareDelta)}>
+                  <td className="etf-num etf-hide-s" data-direction={flowDirectionOf(point.shareDelta)}>
                     {point.splitAdjusted
                       ? "분할 (0 처리)"
                       : point.shareDelta === 0
@@ -573,12 +632,12 @@ export function SharesTab({ code, state, onChange, onOpenFlows, onOpenHistory }:
                   <td className="etf-num" data-direction={flowDirectionOf(point.netFlowWon)}>
                     {point.splitAdjusted ? "0억" : formatFlowWon(point.netFlowWon, true)}
                   </td>
-                  <td className="etf-num" data-direction={flowDirectionOf(point.cumNetFlowWon)}>
+                  <td className="etf-num etf-hide-m" data-direction={flowDirectionOf(point.cumNetFlowWon)}>
                     {formatFlowWon(point.cumNetFlowWon, true)}
                   </td>
-                  <td className="etf-num">{formatAumWon(point.aumWon)}</td>
-                  <td className="etf-num">{Math.round(point.nav).toLocaleString("ko-KR")}원</td>
-                  <td className="etf-num">
+                  <td className="etf-num etf-hide-s">{formatAumWon(point.aumWon)}</td>
+                  <td className="etf-num etf-hide-m">{Math.round(point.nav).toLocaleString("ko-KR")}원</td>
+                  <td className="etf-num etf-hide-m">
                     {point.closePrice.toLocaleString("ko-KR")}원{" "}
                     <span className="etf-muted">({formatPremiumBps(point.premiumBps)})</span>
                   </td>
@@ -586,6 +645,18 @@ export function SharesTab({ code, state, onChange, onOpenFlows, onOpenHistory }:
               ))}
             </tbody>
           </table>
+          {sortedLedger.length > LEDGER_VISIBLE_ROWS && (
+            <button
+              type="button"
+              className="btn etf-show-all"
+              aria-expanded={showAllLedger}
+              onClick={() => setShowAllLedger(!showAllLedger)}
+            >
+              {showAllLedger
+                ? `상위 ${LEDGER_VISIBLE_ROWS}개만 보기`
+                : `모두 보기 (${sortedLedger.length}개)`}
+            </button>
+          )}
         </div>
       </section>
     </>

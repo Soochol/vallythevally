@@ -6,13 +6,15 @@ interface ControlBarProps {
   meta?: ReactNode;
   below?: ReactNode;
   wide?: boolean;
+  xray?: "on" | "off";
 }
 
-export function ControlBar({ label, children, meta, below, wide = true }: ControlBarProps) {
+export function ControlBar({ label, children, meta, below, wide = true, xray }: ControlBarProps) {
   return (
     <section
       className={wide ? "etf-card etf-card-wide etf-controls" : "etf-card etf-controls"}
       data-kind="controls"
+      data-xray={xray}
       aria-label={label}
     >
       <div className="etf-controls-row">

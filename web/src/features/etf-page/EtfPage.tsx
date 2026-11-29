@@ -20,7 +20,6 @@ import type { DrillBackAction } from "./FundBar";
 import { TABS, tabOf } from "./ScopeBar";
 import {
   BASKET_LIMIT,
-  type StyleFilter,
   type TabId,
   isGlobalTab,
   isMarketTab,
@@ -36,6 +35,7 @@ import {
   type OverlapUrlState,
   type ReverseUrlState,
   type SharesUrlState,
+  type SimilarUrlState,
   parseAccumulationState,
   parseFlowState,
   parseHistoryState,
@@ -44,6 +44,7 @@ import {
   parseOverlapState,
   parseReverseState,
   parseSharesState,
+  parseSimilarState,
   writeAccumulationState,
   writeFlowState,
   writeHistoryState,
@@ -52,6 +53,7 @@ import {
   writeOverlapState,
   writeReverseState,
   writeSharesState,
+  writeSimilarState,
 } from "./etfUrlState";
 import "./etfPage.css";
 
@@ -216,23 +218,24 @@ export function EtfPage() {
   );
   const accumulationState = useMemo(
     () => parseAccumulationState(params),
-    [rawDir, rawWin, rawScope, rawF, rawSel],
+    [rawDir, rawWin, rawScope, rawF, rawSel, rawOrder],
   );
   const flowState = useMemo(
     () => parseFlowState(params),
     [rawWin, rawDir, rawScope, rawF, rawOrder],
   );
-  const holdingsState = useMemo(() => parseHoldingsState(params), [rawLens]);
+  const holdingsState = useMemo(() => parseHoldingsState(params), [rawLens, rawOrder]);
   const historyState = useMemo(
     () => parseHistoryState(params),
-    [rawPair, rawXray, rawKind, rawRange],
+    [rawPair, rawXray, rawKind, rawRange, rawOrder],
   );
-  const sharesState = useMemo(() => parseSharesState(params), [rawDays, rawOv]);
+  const sharesState = useMemo(() => parseSharesState(params), [rawDays, rawOv, rawOrder]);
   const overlapState = useMemo(
     () => parseOverlapState(params, basket),
     [rawCmp, rawView, basket],
   );
-  const reverseState = useMemo(() => parseReverseState(params), [rawStock, rawHstyle]);
+  const reverseState = useMemo(() => parseReverseState(params), [rawStock, rawHstyle, rawOrder]);
+  const similarState = useMemo(() => parseSimilarState(params), [rawOrder]);
 
   const list = funds.data?.funds ?? null;
   const selected = list?.find((fund) => fund.code === code) ?? null;
@@ -268,6 +271,7 @@ export function EtfPage() {
       shares?: SharesUrlState;
       overlap?: OverlapUrlState;
       reverse?: ReverseUrlState;
+      similar?: SimilarUrlState;
     },
   ) => {
     if (tab === "accumulation") {
@@ -284,6 +288,8 @@ export function EtfPage() {
       writeOverlapState(query, overrides?.overlap ?? overlapState, activeBasket);
     } else if (tab === "reverse") {
       writeReverseState(query, overrides?.reverse ?? reverseState);
+    } else if (tab === "similar") {
+      writeSimilarState(query, overrides?.similar ?? similarState);
     }
   };
 
@@ -470,6 +476,7 @@ export function EtfPage() {
                     sharesState={sharesState}
                     overlapState={overlapState}
                     reverseState={reverseState}
+                    similarState={similarState}
                     drillBack={drillBack}
                     railOpen={desktopRailOpen}
                     railId={railId}
@@ -480,9 +487,8 @@ export function EtfPage() {
                     onHistoryChange={(next) => replaceCondition(buildQuery({ overrides: { history: next } }))}
                     onSharesChange={(next) => replaceCondition(buildQuery({ overrides: { shares: next } }))}
                     onOverlapChange={(next) => replaceCondition(buildQuery({ overrides: { overlap: next } }))}
-                    onReverseHstyle={(nextHstyle: StyleFilter) =>
-                      replaceCondition(buildQuery({ overrides: { reverse: { ...reverseState, hstyle: nextHstyle } } }))
-                    }
+                    onReverseChange={(next) => replaceCondition(buildQuery({ overrides: { reverse: next } }))}
+                    onSimilarChange={(next) => replaceCondition(buildQuery({ overrides: { similar: next } }))}
                     onTab={handleTab}
                     onToggleBasket={toggleBasket}
                     onStock={(next) =>
@@ -505,7 +511,7 @@ export function EtfPage() {
                         buildQuery({
                           tab: "reverse",
                           keepTabParams: false,
-                          overrides: { reverse: { stock: stockCode, hstyle: "all" } },
+                          overrides: { reverse: { stock: stockCode, hstyle: "all", order: null } },
                         }),
                         currentOrigin(),
                       )
