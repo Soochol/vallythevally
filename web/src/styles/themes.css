@@ -342,6 +342,11 @@
   background: var(--surface);
 }
 
+:is([data-style="bento"], [data-style="carbon"]) .etf-layout {
+  --etf-inset: var(--bg);
+  --etf-card-bg: var(--surface);
+}
+
 :is([data-style="bento"], [data-style="carbon"]) .etf-rail {
   padding: var(--size-12);
   border: 0;
@@ -743,6 +748,11 @@
   padding: var(--size-8) var(--size-12);
 }
 
+[data-style="glass"] .etf-layout {
+  --etf-inset: var(--bg);
+  --etf-card-bg: var(--glass-solid);
+}
+
 [data-style="glass"] .etf-rail {
   padding: var(--size-12);
 }
@@ -1135,6 +1145,11 @@
 [data-style="forest"] .mk-scope-bar,
 [data-style="forest"] .etf-scope-bar {
   padding: var(--size-6) var(--size-10);
+}
+
+[data-style="forest"] .etf-layout {
+  --etf-inset: var(--bg);
+  --etf-card-bg: var(--surface);
 }
 
 [data-style="forest"] .etf-rail {

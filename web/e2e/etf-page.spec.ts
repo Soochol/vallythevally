@@ -321,6 +321,65 @@ test.describe("1440×900", () => {
     const codes = () => list(page).locator("[data-code]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-code")));
     await expect.poll(codes).toEqual(["444200", "091160", "426030"]);
   });
+
+  test("최근 매집 렌즈는 편출 범례를 보이고 편출 타일을 줄임과 다른 색으로 칠한다", async ({ page }) => {
+    await page.goto("/etf?code=444200&tab=holdings");
+    await page.getByRole("group", { name: "트리맵 렌즈" }).getByRole("button", { name: "최근 매집" }).click();
+
+    const lensBar = page.locator(".etf-lens-bar");
+    await expect(lensBar).toContainText("편출");
+    await expect(lensBar.locator('.etf-lens-swatch[data-swatch="warn"]')).toHaveText("편출");
+
+    const treemap = page.getByRole("group", { name: "구성 종목 트리맵" });
+    const removedTile = treemap.locator('[data-code="086520"]');
+    const decreasedTile = treemap.locator('[data-code="005930"]');
+    await expect(removedTile).toBeVisible();
+    await expect(decreasedTile).toBeVisible();
+
+    const [removedBg, decreasedBg] = await Promise.all([
+      removedTile.evaluate((node) => getComputedStyle(node).backgroundColor),
+      decreasedTile.evaluate((node) => getComputedStyle(node).backgroundColor),
+    ]);
+    expect(removedBg).not.toBe(decreasedBg);
+
+    const pairs = await inkAndFill(removedTile);
+    for (const ratio of await contrastOf(page, pairs)) expect(ratio).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test("벤토에서 렌즈 줄·TOP 상자·고유 베팅 줄의 바탕이 카드 바탕과 다르다", async ({ page }) => {
+    const bgPair = async (selector: string) =>
+      page.locator(selector).first().evaluate((node) => ({
+        inset: getComputedStyle(node).backgroundColor,
+        card: getComputedStyle(node.closest(".etf-card")!).backgroundColor,
+      }));
+
+    await page.goto("/etf?code=444200&tab=holdings");
+    for (const [theme, expectedMode] of [
+      ["bento-dark", "dark"],
+      ["bento-light", "light"],
+    ] as const) {
+      await page.evaluate((value) => localStorage.setItem("vally.theme", value), theme);
+      await page.goto("/etf?code=444200&tab=holdings");
+      await expect(page.locator("html")).toHaveAttribute("data-style", "bento");
+      await expect(page.locator("html")).toHaveAttribute("data-theme", expectedMode);
+      await expect(page.locator(".etf-lens-bar")).toBeVisible();
+      const lens = await bgPair(".etf-lens-bar");
+      expect(lens.inset, `${theme} 렌즈 줄`).not.toBe(lens.card);
+
+      await page.goto("/etf?tab=flows");
+      await expect(page.locator(".etf-flow-rank-box").first()).toBeVisible();
+      const rankBox = await bgPair(".etf-flow-rank-box");
+      expect(rankBox.inset, `${theme} TOP 상자`).not.toBe(rankBox.card);
+      const stickyHead = await bgPair(".etf-table-wrap[data-scroll] th");
+      expect(stickyHead.inset, `${theme} 붙박이 표 머리`).toBe(stickyHead.card);
+
+      await page.goto("/etf?tab=overlap&basket=444200,091160");
+      await page.getByRole("table", { name: "겹침 행렬" }).locator('[data-row="444200"][data-column="091160"]').click();
+      await expect(page.locator(".etf-unique-item").first()).toBeVisible();
+      const uniqueItem = await bgPair(".etf-unique-item");
+      expect(uniqueItem.inset, `${theme} 고유 베팅 줄`).not.toBe(uniqueItem.card);
+    }
+  });
 });
 
 test.describe("390px", () => {
