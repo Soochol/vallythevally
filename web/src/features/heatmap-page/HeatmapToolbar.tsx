@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { COLOR_RANGES, legendStops } from "../../lib/heat/colors";
 import { MAX_THEME_NAME_CHARS, MAX_THEMES } from "../../lib/heatmapThemes";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useWatchlistStore } from "../../stores/watchlist";
-import { CloseIcon, PlusIcon, SearchIcon } from "../icons";
+import { DialogFrame } from "../dialog/DialogParts";
+import { CloseIcon, PlusIcon, SearchIcon, SlidersIcon } from "../icons";
 import { Popover } from "../overlay/Popover";
 import { Segmented } from "../ui/Segmented";
 import { HEATMAP_VIEWS, MAP_LABEL, MAP_LAYOUTS, ORDER_LABEL, SIZE_LABEL, SIZE_MODES, SORT_LABEL, SORT_MODES, THEME_ORDERS, VIEW_LABEL, type HeatmapSettings } from "./settings";
@@ -59,14 +61,16 @@ function SegmentTabs<T extends string>({ label, values, labels, value, onSelect 
 }
 
 function AddThemePopover({
+  desktop,
   themeCount,
   onCreateTheme,
   onImportWatchlist,
-}: Pick<Props, "themeCount" | "onCreateTheme" | "onImportWatchlist">) {
+}: Pick<Props, "themeCount" | "onCreateTheme" | "onImportWatchlist"> & { desktop: boolean }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [notices, setNotices] = useState<string[]>([]);
+  const titleId = useId();
   const button = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const lists = useWatchlistStore((state) => state.lists);
@@ -80,12 +84,76 @@ function AddThemePopover({
     setProblem(null);
   };
 
+  const content = (
+    <>
+      <div className="hm-add-pop-head">
+        <b>새 테마 만들기</b>
+        <span>{themeCount} / {MAX_THEMES}</span>
+      </div>
+      <form
+        className="hm-add-pop-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const result = onCreateTheme(name);
+          if (result.ok) {
+            setName("");
+            setProblem(null);
+            setNotices([]);
+            setOpen(false);
+          } else {
+            setProblem(result.problem);
+          }
+        }}
+      >
+        <input
+          ref={input}
+          className="ui-field hm-add-pop-input"
+          aria-label="새 테마 이름"
+          placeholder={`테마 이름 (${MAX_THEME_NAME_CHARS}자까지)`}
+          value={name}
+          autoComplete="off"
+          onChange={(event) => {
+            setName(event.target.value);
+            setProblem(null);
+          }}
+        />
+        <button type="submit" className="btn-primary btn-sm">추가</button>
+      </form>
+      {problem && <p className="hm-add-pop-error" role="alert">{problem}</p>}
+
+      <div className="hm-add-pop-sep" />
+
+      <div className="hm-add-pop-head">
+        <b>관심종목 그룹에서 가져오기</b>
+      </div>
+      <div className="hm-add-pop-imports" role="group" aria-label="관심종목 그룹에서 가져오기">
+        {lists.map((list) => (
+          <button
+            key={list.id}
+            type="button"
+            className="hm-add-pop-import-btn"
+            onClick={() => setNotices(onImportWatchlist(list.id))}
+          >
+            <span>{list.name}</span>
+            <small>그룹 {list.groups.length}개</small>
+          </button>
+        ))}
+      </div>
+      <p className="hm-add-pop-note">선택한 관심종목 목록의 그룹이 테마로 복사됩니다. 원본 관심종목은 바뀌지 않습니다.</p>
+      {notices.length > 0 && (
+        <ul className="hm-add-pop-notices" role="status" aria-label="가져오기 결과">
+          {notices.map((notice) => <li key={notice}>{notice}</li>)}
+        </ul>
+      )}
+    </>
+  );
+
   return (
     <>
       <button
         ref={button}
         type="button"
-        className="btn-primary btn-sm"
+        className="btn-primary btn-sm hm-add-btn"
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => {
@@ -98,73 +166,120 @@ function AddThemePopover({
         <span>테마 추가</span>
       </button>
       {open && (
-        <Popover anchor={button} role="dialog" aria-label="테마 추가" onClose={close} className="hm-add-pop z-40">
-          <div className="hm-add-pop-head">
-            <b>새 테마 만들기</b>
-            <span>{themeCount} / {MAX_THEMES}</span>
-          </div>
-          <form
-            className="hm-add-pop-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const result = onCreateTheme(name);
-              if (result.ok) {
-                setName("");
-                setProblem(null);
-                setNotices([]);
-                setOpen(false);
-              } else {
-                setProblem(result.problem);
-              }
-            }}
-          >
-            <input
-              ref={input}
-              className="ui-field hm-add-pop-input"
-              aria-label="새 테마 이름"
-              placeholder={`테마 이름 (${MAX_THEME_NAME_CHARS}자까지)`}
-              value={name}
-              autoComplete="off"
-              onChange={(event) => {
-                setName(event.target.value);
-                setProblem(null);
-              }}
-            />
-            <button type="submit" className="btn-primary btn-sm">추가</button>
-          </form>
-          {problem && <p className="hm-add-pop-error" role="alert">{problem}</p>}
-
-          <div className="hm-add-pop-sep" />
-
-          <div className="hm-add-pop-head">
-            <b>관심종목 그룹에서 가져오기</b>
-          </div>
-          <div className="hm-add-pop-imports" role="group" aria-label="관심종목 그룹에서 가져오기">
-            {lists.map((list) => (
-              <button
-                key={list.id}
-                type="button"
-                className="hm-add-pop-import-btn"
-                onClick={() => setNotices(onImportWatchlist(list.id))}
-              >
-                <span>{list.name}</span>
-                <small>그룹 {list.groups.length}개</small>
+        desktop ? (
+          <Popover anchor={button} role="dialog" aria-label="테마 추가" onClose={close} className="hm-add-pop z-40">
+            {content}
+          </Popover>
+        ) : (
+          <DialogFrame labelledBy={titleId} width="w-[420px] max-w-full" onClose={close}>
+            <div className="ui-dialog-head">
+              <h2 id={titleId}>테마 추가</h2>
+              <button type="button" className="icon-btn hm-sheet-close" aria-label="닫기" onClick={close}>
+                <CloseIcon size={16} />
               </button>
-            ))}
-          </div>
-          <p className="hm-add-pop-note">선택한 관심종목 목록의 그룹이 테마로 복사됩니다. 원본 관심종목은 바뀌지 않습니다.</p>
-          {notices.length > 0 && (
-            <ul className="hm-add-pop-notices" role="status" aria-label="가져오기 결과">
-              {notices.map((notice) => <li key={notice}>{notice}</li>)}
-            </ul>
-          )}
-        </Popover>
+            </div>
+            <div className="hm-add-pop hm-add-sheet-body">{content}</div>
+          </DialogFrame>
+        )
+      )}
+    </>
+  );
+}
+
+interface ViewControlsProps {
+  settings: HeatmapSettings;
+  isBoard: boolean;
+  zoomed: boolean;
+  orderDisabled: boolean;
+  orderDisabledReason: string | undefined;
+  mapDisabledReason: string | undefined;
+  noTradedNote: string | undefined;
+  set<K extends keyof HeatmapSettings>(key: K, value: HeatmapSettings[K]): void;
+}
+
+function ViewControls({
+  settings,
+  isBoard,
+  zoomed,
+  orderDisabled,
+  orderDisabledReason,
+  mapDisabledReason,
+  noTradedNote,
+  set,
+}: ViewControlsProps) {
+  return (
+    <>
+      <span className="hm-toolbar-ctl" title={orderDisabledReason}>
+        <span className="hm-toolbar-label" aria-hidden="true">테마 순서</span>
+        <Segmented
+          label="테마 순서"
+          mode="pressed"
+          size="sm"
+          disabled={orderDisabled}
+          value={settings.order}
+          options={THEME_ORDERS.map((order) => ({ value: order, label: ORDER_LABEL[order], title: orderDisabledReason }))}
+          onChange={(order) => set("order", order)}
+        />
+      </span>
+      <span className="hm-toolbar-ctl">
+        <span className="hm-toolbar-label" aria-hidden="true">종목 정렬</span>
+        <Segmented
+          label="종목 정렬"
+          mode="pressed"
+          size="sm"
+          value={settings.sort}
+          options={SORT_MODES.map((mode) => ({ value: mode, label: SORT_LABEL[mode] }))}
+          onChange={(sort) => set("sort", sort)}
+        />
+      </span>
+      {isBoard && (
+        <>
+          <span className="hm-toolbar-ctl" title={mapDisabledReason}>
+            <span className="hm-toolbar-label" aria-hidden="true">배치</span>
+            <Segmented
+              label="배치"
+              mode="pressed"
+              size="sm"
+              disabled={zoomed}
+              value={settings.map}
+              options={MAP_LAYOUTS.map((layout) => ({ value: layout, label: MAP_LABEL[layout], title: mapDisabledReason }))}
+              onChange={(map) => set("map", map)}
+            />
+          </span>
+          <span className="hm-toolbar-ctl" title={noTradedNote}>
+            <span className="hm-toolbar-label" aria-hidden="true">칸 크기</span>
+            <Segmented
+              label="칸 크기"
+              mode="pressed"
+              size="sm"
+              value={settings.size}
+              options={SIZE_MODES.map((mode) => ({ value: mode, label: SIZE_LABEL[mode], title: mode === "traded" ? noTradedNote : undefined }))}
+              onChange={(size) => set("size", size)}
+            />
+            {noTradedNote && <span className="hm-toolbar-note" role="status">{noTradedNote}</span>}
+          </span>
+          <span className="hm-toolbar-ctl">
+            <span className="hm-toolbar-label" aria-hidden="true">색 범위</span>
+            <Segmented
+              label="색 범위"
+              mode="pressed"
+              size="sm"
+              value={String(settings.range)}
+              options={COLOR_RANGES.map((range) => ({ value: String(range), label: `±${range}%` }))}
+              onChange={(range) => set("range", COLOR_RANGES.find((value) => String(value) === range) ?? settings.range)}
+            />
+          </span>
+          <Legend range={settings.range} />
+        </>
       )}
     </>
   );
 }
 
 export function HeatmapToolbar({ settings, onChange, zoomed, tradedKnown, themeCount, query, searchMatchCount, onQueryChange, onCreateTheme, onImportWatchlist }: Props) {
+  const desktop = useMediaQuery(DESKTOP_QUERY);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsTitleId = useId();
   const set = <K extends keyof HeatmapSettings>(key: K, value: HeatmapSettings[K]) => onChange({ ...settings, [key]: value });
   const isBoard = settings.view === "board" || zoomed;
   const isAtlas = settings.view === "board" && settings.map === "all" && !zoomed;
@@ -202,70 +317,54 @@ export function HeatmapToolbar({ settings, onChange, zoomed, tradedKnown, themeC
       </div>
       {searchMatchCount !== null && <span className="hm-search-count" role="status">{searchMatchCount}건</span>}
       <div className="hm-toolbar-end">
-        <span className="hm-toolbar-ctl" title={orderDisabledReason}>
-          <span className="hm-toolbar-label" aria-hidden="true">테마 순서</span>
-          <Segmented
-            label="테마 순서"
-            mode="pressed"
-            size="sm"
-            disabled={orderDisabled}
-            value={settings.order}
-            options={THEME_ORDERS.map((order) => ({ value: order, label: ORDER_LABEL[order], title: orderDisabledReason }))}
-            onChange={(order) => set("order", order)}
+        {desktop ? (
+          <ViewControls
+            settings={settings}
+            isBoard={isBoard}
+            zoomed={zoomed}
+            orderDisabled={orderDisabled}
+            orderDisabledReason={orderDisabledReason}
+            mapDisabledReason={mapDisabledReason}
+            noTradedNote={noTradedNote}
+            set={set}
           />
-        </span>
-        <span className="hm-toolbar-ctl">
-          <span className="hm-toolbar-label" aria-hidden="true">종목 정렬</span>
-          <Segmented
-            label="종목 정렬"
-            mode="pressed"
-            size="sm"
-            value={settings.sort}
-            options={SORT_MODES.map((mode) => ({ value: mode, label: SORT_LABEL[mode] }))}
-            onChange={(sort) => set("sort", sort)}
-          />
-        </span>
-        {isBoard && (
+        ) : (
           <>
-            <span className="hm-toolbar-ctl" title={mapDisabledReason}>
-              <span className="hm-toolbar-label" aria-hidden="true">배치</span>
-              <Segmented
-                label="배치"
-                mode="pressed"
-                size="sm"
-                disabled={zoomed}
-                value={settings.map}
-                options={MAP_LAYOUTS.map((layout) => ({ value: layout, label: MAP_LABEL[layout], title: mapDisabledReason }))}
-                onChange={(map) => set("map", map)}
-              />
-            </span>
-            <span className="hm-toolbar-ctl" title={noTradedNote}>
-              <span className="hm-toolbar-label" aria-hidden="true">칸 크기</span>
-              <Segmented
-                label="칸 크기"
-                mode="pressed"
-                size="sm"
-                value={settings.size}
-                options={SIZE_MODES.map((mode) => ({ value: mode, label: SIZE_LABEL[mode], title: mode === "traded" ? noTradedNote : undefined }))}
-                onChange={(size) => set("size", size)}
-              />
-              {noTradedNote && <span className="hm-toolbar-note" role="status">{noTradedNote}</span>}
-            </span>
-            <span className="hm-toolbar-ctl">
-              <span className="hm-toolbar-label" aria-hidden="true">색 범위</span>
-              <Segmented
-                label="색 범위"
-                mode="pressed"
-                size="sm"
-                value={String(settings.range)}
-                options={COLOR_RANGES.map((range) => ({ value: String(range), label: `±${range}%` }))}
-                onChange={(range) => set("range", COLOR_RANGES.find((value) => String(value) === range) ?? settings.range)}
-              />
-            </span>
-            <Legend range={settings.range} />
+            <button
+              type="button"
+              className="btn btn-sm hm-settings-btn"
+              aria-haspopup="dialog"
+              aria-expanded={settingsOpen}
+              onClick={() => setSettingsOpen(true)}
+            >
+              <SlidersIcon size={14} />
+              <span>보기 설정</span>
+            </button>
+            {settingsOpen && (
+              <DialogFrame labelledBy={settingsTitleId} width="w-[420px] max-w-full" onClose={() => setSettingsOpen(false)}>
+                <div className="ui-dialog-head">
+                  <h2 id={settingsTitleId}>보기 설정</h2>
+                  <button type="button" className="icon-btn hm-sheet-close" aria-label="닫기" onClick={() => setSettingsOpen(false)}>
+                    <CloseIcon size={16} />
+                  </button>
+                </div>
+                <div className="hm-settings-sheet">
+                  <ViewControls
+                    settings={settings}
+                    isBoard={isBoard}
+                    zoomed={zoomed}
+                    orderDisabled={orderDisabled}
+                    orderDisabledReason={orderDisabledReason}
+                    mapDisabledReason={mapDisabledReason}
+                    noTradedNote={noTradedNote}
+                    set={set}
+                  />
+                </div>
+              </DialogFrame>
+            )}
           </>
         )}
-        <AddThemePopover themeCount={themeCount} onCreateTheme={onCreateTheme} onImportWatchlist={onImportWatchlist} />
+        <AddThemePopover desktop={desktop} themeCount={themeCount} onCreateTheme={onCreateTheme} onImportWatchlist={onImportWatchlist} />
       </div>
     </div>
   );

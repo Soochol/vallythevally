@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { HEATMAP_TABLE, heatmapQuote, seedHeatmapThemes, type HeatmapTable } from "./fixtures/heatmap-data";
 import { cell, expect, pollSaved, test, withFirstChart, type Scenario } from "./harness";
+import { expectInputsReadable, expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -138,4 +139,53 @@ test("색 범위를 ±15로 바꾸면 리스트 테마 머리의 등락 강도 �
   await expect(page).toHaveURL(/[?&]range=15(&|$)/);
   await main(page).getByRole("tab", { name: "리스트" }).click();
   await expect(chipsHead).toHaveAttribute("data-level", "1");
+});
+
+test.describe("휴대폰 리스트 보기", () => {
+  test.use(PHONE);
+
+  test("390×844에서 리스트 줄 48px·터치 대상 44px·그룹/줄 메뉴·보기 설정 시트와 넘침 없음을 지킨다", async ({ page, scenario }) => {
+    seedHeatmapThemes(scenario, table());
+    await page.goto("/heatmap");
+
+    const freshness = page.locator(".page-frame-freshness");
+    await expect(freshness).toBeVisible();
+    expect((await freshness.boundingBox())!.height).toBeLessThanOrEqual(32);
+
+    const firstRow = row(page, "005930");
+    await expect(firstRow).toBeVisible();
+    expect((await firstRow.boundingBox())!.height).toBeGreaterThanOrEqual(47.5);
+    await expect(firstRow.locator(".hm-list-rm")).toHaveCount(0);
+
+    const grip = listGroup(page, "반도체").locator(".hm-list-grip");
+    const gripBox = (await grip.boundingBox())!;
+    expect(gripBox.width).toBeGreaterThanOrEqual(43.5);
+    expect(gripBox.height).toBeGreaterThanOrEqual(43.5);
+    expect(await grip.evaluate((el) => getComputedStyle(el).touchAction)).toBe("none");
+
+    await expectTouchTargets(page);
+    await expectNoHorizontalScroll(page);
+    await expectInputsReadable(page);
+
+    await listGroup(page, "반도체").getByRole("button", { name: "반도체 메뉴", exact: true }).click();
+    const groupMenu = page.getByRole("menu", { name: "반도체 메뉴", exact: true });
+    await expect(groupMenu.getByRole("menuitem", { name: "확대", exact: true })).toBeVisible();
+    await expect(groupMenu.getByRole("menuitem", { name: "종목 추가", exact: true })).toBeVisible();
+    await expect(groupMenu.getByRole("menuitem", { name: "이름 바꾸기", exact: true })).toBeVisible();
+    await expect(groupMenu.getByRole("menuitem", { name: "지우기", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await firstRow.getByRole("button", { name: "삼성전자 메뉴", exact: true }).click();
+    const rowMenu = page.getByRole("menu", { name: "삼성전자 칸 동작", exact: true });
+    await expect(rowMenu.getByRole("menuitem", { name: "이 테마에서 빼기", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await main(page).getByRole("button", { name: "보기 설정", exact: true }).click();
+    const settingsSheet = page.getByRole("dialog", { name: "보기 설정", exact: true });
+    await expect(settingsSheet).toBeVisible();
+    await settingsSheet.getByRole("group", { name: "종목 정렬" }).getByRole("button", { name: "거래대금" }).click();
+    await expect(page).toHaveURL(/[?&]sort=traded(&|$)/);
+    await settingsSheet.getByRole("button", { name: "닫기", exact: true }).click();
+    await expect(settingsSheet).toHaveCount(0);
+  });
 });
