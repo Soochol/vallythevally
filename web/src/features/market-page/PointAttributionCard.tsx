@@ -3,7 +3,7 @@ import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScop
 import { useMarketDerived } from "../../api/marketOverview";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { Badge } from "../ui/Badge";
-import { CardShell, EmptyNote, Loaded, PartView } from "./CardPart";
+import { CardShell, EmptyNote, Loaded, PartView, SnapshotBadge } from "./CardPart";
 import { attributionBarPercent, formatPercent, MARKET_LABEL } from "./derivedFormat";
 import { signedPoints, signedRate, toneOf } from "./marketFormat";
 
@@ -65,6 +65,7 @@ export function PointAttributionCard({ scope, enabled }: { scope: MarketOverview
             <span className="mk-basis-item" data-testid="attribution-concentration">
               <Badge>상위 2종목 집중도 {formatPercent(attribution.topTwoConcentrationPct)}</Badge>
             </span>
+            <SnapshotBadge day={attribution.snapshotDay} />
           </>
         )
       }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverviewIndexCard";
-import { attributionBarPercent, bucketTone, formatPercent, formatViTime, maSparklinePath, maSparklinePoints, scopeLabel, thrustToneOf, viKindLabel } from "./derivedFormat";
+import { attributionBarPercent, bucketTone, formatPercent, formatSnapshotDayLabel, formatViTime, maSparklinePath, maSparklinePoints, scopeLabel, thrustToneOf, viKindLabel } from "./derivedFormat";
 import { resolveFreshness } from "./MarketPage";
 import { activeMarketOf, scopeOf } from "./marketUrlState";
 
@@ -33,6 +33,8 @@ describe("derivedFormat", () => {
     expect(viKindLabel({ staticVi: false, dynamicVi: true })).toBe("동적");
     expect(viKindLabel({ staticVi: false, dynamicVi: false })).toBe("VI");
     expect(formatPercent(54.26)).toBe("54.3%");
+    expect(formatSnapshotDayLabel("2026-11-06")).toBe("11/06 마감 기준");
+    expect(formatSnapshotDayLabel("2026-01-09")).toBe("01/09 마감 기준");
   });
 
   it("기여도 막대 비율, 추세 톤, MA 스파크라인 경로를 계산한다", () => {

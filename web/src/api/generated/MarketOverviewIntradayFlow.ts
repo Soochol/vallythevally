@@ -3,4 +3,4 @@ import type { KstDate } from "./KstDate";
 import type { MarketOverviewContext } from "./MarketOverviewContext";
 import type { MarketOverviewIntradayPoint } from "./MarketOverviewIntradayPoint";
 
-export type MarketOverviewIntradayFlow = { context: MarketOverviewContext, day: KstDate, points: Array<MarketOverviewIntradayPoint>, };
+export type MarketOverviewIntradayFlow = { context: MarketOverviewContext, day: KstDate, points: Array<MarketOverviewIntradayPoint>, snapshotDay?: KstDate, };

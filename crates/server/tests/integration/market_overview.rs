@@ -72,7 +72,7 @@ impl Harness {
 
     async fn start_sampled(clock_at: KstTime, samples: &Path) -> Harness {
         let fake = ScriptedTransport::new();
-        let clock = Clock::fake(clock_at);
+        let clock = Clock::frozen(clock_at);
         let auth = KiwoomAuth::new(Secret::new("FAKE_KEY".into()), Secret::new("FAKE_SECRET".into()), None);
         let rest = KiwoomRest::with_send_spacing(fake.transport(), auth, clock.clone(), Duration::from_millis(260));
         let tmp = tempfile::tempdir().unwrap();
@@ -423,7 +423,8 @@ async fn the_days_samples_continue_after_a_restart_and_go_after_the_next_0745() 
     second.minute().await;
     assert_eq!(files_in(dir.path()), Vec::<String>::new(), "07:45가 지나면 지난날 표본을 지운다");
     let next = second.ok("/api/market-overview/flow/intraday?market=kospi").await;
-    assert_eq!((minutes_of(&next).len(), &next["day"]), (0, &json!("2026-11-10")));
+    assert_eq!((&next["day"], &next["snapshotDay"]), (&json!("2026-11-09"), &json!("2026-11-09")));
+    assert!(!minutes_of(&next).is_empty());
 }
 
 #[tokio::test]

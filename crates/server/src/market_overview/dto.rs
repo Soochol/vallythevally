@@ -176,6 +176,9 @@ pub struct MarketOverviewIntradayFlow {
     pub context: MarketOverviewContext,
     pub day: KstDate,
     pub points: Vec<MarketOverviewIntradayPoint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub snapshot_day: Option<KstDate>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -250,6 +253,9 @@ pub struct MarketOverviewVenueShare {
     pub nxt_trade_value_eok: f64,
     pub krx_ratio_pct: f64,
     pub nxt_ratio_pct: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub snapshot_day: Option<KstDate>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -273,6 +279,9 @@ pub struct MarketOverviewAttribution {
     pub top_positive: Vec<MarketOverviewAttributionRow>,
     pub top_negative: Vec<MarketOverviewAttributionRow>,
     pub top_two_concentration_pct: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub snapshot_day: Option<KstDate>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -422,6 +431,9 @@ pub struct MarketOverviewSessionDna {
     pub krx_trade_value_eok: f64,
     pub nxt_trade_value_eok: f64,
     pub windows: Vec<MarketOverviewSessionWindow>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub snapshot_day: Option<KstDate>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -459,6 +471,9 @@ pub struct MarketOverviewBrokerBook {
     pub top_sell_pressure: Vec<MarketOverviewOrderbookStock>,
     pub foreign_leaders: Vec<MarketOverviewFlowLeader>,
     pub program_leaders: Vec<MarketOverviewFlowLeader>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub snapshot_day: Option<KstDate>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]

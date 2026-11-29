@@ -196,5 +196,6 @@ pub fn build_broker_book(
         top_sell_pressure,
         foreign_leaders,
         program_leaders,
+        snapshot_day: None,
     })
 }

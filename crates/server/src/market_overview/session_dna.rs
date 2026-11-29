@@ -156,5 +156,6 @@ pub fn build_session_dna(
         krx_trade_value_eok: scoped_trade_value_eok(krx, catalog, scope),
         nxt_trade_value_eok: scoped_trade_value_eok(nxt, catalog, scope),
         windows,
+        snapshot_day: None,
     })
 }

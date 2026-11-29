@@ -12,6 +12,7 @@ mod samples;
 mod session;
 pub mod session_dna;
 mod shared;
+pub mod snapshot_store;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -64,6 +65,7 @@ pub struct MarketOverview {
     pub(crate) derived_ma_cache: derived::DerivedMaCache,
     financial_db_path: Mutex<Option<PathBuf>>,
     disclosure_cache: disclosures::DisclosureCache,
+    pub(crate) snapshot_throttle: snapshot_store::SnapshotThrottle,
 }
 
 pub fn overview_source(st: &AppState) -> Picked<dyn OverviewSource> {
@@ -83,6 +85,7 @@ impl MarketOverview {
             derived_ma_cache: derived::DerivedMaCache::default(),
             financial_db_path: Mutex::default(),
             disclosure_cache: disclosures::DisclosureCache::default(),
+            snapshot_throttle: snapshot_store::SnapshotThrottle::default(),
         }
     }
 

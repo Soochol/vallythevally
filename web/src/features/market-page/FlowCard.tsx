@@ -6,7 +6,7 @@ import { useMarketFlow, useMarketIntraday } from "../../api/marketOverview";
 import { formatKstClock } from "../../chart/time";
 import { useOverviewOn } from "../status/marketFeed";
 import { Badge } from "../ui/Badge";
-import { CardError, CardShell, EmptyNote, FeedUnavailable, Loaded, MarketBasisBadge } from "./CardPart";
+import { CardError, CardShell, EmptyNote, FeedUnavailable, Loaded, MarketBasisBadge, SnapshotBadge } from "./CardPart";
 import { cumulativeLines, lastValues, linePath, nearestTime, SUBJECT_LABEL, SUBJECTS, spreadLabels, valuesAt, yFraction, zeroY, type CumulativeLines, type Subject } from "./cumulativeLines";
 import { investorTotals } from "./investorTotals";
 import { signedEok, toneOf } from "./marketFormat";
@@ -97,36 +97,45 @@ function LinesPointer({ lines }: { lines: CumulativeLines }) {
 function IntradayLines({ market, enabled }: { market: Market; enabled: boolean }) {
   const on = useOverviewOn("intradayFlow");
   const query = useMarketIntraday(market, { enabled: enabled && on });
-  if (!on) return <FeedUnavailable />;
   return (
-    <Loaded query={query} label="장중 누적선" skeleton={LINES_SKELETON}>
-      {(flow) => {
-        const lines = cumulativeLines(flow.points);
-        if (lines === null) return <EmptyNote>오늘 쌓인 장중 표본이 없습니다</EmptyNote>;
-        const ticks = [lines.max, (lines.max + lines.min) / 2, lines.min];
-        const middle = Math.round((lines.from + lines.to) / 2);
-        return (
-          <div className="mk-lines">
-            <ul className="mk-lines-yaxis" aria-hidden="true">
-              {ticks.map((eok, index) => <li key={index}>{signedEok(Math.round(eok))}</li>)}
-            </ul>
-            <div className="mk-lines-body">
-              <LinesPlot lines={lines} />
-              <LinesPointer lines={lines} />
-            </div>
-            <LineEnds lines={lines} />
-            <ul className="mk-lines-xaxis" aria-hidden="true">
-              {[lines.from, middle, lines.to].map((at) => <li key={at}>{formatKstClock(at)}</li>)}
-            </ul>
-            <ul className="mk-legend" aria-label="누적선 범례">
-              {SUBJECTS.map((subject) => (
-                <li key={subject} data-subject={subject}><i className="mk-swatch" data-series={subject} aria-hidden="true" />{SUBJECT_LABEL[subject]}</li>
-              ))}
-            </ul>
-          </div>
-        );
-      }}
-    </Loaded>
+    <section className="mk-flow-part mk-flow-lines" aria-label="오늘 누적선">
+      <div className="mk-part-head">
+        <h4>오늘 누적선</h4>
+        <SnapshotBadge day={query.data?.snapshotDay} />
+      </div>
+      {!on ? (
+        <FeedUnavailable />
+      ) : (
+        <Loaded query={query} label="장중 누적선" skeleton={LINES_SKELETON}>
+          {(flow) => {
+            const lines = cumulativeLines(flow.points);
+            if (lines === null) return <EmptyNote>오늘 쌓인 장중 표본이 없습니다</EmptyNote>;
+            const ticks = [lines.max, (lines.max + lines.min) / 2, lines.min];
+            const middle = Math.round((lines.from + lines.to) / 2);
+            return (
+              <div className="mk-lines">
+                <ul className="mk-lines-yaxis" aria-hidden="true">
+                  {ticks.map((eok, index) => <li key={index}>{signedEok(Math.round(eok))}</li>)}
+                </ul>
+                <div className="mk-lines-body">
+                  <LinesPlot lines={lines} />
+                  <LinesPointer lines={lines} />
+                </div>
+                <LineEnds lines={lines} />
+                <ul className="mk-lines-xaxis" aria-hidden="true">
+                  {[lines.from, middle, lines.to].map((at) => <li key={at}>{formatKstClock(at)}</li>)}
+                </ul>
+                <ul className="mk-legend" aria-label="누적선 범례">
+                  {SUBJECTS.map((subject) => (
+                    <li key={subject} data-subject={subject}><i className="mk-swatch" data-series={subject} aria-hidden="true" />{SUBJECT_LABEL[subject]}</li>
+                  ))}
+                </ul>
+              </div>
+            );
+          }}
+        </Loaded>
+      )}
+    </section>
   );
 }
 
@@ -162,10 +171,7 @@ export function FlowCard({ scope, market, period, enabled }: { scope: MarketOver
             }}
           </Loaded>}
         </section>
-        <section className="mk-flow-part mk-flow-lines" aria-label="오늘 누적선">
-          <h4>오늘 누적선</h4>
-          <IntradayLines market={market} enabled={enabled} />
-        </section>
+        <IntradayLines market={market} enabled={enabled} />
       </div>
     </CardShell>
   );

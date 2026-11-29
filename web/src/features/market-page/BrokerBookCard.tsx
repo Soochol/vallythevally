@@ -4,7 +4,7 @@ import type { MarketOverviewOrderbookStock } from "../../api/generated/MarketOve
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import { useMarketPro } from "../../api/marketOverview";
 import { useSendSymbol } from "../pages/sendSymbol";
-import { CardShell, EmptyNote, Loaded, PartView, ScopeBasisBadge } from "./CardPart";
+import { CardShell, EmptyNote, Loaded, PartView, ScopeBasisBadge, SnapshotBadge } from "./CardPart";
 import { formatPercent } from "./derivedFormat";
 import { signedEok, signedRate, toneOf } from "./marketFormat";
 import { formatShares, orderbookPressureOf, signedShares } from "./proFormat";
@@ -132,9 +132,19 @@ function BrokerBookBody({ book }: { book: MarketOverviewBrokerBook }) {
 
 export function BrokerBookCard({ scope, enabled }: { scope: MarketOverviewScope; enabled: boolean }) {
   const query = useMarketPro(scope, { enabled });
+  const book = query.data?.brokerBook.status === "ok" ? query.data.brokerBook.value : null;
 
   return (
-    <CardShell title="창구·호가 압력" card="broker-book" basis={<ScopeBasisBadge scope={scope} />}>
+    <CardShell
+      title="창구·호가 압력"
+      card="broker-book"
+      basis={
+        <>
+          <ScopeBasisBadge scope={scope} />
+          <SnapshotBadge day={book?.snapshotDay} />
+        </>
+      }
+    >
       <Loaded query={query} label="창구·호가 압력" skeleton={PRO_SKELETON}>
         {(card) => (
           <PartView part={card.brokerBook} onRetry={() => void query.refetch()}>

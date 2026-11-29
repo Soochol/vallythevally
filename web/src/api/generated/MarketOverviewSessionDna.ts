@@ -3,4 +3,4 @@ import type { KstDate } from "./KstDate";
 import type { MarketOverviewSessionWindow } from "./MarketOverviewSessionWindow";
 import type { MarketOverviewSessionWindowId } from "./MarketOverviewSessionWindowId";
 
-export type MarketOverviewSessionDna = { day: KstDate, activeWindow: MarketOverviewSessionWindowId | null, krxTradeValueEok: number, nxtTradeValueEok: number, windows: Array<MarketOverviewSessionWindow>, };
+export type MarketOverviewSessionDna = { day: KstDate, activeWindow: MarketOverviewSessionWindowId | null, krxTradeValueEok: number, nxtTradeValueEok: number, windows: Array<MarketOverviewSessionWindow>, snapshotDay?: KstDate, };

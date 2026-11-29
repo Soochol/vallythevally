@@ -151,6 +151,7 @@
 .mk-flow-part { display: flex; flex-direction: column; gap: var(--size-8); min-width: 0; }
 .mk-flow-lines { flex: 1; }
 .mk-flow-part h4, .mk-panel-subhead, .mk-streaks h4, .mk-xray-part h4, .mk-attr-group h4, .mk-book-group h4 { margin: 0; color: var(--text-2); font-size: var(--fs-s); font-weight: 600; }
+.mk-part-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-6); }
 .mk-swatch { display: inline-block; flex: none; width: var(--size-16); height: 0; margin-right: var(--size-5); vertical-align: middle; border-top: var(--size-2) solid var(--text-2); }
 .mk-swatch[data-series="individual"] { border-top-color: var(--series-1); }
 .mk-swatch[data-series="foreign"] { border-top-color: var(--series-2); }
