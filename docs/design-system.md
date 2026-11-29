@@ -37,7 +37,7 @@
 
 화면 높이가 줄면 내용 영역 안에서 스크롤하게 한다. 대화상자 하단의 저장과 취소는 내용 밖에 둔다. 페이지 자체의 크기를 늘리거나 필요한 조작을 잘라 숨기지 않는다. 탭은 좌우 화살표, Tab, Escape와 닫은 뒤 포커스 복귀를 확인한다.
 
-작업 영역 창 안의 머리 높이는 `--win-head-h`(32px), 표 열 머리는 `--win-colhead-h`(24px)로 맞춘다. 목록형 창(관심종목·스크리너·순위·스캐너·테마) 행은 `--row-h`에 `--list-fs`(13px), 촘촘한 시세 창(체결·프로그램 체결·거래원·고래) 행은 `--tape-row-h`(24px, 밀도 무관)에 `--list-fs`(13px)를 쓴다. 띠 배경은 `--strip-bg`(glass에서 투명 허용), 붙박이 열 머리와 가림 면은 항상 불투명한 `--strip-cover`(glass에서 `--glass-solid`)를 쓴다. 고른 줄(`data-active`, `--accent-soft` 바탕) 안의 흐린 글자(`.text-text-3`)는 `--text-2`로 올려 대비를 지킨다.
+작업 영역 창 안의 머리 높이는 `--win-head-h`(32px), 표 열 머리는 `--win-colhead-h`(24px)로 맞춘다. 목록형 창(관심종목·스크리너·순위·스캐너·테마) 행은 `--row-h`에 `--list-fs`(13px), 촘촘한 시세 창(체결·프로그램 체결·거래원·고래) 행은 `--tape-row-h`(24px, 밀도 무관)에 `--list-fs`(13px)를 쓴다. 띠 배경은 `--strip-bg`(glass에서 투명 허용), 붙박이 열 머리와 가림 면은 항상 불투명한 `--strip-cover`(glass에서 `--glass-solid`)를 쓴다. 고른 줄(`data-active`, `--accent-soft` 바탕) 안의 흐린 글자(`.text-text-3`)는 `--text-2`로 올려 대비를 지킨다. 모든 창 뿌리(`.dock-window-host`)는 `container-type: inline-size`를 두고, 좁은 폭에서는 머리에 가로 스크롤을 두지 않고 컨테이너 쿼리로 덜 중요한 조작부부터 숨겨 각 창의 `minSize.w`에서 가로 넘침이 없어야 한다.
 
 ### 화면 틀
 
