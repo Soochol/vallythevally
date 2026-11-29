@@ -37,6 +37,7 @@ async fn serve(socket: WebSocket, st: Arc<AppState>, hub: HubHandle) {
     let mut collector_notices = st.system.collector().map(|board| board.subscribe_notices());
     let mut trading_changes = st.accounts.subscribe_changes();
     let mut auto_order_changes = st.auto_orders.subscribe();
+    let mut accumulate_events = st.accumulate.subscribe_events();
     hub.send_to(conn, ServerMessage::KiwoomLink { status: kiwoom_status(&st) });
     let mut market_source_changes = st.market_control.subscribe();
     let mut market_source_sent = st.market_control.snapshot();
@@ -71,6 +72,16 @@ async fn serve(socket: WebSocket, st: Arc<AppState>, hub: HubHandle) {
                 Ok(crate::trading::AutoOrderBroadcast::Removed(id)) => hub.send_to(conn, ServerMessage::AutoOrderRemoved { id }),
                 Ok(crate::trading::AutoOrderBroadcast::MasterChanged(enabled)) => hub.send_to(conn, ServerMessage::AutoOrderMasterChanged { enabled }),
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            },
+            event = accumulate_events.recv() => match event {
+                Ok(crate::accumulate::AccumulateEvent::Changed) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    hub.send_to(conn, ServerMessage::AccumulateChanged);
+                }
+                Ok(crate::accumulate::AccumulateEvent::RunRecorded(run)) => {
+                    let dto = crate::accumulate::run_to_api(&st, &run);
+                    hub.send_to(conn, ServerMessage::AccumulateRunRecorded { run: Box::new(dto) });
+                }
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
             },
             changed = link_changes.changed() => {

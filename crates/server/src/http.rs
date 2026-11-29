@@ -97,6 +97,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(crate::account_routes::routes(state.clone()))
         .merge(crate::collector::routes())
         .merge(crate::trading::routes(state.clone()))
+        .merge(crate::accumulate::routes(state.clone()))
         .route("/api", any(api_not_found))
         .route("/api/{*rest}", any(api_not_found))
         .method_not_allowed_fallback(method_not_allowed)

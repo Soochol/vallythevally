@@ -120,7 +120,7 @@ impl Accounts {
         known.ok_or(TradingError::UnknownAccount)
     }
 
-    fn listing(&self) -> Vec<api::OrdersAccount> {
+    pub fn listing(&self) -> Vec<api::OrdersAccount> {
         self.lines().into_iter().map(|line| line.service.listing(&line.alias, line.market)).collect()
     }
 

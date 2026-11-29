@@ -30,6 +30,8 @@ export type WhaleSocketEvent = Extract<ServerMessage, { type: "whale_snapshot" |
 
 export type TradingAccountChange = Extract<ServerMessage, { type: "trading_account_changed" }>;
 
+export type AccumulateSocketEvent = Extract<ServerMessage, { type: "accumulate_changed" | "accumulate_run_recorded" }>;
+
 export interface FeedRequest {
   symbol: SymbolCode;
   kind: FeedKind;
@@ -113,6 +115,7 @@ export class MarketSocket implements MarketSocketLike {
   private readonly quoteHandlers = new Set<(e: QuoteEvent) => void>();
   private readonly viHandlers = new Set<(e: ViEvent) => void>();
   private readonly whaleHandlers = new Set<(e: WhaleSocketEvent) => void>();
+  private readonly accumulateHandlers = new Set<(event: AccumulateSocketEvent) => void>();
   private readonly feedTaps = new Set<(request: FeedRequest, event: FeedEvent, sub: string) => void>();
   private readonly tradingAccountHandlers = new Set<(change: TradingAccountChange) => void>();
 
@@ -202,6 +205,11 @@ export class MarketSocket implements MarketSocketLike {
     return () => this.tradingAccountHandlers.delete(handler);
   }
 
+  watchAccumulate(handler: (event: AccumulateSocketEvent) => void): () => void {
+    this.accumulateHandlers.add(handler);
+    return () => this.accumulateHandlers.delete(handler);
+  }
+
   private connect(): void {
     this.timer = null;
     const transport = (this.opts.connect ?? browserConnect)(this.opts.url(), {
@@ -283,6 +291,10 @@ export class MarketSocket implements MarketSocketLike {
         return this.opts.onCollectorDaemon?.(m.judgment, m.at);
       case "trading_account_changed":
         for (const handler of this.tradingAccountHandlers) handler(m);
+        return;
+      case "accumulate_changed":
+      case "accumulate_run_recorded":
+        for (const handler of this.accumulateHandlers) handler(m);
         return;
       default:
         return;
