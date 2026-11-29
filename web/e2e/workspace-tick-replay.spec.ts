@@ -1180,10 +1180,15 @@ test("통합 복기 탐색 중 차트 힌트 없이 하단 툴바의 Space 여�
   const spaceHint = cell(page).getByTestId("chart-replay-space-hint");
   const startBtn = exploreDock(page).getByTestId("explore-replay-start-tick");
   await expect(spaceHint).toHaveCount(0);
+  await expect(exploreDock(page).getByTestId("replay-mode-switch")).toHaveCount(0);
+  await expect(exploreDock(page).getByTestId("explore-replay-time")).toHaveCount(0);
+  await expect(exploreDock(page)).not.toContainText("1분 스냅샷");
+  await expect(exploreDock(page).getByTestId("explore-replay-guide")).toHaveText("차트 가리키기");
   await expect(startBtn).toBeDisabled();
   await expect(startBtn.locator("kbd")).toHaveText("Space");
   await expect(startBtn).toHaveText("Space 여기서 틱 재생");
   expect((await startBtn.textContent()) ?? "").not.toMatch(/\d{2}:\d{2}/);
+  await expect.poll(() => startBtn.evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(22);
   await expect.poll(() => startBtn.evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
 
   await hoverBar(page, at(MIDNIGHT, 9, 2));
@@ -1193,7 +1198,10 @@ test("통합 복기 탐색 중 차트 힌트 없이 하단 툴바의 Space 여�
   await expect(startBtn).toHaveText("Space 여기서 틱 재생");
   await expect(startBtn).not.toContainText("09:02");
   expect((await startBtn.textContent()) ?? "").not.toMatch(/\d{2}:\d{2}/);
-  await expect(exploreDock(page).getByTestId("explore-replay-time")).toContainText("09:02");
+  await expect(exploreDock(page).getByTestId("explore-replay-symbol")).toHaveText("삼성전자");
+  await expect(exploreDock(page).getByTestId("explore-replay-time")).toHaveCount(0);
+  await expect(exploreDock(page).getByTestId("explore-replay-status")).toHaveCount(0);
+  await expect(exploreDock(page)).not.toContainText("1분 스냅샷");
   await expect.poll(() => startBtn.evaluate((el) => getComputedStyle(el).animationName)).toBe("trd-space-breathe");
 
   await page.emulateMedia({ reducedMotion: "reduce" });
