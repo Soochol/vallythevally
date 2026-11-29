@@ -186,6 +186,13 @@
   color: var(--text-3);
   font-size: var(--fs-xs);
 }
+.tm-book-error {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--size-6);
+  color: var(--danger);
+}
 .tm-lvl {
   display: grid;
   grid-template-columns: 1fr 66px 1fr;

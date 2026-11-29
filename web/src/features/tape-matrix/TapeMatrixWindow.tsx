@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
+import type { SubErrorCode } from "../../api/generated/SubErrorCode";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { getJson } from "../../api/http";
@@ -72,6 +73,19 @@ export function priceToneClass(price: number, prevClose: number | null): string 
   return "";
 }
 
+export function tapeRejectedMessage(code: SubErrorCode): string {
+  switch (code) {
+    case "realtime_limit":
+      return "실시간 슬롯 한도 초과로 갱신이 제한됩니다";
+    case "unknown_symbol":
+      return "조회할 수 없는 종목입니다";
+    case "kiwoom_unavailable":
+      return "실시간 호가 서버에 연결할 수 없습니다";
+    case "bad_request":
+      return "잘못된 호가 구독 요청입니다";
+  }
+}
+
 function TapeCard({
   code,
   index,
@@ -125,12 +139,31 @@ function TapeCard({
         <button type="button" className="tm-card-act" aria-label="뒤로 이동" disabled={index === total - 1} onClick={() => onMove(index, index + 1)}>›</button>
         <button type="button" className="tm-card-act" aria-label={`${code} 제거`} onClick={() => onRemove(code)}><CloseIcon size={12} /></button>
       </div>
-      {feed.rejected === "realtime_limit" && (
-        <div className="tm-limit" data-testid={`tape-limit-${code}`}>실시간 슬롯 한도 초과로 갱신이 제한됩니다</div>
+      {feed.rejected !== null && (
+        <div
+          className="tm-limit"
+          data-testid={feed.rejected === "realtime_limit" ? `tape-limit-${code}` : `tape-rejected-${code}`}
+        >
+          {tapeRejectedMessage(feed.rejected)}
+        </div>
+      )}
+      {!feed.connected && (asks.length > 0 || bids.length > 0) && (
+        <div className="tm-limit" data-testid={`tape-disconnected-${code}`}>실시간 끊김</div>
       )}
       <div className="tm-book">
         {asks.length === 0 && bids.length === 0 ? (
-          <div className="tm-book-empty">호가 대기 중</div>
+          feed.snapshotFailed ? (
+            <div className="tm-book-empty tm-book-error" data-testid={`tape-error-${code}`}>
+              <span>받지 못했습니다</span>
+              <button type="button" className="btn btn-sm" onClick={feed.retry}>다시 시도</button>
+            </div>
+          ) : !feed.connected ? (
+            <div className="tm-book-empty" data-testid={`tape-disconnected-${code}`}>실시간 끊김</div>
+          ) : feed.rejected !== null && feed.rejected !== "realtime_limit" ? (
+            <div className="tm-book-empty">{tapeRejectedMessage(feed.rejected)}</div>
+          ) : (
+            <div className="tm-book-empty">호가 대기 중</div>
+          )
         ) : (
           <>
             {asks.map((level, i) => {
