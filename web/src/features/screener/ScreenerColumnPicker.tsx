@@ -46,7 +46,7 @@ export function ScreenerColumnPicker({ rows }: { rows: readonly ScreenerRow[] })
         ref={trigger}
         type="button"
         data-chart-control
-        className={`inline-flex h-[var(--ctl-xs)] flex-none items-center gap-1 rounded-s px-1.5 text-xs font-[500] ${
+        className={`inline-flex h-[var(--ctl-xs)] flex-none items-center gap-1 rounded-s px-1.5 text-xs font-[500] phone:h-11 phone:min-w-11 phone:justify-center phone:px-2 ${
           open || customized
             ? "bg-accent-soft text-accent shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_35%,transparent)]"
             : "text-text-2 hover:bg-[var(--hover)] hover:text-text"

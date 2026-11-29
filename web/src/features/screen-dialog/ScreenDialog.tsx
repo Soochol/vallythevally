@@ -55,7 +55,7 @@ function ScreenDialogBody({ window }: { window: WindowId | null }) {
         <h2 id={`${ids}-title`} className="min-w-0 flex-1 truncate text-l font-[600]">
           {chosen.stored ? "조건식 편집" : "새 조건식"}
         </h2>
-        <button type="button" className="icon-btn flex-none" aria-label="닫기" title="닫기 (Esc)" onClick={dismiss}>
+        <button type="button" className="icon-btn flex-none phone:h-11 phone:w-11" aria-label="닫기" title="닫기 (Esc)" onClick={dismiss}>
           <CloseIcon />
         </button>
       </div>

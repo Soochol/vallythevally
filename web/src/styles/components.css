@@ -104,6 +104,13 @@
   .ui-live-dot[data-state="loading"] { background:var(--warning); }
   .ui-live-dot[data-state="failed"] { background:var(--danger); }
   .ui-live-pause { flex:none; width:var(--ctl-s); height:var(--ctl-s); }
+
+  @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
+    .touch-area { position: relative; }
+    .touch-area::after { content: ""; position: absolute; inset: 50% auto auto 50%; width: max(100%, var(--touch-min)); height: max(100%, var(--touch-min)); transform: translate(-50%, -50%); }
+    .ui-seg .ui-seg-item,
+    .ui-seg[data-size=sm] .ui-seg-item { min-height: var(--touch-min); min-width: var(--touch-min); }
+  }
 }
 
 [data-active] .text-text-3, [data-active] .rk-tone-flat { color:var(--text-2); }

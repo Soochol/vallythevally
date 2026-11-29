@@ -31,7 +31,7 @@ function PhonePageMenuButton() {
   }));
   return (
     <div ref={root} className="flex-none phone-land:hidden">
-      <button type="button" className="icon-btn h-9 w-9" aria-label="페이지 이동" title="페이지 이동" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+      <button type="button" className="icon-btn h-11 w-11" aria-label="페이지 이동" title="페이지 이동" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
         <WorkspaceIcon size={19} />
       </button>
       {open && <Menu label="페이지 이동" root={root} items={items} onClose={() => setOpen(false)} />}
@@ -57,14 +57,14 @@ export function PhoneHeader({ cell, info, status }: { cell: ChartWindowState; in
       <div className="min-w-0 phone-land:flex phone-land:items-center phone-land:gap-2">
         <div className="flex items-center gap-2 phone-land:min-w-0">
           <PhonePageMenuButton />
-          <button type="button" className="min-w-0 flex-1 truncate text-left phone-land:flex phone-land:min-h-11 phone-land:max-w-[160px] phone-land:flex-none phone-land:items-center" aria-haspopup="dialog" onClick={() => openSearch()}>
-            <b className="text-l font-[600] phone-land:truncate">{info?.name ?? cell.symbol}</b>
-            <small className="ml-1 text-s text-text-3 phone-land:hidden">{symbolSub(cell.symbol, info)}</small>
+          <button type="button" className="flex min-h-11 min-w-0 flex-1 items-baseline gap-1 overflow-hidden py-2 text-left phone-land:max-w-[160px] phone-land:flex-none phone-land:items-center phone-land:py-0" aria-haspopup="dialog" onClick={() => openSearch()}>
+            <b className="min-w-0 truncate text-l font-[600]">{info?.name ?? cell.symbol}</b>
+            <small className="flex-none text-s text-text-3 phone-land:hidden">{symbolSub(cell.symbol, info)}</small>
           </button>
           <div className="flex-none phone-land:hidden"><PhoneSystemButton /></div>
-          <button type="button" className="icon-btn h-9 w-9 flex-none phone-land:hidden" title="차트 이미지 내려받기" aria-label="차트 이미지 내려받기" onClick={() => saveSnapshot(cell.id, "download")}><CameraIcon size={20} /></button>
+          <button type="button" className="icon-btn h-11 w-11 flex-none phone-land:hidden" title="차트 이미지 내려받기" aria-label="차트 이미지 내려받기" onClick={() => saveSnapshot(cell.id, "download")}><CameraIcon size={20} /></button>
         </div>
-        <div className="flex h-[32px] items-center gap-2 phone-land:h-auto phone-land:flex-none">
+        <div className="flex min-h-11 items-center gap-2 phone-land:h-auto phone-land:min-h-0 phone-land:flex-none">
           <div className="flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden phone-land:flex-none">
           {ready ? (
             <>
