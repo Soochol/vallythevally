@@ -269,10 +269,12 @@ test("첫 그리기 전에 일목 미래 시각이 추가돼도 초기 범위가
 
   const initialRange = new InitialRange(() => scale, () => ({ width, height: 600 }), (cb) => afterPaint.push(cb));
   const scroll = new PendingScroll((cb) => afterPaint.push(cb));
-  const fit = () => initialRange.fit({ bars, period: "D", visibleBars: 60, narrow: false, rightOffset: 30 });
+  let rightOffset = 30;
+  const fit = () => initialRange.fit({ bars, period: "D", visibleBars: 60, narrow: false, rightOffset });
 
   fit();
   expect(initialRange.held).toBe(true);
+  expect(initialRange.pending).toBe(true);
 
   preserveInitialOrTimeRange(
     scale,
@@ -280,13 +282,40 @@ test("첫 그리기 전에 일목 미래 시각이 추가돼도 초기 범위가
     scroll,
     () => { times = [...mainTimes, ...futureTimes]; },
     bars,
-    initialRange.held ? fit : null,
+    initialRange.pending ? fit : null,
   );
   paint();
 
+  expect(initialRange.held).toBe(true);
+  expect(initialRange.pending).toBe(false);
   expect(scale.getVisibleLogicalRange()!.from).toBeCloseTo(200, 6);
   expect(scale.getVisibleLogicalRange()!.to).toBeCloseTo(289, 6);
 
+  rightOffset = 6;
+  times = mainTimes;
+  fit();
+  paint();
+  expect(initialRange.held).toBe(true);
+  expect(initialRange.pending).toBe(false);
+  expect(scale.getVisibleLogicalRange()!.from).toBeCloseTo(200, 6);
+  expect(scale.getVisibleLogicalRange()!.to).toBeCloseTo(265, 6);
+
+  rightOffset = 30;
+  preserveInitialOrTimeRange(
+    scale,
+    "D",
+    scroll,
+    () => { times = [...mainTimes, ...futureTimes]; },
+    bars,
+    initialRange.pending ? fit : null,
+  );
+  paint();
+  expect(scale.getVisibleLogicalRange()!.from).toBeCloseTo(200, 6);
+  expect(scale.getVisibleLogicalRange()!.to).toBeCloseTo(265, 6);
+
+  times = mainTimes;
+  rightOffset = 30;
+  fit();
   scroll.scrollByUser(scale, -3);
   preserveInitialOrTimeRange(
     scale,
@@ -294,7 +323,7 @@ test("첫 그리기 전에 일목 미래 시각이 추가돼도 초기 범위가
     scroll,
     () => { times = [...mainTimes, ...futureTimes]; },
     bars,
-    initialRange.held ? fit : null,
+    initialRange.pending ? fit : null,
   );
   paint();
   expect(scale.getVisibleLogicalRange()!.from).toBeCloseTo(197, 6);
@@ -308,7 +337,7 @@ test("첫 그리기 전에 일목 미래 시각이 추가돼도 초기 범위가
     scroll,
     () => { times = mainTimes; },
     bars,
-    initialRange.held ? fit : null,
+    initialRange.pending ? fit : null,
   );
   paint();
   expect(scale.getVisibleLogicalRange()!.from).toBeCloseTo(scrolled.from, 6);
