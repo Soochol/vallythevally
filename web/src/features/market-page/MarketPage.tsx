@@ -4,9 +4,11 @@ import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverview
 import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhase";
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import { MARKET_REFRESH_MS, useMarketIndex } from "../../api/marketOverview";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useFeedLink } from "../../stores/kiwoomLink";
 import { DataAgeNote } from "../data-age/DataAgeNote";
 import { formatClock } from "../market-window/format";
+import { Select } from "../menu/Select";
 import { EmptyState } from "../overlay/State";
 import { PageFrame } from "../pages/PageFrame";
 import { useOverviewOn } from "../status/marketFeed";
@@ -101,8 +103,12 @@ function scrollBehavior(): ScrollBehavior {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
 }
 
+const SCOPE_OPTIONS = SCOPES.map((entry) => ({ value: entry.id, label: entry.label }));
+const PERIOD_OPTIONS = PERIODS.map((id) => ({ value: id, label: `${id}일` }));
+
 export function MarketPage() {
   const [params, setParams] = useSearchParams();
+  const desktop = useMediaQuery(DESKTOP_QUERY);
   const link = useFeedLink();
   const connected = link === null || link.state === "connected";
   const indexOn = useOverviewOn("index");
@@ -163,20 +169,41 @@ export function MarketPage() {
           <div className="mk-bar">
             <SectionNav active={activeSection} onSelect={scrollToSection} />
             <div className="mk-controls">
-              <Segmented
-                label="시장 범위"
-                mode="pressed"
-                value={scope}
-                options={SCOPES.map((entry) => ({ value: entry.id, label: entry.label }))}
-                onChange={(next) => change({ scope: next })}
-              />
-              <Segmented
-                label="기간"
-                mode="pressed"
-                value={period}
-                options={PERIODS.map((id) => ({ value: id, label: `${id}일` }))}
-                onChange={(next) => change({ period: next })}
-              />
+              {desktop ? (
+                <>
+                  <Segmented
+                    label="시장 범위"
+                    mode="pressed"
+                    value={scope}
+                    options={SCOPE_OPTIONS}
+                    onChange={(next) => change({ scope: next })}
+                  />
+                  <Segmented
+                    label="기간"
+                    mode="pressed"
+                    value={period}
+                    options={PERIOD_OPTIONS}
+                    onChange={(next) => change({ period: next })}
+                  />
+                </>
+              ) : (
+                <>
+                  <Select
+                    label="시장 범위"
+                    value={scope}
+                    options={SCOPE_OPTIONS}
+                    onChange={(next) => change({ scope: next })}
+                    className="mk-phone-select"
+                  />
+                  <Select
+                    label="기간"
+                    value={period}
+                    options={PERIOD_OPTIONS}
+                    onChange={(next) => change({ period: next })}
+                    className="mk-phone-select"
+                  />
+                </>
+              )}
             </div>
           </div>
 

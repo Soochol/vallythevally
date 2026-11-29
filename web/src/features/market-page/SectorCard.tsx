@@ -4,6 +4,7 @@ import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScop
 import type { MarketOverviewSector } from "../../api/generated/MarketOverviewSector";
 import { useMarketSectors, useMarketThemes } from "../../api/marketOverview";
 import { legendStops, needsStrongInk, rateFill, rateSide, type ColorRange } from "../../lib/heat/colors";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useMarketSource } from "../../stores/kiwoomLink";
 import { useElementSize } from "../heatmap-page/useElementSize";
 import { feedBrokerOf, useOverviewOn } from "../status/marketFeed";
@@ -98,6 +99,7 @@ export function SectorCard({
   onJumpRrg: (code: string) => void;
   enabled: boolean;
 }) {
+  const desktop = useMediaQuery(DESKTOP_QUERY);
   const on = useOverviewOn("sectors");
   const streaksOn = useOverviewOn("streaks");
   const marketSource = useMarketSource();
@@ -123,8 +125,10 @@ export function SectorCard({
         <span className="mk-num" data-tone={toneOf(hoveredSector.changeRate)}>{signedRate(hoveredSector.changeRate)}</span>{" "}
         <span className="mk-num">· 거래대금 {formatEok(hoveredSector.tradeValueEok)}</span>
       </span>
-    ) : (
+    ) : desktop ? (
       "업종 칸에 올리면 요약이 보이고, 누르면 옆 패널에 주체별 수급이 고정됩니다"
+    ) : (
+      "업종 칸을 누르면 아래 패널에 주체별 수급이 열립니다"
     );
 
   return (
