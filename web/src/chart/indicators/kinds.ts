@@ -21,7 +21,9 @@ export type QuoteDepthSpec = {
   microLabelMode?: MicroLabelMode;
   dynamicContrast?: boolean;
 };
-export type QuoteSpec = { kind: "quoteTotals" } | QuoteDepthSpec;
+export type QuoteTotalsUnit = "shares" | "won" | "density" | "turnover";
+export type QuoteTotalsSpec = { kind: "quoteTotals"; unit: QuoteTotalsUnit };
+export type QuoteSpec = QuoteTotalsSpec | QuoteDepthSpec;
 export type TickCvdSpec = {
   kind: "tickCvd";
   showWhale: boolean;
@@ -84,7 +86,7 @@ export type IndicatorSpec = TechnicalSpec | { [K in FinancialMetric]: { kind: K 
 export type FinancialSpec = Extract<IndicatorSpec, { kind: FinancialMetric }>;
 export const FINANCIAL_LABEL: Record<FinancialMetric, string> = { revenue: "매출액", operating_income: "영업이익", owner_roe: "지배주주 ROE", investing_cash_flow: "투자활동 현금흐름", dps: "DPS", debt_ratio: "부채비율" };
 export const isFinancial = (spec: IndicatorSpec): spec is FinancialSpec => spec.kind in FINANCIAL_LABEL;
-export const isQuoteTotals = (spec: IndicatorSpec): spec is { kind: "quoteTotals" } => spec.kind === "quoteTotals";
+export const isQuoteTotals = (spec: IndicatorSpec): spec is QuoteTotalsSpec => spec.kind === "quoteTotals";
 export const isQuoteDepth = (spec: IndicatorSpec): spec is QuoteDepthSpec => spec.kind === "quoteDepth";
 export const isQuote = (spec: IndicatorSpec): spec is QuoteSpec => isQuoteTotals(spec) || isQuoteDepth(spec);
 export const isTickCvd = (spec: IndicatorSpec): spec is TickCvdSpec => spec.kind === "tickCvd";
@@ -292,9 +294,28 @@ export const KINDS: Registry = {
   quoteTotals: {
     label: "총잔량",
     place: "panel",
-    defaults: { kind: "quoteTotals" },
-    fields: [],
-    name: () => "총잔량",
+    defaults: { kind: "quoteTotals", unit: "density" },
+    fields: [
+      {
+        key: "unit",
+        label: "표시 단위",
+        type: "choice",
+        options: [
+          ["shares", "잔량(주)"],
+          ["won", "금액(억 원)"],
+          ["density", "밀도(억 원/1%)"],
+          ["turnover", "소화 시간(분/1%)"],
+        ],
+      },
+    ],
+    name: (s) =>
+      s.unit === "shares"
+        ? "총잔량"
+        : s.unit === "won"
+          ? "총잔량 금액"
+          : s.unit === "density"
+            ? "총잔량 밀도"
+            : "총잔량 소화 시간",
     lines: () => ["quoteAsk", "quoteBid"],
   },
   quoteDepth: {

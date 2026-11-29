@@ -67,7 +67,7 @@ test.each<[string, Period, IndicatorConfig[], FinancialRequest]>([
 });
 
 test("총잔량은 분봉에서만 그리고 지수에서는 숨긴다", () => {
-  const totals = config("totals", { kind: "quoteTotals" }, "quotes");
+  const totals = config("totals", { kind: "quoteTotals", unit: "density" }, "quotes");
   const settings = settingsOf({ indicators: [totals, ma], panels: [panel("quotes")] });
   const minutes: Period[] = ["1m", "3m", "5m", "10m", "15m", "30m", "60m"];
   for (const period of minutes) {

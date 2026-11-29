@@ -17,7 +17,7 @@ const bar = (minute: number): Bar => ({ t: (T0 + minute * 60) as UnixSeconds, o:
 
 const TOTALS_CONFIG: IndicatorConfig = {
   id: "totals",
-  spec: { kind: "quoteTotals" },
+  spec: { kind: "quoteTotals", unit: "shares" },
   panel: "quotes",
   visible: true,
   style: { colors: ["ind-1"], width: 1 },
@@ -294,5 +294,49 @@ describe("QuoteIndicatorController", () => {
 
     controller.dispose();
     expect(unsub).toHaveBeenCalledTimes(1);
+  });
+
+  it("formats quoteTotals legend rows for shares, won, density, and turnover", () => {
+    const bars: Bar[] = [
+      { t: T0 as UnixSeconds, o: 100_000, h: 100_000, l: 100_000, c: 100_000, v: 20_000 },
+    ];
+    const controller = new QuoteIndicatorController({
+      bars: () => bars,
+      tokens: () => TOKENS,
+      configs: () => [TOTALS_CONFIG],
+      period: () => "1m",
+      onTotalsChanged: () => {},
+      onDepthChanged: () => {},
+    });
+    const pt = {
+      t: T0 as UnixSeconds,
+      ask: 61_287,
+      bid: 110_859,
+      askWon: 6_128_700_000,
+      bidWon: 11_085_900_000,
+      askBandWon: 5_000_000_000,
+      bidBandWon: 10_000_000_000,
+      askSpanPpm: 5_000,
+      bidSpanPpm: 5_000,
+    };
+    controller.setTotalsOverride({ state: "ready", at: (t) => (t === T0 ? pt : undefined) });
+
+    const sharesRow = controller.totalsRow({ ...TOTALS_CONFIG, spec: { kind: "quoteTotals", unit: "shares" } }, T0 as UnixSeconds, TOKENS, null);
+    expect(sharesRow.name).toBe("총잔량");
+    expect(sharesRow.values.map((v) => v.text)).toEqual(["6만", "11만"]);
+
+    const wonRow = controller.totalsRow({ ...TOTALS_CONFIG, spec: { kind: "quoteTotals", unit: "won" } }, T0 as UnixSeconds, TOKENS, null);
+    expect(wonRow.name).toBe("총잔량 금액");
+    expect(wonRow.values.map((v) => v.text)).toEqual(["61.29억", "111억"]);
+
+    const densityRow = controller.totalsRow({ ...TOTALS_CONFIG, spec: { kind: "quoteTotals", unit: "density" } }, T0 as UnixSeconds, TOKENS, null);
+    expect(densityRow.name).toBe("총잔량 밀도");
+    expect(densityRow.values.map((v) => v.text)).toEqual(["100억/1%", "200억/1%"]);
+
+    const turnoverRow = controller.totalsRow({ ...TOTALS_CONFIG, spec: { kind: "quoteTotals", unit: "turnover" } }, T0 as UnixSeconds, TOKENS, null);
+    expect(turnoverRow.name).toBe("총잔량 소화 시간");
+    expect(turnoverRow.values.map((v) => v.text)).toEqual(["5.0분/1%", "10.0분/1%"]);
+
+    controller.dispose();
   });
 });

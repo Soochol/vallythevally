@@ -415,13 +415,17 @@ test("작은 양수 패널 비율도 저장 과정에서 0으로 반올림하지
   expect(parseChartSettings(JSON.parse(JSON.stringify(settings)))).toEqual(settings);
 });
 
-test("총잔량 설정을 저장했다가 그대로 읽는다", () => {
+test("총잔량 설정을 저장했다가 그대로 읽고 unit이 없거나 모르는 저장분은 shares로 읽는다", () => {
   const settings: ChartSettings = {
     ...DEFAULT_CHART_SETTINGS,
-    indicators: [{ id: "totals", spec: { kind: "quoteTotals" }, panel: "quotes", visible: true, style: { colors: ["ind-1"], width: 1 } }],
+    indicators: [{ id: "totals", spec: { kind: "quoteTotals", unit: "density" }, panel: "quotes", visible: true, style: { colors: ["ind-1"], width: 1 } }],
     panels: [{ id: "quotes", stretch: 0.25 }],
   };
   expect(parseChartSettings(JSON.parse(JSON.stringify(settings)))).toEqual(settings);
+  expect(readSpecShape({ kind: "quoteTotals" })).toEqual({ kind: "quoteTotals", unit: "shares" });
+  expect(readSpecShape({ kind: "quoteTotals", unit: "unknown" })).toEqual({ kind: "quoteTotals", unit: "shares" });
+  expect(readSpecShape({ kind: "quoteTotals", unit: "won" })).toEqual({ kind: "quoteTotals", unit: "won" });
+  expect(readSpecShape({ kind: "quoteTotals", unit: "turnover" })).toEqual({ kind: "quoteTotals", unit: "turnover" });
 });
 
 test("히트맵 설정을 저장했다가 그대로 읽고 틀린 값은 거절한다", () => {

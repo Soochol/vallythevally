@@ -899,10 +899,25 @@ test("가격 지표 범례 원천은 끝점 체결만 반영해 같은 모양은
   f.layer.dispose();
 });
 
-const TOTALS: IndicatorConfig = { id: "totals", spec: { kind: "quoteTotals" }, panel: "quotes", visible: true, style: { colors: ["ind-1"], width: 1 } };
+const TOTALS: IndicatorConfig = { id: "totals", spec: { kind: "quoteTotals", unit: "shares" }, panel: "quotes", visible: true, style: { colors: ["ind-1"], width: 1 } };
 
 function totalsView(values: Record<number, [number, number]>, state: QuoteState = "ready"): QuoteView<QuoteTotalPoint> {
-  const points = new Map(Object.entries(values).map(([minute, [ask, bid]]) => [at(Number(minute)), { t: at(Number(minute)), ask, bid }]));
+  const points = new Map(
+    Object.entries(values).map(([minute, [ask, bid]]) => [
+      at(Number(minute)),
+      {
+        t: at(Number(minute)),
+        ask,
+        bid,
+        askWon: ask * 100_000,
+        bidWon: bid * 100_000,
+        askBandWon: ask * 50_000,
+        bidBandWon: bid * 50_000,
+        askSpanPpm: 5_000,
+        bidSpanPpm: 5_000,
+      },
+    ]),
+  );
   return { state, at: (t) => points.get(t) };
 }
 

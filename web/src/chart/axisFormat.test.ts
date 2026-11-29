@@ -27,6 +27,9 @@ test.each([
   [-45_000, "shares", "−4.5만"],
   [3_500, "shares", "3,500"],
   [0, "shares", "0"],
+  [12.34, "분", "12.3분"],
+  [0, "분", "0분"],
+  [1_500, "분", "1.5K분"],
 ] as const)("축 %s %s → %s", (value, unit, expected) => {
   expect(formatAxisValue(value, unit)).toBe(expected);
 });

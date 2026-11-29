@@ -24,6 +24,7 @@ import type { ThemeTokens } from "../theme";
 import { isIntraday } from "../time";
 import { isQuoteDepth, isQuoteTotals, specName } from "./kinds";
 import type { IndicatorRow, LegendValue, PriceLegendValues } from "./layer";
+import { avgTurnoverPerMinAt, barIndexAt, formatQuoteTotalValue, quoteTotalValue } from "./quoteTotals";
 
 export interface QuoteTarget {
   readonly symbol: SymbolCode;
@@ -43,6 +44,7 @@ export interface QuoteFamilyHost {
   bars(): readonly Bar[];
   tokens(): ThemeTokens;
   configs(): readonly IndicatorConfig[];
+  period?(): Period;
   onTotalsChanged(view: QuoteView<QuoteTotalPoint> | null, from: UnixSeconds | null): void;
   onDepthChanged(): void;
 }
@@ -320,17 +322,30 @@ export class QuoteIndicatorController {
     tokens: ThemeTokens,
     panel: IndicatorRow["panel"],
   ): IndicatorRow {
-    if (!config.visible) return { id: config.id, name: specName(config.spec), color: tokens.down, values: [], state: "hidden", panel };
+    if (!config.visible || !isQuoteTotals(config.spec)) return { id: config.id, name: specName(config.spec), color: tokens.down, values: [], state: "hidden", panel };
     const view = this.totalsView();
     const pt = time !== null && view ? view.at(time) : undefined;
     const qState = view?.state ?? "loading";
     if (qState === "loading" && !pt) return { id: config.id, name: specName(config.spec), color: tokens.down, values: [], state: "pending", panel };
     const statusText = quoteStateMessage(qState);
-    const values: LegendValue[] = statusText !== null
-      ? [{ text: statusText, color: tokens.text2 }]
-      : pt
-        ? [{ text: formatVolume(pt.ask), color: tokens.down }, { text: formatVolume(pt.bid), color: tokens.up }]
-        : [{ text: "—", color: tokens.down }, { text: "—", color: tokens.up }];
+    let values: LegendValue[];
+    if (statusText !== null) {
+      values = [{ text: statusText, color: tokens.text2 }];
+    } else if (pt) {
+      const unit = config.spec.unit;
+      let avgTurnover: number | undefined;
+      if (unit === "turnover" && time !== null) {
+        const bars = this.host.bars();
+        const idx = barIndexAt(bars, time);
+        if (idx >= 0) avgTurnover = avgTurnoverPerMinAt(bars, idx, this.host.period?.() ?? this.target?.period ?? "1m");
+      }
+      values = [
+        { text: formatQuoteTotalValue(unit, quoteTotalValue(unit, "ask", pt, avgTurnover)), color: tokens.down },
+        { text: formatQuoteTotalValue(unit, quoteTotalValue(unit, "bid", pt, avgTurnover)), color: tokens.up },
+      ];
+    } else {
+      values = [{ text: "—", color: tokens.down }, { text: "—", color: tokens.up }];
+    }
     return { id: config.id, name: specName(config.spec), color: tokens.down, values, state: "ok", panel };
   }
 

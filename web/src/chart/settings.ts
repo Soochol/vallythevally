@@ -1,4 +1,4 @@
-import type { FlowAggregation, FlowDisplayMode, FlowUnit, IndicatorKind, IndicatorSpec } from "./indicators/kinds";
+import type { FlowAggregation, FlowDisplayMode, FlowUnit, IndicatorKind, IndicatorSpec, QuoteTotalsUnit } from "./indicators/kinds";
 import type { Period } from "../api/generated/Period";
 import type { QuoteDepthSource } from "../api/generated/QuoteDepthSource";
 import type { SymbolCode } from "../api/generated/SymbolCode";
@@ -316,6 +316,7 @@ const isEmptyArray = (x: unknown): x is never[] => Array.isArray(x) && x.length 
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const isNum = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 const isNumOrNull = (x: unknown): x is number | null => x === null || isNum(x);
+const QUOTE_TOTALS_UNITS = ["shares", "won", "density", "turnover"] as const satisfies readonly QuoteTotalsUnit[];
 const QUOTE_DEPTH_SOURCES = ["priceMax", "peak", "close"] as const satisfies readonly QuoteDepthSource[];
 const MICRO_LABEL_MODES = ["clean", "verbose"] as const satisfies readonly MicroLabelMode[];
 const FLOW_DISPLAY_MODES = ["histogram", "line", "both"] as const satisfies readonly FlowDisplayMode[];
@@ -518,6 +519,7 @@ export function readSpecShape(raw: unknown): IndicatorSpec | null {
   const r = raw;
   switch (raw.kind) {
     case "quoteTotals":
+      return { kind: "quoteTotals", unit: isOneOf(QUOTE_TOTALS_UNITS, r.unit) ? r.unit : "shares" };
     case "revenue":
     case "operating_income":
     case "owner_roe":

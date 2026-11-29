@@ -169,7 +169,20 @@ async fn totals_follow_the_last_book_of_each_bar() {
     harness.closed(MONDAY, KRX_ONLY, minutes, Vec::new());
     let page = harness.ok(&format!("/api/symbols/{KRX_ONLY}/quote-totals?period=1m&venue=nxt&{MONDAY_RANGE}")).await;
     assert_eq!(page["venue"], "combined");
-    assert_eq!(points(&page)[0], json!({"t": unix(MONDAY, 9, 0), "ask": 100, "bid": 50}));
+    assert_eq!(
+        points(&page)[0],
+        json!({
+            "t": unix(MONDAY, 9, 0),
+            "ask": 100,
+            "bid": 50,
+            "askWon": 1_010_000,
+            "bidWon": 495_000,
+            "askBandWon": 505_000,
+            "bidBandWon": 247_500,
+            "askSpanPpm": 5_000,
+            "bidSpanPpm": 5_000,
+        })
+    );
     assert_eq!(harness.kiwoom.calls.load(Ordering::SeqCst), 0);
 }
 
@@ -439,14 +452,66 @@ async fn native_quote_minutes_takes_priority_over_hogaplay_archive_on_overlappin
     );
     let pts = points(&page);
     assert_eq!(pts.len(), 2);
-    assert_eq!(pts[0], json!({"t": unix("20261120", 9, 0), "ask": 400, "bid": 800}));
-    assert_eq!(pts[1], json!({"t": unix(MONDAY, 9, 0), "ask": 100, "bid": 50}));
+    assert_eq!(
+        pts[0],
+        json!({
+            "t": unix("20261120", 9, 0),
+            "ask": 400,
+            "bid": 800,
+            "askWon": 30_100_000,
+            "bidWon": 59_880_000,
+            "askBandWon": 30_100_000,
+            "bidBandWon": 59_880_000,
+            "askSpanPpm": 4_664,
+            "bidSpanPpm": 4_664,
+        })
+    );
+    assert_eq!(
+        pts[1],
+        json!({
+            "t": unix(MONDAY, 9, 0),
+            "ask": 100,
+            "bid": 50,
+            "askWon": 1_010_000,
+            "bidWon": 495_000,
+            "askBandWon": 505_000,
+            "bidBandWon": 247_500,
+            "askSpanPpm": 5_000,
+            "bidSpanPpm": 5_000,
+        })
+    );
 
     let krx_page = harness.ok(&format!("/api/symbols/{CODE}/quote-totals?period=1m&venue=krx&from=2026-11-20&to=2026-11-23")).await;
     let krx_pts = points(&krx_page);
     assert_eq!(krx_pts.len(), 2);
-    assert_eq!(krx_pts[0], json!({"t": unix("20261120", 9, 0), "ask": 400, "bid": 800}));
-    assert_eq!(krx_pts[1], json!({"t": unix(MONDAY, 9, 0), "ask": 99, "bid": 48}));
+    assert_eq!(
+        krx_pts[0],
+        json!({
+            "t": unix("20261120", 9, 0),
+            "ask": 400,
+            "bid": 800,
+            "askWon": 30_100_000,
+            "bidWon": 59_880_000,
+            "askBandWon": 30_100_000,
+            "bidBandWon": 59_880_000,
+            "askSpanPpm": 4_664,
+            "bidSpanPpm": 4_664,
+        })
+    );
+    assert_eq!(
+        krx_pts[1],
+        json!({
+            "t": unix(MONDAY, 9, 0),
+            "ask": 99,
+            "bid": 48,
+            "askWon": 999_900,
+            "bidWon": 475_200,
+            "askBandWon": 499_950,
+            "bidBandWon": 237_600,
+            "askSpanPpm": 5_000,
+            "bidSpanPpm": 5_000,
+        })
+    );
 }
 
 #[tokio::test]
