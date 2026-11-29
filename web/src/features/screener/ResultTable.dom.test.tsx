@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
-import { useState } from "react";
-import { fireEvent, screen } from "@testing-library/react";
+import { useCallback, useState } from "react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerRow } from "../../api/generated/ScreenerRow";
+import * as format from "../../lib/format";
 import { DEFAULT_SORT } from "../../lib/screener";
 import { windowId } from "../../layout/kinds";
+import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
@@ -179,4 +181,59 @@ test("프로그램·고래 순매수 큰 값은 조·억 축약 표기로 그리
   const whaleCell = screen.getByTitle("−34,500백만");
   expect(programCell.textContent).toBe("+1.2조");
   expect(whaleCell.textContent).toBe("−345억");
+});
+
+test("결과 500줄을 가상화하고 부모 상태 폴링·차트 셀 변경 뒤 결과 줄 렌더 횟수가 0이다", () => {
+  useLayoutStore.getState().load(structuredClone(DEFAULT_LAYOUT));
+  const fiveHundred: ScreenerRow[] = Array.from({ length: 500 }, (_, i) => ({
+    symbol: String(200_000 + i),
+    name: `종목${i}`,
+    close: 10_000 + i * 10,
+    changeRate: (i % 5) - 2,
+    matchedDate: "2026-11-12",
+    latestBarDate: "2026-11-12",
+    provisional: false,
+  }));
+  const priceSpy = vi.spyOn(format, "formatPrice");
+
+  function Parent() {
+    const [statusTick, setStatusTick] = useState(0);
+    const onSort = useCallback(() => {}, []);
+    const onSelect = useCallback(() => {}, []);
+    const onOpenInCell = useCallback(() => {}, []);
+    return (
+      <div>
+        <button type="button" onClick={() => setStatusTick((n) => n + 1)}>
+          상태 갱신 {statusTick}
+        </button>
+        <ResultTable
+          screen={SCREEN}
+          asOf="2026-11-12"
+          rows={fiveHundred}
+          selected={null}
+          sort={DEFAULT_SORT}
+          onSort={onSort}
+          onSelect={onSelect}
+          onOpenInCell={onOpenInCell}
+        />
+      </div>
+    );
+  }
+
+  try {
+    renderWithProviders(<Parent />);
+    const renderedRows = document.querySelectorAll("tbody tr[data-code]").length;
+    expect(renderedRows).toBeGreaterThan(0);
+    expect(renderedRows).toBeLessThan(60);
+    expect(priceSpy).toHaveBeenCalledTimes(renderedRows);
+
+    priceSpy.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: /^상태 갱신/ }));
+    act(() => {
+      useLayoutStore.getState().setSymbol(windowId("cell-0"), { code: "000660" });
+    });
+    expect(priceSpy).toHaveBeenCalledTimes(0);
+  } finally {
+    priceSpy.mockRestore();
+  }
 });

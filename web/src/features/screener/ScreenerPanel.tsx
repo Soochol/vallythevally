@@ -627,9 +627,11 @@ function ResultInfo({ result }: { result: ScreenerResult }) {
 
 function ResultList({ screen, result, rows, filteredRows, filter, running, rerun, onRun, onEdit, selected, keyboardFocus, onSelect, onOpenInCell }: ResultListProps) {
   const sort = useScreenerStore((s) => s.sort);
+  const setSort = useScreenerStore((s) => s.setSort);
   const extraColumns = useScreenerStore((s) => s.extraColumns);
   const hiddenAutoColumns = useScreenerStore((s) => s.hiddenAutoColumns);
   const sectionRef = useRef<HTMLElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const chosenExtra = useMemo(
     () => activeScreenerColumns(rows, extraColumns, hiddenAutoColumns),
     [rows, extraColumns, hiddenAutoColumns],
@@ -736,8 +738,8 @@ function ResultList({ screen, result, rows, filteredRows, filter, running, rerun
           </StatePanel>
         </div>
       ) : (
-        <div data-screener-scroll className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]">
-          <ResultTable screen={screen} asOf={result.asOf} rows={filteredRows} selected={selected} keyboardFocus={keyboardFocus} fittedExtra={fittedExtra} sort={sort} onSort={useScreenerStore.getState().setSort} onSelect={onSelect} onOpenInCell={onOpenInCell} />
+        <div ref={scrollRef} data-screener-scroll className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]">
+          <ResultTable screen={screen} asOf={result.asOf} rows={filteredRows} selected={selected} keyboardFocus={keyboardFocus} fittedExtra={fittedExtra} scrollerRef={scrollRef} sort={sort} onSort={setSort} onSelect={onSelect} onOpenInCell={onOpenInCell} />
         </div>
       )}
     </section>
