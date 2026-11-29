@@ -18,9 +18,10 @@ export interface HeatmapSettings {
   sort: SortMode;
   view: HeatmapView;
   order: HeatmapThemeOrder;
+  zoom: string | null;
 }
 
-export const DEFAULT_SETTINGS: HeatmapSettings = { range: DEFAULT_COLOR_RANGE, size: "traded", sort: "rate", view: "list", order: "rate" };
+export const DEFAULT_SETTINGS: HeatmapSettings = { range: DEFAULT_COLOR_RANGE, size: "traded", sort: "rate", view: "list", order: "rate", zoom: null };
 
 export const SIZE_LABEL: Record<SizeMode, string> = { traded: "거래대금", equal: "같게" };
 export const SORT_LABEL: Record<SortMode, string> = { custom: "내 순서", rate: "등락률", traded: "거래대금", name: "이름" };
@@ -33,12 +34,14 @@ function oneOf<T extends string>(values: readonly T[], raw: string | null, fallb
 
 export function parseSettings(params: URLSearchParams): HeatmapSettings {
   const range = COLOR_RANGES.find((value) => String(value) === params.get("range")) ?? DEFAULT_SETTINGS.range;
+  const rawZoom = params.get("zoom")?.trim() ?? "";
   return {
     range,
     size: oneOf(SIZE_MODES, params.get("size"), DEFAULT_SETTINGS.size),
     sort: oneOf(SORT_MODES, params.get("sort"), DEFAULT_SETTINGS.sort),
     view: oneOf(HEATMAP_VIEWS, params.get("view"), DEFAULT_SETTINGS.view),
     order: oneOf(THEME_ORDERS, params.get("order"), DEFAULT_SETTINGS.order),
+    zoom: rawZoom.length > 0 ? rawZoom : null,
   };
 }
 
@@ -47,6 +50,11 @@ export function withSettings(params: URLSearchParams, next: HeatmapSettings): UR
   out.delete("source");
   out.delete("theme");
   for (const key of Object.keys(DEFAULT_SETTINGS) as (keyof HeatmapSettings)[]) {
+    if (key === "zoom") {
+      if (next.zoom === null || next.zoom.trim() === "") out.delete("zoom");
+      else out.set("zoom", next.zoom);
+      continue;
+    }
     if (next[key] === DEFAULT_SETTINGS[key]) out.delete(key);
     else out.set(key, String(next[key]));
   }

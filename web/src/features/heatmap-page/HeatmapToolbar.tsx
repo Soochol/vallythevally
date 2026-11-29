@@ -10,6 +10,7 @@ import { HEATMAP_VIEWS, ORDER_LABEL, SIZE_LABEL, SIZE_MODES, SORT_LABEL, SORT_MO
 interface Props {
   settings: HeatmapSettings;
   onChange(next: HeatmapSettings): void;
+  zoomed: boolean;
   tradedKnown: boolean;
   themeCount: number;
   query: string;
@@ -163,14 +164,15 @@ function AddThemePopover({
   );
 }
 
-export function HeatmapToolbar({ settings, onChange, tradedKnown, themeCount, query, searchMatchCount, onQueryChange, onCreateTheme, onImportWatchlist }: Props) {
+export function HeatmapToolbar({ settings, onChange, zoomed, tradedKnown, themeCount, query, searchMatchCount, onQueryChange, onCreateTheme, onImportWatchlist }: Props) {
   const set = <K extends keyof HeatmapSettings>(key: K, value: HeatmapSettings[K]) => onChange({ ...settings, [key]: value });
-  const isBoard = settings.view === "board";
+  const isBoard = settings.view === "board" || zoomed;
   const noTradedNote = !tradedKnown && settings.size === "traded" ? "거래대금을 받지 못해 같은 크기로 보입니다" : undefined;
+  const orderDisabledReason = zoomed ? "확대 화면에서는 테마 순서를 바꿀 수 없습니다" : undefined;
 
   return (
     <div className="hm-toolbar">
-      <SegmentTabs label="보기" values={HEATMAP_VIEWS} labels={VIEW_LABEL} value={settings.view} onSelect={(view) => set("view", view)} />
+      <SegmentTabs label="보기" values={HEATMAP_VIEWS} labels={VIEW_LABEL} value={settings.view} onSelect={(view) => onChange({ ...settings, view, zoom: null })} />
       <div className="hm-list-search">
         <SearchIcon size={13} />
         <input
@@ -193,14 +195,15 @@ export function HeatmapToolbar({ settings, onChange, tradedKnown, themeCount, qu
       </div>
       {searchMatchCount !== null && <span className="hm-search-count" role="status">{searchMatchCount}건</span>}
       <div className="hm-toolbar-end">
-        <span className="hm-toolbar-ctl">
+        <span className="hm-toolbar-ctl" title={orderDisabledReason}>
           <span className="hm-toolbar-label" aria-hidden="true">테마 순서</span>
           <Segmented
             label="테마 순서"
             mode="pressed"
             size="sm"
+            disabled={zoomed}
             value={settings.order}
-            options={THEME_ORDERS.map((order) => ({ value: order, label: ORDER_LABEL[order] }))}
+            options={THEME_ORDERS.map((order) => ({ value: order, label: ORDER_LABEL[order], title: orderDisabledReason }))}
             onChange={(order) => set("order", order)}
           />
         </span>

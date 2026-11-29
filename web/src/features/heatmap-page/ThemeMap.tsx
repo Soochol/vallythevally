@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type FocusEvent, memo, type PointerEvent, useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type FocusEvent, type KeyboardEvent, memo, type PointerEvent, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { formatPercent, formatPrice } from "../../lib/format";
 import { needsStrongInk, rateFill, rateSide } from "../../lib/heat/colors";
@@ -7,14 +7,26 @@ import { nameLines, tileLabel, type TileLabel } from "../../lib/heat/tileLabel";
 import { quoteBook } from "../../stores/realtime";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { tradedText, type Arrangement, type SnapshotRow } from "./arrange";
+import { type NavDirection, nearestInDirection } from "./mapNav";
 import type { HeatmapSettings } from "./settings";
 import { TileMenu, type TileMenuState } from "./TileMenu";
 import { addSymbolToThemeNow, addToActiveWatchlist, removeSymbolFromThemeNow, type ThemeChoice } from "./themeQuickEdit";
 import type { TileRect } from "./treemap";
 import { useElementSize } from "./useElementSize";
+import type { InlineEditActions } from "./useHeatmapInlineEdit";
 
 export const MAP_WIDTH = 160;
 export const MAP_HEIGHT = 90;
+
+const LONG_PRESS_MS = 500;
+const LONG_PRESS_MOVE_PX = 8;
+
+const ARROW_TO_DIRECTION: Record<string, NavDirection> = {
+  ArrowUp: "up",
+  ArrowDown: "down",
+  ArrowLeft: "left",
+  ArrowRight: "right",
+};
 
 interface TileProps {
   row: SnapshotRow;
@@ -24,9 +36,17 @@ interface TileProps {
   range: HeatmapSettings["range"];
   label: TileLabel;
   lines: 1 | 2;
+  big: boolean;
   dimmed: boolean;
+  tabIndex: 0 | -1;
+  onActivate(code: SymbolCode): void;
+  onNavigate(code: SymbolCode, direction: NavDirection): void;
   onMenu(code: SymbolCode, x: number, y: number): void;
   onSend(row: SnapshotRow): void;
+  onTouchStart(code: SymbolCode, x: number, y: number): void;
+  onTouchMove(x: number, y: number): void;
+  onTouchEnd(): void;
+  consumeLongPress(): boolean;
 }
 
 interface LiveRate {
@@ -43,17 +63,38 @@ function useLiveRate(code: SymbolCode, fallback: number | null): LiveRate {
   };
 }
 
-const Tile = memo(function Tile({ row, rect, mapWidth, mapHeight, range, label, lines, dimmed, onMenu, onSend }: TileProps) {
+const Tile = memo(function Tile({
+  row,
+  rect,
+  mapWidth,
+  mapHeight,
+  range,
+  label,
+  lines,
+  big,
+  dimmed,
+  tabIndex,
+  onActivate,
+  onNavigate,
+  onMenu,
+  onSend,
+  onTouchStart,
+  onTouchMove,
+  onTouchEnd,
+  consumeLongPress,
+}: TileProps) {
   const { rate, expected } = useLiveRate(row.code, row.changeRate);
   const text = rate === null ? "–" : formatPercent(rate);
   return (
     <button
       type="button"
       className="hm-tile"
+      tabIndex={tabIndex}
       data-code={row.code}
       data-side={rate === null ? "none" : rateSide(rate)}
       data-strong={rate !== null && needsStrongInk(rate, range)}
       data-dim={dimmed ? "true" : undefined}
+      data-big={big ? "true" : undefined}
       aria-label={expected ? `${row.name} ${text} 예상체결` : `${row.name} ${text}`}
       aria-haspopup="menu"
       aria-keyshortcuts="Shift+F10"
@@ -65,12 +106,40 @@ const Tile = memo(function Tile({ row, rect, mapWidth, mapHeight, range, label, 
         background: rate === null ? "var(--raised)" : rateFill(rate, range),
         ["--name-lines" as string]: lines,
       }}
-      onClick={() => onSend(row)}
+      onFocus={() => onActivate(row.code)}
+      onClick={() => {
+        if (consumeLongPress()) return;
+        onActivate(row.code);
+        onSend(row);
+      }}
+      onPointerDown={(event) => {
+        if (event.pointerType !== "touch") return;
+        onTouchStart(row.code, event.clientX, event.clientY);
+      }}
+      onPointerMove={(event) => {
+        if (event.pointerType !== "touch") return;
+        onTouchMove(event.clientX, event.clientY);
+      }}
+      onPointerUp={(event) => {
+        if (event.pointerType !== "touch") return;
+        onTouchEnd();
+      }}
+      onPointerCancel={(event) => {
+        if (event.pointerType !== "touch") return;
+        onTouchEnd();
+      }}
       onContextMenu={(event) => {
         event.preventDefault();
+        onActivate(row.code);
         onMenu(row.code, event.clientX, event.clientY);
       }}
-      onKeyDown={(event) => {
+      onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => {
+        const direction = ARROW_TO_DIRECTION[event.key];
+        if (direction) {
+          event.preventDefault();
+          onNavigate(row.code, direction);
+          return;
+        }
         if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
         event.preventDefault();
         const box = event.currentTarget.getBoundingClientRect();
@@ -140,6 +209,7 @@ function TileCard({ row, rect, mapWidth, mapHeight, themeName, themeTraded }: Ca
           </>
         )}
       </dl>
+      <p className="hm-tile-card-hint">누르기 차트로 · 우클릭 메뉴</p>
     </div>
   );
 }
@@ -154,6 +224,8 @@ export interface ThemeMapProps {
   names: ReadonlyMap<SymbolCode, string>;
   mapWidth?: number;
   mapHeight?: number;
+  fill?: boolean;
+  edit?: InlineEditActions;
 }
 
 export const ThemeMap = memo(function ThemeMap({
@@ -166,6 +238,8 @@ export const ThemeMap = memo(function ThemeMap({
   names,
   mapWidth = MAP_WIDTH,
   mapHeight = MAP_HEIGHT,
+  fill = false,
+  edit,
 }: ThemeMapProps) {
   const client = useQueryClient();
   const send = useSendSymbol();
@@ -173,12 +247,61 @@ export const ThemeMap = memo(function ThemeMap({
   const size = useElementSize(map);
   const [menu, setMenu] = useState<TileMenuState | null>(null);
   const [card, setCard] = useState<SymbolCode | null>(null);
+  const [activeCode, setActiveCode] = useState<SymbolCode | null>(null);
+
+  const pressTimer = useRef<number | null>(null);
+  const pressOrigin = useRef<{ x: number; y: number } | null>(null);
+  const suppressClick = useRef(false);
+
+  const cancelTouchTimer = useCallback(() => {
+    if (pressTimer.current !== null) {
+      window.clearTimeout(pressTimer.current);
+      pressTimer.current = null;
+    }
+    pressOrigin.current = null;
+  }, []);
+
+  useEffect(() => cancelTouchTimer, [cancelTouchTimer]);
+
+  const rectsList = useMemo(() => [...arrangement.rects.values()], [arrangement.rects]);
 
   const openMenu = useCallback((code: SymbolCode, x: number, y: number) => {
     map.current?.querySelector<HTMLButtonElement>(`.hm-tile[data-code="${code}"]`)?.focus();
     setCard(null);
     setMenu({ code, kind: "actions", x, y });
   }, []);
+
+  const handleTouchStart = useCallback((code: SymbolCode, x: number, y: number) => {
+    cancelTouchTimer();
+    suppressClick.current = false;
+    pressOrigin.current = { x, y };
+    pressTimer.current = window.setTimeout(() => {
+      pressTimer.current = null;
+      pressOrigin.current = null;
+      suppressClick.current = true;
+      setActiveCode(code);
+      openMenu(code, x, y);
+    }, LONG_PRESS_MS);
+  }, [cancelTouchTimer, openMenu]);
+
+  const handleTouchMove = useCallback((x: number, y: number) => {
+    const origin = pressOrigin.current;
+    if (!origin) return;
+    if (Math.hypot(x - origin.x, y - origin.y) > LONG_PRESS_MOVE_PX) cancelTouchTimer();
+  }, [cancelTouchTimer]);
+
+  const consumeLongPress = useCallback(() => {
+    if (!suppressClick.current) return false;
+    suppressClick.current = false;
+    return true;
+  }, []);
+
+  const handleNavigate = useCallback((code: SymbolCode, direction: NavDirection) => {
+    const target = nearestInDirection(rectsList, code, direction) as SymbolCode | null;
+    if (!target) return;
+    setActiveCode(target);
+    map.current?.querySelector<HTMLButtonElement>(`.hm-tile[data-code="${target}"]`)?.focus();
+  }, [rectsList]);
 
   const sendRow = useCallback((row: SnapshotRow) => send({ code: row.code, name: row.name }), [send]);
 
@@ -192,21 +315,25 @@ export const ThemeMap = memo(function ThemeMap({
     setCard(null);
   };
 
+  const tabCode = activeCode !== null && arrangement.rects.has(activeCode) ? activeCode : (arrangement.rows[0]?.code ?? null);
   const cardRow = card === null ? undefined : arrangement.rows.find((row) => row.code === card);
   const cardRect = card === null ? undefined : arrangement.rects.get(card);
 
   return (
-    <div className="hm-map-frame">
+    <div className="hm-map-frame" data-fill={fill ? "" : undefined}>
       <div
         ref={map}
         className="hm-map"
+        data-fill={fill ? "" : undefined}
         role="group"
         aria-label={`${theme.name} 칸`}
         onPointerOver={showCard}
         onPointerOut={hideCard}
         onFocus={showCard}
         onBlur={hideCard}
-        onKeyDown={(event) => event.key === "Escape" && setCard(null)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && card !== null) setCard(null);
+        }}
       >
         {arrangement.rows.map((row) => {
           const rect = arrangement.rects.get(row.code);
@@ -222,9 +349,17 @@ export const ThemeMap = memo(function ThemeMap({
               range={range}
               label={tileLabel(px.w, px.h)}
               lines={nameLines(px.h)}
+              big={fill && px.w >= 120 && px.h >= 70}
               dimmed={dimmed.has(row.code)}
+              tabIndex={row.code === tabCode ? 0 : -1}
+              onActivate={setActiveCode}
+              onNavigate={handleNavigate}
               onMenu={openMenu}
               onSend={sendRow}
+              onTouchStart={handleTouchStart}
+              onTouchMove={handleTouchMove}
+              onTouchEnd={cancelTouchTimer}
+              consumeLongPress={consumeLongPress}
             />
           );
         })}
@@ -251,8 +386,16 @@ export const ThemeMap = memo(function ThemeMap({
           onAddToWatchlist={() => addToActiveWatchlist(menu.code, names.get(menu.code) ?? menu.code)}
           onShowThemes={() => setMenu({ ...menu, kind: "themes" })}
           onBack={() => setMenu({ ...menu, kind: "actions" })}
-          onAdd={(target) => void addSymbolToThemeNow(client, target, menu.code, names.get(menu.code) ?? menu.code)}
-          onRemove={() => void removeSymbolFromThemeNow(client, theme, menu.code, names.get(menu.code) ?? menu.code)}
+          onAdd={(target) => {
+            const name = names.get(menu.code) ?? menu.code;
+            if (edit) edit.addSymbol(target.id, menu.code, name);
+            else void addSymbolToThemeNow(client, target, menu.code, name);
+          }}
+          onRemove={() => {
+            const name = names.get(menu.code) ?? menu.code;
+            if (edit) edit.removeSymbol(theme.id, menu.code, name);
+            else void removeSymbolFromThemeNow(client, theme, menu.code, name);
+          }}
           onClose={() => setMenu((open) => (open === menu ? null : open))}
         />
       )}
