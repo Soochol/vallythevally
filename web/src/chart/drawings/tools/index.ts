@@ -7,6 +7,8 @@ import { NOTE_TOOLS } from "./groups/note";
 import { PATTERN_TOOLS } from "./groups/pattern";
 import { SHAPE_TOOLS } from "./groups/shape";
 
+export { TOOL_REACH, toolReach } from "../toolSpec";
+
 const TOOL_GROUPS: Readonly<Record<Tool["group"], readonly Tool[]>> = {
   line: LINE_TOOLS,
   fib: FIB_TOOLS,

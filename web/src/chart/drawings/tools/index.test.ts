@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { Placement, Tool } from "../toolSpec";
 import { type DrawingTool, type PointCount, TOOL_POINTS } from "../types";
 import { MODES } from "../modes";
-import { TOOLS, toolOf, toolsByGroup } from "./index";
+import { TOOL_REACH, TOOLS, toolOf, toolReach, toolsByGroup } from "./index";
 
 function countOf(p: Placement): PointCount {
   switch (p.kind) {
@@ -79,4 +79,18 @@ test("그룹 파일마다 그 이름의 그룹 도구만 들어 있다", () => {
 test("등록 표는 선, 피보나치·갠, 도형, 주석, 측정, 패턴 그룹 순서로 이어진다", () => {
   const expected = GROUP_ORDER.flatMap((group) => toolsOfFile(`./groups/${group}.ts`));
   expect(TOOLS).toEqual(expected);
+});
+
+test("TOOL_REACH는 도구 44개를 빠짐없이 담고 각 도구의 reach와 일치한다", () => {
+  expect(Object.keys(TOOL_REACH).sort()).toEqual(Object.keys(TOOL_POINTS).sort());
+  expect(Object.keys(TOOL_REACH)).toHaveLength(44);
+  for (const tool of TOOLS) {
+    expect(TOOL_REACH[tool.tool], tool.tool).toBe(tool.reach);
+    expect(toolReach(tool.tool), tool.tool).toBe(tool.reach);
+  }
+});
+
+test("가격 전용 도구는 서버 price_only 6개와 정확히 일치한다", () => {
+  const priceOnly = TOOLS.filter((t) => t.reach === "price").map((t) => t.tool).sort();
+  expect(priceOnly).toEqual(["avwap", "barspattern", "long", "regression", "short", "volprofile"]);
 });

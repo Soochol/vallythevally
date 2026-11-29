@@ -68,4 +68,9 @@ describe("수평 반직선", () => {
     });
     expect(hray.parseStyle(undefined)).toEqual(style);
   });
+
+  test("units가 value이면 lastPrice가 있어도 현재가 괴리율을 표시하지 않는다", () => {
+    expect(hray.shapes({ points: at, style, text: null, selected: false }, { ...ctx, lastPrice: 100 }).some((s) => s.kind === "text" && s.text.includes("%"))).toBe(true);
+    expect(hray.shapes({ points: at, style, text: null, selected: false }, { ...ctx, lastPrice: 100, units: "value" }).filter((s) => s.kind === "text")).toEqual([]);
+  });
 });

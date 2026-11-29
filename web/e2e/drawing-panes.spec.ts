@@ -1,14 +1,16 @@
+import type { Logical } from "lightweight-charts";
 import type { Page } from "@playwright/test";
 import type { DrawingPanel } from "../src/api/generated/DrawingPanel";
 import type { Layout } from "../src/api/generated/Layout";
 import { installChartProbe } from "./chart-probe";
-import { chartPoint, drawings, mirror, open } from "./drawing-probe";
-import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, withFirstChart, type Scenario } from "./harness";
+import { chartPoint, drawings, mirror, open, pickTool } from "./drawing-probe";
+import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, pollSaved, test, withFirstChart, type Scenario } from "./harness";
 import { addInput, closeAdd, kindOption, openAdd, switchOn } from "./indicator-ui";
 
 const SYMBOL = "005930";
 const RSI_HLINE_ID = "01900000-0000-7000-8000-000000000301";
 const MACD_RECT_ID = "01900000-0000-7000-8000-000000000302";
+const VOLUME_PANEL: DrawingPanel = { indicator: "volume", scale: "volume", indicatorId: "volume" };
 const RSI_PANEL: DrawingPanel = { indicator: "rsi", scale: "bound_0_100", indicatorId: "rsi" };
 const MACD_PANEL: DrawingPanel = { indicator: "macd", scale: "oscillator_zero", indicatorId: "macd" };
 
@@ -40,7 +42,7 @@ async function paneMetrics(page: Page, paneIndex: number, value: number) {
   }, { paneIndex, value });
 }
 
-async function openSubpaneDrawings(page: Page, scenario: Scenario) {
+function configureSubpanes(scenario: Scenario) {
   const layout: Layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const chartSettings = {
     v: 2,
@@ -59,6 +61,18 @@ async function openSubpaneDrawings(page: Page, scenario: Scenario) {
     revision: layout.revision + 1,
     windows: withFirstChart(layout, { symbol: SYMBOL, venue: "combined", period: "D", chartSettings }),
   });
+}
+
+async function openSubpaneChart(page: Page, scenario: Scenario) {
+  configureSubpanes(scenario);
+  await page.addInitScript(installChartProbe);
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect.poll(() => paneCount(page)).toBe(4);
+}
+
+async function openSubpaneDrawings(page: Page, scenario: Scenario) {
+  configureSubpanes(scenario);
   const bars = scenario.market.page({ symbol: SYMBOL, period: "D", venue: "combined" }).bars;
   const tRsi = bars.at(-15)!.t;
   const tMacdStart = bars.at(-30)!.t;
@@ -268,4 +282,119 @@ test("RSI 패널 높이를 조절하면 RSI 수평선의 화면 y 좌표가 새 
     if (y === null || metrics.chartY === null) return Infinity;
     return Math.abs(y - metrics.chartY);
   }).toBeLessThanOrEqual(1);
+});
+
+async function rsiMagnetSample(page: Page) {
+  return page.evaluate(() => {
+    const chart = window.chartProbe.chart;
+    const chartEl = chart.chartElement();
+    const hostEl = chartEl.parentElement ?? chartEl;
+    const hostRect = hostEl.getBoundingClientRect();
+    const pane = chart.panes()[2];
+    const series = pane?.getSeries()[0];
+    if (!pane || !series) return null;
+    const paneTop = (pane.getHTMLElement()?.getBoundingClientRect().top ?? hostRect.top) - hostRect.top;
+    const height = pane.getHeight();
+    const ts = chart.timeScale();
+    const range = ts.getVisibleLogicalRange();
+    if (!range || height <= 0) return null;
+    const logical = Math.round((range.from + range.to) / 2);
+    const x = ts.logicalToCoordinate(logical as Logical);
+    const datum = series.dataByIndex(logical);
+    if (x === null || !datum || !("value" in datum) || typeof datum.value !== "number" || !Number.isFinite(datum.value)) {
+      return null;
+    }
+    const valueY = series.priceToCoordinate(datum.value);
+    if (valueY === null) return null;
+    const clickLocalY = valueY > height * 0.5 ? height * 0.15 : height * 0.85;
+    return {
+      clientX: hostRect.left + x,
+      clientY: hostRect.top + paneTop + clickLocalY,
+      expectedRsi: datum.value,
+    };
+  });
+}
+
+test("지표 패널에 추세선·수평선·사각형을 그리면 각 기준 지표의 panel 정보로 저장된다", async ({ page, scenario }) => {
+  await openSubpaneChart(page, scenario);
+
+  await expect.poll(async () => {
+    const [vol, rsi, macd] = await Promise.all([paneMetrics(page, 1, 0), paneMetrics(page, 2, 50), paneMetrics(page, 3, 0)]);
+    return vol.height > 20 && rsi.height > 20 && macd.height > 20;
+  }).toBe(true);
+
+  const [volBox, rsiBox, macdBox] = await Promise.all([paneMetrics(page, 1, 0), paneMetrics(page, 2, 50), paneMetrics(page, 3, 0)]);
+
+  await cell(page).focus();
+  await page.keyboard.press("T");
+  await page.mouse.move(rsiBox.hostLeft + rsiBox.plotWidth * 0.35, rsiBox.hostTop + rsiBox.paneTop + rsiBox.height * 0.65);
+  await page.mouse.down();
+  await page.mouse.move(rsiBox.hostLeft + rsiBox.plotWidth * 0.65, rsiBox.hostTop + rsiBox.paneTop + rsiBox.height * 0.35, { steps: 8 });
+  await page.mouse.up();
+  await pollSaved(() => scenario.documents.drawings(SYMBOL).find((d) => d.tool === "trendline")?.panel).toEqual(RSI_PANEL);
+
+  await cell(page).focus();
+  await page.keyboard.press("H");
+  await page.mouse.click(macdBox.hostLeft + macdBox.plotWidth * 0.5, macdBox.hostTop + macdBox.paneTop + macdBox.height * 0.5);
+  await pollSaved(() => scenario.documents.drawings(SYMBOL).find((d) => d.tool === "hline")?.panel).toEqual(MACD_PANEL);
+
+  await pickTool(page, "도형", "사각형");
+  await page.mouse.move(volBox.hostLeft + volBox.plotWidth * 0.35, volBox.hostTop + volBox.paneTop + volBox.height * 0.3);
+  await page.mouse.down();
+  await page.mouse.move(volBox.hostLeft + volBox.plotWidth * 0.65, volBox.hostTop + volBox.paneTop + volBox.height * 0.7, { steps: 8 });
+  await page.mouse.up();
+  await pollSaved(() => scenario.documents.drawings(SYMBOL).find((d) => d.tool === "rect")?.panel).toEqual(VOLUME_PANEL);
+
+  expect(scenario.documents.drawings(SYMBOL)).toHaveLength(3);
+});
+
+test("가격 전용 도구 long은 RSI 패널에서 커서가 막히고 눌러도 저장되지 않으며 알림을 보인다", async ({ page, scenario }) => {
+  await openSubpaneChart(page, scenario);
+  await expect.poll(() => paneMetrics(page, 2, 50).then((metrics) => metrics.height)).toBeGreaterThan(20);
+
+  await pickTool(page, "측정", "매수 포지션");
+
+  const putUrls: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "PUT" && new URL(request.url()).pathname.startsWith("/api/drawings/")) {
+      putUrls.push(request.url());
+    }
+  });
+
+  const rsiBox = await paneMetrics(page, 2, 50);
+  const atX = rsiBox.hostLeft + rsiBox.plotWidth * 0.5;
+  const atY = rsiBox.hostTop + rsiBox.paneTop + rsiBox.height * 0.5;
+  const hostCursor = () => chartOf(cell(page)).locator(".drawing-mirror").evaluate((el) => (el.parentElement instanceof HTMLElement ? el.parentElement.style.cursor : ""));
+
+  await page.mouse.move(atX, atY);
+  await expect.poll(hostCursor).toBe("not-allowed");
+
+  await page.mouse.click(atX, atY);
+  await expect(page.getByRole("status").filter({ hasText: "이 도구는 가격 패널에만 그립니다" })).toBeVisible();
+  expect(putUrls).toEqual([]);
+  expect(scenario.documents.drawings(SYMBOL)).toEqual([]);
+});
+
+test("자석 강으로 RSI 패널에 수평선을 놓으면 그 봉의 RSI 값에 붙는다", async ({ page, scenario }) => {
+  const uiState = scenario.documents.uiState();
+  scenario.documents.saveUiState({
+    ...uiState,
+    drawing: { ...scenario.documents.uiPrefs().drawing, magnet: true, magnetStrength: "strong" },
+    revision: uiState.revision + 1,
+  });
+  await openSubpaneChart(page, scenario);
+
+  await expect.poll(() => rsiMagnetSample(page)).not.toBeNull();
+  const targetSample = await rsiMagnetSample(page);
+  if (!targetSample) throw new Error("RSI 샘플을 찾지 못했습니다");
+
+  await cell(page).focus();
+  await page.keyboard.press("H");
+  await page.mouse.click(targetSample.clientX, targetSample.clientY);
+
+  await pollSaved(() => scenario.documents.drawings(SYMBOL).length).toBe(1);
+  const saved = scenario.documents.drawings(SYMBOL)[0]!;
+  expect(saved.tool).toBe("hline");
+  expect(saved.panel).toEqual(RSI_PANEL);
+  expect(saved.points[0]!.price).toBeCloseTo(targetSample.expectedRsi, 5);
 });

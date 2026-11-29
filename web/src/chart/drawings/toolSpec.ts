@@ -141,6 +141,59 @@ export interface ToolDrawing<S> {
   selected: boolean;
 }
 
+export type ToolReach = "any" | "price";
+
+export const TOOL_REACH: Readonly<Record<DrawingTool, ToolReach>> = {
+  trendline: "any",
+  ray: "any",
+  extline: "any",
+  hline: "any",
+  hray: "any",
+  vline: "any",
+  channel: "any",
+  fib: "any",
+  fibext: "any",
+  rect: "any",
+  ellipse: "any",
+  arrow: "any",
+  path: "any",
+  brush: "any",
+  text: "any",
+  callout: "any",
+  pricelabel: "any",
+  pricerange: "any",
+  daterange: "any",
+  long: "price",
+  short: "price",
+  crossline: "any",
+  regression: "price",
+  pitchfork: "any",
+  fibfan: "any",
+  fibtime: "any",
+  gannfan: "any",
+  gannbox: "any",
+  triangle: "any",
+  datepricerange: "any",
+  avwap: "price",
+  volprofile: "price",
+  elliott: "any",
+  elliottabc: "any",
+  xabcd: "any",
+  headshoulders: "any",
+  highlighter: "any",
+  anchoredtext: "any",
+  curve: "any",
+  disjointchannel: "any",
+  pricenote: "any",
+  arrowup: "any",
+  arrowdown: "any",
+  barspattern: "price",
+};
+
+export function toolReach(tool: DrawingTool): ToolReach {
+  return TOOL_REACH[tool];
+}
+
 export interface ToolSpec<S> {
   tool: DrawingTool;
   group: "line" | "fib" | "shape" | "note" | "measure" | "pattern";
@@ -165,7 +218,7 @@ export interface ToolSpec<S> {
   eraseAlong?(points: readonly DrawingPoint[], eraser: readonly ScreenPoint[], radius: number, ctx: ToolContext): DrawingPoint[][];
 }
 
-export type Tool = ToolSpec<unknown>;
+export type Tool = ToolSpec<unknown> & { readonly reach: ToolReach };
 
 function eraseLens<S, V>(lens: Lens<S, V>, parse: (raw: unknown) => S): Lens<unknown, V> {
   return { get: (raw) => lens.get(parse(raw)), set: (raw, v) => lens.set(parse(raw), v) };
@@ -206,6 +259,7 @@ export function defineTool<S>(spec: ToolSpec<S>): Tool {
   const { bar, settings, fineRange, initStyle, moveBody, anchors } = spec;
   return {
     ...spec,
+    reach: TOOL_REACH[spec.tool],
     defaultStyle: () => spec.defaultStyle(),
     parseStyle: parse,
     initStyle: initStyle && ((points, raw, ctx) => initStyle(points, parse(raw), ctx)),

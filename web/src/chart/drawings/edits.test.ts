@@ -69,6 +69,20 @@ describe("new drawings take the top z and the target scope", () => {
     expect(result.bodies.map((d) => [d.z, d.scope, d.points[0]!.t])).toEqual([[8, SCOPE, 900]]);
   });
 
+  test("placing includes panel when provided and omits the panel key when undefined", () => {
+    const { edits, commits } = setup([]);
+    const priceDrawing = edits.place(toolOf("hline")!, [{ t: 60, price: 50 }], { v: 1 });
+    expect(priceDrawing).not.toBeNull();
+    expect(Object.hasOwn(priceDrawing!, "panel")).toBe(false);
+
+    const panel = { indicator: "rsi", scale: "bound_0_100", indicatorId: "rsi-1" };
+    const subpaneDrawing = edits.place(toolOf("hline")!, [{ t: 60, price: 70 }], { v: 1 }, panel);
+    expect(subpaneDrawing).not.toBeNull();
+    expect(Object.hasOwn(subpaneDrawing!, "panel")).toBe(true);
+    expect(subpaneDrawing!.panel).toEqual(panel);
+    expect(commits[1]).toEqual({ ops: [{ kind: "create", after: subpaneDrawing }] });
+  });
+
   test("without a symbol on the chart nothing is committed", () => {
     const { edits, commits } = setup([body("a", 3)], null);
     expect(edits.place(toolOf("hline")!, [{ t: 60, price: 50 }], {})).toBeNull();

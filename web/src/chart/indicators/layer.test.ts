@@ -1790,10 +1790,10 @@ test("체결강도·체결속도와 외국계 추정 순매수 지표가 분리�
     { key: "fb1", indicator: "foreignBrokerFlow", paneIndex: 2, bounds: { top: 420, height: 120 }, state: "shown" },
   ]);
   expect(targets[0]!.series).toBe(active[0]);
-  expect(targets[0]!.magnet(0)).toEqual([2.0]);
-  expect(targets[0]!.magnet(1)).toEqual([active[0]!.data[1]!.value]);
+  expect(targets[0]!.magnet(0)).toEqual([{ value: 2.0, tag: "체결강도 & 체결속도" }]);
+  expect(targets[0]!.magnet(1)).toEqual([{ value: active[0]!.data[1]!.value, tag: "체결강도 & 체결속도" }]);
   expect(targets[1]!.series).toBe(active[2]);
-  expect(targets[1]!.magnet(1)).toEqual([2_500]);
+  expect(targets[1]!.magnet(1)).toEqual([{ value: 2_500, tag: "외국계 추정 순매수" }]);
 
   layer.dispose();
 });

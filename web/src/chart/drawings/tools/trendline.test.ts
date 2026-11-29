@@ -93,3 +93,12 @@ test("고른 추세선은 저장된 통계 설정과 무관하게 변화율·실
   const falling = trendline.shapes({ points: [...points].reverse(), style, text: null, selected: true }, fakeContext());
   expect(falling.find((s) => s.kind === "text")).toMatchObject({ text: "-50.00%\n17봉" });
 });
+
+test("units가 value이면 선택하거나 변화율이 켜져 있어도 %를 숨긴다", () => {
+  const valueCtx = fakeContext({ units: "value", formatPrice: (p) => p.toFixed(2) });
+  const selected = trendline.shapes({ points, style, text: null, selected: true }, valueCtx);
+  expect(selected.find((s) => s.kind === "text")).toMatchObject({ text: "17봉" });
+  const withStats = trendline.parseStyle({ ...style, stats: { priceDiff: true, percent: true, bars: true, duration: true, angle: true, always: true } });
+  const always = trendline.shapes({ points, style: withStats, text: null, selected: false }, valueCtx);
+  expect(always.find((s) => s.kind === "text")).toMatchObject({ text: "+100.00\n17봉, 16분\n45°" });
+});

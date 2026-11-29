@@ -59,7 +59,7 @@ export function cornerHandles(points: readonly DrawingPoint[], ctx: ToolContext)
 
 export function priceRangeText(p0: DrawingPoint, p1: DrawingPoint, ctx: ToolContext): string {
   const diff = p1.price - p0.price;
-  const percent = signedPercent(p0.price, p1.price);
+  const percent = ctx.units === "value" ? null : signedPercent(p0.price, p1.price);
   const change = `${diff > 0 ? "+" : ""}${ctx.formatPrice(diff)}`;
   return percent === null ? change : `${change} (${percent})`;
 }

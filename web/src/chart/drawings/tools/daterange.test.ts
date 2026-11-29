@@ -49,4 +49,10 @@ describe("날짜 범위", () => {
     expect(daterange.parseStyle({ v: 1, future: true, band: { on: "yes" } })).toMatchObject({ future: true, band: { on: true, color: "$draw" } });
     expect(daterange.parseStyle([])).toEqual(style);
   });
+
+  test("units가 value이면 거래량 줄을 생략하고 봉 수와 걸린 시간만 적는다", () => {
+    const valueCtx: ToolContext = { ...ctx(() => ({ count: 26, volume: 123_456 })), units: "value" };
+    const shapes = daterange.shapes({ points, style, text: null, selected: false }, valueCtx);
+    expect(shapes.find((s) => s.kind === "text")).toMatchObject({ text: "26봉, 1일 2시간" });
+  });
 });

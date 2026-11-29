@@ -60,4 +60,14 @@ describe("수평선", () => {
     const next = field.lens.set(hline.parseStyle({ ...style, label: { ...style.label, align: "left" } }), { color: "#fff", size: 20, bold: true, italic: false });
     expect(hline.parseStyle(next)).toMatchObject({ label: { align: "left", size: 20, bold: true } });
   });
+
+  test("units가 value이면 lastPrice가 있어도 현재가 괴리율을 표시하지 않고 formatPrice 축 라벨을 사용한다", () => {
+    const withPrice: ToolContext = { ...ctx, lastPrice: 100 };
+    expect(hline.shapes({ points: at, style, text: null, selected: false }, withPrice).some((s) => s.kind === "text" && s.text.includes("%"))).toBe(true);
+    const valueCtx: ToolContext = { ...ctx, lastPrice: 100, units: "value", formatPrice: (p) => p.toFixed(2) };
+    expect(hline.shapes({ points: at, style, text: null, selected: false }, valueCtx).filter((s) => s.kind === "text")).toEqual([]);
+    expect(hline.axisLabels({ points: [{ t: 1000, price: 65.5 }], style, text: null, selected: false }, valueCtx)).toEqual([
+      { axis: "price", value: 65.5, text: "65.50", color: "$draw" },
+    ]);
+  });
 });
