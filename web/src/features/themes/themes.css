@@ -43,14 +43,14 @@
   min-height: var(--row-h);
   padding: var(--size-4) var(--s3);
   text-align: left;
-  font-size: var(--fs-xs);
+  font-size: var(--list-fs);
   font-variant-numeric: tabular-nums;
 }
 .thm-row:hover {
   background: var(--hover);
 }
 .thm-name {
-  font-weight: 700;
+  font-weight: 600;
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;

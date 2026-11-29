@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findStickyStripBgViolations, findUi2Violations, findUndefinedTokens, folderOf, type SourceFile } from "./styleRules";
+import { findStickyStripBgViolations, findUi2Violations, findUndefinedTokens, findWindowRowFontSizeViolations, folderOf, type SourceFile } from "./styleRules";
 
 const TOKENS_PATH = "/src/styles/tokens.css";
 const TOKENS_TEXT = ":root { --text: #fff; --size-3: 3px; }";
@@ -162,5 +162,18 @@ describe("붙박이 면 배경 규칙", () => {
 
   it("지금 저장소의 sticky 선택자는 --strip-bg를 쓰지 않는다", () => {
     expect(findStickyStripBgViolations(sources)).toEqual([]);
+  });
+});
+
+describe("창 행 글자 크기 토큰 규칙", () => {
+  it("창 행 선택자에 --list-fs·--mw-row-fs 밖의 글자 크기를 쓰면 잡는다", () => {
+    expect(findWindowRowFontSizeViolations([{ path: "/src/a.css", text: ".scn-row { font-size: var(--fs-xs); }" }])).toEqual([
+      { path: "/src/a.css", rule: "창 행 글자 크기 토큰", detail: ".scn-row: var(--fs-xs)" },
+    ]);
+    expect(findWindowRowFontSizeViolations([{ path: "/src/a.css", text: ".scn-row { font-size: var(--list-fs); } .mw-lr { font-size: var(--mw-row-fs, var(--fs-b)); }" }])).toEqual([]);
+  });
+
+  it("지금 저장소의 창 행 선택자는 --list-fs·--mw-row-fs만 쓴다", () => {
+    expect(findWindowRowFontSizeViolations(sources)).toEqual([]);
   });
 });

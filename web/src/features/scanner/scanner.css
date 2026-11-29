@@ -90,7 +90,10 @@
   width: 100%;
   border-bottom: var(--size-1) solid var(--line-subtle);
   text-align: left;
-  font-size: var(--fs-xs);
+  font-size: var(--list-fs);
+}
+.scn-row strong {
+  font-weight: 600;
 }
 .scn-row:hover {
   background: var(--hover);

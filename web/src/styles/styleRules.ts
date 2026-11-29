@@ -265,3 +265,37 @@ export function findStickyStripBgViolations(files: readonly SourceFile[]): RuleV
   }
   return violations;
 }
+
+const WINDOW_ROW_SELECTORS = new Set([
+  ".rk-window",
+  ".scn-row",
+  ".thm-row",
+  ".tr-row",
+  ".pg-table",
+  ".br-row",
+  ".br-det-tr",
+  ".wh-table tbody tr",
+  ".mw-lr",
+]);
+const ALLOWED_ROW_FONT_SIZE = /^var\(\s*(?:--list-fs|--mw-row-fs)\b/;
+
+export function findWindowRowFontSizeViolations(files: readonly SourceFile[]): RuleViolation[] {
+  const violations: RuleViolation[] = [];
+  for (const file of files) {
+    if (!isStyleSheet(file.path)) continue;
+    const css = file.text.replace(BLOCK_COMMENT, "");
+    for (const match of css.matchAll(CSS_RULE_BLOCK)) {
+      const selectors = match[1]!.split(",").map((part) => part.trim().replace(/\s+/g, " "));
+      const matched = selectors.filter((selector) => WINDOW_ROW_SELECTORS.has(selector));
+      if (matched.length === 0) continue;
+      for (const { property, value } of declarationsOf(match[2]!, true)) {
+        if (property !== "font-size") continue;
+        const clean = withoutImportant(value);
+        if (!ALLOWED_ROW_FONT_SIZE.test(clean)) {
+          violations.push({ path: file.path, rule: "창 행 글자 크기 토큰", detail: `${matched.join(", ")}: ${clean}` });
+        }
+      }
+    }
+  }
+  return violations;
+}

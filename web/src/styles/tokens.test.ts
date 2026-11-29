@@ -187,8 +187,10 @@ describe("공통 치수 토큰", () => {
     return value;
   };
 
-  it("조밀 밀도에서 --row-h가 28px이고 기본은 34px이다", () => {
+  it("조밀 밀도에서 --row-h가 28px이고 기본은 34px이며 시세 행·목록 글자 토큰이 규격과 일치한다", () => {
     expect(token("--row-h")).toBe("34px");
+    expect(token("--tape-row-h")).toBe("24px");
+    expect(token("--list-fs")).toBe("var(--fs-b)");
     expect(tokensCss).toMatch(/\[data-density="compact"\]\s*\{[^}]*--row-h:\s*28px/);
   });
 

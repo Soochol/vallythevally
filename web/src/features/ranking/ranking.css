@@ -1,4 +1,4 @@
-.rk-window { display:flex; flex:1; flex-direction:column; min-height:0; min-width:0; color:var(--text); font-size:var(--fs-m); }
+.rk-window { display:flex; flex:1; flex-direction:column; min-height:0; min-width:0; color:var(--text); font-size:var(--list-fs); }
 .rk-head { display:flex; flex:none; flex-direction:column; gap:var(--size-4); padding:var(--size-6) var(--s4) var(--size-4); }
 .rk-row { display:flex; flex-wrap:nowrap; align-items:center; gap:var(--s3); min-width:0; }
 .rk-grow { flex:1; }

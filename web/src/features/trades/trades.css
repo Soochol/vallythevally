@@ -5,7 +5,7 @@
 .tr-head, .tr-row { display:grid; grid-template-columns:var(--size-72) 1fr 1fr; align-items:center; padding:0 var(--s4); }
 .tr-head { position:sticky; top:0; z-index:2; box-sizing:border-box; height:var(--size-24); border-bottom:var(--size-1) solid var(--line); background:var(--strip-cover); color:var(--text-3); font-size:var(--fs-xs); }
 .tr-head span:nth-child(n+2), .tr-row > span:nth-child(n+2) { text-align:right; }
-.tr-row { position:relative; box-sizing:border-box; height:var(--size-24); font-size:var(--fs-b); }
+.tr-row { position:relative; box-sizing:border-box; height:var(--tape-row-h); font-size:var(--list-fs); }
 .tr-row:hover { background:var(--hover); }
 .tr-time { color:var(--text-2); }
 .tr-row[data-side=buy] .tr-qty { color:var(--up); }
