@@ -29,6 +29,11 @@ const INTERACTIVE_SELECTOR = [
 
 const TOLERANCE = 0.5;
 
+export async function openPhoneMoreItem(page: Page, name: string): Promise<void> {
+  await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "더보기", exact: true }).click();
+  await page.getByRole("dialog", { name: "더보기", exact: true }).getByRole("button", { name, exact: true }).click();
+}
+
 export async function emulateSafeArea(page: Page, inset: SafeAreaInset = SAFE_AREA): Promise<void> {
   await page.addStyleTag({
     content: `:root{--safe-top:${inset.top}px;--safe-right:${inset.right}px;--safe-bottom:${inset.bottom}px;--safe-left:${inset.left}px}`,

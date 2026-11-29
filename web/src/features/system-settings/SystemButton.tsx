@@ -19,11 +19,3 @@ export function SystemButton() {
     </button>
   );
 }
-
-export function PhoneSystemButton() {
-  return (
-    <button type="button" className="icon-btn h-11 w-11 flex-none" aria-haspopup="dialog" aria-label="시스템 설정" title="시스템 설정" onClick={() => openSystemSettings()}>
-      <GearIcon size={20} />
-    </button>
-  );
-}

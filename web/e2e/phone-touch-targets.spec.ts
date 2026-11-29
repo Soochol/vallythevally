@@ -1,11 +1,11 @@
 import type { Page } from "@playwright/test";
 import { readyStatus, screenerScenario } from "./fixtures/screener";
 import { cell, chartOf, expect, type Scenario, test } from "./harness";
-import { expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
+import { expectNoHorizontalScroll, expectTouchTargets, openPhoneMoreItem, PHONE } from "./phone";
 
 const ALL_SCREENS = [
   "chart",
-  "page-menu",
+  "phone-more",
   "indicator-add",
   "watchlist",
   "watchlist-edit",
@@ -19,7 +19,7 @@ type ScreenId = (typeof ALL_SCREENS)[number];
 const SLICE_SIZE = 4;
 
 const SLICES: readonly { readonly name: string; readonly screens: readonly ScreenId[] }[] = [
-  { name: "차트·메뉴·지표·관심종목", screens: ["chart", "page-menu", "indicator-add", "watchlist"] },
+  { name: "차트·더보기·지표·관심종목", screens: ["chart", "phone-more", "indicator-add", "watchlist"] },
   { name: "관심종목편집·스크리너·검색·설정", screens: ["watchlist-edit", "screener", "search", "system-settings"] },
 ];
 
@@ -42,9 +42,9 @@ async function openScreen(page: Page, screen: ScreenId) {
   switch (screen) {
     case "chart":
       return;
-    case "page-menu":
-      await page.getByRole("button", { name: "페이지 이동" }).click();
-      await expect(page.getByRole("menu", { name: "페이지 이동" })).toBeVisible();
+    case "phone-more":
+      await tabs.getByRole("button", { name: "더보기", exact: true }).click();
+      await expect(page.getByRole("dialog", { name: "더보기", exact: true })).toBeVisible();
       return;
     case "indicator-add":
       await page.getByRole("button", { name: "지표", exact: true }).click();
@@ -61,7 +61,7 @@ async function openScreen(page: Page, screen: ScreenId) {
       await expect(page.getByRole("button", { name: "삼성전자 지우기" })).toBeVisible();
       return;
     case "screener":
-      await tabs.getByRole("button", { name: "스크리너" }).click();
+      await openPhoneMoreItem(page, "스크리너");
       await expect(page.locator("aside[aria-label='스크리너']")).toBeVisible();
       return;
     case "search":
@@ -69,7 +69,7 @@ async function openScreen(page: Page, screen: ScreenId) {
       await expect(page.getByRole("dialog", { name: "종목 검색" })).toBeVisible();
       return;
     case "system-settings":
-      await page.getByRole("button", { name: "시스템 설정" }).click();
+      await openPhoneMoreItem(page, "시스템 설정");
       await expect(page.getByRole("dialog", { name: "시스템 설정" })).toBeVisible();
       return;
   }
@@ -97,15 +97,12 @@ for (const slice of SLICES) {
   });
 }
 
-test("페이지 머리 아래 빈 띠가 사라지고 뒤로·연동 색 단추가 44px 이상이다", async ({ page }) => {
+test("페이지 머리 아래 빈 띠가 사라지고 연동 색 단추가 44px 이상이다", async ({ page }) => {
   for (const [label, path] of [["시장 종합", "/market"], ["히트맵", "/heatmap"]] as const) {
     await page.goto(path);
     await expect(page.getByRole("main", { name: label, exact: true })).toBeVisible();
     const freshnessHeight = await page.locator(".page-frame-freshness").evaluate((el) => Math.round(el.getBoundingClientRect().height));
     expect(freshnessHeight).toBeLessThanOrEqual(32);
-    const back = await page.getByRole("link", { name: "작업 영역으로" }).boundingBox();
-    expect(back!.width).toBeGreaterThanOrEqual(44);
-    expect(back!.height).toBeGreaterThanOrEqual(44);
     const linkBtn = await page.locator(".page-link-button").boundingBox();
     expect(linkBtn!.width).toBeGreaterThanOrEqual(44);
     expect(linkBtn!.height).toBeGreaterThanOrEqual(44);
@@ -149,7 +146,7 @@ test("스크리너 빈 상태가 휴대폰 문구를 보인다", async ({ page, 
     ],
   });
   await page.goto("/");
-  await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "스크리너" }).click();
+  await openPhoneMoreItem(page, "스크리너");
   const screener = page.locator("aside[aria-label='스크리너']");
   await expect(screener).toContainText("행을 누르면 차트에서 엽니다");
   await expect(screener).not.toContainText("↑↓");

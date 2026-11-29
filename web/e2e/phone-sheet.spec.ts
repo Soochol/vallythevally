@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { readyStatus, screenerScenario } from "./fixtures/screener";
 import { cell, chartOf, expect, type Scenario, test } from "./harness";
-import { expectInputsReadable, PHONE, PHONE_LANDSCAPE } from "./phone";
+import { expectInputsReadable, openPhoneMoreItem, PHONE, PHONE_LANDSCAPE } from "./phone";
 
 async function seedWatchlist(scenario: Scenario) {
   const current = scenario.documents.watchlists();
@@ -68,7 +68,7 @@ test.describe("휴대폰 세로 시트와 키보드", () => {
   test("시트 손잡이를 30px 끌면 남고 120px 끌면 닫힌다", async ({ page }) => {
     await page.goto("/");
     await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
-    await page.getByRole("button", { name: "시스템 설정" }).click();
+    await openPhoneMoreItem(page, "시스템 설정");
 
     const dialog = page.getByRole("dialog", { name: "시스템 설정" });
     await expect(dialog).toBeVisible();
@@ -126,7 +126,7 @@ test.describe("휴대폰 세로 시트와 키보드", () => {
     });
     await page.goto("/");
     await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
-    await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "스크리너" }).click();
+    await openPhoneMoreItem(page, "스크리너");
     await page.locator("aside[aria-label='스크리너']").getByRole("button", { name: "편집", exact: true }).click();
 
     const screenDialog = page.getByRole("dialog", { name: "조건식 편집" });
@@ -168,7 +168,7 @@ test.describe("휴대폰 세로 시트와 키보드", () => {
     await expectInputsReadable(page);
     await page.keyboard.press("Escape");
 
-    await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "스크리너" }).click();
+    await openPhoneMoreItem(page, "스크리너");
     await page.locator("aside[aria-label='스크리너']").getByRole("button", { name: "편집", exact: true }).click();
     const screenDialog = page.getByRole("dialog", { name: "조건식 편집" });
     await expect(screenDialog).toBeVisible();

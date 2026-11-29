@@ -223,11 +223,13 @@ test.describe("종목 보내기", () => {
 test.describe("390×844", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("세로 메뉴는 없고 페이지 주소로 직접 오면 페이지가 열린다", async ({ page }) => {
+  test("세로 메뉴는 없고 하단 탭으로 페이지와 작업 영역을 오간다", async ({ page }) => {
     await page.goto("/market");
     await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
     await expect(rail(page)).toBeHidden();
-    await page.getByRole("link", { name: "작업 영역으로" }).click();
+    const tabs = page.getByRole("navigation", { name: "휴대폰 탭" });
+    await expect(tabs.getByRole("button", { name: "시장", exact: true })).toHaveAttribute("aria-current", "page");
+    await tabs.getByRole("button", { name: "차트", exact: true }).click();
     await expect(page).toHaveURL(/\/$/);
     await expect(cell(page)).toBeVisible();
   });
