@@ -25,11 +25,13 @@
   border-radius: var(--r-l);
   background: var(--surface);
   --strip-bg: var(--surface);
+  --strip-cover: var(--surface);
 }
 
 :is([data-style="bento"], [data-style="carbon"]) .dock-group[data-kind="chart"] {
   background: var(--chart-bg);
   --strip-bg: var(--chart-bg);
+  --strip-cover: var(--chart-bg);
 }
 
 :is([data-style="bento"], [data-style="carbon"]) .dock-group[data-active-cell],
@@ -458,8 +460,10 @@
   border-radius: var(--r-pill);
 }
 
-[data-style="glass"] .dock-group {
+[data-style="glass"] .dock-group,
+[data-style="glass"] .window-frame {
   --strip-bg: transparent;
+  --strip-cover: var(--glass-solid);
 }
 
 [data-style="glass"] .dock-group[data-active-cell],
@@ -871,11 +875,13 @@
 [data-style="forest"] .dock-group,
 [data-style="forest"] .window-frame {
   --strip-bg: var(--surface);
+  --strip-cover: var(--surface);
 }
 
 [data-style="forest"] .dock-group[data-kind="chart"] {
   background: var(--chart-bg);
   --strip-bg: var(--chart-bg);
+  --strip-cover: var(--chart-bg);
 }
 
 [data-style="forest"] .dock-group[data-active-cell],

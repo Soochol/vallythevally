@@ -76,7 +76,7 @@
 .mw-info-layer { position:absolute; z-index:2; left:0; right:0; display:grid; align-items:start; box-sizing:border-box; padding:0 var(--s4); pointer-events:none; }
 :is(.bk-ladder, .od-ladder) .mw-info-cell { container-type:inline-size; }
 .mw-info-cell { min-width:0; pointer-events:auto; }
-.mw-card { box-sizing:border-box; display:flex; flex-direction:column; min-width:0; overflow:hidden; border-left:var(--size-1) solid var(--line-strong); background:var(--strip-bg, var(--surface)); font-size:var(--mw-card-fs, var(--fs-xs)); white-space:nowrap; user-select:none; }
+.mw-card { box-sizing:border-box; display:flex; flex-direction:column; min-width:0; overflow:hidden; border-left:var(--size-1) solid var(--line-strong); background:var(--strip-cover); font-size:var(--mw-card-fs, var(--fs-xs)); white-space:nowrap; user-select:none; }
 .mw-card > * { flex:none; height:var(--mw-row-h, var(--size-24)); }
 .mw-card-row > span[data-short] > i, .mw-strength-name[data-short] > i { font-style:normal; }
 @container (width < 110px) {
@@ -129,14 +129,14 @@ button.mw-card-row:focus-visible { outline:var(--size-1) solid var(--accent); ou
   .od-ladder .mw-tscroll { grid-template-columns:minmax(0, 1fr); }
 }
 .mw-trade-price { text-align:right; white-space:nowrap; }
-.mw-trade-qty { position:relative; z-index:1; justify-self:end; width:max-content; background:var(--strip-bg, var(--surface)); box-shadow:calc(-1 * var(--size-4)) 0 0 var(--strip-bg, var(--surface)); text-align:right; white-space:nowrap; }
+.mw-trade-qty { position:relative; z-index:1; justify-self:end; width:max-content; background:var(--strip-cover); box-shadow:calc(-1 * var(--size-4)) 0 0 var(--strip-cover); text-align:right; white-space:nowrap; }
 .mw-trade-price[data-tone=up] { color:var(--up); } .mw-trade-price[data-tone=down] { color:var(--down); }
 .mw-trade[data-side=buy] .mw-trade-qty { color:var(--up); } .mw-trade[data-side=sell] .mw-trade-qty { color:var(--down); }
 
 .mw-frame, .mw-gate { display:flex; flex:1; flex-direction:column; min-height:0; min-width:0; }
 .mw-gate > .ui-state { flex:1; }
 .mw-notice { flex:none; border-width:0 0 var(--size-1); border-radius:0; }
-.mw-lhead, .od-colhead { box-sizing:border-box; display:grid; flex:none; align-items:center; height:var(--mw-colhead-h, var(--ctl-xs)); padding:0 var(--s4); border-bottom:var(--size-1) solid var(--line); background:var(--strip-bg, var(--bg)); color:var(--text-3); font-size:var(--fs-xs); font-weight:500; white-space:nowrap; }
+.mw-lhead, .od-colhead { box-sizing:border-box; display:grid; flex:none; align-items:center; height:var(--mw-colhead-h, var(--ctl-xs)); padding:0 var(--s4); border-bottom:var(--size-1) solid var(--line); background:var(--strip-cover); color:var(--text-3); font-size:var(--fs-xs); font-weight:500; white-space:nowrap; }
 .mw-lhead span:first-child { text-align:right; padding-right:var(--size-5); } .mw-lhead span:nth-child(2) { text-align:center; } .mw-lhead span:last-child { padding-left:var(--size-5); }
 .mw-strip-name { color:var(--text-3); }
 .bk { container:book / inline-size; display:flex; flex:1; flex-direction:column; min-height:0; overflow:hidden; }
@@ -148,8 +148,8 @@ button.mw-card-row:focus-visible { outline:var(--size-1) solid var(--accent); ou
 .bk-ladder[data-state] > .ui-state { flex:1; }
 :is(.bk-ladder, .od-ladder)[data-divider] .mw-lr:not([data-empty]) + .mw-lr:not([data-empty]) { box-shadow:inset 0 var(--size-1) 0 var(--line); }
 :is(.bk-ladder, .od-ladder)[data-divider] .mw-lr[data-side=ask]:not([data-empty]) + .mw-lr[data-side=bid]:not([data-empty]) { box-shadow:inset 0 var(--size-1) 0 var(--text-3); }
-:is(.bk-ladder, .od-ladder) .mw-box { background:var(--strip-bg, var(--bg)); }
-:is(.bk-ladder, .od-ladder)[data-divider] .mw-box { background:linear-gradient(var(--strip-bg, var(--bg)), var(--strip-bg, var(--bg))) 0 var(--size-1) / 100% calc(100% - var(--size-1)) no-repeat; }
+:is(.bk-ladder, .od-ladder) .mw-box { background:var(--strip-cover); }
+:is(.bk-ladder, .od-ladder)[data-divider] .mw-box { background:linear-gradient(var(--strip-cover), var(--strip-cover)) 0 var(--size-1) / 100% calc(100% - var(--size-1)) no-repeat; }
 .bk[data-rate-hidden], .od[data-rate-hidden] { --mw-price-col:var(--size-84); }
 [data-rate-hidden] .mw-px { grid-template-columns:auto minmax(0, 1fr); }
 [data-rate-hidden] .mw-px-num { justify-self:center; padding-right:0; }

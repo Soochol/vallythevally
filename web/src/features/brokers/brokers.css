@@ -67,7 +67,7 @@
 .br-det-table { display:flex; flex:1; flex-direction:column; min-height:0; }
 .br-det-body { flex:1; min-height:0; overflow-y:auto; scrollbar-gutter:stable; }
 .br-det-tr { box-sizing:border-box; display:grid; grid-template-columns:minmax(var(--size-60), 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); align-items:center; gap:var(--s3); height:var(--size-24); padding:0 var(--s4); border-bottom:var(--size-1) solid var(--line); font-size:var(--fs-s); white-space:nowrap; }
-.br-det-th { position:sticky; top:0; z-index:1; background:var(--surface); color:var(--text-3); font-size:var(--fs-xs); font-weight:500; }
+.br-det-th { position:sticky; top:0; z-index:1; background:var(--strip-cover); color:var(--text-3); font-size:var(--fs-xs); font-weight:500; }
 .br-det-time { color:var(--text-2); text-align:left; }
 .br-det-num { text-align:right; }
 .br-det-price { color:var(--text-2); }
