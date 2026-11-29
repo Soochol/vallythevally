@@ -54,6 +54,8 @@ test("일목균형표 토글·보기 프리셋·구름대 불투명도 변경이
   await waitFor(() => {
     expect(indicatorOf(id)?.style.ichimoku?.showCloud).toBe(false);
   });
+  expect(screen.getByRole("button", { name: "전체 보기" }).getAttribute("aria-pressed")).toBe("false");
+  expect(screen.getByRole("button", { name: "구름대만 보기" }).getAttribute("aria-pressed")).toBe("false");
 
   fireEvent.click(screen.getByRole("switch", { name: "전환선" }));
   await waitFor(() => {
@@ -77,10 +79,19 @@ test("일목균형표 토글·보기 프리셋·구름대 불투명도 변경이
       cloudOpacity: 0.18,
     });
   });
+  expect(screen.getByRole("button", { name: "구름대만 보기" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("button", { name: "전체 보기" }).getAttribute("aria-pressed")).toBe("false");
 
   fireEvent.change(screen.getByLabelText("구름대 불투명도"), { target: { value: "30" } });
   await waitFor(() => {
     expect(indicatorOf(id)?.style.ichimoku?.cloudOpacity).toBe(0.3);
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: "3" }));
+  fireEvent.click(screen.getByRole("button", { name: /^테마 4 / }));
+  await waitFor(() => {
+    expect(indicatorOf(id)?.style.width).toBe(3);
+    expect(indicatorOf(id)?.style.colors).toEqual(["ind-4", "ind-5", "ind-6", "ind-7", "ind-8"]);
   });
 
   fireEvent.click(screen.getByRole("button", { name: "단기 (7·22·44)" }));

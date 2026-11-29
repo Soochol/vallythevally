@@ -461,6 +461,112 @@ test("일목균형표 설정에서 표시 요소 토글·보기 프리셋·구�
   await expect(editor.getByRole("switch", { name: "후행스팬", exact: true })).toHaveAttribute("aria-checked", "false");
 });
 
+test("일목균형표 기간 파라미터·선 색상·선 굵기·구름/선 숨김 변경이 차트 시리즈·구름·범례에 즉시 반영되고 새로고침 후에도 유지된다", async ({ page, scenario }) => {
+  await seedLayout(
+    scenario,
+    "D",
+    [{ id: "i1", spec: { kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 }, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } }],
+    [],
+  );
+  await page.addInitScript(installFrameProbe);
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  const readState = async () => {
+    const custom = (await series(page)).filter((s) => s.type === "Custom" && s.data.length > 0);
+    const cloud = custom.find((s) => "spanA" in (s.data.at(-1) ?? {}));
+    const lines = custom.filter((s) => !("spanA" in (s.data.at(-1) ?? {})));
+    return {
+      cloudLastTime: cloud ? Number(cloud.data.at(-1)!.time) : null,
+      cloudVisible: cloud?.visible ?? null,
+      lineCount: lines.length,
+      lineWidths: lines.map((s) => s.style.width),
+      lineColors: lines.map((s) => s.style.color),
+      lineVisibility: lines.map((s) => s.visible),
+      spanALastTime: lines[2] ? Number(lines[2].data.at(-1)!.time) : null,
+    };
+  };
+  const legendState = () =>
+    page.locator('[data-indicator-row="i1"]').evaluate((row) => {
+      const tokens = [...row.querySelectorAll("[data-indicator-token]")].map((el) => el.textContent ?? "");
+      const values = [...row.querySelectorAll("[data-indicator-values] > span")].map((el) => ({
+        text: el.textContent ?? "",
+        color: getComputedStyle(el).color,
+      }));
+      const swatch = row.querySelector<HTMLElement>("span.rounded-full");
+      return {
+        tokens,
+        values,
+        swatchColor: swatch ? getComputedStyle(swatch).backgroundColor : "",
+      };
+    });
+
+  await expect.poll(async () => (await readState()).lineCount).toBe(5);
+  await expect.poll(async () => (await readState()).cloudLastTime).not.toBeNull();
+  const initial = await readState();
+  const initialLegend = await legendState();
+  expect(initial.lineWidths).toEqual([1.6, 2, 1, 1, 1.2]);
+  expect(initialLegend.tokens).toEqual(["9", "26", "52", "26"]);
+  expect(initialLegend.values).toHaveLength(6);
+  expect(initialLegend.values.at(-1)?.text).toMatch(/^(양운|음운) /);
+
+  await page.locator('[data-indicator-row="i1"] [data-indicator-edit]').click();
+  const editor = page.getByRole("dialog", { name: "일목균형표 9 26 52 26 설정", exact: true });
+  await expect(editor).toBeVisible();
+
+  await editor.getByRole("button", { name: "단기 (7·22·44)", exact: true }).click();
+  await expect.poll(async () => (await legendState()).tokens).toEqual(["7", "22", "44", "22"]);
+  await expect.poll(async () => (await readState()).cloudLastTime).not.toBe(initial.cloudLastTime);
+  const shortPreset = await readState();
+  expect(shortPreset.cloudLastTime!).toBeLessThan(initial.cloudLastTime!);
+  expect(shortPreset.spanALastTime).toBe(shortPreset.cloudLastTime);
+
+  const displacementInput = editor.locator('input[data-field="displacement"]');
+  await displacementInput.fill("10");
+  await expect.poll(async () => (await legendState()).tokens).toEqual(["7", "22", "44", "10"]);
+  await expect.poll(async () => (await readState()).cloudLastTime).not.toBe(shortPreset.cloudLastTime);
+  const customDisplacement = await readState();
+  expect(customDisplacement.cloudLastTime!).toBeLessThan(shortPreset.cloudLastTime!);
+
+  await editor.getByRole("switch", { name: "구름대", exact: true }).click();
+  await expect.poll(async () => (await readState()).cloudVisible).toBe(false);
+  await expect.poll(async () => (await legendState()).values.map((v) => v.text)).toHaveLength(5);
+  expect((await legendState()).values.some((v) => /^(양운|음운) /.test(v.text))).toBe(false);
+
+  await editor.getByRole("switch", { name: "구름대", exact: true }).click();
+  await editor.getByRole("switch", { name: "선행스팬 1", exact: true }).click();
+  await expect.poll(async () => (await readState()).lineVisibility).toEqual([true, true, false, true, true]);
+  await expect.poll(async () => (await legendState()).values).toHaveLength(5);
+  expect((await legendState()).values.at(-1)?.text).toMatch(/^(양운|음운) /);
+
+  await editor.getByRole("group", { name: "굵기", exact: true }).getByRole("button", { name: "3", exact: true }).click();
+  await expect.poll(async () => (await readState()).lineWidths).toEqual([3.6, 4, 3, 3, 3.2]);
+
+  const more = editor.getByRole("button", { name: "색 더 보기", exact: true });
+  if ((await more.count()) > 0) await more.click();
+  await editor.getByRole("group", { name: "테마 색", exact: true }).getByRole("button", { name: /^테마 4 / }).click();
+  await expect.poll(async () => (await readState()).lineColors[0]).not.toBe(initial.lineColors[0]);
+  const themed = await readState();
+  expect(themed.lineColors[1]).not.toBe(initial.lineColors[1]);
+  expect(themed.lineColors[4]).not.toBe(initial.lineColors[4]);
+  expect(themed.lineColors[2]).toBe(initial.lineColors[2]);
+  expect(themed.lineColors[3]).toBe(initial.lineColors[3]);
+  const themedLegend = await legendState();
+  expect(themedLegend.swatchColor).not.toBe(initialLegend.swatchColor);
+  expect(themedLegend.values[0]?.color).toBe(themedLegend.swatchColor);
+
+  await editor.getByRole("group", { name: "색상표", exact: true }).getByRole("button", { name: "진한 파랑 #4A7FE0", exact: true }).click();
+  await expect.poll(async () => (await readState()).lineColors[0]).not.toBe(themed.lineColors[0]);
+  const hexStyled = await readState();
+  const hexLegend = await legendState();
+  expect(hexLegend.swatchColor).not.toBe(themedLegend.swatchColor);
+
+  await page.reload();
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect.poll(async () => (await legendState()).tokens).toEqual(["7", "22", "44", "10"]);
+  await expect.poll(readState).toEqual(hexStyled);
+});
+
 test("분봉 차트에서 일목균형표를 반복 토글 ON/OFF해도 가시 시간축 범위와 마지막 봉 화면 위치가 이동하지 않는다", async ({ page, scenario }) => {
   await seedLayout(scenario, "1m", [], []);
   await page.addInitScript(installChartProbe);

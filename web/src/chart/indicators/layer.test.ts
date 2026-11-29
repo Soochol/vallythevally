@@ -1187,6 +1187,121 @@ test("일목균형표 style.ichimoku 토글과 구름 불투명도 변경은 시
   f.layer.setConfigs([cloudOff], []);
   expect(LINES.map((id) => optionOf(f.line(id), "visible"))).toEqual([false, false, false, false, false]);
   expect(optionOf(cloud, "visible")).toBe(false);
+  expect(f.layer.rows(at(10))[0]?.values).toEqual([]);
+  expect(f.layer.priceLegendValues().find((row) => row.id === ICHIMOKU.id)?.slots).toEqual([]);
+
+  const onlyCloudVisible: IndicatorConfig = {
+    ...cloudOff,
+    style: {
+      ...cloudOff.style,
+      ichimoku: { ...cloudOff.style.ichimoku!, showCloud: true, showSpanA: false, showSpanB: false },
+    },
+  };
+  f.layer.setConfigs([onlyCloudVisible], []);
+  expect(f.layer.rows(at(10))[0]?.values).toHaveLength(1);
+  expect(f.layer.rows(at(10))[0]?.values[0]?.text).toMatch(/^(양운|음운) /);
+  expect(f.layer.priceLegendValues().find((row) => row.id === ICHIMOKU.id)?.slots).toHaveLength(1);
+});
+
+test("일목균형표 선 색과 선 굵기 변경은 시리즈 재생성 없이 모든 선 옵션과 범례에 즉시 반영된다", () => {
+  const f = fixture("1m", [ICHIMOKU], []);
+  f.theme.tokens = {
+    ...TOKENS,
+    chartBg: "#0B0B0B",
+    up: "#FF7272",
+    down: "#6FABFF",
+    ind: {
+      "ind-1": "#E3BE76",
+      "ind-2": "#B9A6FF",
+      "ind-3": "#73D0BD",
+      "ind-4": "#F49C73",
+      "ind-5": "#A8B693",
+      "ind-6": "#6EC7F2",
+      "ind-7": "#F095C8",
+      "ind-8": "#D8DFE8",
+    },
+  } as ThemeTokens;
+  f.layer.setTheme();
+  f.layer.reset({ bars: CONFIRMED, current: null, nextBefore: null });
+  f.reply(created(1));
+  const createdSeriesCount = f.series.length;
+
+  expect(LINES.map((id) => optionOf(f.line(id), "lineWidth"))).toEqual([1.6, 2, 1, 1, 1.2]);
+  expect(optionOf(f.line("conversion"), "color")).toBe("#E3BE76");
+  expect(optionOf(f.line("base"), "color")).toBe("#B9A6FF");
+  expect(optionOf(f.line("spanA"), "color")).toBe("#FF7272");
+  expect(optionOf(f.line("spanB"), "color")).toBe("#6FABFF");
+  expect(optionOf(f.line("lagging"), "color")).toBe("#A8B693");
+  expect(f.layer.rows(at(10))[0]?.color).toBe("#E3BE76");
+
+  const restyled: IndicatorConfig = {
+    ...ICHIMOKU,
+    style: {
+      colors: ["ind-4", "ind-5", "ind-6", "ind-7", "ind-8"],
+      width: 3,
+    },
+  };
+  f.layer.setConfigs([restyled], []);
+
+  expect(f.series).toHaveLength(createdSeriesCount);
+  expect(LINES.map((id) => optionOf(f.line(id), "lineWidth"))).toEqual([3.6, 4, 3, 3, 3.2]);
+  expect(optionOf(f.line("conversion"), "color")).toBe("#F49C73");
+  expect(optionOf(f.line("base"), "color")).toBe("#A8B693");
+  expect(optionOf(f.line("spanA"), "color")).toBe("#FF7272");
+  expect(optionOf(f.line("spanB"), "color")).toBe("#6FABFF");
+  expect(optionOf(f.line("lagging"), "color")).toBe("#D8DFE8");
+  const row = f.layer.rows(at(10))[0]!;
+  expect(row.color).toBe("#F49C73");
+  expect(row.values.map((v) => v.color)).toEqual(["#F49C73", "#A8B693", "#FF7272", "#6FABFF", "#D8DFE8", "#FF7272"]);
+});
+
+test("일목균형표 기간 파라미터 변경은 워커 엔진을 다시 계산하고 새 선·구름·범례에 반영한다", () => {
+  const f = fixture("1m", [ICHIMOKU], []);
+  f.layer.reset({ bars: CONFIRMED, current: null, nextBefore: null });
+  f.reply(created(1));
+
+  const updatedSpec: IndicatorConfig = {
+    ...ICHIMOKU,
+    spec: { kind: "ichimoku", conversion: 7, base: 22, spanB: 44, displacement: 22 },
+    style: {
+      colors: ["ind-4", "ind-5", "ind-6", "ind-7", "ind-8"],
+      width: 2,
+      ichimoku: {
+        showCloud: true,
+        showConversion: true,
+        showBase: false,
+        showSpanA: true,
+        showSpanB: true,
+        showLagging: true,
+        cloudOpacity: 0.28,
+      },
+    },
+  };
+  f.layer.setConfigs([updatedSpec], []);
+
+  const createMsg = f.sent.filter((m) => m.type === "create").at(-1);
+  expect(createMsg?.type).toBe("create");
+  if (createMsg?.type === "create") {
+    expect(JSON.parse(createMsg.engines[0]!.spec)).toEqual(updatedSpec.spec);
+    const nextDraws: Draws = {
+      conversion: set(range(0, 19), 200),
+      base: set(range(0, 19), 180),
+      spanA: set(range(5, 24), 210),
+      spanB: set(range(5, 24), 190),
+      lagging: set(range(0, 14), 170),
+    };
+    f.reply(created(createMsg.gen, nextDraws));
+  }
+
+  const activeLines = f.active.slice(0, LINES.length);
+  const activeCloud = f.active[LINES.length]!;
+  expect(activeLines.map((s) => optionOf(s, "visible"))).toEqual([true, false, true, true, true]);
+  expect(activeLines.map((s) => optionOf(s, "lineWidth"))).toEqual([2.6, 3, 2, 2, 2.2]);
+  expect(optionOf(activeCloud, "opacity")).toBe(0.28);
+  expect(activeCloud.data.length).toBeGreaterThan(0);
+  const row = f.layer.rows(at(10))[0]!;
+  expect(row.name).toBe("일목균형표 7 22 44 22");
+  expect(row.values.map((v) => v.text)).toEqual([formatPrice(200, false), formatPrice(210, false), formatPrice(190, false), formatPrice(170, false), "양운 10.0%"]);
 });
 
 test("candlesOnTop 설정은 거래량 겹침·일목 구름을 캔들 뒤에 두고 나머지 가격 패널 지표와 캔들의 순서를 바꾼다", () => {

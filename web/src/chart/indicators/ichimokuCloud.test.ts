@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { normalizeHex } from "../../lib/colors";
 import { contrastRatioHex, INDICATOR_MIN_CONTRAST } from "../../lib/colorContrast";
+import type { LineWidth } from "../settings";
 import type { ThemeTokens } from "../theme";
-import { IchimokuCloudView, ichimokuLineOpacities, ichimokuPalette } from "./ichimokuCloud";
+import { IchimokuCloudView, ichimokuLineOpacities, ichimokuLineWidth, ichimokuPalette } from "./ichimokuCloud";
 
 const DARK_TOKENS: ThemeTokens = {
   chartBg: "#0B0B0B",
@@ -78,5 +80,40 @@ describe("ichimokuPalette", () => {
     const opts = new IchimokuCloudView().defaultOptions();
     expect(opts.bullColor).toBe("#FF7272");
     expect(opts.bearColor).toBe("#6FABFF");
+  });
+
+  it("사용자 지정 테마 토큰·HEX 색상은 전환선·기준선·후행스팬에 반영되고 양운·음운 색과 대비 기준은 유지한다", () => {
+    const themed = ichimokuPalette(DARK_TOKENS, ["ind-4", "ind-5", "ind-6", "ind-7", "ind-8"]);
+    expect(themed.conversion).toBe(DARK_TOKENS.ind["ind-4"]);
+    expect(themed.base).toBe(DARK_TOKENS.ind["ind-5"]);
+    expect(themed.lagging).toBe(DARK_TOKENS.ind["ind-8"]);
+    expect(themed.spanA).toBe(DARK_TOKENS.up);
+    expect(themed.spanB).toBe(DARK_TOKENS.down);
+
+    const blue = normalizeHex("#4A7FE0")!;
+    const customHex = ichimokuPalette(LIGHT_TOKENS, [blue]);
+    expect(customHex.conversion).not.toBe(ichimokuPalette(LIGHT_TOKENS).conversion);
+    expect(customHex.spanA).toBe(LIGHT_TOKENS.up);
+    expect(customHex.spanB).toBe(LIGHT_TOKENS.down);
+    const lightOpacities = ichimokuLineOpacities(LIGHT_TOKENS.chartBg);
+    for (const key of ["conversion", "base", "spanA", "spanB", "lagging"] as const) {
+      expect(contrastRatioHex(customHex[key], LIGHT_TOKENS.chartBg, lightOpacities[key])).toBeGreaterThanOrEqual(INDICATOR_MIN_CONTRAST);
+    }
+  });
+});
+
+describe("ichimokuLineWidth", () => {
+  it("모든 5개 선이 굵기 1..5 변경에 따라 단조 증가하며 기본 1에서 계층을 유지한다", () => {
+    expect(ichimokuLineWidth(1, "conversion")).toBe(1.6);
+    expect(ichimokuLineWidth(1, "base")).toBe(2);
+    expect(ichimokuLineWidth(1, "spanA")).toBe(1);
+    expect(ichimokuLineWidth(1, "spanB")).toBe(1);
+    expect(ichimokuLineWidth(1, "lagging")).toBe(1.2);
+    const widths: readonly LineWidth[] = [1, 2, 3, 4, 5];
+    for (const id of ["conversion", "base", "spanA", "spanB", "lagging"] as const) {
+      for (let i = 0; i < widths.length - 1; i++) {
+        expect(ichimokuLineWidth(widths[i + 1]!, id)).toBeGreaterThan(ichimokuLineWidth(widths[i]!, id));
+      }
+    }
   });
 });

@@ -14,8 +14,10 @@ import {
 } from "lightweight-charts";
 import type { Bar } from "../../api/generated/Bar";
 import { adaptColorForBackground, INDICATOR_MIN_CONTRAST, isLightHex } from "../../lib/colorContrast";
-import type { ThemeTokens } from "../theme";
+import type { LineWidth } from "../settings";
+import { indicatorColorValue, type ThemeTokens } from "../theme";
 import { toChartTime } from "../time";
+import { KINDS, lineColor, type IndicatorColor } from "./kinds";
 import type { Point } from "./protocol";
 
 export interface IchimokuCloudPoint extends CustomData<Time> {
@@ -55,16 +57,41 @@ export function ichimokuLineOpacities(chartBg: string | undefined): IchimokuLine
   return { conversion: 0.96, base: 0.98, spanA: 0.72, spanB: 0.72, lagging: 0.84 };
 }
 
-export function ichimokuPalette(tokens: ThemeTokens): IchimokuPalette {
+export type IchimokuLineId = "conversion" | "base" | "spanA" | "spanB" | "lagging";
+
+export function ichimokuLineWidth(baseWidth: LineWidth, id: IchimokuLineId): number {
+  switch (id) {
+    case "conversion":
+      return baseWidth + 0.6;
+    case "base":
+      return baseWidth + 1;
+    case "spanA":
+    case "spanB":
+      return baseWidth;
+    case "lagging":
+      return baseWidth + 0.2;
+    default: {
+      const _exhaustive: never = id;
+      return _exhaustive;
+    }
+  }
+}
+
+export function ichimokuPalette(tokens: ThemeTokens, colors?: readonly IndicatorColor[]): IchimokuPalette {
   const light = isLightHex(tokens.chartBg);
   const opacities = ichimokuLineOpacities(tokens.chartBg);
   const bg = tokens.chartBg ?? "";
+  const custom = colors !== undefined && colors.length > 0;
+  const spec = KINDS.ichimoku.defaults;
+  const conversionRaw = (custom ? indicatorColorValue(tokens, lineColor(spec, colors, 0)) : tokens.ind["ind-3"]) || (light ? "#1A6E5C" : "#73D0BD");
+  const baseRaw = (custom ? indicatorColorValue(tokens, lineColor(spec, colors, 1)) : tokens.ind["ind-1"]) || (light ? "#8C6214" : "#E3BE76");
+  const laggingRaw = (custom ? indicatorColorValue(tokens, lineColor(spec, colors, 4)) : tokens.ind["ind-2"]) || (light ? "#463599" : "#B9A6FF");
   return {
-    conversion: adaptColorForBackground(tokens.ind["ind-3"] || (light ? "#1A6E5C" : "#73D0BD"), bg, INDICATOR_MIN_CONTRAST, opacities.conversion),
-    base: adaptColorForBackground(tokens.ind["ind-1"] || (light ? "#8C6214" : "#E3BE76"), bg, INDICATOR_MIN_CONTRAST, opacities.base),
+    conversion: adaptColorForBackground(conversionRaw, bg, INDICATOR_MIN_CONTRAST, opacities.conversion),
+    base: adaptColorForBackground(baseRaw, bg, INDICATOR_MIN_CONTRAST, opacities.base),
     spanA: adaptColorForBackground(tokens.up || (light ? "#B61E31" : "#FF7272"), bg, INDICATOR_MIN_CONTRAST, opacities.spanA),
     spanB: adaptColorForBackground(tokens.down || (light ? "#1453BD" : "#6FABFF"), bg, INDICATOR_MIN_CONTRAST, opacities.spanB),
-    lagging: adaptColorForBackground(tokens.ind["ind-2"] || (light ? "#463599" : "#B9A6FF"), bg, INDICATOR_MIN_CONTRAST, opacities.lagging),
+    lagging: adaptColorForBackground(laggingRaw, bg, INDICATOR_MIN_CONTRAST, opacities.lagging),
   };
 }
 
