@@ -206,3 +206,40 @@ test("종목 1,000개 목록에서 DOM 줄 수와 시세 구독이 보이는 범
   const latestWatch = watchFrames[watchFrames.length - 1]!;
   expect(latestWatch.symbols.length).toBeLessThanOrEqual(metrics.maxExpected);
 });
+
+test("줄이 넘쳐 스크롤이 생긴 목록에서 열 머리 칸과 첫 줄 칸의 오른쪽 끝 x좌표가 같다", async ({ page, scenario }) => {
+  const many = Array.from({ length: 60 }, (_, i) => String(920_000 + i));
+  const current = scenario.documents.watchlists();
+  scenario.documents.saveWatchlists({
+    lists: current.lists.map((list, i) => (i === 0 ? { ...list, symbols: many } : list)),
+    revision: current.revision + 1,
+  });
+  scenario.on((url) => url.pathname.startsWith("/api/symbols/") && /^\/api\/symbols\/\d{6}$/.test(url.pathname), (request) => {
+    const code = new URL(request.url()).pathname.split("/").pop()!;
+    return { body: { code, name: `합성${code}`, kind: "common", market: "kospi", nxtEnabled: false } };
+  });
+  scenario.reply("/api/quotes", { body: many.slice(0, 40).map((code, i) => quote(code, 10_000 + i * 100)) });
+
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(row(page, many[0]!)).toBeVisible();
+
+  await panel(page).evaluate((aside) => {
+    const target = aside as HTMLElement;
+    target.style.flex = "none";
+    target.style.width = "300px";
+  });
+
+  const alignment = await panel(page).evaluate((aside) => {
+    const head = aside.querySelector<HTMLElement>('[aria-hidden="true"].grid')!;
+    const firstButton = aside.querySelector<HTMLElement>("li[data-row] [data-main]")!;
+    const headCells = Array.from(head.children).map((el) => Math.round(el.getBoundingClientRect().right));
+    const rowCells = Array.from(firstButton.children).map((el) => Math.round(el.getBoundingClientRect().right));
+    return { headCells, rowCells, overflows: firstButton.scrollWidth > firstButton.clientWidth };
+  });
+  expect(alignment.overflows).toBe(false);
+  expect(alignment.headCells).toHaveLength(alignment.rowCells.length);
+  for (let i = 0; i < alignment.headCells.length; i++) {
+    expect(Math.abs(alignment.headCells[i]! - alignment.rowCells[i]!)).toBeLessThanOrEqual(1);
+  }
+});

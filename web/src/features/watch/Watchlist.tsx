@@ -1,6 +1,6 @@
 import { EmptyState } from "../overlay/State";
 import { confirmAction } from "../overlay/Confirm";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import {
@@ -69,13 +69,13 @@ const GROUP_SPACING = "[&:not(:first-child)]:mt-1.5";
 
 export function WatchPanel({ id }: { id: WindowId }) {
   const [naming, onNaming] = useState<string | null>(null);
-  const root = useRef<HTMLElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
   const chosen = useUiStore((s) => s.prefs.watchColumns);
-  const columns = useFitted(root, chosen, fitColumns);
+  const columns = useFitted(scroller, chosen, fitColumns);
   return (
-    <aside ref={root} aria-label="관심종목" className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <aside aria-label="관심종목" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <WatchHead window={id} hidden={chosen.filter((c) => !columns.includes(c))} onNaming={onNaming} />
-      <WatchList variant="desktop" sender={id} editing={false} naming={naming} onNaming={onNaming} columns={columns} />
+      <WatchList variant="desktop" sender={id} editing={false} naming={naming} onNaming={onNaming} columns={columns} scrollerRef={scroller} />
     </aside>
   );
 }
@@ -261,6 +261,7 @@ interface WatchListProps extends GroupNaming {
   sender: WindowId | null;
   editing: boolean;
   columns: readonly WatchColumn[];
+  scrollerRef?: RefObject<HTMLDivElement | null>;
 }
 
 interface DragState {
@@ -273,7 +274,7 @@ interface DragState {
   end(): void;
 }
 
-function WatchList({ variant, sender, editing, naming, onNaming, columns }: WatchListProps) {
+function WatchList({ variant, sender, editing, naming, onNaming, columns, scrollerRef }: WatchListProps) {
   const list = useWindowWatchlist(sender);
   const panelPrefix = useId();
   const symbols = list.symbols;
@@ -284,7 +285,8 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns }: Watc
   const [hover, setHover] = useState<{ target: DropTarget; how: DropHow } | null>(null);
   const [dragged, setDragged] = useState<WatchRowRef | null>(null);
   const [slotHover, setSlotHover] = useState<"move" | "copy" | null>(null);
-  const scroller = useRef<HTMLDivElement>(null);
+  const localScroller = useRef<HTMLDivElement>(null);
+  const scroller = scrollerRef ?? localScroller;
   const [focusRow, setFocusRow] = useState<WatchRowRef | null>(null);
   const preview = useMemo(() => createRowPreviewStore(), []);
   const selection = useMemo(() => createRowSelectionStore(), []);
@@ -527,12 +529,12 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns }: Watc
       ? { paddingTop: slice.paddingTop, paddingBottom: slice.paddingBottom }
       : undefined;
   const leave = (e: React.DragEvent) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setHover(null);
-  const scrollClass = "relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden";
+  const scrollClass = "relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]";
   const putSymbols = () => useSelectionStore.getState().openSearch("watch", { listId: list.id, groupId: putGroupIn(list) });
 
   return (
     <>
-      <ListHead template={template} className="phone:px-4" indent={grouped && variant === "desktop" ? GROUPED_INDENT : undefined} title="끌거나 Alt+↑↓로 순서를 바꿉니다">
+      <ListHead template={template} className="overflow-hidden [scrollbar-gutter:stable] phone:px-4" indent={grouped && variant === "desktop" ? GROUPED_INDENT : undefined} title="끌거나 Alt+↑↓로 순서를 바꿉니다">
         <span>종목</span>
         {columns.map((c) => (
           <span key={c} className="text-right">
