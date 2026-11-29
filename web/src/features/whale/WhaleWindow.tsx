@@ -12,6 +12,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { FeedConnectGate } from "../market-window/MarketWindowGate";
 import { useWindowedRows } from "../market-window/useWindowedRows";
 import { EmptyState, Skeleton } from "../overlay/State";
+import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { dropPendingOpen, openResult } from "../screener/resultActions";
 import { symbolDragProps } from "../../stores/symbolDrag";
 import {
@@ -37,6 +38,22 @@ import "./whale.css";
 
 const NOOP_SUBSCRIBE = () => () => {};
 const subscribeWhaleBook = (onStoreChange: () => void) => whaleBook.subscribe(onStoreChange);
+
+const VIEW_OPTIONS: readonly SegmentedOption<WhaleViewMode>[] = [
+  { value: "stream", label: "실시간" },
+  { value: "rank", label: "종목집계" },
+];
+
+const SIDE_OPTIONS: readonly SegmentedOption<WhaleSideFilter>[] = [
+  { value: "all", label: "전체" },
+  { value: "buy", label: "매수", tone: "up" },
+  { value: "sell", label: "매도", tone: "down" },
+];
+
+const PRESET_OPTIONS: readonly SegmentedOption<string>[] = WHALE_MIN_PRESETS.map((preset) => ({
+  value: preset.key,
+  label: preset.label,
+}));
 
 const WhaleStreamRow = memo(function WhaleStreamRow({
   ev,
@@ -281,6 +298,10 @@ export function WhaleWindow({ id }: { id: WindowId }) {
     setClearedAfterId(null);
   };
 
+  const activePresetKey = customInput.trim() === ""
+    ? (WHALE_MIN_PRESETS.find((preset) => preset.minWon === minWon)?.key ?? null)
+    : null;
+
   const streamColCount = 4 + (streamCols.showPrice ? 1 : 0) + (streamCols.showCount ? 1 : 0) + (streamCols.showNet ? 1 : 0);
   const visibleStreamSlice = filtered.slice(windowed.range.start, windowed.range.end);
 
@@ -288,44 +309,34 @@ export function WhaleWindow({ id }: { id: WindowId }) {
     <div className="wh-window" data-testid="whale-window">
       <div className="wh-head">
         <div className="wh-head-bar">
-          <div className="wh-seg" role="group" aria-label="뷰 모드">
-            <button type="button" aria-pressed={view === "stream"} onClick={() => setView("stream")} data-testid="whale-view-stream">실시간</button>
-            <button type="button" aria-pressed={view === "rank"} onClick={() => setView("rank")} data-testid="whale-view-rank">종목집계</button>
-          </div>
-          <div className="wh-seg" role="group" aria-label="방향">
-            <button type="button" aria-pressed={side === "all"} onClick={() => setSide("all")} data-testid="whale-side-all">전체</button>
-            <button type="button" data-tone="buy" aria-pressed={side === "buy"} onClick={() => setSide("buy")} data-testid="whale-side-buy">매수</button>
-            <button type="button" data-tone="sell" aria-pressed={side === "sell"} onClick={() => setSide("sell")} data-testid="whale-side-sell">매도</button>
-          </div>
+          <Segmented<WhaleViewMode> label="뷰 모드" variant="boxed" size="xs" options={VIEW_OPTIONS} value={view} onChange={setView} />
+          <Segmented<WhaleSideFilter> label="방향" variant="boxed" size="xs" options={SIDE_OPTIONS} value={side} onChange={setSide} />
           <span className="wh-scope" data-testid="whale-watched-count">감시 {snapshot.watchedCount}종목</span>
           <span className="wh-spacer" />
-          <button type="button" className="wh-action-btn" aria-pressed={paused} onClick={togglePause} data-testid="whale-pause">
+          <button type="button" className="btn btn-sm wh-pause-btn" aria-pressed={paused} onClick={togglePause} data-testid="whale-pause">
             {paused ? "재생" : "일시정지"}
           </button>
-          <button type="button" className="wh-action-btn" onClick={handleClear} data-testid="whale-clear">비우기</button>
+          <button type="button" className="btn btn-sm" onClick={handleClear} data-testid="whale-clear">비우기</button>
         </div>
       </div>
 
       <div className="wh-filter-bar">
-        <div className="wh-seg" role="group" aria-label="최소 금액">
-          {WHALE_MIN_PRESETS.map((preset) => (
-            <button
-              key={preset.key}
-              type="button"
-              aria-pressed={customInput.trim() === "" && minWon === preset.minWon}
-              onClick={() => {
-                setCustomInput("");
-                setMinWon(preset.minWon);
-              }}
-              data-testid={`whale-preset-${preset.key}`}
-            >
-              {preset.label}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          label="최소 금액"
+          variant="boxed"
+          size="xs"
+          options={PRESET_OPTIONS}
+          value={activePresetKey}
+          onChange={(key) => {
+            const preset = WHALE_MIN_PRESETS.find((item) => item.key === key);
+            if (!preset) return;
+            setCustomInput("");
+            setMinWon(preset.minWon);
+          }}
+        />
         <input
           type="text"
-          className="wh-custom-input"
+          className="ui-field wh-custom-input"
           value={customInput}
           onChange={(e) => applyCustomAmount(e.target.value)}
           placeholder="직접(예:2억)"
@@ -334,7 +345,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
         />
         <input
           type="text"
-          className="wh-search-input"
+          className="ui-field wh-search-input"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="종목·코드 검색"

@@ -38,19 +38,20 @@ test("고래 체결 창은 실시간 스트림·프리셋·커스텀 금액·종
   };
   scenario.live.emit(snapshot);
 
-  await expect(page.getByTestId("whale-watched-count")).toContainText("42");
-  await expect(page.getByTestId("whale-stream-table").locator("tbody tr")).toHaveCount(1);
+  const win = page.getByTestId("whale-window");
+  await expect(win.getByTestId("whale-watched-count")).toContainText("42");
+  await expect(win.getByTestId("whale-stream-table").locator("tbody tr")).toHaveCount(1);
 
-  await page.getByTestId("whale-preset-30m").click();
-  await expect(page.getByTestId("whale-stream-table").locator("tbody tr")).toHaveCount(2);
+  await win.getByRole("radiogroup", { name: "최소 금액" }).getByRole("radio", { name: "3천만" }).click();
+  await expect(win.getByTestId("whale-stream-table").locator("tbody tr")).toHaveCount(2);
 
-  await page.getByTestId("whale-custom-min").fill("2억");
-  await expect(page.getByTestId("whale-stream-table").locator("tbody tr")).toHaveCount(1);
+  await win.getByRole("textbox", { name: "사용자 정의 최소 금액" }).fill("2억");
+  await expect(win.getByTestId("whale-stream-table").locator("tbody tr")).toHaveCount(1);
 
-  await page.getByTestId("whale-view-rank").click();
-  await expect(page.getByTestId("whale-rank-table").locator("tbody tr")).toHaveCount(1);
+  await win.getByRole("radiogroup", { name: "뷰 모드" }).getByRole("radio", { name: "종목집계" }).click();
+  await expect(win.getByTestId("whale-rank-table").locator("tbody tr")).toHaveCount(1);
 
-  await page.getByTestId("whale-rank-table").locator('tbody tr[data-symbol="000660"]').click();
+  await win.getByTestId("whale-rank-table").locator('tbody tr[data-symbol="000660"]').click();
   await expect(cell(page)).toHaveAccessibleName(/SK하이닉스/);
 });
 

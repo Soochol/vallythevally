@@ -103,7 +103,7 @@ test("초기 로딩·감시 종목 없음·필터 결과 없음 세 상태를 �
     });
   });
 
-  fireEvent.click(screen.getByTestId("whale-side-sell"));
+  fireEvent.click(screen.getByRole("radio", { name: "매도" }));
   expect(screen.getByText("조건에 맞는 체결이 없습니다")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "필터 지우기" }));
   expect(screen.getByTestId("whale-stream-table").querySelectorAll("tbody tr")).toHaveLength(1);

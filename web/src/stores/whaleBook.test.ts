@@ -14,12 +14,12 @@ test("WhaleBook은 한 프레임에 여러 체결이 들어와도 구독자 알�
   });
   vi.stubGlobal("cancelAnimationFrame", () => {});
 
-  let emit: ((event: WhaleSocketEvent) => void) | null = null;
+  const stream = { emit: null as ((event: WhaleSocketEvent) => void) | null };
   const book = new WhaleBook({
     subscribeWhales: (cb) => {
-      emit = cb;
+      stream.emit = cb;
       return () => {
-        emit = null;
+        stream.emit = null;
       };
     },
   });
@@ -28,8 +28,8 @@ test("WhaleBook은 한 프레임에 여러 체결이 들어와도 구독자 알�
   const unsub = book.subscribe(listener);
 
   for (let i = 1; i <= 20; i++) {
-    emit?.({
-      type: "whale_event",
+    stream.emit?.({
+      type: "whale_tick",
       watchedCount: 10,
       event: { id: i, at: 1_764_205_200 + i, symbol: "005930", side: "buy", price: 78_000, quantity: 1_500, amountWon: 117_000_000 },
       summary: { symbol: "005930", buyCount: i, sellCount: 0, buyWon: i * 117_000_000, sellWon: 0, netWon: i * 117_000_000, lastPrice: 78_000, lastAt: 1_764_205_200 + i },
