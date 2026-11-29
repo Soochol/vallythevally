@@ -15,6 +15,7 @@ interface Props<T extends string> {
   variant?: "default" | "boxed";
   disabled?: boolean;
   className?: string;
+  describedBy?: string;
 }
 
 export function Segmented<T extends string>({
@@ -27,6 +28,7 @@ export function Segmented<T extends string>({
   variant = "default",
   disabled = false,
   className = "",
+  describedBy,
 }: Props<T>) {
   const group = useRef<HTMLDivElement>(null);
   const radio = mode === "radio";
@@ -49,6 +51,7 @@ export function Segmented<T extends string>({
       ref={group}
       role={radio ? "radiogroup" : "group"}
       aria-label={label}
+      aria-describedby={describedBy}
       data-size={size}
       data-variant={variant === "boxed" ? "boxed" : undefined}
       className={className ? `ui-seg ${className}` : "ui-seg"}

@@ -8,7 +8,7 @@ import { useStableCallback } from "../../lib/useStableCallback";
 import { createValueStore, useStoreValue } from "../../lib/valueStore";
 import { useMockEnvironment } from "../../stores/kiwoomLink";
 import { useLayoutStore } from "../../stores/layout";
-import { useOrderSettings, useUiStore } from "../../stores/ui";
+import { useLadderDensity, useOrderSettings, useUiStore } from "../../stores/ui";
 import { useCallAuctionSession } from "../../stores/callAuctionSession";
 import { exitActiveReplay } from "../../stores/tickReplay";
 import { useViSession } from "../../stores/viSession";
@@ -240,14 +240,15 @@ function OrderBody({
     ? <ExpectedHeaderBar viState={viState} auctionState={auctionState} previousClose={market.headPreviousClose} variant="order" />
     : undefined;
 
-  const rowHeightPx = ladderRowHeightPx(settings.ladderDensity);
+  const resolvedLadderDensity = useLadderDensity();
+  const rowHeightPx = ladderRowHeightPx(resolvedLadderDensity);
   const feedStatus = useMemo(
     () => ({ connected: feed.connected, rejected: feed.rejected, downSince: market.downSince }),
     [feed.connected, feed.rejected, market.downSince],
   );
 
   return (
-    <div className="od" data-testid="order-window" data-symbol={code} data-venue={orderVenue} data-quote-venue={market.venue} data-writable={canOrder ? "" : undefined} data-replay-locked={replayLocked ? "" : undefined} data-rate-hidden={settings.rate ? undefined : ""} data-ladder-density={settings.ladderDensity} data-replay={replay.kind === "live" ? undefined : replay.kind}>
+    <div className="od" data-testid="order-window" data-symbol={code} data-venue={orderVenue} data-quote-venue={market.venue} data-writable={canOrder ? "" : undefined} data-replay-locked={replayLocked ? "" : undefined} data-rate-hidden={settings.rate ? undefined : ""} data-ladder-density={resolvedLadderDensity} data-replay={replay.kind === "live" ? undefined : replay.kind}>
       {access.reason && (
         <div className="od-gate" role="status" data-testid="order-gate">
           <span>{access.reason}</span>

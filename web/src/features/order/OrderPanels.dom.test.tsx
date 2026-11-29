@@ -180,8 +180,8 @@ test("10호가창과 호가주문창 설정에서 호가 간격 밀도를 바꾸
     </>,
   );
   await waitFor(() => expect(screen.getAllByTestId("price-ladder")).toHaveLength(2));
-  expect(screen.getByTestId("book-window").getAttribute("data-ladder-density")).toBe("normal");
-  expect(screen.getByTestId("order-window").getAttribute("data-ladder-density")).toBe("normal");
+  expect(screen.getByTestId("book-window").getAttribute("data-ladder-density")).toBe("compact");
+  expect(screen.getByTestId("order-window").getAttribute("data-ladder-density")).toBe("compact");
 
   fireEvent.click(screen.getByTestId("book-settings-button"));
   const bookPop = await screen.findByTestId("book-settings");

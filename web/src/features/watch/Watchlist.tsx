@@ -23,9 +23,10 @@ import {
   watchSections,
 } from "../../lib/watchlist";
 import type { WindowId } from "../../layout/kinds";
+import { listRowHeightPx } from "../../persist/density";
 import { quoteBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
-import { useUiStore } from "../../stores/ui";
+import { useDensity, useUiStore } from "../../stores/ui";
 import { watchMicroBook } from "../../stores/watchMicro";
 import { chooseWatchlist, useWatchlistStore, useWindowWatchlist } from "../../stores/watchlist";
 import { useWindowVisible } from "../workspace/windowVisibility";
@@ -43,7 +44,6 @@ import {
   findWatchRowTop,
   planWatchVirtual,
   sameSymbols,
-  WATCH_DEFAULT_ROW_HEIGHT,
   WATCH_FIRST_PAINT_HEIGHT,
   WATCH_GROUP_GAP,
   WATCH_GROUP_HEAD_HEIGHT,
@@ -303,10 +303,13 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
   const sections = useMemo(() => watchSections(list), [list]);
   const grouped = list.groups.length > 0;
 
+  const density = useDensity();
+  const desktopRowHeight = listRowHeightPx(density);
+
   const [viewport, setViewport] = useState<WatchViewport>(() => ({
     top: 0,
     height: WATCH_FIRST_PAINT_HEIGHT,
-    rowHeight: variant === "phone" ? WATCH_PHONE_ROW_HEIGHT : WATCH_DEFAULT_ROW_HEIGHT,
+    rowHeight: variant === "phone" ? WATCH_PHONE_ROW_HEIGHT : desktopRowHeight,
     headHeight: variant === "phone" ? WATCH_PHONE_GROUP_HEAD_HEIGHT : WATCH_GROUP_HEAD_HEIGHT,
     groupGap: WATCH_GROUP_GAP,
   }));
@@ -316,7 +319,7 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
     if (!element) return;
     const rowHeight = variant === "phone"
       ? WATCH_PHONE_ROW_HEIGHT
-      : parseFloat(getComputedStyle(element).getPropertyValue("--row-h")) || WATCH_DEFAULT_ROW_HEIGHT;
+      : parseFloat(getComputedStyle(element).getPropertyValue("--row-h")) || desktopRowHeight;
     const headHeight = variant === "phone" ? WATCH_PHONE_GROUP_HEAD_HEIGHT : WATCH_GROUP_HEAD_HEIGHT;
     const top = Math.floor(Math.max(0, element.scrollTop) / rowHeight) * rowHeight;
     const height = element.clientHeight > 0 ? element.clientHeight : WATCH_FIRST_PAINT_HEIGHT;
@@ -325,7 +328,7 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
         ? prev
         : { top, height, rowHeight, headHeight, groupGap: WATCH_GROUP_GAP },
     );
-  }, [variant]);
+  }, [variant, desktopRowHeight]);
 
   useLayoutEffect(() => {
     measureViewport();

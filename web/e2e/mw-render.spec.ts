@@ -177,13 +177,13 @@ async function openTradesWindow(page: Page, scenario: Scenario): Promise<string>
   return feedSub(scenario, "trades")!;
 }
 
-test("체결 500건이 쌓여도 DOM 줄은 80개 이하이고 줄 높이는 24px이며 스크롤하면 뒤 줄이 나온다", async ({ page, scenario }) => {
+test("체결 500건이 쌓여도 DOM 줄은 80개 이하이고 기본 촘촘 밀도에서 줄 높이는 21px이며 스크롤하면 뒤 줄이 나온다", async ({ page, scenario }) => {
   await openTradesWindow(page, scenario);
   const rows = page.getByTestId("trade-row");
   await expect(rows.first()).toContainText(clockOf(0));
   expect(await rows.count()).toBeLessThanOrEqual(DOM_ROW_LIMIT);
   const heights = await rows.evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().height));
-  expect(new Set(heights)).toEqual(new Set([24]));
+  expect(new Set(heights)).toEqual(new Set([21]));
   await page.getByTestId("trade-tape").evaluate((tape) => { tape.scrollTop = tape.scrollHeight; });
   await expect(rows.last()).toContainText(clockOf(TAPE_ROWS - 1));
   expect(await rows.count()).toBeLessThanOrEqual(DOM_ROW_LIMIT);

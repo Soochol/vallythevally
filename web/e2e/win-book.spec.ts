@@ -86,7 +86,7 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
 });
 
-const CARD_ROW_HEIGHT = 24;
+const CARD_ROW_HEIGHT = 20;
 
 test("스냅샷 20행이 매도 1호가 기준 격자로 먼저 보이고 상세 정보 카드가 사다리 1~10행 자리에 있으며 시세 쪽에 시가·고가·저가·기준가·거래량·거래대금 값이 맞다", async ({ page, scenario }) => {
   await open(page, scenario, 70000);
@@ -400,7 +400,7 @@ test("사다리 스무 행의 높이가 같고 가격 칸의 왼쪽 x가 현재�
     return { height: row.getBoundingClientRect().height, left: Math.round(price.left * 10) / 10, width: Math.round(price.width * 10) / 10 };
   }));
   expect(boxes).toHaveLength(20);
-  expect(new Set(boxes.map((box) => box.height))).toEqual(new Set([24]));
+  expect(new Set(boxes.map((box) => box.height))).toEqual(new Set([20]));
   expect(new Set(boxes.map((box) => box.left)).size).toBe(1);
   expect(new Set(boxes.map((box) => box.width)).size).toBe(1);
 });
@@ -1204,7 +1204,7 @@ test.describe("시간외 종가 잔량", () => {
 
 test.describe("10호가 창 높이 축소", () => {
   const BOOK_BASE = 70_000;
-  const LADDER_ROW_HEIGHT = 24;
+  const LADDER_ROW_HEIGHT = 20;
   const FULL_LADDER_ROWS = 20;
 
   const bookFitSnapshot = (): OrderBook => ({
@@ -1280,15 +1280,15 @@ test.describe("10호가 창 높이 축소", () => {
     const rowHeight = () => ladderRows(page).first().evaluate((row) => Math.round(row.getBoundingClientRect().height * 10) / 10);
     const cardHeight = () => infoCard(page).evaluate((card) => Math.round(card.getBoundingClientRect().height * 10) / 10);
 
-    await expect(book(page)).toHaveAttribute("data-ladder-density", "normal");
-    await expect.poll(rowHeight).toBe(24);
-    await expect.poll(cardHeight).toBe(240);
+    await expect(book(page)).toHaveAttribute("data-ladder-density", "compact");
+    await expect.poll(rowHeight).toBe(20);
+    await expect.poll(cardHeight).toBe(200);
 
     await page.getByTestId("book-settings-button").click();
     const pop = page.getByTestId("book-settings");
     await expect(pop).toBeVisible();
     const density = pop.getByRole("group", { name: "호가 간격" });
-    await expect(density.getByRole("button", { name: "보통", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(density.getByRole("button", { name: "시스템 따름", exact: true })).toHaveAttribute("aria-pressed", "true");
 
     await density.getByRole("button", { name: "여유", exact: true }).click();
     await expect(book(page)).toHaveAttribute("data-ladder-density", "spacious");

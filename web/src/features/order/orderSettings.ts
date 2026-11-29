@@ -11,8 +11,15 @@ export type PresetMode = (typeof PRESET_MODES)[number]["value"];
 const isPresetMode = (value: unknown): value is PresetMode => value === "amount" || value === "buy" || value === "sell";
 export const LADDER_DENSITIES = [{ value: "ultra", label: "초촘촘" }, { value: "compact", label: "촘촘" }, { value: "normal", label: "보통" }, { value: "spacious", label: "여유" }] as const;
 export type LadderDensity = (typeof LADDER_DENSITIES)[number]["value"];
+export const LADDER_SPACINGS = [{ value: "auto", label: "시스템 따름" }, ...LADDER_DENSITIES] as const;
+export type LadderSpacing = (typeof LADDER_SPACINGS)[number]["value"];
 const LADDER_DENSITY_VALUES: ReadonlySet<string> = new Set(LADDER_DENSITIES.map((option) => option.value));
-const isLadderDensity = (value: unknown): value is LadderDensity => typeof value === "string" && LADDER_DENSITY_VALUES.has(value);
+const parseLadderSpacing = (value: unknown): LadderSpacing => {
+  if (value === "auto" || value === "system") return "auto";
+  if (typeof value === "string" && LADDER_DENSITY_VALUES.has(value)) return value as LadderDensity;
+  return DEFAULT_ORDER_SETTINGS.ladderDensity;
+};
+export const resolveLadderDensity = (spacing: LadderSpacing, density: LadderDensity): LadderDensity => (spacing === "auto" ? density : spacing);
 export const LADDER_DENSITY_LABEL = "호가 간격";
 export const LADDER_ROW_HEIGHT_BY_DENSITY: Readonly<Record<LadderDensity, number>> = { ultra: 16, compact: 20, normal: 24, spacious: 30 };
 export const ladderRowHeightPx = (density: LadderDensity): number => LADDER_ROW_HEIGHT_BY_DENSITY[density];
@@ -22,7 +29,7 @@ export const ORDER_SOUND_LABEL = "주문 소리";
 export interface OrderSettings {
   readonly amountPresets: readonly number[];
   readonly presetMode: PresetMode;
-  readonly ladderDensity: LadderDensity;
+  readonly ladderDensity: LadderSpacing;
   readonly averageDot: boolean;
   readonly divider: boolean;
   readonly rate: boolean;
@@ -34,7 +41,7 @@ export interface OrderSettings {
   readonly account: string | null;
 }
 
-export const DEFAULT_ORDER_SETTINGS: OrderSettings = { amountPresets: [100, 500, 1_000, 5_000], presetMode: "amount", ladderDensity: "normal", averageDot: true, divider: true, rate: true, skipSpreadGap: false, maskAccount: true, keepLastEntry: true, sound: true, venue: "combined", account: null };
+export const DEFAULT_ORDER_SETTINGS: OrderSettings = { amountPresets: [100, 500, 1_000, 5_000], presetMode: "amount", ladderDensity: "auto", averageDot: true, divider: true, rate: true, skipSpreadGap: false, maskAccount: true, keepLastEntry: true, sound: true, venue: "combined", account: null };
 
 const isPreset = (x: unknown): x is number => typeof x === "number" && Number.isInteger(x) && x > 0 && x <= MAX_PRESET_AMOUNT_MAN;
 
@@ -45,7 +52,7 @@ export function parseOrderSettings(raw: unknown): OrderSettings {
   return {
     amountPresets: Array.isArray(amountPresets) && amountPresets.length === AMOUNT_PRESET_COUNT && amountPresets.every(isPreset) ? amountPresets : DEFAULT_ORDER_SETTINGS.amountPresets,
     presetMode: isPresetMode(presetMode) ? presetMode : DEFAULT_ORDER_SETTINGS.presetMode,
-    ladderDensity: isLadderDensity(ladderDensity) ? ladderDensity : DEFAULT_ORDER_SETTINGS.ladderDensity,
+    ladderDensity: parseLadderSpacing(ladderDensity),
     averageDot: flag(averageDot, DEFAULT_ORDER_SETTINGS.averageDot),
     divider: flag(divider, DEFAULT_ORDER_SETTINGS.divider),
     rate: flag(rate, DEFAULT_ORDER_SETTINGS.rate),

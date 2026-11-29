@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { CogIcon } from "../icons";
-import { Segmented } from "../market-window/parts";
-import { LADDER_DENSITIES, LADDER_DENSITY_LABEL, type OrderSettings } from "../order/orderSettings";
+import { LadderSpacingField } from "../order/LadderSpacingField";
+import type { OrderSettings } from "../order/orderSettings";
 import { Popover } from "../overlay/Popover";
 import { setLadderRate } from "../workspace/canvasCommands";
 
@@ -40,15 +40,10 @@ export function BookSettingsPopover({ settings, onChange }: Props) {
           data-testid="book-settings"
         >
           <p className="od-settings-head">10호가·호가주문창에 적용</p>
-          <fieldset>
-            <legend>{LADDER_DENSITY_LABEL}</legend>
-            <Segmented
-              label={LADDER_DENSITY_LABEL}
-              options={LADDER_DENSITIES}
-              value={settings.ladderDensity}
-              onChange={(ladderDensity) => onChange({ ...settings, ladderDensity })}
-            />
-          </fieldset>
+          <LadderSpacingField
+            value={settings.ladderDensity}
+            onChange={(ladderDensity) => onChange({ ...settings, ladderDensity })}
+          />
           <label className="od-settings-flag">
             <input
               type="checkbox"

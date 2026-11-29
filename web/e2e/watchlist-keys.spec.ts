@@ -210,9 +210,9 @@ test("종목과 종목 사이에만 옅은 1px 선이 있고 줄 높이는 그�
     height: (el as HTMLElement).offsetHeight,
   })), lineShadow);
   expect(lines).toEqual([
-    { code: "005930", line: false, height: 34 },
-    { code: "086520", line: true, height: 34 },
-    { code: "005935", line: false, height: 34 },
-    { code: "000660", line: true, height: 34 },
+    { code: "005930", line: false, height: 32 },
+    { code: "086520", line: true, height: 32 },
+    { code: "005935", line: false, height: 32 },
+    { code: "000660", line: true, height: 32 },
   ]);
 });

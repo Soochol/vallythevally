@@ -119,13 +119,15 @@ export interface SegmentOption<T extends string> {
   readonly label: string;
 }
 
-export function Segmented<T extends string>({ label, options, value, disabled, onChange }: { label: string; options: readonly SegmentOption<T>[]; value: T; disabled?: readonly T[]; onChange(value: T): void }) {
+export function Segmented<T extends string>({ label, options, value, disabled, className, describedBy, onChange }: { label: string; options: readonly SegmentOption<T>[]; value: T; disabled?: readonly T[]; className?: string; describedBy?: string; onChange(value: T): void }) {
   return (
     <UiSegmented
       label={label}
       mode="pressed"
       size="sm"
       value={value}
+      className={className}
+      describedBy={describedBy}
       options={options.map((option) => ({ ...option, disabled: disabled?.includes(option.value) }))}
       onChange={onChange}
     />

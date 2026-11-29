@@ -1,7 +1,7 @@
 import { useMemo, useRef } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WindowId } from "../../layout/kinds";
-import { useOrderSettings, useUiStore } from "../../stores/ui";
+import { useLadderDensity, useOrderSettings, useUiStore } from "../../stores/ui";
 import { useCallAuctionSession } from "../../stores/callAuctionSession";
 import { useViSession } from "../../stores/viSession";
 import { buildDefaultLadder, ROWS_ABOVE_BASE, withVisibleRepeats } from "../market-window/ladder";
@@ -24,8 +24,9 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
   const ladderBox = useRef<HTMLDivElement>(null);
   const settings = useOrderSettings();
   const setSettings = useUiStore((s) => s.setOrderSettings);
-  const { divider, skipSpreadGap, rate, ladderDensity } = settings;
-  const rowsPerSide = useRowsPerSide(ladderBox, ladderRowHeightPx(ladderDensity));
+  const { divider, skipSpreadGap, rate } = settings;
+  const resolvedLadderDensity = useLadderDensity();
+  const rowsPerSide = useRowsPerSide(ladderBox, ladderRowHeightPx(resolvedLadderDensity));
   const market = useLadderMarket(code, pager, skipSpreadGap, id);
   const { feed, replay, totals, view, liveView, trades } = market;
   const afterHours = totals.source === "afterHours";
@@ -57,7 +58,7 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
   })();
 
   return (
-    <div className="bk" data-testid="book-window" data-symbol={code} data-connected={feed.connected ? "" : undefined} data-rate-hidden={rate ? undefined : ""} data-ladder-density={ladderDensity} data-replay={replay.kind === "live" ? undefined : replay.kind}>
+    <div className="bk" data-testid="book-window" data-symbol={code} data-connected={feed.connected ? "" : undefined} data-rate-hidden={rate ? undefined : ""} data-ladder-density={resolvedLadderDensity} data-replay={replay.kind === "live" ? undefined : replay.kind}>
       {replay.kind === "live" ? (
         <MarketHead code={code} venue={market.venue} lastPrice={feed.lastPrice} previousClose={feed.previousClose} nxtBadge trailing={settingsPopover} />
       ) : (

@@ -3,7 +3,7 @@ import { rowKey, type WatchSection } from "../../lib/watchlist";
 
 export const WATCH_OVERSCAN_ROWS = 8;
 export const WATCH_VIRTUAL_THRESHOLD = 60;
-export const WATCH_DEFAULT_ROW_HEIGHT = 34;
+export const WATCH_DEFAULT_ROW_HEIGHT = 32;
 export const WATCH_PHONE_ROW_HEIGHT = 56;
 export const WATCH_GROUP_HEAD_HEIGHT = 28;
 export const WATCH_PHONE_GROUP_HEAD_HEIGHT = 44;

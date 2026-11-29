@@ -526,14 +526,14 @@ for (const category of RANKING_CATEGORIES) {
   });
 }
 
-test("줄은 34px 한 줄이고 종목코드 글자가 없으며 754px 높이 창에서 17줄 이상 보인다", async ({ page, scenario }) => {
+test("줄은 32px 한 줄이고 종목코드 글자가 없으며 754px 높이 창에서 17줄 이상 보인다", async ({ page, scenario }) => {
   serveRankings(scenario);
   openLayout(scenario);
   await open(page);
   await shapeWindow(page, { height: 754 });
   await expect(rows(page).first()).toBeVisible();
   for (const code of ["005930", "000660"]) {
-    expect((await rowOf(page, code).boundingBox())!.height).toBe(34);
+    expect((await rowOf(page, code).boundingBox())!.height).toBe(32);
     expect(await rowOf(page, code).innerText()).not.toMatch(/\d{6}/);
     await expect(rowOf(page, code).locator(".rk-name b")).toHaveAttribute("title", /^.+ \d{6}$/);
   }

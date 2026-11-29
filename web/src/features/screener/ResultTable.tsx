@@ -14,9 +14,11 @@ import {
   type ScreenerExtraColumn,
 } from "../../lib/screener";
 import { WATCH_COLUMN_LABEL } from "../../lib/watchlist";
+import { listRowHeightPx } from "../../persist/density";
 import { chartWindow, useLayoutStore } from "../../stores/layout";
 import { useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
+import { useDensity } from "../../stores/ui";
 import { addRowToCompare } from "../list/symbolRowMenu";
 import { ClockIcon, SortIcon } from "../icons";
 import { visibleRowRange } from "../order/priceRange";
@@ -71,7 +73,6 @@ export interface KeyboardFocusRequest {
   seq: number;
 }
 
-const DEFAULT_ROW_HEIGHT = 34;
 const PHONE_ROW_HEIGHT = 48;
 const FIRST_PAINT_HEIGHT = 600;
 const VIRTUAL_OVERSCAN = 12;
@@ -255,6 +256,8 @@ export const ResultTable = memo(function ResultTable({ screen, asOf, rows, selec
   const lastPointerPos = useRef<{ x: number; y: number } | null>(null);
   const handledKeyboardSeq = useRef(keyboardFocus?.seq ?? 0);
   const desktop = useMediaQuery(DESKTOP_QUERY);
+  const density = useDensity();
+  const desktopRowHeight = listRowHeightPx(density);
   const [menu, setMenu] = useState<ResultMenuState | null>(null);
   const extraColumns = useScreenerStore((s) => s.extraColumns);
   const hiddenAutoColumns = useScreenerStore((s) => s.hiddenAutoColumns);
@@ -262,7 +265,7 @@ export const ResultTable = memo(function ResultTable({ screen, asOf, rows, selec
   const [viewport, setViewport] = useState(() => ({
     top: 0,
     height: FIRST_PAINT_HEIGHT,
-    rowHeight: desktop ? DEFAULT_ROW_HEIGHT : PHONE_ROW_HEIGHT,
+    rowHeight: desktop ? desktopRowHeight : PHONE_ROW_HEIGHT,
   }));
 
   const resolveScroller = useCallback((): HTMLElement | null => {
@@ -273,7 +276,7 @@ export const ResultTable = memo(function ResultTable({ screen, asOf, rows, selec
   const measureViewport = useCallback(() => {
     const scroller = resolveScroller();
     const rowHeight = desktop
-      ? (scroller ? parseFloat(getComputedStyle(scroller).getPropertyValue("--row-h")) : 0) || DEFAULT_ROW_HEIGHT
+      ? (scroller ? parseFloat(getComputedStyle(scroller).getPropertyValue("--row-h")) : 0) || desktopRowHeight
       : PHONE_ROW_HEIGHT;
     if (!scroller) {
       setViewport((prev) => (prev.rowHeight === rowHeight ? prev : { ...prev, rowHeight }));
@@ -282,7 +285,7 @@ export const ResultTable = memo(function ResultTable({ screen, asOf, rows, selec
     const top = Math.floor(Math.max(0, scroller.scrollTop) / rowHeight) * rowHeight;
     const height = scroller.clientHeight > 0 ? scroller.clientHeight : FIRST_PAINT_HEIGHT;
     setViewport((prev) => (prev.top === top && prev.height === height && prev.rowHeight === rowHeight ? prev : { top, height, rowHeight }));
-  }, [desktop, resolveScroller]);
+  }, [desktop, desktopRowHeight, resolveScroller]);
 
   useLayoutEffect(() => {
     measureViewport();

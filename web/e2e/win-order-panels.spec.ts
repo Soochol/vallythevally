@@ -129,7 +129,7 @@ test("전체 호가는 상한부터 하한까지 스크롤하고 다시 누르�
   const rendered = await ladderRows(page).count();
   expect(rendered).toBeGreaterThan(20);
   expect(rendered).toBeLessThan(fullTickCount);
-  expect(await ladder.evaluate((element) => element.scrollHeight)).toBeGreaterThanOrEqual(fullTickCount * 24);
+  expect(await ladder.evaluate((element) => element.scrollHeight)).toBeGreaterThanOrEqual(fullTickCount * 20);
 
   await scrollLadder(page, "end");
   await expect(cellAt(page, "buy", 49_000)).toBeVisible();
@@ -182,7 +182,7 @@ test("평단가 점은 평단가에 가장 가까운 가격 행의 가격 칸 �
   const rights = await ladderRows(page).locator(".mw-px-num").evaluateAll((numbers) => numbers.map((number) => Math.round(number.getBoundingClientRect().right * 10) / 10));
   expect(rights).toEqual(Array(20).fill(rights[0]));
   const heights = await ladderRows(page).evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
-  expect(new Set(heights)).toEqual(new Set([24]));
+  expect(new Set(heights)).toEqual(new Set([20]));
 });
 
 test("칩을 끄는 동안 매도 1호가가 바뀌어도 행의 가격이 움직이지 않고 놓으면 새 매도 1호가 기준이 된다", async ({ page, scenario }) => {
@@ -238,13 +238,13 @@ test("호가주문 설정에서 호가 간격을 바꾸면 행 높이·카드·�
   const rowHeight = () => ladderRows(page).first().evaluate((row) => Math.round(row.getBoundingClientRect().height * 10) / 10);
   const cardHeight = () => infoCard(page).evaluate((card) => Math.round(card.getBoundingClientRect().height * 10) / 10);
 
-  await expect(win(page)).toHaveAttribute("data-ladder-density", "normal");
-  await expect.poll(rowHeight).toBe(24);
-  await expect.poll(cardHeight).toBe(240);
+  await expect(win(page)).toHaveAttribute("data-ladder-density", "compact");
+  await expect.poll(rowHeight).toBe(20);
+  await expect.poll(cardHeight).toBe(200);
 
   await openSettings(page);
   const density = page.getByTestId("order-settings").getByRole("group", { name: "호가 간격" });
-  await expect(density.getByRole("button", { name: "보통", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(density.getByRole("button", { name: "시스템 따름", exact: true })).toHaveAttribute("aria-pressed", "true");
 
   await density.getByRole("button", { name: "촘촘", exact: true }).click();
   await expect(win(page)).toHaveAttribute("data-ladder-density", "compact");
@@ -361,7 +361,7 @@ async function openNarrowest(page: Page, scenario: Scenario): Promise<void> {
   ];
   const canvas = { rects: { "cell-0": { x: 0.8, y: 0, w: 0.2, h: 0.2 }, order: { x: 0.01, y: 0.01, w: 0.1, h: 0.95 }, book: { x: 0.45, y: 0.01, w: 0.1, h: 0.95 } }, order: ["cell-0", "order", "book"] };
   scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
-  scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas", orderSettings: { ...DEFAULT_ORDER_SETTINGS, rate: false } });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas", orderSettings: { ...DEFAULT_ORDER_SETTINGS, ladderDensity: "normal", rate: false } });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(page.getByTestId("ladder-strength")).toHaveCount(2);
@@ -518,6 +518,7 @@ const boxOfCell = async (locator: Locator) => (await locator.boundingBox())!;
 test("구분선을 켜도 상세 정보 카드와 체결 상자 안에는 가로줄이 없고 주문·가격 칸 사이에는 있으며 끄면 어디에도 없다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario);
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), orderSettings: { ...DEFAULT_ORDER_SETTINGS, ladderDensity: "normal" } });
   await openOrderWindow(page, scenario);
   const rowShadows = () => ladderRows(page).evaluateAll((rows) => rows.map((row) => {
     const shadow = getComputedStyle(row).boxShadow;
@@ -814,7 +815,7 @@ test("상세 정보 카드가 사다리 1~10행 자리에 있고 시세 쪽에 �
   const card = (await infoCard(page).boundingBox())!;
   const price = (await ladderRows(page).first().locator(".mw-px").boundingBox())!;
   expect(card.y).toBeCloseTo(rowTops[0]!, 0);
-  expect(card.height).toBe(10 * 24);
+  expect(card.height).toBe(10 * 20);
   expect(card.x).toBeGreaterThanOrEqual(price.x + price.width - 1);
 });
 
