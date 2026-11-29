@@ -135,6 +135,13 @@ const centerRowOffset = (element: HTMLElement, fallbackToBid: boolean): number |
   return Math.max(0, rowCenter - head - (element.clientHeight - head) / 2);
 };
 
+const CHIP_TITLE = "끌어서 정정 · 밖에 놓으면 취소 · 우클릭 목록";
+
+function openChipMenuAt(element: HTMLButtonElement, group: PriceGroup, openMenu: (state: MenuState) => void): void {
+  const rect = element.getBoundingClientRect();
+  openMenu({ x: rect.left + rect.width / 2, y: rect.bottom, group });
+}
+
 const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable, replayLocked, previewQuantity, buyRatio, buying, api }: CellProps) {
   const canEdit = writable && !replayLocked;
   const hovered = useStoreValue(api.hover, (cell) => cell !== null && cell.side === side && cell.rowKey === rowKey);
@@ -169,6 +176,7 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable
     >
       {group
         ? <button type="button" className="od-chip" data-testid="order-chip" data-side={side} data-price={price} data-disabled={canEdit ? undefined : ""} data-dragging={chipDragging ? "" : undefined} data-pending={group.pending}
+            title={replayLocked ? REPLAY_LOCKED_TEXT : CHIP_TITLE}
             aria-label={`${SIDE_LABEL[side]} ${formatPrice(price, false)}원 ${formatShares(group.quantity)} 주문${group.pending ? ` ${PENDING_TEXT[group.pending]}` : ""}`}
             onPointerDown={(e) => {
               if (group.pending || !writable) return;
@@ -177,6 +185,18 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable
                 return;
               }
               api.drag.begin({ source: { kind: "chip", group }, origin: null }, e);
+            }}
+            onClick={(e) => {
+              if (e.detail !== 0 || group.pending) return;
+              e.stopPropagation();
+              openChipMenuAt(e.currentTarget, group, api.openMenu);
+            }}
+            onKeyDown={(e) => {
+              if (group.pending) return;
+              if (e.key !== "ContextMenu" && !(e.shiftKey && e.key === "F10")) return;
+              e.preventDefault();
+              e.stopPropagation();
+              openChipMenuAt(e.currentTarget, group, api.openMenu);
             }}
             onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); if (!group.pending) api.openMenu({ x: e.clientX, y: e.clientY, group }); }}>
             {group.quantity.toLocaleString("ko-KR")}{group.pending && <span className="od-chip-state"> {PENDING_CHIP_TEXT[group.pending]}</span>}

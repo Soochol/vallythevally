@@ -1072,3 +1072,18 @@ test("창 폭이 372px로 줄어들어도 주문 경로 글자가 숨지 않는�
   await expect(route).toBeVisible();
   await expect(route).toHaveText("SOR");
 });
+
+test("주문 칩에 초점을 두고 Enter를 누르면 주문 목록 메뉴가 열린다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario, [openOrder("0000001", "buy", 70_000, 5)]);
+  await openOrderWindow(page, scenario);
+
+  const chip = chipAt(page, "buy", 70_000);
+  await expect(chip).toHaveAttribute("title", "끌어서 정정 · 밖에 놓으면 취소 · 우클릭 목록");
+  await chip.focus();
+  await page.keyboard.press("Enter");
+
+  const menu = page.getByRole("menu", { name: "주문 목록" });
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "이 가격 모두 취소" })).toBeVisible();
+});
