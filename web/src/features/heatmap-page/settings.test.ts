@@ -3,29 +3,38 @@ import { DEFAULT_SETTINGS, HEATMAP_VIEWS, parseSettings, withSettings } from "./
 
 test("주소에 없거나 잘못된 값은 기본값이다", () => {
   expect(DEFAULT_SETTINGS.view).toBe("list");
+  expect(DEFAULT_SETTINGS.zoom).toBeNull();
   expect(HEATMAP_VIEWS).toEqual(["list", "board"]);
   expect(parseSettings(new URLSearchParams(""))).toEqual(DEFAULT_SETTINGS);
-  expect(parseSettings(new URLSearchParams("range=4&size=x&sort=&view=flow&order=name&source=kiwoom&theme=kiwoom-1"))).toEqual(DEFAULT_SETTINGS);
+  expect(parseSettings(new URLSearchParams("range=4&size=x&sort=&view=flow&order=name&zoom=&source=kiwoom&theme=kiwoom-1"))).toEqual(DEFAULT_SETTINGS);
 });
 
-test("색 범위·크기·정렬·보기·테마 순서를 주소에서 읽는다", () => {
-  expect(parseSettings(new URLSearchParams("range=3&size=equal&sort=custom&view=board&order=custom"))).toEqual({
+test("색 범위·크기·정렬·보기·테마 순서·확대를 주소에서 읽는다", () => {
+  expect(parseSettings(new URLSearchParams("range=3&size=equal&sort=custom&view=board&order=custom&zoom=chips"))).toEqual({
     range: 3,
     size: "equal",
     sort: "custom",
     view: "board",
     order: "custom",
+    zoom: "chips",
   });
   expect(parseSettings(new URLSearchParams("view=list&sort=traded"))).toEqual({ ...DEFAULT_SETTINGS, view: "list", sort: "traded" });
 });
 
-test("기본값과 예전 키움 출처 파라미터는 주소에서 빼고 다른 query는 보존한다", () => {
-  const next = withSettings(new URLSearchParams("code=1&range=3&source=kiwoom&theme=kiwoom-1"), { ...DEFAULT_SETTINGS, range: 15, sort: "name", view: "board" });
-  expect(next.get("range")).toBe("15");
-  expect(next.get("sort")).toBe("name");
-  expect(next.get("view")).toBe("board");
-  expect(next.get("code")).toBe("1");
-  expect(next.has("source")).toBe(false);
-  expect(next.has("theme")).toBe(false);
-  expect(withSettings(next, DEFAULT_SETTINGS).toString()).toBe("code=1");
+test("기본값과 예전 키움 출처 파라미터는 주소에서 빼고 zoom이 null 문자열로 남지 않는다", () => {
+  const zoomed = withSettings(
+    new URLSearchParams("code=1&range=3&source=kiwoom&theme=kiwoom-1"),
+    { ...DEFAULT_SETTINGS, range: 15, sort: "name", view: "board", zoom: "chips" },
+  );
+  expect(zoomed.get("range")).toBe("15");
+  expect(zoomed.get("sort")).toBe("name");
+  expect(zoomed.get("view")).toBe("board");
+  expect(zoomed.get("zoom")).toBe("chips");
+  expect(zoomed.get("code")).toBe("1");
+  expect(zoomed.has("source")).toBe(false);
+  expect(zoomed.has("theme")).toBe(false);
+
+  const cleared = withSettings(zoomed, DEFAULT_SETTINGS);
+  expect(cleared.has("zoom")).toBe(false);
+  expect(cleared.toString()).toBe("code=1");
 });

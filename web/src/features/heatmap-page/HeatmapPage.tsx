@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import type { HeatmapBoardTheme } from "../../api/generated/HeatmapBoardTheme";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
@@ -7,17 +7,22 @@ import { heatmapBoardQuery } from "../../api/heatmapBoard";
 import { ApiRequestError } from "../../api/http";
 import { useSymbolInfos } from "../../api/queries";
 import { formatKstClockSeconds } from "../../chart/time";
+import { isTypingTarget } from "../../lib/typingTarget";
 import { quoteBook } from "../../stores/realtime";
+import { useSelectionStore } from "../../stores/selection";
 import { useVenue } from "../../stores/ui";
 import { DataAgeNote } from "../data-age/DataAgeNote";
 import { ErrorState } from "../overlay/State";
+import { ownsChartKeyboard } from "../overlay/topLayer";
 import { PageFrame } from "../pages/PageFrame";
 import { Notice } from "../ui/Notice";
 import { boardRows, hasTradedValue } from "./arrange";
 import { FirstUseEmpty } from "./HeatmapEmpty";
 import { HeatmapGroup } from "./HeatmapGroup";
 import { HeatmapList } from "./HeatmapList";
+import { HeatmapOverview } from "./HeatmapOverview";
 import { HeatmapToolbar } from "./HeatmapToolbar";
+import { HeatmapZoom } from "./HeatmapZoom";
 import { filterThemeRows, normalizeSearchQuery } from "./search";
 import { parseSettings, withSettings, type HeatmapSettings } from "./settings";
 import { type ThemeChoice } from "./themeQuickEdit";
@@ -85,8 +90,10 @@ export function HeatmapPage() {
   const [params, setParams] = useSearchParams();
   const settings = useMemo(() => parseSettings(params), [params]);
   const change = useCallback((next: HeatmapSettings) => setParams((current) => withSettings(current, next), { replace: true }), [setParams]);
+  const pushSettings = useCallback((next: HeatmapSettings) => setParams((current) => withSettings(current, next), { replace: false }), [setParams]);
   const venue = useVenue();
   const [query, setQuery] = useState("");
+  const bodyRef = useRef<HTMLDivElement>(null);
   const board = useQuery(heatmapBoardQuery(venue, settings.order));
   const rawBoard = board.data;
 
@@ -112,16 +119,63 @@ export function HeatmapPage() {
   }, [infos, extraNames, sections]);
 
   const settled = displayBoard !== undefined;
+  const zoomedSection = settings.zoom === null ? null : sections.find((section) => section.key === settings.zoom) ?? null;
+
+  useEffect(() => {
+    if (!settled || settings.zoom === null || zoomedSection !== null) return;
+    change({ ...settings, zoom: null });
+  }, [settled, settings, zoomedSection, change]);
+
+  const openZoom = useCallback((themeId: string) => {
+    if (settings.zoom === themeId) return;
+    if (settings.zoom === null) pushSettings({ ...settings, zoom: themeId });
+    else change({ ...settings, zoom: themeId });
+  }, [settings, pushSettings, change]);
+
+  const exitZoom = useCallback(() => {
+    if (settings.zoom === null) return;
+    pushSettings({ ...settings, zoom: null });
+  }, [settings, pushSettings]);
+
+  const selectZoomTheme = useCallback((themeId: string) => {
+    if (settings.zoom === themeId) return;
+    change({ ...settings, zoom: themeId });
+  }, [settings, change]);
+
+  useEffect(() => {
+    if (zoomedSection === null) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      if (ownsChartKeyboard(event) || useSelectionStore.getState().dialog !== null || isTypingTarget(event.target)) return;
+      event.preventDefault();
+      exitZoom();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [zoomedSection, exitZoom]);
+
+  const prevZoomRef = useRef<string | null>(settings.zoom);
+  useEffect(() => {
+    const previous = prevZoomRef.current;
+    prevZoomRef.current = settings.zoom;
+    if (previous === null || settings.zoom !== null) return;
+    const frame = window.requestAnimationFrame(() => {
+      bodyRef.current?.querySelector<HTMLElement>(`[data-zoom-trigger="${previous}"]`)?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [settings.zoom]);
+
   const tradedKnown = useMemo(() => hasTradedValue(sections.flatMap((section) => boardRows(section.theme, nameOf))), [sections, nameOf]);
   const needle = normalizeSearchQuery(query);
   const searchMatchCount = useMemo(() => {
     if (!needle) return null;
+    const scope = zoomedSection ? [zoomedSection] : sections;
     let total = 0;
-    for (const section of sections) {
+    for (const section of scope) {
       total += filterThemeRows(section.title, boardRows(section.theme, nameOf), needle).length;
     }
     return total;
-  }, [sections, nameOf, needle]);
+  }, [sections, zoomedSection, nameOf, needle]);
 
   const latest = useFreshestTime(displayBoard?.asOf ?? null, codes);
   const failed = board.isError;
@@ -142,12 +196,24 @@ export function HeatmapPage() {
     )
   ) : noThemes ? (
     <FirstUseEmpty onCreate={actions.create} onImport={actions.importFromWatchlist} />
+  ) : zoomedSection !== null ? (
+    <HeatmapZoom
+      section={zoomedSection}
+      sections={sections}
+      settings={settings}
+      names={nameOf}
+      themes={choices}
+      query={query}
+      edit={actions}
+      onExit={exitZoom}
+      onSelectTheme={selectZoomTheme}
+    />
   ) : settings.view === "list" ? (
-    <HeatmapList sections={sections} settings={settings} names={nameOf} themes={choices} query={query} edit={actions} />
+    <HeatmapList sections={sections} settings={settings} names={nameOf} themes={choices} query={query} edit={actions} onZoom={openZoom} />
   ) : (
     <div className="hm-groups">
       {sections.map((section) => (
-        <HeatmapGroup key={section.key} section={section} settings={settings} names={nameOf} themes={choices} query={query} />
+        <HeatmapGroup key={section.key} section={section} settings={settings} names={nameOf} themes={choices} query={query} onZoom={openZoom} />
       ))}
     </div>
   );
@@ -164,10 +230,20 @@ export function HeatmapPage() {
         </>
       }
     >
+      {settled && !noThemes && (
+        <HeatmapOverview
+          themes={displayBoard.themes}
+          range={settings.range}
+          zoomedId={zoomedSection?.key ?? null}
+          stale={failed}
+          onZoom={openZoom}
+        />
+      )}
       {!noThemes && (
         <HeatmapToolbar
           settings={settings}
           onChange={change}
+          zoomed={zoomedSection !== null}
           tradedKnown={!settled || tradedKnown}
           themeCount={sections.length}
           query={query}
@@ -178,7 +254,7 @@ export function HeatmapPage() {
         />
       )}
       {settled && failed && <Notice tone="warning" action={{ label: "다시 시도", onClick: retry }}>{cause} · 마지막으로 받은 보드를 흐리게 보이고 있습니다. 자동으로 다시 받습니다.</Notice>}
-      <div className="hm-body" data-stale={settled && failed ? "" : undefined}>{body}</div>
+      <div ref={bodyRef} className="hm-body" data-stale={settled && failed ? "" : undefined}>{body}</div>
     </PageFrame>
   );
 }

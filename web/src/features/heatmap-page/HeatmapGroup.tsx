@@ -3,6 +3,7 @@ import type { HeatmapThemeSummary } from "../../api/generated/HeatmapThemeSummar
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { formatPercent } from "../../lib/format";
 import { rateSide } from "../../lib/heat/colors";
+import { ExpandIcon } from "../icons";
 import { arrange, boardRows, tradedText } from "./arrange";
 import type { HeatmapSection } from "./HeatmapPage";
 import { dimmedCodesForTheme } from "./search";
@@ -16,6 +17,7 @@ interface GroupProps {
   names: ReadonlyMap<SymbolCode, string>;
   themes: readonly ThemeChoice[];
   query: string;
+  onZoom(themeId: string): void;
 }
 
 export function BreadthBar({ summary }: { summary: HeatmapThemeSummary }) {
@@ -42,7 +44,7 @@ function Breadth({ summary }: { summary: HeatmapThemeSummary }) {
   );
 }
 
-function SummaryLine({ summary, names }: { summary: HeatmapThemeSummary; names: ReadonlyMap<SymbolCode, string> }) {
+export function SummaryLine({ summary, names }: { summary: HeatmapThemeSummary; names: ReadonlyMap<SymbolCode, string> }) {
   return (
     <p className="hm-summary" aria-label="테마 요약">
       <span>거래대금 <b>{tradedText(summary.tradedMillionWon)}</b></span>
@@ -52,7 +54,7 @@ function SummaryLine({ summary, names }: { summary: HeatmapThemeSummary; names: 
   );
 }
 
-export const HeatmapGroup = memo(function HeatmapGroup({ section, settings, names, themes, query }: GroupProps) {
+export const HeatmapGroup = memo(function HeatmapGroup({ section, settings, names, themes, query, onZoom }: GroupProps) {
   const { theme } = section;
   const current = useMemo((): ThemeChoice => ({ id: section.key, name: section.title, symbols: section.symbols }), [section.key, section.title, section.symbols]);
   const rows = useMemo(() => boardRows(theme, names), [theme, names]);
@@ -68,6 +70,17 @@ export const HeatmapGroup = memo(function HeatmapGroup({ section, settings, name
         <div className="hm-group-title">
           <h2>{section.title}</h2>
           <span className="hm-group-count">{rows.length}종목</span>
+          <button
+            type="button"
+            className="hm-zoom-btn"
+            data-zoom-trigger={section.key}
+            aria-label={`${section.title} 확대`}
+            title="테마 확대"
+            onClick={() => onZoom(section.key)}
+          >
+            <ExpandIcon size={11} />
+            <span>확대</span>
+          </button>
         </div>
         <div className="hm-group-rate" data-side={weighted === null ? "none" : rateSide(weighted)} aria-label={`거래대금 가중 평균 ${weighted === null ? "–" : formatPercent(weighted)}`}>
           {weighted === null ? "–" : formatPercent(weighted)}

@@ -7,7 +7,7 @@ import { rateSide } from "../../lib/heat/colors";
 import { MAX_THEME_SYMBOLS } from "../../lib/heatmapThemes";
 import { isIndexCode } from "../../lib/symbol";
 import { quoteBook } from "../../stores/realtime";
-import { ChevronIcon, CloseIcon, GripIcon, PenIcon, PlusIcon } from "../icons";
+import { ChevronIcon, CloseIcon, ExpandIcon, GripIcon, PenIcon, PlusIcon } from "../icons";
 import { EmptyState } from "../overlay/State";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { boardRows, sortRows, tradedText, type SnapshotRow } from "./arrange";
@@ -22,7 +22,7 @@ import type { InlineEditActions } from "./useHeatmapInlineEdit";
 
 const SEARCH_RESULT_LIMIT = 8;
 
-type ListDrag =
+export type ListDrag =
   | { kind: "group"; themeId: string }
   | { kind: "stock"; fromThemeId: string; code: SymbolCode };
 
@@ -33,6 +33,7 @@ interface ListProps {
   themes: readonly ThemeChoice[];
   query: string;
   edit: InlineEditActions;
+  onZoom(themeId: string): void;
 }
 
 interface RowProps {
@@ -43,13 +44,14 @@ interface RowProps {
   dragRef: RefObject<ListDrag | null>;
   dropMark: "before" | "after" | undefined;
   onRowMark(code: SymbolCode, mark: "before" | "after" | null): void;
-  onStockGroupDrop(mode: "move" | "copy"): void;
+  onStockGroupDrop?(mode: "move" | "copy"): void;
   onClearMarks(): void;
   onSend(row: SnapshotRow): void;
   onMenu(code: SymbolCode, x: number, y: number): void;
   onRemove(code: SymbolCode, name: string): void;
   onReorderSymbol(code: SymbolCode, targetCode: SymbolCode, after: boolean): void;
   onTransferStock(fromId: string, code: SymbolCode, copy: boolean, targetCode: SymbolCode, after: boolean): void;
+  onStockDragChange?(dragging: boolean): void;
 }
 
 const lowerHalf = (event: DragEvent<HTMLElement>) => {
@@ -72,7 +74,7 @@ function useLiveRowQuote(code: SymbolCode, fallbackRate: number | null) {
   };
 }
 
-const ListRow = memo(function ListRow({
+export const ListRow = memo(function ListRow({
   themeId,
   row,
   dndEnabled,
@@ -87,6 +89,7 @@ const ListRow = memo(function ListRow({
   onRemove,
   onReorderSymbol,
   onTransferStock,
+  onStockDragChange,
 }: RowProps) {
   const { price, rate, expected } = useLiveRowQuote(row.code, row.changeRate);
   const [dragging, setDragging] = useState(false);
@@ -138,9 +141,11 @@ const ListRow = memo(function ListRow({
           event.dataTransfer.setData("text/plain", row.code);
           dragRef.current = { kind: "stock", fromThemeId: themeId, code: row.code };
           setDragging(true);
+          onStockDragChange?.(true);
         }}
         onDragEnd={() => {
           setDragging(false);
+          onStockDragChange?.(false);
           onClearMarks();
           dragRef.current = null;
         }}
@@ -152,7 +157,7 @@ const ListRow = memo(function ListRow({
           event.preventDefault();
           event.stopPropagation();
           const copy = !sameGroup && event.shiftKey;
-          if (!sameGroup) onStockGroupDrop(copy ? "copy" : "move");
+          if (!sameGroup) onStockGroupDrop?.(copy ? "copy" : "move");
           if (sameGroup || customSort) {
             onRowMark(row.code, lowerHalf(event) ? "after" : "before");
           }
@@ -170,6 +175,7 @@ const ListRow = memo(function ListRow({
           const after = lowerHalf(event);
           const copy = event.shiftKey;
           onClearMarks();
+          onStockDragChange?.(false);
           dragRef.current = null;
           if (drag.fromThemeId === themeId) {
             if (dndEnabled && drag.code !== row.code) onReorderSymbol(drag.code, row.code, after);
@@ -208,7 +214,7 @@ const ListRow = memo(function ListRow({
   );
 });
 
-function RenameField({ title, onCommit, onCancel }: { title: string; onCommit(name: string): void; onCancel(): void }) {
+export function RenameField({ title, onCommit, onCancel }: { title: string; onCommit(name: string): void; onCancel(): void }) {
   const [text, setText] = useState(title);
   const done = useRef(false);
   const commitNow = () => {
@@ -246,7 +252,7 @@ function RenameField({ title, onCommit, onCancel }: { title: string; onCommit(na
   );
 }
 
-function InlineSymbolAdd({
+export function InlineSymbolAdd({
   themeName,
   symbols,
   onAdd,
@@ -359,6 +365,8 @@ interface GroupProps {
   onAskDelete(key: string): void;
   onCancelDelete(): void;
   onConfirmDelete(key: string): void;
+  onZoom(key: string): void;
+  onStockDragChange(dragging: boolean): void;
   edit: InlineEditActions;
 }
 
@@ -383,6 +391,8 @@ const ListGroup = memo(function ListGroup({
   onAskDelete,
   onCancelDelete,
   onConfirmDelete,
+  onZoom,
+  onStockDragChange,
   edit,
 }: GroupProps) {
   const send = useSendSymbol();
@@ -466,6 +476,7 @@ const ListGroup = memo(function ListGroup({
           edit.transferStock(drag.fromThemeId, section.key, drag.code, { copy: event.shiftKey });
         }
         clearMarks();
+        onStockDragChange(false);
         dragRef.current = null;
       }}
     >
@@ -562,6 +573,16 @@ const ListGroup = memo(function ListGroup({
                 <button
                   type="button"
                   className="hm-list-head-icon"
+                  data-zoom-trigger={section.key}
+                  aria-label={`${section.title} 확대`}
+                  title="테마 확대"
+                  onClick={() => onZoom(section.key)}
+                >
+                  <ExpandIcon size={11} />
+                </button>
+                <button
+                  type="button"
+                  className="hm-list-head-icon"
                   data-active={adding ? "" : undefined}
                   aria-label={`${section.title} 종목 추가`}
                   title="종목 추가"
@@ -627,6 +648,7 @@ const ListGroup = memo(function ListGroup({
                   onRemove={removeRow}
                   onReorderSymbol={reorderRow}
                   onTransferStock={transferRow}
+                  onStockDragChange={onStockDragChange}
                 />
               ))}
             </ul>
@@ -663,11 +685,12 @@ const ListGroup = memo(function ListGroup({
   );
 });
 
-export function HeatmapList({ sections, settings, names, themes, query, edit }: ListProps) {
+export function HeatmapList({ sections, settings, names, themes, query, edit, onZoom }: ListProps) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [addingId, setAddingId] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [draggingStock, setDraggingStock] = useState(false);
   const dragRef = useRef<ListDrag | null>(null);
 
   useEffect(() => {
@@ -735,33 +758,38 @@ export function HeatmapList({ sections, settings, names, themes, query, edit }: 
   }
 
   return (
-    <div className="hm-list-groups">
-      {visible.map(({ section, rows }) => (
-        <ListGroup
-          key={section.key}
-          section={section}
-          rows={rows}
-          range={settings.range}
-          names={names}
-          themes={themes}
-          dndEnabled={!needle}
-          customSort={settings.sort === "custom"}
-          collapsed={collapsed.has(section.key)}
-          adding={addingId === section.key}
-          renaming={renamingId === section.key}
-          deleting={deletingId === section.key}
-          dragRef={dragRef}
-          onToggle={toggle}
-          onToggleAdd={toggleAdd}
-          onStartRename={startRename}
-          onCommitRename={commitRename}
-          onCancelRename={cancelRename}
-          onAskDelete={askDelete}
-          onCancelDelete={cancelDelete}
-          onConfirmDelete={confirmDelete}
-          edit={edit}
-        />
-      ))}
-    </div>
+    <>
+      <div className="hm-list-groups">
+        {visible.map(({ section, rows }) => (
+          <ListGroup
+            key={section.key}
+            section={section}
+            rows={rows}
+            range={settings.range}
+            names={names}
+            themes={themes}
+            dndEnabled={!needle}
+            customSort={settings.sort === "custom"}
+            collapsed={collapsed.has(section.key)}
+            adding={addingId === section.key}
+            renaming={renamingId === section.key}
+            deleting={deletingId === section.key}
+            dragRef={dragRef}
+            onToggle={toggle}
+            onToggleAdd={toggleAdd}
+            onStartRename={startRename}
+            onCommitRename={commitRename}
+            onCancelRename={cancelRename}
+            onAskDelete={askDelete}
+            onCancelDelete={cancelDelete}
+            onConfirmDelete={confirmDelete}
+            onZoom={onZoom}
+            onStockDragChange={setDraggingStock}
+            edit={edit}
+          />
+        ))}
+      </div>
+      {draggingStock && <p className="hm-drag-hint" role="status">Shift를 누르면 복제</p>}
+    </>
   );
 }
