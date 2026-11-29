@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type FormEvent } from "react";
+import { type FormEvent, type RefObject, useEffect, useRef, useState } from "react";
 import type { SubErrorCode } from "../../api/generated/SubErrorCode";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
@@ -17,6 +17,7 @@ import { FeedConnectGate } from "../market-window/MarketWindowGate";
 import { EmptyState } from "../overlay/State";
 import { dropPendingOpen, openResult } from "../screener/resultActions";
 import { Segmented } from "../ui/Segmented";
+import { useWindowVisible } from "../workspace/windowVisibility";
 import "./tapeMatrix.css";
 
 export type GridCols = "auto" | "2" | "3" | "4";
@@ -26,7 +27,8 @@ export interface TapeMatrixConfig {
   readonly symbols: readonly SymbolCode[];
 }
 
-const DEFAULT_SYMBOLS: readonly SymbolCode[] = ["005930", "000660", "035420", "035720"];
+export const MAX_TAPE_MATRIX_SYMBOLS = 12;
+const DEFAULT_SYMBOLS: readonly SymbolCode[] = ["005930"];
 const STORAGE_PREFIX = "vally:tape-matrix:";
 
 export function loadTapeMatrixConfig(id: WindowId): TapeMatrixConfig {
@@ -36,7 +38,7 @@ export function loadTapeMatrixConfig(id: WindowId): TapeMatrixConfig {
     const parsed = JSON.parse(raw) as Partial<TapeMatrixConfig>;
     const cols: GridCols = parsed.cols === "2" || parsed.cols === "3" || parsed.cols === "4" || parsed.cols === "auto" ? parsed.cols : "auto";
     const symbols = Array.isArray(parsed.symbols)
-      ? parsed.symbols.filter(isStockCode)
+      ? parsed.symbols.filter(isStockCode).slice(0, MAX_TAPE_MATRIX_SYMBOLS)
       : DEFAULT_SYMBOLS;
     return { cols, symbols };
   } catch {
@@ -51,7 +53,7 @@ export function saveTapeMatrixConfig(id: WindowId, config: TapeMatrixConfig): vo
   }
 }
 
-export type TapeMatrixAddResult = "added" | "duplicate" | "invalid";
+export type TapeMatrixAddResult = "added" | "duplicate" | "invalid" | "limit";
 
 const tapeMatrixAdders = new Map<WindowId, (code: SymbolCode) => TapeMatrixAddResult>();
 
@@ -62,6 +64,7 @@ export function addSymbolToTapeMatrix(id: WindowId, code: SymbolCode): TapeMatri
   if (adder) return adder(normalized);
   const config = loadTapeMatrixConfig(id);
   if (config.symbols.includes(normalized)) return "duplicate";
+  if (config.symbols.length >= MAX_TAPE_MATRIX_SYMBOLS) return "limit";
   saveTapeMatrixConfig(id, { ...config, symbols: [...config.symbols, normalized] });
   return "added";
 }
@@ -91,6 +94,7 @@ function TapeCard({
   index,
   total,
   windowId,
+  scrollRoot,
   onMove,
   onRemove,
 }: {
@@ -98,13 +102,32 @@ function TapeCard({
   index: number;
   total: number;
   windowId: WindowId;
+  scrollRoot: RefObject<HTMLDivElement | null>;
   onMove: (from: number, to: number) => void;
   onRemove: (code: SymbolCode) => void;
 }) {
   const queryClient = useQueryClient();
   const venue = useVenue();
+  const windowVisible = useWindowVisible();
+  const cardRef = useRef<HTMLDivElement>(null);
+  const [inView, setInView] = useState(true);
+
+  useEffect(() => {
+    const element = cardRef.current;
+    if (!element || typeof IntersectionObserver !== "function") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) setInView(entry.isIntersecting);
+      },
+      { root: scrollRoot.current, rootMargin: "100px" },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [scrollRoot]);
+
   const info = useSymbolInfo(code).data;
-  const feed = useBookFeed(code, venue, null);
+  const feed = useBookFeed(code, venue, null, windowVisible && inView);
   const view = feed.book.phase === "empty" ? null : feed.book.view;
   const asks = (view?.asks ?? []).slice(0, 3).reverse();
   const bids = (view?.bids ?? []).slice(0, 3);
@@ -121,7 +144,7 @@ function TapeCard({
   const ratio = askTotal > 0 ? (bidTotal / askTotal) * 100 : null;
 
   return (
-    <div className="tm-card" data-testid={`tape-card-${code}`}>
+    <div ref={cardRef} className="tm-card" data-testid={`tape-card-${code}`}>
       <div className="tm-card-head">
         <button
           type="button"
@@ -217,6 +240,9 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
   const link = useFeedLink();
   const connected = link === null || link.state === "connected";
   const [config, setConfig] = useState<TapeMatrixConfig>(() => loadTapeMatrixConfig(id));
+  const symbolsRef = useRef(config.symbols);
+  symbolsRef.current = config.symbols;
+  const bodyRef = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState("");
   const [adding, setAdding] = useState(false);
   const [suggestOpen, setSuggestOpen] = useState(false);
@@ -232,15 +258,13 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
 
   useEffect(() => {
     tapeMatrixAdders.set(id, (code) => {
-      let result: TapeMatrixAddResult = "added";
+      if (symbolsRef.current.includes(code)) return "duplicate";
+      if (symbolsRef.current.length >= MAX_TAPE_MATRIX_SYMBOLS) return "limit";
       setConfig((prev) => {
-        if (prev.symbols.includes(code)) {
-          result = "duplicate";
-          return prev;
-        }
+        if (prev.symbols.includes(code) || prev.symbols.length >= MAX_TAPE_MATRIX_SYMBOLS) return prev;
         return { ...prev, symbols: [...prev.symbols, code] };
       });
-      return result;
+      return "added";
     });
     return () => {
       tapeMatrixAdders.delete(id);
@@ -257,7 +281,16 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
       setSuggestOpen(false);
       return;
     }
-    setConfig((prev) => (prev.symbols.includes(code) ? prev : { ...prev, symbols: [...prev.symbols, code] }));
+    if (config.symbols.length >= MAX_TAPE_MATRIX_SYMBOLS) {
+      useSelectionStore.getState().showToast(`최대 ${MAX_TAPE_MATRIX_SYMBOLS}종목까지 감시할 수 있습니다`);
+      setSuggestOpen(false);
+      return;
+    }
+    setConfig((prev) =>
+      prev.symbols.includes(code) || prev.symbols.length >= MAX_TAPE_MATRIX_SYMBOLS
+        ? prev
+        : { ...prev, symbols: [...prev.symbols, code] },
+    );
     setDraft("");
     setSuggestOpen(false);
   };
@@ -373,7 +406,7 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
         <span className="tm-spacer" />
         <span className="tm-meta">{config.symbols.length}종목 동시 감시</span>
       </div>
-      <div className="tm-body">
+      <div ref={bodyRef} className="tm-body">
         {!connected ? (
           <FeedConnectGate message={link?.message} />
         ) : config.symbols.length === 0 ? (
@@ -387,6 +420,7 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
                 index={index}
                 total={config.symbols.length}
                 windowId={id}
+                scrollRoot={bodyRef}
                 onMove={moveSymbol}
                 onRemove={removeSymbol}
               />

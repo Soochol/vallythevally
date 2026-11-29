@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { WindowId } from "../../layout/kinds";
-import { addSymbolToTapeMatrix, loadTapeMatrixConfig, priceToneClass } from "./TapeMatrixWindow";
+import { addSymbolToTapeMatrix, loadTapeMatrixConfig, MAX_TAPE_MATRIX_SYMBOLS, priceToneClass } from "./TapeMatrixWindow";
 
 describe("priceToneClass", () => {
   it("전일종가 대비 상승 호가는 매도·매수 구분 없이 tm-up을 반환한다", () => {
@@ -38,5 +38,14 @@ describe("tape matrix alphanumeric code support", () => {
     expect(loadTapeMatrixConfig(id).symbols).toContain("0001A0");
     expect(addSymbolToTapeMatrix(id, "0001A0")).toBe("duplicate");
     expect(addSymbolToTapeMatrix(id, "BAD")).toBe("invalid");
+  });
+
+  it("종목 수 상한에 도달하면 추가를 limit으로 거절한다", () => {
+    const id = "tm-limit" as WindowId;
+    for (let i = 1; i <= MAX_TAPE_MATRIX_SYMBOLS - 1; i++) {
+      expect(addSymbolToTapeMatrix(id, String(100000 + i))).toBe("added");
+    }
+    expect(loadTapeMatrixConfig(id).symbols).toHaveLength(MAX_TAPE_MATRIX_SYMBOLS);
+    expect(addSymbolToTapeMatrix(id, "999001")).toBe("limit");
   });
 });

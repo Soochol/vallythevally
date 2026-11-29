@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { WindowId } from "../../layout/kinds";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
@@ -8,20 +8,25 @@ import { EMPTY_BOOK } from "../book/bookModel";
 import type { BookFeed } from "../book/useBookFeed";
 
 const feeds = new Map<string, BookFeed>();
+const feedEnabled = new Map<string, boolean>();
 
 vi.mock("../book/useBookFeed", () => ({
-  useBookFeed: (code: string) =>
-    feeds.get(code) ?? {
-      book: EMPTY_BOOK,
-      afterHours: null,
-      lastPrice: null,
-      previousClose: null,
-      dayPrices: { open: null, high: null, low: null },
-      connected: true,
-      rejected: null,
-      snapshotFailed: false,
-      retry: () => {},
-    },
+  useBookFeed: (code: string, _venue: string, _lastTrade: unknown, enabled = true) => {
+    feedEnabled.set(code, enabled);
+    return (
+      feeds.get(code) ?? {
+        book: EMPTY_BOOK,
+        afterHours: null,
+        lastPrice: null,
+        previousClose: null,
+        dayPrices: { open: null, high: null, low: null },
+        connected: true,
+        rejected: null,
+        snapshotFailed: false,
+        retry: () => {},
+      }
+    );
+  },
 }));
 
 vi.mock("../../api/queries", () => ({
@@ -37,6 +42,7 @@ const winId = "tm-dom" as WindowId;
 beforeEach(() => {
   installDomShims();
   feeds.clear();
+  feedEnabled.clear();
   localStorage.clear();
 });
 
@@ -77,4 +83,44 @@ test("호가 미니 그리드 카드는 스냅숏 실패·실시간 끊김·구�
   expect(screen.getByTestId("tape-card-000660").textContent).toContain("실시간 끊김");
   expect(screen.getByTestId("tape-card-035420").textContent).toContain("실시간 호가 서버에 연결할 수 없습니다");
   expect(screen.getByTestId("tape-card-035720").textContent).toContain("호가 대기 중");
+});
+
+test("화면 밖으로 나간 카드는 IntersectionObserver로 호가 구독을 일시 정지한다", () => {
+  const callbacks = new Map<Element, IntersectionObserverCallback>();
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class IntersectionObserver {
+      private readonly cb: IntersectionObserverCallback;
+      constructor(cb: IntersectionObserverCallback) {
+        this.cb = cb;
+      }
+      observe(el: Element) {
+        callbacks.set(el, this.cb);
+      }
+      unobserve(el: Element) {
+        callbacks.delete(el);
+      }
+      disconnect() {}
+    },
+  );
+
+  saveTapeMatrixConfig(winId, { cols: "2", symbols: ["005930", "000660"] });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <TapeMatrixWindow id={winId} />
+    </QueryClientProvider>,
+  );
+
+  expect(feedEnabled.get("005930")).toBe(true);
+  expect(feedEnabled.get("000660")).toBe(true);
+
+  const secondCard = screen.getByTestId("tape-card-000660");
+  const cb = callbacks.get(secondCard)!;
+  act(() => {
+    cb([{ isIntersecting: false, target: secondCard } as IntersectionObserverEntry], {} as IntersectionObserver);
+  });
+
+  expect(feedEnabled.get("005930")).toBe(true);
+  expect(feedEnabled.get("000660")).toBe(false);
 });
