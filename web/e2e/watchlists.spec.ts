@@ -129,9 +129,10 @@ test("휴대폰에서 목록이 20개여도 옮기기·복사 메뉴의 모든 �
   await sheet.getByRole("button", { name: "편집", exact: true }).click();
 
   for (const code of [symbols[0], symbols[6], symbols.at(-1)]) {
-    const transfer = sheet.locator(`li[data-code="${code}"]`).getByRole("button", { name: /다른 목록으로$/ });
-    await transfer.scrollIntoViewIfNeeded();
-    await transfer.click();
+    const actions = sheet.locator(`li[data-code="${code}"]`).getByRole("button", { name: /행 동작$/ });
+    await actions.scrollIntoViewIfNeeded();
+    await actions.click();
+    await page.getByRole("menu", { name: /행 동작$/ }).getByRole("menuitem", { name: "다른 목록에 복사", exact: true }).click();
     const transferMenu = page.getByRole("menu", { name: /다른 목록으로$/ });
     const box = (await transferMenu.boundingBox())!;
     expect(box.y, code).toBeGreaterThanOrEqual(0);
