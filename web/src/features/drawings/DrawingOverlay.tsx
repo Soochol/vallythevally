@@ -25,6 +25,7 @@ import { FavoritesQuickBar } from "./FavoritesQuickBar";
 import { keepDrawingEditor } from "./liveEditor";
 import { ObjectTree } from "./ObjectTree";
 import { applyTemplateStyle, buildTemplateFromDrawing, BUILTIN_TEMPLATES, isSemanticToken, matchesTemplate, upsertTemplate } from "./templates";
+import { useDrawingTargets } from "./useDrawingTargets";
 import type { WindowId } from "../../layout/kinds";
 
 export function DrawingOverlay({ cellId }: { cellId: WindowId }) {
@@ -232,6 +233,7 @@ function toggleExtendSide(current: Extend, side: "left" | "right"): Extend {
 
 function FloatingBar({ cellId }: { cellId: WindowId }) {
   const surface = surfaceFor(cellId)!; const cell = useDrawingSession((s) => cellDrawing(s, cellId));
+  useDrawingTargets(surface);
   const selected = surface.selected(); const root = useRef<HTMLDivElement>(null);
   const detailsButton = useRef<HTMLButtonElement>(null);
   const hideAll = useUiStore((s) => s.prefs.drawing.hideAll);
@@ -263,7 +265,8 @@ function FloatingBar({ cellId }: { cellId: WindowId }) {
         setPosition(null); setShown(false); settled = false; framesWithoutBounds.current = 0; lastSpot.current = null;
         return;
       }
-      const bounds = surface.selectionBounds(); const frame = surface.frame(); const pane = frame.pane;
+      const bounds = surface.selectionBounds();
+      const pane = surface.selectionPaneBounds();
       if (pane.height <= 0) return;
       root.current.style.setProperty("--floating-max", `${Math.max(0, pane.width - 16)}px`);
       const toolbar = root.current.querySelector<HTMLElement>(".drawing-floating");
@@ -279,12 +282,13 @@ function FloatingBar({ cellId }: { cellId: WindowId }) {
       const saved = cellDrawing(useDrawingSession.getState(), cellId).toolbarAt;
       if (bounds || saved) framesWithoutBounds.current = 0;
       else if (framesWithoutBounds.current++ < 2) { schedule(); return; }
-      const left = Math.max(8, Math.min(saved?.x ?? (bounds ? (bounds.x1 + bounds.x2 - w) / 2 : 20), pane.width - w - 8));
-      const above = bounds ? bounds.y1 - h - 14 : 60;
-      const below = (bounds?.y2 ?? 60) + 14;
-      const lowest = pane.height - h - 8;
-      const top = 48;
-      const y = saved ? Math.max(8, Math.min(saved.y, lowest))
+      const left = Math.max(8, Math.min(saved?.x ?? (bounds ? (bounds.x1 + bounds.x2 - w) / 2 : 20), Math.max(8, pane.width - w - 8)));
+      const top = pane.top === 0 ? 48 : pane.top + 8;
+      const above = bounds ? bounds.y1 - h - 14 : top + 12;
+      const below = (bounds?.y2 ?? top + 12) + 14;
+      const lowest = Math.max(top, pane.top + pane.height - h - 8);
+      const hostLowest = Math.max(8, surface.host.el.clientHeight - h - 8);
+      const y = saved ? Math.max(8, Math.min(saved.y, hostLowest))
         : Math.max(top, Math.min(Math.max(top, above < top ? below : above), lowest));
       const last = lastSpot.current; lastSpot.current = { x: left, y };
       const stable = last !== null && Math.abs(last.x - left) < 0.5 && Math.abs(last.y - y) < 0.5;
@@ -293,6 +297,7 @@ function FloatingBar({ cellId }: { cellId: WindowId }) {
       else if (!settled) schedule();
     };
     const unsubscribeFrame = surface.onFrame(schedule);
+    const unsubscribeTargets = surface.onTargets(schedule);
     const unsubscribeSession = useDrawingSession.subscribe(schedule);
     sync();
     return () => {
@@ -300,10 +305,11 @@ function FloatingBar({ cellId }: { cellId: WindowId }) {
       cancelAnimationFrame(raf);
       resizeObserver.disconnect();
       unsubscribeFrame();
+      unsubscribeTargets();
       unsubscribeSession();
     };
   }, [surface, cellId]);
-  const visibleSelected = selected.filter((d) => !cell.hiddenIds.includes(d.id));
+  const visibleSelected = selected.filter((d) => !cell.hiddenIds.includes(d.id) && surface.resolveDrawing(d).kind === "shown");
   if (!visibleSelected.length || hideAll) return null;
   const first = visibleSelected[0]!; const tool = toolOf(first.tool); if (!tool) return null;
   const common = (field: keyof typeof tool.bar) => visibleSelected.every((d) => toolOf(d.tool)?.bar[field] !== undefined);

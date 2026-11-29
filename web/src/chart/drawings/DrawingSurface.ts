@@ -93,6 +93,7 @@ export class DrawingSurface implements ChartExtension {
   private autoExitingMeasure = false;
   private readonly edits: DrawingEdits;
   private readonly frameListeners = new Set<() => void>();
+  private readonly targetListeners = new Set<() => void>();
 
   constructor(readonly host: ChartHost, readonly cellId: WindowId, readonly sync: DrawingSync) {
     this.edits = new DrawingEdits(sync, cellId, () => { const view = host.view(); return view ? { symbol: view.symbol, scope: this.newScope(), period: view.period } : null; });
@@ -261,6 +262,7 @@ export class DrawingSurface implements ChartExtension {
     this.bindings = nextBindings;
     this.attachPanes();
     this.flushMirror();
+    for (const listener of this.targetListeners) listener();
   }
 
   reattach() {}
@@ -327,14 +329,68 @@ export class DrawingSurface implements ChartExtension {
     return () => { this.frameListeners.delete(listener); };
   }
 
-  toolContext(): ToolContext {
-    const first = this.selected()[0];
-    if (first) {
-      const binding = this.bindingFor(first);
-      if (binding) return binding.layer.current().ctx ?? this.context(binding.target).ctx;
+  drawingTargets(): readonly DrawingTarget[] { return this.targets; }
+
+  onTargets(listener: () => void): () => void {
+    this.targetListeners.add(listener);
+    return () => { this.targetListeners.delete(listener); };
+  }
+
+  resolveDrawing(drawing: DrawingBody): PanelResolution {
+    return resolvePanel(drawing.panel, this.targets);
+  }
+
+  toolContextFor(drawing: DrawingBody): ToolContext {
+    const res = this.resolveDrawing(drawing);
+    if (res.kind === "shown") {
+      const binding = this.bindings.get(res.target.key);
+      return binding?.layer.current().ctx ?? this.context(res.target).ctx;
+    }
+    if (res.kind === "hidden") {
+      return this.context(res.target).ctx;
     }
     const price = this.priceBinding();
+    if (drawing.panel === undefined) {
+      return price.layer.current().ctx ?? this.context(price.target).ctx;
+    }
+    const f = this.projection(price.target);
+    return toolContext(f, { price: (value) => value.toFixed(2), time: (t) => formatBarTime(t, f.timeline.period) }, "value");
+  }
+
+  toolContext(): ToolContext {
+    const first = this.selected()[0];
+    if (first) return this.toolContextFor(first);
+    const price = this.priceBinding();
     return price.layer.current().ctx ?? this.context(price.target).ctx;
+  }
+
+  paneBoundsFor(drawing?: DrawingBody): { readonly top: number; readonly height: number; readonly width: number } {
+    const chosen = drawing ?? this.selected()[0];
+    const res = chosen ? this.resolveDrawing(chosen) : null;
+    const target = res && res.kind !== "missing" ? res.target : this.priceTarget();
+    const { top, height } = this.bindingBounds(target);
+    return { top, height, width: this.host.chart.timeScale().width() };
+  }
+
+  selectionPaneBounds(): { readonly top: number; readonly height: number; readonly width: number } {
+    const width = this.host.chart.timeScale().width();
+    const selected = this.cell().selected;
+    if (selected.length === 0) {
+      const { top, height } = this.bindingBounds(this.priceTarget());
+      return { top, height, width };
+    }
+    let minTop = Number.POSITIVE_INFINITY;
+    let maxBottom = Number.NEGATIVE_INFINITY;
+    for (const binding of this.bindings.values()) {
+      const frame = binding.layer.current();
+      if (!frame.items.some((item) => selected.includes(item.id))) continue;
+      const { top, height } = this.bindingBounds(binding.target);
+      if (height <= 0) continue;
+      minTop = Math.min(minTop, top);
+      maxBottom = Math.max(maxBottom, top + height);
+    }
+    if (!Number.isFinite(minTop)) return this.paneBoundsFor();
+    return { top: minTop, height: Math.max(0, maxBottom - minTop), width };
   }
 
   projection(target: DrawingTarget = this.priceTarget()): Frame {
@@ -968,6 +1024,11 @@ export class DrawingSurface implements ChartExtension {
     if (!result) return;
     useDrawingSession.setState({ clip: result.clip });
     session.select(this.cellId, result.bodies.map((d) => d.id));
+    const missingCount = result.bodies.filter((d) => this.resolveDrawing(d).kind === "missing").length;
+    if (missingCount > 0) {
+      toast(`붙여넣은 드로잉 ${missingCount}개는 이 칸에 맞는 지표가 없어 보이지 않습니다`);
+      return;
+    }
     const ctxCache = new Map<TargetKey, ToolContext>([["price", priceCtx]]);
     const offscreen = result.bodies.some((d) => {
       const binding = this.bindingFor(d);
@@ -1032,7 +1093,7 @@ export class DrawingSurface implements ChartExtension {
     if (selected.length === 0) return null;
     const boxes = [...this.bindings.values()].flatMap((binding) => {
       const frame = binding.layer.current();
-      const top = binding.target.bounds.top;
+      const top = this.bindingBounds(binding.target).top;
       return frame.items
         .filter((i) => selected.includes(i.id))
         .flatMap((i) => i.shapes.map((s) => {
@@ -1058,6 +1119,11 @@ export class DrawingSurface implements ChartExtension {
     return null;
   }
 
+  targetAt(client: ScreenPoint): DrawingTarget | null {
+    const r = this.host.el.getBoundingClientRect();
+    return this.bindingAtY(client.y - r.top)?.target ?? null;
+  }
+
   private pointOnBinding(binding: TargetBinding, hostX: number, hostY: number): { price: number; t: DrawingPoint["t"] | null } | null {
     const localY = hostY - this.bindingBounds(binding.target).top;
     const frame = this.projection(binding.target);
@@ -1067,12 +1133,13 @@ export class DrawingSurface implements ChartExtension {
     return price === null ? null : { price, t: null };
   }
 
-  pointAt(client: ScreenPoint): { price: number; t: DrawingPoint["t"] | null } | null {
+  pointAt(client: ScreenPoint): { price: number; t: DrawingPoint["t"] | null; target: DrawingTarget } | null {
     const r = this.host.el.getBoundingClientRect();
     const hostX = client.x - r.left;
     const hostY = client.y - r.top;
     const binding = this.bindingAtY(hostY) ?? this.priceBinding();
-    return this.pointOnBinding(binding, hostX, hostY);
+    const point = this.pointOnBinding(binding, hostX, hostY);
+    return point ? { ...point, target: binding.target } : null;
   }
 
   barTimeAt(client: ScreenPoint): number | null {
@@ -1098,7 +1165,18 @@ export class DrawingSurface implements ChartExtension {
     if (point && t !== undefined) this.placeOn(chosen.target, tool, [{ t, price: point.price }]);
   }
 
-  fitPriceScale() { this.host.chart.priceScale("right").applyOptions({ autoScale: true }); }
+  fitPriceScale(client?: ScreenPoint) {
+    const target = client ? (this.targetAt(client) ?? this.priceTarget()) : this.priceTarget();
+    if (target.paneIndex === 0) {
+      target.series.priceScale().applyOptions({ autoScale: true });
+      return;
+    }
+    for (const binding of this.bindings.values()) {
+      if (binding.target.paneIndex === target.paneIndex) {
+        binding.target.series.priceScale().applyOptions({ autoScale: true });
+      }
+    }
+  }
   private keepsDrawing() { return useUiStore.getState().prefs.drawing.keepDrawing || useDrawingSession.getState().pinnedTool !== null; }
 
   private endDrawingRun() {

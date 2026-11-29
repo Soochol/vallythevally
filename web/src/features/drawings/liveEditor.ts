@@ -14,7 +14,7 @@ export interface LiveEditorEnv {
   current(symbol: string, id: string): DrawingBody | null;
   commitLive(cellId: WindowId, before: DrawingBody, after: DrawingBody): boolean;
   recordHistory(cellId: WindowId, before: DrawingBody, after: DrawingBody): boolean;
-  toolContext(): ToolContext | null;
+  toolContext(drawing?: DrawingBody): ToolContext | null;
   rememberStyle(tool: DrawingBody["tool"], style: unknown): void;
   showConflict(): void;
   focus(): void;
@@ -29,7 +29,7 @@ function defaultEnv(cellId: WindowId): LiveEditorEnv | null {
     current: (symbol, id) => surface.sync.drawings(symbol).find((d) => d.id === id) ?? null,
     commitLive: (targetCellId, before, after) => surface.sync.commit(targetCellId, [{ kind: "update", before, after }], false),
     recordHistory: (targetCellId, before, after) => surface.sync.recordHistory(targetCellId, [{ kind: "update", before, after }]),
-    toolContext: () => surface.toolContext(),
+    toolContext: (drawing) => (drawing ? surface.toolContextFor(drawing) : surface.toolContext()),
     rememberStyle: (tool, style) => {
       const ui = useUiStore.getState();
       ui.setDrawingPrefs({ lastStyle: { ...ui.prefs.drawing.lastStyle, [tool]: reusableStyle(style) } });
@@ -85,7 +85,7 @@ export function applyEditorPoint(cellId: WindowId, index: number, patch: Partial
   if (!Number.isFinite(candidate.price) || !Number.isSafeInteger(candidate.t)) return false;
   const resolved = env ?? defaultEnv(cellId);
   const setPoint = toolOf(editor.committed.tool)?.setPoint;
-  const ctx = resolved?.toolContext() ?? null;
+  const ctx = resolved?.toolContext(editor.committed) ?? null;
   const points = setPoint && ctx
     ? setPoint(editor.committed.points, index, candidate, ctx)
     : editor.committed.points.map((point, pointIndex) => (pointIndex === index ? candidate : point));

@@ -71,6 +71,12 @@
 .draw-tree-search:focus { border-color:var(--accent); outline:none; box-shadow:0 0 0 var(--size-2) var(--accent-soft); }
 .draw-tree-list { flex:1; min-height:0; overflow-y:auto; padding:var(--size-4) var(--size-6); display:flex; flex-direction:column; gap:var(--size-2); scrollbar-width:thin; }
 .draw-tree-empty { padding:var(--size-20) var(--size-8); text-align:center; color:var(--text-3); font-size:var(--fs-s); }
+.draw-tree-group { display:flex; flex-direction:column; gap:var(--size-2); }
+.draw-tree-group+.draw-tree-group { margin-top:var(--size-4); padding-top:var(--size-4); border-top:var(--size-1) solid var(--line); }
+.draw-tree-group-head { padding:var(--size-2) var(--size-6); font-size:var(--fs-xs); font-weight:600; color:var(--text-2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.draw-tree-group[data-missing] .draw-tree-group-head { color:var(--text-3); }
+.draw-tree-section { display:flex; flex-direction:column; gap:var(--size-2); }
+.draw-tree-subgroup-head { padding:var(--size-2) var(--size-8); font-size:var(--fs-xs); color:var(--text-3); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .draw-tree-row { display:flex; align-items:center; gap:var(--size-6); padding:var(--size-5) var(--size-6); border:var(--size-1) solid transparent; border-radius:var(--r-s); cursor:pointer; transition:background var(--dur-fast), border-color var(--dur-fast); }
 .draw-tree-row:hover { background:var(--hover); }
 .draw-tree-row[data-selected] { background:var(--accent-soft); border-color:color-mix(in srgb, var(--accent) 45%, transparent); }
@@ -180,6 +186,8 @@
 .draw-level .color-control[data-compact=true] .color-trigger { width:var(--size-24); height:var(--size-24); padding:var(--size-3); }
 .draw-line-sample { display:flex; align-items:center; height:var(--size-24); min-width:0; }
 .draw-line-sample>i { display:block; width:100%; border-top:var(--size-1) solid transparent; }
+.draw-coord-panel { display:grid; grid-template-columns:var(--size-84) minmax(0,1fr); align-items:center; gap:var(--size-8); margin-bottom:var(--size-10); }
+.draw-coord-panel>span { font-size:var(--fs-xs); font-weight:600; color:var(--text-2); }
 .draw-coord-summary { display:flex; align-items:center; gap:var(--size-8); padding:var(--size-8) var(--size-10); margin-bottom:var(--size-10); border:var(--size-1) solid var(--line); border-radius:var(--r-m); background:var(--raised); font-family:var(--font-mono); font-size:var(--fs-xs); }
 .draw-coord-summary>span:first-child { color:var(--text-3); font-family:var(--font-sans); }
 .draw-coord-bars { margin-left:auto; color:var(--text-2); }

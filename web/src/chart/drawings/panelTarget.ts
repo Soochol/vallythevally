@@ -31,7 +31,7 @@ export function parseDrawingPanel(panel: DrawingPanel): DrawingPanelRef | "unkno
 
 export type PanelResolution =
   | { kind: "shown"; target: DrawingTarget }
-  | { kind: "hidden"; reason: "indicatorHidden" | "panelCollapsed" }
+  | { kind: "hidden"; reason: "indicatorHidden" | "panelCollapsed"; target: DrawingTarget }
   | { kind: "missing" };
 
 export function resolvePanel(panel: DrawingPanel | undefined, targets: readonly DrawingTarget[]): PanelResolution {
@@ -47,7 +47,7 @@ export function resolvePanel(panel: DrawingPanel | undefined, targets: readonly 
       : undefined) ??
     targets.find((t) => t.indicator === ref.indicator && t.scale === ref.scale);
   if (match === undefined) return { kind: "missing" };
-  if (match.state === "hidden") return { kind: "hidden", reason: "indicatorHidden" };
-  if (match.state === "collapsed") return { kind: "hidden", reason: "panelCollapsed" };
+  if (match.state === "hidden") return { kind: "hidden", reason: "indicatorHidden", target: match };
+  if (match.state === "collapsed") return { kind: "hidden", reason: "panelCollapsed", target: match };
   return { kind: "shown", target: match };
 }

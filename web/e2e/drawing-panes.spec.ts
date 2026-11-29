@@ -2,10 +2,13 @@ import type { Logical } from "lightweight-charts";
 import type { Page } from "@playwright/test";
 import type { DrawingPanel } from "../src/api/generated/DrawingPanel";
 import type { Layout } from "../src/api/generated/Layout";
+import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
+import type { QuoteTotalsPage } from "../src/api/generated/QuoteTotalsPage";
 import { installChartProbe } from "./chart-probe";
-import { chartPoint, drawings, mirror, open, pickTool } from "./drawing-probe";
+import { chartPoint, drawings, expandDock, mirror, open, pickTool } from "./drawing-probe";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, pollSaved, test, withFirstChart, type Scenario } from "./harness";
-import { addInput, closeAdd, kindOption, openAdd, switchOn } from "./indicator-ui";
+import { addInput, closeAdd, kindOption, openAdd, openPanelPlace, switchOn } from "./indicator-ui";
+import { selectMinute } from "./select-option";
 
 const SYMBOL = "005930";
 const RSI_HLINE_ID = "01900000-0000-7000-8000-000000000301";
@@ -20,15 +23,17 @@ const MACD = { id: "macd", spec: { kind: "macd", fast: 12, slow: 26, signal: 9 }
 
 const paneCount = (page: Page) => page.evaluate(() => window.chartProbe.chart.panes().length);
 
-async function paneMetrics(page: Page, paneIndex: number, value: number) {
-  return page.evaluate(({ paneIndex, value }) => {
+async function paneMetrics(page: Page, paneIndex: number, value: number, priceScaleId?: string) {
+  return page.evaluate(({ paneIndex, value, priceScaleId }) => {
     const chartEl = window.chartProbe.chart.chartElement();
     const hostEl = chartEl.parentElement ?? chartEl;
     const hostRect = hostEl.getBoundingClientRect();
     const pane = window.chartProbe.chart.panes()[paneIndex];
     const paneTop = (pane?.getHTMLElement()?.getBoundingClientRect().top ?? hostRect.top) - hostRect.top;
     const height = pane?.getHeight() ?? 0;
-    const series = pane?.getSeries()[0];
+    const series = priceScaleId
+      ? pane?.getSeries().find((candidate) => candidate.options().priceScaleId === priceScaleId)
+      : pane?.getSeries()[0];
     const localY = series?.priceToCoordinate(value) ?? null;
     return {
       hostLeft: hostRect.left,
@@ -39,7 +44,7 @@ async function paneMetrics(page: Page, paneIndex: number, value: number) {
       localY,
       chartY: localY === null ? null : localY + paneTop,
     };
-  }, { paneIndex, value });
+  }, { paneIndex, value, priceScaleId });
 }
 
 function configureSubpanes(scenario: Scenario) {
@@ -397,4 +402,289 @@ test("자석 강으로 RSI 패널에 수평선을 놓으면 그 봉의 RSI 값�
   expect(saved.tool).toBe("hline");
   expect(saved.panel).toEqual(RSI_PANEL);
   expect(saved.points[0]!.price).toBeCloseTo(targetSample.expectedRsi, 5);
+});
+
+const indicatorRow = (page: Page, id: string, n = 1) => cell(page, n).locator(`[data-indicator-row="${id}"]`);
+
+async function openObjectTree(page: Page, n = 1) {
+  await cell(page, n).click({ position: { x: 12, y: 12 } });
+  const rail = await expandDock(page);
+  await rail.getByRole("button", { name: "개체 트리", exact: true }).click();
+  const tree = cell(page, n).getByRole("complementary", { name: "드로잉 개체 트리", exact: true });
+  await expect(tree).toBeVisible();
+  return tree;
+}
+
+test("RSI 숨기기와 패널 접기는 드로잉을 화면에서 빼고 개체 트리에 상태를 표시한다", async ({ page, scenario }) => {
+  await openSubpaneDrawings(page, scenario);
+  const tree = await openObjectTree(page);
+  await expect(tree).toContainText("RSI 14");
+  await expect(tree).toContainText("MACD 12 26 9");
+
+  await indicatorRow(page, "rsi").hover();
+  await indicatorRow(page, "rsi").getByRole("button", { name: /숨기기/ }).click();
+  await expect.poll(async () => (await mirror(page)).some((item) => item.id === RSI_HLINE_ID)).toBe(false);
+  await expect.poll(async () => (await mirror(page)).some((item) => item.id === MACD_RECT_ID)).toBe(true);
+  await expect(tree).toContainText("지표 숨김");
+  await expect(tree.locator('.draw-tree-row[data-hidden="true"]')).toHaveCount(1);
+
+  await indicatorRow(page, "rsi").hover();
+  await indicatorRow(page, "rsi").getByRole("button", { name: /보이기/ }).click();
+  await expect.poll(async () => (await mirror(page)).some((item) => item.id === RSI_HLINE_ID)).toBe(true);
+  await expect(tree).not.toContainText("지표 숨김");
+
+  const bubble = await openPanelPlace(page, "rsi");
+  await bubble.getByRole("button", { name: "접기", exact: true }).click();
+  await expect(bubble).toHaveCount(0);
+  await expect.poll(async () => (await mirror(page)).some((item) => item.id === RSI_HLINE_ID)).toBe(false);
+  await expect(tree).toContainText("패널 접힘");
+});
+
+test("RSI 지우기는 드로잉을 삭제하지 않고 없는 패널 그룹으로 옮기며 되돌리기로 복원한다", async ({ page, scenario }) => {
+  await openSubpaneDrawings(page, scenario);
+  const tree = await openObjectTree(page);
+
+  const deleteUrls: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "DELETE" && new URL(request.url()).pathname.startsWith("/api/drawings/")) {
+      deleteUrls.push(request.url());
+    }
+  });
+
+  await indicatorRow(page, "rsi").hover();
+  await indicatorRow(page, "rsi").getByRole("button", { name: /패널 닫기/ }).click();
+  await expect.poll(() => paneCount(page)).toBe(3);
+  await expect.poll(async () => (await mirror(page)).some((item) => item.id === RSI_HLINE_ID)).toBe(false);
+  expect(deleteUrls).toEqual([]);
+  expect(scenario.documents.drawings(SYMBOL).some((d) => d.id === RSI_HLINE_ID)).toBe(true);
+
+  const missingGroup = tree.locator(".draw-tree-group[data-missing]");
+  await expect(missingGroup).toContainText("이 칸에 없는 패널");
+  await expect(missingGroup).toContainText("70.00");
+
+  await page.getByRole("status").getByRole("button", { name: "되돌리기", exact: true }).click();
+  await expect.poll(() => paneCount(page)).toBe(4);
+  await expect.poll(async () => (await mirror(page)).some((item) => item.id === RSI_HLINE_ID)).toBe(true);
+  await expect(missingGroup).toHaveCount(0);
+  await expect(tree).toContainText("RSI 14");
+});
+
+test("RSI를 MACD 패널에 합치면 같은 pane에서 각 축으로 투영되고 기준 지표 전환과 분리가 동작한다", async ({ page, scenario }) => {
+  await openSubpaneDrawings(page, scenario);
+
+  const macdBox = await paneMetrics(page, 3, 0);
+  const grip = indicatorRow(page, "rsi").locator("[data-indicator-grip]");
+  const gripBox = await grip.boundingBox();
+  if (!gripBox) throw new Error("RSI 그립 손잡이가 없습니다");
+  await page.mouse.move(gripBox.x + gripBox.width / 2, gripBox.y + gripBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(macdBox.hostLeft + macdBox.plotWidth * 0.45, macdBox.hostTop + macdBox.paneTop + macdBox.height * 0.5, { steps: 10 });
+  await page.mouse.up();
+
+  await expect.poll(() => paneCount(page)).toBe(3);
+  await expect.poll(async () => {
+    const items = await mirror(page);
+    const rsi = items.find((item) => item.id === RSI_HLINE_ID);
+    const macd = items.find((item) => item.id === MACD_RECT_ID);
+    return rsi?.pane === 2 && macd?.pane === 2;
+  }).toBe(true);
+
+  await expect.poll(async () => {
+    const [items, metrics] = await Promise.all([mirror(page), paneMetrics(page, 2, 70, "left")]);
+    const y = items.find((item) => item.id === RSI_HLINE_ID)?.points[0]?.y ?? null;
+    if (y === null || metrics.chartY === null) return Infinity;
+    return Math.abs(y - metrics.chartY);
+  }).toBeLessThanOrEqual(1);
+
+  const tree = await openObjectTree(page);
+  await expect(tree.locator(".draw-tree-group-head").filter({ hasText: "MACD 12 26 9 + RSI 14" })).toBeVisible();
+  await expect(tree.locator(".draw-tree-subgroup-head")).toHaveText(["MACD 12 26 9", "RSI 14"]);
+
+  const beforeSwitchY = (await mirror(page)).find((item) => item.id === RSI_HLINE_ID)!.points[0]!.y;
+  await tree.getByRole("listitem").filter({ hasText: "수평선" }).click();
+  await cell(page).getByRole("button", { name: "드로잉 세부 설정", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "수평선 세부 설정", exact: true });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("tab", { name: "좌표", exact: true }).click();
+  await expect(dialog.getByLabel("값", { exact: true })).toBeVisible();
+  const refSelect = dialog.getByLabel("기준 지표", { exact: true });
+  await expect(refSelect).toHaveValue("rsi");
+
+  await refSelect.selectOption("macd");
+  await pollSaved(() => scenario.documents.drawings(SYMBOL).find((d) => d.id === RSI_HLINE_ID)?.panel).toEqual(MACD_PANEL);
+  await expect.poll(async () => {
+    const y = (await mirror(page)).find((item) => item.id === RSI_HLINE_ID)?.points[0]?.y ?? null;
+    return y === null ? Infinity : Math.abs(y - beforeSwitchY);
+  }).toBeLessThanOrEqual(2);
+
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await pollSaved(() => scenario.documents.drawings(SYMBOL).find((d) => d.id === RSI_HLINE_ID)?.panel).toEqual(RSI_PANEL);
+
+  await tree.getByRole("button", { name: "개체 트리 닫기", exact: true }).click();
+  const bubble = await openPanelPlace(page, "rsi");
+  await bubble.getByRole("group", { name: "패널 자리" }).getByRole("button", { name: "따로", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect.poll(() => paneCount(page)).toBe(4);
+  await expect.poll(async () => {
+    const items = await mirror(page);
+    const rsi = items.find((item) => item.id === RSI_HLINE_ID);
+    const macd = items.find((item) => item.id === MACD_RECT_ID);
+    return Boolean(rsi && macd && rsi.pane !== macd.pane);
+  }).toBe(true);
+});
+
+test("RSI가 없는 다른 칸에서는 RSI 드로잉이 없는 패널 그룹에만 있고 붙여넣기 시 안내 알림을 보인다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  const layout: Layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const withRsi = {
+    v: 2,
+    style: "candle",
+    scale: "normal",
+    compare: [],
+    indicators: [VOLUME, RSI],
+    panels: [{ id: "p-volume", stretch: 0.25 }, { id: "p-rsi", stretch: 0.25 }],
+  };
+  const withoutRsi = {
+    v: 2,
+    style: "candle",
+    scale: "normal",
+    compare: [],
+    indicators: [VOLUME],
+    panels: [{ id: "p-volume", stretch: 0.25 }],
+  };
+  const windows: LayoutWindow[] = [
+    { id: "cell-0", link: "a", kind: "chart", symbol: SYMBOL, venue: "combined", period: "D", chartSettings: withRsi },
+    { id: "cell-1", link: "b", kind: "chart", symbol: SYMBOL, venue: "combined", period: "D", chartSettings: withoutRsi },
+  ];
+  const root = {
+    kind: "split",
+    dir: "row",
+    ratio: 0.5,
+    first: { kind: "group", id: "g1", tabs: ["cell-0"], active: "cell-0" },
+    second: { kind: "group", id: "g2", tabs: ["cell-1"], active: "cell-1" },
+  };
+  scenario.documents.saveLayout({
+    ...layout,
+    windows,
+    placement: { v: 1, dock: { root, floats: [] }, canvas: null },
+    revision: layout.revision + 1,
+  });
+  const bars = scenario.market.page({ symbol: SYMBOL, period: "D", venue: "combined" }).bars;
+  scenario.documents.saveDrawing({
+    id: RSI_HLINE_ID,
+    symbol: SYMBOL,
+    tool: "hline",
+    points: [{ t: bars.at(-15)!.t, price: 70 }],
+    style: {},
+    text: null,
+    locked: false,
+    hidden: false,
+    periods: null,
+    z: 1,
+    group: null,
+    scope: { kind: "symbol" },
+    panel: RSI_PANEL,
+    revision: 1,
+  });
+
+  await page.goto("/");
+  for (const n of [1, 2]) {
+    await expect(cell(page, n)).toHaveAttribute("aria-busy", "false");
+  }
+  await expect.poll(async () => (await mirror(page, 1)).some((item) => item.id === RSI_HLINE_ID)).toBe(true);
+  await expect.poll(async () => (await mirror(page, 2)).length).toBe(0);
+
+  const tree2 = await openObjectTree(page, 2);
+  await expect(tree2.locator(".draw-tree-group[data-missing]")).toContainText("이 칸에 없는 패널");
+  await expect(tree2.locator(".draw-tree-group[data-missing]").getByRole("listitem")).toHaveCount(1);
+
+  const tree1 = await openObjectTree(page, 1);
+  await tree1.getByRole("listitem").first().click();
+  await cell(page, 1).focus();
+  await page.keyboard.press("Control+c");
+
+  await cell(page, 2).click({ position: { x: 12, y: 12 } });
+  await cell(page, 2).focus();
+  await page.keyboard.press("Control+v");
+  await expect(page.getByRole("status").filter({ hasText: "붙여넣은 드로잉 1개는 이 칸에 맞는 지표가 없어 보이지 않습니다" })).toBeVisible();
+});
+
+test("총잔량 드로잉은 분봉에서 보이고 일봉으로 바꾸면 빠졌다가 분봉으로 돌아오면 다시 보인다", async ({ page, scenario }) => {
+  const layout: Layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const qtPanel: DrawingPanel = { indicator: "quoteTotals", scale: "quote_density", indicatorId: "qt" };
+  const qtDrawingId = "01900000-0000-7000-8000-000000000309";
+  const minuteBars = scenario.market.page({ symbol: SYMBOL, period: "5m", venue: "combined" }).bars;
+  const chartSettings = {
+    v: 2,
+    style: "candle",
+    scale: "normal",
+    compare: [],
+    indicators: [{ id: "qt", spec: { kind: "quoteTotals", unit: "density" }, panel: "quotes", visible: true, style: { colors: ["ind-1"], width: 1 } }],
+    panels: [{ id: "quotes", stretch: 0.28 }],
+  };
+  scenario.documents.saveLayout({
+    ...layout,
+    revision: layout.revision + 1,
+    windows: withFirstChart(layout, { symbol: SYMBOL, venue: "combined", period: "5m", chartSettings }),
+  });
+  scenario.documents.saveDrawing({
+    id: qtDrawingId,
+    symbol: SYMBOL,
+    tool: "hline",
+    points: [{ t: minuteBars.at(-10)!.t, price: 2.5 }],
+    style: {},
+    text: null,
+    locked: false,
+    hidden: false,
+    periods: null,
+    z: 1,
+    group: null,
+    scope: { kind: "symbol" },
+    panel: qtPanel,
+    revision: 1,
+  });
+  scenario.on(
+    (url, request) => request.method() === "GET" && /^\/api\/symbols\/[^/]+\/quote-totals$/.test(url.pathname),
+    (request) => {
+      const to = new URL(request.url()).searchParams.get("to") ?? "2026-11-09";
+      const body: QuoteTotalsPage = {
+        available: true,
+        venue: "combined",
+        days: [{ date: to, state: "closed" }],
+        points: minuteBars.map((b) => ({
+          t: b.t,
+          ask: 61_287,
+          bid: 110_859,
+          askWon: 12_300_000_000,
+          bidWon: 22_100_000_000,
+          askBandWon: 4_000_000_000,
+          bidBandWon: 6_000_000_000,
+          askSpanPpm: 5_000,
+          bidSpanPpm: 5_000,
+        })),
+      };
+      return { body };
+    },
+  );
+
+  await page.addInitScript(installChartProbe);
+  await page.goto("/?symbol=005930&period=5m");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect.poll(async () => {
+    const item = (await mirror(page)).find((d) => d.id === qtDrawingId);
+    return item?.panel === "qt" && item.pane === 1;
+  }).toBe(true);
+
+  const periods = page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("group", { name: "봉 주기" });
+  await periods.getByRole("button", { name: "일", exact: true }).click();
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect.poll(async () => (await mirror(page)).some((d) => d.id === qtDrawingId)).toBe(false);
+
+  await selectMinute(periods.getByRole("button", { name: "분봉", exact: true }), "5m");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect.poll(async () => {
+    const item = (await mirror(page)).find((d) => d.id === qtDrawingId);
+    return item?.panel === "qt" && item.pane === 1;
+  }).toBe(true);
 });

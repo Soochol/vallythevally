@@ -17,6 +17,7 @@ import { applyEditorPatch, applyEditorPoint, keepDrawingEditor, revertDrawingEdi
 import { INPUT, StyleFields } from "./StyleFields";
 import { applyTemplateStyle, buildTemplateFromDrawing, BUILTIN_TEMPLATES, isSemanticToken, matchesTemplate, upsertTemplate } from "./templates";
 import { calendarTime, parseCalendarTime, parseSeconds } from "./timeInput";
+import { useDrawingTargets } from "./useDrawingTargets";
 import type { WindowId } from "../../layout/kinds";
 
 type DetailsTab = "style" | "text" | "coordinates" | "visibility";
@@ -215,11 +216,44 @@ export function DrawingDetails({ cellId, editor, anchor }: { cellId: WindowId; e
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
+  const surface = surfaceFor(cellId);
+  const targets = useDrawingTargets(surface);
+
   if (!tool) return null;
 
-  const surface = surfaceFor(cellId);
   const currentPeriod = surface?.host.view()?.period ?? "D";
-  const ctx = surface?.frame().ctx ?? null;
+  const resolution = surface?.resolveDrawing(editor.draft) ?? null;
+  const ctx = surface?.toolContextFor(editor.draft) ?? null;
+  const isPriceUnits = (ctx?.units ?? (editor.draft.panel ? "value" : "price")) === "price";
+  const valueLabel = isPriceUnits ? "가격" : "값";
+  const mergedTargets =
+    resolution?.kind === "shown" && resolution.target.paneIndex > 0
+      ? targets.filter(
+          (target) =>
+            target.paneIndex === resolution.target.paneIndex &&
+            target.state === "shown" &&
+            target.indicator !== null &&
+            target.scale !== null,
+        )
+      : [];
+  const activeTarget = resolution?.kind === "shown" ? resolution.target : null;
+  const switchReferenceTarget = (nextKey: string) => {
+    if (!activeTarget) return;
+    const next = mergedTargets.find((target) => target.key === nextKey);
+    if (!next || next.key === activeTarget.key || next.indicator === null || next.scale === null) return;
+    const points = [];
+    for (const point of editor.committed.points) {
+      const y = activeTarget.series.priceToCoordinate(point.price);
+      if (y === null) return;
+      const converted = next.series.coordinateToPrice(y);
+      if (converted === null || !Number.isFinite(converted)) return;
+      points.push({ ...point, price: converted });
+    }
+    applyEditorPatch(cellId, {
+      panel: { indicator: next.indicator, scale: next.scale, indicatorId: next.key },
+      points,
+    });
+  };
 
   const startDrag = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || (e.target instanceof Element && e.target.closest("button"))) return;
@@ -271,7 +305,7 @@ export function DrawingDetails({ cellId, editor, anchor }: { cellId: WindowId; e
   const p0 = editor.committed.points[0];
   const pLast = editor.committed.points.length >= 2 ? editor.committed.points[1] : undefined;
   const priceDiff = p0 && pLast ? pLast.price - p0.price : null;
-  const pricePct = p0 && priceDiff !== null && p0.price > 0 ? (priceDiff / p0.price) * 100 : null;
+  const pricePct = isPriceUnits && p0 && priceDiff !== null && p0.price > 0 ? (priceDiff / p0.price) * 100 : null;
   const barsSpan = p0 && pLast && ctx ? ctx.barsBetween(p0.t, pLast.t) : null;
 
   const isPeriodChecked = (p: Period) => editor.draft.periods === null || editor.draft.periods.includes(p);
@@ -319,6 +353,21 @@ export function DrawingDetails({ cellId, editor, anchor }: { cellId: WindowId; e
         {panel("style", <>{tool.settings.inputs && fields("inputs")}{fields("style")}</>)}
         {tool.settings.text && panel("text", fields("text"))}
         {panel("coordinates", <>
+          {activeTarget && mergedTargets.length >= 2 && (
+            <label className="draw-coord-panel">
+              <span>기준 지표</span>
+              <select
+                aria-label="기준 지표"
+                className={INPUT}
+                value={activeTarget.key}
+                onChange={(e) => switchReferenceTarget(e.target.value)}
+              >
+                {mergedTargets.map((target) => (
+                  <option key={target.key} value={target.key}>{target.label}</option>
+                ))}
+              </select>
+            </label>
+          )}
           {priceDiff !== null && (
             <div className="draw-coord-summary">
               <span>구간 요약</span>
@@ -332,7 +381,7 @@ export function DrawingDetails({ cellId, editor, anchor }: { cellId: WindowId; e
           {editor.committed.points.map((p, i) => {
             const role = tool.pointRoles?.[i];
             const value = role?.uses === "price" ? null : calendarTime(p.t);
-            const name = role?.label ?? `점 ${i + 1}`;
+            const name = !isPriceUnits && role?.label === "가격" ? "값" : (role?.label ?? `점 ${i + 1}`);
             const fieldName = (field: string) => (name === field ? field : `${name} ${field}`);
             return (
               <fieldset className="draw-coordinate" key={`${editor.original.id}-${i}`}>
@@ -340,8 +389,8 @@ export function DrawingDetails({ cellId, editor, anchor }: { cellId: WindowId; e
                 <div className="draw-coordinate-grid">
                   {role?.uses !== "time" && (
                     <label>
-                      <span>가격</span>
-                      <CoordinatePriceInput label={fieldName("가격")} value={p.price} onCommit={(price) => applyEditorPoint(cellId, i, { price })} />
+                      <span>{valueLabel}</span>
+                      <CoordinatePriceInput label={fieldName(valueLabel)} value={p.price} onCommit={(price) => applyEditorPoint(cellId, i, { price })} />
                     </label>
                   )}
                   {role?.uses !== "price" && (value === null
@@ -410,8 +459,13 @@ export function DrawingTextEditor({ cellId, editor }: { cellId: WindowId; editor
   const ref = useRef<HTMLTextAreaElement>(null);
   const anchor = useRef<HTMLDivElement>(null);
   const surface = surfaceFor(cellId);
+  useDrawingTargets(surface);
   const p = editor.draft.points.at(-1);
-  const at = p ? surface?.toolContext().toScreen(p) : null;
+  const ctx = surface?.toolContextFor(editor.draft) ?? null;
+  const pane = surface?.paneBoundsFor(editor.draft) ?? { top: 0, height: 400, width: 500 };
+  const at = p && ctx ? ctx.toScreen(p) : null;
+  const minTop = pane.top + 8;
+  const maxTop = Math.max(minTop, pane.top + pane.height - 160);
   useEffect(() => { ref.current?.focus(); ref.current?.select(); }, []);
   return (
     <div
@@ -419,8 +473,8 @@ export function DrawingTextEditor({ cellId, editor }: { cellId: WindowId; editor
       ref={anchor}
       style={{
         position: "absolute",
-        left: Math.max(8, Math.min(at?.x ?? 80, (surface?.frame().pane.width ?? 500) - TEXT_EDITOR_WIDTH)),
-        top: Math.max(8, Math.min(at?.y ?? 80, (surface?.frame().pane.height ?? 400) - 160)),
+        left: Math.max(8, Math.min(at?.x ?? 80, Math.max(8, pane.width - TEXT_EDITOR_WIDTH))),
+        top: Math.max(minTop, Math.min(at ? pane.top + at.y : pane.top + 80, maxTop)),
       }}
     >
       <Popover

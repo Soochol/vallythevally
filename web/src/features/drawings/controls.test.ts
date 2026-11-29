@@ -63,6 +63,28 @@ test("좌표 입력 이름은 도구가 정한 점 이름을 쓴다", () => {
   expect(html).not.toContain('aria-label="점 2 가격"');
   const line = renderToStaticMarkup(createElement(DrawingDetails, { cellId: windowId("cell-0"), editor: createDrawingEditor("settings", drawing), anchor: { current: null } }));
   expect(line).toContain('aria-label="가격"');
+  const rsiLine: DrawingBody = {
+    ...drawing,
+    id: "rsi-line",
+    panel: { indicator: "rsi", scale: "bound_0_100", indicatorId: "rsi" },
+  };
+  const rsiHtml = renderToStaticMarkup(createElement(DrawingDetails, { cellId: windowId("cell-0"), editor: createDrawingEditor("settings", rsiLine), anchor: { current: null } }));
+  expect(rsiHtml).toContain('aria-label="값"');
+  expect(rsiHtml).not.toContain('aria-label="가격"');
+
+  const trend = toolOf("trendline")!;
+  const rsiTrend: DrawingBody = {
+    ...drawing,
+    id: "rsi-trend",
+    tool: "trendline",
+    style: JSON.parse(JSON.stringify(trend.defaultStyle()).replace(/"\$[a-z-]+"/g, '"#123456"')),
+    points: [{ t: 1, price: 30 }, { t: 2, price: 60 }],
+    panel: { indicator: "rsi", scale: "bound_0_100", indicatorId: "rsi" },
+  };
+  const rsiTrendHtml = renderToStaticMarkup(createElement(DrawingDetails, { cellId: windowId("cell-0"), editor: createDrawingEditor("settings", rsiTrend), anchor: { current: null } }));
+  expect(rsiTrendHtml).toContain('aria-label="시작 값"');
+  expect(rsiTrendHtml).toContain('aria-label="끝 값"');
+  expect(rsiTrendHtml).not.toContain("%)");
 });
 
 test("세부 설정은 탭으로 묶고 참·거짓은 스위치이며 피보나치 수준은 한 줄 다섯 칸이다", () => {
