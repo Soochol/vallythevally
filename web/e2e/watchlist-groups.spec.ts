@@ -182,7 +182,8 @@ test("휴대폰 관심종목도 그룹으로 묶어 보이고 편집에서 그�
   await expect(sheet.getByText("그룹 없음", { exact: true })).toBeVisible();
   for (const code of ["005935", "000660"]) await expect(sheet.locator(`li[data-code="${code}"]`).getByText(code)).toHaveCount(0);
   await sheet.getByRole("button", { name: "편집", exact: true }).click();
-  await sheet.locator('li[data-code="000660"]').getByRole("button", { name: /그룹으로 옮기기$/ }).click();
+  await sheet.locator('li[data-code="000660"]').getByRole("button", { name: /행 동작$/ }).click();
+  await page.getByRole("menu", { name: /행 동작$/ }).getByRole("menuitem", { name: "그룹으로 옮기기", exact: true }).click();
   await page.getByRole("menu", { name: /그룹으로 옮기기$/ }).getByRole("menuitemradio", { name: "반도체", exact: true }).click();
   await pollSaved(() => servedGroups(scenario)).toEqual([["반도체", ["005935", "000660"]]]);
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
@@ -293,9 +294,11 @@ test("휴대폰의 중복 소속 삭제 버튼은 선택한 그룹만 빼고 마
   await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "관심종목" }).click();
   const sheet = page.getByRole("region", { name: "관심종목", exact: true });
   await sheet.getByRole("button", { name: "편집", exact: true }).click();
-  await sheet.getByRole("list", { name: "둘째", exact: true }).getByRole("button", { name: "에코프로 지우기", exact: true }).click();
+  await sheet.getByRole("list", { name: "둘째", exact: true }).getByRole("button", { name: "에코프로 행 동작", exact: true }).click();
+  await page.getByRole("menu", { name: "에코프로 행 동작", exact: true }).getByRole("menuitem", { name: /^이 그룹에서 빼기/ }).click();
   await pollSaved(() => servedGroups(scenario)).toEqual([["첫째", ["086520"]], ["둘째", []]]);
-  await sheet.getByRole("list", { name: "첫째", exact: true }).getByRole("button", { name: "에코프로 지우기", exact: true }).click();
+  await sheet.getByRole("list", { name: "첫째", exact: true }).getByRole("button", { name: "에코프로 행 동작", exact: true }).click();
+  await page.getByRole("menu", { name: "에코프로 행 동작", exact: true }).getByRole("menuitem", { name: /^이 그룹에서 빼기/ }).click();
   await expect(sheet.getByRole("list", { name: "그룹 없음", exact: true }).locator('li[data-code="086520"]')).toBeVisible();
   expect(served(scenario).symbols).toContain("086520");
 });

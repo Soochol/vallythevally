@@ -23,9 +23,7 @@ const SLICES: readonly { readonly name: string; readonly screens: readonly Scree
   { name: "관심종목편집·스크리너·검색·설정", screens: ["watchlist-edit", "screener", "search", "system-settings"] },
 ];
 
-const SCREEN_ALLOW: Partial<Record<ScreenId, readonly string[]>> = {
-  "indicator-add": ["[data-indicator-edit]"],
-};
+const SCREEN_ALLOW: Partial<Record<ScreenId, readonly string[]>> = {};
 
 async function seedWatchlist(scenario: Scenario) {
   const current = scenario.documents.watchlists();
@@ -58,7 +56,7 @@ async function openScreen(page: Page, screen: ScreenId) {
       await tabs.getByRole("button", { name: "관심종목" }).click();
       await expect(page.locator("section[aria-label='관심종목']")).toContainText("삼성전자");
       await page.locator("section[aria-label='관심종목']").getByRole("button", { name: "편집" }).click();
-      await expect(page.getByRole("button", { name: "삼성전자 지우기" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "삼성전자 순서 끌기" })).toBeVisible();
       return;
     case "screener":
       await openPhoneMoreItem(page, "스크리너");

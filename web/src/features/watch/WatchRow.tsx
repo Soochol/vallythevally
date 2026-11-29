@@ -1,4 +1,4 @@
-import { memo, useCallback, useId, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { ApiRequestError } from "../../api/http";
@@ -9,7 +9,7 @@ import { chartWindow, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { emptyDragImage, SYMBOL_DRAG_MIME, useSymbolDragStore } from "../../stores/symbolDrag";
 import { useWatchlistStore } from "../../stores/watchlist";
-import { ArrowIcon, CloseIcon, CopyIcon, ListIcon, MoreIcon, PlusIcon } from "../icons";
+import { ArrowIcon, CloseIcon, CopyIcon, GripIcon, ListIcon, MoreIcon, PlusIcon } from "../icons";
 import { addRowToCompare, symbolRowMenuItems } from "../list/symbolRowMenu";
 import { LIST_ROW_HEIGHT, SymbolName, listRowFill } from "../list/listRow";
 import { Menu, type MenuItem } from "../menu/Menu";
@@ -25,6 +25,7 @@ export interface RowDrag {
   over(e: React.DragEvent, row: WatchRowRef): void;
   drop(e: React.DragEvent, row: WatchRowRef, index: number): void;
   end(): void;
+  pointerStart?(e: React.PointerEvent<HTMLButtonElement>, row: WatchRowRef): void;
 }
 
 interface RowProps {
@@ -40,6 +41,8 @@ interface RowProps {
   activeRow: ActiveRowStore;
   selection: RowPreviewStore;
   editing: boolean;
+  swipeOpen: boolean;
+  onSwipeOpen(key: string | null): void;
   dropBefore: boolean;
   dragging: boolean;
   onMoved(row: WatchRowRef): void;
@@ -53,12 +56,28 @@ function useIsActiveRow(activeRow: ActiveRowStore, code: SymbolCode, key: string
 }
 
 const NO_OTHER_LISTS: readonly Watchlist[] = [];
+const SWIPE_REVEAL_WIDTH = 80;
+const SWIPE_START_PX = 8;
+const SWIPE_SNAP_PX = 40;
 
-function WatchRowFrame({ list, code, groupId, index, last, columns, template, variant, sender, activeRow, selection, editing, dropBefore, dragging, onMoved, onNaming, drag }: RowProps) {
+interface SwipeGesture {
+  id: number;
+  startX: number;
+  startY: number;
+  base: number;
+  axis: "x" | "y" | null;
+  offset: number;
+  raf: number | null;
+}
+
+function WatchRowFrame({ list, code, groupId, index, last, columns, template, variant, sender, activeRow, selection, editing, swipeOpen, onSwipeOpen, dropBefore, dragging, onMoved, onNaming, drag }: RowProps) {
   const row: WatchRowRef = { code, groupId };
   const key = rowKey(row);
   const active = useIsActiveRow(activeRow, code, key);
   const [menu, setMenu] = useState<{ kind: "actions" | "transfer" | "group" | "addGroup"; x: number; y: number } | null>(null);
+  const [dragOffset, setDragOffset] = useState<number | null>(null);
+  const swipeRef = useRef<SwipeGesture | null>(null);
+  const suppressClickRef = useRef(false);
   const root = useRef<HTMLLIElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const infoQuery = useSymbolInfo(code);
@@ -68,6 +87,71 @@ function WatchRowFrame({ list, code, groupId, index, last, columns, template, va
   const ids = quoteCellIds(useId(), columns);
   const unknownId = `${ids.name}-unknown`;
   const grouped = list.groups.length > 0;
+
+  useEffect(() => {
+    if (editing) setDragOffset(null);
+  }, [editing]);
+
+  useEffect(() => () => {
+    if (swipeRef.current?.raf != null) cancelAnimationFrame(swipeRef.current.raf);
+  }, []);
+
+  const swipeOffset = variant === "phone" && !editing ? (dragOffset ?? (swipeOpen ? SWIPE_REVEAL_WIDTH : 0)) : 0;
+  const showSwipeRemove = variant === "phone" && !editing && swipeOffset > 0;
+
+  const onSwipeDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (variant !== "phone" || editing || e.button > 0) return;
+    suppressClickRef.current = false;
+    if (swipeRef.current?.raf != null) cancelAnimationFrame(swipeRef.current.raf);
+    const base = swipeOpen ? SWIPE_REVEAL_WIDTH : 0;
+    swipeRef.current = { id: e.pointerId, startX: e.clientX, startY: e.clientY, base, axis: null, offset: base, raf: null };
+  };
+
+  const onSwipeMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const state = swipeRef.current;
+    if (!state || state.id !== e.pointerId) return;
+    const dx = e.clientX - state.startX;
+    const dy = e.clientY - state.startY;
+    if (state.axis === null) {
+      if (Math.abs(dx) > SWIPE_START_PX && Math.abs(dx) > Math.abs(dy)) {
+        if (dx > 0 && state.base === 0) {
+          state.axis = "y";
+          return;
+        }
+        state.axis = "x";
+        suppressClickRef.current = true;
+        try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
+      } else if (Math.abs(dy) > SWIPE_START_PX) {
+        state.axis = "y";
+        return;
+      } else {
+        return;
+      }
+    }
+    if (state.axis !== "x") return;
+    const next = Math.max(0, Math.min(SWIPE_REVEAL_WIDTH, state.base - dx));
+    state.offset = next;
+    if (state.raf === null) {
+      state.raf = requestAnimationFrame(() => {
+        state.raf = null;
+        setDragOffset(state.offset);
+      });
+    }
+  };
+
+  const finishSwipe = (e: React.PointerEvent<HTMLDivElement>, cancelled: boolean) => {
+    const state = swipeRef.current;
+    if (!state || state.id !== e.pointerId) return;
+    if (state.raf !== null) cancelAnimationFrame(state.raf);
+    swipeRef.current = null;
+    if (state.axis === "x") {
+      if (!cancelled) onSwipeOpen(state.offset >= SWIPE_SNAP_PX ? key : null);
+      setDragOffset(null);
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {}
+    }
+  };
 
   const open = () => {
     const layoutStore = useLayoutStore.getState();
@@ -112,6 +196,10 @@ function WatchRowFrame({ list, code, groupId, index, last, columns, template, va
       common.compare,
       { kind: "separator" },
       { kind: "action", label: "맨 위로", icon: <ArrowIcon dir="up" />, hint: "Alt+Home", disabled: index === 0, onSelect: top },
+      ...(variant === "phone" ? [
+        { kind: "action", label: "위로 옮기기", icon: <ArrowIcon dir="up" />, disabled: index === 0, onSelect: () => move(-1) } satisfies MenuItem,
+        { kind: "action", label: "아래로 옮기기", icon: <ArrowIcon dir="down" />, disabled: last, onSelect: () => move(1) } satisfies MenuItem,
+      ] : []),
       { kind: "action", label: "그룹에 추가", icon: <PlusIcon />, onSelect: () => { button.current?.focus(); setMenu((current) => current && { ...current, kind: "addGroup" }); } },
       { kind: "action", label: "그룹으로 옮기기", icon: <ListIcon />, onSelect: () => { button.current?.focus(); setMenu((current) => current && { ...current, kind: "group" }); } },
       { kind: "action", label: "다른 목록에 복사", icon: <CopyIcon />, disabled: others.length === 0, onSelect: () => { button.current?.focus(); setMenu((current) => current && { ...current, kind: "transfer" }); } },
@@ -127,12 +215,80 @@ function WatchRowFrame({ list, code, groupId, index, last, columns, template, va
   };
   const menuOthers = menu === null ? NO_OTHER_LISTS : useWatchlistStore.getState().lists.filter((l) => l.id !== list.id);
 
+  const mainButton = (
+    <button
+      ref={button}
+      type="button"
+      data-main
+      aria-current={active || undefined}
+      aria-labelledby={unknown ? `${ids.name} ${unknownId}` : ids.labelledBy}
+      aria-keyshortcuts={variant === "desktop" ? "Alt+ArrowUp Alt+ArrowDown Alt+Home Shift+Enter Delete Shift+F10" : "Alt+ArrowUp Alt+ArrowDown Delete Shift+F10"}
+      aria-haspopup="menu"
+      aria-expanded={menu !== null}
+      onClick={() => {
+        if (editing) return;
+        if (suppressClickRef.current) {
+          suppressClickRef.current = false;
+          return;
+        }
+        if (swipeOpen) {
+          onSwipeOpen(null);
+          return;
+        }
+        open();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+          e.preventDefault();
+          const box = e.currentTarget.getBoundingClientRect();
+          context(box.x, box.bottom);
+          return;
+        }
+        if (e.key === "Delete") { e.preventDefault(); remove(); return; }
+        if (variant === "desktop") {
+          if (e.shiftKey && e.key === "Enter") { e.preventDefault(); compare(); return; }
+          if (e.altKey && e.key === "Home") { e.preventDefault(); top(); return; }
+        }
+        if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+        if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+        const step = e.key === "ArrowUp" ? -1 : 1;
+        if (e.altKey) {
+          e.preventDefault();
+          move(step);
+        } else if (variant === "phone") {
+          e.preventDefault();
+          focusNeighbor(e.currentTarget, step);
+        }
+      }}
+      style={template}
+      className={`grid gap-x-2 ${LIST_ROW_HEIGHT} w-full items-center ${grouped ? "pl-5" : "pl-3"} pr-3 text-left outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--accent)] phone:h-auto phone:min-h-[56px] phone:px-4 phone:py-2 ${
+        editing ? "phone:pr-[104px]" : ""
+      }`}
+    >
+      <span className={`flex min-w-0 items-center gap-1 ${unknown ? "opacity-50" : ""}`}>
+        <SymbolName id={ids.name} name={name} code={code} />
+        <WatchViBadge id={ids.kvi} code={code} market="krx" />
+        <WatchViBadge id={ids.nvi} code={code} market="nxt" />
+      </span>
+      {unknown ? (
+        <span id={unknownId} className={columns.length > 0 ? "text-right text-s text-text-3" : "sr-only"} style={columns.length > 0 ? { gridColumn: `span ${columns.length}` } : undefined}>
+          찾을 수 없음
+        </span>
+      ) : (
+        <QuoteCells code={code} columns={columns} ids={ids} />
+      )}
+    </button>
+  );
+
   return (
     <li
       ref={root}
       data-code={code}
       data-row={rowKey(row)}
+      data-group-id={groupId ?? ""}
+      data-row-index={index}
       data-active={active || undefined}
+      data-swiped={swipeOpen || undefined}
       draggable={variant === "desktop"}
       onDragStart={(e) => {
         e.dataTransfer.effectAllowed = "copyMove";
@@ -151,78 +307,83 @@ function WatchRowFrame({ list, code, groupId, index, last, columns, template, va
         drag.end();
       }}
       onContextMenu={variant === "desktop" ? (e) => { e.preventDefault(); context(e.clientX, e.clientY); } : undefined}
-      className={`group relative ${listRowFill(active)} ${dragging ? "opacity-40" : ""} ${
+      className={`group relative ${variant === "phone" ? "overflow-x-clip" : listRowFill(active)} ${dragging ? "opacity-40" : ""} ${
         dropBefore ? "shadow-[inset_0_2px_0_var(--accent)]" : index > 0 ? "shadow-[inset_0_1px_0_var(--line-subtle)]" : ""
       }`}
     >
-      <button
-        ref={button}
-        type="button"
-        data-main
-        aria-current={active || undefined}
-        aria-labelledby={unknown ? `${ids.name} ${unknownId}` : ids.labelledBy}
-        aria-keyshortcuts={variant === "desktop" ? "Alt+ArrowUp Alt+ArrowDown Alt+Home Shift+Enter Delete Shift+F10" : "Alt+ArrowUp Alt+ArrowDown"}
-        aria-haspopup={variant === "desktop" ? "menu" : undefined}
-        aria-expanded={variant === "desktop" ? menu !== null : undefined}
-        onClick={editing ? undefined : open}
-        onKeyDown={(e) => {
-          if (variant === "desktop") {
-            if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
-              e.preventDefault();
-              const box = e.currentTarget.getBoundingClientRect();
-              context(box.x, box.bottom);
-              return;
-            }
-            if (e.key === "Delete") { e.preventDefault(); remove(); return; }
-            if (e.shiftKey && e.key === "Enter") { e.preventDefault(); compare(); return; }
-            if (e.altKey && e.key === "Home") { e.preventDefault(); top(); return; }
-          }
-          if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-          if (e.ctrlKey || e.metaKey || e.shiftKey) return;
-          const step = e.key === "ArrowUp" ? -1 : 1;
-          if (e.altKey) {
-            e.preventDefault();
-            move(step);
-          } else if (variant === "phone") {
-            e.preventDefault();
-            focusNeighbor(e.currentTarget, step);
-          }
-        }}
-        style={template}
-        className={`grid gap-x-2 ${LIST_ROW_HEIGHT} w-full items-center ${grouped ? "pl-5" : "pl-3"} pr-3 text-left outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--accent)] phone:h-auto phone:min-h-[56px] phone:px-4 phone:py-2 ${
-          editing ? (grouped ? "phone:pr-[240px]" : "phone:pr-[192px]") : ""
-        }`}
-      >
-        <span className={`flex min-w-0 items-center gap-1 ${unknown ? "opacity-50" : ""}`}>
-          <SymbolName id={ids.name} name={name} code={code} />
-          <WatchViBadge id={ids.kvi} code={code} market="krx" />
-          <WatchViBadge id={ids.nvi} code={code} market="nxt" />
-        </span>
-        {unknown ? (
-          <span id={unknownId} className={columns.length > 0 ? "text-right text-s text-text-3" : "sr-only"} style={columns.length > 0 ? { gridColumn: `span ${columns.length}` } : undefined}>
-            찾을 수 없음
-          </span>
-        ) : (
-          <QuoteCells code={code} columns={columns} ids={ids} />
-        )}
-      </button>
-      {variant === "desktop" ? menu && <Menu key={menu.kind} label={`${name} ${MENU_LABEL[menu.kind]}`} root={root} style={{ left: menu.x, top: menu.y }}
-        className="overflow-auto" items={menu.kind === "actions" ? actionItems(menuOthers) : (menu.kind === "group" || menu.kind === "addGroup") ? groupItems(list, row, onNaming, onMoved, menu.kind === "addGroup") : transferItems(list, row, name, menuOthers)} onClose={() => setMenu((current) => current === menu ? null : current)} /> : (
-        editing && (
-          <div className="absolute right-2 top-1/2 flex -translate-y-1/2 gap-1">
-            {grouped && <GroupMoveMenu list={list} row={row} name={name} onNaming={onNaming} onMoved={onMoved} onRemoveFromList={() => remove(true)} />}
-            <TransferMenu list={list} row={row} name={name} buttonClass="icon-btn h-11 w-11" />
-            <button type="button" className="icon-btn h-11 w-11" aria-label={`${name} 위로`} disabled={index === 0} onClick={() => move(-1)}>
-              <ArrowIcon dir="up" />
+      {variant === "desktop" ? mainButton : (
+        <>
+          {showSwipeRemove && (
+            <button
+              type="button"
+              data-swipe-remove
+              className="absolute inset-y-0 right-0 flex w-20 items-center justify-center bg-danger text-s font-[600] text-[var(--on-data)]"
+              aria-label={`${name} 빼기`}
+              onClick={() => {
+                onSwipeOpen(null);
+                remove();
+              }}
+            >
+              빼기
             </button>
-            <button type="button" className="icon-btn h-11 w-11" aria-label={`${name} 아래로`} disabled={last} onClick={() => move(1)}>
-              <ArrowIcon dir="down" />
-            </button>
-            <button type="button" className="icon-btn h-11 w-11 text-danger" aria-label={`${name} 지우기`} onClick={() => remove()}>
-              <CloseIcon size={18} />
-            </button>
+          )}
+          <div
+            data-swipe-surface
+            onPointerDown={onSwipeDown}
+            onPointerMove={onSwipeMove}
+            onPointerUp={(e) => finishSwipe(e, false)}
+            onPointerCancel={(e) => finishSwipe(e, true)}
+            style={swipeOffset > 0 ? { transform: `translateX(${-swipeOffset}px)` } : undefined}
+            className={`relative bg-bg ${listRowFill(active)} ${editing ? "" : "touch-pan-y"} ${
+              dragOffset === null ? "transition-transform duration-[var(--dur)] ease-[var(--ease)] motion-reduce:transition-none" : ""
+            }`}
+          >
+            {mainButton}
           </div>
-        )
+        </>
+      )}
+      {variant === "phone" && editing && (
+        <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1">
+          <button
+            type="button"
+            className="icon-btn h-11 w-11"
+            aria-label={`${name} 행 동작`}
+            aria-haspopup="menu"
+            aria-expanded={menu !== null}
+            onClick={(e) => {
+              const box = e.currentTarget.getBoundingClientRect();
+              setMenu({ kind: "actions", x: box.right, y: box.bottom });
+            }}
+          >
+            <MoreIcon />
+          </button>
+          <button
+            type="button"
+            data-watch-drag-handle
+            className="icon-btn h-11 w-11 cursor-grab touch-none active:cursor-grabbing"
+            aria-label={`${name} 순서 끌기`}
+            aria-keyshortcuts="ArrowUp ArrowDown"
+            onPointerDown={(e) => drag.pointerStart?.(e, row)}
+            onKeyDown={(e) => {
+              if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+              e.preventDefault();
+              move(e.key === "ArrowUp" ? -1 : 1);
+            }}
+          >
+            <GripIcon size={18} />
+          </button>
+        </div>
+      )}
+      {menu && (
+        <Menu
+          key={menu.kind}
+          label={`${name} ${MENU_LABEL[menu.kind]}`}
+          root={root}
+          style={{ left: menu.x, top: menu.y }}
+          className="overflow-auto"
+          items={menu.kind === "actions" ? actionItems(menuOthers) : (menu.kind === "group" || menu.kind === "addGroup") ? groupItems(list, row, onNaming, onMoved, menu.kind === "addGroup") : transferItems(list, row, name, menuOthers)}
+          onClose={() => setMenu((current) => current === menu ? null : current)}
+        />
       )}
     </li>
   );
@@ -256,33 +417,6 @@ function groupItems(list: Watchlist, row: WatchRowRef, onNaming: GroupNaming["on
   ];
 }
 
-function GroupMoveMenu({ list, row, name, onNaming, onMoved, onRemoveFromList }: { list: Watchlist; row: WatchRowRef; name: string; onNaming: GroupNaming["onNaming"]; onMoved: RowProps["onMoved"]; onRemoveFromList(): void }) {
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  const close = useCallback((restoreFocus: boolean) => {
-    setOpen(false);
-    if (restoreFocus) button.current?.focus();
-  }, []);
-  return (
-    <div ref={root}>
-      <button
-        ref={button}
-        type="button"
-        className="icon-btn h-11 w-11"
-        title="그룹으로 옮기기"
-        aria-label={`${name} 그룹으로 옮기기`}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        <ListIcon />
-      </button>
-      {open && <Menu label={`${name} 그룹으로 옮기기`} items={[...groupItems(list, row, onNaming, onMoved), { kind: "separator" }, ...groupItems(list, row, onNaming, onMoved, true).slice(0, -2), { kind: "separator" }, { kind: "action", label: "관심종목에서 빼기", danger: true, onSelect: onRemoveFromList }]} onClose={close} root={root} className="fixed overflow-auto" />}
-    </div>
-  );
-}
-
 function transferItems(list: Watchlist, row: WatchRowRef, name: string, others: readonly Watchlist[]): MenuItem[] {
   const { code } = row;
   const send = (to: Watchlist, how: Transfer) => {
@@ -298,39 +432,4 @@ function transferItems(list: Watchlist, row: WatchRowRef, name: string, others: 
     { kind: "heading", label: "다른 목록에 복사" },
     ...others.map((l): MenuItem => ({ kind: "action", label: l.name, onSelect: () => send(l, "copy") })),
   ];
-}
-
-function TransferMenu({ list, row, name, buttonClass }: { list: Watchlist; row: WatchRowRef; name: string; buttonClass: string }) {
-  const others = useWatchlistStore((s) => s.lists).filter((l) => l.id !== list.id);
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  const close = useCallback((restoreFocus: boolean) => {
-    setOpen(false);
-    if (restoreFocus) button.current?.focus();
-  }, []);
-  if (others.length === 0) return null;
-  return (
-    <div ref={root}>
-      <button
-        ref={button}
-        type="button"
-        className={buttonClass}
-        title="다른 목록으로 옮기거나 복사"
-        aria-label={`${name} 다른 목록으로`}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        <MoreIcon />
-      </button>
-      {open && <Menu
-            label={`${name} 다른 목록으로`}
-            items={transferItems(list, row, name, others)}
-            onClose={close}
-            root={root}
-            className="fixed overflow-auto"
-          />}
-    </div>
-  );
 }

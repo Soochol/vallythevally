@@ -93,8 +93,13 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
     const place = page.getByRole("dialog", { name: "매출액 설정", exact: true });
     await place.getByRole("button", { name: /자세히/ }).click();
     await place.getByRole("button", { name: "아래로", exact: true }).click();
-    await page.keyboard.press("Escape");
-    await revenue.getByRole("button", { name: /숨기기/ }).click({ force: true });
+    if (phone) {
+      await place.getByRole("button", { name: "지표 숨기기", exact: true }).click();
+      await page.keyboard.press("Escape");
+    } else {
+      await page.keyboard.press("Escape");
+      await revenue.getByRole("button", { name: /숨기기/ }).click({ force: true });
+    }
     await pollSaved(async () => {
       const saved: Layout = await scenario.documents.layout(DEFAULT_LAYOUT_ID);
       const settings = parseChartSettings(firstChart(saved).chartSettings);
