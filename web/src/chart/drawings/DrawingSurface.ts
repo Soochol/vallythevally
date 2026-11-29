@@ -1,9 +1,7 @@
 import { ownsChartKeyboard } from "../../features/overlay/topLayer";
 import type { IPaneApi, Logical, Time } from "lightweight-charts";
-import { formatPrice } from "../../lib/format";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { DESKTOP_QUERY } from "../../lib/media";
-import { isIndexCode } from "../../lib/symbol";
 import { cellDrawing, useDrawingSession } from "../../stores/drawingSession";
 import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
@@ -17,12 +15,13 @@ import { DrawingLayer, VLinePaneLayer } from "./DrawingLayer";
 import { fineDemand, frameHit, placementPreview, renderItem, visible, type RenderFrame, type SnapIndicator } from "./frame";
 import * as clipboard from "./clipboard";
 import { DrawingEdits, type ReorderDirection } from "./edits";
-import { idsInBox, shapeBounds, unionBoxes, type NudgeKey } from "./geometry";
+import { idsInBox, shapeBounds, unionBoxes, type Hit, type NudgeKey } from "./geometry";
 import { holds, resolvePress, type DragAction, type Mods } from "./gestures";
 import { matchDrawingHotkey, type DrawingHotkey } from "../../lib/hotkeys";
 import { captures, IDLE, step, type Context, type Effect, type Input, type Interaction } from "./interaction";
 import { effectiveMagnet, ohlcSource, ohlcTag, snap } from "./magnet";
 import { measureShapes } from "./modes/measure";
+import { resolvePanel, type DrawingTarget, type PanelResolution } from "./panelTarget";
 import type { DrawingSync } from "./sync";
 import type { Shape, ToolContext } from "./toolSpec";
 import { toolOf } from "./tools";
@@ -33,14 +32,53 @@ import type { WindowId } from "../../layout/kinds";
 import { registerDrawingDepth, undoChartSettings } from "../../features/indicator-command/settingsHistory";
 import { createDrawingEditor, keepDrawingEditor } from "../../features/drawings/liveEditor";
 
+type TargetKey = DrawingTarget["key"];
+
+interface TargetBinding {
+  target: DrawingTarget;
+  layer: DrawingLayer;
+}
+
+interface MirrorItem {
+  id: string;
+  tool: DrawingBody["tool"];
+  panel: TargetKey;
+  pane: number;
+  selected: boolean;
+  points: (ScreenPoint | null)[];
+  handles: ScreenPoint[];
+  texts: string[];
+}
+
+interface HitAtResult {
+  binding: TargetBinding;
+  localAt: ScreenPoint;
+  hit: Hit;
+}
+
 const surfaces = new Map<WindowId, DrawingSurface>();
 export const surfaceFor = (cellId: WindowId) => surfaces.get(cellId);
 const modsOf = (e: MouseEvent | KeyboardEvent): Mods => ({ ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey });
 const toast = (text: string) => useSelectionStore.getState().showToast(text);
 
+function sameDrawings(a: readonly DrawingBody[], b: readonly DrawingBody[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 export class DrawingSurface implements ChartExtension {
   private state: Interaction = IDLE;
-  private layer: DrawingLayer;
+  private targets: readonly DrawingTarget[] = [];
+  private bindings = new Map<TargetKey, TargetBinding>();
+  private pressKey: TargetKey | null = null;
+  private mirrorEntries = new Map<TargetKey, MirrorItem[]>();
+  private boxHitCounts = new Map<TargetKey, number>();
+  private cloneCount = 0;
+  private resolutionCache: { targets: readonly DrawingTarget[]; drawings: readonly DrawingBody[]; map: Map<string, PanelResolution> } | null = null;
   private cleanup: (() => void)[] = [];
   private pointer: number | null = null;
   private scroll: { handleScroll: ReturnType<ChartHost["chart"]["options"]>["handleScroll"]; handleScale: ReturnType<ChartHost["chart"]["options"]>["handleScale"] } | null = null;
@@ -58,11 +96,11 @@ export class DrawingSurface implements ChartExtension {
 
   constructor(readonly host: ChartHost, readonly cellId: WindowId, readonly sync: DrawingSync) {
     this.edits = new DrawingEdits(sync, cellId, () => { const view = host.view(); return view ? { symbol: view.symbol, scope: this.newScope(), period: view.period } : null; });
-    this.mirror.className = "drawing-mirror"; this.mirror.setAttribute("aria-hidden", "true"); this.mirror.hidden = true;
+    this.mirror.className = "drawing-mirror";
+    this.mirror.setAttribute("aria-hidden", "true");
+    this.mirror.hidden = true;
     host.el.append(this.mirror);
-    this.layer = new DrawingLayer(() => this.build(), () => { for (const listener of this.frameListeners) listener(); });
-    host.series().attachPrimitive(this.layer);
-    this.attachPanes();
+    this.syncTargets();
     surfaces.set(cellId, this);
     const on = <K extends keyof HTMLElementEventMap>(name: K, handler: (e: HTMLElementEventMap[K]) => void) => {
       const listener = (event: HTMLElementEventMap[K]) => {
@@ -83,23 +121,30 @@ export class DrawingSurface implements ChartExtension {
     on("lostpointercapture", () => { if (this.pointer !== null) this.reset(); });
     on("contextmenu", (e) => this.contextMenu(e));
     on("dblclick", (e) => {
-      const frame = this.frame(); const at = this.local(e);
-      if (!this.inPane(frame, at)) return;
-      if (this.state.kind === "placing") { e.preventDefault(); e.stopImmediatePropagation(); this.input({ kind: "finish" }); return; }
-      const hit = frameHit(frame, at);
+      const hitInfo = this.hitAt(this.local(e));
+      if (!hitInfo) return;
+      if (this.state.kind === "placing") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        this.input({ kind: "finish" });
+        return;
+      }
+      const hit = hitInfo.hit;
       if (hit.kind === "empty") return;
-      e.preventDefault(); e.stopImmediatePropagation();
-      const drawing = frame.items.find((item) => item.id === hit.id)?.drawing;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const drawing = hitInfo.binding.layer.current().items.find((item) => item.id === hit.id)?.drawing;
       this.openEditor(hit.id, drawing && toolOf(drawing.tool)?.text?.editOnPlace ? "text" : "settings");
     });
     const key = (e: KeyboardEvent) => this.onKey(e);
     window.addEventListener("keydown", key, true);
-    const blur = () => this.reset(); window.addEventListener("blur", blur);
+    const blur = () => this.reset();
+    window.addEventListener("blur", blur);
     this.cleanup.push(() => window.removeEventListener("keydown", key, true), () => window.removeEventListener("blur", blur));
     this.cleanup.push(sync.subscribe(() => this.refresh()));
     this.cleanup.push(registerDrawingDepth(cellId, () => sync.history(cellId).past.length));
     this.cleanup.push(host.fineBars.subscribe(() => this.refresh()));
-    this.cleanup.push(host.onDrawingTargets(() => { this.attachPanes(); this.refresh(); }));
+    this.cleanup.push(host.onDrawingTargets(() => { this.syncTargets(); this.refresh(); }));
     this.cleanup.push(useDrawingSession.subscribe((s, old) => {
       if (this.isActive() && (s.tool !== old.tool || s.mode !== old.mode)) {
         if (this.autoExitingMeasure) {
@@ -112,13 +157,101 @@ export class DrawingSurface implements ChartExtension {
     }));
     this.cleanup.push(useSelectionStore.subscribe((s, old) => { if (old.activeCell === this.cellId && s.activeCell !== this.cellId) this.reset(); }));
     this.cleanup.push(useUiStore.subscribe(() => this.refresh()));
-    const media = matchMedia(DESKTOP_QUERY); const resize = () => { this.editable = media.matches; this.reset(); this.refresh(); };
-    media.addEventListener("change", resize); this.cleanup.push(() => media.removeEventListener("change", resize));
-    const observer = new MutationObserver(() => this.refresh()); observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-style"] });
+    const media = matchMedia(DESKTOP_QUERY);
+    const resize = () => { this.editable = media.matches; this.reset(); this.refresh(); };
+    media.addEventListener("change", resize);
+    this.cleanup.push(() => media.removeEventListener("change", resize));
+    const observer = new MutationObserver(() => this.refresh());
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-style"] });
     this.cleanup.push(() => observer.disconnect());
   }
 
-  reattach() { this.host.series().attachPrimitive(this.layer); }
+  private priceBinding(): TargetBinding {
+    const binding = this.bindings.get("price");
+    if (!binding) throw new Error("Missing price drawing binding");
+    return binding;
+  }
+
+  private priceTarget(): DrawingTarget {
+    const target = this.bindings.get("price")?.target ?? this.targets.find((t) => t.key === "price");
+    if (!target) throw new Error("Missing price drawing target");
+    return target;
+  }
+
+  private bindingBounds(target: DrawingTarget): { top: number; height: number } {
+    const height = target.bounds.height > 0
+      ? target.bounds.height
+      : (this.host.chart.panes()[target.paneIndex]?.getHeight() ?? this.host.el.clientHeight);
+    return { top: target.bounds.top, height };
+  }
+
+  private resolveFor(drawings: readonly DrawingBody[]): Map<string, PanelResolution> {
+    const cached = this.resolutionCache;
+    if (cached !== null && cached.targets === this.targets && sameDrawings(cached.drawings, drawings)) {
+      return cached.map;
+    }
+    const map = new Map<string, PanelResolution>();
+    for (const drawing of drawings) {
+      map.set(drawing.id, resolvePanel(drawing.panel, this.targets));
+    }
+    const entry = { targets: this.targets, drawings, map };
+    this.resolutionCache = entry;
+    queueMicrotask(() => {
+      if (this.resolutionCache === entry) this.resolutionCache = null;
+    });
+    return map;
+  }
+
+  private bindingFor(drawing: DrawingBody): TargetBinding | null {
+    const res = resolvePanel(drawing.panel, this.targets);
+    return res.kind === "shown" ? (this.bindings.get(res.target.key) ?? null) : null;
+  }
+
+  private syncTargets() {
+    this.targets = this.host.drawingTargets();
+    this.resolutionCache = null;
+    const active = new Map<TargetKey, DrawingTarget>();
+    for (const target of this.targets) {
+      if (target.key === "price" || target.state === "shown") active.set(target.key, target);
+    }
+    for (const [key, binding] of this.bindings) {
+      const next = active.get(key);
+      if (!next || next.series !== binding.target.series) {
+        binding.target.series.detachPrimitive(binding.layer);
+        this.bindings.delete(key);
+        this.mirrorEntries.delete(key);
+        this.boxHitCounts.delete(key);
+        if (this.pressKey === key) {
+          this.pressKey = null;
+          if (this.state.kind !== "idle") {
+            this.state = IDLE;
+            this.release();
+          }
+        }
+      }
+    }
+    const nextBindings = new Map<TargetKey, TargetBinding>();
+    for (const [key, target] of active) {
+      const existing = this.bindings.get(key);
+      if (existing && existing.target.series === target.series) {
+        existing.target = target;
+        nextBindings.set(key, existing);
+      } else {
+        const layer = new DrawingLayer(
+          () => this.build(key),
+          () => { for (const listener of this.frameListeners) listener(); },
+        );
+        nextBindings.set(key, { target, layer });
+        target.series.attachPrimitive(layer);
+      }
+    }
+    this.bindings = nextBindings;
+    this.attachPanes();
+    this.flushMirror();
+  }
+
+  reattach() {}
+
   private attachPanes() {
     const active = new Set(this.host.chart.panes().slice(1));
     for (const [pane, primitive] of this.paneLayers) {
@@ -129,56 +262,125 @@ export class DrawingSurface implements ChartExtension {
     for (const pane of active) {
       if (this.paneLayers.has(pane)) continue;
       const primitive = new VLinePaneLayer(
-        () => this.layer.current().items.flatMap((item) => item.shapes.filter((shape): shape is Extract<Shape, { kind: "vline" }> => shape.kind === "vline")),
+        () => this.priceBinding().layer.current().items.flatMap((item) => item.shapes.filter((shape): shape is Extract<Shape, { kind: "vline" }> => shape.kind === "vline")),
         () => pane.getHeight(),
       );
       pane.attachPrimitive(primitive);
       this.paneLayers.set(pane, primitive);
     }
   }
+
   private detachPanes() {
     for (const [pane, primitive] of this.paneLayers) pane.detachPrimitive(primitive);
     this.paneLayers.clear();
   }
+
   dispose() {
     if (this.cell().editor !== null) keepDrawingEditor(this.cellId, false);
-    this.reset(); this.cleanup.forEach((f) => f()); this.detachPanes(); this.host.fineBars.demand([]);
-    this.host.series().detachPrimitive(this.layer); this.mirror.remove();
+    this.reset();
+    this.cleanup.forEach((f) => f());
+    this.detachPanes();
+    this.host.fineBars.demand([]);
+    for (const binding of this.bindings.values()) {
+      binding.target.series.detachPrimitive(binding.layer);
+    }
+    this.bindings.clear();
+    this.mirrorEntries.clear();
+    this.boxHitCounts.clear();
+    this.resolutionCache = null;
+    this.mirror.remove();
     if (this.raf !== null) cancelAnimationFrame(this.raf);
     if (surfaces.get(this.cellId) === this) surfaces.delete(this.cellId);
   }
+
   focus() { this.host.el.parentElement?.focus({ preventScroll: true }); }
-  reset() { this.state = IDLE; this.snapIndicator = null; this.release(); this.refresh(); }
+  reset() { this.state = IDLE; this.pressKey = null; this.snapIndicator = null; this.release(); this.refresh(); }
+
   refresh() {
     if (this.raf !== null) return;
-    this.raf = requestAnimationFrame(() => { this.raf = null; this.layer.refresh(); if (this.transient) this.refresh(); });
+    this.raf = requestAnimationFrame(() => {
+      this.raf = null;
+      this.resolutionCache = null;
+      for (const binding of this.bindings.values()) binding.layer.refresh();
+      this.flushMirror();
+      if (this.transient) this.refresh();
+    });
   }
-  frame() { return this.layer.current(); }
+
+  frame() { return this.priceBinding().layer.current(); }
+
   onFrame(listener: () => void): () => void {
     this.frameListeners.add(listener);
     return () => { this.frameListeners.delete(listener); };
   }
-  toolContext(): ToolContext { return this.frame().ctx ?? this.context().ctx; }
-  projection(): Frame {
-    const h = this.host; const ts = h.chart.timeScale(); const view = h.view(); const period = view?.period ?? "D";
-    const bars = h.bars();
-    return { timeline: timelineOf(bars, period), bars, logScale: view?.settings.scale === "log", fine: h.fineBars,
-      pane: { width: ts.width(), height: h.chart.panes()[0]?.getHeight() ?? h.el.clientHeight },
-      axes: { time: { coordinateOf: (i) => ts.logicalToCoordinate(i as Logical), indexAt: (x) => ts.coordinateToLogical(x), barSpacing: ts.options().barSpacing, projection: chartTimeProjection(ts, period) },
-        price: { toY: (p) => h.series().priceToCoordinate(p), toPrice: (y) => h.series().coordinateToPrice(y) } } };
+
+  toolContext(): ToolContext {
+    const first = this.selected()[0];
+    if (first) {
+      const binding = this.bindingFor(first);
+      if (binding) return binding.layer.current().ctx ?? this.context(binding.target).ctx;
+    }
+    const price = this.priceBinding();
+    return price.layer.current().ctx ?? this.context(price.target).ctx;
   }
+
+  projection(target: DrawingTarget = this.priceTarget()): Frame {
+    const h = this.host;
+    const ts = h.chart.timeScale();
+    const view = h.view();
+    const period = view?.period ?? "D";
+    const bars = h.bars();
+    const { height } = this.bindingBounds(target);
+    return {
+      timeline: timelineOf(bars, period),
+      bars,
+      logScale: target.key === "price" && view?.settings.scale === "log",
+      fine: h.fineBars,
+      pane: { width: ts.width(), height },
+      axes: {
+        time: {
+          coordinateOf: (i) => ts.logicalToCoordinate(i as Logical),
+          indexAt: (x) => ts.coordinateToLogical(x),
+          barSpacing: ts.options().barSpacing,
+          projection: chartTimeProjection(ts, period),
+        },
+        price: {
+          toY: (v) => target.series.priceToCoordinate(v),
+          toPrice: (y) => target.series.coordinateToPrice(y),
+        },
+      },
+    };
+  }
+
   private isActive() { return useSelectionStore.getState().activeCell === this.cellId; }
   private cell() { return cellDrawing(useDrawingSession.getState(), this.cellId); }
   private liveTool() { const { tool, mode } = useDrawingSession.getState(); return this.isActive() ? { tool, mode } : { tool: null, mode: null }; }
-  private context(frame = this.projection()): Context {
-    const live = this.liveTool(); const prefs = useUiStore.getState().prefs.drawing;
+
+  private context(target: DrawingTarget = this.priceTarget(), frame: Frame = this.projection(target)): Context {
+    const live = this.liveTool();
+    const prefs = useUiStore.getState().prefs.drawing;
     const view = this.host.view();
-    const ctx = toolContext(frame, { price: (p) => formatPrice(p, isIndexCode(view?.symbol ?? "")), time: (t) => formatBarTime(t, frame.timeline.period) });
-    return { tool: live.tool === null ? null : toolOf(live.tool) ?? null, selected: this.cell().selected,
-      drawings: view ? this.sync.drawings(view.symbol) : [], lockAll: prefs.lockAll, registeredModes: registeredModes(), mode: live.mode, ctx,
-      point: (at, action, mods) => this.point(frame, at, action, mods) };
+    const units = target.key === "price" ? "price" : "value";
+    const ctx = toolContext(frame, { price: target.format, time: (t) => formatBarTime(t, frame.timeline.period) }, units);
+    const raw = view ? this.sync.drawings(view.symbol) : [];
+    const resolved = this.resolveFor(raw);
+    const drawings = raw.filter((d) => {
+      const res = resolved.get(d.id);
+      return res?.kind === "shown" && res.target.key === target.key;
+    });
+    return {
+      tool: live.tool === null ? null : toolOf(live.tool) ?? null,
+      selected: this.cell().selected,
+      drawings,
+      lockAll: prefs.lockAll,
+      registeredModes: registeredModes(),
+      mode: live.mode,
+      ctx,
+      point: (at, action, mods) => this.point(target, frame, at, action, mods),
+    };
   }
-  private point(frame: Frame, at: ScreenPoint, action: DragAction, mods: Mods) {
+
+  private point(target: DrawingTarget, frame: Frame, at: ScreenPoint, action: DragAction, mods: Mods) {
     const raw = fromScreen(frame, at);
     if (!raw) return null;
     const logical = tToLogical(frame.timeline, raw.t);
@@ -198,7 +400,8 @@ export class DrawingSurface implements ChartExtension {
     const prefs = useUiStore.getState().prefs.drawing;
     const invert = holds(action, mods).has("invertMagnet");
     const mode = effectiveMagnet({ on: prefs.magnet, strength: prefs.magnetStrength }, invert);
-    const snapped = snap({ logical, price: raw.price, y: at.y }, mode, [ohlcSource(frame.bars)], frame.axes.price);
+    const magnetSource = target.key === "price" ? ohlcSource(frame.bars) : target.magnet;
+    const snapped = snap({ logical, price: raw.price, y: at.y }, mode, [magnetSource], frame.axes.price);
     const t = logicalToT(frame.timeline, snapped.logical);
     if (t === null) {
       this.snapIndicator = null;
@@ -208,10 +411,9 @@ export class DrawingSurface implements ChartExtension {
     if (showSnap && snapped.onCandidate && mode !== "off") {
       const x = frame.axes.time.coordinateOf(snapped.logical);
       const y = frame.axes.price.toY(snapped.price);
-      const view = this.host.view();
-      const tag = ohlcTag(frame.bars[snapped.logical], snapped.price) ?? "스냅";
+      const tag = target.key === "price" ? (ohlcTag(frame.bars[snapped.logical], snapped.price) ?? "스냅") : target.label;
       this.snapIndicator = x !== null && y !== null
-        ? { at: { x, y }, cursor: at, searching: false, tag, priceText: formatPrice(snapped.price, isIndexCode(view?.symbol ?? "")), strength: mode, inverted: invert }
+        ? { at: { x, y }, cursor: at, searching: false, tag, priceText: target.format(snapped.price), strength: mode, inverted: invert }
         : null;
     } else if (showSnap && mode === "weak") {
       this.snapIndicator = { at, cursor: at, searching: true, tag: "", priceText: "", strength: "weak", inverted: invert };
@@ -220,6 +422,7 @@ export class DrawingSurface implements ChartExtension {
     }
     return { t, price: snapped.price };
   }
+
   private previewSnap(at: ScreenPoint, mods: Mods) {
     const live = this.liveTool();
     const liveToolSpec = live.tool === null ? null : toolOf(live.tool) ?? null;
@@ -232,9 +435,10 @@ export class DrawingSurface implements ChartExtension {
       return;
     }
     const before = this.snapIndicator;
-    const f = this.projection();
+    const target = this.priceTarget();
+    const f = this.projection(target);
     if (at.x < 0 || at.y < 0 || at.x >= f.pane.width || at.y >= f.pane.height) this.snapIndicator = null;
-    else this.point(f, at, live.mode === "measure" ? "measure" : "place", mods);
+    else this.point(target, f, at, live.mode === "measure" ? "measure" : "place", mods);
     const after = this.snapIndicator;
     const changed =
       (before === null) !== (after === null) ||
@@ -249,20 +453,36 @@ export class DrawingSurface implements ChartExtension {
       ));
     if (changed) this.refresh();
   }
+
   private setMirror(next: string) {
     if (this.lastMirror === next) return;
     this.lastMirror = next;
     this.mirror.dataset.drawings = next;
   }
-  private build(): RenderFrame {
-    const view = this.host.view();
-    const cell = this.cell();
-    const rawDrawings = view ? this.sync.drawings(view.symbol) : [];
-    if (rawDrawings.length === 0 && this.state.kind === "idle" && !this.transient && !this.snapIndicator) {
-      this.host.fineBars.demand([]);
-      this.setMirror("[]");
-      this.mirror.dataset.boxHits = "0";
-      this.mirror.dataset.cloneCount = "0";
+
+  private flushMirror() {
+    const combined: MirrorItem[] = [];
+    for (const key of this.bindings.keys()) {
+      const entries = this.mirrorEntries.get(key);
+      if (!entries) continue;
+      for (const item of entries) combined.push(item);
+    }
+    let totalBoxHits = 0;
+    if (this.state.kind === "box") {
+      for (const count of this.boxHitCounts.values()) totalBoxHits += count;
+    }
+    const cloneCount = this.state.kind === "dragging" && this.state.action === "clone" ? this.cloneCount : 0;
+    this.setMirror(JSON.stringify(combined));
+    this.mirror.dataset.boxHits = String(totalBoxHits);
+    this.mirror.dataset.cloneCount = String(cloneCount);
+  }
+
+  private build(key: TargetKey): RenderFrame {
+    const target = this.bindings.get(key)?.target ?? this.targets.find((t) => t.key === key);
+    if (!target) {
+      this.mirrorEntries.delete(key);
+      this.boxHitCounts.delete(key);
+      this.flushMirror();
       const ts = this.host.chart.timeScale();
       return {
         items: [],
@@ -273,21 +493,58 @@ export class DrawingSurface implements ChartExtension {
         boxHits: [],
         selectionGroupBox: null,
         clonePreview: null,
-        pane: { width: ts.width(), height: this.host.chart.panes()[0]?.getHeight() ?? this.host.el.clientHeight },
+        pane: { width: ts.width(), height: 0 },
         ctx: null,
         editable: this.editable,
       };
     }
-    const f = this.projection(); const c = this.context(f);
+    const view = this.host.view();
+    const cell = this.cell();
+    const rawDrawings = view ? this.sync.drawings(view.symbol) : [];
+    const resolved = this.resolveFor(rawDrawings);
+    const targetDrawings = rawDrawings.filter((d) => {
+      const res = resolved.get(d.id);
+      return res?.kind === "shown" && res.target.key === key;
+    });
+    const activeKey = this.pressKey ?? "price";
+    const isActive = key === activeKey;
+    const pressPane = this.state.kind === "box" ? (this.bindings.get(activeKey)?.target.paneIndex ?? 0) : -1;
+    const inBoxPane = this.state.kind === "box" && target.paneIndex === pressPane;
+    if (targetDrawings.length === 0 && (!isActive || (this.state.kind === "idle" && !this.transient && !this.snapIndicator)) && !inBoxPane) {
+      if (key === "price") this.host.fineBars.demand([]);
+      this.mirrorEntries.set(key, []);
+      this.boxHitCounts.set(key, 0);
+      if (isActive) this.cloneCount = 0;
+      this.flushMirror();
+      const ts = this.host.chart.timeScale();
+      const { height } = this.bindingBounds(target);
+      return {
+        items: [],
+        preview: [],
+        transient: undefined,
+        snapIndicator: null,
+        box: null,
+        boxHits: [],
+        selectionGroupBox: null,
+        clonePreview: null,
+        pane: { width: ts.width(), height },
+        ctx: null,
+        editable: this.editable,
+      };
+    }
+    const f = this.projection(target);
+    const c = this.context(target, f);
     const prefs = useUiStore.getState().prefs.drawing;
     const editable = this.editable;
     const layoutId = useLayoutStore.getState().layout.id;
     const where = { layoutId, cellId: this.cellId, period: view?.period ?? "D", hideAll: prefs.hideAll, hiddenIds: cell.hiddenIds };
-    this.host.fineBars.demand(fineDemand(f, c.drawings.filter((d) => visible(d, where)), c.ctx));
-    let drawings = c.drawings;
+    if (key === "price") {
+      this.host.fineBars.demand(fineDemand(f, targetDrawings.filter((d) => visible(d, where)), c.ctx));
+    }
+    let drawings = targetDrawings;
     const ghostIds = new Set<string>();
     let clonePreview: RenderFrame["clonePreview"] = null;
-    if (this.state.kind === "dragging") {
+    if (isActive && this.state.kind === "dragging") {
       const preview = this.state.preview;
       if (this.state.action === "clone") {
         const ghosts = preview.map((d) => {
@@ -296,7 +553,9 @@ export class DrawingSurface implements ChartExtension {
           return { ...d, id };
         });
         drawings = [...drawings, ...ghosts];
-        if (this.lastPointer && ghosts.length > 0) clonePreview = { count: ghosts.length, at: this.lastPointer };
+        if (this.lastPointer && ghosts.length > 0) {
+          clonePreview = { count: ghosts.length, at: { x: this.lastPointer.x, y: this.lastPointer.y - target.bounds.top } };
+        }
       } else {
         drawings = drawings.map((d) => preview.find((p) => p.id === d.id) ?? d);
       }
@@ -308,7 +567,7 @@ export class DrawingSurface implements ChartExtension {
         if (item === null) return null;
         return { ...item, ...(cell.hoveredId === d.id ? { hovered: true } : {}), ...(isGhost ? { ghost: true } : {}) };
       }).filter((item) => item !== null);
-    const boxHits = this.state.kind === "box" ? idsInBox(rendered, this.state.start, this.state.end, f.pane) : [];
+    const boxHits = inBoxPane && this.state.kind === "box" ? idsInBox(rendered, this.state.start, this.state.end, f.pane) : [];
     const boxHitSet = new Set(boxHits);
     const items = boxHitSet.size === 0 ? rendered : rendered.map((item) => (boxHitSet.has(item.id) ? { ...item, boxHit: true } : item));
     const selectedVisible = editable && cell.selected.length >= 2
@@ -318,83 +577,207 @@ export class DrawingSurface implements ChartExtension {
       ? unionBoxes(selectedVisible.flatMap((item) => item.shapes.map((s) => shapeBounds(s, f.pane))))
       : null;
     const preview: Shape[] = [];
-    if (this.state.kind === "placing" || this.state.kind === "drawing") preview.push(...placementPreview(this.state, prefs.lastStyle[this.state.tool.tool] ?? this.state.tool.defaultStyle(), c.ctx));
-    if (this.state.kind === "measuring" || this.state.kind === "measured") preview.push(...measureShapes(this.state.start, this.state.end, c.ctx));
-    if (this.state.kind === "mode") preview.push(...(modeOf(this.state.mode)?.preview(this.state.path, this.modeContext({ items, ctx: c.ctx })) ?? []));
+    if (isActive) {
+      if (this.state.kind === "placing" || this.state.kind === "drawing") preview.push(...placementPreview(this.state, prefs.lastStyle[this.state.tool.tool] ?? this.state.tool.defaultStyle(), c.ctx));
+      if (this.state.kind === "measuring" || this.state.kind === "measured") preview.push(...measureShapes(this.state.start, this.state.end, c.ctx));
+      if (this.state.kind === "mode") preview.push(...(modeOf(this.state.mode)?.preview(this.state.path, this.modeContext({ items, ctx: c.ctx })) ?? []));
+    }
     let transient: RenderFrame["transient"];
-    if (this.transient) {
+    if (isActive && this.transient) {
       const elapsed = performance.now() - this.transient.createdAt - this.transient.holdMs;
       if (elapsed >= this.transient.fadeMs) this.transient = null;
       else transient = { shapes: this.transient.shapes, opacity: Math.max(0, 1 - Math.max(0, elapsed) / Math.max(1, this.transient.fadeMs)) };
     }
-    this.setMirror(JSON.stringify(items.filter((i) => !i.ghost).map((i) => ({ id: i.id, tool: i.drawing.tool, selected: cell.selected.includes(i.id), points: i.drawing.points.map(c.ctx.toScreen), handles: i.handles, texts: i.shapes.flatMap((s) => (s.kind === "text" ? [s.text] : [])) }))));
-    this.mirror.dataset.boxHits = String(boxHits.length);
-    this.mirror.dataset.cloneCount = String(clonePreview?.count ?? 0);
-    return { items, preview, transient, snapIndicator: this.snapIndicator, box: this.state.kind === "box" ? this.state : null, boxHits, selectionGroupBox, clonePreview, pane: f.pane, ctx: c.ctx, editable };
+    const top = target.bounds.top;
+    this.mirrorEntries.set(
+      key,
+      items.filter((i) => !i.ghost).map((i) => ({
+        id: i.id,
+        tool: i.drawing.tool,
+        panel: target.key,
+        pane: target.paneIndex,
+        selected: cell.selected.includes(i.id),
+        points: i.drawing.points.map((p) => {
+          const s = c.ctx.toScreen(p);
+          return s === null ? null : { x: s.x, y: s.y + top };
+        }),
+        handles: i.handles.map((h) => ({ x: h.x, y: h.y + top })),
+        texts: i.shapes.flatMap((s) => (s.kind === "text" ? [s.text] : [])),
+      })),
+    );
+    this.boxHitCounts.set(key, boxHits.length);
+    if (isActive) this.cloneCount = clonePreview?.count ?? 0;
+    this.flushMirror();
+    return {
+      items,
+      preview,
+      transient,
+      snapIndicator: isActive ? this.snapIndicator : null,
+      box: isActive && this.state.kind === "box" ? this.state : null,
+      boxHits,
+      selectionGroupBox,
+      clonePreview,
+      pane: f.pane,
+      ctx: c.ctx,
+      editable,
+    };
   }
 
-  private inPane(frame: RenderFrame, at: ScreenPoint) { return at.x >= 0 && at.y >= 0 && at.x < frame.pane.width && at.y < frame.pane.height; }
+  private hitAt(hostAt: ScreenPoint): HitAtResult | null {
+    const width = this.host.chart.timeScale().width();
+    if (hostAt.x < 0 || hostAt.x >= width) return null;
+    let matchedPane: number | null = null;
+    let paneTop = 0;
+    const inPane: TargetBinding[] = [];
+    for (const binding of this.bindings.values()) {
+      const { top, height } = this.bindingBounds(binding.target);
+      if (matchedPane === null) {
+        if (hostAt.y >= top && hostAt.y < top + height) {
+          matchedPane = binding.target.paneIndex;
+          paneTop = top;
+          inPane.push(binding);
+        }
+      } else if (binding.target.paneIndex === matchedPane) {
+        inPane.push(binding);
+      }
+    }
+    if (inPane.length === 0) return null;
+    const localAt: ScreenPoint = { x: hostAt.x, y: hostAt.y - paneTop };
+    let best: { binding: TargetBinding; hit: Exclude<Hit, { kind: "empty" }>; priority: number; z: number } | null = null;
+    for (const binding of inPane) {
+      const frame = binding.layer.current();
+      const hit = frameHit(frame, localAt);
+      if (hit.kind === "empty") continue;
+      const priority = hit.kind === "handle" ? 3 : hit.part === "line" ? 2 : 1;
+      const z = frame.items.find((item) => item.id === hit.id)?.z ?? -Infinity;
+      if (best === null || priority > best.priority || (priority === best.priority && z >= best.z)) {
+        best = { binding, hit, priority, z };
+      }
+    }
+    if (best !== null) return { binding: best.binding, localAt, hit: best.hit };
+    return { binding: inPane[0]!, localAt, hit: { kind: "empty" } };
+  }
+
   private local(e: MouseEvent): ScreenPoint { const r = this.host.el.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
   private setCursor(next: string) {
     if (this.host.el.style.cursor !== next) this.host.el.style.cursor = next;
   }
+
   private onPointer(e: PointerEvent, kind: "down" | "move" | "up") {
     if (!this.editable || (kind === "down" && e.button !== 0) || this.cell().editor) return;
     if (this.pointer !== null && this.pointer !== e.pointerId) return;
     const at = this.local(e);
     this.lastPointer = at;
-    if (kind === "move" && (this.state.kind === "idle" || this.state.kind === "measured") && this.pointer === null) {
+    if (kind === "move" && this.pressKey === null && (this.state.kind === "idle" || this.state.kind === "measured") && this.pointer === null) {
       this.previewSnap(at, modsOf(e));
-      const frame = this.frame();
-      if (frame.items.length === 0) {
-        const live = this.liveTool();
-        this.setCursor(live.tool || live.mode === "eraser" || live.mode === "measure" ? "crosshair" : "");
-        return;
-      }
+      const hitInfo = this.hitAt(at);
+      const live = this.liveTool();
+      const aiming = live.mode === "eraser" || live.mode === "measure";
+      const hitKind = hitInfo?.hit.kind ?? "empty";
+      this.setCursor(live.tool || aiming ? "crosshair" : hitKind === "handle" ? "grab" : hitKind === "body" ? "move" : "");
+      return;
     }
-    const frame = this.frame();
-    if (kind === "down" && !this.inPane(frame, at)) return;
-    if (kind === "down") { this.focus(); useDrawingSession.getState().patchCell(this.cellId, { popup: null }); }
-    const hit = frameHit(frame, at);
-    const wasCaptured = captures(this.state);
     if (kind === "down") {
-      const c = this.context(); const pressMode = c.tool ? "draw" : c.mode === "eraser" ? "erase" : c.mode === "measure" ? "measure" : "select";
-      const resolution = resolvePress(pressMode, hit.kind, modsOf(e), c.registeredModes);
+      const hitInfo = this.hitAt(at);
+      if (!hitInfo) return;
+      const live = this.liveTool();
+      if (hitInfo.binding.target.paneIndex > 0 && (live.tool !== null || live.mode === "measure")) return;
+      this.focus();
+      useDrawingSession.getState().patchCell(this.cellId, { popup: null });
+      this.pressKey = hitInfo.binding.target.key;
+      const wasCaptured = captures(this.state);
+      const c = this.context(hitInfo.binding.target);
+      const pressMode = c.tool ? "draw" : c.mode === "eraser" ? "erase" : c.mode === "measure" ? "measure" : "select";
+      const resolution = resolvePress(pressMode, hitInfo.hit.kind, modsOf(e), c.registeredModes);
       if (resolution?.capturesPointer) this.capture(e.pointerId);
+      const capturedHere = this.pointer !== null;
+      this.input({ kind, at: hitInfo.localAt, mods: modsOf(e), hit: hitInfo.hit }, c);
+      if ((this.state.kind === "idle" || this.state.kind === "measured") && this.pointer === null) {
+        this.pressKey = null;
+      }
+      if (wasCaptured || capturedHere || captures(this.state) || this.pointer !== null) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+      return;
     }
+    if (this.pressKey === null) {
+      if (kind === "up") {
+        if ((this.state.kind === "idle" || this.state.kind === "measured") && this.snapIndicator !== null) {
+          this.snapIndicator = null;
+          this.refresh();
+        }
+        this.release();
+      }
+      return;
+    }
+    const binding = this.bindings.get(this.pressKey);
+    if (!binding) {
+      this.reset();
+      return;
+    }
+    const bounds = this.bindingBounds(binding.target);
+    const localAt: ScreenPoint = {
+      x: at.x,
+      y: Math.max(0, Math.min(Math.max(0, bounds.height), at.y - bounds.top)),
+    };
+    const wasCaptured = captures(this.state);
     const capturedHere = this.pointer !== null;
-    this.input(kind === "down" ? { kind, at, mods: modsOf(e), hit } : { kind, at, mods: modsOf(e) });
-    if (wasCaptured || capturedHere || captures(this.state) || this.pointer !== null) { e.preventDefault(); e.stopImmediatePropagation(); }
+    this.input({ kind, at: localAt, mods: modsOf(e) }, this.context(binding.target));
+    if (wasCaptured || capturedHere || captures(this.state) || this.pointer !== null) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
     if (kind === "up") {
-      if ((this.state.kind === "idle" || this.state.kind === "measured") && this.snapIndicator !== null) {
-        this.snapIndicator = null;
-        this.refresh();
+      if (this.state.kind === "idle" || this.state.kind === "measured") {
+        this.pressKey = null;
+        if (this.snapIndicator !== null) {
+          this.snapIndicator = null;
+          this.refresh();
+        }
       }
       this.release();
     }
     if (kind === "move") {
-      const live = this.liveTool(); const aiming = this.state.kind === "mode" || live.mode === "eraser" || live.mode === "measure";
+      if ((this.state.kind === "idle" || this.state.kind === "measured") && this.pointer === null) {
+        this.pressKey = null;
+      }
+      const live = this.liveTool();
+      const aiming = this.state.kind === "mode" || live.mode === "eraser" || live.mode === "measure";
+      const hit = frameHit(binding.layer.current(), localAt);
       this.setCursor(captures(this.state) && !aiming ? "grabbing" : live.tool || aiming ? "crosshair" : hit.kind === "handle" ? "grab" : hit.kind === "body" ? "move" : "");
     }
   }
+
   private capture(id: number) {
-    this.pointer = id; this.host.el.setPointerCapture(id);
-    if (this.scroll === null) { const { handleScale, handleScroll } = this.host.chart.options(); this.scroll = structuredClone({ handleScale, handleScroll }); }
+    this.pointer = id;
+    this.host.el.setPointerCapture(id);
+    if (this.scroll === null) {
+      const { handleScale, handleScroll } = this.host.chart.options();
+      this.scroll = structuredClone({ handleScale, handleScroll });
+    }
     this.host.chart.applyOptions({ handleScroll: false, handleScale: false });
   }
+
   private release() {
-    const id = this.pointer; this.pointer = null;
+    const id = this.pointer;
+    this.pointer = null;
     if (id !== null && this.host.el.hasPointerCapture(id)) this.host.el.releasePointerCapture(id);
     if (this.scroll !== null) { this.host.chart.applyOptions(this.scroll); this.scroll = null; }
     this.host.el.style.cursor = "";
   }
-  private input(e: Input) {
+
+  private input(e: Input, ctx?: Context) {
     const previous = this.state;
     if (previous.kind === "idle" && e.kind !== "down") return;
-    const transition = step(previous, e, this.context()); this.state = transition.state;
+    const binding = this.pressKey !== null ? this.bindings.get(this.pressKey) : undefined;
+    const resolvedCtx = ctx ?? this.context(binding?.target ?? this.priceTarget());
+    const transition = step(previous, e, resolvedCtx);
+    this.state = transition.state;
     for (const effect of transition.effects) this.effect(effect);
     if (transition.state !== previous || transition.effects.length > 0) this.refresh();
   }
+
   private effect(effect: Effect) {
     const session = useDrawingSession.getState();
     switch (effect.kind) {
@@ -422,7 +805,18 @@ export class DrawingSurface implements ChartExtension {
         else { this.edits.move(effect.preview, effect.originals); session.select(this.cellId, effect.preview.map((d) => d.id)); }
         break;
       }
-      case "box": { const f = this.frame(); session.select(this.cellId, idsInBox(f.items, effect.start, effect.end, f.pane)); break; }
+      case "box": {
+        const pressBinding = this.bindings.get(this.pressKey ?? "price") ?? this.priceBinding();
+        const paneIndex = pressBinding.target.paneIndex;
+        const ids: string[] = [];
+        for (const binding of this.bindings.values()) {
+          if (binding.target.paneIndex !== paneIndex) continue;
+          const f = binding.layer.current();
+          ids.push(...idsInBox(f.items, effect.start, effect.end, f.pane));
+        }
+        session.select(this.cellId, ids);
+        break;
+      }
       case "mode": {
         if (effect.mode === "measure") {
           if (!useUiStore.getState().prefs.drawing.keepDrawing) {
@@ -431,77 +825,154 @@ export class DrawingSurface implements ChartExtension {
           }
           break;
         }
-        const frame = this.frame();
-        const result = modeOf(effect.mode)?.finish(effect.path, effect.action === "erasePartial", this.modeContext({ items: frame.items, ctx: this.toolContext() }));
+        const binding = this.bindings.get(this.pressKey ?? "price") ?? this.priceBinding();
+        const frame = binding.layer.current();
+        const ctx = frame.ctx ?? this.context(binding.target).ctx;
+        const result = modeOf(effect.mode)?.finish(effect.path, effect.action === "erasePartial", this.modeContext({ items: frame.items, ctx }));
         if (result) { this.sync.commit(this.cellId, result.ops); if (result.transient) this.transient = { ...result.transient, createdAt: performance.now() }; }
         if (effect.mode === "eraser" && !useUiStore.getState().prefs.drawing.keepDrawing) useDrawingSession.setState({ mode: null });
         break;
       }
     }
   }
+
   private modeContext(frame: { items: RenderFrame["items"]; ctx: ToolContext }): ModeContext {
     return { ...frame, lockAll: useUiStore.getState().prefs.drawing.lockAll, panesBottom: this.host.el.clientHeight - this.host.chart.timeScale().height(), scope: this.newScope(), newId: () => crypto.randomUUID() };
   }
+
   newScope(): DrawingScope {
-    const kind = useUiStore.getState().prefs.drawing.newScope; const layoutId = useLayoutStore.getState().layout.id;
+    const kind = useUiStore.getState().prefs.drawing.newScope;
+    const layoutId = useLayoutStore.getState().layout.id;
     return kind === "symbol" ? { kind } : kind === "layout" ? { kind, layoutId } : { kind, layoutId, windowId: this.cellId };
   }
+
   selected() { return this.edits.selected(this.cell().selected); }
+
   updateSelected(change: (d: DrawingBody) => DrawingBody) {
     const ops = this.edits.update(this.cell().selected, change);
     const changed = ops.filter((op) => op.after.style !== op.before.style);
     if (changed.length) {
-      const ui = useUiStore.getState(); const lastStyle = { ...ui.prefs.drawing.lastStyle };
+      const ui = useUiStore.getState();
+      const lastStyle = { ...ui.prefs.drawing.lastStyle };
       for (const op of changed) lastStyle[op.after.tool] = reusableStyle(op.after.style);
       ui.setDrawingPrefs({ lastStyle });
     }
   }
+
   copy() { const symbol = this.host.view()?.symbol; if (symbol) useDrawingSession.setState({ clip: clipboard.copy(this.selected(), symbol) }); }
+
   paste() {
-    const session = useDrawingSession.getState(); const view = this.host.view(); if (!view || !session.clip) return;
-    const ctx = this.context().ctx;
-    const result = this.edits.paste(session.clip, ctx.shiftBars); if (!result) return;
-    useDrawingSession.setState({ clip: result.clip }); session.select(this.cellId, result.bodies.map((d) => d.id));
-    if (result.bodies.some((d) => d.points.some((p) => { const s = ctx.toScreen(p); return s === null || s.y < 0 || s.y > ctx.paneHeight; }))) toast("보이는 범위 밖에 붙였습니다");
+    const session = useDrawingSession.getState();
+    const view = this.host.view();
+    if (!view || !session.clip) return;
+    const priceCtx = this.context().ctx;
+    const result = this.edits.paste(session.clip, priceCtx.shiftBars);
+    if (!result) return;
+    useDrawingSession.setState({ clip: result.clip });
+    session.select(this.cellId, result.bodies.map((d) => d.id));
+    const ctxCache = new Map<TargetKey, ToolContext>([["price", priceCtx]]);
+    const offscreen = result.bodies.some((d) => {
+      const binding = this.bindingFor(d);
+      if (!binding) return false;
+      let ctx = ctxCache.get(binding.target.key);
+      if (!ctx) {
+        ctx = this.context(binding.target).ctx;
+        ctxCache.set(binding.target.key, ctx);
+      }
+      return d.points.some((p) => {
+        const s = ctx.toScreen(p);
+        return s === null || s.y < 0 || s.y > ctx.paneHeight;
+      });
+    });
+    if (offscreen) toast("보이는 범위 밖에 붙였습니다");
   }
+
   clone() {
-    const ctx = this.context().ctx;
+    const ctxCache = new Map<TargetKey, ToolContext>();
+    const ctxFor = (d: DrawingBody): ToolContext => {
+      const target = this.bindingFor(d)?.target ?? this.priceTarget();
+      let ctx = ctxCache.get(target.key);
+      if (!ctx) {
+        ctx = this.context(target).ctx;
+        ctxCache.set(target.key, ctx);
+      }
+      return ctx;
+    };
     this.commitClones(this.selected().map((d) => {
+      const ctx = ctxFor(d);
       const tool = toolOf(d.tool);
       if (tool?.moveBody) return { ...d, ...tool.moveBody({ ...d, selected: false }, { x: 24, y: 24 }, ctx) };
       return { ...d, points: d.points.map((p) => ({ ...p, t: ctx.shiftBars(p.t, 5) ?? p.t })) };
     }));
   }
+
   private commitClones(drawings: readonly DrawingBody[]) {
     if (!this.host.view()) return;
     useDrawingSession.getState().select(this.cellId, this.edits.clone(drawings).map((d) => d.id));
   }
+
   remove(force = false) {
     this.edits.remove(this.cell().selected, { force, lockAll: useUiStore.getState().prefs.drawing.lockAll });
     useDrawingSession.getState().select(this.cellId, []);
   }
+
   openEditor(id: string, kind: "settings" | "text" = "settings") {
     if (this.cell().editor !== null) keepDrawingEditor(this.cellId, false);
     const d = this.edits.find(id);
     if (!d) return;
-    if (!this.frame().ctx) this.layer.refresh();
+    const binding = this.bindingFor(d) ?? this.priceBinding();
+    if (!binding.layer.current().ctx) binding.layer.refresh();
     const session = useDrawingSession.getState();
     session.select(this.cellId, [d.id]);
     session.patchCell(this.cellId, { editor: createDrawingEditor(kind, d), popup: null });
   }
+
   reorder(id: string, direction: ReorderDirection, targetId?: string, dropPosition: "above" | "below" = "below") { this.edits.reorder(id, direction, targetId, dropPosition); }
+
   selectionBounds() {
-    const frame = this.frame(); const selected = this.cell().selected; const boxes = frame.items.filter((i) => selected.includes(i.id)).flatMap((i) => i.shapes.map((s) => shapeBounds(s, frame.pane)));
-    return boxes.length ? { x1: Math.min(...boxes.map((b) => b.x1)), x2: Math.max(...boxes.map((b) => b.x2)), y1: Math.min(...boxes.map((b) => b.y1)), y2: Math.max(...boxes.map((b) => b.y2)) } : null;
+    const selected = this.cell().selected;
+    if (selected.length === 0) return null;
+    const boxes = [...this.bindings.values()].flatMap((binding) => {
+      const frame = binding.layer.current();
+      const top = binding.target.bounds.top;
+      return frame.items
+        .filter((i) => selected.includes(i.id))
+        .flatMap((i) => i.shapes.map((s) => {
+          const b = shapeBounds(s, frame.pane);
+          return { x1: b.x1, x2: b.x2, y1: b.y1 + top, y2: b.y2 + top };
+        }));
+    });
+    return boxes.length
+      ? {
+          x1: Math.min(...boxes.map((b) => b.x1)),
+          x2: Math.max(...boxes.map((b) => b.x2)),
+          y1: Math.min(...boxes.map((b) => b.y1)),
+          y2: Math.max(...boxes.map((b) => b.y2)),
+        }
+      : null;
   }
+
   pointAt(client: ScreenPoint): { price: number; t: DrawingPoint["t"] | null } | null {
     const r = this.host.el.getBoundingClientRect();
-    const frame = this.projection();
-    const onBar = fromScreen(frame, { x: client.x - r.left, y: client.y - r.top });
+    const hostX = client.x - r.left;
+    const hostY = client.y - r.top;
+    let chosen: TargetBinding | null = null;
+    for (const binding of this.bindings.values()) {
+      const { top, height } = this.bindingBounds(binding.target);
+      if (hostY >= top && hostY < top + height) {
+        chosen = binding;
+        break;
+      }
+    }
+    const binding = chosen ?? this.priceBinding();
+    const localY = hostY - binding.target.bounds.top;
+    const frame = this.projection(binding.target);
+    const onBar = fromScreen(frame, { x: hostX, y: localY });
     if (onBar) return onBar;
-    const price = frame.axes.price.toPrice(client.y - r.top);
+    const price = frame.axes.price.toPrice(localY);
     return price === null ? null : { price, t: null };
   }
+
   barTimeAt(client: ScreenPoint): number | null {
     const r = this.host.el.getBoundingClientRect();
     const logical = this.host.chart.timeScale().coordinateToLogical(client.x - r.left);
@@ -509,25 +980,36 @@ export class DrawingSurface implements ChartExtension {
     const index = Math.round(logical);
     return this.host.bars()[index]?.t ?? null;
   }
+
   placeHorizontalLine(client: ScreenPoint) {
-    const tool = toolOf("hline"); const point = this.pointAt(client); const t = point?.t ?? this.host.bars().at(-1)?.t;
+    const tool = toolOf("hline");
+    const point = this.pointAt(client);
+    const t = point?.t ?? this.host.bars().at(-1)?.t;
     if (tool && point && t !== undefined) this.effect({ kind: "place", tool, points: [{ t, price: point.price }] });
   }
+
   fitPriceScale() { this.host.chart.priceScale("right").applyOptions({ autoScale: true }); }
   private keepsDrawing() { return useUiStore.getState().prefs.drawing.keepDrawing || useDrawingSession.getState().pinnedTool !== null; }
+
   private endDrawingRun() {
     const session = useDrawingSession.getState();
-    this.input({ kind: "cancel" }); this.release(); session.setTool(this.cellId, null);
+    this.input({ kind: "cancel" });
+    this.release();
+    this.pressKey = null;
+    session.setTool(this.cellId, null);
     if (useUiStore.getState().prefs.drawing.keepDrawing) useUiStore.getState().setDrawingPrefs({ keepDrawing: false });
     this.focus();
   }
+
   private contextMenu(e: MouseEvent) {
     if (!this.editable) return;
-    e.preventDefault(); e.stopImmediatePropagation();
+    e.preventDefault();
+    e.stopImmediatePropagation();
     const placing = this.state.kind === "placing" || this.state.kind === "drawing";
     if (placing) {
       this.input({ kind: "cancel" });
       this.release();
+      this.pressKey = null;
       this.snapIndicator = null;
       if (!this.keepsDrawing()) useDrawingSession.getState().setTool(this.cellId, null);
       this.refresh();
@@ -535,13 +1017,19 @@ export class DrawingSurface implements ChartExtension {
       return;
     }
     if (this.keepsDrawing()) { this.endDrawingRun(); return; }
-    this.reset(); this.focus();
-    const hit = frameHit(this.frame(), this.local(e)); const id = hit.kind === "empty" ? null : hit.id;
-    const session = useDrawingSession.getState(); if (id && !this.cell().selected.includes(id)) session.select(this.cellId, [id]);
+    this.reset();
+    this.focus();
+    const hitInfo = this.hitAt(this.local(e));
+    const id = !hitInfo || hitInfo.hit.kind === "empty" ? null : hitInfo.hit.id;
+    const session = useDrawingSession.getState();
+    if (id && !this.cell().selected.includes(id)) session.select(this.cellId, [id]);
     session.patchCell(this.cellId, { popup: { x: e.clientX, y: e.clientY, id, fromChart: true } });
   }
+
   private runHotkey(hotkey: DrawingHotkey) {
-    const session = useDrawingSession.getState(); const ui = useUiStore.getState(); const prefs = ui.prefs.drawing;
+    const session = useDrawingSession.getState();
+    const ui = useUiStore.getState();
+    const prefs = ui.prefs.drawing;
     if (hotkey.kind === "tool") { if (toolOf(hotkey.tool)) session.setTool(this.cellId, hotkey.tool); }
     else if (hotkey.kind === "select") session.setTool(this.cellId, null);
     else if (hotkey.kind === "magnet") ui.setDrawingPrefs({ magnet: !prefs.magnet });
@@ -549,12 +1037,16 @@ export class DrawingSurface implements ChartExtension {
     else if (hotkey.kind === "keepDrawing") ui.setDrawingPrefs({ keepDrawing: !prefs.keepDrawing });
     else ui.setDrawingPrefs({ hideAll: !prefs.hideAll });
   }
+
   private onKey(e: KeyboardEvent) {
     if (e.composedPath().some((target) => target instanceof Element && target.hasAttribute("data-chart-control"))) return;
     if (ownsChartKeyboard(e) || !this.editable || isTypingTarget(e.target) || e.isComposing || this.cell().editor || useSelectionStore.getState().dialog) return;
     if (!this.host.el.parentElement?.contains(document.activeElement)) return;
     const cell = this.cell();
-    const session = useDrawingSession.getState(); const selected = cell.selected; const ui = useUiStore.getState(); const prefs = ui.prefs.drawing;
+    const session = useDrawingSession.getState();
+    const selected = cell.selected;
+    const ui = useUiStore.getState();
+    const prefs = ui.prefs.drawing;
     const ctrl = e.ctrlKey || e.metaKey;
     const hotkey = matchDrawingHotkey(e, currentActionKeys());
     let handled = true;
@@ -566,10 +1058,23 @@ export class DrawingSurface implements ChartExtension {
     else if (ctrl && (e.code === "KeyZ" || e.code === "KeyY")) {
       const redo = e.code === "KeyY" || e.shiftKey;
       if (!undoChartSettings({ kind: "chart", cellId: this.cellId }, redo)) this.sync.undo(this.cellId, redo);
-    }
-    else if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.code) && selected.length) {
-      const f = this.projection(); const ctx = this.context(f).ctx;
-      this.edits.nudge(selected, e.code as NudgeKey, { shiftBars: ctx.shiftBars, price: f.axes.price }, prefs.lockAll);
+    } else if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.code) && selected.length) {
+      const grouped = new Map<TargetKey, { binding: TargetBinding; ids: string[] }>();
+      for (const drawing of this.selected()) {
+        const binding = this.bindingFor(drawing);
+        if (!binding) continue;
+        let group = grouped.get(binding.target.key);
+        if (!group) {
+          group = { binding, ids: [] };
+          grouped.set(binding.target.key, group);
+        }
+        group.ids.push(drawing.id);
+      }
+      for (const { binding, ids } of grouped.values()) {
+        const f = this.projection(binding.target);
+        const ctx = this.context(binding.target, f).ctx;
+        this.edits.nudge(ids, e.code as NudgeKey, { shiftBars: ctx.shiftBars, price: f.axes.price }, prefs.lockAll);
+      }
     } else handled = false;
     if (handled) { e.preventDefault(); e.stopImmediatePropagation(); this.refresh(); }
   }

@@ -28,7 +28,10 @@ import type { QuoteView } from "../quotes/feed";
 import { barOpacityOf, ichimokuStyleOf, overlayHeightOf, volumeOverlayMargins, type IndicatorConfig, type Panel } from "../settings";
 import { indicatorColorValue, type ThemeTokens } from "../theme";
 import { toChartTime } from "../time";
+import type { MagnetSource } from "../drawings/magnet";
+import type { DrawingTarget } from "../drawings/panelTarget";
 import type { IndicatorPort, OpenPort } from "./client";
+import type { PaneBounds } from "./legendRows";
 import { applyToPoints, DrawQueue, pointAtTime } from "./drawQueue";
 import { FinancialIndicatorStore } from "./financialFamily";
 import { addIchimokuCloud, buildIchimokuCloudPoints, ichimokuLineOpacities, ichimokuLineWidth, ichimokuPalette, ichimokuSwatchColor, type IchimokuCloudSeries } from "./ichimokuCloud";
@@ -154,6 +157,11 @@ const transferOf = (c: Columns) => [c.t.buffer, c.o.buffer, c.h.buffer, c.l.buff
 
 const isVolumeOverPrice = (config: IndicatorConfig) => config.panel === "price" && config.spec.kind === "volume";
 const isOverlay = (config: IndicatorConfig, id: LineId) => config.panel === "price" && !isBarLine(id) && !isVolumeOverPrice(config);
+const isSecondaryOverlayLine = (config: IndicatorConfig, id: LineId): boolean =>
+  id === "programShare" ||
+  id === "tapeStrength" ||
+  id === "flowCum" ||
+  (id === "foreignBrokerCum" && isForeignBrokerFlow(config.spec) && config.spec.displayMode === "both");
 const EXCLUDE_AUTOSCALE = () => null;
 type OrderedSeries = Pick<ISeriesApi<SeriesType, Time>, "seriesOrder" | "setSeriesOrder">;
 
@@ -1070,6 +1078,49 @@ export class IndicatorLayer {
     const panes = this.host.chart.panes();
     const base = panes[0]?.getStretchFactor() ?? 1;
     return this.panels.map((p, i) => p.collapsed ? p.stretch : (panes[i + 1]?.getStretchFactor() ?? base) / base);
+  }
+
+  drawingTargets(panes: readonly PaneBounds[]): DrawingTarget[] {
+    const targets: DrawingTarget[] = [];
+    for (const config of this.configs) {
+      if (config.panel === "price" && !isVolumeOverPrice(config)) continue;
+      const s = this.shown.get(config.id);
+      if (!s || s.lines.length === 0) continue;
+      const panelIndex = config.panel === "price" ? -1 : this.panels.findIndex((p) => p.id === config.panel);
+      if (config.panel !== "price" && panelIndex < 0) continue;
+      const paneIndex = config.panel === "price" ? 0 : panelIndex + 1;
+      const panel = paneIndex > 0 ? this.panels[paneIndex - 1] : undefined;
+      const primaryLines = s.lines.filter((line) => !isSecondaryOverlayLine(config, line.id));
+      const primary = primaryLines.find((line) => line.overlay) ?? primaryLines[0] ?? s.lines[0]!;
+      const magnetLines = primaryLines.length > 0 ? primaryLines : s.lines;
+      const state: DrawingTarget["state"] = !config.visible ? "hidden" : panel?.collapsed ? "collapsed" : "shown";
+      const bounds = panes[paneIndex] ?? { top: 0, height: 0 };
+      const scale = scaleDomainOf(config.spec);
+      const magnet: MagnetSource = (barIndex) => {
+        const values: number[] = [];
+        for (const line of magnetLines) {
+          const datum = line.series.dataByIndex(barIndex);
+          if (datum && "value" in datum && typeof datum.value === "number" && Number.isFinite(datum.value)) {
+            values.push(datum.value);
+          }
+        }
+        return values;
+      };
+      targets.push({
+        key: config.id,
+        indicator: config.spec.kind,
+        scale,
+        paneIndex,
+        series: primary.series,
+        bounds,
+        state,
+        format: (value: number) => primary.series.priceFormatter().format(value),
+        magnet,
+        label: specName(config.spec),
+      });
+    }
+    targets.sort((a, b) => a.paneIndex - b.paneIndex);
+    return targets;
   }
 
   dispose(): void {

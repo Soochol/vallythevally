@@ -84,6 +84,16 @@ class FakeSeries {
   setSeriesOrder(order: number) {
     this.order = order;
   }
+  dataByIndex(index: number): Datum | null {
+    return this.data[index] ?? null;
+  }
+  priceFormatter(): { format(value: number): string } {
+    for (let i = this.options.length - 1; i >= 0; i--) {
+      const opt = this.options[i] as { priceFormat?: { formatter?: (value: number) => string } };
+      if (opt.priceFormat?.formatter) return { format: opt.priceFormat.formatter };
+    }
+    return { format: (value: number) => String(value) };
+  }
 }
 
 const TOKENS = { text2: "text2", line: "line", up: "#FF6B78", down: "#5B9BFF", upVol: "upVol", downVol: "downVol", ind: {} } as unknown as ThemeTokens;
@@ -1770,5 +1780,80 @@ test("체결강도·체결속도와 외국계 추정 순매수 지표가 분리�
   expect(active[1]!.data.map((d) => d.time)).toEqual([toChartTime(at(0)), toChartTime(at(1)), toChartTime(at(2))]);
   expect(active[1]!.data.at(-1)?.value).toBeCloseTo(135.0, 5);
 
+  const targets = layer.drawingTargets([
+    { top: 0, height: 300 },
+    { top: 300, height: 120 },
+    { top: 420, height: 120 },
+  ]);
+  expect(targets.map((t) => ({ key: t.key, indicator: t.indicator, paneIndex: t.paneIndex, bounds: t.bounds, state: t.state }))).toEqual([
+    { key: "tv1", indicator: "tapeVelocity", paneIndex: 1, bounds: { top: 300, height: 120 }, state: "shown" },
+    { key: "fb1", indicator: "foreignBrokerFlow", paneIndex: 2, bounds: { top: 420, height: 120 }, state: "shown" },
+  ]);
+  expect(targets[0]!.series).toBe(active[0]);
+  expect(targets[0]!.magnet(0)).toEqual([2.0]);
+  expect(targets[0]!.magnet(1)).toEqual([active[0]!.data[1]!.value]);
+  expect(targets[1]!.series).toBe(active[2]);
+  expect(targets[1]!.magnet(1)).toEqual([2_500]);
+
   layer.dispose();
+});
+
+test("drawingTargets는 자체 축을 가진 지표만 paneIndex와 configs 순으로 반환하고 상태와 보조 축 제외를 반영한다", () => {
+  const sma: IndicatorConfig = {
+    id: "sma-1",
+    spec: { kind: "ma", method: "sma", period: 20 },
+    panel: "price",
+    visible: true,
+    style: { colors: ["ind-1"], width: 1 },
+  };
+  const volOverPrice: IndicatorConfig = {
+    id: "vol-price",
+    spec: { kind: "volume", maPeriod: null },
+    panel: "price",
+    visible: true,
+    style: { colors: ["ind-2"], width: 1 },
+  };
+  const macdPane2: IndicatorConfig = {
+    id: "macd-2",
+    spec: { kind: "macd", fast: 12, slow: 26, signal: 9 },
+    panel: "p2",
+    visible: true,
+    style: { colors: ["ind-1", "ind-2", "ind-3"], width: 1 },
+  };
+  const rsiPane1First: IndicatorConfig = {
+    id: "rsi-1",
+    spec: { kind: "rsi", period: 14, signal: null },
+    panel: "p1",
+    visible: true,
+    style: { colors: ["ind-1"], width: 1 },
+  };
+  const stochPane1Hidden: IndicatorConfig = {
+    id: "stoch-1",
+    spec: { kind: "stochSlow", k: 14, smooth: 3, d: 3 },
+    panel: "p1",
+    visible: false,
+    style: { colors: ["ind-2", "ind-3"], width: 1 },
+  };
+  const panels: Panel[] = [
+    { id: "p1", stretch: 0.25 },
+    { id: "p2", stretch: 0.25, collapsed: true },
+  ];
+  const f = fixture("1m", [sma, macdPane2, rsiPane1First, volOverPrice, stochPane1Hidden], panels);
+  const panes = [
+    { top: 0, height: 300 },
+    { top: 300, height: 150 },
+    { top: 450, height: 30 },
+  ];
+
+  const targets = f.layer.drawingTargets(panes);
+  expect(targets.map((t) => ({ key: t.key, indicator: t.indicator, scale: t.scale, paneIndex: t.paneIndex, state: t.state, bounds: t.bounds }))).toEqual([
+    { key: "vol-price", indicator: "volume", scale: "volume", paneIndex: 0, state: "shown", bounds: { top: 0, height: 300 } },
+    { key: "rsi-1", indicator: "rsi", scale: "bound_0_100", paneIndex: 1, state: "shown", bounds: { top: 300, height: 150 } },
+    { key: "stoch-1", indicator: "stochSlow", scale: "bound_0_100", paneIndex: 1, state: "hidden", bounds: { top: 300, height: 150 } },
+    { key: "macd-2", indicator: "macd", scale: "oscillator_zero", paneIndex: 2, state: "collapsed", bounds: { top: 450, height: 30 } },
+  ]);
+  expect(targets[1]!.label).toBe("RSI 14");
+  expect(targets[1]!.format(52.34)).toBe("52.34");
+
+  f.layer.dispose();
 });
