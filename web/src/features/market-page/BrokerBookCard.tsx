@@ -4,8 +4,8 @@ import type { MarketOverviewOrderbookStock } from "../../api/generated/MarketOve
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import { useMarketPro } from "../../api/marketOverview";
 import { useSendSymbol } from "../pages/sendSymbol";
-import { CardShell, EmptyNote, Loaded, PartView } from "./CardPart";
-import { formatPercent, scopeLabel } from "./derivedFormat";
+import { CardShell, EmptyNote, Loaded, PartView, ScopeBasisBadge } from "./CardPart";
+import { formatPercent } from "./derivedFormat";
 import { signedEok, signedRate, toneOf } from "./marketFormat";
 import { formatShares, orderbookPressureOf, signedShares } from "./proFormat";
 
@@ -23,7 +23,7 @@ function OrderbookList({
   const send = useSendSymbol();
   return (
     <section className="mk-book-group" aria-label={title}>
-      <h3>{title}</h3>
+      <h4>{title}</h4>
       {rows.length === 0 ? (
         <EmptyNote>해당 종목이 없습니다</EmptyNote>
       ) : (
@@ -65,7 +65,7 @@ function FlowLeaderList({
   const send = useSendSymbol();
   return (
     <section className="mk-book-group" aria-label={title}>
-      <h3>{title}</h3>
+      <h4>{title}</h4>
       {rows.length === 0 ? (
         <EmptyNote>상위 종목이 없습니다</EmptyNote>
       ) : (
@@ -123,9 +123,6 @@ function BrokerBookBody({ book }: { book: MarketOverviewBrokerBook }) {
       <div className="mk-book-columns">
         <OrderbookList title="매수 압력 상위" side="up" rows={book.topBuyPressure} />
         <OrderbookList title="매도 압력 상위" side="down" rows={book.topSellPressure} />
-      </div>
-
-      <div className="mk-book-columns">
         <FlowLeaderList title="외국인 순매수" rows={book.foreignLeaders} />
         <FlowLeaderList title="프로그램 순매수" rows={book.programLeaders} />
       </div>
@@ -137,7 +134,7 @@ export function BrokerBookCard({ scope, enabled }: { scope: MarketOverviewScope;
   const query = useMarketPro(scope, { enabled });
 
   return (
-    <CardShell title="창구·호가 압력" card="broker-book" note={`${scopeLabel(scope)} 기준 · 총 호가 잔량 · 외국인·프로그램 상위`}>
+    <CardShell title="창구·호가 압력" card="broker-book" basis={<ScopeBasisBadge scope={scope} />}>
       <Loaded query={query} label="창구·호가 압력" skeleton={PRO_SKELETON}>
         {(card) => (
           <PartView part={card.brokerBook} onRetry={() => void query.refetch()}>

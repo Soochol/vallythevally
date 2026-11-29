@@ -1,44 +1,17 @@
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import type { MarketOverviewSessionDna } from "../../api/generated/MarketOverviewSessionDna";
 import { useMarketPro } from "../../api/marketOverview";
-import { CardShell, EmptyNote, Loaded, PartView } from "./CardPart";
-import { formatPercent, scopeLabel } from "./derivedFormat";
-import { formatCount, formatEok, signedEok, toneOf } from "./marketFormat";
-import { SESSION_SUBJECTS, sessionBarPercent, sessionMaxAbsEok, venueSplitOf } from "./proFormat";
+import { CardShell, EmptyNote, Loaded, PartView, ScopeBasisBadge } from "./CardPart";
+import { formatCount, signedEok, toneOf } from "./marketFormat";
+import { SESSION_SUBJECTS, sessionBarPercent, sessionMaxAbsEok } from "./proFormat";
 
 const DNA_SKELETON = { shape: "chart", minHeight: "var(--mk-skeleton-dna)" } as const;
 
 function SessionDnaBody({ dna }: { dna: MarketOverviewSessionDna }) {
   const maxAbs = sessionMaxAbsEok(dna.windows);
-  const split = venueSplitOf(dna.krxTradeValueEok, dna.nxtTradeValueEok);
 
   return (
     <div className="mk-dna-wrap">
-      <div className="mk-dna-venue" data-testid="session-venue-split">
-        <div className="mk-dna-venue-head">
-          <span>거래소 거래대금 비중</span>
-          <span className="mk-num">합산 {formatEok(split.totalEok)}</span>
-        </div>
-        <div
-          className="mk-venue-bar"
-          role="img"
-          aria-label={`KRX ${formatPercent(split.krxPct)} · NXT ${formatPercent(split.nxtPct)}`}
-        >
-          <i data-venue="krx" style={{ width: `${split.krxPct}%` }} />
-          <i data-venue="nxt" style={{ width: `${split.nxtPct}%` }} />
-        </div>
-        <div className="mk-dna-venue-legend">
-          <span data-venue="krx">
-            <i className="mk-venue-dot" data-venue="krx" aria-hidden="true" />
-            KRX <strong className="mk-num">{formatPercent(split.krxPct)}</strong> ({formatEok(dna.krxTradeValueEok)})
-          </span>
-          <span data-venue="nxt">
-            <i className="mk-venue-dot" data-venue="nxt" aria-hidden="true" />
-            NXT <strong className="mk-num">{formatPercent(split.nxtPct)}</strong> ({formatEok(dna.nxtTradeValueEok)})
-          </span>
-        </div>
-      </div>
-
       {dna.windows.length === 0 ? (
         <EmptyNote>세션 구간 표본이 없습니다</EmptyNote>
       ) : (
@@ -104,7 +77,8 @@ export function SessionDnaCard({ scope, enabled }: { scope: MarketOverviewScope;
     <CardShell
       title="장중 세션 DNA"
       card="session-dna"
-      note={day === null ? `${scopeLabel(scope)} 기준 · 08:00–20:00 KST` : `${scopeLabel(scope)} · ${day} · 08:00–20:00 KST`}
+      basis={<ScopeBasisBadge scope={scope} />}
+      controls={<span className="mk-card-meta mk-num">{day === null ? "08:00–20:00 KST" : `${day} · 08:00–20:00 KST`}</span>}
     >
       <Loaded query={query} label="장중 세션 DNA" skeleton={DNA_SKELETON}>
         {(card) => (

@@ -1,19 +1,31 @@
 import type { Market } from "../../api/generated/Market";
 import type { MarketOverviewPeriod } from "../../api/generated/MarketOverviewPeriod";
+import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import { useMarketTurnover } from "../../api/marketOverview";
 import { useOverviewOn } from "../status/marketFeed";
-import { CardShell, FeedUnavailable, Loaded, PartView } from "./CardPart";
+import { Badge } from "../ui/Badge";
+import { CardShell, FeedUnavailable, Loaded, MarketBasisBadge, PartView } from "./CardPart";
 import { formatEok } from "./marketFormat";
 
 const TURNOVER_SKELETON = { shape: "chart", minHeight: "var(--mk-skeleton-turnover)" } as const;
 
 const shortDate = (date: string): string => date.slice(5).replace("-", ".");
 
-export function TurnoverCard({ market, period, enabled }: { market: Market; period: MarketOverviewPeriod; enabled: boolean }) {
+export function TurnoverCard({ scope, market, period, enabled }: { scope: MarketOverviewScope; market: Market; period: MarketOverviewPeriod; enabled: boolean }) {
   const on = useOverviewOn("turnover");
   const query = useMarketTurnover(market, period, { enabled: enabled && on });
   return (
-    <CardShell title="거래대금 추이" card="turnover" note={`최근 ${period}거래일 · 업종 일봉`} source={query.data?.context.source}>
+    <CardShell
+      title="거래대금 추이"
+      card="turnover"
+      basis={
+        <>
+          <MarketBasisBadge scope={scope} />
+          <Badge>{period}일</Badge>
+        </>
+      }
+      source={query.data?.context.source}
+    >
       {!on ? <FeedUnavailable /> : <Loaded query={query} label="거래대금 추이" skeleton={TURNOVER_SKELETON}>
         {(card) => (
           <PartView part={card.days}>

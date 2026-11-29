@@ -3,8 +3,9 @@ import type { MarketOverviewDisclosureRadar } from "../../api/generated/MarketOv
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import { useMarketPro } from "../../api/marketOverview";
 import { useSendSymbol } from "../pages/sendSymbol";
-import { CardShell, EmptyNote, Loaded, PartView } from "./CardPart";
-import { MARKET_LABEL, scopeLabel } from "./derivedFormat";
+import { Badge } from "../ui/Badge";
+import { CardShell, EmptyNote, Loaded, PartView, ScopeBasisBadge } from "./CardPart";
+import { MARKET_LABEL } from "./derivedFormat";
 import { formatCount, signedRate, toneOf } from "./marketFormat";
 import {
   DISCLOSURE_FILTERS,
@@ -96,14 +97,16 @@ export function DisclosureRadarCard({ scope, enabled }: { scope: MarketOverviewS
     <CardShell
       title="핵심 공시 레이더"
       card="disclosures"
-      note={
+      basis={
         <>
-          <span>{scopeLabel(scope)} 기준 · OpenDART 핵심 공시</span>
+          <ScopeBasisBadge scope={scope} />
           {radar !== null && (
-            <span className="ui-badge mk-pill-badge" data-size="sm" data-testid="disclosure-total">
-              {radar.totalMatched > radar.items.length
-                ? `총 ${formatCount(radar.totalMatched)}건 중 최근 ${formatCount(radar.items.length)}건`
-                : `총 ${formatCount(radar.totalMatched)}건`}
+            <span className="mk-basis-item" data-testid="disclosure-total">
+              <Badge>
+                {radar.totalMatched > radar.items.length
+                  ? `총 ${formatCount(radar.totalMatched)}건 중 최근 ${formatCount(radar.items.length)}건`
+                  : `총 ${formatCount(radar.totalMatched)}건`}
+              </Badge>
             </span>
           )}
         </>

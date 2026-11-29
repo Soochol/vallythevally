@@ -15,7 +15,7 @@ import { useMarketSource } from "../../stores/kiwoomLink";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { feedBrokerOf, useOverviewOn } from "../status/marketFeed";
 import { Tabs, panelDomId } from "../ui/Tabs";
-import { CardShell, EmptyNote, FeedUnavailable, Loaded, PartView } from "./CardPart";
+import { CardShell, EmptyNote, FeedUnavailable, Loaded, MarketBasisBadge, PartView, ScopeBasisBadge } from "./CardPart";
 import { formatViTime, MARKET_LABEL, viKindLabel } from "./derivedFormat";
 import { formatCount, formatEok, signedEok, signedRate, toneOf } from "./marketFormat";
 
@@ -128,7 +128,7 @@ function StreakTable({ query, subject }: { query: UseQueryResult<MarketOverviewS
         <div className="mk-streaks">
           {([["순매수 연속", card.buying], ["순매도 연속", card.selling]] as const).map(([title, part]) => (
             <section key={title} aria-label={title}>
-              <h3>{title}</h3>
+              <h4>{title}</h4>
               <PartView part={part}>{(board) => <StreakRows rows={board[subject]} />}</PartView>
             </section>
           ))}
@@ -195,7 +195,12 @@ export function StockTabs({ scope, market, enabled }: { scope: MarketOverviewSco
   const ranking = useMarketRanking(rankingOf(rankingTab ? tab : "value", scope), { enabled: enabled && rankingTab });
   const source = viTab ? (kiwoomFeedOn ? vi.data?.source : undefined) : streakTab ? (streaksOn ? streaks.data?.context.source : undefined) : ranking.data?.source;
   return (
-    <CardShell title="종목" card="stocks" source={source}>
+    <CardShell
+      title="종목"
+      card="stocks"
+      basis={streakTab ? <MarketBasisBadge scope={scope} /> : <ScopeBasisBadge scope={scope} />}
+      source={source}
+    >
       <Tabs label="종목 보기" idPrefix="mk" className="mk-tabs" items={STOCK_TABS.map((entry) => ({ id: entry.id, label: entry.label }))} value={tab} onChange={(id) => setTab(id as StockTab)} />
       <div role="tabpanel" id={panelDomId("mk", tab)} aria-labelledby={`mk-tab-${tab}`} className="mk-stock-panel">
         {viTab ? (
