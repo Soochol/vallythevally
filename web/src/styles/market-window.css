@@ -188,6 +188,7 @@ button.mw-card-row:focus-visible { outline:var(--size-1) solid var(--accent); ou
 .mw-head .ui-seg { flex:none; }
 .mw-head .ui-seg .ui-seg-item { height:var(--size-20); min-width:0; padding:0 var(--size-5); font-size:var(--fs-xs); white-space:nowrap; }
 .pg { container:pg / inline-size; display:flex; flex:1; flex-direction:column; min-height:0; font-variant-numeric:tabular-nums; }
+.pg > .ui-state { flex:1; }
 .pg-head { gap:var(--size-6); }
 .pg-net { display:inline-flex; flex:none; align-items:baseline; gap:var(--size-4); min-width:0; color:var(--text-2); white-space:nowrap; }
 .pg-net b { font-size:var(--fs-s); font-weight:700; line-height:1.2; color:var(--text); }

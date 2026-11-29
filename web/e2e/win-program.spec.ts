@@ -190,3 +190,22 @@ test("종목을 바꿨다 돌아오면 캐시된 이력을 다시 조회하지 �
   await expect(page.getByTestId("program-net-qty")).toHaveText("+45");
   expect(callsA).toBe(1);
 });
+
+test("프로그램 구독 거절과 링크 끊김을 바닥 상태 자리에 표시하고 복구 시 지운다", async ({ page, scenario }) => {
+  linkStock(scenario, "005930", [point("09:00:00", 10)]);
+  await openProgramWindow(page);
+  await expect(rowsOf(page)).toHaveCount(1);
+
+  const slot = page.getByTestId("program-status-slot");
+  await emitLive(scenario, (sub) => ({ type: "sub_error", sub, code: "realtime_limit" }));
+  await expect(slot.getByTestId("feed-rejected")).toContainText("실시간 자리가 부족해 프로그램이 갱신되지 않습니다");
+
+  await emitLive(scenario, (sub) => ({ type: "feed_subscribed", sub, kind: "program" }));
+  await expect(slot.getByTestId("feed-rejected")).toHaveCount(0);
+
+  await emitLive(scenario, (sub) => ({ type: "feed_link", sub, live: false, at: kstSeconds("09:02:00") }));
+  await expect(slot.getByTestId("feed-down")).toContainText("실시간 끊김");
+
+  await emitLive(scenario, (sub) => ({ type: "feed_link", sub, live: true, at: kstSeconds("09:02:30") }));
+  await expect(slot.getByTestId("feed-down")).toHaveCount(0);
+});

@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { type CSSProperties, memo, useEffect, useMemo, useRef, useState } from "react";
 import type { ProgramTradeTimeline } from "../../api/generated/ProgramTradeTimeline";
+import type { SubErrorCode } from "../../api/generated/SubErrorCode";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { getJson } from "../../api/http";
 import type { WindowId } from "../../layout/kinds";
@@ -9,13 +10,14 @@ import { useFrameFold } from "../../lib/useFrameFold";
 import { useMarketSourceRevision } from "../../stores/kiwoomLink";
 import { marketSocket } from "../../stores/realtime";
 import { serverNow, useServerClock } from "../../stores/serverClock";
-import { ReplayStrip } from "../book-replay/ReplayStrip";
 import { resolveReplayPreviousClose } from "../book-replay/replay";
 import { useProgramReplay } from "../book-replay/useProgramReplay";
 import { useBookReplayEnabled, useWorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
 import { formatMonthDay, kstDateOf } from "../brokers/history";
 import { MarketWindowGate } from "../market-window/MarketWindowGate";
 import { MarketSymbolName, useDayQuote } from "../market-window/MarketHead";
+import { MarketFeedStatusBar } from "../market-window/MarketStatusBar";
+import { useFeedDownSince } from "../market-window/feedStatus";
 import { priceTone } from "../market-window/PriceLadder";
 import { formatQuantity, withSign } from "../market-window/format";
 import { useWindowedRows } from "../market-window/useWindowedRows";
@@ -31,8 +33,11 @@ const PROGRAM_HISTORY_STALE_MS = 15_000;
 const PROGRAM_HISTORY_GC_MS = 5 * 60_000;
 const quantityFormat = new Intl.NumberFormat("ko-KR");
 
-function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number, active: boolean): ProgramLiveState {
+function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number, active: boolean) {
   const [live, fold] = useFrameFold<ProgramLiveState>(() => EMPTY_PROGRAM_LIVE);
+  const [rejected, setRejected] = useState<SubErrorCode | null>(null);
+  const [linkLive, setLinkLive] = useState(true);
+  const [socketOpen, setSocketOpen] = useState(true);
   const resetKey = useRef(`${code}:${today}:${sourceRevision}`);
   const wasActive = useRef(active);
   useEffect(() => {
@@ -40,6 +45,8 @@ function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number,
     if (resetKey.current !== key) {
       resetKey.current = key;
       fold(() => EMPTY_PROGRAM_LIVE);
+      setRejected(null);
+      setLinkLive(true);
     }
     if (!active) {
       wasActive.current = false;
@@ -48,18 +55,38 @@ function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number,
     if (!wasActive.current) {
       wasActive.current = true;
       fold(() => EMPTY_PROGRAM_LIVE);
+      setRejected(null);
+      setLinkLive(true);
     }
     let sawRow = false;
-    return marketSocket.subscribeFeed({ symbol: code, kind: "program" }, (m) => {
+    const stopWatch = marketSocket.watch((connection) => setSocketOpen(connection.socket === "open"));
+    const stopFeed = marketSocket.subscribeFeed({ symbol: code, kind: "program" }, (m) => {
       if (m.type === "feed_program") {
+        setLinkLive(true);
         if (kstDateOf(m.row.t * 1000) !== today) return;
         sawRow = true;
         fold((state) => reduceProgramLive(state, { type: "row", row: m.row }));
-      } else if (m.type === "feed_link" && !m.live && sawRow) fold((state) => reduceProgramLive(state, { type: "gap", at: m.at }));
-      else if (m.type === "resync" && sawRow) fold((state) => reduceProgramLive(state, { type: "gap", at: Math.floor(Date.now() / 1000) }));
+      } else if (m.type === "feed_subscribed") {
+        setLinkLive(true);
+        setRejected(null);
+      } else if (m.type === "sub_error") {
+        setRejected(m.code);
+      } else if (m.type === "feed_link") {
+        setLinkLive(m.live);
+        if (!m.live && sawRow) fold((state) => reduceProgramLive(state, { type: "gap", at: m.at }));
+      } else if (m.type === "resync") {
+        setRejected(null);
+        if (sawRow) fold((state) => reduceProgramLive(state, { type: "gap", at: Math.floor(Date.now() / 1000) }));
+      }
     });
+    return () => {
+      stopWatch();
+      stopFeed();
+    };
   }, [code, today, sourceRevision, active, fold]);
-  return live;
+  const connected = linkLive && socketOpen;
+  const downSince = useFeedDownSince(connected);
+  return { live, connected, rejected, downSince };
 }
 
 const priceText = (row: ProgramRow): string => (row.price === null ? "—" : formatPrice(row.price, false));
@@ -177,7 +204,8 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     prevLiveActive.current = liveActive;
   }, [liveActive, history.refetch]);
 
-  const live = useLiveProgram(code, today, sourceRevision, liveActive);
+  const { live, connected, rejected, downSince } = useLiveProgram(code, today, sourceRevision, liveActive);
+  const feedStatus = { connected, rejected, downSince };
   const hasLive = live.latest !== null;
   const historyDate = history.data?.date ?? null;
   const isFallbackHistory = historyDate !== null && historyDate !== today;
@@ -220,12 +248,22 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
       ? resolveReplayPreviousClose(replay.previousClose, cursor.kind === "pointed" && cursor.isToday, livePreviousClose)
       : livePreviousClose;
 
+  const statusBar = (
+    <MarketFeedStatusBar
+      testId="program-status-slot"
+      feed={feedStatus}
+      subject="프로그램"
+      replay={replay}
+      replayEnabled={replayEnabled}
+    />
+  );
+
   if (replay.kind === "none") {
     return (
       <div className="mw-frame pg" data-testid="program-window" data-symbol={code} data-replay="none">
         <div className="mw-head"><MarketSymbolName code={code} /></div>
-        {replayEnabled && <ReplayStrip view={replay} subject="프로그램" showVenueBadge={false} />}
         <EmptyState title={replay.reason} />
+        {statusBar}
       </div>
     );
   }
@@ -235,7 +273,6 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
       return (
         <div className="mw-frame pg" data-testid="program-window" data-symbol={code} data-replay="past">
           <div className="mw-head"><MarketSymbolName code={code} /></div>
-          {replayEnabled && <ReplayStrip view={replay} subject="프로그램" showVenueBadge={false} />}
           <EmptyState
             title={
               replay.venueScope === "krx_archive"
@@ -243,14 +280,15 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
                 : "이 시각까지 프로그램 매매 자료가 없습니다"
             }
           />
+          {statusBar}
         </div>
       );
     }
     return (
       <div className="mw-frame pg" data-testid="program-window" data-symbol={code} data-replay="past">
         <Summary code={code} latest={replay.latest} trend={replay.trend} fallbackDate={null} />
-        {replayEnabled && <ReplayStrip view={replay} subject="프로그램" showVenueBadge={false} />}
         <Table lines={replay.lines} previousClose={effectivePreviousClose} />
+        {statusBar}
       </div>
     );
   }
@@ -263,8 +301,8 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
   return (
     <div className="mw-frame pg" data-testid="program-window" data-symbol={code}>
       {showData ? <Summary code={code} latest={latest} trend={trend} fallbackDate={fallbackDate} /> : <div className="mw-head"><MarketSymbolName code={code} /></div>}
-      {replayEnabled && <ReplayStrip view={replay} subject="프로그램" showVenueBadge={false} />}
       {content}
+      {statusBar}
     </div>
   );
 }
