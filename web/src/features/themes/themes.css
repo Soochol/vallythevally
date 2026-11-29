@@ -32,6 +32,9 @@
   font-weight: 600;
   color: var(--warning);
 }
+.thm-incomplete {
+  flex: none;
+}
 .thm-members-stale {
   display: flex;
   align-items: center;

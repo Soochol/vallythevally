@@ -9,16 +9,18 @@ import { FeedConnectGate } from "../market-window/MarketWindowGate";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { dropPendingOpen, openResult } from "../screener/resultActions";
 import { Badge } from "../ui/Badge";
+import { LiveStatus } from "../ui/LiveStatus";
 import { Segmented } from "../ui/Segmented";
+import { useWindowVisible } from "../workspace/windowVisibility";
 import { symbolDragProps } from "../../stores/symbolDrag";
 import { resolveThemeMemberRole } from "./themeRole";
 import "./themes.css";
 
 type SortKey = "rate" | "breadth" | "count";
 
-function ThemeMembersPanel({ code, leaders, windowId }: { code: string; leaders: readonly string[]; windowId: WindowId }) {
+function ThemeMembersPanel({ code, leaders, polling, windowId }: { code: string; leaders: readonly string[]; polling: boolean; windowId: WindowId }) {
   const queryClient = useQueryClient();
-  const query = useKiwoomThemeMembers(code, true, 1);
+  const query = useKiwoomThemeMembers(code, true, 1, polling);
 
   if (query.isPending && query.data === undefined) {
     return <div className="thm-members"><span className="thm-meta">구성 종목을 불러오는 중…</span></div>;
@@ -70,9 +72,12 @@ function ThemeMembersPanel({ code, leaders, windowId }: { code: string; leaders:
 export function ThemesWindow({ id }: { id: WindowId }) {
   const link = useFeedLink();
   const connected = link === null || link.state === "connected";
+  const windowVisible = useWindowVisible();
   const [sort, setSort] = useState<SortKey>("rate");
   const [expanded, setExpanded] = useState<string | null>(null);
-  const query = useKiwoomThemes(1, connected);
+  const [stopped, setStopped] = useState(false);
+  const polling = connected && windowVisible && !stopped;
+  const query = useKiwoomThemes(1, connected, polling);
 
   useEffect(() => dropPendingOpen, []);
 
@@ -105,10 +110,27 @@ export function ThemesWindow({ id }: { id: WindowId }) {
           onChange={setSort}
         />
         <span className="thm-spacer" />
+        {query.data?.complete === false && (
+          <Badge tone="warning" className="thm-incomplete">
+            {`일부만 받음 · ${query.data.skipped}개 빠짐`}
+          </Badge>
+        )}
         {query.isError && query.data !== undefined && (
           <span className="thm-stale" role="status" data-testid="themes-stale">받지 못했습니다</span>
         )}
-        <span className="thm-meta">{themes.length > 0 ? `${themes.length}개 테마` : "테마 리더보드"}</span>
+        <span className="thm-meta thm-count">{themes.length > 0 ? `${themes.length}개 테마` : "테마 리더보드"}</span>
+        {connected && (
+          <LiveStatus
+            fetchedAt={query.data?.fetchedAt ?? null}
+            cadence="themes"
+            failure={query.isError ? "테마 목록을 받지 못했습니다" : null}
+            loading={query.isFetching && query.data === undefined}
+            live={polling}
+            stopped={stopped}
+            statusTestId="themes-live-status"
+            onToggle={() => setStopped((prev) => !prev)}
+          />
+        )}
       </div>
       <div className="thm-body">
         {!connected ? (
@@ -145,7 +167,7 @@ export function ThemesWindow({ id }: { id: WindowId }) {
                   </div>
                   <span className="thm-num thm-meta">{theme.rising}/{theme.stockCount} ({upPct}%)</span>
                 </button>
-                {isOpen && <ThemeMembersPanel code={theme.code} leaders={theme.leaders ?? []} windowId={id} />}
+                {isOpen && <ThemeMembersPanel code={theme.code} leaders={theme.leaders ?? []} polling={polling} windowId={id} />}
               </div>
             );
           })
