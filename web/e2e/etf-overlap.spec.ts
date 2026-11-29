@@ -3,6 +3,7 @@ import type { EtfFundDetail } from "../src/api/generated/EtfFundDetail";
 import { ETF_DETAILS, etfDetailOf, etfHoldersOf } from "./fixtures/etf-data";
 import { contrastOf, inkAndFill } from "./contrast";
 import { cell, expect, type Scenario, test } from "./harness";
+import { expectNoHorizontalScroll, expectTouchTargets } from "./phone";
 
 const MEGA = etfDetailOf("444200");
 const SEMI = etfDetailOf("091160");
@@ -178,11 +179,11 @@ test("유사 ETF 탭은 겹침 순으로 보여 주고 나비 비교 클릭으�
 test.describe("390px", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("모바일에서 겹침 행렬과 나비 막대가 가로 오버플로 없이 표시된다", async ({ page }) => {
+  test("휴대폰에서 겹침 행렬과 나비 막대가 가로 넘침과 터치 대상 기준을 지킨다", async ({ page }) => {
     await page.goto("/etf?tab=overlap&basket=444200,091160,426030");
     await expect(matrix(page)).toBeVisible();
-    const wrapOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
-    expect(wrapOverflow).toBe(true);
+    await expectTouchTargets(page);
+    await expectNoHorizontalScroll(page);
 
     await matrix(page).locator('[data-row="444200"][data-column="091160"]').click();
     const butterfly = page.getByRole("region", { name: "공통 종목 나비 막대" });
@@ -192,6 +193,7 @@ test.describe("390px", () => {
     );
     expect(trackWidths.length).toBeGreaterThan(0);
     for (const width of trackWidths) expect(width).toBeGreaterThanOrEqual(20);
+    await expectNoHorizontalScroll(page);
   });
 });
 

@@ -1,4 +1,5 @@
 import { expect, test, type Scenario } from "./harness";
+import { expectInputsReadable, expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
 
 interface HistoryDayFixture {
   readonly day: string;
@@ -468,4 +469,38 @@ test("같은 날 같은 종목 다회 거래를 좌측 슬림 카드로 묶고 �
   await expect(page.locator('[data-group-key="2026-11-27|328130"]')).toHaveAttribute("data-group-count", "2");
   await page.getByRole("group", { name: "정렬" }).getByRole("button", { name: "수익률", exact: true }).click();
   await expect(page.locator('[data-group-key="2026-11-27|328130"]')).toHaveAttribute("data-group-count", "2");
+});
+
+test.describe("휴대폰 매매 복기", () => {
+  test.use(PHONE);
+
+  test("390×844에서 겹친 세로 스크롤 없이 차트 높이가 400px 이하이고 터치 대상과 넘침 기준을 지킨다", async ({ page, scenario }) => {
+    seedJournalHistory(scenario, [
+      {
+        day: "2026-11-09",
+        executions: [
+          { orderNo: "M1B1", code: "005930", name: "삼성전자", side: "buy", quantity: 10, price: 70_000, time: "09:15:00", venue: "krx" },
+          { orderNo: "M1S1", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 72_000, time: "10:10:00", venue: "krx" },
+        ],
+      },
+    ]);
+    await page.goto("/journal");
+    await expect(page.getByTestId("journal-list-count")).toHaveText("거래 1건");
+
+    const rowsStyle = await page.locator(".jrn-rows").evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { overflowY: s.overflowY, maxHeight: s.maxHeight };
+    });
+    expect(rowsStyle.overflowY).toBe("visible");
+    expect(rowsStyle.maxHeight).toBe("none");
+
+    const chartBox = page.locator(".jrn-chart-box");
+    await chartBox.scrollIntoViewIfNeeded();
+    const box = (await chartBox.boundingBox())!;
+    expect(box.height).toBeLessThanOrEqual(400);
+
+    await expectTouchTargets(page);
+    await expectNoHorizontalScroll(page);
+    await expectInputsReadable(page);
+  });
 });

@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { ETF_DETAILS, ETF_FUNDS, etfDetailOf, withEtfMa } from "./fixtures/etf-data";
 import { contrastOf, inkAndFill } from "./contrast";
 import { cell, expect, test } from "./harness";
+import { emulateSafeArea, expectInputsReadable, expectNoHorizontalScroll, expectSafeAreaRespected, expectTouchTargets } from "./phone";
 import { selectOption } from "./select-option";
 
 const MEGA = etfDetailOf("444200");
@@ -576,10 +577,18 @@ test.describe("390px", () => {
     await page.goto("/etf");
     await expect(list(page)).toBeVisible();
     await expect(page.getByRole("heading", { level: 2 })).toHaveCount(0);
+    const firstItem = list(page).locator(".etf-item").first();
+    expect((await firstItem.boundingBox())!.height).toBeGreaterThanOrEqual(56);
+    await expectTouchTargets(page);
+    await expectNoHorizontalScroll(page);
+    await expectInputsReadable(page);
+
     await fundButton(page, "444200").click();
     await expect(page.getByRole("heading", { name: MEGA.fund.name, level: 2 })).toBeVisible();
     await expect(list(page)).toBeHidden();
-    await page.getByRole("button", { name: "목록", exact: true }).click();
+    const backBtn = page.getByRole("button", { name: "목록", exact: true });
+    expect((await backBtn.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
+    await backBtn.click();
     await expect(list(page)).toBeVisible();
     await expect(page.getByRole("heading", { level: 2 })).toHaveCount(0);
   });
@@ -590,13 +599,27 @@ test.describe("390px", () => {
     await expect(list(page)).toBeHidden();
   });
 
-  test("390px 상세에서 비교 독이 보이고 탭 줄은 한 줄이다", async ({ page }) => {
+  test("390px 상세에서 비교 독이 탭 줄 위 safe-area 안에 놓이고 구성 종목이 두 줄 목록으로 보인다", async ({ page }) => {
     await page.goto("/etf?code=444200&tab=holdings&basket=444200,091160");
+    await emulateSafeArea(page);
+    const dock = page.getByRole("region", { name: "비교 바구니 관리", exact: true });
+    await expect(dock).toBeVisible();
     await expect(page.getByRole("list", { name: "비교 바구니" }).locator("li")).toHaveCount(2);
     await expect(page.getByRole("button", { name: "겹침 보기" })).toBeVisible();
+
+    const phoneTabs = page.getByRole("navigation", { name: "휴대폰 탭" });
+    const [dockBox, tabsBox] = [(await dock.boundingBox())!, (await phoneTabs.boundingBox())!];
+    expect(dockBox.y + dockBox.height).toBeLessThanOrEqual(tabsBox.y + 1);
+    await expectSafeAreaRespected(page, dock);
+
     const tabs = page.getByRole("tablist", { name: "ETF 상세" }).getByRole("tab");
     const tops = await tabs.evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().top)));
     expect(new Set(tops).size).toBe(1);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+    const holdingsList = page.getByRole("list", { name: "구성 종목 목록" });
+    await expect(holdingsList).toBeVisible();
+    expect((await holdingsList.locator(".etf-holding-row").first().boundingBox())!.height).toBeGreaterThanOrEqual(56);
+    await expectTouchTargets(page, { allow: [".etf-tile"] });
+    await expectNoHorizontalScroll(page);
   });
 });
