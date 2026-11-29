@@ -239,6 +239,10 @@ impl Accounts {
         self.by_ref(input.account.as_deref())?.place(input).await
     }
 
+    pub async fn place_with_detail(&self, input: api::OrderPlaceInput) -> Result<super::orders::PlacedOrder, TradingError> {
+        self.by_ref(input.account.as_deref())?.place_with_detail(input).await
+    }
+
     pub async fn modify(&self, input: api::OrderModifyInput) -> Result<api::OrderCommand, TradingError> {
         self.by_ref(input.account.as_deref())?.modify(input).await
     }

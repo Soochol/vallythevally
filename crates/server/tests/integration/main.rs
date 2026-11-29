@@ -5,6 +5,7 @@ use common::support;
 mod abandoned_kiwoom_requests;
 mod account_login;
 mod accumulate_executor;
+mod accumulate_live;
 mod adjustment_basis;
 mod allowlist;
 mod book_replay;

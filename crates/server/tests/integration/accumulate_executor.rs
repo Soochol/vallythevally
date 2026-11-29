@@ -11,7 +11,7 @@ use server::accumulate::{
     SkipReason, SymbolStatus, Weekdays, Won,
 };
 use server::alert::MemorySink;
-use server::api::{self, ExcludeKind, OrdersSwitchInput};
+use server::api::{self, ExcludeKind, OrderCommand, OrderCommandKind, OrderCommandState, OrdersSwitchInput, UnixSeconds};
 use server::app::{ApplicationInputs, application};
 use server::calendar::is_trading_day as calendar_is_trading_day;
 use server::clock::{Clock, kst};
@@ -27,7 +27,7 @@ use server::market_source::vi::{ViAlert, ViDirection, ViMarket, ViSignal};
 use server::screener::store::Store as ScreenerStore;
 use server::shared_data::{CollectorPaths, CollectorPathsSlot};
 use server::symbols::{Directory, SymbolDirectory};
-use server::trading::AccountReadiness;
+use server::trading::{AccountReadiness, PlacedOrder, TradingError};
 
 const DEFAULT_ACCOUNT: &str = "acc-kiwoom-01";
 const SAMSUNG: &str = "005930";
@@ -100,6 +100,38 @@ impl AccumulateEnv for FakeEnv {
     fn buying_power<'a>(&'a self, account_ref: &'a str, _code: StockCode, _price_won: Won) -> BoxFuture<'a, Option<Won>> {
         let result = self.state.lock().unwrap().buying_power.get(account_ref).copied().flatten();
         Box::pin(async move { result })
+    }
+
+    fn place_order<'a>(&'a self, input: api::OrderPlaceInput) -> BoxFuture<'a, Result<PlacedOrder, TradingError>> {
+        Box::pin(async move {
+            Ok(PlacedOrder {
+                command: OrderCommand {
+                    command_id: input.command_id,
+                    account_ref: input.account.unwrap_or_default(),
+                    kind: OrderCommandKind::Buy,
+                    code: Some(input.code),
+                    venue: input.venue,
+                    quantity: Some(input.quantity),
+                    price: input.price,
+                    target_order_no: None,
+                    state: OrderCommandState::Accepted,
+                    reason: None,
+                    order_no: Some("0001001".into()),
+                    reconciled: false,
+                    created_at: UnixSeconds(1),
+                    updated_at: UnixSeconds(1),
+                },
+                market_closed: false,
+            })
+        })
+    }
+
+    fn order_command<'a>(&'a self, _command_id: &'a str) -> BoxFuture<'a, Option<OrderCommand>> {
+        Box::pin(async { None })
+    }
+
+    fn executions_on<'a>(&'a self, _account_ref: &'a str, _day: KstDate) -> BoxFuture<'a, Result<Vec<api::TradingExecution>, TradingError>> {
+        Box::pin(async { Ok(Vec::new()) })
     }
 }
 
@@ -354,7 +386,7 @@ async fn missed_runs_execute_before_1515_and_mark_missed_after_1515() {
 }
 
 #[tokio::test]
-async fn live_rule_skips_as_live_not_ready_and_daily_limit_tracks_live_spend() {
+async fn live_rule_places_pending_order_and_daily_limit_tracks_live_spend() {
     let dir = tempfile::tempdir().unwrap();
     let db = AppDb::open(&dir.path().join("vally.db")).await.unwrap();
     let store = AccumulateStore::new(db);
@@ -369,8 +401,9 @@ async fn live_rule_skips_as_live_not_ready_and_daily_limit_tracks_live_spend() {
     let service = AccumulateService::new(store.clone(), Clock::fake(kst(monday, 9, 5, 0)), env.clone(), Some(sink.clone()));
     let runs = service.run_due_once().await.unwrap();
     assert_eq!(runs.len(), 1);
-    assert_eq!(runs[0].outcome, Outcome::Skipped);
-    assert_eq!(runs[0].reason, Some(SkipReason::LiveNotReady));
+    assert_eq!(runs[0].outcome, Outcome::Pending);
+    assert_eq!(runs[0].reason, None);
+    assert_eq!(runs[0].command_id.as_deref(), Some("acc-r-live-20261130"));
     assert_eq!((runs[0].quantity, runs[0].price_won, runs[0].amount_won), (2, Won(34_000), Won(68_000)));
     assert!(!runs[0].notified);
     assert!(sink.messages().is_empty());
@@ -554,7 +587,7 @@ async fn manual_dry_run_never_mutates_rule_state_idempotency_or_alerts() {
     let scheduled = service.run_due_once().await.unwrap();
     assert_eq!(scheduled.len(), 1);
     assert_eq!(scheduled[0].trigger, RunTrigger::Scheduled);
-    assert_eq!(scheduled[0].reason, Some(SkipReason::LiveNotReady));
+    assert_eq!(scheduled[0].outcome, Outcome::Pending);
 }
 
 struct LiveScriptedTransport;

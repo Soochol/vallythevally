@@ -1039,7 +1039,7 @@ fn venue(labels: &[&str]) -> Result<Venue, TradingError> {
     Err(TradingError::Unreadable("거래소구분"))
 }
 
-fn is_kiwoom_market_closed(failure: &crate::kiwoom::error::Failure) -> bool {
+pub(super) fn is_kiwoom_market_closed(failure: &crate::kiwoom::error::Failure) -> bool {
     failure.category() == KiwoomCategory::BusinessRejected
         && failure.vendor_reason().map(|reason| reason.number()) == Some(KIWOOM_MARKET_CLOSED_REASON)
 }

@@ -1,24 +1,29 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::num::NonZeroU64;
 use std::sync::{Arc, RwLock};
 
 use domain::{KstDate, KstTime, StockCode, TimeOfDay, Venue};
 use futures::future::BoxFuture;
+use sha2::{Digest, Sha256};
 use tokio::sync::{Mutex, broadcast, watch};
 
-use super::evaluate::{AccountStatus, Evaluation, EvaluationInput, QuoteSnapshot, SymbolStatus, evaluate, reference_price};
+use super::evaluate::{AccountStatus, Evaluation, EvaluationInput, QuoteSnapshot, SymbolStatus, evaluate, reference_price, settled_carry};
 use super::notify::notify_if_needed;
 use super::schedule::{due_on, scheduled_time};
 use super::store::{AccumulateStore, RecordRunOutcome, RunOutcomeUpdate, StoreError};
-use super::types::{AccumulateRule, AccumulateRun, AccumulateSettings, NewRun, OrderKind, Outcome, RuleMode, RunTrigger, SkipReason, Won};
+use super::types::{AccumulateRule, AccumulateRun, AccumulateSettings, Basis, NewRun, OrderKind, Outcome, RuleMode, RunTrigger, SkipReason, Won};
 use crate::alert::AlertSink;
-use crate::api::{ExcludeKind, OrderSide};
+use crate::api::{self, ExcludeKind, OrderCommandState, OrderRejectReason, OrderSide, OrderType};
 use crate::calendar::is_trading_day as calendar_is_trading_day;
 use crate::clock::Clock;
 use crate::market::hub::HubHandle;
 use crate::market_source::{MarketSource, Priority};
 use crate::shared_data::CollectorPathsSlot;
 use crate::symbols::SymbolDirectory;
-use crate::trading::{AccountReadiness, Accounts};
+use crate::trading::{AccountChanged, AccountReadiness, Accounts, PlacedOrder, TradingError};
+
+const MAX_PLAIN_RULE_ID_IN_COMMAND: usize = 51;
+const MAX_HASHED_PREFIX_LEN: usize = 32;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AccumulateEvent {
@@ -32,6 +37,12 @@ pub trait AccumulateEnv: Send + Sync + 'static {
     fn symbol_status<'a>(&'a self, code: StockCode) -> BoxFuture<'a, SymbolStatus>;
     fn quote<'a>(&'a self, code: StockCode, order_kind: OrderKind) -> BoxFuture<'a, QuoteSnapshot>;
     fn buying_power<'a>(&'a self, account_ref: &'a str, code: StockCode, price_won: Won) -> BoxFuture<'a, Option<Won>>;
+    fn place_order<'a>(&'a self, input: api::OrderPlaceInput) -> BoxFuture<'a, Result<PlacedOrder, TradingError>>;
+    fn order_command<'a>(&'a self, command_id: &'a str) -> BoxFuture<'a, Option<api::OrderCommand>>;
+    fn executions_on<'a>(&'a self, account_ref: &'a str, day: KstDate) -> BoxFuture<'a, Result<Vec<api::TradingExecution>, TradingError>>;
+    fn subscribe_account_changes(&self) -> Option<broadcast::Receiver<AccountChanged>> {
+        None
+    }
 }
 
 pub struct LiveAccumulateEnv {
@@ -109,6 +120,130 @@ impl AccumulateEnv for LiveAccumulateEnv {
                 .map(|orderable| Won(orderable.amount))
         })
     }
+
+    fn place_order<'a>(&'a self, input: api::OrderPlaceInput) -> BoxFuture<'a, Result<PlacedOrder, TradingError>> {
+        Box::pin(async move { self.accounts.place_with_detail(input).await })
+    }
+
+    fn order_command<'a>(&'a self, command_id: &'a str) -> BoxFuture<'a, Option<api::OrderCommand>> {
+        Box::pin(async move { self.accounts.command(command_id).await.ok() })
+    }
+
+    fn executions_on<'a>(&'a self, account_ref: &'a str, day: KstDate) -> BoxFuture<'a, Result<Vec<api::TradingExecution>, TradingError>> {
+        Box::pin(async move { self.accounts.executions_on(Some(account_ref), day).await.map(|reply| reply.executions) })
+    }
+
+    fn subscribe_account_changes(&self) -> Option<broadcast::Receiver<AccountChanged>> {
+        Some(self.accounts.subscribe_changes())
+    }
+}
+
+pub fn deterministic_command_id(rule_id: &str, trading_day: KstDate) -> String {
+    let day = trading_day.yyyymmdd();
+    let is_safe = !rule_id.is_empty() && rule_id.len() <= MAX_PLAIN_RULE_ID_IN_COMMAND && rule_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    if is_safe {
+        return format!("acc-{rule_id}-{day}");
+    }
+    let prefix: String = rule_id
+        .bytes()
+        .filter(|b| b.is_ascii_alphanumeric() || *b == b'-' || *b == b'_')
+        .take(MAX_HASHED_PREFIX_LEN)
+        .map(char::from)
+        .collect();
+    let digest = Sha256::digest(rule_id.as_bytes());
+    let mut hash_hex = String::with_capacity(16);
+    for byte in &digest[..8] {
+        use std::fmt::Write;
+        let _ = write!(&mut hash_hex, "{byte:02x}");
+    }
+    if prefix.is_empty() {
+        format!("acc-{hash_hex}-{day}")
+    } else {
+        format!("acc-{prefix}-{hash_hex}-{day}")
+    }
+}
+
+pub fn map_reject_reason(reason: Option<OrderRejectReason>) -> SkipReason {
+    match reason {
+        Some(
+            OrderRejectReason::OrdersOff
+            | OrderRejectReason::NotConnected
+            | OrderRejectReason::AuthBlocked
+            | OrderRejectReason::AccountChanged
+            | OrderRejectReason::UnknownPending,
+        ) => SkipReason::AccountUnavailable,
+        Some(OrderRejectReason::BuyOverBuyingPower) => SkipReason::InsufficientCash,
+        Some(OrderRejectReason::HighValueUnconfirmed) => SkipReason::NeedsConfirmation,
+        _ => SkipReason::BrokerRejected,
+    }
+}
+
+fn map_trading_error(error: &TradingError) -> (Outcome, SkipReason) {
+    match error {
+        TradingError::Off
+        | TradingError::FileUnusable(_)
+        | TradingError::AccountChanged
+        | TradingError::UnknownAccount
+        | TradingError::UnknownKey
+        | TradingError::NoKisAccount
+        | TradingError::KisNotConnected => (Outcome::Skipped, SkipReason::AccountUnavailable),
+        TradingError::BadRequest(_)
+        | TradingError::Unreadable(_)
+        | TradingError::SameAccount(_)
+        | TradingError::CommandNotFound
+        | TradingError::TailMismatch => (Outcome::Skipped, SkipReason::BrokerRejected),
+        TradingError::Kiwoom(_) | TradingError::Kis(_) | TradingError::Journal(_) => (Outcome::Failed, SkipReason::UnknownOutcome),
+    }
+}
+
+fn order_place_input(rule: &AccumulateRule, command_id: String, quantity: NonZeroU64, price_won: Won, order_kind: OrderKind) -> api::OrderPlaceInput {
+    let (order_type, price) = match order_kind {
+        OrderKind::Market => (OrderType::Market, None),
+        OrderKind::LimitCurrent => (OrderType::Limit, Some(price_won.get())),
+        OrderKind::BestLimit => (OrderType::BestLimit, None),
+    };
+    api::OrderPlaceInput {
+        account: Some(rule.account_ref.clone()),
+        command_id,
+        code: rule.code.as_str().to_owned(),
+        side: OrderSide::Buy,
+        quantity: quantity.get(),
+        price,
+        order_type,
+        venue: Some(api::Venue::Krx),
+        confirm_high_value: false,
+    }
+}
+
+fn same_order_no(a: &str, b: &str) -> bool {
+    let a = a.trim().trim_start_matches('0');
+    let b = b.trim().trim_start_matches('0');
+    !a.is_empty() && a == b
+}
+
+fn aggregate_fills(order_no: &str, executions: &[api::TradingExecution]) -> (u64, Won) {
+    let mut qty = 0u64;
+    let mut amt = 0u64;
+    for execution in executions {
+        if execution.side == OrderSide::Buy && same_order_no(&execution.order_no, order_no) {
+            qty = qty.saturating_add(execution.quantity);
+            amt = amt.saturating_add(execution.quantity.saturating_mul(execution.price));
+        }
+    }
+    (qty, Won(amt))
+}
+
+fn rule_budget_for_settlement(rule: &AccumulateRule) -> Won {
+    match rule.basis {
+        Basis::Amount(base) => {
+            if rule.carry_enabled {
+                base.saturating_add(rule.carry_won)
+            } else {
+                base
+            }
+        }
+        Basis::Quantity(_) => Won::ZERO,
+    }
 }
 
 struct RunnerCore {
@@ -116,6 +251,7 @@ struct RunnerCore {
     clock: Clock,
     env: Arc<dyn AccumulateEnv>,
     alert_sink: RwLock<Option<Arc<dyn AlertSink>>>,
+    closed_days: RwLock<HashSet<KstDate>>,
     events: broadcast::Sender<AccumulateEvent>,
     serialize: Mutex<()>,
 }
@@ -134,6 +270,7 @@ impl AccumulateService {
             clock,
             env,
             alert_sink: RwLock::new(alert_sink),
+            closed_days: RwLock::new(HashSet::new()),
             events,
             serialize: Mutex::new(()),
         });
@@ -145,7 +282,7 @@ impl AccumulateService {
     }
 
     pub fn is_trading_day(&self, day: KstDate) -> bool {
-        self.core.env.is_trading_day(day)
+        self.core.is_trading_day(day)
     }
 
     pub fn set_alert_sink(&self, sink: Option<Arc<dyn AlertSink>>) {
@@ -165,6 +302,16 @@ impl AccumulateService {
         self.core.run_due_once().await
     }
 
+    pub async fn sync_fills_once(&self) -> Result<Vec<AccumulateRun>, StoreError> {
+        let today = self.core.clock.now().kst_date();
+        self.core.reconcile_pending_on(today, false).await
+    }
+
+    pub async fn settle_eod_once(&self) -> Result<Vec<AccumulateRun>, StoreError> {
+        let today = self.core.clock.now().kst_date();
+        self.core.reconcile_pending_on(today, true).await
+    }
+
     pub async fn dry_run_once(&self, rule_id: &str) -> Result<Option<AccumulateRun>, StoreError> {
         self.core.dry_run_once(rule_id).await
     }
@@ -180,13 +327,31 @@ fn missed_cutoff(day: KstDate) -> KstTime {
     KstTime::from_kst_civil(day, TimeOfDay::hms(15, 16, 0).expect("15:16은 유효한 시각이다"))
 }
 
+fn eod_settle_time(day: KstDate) -> KstTime {
+    KstTime::from_kst_civil(day, TimeOfDay::hms(15, 40, 0).expect("15:40은 유효한 시각이다"))
+}
+
 fn next_day_check(day: KstDate) -> KstTime {
     KstTime::from_kst_civil(day.add_days(1), TimeOfDay::hms(0, 0, 5).expect("00:00:05는 유효한 시각이다"))
+}
+
+enum ScheduledStep {
+    None,
+    Recorded(AccumulateRun),
+    MarketClosed,
 }
 
 impl RunnerCore {
     fn alert_sink(&self) -> Option<Arc<dyn AlertSink>> {
         self.alert_sink.read().expect("알림 싱크 읽기 잠금").clone()
+    }
+
+    fn is_trading_day(&self, day: KstDate) -> bool {
+        !self.closed_days.read().expect("휴장일 캐시 읽기 잠금").contains(&day) && self.env.is_trading_day(day)
+    }
+
+    fn mark_closed_day(&self, day: KstDate) {
+        self.closed_days.write().expect("휴장일 캐시 쓰기 잠금").insert(day);
     }
 
     async fn evaluate_rule(&self, rule: &AccumulateRule, settings: AccumulateSettings, today_live_spent_won: Won) -> Evaluation {
@@ -263,11 +428,20 @@ impl RunnerCore {
         }
     }
 
+    async fn settle_past_pending_days(&self) -> Result<(), StoreError> {
+        let today = self.clock.now().kst_date();
+        let past_days = self.store.pending_days_before(today).await?;
+        for day in past_days {
+            self.reconcile_pending_on(day, true).await?;
+        }
+        Ok(())
+    }
+
     async fn run_due_once(&self) -> Result<Vec<AccumulateRun>, StoreError> {
         let _guard = self.serialize.lock().await;
         let now = self.clock.now();
         let today = now.kst_date();
-        if !self.env.is_trading_day(today) {
+        if !self.is_trading_day(today) {
             return Ok(Vec::new());
         }
         let cutoff = missed_cutoff(today);
@@ -280,7 +454,7 @@ impl RunnerCore {
             .filter(|rule| {
                 rule.enabled
                     && !ran_today.contains(&rule.id)
-                    && due_on(rule.cycle, today, |day| self.env.is_trading_day(day))
+                    && due_on(rule.cycle, today, |day| self.is_trading_day(day))
                     && rule.created_at <= scheduled_time(today, rule.at_minute).unix()
             })
             .collect();
@@ -294,10 +468,12 @@ impl RunnerCore {
                 if let Some(run) = self.record_missed(&rule, today, step_now).await? {
                     recorded.push(run);
                 }
-            } else if step_now >= run_at
-                && let Some(run) = self.execute_scheduled_rule(&rule, today, step_now).await?
-            {
-                recorded.push(run);
+            } else if step_now >= run_at {
+                match self.execute_scheduled_rule(&rule, today, step_now).await? {
+                    ScheduledStep::Recorded(run) => recorded.push(run),
+                    ScheduledStep::MarketClosed => break,
+                    ScheduledStep::None => {}
+                }
             }
         }
         Ok(recorded)
@@ -332,91 +508,10 @@ impl RunnerCore {
         }
     }
 
-    async fn execute_scheduled_rule(&self, rule: &AccumulateRule, today: KstDate, now: KstTime) -> Result<Option<AccumulateRun>, StoreError> {
-        if self.store.has_scheduled_run(&rule.id, today).await? {
-            return Ok(None);
-        }
-        let settings = self.store.get_settings().await?;
-        let today_live_spent = self.store.today_live_spent_won(today).await?;
-        let decision = self.evaluate_rule(rule, settings, today_live_spent).await;
-        let stamp = now.unix();
-
-        let (new_run, progress_update): (NewRun, Option<(u64, Won, Option<Won>)>) = match decision {
-            Evaluation::DryRun { quantity, price_won, amount_won, carry_after } => (
-                NewRun {
-                    rule_id: rule.id.clone(),
-                    trading_day: today,
-                    trigger: RunTrigger::Scheduled,
-                    outcome: Outcome::DryRun,
-                    reason: None,
-                    code: rule.code,
-                    account_ref: rule.account_ref.clone(),
-                    quantity: quantity.get(),
-                    price_won,
-                    amount_won,
-                    filled_quantity: 0,
-                    filled_amount_won: Won::ZERO,
-                    command_id: None,
-                    notified: false,
-                    created_at: stamp,
-                    updated_at: stamp,
-                },
-                Some((quantity.get(), amount_won, Some(carry_after))),
-            ),
-            Evaluation::Skip { reason, price_won, carry_after } => (
-                NewRun {
-                    rule_id: rule.id.clone(),
-                    trading_day: today,
-                    trigger: RunTrigger::Scheduled,
-                    outcome: Outcome::Skipped,
-                    reason: Some(reason),
-                    code: rule.code,
-                    account_ref: rule.account_ref.clone(),
-                    quantity: 0,
-                    price_won,
-                    amount_won: Won::ZERO,
-                    filled_quantity: 0,
-                    filled_amount_won: Won::ZERO,
-                    command_id: None,
-                    notified: false,
-                    created_at: stamp,
-                    updated_at: stamp,
-                },
-                carry_after.map(|carry| (0, Won::ZERO, Some(carry))),
-            ),
-            Evaluation::PlaceOrder { quantity, price_won, amount_won, .. } => (
-                NewRun {
-                    rule_id: rule.id.clone(),
-                    trading_day: today,
-                    trigger: RunTrigger::Scheduled,
-                    outcome: Outcome::Skipped,
-                    reason: Some(SkipReason::LiveNotReady),
-                    code: rule.code,
-                    account_ref: rule.account_ref.clone(),
-                    quantity: quantity.get(),
-                    price_won,
-                    amount_won,
-                    filled_quantity: 0,
-                    filled_amount_won: Won::ZERO,
-                    command_id: None,
-                    notified: false,
-                    created_at: stamp,
-                    updated_at: stamp,
-                },
-                None,
-            ),
-        };
-
-        let RecordRunOutcome::Recorded(mut run) = self.store.record_run(&new_run).await? else {
-            return Ok(None);
-        };
-
-        if let Some((add_qty, add_cost, carry)) = progress_update {
-            self.store.apply_scheduled_progress(&rule.id, add_qty, add_cost, carry, stamp).await?;
-        }
-
+    async fn maybe_notify_and_mark(&self, mut run: AccumulateRun, mode: RuleMode, now: KstTime) -> Result<AccumulateRun, StoreError> {
         let sink = self.alert_sink();
-        if notify_if_needed(sink.as_ref(), &run, rule.mode, now).await
+        if !run.notified
+            && notify_if_needed(sink.as_ref(), &run, mode, now).await
             && let Some(updated) = self
                 .store
                 .update_run_outcome(
@@ -435,9 +530,305 @@ impl RunnerCore {
         {
             run = updated;
         }
+        Ok(run)
+    }
 
-        let _ = self.events.send(AccumulateEvent::RunRecorded(run.clone()));
-        Ok(Some(run))
+    async fn transition_terminal(
+        &self,
+        run: &AccumulateRun,
+        mode: RuleMode,
+        outcome: Outcome,
+        reason: Option<SkipReason>,
+        now: KstTime,
+    ) -> Result<AccumulateRun, StoreError> {
+        let updated = self
+            .store
+            .update_run_outcome(
+                run.id,
+                RunOutcomeUpdate {
+                    outcome,
+                    reason,
+                    filled_quantity: run.filled_quantity,
+                    filled_amount_won: run.filled_amount_won,
+                    command_id: run.command_id.as_deref(),
+                    notified: run.notified,
+                    now: now.unix(),
+                },
+            )
+            .await?
+            .unwrap_or_else(|| run.clone());
+        let final_run = self.maybe_notify_and_mark(updated, mode, now).await?;
+        let _ = self.events.send(AccumulateEvent::RunRecorded(final_run.clone()));
+        Ok(final_run)
+    }
+
+    async fn execute_scheduled_rule(&self, rule: &AccumulateRule, today: KstDate, now: KstTime) -> Result<ScheduledStep, StoreError> {
+        if self.store.has_scheduled_run(&rule.id, today).await? {
+            return Ok(ScheduledStep::None);
+        }
+        let settings = self.store.get_settings().await?;
+        let today_live_spent = self.store.today_live_spent_won(today).await?;
+        let decision = self.evaluate_rule(rule, settings, today_live_spent).await;
+        let stamp = now.unix();
+
+        match decision {
+            Evaluation::DryRun { quantity, price_won, amount_won, carry_after } => {
+                let new_run = NewRun {
+                    rule_id: rule.id.clone(),
+                    trading_day: today,
+                    trigger: RunTrigger::Scheduled,
+                    outcome: Outcome::DryRun,
+                    reason: None,
+                    code: rule.code,
+                    account_ref: rule.account_ref.clone(),
+                    quantity: quantity.get(),
+                    price_won,
+                    amount_won,
+                    filled_quantity: 0,
+                    filled_amount_won: Won::ZERO,
+                    command_id: None,
+                    notified: false,
+                    created_at: stamp,
+                    updated_at: stamp,
+                };
+                let RecordRunOutcome::Recorded(run) = self.store.record_run(&new_run).await? else {
+                    return Ok(ScheduledStep::None);
+                };
+                self.store.apply_scheduled_progress(&rule.id, quantity.get(), amount_won, Some(carry_after), stamp).await?;
+                let _ = self.events.send(AccumulateEvent::RunRecorded(run.clone()));
+                Ok(ScheduledStep::Recorded(run))
+            }
+            Evaluation::Skip { reason, price_won, carry_after } => {
+                let new_run = NewRun {
+                    rule_id: rule.id.clone(),
+                    trading_day: today,
+                    trigger: RunTrigger::Scheduled,
+                    outcome: Outcome::Skipped,
+                    reason: Some(reason),
+                    code: rule.code,
+                    account_ref: rule.account_ref.clone(),
+                    quantity: 0,
+                    price_won,
+                    amount_won: Won::ZERO,
+                    filled_quantity: 0,
+                    filled_amount_won: Won::ZERO,
+                    command_id: None,
+                    notified: false,
+                    created_at: stamp,
+                    updated_at: stamp,
+                };
+                let RecordRunOutcome::Recorded(run) = self.store.record_run(&new_run).await? else {
+                    return Ok(ScheduledStep::None);
+                };
+                if let Some(carry) = carry_after {
+                    self.store.apply_scheduled_progress(&rule.id, 0, Won::ZERO, Some(carry), stamp).await?;
+                }
+                let final_run = self.maybe_notify_and_mark(run, rule.mode, now).await?;
+                let _ = self.events.send(AccumulateEvent::RunRecorded(final_run.clone()));
+                Ok(ScheduledStep::Recorded(final_run))
+            }
+            Evaluation::PlaceOrder { quantity, price_won, amount_won, order_kind, .. } => {
+                let command_id = deterministic_command_id(&rule.id, today);
+                let pending = NewRun {
+                    rule_id: rule.id.clone(),
+                    trading_day: today,
+                    trigger: RunTrigger::Scheduled,
+                    outcome: Outcome::Pending,
+                    reason: None,
+                    code: rule.code,
+                    account_ref: rule.account_ref.clone(),
+                    quantity: quantity.get(),
+                    price_won,
+                    amount_won,
+                    filled_quantity: 0,
+                    filled_amount_won: Won::ZERO,
+                    command_id: Some(command_id.clone()),
+                    notified: false,
+                    created_at: stamp,
+                    updated_at: stamp,
+                };
+                let RecordRunOutcome::Recorded(run) = self.store.record_run(&pending).await? else {
+                    return Ok(ScheduledStep::None);
+                };
+                let input = order_place_input(rule, command_id, quantity, price_won, order_kind);
+                let after = self.clock.now();
+                match self.env.place_order(input).await {
+                    Ok(PlacedOrder { command, market_closed }) => match command.state {
+                        OrderCommandState::Accepted => {
+                            let _ = self.events.send(AccumulateEvent::RunRecorded(run.clone()));
+                            Ok(ScheduledStep::Recorded(run))
+                        }
+                        OrderCommandState::Rejected if market_closed => {
+                            self.store.delete_run(run.id).await?;
+                            self.mark_closed_day(today);
+                            Ok(ScheduledStep::MarketClosed)
+                        }
+                        OrderCommandState::Rejected => {
+                            let reason = map_reject_reason(command.reason);
+                            let final_run = self.transition_terminal(&run, rule.mode, Outcome::Skipped, Some(reason), after).await?;
+                            Ok(ScheduledStep::Recorded(final_run))
+                        }
+                        OrderCommandState::Unknown | OrderCommandState::Prepared | OrderCommandState::Sending => {
+                            let final_run = self.transition_terminal(&run, rule.mode, Outcome::Failed, Some(SkipReason::UnknownOutcome), after).await?;
+                            Ok(ScheduledStep::Recorded(final_run))
+                        }
+                    },
+                    Err(error) => {
+                        let (outcome, reason) = map_trading_error(&error);
+                        let final_run = self.transition_terminal(&run, rule.mode, outcome, Some(reason), after).await?;
+                        Ok(ScheduledStep::Recorded(final_run))
+                    }
+                }
+            }
+        }
+    }
+
+    async fn reconcile_pending_on(&self, day: KstDate, finalize_eod: bool) -> Result<Vec<AccumulateRun>, StoreError> {
+        let _guard = self.serialize.lock().await;
+        let pending = self.store.pending_runs_on(day).await?;
+        if pending.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let mut executions_by_account: HashMap<String, Option<Vec<api::TradingExecution>>> = HashMap::new();
+        for run in &pending {
+            if !executions_by_account.contains_key(&run.account_ref) {
+                let fetched = self.env.executions_on(&run.account_ref, day).await.ok();
+                executions_by_account.insert(run.account_ref.clone(), fetched);
+            }
+        }
+
+        let mut updated_runs = Vec::new();
+        let now = self.clock.now();
+        for run in pending {
+            let cmd = match run.command_id.as_deref() {
+                Some(command_id) => self.env.order_command(command_id).await,
+                None => None,
+            };
+            if let Some(command) = &cmd {
+                match command.state {
+                    OrderCommandState::Unknown => {
+                        let final_run = self.transition_terminal(&run, RuleMode::Live, Outcome::Failed, Some(SkipReason::UnknownOutcome), now).await?;
+                        updated_runs.push(final_run);
+                        continue;
+                    }
+                    OrderCommandState::Rejected => {
+                        let reason = map_reject_reason(command.reason);
+                        let final_run = self.transition_terminal(&run, RuleMode::Live, Outcome::Skipped, Some(reason), now).await?;
+                        updated_runs.push(final_run);
+                        continue;
+                    }
+                    OrderCommandState::Accepted | OrderCommandState::Prepared | OrderCommandState::Sending => {}
+                }
+            }
+
+            let Some(order_no) = cmd.as_ref().and_then(|c| c.order_no.as_deref()) else {
+                if finalize_eod {
+                    let final_run = self.transition_terminal(&run, RuleMode::Live, Outcome::Failed, Some(SkipReason::UnknownOutcome), now).await?;
+                    updated_runs.push(final_run);
+                }
+                continue;
+            };
+
+            let Some(Some(executions)) = executions_by_account.get(&run.account_ref) else {
+                continue;
+            };
+            let (filled_qty, filled_amt) = aggregate_fills(order_no, executions);
+            if let Some(updated) = self.apply_fill_state(&run, filled_qty, filled_amt, finalize_eod, now).await? {
+                updated_runs.push(updated);
+            }
+        }
+        Ok(updated_runs)
+    }
+
+    async fn apply_fill_state(
+        &self,
+        run: &AccumulateRun,
+        filled_qty: u64,
+        filled_amt: Won,
+        finalize_eod: bool,
+        now: KstTime,
+    ) -> Result<Option<AccumulateRun>, StoreError> {
+        if filled_qty > 0 && (filled_qty >= run.quantity || finalize_eod) {
+            let Some(updated) = self
+                .store
+                .update_run_outcome(
+                    run.id,
+                    RunOutcomeUpdate {
+                        outcome: Outcome::Filled,
+                        reason: None,
+                        filled_quantity: filled_qty,
+                        filled_amount_won: filled_amt,
+                        command_id: run.command_id.as_deref(),
+                        notified: run.notified,
+                        now: now.unix(),
+                    },
+                )
+                .await?
+            else {
+                return Ok(None);
+            };
+            if let Some(rule) = self.store.get_rule(&run.rule_id).await? {
+                let budget = rule_budget_for_settlement(&rule);
+                let carry_after = settled_carry(&rule, budget, filled_amt);
+                self.store.apply_scheduled_progress(&rule.id, filled_qty, filled_amt, Some(carry_after), now.unix()).await?;
+            }
+            let _ = self.events.send(AccumulateEvent::RunRecorded(updated.clone()));
+            return Ok(Some(updated));
+        }
+
+        if finalize_eod {
+            let Some(updated) = self
+                .store
+                .update_run_outcome(
+                    run.id,
+                    RunOutcomeUpdate {
+                        outcome: Outcome::Skipped,
+                        reason: Some(SkipReason::Unfilled),
+                        filled_quantity: 0,
+                        filled_amount_won: Won::ZERO,
+                        command_id: run.command_id.as_deref(),
+                        notified: run.notified,
+                        now: now.unix(),
+                    },
+                )
+                .await?
+            else {
+                return Ok(None);
+            };
+            if let Some(rule) = self.store.get_rule(&run.rule_id).await? {
+                let budget = rule_budget_for_settlement(&rule);
+                let carry_after = settled_carry(&rule, budget, Won::ZERO);
+                self.store.apply_scheduled_progress(&rule.id, 0, Won::ZERO, Some(carry_after), now.unix()).await?;
+            }
+            let _ = self.events.send(AccumulateEvent::RunRecorded(updated.clone()));
+            return Ok(Some(updated));
+        }
+
+        if filled_qty > run.filled_quantity || filled_amt != run.filled_amount_won {
+            let Some(updated) = self
+                .store
+                .update_run_outcome(
+                    run.id,
+                    RunOutcomeUpdate {
+                        outcome: Outcome::Pending,
+                        reason: None,
+                        filled_quantity: filled_qty,
+                        filled_amount_won: filled_amt,
+                        command_id: run.command_id.as_deref(),
+                        notified: run.notified,
+                        now: now.unix(),
+                    },
+                )
+                .await?
+            else {
+                return Ok(None);
+            };
+            let _ = self.events.send(AccumulateEvent::RunRecorded(updated.clone()));
+            return Ok(Some(updated));
+        }
+
+        Ok(None)
     }
 
     async fn dry_run_once(&self, rule_id: &str) -> Result<Option<AccumulateRun>, StoreError> {
@@ -503,9 +894,15 @@ impl RunnerCore {
     async fn next_wake_time(&self) -> Result<KstTime, StoreError> {
         let now = self.clock.now();
         let today = now.kst_date();
-        let fallback = next_day_check(today);
-        if !self.env.is_trading_day(today) {
-            return Ok(fallback);
+        let mut next = next_day_check(today);
+        if !self.store.pending_runs_on(today).await?.is_empty() {
+            let settle_at = eod_settle_time(today);
+            if settle_at > now {
+                next = next.min(settle_at);
+            }
+        }
+        if !self.is_trading_day(today) {
+            return Ok(next);
         }
         let ran_today: HashSet<String> = self.store.scheduled_rule_ids_on(today).await?.into_iter().collect();
         let earliest = self
@@ -513,20 +910,48 @@ impl RunnerCore {
             .list_rules()
             .await?
             .into_iter()
-            .filter(|rule| rule.enabled && !ran_today.contains(&rule.id) && due_on(rule.cycle, today, |day| self.env.is_trading_day(day)))
+            .filter(|rule| rule.enabled && !ran_today.contains(&rule.id) && due_on(rule.cycle, today, |day| self.is_trading_day(day)))
             .map(|rule| (rule.created_at, scheduled_time(today, rule.at_minute)))
             .filter(|&(created_at, run_at)| created_at <= run_at.unix() && run_at > now)
             .map(|(_, run_at)| run_at)
             .min();
-        Ok(earliest.map_or(fallback, |at| at.min(fallback)))
+        Ok(earliest.map_or(next, |at| at.min(next)))
+    }
+}
+
+async fn recv_fill_notice(changes: &mut Option<broadcast::Receiver<AccountChanged>>) -> bool {
+    let Some(rx) = changes.as_mut() else {
+        return std::future::pending().await;
+    };
+    loop {
+        match rx.recv().await {
+            Ok(AccountChanged { fill: Some(_), .. }) => return true,
+            Ok(AccountChanged { fill: None, .. }) => continue,
+            Err(broadcast::error::RecvError::Lagged(_)) => return true,
+            Err(broadcast::error::RecvError::Closed) => {
+                *changes = None;
+                return std::future::pending().await;
+            }
+        }
     }
 }
 
 async fn scheduler_loop(core: Arc<RunnerCore>, mut wake_rx: watch::Receiver<u64>) {
+    let mut account_changes = core.env.subscribe_account_changes();
     loop {
         let _ = *wake_rx.borrow_and_update();
+        if let Err(error) = core.settle_past_pending_days().await {
+            tracing::warn!(%error, "이전 관측일 주식 모으기 정산을 처리하지 못했습니다");
+        }
         if let Err(error) = core.run_due_once().await {
             tracing::warn!(%error, "주식 모으기 예정 실행을 처리하지 못했습니다");
+        }
+        let now = core.clock.now();
+        let today = now.kst_date();
+        if now >= eod_settle_time(today)
+            && let Err(error) = core.reconcile_pending_on(today, true).await
+        {
+            tracing::warn!(%error, "주식 모으기 장 마감 정산을 처리하지 못했습니다");
         }
         let next_wake = match core.next_wake_time().await {
             Ok(at) => at,
@@ -542,6 +967,54 @@ async fn scheduler_loop(core: Arc<RunnerCore>, mut wake_rx: watch::Receiver<u64>
                     return;
                 }
             }
+            _ = recv_fill_notice(&mut account_changes) => {
+                let fill_day = core.clock.now().kst_date();
+                if let Err(error) = core.reconcile_pending_on(fill_day, false).await {
+                    tracing::warn!(%error, "주식 모으기 체결 대조를 처리하지 못했습니다");
+                }
+            }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deterministic_command_id_is_valid_and_collision_free() {
+        let day = KstDate::new(2026, 11, 30).unwrap();
+        assert_eq!(deterministic_command_id("r1", day), "acc-r1-20261130");
+
+        let long_a = format!("{}_a", "x".repeat(60));
+        let long_b = format!("{}_b", "x".repeat(60));
+        let id_a = deterministic_command_id(&long_a, day);
+        let id_b = deterministic_command_id(&long_b, day);
+        assert_ne!(id_a, id_b);
+        for id in [&id_a, &id_b, &deterministic_command_id("한글:규칙!", day)] {
+            assert!((8..=64).contains(&id.len()), "{id}");
+            assert!(id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'), "{id}");
+        }
+    }
+
+    #[test]
+    fn order_no_matching_handles_leading_zeros_and_sums_buy_fills_only() {
+        let exec = |order_no: &str, side: OrderSide, quantity: u64, price: u64| api::TradingExecution {
+            order_no: order_no.into(),
+            code: "005930".into(),
+            name: "삼성전자".into(),
+            side,
+            quantity,
+            price,
+            time: "09:05:10".into(),
+            venue: api::Venue::Krx,
+        };
+        let executions = vec![
+            exec("0000012345", OrderSide::Buy, 2, 50_000),
+            exec("12345", OrderSide::Buy, 1, 51_000),
+            exec("0000012345", OrderSide::Sell, 3, 52_000),
+            exec("0000099999", OrderSide::Buy, 5, 50_000),
+        ];
+        assert_eq!(aggregate_fills("00012345", &executions), (3, Won(151_000)));
     }
 }
