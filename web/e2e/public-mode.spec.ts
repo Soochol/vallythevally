@@ -38,6 +38,7 @@ test("로그인 뒤 순위 창·히트맵·공개 불가 창이 금지 경로 �
   await page.goto("/");
   await expect(page.getByRole("complementary", { name: "관심종목" })).toBeVisible();
   await expect(page.getByTestId("public-unavailable").first()).toContainText("실시간·차트 연결은 준비 중입니다");
+  await expect(page.locator("[data-chart-panel-toggle]")).toHaveCount(0);
   seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
   await page.goto("/heatmap");
   await expect(page.getByRole("main", { name: "히트맵", exact: true }).locator('.hm-list-row[data-code="005930"]')).toContainText("+2.00%");

@@ -4,6 +4,8 @@ import type { GroupNode } from "../../layout/dock/tree";
 import type { WindowId } from "../../layout/kinds";
 import type { Rect } from "../../layout/placement";
 import { PERIOD_LABEL } from "../../lib/symbol";
+import { isPublicUnavailable } from "../../public-mode/PublicUnavailable";
+import { usePublicMode } from "../../public-mode/serverMode";
 import { chartNumber, chartWindows, useCell, useLayoutStore, useWindowName, type WindowState } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { applySymbolDrop, hasDraggedSymbol, isSymbolDropKind, readDraggedSymbol, useSymbolDragStore } from "../../stores/symbolDrag";
@@ -137,6 +139,7 @@ const TAB_KEYS: Record<string, (index: number, count: number) => number> = {
 export function DockGroup({ group, rect, number, interaction, maximized, onToggleMaximize }: { group: GroupNode; rect: Rect; number: number; interaction: Pick<DockInteraction, "selectTab" | "keyTab" | "pressTab" | "contextTab" | "grabbed">; maximized: boolean; onToggleMaximize(): void }) {
   const windows = useLayoutStore((s) => s.layout.windows);
   const activeCell = useSelectionStore((s) => s.activeCell);
+  const publicMode = usePublicMode();
   const dragPayload = useSymbolDragStore((s) => s.payload);
   const dragTarget = useSymbolDragStore((s) => s.target);
   const shown = windows.find((w) => w.id === group.active);
@@ -245,8 +248,8 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
         </div>
         <span className="dock-tab-actions">
           {stripOverflow.overflowing && <TabListMenu group={group} onSelect={select} />}
-          {shown.kind === "chart" && <ChartJumpChip cellId={shown.id} variant="dock" />}
-          {shown.kind === "chart" && <ChartSettingsButton cellId={shown.id} variant="dock" />}
+          {shown.kind === "chart" && !isPublicUnavailable(shown.kind, publicMode) && <ChartJumpChip cellId={shown.id} variant="dock" />}
+          {shown.kind === "chart" && !isPublicUnavailable(shown.kind, publicMode) && <ChartSettingsButton cellId={shown.id} variant="dock" />}
           {maximized && <button type="button" className="dock-restore" aria-label="원래 크기로" title="원래 크기로" onClick={onToggleMaximize}><CollapseIcon size={14} /></button>}
         </span>
       </div>
