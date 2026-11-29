@@ -14,6 +14,10 @@ export const MIN_AMOUNT_OPTIONS = [
 ] as const;
 
 export type MinAmountKey = (typeof MIN_AMOUNT_OPTIONS)[number]["value"];
+type FilteredMinKey = Exclude<MinAmountKey, "all">;
+type FilteredBuckets = Readonly<Record<FilteredMinKey, readonly TapeEntry[]>>;
+
+const EMPTY_BUCKETS: FilteredBuckets = { "30m": [], "100m": [] };
 
 export const minAmountWon = (key: MinAmountKey): number => MIN_AMOUNT_OPTIONS.find((o) => o.value === key)!.won;
 
@@ -60,8 +64,10 @@ export interface TapeState {
   readonly historyVenue: Venue | null;
   readonly historyTotals: VenueTotals;
   readonly live: readonly TapeEntry[];
+  readonly liveByMin: FilteredBuckets;
   readonly liveTotals: VenueTotals;
   readonly pending: readonly TapeEntry[];
+  readonly pendingByMin: FilteredBuckets;
   readonly holding: boolean;
   readonly firstLiveSecond: number | null;
   readonly strength: number | null;
@@ -75,8 +81,10 @@ export const emptyTape: TapeState = {
   historyVenue: null,
   historyTotals: NO_TOTALS,
   live: [],
+  liveByMin: EMPTY_BUCKETS,
   liveTotals: NO_TOTALS,
   pending: [],
+  pendingByMin: EMPTY_BUCKETS,
   holding: false,
   firstLiveSecond: null,
   strength: null,
@@ -130,10 +138,20 @@ function addTotals(totals: VenueTotals, row: TradeRow): VenueTotals {
   return { ...totals, unknown: totals.unknown + row.quantity };
 }
 
+export function liveQuantity(state: TapeState, venue: Venue): number {
+  if (venue === "combined") return state.liveTotals.krx + state.liveTotals.nxt + state.liveTotals.unknown;
+  return venue === "krx" ? state.liveTotals.krx : state.liveTotals.nxt;
+}
+
 export function cumulativeQuantity(state: TapeState, venue: Venue): number {
   if (venue === "combined") return [state.historyTotals, state.liveTotals].reduce((sum, t) => sum + t.krx + t.nxt + t.unknown, 0);
   const own = (t: VenueTotals) => (venue === "krx" ? t.krx : t.nxt);
   return own(state.historyTotals) + state.historyTotals.unknown + own(state.liveTotals);
+}
+
+export function cumulativeDayVolume(state: TapeState, venue: Venue, daySummaryVolume: number | null): number {
+  if (daySummaryVolume === null) return cumulativeQuantity(state, venue);
+  return daySummaryVolume + liveQuantity(state, venue);
 }
 
 const totalsOf = (rows: readonly TradeRow[]): VenueTotals => rows.reduce(addTotals, NO_TOTALS);
@@ -156,10 +174,23 @@ function historyRows(tape: TradeTape, startKey: number): TradeRow[] {
   return rows;
 }
 
+function mapBuckets(buckets: FilteredBuckets, update: (key: FilteredMinKey, entries: readonly TapeEntry[]) => readonly TapeEntry[]): FilteredBuckets {
+  return {
+    "30m": update("30m", buckets["30m"]),
+    "100m": update("100m", buckets["100m"]),
+  };
+}
+
 function withNewest(state: TapeState, entries: readonly TapeEntry[]): TapeState {
+  const pushFiltered = (buckets: FilteredBuckets) =>
+    mapBuckets(buckets, (key, existing) => {
+      const threshold = minAmountWon(key);
+      const matched = entries.filter((entry) => entry.kind === "gap" || passesMinAmount(entry, threshold));
+      return matched.length === 0 ? existing : newestFirstCap([...matched, ...existing]);
+    });
   return state.holding
-    ? { ...state, pending: newestFirstCap([...entries, ...state.pending]) }
-    : { ...state, live: newestFirstCap([...entries, ...state.live]) };
+    ? { ...state, pending: newestFirstCap([...entries, ...state.pending]), pendingByMin: pushFiltered(state.pendingByMin) }
+    : { ...state, live: newestFirstCap([...entries, ...state.live]), liveByMin: pushFiltered(state.liveByMin) };
 }
 
 function newestEntry(state: TapeState): TapeEntry | undefined {
@@ -167,8 +198,19 @@ function newestEntry(state: TapeState): TapeEntry | undefined {
 }
 
 function replaceNewest(state: TapeState, entry: TapeEntry): TapeState {
-  if (state.pending.length > 0) return { ...state, pending: [entry, ...state.pending.slice(1)] };
-  return { ...state, live: [entry, ...state.live.slice(1)] };
+  const replaceHead = (list: readonly TapeEntry[]) => (list.length > 0 && list[0]?.kind === "gap" ? [entry, ...list.slice(1)] : list);
+  if (state.pending.length > 0) {
+    return {
+      ...state,
+      pending: [entry, ...state.pending.slice(1)],
+      pendingByMin: mapBuckets(state.pendingByMin, (_key, list) => replaceHead(list)),
+    };
+  }
+  return {
+    ...state,
+    live: [entry, ...state.live.slice(1)],
+    liveByMin: mapBuckets(state.liveByMin, (_key, list) => replaceHead(list)),
+  };
 }
 
 function lastNumber(trades: readonly FeedTrade[], pick: (trade: FeedTrade) => number | null | undefined): number | null {
@@ -230,7 +272,15 @@ export function tapeReducer(state: TapeState, action: TapeAction): TapeState {
     case "hold":
       return { ...state, holding: true };
     case "release": {
-      const flushed = { ...state, live: newestFirstCap([...state.pending, ...state.live]), pending: [] };
+      const flushed = {
+        ...state,
+        live: newestFirstCap([...state.pending, ...state.live]),
+        liveByMin: mapBuckets(state.liveByMin, (key, existing) =>
+          state.pendingByMin[key].length === 0 ? existing : newestFirstCap([...state.pendingByMin[key], ...existing]),
+        ),
+        pending: [],
+        pendingByMin: EMPTY_BUCKETS,
+      };
       return settleHistory({ ...flushed, holding: false });
     }
   }
@@ -242,7 +292,13 @@ export interface TapeView {
 
 export function visibleEntries(state: TapeState, venue: Venue, minWon: number): TapeView {
   const keep = (entry: TapeEntry) => entry.kind === "gap" || (matchesVenue(entry, venue) && passesMinAmount(entry, minWon));
-  return { entries: newestFirstCap([...state.live, ...state.history]).filter(keep) };
+  const liveSource =
+    minWon >= minAmountWon("100m")
+      ? state.liveByMin["100m"]
+      : minWon >= minAmountWon("30m")
+        ? state.liveByMin["30m"]
+        : state.live;
+  return { entries: newestFirstCap([...liveSource.filter(keep), ...state.history.filter(keep)]) };
 }
 
 export interface BuySellSplit {

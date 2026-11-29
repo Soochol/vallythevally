@@ -106,19 +106,31 @@ test("순위·스캐너·테마·고래·미니그리드 창의 머리·열 머�
     { id: "tape_matrix", link: null, kind: "tape_matrix" },
   ];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
-  scenario.on("/api/rankings", () => ({
-    status: 200,
-    body: {
-      source: "kiwoom",
-      fetchedAt: 1_764_200_000,
-      rows: [
-        { rank: 1, code: "005930", name: "삼성전자", listed: true, price: 70_000, changeRate: 2.1, figures: { kind: "tradeAmount", tradeAmount: 150_000_000_000, volume: 2_000_000, places: 1 } },
-      ],
-      hidden: 0,
-      end: true,
-      limited: false,
-    },
-  }));
+  scenario.on("/api/rankings", (request) => {
+    const body = request.postDataJSON() as { ranking?: { kind?: string } } | null;
+    const kind = body?.ranking?.kind;
+    const figures =
+      kind === "volumeSurge"
+        ? { kind: "volumeSurge", surgeRate: 280.4, surgeVolume: 1_200_000, volume: 2_000_000 }
+        : kind === "program"
+          ? { kind: "netAmounts", net: 150_000_000_000, buy: 180_000_000_000, sell: 30_000_000_000 }
+          : kind === "gainers"
+            ? { kind: "movers", priceChange: 1_400, volume: 2_000_000 }
+            : { kind: "tradeAmount", tradeAmount: 150_000_000_000, volume: 2_000_000, placesGained: 1 };
+    return {
+      status: 200,
+      body: {
+        source: "kiwoom",
+        fetchedAt: 1_764_200_000,
+        rows: [
+          { rank: 1, code: "005930", name: "삼성전자", listed: true, price: 70_000, changeRate: 2.1, figures },
+        ],
+        hidden: 0,
+        end: true,
+        limited: false,
+      },
+    };
+  });
   scenario.on("/api/kiwoom-themes", () => ({
     status: 200,
     body: {
@@ -174,4 +186,93 @@ test("순위·스캐너·테마·고래·미니그리드 창의 머리·열 머�
 
   await page.locator('[role=tab][data-window-id="tape_matrix"]').click();
   expect((await measure(page.getByTestId("tape-matrix-window").locator(".tm-head"))).height).toBe(32);
+});
+
+test("스캐너는 근거 있는 신호·300px 머리 무넘침·미상장 알림·갱신 실패 유지를 지킨다", async ({ page, scenario }) => {
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [
+    ...layout.windows,
+    { id: "scanner", link: null, kind: "scanner" },
+  ];
+  scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+
+  let volCalls = 0;
+  scenario.on("/api/rankings", (request) => {
+    const body = request.postDataJSON() as { ranking?: { kind?: string } } | null;
+    const kind = body?.ranking?.kind;
+    if (kind === "volumeSurge") {
+      volCalls += 1;
+      if (volCalls > 1) {
+        return {
+          status: 503,
+          body: { error: { code: "kiwoom_unavailable", message: "조회 실패", reason: null, retryAt: null, manualActionRequired: false } },
+        };
+      }
+      return {
+        status: 200,
+        body: {
+          source: "kiwoom",
+          fetchedAt: 1_764_200_000,
+          rows: [
+            { rank: 1, code: "005930", name: "삼성전자", listed: true, price: 70_000, changeRate: 3.1, figures: { kind: "volumeSurge", surgeRate: 280.4, surgeVolume: 1_200_000, volume: 12_345_678 } },
+            { rank: 2, code: "999001", name: "미상장", listed: false, price: null, changeRate: null, figures: { kind: "volumeSurge", surgeRate: 120.0, surgeVolume: 100_000, volume: 200_000 } },
+          ],
+          hidden: 0,
+          end: true,
+          limited: false,
+        },
+      };
+    }
+    if (kind === "program") {
+      return {
+        status: 200,
+        body: {
+          source: "kiwoom",
+          fetchedAt: 1_764_200_000,
+          rows: [
+            { rank: 1, code: "000660", name: "SK하이닉스", listed: true, price: 196_000, changeRate: 1.5, figures: { kind: "netAmounts", net: 123_400_000_000, buy: 150_000_000_000, sell: 26_600_000_000 } },
+          ],
+          hidden: 0,
+          end: true,
+          limited: false,
+        },
+      };
+    }
+    return {
+      status: 200,
+      body: { source: "kiwoom", fetchedAt: 1_764_200_000, rows: [], hidden: 0, end: true, limited: false },
+    };
+  });
+
+  await page.clock.install({ time: scenario.now });
+  await page.goto("/");
+  await page.locator('[role=tab][data-window-id="scanner"]').click();
+
+  const samsung = page.getByTestId("scanner-row-005930");
+  await expect(samsung).toBeVisible();
+  await expect(samsung).toContainText("거래급증");
+  await expect(samsung).toContainText("1,235만");
+  await expect(samsung).toContainText("급증률 280.40%");
+
+  const hynix = page.getByTestId("scanner-row-000660");
+  await expect(hynix).toContainText("프로그램");
+  await expect(hynix).toContainText("+1,234억");
+
+  const unlisted = page.getByTestId("scanner-row-999001");
+  await expect(unlisted).toContainText("—");
+  await unlisted.click();
+  await expect(page.getByText("차트로 열 수 없는 종목입니다")).toBeVisible();
+
+  await page.getByTestId("scanner-window").evaluate((el) => {
+    el.style.width = "300px";
+  });
+  const headOverflow = await page.getByTestId("scanner-window").locator(".scn-head").evaluate((el) => ({
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
+  }));
+  expect(headOverflow.scrollWidth).toBeLessThanOrEqual(headOverflow.clientWidth);
+
+  await page.clock.fastForward(11_000);
+  await expect(page.getByTestId("scanner-failure")).toBeVisible();
+  await expect(samsung).toBeVisible();
 });

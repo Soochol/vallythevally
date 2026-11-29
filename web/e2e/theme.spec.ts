@@ -91,7 +91,7 @@ test("glass 테마에서 붙박이 열 머리와 가림 면 배경은 불투명(
         listed: true,
         price: 50_000 + i * 100,
         changeRate: 3.2,
-        figures: { kind: "turnover", tradeAmount: 150_000_000_000 },
+        figures: { kind: "volumeSurge", surgeRate: 240, surgeVolume: 500_000, volume: 1_200_000 },
       })),
       hidden: 0,
       end: true,

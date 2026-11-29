@@ -6,9 +6,18 @@ import { useSymbolInfo } from "../../api/queries";
 import { daySummaryQueryKey, fetchDaySummary } from "../../api/userData";
 import { SymbolHead } from "./SymbolHead";
 
-export function useDayQuote(code: SymbolCode, venue: Venue) {
-  const summary = useQuery({ queryKey: daySummaryQueryKey(code, venue), queryFn: ({ signal }) => fetchDaySummary(code, venue, signal), staleTime: 60_000 });
-  return { price: summary.data?.price ?? null, previousClose: summary.data?.previousClose ?? null };
+export function useDayQuote(code: SymbolCode, venue: Venue, enabled = true) {
+  const summary = useQuery({
+    queryKey: daySummaryQueryKey(code, venue),
+    queryFn: ({ signal }) => fetchDaySummary(code, venue, signal),
+    staleTime: 60_000,
+    enabled,
+  });
+  return {
+    price: summary.data?.price ?? null,
+    previousClose: summary.data?.previousClose ?? null,
+    volume: summary.data?.volume ?? null,
+  };
 }
 
 interface Props {

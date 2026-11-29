@@ -209,10 +209,20 @@ async fn trades_ask_for_the_requested_venue_and_report_the_combined_fallback() {
     assert_eq!((&nxt["venue"], &krx["venue"], &fallback["venue"]), (&json!("nxt"), &json!("krx"), &json!("combined")));
     let asked: Vec<_> = f.calls("ka10003").into_iter().map(|c| c.body["stk_cd"].as_str().unwrap().to_owned()).collect();
     assert_eq!(asked, ["005930_NX", "005930", "005935_AL"]);
-    for bad in ["venue=tokyo", "limit=0", "limit=501", "limit=x", "pages=0", "pages=31", "pages=x"] {
+    for bad in ["venue=tokyo", "limit=0", "limit=501", "limit=x", "pages=0", "pages=31", "pages=x", "min_amount=-1", "min_amount=x"] {
         let (status, body) = f.get(&format!("/api/symbols/005930/trades?{bad}")).await;
         assert_eq!((status, &body["error"]["code"]), (400, &json!("bad_request")), "{bad}: {body}");
     }
+}
+
+#[tokio::test]
+async fn trades_min_amount_filters_across_pages_before_limit() {
+    let f = Fixture::start(true).await;
+    f.script_pages("ka10003", "ka10003_005930_AL_p1", "TRADES2", "ka10003_005930_AL_p2");
+    let (status, body) = f.get("/api/symbols/005930/trades?min_amount=1000000").await;
+    assert_eq!(status, 200, "{body}");
+    let seen: Vec<_> = body["trades"].as_array().unwrap().iter().map(|t| (t["time"].as_str().unwrap(), t["quantity"].as_i64().unwrap())).collect();
+    assert_eq!(seen, [("15:30:00", 30)]);
 }
 
 #[tokio::test]

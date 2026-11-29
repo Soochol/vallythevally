@@ -1,223 +1,253 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import type { Ranking } from "../../api/generated/Ranking";
-import type { RankingRow } from "../../api/generated/RankingRow";
+import type { RankingPage } from "../../api/generated/RankingPage";
+import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WindowId } from "../../layout/kinds";
-import { formatPercent } from "../../lib/format";
-import { useFeedLink } from "../../stores/kiwoomLink";
+import { useFeedLink, useMarketSource } from "../../stores/kiwoomLink";
+import { useLayoutStore, watchedSymbol } from "../../stores/layout";
+import { useSelectionStore } from "../../stores/selection";
+import { symbolDragProps } from "../../stores/symbolDrag";
+import { useVenue } from "../../stores/ui";
 import { FeedConnectGate } from "../market-window/MarketWindowGate";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
-import { useRankingFeed } from "../ranking/useRankingFeed";
+import { NOT_PREPARED_NOTICE, UNLISTED_NOTICE } from "../ranking/RankingWindow";
+import { useDocumentVisible, useRankingFeed } from "../ranking/useRankingFeed";
 import { dropPendingOpen, openResult } from "../screener/resultActions";
+import { FEED_UNAVAILABLE_TEXT, rankingKindOn } from "../status/marketFeed";
+import { openSystemSettings } from "../system-settings/open";
+import { Badge } from "../ui/Badge";
+import { LiveStatus } from "../ui/LiveStatus";
 import { Segmented } from "../ui/Segmented";
-import { symbolDragProps } from "../../stores/symbolDrag";
+import {
+  formatScannerPrice,
+  formatScannerRate,
+  mergeScannerEvents,
+  SCANNER_FILTERS,
+  type ScannerSignal,
+  type ScannerSortKey,
+  scannerRankings,
+  type SignalFilter,
+  type SortDirection,
+  sortScannerEvents,
+} from "./scannerModel";
 import "./scanner.css";
 
-type SignalKind = "ALL" | "VOL" | "HIGH" | "VI" | "PROG" | "BOOK";
-type SortKey = "score" | "rate" | "value";
+const NOOP = () => {};
 
-interface ScannerEvent {
-  readonly code: string;
-  readonly name: string;
-  readonly listed: boolean;
-  readonly price: number;
-  readonly changeRate: number;
-  readonly tradeValue: number;
-  readonly signal: Exclude<SignalKind, "ALL">;
-  readonly signalLabel: string;
-  readonly detail: string;
-}
-
-const FILTERS: readonly { readonly id: SignalKind; readonly label: string }[] = [
-  { id: "ALL", label: "전체" },
-  { id: "VOL", label: "거래급증" },
-  { id: "HIGH", label: "신고가" },
-  { id: "VI", label: "VI근접" },
-  { id: "PROG", label: "프로그램" },
-  { id: "BOOK", label: "호가급변" },
-];
-
-const SCANNER_RANKING: Ranking = {
-  kind: "turnover",
-  market: "all",
-  venue: "combined",
-  excludes: { etfEtn: false, preferred: false },
-  excludeManaged: false,
+const SIGNAL_CLASS: Readonly<Record<ScannerSignal, string>> = {
+  VOL: "scn-badge scn-sig-vol",
+  GAIN: "scn-badge scn-sig-gain",
+  PROG: "scn-badge scn-sig-prog",
 };
 
-function classifyRow(row: RankingRow): ScannerEvent {
-  const rate = row.changeRate ?? 0;
-  const value = "tradeAmount" in row.figures && typeof row.figures.tradeAmount === "number"
-    ? row.figures.tradeAmount
-    : "volume" in row.figures && typeof row.figures.volume === "number"
-      ? row.figures.volume
-      : 0;
-  if (rate >= 8) {
-    return {
-      code: row.code,
-      name: row.name,
-      listed: row.listed,
-      price: row.price ?? 0,
-      changeRate: rate,
-      tradeValue: value,
-      signal: "VI",
-      signalLabel: "VI근접",
-      detail: `등락률 +${rate.toFixed(2)}% · VI 경계 구간`,
-    };
-  }
-  if (rate >= 5) {
-    return {
-      code: row.code,
-      name: row.name,
-      listed: row.listed,
-      price: row.price ?? 0,
-      changeRate: rate,
-      tradeValue: value,
-      signal: "HIGH",
-      signalLabel: "신고가",
-      detail: "당일 상단 돌파 모멘텀",
-    };
-  }
-  if (value >= 100_000) {
-    return {
-      code: row.code,
-      name: row.name,
-      listed: row.listed,
-      price: row.price ?? 0,
-      changeRate: rate,
-      tradeValue: value,
-      signal: "VOL",
-      signalLabel: "거래급증",
-      detail: "거래대금 상위 급증 유입",
-    };
-  }
-  if (rate >= 2) {
-    return {
-      code: row.code,
-      name: row.name,
-      listed: row.listed,
-      price: row.price ?? 0,
-      changeRate: rate,
-      tradeValue: value,
-      signal: "PROG",
-      signalLabel: "프로그램",
-      detail: "강세 수급 유입 구간",
-    };
-  }
-  return {
-    code: row.code,
-    name: row.name,
-    listed: row.listed,
-    price: row.price ?? 0,
-    changeRate: rate,
-    tradeValue: value,
-    signal: "BOOK",
-    signalLabel: "호가급변",
-    detail: "호가 잔량 변동 감지",
-  };
+function useWatched(id: WindowId): SymbolCode | null {
+  const activeCell = useSelectionStore((s) => s.activeCell);
+  return useLayoutStore((s) => watchedSymbol(s.layout, id, activeCell, s.groupSymbols));
 }
 
-function formatBillion(value: number): string {
-  if (value >= 1000) return `${(value / 100).toFixed(0)}억`;
-  if (value > 0) return value.toLocaleString("ko-KR");
-  return "—";
+function scaleColumnLabel(filter: SignalFilter): string {
+  if (filter === "PROG") return "순매수";
+  if (filter === "VOL" || filter === "GAIN") return "거래량";
+  return "규모";
+}
+
+function latestFetchedAtOf(pages: readonly (RankingPage | null)[]): number | null {
+  let latest: number | null = null;
+  for (const page of pages) {
+    if (page !== null && (latest === null || page.fetchedAt > latest)) latest = page.fetchedAt;
+  }
+  return latest;
 }
 
 export function ScannerWindow({ id }: { id: WindowId }) {
   const queryClient = useQueryClient();
   const link = useFeedLink();
   const connected = link === null || link.state === "connected";
-  const [filter, setFilter] = useState<SignalKind>("ALL");
-  const [sort, setSort] = useState<SortKey>("score");
-  const [paused, setPaused] = useState(false);
+  const source = useMarketSource();
+  const venue = useVenue();
+  const watched = useWatched(id);
+  const visible = useDocumentVisible();
 
-  const feed = useRankingFeed(SCANNER_RANKING, connected, !paused, () => {});
+  const [filter, setFilter] = useState<SignalFilter>("ALL");
+  const [sort, setSort] = useState<ScannerSortKey>("strength");
+  const [sortDir, setSortDir] = useState<SortDirection>("desc");
+  const [stopped, setStopped] = useState(false);
+
+  const rankings = useMemo(() => scannerRankings(venue), [venue]);
+  const volOn = rankingKindOn(source, rankings.VOL.kind);
+  const gainOn = rankingKindOn(source, rankings.GAIN.kind);
+  const progOn = rankingKindOn(source, rankings.PROG.kind);
+
+  const volActive = filter === "ALL" || filter === "VOL";
+  const gainActive = filter === "ALL" || filter === "GAIN";
+  const progActive = filter === "ALL" || filter === "PROG";
+
+  const volFeed = useRankingFeed(rankings.VOL, connected && volOn && volActive, !stopped, NOOP);
+  const gainFeed = useRankingFeed(rankings.GAIN, connected && gainOn && gainActive, !stopped, NOOP);
+  const progFeed = useRankingFeed(rankings.PROG, connected && progOn && progActive, !stopped, NOOP);
+
   useEffect(() => dropPendingOpen, []);
 
+  const activeFeeds = useMemo(() => {
+    const list = [];
+    if (volActive && volOn) list.push(volFeed);
+    if (progActive && progOn) list.push(progFeed);
+    if (gainActive && gainOn) list.push(gainFeed);
+    return list;
+  }, [volActive, volOn, volFeed, progActive, progOn, progFeed, gainActive, gainOn, gainFeed]);
+
+  const anyActiveKindOn = activeFeeds.length > 0;
+  const loadedPages = activeFeeds.map((f) => f.page);
+  const hasPage = loadedPages.some((p) => p !== null);
+  const anyNotPrepared = activeFeeds.some((f) => f.notPrepared);
+  const initialError = activeFeeds.find((f) => f.error !== null)?.error ?? null;
+  const refreshFailure = activeFeeds.find((f) => f.failure !== null)?.failure ?? null;
+  const loading = connected && anyActiveKindOn && activeFeeds.some((f) => f.page === null && f.error === null && !f.notPrepared);
+  const fetchedAt = latestFetchedAtOf(loadedPages);
+
   const events = useMemo(() => {
-    const raw = feed.page?.rows ?? [];
-    const mapped = raw.map(classifyRow);
-    const filtered = filter === "ALL" ? mapped : mapped.filter((item) => item.signal === filter);
-    return [...filtered].sort((a, b) => {
-      if (sort === "rate") return b.changeRate - a.changeRate;
-      if (sort === "value") return b.tradeValue - a.tradeValue;
-      return b.changeRate * 10 + Math.log10(Math.max(b.tradeValue, 1)) - (a.changeRate * 10 + Math.log10(Math.max(a.tradeValue, 1)));
-    });
-  }, [feed.page, filter, sort]);
+    const batches = [
+      volActive && volOn ? (volFeed.page?.rows ?? []) : [],
+      progActive && progOn ? (progFeed.page?.rows ?? []) : [],
+      gainActive && gainOn ? (gainFeed.page?.rows ?? []) : [],
+    ];
+    const merged = mergeScannerEvents(batches);
+    const filtered = filter === "ALL" ? merged : merged.filter((item) => item.signal === filter);
+    return sortScannerEvents(filtered, sort, sortDir);
+  }, [volActive, volOn, volFeed.page, progActive, progOn, progFeed.page, gainActive, gainOn, gainFeed.page, filter, sort, sortDir]);
+
+  const toggleSort = (key: ScannerSortKey) => {
+    if (sort === key) setSortDir((d) => (d === "desc" ? "asc" : "desc"));
+    else {
+      setSort(key);
+      setSortDir("desc");
+    }
+  };
+
+  const retryAll = () => {
+    for (const feed of activeFeeds) feed.retry();
+  };
+
+  const ariaSortOf = (key: ScannerSortKey): "ascending" | "descending" | "none" =>
+    sort === key ? (sortDir === "asc" ? "ascending" : "descending") : "none";
 
   return (
     <div className="scn-window" data-testid="scanner-window">
       <div className="scn-head">
-        <Segmented<SignalKind>
+        <Segmented<SignalFilter>
           label="스캐너 신호 필터"
           mode="pressed"
           size="xs"
           value={filter}
-          options={FILTERS.map((item) => ({ value: item.id, label: item.label }))}
+          options={SCANNER_FILTERS.map((item) => ({ value: item.id, label: item.label }))}
           onChange={setFilter}
         />
-        <Segmented<SortKey>
-          label="스캐너 정렬"
-          mode="pressed"
-          size="xs"
-          value={sort}
-          options={[
-            { value: "score", label: "강도순" },
-            { value: "rate", label: "등락순" },
-            { value: "value", label: "대금순" },
-          ]}
-          onChange={setSort}
-        />
         <span className="scn-spacer" />
-        <button type="button" className="scn-ctrl" aria-pressed={paused} onClick={() => setPaused((v) => !v)}>
-          {paused ? "재개" : "일시정지"}
-        </button>
+        <LiveStatus
+          fetchedAt={fetchedAt}
+          cadence="ranking"
+          failure={refreshFailure}
+          loading={loading}
+          live={connected && anyActiveKindOn && !stopped && visible}
+          stopped={stopped}
+          loadingLabel="실시간 스캐너 데이터를 받는 중"
+          statusTestId="scanner-status"
+          dotTestId="scanner-live"
+          onToggle={() => setStopped((v) => !v)}
+        />
       </div>
       <div className="scn-body">
         {!connected ? (
           <FeedConnectGate message={link?.message} />
-        ) : feed.page === null && feed.error !== null ? (
-          <ErrorState message={feed.error} retry={feed.retry} />
-        ) : feed.page === null ? (
+        ) : !anyActiveKindOn ? (
+          <div className="scn-state-wrap" data-testid="scanner-unavailable">
+            <EmptyState
+              title={FEED_UNAVAILABLE_TEXT}
+              action="시스템 설정 이어가기"
+              onAction={() => openSystemSettings("kiwoom")}
+            />
+          </div>
+        ) : !hasPage && anyNotPrepared ? (
+          <EmptyState title={NOT_PREPARED_NOTICE} />
+        ) : !hasPage && initialError !== null ? (
+          <ErrorState message={initialError} retry={retryAll} />
+        ) : !hasPage ? (
           <Skeleton label="실시간 스캐너 데이터를 받는 중" rows={8} />
         ) : events.length === 0 ? (
           <EmptyState title="조건에 맞는 실시간 신호가 없습니다" />
         ) : (
           <>
-            <div className="scn-colhead">
-              <span>신호</span>
-              <span>종목</span>
-              <span className="scn-num">현재가</span>
-              <span className="scn-num">등락률</span>
-              <span className="scn-num">규모</span>
-              <span>트리거</span>
+            <div className="scn-colhead" role="row">
+              <span role="columnheader">신호</span>
+              <span role="columnheader">종목</span>
+              <span role="columnheader" className="scn-num">현재가</span>
+              <span role="columnheader" className="scn-num" aria-sort={ariaSortOf("rate")}>
+                <button type="button" className="scn-sort-btn" onClick={() => toggleSort("rate")}>
+                  등락률
+                </button>
+              </span>
+              <span role="columnheader" className="scn-num" aria-sort={ariaSortOf("scale")}>
+                <button type="button" className="scn-sort-btn" onClick={() => toggleSort("scale")}>
+                  {scaleColumnLabel(filter)}
+                </button>
+              </span>
+              <span role="columnheader" aria-sort={ariaSortOf("strength")}>
+                <button type="button" className="scn-sort-btn" onClick={() => toggleSort("strength")}>
+                  트리거
+                </button>
+              </span>
             </div>
-            {events.map((ev) => (
-              <button
-                key={ev.code}
-                type="button"
-                className="scn-row"
-                data-testid={`scanner-row-${ev.code}`}
-                {...symbolDragProps({ code: ev.code, name: ev.name, sourceWindow: id })}
-                onClick={() => {
-                  if (ev.listed) void openResult(queryClient, ev.code, id);
-                }}
-              >
-                <span><span className="ui-badge scn-badge" data-signal={ev.signal.toLowerCase()} data-tone={ev.signal === "VOL" ? "up" : ev.signal === "HIGH" ? "warning" : ev.signal === "VI" ? "danger" : ev.signal === "PROG" ? "success" : "down"}>{ev.signalLabel}</span></span>
-                <span className="truncate">
-                  <strong>{ev.name}</strong>
-                </span>
-                <span className="scn-num">{ev.price.toLocaleString("ko-KR")}</span>
-                <span className={`scn-num ${ev.changeRate > 0 ? "scn-up" : ev.changeRate < 0 ? "scn-down" : ""}`}>
-                  {formatPercent(ev.changeRate)}
-                </span>
-                <span className="scn-num">{formatBillion(ev.tradeValue)}</span>
-                <span className="scn-muted">{ev.detail}</span>
-              </button>
-            ))}
+            {events.map((ev) => {
+              const active = watched === ev.code;
+              const rateClass =
+                ev.changeRate === null
+                  ? "scn-muted"
+                  : ev.changeRate > 0
+                    ? "scn-up"
+                    : ev.changeRate < 0
+                      ? "scn-down"
+                      : "";
+              return (
+                <button
+                  key={ev.code}
+                  type="button"
+                  className={ev.listed ? "scn-row" : "scn-row scn-unlisted"}
+                  data-testid={`scanner-row-${ev.code}`}
+                  data-active={active ? "" : undefined}
+                  aria-current={active ? "true" : undefined}
+                  {...symbolDragProps({ code: ev.code, name: ev.name, sourceWindow: id })}
+                  onClick={() => {
+                    if (ev.listed) void openResult(queryClient, ev.code, id);
+                    else useSelectionStore.getState().showToast(UNLISTED_NOTICE);
+                  }}
+                >
+                  <span>
+                    <Badge tone="neutral" dot className={SIGNAL_CLASS[ev.signal]}>
+                      {ev.signalLabel}
+                    </Badge>
+                  </span>
+                  <span className="truncate">
+                    <strong>{ev.name}</strong>
+                  </span>
+                  <span className={`scn-num${ev.price === null ? " scn-muted" : ""}`}>
+                    {formatScannerPrice(ev.price)}
+                  </span>
+                  <span className={`scn-num ${rateClass}`}>
+                    {formatScannerRate(ev.changeRate)}
+                  </span>
+                  <span className="scn-num">{ev.scale.text}</span>
+                  <span className="scn-muted">{ev.detail}</span>
+                </button>
+              );
+            })}
           </>
         )}
       </div>
+      {connected && anyActiveKindOn && hasPage && refreshFailure !== null && (
+        <footer className="scn-foot" role="status" data-testid="scanner-failure">
+          받지 못했습니다 · {refreshFailure}
+        </footer>
+      )}
     </div>
   );
 }

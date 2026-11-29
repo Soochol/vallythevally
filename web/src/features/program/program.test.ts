@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { ProgramTradePoint } from "../../api/generated/ProgramTradePoint";
-import { boldKeys, EMPTY_PROGRAM_LIVE, eokFromMillionWon, historyRows, isHistoryFresherThanLive, isNoProgramData, joinHistoryAndLive, keepProgramHistory, liveRow, MAX_LIVE_PROGRAM_LINES, MAX_PROGRAM_TREND_POINTS, nonZeroChangeLines, reduceProgramLive, rowsOf, sparklinePoints, widestSoFar, type ProgramLine, type ProgramRow } from "./program";
+import { boldKeys, EMPTY_PROGRAM_LIVE, eokFromMillionWon, formatEokAmount, historyRows, isHistoryFresherThanLive, isNoProgramData, joinHistoryAndLive, keepProgramHistory, liveRow, MAX_LIVE_PROGRAM_LINES, MAX_PROGRAM_TREND_POINTS, millionWonOf, nonZeroChangeLines, reduceProgramLive, rowsOf, sparklinePoints, widestSoFar, type ProgramLine, type ProgramRow } from "./program";
 
 const KST_0905 = Date.parse("2026-11-09T09:05:00+09:00") / 1000;
 const point = (time: string, netQuantity: number): ProgramTradePoint => ({ time, price: 70_000, buyQuantity: 10, sellQuantity: 5, netQuantity, buyAmount: 0, sellAmount: 0, netAmount: netQuantity * 70_000_000 });
@@ -15,6 +15,19 @@ test("키움의 백만원은 억원으로 바뀐다", () => {
 
 test("REST의 원 금액은 백만원으로 맞춰 실시간과 같은 단위가 된다", () => {
   expect(historyRows([point("09:00:00", 3)])[0]!.netAmountMillionWon).toBe(210);
+});
+
+test("같은 시점의 조회 점과 실시간 줄이 같은 억원 값을 낸다", () => {
+  const fromHistory = historyRows([
+    { time: "09:05:00", price: 70_000, buyQuantity: 5_000, sellQuantity: 3_000, netQuantity: 2_000, buyAmount: 0, sellAmount: 0, netAmount: 1_050_000_000 },
+  ])[0]!;
+  const fromLive = liveRow(
+    { t: KST_0905, price: 70_000, sellQty: 3_000, sellAmount: 0, buyQty: 5_000, buyAmount: 0, netQty: 2_000, netQtyChange: 2_000, netAmount: 1_050, netAmountChange: 1_050 },
+    0,
+  );
+  expect(millionWonOf("history", 1_050_000_000)).toBe(millionWonOf("live", 1_050));
+  expect(formatEokAmount(eokFromMillionWon(fromHistory.netAmountMillionWon))).toBe("10.50억원");
+  expect(formatEokAmount(eokFromMillionWon(fromLive.netAmountMillionWon))).toBe("10.50억원");
 });
 
 test("조회가 어느 순서로 와도 시각순으로 놓고 증감은 앞 행과의 차다", () => {
@@ -95,6 +108,7 @@ test("실시간 프로그램 상태는 행과 추이 길이를 상한 안에 유
   expect(state.firstLiveTime).toBe("09:05:00");
   expect(state.latest?.netQty).toBe((MAX_LIVE_PROGRAM_LINES + 49) * 10);
   expect(state.lines.length).toBeLessThanOrEqual(MAX_LIVE_PROGRAM_LINES);
+  expect(state.droppedLines).toBe(50);
   expect(state.trend.length).toBeLessThanOrEqual(MAX_PROGRAM_TREND_POINTS);
   const vertices = sparklinePoints(Array.from({ length: 2_000 }, (_, i) => Math.sin(i / 10) * 100), 100, 16).split(" ");
   expect(vertices.length).toBeLessThanOrEqual(200);

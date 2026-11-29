@@ -711,6 +711,7 @@ pub struct FeedAfterHoursTotals {
     pub bid_qty: u64,
 }
 
+/// 실시간 프로그램매매 한 줄. 수량은 주, 금액은 백만 원.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]

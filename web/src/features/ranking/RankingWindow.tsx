@@ -126,9 +126,9 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
           {feed.failure !== null && <span className="rk-failure" role="status" data-testid="ranking-failure">받지 못했습니다 · {feed.failure}</span>}
           <span className="rk-grow" />
           {page.end ? (
-            <span data-testid="ranking-end">마지막 순위입니다 · 모두 {page.rows.length}종목</span>
+            <span className="rk-foot-note" data-testid="ranking-end" title={`마지막 순위입니다 · 모두 ${page.rows.length}종목`}>마지막 순위입니다 · 모두 {page.rows.length}종목</span>
           ) : page.limited ? (
-            <span data-testid="ranking-limited">한 창에서는 {page.rows.length}위까지만 받습니다</span>
+            <span className="rk-foot-note" data-testid="ranking-limited" title={`한 창에서는 ${page.rows.length}위까지만 받습니다`}>한 창에서는 {page.rows.length}위까지만 받습니다</span>
           ) : (
             <button type="button" className="btn btn-sm" data-testid="ranking-more" disabled={feed.loadingMore} aria-busy={feed.loadingMore} onClick={feed.more}>
               {feed.loadingMore ? "받는 중…" : "더 보기"}

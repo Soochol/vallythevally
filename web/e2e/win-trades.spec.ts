@@ -22,8 +22,11 @@ const TODAY: TradePrint[] = [
 const tradesOf = (scenario: Scenario, venue: Venue) => scenario.on(
   (url) => url.pathname === "/api/symbols/005930/trades",
   (request) => {
-    const asked = new URL(request.url()).searchParams.get("venue") as Venue;
-    const trades = asked === "combined" ? TODAY : TODAY.filter((t) => t.exchange === asked);
+    const params = new URL(request.url()).searchParams;
+    const asked = params.get("venue") as Venue;
+    const minAmount = Number(params.get("min_amount") ?? "0");
+    const byVenue = asked === "combined" ? TODAY : TODAY.filter((t) => t.exchange === asked);
+    const trades = minAmount > 0 ? byVenue.filter((t) => t.price * Math.abs(t.quantity) >= minAmount) : byVenue;
     return { body: { symbol: "005930", venue: asked === "nxt" && venue === "combined" ? "combined" : asked, trades, skippedRows: 0 } };
   },
 );
@@ -53,14 +56,18 @@ const emit = (scenario: Scenario, sub: string, trades: FeedTrade[]) => scenario.
 
 test("당일 체결을 먼저 구독한 뒤 조회하고 겹치는 행은 실시간만 남기며 새 체결이 맨 위에 붙는다", async ({ page, scenario }) => {
   tradesOf(scenario, "combined");
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/day-summary", {
+    body: { symbol: "005930", venue: "combined", price: 71_300, previousClose: 71_200, open: 71_000, high: 71_500, low: 70_900, volume: 125_000, tradeValueWon: 8_900_000_000, t: at("10:00:03") },
+  });
   const sub = await openTradesWindow(page, scenario);
   await expect(rows(page)).toHaveCount(4);
-  await expect(page.getByTestId("trade-cumulative")).toHaveText("744");
+  await expect(page.getByTestId("trade-cumulative")).toHaveText("125,000");
   await expect(rows(page).first()).toContainText("10:00:03");
   expect(feedRequests(scenario)[0]).toMatchObject({ symbol: "005930", kind: "trades", venue: "combined" });
 
   emit(scenario, sub, [live("10:00:02", 71_250, 30, "krx", 112.34), live("10:00:04", 71_400, -5, "krx", 113.5)]);
   await expect(rows(page)).toHaveCount(4);
+  await expect(page.getByTestId("trade-cumulative")).toHaveText("125,035");
   await expect(page.getByTestId("trades-window")).not.toContainText("10:00:03");
   await expect(rows(page).nth(0)).toContainText("10:00:04");
   await expect(rows(page).nth(0)).toContainText("71,400");
@@ -184,6 +191,40 @@ test("체결창은 /api/quotes 대신 당일 요약을 한 번 읽고 10초가 �
   await page.clock.fastForward(10_000);
   expect(count("/api/symbols/005930/day-summary")).toBe(1);
   expect(count("/api/quotes")).toBe(0);
+});
+
+test("다른 페이지로 이동하면 체결 실시간 구독을 해제하고 돌아오면 다시 구독한다", async ({ page, scenario }) => {
+  tradesOf(scenario, "combined");
+  const firstSub = await openTradesWindow(page, scenario);
+  await expect(rows(page)).toHaveCount(4);
+
+  await page.getByRole("navigation").getByRole("link", { name: "히트맵" }).click();
+  await pollSaved(() => scenario.live.messages.some((m) => m.type === "unsubscribe" && m.sub === firstSub)).toBe(true);
+
+  const beforeReturn = feedRequests(scenario).length;
+  await page.getByRole("navigation").getByRole("link", { name: "작업 영역" }).click();
+  await pollSaved(() => feedRequests(scenario).length).toBeGreaterThan(beforeReturn);
+  await expect(rows(page)).toHaveCount(4);
+});
+
+test("체결 구독 거절과 링크 끊김을 바닥 상태 자리에 표시하고 복구 시 지운다", async ({ page, scenario }) => {
+  tradesOf(scenario, "combined");
+  const sub = await openTradesWindow(page, scenario);
+  await expect(rows(page)).toHaveCount(4);
+
+  const slot = page.getByTestId("trades-status-slot");
+  scenario.live.emit({ type: "sub_error", sub, code: "realtime_limit" });
+  await expect(slot.getByTestId("feed-rejected")).toContainText("실시간 자리가 부족해 체결이 갱신되지 않습니다");
+
+  scenario.live.emit({ type: "feed_subscribed", sub, kind: "trades" });
+  await expect(slot.getByTestId("feed-rejected")).toHaveCount(0);
+
+  scenario.live.emit({ type: "feed_link", sub, live: false, at: at("10:00:10") });
+  await expect(slot.getByTestId("feed-down")).toContainText("실시간 끊김");
+  await expect(slot.getByTestId("feed-down")).toContainText("다시 잇는 중");
+
+  scenario.live.emit({ type: "feed_link", sub, live: true, at: at("10:00:40") });
+  await expect(slot.getByTestId("feed-down")).toHaveCount(0);
 });
 
 test.describe("체결 창 띠 반응형", () => {

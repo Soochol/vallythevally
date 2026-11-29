@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { type CSSProperties, memo, useEffect, useMemo, useRef, useState } from "react";
 import type { ProgramTradeTimeline } from "../../api/generated/ProgramTradeTimeline";
+import type { SubErrorCode } from "../../api/generated/SubErrorCode";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { getJson } from "../../api/http";
 import type { WindowId } from "../../layout/kinds";
@@ -9,13 +10,14 @@ import { useFrameFold } from "../../lib/useFrameFold";
 import { useMarketSourceRevision } from "../../stores/kiwoomLink";
 import { marketSocket } from "../../stores/realtime";
 import { serverNow, useServerClock } from "../../stores/serverClock";
-import { ReplayStrip } from "../book-replay/ReplayStrip";
 import { resolveReplayPreviousClose } from "../book-replay/replay";
 import { useProgramReplay } from "../book-replay/useProgramReplay";
 import { useBookReplayEnabled, useWorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
 import { formatMonthDay, kstDateOf } from "../brokers/history";
 import { MarketWindowGate } from "../market-window/MarketWindowGate";
 import { MarketSymbolName, useDayQuote } from "../market-window/MarketHead";
+import { MarketFeedStatusBar } from "../market-window/MarketStatusBar";
+import { useFeedDownSince } from "../market-window/feedStatus";
 import { priceTone } from "../market-window/PriceLadder";
 import { formatQuantity, withSign } from "../market-window/format";
 import { useWindowedRows } from "../market-window/useWindowedRows";
@@ -23,7 +25,6 @@ import { ErrorState, EmptyState, Skeleton } from "../overlay/State";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { boldKeys, type ColumnWidths, EMPTY_PROGRAM_LIVE, eokFromMillionWon, formatEokAmount, historyRows, isHistoryFresherThanLive, keepProgramHistory, nonZeroChangeLines, type ProgramLine, type ProgramLiveState, type ProgramRow, reduceProgramLive, rowsOf, sparklinePoints, widestSoFar } from "./program";
 
-const VISIBLE_ROWS = 300;
 const SPARK_WIDTH = 100;
 const SPARK_HEIGHT = 16;
 const CLOCK_TICK_MS = 60_000;
@@ -31,8 +32,11 @@ const PROGRAM_HISTORY_STALE_MS = 15_000;
 const PROGRAM_HISTORY_GC_MS = 5 * 60_000;
 const quantityFormat = new Intl.NumberFormat("ko-KR");
 
-function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number, active: boolean): ProgramLiveState {
+function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number, active: boolean) {
   const [live, fold] = useFrameFold<ProgramLiveState>(() => EMPTY_PROGRAM_LIVE);
+  const [rejected, setRejected] = useState<SubErrorCode | null>(null);
+  const [linkLive, setLinkLive] = useState(true);
+  const [socketOpen, setSocketOpen] = useState(true);
   const resetKey = useRef(`${code}:${today}:${sourceRevision}`);
   const wasActive = useRef(active);
   useEffect(() => {
@@ -40,6 +44,8 @@ function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number,
     if (resetKey.current !== key) {
       resetKey.current = key;
       fold(() => EMPTY_PROGRAM_LIVE);
+      setRejected(null);
+      setLinkLive(true);
     }
     if (!active) {
       wasActive.current = false;
@@ -48,18 +54,38 @@ function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number,
     if (!wasActive.current) {
       wasActive.current = true;
       fold(() => EMPTY_PROGRAM_LIVE);
+      setRejected(null);
+      setLinkLive(true);
     }
     let sawRow = false;
-    return marketSocket.subscribeFeed({ symbol: code, kind: "program" }, (m) => {
+    const stopWatch = marketSocket.watch((connection) => setSocketOpen(connection.socket === "open"));
+    const stopFeed = marketSocket.subscribeFeed({ symbol: code, kind: "program" }, (m) => {
       if (m.type === "feed_program") {
+        setLinkLive(true);
         if (kstDateOf(m.row.t * 1000) !== today) return;
         sawRow = true;
         fold((state) => reduceProgramLive(state, { type: "row", row: m.row }));
-      } else if (m.type === "feed_link" && !m.live && sawRow) fold((state) => reduceProgramLive(state, { type: "gap", at: m.at }));
-      else if (m.type === "resync" && sawRow) fold((state) => reduceProgramLive(state, { type: "gap", at: Math.floor(Date.now() / 1000) }));
+      } else if (m.type === "feed_subscribed") {
+        setLinkLive(true);
+        setRejected(null);
+      } else if (m.type === "sub_error") {
+        setRejected(m.code);
+      } else if (m.type === "feed_link") {
+        setLinkLive(m.live);
+        if (!m.live && sawRow) fold((state) => reduceProgramLive(state, { type: "gap", at: m.at }));
+      } else if (m.type === "resync") {
+        setRejected(null);
+        if (sawRow) fold((state) => reduceProgramLive(state, { type: "gap", at: Math.floor(Date.now() / 1000) }));
+      }
     });
+    return () => {
+      stopWatch();
+      stopFeed();
+    };
   }, [code, today, sourceRevision, active, fold]);
-  return live;
+  const connected = linkLive && socketOpen;
+  const downSince = useFeedDownSince(connected);
+  return { live, connected, rejected, downSince };
 }
 
 const priceText = (row: ProgramRow): string => (row.price === null ? "—" : formatPrice(row.price, false));
@@ -79,6 +105,7 @@ const Summary = memo(function Summary({ code, latest, trend, fallbackDate }: { c
   const net = latest?.netQty ?? 0;
   const amount = eokFromMillionWon(latest?.netAmountMillionWon ?? 0);
   const direction = net > 0 ? "up" : net < 0 ? "down" : "flat";
+  const amountDirection = amount > 0 ? "up" : amount < 0 ? "down" : undefined;
   const points = useMemo(() => sparklinePoints(trend, SPARK_WIDTH, SPARK_HEIGHT), [trend]);
   const buy = latest?.buyQty ?? 0;
   const sell = latest?.sellQty ?? 0;
@@ -90,7 +117,7 @@ const Summary = memo(function Summary({ code, latest, trend, fallbackDate }: { c
         <span className="pg-cap">순매수</span>
         <b data-testid="program-net-qty">{withSign(net, formatQuantity(Math.abs(net)))}</b>
         <span className="pg-unit">주</span>
-        <span className="pg-amount" data-testid="program-net-amount">{withSign(amount, formatEokAmount(Math.abs(amount)))}</span>
+        <span className="pg-amount" data-dir={amountDirection} data-testid="program-net-amount">{withSign(amount, formatEokAmount(Math.abs(amount)))}</span>
       </span>
       <span className="pg-totals">
         <span>매수 <b data-testid="program-buy-qty">{formatQuantity(buy)}</b> · 매도 <b data-testid="program-sell-qty">{formatQuantity(sell)}</b></span>
@@ -107,8 +134,18 @@ const Summary = memo(function Summary({ code, latest, trend, fallbackDate }: { c
 
 const TONE_CLASS = { up: "mw-up", down: "mw-down", flat: undefined } as const;
 
-const Table = memo(function Table({ lines, previousClose }: { lines: readonly ProgramLine[]; previousClose: number | null }) {
-  const visible = useMemo(() => nonZeroChangeLines(lines).slice(-VISIBLE_ROWS).reverse(), [lines]);
+const Table = memo(function Table({
+  lines,
+  previousClose,
+  truncated = false,
+  droppedLines = 0,
+}: {
+  lines: readonly ProgramLine[];
+  previousClose: number | null;
+  truncated?: boolean;
+  droppedLines?: number;
+}) {
+  const visible = useMemo(() => nonZeroChangeLines(lines).reverse(), [lines]);
   const rows = useMemo(() => rowsOf(visible), [visible]);
   const bold = useMemo(() => boldKeys(rows), [rows]);
   const widths = useWidestColumns(rows);
@@ -133,6 +170,11 @@ const Table = memo(function Table({ lines, previousClose }: { lines: readonly Pr
             ),
           )}
         </div>
+        {(droppedLines > 0 || truncated) && (
+          <div className="pg-truncated" data-testid="program-truncated">
+            {droppedLines > 0 ? `이전 ${droppedLines}줄은 보이지 않습니다` : "이전 줄 중 일부는 보이지 않습니다"}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -177,7 +219,8 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     prevLiveActive.current = liveActive;
   }, [liveActive, history.refetch]);
 
-  const live = useLiveProgram(code, today, sourceRevision, liveActive);
+  const { live, connected, rejected, downSince } = useLiveProgram(code, today, sourceRevision, liveActive);
+  const feedStatus = { connected, rejected, downSince };
   const hasLive = live.latest !== null;
   const historyDate = history.data?.date ?? null;
   const isFallbackHistory = historyDate !== null && historyDate !== today;
@@ -198,7 +241,7 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     [historyAheadOfLive, past, live.firstLiveTime, isFallbackHistory],
   );
   const keptHistoryLines = useMemo(
-    () => nonZeroChangeLines(keptHistory.map((row): ProgramLine => ({ kind: "row", row }))).slice(-VISIBLE_ROWS),
+    () => nonZeroChangeLines(keptHistory.map((row): ProgramLine => ({ kind: "row", row }))),
     [keptHistory],
   );
   const keptHistoryTrend = useMemo(
@@ -220,12 +263,22 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
       ? resolveReplayPreviousClose(replay.previousClose, cursor.kind === "pointed" && cursor.isToday, livePreviousClose)
       : livePreviousClose;
 
+  const statusBar = (
+    <MarketFeedStatusBar
+      testId="program-status-slot"
+      feed={feedStatus}
+      subject="프로그램"
+      replay={replay}
+      replayEnabled={replayEnabled}
+    />
+  );
+
   if (replay.kind === "none") {
     return (
       <div className="mw-frame pg" data-testid="program-window" data-symbol={code} data-replay="none">
         <div className="mw-head"><MarketSymbolName code={code} /></div>
-        {replayEnabled && <ReplayStrip view={replay} subject="프로그램" showVenueBadge={false} />}
         <EmptyState title={replay.reason} />
+        {statusBar}
       </div>
     );
   }
@@ -235,7 +288,6 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
       return (
         <div className="mw-frame pg" data-testid="program-window" data-symbol={code} data-replay="past">
           <div className="mw-head"><MarketSymbolName code={code} /></div>
-          {replayEnabled && <ReplayStrip view={replay} subject="프로그램" showVenueBadge={false} />}
           <EmptyState
             title={
               replay.venueScope === "krx_archive"
@@ -243,14 +295,15 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
                 : "이 시각까지 프로그램 매매 자료가 없습니다"
             }
           />
+          {statusBar}
         </div>
       );
     }
     return (
       <div className="mw-frame pg" data-testid="program-window" data-symbol={code} data-replay="past">
         <Summary code={code} latest={replay.latest} trend={replay.trend} fallbackDate={null} />
-        {replayEnabled && <ReplayStrip view={replay} subject="프로그램" showVenueBadge={false} />}
         <Table lines={replay.lines} previousClose={effectivePreviousClose} />
+        {statusBar}
       </div>
     );
   }
@@ -259,12 +312,12 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
   const content = history.isPending && !hasLive ? <Skeleton label="프로그램 매매 불러오는 중" />
     : history.isError && !hasLive ? <ErrorState message="프로그램 매매를 불러오지 못했습니다" retry={() => void history.refetch()} />
     : history.isSuccess && past.length === 0 && !hasLive ? <EmptyState title="이 종목은 프로그램 매매 자료가 없습니다" />
-    : <Table lines={lines} previousClose={effectivePreviousClose} />;
+    : <Table lines={lines} previousClose={effectivePreviousClose} truncated={history.data?.truncated === true} droppedLines={live.droppedLines} />;
   return (
     <div className="mw-frame pg" data-testid="program-window" data-symbol={code}>
       {showData ? <Summary code={code} latest={latest} trend={trend} fallbackDate={fallbackDate} /> : <div className="mw-head"><MarketSymbolName code={code} /></div>}
-      {replayEnabled && <ReplayStrip view={replay} subject="프로그램" showVenueBadge={false} />}
       {content}
+      {statusBar}
     </div>
   );
 }
