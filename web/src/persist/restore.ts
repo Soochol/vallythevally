@@ -12,6 +12,7 @@ import { isBrokerCards, isBrokerView } from "../features/brokers/prefs";
 import { isRanking } from "../features/ranking/rankingShape";
 import { alignLinks, DEFAULT_LAYOUT, type EditableLayout, type WindowState } from "../stores/layout";
 import { layoutPath, UI_STATE_PATH, WATCHLISTS_PATH } from "../api/userData";
+import { isStockCode } from "../lib/symbol";
 import { parseWatchlists } from "../lib/watchlist";
 import type { SaveTarget } from "../stores/persist";
 import type { Unsaved } from "./saver";
@@ -55,12 +56,11 @@ const RETIRED_WINDOW_KIND = "objects";
 const DRAFT_LINKS: readonly unknown[] = [null, ...LINK_COLORS];
 const isWindowKind = (k: unknown): k is WindowKind => typeof k === "string" && Object.hasOwn(WINDOW_KINDS, k);
 
-const STOCK_CODE = /^[0-9A-Z]{6}$/;
 const MAX_WATCHLIST_ID_BYTES = 64;
 const MAX_SCREEN_ID_BYTES = 64;
 const absent = (v: unknown): boolean => v === undefined || v === null;
 const isId = (v: unknown, maxBytes: number): v is string => typeof v === "string" && v.length > 0 && new TextEncoder().encode(v).length <= maxBytes;
-const isPin = (v: unknown): boolean => absent(v) || (typeof v === "string" && STOCK_CODE.test(v));
+const isPin = (v: unknown): boolean => absent(v) || isStockCode(v);
 const PINNABLE_KINDS: readonly WindowKind[] = ["trades", "book", "program", "brokers", "order", "premarket"];
 
 function isDraftWindow(w: unknown): w is LayoutWindow {

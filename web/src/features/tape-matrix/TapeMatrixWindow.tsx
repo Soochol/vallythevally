@@ -4,6 +4,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { useSymbolInfo } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { formatPercent } from "../../lib/format";
+import { isStockCode } from "../../lib/symbol";
 import { useFeedLink } from "../../stores/kiwoomLink";
 import { useVenue } from "../../stores/ui";
 import { useBookFeed } from "../book/useBookFeed";
@@ -31,7 +32,7 @@ export function loadTapeMatrixConfig(id: WindowId): TapeMatrixConfig {
     const parsed = JSON.parse(raw) as Partial<TapeMatrixConfig>;
     const cols: GridCols = parsed.cols === "2" || parsed.cols === "3" || parsed.cols === "4" || parsed.cols === "auto" ? parsed.cols : "auto";
     const symbols = Array.isArray(parsed.symbols)
-      ? parsed.symbols.filter((s): s is SymbolCode => typeof s === "string" && /^\d{6}$/.test(s))
+      ? parsed.symbols.filter(isStockCode)
       : DEFAULT_SYMBOLS;
     return { cols, symbols };
   } catch {
@@ -51,12 +52,13 @@ export type TapeMatrixAddResult = "added" | "duplicate" | "invalid";
 const tapeMatrixAdders = new Map<WindowId, (code: SymbolCode) => TapeMatrixAddResult>();
 
 export function addSymbolToTapeMatrix(id: WindowId, code: SymbolCode): TapeMatrixAddResult {
-  if (!/^\d{6}$/.test(code)) return "invalid";
+  const normalized = code.trim().toUpperCase();
+  if (!isStockCode(normalized)) return "invalid";
   const adder = tapeMatrixAdders.get(id);
-  if (adder) return adder(code);
+  if (adder) return adder(normalized);
   const config = loadTapeMatrixConfig(id);
-  if (config.symbols.includes(code)) return "duplicate";
-  saveTapeMatrixConfig(id, { ...config, symbols: [...config.symbols, code] });
+  if (config.symbols.includes(normalized)) return "duplicate";
+  saveTapeMatrixConfig(id, { ...config, symbols: [...config.symbols, normalized] });
   return "added";
 }
 
@@ -205,8 +207,8 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
 
   const addSymbol = (event: FormEvent) => {
     event.preventDefault();
-    const cleaned = draft.trim();
-    if (!/^\d{6}$/.test(cleaned)) return;
+    const cleaned = draft.trim().toUpperCase();
+    if (!isStockCode(cleaned)) return;
     if (config.symbols.includes(cleaned)) {
       setDraft("");
       return;
