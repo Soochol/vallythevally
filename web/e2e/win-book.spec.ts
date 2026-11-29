@@ -1415,6 +1415,7 @@ test("다른 페이지로 이동하면 10호가 book·trades 구독을 해제하
 
 test("호가 스냅샷 응답을 기다리는 동안 빈 상태 대신 Skeleton(role=status)을 보인다", async ({ page, scenario }) => {
   bookWindow(scenario, CODE);
+  replyBook(scenario, 70000, 1000);
   const pending = scenario.hold((url) => url.pathname === `/api/symbols/${CODE}/order-book`);
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
