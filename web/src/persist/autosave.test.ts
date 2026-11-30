@@ -264,6 +264,7 @@ test("UI 설정을 바꾸면 모르는 키와 함께 UiState를 보낸다", asyn
         brokers: DEFAULT_UI_PREFS.brokers,
         chartPeriodTemplates: {},
         tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight,
+        tradesMinAmount: "all",
         revision: expect.any(Number),
       },
       keepalive: false,

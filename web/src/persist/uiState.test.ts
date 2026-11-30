@@ -37,9 +37,10 @@ test("옛 라이트 설정은 다크로 옮기고 다른 설정과 모르는 키
     brokers: DEFAULT_UI_PREFS.brokers,
     chartPeriodTemplates: {},
     tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight,
+    tradesMinAmount: "all",
   });
   expect(extra).toEqual({ phone: { symbol: "000660" } });
-  expect(toUiState(prefs, extra)).toEqual({ ...raw, theme: "dark", orderSettings: DEFAULT_UI_PREFS.orderSettings, orderEntries: {}, hotkeys: {}, pageLink: "a", bookReplay: false, brokers: DEFAULT_UI_PREFS.brokers, chartPeriodTemplates: {}, tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight });
+  expect(toUiState(prefs, extra)).toEqual({ ...raw, theme: "dark", orderSettings: DEFAULT_UI_PREFS.orderSettings, orderEntries: {}, hotkeys: {}, pageLink: "a", bookReplay: false, brokers: DEFAULT_UI_PREFS.brokers, chartPeriodTemplates: {}, tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight, tradesMinAmount: "all" });
 });
 
 test("마이그레이션이 넣은 처음 값(접힘·최근 종목 없음)은 경고 없이 기본값을 채운다", () => {
@@ -268,4 +269,25 @@ test("체결 하이라이트는 없으면 기본값이고 extra로 새지 않으
   const invalid = parseUiState({ lastLayoutId: null, theme: "dark", tradeHighlight: { enabled: true, tiersWon: [100_000_000, 30_000_000] } });
   expect(invalid.prefs.tradeHighlight).toEqual(DEFAULT_UI_PREFS.tradeHighlight);
   expect(invalid.extra).toEqual({});
+});
+
+test("체결 최소 금액 필터는 없으면 경고 없이 all이고 왕복하며 틀린 값은 기본값과 경고로 처리한다", () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  expect(parseUiState({ lastLayoutId: null, theme: "dark" }).prefs.tradesMinAmount).toBe("all");
+  expect(warn).not.toHaveBeenCalled();
+
+  for (const key of ["all", "30m", "100m"] as const) {
+    const { prefs, extra } = parseUiState({ lastLayoutId: null, theme: "dark", tradesMinAmount: key });
+    expect(prefs.tradesMinAmount).toBe(key);
+    expect(extra).toEqual({});
+    expect(parseUiState(toUiState(prefs, extra)).prefs.tradesMinAmount).toBe(key);
+  }
+  expect(warn).not.toHaveBeenCalled();
+
+  for (const bad of ["50m", "1억", 100, null]) {
+    const { prefs, extra } = parseUiState({ lastLayoutId: null, theme: "dark", tradesMinAmount: bad });
+    expect(prefs.tradesMinAmount).toBe("all");
+    expect(extra).toEqual({});
+  }
+  expect(warn).toHaveBeenCalledTimes(4);
 });

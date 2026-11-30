@@ -492,3 +492,50 @@ test("체결 하이라이트는 10호가·호가주문·체결창에 함께 적�
   await expect(page.getByTestId("trades-settings").getByRole("checkbox", { name: "체결 하이라이트" })).not.toBeChecked();
   await expect(page.getByTestId("trades-settings").getByRole("button", { name: "2단 이상" })).toHaveAttribute("aria-pressed", "true");
 });
+
+test("체결 최소 금액 1억을 고르면 종목을 바꾸고 새로고침한 뒤에도 1억을 유지한다", async ({ page, scenario }) => {
+  const tradesFor = (symbol: string, list: TradePrint[]) =>
+    scenario.on(
+      (url) => url.pathname === `/api/symbols/${symbol}/trades`,
+      (request) => {
+        const minAmount = Number(new URL(request.url()).searchParams.get("min_amount") ?? "0");
+        const trades = minAmount > 0 ? list.filter((t) => t.price * Math.abs(t.quantity) >= minAmount) : list;
+        return { body: { symbol, venue: "combined", trades, skippedRows: 0 } };
+      },
+    );
+  tradesFor("005930", [print("10:00:02", 71_000, 10, "krx"), print("10:00:01", 71_000, 2_000, "krx")]);
+  tradesFor("000660", [print("10:00:02", 190_000, 5, "krx"), print("10:00:01", 190_000, 600, "krx")]);
+
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const chart = (id: string, symbol: string): LayoutWindow => ({ id, link: null, kind: "chart", symbol, venue: "combined", period: "D", chartSettings: SETTINGS });
+  const windows: LayoutWindow[] = [chart("cell-0", "005930"), chart("cell-1", "000660"), ...layout.windows.filter((w) => w.kind !== "chart"), { id: "trades", link: null, kind: "trades" }];
+  scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await windowTabs(page).getByRole("tab", { name: /^체결/ }).click();
+  await expect(page.getByTestId("trades-window")).toHaveAttribute("data-symbol", "005930");
+  await expect(rows(page)).toHaveCount(2);
+
+  const minGroup = page.getByTestId("trades-window").getByRole("group", { name: "최소 체결 금액" });
+  await minGroup.getByRole("button", { name: "1억" }).click();
+  await expect(minGroup.getByRole("button", { name: "1억" })).toHaveAttribute("aria-pressed", "true");
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page).first()).toContainText("2,000");
+  await pollSaved(() => (scenario.documents.uiState() as { tradesMinAmount?: string }).tradesMinAmount).toBe("100m");
+
+  await cell(page, 2).click();
+  await expect(page.getByTestId("trades-window")).toHaveAttribute("data-symbol", "000660");
+  await expect(minGroup.getByRole("button", { name: "1억" })).toHaveAttribute("aria-pressed", "true");
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page).first()).toContainText("190,000");
+
+  await page.reload();
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await windowTabs(page).getByRole("tab", { name: /^체결/ }).click();
+  await expect(page.getByTestId("trades-window")).toHaveAttribute("data-symbol", "005930");
+  await expect(minGroup.getByRole("button", { name: "1억" })).toHaveAttribute("aria-pressed", "true");
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page).first()).toContainText("2,000");
+});

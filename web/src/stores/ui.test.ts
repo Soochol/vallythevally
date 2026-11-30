@@ -77,3 +77,15 @@ test("체결 하이라이트를 바꾸면 revision이 오르고 같은 값이면
   expect(useUiStore.getState().revision).toBe(before + 2);
   expect(activeTiers(useUiStore.getState().prefs.tradeHighlight)).toBe(NO_TIERS);
 });
+
+test("체결 최소 금액 필터를 바꾸면 revision이 오르고 같은 값이면 prefs와 revision을 바꾸지 않는다", () => {
+  const before = useUiStore.getState().revision;
+  useUiStore.getState().setTradesMinAmount("100m");
+  expect(useUiStore.getState().prefs.tradesMinAmount).toBe("100m");
+  expect(useUiStore.getState().revision).toBe(before + 1);
+
+  const prefs = useUiStore.getState().prefs;
+  useUiStore.getState().setTradesMinAmount("100m");
+  expect(useUiStore.getState().prefs).toBe(prefs);
+  expect(useUiStore.getState().revision).toBe(before + 1);
+});
