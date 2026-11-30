@@ -548,5 +548,98 @@ describe("QuoteBook", () => {
       await settle();
       expect(book.get("005930").quote?.tradedMillionWon).toBe(800);
     });
+
+    test("동시호가 예상 시세(volume 0)가 REST보다 먼저 와도 뒤늦게 온 REST 누적 거래량과 거래대금을 백필하고 이어지는 예상 시세에서도 유지한다", async () => {
+      const { book, fetches, realtime } = setup();
+      book.lease(["005930"]);
+      await settle();
+
+      realtime({ ...quote("005930", 70_500, "expected"), volume: 0 });
+      expect(book.get("005930").quote?.volume).toBe(0);
+
+      fetches[0]!.resolve([{ ...quote("005930", 70_000, "polled"), volume: 1_500_000, tradedMillionWon: 105_000 }]);
+      await settle();
+
+      const afterBackfill = book.get("005930").quote;
+      expect(afterBackfill?.source).toBe("expected");
+      expect(afterBackfill?.price).toBe(70_500);
+      expect(afterBackfill?.volume).toBe(1_500_000);
+      expect(afterBackfill?.tradedMillionWon).toBe(105_000);
+
+      realtime({ ...quote("005930", 70_800, "expected"), volume: 0 });
+      expect(book.get("005930").quote?.price).toBe(70_800);
+      expect(book.get("005930").quote?.volume).toBe(1_500_000);
+      expect(book.get("005930").quote?.tradedMillionWon).toBe(105_000);
+    });
+
+    test("REST에 거래대금이 없어도 expected volume 0이면 실제 누적 거래량을 백필하고, 이미 0보다 큰 expected volume은 덮지 않는다", async () => {
+      const { book, fetches, realtime } = setup();
+      book.lease(["005930", "000660"]);
+      await settle();
+
+      realtime(
+        { ...quote("005930", 70_500, "expected"), volume: 0 },
+        { ...quote("000660", 181_000, "expected"), volume: 2_000_000 },
+      );
+
+      fetches[0]!.resolve([
+        { ...quote("005930", 70_000, "polled"), volume: 1_200_000 },
+        { ...quote("000660", 180_000, "polled"), volume: 1_900_000 },
+      ]);
+      await settle();
+
+      expect(book.get("005930").quote?.volume).toBe(1_200_000);
+      expect(book.get("005930").quote?.tradedMillionWon).toBeUndefined();
+      expect(book.get("000660").quote?.volume).toBe(2_000_000);
+    });
+
+    test("REST 응답도 volume 0이면 expected 줄 참조를 그대로 유지한다", async () => {
+      const { book, fetches, realtime } = setup();
+      book.lease(["005930"]);
+      await settle();
+
+      realtime({ ...quote("005930", 70_500, "expected"), volume: 0 });
+      const before = book.get("005930");
+      let notified = 0;
+      book.subscribe("005930", () => { notified += 1; });
+
+      fetches[0]!.resolve([{ ...quote("005930", 70_000, "polled"), volume: 0 }]);
+      await settle();
+
+      expect(book.get("005930")).toBe(before);
+      expect(notified).toBe(0);
+    });
+
+    test("REST 재시도 대기 중 expected volume 0이 와도 재시도해 실제 거래량을 백필한다", async () => {
+      const { book, fetches, realtime } = setup();
+      book.lease(["005930"]);
+      await settle();
+
+      fetches[0]!.reject(new ApiRequestError("network", "offline"));
+      await settle();
+
+      realtime({ ...quote("005930", 70_500, "expected"), volume: 0, tradedMillionWon: 100 });
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      expect(fetches).toHaveLength(2);
+      fetches[1]!.resolve([{ ...quote("005930", 70_000, "polled"), volume: 900_000, tradedMillionWon: 100 }]);
+      await settle();
+      expect(book.get("005930").quote?.volume).toBe(900_000);
+    });
+
+    test("초기 expected volume이 0이었다가 뒤따르는 expected 프레임이 실제 volume을 실어 오면 이를 반영한다", async () => {
+      const { book, realtime } = setup();
+      book.lease(["005930"]);
+      await settle();
+
+      realtime({ ...quote("005930", 70_500, "expected"), volume: 0 });
+      expect(book.get("005930").quote?.volume).toBe(0);
+
+      realtime({ ...quote("005930", 70_600, "expected"), volume: 450_000 });
+      expect(book.get("005930").quote?.volume).toBe(450_000);
+
+      realtime({ ...quote("005930", 70_700, "expected"), volume: 0 });
+      expect(book.get("005930").quote?.volume).toBe(450_000);
+    });
   });
 });
