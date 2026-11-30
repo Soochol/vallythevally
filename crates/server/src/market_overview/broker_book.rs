@@ -4,20 +4,31 @@ use domain::StockCode;
 
 use super::dto::{MarketOverviewBrokerBook, MarketOverviewFlowLeader, MarketOverviewOrderbookStock, MarketOverviewScope};
 use crate::api::{BalanceSort, Excludes, Market, NetDirection, Ranking, RankingFigures, RankingInvestor, RankingMarket, TradeUnit, Venue};
+use crate::market_source::rankings::condition_key;
 use crate::shared_data::{MergedRankings, SharedRankingRow};
 
 const WON_PER_EOK: f64 = 100_000_000.0;
 const TOP_N: usize = 5;
 
-fn default_excludes() -> Excludes {
-    Excludes { etf_etn: false, preferred: false }
+enum RankingStore<'a> {
+    Shared(&'a MergedRankings),
+    Live(&'a HashMap<String, Vec<SharedRankingRow>>),
 }
 
-fn rows_for<'a>(rankings: &'a MergedRankings, ranking: &Ranking) -> &'a [SharedRankingRow] {
-    rankings
-        .find(ranking, 1)
-        .and_then(|condition| condition.last.as_ref())
-        .map_or(&[], |received| received.rows.as_slice())
+impl<'a> RankingStore<'a> {
+    fn rows_for(&self, ranking: &Ranking) -> &'a [SharedRankingRow] {
+        match self {
+            RankingStore::Shared(rankings) => rankings
+                .find(ranking, 1)
+                .and_then(|condition| condition.last.as_ref())
+                .map_or(&[], |received| received.rows.as_slice()),
+            RankingStore::Live(by_key) => by_key.get(&condition_key(ranking)).map_or(&[], Vec::as_slice),
+        }
+    }
+}
+
+fn default_excludes() -> Excludes {
+    Excludes { etf_etn: false, preferred: false }
 }
 
 fn resolve_change_rate(row: &SharedRankingRow, live_rates: &HashMap<StockCode, f64>) -> Option<f64> {
@@ -28,7 +39,7 @@ fn resolve_change_rate(row: &SharedRankingRow, live_rates: &HashMap<StockCode, f
 }
 
 fn collect_bid_ask(
-    rankings: &MergedRankings,
+    rankings: &RankingStore<'_>,
     scope: MarketOverviewScope,
     live_rates: &HashMap<StockCode, f64>,
 ) -> (i64, i64, Vec<MarketOverviewOrderbookStock>, Vec<MarketOverviewOrderbookStock>, usize) {
@@ -51,7 +62,7 @@ fn collect_bid_ask(
             excludes: default_excludes(),
             exclude_managed: false,
         };
-        for row in rows_for(rankings, &query) {
+        for row in rankings.rows_for(&query) {
             let RankingFigures::BidAskBalance { total_sell_remaining, total_buy_remaining, net_buy_remaining, buy_ratio } = row.figures else {
                 continue;
             };
@@ -148,36 +159,82 @@ fn program_query(market: Market) -> Ranking {
     }
 }
 
+pub fn live_queries_for(scope: MarketOverviewScope) -> Vec<Ranking> {
+    let markets: &[Market] = match scope {
+        MarketOverviewScope::All => &[Market::Kospi, Market::Kosdaq],
+        MarketOverviewScope::Kospi => &[Market::Kospi],
+        MarketOverviewScope::Kosdaq => &[Market::Kosdaq],
+    };
+    let mut queries = Vec::with_capacity(markets.len() * 2 + 1);
+    for &market in markets {
+        queries.push(Ranking::BidAskBalance {
+            market,
+            venue: Venue::Combined,
+            sort: BalanceSort::NetBuyRemaining,
+            excludes: default_excludes(),
+            exclude_managed: false,
+        });
+    }
+    let foreign_market = match scope {
+        MarketOverviewScope::All => RankingMarket::All,
+        MarketOverviewScope::Kospi => RankingMarket::Kospi,
+        MarketOverviewScope::Kosdaq => RankingMarket::Kosdaq,
+    };
+    queries.push(foreign_query(foreign_market));
+    for &market in markets {
+        queries.push(program_query(market));
+    }
+    queries
+}
+
 pub fn build_broker_book(
     rankings: Option<&MergedRankings>,
     scope: MarketOverviewScope,
     live_rates: &HashMap<StockCode, f64>,
 ) -> Option<MarketOverviewBrokerBook> {
-    let rankings = rankings?;
+    build_broker_book_from_store(&RankingStore::Shared(rankings?), scope, live_rates)
+}
+
+pub fn build_broker_book_from_live(
+    by_key: &HashMap<String, Vec<SharedRankingRow>>,
+    scope: MarketOverviewScope,
+    live_rates: &HashMap<StockCode, f64>,
+) -> Option<MarketOverviewBrokerBook> {
+    if by_key.is_empty() {
+        return None;
+    }
+    build_broker_book_from_store(&RankingStore::Live(by_key), scope, live_rates)
+}
+
+fn build_broker_book_from_store(
+    rankings: &RankingStore<'_>,
+    scope: MarketOverviewScope,
+    live_rates: &HashMap<StockCode, f64>,
+) -> Option<MarketOverviewBrokerBook> {
     let (total_bid_remaining, total_ask_remaining, top_buy_pressure, top_sell_pressure, bid_ask_matched) =
         collect_bid_ask(rankings, scope, live_rates);
     let foreign_leaders = match scope {
         MarketOverviewScope::All => {
-            let all_rows = rows_for(rankings, &foreign_query(RankingMarket::All));
+            let all_rows = rankings.rows_for(&foreign_query(RankingMarket::All));
             if !all_rows.is_empty() {
                 collect_flow_leaders(all_rows.iter(), live_rates)
             } else {
-                let kospi = rows_for(rankings, &foreign_query(RankingMarket::Kospi));
-                let kosdaq = rows_for(rankings, &foreign_query(RankingMarket::Kosdaq));
+                let kospi = rankings.rows_for(&foreign_query(RankingMarket::Kospi));
+                let kosdaq = rankings.rows_for(&foreign_query(RankingMarket::Kosdaq));
                 collect_flow_leaders(kospi.iter().chain(kosdaq), live_rates)
             }
         }
-        MarketOverviewScope::Kospi => collect_flow_leaders(rows_for(rankings, &foreign_query(RankingMarket::Kospi)).iter(), live_rates),
-        MarketOverviewScope::Kosdaq => collect_flow_leaders(rows_for(rankings, &foreign_query(RankingMarket::Kosdaq)).iter(), live_rates),
+        MarketOverviewScope::Kospi => collect_flow_leaders(rankings.rows_for(&foreign_query(RankingMarket::Kospi)).iter(), live_rates),
+        MarketOverviewScope::Kosdaq => collect_flow_leaders(rankings.rows_for(&foreign_query(RankingMarket::Kosdaq)).iter(), live_rates),
     };
     let program_leaders = match scope {
         MarketOverviewScope::All => {
-            let kospi = rows_for(rankings, &program_query(Market::Kospi));
-            let kosdaq = rows_for(rankings, &program_query(Market::Kosdaq));
+            let kospi = rankings.rows_for(&program_query(Market::Kospi));
+            let kosdaq = rankings.rows_for(&program_query(Market::Kosdaq));
             collect_flow_leaders(kospi.iter().chain(kosdaq), live_rates)
         }
-        MarketOverviewScope::Kospi => collect_flow_leaders(rows_for(rankings, &program_query(Market::Kospi)).iter(), live_rates),
-        MarketOverviewScope::Kosdaq => collect_flow_leaders(rows_for(rankings, &program_query(Market::Kosdaq)).iter(), live_rates),
+        MarketOverviewScope::Kospi => collect_flow_leaders(rankings.rows_for(&program_query(Market::Kospi)).iter(), live_rates),
+        MarketOverviewScope::Kosdaq => collect_flow_leaders(rankings.rows_for(&program_query(Market::Kosdaq)).iter(), live_rates),
     };
     if bid_ask_matched == 0 && foreign_leaders.is_empty() && program_leaders.is_empty() {
         return None;

@@ -232,6 +232,34 @@ impl MinuteBook {
         published.cells.get(series).cloned()
     }
 
+    pub fn stock_venue_totals_won(&self, mut include_stock: impl FnMut(&str) -> bool) -> Option<(KstDate, u128, u128)> {
+        let published = self.published.read().unwrap_or_else(|e| e.into_inner());
+        let day = published.day?;
+        let mut krx: u128 = 0;
+        let mut nxt: u128 = 0;
+        let mut seen_any = false;
+        for (series, cells) in &published.cells {
+            if series.instrument != MinuteInstrument::Stock {
+                continue;
+            }
+            let Some(venue) = series.venue else { continue };
+            if !matches!(venue, MinuteVenue::Krx | MinuteVenue::Nxt) || !include_stock(&series.symbol) {
+                continue;
+            }
+            let sum: u128 = cells.cells.iter().map(|cell| u128::from(cell.traded_won)).sum();
+            if sum == 0 {
+                continue;
+            }
+            seen_any = true;
+            match venue {
+                MinuteVenue::Krx => krx = krx.saturating_add(sum),
+                MinuteVenue::Nxt => nxt = nxt.saturating_add(sum),
+                MinuteVenue::Combined => {}
+            }
+        }
+        seen_any.then_some((day, krx, nxt))
+    }
+
     pub fn poll(&self, dir: &Path) {
         let Some((day, folder)) = newest_day_folder(dir) else { return };
         let mut reading = self.reading.lock().unwrap_or_else(|e| e.into_inner());

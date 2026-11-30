@@ -1278,3 +1278,133 @@ async fn weekend_pro_endpoint_retains_latest_friday_closing_boards() {
     assert_eq!(body["rrg"]["status"], "ok");
     assert_eq!(body["rrg"]["value"]["sectors"].as_array().unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn direct_mode_without_shared_data_fetches_broker_book_from_live_rankings_and_falls_back_to_snapshot() {
+    let today = day(2026, 11, 9);
+    let listed = vec![
+        listing("005930", "삼성전자", Market::Kospi, 2_000_000, vec![]),
+        listing("247540", "에코프로비엠", Market::Kosdaq, 1_000_000, vec![]),
+    ];
+    let fake = ScriptedTransport::new();
+    fake.respond_with("ka10020", 200, support::fixture("rank_ka10020"));
+    fake.respond_with("ka10065", 200, support::fixture("rank_ka10065"));
+    fake.respond_with("ka90003", 200, support::fixture("rank_ka90003"));
+    fake.respond_with("ka10095", 200, json!({"atn_stk_infr": [], "return_code": 0, "return_msg": "정상"}));
+
+    let clock = Clock::fake(at(today, 11, 0, 0));
+    let auth = KiwoomAuth::new(Secret::new("FAKE_KEY".into()), Secret::new("FAKE_SECRET".into()), None);
+    let rest = KiwoomRest::new(fake.transport(), auth, clock.clone());
+    let symbols = Arc::new(SymbolDirectory::default());
+    let symbol_infos: Vec<SymbolInfo> = listed
+        .iter()
+        .map(|item| SymbolInfo {
+            symbol: Symbol::Stock(item.code),
+            name: item.name.clone(),
+            kind: SymbolKind::Common,
+            market: match item.market {
+                Market::Kospi => domain::Market::Kospi,
+                Market::Kosdaq => domain::Market::Kosdaq,
+            },
+            nxt_enabled: true,
+        })
+        .collect();
+    symbols.replace(Directory::build(symbol_infos).with_screener_listing(listed.clone()));
+    let tmp = tempfile::tempdir().unwrap();
+    let db = crate::support::template_db::open_app_db(&tmp.path().join("vally.db")).await;
+    let (stream, _desired) = KiwoomStream::detached();
+    let (_events, events) = tokio::sync::mpsc::channel(1);
+    let store = crate::support::template_db::open_screener_store(&tmp.path().join("screener.duckdb"));
+    store.replace_listing(&listed).unwrap();
+    let state = application(ApplicationInputs {
+        rest: rest.clone(),
+        clock: clock.clone(),
+        symbols,
+        db,
+        screener_store: store,
+        stream: (stream, events),
+        static_dir: tmp.path().to_owned(),
+        screener_update_on_connect: false,
+    });
+    rest.set_access(Access::Open);
+    let app = router(state.clone());
+
+    let get = |path: &'static str| {
+        let app = app.clone();
+        async move {
+            let response = app.oneshot(Request::get(path).body(Body::empty()).unwrap()).await.unwrap();
+            let status = response.status().as_u16();
+            let body: Value = serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
+            (status, body)
+        }
+    };
+
+    let (status, live) = get("/api/market-overview/pro?scope=all").await;
+    assert_eq!(status, 200, "{live}");
+    assert_eq!(live["brokerBook"]["status"], "ok");
+    assert!(live["brokerBook"]["value"]["totalBidRemaining"].as_i64().unwrap() > 0);
+    assert!(!live["brokerBook"]["value"]["foreignLeaders"].as_array().unwrap().is_empty());
+    assert!(!live["brokerBook"]["value"]["programLeaders"].as_array().unwrap().is_empty());
+
+    rest.set_access(Access::Closed);
+    clock.jump(30);
+    let (status, fallback) = get("/api/market-overview/pro?scope=all").await;
+    assert_eq!(status, 200, "{fallback}");
+    assert_eq!(fallback["brokerBook"]["status"], "ok");
+    assert_eq!(fallback["brokerBook"]["value"]["snapshotDay"], "2026-11-09");
+}
+
+#[tokio::test]
+async fn disclosure_cache_skips_reload_on_unrelated_wal_writes_and_refreshes_on_new_disclosure() {
+    let today = day(2026, 11, 9);
+    let listed = vec![listing("005930", "삼성전자", Market::Kospi, 2_000_000, vec![])];
+    let h = Harness::start(at(today, 10, 0, 0), listed, vec![]).await;
+
+    let fin_store = FinancialStore::open_for_collection(&h.financial_db).await.unwrap();
+    fin_store
+        .save_security(&Security {
+            stock_code: "005930".into(),
+            company: Company { corp_code: "00126380".into(), name: "삼성전자".into(), fiscal_month: Some(12) },
+            share_class: None,
+            share_class_reason: None,
+            evidence: "test".into(),
+        })
+        .await
+        .unwrap();
+    let initial_disclosures = vec![disclosure_map("단일판매ㆍ공급계약체결", "20261109000101", "20261109", "삼성전자", "유")];
+    fin_store
+        .save("00126380", &Collection { disclosures: initial_disclosures.clone(), ..Collection::default() })
+        .await
+        .unwrap();
+    let rev_before = fin_store.disclosures_revision().await.unwrap().unwrap();
+    h.state.market_overview.set_financial_db_path(Some(h.financial_db.clone()));
+
+    let (status, first) = h.get("/api/market-overview/pro?scope=all").await;
+    assert_eq!(status, 200, "{first}");
+    assert_eq!(first["disclosures"]["status"], "ok");
+    assert_eq!(first["disclosures"]["value"]["totalMatched"], 1);
+
+    fin_store
+        .save(
+            "00126380",
+            &Collection { disclosures: initial_disclosures.clone(), last_checked_at: Some(AS_OF), ..Collection::default() },
+        )
+        .await
+        .unwrap();
+    assert_eq!(fin_store.disclosures_revision().await.unwrap(), Some(rev_before));
+    let (status, same) = h.get("/api/market-overview/pro?scope=all").await;
+    assert_eq!(status, 200, "{same}");
+    assert_eq!(same["disclosures"]["value"]["totalMatched"], 1);
+
+    let mut updated = initial_disclosures;
+    updated.push(disclosure_map("자기주식취득결정", "20261109000202", "20261109", "삼성전자", "유"));
+    fin_store
+        .save("00126380", &Collection { disclosures: updated, ..Collection::default() })
+        .await
+        .unwrap();
+    assert!(fin_store.disclosures_revision().await.unwrap().unwrap() > rev_before);
+
+    let (status, refreshed) = h.get("/api/market-overview/pro?scope=all").await;
+    assert_eq!(status, 200, "{refreshed}");
+    assert_eq!(refreshed["disclosures"]["value"]["totalMatched"], 2);
+}

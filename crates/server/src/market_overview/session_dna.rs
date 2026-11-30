@@ -115,6 +115,34 @@ fn scoped_trade_value_eok(snapshot: Option<&Loaded<SnapshotBody>>, catalog: &Sto
     total_million as f64 / MILLION_WON_PER_EOK
 }
 
+pub fn build_session_dna_with_venue_eok(
+    now: KstTime,
+    krx_trade_value_eok: f64,
+    nxt_trade_value_eok: f64,
+) -> MarketOverviewSessionDna {
+    let windows = WINDOWS
+        .iter()
+        .map(|spec| MarketOverviewSessionWindow {
+            id: spec.id,
+            label: spec.label.to_owned(),
+            time_range: spec.time_range.to_owned(),
+            foreign_delta_eok: 0.0,
+            institution_delta_eok: 0.0,
+            individual_delta_eok: 0.0,
+            program_delta_eok: 0.0,
+            sample_count: 0,
+        })
+        .collect();
+    MarketOverviewSessionDna {
+        day: api::KstDate(observation_day(now)),
+        active_window: active_window_at(now),
+        krx_trade_value_eok,
+        nxt_trade_value_eok,
+        windows,
+        snapshot_day: None,
+    }
+}
+
 pub fn build_session_dna(
     now: KstTime,
     scope: MarketOverviewScope,
