@@ -1355,6 +1355,96 @@ async fn direct_mode_without_shared_data_fetches_broker_book_from_live_rankings_
 }
 
 #[tokio::test]
+async fn direct_mode_with_passive_shared_rankings_uses_live_broker_book_fallback() {
+    let today = day(2026, 11, 9);
+    let listed = vec![
+        listing("005930", "삼성전자", Market::Kospi, 2_000_000, vec![]),
+        listing("247540", "에코프로비엠", Market::Kosdaq, 1_000_000, vec![]),
+    ];
+    let fake = ScriptedTransport::new();
+    fake.respond_with("ka10020", 200, support::fixture("rank_ka10020"));
+    fake.respond_with("ka10065", 200, support::fixture("rank_ka10065"));
+    fake.respond_with("ka90003", 200, support::fixture("rank_ka90003"));
+    fake.respond_with("ka10095", 200, json!({"atn_stk_infr": [], "return_code": 0, "return_msg": "정상"}));
+
+    let clock = Clock::fake(at(today, 11, 0, 0));
+    let auth = KiwoomAuth::new(Secret::new("FAKE_KEY".into()), Secret::new("FAKE_SECRET".into()), None);
+    let rest = KiwoomRest::new(fake.transport(), auth, clock.clone());
+    let symbols = Arc::new(SymbolDirectory::default());
+    let symbol_infos: Vec<SymbolInfo> = listed
+        .iter()
+        .map(|item| SymbolInfo {
+            symbol: Symbol::Stock(item.code),
+            name: item.name.clone(),
+            kind: SymbolKind::Common,
+            market: match item.market {
+                Market::Kospi => domain::Market::Kospi,
+                Market::Kosdaq => domain::Market::Kosdaq,
+            },
+            nxt_enabled: true,
+        })
+        .collect();
+    symbols.replace(Directory::build(symbol_infos).with_screener_listing(listed.clone()));
+    let tmp = tempfile::tempdir().unwrap();
+    let db = crate::support::template_db::open_app_db(&tmp.path().join("vally.db")).await;
+    let (stream, _desired) = KiwoomStream::detached();
+    let (_events, events) = tokio::sync::mpsc::channel(1);
+    let store = crate::support::template_db::open_screener_store(&tmp.path().join("screener.duckdb"));
+    store.replace_listing(&listed).unwrap();
+    let state = application(ApplicationInputs {
+        rest: rest.clone(),
+        clock: clock.clone(),
+        symbols,
+        db,
+        screener_store: store,
+        stream: (stream, events),
+        static_dir: tmp.path().to_owned(),
+        screener_update_on_connect: false,
+    });
+    rest.set_access(Access::Open);
+
+    let passive_dir = tmp.path().join("passive-shared");
+    let excludes = Excludes { etf_etn: false, preferred: false };
+    let bid_ask_kospi = Ranking::BidAskBalance { market: Market::Kospi, venue: Venue::Combined, sort: BalanceSort::NetBuyRemaining, excludes, exclude_managed: false };
+    write_rankings_part(
+        &passive_dir,
+        today,
+        AS_OF,
+        vec![ranking_entry(
+            &bid_ask_kospi,
+            AS_OF,
+            vec![SharedRankingRow {
+                code: SymbolCode("005930".into()),
+                name: "삼성전자".into(),
+                price: Some(Won(120)),
+                change_rate: None,
+                figures: RankingFigures::BidAskBalance {
+                    total_sell_remaining: Shares(1),
+                    total_buy_remaining: Shares(1),
+                    net_buy_remaining: Shares(0),
+                    buy_ratio: Percent(100.0),
+                },
+            }],
+        )],
+    );
+    write_snap(&passive_dir, DataKind::SnapshotKrx, today, AS_OF, vec![snap_row("005930", "20261109", 105, 100, 9_999)], vec![]);
+    state.shared_data.poll_once(&passive_dir).await;
+    assert!(!state.shared_data.is_enabled());
+
+    let app = router(state.clone());
+    let response = app
+        .oneshot(Request::get("/api/market-overview/pro?scope=all").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let body: Value = serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(body["brokerBook"]["status"], "ok", "{body}");
+    assert!(body["brokerBook"]["value"]["totalBidRemaining"].as_i64().unwrap() > 1, "{body}");
+    assert_eq!(body["sessionDna"]["status"], "failed", "{body}");
+    assert!(!fake.calls().is_empty());
+}
+
+#[tokio::test]
 async fn disclosure_cache_skips_reload_on_unrelated_wal_writes_and_refreshes_on_new_disclosure() {
     let today = day(2026, 11, 9);
     let listed = vec![listing("005930", "삼성전자", Market::Kospi, 2_000_000, vec![])];

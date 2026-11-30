@@ -103,7 +103,7 @@ function useStoreStatus(pollWhileUpdatingMs: number) {
   const seeStatus = useScreenerStore((s) => s.seeStatus);
   useEffect(() => {
     if (query.data) seeStatus(query.data);
-  }, [query.data, seeStatus]);
+  }, [query.data, query.dataUpdatedAt, seeStatus]);
   return query;
 }
 

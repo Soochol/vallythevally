@@ -7,7 +7,7 @@ use domain::{KstDate, KstTime, Price, StockCode, Symbol, SymbolKind, Venue};
 use futures::future::join_all;
 
 use super::dto::*;
-use super::session::{observation_day, phase};
+use super::session::{board_matches_day, is_weekend_observation, observation_day, phase};
 use super::snapshot_store::{PersistParams, SnapshotMetric, SnapshotScope, load_snapshot, persist_snapshot};
 use super::{IndexQuoteSnapshot, overview_source};
 use crate::api::{self, ApiErrorCode, ExcludeKind, Market, SymbolCode, UnixSeconds};
@@ -1016,11 +1016,25 @@ async fn live_venue_share(
 }
 
 pub(crate) async fn capture_derived_snapshots(st: &AppState, now: KstTime, force: bool) {
-    let combined = st.shared_data.snapshot_combined.current();
-    let krx = st.shared_data.snapshot_krx.current();
-    let nxt = st.shared_data.snapshot_nxt.current();
+    let today = observation_day(now);
+    let expected_day = today.yyyymmdd();
+    let weekend = is_weekend_observation(now);
+    let shared_enabled = st.shared_data.is_enabled();
+    let combined = shared_enabled
+        .then(|| st.shared_data.snapshot_combined.current())
+        .flatten()
+        .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
+    let krx = shared_enabled
+        .then(|| st.shared_data.snapshot_krx.current())
+        .flatten()
+        .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
+    let nxt = shared_enabled
+        .then(|| st.shared_data.snapshot_nxt.current())
+        .flatten()
+        .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
     let has_venue = krx.is_some() && nxt.is_some();
-    let has_minutes = st.shared_data.minutes.day().is_some();
+    let has_minutes = shared_enabled
+        && st.shared_data.minutes.day().is_some_and(|day| board_matches_day(&day.yyyymmdd(), &expected_day, weekend));
     let store_snapshot = st.market_overview.derived_ma_cache.snapshot(&st.screener).await;
     if combined.is_none() && !has_venue && !has_minutes && store_snapshot.closes.is_empty() {
         return;
@@ -1035,9 +1049,11 @@ pub(crate) async fn capture_derived_snapshots(st: &AppState, now: KstTime, force
     } else {
         &store_snapshot.catalog
     };
-    let overview_board = st.shared_data.market_overview.current();
+    let overview_board = shared_enabled
+        .then(|| st.shared_data.market_overview.current())
+        .flatten()
+        .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
     let market_phase = phase(now);
-    let today = observation_day(now);
     for scope in [MarketOverviewScope::All, MarketOverviewScope::Kospi, MarketOverviewScope::Kosdaq] {
         let scope_key = SnapshotScope::from_scope(scope);
         if scope == MarketOverviewScope::All || !catalog.is_empty() {
@@ -1064,8 +1080,11 @@ pub(crate) async fn capture_derived_snapshots(st: &AppState, now: KstTime, force
                 };
                 (share.krx_trade_value_eok + share.nxt_trade_value_eok > 0.0)
                     .then(|| (venue_share_source_day(krx.as_deref(), nxt.as_deref(), today), share))
-            } else {
+            } else if has_minutes {
                 minute_venue_share(&st.shared_data.minutes, catalog, scope)
+                    .filter(|(day, _)| board_matches_day(&day.yyyymmdd(), &expected_day, weekend))
+            } else {
+                None
             };
             if let Some((source_day, share)) = venue_entry {
                 persist_snapshot(
@@ -1159,17 +1178,34 @@ pub async fn derived(
     } else {
         &store_snapshot.catalog
     };
-    let combined = st.shared_data.snapshot_combined.current();
-    let krx = st.shared_data.snapshot_krx.current();
-    let nxt = st.shared_data.snapshot_nxt.current();
+    let today = observation_day(now);
+    let expected_day = today.yyyymmdd();
+    let weekend = is_weekend_observation(now);
+    let shared_enabled = st.shared_data.is_enabled();
+    let combined = shared_enabled
+        .then(|| st.shared_data.snapshot_combined.current())
+        .flatten()
+        .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
+    let krx = shared_enabled
+        .then(|| st.shared_data.snapshot_krx.current())
+        .flatten()
+        .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
+    let nxt = shared_enabled
+        .then(|| st.shared_data.snapshot_nxt.current())
+        .flatten()
+        .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
     let attribution_market = attribution_market_for(scope);
-    let mut overview_index = st.shared_data.market_overview.current().and_then(|board| {
-        let card = board.body.market(attribution_market).index.as_ref()?;
-        match &card.index {
-            MarketOverviewPart::Ok { value } => Some((value.level, value.change_rate)),
-            MarketOverviewPart::Failed { .. } => None,
-        }
-    });
+    let mut overview_index = shared_enabled
+        .then(|| st.shared_data.market_overview.current())
+        .flatten()
+        .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend))
+        .and_then(|board| {
+            let card = board.body.market(attribution_market).index.as_ref()?;
+            match &card.index {
+                MarketOverviewPart::Ok { value } => Some((value.level, value.change_rate)),
+                MarketOverviewPart::Failed { .. } => None,
+            }
+        });
     if resolve_index_quote(attribution_market, combined.as_deref(), krx.as_deref(), overview_index).is_none() {
         overview_index = resolve_live_index_snapshot(&st, attribution_market, now, Priority::Screen)
             .await
@@ -1191,13 +1227,17 @@ pub async fn derived(
     if matches!(&card.venue_share, MarketOverviewPart::Failed { error } if error.code == ApiErrorCode::NotPrepared)
         && (scope == MarketOverviewScope::All || !catalog.is_empty())
     {
-        if let Some((minute_day, share)) = minute_venue_share(&st.shared_data.minutes, catalog, scope) {
+        let minute_share = shared_enabled
+            .then(|| minute_venue_share(&st.shared_data.minutes, catalog, scope))
+            .flatten()
+            .filter(|(day, _)| board_matches_day(&day.yyyymmdd(), &expected_day, weekend));
+        if let Some((minute_day, share)) = minute_share {
             card.venue_share = MarketOverviewPart::Ok { value: share };
             venue_source_day_override = Some(minute_day);
         } else if let Some((fetched_at, share)) = live_venue_share(&st, catalog, directory.as_deref(), scope, now, Priority::Screen).await {
             card.venue_share = MarketOverviewPart::Ok { value: share };
             card.received_at = max_unix(card.received_at, Some(UnixSeconds(fetched_at)));
-            venue_source_day_override = Some(observation_day(now));
+            venue_source_day_override = Some(today);
         }
     }
     apply_derived_snapshots(

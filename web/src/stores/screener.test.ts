@@ -223,3 +223,26 @@ test("자동 재실행 대기 중 취소하거나 업데이트가 오류로 끝�
   expect(useScreenerStore.getState().autoRerunScreenId).toBeNull();
   expect(fetchMock).toHaveBeenCalledTimes(2);
 });
+
+test("refetch_started 뒤 status 조회 전에 자동 재수집이 이미 끝났어도 즉시 1회 재실행한다", async () => {
+  const refetchStarted = new Response(
+    JSON.stringify({ error: { code: "screener_not_ready", reason: "refetch_started", message: "수정 이력 자동 시작", retryAt: null, manualActionRequired: false } }),
+    { status: 409 },
+  );
+  const fetchMock = vi.fn().mockResolvedValueOnce(refetchStarted).mockResolvedValueOnce(responseOf(result));
+  vi.stubGlobal("fetch", fetchMock);
+
+  see(store(28, null, "2026-11-10", EMPTY_REFETCH_STATUS));
+  await useScreenerStore.getState().run(screen);
+  expect(useScreenerStore.getState().autoRerunScreenId).toBe(screen.id);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+
+  see(store(28, null, "2026-11-10", EMPTY_REFETCH_STATUS));
+  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  await vi.waitFor(() => expect(currentRun()?.kind).toBe("done"));
+  expect(useScreenerStore.getState().autoRerunScreenId).toBeNull();
+  expect(useScreenerStore.getState().autoRerunTarget).toBeNull();
+
+  see(store(28, null, "2026-11-10", EMPTY_REFETCH_STATUS));
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});

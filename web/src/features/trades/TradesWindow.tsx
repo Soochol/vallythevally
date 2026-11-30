@@ -55,8 +55,8 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
   const dispatchRef = useRef(dispatch);
   dispatchRef.current = dispatch;
   useEffect(() => {
-    if (!isLive) heldRef.current = false;
-  }, [isLive]);
+    if (!isLive || !windowVisible) heldRef.current = false;
+  }, [isLive, windowVisible]);
   useEffect(() => () => {
     if (heldRef.current) dispatchRef.current({ type: "release" });
   }, []);
@@ -144,7 +144,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
 
   const onTapeScroll = (event: UIEvent<HTMLDivElement>) => {
     windowed.onScroll();
-    if (!isLive) return;
+    if (!isLive || !windowVisible) return;
     const action = scrollAction(event.currentTarget.scrollTop);
     if ((action === "hold") !== heldRef.current) {
       heldRef.current = action === "hold";

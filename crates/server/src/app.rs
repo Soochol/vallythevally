@@ -300,7 +300,9 @@ async fn serve(config: Config, lock: &InstanceLock) -> ExitCode {
         match started.public {
             Some(public) => {
                 let router = public.router();
-                axum::serve(public.listener, router).with_graceful_shutdown(wait_for_stop(stopped.clone())).await
+                axum::serve(public.listener, router.into_make_service_with_connect_info::<std::net::SocketAddr>())
+                    .with_graceful_shutdown(wait_for_stop(stopped.clone()))
+                    .await
             }
             None => Ok(()),
         }

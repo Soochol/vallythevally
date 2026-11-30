@@ -728,11 +728,11 @@ test("3천만 필터에서는 minWon=30000000으로 요청하고 1억으로 깊�
   const minGroup = page.getByTestId("trades-window").getByRole("group", { name: "최소 체결 금액" });
   await minGroup.getByRole("button", { name: "3천만" }).click();
   await pollSaved(() => olderQueries.some((q) => q.minWon === 30_000_000)).toBe(true);
-  expect(olderQueries.find((q) => q.minWon === 30_000_000)).toEqual({ untilSec: 36_000, minWon: 30_000_000 });
+  expect(olderQueries.find((q) => q.minWon === 30_000_000)).toEqual({ untilSec: 86_399, minWon: 30_000_000 });
 
   await minGroup.getByRole("button", { name: "전체" }).click();
   await pollSaved(() => olderQueries.some((q) => q.minWon === 0)).toBe(true);
-  expect(olderQueries.find((q) => q.minWon === 0)).toEqual({ untilSec: 36_000, minWon: 0 });
+  expect(olderQueries.find((q) => q.minWon === 0)).toEqual({ untilSec: 86_399, minWon: 0 });
   await expect(page.getByTestId("trade-older")).toHaveAttribute("data-state", "start-of-day");
 });
 
