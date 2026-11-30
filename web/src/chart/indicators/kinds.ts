@@ -21,7 +21,10 @@ export type QuoteDepthSpec = {
 };
 export type QuoteTotalsUnit = "shares" | "won" | "density" | "turnover";
 export type QuoteTotalsSpec = { kind: "quoteTotals"; unit: QuoteTotalsUnit };
-export type QuoteSpec = QuoteTotalsSpec | QuoteDepthSpec;
+export type FreshWallSpec = { kind: "freshWall"; windowMin: number; showAsk: boolean; showBid: boolean; maxOpacity: number };
+export const FRESH_WALL_WINDOW_MIN = 1;
+export const FRESH_WALL_WINDOW_MAX = 120;
+export type QuoteSpec = QuoteTotalsSpec | QuoteDepthSpec | FreshWallSpec;
 export type TickCvdSpec = {
   kind: "tickCvd";
   showWhale: boolean;
@@ -86,7 +89,8 @@ export const FINANCIAL_LABEL: Record<FinancialMetric, string> = { revenue: "매�
 export const isFinancial = (spec: IndicatorSpec): spec is FinancialSpec => spec.kind in FINANCIAL_LABEL;
 export const isQuoteTotals = (spec: IndicatorSpec): spec is QuoteTotalsSpec => spec.kind === "quoteTotals";
 export const isQuoteDepth = (spec: IndicatorSpec): spec is QuoteDepthSpec => spec.kind === "quoteDepth";
-export const isQuote = (spec: IndicatorSpec): spec is QuoteSpec => isQuoteTotals(spec) || isQuoteDepth(spec);
+export const isFreshWall = (spec: IndicatorSpec): spec is FreshWallSpec => spec.kind === "freshWall";
+export const isQuote = (spec: IndicatorSpec): spec is QuoteSpec => isQuoteTotals(spec) || isQuoteDepth(spec) || isFreshWall(spec);
 export const isTickCvd = (spec: IndicatorSpec): spec is TickCvdSpec => spec.kind === "tickCvd";
 export const isProgramFlow = (spec: IndicatorSpec): spec is ProgramFlowSpec => spec.kind === "programFlow";
 export const isForeignFlow = (spec: IndicatorSpec): spec is ForeignFlowSpec => spec.kind === "foreignFlow";
@@ -378,6 +382,23 @@ export const KINDS: Registry = {
     name: () => "호가 잔량 히트맵",
     lines: () => [],
   },
+  freshWall: {
+    label: "새 호가 벽",
+    place: "price",
+    defaults: { kind: "freshWall", windowMin: 10, showAsk: true, showBid: true, maxOpacity: 0.6 },
+    fields: [
+      int("windowMin", "기준창", "분"),
+      { key: "showAsk", label: "매도벽 표시", type: "flag" },
+      { key: "showBid", label: "매수벽 표시", type: "flag" },
+      { key: "maxOpacity", label: "최대 불투명도", type: "percent", min: 20, max: 100, step: 5 },
+    ],
+    parts: [
+      { id: "ask", role: "fill", slot: 0, label: "매도벽 색", defaultColor: "down", followsPrimary: false },
+      { id: "bid", role: "fill", slot: 1, label: "매수벽 색", defaultColor: "up", followsPrimary: false },
+    ],
+    name: (s) => `새 호가 벽 ${s.windowMin}`,
+    lines: () => [],
+  },
   anchoredVwap: {
     label: "기준점 VWAP",
     place: "price",
@@ -427,7 +448,7 @@ export const KINDS: Registry = {
   },
 };
 
-export const KIND_ORDER: IndicatorKind[] = ["ma", "bollinger", "ichimoku", "anchoredVwap", "volumeProfile", "volume", "rsi", "macd", "stochSlow", "tickCvd", "tapeVelocity", "foreignBrokerFlow", "programFlow", "foreignFlow", "institutionFlow", "quoteTotals", "quoteDepth", "revenue", "operating_income", "owner_roe", "investing_cash_flow", "dps", "debt_ratio"];
+export const KIND_ORDER: IndicatorKind[] = ["ma", "bollinger", "ichimoku", "anchoredVwap", "volumeProfile", "volume", "rsi", "macd", "stochSlow", "tickCvd", "tapeVelocity", "foreignBrokerFlow", "programFlow", "foreignFlow", "institutionFlow", "quoteTotals", "quoteDepth", "freshWall", "revenue", "operating_income", "owner_roe", "investing_cash_flow", "dps", "debt_ratio"];
 
 export const isIndicatorKind = (value: string): value is IndicatorKind => Object.hasOwn(KINDS, value);
 
