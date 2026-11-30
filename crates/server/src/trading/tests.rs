@@ -1228,3 +1228,44 @@ async fn executions_history_validates_query_and_respects_orders_off() {
     }
     assert_eq!(f.fake.sent().len(), sent, "잘못된 쿼리는 키움에 요청을 보내지 않는다");
 }
+
+#[tokio::test]
+async fn general_business_rejected_does_not_finalize_past_days_and_recovers_on_retry() {
+    let today = KstDate::new(2026, 11, 9).unwrap();
+    let reject = Arc::new(Mutex::new(true));
+    let reject_flag = Arc::clone(&reject);
+    let (app, state, _fake, _dir) = history_fixture(today, move |ord_dt, _| {
+        if *reject_flag.lock().unwrap() && ord_dt <= "20261105" {
+            return ok(json!({"return_code": 20, "return_msg": "[2000](599999:일시적 업무 거절)"}), None);
+        }
+        if ord_dt == "20261103" || ord_dt == "20261105" {
+            return ok(
+                json!({"acnt_ord_cntr_prps_dtl": [kt00007_row("0080001", "005930", "삼성전자", "buy", 3, 70_000, "09:20:00")], "return_code": 0, "return_msg": "정상"}),
+                None,
+            );
+        }
+        ok(json!({"acnt_ord_cntr_prps_dtl": [], "return_code": 0, "return_msg": "정상"}), None)
+    })
+    .await;
+
+    let account_ref = state.accounts.status(None).unwrap().account_ref.unwrap();
+    let store = super::history::ExecutionHistoryStore::new(state.db.clone());
+
+    let (status, single_err) = get(&app, "/api/trading/executions?date=2026-11-05").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{single_err}");
+    assert_eq!(single_err["error"]["reason"], "business_rejected");
+    assert!(!store.is_finalized(&account_ref, KstDate::new(2026, 11, 5).unwrap()).await.unwrap());
+
+    let (status, hist_err) = get(&app, "/api/trading/executions/history?from=2026-11-02&to=2026-11-09").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{hist_err}");
+    assert_eq!(hist_err["error"]["reason"], "business_rejected");
+    for d in [2u8, 3, 4, 5] {
+        assert!(!store.is_finalized(&account_ref, KstDate::new(2026, 11, d).unwrap()).await.unwrap());
+    }
+
+    *reject.lock().unwrap() = false;
+    let (status, recovered) = get(&app, "/api/trading/executions/history?from=2026-11-02&to=2026-11-09").await;
+    assert_eq!(status, StatusCode::OK, "{recovered}");
+    let days: Vec<&str> = recovered["days"].as_array().unwrap().iter().map(|d| d["day"].as_str().unwrap()).collect();
+    assert_eq!(days, vec!["2026-11-03", "2026-11-05"]);
+}

@@ -1289,6 +1289,13 @@ export class ReplayEngine {
     if (nextSpanStart !== curSpanStart) {
       this.ensurePrefetchWindow(nextSpanStart);
       if (this.hasSpanOnServer(nextSpanStart) && !this.loader.peek(this.spanKey(nextSpanStart)) && !this.loader.hasFailed(this.spanKey(nextSpanStart))) {
+        if (curSpan) {
+          this.drainSpanUpTo(curSpanStart, curSpan, (curSpanStart + SPAN_MINUTES) * MS_PER_MINUTE - 1, perfNow);
+        }
+        this.cursorMs = nextSpanStart * MS_PER_MINUTE;
+        this.activeSpanStart = nextSpanStart;
+        this.eventCursor = -1;
+        this.activeSecond = Math.floor(this.cursorMs / 1000);
         this.buffering = true;
         this.emitControl();
         this.emitFrame();
@@ -1580,6 +1587,7 @@ export class ReplayEngine {
   }
 
   private findCheckpointAtOrBefore(minute: number): BookReplayMinuteCheckpoint | null {
+    if (minute < 0) return null;
     const exact = this.checkpointByMin.get(minute);
     if (exact) return exact;
     let best: BookReplayMinuteCheckpoint | null = null;
@@ -1592,9 +1600,33 @@ export class ReplayEngine {
     return best;
   }
 
+  private findLastCloseAtOrBefore(minute: number): number | null {
+    if (!this.meta || minute < 0) return null;
+    let close: number | null = null;
+    for (const ck of this.meta.minutes) {
+      if (ck.minute > minute) break;
+      if (ck.close !== null) close = ck.close;
+    }
+    return close;
+  }
+
+  private findLastProgramAtOrBefore(minute: number): { readonly netQty: number; readonly netAmtMillion: number | null } | null {
+    if (!this.meta || minute < 0) return null;
+    let best: { readonly netQty: number; readonly netAmtMillion: number | null } | null = null;
+    for (const ck of this.meta.minutes) {
+      if (ck.minute > minute) break;
+      if (ck.programNetQty !== null) {
+        best = { netQty: ck.programNetQty, netAmtMillion: ck.programNetAmtMillion };
+      }
+    }
+    return best;
+  }
+
   private restoreEmptyAt(targetMs: number): void {
     const targetMin = Math.floor(targetMs / MS_PER_MINUTE);
-    const ck = this.findCheckpointAtOrBefore(targetMin);
+    const prevMin = targetMin - 1;
+    const prevCk = this.findCheckpointAtOrBefore(prevMin);
+    const prevProg = this.findLastProgramAtOrBefore(prevMin);
     this.currentBook = EMPTY_BOOK;
     this.prevBook = null;
     this.minuteStartBook = null;
@@ -1612,19 +1644,19 @@ export class ReplayEngine {
     this.oneMinNetQty = 0;
     this.whaleBuy = 0;
     this.whaleSell = 0;
-    this.cumVol = ck?.cumVol ?? 0;
-    this.cumVal = ck?.cumVal ?? 0;
-    this.cumBuyQty = ck?.cumBuyQty ?? 0;
-    this.cumSellQty = ck?.cumSellQty ?? 0;
-    this.dayOpen = ck?.dayOpen ?? null;
-    this.dayHigh = ck?.dayHigh ?? null;
-    this.dayLow = ck?.dayLow ?? null;
-    this.price = ck?.close ?? null;
+    this.cumVol = prevCk?.cumVol ?? 0;
+    this.cumVal = prevCk?.cumVal ?? 0;
+    this.cumBuyQty = prevCk?.cumBuyQty ?? 0;
+    this.cumSellQty = prevCk?.cumSellQty ?? 0;
+    this.dayOpen = prevCk?.dayOpen ?? null;
+    this.dayHigh = prevCk?.dayHigh ?? null;
+    this.dayLow = prevCk?.dayLow ?? null;
+    this.price = this.findLastCloseAtOrBefore(prevMin);
     this.programBuyQty = null;
     this.programSellQty = null;
-    this.programNetQty = ck?.programNetQty ?? null;
-    this.programNetAmtMillion = ck?.programNetAmtMillion ?? null;
-    const fallbackProg = this.buildMinuteProgramHistory(targetMin);
+    this.programNetQty = prevProg?.netQty ?? null;
+    this.programNetAmtMillion = prevProg?.netAmtMillion ?? null;
+    const fallbackProg = this.buildMinuteProgramHistory(prevMin);
     this.recentProgramRows = fallbackProg.rows;
     this.programTrend = fallbackProg.trend;
     this.lastEventMs = targetMs;
@@ -1642,21 +1674,24 @@ export class ReplayEngine {
   private reconstructFromSpan(spanStart: number, span: OpenedHogaSpan, targetMs: number): void {
     this.activeSpanStart = spanStart;
     const targetMin = Math.floor(targetMs / MS_PER_MINUTE);
+    const prevMin = targetMin - 1;
     const minStartMs = targetMin * MS_PER_MINUTE;
-    const ck = this.findCheckpointAtOrBefore(targetMin);
+    const spanStartMs = spanStart * MS_PER_MINUTE;
+    const prevCk = this.findCheckpointAtOrBefore(prevMin);
+    const preSpanProgCk = this.findLastProgramAtOrBefore(spanStart - 1);
 
-    this.cumVol = ck?.cumVol ?? 0;
-    this.cumVal = ck?.cumVal ?? 0;
-    this.cumBuyQty = ck?.cumBuyQty ?? 0;
-    this.cumSellQty = ck?.cumSellQty ?? 0;
-    this.dayOpen = ck?.dayOpen ?? null;
-    this.dayHigh = ck?.dayHigh ?? null;
-    this.dayLow = ck?.dayLow ?? null;
-    this.price = ck?.close ?? null;
+    this.cumVol = prevCk?.cumVol ?? 0;
+    this.cumVal = prevCk?.cumVal ?? 0;
+    this.cumBuyQty = prevCk?.cumBuyQty ?? 0;
+    this.cumSellQty = prevCk?.cumSellQty ?? 0;
+    this.dayOpen = prevCk?.dayOpen ?? null;
+    this.dayHigh = prevCk?.dayHigh ?? null;
+    this.dayLow = prevCk?.dayLow ?? null;
+    this.price = this.findLastCloseAtOrBefore(prevMin);
     this.programBuyQty = null;
     this.programSellQty = null;
-    this.programNetQty = ck?.programNetQty ?? null;
-    this.programNetAmtMillion = ck?.programNetAmtMillion ?? null;
+    this.programNetQty = preSpanProgCk?.netQty ?? null;
+    this.programNetAmtMillion = preSpanProgCk?.netAmtMillion ?? null;
     this.recentProgramRows = [];
     this.programTrend = [];
     this.lastBookMinute = targetMin;
@@ -1678,7 +1713,7 @@ export class ReplayEngine {
     const preSpanProg = this.buildMinuteProgramHistory(spanStart - 1);
     const progTrend = [...preSpanProg.trend];
     const progRowsAsc: EngineProgramRow[] = [...preSpanProg.rows].reverse();
-    let prevProgNet = progRowsAsc.at(-1)?.netQty ?? (this.findCheckpointAtOrBefore(spanStart - 1)?.programNetQty ?? 0);
+    let prevProgNet = progRowsAsc.at(-1)?.netQty ?? (preSpanProgCk?.netQty ?? 0);
 
     const programStream = span.streams.program;
     const tradeStreamForProg = span.streams.trades;
@@ -1688,21 +1723,25 @@ export class ReplayEngine {
       for (let r = 0; r <= pRow; r++) {
         const prog = extractProgramRow(span, r);
         if (!prog) continue;
-        const netQtyChange = prog.netQty - prevProgNet;
-        prevProgNet = prog.netQty;
         this.programBuyQty = prog.buyQty;
         this.programSellQty = prog.sellQty;
         this.programNetQty = prog.netQty;
         this.programNetAmtMillion = prog.netAmtMillion;
+        if (prog.recvMs < spanStartMs) {
+          prevProgNet = prog.netQty;
+          continue;
+        }
+        const netQtyChange = prog.netQty - prevProgNet;
+        prevProgNet = prog.netQty;
         progTrend.push(prog.netQty);
         if (netQtyChange !== 0) {
-          let rowPrice: number | null = this.price;
+          let rowPrice: number | null = null;
           if (tradeStreamForProg && tradeStreamForProg.rows > 0) {
             const trIdx = lastRowAtOrBefore(tradeStreamForProg.columns.recv_ms!, prog.recvMs);
-            if (trIdx >= 0) rowPrice = tradeStreamForProg.columns.price?.[trIdx] ?? rowPrice;
+            if (trIdx >= 0) rowPrice = tradeStreamForProg.columns.price?.[trIdx] ?? null;
           }
           if (rowPrice === null) {
-            rowPrice = this.findCheckpointAtOrBefore(Math.floor(prog.recvMs / MS_PER_MINUTE))?.close ?? null;
+            rowPrice = this.findLastCloseAtOrBefore(Math.floor(prog.recvMs / MS_PER_MINUTE) - 1);
           }
           progRowsAsc.push({
             key: `p-${spanStart}-${r}`,

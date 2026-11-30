@@ -222,7 +222,7 @@ impl DailyProgramCache {
         today: KstDate,
         now: KstTime,
     ) {
-        let hit_start = !matches!(history.coverage, api::RangeCoverage::WholeRange);
+        let hit_start = matches!(history.coverage, api::RangeCoverage::KiwoomStartsLater { .. });
         self.record_fetch(FetchRecord { started, stock, fetch_range, days: history.days, hit_start, today, now });
     }
 
@@ -234,7 +234,7 @@ impl DailyProgramCache {
         today: KstDate,
         now: KstTime,
     ) {
-        self.record_fetch(FetchRecord { started, stock, fetch_range, days: Vec::new(), hit_start: true, today, now });
+        self.record_fetch(FetchRecord { started, stock, fetch_range, days: Vec::new(), hit_start: false, today, now });
     }
 
     fn record_fetch(&self, record: FetchRecord) {
@@ -242,13 +242,17 @@ impl DailyProgramCache {
         let yesterday = today.add_days(-1);
         let confirmed_span = DayRange::new(fetch_range.from(), fetch_range.to().min(yesterday));
         let includes_today = fetch_range.contains(today);
-        let exhausted_floor = hit_start.then(|| fetch_range.from().min(today));
+        let exhausted_floor = (hit_start && confirmed_span.is_some()).then(|| fetch_range.from());
         self.store.keep(started.generation, |store| {
             if self.epoch.load(Ordering::SeqCst) != started.epoch {
                 return;
             }
             store.touch(stock);
             let entry = store.entries.entry(stock).or_default();
+            let has_earlier_known = exhausted_floor.is_some_and(|floor| {
+                entry.confirmed_days.keys().next().is_some_and(|&day| day < floor)
+                    || entry.confirmed_ranges.first().is_some_and(|range| range.from() < floor)
+            });
             let mut today_row = None;
             for day in days {
                 if day.day.0 < today {
@@ -260,8 +264,10 @@ impl DailyProgramCache {
             if let Some(span) = confirmed_span {
                 entry.add_confirmed_range(span);
             }
-            if let Some(floor) = exhausted_floor {
-                entry.exhausted_before = Some(entry.exhausted_before.map_or(floor, |prev| prev.max(floor)));
+            if let Some(floor) = exhausted_floor
+                && !has_earlier_known
+            {
+                entry.exhausted_before = Some(entry.exhausted_before.map_or(floor, |prev| prev.min(floor)));
             }
             if includes_today {
                 entry.today = Some(TodaySnapshot { date: today, fetched_at: now, row: today_row });
@@ -459,5 +465,90 @@ mod tests {
             kst(today, 10, 0, 13),
         );
         assert!(cache.snapshot(code, initial, today, kst(today, 10, 0, 13)).rows.is_empty());
+    }
+
+    #[test]
+    fn narrow_empty_today_or_gap_fetch_does_not_block_older_history() {
+        let generation = SourceGeneration::default();
+        let cache = DailyProgramCache::with_generation(generation);
+        let code = stock("005930");
+        let today = day(2026, 11, 24);
+        let t0 = kst(today, 10, 0, 0);
+
+        let today_only = range(today, today);
+        let ticket = cache.ticket();
+        cache.mark_exhausted(ticket, code, today_only, today, t0);
+        let past_req = range(day(2026, 11, 1), today);
+        assert_eq!(cache.snapshot(code, past_req, today, kst(today, 10, 0, 5)).missing, vec![range(day(2026, 11, 1), day(2026, 11, 23))]);
+
+        let initial = range(day(2026, 11, 18), today);
+        let t1 = kst(today, 10, 0, 20);
+        let snap1 = cache.snapshot(code, initial, today, t1);
+        cache.insert_history(
+            snap1.ticket,
+            code,
+            range(day(2026, 11, 18), today),
+            history(code, initial, api::RangeCoverage::WholeRange, vec![sample_day(day(2026, 11, 18), 50)]),
+            today,
+            t1,
+        );
+        let t2 = kst(today, 10, 0, 40);
+        let snap2 = cache.snapshot(code, initial, today, t2);
+        assert_eq!(snap2.missing, vec![today_only]);
+        cache.mark_exhausted(snap2.ticket, code, today_only, today, t2);
+        cache.insert_history(
+            snap2.ticket,
+            code,
+            today_only,
+            history(code, today_only, api::RangeCoverage::NoReadableDates, Vec::new()),
+            today,
+            t2,
+        );
+        assert_eq!(
+            cache.snapshot(code, range(day(2026, 11, 1), today), today, kst(today, 10, 0, 45)).missing,
+            vec![range(day(2026, 11, 1), day(2026, 11, 17))]
+        );
+
+        let other = stock("000660");
+        let narrow_past = range(day(2026, 11, 20), day(2026, 11, 23));
+        cache.mark_exhausted(cache.ticket(), other, narrow_past, today, t2);
+        assert_eq!(
+            cache.snapshot(other, range(day(2026, 11, 1), day(2026, 11, 23)), today, t2).missing,
+            vec![range(day(2026, 11, 1), day(2026, 11, 19))]
+        );
+
+        let third = stock("035420");
+        let early = range(day(2026, 11, 1), day(2026, 11, 10));
+        cache.insert_history(
+            cache.ticket(),
+            third,
+            early,
+            history(
+                third,
+                early,
+                api::RangeCoverage::KiwoomStartsLater { first_day: api::KstDate(day(2026, 11, 5)) },
+                vec![sample_day(day(2026, 11, 5), 10)],
+            ),
+            today,
+            t2,
+        );
+        let late = range(day(2026, 11, 20), day(2026, 11, 23));
+        cache.insert_history(
+            cache.ticket(),
+            third,
+            late,
+            history(
+                third,
+                late,
+                api::RangeCoverage::KiwoomStartsLater { first_day: api::KstDate(day(2026, 11, 22)) },
+                vec![sample_day(day(2026, 11, 22), 20)],
+            ),
+            today,
+            t2,
+        );
+        assert_eq!(
+            cache.snapshot(third, range(day(2026, 11, 11), day(2026, 11, 19)), today, t2).missing,
+            vec![range(day(2026, 11, 11), day(2026, 11, 19))]
+        );
     }
 }
