@@ -1,6 +1,7 @@
 use std::path::Path;
 use std::process::Command;
 
+use contract::audit::*;
 use contract::documents::*;
 use contract::envelope::*;
 use contract::feed::*;
@@ -101,6 +102,12 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<DocumentConflict>(),
         generated::<DocumentChange>(),
         generated::<DocumentChanges>(),
+        generated::<VaultSyncAction>(),
+        generated::<OrderAuditResult>(),
+        generated::<AuditEvent>(),
+        generated::<AuditEntry>(),
+        generated::<AuditRecord>(),
+        generated::<AuditPage>(),
     ]
 }
 

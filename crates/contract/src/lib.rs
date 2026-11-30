@@ -1,3 +1,4 @@
+pub mod audit;
 pub mod device;
 pub mod documents;
 pub mod envelope;

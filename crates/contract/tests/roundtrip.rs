@@ -456,3 +456,65 @@ fn device_key_binding_proves_possession_of_the_key() {
     not_a_point[0] = 2;
     assert_eq!(DeviceKeyBinding { public_key: DevicePublicKey::from_bytes(not_a_point), ..binding }.verified_key(), None);
 }
+
+fn audit_chain() -> Vec<contract::audit::AuditRecord> {
+    use contract::audit::{AuditEntry, AuditEvent, AuditHash, AuditRecord, OrderAuditResult};
+    use contract::session::LoginProvider;
+    let events = [
+        AuditEvent::Login { provider: LoginProvider::Google },
+        AuditEvent::DeviceKeyBound,
+        AuditEvent::OrderIntent { idempotency_key: place_order().idempotency_key, command: place_order().command },
+        AuditEvent::OrderResult { idempotency_key: place_order().idempotency_key, result: OrderAuditResult::Accepted { order_no: OrderNo::parse("0001").unwrap() } },
+        AuditEvent::Logout,
+    ];
+    let mut prev = AuditHash::GENESIS;
+    let mut records = Vec::new();
+    for (index, event) in events.into_iter().enumerate() {
+        let seq = index as i64 + 1;
+        let device_key = (seq > 1).then(|| device(9));
+        let record = AuditRecord::seal(prev, &AuditEntry { seq, at_ms: NOW * 1000 + seq, device_key, event });
+        prev = record.hash;
+        records.push(record);
+    }
+    records
+}
+
+#[test]
+fn audit_chains_verify_from_genesis_and_across_pages() {
+    use contract::audit::{AuditHash, verify_chain};
+    let records = audit_chain();
+    let head = verify_chain(AuditHash::GENESIS, 0, &records).unwrap();
+    assert_eq!(head, records.last().unwrap().hash);
+    let middle = verify_chain(AuditHash::GENESIS, 0, &records[..2]).unwrap();
+    assert_eq!(verify_chain(middle, 2, &records[2..]).unwrap(), head);
+    assert_eq!(records[2].entry().unwrap().device_key, Some(device(9)));
+    let text: Vec<contract::audit::AuditRecord> = serde_json::from_str(&serde_json::to_string(&records).unwrap()).unwrap();
+    assert_eq!(text, records);
+}
+
+#[test]
+fn audit_chains_reveal_edits_removals_and_reordering() {
+    use contract::audit::{AuditHash, AuditRecord, ChainBreak, verify_chain};
+    let records = audit_chain();
+    let mut edited = records.clone();
+    edited[2].entry = edited[2].entry.replace("\"quantity\":10", "\"quantity\":99");
+    assert_ne!(edited[2].entry, records[2].entry);
+    assert_eq!(verify_chain(AuditHash::GENESIS, 0, &edited), Err(ChainBreak::Hash { index: 2 }));
+    let mut removed = records.clone();
+    removed.remove(1);
+    assert_eq!(verify_chain(AuditHash::GENESIS, 0, &removed), Err(ChainBreak::Sequence { index: 1 }));
+    let mut swapped = records.clone();
+    swapped.swap(1, 2);
+    assert!(verify_chain(AuditHash::GENESIS, 0, &swapped).is_err());
+    let mut resealed = records.clone();
+    let mut forged = resealed[1].entry().unwrap();
+    forged.event = contract::audit::AuditEvent::Logout;
+    resealed[1] = AuditRecord::seal(resealed[1].prev_hash, &forged);
+    assert_eq!(verify_chain(AuditHash::GENESIS, 0, &resealed), Err(ChainBreak::Link { index: 2 }));
+    let mut renumbered = records.clone();
+    let mut wrong = renumbered[0].entry().unwrap();
+    wrong.seq = 7;
+    renumbered[0] = AuditRecord { seq: 1, ..AuditRecord::seal(AuditHash::GENESIS, &wrong) };
+    assert_eq!(verify_chain(AuditHash::GENESIS, 0, &renumbered), Err(ChainBreak::Entry { index: 0 }));
+    assert_eq!(verify_chain(AuditHash::from_bytes([1; 32]), 0, &records), Err(ChainBreak::Link { index: 0 }));
+}

@@ -1,8 +1,9 @@
-use super::{AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_IDLE_SECONDS, SESSION_ABSOLUTE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use super::{audit_page_of, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_IDLE_SECONDS, SESSION_ABSOLUTE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide};
 use crate::secrets::{Secret, random_bytes, sha256};
-use contract::device::DevicePublicKey;
+use contract::audit::{AuditEntry, AuditEvent, AuditHash, AuditPage, AuditRecord};
+use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::documents::{ACCOUNT_DOCUMENT_BYTES, MAX_ACCOUNT_DOCUMENTS, DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
 use contract::session::LoginProvider;
 use contract::ticket::{AccountId, CellId};
@@ -374,5 +375,40 @@ impl PgStore {
 
     pub fn subscribe_changes(&self) -> broadcast::Receiver<ChangeSignal> {
         self.changes.subscribe()
+    }
+
+    pub async fn append_audit(&self, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) -> Result<(), sqlx::Error> {
+        let owner = account.as_bytes().as_slice();
+        let mut transaction = self.pool.begin().await?;
+        let head = sqlx::query("SELECT audit_seq, audit_head FROM accounts WHERE id = $1 FOR UPDATE").bind(owner).fetch_optional(&mut *transaction).await?;
+        let Some(head) = head else { return Ok(()) };
+        let prev = head.get::<Vec<u8>, _>("audit_head").try_into().map(AuditHash::from_bytes).map_err(|_| sqlx::Error::Protocol("감사 사슬 머리 길이가 32바이트가 아니다".into()))?;
+        let seq = head.get::<i64, _>("audit_seq") + 1;
+        let record = AuditRecord::seal(prev, &AuditEntry { seq, at_ms, device_key, event });
+        sqlx::query("INSERT INTO audit_log (account_id, seq, prev_hash, hash, entry) VALUES ($1, $2, $3, $4, $5)")
+            .bind(owner)
+            .bind(seq)
+            .bind(record.prev_hash.as_bytes().as_slice())
+            .bind(record.hash.as_bytes().as_slice())
+            .bind(&record.entry)
+            .execute(&mut *transaction)
+            .await?;
+        sqlx::query("UPDATE accounts SET audit_seq = $1, audit_head = $2 WHERE id = $3").bind(seq).bind(record.hash.as_bytes().as_slice()).bind(owner).execute(&mut *transaction).await?;
+        transaction.commit().await
+    }
+
+    pub async fn audit_page(&self, account: AccountId, after: i64, limit: usize) -> Result<AuditPage, sqlx::Error> {
+        let rows = sqlx::query("SELECT seq, prev_hash, hash, entry FROM audit_log WHERE account_id = $1 AND seq > $2 ORDER BY seq LIMIT $3")
+            .bind(account.as_bytes().as_slice())
+            .bind(after)
+            .bind(i64::try_from(limit + 1).unwrap_or(i64::MAX))
+            .fetch_all(&self.pool)
+            .await?;
+        let hash = |bytes: Vec<u8>| bytes.try_into().map(AuditHash::from_bytes).map_err(|_| sqlx::Error::Protocol("감사 해시 길이가 32바이트가 아니다".into()));
+        let records = rows
+            .into_iter()
+            .map(|row| Ok(AuditRecord { seq: row.get("seq"), prev_hash: hash(row.get("prev_hash"))?, hash: hash(row.get("hash"))?, entry: row.get("entry") }))
+            .collect::<Result<Vec<_>, sqlx::Error>>()?;
+        Ok(audit_page_of(records, after, limit))
     }
 }

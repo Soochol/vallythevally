@@ -11,6 +11,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
+use contract::audit::{AuditEvent, AuditPage, MAX_AUDIT_PAGE};
 use contract::device::{DeviceKeyBinding, check_signed_at};
 use contract::secret::SecretText;
 use contract::session::{LoginProvider, SessionView};
@@ -55,6 +56,7 @@ pub fn router(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<
         .route("/v1/device-key", post(bind_device_key))
         .route("/v1/tickets", post(issue_ticket))
         .route("/v1/ticket-key", get(ticket_key))
+        .route("/v1/audit", get(audit))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .merge(crate::documents::routes())
         .fallback(|| async { ApiError::not_found() })
@@ -231,6 +233,7 @@ async fn callback(State(state): Shared, Path(provider): Path<String>, RawQuery(r
         Ok(account) => {
             let session = random_string(32);
             state.store.insert_session(&session, account, now).await?;
+            state.store.append_audit(account, state.clock.now_ms(), None, AuditEvent::Login { provider }).await?;
             tracing::info!(provider = provider.as_str(), account = %account.to_base64url(), "로그인");
             with_cookie(redirect(&state.landing(None)), &state.session_cookie(&session, SESSION_ABSOLUTE_SECONDS))
         }
@@ -254,6 +257,9 @@ fn clearing(state: &AppState) -> Response {
 async fn logout(State(state): Shared, headers: HeaderMap) -> Result<Response, ApiError> {
     state.require_same_origin_json(&headers)?;
     if let Some(token) = state.session_token(&headers) {
+        if let Some(record) = state.store.touch_session(&token, state.clock.now_secs()).await? {
+            state.store.append_audit(record.account, state.clock.now_ms(), record.device_key.map(|key| key.fingerprint()), AuditEvent::Logout).await?;
+        }
         state.store.revoke_session(&token).await?;
     }
     Ok(clearing(&state))
@@ -278,7 +284,11 @@ async fn bind_device_key(State(state): Shared, headers: HeaderMap, body: Bytes) 
     check_signed_at(binding.signed_at_ms, state.clock.now_ms()).map_err(|_| ApiError::stale_signature())?;
     let key = binding.verified_key().ok_or_else(ApiError::bad_signature)?;
     match state.store.bind_device_key(&token, key).await? {
-        DeviceBind::Bound | DeviceBind::AlreadyBound => Ok(Json(SessionView { device_key_bound: true, ..view(&record) })),
+        DeviceBind::Bound => {
+            state.store.append_audit(record.account, state.clock.now_ms(), Some(key.fingerprint()), AuditEvent::DeviceKeyBound).await?;
+            Ok(Json(SessionView { device_key_bound: true, ..view(&record) }))
+        }
+        DeviceBind::AlreadyBound => Ok(Json(SessionView { device_key_bound: true, ..view(&record) })),
         DeviceBind::OtherKeyBound => Err(ApiError::device_key_bound()),
         DeviceBind::NoSession => Err(ApiError::unauthorized()),
     }
@@ -293,6 +303,7 @@ async fn issue_ticket(State(state): Shared, headers: HeaderMap, body: Bytes) -> 
     check_signed_at(request.signed_at_ms, now_ms).map_err(|_| ApiError::stale_signature())?;
     let signed = TicketRequest::signing_input(request.audience, request.signed_at_ms);
     if !device_key.verify(signed.as_bytes(), &request.signature) {
+        state.store.append_audit(record.account, now_ms, Some(device_key.fingerprint()), AuditEvent::TicketRefused { audience: request.audience }).await?;
         return Err(ApiError::bad_signature());
     }
     if !state.store.advance_ticket_mark(&token, request.signed_at_ms).await? {
@@ -318,4 +329,18 @@ struct TicketKeyView {
 
 async fn ticket_key(State(state): Shared) -> Json<TicketKeyView> {
     Json(TicketKeyView { public_key: state.signer.public_key() })
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AuditQuery {
+    #[serde(default)]
+    after: i64,
+    limit: Option<usize>,
+}
+
+async fn audit(State(state): Shared, axum::extract::Query(query): axum::extract::Query<AuditQuery>, headers: HeaderMap) -> Result<Json<AuditPage>, ApiError> {
+    let (_, record) = state.session(&headers).await?;
+    let limit = query.limit.unwrap_or(MAX_AUDIT_PAGE).clamp(1, MAX_AUDIT_PAGE);
+    Ok(Json(state.store.audit_page(record.account, query.after, limit).await?))
 }

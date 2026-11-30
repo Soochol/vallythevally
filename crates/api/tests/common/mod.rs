@@ -41,7 +41,7 @@ pub struct Harness {
     pub ticket_key: TicketPublicKey,
     config: ApiConfig,
     store: Store,
-    store_url: Option<String>,
+    pub store_url: Option<String>,
 }
 
 pub struct Options {

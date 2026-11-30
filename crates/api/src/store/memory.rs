@@ -1,8 +1,9 @@
-use super::{AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use super::{audit_page_of, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide};
 use crate::secrets::{Secret, random_bytes, sha256};
-use contract::device::DevicePublicKey;
+use contract::audit::{AuditEntry, AuditEvent, AuditHash, AuditPage, AuditRecord};
+use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::documents::{ACCOUNT_DOCUMENT_BYTES, MAX_ACCOUNT_DOCUMENTS, DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
 use contract::session::LoginProvider;
 use contract::ticket::{AccountId, CellId};
@@ -47,6 +48,7 @@ struct Tables {
     sessions: HashMap<Vec<u8>, SessionRow>,
     cells: HashMap<AccountId, CellId>,
     documents: HashMap<(AccountId, DocumentKind, String), DocumentRecord>,
+    audit: HashMap<AccountId, Vec<AuditRecord>>,
 }
 
 #[derive(Clone)]
@@ -172,6 +174,7 @@ impl MemoryStore {
         tables.sessions.retain(|_, row| row.account != account);
         tables.cells.remove(&account);
         tables.documents.retain(|(owner, _, _), _| *owner != account);
+        tables.audit.remove(&account);
     }
 
     pub fn assign_cell(&self, account: AccountId, plan: CellPlan) -> CellSlot {
@@ -248,5 +251,21 @@ impl MemoryStore {
 
     pub fn subscribe_changes(&self) -> broadcast::Receiver<ChangeSignal> {
         self.changes.subscribe()
+    }
+
+    pub fn append_audit(&self, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) {
+        let mut tables = self.tables();
+        if !tables.accounts.contains_key(&account) {
+            return;
+        }
+        let log = tables.audit.entry(account).or_default();
+        let (prev, seq) = log.last().map_or((AuditHash::GENESIS, 1), |last| (last.hash, last.seq + 1));
+        log.push(AuditRecord::seal(prev, &AuditEntry { seq, at_ms, device_key, event }));
+    }
+
+    pub fn audit_page(&self, account: AccountId, after: i64, limit: usize) -> AuditPage {
+        let tables = self.tables();
+        let records = tables.audit.get(&account).map_or_else(Vec::new, |log| log.iter().filter(|record| record.seq > after).take(limit + 1).cloned().collect());
+        audit_page_of(records, after, limit)
     }
 }
