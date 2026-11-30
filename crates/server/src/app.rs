@@ -196,6 +196,7 @@ pub fn application_with_source(inputs: ApplicationInputs, startup: impl Into<Sys
         static_dir,
         hub,
         screener,
+        backtest: Arc::new(crate::backtest_run::BacktestService::default()),
         link,
         keys,
         system,

@@ -823,6 +823,33 @@ async fn without_a_session_the_api_is_signed_out_but_server_mode_and_the_screen_
 }
 
 #[tokio::test]
+async fn a_backtest_runs_only_for_a_signed_in_account_and_repeats_from_the_cache() {
+    let work = Work::new();
+    let idp = start_idp().await;
+    let fake = ScriptedTransport::new();
+    fake.set_krx_market(screener_market());
+    let site = Spec::new(&work, &idp).with_fake(fake.clone()).start().await;
+    update_screener_store(&site).await;
+    let body = json!({"source": "buy(when=close > shift(close, 1))\nsell(when=close > sma(close, 3) * 2)\n"});
+    let anonymous = Reply::of(site.http.post(format!("{}/api/backtest/run", site.public)).header("origin", &site.public).header("content-type", "application/json").body(body.to_string()).send().await.unwrap()).await;
+    assert_eq!(anonymous.status, 401, "{}", head(&anonymous.text()));
+    assert_eq!(anonymous.json()["error"]["code"], "signed_out");
+    let who = site.login("alice").await;
+    let requests_before = site.fake.requests();
+    let first = site.post(&who, "/api/backtest/run", &body).await;
+    assert_eq!(first.status, 200, "{}", head(&first.text()));
+    assert_eq!((first.json()["kind"].clone(), first.json()["cached"].clone()), (json!("done"), json!(false)));
+    assert_eq!(first.json()["result"]["stocks"], 1);
+    assert!(first.json()["result"]["tradeCount"].as_u64().unwrap() >= 1, "{}", head(&first.text()));
+    let second = site.post(&site.login("bob").await, "/api/backtest/run", &body).await;
+    assert_eq!(second.json()["cached"], json!(true), "같은 코드·같은 세대는 계정이 달라도 캐시에서 답한다");
+    let invalid = site.post(&who, "/api/backtest/run", &json!({"source": "import os"})).await;
+    assert_eq!((invalid.status, invalid.json()["kind"].clone()), (200, json!("invalid")));
+    assert_eq!(invalid.json()["diagnostics"][0]["category"], "blocked");
+    assert_eq!(site.fake.requests(), requests_before, "백테스트는 키움을 부르지 않는다");
+}
+
+#[tokio::test]
 async fn a_blocked_accounts_session_is_signed_out_too() {
     let work = Work::new();
     let idp = start_idp().await;

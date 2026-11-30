@@ -223,6 +223,15 @@ impl Screener {
         tokio::task::spawn_blocking(move || f(&store)).await.map_err(|e| StoreError(format!("저장소 작업이 끝나지 못했습니다: {e}")))?
     }
 
+    pub(crate) async fn current_edition(&self) -> Result<Arc<memory::Edition>, ApiFailure> {
+        let generation = self.with_store(|store| Ok(store.generation())).await?;
+        let edition = self.memory.edition_for(&self.store, generation).await?;
+        if edition.last_day().is_none() {
+            return Err(ApiFailure::new(api::ApiErrorCode::ScreenerNotReady, "스크리너 저장소가 아직 비어 있습니다. 스크리너 업데이트를 먼저 돌리세요"));
+        }
+        Ok(edition)
+    }
+
     pub fn read_shared_snapshots(&self, data: Arc<crate::shared_data::SharedData>, stale_limit: Duration) {
         if self.shared.set(SharedQuotes::new(data, stale_limit)).is_err() {
             tracing::warn!("스크리너가 이미 공용 스냅샷을 읽고 있어 다시 켜지 않습니다");

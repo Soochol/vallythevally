@@ -101,6 +101,8 @@ paths = [
   "crates/account-server/",
   "crates/domain/",
   "crates/indicators/",
+  "crates/script/",
+  "crates/backtest/",
   "web/src/api/generated/",
   "Cargo.toml",
   "Cargo.lock",
