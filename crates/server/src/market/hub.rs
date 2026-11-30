@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use domain::{
-    Aggregator, Applied, BookSideLevel, Bucket, CLOSE_GRACE_SECS, ConfirmedBar, CurrentBar, Feed, KstDate, KstTime, MicroEventDetector, Ohlcv, Price,
+    Aggregator, Applied, BookSideLevel, Bucket, CLOSE_GRACE_SECS, ConfirmedBar, CurrentBar, Feed, FreshWallTracker, KstDate, KstTime, MicroEventDetector, Ohlcv, Price,
     SESSION_CLOSE, SeriesKey, StockCode, Symbol, TRADING_OPEN, TimeOfDay, Trade, TradeTimeError, Venue, resolve_trade_time,
 };
 use tokio::sync::{mpsc, oneshot, watch};
@@ -297,7 +297,7 @@ pub struct MarketHub {
     program_history: BTreeMap<Symbol, (RealProgramTrade, KstTime)>,
     last_books: HashMap<(Symbol, Venue), (BookSnapshot, KstTime)>,
     last_expected: HashMap<(Symbol, Venue), (ExpectedTrade, KstTime)>,
-    micro_detectors: HashMap<(Symbol, Venue), MicroEventDetector>,
+    micro_detectors: HashMap<(Symbol, Venue), MicroTrackers>,
     first_after_hours: FirstOfDay,
     first_expected: FirstOfDay,
     tallies: DayTallies,
@@ -1221,11 +1221,16 @@ impl MarketHub {
                 .map(|level| BookSideLevel { price_won: level.price.centi() / 100, qty: level.qty.0 })
                 .collect();
             let detector = self.micro_detectors.entry((resolved.symbol, resolved.venue)).or_default();
-            let (events, ofi) = detector.on_book(book_at.unix() * 1000, &asks, &bids);
+            let book_ms = book_at.unix() * 1000;
+            let (events, ofi) = detector.events.on_book(book_ms, &asks, &bids);
+            let walls: Vec<api::FreshWallChange> = detector.walls.on_book(book_ms, &asks, &bids).into_iter().map(|change| api::FreshWallChange::from_domain(book_ms, change)).collect();
             let ofi_dto: api::OfiSnapshot = ofi.into();
             for (conn, sub) in micro_targets {
                 for event in &events {
                     push(&self.conns, &mut self.closing, conn, ServerMessage::FeedMicro { sub: sub.0.clone(), event: (*event).into() });
+                }
+                for change in &walls {
+                    push(&self.conns, &mut self.closing, conn, ServerMessage::FeedFreshWall { sub: sub.0.clone(), change: *change });
                 }
                 if let Some(c) = self.conns.get(&conn) {
                     c.outbox.set_ofi(&sub, ofi_dto);
@@ -1455,7 +1460,8 @@ impl MarketHub {
             let at_ms = at.unix() * 1000;
             for (&(symbol, venue), detector) in &mut self.micro_detectors {
                 if symbol == tick.symbol && venue_takes(venue, tick.exchange) {
-                    detector.on_trade(at_ms, price_won, signed_qty);
+                    detector.events.on_trade(at_ms, price_won, signed_qty);
+                    detector.walls.on_trade(at_ms, price_won, signed_qty);
                 }
             }
         }
@@ -1670,6 +1676,12 @@ impl FirstOfDay {
 
 fn feed_time(received_at: KstTime, hhmmss: TimeOfDay) -> UnixSeconds {
     UnixSeconds(resolve_trade_time(received_at, hhmmss).unwrap_or(received_at).unix())
+}
+
+#[derive(Default)]
+struct MicroTrackers {
+    events: MicroEventDetector,
+    walls: FreshWallTracker,
 }
 
 fn venue_takes(requested: Venue, exchange: Option<Exchange>) -> bool {
@@ -4512,6 +4524,70 @@ mod tests {
                     && event.ratio_bps == 10_000
         )));
         assert!(second.iter().any(|m| matches!(m, ServerMessage::FeedOfi { sub, ofi } if sub == "m" && ofi.buy_pressure_pct == 100 && ofi.ofi_qty == 4_900)));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn micro_feed_reports_a_fresh_wall_after_it_persists() {
+        let h = harness(at(9, 10, 0), morning_chart(), Duration::ZERO);
+        live(&h).await;
+        let (conn, out) = connect(&h).await;
+        subscribe_feed(&h, conn, "m", FeedKind::Micro, Venue::Combined);
+        assert_eq!(take(&out).await, [feed_subscribed("m", FeedKind::Micro)]);
+
+        let make_book = |sec: u32, ask2: u64| {
+            let mut asks = [None; 10];
+            let mut bids = [None; 10];
+            for level in 0..5 {
+                asks[level] = Some(BookLevel { price: won(70_100 + level as u64 * 100), qty: Volume(if level == 2 { ask2 } else { 1_000 }) });
+                bids[level] = Some(BookLevel { price: won(70_000 - level as u64 * 100), qty: Volume(1_000) });
+            }
+            StreamEvent::Book {
+                book: Box::new(BookSnapshot {
+                    symbol: samsung_symbol(),
+                    venue: Venue::Combined,
+                    hhmmss: TimeOfDay::hms(9, 10, sec).unwrap(),
+                    asks,
+                    bids,
+                    total_ask_qty: Volume(ask2 + 4_000),
+                    total_bid_qty: Volume(5_000),
+                    expected: None,
+                }),
+                received_at: h.clock.now(),
+            }
+        };
+        let walls = |msgs: Vec<ServerMessage>| -> Vec<api::FreshWallChange> {
+            msgs.into_iter()
+                .filter_map(|m| match m {
+                    ServerMessage::FeedFreshWall { sub, change } if sub == "m" => Some(change),
+                    _ => None,
+                })
+                .collect()
+        };
+
+        h.clock.jump(1);
+        h.events.send(make_book(1, 1_000)).await.unwrap();
+        assert!(walls(take(&out).await).is_empty());
+        for sec in 2..=4 {
+            h.clock.jump(1);
+            h.events.send(make_book(sec, 6_000)).await.unwrap();
+            assert!(walls(take(&out).await).is_empty());
+        }
+        h.clock.jump(1);
+        h.events.send(make_book(5, 6_000)).await.unwrap();
+        let appeared = walls(take(&out).await);
+        assert_eq!(appeared.len(), 1);
+        assert_eq!(appeared[0].kind, api::FreshWallChangeKind::Appeared);
+        assert_eq!(appeared[0].wall.side, api::MicroSide::Ask);
+        assert_eq!((appeared[0].wall.low_won, appeared[0].wall.high_won), (70_300, 70_300));
+        assert_eq!(appeared[0].wall.qty, 5_000);
+        assert_eq!(appeared[0].recv_ms, at(9, 10, 5).unix() * 1000);
+
+        h.clock.jump(1);
+        h.events.send(make_book(6, 1_000)).await.unwrap();
+        let ended = walls(take(&out).await);
+        assert_eq!(ended.len(), 1);
+        assert_eq!(ended[0].kind, api::FreshWallChangeKind::Ended);
+        assert_eq!(ended[0].wall.peak_qty, 5_000);
     }
 
     #[tokio::test(start_paused = true)]

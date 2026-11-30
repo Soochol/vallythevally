@@ -8,6 +8,7 @@ use collector::protocol::KeyName;
 use collector::shared::flow::{FileFlowStore, remove_finished_days};
 use collector::shared::micro::{MICRO_FIDS, MICRO_TYPE_CODE};
 use collector::shared::{LiveTapConfig, spawn_live_tap};
+use server::fresh_walls::{FRESH_WALL_FIDS, FRESH_WALL_TYPE_CODE};
 use server::shared_data::{FlowCursor, flow_path};
 use tempfile::tempdir;
 use tokio_tungstenite::tungstenite::Utf8Bytes;
@@ -104,6 +105,51 @@ async fn micro_live_tap_persists_spoof_and_iceberg_events_to_me_flow() {
     assert!(!no_spoof_path.exists());
     let single_price_path = flow_path(dir.path(), &date, MICRO_TYPE_CODE, "035420", "k1");
     assert!(!single_price_path.exists());
+}
+
+fn book_frame_ask3(symbol: &str, ask3: u64) -> Utf8Bytes {
+    Utf8Bytes::from(format!(
+        r#"{{"trnm":"REAL","data":[{{"type":"0D","item":"{symbol}_AL","values":{{"21":"090500","41":"+70100","42":"+70200","43":"+70300","44":"+70400","45":"+70500","51":"+70000","52":"+69900","53":"+69800","54":"+69700","55":"+69600","61":"1000","62":"1000","63":"{ask3}","64":"1000","65":"1000","71":"1000","72":"1000","73":"1000","74":"1000","75":"1000"}}}}]}}"#
+    ))
+}
+
+#[tokio::test]
+async fn micro_live_tap_persists_fresh_wall_changes_to_fw_flow() {
+    let dir = tempdir().unwrap();
+    let base_ms = 1_795_359_600_000 + 9 * 3_600_000;
+    let config = LiveTapConfig {
+        micro: Some(FileFlowStore::new(dir.path().to_path_buf(), key("k1"))),
+        ..LiveTapConfig::none()
+    };
+    let (feed, worker) = spawn_live_tap(config, key("k1"), Arc::new(FixedWall(base_ms))).unwrap();
+    let stats = worker.micro_stats().unwrap();
+
+    feed.offer_frame(base_ms + 1_000, &book_frame_ask3("005930", 1_000));
+    for sec in 2..=5 {
+        feed.offer_frame(base_ms + sec * 1_000, &book_frame_ask3("005930", 6_000));
+    }
+    feed.offer_frame(base_ms + 6_000, &book_frame_ask3("005930", 1_000));
+
+    drop(feed);
+    worker.finish().await;
+
+    assert_eq!(stats.dropped(), 0);
+    assert_eq!(stats.fresh_walls(), 2);
+    let date = collector::kst::KstTime::from_unix_ms(base_ms).date.to_string();
+    let path = flow_path(dir.path(), &date, FRESH_WALL_TYPE_CODE, "005930", "k1");
+    let blocks = FlowCursor::new(path).read_new().unwrap();
+    assert_eq!(blocks[0].description.fids, FRESH_WALL_FIDS);
+    let rows: Vec<_> = blocks.iter().flat_map(|block| block.rows.iter()).collect();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].recv_ms, base_ms + 5_000);
+    assert_eq!(rows[0].values[0].as_deref(), Some("A"));
+    assert_eq!(rows[0].values[1].as_deref(), Some("A"));
+    assert_eq!(rows[0].values[3].as_deref(), Some("70300"));
+    assert_eq!(rows[0].values[4].as_deref(), Some("70300"));
+    assert_eq!(rows[0].values[8].as_deref(), Some("5000"));
+    assert_eq!(rows[1].recv_ms, base_ms + 6_000);
+    assert_eq!(rows[1].values[0].as_deref(), Some("E"));
+    assert_eq!(rows[1].values[9].as_deref(), Some("5000"));
 }
 
 #[tokio::test]

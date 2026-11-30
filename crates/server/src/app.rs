@@ -215,6 +215,7 @@ pub fn application_with_source(inputs: ApplicationInputs, startup: impl Into<Sys
         book_replay: crate::book_replay::BookReplay::new(collected_store.clone()),
         collected,
         quote_minutes: Arc::new(crate::quote_minutes::QuoteCache::with_archive(Arc::clone(collected_store.archive()))),
+        fresh_walls: crate::fresh_walls::FreshWallService::new(collected_store.clone()),
         micro_events: crate::micro_events::MicroEventService::new(collected_store),
         premarket,
         heatmap_quotes: Arc::new(crate::heatmap_board::QuoteCache::with_generation(generation.clone())),

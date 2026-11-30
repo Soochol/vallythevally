@@ -234,6 +234,7 @@ pub enum ServerMessage {
     FeedProgram { sub: String, row: FeedProgramRow },
     FeedBrokers { sub: String, brokers: FeedBrokers },
     FeedMicro { sub: String, event: MicroEvent },
+    FeedFreshWall { sub: String, change: FreshWallChange },
     FeedOfi { sub: String, ofi: OfiSnapshot },
     FeedLink { sub: String, live: bool, at: UnixSeconds },
     /// 현재 봉 갱신. 구독 하나당 초당 최대 10회. 중간 값은 건너뛸 수 있다.
@@ -880,6 +881,109 @@ impl From<domain::OfiSnapshot> for OfiSnapshot {
             tape_speed_ratio_bps: ofi.tape_speed_ratio_bps,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FreshWall {
+    pub id: u32,
+    pub side: MicroSide,
+    #[ts(type = "number")]
+    pub low_won: u64,
+    #[ts(type = "number")]
+    pub high_won: u64,
+    #[ts(type = "number")]
+    pub born_ms: i64,
+    #[ts(type = "number")]
+    pub added_from_ms: i64,
+    #[ts(type = "number")]
+    pub added_to_ms: i64,
+    #[ts(type = "number")]
+    pub qty: u64,
+    #[ts(type = "number")]
+    pub peak_qty: u64,
+    #[ts(type = "number")]
+    pub level_median_qty: u64,
+}
+
+impl From<domain::FreshWall> for FreshWall {
+    fn from(wall: domain::FreshWall) -> Self {
+        Self {
+            id: wall.id,
+            side: wall.side.into(),
+            low_won: wall.low_won,
+            high_won: wall.high_won,
+            born_ms: wall.born_ms,
+            added_from_ms: wall.added_from_ms,
+            added_to_ms: wall.added_to_ms,
+            qty: wall.qty,
+            peak_qty: wall.peak_qty,
+            level_median_qty: wall.level_median_qty,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum FreshWallChangeKind {
+    Appeared,
+    Changed,
+    Ended,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FreshWallChange {
+    #[ts(type = "number")]
+    pub recv_ms: i64,
+    pub kind: FreshWallChangeKind,
+    pub wall: FreshWall,
+}
+
+impl FreshWallChange {
+    pub fn from_domain(recv_ms: i64, change: domain::FreshWallChange) -> Self {
+        let (recv_ms, kind, wall) = match change {
+            domain::FreshWallChange::Appeared(wall) => (recv_ms, FreshWallChangeKind::Appeared, wall),
+            domain::FreshWallChange::Changed(wall) => (recv_ms, FreshWallChangeKind::Changed, wall),
+            domain::FreshWallChange::Ended { wall, ended_ms } => (ended_ms, FreshWallChangeKind::Ended, wall),
+        };
+        Self { recv_ms, kind, wall: wall.into() }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FreshWallPoint {
+    #[ts(type = "number")]
+    pub recv_ms: i64,
+    #[ts(type = "number")]
+    pub qty: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FreshWallSpan {
+    pub wall: FreshWall,
+    #[ts(type = "number | null")]
+    pub ended_ms: Option<i64>,
+    pub points: Vec<FreshWallPoint>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FreshWallsPage {
+    pub symbol: SymbolCode,
+    pub date: String,
+    pub source: BrokerDaySource,
+    #[ts(type = "number")]
+    pub window_ms: i64,
+    pub walls: Vec<FreshWallSpan>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
