@@ -73,7 +73,6 @@
 .ip-place-toggle[aria-expanded=true] svg { transform:rotate(90deg); }
 .ip-place-body { display:flex; flex-direction:column; gap:var(--size-8); }
 .ip-chips { display:flex; flex-wrap:wrap; align-items:center; gap:var(--size-4); min-height:var(--size-30); }
-.ip-chip-note { font-size:var(--fs-xs); color:var(--text-3); }
 .ia-popover { display:flex; flex-direction:column; width:min(var(--size-340), calc(100vw - var(--size-24))); max-height:min(var(--size-480), calc(100dvh - var(--size-24) - var(--kb-inset))); padding:0; overflow:hidden; background:var(--raised); }
 .ia-panel { display:flex; flex:1; flex-direction:column; min-width:0; min-height:0; background:var(--surface); }
 .ia-panel[hidden] { display:none; }

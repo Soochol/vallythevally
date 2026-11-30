@@ -3,7 +3,6 @@ import type { Layout } from "../src/api/generated/Layout";
 import { parseChartSettings } from "../src/chart/settings";
 import { installChartProbe } from "./chart-probe";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, test, withFirstChart } from "./harness";
-import { openPanelPlace } from "./indicator-ui";
 
 const VOLUME = { id: "volume", spec: { kind: "volume", maPeriod: 20 }, panel: "p-volume", visible: true, style: { colors: ["ind-1"], width: 1 } };
 const RSI = { id: "rsi", spec: { kind: "rsi", period: 14, signal: null }, panel: "p-rsi", visible: true, style: { colors: ["ind-2"], width: 1 } };
@@ -83,7 +82,7 @@ test("보조지표 범례를 다른 패널 중앙에 드롭하면 합쳐지고 �
   await expect(row(page, "rsi").locator("[data-indicator-axis]")).toHaveText("L");
 });
 
-test("합쳐진 패널에서 축 배지를 누르면 L→독립→R 순으로 전환하고 1클릭 분리로 독립 패널로 되돌린다", async ({ page, scenario }) => {
+test("합쳐진 패널에서 축 배지를 누르면 L→독립→R 순으로 전환하고 드래그 분리로 독립 패널로 되돌린다", async ({ page, scenario }) => {
   await open(page, scenario, [VOLUME, { ...RSI, panel: "p-volume" }, MACD], [
     { id: "p-volume", stretch: 0.34 },
     { id: "p-macd", stretch: 0.25 },
@@ -101,9 +100,9 @@ test("합쳐진 패널에서 축 배지를 누르면 L→독립→R 순으로 �
   await expect(axisBtn).toHaveText("R");
   await pollSaved(() => saved(scenario).indicators.find((i) => i.id === "rsi")?.axis).toBe("right");
 
-  const bubble = await openPanelPlace(page, "rsi");
-  await bubble.getByRole("group", { name: "패널 자리" }).getByRole("button", { name: "따로", exact: true }).click();
-  await page.keyboard.press("Escape");
+  const panes = await paneBoxes(page);
+  const macdPane = panes[2]!;
+  await dragRowTo(page, "rsi", macdPane.x + macdPane.width * 0.45, macdPane.top + macdPane.height - 6);
   await expect.poll(() => paneCount(page)).toBe(4);
   await pollSaved(() => saved(scenario).panels.length).toBe(3);
   await expect(row(page, "rsi").locator("[data-indicator-axis]")).toBeHidden();

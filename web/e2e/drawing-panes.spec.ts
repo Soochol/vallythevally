@@ -522,9 +522,14 @@ test("RSI를 MACD 패널에 합치면 같은 pane에서 각 축으로 투영되�
   await pollSaved(() => scenario.documents.drawings(SYMBOL).find((d) => d.id === RSI_HLINE_ID)?.panel).toEqual(RSI_PANEL);
 
   await tree.getByRole("button", { name: "개체 트리 닫기", exact: true }).click();
-  const bubble = await openPanelPlace(page, "rsi");
-  await bubble.getByRole("group", { name: "패널 자리" }).getByRole("button", { name: "따로", exact: true }).click();
-  await page.keyboard.press("Escape");
+  const mergedBox = await paneMetrics(page, 2, 0);
+  const rsiGrip = indicatorRow(page, "rsi").locator("[data-indicator-grip]");
+  const rsiGripBox = await rsiGrip.boundingBox();
+  if (!rsiGripBox) throw new Error("분리할 RSI 그립 손잡이가 없습니다");
+  await page.mouse.move(rsiGripBox.x + rsiGripBox.width / 2, rsiGripBox.y + rsiGripBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(mergedBox.hostLeft + mergedBox.plotWidth * 0.45, mergedBox.hostTop + mergedBox.paneTop + mergedBox.height - 6, { steps: 10 });
+  await page.mouse.up();
   await expect.poll(() => paneCount(page)).toBe(4);
   await expect.poll(async () => {
     const items = await mirror(page);
