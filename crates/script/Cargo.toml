@@ -6,5 +6,8 @@ publish.workspace = true
 
 [dependencies]
 
+[dev-dependencies]
+indicators = { path = "../indicators" }
+
 [lints]
 workspace = true

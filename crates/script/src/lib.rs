@@ -2,11 +2,14 @@ pub mod ast;
 pub mod builtins;
 mod check;
 pub mod diagnostic;
+pub mod exec;
 mod format;
+mod kernels;
 pub mod graph;
 mod lexer;
 pub mod limits;
 mod parser;
+pub mod plan;
 pub mod program;
 
 use diagnostic::{Diagnostic, Diagnostics};

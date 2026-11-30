@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useLocation } from "react-router";
 import { useBookReplayAvailable } from "../../api/bookReplay";
 import { isTypingTarget } from "../../lib/typingTarget";
@@ -12,12 +12,7 @@ import { pageOfPath } from "../page-rail/pages";
 import { ReplayEngine } from "../replay-core/replayEngine";
 import { useReplayData } from "../replay-core/useReplayData";
 import { shouldStopTickReplayOnLayout } from "./scope";
-import { type DockPos, TickReplayDock } from "./TickReplayDock";
 import { useExploreReplayTarget } from "./useExploreReplayTarget";
-
-interface Props {
-  readonly workspaceRef: RefObject<HTMLElement | null>;
-}
 
 const OPEN_OVERLAY_SELECTOR = '[role="menu"], [role="dialog"], [role="alertdialog"]';
 
@@ -25,17 +20,7 @@ function hasOpenOverlay(): boolean {
   return document.querySelector(OPEN_OVERLAY_SELECTOR) !== null;
 }
 
-function ActiveTickReplayHost({
-  active,
-  workspaceRef,
-  pos,
-  onPosChange,
-}: {
-  readonly active: ActiveTickReplayState;
-  readonly workspaceRef: RefObject<HTMLElement | null>;
-  readonly pos: DockPos | null;
-  readonly onPosChange: (next: DockPos | null) => void;
-}) {
+function ActiveTickReplayHost({ active }: { readonly active: ActiveTickReplayState }) {
   const { runId, target } = active;
   const onWorkspace = (pageOfPath(useLocation().pathname) ?? "workspace") === "workspace";
   const data = useReplayData(target.symbol, target.date);
@@ -171,18 +156,7 @@ function ActiveTickReplayHost({
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [onWorkspace, runId]);
 
-  const symbolName = data.symbolInfo?.name ?? target.symbol;
-  return (
-    <TickReplayDock
-      active={active}
-      symbolName={symbolName}
-      workspaceRef={workspaceRef}
-      pos={pos}
-      onPosChange={onPosChange}
-      onSwitchToExplore={() => useTickReplayStore.getState().returnToExplore()}
-      onExit={exitActiveReplay}
-    />
-  );
+  return null;
 }
 
 function ExploreReplayHost() {
@@ -244,22 +218,13 @@ function ExploreReplayHost() {
   return null;
 }
 
-export function TickReplayHost({ workspaceRef }: Props) {
+export function TickReplayHost() {
   const tickState = useTickReplayStore((s) => s.state);
   const bookPref = useBookReplayPref();
   const bookAvailable = useBookReplayAvailable(bookPref);
-  const [dockPos, setDockPos] = useState<DockPos | null>(null);
 
   if (tickState.kind === "active") {
-    return (
-      <ActiveTickReplayHost
-        key={tickState.runId}
-        active={tickState}
-        workspaceRef={workspaceRef}
-        pos={dockPos}
-        onPosChange={setDockPos}
-      />
-    );
+    return <ActiveTickReplayHost key={tickState.runId} active={tickState} />;
   }
   if (bookAvailable) {
     return <ExploreReplayHost />;

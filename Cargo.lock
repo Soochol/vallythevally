@@ -2763,6 +2763,9 @@ dependencies = [
 [[package]]
 name = "script"
 version = "0.1.0"
+dependencies = [
+ "indicators",
+]
 
 [[package]]
 name = "security-framework"

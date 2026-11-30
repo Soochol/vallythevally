@@ -1,15 +1,209 @@
-import { expect, test } from "./harness";
+import type { Page } from "@playwright/test";
+import type { Bar } from "../src/api/generated/Bar";
+import type { BookReplayMeta } from "../src/api/generated/BookReplayMeta";
+import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
+import { toChartTime } from "../src/chart/time";
+import { encodeHogaSpan } from "../src/features/replay-core/hogaDecode";
+import { installChartProbe } from "./chart-probe";
+import { cell, DEFAULT_LAYOUT_ID, expect, type Scenario, test } from "./harness";
 
-test.use({ viewport: { width: 1440, height: 900 } });
+test.use({ clockStart: "20261126140000", viewport: { width: 1440, height: 900 } });
 
-test("상단 바 호가 복기 버튼이 heartbeat 없이 탐색 툴바로 모핑하고 Space·Esc·종료·포커스·reducedMotion을 지킨다", async ({ page, scenario }) => {
+const CODE = "005930";
+const DATE = "20261125";
+const MIDNIGHT = Date.parse("2026-11-25T00:00:00+09:00") / 1000;
+const M540 = 540 * 60_000;
+const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [], visibleBars: 25 };
+
+const at = (hour: number, minute: number, second = 0) => MIDNIGHT + hour * 3600 + minute * 60 + second;
+
+const BARS_1M: Bar[] = [
+  { t: at(9, 0), o: 71_000, h: 71_200, l: 70_900, c: 71_100, v: 900 },
+  { t: at(9, 1), o: 71_100, h: 71_400, l: 71_000, c: 71_300, v: 550 },
+  { t: at(9, 2), o: 71_300, h: 71_500, l: 71_200, c: 71_400, v: 450 },
+  { t: at(9, 3), o: 71_400, h: 71_600, l: 71_300, c: 71_500, v: 500 },
+];
+
+const REPLAY_META: BookReplayMeta = {
+  symbol: CODE,
+  date: DATE,
+  coverage: "collected",
+  resolution: "tick",
+  spanMinutes: 5,
+  previousClose: 70_000,
+  covered: [[540, 545]],
+  gapsMs: [],
+  spans: [{ startMinute: 540, bookRows: 2, tradeRows: 2, programRows: 0 }],
+  minutes: [
+    {
+      minute: 540,
+      open: 71_000,
+      high: 71_200,
+      low: 71_000,
+      close: 71_200,
+      volume: 900,
+      cumVol: 0,
+      cumVal: 0,
+      cumBuyQty: 0,
+      cumSellQty: 0,
+      dayOpen: null,
+      dayHigh: null,
+      dayLow: null,
+      totalAsk: 7_600,
+      totalBid: 4_200,
+      programNetQty: null,
+      programNetAmtMillion: null,
+      singlePrice: false,
+    },
+    {
+      minute: 541,
+      open: 71_200,
+      high: 71_400,
+      low: 71_100,
+      close: 71_300,
+      volume: 550,
+      cumVol: 900,
+      cumVal: 71_000 * 100 + 71_200 * 800,
+      cumBuyQty: 900,
+      cumSellQty: 0,
+      dayOpen: 71_000,
+      dayHigh: 71_200,
+      dayLow: 71_000,
+      totalAsk: 7_800,
+      totalBid: 4_700,
+      programNetQty: null,
+      programNetAmtMillion: null,
+      singlePrice: false,
+    },
+    {
+      minute: 542,
+      open: 71_300,
+      high: 71_500,
+      low: 71_200,
+      close: 71_400,
+      volume: 450,
+      cumVol: 1_450,
+      cumVal: 71_000 * 100 + 71_200 * 800 + 71_300 * 550,
+      cumBuyQty: 1_200,
+      cumSellQty: 250,
+      dayOpen: 71_000,
+      dayHigh: 71_400,
+      dayLow: 71_000,
+      totalAsk: 7_900,
+      totalBid: 4_800,
+      programNetQty: null,
+      programNetAmtMillion: null,
+      singlePrice: false,
+    },
+  ],
+};
+
+const SPAN_540_BYTES = new Uint8Array(
+  encodeHogaSpan({
+    date: 20261125,
+    startMinute: 540,
+    lengthMinutes: 5,
+    symbol: `${CODE}_AL`,
+    streams: [
+      {
+        kind: "book",
+        columns: {
+          recv_ms: [M540, M540 + 125_000],
+          t_s: [32_400, 32_525],
+          ask_px1: [71_100, 71_400],
+          ask_px2: [71_200, 71_500],
+          ask_px3: [71_300, 71_600],
+          ask_px4: [71_400, 71_700],
+          bid_px1: [71_000, 71_300],
+          bid_px2: [70_900, 71_200],
+          bid_px3: [70_800, 71_100],
+          bid_px4: [70_700, 71_000],
+          ask_qty1: [1_000, 1_200],
+          ask_qty2: [1_200, 1_100],
+          ask_qty3: [900, 900],
+          ask_qty4: [4_500, 4_500],
+          bid_qty1: [1_400, 1_700],
+          bid_qty2: [1_100, 1_100],
+          bid_qty3: [800, 800],
+          bid_qty4: [900, 900],
+          ask_total: [7_600, 8_100],
+          bid_total: [4_200, 5_100],
+        },
+      },
+      {
+        kind: "trades",
+        columns: {
+          recv_ms: [M540 + 15_000, M540 + 130_000],
+          t_s: [32_415, 32_530],
+          price: [71_000, 71_400],
+          qty: [100, 300],
+          venue: [1, 1],
+        },
+      },
+    ],
+  }),
+);
+
+function seedReplayScenario(scenario: Scenario) {
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [
+    { id: "cell-0", link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "1m", chartSettings: SETTINGS },
+  ];
+  scenario.documents.saveLayout({
+    ...layout,
+    windows,
+    placement: { v: 1, dock: { root: { kind: "group", id: "g-chart", tabs: ["cell-0"], active: "cell-0" }, floats: [] }, canvas: null },
+    revision: layout.revision + 1,
+  });
+
   scenario.reply("/api/book-replay/access", { body: { available: true } });
+  scenario.reply(`/api/symbols/${CODE}/book-replay/days`, { body: { symbol: CODE, days: [DATE] } });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, {
+    body: { symbol: CODE, date: DATE, coverage: "collected", previousClose: 70_000, covered: [[540, 545]], books: [], trades: [] },
+  });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/meta` && url.searchParams.get("date") === DATE, {
+    body: REPLAY_META,
+  });
+  scenario.reply(
+    (url) => url.pathname === `/api/symbols/${CODE}/book-replay/span` && url.searchParams.get("date") === DATE && url.searchParams.get("startMinute") === "540",
+    { body: SPAN_540_BYTES },
+  );
+  scenario.reply(
+    (url) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === CODE && url.searchParams.get("period") !== "D" && !url.searchParams.has("before"),
+    { body: { symbol: CODE, venue: "combined", period: "1m", bars: BARS_1M, current: null, nextBefore: at(8, 55), seq: null } },
+  );
+  scenario.reply(
+    (url) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === CODE && url.searchParams.has("before"),
+    { body: { symbol: CODE, venue: "combined", period: "1m", bars: [], current: null, nextBefore: at(8, 55), seq: null } },
+  );
+}
+
+async function hoverCollectedBar(page: Page, unixTime: number) {
+  const pos = await page.evaluate((t) => {
+    const probe = window.chartProbes.find((p) => p.chart.chartElement().closest("section")?.getAttribute("aria-label")?.startsWith("칸 1: "));
+    if (!probe) throw new Error("차트 프로브가 없습니다");
+    const x = probe.chart.timeScale().timeToCoordinate(t);
+    const box = probe.chart.chartElement().getBoundingClientRect();
+    if (x === null || x < 0 || x > probe.chart.timeScale().width()) throw new Error("봉이 차트 화면 밖입니다");
+    return { x: box.x + x, y: box.y + box.height * 0.5 };
+  }, toChartTime(unixTime));
+  await page.mouse.move(pos.x, pos.y);
+  return pos;
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(installChartProbe);
+});
+
+test("상단 바 호가 복기 버튼이 heartbeat 없이 탐색·틱 툴바로 모핑하고 시계 접기·배속 메뉴·Esc 복원·포커스·reducedMotion을 지킨다", async ({ page, scenario }) => {
+  seedReplayScenario(scenario);
   await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const bar = page.getByRole("toolbar", { name: "차트 도구 막대" });
   const slot = bar.locator(".topbar-search-slot");
   const replay = slot.getByRole("button", { name: "호가 복기", exact: true });
-  const exploreToolbar = slot.getByRole("toolbar", { name: "호가 복기 툴바" });
+  const morphToolbar = slot.getByRole("toolbar", { name: "호가 복기 툴바" });
   const search = slot.locator(".shell-search");
   const clock = slot.getByTestId("topbar-clock");
 
@@ -17,15 +211,13 @@ test("상단 바 호가 복기 버튼이 heartbeat 없이 탐색 툴바로 모�
   await expect(replay).toHaveText("호가 복기");
   await expect(replay).toHaveAttribute("title", "호가 복기");
   await expect(replay).toHaveAttribute("aria-pressed", "false");
-  await expect(exploreToolbar).toHaveCount(0);
+  await expect(morphToolbar).toHaveCount(0);
 
   const replayBox = (await replay.boundingBox())!;
   const searchBox = (await search.boundingBox())!;
   expect(replayBox.x + replayBox.width).toBeLessThanOrEqual(searchBox.x);
   expect(searchBox.x - (replayBox.x + replayBox.width)).toBeLessThanOrEqual(16);
-  const replayCenterY = replayBox.y + replayBox.height / 2;
-  const searchCenterY = searchBox.y + searchBox.height / 2;
-  expect(Math.abs(replayCenterY - searchCenterY)).toBeLessThanOrEqual(2);
+  expect(Math.abs((replayBox.y + replayBox.height / 2) - (searchBox.y + searchBox.height / 2))).toBeLessThanOrEqual(2);
 
   const idleStyle = await replay.evaluate((el) => {
     const cs = getComputedStyle(el);
@@ -42,28 +234,40 @@ test("상단 바 호가 복기 버튼이 heartbeat 없이 탐색 툴바로 모�
   expect(idleStyle.borderTopColor).not.toBe("rgba(0, 0, 0, 0)");
 
   await replay.click();
-  await expect(exploreToolbar).toBeVisible();
-  await expect(exploreToolbar).toBeFocused();
+  await expect(morphToolbar).toBeVisible();
+  await expect(morphToolbar).toHaveAttribute("data-mode", "explore");
+  await expect(morphToolbar).toBeFocused();
   await expect(clock).toBeVisible();
   await expect.poll(() => search.evaluate((el) => el.getBoundingClientRect().width)).toBeLessThanOrEqual(1);
 
   await page.keyboard.press("Space");
-  await expect(exploreToolbar).toBeVisible();
+  await expect(morphToolbar).toHaveAttribute("data-mode", "explore");
   await expect(replay).toHaveCount(0);
 
-  await page.keyboard.press("Escape");
-  await expect(exploreToolbar).toHaveCount(0);
-  await expect(replay).toBeVisible();
-  await expect(replay).toBeFocused();
-  await expect.poll(() => search.evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThan(20);
+  await hoverCollectedBar(page, at(9, 2));
+  await expect(morphToolbar.getByTestId("explore-replay-start-tick")).toBeEnabled();
+  await page.keyboard.press("Space");
 
-  await replay.click();
-  await expect(exploreToolbar).toBeVisible();
-  await expect(exploreToolbar).toBeFocused();
-  await exploreToolbar.getByTestId("explore-replay-exit").click();
-  await expect(exploreToolbar).toHaveCount(0);
+  await expect(morphToolbar).toHaveAttribute("data-mode", "tick");
+  await expect(morphToolbar).toBeFocused();
+  await expect(morphToolbar.getByTestId("tick-replay-play")).toBeVisible();
+  await expect(morphToolbar.getByTestId("tick-replay-clock")).toBeVisible();
+  await expect(morphToolbar.getByRole("slider", { name: "재생 시각 스크러버" })).toBeVisible();
+  await expect(morphToolbar.getByTestId("tick-replay-speed-trigger")).toBeVisible();
+  await expect(clock).toBeHidden();
+  await expect.poll(() => clock.evaluate((el) => el.getBoundingClientRect().width)).toBeLessThanOrEqual(1);
+
+  const speedTrigger = morphToolbar.getByTestId("tick-replay-speed-trigger");
+  await speedTrigger.click();
+  await page.getByTestId("tick-replay-time-speeds").getByRole("menuitemradio", { name: "10x", exact: true }).click();
+  await expect(speedTrigger).toContainText("10x");
+
+  await page.keyboard.press("Escape");
+  await expect(morphToolbar).toHaveCount(0);
   await expect(replay).toBeVisible();
   await expect(replay).toBeFocused();
+  await expect(clock).toBeVisible();
+  await expect.poll(() => search.evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThan(20);
 
   await page.emulateMedia({ reducedMotion: "reduce" });
   const readDurations = () =>
@@ -76,106 +280,170 @@ test("상단 바 호가 복기 버튼이 heartbeat 없이 탐색 툴바로 모�
         morph: pick(".replay-morph"),
         idle: pick(".replay-morph-idle"),
         bar: pick(".replay-morph-bar"),
+        tickLayer: pick(".replay-layer-tick"),
         search: pick(".shell-search"),
+        clock: pick(".topbar-clock"),
       };
     });
-  expect(await readDurations()).toEqual({ morph: "0s", idle: "0s", bar: "0s", search: "0s" });
+  expect(await readDurations()).toEqual({ morph: "0s", idle: "0s", bar: "0s", tickLayer: "0s", search: "0s", clock: "0s" });
 
   await replay.click();
-  await expect(exploreToolbar).toBeVisible();
-  expect(await readDurations()).toEqual({ morph: "0s", idle: "0s", bar: "0s", search: "0s" });
+  await expect(morphToolbar).toHaveAttribute("data-mode", "explore");
+  expect(await readDurations()).toEqual({ morph: "0s", idle: "0s", bar: "0s", tickLayer: "0s", search: "0s", clock: "0s" });
+
+  await hoverCollectedBar(page, at(9, 2));
+  await page.keyboard.press("Space");
+  await expect(morphToolbar).toHaveAttribute("data-mode", "tick");
+  expect(await readDurations()).toEqual({ morph: "0s", idle: "0s", bar: "0s", tickLayer: "0s", search: "0s", clock: "0s" });
 });
 
-test("1280·1024·832·768 폭의 idle과 explore 상태에서 상단 바와 복기 툴바가 넘치지 않고 폭별 항목을 접는다", async ({ page, scenario }) => {
-  scenario.reply("/api/book-replay/access", { body: { available: true } });
-  await page.goto("/");
-
-  const bar = page.getByRole("toolbar", { name: "차트 도구 막대" });
-  const replay = bar.getByRole("button", { name: "호가 복기", exact: true });
-  const exploreToolbar = bar.getByRole("toolbar", { name: "호가 복기 툴바" });
-  const search = bar.locator(".shell-search");
-  const clock = bar.getByTestId("topbar-clock");
-
-  for (const width of [1280, 1024, 832, 768]) {
+for (const width of [1280, 1024, 832, 768]) {
+  test(`${width}px 폭의 idle·explore·tick 상태에서 상단 바와 복기 툴바가 넘치지 않고 폭별 항목을 접는다`, async ({ page, scenario }) => {
+    seedReplayScenario(scenario);
     await page.setViewportSize({ width, height: 900 });
+    await page.goto("/");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+    const bar = page.getByRole("toolbar", { name: "차트 도구 막대" });
+    const replay = bar.getByRole("button", { name: "호가 복기", exact: true });
+    const morphToolbar = bar.getByRole("toolbar", { name: "호가 복기 툴바" });
+    const search = bar.locator(".shell-search");
+    const clock = bar.getByTestId("topbar-clock");
+
     await expect(replay).toBeVisible();
     await expect.poll(() => search.evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThan(20);
-
     if (width < 1280) {
       await expect(replay.locator(".topbar-label-xl")).toBeHidden();
     } else {
       await expect(replay.locator(".topbar-label-xl")).toBeVisible();
     }
-    const idleOverflow = await bar.evaluate((el) => el.scrollWidth - el.clientWidth);
-    expect(idleOverflow, `viewport ${width} idle topbar overflow`).toBeLessThanOrEqual(0);
+    expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 
     const replayBox = (await replay.boundingBox())!;
     const searchBox = (await search.boundingBox())!;
     const clockBox = (await clock.boundingBox())!;
-    expect(replayBox.x + replayBox.width, `viewport ${width} replay vs search`).toBeLessThanOrEqual(searchBox.x + 0.5);
-    expect(searchBox.x + searchBox.width, `viewport ${width} search vs clock`).toBeLessThanOrEqual(clockBox.x + 0.5);
+    expect(replayBox.x + replayBox.width).toBeLessThanOrEqual(searchBox.x + 0.5);
+    expect(searchBox.x + searchBox.width).toBeLessThanOrEqual(clockBox.x + 0.5);
 
     await replay.click();
-    await expect(exploreToolbar).toBeVisible();
+    await expect(morphToolbar).toHaveAttribute("data-mode", "explore");
     await expect.poll(() => search.evaluate((el) => el.getBoundingClientRect().width)).toBeLessThanOrEqual(1);
-
     if (width < 1280) {
-      await expect(exploreToolbar.locator(".replay-label")).toBeHidden();
-      await expect(exploreToolbar.locator("kbd.replay-w-xl")).toBeHidden();
+      await expect(morphToolbar.locator(".replay-label")).toBeHidden();
+      await expect(morphToolbar.locator("kbd.replay-w-xl")).toBeHidden();
     } else {
-      await expect(exploreToolbar.locator(".replay-label")).toBeVisible();
-      await expect(exploreToolbar.locator("kbd.replay-w-xl")).toBeVisible();
+      await expect(morphToolbar.locator(".replay-label")).toBeVisible();
+      await expect(morphToolbar.locator("kbd.replay-w-xl")).toBeVisible();
     }
     if (width < 1024) {
-      await expect(exploreToolbar.getByTestId("explore-replay-start-tick").locator(".replay-w-lg")).toBeHidden();
+      await expect(morphToolbar.getByTestId("explore-replay-start-tick").locator(".replay-w-lg")).toBeHidden();
     } else {
-      await expect(exploreToolbar.getByTestId("explore-replay-start-tick").locator(".replay-w-lg")).toBeVisible();
+      await expect(morphToolbar.getByTestId("explore-replay-start-tick").locator(".replay-w-lg")).toBeVisible();
     }
+    expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    await expect.poll(() => morphToolbar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 
-    const exploreTopbarOverflow = await bar.evaluate((el) => el.scrollWidth - el.clientWidth);
-    expect(exploreTopbarOverflow, `viewport ${width} explore topbar overflow`).toBeLessThanOrEqual(0);
-
-    await expect.poll(() => exploreToolbar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
-    const outOfBounds = await exploreToolbar.evaluate((toolbar) => {
-      const box = toolbar.getBoundingClientRect();
-      const offenders: string[] = [];
-      for (const node of toolbar.querySelectorAll<HTMLElement>("button, kbd, .replay-label, .replay-sym, .replay-time, .replay-guide")) {
-        const cs = getComputedStyle(node);
-        if (cs.display === "none" || cs.visibility === "hidden") continue;
-        const r = node.getBoundingClientRect();
-        if (r.width === 0 && r.height === 0) continue;
-        if (r.left < box.left - 0.5 || r.right > box.right + 0.5 || r.top < box.top - 0.5 || r.bottom > box.bottom + 0.5) {
-          offenders.push(`${node.className || node.tagName}(${Math.round(r.left)}..${Math.round(r.right)} vs ${Math.round(box.left)}..${Math.round(box.right)})`);
+    const checkControlsInside = () =>
+      morphToolbar.evaluate((toolbar) => {
+        const box = toolbar.getBoundingClientRect();
+        const offenders: string[] = [];
+        for (const node of toolbar.querySelectorAll<HTMLElement>(
+          "button, kbd, [role='slider'], .replay-label, .replay-sym, .replay-time, .replay-date, .replay-clock, .replay-pill, .replay-edge, .replay-guide",
+        )) {
+          if (node.closest("[inert]")) continue;
+          const cs = getComputedStyle(node);
+          if (cs.display === "none" || cs.visibility === "hidden") continue;
+          const r = node.getBoundingClientRect();
+          if (r.width === 0 && r.height === 0) continue;
+          if (r.left < box.left - 0.5 || r.right > box.right + 0.5 || r.top < box.top - 0.5 || r.bottom > box.bottom + 0.5) {
+            offenders.push(`${node.dataset.testid ?? node.className}(${Math.round(r.left)}..${Math.round(r.right)} vs ${Math.round(box.left)}..${Math.round(box.right)})`);
+          }
         }
-      }
-      return offenders;
-    });
-    expect(outOfBounds, `viewport ${width} explore toolbar bounds`).toEqual([]);
+        return offenders;
+      });
+    expect(await checkControlsInside()).toEqual([]);
 
-    await exploreToolbar.getByTestId("explore-replay-exit").click();
-    await expect(exploreToolbar).toHaveCount(0);
+    await hoverCollectedBar(page, at(9, 2));
+    await expect(morphToolbar.getByTestId("explore-replay-start-tick")).toBeEnabled();
+    await page.keyboard.press("Space");
+    await expect(morphToolbar).toHaveAttribute("data-mode", "tick");
+    await expect(morphToolbar.getByTestId("tick-replay-buffering")).toHaveCount(0);
+    await expect(clock).toBeHidden();
+    await expect.poll(() => clock.evaluate((el) => el.getBoundingClientRect().width)).toBeLessThanOrEqual(1);
+
+    if (width < 1280) {
+      await expect(morphToolbar.getByTestId("tick-replay-step-prev")).toBeHidden();
+      await expect(morphToolbar.getByTestId("tick-replay-step-next")).toBeHidden();
+    } else {
+      await expect(morphToolbar.getByTestId("tick-replay-step-prev")).toBeVisible();
+      await expect(morphToolbar.getByTestId("tick-replay-step-next")).toBeVisible();
+    }
+    if (width < 1024) {
+      await expect(morphToolbar.getByTestId("tick-replay-symbol")).toBeHidden();
+      await expect(morphToolbar.getByTestId("tick-replay-session")).toBeHidden();
+    } else {
+      await expect(morphToolbar.getByTestId("tick-replay-symbol")).toBeVisible();
+      await expect(morphToolbar.getByTestId("tick-replay-session")).toBeVisible();
+    }
+    await expect(morphToolbar.getByTestId("tick-replay-play")).toBeVisible();
+    await expect(morphToolbar.getByTestId("tick-replay-clock")).toBeVisible();
+    await expect(morphToolbar.getByTestId("tick-replay-scrubber")).toBeVisible();
+    await expect(morphToolbar.getByTestId("tick-replay-speed-trigger")).toBeVisible();
+    await expect(morphToolbar.getByTestId("tick-replay-exit")).toBeVisible();
+
+    expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    await expect.poll(() => morphToolbar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    expect(await checkControlsInside()).toEqual([]);
+
+    await morphToolbar.getByTestId("tick-replay-exit").click();
+    await expect(morphToolbar).toHaveCount(0);
     await expect(replay).toBeVisible();
-  }
-});
+    await expect(clock).toBeVisible();
+  });
+}
 
-test("390×844 모바일에서는 데스크톱 상단 바가 숨고 PhoneHeader가 복기 탐색 툴바를 표시하며 실시간 복귀로 가격을 복원한다", async ({ page, scenario }) => {
-  scenario.reply("/api/book-replay/access", { body: { available: true } });
+test("390×844 모바일에서는 데스크톱 상단 바가 숨고 PhoneHeader가 탐색·틱 툴바와 전폭 스크러버를 표시하며 실시간 복귀로 가격을 복원한다", async ({ page, scenario }) => {
+  seedReplayScenario(scenario);
   scenario.documents.saveUiState({ ...scenario.documents.uiState(), bookReplay: true });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await expect(page.getByRole("toolbar", { name: "차트 도구 막대" })).toBeHidden();
   const phoneToolbar = page.getByRole("toolbar", { name: "호가 복기 툴바" });
+  const priceRow = page.locator(".phone-replay-price");
+  const scrubRow = page.locator(".phone-replay-scrubrow");
+
   await expect(phoneToolbar).toBeVisible();
+  await expect(phoneToolbar).toHaveAttribute("data-mode", "explore");
   await expect(phoneToolbar.getByTestId("explore-replay-guide")).toHaveText("차트를 눌러 가리키기");
   await expect(phoneToolbar.getByTestId("explore-replay-start-tick")).toBeDisabled();
+  await expect(scrubRow).toHaveAttribute("data-open", "false");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-
-  const priceRow = page.locator(".phone-replay-price");
   await expect.poll(() => priceRow.evaluate((el) => el.getBoundingClientRect().width)).toBeLessThanOrEqual(1);
 
-  await phoneToolbar.getByTestId("explore-replay-exit").click();
+  await hoverCollectedBar(page, at(9, 2));
+  await expect(phoneToolbar.getByTestId("explore-replay-start-tick")).toBeEnabled();
+  await phoneToolbar.getByTestId("explore-replay-start-tick").click();
+
+  await expect(phoneToolbar).toHaveAttribute("data-mode", "tick");
+  await expect(phoneToolbar.getByTestId("tick-replay-buffering")).toHaveCount(0);
+  await expect(phoneToolbar.getByTestId("tick-replay-play")).toBeVisible();
+  await expect(phoneToolbar.getByTestId("tick-replay-clock")).toBeVisible();
+  await expect(phoneToolbar.getByTestId("tick-replay-session")).toBeVisible();
+  await expect(scrubRow).toHaveAttribute("data-open", "true");
+  await expect(scrubRow.getByRole("slider", { name: "재생 시각 스크러버" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+  const speedTrigger = phoneToolbar.getByTestId("tick-replay-speed-trigger");
+  await speedTrigger.click();
+  await page.getByTestId("tick-replay-time-speeds").getByRole("menuitemradio", { name: "5x", exact: true }).click();
+  await expect(speedTrigger).toContainText("5x");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+  await phoneToolbar.getByTestId("tick-replay-exit").click();
   await expect(phoneToolbar).toHaveCount(0);
+  await expect(scrubRow).toHaveAttribute("data-open", "false");
   await expect.poll(() => priceRow.evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThan(50);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
