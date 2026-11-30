@@ -1,11 +1,14 @@
-use super::{AccountSlot, CellSlot, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use super::{AccountChange, AccountSlot, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
+use crate::documents::{Decision, DocumentRow, Mutation, decide};
 use crate::secrets::{Secret, random_bytes, sha256};
 use contract::device::DevicePublicKey;
+use contract::documents::{ACCOUNT_DOCUMENT_BYTES, DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
 use contract::session::LoginProvider;
 use contract::ticket::{AccountId, CellId};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
+use tokio::sync::broadcast;
 
 struct PendingRow {
     provider: LoginProvider,
@@ -17,6 +20,14 @@ struct PendingRow {
 
 struct AccountRow {
     provider: LoginProvider,
+    document_seq: i64,
+    document_bytes: usize,
+}
+
+struct DocumentRecord {
+    row: DocumentRow,
+    seq: i64,
+    updated_at_ms: i64,
 }
 
 struct SessionRow {
@@ -34,14 +45,24 @@ struct Tables {
     accounts: HashMap<AccountId, AccountRow>,
     sessions: HashMap<Vec<u8>, SessionRow>,
     cells: HashMap<AccountId, CellId>,
+    documents: HashMap<(AccountId, DocumentKind, String), DocumentRecord>,
 }
 
-#[derive(Clone, Default)]
-pub struct MemoryStore(Arc<Mutex<Tables>>);
+#[derive(Clone)]
+pub struct MemoryStore {
+    tables: Arc<Mutex<Tables>>,
+    changes: broadcast::Sender<AccountChange>,
+}
+
+impl Default for MemoryStore {
+    fn default() -> Self {
+        MemoryStore { tables: Arc::default(), changes: broadcast::channel(CHANGE_CHANNEL_CAPACITY).0 }
+    }
+}
 
 impl MemoryStore {
     fn tables(&self) -> MutexGuard<'_, Tables> {
-        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.tables.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     pub fn purge_expired(&self, now: i64) {
@@ -89,7 +110,7 @@ impl MemoryStore {
             return AccountSlot::Full;
         }
         let account = AccountId::from_bytes(random_bytes());
-        tables.accounts.insert(account, AccountRow { provider });
+        tables.accounts.insert(account, AccountRow { provider, document_seq: 0, document_bytes: 0 });
         tables.identities.insert(key, account);
         AccountSlot::Created(account)
     }
@@ -149,6 +170,7 @@ impl MemoryStore {
         tables.identities.retain(|_, owner| *owner != account);
         tables.sessions.retain(|_, row| row.account != account);
         tables.cells.remove(&account);
+        tables.documents.retain(|(owner, _, _), _| *owner != account);
     }
 
     pub fn assign_cell(&self, account: AccountId, plan: CellPlan) -> CellSlot {
@@ -160,5 +182,66 @@ impl MemoryStore {
         let Some(cell) = least_loaded_cell(plan, load) else { return CellSlot::Full };
         tables.cells.insert(account, cell);
         CellSlot::Assigned(cell)
+    }
+
+    pub fn document(&self, account: AccountId, kind: DocumentKind, id: &str) -> Option<StoredDocument> {
+        let tables = self.tables();
+        let record = tables.documents.get(&(account, kind, id.to_owned()))?;
+        Some(stored(kind, id, &record.row, record.updated_at_ms))
+    }
+
+    pub fn documents(&self, account: AccountId, kind: DocumentKind) -> Vec<StoredDocument> {
+        let tables = self.tables();
+        let mut documents: Vec<StoredDocument> = tables
+            .documents
+            .iter()
+            .filter(|((owner, owner_kind, _), record)| *owner == account && *owner_kind == kind && !record.row.deleted)
+            .map(|((_, _, id), record)| stored(kind, id, &record.row, record.updated_at_ms))
+            .collect();
+        documents.sort_by(|a, b| a.id.cmp(&b.id));
+        documents
+    }
+
+    pub fn mutate_document(&self, account: AccountId, kind: DocumentKind, id: &str, mutation: Mutation, now_ms: i64) -> DocumentOutcome {
+        let mut tables = self.tables();
+        let key = (account, kind, id.to_owned());
+        let current = tables.documents.get(&key);
+        let row = match decide(kind, current.map(|record| &record.row), mutation) {
+            Decision::Write(row) => row,
+            Decision::Conflict => return DocumentOutcome::Conflict(current.map(|record| stored(kind, id, &record.row, record.updated_at_ms))),
+            Decision::NotFound => return DocumentOutcome::NotFound,
+            Decision::Invalid(reason) => return DocumentOutcome::Invalid(reason),
+        };
+        let old_size = current.map_or(0, |record| record.row.size);
+        let Some(owner) = tables.accounts.get_mut(&account) else { return DocumentOutcome::NotFound };
+        let bytes = owner.document_bytes - old_size + row.size;
+        if bytes > ACCOUNT_DOCUMENT_BYTES {
+            return DocumentOutcome::AccountFull;
+        }
+        owner.document_bytes = bytes;
+        owner.document_seq += 1;
+        let seq = owner.document_seq;
+        let written = stored(kind, id, &row, now_ms);
+        let change = DocumentChange { seq, kind, id: id.to_owned(), version: row.version, deleted: row.deleted };
+        tables.documents.insert(key, DocumentRecord { row, seq, updated_at_ms: now_ms });
+        let _ = self.changes.send(AccountChange { account, change });
+        DocumentOutcome::Written(written)
+    }
+
+    pub fn changes(&self, account: AccountId, after: i64, limit: usize) -> DocumentChanges {
+        let tables = self.tables();
+        let mut changes: Vec<DocumentChange> = tables
+            .documents
+            .iter()
+            .filter(|((owner, _, _), record)| *owner == account && record.seq > after)
+            .map(|((_, kind, id), record)| DocumentChange { seq: record.seq, kind: *kind, id: id.clone(), version: record.row.version, deleted: record.row.deleted })
+            .collect();
+        changes.sort_by_key(|change| change.seq);
+        changes.truncate(limit + 1);
+        page(changes, after, limit)
+    }
+
+    pub fn subscribe_changes(&self) -> broadcast::Receiver<AccountChange> {
+        self.changes.subscribe()
     }
 }

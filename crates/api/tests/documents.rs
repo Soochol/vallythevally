@@ -1,0 +1,223 @@
+mod common;
+
+use common::{Browser, Harness};
+use contract::documents::{DocumentChange, DocumentChanges, DocumentConflict, DocumentKind, StoredDocument};
+use contract::session::ApiErrorBody;
+use reqwest::Method;
+use serde_json::{Value, json};
+use std::time::Duration;
+
+async fn put(browser: &mut Browser, path: &str, read_version: i64, body: Value) -> reqwest::Response {
+    browser.send(Method::PUT, path, &json!({"readVersion": read_version, "body": body}).to_string()).await
+}
+
+async fn written(response: reqwest::Response) -> StoredDocument {
+    assert_eq!(response.status(), 200);
+    response.json().await.unwrap()
+}
+
+async fn conflict(response: reqwest::Response) -> DocumentConflict {
+    assert_eq!(response.status(), 409);
+    response.json().await.unwrap()
+}
+
+async fn error_code(response: reqwest::Response) -> (u16, String) {
+    let status = response.status().as_u16();
+    (status, response.json::<ApiErrorBody>().await.unwrap().code)
+}
+
+async fn get(browser: &mut Browser, path: &str) -> reqwest::Response {
+    let url = format!("{}{path}", browser.base);
+    browser.get(&url).await
+}
+
+async fn changes(browser: &mut Browser, query: &str) -> DocumentChanges {
+    get(browser, &format!("/v1/document-changes{query}")).await.json().await.unwrap()
+}
+
+#[tokio::test]
+async fn one_account_cannot_reach_another_accounts_documents() {
+    let harness = Harness::start().await;
+    let mut alice = harness.login("google", "alice").await;
+    let mut bob = harness.login("naver", "bob").await;
+    let paths = ["/v1/documents/settings/main", "/v1/documents/layouts/home", "/v1/documents/watchlists/main", "/v1/documents/screens/main"];
+    for path in paths {
+        written(put(&mut alice, path, 0, json!({"owner": "alice"})).await).await;
+    }
+    let drawing = alice.send(Method::PATCH, "/v1/documents/drawings/005930", &json!({"ops": [{"op": "put", "itemId": "line1", "item": {"owner": "alice"}}]}).to_string()).await;
+    assert_eq!(drawing.status(), 200);
+
+    for path in paths.iter().chain(&["/v1/documents/drawings/005930"]) {
+        assert_eq!(error_code(get(&mut bob, path).await).await, (404, "document_not_found".to_owned()), "{path}");
+    }
+    for kind in DocumentKind::ALL {
+        let listed: Vec<StoredDocument> = get(&mut bob, &format!("/v1/documents/{}", kind.wire_name())).await.json().await.unwrap();
+        assert!(listed.is_empty());
+    }
+    assert_eq!(changes(&mut bob, "").await.changes, vec![]);
+    let removal = bob.send(Method::DELETE, "/v1/documents/layouts/home", r#"{"readVersion":1}"#).await;
+    assert_eq!(removal.status(), 409);
+    let own = written(put(&mut bob, "/v1/documents/settings/main", 0, json!({"owner": "bob"})).await).await;
+    assert_eq!(own.version, 1);
+    let smuggled = bob.send(Method::PUT, "/v1/documents/settings/main", r#"{"readVersion":1,"body":{},"accountId":"x"}"#).await;
+    assert_eq!(error_code(smuggled).await, (400, "invalid_request".to_owned()));
+
+    let alice_settings: StoredDocument = get(&mut alice, "/v1/documents/settings/main").await.json().await.unwrap();
+    assert_eq!((alice_settings.version, alice_settings.body), (1, Some(json!({"owner": "alice"}))));
+    assert_eq!(changes(&mut alice, "").await.changes.len(), 5);
+    assert_eq!(changes(&mut bob, "").await.changes.len(), 1);
+}
+
+#[tokio::test]
+async fn a_write_with_a_stale_version_gets_409_and_the_latest_body() {
+    let harness = Harness::start().await;
+    let mut laptop = harness.login("google", "writer").await;
+    let mut phone = harness.login("google", "writer").await;
+    let first = written(put(&mut laptop, "/v1/documents/layouts/main-screen", 0, json!({"windows": 1})).await).await;
+    assert_eq!(first.version, 1);
+    let lost = conflict(put(&mut phone, "/v1/documents/layouts/main-screen", 0, json!({"windows": 9})).await).await;
+    assert_eq!(lost.code, "version_conflict");
+    assert_eq!(lost.latest.as_ref().map(|latest| (latest.version, latest.body.clone())), Some((1, Some(json!({"windows": 1})))));
+    let second = written(put(&mut phone, "/v1/documents/layouts/main-screen", 1, json!({"windows": 2})).await).await;
+    assert_eq!(second.version, 2);
+    let stale = conflict(put(&mut laptop, "/v1/documents/layouts/main-screen", 1, json!({"windows": 3})).await).await;
+    assert_eq!(stale.latest.map(|latest| (latest.version, latest.body)), Some((2, Some(json!({"windows": 2})))));
+    let missing = conflict(put(&mut laptop, "/v1/documents/layouts/other", 4, json!({})).await).await;
+    assert_eq!(missing.latest, None);
+}
+
+#[tokio::test]
+async fn deletes_are_versioned_and_recreation_needs_the_tombstone_version() {
+    let harness = Harness::start().await;
+    let mut browser = harness.login("google", "deleter").await;
+    written(put(&mut browser, "/v1/documents/layouts/a", 0, json!({})).await).await;
+    written(put(&mut browser, "/v1/documents/layouts/b", 0, json!({})).await).await;
+    assert_eq!(browser.send(Method::DELETE, "/v1/documents/layouts/a", r#"{"readVersion":0}"#).await.status(), 409);
+    let tombstone = written(browser.send(Method::DELETE, "/v1/documents/layouts/a", r#"{"readVersion":1}"#).await).await;
+    assert_eq!((tombstone.version, tombstone.deleted, tombstone.body), (2, true, None));
+    let read: StoredDocument = get(&mut browser, "/v1/documents/layouts/a").await.json().await.unwrap();
+    assert!(read.deleted);
+    let listed: Vec<StoredDocument> = get(&mut browser, "/v1/documents/layouts").await.json().await.unwrap();
+    assert_eq!(listed.iter().map(|document| document.id.as_str()).collect::<Vec<_>>(), vec!["b"]);
+    assert_eq!(error_code(browser.send(Method::DELETE, "/v1/documents/layouts/a", r#"{"readVersion":2}"#).await).await, (404, "document_not_found".to_owned()));
+    conflict(put(&mut browser, "/v1/documents/layouts/a", 0, json!({})).await).await;
+    assert_eq!(written(put(&mut browser, "/v1/documents/layouts/a", 2, json!({"again": true})).await).await.version, 3);
+}
+
+#[tokio::test]
+async fn drawings_take_item_patches() {
+    let harness = Harness::start().await;
+    let mut browser = harness.login("google", "artist").await;
+    let path = "/v1/documents/drawings/005930";
+    let patch = |base: Option<i64>, ops: Value| match base {
+        Some(base) => json!({"baseVersion": base, "ops": ops}).to_string(),
+        None => json!({"ops": ops}).to_string(),
+    };
+    let first = written(browser.send(Method::PATCH, path, &patch(None, json!([{"op": "put", "itemId": "a", "item": {"x": 1}}, {"op": "put", "itemId": "b", "item": {"x": 2}}]))).await).await;
+    assert_eq!(first.version, 1);
+    let second = written(browser.send(Method::PATCH, path, &patch(None, json!([{"op": "remove", "itemId": "a"}, {"op": "put", "itemId": "c", "item": {"x": 3}}]))).await).await;
+    assert_eq!((second.version, second.body), (2, Some(json!({"items": {"b": {"x": 2}, "c": {"x": 3}}}))));
+    let stale = conflict(browser.send(Method::PATCH, path, &patch(Some(1), json!([{"op": "remove", "itemId": "b"}]))).await).await;
+    assert_eq!(stale.latest.map(|latest| latest.version), Some(2));
+    assert_eq!(written(browser.send(Method::PATCH, path, &patch(Some(2), json!([{"op": "remove", "itemId": "b"}]))).await).await.version, 3);
+    let bad_item = browser.send(Method::PATCH, path, &patch(None, json!([{"op": "put", "itemId": "has space", "item": 1}]))).await;
+    assert_eq!(error_code(bad_item).await.0, 400);
+    let not_drawing = browser.send(Method::PATCH, "/v1/documents/settings/main", &patch(None, json!([{"op": "put", "itemId": "a", "item": 1}]))).await;
+    assert_eq!(error_code(not_drawing).await.0, 400);
+    let bad_symbol = browser.send(Method::PATCH, "/v1/documents/drawings/not-a-symbol", &patch(None, json!([{"op": "put", "itemId": "a", "item": 1}]))).await;
+    assert_eq!(error_code(bad_symbol).await.0, 400);
+    let bad_kind = put(&mut browser, "/v1/documents/secrets/main", 0, json!({})).await;
+    assert_eq!(error_code(bad_kind).await.0, 404);
+    let wrong_singleton = put(&mut browser, "/v1/documents/settings/other", 0, json!({})).await;
+    assert_eq!(error_code(wrong_singleton).await.0, 400);
+}
+
+#[tokio::test]
+async fn document_writes_need_a_session_and_the_app_origin() {
+    let harness = Harness::start().await;
+    let mut anonymous = harness.browser();
+    assert_eq!(error_code(put(&mut anonymous, "/v1/documents/settings/main", 0, json!({})).await).await.0, 401);
+    assert_eq!(error_code(get(&mut anonymous, "/v1/document-changes").await).await.0, 401);
+    let mut browser = harness.login("google", "origin").await;
+    let foreign = browser.send_from(Method::PUT, "/v1/documents/settings/main", r#"{"readVersion":0,"body":{}}"#, "https://evil.example").await;
+    assert_eq!(error_code(foreign).await.0, 403);
+}
+
+#[tokio::test]
+async fn the_change_feed_pages_by_cursor_and_keeps_the_latest_state() {
+    let harness = Harness::start().await;
+    let mut browser = harness.login("google", "feed").await;
+    written(put(&mut browser, "/v1/documents/layouts/a", 0, json!(1)).await).await;
+    written(put(&mut browser, "/v1/documents/layouts/b", 0, json!(1)).await).await;
+    written(put(&mut browser, "/v1/documents/layouts/a", 1, json!(2)).await).await;
+    written(put(&mut browser, "/v1/documents/settings/main", 0, json!({})).await).await;
+    let first = changes(&mut browser, "?limit=2").await;
+    assert_eq!(first.changes.iter().map(|change| (change.id.as_str(), change.seq, change.version)).collect::<Vec<_>>(), vec![("b", 2, 1), ("a", 3, 2)]);
+    assert!(first.more);
+    let rest = changes(&mut browser, &format!("?after={}&limit=2", first.cursor)).await;
+    assert_eq!(rest.changes.iter().map(|change| (change.kind, change.seq)).collect::<Vec<_>>(), vec![(DocumentKind::Settings, 4)]);
+    assert!(!rest.more);
+    assert_eq!(changes(&mut browser, &format!("?after={}", rest.cursor)).await, DocumentChanges { changes: vec![], cursor: 4, more: false });
+}
+
+async fn next_change(response: &mut reqwest::Response, buffer: &mut String) -> DocumentChange {
+    loop {
+        if let Some(end) = buffer.find("\n\n") {
+            let block: String = buffer.drain(..end + 2).collect();
+            if let Some(data) = block.lines().find_map(|line| line.strip_prefix("data:")) {
+                assert!(block.contains("event: change") || block.contains("event:change"), "{block}");
+                return serde_json::from_str(data.trim()).unwrap();
+            }
+            continue;
+        }
+        let chunk = tokio::time::timeout(Duration::from_secs(5), response.chunk()).await.expect("변경을 5초 안에 받아야 한다").unwrap().unwrap();
+        buffer.push_str(std::str::from_utf8(&chunk).unwrap());
+    }
+}
+
+#[tokio::test]
+async fn changes_are_pushed_to_the_accounts_other_devices_only() {
+    let harness = Harness::start().await;
+    let mut watcher = harness.login("google", "pushed").await;
+    let mut writer = harness.login("google", "pushed").await;
+    let mut stranger = harness.login("naver", "stranger").await;
+    written(put(&mut writer, "/v1/documents/layouts/before", 0, json!(1)).await).await;
+    let mut stream = get(&mut watcher, "/v1/document-events").await;
+    assert_eq!(stream.status(), 200);
+    assert!(stream.headers()["content-type"].to_str().unwrap().starts_with("text/event-stream"));
+    let mut buffer = String::new();
+    let backlog = next_change(&mut stream, &mut buffer).await;
+    assert_eq!((backlog.id.as_str(), backlog.seq), ("before", 1));
+    written(put(&mut stranger, "/v1/documents/layouts/before", 0, json!("stranger")).await).await;
+    written(put(&mut writer, "/v1/documents/settings/main", 0, json!({"theme": "dark"})).await).await;
+    let pushed = next_change(&mut stream, &mut buffer).await;
+    assert_eq!((pushed.kind, pushed.id.as_str(), pushed.seq, pushed.version), (DocumentKind::Settings, "main", 2, 1));
+
+    let mut resumed = get(&mut watcher, "/v1/document-events?after=1").await;
+    let mut resumed_buffer = String::new();
+    assert_eq!(next_change(&mut resumed, &mut resumed_buffer).await.seq, 2);
+}
+
+#[tokio::test]
+async fn deleting_the_account_removes_its_documents() {
+    let harness = Harness::start().await;
+    let mut browser = harness.login("google", "gone").await;
+    written(put(&mut browser, "/v1/documents/settings/main", 0, json!({})).await).await;
+    assert_eq!(browser.send(Method::DELETE, "/v1/account", "{}").await.status(), 204);
+    let mut again = harness.login("google", "gone").await;
+    assert_eq!(error_code(get(&mut again, "/v1/documents/settings/main").await).await.0, 404);
+    assert!(changes(&mut again, "").await.changes.is_empty());
+}
+
+#[tokio::test]
+async fn changes_written_through_one_api_instance_reach_streams_on_another() {
+    let harness = Harness::start().await;
+    let mut writer = harness.login("google", "replicas").await;
+    let mut watcher = writer.on(harness.second_instance_base().await);
+    let mut stream = get(&mut watcher, "/v1/document-events").await;
+    assert_eq!(stream.status(), 200);
+    written(put(&mut writer, "/v1/documents/watchlists/main", 0, json!({"lists": []})).await).await;
+    let mut buffer = String::new();
+    let pushed = next_change(&mut stream, &mut buffer).await;
+    assert_eq!((pushed.kind, pushed.seq), (DocumentKind::Watchlists, 1));
+}

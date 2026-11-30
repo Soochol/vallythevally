@@ -2,8 +2,11 @@ mod memory;
 mod postgres;
 
 use crate::config::CellPlan;
+use crate::documents::{DocumentRow, Mutation};
 use crate::secrets::Secret;
 use contract::device::DevicePublicKey;
+use contract::documents::{DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
+use tokio::sync::broadcast;
 use contract::session::LoginProvider;
 use contract::ticket::{AccountId, CellId};
 
@@ -61,6 +64,34 @@ pub enum DeviceBind {
 pub enum CellSlot {
     Assigned(CellId),
     Full,
+}
+
+pub const CHANGE_CHANNEL_CAPACITY: usize = 4096;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountChange {
+    pub account: AccountId,
+    pub change: DocumentChange,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum DocumentOutcome {
+    Written(StoredDocument),
+    Conflict(Option<StoredDocument>),
+    NotFound,
+    Invalid(&'static str),
+    AccountFull,
+}
+
+fn stored(kind: DocumentKind, id: &str, row: &DocumentRow, updated_at_ms: i64) -> StoredDocument {
+    StoredDocument { kind, id: id.to_owned(), version: row.version, deleted: row.deleted, body: row.body.clone(), updated_at_ms }
+}
+
+fn page(mut changes: Vec<DocumentChange>, after: i64, limit: usize) -> DocumentChanges {
+    let more = changes.len() > limit;
+    changes.truncate(limit);
+    let cursor = changes.last().map_or(after, |change| change.seq);
+    DocumentChanges { changes, cursor, more }
 }
 
 fn session_expired(now: i64, created_at: i64, last_used_at: i64) -> bool {
@@ -137,5 +168,30 @@ impl Store {
 
     pub async fn assign_cell(&self, account: AccountId, plan: CellPlan) -> Result<CellSlot, sqlx::Error> {
         dispatch!(self.assign_cell(account, plan))
+    }
+}
+
+impl Store {
+    pub async fn document(&self, account: AccountId, kind: DocumentKind, id: &str) -> Result<Option<StoredDocument>, sqlx::Error> {
+        dispatch!(self.document(account, kind, id))
+    }
+
+    pub async fn documents(&self, account: AccountId, kind: DocumentKind) -> Result<Vec<StoredDocument>, sqlx::Error> {
+        dispatch!(self.documents(account, kind))
+    }
+
+    pub async fn mutate_document(&self, account: AccountId, kind: DocumentKind, id: &str, mutation: Mutation, now_ms: i64) -> Result<DocumentOutcome, sqlx::Error> {
+        dispatch!(self.mutate_document(account, kind, id, mutation, now_ms))
+    }
+
+    pub async fn changes(&self, account: AccountId, after: i64, limit: usize) -> Result<DocumentChanges, sqlx::Error> {
+        dispatch!(self.changes(account, after, limit))
+    }
+
+    pub fn subscribe_changes(&self) -> broadcast::Receiver<AccountChange> {
+        match self {
+            Store::Memory(store) => store.subscribe_changes(),
+            Store::Postgres(store) => store.subscribe_changes(),
+        }
     }
 }

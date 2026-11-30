@@ -1,6 +1,7 @@
 mod app;
 pub mod clock;
 pub mod config;
+pub mod documents;
 mod error;
 mod idp;
 mod secrets;

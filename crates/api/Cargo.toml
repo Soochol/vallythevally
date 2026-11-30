@@ -15,6 +15,7 @@ path = "src/main.rs"
 axum = "0.8"
 base64 = "0.22"
 contract = { path = "../contract" }
+futures-util = "0.3"
 getrandom = "0.3"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "query", "form", "json"] }
 serde = { version = "1", features = ["derive"] }

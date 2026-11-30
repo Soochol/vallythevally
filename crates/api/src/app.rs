@@ -23,17 +23,17 @@ const SESSION_TOKEN_LENGTH: usize = 43;
 const LOGIN_COOKIE_SECONDS: u32 = 600;
 const BODY_LIMIT: usize = 4096;
 
-struct AppState {
-    store: Store,
+pub(crate) struct AppState {
+    pub(crate) store: Store,
     idp: IdpClient,
-    clock: Arc<dyn Clock>,
+    pub(crate) clock: Arc<dyn Clock>,
     config: ApiConfig,
     signer: TicketSigner,
     session_cookie_name: &'static str,
     login_cookie_prefix: &'static str,
 }
 
-type Shared = State<Arc<AppState>>;
+pub(crate) type Shared = State<Arc<AppState>>;
 
 pub fn router(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>) -> Router {
     let secure = config.public_url.is_secure();
@@ -56,6 +56,7 @@ pub fn router(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<
         .route("/v1/tickets", post(issue_ticket))
         .route("/v1/ticket-key", get(ticket_key))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
+        .merge(crate::documents::routes())
         .fallback(|| async { ApiError::not_found() })
         .method_not_allowed_fallback(|| async { ApiError::method_not_allowed() })
         .layer(axum::middleware::map_response(no_store))
@@ -112,7 +113,7 @@ impl AppState {
         cookie_value(headers, self.session_cookie_name).filter(|token| token.len() == SESSION_TOKEN_LENGTH)
     }
 
-    async fn session(&self, headers: &HeaderMap) -> Result<(String, SessionRecord), ApiError> {
+    pub(crate) async fn session(&self, headers: &HeaderMap) -> Result<(String, SessionRecord), ApiError> {
         let token = self.session_token(headers).ok_or_else(ApiError::unauthorized)?;
         let record = self.store.touch_session(&token, self.clock.now_secs()).await?.ok_or_else(ApiError::unauthorized)?;
         Ok((token, record))
@@ -126,7 +127,7 @@ impl AppState {
         Ok(provider)
     }
 
-    fn require_same_origin_json(&self, headers: &HeaderMap) -> Result<(), ApiError> {
+    pub(crate) fn require_same_origin_json(&self, headers: &HeaderMap) -> Result<(), ApiError> {
         let same_origin = headers.get(ORIGIN).and_then(|value| value.to_str().ok()) == Some(self.config.public_url.origin());
         if !same_origin {
             return Err(ApiError::forbidden());
@@ -266,7 +267,7 @@ async fn delete_account(State(state): Shared, headers: HeaderMap) -> Result<Resp
     Ok(clearing(&state))
 }
 
-fn parse_body<T: serde::de::DeserializeOwned>(body: &Bytes) -> Result<T, ApiError> {
+pub(crate) fn parse_body<T: serde::de::DeserializeOwned>(body: &Bytes) -> Result<T, ApiError> {
     serde_json::from_slice(body).map_err(|_| ApiError::invalid_request("본문 형식이 맞지 않습니다"))
 }
 
