@@ -41,7 +41,7 @@ import type { ReplaySession } from "../features/replay-core/replayModel";
 import { planTickReplayTransition, projectTickReplayBars } from "../features/tick-replay/chartBars";
 import { preservesTickReplay } from "../features/tick-replay/scope";
 import { displayBars, type FetchPage, filterRegularHistory, type History } from "./barFeed";
-import { barAtRightEdge, type JumpAnchor, jumpAnchor, jumpHeld, type JumpOutcome, jumpRoute, kstDateOf, lastBarBefore } from "./barJump";
+import { barAtRightEdge, type JumpAnchor, jumpAnchor, jumpHeld, type JumpOutcome, jumpRoute, kstDateOf, lastBarBefore, periodKeepAnchor } from "./barJump";
 import { type CompareEntry, CompareLayer, compareVenue } from "./compare";
 import { CompareLegend } from "./compareLegend";
 import { CrosshairMarker } from "./crosshairMarker";
@@ -504,15 +504,7 @@ export class ChartController {
         this.enteringJump = null;
         this.extendingJump = false;
         const preservingJump = prev !== null && this.feed.activeDate !== null && keepsJumpMode({ symbol: prev.symbol, venue: prev.venue, period: prev.period }, { symbol: next.symbol, venue: next.venue, period: next.period });
-        if (preservingJump) {
-          const edge = barAtRightEdge(this.bars, this.rightEdgeT());
-          const last = this.bars.at(-1);
-          if (edge !== null && last !== undefined) {
-            this.jumpInterval = edge.t < last.t ? barInterval(edge.t, prev.period) : null;
-          }
-        } else {
-          this.jumpInterval = null;
-        }
+        this.jumpInterval = preservingJump ? (periodKeepAnchor(this.bars, this.rightEdgeT(), prev.period)?.interval ?? null) : null;
         if (prev && prev.symbol !== next.symbol) this.resetAxisFloors();
         if (prev && isIndexCode(prev.symbol) !== isIndex) {
           this.main.api.applyOptions({ priceFormat: priceFormat(isIndex, this.priceAxisGeometry()) });

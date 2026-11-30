@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { Bar } from "../api/generated/Bar";
 import type { Period } from "../api/generated/Period";
 import { windowId } from "../layout/kinds";
-import { barAtRightEdge, jumpAnchor, jumpHeld, jumpNotice, jumpRoute, type JumpChart, jumpTargets, lastBarBefore } from "./barJump";
+import { barAtRightEdge, jumpAnchor, jumpHeld, jumpNotice, jumpRoute, type JumpChart, jumpTargets, lastBarBefore, periodKeepAnchor } from "./barJump";
 import { barInterval } from "./crosshairSync";
 
 const kst = (text: string) => Date.parse(`${text}+09:00`) / 1000;
@@ -61,6 +61,51 @@ describe("기준 봉", () => {
     expect(jumpAnchor(bar(kst("2026-11-09T00:00:00")), "W")?.date).toBe("2026-11-15");
     expect(jumpAnchor(bar(kst("2026-11-01T00:00:00")), "M")?.date).toBe("2026-11-30");
     expect(jumpAnchor(bar(kst("2026-11-09T00:00:00")), "D")?.interval).toEqual(barInterval(kst("2026-11-09T00:00:00"), "D"));
+  });
+});
+
+describe("주기 전환 기준 봉", () => {
+  const minutes = [kst("2026-11-09T09:05:00"), kst("2026-11-09T09:10:00"), kst("2026-11-09T09:15:00")].map(bar);
+  const days = [kst("2026-11-05T00:00:00"), kst("2026-11-06T00:00:00"), kst("2026-11-09T00:00:00")].map(bar);
+
+  test("봉이 비어 있거나 한 개뿐이면 null이다", () => {
+    expect(periodKeepAnchor([], kst("2026-11-09T09:10:00"), "5m")).toBeNull();
+    expect(periodKeepAnchor([], null, "5m")).toBeNull();
+    expect(periodKeepAnchor([minutes[0]!], minutes[0]!.t, "5m")).toBeNull();
+  });
+
+  test("화면 끝이 마지막 봉 이상이거나 null이면 실시간으로 보아 null이다", () => {
+    expect(periodKeepAnchor(minutes, null, "5m")).toBeNull();
+    expect(periodKeepAnchor(minutes, minutes[2]!.t, "5m")).toBeNull();
+    expect(periodKeepAnchor(minutes, minutes[2]!.t + 600, "5m")).toBeNull();
+  });
+
+  test("화면 끝이 첫 봉보다 앞이면 기준 봉이 없어 null이다", () => {
+    expect(periodKeepAnchor(minutes, minutes[0]!.t - 1, "5m")).toBeNull();
+  });
+
+  test("과거 봉을 보고 있으면 오른쪽 끝 봉의 구간과 한국 날짜를 돌려준다", () => {
+    expect(periodKeepAnchor(minutes, minutes[1]!.t + 120, "5m")).toEqual({
+      date: "2026-11-09",
+      interval: barInterval(minutes[1]!.t, "5m"),
+    });
+    expect(periodKeepAnchor(days, kst("2026-11-07T12:00:00"), "D")).toEqual({
+      date: "2026-11-06",
+      interval: barInterval(days[1]!.t, "D"),
+    });
+  });
+
+  test("주봉·월봉의 날짜는 구간 마지막 순간의 한국 날짜다", () => {
+    const weeks = [kst("2026-11-02T00:00:00"), kst("2026-11-09T00:00:00")].map(bar);
+    expect(periodKeepAnchor(weeks, weeks[0]!.t, "W")).toEqual({
+      date: "2026-11-08",
+      interval: barInterval(weeks[0]!.t, "W"),
+    });
+    const months = [kst("2026-10-01T00:00:00"), kst("2026-11-01T00:00:00")].map(bar);
+    expect(periodKeepAnchor(months, months[0]!.t, "M")).toEqual({
+      date: "2026-10-31",
+      interval: barInterval(months[0]!.t, "M"),
+    });
   });
 });
 
