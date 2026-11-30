@@ -255,7 +255,7 @@ async function hoverBar(page: Page, time: number) {
   await frames(page);
 }
 
-const replayToggle = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "복기", exact: true });
+const replayToggle = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "호가 복기", exact: true });
 const bookWin = (page: Page) => page.getByTestId("book-window");
 const tradesWin = (page: Page) => page.getByTestId("trades-window");
 const programWin = (page: Page) => page.getByTestId("program-window");

@@ -128,7 +128,7 @@ test("과거일을 보고 돌아온 실시간 궤적은 끊긴다", async ({ pag
   scenario.live.emit({ type: "feed_brokers", sub: firstSub.sub, brokers: kiwoom(at("09:31:00"), 250) });
   await expect(card(page, "키움").getByTestId("broker-cumulative")).toHaveText("+250");
 
-  const replayToggle = page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "복기", exact: true });
+  const replayToggle = page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "호가 복기", exact: true });
   await replayToggle.click();
   const pastPos = await page.evaluate(
     (chartTime) => {

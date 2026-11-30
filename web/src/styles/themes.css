@@ -172,10 +172,17 @@
 }
 
 :is([data-style="bento"], [data-style="carbon"]) .tb-btn[aria-pressed="true"],
-:is([data-style="bento"], [data-style="carbon"]) .desktop-topbar .book-replay-toggle[aria-pressed="true"],
 :is([data-style="bento"], [data-style="carbon"]) .od-tab[aria-expanded="true"],
 :is([data-style="bento"], [data-style="carbon"]) .od-colhead-explorer[aria-pressed="true"] {
   border-bottom-color: transparent;
+  border-radius: var(--r-pill);
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: none;
+}
+
+:is([data-style="bento"], [data-style="carbon"]) .desktop-topbar .book-replay-toggle[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--accent) 76%, transparent);
   border-radius: var(--r-pill);
   background: var(--accent-soft);
   color: var(--accent);
@@ -622,7 +629,6 @@
 }
 
 [data-style="glass"] .tb-btn[aria-pressed="true"],
-[data-style="glass"] .desktop-topbar .book-replay-toggle[aria-pressed="true"],
 [data-style="glass"] .od-tab[aria-expanded="true"],
 [data-style="glass"] .od-colhead-explorer[aria-pressed="true"] {
   border-bottom-color: transparent;
@@ -630,6 +636,14 @@
   background: var(--accent-soft);
   color: var(--accent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+[data-style="glass"] .desktop-topbar .book-replay-toggle[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--accent) 76%, transparent);
+  border-radius: var(--r-pill);
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: none;
 }
 
 [data-style="glass"] .od-preset[data-picked] {
@@ -1050,12 +1064,19 @@
 }
 
 [data-style="forest"] .tb-btn[aria-pressed="true"],
-[data-style="forest"] .desktop-topbar .book-replay-toggle[aria-pressed="true"],
 [data-style="forest"] .od-tab[aria-expanded="true"],
 [data-style="forest"] .od-colhead-explorer[aria-pressed="true"],
 [data-style="forest"] .draw-tool[aria-pressed="true"],
 [data-style="forest"] .draw-tool[data-active-tool][aria-pressed="true"] {
   border-bottom-color: transparent;
+  border-radius: var(--r-m);
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: none;
+}
+
+[data-style="forest"] .desktop-topbar .book-replay-toggle[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--accent) 76%, transparent);
   border-radius: var(--r-m);
   background: var(--accent-soft);
   color: var(--accent);
