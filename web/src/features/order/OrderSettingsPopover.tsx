@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import type { Venue } from "../../api/generated/Venue";
 import { CogIcon } from "../icons";
 import { Popover } from "../overlay/Popover";
+import { TradeHighlightField } from "../trades/TradeHighlightField";
 import { setLadderRate } from "../workspace/canvasCommands";
 import { Segmented } from "../market-window/parts";
 import { LadderSpacingField } from "./LadderSpacingField";
@@ -107,6 +108,7 @@ export function OrderSettingsPopover({ settings, venue, mock, nxtNotTraded, hold
               {key === "averageDot" && !holding && <small>보유 종목일 때 보입니다</small>}
             </label>
           ))}
+          <TradeHighlightField />
         </Popover>
       )}
     </div>
