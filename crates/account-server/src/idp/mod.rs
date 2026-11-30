@@ -20,12 +20,14 @@ pub struct IdpClient {
 pub struct AuthorizeParams<'a> {
     pub state: &'a str,
     pub nonce: &'a str,
+    pub code_challenge: Option<&'a str>,
 }
 
 pub struct CodeGrant<'a> {
     pub code: &'a str,
     pub state: &'a str,
     pub nonce: &'a str,
+    pub code_verifier: Option<&'a str>,
     pub now: UnixSeconds,
 }
 

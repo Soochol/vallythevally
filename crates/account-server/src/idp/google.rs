@@ -9,14 +9,22 @@ const ISSUERS: [&str; 2] = ["https://accounts.google.com", "accounts.google.com"
 
 pub fn authorize_url(config: &GoogleConfig, redirect_uri: &str, params: AuthorizeParams<'_>) -> Url {
     let mut url = config.authorize_url.url().clone();
-    url.query_pairs_mut()
-        .append_pair("response_type", "code")
-        .append_pair("client_id", &config.client_id)
-        .append_pair("redirect_uri", redirect_uri)
-        .append_pair("scope", "openid")
-        .append_pair("prompt", "select_account")
-        .append_pair("state", params.state)
-        .append_pair("nonce", params.nonce);
+    {
+        let mut pairs = url.query_pairs_mut();
+        pairs
+            .append_pair("response_type", "code")
+            .append_pair("client_id", &config.client_id)
+            .append_pair("redirect_uri", redirect_uri)
+            .append_pair("scope", "openid")
+            .append_pair("prompt", "select_account")
+            .append_pair("state", params.state)
+            .append_pair("nonce", params.nonce);
+        if let Some(code_challenge) = params.code_challenge {
+            pairs
+                .append_pair("code_challenge", code_challenge)
+                .append_pair("code_challenge_method", "S256");
+        }
+    }
     url
 }
 
@@ -47,15 +55,19 @@ pub async fn subject(
     redirect_uri: &str,
     grant: CodeGrant<'_>,
 ) -> Result<String, IdpFailure> {
+    let mut form = vec![
+        ("grant_type", "authorization_code"),
+        ("code", grant.code),
+        ("client_id", config.client_id.as_str()),
+        ("client_secret", config.client_secret.expose()),
+        ("redirect_uri", redirect_uri),
+    ];
+    if let Some(code_verifier) = grant.code_verifier {
+        form.push(("code_verifier", code_verifier));
+    }
     let response = http
         .post(config.token_url.url().clone())
-        .form(&[
-            ("grant_type", "authorization_code"),
-            ("code", grant.code),
-            ("client_id", config.client_id.as_str()),
-            ("client_secret", config.client_secret.expose()),
-            ("redirect_uri", redirect_uri),
-        ])
+        .form(&form)
         .send()
         .await
         .map_err(transport_failure)?;

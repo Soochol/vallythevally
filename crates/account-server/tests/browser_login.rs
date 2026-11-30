@@ -524,3 +524,27 @@ async fn the_browser_router_takes_only_session_cookies() {
     assert_eq!(by_session.status(), 204);
     assert_eq!(harness.count("accounts").await, 0);
 }
+
+#[tokio::test]
+async fn browser_google_login_fails_with_idp_failed_when_pkce_verifier_is_missing_or_wrong() {
+    let harness = Harness::start().await;
+    for tampered in [None, Some("wrong-browser-idp-verifier-0123456789abcdefgh")] {
+        let mut browser = harness.browser();
+        let start = browser.get(&format!("{}/v1/session/google/start", harness.base)).await;
+        let authorize = location(&start);
+        let idp_state = authorize.query_pairs().find(|(name, _)| name == "state").unwrap().1.into_owned();
+        let idp = browser.get(authorize.as_str()).await;
+        let callback = location(&idp);
+        sqlx::query("UPDATE pending_logins SET idp_code_verifier = ? WHERE idp_state = ?")
+            .bind(tampered)
+            .bind(&idp_state)
+            .execute(&harness.pool)
+            .await
+            .unwrap();
+        let landed = browser.get(&format!("{}{}?{}", harness.base, callback.path(), callback.query().unwrap())).await;
+        assert_eq!(location(&landed).as_str(), error_landing(&harness, "idp_failed"), "{tampered:?}");
+    }
+    assert_eq!(harness.count("sessions").await, 0);
+    assert_eq!(harness.count("accounts").await, 0);
+    assert_eq!(harness.count("pending_logins").await, 0);
+}

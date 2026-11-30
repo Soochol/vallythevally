@@ -1,6 +1,6 @@
 use crate::clock::UnixSeconds;
 use crate::model::{CodeChallenge, ConnectorPort, ConnectorState, LoginFlow, Provider, StartRequest};
-use crate::secrets::{random_string, sha256};
+use crate::secrets::{Secret, random_string, sha256};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 use sqlx::{Row, Sqlite, SqlitePool, Transaction};
 use std::path::Path;
@@ -29,6 +29,7 @@ pub struct NewPendingLogin<'a> {
     pub provider: Provider,
     pub browser_secret: &'a str,
     pub nonce: &'a str,
+    pub idp_code_verifier: Option<&'a str>,
     pub flow: &'a LoginFlow,
 }
 
@@ -39,6 +40,7 @@ pub enum PendingLoginSlot {
 
 pub struct PendingLogin {
     pub nonce: String,
+    pub idp_code_verifier: Option<Secret>,
     pub flow: LoginFlow,
 }
 
@@ -104,7 +106,7 @@ impl Store {
         limit: u32,
     ) -> Result<PendingLoginSlot, sqlx::Error> {
         let inserted = sqlx::query(
-            "INSERT INTO pending_logins (idp_state, provider, browser_hash, nonce, flow, connector_port, connector_state, code_challenge, expires_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM pending_logins WHERE expires_at > ?) < ?",
+            "INSERT INTO pending_logins (idp_state, provider, browser_hash, nonce, flow, connector_port, connector_state, code_challenge, idp_code_verifier, expires_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM pending_logins WHERE expires_at > ?) < ?",
         )
         .bind(pending.idp_state)
         .bind(pending.provider.as_str())
@@ -126,6 +128,7 @@ impl Store {
             LoginFlow::Connector(request) => Some(request.code_challenge.as_str()),
             LoginFlow::Browser => None,
         })
+        .bind(pending.idp_code_verifier)
         .bind(now.plus(PENDING_LOGIN_SECONDS).0)
         .bind(now.0)
         .bind(i64::from(limit))
@@ -143,7 +146,7 @@ impl Store {
         now: UnixSeconds,
     ) -> Result<Option<PendingLogin>, sqlx::Error> {
         let row = sqlx::query(
-            "DELETE FROM pending_logins WHERE idp_state = ? AND provider = ? AND browser_hash = ? AND expires_at > ? RETURNING nonce, flow, connector_port, connector_state, code_challenge",
+            "DELETE FROM pending_logins WHERE idp_state = ? AND provider = ? AND browser_hash = ? AND expires_at > ? RETURNING nonce, flow, connector_port, connector_state, code_challenge, idp_code_verifier",
         )
         .bind(idp_state)
         .bind(provider.as_str())
@@ -160,7 +163,8 @@ impl Store {
                     code_challenge: CodeChallenge::from_stored(row.get::<Option<String>, _>("code_challenge")?),
                 }),
             };
-            Some(PendingLogin { nonce: row.get("nonce"), flow })
+            let idp_code_verifier = row.get::<Option<String>, _>("idp_code_verifier").map(Secret::new);
+            Some(PendingLogin { nonce: row.get("nonce"), idp_code_verifier, flow })
         }))
     }
 
