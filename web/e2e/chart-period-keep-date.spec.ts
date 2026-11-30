@@ -16,10 +16,11 @@ interface Seeded {
   id: string;
   symbol: string;
   period: Period;
+  regularHoursOnly?: boolean;
 }
 
-function settings() {
-  return { v: 2, style: "candle", scale: "normal", indicators: [], compare: [], panels: [], visibleBars: SHOW };
+function settings(regularHoursOnly = false) {
+  return { v: 2, style: "candle", scale: "normal", indicators: [], compare: [], panels: [], visibleBars: SHOW, ...(regularHoursOnly ? { regularHoursOnly: true } : {}) };
 }
 
 function seed(scenario: Scenario, charts: Seeded[], keepDate: boolean) {
@@ -28,7 +29,7 @@ function seed(scenario: Scenario, charts: Seeded[], keepDate: boolean) {
   const root = groups.length === 1 ? groups[0]! : { kind: "split", dir: "row", ratio: 0.5, first: groups[0]!, second: groups[1]! };
   scenario.documents.saveLayout({
     ...layout,
-    windows: charts.map((w): LayoutWindow => ({ id: w.id, link: null, kind: "chart", symbol: w.symbol, venue: "combined", period: w.period, chartSettings: settings() })),
+    windows: charts.map((w): LayoutWindow => ({ id: w.id, link: null, kind: "chart", symbol: w.symbol, venue: "combined", period: w.period, chartSettings: settings(w.regularHoursOnly) })),
     placement: { v: 1, dock: { root, floats: [] }, canvas: null },
     revision: layout.revision + 1,
   });
@@ -266,4 +267,117 @@ test("진행 중인 바로가기와 대상 차트의 주기 전환이 겹치면 
   await expect(badge(page, 2)).toBeHidden();
   await expect(chartOf(cell(page, 2))).toHaveAttribute("data-last-bar-t", settled!);
   await expect(page.locator(".ui-toast")).toHaveCount(0);
+});
+
+test("settleKeep 과거 봉 이어 받기 중 다른 차트의 바로가기가 들어오면 로딩이 멈추지 않고 옮긴 날짜로 완료된다", async ({ page, scenario }) => {
+  seed(scenario, [{ id: "cell-0", symbol: SYMBOL, period: "W" }, { id: "cell-1", symbol: SYMBOL, period: "W" }], true);
+  await ready(page, 2);
+
+  const heldOlder = scenario.hold((url) => url.pathname === "/api/bars" && url.searchParams.get("period") === "D" && url.searchParams.has("before"));
+  await scrollTo(page, 2, 130);
+  await cell(page, 2).focus();
+  await page.keyboard.press("d");
+  await heldOlder.received;
+  await expect(cell(page, 2)).toHaveAttribute("aria-label", /일$/);
+  await expect(cell(page, 2)).toHaveAttribute("aria-busy", "true");
+
+  await scrollTo(page, 1, 2);
+  const jumpedWeek = (await viewOf(page, 1)).edgeT!;
+  const jumpedInterval = barInterval(jumpedWeek, "W");
+  const expectedDailyT = dailyBars(scenario).filter((bar) => bar.t < jumpedInterval.end).at(-1)!.t;
+
+  await cell(page, 1).focus();
+  await page.keyboard.press("Alt+KeyG");
+  await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
+  await expect.poll(async () => (await viewOf(page, 2)).edgeT).toBe(expectedDailyT);
+});
+
+test("토글 켜짐에서 일반 모드 정규장 필터 결과 봉이 모두 비면 영구 로딩 대신 빈 봉 오류를 보인다", async ({ page, scenario }) => {
+  seed(scenario, [{ id: "cell-0", symbol: SYMBOL, period: "5m", regularHoursOnly: true }], true);
+  await ready(page);
+
+  await scrollTo(page, 1, 10);
+  const preMarket1 = Date.parse("2026-11-09T08:30:00+09:00") / 1000;
+  const preMarket0 = Date.parse("2026-11-09T08:20:00+09:00") / 1000;
+  scenario.on((url) => url.pathname === "/api/bars" && url.searchParams.get("period") === "1m", (req) => {
+    const before = new URL(req.url()).searchParams.get("before");
+    if (before === null) {
+      return {
+        body: {
+          symbol: SYMBOL,
+          venue: "combined",
+          period: "1m",
+          bars: [{ t: preMarket1, o: 70_000, h: 70_100, l: 69_900, c: 70_000, v: 10 }],
+          current: null,
+          nextBefore: preMarket1,
+          seq: null,
+        },
+      };
+    }
+    return {
+      body: {
+        symbol: SYMBOL,
+        venue: "combined",
+        period: "1m",
+        bars: [{ t: preMarket0, o: 70_000, h: 70_100, l: 69_900, c: 70_000, v: 10 }],
+        current: null,
+        nextBefore: null,
+        seq: null,
+      },
+    };
+  });
+
+  await cell(page, 1).focus();
+  await page.keyboard.press("1");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /1분$/);
+  await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
+  await expect(cell(page, 1)).toContainText("받은 봉이 없습니다");
+});
+
+test("토글 켜짐에서 일→주→월을 빠르게 연속 전환해도 보던 과거 날짜를 유지한다", async ({ page, scenario }) => {
+  seed(scenario, [{ id: "cell-0", symbol: SYMBOL, period: "D" }], true);
+  await ready(page);
+
+  await scrollTo(page, 1, 45);
+  const scrolledDailyT = (await viewOf(page, 1)).edgeT!;
+  const targetInterval = barInterval(scrolledDailyT, "D");
+  const monthlyPage = scenario.market.page({ symbol: SYMBOL, period: "M" });
+  const monthlyBars = monthlyPage.current ? [...monthlyPage.bars, monthlyPage.current] : monthlyPage.bars;
+  const expectedMonthlyT = monthlyBars.filter((bar) => bar.t < targetInterval.end).at(-1)!.t;
+  expect(expectedMonthlyT).toBeLessThan(monthlyBars.at(-1)!.t);
+
+  const heldW = scenario.hold((url) => url.pathname === "/api/bars" && url.searchParams.get("period") === "W");
+  await cell(page, 1).focus();
+  await page.keyboard.press("w");
+  await heldW.received;
+  await expect(chartOf(cell(page, 1))).toHaveAttribute("data-bar-count", "0");
+
+  await page.keyboard.press("m");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /월$/);
+  await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
+  await expect.poll(async () => (await viewOf(page, 1)).edgeT).toBe(expectedMonthlyT);
+});
+
+test("토글 켜짐에서 5분→15분→30분을 빠르게 연속 전환해도 보던 시각 구간을 유지한다", async ({ page, scenario }) => {
+  seed(scenario, [{ id: "cell-0", symbol: SYMBOL, period: "5m" }], true);
+  await ready(page);
+
+  await scrollTo(page, 1, 20);
+  const scrolled5mT = (await viewOf(page, 1)).edgeT!;
+  const targetInterval = barInterval(scrolled5mT, "5m");
+  const page30m = scenario.market.page({ symbol: SYMBOL, period: "30m" });
+  const bars30m = page30m.current ? [...page30m.bars, page30m.current] : page30m.bars;
+  const expected30mT = bars30m.filter((bar) => bar.t < targetInterval.end).at(-1)!.t;
+  expect(expected30mT).toBeLessThan(bars30m.at(-1)!.t);
+
+  const held15m = scenario.hold((url) => url.pathname === "/api/bars" && url.searchParams.get("period") === "15m");
+  await cell(page, 1).focus();
+  await page.keyboard.press("Shift+Digit1");
+  await held15m.received;
+  await expect(chartOf(cell(page, 1))).toHaveAttribute("data-bar-count", "0");
+
+  await page.keyboard.press("Shift+Digit3");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /30분$/);
+  await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
+  await expect.poll(async () => (await viewOf(page, 1)).edgeT).toBe(expected30mT);
 });

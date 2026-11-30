@@ -508,6 +508,9 @@ export class ChartController {
         this.detachTickReplayState();
       }
       if (!preserveTickReplay) {
+        const prevPendingKeep = this.pendingKeep;
+        const prevJumpInterval = this.jumpInterval;
+        const wasSettlingKeep = this.settlingKeep;
         this.jumpToken++;
         this.enteringJump = null;
         this.extendingJump = false;
@@ -518,7 +521,10 @@ export class ChartController {
         const keepsJump = periodOnly && wasInJumpMode && keepsJumpMode({ symbol: prev.symbol, venue: prev.venue, period: prev.period }, { symbol: next.symbol, venue: next.venue, period: next.period });
         const keepEnabled = periodOnly && Boolean(next.keepDateOnPeriodChange);
         const liveAtEnd = (!wasInJumpMode && !wasArchiveTickReplay) || keepsJump;
-        const keep = (keepEnabled || keepsJump) ? periodKeepAnchor(this.bars, this.rightEdgeT(prev.period), prev.period, liveAtEnd) : null;
+        const preservedKeep = periodOnly && keepEnabled && (this.bars.length === 0 || wasSettlingKeep)
+          ? prevPendingKeep ?? (prevJumpInterval !== null ? { date: kstDateOf(prevJumpInterval.end - 1), interval: prevJumpInterval } : null)
+          : null;
+        const keep = preservedKeep ?? ((keepEnabled || keepsJump) ? periodKeepAnchor(this.bars, this.rightEdgeT(prev.period), prev.period, liveAtEnd) : null);
         const directJumpDate = keepEnabled && keep !== null && isIntraday(next.period) && keep.date < kstDateOf(nowSeconds()) ? keep.date : undefined;
         this.jumpInterval = keep?.interval ?? null;
         this.pendingKeep = keepEnabled ? keep : null;
@@ -1278,8 +1284,20 @@ export class ChartController {
   }
 
   endJumpMode(): void {
+    if (this.feed.activeDate === null) {
+      if (this.feed.mode === null || this.settlingKeep) return;
+      this.jumpToken++;
+      this.feed.endMode();
+      if (this.ready === null && this.bars.length > 0) {
+        this.fitInitialRange();
+        this.commitReady(false);
+      }
+      return;
+    }
     this.jumpToken++;
     this.pendingKeep = null;
+    this.settlingKeep = false;
+    this.extendingJump = false;
     this.feed.endMode();
   }
 
@@ -1584,9 +1602,20 @@ export class ChartController {
     const view = this.view;
     if (!view || this.disposed) return "cancelled";
     this.pendingKeep = null;
+    this.settlingKeep = false;
+    this.extendingJump = false;
     const token = ++this.jumpToken;
     this.feed.cancelEntering();
-    return this.moveTo(request, token);
+    this.renderBadge();
+    const modeBefore = this.feed.activeDate;
+    const outcome = await this.moveTo(request, token);
+    if (this.disposed || token !== this.jumpToken || outcome === "cancelled") return outcome;
+    const returnedToNormal = modeBefore !== null && this.feed.activeDate === null;
+    if (!returnedToNormal && !this.extendingJump && this.ready === null && this.bars.length > 0) {
+      if (outcome === "empty" || outcome === "failed") this.fitInitialRange();
+      this.commitReady(this.feed.activeDate !== null);
+    }
+    return outcome;
   }
 
   private olderUntilCapped(reaches: (bars: readonly Bar[]) => boolean) {
@@ -1675,7 +1704,12 @@ export class ChartController {
     if (this.bars.length > 0) {
       this.fitInitialRange();
       this.commitReady(false);
+      return;
     }
+    this.compare.coverFrom(this.leftT());
+    this.renderLegend();
+    this.ready = null;
+    this.onStatus({ kind: "error", error: new ApiRequestError("internal", "받은 봉이 없습니다") });
   }
 
   private async settleKeep(keep: PeriodKeepAnchor, token: number): Promise<void> {
@@ -2023,6 +2057,7 @@ export class ChartController {
       return;
     }
     this.pendingKeep = null;
+    this.jumpInterval = null;
     this.initialRange.release();
     this.ready = null;
     if (clearRaw) this.rawHistory = null;
