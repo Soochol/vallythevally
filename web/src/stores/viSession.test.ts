@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import type { ViPlaybook } from "../api/generated/ViPlaybook";
 import type { ViState } from "../api/generated/ViState";
 import {
   appendExpectedPoint,
@@ -22,16 +21,6 @@ const activeVi = (patch: Partial<ViState> = {}): ViState => ({
   releasedAt: null,
   ...patch,
 });
-
-const emptyPlaybook: ViPlaybook = {
-  symbol: "005930",
-  direction: "up",
-  kind: "all",
-  lookbackDays: 20,
-  sampleCount: 0,
-  horizons: [],
-  recentMatches: [],
-};
 
 describe("viSession", () => {
   it("computes elapsed and remaining seconds clamped to 0..120", () => {
@@ -121,31 +110,22 @@ describe("viSession", () => {
     expect(alert?.detectedAt).toBe(1_105);
   });
 
-  it("returns inactive when vi is null or inactive and active with trapAlert, status, and sessionKey when live", () => {
-    expect(resolveViViewState({ vi: null, nowSec: 1_100, expectedSeries: [], playbook: emptyPlaybook })).toEqual({ kind: "inactive" });
-    expect(resolveViViewState({ vi: activeVi({ active: false }), nowSec: 1_100, expectedSeries: [], playbook: emptyPlaybook })).toEqual({ kind: "inactive" });
+  it("returns inactive when vi is null or inactive and active with trapAlert and sessionKey when live", () => {
+    expect(resolveViViewState({ vi: null, nowSec: 1_100, expectedSeries: [] })).toEqual({ kind: "inactive" });
+    expect(resolveViViewState({ vi: activeVi({ active: false }), nowSec: 1_100, expectedSeries: [] })).toEqual({ kind: "inactive" });
 
     const series: ViExpectedPoint[] = [
       { t: 1_020, price: 80_000, qty: 1_000 },
       { t: 1_110, price: 79_200, qty: 1_000 },
     ];
     const vi = activeVi({ triggeredAt: 1_000 });
-    const resolved = resolveViViewState({ vi, nowSec: 1_110, expectedSeries: series, playbook: emptyPlaybook, playbookStatus: "ready" });
+    const resolved = resolveViViewState({ vi, nowSec: 1_110, expectedSeries: series });
     expect(resolved.kind).toBe("active");
     if (resolved.kind === "active") {
       expect(resolved.sessionKey).toBe(viSessionKey("005930", vi));
       expect(resolved.elapsedSec).toBe(110);
       expect(resolved.remainingSec).toBe(10);
       expect(resolved.trapAlert?.reason).toBe("price_drop");
-      expect(resolved.playbook).toBe(emptyPlaybook);
-      expect(resolved.playbookStatus).toBe("ready");
-    }
-
-    const errored = resolveViViewState({ vi, nowSec: 1_050, expectedSeries: [], playbook: null, playbookStatus: "error" });
-    expect(errored.kind).toBe("active");
-    if (errored.kind === "active") {
-      expect(errored.playbook).toBeNull();
-      expect(errored.playbookStatus).toBe("error");
     }
   });
 });

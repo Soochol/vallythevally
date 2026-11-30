@@ -19,7 +19,6 @@ use server::kiwoom_themes::{KiwoomLimitMove, KiwoomTheme, KiwoomThemeList, Kiwoo
 use server::micro_series::{ForeignBrokerSeriesPage, ForeignBrokerSeriesPoint, MicroSeriesState, ProgramSeriesPage, ProgramSeriesPoint, TapeVelocityPage, TapeVelocityPoint, TickCvdPage, TickCvdPoint, VolumeProfileBin, VolumeProfilePage, WatchMicroPage, WatchMicroRow};
 use server::premarket::{PreMarketCompare, PreMarketDaySeries, PreMarketDays, PreMarketPoint, PreMarketSignal, PreMarketSnapshot, PreMarketSnapshotRow};
 use server::quote_minutes::{QuoteDayInfo, QuoteDayState, QuoteDepthPage, QuoteDepthPoint, QuoteDepthSource, QuoteTotalPoint, QuoteTotalsPage};
-use server::vi_playbook::{ViPlaybook, ViPlaybookHorizon, ViPlaybookKind, ViPlaybookMatch};
 use ts_rs::TS;
 
 const DIR: &str = "web/src/api/generated";
@@ -88,10 +87,6 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<ViExpectedPoint>(),
         generated::<ViMarket>(),
         generated::<ViState>(),
-        generated::<ViPlaybook>(),
-        generated::<ViPlaybookHorizon>(),
-        generated::<ViPlaybookKind>(),
-        generated::<ViPlaybookMatch>(),
         generated::<OrdersAccount>(),
         generated::<OrdersAccountCheck>(),
         generated::<OrdersMarginInput>(),

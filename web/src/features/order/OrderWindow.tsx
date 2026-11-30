@@ -44,7 +44,6 @@ import { type OrderAccess, useOrderAccess, useOrderData } from "./useOrderData";
 import { type OrderDrag, useOrderDrag } from "./useOrderDrag";
 import { type OrderWrites, useOrderWrites } from "./useOrderWrites";
 import { ExpectedHeaderBar } from "./ExpectedHeaderBar";
-import { ViOrderOverlay } from "./ViOrderOverlay";
 
 const EXPLORER_UNAVAILABLE = "상·하한가를 아직 받지 못했습니다";
 const DEFAULT_ORDER_QUANTITY = 10;
@@ -235,7 +234,7 @@ function OrderBody({
   const sellOrdered = sellOrderQuantity(data.groups, data.pending, code, data.openOrdersListedAt);
   const sellableRemaining = holding === null ? null : Math.max(0, remainingToSell(holding, sellOrdered));
   const shownLadder = replay.kind === "past" || (replay.kind === "live" && liveView !== null);
-  const viState = useViSession(code, market.activeVi, market.expected, replay.kind === "live", !explorerOn && shownLadder, market.liveView?.t ?? null, true);
+  const viState = useViSession(code, market.activeVi, market.expected, replay.kind === "live", !explorerOn && shownLadder, market.liveView?.t ?? null);
   const auctionState = useCallAuctionSession(code, market.venue, symbolInfo?.nxtEnabled === true, market.expected, replay.kind === "live" && !explorerOn && shownLadder && viState.kind === "inactive", market.liveView?.t ?? null);
   const headerOverlay = viState.kind === "active" || auctionState.kind === "active"
     ? <ExpectedHeaderBar viState={viState} auctionState={auctionState} previousClose={market.headPreviousClose} variant="order" />
@@ -301,7 +300,6 @@ function OrderBody({
         ) : (
           <EmptyState title="호가를 기다리는 중입니다" />
         )}
-        <ViOrderOverlay state={viState} />
       </div>
       <OrderFooter
         ask={totals.ask}

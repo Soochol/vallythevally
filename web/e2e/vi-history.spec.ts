@@ -2,7 +2,6 @@ import type { Page } from "@playwright/test";
 import type { FeedBook } from "../src/api/generated/FeedBook";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { OrderBook } from "../src/api/generated/OrderBook";
-import type { ViPlaybook } from "../src/api/generated/ViPlaybook";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, windowTabs } from "./harness";
 import { daySummaryOf } from "./fixtures/scenario";
 import { CODE as SAMSUNG, FUNDAMENTAL_FIGURES, ordersOn, pinQuote, tradingApi } from "./order-window";
@@ -11,16 +10,6 @@ const HYNIX = "000660";
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const REG_START = "2026-11-09T10:00:00+09:00";
 const REG_SEC = Math.floor(Date.parse(REG_START) / 1000);
-
-const EMPTY_PLAYBOOK: ViPlaybook = {
-  symbol: SAMSUNG,
-  direction: "up",
-  kind: "all",
-  lookbackDays: 20,
-  sampleCount: 0,
-  horizons: [],
-  recentMatches: [],
-};
 
 function snapshotOf(symbol: string, base: number): OrderBook {
   return {
@@ -51,7 +40,6 @@ function setupSymbolApi(scenario: Scenario, code: string, base: number) {
   scenario.reply((url) => url.pathname === `/api/symbols/${code}/fundamentals`, { body: { symbol: code, upperLimit: base + 20_000, lowerLimit: base - 20_000, ...FUNDAMENTAL_FIGURES } });
   scenario.reply((url) => url.pathname === `/api/symbols/${code}/order-book`, { body: snapshotOf(code, base) });
   scenario.reply((url) => url.pathname === `/api/symbols/${code}/trades`, { body: { symbol: code, venue: "combined", trades: [], skippedRows: 0 } });
-  scenario.reply((url) => url.pathname === `/api/symbols/${code}/vi-playbook`, { body: { ...EMPTY_PLAYBOOK, symbol: code } });
   pinQuote(scenario, code, base, 1000);
   scenario.on((url) => url.pathname === `/api/symbols/${code}/day-summary`, () => {
     const quote = scenario.market.quote(code, "combined");
@@ -180,7 +168,6 @@ test("10호가창에도 상단 VI 히스토리 오버레이가 보이고 종목 
   scenario.live.emit({ type: "feed_book", sub: sub1, book: liveBook(70_000, triggeredAt + 9, { price: 77_600, qty: 500 }) });
 
   await expect(page.getByTestId("order-vi-top")).toBeVisible();
-  await expect(page.getByTestId("order-vi-bottom")).toHaveCount(0);
   await expect(page.getByTestId("order-vi-sparkline").locator("rect.od-vi-spark-bar")).toHaveCount(2);
   await expect(page.getByTestId("order-vi-expected-latest")).toContainText("77,600");
 

@@ -173,7 +173,6 @@ test("10호가창과 호가주문창은 종목을 바꿨다 돌아와도 VI 예�
     }
   });
   await waitFor(() => expect(screen.getByTestId("order-vi-top")).toBeTruthy());
-  expect(screen.queryByTestId("order-vi-bottom")).toBeNull();
   await waitFor(() => expect(screen.getByTestId("order-vi-sparkline").querySelectorAll("rect.od-vi-spark-bar")).toHaveLength(1));
 
   await act(async () => {
