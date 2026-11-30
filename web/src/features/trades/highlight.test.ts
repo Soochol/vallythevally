@@ -2,10 +2,12 @@ import { describe, expect, test } from "vitest";
 import type { TradeRow, TradeSide } from "./tape";
 import {
   activeTiers,
+  clampSoundFrom,
   DEFAULT_TRADE_HIGHLIGHT,
   formatTierWon,
   HIGHLIGHT_PRESETS,
   highlightTier,
+  isTradeHighlightSoundEnabled,
   nextTierWon,
   NO_TIERS,
   parseTradeHighlight,
@@ -65,6 +67,7 @@ describe("체결 하이라이트 설정 파서·프리셋·활성 티어", () =>
     expect(DEFAULT_TRADE_HIGHLIGHT).toEqual({
       enabled: true,
       tiersWon: [30_000_000, 100_000_000, 300_000_000],
+      soundFrom: 0,
     });
     expect(presetOf([10_000_000, 30_000_000, 100_000_000])).toBe("small");
     expect(presetOf([30_000_000, 100_000_000, 300_000_000])).toBe("base");
@@ -73,19 +76,40 @@ describe("체결 하이라이트 설정 파서·프리셋·활성 티어", () =>
     expect(presetOf([50_000_000, 100_000_000, 300_000_000])).toBe("custom");
   });
 
-  test("유효한 1~3단 설정을 그대로 읽는다", () => {
+  test("유효한 1~3단 설정과 soundFrom을 읽고 단계 수보다 큰 soundFrom은 마지막 단으로 줄인다", () => {
     expect(parseTradeHighlight({ enabled: false, tiersWon: [10_000_000] })).toEqual({
       enabled: false,
       tiersWon: [10_000_000],
+      soundFrom: 0,
     });
-    expect(parseTradeHighlight({ enabled: true, tiersWon: [20_000_000, 80_000_000] })).toEqual({
+    expect(parseTradeHighlight({ enabled: true, tiersWon: [20_000_000, 80_000_000], soundFrom: 2 })).toEqual({
       enabled: true,
       tiersWon: [20_000_000, 80_000_000],
+      soundFrom: 2,
     });
-    expect(parseTradeHighlight({ enabled: true, tiersWon: [10_000_000, 50_000_000, 200_000_000], extra: 1 })).toEqual({
+    expect(parseTradeHighlight({ enabled: true, tiersWon: [20_000_000, 80_000_000], soundFrom: 3 })).toEqual({
+      enabled: true,
+      tiersWon: [20_000_000, 80_000_000],
+      soundFrom: 2,
+    });
+    expect(parseTradeHighlight({ enabled: true, tiersWon: [20_000_000], soundFrom: 3 })).toEqual({
+      enabled: true,
+      tiersWon: [20_000_000],
+      soundFrom: 1,
+    });
+    expect(parseTradeHighlight({ enabled: true, tiersWon: [10_000_000, 50_000_000, 200_000_000], soundFrom: 3, extra: 1 })).toEqual({
       enabled: true,
       tiersWon: [10_000_000, 50_000_000, 200_000_000],
+      soundFrom: 3,
     });
+    for (const badSound of [-1, 4, 1.5, "2", null, true]) {
+      expect(parseTradeHighlight({ enabled: true, tiersWon: [30_000_000, 100_000_000], soundFrom: badSound }).soundFrom).toBe(0);
+    }
+    expect(clampSoundFrom(3, 2)).toBe(2);
+    expect(clampSoundFrom(0, 1)).toBe(0);
+    expect(isTradeHighlightSoundEnabled({ enabled: true, tiersWon: [30_000_000], soundFrom: 1 })).toBe(true);
+    expect(isTradeHighlightSoundEnabled({ enabled: false, tiersWon: [30_000_000], soundFrom: 1 })).toBe(false);
+    expect(isTradeHighlightSoundEnabled({ enabled: true, tiersWon: [30_000_000], soundFrom: 0 })).toBe(false);
   });
 
   test("순서 어긋남·중복·1천만 미만·빈 배열·4개 이상·타입 오류는 기본값으로 되돌린다", () => {
@@ -111,24 +135,27 @@ describe("체결 하이라이트 설정 파서·프리셋·활성 티어", () =>
     expect(parseTradeHighlight({ enabled: "yes", tiersWon: [50_000_000] })).toEqual({
       enabled: true,
       tiersWon: [50_000_000],
+      soundFrom: 0,
     });
     expect(parseTradeHighlight({ enabled: false, tiersWon: [100_000_000, 30_000_000] })).toEqual({
       enabled: false,
       tiersWon: DEFAULT_TRADE_HIGHLIGHT.tiersWon,
+      soundFrom: 0,
     });
   });
 
   test("activeTiers는 꺼져 있으면 고정된 빈 배열 참조를, 켜져 있으면 tiersWon 참조를 돌려준다", () => {
-    const custom = { enabled: true, tiersWon: [20_000_000, 60_000_000] };
+    const custom = { enabled: true, tiersWon: [20_000_000, 60_000_000], soundFrom: 0 as const };
     expect(activeTiers(custom)).toBe(custom.tiersWon);
-    expect(activeTiers({ enabled: false, tiersWon: custom.tiersWon })).toBe(NO_TIERS);
+    expect(activeTiers({ enabled: false, tiersWon: custom.tiersWon, soundFrom: 2 })).toBe(NO_TIERS);
   });
 
   test("sameTradeHighlight는 값 일치 여부를 비교한다", () => {
-    expect(sameTradeHighlight(DEFAULT_TRADE_HIGHLIGHT, { enabled: true, tiersWon: [30_000_000, 100_000_000, 300_000_000] })).toBe(true);
-    expect(sameTradeHighlight(DEFAULT_TRADE_HIGHLIGHT, { enabled: false, tiersWon: [30_000_000, 100_000_000, 300_000_000] })).toBe(false);
-    expect(sameTradeHighlight(DEFAULT_TRADE_HIGHLIGHT, { enabled: true, tiersWon: [30_000_000, 100_000_000] })).toBe(false);
-    expect(sameTradeHighlight(DEFAULT_TRADE_HIGHLIGHT, { enabled: true, tiersWon: [30_000_000, 100_000_000, 400_000_000] })).toBe(false);
+    expect(sameTradeHighlight(DEFAULT_TRADE_HIGHLIGHT, { enabled: true, tiersWon: [30_000_000, 100_000_000, 300_000_000], soundFrom: 0 })).toBe(true);
+    expect(sameTradeHighlight(DEFAULT_TRADE_HIGHLIGHT, { enabled: false, tiersWon: [30_000_000, 100_000_000, 300_000_000], soundFrom: 0 })).toBe(false);
+    expect(sameTradeHighlight(DEFAULT_TRADE_HIGHLIGHT, { enabled: true, tiersWon: [30_000_000, 100_000_000, 300_000_000], soundFrom: 2 })).toBe(false);
+    expect(sameTradeHighlight(DEFAULT_TRADE_HIGHLIGHT, { enabled: true, tiersWon: [30_000_000, 100_000_000], soundFrom: 0 })).toBe(false);
+    expect(sameTradeHighlight(DEFAULT_TRADE_HIGHLIGHT, { enabled: true, tiersWon: [30_000_000, 100_000_000, 400_000_000], soundFrom: 0 })).toBe(false);
   });
 
   test("formatTierWon은 입력 파서와 왕복하고 nextTierWon은 오름차순 다음 단을 만든다", () => {

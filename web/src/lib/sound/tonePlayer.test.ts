@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createTonePlayer, installSoundPrimer, type ToneStep } from "./tonePlayer";
+import {
+  createTonePlayer,
+  installSoundPrimer,
+  isSharedAudioRunning,
+  subscribeAudioRunning,
+  type ToneStep,
+} from "./tonePlayer";
 
 interface FakeAudioEnv {
   readonly context: AudioContext;
@@ -138,5 +144,27 @@ describe("공용 tonePlayer", () => {
     stop();
     target.dispatchEvent(new Event("pointerdown"));
     expect(env.resumeCalls).toBe(1);
+  });
+
+  it("subscribeAudioRunning은 공유 AudioContext가 running이 되면 구독자에게 알린다", async () => {
+    const env = createFakeAudioEnv("suspended", 1);
+    created.push(env);
+    vi.stubGlobal("AudioContext", function AudioContextStub() {
+      return env.context;
+    });
+
+    const states: boolean[] = [];
+    const unsubscribe = subscribeAudioRunning(() => {
+      states.push(isSharedAudioRunning());
+    });
+
+    expect(isSharedAudioRunning()).toBe(false);
+    const player = createTonePlayer();
+    player.prime();
+    await Promise.resolve();
+
+    expect(isSharedAudioRunning()).toBe(true);
+    expect(states.at(-1)).toBe(true);
+    unsubscribe();
   });
 });

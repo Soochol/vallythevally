@@ -567,10 +567,10 @@ test("BookWindow and OrderWindow display cursor running O/H/L badges during repl
   view.client.clear();
 });
 
-test("복기 모드에서도 체결창·10호가창·호가주문창 체결 행에 같은 data-hl이 붙고 끄면 사라진다", async () => {
+test("복기 모드에서도 체결창·10호가창·호가주문창 체결 행에 같은 data-hl이 붙고 끄면 사라지며 복기 중에는 소리가 울리지 않는다", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.setSystemTime(Date.parse("2026-11-09T10:00:00+09:00"));
-  setupOrderEnv();
+  const env = setupOrderEnv();
   const baseFetch = globalThis.fetch;
   const replayDay: BookReplayDay = {
     symbol: CODE,
@@ -656,12 +656,65 @@ test("복기 모드에서도 체결창·10호가창·호가주문창 체결 행�
     expect(hlOf(screen.getByTestId("order-window"), "ladder-trade")).toEqual(["3", "2", "1", null]);
   });
 
-  await act(async () => {
-    useUiStore.getState().setTradeHighlight({ enabled: false, tiersWon: [30_000_000, 100_000_000, 300_000_000] });
+  let audioState: AudioContextState = "running";
+  let oscillatorCount = 0;
+  const fakeContext = {
+    get state() {
+      return audioState;
+    },
+    currentTime: 1,
+    destination: {},
+    resume: () => Promise.resolve(),
+    createOscillator() {
+      oscillatorCount += 1;
+      return {
+        type: "sine" as OscillatorType,
+        frequency: { setValueAtTime() {} },
+        onended: null as (() => void) | null,
+        connect() {},
+        disconnect() {},
+        start() {},
+        stop() {},
+      };
+    },
+    createGain() {
+      return {
+        gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} },
+        connect() {},
+        disconnect() {},
+      };
+    },
+  };
+  vi.stubGlobal("AudioContext", function AudioContextStub() {
+    return fakeContext;
   });
-  expect(hlOf(screen.getByTestId("trades-window"), "trade-row")).toEqual([null, null, null, null]);
-  expect(hlOf(screen.getByTestId("book-window"), "ladder-trade")).toEqual([null, null, null, null]);
-  expect(hlOf(screen.getByTestId("order-window"), "ladder-trade")).toEqual([null, null, null, null]);
+
+  try {
+    await act(async () => {
+      useUiStore.getState().setTradeHighlight({ enabled: true, tiersWon: [30_000_000, 100_000_000, 300_000_000], soundFrom: 1 });
+    });
+    const unsubOther = marketSocket.subscribeFeed({ symbol: CODE, kind: "trades" }, () => {});
+    const liveSub = env.socket.subsOf("trades", CODE).at(-1);
+    expect(liveSub).toBeDefined();
+    env.socket.emit({
+      type: "feed_trades",
+      sub: liveSub!,
+      seq: 99,
+      trades: [{ t: Date.now() / 1_000, price: 100_000, qty: 3_000, venue: "krx", strength: 120 }],
+    });
+    unsubOther();
+    expect(oscillatorCount).toBe(0);
+
+    await act(async () => {
+      useUiStore.getState().setTradeHighlight({ enabled: false, tiersWon: [30_000_000, 100_000_000, 300_000_000], soundFrom: 0 });
+    });
+    expect(hlOf(screen.getByTestId("trades-window"), "trade-row")).toEqual([null, null, null, null]);
+    expect(hlOf(screen.getByTestId("book-window"), "ladder-trade")).toEqual([null, null, null, null]);
+    expect(hlOf(screen.getByTestId("order-window"), "ladder-trade")).toEqual([null, null, null, null]);
+  } finally {
+    audioState = "closed";
+    vi.unstubAllGlobals();
+  }
 
   view.client.clear();
 });

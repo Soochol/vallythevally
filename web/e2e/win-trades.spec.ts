@@ -444,6 +444,7 @@ test("체결 하이라이트는 10호가·호가주문·체결창에 함께 적�
     body: { symbol: "005930", upperLimit: 130_000, lowerLimit: 70_000, marketCap: 600_000_000_000_000, listedShares: 5_900_000_000 },
   });
   pinQuote(scenario, "005930", 100_000, 1_000);
+  await page.clock.setFixedTime(new Date(scenario.now));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
 
@@ -469,15 +470,25 @@ test("체결 하이라이트는 10호가·호가주문·체결창에 함께 적�
   await page.getByTestId("trades-settings-button").click();
   const pop = page.getByTestId("trades-settings");
   await expect(pop).toContainText("10호가·호가주문·체결창에 적용");
+  await expect(pop.getByRole("button", { name: "끄기" })).toHaveAttribute("aria-pressed", "true");
+  await pop.getByRole("button", { name: "2단 이상" }).click();
+  await expect(pop.getByRole("button", { name: "2단 이상" })).toHaveAttribute("aria-pressed", "true");
+  await pollSaved(() => (scenario.documents.uiState() as { tradeHighlight?: { soundFrom: number } }).tradeHighlight?.soundFrom).toBe(2);
+
   await pop.getByRole("checkbox", { name: "체결 하이라이트" }).click();
 
   await expect(page.getByTestId("trades-window").getByTestId("trade-row").first()).not.toHaveAttribute("data-hl");
   await expect(page.getByTestId("book-window").getByTestId("ladder-trade").first()).not.toHaveAttribute("data-hl");
   await expect(page.getByTestId("order-window").getByTestId("ladder-trade").first()).not.toHaveAttribute("data-hl");
-  await pollSaved(() => (scenario.documents.uiState() as { tradeHighlight?: { enabled: boolean } }).tradeHighlight?.enabled).toBe(false);
+  await pollSaved(() => (scenario.documents.uiState() as { tradeHighlight?: { enabled: boolean; soundFrom: number } }).tradeHighlight).toEqual({
+    enabled: false,
+    tiersWon: [30_000_000, 100_000_000, 300_000_000],
+    soundFrom: 2,
+  });
 
   await page.reload();
   await expect(page.getByTestId("trades-window")).toBeVisible();
   await page.getByTestId("trades-settings-button").click();
   await expect(page.getByTestId("trades-settings").getByRole("checkbox", { name: "체결 하이라이트" })).not.toBeChecked();
+  await expect(page.getByTestId("trades-settings").getByRole("button", { name: "2단 이상" })).toHaveAttribute("aria-pressed", "true");
 });

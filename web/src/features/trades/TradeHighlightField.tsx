@@ -1,8 +1,11 @@
-import { useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
+import { isSharedAudioRunning, subscribeAudioRunning } from "../../lib/sound/tonePlayer";
 import { parseWonInput } from "../../lib/won";
+import { previewTradeSound, primeTradeSound } from "../../stores/tradeSound";
 import { useTradeHighlight, useUiStore } from "../../stores/ui";
 import { Segmented, type SegmentOption } from "../market-window/parts";
 import {
+  clampSoundFrom,
   formatTierWon,
   HIGHLIGHT_PRESETS,
   isValidTiersWon,
@@ -10,9 +13,11 @@ import {
   nextTierWon,
   presetOf,
   type HighlightPresetKey,
+  type HighlightTier,
 } from "./highlight";
 
 type PresetChoice = HighlightPresetKey | "custom";
+type SoundChoice = "0" | "1" | "2" | "3";
 
 const PRESET_OPTIONS: readonly SegmentOption<PresetChoice>[] = [
   ...HIGHLIGHT_PRESETS.map((preset) => ({ value: preset.key as PresetChoice, label: preset.label })),
@@ -21,6 +26,28 @@ const PRESET_OPTIONS: readonly SegmentOption<PresetChoice>[] = [
 
 const ALL_PRESET_CHOICES: readonly PresetChoice[] = PRESET_OPTIONS.map((option) => option.value);
 
+const SOUND_CHOICE_TO_TIER: Readonly<Record<SoundChoice, HighlightTier>> = {
+  "0": 0,
+  "1": 1,
+  "2": 2,
+  "3": 3,
+};
+
+function soundChoiceOf(tier: HighlightTier): SoundChoice {
+  return String(tier) as SoundChoice;
+}
+
+function soundOptions(tierCount: number): readonly SegmentOption<SoundChoice>[] {
+  const options: SegmentOption<SoundChoice>[] = [{ value: "0", label: "끄기" }];
+  for (let tier = 1; tier <= tierCount; tier += 1) {
+    options.push({
+      value: soundChoiceOf(tier as HighlightTier),
+      label: tier === tierCount ? `${tier}단만` : `${tier}단 이상`,
+    });
+  }
+  return options;
+}
+
 interface Props {
   readonly standalone?: boolean;
 }
@@ -28,6 +55,7 @@ interface Props {
 export function TradeHighlightField({ standalone = false }: Props) {
   const highlight = useTradeHighlight();
   const setHighlight = useUiStore((s) => s.setTradeHighlight);
+  const audioRunning = useSyncExternalStore(subscribeAudioRunning, isSharedAudioRunning, () => false);
   const [drafts, setDrafts] = useState<Readonly<Record<number, string>>>({});
   const [invalidMap, setInvalidMap] = useState<Readonly<Record<number, boolean>>>({});
   const firstInput = useRef<HTMLInputElement>(null);
@@ -45,7 +73,11 @@ export function TradeHighlightField({ standalone = false }: Props) {
     const preset = HIGHLIGHT_PRESETS.find((item) => item.key === choice);
     if (!preset) return;
     clearEdits();
-    setHighlight({ ...highlight, tiersWon: preset.tiersWon });
+    setHighlight({
+      ...highlight,
+      tiersWon: preset.tiersWon,
+      soundFrom: clampSoundFrom(highlight.soundFrom, preset.tiersWon.length),
+    });
   };
 
   const addTier = () => {
@@ -57,7 +89,12 @@ export function TradeHighlightField({ standalone = false }: Props) {
   const removeTier = () => {
     if (highlight.tiersWon.length <= 1) return;
     clearEdits();
-    setHighlight({ ...highlight, tiersWon: highlight.tiersWon.slice(0, -1) });
+    const nextTiers = highlight.tiersWon.slice(0, -1);
+    setHighlight({
+      ...highlight,
+      tiersWon: nextTiers,
+      soundFrom: clampSoundFrom(highlight.soundFrom, nextTiers.length),
+    });
   };
 
   const editTier = (index: number, raw: string) => {
@@ -90,6 +127,10 @@ export function TradeHighlightField({ standalone = false }: Props) {
   const currentPreset = presetOf(highlight.tiersWon);
   const canAdd = highlight.enabled && highlight.tiersWon.length < MAX_TIERS;
   const canRemove = highlight.enabled && highlight.tiersWon.length > 1;
+  const currentSoundOptions = soundOptions(highlight.tiersWon.length);
+  const allSoundChoices = currentSoundOptions.map((option) => option.value);
+  const currentSoundFrom = clampSoundFrom(highlight.soundFrom, highlight.tiersWon.length);
+  const showBlockedNotice = highlight.enabled && currentSoundFrom > 0 && !audioRunning;
 
   return (
     <div className={standalone ? "hl-field" : "hl-field hl-field-section"} data-testid="trade-highlight-field">
@@ -175,6 +216,38 @@ export function TradeHighlightField({ standalone = false }: Props) {
           ))}
         </div>
       )}
+      <fieldset disabled={!highlight.enabled}>
+        <div className="hl-sound-head">
+          <legend>체결 소리</legend>
+          <button
+            type="button"
+            className="hl-preview-btn"
+            disabled={!highlight.enabled}
+            onClick={() => {
+              previewTradeSound(highlight);
+            }}
+          >
+            미리 듣기
+          </button>
+        </div>
+        <Segmented<SoundChoice>
+          label="체결 소리 기준"
+          options={currentSoundOptions}
+          value={soundChoiceOf(currentSoundFrom)}
+          disabled={highlight.enabled ? undefined : allSoundChoices}
+          className="hl-sound-seg"
+          onChange={(choice) => {
+            const next = SOUND_CHOICE_TO_TIER[choice];
+            if (next > 0) primeTradeSound();
+            setHighlight({ ...highlight, soundFrom: next });
+          }}
+        />
+        {showBlockedNotice && (
+          <p className="hl-sound-note" data-testid="hl-sound-blocked">
+            화면을 한 번 누르면 소리가 켜집니다
+          </p>
+        )}
+      </fieldset>
     </div>
   );
 }

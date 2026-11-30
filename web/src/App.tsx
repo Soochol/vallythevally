@@ -54,6 +54,7 @@ import { Workspace } from "./features/workspace/Workspace";
 import { installKeyboardInset } from "./lib/keyboardInset";
 import { DESKTOP_QUERY, useMediaQuery } from "./lib/media";
 import { installSoundPrimer } from "./lib/sound/tonePlayer";
+import { isTradeHighlightSoundEnabled } from "./features/trades/highlight";
 import type { WindowId } from "./layout/kinds";
 import { applyStoredDensity } from "./persist/density";
 import { applyStoredTheme } from "./persist/theme";
@@ -62,7 +63,10 @@ applyStoredTheme();
 applyStoredDensity();
 watchChartSettings();
 
-const isAnySoundEnabled = (): boolean => useUiStore.getState().prefs.orderSettings.sound;
+const isAnySoundEnabled = (): boolean => {
+  const { orderSettings, tradeHighlight } = useUiStore.getState().prefs;
+  return orderSettings.sound || isTradeHighlightSoundEnabled(tradeHighlight);
+};
 
 export function ChartRoute() {
   const publicMode = usePublicMode();
