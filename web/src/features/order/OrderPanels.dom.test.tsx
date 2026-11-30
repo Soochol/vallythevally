@@ -79,7 +79,7 @@ test("미시 지표 설정(허수 취소·아이스버그 흡수·표기 방식)
         text: { source: "priceMax", topLevels: "", maxOpacity: "70", microLabelMode: "clean" },
         enabled: { aboveBars: false, showSpoof: false, showIceberg: false },
       },
-      color: "ind-1",
+      colors: ["down", "up"],
       width: 2,
       placement: "price",
       barOpacity: 0.7,
@@ -87,7 +87,7 @@ test("미시 지표 설정(허수 취소·아이스버그 흡수·표기 방식)
     return (
       <>
         <OrderWindow id={windowId("order")} />
-        <IndicatorSettingsForm draft={draft} color="ind-1" errors={[]} onChange={setDraft} />
+        <IndicatorSettingsForm draft={draft} errors={[]} onChange={setDraft} />
       </>
     );
   }

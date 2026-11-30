@@ -13,13 +13,15 @@ import type { QuoteDepthPoint } from "../../api/generated/QuoteDepthPoint";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { normalizeHex } from "../../lib/colors";
 import type { QuoteDepthSpec } from "../indicators/kinds";
-import type { ThemeTokens } from "../theme";
+import type { IndicatorConfig } from "../settings";
+import { resolvePartColor, type ThemeTokens } from "../theme";
 import { toChartTime } from "../time";
 import { drawDepth } from "./cells";
 import type { QuoteView } from "./feed";
 
 export interface QuoteDepthLayer {
   readonly spec: QuoteDepthSpec;
+  readonly style: IndicatorConfig["style"];
   readonly view: QuoteView<QuoteDepthPoint>;
   readonly microEvents?: readonly MicroEvent[];
 }
@@ -96,8 +98,8 @@ export class QuoteDepthHeatmap implements ISeriesPrimitive<Time> {
     const to = Math.min(bars.length - 1, Math.ceil(range.to));
     if (from > to) return;
     const tokens = this.host.tokens();
-    const ask = layer.spec.askColor ?? normalizeHex(tokens.down);
-    const bid = layer.spec.bidColor ?? normalizeHex(tokens.up);
+    const ask = normalizeHex(resolvePartColor(layer, "ask", tokens));
+    const bid = normalizeHex(resolvePartColor(layer, "bid", tokens));
     if (!ask || !bid) return;
     const barSpacing = timeScale.options().barSpacing;
     target.useBitmapCoordinateSpace(({ context, horizontalPixelRatio, verticalPixelRatio }) => {

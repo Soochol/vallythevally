@@ -553,9 +553,13 @@ test("일목균형표 기간 파라미터·선 색상·선 굵기·구름/선 �
   await expect.poll(async () => (await readState()).lineColors[0]).not.toBe(initial.lineColors[0]);
   const themed = await readState();
   expect(themed.lineColors[1]).not.toBe(initial.lineColors[1]);
+  expect(themed.lineColors[2]).not.toBe(initial.lineColors[2]);
+  expect(themed.lineColors[3]).not.toBe(initial.lineColors[3]);
   expect(themed.lineColors[4]).not.toBe(initial.lineColors[4]);
-  expect(themed.lineColors[2]).toBe(initial.lineColors[2]);
-  expect(themed.lineColors[3]).toBe(initial.lineColors[3]);
+  expect(themed.cloudBullColor).toBe(themed.lineColors[2]);
+  expect(themed.cloudBearColor).toBe(themed.lineColors[3]);
+  expect(themed.cloudBullColor).not.toBe(initial.cloudBullColor);
+  expect(themed.cloudBearColor).not.toBe(initial.cloudBearColor);
   const themedLegend = await legendState();
   expect(themedLegend.swatchColor).not.toBe(initialLegend.swatchColor);
   expect(themedLegend.values[0]?.color).toBe(themedLegend.swatchColor);
@@ -564,6 +568,12 @@ test("일목균형표 기간 파라미터·선 색상·선 굵기·구름/선 �
   await expect.poll(async () => (await readState()).lineColors[0]).not.toBe(themed.lineColors[0]);
   const hexLegend = await legendState();
   expect(hexLegend.swatchColor).not.toBe(themedLegend.swatchColor);
+
+  await spanAColorGroup.getByRole("group", { name: "테마 색", exact: true }).getByRole("button", { name: /^테마 9 / }).click();
+  await expect.poll(async () => {
+    const s = await readState();
+    return s.lineColors[2] === s.cloudBullColor && s.lineColors[2] !== themed.lineColors[2];
+  }).toBe(true);
 
   await spanAColorGroup.getByRole("group", { name: "색상표", exact: true }).getByRole("button", { name: "청록 #5FCDB8", exact: true }).click();
   await spanBColorGroup.getByRole("group", { name: "색상표", exact: true }).getByRole("button", { name: "보라 #A48CFA", exact: true }).click();

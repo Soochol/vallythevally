@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { normalizeHex } from "../lib/colors";
-import { INDICATOR_COLORS, type IndicatorColor } from "./indicators/kinds";
+import { INDICATOR_COLORS, SEMANTIC_COLORS, type IndicatorColor } from "./indicators/kinds";
 import {
   addCompare,
   addIndicator,
@@ -32,7 +32,7 @@ import {
   removeCompare,
   removeIndicator,
   reorderPanel,
-  sameIchimokuStyle,
+  sameIndicatorStyle,
   samePeriodSettings,
   serializeChartSettingsBundle,
   setIndicatorAxis,
@@ -207,7 +207,7 @@ test.each([
   ["v1인데 지표가 있음", { v: 1, style: "candle", scale: "normal", indicators: [rsi.indicators[0]], compare: [], panels: [] }],
   ["모르는 지표 종류", ind({ spec: { kind: "wma", period: 5 } })],
   ["지표 설정 필드가 빠짐", ind({ spec: { kind: "ma", period: 5 } })],
-  ["모르는 색", ind({ style: { colors: ["#fff"], width: 1 } })],
+  ["색 목록이 배열이 아님", ind({ style: { colors: "ind-1", width: 1 } })],
   ["굵기 6", ind({ style: { colors: ["ind-1"], width: 6 } })],
   ["막대 불투명도 0.09", ind({ style: { colors: ["ind-1"], width: 1, barOpacity: 0.09 } })],
   ["막대 불투명도 1.01", ind({ style: { colors: ["ind-1"], width: 1, barOpacity: 1.01 } })],
@@ -390,8 +390,8 @@ test("사용자 지정 선 색과 굵기 5는 저장한 차트 설정에서 손�
   expect(parseChartSettings(JSON.parse(JSON.stringify(raw)))).toEqual(raw);
 });
 
-test("기존 ind-1~8, 새 ind-9~12, 커스텀 HEX 색은 그대로 복원하고 범위 밖 ind-13은 거절한다", () => {
-  const colors: readonly IndicatorColor[] = [...INDICATOR_COLORS, normalizeHex("#4D8EFF")!];
+test("기존 ind-1~8, 새 ind-9~12, 의미 토큰 up·down, 커스텀 HEX 색은 그대로 복원하고 모르는 색 항목은 그 슬롯만 기본값으로 복구한다", () => {
+  const colors: readonly IndicatorColor[] = [...INDICATOR_COLORS, ...SEMANTIC_COLORS, normalizeHex("#4D8EFF")!];
   const saved: ChartSettings = {
     ...DEFAULT_CHART_SETTINGS,
     panels: [],
@@ -405,9 +405,11 @@ test("기존 ind-1~8, 새 ind-9~12, 커스텀 HEX 색은 그대로 복원하고 
   };
   expect(parseChartSettings(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
 
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  expect(parseChartSettings(ind({ style: { colors: ["ind-13"], width: 1 } }))).toEqual(DEFAULT_CHART_SETTINGS);
-  expect(warn).toHaveBeenCalledOnce();
+  const recovered = parseChartSettings(ind({ style: { colors: ["ind-13"], width: 1 } }));
+  expect(recovered.indicators).toHaveLength(2);
+  expect(recovered.indicators[0]!.style.colors).toEqual(["ind-1"]);
+  const recoveredShortHex = parseChartSettings(ind({ style: { colors: ["#fff"], width: 1 } }));
+  expect(recoveredShortHex.indicators[0]!.style.colors).toEqual(["ind-1"]);
 });
 
 test("패널 접힘은 저장한 높이와 지표 표시를 보존하고 과거 설정도 읽는다", () => {
@@ -449,15 +451,36 @@ test("총잔량 설정을 저장했다가 그대로 읽고 unit이 없거나 모
   expect(readSpecShape({ kind: "quoteTotals", unit: "turnover" })).toEqual({ kind: "quoteTotals", unit: "turnover" });
 });
 
-test("히트맵 설정을 저장했다가 그대로 읽고 틀린 값은 거절한다", () => {
-  const spec = { kind: "quoteDepth", source: "peak", topLevels: 3, maxOpacity: 0.45, aboveBars: true, askColor: "#4FC7B8", bidColor: null };
-  const raw = { ...DEFAULT_CHART_SETTINGS, indicators: [{ id: "heat", spec, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } }], panels: [] };
+test("히트맵 설정을 저장했다가 그대로 읽고 구버전 spec 색은 style.colors로 옮기며 틀린 값은 거절한다", () => {
+  const spec = { kind: "quoteDepth" as const, source: "peak" as const, topLevels: 3, maxOpacity: 0.45, aboveBars: true };
+  const raw = { ...DEFAULT_CHART_SETTINGS, indicators: [{ id: "heat", spec, panel: "price" as const, visible: true, style: { colors: ["#4FC7B8" as const, "ind-3" as const], width: 1 as const } }], panels: [] };
   expect(parseChartSettings(JSON.parse(JSON.stringify(raw)))).toEqual(raw);
   expect(readSpecShape(spec)).toEqual(spec);
   expect(readSpecShape({ ...spec, topLevels: null })).toEqual({ ...spec, topLevels: null });
+
+  const legacyRaw = {
+    ...DEFAULT_CHART_SETTINGS,
+    indicators: [{ id: "heat", spec: { ...spec, askColor: "#4FC7B8", bidColor: null }, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } }],
+    panels: [],
+  };
+  expect(parseChartSettings(legacyRaw).indicators[0]).toEqual({
+    id: "heat",
+    spec,
+    panel: "price",
+    visible: true,
+    style: { colors: ["#4FC7B8", "up"], width: 1 },
+  });
+
+  const legacyInvalidColor = {
+    ...DEFAULT_CHART_SETTINGS,
+    indicators: [{ id: "heat", spec: { ...spec, askColor: "red", bidColor: "ind-4" }, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } }],
+    panels: [],
+  };
+  expect(parseChartSettings(legacyInvalidColor).indicators[0]!.style.colors).toEqual(["down", "ind-4"]);
+
   const wrong: Record<string, unknown>[] = [
     { source: "mean" }, { topLevels: 0 }, { topLevels: 6 }, { topLevels: 1.5 }, { maxOpacity: 0.19 }, { maxOpacity: 1.01 }, { maxOpacity: "0.5" },
-    { aboveBars: "true" }, { askColor: "red" }, { bidColor: "ind-1" }, { bidColor: undefined },
+    { aboveBars: "true" },
   ];
   for (const patch of wrong) expect(readSpecShape({ ...spec, ...patch }), JSON.stringify(patch)).toBeNull();
   const withMicro = { ...spec, showSpoof: true, showIceberg: true, microLabelMode: "verbose" as const, dynamicContrast: false };
@@ -569,23 +592,23 @@ test("패널당 최대 지표 개수를 넘겨 합치지 않는다", () => {
   expect(mergeIndicatorIntoPanel(full, `r${MAX_INDICATORS_PER_PANEL}`, "p-full")).toBe(full);
 });
 
-test("sameIchimokuStyle은 모든 필드가 같을 때만 true를 돌려주고 일목 스타일은 저장·복원된다", () => {
-  expect(sameIchimokuStyle(DEFAULT_ICHIMOKU_STYLE, { ...DEFAULT_ICHIMOKU_STYLE })).toBe(true);
-  expect(sameIchimokuStyle(ichimokuStyleOf({ colors: ["ind-1"], width: 1 }), DEFAULT_ICHIMOKU_STYLE)).toBe(true);
-  expect(sameIchimokuStyle(DEFAULT_ICHIMOKU_STYLE, { ...DEFAULT_ICHIMOKU_STYLE, showCloud: false })).toBe(false);
-  expect(sameIchimokuStyle(DEFAULT_ICHIMOKU_STYLE, { ...DEFAULT_ICHIMOKU_STYLE, showConversion: false })).toBe(false);
-  expect(sameIchimokuStyle(DEFAULT_ICHIMOKU_STYLE, { ...DEFAULT_ICHIMOKU_STYLE, showBase: false })).toBe(false);
-  expect(sameIchimokuStyle(DEFAULT_ICHIMOKU_STYLE, { ...DEFAULT_ICHIMOKU_STYLE, showSpanA: false })).toBe(false);
-  expect(sameIchimokuStyle(DEFAULT_ICHIMOKU_STYLE, { ...DEFAULT_ICHIMOKU_STYLE, showSpanB: false })).toBe(false);
-  expect(sameIchimokuStyle(DEFAULT_ICHIMOKU_STYLE, { ...DEFAULT_ICHIMOKU_STYLE, showLagging: false })).toBe(false);
-  expect(sameIchimokuStyle(DEFAULT_ICHIMOKU_STYLE, { ...DEFAULT_ICHIMOKU_STYLE, cloudOpacity: 0.3 })).toBe(false);
+test("sameIndicatorStyle은 정규화된 스타일을 구조 비교하고 일목 구버전 스팬 색은 style.colors로 옮기며 잘못된 색 하나는 기본값으로 복구한다", () => {
+  const baseStyle: IndicatorConfig["style"] = { colors: ["ind-1"], width: 1 };
+  expect(sameIndicatorStyle("ichimoku", baseStyle, { ...baseStyle, ichimoku: { ...DEFAULT_ICHIMOKU_STYLE } })).toBe(true);
+  expect(ichimokuStyleOf(baseStyle)).toEqual(DEFAULT_ICHIMOKU_STYLE);
+  expect(sameIndicatorStyle("ichimoku", baseStyle, { ...baseStyle, ichimoku: { ...DEFAULT_ICHIMOKU_STYLE, showCloud: false } })).toBe(false);
+  expect(sameIndicatorStyle("ichimoku", baseStyle, { ...baseStyle, ichimoku: { ...DEFAULT_ICHIMOKU_STYLE, showConversion: false } })).toBe(false);
+  expect(sameIndicatorStyle("ichimoku", baseStyle, { ...baseStyle, ichimoku: { ...DEFAULT_ICHIMOKU_STYLE, showBase: false } })).toBe(false);
+  expect(sameIndicatorStyle("ichimoku", baseStyle, { ...baseStyle, ichimoku: { ...DEFAULT_ICHIMOKU_STYLE, showSpanA: false } })).toBe(false);
+  expect(sameIndicatorStyle("ichimoku", baseStyle, { ...baseStyle, ichimoku: { ...DEFAULT_ICHIMOKU_STYLE, showSpanB: false } })).toBe(false);
+  expect(sameIndicatorStyle("ichimoku", baseStyle, { ...baseStyle, ichimoku: { ...DEFAULT_ICHIMOKU_STYLE, showLagging: false } })).toBe(false);
+  expect(sameIndicatorStyle("ichimoku", baseStyle, { ...baseStyle, ichimoku: { ...DEFAULT_ICHIMOKU_STYLE, cloudOpacity: 0.3 } })).toBe(false);
   const orange = normalizeHex("#F49C73")!;
   const teal = normalizeHex("#2AA89A")!;
-  expect(sameIchimokuStyle(DEFAULT_ICHIMOKU_STYLE, { ...DEFAULT_ICHIMOKU_STYLE, spanAColor: orange })).toBe(false);
-  expect(sameIchimokuStyle(DEFAULT_ICHIMOKU_STYLE, { ...DEFAULT_ICHIMOKU_STYLE, spanBColor: teal })).toBe(false);
-  expect(sameIchimokuStyle({ ...DEFAULT_ICHIMOKU_STYLE, spanAColor: orange, spanBColor: teal }, { ...DEFAULT_ICHIMOKU_STYLE, spanAColor: orange, spanBColor: teal })).toBe(true);
+  expect(sameIndicatorStyle("ichimoku", { colors: ["ind-1", "ind-2", orange, "down", "ind-5"], width: 1 }, { colors: ["ind-1", "ind-2", teal, "down", "ind-5"], width: 1 })).toBe(false);
+  expect(sameIndicatorStyle("ichimoku", { colors: ["ind-1", "ind-2", orange, teal, "ind-5"], width: 1 }, { colors: ["ind-1", "ind-2", orange, teal, "ind-5"], width: 1 })).toBe(true);
 
-  const legacy = {
+  const saved = {
     ...DEFAULT_CHART_SETTINGS,
     indicators: [
       ...DEFAULT_CHART_SETTINGS.indicators,
@@ -595,16 +618,16 @@ test("sameIchimokuStyle은 모든 필드가 같을 때만 true를 돌려주고 �
         panel: "price" as const,
         visible: true,
         style: {
-          colors: ["ind-2" as const],
+          colors: ["ind-2" as const, "ind-3" as const, orange, teal, "ind-6" as const],
           width: 1 as const,
           ichimoku: { ...DEFAULT_ICHIMOKU_STYLE, showConversion: false, showLagging: false, cloudOpacity: 0.28 },
         },
       },
     ],
   };
-  expect(parseChartSettings(legacy)).toEqual(legacy);
+  expect(parseChartSettings(saved)).toEqual(saved);
 
-  const withCloudColors = {
+  const legacyCloudColors = {
     ...DEFAULT_CHART_SETTINGS,
     indicators: [
       ...DEFAULT_CHART_SETTINGS.indicators,
@@ -621,24 +644,33 @@ test("sameIchimokuStyle은 모든 필드가 같을 때만 true를 돌려주고 �
       },
     ],
   };
-  expect(parseChartSettings(withCloudColors)).toEqual(withCloudColors);
+  const migrated = parseChartSettings(legacyCloudColors);
+  expect(migrated.indicators[1]!.style).toEqual({
+    colors: ["ind-2", "ind-3", orange, teal, "ind-6"],
+    width: 1,
+    ichimoku: DEFAULT_ICHIMOKU_STYLE,
+  });
 
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   const invalidCloudColor = {
-    ...withCloudColors,
+    ...DEFAULT_CHART_SETTINGS,
     indicators: [
       ...DEFAULT_CHART_SETTINGS.indicators,
       {
-        ...withCloudColors.indicators[1]!,
+        id: "ichi-3",
+        spec: { kind: "ichimoku" as const, conversion: 9, base: 26, spanB: 52, displacement: 26 },
+        panel: "price" as const,
+        visible: true,
         style: {
-          ...withCloudColors.indicators[1]!.style,
+          colors: ["ind-2", "ind-3", "not-a-color", "ind-5", "ind-6"],
+          width: 1,
           ichimoku: { ...DEFAULT_ICHIMOKU_STYLE, spanAColor: "not-a-hex" },
         },
       },
     ],
   };
-  expect(parseChartSettings(invalidCloudColor)).toEqual(DEFAULT_CHART_SETTINGS);
-  warn.mockRestore();
+  const recovered = parseChartSettings(invalidCloudColor);
+  expect(recovered.indicators).toHaveLength(2);
+  expect(recovered.indicators[1]!.style.colors).toEqual(["ind-2", "ind-3", "up", "ind-5", "ind-6"]);
 });
 
 test("봉 주기 12종은 6개 주기 프로필로 묶이며 분봉 7종은 모두 minute 프로필이다", () => {

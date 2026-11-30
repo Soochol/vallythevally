@@ -1,7 +1,7 @@
 import { type KeyboardEvent, useState } from "react";
 import { KINDS } from "../../chart/indicators/kinds";
 import { resolvePanelScales, type ResolvedAxisSlot } from "../../chart/indicators/scales";
-import { type IndicatorConfig, MAX_INDICATORS_PER_PANEL, placementOfConfig } from "../../chart/settings";
+import { type IndicatorConfig, MAX_INDICATORS_PER_PANEL, placementOfConfig, sameIndicatorStyle, sameJsonValue } from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { chartWindows, useCell, useLayoutStore } from "../../stores/layout";
@@ -21,8 +21,8 @@ const AXIS_OPTIONS = [
 ] as const satisfies readonly SegmentedOption<ResolvedAxisSlot>[];
 
 const sameSetup = (a: IndicatorConfig, b: IndicatorConfig): boolean =>
-  JSON.stringify(a.spec) === JSON.stringify(b.spec)
-  && JSON.stringify(a.style) === JSON.stringify(b.style)
+  sameJsonValue(a.spec, b.spec)
+  && sameIndicatorStyle(a.spec.kind, a.style, b.style)
   && placementOfConfig(a) === placementOfConfig(b);
 
 export function useIndicatorEditor(cellId: WindowId, initial: IndicatorConfig) {
@@ -66,11 +66,11 @@ export function IndicatorEditorBody({ cellId, editor, onClose }: {
   editor: IndicatorEditorState;
   onClose(): void;
 }) {
-  const { draft, change, check, color, validator, live } = editor;
+  const { draft, change, check, validator, live } = editor;
   return (
     <>
       <div role="group" aria-label="설정값" className="flex flex-col gap-3">
-        <IndicatorSettingsForm draft={draft} color={color} errors={check.errors} onChange={change} foldColors />
+        <IndicatorSettingsForm draft={draft} errors={check.errors} onChange={change} foldColors />
         {check.errors.filter((error) => !KINDS[draft.form.kind].fields.some((f) => f.key === error.field)).map((error, i) => <p key={i} className="text-s text-danger">{error.message}</p>)}
         {validator === "failed" && <p role="alert" className="text-s text-danger">지표 설정 검사기를 불러오지 못했습니다. 새로고침해 보세요.</p>}
       </div>

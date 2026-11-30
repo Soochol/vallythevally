@@ -20,7 +20,6 @@ import {
   specName,
 } from "../../chart/indicators/kinds";
 import { barOpacityOf, defaultBarOpacity, DEFAULT_ICHIMOKU_STYLE, DEFAULT_VOLUME_OVERLAY_HEIGHT, ichimokuStyleOf, overlayHeightOf, type IchimokuStyle, type IndicatorConfig, type LineWidth, type Panel, placementOfConfig, readSpecShape } from "../../chart/settings";
-import { normalizeHex } from "../../lib/colors";
 
 export type { Validate };
 export interface FieldError {
@@ -36,7 +35,7 @@ export interface SpecForm {
 
 export interface Draft {
   form: SpecForm;
-  color: IndicatorColor | "auto";
+  colors: IndicatorColor[];
   width: LineWidth;
   placement: Placement;
   barOpacity: number;
@@ -82,8 +81,6 @@ export function formFromSpec(spec: IndicatorSpec): SpecForm {
       text[f.key] = String(Math.round(Number(v) * 100));
     } else if (f.type === "flag") {
       text[f.key] = v ? "true" : "false";
-    } else if (f.type === "color") {
-      text[f.key] = v === null ? "" : String(v);
     } else {
       text[f.key] = String(v);
     }
@@ -95,7 +92,7 @@ export function startDraft(editing: IndicatorConfig | null, kind: IndicatorKind)
   if (editing) {
     return {
       form: formFromSpec(editing.spec),
-      color: shownColor(editing.spec, editing.style.colors),
+      colors: [...editing.style.colors],
       width: editing.style.width,
       placement: placementOfConfig(editing),
       barOpacity: barOpacityOf(editing.style, editing.spec.kind),
@@ -105,7 +102,7 @@ export function startDraft(editing: IndicatorConfig | null, kind: IndicatorKind)
   }
   return {
     form: formFromSpec(KINDS[kind].defaults),
-    color: "auto",
+    colors: [],
     width: 1,
     placement: KINDS[kind].place,
     barOpacity: defaultBarOpacity(kind),
@@ -129,13 +126,6 @@ function readForm(form: SpecForm): { spec: IndicatorSpec | null; errors: FieldEr
       const n = INT.test(t) ? Number(t) : Number.NaN;
       if (Number.isFinite(n) && n >= f.min && n <= f.max) raw[f.key] = n / 100;
       else errors.push({ field: f.key, message: `${f.min}~${f.max}% 사이여야 합니다.` });
-    } else if (f.type === "color") {
-      if (t === "") raw[f.key] = null;
-      else {
-        const hex = normalizeHex(t);
-        if (hex) raw[f.key] = hex;
-        else errors.push({ field: f.key, message: "올바른 색상이어야 합니다." });
-      }
     } else if (f.type === "optionalInt" && !form.enabled[f.key]) raw[f.key] = null;
     else if (f.type === "float") {
       const n = Number(t);
@@ -176,15 +166,18 @@ export function placeErrors(kind: IndicatorKind, errors: readonly FieldError[]):
   return { byField, rest };
 }
 
-export function hasColor(form: SpecForm): boolean {
+export function draftSpecShape(form: SpecForm): IndicatorSpec {
   const shape: Record<string, unknown> = { ...KINDS[form.kind].defaults };
   for (const f of KINDS[form.kind].fields) {
     if (f.type === "optionalInt") shape[f.key] = form.enabled[f.key] ? 1 : null;
     else if (f.type === "choice" && form.text[f.key] !== undefined) shape[f.key] = form.text[f.key];
     else if (f.type === "flag" && (form.text[f.key] === "true" || form.text[f.key] === "false")) shape[f.key] = form.text[f.key] === "true";
   }
-  const spec = readSpecShape(shape);
-  return spec !== null && colorLine(spec) !== null;
+  return readSpecShape(shape) ?? KINDS[form.kind].defaults;
+}
+
+export function hasColor(form: SpecForm): boolean {
+  return colorLine(draftSpecShape(form)) !== null;
 }
 
 export function nextColor(indicators: readonly IndicatorConfig[]): IndicatorColor {

@@ -1,4 +1,4 @@
-import { colorsFrom, KINDS, type IndicatorKind, type SpecOf } from "../../chart/indicators/kinds";
+import { initialColorsFor, KINDS, type IndicatorKind, type SpecOf } from "../../chart/indicators/kinds";
 import { periodProfileOf } from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
@@ -17,7 +17,7 @@ export function toggleMaPeriod(cellId: WindowId, period: number): void {
   const last = rememberedOf(cellId, profile, "ma").filter((item) => item.spec.kind === "ma" && item.spec.period === period);
   if (last.length > 0) return restoreIndicators(cellId, last.slice(0, 1));
   const spec: SpecOf<"ma"> = { kind: "ma", method: "sma", period };
-  useLayoutStore.getState().addIndicator(cellId, spec, { colors: colorsFrom(spec, nextColor(settings.indicators)), width: 1 }, "price");
+  useLayoutStore.getState().addIndicator(cellId, spec, { colors: initialColorsFor(spec, nextColor(settings.indicators)), width: 1 }, "price");
 }
 
 export function addDefaultIndicator(cellId: WindowId, kind: IndicatorKind): string | null {
@@ -25,6 +25,6 @@ export function addDefaultIndicator(cellId: WindowId, kind: IndicatorKind): stri
   if (!cell) return null;
   const spec = KINDS[kind].defaults;
   const draft = startDraft(null, kind);
-  const style = draftStyle(draft, colorsFrom(spec, nextColor(cell.chartSettings.indicators)));
+  const style = draftStyle(draft, initialColorsFor(spec, nextColor(cell.chartSettings.indicators)));
   return addIndicatorCommand(cellId, spec, style, draft.placement);
 }

@@ -14,8 +14,6 @@ export type QuoteDepthSpec = {
   topLevels: number | null;
   maxOpacity: number;
   aboveBars: boolean;
-  askColor: HexColor | null;
-  bidColor: HexColor | null;
   showSpoof?: boolean;
   showIceberg?: boolean;
   microLabelMode?: MicroLabelMode;
@@ -135,11 +133,32 @@ export type Placement = "price" | "panel";
 export type Validate = (spec: IndicatorSpec) => SpecValidation;
 
 export const INDICATOR_COLORS = ["ind-1", "ind-2", "ind-3", "ind-4", "ind-5", "ind-6", "ind-7", "ind-8", "ind-9", "ind-10", "ind-11", "ind-12"] as const;
+export const SEMANTIC_COLORS = ["up", "down"] as const;
 export type IndicatorToken = (typeof INDICATOR_COLORS)[number];
-export type IndicatorColor = IndicatorToken | HexColor;
-export const isIndicatorColor = (value: unknown): value is IndicatorColor => isHexColor(value) || INDICATOR_COLORS.some((c) => c === value);
+export type SemanticColorToken = (typeof SEMANTIC_COLORS)[number];
+export type ThemeColorToken = IndicatorToken | SemanticColorToken;
+export type IndicatorColor = ThemeColorToken | HexColor;
+export const isIndicatorToken = (value: unknown): value is IndicatorToken => INDICATOR_COLORS.some((c) => c === value);
+export const isSemanticColor = (value: unknown): value is SemanticColorToken => SEMANTIC_COLORS.some((c) => c === value);
+export const isThemeColorToken = (value: unknown): value is ThemeColorToken => isIndicatorToken(value) || isSemanticColor(value);
+export const isIndicatorColor = (value: unknown): value is IndicatorColor => isHexColor(value) || isThemeColorToken(value);
 export const indicatorCssColor = (color: IndicatorColor, backgroundHex = ""): string =>
   isHexColor(color) ? (backgroundHex ? adaptHexForBackground(color, backgroundHex) : color) : `var(--${color})`;
+
+export type ColorPartId = PlotLineId | "cloudBull" | "cloudBear" | "ask" | "bid";
+
+export interface ColorPart {
+  readonly id: ColorPartId;
+  readonly role: "line" | "fill";
+  readonly slot?: number;
+  readonly label?: string;
+  readonly defaultColor?: IndicatorColor;
+  readonly followsPrimary?: boolean;
+  readonly followsPart?: ColorPartId;
+}
+
+export type SlottedColorPart = ColorPart & { readonly slot: number };
+export type EditableColorPart = ColorPart & { readonly label: string; readonly slot: number };
 
 export type ChoiceOption =
   | readonly [value: string, label: string]
@@ -154,8 +173,7 @@ export type SpecField =
   | { key: string; label: string; type: "method" }
   | { key: string; label: string; type: "choice"; layout?: ChoiceLayout; options: readonly ChoiceOption[] }
   | { key: string; label: string; type: "flag" }
-  | { key: string; label: string; type: "percent"; min: number; max: number; step: number }
-  | { key: string; label: string; type: "color"; token: "up" | "down" };
+  | { key: string; label: string; type: "percent"; min: number; max: number; step: number };
 
 interface KindInfo<K extends IndicatorKind> {
   label: string;
@@ -163,6 +181,7 @@ interface KindInfo<K extends IndicatorKind> {
   overPrice?: true;
   defaults: SpecOf<K>;
   fields: SpecField[];
+  parts?: readonly ColorPart[];
   name(spec: SpecOf<K>): string;
   lines(spec: SpecOf<K>): PlotLineId[];
 }
@@ -217,6 +236,15 @@ export const KINDS: Registry = {
     place: "price",
     defaults: { kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 },
     fields: [int("conversion", "전환선", "봉"), int("base", "기준선", "봉"), int("spanB", "선행스팬 B", "봉"), int("displacement", "이동", "봉")],
+    parts: [
+      { id: "conversion", role: "line", slot: 0, defaultColor: "ind-3", followsPrimary: true },
+      { id: "base", role: "line", slot: 1, defaultColor: "ind-1", followsPrimary: true },
+      { id: "spanA", role: "line", slot: 2, label: "선행스팬 A (양운)", defaultColor: "up", followsPrimary: true },
+      { id: "spanB", role: "line", slot: 3, label: "선행스팬 B (음운)", defaultColor: "down", followsPrimary: true },
+      { id: "lagging", role: "line", slot: 4, defaultColor: "ind-2", followsPrimary: true },
+      { id: "cloudBull", role: "fill", followsPart: "spanA" },
+      { id: "cloudBear", role: "fill", followsPart: "spanB" },
+    ],
     name: (s) => `일목균형표 ${s.conversion} ${s.base} ${s.spanB} ${s.displacement}`,
     lines: () => ["conversion", "base", "spanA", "spanB", "lagging"],
   },
@@ -315,6 +343,10 @@ export const KINDS: Registry = {
         ],
       },
     ],
+    parts: [
+      { id: "quoteAsk", role: "line", defaultColor: "down", followsPrimary: false },
+      { id: "quoteBid", role: "line", defaultColor: "up", followsPrimary: false },
+    ],
     name: (s) =>
       s.unit === "shares"
         ? "총잔량"
@@ -328,7 +360,7 @@ export const KINDS: Registry = {
   quoteDepth: {
     label: "호가 잔량 히트맵",
     place: "price",
-    defaults: { kind: "quoteDepth", source: "priceMax", topLevels: null, maxOpacity: 0.7, aboveBars: false, askColor: null, bidColor: null, showSpoof: false, showIceberg: false, microLabelMode: "clean", dynamicContrast: true },
+    defaults: { kind: "quoteDepth", source: "priceMax", topLevels: null, maxOpacity: 0.7, aboveBars: false, showSpoof: false, showIceberg: false, microLabelMode: "clean", dynamicContrast: true },
     fields: [
       { key: "source", label: "잔량 기준", type: "choice", options: [["priceMax", "가격대마다 최댓값"], ["peak", "총잔량 최대 순간"], ["close", "종가 호가"]] },
       { key: "topLevels", label: "가격대 수", type: "optionalInt", unit: "개", toggle: "최대 잔량 가격대만", start: 1, max: 5 },
@@ -338,8 +370,10 @@ export const KINDS: Registry = {
       { key: "showSpoof", label: "허수 취소 표시", type: "flag" },
       { key: "showIceberg", label: "아이스버그 흡수 표시", type: "flag" },
       { key: "microLabelMode", label: "미시 표기 방식", type: "choice", options: [["clean", "점 표기"], ["verbose", "배지 표기"]] },
-      { key: "askColor", label: "매도 색", type: "color", token: "down" },
-      { key: "bidColor", label: "매수 색", type: "color", token: "up" },
+    ],
+    parts: [
+      { id: "ask", role: "fill", slot: 0, label: "매도 색", defaultColor: "down", followsPrimary: false },
+      { id: "bid", role: "fill", slot: 1, label: "매수 색", defaultColor: "up", followsPrimary: false },
     ],
     name: () => "호가 잔량 히트맵",
     lines: () => [],
@@ -486,16 +520,96 @@ export function colorLine(spec: IndicatorSpec): number | null {
   return i < 0 ? null : i;
 }
 
-const wrap = (i: number) => INDICATOR_COLORS[((i % INDICATOR_COLORS.length) + INDICATOR_COLORS.length) % INDICATOR_COLORS.length]!;
+const wrap = (i: number): IndicatorToken =>
+  INDICATOR_COLORS[((i % INDICATOR_COLORS.length) + INDICATOR_COLORS.length) % INDICATOR_COLORS.length]!;
 
-export function colorsFrom(spec: IndicatorSpec, base: IndicatorColor): IndicatorColor[] {
-  const p = colorLine(spec) ?? 0;
+export function partsOf(spec: IndicatorSpec): readonly ColorPart[] {
+  const declared = KINDS[spec.kind].parts;
+  if (declared) return declared;
+  return specLines(spec).map((id, slot) => ({ id, role: "line" as const, slot, followsPrimary: true }));
+}
+
+export function slottedPartsOf(spec: IndicatorSpec): readonly SlottedColorPart[] {
+  return partsOf(spec).filter((part): part is SlottedColorPart => part.slot !== undefined);
+}
+
+export function editablePartsOf(spec: IndicatorSpec): readonly EditableColorPart[] {
+  return partsOf(spec).filter((part): part is EditableColorPart => part.label !== undefined && part.slot !== undefined);
+}
+
+export function defaultSlotColor(spec: IndicatorSpec, slot: number): IndicatorColor {
+  const part = partsOf(spec).find((entry) => entry.slot === slot);
+  return part?.defaultColor ?? wrap(slot);
+}
+
+function derivedSlotColor(base: IndicatorColor, slot: number, primarySlot: number): IndicatorColor {
   if (isHexColor(base)) {
     const b = PRESET_COLORS.indexOf(base);
-    return specLines(spec).map((_, i) => i === p ? base : PRESET_COLORS[((Math.max(0, b) + i - p) % PRESET_COLORS.length + PRESET_COLORS.length) % PRESET_COLORS.length] ?? base);
+    return slot === primarySlot
+      ? base
+      : PRESET_COLORS[((Math.max(0, b) + slot - primarySlot) % PRESET_COLORS.length + PRESET_COLORS.length) % PRESET_COLORS.length] ?? base;
   }
-  const b = INDICATOR_COLORS.indexOf(base);
-  return specLines(spec).map((_, i) => wrap(b + i - p));
+  if (isSemanticColor(base)) {
+    const other: SemanticColorToken = base === "up" ? "down" : "up";
+    const offset = base === "up" ? 0 : 6;
+    if (slot === primarySlot) return base;
+    if (slot === primarySlot + 1) return other;
+    return wrap(offset + slot - primarySlot - 2);
+  }
+  return wrap(INDICATOR_COLORS.indexOf(base) + slot - primarySlot);
+}
+
+export function partColor(spec: IndicatorSpec, colors: readonly IndicatorColor[], partId: ColorPartId): IndicatorColor {
+  const part = partsOf(spec).find((entry) => entry.id === partId);
+  if (!part) return colors[0] ?? INDICATOR_COLORS[0];
+  if (part.followsPart !== undefined) return partColor(spec, colors, part.followsPart);
+  if (part.slot === undefined) return part.defaultColor ?? INDICATOR_COLORS[0];
+  const explicit = colors[part.slot];
+  if (explicit !== undefined) return explicit;
+  if (part.defaultColor !== undefined && (isSemanticColor(part.defaultColor) || part.followsPrimary === false)) {
+    return part.defaultColor;
+  }
+  const p = colorLine(spec) ?? 0;
+  const base = colors[p] ?? colors[0];
+  if (base === undefined) return part.defaultColor ?? wrap(part.slot - p);
+  return derivedSlotColor(base, part.slot, p);
+}
+
+export function colorsFrom(spec: IndicatorSpec, base: IndicatorColor): IndicatorColor[] {
+  const parts = slottedPartsOf(spec);
+  if (parts.length === 0) return [];
+  const primary = colorLine(spec);
+  if (primary === null) return parts.map((part) => part.defaultColor ?? INDICATOR_COLORS[0]);
+  return parts.map((part) => (part.followsPrimary === false ? (part.defaultColor ?? INDICATOR_COLORS[0]) : derivedSlotColor(base, part.slot, primary)));
+}
+
+export function initialColorsFor(spec: IndicatorSpec, base: IndicatorColor): IndicatorColor[] {
+  const parts = slottedPartsOf(spec);
+  const derived = colorsFrom(spec, base);
+  return derived.map((color, i) => {
+    const def = parts[i]?.defaultColor;
+    return def !== undefined && isSemanticColor(def) ? def : color;
+  });
+}
+
+export function applyPrimaryColor(spec: IndicatorSpec, colors: readonly IndicatorColor[], next: IndicatorColor): IndicatorColor[] {
+  const parts = slottedPartsOf(spec);
+  const derived = colorsFrom(spec, next);
+  return parts.map((part, i) => (part.followsPrimary === false ? partColor(spec, colors, part.id) : (derived[i] ?? next)));
+}
+
+export function setPartColor(
+  spec: IndicatorSpec,
+  colors: readonly IndicatorColor[],
+  partId: ColorPartId,
+  next: IndicatorColor,
+): IndicatorColor[] {
+  const parts = slottedPartsOf(spec);
+  const target = parts.find((part) => part.id === partId);
+  if (!target) return [...colors];
+  const resolved = parts.map((part) => partColor(spec, colors, part.id));
+  resolved[target.slot] = next;
+  return resolved;
 }
 
 export function firstUnusedColor(used: readonly IndicatorColor[]): IndicatorColor {
@@ -503,14 +617,14 @@ export function firstUnusedColor(used: readonly IndicatorColor[]): IndicatorColo
 }
 
 export function shownColor(spec: IndicatorSpec, colors: readonly IndicatorColor[]): IndicatorColor {
-  return lineColor(spec, colors, colorLine(spec) ?? 0);
+  const primary = colorLine(spec);
+  const parts = slottedPartsOf(spec);
+  const target = primary !== null ? parts.find((part) => part.slot === primary) : parts[0];
+  return target ? partColor(spec, colors, target.id) : (colors[0] ?? INDICATOR_COLORS[0]);
 }
 
 export function lineColor(spec: IndicatorSpec, colors: readonly IndicatorColor[], i: number): IndicatorColor {
-  const own = colors[i];
-  if (own) return own;
-  const p = colorLine(spec) ?? 0;
-  const base = colors[p] ?? colors[0] ?? INDICATOR_COLORS[0];
-  if (isHexColor(base)) return colorsFrom(spec, base)[i] ?? base;
-  return wrap(INDICATOR_COLORS.indexOf(base) + i - p);
+  const lineId = specLines(spec)[i];
+  if (lineId) return partColor(spec, colors, lineId);
+  return colors[i] ?? colors[0] ?? INDICATOR_COLORS[0];
 }

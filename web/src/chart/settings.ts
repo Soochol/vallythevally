@@ -2,8 +2,7 @@ import type { FlowAggregation, FlowDisplayMode, FlowUnit, IndicatorKind, Indicat
 import type { Period } from "../api/generated/Period";
 import type { QuoteDepthSource } from "../api/generated/QuoteDepthSource";
 import type { SymbolCode } from "../api/generated/SymbolCode";
-import { isHexColor, type HexColor } from "../lib/colors";
-import { isIndicatorColor, type IndicatorColor, KINDS, type MicroLabelMode, type Placement, placementOf, placementsOf } from "./indicators/kinds";
+import { defaultSlotColor, isIndicatorColor, type IndicatorColor, KINDS, type MicroLabelMode, type Placement, placementOf, placementsOf, setPartColor } from "./indicators/kinds";
 
 export const PERIOD_PROFILES = ["minute", "D", "W", "M", "Q", "Y"] as const;
 export type PeriodProfile = (typeof PERIOD_PROFILES)[number];
@@ -59,8 +58,6 @@ export interface IchimokuStyle {
   showSpanB: boolean;
   showLagging: boolean;
   cloudOpacity: number;
-  spanAColor?: HexColor;
-  spanBColor?: HexColor;
 }
 
 export const ICHIMOKU_CLOUD_OPACITY_MIN = 0.08;
@@ -107,18 +104,21 @@ export const volumeOverlayMargins = (style: IndicatorConfig["style"]): { top: nu
   bottom: 0,
 });
 export const ichimokuStyleOf = (style: IndicatorConfig["style"]): IchimokuStyle => style.ichimoku ?? DEFAULT_ICHIMOKU_STYLE;
-export function sameIchimokuStyle(a: IchimokuStyle, b: IchimokuStyle): boolean {
-  return a === b || (
-    a.showCloud === b.showCloud
-    && a.showConversion === b.showConversion
-    && a.showBase === b.showBase
-    && a.showSpanA === b.showSpanA
-    && a.showSpanB === b.showSpanB
-    && a.showLagging === b.showLagging
-    && a.cloudOpacity === b.cloudOpacity
-    && a.spanAColor === b.spanAColor
-    && a.spanBColor === b.spanBColor
-  );
+function normalizeIndicatorStyle(kind: IndicatorKind, style: IndicatorConfig["style"]): Record<string, unknown> {
+  return {
+    colors: style.colors,
+    width: style.width,
+    barOpacity: barOpacityOf(style, kind),
+    overlayHeight: overlayHeightOf(style),
+    ...(kind === "ichimoku" ? { ichimoku: ichimokuStyleOf(style) } : {}),
+  };
+}
+export function sameIndicatorStyle(
+  kind: IndicatorKind,
+  a: IndicatorConfig["style"],
+  b: IndicatorConfig["style"],
+): boolean {
+  return a === b || sameJsonValue(normalizeIndicatorStyle(kind, a), normalizeIndicatorStyle(kind, b));
 }
 const isBarOpacity = (x: unknown): x is number => isNum(x) && x >= BAR_OPACITY_MIN && x <= BAR_OPACITY_MAX;
 const isVolumeOverlayHeight = (x: unknown): x is number =>
@@ -136,8 +136,6 @@ function readIchimokuStyle(raw: unknown): IchimokuStyle | null {
     || typeof raw.showLagging !== "boolean"
     || !isIchimokuCloudOpacity(raw.cloudOpacity)
   ) return null;
-  if (raw.spanAColor !== undefined && !isHexColor(raw.spanAColor)) return null;
-  if (raw.spanBColor !== undefined && !isHexColor(raw.spanBColor)) return null;
   return {
     showCloud: raw.showCloud,
     showConversion: raw.showConversion,
@@ -146,8 +144,6 @@ function readIchimokuStyle(raw: unknown): IchimokuStyle | null {
     showSpanB: raw.showSpanB,
     showLagging: raw.showLagging,
     cloudOpacity: raw.cloudOpacity,
-    ...(raw.spanAColor === undefined ? {} : { spanAColor: raw.spanAColor }),
-    ...(raw.spanBColor === undefined ? {} : { spanBColor: raw.spanBColor }),
   };
 }
 
@@ -267,7 +263,7 @@ export function applyPeriodSettings(current: ChartSettings, periodSettings: Peri
   };
 }
 
-function sameJsonValue(a: unknown, b: unknown): boolean {
+export function sameJsonValue(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (Array.isArray(a) && Array.isArray(b)) {
     return a.length === b.length && a.every((item, index) => sameJsonValue(item, b[index]));
@@ -326,7 +322,6 @@ const isOptionalBool = (x: unknown): x is boolean | undefined => x === undefined
 const isOptionalMicroMode = (x: unknown): x is MicroLabelMode | undefined => x === undefined || isOneOf(MICRO_LABEL_MODES, x);
 const isTopLevels = (x: unknown): x is number | null => x === null || (typeof x === "number" && Number.isInteger(x) && x >= 1 && x <= 5);
 const isDepthOpacity = (x: unknown): x is number => isNum(x) && x >= 0.2 && x <= 1;
-const isHexOrNull = (x: unknown): x is HexColor | null => x === null || isHexColor(x);
 
 type PeriodScalarSettings = Omit<PeriodChartSettings, "indicators" | "panels">;
 
@@ -488,14 +483,24 @@ function readIndicator(raw: unknown): IndicatorConfig | null {
   const spec = readSpecShape(raw.spec);
   const style = raw.style;
   if (!spec || !isRecord(style) || !isOneOf(WIDTHS, style.width)) return null;
-  const colors = style.colors;
-  if (!Array.isArray(colors) || !colors.every(isIndicatorColor)) return null;
+  const rawColors = style.colors;
+  if (!Array.isArray(rawColors)) return null;
+  let colors: IndicatorColor[] = rawColors.map((entry, slot) => (isIndicatorColor(entry) ? entry : defaultSlotColor(spec, slot)));
   const barOpacity = style.barOpacity;
   if (barOpacity !== undefined && !isBarOpacity(barOpacity)) return null;
   const overlayHeight = style.overlayHeight;
   if (overlayHeight !== undefined && !isVolumeOverlayHeight(overlayHeight)) return null;
   const ichimoku = style.ichimoku === undefined ? undefined : readIchimokuStyle(style.ichimoku);
   if (style.ichimoku !== undefined && ichimoku === null) return null;
+  if (spec.kind === "ichimoku" && isRecord(style.ichimoku)) {
+    if (isIndicatorColor(style.ichimoku.spanAColor)) colors = setPartColor(spec, colors, "spanA", style.ichimoku.spanAColor);
+    if (isIndicatorColor(style.ichimoku.spanBColor)) colors = setPartColor(spec, colors, "spanB", style.ichimoku.spanBColor);
+  }
+  if (spec.kind === "quoteDepth" && isRecord(raw.spec) && ("askColor" in raw.spec || "bidColor" in raw.spec)) {
+    const ask = isIndicatorColor(raw.spec.askColor) ? raw.spec.askColor : defaultSlotColor(spec, 0);
+    const bid = isIndicatorColor(raw.spec.bidColor) ? raw.spec.bidColor : defaultSlotColor(spec, 1);
+    colors = [ask, bid];
+  }
   const axis = raw.axis;
   if (axis !== undefined && !isOneOf(INDICATOR_AXES, axis)) return null;
   return {
@@ -532,8 +537,6 @@ export function readSpecShape(raw: unknown): IndicatorSpec | null {
         && isTopLevels(r.topLevels)
         && isDepthOpacity(r.maxOpacity)
         && typeof r.aboveBars === "boolean"
-        && isHexOrNull(r.askColor)
-        && isHexOrNull(r.bidColor)
         && isOptionalBool(r.showSpoof)
         && isOptionalBool(r.showIceberg)
         && isOptionalMicroMode(r.microLabelMode)
@@ -544,8 +547,6 @@ export function readSpecShape(raw: unknown): IndicatorSpec | null {
             topLevels: r.topLevels,
             maxOpacity: r.maxOpacity,
             aboveBars: r.aboveBars,
-            askColor: r.askColor,
-            bidColor: r.bidColor,
             ...(r.showSpoof !== undefined ? { showSpoof: r.showSpoof } : {}),
             ...(r.showIceberg !== undefined ? { showIceberg: r.showIceberg } : {}),
             ...(r.microLabelMode !== undefined ? { microLabelMode: r.microLabelMode } : {}),

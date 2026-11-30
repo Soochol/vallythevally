@@ -132,10 +132,10 @@ test("빈 선과 아직 그리지 않은 점에는 지난 봉 고치기를 쓰�
 
 const DEPTH: IndicatorConfig = {
   id: "heat",
-  spec: { kind: "quoteDepth", source: "priceMax", topLevels: null, maxOpacity: 0.7, aboveBars: false, askColor: null, bidColor: null },
+  spec: { kind: "quoteDepth", source: "priceMax", topLevels: null, maxOpacity: 0.7, aboveBars: false },
   panel: "price",
   visible: true,
-  style: { colors: ["ind-1"], width: 1 },
+  style: { colors: ["down", "up"], width: 1 },
 };
 
 test("체결로 범례 폭을 다시 잴 때 히트맵 점을 다시 훑지 않는다", () => {

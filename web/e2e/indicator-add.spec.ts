@@ -488,9 +488,8 @@ test("일목균형표의 구름대만 보기·표시 요소 토글·스팬 색·
     showSpanB: true,
     showLagging: false,
     cloudOpacity: 0.3,
-    spanAColor: "#5FCDB8",
-    spanBColor: "#4A7FE0",
   });
+  await pollSaved(() => savedIchimoku()?.style.colors.slice(2, 4)).toEqual(["#5FCDB8", "#4A7FE0"]);
 
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");

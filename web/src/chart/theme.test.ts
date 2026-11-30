@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { HexColor } from "../lib/colors";
 import { contrastRatioHex, INDICATOR_MIN_CONTRAST } from "../lib/colorContrast";
-import { indicatorColorValue, type ThemeTokens } from "./theme";
+import { indicatorColorValue, resolvePartColor, type ThemeTokens } from "./theme";
+import { KINDS } from "./indicators/kinds";
 
 function makeTokens(
   chartBg: string,
@@ -72,6 +73,25 @@ describe("indicatorColorValue", () => {
     expect(indicatorColorValue(light, "ind-11")).toBe("#1C7E12");
     expect(indicatorColorValue(dark, "ind-12")).toBe("#4D8EFF");
     expect(indicatorColorValue(light, "ind-12")).toBe("#3452F9");
+    expect(indicatorColorValue(dark, "up")).toBe(dark.up);
+    expect(indicatorColorValue(dark, "down")).toBe(dark.down);
+    expect(indicatorColorValue(light, "up")).toBe(light.up);
+    expect(indicatorColorValue(light, "down")).toBe(light.down);
+  });
+
+  it("resolvePartColor는 일목 구름·스팬과 호가 깊이의 기본·커스텀 색을 일관되게 해석한다", () => {
+    const ichi = { spec: KINDS.ichimoku.defaults, style: { colors: [] as const } };
+    expect(resolvePartColor(ichi, "conversion", dark)).toBe(dark.ind["ind-3"]);
+    expect(resolvePartColor(ichi, "cloudBull", dark)).toBe(dark.up);
+    expect(resolvePartColor(ichi, "cloudBear", dark)).toBe(dark.down);
+    const themedIchi = { spec: KINDS.ichimoku.defaults, style: { colors: ["ind-4", "ind-5", "ind-6", "ind-7", "ind-8"] as const } };
+    expect(resolvePartColor(themedIchi, "spanA", dark)).toBe(dark.ind["ind-6"]);
+    expect(resolvePartColor(themedIchi, "cloudBull", dark)).toBe(dark.ind["ind-6"]);
+    expect(resolvePartColor(themedIchi, "cloudBear", dark)).toBe(dark.ind["ind-7"]);
+
+    const depth = { spec: KINDS.quoteDepth.defaults, style: { colors: ["ind-9", "up"] as const } };
+    expect(resolvePartColor(depth, "ask", dark)).toBe(dark.ind["ind-9"]);
+    expect(resolvePartColor(depth, "bid", dark)).toBe(dark.up);
   });
 
   it("커스텀 HEX는 대비비가 충분한 테마에서는 원본을 유지하고 부족한 테마에서는 렌더링 시점에만 보정한다", () => {

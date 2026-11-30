@@ -13,11 +13,11 @@ import {
   type WhitespaceData,
 } from "lightweight-charts";
 import type { Bar } from "../../api/generated/Bar";
-import { adaptColorForBackground, INDICATOR_MIN_CONTRAST, isLightHex } from "../../lib/colorContrast";
+import { isLightHex } from "../../lib/colorContrast";
 import type { IchimokuStyle, LineWidth } from "../settings";
-import { indicatorColorValue, type ThemeTokens } from "../theme";
+import { resolvePartColor, type ThemeTokens } from "../theme";
 import { toChartTime } from "../time";
-import { KINDS, lineColor, type IndicatorColor } from "./kinds";
+import { KINDS, type IndicatorColor } from "./kinds";
 import type { Point } from "./protocol";
 
 export interface IchimokuCloudPoint extends CustomData<Time> {
@@ -88,25 +88,16 @@ export function ichimokuSwatchColor(style: IchimokuStyle, palette: IchimokuPalet
 
 export function ichimokuPalette(
   tokens: ThemeTokens,
-  colors?: readonly IndicatorColor[],
-  style?: Pick<IchimokuStyle, "spanAColor" | "spanBColor">,
+  colors: readonly IndicatorColor[] = [],
 ): IchimokuPalette {
-  const light = isLightHex(tokens.chartBg);
   const opacities = ichimokuLineOpacities(tokens.chartBg);
-  const bg = tokens.chartBg ?? "";
-  const custom = colors !== undefined && colors.length > 0;
-  const spec = KINDS.ichimoku.defaults;
-  const conversionRaw = (custom ? indicatorColorValue(tokens, lineColor(spec, colors, 0)) : tokens.ind["ind-3"]) || (light ? "#1A6E5C" : "#73D0BD");
-  const baseRaw = (custom ? indicatorColorValue(tokens, lineColor(spec, colors, 1)) : tokens.ind["ind-1"]) || (light ? "#8C6214" : "#E3BE76");
-  const spanARaw = (style?.spanAColor ? indicatorColorValue(tokens, style.spanAColor) : tokens.up) || (light ? "#B61E31" : "#FF7272");
-  const spanBRaw = (style?.spanBColor ? indicatorColorValue(tokens, style.spanBColor) : tokens.down) || (light ? "#1453BD" : "#6FABFF");
-  const laggingRaw = (custom ? indicatorColorValue(tokens, lineColor(spec, colors, 4)) : tokens.ind["ind-2"]) || (light ? "#463599" : "#B9A6FF");
+  const config = { spec: KINDS.ichimoku.defaults, style: { colors } };
   return {
-    conversion: adaptColorForBackground(conversionRaw, bg, INDICATOR_MIN_CONTRAST, opacities.conversion),
-    base: adaptColorForBackground(baseRaw, bg, INDICATOR_MIN_CONTRAST, opacities.base),
-    spanA: adaptColorForBackground(spanARaw, bg, INDICATOR_MIN_CONTRAST, opacities.spanA),
-    spanB: adaptColorForBackground(spanBRaw, bg, INDICATOR_MIN_CONTRAST, opacities.spanB),
-    lagging: adaptColorForBackground(laggingRaw, bg, INDICATOR_MIN_CONTRAST, opacities.lagging),
+    conversion: resolvePartColor(config, "conversion", tokens, opacities.conversion),
+    base: resolvePartColor(config, "base", tokens, opacities.base),
+    spanA: resolvePartColor(config, "spanA", tokens, opacities.spanA),
+    spanB: resolvePartColor(config, "spanB", tokens, opacities.spanB),
+    lagging: resolvePartColor(config, "lagging", tokens, opacities.lagging),
   };
 }
 

@@ -1005,7 +1005,7 @@ test("총잔량 범례는 값과 수집하지 않는 종목을 알린다", () =>
   expect(row().values.map((v) => v.text)).toEqual(["호가 자료 조회 실패"]);
 });
 
-const DEPTH: IndicatorConfig = { id: "heat", spec: { kind: "quoteDepth", source: "priceMax", topLevels: null, maxOpacity: 0.7, aboveBars: false, askColor: null, bidColor: null }, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } };
+const DEPTH: IndicatorConfig = { id: "heat", spec: { kind: "quoteDepth", source: "priceMax", topLevels: null, maxOpacity: 0.7, aboveBars: false }, panel: "price", visible: true, style: { colors: ["down", "up"], width: 1 } };
 
 function depthView(points: Record<number, Pick<QuoteDepthPoint, "asks" | "bids">>, state: QuoteState = "ready"): QuoteView<QuoteDepthPoint> {
   const known = new Map(Object.entries(points).map(([minute, sides]) => [at(Number(minute)), { t: at(Number(minute)), ...sides }]));
@@ -1035,9 +1035,12 @@ test("히트맵 범례는 가장 두꺼운 매도·매수 단을 알린다", () 
   expect(row().values.map((v) => v.text)).toEqual(["호가 자료 조회 실패"]);
 
   const teal = normalizeHex("#4FC7B8")!;
-  f.layer.setConfigs([{ ...DEPTH, spec: { ...DEPTH.spec, askColor: teal } as IndicatorConfig["spec"] }], []);
+  f.layer.setConfigs([{ ...DEPTH, style: { ...DEPTH.style, colors: [teal, "up"] } }], []);
   show(depthView({ 3: { asks: [[193_300, 1]], bids: [] } }));
   expect(row().values).toEqual([{ text: `${formatPrice(193_300, false)} ${formatVolume(1)}`, color: teal }, { text: "—", color: TOKENS.up }]);
+
+  f.layer.setConfigs([{ ...DEPTH, style: { ...DEPTH.style, colors: ["ind-4", "ind-7"] } }], []);
+  expect(row().values).toEqual([{ text: `${formatPrice(193_300, false)} ${formatVolume(1)}`, color: TOKENS.ind["ind-4"] }, { text: "—", color: TOKENS.ind["ind-7"] }]);
 });
 
 test("히트맵은 선을 만들지 않고 설정을 바꿔도 다른 선을 다시 만들지 않는다", () => {
@@ -1276,20 +1279,23 @@ test("일목균형표 선 색과 선 굵기 변경은 시리즈 재생성 없이
   expect(LINES.map((id) => optionOf(f.line(id), "lineWidth"))).toEqual([3.6, 4, 3, 3, 3.2]);
   expect(optionOf(f.line("conversion"), "color")).toBe("#F49C73");
   expect(optionOf(f.line("base"), "color")).toBe("#A8B693");
-  expect(optionOf(f.line("spanA"), "color")).toBe("#FF7272");
-  expect(optionOf(f.line("spanB"), "color")).toBe("#6FABFF");
+  expect(optionOf(f.line("spanA"), "color")).toBe("#6EC7F2");
+  expect(optionOf(f.line("spanB"), "color")).toBe("#F095C8");
   expect(optionOf(f.line("lagging"), "color")).toBe("#D8DFE8");
+  const cloud = f.series[LINES.length]!;
+  expect(optionOf(cloud, "bullColor")).toBe("#6EC7F2");
+  expect(optionOf(cloud, "bearColor")).toBe("#F095C8");
   const row = f.layer.rows(at(10))[0]!;
   expect(row.color).toBe("#F49C73");
-  expect(row.values.map((v) => v.color)).toEqual(["#F49C73", "#A8B693", "#FF7272", "#6FABFF", "#D8DFE8", "#FF7272"]);
+  expect(row.values.map((v) => v.color)).toEqual(["#F49C73", "#A8B693", "#6EC7F2", "#F095C8", "#D8DFE8", "#6EC7F2"]);
 
-  const cloud = f.series[LINES.length]!;
   const customBull = normalizeHex("#E8A838")!;
   const customBear = normalizeHex("#9B7EDE")!;
   const customCloud: IndicatorConfig = {
     ...restyled,
     style: {
       ...restyled.style,
+      colors: ["ind-4", "ind-5", customBull, customBear, "ind-8"],
       ichimoku: {
         showCloud: true,
         showConversion: false,
@@ -1298,8 +1304,6 @@ test("일목균형표 선 색과 선 굵기 변경은 시리즈 재생성 없이
         showSpanB: true,
         showLagging: false,
         cloudOpacity: 0.18,
-        spanAColor: customBull,
-        spanBColor: customBear,
       },
     },
   };
@@ -1318,15 +1322,7 @@ test("일목균형표 선 색과 선 굵기 변경은 시리즈 재생성 없이
     ...customCloud,
     style: {
       ...customCloud.style,
-      ichimoku: {
-        showCloud: true,
-        showConversion: false,
-        showBase: false,
-        showSpanA: true,
-        showSpanB: true,
-        showLagging: false,
-        cloudOpacity: 0.18,
-      },
+      colors: ["ind-4", "ind-5", "up", "down", "ind-8"],
     },
   };
   f.layer.setConfigs([resetCloud], []);

@@ -139,9 +139,9 @@ test("편집은 그 지표의 설정과 모양으로, 추가는 기본값과 자
     visible: true,
     style: { colors: ["ind-2", "ind-4"], width: 2 },
   };
-  expect(startDraft(editing, "ma")).toEqual({ form: { kind: "volume", text: { maPeriod: "60" }, enabled: { maPeriod: true } }, color: "ind-4", width: 2, placement: "panel", barOpacity: 0.38, overlayHeight: 0.2 });
+  expect(startDraft(editing, "ma")).toEqual({ form: { kind: "volume", text: { maPeriod: "60" }, enabled: { maPeriod: true } }, colors: ["ind-2", "ind-4"], width: 2, placement: "panel", barOpacity: 0.38, overlayHeight: 0.2 });
   expect(startDraft({ ...editing, panel: "price", style: { ...editing.style, barOpacity: 0.8, overlayHeight: 0.35 } }, "volume")).toMatchObject({ placement: "price", barOpacity: 0.8, overlayHeight: 0.35 });
-  expect(startDraft(null, "macd")).toEqual({ form: formFromSpec(KINDS.macd.defaults), color: "auto", width: 1, placement: "panel", barOpacity: 0.38 });
+  expect(startDraft(null, "macd")).toEqual({ form: formFromSpec(KINDS.macd.defaults), colors: [], width: 1, placement: "panel", barOpacity: 0.38 });
   expect(startDraft(null, "ma")).toMatchObject({ placement: "price" });
 });
 
@@ -174,16 +174,16 @@ test("새 지표의 색은 이 칸에서 아직 쓰지 않은 첫 색이다", ()
 test("테마 색은 토큰 그대로, 표에서 고른 색은 HEX 그대로 초안과 저장 색이 된다", () => {
   const ma = { kind: "ma", method: "sma", period: 20 } as const;
   const config = (colors: IndicatorConfig["style"]["colors"]): IndicatorConfig => ({ id: "x", spec: ma, panel: "price", visible: true, style: { colors, width: 1 } });
-  expect(startDraft(config(["ind-3"]), "ma").color).toBe("ind-3");
-  expect(startDraft(config(["#4A7FE0" as HexColor]), "ma").color).toBe("#4A7FE0");
+  expect(startDraft(config(["ind-3"]), "ma").colors).toEqual(["ind-3"]);
+  expect(startDraft(config(["#4A7FE0" as HexColor]), "ma").colors).toEqual(["#4A7FE0"]);
   expect(colorsFrom(ma, "ind-3")).toEqual(["ind-3"]);
   expect(colorsFrom(ma, "#4A7FE0" as HexColor)).toEqual(["#4A7FE0"]);
 });
 
 test("히트맵 설정 양식은 값을 그대로 오간다", () => {
-  const spec = { kind: "quoteDepth", source: "close", topLevels: 5, maxOpacity: 0.35, aboveBars: true, askColor: "#4FC7B8" as HexColor, bidColor: null, showSpoof: false, showIceberg: false, microLabelMode: "clean", dynamicContrast: true } as const;
+  const spec = { kind: "quoteDepth", source: "close", topLevels: 5, maxOpacity: 0.35, aboveBars: true, showSpoof: false, showIceberg: false, microLabelMode: "clean", dynamicContrast: true } as const;
   const form = formFromSpec(spec);
-  expect(form.text).toMatchObject({ source: "close", topLevels: "5", maxOpacity: "35", dynamicContrast: "true", aboveBars: "true", showSpoof: "false", showIceberg: "false", microLabelMode: "clean", askColor: "#4FC7B8", bidColor: "" });
+  expect(form.text).toMatchObject({ source: "close", topLevels: "5", maxOpacity: "35", dynamicContrast: "true", aboveBars: "true", showSpoof: "false", showIceberg: "false", microLabelMode: "clean" });
   expect(form.enabled).toEqual({ topLevels: true });
   expect(checkForm(form, null).spec).toEqual(spec);
   const off = { ...form, enabled: { topLevels: false } };

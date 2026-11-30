@@ -167,7 +167,6 @@ function MaLineRow({ cellId, line, chartBg, styleOpen, syncNonce, onToggleStyle,
         <div className="ma-line-style">
           <IndicatorSettingsForm
             draft={editor.draft}
-            color={editor.color}
             errors={editor.check.errors}
             onChange={editor.change}
             only="line"
