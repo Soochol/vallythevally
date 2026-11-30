@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { densityStep } from "../src/persist/density";
 import { HEATMAP_TABLE, heatmapQuote, seedHeatmapThemes, type HeatmapTable } from "./fixtures/heatmap-data";
 import { cell, expect, pollSaved, test, withFirstChart, type Scenario } from "./harness";
 import { expectInputsReadable, expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
@@ -185,6 +186,34 @@ test("색 범위를 ±15로 바꾸면 리스트 테마 머리의 등락 강도 �
   await expect(chipsHead).toHaveAttribute("data-level", "1");
 });
 
+test("시스템 설정에서 목록 밀도를 바꾸면 히트맵 리스트 행 높이와 글자 크기가 바로 따라간다", async ({ page, scenario }) => {
+  seedHeatmapThemes(scenario, table());
+  await page.goto("/heatmap");
+  const target = row(page, "005930");
+  await expect(target).toBeVisible();
+
+  const measure = () => target.evaluate((el) => ({
+    height: Math.round(el.getBoundingClientRect().height),
+    name: parseFloat(getComputedStyle(el.querySelector(".hm-list-name")!).fontSize),
+    price: parseFloat(getComputedStyle(el.querySelector(".hm-list-price")!).fontSize),
+    rate: parseFloat(getComputedStyle(el.querySelector(".hm-list-rate")!).fontSize),
+    traded: parseFloat(getComputedStyle(el.querySelector(".hm-list-traded")!).fontSize),
+  }));
+
+  await expect.poll(measure).toEqual({ height: 22, name: 13, price: 13, rate: 13, traded: 11 });
+
+  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
+  await settings.getByRole("tab", { name: /^일반/ }).click();
+  const slider = settings.getByRole("slider", { name: "목록 밀도", exact: true });
+
+  await slider.fill(String(densityStep("normal")));
+  await expect.poll(measure).toEqual({ height: 24, name: 13, price: 13, rate: 13, traded: 11 });
+
+  await slider.fill(String(densityStep("max")));
+  await expect.poll(measure).toEqual({ height: 32, name: 14, price: 14, rate: 14, traded: 12 });
+});
+
 test.describe("휴대폰 리스트 보기", () => {
   test.use(PHONE);
 
@@ -199,6 +228,7 @@ test.describe("휴대폰 리스트 보기", () => {
     const firstRow = row(page, "005930");
     await expect(firstRow).toBeVisible();
     expect((await firstRow.boundingBox())!.height).toBeGreaterThanOrEqual(47.5);
+    expect(await firstRow.locator(".hm-list-name").evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBe(14);
     await expect(firstRow.locator(".hm-list-rm")).toHaveCount(0);
 
     const grip = listGroup(page, "반도체").locator(".hm-list-grip");

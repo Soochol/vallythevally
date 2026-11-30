@@ -153,7 +153,7 @@
 .hm-zoom-side { display: flex; flex-direction: column; gap: var(--size-8); min-width: 0; min-height: 0; overflow-y: auto; padding: var(--size-14) var(--size-6) 0 0; border-top: var(--size-1) solid var(--line); }
 .hm-zoom-side .hm-summary { flex-wrap: wrap; white-space: normal; }
 .hm-zoom-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-6); }
-.hm-zoom-cols { display: grid; grid-template-columns: var(--size-10) minmax(var(--size-48), 1fr) var(--size-54) var(--size-54) var(--size-42); column-gap: var(--size-4); padding: 0 0 var(--size-4); border-bottom: var(--size-1) solid var(--line-strong); color: var(--text-3); font-size: var(--fs-xs); }
+.hm-zoom-cols { display: grid; grid-template-columns: var(--size-10) minmax(var(--size-48), 1fr) var(--size-60) var(--size-60) var(--size-42); column-gap: var(--size-4); padding: 0 0 var(--size-4); border-bottom: var(--size-1) solid var(--line-strong); color: var(--text-3); font-size: var(--fs-xs); }
 .hm-zoom-cols span:first-child { grid-column: 1 / 3; }
 .hm-zoom-cols span:not(:first-child) { text-align: right; }
 
@@ -227,20 +227,20 @@
 .hm-list-item[data-drop-row="before"]::before { top: calc(-1 * var(--size-1)); }
 .hm-list-item[data-drop-row="after"]::after { bottom: calc(-1 * var(--size-1)); }
 
-.hm-list-row { position: relative; display: grid; grid-template-columns: var(--size-10) minmax(var(--size-48), 1fr) var(--size-54) var(--size-54) var(--size-42); column-gap: var(--size-4); align-items: center; width: 100%; height: var(--size-22); padding: 0; border-radius: var(--r-s); text-align: left; cursor: pointer; user-select: none; }
+.hm-list-row { position: relative; display: grid; grid-template-columns: var(--size-10) minmax(var(--size-48), 1fr) var(--size-60) var(--size-60) var(--size-42); column-gap: var(--size-4); align-items: center; width: 100%; height: max(var(--size-22), var(--row-h-sm)); padding: 0; border-radius: var(--r-s); text-align: left; cursor: pointer; user-select: none; }
 .hm-list-row > span { pointer-events: none; }
 .hm-list-row:hover { background: var(--hover); }
 .hm-list-row[data-dragging] { opacity: 0.32; }
 .hm-list-row-grip { display: inline-grid; place-items: center; width: var(--size-10); height: var(--size-16); color: var(--text-3); opacity: 0; cursor: grab; transition: opacity var(--dur-fast), color var(--dur-fast); }
 .hm-list-row:hover .hm-list-row-grip, .hm-list-row:focus-within .hm-list-row-grip { opacity: 0.55; }
 .hm-list-row-grip:hover { opacity: 1; color: var(--text); }
-.hm-list-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-s); font-weight: 500; color: var(--text); }
-.hm-list-price { text-align: right; font-size: var(--fs-s); font-weight: 400; color: var(--text-price); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.hm-list-rate { text-align: right; font-size: var(--fs-s); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hm-list-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-row); font-weight: 500; color: var(--text); }
+.hm-list-price { text-align: right; font-size: var(--fs-row); font-weight: 400; color: var(--text-price); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hm-list-rate { text-align: right; font-size: var(--fs-row); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .hm-list-rate[data-side="up"] { color: var(--up); }
 .hm-list-rate[data-side="down"] { color: var(--down); }
 .hm-list-rate[data-side="flat"], .hm-list-rate[data-side="none"] { color: var(--text-3); font-weight: 400; }
-.hm-list-traded { text-align: right; font-size: var(--fs-xs); font-weight: 400; color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hm-list-traded { text-align: right; font-size: var(--fs-row-sub); font-weight: 400; color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .hm-list-rm { position: absolute; top: 50%; right: 0; display: inline-grid; place-items: center; width: var(--size-16); height: var(--size-16); border-radius: var(--r-s); background: var(--bg); color: var(--text-3); opacity: 0; pointer-events: none; transform: translateY(-50%); transition: opacity var(--dur-fast), background var(--dur-fast), color var(--dur-fast); }
 .hm-list-row:hover .hm-list-rm, .hm-list-row:focus-within .hm-list-rm { opacity: 1; pointer-events: auto; }
 .hm-list-rm:hover { opacity: 1; background: color-mix(in srgb, var(--danger) 16%, var(--bg)); color: var(--danger); }
@@ -308,8 +308,8 @@
   .hm-list-head-slot > * { grid-area: auto; }
   .hm-list-head:hover .hm-list-head-meta,
   .hm-list-head:focus-within .hm-list-head-meta { opacity: 1; }
-  .hm-zoom-cols { grid-template-columns: var(--size-10) minmax(var(--size-48), 1fr) var(--size-54) var(--size-54) var(--size-42) var(--size-16); }
-  .hm-list-row { grid-template-columns: var(--size-10) minmax(var(--size-48), 1fr) var(--size-54) var(--size-54) var(--size-42) var(--size-16); }
+  .hm-zoom-cols { grid-template-columns: var(--size-10) minmax(var(--size-48), 1fr) var(--size-60) var(--size-60) var(--size-42) var(--size-16); }
+  .hm-list-row { grid-template-columns: var(--size-10) minmax(var(--size-48), 1fr) var(--size-60) var(--size-60) var(--size-42) var(--size-16); }
   .hm-list-rm { position: static; top: auto; right: auto; background: transparent; transform: none; }
   .hm-list-grip, .hm-list-head-actions, .hm-list-row-grip, .hm-list-rm { opacity: 0.78; pointer-events: auto; }
   .hm-zoom-kbd { display: none; }
@@ -359,8 +359,6 @@
   .hm-list-mini { height: var(--touch-min); min-height: var(--touch-min); min-width: var(--touch-min); padding: 0 var(--size-10); font-size: var(--fs-s); }
   .hm-list-row { grid-template-columns: minmax(0, 1fr) auto auto var(--touch-min); column-gap: var(--size-8); height: auto; min-height: var(--size-48); padding: 0 0 0 var(--size-10); }
   .hm-list-row-grip { display: none; }
-  .hm-list-name { font-size: var(--fs-m); }
-  .hm-list-price, .hm-list-rate { font-size: var(--fs-m); }
   .hm-list-traded { display: none; }
   .hm-list-empty button { min-height: var(--touch-min); min-width: var(--touch-min); padding: 0 var(--size-10); }
   .hm-list-add-bar { height: var(--touch-min); min-height: var(--touch-min); padding: 0 var(--size-4) 0 var(--size-10); }
