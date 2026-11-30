@@ -52,6 +52,20 @@ export function jumpAnchor(bar: Bar | null, period: Period): JumpAnchor | null {
   return { period, interval, date, label: `바로가기 · ${isIntraday(period) ? formatBarTime(bar.t, period) : date}` };
 }
 
+export interface PeriodKeepAnchor {
+  readonly date: KstDate;
+  readonly interval: BarInterval;
+}
+
+export function periodKeepAnchor(bars: readonly Bar[], edge: UnixSeconds | null, period: Period): PeriodKeepAnchor | null {
+  const last = bars.at(-1);
+  if (!last) return null;
+  const bar = barAtRightEdge(bars, edge);
+  if (!bar || bar.t >= last.t) return null;
+  const interval = barInterval(bar.t, period);
+  return { date: kstDateOf(interval.end - 1), interval };
+}
+
 export type JumpRoute = "view" | "mode" | "extend";
 
 export function jumpRoute(input: { period: Period; date: KstDate; today: KstDate; held: boolean }): JumpRoute {
