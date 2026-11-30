@@ -11,7 +11,7 @@ const TODAY = "20261109";
 const at = (clock: string) => Date.parse(`2026-11-09T${clock}+09:00`) / 1000;
 test.use({ clockStart: "20261109093230" });
 
-const entry = (code: string, name: string, qty: number) => ({ code, name, qty, qtyChange: 0 });
+const entry = (code: string, name: string, qty: number, qtyChange = 0) => ({ code, name, qty, qtyChange });
 const brokerDay = (patch: Partial<BrokerDay>): BrokerDay => ({
   symbol: "005930",
   date: TODAY,
@@ -52,6 +52,35 @@ const TRANSFER_BARS: readonly Bar[] = Array.from({ length: 13 }, (_, index) => {
     v: surge ? 500 : 60,
   };
 });
+
+const TRANSFER_LONG_SNAPSHOTS: readonly FeedBrokers[] = [
+  { t: at("08:59:00"), sells: [entry("101", "신한", 0)], buys: [entry("102", "대신", 0)] },
+  { t: at("09:00:00"), sells: [entry("101", "신한", 0)], buys: [entry("102", "대신", 0)] },
+  { t: at("09:10:00"), sells: [entry("101", "신한", 500)], buys: [entry("102", "대신", 500)] },
+  {
+    t: at("09:45:00"),
+    sells: [entry("101", "신한", 500), entry("141", "삼성", 300, 300)],
+    buys: [entry("102", "대신", 500), entry("151", "키움", 300, 300)],
+  },
+  {
+    t: at("10:15:00"),
+    sells: [entry("101", "신한", 500), entry("141", "삼성", 300), entry("042", "모간서울", 400, 400)],
+    buys: [entry("102", "대신", 500), entry("151", "키움", 300), entry("033", "JP모간", 400, 400)],
+  },
+  {
+    t: at("10:30:00"),
+    sells: [entry("101", "신한", 500), entry("141", "삼성", 300), entry("042", "모간서울", 600)],
+    buys: [entry("102", "대신", 500), entry("151", "키움", 300), entry("033", "JP모간", 600)],
+  },
+];
+
+const TRANSFER_LONG_BARS: readonly Bar[] = [
+  { t: at("09:00:00"), o: 70_000, h: 70_100, l: 69_900, c: 70_000, v: 0 },
+  { t: at("09:10:00"), o: 70_000, h: 70_100, l: 69_900, c: 70_000, v: 500 },
+  { t: at("09:45:00"), o: 70_500, h: 70_600, l: 70_400, c: 70_500, v: 300 },
+  { t: at("10:15:00"), o: 71_000, h: 71_100, l: 70_900, c: 71_000, v: 400 },
+  { t: at("10:30:00"), o: 71_200, h: 71_300, l: 71_100, c: 71_200, v: 200 },
+];
 
 function linkedChart(scenario: Scenario) {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
@@ -474,6 +503,112 @@ test("좁은 폭 360px에서도 이동 도구 막대의 신뢰도와 구간 표�
   expect(confBox!.x + confBox!.width).toBeLessThanOrEqual(winBox!.x + winBox!.width + 1);
   expect(rangeBox!.x).toBeGreaterThanOrEqual(winBox!.x - 1);
   expect(rangeBox!.x + rangeBox!.width).toBeLessThanOrEqual(winBox!.x + winBox!.width + 1);
+
+  const presetButtons = win.getByRole("group", { name: "시간 구간" }).getByRole("button");
+  await expect(presetButtons).toHaveText(["전체", "60분", "30분", "10분", "피크"]);
+  const presetBoxes = [];
+  for (let i = 0; i < 5; i++) {
+    const btn = presetButtons.nth(i);
+    await expect(btn).toBeVisible();
+    const box = await btn.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.width).toBeGreaterThan(0);
+    expect(box!.height).toBeGreaterThan(0);
+    expect(box!.x).toBeGreaterThanOrEqual(winBox!.x - 1);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(winBox!.x + winBox!.width + 1);
+    presetBoxes.push(box!);
+  }
+  for (let i = 0; i < presetBoxes.length; i++) {
+    for (let j = i + 1; j < presetBoxes.length; j++) {
+      const a = presetBoxes[i]!;
+      const b = presetBoxes[j]!;
+      const separated =
+        a.x + a.width <= b.x + 1 ||
+        b.x + b.width <= a.x + 1 ||
+        a.y + a.height <= b.y + 1 ||
+        b.y + b.height <= a.y + 1;
+      expect(separated).toBe(true);
+    }
+  }
+
   const barOverflow = await win.locator(".br-tr-bar").evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(barOverflow).toBeLessThanOrEqual(1);
+});
+
+test("이동 보기의 60분 프리셋은 전체·60분·30분·10분·피크 순서로 동작하고 60분 구간을 집계·유지한다", async ({ page, scenario }) => {
+  scenario.on((url) => url.pathname === "/api/symbols/005930/brokers", (request) => {
+    const after = new URL(request.url()).searchParams.get("after");
+    if (after === null) {
+      return { body: brokerDay({ source: "flow", snapshots: [...TRANSFER_LONG_SNAPSHOTS], cursor: "f:1:6" }) };
+    }
+    return { body: brokerDay({ source: "flow", cursor: "f:1:6", reset: false }) };
+  });
+  scenario.on((url) => url.pathname === "/api/bars" && url.searchParams.get("period") === "1m", () => {
+    const body: BarsPage = {
+      symbol: "005930",
+      venue: "combined",
+      period: "1m",
+      bars: [...TRANSFER_LONG_BARS],
+      current: null,
+      nextBefore: null,
+      seq: null,
+    };
+    return { body };
+  });
+
+  await openBrokersWindow(page, scenario);
+  const win = window_(page);
+  await win.getByRole("group", { name: "보기" }).getByRole("button", { name: "이동", exact: true }).click();
+  await expect(win.getByTestId("broker-transfer-sankey")).toBeVisible();
+
+  const presetGroup = win.getByRole("group", { name: "시간 구간" });
+  await expect(presetGroup.getByRole("button")).toHaveText(["전체", "60분", "30분", "10분", "피크"]);
+
+  const rangeTag = win.getByTestId("broker-transfer-range");
+  const kpi = win.getByTestId("broker-transfer-kpi");
+  const nodeNames = () =>
+    win.getByTestId("broker-transfer-node").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-name")));
+
+  await expect(win.getByTestId("broker-transfer-preset-all")).toHaveAttribute("aria-pressed", "true");
+  await expect(rangeTag).toHaveText("09:00~10:30 (90분)");
+  await expect(kpi).toContainText("1,400");
+  await expect.poll(nodeNames).toContain("신한");
+
+  await win.getByTestId("broker-transfer-preset-last60").click();
+  await expect(win.getByTestId("broker-transfer-preset-last60")).toHaveAttribute("aria-pressed", "true");
+  await expect(win.getByTestId("broker-transfer-preset-all")).toHaveAttribute("aria-pressed", "false");
+  await expect(rangeTag).toHaveText("09:30~10:30 (60분)");
+  await expect(kpi).toContainText("900");
+  await expect.poll(nodeNames).not.toContain("신한");
+  await expect.poll(nodeNames).not.toContain("대신");
+  await expect.poll(nodeNames).toContain("삼성");
+  await expect.poll(nodeNames).toContain("모간서울");
+
+  await win.getByTestId("broker-transfer-preset-last30").click();
+  await expect(win.getByTestId("broker-transfer-preset-last30")).toHaveAttribute("aria-pressed", "true");
+  await expect(rangeTag).toHaveText("10:00~10:30 (30분)");
+  await expect(kpi).toContainText("600");
+  await expect.poll(nodeNames).not.toContain("삼성");
+  await expect.poll(nodeNames).toContain("모간서울");
+
+  await win.getByTestId("broker-transfer-preset-last10").click();
+  await expect(win.getByTestId("broker-transfer-preset-last10")).toHaveAttribute("aria-pressed", "true");
+  await expect(rangeTag).toHaveText("10:20~10:30 (10분)");
+  await expect(kpi).toContainText("200");
+
+  await win.getByTestId("broker-transfer-preset-all").click();
+  await expect(rangeTag).toHaveText("09:00~10:30 (90분)");
+  await expect(kpi).toContainText("1,400");
+
+  await win.getByTestId("broker-transfer-preset-last60").click();
+  await expect(win.getByTestId("broker-transfer-preset-last60")).toHaveAttribute("aria-pressed", "true");
+  await pollSaved(() => scenario.documents.uiPrefs().brokers).toMatchObject({
+    transferRangePreset: "last60",
+  });
+
+  await page.reload();
+  await expect(win.getByTestId("broker-transfer-sankey")).toBeVisible();
+  await expect(win.getByTestId("broker-transfer-preset-last60")).toHaveAttribute("aria-pressed", "true");
+  await expect(rangeTag).toHaveText("09:30~10:30 (60분)");
+  await expect(kpi).toContainText("900");
 });

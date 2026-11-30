@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { DEFAULT_UI_PREFS, parseUiState, toUiState } from "../../persist/uiState";
 import { useUiStore } from "../../stores/ui";
-import { DEFAULT_BROKER_PREFS, mergeBrokerPrefs, parseBrokerPrefs, type BrokerPrefs } from "./prefs";
+import {
+  DEFAULT_BROKER_PREFS,
+  TRANSFER_RANGE_PRESETS,
+  mergeBrokerPrefs,
+  parseBrokerPrefs,
+  type BrokerPrefs,
+} from "./prefs";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -122,6 +128,31 @@ describe("거래원 분석 옵션 영속화", () => {
     });
 
     useUiStore.getState().setBrokerPrefs({ transferRangePreset: "peak" });
+    expect(useUiStore.getState().revision).toBe(before + 1);
+  });
+
+  test("last60 프리셋을 파싱·왕복·병합하고 스토어에 저장한다", () => {
+    expect(TRANSFER_RANGE_PRESETS).toEqual(["all", "last60", "last30", "last10", "peak"]);
+
+    const custom: BrokerPrefs = {
+      ...DEFAULT_BROKER_PREFS,
+      transferRangePreset: "last60",
+    };
+    expect(parseBrokerPrefs(custom)).toEqual(custom);
+    const { prefs, extra } = parseUiState({ lastLayoutId: null, theme: "dark", brokers: custom });
+    expect(prefs.brokers).toEqual(custom);
+    expect(parseUiState(toUiState(prefs, extra)).prefs.brokers).toEqual(custom);
+
+    const merged = mergeBrokerPrefs(DEFAULT_BROKER_PREFS, { transferRangePreset: "last60" });
+    expect(merged.transferRangePreset).toBe("last60");
+    expect(mergeBrokerPrefs(merged, { transferRangePreset: "last60" })).toBe(merged);
+
+    useUiStore.getState().load(DEFAULT_UI_PREFS, {});
+    const before = useUiStore.getState().revision;
+    useUiStore.getState().setBrokerPrefs({ transferRangePreset: "last60" });
+    expect(useUiStore.getState().revision).toBe(before + 1);
+    expect(useUiStore.getState().prefs.brokers.transferRangePreset).toBe("last60");
+    useUiStore.getState().setBrokerPrefs({ transferRangePreset: "last60" });
     expect(useUiStore.getState().revision).toBe(before + 1);
   });
 });

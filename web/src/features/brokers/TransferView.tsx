@@ -8,19 +8,20 @@ import { Segmented, type SegmentOption } from "../market-window/parts";
 import { EmptyState } from "../overlay/State";
 import type { BoardAxis } from "./board";
 import { axisGapRanges } from "./history";
-import type { TransferRangePreset } from "./prefs";
 import {
   OTHER_BROKER_LABEL,
   buildTransferSteps,
   computeTransfer,
   detectTransferEvents,
   layoutSankey,
+  resolveTransferPresetRange,
   type BrokerGroupKind,
   type SankeyLinkLayout,
   type TransferConfidence,
   type TransferEvent,
   type TransferMode,
   type TransferRange,
+  type TransferRangePreset,
 } from "./transfer";
 
 export interface TransferViewProps {
@@ -74,6 +75,7 @@ const MODE_OPTIONS: readonly SegmentOption<TransferMode>[] = [
 
 const PRESET_OPTIONS: readonly { readonly value: TransferRangePreset; readonly label: string }[] = [
   { value: "all", label: "전체" },
+  { value: "last60", label: "60분" },
   { value: "last30", label: "30분" },
   { value: "last10", label: "10분" },
   { value: "peak", label: "피크" },
@@ -206,16 +208,7 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
       const to = clamp(selection.range.to, from, maxT);
       return { from, to };
     }
-    switch (selection.preset) {
-      case "all":
-        return { from: minT, to: maxT };
-      case "last30":
-        return { from: Math.max(minT, maxT - 1800), to: maxT };
-      case "last10":
-        return { from: Math.max(minT, maxT - 600), to: maxT };
-      case "peak":
-        return peakEvent !== null ? { from: peakEvent.from, to: peakEvent.to } : { from: minT, to: maxT };
-    }
+    return resolveTransferPresetRange(selection.preset, minT, maxT, peakEvent);
   }, [selection, minT, maxT, peakEvent]);
 
   const activeEventT =

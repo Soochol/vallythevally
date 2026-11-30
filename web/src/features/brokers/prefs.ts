@@ -1,4 +1,6 @@
-import type { TransferMode } from "./transfer";
+import { TRANSFER_RANGE_PRESETS, type TransferMode, type TransferRangePreset } from "./transfer";
+
+export { TRANSFER_RANGE_PRESETS, type TransferRangePreset };
 
 export const BROKER_VIEWS = ["board", "list", "table", "transfer"] as const;
 export type BrokerView = (typeof BROKER_VIEWS)[number];
@@ -8,9 +10,6 @@ export type BrokerCards = (typeof BROKER_CARDS)[number];
 
 export const BROKER_BOARD_SCOPES = ["top", "all"] as const;
 export type BrokerBoardScope = (typeof BROKER_BOARD_SCOPES)[number];
-
-export const TRANSFER_RANGE_PRESETS = ["all", "last30", "last10", "peak"] as const;
-export type TransferRangePreset = (typeof TRANSFER_RANGE_PRESETS)[number];
 
 export interface BrokerPrefs {
   readonly transferMode: TransferMode;
@@ -46,7 +45,7 @@ const isTransferMode = (value: unknown): value is TransferMode =>
   value === "net" || value === "gross";
 
 const isTransferRangePreset = (value: unknown): value is TransferRangePreset =>
-  value === "all" || value === "last30" || value === "last10" || value === "peak";
+  TRANSFER_RANGE_PRESETS.some((preset) => preset === value);
 
 export function parseBrokerPrefs(raw: unknown): BrokerPrefs {
   if (!isRecord(raw)) return DEFAULT_BROKER_PREFS;

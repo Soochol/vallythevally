@@ -4,11 +4,14 @@ import type { FeedBroker } from "../../api/generated/FeedBroker";
 import type { FeedBrokers } from "../../api/generated/FeedBrokers";
 import {
   OTHER_BROKER_LABEL,
+  TRANSFER_RANGE_PRESETS,
   brokerGroupOf,
   buildTransferSteps,
   computeTransfer,
   detectTransferEvents,
   layoutSankey,
+  resolveTransferPresetRange,
+  type TransferEvent,
   type TransferMode,
   type TransferSummary,
 } from "./transfer";
@@ -309,5 +312,100 @@ describe("거래원 물량 이동 추정 엔진", () => {
     const withoutOther = layoutSankey(summary, false, 820, 340);
     expect(withoutOther.srcNodes.some((node) => node.isOther)).toBe(false);
     expect(withoutOther.dstNodes.some((node) => node.isOther)).toBe(false);
+  });
+
+  it("resolveTransferPresetRange는 all·last60·last30·last10·peak 구간을 계산하고 60분 미만 스팬은 minT로 클램프한다", () => {
+    expect(TRANSFER_RANGE_PRESETS).toEqual(["all", "last60", "last30", "last10", "peak"]);
+
+    const minT = kst("09:00");
+    const maxT = kst("10:30");
+    const peakEvent: TransferEvent = {
+      t: kst("09:50"),
+      from: kst("09:47"),
+      to: kst("09:53"),
+      src: "유비에스증권",
+      dst: "JP모간서울",
+      qty: 1200,
+      valueWon: 96_000_000,
+      covAvg: 70,
+      score: 2.5,
+    };
+
+    expect(resolveTransferPresetRange("all", minT, maxT, peakEvent)).toEqual({ from: minT, to: maxT });
+    expect(resolveTransferPresetRange("last60", minT, maxT, peakEvent)).toEqual({ from: kst("09:30"), to: maxT });
+    expect(resolveTransferPresetRange("last30", minT, maxT, peakEvent)).toEqual({ from: kst("10:00"), to: maxT });
+    expect(resolveTransferPresetRange("last10", minT, maxT, peakEvent)).toEqual({ from: kst("10:20"), to: maxT });
+    expect(resolveTransferPresetRange("peak", minT, maxT, peakEvent)).toEqual({ from: peakEvent.from, to: peakEvent.to });
+    expect(resolveTransferPresetRange("peak", minT, maxT, null)).toEqual({ from: minT, to: maxT });
+
+    const shortMinT = kst("09:10");
+    const shortMaxT = kst("09:30");
+    expect(resolveTransferPresetRange("last60", shortMinT, shortMaxT, null)).toEqual({ from: shortMinT, to: shortMaxT });
+    expect(resolveTransferPresetRange("last30", shortMinT, shortMaxT, null)).toEqual({ from: shortMinT, to: shortMaxT });
+    expect(resolveTransferPresetRange("last10", shortMinT, shortMaxT, null)).toEqual({ from: kst("09:20"), to: shortMaxT });
+  });
+
+  it("60분 프리셋 구간은 최근 60분 이전 스텝을 제외하고 최근 60분 내 스텝만 집계한다", () => {
+    const t0 = kst("09:00");
+    const t1 = kst("09:15");
+    const t2 = kst("09:45");
+    const t3 = kst("10:25");
+    const t4 = kst("10:30");
+    const snapshots: FeedBrokers[] = [
+      snap(t0, [row("01", "신한투자", 0)], [row("02", "대신증권", 0)]),
+      snap(t1, [row("01", "신한투자", 500)], [row("02", "대신증권", 500)]),
+      snap(
+        t2,
+        [row("01", "신한투자", 500), row("03", "삼성증권", 300, 300)],
+        [row("02", "대신증권", 500), row("04", "키움증권", 300, 300)],
+      ),
+      snap(
+        t3,
+        [row("01", "신한투자", 500), row("03", "삼성증권", 300), row("05", "모간서울", 400, 400)],
+        [row("02", "대신증권", 500), row("04", "키움증권", 300), row("06", "JP모간서울", 400, 400)],
+      ),
+      snap(
+        t4,
+        [row("01", "신한투자", 500), row("03", "삼성증권", 500), row("05", "모간서울", 400)],
+        [row("02", "대신증권", 500), row("04", "키움증권", 500), row("06", "JP모간서울", 400)],
+      ),
+    ];
+    const bars: Bar[] = [
+      bar(t0, 70000, 100),
+      bar(t1, 70000, 500),
+      bar(t2, 70500, 300),
+      bar(t3, 71000, 400),
+      bar(t4, 71200, 200),
+    ];
+
+    const steps = buildTransferSteps(snapshots, snapshots.map(() => false), bars);
+    const minT = steps[0]!.t;
+    const maxT = steps[steps.length - 1]!.t;
+
+    const allSummary = computeTransfer(steps, resolveTransferPresetRange("all", minT, maxT, null), "net");
+    expect(allSummary.stepCount).toBe(4);
+    expect(allSummary.totalVol).toBe(1400);
+    expect(allSummary.srcTotals.get("신한투자")).toBeCloseTo(500, 6);
+
+    const last60Range = resolveTransferPresetRange("last60", minT, maxT, null);
+    expect(last60Range).toEqual({ from: kst("09:30"), to: t4 });
+    const last60Summary = computeTransfer(steps, last60Range, "net");
+    expect(last60Summary.stepCount).toBe(3);
+    expect(last60Summary.totalVol).toBe(900);
+    expect(last60Summary.srcTotals.has("신한투자")).toBe(false);
+    expect(last60Summary.dstTotals.has("대신증권")).toBe(false);
+    expect(last60Summary.srcTotals.get("삼성증권")).toBeCloseTo(500, 6);
+    expect(last60Summary.dstTotals.get("키움증권")).toBeCloseTo(500, 6);
+    expect(last60Summary.srcTotals.get("모간서울")).toBeCloseTo(400, 6);
+    expect(last60Summary.dstTotals.get("JP모간서울")).toBeCloseTo(400, 6);
+    expect(last60Summary.edges.find((edge) => edge.src === "신한투자")).toBeUndefined();
+    expect(last60Summary.edges.find((edge) => edge.src === "삼성증권" && edge.dst === "키움증권")?.qty).toBeCloseTo(500, 6);
+    expect(last60Summary.edges.find((edge) => edge.src === "모간서울" && edge.dst === "JP모간서울")?.qty).toBeCloseTo(400, 6);
+
+    const last30Summary = computeTransfer(steps, resolveTransferPresetRange("last30", minT, maxT, null), "net");
+    expect(last30Summary.stepCount).toBe(2);
+    expect(last30Summary.totalVol).toBe(600);
+    expect(last30Summary.srcTotals.get("삼성증권")).toBeCloseTo(200, 6);
+    expect(last30Summary.srcTotals.get("모간서울")).toBeCloseTo(400, 6);
   });
 });

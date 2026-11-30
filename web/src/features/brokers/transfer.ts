@@ -6,6 +6,8 @@ import { isForeignBroker } from "./board";
 import { priceAt } from "./history";
 
 export type TransferMode = "net" | "gross";
+export const TRANSFER_RANGE_PRESETS = ["all", "last60", "last30", "last10", "peak"] as const;
+export type TransferRangePreset = (typeof TRANSFER_RANGE_PRESETS)[number];
 export type BrokerGroupKind = "foreign" | "retail" | "domestic" | "other";
 export type TransferConfidence = "high" | "medium" | "low";
 
@@ -105,6 +107,30 @@ const EVENT_MAX_GAP_SECONDS = 1200;
 const EVENT_SCORE_THRESHOLD = 1.8;
 const MAX_EVENTS = 4;
 const MAX_SANKEY_NODES = 7;
+
+export function resolveTransferPresetRange(
+  preset: TransferRangePreset,
+  minT: UnixSeconds,
+  maxT: UnixSeconds,
+  peakEvent: TransferEvent | null,
+): TransferRange {
+  switch (preset) {
+    case "all":
+      return { from: minT, to: maxT };
+    case "last60":
+      return { from: Math.max(minT, maxT - 3600), to: maxT };
+    case "last30":
+      return { from: Math.max(minT, maxT - 1800), to: maxT };
+    case "last10":
+      return { from: Math.max(minT, maxT - 600), to: maxT };
+    case "peak":
+      return peakEvent !== null ? { from: peakEvent.from, to: peakEvent.to } : { from: minT, to: maxT };
+    default: {
+      const _exhaustive: never = preset;
+      return _exhaustive;
+    }
+  }
+}
 
 export function brokerGroupOf(name: string): BrokerGroupKind {
   if (name === OTHER_BROKER_LABEL) return "other";
