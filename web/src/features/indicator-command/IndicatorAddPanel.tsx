@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { useSymbolInfo, useSymbolInfos, useSymbolSearch } from "../../api/queries";
-import { colorsFrom, indicatorCssColor, KINDS, shownColor, type IndicatorKind, type IndicatorSpec } from "../../chart/indicators/kinds";
+import { indicatorCssColor, initialColorsFor, KINDS, shownColor, type IndicatorKind, type IndicatorSpec } from "../../chart/indicators/kinds";
 import { MAX_COMPARE, PERIOD_PROFILE_LABEL, periodProfileOf } from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
 import { readChartBackgroundHex } from "../../chart/theme";
@@ -107,7 +107,7 @@ export function IndicatorAddPanel({ cellId, section, onSection, autoFocus = fals
 
   const styleOf = (candidate: IndicatorCandidate, spec: IndicatorSpec) => {
     const draft = startDraft(null, candidate.kind);
-    return { style: draftStyle(draft, colorsFrom(spec, nextColor(settings.indicators))), placement: draft.placement };
+    return { style: draftStyle(draft, initialColorsFor(spec, nextColor(settings.indicators))), placement: draft.placement };
   };
 
   const previewed = !hidden && activeRow?.kind === "candidate" ? activeRow.candidate : null;

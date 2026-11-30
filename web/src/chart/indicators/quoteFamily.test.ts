@@ -25,10 +25,10 @@ const TOTALS_CONFIG: IndicatorConfig = {
 
 const DEPTH_CONFIG: IndicatorConfig = {
   id: "depth",
-  spec: { kind: "quoteDepth", source: "priceMax", topLevels: null, maxOpacity: 0.7, aboveBars: false, askColor: null, bidColor: null },
+  spec: { kind: "quoteDepth", source: "priceMax", topLevels: null, maxOpacity: 0.7, aboveBars: false },
   panel: "price",
   visible: true,
-  style: { colors: ["ind-1"], width: 1 },
+  style: { colors: ["down", "up"], width: 1 },
 };
 
 function fakeSeries() {
@@ -150,7 +150,7 @@ describe("QuoteIndicatorController", () => {
 
     const enabledConfig: IndicatorConfig = {
       ...DEPTH_CONFIG,
-      spec: { ...DEPTH_CONFIG.spec, kind: "quoteDepth", source: "priceMax", topLevels: null, maxOpacity: 0.7, aboveBars: false, askColor: null, bidColor: null, showSpoof: true },
+      spec: { ...DEPTH_CONFIG.spec, kind: "quoteDepth", source: "priceMax", topLevels: null, maxOpacity: 0.7, aboveBars: false, showSpoof: true },
     };
     configs = [enabledConfig];
     controller.syncFeeds();
@@ -196,7 +196,7 @@ describe("QuoteIndicatorController", () => {
     const subscribeFeed = vi.fn(() => vi.fn());
     const enabledConfig: IndicatorConfig = {
       ...DEPTH_CONFIG,
-      spec: { ...DEPTH_CONFIG.spec, kind: "quoteDepth", source: "priceMax", topLevels: null, maxOpacity: 0.7, aboveBars: false, askColor: null, bidColor: null, showSpoof: true },
+      spec: { ...DEPTH_CONFIG.spec, kind: "quoteDepth", source: "priceMax", topLevels: null, maxOpacity: 0.7, aboveBars: false, showSpoof: true },
     };
     let bars: Bar[] = [{ t: prevDayT0 as UnixSeconds, o: 100, h: 110, l: 90, c: 105, v: 1000 }];
 
@@ -251,7 +251,7 @@ describe("QuoteIndicatorController", () => {
     });
     const enabledConfig: IndicatorConfig = {
       ...DEPTH_CONFIG,
-      spec: { ...DEPTH_CONFIG.spec, kind: "quoteDepth", source: "priceMax", topLevels: null, maxOpacity: 0.7, aboveBars: false, askColor: null, bidColor: null, showIceberg: true },
+      spec: { ...DEPTH_CONFIG.spec, kind: "quoteDepth", source: "priceMax", topLevels: null, maxOpacity: 0.7, aboveBars: false, showIceberg: true },
     };
     const bars = [bar(0), bar(1)];
 

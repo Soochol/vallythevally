@@ -1,6 +1,6 @@
-import { type IndicatorColor, type IndicatorToken } from "./indicators/kinds";
+import { partColor, type ColorPartId, type IndicatorColor, type IndicatorSpec, type IndicatorToken } from "./indicators/kinds";
 import { isHexColor } from "../lib/colors";
-import { adaptHexForBackground } from "../lib/colorContrast";
+import { adaptHexForBackground, INDICATOR_MIN_CONTRAST } from "../lib/colorContrast";
 
 /** 차트가 쓰는 토큰 값. CSS 변수에서 읽는다(테마를 바꾸면 다시 읽어 setTheme). */
 export interface ThemeTokens {
@@ -75,5 +75,16 @@ export function readChartBackgroundHex(root: HTMLElement | undefined = typeof do
   return getComputedStyle(root).getPropertyValue("--chart-bg").trim();
 }
 
-export const indicatorColorValue = (tokens: ThemeTokens, color: IndicatorColor): string =>
-  isHexColor(color) ? adaptHexForBackground(color, tokens.chartBg) : tokens.ind[color];
+export const indicatorColorValue = (tokens: ThemeTokens, color: IndicatorColor, alpha = 1): string => {
+  if (isHexColor(color)) return adaptHexForBackground(color, tokens.chartBg, INDICATOR_MIN_CONTRAST, alpha);
+  if (color === "up") return tokens.up;
+  if (color === "down") return tokens.down;
+  return tokens.ind[color];
+};
+
+export const resolvePartColor = (
+  config: { readonly spec: IndicatorSpec; readonly style: { readonly colors: readonly IndicatorColor[] } },
+  partId: ColorPartId,
+  tokens: ThemeTokens,
+  alpha = 1,
+): string => indicatorColorValue(tokens, partColor(config.spec, config.style.colors, partId), alpha);

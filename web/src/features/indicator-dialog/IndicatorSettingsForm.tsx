@@ -1,9 +1,8 @@
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import type { MaMethod } from "../../api/generated/MaMethod";
-import { INDICATOR_COLORS, indicatorCssColor, isFlow, KINDS, type IndicatorColor, type IndicatorToken } from "../../chart/indicators/kinds";
+import { applyPrimaryColor, colorLine, editablePartsOf, INDICATOR_COLORS, indicatorCssColor, isFlow, KINDS, partColor, setPartColor, shownColor, type ThemeColorToken } from "../../chart/indicators/kinds";
 import { loadValidator } from "../../chart/indicators/validate";
 import { BAR_OPACITY_MAX, BAR_OPACITY_MIN, DEFAULT_ICHIMOKU_STYLE, DEFAULT_VOLUME_OVERLAY_HEIGHT, ICHIMOKU_CLOUD_OPACITY_MAX, ICHIMOKU_CLOUD_OPACITY_MIN, VOLUME_OVERLAY_HEIGHT_MAX, VOLUME_OVERLAY_HEIGHT_MIN, VOLUME_OVERLAY_HEIGHT_STEP, type IchimokuStyle, type LineWidth } from "../../chart/settings";
-import { isHexColor, type HexColor } from "../../lib/colors";
 import { readChartBackgroundHex } from "../../chart/theme";
 import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme } from "../../persist/theme";
 import { Errors, Row } from "../dialog/DialogParts";
@@ -11,7 +10,7 @@ import { Segmented } from "../ui/Segmented";
 import { Switch } from "../ui/Switch";
 import { ColorTable, type ThemeSwatch } from "../color/ColorTable";
 import { useColorMore } from "../color/colorMore";
-import { canOverlayPrice, hasBarOpacity, hasColor, hasOverlayHeight, indicatorPeriodNotice, placeErrors, type Draft, type FieldError, type Validate } from "./indicatorForm";
+import { canOverlayPrice, draftSpecShape, hasBarOpacity, hasOverlayHeight, indicatorPeriodNotice, placeErrors, type Draft, type FieldError, type Validate } from "./indicatorForm";
 
 const METHODS = [
   ["sma", "단순"],
@@ -41,22 +40,17 @@ const ICHIMOKU_TOGGLES: readonly (readonly [key: keyof Pick<IchimokuStyle, "show
   ["showLagging", "후행스팬"],
 ];
 
-const ICHIMOKU_SPAN_A_THEME: readonly ThemeSwatch<"">[] = [{ name: "테마 상승", value: "", css: "var(--up)" }];
-const ICHIMOKU_SPAN_B_THEME: readonly ThemeSwatch<"">[] = [{ name: "테마 하락", value: "", css: "var(--down)" }];
+const PRIMARY_THEME_SWATCHES: readonly ThemeSwatch<ThemeColorToken>[] = INDICATOR_COLORS.map((token, i) => ({
+  name: `테마 ${i + 1}`,
+  value: token,
+  css: indicatorCssColor(token),
+}));
 
-function withIchimokuColor(
-  ichi: IchimokuStyle,
-  key: "spanAColor" | "spanBColor",
-  next: HexColor | "",
-): IchimokuStyle {
-  if (next === "") {
-    const { [key]: _removed, ...rest } = ichi;
-    return rest;
-  }
-  return { ...ichi, [key]: next };
-}
-
-const THEME_SWATCHES: readonly ThemeSwatch<IndicatorToken>[] = INDICATOR_COLORS.map((token, i) => ({ name: `테마 ${i + 1}`, value: token, css: indicatorCssColor(token) }));
+const PART_THEME_SWATCHES: readonly ThemeSwatch<ThemeColorToken>[] = [
+  { name: "테마 상승", value: "up", css: indicatorCssColor("up") },
+  { name: "테마 하락", value: "down", css: indicatorCssColor("down") },
+  ...PRIMARY_THEME_SWATCHES,
+];
 
 const percent = (opacity: number) => Math.round(opacity * 100);
 
@@ -81,9 +75,8 @@ export function useValidator(): Validate | "loading" | "failed" {
   return validate;
 }
 
-export function IndicatorSettingsForm({ draft, color, errors, onChange, lineSample = true, foldColors = false, only }: {
+export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = true, foldColors = false, only }: {
   draft: Draft;
-  color: IndicatorColor;
   errors: readonly FieldError[];
   onChange(draft: Draft): void;
   lineSample?: boolean;
@@ -94,12 +87,16 @@ export function IndicatorSettingsForm({ draft, color, errors, onChange, lineSamp
   const more = useColorMore();
   const themeKey = useSyncExternalStore(subscribeTheme, () => appliedThemeKey(), () => DEFAULT_THEME_KEY);
   const kind = draft.form.kind;
+  const spec = draftSpecShape(draft.form);
+  const color = shownColor(spec, draft.colors);
+  const partControls = editablePartsOf(spec);
   const placed = placeErrors(kind, errors);
   const setText = (key: string, value: string) => onChange({ ...draft, form: { ...draft.form, text: { ...draft.form.text, [key]: value } } });
   const setEnabled = (key: string, on: boolean) => onChange({ ...draft, form: { ...draft.form, enabled: { ...draft.form.enabled, [key]: on } } });
-  const lined = hasColor(draft.form);
+  const lined = colorLine(spec) !== null;
   const showValues = only !== "line";
   const showLine = only !== "values" && lined;
+  const showColors = only !== "values" && (lined || partControls.length > 0);
   const notice = showValues ? indicatorPeriodNotice(kind) : null;
   const chartBg = themeKey ? readChartBackgroundHex() : "";
   const css = indicatorCssColor(color, chartBg);
@@ -108,7 +105,7 @@ export function IndicatorSettingsForm({ draft, color, errors, onChange, lineSamp
     {showLine && lineSample && <svg role="img" aria-label="선 미리보기" className="h-[60px] w-full flex-none rounded-m bg-chart-bg shadow-[inset_0_0_0_1px_var(--line)]" viewBox="0 0 636 60" preserveAspectRatio="none" fill="none">
       <path d="M0 44 C 50 42, 80 18, 140 24 S 230 48, 290 38 S 390 8, 450 16 S 560 34, 636 12" stroke={css} strokeWidth={draft.width} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
     </svg>}
-    <div className={showValues && showLine ? "grid gap-5 @min-[600px]:grid-cols-[minmax(0,1fr)_320px]" : "flex flex-col gap-3"}>
+    <div className={showValues && showColors ? "grid gap-5 @min-[600px]:grid-cols-[minmax(0,1fr)_320px]" : "flex flex-col gap-3"}>
       {showValues && <section aria-labelledby={`${ids}-values`} className="flex min-w-0 flex-col gap-3">
         <h4 id={`${ids}-values`} className="text-xs text-text-3">설정값</h4>
         {KINDS[kind].fields.length === 0 && <p className="text-s text-text-3">정할 값이 없는 지표입니다.</p>}
@@ -207,16 +204,6 @@ export function IndicatorSettingsForm({ draft, color, errors, onChange, lineSamp
                 </span>
                 <Errors id={errorId} messages={errors} />
               </Row>
-            );
-          }
-          if (f.type === "color") {
-            const theme: readonly ThemeSwatch<"">[] = [{ name: "테마 색", value: "", css: f.token === "down" ? "var(--down)" : "var(--up)" }];
-            const current: HexColor | "" = isHexColor(text) ? text : "";
-            return (
-              <div key={f.key} className="flex flex-col gap-1">
-                <ColorTable label={f.label} value={current} theme={theme} more={more} onChange={(next) => setText(f.key, next)} />
-                <Errors id={errorId} messages={errors} />
-              </div>
             );
           }
           const on = f.type !== "optionalInt" || draft.form.enabled[f.key] === true;
@@ -342,40 +329,39 @@ export function IndicatorSettingsForm({ draft, color, errors, onChange, lineSamp
         </>;
         })()}
       </section>}
-      {showLine && (
+      {showColors && (
         <section aria-labelledby={`${ids}-line`} className="flex min-w-0 flex-col gap-3">
-          <h4 id={`${ids}-line`} className="text-xs text-text-3">선</h4>
-          <Row label="선 굵기">
-            <div role="group" aria-label="굵기" className="grid w-full grid-cols-5 gap-1">
-              {WIDTHS.map(([width, name]) => <button key={width} type="button" aria-label={name} aria-pressed={draft.width === width} className="grid h-7 place-items-center rounded-m bg-[var(--hover)] aria-pressed:bg-accent-soft aria-pressed:shadow-[inset_0_0_0_1px_var(--accent)]" onClick={() => onChange({ ...draft, width })}>
-                <i className="w-6 rounded-full" style={{ height: width, background: css }} />
-              </button>)}
-            </div>
-          </Row>
-          <ColorTable label="선 색" value={color} theme={THEME_SWATCHES} width={draft.width} more={foldColors ? more : undefined} adaptContrast onChange={(next) => onChange({ ...draft, color: next })} />
-          {kind === "ichimoku" && (() => {
-            const ichi = draft.ichimoku ?? DEFAULT_ICHIMOKU_STYLE;
-            return <>
-              <ColorTable
-                label="선행스팬 A (양운)"
-                value={ichi.spanAColor ?? ""}
-                theme={ICHIMOKU_SPAN_A_THEME}
-                width={draft.width}
-                more={foldColors ? more : undefined}
-                adaptContrast
-                onChange={(next) => onChange({ ...draft, ichimoku: withIchimokuColor(ichi, "spanAColor", next) })}
-              />
-              <ColorTable
-                label="선행스팬 B (음운)"
-                value={ichi.spanBColor ?? ""}
-                theme={ICHIMOKU_SPAN_B_THEME}
-                width={draft.width}
-                more={foldColors ? more : undefined}
-                adaptContrast
-                onChange={(next) => onChange({ ...draft, ichimoku: withIchimokuColor(ichi, "spanBColor", next) })}
-              />
-            </>;
-          })()}
+          <h4 id={`${ids}-line`} className="text-xs text-text-3">{lined ? "선" : "색"}</h4>
+          {lined && <>
+            <Row label="선 굵기">
+              <div role="group" aria-label="굵기" className="grid w-full grid-cols-5 gap-1">
+                {WIDTHS.map(([width, name]) => <button key={width} type="button" aria-label={name} aria-pressed={draft.width === width} className="grid h-7 place-items-center rounded-m bg-[var(--hover)] aria-pressed:bg-accent-soft aria-pressed:shadow-[inset_0_0_0_1px_var(--accent)]" onClick={() => onChange({ ...draft, width })}>
+                  <i className="w-6 rounded-full" style={{ height: width, background: css }} />
+                </button>)}
+              </div>
+            </Row>
+            <ColorTable
+              label="선 색"
+              value={color}
+              theme={PRIMARY_THEME_SWATCHES}
+              width={draft.width}
+              more={foldColors ? more : undefined}
+              adaptContrast
+              onChange={(next) => onChange({ ...draft, colors: applyPrimaryColor(spec, draft.colors, next) })}
+            />
+          </>}
+          {partControls.map((part) => (
+            <ColorTable
+              key={part.id}
+              label={part.label}
+              value={partColor(spec, draft.colors, part.id)}
+              theme={PART_THEME_SWATCHES}
+              width={draft.width}
+              more={foldColors ? more : undefined}
+              adaptContrast
+              onChange={(next) => onChange({ ...draft, colors: setPartColor(spec, draft.colors, part.id, next) })}
+            />
+          ))}
         </section>
       )}
     </div>

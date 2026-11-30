@@ -90,13 +90,13 @@ describe("ichimokuPalette", () => {
     expect(opts.bearColor).toBe("#6FABFF");
   });
 
-  it("사용자 지정 테마 토큰·HEX 색상은 전환선·기준선·후행스팬에 반영되고 양운·음운 색과 대비 기준은 유지한다", () => {
+  it("사용자 지정 테마 토큰·HEX 색상은 전환선·기준선·선행스팬·후행스팬에 반영되고 대비 기준을 유지한다", () => {
     const themed = ichimokuPalette(DARK_TOKENS, ["ind-4", "ind-5", "ind-6", "ind-7", "ind-8"]);
     expect(themed.conversion).toBe(DARK_TOKENS.ind["ind-4"]);
     expect(themed.base).toBe(DARK_TOKENS.ind["ind-5"]);
+    expect(themed.spanA).toBe(DARK_TOKENS.ind["ind-6"]);
+    expect(themed.spanB).toBe(DARK_TOKENS.ind["ind-7"]);
     expect(themed.lagging).toBe(DARK_TOKENS.ind["ind-8"]);
-    expect(themed.spanA).toBe(DARK_TOKENS.up);
-    expect(themed.spanB).toBe(DARK_TOKENS.down);
 
     const blue = normalizeHex("#4A7FE0")!;
     const customHex = ichimokuPalette(LIGHT_TOKENS, [blue]);
@@ -109,32 +109,39 @@ describe("ichimokuPalette", () => {
     }
   });
 
-  it("사용자 지정 선행스팬 A(양운)·B(음운) 색상은 라이트·다크 배경에서 대비 보정되어 반영된다", () => {
+  it("사용자 지정 선행스팬 A(양운)·B(음운) 색상은 테마 토큰은 그대로, HEX는 라이트·다크 배경에서 대비 보정되어 반영된다", () => {
     const brightYellow = normalizeHex("#F6E3A0")!;
     const deepNavy = normalizeHex("#1B2A4A")!;
-    const dark = ichimokuPalette(DARK_TOKENS, ["ind-1"], { spanAColor: brightYellow, spanBColor: deepNavy });
+    const dark = ichimokuPalette(DARK_TOKENS, ["ind-1", "ind-2", brightYellow, deepNavy, "ind-5"]);
     expect(dark.spanA).toBe("#F6E3A0");
     expect(dark.spanB).not.toBe(DARK_TOKENS.down);
     const darkOpacities = ichimokuLineOpacities(DARK_TOKENS.chartBg);
     expect(contrastRatioHex(dark.spanA, DARK_TOKENS.chartBg, darkOpacities.spanA)).toBeGreaterThanOrEqual(INDICATOR_MIN_CONTRAST);
     expect(contrastRatioHex(dark.spanB, DARK_TOKENS.chartBg, darkOpacities.spanB)).toBeGreaterThanOrEqual(INDICATOR_MIN_CONTRAST);
 
-    const light = ichimokuPalette(LIGHT_TOKENS, ["ind-1"], { spanAColor: brightYellow, spanBColor: deepNavy });
+    const light = ichimokuPalette(LIGHT_TOKENS, ["ind-1", "ind-2", brightYellow, deepNavy, "ind-5"]);
     expect(light.spanA).not.toBe("#F6E3A0");
     expect(light.spanA).not.toBe(LIGHT_TOKENS.up);
     expect(light.spanB).toBe("#1B2A4A");
     const lightOpacities = ichimokuLineOpacities(LIGHT_TOKENS.chartBg);
     expect(contrastRatioHex(light.spanA, LIGHT_TOKENS.chartBg, lightOpacities.spanA)).toBeGreaterThanOrEqual(INDICATOR_MIN_CONTRAST);
     expect(contrastRatioHex(light.spanB, LIGHT_TOKENS.chartBg, lightOpacities.spanB)).toBeGreaterThanOrEqual(INDICATOR_MIN_CONTRAST);
+
+    const semantic = ichimokuPalette(DARK_TOKENS, ["ind-1", "ind-2", "ind-9", "ind-10", "ind-5"]);
+    expect(semantic.spanA).toBe(DARK_TOKENS.ind["ind-9"]);
+    expect(semantic.spanB).toBe(DARK_TOKENS.ind["ind-10"]);
   });
 });
 
 describe("ichimokuSwatchColor", () => {
   it("전환선이 켜져 있으면 전환선 색을, 구름대만 보기에서는 양운 색을, 선행스팬 B만 켜지면 음운 색을 돌려준다", () => {
-    const palette = ichimokuPalette(DARK_TOKENS, ["ind-1"], {
-      spanAColor: normalizeHex("#F49C73")!,
-      spanBColor: normalizeHex("#2AA89A")!,
-    });
+    const palette = ichimokuPalette(DARK_TOKENS, [
+      "ind-1",
+      "ind-2",
+      normalizeHex("#F49C73")!,
+      normalizeHex("#2AA89A")!,
+      "ind-5",
+    ]);
     expect(ichimokuSwatchColor(DEFAULT_ICHIMOKU_STYLE, palette)).toBe(palette.conversion);
     expect(ichimokuSwatchColor({ ...DEFAULT_ICHIMOKU_STYLE, showConversion: false, showBase: false, showLagging: false }, palette)).toBe(palette.spanA);
     expect(ichimokuSwatchColor({ ...DEFAULT_ICHIMOKU_STYLE, showCloud: false, showConversion: false, showBase: false, showSpanA: false, showSpanB: true, showLagging: false }, palette)).toBe(palette.spanB);

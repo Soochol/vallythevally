@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { colorsFrom, firstUnusedColor, isFinancial, isFlow, isForeignFlow, isInstitutionFlow, isInvestorFlow, isMicro, isProgramFlow, isQuote, isQuoteDepth, isQuoteTotals, isTechnical, isTickCvd, KIND_ORDER, KINDS, lineColor, colorLine, placementsOf, shownColor, specLines, specName, nameParts } from "./kinds";
+import { colorsFrom, editablePartsOf, firstUnusedColor, initialColorsFor, isFinancial, isFlow, isForeignFlow, isInstitutionFlow, isInvestorFlow, isMicro, isProgramFlow, isQuote, isQuoteDepth, isQuoteTotals, isTechnical, isTickCvd, KIND_ORDER, KINDS, lineColor, colorLine, partColor, placementsOf, setPartColor, shownColor, specLines, specName, nameParts } from "./kinds";
 
 test("기본값은 backend.md §9.5 표를 따른다", () => {
   expect(KIND_ORDER.map((k) => KINDS[k].defaults)).toEqual([
@@ -19,7 +19,7 @@ test("기본값은 backend.md §9.5 표를 따른다", () => {
     { kind: "foreignFlow", displayMode: "histogram", aggregation: "bar", unit: "eok" },
     { kind: "institutionFlow", displayMode: "histogram", aggregation: "bar", unit: "eok" },
     { kind: "quoteTotals", unit: "density" },
-    { kind: "quoteDepth", source: "priceMax", topLevels: null, maxOpacity: 0.7, aboveBars: false, askColor: null, bidColor: null, showSpoof: false, showIceberg: false, microLabelMode: "clean", dynamicContrast: true },
+    { kind: "quoteDepth", source: "priceMax", topLevels: null, maxOpacity: 0.7, aboveBars: false, showSpoof: false, showIceberg: false, microLabelMode: "clean", dynamicContrast: true },
     ...["revenue", "operating_income", "owner_roe", "investing_cash_flow", "dps", "debt_ratio"].map((kind) => ({ kind })),
   ]);
   expect(KIND_ORDER.filter((k) => KINDS[k].place === "price")).toEqual(["ma", "bollinger", "ichimoku", "anchoredVwap", "volumeProfile", "quoteDepth"]);
@@ -79,11 +79,11 @@ test("총잔량은 호가지표이고 선 둘을 아래 패널에 그린다", ()
   expect([isQuote({ kind: "dps" }), isTechnical({ kind: "dps" }), isTechnical({ kind: "volume", maPeriod: null })]).toEqual([false, false, true]);
 });
 
-test("히트맵은 가격 패널의 호가지표다", () => {
+test("히트맵은 가격 패널의 호가지표이고 매도·매수 부품 색을 레지스트리에 선언한다", () => {
   const spec = KINDS.quoteDepth.defaults;
   expect(KINDS.quoteDepth.label).toBe("호가 잔량 히트맵");
   expect(specName(spec)).toBe("호가 잔량 히트맵");
-  expect(spec).toEqual({ kind: "quoteDepth", source: "priceMax", topLevels: null, maxOpacity: 0.7, aboveBars: false, askColor: null, bidColor: null, showSpoof: false, showIceberg: false, microLabelMode: "clean", dynamicContrast: true });
+  expect(spec).toEqual({ kind: "quoteDepth", source: "priceMax", topLevels: null, maxOpacity: 0.7, aboveBars: false, showSpoof: false, showIceberg: false, microLabelMode: "clean", dynamicContrast: true });
   expect(specLines(spec)).toEqual([]);
   expect(colorLine(spec)).toBeNull();
   expect(placementsOf("quoteDepth")).toEqual(["price"]);
@@ -98,9 +98,15 @@ test("히트맵은 가격 패널의 호가지표다", () => {
     ["showSpoof", "허수 취소 표시", "flag"],
     ["showIceberg", "아이스버그 흡수 표시", "flag"],
     ["microLabelMode", "미시 표기 방식", "choice"],
-    ["askColor", "매도 색", "color"],
-    ["bidColor", "매수 색", "color"],
   ]);
+  expect(editablePartsOf(spec).map((part) => [part.id, part.label, part.defaultColor])).toEqual([
+    ["ask", "매도 색", "down"],
+    ["bid", "매수 색", "up"],
+  ]);
+  expect(initialColorsFor(spec, "ind-2")).toEqual(["down", "up"]);
+  expect(partColor(spec, [], "ask")).toBe("down");
+  expect(partColor(spec, [], "bid")).toBe("up");
+  expect(setPartColor(spec, [], "ask", "ind-4")).toEqual(["ind-4", "up"]);
   expect(KINDS.quoteDepth.fields[0]).toMatchObject({ options: [["priceMax", "가격대마다 최댓값"], ["peak", "총잔량 최대 순간"], ["close", "종가 호가"]] });
 });
 

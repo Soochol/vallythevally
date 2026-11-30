@@ -1,7 +1,10 @@
 // @vitest-environment happy-dom
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { IndicatorConfig } from "../../chart/settings";
+import { ichimokuPalette } from "../../chart/indicators/ichimokuCloud";
+import { initialColorsFor, isBarLine, isFinancial, isFinancialBar, isQuoteTotals, KIND_ORDER, KINDS, placementOf, specLines, type IndicatorSpec } from "../../chart/indicators/kinds";
+import { DEFAULT_ICHIMOKU_STYLE, ichimokuStyleOf, type IndicatorConfig } from "../../chart/settings";
+import { resolvePartColor, type ThemeTokens } from "../../chart/theme";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { IndicatorSettingsForm } from "./IndicatorSettingsForm";
@@ -10,6 +13,77 @@ import { useLiveIndicatorDraft } from "./liveDraft";
 vi.mock("../../chart/indicators/validate", () => ({
   loadValidator: () => Promise.resolve(() => ({ ok: true as const })),
 }));
+
+const TEST_TOKENS: ThemeTokens = {
+  chartBg: "#0B0B0B",
+  text: "#F3F1EC",
+  text2: "#B6B3AB",
+  text3: "#8E8B84",
+  line: "rgba(255,255,255,0.11)",
+  grid: "rgba(255,255,255,0.04)",
+  gridH: "rgba(255,255,255,0.06)",
+  daySeparator: "rgba(255,255,255,0.15)",
+  raised: "#242424",
+  onData: "#0B0B0B",
+  accent: "#F3F1EC",
+  crosshair: "#85827A",
+  up: "#FF7272",
+  down: "#6FABFF",
+  upVol: "rgba(255,114,114,0.3)",
+  downVol: "rgba(111,171,255,0.3)",
+  seriesLine: "#F3F1EC",
+  seriesFill: "rgba(243,241,236,0.08)",
+  fontFamily: "sans-serif",
+  fontSize: 11,
+  ind: {
+    "ind-1": "#E3BE76",
+    "ind-2": "#B9A6FF",
+    "ind-3": "#73D0BD",
+    "ind-4": "#F49C73",
+    "ind-5": "#A8B693",
+    "ind-6": "#6EC7F2",
+    "ind-7": "#F095C8",
+    "ind-8": "#D8DFE8",
+    "ind-9": "#00A3B4",
+    "ind-10": "#DC62F2",
+    "ind-11": "#7EE048",
+    "ind-12": "#4D8EFF",
+  },
+  cmp: { 1: "#F2B866", 2: "#EE9DD0", 3: "#6EC7D8" },
+};
+
+function visibleResolvedColors(config: IndicatorConfig, tokens: ThemeTokens): Record<string, string> {
+  if (config.spec.kind === "ichimoku") {
+    const ichi = ichimokuStyleOf(config.style);
+    const palette = ichimokuPalette(tokens, config.style.colors);
+    const out: Record<string, string> = {};
+    if (ichi.showConversion) out.conversion = palette.conversion;
+    if (ichi.showBase) out.base = palette.base;
+    if (ichi.showSpanA) out.spanA = palette.spanA;
+    if (ichi.showSpanB) out.spanB = palette.spanB;
+    if (ichi.showLagging) out.lagging = palette.lagging;
+    if (ichi.showCloud) {
+      out.cloudBull = resolvePartColor(config, "cloudBull", tokens);
+      out.cloudBear = resolvePartColor(config, "cloudBear", tokens);
+    }
+    return out;
+  }
+  if (config.spec.kind === "quoteDepth") {
+    return {
+      ask: resolvePartColor(config, "ask", tokens),
+      bid: resolvePartColor(config, "bid", tokens),
+    };
+  }
+  if (isQuoteTotals(config.spec) || (isFinancial(config.spec) && isFinancialBar(config.spec.kind))) {
+    return {};
+  }
+  const out: Record<string, string> = {};
+  for (const id of specLines(config.spec)) {
+    if (isBarLine(id)) continue;
+    out[id] = resolvePartColor(config, id, tokens);
+  }
+  return out;
+}
 
 const firstCellId = () => chartWindows(DEFAULT_LAYOUT)[0]!.id;
 const indicatorOf = (id: string) =>
@@ -21,14 +95,15 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
-function LiveIchimokuHarness({ cellId, initial, onRevertReady }: {
+function LiveIchimokuHarness({ cellId, initial, onRevertReady, foldColors = false }: {
   cellId: ReturnType<typeof firstCellId>;
   initial: IndicatorConfig;
   onRevertReady(revert: () => void): void;
+  foldColors?: boolean;
 }) {
-  const { draft, setDraft, check, color, revert } = useLiveIndicatorDraft(cellId, initial);
+  const { draft, setDraft, check, revert } = useLiveIndicatorDraft(cellId, initial);
   onRevertReady(revert);
-  return <IndicatorSettingsForm draft={draft} color={color} errors={check.errors} onChange={setDraft} lineSample={false} />;
+  return <IndicatorSettingsForm draft={draft} errors={check.errors} onChange={setDraft} lineSample={false} foldColors={foldColors} />;
 }
 
 test("일목균형표 토글·보기 프리셋·구름대 불투명도 변경이 스토어에 즉시 반영되고 revert 시 복원된다", async () => {
@@ -88,7 +163,8 @@ test("일목균형표 토글·보기 프리셋·구름대 불투명도 변경이
   });
 
   fireEvent.click(screen.getByRole("button", { name: "3" }));
-  fireEvent.click(screen.getByRole("button", { name: /^테마 4 / }));
+  const lineGroup = screen.getByRole("group", { name: "선 색" });
+  fireEvent.click(within(lineGroup).getByRole("button", { name: /^테마 4 / }));
   await waitFor(() => {
     expect(indicatorOf(id)?.style.width).toBe(3);
     expect(indicatorOf(id)?.style.colors).toEqual(["ind-4", "ind-5", "ind-6", "ind-7", "ind-8"]);
@@ -96,22 +172,28 @@ test("일목균형표 토글·보기 프리셋·구름대 불투명도 변경이
 
   const spanAGroup = screen.getByRole("group", { name: "선행스팬 A (양운)" });
   const spanBGroup = screen.getByRole("group", { name: "선행스팬 B (음운)" });
+  expect(within(spanAGroup).getByRole("button", { name: /^테마 6 / }).getAttribute("aria-pressed")).toBe("true");
+  expect(within(spanBGroup).getByRole("button", { name: /^테마 7 / }).getAttribute("aria-pressed")).toBe("true");
+
+  fireEvent.click(within(spanAGroup).getByRole("button", { name: /^테마 9 / }));
+  await waitFor(() => {
+    expect(indicatorOf(id)?.style.colors).toEqual(["ind-4", "ind-5", "ind-9", "ind-7", "ind-8"]);
+  });
+
   fireEvent.click(within(spanAGroup).getByRole("button", { name: "청록 #5FCDB8" }));
   fireEvent.click(within(spanBGroup).getByRole("button", { name: "진한 파랑 #4A7FE0" }));
   await waitFor(() => {
-    expect(indicatorOf(id)?.style.ichimoku?.spanAColor).toBe("#5FCDB8");
-    expect(indicatorOf(id)?.style.ichimoku?.spanBColor).toBe("#4A7FE0");
+    expect(indicatorOf(id)?.style.colors).toEqual(["ind-4", "ind-5", "#5FCDB8", "#4A7FE0", "ind-8"]);
   });
 
   fireEvent.click(within(spanAGroup).getByRole("button", { name: /^테마 상승/ }));
   await waitFor(() => {
-    expect(indicatorOf(id)?.style.ichimoku?.spanAColor).toBeUndefined();
-    expect(indicatorOf(id)?.style.ichimoku?.spanBColor).toBe("#4A7FE0");
+    expect(indicatorOf(id)?.style.colors).toEqual(["ind-4", "ind-5", "up", "#4A7FE0", "ind-8"]);
   });
 
   fireEvent.click(within(spanAGroup).getByRole("button", { name: "청록 #5FCDB8" }));
   await waitFor(() => {
-    expect(indicatorOf(id)?.style.ichimoku?.spanAColor).toBe("#5FCDB8");
+    expect(indicatorOf(id)?.style.colors).toEqual(["ind-4", "ind-5", "#5FCDB8", "#4A7FE0", "ind-8"]);
   });
 
   fireEvent.click(screen.getByRole("button", { name: "단기 (7·22·44)" }));
@@ -123,6 +205,7 @@ test("일목균형표 토글·보기 프리셋·구름대 불투명도 변경이
       spanB: 44,
       displacement: 22,
     });
+    expect(indicatorOf(id)?.style.colors).toEqual(["ind-4", "ind-5", "#5FCDB8", "#4A7FE0", "ind-8"]);
     expect(indicatorOf(id)?.style.ichimoku).toEqual({
       showCloud: true,
       showConversion: false,
@@ -131,8 +214,6 @@ test("일목균형표 토글·보기 프리셋·구름대 불투명도 변경이
       showSpanB: true,
       showLagging: false,
       cloudOpacity: 0.3,
-      spanAColor: "#5FCDB8",
-      spanBColor: "#4A7FE0",
     });
   });
 
@@ -237,4 +318,61 @@ test("총잔량 표시 단위는 2×2 그리드와 보조 단위 설명으로 �
 
   revert();
   expect(indicatorOf(id)?.spec).toEqual({ kind: "quoteTotals", unit: "density" });
+});
+
+const COLOR_INVARIANT_CASES: readonly { name: string; spec: IndicatorSpec; style?: Partial<IndicatorConfig["style"]> }[] = [
+  ...KIND_ORDER.map((kind) => ({ name: kind, spec: KINDS[kind].defaults })),
+  {
+    name: "ichimoku(구름대만 보기)",
+    spec: KINDS.ichimoku.defaults,
+    style: {
+      ichimoku: {
+        ...DEFAULT_ICHIMOKU_STYLE,
+        showConversion: false,
+        showBase: false,
+        showLagging: false,
+      },
+    },
+  },
+  {
+    name: "ichimoku(빈 colors)",
+    spec: KINDS.ichimoku.defaults,
+    style: { colors: [] },
+  },
+  { name: "foreignFlow(both)", spec: { kind: "foreignFlow", displayMode: "both", aggregation: "cumulative", unit: "eok" } },
+  { name: "institutionFlow(line)", spec: { kind: "institutionFlow", displayMode: "line", aggregation: "cumulative", unit: "eok" } },
+  { name: "programFlow(share)", spec: { kind: "programFlow", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: true } },
+];
+
+test.each(COLOR_INVARIANT_CASES)("레지스트리 색 불변식($name): 누르지 않은 테마 스와치를 누르면 보이는 부품의 해석 색이 반드시 바뀐다", async (entry) => {
+  const cellId = firstCellId();
+  const colors = entry.style?.colors ?? initialColorsFor(entry.spec, "ind-2");
+  const id = useLayoutStore.getState().addIndicator(
+    cellId,
+    entry.spec,
+    { colors, width: 1, ...entry.style },
+    placementOf(entry.spec),
+  )!;
+  const initial = indicatorOf(id)!;
+
+  const { container } = render(<LiveIchimokuHarness cellId={cellId} initial={initial} onRevertReady={() => {}} foldColors />);
+  const themeRows = [...container.querySelectorAll<HTMLElement>("[data-theme-row]")];
+
+  for (const row of themeRows) {
+    const buttons = [...row.querySelectorAll<HTMLButtonElement>("button")];
+    expect(buttons.length, `${entry.name} 테마 스와치 개수`).toBeGreaterThanOrEqual(12);
+    for (const button of buttons) {
+      const wasPressed = button.getAttribute("aria-pressed") === "true";
+      const before = visibleResolvedColors(indicatorOf(id)!, TEST_TOKENS);
+      fireEvent.click(button);
+      await waitFor(() => {
+        expect(button.getAttribute("aria-pressed"), `${entry.name} ${button.getAttribute("aria-label")}`).toBe("true");
+      });
+      if (!wasPressed) {
+        await waitFor(() => {
+          expect(visibleResolvedColors(indicatorOf(id)!, TEST_TOKENS), `${entry.name} ${button.getAttribute("aria-label")}`).not.toEqual(before);
+        });
+      }
+    }
+  }
 });

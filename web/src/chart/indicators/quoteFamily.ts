@@ -20,7 +20,7 @@ import { TrackedValues } from "../legendShapes";
 import { QuoteFeed, type QuoteKey, type QuoteRange, type QuoteState, type QuoteView } from "../quotes/feed";
 import { QuoteDepthHeatmap, type QuoteDepthLayer } from "../quotes/heatmap";
 import type { IndicatorConfig } from "../settings";
-import type { ThemeTokens } from "../theme";
+import { resolvePartColor, type ThemeTokens } from "../theme";
 import { isIntraday } from "../time";
 import { isQuoteDepth, isQuoteTotals, specName } from "./kinds";
 import type { IndicatorRow, LegendValue, PriceLegendValues } from "./layer";
@@ -353,8 +353,8 @@ export class QuoteIndicatorController {
     if (!isQuoteDepth(config.spec)) {
       return { id: config.id, name: specName(config.spec), color: tokens.down, values: [], state: "hidden", panel: null };
     }
-    const askColor = config.spec.askColor ?? tokens.down;
-    const bidColor = config.spec.bidColor ?? tokens.up;
+    const askColor = resolvePartColor(config, "ask", tokens);
+    const bidColor = resolvePartColor(config, "bid", tokens);
     if (!config.visible) return { id: config.id, name: specName(config.spec), color: askColor, values: [], state: "hidden", panel: null };
     const view = this.depthView(config.id);
     const pt = time !== null && view ? view.at(time) : undefined;
@@ -594,7 +594,7 @@ export class QuoteIndicatorController {
       const view = this.depthView(config.id);
       if (view) {
         const showMicro = config.spec.showSpoof === true || config.spec.showIceberg === true;
-        out.push({ spec: config.spec, view, microEvents: showMicro ? this.microEvents : undefined });
+        out.push({ spec: config.spec, style: config.style, view, microEvents: showMicro ? this.microEvents : undefined });
       }
     }
     return out;

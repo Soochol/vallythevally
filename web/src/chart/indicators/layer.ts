@@ -26,7 +26,7 @@ import { displayBars, type History } from "../barFeed";
 import { TrackedValues } from "../legendShapes";
 import type { QuoteView } from "../quotes/feed";
 import { barOpacityOf, ichimokuStyleOf, overlayHeightOf, volumeOverlayMargins, type IndicatorConfig, type Panel } from "../settings";
-import { indicatorColorValue, type ThemeTokens } from "../theme";
+import { resolvePartColor, type ThemeTokens } from "../theme";
 import { toChartTime } from "../time";
 import type { MagnetCandidate, MagnetSource } from "../drawings/magnet";
 import type { DrawingTarget } from "../drawings/panelTarget";
@@ -36,7 +36,7 @@ import { applyToPoints, DrawQueue, pointAtTime } from "./drawQueue";
 import { FinancialIndicatorStore } from "./financialFamily";
 import { addIchimokuCloud, buildIchimokuCloudPoints, ichimokuLineOpacities, ichimokuLineWidth, ichimokuPalette, ichimokuSwatchColor, type IchimokuCloudSeries } from "./ichimokuCloud";
 import { computeAnchoredVwap, resolveQuickAnchor } from "./anchoredVwap";
-import { isAnchoredVwap, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isMicroFeed, isProPriceOverlay, isProgramFlow, isQuoteDepth, isQuoteTotals, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type QuoteTotalsSpec, type TapeVelocitySpec, isBarLine, lineColor, placementsOf, specLines, specName, nameParts, type NameToken } from "./kinds";
+import { isAnchoredVwap, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isMicroFeed, isProPriceOverlay, isProgramFlow, isQuoteDepth, isQuoteTotals, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type QuoteTotalsSpec, type TapeVelocitySpec, isBarLine, placementsOf, specLines, specName, nameParts, type NameToken } from "./kinds";
 import { computeBarVolumeProfile } from "./volumeProfile";
 import { InvestorFlowController, type InvestorFamilyDeps, type InvestorTarget } from "./investorFamily";
 import { type MicroFamilyDeps, MicroIndicatorController, type MicroTarget, tickCvdLineValue } from "./microFamily";
@@ -955,9 +955,9 @@ export class IndicatorLayer {
           ? []
           : config.spec.kind === "ichimoku"
             ? this.ichimokuLegendValues(config, s, time, tokens)
-            : s.lines.map((line, i) => {
+            : s.lines.map((line) => {
                 const pt = pointAtTime(line.points, time);
-                const color = isBarLine(line.id) ? tokens.text2 : indicatorColorValue(tokens, lineColor(config.spec, config.style.colors, i));
+                const color = isBarLine(line.id) ? tokens.text2 : resolvePartColor(config, line.id, tokens);
                 return { text: this.legendText(config, pt), color };
               });
       const primary = lines.findIndex((l) => !isBarLine(l));
@@ -966,8 +966,8 @@ export class IndicatorLayer {
         name: specName(config.spec),
         tokens: nameParts(config.spec).tokens,
         color: config.spec.kind === "ichimoku"
-          ? ichimokuSwatchColor(ichimokuStyleOf(config.style), ichimokuPalette(tokens, config.style.colors, ichimokuStyleOf(config.style)))
-          : primary < 0 ? tokens.text2 : indicatorColorValue(tokens, lineColor(config.spec, config.style.colors, primary)),
+          ? ichimokuSwatchColor(ichimokuStyleOf(config.style), ichimokuPalette(tokens, config.style.colors))
+          : primary < 0 ? tokens.text2 : resolvePartColor(config, lines[primary]!, tokens),
         values,
         state,
         panel: panelInfo,
@@ -1412,14 +1412,15 @@ export class IndicatorLayer {
 
   private cloudOptions(config: IndicatorConfig) {
     const style = ichimokuStyleOf(config.style);
-    const palette = ichimokuPalette(this.host.tokens(), config.style.colors, style);
+    const tokens = this.host.tokens();
+    const opacities = ichimokuLineOpacities(tokens.chartBg);
     return {
       visible: config.visible && style.showCloud,
       priceLineVisible: false,
       lastValueVisible: false,
       title: "",
-      bullColor: palette.spanA,
-      bearColor: palette.spanB,
+      bullColor: resolvePartColor(config, "cloudBull", tokens, opacities.spanA),
+      bearColor: resolvePartColor(config, "cloudBear", tokens, opacities.spanB),
       opacity: style.cloudOpacity,
       priceFormat: this.priceFormat(config),
       autoscaleInfoProvider: this.host.scalePriceOnly?.() ? EXCLUDE_AUTOSCALE : undefined,
@@ -1436,7 +1437,7 @@ export class IndicatorLayer {
   private ichimokuLineStyle(config: IndicatorConfig, id: LineId) {
     const style = ichimokuStyleOf(config.style);
     const tokens = this.host.tokens();
-    const palette = ichimokuPalette(tokens, config.style.colors, style);
+    const palette = ichimokuPalette(tokens, config.style.colors);
     const opacities = ichimokuLineOpacities(tokens.chartBg);
     const baseWidth = config.style.width;
     switch (id) {
@@ -1464,7 +1465,7 @@ export class IndicatorLayer {
 
   private ichimokuLegendValues(config: IndicatorConfig, s: Shown, time: UnixSeconds, tokens: ThemeTokens): LegendValue[] {
     const style = ichimokuStyleOf(config.style);
-    const palette = ichimokuPalette(tokens, config.style.colors, style);
+    const palette = ichimokuPalette(tokens, config.style.colors);
     const out: LegendValue[] = [];
     const labels: Partial<Record<LineId, { shown: boolean; color: string }>> = {
       conversion: { shown: style.showConversion, color: palette.conversion },
@@ -1493,7 +1494,7 @@ export class IndicatorLayer {
   private lineOptions(config: IndicatorConfig, id: LineId, i: number) {
     const common = { visible: config.visible, priceLineVisible: false, lastValueVisible: config.panel !== "price" && i === 0 && this.isAxisLeader(config), title: "" };
     if (isQuoteTotals(config.spec)) {
-      const color = id === "quoteAsk" ? this.host.tokens().down : this.host.tokens().up;
+      const color = resolvePartColor(config, id, this.host.tokens());
       return { ...common, color, lineWidth: 2 as const, crosshairMarkerVisible: false };
     }
     const autoscaleInfoProvider = this.host.scalePriceOnly?.() ? EXCLUDE_AUTOSCALE : undefined;
@@ -1501,7 +1502,7 @@ export class IndicatorLayer {
       const ichi = this.ichimokuLineStyle(config, id);
       if (ichi) return { ...common, ...ichi, halo: config.id === this.previewId, ...(isOverlay(config, id) ? { autoscaleInfoProvider } : {}) };
     }
-    const color = indicatorColorValue(this.host.tokens(), lineColor(config.spec, config.style.colors, i));
+    const color = resolvePartColor(config, id, this.host.tokens());
     if (isBarLine(id) || (isFinancial(config.spec) && isFinancialBar(config.spec.kind))) return common;
     const line = { ...common, color, lineWidth: config.style.width, lineStyle: "solid" as const, opacity: 1 };
     return isOverlay(config, id) ? { ...line, halo: config.id === this.previewId, autoscaleInfoProvider } : { ...line, crosshairMarkerVisible: false };
