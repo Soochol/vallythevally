@@ -62,6 +62,7 @@ pub(super) enum WriteMode {
     NullNumber,
     Reject,
     BusinessReject,
+    RateLimited,
 }
 
 pub(super) fn write_reply(mode: WriteMode) -> Result<HttpResponse, TransportError> {
@@ -74,6 +75,11 @@ pub(super) fn write_reply(mode: WriteMode) -> Result<HttpResponse, TransportErro
         WriteMode::NullNumber => ok(json!({"ord_no": null, "return_code": 0, "return_msg": "정상"}), None),
         WriteMode::Reject => ok(json!({"return_code": 20, "return_msg": "주문이 거부되었습니다"}), None),
         WriteMode::BusinessReject => ok(json!({"return_code": 20, "return_msg": "[2000](508975:합성 가격 밴드 사유)"}), None),
+        WriteMode::RateLimited => Ok(HttpResponse {
+            status: 429,
+            next_key: None,
+            body: json!({"return_code": 5, "return_msg": "허용된 요청 개수를 초과하였습니다[1700:허용된 API 요청 개수를 초과하였습니다. 유량=5, API ID=kt10000]"}).to_string(),
+        }),
     }
 }
 
