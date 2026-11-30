@@ -1,6 +1,6 @@
 import type { Bar } from "../../api/generated/Bar";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import type { BoardAxis } from "./board";
+import { cumulativeUntil, type BoardAxis, type BrokerTrack } from "./board";
 
 const KST_OFFSET_MS = 9 * 3600 * 1000;
 const KST_OFFSET_SECONDS = 9 * 3600;
@@ -26,6 +26,29 @@ export function priceAt(bars: readonly Bar[], t: UnixSeconds): number | null {
     }
   }
   return found < 0 ? null : bars[found]!.c;
+}
+
+export function estimatedAvgPrice(
+  track: BrokerTrack,
+  bars: readonly Bar[],
+  cursor: UnixSeconds | null,
+): number | null {
+  if (bars.length === 0 || track.events.length === 0) return null;
+  const cumulative = cumulativeUntil(track, cursor);
+  if (cumulative === null) return null;
+  const side = cumulative >= 0 ? 1 : -1;
+  let qtySum = 0;
+  let weightedSum = 0;
+  for (const event of track.events) {
+    if (cursor !== null && event.t > cursor) break;
+    if (Math.sign(event.net) !== side) continue;
+    const price = priceAt(bars, event.t);
+    if (price === null) continue;
+    const qty = Math.abs(event.net);
+    qtySum += qty;
+    weightedSum += qty * price;
+  }
+  return qtySum === 0 ? null : Math.round(weightedSum / qtySum);
 }
 
 export function kstDateOf(unixMs: number): string {

@@ -245,6 +245,11 @@ export function eventsUntil(track: BrokerTrack, t: UnixSeconds | null, limit: nu
   return result;
 }
 
+export function eventCountUntil(track: BrokerTrack, t: UnixSeconds | null): number {
+  if (t === null) return track.events.length;
+  return lastIndexAtOrBefore(track.events, t) + 1;
+}
+
 export function cumulativeUntil(track: BrokerTrack, t: UnixSeconds | null): number | null {
   if (t === null) return track.cumulative;
   const index = lastIndexAtOrBefore(track.events, t);

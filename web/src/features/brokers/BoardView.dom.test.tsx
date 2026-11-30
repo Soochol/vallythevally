@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
+import type { Bar } from "../../api/generated/Bar";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import type { BoardAxis, BrokerTrack } from "./board";
 import { BoardView } from "./BoardView";
@@ -190,4 +191,79 @@ test("막대 모드는 순위 배지·규모 막대·축척 표지·정각 눈�
   expect(cards[4]!.querySelector('[data-testid="broker-time-axis"]')).not.toBeNull();
   expect(cards[9]!.querySelector('[data-testid="broker-time-axis"]')).not.toBeNull();
   expect(cards[0]!.querySelector('[data-testid="broker-time-axis"]')).toBeNull();
+});
+
+test("복합 모드는 숫자 레일에 건수·추정가·최근 3건을 보이고 분봉이 없으면 대시를 보인다", () => {
+  const pair: readonly BrokerTrack[] = [
+    {
+      code: "151",
+      name: "키움",
+      cumulative: 700,
+      events: [
+        { t: at("09:01:00"), net: 100, cumulative: 100, first: true, gap: false },
+        { t: at("09:02:00"), net: 100, cumulative: 200, first: false, gap: false },
+        { t: at("09:03:00"), net: 200, cumulative: 400, first: false, gap: false },
+        { t: at("09:04:00"), net: 300, cumulative: 700, first: false, gap: false },
+      ],
+    },
+    {
+      code: "143",
+      name: "한투",
+      cumulative: -500,
+      events: [
+        { t: at("09:02:00"), net: -200, cumulative: -200, first: true, gap: false },
+        { t: at("09:04:00"), net: -300, cumulative: -500, first: false, gap: false },
+      ],
+    },
+  ];
+  const bars: readonly Bar[] = [
+    { t: at("09:01:00"), o: 70_000, h: 70_000, l: 70_000, c: 70_000, v: 10 },
+    { t: at("09:02:00"), o: 71_000, h: 71_000, l: 71_000, c: 71_000, v: 10 },
+    { t: at("09:03:00"), o: 72_000, h: 72_000, l: 72_000, c: 72_000, v: 10 },
+    { t: at("09:04:00"), o: 73_000, h: 73_000, l: 73_000, c: 73_000, v: 10 },
+  ];
+
+  const { rerender } = render(
+    <BoardView
+      tracks={pair}
+      bars={bars}
+      axis={AXIS}
+      gaps={[]}
+      mode="both"
+      cursor={null}
+      selected={null}
+      onSelect={() => {}}
+      onCursor={() => {}}
+    />,
+  );
+
+  const rails = screen.getAllByTestId("broker-numbers");
+  expect(rails).toHaveLength(2);
+  expect(rails[0]!.textContent).toContain("건수");
+  expect(rails[0]!.textContent).toContain("추정매수가");
+  expect(rails[0]!.querySelector('[data-testid="broker-event-count"]')!.textContent).toBe("4");
+  expect(rails[0]!.querySelector('[data-testid="broker-est-price"]')!.textContent).toBe("72,000");
+  const kiwoomRecent = rails[0]!.querySelectorAll('[data-testid="broker-number-row"]');
+  expect(kiwoomRecent).toHaveLength(3);
+  expect(kiwoomRecent[0]!.textContent).toBe("09:04+300");
+  expect(kiwoomRecent[2]!.textContent).toBe("09:02+100");
+
+  expect(rails[1]!.textContent).toContain("추정매도가");
+  expect(rails[1]!.querySelector('[data-testid="broker-event-count"]')!.textContent).toBe("2");
+  expect(rails[1]!.querySelector('[data-testid="broker-est-price"]')!.textContent).toBe("72,200");
+
+  rerender(
+    <BoardView
+      tracks={pair}
+      bars={[]}
+      axis={AXIS}
+      gaps={[]}
+      mode="both"
+      cursor={null}
+      selected={null}
+      onSelect={() => {}}
+      onCursor={() => {}}
+    />,
+  );
+  expect(screen.getAllByTestId("broker-est-price")[0]!.textContent).toBe("-");
 });

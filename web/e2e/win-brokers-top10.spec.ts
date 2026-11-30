@@ -1,4 +1,6 @@
 import type { Page } from "@playwright/test";
+import type { Bar } from "../src/api/generated/Bar";
+import type { BarsPage } from "../src/api/generated/BarsPage";
 import type { BrokerDay } from "../src/api/generated/BrokerDay";
 import type { FeedBrokers } from "../src/api/generated/FeedBrokers";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
@@ -190,4 +192,58 @@ test("막대 레이아웃은 1440px 2열 열우선과 360px 1열에서 넘침 �
   await expect(cards).toHaveCount(12);
   const allNarrowOverflow = await win.locator(".br-body").evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(allNarrowOverflow).toBeLessThanOrEqual(1);
+});
+
+test("복합 모드는 1440px 옆 레일에 건수·추정가·최근 3건을 보이고 360px에서는 KPI 줄로 내려가며 넘치지 않는다", async ({ page, scenario }) => {
+  const minuteBars: readonly Bar[] = [
+    { t: at("09:30:00"), o: 71_000, h: 71_200, l: 70_900, c: 71_000, v: 100 },
+    { t: at("09:31:00"), o: 71_200, h: 71_600, l: 71_100, c: 71_500, v: 120 },
+  ];
+  scenario.on((url) => url.pathname === "/api/bars" && url.searchParams.get("period") === "1m", () => ({
+    body: {
+      symbol: "005930",
+      venue: "combined",
+      period: "1m",
+      bars: [...minuteBars],
+      current: null,
+      nextBefore: null,
+      seq: null,
+    } satisfies BarsPage,
+  }));
+
+  await openBrokersWithSnapshots(page, scenario, TWELVE_BROKERS_SNAPSHOTS);
+  const win = window_(page);
+  await expect(win.getByTestId("broker-card")).toHaveCount(10);
+
+  const kiwoom = card(page, "키움");
+  const mirae = card(page, "미래");
+  const kiwoomBarsBox = (await kiwoom.getByTestId("broker-bars").boundingBox())!;
+  const kiwoomRailBox = (await kiwoom.getByTestId("broker-numbers").boundingBox())!;
+  expect(kiwoomRailBox.x).toBeGreaterThan(kiwoomBarsBox.x + kiwoomBarsBox.width - 2);
+
+  await expect(kiwoom.getByTestId("broker-numbers")).toContainText("추정매수가");
+  await expect(kiwoom.getByTestId("broker-est-price")).toHaveText("71,000");
+  await expect(kiwoom.getByTestId("broker-event-count")).toHaveText("1");
+  await expect(kiwoom.getByTestId("broker-rail-recent")).toBeVisible();
+  await expect(mirae.getByTestId("broker-numbers")).toContainText("추정매도가");
+  await expect(mirae.getByTestId("broker-est-price")).toHaveText("71,000");
+
+  const wideOverflow = await win.locator(".br-body").evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(wideOverflow).toBeLessThanOrEqual(1);
+
+  await win.evaluate((el) => {
+    const target = el as HTMLElement;
+    target.style.width = "360px";
+    target.style.maxWidth = "360px";
+  });
+
+  await expect(win.locator(".br-cards")).toHaveAttribute("data-cols", "1");
+  const narrowBarsBox = (await kiwoom.getByTestId("broker-bars").boundingBox())!;
+  const narrowRailBox = (await kiwoom.getByTestId("broker-numbers").boundingBox())!;
+  expect(narrowRailBox.y).toBeGreaterThanOrEqual(narrowBarsBox.y + narrowBarsBox.height - 2);
+  await expect(kiwoom.getByTestId("broker-rail-recent")).toBeHidden();
+  await expect(kiwoom.getByTestId("broker-rail-recent")).toBeAttached();
+
+  const narrowOverflow = await win.locator(".br-body").evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(narrowOverflow).toBeLessThanOrEqual(1);
 });
