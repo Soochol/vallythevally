@@ -1,0 +1,104 @@
+use std::collections::VecDeque;
+
+use axum::body::Bytes;
+use contract::feed::{BookState, FeedBody, FeedFrame, FrameKind, MAX_TRADES_PER_FRAME, QuoteState, Sequence, StreamKey, TradePrint};
+use contract::ingest::MarketData;
+
+#[derive(Debug, Default)]
+pub struct Stream {
+    seq: Sequence,
+    ring: VecDeque<(Sequence, Bytes)>,
+    recent: VecDeque<TradePrint>,
+    book: Option<BookState>,
+    quote: Option<QuoteState>,
+    pending_trades: Vec<TradePrint>,
+    pending_state: bool,
+}
+
+fn encode(key: StreamKey, kind: FrameKind, sequence: Sequence, body: FeedBody) -> Bytes {
+    let frame = FeedFrame { kind, venue: key.venue, symbol: key.symbol, sequence, body };
+    Bytes::from(frame.to_bytes().expect("허브가 만드는 프레임은 상한 안이다"))
+}
+
+impl Stream {
+    pub fn seq(&self) -> Sequence {
+        self.seq
+    }
+
+    pub fn has_data(&self) -> bool {
+        self.seq.0 > 0
+    }
+
+    pub fn absorb(&mut self, data: MarketData) {
+        match data {
+            MarketData::Trades { prints, .. } => self.pending_trades.extend(prints),
+            MarketData::Book { state, .. } => {
+                self.book = Some(state);
+                self.pending_state = true;
+            }
+            MarketData::Quote { state, .. } => {
+                self.quote = Some(state);
+                self.pending_state = true;
+            }
+        }
+    }
+
+    fn push_frame(&mut self, key: StreamKey, body: FeedBody, ring_frames: usize) {
+        self.seq = self.seq.next().expect("순번은 u64를 넘지 않는다");
+        let bytes = encode(key, FrameKind::Delta, self.seq, body);
+        self.ring.push_back((self.seq, bytes));
+        while self.ring.len() > ring_frames {
+            self.ring.pop_front();
+        }
+    }
+
+    pub fn seal(&mut self, key: StreamKey, ring_frames: usize, recent_prints: usize) -> bool {
+        let before = self.seq;
+        if !self.pending_trades.is_empty() {
+            let prints = std::mem::take(&mut self.pending_trades);
+            for chunk in prints.chunks(MAX_TRADES_PER_FRAME) {
+                self.push_frame(key, FeedBody::Trades(chunk.to_vec()), ring_frames);
+            }
+            self.recent.extend(prints);
+            while self.recent.len() > recent_prints {
+                self.recent.pop_front();
+            }
+        }
+        if std::mem::take(&mut self.pending_state) {
+            let body = match (self.book.clone(), self.quote) {
+                (Some(book), _) => FeedBody::Book(book),
+                (None, Some(quote)) => FeedBody::Quote(quote),
+                (None, None) => return self.seq != before,
+            };
+            self.push_frame(key, body, ring_frames);
+        }
+        self.seq != before
+    }
+
+    pub fn snapshot(&self, key: StreamKey) -> Option<Bytes> {
+        if !self.has_data() {
+            return None;
+        }
+        let body = match (&self.book, self.quote) {
+            (Some(book), _) => FeedBody::Book(book.clone()),
+            (None, Some(quote)) => FeedBody::Quote(quote),
+            (None, None) => FeedBody::Trades(self.recent.iter().rev().take(MAX_TRADES_PER_FRAME).rev().copied().collect()),
+        };
+        Some(encode(key, FrameKind::Snapshot, self.seq, body))
+    }
+
+    pub fn latest(&self) -> Option<Bytes> {
+        self.ring.back().map(|(_, bytes)| bytes.clone())
+    }
+
+    pub fn after(&self, cursor: Sequence) -> Option<Vec<Bytes>> {
+        if cursor >= self.seq {
+            return Some(Vec::new());
+        }
+        let first = self.ring.front()?.0;
+        if first.0 > cursor.0 + 1 {
+            return None;
+        }
+        Some(self.ring.iter().filter(|(seq, _)| *seq > cursor).map(|(_, bytes)| bytes.clone()).collect())
+    }
+}

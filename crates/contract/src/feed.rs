@@ -67,7 +67,7 @@ impl FeedVenue {
 #[ts(export, export_to = "contract/")]
 pub struct SymbolId(pub u32);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, PartialOrd, Ord, Serialize, Deserialize, TS)]
 #[serde(transparent)]
 #[ts(export, export_to = "contract/", type = "number")]
 pub struct Sequence(pub u64);
@@ -439,6 +439,7 @@ pub enum FeedServerMessage {
     },
     Source {
         symbol_id: SymbolId,
+        channel: FeedChannel,
         venue: FeedVenue,
         state: SourceState,
     },
