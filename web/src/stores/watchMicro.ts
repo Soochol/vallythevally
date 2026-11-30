@@ -105,14 +105,7 @@ export class WatchMicroBook {
     }
     const next = [...seen];
     if (sameList(next, this.watched)) return;
-    const nextSet = new Set(next);
     this.watched = next;
-    for (const code of [...this.rows.keys()]) {
-      if (!nextSet.has(code)) {
-        this.rows.delete(code);
-        this.notify(code);
-      }
-    }
     this.stopPolling();
     if (next.length === 0) return;
     if (this.status === "disabled") return;

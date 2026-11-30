@@ -136,7 +136,7 @@ describe("QuoteBook", () => {
     expect(price("000660")).toBe(181_000);
   });
 
-  test("목록에서 빠진 종목은 값과 limited를 지우고, 다시 들어오면 REST를 한 번 더 부른다", async () => {
+  test("목록에서 빠진 종목은 마지막 값을 stale로 유지하고 limited를 지우며, 다시 들어오면 REST로 갱신한다", async () => {
     const { book, fetches, price, realtime, emit } = setup();
     const release = book.lease(["005930", "000660"]);
     await settle();
@@ -146,16 +146,20 @@ describe("QuoteBook", () => {
     release();
     const again = book.lease(["005930"]);
     await settle();
-    expect(book.get("000660")).toEqual({ quote: undefined, limited: false, stale: false });
+    expect(book.get("000660")).toEqual({ quote: quote("000660", 180_000), limited: false, stale: true });
     realtime(quote("000660", 182_000));
     fetches[0]!.resolve([quote("000660", 179_000, "polled")]);
     await settle();
-    expect(price("000660")).toBeUndefined();
+    expect(price("000660")).toBe(180_000);
 
     again();
     book.lease(["005930", "000660"]);
     await settle();
     expect(fetches.map((f) => f.symbols)).toEqual([["005930", "000660"], ["000660"]]);
+    expect(price("000660")).toBe(180_000);
+    fetches[1]!.resolve([quote("000660", 183_000, "polled")]);
+    await settle();
+    expect(price("000660")).toBe(183_000);
   });
 
   test("빠졌다가 서버가 새로 알리기 전에 다시 들어온 종목은 마지막 watch_limited대로 실시간 아님이다", async () => {
