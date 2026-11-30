@@ -65,14 +65,14 @@
 .hm-map-frame[data-fill] { height: 100%; }
 .hm-map { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 0; background: var(--bg); }
 .hm-map[data-fill] { height: 100%; aspect-ratio: auto; }
-.hm-tile { position: absolute; box-sizing: border-box; overflow: hidden; padding: 0; border: var(--size-1) solid var(--bg); color: var(--text); text-align: left; transition: opacity var(--dur) var(--ease); }
+.hm-tile { position: absolute; box-sizing: border-box; overflow: hidden; padding: 0; border: 0 solid var(--bg); border-width: 0 var(--size-1) var(--size-1) 0; color: var(--text); text-align: left; transition: opacity var(--dur) var(--ease); }
 .hm-tile:hover, .hm-tile:focus-visible { z-index: 1; box-shadow: inset 0 0 0 var(--size-2) var(--accent); }
 .hm-tile[data-strong="true"] { color: var(--tile-ink-strong); }
 .hm-tile[data-dim="true"] { opacity: 0.16; }
-.hm-tile-text { display: flex; flex-direction: column; gap: 0; padding: var(--size-1) var(--size-3); font-size: var(--fs-xs); line-height: 1.15; }
-.hm-tile-name { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: var(--name-lines, 1); font-weight: 600; overflow-wrap: anywhere; }
-.hm-tile-rate { font-variant-numeric: tabular-nums; }
-.hm-tile[data-big="true"] .hm-tile-name { font-size: var(--fs-b); }
+.hm-tile-text { display: flex; flex-direction: column; gap: 0; padding: var(--size-2) var(--size-4); font-size: var(--fs-xs); line-height: 1.15; }
+.hm-tile-name { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: var(--name-lines, 1); font-size: var(--fs-s); font-weight: 700; overflow-wrap: anywhere; }
+.hm-tile-rate { font-size: var(--fs-xs); font-weight: 500; font-variant-numeric: tabular-nums; }
+.hm-tile[data-big="true"] .hm-tile-name { font-size: var(--fs-m); }
 .hm-tile[data-big="true"] .hm-tile-rate { font-size: var(--fs-s); }
 .hm-tile-rate[data-expected="true"] { display: flex; max-width: 100%; }
 .hm-tile-rate-value { min-width: 0; overflow: hidden; }
@@ -89,8 +89,8 @@
 .hm-tile-card dd[data-side="down"] { color: var(--down); }
 .hm-tile-card-hint { margin: var(--size-4) 0 0; padding-top: var(--size-4); border-top: var(--size-1) solid var(--line); color: var(--text-3); font-size: var(--fs-xs); white-space: nowrap; }
 
-.hm-groups { display: grid; gap: 0; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--size-360)), 1fr)); }
-.hm-group { display: flex; flex-direction: column; gap: 0; min-width: 0; padding: 0; border-right: var(--size-1) solid var(--line); border-bottom: var(--size-1) solid var(--line); border-radius: 0; background: var(--bg); }
+.hm-groups { display: grid; gap: var(--size-2); grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--size-360)), 1fr)); }
+.hm-group { display: flex; flex-direction: column; gap: 0; min-width: 0; padding: 0; border-radius: 0; background: var(--bg); }
 .hm-group-head { display: flex; align-items: center; gap: var(--size-6); height: var(--size-22); padding: 0 var(--size-2) 0 var(--size-6); overflow: hidden; border-top: var(--size-2) solid var(--hm-anchor-rule); background: var(--surface); white-space: nowrap; }
 .hm-group-head h2 { flex: none; max-width: 40%; margin: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-b); font-weight: 700; }
 .hm-group-count { flex: none; color: var(--text-3); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -332,7 +332,7 @@
   .hm-list-search-clear { width: var(--touch-min); height: var(--touch-min); }
   .hm-search-count { order: 4; }
   .hm-body { gap: var(--size-10); }
-  .hm-group { gap: var(--size-4); padding-top: var(--size-6); border-right: 0; }
+  .hm-group { gap: var(--size-4); padding-top: var(--size-6); }
   .hm-group-note, .hm-atlas-empty-list, .hm-zoom-crumb { padding: 0; }
   .hm-group-head { flex-wrap: wrap; height: auto; min-height: var(--touch-min); padding: 0 0 0 var(--size-6); row-gap: var(--size-2); }
   .hm-summary { flex-wrap: wrap; white-space: normal; gap: var(--size-2) var(--size-10); }
