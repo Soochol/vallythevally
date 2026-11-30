@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type UIEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type UIEvent } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Venue } from "../../api/generated/Venue";
 import type { WindowId } from "../../layout/kinds";
@@ -22,7 +22,7 @@ import { EmptyState } from "../overlay/State";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { TradeRow } from "./TradeRow";
 import { TradesSettingsPopover } from "./TradesSettingsPopover";
-import { cumulativeDayVolume, formatSecond, LOAD_AHEAD_ROWS, MIN_AMOUNT_OPTIONS, minAmountWon, pendingTradeCount, recentBuySell, visibleEntries, type MinAmountKey } from "./tape";
+import { cumulativeDayVolume, formatSecond, LOAD_AHEAD_ROWS, MIN_AMOUNT_OPTIONS, minAmountWon, pendingTradeCount, recentBuySell, syncDayVolumeAnchor, visibleEntries, type DayVolumeAnchor, type MinAmountKey } from "./tape";
 import { useOlderTrades } from "./useOlderTrades";
 import { useTradeTape } from "./useTradeTape";
 import "./trades.css";
@@ -44,7 +44,11 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
   const setMinKey = useUiStore((s) => s.setTradesMinAmount);
   const minWon = minAmountWon(minKey);
   const { state, dispatch, history, historyDone, rejected, connected, downSince, retry } = useTradeTape(marketSocket, code, venue, undefined, windowVisible && isLive, minWon);
-  const quote = useDayQuote(code, venue, windowVisible);
+  const effectiveVenue = state.historyVenue ?? venue;
+  const quote = useDayQuote(code, effectiveVenue, windowVisible);
+  const [dayVolumeAnchor, setDayVolumeAnchor] = useState<DayVolumeAnchor | null>(null);
+  const activeDayAnchor = syncDayVolumeAnchor(dayVolumeAnchor, effectiveVenue, quote.volume, quote.updatedAt, state.liveTotals);
+  if (activeDayAnchor !== dayVolumeAnchor) setDayVolumeAnchor(activeDayAnchor);
   const replay = useTradesReplay(code, cursor, venue, minWon, id);
   const previousClose =
     replay.kind === "past"
@@ -61,7 +65,6 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
     if (heldRef.current) dispatchRef.current({ type: "release" });
   }, []);
 
-  const effectiveVenue = state.historyVenue ?? venue;
   const loadOlder = useOlderTrades(code, effectiveVenue, minWon, windowVisible && isLive, dispatch);
   const liveView = isLive ? visibleEntries(state, effectiveVenue, minWon) : null;
   const entries = replay.kind === "past" ? replay.entries : replay.kind === "live" ? liveView!.entries : [];
@@ -73,7 +76,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
     replay.kind === "past"
       ? replay.cumVolume
       : replay.kind === "live"
-        ? cumulativeDayVolume(state, effectiveVenue, quote.volume)
+        ? cumulativeDayVolume(state, effectiveVenue, quote.volume, activeDayAnchor?.liveTotals)
         : null;
   const integratedOnly =
     replay.kind === "past"

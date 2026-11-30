@@ -106,7 +106,7 @@ export function useOrderWrites(
   const broker = account?.broker ?? "kiwoom";
   const accountText = accountNumberText(broker, account?.tail ?? null);
   const writeScope = `${account?.state ?? ""}|${accountRef ?? ""}`;
-  useEffect(() => () => pendingWrites.clear(), [writeScope]);
+  useEffect(() => () => pendingWrites.clear({ owner: windowId, scope: writeScope }), [windowId, writeScope]);
 
   const setForPlan = useCallback((plan: Pick<Plan<unknown>, "symbolCode" | "symbolName">, next: OrderStatus) => {
     setStatusEntry({ status: next, symbolCode: plan.symbolCode, symbolName: plan.symbolName });
@@ -121,7 +121,7 @@ export function useOrderWrites(
     const coalesced = plan.coalesce ? orderLedger.issue(ledgerKey) : null;
     if (coalesced && !coalesced.send) return;
     const commandId = coalesced?.id ?? orderLedger.issueEach(windowId, ledgerKey);
-    pendingWrites.begin(plan.mark);
+    pendingWrites.begin({ ...plan.mark, owner: windowId, scope: writeScope });
     setQueued((n) => n + 1);
     tail.current = tail.current.then(async () => {
       if (guardRef.current?.blocked) {
@@ -151,7 +151,7 @@ export function useOrderWrites(
         void queryClient.invalidateQueries({ queryKey: EXECUTION_FORENSICS_QUERY_KEY });
       }
     });
-  }, [queryClient, accountRef, accountText, windowId, setForPlan]);
+  }, [queryClient, accountRef, accountText, windowId, writeScope, setForPlan]);
 
   const place = useCallback((r: PlaceRequest) => {
     primeOrderSound();

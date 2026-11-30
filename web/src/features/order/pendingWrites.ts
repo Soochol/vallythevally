@@ -8,7 +8,14 @@ export type PendingState = "sending" | "canceling" | "modifying";
 interface Stamped {
   readonly code: string;
   readonly since: number;
+  readonly owner?: string;
+  readonly scope?: string;
 }
+
+export type PendingWriteFilter =
+  | { readonly code: string; readonly owner?: string; readonly scope?: string }
+  | { readonly owner: string; readonly code?: string; readonly scope?: string }
+  | { readonly scope: string; readonly code?: string; readonly owner?: string };
 
 export type PendingWrite = Stamped & (
   | { readonly kind: "sending"; readonly key: string; readonly side: OrderSide; readonly price: number; readonly quantity: number; readonly listedWhenIn: number }
@@ -47,13 +54,18 @@ export interface PendingWrites {
   resolve(key: string, replacements: readonly PendingDraft[]): void;
   observe(code: string, fetched: OpenOrdersFetch): void;
   has(key: string): boolean;
-  clear(code?: string): void;
+  clear(target?: string | PendingWriteFilter): void;
   sweep(): void;
   subscribe(listener: () => void): () => void;
   snapshot(): readonly PendingWrite[];
 }
 
 const keyOf = (write: PendingWrite): string | null => "key" in write ? write.key : null;
+
+const matchesFilter = (write: PendingWrite, filter: PendingWriteFilter): boolean =>
+  (filter.code === undefined || write.code === filter.code)
+  && (filter.owner === undefined || write.owner === filter.owner)
+  && (filter.scope === undefined || write.scope === filter.scope);
 
 export function createPendingWrites(now: () => number = Date.now): PendingWrites {
   let writes: readonly PendingWrite[] = [];
@@ -71,13 +83,22 @@ export function createPendingWrites(now: () => number = Date.now): PendingWrites
   return {
     begin: (draft) => set([...writes, stamp(draft)]),
     resolve(key, replacements) {
-      const live = writes.some((write) => keyOf(write) === key);
-      set([...writes.filter((write) => keyOf(write) !== key), ...(live ? replacements.map(stamp) : [])]);
-      if (live) remember(replacements);
+      const live = writes.find((write) => keyOf(write) === key);
+      if (live === undefined) return;
+      const inherited = {
+        ...(live.owner !== undefined ? { owner: live.owner } : {}),
+        ...(live.scope !== undefined ? { scope: live.scope } : {}),
+      };
+      set([...writes.filter((write) => keyOf(write) !== key), ...replacements.map((draft) => stamp({ ...inherited, ...draft }))]);
+      remember(replacements);
     },
     observe: (code, fetched) => set(settleAgainstOpenOrders(writes, code, fetched)),
     has: (key) => writes.some((write) => keyOf(write) === key),
-    clear: (code) => set(code === undefined ? [] : writes.filter((write) => write.code !== code)),
+    clear(target) {
+      if (target === undefined) set([]);
+      else if (typeof target === "string") set(writes.filter((write) => write.code !== target));
+      else set(writes.filter((write) => !matchesFilter(write, target)));
+    },
     sweep,
     subscribe(listener) {
       listeners.add(listener);
