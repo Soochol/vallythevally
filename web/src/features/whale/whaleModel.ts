@@ -1,7 +1,6 @@
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WhaleEvent } from "../../api/generated/WhaleEvent";
 import type { WhaleSide } from "../../api/generated/WhaleSide";
-import { MINUS } from "../../lib/format";
 
 export type WhaleViewMode = "stream" | "rank";
 export type WhaleSideFilter = "all" | WhaleSide;
@@ -22,7 +21,6 @@ export const WHALE_MIN_PRESETS: readonly WhalePreset[] = Object.freeze([
 ]);
 
 export const DEFAULT_WHALE_MIN_WON = 100_000_000;
-export const WHALE_CUSTOM_MIN_WON = 10_000_000;
 
 export interface WhaleRankRow {
   readonly symbol: SymbolCode;
@@ -36,32 +34,6 @@ export interface WhaleRankRow {
   readonly netWon: number;
   readonly lastPrice: number;
   readonly lastAt: number;
-}
-
-export function parseCustomWon(raw: string): number | null {
-  const trimmed = raw.trim().replace(/,/g, "");
-  if (!trimmed) return null;
-  const match = /^(\d+(?:\.\d+)?)\s*(억|만|천만?)?$/.exec(trimmed);
-  if (!match) return null;
-  const value = Number(match[1]);
-  if (!Number.isFinite(value) || value <= 0) return null;
-  const unit = match[2];
-  let won: number;
-  if (unit === "억") won = Math.round(value * 100_000_000);
-  else if (unit === "천" || unit === "천만") won = Math.round(value * 10_000_000);
-  else if (unit === "만") won = Math.round(value * 10_000);
-  else won = value >= 1_000 ? Math.round(value * 10_000) : Math.round(value * 100_000_000);
-  return won >= WHALE_CUSTOM_MIN_WON ? won : WHALE_CUSTOM_MIN_WON;
-}
-
-export function formatWhaleWon(won: number, signed = false): string {
-  const abs = Math.abs(won);
-  const sign = signed ? (won > 0 ? "+" : won < 0 ? MINUS : "") : won < 0 ? MINUS : "";
-  if (abs >= 100_000_000) {
-    const eok = abs / 100_000_000;
-    return `${sign}${eok.toFixed(abs >= 1_000_000_000 ? 1 : 2)}억`;
-  }
-  return `${sign}${Math.round(abs / 10_000).toLocaleString("ko-KR")}만`;
 }
 
 export interface WhaleStreamColumns {

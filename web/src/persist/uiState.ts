@@ -14,6 +14,7 @@ import type { LayoutMode } from "../layout/modes";
 import { DEFAULT_BROKER_PREFS, parseBrokerPrefs, type BrokerPrefs } from "../features/brokers/prefs";
 import { NO_ORDER_ENTRIES, parseOrderEntries, type OrderEntries } from "../features/order/orderEntries";
 import { DEFAULT_ORDER_SETTINGS, parseOrderSettings, type OrderSettings } from "../features/order/orderSettings";
+import { DEFAULT_TRADE_HIGHLIGHT, parseTradeHighlight, type TradeHighlight } from "../features/trades/highlight";
 
 export type Theme = UiState["theme"];
 
@@ -38,6 +39,7 @@ export interface UiPrefs {
   bookReplay: boolean;
   brokers: BrokerPrefs;
   chartPeriodTemplates: PeriodSettingsMap;
+  tradeHighlight: TradeHighlight;
 }
 
 export type UiExtra = Record<string, unknown>;
@@ -60,6 +62,7 @@ export const DEFAULT_UI_PREFS: UiPrefs = {
   bookReplay: false,
   brokers: DEFAULT_BROKER_PREFS,
   chartPeriodTemplates: {},
+  tradeHighlight: DEFAULT_TRADE_HIGHLIGHT,
 };
 
 const isStringArray = (x: unknown): x is string[] => Array.isArray(x) && x.every((s) => typeof s === "string");
@@ -71,7 +74,7 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
     console.warn("UiState가 객체가 아니어서 기본값으로 엽니다", raw);
     return { prefs: DEFAULT_UI_PREFS, extra: {} };
   }
-  const { rightPanel: _rightPanel, panelWidth: _panelWidth, rightPanelWidth: _rightPanelWidth, lastLayoutId, theme, watchCollapsed: _watchCollapsed, recentSymbols, activeWatchlistId, watchColumns, drawing, lastMinute, pinnedMinutes: _pinnedMinutes, collapsedWatchGroups, indicatorWindow: _indicatorWindow, layoutMode, venue, orderSettings, orderEntries, hotkeys, pageLink, bookReplay, brokers, chartPeriodTemplates, revision: _revision, ...extra } = raw as Record<string, unknown>;
+  const { rightPanel: _rightPanel, panelWidth: _panelWidth, rightPanelWidth: _rightPanelWidth, lastLayoutId, theme, watchCollapsed: _watchCollapsed, recentSymbols, activeWatchlistId, watchColumns, drawing, lastMinute, pinnedMinutes: _pinnedMinutes, collapsedWatchGroups, indicatorWindow: _indicatorWindow, layoutMode, venue, orderSettings, orderEntries, hotkeys, pageLink, bookReplay, brokers, chartPeriodTemplates, tradeHighlight, revision: _revision, ...extra } = raw as Record<string, unknown>;
   const bad: string[] = [];
   const pick = <T>(key: string, value: unknown, ok: (x: unknown) => x is T, fallback: T, missingOk = false): T => {
     if (ok(value)) return value;
@@ -99,6 +102,7 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
     bookReplay: pick("bookReplay", bookReplay, (x): x is boolean => typeof x === "boolean", DEFAULT_UI_PREFS.bookReplay, true),
     brokers: parseBrokerPrefs(brokers),
     chartPeriodTemplates: parsedChartPeriodTemplates.templates,
+    tradeHighlight: parseTradeHighlight(tradeHighlight),
     lastMinute: pick("lastMinute", lastMinute, (x): x is MinutePeriod => typeof x === "string" && isMinutePeriod(x), DEFAULT_UI_PREFS.lastMinute, true),
     collapsedWatchGroups: [...new Set(pick("collapsedWatchGroups", collapsedWatchGroups, isStringArray, [], true))],
   };
