@@ -45,12 +45,13 @@ interface SegmentTabsProps<T extends string> {
   values: readonly T[];
   labels: Record<T, string>;
   value: T;
+  size: "xs" | "sm";
   onSelect(value: T): void;
 }
 
-function SegmentTabs<T extends string>({ label, values, labels, value, onSelect }: SegmentTabsProps<T>) {
+function SegmentTabs<T extends string>({ label, values, labels, value, size, onSelect }: SegmentTabsProps<T>) {
   return (
-    <div role="tablist" aria-label={label} className="ui-seg hm-tabs" data-size="sm">
+    <div role="tablist" aria-label={label} className="ui-seg hm-tabs" data-size={size}>
       {values.map((item) => (
         <button key={item} type="button" role="tab" className="ui-seg-item" aria-selected={value === item} onClick={() => onSelect(item)}>
           {labels[item]}
@@ -188,6 +189,7 @@ function AddThemePopover({
 
 interface ViewControlsProps {
   settings: HeatmapSettings;
+  size: "xs" | "sm";
   isBoard: boolean;
   zoomed: boolean;
   orderDisabled: boolean;
@@ -199,6 +201,7 @@ interface ViewControlsProps {
 
 function ViewControls({
   settings,
+  size,
   isBoard,
   zoomed,
   orderDisabled,
@@ -214,7 +217,7 @@ function ViewControls({
         <Segmented
           label="테마 순서"
           mode="pressed"
-          size="sm"
+          size={size}
           disabled={orderDisabled}
           value={settings.order}
           options={THEME_ORDERS.map((order) => ({ value: order, label: ORDER_LABEL[order], title: orderDisabledReason }))}
@@ -226,7 +229,7 @@ function ViewControls({
         <Segmented
           label="종목 정렬"
           mode="pressed"
-          size="sm"
+          size={size}
           value={settings.sort}
           options={SORT_MODES.map((mode) => ({ value: mode, label: SORT_LABEL[mode] }))}
           onChange={(sort) => set("sort", sort)}
@@ -239,7 +242,7 @@ function ViewControls({
             <Segmented
               label="배치"
               mode="pressed"
-              size="sm"
+              size={size}
               disabled={zoomed}
               value={settings.map}
               options={MAP_LAYOUTS.map((layout) => ({ value: layout, label: MAP_LABEL[layout], title: mapDisabledReason }))}
@@ -251,7 +254,7 @@ function ViewControls({
             <Segmented
               label="칸 크기"
               mode="pressed"
-              size="sm"
+              size={size}
               value={settings.size}
               options={SIZE_MODES.map((mode) => ({ value: mode, label: SIZE_LABEL[mode], title: mode === "traded" ? noTradedNote : undefined }))}
               onChange={(size) => set("size", size)}
@@ -263,7 +266,7 @@ function ViewControls({
             <Segmented
               label="색 범위"
               mode="pressed"
-              size="sm"
+              size={size}
               value={String(settings.range)}
               options={COLOR_RANGES.map((range) => ({ value: String(range), label: `±${range}%` }))}
               onChange={(range) => set("range", COLOR_RANGES.find((value) => String(value) === range) ?? settings.range)}
@@ -294,7 +297,7 @@ export function HeatmapToolbar({ settings, onChange, zoomed, tradedKnown, themeC
 
   return (
     <div className="hm-toolbar">
-      <SegmentTabs label="보기" values={HEATMAP_VIEWS} labels={VIEW_LABEL} value={settings.view} onSelect={(view) => onChange({ ...settings, view, zoom: null })} />
+      <SegmentTabs label="보기" values={HEATMAP_VIEWS} labels={VIEW_LABEL} value={settings.view} size={desktop ? "xs" : "sm"} onSelect={(view) => onChange({ ...settings, view, zoom: null })} />
       <div className="hm-list-search">
         <SearchIcon size={13} />
         <input
@@ -320,6 +323,7 @@ export function HeatmapToolbar({ settings, onChange, zoomed, tradedKnown, themeC
         {desktop ? (
           <ViewControls
             settings={settings}
+            size="xs"
             isBoard={isBoard}
             zoomed={zoomed}
             orderDisabled={orderDisabled}
@@ -351,6 +355,7 @@ export function HeatmapToolbar({ settings, onChange, zoomed, tradedKnown, themeC
                 <div className="hm-settings-sheet">
                   <ViewControls
                     settings={settings}
+                    size="sm"
                     isBoard={isBoard}
                     zoomed={zoomed}
                     orderDisabled={orderDisabled}
