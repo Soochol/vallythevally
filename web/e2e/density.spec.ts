@@ -83,11 +83,12 @@ test("저장된 값이 없는 처음에는 촘촘 28px 줄이고 일반 메뉴�
   await expect(densitySlider(page)).toHaveValue("3");
   await expect(densityTicks(page)).toHaveCount(7);
   await expect(densityReadout(page)).toContainText("촘촘");
-  await expect(densityReadout(page)).toContainText("목록 28px · 호가 20px");
+  await expect(densityReadout(page)).toContainText("목록 28px · 글자 13px · 호가 20px");
+  await expect(dialog(page).getByTestId("density-preview")).toBeVisible();
   await expect(densityReset(page)).toBeDisabled();
   const zoomRegion = dialog(page).getByRole("region", { name: "화면 배율" });
   await expect(zoomRegion).toBeVisible();
-  await expect(zoomRegion).toContainText("글자와 화면 전체 크기는 확대/축소로 바꿉니다");
+  await expect(zoomRegion).toContainText("전체 크기는 확대/축소로 바꿉니다. 목록 밀도와 곱해집니다");
 });
 
 test("일곱 단계 목록 밀도 슬라이더를 움직이면 대화상자를 닫지 않아도 관심종목과 체결 창 줄 높이가 즉시 바뀌고 기본값 복원이 동작한다", async ({ scenario, page }) => {
@@ -100,7 +101,7 @@ test("일곱 단계 목록 밀도 슬라이더를 움직이면 대화상자를 �
   await expect(dialog(page)).toBeVisible();
   await expect(root(page)).toHaveAttribute("data-density", "micro");
   await expect(densityReadout(page)).toContainText("최대 밀집");
-  await expect(densityReadout(page)).toContainText("목록 20px · 호가 14px");
+  await expect(densityReadout(page)).toContainText("목록 20px · 글자 11px · 호가 14px");
   await expect(densityReset(page)).toBeEnabled();
   await expect.poll(() => rowHeight(page)).toBe(20);
   await expect.poll(() => rowNameFontSize(page)).toBe(11);
@@ -129,7 +130,7 @@ test("일곱 단계 목록 밀도 슬라이더를 움직이면 대화상자를 �
   await setDensity(page, "max");
   await expect(root(page)).toHaveAttribute("data-density", "max");
   await expect(densityReadout(page)).toContainText("최대 여유");
-  await expect(densityReadout(page)).toContainText("목록 44px · 호가 34px");
+  await expect(densityReadout(page)).toContainText("목록 44px · 글자 14px · 호가 34px");
   await expect.poll(() => rowHeight(page)).toBe(44);
   await expect.poll(() => rowNameFontSize(page)).toBe(14);
   expect(await visibleRows(page)).toBeLessThan(compactRows);
