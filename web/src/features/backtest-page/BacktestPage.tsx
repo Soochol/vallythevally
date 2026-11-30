@@ -2,7 +2,10 @@ import { useEffect, useMemo, useRef, useState, type UIEvent } from "react";
 import type { BacktestDiagnostic } from "../../api/generated/BacktestDiagnostic";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import { PageFrame } from "../pages/PageFrame";
+import type { ScriptAnalysis, ScriptEntry } from "../../wasm/script/script";
 import { highlightLine, periodIn, PERIODS, setParamValue, setPeriod, type Located, type PeriodCode } from "./codeText";
+import { accept, caretPosition, nameAt, prefixAt } from "./completion";
+import { useLanguageService, type LanguageService } from "./languageService";
 import { useBacktestRun } from "./useBacktestRun";
 import "./backtestPage.css";
 
@@ -56,14 +59,43 @@ const CATEGORY_LABEL: Record<BacktestDiagnostic["category"], string> = {
   not_yet: "아직 지원 안 함",
 };
 
-function CodeEditor({ source, onChange, diagnostics }: { source: string; onChange: (next: string) => void; diagnostics: BacktestDiagnostic[] }) {
+interface EditorProps {
+  source: string;
+  onChange: (next: string) => void;
+  diagnostics: ReadonlyArray<{ line: number }>;
+  service: LanguageService | null;
+  onCaret: (caret: number) => void;
+  completions: ScriptEntry[];
+  active: number;
+  onCompletions: (items: ScriptEntry[], active: number) => void;
+}
+
+function CodeEditor({ source, onChange, diagnostics, service, onCaret, completions, active, onCompletions }: EditorProps) {
   const highlight = useRef<HTMLPreElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const [scroll, setScroll] = useState({ top: 0, left: 0 });
   const lines = useMemo(() => source.split("\n"), [source]);
   const errorLines = useMemo(() => new Set(diagnostics.map((d) => d.line)), [diagnostics]);
+  const caret = input.current?.selectionStart ?? 0;
+  const at = caretPosition(source, caret);
+  const open = completions.length > 0;
+  const place = (next: string, position: number) => {
+    onChange(next);
+    onCaret(position);
+    requestAnimationFrame(() => input.current?.setSelectionRange(position, position));
+  };
+  const take = (entry: ScriptEntry) => {
+    const done = accept(source, input.current?.selectionStart ?? caret, entry);
+    onCompletions([], 0);
+    place(done.source, done.caret);
+  };
   const sync = (event: UIEvent<HTMLTextAreaElement>) => {
-    if (!highlight.current) return;
-    highlight.current.scrollTop = event.currentTarget.scrollTop;
-    highlight.current.scrollLeft = event.currentTarget.scrollLeft;
+    const { scrollTop, scrollLeft } = event.currentTarget;
+    if (highlight.current) {
+      highlight.current.scrollTop = scrollTop;
+      highlight.current.scrollLeft = scrollLeft;
+    }
+    setScroll({ top: scrollTop, left: scrollLeft });
   };
   return (
     <div className="bt-editor">
@@ -83,31 +115,118 @@ function CodeEditor({ source, onChange, diagnostics }: { source: string; onChang
         ))}
       </pre>
       <textarea
+        ref={input}
         className="bt-code bt-code-input"
         aria-label="전략 코드"
+        aria-autocomplete="list"
+        aria-controls={open ? "bt-completions" : undefined}
+        aria-activedescendant={open ? `bt-completion-${active}` : undefined}
         spellCheck={false}
         autoCapitalize="off"
         autoCorrect="off"
         autoComplete="off"
         wrap="off"
         value={source}
-        onChange={(event) => onChange(event.target.value)}
+        onChange={(event) => {
+          const next = event.target.value;
+          const position = event.target.selectionStart;
+          onChange(next);
+          onCaret(position);
+          const typed = (event.nativeEvent as InputEvent).inputType === "insertText";
+          const prefix = prefixAt(next, position);
+          onCompletions(service && typed && prefix.length > 0 ? service.complete(next, prefix) : [], 0);
+        }}
+        onSelect={(event) => onCaret(event.currentTarget.selectionStart)}
+        onBlur={() => onCompletions([], 0)}
         onScroll={sync}
         onKeyDown={(event) => {
+          if (open) {
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+              event.preventDefault();
+              const step = event.key === "ArrowDown" ? 1 : completions.length - 1;
+              onCompletions(completions, (active + step) % completions.length);
+              return;
+            }
+            if (event.key === "Enter" || event.key === "Tab") {
+              event.preventDefault();
+              take(completions[active]!);
+              return;
+            }
+            if (event.key === "Escape") {
+              event.preventDefault();
+              onCompletions([], 0);
+              return;
+            }
+          }
           if (event.key !== "Tab") return;
           event.preventDefault();
-          const target = event.currentTarget;
-          const { selectionStart, selectionEnd } = target;
-          const next = `${source.slice(0, selectionStart)}    ${source.slice(selectionEnd)}`;
-          onChange(next);
-          requestAnimationFrame(() => target.setSelectionRange(selectionStart + 4, selectionStart + 4));
+          const { selectionStart, selectionEnd } = event.currentTarget;
+          place(`${source.slice(0, selectionStart)}    ${source.slice(selectionEnd)}`, selectionStart + 4);
         }}
       />
+      {open && (
+        <ul
+          id="bt-completions"
+          role="listbox"
+          aria-label="자동 완성"
+          className="bt-completions"
+          style={{ top: `calc(${at.line} * 1.6em + var(--size-8) - ${scroll.top}px)`, left: `calc(var(--size-48) + ${at.col}ch - ${scroll.left}px)` }}
+        >
+          {completions.map((entry, index) => (
+            <li
+              key={entry.name}
+              id={`bt-completion-${index}`}
+              role="option"
+              aria-selected={index === active}
+              data-kind={entry.kind}
+              onMouseDown={(event) => {
+                event.preventDefault();
+                take(entry);
+              }}
+            >
+              <span className="bt-completion-name">{entry.name}</span>
+              <span className="bt-completion-sig">{entry.signature}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
 
-function Diagnostics({ diagnostics }: { diagnostics: BacktestDiagnostic[] }) {
+function Description({ entry }: { entry: ScriptEntry | null }) {
+  return (
+    <section className="bt-describe" aria-label="함수 설명" aria-live="polite">
+      {entry ? (
+        <>
+          <code className="bt-num">{entry.signature}</code>
+          <span>{entry.doc}</span>
+        </>
+      ) : (
+        <span className="bt-muted">커서를 이름에 두면 설명이 나옵니다. 글자를 치면 자동 완성이 뜹니다.</span>
+      )}
+    </section>
+  );
+}
+
+function ReadBack({ analysis }: { analysis: ScriptAnalysis | null }) {
+  if (!analysis?.ok) return null;
+  return (
+    <section className="bt-readback" aria-label="읽은 대로">
+      <h2 className="bt-section-title">읽은 대로</h2>
+      <ol>
+        {analysis.summary.map((line, index) => (
+          <li key={index} data-line={line.line}>
+            {line.line > 0 && <span className="bt-readback-at bt-num">{line.line}줄</span>}
+            <span>{line.text}</span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function Diagnostics({ diagnostics }: { diagnostics: ReadonlyArray<Pick<BacktestDiagnostic, "line" | "col" | "category" | "message">> }) {
   if (diagnostics.length === 0) return null;
   return (
     <ul className="bt-diagnostics" aria-label="코드 오류">
@@ -162,6 +281,22 @@ function PeriodButtons({ located, current, onSet }: { located: Located | null; c
         </button>
       ))}
     </div>
+  );
+}
+
+function FormatButton({ service, source, onFormat }: { service: LanguageService | null; source: string; onFormat: (text: string) => void }) {
+  return (
+    <button
+      type="button"
+      className="bt-tool"
+      disabled={!service}
+      onClick={() => {
+        const formatted = service?.format(source);
+        if (formatted?.ok && formatted.text !== source) onFormat(formatted.text);
+      }}
+    >
+      서식 맞추기
+    </button>
   );
 }
 
@@ -244,22 +379,47 @@ function Status({ phase, result, cached, failure }: { phase: string; result: Bac
 export function BacktestPage() {
   const [source, setSource] = useState(readDraft);
   const run = useBacktestRun(source);
+  const service = useLanguageService();
+  const [caret, setCaret] = useState(0);
+  const [completion, setCompletion] = useState<{ items: ScriptEntry[]; active: number }>({ items: [], active: 0 });
   useEffect(() => writeDraft(source), [source]);
+  const analysis = useMemo(() => service?.analyze(source) ?? null, [service, source]);
+  const described = useMemo(() => {
+    const chosen = completion.items[completion.active];
+    if (chosen) return chosen;
+    const name = nameAt(source, caret);
+    return name && service ? service.describe(source, name) : null;
+  }, [completion, source, caret, service]);
   const current = run.located !== null && run.located.source === source;
   const edit = (next: Located) => {
     run.adopt(next);
     setSource(next.source);
   };
+  const diagnostics = analysis ? analysis.diagnostics : run.phase === "invalid" ? run.diagnostics : [];
   const stale = run.phase === "invalid" && run.result !== null;
   return (
     <PageFrame title="백테스트" fullWidth>
       <div className="bt-shell">
         <div className="bt-page">
           <section className="bt-code-pane" aria-label="전략 코드 편집">
-            <CodeEditor source={source} onChange={setSource} diagnostics={run.phase === "invalid" ? run.diagnostics : []} />
-            {run.phase === "invalid" && <Diagnostics diagnostics={run.diagnostics} />}
-            <PeriodButtons located={run.located} current={current} onSet={(code) => run.located && edit(setPeriod(run.located, code))} />
+            <CodeEditor
+              source={source}
+              onChange={setSource}
+              diagnostics={diagnostics}
+              service={service}
+              onCaret={setCaret}
+              completions={completion.items}
+              active={completion.active}
+              onCompletions={(items, active) => setCompletion({ items, active })}
+            />
+            <Diagnostics diagnostics={diagnostics} />
+            <Description entry={described} />
+            <div className="bt-toolbar">
+              <PeriodButtons located={run.located} current={current} onSet={(code) => run.located && edit(setPeriod(run.located, code))} />
+              <FormatButton service={service} source={source} onFormat={setSource} />
+            </div>
             <ParamControls located={run.located} current={current} onSet={(id, value) => run.located && edit(setParamValue(run.located, id, value))} />
+            <ReadBack analysis={analysis} />
           </section>
           <section className="bt-result-pane" aria-label="백테스트 결과">
             {stale && (

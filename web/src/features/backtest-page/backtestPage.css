@@ -331,3 +331,110 @@
   fill: var(--down);
   opacity: 0.35;
 }
+
+.bt-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-8);
+}
+
+.bt-tool {
+  min-height: var(--touch-min);
+  padding: 0 var(--size-12);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: var(--fs-s);
+}
+
+.bt-tool:disabled {
+  opacity: 0.5;
+}
+
+.bt-completions {
+  position: absolute;
+  z-index: 2;
+  max-width: min(32rem, calc(100% - var(--size-48)));
+  max-height: var(--size-220);
+  margin: 0;
+  padding: var(--size-4) 0;
+  overflow: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-s);
+  background: var(--raised);
+  box-shadow: var(--shadow);
+  font-family: var(--font-mono);
+  font-size: var(--fs-s);
+  list-style: none;
+}
+
+.bt-completions li {
+  display: flex;
+  gap: var(--size-8);
+  padding: var(--size-2) var(--size-10);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.bt-completions li[aria-selected="true"] {
+  background: var(--hover);
+}
+
+.bt-completion-name {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.bt-completion-sig {
+  overflow: hidden;
+  color: var(--text-3);
+  text-overflow: ellipsis;
+}
+
+.bt-describe {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-4) var(--size-8);
+  min-height: var(--touch-min);
+  align-items: center;
+  font-size: var(--fs-s);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.bt-describe code {
+  color: var(--accent);
+}
+
+.bt-section-title {
+  margin: 0 0 var(--size-6);
+  color: var(--text-2);
+  font-size: var(--fs-s);
+  font-weight: 600;
+}
+
+.bt-readback ol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-s);
+  color: var(--text-2);
+}
+
+.bt-readback li {
+  display: flex;
+  gap: var(--size-8);
+  overflow-wrap: anywhere;
+}
+
+.bt-readback-at {
+  flex: none;
+  min-width: var(--size-32);
+  color: var(--text-3);
+}

@@ -1,0 +1,107 @@
+use crate::builtins::{Builtin, SeriesField, StrategyFunction};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryKind {
+    Series,
+    Function,
+    Strategy,
+    Keyword,
+}
+
+impl EntryKind {
+    pub fn wire(self) -> &'static str {
+        match self {
+            EntryKind::Series => "series",
+            EntryKind::Function => "function",
+            EntryKind::Strategy => "strategy",
+            EntryKind::Keyword => "keyword",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Entry {
+    pub name: &'static str,
+    pub kind: EntryKind,
+    pub signature: &'static str,
+    pub doc: &'static str,
+}
+
+const fn entry(name: &'static str, kind: EntryKind, signature: &'static str, doc: &'static str) -> Entry {
+    Entry { name, kind, signature, doc }
+}
+
+use EntryKind::{Function as F, Keyword as K, Series as S, Strategy as T};
+
+pub const ENTRIES: &[Entry] = &[
+    entry("open", S, "open", "시가(수정주가). 종목의 전 구간 계열이다."),
+    entry("high", S, "high", "고가(수정주가)."),
+    entry("low", S, "low", "저가(수정주가)."),
+    entry("close", S, "close", "종가(수정주가)."),
+    entry("volume", S, "volume", "거래량."),
+    entry("value", S, "value", "거래대금(원)."),
+    entry("sma", F, "sma(x, n)", "n봉 단순 이동평균. 차트 이평선과 같은 값이다."),
+    entry("ema", F, "ema(x, n)", "n봉 지수 이동평균. 처음 n봉의 단순 평균으로 시작한다."),
+    entry("wma", F, "wma(x, n)", "n봉 가중 이동평균. 최근 봉일수록 무겁다."),
+    entry("rsi", F, "rsi(x, n=14)", "RSI. Wilder 방식, 0~100."),
+    entry("roc", F, "roc(x, n)", "n봉 변화율(%)."),
+    entry("momentum", F, "momentum(x, n)", "x - shift(x, n)."),
+    entry("macd", F, "macd(x, fast=12, slow=26, signal=9)", "MACD 선(빠른 지수평균 - 느린 지수평균)."),
+    entry("macd_signal", F, "macd_signal(x, fast=12, slow=26, signal=9)", "MACD 신호선."),
+    entry("macd_hist", F, "macd_hist(x, fast=12, slow=26, signal=9)", "MACD 막대(선 - 신호선)."),
+    entry("stoch_k", F, "stoch_k(k=14, d=3, smooth=3)", "스토캐스틱 슬로 %K."),
+    entry("stoch_d", F, "stoch_d(k=14, d=3, smooth=3)", "스토캐스틱 슬로 %D."),
+    entry("stdev", F, "stdev(x, n)", "n봉 표준편차(모집단)."),
+    entry("true_range", F, "true_range()", "진폭. 고가-저가와 전 봉 종가 대비 차이 가운데 큰 값."),
+    entry("atr", F, "atr(n=14)", "평균 진폭(Wilder)."),
+    entry("bb_upper", F, "bb_upper(x, n=20, k=2)", "볼린저 밴드 위 선."),
+    entry("bb_mid", F, "bb_mid(x, n=20, k=2)", "볼린저 밴드 가운데 선(단순 평균)."),
+    entry("bb_lower", F, "bb_lower(x, n=20, k=2)", "볼린저 밴드 아래 선."),
+    entry("ichimoku_conversion", F, "ichimoku_conversion(n=9)", "일목 전환선."),
+    entry("ichimoku_base", F, "ichimoku_base(n=26)", "일목 기준선."),
+    entry("ichimoku_span_a", F, "ichimoku_span_a(conversion=9, base=26)", "일목 선행스팬 A. 앞으로 민 값이 아니라 그 봉에서 계산한 값이다."),
+    entry("ichimoku_span_b", F, "ichimoku_span_b(n=52)", "일목 선행스팬 B. 그 봉에서 계산한 값이다."),
+    entry("highest", F, "highest(x, n)", "n봉 최고값(이번 봉 포함)."),
+    entry("lowest", F, "lowest(x, n)", "n봉 최저값(이번 봉 포함)."),
+    entry("sum", F, "sum(x, n)", "n봉 합."),
+    entry("change", F, "change(x, n=1)", "n봉 전과의 차이."),
+    entry("pct_change", F, "pct_change(x, n=1)", "n봉 전 대비 변화율(%)."),
+    entry("shift", F, "shift(x, n)", "n봉 전 값. n은 0 이상이고, 음수는 미래참조라 막는다. x.shift(n)으로도 쓴다."),
+    entry("cross_up", F, "cross_up(a, b)", "직전 봉에 a ≤ b였고 이번 봉에 a > b."),
+    entry("cross_down", F, "cross_down(a, b)", "직전 봉에 a ≥ b였고 이번 봉에 a < b."),
+    entry("rising", F, "rising(x, n)", "n봉 연속 오름."),
+    entry("falling", F, "falling(x, n)", "n봉 연속 내림."),
+    entry("count", F, "count(c, n)", "n봉 안에서 c가 참인 봉 수."),
+    entry("bars_since", F, "bars_since(c)", "마지막으로 c가 참이었던 뒤 지난 봉 수."),
+    entry("abs", F, "abs(x)", "절댓값."),
+    entry("min", F, "min(a, b)", "둘 중 작은 값. 한쪽이 결측이면 결측."),
+    entry("max", F, "max(a, b)", "둘 중 큰 값. 한쪽이 결측이면 결측."),
+    entry("log", F, "log(x)", "자연로그. 0 이하는 결측."),
+    entry("sqrt", F, "sqrt(x)", "제곱근. 음수는 결측."),
+    entry("round", F, "round(x, d=0)", "소수 d자리 반올림."),
+    entry("param", T, "param(default, lo, hi, step=, label=)", "조절기와 스윕 축이 되는 숫자. 조절기를 움직이면 코드의 기본값 글자가 바뀐다."),
+    entry("size_equal", T, "size_equal()", "자산 ÷ max_positions 만큼 산다."),
+    entry("strategy", T, "strategy(name, period=\"1D\", start=, end=, capital=1e8)", "이름, 봉 주기(1D·1W·1M·1Q·1Y), 기간(YYYY-MM-DD), 시작 자산."),
+    entry("buy", T, "buy(when=, rank=, max_positions=10, size=size_equal())", "when이 참인 봉 종가에 신호, 다음 봉 시가에 산다. 후보가 많으면 rank 큰 순."),
+    entry("sell", T, "sell(when=, label=)", "when이 참인 봉 종가에 신호, 다음 봉 시가에 판다."),
+    entry("stop_loss", T, "stop_loss(pct)", "평균 단가보다 pct% 내리면 봉 안에서 판다. 시가가 이미 넘었으면 시가."),
+    entry("take_profit", T, "take_profit(pct)", "평균 단가보다 pct% 오르면 봉 안에서 판다."),
+    entry("trailing_stop", T, "trailing_stop(pct)", "보유 뒤 최고가보다 pct% 내리면 판다."),
+    entry("time_stop", T, "time_stop(bars)", "진입 봉을 1봉으로 세어 bars봉이 지나면 다음 봉 시가에 판다."),
+    entry("costs", T, "costs(commission=0.015, slippage=0.1, tax=0)", "수수료·슬리피지·매도 거래세(%)."),
+    entry("plot", T, "plot(x, label)", "타점 차트에 선을 그린다."),
+    entry("def", K, "def 이름(인수):", "함수를 만든다. 호출 자리에 펼쳐진다. 재귀는 막는다."),
+    entry("return", K, "return 식", "함수의 값을 돌려준다. 함수 끝에 하나만 쓴다."),
+    entry("and", K, "a and b", "봉마다 둘 다 참."),
+    entry("or", K, "a or b", "봉마다 하나라도 참."),
+    entry("not", K, "not a", "봉마다 참거짓을 뒤집는다."),
+    entry("if", K, "a if 조건 else b", "봉마다 조건이 참이면 a, 아니면 b."),
+];
+
+pub fn find(name: &str) -> Option<&'static Entry> {
+    ENTRIES.iter().find(|e| e.name == name)
+}
+
+pub fn every_language_name() -> impl Iterator<Item = &'static str> {
+    SeriesField::ALL.iter().map(|f| f.name()).chain(Builtin::all().map(Builtin::name)).chain(StrategyFunction::ALL.iter().map(|f| f.name())).chain([crate::builtins::PARAM, crate::builtins::SIZE_EQUAL])
+}

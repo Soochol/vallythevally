@@ -26,11 +26,12 @@ REAL_PROCESS = web.evidence.Process
 TOOLS = {"rustc": "same", "wasm-pack": "same"}
 
 
-def write_package(root, destination, environment):
-    with (root / "build-count").open("a") as stream:
-        stream.write("build\n")
+def write_package(root, destination, environment, crate="indicators-wasm", package="indicators"):
+    if package == "indicators":
+        with (root / "build-count").open("a") as stream:
+            stream.write("build\n")
     destination.mkdir(parents=True)
-    for name in web.WASM_FILES:
+    for name in web.wasm_files(package):
         (destination / name).write_bytes(b"\0asm payload" if name.endswith(".wasm") else b"generated API")
 
 
@@ -56,10 +57,12 @@ class WebWorkflowTest(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
         files = {
-            "Cargo.toml": '[workspace]\nmembers = ["crates/indicators-wasm", "crates/engine"]\n',
+            "Cargo.toml": '[workspace]\nmembers = ["crates/indicators-wasm", "crates/script-wasm", "crates/engine"]\n',
             "Cargo.lock": "locked dependencies",
             "crates/indicators-wasm/Cargo.toml": '[package]\nname = "indicators-wasm"\n[dependencies]\nengine = { path = "../engine" }\n',
             "crates/indicators-wasm/src/lib.rs": "wasm API",
+            "crates/script-wasm/Cargo.toml": '[package]\nname = "script-wasm"\n[dependencies]\nengine = { path = "../engine" }\n',
+            "crates/script-wasm/src/lib.rs": "language service",
             "crates/engine/Cargo.toml": '[package]\nname = "engine"\n',
             "crates/engine/src/lib.rs": "calculation",
             "scripts/web.py": "builder",
@@ -118,13 +121,25 @@ class WebWorkflowTest(unittest.TestCase):
         web.ensure_wasm(self.root, self.environment)
         self.assertEqual(self.build_count(), 4)
 
+    def test_every_wasm_package_is_published_and_a_damaged_one_rebuilds_both(self):
+        web.ensure_wasm(self.root, self.environment)
+        for _, name in web.WASM_PACKAGES:
+            self.assertTrue(web.wasm_files(name).issubset({p.name for p in (self.root / "web/src/wasm" / name).iterdir()}), name)
+        (self.root / "crates/script-wasm/src/lib.rs").write_text("changed service")
+        web.ensure_wasm(self.root, self.environment)
+        (self.root / "web/src/wasm/script/script_bg.wasm").write_bytes(b"broken")
+        web.ensure_wasm(self.root, self.environment)
+        self.assertEqual(self.build_count(), 3)
+        key = web.wasm_key(self.root, web.wasm_environment(self.environment), TOOLS)
+        self.assertTrue(web.valid_wasm(self.root, key))
+
     def test_failed_build_keeps_previous_complete_package_and_retry_recovers(self):
         web.ensure_wasm(self.root, self.environment)
         wasm = self.root / "web/src/wasm/indicators/indicators_bg.wasm"
         before = wasm.read_bytes()
         (self.root / "crates/engine/src/lib.rs").write_text("changed")
-        def fail(root, destination, environment):
-            destination.mkdir()
+        def fail(root, destination, environment, crate, name):
+            destination.mkdir(parents=True)
             (destination / "indicators.js").write_text("partial")
             raise subprocess.CalledProcessError(1, "wasm-pack")
         with patch.object(web, "run_wasm_pack", fail), self.assertRaises(subprocess.CalledProcessError):
@@ -136,8 +151,8 @@ class WebWorkflowTest(unittest.TestCase):
         self.assertTrue(web.valid_wasm(self.root, key))
 
     def test_input_change_during_build_prevents_publication(self):
-        def changing(root, destination, environment):
-            write_package(root, destination, environment)
+        def changing(root, destination, environment, crate, name):
+            write_package(root, destination, environment, crate, name)
             (root / "crates/engine/src/lib.rs").write_text("edited during build")
         with patch.object(web, "run_wasm_pack", changing), self.assertRaisesRegex(ValueError, "입력이 바뀌어"):
             web.ensure_wasm(self.root, self.environment)
