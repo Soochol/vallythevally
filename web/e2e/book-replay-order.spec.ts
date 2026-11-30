@@ -436,3 +436,33 @@ test.describe("호가 복기 주문 추가", () => {
     await expect(win(page).locator(".mw-px.mw-down", { hasText: "119,900" })).toContainText("−0.08%");
   });
 });
+
+test.describe("장전 동시호가 중 호가 복기 잠금", () => {
+  test.use({ clockStart: "20261123084800" });
+
+  test("동시호가 활성 상태에서 호가 복기를 켜면 잠금 배너 1줄에 동시호가 칩이 보이고 평시 colhead와 자리·높이가 같다", async ({ page, scenario }) => {
+    await page.clock.install({ time: scenario.now });
+    await openReady(page, scenario, { replayOn: false });
+    const colheadBefore = (await win(page).getByTestId("order-colhead").boundingBox())!;
+
+    await page.clock.fastForward(155_000);
+    await expect(win(page).getByTestId("order-auction-top")).toBeVisible();
+
+    await replayToggle(page).click();
+
+    const banner = win(page).getByTestId("order-replay-banner");
+    const chip = banner.getByTestId("order-replay-auction-chip");
+    await expect(banner).toBeVisible();
+    await expect(win(page).getByTestId("order-colhead")).toHaveCount(0);
+    await expect(win(page).getByTestId("order-auction-top")).toHaveCount(0);
+    await expect(chip).toBeVisible();
+    await expect(chip).toContainText("장전동시");
+    await expect(chip.locator(".od-xbar-timer")).toHaveText(/\d{2}:\d{2}/);
+    await expect(banner.locator(".od-replay-banner-text")).toHaveAttribute("data-short", "복기 잠금");
+    await expect(banner.getByTestId("order-replay-unlock")).toHaveAttribute("data-short", "해제");
+
+    const bannerBox = (await banner.boundingBox())!;
+    expect(Math.abs(bannerBox.y - colheadBefore.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(bannerBox.height - colheadBefore.height)).toBeLessThanOrEqual(1);
+  });
+});

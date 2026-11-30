@@ -347,6 +347,9 @@ test("호가주문창은 VI 활성 시 열 머리를 예상체결 머리 한 슬
   expect(viTop.classList.contains("od-xhead")).toBe(true);
   expect(screen.queryByTestId("order-colhead")).toBeNull();
   expect(viTop.querySelector("button button")).toBeNull();
+  expect(viTop.querySelector(".od-xbar-lbl-full")?.textContent).toBe("상승 VI · KRX");
+  expect(viTop.querySelector(".od-xbar-mkt")?.textContent).toBe(" · KRX");
+  expect(viTop.querySelector(".od-xbar-lbl-short")?.textContent).toBe("VI▲");
 
   const mainBtn = viTop.querySelector<HTMLButtonElement>("button.od-xhead-main")!;
   expect(mainBtn).toBeTruthy();
