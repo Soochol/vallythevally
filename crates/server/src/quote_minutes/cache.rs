@@ -7,6 +7,7 @@ use domain::{KstDate, KstTime};
 
 use super::QuoteDayState;
 use crate::clock::Clock;
+use crate::collected_store::CollectedStore;
 use crate::hoga_archive::{ArchiveDayLookup, HogaArchive};
 use crate::shared_data::{QuoteDay, quote_days, read_quote_day};
 
@@ -107,10 +108,15 @@ fn is_fresh(fetched_at: KstTime, now: KstTime, ttl_secs: i64) -> bool {
     elapsed >= 0 && elapsed < ttl_secs
 }
 
-#[derive(Default)]
 pub struct QuoteCache {
     state: Mutex<CacheState>,
-    archive: Arc<HogaArchive>,
+    store: Arc<CollectedStore>,
+}
+
+impl Default for QuoteCache {
+    fn default() -> Self {
+        Self::with_store(CollectedStore::new())
+    }
 }
 
 impl QuoteCache {
@@ -118,8 +124,8 @@ impl QuoteCache {
         Self::default()
     }
 
-    pub fn with_archive(archive: Arc<HogaArchive>) -> Self {
-        Self { state: Mutex::new(CacheState::default()), archive }
+    pub fn with_store(store: Arc<CollectedStore>) -> Self {
+        Self { state: Mutex::new(CacheState::default()), store }
     }
 
     pub async fn load_range(&self, dir: &Path, code: &str, dates: &[KstDate], clock: &Clock) -> io::Result<Vec<LoadedDay>> {
@@ -159,17 +165,25 @@ impl QuoteCache {
         }
         if !archive_misses.is_empty() {
             let tasks = archive_misses.iter().map(|&(_, date)| {
-                let archive = Arc::clone(&self.archive);
+                let store = Arc::clone(&self.store);
                 let root = archive_root.to_path_buf();
                 let date_str = date.yyyymmdd();
                 let code = code.to_owned();
-                tokio::task::spawn_blocking(move || load_archive_quote_day(&archive, &root, &date_str, &code))
+                async move {
+                    let permit = store.acquire_permit().await.map_err(io::Error::other)?;
+                    tokio::task::spawn_blocking(move || {
+                        let _permit = permit;
+                        load_archive_quote_day(store.archive(), &root, &date_str, &code)
+                    })
+                    .await
+                    .map_err(|e| io::Error::other(e.to_string()))?
+                    .map_err(io::Error::other)
+                }
             });
             let joined = futures::future::join_all(tasks).await;
             let mut fetched = Vec::with_capacity(joined.len());
             for ((index, date), outcome) in archive_misses.into_iter().zip(joined) {
-                let loaded = outcome.map_err(|e| io::Error::other(e.to_string()))?.map_err(io::Error::other)?;
-                fetched.push((index, date, loaded));
+                fetched.push((index, date, outcome?));
             }
             let mut state = self.state.lock().unwrap();
             state.sync_archive_root(archive_root);
@@ -331,5 +345,86 @@ mod tests {
         let second = cache.load_range(tmp.path(), "005930", &[date], &clock).await.unwrap();
         assert_eq!(second[0].state, QuoteDayState::Closed);
         assert!(second[0].day.is_some());
+    }
+
+    fn write_archive_day(root: &Path, date: &str, code: &str) {
+        let dir = root.join(date).join(code).join("hogaplay");
+        std::fs::create_dir_all(&dir).unwrap();
+        let conn = duckdb::Connection::open_in_memory().unwrap();
+        let mut cols = vec!["90010000::BIGINT AS ts_ms".to_owned(), "1::INTEGER AS seq".to_owned()];
+        for level in 1..=10 {
+            let p = if level <= 4 { 76_100 + (level as i64 - 1) * 100 } else { 0 };
+            let q = if level <= 4 { 100 } else { 0 };
+            cols.push(format!("{p}::BIGINT AS ask_p{level}, {q}::BIGINT AS ask_q{level}"));
+        }
+        for level in 1..=10 {
+            let p = if level <= 4 { 76_000 - (level as i64 - 1) * 100 } else { 0 };
+            let q = if level <= 4 { 200 } else { 0 };
+            cols.push(format!("{p}::BIGINT AS bid_p{level}, {q}::BIGINT AS bid_q{level}"));
+        }
+        cols.push("400::BIGINT AS tot_ask, 800::BIGINT AS tot_bid".to_owned());
+        conn.execute_batch(&format!(
+            "SET threads = 1; COPY (SELECT {}) TO '{}' (FORMAT parquet)",
+            cols.join(", "),
+            dir.join("snapshots.parquet").display()
+        ))
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn archive_load_waits_for_collected_store_permits_and_serves_cached_without_permits() {
+        let tmp = tempfile::tempdir().unwrap();
+        let archive_dir = tmp.path().join("parquet");
+        let dates = [
+            KstDate::new(2024, 8, 27).unwrap(),
+            KstDate::new(2024, 8, 28).unwrap(),
+            KstDate::new(2024, 8, 29).unwrap(),
+        ];
+        for date in dates {
+            write_archive_day(&archive_dir, &date.yyyymmdd(), "005930");
+        }
+        let store = CollectedStore::new();
+        let cache = Arc::new(QuoteCache::with_store(store.clone()));
+        let clock = Clock::frozen(kst(KstDate::new(2026, 11, 24).unwrap(), 10, 0, 0));
+
+        let p1 = store.acquire_permit().await.unwrap();
+        let p2 = store.acquire_permit().await.unwrap();
+
+        let cache_task = Arc::clone(&cache);
+        let dir_task = archive_dir.clone();
+        let clock_task = clock.clone();
+        let mut handle = tokio::spawn(async move {
+            cache_task.load_range_with_archive(None, Some(&dir_task), "005930", &dates, &clock_task).await
+        });
+
+        assert!(tokio::time::timeout(std::time::Duration::from_millis(80), &mut handle).await.is_err());
+
+        drop(p1);
+        let loaded = tokio::time::timeout(std::time::Duration::from_secs(5), handle)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(loaded.len(), 3);
+        for item in &loaded {
+            assert_eq!(item.state, QuoteDayState::Closed);
+            assert!(item.day.is_some());
+        }
+
+        let p1_again = store.acquire_permit().await.unwrap();
+        let cached = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            cache.load_range_with_archive(None, Some(&archive_dir), "005930", &dates, &clock),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(cached.len(), 3);
+        for item in &cached {
+            assert_eq!(item.state, QuoteDayState::Closed);
+            assert!(item.day.is_some());
+        }
+        drop(p1_again);
+        drop(p2);
     }
 }
