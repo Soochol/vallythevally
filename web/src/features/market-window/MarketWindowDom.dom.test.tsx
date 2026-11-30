@@ -392,3 +392,109 @@ test("체결창·10호가창·호가주문창은 실시간 체결에 data-hl을 
   client.clear();
   unmount();
 });
+
+test("체결·10호가·호가주문 설정 팝오버의 체결 하이라이트 필드가 프리셋·단계 편집·오류 차단·전역 동기화를 수행한다", async () => {
+  const env = setupOrderEnv();
+  useLayoutStore.setState((s) => ({
+    ...s,
+    layout: {
+      ...s.layout,
+      windows: [
+        ...s.layout.windows,
+        { id: windowId("book"), link: "a", kind: "book" },
+        { id: windowId("trades"), link: "a", kind: "trades" },
+      ],
+    },
+  }));
+  const { client, unmount } = renderWithProviders(
+    <>
+      <TradesWindow id={windowId("trades")} />
+      <BookWindow id={windowId("book")} />
+      <OrderWindow id={windowId("order")} />
+    </>,
+  );
+
+  await waitFor(() => expect(screen.getAllByTestId("price-ladder")).toHaveLength(2));
+  await waitFor(() => expect(env.socket.subsOf("trades", CODE).length).toBeGreaterThanOrEqual(3));
+
+  await act(async () => {
+    for (const sub of env.socket.subsOf("trades", CODE)) {
+      env.socket.emit({
+        type: "feed_trades",
+        sub,
+        seq: 1,
+        trades: [
+          { t: 1_794_186_001, price: 100_000, qty: 100, venue: "krx", strength: 100 },
+          { t: 1_794_186_002, price: 100_000, qty: 300, venue: "krx", strength: 101 },
+          { t: 1_794_186_003, price: 100_000, qty: 1_000, venue: "krx", strength: 102 },
+        ],
+      });
+    }
+  });
+
+  const tradesWin = screen.getByTestId("trades-window");
+  const bookWin = screen.getByTestId("book-window");
+  const orderWin = screen.getByTestId("order-window");
+  const hlOf = (root: HTMLElement, testId: string) =>
+    within(root).getAllByTestId(testId).map((el) => el.getAttribute("data-hl"));
+
+  await waitFor(() => expect(hlOf(tradesWin, "trade-row")).toEqual(["2", "1", null]));
+
+  fireEvent.click(within(tradesWin).getByTestId("trades-settings-button"));
+  const tradesPop = await screen.findByTestId("trades-settings");
+  expect(tradesPop.textContent).toContain("10호가·호가주문·체결창에 적용");
+
+  fireEvent.click(within(tradesPop).getByRole("button", { name: "소형주" }));
+  expect(useUiStore.getState().prefs.tradeHighlight.tiersWon).toEqual([10_000_000, 30_000_000, 100_000_000]);
+  expect(hlOf(tradesWin, "trade-row")).toEqual(["3", "2", "1"]);
+  expect(hlOf(bookWin, "ladder-trade")).toEqual(["3", "2", "1"]);
+  expect(hlOf(orderWin, "ladder-trade")).toEqual(["3", "2", "1"]);
+
+  const tier1Input = within(tradesPop).getByLabelText("1단 기준 금액");
+  for (const invalid of ["abc", "500만", "3천만", "5천만"]) {
+    fireEvent.change(tier1Input, { target: { value: invalid } });
+    expect(tier1Input.getAttribute("aria-invalid")).toBe("true");
+    expect(useUiStore.getState().prefs.tradeHighlight.tiersWon).toEqual([10_000_000, 30_000_000, 100_000_000]);
+  }
+
+  fireEvent.change(tier1Input, { target: { value: "2천만" } });
+  expect(tier1Input.getAttribute("aria-invalid")).toBeNull();
+  expect(useUiStore.getState().prefs.tradeHighlight.tiersWon).toEqual([20_000_000, 30_000_000, 100_000_000]);
+  expect(within(tradesPop).getByRole("button", { name: "직접" }).getAttribute("aria-pressed")).toBe("true");
+
+  const shrink = within(tradesPop).getByRole("button", { name: "단계 줄이기" });
+  const grow = within(tradesPop).getByRole("button", { name: "단계 추가" });
+  expect(grow.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(shrink);
+  expect(useUiStore.getState().prefs.tradeHighlight.tiersWon).toEqual([20_000_000, 30_000_000]);
+  fireEvent.click(shrink);
+  expect(useUiStore.getState().prefs.tradeHighlight.tiersWon).toEqual([20_000_000]);
+  expect(shrink.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(grow);
+  expect(useUiStore.getState().prefs.tradeHighlight.tiersWon).toEqual([20_000_000, 100_000_000]);
+
+  fireEvent.click(within(tradesPop).getByRole("checkbox", { name: "체결 하이라이트" }));
+  expect(hlOf(tradesWin, "trade-row")).toEqual([null, null, null]);
+  expect(hlOf(bookWin, "ladder-trade")).toEqual([null, null, null]);
+  expect(hlOf(orderWin, "ladder-trade")).toEqual([null, null, null]);
+  fireEvent.click(within(tradesWin).getByTestId("trades-settings-button"));
+
+  fireEvent.click(within(bookWin).getByTestId("book-settings-button"));
+  const bookPop = await screen.findByTestId("book-settings");
+  expect(bookPop.textContent).toContain("10호가·호가주문·체결창에 적용");
+  const bookToggle = within(bookPop).getByRole("checkbox", { name: "체결 하이라이트" }) as HTMLInputElement;
+  expect(bookToggle.checked).toBe(false);
+  fireEvent.click(bookToggle);
+  expect(hlOf(tradesWin, "trade-row")).toEqual(["2", "1", null]);
+  expect(hlOf(bookWin, "ladder-trade")).toEqual(["2", "1", null]);
+  expect(hlOf(orderWin, "ladder-trade")).toEqual(["2", "1", null]);
+  fireEvent.click(within(bookWin).getByTestId("book-settings-button"));
+
+  fireEvent.click(within(orderWin).getByTestId("order-settings-button"));
+  const orderPop = await screen.findByTestId("order-settings");
+  expect(orderPop.textContent).toContain("10호가·호가주문·체결창에 적용");
+  expect((within(orderPop).getByRole("checkbox", { name: "체결 하이라이트" }) as HTMLInputElement).checked).toBe(true);
+
+  client.clear();
+  unmount();
+});

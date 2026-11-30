@@ -12,6 +12,8 @@ test("금액 입력 문자열을 원 단위로 변환한다", () => {
   expect(parseWonInput("3000")).toBe(30_000_000);
   expect(parseWonInput("2")).toBe(200_000_000);
   expect(parseWonInput("500만")).toBe(MIN_WON_INPUT);
+  expect(parseWonInput("500만", { clampMin: false })).toBeNull();
+  expect(parseWonInput("1천만", { clampMin: false })).toBe(MIN_WON_INPUT);
   expect(parseWonInput("")).toBeNull();
   expect(parseWonInput("   ")).toBeNull();
   expect(parseWonInput("0억")).toBeNull();
