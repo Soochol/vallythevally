@@ -187,7 +187,7 @@ function ActiveTickReplayHost({
 
 function ExploreReplayHost() {
   const onWorkspace = (pageOfPath(useLocation().pathname) ?? "workspace") === "workspace";
-  const target = useExploreReplayTarget(true);
+  const target = useExploreReplayTarget(onWorkspace);
 
   const startTickRef = useRef(target.startTick);
   startTickRef.current = target.startTick;
