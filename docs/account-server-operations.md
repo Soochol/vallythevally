@@ -1,6 +1,6 @@
 # 계정 서버 운영
 
-계정 서버(`vally-account`)와 계정 모드 커넥터를 실제로 띄우는 절차다. 구조와 결정은 [ADR 0023](adr/0023-connector-and-account-server.md), 용어는 [GLOSSARY](../GLOSSARY.md)를 본다. 호스팅과 도메인, IdP 앱 등록은 사람이 콘솔에서 하는 일이고, 아래는 그 사람이 따라 할 절차와 코드가 기대하는 설정이다.
+계정 서버(`vally-account`)와 계정 모드 커넥터를 실제로 띄우는 절차다. 구조와 결정은 [ADR 0023](adr/0023-connector-and-account-server.md), 공용 서버 공개 입구와 `https://tikk.trading` 출처 결정은 [ADR 0059](adr/0059-public-entrance-is-tikk-trading-through-cloudflare-tunnel.md), 용어는 [GLOSSARY](../GLOSSARY.md)를 본다. 공용 서버의 공개 리스너에 내장해 Cloudflare Tunnel로 여는 절차는 [공개 리스너 운영](public-operations.md)을 따른다. 호스팅과 도메인, IdP 앱 등록은 사람이 콘솔에서 하는 일이고, 아래는 그 사람이 따라 할 절차와 코드가 기대하는 설정이다.
 
 비밀값(client secret, 커넥터 토큰, env 파일 내용)은 저장소, 이슈, PR, 댓글에 적지 않는다. 이 문서의 `<…>`는 자리 표시다.
 
@@ -18,7 +18,7 @@ flock "$(git rev-parse --path-format=absolute --git-common-dir)/compile.lock" en
 
 | 이름 | 필수 | 기본값 | 뜻 |
 |---|---|---|---|
-| `VALLY_ACCOUNT_PUBLIC_URL` | 예 | 없음 | 사용자가 보는 출처. `https://<도메인>` 형식이고 경로·질의 없이 출처만 적는다. 루프백 IP의 `http`도 허용한다. callback 주소가 여기서 만들어진다 |
+| `VALLY_ACCOUNT_PUBLIC_URL` | 예 | 없음 | 사용자가 보는 출처. 운영 공용 서버는 `https://tikk.trading`이다. `https://<도메인>` 형식이고 경로·질의 없이 출처만 적는다. 루프백 IP의 `http`도 허용한다. callback 주소가 여기서 만들어진다 |
 | `VALLY_ACCOUNT_BIND` | 아니오 | `127.0.0.1:8090` | 묶을 주소 |
 | `VALLY_ACCOUNT_DB_PATH` | 아니오 | `data/account.db` | SQLite 파일. 상위 폴더가 없으면 만든다. 상대 경로는 작업 폴더 기준이다 |
 | `VALLY_ACCOUNT_GOOGLE_CLIENT_ID` | 예 | 없음 | Google OAuth 클라이언트 ID |
@@ -39,7 +39,7 @@ flock "$(git rev-parse --path-format=absolute --git-common-dir)/compile.lock" en
 - 처음 만들 때: `install -m 600 /dev/null /etc/vally-account.env`를 한 뒤 편집기로 채운다. secret을 셸 기록이나 명령 인자에 남기지 않는다.
 
 ```
-VALLY_ACCOUNT_PUBLIC_URL=https://<도메인>
+VALLY_ACCOUNT_PUBLIC_URL=https://tikk.trading
 VALLY_ACCOUNT_DB_PATH=/var/lib/vally-account/account.db
 VALLY_ACCOUNT_GOOGLE_CLIENT_ID=<Google client id>
 VALLY_ACCOUNT_GOOGLE_CLIENT_SECRET=<Google client secret>
@@ -49,9 +49,12 @@ VALLY_ACCOUNT_NAVER_CLIENT_SECRET=<Naver client secret>
 
 공개 주소가 `https`이면 로그인 흐름 쿠키 이름은 `__Host-vally_login_<idp state>`이고 `Secure`가 붙는다. 루프백 `http`이면 `vally_login_<idp state>`이고 `Secure`가 없다.
 
-## 앞단: TLS 리버스 프록시
+## 앞단: Cloudflare Tunnel 또는 TLS 리버스 프록시
 
-계정 서버는 TLS를 끝내지 않는다. 기본 묶음 주소 `127.0.0.1:8090`을 그대로 두고, 앞에 TLS 리버스 프록시를 둔다. 계정 서버 포트를 외부에 직접 열지 않는다. Caddy를 권장한다. 인증서를 자동으로 받고 갱신한다.
+계정 서버는 TLS를 끝내지 않는다. 기본 묶음 주소 `127.0.0.1:8090`을 그대로 두고 계정 서버 포트를 외부에 직접 열지 않는다.
+
+- **운영 공용 서버 기본 입구([ADR 0059](adr/0059-public-entrance-is-tikk-trading-through-cloudflare-tunnel.md))**: 서버 PC에서 `cloudflared`가 바깥으로 연결해 `https://tikk.trading`을 공개 리스너 루프백 포트로 넘긴다. TLS, HSTS, `/v1/*`·`/api/*` 캐시 금지, `/v1/auth/*/start` IP별 속도 제한은 Cloudflare 엣지에서 건다. 자세한 절차는 [공개 리스너 운영](public-operations.md)을 따른다.
+- **대안(별도 VPS + TLS 리버스 프록시)**: 별도 서버에 `vally-account`를 직접 띄우거나 VPS + Caddy 대안을 쓸 때는 앞에 TLS 리버스 프록시를 둔다. Caddy는 인증서를 자동으로 받고 갱신한다.
 
 ```
 <도메인> {
@@ -83,11 +86,11 @@ nginx를 쓰면 `limit_req_zone $binary_remote_addr zone=start:10m rate=10r/m;`�
 
 ## IdP 앱 등록
 
-IdP 콘솔 화면은 바뀌므로 아래 항목명은 실제 콘솔에서 확인한다.
+IdP 콘솔 화면은 바뀌므로 아래 항목명은 실제 콘솔에서 확인한다. callback 경로는 `/api/auth/{provider}/callback`이 아니라 `/v1/auth/{provider}/callback`이다. 공개 리스너 문이 `/api/*`를 세션 필요 경로로 분류하고 커넥터 흐름과 브라우저 흐름이 같은 callback을 쓰기 때문이다([ADR 0059](adr/0059-public-entrance-is-tikk-trading-through-cloudflare-tunnel.md)).
 
-**Google Cloud**: 프로젝트에서 OAuth 클라이언트 ID를 "웹 애플리케이션" 유형으로 만든다. 승인된 리디렉션 URI에 `https://<도메인>/v1/auth/google/callback`을 등록한다. 받는 범위는 `openid`뿐이다. 이메일과 프로필은 요청하지 않는다. 계정 서버는 id_token의 `sub`만 쓴다. 로그인 때 `prompt=select_account`로 계정 고르기 화면이 보인다. 본인 외 사용자가 로그인하려면 OAuth 동의 화면의 게시 상태나 검수가 필요할 수 있다. 실제 콘솔에서 확인한다.
+**Google Cloud**: 운영용 프로젝트를 개발용과 따로 만들고 OAuth 클라이언트 ID를 "웹 애플리케이션" 유형으로 만든다. 승인된 도메인에 `tikk.trading`, 승인된 리디렉션 URI에 `https://tikk.trading/v1/auth/google/callback`을 등록하고 자바스크립트 원본은 비워 둔다. 받는 범위는 `openid`뿐이다. 이메일과 프로필은 요청하지 않는다. 계정 서버는 id_token의 `sub`만 쓴다. 로그인 때 `prompt=select_account`로 계정 고르기 화면이 보인다. 본인 외 사용자가 로그인하려면 OAuth 동의 화면(홈페이지, 개인정보처리방침, 이용약관 URL)의 게시 상태나 검수가 필요할 수 있다. 실제 콘솔에서 확인한다.
 
-**네이버 개발자센터**: 애플리케이션을 만들고 "네이버 로그인" API를 쓴다. 서비스 URL과 Callback URL에 `https://<도메인>/v1/auth/naver/callback`을 등록한다. 받는 정보는 회원 고유 번호(프로필 API 응답의 `response.id`)뿐이다. 이름, 이메일 등 다른 제공 정보는 필수로 받지 않게 둔다. 본인 외 사용자가 로그인하려면 검수나 멤버 등록이 필요할 수 있다. 실제 콘솔에서 확인한다.
+**네이버 개발자센터**: 운영용 애플리케이션을 개발용과 따로 하나만 만들고 "네이버 로그인" API를 쓴다. 로그인 오픈 API 서비스 환경은 PC 웹으로 두고, 서비스 URL에 `https://tikk.trading`, Callback URL에 `https://tikk.trading/v1/auth/naver/callback`을 등록한다. 받는 정보는 회원 고유 번호(프로필 API 응답의 `response.id`)뿐이다. 이름, 이메일 등 다른 제공 정보는 필수로 받지 않게 둔다. 네이버 `id`는 애플리케이션마다 다르므로 운영 앱을 지우고 다시 만들면 기존 네이버 계정이 모두 새 계정이 된다. 본인 외 사용자가 로그인하려면 검수나 멤버 등록이 필요할 수 있다. 실제 콘솔에서 확인한다.
 
 발급된 Client ID와 secret은 env 파일에만 둔다.
 
@@ -151,7 +154,7 @@ systemctl start vally-account
 
 | 이름 | 기본값 | 뜻 |
 |---|---|---|
-| `VALLY_ACCOUNT_SERVER_URL` | 없음 | 계정 서버 출처(`https://<도메인>`, 경로 없음. 루프백 IP의 http도 허용). 비어 있거나 없으면 **로컬 전용 모드**로 로그인 화면 없이 돈다 |
+| `VALLY_ACCOUNT_SERVER_URL` | 없음 | 계정 서버 출처(운영 공용 서버는 `https://tikk.trading`, 경로 없음. 루프백 IP의 http도 허용). 비어 있거나 없으면 **로컬 전용 모드**로 로그인 화면 없이 돈다 |
 | `VALLY_ACCOUNT_STATE_PATH` | `$XDG_STATE_HOME/vallythevally/account.json` | 커넥터 토큰을 두는 상태 파일. 폴더 700, 파일 600으로 만든다. `XDG_STATE_HOME`이 없으면 `$HOME/.local/state` 아래다 |
 
 이 이름들은 커넥터 설정이다. 계정 서버의 `VALLY_ACCOUNT_*`와 접두어가 같으므로 한 env 파일에 섞어 쓰지 않는다. 커넥터는 `VALLY_ENV_FILE`로 자기 설정 파일을 읽는다. 주소가 있으면 로그인해야 화면을 쓸 수 있다.
@@ -168,7 +171,7 @@ node .claude/skills/verify-vally/scripts/drive.mjs <base_url> <run-dir>/evidence
 python3 .claude/skills/verify-vally/scripts/vv.py down <run-dir>
 ```
 
-2. 배포한 계정 서버로 실제 Google 로그인을 한 번, 네이버 로그인을 한 번 직접 한다. 커넥터를 `VALLY_ACCOUNT_SERVER_URL=https://<도메인>`으로 띄우고 랜딩에서 로그인 단추를 눌러 `/auth/complete`를 거쳐 로그인 상태가 되는지 본다. 가짜 IdP 확인은 실제 IdP의 앱 등록, callback 주소, 범위를 확인하지 못하므로 이 단계를 대신할 수 없다.
+2. 배포한 계정 서버로 실제 Google 로그인을 한 번, 네이버 로그인을 한 번 직접 한다. 커넥터를 `VALLY_ACCOUNT_SERVER_URL=https://tikk.trading`으로 띄우고 랜딩에서 로그인 단추를 눌러 `/auth/complete`를 거쳐 로그인 상태가 되는지 본다. 가짜 IdP 확인은 실제 IdP의 앱 등록, callback 주소, 범위를 확인하지 못하므로 이 단계를 대신할 수 없다.
 3. 로그인한 계정으로 로그아웃해 상태 파일이 지워지는지 확인한다.
 
 ## 받아들인 한계

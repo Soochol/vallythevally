@@ -1,6 +1,6 @@
 # 공개 리스너 운영
 
-`vally-server`는 운영자 리스너와 따로 **공개 리스너**를 같은 프로세스에 열 수 있다. 공개 리스너는 Tailscale Funnel로 인터넷에 내놓는다. 구조와 결정은 [`docs/plans/browser-keys-funnel.md`](plans/browser-keys-funnel.md)에 있다. 이 문서는 켜고 조정하고 되돌리는 절차를 적는다.
+`vally-server`는 운영자 리스너와 따로 **공개 리스너**를 같은 프로세스에 열 수 있다. 공개 리스너는 Cloudflare Tunnel로 `https://tikk.trading`에 내놓는다([ADR 0059](adr/0059-public-entrance-is-tikk-trading-through-cloudflare-tunnel.md)). 공개 리스너 구조는 [ADR 0040](adr/0040-the-public-listener-serves-browser-logins-and-shared-data-apart-from-the-operator-listener.md)과 [ADR 0045](adr/0045-desktop-app-runs-a-personal-engine-and-the-server-keeps-login-and-shared-data.md)를 따른다. 이 문서는 켜고 조정하고 되돌리는 절차를 적는다.
 
 공개 리스너가 주는 것은 로그인한 사용자에게 보이는 공용 자료(종목 목록·검색, 스크리너, 재무 읽기, ETF, 순위, 시장 개요)와 로그인·세션 경로다. 운영자 라우트(`/api/ws`, `/api/system/*`, `/api/trading/*`, `/api/account/*`, 차트 봉, 시세, 스크리너·재무 갱신 `POST` 같은 것)는 공개 리스너에 없다. 로그인한 요청에는 404이고, 로그인하지 않은 `/api/*` 요청에는 401이다. 수집 현황(`/api/collector/*`)은 로그인한 세션의 계정이 `VALLY_COLLECTOR_ADMINS`에 있을 때만 열린다.
 
@@ -85,7 +85,7 @@
 ```sh
 VALLY_SHARED_DATA_DIR=<수집 데몬이 공용 자료를 쓰는 절대 경로>
 VALLY_PUBLIC_BIND=127.0.0.1:<공개 포트>
-VALLY_PUBLIC_ORIGIN=https://<공개 호스트>
+VALLY_PUBLIC_ORIGIN=https://tikk.trading
 VALLY_PUBLIC_GOOGLE_CLIENT_ID=<Google client id>
 VALLY_PUBLIC_GOOGLE_CLIENT_SECRET=<Google client secret>
 VALLY_PUBLIC_NAVER_CLIENT_ID=<Naver client id>
@@ -93,39 +93,29 @@ VALLY_PUBLIC_NAVER_CLIENT_SECRET=<Naver client secret>
 VALLY_COLLECTOR_ADMINS=<provider:subject>
 ```
 
-`VALLY_COLLECTOR_ADMINS`를 쓰면 `VALLY_COLLECTOR_SOCKET`도 필요하다. 배포는 승인 뒤 `orch deploy run`으로 반영한다.
+`VALLY_PUBLIC_ORIGIN`이 IdP callback 주소(`https://tikk.trading/v1/auth/google/callback`, `https://tikk.trading/v1/auth/naver/callback`)를 만든다. `VALLY_COLLECTOR_ADMINS`를 쓰면 `VALLY_COLLECTOR_SOCKET`도 필요하다. 배포는 승인 뒤 `orch deploy run`으로 반영한다.
 
-## 공개 입구 두 안 (플랜 D28, 사용자 결정 2)
+## 공개 입구: Cloudflare Tunnel (ADR 0059)
 
-공개 리스너는 루프백 포트만 연다. 인터넷 쪽 입구는 Funnel이 만든다. 어느 안이든 코드는 `VALLY_PUBLIC_ORIGIN`만 본다. 웹 공개판은 운영하지 않아([ADR 0045](adr/0045-desktop-app-runs-a-personal-engine-and-the-server-keeps-login-and-shared-data.md)) 브라우저에 사용자 키 보관소가 없다. 시험으로 브라우저에 키를 넣어 둔 적이 있으면 그 출처의 브라우저 자료(IndexedDB `vally-key-vault`)를 지워 없앤다.
+공개 리스너는 루프백 포트(`VALLY_PUBLIC_BIND`)만 연다. 인터넷 입구는 서버 PC에서 바깥으로 연결하는 `cloudflared`가 맡고, 서버 PC에 외부 인바운드 포트를 열지 않는다. 운영자 리스너(`VALLY_BIND`)는 `tailscale serve`(tailnet 전용, [ADR 0036](adr/0036-remote-access-goes-through-tailscale-serve-and-a-configured-tailnet-name.md))로만 두고 `cloudflared` ingress에 넣지 않는다. 웹 공개판은 운영하지 않는다([ADR 0045](adr/0045-desktop-app-runs-a-personal-engine-and-the-server-keeps-login-and-shared-data.md)). 과거 시험으로 브라우저에 키를 넣어 둔 적이 있으면 그 출처의 브라우저 자료(IndexedDB `vally-key-vault`)를 지워 없앤다.
 
-### (가) 별도 노드의 443 (권장)
+### 출처와 IdP 등록값
 
-서버 PC에 두 번째 `tailscaled`를 띄워 tailnet의 별도 노드로 만든다. 호스트가 달라 쿠키와 출처가 나뉘고, 운영자 노드에는 Funnel 권한이 없다.
+- **공용 서버 출처**: `VALLY_PUBLIC_ORIGIN=https://tikk.trading` (데스크톱 앱 개인 엔진의 `VALLY_ACCOUNT_SERVER_URL`도 같은 값)
+- **Google Cloud OAuth 클라이언트("웹 애플리케이션")**: 승인된 도메인 `tikk.trading`, 승인된 리디렉션 URI `https://tikk.trading/v1/auth/google/callback`, 자바스크립트 원본 비움, 범위 `openid`만 요청(이메일·프로필 수집 없음)
+- **네이버 개발자센터(PC 웹)**: 서비스 URL `https://tikk.trading`, Callback URL `https://tikk.trading/v1/auth/naver/callback`, 회원 고유 번호(`response.id`)만 사용. 네이버 `id`는 애플리케이션마다 다르므로 운영 앱은 하나만 만들어 유지하고 개발용 앱을 따로 둔다.
 
-- 출처: `VALLY_PUBLIC_ORIGIN=https://<공개 노드>.<tailnet>.ts.net`
-- IdP callback: `https://<공개 노드>.<tailnet>.ts.net/v1/auth/google/callback`, `https://<공개 노드>.<tailnet>.ts.net/v1/auth/naver/callback`
-- 두 번째 `tailscaled`: 상태 폴더와 소켓을 따로 쓰고 `--tun=userspace-networking`으로 돌린다. systemd 단위를 하나 더 둔다.
+공개 리스너 문(`crates/server/src/public/gate.rs`)이 `/api/*`를 세션 필요 경로로 분류하므로 callback은 `/api/auth/...`가 아니라 `/v1/auth/{provider}/callback`으로 등록한다. 커넥터 흐름과 브라우저 흐름은 같은 callback을 쓴다.
 
-  ```sh
-  tailscaled --state=<두 번째 상태 폴더>/tailscaled.state --socket=<두 번째 소켓> --tun=userspace-networking
-  tailscale --socket=<두 번째 소켓> up --hostname=<공개 노드>
-  ```
+### `cloudflared`와 Cloudflare 엣지 설정
 
-- tailnet 정책의 `funnel` 노드 속성은 **그 노드에만** 준다.
-- 켜기: `tailscale --socket=<두 번째 소켓> funnel --bg 443 http://127.0.0.1:<공개 포트>`
-- 끄기: `tailscale --socket=<두 번째 소켓> funnel --bg 443 off`
+- **터널 ingress**: `tikk.trading`을 `http://127.0.0.1:<공개 포트>`로만 연결하고 원래 `Host: tikk.trading` 헤더를 그대로 넘긴다. 공개 리스너는 모든 요청의 `Host`가 `tikk.trading`과 일치하는지 확인한다.
+- **자격 증명 보호**: `cloudflared` 자격 증명 파일은 권한 `600`, 서비스 사용자 소유로 둔다. 유출이 의심되면 Cloudflare 대시보드에서 터널 토큰과 자격 증명을 즉시 폐기하고 재발급한다.
+- **DNS와 TLS**: 네임서버를 Cloudflare로 옮기고 DNSSEC와 CAA 레코드를 켠다. TLS 최소 버전은 1.2, HTTP 요청은 HTTPS로 301 리다이렉트, HSTS는 `max-age=31536000`으로 둔다.
+- **캐시 금지**: `/v1/*`와 `/api/*`는 Cloudflare 엣지에서 캐시하지 않는다. 302 응답과 `Set-Cookie`가 캐시되면 세션이나 로그인 흐름이 섞일 수 있다.
+- **엣지 속도 제한**: `/v1/auth/*/start`와 `/v1/session/*/start`를 IP당 분당 10회 안팎으로 제한한다. 서버 안 전체 로그인 시작 버킷(`VALLY_PUBLIC_LOGIN_PER_MINUTE`)은 그대로 유지한다.
 
-### (나) 같은 호스트의 8443
-
-운영 절차가 가장 적다. 쿠키는 포트로 나뉘지 않아 공개 세션 쿠키가 운영자 리스너로 가는 요청에도 실린다. 운영자 리스너는 쿠키를 읽지도 두지도 않아서 지금은 해가 없다.
-
-- 출처: `VALLY_PUBLIC_ORIGIN=https://<서버 호스트>.<tailnet>.ts.net:8443`
-- IdP callback: `https://<서버 호스트>.<tailnet>.ts.net:8443/v1/auth/google/callback`, `https://<서버 호스트>.<tailnet>.ts.net:8443/v1/auth/naver/callback`
-- 켜기: `tailscale funnel --bg --https=8443 http://127.0.0.1:<공개 포트>`
-- 끄기: `tailscale funnel --https=8443 off`
-
-두 안 모두 `ts.net`이 공개 접미사라서 같은 tailnet의 노드끼리는 "같은 사이트"다. 그래서 운영자 리스너가 Host, Origin, `Sec-Fetch-Site`를 따로 검사한다(D27). 운영자 리스너는 루프백 형태 Host와 `VALLY_TAILNET_HOSTS`의 이름만 받고, Origin이 자기 출처가 아니면 거절하고, `/api/*`는 `Sec-Fetch-Site`가 `cross-site`나 `same-site`이면 거절한다.
+공개 출처(`tikk.trading`)와 운영자 tailnet 이름(`*.ts.net`)은 서로 다른 등록 도메인이라 브라우저에서 다른 사이트(`cross-site`)로 분리된다. 호스트 전용 `__Host-` 쿠키는 `tikk.trading`에만 묶인다. 운영자 리스너의 `Host`·`Origin`·`Sec-Fetch-Site` 검사([ADR 0036](adr/0036-remote-access-goes-through-tailscale-serve-and-a-configured-tailnet-name.md), [ADR 0040](adr/0040-the-public-listener-serves-browser-logins-and-shared-data-apart-from-the-operator-listener.md))도 그대로 유지한다. 대안인 VPS + Caddy(Let's Encrypt) 구성은 [ADR 0059](adr/0059-public-entrance-is-tikk-trading-through-cloudflare-tunnel.md)와 [계정 서버 운영](account-server-operations.md)을 본다.
 
 ## 운영 단계 P0~P5
 
@@ -133,28 +123,28 @@ VALLY_COLLECTOR_ADMINS=<provider:subject>
 
 | 단계 | 누가 | 내용 |
 |---|---|---|
-| P0 ★ | 사용자 | 먼저 확인한다. Google OAuth 동의 화면 게시와 Naver 검수가 `*.ts.net` 호스트로 가입 100명을 받을 수 있는지 콘솔에서 본다. "테스트 사용자만"으로 묶이면 일정과 가입 상한이 바뀐다. 입구(가·나)와 호스트 이름도 이때 정한다 |
-| P1 ★ | 사용자 | Google Cloud OAuth 클라이언트와 Naver 앱을 등록한다. callback은 고른 안의 `https://<공개 호스트>/v1/auth/{google,naver}/callback`이다. client id·secret은 서버 PC의 env 파일(600)에만 둔다 |
-| P2 ★ | 오케스트레이터 | 서버 PC 배포에 위 값을 더하고, 승인 뒤 `orch deploy run`으로 반영한다 |
-| P3 | 오케스트레이터 | Funnel 없이 tailnet 전용으로 공개 입구를 연다. (가)를 골랐으면 두 번째 `tailscaled` 노드를 띄운다 |
-| P4 ★ | 사용자·오케스트레이터 | 사용자가 tailnet 정책에 `funnel` 노드 속성을 더한다((가)는 공개 노드에만). 오케스트레이터가 Funnel을 켠다 |
+| P0 ★ | 사용자 | 도메인 `tikk.trading` 소유와 자동 갱신을 확인하고 네임서버를 Cloudflare로 옮겨 DNSSEC·CAA를 켠다. Google OAuth 동의 화면(홈페이지·개인정보처리방침·이용약관 URL, `tikk.trading` 도메인 확인)과 네이버 검수 조건을 콘솔에서 확인한다 |
+| P1 ★ | 사용자 | Google Cloud OAuth 클라이언트와 네이버 앱을 운영용으로 등록한다. callback은 `https://tikk.trading/v1/auth/google/callback`, `https://tikk.trading/v1/auth/naver/callback`이다. client id·secret은 서버 PC의 env 파일(권한 600)에만 둔다 |
+| P2 ★ | 오케스트레이터 | 서버 PC 배포 env에 `VALLY_PUBLIC_ORIGIN=https://tikk.trading` 등 공개 설정을 더하고, 승인 뒤 `orch deploy run`으로 반영한다 |
+| P3 | 오케스트레이터 | 터널을 인터넷에 열기 전 서버 PC 루프백에서 `Host: tikk.trading` 요청으로 공개 리스너, 운영자 라우트 404, `GET /api/public-usage` 계수를 확인한다 |
+| P4 ★ | 사용자·오케스트레이터 | 사용자가 Cloudflare Tunnel(`cloudflared`)과 엣지 규칙(TLS 1.2+, HSTS, `/v1/*`·`/api/*` 캐시 끄기, 로그인 시작 IP당 분당 10회)을 켠다 |
 | P5 | 오케스트레이터 | 되돌리기를 확인한다 |
 
 P3 확인 목록:
 
-- 로그인, 셋업 저장, 공용 자료 읽기를 해 본다. 운영자 라우트는 404여야 한다.
-- 공개 화면을 연 브라우저에서 운영자 주소로 가는 요청에 어떤 쿠키가 실리는지 본다.
+- `Host: tikk.trading`으로 로그인 시작, 셋업 저장, 공용 자료 읽기가 동작하고 운영자 라우트(`/api/system/*`, `/api/trading/*`, `/api/ws`)가 404인지 본다.
 - 공개 출처에서 운영자 `/api/ws`, 단순 `POST`, `no-cors` `GET`이 거절되는지 본다.
-- 첫 로딩 바이트와 시간을 잰다.
+- `GET /api/public-usage`(운영자 리스너)의 계수가 쌓이는지 본다.
 
 P4 확인 목록:
 
-- 인터넷에서 오는 요청의 Host 모양과 클라이언트 IP 헤더를 본다. 공개 리스너는 IP 헤더를 믿지 않는다.
-- 운영자 주소는 여전히 tailnet 전용이고 운영자 라우트는 404인지 본다.
-- Funnel 너머의 첫 로딩, 보드, 스크리너 결과 전송 시간을 잰다.
-- `GET /api/public-usage`(운영자 리스너)의 계수가 쌓이는지 본다.
+- `https://tikk.trading`으로 들어오는 요청의 `Host` 모양과 `CF-Connecting-IP` 헤더를 확인한다. 지금 코드는 IP 헤더를 믿지 않고 엣지 제한과 전체 버킷만 쓴다.
+- 테스트 계정으로 Google·네이버 로그인 왕복과 실패 경로(취소, state 재사용, 만료 state, 다른 브라우저 callback), 탈퇴 뒤 재가입을 확인한다.
+- 응답 헤더(`Set-Cookie`의 `__Host-`·`Secure`·`HttpOnly`·`SameSite=Lax`, HSTS)와 `journalctl` 로그에 secret·code·state·토큰이 남지 않는지 확인한다.
+- 바깥망에서 운영자 라우트가 404이고 운영자 주소(`*.ts.net`)는 tailnet 전용으로 남아 있는지 확인한다.
+- 터널 너머의 보드·스크리너 결과 전송 시간과 `GET /api/public-usage` 계수를 확인한다.
 
-P5 되돌리기: Funnel을 끄고, 공개 설정(`VALLY_PUBLIC_*`)을 지우고, 재시작한다. 지금과 같아야 한다.
+P5 되돌리기: `cloudflared` 서비스를 멈추고, 공개 설정(`VALLY_PUBLIC_*`)을 지우고, `vally-server`를 재시작한다. 지금과 같아야 한다.
 
 ## 계수 읽는 법
 
@@ -180,7 +170,8 @@ P5 되돌리기: Funnel을 끄고, 공개 설정(`VALLY_PUBLIC_*`)을 지우고,
 ## 받아들일 한계
 
 - **같은 프로세스.** 공개 처리 중 panic이 운영자 쪽과 나눠 쓰는 `std::sync::Mutex`를 오염시키면 운영자 쪽도 계속 실패할 수 있다. 공개 라우터는 panic을 잡고(`500`), 동시 처리와 시간 상한으로 자원 고갈을 막지만 구조로 없애지는 못한다.
-- **IP를 모름.** 클라이언트 IP 헤더를 믿지 않아 로그인 시작 버킷을 한 사람이 다 쓸 수 있다. P4에서 Funnel이 넘기는 헤더를 확인한 뒤 IP별 버킷으로 고친다.
+- **IP를 모름.** 지금 코드는 클라이언트 IP 헤더를 믿지 않아 로그인 시작 버킷을 한 사람이 다 쓸 수 있다. 운영에서는 Cloudflare 엣지 속도 제한을 먼저 걸고, 후속 작업(`public-client-ip`)에서 신뢰할 단일 헤더(`CF-Connecting-IP`) 기반 IP별 버킷을 더한다.
+- **엣지 TLS 종료.** Cloudflare Tunnel은 Cloudflare 엣지에서 TLS를 끝낸다. 쿠키와 토큰이 Cloudflare 엣지를 평문으로 지나고 서울 PoP 경유 구간이 더해진다([ADR 0059](adr/0059-public-entrance-is-tikk-trading-through-cloudflare-tunnel.md)).
 - **오래된 브라우저의 `no-cors` `GET`.** `Sec-Fetch-Site`를 보내지 않는 브라우저의 Origin 없는 `GET`은 운영자 리스너에 닿는다. 응답은 읽히지 않는다.
 - **가입 상한 선점.** 가입 100명이 차면 새 가입이 막힌다. 차단 목록이 있으므로 받아들인다.
 - **시작 시간.** 공개 리스너는 시작할 때 화면 파일을 읽고 br·gzip 사본을 만든다. 걸린 시간은 시작 로그의 `공개 화면 파일을 메모리에 올렸습니다`에 `elapsed_ms`로 남는다.
