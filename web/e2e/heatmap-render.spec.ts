@@ -176,13 +176,14 @@ test("등락률순 배치에서 가로세로 비 4:1을 넘는 타일은 72개 �
   expect(stretched).toBeLessThanOrEqual(4);
 });
 
-test("기본 리스트 탭은 여덟 테마를 24px 초밀집 행과 등락 강도 헤더로 렌더링한다", async ({ page, scenario }) => {
+test("기본 리스트 탭은 여덟 테마를 24px 초밀집 행과 등락 강도 헤더로 렌더링하고 첫 줄이 y=150 이하에 놓인다", async ({ page, scenario }) => {
   seedWideBoard(scenario, wideTable());
   await page.goto("/heatmap");
   await expect(main(page).locator(".hm-list-group")).toHaveCount(8);
   await expect(main(page).locator(".hm-list-row")).toHaveCount(72);
   const rowBox = (await main(page).locator(".hm-list-row").first().boundingBox())!;
   expect(rowBox.height).toBeLessThanOrEqual(25);
+  expect(rowBox.y).toBeLessThanOrEqual(150);
   await expect(main(page).locator(".hm-list-head").first()).toHaveAttribute("data-level", /^[0-3]$/);
 });
 
