@@ -74,9 +74,25 @@ test("매수 가능 칸과 자금 팝오버에서 미수 허용 확인·취소·
   failedBuyable.client.clear();
 });
 
-test("매수 비율 토글 모드(입력 수량 유지·호버 가격별 미리보기·1회 주문 후 자동 해제·입력 시 즉시 해제)와 매도 고정 프리셋을 검증한다", async () => {
+function requireInput(element: HTMLElement): HTMLInputElement {
+  if (!(element instanceof HTMLInputElement)) throw new Error("expected HTMLInputElement");
+  return element;
+}
+
+function requireButton(element: HTMLElement): HTMLButtonElement {
+  if (!(element instanceof HTMLButtonElement)) throw new Error("expected HTMLButtonElement");
+  return element;
+}
+
+function requireElement(selector: string): HTMLElement {
+  const found = document.querySelector(selector);
+  if (!(found instanceof HTMLElement)) throw new Error(`missing element: ${selector}`);
+  return found;
+}
+
+test("매수 비율 실시간 호버 미리보기·직접 편집 해제·매도 비율 고정 입력과 비활성화 없음을 검증한다", async () => {
   const env = setupOrderEnv({
-    orderable: { cashAmount: 7_000_000, cashQuantity: 100, marginAmount: 14_000_000, marginQuantity: 200 },
+    orderable: { cashAmount: 35_000_000, cashQuantity: 500, marginAmount: 70_000_000, marginQuantity: 1_000 },
     holdings: [{ code: CODE, name: "삼성전자", quantity: 120, sellableQuantity: 120, averagePrice: BASE, currentPrice: BASE, evaluationProfit: 0, profitRateCenti: 0 }],
     openOrders: [openOrder("0000001", "sell", BASE + 500, 50)],
   });
@@ -84,57 +100,98 @@ test("매수 비율 토글 모드(입력 수량 유지·호버 가격별 미리�
   const { client, unmount } = renderWithProviders(<OrderWindow id={windowId("order")} />);
   const row = await screen.findByTestId("order-quantity-row");
   const modeGroup = within(row).getByRole("group", { name: "프리셋 기준" });
-  const qtyInput = screen.getByRole("textbox", { name: "수량" }) as HTMLInputElement;
+  const qtyInput = requireInput(screen.getByRole("textbox", { name: "수량" }));
 
+  expect(qtyInput.disabled).toBe(false);
   fireEvent.change(qtyInput, { target: { value: "15", selectionStart: 2 } });
   expect(qtyInput.value).toBe("15");
 
   fireEvent.click(within(modeGroup).getByRole("button", { name: "매수" }));
   const buyPresets = within(row).getByRole("group", { name: "매수 비율 프리셋" });
-  const btn50 = within(buyPresets).getByRole("button", { name: "50%" }) as HTMLButtonElement;
-  const btnFull = within(buyPresets).getByRole("button", { name: "전량" }) as HTMLButtonElement;
+  const btn50 = requireButton(within(buyPresets).getByRole("button", { name: "50%" }));
+  const btn75 = requireButton(within(buyPresets).getByRole("button", { name: "75%" }));
+  const btnFull = requireButton(within(buyPresets).getByRole("button", { name: "전량" }));
   await waitFor(() => expect(btn50.disabled).toBe(false));
   expect(within(buyPresets).getAllByRole("button").map((b) => b.textContent)).toEqual(["25%", "50%", "75%", "전량"]);
   expect(useUiStore.getState().prefs.orderSettings.presetMode).toBe("buy");
   expect(btn50.getAttribute("aria-pressed")).toBe("false");
   expect(qtyInput.hasAttribute("data-ratio-active")).toBe(false);
+  expect(qtyInput.disabled).toBe(false);
 
   fireEvent.click(btn50);
-  expect(qtyInput.value).toBe("15");
+  expect(qtyInput.disabled).toBe(false);
+  expect(qtyInput.value).toBe("250");
   expect(qtyInput.hasAttribute("data-ratio-active")).toBe(true);
+  expect(qtyInput.getAttribute("data-ratio-source")).toBe("reference");
+  expect(qtyInput.title).toContain("50%");
+  expect(qtyInput.title).toContain("70,000");
   expect(btn50.getAttribute("aria-pressed")).toBe("true");
   expect(btn50.hasAttribute("data-picked")).toBe(true);
 
   await waitFor(() => expect(screen.getByTestId("order-window").hasAttribute("data-writable")).toBe(true));
 
-  const cellAtBase = document.querySelector(`[data-order-cell][data-side="buy"][data-price="${BASE}"]`)!;
-  const cellAtHigher = document.querySelector(`[data-order-cell][data-side="buy"][data-price="${BASE + 100}"]`)!;
+  const rowAtHigher = requireElement(`.mw-lr[data-price="${BASE + 100}"]`);
+  const rowAtLower = requireElement(`.mw-lr[data-price="${BASE - 200}"]`);
+  const cellAtBase = requireElement(`[data-order-cell][data-side="buy"][data-price="${BASE}"]`);
+  const cellAtHigher = requireElement(`[data-order-cell][data-side="buy"][data-price="${BASE + 100}"]`);
+  const cellAtLower = requireElement(`[data-order-cell][data-side="buy"][data-price="${BASE - 200}"]`);
+
+  fireEvent.pointerEnter(rowAtHigher);
+  expect(qtyInput.value).toBe("249");
+  expect(qtyInput.getAttribute("data-ratio-source")).toBe("hover");
+  expect(qtyInput.title).toContain("70,100");
+  fireEvent.pointerLeave(rowAtHigher);
+  expect(qtyInput.value).toBe("250");
+  expect(qtyInput.getAttribute("data-ratio-source")).toBe("reference");
 
   fireEvent.pointerEnter(cellAtBase);
-  expect(within(cellAtBase as HTMLElement).getByTestId("order-preview").textContent).toBe("매수 50");
+  expect(within(cellAtBase).getByTestId("order-preview").textContent).toBe("매수 250");
+  expect(qtyInput.value).toBe("250");
+  expect(qtyInput.getAttribute("data-ratio-source")).toBe("hover");
   fireEvent.pointerLeave(cellAtBase);
+  expect(qtyInput.getAttribute("data-ratio-source")).toBe("reference");
 
   fireEvent.pointerEnter(cellAtHigher);
-  expect(within(cellAtHigher as HTMLElement).getByTestId("order-preview").textContent).toBe("매수 49");
+  expect(within(cellAtHigher).getByTestId("order-preview").textContent).toBe("매수 249");
+  expect(qtyInput.value).toBe("249");
+  expect(qtyInput.getAttribute("data-ratio-source")).toBe("hover");
   fireEvent.pointerLeave(cellAtHigher);
+  expect(qtyInput.value).toBe("250");
+  expect(qtyInput.getAttribute("data-ratio-source")).toBe("reference");
 
-  fireEvent.click(btn50);
-  expect(btn50.getAttribute("aria-pressed")).toBe("false");
+  fireEvent.click(btn75);
+  expect(btn75.getAttribute("aria-pressed")).toBe("true");
+  expect(qtyInput.value).toBe("375");
+  expect(qtyInput.getAttribute("data-ratio-source")).toBe("reference");
+
+  fireEvent.click(btnFull);
+  expect(btnFull.getAttribute("aria-pressed")).toBe("true");
+  expect(qtyInput.value).toBe("500");
+  fireEvent.pointerEnter(rowAtLower);
+  expect(qtyInput.value).toBe("501");
+  expect(qtyInput.getAttribute("data-ratio-source")).toBe("hover");
+  fireEvent.pointerLeave(rowAtLower);
+  expect(qtyInput.value).toBe("500");
+
+  fireEvent.click(btnFull);
+  expect(btnFull.getAttribute("aria-pressed")).toBe("false");
   expect(qtyInput.hasAttribute("data-ratio-active")).toBe(false);
+  expect(qtyInput.hasAttribute("data-ratio-source")).toBe(false);
   expect(qtyInput.value).toBe("15");
 
   fireEvent.click(btnFull);
   expect(btnFull.getAttribute("aria-pressed")).toBe("true");
   expect(qtyInput.hasAttribute("data-ratio-active")).toBe(true);
-  expect(qtyInput.value).toBe("15");
+  expect(qtyInput.value).toBe("500");
 
   fireEvent.pointerEnter(cellAtHigher);
-  expect(within(cellAtHigher as HTMLElement).getByTestId("order-preview").textContent).toBe("매수 99");
+  expect(within(cellAtHigher).getByTestId("order-preview").textContent).toBe("매수 499");
+  expect(qtyInput.value).toBe("499");
   fireEvent.pointerLeave(cellAtHigher);
 
   fireEvent.dblClick(cellAtHigher);
   await waitFor(() => expect(env.placedBodies()).toHaveLength(1));
-  expect(env.placedBodies()[0]).toMatchObject({ side: "buy", price: BASE + 100, quantity: 99 });
+  expect(env.placedBodies()[0]).toMatchObject({ side: "buy", price: BASE + 100, quantity: 499 });
   expect(btnFull.getAttribute("aria-pressed")).toBe("false");
   expect(qtyInput.hasAttribute("data-ratio-active")).toBe(false);
   expect(qtyInput.value).toBe("15");
@@ -145,6 +202,7 @@ test("매수 비율 토글 모드(입력 수량 유지·호버 가격별 미리�
 
   fireEvent.click(btn50);
   expect(btn50.getAttribute("aria-pressed")).toBe("true");
+  expect(qtyInput.value).toBe("250");
   fireEvent.change(qtyInput, { target: { value: "5", selectionStart: 1 } });
   expect(btn50.getAttribute("aria-pressed")).toBe("false");
   expect(qtyInput.hasAttribute("data-ratio-active")).toBe(false);
@@ -152,32 +210,103 @@ test("매수 비율 토글 모드(입력 수량 유지·호버 가격별 미리�
 
   fireEvent.click(btn50);
   expect(btn50.getAttribute("aria-pressed")).toBe("true");
-  fireEvent.keyDown(qtyInput, { key: "5" });
+  expect(qtyInput.value).toBe("250");
+  fireEvent.keyDown(qtyInput, { key: "2" });
   expect(btn50.getAttribute("aria-pressed")).toBe("false");
   expect(qtyInput.hasAttribute("data-ratio-active")).toBe(false);
+  expect(qtyInput.value).toBe("250");
+
+  fireEvent.click(btn50);
+  expect(qtyInput.value).toBe("250");
+  fireEvent.keyDown(qtyInput, { key: "ArrowUp" });
+  expect(btn50.getAttribute("aria-pressed")).toBe("false");
+  expect(qtyInput.hasAttribute("data-ratio-active")).toBe(false);
+  expect(qtyInput.value).toBe("251");
+
+  fireEvent.click(btn50);
+  expect(qtyInput.value).toBe("250");
+  fireEvent.keyDown(qtyInput, { key: "ArrowDown" });
+  expect(btn50.getAttribute("aria-pressed")).toBe("false");
+  expect(qtyInput.value).toBe("249");
+
+  fireEvent.click(btn50);
+  expect(qtyInput.value).toBe("250");
+  fireEvent.paste(qtyInput);
+  expect(btn50.getAttribute("aria-pressed")).toBe("false");
+  expect(qtyInput.hasAttribute("data-ratio-active")).toBe(false);
+  expect(qtyInput.value).toBe("250");
+
+  fireEvent.click(btn50);
+  expect(qtyInput.value).toBe("250");
+  fireEvent.keyDown(qtyInput, { key: "Backspace" });
+  expect(btn50.getAttribute("aria-pressed")).toBe("false");
+  expect(qtyInput.hasAttribute("data-ratio-active")).toBe(false);
+  expect(qtyInput.value).toBe("250");
+
+  fireEvent.click(btnFull);
+  fireEvent.dblClick(cellAtLower);
+  await waitFor(() => expect(env.placedBodies()).toHaveLength(3));
+  expect(env.placedBodies()[2]).toMatchObject({ side: "buy", price: BASE - 200, quantity: 501 });
 
   fireEvent.click(within(modeGroup).getByRole("button", { name: "매도" }));
   const sellPresets = within(row).getByRole("group", { name: "매도 비율 프리셋" });
-  const sell25 = within(sellPresets).getByRole("button", { name: "25%" });
+  const sell25 = requireButton(within(sellPresets).getByRole("button", { name: "25%" }));
+  const sellFull = requireButton(within(sellPresets).getByRole("button", { name: "전량" }));
   expect(sell25.getAttribute("aria-pressed")).toBeNull();
   fireEvent.click(sell25);
+  expect(qtyInput.disabled).toBe(false);
   expect(qtyInput.value).toBe("17");
-  fireEvent.click(within(sellPresets).getByRole("button", { name: "전량" }));
+  expect(sell25.hasAttribute("data-picked")).toBe(true);
+  fireEvent.change(qtyInput, { target: { value: "18", selectionStart: 2 } });
+  expect(sell25.hasAttribute("data-picked")).toBe(false);
+  expect(qtyInput.value).toBe("18");
+
+  fireEvent.click(sellFull);
+  expect(qtyInput.disabled).toBe(false);
   expect(qtyInput.value).toBe("70");
+  expect(sellFull.hasAttribute("data-picked")).toBe(true);
+  fireEvent.keyDown(qtyInput, { key: "ArrowUp" });
+  expect(sellFull.hasAttribute("data-picked")).toBe(false);
+  expect(qtyInput.value).toBe("71");
+
+  fireEvent.click(sell25);
+  expect(sell25.hasAttribute("data-picked")).toBe(true);
+  fireEvent.keyDown(qtyInput, { key: "1" });
+  expect(sell25.hasAttribute("data-picked")).toBe(false);
+
   client.clear();
   unmount();
 
   setupOrderEnv({
-    orderable: { cashAmount: 0, cashQuantity: 0, marginAmount: 0, marginQuantity: 0 },
+    orderable: { cashAmount: 140_000, cashQuantity: 2, marginAmount: 140_000, marginQuantity: 2 },
     holdings: [{ code: CODE, name: "삼성전자", quantity: 3, sellableQuantity: 3, averagePrice: BASE, currentPrice: BASE, evaluationProfit: 0, profitRateCenti: 0 }],
   });
   const smallView = renderWithProviders(<OrderWindow id={windowId("order")} />);
   const smallRow = await smallView.findByTestId("order-quantity-row");
+  const smallInput = requireInput(smallView.getByRole("textbox", { name: "수량" }));
+  fireEvent.click(within(smallRow).getByRole("button", { name: "매수" }));
+  const smallBuy50 = requireButton(within(within(smallRow).getByRole("group", { name: "매수 비율 프리셋" })).getByRole("button", { name: "50%" }));
+  await waitFor(() => expect(smallBuy50.disabled).toBe(false));
+  fireEvent.click(smallBuy50);
+  expect(smallInput.value).toBe("1");
+  expect(smallInput.hasAttribute("data-ratio-zero")).toBe(false);
+  const smallHigherRow = requireElement(`.mw-lr[data-price="${BASE + 100}"]`);
+  fireEvent.pointerEnter(smallHigherRow);
+  expect(smallInput.value).toBe("0");
+  expect(smallInput.getAttribute("data-ratio-source")).toBe("hover");
+  expect(smallInput.hasAttribute("data-ratio-zero")).toBe(true);
+  fireEvent.pointerLeave(smallHigherRow);
+  expect(smallInput.value).toBe("1");
+  expect(smallInput.hasAttribute("data-ratio-zero")).toBe(false);
+
   fireEvent.click(within(smallRow).getByRole("button", { name: "매도" }));
-  const btns = within(within(smallRow).getByRole("group", { name: "매도 비율 프리셋" })).getAllByRole("button") as HTMLButtonElement[];
-  await waitFor(() => expect(btns[1]!.disabled).toBe(false));
-  expect(btns[0]!.disabled).toBe(true);
-  fireEvent.click(btns[1]!);
-  expect((smallView.getByRole("textbox", { name: "수량" }) as HTMLInputElement).value).toBe("1");
+  const btns = within(within(smallRow).getByRole("group", { name: "매도 비율 프리셋" })).getAllByRole("button").map(requireButton);
+  await waitFor(() => expect(btns[1]?.disabled).toBe(false));
+  expect(btns[0]?.disabled).toBe(true);
+  const sell50 = btns[1];
+  if (!sell50) throw new Error("missing sell 50% button");
+  fireEvent.click(sell50);
+  expect(smallInput.disabled).toBe(false);
+  expect(smallInput.value).toBe("1");
   smallView.client.clear();
 });

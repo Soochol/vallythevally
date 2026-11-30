@@ -55,6 +55,8 @@ interface Props {
   readonly expectedPrice?: number | null;
   readonly firstBidIndex?: number;
   readonly rateShown?: boolean;
+  readonly onRowPointerEnter?: (price: number) => void;
+  readonly onRowPointerLeave?: (price: number) => void;
 }
 
 const TONE = { up: "mw-up", down: "mw-down", flat: "" } as const;
@@ -141,14 +143,27 @@ interface LineProps {
   readonly expected: boolean;
   readonly left: ReactNode;
   readonly right: ReactNode;
+  readonly onRowPointerEnter?: (price: number) => void;
+  readonly onRowPointerLeave?: (price: number) => void;
 }
 
 const sameLine = (a: LineProps, b: LineProps): boolean =>
-  sameRow(a.row, b.row) && a.side === b.side && a.columns === b.columns && a.previousClose === b.previousClose && a.rateShown === b.rateShown && a.markTitle === b.markTitle && a.dayTags === b.dayTags && a.expected === b.expected && sameNode(a.left, b.left) && sameNode(a.right, b.right);
+  sameRow(a.row, b.row) && a.side === b.side && a.columns === b.columns && a.previousClose === b.previousClose && a.rateShown === b.rateShown && a.markTitle === b.markTitle && a.dayTags === b.dayTags && a.expected === b.expected && a.onRowPointerEnter === b.onRowPointerEnter && a.onRowPointerLeave === b.onRowPointerLeave && sameNode(a.left, b.left) && sameNode(a.right, b.right);
 
-const LadderLine = memo(function LadderLine({ row, side, columns, previousClose, rateShown, markTitle, dayTags, expected, left, right }: LineProps) {
+const LadderLine = memo(function LadderLine({ row, side, columns, previousClose, rateShown, markTitle, dayTags, expected, left, right, onRowPointerEnter, onRowPointerLeave }: LineProps) {
+  const price = row.price;
   return (
-    <div className="mw-lr" data-side={side} data-current={row.current ? "" : undefined} data-expected={expected ? "" : undefined} data-empty={row.price === null ? "" : undefined} style={{ gridTemplateColumns: columns }}>
+    <div
+      className="mw-lr"
+      data-side={side}
+      data-price={price ?? undefined}
+      data-current={row.current ? "" : undefined}
+      data-expected={expected ? "" : undefined}
+      data-empty={price === null ? "" : undefined}
+      style={{ gridTemplateColumns: columns }}
+      onPointerEnter={price !== null && onRowPointerEnter ? () => onRowPointerEnter(price) : undefined}
+      onPointerLeave={price !== null && onRowPointerLeave ? () => onRowPointerLeave(price) : undefined}
+    >
       {left}
       {row.ask ? <Quantity side="ask" quantity={row.ask.quantity} change={row.ask.change} ratio={row.askRatio} /> : <div className="mw-qty" data-side="ask" />}
       <Price row={row} previousClose={previousClose} rateShown={rateShown} markTitle={markTitle} dayTags={dayTags} />
@@ -161,7 +176,7 @@ const LadderLine = memo(function LadderLine({ row, side, columns, previousClose,
 export const ladderColumns = (hasLeft: boolean, hasRight: boolean): string =>
   `${hasLeft ? "var(--od-cell-w, var(--size-64)) " : ""}minmax(0, 1fr) var(--mw-price-col, calc(var(--size-84) + var(--size-48))) minmax(0, 1fr)${hasRight ? " var(--od-cell-w, var(--size-64))" : ""}`;
 
-export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPrices = null, expectedPrice = null, firstBidIndex = ROWS_ABOVE_BASE, rateShown = true }: Props) {
+export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPrices = null, expectedPrice = null, firstBidIndex = ROWS_ABOVE_BASE, rateShown = true, onRowPointerEnter, onRowPointerLeave }: Props) {
   const columns = ladderColumns(slots?.left !== undefined, slots?.right !== undefined);
   const boxStart = tradeBoxStart(rows, firstBidIndex);
   const boxRows = rows.length - boxStart;
@@ -172,7 +187,8 @@ export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPri
         <LadderLine key={row.key} row={row} side={index < firstBidIndex ? "ask" : "bid"} columns={columns} previousClose={previousClose} rateShown={rateShown}
           markTitle={mark !== undefined && mark.price === row.price && row.price !== null && !row.repeat ? mark.label : null}
           dayTags={dayTagKey(row.price, row.repeat, dayPrices)}
-          expected={expectedPrice !== null && row.price === expectedPrice && !row.repeat} left={slots?.left?.(row)} right={slots?.right?.(row)} />
+          expected={expectedPrice !== null && row.price === expectedPrice && !row.repeat} left={slots?.left?.(row)} right={slots?.right?.(row)}
+          onRowPointerEnter={onRowPointerEnter} onRowPointerLeave={onRowPointerLeave} />
       ))}
       {cardRows > 0 && rowSlots?.infoCard && (
         <div className="mw-info-layer" data-testid="ladder-info-layer" style={{ gridTemplateColumns: columns, top: "var(--s2)", height: `calc(${cardRows} * var(--mw-row-h, var(--size-24)))` }}>

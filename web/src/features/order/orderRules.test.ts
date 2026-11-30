@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import type { PendingWrite } from "./pendingWrites";
-import { type BuyingPower, buyBlock, buyingPowerOf, buyPreview, buyQuantityForRatio, buyRatioLabel, capacityProblem, dragCancels, type DragSource, marginOf, maxBuyQuantity, modifyBuyProblem, type DragTarget, dragGhostText, dragQuantity, dragSide, groupOpenOrders, groupWithPending, HIGH_VALUE_WON, judgeDrag, needsHighValueConfirm, orderCountOf, orderQuantityForPrice, planCancel, type PriceGroup, quantityForAmount, quantityForRatio, RATIO_PRESETS, sideTotal, typedQuantity } from "./orderRules";
+import { type BuyingPower, buyBlock, buyingPowerOf, buyPreview, buyQuantityForRatio, buyRatioLabel, capacityProblem, dragCancels, type DragSource, marginOf, maxBuyQuantity, modifyBuyProblem, type DragTarget, dragGhostText, dragQuantity, dragSide, groupOpenOrders, groupWithPending, HIGH_VALUE_WON, judgeDrag, needsHighValueConfirm, orderCountOf, orderQuantityForPrice, planCancel, type PriceGroup, quantityForAmount, quantityForRatio, RATIO_PRESETS, resolveQuantityDisplay, sideTotal, typedQuantity } from "./orderRules";
 
 const order = (orderNo: string, side: "buy" | "sell", price: number, openQuantity: number, code = "005930"): TradingOpenOrder => ({
   orderNo, code, name: "삼성전자", side, quantity: openQuantity, price, openQuantity, status: "접수", orderedAt: "090000", originalOrderNo: null, venue: "krx",
@@ -146,6 +146,50 @@ test("매수 비율 활성 상태에서는 클릭한 가격 기준으로 비율 
   expect(orderQuantityForPrice("sell", 70_100, 15, power, 100)).toBe(15);
   expect(orderQuantityForPrice("sell", 70_100, 15, power, 50)).toBe(15);
   expect(orderQuantityForPrice("buy", 70_100, 15, null, 100)).toBe(15);
+});
+
+test("수량 표시 해석은 고정 입력·현재가 기준 매수 비율·호버 호가 우선·0주·정보 부재 폴백을 구분해 반환한다", () => {
+  const power: BuyingPower = { policy: "cash_only", amount: 7_000_000, cashAmount: 7_000_000 };
+  expect(resolveQuantityDisplay({ input: "15", buyRatio: null, buying: power, referencePrice: 70_000, hoveredPrice: 70_100 })).toEqual({ kind: "fixed", text: "15" });
+  expect(resolveQuantityDisplay({ input: "15", buyRatio: 50, buying: power, referencePrice: 70_000, hoveredPrice: null })).toEqual({
+    kind: "buyRatio",
+    text: "50",
+    source: "reference",
+    price: 70_000,
+    quantity: 50,
+  });
+  expect(resolveQuantityDisplay({ input: "15", buyRatio: 50, buying: power, referencePrice: 70_000, hoveredPrice: 70_100 })).toEqual({
+    kind: "buyRatio",
+    text: "49",
+    source: "hover",
+    price: 70_100,
+    quantity: 49,
+  });
+  expect(resolveQuantityDisplay({ input: "15", buyRatio: 100, buying: power, referencePrice: 70_000, hoveredPrice: 69_100 })).toEqual({
+    kind: "buyRatio",
+    text: "101",
+    source: "hover",
+    price: 69_100,
+    quantity: 101,
+  });
+  const tight: BuyingPower = { policy: "cash_only", amount: 140_000, cashAmount: 140_000 };
+  expect(resolveQuantityDisplay({ input: "15", buyRatio: 50, buying: tight, referencePrice: 70_000, hoveredPrice: 70_100 })).toEqual({
+    kind: "buyRatio",
+    text: "0",
+    source: "hover",
+    price: 70_100,
+    quantity: 0,
+  });
+  expect(resolveQuantityDisplay({ input: "15", buyRatio: 50, buying: power, referencePrice: 70_000, hoveredPrice: 0 })).toEqual({
+    kind: "buyRatio",
+    text: "50",
+    source: "reference",
+    price: 70_000,
+    quantity: 50,
+  });
+  expect(resolveQuantityDisplay({ input: "15", buyRatio: 50, buying: null, referencePrice: 70_000, hoveredPrice: 70_100 })).toEqual({ kind: "fixed", text: "15" });
+  expect(resolveQuantityDisplay({ input: "15", buyRatio: 50, buying: power, referencePrice: null, hoveredPrice: null })).toEqual({ kind: "fixed", text: "15" });
+  expect(resolveQuantityDisplay({ input: "15", buyRatio: 50, buying: power, referencePrice: 0, hoveredPrice: null })).toEqual({ kind: "fixed", text: "15" });
 });
 
 test("막기 정책은 현금을 넘는 매수에 최대 수량을 알려 주고 한도 안이면 통과시킨다", () => {
