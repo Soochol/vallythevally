@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Bar } from "../../api/generated/Bar";
 import type { FeedBroker } from "../../api/generated/FeedBroker";
@@ -11,7 +11,7 @@ import { OTHER_BROKER_LABEL } from "./transfer";
 import { TransferView } from "./TransferView";
 
 const at = (clock: string) => Date.parse(`2026-11-09T${clock}+09:00`) / 1000;
-const entry = (code: string, name: string, qty: number): FeedBroker => ({ code, name, qty, qtyChange: 0 });
+const entry = (code: string, name: string, qty: number, qtyChange = 0): FeedBroker => ({ code, name, qty, qtyChange });
 
 const SNAPSHOTS: readonly FeedBrokers[] = [
   { t: at("09:20:00"), sells: [entry("141", "삼성", 100), entry("042", "모간서울", 60)], buys: [entry("151", "키움", 100), entry("033", "JP모간", 60)] },
@@ -163,4 +163,81 @@ test("브러시 SVG는 컨테이너 실측 폭을 viewBox로 사용하고 비등
   expect(brushSvg?.getAttribute("preserveAspectRatio")).toBeNull();
   expect(Number(screen.getByTestId("broker-transfer-brush-left").getAttribute("width"))).toBeGreaterThanOrEqual(12);
   expect(Number(screen.getByTestId("broker-transfer-brush-right").getAttribute("width"))).toBeGreaterThanOrEqual(12);
+});
+
+test("60분 프리셋은 전체·60분·30분·10분·피크 순서로 노출되고 60분 이전 물량을 제외하며 언마운트 뒤에도 유지된다", () => {
+  const longSnapshots: readonly FeedBrokers[] = [
+    { t: at("08:59:00"), sells: [entry("101", "신한", 0)], buys: [entry("102", "대신", 0)] },
+    { t: at("09:00:00"), sells: [entry("101", "신한", 0)], buys: [entry("102", "대신", 0)] },
+    { t: at("09:10:00"), sells: [entry("101", "신한", 500)], buys: [entry("102", "대신", 500)] },
+    {
+      t: at("09:45:00"),
+      sells: [entry("101", "신한", 500), entry("141", "삼성", 300, 300)],
+      buys: [entry("102", "대신", 500), entry("151", "키움", 300, 300)],
+    },
+    {
+      t: at("10:15:00"),
+      sells: [entry("101", "신한", 500), entry("141", "삼성", 300), entry("042", "모간서울", 400, 400)],
+      buys: [entry("102", "대신", 500), entry("151", "키움", 300), entry("033", "JP모간", 400, 400)],
+    },
+    {
+      t: at("10:30:00"),
+      sells: [entry("101", "신한", 500), entry("141", "삼성", 300), entry("042", "모간서울", 600)],
+      buys: [entry("102", "대신", 500), entry("151", "키움", 300), entry("033", "JP모간", 600)],
+    },
+  ];
+  const longBars: readonly Bar[] = [
+    { t: at("09:00:00"), o: 70_000, h: 70_100, l: 69_900, c: 70_000, v: 0 },
+    { t: at("09:10:00"), o: 70_000, h: 70_100, l: 69_900, c: 70_000, v: 500 },
+    { t: at("09:45:00"), o: 70_500, h: 70_600, l: 70_400, c: 70_500, v: 300 },
+    { t: at("10:15:00"), o: 71_000, h: 71_100, l: 70_900, c: 71_000, v: 400 },
+    { t: at("10:30:00"), o: 71_200, h: 71_300, l: 71_100, c: 71_200, v: 200 },
+  ];
+  const longGapBefore = longSnapshots.map(() => false);
+  const longAxis = { from: at("09:00:00"), to: at("10:30:00") };
+
+  const first = render(
+    <TransferView snapshots={longSnapshots} gapBefore={longGapBefore} gaps={[]} bars={longBars} axis={longAxis} />,
+  );
+
+  const presetGroup = screen.getByRole("group", { name: "시간 구간" });
+  const presetLabels = within(presetGroup)
+    .getAllByRole("button")
+    .map((button) => button.textContent);
+  expect(presetLabels).toEqual(["전체", "60분", "30분", "10분", "피크"]);
+
+  expect(screen.getByTestId("broker-transfer-range").textContent).toBe("09:00~10:30 (90분)");
+  expect(screen.getByTestId("broker-transfer-kpi").textContent).toContain("1,400");
+  expect(screen.getAllByTestId("broker-transfer-node").map((node) => node.getAttribute("data-name"))).toContain("신한");
+
+  fireEvent.click(screen.getByTestId("broker-transfer-preset-last60"));
+
+  expect(screen.getByTestId("broker-transfer-preset-last60").getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByTestId("broker-transfer-preset-all").getAttribute("aria-pressed")).toBe("false");
+  expect(screen.getByTestId("broker-transfer-range").textContent).toBe("09:30~10:30 (60분)");
+  expect(screen.getByTestId("broker-transfer-kpi").textContent).toContain("900");
+
+  const last60NodeNames = screen.getAllByTestId("broker-transfer-node").map((node) => node.getAttribute("data-name"));
+  expect(last60NodeNames).not.toContain("신한");
+  expect(last60NodeNames).not.toContain("대신");
+  expect(last60NodeNames).toContain("삼성");
+  expect(last60NodeNames).toContain("키움");
+  expect(last60NodeNames).toContain("모간서울");
+  expect(last60NodeNames).toContain("JP모간");
+
+  first.unmount();
+
+  const remounted = render(
+    <TransferView snapshots={longSnapshots} gapBefore={longGapBefore} gaps={[]} bars={longBars} axis={longAxis} />,
+  );
+  expect(screen.getByTestId("broker-transfer-preset-last60").getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByTestId("broker-transfer-range").textContent).toBe("09:30~10:30 (60분)");
+  remounted.unmount();
+
+  useUiStore.getState().load(DEFAULT_UI_PREFS, {});
+  render(<TransferView snapshots={SNAPSHOTS} gapBefore={GAP_BEFORE} gaps={[]} bars={BARS} axis={AXIS} />);
+  const shortFullRange = screen.getByTestId("broker-transfer-range").textContent;
+  fireEvent.click(screen.getByTestId("broker-transfer-preset-last60"));
+  expect(screen.getByTestId("broker-transfer-preset-last60").getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByTestId("broker-transfer-range").textContent).toBe(shortFullRange);
 });

@@ -123,7 +123,7 @@
 .br-tr-toggle[aria-pressed=true] { border-color:color-mix(in srgb, var(--accent) 45%, transparent); background:var(--accent-soft); color:var(--accent); font-weight:600; }
 .br-tr-toggle[aria-pressed=false] { border-color:color-mix(in srgb, var(--danger) 50%, transparent); background:var(--danger-soft); color:var(--danger); }
 .br-tr-toggle:focus-visible, .br-tr-preset:focus-visible, .br-tr-clear-btn:focus-visible, .br-tr-ev-chip:focus-visible, .br-tr-drawer-btn:focus-visible, .br-tr-pair:focus-visible { outline:var(--size-2) solid var(--accent); outline-offset:var(--size-1); }
-.br-tr-presets { display:inline-flex; flex:none; align-items:center; gap:var(--size-2); }
+.br-tr-presets { display:inline-flex; flex:0 1 auto; flex-wrap:wrap; align-items:center; gap:var(--size-2); min-width:0; }
 .br-tr-preset { height:var(--ctl-xs); padding:0 var(--size-6); border:var(--size-1) solid var(--line); border-radius:var(--r-s); background:var(--bg); color:var(--text-2); font-size:var(--fs-xs); font-weight:500; white-space:nowrap; }
 .br-tr-preset:hover:not(:disabled) { border-color:var(--line-strong); background:var(--hover); color:var(--text); }
 .br-tr-preset[aria-pressed=true] { border-color:var(--line-strong); background:var(--raised); color:var(--text); font-weight:600; }
@@ -209,4 +209,9 @@
 }
 @container brokers (width < 520px) {
   .br-tr-pair-list { grid-template-columns:1fr; }
+}
+@container brokers (width < 460px) {
+  .br-tr-bar { gap:var(--size-3) var(--size-4); padding:var(--size-2) var(--size-6); }
+  .br-tr-controls { gap:var(--size-3); }
+  .br-tr-preset { padding:0 var(--size-5); }
 }
