@@ -1,27 +1,20 @@
 import type { FeedTrade } from "../../api/generated/FeedTrade";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { ToneStep } from "../../lib/sound/tonePlayer";
-import { clampSoundFrom, highlightTier, type HighlightTier } from "./highlight";
+import { isTradeHighlighted } from "./highlight";
 
 export type TradeSoundSide = "buy" | "sell";
-export type TradeSoundTier = 1 | 2 | 3;
 
 export interface TradeSoundCue {
   readonly symbol: SymbolCode;
   readonly side: TradeSoundSide;
-  readonly tier: TradeSoundTier;
   readonly amountWon: number;
-}
-
-export interface SymbolCooldown {
-  readonly at: number;
-  readonly tier: TradeSoundTier;
 }
 
 export interface SoundGate {
   readonly lastAt: number;
   readonly lastOrderAt: number;
-  readonly bySymbol: ReadonlyMap<SymbolCode, SymbolCooldown>;
+  readonly bySymbol: ReadonlyMap<SymbolCode, number>;
 }
 
 export const GLOBAL_MIN_GAP_MS = 250;
@@ -32,50 +25,30 @@ export const MAX_TRADE_AGE_MS = 5_000;
 const BUY_FREQ_HZ = 1_319;
 const SELL_FREQ_HZ = 587;
 const BLIP_DURATION_SEC = 0.045;
-const BLIP_SPACING_SEC = 0.07;
+const BLIP_GAIN = 0.08;
 const PREVIEW_GAP_SEC = 0.25;
 
-const TIER_GAIN: Readonly<Record<TradeSoundTier, number>> = Object.freeze({
-  1: 0.06,
-  2: 0.08,
-  3: 0.10,
-});
-
-function buildBlips(frequency: number, tier: TradeSoundTier): readonly ToneStep[] {
-  const gain = TIER_GAIN[tier];
-  const steps: ToneStep[] = [];
-  for (let index = 0; index < tier; index += 1) {
-    steps.push(
-      Object.freeze({
-        frequency,
-        delaySec: index * BLIP_SPACING_SEC,
-        durationSec: BLIP_DURATION_SEC,
-        gain,
-        type: "sine" as const,
-      }),
-    );
-  }
-  return Object.freeze(steps);
+function buildBlip(frequency: number): readonly ToneStep[] {
+  return Object.freeze([
+    Object.freeze({
+      frequency,
+      delaySec: 0,
+      durationSec: BLIP_DURATION_SEC,
+      gain: BLIP_GAIN,
+      type: "sine" as const,
+    }),
+  ]);
 }
 
-export const TRADE_SOUND_TONES: Readonly<Record<TradeSoundSide, Readonly<Record<TradeSoundTier, readonly ToneStep[]>>>> =
-  Object.freeze({
-    buy: Object.freeze({
-      1: buildBlips(BUY_FREQ_HZ, 1),
-      2: buildBlips(BUY_FREQ_HZ, 2),
-      3: buildBlips(BUY_FREQ_HZ, 3),
-    }),
-    sell: Object.freeze({
-      1: buildBlips(SELL_FREQ_HZ, 1),
-      2: buildBlips(SELL_FREQ_HZ, 2),
-      3: buildBlips(SELL_FREQ_HZ, 3),
-    }),
-  });
+export const TRADE_SOUND_TONES: Readonly<Record<TradeSoundSide, readonly ToneStep[]>> = Object.freeze({
+  buy: buildBlip(BUY_FREQ_HZ),
+  sell: buildBlip(SELL_FREQ_HZ),
+});
 
 export const EMPTY_SOUND_GATE: SoundGate = Object.freeze({
   lastAt: Number.NEGATIVE_INFINITY,
   lastOrderAt: Number.NEGATIVE_INFINITY,
-  bySymbol: new Map<SymbolCode, SymbolCooldown>(),
+  bySymbol: new Map<SymbolCode, number>(),
 });
 
 export function gateTradeSound(
@@ -83,11 +56,10 @@ export function gateTradeSound(
   symbol: SymbolCode,
   trades: readonly FeedTrade[],
   nowMs: number,
-  tiersWon: readonly number[],
-  soundFrom: HighlightTier,
+  thresholdWon: number | null,
+  soundEnabled: boolean,
 ): { readonly gate: SoundGate; readonly cue: TradeSoundCue | null } {
-  const effectiveSoundFrom = clampSoundFrom(soundFrom, tiersWon.length);
-  if (effectiveSoundFrom === 0 || tiersWon.length === 0 || trades.length === 0) {
+  if (!soundEnabled || thresholdWon === null || trades.length === 0) {
     return { gate, cue: null };
   }
   if (nowMs - gate.lastOrderAt < ORDER_SOUND_PRIORITY_MS) {
@@ -97,52 +69,44 @@ export function gateTradeSound(
     return { gate, cue: null };
   }
 
-  let best: { readonly side: TradeSoundSide; readonly tier: TradeSoundTier; readonly amountWon: number } | null = null;
+  let best: { readonly side: TradeSoundSide; readonly amountWon: number } | null = null;
   for (const trade of trades) {
     if (trade.qty === 0) continue;
     if (nowMs - trade.t * 1_000 > MAX_TRADE_AGE_MS) continue;
     const quantity = Math.abs(trade.qty);
     const amountWon = trade.price * quantity;
-    const tier = highlightTier({ price: trade.price, quantity }, tiersWon);
-    if (tier === 0 || tier < effectiveSoundFrom) continue;
+    if (!isTradeHighlighted({ price: trade.price, quantity }, thresholdWon)) continue;
     if (best === null || amountWon > best.amountWon) {
-      best = { side: trade.qty > 0 ? "buy" : "sell", tier, amountWon };
+      best = { side: trade.qty > 0 ? "buy" : "sell", amountWon };
     }
   }
   if (best === null) {
     return { gate, cue: null };
   }
 
-  const previous = gate.bySymbol.get(symbol);
-  if (previous !== undefined && nowMs - previous.at < SYMBOL_COOLDOWN_MS && best.tier <= previous.tier) {
+  const previousAt = gate.bySymbol.get(symbol);
+  if (previousAt !== undefined && nowMs - previousAt < SYMBOL_COOLDOWN_MS) {
     return { gate, cue: null };
   }
 
-  const bySymbol = new Map<SymbolCode, SymbolCooldown>();
-  for (const [key, entry] of gate.bySymbol) {
-    if (nowMs - entry.at < SYMBOL_COOLDOWN_MS) bySymbol.set(key, entry);
+  const bySymbol = new Map<SymbolCode, number>();
+  for (const [key, at] of gate.bySymbol) {
+    if (nowMs - at < SYMBOL_COOLDOWN_MS) bySymbol.set(key, at);
   }
-  bySymbol.set(symbol, { at: nowMs, tier: best.tier });
+  bySymbol.set(symbol, nowMs);
 
   return {
     gate: { lastAt: nowMs, lastOrderAt: gate.lastOrderAt, bySymbol },
-    cue: { symbol, side: best.side, tier: best.tier, amountWon: best.amountWon },
+    cue: { symbol, side: best.side, amountWon: best.amountWon },
   };
 }
 
-export function tradeSoundPreviewSteps(tierCount: number, soundFrom: HighlightTier): readonly ToneStep[] {
-  const maxTier = Math.min(Math.max(tierCount, 1), 3);
-  const startTier = soundFrom === 0 ? 1 : Math.min(soundFrom, maxTier);
-  const steps: ToneStep[] = [];
-  let offsetSec = 0;
-  for (const side of ["buy", "sell"] as const) {
-    for (let tier = startTier; tier <= maxTier; tier += 1) {
-      const blips = TRADE_SOUND_TONES[side][tier as TradeSoundTier];
-      for (const blip of blips) {
-        steps.push({ ...blip, delaySec: offsetSec + blip.delaySec });
-      }
-      offsetSec += tier * BLIP_SPACING_SEC + PREVIEW_GAP_SEC;
-    }
-  }
-  return steps;
+export function tradeSoundPreviewSteps(): readonly ToneStep[] {
+  const buy = TRADE_SOUND_TONES.buy;
+  const sell = TRADE_SOUND_TONES.sell;
+  const sellOffsetSec = BLIP_DURATION_SEC + PREVIEW_GAP_SEC;
+  return [
+    ...buy,
+    ...sell.map((step) => ({ ...step, delaySec: sellOffsetSec + step.delaySec })),
+  ];
 }

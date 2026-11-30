@@ -12,7 +12,7 @@ import { actualKeys, type ActionKeys, type HotkeyOverrides } from "../lib/hotkey
 import { type BrokerPrefs, mergeBrokerPrefs } from "../features/brokers/prefs";
 import { type OrderEntries, type OrderEntry, orderEntryKey, withOrderEntry } from "../features/order/orderEntries";
 import { resolveLadderDensity, type OrderSettings } from "../features/order/orderSettings";
-import { activeTiers, sameTradeHighlight, type TradeHighlight } from "../features/trades/highlight";
+import { activeThresholdWon, presetOf, sameTradeHighlight, type TradeHighlight } from "../features/trades/highlight";
 import type { MinAmountKey } from "../features/trades/tape";
 import { appliedDensity, DEFAULT_DENSITY, subscribeDensity, type Density } from "../persist/density";
 import { DEFAULT_UI_PREFS, MAX_RECENT, type Theme, type UiExtra, type UiPrefs } from "../persist/uiState";
@@ -22,6 +22,7 @@ interface UiStore {
   prefs: UiPrefs;
   extra: UiExtra;
   revision: number;
+  lastCustomHighlightWon: number | null;
   load(prefs: UiPrefs, extra: UiExtra): void;
   setLastMinute(period: MinutePeriod): void;
   pushRecent(code: SymbolCode): void;
@@ -50,6 +51,9 @@ interface UiStore {
 
 const withEntryAt = (entries: OrderEntries, [key, entry]: readonly [string, OrderEntry]): OrderEntries => withOrderEntry(entries, key, entry);
 
+const customHighlightWonOf = (highlight: TradeHighlight): number | null =>
+  presetOf(highlight.thresholdWon) === "custom" ? highlight.thresholdWon : null;
+
 export const useUiStore = create<UiStore>()((set, get) => {
   const edit = (f: (p: UiPrefs) => UiPrefs) =>
     set((s) => {
@@ -60,7 +64,8 @@ export const useUiStore = create<UiStore>()((set, get) => {
     prefs: DEFAULT_UI_PREFS,
     extra: {},
     revision: 0,
-    load: (prefs, extra) => set({ prefs, extra }),
+    lastCustomHighlightWon: customHighlightWonOf(DEFAULT_UI_PREFS.tradeHighlight),
+    load: (prefs, extra) => set({ prefs, extra, lastCustomHighlightWon: customHighlightWonOf(prefs.tradeHighlight) }),
     setLastMinute: (lastMinute) => edit((p) => (p.lastMinute === lastMinute ? p : { ...p, lastMinute })),
     pushRecent: (code) =>
       edit((p) =>
@@ -108,7 +113,17 @@ export const useUiStore = create<UiStore>()((set, get) => {
         return { ...p, chartPeriodTemplates: { ...p.chartPeriodTemplates, [profile]: structuredClone(settings) } };
       }),
     setTradeHighlight: (tradeHighlight) =>
-      edit((p) => (sameTradeHighlight(p.tradeHighlight, tradeHighlight) ? p : { ...p, tradeHighlight })),
+      set((s) => {
+        const lastCustomHighlightWon = customHighlightWonOf(tradeHighlight) ?? s.lastCustomHighlightWon;
+        if (sameTradeHighlight(s.prefs.tradeHighlight, tradeHighlight)) {
+          return lastCustomHighlightWon === s.lastCustomHighlightWon ? s : { lastCustomHighlightWon };
+        }
+        return {
+          prefs: { ...s.prefs, tradeHighlight },
+          revision: s.revision + 1,
+          lastCustomHighlightWon,
+        };
+      }),
     setTradesMinAmount: (tradesMinAmount) =>
       edit((p) => (p.tradesMinAmount === tradesMinAmount ? p : { ...p, tradesMinAmount })),
     setVenue: (venue) => edit((p) => (p.venue === venue ? p : { ...p, venue })),
@@ -177,10 +192,12 @@ export const useActionKeys = (): ActionKeys => actualKeys(useUiStore((s) => s.pr
 
 export const currentActionKeys = (): ActionKeys => actualKeys(useUiStore.getState().prefs.hotkeys);
 
-const selectTradeHighlightTiers = (s: UiStore): readonly number[] => activeTiers(s.prefs.tradeHighlight);
+const selectTradeHighlightThreshold = (s: UiStore): number | null => activeThresholdWon(s.prefs.tradeHighlight);
 
 export const useTradeHighlight = (): TradeHighlight => useUiStore((s) => s.prefs.tradeHighlight);
 
-export const useTradeHighlightTiers = (): readonly number[] => useUiStore(selectTradeHighlightTiers);
+export const useTradeHighlightThreshold = (): number | null => useUiStore(selectTradeHighlightThreshold);
+
+export const useLastCustomHighlightWon = (): number | null => useUiStore((s) => s.lastCustomHighlightWon);
 
 export const useTradesMinAmount = (): MinAmountKey => useUiStore((s) => s.prefs.tradesMinAmount);

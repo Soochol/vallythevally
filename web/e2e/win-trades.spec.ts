@@ -77,18 +77,18 @@ test("당일 체결을 먼저 구독한 뒤 조회하고 겹치는 행은 실시
   await expect(page.getByTestId("trade-strength")).toHaveText("113.50%");
   await expect(rows(page).nth(0)).toHaveAttribute("data-side", "sell");
 
-  emit(scenario, sub, [live("10:00:05", 71_500, 3_000, "krx")]);
+  emit(scenario, sub, [live("10:00:05", 71_500, 400, "krx")]);
   await expect(rows(page).first()).toContainText("10:00:05");
-  await expect(rows(page).first()).not.toContainText("대량");
-  await expect(rows(page).first()).toHaveAttribute("data-hl", "2");
+  await expect(rows(page).first()).not.toHaveAttribute("data-hl");
   await expect(rows(page).first().locator(".tr-qty")).toHaveCSS("font-weight", "400");
-  await expect(rows(page).first().locator(".tr-qty")).toHaveText("3,000");
+  await expect(rows(page).first().locator(".tr-qty")).toHaveText("400");
 
-  emit(scenario, sub, [live("10:00:06", 71_500, 5_000, "krx")]);
+  emit(scenario, sub, [live("10:00:06", 71_500, 500, "krx")]);
   await expect(rows(page).first()).toContainText("10:00:06");
-  await expect(rows(page).first()).toHaveAttribute("data-hl", "3");
+  await expect(rows(page).first()).not.toContainText("대량");
+  await expect(rows(page).first()).toHaveAttribute("data-hl", "");
   await expect(rows(page).first().locator(".tr-qty")).toHaveCSS("font-weight", "700");
-  await expect(rows(page).first().locator(".tr-qty")).toHaveText("5,000");
+  await expect(rows(page).first().locator(".tr-qty")).toHaveText("500");
   await expect(page.locator(".tr-qty-bar, .tr-big, [data-big]")).toHaveCount(0);
 });
 
@@ -463,34 +463,57 @@ test("체결 하이라이트는 10호가·호가주문·체결창에 함께 적�
     });
   }
 
-  await expect(page.getByTestId("trades-window").getByTestId("trade-row").first()).toHaveAttribute("data-hl", "3");
-  await expect(page.getByTestId("book-window").getByTestId("ladder-trade").first()).toHaveAttribute("data-hl", "3");
-  await expect(page.getByTestId("order-window").getByTestId("ladder-trade").first()).toHaveAttribute("data-hl", "3");
+  await expect(page.getByTestId("trades-window").getByTestId("trade-row").first()).toHaveAttribute("data-hl", "");
+  await expect(page.getByTestId("book-window").getByTestId("ladder-trade").first()).toHaveAttribute("data-hl", "");
+  await expect(page.getByTestId("order-window").getByTestId("ladder-trade").first()).toHaveAttribute("data-hl", "");
 
   await page.getByTestId("trades-settings-button").click();
   const pop = page.getByTestId("trades-settings");
   await expect(pop).toContainText("10호가·호가주문·체결창에 적용");
+  await expect(pop.getByRole("button", { name: "단계 추가" })).toHaveCount(0);
+  await expect(pop.getByRole("button", { name: "단계 줄이기" })).toHaveCount(0);
+
+  const thresholdInput = pop.getByLabel("기준 금액");
+  const customBtn = pop.getByRole("button", { name: "직접" });
+  await customBtn.click();
+  await expect(customBtn).toHaveAttribute("aria-pressed", "true");
+  await expect(thresholdInput).toBeFocused();
+  await thresholdInput.fill("5천만");
+  await pollSaved(() => (scenario.documents.uiState() as { tradeHighlight?: { thresholdWon: number } }).tradeHighlight?.thresholdWon).toBe(50_000_000);
+
+  await pop.getByRole("button", { name: "소형주" }).click();
+  await expect(pop.getByRole("button", { name: "소형주" })).toHaveAttribute("aria-pressed", "true");
+  await expect(thresholdInput).toHaveValue("1천만");
+
+  await customBtn.click();
+  await expect(customBtn).toHaveAttribute("aria-pressed", "true");
+  await expect(thresholdInput).toHaveValue("5천만");
+  await expect(thresholdInput).toBeFocused();
+
+  await pop.getByRole("button", { name: "기본" }).click();
+  await expect(pop.getByRole("button", { name: "기본" })).toHaveAttribute("aria-pressed", "true");
+
   await expect(pop.getByRole("button", { name: "끄기" })).toHaveAttribute("aria-pressed", "true");
-  await pop.getByRole("button", { name: "2단 이상" }).click();
-  await expect(pop.getByRole("button", { name: "2단 이상" })).toHaveAttribute("aria-pressed", "true");
-  await pollSaved(() => (scenario.documents.uiState() as { tradeHighlight?: { soundFrom: number } }).tradeHighlight?.soundFrom).toBe(2);
+  await pop.getByRole("button", { name: "켜기" }).click();
+  await expect(pop.getByRole("button", { name: "켜기" })).toHaveAttribute("aria-pressed", "true");
+  await pollSaved(() => (scenario.documents.uiState() as { tradeHighlight?: { sound: boolean } }).tradeHighlight?.sound).toBe(true);
 
   await pop.getByRole("checkbox", { name: "체결 하이라이트" }).click();
 
   await expect(page.getByTestId("trades-window").getByTestId("trade-row").first()).not.toHaveAttribute("data-hl");
   await expect(page.getByTestId("book-window").getByTestId("ladder-trade").first()).not.toHaveAttribute("data-hl");
   await expect(page.getByTestId("order-window").getByTestId("ladder-trade").first()).not.toHaveAttribute("data-hl");
-  await pollSaved(() => (scenario.documents.uiState() as { tradeHighlight?: { enabled: boolean; soundFrom: number } }).tradeHighlight).toEqual({
+  await pollSaved(() => (scenario.documents.uiState() as { tradeHighlight?: { enabled: boolean; thresholdWon: number; sound: boolean } }).tradeHighlight).toEqual({
     enabled: false,
-    tiersWon: [30_000_000, 100_000_000, 300_000_000],
-    soundFrom: 2,
+    thresholdWon: 30_000_000,
+    sound: true,
   });
 
   await page.reload();
   await expect(page.getByTestId("trades-window")).toBeVisible();
   await page.getByTestId("trades-settings-button").click();
   await expect(page.getByTestId("trades-settings").getByRole("checkbox", { name: "체결 하이라이트" })).not.toBeChecked();
-  await expect(page.getByTestId("trades-settings").getByRole("button", { name: "2단 이상" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("trades-settings").getByRole("button", { name: "켜기" })).toHaveAttribute("aria-pressed", "true");
 });
 
 test("체결 최소 금액 1억을 고르면 종목을 바꾸고 새로고침한 뒤에도 1억을 유지한다", async ({ page, scenario }) => {

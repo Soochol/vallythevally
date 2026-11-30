@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { FeedEvent, FeedRequest } from "../api/socket";
 import { lastOrderSoundAt } from "../features/order/orderSound";
-import { activeTiers, isTradeHighlightSoundEnabled, type TradeHighlight } from "../features/trades/highlight";
+import { activeThresholdWon, isTradeHighlightSoundEnabled, type TradeHighlight } from "../features/trades/highlight";
 import { EMPTY_SOUND_GATE, gateTradeSound, TRADE_SOUND_TONES, tradeSoundPreviewSteps, type SoundGate } from "../features/trades/tradeSound";
 import { createTonePlayer, type TonePlayer } from "../lib/sound/tonePlayer";
 import { marketSocket } from "./realtime";
@@ -58,12 +58,12 @@ export function createTradeSoundHub(deps: TradeSoundHubDeps): TradeSoundHub {
       request.symbol,
       event.trades,
       nowMs(),
-      activeTiers(highlight),
-      highlight.soundFrom,
+      activeThresholdWon(highlight),
+      highlight.sound,
     );
     if (cue === null) return;
 
-    if (deps.player.play(TRADE_SOUND_TONES[cue.side][cue.tier], { requireRunning: true })) {
+    if (deps.player.play(TRADE_SOUND_TONES[cue.side], { requireRunning: true })) {
       gate = nextGate;
     }
   };
@@ -139,6 +139,6 @@ export function primeTradeSound(): void {
   tradeSoundPlayer.prime();
 }
 
-export function previewTradeSound(highlight: TradeHighlight): boolean {
-  return tradeSoundPlayer.play(tradeSoundPreviewSteps(highlight.tiersWon.length, highlight.soundFrom));
+export function previewTradeSound(): boolean {
+  return tradeSoundPlayer.play(tradeSoundPreviewSteps());
 }

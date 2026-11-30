@@ -255,16 +255,24 @@ test("주기별 기본 템플릿은 유효한 프로필만 왕복하고 틀린 �
   expect(warn).toHaveBeenCalledOnce();
 });
 
-test("체결 하이라이트는 없으면 기본값이고 extra로 새지 않으며 왕복한다", () => {
+test("체결 하이라이트는 없으면 기본값이고 extra로 새지 않으며 왕복하고 이전 3단 형식을 마이그레이션한다", () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   expect(parseUiState({ lastLayoutId: null, theme: "dark" }).prefs.tradeHighlight).toEqual(DEFAULT_UI_PREFS.tradeHighlight);
   expect(warn).not.toHaveBeenCalled();
 
-  const custom = { enabled: false, tiersWon: [10_000_000, 50_000_000], soundFrom: 2 as const };
+  const custom = { enabled: false, thresholdWon: 50_000_000, sound: true };
   const { prefs, extra } = parseUiState({ lastLayoutId: null, theme: "dark", tradeHighlight: custom });
   expect(prefs.tradeHighlight).toEqual(custom);
   expect(extra).toEqual({});
   expect(parseUiState(toUiState(prefs, extra)).prefs.tradeHighlight).toEqual(custom);
+
+  const migrated = parseUiState({
+    lastLayoutId: null,
+    theme: "dark",
+    tradeHighlight: { enabled: true, tiersWon: [10_000_000, 30_000_000, 100_000_000], soundFrom: 2 },
+  });
+  expect(migrated.prefs.tradeHighlight).toEqual({ enabled: true, thresholdWon: 10_000_000, sound: true });
+  expect(migrated.extra).toEqual({});
 
   const invalid = parseUiState({ lastLayoutId: null, theme: "dark", tradeHighlight: { enabled: true, tiersWon: [100_000_000, 30_000_000] } });
   expect(invalid.prefs.tradeHighlight).toEqual(DEFAULT_UI_PREFS.tradeHighlight);
