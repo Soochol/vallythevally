@@ -42,7 +42,14 @@ impl HubHandle {
     }
 }
 
-pub fn spawn_hub(id: HubId, config: HubConfig, mut ingest: mpsc::Receiver<IngestEvent>, demand: mpsc::Sender<HubDemand>) -> (HubHandle, JoinHandle<()>) {
+fn epoch_seed() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |elapsed| u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX))
+}
+
+pub fn spawn_hub(id: HubId, mut config: HubConfig, mut ingest: mpsc::Receiver<IngestEvent>, demand: mpsc::Sender<HubDemand>) -> (HubHandle, JoinHandle<()>) {
+    if config.epoch_seed == 0 {
+        config.epoch_seed = epoch_seed() ^ (u64::from(id.0) << 48);
+    }
     let (commands, mut command_rx) = mpsc::channel(4096);
     let task = tokio::spawn(async move {
         let mut hub = Hub::new(config);
@@ -59,8 +66,10 @@ pub fn spawn_hub(id: HubId, config: HubConfig, mut ingest: mpsc::Receiver<Ingest
                 Some(event) = ingest.recv() => hub.ingest(event),
                 _ = tick.tick() => {
                     hub.flush();
-                    if let Some(keys) = hub.take_demand() {
-                        let _ = demand.try_send(HubDemand { hub: id, keys: keys.into_iter().collect() });
+                    if let Some(keys) = hub.pending_demand()
+                        && demand.try_send(HubDemand { hub: id, keys: keys.iter().cloned().collect() }).is_ok()
+                    {
+                        hub.demand_delivered(keys);
                     }
                 }
             }
@@ -146,8 +155,8 @@ async fn serve(socket: WebSocket, hub: HubHandle) {
         while let Some(Ok(message)) = source.next().await {
             let parsed = match message {
                 Message::Text(text) => serde_json::from_str::<FeedClientMessage>(&text).ok(),
-                Message::Close(_) => return,
-                _ => continue,
+                Message::Ping(_) | Message::Pong(_) => continue,
+                Message::Binary(_) | Message::Close(_) => return,
             };
             let Some(parsed) = parsed else { return };
             if commands.send(HubCommand::Message(id, parsed)).await.is_err() {

@@ -6,6 +6,9 @@ use contract::ingest::MarketData;
 
 #[derive(Debug, Default)]
 pub struct Stream {
+    epoch: u64,
+    watchers: u32,
+    idle_flushes: u32,
     seq: Sequence,
     ring: VecDeque<(Sequence, Bytes)>,
     recent: VecDeque<TradePrint>,
@@ -21,6 +24,27 @@ fn encode(key: StreamKey, kind: FrameKind, sequence: Sequence, body: FeedBody) -
 }
 
 impl Stream {
+    pub fn new(epoch: u64) -> Stream {
+        Stream { epoch, ..Stream::default() }
+    }
+
+    pub fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
+    pub fn watch(&mut self) {
+        self.watchers += 1;
+    }
+
+    pub fn unwatch(&mut self) {
+        self.watchers = self.watchers.saturating_sub(1);
+    }
+
+    pub fn idle(&mut self) -> u32 {
+        self.idle_flushes = if self.watchers > 0 { 0 } else { self.idle_flushes.saturating_add(1) };
+        self.idle_flushes
+    }
+
     pub fn seq(&self) -> Sequence {
         self.seq
     }

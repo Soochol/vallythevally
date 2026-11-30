@@ -388,6 +388,9 @@ pub enum FeedClientMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         resume_after: Option<Sequence>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional, type = "number")]
+        resume_epoch: Option<u64>,
     },
     Unsubscribe {
         channel: FeedChannel,
@@ -430,6 +433,8 @@ pub enum FeedServerMessage {
         venue: FeedVenue,
         symbol: SymbolCode,
         symbol_id: SymbolId,
+        #[ts(type = "number")]
+        epoch: u64,
     },
     Rejected {
         channel: FeedChannel,

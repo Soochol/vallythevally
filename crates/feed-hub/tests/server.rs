@@ -71,7 +71,7 @@ async fn the_feed_needs_a_fresh_rt_ticket() {
 async fn subscribing_reports_demand_and_delivers_snapshot_then_deltas() {
     let mut running = start().await;
     let mut socket = connect(&running, &ticket(Audience::Rt, NOW)).await.unwrap();
-    let subscribe = FeedClientMessage::Subscribe { channel: FeedChannel::Trades, venue: FeedVenue::Combined, symbol: SymbolCode::parse("005930").unwrap(), resume_after: None };
+    let subscribe = FeedClientMessage::Subscribe { channel: FeedChannel::Trades, venue: FeedVenue::Combined, symbol: SymbolCode::parse("005930").unwrap(), resume_after: None, resume_epoch: None };
     socket.send(Message::Text(serde_json::to_string(&subscribe).unwrap().into())).await.unwrap();
     let reply = timeout(Duration::from_secs(5), socket.next()).await.unwrap().unwrap().unwrap();
     let Message::Text(text) = reply else { panic!("{reply:?}") };

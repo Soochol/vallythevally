@@ -22,8 +22,18 @@ fn book(symbol: &str, bid: u32) -> IngestEvent {
     IngestEvent::Data { data: MarketData::Book { symbol: code(symbol), venue: FeedVenue::Combined, state } }
 }
 
+const EPOCH_SEED: u64 = 1_000;
+
 fn subscribe(channel: FeedChannel, symbol: &str, resume_after: Option<u64>) -> FeedClientMessage {
-    FeedClientMessage::Subscribe { channel, venue: FeedVenue::Combined, symbol: code(symbol), resume_after: resume_after.map(Sequence) }
+    resume(channel, symbol, resume_after, EPOCH_SEED + 1)
+}
+
+fn resume(channel: FeedChannel, symbol: &str, resume_after: Option<u64>, epoch: u64) -> FeedClientMessage {
+    FeedClientMessage::Subscribe { channel, venue: FeedVenue::Combined, symbol: code(symbol), resume_after: resume_after.map(Sequence), resume_epoch: resume_after.map(|_| epoch) }
+}
+
+fn config() -> HubConfig {
+    HubConfig { epoch_seed: EPOCH_SEED, ..HubConfig::default() }
 }
 
 #[derive(Debug, PartialEq)]
@@ -59,7 +69,7 @@ fn connected(hub: &mut Hub, id: u64) -> Outbox {
 
 #[test]
 fn a_new_subscriber_gets_a_snapshot_then_batched_deltas() {
-    let mut hub = Hub::new(HubConfig::default());
+    let mut hub = Hub::new(config());
     let outbox = connected(&mut hub, 1);
     hub.client_message(ConnId(1), subscribe(FeedChannel::Trades, "005930", None));
     let control = drain(&outbox);
@@ -83,7 +93,7 @@ fn a_new_subscriber_gets_a_snapshot_then_batched_deltas() {
 
 #[test]
 fn book_updates_within_a_batch_collapse_to_the_latest() {
-    let mut hub = Hub::new(HubConfig::default());
+    let mut hub = Hub::new(config());
     let outbox = connected(&mut hub, 1);
     hub.client_message(ConnId(1), subscribe(FeedChannel::Book, "005930", None));
     hub.ingest(book("005930", 1));
@@ -99,7 +109,7 @@ fn book_updates_within_a_batch_collapse_to_the_latest() {
 }
 
 fn arrivals(with_slow_peer: bool) -> Vec<(usize, Vec<TradePrint>)> {
-    let config = HubConfig { outbox_bytes: 2_000, slow_flushes: 5, ..HubConfig::default() };
+    let config = HubConfig { outbox_bytes: 2_000, slow_flushes: 5, ..config() };
     let mut hub = Hub::new(config);
     let fast = connected(&mut hub, 1);
     hub.client_message(ConnId(1), subscribe(FeedChannel::Trades, "005930", None));
@@ -135,7 +145,7 @@ fn a_slow_connection_does_not_change_when_others_receive() {
 
 #[test]
 fn a_connection_that_catches_up_loses_no_trades_and_gets_only_the_latest_book() {
-    let config = HubConfig { outbox_bytes: 500, slow_flushes: 100, ..HubConfig::default() };
+    let config = HubConfig { outbox_bytes: 500, slow_flushes: 100, ..config() };
     let mut hub = Hub::new(config);
     let outbox = connected(&mut hub, 1);
     hub.client_message(ConnId(1), subscribe(FeedChannel::Trades, "005930", None));
@@ -166,7 +176,7 @@ fn a_connection_that_catches_up_loses_no_trades_and_gets_only_the_latest_book() 
 #[test]
 fn resuming_after_the_last_sequence_loses_nothing() {
     for cut in [1usize, 3, 7, 12, 19] {
-        let mut hub = Hub::new(HubConfig::default());
+        let mut hub = Hub::new(config());
         let first = connected(&mut hub, 1);
         hub.client_message(ConnId(1), subscribe(FeedChannel::Trades, "005930", None));
         let mut sent = Vec::new();
@@ -206,7 +216,7 @@ fn resuming_after_the_last_sequence_loses_nothing() {
 
 #[test]
 fn resuming_past_the_ring_starts_again_from_a_snapshot() {
-    let mut hub = Hub::new(HubConfig { ring_frames: 4, ..HubConfig::default() });
+    let mut hub = Hub::new(HubConfig { ring_frames: 4, ..config() });
     let outbox = connected(&mut hub, 1);
     for flush in 0..10u32 {
         hub.ingest(trades("005930", vec![print(flush)]));
@@ -217,7 +227,7 @@ fn resuming_past_the_ring_starts_again_from_a_snapshot() {
     let got = frames(drain(&outbox));
     assert_eq!(got.len(), 1);
     assert_eq!((got[0].kind, got[0].sequence), (FrameKind::Snapshot, Sequence(10)));
-    let mut resumed = Hub::new(HubConfig { ring_frames: 4, ..HubConfig::default() });
+    let mut resumed = Hub::new(HubConfig { ring_frames: 4, ..config() });
     let outbox = connected(&mut resumed, 1);
     for flush in 0..10u32 {
         resumed.ingest(trades("005930", vec![print(flush)]));
@@ -235,7 +245,7 @@ fn resuming_past_the_ring_starts_again_from_a_snapshot() {
 
 #[test]
 fn subscriptions_over_the_limit_are_refused() {
-    let mut hub = Hub::new(HubConfig { max_subscriptions: 2, ..HubConfig::default() });
+    let mut hub = Hub::new(HubConfig { max_subscriptions: 2, ..config() });
     let outbox = connected(&mut hub, 1);
     for symbol in ["000001", "000002", "000003"] {
         hub.client_message(ConnId(1), subscribe(FeedChannel::Trades, symbol, None));
@@ -248,24 +258,29 @@ fn subscriptions_over_the_limit_are_refused() {
 
 #[test]
 fn demand_is_the_union_of_every_connection_and_reported_only_on_change() {
-    let mut hub = Hub::new(HubConfig::default());
+    let mut hub = Hub::new(config());
     connected(&mut hub, 1);
     connected(&mut hub, 2);
     hub.client_message(ConnId(1), subscribe(FeedChannel::Trades, "005930", None));
     hub.client_message(ConnId(2), subscribe(FeedChannel::Trades, "005930", None));
     hub.client_message(ConnId(2), subscribe(FeedChannel::Book, "000660", None));
     let key = |symbol: &str, channel| DemandKey { symbol: code(symbol), channel, venue: FeedVenue::Combined };
-    assert_eq!(hub.take_demand(), Some(BTreeSet::from([key("005930", FeedChannel::Trades), key("000660", FeedChannel::Book)])));
-    assert_eq!(hub.take_demand(), None);
+    let both = BTreeSet::from([key("005930", FeedChannel::Trades), key("000660", FeedChannel::Book)]);
+    assert_eq!(hub.pending_demand(), Some(both.clone()));
+    assert_eq!(hub.pending_demand(), Some(both.clone()), "전하지 못한 수요는 다음 묶음에서 다시 낸다");
+    hub.demand_delivered(both);
+    assert_eq!(hub.pending_demand(), None);
     hub.disconnect(ConnId(2));
-    assert_eq!(hub.take_demand(), Some(BTreeSet::from([key("005930", FeedChannel::Trades)])));
+    let one = BTreeSet::from([key("005930", FeedChannel::Trades)]);
+    assert_eq!(hub.pending_demand(), Some(one.clone()));
+    hub.demand_delivered(one);
     hub.client_message(ConnId(1), FeedClientMessage::Unsubscribe { channel: FeedChannel::Trades, venue: FeedVenue::Combined, symbol: code("005930") });
-    assert_eq!(hub.take_demand(), Some(BTreeSet::new()));
+    assert_eq!(hub.pending_demand(), Some(BTreeSet::new()));
 }
 
 #[test]
 fn source_gaps_reach_only_subscribers_of_that_stream() {
-    let mut hub = Hub::new(HubConfig::default());
+    let mut hub = Hub::new(config());
     let watching = connected(&mut hub, 1);
     let other = connected(&mut hub, 2);
     hub.client_message(ConnId(1), subscribe(FeedChannel::Trades, "005930", None));
@@ -276,4 +291,63 @@ fn source_gaps_reach_only_subscribers_of_that_stream() {
     hub.ingest(IngestEvent::Source { key: demand, state: SourceState::Interrupted });
     assert_eq!(drain(&watching), vec![Seen::Control(FeedServerMessage::Source { symbol_id: SymbolId(0), channel: FeedChannel::Trades, venue: FeedVenue::Combined, state: SourceState::Interrupted })]);
     assert!(drain(&other).is_empty());
+}
+
+#[test]
+fn refused_or_unknown_symbols_do_not_grow_the_hub() {
+    let mut hub = Hub::new(HubConfig { max_subscriptions: 1, ..config() });
+    let outbox = connected(&mut hub, 1);
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Trades, "000001", None));
+    for n in 0..1_000 {
+        let symbol = format!("{:06}", 200_000 + n);
+        hub.client_message(ConnId(1), FeedClientMessage::Unsubscribe { channel: FeedChannel::Trades, venue: FeedVenue::Combined, symbol: code(&symbol) });
+        hub.client_message(ConnId(1), subscribe(FeedChannel::Book, &symbol, None));
+        hub.client_message(ConnId(99), subscribe(FeedChannel::Book, &symbol, None));
+    }
+    assert_eq!(hub.streams(), 1);
+    assert_eq!(drain(&outbox).iter().filter(|seen| matches!(seen, Seen::Control(FeedServerMessage::Rejected { .. }))).count(), 1_000);
+}
+
+#[test]
+fn unwatched_streams_are_dropped_and_old_cursors_restart_from_a_snapshot() {
+    let mut hub = Hub::new(HubConfig { idle_flushes: 3, ..config() });
+    let outbox = connected(&mut hub, 1);
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Trades, "005930", None));
+    let Seen::Control(FeedServerMessage::Subscribed { epoch: first_epoch, .. }) = drain(&outbox).remove(0) else { panic!() };
+    for n in 0..5 {
+        hub.ingest(trades("005930", vec![print(n)]));
+        hub.flush();
+    }
+    let last = frames(drain(&outbox)).last().unwrap().sequence.0;
+    hub.disconnect(ConnId(1));
+    for _ in 0..4 {
+        hub.flush();
+    }
+    assert_eq!(hub.streams(), 0, "구독자가 없는 스트림은 유예 뒤 지운다");
+    for n in 0..10 {
+        hub.ingest(trades("005930", vec![print(100 + n)]));
+        hub.flush();
+    }
+    let again = connected(&mut hub, 2);
+    hub.client_message(ConnId(2), resume(FeedChannel::Trades, "005930", Some(last), first_epoch));
+    let Seen::Control(FeedServerMessage::Subscribed { epoch: second_epoch, .. }) = drain(&again).remove(0) else { panic!() };
+    assert_ne!(first_epoch, second_epoch);
+    hub.flush();
+    let got = frames(drain(&again));
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].kind, FrameKind::Snapshot, "다른 epoch의 순번으로는 이어 붙이지 않는다");
+}
+
+#[test]
+fn resuming_with_another_hubs_epoch_starts_from_a_snapshot() {
+    let mut hub = Hub::new(config());
+    let outbox = connected(&mut hub, 1);
+    for n in 0..5 {
+        hub.ingest(trades("005930", vec![print(n)]));
+        hub.flush();
+    }
+    hub.client_message(ConnId(1), resume(FeedChannel::Trades, "005930", Some(2), 77));
+    hub.flush();
+    let got = frames(drain(&outbox));
+    assert_eq!((got.len(), got[0].kind), (1, FrameKind::Snapshot));
 }

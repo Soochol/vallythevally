@@ -125,18 +125,18 @@ fn feed_limits_hold_on_both_sides() {
 #[test]
 fn feed_control_messages_round_trip_as_json() {
     let messages = [
-        FeedClientMessage::Subscribe { channel: FeedChannel::Book, venue: FeedVenue::Krx, symbol: symbol("005930"), resume_after: Some(Sequence(41)) },
-        FeedClientMessage::Subscribe { channel: FeedChannel::Trades, venue: FeedVenue::Combined, symbol: symbol("IDX:001"), resume_after: None },
+        FeedClientMessage::Subscribe { channel: FeedChannel::Book, venue: FeedVenue::Krx, symbol: symbol("005930"), resume_after: Some(Sequence(41)), resume_epoch: Some(3) },
+        FeedClientMessage::Subscribe { channel: FeedChannel::Trades, venue: FeedVenue::Combined, symbol: symbol("IDX:001"), resume_after: None, resume_epoch: None },
         FeedClientMessage::Unsubscribe { channel: FeedChannel::Quote, venue: FeedVenue::Nxt, symbol: symbol("0000J0") },
     ];
     for message in messages {
         let text = serde_json::to_string(&message).unwrap();
         assert_eq!(serde_json::from_str::<FeedClientMessage>(&text).unwrap(), message);
     }
-    let subscribe = r#"{"type":"subscribe","channel":"book","venue":"krx","symbol":"005930","resumeAfter":41}"#;
+    let subscribe = r#"{"type":"subscribe","channel":"book","venue":"krx","symbol":"005930","resumeAfter":41,"resumeEpoch":3}"#;
     assert_eq!(serde_json::to_string(&serde_json::from_str::<FeedClientMessage>(subscribe).unwrap()).unwrap(), subscribe);
-    let server = FeedServerMessage::Subscribed { channel: FeedChannel::Book, venue: FeedVenue::Krx, symbol: symbol("005930"), symbol_id: SymbolId(7) };
-    assert_eq!(serde_json::to_string(&server).unwrap(), r#"{"type":"subscribed","channel":"book","venue":"krx","symbol":"005930","symbolId":7}"#);
+    let server = FeedServerMessage::Subscribed { channel: FeedChannel::Book, venue: FeedVenue::Krx, symbol: symbol("005930"), symbol_id: SymbolId(7), epoch: 3 };
+    assert_eq!(serde_json::to_string(&server).unwrap(), r#"{"type":"subscribed","channel":"book","venue":"krx","symbol":"005930","symbolId":7,"epoch":3}"#);
     assert!(serde_json::from_str::<FeedClientMessage>(r#"{"type":"subscribe","channel":"book","venue":"krx","symbol":"005930;"}"#).is_err());
 }
 

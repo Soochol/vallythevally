@@ -17,11 +17,13 @@ pub struct HubConfig {
     pub recent_prints: usize,
     pub outbox_bytes: usize,
     pub slow_flushes: u32,
+    pub idle_flushes: u32,
+    pub epoch_seed: u64,
 }
 
 impl Default for HubConfig {
     fn default() -> Self {
-        HubConfig { max_subscriptions: 200, ring_frames: 600, recent_prints: 500, outbox_bytes: 1024 * 1024, slow_flushes: 50 }
+        HubConfig { max_subscriptions: 200, ring_frames: 600, recent_prints: 500, outbox_bytes: 1024 * 1024, slow_flushes: 50, idle_flushes: 300, epoch_seed: 0 }
     }
 }
 
@@ -42,6 +44,10 @@ impl Registry {
         id
     }
 
+    fn find(&self, code: &SymbolCode) -> Option<SymbolId> {
+        self.ids.get(code).copied()
+    }
+
     fn code(&self, id: SymbolId) -> &SymbolCode {
         &self.codes[id.0 as usize]
     }
@@ -60,6 +66,7 @@ pub struct Hub {
     conns: HashMap<ConnId, Conn>,
     demand: BTreeSet<DemandKey>,
     demand_changed: bool,
+    streams_made: u64,
 }
 
 fn text(message: &FeedServerMessage) -> Outbound {
@@ -68,7 +75,7 @@ fn text(message: &FeedServerMessage) -> Outbound {
 
 impl Hub {
     pub fn new(config: HubConfig) -> Hub {
-        Hub { config, registry: Registry::default(), streams: HashMap::new(), conns: HashMap::new(), demand: BTreeSet::new(), demand_changed: false }
+        Hub { config, registry: Registry::default(), streams: HashMap::new(), conns: HashMap::new(), demand: BTreeSet::new(), demand_changed: false, streams_made: 0 }
     }
 
     pub fn connections(&self) -> usize {
@@ -80,7 +87,13 @@ impl Hub {
     }
 
     pub fn disconnect(&mut self, id: ConnId) {
-        if self.conns.remove(&id).is_some_and(|conn| !conn.cursors.is_empty()) {
+        let Some(conn) = self.conns.remove(&id) else { return };
+        for key in conn.cursors.keys() {
+            if let Some(stream) = self.streams.get_mut(key) {
+                stream.unwatch();
+            }
+        }
+        if !conn.cursors.is_empty() {
             self.demand_changed = true;
         }
     }
@@ -89,26 +102,47 @@ impl Hub {
         StreamKey { channel, venue, symbol: self.registry.id(symbol) }
     }
 
+    fn stream(&mut self, key: StreamKey) -> &mut Stream {
+        let seed = self.config.epoch_seed;
+        let made = &mut self.streams_made;
+        self.streams.entry(key).or_insert_with(|| {
+            *made += 1;
+            Stream::new(seed.wrapping_add(*made))
+        })
+    }
+
     pub fn client_message(&mut self, id: ConnId, message: FeedClientMessage) {
         match message {
-            FeedClientMessage::Subscribe { channel, venue, symbol, resume_after } => {
-                let key = self.key(channel, venue, &symbol);
-                let Some(conn) = self.conns.get_mut(&id) else { return };
-                if !conn.cursors.contains_key(&key) && conn.cursors.len() >= self.config.max_subscriptions {
+            FeedClientMessage::Subscribe { channel, venue, symbol, resume_after, resume_epoch } => {
+                let Some(conn) = self.conns.get(&id) else { return };
+                let known = self.registry.find(&symbol).map(|symbol| StreamKey { channel, venue, symbol });
+                let already = known.is_some_and(|key| conn.cursors.contains_key(&key));
+                if !already && conn.cursors.len() >= self.config.max_subscriptions {
                     conn.outbox.push(text(&FeedServerMessage::Rejected { channel, venue, symbol, reason: FeedRejectReason::SubscriptionLimit }));
                     return;
                 }
-                let seq = self.streams.get(&key).map_or(Sequence(0), Stream::seq);
-                let cursor = resume_after.filter(|after| *after <= seq);
-                conn.cursors.insert(key, cursor);
-                conn.outbox.push(text(&FeedServerMessage::Subscribed { channel, venue, symbol, symbol_id: key.symbol }));
+                let key = self.key(channel, venue, &symbol);
+                let stream = self.stream(key);
+                let (epoch, seq) = (stream.epoch(), stream.seq());
+                let cursor = resume_after.filter(|after| resume_epoch == Some(epoch) && *after <= seq);
+                let Some(conn) = self.conns.get_mut(&id) else { return };
+                if conn.cursors.insert(key, cursor).is_none()
+                    && let Some(stream) = self.streams.get_mut(&key)
+                {
+                    stream.watch();
+                }
+                conn.outbox.push(text(&FeedServerMessage::Subscribed { channel, venue, symbol, symbol_id: key.symbol, epoch }));
                 self.demand_changed = true;
             }
             FeedClientMessage::Unsubscribe { channel, venue, symbol } => {
-                let key = self.key(channel, venue, &symbol);
+                let Some(symbol) = self.registry.find(&symbol) else { return };
+                let key = StreamKey { channel, venue, symbol };
                 if let Some(conn) = self.conns.get_mut(&id)
                     && conn.cursors.remove(&key).is_some()
                 {
+                    if let Some(stream) = self.streams.get_mut(&key) {
+                        stream.unwatch();
+                    }
                     self.demand_changed = true;
                 }
             }
@@ -120,7 +154,7 @@ impl Hub {
             IngestEvent::Data { data } => {
                 let demand = data.key();
                 let key = self.key(demand.channel, demand.venue, &demand.symbol);
-                self.streams.entry(key).or_default().absorb(data);
+                self.stream(key).absorb(data);
             }
             IngestEvent::Source { key: demand, state } => {
                 let key = self.key(demand.channel, demand.venue, &demand.symbol);
@@ -134,6 +168,7 @@ impl Hub {
 
     pub fn flush(&mut self) -> Vec<ConnId> {
         let config = self.config;
+        self.streams.retain(|_, stream| stream.idle() <= config.idle_flushes);
         for (key, stream) in &mut self.streams {
             stream.seal(*key, config.ring_frames, config.recent_prints);
         }
@@ -169,8 +204,8 @@ impl Hub {
         slow
     }
 
-    pub fn take_demand(&mut self) -> Option<BTreeSet<DemandKey>> {
-        if !std::mem::take(&mut self.demand_changed) {
+    pub fn pending_demand(&mut self) -> Option<BTreeSet<DemandKey>> {
+        if !self.demand_changed {
             return None;
         }
         let demand: BTreeSet<DemandKey> = self
@@ -180,9 +215,18 @@ impl Hub {
             .map(|key| DemandKey { symbol: self.registry.code(key.symbol).clone(), channel: key.channel, venue: key.venue })
             .collect();
         if demand == self.demand {
+            self.demand_changed = false;
             return None;
         }
-        self.demand = demand.clone();
         Some(demand)
+    }
+
+    pub fn demand_delivered(&mut self, demand: BTreeSet<DemandKey>) {
+        self.demand = demand;
+        self.demand_changed = false;
+    }
+
+    pub fn streams(&self) -> usize {
+        self.streams.len()
     }
 }

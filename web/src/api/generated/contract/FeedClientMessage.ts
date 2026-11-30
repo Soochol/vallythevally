@@ -4,4 +4,4 @@ import type { FeedVenue } from "./FeedVenue";
 import type { Sequence } from "./Sequence";
 import type { SymbolCode } from "./SymbolCode";
 
-export type FeedClientMessage = { "type": "subscribe", channel: FeedChannel, venue: FeedVenue, symbol: SymbolCode, resumeAfter?: Sequence, } | { "type": "unsubscribe", channel: FeedChannel, venue: FeedVenue, symbol: SymbolCode, };
+export type FeedClientMessage = { "type": "subscribe", channel: FeedChannel, venue: FeedVenue, symbol: SymbolCode, resumeAfter?: Sequence, resumeEpoch?: number, } | { "type": "unsubscribe", channel: FeedChannel, venue: FeedVenue, symbol: SymbolCode, };

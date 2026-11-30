@@ -45,7 +45,7 @@ fn main() {
         for offset in 0..SYMBOLS_PER_CONNECTION {
             let symbol = code(((id * 7 + offset * 13) % u64::from(SYMBOLS)) as u32);
             for channel in [FeedChannel::Trades, FeedChannel::Book] {
-                hub.client_message(ConnId(id), FeedClientMessage::Subscribe { channel, venue: FeedVenue::Combined, symbol: symbol.clone(), resume_after: None });
+                hub.client_message(ConnId(id), FeedClientMessage::Subscribe { channel, venue: FeedVenue::Combined, symbol: symbol.clone(), resume_after: None, resume_epoch: None });
             }
         }
         outboxes.push(outbox);
