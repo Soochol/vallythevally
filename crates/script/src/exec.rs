@@ -152,6 +152,10 @@ impl<'p, 'b> Evaluation<'p, 'b> {
         Ok(computed)
     }
 
+    pub fn take_column(&mut self, id: ExprId) -> Option<Column> {
+        self.columns.get_mut(id.index()).and_then(Option::take)
+    }
+
     pub fn column(&self, id: ExprId) -> Option<&Column> {
         self.columns.get(id.index()).and_then(Option::as_ref)
     }
