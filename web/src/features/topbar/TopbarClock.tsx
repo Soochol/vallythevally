@@ -23,7 +23,7 @@ function nextSecondDelayMs(nowMs: number): number {
   return Math.max(16, 1000 - remainder);
 }
 
-export function TopbarClock() {
+export function TopbarClock({ hidden = false }: { readonly hidden?: boolean } = {}) {
   const origin = useServerClock((s) => s.serverTimeOrigin);
   const [nowSec, setNowSec] = useState<UnixSeconds>(() => Math.floor(serverNow(origin) / 1000));
 
@@ -46,6 +46,7 @@ export function TopbarClock() {
       className="topbar-clock"
       dateTime={new Date(nowSec * 1000).toISOString()}
       aria-label={`한국 시각 ${clockText} ${session}`}
+      aria-hidden={hidden || undefined}
       title={`KST ${clockText} · ${session}`}
       data-testid="topbar-clock"
       data-session={session}

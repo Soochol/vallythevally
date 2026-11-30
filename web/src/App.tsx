@@ -37,6 +37,7 @@ import { SearchDialog } from "./features/search/SearchDialog";
 import { ShellBanner } from "./features/status/ShellBanner";
 import { StatusBar } from "./features/status/StatusBar";
 import { Toast } from "./features/toast/Toast";
+import { TickReplayHost } from "./features/tick-replay/TickReplayHost";
 import { Topbar } from "./features/topbar/Topbar";
 import { useHotkeys } from "./features/useHotkeys";
 import { useArrangementKeys } from "./features/workspace/useArrangementKeys";
@@ -175,6 +176,7 @@ function ChartScreen({ page }: { page: PageId }) {
       <SearchDialog />
       <HotkeySheet />
       <ChartPopHost />
+      <TickReplayHost />
       <ScreenDialog />
       <SystemSettingsDialog />
       <SetupChangedNotice />
