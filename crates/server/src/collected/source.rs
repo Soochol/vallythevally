@@ -21,6 +21,7 @@ use super::store::{StoreDay, read_day};
 const MAX_FALLBACK_DAYS: usize = 5;
 const MAX_TRADE_STRENGTH: f64 = 500.0;
 const TRADE_CUTOFF_LOOKAHEAD_MS: i64 = 60_000;
+const MAX_SAME_SECOND_ROWS: usize = 2_000;
 
 pub struct TradeWindowQuery {
     pub stock: StockCode,
@@ -30,6 +31,7 @@ pub struct TradeWindowQuery {
     pub venue: domain::Venue,
     pub min_won: u64,
     pub limit: usize,
+    pub whole_seconds: bool,
     pub now: KstTime,
 }
 
@@ -48,6 +50,7 @@ pub struct TradeWindowSlice {
     pub cum_sell_qty: u64,
     pub strength: Option<f64>,
     pub trades: Vec<api::BookReplayTradeRow>,
+    pub next_until_sec: Option<u32>,
 }
 
 impl TradeWindowSlice {
@@ -62,6 +65,7 @@ impl TradeWindowSlice {
             cum_sell_qty: 0,
             strength: None,
             trades: Vec::new(),
+            next_until_sec: None,
         }
     }
 }
@@ -330,6 +334,7 @@ impl Collected {
             venue: query.venue,
             min_won: query.min_won,
             limit: query.limit,
+            whole_seconds: query.whole_seconds,
         };
         let key = ReplayDayKey {
             stock: query.stock,
@@ -748,6 +753,7 @@ struct TradeWindowParams {
     venue: domain::Venue,
     min_won: u64,
     limit: usize,
+    whole_seconds: bool,
 }
 
 fn missing_live_coverage<K: CollectedKind>(shared_dir: &Path, date_str: &str, stock_str: &str) -> api::BookReplayCoverage {
@@ -793,45 +799,75 @@ fn aggregate_trade_window<T>(
 ) -> TradeWindowSlice {
     let scan_cutoff_ms = params.cutoff_ms.saturating_add(TRADE_CUTOFF_LOOKAHEAD_MS);
     let end_idx = rows.partition_point(|row| tick_of(row).recv_ms < scan_cutoff_ms);
-    let mut cum_volume: u64 = 0;
-    let mut cum_buy_qty: u64 = 0;
-    let mut cum_sell_qty: u64 = 0;
-    for row in &rows[..end_idx] {
-        let tick = tick_of(row);
-        if tick.hhmmss.secs() > params.until_sec || !matches_venue(tick.exchange, params.venue) {
-            continue;
-        }
-        let qty = tick.qty();
-        cum_volume = cum_volume.saturating_add(qty);
-        match tick.side() {
-            Some(TradeSide::Buy) => cum_buy_qty = cum_buy_qty.saturating_add(qty),
-            Some(TradeSide::Sell) => cum_sell_qty = cum_sell_qty.saturating_add(qty),
-            None => {}
-        }
-    }
-    let strength = if cum_sell_qty > 0 {
-        Some(((cum_buy_qty as f64 / cum_sell_qty as f64) * 100.0).min(MAX_TRADE_STRENGTH))
-    } else if cum_buy_qty > 0 {
-        Some(MAX_TRADE_STRENGTH)
+    let (cum_volume, cum_buy_qty, cum_sell_qty, strength) = if params.whole_seconds {
+        (0, 0, 0, None)
     } else {
-        None
+        let mut cum_volume: u64 = 0;
+        let mut cum_buy_qty: u64 = 0;
+        let mut cum_sell_qty: u64 = 0;
+        for row in &rows[..end_idx] {
+            let tick = tick_of(row);
+            if tick.hhmmss.secs() > params.until_sec || !matches_venue(tick.exchange, params.venue) {
+                continue;
+            }
+            let qty = tick.qty();
+            cum_volume = cum_volume.saturating_add(qty);
+            match tick.side() {
+                Some(TradeSide::Buy) => cum_buy_qty = cum_buy_qty.saturating_add(qty),
+                Some(TradeSide::Sell) => cum_sell_qty = cum_sell_qty.saturating_add(qty),
+                None => {}
+            }
+        }
+        let strength = if cum_sell_qty > 0 {
+            Some(((cum_buy_qty as f64 / cum_sell_qty as f64) * 100.0).min(MAX_TRADE_STRENGTH))
+        } else if cum_buy_qty > 0 {
+            Some(MAX_TRADE_STRENGTH)
+        } else {
+            None
+        };
+        (cum_volume, cum_buy_qty, cum_sell_qty, strength)
     };
     let mut trades = Vec::with_capacity(params.limit.min(end_idx));
+    let mut next_until_sec = None;
+    let mut boundary_sec: Option<u32> = None;
+    let mut boundary_rows: usize = 0;
+    let mut current_sec: Option<u32> = None;
+    let mut current_sec_rows: usize = 0;
     for row in rows[..end_idx].iter().rev() {
-        if trades.len() >= params.limit {
+        if !params.whole_seconds && trades.len() >= params.limit {
             break;
         }
         let tick = tick_of(row);
-        if tick.hhmmss.secs() > params.until_sec || !matches_venue(tick.exchange, params.venue) || tick.value_won() < params.min_won {
+        let sec = tick.hhmmss.secs();
+        if sec > params.until_sec || !matches_venue(tick.exchange, params.venue) || tick.value_won() < params.min_won {
             continue;
         }
+        if let Some(boundary) = boundary_sec {
+            if sec < boundary {
+                next_until_sec = Some(sec);
+                break;
+            }
+            if boundary_rows >= MAX_SAME_SECOND_ROWS {
+                continue;
+            }
+            boundary_rows += 1;
+        } else if current_sec == Some(sec) {
+            current_sec_rows += 1;
+        } else {
+            current_sec = Some(sec);
+            current_sec_rows = 1;
+        }
         trades.push(api::BookReplayTradeRow {
-            second_of_day: tick.hhmmss.secs(),
+            second_of_day: sec,
             price: tick.price_won,
             quantity: tick.qty(),
             side: map_trade_side(tick.side()),
             venue: tick.exchange.map(map_exchange),
         });
+        if params.whole_seconds && boundary_sec.is_none() && trades.len() >= params.limit {
+            boundary_sec = Some(sec);
+            boundary_rows = current_sec_rows;
+        }
     }
     TradeWindowSlice {
         coverage: api::BookReplayCoverage::Collected,
@@ -843,6 +879,7 @@ fn aggregate_trade_window<T>(
         cum_sell_qty,
         strength,
         trades,
+        next_until_sec,
     }
 }
 
