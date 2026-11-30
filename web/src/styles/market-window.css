@@ -146,6 +146,7 @@ button.mw-card-row:focus-visible { outline:var(--size-1) solid var(--accent); ou
 .mw-notice { flex:none; border-width:0 0 var(--size-1); border-radius:0; }
 .mw-lhead, .od-colhead { box-sizing:border-box; display:grid; flex:none; align-items:center; height:var(--mw-colhead-h, var(--win-colhead-h)); padding:0 var(--s4); border-bottom:var(--size-1) solid var(--line); background:var(--strip-cover); color:var(--text-3); font-size:var(--fs-xs); font-weight:500; white-space:nowrap; }
 .mw-lhead:not(.od-xhead) span:first-child { text-align:right; padding-right:var(--size-5); } .mw-lhead:not(.od-xhead) span:nth-child(2) { text-align:center; } .mw-lhead:not(.od-xhead) span:last-child { padding-left:var(--size-5); }
+.ph-head-slot { container:book / inline-size; --mw-colhead-h:var(--size-28); flex:none; }
 .mw-strip-name { color:var(--text-3); }
 .bk { container:book / inline-size; display:flex; flex:1; flex-direction:column; min-height:0; overflow:hidden; }
 .bk-settings { position:relative; flex:none; display:inline-flex; align-items:center; margin-left:auto; padding-left:var(--size-4); border-left:var(--size-1) solid var(--line); }
