@@ -10,6 +10,7 @@ use std::collections::HashMap;
 
 const ACCOUNT_CREATION_LOCK: i64 = 0x7469_6b6b_0001;
 const CELL_ASSIGNMENT_LOCK: i64 = 0x7469_6b6b_0002;
+const PENDING_LOGIN_LOCK: i64 = 0x7469_6b6b_0003;
 
 #[derive(Clone)]
 pub struct PgStore {
@@ -42,6 +43,8 @@ impl PgStore {
     }
 
     pub async fn insert_pending_login(&self, pending: NewPendingLogin<'_>, now: i64, limit: u32) -> Result<PendingLoginSlot, sqlx::Error> {
+        let mut transaction = self.pool.begin().await?;
+        sqlx::query("SELECT pg_advisory_xact_lock($1)").bind(PENDING_LOGIN_LOCK).execute(&mut *transaction).await?;
         let inserted = sqlx::query(
             "INSERT INTO pending_logins (idp_state, provider, browser_hash, nonce, idp_code_verifier, expires_at) SELECT $1, $2, $3, $4, $5, $6 WHERE (SELECT COUNT(*) FROM pending_logins WHERE expires_at > $7) < $8 ON CONFLICT (idp_state) DO NOTHING",
         )
@@ -53,9 +56,10 @@ impl PgStore {
         .bind(now + PENDING_LOGIN_SECONDS)
         .bind(now)
         .bind(i64::from(limit))
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await?
         .rows_affected();
+        transaction.commit().await?;
         Ok(if inserted == 1 { PendingLoginSlot::Granted } else { PendingLoginSlot::Full })
     }
 

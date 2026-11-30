@@ -56,10 +56,12 @@ pub struct IdpUrl(Url);
 
 impl IdpUrl {
     pub fn parse(value: &str) -> Result<Self, ConfigError> {
-        let url = Url::parse(value).map_err(|_| ConfigError(format!("IdP 주소를 읽을 수 없습니다: {value}")))?;
-        let allowed = url.scheme() == "https" || (url.scheme() == "http" && is_loopback_ip(&url));
-        if !allowed || has_userinfo(&url) {
-            return Err(ConfigError(format!("IdP 주소는 https이거나 루프백 IP의 http여야 합니다: {value}")));
+        let url = Url::parse(value).map_err(|_| ConfigError("IdP 주소를 읽을 수 없습니다".into()))?;
+        if has_userinfo(&url) {
+            return Err(ConfigError("IdP 주소에 사용자 정보를 넣지 않습니다".into()));
+        }
+        if !(url.scheme() == "https" || (url.scheme() == "http" && is_loopback_ip(&url))) {
+            return Err(ConfigError(format!("IdP 주소는 https이거나 루프백 IP의 http여야 합니다: {url}")));
         }
         Ok(Self(url))
     }
