@@ -13,6 +13,7 @@ import { type BrokerPrefs, mergeBrokerPrefs } from "../features/brokers/prefs";
 import { type OrderEntries, type OrderEntry, orderEntryKey, withOrderEntry } from "../features/order/orderEntries";
 import { resolveLadderDensity, type OrderSettings } from "../features/order/orderSettings";
 import { activeTiers, sameTradeHighlight, type TradeHighlight } from "../features/trades/highlight";
+import type { MinAmountKey } from "../features/trades/tape";
 import { appliedDensity, DEFAULT_DENSITY, subscribeDensity, type Density } from "../persist/density";
 import { DEFAULT_UI_PREFS, MAX_RECENT, type Theme, type UiExtra, type UiPrefs } from "../persist/uiState";
 import { registerWindowReclaim } from "./windowReclaim";
@@ -44,6 +45,7 @@ interface UiStore {
   setBrokerPrefs(patch: Partial<BrokerPrefs>): void;
   setChartPeriodTemplate(profile: PeriodProfile, settings: PeriodChartSettings | undefined): void;
   setTradeHighlight(highlight: TradeHighlight): void;
+  setTradesMinAmount(key: MinAmountKey): void;
 }
 
 const withEntryAt = (entries: OrderEntries, [key, entry]: readonly [string, OrderEntry]): OrderEntries => withOrderEntry(entries, key, entry);
@@ -107,6 +109,8 @@ export const useUiStore = create<UiStore>()((set, get) => {
       }),
     setTradeHighlight: (tradeHighlight) =>
       edit((p) => (sameTradeHighlight(p.tradeHighlight, tradeHighlight) ? p : { ...p, tradeHighlight })),
+    setTradesMinAmount: (tradesMinAmount) =>
+      edit((p) => (p.tradesMinAmount === tradesMinAmount ? p : { ...p, tradesMinAmount })),
     setVenue: (venue) => edit((p) => (p.venue === venue ? p : { ...p, venue })),
     setDrawingPrefs: (patch) => edit((p) => ({ ...p, drawing: { ...p.drawing, ...patch } })),
     setWatchGroupCollapsed: (id, collapsed, known) =>
@@ -178,3 +182,5 @@ const selectTradeHighlightTiers = (s: UiStore): readonly number[] => activeTiers
 export const useTradeHighlight = (): TradeHighlight => useUiStore((s) => s.prefs.tradeHighlight);
 
 export const useTradeHighlightTiers = (): readonly number[] => useUiStore(selectTradeHighlightTiers);
+
+export const useTradesMinAmount = (): MinAmountKey => useUiStore((s) => s.prefs.tradesMinAmount);

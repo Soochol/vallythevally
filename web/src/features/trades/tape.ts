@@ -13,6 +13,7 @@ export const MIN_AMOUNT_OPTIONS = [
 ] as const;
 
 export type MinAmountKey = (typeof MIN_AMOUNT_OPTIONS)[number]["value"];
+export const isMinAmountKey = (x: unknown): x is MinAmountKey => MIN_AMOUNT_OPTIONS.some((o) => o.value === x);
 type FilteredMinKey = Exclude<MinAmountKey, "all">;
 type FilteredBuckets = Readonly<Record<FilteredMinKey, readonly TapeEntry[]>>;
 
