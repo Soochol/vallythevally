@@ -24,10 +24,10 @@ import { ClockIcon, SortIcon } from "../icons";
 import { visibleRowRange } from "../order/priceRange";
 import { ResultRowMenu, type ResultMenuState } from "./ResultRowMenu";
 import { activeScreenerColumns, SCREENER_EXTRA_WIDTH } from "./ScreenerColumnPicker";
+import { LIST_HEAD } from "../list/ListHead";
 import {
   LIST_COLUMN_GAP,
   LIST_EDGE,
-  LIST_HEAD,
   LIST_PRICE_WIDTH,
   LIST_RATE_WIDTH,
   LIST_ROW_HEIGHT,
@@ -164,18 +164,18 @@ const ResultRow = memo(function ResultRow({
         </PriceText>
       </td>
       <td className={`${CELL_AFTER_FIRST} ${lastIndex === 2 ? "pr-3" : ""}`}>
-        {row.changeRate === null ? <span className="block text-right text-xs text-text-3">—</span> : <RateBadge direction={direction(row.changeRate)}>{formatPercent(row.changeRate)}</RateBadge>}
+        {row.changeRate === null ? <span className="block text-right text-row-sub text-text-3">—</span> : <RateBadge direction={direction(row.changeRate)}>{formatPercent(row.changeRate)}</RateBadge>}
       </td>
       {activeExtra.map((col, extraIdx) => {
         const pad = `${CELL_AFTER_FIRST} ${extraIdx === activeExtra.length - 1 ? "pr-3" : ""}`;
         if (col === "tradedMillionWon") {
           const val = row.tradedMillionWon;
           return (
-            <td key={col} className={`${pad} text-right text-xs`}>
+            <td key={col} className={`${pad} text-right text-row`}>
               {val === undefined ? (
                 <span className="text-text-3">—</span>
               ) : (
-                <span className="relative inline-flex h-[min(var(--ctl-xs),calc(var(--row-h)-var(--size-2)))] w-full items-center justify-end overflow-hidden rounded-s px-1">
+                <span className="relative inline-flex h-[var(--row-ctl-h)] w-full items-center justify-end overflow-hidden rounded-s px-1">
                   {showBars && maxes.traded > 0 && (
                     <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("accent", val)}`} style={{ width: `${barWidthPct(val, maxes.traded)}%` }} />
                   )}
@@ -188,11 +188,11 @@ const ResultRow = memo(function ResultRow({
         if (col === "programNetMillionWon") {
           const val = row.programNetMillionWon;
           return (
-            <td key={col} className={`${pad} text-right text-xs`} title={val === undefined ? undefined : formatSignedMillion(val)}>
+            <td key={col} className={`${pad} text-right text-row`} title={val === undefined ? undefined : formatSignedMillion(val)}>
               {val === undefined ? (
                 <span className="text-text-3">—</span>
               ) : (
-                <span className="relative inline-flex h-[min(var(--ctl-xs),calc(var(--row-h)-var(--size-2)))] w-full items-center justify-end overflow-hidden rounded-s px-1">
+                <span className="relative inline-flex h-[var(--row-ctl-h)] w-full items-center justify-end overflow-hidden rounded-s px-1">
                   {showBars && maxes.program > 0 && val !== 0 && (
                     <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("signed", val)}`} style={{ width: `${barWidthPct(val, maxes.program)}%` }} />
                   )}
@@ -205,11 +205,11 @@ const ResultRow = memo(function ResultRow({
         if (col === "whaleNetMillionWon") {
           const val = row.whaleNetMillionWon;
           return (
-            <td key={col} className={`${pad} text-right text-xs`} title={val === undefined ? undefined : formatSignedMillion(val)}>
+            <td key={col} className={`${pad} text-right text-row`} title={val === undefined ? undefined : formatSignedMillion(val)}>
               {val === undefined ? (
                 <span className="text-text-3">—</span>
               ) : (
-                <span className="relative inline-flex h-[min(var(--ctl-xs),calc(var(--row-h)-var(--size-2)))] w-full items-center justify-end overflow-hidden rounded-s px-1">
+                <span className="relative inline-flex h-[var(--row-ctl-h)] w-full items-center justify-end overflow-hidden rounded-s px-1">
                   {showBars && maxes.whale > 0 && val !== 0 && (
                     <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("signed", val)}`} style={{ width: `${barWidthPct(val, maxes.whale)}%` }} />
                   )}
@@ -221,14 +221,14 @@ const ResultRow = memo(function ResultRow({
         }
         if (col === "viCount") {
           return (
-            <td key={col} className={`${pad} text-right text-xs text-text-2`}>
+            <td key={col} className={`${pad} text-right text-row text-text-2`}>
               {row.viCount === undefined ? <span className="text-text-3">—</span> : `${row.viCount.toLocaleString("ko-KR")}회`}
             </td>
           );
         }
         const matched = matchedDateText(screen, row.matchedDate, asOf);
         return (
-          <td key={col} className={`${pad} text-right text-xs ${matched.current ? "font-[600] text-accent" : "text-text-3"}`}>
+          <td key={col} className={`${pad} text-right text-row ${matched.current ? "font-[600] text-accent" : "text-text-3"}`}>
             {matched.text}
           </td>
         );
@@ -385,7 +385,7 @@ export const ResultTable = memo(function ResultTable({ screen, asOf, rows, selec
   <table
     ref={table}
     aria-label={`${screen.name} 결과`}
-    className="w-full table-fixed border-collapse text-b tabular-nums"
+    className="w-full table-fixed border-collapse text-row tabular-nums"
     onPointerDown={(e) => {
       lastPointerPos.current = { x: e.clientX, y: e.clientY };
       blurRowFocus();

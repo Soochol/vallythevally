@@ -138,7 +138,7 @@ export function QuoteCells({ code, columns, ids }: QuoteCellsProps) {
         const value = cellText(column, quote, micro, isIndex);
         if (column === "price")
           return (
-            <span key={column} data-cell={column} className="flex min-w-0 flex-col items-end justify-center text-b font-[500] leading-none">
+            <span key={column} data-cell={column} className="flex min-w-0 flex-col items-end justify-center text-row font-[500] leading-none">
               <span ref={priceTick} className={`whitespace-nowrap text-right ${directionOnPrice ? DIRECTION_TEXT[rowDirection] : limited ? "text-text-2" : "text-text-price"}`}>
                 <span id={ids.column(column)}>{value ?? MISSING}</span>
                 {isExpected && <span aria-hidden="true" title="예상체결가">*</span>}
@@ -147,13 +147,13 @@ export function QuoteCells({ code, columns, ids }: QuoteCellsProps) {
           );
         if (column === "changeRate")
           return value === null ? (
-            <span key={column} data-cell={column} className="text-right text-xs text-text-3"><span id={ids.column(column)}>{MISSING}</span></span>
+            <span key={column} data-cell={column} className="text-right text-row-sub text-text-3"><span id={ids.column(column)}>{MISSING}</span></span>
           ) : (
             <RateBadge key={column} cell={column} id={ids.column(column)} direction={rowDirection}>{value}</RateBadge>
           );
         if (column === "change")
           return (
-            <span key={column} data-cell={column} className={`whitespace-nowrap text-right text-xs ${value === null ? "text-text-3" : `font-[600] ${DIRECTION_TEXT[rowDirection]}`}`}>
+            <span key={column} data-cell={column} className={`whitespace-nowrap text-right text-row ${value === null ? "text-text-3" : `font-[600] ${DIRECTION_TEXT[rowDirection]}`}`}>
               <span id={ids.column(column)}>{value ?? MISSING}</span>
             </span>
           );
@@ -161,13 +161,13 @@ export function QuoteCells({ code, columns, ids }: QuoteCellsProps) {
           const raw = column === "program" ? micro.programNetMillionWon : micro.whaleNetMillionWon;
           const tone = raw === undefined ? "text-text-3" : `font-[500] ${DIRECTION_TEXT[direction(raw)]}`;
           return (
-            <span key={column} data-cell={column} className={`whitespace-nowrap text-right text-xs ${tone}`}>
+            <span key={column} data-cell={column} className={`whitespace-nowrap text-right text-row ${tone}`}>
               <span id={ids.column(column)}>{value ?? MISSING}</span>
             </span>
           );
         }
         return (
-          <span key={column} data-cell={column} className={`whitespace-nowrap text-right text-xs ${value === null ? "text-text-3" : "text-text-2"}`}>
+          <span key={column} data-cell={column} className={`whitespace-nowrap text-right text-row ${value === null ? "text-text-3" : "text-text-2"}`}>
             <span id={ids.column(column)}>{value ?? MISSING}</span>
           </span>
         );

@@ -271,7 +271,7 @@ function WatchRowFrame({ list, code, groupId, index, last, columns, template, va
         <WatchViBadge id={ids.nvi} code={code} market="nxt" />
       </span>
       {unknown ? (
-        <span id={unknownId} className={columns.length > 0 ? "text-right text-s text-text-3" : "sr-only"} style={columns.length > 0 ? { gridColumn: `span ${columns.length}` } : undefined}>
+        <span id={unknownId} className={columns.length > 0 ? "text-right text-row-sub text-text-3" : "sr-only"} style={columns.length > 0 ? { gridColumn: `span ${columns.length}` } : undefined}>
           찾을 수 없음
         </span>
       ) : (
@@ -317,7 +317,7 @@ function WatchRowFrame({ list, code, groupId, index, last, columns, template, va
             <button
               type="button"
               data-swipe-remove
-              className="absolute inset-y-0 right-0 flex w-20 items-center justify-center bg-danger text-s font-[600] text-[var(--on-data)]"
+              className="absolute inset-y-0 right-0 flex w-20 items-center justify-center bg-danger text-row-sub font-[600] text-[var(--on-data)]"
               aria-label={`${name} 빼기`}
               onClick={() => {
                 onSwipeOpen(null);

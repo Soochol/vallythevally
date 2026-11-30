@@ -59,6 +59,7 @@ async function setDensity(page: Page, target: Density) {
 }
 
 const rowHeight = (page: Page) => rows(page).first().evaluate((el) => Math.round(el.getBoundingClientRect().height));
+const rowNameFontSize = (page: Page) => rows(page).first().locator("b").evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
 const tradeRowHeight = (page: Page) => page.getByTestId("trade-row").first().evaluate((el) => Math.round(el.getBoundingClientRect().height));
 const tradeRowFontSize = (page: Page) => page.getByTestId("trade-row").first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
 
@@ -102,29 +103,35 @@ test("일곱 단계 목록 밀도 슬라이더를 움직이면 대화상자를 �
   await expect(densityReadout(page)).toContainText("목록 20px · 호가 14px");
   await expect(densityReset(page)).toBeEnabled();
   await expect.poll(() => rowHeight(page)).toBe(20);
+  await expect.poll(() => rowNameFontSize(page)).toBe(11);
   expect(await visibleRows(page)).toBeGreaterThan(compactRows);
 
   await setDensity(page, "ultra");
   await expect(root(page)).toHaveAttribute("data-density", "ultra");
   await expect.poll(() => rowHeight(page)).toBe(24);
+  await expect.poll(() => rowNameFontSize(page)).toBe(12);
 
   await setDensity(page, "normal");
   await expect(root(page)).toHaveAttribute("data-density", "normal");
   await expect.poll(() => rowHeight(page)).toBe(32);
+  await expect.poll(() => rowNameFontSize(page)).toBe(13);
 
   await setDensity(page, "spacious");
   await expect(root(page)).toHaveAttribute("data-density", "spacious");
   await expect.poll(() => rowHeight(page)).toBe(36);
+  await expect.poll(() => rowNameFontSize(page)).toBe(14);
 
   await setDensity(page, "relaxed");
   await expect(root(page)).toHaveAttribute("data-density", "relaxed");
   await expect.poll(() => rowHeight(page)).toBe(40);
+  await expect.poll(() => rowNameFontSize(page)).toBe(14);
 
   await setDensity(page, "max");
   await expect(root(page)).toHaveAttribute("data-density", "max");
   await expect(densityReadout(page)).toContainText("최대 여유");
   await expect(densityReadout(page)).toContainText("목록 44px · 호가 34px");
   await expect.poll(() => rowHeight(page)).toBe(44);
+  await expect.poll(() => rowNameFontSize(page)).toBe(14);
   expect(await visibleRows(page)).toBeLessThan(compactRows);
 
   await page.keyboard.press("Escape");
