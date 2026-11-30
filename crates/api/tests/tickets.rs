@@ -1,0 +1,226 @@
+mod common;
+
+use api::config::CellPlan;
+use common::{Device, Harness, Options};
+use contract::session::{ApiErrorBody, LoginProvider, SessionView};
+use contract::ticket::{Audience, CellId, TicketError, TicketGrant, TicketTarget};
+use reqwest::Method;
+
+async fn error_code(response: reqwest::Response) -> (u16, String) {
+    let status = response.status().as_u16();
+    let body: ApiErrorBody = response.json().await.unwrap();
+    (status, body.code)
+}
+
+async fn session(browser: &mut common::Browser) -> reqwest::Response {
+    let url = format!("{}/v1/session", browser.base);
+    browser.get(&url).await
+}
+
+async fn bound_browser(harness: &Harness, subject: &str, device: &Device) -> common::Browser {
+    let mut browser = harness.login("google", subject).await;
+    let bound = browser.post("/v1/device-key", &device.binding(harness.now_ms())).await;
+    assert_eq!(bound.status(), 200);
+    browser
+}
+
+async fn grant(browser: &mut common::Browser, body: &str) -> TicketGrant {
+    let response = browser.post("/v1/tickets", body).await;
+    assert_eq!(response.status(), 200);
+    response.json().await.unwrap()
+}
+
+#[tokio::test]
+async fn login_sets_a_host_only_session_cookie_and_reports_the_session() {
+    let harness = Harness::start().await;
+    for provider in ["google", "naver"] {
+        let mut browser = harness.login(provider, &format!("{provider}-subject")).await;
+        let session_cookie = browser.set_cookies.iter().find(|line| line.starts_with("tikk_session=")).unwrap().clone();
+        assert!(session_cookie.contains("HttpOnly") && session_cookie.contains("SameSite=Lax") && session_cookie.contains("Path=/"));
+        assert!(!browser.cookies.keys().any(|name| name.starts_with("tikk_login_")));
+        let view: SessionView = session(&mut browser).await.json().await.unwrap();
+        assert_eq!(view.provider, LoginProvider::parse(provider).unwrap());
+        assert_eq!(view.created_at, common::START_SECS);
+        assert!(!view.device_key_bound);
+    }
+    let response = harness.browser().get(&format!("{}/v1/session", harness.base)).await;
+    assert_eq!(error_code(response).await, (401, "unauthorized".to_owned()));
+}
+
+#[tokio::test]
+async fn a_callback_without_the_login_cookie_is_refused() {
+    let harness = Harness::start().await;
+    let mut starter = harness.browser();
+    let start = starter.get(&format!("{}/v1/auth/google/start", harness.base)).await;
+    let idp = starter.get(common::location(&start).as_str()).await;
+    let callback = common::location(&idp);
+    let mut stranger = harness.browser();
+    let response = stranger.get(callback.as_str()).await;
+    assert_eq!(response.status(), 400);
+    assert!(stranger.cookies.is_empty());
+}
+
+#[tokio::test]
+async fn the_account_limit_stops_new_accounts_but_not_existing_ones() {
+    let harness = Harness::start_with(Options { max_accounts: 1, ..Options::default() }).await;
+    harness.login("google", "first").await;
+    let mut second = harness.browser();
+    let landing = harness.login_into(&mut second, "google", "second").await;
+    assert_eq!(landing, format!("{}/?login=error&reason=account_limit", harness.base));
+    assert!(!second.cookies.contains_key("tikk_session"));
+    harness.login("google", "first").await;
+}
+
+#[tokio::test]
+async fn ticket_requests_without_a_valid_device_signature_are_refused() {
+    let harness = Harness::start().await;
+    let device = Device::new();
+    let mut browser = harness.login("google", "signer").await;
+    let now = harness.now_ms();
+    let unbound = browser.post("/v1/tickets", &device.ticket_request(Audience::Rt, now)).await;
+    assert_eq!(error_code(unbound).await, (409, "device_key_required".to_owned()));
+    assert_eq!(browser.post("/v1/device-key", &device.binding(now)).await.status(), 200);
+    let unsigned = browser.post("/v1/tickets", r#"{"audience":"rt","signedAtMs":1800000000000}"#).await;
+    assert_eq!(error_code(unsigned).await, (400, "invalid_request".to_owned()));
+    let zero_signature = format!(r#"{{"audience":"rt","signedAtMs":{now},"signature":"{}"}}"#, "A".repeat(86));
+    assert_eq!(error_code(browser.post("/v1/tickets", &zero_signature).await).await, (401, "bad_signature".to_owned()));
+    let stranger = Device::new();
+    assert_eq!(error_code(browser.post("/v1/tickets", &stranger.ticket_request(Audience::Rt, now)).await).await, (401, "bad_signature".to_owned()));
+    let swapped = device.ticket_request(Audience::Rt, now).replace(r#""audience":"rt""#, r#""audience":"gw""#);
+    assert_eq!(error_code(browser.post("/v1/tickets", &swapped).await).await, (401, "bad_signature".to_owned()));
+    let stale = device.ticket_request(Audience::Rt, now - 30_001);
+    assert_eq!(error_code(browser.post("/v1/tickets", &stale).await).await, (401, "stale_signature".to_owned()));
+    let future = device.ticket_request(Audience::Rt, now + 5_001);
+    assert_eq!(error_code(browser.post("/v1/tickets", &future).await).await, (401, "stale_signature".to_owned()));
+    let smuggled = device.ticket_request(Audience::Rt, now).replace('}', r#","accountId":"AAAAAAAAAAAAAAAAAAAAAA"}"#);
+    assert_eq!(error_code(browser.post("/v1/tickets", &smuggled).await).await, (400, "invalid_request".to_owned()));
+    let accepted = device.ticket_request(Audience::Rt, now);
+    assert_eq!(browser.post("/v1/tickets", &accepted).await.status(), 200);
+    assert_eq!(error_code(browser.post("/v1/tickets", &accepted).await).await, (409, "replayed_signature".to_owned()));
+    let older = device.ticket_request(Audience::Rt, now - 1);
+    assert_eq!(error_code(browser.post("/v1/tickets", &older).await).await, (409, "replayed_signature".to_owned()));
+}
+
+#[tokio::test]
+async fn ticket_requests_need_a_session_and_the_app_origin() {
+    let harness = Harness::start().await;
+    let device = Device::new();
+    let mut anonymous = harness.browser();
+    assert_eq!(error_code(anonymous.post("/v1/tickets", &device.ticket_request(Audience::Rt, harness.now_ms())).await).await, (401, "unauthorized".to_owned()));
+    let mut browser = bound_browser(&harness, "origin", &device).await;
+    let foreign = browser.send_from(Method::POST, "/v1/tickets", &device.ticket_request(Audience::Rt, harness.now_ms()), "https://evil.example").await;
+    assert_eq!(error_code(foreign).await, (403, "forbidden".to_owned()));
+}
+
+#[tokio::test]
+async fn issued_tickets_verify_only_for_their_audience_cell_and_lifetime() {
+    let harness = Harness::start().await;
+    let device = Device::new();
+    let mut browser = bound_browser(&harness, "verifier", &device).await;
+    let now_ms = harness.now_ms();
+    let now = now_ms / 1000;
+    let rt = grant(&mut browser, &device.ticket_request(Audience::Rt, now_ms)).await;
+    assert_eq!((rt.audience, rt.cell, rt.expires_at), (Audience::Rt, None, now + 60));
+    let rt_claims = harness.ticket_key.verify(rt.ticket.expose(), TicketTarget::Rt, now).unwrap();
+    assert_eq!(rt_claims.device_key(), device.public_key().fingerprint());
+    assert_eq!(harness.ticket_key.verify(rt.ticket.expose(), TicketTarget::Rt, now + 59).map(|claims| claims.account()), Ok(rt_claims.account()));
+    assert_eq!(harness.ticket_key.verify(rt.ticket.expose(), TicketTarget::Rt, now + 60), Err(TicketError::Expired));
+    assert_eq!(harness.ticket_key.verify(rt.ticket.expose(), TicketTarget::Gw(CellId(0)), now), Err(TicketError::WrongAudience));
+
+    let gw = grant(&mut browser, &device.ticket_request(Audience::Gw, now_ms + 1)).await;
+    let cell = gw.cell.unwrap();
+    let gw_claims = harness.ticket_key.verify(gw.ticket.expose(), TicketTarget::Gw(cell), now).unwrap();
+    assert_eq!(gw_claims.account(), rt_claims.account());
+    assert_ne!(gw_claims.ticket_id(), rt_claims.ticket_id());
+    assert_eq!(harness.ticket_key.verify(gw.ticket.expose(), TicketTarget::Rt, now), Err(TicketError::WrongAudience));
+    assert_eq!(harness.ticket_key.verify(gw.ticket.expose(), TicketTarget::Gw(CellId(cell.0 + 1)), now), Err(TicketError::WrongCell));
+
+    harness.clock.advance_ms(60_000);
+    assert_eq!(harness.ticket_key.verify(gw.ticket.expose(), TicketTarget::Gw(cell), harness.now_ms() / 1000), Err(TicketError::Expired));
+    let fresh = grant(&mut browser, &device.ticket_request(Audience::Gw, harness.now_ms())).await;
+    assert_eq!(fresh.cell, Some(cell));
+    assert!(harness.ticket_key.verify(fresh.ticket.expose(), TicketTarget::Gw(cell), harness.now_ms() / 1000).is_ok());
+
+    let published: serde_json::Value = browser.get(&format!("{}/v1/ticket-key", harness.base)).await.json().await.unwrap();
+    assert_eq!(published["publicKey"], harness.ticket_key.to_base64url());
+}
+
+#[tokio::test]
+async fn ticket_text_is_not_printed_by_debug() {
+    let harness = Harness::start().await;
+    let device = Device::new();
+    let mut browser = bound_browser(&harness, "debug", &device).await;
+    let rt = grant(&mut browser, &device.ticket_request(Audience::Rt, harness.now_ms())).await;
+    assert!(!format!("{rt:?}").contains(rt.ticket.expose()));
+}
+
+#[tokio::test]
+async fn gateway_cells_fill_least_loaded_first_and_refuse_when_full() {
+    let harness = Harness::start_with(Options { cells: CellPlan::new(2, 1).unwrap(), ..Options::default() }).await;
+    let mut cells = Vec::new();
+    for subject in ["a", "b"] {
+        let device = Device::new();
+        let mut browser = bound_browser(&harness, subject, &device).await;
+        cells.push(grant(&mut browser, &device.ticket_request(Audience::Gw, harness.now_ms())).await.cell.unwrap());
+        let again = grant(&mut browser, &device.ticket_request(Audience::Gw, harness.now_ms() + 1)).await;
+        assert_eq!(again.cell, cells.last().copied());
+    }
+    cells.sort();
+    assert_eq!(cells, vec![CellId(0), CellId(1)]);
+    let device = Device::new();
+    let mut third = bound_browser(&harness, "c", &device).await;
+    assert_eq!(error_code(third.post("/v1/tickets", &device.ticket_request(Audience::Gw, harness.now_ms())).await).await, (503, "cells_full".to_owned()));
+    assert_eq!(third.post("/v1/tickets", &device.ticket_request(Audience::Rt, harness.now_ms() + 1)).await.status(), 200);
+}
+
+#[tokio::test]
+async fn a_session_binds_one_device_key_by_proof_of_possession() {
+    let harness = Harness::start().await;
+    let device = Device::new();
+    let mut browser = harness.login("naver", "binder").await;
+    let now = harness.now_ms();
+    let forged = device.binding(now).replace(&now.to_string(), &(now + 1).to_string());
+    assert_eq!(error_code(browser.post("/v1/device-key", &forged).await).await, (401, "bad_signature".to_owned()));
+    assert_eq!(error_code(browser.post("/v1/device-key", &device.binding(now - 30_001)).await).await, (401, "stale_signature".to_owned()));
+    let bound = browser.post("/v1/device-key", &device.binding(now)).await;
+    assert_eq!(bound.status(), 200);
+    assert!(bound.json::<SessionView>().await.unwrap().device_key_bound);
+    assert_eq!(browser.post("/v1/device-key", &device.binding(now + 1)).await.status(), 200);
+    assert_eq!(error_code(browser.post("/v1/device-key", &Device::new().binding(now)).await).await, (409, "device_key_bound".to_owned()));
+    assert!(session(&mut browser).await.json::<SessionView>().await.unwrap().device_key_bound);
+    let mut other_session = harness.login("naver", "binder").await;
+    assert_eq!(other_session.post("/v1/device-key", &Device::new().binding(now)).await.status(), 200);
+}
+
+#[tokio::test]
+async fn logout_and_account_deletion_end_ticket_issuance() {
+    let harness = Harness::start().await;
+    let device = Device::new();
+    let mut browser = bound_browser(&harness, "leaver", &device).await;
+    let mut second = bound_browser(&harness, "leaver", &device).await;
+    let before_logout = browser.cookies.clone();
+    let logout = browser.post("/v1/session/logout", "{}").await;
+    assert_eq!(logout.status(), 204);
+    assert!(!browser.cookies.contains_key("tikk_session"));
+    browser.cookies = before_logout;
+    assert_eq!(session(&mut browser).await.status(), 401);
+    assert_eq!(second.post("/v1/tickets", &device.ticket_request(Audience::Rt, harness.now_ms())).await.status(), 200);
+    let foreign_delete = second.send_from(Method::DELETE, "/v1/account", "{}", "https://evil.example").await;
+    assert_eq!(foreign_delete.status(), 403);
+    let before_delete = second.cookies.clone();
+    let deleted = second.send(Method::DELETE, "/v1/account", "{}").await;
+    assert_eq!(deleted.status(), 204);
+    second.cookies = before_delete;
+    assert_eq!(error_code(second.post("/v1/tickets", &device.ticket_request(Audience::Rt, harness.now_ms() + 1)).await).await, (401, "unauthorized".to_owned()));
+    let mut again = harness.login("google", "leaver").await;
+    let view: SessionView = session(&mut again).await.json().await.unwrap();
+    assert!(!view.device_key_bound);
+}
+
+#[tokio::test]
+async fn sessions_expire_after_idle_time() {
+    let harness = Harness::start().await;
+    let mut browser = harness.login("google", "idle").await;
+    harness.clock.advance_ms(30 * 24 * 60 * 60 * 1000);
+    assert_eq!(session(&mut browser).await.status(), 401);
+}

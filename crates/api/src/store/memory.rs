@@ -1,0 +1,164 @@
+use super::{AccountSlot, CellSlot, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use crate::config::CellPlan;
+use crate::secrets::{Secret, random_bytes, sha256};
+use contract::device::DevicePublicKey;
+use contract::session::LoginProvider;
+use contract::ticket::{AccountId, CellId};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+struct PendingRow {
+    provider: LoginProvider,
+    browser_hash: Vec<u8>,
+    nonce: String,
+    idp_code_verifier: Option<String>,
+    expires_at: i64,
+}
+
+struct AccountRow {
+    provider: LoginProvider,
+}
+
+struct SessionRow {
+    account: AccountId,
+    created_at: i64,
+    last_used_at: i64,
+    device_key: Option<DevicePublicKey>,
+    last_ticket_signed_at_ms: i64,
+}
+
+#[derive(Default)]
+struct Tables {
+    pending: HashMap<String, PendingRow>,
+    identities: HashMap<(LoginProvider, String), AccountId>,
+    accounts: HashMap<AccountId, AccountRow>,
+    sessions: HashMap<Vec<u8>, SessionRow>,
+    cells: HashMap<AccountId, CellId>,
+}
+
+#[derive(Clone, Default)]
+pub struct MemoryStore(Arc<Mutex<Tables>>);
+
+impl MemoryStore {
+    fn tables(&self) -> MutexGuard<'_, Tables> {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub fn purge_expired(&self, now: i64) {
+        let mut tables = self.tables();
+        tables.pending.retain(|_, row| row.expires_at > now);
+        tables.sessions.retain(|_, row| !session_expired(now, row.created_at, row.last_used_at));
+    }
+
+    pub fn insert_pending_login(&self, pending: NewPendingLogin<'_>, now: i64, limit: u32) -> PendingLoginSlot {
+        let mut tables = self.tables();
+        let live = tables.pending.values().filter(|row| row.expires_at > now).count();
+        if live >= limit as usize || tables.pending.contains_key(pending.idp_state) {
+            return PendingLoginSlot::Full;
+        }
+        tables.pending.insert(
+            pending.idp_state.to_owned(),
+            PendingRow {
+                provider: pending.provider,
+                browser_hash: sha256(pending.browser_secret),
+                nonce: pending.nonce.to_owned(),
+                idp_code_verifier: pending.idp_code_verifier.map(str::to_owned),
+                expires_at: now + PENDING_LOGIN_SECONDS,
+            },
+        );
+        PendingLoginSlot::Granted
+    }
+
+    pub fn take_pending_login(&self, provider: LoginProvider, idp_state: &str, browser_secret: &str, now: i64) -> Option<PendingLogin> {
+        let mut tables = self.tables();
+        let row = tables.pending.get(idp_state)?;
+        if row.provider != provider || row.browser_hash != sha256(browser_secret) || row.expires_at <= now {
+            return None;
+        }
+        let row = tables.pending.remove(idp_state)?;
+        Some(PendingLogin { nonce: row.nonce, idp_code_verifier: row.idp_code_verifier.map(Secret::new) })
+    }
+
+    pub fn account_for_identity(&self, provider: LoginProvider, subject: &str, _now: i64, max_accounts: u32) -> AccountSlot {
+        let mut tables = self.tables();
+        let key = (provider, subject.to_owned());
+        if let Some(account) = tables.identities.get(&key) {
+            return AccountSlot::Existing(*account);
+        }
+        if tables.accounts.len() >= max_accounts as usize {
+            return AccountSlot::Full;
+        }
+        let account = AccountId::from_bytes(random_bytes());
+        tables.accounts.insert(account, AccountRow { provider });
+        tables.identities.insert(key, account);
+        AccountSlot::Created(account)
+    }
+
+    pub fn insert_session(&self, session: &str, account: AccountId, now: i64) {
+        let row = SessionRow { account, created_at: now, last_used_at: now, device_key: None, last_ticket_signed_at_ms: i64::MIN };
+        self.tables().sessions.insert(sha256(session), row);
+    }
+
+    pub fn touch_session(&self, session: &str, now: i64) -> Option<SessionRecord> {
+        let mut tables = self.tables();
+        let hash = sha256(session);
+        let row = tables.sessions.get(&hash)?;
+        if session_expired(now, row.created_at, row.last_used_at) {
+            tables.sessions.remove(&hash);
+            return None;
+        }
+        let provider = tables.accounts.get(&row.account)?.provider;
+        let row = tables.sessions.get_mut(&hash)?;
+        if now - row.last_used_at > SESSION_TOUCH_SECONDS {
+            row.last_used_at = now;
+        }
+        Some(SessionRecord { account: row.account, provider, created_at: row.created_at, device_key: row.device_key })
+    }
+
+    pub fn bind_device_key(&self, session: &str, key: DevicePublicKey) -> DeviceBind {
+        let mut tables = self.tables();
+        let Some(row) = tables.sessions.get_mut(&sha256(session)) else { return DeviceBind::NoSession };
+        match row.device_key {
+            None => {
+                row.device_key = Some(key);
+                DeviceBind::Bound
+            }
+            Some(bound) if bound == key => DeviceBind::AlreadyBound,
+            Some(_) => DeviceBind::OtherKeyBound,
+        }
+    }
+
+    pub fn advance_ticket_mark(&self, session: &str, signed_at_ms: i64) -> bool {
+        let mut tables = self.tables();
+        match tables.sessions.get_mut(&sha256(session)) {
+            Some(row) if row.last_ticket_signed_at_ms < signed_at_ms => {
+                row.last_ticket_signed_at_ms = signed_at_ms;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn revoke_session(&self, session: &str) {
+        self.tables().sessions.remove(&sha256(session));
+    }
+
+    pub fn delete_account(&self, account: AccountId) {
+        let mut tables = self.tables();
+        tables.accounts.remove(&account);
+        tables.identities.retain(|_, owner| *owner != account);
+        tables.sessions.retain(|_, row| row.account != account);
+        tables.cells.remove(&account);
+    }
+
+    pub fn assign_cell(&self, account: AccountId, plan: CellPlan) -> CellSlot {
+        let mut tables = self.tables();
+        if let Some(cell) = tables.cells.get(&account).filter(|cell| cell.0 < plan.cells()) {
+            return CellSlot::Assigned(*cell);
+        }
+        let load = |cell: CellId| tables.cells.iter().filter(|(owner, assigned)| **owner != account && **assigned == cell).count() as u32;
+        let Some(cell) = least_loaded_cell(plan, load) else { return CellSlot::Full };
+        tables.cells.insert(account, cell);
+        CellSlot::Assigned(cell)
+    }
+}

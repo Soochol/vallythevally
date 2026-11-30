@@ -4,7 +4,9 @@ use std::process::Command;
 use contract::envelope::*;
 use contract::feed::*;
 use contract::gateway::*;
+use contract::device::DeviceKeyBinding;
 use contract::secret::SecretText;
+use contract::session::{ApiErrorBody, LoginProvider, SessionView};
 use contract::ticket::*;
 use contract::{Broker, SymbolCode};
 use ts_rs::TS;
@@ -85,6 +87,10 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<GatewayServerMessage>(),
         generated::<ConnectReply>(),
         generated::<ConnectRejected>(),
+        generated::<DeviceKeyBinding>(),
+        generated::<LoginProvider>(),
+        generated::<SessionView>(),
+        generated::<ApiErrorBody>(),
     ]
 }
 
@@ -129,6 +135,7 @@ fn client_requests_have_no_account_identifier_field() {
         SignedOrder::decl(),
         SignedOrderSwitch::decl(),
         TicketRequest::decl(),
+        DeviceKeyBinding::decl(),
         KeyBundle::decl(),
         BrokerKey::decl(),
         BrokerToken::decl(),

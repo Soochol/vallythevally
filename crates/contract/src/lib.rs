@@ -3,6 +3,7 @@ pub mod envelope;
 pub mod feed;
 pub mod gateway;
 pub mod secret;
+pub mod session;
 pub mod ticket;
 mod wire;
 

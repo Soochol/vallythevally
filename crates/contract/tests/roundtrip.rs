@@ -1,4 +1,4 @@
-use contract::device::{DeviceKeyFingerprint, DevicePublicKey, DeviceSignature, SignatureAgeError, check_signed_at};
+use contract::device::{DeviceKeyBinding, DeviceKeyFingerprint, DevicePublicKey, DeviceSignature, SignatureAgeError, check_signed_at};
 use contract::envelope::{BrokerKey, BrokerKeyFingerprint, BrokerToken, EnvelopeError, EnvelopeNonce, KeyBundle, KeyBundleError, RecipientKeyId, SealPurpose, SealedEnvelope, VaultReturnKey, ENVELOPE_MAX_LIFETIME_SECS};
 use contract::feed::*;
 use contract::gateway::*;
@@ -438,4 +438,21 @@ fn secrets_never_print() {
     let printed = format!("{bundle_key:?}");
     assert!(!printed.contains("synthetic-app-key-9"));
     assert!(!printed.contains("synthetic-secret"));
+}
+
+#[test]
+fn device_key_binding_proves_possession_of_the_key() {
+    let device = TestDevice::new();
+    let public_key = device.public_key();
+    let signed_at_ms = NOW * 1000;
+    let binding = DeviceKeyBinding { public_key, signed_at_ms, signature: device.sign(&DeviceKeyBinding::signing_input(&public_key, signed_at_ms)) };
+    assert_eq!(binding.verified_key(), Some(public_key));
+    let text = serde_json::to_string(&binding).unwrap();
+    assert_eq!(serde_json::from_str::<DeviceKeyBinding>(&text).unwrap().verified_key(), Some(public_key));
+    let other = TestDevice::new().public_key();
+    assert_eq!(DeviceKeyBinding { public_key: other, ..binding.clone() }.verified_key(), None);
+    assert_eq!(DeviceKeyBinding { signed_at_ms: signed_at_ms + 1, ..binding.clone() }.verified_key(), None);
+    let mut not_a_point = *public_key.as_bytes();
+    not_a_point[0] = 2;
+    assert_eq!(DeviceKeyBinding { public_key: DevicePublicKey::from_bytes(not_a_point), ..binding }.verified_key(), None);
 }

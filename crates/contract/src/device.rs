@@ -1,5 +1,7 @@
 use ring::digest::{SHA256, digest};
 use ring::signature::{ECDSA_P256_SHA256_FIXED, UnparsedPublicKey};
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use crate::wire::base64url_bytes;
 
@@ -51,5 +53,28 @@ pub fn check_signed_at(signed_at_ms: i64, now_ms: i64) -> Result<(), SignatureAg
         Err(SignatureAgeError::Stale)
     } else {
         Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "contract/")]
+pub struct DeviceKeyBinding {
+    #[ts(type = "string")]
+    pub public_key: DevicePublicKey,
+    #[ts(type = "number")]
+    pub signed_at_ms: i64,
+    #[ts(type = "string")]
+    pub signature: DeviceSignature,
+}
+
+impl DeviceKeyBinding {
+    pub fn signing_input(public_key: &DevicePublicKey, signed_at_ms: i64) -> String {
+        format!("tikk-device-key-v1\n{}\n{signed_at_ms}", public_key.to_base64url())
+    }
+
+    pub fn verified_key(&self) -> Option<DevicePublicKey> {
+        let key = DevicePublicKey::parse(self.public_key.as_bytes())?;
+        key.verify(DeviceKeyBinding::signing_input(&key, self.signed_at_ms).as_bytes(), &self.signature).then_some(key)
     }
 }
