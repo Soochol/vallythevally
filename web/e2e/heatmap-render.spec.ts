@@ -185,6 +185,27 @@ test("기본 리스트 탭은 여덟 테마를 24px 초밀집 행과 등락 강�
   expect(rowBox.height).toBeLessThanOrEqual(25);
   expect(rowBox.y).toBeLessThanOrEqual(150);
   await expect(main(page).locator(".hm-list-head").first()).toHaveAttribute("data-level", /^[0-3]$/);
+
+  const boxes = await main(page).locator(".hm-list-group").evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const r = node.getBoundingClientRect();
+      return { x: Math.round(r.x), y: r.y, bottom: r.bottom };
+    }),
+  );
+  const byColumn = new Map<number, { y: number; bottom: number }[]>();
+  for (const box of boxes) {
+    const col = byColumn.get(box.x) ?? [];
+    col.push({ y: box.y, bottom: box.bottom });
+    byColumn.set(box.x, col);
+  }
+  const stacked = [...byColumn.values()].filter((col) => col.length >= 2);
+  expect(stacked.length).toBeGreaterThan(0);
+  for (const col of stacked) {
+    col.sort((a, b) => a.y - b.y);
+    for (let i = 1; i < col.length; i += 1) {
+      expect(Math.abs(col[i]!.y - col[i - 1]!.bottom)).toBeLessThanOrEqual(1);
+    }
+  }
 });
 
 test("2560×1440에서 본문이 스테이지 폭을 채우고 통합 지도와 확대 지도가 남은 높이를 채운다", async ({ page, scenario }) => {
