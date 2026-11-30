@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Bar } from "../../api/generated/Bar";
 import type { FeedBrokers } from "../../api/generated/FeedBrokers";
-import { boardAxis } from "./board";
-import { gapContaining, priceAt } from "./history";
+import { boardAxis, type BrokerTrack } from "./board";
+import { estimatedAvgPrice, gapContaining, priceAt } from "./history";
 import { EMPTY_BROKER_STATE, appendSnapshots, reduceBrokers } from "./model";
 
 const entry = (code: string, qty: number) => ({ code, name: `사${code}`, qty, qtyChange: 0 });
@@ -48,5 +48,35 @@ describe("거래원 수집 자료", () => {
     expect(gapContaining(gaps, 100)).toEqual([100, 200]);
     expect(gapContaining(gaps, 150)).toEqual([100, 200]);
     expect(gapContaining(gaps, 201)).toBeNull();
+  });
+
+  it("추정 평균단가는 누적 방향의 사건만 분봉 종가로 가중 평균하고 커서와 빈 분봉을 반영한다", () => {
+    const bars = [bar(60, 70_000), bar(120, 72_000), bar(180, 74_000)];
+    const buyer: BrokerTrack = {
+      code: "151",
+      name: "키움",
+      cumulative: 250,
+      events: [
+        { t: 60, net: 100, cumulative: 100, first: true, gap: false },
+        { t: 120, net: -50, cumulative: 50, first: false, gap: false },
+        { t: 180, net: 200, cumulative: 250, first: false, gap: false },
+      ],
+    };
+    const seller: BrokerTrack = {
+      code: "143",
+      name: "한투",
+      cumulative: -300,
+      events: [
+        { t: 60, net: -100, cumulative: -100, first: true, gap: false },
+        { t: 120, net: 40, cumulative: -60, first: false, gap: false },
+        { t: 180, net: -240, cumulative: -300, first: false, gap: false },
+      ],
+    };
+
+    expect(estimatedAvgPrice(buyer, bars, null)).toBe(Math.round((100 * 70_000 + 200 * 74_000) / 300));
+    expect(estimatedAvgPrice(buyer, bars, 120)).toBe(70_000);
+    expect(estimatedAvgPrice(buyer, bars, 30)).toBeNull();
+    expect(estimatedAvgPrice(buyer, [], null)).toBeNull();
+    expect(estimatedAvgPrice(seller, bars, null)).toBe(Math.round((100 * 70_000 + 240 * 74_000) / 340));
   });
 });

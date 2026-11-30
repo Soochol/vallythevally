@@ -113,12 +113,19 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
   const isFallback = !replayPointed && !replayInProgress && day.mode === "fallback" && day.date !== null;
   const displayDate = isFallback ? day.date : activeDate;
   const displayIsToday = isToday && !isFallback;
-  const minuteBarsEnabled = !replayInProgress && (!replayPointed || selected !== null || localCursor !== null || view === "transfer");
-  const bars = useBrokerMinuteBars(code, displayDate, displayIsToday, brokerDayActive && day.source !== "store", minuteBarsEnabled);
-
   const grid = day.state.grid;
   const staleDay = day.mode === "collected" && day.date !== null && day.date !== activeDate;
   const replayLoading = replayPointed && (day.mode === "loading" || staleDay || day.fetching);
+  const minuteBarsEnabled =
+    !replayInProgress
+    && (
+      !replayPointed
+      || selected !== null
+      || localCursor !== null
+      || view === "transfer"
+      || (view === "board" && cards === "both" && !replayLoading && day.source !== "none")
+    );
+  const bars = useBrokerMinuteBars(code, displayDate, displayIsToday, brokerDayActive && day.source !== "store", minuteBarsEnabled);
   const uncollectedReason =
     day.coverage === "symbol_not_collected"
       ? REPLAY_REASON.symbolNotCollected
@@ -272,6 +279,7 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
             tracks={top.shown}
             overflow={boardScope === "all" ? top.overflow : EMPTY_TRACKS}
             totalAbs={totalAbs}
+            bars={bars}
             axis={axis}
             gaps={gaps}
             mode={cards}

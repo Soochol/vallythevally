@@ -11,6 +11,7 @@ import {
   boardColumns,
   boardHourTicks,
   brokerTracks,
+  eventCountUntil,
   eventsUntil,
   formatBrokerShare,
   isColumnEndCard,
@@ -46,6 +47,9 @@ describe("거래원 카드 자료", () => {
     const t = track("a", 3, [[10, 1], [20, 1], [30, 1]]);
     expect(eventsUntil(t, 25, 5).map((e) => e.t)).toEqual([20, 10]);
     expect(eventsUntil(t, null, 2).map((e) => e.t)).toEqual([30, 20]);
+    expect(eventCountUntil(t, null)).toBe(3);
+    expect(eventCountUntil(t, 25)).toBe(2);
+    expect(eventCountUntil(t, 5)).toBe(0);
   });
 
   it("축은 09:00부터 지금까지이고 마감 뒤는 15:30, 시간외 자료가 있으면 20:00까지다", () => {

@@ -178,13 +178,14 @@ test("날짜 이동과 동기화 버튼이 없고 상단 호가 복기로 분봉
   await expect(card(page, "키움").getByTestId("broker-cumulative")).toHaveText("+5,000");
   await expect(window_(page).getByTestId("broker-future-shade")).toHaveCount(2);
   expect(counts.past).toBe(1);
-  expect(counts.jump).toBe(0);
+  await expect.poll(() => counts.jump).toBe(1);
 
   const latePos = await barCoordinate(page, at("15:20:00", "2026-11-06"));
   await page.mouse.move(latePos.x, latePos.y);
   await expect(card(page, "키움").getByTestId("broker-cumulative")).toHaveText("+8,000");
   await expect(window_(page).getByTestId("brokers-time")).toHaveText("15:24");
   expect(counts.past).toBe(1);
+  expect(counts.jump).toBe(1);
 
   await page.mouse.move(earlyPos.x, earlyPos.y);
   await expect(card(page, "키움").getByTestId("broker-cumulative")).toHaveText("+5,000");
