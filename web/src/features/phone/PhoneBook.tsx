@@ -6,13 +6,13 @@ import type { ViState } from "../../api/generated/ViState";
 import { direction, formatPercent, formatPrice } from "../../lib/format";
 import { isIndexCode } from "../../lib/symbol";
 import { usePublicMode } from "../../public-mode/serverMode";
-import { useCallAuctionSession } from "../../stores/callAuctionSession";
+import { type CallAuctionViewState, useCallAuctionSession } from "../../stores/callAuctionSession";
 import type { ChartWindowState } from "../../stores/layout";
 import { marketSocket } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { useSymbolVi } from "../../stores/symbolVi";
 import { useVenue } from "../../stores/ui";
-import { useViSession } from "../../stores/viSession";
+import { useViSession, type ViViewState } from "../../stores/viSession";
 import { type BookView, stripTotals } from "../book/bookModel";
 import { useBookFeed } from "../book/useBookFeed";
 import { DialogFrame } from "../dialog/DialogParts";
@@ -74,7 +74,6 @@ function PhoneBookSheet({ code, info }: { code: SymbolCode; info: SymbolInfo | u
   const view = feed.book.phase === "empty" ? null : feed.book.view;
   const viState = useViSession(code, activeVi, view?.expected ?? null, liveEnabled, view !== null, view?.t ?? null, false);
   const auctionState = useCallAuctionSession(code, venue, info?.nxtEnabled === true, view?.expected ?? null, liveEnabled && view !== null && viState.kind === "inactive", view?.t ?? null);
-  const expectedBarActive = view !== null && (viState.kind === "active" || auctionState.kind === "active");
 
   useEffect(() => {
     const panel = panelRef.current;
@@ -134,12 +133,6 @@ function PhoneBookSheet({ code, info }: { code: SymbolCode; info: SymbolInfo | u
         </button>
       </div>
 
-      {expectedBarActive && (
-        <div className="flex-none border-b border-line">
-          <ExpectedHeaderBar viState={viState} auctionState={auctionState} previousClose={feed.previousClose} variant="book" />
-        </div>
-      )}
-
       <div className="flex flex-none items-center justify-between border-b border-line px-4">
         <div role="tablist" aria-label="호가 체결" className="ui-seg">
           <button type="button" role="tab" aria-selected={tab === "book"} className="ui-seg-item" onClick={() => setTab("book")}>
@@ -164,6 +157,8 @@ function PhoneBookSheet({ code, info }: { code: SymbolCode; info: SymbolInfo | u
           depth={expanded ? 10 : 5}
           failed={feed.snapshotFailed}
           onRetry={feed.retry}
+          viState={viState}
+          auctionState={auctionState}
         />
       ) : (
         <PhoneBookTrades
@@ -185,6 +180,8 @@ function PhoneBookLadder({
   depth,
   failed,
   onRetry,
+  viState,
+  auctionState,
 }: {
   view: BookView | null;
   afterHours: { readonly askQty: number; readonly bidQty: number } | null;
@@ -193,6 +190,8 @@ function PhoneBookLadder({
   depth: 5 | 10;
   failed: boolean;
   onRetry: () => void;
+  viState: ViViewState;
+  auctionState: CallAuctionViewState;
 }) {
   if (view === null) {
     return (
@@ -206,13 +205,24 @@ function PhoneBookLadder({
   const bids = view.bids.slice(0, depth);
   const maxQty = Math.max(1, ...asks.map((l) => l.quantity), ...bids.map((l) => l.quantity));
   const totals = stripTotals({ ask: view.totalAsk, bid: view.totalBid }, afterHours ? { t: 0, ...afterHours } : null);
+  const expectedActive = viState.kind === "active" || auctionState.kind === "active";
 
   return (
     <>
-      <div className="grid flex-none grid-cols-[minmax(0,1fr)_minmax(112px,auto)_minmax(0,1fr)] border-b border-line px-3 py-1.5 text-xs text-text-3">
-        <span className="text-right">매도잔량</span>
-        <span className="text-center">호가</span>
-        <span className="text-left">매수잔량</span>
+      <div className="ph-head-slot">
+        {expectedActive ? (
+          <ExpectedHeaderBar viState={viState} auctionState={auctionState} previousClose={previousClose} variant="book" />
+        ) : (
+          <div
+            className="box-border grid h-[var(--mw-colhead-h)] grid-cols-[minmax(0,1fr)_minmax(112px,auto)_minmax(0,1fr)] items-center border-b border-line px-3 text-xs text-text-3"
+            role="row"
+            data-testid="phone-book-colhead"
+          >
+            <span role="columnheader" className="text-right">매도잔량</span>
+            <span role="columnheader" className="text-center">호가</span>
+            <span role="columnheader" className="text-left">매수잔량</span>
+          </div>
+        )}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto tabular-nums" data-testid="phone-book-ladder">
         {asks.map((level) => (

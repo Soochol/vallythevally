@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test";
 import type { FeedBook } from "../src/api/generated/FeedBook";
 import type { OrderBook } from "../src/api/generated/OrderBook";
 import type { TradePrint } from "../src/api/generated/TradePrint";
@@ -152,6 +153,10 @@ test("VI 발동 중 예상 체결 표시가 시트 머리에 보이고 NXT 불�
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText("통합", { exact: true })).toBeVisible();
 
+  const colheadBefore = (await dialog.getByTestId("phone-book-colhead").boundingBox())!;
+  const tabBefore = (await dialog.getByRole("tablist", { name: "호가 체결" }).boundingBox())!;
+  const firstRowBefore = (await dialog.locator("[data-book-row]").first().boundingBox())!;
+
   const bookSub = await latestFeedSub(scenario, "book", CODE);
   const triggeredAt = REG_SEC - 20;
   scenario.live.emit({
@@ -160,6 +165,108 @@ test("VI 발동 중 예상 체결 표시가 시트 머리에 보이고 NXT 불�
   });
   scenario.live.emit({ type: "feed_book", sub: bookSub, book: liveBookOf(70_000, triggeredAt + 5, { price: 77_200, qty: 300 }) });
 
-  await expect(dialog.getByTestId("order-vi-top")).toBeVisible();
+  const viTop = dialog.getByTestId("order-vi-top");
+  await expect(viTop).toBeVisible();
+  await expect(dialog.getByTestId("phone-book-colhead")).toHaveCount(0);
   await expect(dialog.getByTestId("order-vi-expected-latest")).toContainText("77,200");
+
+  const viTopBox = (await viTop.boundingBox())!;
+  const tabAfter = (await dialog.getByRole("tablist", { name: "호가 체결" }).boundingBox())!;
+  const firstRowAfter = (await dialog.locator("[data-book-row]").first().boundingBox())!;
+  expect(Math.abs(tabAfter.y - tabBefore.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(viTopBox.y - colheadBefore.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(viTopBox.height - colheadBefore.height)).toBeLessThanOrEqual(1);
+  expect(Math.abs(firstRowAfter.y - firstRowBefore.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(firstRowAfter.height - firstRowBefore.height)).toBeLessThanOrEqual(1);
+  await assertPhoneSlotFits(viTop);
+
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/trades`, { body: { symbol: CODE, venue: "combined", trades: sampleTrades(70_000), skippedRows: 0 } });
+  await dialog.getByRole("tab", { name: "체결", exact: true }).click();
+  await expect(dialog.getByTestId("order-vi-top")).toHaveCount(0);
+  await dialog.getByRole("tab", { name: "호가", exact: true }).click();
+  await expect(viTop).toBeVisible();
+});
+
+async function assertPhoneSlotFits(slot: Locator): Promise<void> {
+  const result = await slot.evaluate((el) => {
+    const slotRect = el.getBoundingClientRect();
+    const overflow = el.scrollWidth - el.clientWidth;
+    const isVisible = (node: Element) => {
+      const style = getComputedStyle(node);
+      if (style.display === "none" || style.visibility === "hidden") return false;
+      const r = node.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    };
+    const checkSiblings = (parent: Element): string[] => {
+      const children = [...parent.children].filter(isVisible);
+      const problems: string[] = [];
+      for (let i = 0; i < children.length; i++) {
+        const a = children[i]!.getBoundingClientRect();
+        if (a.right > slotRect.right + 1) {
+          problems.push(`clip ${children[i]!.className} (${a.right.toFixed(1)} > ${slotRect.right.toFixed(1)})`);
+        }
+        for (let j = i + 1; j < children.length; j++) {
+          const b = children[j]!.getBoundingClientRect();
+          const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+          const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+          if (overlapX > 0.5 && overlapY > 0.5) {
+            problems.push(`overlap ${children[i]!.className} vs ${children[j]!.className}`);
+          }
+        }
+      }
+      return problems;
+    };
+    const problems = [...checkSiblings(el)];
+    const main = el.querySelector(".od-xhead-main");
+    if (main) {
+      if (main.scrollWidth > main.clientWidth + 1) problems.push(`main overflow ${main.scrollWidth} > ${main.clientWidth}`);
+      problems.push(...checkSiblings(main));
+    }
+    return { overflow, problems };
+  });
+  expect(result.overflow).toBeLessThanOrEqual(0);
+  expect(result.problems).toEqual([]);
+}
+
+test.describe("모바일 장전 동시호가 열 머리 슬롯 통합", () => {
+  test.use({ ...PHONE, clockStart: "20261118084800" });
+
+  test("390px 모바일 호가 시트에서 동시호가 전환 시 세로 점프가 0이고 넘침·겹침이 없으며 체결 탭에서는 숨긴다", async ({ page, scenario }) => {
+    await page.clock.install({ time: scenario.now });
+    scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: snapshotOf(70_000) });
+    scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/trades`, { body: { symbol: CODE, venue: "combined", trades: sampleTrades(70_000), skippedRows: 0 } });
+
+    await page.goto(`/?symbol=${CODE}`);
+    await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
+    await page.locator("[class*='grid-area:mhead']").getByRole("button", { name: "호가", exact: true }).click();
+
+    const dialog = page.getByRole("dialog", { name: "삼성전자 호가", exact: true });
+    const colhead = dialog.getByTestId("phone-book-colhead");
+    await expect(colhead).toBeVisible();
+    const colheadBefore = (await colhead.boundingBox())!;
+    const firstRowBefore = (await dialog.locator("[data-book-row]").first().boundingBox())!;
+
+    await page.clock.fastForward(155_000);
+
+    const auctionTop = dialog.getByTestId("order-auction-top");
+    await expect(auctionTop).toBeVisible();
+    await expect(colhead).toHaveCount(0);
+
+    const bookSub = await latestFeedSub(scenario, "book", CODE);
+    const nowSec = Math.floor((scenario.now + 155_000) / 1000);
+    scenario.live.emit({ type: "feed_book", sub: bookSub, book: liveBookOf(70_000, nowSec, { price: 1_234_000, qty: 98_120_000 }) });
+    await expect(auctionTop.getByTestId("order-auction-expected-latest")).toContainText("1,234,000");
+
+    const auctionBox = (await auctionTop.boundingBox())!;
+    const firstRowAfter = (await dialog.locator("[data-book-row]").first().boundingBox())!;
+    expect(Math.abs(auctionBox.y - colheadBefore.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(auctionBox.height - colheadBefore.height)).toBeLessThanOrEqual(1);
+    expect(Math.abs(firstRowAfter.y - firstRowBefore.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(firstRowAfter.height - firstRowBefore.height)).toBeLessThanOrEqual(1);
+    await assertPhoneSlotFits(auctionTop);
+    await expectNoHorizontalScroll(page);
+
+    await dialog.getByRole("tab", { name: "체결", exact: true }).click();
+    await expect(dialog.getByTestId("order-auction-top")).toHaveCount(0);
+  });
 });
