@@ -28,7 +28,6 @@ export interface LadderMarketInput {
   readonly venue?: Venue;
   readonly nxtEnabled?: boolean;
   readonly nowSeconds: UnixSeconds;
-  readonly serverNowSeconds: UnixSeconds;
   readonly skipSpreadGap: boolean;
 }
 
@@ -49,7 +48,7 @@ export interface ResolvedLadderMarket {
   readonly headPreviousClose: number | null;
 }
 
-function viForExpected(venue: Venue, krxVi: ViState | null, nxtVi: ViState | null): ViState | null {
+export function viForExpected(venue: Venue, krxVi: ViState | null, nxtVi: ViState | null): ViState | null {
   if (venue === "nxt") return nxtVi;
   if (venue === "krx") return krxVi;
   if (krxVi?.active) return krxVi;
@@ -58,14 +57,14 @@ function viForExpected(venue: Venue, krxVi: ViState | null, nxtVi: ViState | nul
 }
 
 export function resolveLadderMarket(input: LadderMarketInput): ResolvedLadderMarket {
-  const { book, afterHours, lastPrice, previousClose, fundamentals, symbolKind, replay, vi, nowSeconds, serverNowSeconds, skipSpreadGap } = input;
+  const { book, afterHours, lastPrice, previousClose, fundamentals, symbolKind, replay, vi, nowSeconds, skipSpreadGap } = input;
   const venue = input.venue ?? "combined";
   const nxtEnabled = input.nxtEnabled ?? false;
   const nxtVi = input.nxtVi ?? null;
   const liveView = book.phase === "empty" ? null : book.view;
   const bounds: LadderBounds = { lower: fundamentals?.lowerLimit ?? null, upper: fundamentals?.upperLimit ?? null };
   const replayLocked = input.replayEnabled === true || replay.kind !== "live";
-  const replayRef = replay.kind === "past" ? replayReference(replay.at, serverNowSeconds, { previousClose, bounds }, replay.previousClose) : null;
+  const replayRef = replay.kind === "past" ? replayReference(replay.at, nowSeconds, { previousClose, bounds }, replay.previousClose) : null;
   const view = replay.kind === "live" ? liveView : replay.kind === "past" ? replay.book : null;
   const tickRule = tickRuleOf(symbolKind, view ? [...view.asks, ...view.bids].map((level) => level.price) : []);
   const regularSession = isRegularSession(nowSeconds);

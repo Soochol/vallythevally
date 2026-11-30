@@ -156,37 +156,79 @@ fn read_closed_day(closed_dir: &Path, code: &str) -> io::Result<Option<QuoteDay>
     }))
 }
 
+struct KeyQuotes {
+    first_sec: u32,
+    last_sec: u32,
+    gaps: Vec<(u32, u32)>,
+}
+
 fn read_live_day(live_dir: &Path, code: &str) -> io::Result<Option<QuoteDay>> {
     let key_dirs = sorted_key_dirs(live_dir)?;
     if key_dirs.is_empty() {
         return Ok(None);
     }
     let mut minutes: BTreeMap<u16, QuoteMinute> = BTreeMap::new();
-    let mut gaps: Vec<(u32, u32)> = Vec::new();
+    let mut key_quotes: Vec<KeyQuotes> = Vec::new();
     for key_dir in key_dirs {
-        let mut key_has_code = false;
+        let mut first_sec: Option<u32> = None;
+        let mut last_sec: Option<u32> = None;
+        let mut record_span = |sec: u32| {
+            first_sec = Some(first_sec.map_or(sec, |prev| prev.min(sec)));
+            last_sec = Some(last_sec.map_or(sec, |prev| prev.max(sec)));
+        };
         if let Some(current) = read_current_for(&key_dir.join(CURRENT_FILE), code)? {
-            key_has_code = true;
+            record_span(current.close_sec);
             insert_minute(&mut minutes, current);
         }
         let stock_path = key_dir.join(format!("{code}.{FEED_EXTENSION}"));
         for item in read_jsonl_items::<QuoteMinute>(&stock_path)? {
-            key_has_code = true;
+            record_span(item.close_sec);
             insert_minute(&mut minutes, item);
         }
-        if key_has_code {
-            gaps.extend(read_jsonl_items::<(u32, u32)>(&key_dir.join(GAPS_FILE))?);
+        if let (Some(first_sec), Some(last_sec)) = (first_sec, last_sec) {
+            let gaps = read_jsonl_items::<(u32, u32)>(&key_dir.join(GAPS_FILE))?;
+            key_quotes.push(KeyQuotes { first_sec, last_sec, gaps });
         }
     }
     if minutes.is_empty() {
         return Ok(None);
     }
-    gaps.sort_unstable();
+    let gaps = merge_key_gaps(key_quotes);
     Ok(Some(QuoteDay {
         closed: false,
         minutes: minutes.into_values().collect(),
         gaps,
     }))
+}
+
+fn merge_key_gaps(mut key_quotes: Vec<KeyQuotes>) -> Vec<(u32, u32)> {
+    key_quotes.sort_by_key(|entry| (entry.first_sec, entry.last_sec));
+    let mut gaps = Vec::new();
+    for (index, entry) in key_quotes.iter().enumerate() {
+        let from_cut = (index > 0).then_some(entry.first_sec);
+        let to_cut = key_quotes.get(index + 1).map(|next| next.first_sec);
+        for &gap in &entry.gaps {
+            if let Some(clipped) = clip_gap(gap, from_cut, to_cut) {
+                gaps.push(clipped);
+            }
+        }
+    }
+    gaps.sort_unstable();
+    gaps
+}
+
+fn clip_gap((start, end): (u32, u32), from_cut: Option<u32>, to_cut: Option<u32>) -> Option<(u32, u32)> {
+    if start > end {
+        return None;
+    }
+    if start == end {
+        let after_from = from_cut.is_none_or(|cut| start >= cut);
+        let before_to = to_cut.is_none_or(|cut| start < cut);
+        return (after_from && before_to).then_some((start, end));
+    }
+    let clipped_start = from_cut.map_or(start, |cut| start.max(cut));
+    let clipped_end = to_cut.map_or(end, |cut| end.min(cut));
+    (clipped_start < clipped_end).then_some((clipped_start, clipped_end))
 }
 
 fn sorted_key_dirs(live_dir: &Path) -> io::Result<Vec<PathBuf>> {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BookState, BookView } from "../book/bookModel";
 import type { ReplayView } from "../book-replay/replay";
-import { resolveLadderMarket } from "./ladderMarket";
+import { resolveLadderMarket, viForExpected } from "./ladderMarket";
 
 const LIVE_VIEW: BookView = {
   asks: [{ price: 70_100, quantity: 100, change: 0 }],
@@ -35,7 +35,6 @@ describe("resolveLadderMarket", () => {
       replay: { kind: "live" },
       vi: null,
       nowSeconds: 1_764_032_400,
-      serverNowSeconds: 1_764_032_400,
       skipSpreadGap: false,
     });
 
@@ -59,7 +58,6 @@ describe("resolveLadderMarket", () => {
       replayEnabled: true,
       vi: null,
       nowSeconds: 1_764_032_400,
-      serverNowSeconds: 1_764_032_400,
       skipSpreadGap: false,
     });
 
@@ -89,7 +87,6 @@ describe("resolveLadderMarket", () => {
       replay: pastReplay,
       vi: null,
       nowSeconds: 1_764_032_400,
-      serverNowSeconds: 1_764_032_400,
       skipSpreadGap: false,
     });
 
@@ -127,7 +124,6 @@ describe("resolveLadderMarket", () => {
       replay: pastReplay,
       vi: null,
       nowSeconds: 1_764_032_400,
-      serverNowSeconds: 1_764_032_400,
       skipSpreadGap: false,
     });
 
@@ -149,7 +145,6 @@ describe("resolveLadderMarket", () => {
       replay: { kind: "none", reason: "수집하지 않은 날입니다" },
       vi: null,
       nowSeconds: 1_764_032_400,
-      serverNowSeconds: 1_764_032_400,
       skipSpreadGap: false,
     });
 
@@ -181,7 +176,6 @@ describe("resolveLadderMarket", () => {
       vi: null,
       nxtVi: null,
       nowSeconds: at1535,
-      serverNowSeconds: at1535,
       skipSpreadGap: false,
     };
 
@@ -233,7 +227,6 @@ describe("resolveLadderMarket", () => {
       vi: null,
       nxtVi: null,
       nowSeconds: at1552,
-      serverNowSeconds: at1552,
       skipSpreadGap: false,
     };
 
@@ -261,7 +254,6 @@ describe("resolveLadderMarket", () => {
       vi: null,
       nxtVi,
       nowSeconds: at1000,
-      serverNowSeconds: at1000,
       skipSpreadGap: false,
       nxtEnabled: true,
     };
@@ -269,5 +261,18 @@ describe("resolveLadderMarket", () => {
     expect(resolveLadderMarket({ ...base, venue: "nxt" }).expected).toEqual(LIVE_VIEW.expected);
     expect(resolveLadderMarket({ ...base, venue: "combined" }).expected).toEqual(LIVE_VIEW.expected);
     expect(resolveLadderMarket({ ...base, venue: "krx" }).expected).toBeNull();
+  });
+
+  it("viForExpected는 거래소에 맞는 VI 상태를 선택한다", () => {
+    const at1000 = Date.parse("2026-11-18T10:00:00+09:00") / 1000;
+    const krxIdle = { symbol: "005930", market: "krx" as const, active: false, direction: null, triggerPrice: null, base: 70_000, triggeredAt: null, releasedAt: null };
+    const krxActive = { symbol: "005930", market: "krx" as const, active: true, direction: "up" as const, triggerPrice: 77_000, base: 70_000, triggeredAt: at1000, releasedAt: null };
+    const nxtActive = { symbol: "005930", market: "nxt" as const, active: true, direction: "down" as const, triggerPrice: 63_000, base: 70_000, triggeredAt: at1000, releasedAt: null };
+
+    expect(viForExpected("nxt", krxActive, nxtActive)).toBe(nxtActive);
+    expect(viForExpected("krx", krxIdle, nxtActive)).toBe(krxIdle);
+    expect(viForExpected("combined", krxIdle, nxtActive)).toBe(nxtActive);
+    expect(viForExpected("combined", krxActive, nxtActive)).toBe(krxActive);
+    expect(viForExpected("combined", krxIdle, null)).toBe(krxIdle);
   });
 });

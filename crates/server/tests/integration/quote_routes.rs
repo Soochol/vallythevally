@@ -396,7 +396,7 @@ async fn hogaplay_archive_only_serves_quote_totals_and_quote_depth_without_share
     assert_eq!(got, shown(&[("09:00", 400, 800), ("09:01", 600, 1_200), ("09:05", 800, 1_600)]));
 
     let five = harness.totals("period=5m&venue=combined&from=2024-08-27&to=2024-08-27").await;
-    assert_eq!(five, shown(&[("09:05", 800, 1_600)]));
+    assert_eq!(five, shown(&[("09:00", 600, 1_200), ("09:05", 800, 1_600)]));
 
     let krx = harness.totals("period=1m&venue=krx&from=2024-08-27&to=2024-08-27").await;
     assert_eq!(krx, shown(&[("09:00", 400, 800), ("09:01", 600, 1_200), ("09:05", 800, 1_600)]));
@@ -539,8 +539,11 @@ async fn hogaplay_archive_hides_closing_auction_and_post_1530_reexpansion_like_n
     let five = harness.totals("period=5m&venue=combined&from=2024-08-27&to=2024-08-27").await;
     assert_eq!(five, shown(&[("15:15", 480, 960)]));
 
+    let thirty = harness.totals("period=30m&venue=combined&from=2024-08-27&to=2024-08-27").await;
+    assert_eq!(thirty, shown(&[("15:00", 480, 960)]));
+
     let sixty = harness.totals("period=60m&venue=combined&from=2024-08-27&to=2024-08-27").await;
-    assert!(sixty.is_empty());
+    assert_eq!(sixty, shown(&[("15:00", 480, 960)]));
 
     let krx_one = harness.totals("period=1m&venue=krx&from=2024-08-27&to=2024-08-27").await;
     assert_eq!(krx_one, shown(&[("15:18", 400, 800), ("15:19", 480, 960)]));

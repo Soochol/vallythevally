@@ -178,8 +178,10 @@ fn read_merged_trades(
         read_trade_file(&path, last_covered, &mut per_minute);
     }
     let mut merged = Vec::new();
-    for (minute, trades) in per_minute {
-        for (sec, price, quantity) in trades {
+    for (minute, mut trades) in per_minute {
+        trades.sort_by_key(|&(sec, _, _)| sec);
+        let start = trades.len().saturating_sub(MAX_TRADES_PER_MINUTE);
+        for &(sec, price, quantity) in &trades[start..] {
             merged.push((u32::from(minute), sec, price, quantity));
         }
     }
@@ -198,12 +200,7 @@ fn read_trade_file(path: &Path, last_covered: u32, per_minute: &mut BTreeMap<u16
         if u32::from(entry.minute) > last_covered {
             continue;
         }
-        let bucket = per_minute.entry(entry.minute).or_default();
-        bucket.extend(entry.trades);
-        if bucket.len() > MAX_TRADES_PER_MINUTE {
-            let extra = bucket.len() - MAX_TRADES_PER_MINUTE;
-            bucket.drain(..extra);
-        }
+        per_minute.entry(entry.minute).or_default().extend(entry.trades);
     }
 }
 
@@ -249,5 +246,72 @@ mod tests {
         let mut per_minute = BTreeMap::new();
         read_trade_file(&trades, 540, &mut per_minute);
         assert!(per_minute.is_empty());
+    }
+
+    #[test]
+    fn merged_trades_stable_sort_by_sec_and_keep_latest_ten_across_handoff_keys() {
+        use crate::shared_data::{FeedWriter, TradeMinuteLine};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let date = KstDate::new(2026, 11, 24).unwrap();
+        let date_str = "20261124";
+        let code = "005930";
+
+        let mut key_a = FeedWriter::open_at(
+            &trade_minute_path(tmp.path(), date_str, "collect-01", code),
+            Header::new(DataKind::TradeMinute, date, 1, 1, Vec::new()),
+        )
+        .unwrap();
+        key_a
+            .append(&TradeMinuteLine {
+                minute: 540,
+                trades: vec![
+                    (32_450, 71_050, 1),
+                    (32_452, 71_052, 2),
+                    (32_452, 71_053, 3),
+                    (32_454, 71_054, 4),
+                    (32_455, 71_055, 5),
+                    (32_456, 71_056, 6),
+                ],
+            })
+            .unwrap();
+
+        let mut key_b = FeedWriter::open_at(
+            &trade_minute_path(tmp.path(), date_str, "spare-01", code),
+            Header::new(DataKind::TradeMinute, date, 1, 1, Vec::new()),
+        )
+        .unwrap();
+        key_b
+            .append(&TradeMinuteLine {
+                minute: 540,
+                trades: vec![
+                    (32_401, 71_001, 1),
+                    (32_402, 71_002, 2),
+                    (32_403, 71_003, 3),
+                    (32_404, 71_004, 4),
+                    (32_405, 71_005, 5),
+                    (32_452, 71_059, 9),
+                    (32_453, 71_057, 7),
+                ],
+            })
+            .unwrap();
+
+        let keys = vec![("collect-01".to_owned(), 540), ("spare-01".to_owned(), 540)];
+        let merged = read_merged_trades(tmp.path(), date_str, code, &keys, 540);
+        assert_eq!(
+            merged,
+            vec![
+                (540, 32_404, 71_004, 4),
+                (540, 32_405, 71_005, 5),
+                (540, 32_450, 71_050, 1),
+                (540, 32_452, 71_052, 2),
+                (540, 32_452, 71_053, 3),
+                (540, 32_452, 71_059, 9),
+                (540, 32_453, 71_057, 7),
+                (540, 32_454, 71_054, 4),
+                (540, 32_455, 71_055, 5),
+                (540, 32_456, 71_056, 6),
+            ]
+        );
     }
 }
