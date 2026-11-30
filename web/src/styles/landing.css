@@ -195,6 +195,20 @@
 .landing-rail button span { font-family: var(--font-sans); }
 .landing-rail button[aria-current="step"] { color: var(--text); border-top-color: var(--text); }
 
+.landing-caption {
+  position: absolute;
+  right: var(--landing-gutter);
+  bottom: var(--size-44);
+  margin: 0;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  text-align: right;
+  white-space: nowrap;
+}
+.landing-caption b { color: var(--text-2); font-weight: 500; }
+
 .landing-hint {
   position: absolute;
   left: 0;
@@ -284,6 +298,7 @@
   .landing-slide { top: calc(var(--landing-bar-h) + var(--size-28)); transform: none; gap: var(--size-16); }
   .landing-facts li { padding-top: var(--size-8); }
   .landing-rail { display: none; }
+  .landing-caption { left: var(--landing-gutter); right: auto; bottom: var(--size-18); text-align: left; }
   .landing-hint { left: auto; right: var(--landing-gutter); bottom: var(--size-14); flex-direction: row; }
   .landing-cta { height: var(--size-48); padding: 0 var(--size-22); font-size: var(--fs-m); }
   .landing-pin[data-reduced] { padding-top: 88px; }

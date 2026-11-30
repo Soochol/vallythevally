@@ -1,9 +1,10 @@
-import type { RefObject } from "react";
+import { type RefObject, useRef } from "react";
 import { Link } from "react-router";
 import { pathOfPage } from "../page-rail/pages";
 import { ParticleField } from "./ParticleField";
 import { ParticleStill } from "./ParticleStill";
-import { SLIDES, type Slide, type SlideFact } from "./slides";
+import { formatReplayClock } from "./particleField";
+import { SLIDES, type Slide, type SlideCaption, type SlideFact } from "./slides";
 
 function formatIndex(index: number): string {
   return String(index + 1).padStart(2, "0");
@@ -36,6 +37,28 @@ function renderFact(fact: SlideFact) {
       );
     default: {
       const exhaustive: never = fact;
+      return exhaustive;
+    }
+  }
+}
+
+function renderCaption(caption: SlideCaption, clockRef: RefObject<HTMLSpanElement | null>) {
+  switch (caption.kind) {
+    case "static":
+      return (
+        <p className="landing-caption" aria-hidden="true">
+          <b>{caption.figure}</b> {caption.label}
+        </p>
+      );
+    case "clock":
+      return (
+        <p className="landing-caption" aria-hidden="true">
+          <b>{caption.figure}</b> {caption.label}{" "}
+          <span ref={clockRef} className="landing-clock">{formatReplayClock(0)}</span>
+        </p>
+      );
+    default: {
+      const exhaustive: never = caption;
       return exhaustive;
     }
   }
@@ -132,10 +155,12 @@ export function ScrollStory({
   onSelectStep,
   onViewNote,
 }: Props) {
+  const clockRef = useRef<HTMLSpanElement>(null);
+  const activeSlide = SLIDES[step - 1] ?? SLIDES[0];
   return (
     <div className="landing-pin" data-reduced={reduced || undefined}>
       <section ref={storyRef} aria-label="스크롤 이야기" className="landing-story" data-step={reduced ? undefined : step}>
-        {!reduced && <ParticleField containerRef={containerRef} storyRef={storyRef} progressRef={progressRef} />}
+        {!reduced && <ParticleField containerRef={containerRef} storyRef={storyRef} progressRef={progressRef} clockRef={clockRef} />}
         <div aria-hidden="true" className="landing-scrim" />
         {!reduced && <div aria-hidden="true" className="landing-progress" />}
         <div className="landing-slides">
@@ -168,6 +193,7 @@ export function ScrollStory({
             ))}
           </ol>
         )}
+        {!reduced && activeSlide && renderCaption(activeSlide.caption, clockRef)}
         {!reduced && (
           <p aria-hidden="true" className="landing-hint">
             스크롤

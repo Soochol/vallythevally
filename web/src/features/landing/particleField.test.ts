@@ -4,6 +4,7 @@ import {
   createSimulation,
   FORM_GAIN,
   FORM_SIZE,
+  formatReplayClock,
   MAX_FRAME_DT_MS,
   MAX_PARTICLE_DELAY,
   MAX_PARTICLES,
@@ -224,5 +225,16 @@ describe("stepSimulation", () => {
     stepSimulation(field, huge, holdForm1, { active: false, x: 0, y: 0 }, 0, 5000);
     expect(huge.px[0]).toBeCloseTo(capped.px[0]!, 5);
     expect(huge.vx[0]).toBeCloseTo(capped.vx[0]!, 5);
+  });
+});
+
+describe("formatReplayClock", () => {
+  it("기준 시각 10:24:07.316에서 경과 초를 HH:MM:SS.mmm으로 표기하고 음수와 24시간을 정규화한다", () => {
+    expect(formatReplayClock(0)).toBe("10:24:07.316");
+    expect(formatReplayClock(1.5)).toBe("10:24:08.816");
+    expect(formatReplayClock(3600)).toBe("11:24:07.316");
+    expect(formatReplayClock(-5)).toBe("10:24:07.316");
+    expect(formatReplayClock(14 * 3600)).toBe("00:24:07.316");
+    expect(formatReplayClock(24 * 3600)).toBe("10:24:07.316");
   });
 });

@@ -4,11 +4,13 @@ import {
   buildParticleField,
   createSimulation,
   DPR_CAP,
+  formatReplayClock,
   MAX_FRAME_DT_MS,
   NARROW_BREAKPOINT,
   particleCount,
   type ParticleFieldData,
   type ParticleSimulation,
+  REPLAY_CLOCK_INTERVAL_MS,
   stageRect,
   stepSimulation,
   transitionOf,
@@ -19,6 +21,7 @@ export interface UseParticleFieldOptions {
   readonly containerRef: RefObject<HTMLElement | null>;
   readonly storyRef: RefObject<HTMLElement | null>;
   readonly progressRef: RefObject<number>;
+  readonly clockRef: RefObject<HTMLSpanElement | null>;
   readonly enabled: boolean;
 }
 
@@ -29,6 +32,7 @@ export function useParticleField({
   containerRef,
   storyRef,
   progressRef,
+  clockRef,
   enabled,
 }: UseParticleFieldOptions): void {
   useEffect(() => {
@@ -50,6 +54,8 @@ export function useParticleField({
     let frame = 0;
     let lastTimestamp = 0;
     let elapsed = 0;
+    let lastClock: HTMLSpanElement | null = null;
+    let clockAt = 0;
     const pointer = { active: false, x: 0, y: 0 };
 
     const storyOnScreen = () => scroller.scrollTop < pin.offsetTop + pin.offsetHeight;
@@ -112,6 +118,16 @@ export function useParticleField({
         transition.sizeScale,
         transition.gain,
       );
+      const clock = clockRef.current;
+      if (clock) {
+        if (clock !== lastClock || now - clockAt > REPLAY_CLOCK_INTERVAL_MS) {
+          lastClock = clock;
+          clockAt = now;
+          clock.textContent = formatReplayClock(elapsed);
+        }
+      } else {
+        lastClock = null;
+      }
       schedule();
     };
 
@@ -169,5 +185,5 @@ export function useParticleField({
       story.removeEventListener("pointermove", onPointerMove);
       story.removeEventListener("pointerleave", onPointerLeave);
     };
-  }, [canvasRef, containerRef, storyRef, progressRef, enabled]);
+  }, [canvasRef, containerRef, storyRef, progressRef, clockRef, enabled]);
 }

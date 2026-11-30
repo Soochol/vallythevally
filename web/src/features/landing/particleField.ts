@@ -18,6 +18,8 @@ export const POINTER_PUSH = 5;
 export const MAX_PARTICLE_DELAY = 0.4;
 export const NARROW_BREAKPOINT = 900;
 export const BUCKET_COUNT = 9;
+export const REPLAY_CLOCK_BASE_MS = 37447316;
+export const REPLAY_CLOCK_INTERVAL_MS = 66;
 
 const POINTER_RADIUS_SQ = POINTER_RADIUS * POINTER_RADIUS;
 const MIDPOINT_ROW = 255;
@@ -110,6 +112,16 @@ function snap(value: number): number {
 
 export function smoothstep(value: number): number {
   return value * value * (3 - 2 * value);
+}
+
+export function formatReplayClock(elapsedSeconds: number): string {
+  const safeElapsed = Number.isFinite(elapsedSeconds) && elapsedSeconds > 0 ? elapsedSeconds : 0;
+  const totalMs = Math.floor(REPLAY_CLOCK_BASE_MS + safeElapsed * 1000);
+  const hours = Math.floor(totalMs / 3600000) % 24;
+  const minutes = Math.floor(totalMs / 60000) % 60;
+  const seconds = Math.floor(totalMs / 1000) % 60;
+  const millis = totalMs % 1000;
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}.${String(millis).padStart(3, "0")}`;
 }
 
 export function createRng(seed: number): () => number {

@@ -2,6 +2,10 @@ export type SlideFact =
   | { readonly kind: "text"; readonly text: string }
   | { readonly kind: "emphasized"; readonly before?: string; readonly strong: string; readonly after?: string };
 
+export type SlideCaption =
+  | { readonly kind: "static"; readonly figure: string; readonly label: string }
+  | { readonly kind: "clock"; readonly figure: string; readonly label: string };
+
 export interface Slide {
   readonly chapter: string;
   readonly railLabel: string;
@@ -10,6 +14,7 @@ export interface Slide {
   readonly body: string;
   readonly facts?: readonly SlideFact[];
   readonly hasCta?: boolean;
+  readonly caption: SlideCaption;
 }
 
 export const SLIDES: readonly Slide[] = [
@@ -19,6 +24,7 @@ export const SLIDES: readonly Slide[] = [
     lines: ["하루 수백만 틱.", "대부분은 소음입니다."],
     mutedLast: true,
     body: "체결과 호가는 읽기도 전에 지나갑니다. tikk은 그 틱을 하나도 버리지 않고, 읽을 수 있는 모양으로 세웁니다.",
+    caption: { kind: "static", figure: "FIG.01", label: "체결 틱 · 예시 데이터" },
   },
   {
     chapter: "구조화",
@@ -30,6 +36,7 @@ export const SLIDES: readonly Slide[] = [
       { kind: "text", text: "10호가·체결창 연동" },
       { kind: "text", text: "지표와 드로잉" },
     ],
+    caption: { kind: "static", figure: "FIG.02", label: "분봉 · 이동평균 · 거래량" },
   },
   {
     chapter: "찰나의 복기",
@@ -41,6 +48,7 @@ export const SLIDES: readonly Slide[] = [
       { kind: "text", text: "틱 복기 재생" },
       { kind: "emphasized", strong: "Space", after: " 한 번" },
     ],
+    caption: { kind: "clock", figure: "FIG.03", label: "10호가 잔량 · 복기" },
   },
   {
     chapter: "전 종목 시야",
@@ -52,6 +60,7 @@ export const SLIDES: readonly Slide[] = [
       { kind: "text", text: "조건식 스크리너" },
       { kind: "text", text: "관심종목 그룹" },
     ],
+    caption: { kind: "static", figure: "FIG.04", label: "테마 히트맵 · 등락률" },
   },
   {
     chapter: "지금 시작하기",
@@ -59,6 +68,7 @@ export const SLIDES: readonly Slide[] = [
     lines: ["이제, 당신의 틱을", "읽을 차례."],
     body: "시세와 키움 키는 내 PC를 떠나지 않습니다. 레이아웃과 드로잉, 조건식만 계정에 저장됩니다.",
     hasCta: true,
+    caption: { kind: "static", figure: "FIG.05", label: "현재가" },
   },
 ];
 
