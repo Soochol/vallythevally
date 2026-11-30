@@ -36,6 +36,18 @@ export const test = base.extend<{ scenario: Scenario; clockStart: string | null 
       },
     );
     scenario.on(
+      (url) => /^\/api\/symbols\/[^/]+\/trades\/older$/.test(url.pathname),
+      (request) => {
+        if (scenario.publicMode.kind === "public") {
+          return { status: 404, body: { error: { code: "not_found", message: "공개 리스너에 없는 경로입니다", reason: null, retryAt: null, manualActionRequired: false } } };
+        }
+        const url = new URL(request.url());
+        const symbol = decodeURIComponent(url.pathname.split("/")[3] ?? "");
+        const venue = url.searchParams.get("venue") ?? "combined";
+        return { body: { symbol, venue, coverage: "day_not_collected", trades: [], nextUntilSec: null, gaps: [] } };
+      },
+    );
+    scenario.on(
       (url) => /^\/api\/symbols\/[^/]+\/brokers\/days$/.test(url.pathname),
       (request) => {
         if (scenario.publicMode.kind === "public") {

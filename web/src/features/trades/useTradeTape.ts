@@ -32,6 +32,7 @@ export function useTradeTape(
   const state = held.code === code && held.venue === venue ? held.tape : emptyTape;
   const dispatch = useCallback((action: TapeAction) => fold((previous) => ({ code, venue, tape: tapeReducer(previous.code === code && previous.venue === venue ? previous.tape : emptyTape, action) })), [fold, code, venue]);
   const [history, setHistory] = useState<HistoryStatus>("loading");
+  const [historyDone, setHistoryDone] = useState(false);
   const [rejected, setRejected] = useState<SubErrorCode | null>(null);
   const [linkLive, setLinkLive] = useState(true);
   const [socketOpen, setSocketOpen] = useState(true);
@@ -41,12 +42,14 @@ export function useTradeTape(
   minWonRef.current = minWon;
   const retry = useCallback(() => {
     setHistory("loading");
+    setHistoryDone(false);
     setAttempt((count) => count + 1);
   }, []);
   const [source, setSource] = useState({ code, venue });
   if (source.code !== code || source.venue !== venue) {
     setSource({ code, venue });
     setHistory("loading");
+    setHistoryDone(false);
     setRejected(null);
     setLinkLive(true);
   }
@@ -60,6 +63,7 @@ export function useTradeTape(
       wasEnabled.current = true;
       dispatch({ type: "reset" });
       setHistory("loading");
+      setHistoryDone(false);
       setRejected(null);
       setLinkLive(true);
     }
@@ -98,9 +102,18 @@ export function useTradeTape(
     };
     const fetchTape = (pages?: number) => getJson<TradeTape>(tradeHistoryPath(code, venue, pages, floorWon), controller.signal);
     if (historyPages !== undefined) {
-      fetchTape(historyPages).then(settle, () => {
-        if (!controller.signal.aborted) setHistory("failed");
-      });
+      fetchTape(historyPages).then(
+        (tape) => {
+          settle(tape);
+          setHistoryDone(true);
+        },
+        () => {
+          if (!controller.signal.aborted) {
+            setHistory("failed");
+            setHistoryDone(true);
+          }
+        },
+      );
     } else {
       let fullSettled = false;
       fetchTape(1).then(
@@ -113,10 +126,14 @@ export function useTradeTape(
         (tape) => {
           fullSettled = true;
           settle(tape);
+          setHistoryDone(true);
         },
         () => {
           fullSettled = true;
-          if (!controller.signal.aborted) setHistory("failed");
+          if (!controller.signal.aborted) {
+            setHistory("failed");
+            setHistoryDone(true);
+          }
         },
       );
     }
@@ -125,5 +142,5 @@ export function useTradeTape(
 
   const connected = linkLive && socketOpen;
   const downSince = useFeedDownSince(connected);
-  return { state, dispatch, history, rejected, connected, downSince, retry };
+  return { state, dispatch, history, historyDone, rejected, connected, downSince, retry };
 }
