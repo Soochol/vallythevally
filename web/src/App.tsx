@@ -53,6 +53,7 @@ import { WindowVisibleProvider } from "./features/workspace/windowVisibility";
 import { Workspace } from "./features/workspace/Workspace";
 import { installKeyboardInset } from "./lib/keyboardInset";
 import { DESKTOP_QUERY, useMediaQuery } from "./lib/media";
+import { installSoundPrimer } from "./lib/sound/tonePlayer";
 import type { WindowId } from "./layout/kinds";
 import { applyStoredDensity } from "./persist/density";
 import { applyStoredTheme } from "./persist/theme";
@@ -60,6 +61,8 @@ import { applyStoredTheme } from "./persist/theme";
 applyStoredTheme();
 applyStoredDensity();
 watchChartSettings();
+
+const isAnySoundEnabled = (): boolean => useUiStore.getState().prefs.orderSettings.sound;
 
 export function ChartRoute() {
   const publicMode = usePublicMode();
@@ -71,6 +74,7 @@ export function ChartRoute() {
   useWizardOpening(account);
   useRefetchNamesOnConnect();
   useEffect(() => installKeyboardInset(), []);
+  useEffect(() => installSoundPrimer(isAnySoundEnabled), []);
   if (account?.state === "signed_out") return <Landing />;
   if (account?.state === "owner_mismatch") return <ReplaceLocalScreen status={account} />;
   return (
