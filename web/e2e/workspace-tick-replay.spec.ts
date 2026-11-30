@@ -604,7 +604,7 @@ async function rightClickBar(page: Page, unixTime: number) {
   return menu;
 }
 
-const replayToggle = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "복기", exact: true });
+const replayToggle = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "호가 복기", exact: true });
 const chartHost = (page: Page) => cell(page).locator("[data-bar-count]");
 const dock = (page: Page) => page.getByTestId("tick-replay-dock");
 const exploreDock = (page: Page) => page.getByTestId("explore-replay-dock");

@@ -60,6 +60,7 @@ export function Topbar() {
         </div>
       </div>
       <div className="topbar-search-slot">
+        <BookReplayToggle />
         <button type="button" className="shell-search" aria-haspopup="dialog" aria-label="종목·지표·명령 찾기" title={searchTitle(keys)} onClick={() => openSearch()}>
           <SearchIcon size={14} />
           <span className="shell-search-symbol">
@@ -73,7 +74,6 @@ export function Topbar() {
       </div>
       <div className="topbar-zone" data-zone="workspace">
         <AutoGuardBadge />
-        <BookReplayToggle />
         <LayoutMenu />
         <ArrangeMenu />
         <AddWindowMenu />

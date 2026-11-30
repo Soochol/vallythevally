@@ -281,7 +281,7 @@ test.describe("동시호가 중 복기 잠금 우선순위", () => {
     const headBefore = (await auctionTop.boundingBox())!;
     const rowBefore = (await orderWin.getByTestId("order-ladder").locator(".mw-lr").first().boundingBox())!;
 
-    await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "복기", exact: true }).click();
+    await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "호가 복기", exact: true }).click();
 
     const banner = orderWin.getByTestId("order-replay-banner");
     await expect(banner).toBeVisible();
