@@ -12,7 +12,6 @@
 .tr-row[data-side=sell] .tr-qty { color:var(--down); }
 .tr-price[data-dir=up] { color:var(--up); }
 .tr-price[data-dir=down] { color:var(--down); }
-.tr-row[data-big] .tr-qty { font-weight:700; }
 .tr-strips { overflow:hidden; color:var(--text-3); }
 .tr-strip-metrics { display:flex; flex:1 1 0; align-items:center; gap:var(--size-6); min-width:0; overflow:hidden; white-space:nowrap; }
 .tr-strip-controls { display:flex; flex:none; align-items:center; gap:var(--size-5); margin-left:auto; white-space:nowrap; }

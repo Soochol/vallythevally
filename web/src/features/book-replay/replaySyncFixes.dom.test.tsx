@@ -23,6 +23,7 @@ import { BookWindow } from "../book/BookWindow";
 import { BrokersWindow } from "../brokers/BrokersWindow";
 import { OrderWindow } from "../order/OrderWindow";
 import { BASE, ORDER_BOOK, setupOrderEnv } from "../order/orderTestHarness";
+import { TradesWindow } from "../trades/TradesWindow";
 import { REPLAY_REASON } from "./replay";
 import { useProgramReplay } from "./useProgramReplay";
 import { useTradesReplay } from "./useTradesReplay";
@@ -562,6 +563,105 @@ test("BookWindow and OrderWindow display cursor running O/H/L badges during repl
     expect(dayTagPricesIn(screen.getByTestId("book-window"))).toEqual({ open: "71,100", high: "71,200", low: "71,000" });
     expect(dayTagPricesIn(screen.getByTestId("order-window"))).toEqual({ open: "71,100", high: "71,200", low: "71,000" });
   });
+
+  view.client.clear();
+});
+
+test("복기 모드에서도 체결창·10호가창·호가주문창 체결 행에 같은 data-hl이 붙고 끄면 사라진다", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.setSystemTime(Date.parse("2026-11-09T10:00:00+09:00"));
+  setupOrderEnv();
+  const baseFetch = globalThis.fetch;
+  const replayDay: BookReplayDay = {
+    symbol: CODE,
+    date: "20261109",
+    coverage: "collected",
+    previousClose: BASE,
+    covered: [[540, 550]],
+    books: [
+      {
+        minute: 540,
+        asks: [[100_100, 120]],
+        bids: [[100_000, 150]],
+        totalAsk: 120,
+        totalBid: 150,
+      },
+    ],
+    trades: [
+      [540, secAt(9, 0, 1), 100_000, 100],
+      [540, secAt(9, 0, 2), 100_000, 300],
+      [540, secAt(9, 0, 3), 100_000, -1_000],
+      [540, secAt(9, 0, 4), 100_000, 3_000],
+    ],
+  };
+  const replayTrades: BookReplayTrades = {
+    symbol: CODE,
+    date: "20261109",
+    coverage: "collected",
+    previousClose: BASE,
+    venue: "combined",
+    gaps: [],
+    cumVolume: 4_400,
+    cumBuyQty: 3_400,
+    cumSellQty: 1_000,
+    strength: 340,
+    trades: [
+      { secondOfDay: secAt(9, 0, 4), price: 100_000, quantity: 3_000, side: "buy", venue: "krx" },
+      { secondOfDay: secAt(9, 0, 3), price: 100_000, quantity: 1_000, side: "sell", venue: "krx" },
+      { secondOfDay: secAt(9, 0, 2), price: 100_000, quantity: 300, side: "buy", venue: "krx" },
+      { secondOfDay: secAt(9, 0, 1), price: 100_000, quantity: 100, side: "buy", venue: "krx" },
+    ],
+  };
+  stubFetch((call) => {
+    if (call.pathname === "/api/book-replay/access") return { body: { available: true } };
+    if (call.pathname === `/api/symbols/${CODE}/book-replay`) return { body: replayDay };
+    if (call.pathname === `/api/symbols/${CODE}/book-replay/trades`) return { body: replayTrades };
+    return baseFetch(call.url.href, { method: call.method, headers: call.headers, body: call.rawBody ?? undefined });
+  });
+  useLayoutStore.setState((s) => ({
+    ...s,
+    layout: {
+      ...s.layout,
+      windows: [
+        { id: windowId("cell-0"), link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "5m", chartSettings: DEFAULT_CHART_SETTINGS },
+        { id: windowId("book"), link: "a", kind: "book" },
+        { id: windowId("order"), link: "a", kind: "order", venue: "krx" },
+        { id: windowId("trades"), link: "a", kind: "trades" },
+      ],
+    },
+  }));
+
+  const view = renderWithProviders(
+    <>
+      <TradesWindow id={windowId("trades")} />
+      <BookWindow id={windowId("book")} />
+      <OrderWindow id={windowId("order")} />
+    </>,
+  );
+
+  await act(async () => {
+    useUiStore.getState().setBookReplay(true);
+    useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-09", "09:00:00"), "5m"), 100_000);
+  });
+
+  const hlOf = (root: HTMLElement, testId: string) =>
+    Array.from(root.querySelectorAll(`[data-testid="${testId}"]`)).map((el) => el.getAttribute("data-hl"));
+
+  await waitFor(() => {
+    expect(screen.getByTestId("trades-window").getAttribute("data-replay")).toBe("past");
+    expect(screen.getByTestId("book-window").getAttribute("data-replay")).toBe("past");
+    expect(screen.getByTestId("order-window").getAttribute("data-replay")).toBe("past");
+    expect(hlOf(screen.getByTestId("trades-window"), "trade-row")).toEqual(["3", "2", "1", null]);
+    expect(hlOf(screen.getByTestId("book-window"), "ladder-trade")).toEqual(["3", "2", "1", null]);
+    expect(hlOf(screen.getByTestId("order-window"), "ladder-trade")).toEqual(["3", "2", "1", null]);
+  });
+
+  await act(async () => {
+    useUiStore.getState().setTradeHighlight({ enabled: false, tiersWon: [30_000_000, 100_000_000, 300_000_000] });
+  });
+  expect(hlOf(screen.getByTestId("trades-window"), "trade-row")).toEqual([null, null, null, null]);
+  expect(hlOf(screen.getByTestId("book-window"), "ladder-trade")).toEqual([null, null, null, null]);
+  expect(hlOf(screen.getByTestId("order-window"), "ladder-trade")).toEqual([null, null, null, null]);
 
   view.client.clear();
 });

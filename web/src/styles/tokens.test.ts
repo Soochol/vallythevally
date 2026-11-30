@@ -70,6 +70,20 @@ for (const theme of THEME_KEYS) {
         expect(ratio("--text-2", background), `${theme} --text-2 × ${surface}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
       }
     });
+
+    it("체결 하이라이트 3단 틴트(--hl-strong) 위 방향색·본문 글자가 4.5:1 이상이다", () => {
+      const mid = token("--hl-mid");
+      const strong = token("--hl-strong");
+      expect([mid, strong]).toEqual(theme.endsWith("-dark") ? ["8%", "16%"] : ["6%", "12%"]);
+      const alpha = Number(strong.replace("%", "")) / 100;
+      for (const side of ["--up", "--down"] as const) {
+        const bg = over({ ...color(side), a: alpha }, surfaces["--surface"]);
+        expect(ratio("--up", bg), `${theme} --up × tier-3 ${side}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+        expect(ratio("--down", bg), `${theme} --down × tier-3 ${side}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+        expect(ratio("--text", bg), `${theme} --text × tier-3 ${side}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+        expect(ratio("--text-2", bg), `${theme} --text-2 × tier-3 ${side}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+      }
+    });
   });
 
   describe(`[${theme}] 범주색 열 --series-1~10`, () => {
