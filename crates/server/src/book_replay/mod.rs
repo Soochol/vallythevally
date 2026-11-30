@@ -223,6 +223,7 @@ async fn day_trades(
                 venue,
                 min_won,
                 limit,
+                whole_seconds: false,
                 now: st.clock.now(),
             },
         )

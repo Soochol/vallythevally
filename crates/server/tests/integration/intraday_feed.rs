@@ -11,7 +11,7 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use server::app::{ApplicationInputs, application};
 use server::clock::{Clock, kst};
-use server::collected::kind::{CollectedKind, ProgramFlow};
+use server::collected::kind::{CollectedKind, ProgramFlow, TradeTicks};
 use server::config::Secret;
 use server::http::{AppState, router};
 use server::intraday_feed::DEFAULT_PROGRAM_LIMIT;
@@ -650,4 +650,243 @@ async fn program_trades_serve_collected_closed_day_even_when_source_is_disconnec
     assert_eq!(body["date"], json!("20261106"));
     assert_eq!(body["points"].as_array().unwrap().len(), 1);
     assert!(f.calls("ka90008").is_empty());
+}
+
+fn trade_flow_row(recv_ms: i64, hhmmss: &str, price: &str, qty: &str, exchange: Option<&str>) -> FlowRow {
+    FlowRow {
+        recv_ms,
+        values: vec![
+            Some(hhmmss.to_owned()),
+            Some(price.to_owned()),
+            Some(qty.to_owned()),
+            None,
+            exchange.map(str::to_owned),
+        ],
+    }
+}
+
+fn write_today_trade_flow(f: &Fixture, code: &str, rows: Vec<FlowRow>) {
+    let shared_dir = f.state.collector_paths.snapshot().shared_dir().unwrap().to_path_buf();
+    let path = flow_path(&shared_dir, "20261109", TradeTicks::TYPE_CODE, code, "collect-01");
+    FlowWriter::open(&path, FlowDescription::new(TradeTicks::TYPE_CODE, code, "20261109", "collect-01", TradeTicks::fids()))
+        .unwrap()
+        .append(&rows)
+        .unwrap();
+}
+
+fn write_today_links(f: &Fixture, events: &[(i64, &str)]) {
+    let shared_dir = f.state.collector_paths.snapshot().shared_dir().unwrap().to_path_buf();
+    let path = flow_links_path(&shared_dir, "20261109", "collect-01");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let text: String = events.iter().map(|(t, event)| format!("{}\n", json!({"t": t, "event": event}))).collect();
+    std::fs::write(path, text).unwrap();
+}
+
+fn today_ms(hour: u32, minute: u32, second: u32) -> i64 {
+    kst(KstDate::new(2026, 11, 9).unwrap(), hour, minute, second).unix() * 1000
+}
+
+#[tokio::test]
+async fn older_trades_complete_the_boundary_second_and_walk_the_entire_day_without_duplicates_or_gaps() {
+    let f = Fixture::start_with_collector(false, true).await;
+    f.state.clock.jump(10 * 3600);
+    write_today_links(&f, &[(today_ms(8, 0, 0), "live"), (today_ms(9, 10, 0), "down"), (today_ms(9, 12, 0), "live"), (today_ms(9, 59, 50), "alive")]);
+    write_today_trade_flow(
+        &f,
+        "005930",
+        vec![
+            trade_flow_row(today_ms(9, 0, 1) + 10, "090001", "70000", "+10", Some("KRX")),
+            trade_flow_row(today_ms(9, 0, 1) + 20, "090001", "70100", "-20", Some("NXT")),
+            trade_flow_row(today_ms(9, 0, 2) + 10, "090002", "70200", "+30", Some("KRX")),
+            trade_flow_row(today_ms(9, 0, 2) + 20, "090002", "70300", "-40", Some("NXT")),
+            trade_flow_row(today_ms(9, 0, 2) + 30, "090002", "70400", "+50", Some("KRX")),
+            trade_flow_row(today_ms(9, 0, 2) + 40, "090002", "70500", "-60", None),
+            trade_flow_row(today_ms(9, 0, 3) + 10, "090003", "70600", "+70", Some("KRX")),
+            trade_flow_row(today_ms(9, 0, 5) + 10, "090005", "70700", "-80", Some("NXT")),
+            trade_flow_row(today_ms(9, 0, 5) + 20, "090005", "70800", "+90", Some("KRX")),
+            trade_flow_row(today_ms(9, 0, 6) + 10, "090006", "70900", "+100", Some("KRX")),
+        ],
+    );
+
+    let (status, first) = f.get("/api/symbols/005930/trades/older?untilSec=32405&limit=4").await;
+    assert_eq!(status, 200, "{first}");
+    assert_eq!(first["symbol"], json!("005930"));
+    assert_eq!(first["venue"], json!("combined"));
+    assert_eq!(first["coverage"], json!("collected"));
+    assert_eq!(first["nextUntilSec"], json!(32_401));
+    assert_eq!(first["gaps"], json!([[today_ms(9, 10, 0) / 1000, today_ms(9, 12, 0) / 1000]]));
+    let first_rows: Vec<_> = first["trades"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| (row["time"].as_str().unwrap(), row["price"].as_u64().unwrap(), row["quantity"].as_i64().unwrap(), row["exchange"].as_str()))
+        .collect();
+    assert_eq!(
+        first_rows,
+        [
+            ("09:00:05", 70_800, 90, Some("krx")),
+            ("09:00:05", 70_700, -80, Some("nxt")),
+            ("09:00:03", 70_600, 70, Some("krx")),
+            ("09:00:02", 70_500, -60, None),
+            ("09:00:02", 70_400, 50, Some("krx")),
+            ("09:00:02", 70_300, -40, Some("nxt")),
+            ("09:00:02", 70_200, 30, Some("krx")),
+        ]
+    );
+
+    let mut walked = Vec::new();
+    let mut cursor = Some(32_405u64);
+    let mut pages = 0usize;
+    while let Some(until_sec) = cursor {
+        pages += 1;
+        assert!(pages <= 10, "커서가 끝나지 않았다");
+        let (status, page) = f.get(&format!("/api/symbols/005930/trades/older?untilSec={until_sec}&limit=2")).await;
+        assert_eq!(status, 200, "{page}");
+        for row in page["trades"].as_array().unwrap() {
+            walked.push((row["time"].as_str().unwrap().to_owned(), row["price"].as_u64().unwrap(), row["quantity"].as_i64().unwrap()));
+        }
+        cursor = page["nextUntilSec"].as_u64();
+    }
+    assert_eq!(
+        walked,
+        [
+            ("09:00:05".to_owned(), 70_800, 90),
+            ("09:00:05".to_owned(), 70_700, -80),
+            ("09:00:03".to_owned(), 70_600, 70),
+            ("09:00:02".to_owned(), 70_500, -60),
+            ("09:00:02".to_owned(), 70_400, 50),
+            ("09:00:02".to_owned(), 70_300, -40),
+            ("09:00:02".to_owned(), 70_200, 30),
+            ("09:00:01".to_owned(), 70_100, -20),
+            ("09:00:01".to_owned(), 70_000, 10),
+        ]
+    );
+    assert!(f.fake.calls().is_empty());
+}
+
+#[tokio::test]
+async fn older_trades_cap_a_single_boundary_second_at_2000_rows_and_advance_cursor() {
+    let f = Fixture::start_with_collector(false, true).await;
+    let mut rows = Vec::with_capacity(2_006);
+    rows.push(trade_flow_row(today_ms(9, 0, 59), "090059", "70000", "+1", Some("KRX")));
+    for index in 0..2_005 {
+        rows.push(trade_flow_row(today_ms(9, 1, 0) + (index / 3) as i64, "090100", "70100", "+2", Some("KRX")));
+    }
+    write_today_trade_flow(&f, "005930", rows);
+
+    let (status, first) = f.get("/api/symbols/005930/trades/older?untilSec=32460&limit=10").await;
+    assert_eq!(status, 200, "{first}");
+    assert_eq!(first["trades"].as_array().unwrap().len(), 2_000);
+    assert_eq!(first["nextUntilSec"], json!(32_459));
+
+    let (status, second) = f.get("/api/symbols/005930/trades/older?untilSec=32459&limit=10").await;
+    assert_eq!(status, 200, "{second}");
+    assert_eq!(second["trades"], json!([{"time": "09:00:59", "price": 70_000, "quantity": 1, "exchange": "krx"}]));
+    assert_eq!(second["nextUntilSec"], Value::Null);
+    assert!(f.fake.calls().is_empty());
+}
+
+#[tokio::test]
+async fn older_trades_filter_by_min_won_and_venue_with_non_nxt_fallback() {
+    let f = Fixture::start_with_collector(false, true).await;
+    write_today_trade_flow(
+        &f,
+        "005930",
+        vec![
+            trade_flow_row(today_ms(9, 0, 10), "090010", "100000", "+400", Some("KRX")),
+            trade_flow_row(today_ms(9, 0, 20), "090020", "100000", "-100", Some("NXT")),
+            trade_flow_row(today_ms(9, 0, 30), "090030", "100000", "-350", Some("NXT")),
+            trade_flow_row(today_ms(9, 0, 40), "090040", "100000", "+50", None),
+        ],
+    );
+    write_today_trade_flow(
+        &f,
+        "005935",
+        vec![
+            trade_flow_row(today_ms(9, 0, 10), "090010", "50000", "+10", Some("KRX")),
+            trade_flow_row(today_ms(9, 0, 20), "090020", "50000", "-20", Some("NXT")),
+        ],
+    );
+
+    let (status, big_first) = f.get("/api/symbols/005930/trades/older?untilSec=32440&minWon=30000000&limit=1").await;
+    assert_eq!(status, 200, "{big_first}");
+    assert_eq!(big_first["trades"], json!([{"time": "09:00:30", "price": 100_000, "quantity": -350, "exchange": "nxt"}]));
+    assert_eq!(big_first["nextUntilSec"], json!(32_410));
+
+    let (status, krx) = f.get("/api/symbols/005930/trades/older?untilSec=32440&venue=krx").await;
+    assert_eq!(status, 200, "{krx}");
+    assert_eq!(krx["venue"], json!("krx"));
+    assert_eq!(
+        krx["trades"],
+        json!([
+            {"time": "09:00:40", "price": 100_000, "quantity": 50, "exchange": null},
+            {"time": "09:00:10", "price": 100_000, "quantity": 400, "exchange": "krx"},
+        ])
+    );
+
+    let (status, nxt) = f.get("/api/symbols/005930/trades/older?untilSec=32440&venue=nxt").await;
+    assert_eq!(status, 200, "{nxt}");
+    assert_eq!(nxt["venue"], json!("nxt"));
+    assert_eq!(
+        nxt["trades"],
+        json!([
+            {"time": "09:00:30", "price": 100_000, "quantity": -350, "exchange": "nxt"},
+            {"time": "09:00:20", "price": 100_000, "quantity": -100, "exchange": "nxt"},
+        ])
+    );
+
+    let (status, fallback) = f.get("/api/symbols/005935/trades/older?untilSec=32440&venue=nxt").await;
+    assert_eq!(status, 200, "{fallback}");
+    assert_eq!(fallback["venue"], json!("combined"));
+    assert_eq!(fallback["trades"].as_array().unwrap().len(), 2);
+    assert!(f.fake.calls().is_empty());
+}
+
+#[tokio::test]
+async fn older_trades_report_uncollected_symbol_without_kiwoom() {
+    let f = Fixture::start_with_collector(false, true).await;
+    write_today_trade_flow(&f, "005930", vec![trade_flow_row(today_ms(9, 0, 10), "090010", "70000", "+10", Some("KRX"))]);
+
+    let (status, uncollected) = f.get("/api/symbols/005935/trades/older?untilSec=32460").await;
+    assert_eq!(status, 200, "{uncollected}");
+    assert_eq!(uncollected["coverage"], json!("symbol_not_collected"));
+    assert_eq!(uncollected["trades"], json!([]));
+    assert_eq!(uncollected["nextUntilSec"], Value::Null);
+    assert_eq!(uncollected["gaps"], json!([]));
+    assert!(f.fake.calls().is_empty());
+}
+
+#[tokio::test]
+async fn older_trades_report_day_not_collected_when_collector_is_absent_without_404() {
+    let no_collector = Fixture::start_with_collector(false, false).await;
+    let (status, absent) = no_collector.get("/api/symbols/005930/trades/older?untilSec=32460").await;
+    assert_eq!(status, 200, "{absent}");
+    assert_eq!(absent["coverage"], json!("day_not_collected"));
+    assert_eq!(absent["trades"], json!([]));
+    assert_eq!(absent["nextUntilSec"], Value::Null);
+    assert!(no_collector.fake.calls().is_empty());
+}
+
+#[tokio::test]
+async fn older_trades_reject_invalid_queries_and_symbols_with_400() {
+    let f = Fixture::start_with_collector(false, true).await;
+    for path in [
+        "/api/symbols/005930/trades/older",
+        "/api/symbols/005930/trades/older?untilSec=",
+        "/api/symbols/005930/trades/older?untilSec=-1",
+        "/api/symbols/005930/trades/older?untilSec=86400",
+        "/api/symbols/005930/trades/older?untilSec=abc",
+        "/api/symbols/005930/trades/older?untilSec=32400&venue=tokyo",
+        "/api/symbols/005930/trades/older?untilSec=32400&minWon=-1",
+        "/api/symbols/005930/trades/older?untilSec=32400&minWon=abc",
+        "/api/symbols/005930/trades/older?untilSec=32400&limit=0",
+        "/api/symbols/005930/trades/older?untilSec=32400&limit=501",
+        "/api/symbols/005930/trades/older?untilSec=32400&limit=abc",
+        "/api/symbols/IDX:001/trades/older?untilSec=32400",
+        "/api/symbols/bad/trades/older?untilSec=32400",
+    ] {
+        let (status, body) = f.get(path).await;
+        assert_eq!((status, &body["error"]["code"]), (400, &json!("bad_request")), "{path}: {body}");
+    }
+    assert!(f.fake.calls().is_empty());
 }
