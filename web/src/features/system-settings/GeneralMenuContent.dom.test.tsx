@@ -22,7 +22,7 @@ test("일반 메뉴에 7단계 목록 밀도 슬라이더와 조작부 없는 �
   expect(slider.max).toBe("7");
   expect(slider.step).toBe("1");
   expect(slider.value).toBe("3");
-  expect(slider.getAttribute("aria-valuetext")).toBe("촘촘 · 목록 28px · 호가 20px");
+  expect(slider.getAttribute("aria-valuetext")).toBe("촘촘 · 목록 28px · 글자 13px · 호가 20px");
 
   const ticks = within(densitySection).getByTestId("density-ticks").children;
   expect(ticks).toHaveLength(7);
@@ -33,7 +33,11 @@ test("일반 메뉴에 7단계 목록 밀도 슬라이더와 조작부 없는 �
 
   const readout = within(densitySection).getByTestId("density-readout");
   expect(readout.textContent).toContain("촘촘");
-  expect(readout.textContent).toContain("목록 28px · 호가 20px");
+  expect(readout.textContent).toContain("목록 28px · 글자 13px · 호가 20px");
+
+  const preview = within(densitySection).getByTestId("density-preview");
+  expect(preview.querySelector('[data-preview-kind="list"]')).toBeTruthy();
+  expect(preview.querySelector('[data-preview-kind="ladder"]')).toBeTruthy();
 
   const resetButton = within(densitySection).getByRole<HTMLButtonElement>("button", { name: "기본값" });
   expect(resetButton.disabled).toBe(true);
@@ -41,13 +45,13 @@ test("일반 메뉴에 7단계 목록 밀도 슬라이더와 조작부 없는 �
   fireEvent.change(slider, { target: { value: "1" } });
   expect(document.documentElement.dataset.density).toBe("micro");
   expect(readout.textContent).toContain("최대 밀집");
-  expect(readout.textContent).toContain("목록 20px · 호가 14px");
+  expect(readout.textContent).toContain("목록 20px · 글자 11px · 호가 14px");
   expect(resetButton.disabled).toBe(false);
 
   fireEvent.change(slider, { target: { value: "7" } });
   expect(document.documentElement.dataset.density).toBe("max");
   expect(readout.textContent).toContain("최대 여유");
-  expect(readout.textContent).toContain("목록 44px · 호가 34px");
+  expect(readout.textContent).toContain("목록 44px · 글자 14px · 호가 34px");
 
   fireEvent.click(resetButton);
   expect(document.documentElement.dataset.density).toBe("compact");
@@ -55,7 +59,7 @@ test("일반 메뉴에 7단계 목록 밀도 슬라이더와 조작부 없는 �
   expect(resetButton.disabled).toBe(true);
 
   const zoomSection = screen.getByRole("region", { name: "화면 배율" });
-  expect(zoomSection.textContent).toContain("글자와 화면 전체 크기는 확대/축소로 바꿉니다");
+  expect(zoomSection.textContent).toContain("전체 크기는 확대/축소로 바꿉니다. 목록 밀도와 곱해집니다");
   expect(zoomSection.querySelectorAll("button, input, [role='radio'], [role='radiogroup']")).toHaveLength(0);
   expect(zoomSection.querySelectorAll("kbd").length).toBeGreaterThanOrEqual(6);
 });

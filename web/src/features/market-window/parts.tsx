@@ -117,6 +117,8 @@ import { Segmented as UiSegmented } from "../ui/Segmented";
 export interface SegmentOption<T extends string> {
   readonly value: T;
   readonly label: string;
+  readonly detail?: string;
+  readonly ariaLabel?: string;
 }
 
 export function Segmented<T extends string>({ label, options, value, disabled, className, describedBy, onChange }: { label: string; options: readonly SegmentOption<T>[]; value: T; disabled?: readonly T[]; className?: string; describedBy?: string; onChange(value: T): void }) {
