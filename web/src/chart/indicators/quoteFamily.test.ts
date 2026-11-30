@@ -1,6 +1,8 @@
 import type { ISeriesApi, SeriesType, Time } from "lightweight-charts";
 import { describe, expect, it, vi } from "vitest";
 import type { Bar } from "../../api/generated/Bar";
+import type { FreshWall } from "../../api/generated/FreshWall";
+import type { FreshWallsPage } from "../../api/generated/FreshWallsPage";
 import type { MicroEvent } from "../../api/generated/MicroEvent";
 import type { QuoteDepthPage } from "../../api/generated/QuoteDepthPage";
 import type { QuoteTotalsPage } from "../../api/generated/QuoteTotalsPage";
@@ -9,7 +11,7 @@ import type { FeedEvent, FeedRequest } from "../../api/socket";
 import type { ShownVenue } from "../../lib/venue";
 import type { IndicatorConfig } from "../settings";
 import type { ThemeTokens } from "../theme";
-import { QuoteIndicatorController, quoteStateMessage } from "./quoteFamily";
+import { freshWallStateMessage, QuoteIndicatorController, quoteStateMessage } from "./quoteFamily";
 
 const TOKENS = { text2: "text2", up: "#FF6B78", down: "#5B9BFF" } as unknown as ThemeTokens;
 const T0 = Date.parse("2026-11-25T09:00:00+09:00") / 1000;
@@ -61,15 +63,15 @@ describe("QuoteIndicatorController", () => {
     });
 
     controller.attachMainSeries(first.api);
-    expect(first.events).toEqual(["attach"]);
+    expect(first.events).toEqual(["attach", "attach"]);
 
     controller.detachMainSeries(first.api);
     controller.attachMainSeries(second.api);
-    expect(first.events).toEqual(["attach", "detach"]);
-    expect(second.events).toEqual(["attach"]);
+    expect(first.events).toEqual(["attach", "attach", "detach", "detach"]);
+    expect(second.events).toEqual(["attach", "attach"]);
 
     controller.dispose();
-    expect(second.events).toEqual(["attach", "detach"]);
+    expect(second.events).toEqual(["attach", "attach", "detach", "detach"]);
   });
 
   it("opens and covers quote feeds automatically when target and bars are set", async () => {
@@ -294,6 +296,128 @@ describe("QuoteIndicatorController", () => {
 
     controller.dispose();
     expect(unsub).toHaveBeenCalledTimes(1);
+  });
+
+  it("loads fresh walls per bar date with the configured window and merges live changes by side, prices, and birth", async () => {
+    const wallConfig: IndicatorConfig = {
+      id: "walls",
+      spec: { kind: "freshWall", windowMin: 20, showAsk: true, showBid: true, maxOpacity: 0.6 },
+      panel: "price",
+      visible: true,
+      style: { colors: ["down", "up"], width: 1 },
+    };
+    const wall = (over: Partial<FreshWall>): FreshWall => ({
+      id: 1,
+      side: "ask",
+      lowWon: 18_370,
+      highWon: 18_390,
+      bornMs: (T0 + 30) * 1000,
+      addedFromMs: (T0 + 20) * 1000,
+      addedToMs: (T0 + 20) * 1000,
+      qty: 7_000,
+      peakQty: 7_000,
+      levelMedianQty: 500,
+      ...over,
+    });
+    const wallFetch = vi.fn(async (_symbol: string, date: string, windowMin: number): Promise<FreshWallsPage> => ({
+      symbol: "005930",
+      date,
+      source: "flow",
+      windowMs: windowMin === 20 ? 600_000 : windowMin * 60_000,
+      walls: [{ wall: wall({}), endedMs: null, points: [{ recvMs: (T0 + 30) * 1000, qty: 7_000 }] }],
+    }));
+    let feedHandler: ((m: FeedEvent) => void) | null = null;
+    const unsub = vi.fn();
+    const subscribeFeed = vi.fn((_req: FeedRequest, handler: (m: FeedEvent) => void) => {
+      feedHandler = handler;
+      return unsub;
+    });
+    const onDepthChanged = vi.fn();
+    const bars = [bar(0), bar(1), bar(2)];
+    const controller = new QuoteIndicatorController(
+      { bars: () => bars, tokens: () => TOKENS, configs: () => [wallConfig], onTotalsChanged: () => {}, onDepthChanged },
+      { fetchFreshWalls: wallFetch, subscribeFeed, now: () => (T0 + 300) as UnixSeconds },
+    );
+
+    controller.setTarget({ symbol: "005930", venue: "combined" as ShownVenue, period: "1m" });
+    expect(wallFetch).toHaveBeenCalledWith("005930", "20261125", 20, expect.any(AbortSignal));
+    expect(controller.freshWallState(wallConfig)).toBe("loading");
+    expect(controller.freshWallRow(wallConfig, bar(1).t, TOKENS).state).toBe("pending");
+    await vi.waitFor(() => expect(controller.freshWallState(wallConfig)).toBe("ready"));
+    expect(onDepthChanged).toHaveBeenCalled();
+
+    const row = controller.freshWallRow(wallConfig, bar(1).t, TOKENS);
+    expect(row.state).toBe("ok");
+    expect(row.values[0]!.text).toContain("매도벽 18,370~18,390 +");
+    expect(row.values[0]!.text).toContain("분치");
+    expect(row.values.at(-1)!.text).toBe("이 날은 10분 기준");
+
+    feedHandler!({ type: "feed_fresh_wall", sub: "s1", change: { recvMs: (T0 + 90) * 1000, kind: "changed", wall: wall({ id: 77, bornMs: (T0 + 31) * 1000, qty: 9_000, peakQty: 9_000 }) } });
+    feedHandler!({ type: "feed_fresh_wall", sub: "s1", change: { recvMs: (T0 + 95) * 1000, kind: "appeared", wall: wall({ id: 78, side: "bid", lowWon: 18_300, highWon: 18_300, bornMs: (T0 + 95) * 1000, qty: 4_000, peakQty: 4_000 }) } });
+    const merged = controller.freshWallRow(wallConfig, bar(1).t, TOKENS);
+    expect(merged.values[0]!.text).toContain("+9,000");
+    expect(merged.values[1]!.text).toContain("매수벽 18,300 +4,000");
+
+    feedHandler!({ type: "feed_fresh_wall", sub: "s1", change: { recvMs: (T0 + 100) * 1000, kind: "ended", wall: wall({ id: 77, bornMs: (T0 + 31) * 1000, qty: 0, peakQty: 9_000 }) } });
+    const afterEnd = controller.freshWallRow(wallConfig, bar(2).t, TOKENS);
+    expect(afterEnd.values.some((v) => v.text.startsWith("매도벽"))).toBe(false);
+
+    feedHandler!({ type: "resync" });
+    expect(wallFetch).toHaveBeenCalledTimes(2);
+
+    controller.dispose();
+    expect(unsub).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports empty and failed fresh wall states and hides when the config is hidden", async () => {
+    const wallConfig: IndicatorConfig = {
+      id: "walls",
+      spec: { kind: "freshWall", windowMin: 10, showAsk: true, showBid: false, maxOpacity: 0.6 },
+      panel: "price",
+      visible: true,
+      style: { colors: ["down", "up"], width: 1 },
+    };
+    const empty = vi.fn(async (_s: string, date: string): Promise<FreshWallsPage> => ({ symbol: "005930", date, source: "none", windowMs: 600_000, walls: [] }));
+    const controller = new QuoteIndicatorController(
+      { bars: () => [bar(0)], tokens: () => TOKENS, configs: () => [wallConfig], onTotalsChanged: () => {}, onDepthChanged: () => {} },
+      { fetchFreshWalls: empty, subscribeFeed: () => () => {}, now: () => (T0 + 86_400 * 3) as UnixSeconds },
+    );
+    controller.setTarget({ symbol: "005930", venue: "combined" as ShownVenue, period: "1m" });
+    await vi.waitFor(() => expect(controller.freshWallState(wallConfig)).toBe("empty"));
+    expect(controller.freshWallRow(wallConfig, bar(0).t, TOKENS).values[0]!.text).toBe("수집 자료 없음");
+    expect(controller.freshWallRow({ ...wallConfig, visible: false }, bar(0).t, TOKENS).state).toBe("hidden");
+    controller.dispose();
+
+    const failing = vi.fn(async (): Promise<FreshWallsPage> => {
+      throw new Error("boom");
+    });
+    const failed = new QuoteIndicatorController(
+      { bars: () => [bar(0)], tokens: () => TOKENS, configs: () => [wallConfig], onTotalsChanged: () => {}, onDepthChanged: () => {} },
+      { fetchFreshWalls: failing, subscribeFeed: () => () => {}, now: () => (T0 + 86_400 * 3) as UnixSeconds },
+    );
+    failed.setTarget({ symbol: "005930", venue: "combined" as ShownVenue, period: "1m" });
+    await vi.waitFor(() => expect(failed.freshWallState(wallConfig)).toBe("failed"));
+    expect(freshWallStateMessage("failed")).toBe("호가 벽 조회 실패");
+    failed.dispose();
+  });
+
+  it("does not load fresh walls for daily periods or index symbols", () => {
+    const wallFetch = vi.fn();
+    const wallConfig: IndicatorConfig = {
+      id: "walls",
+      spec: { kind: "freshWall", windowMin: 10, showAsk: true, showBid: true, maxOpacity: 0.6 },
+      panel: "price",
+      visible: true,
+      style: { colors: ["down", "up"], width: 1 },
+    };
+    const controller = new QuoteIndicatorController(
+      { bars: () => [bar(0)], tokens: () => TOKENS, configs: () => [wallConfig], onTotalsChanged: () => {}, onDepthChanged: () => {} },
+      { fetchFreshWalls: wallFetch, subscribeFeed: () => () => {}, now: () => (T0 + 300) as UnixSeconds },
+    );
+    controller.setTarget({ symbol: "005930", venue: "combined" as ShownVenue, period: "D" });
+    controller.setTarget({ symbol: "IDX:KOSPI" as never, venue: "combined" as ShownVenue, period: "1m" });
+    expect(wallFetch).not.toHaveBeenCalled();
+    controller.dispose();
   });
 
   it("formats quoteTotals legend rows for shares, won, density, and turnover", () => {
