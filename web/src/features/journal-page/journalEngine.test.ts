@@ -12,6 +12,7 @@ import {
   computePeriodRange,
   isPeriodAtToday,
   matchTradeFilter,
+  resolveTradesVenue,
   synthesizeDemoBars,
   tfStepMinutes,
 } from "./journalEngine";
@@ -278,13 +279,69 @@ describe("journalEngine", () => {
     const trades = buildRoundTrips(SAMPLE_HISTORY);
     const intraday = trades[1]!;
     for (const tf of ["1", "3", "5", "10", "D"] as const) {
-      const bars = synthesizeDemoBars(intraday, tf);
+      const bars = synthesizeDemoBars([intraday], tf);
       expect(bars.length).toBeGreaterThan(10);
       for (let i = 1; i < bars.length; i += 1) {
         expect(bars[i]!.t).toBeGreaterThan(bars[i - 1]!.t);
       }
       if (tf !== "D") {
         expect(bars[1]!.t - bars[0]!.t).toBe(tfStepMinutes(tf) * 60);
+      }
+    }
+  });
+
+  it("같은 날 KRX+NXT 혼합 거래 그룹의 조회 거래소를 combined로 결정하고 전체 거래 범위를 포괄하는 데모 봉을 합성한다", () => {
+    const mixed = buildRoundTrips([
+      {
+        day: "2026-11-27",
+        executions: [
+          { orderNo: "K1B1", code: "005930", name: "삼성전자", side: "buy", quantity: 10, price: 70_000, time: "09:05:00", venue: "krx", mfePct: null, maePct: null, fillAt: null },
+          { orderNo: "K1S1", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 71_000, time: "09:20:00", venue: "krx", mfePct: null, maePct: null, fillAt: null },
+          { orderNo: "N1B1", code: "005930", name: "삼성전자", side: "buy", quantity: 10, price: 71_500, time: "16:10:00", venue: "nxt", mfePct: null, maePct: null, fillAt: null },
+          { orderNo: "N1S1", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 72_200, time: "16:35:00", venue: "nxt", mfePct: null, maePct: null, fillAt: null },
+        ],
+      },
+    ]);
+    expect(mixed).toHaveLength(2);
+    expect(resolveTradesVenue([mixed[0]!])).toBe("krx");
+    expect(resolveTradesVenue([mixed[1]!])).toBe("nxt");
+    expect(resolveTradesVenue(mixed)).toBe("combined");
+
+    for (const tf of ["1", "5", "10"] as const) {
+      const bars = synthesizeDemoBars(mixed, tf);
+      for (const trade of mixed) {
+        for (const fill of [...trade.buys, ...trade.sells]) {
+          const idx = findBarIndexForFill(bars, fill, tf);
+          expect(idx, `${tf} ${fill.orderNo}`).toBeGreaterThanOrEqual(0);
+          expect(bars[idx]!.day).toBe(fill.day);
+          expect(bars[idx]!.minutes).toBe(Math.floor(fill.minutes / tfStepMinutes(tf)) * tfStepMinutes(tf));
+        }
+      }
+    }
+
+    const swingAndIntraday = buildRoundTrips([
+      {
+        day: "2026-11-24",
+        executions: [
+          { orderNo: "SB1", code: "005930", name: "삼성전자", side: "buy", quantity: 10, price: 69_000, time: "14:30:00", venue: "krx", mfePct: null, maePct: null, fillAt: null },
+        ],
+      },
+      {
+        day: "2026-11-27",
+        executions: [
+          { orderNo: "SS1", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 72_000, time: "09:10:00", venue: "krx", mfePct: null, maePct: null, fillAt: null },
+          { orderNo: "NB1", code: "005930", name: "삼성전자", side: "buy", quantity: 10, price: 72_500, time: "17:00:00", venue: "nxt", mfePct: null, maePct: null, fillAt: null },
+          { orderNo: "NS1", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 73_000, time: "17:20:00", venue: "nxt", mfePct: null, maePct: null, fillAt: null },
+        ],
+      },
+    ]);
+    const dailyBars = synthesizeDemoBars(swingAndIntraday, "D");
+    expect(dailyBars.some((b) => b.day === "2026-11-24")).toBe(true);
+    expect(dailyBars.some((b) => b.day === "2026-11-27")).toBe(true);
+    for (const trade of swingAndIntraday) {
+      for (const fill of [...trade.buys, ...trade.sells]) {
+        const idx = findBarIndexForFill(dailyBars, fill, "D");
+        expect(dailyBars[idx]!.day).toBe(fill.day);
       }
     }
   });

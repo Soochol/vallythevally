@@ -32,6 +32,7 @@ import {
   formatPct,
   formatUtcMsToDay,
   formatWon,
+  resolveTradesVenue,
   synthesizeDemoBars,
   toneClass,
 } from "./journalEngine";
@@ -239,7 +240,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
   const minEntryDay = trades.reduce((min, t) => (t.entryDay < min ? t.entryDay : min), primaryTrade.entryDay);
   const maxExitDay = trades.reduce((max, t) => (t.exitDay > max ? t.exitDay : max), primaryTrade.exitDay);
   const period = TF_TO_PERIOD[tf];
-  const venueParam: Venue = primaryTrade.venue;
+  const venueParam: Venue = resolveTradesVenue(trades);
   const isDemo = trades.some((t) => t.demoSeed !== null);
 
   const updateLegendForIndex = (idx: number) => {
@@ -485,7 +486,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
     setOlderError(false);
 
     if (isDemo) {
-      applyBars(synthesizeDemoBars(primaryTrade, tf), null);
+      applyBars(synthesizeDemoBars(propsRef.current.trades, tf), null);
       return;
     }
 

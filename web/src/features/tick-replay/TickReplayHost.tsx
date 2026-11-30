@@ -15,9 +15,31 @@ import { shouldStopTickReplayOnLayout } from "./scope";
 import { useExploreReplayTarget } from "./useExploreReplayTarget";
 
 const OPEN_OVERLAY_SELECTOR = '[role="menu"], [role="dialog"], [role="alertdialog"]';
+const SPACE_INTERACTIVE_SELECTOR =
+  'button, a, [role="button"], [role="tab"], [role="switch"], [role="radio"], [role="checkbox"], [role="slider"]';
+const ARROW_INTERACTIVE_SELECTOR =
+  '[role="tab"], [role="switch"], [role="radio"], [role="checkbox"], [role="slider"]';
 
 function hasOpenOverlay(): boolean {
   return document.querySelector(OPEN_OVERLAY_SELECTOR) !== null;
+}
+
+function isInteractiveTarget(target: EventTarget | null, selector: string): boolean {
+  return target instanceof Element && target.closest(selector) !== null;
+}
+
+function isBlockedReplayKeyEvent(event: KeyboardEvent): boolean {
+  return (
+    event.defaultPrevented
+    || event.isComposing
+    || event.ctrlKey
+    || event.metaKey
+    || event.altKey
+    || isTypingTarget(event.target)
+    || useSelectionStore.getState().dialog !== null
+    || ownsChartKeyboard(event)
+    || hasOpenOverlay()
+  );
 }
 
 function ActiveTickReplayHost({ active }: { readonly active: ActiveTickReplayState }) {
@@ -115,45 +137,34 @@ function ActiveTickReplayHost({ active }: { readonly active: ActiveTickReplaySta
   useEffect(() => {
     if (!onWorkspace) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.isComposing
-        || event.ctrlKey
-        || event.metaKey
-        || event.altKey
-        || isTypingTarget(event.target)
-        || useSelectionStore.getState().dialog !== null
-        || ownsChartKeyboard(event)
-      ) {
-        return;
-      }
+      if (isBlockedReplayKeyEvent(event)) return;
       const current = useTickReplayStore.getState().state;
       if (current.kind !== "active" || current.runId !== runId) return;
       if (event.key === "Escape") {
         event.preventDefault();
-        event.stopImmediatePropagation();
         exitActiveReplay();
         return;
       }
       const engine = current.engine;
       if (!engine) return;
       if (event.key === " ") {
+        if (isInteractiveTarget(event.target, SPACE_INTERACTIVE_SELECTOR)) return;
         event.preventDefault();
-        event.stopImmediatePropagation();
         engine.togglePlay();
       } else if (event.key === "ArrowLeft") {
+        if (isInteractiveTarget(event.target, ARROW_INTERACTIVE_SELECTOR)) return;
         event.preventDefault();
-        event.stopImmediatePropagation();
         if (event.shiftKey) engine.stepSec(-10);
         else engine.stepTick(-1);
       } else if (event.key === "ArrowRight") {
+        if (isInteractiveTarget(event.target, ARROW_INTERACTIVE_SELECTOR)) return;
         event.preventDefault();
-        event.stopImmediatePropagation();
         if (event.shiftKey) engine.stepSec(10);
         else engine.stepTick(1);
       }
     };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, [onWorkspace, runId]);
 
   return null;
@@ -170,49 +181,19 @@ function ExploreReplayHost() {
 
   useEffect(() => {
     if (!onWorkspace) return;
-    const onCaptureKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.key !== " "
-        || event.isComposing
-        || event.ctrlKey
-        || event.metaKey
-        || event.altKey
-        || isTypingTarget(event.target)
-        || useSelectionStore.getState().dialog !== null
-        || ownsChartKeyboard(event)
-        || hasOpenOverlay()
-      ) {
-        return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isBlockedReplayKeyEvent(event)) return;
+      if (event.key === " ") {
+        if (isInteractiveTarget(event.target, SPACE_INTERACTIVE_SELECTOR) || !canStartRef.current) return;
+        event.preventDefault();
+        startTickRef.current();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        exitActiveReplay();
       }
-      if (!canStartRef.current) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      startTickRef.current();
     };
-    const onBubbleKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.key !== "Escape"
-        || event.defaultPrevented
-        || event.isComposing
-        || event.ctrlKey
-        || event.metaKey
-        || event.altKey
-        || isTypingTarget(event.target)
-        || useSelectionStore.getState().dialog !== null
-        || ownsChartKeyboard(event)
-        || hasOpenOverlay()
-      ) {
-        return;
-      }
-      event.preventDefault();
-      exitActiveReplay();
-    };
-    window.addEventListener("keydown", onCaptureKeyDown, true);
-    window.addEventListener("keydown", onBubbleKeyDown);
-    return () => {
-      window.removeEventListener("keydown", onCaptureKeyDown, true);
-      window.removeEventListener("keydown", onBubbleKeyDown);
-    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, [onWorkspace]);
 
   return null;
