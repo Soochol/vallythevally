@@ -86,6 +86,7 @@ impl KisMarketStream {
             notice_wanted: notices.as_ref().map(KisNotices::watch_wanted),
             notices: notices.clone(),
             seats: seats.clone(),
+            awaiting_replan: false,
             registered: BTreeSet::new(),
             open: false,
             index_cumulative: HashMap::new(),
@@ -352,6 +353,7 @@ struct Bridge {
     notices: Option<KisNotices>,
     seats: Arc<KisSeats>,
     notice_wanted: Option<watch::Receiver<Option<crate::config::Secret<String>>>>,
+    awaiting_replan: bool,
     registered: BTreeSet<Subscription>,
     open: bool,
     index_cumulative: HashMap<IndexCode, u64>,
@@ -366,7 +368,10 @@ impl Bridge {
         loop {
             let proceed = tokio::select! {
                 biased;
-                changed = self.desired.changed() => changed.is_ok(),
+                changed = self.desired.changed() => {
+                    self.awaiting_replan = false;
+                    changed.is_ok()
+                }
                 changed = self.venue.changed() => changed.is_ok(),
                 changed = self.directory.changed(), if directory_alive => {
                     directory_alive = changed.is_ok();
@@ -375,8 +380,10 @@ impl Bridge {
                 changed = async { self.notice_wanted.as_mut().expect("체결통보 구독 바람").changed().await }, if self.notice_wanted.is_some() => {
                     if changed.is_err() {
                         self.notice_wanted = None;
+                        self.awaiting_replan = false;
                         true
                     } else {
+                        self.awaiting_replan = self.notices.as_ref().is_some_and(KisNotices::wanted);
                         self.send(StreamEvent::SeatsChanged).await
                     }
                 }
@@ -399,13 +406,15 @@ impl Bridge {
     fn sync_registrations(&mut self) {
         let mut wanted = subscriptions(&self.desired.borrow(), *self.venue.borrow(), self.directory.borrow().as_deref());
         let notice = self.notices.as_ref().and_then(KisNotices::subscription);
-        if wanted.len() > self.seats.market_capacity() {
+        if self.awaiting_replan && wanted.len() > self.seats.limit() && wanted.len() <= self.seats.market_capacity() {
+            return;
+        }
+        self.awaiting_replan = false;
+        if wanted.len() > self.seats.limit() {
             tracing::warn!(wanted = wanted.len(), limit = self.seats.limit(), "한투 실시간 자리보다 많이 요청돼 자리 수만큼만 등록합니다");
             wanted = wanted.into_iter().take(self.seats.limit()).collect();
-            wanted.extend(notice);
-        } else if wanted.len() <= self.seats.limit() {
-            wanted.extend(notice);
         }
+        wanted.extend(notice);
         if wanted != self.registered {
             self.vi.keep_only(&wanted);
             self.session.set_desired(wanted.clone());
@@ -668,10 +677,23 @@ mod tests {
 
     impl BridgeRig {
         fn new() -> BridgeRig {
+            BridgeRig::with_seats(0, None)
+        }
+
+        fn with_seats(reserved: usize, notice_hts_id: Option<&str>) -> BridgeRig {
             let dir = tempfile::tempdir().unwrap();
             let clock = Clock::fake(crate::clock::kst(KstDate::new(2026, 11, 24).unwrap(), 9, 30, 0));
             let credentials = KisCredentials { app_key: Secret::new("key".into()), app_secret: Secret::new("secret".into()) };
             let auth = KisAuth::new(credentials, dir.path().join("token.json"), Arc::new(NeverAnswers), clock.clone());
+            let notices = notice_hts_id.map(|hts_id| {
+                let notices = KisNotices::new(None, auth.clone(), watch::channel(crate::kiwoom::link::LinkState::Disconnected).1);
+                notices.want(Some(Secret::new(hts_id.to_owned())));
+                notices
+            });
+            let seats = Arc::new(match &notices {
+                Some(notices) => KisSeats::with_notices(reserved, notices.clone()),
+                None => KisSeats::new(reserved),
+            });
             let (session, session_events) = KisStream::spawn(Box::new(NeverConnects), auth);
             let (desired, desired_rx) = watch::channel(DesiredFeeds::new());
             let (venue, venue_rx) = watch::channel(Venue::Combined);
@@ -686,9 +708,10 @@ mod tests {
                 directory: directory_rx,
                 out,
                 clock,
-                notices: None,
-                seats: Arc::new(KisSeats::new(0)),
-                notice_wanted: None,
+                notice_wanted: notices.as_ref().map(KisNotices::watch_wanted),
+                notices,
+                seats,
+                awaiting_replan: false,
                 registered: BTreeSet::new(),
                 open: false,
                 index_cumulative: HashMap::new(),
@@ -810,5 +833,23 @@ mod tests {
         assert_eq!(KisSeats::new(0).limit(), 40);
         assert_eq!(KisSeats::new(1).limit(), 39);
         assert_eq!(KisSeats::new(99).limit(), 0);
+    }
+
+    #[tokio::test]
+    async fn sync_registrations_keeps_fill_notice_when_wanted_equals_market_capacity() {
+        for reserved in [0, 5] {
+            let mut rig = BridgeRig::with_seats(reserved, Some("fakehts"));
+            let capacity = rig.bridge.seats.market_capacity();
+            let limit = rig.bridge.seats.limit();
+            assert_eq!(capacity, limit + 1);
+            let feeds: DesiredFeeds = (1..=capacity)
+                .map(|i| (Symbol::parse(&format!("{i:06}")).unwrap(), BTreeSet::from([StreamKind::Trades])))
+                .collect();
+            rig.desired.send_replace(feeds);
+            rig.bridge.sync_registrations();
+            let notice = Subscription { tr_id: crate::kis::notice::FILL_NOTICE_TR_ID.to_owned(), tr_key: "fakehts".to_owned() };
+            assert!(rig.bridge.registered.contains(&notice), "reserved={reserved}에서 체결통보가 등록돼야 한다");
+            assert_eq!(rig.bridge.registered.len(), capacity);
+        }
     }
 }

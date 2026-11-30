@@ -137,7 +137,12 @@ export function putJson<T>(path: string, body: unknown, opts: SendOptions = {}):
 }
 
 export async function deleteJson(path: string, opts: SendOptions = {}): Promise<void> {
-  await request(path, { method: "DELETE", signal: opts.signal, keepalive: opts.keepalive });
+  await request(path, {
+    method: "DELETE",
+    signal: opts.signal,
+    keepalive: opts.keepalive,
+    headers: { "Content-Type": "application/json", ...opts.headers },
+  });
 }
 
 export interface SendOptions {
