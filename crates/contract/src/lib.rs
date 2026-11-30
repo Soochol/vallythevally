@@ -1,4 +1,5 @@
 pub mod device;
+pub mod documents;
 pub mod envelope;
 pub mod feed;
 pub mod gateway;

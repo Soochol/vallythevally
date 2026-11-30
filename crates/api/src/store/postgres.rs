@@ -1,20 +1,101 @@
-use super::{AccountSlot, CellSlot, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_IDLE_SECONDS, SESSION_ABSOLUTE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use super::{AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_IDLE_SECONDS, SESSION_ABSOLUTE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
+use crate::documents::{Decision, DocumentRow, Mutation, decide};
 use crate::secrets::{Secret, random_bytes, sha256};
 use contract::device::DevicePublicKey;
+use contract::documents::{ACCOUNT_DOCUMENT_BYTES, MAX_ACCOUNT_DOCUMENTS, DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
 use contract::session::LoginProvider;
 use contract::ticket::{AccountId, CellId};
-use sqlx::postgres::PgPoolOptions;
+use serde::{Deserialize, Serialize};
+use sqlx::postgres::{PgListener, PgPoolOptions, PgRow};
 use sqlx::{PgPool, Row};
 use std::collections::HashMap;
+use std::time::Duration;
+use tokio::sync::broadcast;
 
 const ACCOUNT_CREATION_LOCK: i64 = 0x7469_6b6b_0001;
 const CELL_ASSIGNMENT_LOCK: i64 = 0x7469_6b6b_0002;
 const PENDING_LOGIN_LOCK: i64 = 0x7469_6b6b_0003;
+const CHANGE_CHANNEL: &str = "tikk_documents";
+const DOCUMENT_COLUMNS: &str = "kind, id, version, deleted, body, size, seq, updated_at_ms";
+
+#[derive(Serialize, Deserialize)]
+struct ChangeNotice {
+    account: AccountId,
+    change: DocumentChange,
+}
 
 #[derive(Clone)]
 pub struct PgStore {
     pool: PgPool,
+    changes: broadcast::Sender<ChangeSignal>,
+}
+
+struct LoadedDocument {
+    kind: DocumentKind,
+    id: String,
+    row: DocumentRow,
+    seq: i64,
+    updated_at_ms: i64,
+}
+
+fn loaded(row: &PgRow) -> Option<LoadedDocument> {
+    let body = match row.get::<Option<String>, _>("body") {
+        Some(text) => Some(serde_json::from_str(&text).ok()?),
+        None => None,
+    };
+    Some(LoadedDocument {
+        kind: DocumentKind::parse(row.get::<&str, _>("kind"))?,
+        id: row.get("id"),
+        row: DocumentRow { version: row.get("version"), deleted: row.get("deleted"), body, size: usize::try_from(row.get::<i64, _>("size")).ok()? },
+        seq: row.get("seq"),
+        updated_at_ms: row.get("updated_at_ms"),
+    })
+}
+
+impl LoadedDocument {
+    fn stored(&self) -> StoredDocument {
+        stored(self.kind, &self.id, &self.row, self.updated_at_ms)
+    }
+
+    fn change(&self) -> DocumentChange {
+        DocumentChange { seq: self.seq, kind: self.kind, id: self.id.clone(), version: self.row.version, deleted: self.row.deleted }
+    }
+}
+
+async fn listening(pool: &PgPool) -> Result<PgListener, sqlx::Error> {
+    let mut listener = PgListener::connect_with(pool).await?;
+    listener.listen(CHANGE_CHANNEL).await?;
+    Ok(listener)
+}
+
+async fn relay_changes(pool: PgPool, mut listener: PgListener, changes: broadcast::Sender<ChangeSignal>) {
+    loop {
+        match listener.try_recv().await {
+            Ok(Some(notification)) => {
+                if let Ok(notice) = serde_json::from_str::<ChangeNotice>(notification.payload()) {
+                    let _ = changes.send(ChangeSignal::Change(AccountChange { account: notice.account, change: notice.change }));
+                }
+            }
+            Ok(None) => {
+                let _ = changes.send(ChangeSignal::Resync);
+            }
+            Err(error) => {
+                tracing::warn!(%error, "문서 변경 알림 끊김");
+                loop {
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                    match listening(&pool).await {
+                        Ok(fresh) => {
+                            listener = fresh;
+                            break;
+                        }
+                        Err(error) => tracing::warn!(%error, "문서 변경 알림에 다시 붙지 못했다"),
+                    }
+                }
+                let _ = changes.send(ChangeSignal::Resync);
+            }
+        }
+    }
 }
 
 fn account_id(bytes: Vec<u8>) -> Option<AccountId> {
@@ -29,7 +110,10 @@ impl PgStore {
     pub async fn connect(url: &str) -> Result<PgStore, sqlx::Error> {
         let pool = PgPoolOptions::new().max_connections(16).connect(url).await?;
         sqlx::migrate!("./migrations").run(&pool).await?;
-        Ok(PgStore { pool })
+        let changes = broadcast::channel(CHANGE_CHANNEL_CAPACITY).0;
+        let listener = listening(&pool).await?;
+        tokio::spawn(relay_changes(pool.clone(), listener, changes.clone()));
+        Ok(PgStore { pool, changes })
     }
 
     pub async fn purge_expired(&self, now: i64) -> Result<(), sqlx::Error> {
@@ -211,5 +295,84 @@ impl PgStore {
             .await?;
         transaction.commit().await?;
         Ok(CellSlot::Assigned(cell))
+    }
+
+    pub async fn document(&self, account: AccountId, kind: DocumentKind, id: &str) -> Result<Option<StoredDocument>, sqlx::Error> {
+        let query = format!("SELECT {DOCUMENT_COLUMNS} FROM documents WHERE account_id = $1 AND kind = $2 AND id = $3");
+        let row = sqlx::query(sqlx::AssertSqlSafe(query)).bind(account.as_bytes().as_slice()).bind(kind.wire_name()).bind(id).fetch_optional(&self.pool).await?;
+        Ok(row.as_ref().and_then(loaded).map(|document| document.stored()))
+    }
+
+    pub async fn documents(&self, account: AccountId, kind: DocumentKind) -> Result<Vec<StoredDocument>, sqlx::Error> {
+        let query = format!("SELECT {DOCUMENT_COLUMNS} FROM documents WHERE account_id = $1 AND kind = $2 AND NOT deleted ORDER BY id");
+        let rows = sqlx::query(sqlx::AssertSqlSafe(query)).bind(account.as_bytes().as_slice()).bind(kind.wire_name()).fetch_all(&self.pool).await?;
+        Ok(rows.iter().filter_map(loaded).map(|document| document.stored()).collect())
+    }
+
+    pub async fn mutate_document(&self, account: AccountId, kind: DocumentKind, id: &str, mutation: Mutation, now_ms: i64) -> Result<DocumentOutcome, sqlx::Error> {
+        let owner = account.as_bytes().as_slice();
+        let mut transaction = self.pool.begin().await?;
+        let counters = sqlx::query("SELECT document_seq, document_bytes, document_count FROM accounts WHERE id = $1 FOR UPDATE").bind(owner).fetch_optional(&mut *transaction).await?;
+        let Some(counters) = counters else { return Ok(DocumentOutcome::NotFound) };
+        let (document_seq, document_bytes, document_count): (i64, i64, i64) = (counters.get("document_seq"), counters.get("document_bytes"), counters.get("document_count"));
+        let query = format!("SELECT {DOCUMENT_COLUMNS} FROM documents WHERE account_id = $1 AND kind = $2 AND id = $3");
+        let current = sqlx::query(sqlx::AssertSqlSafe(query)).bind(owner).bind(kind.wire_name()).bind(id).fetch_optional(&mut *transaction).await?;
+        let current = current.as_ref().and_then(loaded);
+        let row = match decide(kind, current.as_ref().map(|document| &document.row), mutation) {
+            Decision::Write(row) => row,
+            Decision::Conflict => return Ok(DocumentOutcome::Conflict(current.map(|document| document.stored()))),
+            Decision::NotFound => return Ok(DocumentOutcome::NotFound),
+            Decision::Invalid(reason) => return Ok(DocumentOutcome::Invalid(reason)),
+        };
+        let old_size = current.as_ref().map_or(0, |document| document.row.size);
+        let bytes = usize::try_from(document_bytes).unwrap_or(usize::MAX).saturating_sub(old_size).saturating_add(row.size);
+        let count = usize::try_from(document_count).unwrap_or(usize::MAX).saturating_add(usize::from(current.is_none()));
+        if bytes > ACCOUNT_DOCUMENT_BYTES || count > MAX_ACCOUNT_DOCUMENTS {
+            return Ok(DocumentOutcome::AccountFull);
+        }
+        let seq = document_seq + 1;
+        let body = row.body.as_ref().map(serde_json::Value::to_string);
+        sqlx::query(
+            "INSERT INTO documents (account_id, kind, id, version, deleted, body, size, seq, updated_at_ms) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (account_id, kind, id) DO UPDATE SET version = EXCLUDED.version, deleted = EXCLUDED.deleted, body = EXCLUDED.body, size = EXCLUDED.size, seq = EXCLUDED.seq, updated_at_ms = EXCLUDED.updated_at_ms",
+        )
+        .bind(owner)
+        .bind(kind.wire_name())
+        .bind(id)
+        .bind(row.version)
+        .bind(row.deleted)
+        .bind(body)
+        .bind(i64::try_from(row.size).unwrap_or(i64::MAX))
+        .bind(seq)
+        .bind(now_ms)
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query("UPDATE accounts SET document_seq = $1, document_bytes = $2, document_count = $3 WHERE id = $4")
+            .bind(seq)
+            .bind(i64::try_from(bytes).unwrap_or(i64::MAX))
+            .bind(i64::try_from(count).unwrap_or(i64::MAX))
+            .bind(owner)
+            .execute(&mut *transaction)
+            .await?;
+        let change = DocumentChange { seq, kind, id: id.to_owned(), version: row.version, deleted: row.deleted };
+        let notice = serde_json::to_string(&ChangeNotice { account, change }).unwrap_or_default();
+        sqlx::query("SELECT pg_notify($1, $2)").bind(CHANGE_CHANNEL).bind(notice).execute(&mut *transaction).await?;
+        transaction.commit().await?;
+        Ok(DocumentOutcome::Written(stored(kind, id, &row, now_ms)))
+    }
+
+    pub async fn changes(&self, account: AccountId, after: i64, limit: usize) -> Result<DocumentChanges, sqlx::Error> {
+        let query = format!("SELECT {DOCUMENT_COLUMNS} FROM documents WHERE account_id = $1 AND seq > $2 ORDER BY seq LIMIT $3");
+        let rows = sqlx::query(sqlx::AssertSqlSafe(query))
+            .bind(account.as_bytes().as_slice())
+            .bind(after)
+            .bind(i64::try_from(limit + 1).unwrap_or(i64::MAX))
+            .fetch_all(&self.pool)
+            .await?;
+        let head: Option<i64> = sqlx::query_scalar("SELECT document_seq FROM accounts WHERE id = $1").bind(account.as_bytes().as_slice()).fetch_optional(&self.pool).await?;
+        Ok(page(rows.iter().filter_map(loaded).map(|document| document.change()).collect(), after, limit, head.unwrap_or(0)))
+    }
+
+    pub fn subscribe_changes(&self) -> broadcast::Receiver<ChangeSignal> {
+        self.changes.subscribe()
     }
 }

@@ -18,7 +18,11 @@ pub const NAVER_SECRET: &str = "naver-secret-must-not-leak-91bc";
 pub const TICKET_SEED: [u8; 32] = [7; 32];
 
 pub async fn fresh_store() -> Store {
-    let Ok(admin) = std::env::var("TIKK_API_TEST_DATABASE_URL") else { return Store::memory() };
+    fresh_store_with_url().await.0
+}
+
+pub async fn fresh_store_with_url() -> (Store, Option<String>) {
+    let Ok(admin) = std::env::var("TIKK_API_TEST_DATABASE_URL") else { return (Store::memory(), None) };
     let mut suffix = [0u8; 8];
     getrandom::fill(&mut suffix).unwrap();
     let name = format!("tikk_api_test_{}", suffix.iter().map(|b| format!("{b:02x}")).collect::<String>());
@@ -27,7 +31,7 @@ pub async fn fresh_store() -> Store {
     pool.close().await;
     let mut url = Url::parse(&admin).unwrap();
     url.set_path(&name);
-    Store::postgres(url.as_str()).await.unwrap()
+    (Store::postgres(url.as_str()).await.unwrap(), Some(url.to_string()))
 }
 
 pub struct Harness {
@@ -35,6 +39,9 @@ pub struct Harness {
     pub idp: FakeIdp,
     pub base: String,
     pub ticket_key: TicketPublicKey,
+    config: ApiConfig,
+    store: Store,
+    store_url: Option<String>,
 }
 
 pub struct Options {
@@ -85,9 +92,24 @@ impl Harness {
         let clock = Arc::new(ManualClock::new(START_SECS * 1000));
         let signer = TicketSigner::from_seed(&TICKET_SEED).unwrap();
         let ticket_key = signer.public_key();
-        let app = api::router(config, fresh_store().await, signer, clock.clone());
+        let (store, store_url) = fresh_store_with_url().await;
+        let app = api::router(config.clone(), store.clone(), signer, clock.clone());
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        Harness { clock, idp, base, ticket_key }
+        Harness { clock, idp, base, ticket_key, config, store, store_url }
+    }
+
+    pub async fn second_instance_base(&self) -> String {
+        let store = match &self.store_url {
+            Some(url) => Store::postgres(url).await.unwrap(),
+            None => self.store.clone(),
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let mut config = self.config.clone();
+        config.public_url = PublicUrl::parse(&base).unwrap();
+        let app = api::router(config, store, TicketSigner::from_seed(&TICKET_SEED).unwrap(), self.clock.clone());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        base
     }
 
     pub fn now_ms(&self) -> i64 {
@@ -130,6 +152,10 @@ pub struct Browser {
 }
 
 impl Browser {
+    pub fn on(&self, base: String) -> Browser {
+        Browser { http: self.http.clone(), base, cookies: self.cookies.clone(), set_cookies: Vec::new() }
+    }
+
     fn cookie_line(&self) -> String {
         self.cookies.iter().map(|(name, value)| format!("{name}={value}")).collect::<Vec<_>>().join("; ")
     }

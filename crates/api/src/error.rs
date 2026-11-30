@@ -79,6 +79,14 @@ impl ApiError {
         Self::new(StatusCode::SERVICE_UNAVAILABLE, "cells_full", "게이트웨이 셀에 자리가 없습니다")
     }
 
+    pub const fn document_not_found() -> Self {
+        Self::new(StatusCode::NOT_FOUND, "document_not_found", "문서가 없습니다")
+    }
+
+    pub const fn account_documents_full() -> Self {
+        Self::new(StatusCode::PAYLOAD_TOO_LARGE, "account_documents_full", "계정 문서 전체 크기 상한을 넘습니다")
+    }
+
     pub const fn from_rejection(status: StatusCode) -> Self {
         match status.as_u16() {
             413 => Self::new(StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large", "본문이 너무 큽니다"),

@@ -1,6 +1,7 @@
 use std::path::Path;
 use std::process::Command;
 
+use contract::documents::*;
 use contract::envelope::*;
 use contract::feed::*;
 use contract::gateway::*;
@@ -91,6 +92,15 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<LoginProvider>(),
         generated::<SessionView>(),
         generated::<ApiErrorBody>(),
+        generated::<DocumentKind>(),
+        generated::<StoredDocument>(),
+        generated::<DocumentWrite>(),
+        generated::<DocumentDelete>(),
+        generated::<DrawingOp>(),
+        generated::<DrawingPatch>(),
+        generated::<DocumentConflict>(),
+        generated::<DocumentChange>(),
+        generated::<DocumentChanges>(),
     ]
 }
 
@@ -136,6 +146,10 @@ fn client_requests_have_no_account_identifier_field() {
         SignedOrderSwitch::decl(),
         TicketRequest::decl(),
         DeviceKeyBinding::decl(),
+        DocumentWrite::decl(),
+        DocumentDelete::decl(),
+        DrawingOp::decl(),
+        DrawingPatch::decl(),
         KeyBundle::decl(),
         BrokerKey::decl(),
         BrokerToken::decl(),
