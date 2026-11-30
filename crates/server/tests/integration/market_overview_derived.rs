@@ -1140,3 +1140,51 @@ async fn shared_mode_rejects_stale_previous_day_derived_snapshots_on_weekday() {
     assert_eq!(body["attribution"]["status"], "failed", "{body}");
     assert_eq!(body["histogram"]["status"], "failed", "{body}");
 }
+
+#[test]
+fn derive_market_snapshot_rejects_mismatched_krx_and_nxt_observation_days() {
+    let yesterday = day(2026, 11, 6);
+    let today = day(2026, 11, 9);
+    let krx = Loaded {
+        header: Header::new(DataKind::SnapshotKrx, yesterday, AS_OF - 86_400, AS_OF - 86_400, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]),
+        body: SnapshotBody {
+            closing: true,
+            requested: 1,
+            missing: 0,
+            stocks: vec![row("005930", "20261106", 50_000, 50_000, 5_000)],
+            indices: vec![],
+        },
+    };
+    let nxt = Loaded {
+        header: Header::new(DataKind::SnapshotNxt, today, AS_OF, AS_OF, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]),
+        body: SnapshotBody {
+            closing: false,
+            requested: 1,
+            missing: 0,
+            stocks: vec![row("005930", "20261109", 50_500, 50_000, 300)],
+            indices: vec![],
+        },
+    };
+    let catalog = StockCatalog::default();
+    let closes = HashMap::new();
+    let card = derive_market_snapshot(&DerivedInputs {
+        scope: MarketOverviewScope::All,
+        phase: MarketOverviewPhase::PreMarket,
+        combined: None,
+        krx: Some(&krx),
+        nxt: Some(&nxt),
+        overview_index: None,
+        catalog: &catalog,
+        closes: &closes,
+        latest_day: None,
+        trading_days: &[],
+    });
+    match card.venue_share {
+        server::market_overview::MarketOverviewPart::Failed { error } => {
+            assert_eq!(error.code, server::api::ApiErrorCode::NotPrepared);
+        }
+        server::market_overview::MarketOverviewPart::Ok { value } => {
+            panic!("expected NotPrepared for mismatched venue days, got {value:?}");
+        }
+    }
+}

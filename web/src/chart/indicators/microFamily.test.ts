@@ -806,4 +806,170 @@ describe("MicroIndicatorController", () => {
     expect(ctl.foreignBrokerFlowRow(brokerConfig, t1529, TOKENS, null).values[1]?.text).toBe("누적 순매수 +2,500주");
     ctl.dispose();
   });
+
+  test("excludes pre-HTTP live trades from dayTradedWon when programFlow loads after tickCvd and ignores stale post-HTTP ticks", async () => {
+    const t1255 = Math.floor(Date.parse("2026-11-24T12:55:00+09:00") / 1000);
+    const t1259 = Math.floor(Date.parse("2026-11-24T12:59:00+09:00") / 1000);
+    const t1300 = Math.floor(Date.parse("2026-11-24T13:00:00+09:00") / 1000);
+    const bars: Bar[] = [
+      { t: t1255, o: 70000, h: 70500, l: 69900, c: 70200, v: 1000 },
+      { t: t1300, o: 70200, h: 70600, l: 70100, c: 70400, v: 1000 },
+    ];
+    const shareConfig: IndicatorConfig = {
+      ...PROGRAM_CONFIG,
+      spec: { kind: "programFlow", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: true },
+    };
+    let configs: IndicatorConfig[] = [CVD_CONFIG];
+
+    const ctl = new MicroIndicatorController(
+      {
+        bars: () => bars,
+        tokens: () => TOKENS,
+        configs: () => configs,
+        onTickCvdChanged: () => {},
+        onProgramChanged: () => {},
+        onTapeVelocityChanged: () => {},
+        onForeignBrokerChanged: () => {},
+      },
+      {
+        fetchTickCvd: async () => ({
+          symbol: "005930",
+          period: "1m",
+          state: "ready",
+          points: [{ t: t1255, whaleNetMillionWon: 50, largeNetMillionWon: 0, midNetMillionWon: 0, retailNetMillionWon: 0 }],
+        }),
+        fetchProgramSeries: async () => ({
+          symbol: "005930",
+          period: "1m",
+          state: "ready",
+          points: [
+            {
+              t: t1300,
+              netBuyAmountMillionWon: 200,
+              netBuyQty: 3000,
+              buyAmountMillionWon: 500,
+              sellAmountMillionWon: 300,
+              programSharePct: 20,
+              dayTradedMillionWon: 4000,
+            },
+          ],
+        }),
+      },
+    );
+
+    ctl.setTarget({ symbol: "005930", period: "1m" });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    ctl.applyLiveTrades("005930", [
+      { t: t1255 + 10, price: 100_000, qty: 10_000, venue: "krx", strength: null },
+      { t: t1259 + 20, price: 100_000, qty: 5_000, venue: "krx", strength: null },
+      { t: t1300 + 5, price: 100_000, qty: 2_000, venue: "krx", strength: null },
+    ]);
+
+    configs = [CVD_CONFIG, shareConfig];
+    ctl.syncFeeds();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    ctl.applyLiveTrades("005930", [
+      { t: t1255 + 30, price: 100_000, qty: 10_000, venue: "krx", strength: null },
+      { t: t1300 + 20, price: 100_000, qty: 5_000, venue: "krx", strength: null },
+    ]);
+    ctl.applyLiveProgram("005930", {
+      t: t1300 + 25,
+      price: 70_400,
+      sellQty: 3000,
+      sellAmount: 300,
+      buyQty: 6000,
+      buyAmount: 600,
+      netQty: 3000,
+      netQtyChange: 0,
+      netAmount: 300,
+      netAmountChange: 100,
+    });
+
+    expect(ctl.programPointAt(t1300)?.programSharePct).toBeCloseTo(20, 4);
+    expect(ctl.programFlowRow(shareConfig, t1300, TOKENS, null).values.map((v) => v.text)).toEqual(["순매수 +3.00억", "비중 20.0%"]);
+    ctl.dispose();
+  });
+
+  test("retains pre-HTTP live trades newer than the latest HTTP bucket end while discarding earlier buckets", async () => {
+    const t1258 = Math.floor(Date.parse("2026-11-24T12:58:00+09:00") / 1000);
+    const t1259 = Math.floor(Date.parse("2026-11-24T12:59:00+09:00") / 1000);
+    const t1300 = Math.floor(Date.parse("2026-11-24T13:00:00+09:00") / 1000);
+    const bars: Bar[] = [{ t: t1300, o: 70000, h: 70500, l: 69900, c: 70200, v: 1000 }];
+    const shareConfig: IndicatorConfig = {
+      ...PROGRAM_CONFIG,
+      spec: { kind: "programFlow", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: true },
+    };
+    let configs: IndicatorConfig[] = [CVD_CONFIG];
+
+    const ctl = new MicroIndicatorController(
+      {
+        bars: () => bars,
+        tokens: () => TOKENS,
+        configs: () => configs,
+        onTickCvdChanged: () => {},
+        onProgramChanged: () => {},
+        onTapeVelocityChanged: () => {},
+        onForeignBrokerChanged: () => {},
+      },
+      {
+        fetchTickCvd: async () => ({
+          symbol: "005930",
+          period: "1m",
+          state: "ready",
+          points: [{ t: t1258, whaleNetMillionWon: 0, largeNetMillionWon: 0, midNetMillionWon: 0, retailNetMillionWon: 0 }],
+        }),
+        fetchProgramSeries: async () => ({
+          symbol: "005930",
+          period: "1m",
+          state: "ready",
+          points: [
+            {
+              t: t1259,
+              netBuyAmountMillionWon: 180,
+              netBuyQty: 2900,
+              buyAmountMillionWon: 480,
+              sellAmountMillionWon: 300,
+              programSharePct: 20.5,
+              dayTradedMillionWon: 3800,
+            },
+          ],
+        }),
+      },
+    );
+
+    ctl.setTarget({ symbol: "005930", period: "1m" });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    ctl.applyLiveTrades("005930", [
+      { t: t1258 + 10, price: 100_000, qty: 10_000, venue: "krx", strength: null },
+      { t: t1259 + 30, price: 100_000, qty: 5_000, venue: "krx", strength: null },
+      { t: t1300 + 5, price: 100_000, qty: 2_000, venue: "krx", strength: null },
+    ]);
+
+    configs = [CVD_CONFIG, shareConfig];
+    ctl.syncFeeds();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    ctl.applyLiveProgram("005930", {
+      t: t1300 + 15,
+      price: 70_200,
+      sellQty: 3000,
+      sellAmount: 300,
+      buyQty: 5000,
+      buyAmount: 500,
+      netQty: 2000,
+      netQtyChange: 0,
+      netAmount: 200,
+      netAmountChange: 20,
+    });
+
+    expect(ctl.programPointAt(t1300)?.programSharePct).toBeCloseTo(20, 4);
+    ctl.dispose();
+  });
 });
