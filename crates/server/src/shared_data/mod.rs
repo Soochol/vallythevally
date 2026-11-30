@@ -199,15 +199,23 @@ impl SharedData {
     pub fn start(self: &Arc<Self>, settings: Option<&SharedDataSettings>) -> Option<tokio::task::JoinHandle<()>> {
         let settings = settings?.clone();
         self.enable(settings.dir.clone());
+        Some(self.spawn_poller(settings.dir, settings.poll))
+    }
+
+    pub fn start_passive(self: &Arc<Self>, dir: PathBuf, poll: Duration) -> tokio::task::JoinHandle<()> {
+        self.spawn_poller(dir, poll)
+    }
+
+    fn spawn_poller(self: &Arc<Self>, dir: PathBuf, poll: Duration) -> tokio::task::JoinHandle<()> {
         let data = self.clone();
-        Some(tokio::spawn(async move {
-            let mut tick = tokio::time::interval(settings.poll);
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(poll);
             tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
                 tick.tick().await;
-                data.poll_once(&settings.dir).await;
+                data.poll_once(&dir).await;
             }
-        }))
+        })
     }
 
     pub async fn poll_once(self: &Arc<Self>, dir: &std::path::Path) {
@@ -216,16 +224,16 @@ impl SharedData {
         if let Err(e) = tokio::task::spawn_blocking(move || {
             data.probe.poll(&dir);
             data.probe_feed.poll(&dir);
+            for venue in Venue::ALL {
+                data.snapshot(venue).poll(&dir);
+            }
             data.rankings.poll(&dir);
             data.kiwoom_themes.poll(&dir);
             data.intraday_themes.poll(&dir);
             data.vi_events.poll(&dir);
             data.market_overview.poll(&dir);
-            data.minutes.poll(&dir);
             data.market_samples.poll(&dir);
-            for venue in Venue::ALL {
-                data.snapshot(venue).poll(&dir);
-            }
+            data.minutes.poll(&dir);
         })
         .await
         {

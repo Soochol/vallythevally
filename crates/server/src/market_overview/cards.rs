@@ -12,7 +12,7 @@ use super::samples::{Sample, SampleValue};
 use super::shared;
 use super::session::{observation_day, phase};
 use super::snapshot_store::{PersistParams, SnapshotMetric, SnapshotScope, load_snapshot, persist_snapshot};
-use super::MarketOverview;
+use super::{IndexQuoteSnapshot, MarketOverview};
 use crate::api::{self, ApiErrorBody, Broker, Market};
 use crate::bars::BarError;
 use crate::clock::Clock;
@@ -105,8 +105,23 @@ pub async fn index(State(st): State<Arc<AppState>>, Query(query): Query<HashMap<
 }
 
 pub async fn index_card(env: &CardEnv<'_>, market: Market) -> MarketOverviewIndexCard {
+    let started = env.book.ticket();
     let mut answers = Answers::new(env.broker);
-    let index = part(answers.ask(env, env.source.index(market, env.priority)).await.map(index_dto));
+    let result = answers.ask(env, env.source.index(market, env.priority)).await;
+    if let Ok(snapshot) = &result {
+        env.book.cache_index_quote(
+            env.clock.now(),
+            env.broker,
+            market,
+            IndexQuoteSnapshot {
+                level: snapshot.whole.level,
+                change_rate: snapshot.whole.change_rate,
+                trade_value_eok: snapshot.whole.trade_value_eok,
+            },
+            started,
+        );
+    }
+    let index = part(result.map(index_dto));
     MarketOverviewIndexCard { context: answers.context(env.clock, market), index }
 }
 

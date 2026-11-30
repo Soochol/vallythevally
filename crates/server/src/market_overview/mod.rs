@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use axum::routing::get;
-use domain::{KstDate, KstTime};
+use domain::{KstDate, KstTime, StockCode};
 
 use crate::api::{Broker, Market};
 use crate::financials::store::SecurityDisclosures;
@@ -34,6 +34,83 @@ pub use kiwoom_overview::KiwoomOverview;
 pub use sampler::{investors as investor_sample, program as program_sample, start};
 pub use samples::{Sample, SampleBook, SampleValue};
 pub use session::{SAMPLE_INTERVAL_SECS, is_sampling_minute, minute_floor, observation_day, phase};
+
+const INDEX_QUOTE_TTL_SECS: i64 = 60;
+const LIVE_NXT_TRADE_TTL_SECS: i64 = 60;
+
+#[derive(Debug, Clone, Copy)]
+pub struct IndexQuoteSnapshot {
+    pub level: f64,
+    pub change_rate: f64,
+    pub trade_value_eok: f64,
+}
+
+#[derive(Clone, Copy)]
+struct CachedIndexQuote {
+    fetched_at: KstTime,
+    quote: IndexQuoteSnapshot,
+}
+
+#[derive(Default)]
+struct IndexQuotes {
+    observation_day: Option<KstDate>,
+    filled_in: Option<GenerationTicket>,
+    entries: HashMap<(Broker, Market), CachedIndexQuote>,
+}
+
+#[derive(Clone)]
+pub(crate) struct CachedNxtTrade {
+    pub(crate) fetched_at: KstTime,
+    pub(crate) million_won_by_code: Arc<HashMap<StockCode, u64>>,
+}
+
+#[derive(Default)]
+struct LiveNxtTradeState {
+    observation_day: Option<KstDate>,
+    filled_in: Option<GenerationTicket>,
+    cached: Option<CachedNxtTrade>,
+}
+
+#[derive(Default)]
+pub(crate) struct LiveNxtTradeCache {
+    state: Mutex<LiveNxtTradeState>,
+    flight: tokio::sync::Mutex<()>,
+}
+
+impl LiveNxtTradeCache {
+    pub(crate) fn get_fresh(&self, now: KstTime, generation: GenerationTicket) -> Option<CachedNxtTrade> {
+        let mut state = self.state.lock().expect("NXT 거래대금 캐시 잠금");
+        state.roll(now, generation);
+        state
+            .cached
+            .as_ref()
+            .filter(|entry| (0..LIVE_NXT_TRADE_TTL_SECS).contains(&(now.unix() - entry.fetched_at.unix())))
+            .cloned()
+    }
+
+    pub(crate) fn store(&self, now: KstTime, generation: GenerationTicket, started: GenerationTicket, million_won_by_code: Arc<HashMap<StockCode, u64>>) {
+        let mut state = self.state.lock().expect("NXT 거래대금 캐시 잠금");
+        state.roll(now, generation);
+        if started == generation {
+            state.cached = Some(CachedNxtTrade { fetched_at: now, million_won_by_code });
+        }
+    }
+
+    pub(crate) async fn lock_flight(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.flight.lock().await
+    }
+}
+
+impl LiveNxtTradeState {
+    fn roll(&mut self, now: KstTime, generation: GenerationTicket) {
+        let day = observation_day(now);
+        if self.observation_day != Some(day) || self.filled_in != Some(generation) {
+            self.observation_day = Some(day);
+            self.filled_in = Some(generation);
+            self.cached = None;
+        }
+    }
+}
 
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
@@ -60,6 +137,8 @@ struct InvestorDays {
 pub struct MarketOverview {
     pub samples: SampleBook,
     investor_days: Mutex<InvestorDays>,
+    index_quotes: Mutex<IndexQuotes>,
+    pub(crate) live_nxt_trade: LiveNxtTradeCache,
     chosen: Mutex<Option<Arc<dyn OverviewSource>>>,
     generation: SourceGeneration,
     pub(crate) derived_ma_cache: derived::DerivedMaCache,
@@ -80,12 +159,33 @@ impl MarketOverview {
         MarketOverview {
             samples: SampleBook::with_generation(generation.clone()),
             investor_days: Mutex::default(),
+            index_quotes: Mutex::default(),
+            live_nxt_trade: LiveNxtTradeCache::default(),
             chosen: Mutex::default(),
             generation,
             derived_ma_cache: derived::DerivedMaCache::default(),
             financial_db_path: Mutex::default(),
             disclosure_cache: disclosures::DisclosureCache::default(),
             snapshot_throttle: snapshot_store::SnapshotThrottle::default(),
+        }
+    }
+
+    pub fn cached_index_quote(&self, now: KstTime, broker: Broker, market: Market) -> Option<IndexQuoteSnapshot> {
+        let mut cache = self.index_quotes.lock().expect("지수 시세 캐시 잠금");
+        cache.roll(now, self.generation.ticket());
+        cache
+            .entries
+            .get(&(broker, market))
+            .filter(|entry| (0..INDEX_QUOTE_TTL_SECS).contains(&(now.unix() - entry.fetched_at.unix())))
+            .map(|entry| entry.quote)
+    }
+
+    pub fn cache_index_quote(&self, now: KstTime, broker: Broker, market: Market, quote: IndexQuoteSnapshot, started: GenerationTicket) {
+        let mut cache = self.index_quotes.lock().expect("지수 시세 캐시 잠금");
+        let current = self.generation.ticket();
+        cache.roll(now, current);
+        if started == current {
+            cache.entries.insert((broker, market), CachedIndexQuote { fetched_at: now, quote });
         }
     }
 
@@ -136,6 +236,17 @@ impl InvestorDays {
             self.observation_day = Some(day);
             self.filled_in = Some(generation);
             self.days.clear();
+        }
+    }
+}
+
+impl IndexQuotes {
+    fn roll(&mut self, now: KstTime, generation: GenerationTicket) {
+        let day = observation_day(now);
+        if self.observation_day != Some(day) || self.filled_in != Some(generation) {
+            self.observation_day = Some(day);
+            self.filled_in = Some(generation);
+            self.entries.clear();
         }
     }
 }

@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use domain::{StockCode, Symbol};
 
@@ -14,6 +14,7 @@ use crate::api::SymbolCode;
 use crate::financials::store::{SecurityDisclosures, Store};
 
 const MAX_DISCLOSURES: usize = 30;
+const LEGACY_REFRESH_COOLDOWN: Duration = Duration::from_secs(5 * 60);
 const CONTRACT_KEYWORDS: [&str; 5] = ["단일판매", "공급계약", "수주", "기술이전", "라이선스"];
 const SHAREHOLDER_KEYWORDS: [&str; 7] = ["자기주식", "자사주", "소각", "배당", "현금배당", "주식배당", "무상증자"];
 const EARNINGS_KEYWORDS: [&str; 4] = ["잠정실적", "영업(잠정)실적", "매출액또는손익구조", "실적"];
@@ -110,6 +111,7 @@ pub fn build_disclosure_radar(
 struct FileStamp {
     len: u64,
     modified_nanos: u128,
+    identity: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,6 +121,16 @@ struct DbStamp {
     wal: Option<FileStamp>,
 }
 
+#[cfg(unix)]
+fn file_identity(meta: &std::fs::Metadata) -> u64 {
+    std::os::unix::fs::MetadataExt::ino(meta)
+}
+
+#[cfg(not(unix))]
+fn file_identity(_meta: &std::fs::Metadata) -> u64 {
+    0
+}
+
 fn file_stamp(path: &Path) -> Option<FileStamp> {
     let meta = std::fs::metadata(path).ok()?;
     let modified_nanos = meta
@@ -126,7 +138,7 @@ fn file_stamp(path: &Path) -> Option<FileStamp> {
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map_or(0, |d| d.as_nanos());
-    Some(FileStamp { len: meta.len(), modified_nanos })
+    Some(FileStamp { len: meta.len(), modified_nanos, identity: file_identity(&meta) })
 }
 
 fn db_stamp(path: &Path) -> Option<DbStamp> {
@@ -139,25 +151,52 @@ fn db_stamp(path: &Path) -> Option<DbStamp> {
 
 struct CachedDisclosures {
     stamp: DbStamp,
+    revision: Option<i64>,
+    loaded_at: Instant,
     rows: Arc<Vec<SecurityDisclosures>>,
+}
+
+struct OpenStore {
+    path: PathBuf,
+    main_identity: u64,
+    store: Store,
 }
 
 #[derive(Default)]
 pub(crate) struct DisclosureCache {
     cached: Mutex<Option<CachedDisclosures>>,
+    store: Mutex<Option<OpenStore>>,
+    reload_lock: tokio::sync::Mutex<()>,
 }
 
 impl DisclosureCache {
     pub(crate) fn clear(&self) {
         *self.cached.lock().expect("공시 캐시 잠금") = None;
+        *self.store.lock().expect("공시 저장소 잠금") = None;
     }
 
-    pub(crate) async fn load(&self, path: &Path) -> Option<Arc<Vec<SecurityDisclosures>>> {
-        let stamp = db_stamp(path)?;
-        if let Some(entry) = self.cached.lock().expect("공시 캐시 잠금").as_ref()
-            && entry.stamp == stamp
+    fn fast_hit(&self, stamp: &DbStamp) -> Option<Arc<Vec<SecurityDisclosures>>> {
+        let guard = self.cached.lock().expect("공시 캐시 잠금");
+        let entry = guard.as_ref()?;
+        if entry.stamp == *stamp {
+            return Some(entry.rows.clone());
+        }
+        if entry.stamp.path == stamp.path
+            && entry.stamp.main.identity == stamp.main.identity
+            && entry.revision.is_none()
+            && entry.loaded_at.elapsed() < LEGACY_REFRESH_COOLDOWN
         {
             return Some(entry.rows.clone());
+        }
+        None
+    }
+
+    async fn open_or_reuse_store(&self, path: &Path, main_identity: u64) -> Option<Store> {
+        if let Some(open) = self.store.lock().expect("공시 저장소 잠금").as_ref()
+            && open.path == path
+            && open.main_identity == main_identity
+        {
+            return Some(open.store.clone());
         }
         let store = match Store::open_read_only(path).await {
             Ok(Some(store)) => store,
@@ -167,14 +206,60 @@ impl DisclosureCache {
                 return None;
             }
         };
-        let rows = match store.all_security_disclosures().await {
-            Ok(rows) => Arc::new(rows),
+        *self.store.lock().expect("공시 저장소 잠금") = Some(OpenStore {
+            path: path.to_owned(),
+            main_identity,
+            store: store.clone(),
+        });
+        Some(store)
+    }
+
+    pub(crate) async fn load(&self, path: &Path) -> Option<Arc<Vec<SecurityDisclosures>>> {
+        let initial_stamp = db_stamp(path)?;
+        if let Some(rows) = self.fast_hit(&initial_stamp) {
+            return Some(rows);
+        }
+        let _reload = self.reload_lock.lock().await;
+        let stamp = db_stamp(path)?;
+        if let Some(rows) = self.fast_hit(&stamp) {
+            return Some(rows);
+        }
+        let store = self.open_or_reuse_store(path, stamp.main.identity).await?;
+        let cached_rev = {
+            let guard = self.cached.lock().expect("공시 캐시 잠금");
+            guard
+                .as_ref()
+                .filter(|entry| entry.stamp.path == stamp.path && entry.stamp.main.identity == stamp.main.identity)
+                .and_then(|entry| entry.revision)
+        };
+        if let Some(known_rev) = cached_rev
+            && let Ok(Some(current_rev)) = store.disclosures_revision().await
+            && current_rev == known_rev
+        {
+            let mut guard = self.cached.lock().expect("공시 캐시 잠금");
+            if let Some(entry) = guard.as_mut() {
+                entry.stamp = stamp;
+                entry.loaded_at = Instant::now();
+                return Some(entry.rows.clone());
+            }
+        }
+        let (rows, revision) = match store.all_security_disclosures_with_meta().await {
+            Ok((rows, revision)) => (Arc::new(rows), revision),
             Err(error) => {
                 tracing::warn!(path = %path.display(), ?error, "공시 레이더용 공시 목록을 읽지 못했습니다");
-                return None;
+                let guard = self.cached.lock().expect("공시 캐시 잠금");
+                return guard
+                    .as_ref()
+                    .filter(|entry| entry.stamp.path == stamp.path)
+                    .map(|entry| entry.rows.clone());
             }
         };
-        *self.cached.lock().expect("공시 캐시 잠금") = Some(CachedDisclosures { stamp, rows: rows.clone() });
+        *self.cached.lock().expect("공시 캐시 잠금") = Some(CachedDisclosures {
+            stamp,
+            revision,
+            loaded_at: Instant::now(),
+            rows: rows.clone(),
+        });
         Some(rows)
     }
 }

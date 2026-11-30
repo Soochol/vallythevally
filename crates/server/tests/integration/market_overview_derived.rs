@@ -806,3 +806,183 @@ async fn daily_bars_backfill_histogram_when_combined_snapshot_is_missing() {
     let total: u64 = body["histogram"]["value"].as_array().unwrap().iter().map(|b| b["count"].as_u64().unwrap()).sum();
     assert_eq!(total, 2);
 }
+
+#[tokio::test]
+async fn minute_book_fills_venue_share_when_venue_snapshots_are_absent() {
+    use server::shared_data::{MinuteBar, MinuteInstrument, MinuteTrade, MinuteVenue, minute_path};
+
+    let today = day(2026, 11, 9);
+    let listed = vec![
+        listing("005930", "삼성전자", Market::Kospi, 2_000_000, vec![]),
+        listing("247540", "에코프로비엠", Market::Kosdaq, 1_000_000, vec![]),
+    ];
+    let h = Harness::start(at(today, 10, 30, 0), listed, vec![]).await;
+    let path = minute_path(&h.shared, &today.yyyymmdd(), "collect-01");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let header = Header::new(DataKind::Minute, today, AS_OF, AS_OF, vec![SourceKey { key_name: "collect-01".into(), broker: Broker::Kiwoom }]);
+    let bars = [
+        MinuteBar::started_by("005930", MinuteInstrument::Stock, Some(MinuteVenue::Krx), 540, MinuteTrade { price: 70_000.0, volume: 100_000, value: 8_000_000_000, sec: 32_410 }),
+        MinuteBar::started_by("005930", MinuteInstrument::Stock, Some(MinuteVenue::Nxt), 540, MinuteTrade { price: 70_000.0, volume: 20_000, value: 2_000_000_000, sec: 32_410 }),
+        MinuteBar::started_by("247540", MinuteInstrument::Stock, Some(MinuteVenue::Krx), 540, MinuteTrade { price: 100_000.0, volume: 30_000, value: 3_000_000_000, sec: 32_415 }),
+        MinuteBar::started_by("247540", MinuteInstrument::Stock, Some(MinuteVenue::Nxt), 540, MinuteTrade { price: 100_000.0, volume: 10_000, value: 1_000_000_000, sec: 32_415 }),
+    ];
+    let mut lines = serde_json::to_string(&header).unwrap();
+    lines.push('\n');
+    for bar in &bars {
+        lines.push_str(&serde_json::to_string(bar).unwrap());
+        lines.push('\n');
+    }
+    std::fs::write(&path, lines).unwrap();
+    h.poll().await;
+
+    let (status, all) = h.get("/api/market-overview/derived?scope=all").await;
+    assert_eq!(status, 200, "{all}");
+    assert_eq!(all["venueShare"]["status"], "ok");
+    assert!((all["venueShare"]["value"]["krxTradeValueEok"].as_f64().unwrap() - 110.0).abs() < 1e-9);
+    assert!((all["venueShare"]["value"]["nxtTradeValueEok"].as_f64().unwrap() - 30.0).abs() < 1e-9);
+    assert_eq!(h.broker_calls(), 0);
+
+    let (status, kospi) = h.get("/api/market-overview/derived?scope=kospi").await;
+    assert_eq!(status, 200, "{kospi}");
+    assert!((kospi["venueShare"]["value"]["krxTradeValueEok"].as_f64().unwrap() - 80.0).abs() < 1e-9);
+    assert!((kospi["venueShare"]["value"]["nxtTradeValueEok"].as_f64().unwrap() - 20.0).abs() < 1e-9);
+    assert_eq!(h.broker_calls(), 0);
+}
+
+#[tokio::test]
+async fn direct_mode_without_shared_data_resolves_attribution_and_venue_share_from_live_kiwoom_and_persists() {
+    let bar_last = day(2026, 11, 6);
+    let today = day(2026, 11, 9);
+    let days = trading_days_ending(bar_last, 20);
+    let listed = vec![
+        listing("005930", "삼성전자", Market::Kospi, 2_000_000, vec![]),
+        listing("247540", "에코프로비엠", Market::Kosdaq, 1_000_000, vec![]),
+    ];
+    let mut up = vec![100u64; 20];
+    up[19] = 110;
+    let mut down = vec![100u64; 20];
+    down[19] = 95;
+
+    let fake = ScriptedTransport::new();
+    fake.respond_with(
+        "ka20003",
+        200,
+        json!({
+            "all_inds_idex": [
+                {
+                    "stk_cd": "001",
+                    "stk_nm": "종합(KOSPI)",
+                    "cur_prc": "2650.00",
+                    "flu_rt": "+1.20",
+                    "rising": "400",
+                    "stdns": "50",
+                    "fall": "350",
+                    "upl": "2",
+                    "lst": "1",
+                    "trde_prica": "700000"
+                },
+                {
+                    "stk_cd": "101",
+                    "stk_nm": "종합(KOSDAQ)",
+                    "cur_prc": "850.00",
+                    "flu_rt": "+0.80",
+                    "rising": "400",
+                    "stdns": "50",
+                    "fall": "350",
+                    "upl": "2",
+                    "lst": "1",
+                    "trde_prica": "300000"
+                }
+            ],
+            "return_code": 0,
+            "return_msg": "정상"
+        }),
+    );
+    fake.respond_with(
+        "ka10095",
+        200,
+        json!({
+            "atn_stk_infr": [
+                {"stk_cd": "005930_NX", "dt": "20261109", "cntr_tm": "101500", "cur_prc": "110", "base_pric": "100", "open_pric": "100", "high_pric": "110", "low_pric": "100", "trde_qty": "1000", "trde_prica": "200000"},
+                {"stk_cd": "247540_NX", "dt": "20261109", "cntr_tm": "101500", "cur_prc": "95", "base_pric": "100", "open_pric": "100", "high_pric": "100", "low_pric": "95", "trde_qty": "500", "trde_prica": "50000"}
+            ],
+            "return_code": 0,
+            "return_msg": "정상"
+        }),
+    );
+
+    let clock = Clock::fake(at(today, 10, 15, 0));
+    let auth = KiwoomAuth::new(Secret::new("FAKE_KEY".into()), Secret::new("FAKE_SECRET".into()), None);
+    let rest = KiwoomRest::new(fake.transport(), auth, clock.clone());
+    let symbols = Arc::new(SymbolDirectory::default());
+    let symbol_infos: Vec<SymbolInfo> = listed
+        .iter()
+        .map(|item| SymbolInfo {
+            symbol: Symbol::Stock(item.code),
+            name: item.name.clone(),
+            kind: SymbolKind::Common,
+            market: match item.market {
+                Market::Kospi => domain::Market::Kospi,
+                Market::Kosdaq => domain::Market::Kosdaq,
+            },
+            nxt_enabled: true,
+        })
+        .collect();
+    symbols.replace(Directory::build(symbol_infos).with_screener_listing(listed.clone()));
+    let tmp = tempfile::tempdir().unwrap();
+    let db = crate::support::template_db::open_app_db(&tmp.path().join("vally.db")).await;
+    let (stream, _desired) = KiwoomStream::detached();
+    let (_events, events) = tokio::sync::mpsc::channel(1);
+    let store = crate::support::template_db::open_screener_store(&tmp.path().join("screener.duckdb"));
+    store.replace_listing(&listed).unwrap();
+    store.write(&[bar_series("005930", &days, &up), bar_series("247540", &days, &down)]).unwrap();
+    let state = application(ApplicationInputs {
+        rest: rest.clone(),
+        clock: clock.clone(),
+        symbols,
+        db,
+        screener_store: store,
+        stream: (stream, events),
+        static_dir: tmp.path().to_owned(),
+        screener_update_on_connect: false,
+    });
+    rest.set_access(Access::Open);
+    let app = router(state.clone());
+
+    let get = |path: &'static str| {
+        let app = app.clone();
+        async move {
+            let response = app.oneshot(Request::get(path).body(Body::empty()).unwrap()).await.unwrap();
+            let status = response.status().as_u16();
+            let body: Value = serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
+            (status, body)
+        }
+    };
+
+    let (status, all) = get("/api/market-overview/derived?scope=all").await;
+    assert_eq!(status, 200, "{all}");
+    assert_eq!(all["attribution"]["status"], "ok", "{all}");
+    assert_eq!(all["attribution"]["value"]["topPositive"][0]["code"], "005930");
+    assert_eq!(all["venueShare"]["status"], "ok", "{all}");
+    assert!((all["venueShare"]["value"]["krxTradeValueEok"].as_f64().unwrap() - 10_000.0).abs() < 1e-9);
+    assert!((all["venueShare"]["value"]["nxtTradeValueEok"].as_f64().unwrap() - 2_500.0).abs() < 1e-9);
+    assert!((all["venueShare"]["value"]["krxRatioPct"].as_f64().unwrap() - 80.0).abs() < 1e-9);
+    let quotes_after_all = fake.calls().iter().filter(|c| c.api_id == "ka10095").count();
+    assert_eq!(quotes_after_all, 1);
+
+    let (status, kospi) = get("/api/market-overview/derived?scope=kospi").await;
+    assert_eq!(status, 200, "{kospi}");
+    assert!((kospi["venueShare"]["value"]["krxTradeValueEok"].as_f64().unwrap() - 7_000.0).abs() < 1e-9);
+    assert!((kospi["venueShare"]["value"]["nxtTradeValueEok"].as_f64().unwrap() - 2_000.0).abs() < 1e-9);
+    let quotes_after_kospi = fake.calls().iter().filter(|c| c.api_id == "ka10095").count();
+    assert_eq!(quotes_after_kospi, 1);
+
+    rest.set_access(Access::Closed);
+    clock.jump(120);
+    let (status, fallback) = get("/api/market-overview/derived?scope=all").await;
+    assert_eq!(status, 200, "{fallback}");
+    assert_eq!(fallback["venueShare"]["status"], "ok");
+    assert_eq!(fallback["venueShare"]["value"]["snapshotDay"], "2026-11-09");
+    assert_eq!(fallback["attribution"]["status"], "ok");
+    assert_eq!(fallback["attribution"]["value"]["snapshotDay"], "2026-11-06");
+}
