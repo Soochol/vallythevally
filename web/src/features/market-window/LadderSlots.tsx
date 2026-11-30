@@ -6,6 +6,7 @@ import { priceTone } from "./PriceLadder";
 import { highlightTier } from "../trades/highlight";
 import type { TradeRow } from "../trades/tape";
 import { INFO_TABS, type InfoKey, type InfoLine, type InfoPage, otherInfoPage } from "./quoteInfo";
+import { scrollAction } from "./recentTrades";
 
 const sameLine = (a: InfoLine, b: InfoLine): boolean =>
   a === b || (a.key === b.key && a.flipped === b.flipped && a.item.label === b.item.label && a.item.value === b.item.value && a.item.tone === b.item.tone);
@@ -120,8 +121,6 @@ const InfoCard = memo(function InfoCard({ lines, rows, page, select, toggle }: {
 export const infoSlot = (lines: readonly InfoLine[], pager: InfoPager) => (rowCount: number): ReactNode => (
   <InfoCard lines={lines} rows={rowCount} page={pager.page} select={pager.select} toggle={pager.toggle} />
 );
-
-export const scrollAction = (scrollTop: number): "hold" | "release" => (scrollTop > 0 ? "hold" : "release");
 
 type TradeBoxProps = Pick<LadderTrades, "trades" | "strength" | "hold" | "release"> & {
   readonly previousClose: number | null;

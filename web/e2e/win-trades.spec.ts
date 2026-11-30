@@ -539,3 +539,69 @@ test("체결 최소 금액 1억을 고르면 종목을 바꾸고 새로고침한
   await expect(rows(page)).toHaveCount(1);
   await expect(rows(page).first()).toContainText("2,000");
 });
+
+test("전체에서 1억을 거쳐 전체로 돌아와도 이미 보인 큰 체결이 계속 보이고 /trades 요청이 늘지 않는다", async ({ page, scenario }) => {
+  const mixed: TradePrint[] = [
+    print("10:00:04", 100_000, 20, "krx"),
+    print("10:00:03", 100_000, 1_500, "krx"),
+    print("10:00:02", 100_000, 400, "nxt"),
+    print("10:00:01", 100_000, 15, "krx"),
+  ];
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", { body: { symbol: "005930", venue: "combined", trades: mixed, skippedRows: 0 } });
+  await openTradesWindow(page, scenario);
+  await expect(rows(page)).toHaveCount(4);
+
+  const tradeRequestCount = () => scenario.requests.filter((r) => new URL(r.url()).pathname === "/api/symbols/005930/trades").length;
+  await pollSaved(tradeRequestCount).toBe(2);
+
+  const minGroup = page.getByTestId("trades-window").getByRole("group", { name: "최소 체결 금액" });
+  await minGroup.getByRole("button", { name: "1억" }).click();
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page).first()).toContainText("10:00:03");
+  await expect(rows(page).first()).toContainText("1,500");
+
+  await minGroup.getByRole("button", { name: "전체" }).click();
+  await expect(rows(page)).toHaveCount(4);
+  await expect(rows(page).nth(1)).toContainText("10:00:03");
+  expect(tradeRequestCount()).toBe(2);
+});
+
+test("아래로 스크롤해 hold 중일 때 실시간 체결이 와도 첫 보이는 줄이 고정되고 새 체결 단추를 누르면 맨 위로 올라온다", async ({ page, scenario }) => {
+  const many: TradePrint[] = Array.from({ length: 80 }, (_, index) => {
+    const sec = 36_000 - index;
+    const hh = String(Math.floor(sec / 3600)).padStart(2, "0");
+    const mm = String(Math.floor((sec % 3600) / 60)).padStart(2, "0");
+    const ss = String(sec % 60).padStart(2, "0");
+    return print(`${hh}:${mm}:${ss}`, 70_000 + index * 10, 10 + index, "krx");
+  });
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", { body: { symbol: "005930", venue: "combined", trades: many, skippedRows: 0 } });
+  const sub = await openTradesWindow(page, scenario);
+  await expect(rows(page).first()).toContainText("10:00:00");
+
+  const tape = page.getByTestId("trade-tape");
+  await tape.evaluate((element) => {
+    element.scrollTop = 240;
+  });
+  await expect(tape).toHaveAttribute("data-held", "");
+
+  const firstVisibleRow = () =>
+    tape.evaluate((element) => {
+      const head = element.querySelector<HTMLElement>(".tr-head")!.getBoundingClientRect();
+      const visible = [...element.querySelectorAll<HTMLElement>("[data-testid=trade-row]")].find((row) => row.getBoundingClientRect().bottom > head.bottom + 1);
+      return visible ? { time: visible.querySelector(".tr-time")?.textContent ?? "", price: visible.dataset.price ?? "" } : null;
+    });
+  const anchored = await firstVisibleRow();
+  expect(anchored).not.toBeNull();
+
+  emit(scenario, sub, [live("10:00:05", 75_100, 100, "krx"), live("10:00:06", 75_200, -50, "krx")]);
+  const pill = page.getByTestId("trade-new-pill");
+  await expect(pill).toHaveText("새 체결 2건 ▲");
+  expect(await firstVisibleRow()).toEqual(anchored);
+
+  await pill.click();
+  await expect(pill).toHaveCount(0);
+  await expect(tape).not.toHaveAttribute("data-held");
+  await expect.poll(() => tape.evaluate((element) => element.scrollTop)).toBe(0);
+  await expect(rows(page).first()).toContainText("10:00:06");
+  await expect(rows(page).first()).toHaveAttribute("data-price", "75200");
+});
