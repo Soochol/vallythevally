@@ -165,6 +165,60 @@ test("글자가 붙은 타일 가운데 이름이 말줄임된 것은 10% 이하
   expect(result.clipped / result.labelled).toBeLessThanOrEqual(0.1);
 });
 
+test("1440 통합 지도에서 같은 테마 가로 이웃 타일 간격은 1px 이하이고 다른 테마 이웃 간격은 3px 이상이며 이름 글자가 등락률보다 크고 굵다", async ({ page, scenario }) => {
+  seedWideBoard(scenario, wideTable());
+  await page.goto("/heatmap?view=board");
+  await expect(main(page).locator(".hm-tile")).toHaveCount(72);
+
+  const metrics = await main(page).locator(".hm-tile").evaluateAll((nodes) => {
+    const rects = nodes.map((node) => {
+      const el = node as HTMLElement;
+      const r = el.getBoundingClientRect();
+      const s = getComputedStyle(el);
+      const theme = el.closest<HTMLElement>("[data-atlas-theme]")?.dataset.atlasTheme ?? el.dataset.theme ?? "";
+      return {
+        theme,
+        left: r.left + parseFloat(s.borderLeftWidth),
+        right: r.right - parseFloat(s.borderRightWidth),
+        top: r.top + parseFloat(s.borderTopWidth),
+        bottom: r.bottom - parseFloat(s.borderBottomWidth),
+      };
+    });
+    const sameTheme: number[] = [];
+    const crossTheme: number[] = [];
+    for (const a of rects) {
+      let nearest: { gap: number; theme: string } | null = null;
+      for (const b of rects) {
+        if (a === b) continue;
+        const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (overlapY <= 4) continue;
+        const gap = b.left - a.right;
+        if (gap < -0.5) continue;
+        if (nearest === null || gap < nearest.gap) nearest = { gap, theme: b.theme };
+      }
+      if (nearest === null || nearest.gap > 10) continue;
+      if (nearest.theme === a.theme) sameTheme.push(nearest.gap);
+      else crossTheme.push(nearest.gap);
+    }
+    const normalTile = nodes.find((node) => !node.hasAttribute("data-big") && node.querySelector(".hm-tile-name") && node.querySelector(".hm-tile-rate"));
+    const nameStyle = normalTile ? getComputedStyle(normalTile.querySelector(".hm-tile-name")!) : null;
+    const rateStyle = normalTile ? getComputedStyle(normalTile.querySelector(".hm-tile-rate")!) : null;
+    return {
+      sameTheme,
+      crossTheme,
+      nameFont: nameStyle ? { size: parseFloat(nameStyle.fontSize), weight: Number(nameStyle.fontWeight) } : null,
+      rateFont: rateStyle ? { size: parseFloat(rateStyle.fontSize), weight: Number(rateStyle.fontWeight) } : null,
+    };
+  });
+
+  expect(metrics.sameTheme.length).toBeGreaterThan(0);
+  expect(metrics.crossTheme.length).toBeGreaterThan(0);
+  for (const gap of metrics.sameTheme) expect(gap).toBeLessThanOrEqual(1.05);
+  for (const gap of metrics.crossTheme) expect(gap).toBeGreaterThanOrEqual(2.95);
+  expect(metrics.nameFont).toEqual({ size: 12, weight: 700 });
+  expect(metrics.rateFont).toEqual({ size: 11, weight: 500 });
+});
+
 test("등락률순 배치에서 가로세로 비 4:1을 넘는 타일은 72개 중 4개 이하다", async ({ page, scenario }) => {
   seedWideBoard(scenario, wideTable());
   await page.goto("/heatmap?view=board&sort=rate");
