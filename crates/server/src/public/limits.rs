@@ -1,5 +1,6 @@
 
 use std::collections::{HashMap, VecDeque};
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
@@ -44,6 +45,39 @@ impl TokenBucket {
 
     pub fn refund(&mut self, cost: f64) {
         self.tokens = (self.tokens + cost).min(self.rate.burst);
+    }
+
+    pub fn is_full(&self, now: i64) -> bool {
+        let elapsed = (now - self.at).max(0) as f64;
+        self.tokens + elapsed * self.rate.per_second >= self.rate.burst - 1e-9
+    }
+}
+
+const MAX_IP_BUCKETS: usize = 4096;
+
+#[derive(Debug, Default)]
+pub(super) struct IpBuckets {
+    entries: Mutex<HashMap<IpAddr, TokenBucket>>,
+}
+
+impl IpBuckets {
+    pub fn take(&self, ip: IpAddr, rate: Rate, now: i64) -> Result<(), i64> {
+        let mut entries = locked(&self.entries);
+        if !entries.contains_key(&ip) && entries.len() >= MAX_IP_BUCKETS {
+            entries.retain(|_, bucket| !bucket.is_full(now));
+            if entries.len() >= MAX_IP_BUCKETS
+                && let Some(oldest) = entries.iter().min_by_key(|(_, bucket)| bucket.at).map(|(&key, _)| key)
+            {
+                entries.remove(&oldest);
+            }
+        }
+        entries.entry(ip).or_insert_with(|| TokenBucket::new(rate, now)).take(1.0, now)
+    }
+
+    pub fn refund(&self, ip: IpAddr) {
+        if let Some(bucket) = locked(&self.entries).get_mut(&ip) {
+            bucket.refund(1.0);
+        }
     }
 }
 
@@ -163,5 +197,23 @@ mod tests {
         assert_eq!(slots.take().unwrap_err(), Full);
         drop(first);
         assert!(slots.take().is_ok());
+    }
+
+    #[test]
+    fn ip_buckets_isolate_clients_refill_by_clock_and_refund() {
+        let buckets = IpBuckets::default();
+        let rate = Rate { per_second: 2.0 / 60.0, burst: 2.0 };
+        let alice: IpAddr = "203.0.113.1".parse().unwrap();
+        let bob: IpAddr = "203.0.113.2".parse().unwrap();
+
+        assert!(buckets.take(alice, rate, 100).is_ok());
+        assert!(buckets.take(alice, rate, 100).is_ok());
+        assert_eq!(buckets.take(alice, rate, 100), Err(130));
+        assert!(buckets.take(bob, rate, 100).is_ok());
+
+        buckets.refund(alice);
+        assert!(buckets.take(alice, rate, 100).is_ok());
+        assert_eq!(buckets.take(alice, rate, 100), Err(130));
+        assert!(buckets.take(alice, rate, 130).is_ok());
     }
 }

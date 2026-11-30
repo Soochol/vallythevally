@@ -6,6 +6,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use account_server::settings::Settings as AccountSettings;
+use axum::http::HeaderMap;
+use axum::http::header::HeaderName;
 
 use crate::config::{BindAddr, ConfigError};
 
@@ -33,6 +35,8 @@ pub const KEYS: &[&str] = &[
     "VALLY_PUBLIC_ANON_RATE",
     "VALLY_PUBLIC_ANON_BURST",
     "VALLY_PUBLIC_LOGIN_PER_MINUTE",
+    "VALLY_PUBLIC_LOGIN_PER_IP_PER_MINUTE",
+    "VALLY_PUBLIC_CLIENT_IP_HEADER",
     "VALLY_PUBLIC_MAX_IN_FLIGHT",
     "VALLY_PUBLIC_ACCOUNT_IN_FLIGHT",
     "VALLY_PUBLIC_ANON_IN_FLIGHT",
@@ -143,6 +147,30 @@ impl PublicOrigin {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClientIpHeader(HeaderName);
+
+impl ClientIpHeader {
+    pub fn parse(value: &str) -> Result<Self, ConfigError> {
+        let trimmed = value.trim();
+        if trimmed.is_empty() {
+            return Err(ConfigError("VALLY_PUBLIC_CLIENT_IP_HEADER: 헤더 이름이 비었습니다".into()));
+        }
+        let lower = trimmed.to_ascii_lowercase();
+        let name = HeaderName::from_bytes(lower.as_bytes()).map_err(|_| ConfigError(format!("VALLY_PUBLIC_CLIENT_IP_HEADER: 유효한 단일 HTTP 헤더 이름이 아닙니다: {value}")))?;
+        Ok(ClientIpHeader(name))
+    }
+
+    pub fn extract(&self, headers: &HeaderMap) -> Option<IpAddr> {
+        let mut values = headers.get_all(&self.0).iter();
+        let first = values.next()?;
+        if values.next().is_some() {
+            return None;
+        }
+        first.to_str().ok()?.trim().parse::<IpAddr>().ok()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Limits {
     pub account_rate: f64,
@@ -153,6 +181,8 @@ pub struct Limits {
     pub anon_rate: f64,
     pub anon_burst: f64,
     pub login_per_minute: u32,
+    pub login_per_ip_per_minute: u32,
+    pub client_ip_header: Option<ClientIpHeader>,
     pub max_in_flight: usize,
     pub account_in_flight: usize,
     pub anon_in_flight: usize,
@@ -204,6 +234,8 @@ impl Limits {
             anon_rate: r.positive_float("VALLY_PUBLIC_ANON_RATE", 5.0, f64::MIN_POSITIVE)?,
             anon_burst: r.positive_float("VALLY_PUBLIC_ANON_BURST", 20.0, 1.0)?,
             login_per_minute: r.number("VALLY_PUBLIC_LOGIN_PER_MINUTE", 30)?,
+            login_per_ip_per_minute: r.number("VALLY_PUBLIC_LOGIN_PER_IP_PER_MINUTE", 10)?,
+            client_ip_header: r.raw("VALLY_PUBLIC_CLIENT_IP_HEADER").map(ClientIpHeader::parse).transpose()?,
             max_in_flight: r.number("VALLY_PUBLIC_MAX_IN_FLIGHT", 64)?,
             account_in_flight: r.number("VALLY_PUBLIC_ACCOUNT_IN_FLIGHT", 8)?,
             anon_in_flight: r.number("VALLY_PUBLIC_ANON_IN_FLIGHT", 16)?,
@@ -312,7 +344,8 @@ mod tests {
         let settings = start(&[]).unwrap().unwrap();
         let l = settings.limits;
         assert_eq!((l.account_rate, l.account_burst, l.light_cost, l.total_rate, l.total_burst, l.anon_rate, l.anon_burst), (20.0, 100.0, 0.1, 200.0, 400.0, 5.0, 20.0));
-        assert_eq!((l.login_per_minute, l.max_in_flight, l.account_in_flight, l.anon_in_flight, l.request_timeout), (30, 64, 8, 16, Duration::from_secs(60)));
+        assert_eq!((l.login_per_minute, l.login_per_ip_per_minute, l.max_in_flight, l.account_in_flight, l.anon_in_flight, l.request_timeout), (30, 10, 64, 8, 16, Duration::from_secs(60)));
+        assert!(l.client_ip_header.is_none());
         assert_eq!((l.screener_account_per_minute, l.screener_status_cache), (2, Duration::from_secs(2)));
         assert_eq!(settings.account.0.max_accounts, 100);
     }
@@ -334,6 +367,11 @@ mod tests {
             ("VALLY_PUBLIC_ACCOUNT_BURST", "0.5"),
             ("VALLY_PUBLIC_LIGHT_COST", "0"),
             ("VALLY_PUBLIC_LIGHT_COST", "2"),
+            ("VALLY_PUBLIC_LOGIN_PER_IP_PER_MINUTE", "0"),
+            ("VALLY_PUBLIC_CLIENT_IP_HEADER", "   "),
+            ("VALLY_PUBLIC_CLIENT_IP_HEADER", "CF-Connecting-IP, X-Forwarded-For"),
+            ("VALLY_PUBLIC_CLIENT_IP_HEADER", "bad header"),
+            ("VALLY_PUBLIC_CLIENT_IP_HEADER", "X-Real-IP:"),
             ("VALLY_PUBLIC_MAX_IN_FLIGHT", "0"),
             ("VALLY_PUBLIC_MAX_IN_FLIGHT", "-1"),
             ("VALLY_PUBLIC_REQUEST_TIMEOUT_SECS", "0"),
@@ -343,6 +381,27 @@ mod tests {
         ] {
             assert!(start(&[(name, value)]).is_err(), "{name}={value}");
         }
+    }
+
+    #[test]
+    fn client_ip_header_reads_only_the_configured_single_header() {
+        let header = ClientIpHeader::parse("CF-Connecting-IP").unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert("x-forwarded-for", "198.51.100.1".parse().unwrap());
+        assert_eq!(header.extract(&headers), None);
+
+        headers.insert("cf-connecting-ip", "203.0.113.10".parse().unwrap());
+        assert_eq!(header.extract(&headers), Some("203.0.113.10".parse().unwrap()));
+
+        headers.insert("cf-connecting-ip", " 2001:db8::1 ".parse().unwrap());
+        assert_eq!(header.extract(&headers), Some("2001:db8::1".parse().unwrap()));
+
+        headers.insert("cf-connecting-ip", "203.0.113.10, 198.51.100.1".parse().unwrap());
+        assert_eq!(header.extract(&headers), None);
+
+        headers.insert("cf-connecting-ip", "203.0.113.10".parse().unwrap());
+        headers.append("cf-connecting-ip", "203.0.113.11".parse().unwrap());
+        assert_eq!(header.extract(&headers), None);
     }
 
     #[test]

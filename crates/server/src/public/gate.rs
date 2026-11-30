@@ -1,4 +1,5 @@
 
+use std::net::IpAddr;
 use std::sync::Arc;
 
 use axum::extract::{Request, State};
@@ -6,7 +7,7 @@ use axum::http::Method;
 use axum::middleware::Next;
 use axum::response::Response;
 
-use super::limits::{Rate, TokenBucket, locked};
+use super::limits::{IpBuckets, Rate, TokenBucket, locked};
 use super::{AccountMark, Principal, Runtime, errors};
 use crate::api::AccountProvider;
 use crate::collector::SessionIdentity;
@@ -42,17 +43,22 @@ pub(crate) struct Meters {
     total: std::sync::Mutex<TokenBucket>,
     anon: std::sync::Mutex<TokenBucket>,
     login: std::sync::Mutex<TokenBucket>,
+    login_ip: IpBuckets,
+    login_ip_rate: Rate,
     account_rate: Rate,
 }
 
 impl Meters {
     pub fn new(limits: &super::settings::Limits, now: i64) -> Self {
         let account_rate = Rate { per_second: limits.account_rate, burst: limits.account_burst };
+        let login_ip_rate = Rate { per_second: f64::from(limits.login_per_ip_per_minute) / 60.0, burst: f64::from(limits.login_per_ip_per_minute) };
         Meters {
             account: Default::default(),
             total: std::sync::Mutex::new(TokenBucket::new(Rate { per_second: limits.total_rate, burst: limits.total_burst }, now)),
             anon: std::sync::Mutex::new(TokenBucket::new(Rate { per_second: limits.anon_rate, burst: limits.anon_burst }, now)),
             login: std::sync::Mutex::new(TokenBucket::new(Rate { per_second: f64::from(limits.login_per_minute) / 60.0, burst: f64::from(limits.login_per_minute) }, now)),
+            login_ip: IpBuckets::default(),
+            login_ip_rate,
             account_rate,
         }
     }
@@ -63,6 +69,14 @@ impl Meters {
 
     fn refund_account(&self, account: &str, cost: f64, now: i64) {
         self.account.with(account, || TokenBucket::new(self.account_rate, now), |bucket| bucket.refund(cost));
+    }
+
+    fn login_ip(&self, ip: IpAddr, now: i64) -> Result<(), i64> {
+        self.login_ip.take(ip, self.login_ip_rate, now)
+    }
+
+    fn refund_login_ip(&self, ip: IpAddr) {
+        self.login_ip.refund(ip);
     }
 }
 
@@ -89,10 +103,19 @@ pub(super) async fn gate(State(runtime): State<Arc<Runtime>>, mut request: Reque
     match kind {
         Kind::Unlisted => errors::not_found(),
         Kind::LoginStart | Kind::Login => {
-            if matches!(kind, Kind::LoginStart)
-                && let Err(retry_at) = locked(&runtime.meters.login).take(1.0, now)
-            {
-                return errors::too_many(now, retry_at);
+            if matches!(kind, Kind::LoginStart) {
+                let client_ip = runtime.limits.client_ip_header.as_ref().and_then(|header| header.extract(request.headers()));
+                if let Some(ip) = client_ip
+                    && let Err(retry_at) = runtime.meters.login_ip(ip, now)
+                {
+                    return errors::too_many(now, retry_at);
+                }
+                if let Err(retry_at) = locked(&runtime.meters.login).take(1.0, now) {
+                    if let Some(ip) = client_ip {
+                        runtime.meters.refund_login_ip(ip);
+                    }
+                    return errors::too_many(now, retry_at);
+                }
             }
             anonymous(&runtime, request, next, now).await
         }
