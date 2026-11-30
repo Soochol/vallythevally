@@ -13,7 +13,7 @@ import { ArrangeMenu } from "../layouts/ArrangeMenu";
 import { LayoutMenu } from "../layouts/LayoutMenu";
 import { VenuePicker } from "../venue/VenuePicker";
 import { AddWindowMenu } from "../workspace/AddWindowMenu";
-import { BookReplayToggle } from "../book-replay/BookReplayToggle";
+import { ReplayMorph, useReplayToolbarMode } from "../book-replay/ReplayMorph";
 import { AutoGuardBadge } from "./AutoGuardBadge";
 import { TopbarClock } from "./TopbarClock";
 
@@ -29,6 +29,8 @@ export function Topbar() {
 
   const openHere = chartPop?.cellId === cellId ? chartPop.kind : null;
   const addedCount = cell.chartSettings.indicators.length + cell.chartSettings.compare.length;
+  const replayMode = useReplayToolbarMode();
+  const replayExpanded = replayMode === "explore";
 
   return (
     <header role="toolbar" aria-label="차트 도구 막대" className="desktop-topbar ui-island relative z-20 mx-[var(--island-gap)] mt-[var(--island-gap)] h-[var(--island-h)] flex-none rounded-l phone:hidden">
@@ -59,9 +61,18 @@ export function Topbar() {
           </button>
         </div>
       </div>
-      <div className="topbar-search-slot">
-        <BookReplayToggle />
-        <button type="button" className="shell-search" aria-haspopup="dialog" aria-label="종목·지표·명령 찾기" title={searchTitle(keys)} onClick={() => openSearch()}>
+      <div className="topbar-search-slot" data-replay={replayMode ?? undefined}>
+        <ReplayMorph mode={replayMode} />
+        <button
+          type="button"
+          className="shell-search"
+          aria-haspopup="dialog"
+          aria-label="종목·지표·명령 찾기"
+          aria-hidden={replayExpanded || undefined}
+          tabIndex={replayExpanded ? -1 : undefined}
+          title={searchTitle(keys)}
+          onClick={() => openSearch()}
+        >
           <SearchIcon size={14} />
           <span className="shell-search-symbol">
             <b title={name}>{name}</b>

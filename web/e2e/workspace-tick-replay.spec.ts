@@ -607,7 +607,7 @@ async function rightClickBar(page: Page, unixTime: number) {
 const replayToggle = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "호가 복기", exact: true });
 const chartHost = (page: Page) => cell(page).locator("[data-bar-count]");
 const dock = (page: Page) => page.getByTestId("tick-replay-dock");
-const exploreDock = (page: Page) => page.getByTestId("explore-replay-dock");
+const exploreToolbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("toolbar", { name: "호가 복기 툴바" });
 const bookWin = (page: Page) => page.getByTestId("book-window");
 const orderWin = (page: Page) => page.getByTestId("order-window");
 const tradesWin = (page: Page) => page.getByTestId("trades-window");
@@ -657,7 +657,7 @@ test("틱 복기 재생은 호가 복기를 끄고 떠 있는 리모콘·분봉 
   await expect(brokersWin(page)).toBeVisible();
 
   await replayToggle(page).click();
-  await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "true");
+  await expect(exploreToolbar(page)).toBeVisible();
 
   const chartBoxBefore = (await cell(page).boundingBox())!;
   const bookBoxBefore = (await bookWin(page).boundingBox())!;
@@ -1146,7 +1146,7 @@ test("틱 복기 중 거래소를 바꾸면 틱 복기를 종료하고 선택한
   await pollSaved(() => barVenues.at(-1)).toBe("krx");
 });
 
-test("통합 복기 탐색 중 차트 힌트 없이 하단 툴바의 Space 여기서 틱 재생 버튼이 호흡하고 Space·클릭으로 틱 재생 및 탐색 복귀가 이어진다", async ({ page, scenario }) => {
+test("통합 복기 탐색 중 차트 힌트 없이 상단 복기 툴바의 정적 Space 여기서 틱 재생 버튼과 시각이 보이고 Space·클릭으로 틱 재생 및 탐색 복귀가 이어진다", async ({ page, scenario }) => {
   seedSixWindowLayout(scenario);
   seedTickReplayMarket(scenario);
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, {
@@ -1172,29 +1172,26 @@ test("통합 복기 탐색 중 차트 힌트 없이 하단 툴바의 Space 여�
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await replayToggle(page).click();
-  await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "true");
-  await expect(replayToggle(page)).toHaveAttribute("data-replay-mode", "explore");
-  await expect(exploreDock(page)).toBeVisible();
-  await expect(exploreDock(page)).toHaveAttribute("data-mode", "explore");
+  await expect(exploreToolbar(page)).toBeVisible();
 
   const spaceHint = cell(page).getByTestId("chart-replay-space-hint");
-  const startBtn = exploreDock(page).getByTestId("explore-replay-start-tick");
+  const startBtn = exploreToolbar(page).getByTestId("explore-replay-start-tick");
   await expect(spaceHint).toHaveCount(0);
-  await expect(exploreDock(page).getByTestId("replay-mode-switch")).toHaveCount(0);
-  await expect(exploreDock(page).getByTestId("explore-replay-time")).toHaveCount(0);
-  await expect(exploreDock(page)).not.toContainText("1분 스냅샷");
-  await expect(exploreDock(page).getByTestId("explore-replay-guide")).toHaveText("차트 가리키기");
+  await expect(exploreToolbar(page).getByTestId("replay-mode-switch")).toHaveCount(0);
+  await expect(exploreToolbar(page).getByTestId("explore-replay-time")).toHaveCount(0);
+  await expect(exploreToolbar(page)).not.toContainText("1분 스냅샷");
+  await expect(exploreToolbar(page).getByTestId("explore-replay-guide")).toHaveText("차트 가리키기");
   await expect(startBtn).toBeDisabled();
   await expect(startBtn.locator("kbd")).toHaveText("Space");
   await expect(startBtn).toHaveText("Space 여기서 틱 재생");
   expect((await startBtn.textContent()) ?? "").not.toMatch(/\d{2}:\d{2}/);
-  await expect.poll(() => exploreDock(page).evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(32);
+  await expect.poll(() => exploreToolbar(page).evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(30);
   await expect.poll(() => startBtn.evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(22);
-  await expect.poll(() => exploreDock(page).getByTestId("explore-replay-exit").evaluate((el) => {
+  await expect.poll(() => exploreToolbar(page).getByTestId("explore-replay-exit").evaluate((el) => {
     const r = el.getBoundingClientRect();
     return `${Math.round(r.width)}x${Math.round(r.height)}`;
   })).toBe("22x22");
-  await expect(exploreDock(page).locator("kbd")).toHaveText(["Space", "Esc"]);
+  await expect(exploreToolbar(page).locator("kbd")).toHaveText(["Space", "Esc"]);
   await expect.poll(() => startBtn.evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
 
   await hoverBar(page, at(MIDNIGHT, 9, 2));
@@ -1204,20 +1201,15 @@ test("통합 복기 탐색 중 차트 힌트 없이 하단 툴바의 Space 여�
   await expect(startBtn).toHaveText("Space 여기서 틱 재생");
   await expect(startBtn).not.toContainText("09:02");
   expect((await startBtn.textContent()) ?? "").not.toMatch(/\d{2}:\d{2}/);
-  await expect(exploreDock(page).getByTestId("explore-replay-symbol")).toHaveText("삼성전자");
-  await expect(exploreDock(page).getByTestId("explore-replay-time")).toHaveCount(0);
-  await expect(exploreDock(page).getByTestId("explore-replay-status")).toHaveCount(0);
-  await expect(exploreDock(page)).not.toContainText("1분 스냅샷");
-  await expect.poll(() => startBtn.evaluate((el) => getComputedStyle(el).animationName)).toBe("ui-mode-bar-halo");
-
-  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(exploreToolbar(page).getByTestId("explore-replay-symbol")).toHaveText("삼성전자");
+  await expect(exploreToolbar(page).getByTestId("explore-replay-time")).toHaveText("09:02");
+  await expect(exploreToolbar(page).getByTestId("explore-replay-status")).toHaveCount(0);
+  await expect(exploreToolbar(page)).not.toContainText("1분 스냅샷");
   await expect.poll(() => startBtn.evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
-  await page.emulateMedia({ reducedMotion: "no-preference" });
-  await expect.poll(() => startBtn.evaluate((el) => getComputedStyle(el).animationName)).toBe("ui-mode-bar-halo");
 
   await page.keyboard.press("Space");
   await expect(dock(page)).toBeVisible();
-  await expect(exploreDock(page)).toHaveCount(0);
+  await expect(exploreToolbar(page)).toHaveCount(0);
   await expect(spaceHint).toHaveCount(0);
   await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "true");
   await expect(replayToggle(page)).toHaveAttribute("data-replay-mode", "tick");
@@ -1227,27 +1219,25 @@ test("통합 복기 탐색 중 차트 힌트 없이 하단 툴바의 Space 여�
 
   await dock(page).getByTestId("replay-mode-explore").click();
   await expect(dock(page)).toHaveCount(0);
-  await expect(exploreDock(page)).toBeVisible();
+  await expect(exploreToolbar(page)).toBeVisible();
   await expect(spaceHint).toHaveCount(0);
   await expect(startBtn).toBeEnabled();
-  await expect.poll(() => startBtn.evaluate((el) => getComputedStyle(el).animationName)).toBe("ui-mode-bar-halo");
-  await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "true");
-  await expect(replayToggle(page)).toHaveAttribute("data-replay-mode", "explore");
+  await expect.poll(() => startBtn.evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
   await expect(bookWin(page)).toHaveAttribute("data-replay", "past");
   await expect(orderWin(page)).toHaveAttribute("data-replay-locked", "");
 
   await startBtn.click();
   await expect(dock(page)).toBeVisible();
-  await expect(exploreDock(page)).toHaveCount(0);
+  await expect(exploreToolbar(page)).toHaveCount(0);
   await expect(dock(page).getByTestId("tick-replay-buffering")).toHaveCount(0);
   await expect(dock(page).getByTestId("tick-replay-clock")).toContainText("09:02:");
 
   await dock(page).getByTestId("replay-mode-explore").click();
   await expect(dock(page)).toHaveCount(0);
-  await expect(exploreDock(page)).toBeVisible();
+  await expect(exploreToolbar(page)).toBeVisible();
 
-  await exploreDock(page).getByTestId("explore-replay-exit").click();
-  await expect(exploreDock(page)).toHaveCount(0);
+  await exploreToolbar(page).getByTestId("explore-replay-exit").click();
+  await expect(exploreToolbar(page)).toHaveCount(0);
   await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "false");
   await expect(replayToggle(page)).toHaveAttribute("data-replay-mode", "idle");
   await expect(bookWin(page)).not.toHaveAttribute("data-replay");

@@ -144,7 +144,7 @@ test("과거일을 보고 돌아온 실시간 궤적은 끊긴다", async ({ pag
   await page.mouse.move(pastPos.x, pastPos.y);
   await expect(card(page, "키움").getByTestId("broker-cumulative")).toHaveText("+500");
 
-  await replayToggle.click();
+  await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("toolbar", { name: "호가 복기 툴바" }).getByTestId("explore-replay-exit").click();
   await pollSaved(() => scenario.live.messages.filter((m) => m.type === "subscribe_feed" && m.kind === "brokers").length).toBe(2);
   const secondSub = scenario.live.messages.findLast((m) => m.type === "subscribe_feed" && m.kind === "brokers");
   if (secondSub?.type !== "subscribe_feed") throw new Error("재구독이 없습니다");
