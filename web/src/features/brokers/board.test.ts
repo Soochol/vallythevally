@@ -1,7 +1,24 @@
 import { describe, expect, it } from "vitest";
 import type { FeedBrokers } from "../../api/generated/FeedBrokers";
+import brokersCss from "./brokers.css?raw";
 import { EMPTY_BROKER_STATE, reduceBrokers } from "./model";
-import { barBins, boardAxis, brokerTracks, eventsUntil, isForeignBroker, listOrder, topBrokers, type BrokerTrack } from "./board";
+import {
+  barBins,
+  BOARD_NARROW_WIDTH_PX,
+  boardAxis,
+  boardAxisLabels,
+  boardColumnRowCount,
+  boardColumns,
+  boardHourTicks,
+  brokerTracks,
+  eventsUntil,
+  formatBrokerShare,
+  isColumnEndCard,
+  isForeignBroker,
+  listOrder,
+  topBrokers,
+  type BrokerTrack,
+} from "./board";
 
 const entry = (code: string, qty: number) => ({ code, name: `사${code}`, qty, qtyChange: 0 });
 const feed = (t: number, buys: [string, number][], sells: [string, number][] = []): FeedBrokers => ({ t, buys: buys.map(([c, q]) => entry(c, q)), sells: sells.map(([c, q]) => entry(c, q)) });
@@ -87,5 +104,43 @@ describe("거래원 카드 자료", () => {
     expect(result.shown.map((t) => t.code)).toEqual(["001", "002", "005"]);
     expect(result.overflow.map((t) => t.code)).toEqual(["006", "007", "003", "004"]);
     expect(result.rest).toEqual({ count: 4, net: -150, buyers: 1, sellers: 1, absTotal: 250 });
+  });
+
+  it("열 수 상수는 brokers.css 컨테이너 문턱과 같고 열 마지막 카드 위치를 계산한다", () => {
+    expect(boardColumns(BOARD_NARROW_WIDTH_PX - 1)).toBe(1);
+    expect(boardColumns(BOARD_NARROW_WIDTH_PX)).toBe(2);
+    expect(brokersCss).toContain(`@container brokers (width < ${BOARD_NARROW_WIDTH_PX}px)`);
+
+    expect(boardColumnRowCount(10, 2)).toBe(5);
+    expect(boardColumnRowCount(4, 2)).toBe(2);
+    expect(boardColumnRowCount(10, 1)).toBe(10);
+
+    const ends2Col = Array.from({ length: 10 }, (_, i) => isColumnEndCard(i, 10, 2, false));
+    expect(ends2Col).toEqual([false, false, false, false, true, false, false, false, false, true]);
+    const ends1Col = Array.from({ length: 10 }, (_, i) => isColumnEndCard(i, 10, 1, false));
+    expect(ends1Col).toEqual([false, false, false, false, false, false, false, false, false, true]);
+    const endsAll = Array.from({ length: 10 }, (_, i) => isColumnEndCard(i, 10, 2, true));
+    expect(endsAll).toEqual([false, false, false, false, false, false, false, false, true, true]);
+  });
+
+  it("정각 눈금과 시간축 라벨과 비중 문자열을 계산한다", () => {
+    expect(boardHourTicks({ from: kst("09:00"), to: kst("14:30") })).toEqual([
+      kst("10:00"),
+      kst("11:00"),
+      kst("12:00"),
+      kst("13:00"),
+      kst("14:00"),
+    ]);
+    expect(boardHourTicks({ from: kst("09:00"), to: kst("09:32") })).toEqual([]);
+    expect(boardHourTicks({ from: kst("08:10"), to: kst("09:30") })).toEqual([kst("09:00")]);
+
+    expect(boardAxisLabels({ from: kst("09:00"), to: kst("14:30") })).toEqual(["09:00", "11:00", "13:00", "14:30"]);
+    expect(boardAxisLabels({ from: kst("09:00"), to: kst("15:30") })).toEqual(["09:00", "11:00", "13:00", "15:30"]);
+    expect(boardAxisLabels({ from: kst("09:00"), to: kst("09:32") })).toEqual(["09:00", "09:32"]);
+    expect(boardAxisLabels({ from: kst("09:00"), to: kst("20:00") })).toEqual(["09:00", "12:00", "15:00", "18:00", "20:00"]);
+
+    expect(formatBrokerShare(0)).toBe("0%");
+    expect(formatBrokerShare(0.045)).toBe("4.5%");
+    expect(formatBrokerShare(0.246)).toBe("25%");
   });
 });
