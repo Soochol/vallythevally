@@ -851,6 +851,14 @@ async fn a_backtest_runs_only_for_a_signed_in_account_and_repeats_from_the_cache
     let invalid = site.post(&who, "/api/backtest/run", &json!({"source": "import os"})).await;
     assert_eq!((invalid.status, invalid.json()["kind"].clone()), (200, json!("invalid")));
     assert_eq!(invalid.json()["diagnostics"][0]["category"], "blocked");
+    let trace_body = json!({"source": "buy(when=close > shift(close, 1))\nplot(sma(close, 3), \"3일선\")\n", "code": "200010"});
+    let anonymous_trace = Reply::of(site.http.post(format!("{}/api/backtest/trace", site.public)).header("origin", &site.public).header("content-type", "application/json").body(trace_body.to_string()).send().await.unwrap()).await;
+    assert_eq!(anonymous_trace.status, 401, "{}", head(&anonymous_trace.text()));
+    let traced = site.post(&who, "/api/backtest/trace", &trace_body).await;
+    assert_eq!(traced.status, 200, "{}", head(&traced.text()));
+    assert_eq!(traced.json()["code"], "200010");
+    assert!(traced.json()["bars"].as_array().unwrap().len() >= 10, "{}", head(&traced.text()));
+    assert_eq!(traced.json()["plots"][0]["label"], "3일선");
     assert_eq!(site.fake.requests(), requests_before, "백테스트는 키움을 부르지 않는다");
 }
 

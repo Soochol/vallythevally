@@ -5,7 +5,36 @@ import type { BacktestRequest } from "../src/api/generated/BacktestRequest";
 import type { BacktestResponse } from "../src/api/generated/BacktestResponse";
 import type { BacktestResult } from "../src/api/generated/BacktestResult";
 import type { BacktestSpan } from "../src/api/generated/BacktestSpan";
-import { expect, test, type Scenario } from "./harness";
+import type { BacktestTrace } from "../src/api/generated/BacktestTrace";
+import type { BacktestTraceRequest } from "../src/api/generated/BacktestTraceRequest";
+import type { BacktestTrade } from "../src/api/generated/BacktestTrade";
+import { cell, expect, test, withFirstChart, type Scenario } from "./harness";
+
+const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] } as const;
+
+function dayOf(index: number): string {
+  return new Date(Date.UTC(2025, 0, 2) + index * 86_400_000).toISOString().slice(0, 10);
+}
+
+const NAMES: Record<string, string> = { "005930": "삼성전자", "000660": "SK하이닉스" };
+
+function tradesOf(count: number): BacktestTrade[] {
+  return Array.from({ length: count }, (_, i) => {
+    const code = i % 2 === 0 ? "005930" : "000660";
+    const entry = 300 - i * 2;
+    const closed = i > 0;
+    const ret = closed ? Math.round(Math.sin(i) * 800) / 100 : null;
+    return { code, name: NAMES[code]!, entryDate: dayOf(entry), entryPrice: 70_000 + i * 10, quantity: 100, exitDate: closed ? dayOf(entry + 1) : null, exitPrice: closed ? 70_000 * (1 + ret! / 100) : null, profit: closed ? 7_000 * ret! : null, returnPct: ret, reason: closed ? (i % 3 === 0 ? "stop_loss" : "signal") : null, label: closed && i % 3 !== 0 ? "5일선 이탈" : null, barsHeld: 1 };
+  });
+}
+
+function traceOf(code: string): BacktestTrace {
+  const bars = Array.from({ length: 320 }, (_, i) => {
+    const close = 70_000 + Math.sin(i / 9) * 4_000;
+    return { date: dayOf(i), open: close - 300, high: close + 600, low: close - 700, close };
+  });
+  return { code, name: NAMES[code] ?? code, period: "1D", bars, plots: [{ label: "60일선", values: bars.map((b, i) => (i < 59 ? null : b.close - 500)) }] };
+}
 
 const PARAM = /param\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)(?:\s*,\s*step=([\d.]+))?(?:\s*,\s*label="([^"]*)")?/g;
 
@@ -49,16 +78,21 @@ function answer(source: string): BacktestResponse {
     params: params.map((p) => p.value),
     metrics: { startEquity: 1e8, endEquity: 1e8 * (1 + total), totalReturn: total, cagr: total / 2, maxDrawdown: 0.12, sharpe: 1.1, sortino: 1.4, trades: 321, openTrades: 3, winRate: 0.48, payoffRatio: 1.7, profitFactor: 1.3, averageBarsHeld: 9.5 },
     equity,
-    monthly: [],
-    trades: [],
+    monthly: Array.from({ length: 14 }, (_, i) => ({ year: 2025 + Math.floor(i / 12), month: (i % 12) + 1, value: Math.round(Math.sin(i + total * 10) * 600) / 10_000 })),
+    trades: tradesOf(120),
     tradeCount: 324,
     elapsedMs: 412,
   };
   return { kind: "done", result, cached: false, source: { params, strategy: strategy ? spanAt(source, strategy.index, strategy.index + strategy[0].length) : null, period: period ? spanAt(source, period.index + "period=".length, period.index + period[0].length) : null } };
 }
 
-function serveBacktest(scenario: Scenario): string[] {
+function serveBacktest(scenario: Scenario, traced: string[] = []): string[] {
   const seen: string[] = [];
+  scenario.on("/api/backtest/trace", (request: Request) => {
+    const body = request.postDataJSON() as BacktestTraceRequest;
+    traced.push(body.code);
+    return { body: traceOf(body.code) };
+  });
   scenario.on("/api/backtest/run", (request: Request) => {
     const body = request.postDataJSON() as BacktestRequest;
     seen.push(body.source);
@@ -213,4 +247,56 @@ test("서식 맞추기는 코드를 정해진 모양으로 다시 쓴다", async
   await page.getByRole("button", { name: "서식 맞추기" }).click();
   await expect(code(page)).toHaveValue("x = sma(close, 20)\nbuy(when=close > x, max_positions=5)\n");
   await expect.poll(() => seen.at(-1)).toBe("x = sma(close, 20)\nbuy(when=close > x, max_positions=5)\n");
+});
+
+test("월별 수익률 표와 쪽으로 나눈 거래 내역을 보인다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  await page.goto("/backtest");
+  const months = page.getByRole("region", { name: "월별 수익률" });
+  await expect(months.locator("tbody tr")).toHaveCount(2);
+  await expect(months.locator('tr[data-year="2026"] td.bt-month:not([data-empty])')).toHaveCount(3);
+  await expect(months.locator('tr[data-year="2025"] td.bt-month[data-value]')).toHaveCount(13);
+  const trades = page.getByRole("region", { name: "거래 내역" });
+  await expect(trades).toContainText("최근 120건 / 전체 324건");
+  await expect(trades.locator("tbody tr")).toHaveCount(50);
+  const pager = page.getByRole("navigation", { name: "거래 내역 쪽" });
+  await expect(pager).toContainText("1 / 3쪽");
+  await pager.getByRole("button", { name: "다음" }).click();
+  await pager.getByRole("button", { name: "다음" }).click();
+  await expect(pager).toContainText("3 / 3쪽");
+  await expect(trades.locator("tbody tr")).toHaveCount(20);
+  await expect(pager.getByRole("button", { name: "다음" })).toBeDisabled();
+});
+
+test("거래 줄을 누르면 타점과 plot 선이 그려지고 연동 색 차트의 종목이 바뀐다", async ({ page, scenario }) => {
+  const layout = scenario.documents.layout();
+  const second = { id: "cell-1", link: "b", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS } as const;
+  scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: [...withFirstChart(layout, { link: "a", symbol: "005930", venue: "combined" }), second] });
+  const ui = scenario.documents.uiState();
+  scenario.documents.saveUiState({ ...ui, pageLink: "b", revision: ui.revision + 1 });
+  const traced: string[] = [];
+  serveBacktest(scenario, traced);
+  await page.goto("/backtest");
+  const row = page.getByRole("region", { name: "거래 내역" }).locator('tbody tr[data-code="000660"]').first();
+  await row.click();
+  await expect(row).toHaveAttribute("aria-selected", "true");
+  await expect.poll(() => traced.at(-1)).toBe("000660");
+  const chart = page.getByRole("img", { name: "SK하이닉스 타점 차트" });
+  await expect(chart).toHaveAttribute("data-plots", "60일선");
+  await expect(chart).toHaveAttribute("data-bars", "320");
+  await expect(chart.locator("canvas").first()).toBeVisible();
+  await expect(chart).not.toHaveAttribute("data-marks", "0");
+  await expect(page.getByRole("region", { name: "타점 차트" }).locator(".bt-trace-legend")).toHaveText("60일선");
+  await page.getByRole("navigation", { name: "페이지 메뉴" }).getByRole("link", { name: "작업 영역", exact: true }).click();
+  await expect(cell(page, 2)).toHaveAttribute("aria-label", /^칸 2: SK하이닉스/);
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자/);
+});
+
+test("차트에서 열기는 작업 영역의 연동 색 차트로 간다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  await page.goto("/backtest");
+  await page.getByRole("region", { name: "거래 내역" }).locator('tbody tr[data-code="000660"]').first().press("Enter");
+  await page.getByRole("button", { name: "차트에서 열기" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스/);
 });

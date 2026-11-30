@@ -15,10 +15,11 @@ export interface RunState {
   cached: boolean;
   diagnostics: BacktestDiagnostic[];
   located: Located | null;
+  resultSource: string | null;
   failure: string | null;
 }
 
-const INITIAL: RunState = { phase: "idle", result: null, cached: false, diagnostics: [], located: null, failure: null };
+const INITIAL: RunState = { phase: "idle", result: null, cached: false, diagnostics: [], located: null, resultSource: null, failure: null };
 
 function newSession(): string {
   try {
@@ -45,7 +46,7 @@ export function useBacktestRun(source: string): RunState & { adopt: (located: Lo
             setState((s) => ({ ...s, phase: "invalid", diagnostics: response.diagnostics, failure: null }));
             return;
           }
-          setState({ phase: "done", result: response.result, cached: response.cached, diagnostics: [], located: locate(source, response.source), failure: null });
+          setState({ phase: "done", result: response.result, cached: response.cached, diagnostics: [], located: locate(source, response.source), resultSource: source, failure: null });
         })
         .catch((error: unknown) => {
           if (ticket !== sequence.current || controller.signal.aborted) return;

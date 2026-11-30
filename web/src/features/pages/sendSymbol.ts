@@ -6,10 +6,18 @@ import { useUiStore } from "../../stores/ui";
 import { pathOfPage } from "../page-rail/pages";
 
 export function sendSymbolToLinkedChart(target: SymbolTarget, navigate: (to: string) => void): void {
+  linkSymbol(target);
+  navigate(pathOfPage("workspace"));
+}
+
+export function linkSymbol(target: SymbolTarget): void {
   const { activeCell, showToast } = useSelectionStore.getState();
   const { notice } = useLayoutStore.getState().sendSymbolToLink(useUiStore.getState().prefs.pageLink, activeCell, target);
   if (notice) showToast(notice);
-  navigate(pathOfPage("workspace"));
+}
+
+export function useLinkSymbol(): (target: SymbolTarget) => void {
+  return linkSymbol;
 }
 
 export function useSendSymbol(): (target: SymbolTarget) => void {
