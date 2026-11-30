@@ -13,7 +13,7 @@ use crate::shared_data::{CollectorPaths, SYMBOL_FLOW_FOLDER, live_day_dir, live_
 
 use super::flow::{FlowCache, has_symbol_flow};
 use super::kind::{
-    Brokers, CollectedExpectedTrade, CollectedKind, CollectedProgramRow, CollectedTradeTick, CollectedViEvent, ExpectedTrades, MicroEvents, ProgramFlow,
+    Brokers, CollectedExpectedTrade, CollectedKind, CollectedProgramRow, CollectedTradeTick, CollectedViEvent, ExpectedTrades, FreshWallChanges, MicroEvents, ProgramFlow,
     TradeTicks, ViEvents,
 };
 use super::store::{StoreDay, read_day};
@@ -164,6 +164,7 @@ pub struct Collected {
     expected: KindSource<ExpectedTrades>,
     ticks: KindSource<TradeTicks>,
     micro: KindSource<MicroEvents>,
+    fresh_walls: KindSource<FreshWallChanges>,
     archive_brokers: Mutex<StampLru<Arc<Vec<api::FeedBrokers>>>>,
     archive_ticks: Mutex<StampLru<Arc<Vec<CollectedTradeTick>>>>,
 }
@@ -178,6 +179,7 @@ impl Collected {
             expected: KindSource::new(),
             ticks: KindSource::new(),
             micro: KindSource::new(),
+            fresh_walls: KindSource::new(),
             archive_brokers: Mutex::new(StampLru::new()),
             archive_ticks: Mutex::new(StampLru::new()),
         })
@@ -517,6 +519,18 @@ impl Collected {
         now: KstTime,
     ) -> Result<DaySlice<domain::MicroEvent>, String> {
         self.read_day::<MicroEvents>(|c| &c.micro, paths, DayQuery { stock, date, date_str, after, now }).await
+    }
+
+    pub async fn fresh_wall_day(
+        self: &Arc<Self>,
+        paths: CollectorPaths,
+        stock: StockCode,
+        date: KstDate,
+        date_str: &str,
+        after: Option<&str>,
+        now: KstTime,
+    ) -> Result<DaySlice<crate::fresh_walls::FreshWallRow>, String> {
+        self.read_day::<FreshWallChanges>(|c| &c.fresh_walls, paths, DayQuery { stock, date, date_str, after, now }).await
     }
 
     pub async fn micro_days(self: &Arc<Self>, paths: CollectorPaths, stock: StockCode, now: KstTime) -> Result<Vec<String>, String> {
