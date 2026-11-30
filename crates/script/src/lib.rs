@@ -1,0 +1,35 @@
+pub mod ast;
+pub mod builtins;
+mod check;
+pub mod diagnostic;
+mod format;
+pub mod graph;
+mod lexer;
+pub mod limits;
+mod parser;
+pub mod program;
+
+use diagnostic::{Diagnostic, Diagnostics};
+
+pub use ast::Module;
+pub use diagnostic::{Blocked, Category, Pos, Span};
+pub use program::Program;
+
+pub fn parse(source: &str) -> Result<Module, Vec<Diagnostic>> {
+    let mut diagnostics = Diagnostics::default();
+    let Some(lexed) = lexer::lex(source, &mut diagnostics) else { return Err(diagnostics.into_sorted()) };
+    parser::parse(lexed.tokens, lexed.trivia, &mut diagnostics).ok_or_else(|| diagnostics.into_sorted())
+}
+
+pub fn compile(source: &str) -> Result<Program, Vec<Diagnostic>> {
+    let module = parse(source)?;
+    check::check(source, &module, Diagnostics::default()).map_err(Diagnostics::into_sorted)
+}
+
+pub fn format(source: &str) -> Result<String, Vec<Diagnostic>> {
+    parse(source).map(|module| format_module(&module))
+}
+
+pub fn format_module(module: &Module) -> String {
+    format::module(module)
+}

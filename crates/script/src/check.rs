@@ -1,0 +1,1273 @@
+use std::collections::{HashMap, HashSet};
+
+use crate::ast::{Arg, BinaryOp, CompareOp, Def, Expr, ExprKind, Ident, LogicOp, Module, Stmt, StmtKind, UnaryOp};
+use crate::builtins::{self, ArgKind, Returns, SeriesField, Signature, StrategyFunction};
+use crate::diagnostic::{Blocked, Category, Diagnostics, Pos, Span};
+use crate::graph::{Bounds, ExprId, Graph, GraphFull, Node, ParamId, Ty, number_text};
+use crate::limits;
+use crate::program::{Action, ActionAt, MINUTE_PERIODS, Param, Period, Program, Sizing};
+
+#[derive(Debug)]
+struct Fail;
+
+type Check<T> = Result<T, Fail>;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Value {
+    Expr(ExprId),
+    Text(String),
+    Sizing(Sizing),
+    Function(usize),
+    Poison,
+}
+
+struct DefInfo<'m> {
+    def: &'m Def,
+    defaults: Vec<Option<Value>>,
+    assigned: HashSet<String>,
+    usable: bool,
+}
+
+struct Locals {
+    values: HashMap<String, Value>,
+    assigned: HashSet<String>,
+}
+
+struct Evaluated {
+    name: Option<Ident>,
+    value: Check<Value>,
+    span: Span,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Range {
+    low: f64,
+    high: f64,
+    low_open: bool,
+}
+
+impl Range {
+    fn closed(low: f64, high: f64) -> Range {
+        Range { low, high, low_open: false }
+    }
+
+    fn open_low(low: f64, high: f64) -> Range {
+        Range { low, high, low_open: true }
+    }
+}
+
+struct Checker<'m> {
+    lines: Vec<Vec<char>>,
+    graph: Graph,
+    params: Vec<Param>,
+    actions: Vec<ActionAt>,
+    globals: HashMap<String, Value>,
+    defs: Vec<DefInfo<'m>>,
+    recursive: HashSet<String>,
+    diagnostics: Diagnostics,
+    expand_depth: usize,
+    seen: HashSet<StrategyFunction>,
+    other_action: bool,
+    buy_written: bool,
+    assign_target: Option<(String, Span)>,
+    expanded_nodes: u64,
+    globals_version: u64,
+    expansions: HashMap<(usize, Vec<Value>, u64), Value>,
+}
+
+pub(crate) fn check(source: &str, module: &Module, diagnostics: Diagnostics) -> Result<Program, Diagnostics> {
+    let mut checker = Checker {
+        lines: source.split('\n').map(|l| l.chars().collect()).collect(),
+        graph: Graph::default(),
+        params: Vec::new(),
+        actions: Vec::new(),
+        globals: HashMap::new(),
+        defs: Vec::new(),
+        recursive: HashSet::new(),
+        diagnostics,
+        expand_depth: 0,
+        seen: HashSet::new(),
+        other_action: false,
+        buy_written: false,
+        assign_target: None,
+        expanded_nodes: 0,
+        globals_version: 0,
+        expansions: HashMap::new(),
+    };
+    checker.find_recursion(module);
+    for stmt in &module.body {
+        if checker.diagnostics.full() {
+            break;
+        }
+        checker.top_statement(stmt);
+    }
+    if !checker.buy_written {
+        let origin = Span::new(Pos::origin(), Pos::origin());
+        checker.diagnostics.report(origin, Category::Invalid, "`buy(when=…)`가 없습니다. 언제 살지 정해야 백테스트를 돌릴 수 있습니다.");
+    }
+    if checker.diagnostics.is_empty() { Ok(Program { graph: checker.graph, params: checker.params, actions: checker.actions }) } else { Err(checker.diagnostics) }
+}
+
+fn has_batchim(word: &str) -> bool {
+    let lower = word.to_ascii_lowercase();
+    match lower.chars().last() {
+        Some('0' | '1' | '3' | '6' | '7' | '8') => true,
+        Some('l' | 'm' | 'n') => true,
+        Some('e') => lower.ends_with("le") || lower.ends_with("ile"),
+        _ => false,
+    }
+}
+
+fn topic(word: &str) -> String {
+    format!("`{word}`{}", if has_batchim(word) { "은" } else { "는" })
+}
+
+fn object(word: &str) -> String {
+    format!("`{word}`{}", if has_batchim(word) { "을" } else { "를" })
+}
+
+fn subject(word: &str) -> String {
+    format!("`{word}`{}", if has_batchim(word) { "이" } else { "가" })
+}
+
+fn grouped(value: u64) -> String {
+    let digits = value.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn edit_distance(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for i in 1..=a.len() {
+        let mut previous = row[0];
+        row[0] = i;
+        for j in 1..=b.len() {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            let next = (row[j] + 1).min(row[j - 1] + 1).min(previous + cost);
+            previous = row[j];
+            row[j] = next;
+        }
+    }
+    row[b.len()]
+}
+
+fn reserved(name: &str) -> bool {
+    SeriesField::from_name(name).is_some()
+        || builtins::signature(name).is_some()
+        || StrategyFunction::from_name(name).is_some()
+        || name == builtins::PARAM
+        || name == builtins::SIZE_EQUAL
+        || builtins::NOT_YET_SERIES.contains(&name)
+        || builtins::NOT_YET_FUNCTIONS.contains(&name)
+        || builtins::BLOCKED_CALLS.contains(&name)
+}
+
+fn valid_date(text: &str) -> bool {
+    let parts: Vec<&str> = text.split('-').collect();
+    if parts.len() != 3 || parts[0].len() != 4 || parts[1].len() != 2 || parts[2].len() != 2 || !parts.iter().all(|p| p.chars().all(|c| c.is_ascii_digit())) {
+        return false;
+    }
+    let (Ok(year), Ok(month), Ok(day)) = (parts[0].parse::<u32>(), parts[1].parse::<u32>(), parts[2].parse::<u32>()) else { return false };
+    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    let days = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    (1900..=2999).contains(&year) && (1..=days).contains(&day)
+}
+
+fn collect_calls(expr: &Expr, out: &mut Vec<(String, Span)>) {
+    match &expr.kind {
+        ExprKind::Number { .. } | ExprKind::Str { .. } | ExprKind::Bool(_) | ExprKind::Name(_) => {}
+        ExprKind::Paren(inner) | ExprKind::Unary { operand: inner, .. } | ExprKind::Attribute { value: inner, .. } => collect_calls(inner, out),
+        ExprKind::Binary { left, right, .. } | ExprKind::Logic { left, right, .. } => {
+            collect_calls(left, out);
+            collect_calls(right, out);
+        }
+        ExprKind::Compare { left, rest } => {
+            collect_calls(left, out);
+            for (_, e) in rest {
+                collect_calls(e, out);
+            }
+        }
+        ExprKind::Conditional { then, test, otherwise } => {
+            collect_calls(then, out);
+            collect_calls(test, out);
+            collect_calls(otherwise, out);
+        }
+        ExprKind::Call { callee, args } => {
+            if let ExprKind::Name(name) = &callee.kind {
+                out.push((name.clone(), callee.span));
+            } else {
+                collect_calls(callee, out);
+            }
+            for arg in args {
+                collect_calls(&arg.value, out);
+            }
+        }
+    }
+}
+
+fn collect_stmt_calls(stmts: &[Stmt], out: &mut Vec<(String, Span)>) {
+    for stmt in stmts {
+        match &stmt.kind {
+            StmtKind::Assign { value, .. } | StmtKind::Expr(value) | StmtKind::Return(value) => collect_calls(value, out),
+            StmtKind::Def(def) => collect_stmt_calls(&def.body, out),
+            StmtKind::For { iter, body, .. } => {
+                collect_calls(iter, out);
+                collect_stmt_calls(body, out);
+            }
+            StmtKind::If { branches, otherwise } => {
+                for branch in branches {
+                    collect_calls(&branch.test, out);
+                    collect_stmt_calls(&branch.body, out);
+                }
+                if let Some(body) = otherwise {
+                    collect_stmt_calls(body, out);
+                }
+            }
+        }
+    }
+}
+
+fn assigned_names(def: &Def) -> HashSet<String> {
+    def.body
+        .iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Assign { target, .. } => Some(target.name.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+impl<'m> Checker<'m> {
+    fn report(&mut self, span: Span, category: Category, message: impl Into<String>) {
+        self.diagnostics.report(span, category, message);
+    }
+
+    fn fail<T>(&mut self, span: Span, category: Category, message: impl Into<String>) -> Check<T> {
+        self.report(span, category, message);
+        Err(Fail)
+    }
+
+    fn snippet(&self, span: Span) -> String {
+        let Some(line) = self.lines.get(span.start.line.saturating_sub(1) as usize) else { return String::new() };
+        let start = span.start.col.saturating_sub(1) as usize;
+        let end = if span.end.line == span.start.line { (span.end.col.saturating_sub(1) as usize).min(line.len()) } else { line.len() };
+        let text: String = line.get(start..end.max(start)).unwrap_or_default().iter().collect();
+        let text = text.trim().to_string();
+        if text.chars().count() > 30 { format!("{}…", text.chars().take(30).collect::<String>()) } else { text }
+    }
+
+    fn add(&mut self, node: Node, ty: Ty, span: Span) -> Check<ExprId> {
+        match self.graph.add(node, ty) {
+            Ok(id) => Ok(id),
+            Err(full) => self.graph_full(full, span),
+        }
+    }
+
+    fn number(&mut self, value: f64, span: Span) -> Check<ExprId> {
+        match self.graph.number(value) {
+            Ok(id) => Ok(id),
+            Err(full) => self.graph_full(full, span),
+        }
+    }
+
+    fn graph_full<T>(&mut self, full: GraphFull, span: Span) -> Check<T> {
+        match full {
+            GraphFull::Series => self.fail(span, Category::Limit, format!("한도를 넘었습니다: 서로 다른 계열 식 수 {} / {}", limits::SERIES_EXPRS + 1, limits::SERIES_EXPRS)),
+            GraphFull::Nodes => self.fail(span, Category::Limit, format!("한도를 넘었습니다: 식 마디 수 {} / {}", grouped(limits::GRAPH_NODES as u64 + 1), grouped(limits::GRAPH_NODES as u64))),
+        }
+    }
+
+    fn find_recursion(&mut self, module: &Module) {
+        let mut edges: HashMap<String, Vec<(String, Span)>> = HashMap::new();
+        let mut names: Vec<String> = Vec::new();
+        for stmt in &module.body {
+            if let StmtKind::Def(def) = &stmt.kind {
+                let mut calls = Vec::new();
+                collect_stmt_calls(&def.body, &mut calls);
+                let shadowed: HashSet<String> = def.params.iter().map(|p| p.name.name.clone()).chain(assigned_names(def)).collect();
+                calls.retain(|(name, _)| !shadowed.contains(name));
+                if !names.contains(&def.name.name) {
+                    names.push(def.name.name.clone());
+                }
+                edges.entry(def.name.name.clone()).or_default().extend(calls);
+            }
+        }
+        let defined: HashSet<String> = names.iter().cloned().collect();
+        let mut finished: HashSet<String> = HashSet::new();
+        let mut reported: HashSet<Vec<String>> = HashSet::new();
+        for root in &names {
+            let mut stack: Vec<(String, usize)> = vec![(root.clone(), 0)];
+            let mut on_path: Vec<String> = vec![root.clone()];
+            while let Some((node, next)) = stack.last().cloned() {
+                let outgoing = edges.get(&node).map(Vec::as_slice).unwrap_or_default();
+                if next >= outgoing.len() || finished.contains(&node) {
+                    finished.insert(node);
+                    stack.pop();
+                    on_path.pop();
+                    continue;
+                }
+                if let Some(top) = stack.last_mut() {
+                    top.1 += 1;
+                }
+                let (target, span) = outgoing[next].clone();
+                if !defined.contains(&target) {
+                    continue;
+                }
+                if let Some(at) = on_path.iter().position(|n| *n == target) {
+                    let cycle: Vec<String> = on_path[at..].to_vec();
+                    let mut key = cycle.clone();
+                    key.sort();
+                    self.recursive.extend(cycle.iter().cloned());
+                    if reported.insert(key) {
+                        let head = &cycle[0];
+                        let path = format!("`{}`", cycle.iter().chain(std::iter::once(head)).cloned().collect::<Vec<_>>().join(" → "));
+                        let message = if cycle.len() == 1 {
+                            format!("재귀 호출은 쓸 수 없습니다. {} 자기 자신을 부릅니다({path}).", subject(head))
+                        } else {
+                            let via = cycle[1..].iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ");
+                            format!("재귀 호출은 쓸 수 없습니다. {} {via}를 거쳐 자기 자신을 부릅니다({path}).", subject(head))
+                        };
+                        self.report(span, Category::Blocked(Blocked::Recursion), message);
+                    }
+                    continue;
+                }
+                if finished.contains(&target) {
+                    continue;
+                }
+                on_path.push(target.clone());
+                stack.push((target, 0));
+            }
+        }
+    }
+
+    fn check_target(&mut self, target: &Ident) -> Check<()> {
+        let name = &target.name;
+        if name.starts_with("__") {
+            return self.fail(target.span, Category::Blocked(Blocked::Escape), "`__`로 시작하는 이름은 쓸 수 없습니다.");
+        }
+        if reserved(name) {
+            return self.fail(target.span, Category::Invalid, format!("{} 내장 이름이라 새 값을 줄 수 없습니다. 다른 이름을 쓰세요.", topic(name)));
+        }
+        Ok(())
+    }
+
+    fn top_statement(&mut self, stmt: &'m Stmt) {
+        match &stmt.kind {
+            StmtKind::Assign { target, value } => {
+                let target_ok = self.check_target(target).is_ok();
+                self.assign_target = Some((target.name.clone(), value.span));
+                let result = self.eval(value, None);
+                self.assign_target = None;
+                if target_ok {
+                    let bound = match result {
+                        Ok(v) => v,
+                        Err(Fail) => Value::Poison,
+                    };
+                    self.globals.insert(target.name.clone(), bound);
+                    self.globals_version += 1;
+                }
+            }
+            StmtKind::Expr(expr) => self.expression_statement(expr),
+            StmtKind::Def(def) => self.def_statement(def),
+            StmtKind::Return(_) => self.report(stmt.span, Category::Syntax, "함수 밖에서 `return`을 쓸 수 없습니다."),
+            StmtKind::For { .. } => self.report(stmt.span, Category::NotYet, "`for` 문장은 아직 지원하지 않는 기능입니다."),
+            StmtKind::If { .. } => self.report(stmt.span, Category::NotYet, "`if` 문장은 아직 지원하지 않는 기능입니다. 식 안에서는 `a if 조건 else b`를 쓰세요."),
+        }
+    }
+
+    fn expression_statement(&mut self, expr: &Expr) {
+        if let ExprKind::Call { callee, args } = &expr.kind
+            && let ExprKind::Name(name) = &callee.kind
+            && let Some(function) = StrategyFunction::from_name(name)
+        {
+            if function == StrategyFunction::Buy {
+                self.buy_written = true;
+            }
+            let _ = self.strategy_call(function, args, expr.span);
+            return;
+        }
+        if matches!(expr.kind, ExprKind::Str { .. }) {
+            self.report(expr.span, Category::OutsideSubset, "문자열 설명(docstring)은 전략 코드에서 쓰지 않습니다. `#` 주석을 쓰세요.");
+            return;
+        }
+        if self.eval(expr, None).is_ok() {
+            self.report(expr.span, Category::Invalid, "결과를 쓰지 않는 식입니다. 변수에 대입하거나 `buy(when=…)` 같은 전략 함수에 넣으세요.");
+        }
+    }
+
+    fn def_statement(&mut self, def: &'m Def) {
+        let name = &def.name;
+        let mut usable = true;
+        if name.name.starts_with("__") || reserved(&name.name) {
+            usable = false;
+            let _ = self.check_target(name);
+        }
+        for param in &def.params {
+            if param.name.name.starts_with("__") {
+                usable = false;
+                self.report(param.name.span, Category::Blocked(Blocked::Escape), "`__`로 시작하는 이름은 쓸 수 없습니다.");
+            } else if reserved(&param.name.name) {
+                usable = false;
+                self.report(param.name.span, Category::Invalid, format!("{} 내장 이름이라 매개변수 이름으로 쓸 수 없습니다.", topic(&param.name.name)));
+            }
+        }
+        let last = def.body.len().saturating_sub(1);
+        let mut has_return = false;
+        for (i, stmt) in def.body.iter().enumerate() {
+            match &stmt.kind {
+                StmtKind::Return(_) if i == last => has_return = true,
+                StmtKind::Return(_) => {
+                    usable = false;
+                    self.report(def.body[i + 1].span, Category::Invalid, "`return` 뒤의 문장은 실행되지 않습니다. `return`은 함수 끝에 하나만 씁니다.");
+                }
+                StmtKind::Assign { target, .. } => {
+                    if self.check_target(target).is_err() {
+                        usable = false;
+                    }
+                }
+                StmtKind::Expr(expr) => {
+                    usable = false;
+                    match &expr.kind {
+                        ExprKind::Call { callee, .. } if matches!(&callee.kind, ExprKind::Name(n) if StrategyFunction::from_name(n).is_some()) => {
+                            let callee_name = match &callee.kind {
+                                ExprKind::Name(n) => n.clone(),
+                                _ => String::new(),
+                            };
+                            self.report(expr.span, Category::Invalid, format!("함수 안에서는 {} 부를 수 없습니다. 바깥에서 부르세요.", object(&callee_name)));
+                        }
+                        ExprKind::Str { .. } => self.report(expr.span, Category::OutsideSubset, "문자열 설명(docstring)은 전략 코드에서 쓰지 않습니다. `#` 주석을 쓰세요."),
+                        _ => self.report(expr.span, Category::Invalid, "결과를 쓰지 않는 식입니다. 변수에 대입하거나 `return`으로 돌려주세요."),
+                    }
+                }
+                StmtKind::Def(_) => {
+                    usable = false;
+                    self.report(stmt.span, Category::OutsideSubset, "함수 안에 함수를 만드는 문법은 전략 코드에서 쓰지 않습니다.");
+                }
+                StmtKind::For { .. } => {
+                    usable = false;
+                    self.report(stmt.span, Category::NotYet, "`for` 문장은 아직 지원하지 않는 기능입니다.");
+                }
+                StmtKind::If { .. } => {
+                    usable = false;
+                    self.report(stmt.span, Category::NotYet, "`if` 문장은 아직 지원하지 않는 기능입니다. 식 안에서는 `a if 조건 else b`를 쓰세요.");
+                }
+            }
+        }
+        if !has_return && usable {
+            usable = false;
+            self.report(name.span, Category::Invalid, format!("{}에 `return`이 없습니다. 함수는 값을 `return`으로 돌려줘야 합니다.", format_args!("`{}`", name.name)));
+        }
+        let mut defaults = Vec::new();
+        for param in &def.params {
+            match &param.default {
+                Some(expr) => match self.eval(expr, None) {
+                    Ok(v) => defaults.push(Some(v)),
+                    Err(Fail) => {
+                        usable = false;
+                        defaults.push(None);
+                    }
+                },
+                None => defaults.push(None),
+            }
+        }
+        if self.recursive.contains(&name.name) {
+            usable = false;
+        }
+        let index = self.defs.len();
+        self.defs.push(DefInfo { def, defaults, assigned: assigned_names(def), usable });
+        if !name.name.starts_with("__") && !reserved(&name.name) {
+            self.globals.insert(name.name.clone(), Value::Function(index));
+            self.globals_version += 1;
+        }
+    }
+
+    fn lookup(&mut self, name: &str, span: Span, locals: Option<&Locals>) -> Check<Option<Value>> {
+        if let Some(locals) = locals {
+            if let Some(v) = locals.values.get(name) {
+                return Ok(Some(v.clone()));
+            }
+            if locals.assigned.contains(name) {
+                return self.fail(span, Category::Invalid, format!("{} 대입하기 전에 썼습니다.", object(name)));
+            }
+        }
+        Ok(self.globals.get(name).cloned())
+    }
+
+    fn unknown_name(&mut self, name: &str, span: Span, locals: Option<&Locals>) -> Check<Value> {
+        let mut candidates: Vec<String> = SeriesField::ALL.iter().map(|f| f.name().to_string()).collect();
+        candidates.extend(builtins::Builtin::all().map(|b| b.name().to_string()));
+        candidates.extend(StrategyFunction::ALL.iter().map(|f| f.name().to_string()));
+        candidates.extend([builtins::PARAM.to_string(), builtins::SIZE_EQUAL.to_string(), "True".to_string(), "False".to_string()]);
+        candidates.extend(self.globals.keys().cloned());
+        if let Some(locals) = locals {
+            candidates.extend(locals.values.keys().cloned());
+        }
+        let best = candidates
+            .iter()
+            .filter(|c| c.as_str() != name)
+            .map(|c| (edit_distance(name, c), c))
+            .filter(|(d, c)| *d <= 2 && *d < c.chars().count() && *d < name.chars().count())
+            .min_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(b.1)));
+        let message = match best {
+            Some((_, guess)) => format!("`{name}`라는 이름이 없습니다. `{guess}`를 뜻했나요?"),
+            None => format!("`{name}`라는 이름이 없습니다."),
+        };
+        self.fail(span, Category::Invalid, message)
+    }
+
+    fn resolve_name(&mut self, name: &str, span: Span, locals: Option<&Locals>) -> Check<Value> {
+        if name.starts_with("__") {
+            return self.fail(span, Category::Blocked(Blocked::Escape), "`__`로 시작하는 이름은 쓸 수 없습니다.");
+        }
+        if let Some(value) = self.lookup(name, span, locals)? {
+            return Ok(value);
+        }
+        if let Some(field) = SeriesField::from_name(name) {
+            return self.add(Node::Series(field), Ty::Series, span).map(Value::Expr);
+        }
+        if builtins::NOT_YET_SERIES.contains(&name) {
+            return self.fail(span, Category::NotYet, format!("계열 {} 아직 지원하지 않는 기능입니다.", topic(name)));
+        }
+        if builtins::BLOCKED_CALLS.contains(&name) {
+            return self.fail(span, Category::Blocked(Blocked::Escape), format!("{} 쓸 수 없습니다. 전략 코드는 파일·네트워크에 닿거나 다른 코드를 실행할 수 없습니다.", topic(name)));
+        }
+        if reserved(name) {
+            return self.fail(span, Category::Invalid, format!("{} 함수입니다. `{name}(…)`처럼 부르세요.", topic(name)));
+        }
+        self.unknown_name(name, span, locals)
+    }
+
+    fn eval(&mut self, expr: &Expr, locals: Option<&Locals>) -> Check<Value> {
+        let span = expr.span;
+        match &expr.kind {
+            ExprKind::Number { value, .. } => self.number(*value, span).map(Value::Expr),
+            ExprKind::Bool(b) => self.add(Node::Bool(*b), Ty::Bool, span).map(Value::Expr),
+            ExprKind::Str { value, .. } => Ok(Value::Text(value.clone())),
+            ExprKind::Name(name) => self.resolve_name(name, span, locals),
+            ExprKind::Paren(inner) => self.eval(inner, locals),
+            ExprKind::Unary { op, operand } => {
+                let value = self.eval(operand, locals)?;
+                let id = self.as_expr(value, operand.span)?;
+                match op {
+                    UnaryOp::Not => {
+                        let ty = self.expect_boolean(id, operand.span, "`not`의 대상")?;
+                        self.add(Node::Not(id), ty, span).map(Value::Expr)
+                    }
+                    UnaryOp::Neg => {
+                        let ty = self.expect_numeric(id, operand.span, "`-`의 대상")?;
+                        self.add(Node::Neg(id), ty, span).map(Value::Expr)
+                    }
+                    UnaryOp::Pos => {
+                        self.expect_numeric(id, operand.span, "`+`의 대상")?;
+                        Ok(Value::Expr(id))
+                    }
+                }
+            }
+            ExprKind::Binary { op, left, right } => {
+                let (l, r) = (self.eval_expr(left, locals), self.eval_expr(right, locals));
+                let (l, r) = (l?, r?);
+                let symbol = op.symbol();
+                let (lt, rt) = (self.expect_numeric(l, left.span, &format!("`{symbol}`의 왼쪽")), self.expect_numeric(r, right.span, &format!("`{symbol}`의 오른쪽")));
+                let (lt, rt) = (lt?, rt?);
+                if matches!(op, BinaryOp::Div | BinaryOp::FloorDiv | BinaryOp::Mod) && self.graph.constant_bounds(r).is_some_and(|b| b.contains(&0.0)) {
+                    return self.fail(right.span, Category::Invalid, "0으로 나눌 수 없습니다.");
+                }
+                let ty = Ty::numeric_of(lt.is_series() || rt.is_series());
+                self.add(Node::Arith(*op, l, r), ty, span).map(Value::Expr)
+            }
+            ExprKind::Logic { op, left, right } => {
+                let (l, r) = (self.eval_expr(left, locals), self.eval_expr(right, locals));
+                let (l, r) = (l?, r?);
+                let word = op.symbol();
+                let (lt, rt) = (self.expect_boolean(l, left.span, &format!("`{word}`의 왼쪽")), self.expect_boolean(r, right.span, &format!("`{word}`의 오른쪽")));
+                let (lt, rt) = (lt?, rt?);
+                let ty = Ty::boolean_of(lt.is_series() || rt.is_series());
+                let node = match op {
+                    LogicOp::And => Node::And(l, r),
+                    LogicOp::Or => Node::Or(l, r),
+                };
+                self.add(node, ty, span).map(Value::Expr)
+            }
+            ExprKind::Compare { left, rest } => {
+                let first = self.eval_expr(left, locals);
+                let others: Vec<Check<ExprId>> = rest.iter().map(|(_, e)| self.eval_expr(e, locals)).collect();
+                let mut previous = (first?, left.span);
+                let mut combined: Option<ExprId> = None;
+                let mut failed = false;
+                for ((op, operand), value) in rest.iter().zip(others) {
+                    let Ok(value) = value else {
+                        failed = true;
+                        continue;
+                    };
+                    match self.compare(*op, previous, (value, operand.span), span) {
+                        Ok(id) => {
+                            combined = Some(match combined {
+                                None => id,
+                                Some(acc) => {
+                                    let ty = Ty::boolean_of(self.graph.ty(acc).is_series() || self.graph.ty(id).is_series());
+                                    self.add(Node::And(acc, id), ty, span)?
+                                }
+                            });
+                        }
+                        Err(Fail) => failed = true,
+                    }
+                    previous = (value, operand.span);
+                }
+                match combined {
+                    Some(id) if !failed => Ok(Value::Expr(id)),
+                    _ => Err(Fail),
+                }
+            }
+            ExprKind::Conditional { then, test, otherwise } => {
+                let (t, c, o) = (self.eval_expr(then, locals), self.eval_expr(test, locals), self.eval_expr(otherwise, locals));
+                let (t, c, o) = (t?, c?, o?);
+                let ct = self.expect_boolean(c, test.span, "조건식의 조건")?;
+                let (tt, ot) = (self.graph.ty(t), self.graph.ty(o));
+                let series = ct.is_series() || tt.is_series() || ot.is_series();
+                let ty = if tt.is_numeric() && ot.is_numeric() {
+                    Ty::numeric_of(series)
+                } else if tt.is_boolean() && ot.is_boolean() {
+                    Ty::boolean_of(series)
+                } else {
+                    return self.fail(span, Category::Invalid, format!("조건식의 두 값은 형이 같아야 하는데 {}와 {}입니다.", tt.korean(), ot.korean()));
+                };
+                self.add(Node::Select { test: c, then: t, otherwise: o }, ty, span).map(Value::Expr)
+            }
+            ExprKind::Attribute { name, .. } => {
+                if name.name == "shift" {
+                    self.fail(span, Category::Invalid, "`.shift`는 `x.shift(1)`처럼 불러야 합니다.")
+                } else {
+                    self.fail(name.span, Category::Blocked(Blocked::Escape), format!("속성 접근 `.{}`은 쓸 수 없습니다. `.shift(n)`만 받습니다.", name.name))
+                }
+            }
+            ExprKind::Call { callee, args } => self.call(callee, args, span, locals),
+        }
+    }
+
+    fn compare(&mut self, op: CompareOp, (a, a_span): (ExprId, Span), (b, b_span): (ExprId, Span), span: Span) -> Check<ExprId> {
+        let (at, bt) = (self.graph.ty(a), self.graph.ty(b));
+        let symbol = op.symbol();
+        let both_bool = at.is_boolean() && bt.is_boolean() && matches!(op, CompareOp::Eq | CompareOp::Ne);
+        if !both_bool {
+            let (x, y) = (self.expect_numeric(a, a_span, &format!("`{symbol}`의 왼쪽")), self.expect_numeric(b, b_span, &format!("`{symbol}`의 오른쪽")));
+            x?;
+            y?;
+        }
+        let ty = Ty::boolean_of(at.is_series() || bt.is_series());
+        self.add(Node::Compare(op, a, b), ty, span)
+    }
+
+    fn eval_expr(&mut self, expr: &Expr, locals: Option<&Locals>) -> Check<ExprId> {
+        let value = self.eval(expr, locals)?;
+        self.as_expr(value, expr.span)
+    }
+
+    fn as_expr(&mut self, value: Value, span: Span) -> Check<ExprId> {
+        match value {
+            Value::Expr(id) => Ok(id),
+            Value::Poison => Err(Fail),
+            Value::Text(_) => self.fail(span, Category::OutsideSubset, "문자열 연산은 전략 코드에서 쓰지 않습니다. 문자열은 `label=` 같은 정해진 인수에만 씁니다."),
+            Value::Sizing(_) => self.fail(span, Category::Invalid, "`size_equal()`은 `buy`의 `size=` 인수에만 씁니다."),
+            Value::Function(index) => {
+                let name = self.defs[index].def.name.name.clone();
+                self.fail(span, Category::Invalid, format!("함수 {} 값으로 쓸 수 없습니다. `{name}(…)`처럼 부르세요.", topic(&name)))
+            }
+        }
+    }
+
+    fn expect_numeric(&mut self, id: ExprId, span: Span, what: &str) -> Check<Ty> {
+        let ty = self.graph.ty(id);
+        if ty.is_numeric() {
+            return Ok(ty);
+        }
+        let text = self.snippet(span);
+        self.fail(span, Category::Invalid, format!("{what}은 숫자여야 하는데 {}(`{text}`)입니다.", ty.korean()))
+    }
+
+    fn expect_boolean(&mut self, id: ExprId, span: Span, what: &str) -> Check<Ty> {
+        let ty = self.graph.ty(id);
+        if ty.is_boolean() {
+            return Ok(ty);
+        }
+        let text = self.snippet(span);
+        self.fail(span, Category::Invalid, format!("{what}은 참거짓이어야 하는데 {}(`{text}`)입니다.", ty.korean()))
+    }
+
+    fn evaluate_args(&mut self, args: &[Arg], locals: Option<&Locals>) -> Vec<Evaluated> {
+        args.iter().map(|arg| Evaluated { name: arg.name.clone(), value: self.eval(&arg.value, locals), span: arg.value.span }).collect()
+    }
+
+    fn bind(&mut self, function: &str, names: &[&'static str], positional: usize, evaluated: Vec<Evaluated>, span: Span) -> Check<Vec<Option<(Value, Span)>>> {
+        let mut slots: Vec<Option<(Value, Span)>> = vec![None; names.len()];
+        let mut failed = false;
+        let given_positional = evaluated.iter().filter(|e| e.name.is_none()).count();
+        if given_positional > positional {
+            failed = true;
+            if positional == 0 {
+                let first = names.first().copied().unwrap_or("x");
+                self.report(span, Category::Invalid, format!("{} 이름 있는 인수로만 받습니다: `{function}({first}=…)`", topic(function)));
+            } else {
+                self.report(span, Category::Invalid, format!("{} 위치 인수 {positional}개를 받는데 {given_positional}개가 왔습니다.", topic(function)));
+            }
+        }
+        for (i, item) in evaluated.into_iter().enumerate() {
+            let value = match item.value {
+                Ok(v) => v,
+                Err(Fail) => {
+                    failed = true;
+                    continue;
+                }
+            };
+            let slot = match &item.name {
+                None if i < positional.min(names.len()) => i,
+                None => continue,
+                Some(name) => match names.iter().position(|n| *n == name.name) {
+                    Some(at) => at,
+                    None => {
+                        failed = true;
+                        let accepted = names.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ");
+                        let accepted = if accepted.is_empty() { "없음".to_string() } else { accepted };
+                        self.report(name.span, Category::Invalid, format!("`{function}`에는 `{}`라는 인수가 없습니다. 받는 인수: {accepted}", name.name));
+                        continue;
+                    }
+                },
+            };
+            if slots[slot].is_some() {
+                failed = true;
+                let at = item.name.as_ref().map_or(item.span, |n| n.span);
+                self.report(at, Category::Invalid, format!("`{}` 인수를 두 번 줬습니다.", names[slot]));
+                continue;
+            }
+            slots[slot] = Some((value, item.span));
+        }
+        if failed { Err(Fail) } else { Ok(slots) }
+    }
+
+    fn call(&mut self, callee: &Expr, args: &[Arg], span: Span, locals: Option<&Locals>) -> Check<Value> {
+        match &callee.kind {
+            ExprKind::Attribute { value, name } => {
+                if name.name != "shift" {
+                    return self.fail(name.span, Category::Blocked(Blocked::Escape), format!("속성 접근 `.{}`은 쓸 수 없습니다. `.shift(n)`만 받습니다.", name.name));
+                }
+                let receiver = self.eval(value, locals);
+                let evaluated = self.evaluate_args(args, locals);
+                let receiver = receiver?;
+                let mut all = vec![Evaluated { name: None, value: Ok(receiver), span: value.span }];
+                all.extend(evaluated);
+                let given = all.iter().filter(|e| e.name.is_none()).count();
+                if given > 2 {
+                    return self.fail(span, Category::Invalid, format!("`.shift`는 인수 1개를 받는데 {}개가 왔습니다.", given - 1));
+                }
+                self.builtin_call(builtins::shift_signature(), all, span)
+            }
+            ExprKind::Name(name) => {
+                if name.starts_with("__") {
+                    return self.fail(callee.span, Category::Blocked(Blocked::Escape), "`__`로 시작하는 이름은 쓸 수 없습니다.");
+                }
+                if let Some(value) = self.lookup(name, callee.span, locals)? {
+                    return match value {
+                        Value::Function(index) => self.call_def(index, args, span, locals),
+                        Value::Poison => {
+                            let _ = self.evaluate_args(args, locals);
+                            Err(Fail)
+                        }
+                        _ => self.fail(callee.span, Category::Invalid, format!("{} 함수가 아니라 부를 수 없습니다.", topic(name))),
+                    };
+                }
+                if name == "open" {
+                    return self.fail(callee.span, Category::Blocked(Blocked::Escape), "`open()`은 쓸 수 없습니다. 전략 코드는 파일·네트워크에 닿거나 다른 코드를 실행할 수 없습니다. 시가는 괄호 없이 `open`으로 씁니다.");
+                }
+                if builtins::BLOCKED_CALLS.contains(&name.as_str()) {
+                    return self.fail(callee.span, Category::Blocked(Blocked::Escape), format!("{} 쓸 수 없습니다. 전략 코드는 파일·네트워크에 닿거나 다른 코드를 실행할 수 없습니다.", topic(name)));
+                }
+                if name == builtins::PARAM {
+                    return self.param_call(args, span, locals);
+                }
+                if name == builtins::SIZE_EQUAL {
+                    let evaluated = self.evaluate_args(args, locals);
+                    self.bind(name, &[], 0, evaluated, span)?;
+                    return Ok(Value::Sizing(Sizing::Equal));
+                }
+                if let Some(signature) = builtins::signature(name) {
+                    let evaluated = self.evaluate_args(args, locals);
+                    return self.builtin_call(signature, evaluated, span);
+                }
+                if StrategyFunction::from_name(name).is_some() {
+                    return self.fail(callee.span, Category::Invalid, format!("{} 값을 돌려주지 않으므로 식 안에 쓸 수 없습니다. 한 줄에 따로 쓰세요.", topic(name)));
+                }
+                if builtins::NOT_YET_FUNCTIONS.contains(&name.as_str()) {
+                    return self.fail(callee.span, Category::NotYet, format!("{} 아직 지원하지 않는 기능입니다.", topic(name)));
+                }
+                if SeriesField::from_name(name).is_some() || builtins::NOT_YET_SERIES.contains(&name.as_str()) {
+                    return self.fail(callee.span, Category::Invalid, format!("{} 계열이라 부를 수 없습니다. 괄호 없이 씁니다.", topic(name)));
+                }
+                if name == "range" {
+                    return self.fail(callee.span, Category::Invalid, "`range`는 `for … in range(상수)`에서만 씁니다.");
+                }
+                self.unknown_name(name, callee.span, locals)
+            }
+            _ => {
+                let _ = self.eval(callee, locals);
+                self.fail(callee.span, Category::Invalid, "부를 수 없는 식입니다.")
+            }
+        }
+    }
+
+    fn integer_in(&mut self, id: ExprId, span: Span, what: &str, low: f64, high: f64) -> Check<()> {
+        let Some(bounds) = self.graph.constant_bounds(id) else {
+            return self.fail(span, Category::Invalid, format!("{what}은 컴파일 때 값을 알 수 있는 숫자여야 합니다."));
+        };
+        for value in bounds {
+            if value.fract() != 0.0 || value < low || value > high {
+                return self.fail(span, Category::Invalid, format!("{what}은 {} 이상 {} 이하의 정수여야 합니다: {}", number_text(low), number_text(high), number_text(value)));
+            }
+        }
+        Ok(())
+    }
+
+    fn number_in(&mut self, id: ExprId, span: Span, what: &str, Range { low, high, low_open }: Range) -> Check<()> {
+        if self.graph.ty(id) != Ty::Number {
+            let ty = self.graph.ty(id);
+            let text = self.snippet(span);
+            return self.fail(span, Category::Invalid, format!("{what}은 숫자여야 하는데 {}(`{text}`)입니다.", ty.korean()));
+        }
+        let Some(bounds) = self.graph.constant_bounds(id) else {
+            return self.fail(span, Category::Invalid, format!("{what}은 컴파일 때 값을 알 수 있는 숫자여야 합니다."));
+        };
+        for value in bounds {
+            let below = if low_open { value <= low } else { value < low };
+            if below || value > high || !value.is_finite() {
+                let range = if low_open { format!("{} 초과 {} 이하", number_text(low), number_text(high)) } else { format!("{} 이상 {} 이하", number_text(low), number_text(high)) };
+                return self.fail(span, Category::Invalid, format!("{what}은 {range}여야 합니다: {}", number_text(value)));
+            }
+        }
+        Ok(())
+    }
+
+    fn builtin_call(&mut self, signature: &Signature, evaluated: Vec<Evaluated>, span: Span) -> Check<Value> {
+        let name = signature.builtin.name();
+        let names: Vec<&'static str> = signature.params.iter().map(|p| p.name).collect();
+        let given_positional = evaluated.iter().filter(|e| e.name.is_none()).count();
+        if given_positional > names.len() {
+            return self.fail(span, Category::Invalid, format!("{} 인수 {}개를 받는데 {given_positional}개가 왔습니다.", topic(name), names.len()));
+        }
+        let slots = self.bind(name, &names, names.len(), evaluated, span)?;
+        let mut ids = Vec::with_capacity(slots.len());
+        let mut any_series = false;
+        let mut failed = false;
+        for (spec, slot) in signature.params.iter().zip(slots) {
+            let (value, arg_span) = match slot {
+                Some(v) => v,
+                None => match spec.default {
+                    Some(default) => {
+                        ids.push(self.number(default, span)?);
+                        continue;
+                    }
+                    None => {
+                        failed = true;
+                        self.report(span, Category::Invalid, format!("`{name}`에 `{}` 인수가 없습니다.", spec.name));
+                        continue;
+                    }
+                },
+            };
+            let Ok(id) = self.as_expr(value, arg_span) else {
+                failed = true;
+                continue;
+            };
+            let ty = self.graph.ty(id);
+            let what = format!("`{name}`의 `{}`", spec.name);
+            let ok = match spec.kind {
+                ArgKind::Series => self.expect_numeric(id, arg_span, &what).is_ok(),
+                ArgKind::Condition => self.expect_boolean(id, arg_span, &what).is_ok(),
+                ArgKind::Length | ArgKind::Lag | ArgKind::Number | ArgKind::Digits => {
+                    if ty != Ty::Number {
+                        let text = self.snippet(arg_span);
+                        self.report(arg_span, Category::Invalid, format!("{what}은 숫자여야 하는데 {}(`{text}`)가 왔습니다.", ty.korean()));
+                        false
+                    } else {
+                        match spec.kind {
+                            ArgKind::Length => self.integer_in(id, arg_span, &what, 1.0, limits::LENGTH_MAX).is_ok(),
+                            ArgKind::Digits => self.integer_in(id, arg_span, &what, 0.0, 10.0).is_ok(),
+                            ArgKind::Lag => self.lag(id, arg_span, &what).is_ok(),
+                            _ => self.number_in(id, arg_span, &what, Range::closed(f64::MIN, f64::MAX)).is_ok(),
+                        }
+                    }
+                }
+            };
+            if !ok {
+                failed = true;
+                continue;
+            }
+            any_series |= ty.is_series();
+            ids.push(id);
+        }
+        if failed {
+            return Err(Fail);
+        }
+        let ty = match signature.returns {
+            Returns::Series => Ty::Series,
+            Returns::Condition => Ty::Condition,
+            Returns::Elementwise => Ty::numeric_of(any_series),
+        };
+        self.add(Node::Call(signature.builtin, ids), ty, span).map(Value::Expr)
+    }
+
+    fn lag(&mut self, id: ExprId, span: Span, what: &str) -> Check<()> {
+        let Some(bounds) = self.graph.constant_bounds(id) else {
+            return self.fail(span, Category::Invalid, format!("{what}은 컴파일 때 값을 알 수 있는 숫자여야 합니다."));
+        };
+        if let Some(negative) = bounds.into_iter().find(|v| *v < 0.0) {
+            return self.fail(span, Category::Blocked(Blocked::Lookahead), format!("미래참조입니다. `shift`의 봉 수는 0 이상이어야 합니다. `{}`은 아직 오지 않은 봉을 봅니다.", number_text(negative)));
+        }
+        self.integer_in(id, span, what, 0.0, limits::LENGTH_MAX)
+    }
+
+    fn param_call(&mut self, args: &[Arg], span: Span, locals: Option<&Locals>) -> Check<Value> {
+        if locals.is_some() {
+            let _ = self.evaluate_args(args, locals);
+            return self.fail(span, Category::Invalid, "`param`은 함수 안에서 쓸 수 없습니다. 바깥에서 변수에 대입한 뒤 함수에 넘기세요.");
+        }
+        let evaluated = self.evaluate_args(args, locals);
+        let names = ["default", "lo", "hi", "step", "label"];
+        let slots = self.bind("param", &names, 3, evaluated, span)?;
+        let mut numbers = [None; 4];
+        let mut failed = false;
+        for (i, slot) in slots.iter().take(4).enumerate() {
+            let Some((value, arg_span)) = slot.clone() else {
+                if i < 3 {
+                    failed = true;
+                    self.report(span, Category::Invalid, format!("`param`에 `{}` 인수가 없습니다. `param(기본값, 최소, 최대)`로 씁니다.", names[i]));
+                }
+                continue;
+            };
+            let Ok(id) = self.as_expr(value, arg_span) else {
+                failed = true;
+                continue;
+            };
+            match self.graph.constant_bounds(id) {
+                Some([a, b, c]) if self.graph.ty(id) == Ty::Number && a == b && b == c && a.is_finite() => numbers[i] = Some((a, arg_span)),
+                _ => {
+                    failed = true;
+                    self.report(arg_span, Category::Invalid, "`param`의 값은 숫자 상수여야 합니다.");
+                }
+            }
+        }
+        let label = match slots[4].clone() {
+            Some((Value::Text(text), _)) => Some(text),
+            Some((_, label_span)) => {
+                failed = true;
+                self.report(label_span, Category::Invalid, "`param`의 `label`은 문자열이어야 합니다.");
+                None
+            }
+            None => None,
+        };
+        if failed {
+            return Err(Fail);
+        }
+        let (Some((default, default_span)), Some((low, _)), Some((high, _))) = (numbers[0], numbers[1], numbers[2]) else { return Err(Fail) };
+        if low >= high {
+            return self.fail(span, Category::Invalid, format!("`param`의 최소 {}는 최대 {}보다 작아야 합니다.", number_text(low), number_text(high)));
+        }
+        if default < low || default > high {
+            return self.fail(default_span, Category::Invalid, format!("`param`의 기본값 {}은 최소 {}과 최대 {} 사이여야 합니다.", number_text(default), number_text(low), number_text(high)));
+        }
+        let step = numbers[3].map(|(s, _)| s);
+        if let Some((s, step_span)) = numbers[3]
+            && (s <= 0.0 || s > high - low)
+        {
+            return self.fail(step_span, Category::Invalid, format!("`param`의 `step`은 0보다 크고 {} 이하여야 합니다: {}", number_text(high - low), number_text(s)));
+        }
+        if self.params.len() >= limits::PARAMS {
+            return self.fail(span, Category::Limit, format!("한도를 넘었습니다: `param` 수 {} / {}", self.params.len() + 1, limits::PARAMS));
+        }
+        let id = ParamId(self.params.len() as u16);
+        let name = self.assign_target.as_ref().filter(|(_, s)| *s == span).map(|(n, _)| n.clone());
+        let expr = match self.graph.param(id, Bounds { default, low, high }) {
+            Ok(e) => e,
+            Err(full) => return self.graph_full(full, span),
+        };
+        self.params.push(Param { id, name, default, low, high, step, label, span, default_span });
+        Ok(Value::Expr(expr))
+    }
+
+    fn call_def(&mut self, index: usize, args: &[Arg], span: Span, locals: Option<&Locals>) -> Check<Value> {
+        let evaluated = self.evaluate_args(args, locals);
+        if !self.defs[index].usable {
+            return Err(Fail);
+        }
+        if self.expand_depth >= limits::DEF_DEPTH {
+            return self.fail(span, Category::Limit, format!("한도를 넘었습니다: 함수 펼치기 깊이 {} / {}", self.expand_depth + 1, limits::DEF_DEPTH));
+        }
+        let def = self.defs[index].def;
+        let name = def.name.name.clone();
+        let param_names: Vec<String> = def.params.iter().map(|p| p.name.name.clone()).collect();
+        let given_positional = evaluated.iter().filter(|e| e.name.is_none()).count();
+        if given_positional > param_names.len() {
+            return self.fail(span, Category::Invalid, format!("{} 인수 {}개를 받는데 {given_positional}개가 왔습니다.", topic(&name), param_names.len()));
+        }
+        let mut slots: Vec<Option<Value>> = vec![None; param_names.len()];
+        let mut failed = false;
+        for (i, item) in evaluated.into_iter().enumerate() {
+            let value = match item.value {
+                Ok(v) => v,
+                Err(Fail) => {
+                    failed = true;
+                    continue;
+                }
+            };
+            let slot = match &item.name {
+                None => i,
+                Some(arg) => match param_names.iter().position(|n| *n == arg.name) {
+                    Some(at) => at,
+                    None => {
+                        failed = true;
+                        self.report(arg.span, Category::Invalid, format!("`{name}`에는 `{}`라는 인수가 없습니다.", arg.name));
+                        continue;
+                    }
+                },
+            };
+            if slots[slot].is_some() {
+                failed = true;
+                self.report(item.span, Category::Invalid, format!("`{}` 인수를 두 번 줬습니다.", param_names[slot]));
+                continue;
+            }
+            slots[slot] = Some(value);
+        }
+        let mut values = HashMap::new();
+        let mut key_values = Vec::with_capacity(param_names.len());
+        for (i, slot) in slots.into_iter().enumerate() {
+            match slot.or_else(|| self.defs[index].defaults[i].clone()) {
+                Some(v) => {
+                    key_values.push(v.clone());
+                    values.insert(param_names[i].clone(), v);
+                }
+                None => {
+                    failed = true;
+                    self.report(span, Category::Invalid, format!("`{name}`에 `{}` 인수가 없습니다.", param_names[i]));
+                }
+            }
+        }
+        if failed {
+            return Err(Fail);
+        }
+        let key = (index, key_values, self.globals_version);
+        if let Some(done) = self.expansions.get(&key) {
+            return match done {
+                Value::Poison => Err(Fail),
+                other => Ok(other.clone()),
+            };
+        }
+        let mut frame = Locals { values, assigned: self.defs[index].assigned.clone() };
+        self.expand_depth += 1;
+        let mut result = Err(Fail);
+        for stmt in &def.body {
+            match &stmt.kind {
+                StmtKind::Assign { target, value } => {
+                    let bound = self.eval(value, Some(&frame)).unwrap_or(Value::Poison);
+                    frame.values.insert(target.name.clone(), bound);
+                }
+                StmtKind::Return(value) => {
+                    result = self.eval(value, Some(&frame));
+                    break;
+                }
+                _ => {}
+            }
+        }
+        self.expand_depth -= 1;
+        self.expansions.insert(key, result.as_ref().map_or(Value::Poison, Clone::clone));
+        result
+    }
+
+    fn strategy_call(&mut self, function: StrategyFunction, args: &[Arg], span: Span) -> Check<()> {
+        let evaluated = self.evaluate_args(args, None);
+        let name = function.name();
+        if function.once() && self.seen.contains(&function) {
+            return self.fail(span, Category::Invalid, format!("{} 한 번만 쓸 수 있습니다.", topic(name)));
+        }
+        if function == StrategyFunction::Strategy && self.other_action {
+            return self.fail(span, Category::Invalid, "`strategy(…)`는 다른 전략 함수보다 앞에 써야 합니다.");
+        }
+        let slots = self.bind(name, function.params(), function.positional(), evaluated, span)?;
+        let action = self.action(function, slots, span)?;
+        self.seen.insert(function);
+        if function != StrategyFunction::Strategy {
+            self.other_action = true;
+        }
+        let size: u64 = action.exprs().iter().map(|id| self.graph.tree_size(*id)).fold(0, u64::saturating_add);
+        self.expanded_nodes = self.expanded_nodes.saturating_add(size);
+        if self.expanded_nodes > limits::EXPANDED_NODES {
+            return self.fail(span, Category::Limit, format!("한도를 넘었습니다: 펼친 뒤 식 마디 수 {} / {}", grouped(self.expanded_nodes), grouped(limits::EXPANDED_NODES)));
+        }
+        self.actions.push(ActionAt { action, span });
+        Ok(())
+    }
+
+    fn required(&mut self, function: StrategyFunction, slot: Option<(Value, Span)>, param: &str, span: Span) -> Check<(Value, Span)> {
+        match slot {
+            Some(v) => Ok(v),
+            None => self.fail(span, Category::Invalid, format!("`{}`에 `{param}` 인수가 없습니다.", function.name())),
+        }
+    }
+
+    fn condition(&mut self, function: StrategyFunction, param: &str, (value, span): (Value, Span)) -> Check<ExprId> {
+        let id = self.as_expr(value, span)?;
+        self.expect_boolean(id, span, &format!("`{}`의 `{param}`", function.name()))?;
+        Ok(id)
+    }
+
+    fn numeric_arg(&mut self, what: &str, slot: Option<(Value, Span)>, default: f64, range: Range, span: Span) -> Check<ExprId> {
+        let Some((value, arg_span)) = slot else { return self.number(default, span) };
+        let id = self.as_expr(value, arg_span)?;
+        self.number_in(id, arg_span, what, range)?;
+        Ok(id)
+    }
+
+    fn text_arg(&mut self, function: StrategyFunction, param: &str, slot: Option<(Value, Span)>) -> Check<Option<String>> {
+        match slot {
+            None => Ok(None),
+            Some((Value::Text(text), _)) => Ok(Some(text)),
+            Some((Value::Poison, _)) => Err(Fail),
+            Some((_, arg_span)) => self.fail(arg_span, Category::Invalid, format!("`{}`의 `{param}`은 문자열이어야 합니다.", function.name())),
+        }
+    }
+
+    fn action(&mut self, function: StrategyFunction, slots: Vec<Option<(Value, Span)>>, span: Span) -> Check<Action> {
+        let mut slots = slots.into_iter();
+        let mut next = move || slots.next().flatten();
+        let f = function;
+        match function {
+            StrategyFunction::Strategy => {
+                let (name_slot, period_slot, start_slot, end_slot, capital_slot) = (next(), next(), next(), next(), next());
+                let name = match self.text_arg(f, "name", name_slot)? {
+                    Some(n) => n,
+                    None => return self.fail(span, Category::Invalid, "`strategy`에 `name` 인수가 없습니다. `strategy(\"전략 이름\")`처럼 씁니다."),
+                };
+                let period_span = period_slot.as_ref().map_or(span, |s| s.1);
+                let period = match self.text_arg(f, "period", period_slot)? {
+                    None => Period::Day,
+                    Some(code) => match Period::ALL.into_iter().find(|p| p.code() == code) {
+                        Some(p) => p,
+                        None if MINUTE_PERIODS.contains(&code.as_str()) => return self.fail(period_span, Category::NotYet, format!("분봉 실행(`{code}`)은 아직 지원하지 않는 기능입니다.")),
+                        None => return self.fail(period_span, Category::Invalid, format!("`period`는 `\"1D\"`, `\"1W\"`, `\"1M\"`, `\"1Q\"`, `\"1Y\"` 가운데 하나여야 합니다: `\"{code}\"`")),
+                    },
+                };
+                let start_span = start_slot.as_ref().map_or(span, |s| s.1);
+                let end_span = end_slot.as_ref().map_or(span, |s| s.1);
+                let start = self.text_arg(f, "start", start_slot)?;
+                let end = self.text_arg(f, "end", end_slot)?;
+                for (text, at) in [(&start, start_span), (&end, end_span)] {
+                    if let Some(text) = text
+                        && !valid_date(text)
+                    {
+                        return self.fail(at, Category::Invalid, format!("날짜는 `\"YYYY-MM-DD\"`로 씁니다: `\"{text}\"`"));
+                    }
+                }
+                if let (Some(s), Some(e)) = (&start, &end)
+                    && s >= e
+                {
+                    return self.fail(end_span, Category::Invalid, format!("`end`({e})는 `start`({s})보다 뒤여야 합니다."));
+                }
+                let capital = self.numeric_arg("`strategy`의 `capital`", capital_slot, 1e8, Range::open_low(0.0, 1e15), span)?;
+                Ok(Action::Strategy { name, period, start, end, capital })
+            }
+            StrategyFunction::Buy => {
+                let (when_slot, rank_slot, max_slot, size_slot) = (next(), next(), next(), next());
+                let when = self.required(f, when_slot, "when", span).and_then(|s| self.condition(f, "when", s));
+                let rank = match rank_slot {
+                    None => Ok(None),
+                    Some((value, arg_span)) => self.as_expr(value, arg_span).and_then(|id| self.expect_numeric(id, arg_span, "`buy`의 `rank`").map(|_| Some(id))),
+                };
+                let max_positions = match max_slot {
+                    None => self.number(10.0, span),
+                    Some((value, arg_span)) => self.as_expr(value, arg_span).and_then(|id| {
+                        let ty = self.graph.ty(id);
+                        if ty != Ty::Number {
+                            let text = self.snippet(arg_span);
+                            return self.fail(arg_span, Category::Invalid, format!("`buy`의 `max_positions`은 숫자여야 하는데 {}(`{text}`)입니다.", ty.korean()));
+                        }
+                        self.integer_in(id, arg_span, "`buy`의 `max_positions`", 1.0, limits::MAX_POSITIONS).map(|_| id)
+                    }),
+                };
+                let size = match size_slot {
+                    None => Ok(Sizing::Equal),
+                    Some((Value::Sizing(sizing), _)) => Ok(sizing),
+                    Some((value, arg_span)) => self.as_expr(value, arg_span).and_then(|id| self.number_in(id, arg_span, "`buy`의 `size`", Range::open_low(0.0, 1.0)).map(|_| Sizing::Fraction(id))),
+                };
+                Ok(Action::Buy { when: when?, rank: rank?, max_positions: max_positions?, size: size? })
+            }
+            StrategyFunction::Sell => {
+                let (when_slot, label_slot) = (next(), next());
+                let when = self.required(f, when_slot, "when", span).and_then(|s| self.condition(f, "when", s));
+                let label = self.text_arg(f, "label", label_slot);
+                Ok(Action::Sell { when: when?, label: label? })
+            }
+            StrategyFunction::StopLoss | StrategyFunction::TrailingStop | StrategyFunction::TakeProfit => {
+                let (pct_slot, portion_slot) = (next(), next());
+                let pct_slot = self.required(f, pct_slot, "pct", span)?;
+                let pct = self.numeric_arg(&format!("`{}`의 `pct`", f.name()), Some(pct_slot), 0.0, Range::open_low(0.0, 100.0), span)?;
+                if let Some((value, arg_span)) = portion_slot {
+                    let id = self.as_expr(value, arg_span)?;
+                    if self.graph.constant_bounds(id) != Some([1.0; 3]) {
+                        return self.fail(arg_span, Category::NotYet, "`take_profit`의 `portion=`(분할 매도)은 아직 지원하지 않는 기능입니다.");
+                    }
+                }
+                Ok(match function {
+                    StrategyFunction::StopLoss => Action::StopLoss { pct },
+                    StrategyFunction::TrailingStop => Action::TrailingStop { pct },
+                    _ => Action::TakeProfit { pct },
+                })
+            }
+            StrategyFunction::TimeStop => {
+                let (value, arg_span) = self.required(f, next(), "bars", span)?;
+                let id = self.as_expr(value, arg_span)?;
+                let ty = self.graph.ty(id);
+                if ty != Ty::Number {
+                    let text = self.snippet(arg_span);
+                    return self.fail(arg_span, Category::Invalid, format!("`time_stop`의 `bars`는 숫자여야 하는데 {}(`{text}`)입니다.", ty.korean()));
+                }
+                self.integer_in(id, arg_span, "`time_stop`의 `bars`", 1.0, limits::LENGTH_MAX)?;
+                Ok(Action::TimeStop { bars: id })
+            }
+            StrategyFunction::Costs => {
+                let (commission_slot, slippage_slot, tax_slot) = (next(), next(), next());
+                let commission = self.numeric_arg("`costs`의 `commission`", commission_slot, 0.015, Range::closed(0.0, 100.0), span);
+                let slippage = self.numeric_arg("`costs`의 `slippage`", slippage_slot, 0.1, Range::closed(0.0, 100.0), span);
+                let tax = self.numeric_arg("`costs`의 `tax`", tax_slot, 0.0, Range::closed(0.0, 100.0), span);
+                Ok(Action::Costs { commission: commission?, slippage: slippage?, tax: tax? })
+            }
+            StrategyFunction::Plot => {
+                let (x_slot, label_slot) = (next(), next());
+                let value = self.required(f, x_slot, "x", span).and_then(|(value, arg_span)| {
+                    let id = self.as_expr(value, arg_span)?;
+                    self.expect_numeric(id, arg_span, "`plot`의 `x`")?;
+                    Ok(id)
+                });
+                let label = match self.text_arg(f, "label", label_slot) {
+                    Ok(Some(text)) => Ok(text),
+                    Ok(None) => self.fail(span, Category::Invalid, "`plot`에 `label` 인수가 없습니다. `plot(sma(close, 20), \"20일선\")`처럼 씁니다."),
+                    Err(fail) => Err(fail),
+                };
+                let (value, label) = (value?, label?);
+                let plots = self.actions.iter().filter(|a| matches!(a.action, Action::Plot { .. })).count();
+                if plots >= limits::PLOTS {
+                    return self.fail(span, Category::Limit, format!("한도를 넘었습니다: `plot` 수 {} / {}", plots + 1, limits::PLOTS));
+                }
+                Ok(Action::Plot { value, label })
+            }
+        }
+    }
+}

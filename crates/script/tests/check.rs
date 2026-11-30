@@ -1,0 +1,232 @@
+mod support;
+
+use script::graph::Ty;
+use script::program::Action;
+use script::Category;
+use support::{compiled, has, only, with_buy};
+
+fn buy_condition(source: &str) -> String {
+    let program = compiled(source);
+    let Some(Action::Buy { when, .. }) = program.buy() else { panic!("buy가 없습니다") };
+    program.graph.describe(*when)
+}
+
+#[test]
+fn unknown_names_point_at_the_name_and_suggest_a_builtin() {
+    let error = only(&with_buy("x = smaa(close, 20)"));
+    assert_eq!(error.category, Category::Invalid);
+    assert_eq!(error.message, "`smaa`라는 이름이 없습니다. `sma`를 뜻했나요?");
+    assert_eq!((error.span.start.line, error.span.start.col), (1, 5));
+    let error = only(&with_buy("x = closee > 1"));
+    assert!(error.message.contains("`close`를 뜻했나요"), "{}", error.message);
+    let error = only(&with_buy("x = qqqqqq"));
+    assert_eq!(error.message, "`qqqqqq`라는 이름이 없습니다.");
+}
+
+#[test]
+fn argument_count_names_and_duplicates_are_checked() {
+    let error = only(&with_buy("x = sma(close, 20, 3)"));
+    assert_eq!(error.message, "`sma`는 인수 2개를 받는데 3개가 왔습니다.");
+    let error = only(&with_buy("x = sma(close)"));
+    assert_eq!(error.message, "`sma`에 `n` 인수가 없습니다.");
+    let error = only(&with_buy("x = sma(close, length=20)"));
+    assert_eq!(error.message, "`sma`에는 `length`라는 인수가 없습니다. 받는 인수: `x`, `n`");
+    let error = only(&with_buy("x = sma(close, 20, n=5)"));
+    assert_eq!(error.message, "`n` 인수를 두 번 줬습니다.");
+    let error = only(&with_buy("x = close.shift(1, 2)"));
+    assert!(error.message.contains("`.shift`는 인수 1개를 받는데 2개"), "{}", error.message);
+    let error = only("buy(close > open)");
+    assert!(error.message.contains("이름 있는 인수로만 받습니다"), "{}", error.message);
+}
+
+#[test]
+fn types_are_checked_with_the_offending_text() {
+    let error = only(&with_buy("x = rsi(close, close)"));
+    assert_eq!(error.message, "`rsi`의 `n`은 숫자여야 하는데 숫자 계열(`close`)가 왔습니다.");
+    let error = has(&with_buy("x = close and open"), Category::Invalid, "왼쪽");
+    assert_eq!(error.message, "`and`의 왼쪽은 참거짓이어야 하는데 숫자 계열(`close`)입니다.");
+    let error = only(&with_buy("x = (close > open) + 1"));
+    assert!(error.message.starts_with("`+`의 왼쪽은 숫자여야 하는데 참거짓 계열"), "{}", error.message);
+    let error = only(&with_buy("x = close if close else open"));
+    assert!(error.message.starts_with("조건식의 조건은 참거짓이어야"), "{}", error.message);
+    let error = only(&with_buy("x = close if close > open else close > open"));
+    assert!(error.message.contains("형이 같아야"), "{}", error.message);
+    let error = only(&with_buy("x = sma(close, 0)"));
+    assert_eq!(error.message, "`sma`의 `n`은 1 이상 5000 이하의 정수여야 합니다: 0");
+    let error = only(&with_buy("x = sma(close, 2.5)"));
+    assert!(error.message.ends_with(": 2.5"), "{}", error.message);
+    let error = only(&with_buy("x = \"a\" + close"));
+    assert_eq!(error.category, Category::OutsideSubset);
+    let error = only(&with_buy("x = close / 0"));
+    assert_eq!(error.message, "0으로 나눌 수 없습니다.");
+    let error = only("buy(when=close)");
+    assert!(error.message.starts_with("`buy`의 `when`은 참거짓이어야"), "{}", error.message);
+}
+
+#[test]
+fn errors_are_collected_across_lines_in_order() {
+    let errors = support::errors("a = smaa(close, 5)\nb = rsi(close, close)\nimport os\nbuy(when=close > open)\n");
+    assert_eq!(errors.len(), 1, "{}", support::render(&errors));
+    let errors = support::errors("a = smaa(close, 5)\nb = rsi(close, close)\nc = qqq + 1\nbuy(when=a > b)\n");
+    let lines: Vec<u32> = errors.iter().map(|e| e.span.start.line).collect();
+    assert_eq!(lines, [1, 2, 3], "{}", support::render(&errors));
+}
+
+#[test]
+fn a_failed_variable_does_not_cascade_into_more_errors() {
+    let errors = support::errors("a = smaa(close, 5)\nb = a + 1\nbuy(when=b > a)\n");
+    assert_eq!(errors.len(), 1, "{}", support::render(&errors));
+}
+
+#[test]
+fn limits_report_the_name_value_and_limit() {
+    let big = "x = 1\n".repeat(2_001);
+    let error = only(&big);
+    assert_eq!((error.category, error.message.as_str()), (Category::Limit, "한도를 넘었습니다: 줄 수 2001 / 2000"));
+    let huge = format!("x = 1  # {}\n", "a".repeat(70_000));
+    let error = only(&huge);
+    assert!(error.message.starts_with("한도를 넘었습니다: 코드 크기"), "{}", error.message);
+    let deep = format!("x = {}1{}", "(".repeat(33), ")".repeat(33));
+    has(&with_buy(&deep), Category::Limit, "괄호 깊이 33 / 32");
+    let params: String = (0..33).map(|i| format!("p{i} = param(1, 0, 2)\n")).collect();
+    let error = only(&with_buy(&params));
+    assert_eq!(error.message, "한도를 넘었습니다: `param` 수 33 / 32");
+    assert_eq!(error.span.start.line, 33);
+    let plots: String = (0..17).map(|i| format!("plot(sma(close, {}), \"p\")\n", i + 1)).collect();
+    has(&with_buy(&plots), Category::Limit, "`plot` 수 17 / 16");
+    let mut chain = String::from("x = close\n");
+    for _ in 0..16 {
+        chain.push_str("x = x + x\n");
+    }
+    chain.push_str("buy(when=x > 0)\n");
+    has(&chain, Category::Limit, "펼친 뒤 식 마디 수");
+    let series: String = (1..=520).map(|i| format!("s{i} = sma(close, {i})\n")).collect();
+    has(&with_buy(&series), Category::Limit, "서로 다른 계열 식 수 513 / 512");
+    let unary = format!("x = {}1", "-".repeat(300));
+    has(&with_buy(&unary), Category::Limit, "식 깊이");
+    let long = format!("x = 1{}", " + 1".repeat(300));
+    has(&with_buy(&long), Category::Limit, "식 깊이");
+}
+
+#[test]
+fn def_expansion_equals_the_hand_expanded_expression() {
+    let with_def = "def breakout(length):\n    top = highest(high, length)\n    return close > shift(top, 1)\n\nbuy(when=breakout(60) and breakout(length=20))\n";
+    let by_hand = "buy(when=close > shift(highest(high, 60), 1) and close > shift(highest(high, 20), 1))\n";
+    assert_eq!(buy_condition(with_def), buy_condition(by_hand));
+    assert_eq!(buy_condition(with_def), "((close > shift(highest(high, 60), 1)) and (close > shift(highest(high, 20), 1)))");
+}
+
+#[test]
+fn def_sees_globals_at_call_time_and_its_defaults() {
+    let source = "def above(x, n=5):\n    return x > sma(x, n) * mult\n\nmult = 2\nbuy(when=above(close))\n";
+    assert_eq!(buy_condition(source), "(close > (sma(close, 5) * 2))");
+    let nested = "def mid(x, n):\n    return sma(x, n)\n\ndef cross(x):\n    return cross_up(mid(x, 5), mid(x, 20))\n\nbuy(when=cross(close))\n";
+    assert_eq!(buy_condition(nested), "cross_up(sma(close, 5), sma(close, 20))");
+}
+
+#[test]
+fn def_errors_are_reported_once_and_structure_is_checked() {
+    let errors = support::errors("def f(x):\n    return smaa(x, 5)\n\na = f(close)\nb = f(open)\nbuy(when=a > b)\n");
+    assert_eq!(errors.len(), 1, "{}", support::render(&errors));
+    has(&with_buy("def f(x):\n    y = x"), Category::Invalid, "`return`이 없습니다");
+    has(&with_buy("def f(x):\n    buy(when=x > 1)\n    return x"), Category::Invalid, "함수 안에서는 `buy`를 부를 수 없습니다");
+    has(&with_buy("def f(x):\n    return x\n    y = 1"), Category::Invalid, "`return` 뒤의 문장");
+    has(&with_buy("def f(x):\n    def g(y):\n        return y\n    return x"), Category::OutsideSubset, "함수 안에 함수");
+    has(&with_buy("def f(x):\n    return param(1, 0, 2)\n\ny = f(1)"), Category::Invalid, "`param`은 함수 안에서 쓸 수 없습니다");
+    has(&with_buy("y = f(1)\ndef f(x):\n    return x"), Category::Invalid, "`f`라는 이름이 없습니다");
+    has(&with_buy("def f(close):\n    return close"), Category::Invalid, "매개변수 이름");
+    has(&with_buy("def f(x):\n    y = y + x\n    return y\n\nz = f(close)"), Category::Invalid, "`y`를 대입하기 전에 썼습니다");
+}
+
+#[test]
+fn and_or_not_and_conditional_apply_bar_by_bar() {
+    let program = compiled("strong = close > sma(close, 60) and not (rsi(close, 14) > 80) or volume > 0\nweight = 1.0 if close > open else 0.5\nplot(weight, \"w\")\nbuy(when=strong)\n");
+    let Some(Action::Buy { when, .. }) = program.buy() else { panic!() };
+    assert_eq!(program.graph.ty(*when), Ty::Condition);
+    let weight = program.actions.iter().find_map(|a| match &a.action {
+        Action::Plot { value, .. } => Some(*value),
+        _ => None,
+    });
+    assert_eq!(program.graph.ty(weight.unwrap()), Ty::Series);
+    assert_eq!(program.graph.describe(weight.unwrap()), "(1 if (close > open) else 0.5)");
+    let constant = compiled("n = 3 if 2 > 1 else 4\nbuy(when=sma(close, n) > close)\n");
+    let Some(Action::Buy { when, .. }) = constant.buy() else { panic!() };
+    assert_eq!(constant.graph.ty(*when), Ty::Condition);
+}
+
+#[test]
+fn identical_expressions_share_one_node() {
+    let program = compiled("a = sma(close, 20)\nb = sma(close, 20)\nbuy(when=a > b and sma(close, 20) > 0)\n");
+    let sma_nodes = (0..program.graph.len()).filter(|i| program.graph.describe(script_id(&program, *i)) == "sma(close, 20)").count();
+    assert_eq!(sma_nodes, 1);
+}
+
+fn script_id(program: &script::Program, index: usize) -> script::graph::ExprId {
+    let Some(Action::Buy { when, .. }) = program.buy() else { panic!() };
+    let mut stack = vec![*when];
+    let mut seen = std::collections::HashSet::new();
+    while let Some(id) = stack.pop() {
+        if id.index() == index {
+            return id;
+        }
+        if seen.insert(id) {
+            stack.extend(program.graph.children(program.graph.node(id)));
+        }
+    }
+    *when
+}
+
+#[test]
+fn params_record_their_variable_and_default_position() {
+    let program = compiled("n = param(60, 10, 180, step=5, label=\"봉 수\")\nbuy(when=close > highest(high, n))\n");
+    let param = &program.params[0];
+    assert_eq!((param.name.as_deref(), param.default_span.start.col, param.default_span.end.col), (Some("n"), 11, 13));
+    has(&with_buy("n = param(200, 10, 180)"), Category::Invalid, "기본값 200은 최소 10과 최대 180 사이");
+    has(&with_buy("n = param(5, 10, 1)"), Category::Invalid, "최소 10는 최대 1보다 작아야");
+    has(&with_buy("m = param(5, 1, 10)\nn = param(m, 1, 10)"), Category::Invalid, "숫자 상수");
+    has(&with_buy("n = param(5, 1, 10)\nx = sma(close, n * 1000)"), Category::Invalid, "1 이상 5000 이하의 정수여야 합니다: 10000");
+}
+
+#[test]
+fn strategy_functions_check_their_arguments() {
+    has("strategy(\"a\", period=\"2D\")\nbuy(when=close > open)", Category::Invalid, "`period`는");
+    has("strategy(\"a\", period=\"60m\")\nbuy(when=close > open)", Category::NotYet, "분봉 실행");
+    has("strategy(\"a\", start=\"2020-02-30\")\nbuy(when=close > open)", Category::Invalid, "YYYY-MM-DD");
+    has("strategy(\"a\", start=\"2020-01-01\", end=\"2019-01-01\")\nbuy(when=close > open)", Category::Invalid, "보다 뒤여야");
+    has("buy(when=close > open)\nstrategy(\"a\")", Category::Invalid, "다른 전략 함수보다 앞에");
+    has("buy(when=close > open)\nbuy(when=close < open)", Category::Invalid, "`buy`는 한 번만");
+    has("buy(when=close > open, max_positions=0)", Category::Invalid, "`buy`의 `max_positions`은 1 이상 1000 이하");
+    has("buy(when=close > open, size=1.5)", Category::Invalid, "`buy`의 `size`은 0 초과 1 이하");
+    has("buy(when=close > open)\nstop_loss(0)", Category::Invalid, "`stop_loss`의 `pct`은 0 초과 100 이하");
+    has("buy(when=close > open)\ntake_profit(20, portion=0.5)", Category::NotYet, "분할 매도");
+    has("buy(when=close > open)\ntime_stop(close)", Category::Invalid, "`time_stop`의 `bars`는 숫자여야");
+    has("buy(when=close > open)\nplot(close)", Category::Invalid, "`label` 인수가 없습니다");
+    has("x = buy(when=close > open)", Category::Invalid, "값을 돌려주지 않으므로");
+    has("x = 1", Category::Invalid, "`buy(when=…)`가 없습니다");
+    has(&with_buy("close > open"), Category::Invalid, "결과를 쓰지 않는 식");
+    has(&with_buy("close = 1"), Category::Invalid, "내장 이름이라 새 값을 줄 수 없습니다");
+    has(&with_buy("return 1"), Category::Syntax, "함수 밖에서 `return`");
+    compiled("buy(when=close > open, size=0.2, rank=value, max_positions=5)\nsell(when=close < open, label=\"음봉\")\ncosts(commission=0.015, slippage=0.1, tax=0.18)\ntrailing_stop(10)\ntake_profit(20, portion=1)\n");
+}
+
+#[test]
+fn features_from_later_prs_are_named_as_not_yet_supported() {
+    has(&with_buy("x = tf(\"1W\", close)"), Category::NotYet, "`tf`는 아직 지원하지 않는 기능입니다");
+    has(&with_buy("x = rank_top(roc(close, 60), 5)"), Category::NotYet, "`rank_top`");
+    has(&with_buy("x = kospi > 1"), Category::NotYet, "계열 `kospi`는 아직 지원하지 않는 기능입니다");
+    has(&with_buy("add_position(when=close > open)"), Category::NotYet, "`add_position`");
+    has(&with_buy("x = add_position(when=close > open)"), Category::NotYet, "`add_position`");
+}
+
+#[test]
+fn syntax_errors_point_at_the_problem() {
+    let error = only(&with_buy("x = sma(close, 20"));
+    assert_eq!(error.category, Category::Syntax);
+    assert!(error.message.contains("괄호 `(`가 닫히지 않았습니다"), "{}", error.message);
+    let error = only(&with_buy("x = 1 +"));
+    assert!(error.message.contains("값이 와야 하는데 줄 끝"), "{}", error.message);
+    has(&with_buy("x = 1\n  y = 2"), Category::Syntax, "들여쓰기가 필요 없는 자리");
+    has(&with_buy("def f(x):\n\treturn x"), Category::Syntax, "탭");
+    has(&with_buy("x = 가격"), Category::Syntax, "알 수 없는 글자 `가`");
+    has(&with_buy("x = 1 if close > open"), Category::Syntax, "`else`");
+}
