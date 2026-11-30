@@ -169,6 +169,7 @@ export function setupOrderEnv(opts: {
   playbook?: ViPlaybook | null;
   nxtEnabled?: boolean;
   quotePrice?: number;
+  priceLimits?: { readonly upperLimit: number; readonly lowerLimit: number };
 } = {}): OrderTestEnv {
   resetOrderStores(opts.environment ?? "real", opts.ordersStatus?.accounts);
   const ordersStatus = opts.ordersStatus ?? defaultOrdersStatus();
@@ -341,6 +342,25 @@ export function setupOrderEnv(opts: {
     }
     if (pathname === `/api/symbols/${CODE}`) {
       return { body: { code: CODE, name: "삼성전자", kind: "stock", market: "kospi", nxtEnabled: opts.nxtEnabled ?? true } };
+    }
+    if (pathname === `/api/symbols/${CODE}/fundamentals` && opts.priceLimits) {
+      return {
+        body: {
+          symbol: CODE,
+          upperLimit: opts.priceLimits.upperLimit,
+          lowerLimit: opts.priceLimits.lowerLimit,
+          marketCap: 82_400_000_000,
+          listedShares: null,
+          per: null,
+          pbr: null,
+          roe: null,
+          eps: null,
+          bps: null,
+          foreignExhaustionRate: null,
+          high52w: null,
+          low52w: null,
+        },
+      };
     }
     if (pathname === `/api/symbols/${CODE}/vi-playbook`) {
       return state.playbook ? { body: state.playbook } : { status: 404, body: { error: { code: "not_found", message: "없음", reason: null, retryAt: null, manualActionRequired: false } } };
