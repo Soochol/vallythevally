@@ -16,7 +16,7 @@
 
 `BacktestResponse`는 `kind`로 나뉜다. 둘 다 HTTP 200이다.
 
-- `{ kind: "invalid", diagnostics }`: 코드가 컴파일 검사를 통과하지 못했다. `BacktestDiagnostic`마다 `line`, `col`, `endLine`, `endCol`(1부터), `category`(`blocked`·`outside_subset`·`syntax`·`invalid`·`limit`·`not_yet`), `message`(한국어)다.
+- `{ kind: "invalid", diagnostics }`: 코드가 컴파일 검사를 통과하지 못했다. 컴파일은 저장소를 읽기 전에 하므로, 스크리너 저장소가 비어 있어도 코드 오류를 먼저 알린다. `BacktestDiagnostic`마다 `line`, `col`, `endLine`, `endCol`(1부터), `category`(`blocked`·`outside_subset`·`syntax`·`invalid`·`limit`·`not_yet`), `message`(한국어)다.
 - `{ kind: "done", result, cached }`: `cached`는 캐시에서 답했는지다.
 
 `BacktestResult`:

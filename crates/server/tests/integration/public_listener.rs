@@ -829,6 +829,11 @@ async fn a_backtest_runs_only_for_a_signed_in_account_and_repeats_from_the_cache
     let fake = ScriptedTransport::new();
     fake.set_krx_market(screener_market());
     let site = Spec::new(&work, &idp).with_fake(fake.clone()).start().await;
+    let early = site.login("carol").await;
+    let empty_store = site.post(&early, "/api/backtest/run", &json!({"source": "import os"})).await;
+    assert_eq!((empty_store.status, empty_store.json()["kind"].clone()), (200, json!("invalid")), "저장소가 비어 있어도 코드 오류를 먼저 알린다: {}", head(&empty_store.text()));
+    let not_ready = site.post(&early, "/api/backtest/run", &json!({"source": "buy(when=close > open)"})).await;
+    assert_eq!((not_ready.status, not_ready.json()["error"]["code"].clone()), (409, json!("screener_not_ready")), "{}", head(&not_ready.text()));
     update_screener_store(&site).await;
     let body = json!({"source": "buy(when=close > shift(close, 1))\nsell(when=close > sma(close, 3) * 2)\n"});
     let anonymous = Reply::of(site.http.post(format!("{}/api/backtest/run", site.public)).header("origin", &site.public).header("content-type", "application/json").body(body.to_string()).send().await.unwrap()).await;

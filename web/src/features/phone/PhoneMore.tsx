@@ -3,7 +3,7 @@ import { useNavigate } from "react-router";
 import { usePublicMode } from "../../public-mode/serverMode";
 import { useSelectionStore } from "../../stores/selection";
 import { DialogFrame } from "../dialog/DialogParts";
-import { AccumulateIcon, CameraIcon, CloseIcon, EtfIcon, FunnelIcon, GearIcon, HeatmapIcon, JournalIcon } from "../icons";
+import { AccumulateIcon, BacktestIcon, CameraIcon, CloseIcon, EtfIcon, FunnelIcon, GearIcon, HeatmapIcon, JournalIcon } from "../icons";
 import { type PageId, pathOfPage } from "../page-rail/pages";
 import { saveSnapshot } from "../snapshot/saveSnapshot";
 import { Attribution } from "../status/attribution";
@@ -66,6 +66,10 @@ function PhoneMoreSheet({ page }: { page: PageId }) {
         <button type="button" className={MORE_ROW} aria-current={page === "journal" ? "page" : undefined} onClick={() => goPage("journal")}>
           <JournalIcon size={20} />
           <span>매매 복기</span>
+        </button>
+        <button type="button" className={MORE_ROW} aria-current={page === "backtest" ? "page" : undefined} onClick={() => goPage("backtest")}>
+          <BacktestIcon size={20} />
+          <span>백테스트</span>
         </button>
         {!publicMode && (
           <button type="button" className={MORE_ROW} aria-current={page === "accumulate" ? "page" : undefined} onClick={() => goPage("accumulate")}>
