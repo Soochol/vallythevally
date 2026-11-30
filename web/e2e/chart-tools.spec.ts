@@ -115,40 +115,42 @@ test("지표 버튼은 화면 폭과 상관없이 같은 더하기 창을 단추
   }
 });
 
-test("범례에서 연 지표 팝오버는 높이가 360px 이하이고 색 더 보기를 누르면 색상표가 보인다", async ({ page, scenario }) => {
+test("범례에서 연 지표 설정 패널은 색 더 보기를 누르면 색상표가 보이고 새로고침 뒤에도 펼침 상태가 남는다", async ({ page, scenario }) => {
   seedMovingAverage(scenario);
   await open(page, { width: 1440, height: 900 });
   await expect(legendRow(page, "ma")).toContainText("이동평균");
   await legendRow(page, "ma").getByRole("button", { name: /설정 열기/ }).click();
-  const popup = page.getByRole("dialog", { name: /이동평균.*설정/ });
-  await expect(popup).toBeVisible();
-  expect((await popup.boundingBox())!.height).toBeLessThanOrEqual(360);
-  const palette = popup.getByRole("group", { name: "색상표", exact: true });
+  const detail = page.getByRole("complementary", { name: "차트 설정 패널", exact: true }).getByRole("region", { name: "이동평균 설정", exact: true });
+  await expect(detail).toBeVisible();
+  await detail.getByRole("button", { name: "이동평균 5 색·굵기", exact: true }).click();
+  const palette = detail.getByRole("group", { name: "색상표", exact: true });
   await expect(palette).toHaveCount(0);
-  await expect(popup.getByRole("group", { name: "테마 색", exact: true })).toBeVisible();
-  await popup.getByRole("button", { name: "색 더 보기", exact: true }).click();
+  await expect(detail.getByRole("group", { name: "테마 색", exact: true })).toBeVisible();
+  await detail.getByRole("button", { name: "색 더 보기", exact: true }).click();
   await expect(palette).toBeVisible();
   await expect(palette.getByRole("button")).toHaveCount(40);
-  expect((await popup.boundingBox())!.height).toBeLessThanOrEqual(360);
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await legendRow(page, "ma").getByRole("button", { name: /설정 열기/ }).click();
-  await expect(page.getByRole("dialog", { name: /이동평균.*설정/ }).getByRole("group", { name: "색상표", exact: true })).toBeVisible();
+  await detail.getByRole("button", { name: "이동평균 5 색·굵기", exact: true }).click();
+  await expect(detail.getByRole("group", { name: "색상표", exact: true })).toBeVisible();
 });
 
 test("지표와 드로잉에서 연 색 창의 제목이 같다", async ({ page, scenario }) => {
   seedMovingAverage(scenario);
   await open(page, { width: 1440, height: 900 });
   await legendRow(page, "ma").getByRole("button", { name: /설정 열기/ }).click();
-  const bubble = page.getByRole("dialog", { name: /이동평균.*설정/ });
-  if ((await bubble.getByRole("button", { name: "색 더 보기", exact: true }).count()) > 0) await bubble.getByRole("button", { name: "색 더 보기", exact: true }).click();
-  await bubble.getByRole("button", { name: "직접 고르기", exact: true }).click();
+  const panel = page.getByRole("complementary", { name: "차트 설정 패널", exact: true });
+  const detail = panel.getByRole("region", { name: "이동평균 설정", exact: true });
+  await detail.getByRole("button", { name: "이동평균 5 색·굵기", exact: true }).click();
+  if ((await detail.getByRole("button", { name: "색 더 보기", exact: true }).count()) > 0) await detail.getByRole("button", { name: "색 더 보기", exact: true }).click();
+  await detail.getByRole("button", { name: "직접 고르기", exact: true }).click();
   await expect(colorWindow(page)).toBeVisible();
   const indicatorTitle = await colorWindow(page).getByRole("heading").first().textContent();
   await page.keyboard.press("Escape");
   await expect(colorWindow(page)).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await expect(bubble).toHaveCount(0);
+  await expect(panel).toHaveCount(0);
 
   const chart = (await chartOf(cell(page)).boundingBox())!;
   await cell(page).focus();

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { CellStatus } from "../../chart/ChartController";
 import type { WindowId } from "../../layout/kinds";
 import { useSelectionStore } from "../../stores/selection";
@@ -12,7 +12,7 @@ export function ChartWindow({ id }: { id: WindowId }) {
   const [hostWidth, setHostWidth] = useState(0);
   const choose = () => useSelectionStore.getState().setActiveCell(id);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = hostRef.current;
     if (!el || !panelOpen) return;
     const measure = () => setHostWidth(el.clientWidth);

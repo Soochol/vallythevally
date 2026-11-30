@@ -541,7 +541,7 @@ test("이동평균선 4개를 모두 숨김 처리해도 지표 4 버튼이 유�
   const ma20Row = current.locator('[data-indicator-row="ma20"]');
   await expect(ma20Row).toBeVisible();
   await ma20Row.locator("[data-indicator-edit]").click();
-  await expect(page.getByRole("dialog", { name: "이동평균 단순 20 설정", exact: true })).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "차트 설정 패널" }).getByRole("region", { name: "이동평균 설정", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await ma20Row.getByRole("button", { name: /보이기/ }).click();
   await expect(pill).toBeVisible();

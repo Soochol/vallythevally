@@ -266,7 +266,7 @@ test("한 묶음에 쌓인 차트 탭 가운데 고른 탭이 새로고침 뒤�
   expect(scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.find((w) => w.id === "cell-0")).toMatchObject({ period: "D" });
 });
 
-test("범례 지표 설정 팝오버는 처음 열 때와 창 크기가 바뀐 뒤에도 자기 줄 아래에 있어 그 줄의 숨기기를 누를 수 있다", async ({ page, scenario }) => {
+test("범례 지표 설정 우측 패널은 도킹 폭에서 범례 줄을 가리지 않고, 좁은 폭에서는 오버레이로 전환되며 숨기기·보이기가 동작한다", async ({ page, scenario }) => {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const chartSettings = { v: 2, style: "candle", scale: "normal", compare: [], panels: [{ id: "p-rsi", stretch: 0.25 }], indicators: [
     { id: "ma", spec: { kind: "ma", method: "sma", period: 5 }, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } },
@@ -277,15 +277,18 @@ test("범례 지표 설정 팝오버는 처음 열 때와 창 크기가 바뀐 �
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const row = cell(page).locator('[data-indicator-row="ma"]');
   await row.getByRole("button", { name: /설정 열기/ }).click();
-  const popup = page.getByRole("dialog", { name: /설정$/ });
-  const below = async () => (await boxOf(popup)).y - ((await boxOf(row)).y + (await boxOf(row)).height);
-  await expect.poll(below).toBeGreaterThanOrEqual(0);
-  await page.setViewportSize({ width: 900, height: 900 });
-  await expect.poll(below).toBeGreaterThanOrEqual(0);
+  const panel = page.getByRole("complementary", { name: "차트 설정 패널", exact: true });
+  await expect(panel).toBeVisible();
+  await expect(panel).not.toHaveAttribute("data-overlay", "true");
+  const rightOfRow = async () => (await boxOf(panel)).x - ((await boxOf(row)).x + (await boxOf(row)).width);
+  await expect.poll(rightOfRow).toBeGreaterThanOrEqual(-1);
   await row.hover();
   await row.getByRole("button", { name: /숨기기/ }).click();
-  await expect(popup).toHaveCount(0);
   await expect(row.getByRole("button", { name: /보이기/ })).toHaveCount(1);
+  await page.setViewportSize({ width: 900, height: 900 });
+  await expect(panel).toHaveAttribute("data-overlay", "true");
+  await panel.getByRole("button", { name: "지표 보이기", exact: true }).click();
+  await expect(row.getByRole("button", { name: /숨기기/ })).toHaveCount(1);
 });
 
 test("Alt+W는 관심종목 탭을 고른다", async ({ page }) => {

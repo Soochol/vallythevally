@@ -4,6 +4,7 @@ import { parseChartSettings } from "../src/chart/settings";
 import { installChartProbe } from "./chart-probe";
 import { openChartSettings } from "./chart-settings-menu";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, test, firstChart, withFirstChart, pollSaved } from "./harness";
+import { detailRegion, rightPanel } from "./indicator-ui";
 
 const VOLUME = { id: "volume", spec: { kind: "volume", maPeriod: null }, panel: "p-volume", visible: true, style: { colors: ["ind-1"], width: 1 } };
 const RSI = { id: "rsi", spec: { kind: "rsi", period: 14, signal: null }, panel: "p-rsi", visible: true, style: { colors: ["ind-2"], width: 1 } };
@@ -13,7 +14,7 @@ const savedVolume = (scenario: Scenario) => saved(scenario).indicators.find((i) 
 const row = (page: Page, id: string) => cell(page).locator(`[data-indicator-row="${id}"]`);
 const priceRow = (page: Page, id: string) => cell(page).locator(`.chart-legend [data-indicator-row="${id}"]`);
 const paneCount = (page: Page) => page.evaluate(() => window.chartProbe.chart.panes().length);
-const popover = (page: Page) => page.getByRole("dialog", { name: "거래량 설정", exact: true });
+const popover = (page: Page) => detailRegion(page, "거래량 설정");
 const overlaySwitch = (page: Page) => popover(page).getByRole("switch", { name: "가격 패널에 겹치기", exact: true });
 const opacitySlider = (page: Page) => popover(page).getByRole("slider", { name: "막대 불투명도", exact: true });
 const overlayHeightSlider = (page: Page) => popover(page).getByRole("slider", { name: "겹치기 높이", exact: true });
@@ -73,7 +74,7 @@ test("가격 패널에 겹친 거래량은 아래 20%에 자기 축으로 그리
   await expect(priceRow(page, "volume")).toContainText(/\d/);
   await pollSaved(() => savedVolume(scenario)?.panel).toBe("price");
   expect(saved(scenario).panels).toEqual([]);
-  await popover(page).getByRole("button", { name: "설정 닫기", exact: true }).click();
+  await rightPanel(page).getByRole("button", { name: "패널 닫기", exact: true }).click();
   await expect(popover(page)).toHaveCount(0);
 
   const bars = await volumeBars(page);
@@ -174,7 +175,7 @@ test("하나 더로 넣은 거래량은 말풍선에서 겹치기를 켜면 가�
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await cell(page).locator("[data-indicator-row]", { hasText: "거래량" }).last().locator("[data-indicator-edit]").click();
-  const toggle = page.getByRole("dialog", { name: "거래량 설정", exact: true }).getByRole("switch", { name: "가격 패널에 겹치기", exact: true });
+  const toggle = detailRegion(page, "거래량 설정").getByRole("switch", { name: "가격 패널에 겹치기", exact: true });
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await toggle.click();
   await expect.poll(() => paneCount(page)).toBe(2);

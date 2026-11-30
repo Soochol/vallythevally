@@ -72,7 +72,7 @@ test("총잔량을 더하면 밀도가 기본으로 보이고 일봉에서는 �
   await expect(totalsRow).toHaveCount(1);
   await expect(totalsRow).toContainText("총잔량 밀도");
   await totalsRow.locator("[data-indicator-edit]").click();
-  await expect(page.getByRole("dialog", { name: "총잔량 밀도 설정", exact: true })).toContainText("주식·ETF 분봉의 호가 자료입니다");
+  await expect(page.getByRole("complementary", { name: "차트 설정 패널" }).getByRole("region", { name: "총잔량 밀도 설정", exact: true })).toContainText("주식·ETF 분봉의 호가 자료입니다");
   await page.keyboard.press("Escape");
   await expect(totalsRow).toContainText(askDensityText);
   await expect(totalsRow).toContainText(bidDensityText);
@@ -144,7 +144,7 @@ test("저장된 잔량 지표는 그대로 보이고 단위를 바꾸면 범례�
   await expect(totalsRow).toContainText(formatVolume(BID_SHARES));
 
   await totalsRow.locator("[data-indicator-edit]").click();
-  const popover = page.getByRole("dialog", { name: "총잔량 설정", exact: true });
+  const popover = page.getByRole("complementary", { name: "차트 설정 패널" }).getByRole("region", { name: "총잔량 설정", exact: true });
   await popover.getByRole("button", { name: "밀도(억 원/1%)", exact: true }).click();
   await expect(totalsRow).toContainText("총잔량 밀도");
   await expect(totalsRow).toContainText(`${formatEokAmount(ASK_BAND_WON / (SPAN_PPM / 10_000))}/1%`);
@@ -299,21 +299,22 @@ test("300px 우측 패널과 팝오버에서 총잔량 표시 단위 4모드가 
   await expect(totalsRow).toContainText("총잔량 밀도");
 
   await totalsRow.locator("[data-indicator-edit]").click();
-  const popover = page.getByRole("dialog", { name: "총잔량 밀도 설정", exact: true });
-  await expect(popover).toBeVisible();
+  const rightPanel = page.getByRole("complementary", { name: "차트 설정 패널", exact: true });
+  await expect(rightPanel).toBeVisible();
+  const detail = rightPanel.getByRole("region", { name: "총잔량 밀도 설정", exact: true });
+  await expect(detail).toBeVisible();
   for (const { style, theme } of THEME_CASES) {
     await page.evaluate(({ s, t }) => {
       document.documentElement.dataset.style = s;
       document.documentElement.dataset.theme = t;
     }, { s: style, t: theme });
-    await assertUnitGridNoOverlap(popover, `popover ${style}-${theme}`);
+    await assertUnitGridNoOverlap(detail, `legend-panel ${style}-${theme}`);
   }
   await page.keyboard.press("Escape");
-  await expect(popover).toHaveCount(0);
+  await expect(rightPanel).toHaveCount(0);
 
   const gear = page.locator("[data-dock-group]").first().getByRole("button", { name: "차트 설정 패널", exact: true });
   await gear.click();
-  const rightPanel = page.getByRole("complementary", { name: "차트 설정 패널", exact: true });
   await expect(rightPanel).toBeVisible();
   const panelBox = await rightPanel.boundingBox();
   expect(Math.round(panelBox!.width)).toBe(300);
