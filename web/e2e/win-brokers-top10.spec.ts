@@ -147,3 +147,47 @@ test("10곳 이하 자료에서는 기타 합계와 전체 보기 토글을 그�
   await expect(win.getByTestId("broker-scope-toggle")).toHaveCount(0);
   await expect(win.getByTestId("broker-outside-divider")).toHaveCount(0);
 });
+
+test("막대 레이아웃은 1440px 2열 열우선과 360px 1열에서 넘침 없이 순위·규모·축척·시간축을 보인다", async ({ page, scenario }) => {
+  await openBrokersWithSnapshots(page, scenario, TWELVE_BROKERS_SNAPSHOTS);
+  const win = window_(page);
+  await win.getByRole("group", { name: "카드 모양" }).getByRole("button", { name: "막대", exact: true }).click();
+
+  const grid = win.locator(".br-cards");
+  await expect(grid).toHaveAttribute("data-cols", "2");
+  const cards = win.getByTestId("broker-card");
+  await expect(cards).toHaveCount(10);
+
+  const firstBox = (await cards.nth(0).boundingBox())!;
+  const fifthBox = (await cards.nth(4).boundingBox())!;
+  const sixthBox = (await cards.nth(5).boundingBox())!;
+  expect(Math.abs(firstBox.x - fifthBox.x)).toBeLessThanOrEqual(2);
+  expect(sixthBox.x).toBeGreaterThan(firstBox.x + firstBox.width - 2);
+  expect(Math.abs(firstBox.y - sixthBox.y)).toBeLessThanOrEqual(2);
+
+  await expect(win.getByTestId("broker-rank").nth(0)).toHaveAttribute("data-top", "");
+  await expect(win.getByTestId("broker-rank").nth(3)).not.toHaveAttribute("data-top");
+  await expect(win.getByTestId("broker-magnitude")).toHaveCount(10);
+  await expect(win.getByTestId("broker-bar-scale")).toHaveCount(10);
+  await expect(win.getByTestId("broker-time-axis")).toHaveCount(2);
+
+  const wideOverflow = await win.locator(".br-body").evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(wideOverflow).toBeLessThanOrEqual(1);
+
+  await win.evaluate((el) => {
+    const target = el as HTMLElement;
+    target.style.width = "360px";
+    target.style.maxWidth = "360px";
+  });
+
+  await expect(grid).toHaveAttribute("data-cols", "1");
+  await expect(win.getByTestId("broker-time-axis")).toHaveCount(1);
+  const narrowOverflow = await win.locator(".br-body").evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(narrowOverflow).toBeLessThanOrEqual(1);
+
+  await win.getByTestId("broker-scope-toggle").click();
+  await expect(grid).toHaveAttribute("data-all", "");
+  await expect(cards).toHaveCount(12);
+  const allNarrowOverflow = await win.locator(".br-body").evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(allNarrowOverflow).toBeLessThanOrEqual(1);
+});

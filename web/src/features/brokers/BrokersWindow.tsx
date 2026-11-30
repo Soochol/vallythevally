@@ -22,7 +22,7 @@ import { DetailTable } from "./DetailTable";
 import { ListView } from "./ListView";
 import { TableView } from "./TableView";
 import { TransferView } from "./TransferView";
-import { boardAxis, brokerTracks, TOP_BROKER_LIMIT, topBrokers, trackRuns, type BrokerTrack, type TrackRun } from "./board";
+import { boardAxis, brokerTracks, formatBrokerShare, TOP_BROKER_LIMIT, topBrokers, trackRuns, type BrokerTrack, type TrackRun } from "./board";
 import { formatMonthDay, gapContaining, kstDateOf, priceAt } from "./history";
 import { useBrokerDay, useBrokerMinuteBars } from "./useBrokerDay";
 import "./brokers.css";
@@ -45,7 +45,6 @@ const EMPTY_TRACKS: readonly BrokerTrack[] = [];
 const CLOCK_TICK_MS = 60_000;
 const signedQuantity = (value: number) => withSign(value, formatQuantity(Math.abs(value)).replace("-", MINUS));
 const signedTone = (value: number) => (value > 0 ? "up" : value < 0 ? "down" : "none");
-const formatShare = (ratio: number) => (ratio <= 0 ? "0%" : ratio < 0.1 ? `${(ratio * 100).toFixed(1)}%` : `${Math.round(ratio * 100)}%`);
 
 export function BrokersWindow({ id }: { id: WindowId }) {
   return <MarketWindowGate id={id}>{(code) => <BrokersBody key={code} id={id} code={code} />}</MarketWindowGate>;
@@ -133,11 +132,10 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
   const activeGap = useMemo(() => gapContaining(gaps, displayCursor), [gaps, displayCursor]);
   const tracks = useMemo(() => brokerTracks(grid), [grid]);
   const top = useMemo(() => topBrokers(tracks, TOP_BROKER_LIMIT), [tracks]);
-  const topConcentration = useMemo(() => {
-    if (top.rest.count === 0) return 0;
+  const { totalAbs, topConcentration } = useMemo(() => {
     const shownAbs = top.shown.reduce((sum, track) => sum + Math.abs(track.cumulative ?? 0), 0);
-    const totalAbs = shownAbs + top.rest.absTotal;
-    return totalAbs > 0 ? shownAbs / totalAbs : 0;
+    const total = shownAbs + top.rest.absTotal;
+    return { totalAbs: total, topConcentration: total > 0 ? shownAbs / total : 0 };
   }, [top]);
   const runsByCode = useMemo(() => (view === "list" ? trackRuns(grid) : EMPTY_RUNS), [grid, view]);
   const axis = useMemo(
@@ -273,6 +271,7 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
           <BoardView
             tracks={top.shown}
             overflow={boardScope === "all" ? top.overflow : EMPTY_TRACKS}
+            totalAbs={totalAbs}
             axis={axis}
             gaps={gaps}
             mode={cards}
@@ -294,7 +293,7 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
                   <span className="br-foot-rest-muted">매수 {top.rest.buyers} · 매도 {top.rest.sellers}</span>
                 </span>
                 <span className="br-foot-rest" data-testid="broker-top-share">
-                  상위 {TOP_BROKER_LIMIT} 집중 <b>{formatShare(topConcentration)}</b>
+                  상위 {TOP_BROKER_LIMIT} 집중 <b>{formatBrokerShare(topConcentration)}</b>
                 </span>
                 <button
                   type="button"

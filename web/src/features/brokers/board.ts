@@ -31,11 +31,15 @@ export interface TrackRun {
 }
 
 const KST_OFFSET_SECONDS = 9 * 3600;
+const HOUR_SECONDS = 3600;
 const DAY_SECONDS = 24 * 3600;
 const OPEN_SECONDS = 9 * 3600;
 const REGULAR_CLOSE_SECONDS = 15 * 3600 + 30 * 60;
 const AFTER_HOURS_START_SECONDS = 15 * 3600 + 40 * 60;
 const EXTENDED_CLOSE_SECONDS = 20 * 3600;
+const AXIS_LABEL_MIN_END_GAP_SECONDS = 45 * 60;
+
+export const BOARD_NARROW_WIDTH_PX = 460;
 
 const FOREIGN_HINTS: readonly string[] = [
   "JP모간",
@@ -275,4 +279,58 @@ export function barBinSeconds(cardWidth: number): number {
   if (cardWidth < 140) return 600;
   if (cardWidth < 220) return 300;
   return 60;
+}
+
+export function boardColumns(width: number): 1 | 2 {
+  return width < BOARD_NARROW_WIDTH_PX ? 1 : 2;
+}
+
+export function boardColumnRowCount(count: number, columns: 1 | 2): number {
+  if (columns === 1) return Math.max(1, count);
+  return Math.max(1, Math.ceil(count / 2));
+}
+
+export function isColumnEndCard(index: number, count: number, columns: 1 | 2, rowMajor: boolean): boolean {
+  if (count <= 0) return false;
+  if (columns === 1) return index === count - 1;
+  if (rowMajor) return index >= count - 2;
+  const rows = boardColumnRowCount(count, 2);
+  return index === rows - 1 || index === count - 1;
+}
+
+export function boardHourTicks(axis: BoardAxis): readonly UnixSeconds[] {
+  if (axis.to <= axis.from) return [];
+  const first = (Math.floor(axis.from / HOUR_SECONDS) + 1) * HOUR_SECONDS;
+  const ticks: UnixSeconds[] = [];
+  for (let t = first; t < axis.to; t += HOUR_SECONDS) ticks.push(t);
+  return ticks;
+}
+
+function kstHourMinute(t: UnixSeconds): string {
+  const shifted = Math.floor(t + KST_OFFSET_SECONDS);
+  const secondsOfDay = ((shifted % DAY_SECONDS) + DAY_SECONDS) % DAY_SECONDS;
+  const hours = Math.floor(secondsOfDay / HOUR_SECONDS);
+  const minutes = Math.floor((secondsOfDay % HOUR_SECONDS) / 60);
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+}
+
+export function boardAxisLabels(axis: BoardAxis): readonly string[] {
+  const startLabel = kstHourMinute(axis.from);
+  const span = axis.to - axis.from;
+  if (span <= 0) return [startLabel];
+  const stepHours = span >= 8 * HOUR_SECONDS ? 3 : span >= 3 * HOUR_SECONDS ? 2 : 1;
+  const step = stepHours * HOUR_SECONDS;
+  const first = Math.ceil((axis.from + step) / HOUR_SECONDS) * HOUR_SECONDS;
+  const labels: string[] = [startLabel];
+  for (let t = first; t <= axis.to - AXIS_LABEL_MIN_END_GAP_SECONDS; t += step) {
+    labels.push(kstHourMinute(t));
+  }
+  const endLabel = kstHourMinute(axis.to);
+  if (labels[labels.length - 1] !== endLabel) labels.push(endLabel);
+  return labels;
+}
+
+export function formatBrokerShare(ratio: number): string {
+  if (ratio <= 0 || !Number.isFinite(ratio)) return "0%";
+  return ratio < 0.1 ? `${(ratio * 100).toFixed(1)}%` : `${Math.round(ratio * 100)}%`;
 }
