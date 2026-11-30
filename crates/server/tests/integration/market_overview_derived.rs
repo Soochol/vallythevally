@@ -986,3 +986,157 @@ async fn direct_mode_without_shared_data_resolves_attribution_and_venue_share_fr
     assert_eq!(fallback["attribution"]["status"], "ok");
     assert_eq!(fallback["attribution"]["value"]["snapshotDay"], "2026-11-06");
 }
+
+#[tokio::test]
+async fn direct_mode_with_passive_shared_snapshots_uses_live_fallback_instead_of_stale_bins() {
+    let stale_day = day(2026, 11, 5);
+    let bar_last = day(2026, 11, 6);
+    let today = day(2026, 11, 9);
+    let days = trading_days_ending(bar_last, 20);
+    let listed = vec![
+        listing("005930", "삼성전자", Market::Kospi, 2_000_000, vec![]),
+        listing("247540", "에코프로비엠", Market::Kosdaq, 1_000_000, vec![]),
+    ];
+    let mut up = vec![100u64; 20];
+    up[19] = 110;
+    let mut down = vec![100u64; 20];
+    down[19] = 95;
+
+    let fake = ScriptedTransport::new();
+    fake.respond_with(
+        "ka20003",
+        200,
+        json!({
+            "all_inds_idex": [
+                {
+                    "stk_cd": "001",
+                    "stk_nm": "종합(KOSPI)",
+                    "cur_prc": "2650.00",
+                    "flu_rt": "+1.20",
+                    "rising": "400",
+                    "stdns": "50",
+                    "fall": "350",
+                    "upl": "2",
+                    "lst": "1",
+                    "trde_prica": "700000"
+                },
+                {
+                    "stk_cd": "101",
+                    "stk_nm": "종합(KOSDAQ)",
+                    "cur_prc": "850.00",
+                    "flu_rt": "+0.80",
+                    "rising": "400",
+                    "stdns": "50",
+                    "fall": "350",
+                    "upl": "2",
+                    "lst": "1",
+                    "trde_prica": "300000"
+                }
+            ],
+            "return_code": 0,
+            "return_msg": "정상"
+        }),
+    );
+    fake.respond_with(
+        "ka10095",
+        200,
+        json!({
+            "atn_stk_infr": [
+                {"stk_cd": "005930_NX", "dt": "20261109", "cntr_tm": "101500", "cur_prc": "110", "base_pric": "100", "open_pric": "100", "high_pric": "110", "low_pric": "100", "trde_qty": "1000", "trde_prica": "200000"},
+                {"stk_cd": "247540_NX", "dt": "20261109", "cntr_tm": "101500", "cur_prc": "95", "base_pric": "100", "open_pric": "100", "high_pric": "100", "low_pric": "95", "trde_qty": "500", "trde_prica": "50000"}
+            ],
+            "return_code": 0,
+            "return_msg": "정상"
+        }),
+    );
+
+    let clock = Clock::fake(at(today, 10, 15, 0));
+    let auth = KiwoomAuth::new(Secret::new("FAKE_KEY".into()), Secret::new("FAKE_SECRET".into()), None);
+    let rest = KiwoomRest::new(fake.transport(), auth, clock.clone());
+    let symbols = Arc::new(SymbolDirectory::default());
+    let symbol_infos: Vec<SymbolInfo> = listed
+        .iter()
+        .map(|item| SymbolInfo {
+            symbol: Symbol::Stock(item.code),
+            name: item.name.clone(),
+            kind: SymbolKind::Common,
+            market: match item.market {
+                Market::Kospi => domain::Market::Kospi,
+                Market::Kosdaq => domain::Market::Kosdaq,
+            },
+            nxt_enabled: true,
+        })
+        .collect();
+    symbols.replace(Directory::build(symbol_infos).with_screener_listing(listed.clone()));
+    let tmp = tempfile::tempdir().unwrap();
+    let db = crate::support::template_db::open_app_db(&tmp.path().join("vally.db")).await;
+    let (stream, _desired) = KiwoomStream::detached();
+    let (_events, events) = tokio::sync::mpsc::channel(1);
+    let store = crate::support::template_db::open_screener_store(&tmp.path().join("screener.duckdb"));
+    store.replace_listing(&listed).unwrap();
+    store.write(&[bar_series("005930", &days, &up), bar_series("247540", &days, &down)]).unwrap();
+    let state = application(ApplicationInputs {
+        rest: rest.clone(),
+        clock: clock.clone(),
+        symbols,
+        db,
+        screener_store: store,
+        stream: (stream, events),
+        static_dir: tmp.path().to_owned(),
+        screener_update_on_connect: false,
+    });
+    rest.set_access(Access::Open);
+
+    let passive_dir = tmp.path().join("passive-shared");
+    let stale_ts = at(stale_day, 15, 30, 0).unix();
+    write_board(
+        &passive_dir,
+        DataKind::SnapshotCombined,
+        stale_day,
+        stale_ts,
+        vec![row("005930", "20261105", 90, 100, 100)],
+        vec![IndexRow { code: "001".into(), name: "코스피".into(), level: 2_000.0, change_rate: -3.0, trade_million_won: 0 }],
+    );
+    write_board(&passive_dir, DataKind::SnapshotKrx, stale_day, stale_ts, vec![row("005930", "20261105", 90, 100, 100)], vec![]);
+    write_board(&passive_dir, DataKind::SnapshotNxt, stale_day, stale_ts, vec![row("005930", "20261105", 90, 100, 900)], vec![]);
+    state.shared_data.poll_once(&passive_dir).await;
+    assert!(!state.shared_data.is_enabled());
+
+    let app = router(state.clone());
+    let response = app
+        .oneshot(Request::get("/api/market-overview/derived?scope=all").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let body: Value = serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(body["venueShare"]["status"], "ok", "{body}");
+    assert!((body["venueShare"]["value"]["krxTradeValueEok"].as_f64().unwrap() - 10_000.0).abs() < 1e-9, "{body}");
+    assert!((body["venueShare"]["value"]["nxtTradeValueEok"].as_f64().unwrap() - 2_500.0).abs() < 1e-9, "{body}");
+    assert!(body["venueShare"]["value"].get("snapshotDay").is_none(), "{body}");
+}
+
+#[tokio::test]
+async fn shared_mode_rejects_stale_previous_day_derived_snapshots_on_weekday() {
+    let yesterday = day(2026, 11, 6);
+    let today = day(2026, 11, 9);
+    let listed = vec![listing("005930", "삼성전자", Market::Kospi, 2_000_000, vec![])];
+    let h = Harness::start(at(today, 10, 0, 0), listed, vec![]).await;
+    let stale_ts = at(yesterday, 15, 30, 0).unix();
+    write_board(
+        &h.shared,
+        DataKind::SnapshotCombined,
+        yesterday,
+        stale_ts,
+        vec![row("005930", "20261106", 110, 100, 1_000)],
+        vec![IndexRow { code: "001".into(), name: "코스피".into(), level: 2_600.0, change_rate: 1.0, trade_million_won: 0 }],
+    );
+    write_board(&h.shared, DataKind::SnapshotKrx, yesterday, stale_ts, vec![row("005930", "20261106", 110, 100, 5_000)], vec![]);
+    write_board(&h.shared, DataKind::SnapshotNxt, yesterday, stale_ts, vec![row("005930", "20261106", 110, 100, 1_000)], vec![]);
+    h.poll().await;
+
+    let (status, body) = h.get("/api/market-overview/derived?scope=all").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["venueShare"]["status"], "failed", "{body}");
+    assert_eq!(body["attribution"]["status"], "failed", "{body}");
+    assert_eq!(body["histogram"]["status"], "failed", "{body}");
+}

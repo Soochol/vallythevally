@@ -149,7 +149,7 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
           if (failedUpdate) {
             autoRerunScreenId = null;
             autoRerunTarget = null;
-          } else if (finishedUpdating && status.update === null && !hasPendingRefetch(status)) {
+          } else if (status.update === null && !hasPendingRefetch(status)) {
             const current = s.runs[autoRerunTarget.screen.id];
             if (current?.kind === "failed" && current.key === autoRerunTarget.key && current.error.reason === "refetch_started") {
               rerunScreen = autoRerunTarget.screen;

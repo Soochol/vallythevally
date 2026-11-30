@@ -788,6 +788,51 @@ async fn older_trades_cap_a_single_boundary_second_at_2000_rows_and_advance_curs
 }
 
 #[tokio::test]
+async fn older_trades_keep_all_boundary_second_rows_when_combined_recv_order_differs_from_hhmmss() {
+    let f = Fixture::start_with_collector(false, true).await;
+    write_today_trade_flow(
+        &f,
+        "005930",
+        vec![
+            trade_flow_row(today_ms(9, 0, 0) + 100, "090000", "70000", "+10", Some("KRX")),
+            trade_flow_row(today_ms(9, 0, 1) + 100, "090001", "70100", "+20", Some("KRX")),
+            trade_flow_row(today_ms(9, 0, 1) + 900, "090002", "70200", "-30", Some("NXT")),
+            trade_flow_row(today_ms(9, 0, 2) + 50, "090001", "70150", "+40", Some("KRX")),
+            trade_flow_row(today_ms(9, 0, 2) + 100, "090002", "70250", "+50", Some("KRX")),
+            trade_flow_row(today_ms(9, 0, 3) + 100, "090003", "70300", "+60", Some("KRX")),
+        ],
+    );
+
+    for limit in [2usize, 3usize] {
+        let mut walked = Vec::new();
+        let mut cursor = Some(32_405u64);
+        let mut pages = 0usize;
+        while let Some(until_sec) = cursor {
+            pages += 1;
+            assert!(pages <= 10, "커서가 끝나지 않았다(limit={limit})");
+            let (status, page) = f.get(&format!("/api/symbols/005930/trades/older?untilSec={until_sec}&limit={limit}")).await;
+            assert_eq!(status, 200, "{page}");
+            for row in page["trades"].as_array().unwrap() {
+                walked.push((
+                    row["time"].as_str().unwrap().to_owned(),
+                    row["price"].as_u64().unwrap(),
+                    row["quantity"].as_i64().unwrap(),
+                    row["exchange"].as_str().map(str::to_owned),
+                ));
+            }
+            cursor = page["nextUntilSec"].as_u64();
+        }
+        assert_eq!(walked.len(), 6, "limit={limit}: {walked:?}");
+        for pair in walked.windows(2) {
+            assert!(pair[0].0 >= pair[1].0, "단조 감소 위반(limit={limit}): {walked:?}");
+        }
+        let mut prices: Vec<u64> = walked.iter().map(|row| row.1).collect();
+        prices.sort_unstable();
+        assert_eq!(prices, [70_000, 70_100, 70_150, 70_200, 70_250, 70_300], "누락·중복 없음(limit={limit})");
+    }
+}
+
+#[tokio::test]
 async fn older_trades_filter_by_min_won_and_venue_with_non_nxt_fallback() {
     let f = Fixture::start_with_collector(false, true).await;
     write_today_trade_flow(

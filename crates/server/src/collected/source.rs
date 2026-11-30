@@ -827,35 +827,42 @@ fn aggregate_trade_window<T>(
         };
         (cum_volume, cum_buy_qty, cum_sell_qty, strength)
     };
+    let day_start_ms = params.cutoff_ms.saturating_sub((i64::from(params.until_sec) + 1) * 1000);
     let mut trades = Vec::with_capacity(params.limit.min(end_idx));
-    let mut next_until_sec = None;
+    let mut next_until_sec: Option<u32> = None;
     let mut boundary_sec: Option<u32> = None;
     let mut boundary_rows: usize = 0;
-    let mut current_sec: Option<u32> = None;
-    let mut current_sec_rows: usize = 0;
+    let mut boundary_cutoff_ms: i64 = i64::MIN;
+    let mut stop_scan_ms: Option<i64> = None;
+    let mut min_pushed_sec: Option<u32> = None;
     for row in rows[..end_idx].iter().rev() {
         if !params.whole_seconds && trades.len() >= params.limit {
             break;
         }
         let tick = tick_of(row);
+        if let Some(stop_ms) = stop_scan_ms
+            && tick.recv_ms < stop_ms
+        {
+            break;
+        }
         let sec = tick.hhmmss.secs();
         if sec > params.until_sec || !matches_venue(tick.exchange, params.venue) || tick.value_won() < params.min_won {
             continue;
         }
         if let Some(boundary) = boundary_sec {
             if sec < boundary {
-                next_until_sec = Some(sec);
-                break;
-            }
-            if boundary_rows >= MAX_SAME_SECOND_ROWS {
+                next_until_sec = Some(next_until_sec.map_or(sec, |prev| prev.max(sec)));
+                if stop_scan_ms.is_none() {
+                    stop_scan_ms = Some(boundary_cutoff_ms.min(tick.recv_ms.saturating_sub(TRADE_CUTOFF_LOOKAHEAD_MS)));
+                }
                 continue;
             }
-            boundary_rows += 1;
-        } else if current_sec == Some(sec) {
-            current_sec_rows += 1;
-        } else {
-            current_sec = Some(sec);
-            current_sec_rows = 1;
+            if sec == boundary {
+                if boundary_rows >= MAX_SAME_SECOND_ROWS {
+                    continue;
+                }
+                boundary_rows += 1;
+            }
         }
         trades.push(api::BookReplayTradeRow {
             second_of_day: sec,
@@ -864,10 +871,17 @@ fn aggregate_trade_window<T>(
             side: map_trade_side(tick.side()),
             venue: tick.exchange.map(map_exchange),
         });
+        min_pushed_sec = Some(min_pushed_sec.map_or(sec, |prev| prev.min(sec)));
         if params.whole_seconds && boundary_sec.is_none() && trades.len() >= params.limit {
-            boundary_sec = Some(sec);
-            boundary_rows = current_sec_rows;
+            let boundary = min_pushed_sec.unwrap_or(sec);
+            boundary_sec = Some(boundary);
+            boundary_rows = trades.iter().filter(|row| row.second_of_day == boundary).count();
+            let boundary_ms = day_start_ms.saturating_add(i64::from(boundary) * 1000);
+            boundary_cutoff_ms = boundary_ms.min(tick.recv_ms).saturating_sub(TRADE_CUTOFF_LOOKAHEAD_MS);
         }
+    }
+    if params.whole_seconds {
+        trades.sort_by_key(|row| std::cmp::Reverse(row.second_of_day));
     }
     TradeWindowSlice {
         coverage: api::BookReplayCoverage::Collected,
