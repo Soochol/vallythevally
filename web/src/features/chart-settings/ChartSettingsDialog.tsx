@@ -3,6 +3,7 @@ import { CHART_STYLE_LABEL, type ChartSettings, type ChartStyle, clampVisibleBar
 import { useSymbolInfo } from "../../api/queries";
 import { PERIOD_LABEL } from "../../lib/symbol";
 import { useCell, useLayoutStore } from "../../stores/layout";
+import { useKeepDateOnPeriodChange, useUiStore } from "../../stores/ui";
 import { AXIS_LOCKED, LOG_LOCKED, pressScale, stepIndex } from "../indicator-dialog/compareForm";
 import { CloseIcon } from "../icons";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
@@ -61,6 +62,8 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
   const cellName = `${name} · ${PERIOD_LABEL[cell.period]}`;
   const profileLabel = PERIOD_PROFILE_LABEL[periodProfileOf(cell.period)];
   const { setChartSettings, setVisibleBars, setShowExtremes, setShowLegend, setShowOhlcChange, setExtremeBasis, setShowDaySeparators, setShowHorzGrid, setShowVertGrid, setRegularHoursOnly, setCandlesOnTop, setScalePriceOnly, setStyle, setScale } = useLayoutStore.getState();
+  const keepDateOnPeriodChange = useKeepDateOnPeriodChange();
+  const setKeepDateOnPeriodChange = useUiStore.getState().setKeepDateOnPeriodChange;
   const [activeSection, setActiveSection] = useState<ChartSettingsSectionId>("bars");
   const [draft, setDraft] = useState<string | null>(null);
   const id = useId();
@@ -149,6 +152,14 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
         <div className="cs-divider" />
         <SettingSwitch label="정규장만 보기" detail="분봉에만 적용 · 통합·NXT도 09:00~15:30 봉만 표시" checked={settings.regularHoursOnly} onChange={(on) => setRegularHoursOnly(cellId, on)} />
         <SettingSwitch label="날짜 구분선" detail="분봉에서 날짜가 바뀌는 자리에 세로선" checked={settings.showDaySeparators} onChange={(on) => setShowDaySeparators(cellId, on)} />
+        <div className="cs-divider" />
+        <SettingSwitch
+          label="주기를 바꿔도 보던 날짜 유지"
+          scope="모든 차트"
+          detail="과거 봉을 보다가 봉 주기를 바꾸면 화면 오른쪽 끝 봉의 날짜·시각으로 옮김 · 최신 봉을 보고 있으면 계속 따라감 · 분봉은 최근 1년까지"
+          checked={keepDateOnPeriodChange}
+          onChange={setKeepDateOnPeriodChange}
+        />
       </div>
     );
   };
@@ -222,7 +233,7 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
   );
 }
 
-function SettingSwitch({ label, detail, checked, onChange }: { label: string; detail: string; checked: boolean; onChange(on: boolean): void }) {
+function SettingSwitch({ label, detail, scope, checked, onChange }: { label: string; detail: string; scope?: string; checked: boolean; onChange(on: boolean): void }) {
   return (
     <Switch
       checked={checked}
@@ -230,7 +241,10 @@ function SettingSwitch({ label, detail, checked, onChange }: { label: string; de
       className="cs-switch"
       label={
         <span className="cs-switch-text">
-          <span className="cs-name">{label}</span>
+          <span className={scope ? "cs-name cs-name-row" : "cs-name"}>
+            <span>{label}</span>
+            {scope && <span className="ui-badge cs-scope-tag" data-tone="accent">{scope}</span>}
+          </span>
           <span className="cs-detail">{detail}</span>
         </span>
       }

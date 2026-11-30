@@ -508,3 +508,57 @@ test("우측 패널 지표 탭의 모두 적용 버튼 문구는 활성 주기 �
   await pickMinute(page, "5분");
   await expect(rightPanel.getByRole("button", { name: "분봉에 모두 적용", exact: true })).toBeVisible();
 });
+
+test("시간 탭의 주기 전환 날짜 유지 스위치는 전역으로 저장되고 기본값 복원·모두 적용·주기 전환에 영향받지 않는다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/?symbol=005930");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  await openChartSettings(page, "시간");
+  const dialog = popover(page);
+  const keepSwitch = dialog.getByRole("switch", { name: /^주기를 바꿔도 보던 날짜 유지/ });
+  const timeTab = dialog.getByRole("tab", { name: "시간", exact: true });
+  const resetBtn = dialog.getByRole("button", { name: "기본값 복원", exact: true });
+
+  await expect(keepSwitch).toBeVisible();
+  await expect(keepSwitch).toHaveAttribute("aria-checked", "false");
+  await expect(keepSwitch.locator(".cs-scope-tag")).toHaveText("모든 차트");
+
+  await keepSwitch.click();
+  await expect(keepSwitch).toHaveAttribute("aria-checked", "true");
+  await expect(timeTab).not.toHaveAttribute("data-modified", "true");
+  await expect(resetBtn).toBeDisabled();
+  await pollSaved(() => (scenario.documents.uiState() as { keepDateOnPeriodChange?: unknown }).keepDateOnPeriodChange).toBe(true);
+
+  const daySepSwitch = dialog.getByRole("switch", { name: /^날짜 구분선/ });
+  await daySepSwitch.click();
+  await expect(daySepSwitch).toHaveAttribute("aria-checked", "true");
+  await expect(timeTab).toHaveAttribute("data-modified", "true");
+  await expect(resetBtn).toBeEnabled();
+
+  await resetBtn.click();
+  await expect(daySepSwitch).toHaveAttribute("aria-checked", "false");
+  await expect(keepSwitch).toHaveAttribute("aria-checked", "true");
+  await expect(timeTab).not.toHaveAttribute("data-modified", "true");
+
+  await dialog.getByRole("button", { name: "일봉에 모두 적용", exact: true }).click();
+  const toast = page.locator(".ui-toast").filter({ hasText: "일봉 차트" });
+  await expect(toast).toBeVisible();
+  await toast.getByRole("button", { name: "되돌리기", exact: true }).click();
+  await expect(keepSwitch).toHaveAttribute("aria-checked", "true");
+
+  await pickMinute(page, "3분");
+  await openChartSettings(page, "시간");
+  await expect(popover(page).getByRole("switch", { name: /^주기를 바꿔도 보던 날짜 유지/ })).toHaveAttribute("aria-checked", "true");
+  await closeSettings(page);
+
+  await page.reload();
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await openChartSettings(page, "시간");
+  const reloadedSwitch = popover(page).getByRole("switch", { name: /^주기를 바꿔도 보던 날짜 유지/ });
+  await expect(reloadedSwitch).toHaveAttribute("aria-checked", "true");
+
+  await reloadedSwitch.click();
+  await expect(reloadedSwitch).toHaveAttribute("aria-checked", "false");
+  await pollSaved(() => (scenario.documents.uiState() as { keepDateOnPeriodChange?: unknown }).keepDateOnPeriodChange).toBe(false);
+});

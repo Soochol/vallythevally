@@ -25,6 +25,8 @@
 .cs-row { display:flex; align-items:center; gap:var(--size-8); min-height:var(--size-32); }
 .cs-wrap { flex-wrap:wrap; row-gap:var(--size-4); }
 .cs-name { font-size:var(--fs-s); font-weight:500; color:var(--text); }
+.cs-name-row { display:flex; flex-wrap:wrap; align-items:center; gap:var(--size-6); }
+.cs-scope-tag { height:var(--size-16); padding:0 var(--size-6); }
 .cs-detail { font-size:var(--fs-xs); color:var(--text-3); }
 .cs-row>.cs-name { flex:1 1 auto; min-width:var(--size-72); }
 .cs-row>.ui-seg { flex:none; }
