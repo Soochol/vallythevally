@@ -178,18 +178,17 @@ test("차트 헤더 톱니가 우측 고정 패널을 열고, 열린 동안 위 
   await expect(dialog.getByRole("group", { name: "봉 모양" }).getByRole("button", { name: "라인", exact: true })).toHaveAttribute("aria-pressed", "true");
 });
 
-test("말풍선의 자세히에서 패널을 합치고 나누고 Y축을 고른다", async ({ page, scenario }) => {
-  seed(scenario, [VOLUME, RSI], [{ id: "p1", stretch: 1 }, { id: "p2", stretch: 1 }]);
+test("말풍선의 자세히에서 패널 자리 UI는 보이지 않고 합쳐진 패널의 Y축을 고른다", async ({ page, scenario }) => {
+  seed(scenario, [VOLUME, { ...RSI, panel: "p1" }], [{ id: "p1", stretch: 1 }]);
   await open(page);
   await row(page, "rsi").locator("[data-indicator-edit]").click();
   const bubble = page.getByRole("dialog", { name: "RSI 14 설정", exact: true });
   await bubble.getByRole("button", { name: /자세히/ }).click();
-  await bubble.getByRole("button", { name: "거래량 패널에 합치기", exact: true }).click();
-  await pollSaved(() => settings(scenario).indicators.map((item) => item.panel)).toEqual(["p1", "p1"]);
+  await expect(bubble.getByRole("group", { name: "패널 자리" })).toHaveCount(0);
+  await expect(bubble.getByRole("button", { name: /패널에 합치기/ })).toHaveCount(0);
+  await expect(bubble.getByRole("group", { name: "패널 순서와 접기" })).toBeVisible();
   await bubble.getByRole("group", { name: "Y축" }).getByRole("button", { name: "왼쪽", exact: true }).click();
   await pollSaved(() => settings(scenario).indicators.find((item) => item.id === "rsi")?.axis).toBe("left");
-  await bubble.getByRole("group", { name: "패널 자리" }).getByRole("button", { name: "따로", exact: true }).click();
-  await pollSaved(() => new Set(settings(scenario).indicators.map((item) => item.panel)).size).toBe(2);
 });
 
 test("차트 설정·지표·우측 상단 메뉴·단축키·시스템 설정 창은 모두 --raised 배경으로 통일한다", async ({ page, scenario }) => {

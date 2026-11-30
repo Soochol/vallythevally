@@ -1,7 +1,7 @@
 import { type KeyboardEvent, useState } from "react";
 import { KINDS } from "../../chart/indicators/kinds";
 import { resolvePanelScales, type ResolvedAxisSlot } from "../../chart/indicators/scales";
-import { type IndicatorConfig, MAX_INDICATORS_PER_PANEL, placementOfConfig, sameIndicatorStyle, sameJsonValue } from "../../chart/settings";
+import { type IndicatorConfig, placementOfConfig, sameIndicatorStyle, sameJsonValue } from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { chartWindows, useCell, useLayoutStore } from "../../stores/layout";
@@ -116,29 +116,15 @@ function PanelPlace({ cellId, config, onClose }: { cellId: WindowId; config: Ind
   const settings = useCell(cellId).chartSettings;
   const panelIndex = settings.panels.findIndex((panel) => panel.id === config.panel);
   const members = settings.indicators.filter((item) => item.panel === config.panel);
-  const others = settings.panels
-    .filter((panel) => panel.id !== config.panel)
-    .map((panel) => ({ panel, members: settings.indicators.filter((item) => item.panel === panel.id) }))
-    .filter((entry) => entry.members.length > 0);
   const slot = members.length > 1 ? resolvePanelScales(settings.indicators, config.panel).get(config.id)?.slot ?? "right" : null;
   const store = useLayoutStore.getState();
 
   return <section className="ip-place @container">
     <button type="button" className="ip-place-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
       <ChevronRightIcon size={11} />
-      <span>자세히 · 패널 자리</span>
+      <span>자세히 · 패널</span>
     </button>
     {open && <div className="ip-place-body">
-      <Row label="자리">
-        <span role="group" aria-label="패널 자리" className="ip-chips">
-          <button type="button" className="ui-chip ip-chip" aria-pressed={members.length === 1} onClick={() => { if (members.length > 1) store.splitIndicatorToNewPanel(cellId, config.id, panelIndex + 1); }}>따로</button>
-          {others.map(({ panel, members: group }) => {
-            const names = group.map((item) => KINDS[item.spec.kind].label).join("·");
-            return <button key={panel.id} type="button" className="ui-chip ip-chip" aria-pressed={false} disabled={group.length >= MAX_INDICATORS_PER_PANEL} title={group.length >= MAX_INDICATORS_PER_PANEL ? `한 패널에는 ${MAX_INDICATORS_PER_PANEL}개까지입니다` : undefined} onClick={() => store.mergeIndicatorIntoPanel(cellId, config.id, panel.id)}>{names} 패널에 합치기</button>;
-          })}
-          {members.length > 1 && <span className="ip-chip-note">{members.filter((item) => item.id !== config.id).map((item) => KINDS[item.spec.kind].label).join("·")}와 같은 패널</span>}
-        </span>
-      </Row>
       {slot !== null && <Row label="Y축">
         <Segmented label="Y축" mode="pressed" variant="boxed" options={AXIS_OPTIONS} value={slot} onChange={(axis) => store.setIndicatorAxis(cellId, config.id, axis)} />
       </Row>}
@@ -149,7 +135,7 @@ function PanelPlace({ cellId, config, onClose }: { cellId: WindowId; config: Ind
           <button type="button" className="ui-chip ip-chip" onClick={() => { store.togglePanel(cellId, config.panel); onClose(); }}>접기</button>
         </span>
       </Row>
-      <p className="text-xs text-text-3">범례 줄을 끌어다 놓아도 패널을 합치고 나눌 수 있습니다.</p>
+      <p className="text-xs text-text-3">범례 줄을 끌어다 놓으면 패널을 합치고 나눌 수 있습니다.</p>
     </div>}
   </section>;
 }

@@ -99,3 +99,36 @@ for (const role of ["dialog", "region"] as const) {
     });
   });
 }
+
+test("하단 패널 지표의 자세히 섹션은 패널 자리 UI 없이 Y축과 패널 순서·접기만 제공한다", async () => {
+  const cellId = firstCellId();
+  const volumeId = useLayoutStore.getState().addIndicator(
+    cellId,
+    { kind: "volume", maPeriod: null },
+    { colors: ["ind-1"], width: 1 },
+    "panel",
+  )!;
+  const rsiId = useLayoutStore.getState().addIndicator(
+    cellId,
+    { kind: "rsi", period: 14, signal: null },
+    { colors: ["ind-2"], width: 1 },
+    "panel",
+  )!;
+  const volumePanel = indicatorOf(volumeId)!.panel;
+  useLayoutStore.getState().mergeIndicatorIntoPanel(cellId, rsiId, volumePanel);
+  const initial = indicatorOf(rsiId)!;
+
+  render(<EditorShell cellId={cellId} initial={initial} role="dialog" />);
+
+  const toggle = screen.getByRole("button", { name: "자세히 · 패널" });
+  fireEvent.click(toggle);
+
+  expect(screen.queryByRole("group", { name: "패널 자리" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /패널에 합치기/ })).toBeNull();
+  expect(screen.getByRole("group", { name: "패널 순서와 접기" })).toBeTruthy();
+  const axisGroup = screen.getByRole("group", { name: "Y축" });
+  fireEvent.click(axisGroup.querySelector('button[aria-pressed="false"]')!);
+  await waitFor(() => {
+    expect(indicatorOf(rsiId)?.axis).not.toBeUndefined();
+  });
+});
