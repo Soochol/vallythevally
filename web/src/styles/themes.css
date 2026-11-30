@@ -328,9 +328,6 @@
   background: transparent;
 }
 
-:is([data-style="bento"], [data-style="carbon"]) .hm-group,
-:is([data-style="bento"], [data-style="carbon"]) .hm-list-group,
-:is([data-style="bento"], [data-style="carbon"]) .hm-zoom-side,
 :is([data-style="bento"], [data-style="carbon"]) .etf-card,
 :is([data-style="bento"], [data-style="carbon"]) .cb-card {
   padding: var(--size-16);
@@ -360,13 +357,6 @@
 
 :is([data-style="bento"], [data-style="carbon"]) .etf-scope-bar {
   padding: var(--size-8) var(--size-12);
-  border: 0;
-  border-radius: var(--r-l);
-  background: var(--surface);
-}
-
-:is([data-style="bento"], [data-style="carbon"]) .hm-overview {
-  padding: var(--size-6) var(--size-12);
   border: 0;
   border-radius: var(--r-l);
   background: var(--surface);
@@ -416,10 +406,6 @@
 :is([data-style="bento"], [data-style="carbon"])[data-theme="light"] .window-frame,
 :is([data-style="bento"], [data-style="carbon"])[data-theme="light"] .status-bar,
 :is([data-style="bento"], [data-style="carbon"])[data-theme="light"] .mk-card,
-:is([data-style="bento"], [data-style="carbon"])[data-theme="light"] .hm-group,
-:is([data-style="bento"], [data-style="carbon"])[data-theme="light"] .hm-list-group,
-:is([data-style="bento"], [data-style="carbon"])[data-theme="light"] .hm-zoom-side,
-:is([data-style="bento"], [data-style="carbon"])[data-theme="light"] .hm-overview,
 :is([data-style="bento"], [data-style="carbon"])[data-theme="light"] .etf-card,
 :is([data-style="bento"], [data-style="carbon"])[data-theme="light"] .etf-rail,
 :is([data-style="bento"], [data-style="carbon"])[data-theme="light"] .etf-scope-bar,
@@ -457,10 +443,6 @@
 [data-style="glass"] .window-frame,
 [data-style="glass"] .status-bar,
 [data-style="glass"] .mk-card,
-[data-style="glass"] .hm-group,
-[data-style="glass"] .hm-list-group,
-[data-style="glass"] .hm-zoom-side,
-[data-style="glass"] .hm-overview,
 [data-style="glass"] .etf-card,
 [data-style="glass"] .etf-rail,
 [data-style="glass"] .etf-scope-bar,
@@ -785,9 +767,6 @@
   background: transparent;
 }
 
-[data-style="glass"] .hm-group,
-[data-style="glass"] .hm-list-group,
-[data-style="glass"] .hm-zoom-side,
 [data-style="glass"] .etf-card,
 [data-style="glass"] .cb-card {
   padding: var(--size-16);
@@ -806,10 +785,6 @@
 
 [data-style="glass"] .etf-scope-bar {
   padding: var(--size-8) var(--size-12);
-}
-
-[data-style="glass"] .hm-overview {
-  padding: var(--size-6) var(--size-12);
 }
 
 [data-style="glass"] .etf-layout {
@@ -860,10 +835,6 @@
   [data-style="glass"] .window-frame,
   [data-style="glass"] .status-bar,
   [data-style="glass"] .mk-card,
-  [data-style="glass"] .hm-group,
-  [data-style="glass"] .hm-list-group,
-  [data-style="glass"] .hm-zoom-side,
-  [data-style="glass"] .hm-overview,
   [data-style="glass"] .etf-card,
   [data-style="glass"] .etf-rail,
   [data-style="glass"] .etf-scope-bar,
@@ -884,10 +855,6 @@
   [data-style="glass"] .window-frame,
   [data-style="glass"] .status-bar,
   [data-style="glass"] .mk-card,
-  [data-style="glass"] .hm-group,
-  [data-style="glass"] .hm-list-group,
-  [data-style="glass"] .hm-zoom-side,
-  [data-style="glass"] .hm-overview,
   [data-style="glass"] .etf-card,
   [data-style="glass"] .etf-rail,
   [data-style="glass"] .etf-scope-bar,
@@ -908,10 +875,6 @@
 [data-style="forest"] .dock-group,
 [data-style="forest"] .window-frame,
 [data-style="forest"] .status-bar,
-[data-style="forest"] .hm-group,
-[data-style="forest"] .hm-list-group,
-[data-style="forest"] .hm-zoom-side,
-[data-style="forest"] .hm-overview,
 [data-style="forest"] .etf-card,
 [data-style="forest"] .etf-rail,
 [data-style="forest"] .etf-scope-bar,
@@ -1206,9 +1169,6 @@
   background: transparent;
 }
 
-[data-style="forest"] .hm-group,
-[data-style="forest"] .hm-list-group,
-[data-style="forest"] .hm-zoom-side,
 [data-style="forest"] .etf-card,
 [data-style="forest"] .cb-card {
   padding: var(--size-16);
@@ -1225,8 +1185,7 @@
   --mk-bar-bg: var(--bg);
 }
 
-[data-style="forest"] .etf-scope-bar,
-[data-style="forest"] .hm-overview {
+[data-style="forest"] .etf-scope-bar {
   padding: var(--size-6) var(--size-10);
 }
 
@@ -1266,10 +1225,6 @@
 [data-style="forest"][data-theme="light"] .window-frame,
 [data-style="forest"][data-theme="light"] .status-bar,
 [data-style="forest"][data-theme="light"] .mk-card,
-[data-style="forest"][data-theme="light"] .hm-group,
-[data-style="forest"][data-theme="light"] .hm-list-group,
-[data-style="forest"][data-theme="light"] .hm-zoom-side,
-[data-style="forest"][data-theme="light"] .hm-overview,
 [data-style="forest"][data-theme="light"] .etf-card,
 [data-style="forest"][data-theme="light"] .etf-rail,
 [data-style="forest"][data-theme="light"] .etf-scope-bar,

@@ -67,25 +67,22 @@ export const HeatmapGroup = memo(function HeatmapGroup({ section, settings, name
   return (
     <section className="hm-group" aria-label={`${section.title} 지도`} data-group={section.key}>
       <header className="hm-group-head">
-        <div className="hm-group-title">
-          <h2>{section.title}</h2>
-          <span className="hm-group-count">{rows.length}종목</span>
-          <button
-            type="button"
-            className="hm-zoom-btn"
-            data-zoom-trigger={section.key}
-            aria-label={`${section.title} 확대`}
-            title="테마 확대"
-            onClick={() => onZoom(section.key)}
-          >
-            <ExpandIcon size={11} />
-            <span>확대</span>
-          </button>
-        </div>
+        <h2>{section.title}</h2>
+        <span className="hm-group-count" aria-label={`종목 ${rows.length}`}>{rows.length}</span>
+        {theme.summary && <SummaryLine summary={theme.summary} names={names} />}
         <div className="hm-group-rate" data-side={weighted === null ? "none" : rateSide(weighted)} aria-label={`거래대금 가중 평균 ${weighted === null ? "–" : formatPercent(weighted)}`}>
           {weighted === null ? "–" : formatPercent(weighted)}
         </div>
-        {theme.summary && <SummaryLine summary={theme.summary} names={names} />}
+        <button
+          type="button"
+          className="hm-zoom-btn"
+          data-zoom-trigger={section.key}
+          aria-label={`${section.title} 확대`}
+          title="테마 확대"
+          onClick={() => onZoom(section.key)}
+        >
+          <ExpandIcon size={11} />
+        </button>
       </header>
       {rows.length === 0 ? (
         <p className="hm-group-empty">이 테마에 종목이 없습니다</p>
