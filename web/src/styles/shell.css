@@ -134,6 +134,10 @@
 .phone-replay-row[data-replay="explore"], .phone-replay-row[data-replay="tick"] { gap:0; }
 .phone-replay-price { display:flex; flex:1 1 0; align-items:center; justify-content:space-between; gap:var(--size-8); min-width:0; overflow:hidden; max-width:100%; transition:opacity var(--dur) var(--ease), max-width var(--dur-slow) var(--ease); }
 .phone-replay-row[data-replay="explore"] .phone-replay-price, .phone-replay-row[data-replay="tick"] .phone-replay-price { flex:0 0 0; max-width:0; opacity:0; pointer-events:none; }
+.phone-replay-idle { display:inline-flex; align-items:center; justify-content:center; flex:0 0 var(--touch-min); width:var(--touch-min); height:var(--touch-min); border:var(--size-1) solid color-mix(in srgb, var(--accent) 36%, transparent); border-radius:var(--r-pill); background:transparent; color:var(--text); overflow:hidden; animation:none; transition:flex-basis var(--dur-slow) var(--ease), width var(--dur-slow) var(--ease), opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), visibility 0ms; }
+.phone-replay-idle:hover:not(:disabled) { background:var(--hover); border-color:color-mix(in srgb, var(--accent) 66%, transparent); }
+.phone-replay-row[data-replay="explore"] .phone-replay-idle, .phone-replay-row[data-replay="tick"] .phone-replay-idle { flex:0 0 0; width:0; min-width:0; border-width:0; opacity:0; visibility:hidden; pointer-events:none; transition:flex-basis var(--dur-slow) var(--ease), width var(--dur-slow) var(--ease), opacity var(--dur-fast) var(--ease), visibility 0ms linear var(--dur-fast); }
+@media (orientation: landscape) and (height < 30rem) and (pointer: coarse) { .phone-replay-idle { display:none; } }
 .phone-replay-morph { display:flex; align-items:center; gap:var(--size-4); flex:1 1 0; min-width:0; height:var(--size-40); padding:0 var(--size-4) 0 var(--size-8); border:var(--size-1) solid color-mix(in srgb, var(--accent) 52%, transparent); border-radius:var(--r-pill); background:color-mix(in srgb, var(--accent) 7%, var(--surface)); overflow:hidden; transition:background-color var(--dur) var(--ease), border-color var(--dur) var(--ease); }
 .phone-replay-morph .replay-cta { height:var(--size-32); padding:0 var(--size-8); font-size:var(--fs-s); }
 .phone-replay-morph .replay-btn { height:var(--size-32); min-width:var(--size-32); font-size:var(--fs-s); }
@@ -156,6 +160,9 @@
   .desktop-topbar .topbar-clock,
   .desktop-topbar .topbar-search-slot[data-replay="tick"] .topbar-clock,
   .phone-replay-price,
+  .phone-replay-idle,
+  .phone-replay-row[data-replay="explore"] .phone-replay-idle,
+  .phone-replay-row[data-replay="tick"] .phone-replay-idle,
   .phone-replay-morph,
   .phone-replay-scrubrow {
     transition:none;
