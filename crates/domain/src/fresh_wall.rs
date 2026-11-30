@@ -100,7 +100,7 @@ impl Lot {
     }
 
     fn is_mostly_fresh(&self, now_ms: i64, window_ms: i64) -> bool {
-        self.fresh_qty(now_ms, window_ms).saturating_mul(2) >= self.qty
+        self.qty > 0 && self.fresh_qty(now_ms, window_ms).saturating_mul(2) >= self.qty
     }
 }
 
@@ -159,12 +159,13 @@ impl Level {
         }
         self.lots.push(Lot { qty, added, wall: None });
         while self.lots.len() > max_lots.max(2) {
-            let pair = (0..self.lots.len() - 1).find(|&i| self.lots[i].wall == self.lots[i + 1].wall).unwrap_or(0);
+            let Some(pair) = (0..self.lots.len() - 1).find(|&i| self.lots[i].wall == self.lots[i + 1].wall) else {
+                break;
+            };
             let next = self.lots.remove(pair + 1);
             let lot = &mut self.lots[pair];
             lot.qty += next.qty;
             lot.added = merge_added(lot.added, next.added);
-            lot.wall = lot.wall.or(next.wall);
         }
     }
 
@@ -179,7 +180,7 @@ impl Level {
     }
 
     fn untagged_fresh(&self, now_ms: i64, window_ms: i64) -> u64 {
-        self.lots.iter().filter(|lot| lot.wall.is_none()).map(|lot| lot.fresh_qty(now_ms, window_ms)).sum()
+        self.lots.iter().filter(|lot| lot.wall.is_none() && lot.is_mostly_fresh(now_ms, window_ms)).map(|lot| lot.qty).sum()
     }
 
     fn wall_qty(&self, id: u32) -> u64 {
@@ -395,11 +396,12 @@ impl SideBook {
             pending.high_won = zone.high_won;
             pending.frames += 1;
             if pending.frames >= 2 && now_ms - pending.first_ms >= config.persist_ms {
-                let wall = self.birth(now_ms, &zone, config, *next_id);
-                *next_id = next_id.wrapping_add(1);
-                self.reported_qty.insert(wall.id, wall.qty);
-                self.walls.push(wall);
-                out.push(FreshWallChange::Appeared(wall));
+                if let Some(wall) = self.birth(now_ms, &zone, config, *next_id) {
+                    *next_id = next_id.wrapping_add(1);
+                    self.reported_qty.insert(wall.id, wall.qty);
+                    self.walls.push(wall);
+                    out.push(FreshWallChange::Appeared(wall));
+                }
             } else {
                 kept.push(pending);
             }
@@ -408,7 +410,7 @@ impl SideBook {
         self.refresh_walls(now_ms, config, out);
     }
 
-    fn birth(&mut self, now_ms: i64, zone: &Zone, config: &FreshWallConfig, id: u32) -> FreshWall {
+    fn birth(&mut self, now_ms: i64, zone: &Zone, config: &FreshWallConfig, id: u32) -> Option<FreshWall> {
         let mut qty = 0u64;
         let mut added_from_ms = now_ms;
         let mut added_to_ms = i64::MIN;
@@ -425,7 +427,10 @@ impl SideBook {
                 }
             }
         }
-        FreshWall {
+        if qty == 0 {
+            return None;
+        }
+        Some(FreshWall {
             id,
             side: self.side,
             low_won: zone.low_won,
@@ -436,7 +441,7 @@ impl SideBook {
             qty,
             peak_qty: qty,
             level_median_qty: self.median_qty,
-        }
+        })
     }
 
     fn grow_walls(&mut self, now_ms: i64) {
@@ -583,6 +588,10 @@ impl FreshWallTracker {
         let flow = self.flow.per_minute(recv_ms, config.flow_window_ms);
         let mut out = Vec::new();
         for (book, visible) in [(&mut self.asks, &visible_asks), (&mut self.bids, &visible_bids)] {
+            if visible.is_empty() {
+                book.clear(recv_ms, &mut out);
+                continue;
+            }
             book.update_levels(recv_ms, visible, &config);
             book.sample_median(recv_ms, visible, &config);
             book.detect(recv_ms, visible, flow, &config, &mut self.next_id, &mut out);
@@ -803,6 +812,51 @@ mod tests {
         asks[4] += 6_000;
         let changes = run(&mut tracker, 60, 70, &asks_from(18_340, &asks), &bids);
         assert!(appeared(&changes).is_empty());
+    }
+
+    #[test]
+    fn a_mostly_stale_hidden_addition_never_appears_as_an_empty_wall() {
+        let mut tracker = FreshWallTracker::new(FreshWallConfig::default().with_window_ms(60 * SEC));
+        run(&mut tracker, 0, 10, &asks_from(18_340, &flat(500)), &bids_from(18_330, &flat(500)));
+        run(&mut tracker, 10, 200, &asks_from(18_280, &flat(500)), &bids_from(18_270, &flat(500)));
+        let mut back = flat(500);
+        back[4] += 8_000;
+        let changes = run(&mut tracker, 200, 210, &asks_from(18_340, &back), &bids_from(18_330, &flat(500)));
+        assert!(changes.is_empty(), "{changes:?}");
+        assert_eq!(tracker.active().count(), 0);
+    }
+
+    #[test]
+    fn an_emptied_side_at_a_price_limit_ends_its_walls() {
+        let mut tracker = FreshWallTracker::default();
+        let bids = bids_from(18_330, &flat(500));
+        run(&mut tracker, 0, 60, &asks_from(18_340, &flat(500)), &bids);
+        let mut asks = flat(500);
+        asks[4] += 6_000;
+        assert_eq!(appeared(&run(&mut tracker, 60, 65, &asks_from(18_340, &asks), &bids)).len(), 1);
+        let changes = tracker.on_book(65 * SEC, &[], &bids);
+        let gone = ended(&changes);
+        assert_eq!(gone.len(), 1);
+        assert_eq!(gone[0].side, MicroSide::Ask);
+        assert_eq!(tracker.active().count(), 0);
+        let changes = run(&mut tracker, 66, 80, &asks_from(18_340, &asks), &bids);
+        assert!(appeared(&changes).is_empty());
+    }
+
+    #[test]
+    fn lots_with_different_wall_tags_are_never_merged() {
+        let mut level = Level::default();
+        level.lots.push(Lot { qty: 300, added: AddedAt::Between { from_ms: 0, to_ms: 0 }, wall: None });
+        level.lots.push(Lot { qty: 5_000, added: AddedAt::Between { from_ms: 5 * SEC, to_ms: 5 * SEC }, wall: Some(1) });
+        level.add(200, AddedAt::Between { from_ms: 20 * SEC, to_ms: 20 * SEC }, 2);
+        assert_eq!(level.wall_qty(1), 5_000);
+        assert_eq!(level.total(), 5_500);
+        assert_eq!(level.lots.iter().filter(|lot| lot.wall.is_none()).map(|lot| lot.qty).sum::<u64>(), 500);
+        level.lots.push(Lot { qty: 4_000, added: AddedAt::Between { from_ms: 30 * SEC, to_ms: 30 * SEC }, wall: Some(2) });
+        level.add(100, AddedAt::Between { from_ms: 40 * SEC, to_ms: 40 * SEC }, 2);
+        assert_eq!(level.wall_qty(1), 5_000);
+        assert_eq!(level.wall_qty(2), 4_000);
+        assert_eq!(level.total(), 9_600);
     }
 
     #[test]
