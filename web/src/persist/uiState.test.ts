@@ -259,7 +259,7 @@ test("체결 하이라이트는 없으면 기본값이고 extra로 새지 않으
   expect(parseUiState({ lastLayoutId: null, theme: "dark" }).prefs.tradeHighlight).toEqual(DEFAULT_UI_PREFS.tradeHighlight);
   expect(warn).not.toHaveBeenCalled();
 
-  const custom = { enabled: false, tiersWon: [10_000_000, 50_000_000] };
+  const custom = { enabled: false, tiersWon: [10_000_000, 50_000_000], soundFrom: 2 as const };
   const { prefs, extra } = parseUiState({ lastLayoutId: null, theme: "dark", tradeHighlight: custom });
   expect(prefs.tradeHighlight).toEqual(custom);
   expect(extra).toEqual({});

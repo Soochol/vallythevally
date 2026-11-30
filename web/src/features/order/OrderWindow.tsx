@@ -11,6 +11,7 @@ import { useLayoutStore } from "../../stores/layout";
 import { useLadderDensity, useOrderSettings, useTradeHighlightTiers, useUiStore } from "../../stores/ui";
 import { useCallAuctionSession } from "../../stores/callAuctionSession";
 import { exitActiveReplay } from "../../stores/tickReplay";
+import { useTradeSoundWatch } from "../../stores/tradeSound";
 import { useViSession } from "../../stores/viSession";
 import { useBookReplayOrderLock } from "../book-replay/useBookReplay";
 import { basePrice, buildLadderRows, defaultLadderPrices, type LadderPrices, type LadderRow } from "../market-window/ladder";
@@ -21,6 +22,7 @@ import { expectedItemsOnPage, placeInfoItems } from "../market-window/quoteInfo"
 import { type InfoPager, useInfoPager, useLadderMarket } from "../market-window/useLadderMarket";
 import { EmptyState, ErrorState } from "../overlay/State";
 import { openSystemSettings } from "../system-settings/open";
+import { useWindowVisible } from "../workspace/windowVisibility";
 import { AccountBand, type AccountPanelKind } from "./AccountBand";
 import { DragGhost } from "./DragGhost";
 import { HighValueConfirm } from "./HighValueConfirm";
@@ -114,6 +116,7 @@ function OrderBody({
   accountPanel: AccountPanelKind | null;
   onAccountPanelChange: (next: AccountPanelKind | null) => void;
 }) {
+  const windowVisible = useWindowVisible();
   const mock = useMockEnvironment();
   const settings = useOrderSettings();
   const orderVenue: Venue = mock ? "krx" : settings.venue;
@@ -121,6 +124,7 @@ function OrderBody({
   const rememberEntry = useUiStore((s) => s.rememberOrderEntry);
   const market = useLadderMarket(code, infoPager, settings.skipSpreadGap, id);
   const { feed, replay, replayLocked, liveView, liveQuotes, bounds, tickRule, totals, trades, symbolInfo } = market;
+  useTradeSoundWatch(code, windowVisible && replay.kind === "live");
   const accountRef = choice.current?.ref ?? null;
   const entryKey = useLayoutStore((s) => orderEntryKey(s.layout.id, id, code));
   const [kept] = useState(() => { const { prefs } = useUiStore.getState(); return prefs.orderSettings.keepLastEntry ? prefs.orderEntries[entryKey] ?? null : null; });

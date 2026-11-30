@@ -64,16 +64,16 @@ test("꺼낸 호가주문창의 기억은 되돌려 넣으면 그 창 기억을 
 
 test("체결 하이라이트를 바꾸면 revision이 오르고 같은 값이면 저장하지 않으며 꺼지면 고정 빈 배열을 돌려준다", () => {
   const before = useUiStore.getState().revision;
-  const custom = { enabled: true, tiersWon: [10_000_000, 30_000_000, 100_000_000] };
+  const custom = { enabled: true, tiersWon: [10_000_000, 30_000_000, 100_000_000], soundFrom: 2 as const };
   useUiStore.getState().setTradeHighlight(custom);
   expect(useUiStore.getState().prefs.tradeHighlight).toEqual(custom);
   expect(useUiStore.getState().revision).toBe(before + 1);
   const firstTiers = activeTiers(useUiStore.getState().prefs.tradeHighlight);
-  useUiStore.getState().setTradeHighlight({ enabled: true, tiersWon: [10_000_000, 30_000_000, 100_000_000] });
+  useUiStore.getState().setTradeHighlight({ enabled: true, tiersWon: [10_000_000, 30_000_000, 100_000_000], soundFrom: 2 });
   expect(useUiStore.getState().revision).toBe(before + 1);
   expect(activeTiers(useUiStore.getState().prefs.tradeHighlight)).toBe(firstTiers);
 
-  useUiStore.getState().setTradeHighlight({ enabled: false, tiersWon: [10_000_000, 30_000_000, 100_000_000] });
+  useUiStore.getState().setTradeHighlight({ enabled: false, tiersWon: [10_000_000, 30_000_000, 100_000_000], soundFrom: 2 });
   expect(useUiStore.getState().revision).toBe(before + 2);
   expect(activeTiers(useUiStore.getState().prefs.tradeHighlight)).toBe(NO_TIERS);
 });

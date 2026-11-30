@@ -444,14 +444,14 @@ test("체결창·10호가창·호가주문창은 실시간 체결에 data-hl을 
   expect(tradesWin.querySelector("[data-big]")).toBeNull();
 
   await act(async () => {
-    useUiStore.getState().setTradeHighlight({ enabled: false, tiersWon: [30_000_000, 100_000_000, 300_000_000] });
+    useUiStore.getState().setTradeHighlight({ enabled: false, tiersWon: [30_000_000, 100_000_000, 300_000_000], soundFrom: 0 });
   });
   expect(hlOf(tradesWin, "trade-row")).toEqual([null, null, null, null]);
   expect(hlOf(bookWin, "ladder-trade")).toEqual([null, null, null, null]);
   expect(hlOf(orderWin, "ladder-trade")).toEqual([null, null, null, null]);
 
   await act(async () => {
-    useUiStore.getState().setTradeHighlight({ enabled: true, tiersWon: [10_000_000, 30_000_000, 100_000_000] });
+    useUiStore.getState().setTradeHighlight({ enabled: true, tiersWon: [10_000_000, 30_000_000, 100_000_000], soundFrom: 0 });
   });
   expect(hlOf(tradesWin, "trade-row")).toEqual(["3", "3", "2", "1"]);
   expect(hlOf(bookWin, "ladder-trade")).toEqual(["3", "3", "2", "1"]);
@@ -565,4 +565,86 @@ test("체결·10호가·호가주문 설정 팝오버의 체결 하이라이트 
 
   client.clear();
   unmount();
+});
+
+test("체결 소리 설정은 단계 축소 시 soundFrom을 줄이고, suspended 상태 안내와 미리 듣기 resume을 수행한다", async () => {
+  let audioState: AudioContextState = "suspended";
+  let resumeCalls = 0;
+  let oscillatorCount = 0;
+  let allowResume = false;
+  const fakeContext = {
+    get state() {
+      return audioState;
+    },
+    currentTime: 1,
+    destination: {},
+    resume() {
+      resumeCalls += 1;
+      if (allowResume) audioState = "running";
+      return Promise.resolve();
+    },
+    createOscillator() {
+      oscillatorCount += 1;
+      return {
+        type: "sine" as OscillatorType,
+        frequency: { setValueAtTime() {} },
+        onended: null as (() => void) | null,
+        connect() {},
+        disconnect() {},
+        start() {},
+        stop() {},
+      };
+    },
+    createGain() {
+      return {
+        gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} },
+        connect() {},
+        disconnect() {},
+      };
+    },
+  };
+  vi.stubGlobal("AudioContext", function AudioContextStub() {
+    return fakeContext;
+  });
+
+  try {
+    setupOrderEnv();
+    useLayoutStore.setState((s) => ({
+      ...s,
+      layout: {
+        ...s.layout,
+        windows: [...s.layout.windows, { id: windowId("trades"), link: "a", kind: "trades" }],
+      },
+    }));
+    const { client, unmount } = renderWithProviders(<TradesWindow id={windowId("trades")} />);
+    const tradesWin = await screen.findByTestId("trades-window");
+
+    fireEvent.click(within(tradesWin).getByTestId("trades-settings-button"));
+    const pop = await screen.findByTestId("trades-settings");
+
+    expect(within(pop).getByRole("button", { name: "끄기" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(pop).queryByTestId("hl-sound-blocked")).toBeNull();
+
+    fireEvent.click(within(pop).getByRole("button", { name: "3단만" }));
+    expect(useUiStore.getState().prefs.tradeHighlight.soundFrom).toBe(3);
+    expect(within(pop).getByTestId("hl-sound-blocked").textContent).toBe("화면을 한 번 누르면 소리가 켜집니다");
+
+    fireEvent.click(within(pop).getByRole("button", { name: "단계 줄이기" }));
+    expect(useUiStore.getState().prefs.tradeHighlight.tiersWon).toHaveLength(2);
+    expect(useUiStore.getState().prefs.tradeHighlight.soundFrom).toBe(2);
+    expect(within(pop).getByRole("button", { name: "2단만" }).getAttribute("aria-pressed")).toBe("true");
+
+    allowResume = true;
+    const beforeResume = resumeCalls;
+    fireEvent.click(within(pop).getByRole("button", { name: "미리 듣기" }));
+    expect(resumeCalls).toBeGreaterThan(beforeResume);
+    expect(oscillatorCount).toBeGreaterThan(0);
+    await waitFor(() => expect(within(pop).queryByTestId("hl-sound-blocked")).toBeNull());
+
+    client.clear();
+    unmount();
+  } finally {
+    audioState = "closed";
+    vi.unstubAllGlobals();
+  }
 });

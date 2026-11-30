@@ -4,6 +4,7 @@ import type { Venue } from "../../api/generated/Venue";
 import type { WindowId } from "../../layout/kinds";
 import { formatDecimal } from "../../lib/format";
 import { marketSocket } from "../../stores/realtime";
+import { useTradeSoundWatch } from "../../stores/tradeSound";
 import { useTradeHighlightTiers, useVenue } from "../../stores/ui";
 import { resolveReplayPreviousClose } from "../book-replay/replay";
 import { useTradesReplay } from "../book-replay/useTradesReplay";
@@ -34,6 +35,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
   const replayEnabled = useBookReplayEnabled(code, id);
   const cursor = useWorkspaceReplayCursor(code, id);
   const isLive = cursor.kind === "live";
+  useTradeSoundWatch(code, windowVisible && isLive);
   const [minKey, setMinKey] = useState<MinAmountKey>("all");
   const minWon = minAmountWon(minKey);
   const { state, history, rejected, connected, downSince, retry } = useTradeTape(marketSocket, code, venue, undefined, windowVisible && isLive, minWon);

@@ -40,15 +40,45 @@ export function defaultAudioContext(): AudioContext | null {
 }
 
 let sharedContext: AudioContext | null = null;
+const audioRunningListeners = new Set<() => void>();
+const observedContexts = new WeakSet<AudioContext>();
+
+function notifyAudioRunning(): void {
+  for (const listener of audioRunningListeners) listener();
+}
+
+function observeAudioContext(ctx: AudioContext): void {
+  if (observedContexts.has(ctx)) return;
+  observedContexts.add(ctx);
+  if (typeof ctx.addEventListener === "function") {
+    ctx.addEventListener("statechange", notifyAudioRunning);
+  }
+}
 
 export function peekSharedAudioContext(): AudioContext | null {
   return sharedContext !== null && sharedContext.state !== "closed" ? sharedContext : null;
+}
+
+export function isSharedAudioRunning(): boolean {
+  const ctx = peekSharedAudioContext();
+  return ctx !== null && ctx.state === "running";
+}
+
+export function subscribeAudioRunning(listener: () => void): () => void {
+  audioRunningListeners.add(listener);
+  return () => {
+    audioRunningListeners.delete(listener);
+  };
 }
 
 export function sharedAudioContext(): AudioContext | null {
   const existing = peekSharedAudioContext();
   if (existing !== null) return existing;
   sharedContext = defaultAudioContext();
+  if (sharedContext !== null) {
+    observeAudioContext(sharedContext);
+    notifyAudioRunning();
+  }
   return sharedContext;
 }
 
@@ -91,7 +121,14 @@ export function createTonePlayer(
     prime(): void {
       try {
         const ctx = obtain();
-        if (ctx !== null && ctx.state === "suspended") void Promise.resolve(ctx.resume()).catch(() => {});
+        if (ctx !== null && ctx.state === "suspended") {
+          void Promise.resolve(ctx.resume()).then(
+            () => {
+              if (useShared) notifyAudioRunning();
+            },
+            () => {},
+          );
+        }
       } catch {
         return;
       }
@@ -104,7 +141,12 @@ export function createTonePlayer(
         if (options?.requireRunning) {
           if (ctx.state !== "running") return false;
         } else if (ctx.state === "suspended") {
-          void Promise.resolve(ctx.resume()).catch(() => {});
+          void Promise.resolve(ctx.resume()).then(
+            () => {
+              if (useShared) notifyAudioRunning();
+            },
+            () => {},
+          );
         }
         const now = ctx.currentTime;
         const base = Math.max(now, Math.min(nextStart, now + MAX_QUEUE_SEC));
