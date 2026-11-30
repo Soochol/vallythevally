@@ -3,8 +3,8 @@ import { useLocation } from "react-router";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { WindowId } from "../../layout/kinds";
-import { formatPrice } from "../../lib/format";
-import { type BrokerCards, type BrokerView, useLayoutStore } from "../../stores/layout";
+import { formatPrice, MINUS } from "../../lib/format";
+import { type BrokerBoardScope, type BrokerCards, type BrokerView, useLayoutStore } from "../../stores/layout";
 import { serverNow, useServerClock } from "../../stores/serverClock";
 import { REPLAY_ARCHIVE_TITLE, ReplayStrip, type ReplayStripView } from "../book-replay/ReplayStrip";
 import { REPLAY_REASON } from "../book-replay/replay";
@@ -12,7 +12,7 @@ import { useBookReplayEnabled, useWorkspaceReplayCursor } from "../book-replay/u
 import { useTickReplayMatch } from "../tick-replay/scope";
 import { MarketSymbolName } from "../market-window/MarketHead";
 import { MarketWindowGate } from "../market-window/MarketWindowGate";
-import { formatClock } from "../market-window/format";
+import { formatClock, formatQuantity, withSign } from "../market-window/format";
 import { Segmented, type SegmentOption } from "../market-window/parts";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { pageOfPath } from "../page-rail/pages";
@@ -22,7 +22,7 @@ import { DetailTable } from "./DetailTable";
 import { ListView } from "./ListView";
 import { TableView } from "./TableView";
 import { TransferView } from "./TransferView";
-import { boardAxis, brokerTracks, trackRuns, type TrackRun } from "./board";
+import { boardAxis, brokerTracks, TOP_BROKER_LIMIT, topBrokers, trackRuns, type BrokerTrack, type TrackRun } from "./board";
 import { formatMonthDay, gapContaining, kstDateOf, priceAt } from "./history";
 import { useBrokerDay, useBrokerMinuteBars } from "./useBrokerDay";
 import "./brokers.css";
@@ -41,7 +41,11 @@ const CARD_OPTIONS: readonly SegmentOption<BrokerCards>[] = [
 ];
 
 const EMPTY_RUNS: ReadonlyMap<string, readonly TrackRun[]> = new Map();
+const EMPTY_TRACKS: readonly BrokerTrack[] = [];
 const CLOCK_TICK_MS = 60_000;
+const signedQuantity = (value: number) => withSign(value, formatQuantity(Math.abs(value)).replace("-", MINUS));
+const signedTone = (value: number) => (value > 0 ? "up" : value < 0 ? "down" : "none");
+const formatShare = (ratio: number) => (ratio <= 0 ? "0%" : ratio < 0.1 ? `${(ratio * 100).toFixed(1)}%` : `${Math.round(ratio * 100)}%`);
 
 export function BrokersWindow({ id }: { id: WindowId }) {
   return <MarketWindowGate id={id}>{(code) => <BrokersBody key={code} id={id} code={code} />}</MarketWindowGate>;
@@ -98,8 +102,13 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     const win = s.layout.windows.find((w) => w.id === id);
     return win?.kind === "brokers" ? (win.cards ?? "both") : "both";
   });
+  const boardScope = useLayoutStore((s): BrokerBoardScope => {
+    const win = s.layout.windows.find((w) => w.id === id);
+    return win?.kind === "brokers" ? (win.boardScope ?? "top") : "top";
+  });
   const setBrokersView = useLayoutStore((s) => s.setBrokersView);
   const setBrokersCards = useLayoutStore((s) => s.setBrokersCards);
+  const setBrokersBoardScope = useLayoutStore((s) => s.setBrokersBoardScope);
 
   const day = useBrokerDay(code, activeDate, isToday, brokerDayActive, allowFallback, allowLiveFallback, brokerDayEnabled);
   const isFallback = !replayPointed && !replayInProgress && day.mode === "fallback" && day.date !== null;
@@ -123,6 +132,13 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
   const gaps = day.gaps;
   const activeGap = useMemo(() => gapContaining(gaps, displayCursor), [gaps, displayCursor]);
   const tracks = useMemo(() => brokerTracks(grid), [grid]);
+  const top = useMemo(() => topBrokers(tracks, TOP_BROKER_LIMIT), [tracks]);
+  const topConcentration = useMemo(() => {
+    if (top.rest.count === 0) return 0;
+    const shownAbs = top.shown.reduce((sum, track) => sum + Math.abs(track.cumulative ?? 0), 0);
+    const totalAbs = shownAbs + top.rest.absTotal;
+    return totalAbs > 0 ? shownAbs / totalAbs : 0;
+  }, [top]);
   const runsByCode = useMemo(() => (view === "list" ? trackRuns(grid) : EMPTY_RUNS), [grid, view]);
   const axis = useMemo(
     () => boardAxis(grid.times, Math.floor(nowMs / 1000)),
@@ -181,6 +197,11 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
   const changeCards = (next: BrokerCards) => {
     setLocalCursor(null);
     setBrokersCards(id, next);
+  };
+
+  const toggleBoardScope = () => {
+    setLocalCursor(null);
+    setBrokersBoardScope(id, boardScope === "all" ? "top" : "all");
   };
 
   const toggleSelected = useCallback((brokerCode: string) => {
@@ -250,7 +271,8 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
       {showContent && view === "board" && (
         <>
           <BoardView
-            tracks={tracks}
+            tracks={top.shown}
+            overflow={boardScope === "all" ? top.overflow : EMPTY_TRACKS}
             axis={axis}
             gaps={gaps}
             mode={cards}
@@ -264,6 +286,27 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
           <div className="br-foot">
             <span><i className="br-swatch" data-kind="buy" />순매수</span>
             <span><i className="br-swatch" data-kind="sell" />순매도</span>
+            {top.rest.count > 0 && (
+              <>
+                <span className="br-foot-rest" data-testid="broker-rest-summary">
+                  기타 {top.rest.count}곳
+                  <b data-tone={signedTone(top.rest.net)}>순 {signedQuantity(top.rest.net)}</b>
+                  <span className="br-foot-rest-muted">매수 {top.rest.buyers} · 매도 {top.rest.sellers}</span>
+                </span>
+                <span className="br-foot-rest" data-testid="broker-top-share">
+                  상위 {TOP_BROKER_LIMIT} 집중 <b>{formatShare(topConcentration)}</b>
+                </span>
+                <button
+                  type="button"
+                  className="br-scope-toggle"
+                  data-testid="broker-scope-toggle"
+                  aria-pressed={boardScope === "all"}
+                  onClick={toggleBoardScope}
+                >
+                  {boardScope === "all" ? `상위 ${TOP_BROKER_LIMIT}만` : `전체 ${tracks.length}곳`}
+                </button>
+              </>
+            )}
           </div>
         </>
       )}

@@ -55,6 +55,31 @@ const FOREIGN_HINTS: readonly string[] = [
   "크레디트스위스",
 ];
 
+export const TOP_BROKER_LIMIT = 10;
+
+export interface TopBrokersRest {
+  readonly count: number;
+  readonly net: number;
+  readonly buyers: number;
+  readonly sellers: number;
+  readonly absTotal: number;
+}
+
+export interface TopBrokersResult {
+  readonly shown: readonly BrokerTrack[];
+  readonly overflow: readonly BrokerTrack[];
+  readonly rest: TopBrokersRest;
+}
+
+function compareTrackMagnitude(a: BrokerTrack, b: BrokerTrack): number {
+  const aNull = a.cumulative === null;
+  const bNull = b.cumulative === null;
+  if (aNull !== bNull) return aNull ? 1 : -1;
+  const diff = Math.abs(b.cumulative ?? 0) - Math.abs(a.cumulative ?? 0);
+  if (diff !== 0) return diff;
+  return a.code.localeCompare(b.code);
+}
+
 export function brokerTracks(grid: BrokerGrid): readonly BrokerTrack[] {
   const tracks: BrokerTrack[] = grid.rows.map((row) => {
     const events: BrokerTrackEvent[] = [];
@@ -76,7 +101,30 @@ export function brokerTracks(grid: BrokerGrid): readonly BrokerTrack[] {
     const cumulative = events.length > 0 ? events[events.length - 1]!.cumulative : null;
     return { code: row.code, name: row.name, cumulative, events };
   });
-  return tracks.sort((a, b) => Math.abs(b.cumulative ?? 0) - Math.abs(a.cumulative ?? 0));
+  return tracks.sort(compareTrackMagnitude);
+}
+
+export function topBrokers(tracks: readonly BrokerTrack[], limit = TOP_BROKER_LIMIT): TopBrokersResult {
+  const cap = Math.max(0, limit);
+  const sorted = [...tracks].sort(compareTrackMagnitude);
+  const shown = sorted.slice(0, cap);
+  const overflow = sorted.slice(cap);
+  let net = 0;
+  let buyers = 0;
+  let sellers = 0;
+  let absTotal = 0;
+  for (const track of overflow) {
+    const value = track.cumulative ?? 0;
+    net += value;
+    absTotal += Math.abs(value);
+    if (value > 0) buyers += 1;
+    else if (value < 0) sellers += 1;
+  }
+  return {
+    shown,
+    overflow,
+    rest: { count: overflow.length, net, buyers, sellers, absTotal },
+  };
 }
 
 function compressRun(raw: readonly TrackRunPoint[]): TrackRun {
