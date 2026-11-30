@@ -87,7 +87,6 @@ mod system_api;
 mod token;
 mod trading_forensics;
 mod vi_markets;
-mod vi_playbook;
 mod watch_expected;
 mod watch_expected_close;
 mod watch_expected_rules;

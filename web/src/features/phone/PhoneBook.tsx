@@ -72,7 +72,7 @@ function PhoneBookSheet({ code, info }: { code: SymbolCode; info: SymbolInfo | u
   const nxtVi = useSymbolVi(code, "nxt");
   const activeVi = activeViFor(venue, krxVi, nxtVi);
   const view = feed.book.phase === "empty" ? null : feed.book.view;
-  const viState = useViSession(code, activeVi, view?.expected ?? null, liveEnabled, view !== null, view?.t ?? null, false);
+  const viState = useViSession(code, activeVi, view?.expected ?? null, liveEnabled, view !== null, view?.t ?? null);
   const auctionState = useCallAuctionSession(code, venue, info?.nxtEnabled === true, view?.expected ?? null, liveEnabled && view !== null && viState.kind === "inactive", view?.t ?? null);
 
   useEffect(() => {

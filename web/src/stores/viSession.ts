@@ -4,9 +4,7 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { ViDirection } from "../api/generated/ViDirection";
 import type { ViExpectedPoint } from "../api/generated/ViExpectedPoint";
-import type { ViPlaybook } from "../api/generated/ViPlaybook";
 import type { ViState } from "../api/generated/ViState";
-import { useViPlaybook } from "../api/viPlaybook";
 import { viExpectedStore } from "./realtime";
 import { appendExpectedPoint, EMPTY_EXPECTED_POINTS, MAX_EXPECTED_POINTS } from "./viExpectedStore";
 
@@ -27,8 +25,6 @@ export interface ViTrapAlert {
   readonly detectedAt: UnixSeconds;
 }
 
-export type ViPlaybookStatus = "loading" | "ready" | "error";
-
 export type ViViewState =
   | { readonly kind: "inactive" }
   | {
@@ -39,8 +35,6 @@ export type ViViewState =
       readonly remainingSec: number;
       readonly expectedSeries: readonly ViExpectedPoint[];
       readonly trapAlert: ViTrapAlert | null;
-      readonly playbook: ViPlaybook | null;
-      readonly playbookStatus: ViPlaybookStatus;
     };
 
 export function viSessionKey(code: SymbolCode, vi: ViState): string {
@@ -97,8 +91,6 @@ export interface ViViewInput {
   readonly vi: ViState | null;
   readonly nowSec: UnixSeconds;
   readonly expectedSeries: readonly ViExpectedPoint[];
-  readonly playbook: ViPlaybook | null;
-  readonly playbookStatus?: ViPlaybookStatus;
 }
 
 export function resolveViViewState({
@@ -106,13 +98,10 @@ export function resolveViViewState({
   vi,
   nowSec,
   expectedSeries,
-  playbook,
-  playbookStatus,
 }: ViViewInput): ViViewState {
   if (vi === null || !vi.active) return { kind: "inactive" };
   const { elapsedSec, remainingSec } = computeViTiming(vi, nowSec);
   const trapAlert = detectTrapAlert(expectedSeries, vi.direction, elapsedSec, vi.triggeredAt);
-  const resolvedStatus: ViPlaybookStatus = playbookStatus ?? (playbook !== null ? "ready" : "loading");
   return {
     kind: "active",
     sessionKey: sessionKey ?? viSessionKey(vi.symbol, vi),
@@ -121,8 +110,6 @@ export function resolveViViewState({
     remainingSec,
     expectedSeries,
     trapAlert,
-    playbook,
-    playbookStatus: resolvedStatus,
   };
 }
 
@@ -140,21 +127,12 @@ export function useViSession(
   trackingEnabled: boolean,
   overlayVisible: boolean = trackingEnabled,
   expectedAt: UnixSeconds | null = null,
-  includePlaybook: boolean = true,
 ): ViViewState {
   const trackingActive = trackingEnabled && vi !== null && vi.active;
   const visible = trackingActive && overlayVisible;
   const sessionKey = trackingActive ? viSessionKey(code, vi) : null;
   const market = vi?.market ?? "krx";
   const triggeredAt = vi?.triggeredAt ?? null;
-  const direction: ViDirection = vi?.direction ?? "up";
-  const playbookQuery = useViPlaybook(code, direction, "all", trackingActive && includePlaybook);
-  const playbookStatus: ViPlaybookStatus =
-    playbookQuery.data !== undefined
-      ? "ready"
-      : playbookQuery.isError
-        ? "error"
-        : "loading";
 
   const [nowSec, setNowSec] = useState<UnixSeconds>(() => Math.floor(Date.now() / 1000));
   const subscribeExpected = useCallback((listener: () => void) => viExpectedStore.subscribe(code, listener), [code]);
@@ -185,8 +163,6 @@ export function useViSession(
       vi,
       nowSec,
       expectedSeries,
-      playbook: playbookQuery.data ?? null,
-      playbookStatus,
     });
-  }, [visible, vi, sessionKey, nowSec, expectedSeries, playbookQuery.data, playbookStatus]);
+  }, [visible, vi, sessionKey, nowSec, expectedSeries]);
 }

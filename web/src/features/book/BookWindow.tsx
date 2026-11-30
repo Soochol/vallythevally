@@ -36,7 +36,7 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
   useTradeSoundWatch(code, windowVisible && replay.kind === "live");
   const afterHours = totals.source === "afterHours";
   const shownLadder = replay.kind === "past" || (replay.kind === "live" && liveView !== null && market.liveQuotes !== null);
-  const viState = useViSession(code, market.activeVi, market.expected, replay.kind === "live", shownLadder, market.liveView?.t ?? null, false);
+  const viState = useViSession(code, market.activeVi, market.expected, replay.kind === "live", shownLadder, market.liveView?.t ?? null);
   const auctionState = useCallAuctionSession(code, market.venue, market.symbolInfo?.nxtEnabled === true, market.expected, replay.kind === "live" && shownLadder && viState.kind === "inactive", market.liveView?.t ?? null);
   const expectedBarActive = viState.kind === "active" || auctionState.kind === "active";
   const settingsPopover = useMemo(

@@ -2,7 +2,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
-import type { ViPlaybook } from "../../api/generated/ViPlaybook";
 import { windowId } from "../../layout/kinds";
 import { useLayoutStore } from "../../stores/layout";
 import { marketSocket } from "../../stores/realtime";
@@ -12,22 +11,6 @@ import { resetDomAfterEach } from "../../test/domSetup";
 import { OrderWindow } from "./OrderWindow";
 import { ORDER_SOUND_LABEL } from "./orderSettings";
 import { ACCOUNT, BASE, CODE, setupOrderEnv } from "./orderTestHarness";
-
-const PLAYBOOK: ViPlaybook = {
-  symbol: CODE,
-  direction: "up",
-  kind: "all",
-  lookbackDays: 42,
-  sampleCount: 6,
-  horizons: [
-    { minutes: 1, samples: 6, winRatePct: 66.67, avgReturnPct: 1.45, avgMaePct: -0.62 },
-    { minutes: 3, samples: 6, winRatePct: 50.0, avgReturnPct: 1.12, avgMaePct: -1.18 },
-    { minutes: 5, samples: 6, winRatePct: 66.67, avgReturnPct: 2.34, avgMaePct: -1.45 },
-  ],
-  recentMatches: [
-    { date: "2026-11-23", triggeredAt: "09:14:00", releasedAt: "09:16:02", kind: "dynamic", triggerPrice: 76_800, releasePrice: 77_000, return1mPct: 1.82, return3mPct: 2.45, return5mPct: 3.1, return10mPct: 4.2, mae5mPct: -0.5, lateDropDetected: false },
-  ],
-};
 
 function stubAudio() {
   const started: { frequencies: number[]; type: OscillatorType }[] = [];
@@ -71,9 +54,8 @@ afterEach(() => {
 
 resetDomAfterEach();
 
-test("VI 오버레이와 플레이북 팝오버, NXT 실시간 체결의 호가주문 요약·보유손익(%) 반영 및 창 닫힘 후 수량 초기화", async () => {
+test("실시간 VI 상단 바, NXT 실시간 체결의 호가주문 요약·보유손익(%) 반영 및 창 닫힘 후 수량 초기화", async () => {
   const env = setupOrderEnv({
-    playbook: PLAYBOOK,
     holdings: [{ code: CODE, name: "삼성전자", quantity: 120, sellableQuantity: 120, averagePrice: 70_040, currentPrice: BASE, evaluationProfit: -4_800, profitRateCenti: -57 }],
   });
 
@@ -97,9 +79,8 @@ test("VI 오버레이와 플레이북 팝오버, NXT 실시간 체결의 호가�
   fireEvent.click(screen.getByTestId("summary-profit"));
   expect(screen.getByTestId("summary-profit").textContent).toContain("+0.14%");
 
-  const playbookTrigger = await screen.findByTestId("order-vi-card-1");
-  fireEvent.click(playbookTrigger);
-  expect((await screen.findByTestId("order-vi-popover")).textContent).toContain("+1.45%");
+  expect((await screen.findByTestId("order-vi-top")).textContent).toContain("상승 VI");
+  expect(env.api.calls.some((call) => call.pathname.includes("vi-playbook"))).toBe(false);
 
   const qty = screen.getByRole("textbox", { name: "수량" }) as HTMLInputElement;
   fireEvent.change(qty, { target: { value: "37" } });

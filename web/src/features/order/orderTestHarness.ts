@@ -14,7 +14,6 @@ import type { TradingExecution } from "../../api/generated/TradingExecution";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
-import type { ViPlaybook } from "../../api/generated/ViPlaybook";
 import { DEFAULT_CHART_SETTINGS } from "../../chart/settings";
 import { windowId } from "../../layout/kinds";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
@@ -107,7 +106,6 @@ export interface OrderTestEnv {
   buyableFailMessage: string | null;
   placeReply: Partial<OrderCommand> | null;
   forensics: ExecutionForensics | null;
-  playbook: ViPlaybook | null;
   daySummaryOpen: number | null;
   blocked: boolean;
   accountNumberText: string | null;
@@ -166,7 +164,6 @@ export function setupOrderEnv(opts: {
   policy?: MarginPolicy;
   orderable?: Partial<TradingOrderable>;
   forensics?: ExecutionForensics | null;
-  playbook?: ViPlaybook | null;
   nxtEnabled?: boolean;
   quotePrice?: number;
   priceLimits?: { readonly upperLimit: number; readonly lowerLimit: number };
@@ -188,7 +185,6 @@ export function setupOrderEnv(opts: {
     buyableFailMessage: null,
     placeReply: null,
     forensics: opts.forensics ?? null,
-    playbook: opts.playbook ?? null,
     daySummaryOpen: 69_900,
     blocked: false,
     accountNumberText: "12345678",
@@ -361,9 +357,6 @@ export function setupOrderEnv(opts: {
           low52w: null,
         },
       };
-    }
-    if (pathname === `/api/symbols/${CODE}/vi-playbook`) {
-      return state.playbook ? { body: state.playbook } : { status: 404, body: { error: { code: "not_found", message: "없음", reason: null, retryAt: null, manualActionRequired: false } } };
     }
     if (pathname === "/api/quotes") return { body: [] };
     return { body: {} };

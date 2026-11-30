@@ -83,7 +83,6 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(crate::book_replay::routes())
         .merge(crate::collected::routes())
         .merge(crate::micro_events::routes())
-        .merge(crate::vi_playbook::routes())
         .merge(crate::micro_series::routes())
         .merge(crate::premarket::routes())
         .merge(crate::rankings::routes())
