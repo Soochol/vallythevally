@@ -186,6 +186,43 @@ test("기본 리스트 탭은 여덟 테마를 24px 초밀집 행과 등락 강�
   await expect(main(page).locator(".hm-list-head").first()).toHaveAttribute("data-level", /^[0-3]$/);
 });
 
+test("2560×1440에서 본문이 스테이지 폭을 채우고 통합 지도와 확대 지도가 남은 높이를 채운다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 2560, height: 1440 });
+  seedWideBoard(scenario, wideTable());
+  await page.goto("/heatmap?view=board");
+  await expect(main(page).locator(".hm-tile")).toHaveCount(72);
+
+  const stageBox = (await main(page).boundingBox())!;
+  const bodyBox = (await main(page).locator(".hm-body").boundingBox())!;
+  const atlasBox = (await main(page).locator(".hm-atlas").boundingBox())!;
+  expect(bodyBox.width).toBeGreaterThanOrEqual(stageBox.width - 2);
+  expect(Math.abs((stageBox.y + stageBox.height) - (atlasBox.y + atlasBox.height))).toBeLessThanOrEqual(8);
+
+  await main(page).locator(".hm-atlas-head").first().click();
+  await expect(main(page).locator(".hm-zoom-map-wrap .hm-tile").first()).toBeVisible();
+  const zoomMapBox = (await main(page).locator(".hm-zoom-map-wrap").boundingBox())!;
+  expect(Math.abs((stageBox.y + stageBox.height) - (zoomMapBox.y + zoomMapBox.height))).toBeLessThanOrEqual(8);
+});
+
+test("리스트가 화면보다 길면 스테이지가 세로로 스크롤돼 마지막 종목까지 보인다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 1024, height: 600 });
+  seedWideBoard(scenario, wideTable());
+  await page.goto("/heatmap");
+  await expect(main(page).locator(".hm-list-row")).toHaveCount(72);
+
+  const stage = main(page);
+  const metrics = await stage.evaluate((el) => ({ scrollHeight: el.scrollHeight, clientHeight: el.clientHeight }));
+  expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
+
+  const lastRow = stage.locator(".hm-list-row").last();
+  await lastRow.scrollIntoViewIfNeeded();
+  const scrollTop = await stage.evaluate((el) => el.scrollTop);
+  expect(scrollTop).toBeGreaterThan(0);
+  const stageBox = (await stage.boundingBox())!;
+  const lastRowBox = (await lastRow.boundingBox())!;
+  expect(lastRowBox.y + lastRowBox.height).toBeLessThanOrEqual(stageBox.y + stageBox.height + 1);
+});
+
 test.describe("휴대폰 히트맵 보기", () => {
   test.use(PHONE);
 

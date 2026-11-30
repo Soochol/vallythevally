@@ -243,6 +243,7 @@ export function HeatmapPage() {
   return (
     <PageFrame
       title="히트맵"
+      fullWidth
       fresh={{ receivedAt: latest, failed }}
       freshness={
         <>
