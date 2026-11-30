@@ -3,6 +3,8 @@
 use script::diagnostic::Diagnostic;
 use script::{Category, Program};
 
+pub mod bars;
+
 pub fn compiled(source: &str) -> Program {
     match script::compile(source) {
         Ok(program) => program,
