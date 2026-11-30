@@ -3,7 +3,7 @@ import type { FeedTrade } from "../../api/generated/FeedTrade";
 import type { TradeTape } from "../../api/generated/TradeTape";
 import type { TradeTapeOlder } from "../../api/generated/TradeTapeOlder";
 import type { Venue } from "../../api/generated/Venue";
-import { cumulativeDayVolume, cumulativeQuantity, emptyTape, heldRowCount, MAX_HELD_ROWS, MAX_SECOND_OF_DAY, MAX_TAPE_ROWS, minAmountWon, pendingTradeCount, recentBuySell, tapeReducer, visibleEntries, type TapeAction, type TapeState } from "./tape";
+import { cumulativeDayVolume, cumulativeQuantity, emptyTape, heldRowCount, MAX_HELD_ROWS, MAX_SECOND_OF_DAY, MAX_TAPE_ROWS, minAmountWon, pendingTradeCount, recentBuySell, syncDayVolumeAnchor, tapeReducer, visibleEntries, type TapeAction, type TapeState } from "./tape";
 
 const DAY = Date.UTC(2026, 10, 9) / 1000 - 9 * 3600;
 const at = (hhmmss: string): number => {
@@ -156,6 +156,45 @@ test("조회가 500건으로 잘려도 누적은 당일 거래량과 같다", ()
   expect(cumulativeDayVolume(afterLive, "combined", 12_345_678)).toBe(12_345_723);
   expect(cumulativeDayVolume(afterLive, "krx", 10_000_000)).toBe(10_000_030);
   expect(cumulativeDayVolume(afterLive, "combined", null)).toBe(cumulativeQuantity(afterLive, "combined"));
+});
+
+test("day-summary 갱신 기준점을 동기화하면 이전 실시간 체결을 중복 집계하지 않고 이후 체결만 더한다", () => {
+  const initial = run({ type: "history", tape: tapeOf([print("09:30:00", 70_000, 10)]) });
+  const anchor1 = syncDayVolumeAnchor(null, "combined", 100_000, 1_000, initial.liveTotals);
+  expect(cumulativeDayVolume(initial, "combined", 100_000, anchor1?.liveTotals)).toBe(100_000);
+
+  const afterBatch1 = tapeReducer(initial, {
+    type: "live",
+    trades: [live("10:00:00", 71_000, 30, "krx"), live("10:00:01", 71_100, -15, "nxt")],
+    receivedAt: 2_000,
+  });
+  const sameAnchor = syncDayVolumeAnchor(anchor1, "combined", 100_000, 1_000, afterBatch1.liveTotals);
+  expect(sameAnchor).toBe(anchor1);
+  expect(cumulativeDayVolume(afterBatch1, "combined", 100_000, sameAnchor?.liveTotals)).toBe(100_045);
+
+  const anchor2 = syncDayVolumeAnchor(sameAnchor, "combined", 100_045, 6_000, afterBatch1.liveTotals);
+  expect(cumulativeDayVolume(afterBatch1, "combined", 100_045, anchor2?.liveTotals)).toBe(100_045);
+
+  const afterBatch2 = tapeReducer(afterBatch1, {
+    type: "live",
+    trades: [live("10:00:06", 71_200, 20, "krx")],
+    receivedAt: 7_000,
+  });
+  const keptAnchor2 = syncDayVolumeAnchor(anchor2, "combined", 100_045, 6_000, afterBatch2.liveTotals);
+  expect(keptAnchor2).toBe(anchor2);
+  expect(cumulativeDayVolume(afterBatch2, "combined", 100_045, keptAnchor2?.liveTotals)).toBe(100_065);
+
+  const reset = tapeReducer(afterBatch2, { type: "reset" });
+  const afterResetAnchor = syncDayVolumeAnchor(keptAnchor2, "combined", 100_045, 6_000, reset.liveTotals);
+  const afterResetLive = tapeReducer(reset, {
+    type: "live",
+    trades: [live("10:00:08", 71_300, 12, "krx")],
+    receivedAt: 8_000,
+  });
+  expect(cumulativeDayVolume(afterResetLive, "combined", 100_045, afterResetAnchor?.liveTotals)).toBe(100_057);
+
+  const switchedVenue = syncDayVolumeAnchor(afterResetAnchor, "krx", 80_000, 6_000, afterResetLive.liveTotals);
+  expect(cumulativeDayVolume(afterResetLive, "krx", 80_000, switchedVenue?.liveTotals)).toBe(80_000);
 });
 
 test("큰 체결 1건 뒤 작은 체결 600건이 와도 1억 필터에 그 1건이 남는다", () => {

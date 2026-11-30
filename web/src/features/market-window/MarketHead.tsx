@@ -17,6 +17,7 @@ export function useDayQuote(code: SymbolCode, venue: Venue, enabled = true) {
     price: summary.data?.price ?? null,
     previousClose: summary.data?.previousClose ?? null,
     volume: summary.data?.volume ?? null,
+    updatedAt: summary.dataUpdatedAt,
   };
 }
 
