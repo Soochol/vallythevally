@@ -1,0 +1,145 @@
+use std::path::Path;
+use std::process::Command;
+
+use contract::envelope::*;
+use contract::feed::*;
+use contract::gateway::*;
+use contract::secret::SecretText;
+use contract::ticket::*;
+use contract::{Broker, SymbolCode};
+use ts_rs::TS;
+
+const DIR: &str = "web/src/api/generated/contract";
+
+fn repo_root() -> &'static Path {
+    Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+}
+
+fn git(args: &[&str]) -> String {
+    let out = Command::new("git").arg("-C").arg(repo_root()).args(args).output().expect("git을 실행할 수 없습니다");
+    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8(out.stdout).unwrap()
+}
+
+fn generated<T: TS + 'static>() -> (String, String) {
+    let file = T::output_path().expect("export 대상 타입").display().to_string();
+    (file, T::export_to_string().unwrap())
+}
+
+fn all_generated() -> Vec<(String, String)> {
+    vec![
+        generated::<SymbolCode>(),
+        generated::<Broker>(),
+        generated::<SecretText>(),
+        generated::<FeedChannel>(),
+        generated::<FeedVenue>(),
+        generated::<SymbolId>(),
+        generated::<Sequence>(),
+        generated::<StreamKey>(),
+        generated::<TradeSide>(),
+        generated::<TradePrint>(),
+        generated::<BookLevel>(),
+        generated::<BookState>(),
+        generated::<QuoteState>(),
+        generated::<FrameKind>(),
+        generated::<FeedBody>(),
+        generated::<FeedFrame>(),
+        generated::<FeedClientMessage>(),
+        generated::<FeedRejectReason>(),
+        generated::<SourceState>(),
+        generated::<FeedCloseReason>(),
+        generated::<FeedServerMessage>(),
+        generated::<CellId>(),
+        generated::<Audience>(),
+        generated::<TicketRequest>(),
+        generated::<TicketGrant>(),
+        generated::<BrokerKey>(),
+        generated::<BrokerToken>(),
+        generated::<KeyBundle>(),
+        generated::<TokenReturn>(),
+        generated::<RequestId>(),
+        generated::<BrokerAccountNo>(),
+        generated::<IdempotencyKey>(),
+        generated::<OrderNo>(),
+        generated::<BrokerAccountRef>(),
+        generated::<OrderSide>(),
+        generated::<OrderVenue>(),
+        generated::<OrderPrice>(),
+        generated::<OrderCommand>(),
+        generated::<SignedOrder>(),
+        generated::<SignedOrderSwitch>(),
+        generated::<LeaseUntil>(),
+        generated::<GatewayCall>(),
+        generated::<GatewayRequest>(),
+        generated::<AccountBalance>(),
+        generated::<Holding>(),
+        generated::<OpenOrder>(),
+        generated::<GatewayReply>(),
+        generated::<GatewayErrorCode>(),
+        generated::<GatewayError>(),
+        generated::<GatewayOutcome>(),
+        generated::<GatewayResponse>(),
+        generated::<AccountUpdate>(),
+        generated::<BrokerSessionState>(),
+        generated::<GatewayEvent>(),
+        generated::<GatewayServerMessage>(),
+        generated::<ConnectReply>(),
+        generated::<ConnectRejected>(),
+    ]
+}
+
+#[test]
+fn generated_typescript_matches_the_committed_files() {
+    let ours = all_generated();
+    let mut committed: Vec<String> = git(&["ls-tree", "--name-only", "HEAD", &format!("{DIR}/")]).lines().map(|line| format!("contract/{}", line.trim_start_matches(&format!("{DIR}/")))).collect();
+    committed.sort();
+    let mut names: Vec<String> = ours.iter().map(|(file, _)| file.clone()).collect();
+    names.sort();
+    assert_eq!(names, committed, "생성 파일 목록이 커밋과 다릅니다");
+    for (file, text) in ours {
+        let head = git(&["show", &format!("HEAD:web/src/api/generated/{file}")]);
+        assert_eq!(text, head, "{file}가 커밋된 것과 다릅니다. cargo test로 다시 만들고 함께 커밋하세요");
+    }
+}
+
+fn field_names(declaration: &str) -> Vec<String> {
+    let bytes = declaration.as_bytes();
+    let mut names = Vec::new();
+    for (index, _) in declaration.match_indices(':') {
+        let mut end = index;
+        if end > 0 && bytes[end - 1] == b'?' {
+            end -= 1;
+        }
+        let start = declaration[..end].rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).map_or(0, |i| i + 1);
+        if start < end {
+            names.push(declaration[start..end].to_owned());
+        }
+    }
+    names
+}
+
+#[test]
+fn client_requests_have_no_account_identifier_field() {
+    let requests = [
+        FeedClientMessage::decl(),
+        GatewayRequest::decl(),
+        GatewayCall::decl(),
+        BrokerAccountRef::decl(),
+        OrderCommand::decl(),
+        SignedOrder::decl(),
+        SignedOrderSwitch::decl(),
+        TicketRequest::decl(),
+        KeyBundle::decl(),
+        BrokerKey::decl(),
+        BrokerToken::decl(),
+    ];
+    let forbidden = ["account", "accountId", "account_id", "tenant", "tenantId", "user", "userId", "owner"];
+    for declaration in requests {
+        let names = field_names(&declaration);
+        assert!(!names.is_empty(), "{declaration}");
+        for name in names {
+            assert!(!forbidden.contains(&name.as_str()), "요청 타입에 계정 식별자 칸 `{name}`이 있다: {declaration}");
+        }
+    }
+    assert!(field_names("type A = { brokerAccount: string, quantity?: number }").contains(&"quantity".to_owned()));
+}
