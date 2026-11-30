@@ -1172,3 +1172,54 @@ async fn older_trades_api_fallback_uses_screen_bulk_priority_and_rejects_unliste
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["source"], json!("api"));
 }
+
+#[tokio::test]
+async fn older_trades_advance_cursor_after_thirty_filtered_pages_in_same_second() {
+    let f = Fixture::start_with_collector(true, false).await;
+    let small_rows = &[("152959", "+70000", "+1", "KRX"), ("152959", "+70000", "-2", "NXT")];
+    f.fake.respond_with("ka10003", 200, ka10003_page(small_rows, Some("P2")));
+    for index in 2..=30 {
+        let key = format!("P{index}");
+        let next = format!("P{}", index + 1);
+        f.fake.respond_with_for_key("ka10003", &key, 200, ka10003_page(small_rows, Some(&next)));
+    }
+    f.fake.respond_with_for_key(
+        "ka10003",
+        "P31",
+        200,
+        ka10003_page(
+            &[
+                ("152959", "+100000", "+500", "KRX"),
+                ("152958", "+100000", "-400", "NXT"),
+            ],
+            None,
+        ),
+    );
+
+    let (status, first) = f.get("/api/symbols/005935/trades/older?untilSec=55799&minWon=30000000&limit=10").await;
+    assert_eq!(status, 200, "{first}");
+    assert_eq!(first["source"], json!("api"));
+    assert_eq!(first["trades"], json!([]));
+    assert_eq!(first["nextUntilSec"], json!(55_799));
+    let next_cursor = first["nextCursor"].as_str().expect("30쪽을 걸러도 다음 커서가 있어야 한다");
+    let decoded: Value = serde_json::from_slice(&base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(next_cursor).unwrap()).unwrap();
+    assert_eq!(decoded, json!({"k": "P31"}));
+    assert_eq!(f.calls("ka10003").len(), 30);
+
+    let (status, second) = f
+        .get(&format!("/api/symbols/005935/trades/older?untilSec=55799&minWon=30000000&limit=10&cursor={next_cursor}"))
+        .await;
+    assert_eq!(status, 200, "{second}");
+    assert_eq!(second["source"], json!("api"));
+    assert_eq!(second["nextUntilSec"], Value::Null);
+    assert!(second.get("nextCursor").is_none());
+    let rows: Vec<_> = second["trades"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| (row["time"].as_str().unwrap(), row["quantity"].as_i64().unwrap()))
+        .collect();
+    assert_eq!(rows, [("15:29:59", 500), ("15:29:58", -400)]);
+    assert_eq!(f.calls("ka10003").len(), 31);
+    assert_eq!(f.calls("ka10003").last().unwrap().next_key.as_deref(), Some("P31"));
+}

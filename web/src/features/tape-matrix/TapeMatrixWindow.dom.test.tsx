@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, expect, test, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { WindowId } from "../../layout/kinds";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { EMPTY_BOOK } from "../book/bookModel";
@@ -44,6 +44,10 @@ beforeEach(() => {
   feeds.clear();
   feedEnabled.clear();
   localStorage.clear();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 resetDomAfterEach();
@@ -123,4 +127,34 @@ test("화면 밖으로 나간 카드는 IntersectionObserver로 호가 구독을
 
   expect(feedEnabled.get("005930")).toBe(true);
   expect(feedEnabled.get("000660")).toBe(false);
+});
+
+test("종목명으로 추가할 때 useSymbolSearch 캐시 객체와 키 충돌 없이 종목을 추가한다", async () => {
+  const cachedSearch = {
+    q: "SK하이닉스",
+    filters: {},
+    rows: [{ code: "000660", name: "SK하이닉스", kind: "common", market: "kospi", nxtEnabled: true }],
+  };
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    new Response(JSON.stringify(cachedSearch.rows), { status: 200, headers: { "Content-Type": "application/json" } }),
+  );
+
+  saveTapeMatrixConfig(winId, { cols: "2", symbols: ["005930"] });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qc.setQueryData(["symbols", "SK하이닉스", undefined, undefined], cachedSearch);
+
+  render(
+    <QueryClientProvider client={qc}>
+      <TapeMatrixWindow id={winId} />
+    </QueryClientProvider>,
+  );
+
+  const input = screen.getByRole("textbox", { name: "종목코드 추가" });
+  fireEvent.change(input, { target: { value: "SK하이닉스" } });
+  fireEvent.submit(input.closest("form")!);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("tape-card-000660")).toBeTruthy();
+  });
+  expect(qc.getQueryData(["symbols", "SK하이닉스", undefined, undefined])).toEqual(cachedSearch);
 });

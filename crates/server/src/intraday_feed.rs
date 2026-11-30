@@ -793,6 +793,9 @@ async fn walk_older_pages(
 ) -> Result<OlderApiWalk, OlderWalkError> {
     let mut trades = Vec::new();
     let mut seen_keys = HashSet::new();
+    if let Some(ref initial) = start_cont {
+        seen_keys.insert(initial.clone());
+    }
     let mut cont = start_cont;
     let mut skip = start_skip;
     let mut boundary_sec: Option<u32> = None;
@@ -865,13 +868,13 @@ async fn walk_older_pages(
         match page_next {
             None => return Ok(OlderApiWalk { trades, next_until_sec: None, next_cursor: None }),
             Some(next) if page_index + 1 == max_pages => {
+                if !seen_keys.insert(next.clone()) {
+                    tracing::warn!(feature = MarketFeature::Trades.label(), code = code.as_str(), "이전 체결 연속조회 키가 되풀이돼 여기서 멈춥니다");
+                    return Ok(OlderApiWalk { trades, next_until_sec: None, next_cursor: None });
+                }
                 if trades.is_empty() {
                     let next_until_sec = last_raw_sec.unwrap_or(until_sec);
-                    let next_cursor = if last_raw_sec.is_some() {
-                        last_raw_sec_start.map(|c| c.encode())
-                    } else {
-                        Some(OlderTradeCursor::at(Some(next.as_str().to_owned()), 0).encode())
-                    };
+                    let next_cursor = Some(OlderTradeCursor::at(Some(next.as_str().to_owned()), 0).encode());
                     return Ok(OlderApiWalk { trades, next_until_sec: Some(next_until_sec), next_cursor });
                 }
                 if last_kept_sec.is_some() && last_raw_sec == last_kept_sec {
@@ -894,11 +897,7 @@ async fn walk_older_pages(
                     });
                 }
                 let next_until_sec = last_raw_sec.or_else(|| last_kept_sec.and_then(|s| s.checked_sub(1)));
-                let next_cursor = next_until_sec.and_then(|_| {
-                    last_raw_sec_start
-                        .map(|c| c.encode())
-                        .or_else(|| Some(OlderTradeCursor::at(Some(next.as_str().to_owned()), 0).encode()))
-                });
+                let next_cursor = next_until_sec.map(|_| OlderTradeCursor::at(Some(next.as_str().to_owned()), 0).encode());
                 return Ok(OlderApiWalk { trades, next_until_sec, next_cursor });
             }
             Some(next) if seen_keys.insert(next.clone()) => cont = Some(next),

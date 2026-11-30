@@ -30,7 +30,7 @@ export const createAccumulateRule = (input: AccumulateRuleInput): Promise<Accumu
   );
 
 export const updateAccumulateRule = (id: string, input: AccumulateRuleInput): Promise<AccumulateRule> =>
-  putJson<AccumulateRule>(`/api/accumulate/rules/${encodeURIComponent(id)}`, input);
+  putJson<AccumulateRule>(`/api/accumulate/rules/${encodeURIComponent(id)}`, input, { headers: ORDER_HEADERS });
 
 export const deleteAccumulateRule = (id: string): Promise<void> =>
   sendNoContent("DELETE", `/api/accumulate/rules/${encodeURIComponent(id)}`, "{}");

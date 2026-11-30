@@ -320,6 +320,7 @@ fn validate_rule_input(input: &api::AccumulateRuleInput) -> Result<ValidatedRule
 }
 
 async fn overview(State(st): State<Arc<AppState>>) -> Result<Json<api::AccumulateOverview>, ApiFailure> {
+    st.accumulate.hydrate_closed_days().await.map_err(store_failure)?;
     let store = st.accumulate.store();
     let now = st.clock.now();
     let today = now.kst_date();
@@ -349,12 +350,13 @@ async fn create_rule(State(st): State<Arc<AppState>>, headers: HeaderMap, body: 
         }
     }
     let fields = validate_rule_input(&input)?;
+    let account_ref = st.accounts.canonical_account_ref(&fields.account_ref).unwrap_or(fields.account_ref);
     let now = st.clock.now();
     let stamp = now.unix();
     let rule = AccumulateRule {
         id: new_rule_id(),
         code: fields.code,
-        account_ref: fields.account_ref,
+        account_ref,
         mode,
         basis: fields.basis,
         carry_enabled: fields.carry_enabled,
@@ -369,12 +371,13 @@ async fn create_rule(State(st): State<Arc<AppState>>, headers: HeaderMap, body: 
         created_at: stamp,
         updated_at: stamp,
     };
+    st.accumulate.hydrate_closed_days().await.map_err(store_failure)?;
     let saved = st.accumulate.store().create_rule(&rule).await.map_err(store_failure)?;
     st.accumulate.notify_changed();
     Ok(Json(rule_to_api(&st, &saved, false, now)))
 }
 
-async fn update_rule(State(st): State<Arc<AppState>>, Path(id): Path<String>, body: Body) -> Result<Json<api::AccumulateRule>, ApiFailure> {
+async fn update_rule(State(st): State<Arc<AppState>>, Path(id): Path<String>, headers: HeaderMap, body: Body) -> Result<Json<api::AccumulateRule>, ApiFailure> {
     let input: api::AccumulateRuleInput = read_json(body).await?;
     let store = st.accumulate.store();
     let existing = store
@@ -382,17 +385,21 @@ async fn update_rule(State(st): State<Arc<AppState>>, Path(id): Path<String>, bo
         .await
         .map_err(store_failure)?
         .ok_or_else(|| ApiFailure::new(api::ApiErrorCode::NotFound, "모으기 규칙을 찾을 수 없습니다"))?;
+    if existing.mode == RuleMode::Live {
+        require_order_header(&headers)?;
+    }
     if let Some(requested_mode) = input.mode
         && mode_from_api(requested_mode) != existing.mode
     {
         return Err(ApiFailure::bad_request("실행 모드 변경은 /mode 경로로 요청해야 합니다"));
     }
     let fields = validate_rule_input(&input)?;
+    let account_ref = st.accounts.canonical_account_ref(&fields.account_ref).unwrap_or(fields.account_ref);
     let now = st.clock.now();
     let updated_rule = AccumulateRule {
         id: existing.id,
         code: fields.code,
-        account_ref: fields.account_ref,
+        account_ref,
         mode: existing.mode,
         basis: fields.basis,
         carry_enabled: fields.carry_enabled,
@@ -407,6 +414,7 @@ async fn update_rule(State(st): State<Arc<AppState>>, Path(id): Path<String>, bo
         created_at: existing.created_at,
         updated_at: now.unix(),
     };
+    st.accumulate.hydrate_closed_days().await.map_err(store_failure)?;
     let saved = store
         .update_rule(&updated_rule)
         .await
@@ -434,9 +442,16 @@ async fn set_rule_mode(State(st): State<Arc<AppState>>, Path(id): Path<String>, 
         return Err(ApiFailure::bad_request("실주문으로 전환하려면 confirmLive 확인이 필요합니다"));
     }
     let now = st.clock.now();
+    st.accumulate.hydrate_closed_days().await.map_err(store_failure)?;
     let store = st.accumulate.store();
+    let existing = store
+        .get_rule(&id)
+        .await
+        .map_err(store_failure)?
+        .ok_or_else(|| ApiFailure::new(api::ApiErrorCode::NotFound, "모으기 규칙을 찾을 수 없습니다"))?;
+    let canonical = st.accounts.canonical_account_ref(&existing.account_ref);
     let saved = store
-        .set_rule_mode(&id, mode, now.unix())
+        .set_rule_mode(&id, mode, canonical.as_deref(), now.unix())
         .await
         .map_err(store_failure)?
         .ok_or_else(|| ApiFailure::new(api::ApiErrorCode::NotFound, "모으기 규칙을 찾을 수 없습니다"))?;
