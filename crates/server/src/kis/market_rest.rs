@@ -595,7 +595,7 @@ fn calendar_window_days(period: Period) -> i64 {
     }
 }
 
-fn price_query(code: StockCode, venue: Venue) -> Vec<(&'static str, String)> {
+pub(crate) fn price_query(code: StockCode, venue: Venue) -> Vec<(&'static str, String)> {
     vec![("FID_COND_MRKT_DIV_CODE", market_division(venue).into()), ("FID_INPUT_ISCD", code.as_str().into())]
 }
 

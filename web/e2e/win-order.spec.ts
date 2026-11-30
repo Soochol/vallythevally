@@ -1,8 +1,9 @@
 import type { Locator, Page } from "@playwright/test";
 import type { FeedBook } from "../src/api/generated/FeedBook";
+import { CONNECTED_KIWOOM, keyEntry, keyListOf } from "./fixtures/scenario";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, test, windowTabs, pollSaved } from "./harness";
 import { DEFAULT_ORDER_SETTINGS } from "../src/features/order/orderSettings";
-import { ACCOUNT, accountData, BASE, CODE, HELD, cellAt, center, chipAt, commandOf, dragChip, feedSubscriptions, nxtTraded, openOrder, openOrderWindow, ordersOn, otherAccount, requestedVenues, SECOND_ACCOUNT, snapshot, status, tradingApi, venueScene, win, writesTo } from "./order-window";
+import { ACCOUNT, accountData, BASE, CODE, HELD, cellAt, center, chipAt, commandOf, dragChip, feedSubscriptions, KIS_ACCOUNT, kisAccount, nxtTraded, openOrder, openOrderWindow, ordersOn, otherAccount, requestedVenues, SECOND_ACCOUNT, snapshot, status, tradingApi, venueScene, win, writesTo } from "./order-window";
 
 test("더블클릭이 그 가격에 지정가 신규를 내고 실시간 호가를 따른다", async ({ page, scenario }) => {
   ordersOn(scenario);
@@ -1086,4 +1087,50 @@ test("주문 칩에 초점을 두고 Enter를 누르면 주문 목록 메뉴가 
   const menu = page.getByRole("menu", { name: "주문 목록" });
   await expect(menu).toBeVisible();
   await expect(menu.getByRole("menuitem", { name: "이 가격 모두 취소" })).toBeVisible();
+});
+
+test("키움 연결 없이 한투 단일 계좌만 켜져 있으면 잠기지 않고 그 계좌로 주문한다", async ({ page, scenario }) => {
+  scenario.live.kiwoomLink = { ...scenario.live.kiwoomLink, state: "disconnected" };
+  scenario.live.orders = { state: "off", accountRef: null, accountTail: null, message: "주문 사용이 꺼져 있습니다", accounts: [kisAccount({ market: false })] };
+  const api = tradingApi(scenario);
+  api.accounts[KIS_ACCOUNT] = accountData({ holdings: [HELD] });
+  await openOrderWindow(page, scenario);
+
+  await expect(page.getByTestId("order-gate")).toHaveCount(0);
+  await expect(page.getByTestId("account-label")).toHaveText("한투 ****-**34");
+  await cellAt(page, "buy", 70_000).dblclick();
+  await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
+  expect(writesTo(api, "place")[0]!.account).toBe(KIS_ACCOUNT);
+  await expect(status(page)).toContainText("접수 · 매수 10 · 70,000원");
+});
+
+test("비시세 키움 계좌는 시세 키가 아니라 자기 키의 연결 상태로 주문 가능 여부가 갈린다", async ({ page, scenario }) => {
+  const disconnected = { ...CONNECTED_KIWOOM, state: "disconnected" as const };
+  scenario.live.kiwoomLink = disconnected;
+  scenario.live.kiwoomKeys = keyListOf(
+    keyEntry("k1", "키 1", disconnected, { market: true }),
+    keyEntry("k2", "위탁 2", CONNECTED_KIWOOM, { market: false }),
+  );
+  ordersOn(scenario, [otherAccount()]);
+  const api = tradingApi(scenario);
+  api.accounts[SECOND_ACCOUNT] = accountData({ holdings: [HELD] });
+  await openOrderWindow(page, scenario);
+
+  await expect(page.getByTestId("order-gate")).toContainText("키움에 연결되지 않아 주문할 수 없습니다");
+  await page.locator('button[data-testid="account-label"]').click();
+  await page.getByTestId("account-option").nth(1).click();
+  await expect(page.getByTestId("order-gate")).toHaveCount(0);
+  await cellAt(page, "buy", 70_000).dblclick();
+  await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
+  expect(writesTo(api, "place")[0]!.account).toBe(SECOND_ACCOUNT);
+
+  scenario.live.kiwoomLink = CONNECTED_KIWOOM;
+  scenario.live.kiwoomKeys = keyListOf(
+    keyEntry("k1", "키 1", CONNECTED_KIWOOM, { market: true }),
+    keyEntry("k2", "위탁 2", disconnected, { market: false }),
+  );
+  scenario.live.emit({ type: "kiwoom_link", status: CONNECTED_KIWOOM });
+  await expect(page.getByTestId("order-gate")).toContainText("키움에 연결되지 않아 주문할 수 없습니다");
+  await cellAt(page, "buy", 70_000).dblclick();
+  expect(writesTo(api, "place")).toHaveLength(1);
 });

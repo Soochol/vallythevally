@@ -38,6 +38,7 @@ struct Keyed {
     app: Router,
     state: Arc<AppState>,
     fake: Arc<FakeTransport>,
+    fail_band_token: Arc<std::sync::Mutex<Option<String>>>,
     _dir: tempfile::TempDir,
     _lock: InstanceLock,
 }
@@ -65,6 +66,8 @@ async fn keyed_with_switch_file(listed: &[usize], switch_file: Option<String>) -
     let startup = startup_keys(None, &key_file, KiwoomEnvironment::Real, &bases);
 
     let owners: HashMap<String, String> = KEYS.iter().map(|(_, _, app, account)| ((*app).to_owned(), (*account).to_owned())).collect();
+    let fail_band_token: Arc<std::sync::Mutex<Option<String>>> = Arc::default();
+    let fail_band_token_for_handler = fail_band_token.clone();
     let fake = Arc::new(FakeTransport::new(Duration::ZERO, move |sent| {
         if sent.api_id == Endpoint::ISSUE {
             let body: Value = serde_json::from_str(&sent.body).unwrap();
@@ -77,7 +80,12 @@ async fn keyed_with_switch_file(listed: &[usize], switch_file: Option<String>) -
             return write_reply(WriteMode::Accept);
         }
         match sent.api_id.market() {
-            Some(id) if id == StockBasicInfo::API_ID => return price_band_reply(&sent.body, &(DEFAULT_BAND[0].to_owned(), DEFAULT_BAND[1].to_owned())),
+            Some(id) if id == StockBasicInfo::API_ID => {
+                if fail_band_token_for_handler.lock().unwrap().as_deref() == sent.token.as_deref() && sent.token.is_some() {
+                    return ok(json!({"return_code": 20, "return_msg": "[2000](599999:합성 조회 실패)"}), None);
+                }
+                return price_band_reply(&sent.body, &(DEFAULT_BAND[0].to_owned(), DEFAULT_BAND[1].to_owned()));
+            }
             Some(id) if id == StockList::API_ID => return ok(json!({"list": [], "return_code": 0, "return_msg": "정상"}), None),
             _ => {}
         }
@@ -120,7 +128,7 @@ async fn keyed_with_switch_file(listed: &[usize], switch_file: Option<String>) -
         view.lane.rest.set_access(Access::Open);
     }
     state.system.bound(HOST.parse().unwrap());
-    Keyed { app: router(state.clone()), state, fake, _dir: dir, _lock: lock }
+    Keyed { app: router(state.clone()), state, fake, fail_band_token, _dir: dir, _lock: lock }
 }
 
 impl Keyed {
@@ -379,4 +387,47 @@ async fn trading_a_key_added_under_a_removed_keys_id_does_not_inherit_its_accoun
     assert_eq!(code, StatusCode::OK);
     let (_, margin) = get(&f.app, &format!("/api/system/orders/margin?account={}", f.account_ref(1).await)).await;
     assert_eq!(margin["policy"], json!("cash_only"));
+}
+
+#[tokio::test]
+async fn trading_non_market_kiwoom_order_fetches_price_band_on_its_own_lane_when_market_lane_is_closed() {
+    let f = keyed(&[0, 1]).await;
+    assert_eq!(f.enable(1, "02").await.0, StatusCode::OK);
+    let reference_b = f.account_ref(1).await;
+    f.state.rest.set_access(Access::Closed);
+    let before = f.fake.sent().len();
+
+    let (code, command) = f.place(Some(&reference_b), "cmd-own-band-001").await;
+    assert_eq!((code, command["state"].clone()), (StatusCode::OK, json!("accepted")), "{command}");
+    let token_a = format!("tok-{}", app_key(0));
+    let token_b = format!("tok-{}", app_key(1));
+    let sent = f.fake.sent();
+    let band_tokens: Vec<&str> = sent[before..]
+        .iter()
+        .filter(|sent| sent.api_id.market() == Some(StockBasicInfo::API_ID))
+        .filter_map(|sent| sent.token.as_deref())
+        .collect();
+    assert_eq!(band_tokens, vec![token_b.as_str()]);
+    assert!(sent[before..].iter().all(|sent| sent.token.as_deref() != Some(token_a.as_str())));
+}
+
+#[tokio::test]
+async fn trading_non_market_kiwoom_order_falls_back_to_quote_rest_when_own_lane_price_band_fails() {
+    let f = keyed(&[0, 1]).await;
+    assert_eq!(f.enable(1, "02").await.0, StatusCode::OK);
+    let reference_b = f.account_ref(1).await;
+    let token_a = format!("tok-{}", app_key(0));
+    let token_b = format!("tok-{}", app_key(1));
+    *f.fail_band_token.lock().unwrap() = Some(token_b.clone());
+    let before = f.fake.sent().len();
+
+    let (code, command) = f.place(Some(&reference_b), "cmd-fallback-band").await;
+    assert_eq!((code, command["state"].clone()), (StatusCode::OK, json!("accepted")), "{command}");
+    let sent = f.fake.sent();
+    let band_tokens: Vec<&str> = sent[before..]
+        .iter()
+        .filter(|sent| sent.api_id.market() == Some(StockBasicInfo::API_ID))
+        .filter_map(|sent| sent.token.as_deref())
+        .collect();
+    assert!(band_tokens.contains(&token_b.as_str()) && band_tokens.contains(&token_a.as_str()), "{band_tokens:?}");
 }

@@ -1,8 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import type { Broker } from "../../api/generated/Broker";
+import type { KiwoomKey } from "../../api/generated/KiwoomKey";
+import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
+import { KIWOOM_KEYS_QUERY_KEY, useKiwoomKeys } from "../../api/system";
 import { useKiwoomOnlyLink } from "../../stores/kiwoomLink";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import type { OrderAccountChoice } from "./orderAccount";
@@ -24,12 +28,38 @@ export interface OrderAccess {
   readonly reason: string | null;
 }
 
-export function useOrderAccess(choice: OrderAccountChoice): OrderAccess {
-  const link = useKiwoomOnlyLink();
-  if (choice.current?.broker !== "kis" && link !== null && link.state !== "connected") return { open: false, reason: "키움에 연결되지 않아 주문할 수 없습니다" };
+const disconnectedReason = (broker: Broker): string =>
+  broker === "kis" ? "한투에 연결되지 않아 주문할 수 없습니다" : "키움에 연결되지 않아 주문할 수 없습니다";
+
+export function orderAccessOf(
+  choice: OrderAccountChoice,
+  marketLink: KiwoomLinkStatus | null,
+  keys: readonly KiwoomKey[] | undefined,
+): OrderAccess {
   if (!choice.current) return { open: false, reason: "주문 사용 상태를 확인하는 중입니다" };
-  if (choice.current.state !== "on") return { open: false, reason: choice.current.message || "주문 사용이 꺼져 있습니다" };
+  const current = choice.current;
+  const account = current.keyId === null ? undefined : choice.accounts.find((item) => item.keyId === current.keyId);
+  const key = current.keyId === null ? undefined : keys?.find((item) => item.keyId === current.keyId);
+  if (key !== undefined) {
+    if (key.link.state !== "connected") return { open: false, reason: disconnectedReason(current.broker) };
+  } else if (current.broker !== "kis" && (account === undefined || account.market) && marketLink !== null && marketLink.state !== "connected") {
+    return { open: false, reason: disconnectedReason(current.broker) };
+  }
+  if (current.state !== "on") return { open: false, reason: current.message || "주문 사용이 꺼져 있습니다" };
   return { open: true, reason: null };
+}
+
+export function useOrderAccess(choice: OrderAccountChoice): OrderAccess {
+  const queryClient = useQueryClient();
+  const link = useKiwoomOnlyLink();
+  const keys = useKiwoomKeys(POLL_MS).data?.keys;
+  const lastLinkState = useRef(link?.state);
+  useEffect(() => {
+    if (lastLinkState.current === link?.state) return;
+    lastLinkState.current = link?.state;
+    void queryClient.invalidateQueries({ queryKey: KIWOOM_KEYS_QUERY_KEY });
+  }, [link?.state, queryClient]);
+  return orderAccessOf(choice, link, keys);
 }
 
 export interface OrderDataProblem {

@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
+import type { KiwoomKey } from "../../api/generated/KiwoomKey";
+import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { OrdersAccount } from "../../api/generated/OrdersAccount";
 import type { OrdersStatus } from "../../api/generated/OrdersStatus";
 import { accountNumberText, canPick, chooseAccount, optionNote, optionText } from "./orderAccount";
+import { orderAccessOf } from "./useOrderData";
 
 const account = (keyId: string, patch: Partial<OrdersAccount> = {}): OrdersAccount => ({ keyId, broker: "kiwoom", alias: keyId, market: false, state: "on", accountRef: `ref-${keyId}`, accountTail: "12", ...patch });
 const status = (accounts: OrdersAccount[], patch: Partial<OrdersStatus> = {}): OrdersStatus => ({ state: "on", accountRef: "ref-a", accountTail: "01", message: "", accounts, ...patch });
@@ -40,6 +43,31 @@ describe("호가주문창이 쓸 계좌 고르기", () => {
     expect(canPick([accounts[0]!])).toBe(false);
     expect(canPick([])).toBe(false);
   });
+  it("시세 계좌가 없으면 첫 번째 주문 가능한 계좌를 고른다", () => {
+    const kisOnly = [account("kis1", { broker: "kis", alias: "한투 1", market: false, state: "on", accountRef: "ref-kis1", accountTail: "34" })];
+    const choice = chooseAccount(status(kisOnly, { state: "off", accountRef: null, accountTail: null, message: "주문 사용이 꺼져 있습니다" }), null);
+    expect(choice.current).toEqual({ keyId: "kis1", broker: "kis", ref: "ref-kis1", tail: "34", state: "on", message: "" });
+    expect(choice.fellBack).toBe(false);
+
+    const mixedKis = [
+      account("kis-off", { broker: "kis", market: false, state: "off", accountRef: null, accountTail: null }),
+      account("kis-on", { broker: "kis", market: false, state: "on", accountRef: "ref-kis-on", accountTail: "56" }),
+    ];
+    expect(chooseAccount(status(mixedKis, { state: "off", accountRef: null, accountTail: null }), null).current).toMatchObject({ keyId: "kis-on", broker: "kis", ref: "ref-kis-on", tail: "56", state: "on" });
+    expect(chooseAccount(status(mixedKis, { state: "off", accountRef: null, accountTail: null }), "ref-gone")).toMatchObject({ current: { keyId: "kis-on", broker: "kis", ref: "ref-kis-on", state: "on" }, fellBack: true });
+  });
+  it("시세 계좌와 주문 가능한 계좌가 모두 없으면 유일한 계좌를 고른다", () => {
+    const soleOffKis = [account("kis1", { broker: "kis", market: false, state: "off", accountRef: null, accountTail: "34" })];
+    const choice = chooseAccount(status(soleOffKis, { state: "off", accountRef: null, accountTail: null, message: "한투 주문 꺼짐" }), null);
+    expect(choice.current).toEqual({ keyId: "kis1", broker: "kis", ref: null, tail: "34", state: "off", message: "한투 주문 꺼짐" });
+    expect(choice.fellBack).toBe(false);
+  });
+  it("단독 한투 시세 계좌가 켜져 있으면 그대로 고른다", () => {
+    const kisMarket = [account("kis1", { broker: "kis", alias: "한투 1", market: true, state: "on", accountRef: "ref-kis1", accountTail: "34" })];
+    const choice = chooseAccount(status(kisMarket, { state: "on", accountRef: "ref-kis1", accountTail: "34", message: "주문 사용이 켜져 있습니다" }), null);
+    expect(choice.current).toEqual({ keyId: "kis1", broker: "kis", ref: "ref-kis1", tail: "34", state: "on", message: "주문 사용이 켜져 있습니다" });
+    expect(choice.fellBack).toBe(false);
+  });
 });
 
 describe("계좌 목록 글자", () => {
@@ -61,5 +89,64 @@ describe("계좌 목록 글자", () => {
     expect(optionNote(accounts[1]!)).toBeNull();
     expect(optionNote(accounts[2]!)).toBe("주문 꺼짐");
     expect(optionNote(account("d", { state: "account_changed" }))).toBe("계좌 바뀜");
+  });
+});
+
+const linkOf = (state: KiwoomLinkStatus["state"]): KiwoomLinkStatus => ({
+  environment: "real",
+  keySource: "file",
+  appKeyTail: "1234",
+  credentialId: "c1",
+  state,
+  problem: null,
+  message: "",
+  retryAt: null,
+  needsAcknowledgement: false,
+  step: null,
+  tokenExpiresAt: null,
+  realtimeRegistered: null,
+  symbolCount: null,
+  registeredIp: null,
+  atStart: null,
+});
+
+const keyOf = (keyId: string, state: KiwoomLinkStatus["state"], patch: Partial<KiwoomKey> = {}): KiwoomKey => ({
+  keyId,
+  alias: keyId,
+  broker: "kiwoom",
+  source: "file",
+  appKeyTail: "1234",
+  market: false,
+  link: linkOf(state),
+  kisAccount: null,
+  ...patch,
+});
+
+describe("선택한 계좌 연결 기준 주문 접근", () => {
+  it("시세 키가 끊겨도 연결된 비시세 키움 계좌는 열려 있다", () => {
+    const choice = chooseAccount(status(accounts), "ref-b");
+    const keys = [keyOf("a", "disconnected", { market: true }), keyOf("b", "connected")];
+    expect(orderAccessOf(choice, linkOf("disconnected"), keys)).toEqual({ open: true, reason: null });
+  });
+  it("시세 키가 연결돼 있어도 비시세 키움 계좌가 끊겼으면 잠근다", () => {
+    const choice = chooseAccount(status(accounts), "ref-b");
+    const keys = [keyOf("a", "connected", { market: true }), keyOf("b", "disconnected")];
+    expect(orderAccessOf(choice, linkOf("connected"), keys)).toEqual({ open: false, reason: "키움에 연결되지 않아 주문할 수 없습니다" });
+  });
+  it("시세 키움 계좌가 끊기면 잠근다", () => {
+    const choice = chooseAccount(status(accounts), null);
+    const keys = [keyOf("a", "disconnected", { market: true }), keyOf("b", "connected")];
+    expect(orderAccessOf(choice, linkOf("disconnected"), keys)).toEqual({ open: false, reason: "키움에 연결되지 않아 주문할 수 없습니다" });
+  });
+  it("한투 계좌도 자기 키 연결 상태를 따른다", () => {
+    const kisOnly = [account("kis1", { broker: "kis", market: true, state: "on", accountRef: "ref-kis1", accountTail: "34" })];
+    const choice = chooseAccount(status(kisOnly, { state: "on", accountRef: "ref-kis1", accountTail: "34" }), null);
+    expect(orderAccessOf(choice, linkOf("disconnected"), [keyOf("kis1", "connected", { broker: "kis", market: true })])).toEqual({ open: true, reason: null });
+    expect(orderAccessOf(choice, linkOf("connected"), [keyOf("kis1", "disconnected", { broker: "kis", market: true })])).toEqual({ open: false, reason: "한투에 연결되지 않아 주문할 수 없습니다" });
+  });
+  it("키 목록이 아직 없을 때 비시세 키움 계좌는 시세 키 끊김만으로 잠그지 않는다", () => {
+    const choice = chooseAccount(status(accounts), "ref-b");
+    expect(orderAccessOf(choice, linkOf("disconnected"), undefined)).toEqual({ open: true, reason: null });
+    expect(orderAccessOf(chooseAccount(status(accounts), null), linkOf("disconnected"), undefined)).toEqual({ open: false, reason: "키움에 연결되지 않아 주문할 수 없습니다" });
   });
 });

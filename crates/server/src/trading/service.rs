@@ -166,6 +166,13 @@ impl Lanes {
         }
         Ok(KisDesk { rest: view.lane.rest, account })
     }
+
+    fn connected_kis_rest(&self) -> Option<crate::kis::rest::KisRest> {
+        match self {
+            Lanes::Fixed { .. } => None,
+            Lanes::Keyed { ring, .. } | Lanes::Kis { ring, .. } => ring.connected_lanes().kis.map(|lane| lane.rest),
+        }
+    }
 }
 
 pub(super) struct Shared {
@@ -320,6 +327,10 @@ impl Trading {
 
     pub(super) fn kis_desk(&self) -> Result<KisDesk, TradingError> {
         self.lanes.kis_desk()
+    }
+
+    pub(super) fn connected_kis_rest(&self) -> Option<crate::kis::rest::KisRest> {
+        self.lanes.connected_kis_rest()
     }
 
     pub(super) fn kis_desk_of(&self, verified: &Verified) -> Result<KisDesk, TradingError> {

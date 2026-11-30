@@ -654,6 +654,10 @@ impl KiwoomRest {
         self.0.environment
     }
 
+    pub fn same_lane(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
     pub fn usage(&self) -> Usage {
         self.0.usage()
     }
