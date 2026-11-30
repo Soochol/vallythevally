@@ -62,11 +62,6 @@ const lowerHalf = (event: DragEvent<HTMLElement>) => {
   return event.clientY > box.top + box.height / 2;
 };
 
-const rightHalf = (event: DragEvent<HTMLElement>) => {
-  const box = event.currentTarget.getBoundingClientRect();
-  return event.clientX > box.left + box.width / 2;
-};
-
 function useLiveRowQuote(code: SymbolCode, fallbackRate: number | null) {
   const subscribe = useMemo(() => (listener: () => void) => quoteBook.subscribe(code, listener), [code]);
   const live = useSyncExternalStore(subscribe, () => quoteBook.get(code));
@@ -495,7 +490,7 @@ const ListGroup = memo(function ListGroup({
         if (drag.kind === "group") {
           if (!dndEnabled || drag.themeId === section.key) return;
           event.preventDefault();
-          const side = rightHalf(event) ? "after" : "before";
+          const side = lowerHalf(event) ? "after" : "before";
           if (groupDrop !== side) setGroupDrop(side);
         } else if (drag.kind === "stock" && drag.fromThemeId !== section.key) {
           event.preventDefault();
@@ -511,7 +506,7 @@ const ListGroup = memo(function ListGroup({
         if (!drag) return;
         event.preventDefault();
         if (drag.kind === "group" && drag.themeId !== section.key && dndEnabled) {
-          edit.reorderTheme(drag.themeId, section.key, rightHalf(event));
+          edit.reorderTheme(drag.themeId, section.key, lowerHalf(event));
         } else if (drag.kind === "stock" && drag.fromThemeId !== section.key) {
           edit.transferStock(drag.fromThemeId, section.key, drag.code, { copy: event.shiftKey });
         }

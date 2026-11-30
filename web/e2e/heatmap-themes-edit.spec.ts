@@ -13,7 +13,7 @@ const toast = (page: Page) => page.locator(".ui-toast").last();
 const groupNames = (page: Page) => main(page).locator(".hm-list-group .hm-list-title h2").allTextContents();
 const rowCodes = (page: Page, themeName: string) => listGroup(page, themeName).locator(".hm-list-row").evaluateAll((nodes) => nodes.map((node) => (node as HTMLElement).dataset.code));
 
-test("그룹 헤더를 끌어 놓으면 내 순서로 자동 전환되며 위치가 저장된다", async ({ page, scenario }) => {
+test("그룹 헤더를 위·아래 절반에 끌어 놓으면 앞·뒤로 옮겨지고 내 순서로 저장된다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
   await page.goto("/heatmap");
   await expect.poll(() => groupNames(page)).toEqual(["지주", "반도체"]);
@@ -21,6 +21,11 @@ test("그룹 헤더를 끌어 놓으면 내 순서로 자동 전환되며 위치
   await expect(page).toHaveURL(/[?&]order=custom(&|$)/);
   await expect.poll(() => groupNames(page)).toEqual(["반도체", "지주"]);
   await pollSaved(() => storedShape(scenario).map(([name]) => name)).toEqual(["반도체", "지주"]);
+
+  const holdingBox = (await listGroup(page, "지주").boundingBox())!;
+  await listGroup(page, "반도체").locator(".hm-list-head").dragTo(listGroup(page, "지주"), { targetPosition: { x: 10, y: Math.floor(holdingBox.height - 6) } });
+  await expect.poll(() => groupNames(page)).toEqual(["지주", "반도체"]);
+  await pollSaved(() => storedShape(scenario).map(([name]) => name)).toEqual(["지주", "반도체"]);
 });
 
 test("종목을 같은 그룹 안에서 끌어 순서를 바꾸면 내 순서로 자동 전환되고 호버 빼기 뒤 되돌리기로 복원된다", async ({ page, scenario }) => {
