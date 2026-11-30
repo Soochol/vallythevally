@@ -45,6 +45,11 @@
   .tr-strips .mw-head-name { display:none; }
 }
 .tr-gap { display:flex; align-items:center; justify-content:center; box-sizing:border-box; height:var(--tape-row-h); padding:0 var(--s4); border-block:var(--size-1) dashed var(--line); overflow:hidden; color:var(--text-3); font-size:var(--fs-row-note); white-space:nowrap; }
+.tr-older { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:var(--s2); box-sizing:border-box; min-height:var(--size-32); padding:var(--s2) var(--s4); border-top:var(--size-1) dashed var(--line); color:var(--text-3); font-size:var(--fs-row-note); text-align:center; }
+.tr-older-spin { width:var(--size-12); height:var(--size-12); border:var(--size-2) solid var(--line-strong); border-top-color:var(--accent); border-radius:var(--r-round); flex:none; animation:tr-spin .8s linear infinite; }
+.tr-older-retry { padding:var(--size-1) var(--s2); border:var(--size-1) solid var(--line-strong); border-radius:var(--r-s); background:var(--raised); color:var(--text); font:inherit; cursor:pointer; }
+.tr-older-retry:hover { background:var(--hover); }
+@keyframes tr-spin { to { transform:rotate(360deg); } }
 .tr-empty { margin:0; padding:var(--s6) var(--s4); color:var(--text-3); font-size:var(--fs-xs); text-align:center; }
 
 @media (prefers-reduced-motion: no-preference) {

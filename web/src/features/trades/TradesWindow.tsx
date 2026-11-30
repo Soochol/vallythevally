@@ -1,11 +1,12 @@
-import { useEffect, useRef, type UIEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, type UIEvent } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Venue } from "../../api/generated/Venue";
 import type { WindowId } from "../../layout/kinds";
 import { formatDecimal } from "../../lib/format";
+import { tapeRowHeightPx } from "../../persist/density";
 import { marketSocket } from "../../stores/realtime";
 import { useTradeSoundWatch } from "../../stores/tradeSound";
-import { useTradeHighlightTiers, useTradesMinAmount, useUiStore, useVenue } from "../../stores/ui";
+import { useDensity, useTradeHighlightTiers, useTradesMinAmount, useUiStore, useVenue } from "../../stores/ui";
 import { resolveReplayPreviousClose } from "../book-replay/replay";
 import { useTradesReplay } from "../book-replay/useTradesReplay";
 import { useBookReplayEnabled, useWorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
@@ -21,7 +22,8 @@ import { EmptyState } from "../overlay/State";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { TradeRow } from "./TradeRow";
 import { TradesSettingsPopover } from "./TradesSettingsPopover";
-import { cumulativeDayVolume, formatSecond, MIN_AMOUNT_OPTIONS, minAmountWon, pendingTradeCount, recentBuySell, visibleEntries, type MinAmountKey } from "./tape";
+import { cumulativeDayVolume, formatSecond, LOAD_AHEAD_ROWS, MIN_AMOUNT_OPTIONS, minAmountWon, pendingTradeCount, recentBuySell, visibleEntries, type MinAmountKey } from "./tape";
+import { useOlderTrades } from "./useOlderTrades";
 import { useTradeTape } from "./useTradeTape";
 import "./trades.css";
 
@@ -32,6 +34,7 @@ export function TradesWindow({ id }: { id: WindowId }) {
 
 function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue: Venue }) {
   const windowVisible = useWindowVisible();
+  const density = useDensity();
   const highlightTiers = useTradeHighlightTiers();
   const replayEnabled = useBookReplayEnabled(code, id);
   const cursor = useWorkspaceReplayCursor(code, id);
@@ -40,7 +43,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
   const minKey = useTradesMinAmount();
   const setMinKey = useUiStore((s) => s.setTradesMinAmount);
   const minWon = minAmountWon(minKey);
-  const { state, dispatch, history, rejected, connected, downSince, retry } = useTradeTape(marketSocket, code, venue, undefined, windowVisible && isLive, minWon);
+  const { state, dispatch, history, historyDone, rejected, connected, downSince, retry } = useTradeTape(marketSocket, code, venue, undefined, windowVisible && isLive, minWon);
   const quote = useDayQuote(code, venue, windowVisible);
   const replay = useTradesReplay(code, cursor, venue, minWon, id);
   const previousClose =
@@ -59,8 +62,11 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
   }, []);
 
   const effectiveVenue = state.historyVenue ?? venue;
+  const loadOlder = useOlderTrades(code, effectiveVenue, minWon, windowVisible && isLive, dispatch);
   const liveView = isLive ? visibleEntries(state, effectiveVenue, minWon) : null;
   const entries = replay.kind === "past" ? replay.entries : replay.kind === "live" ? liveView!.entries : [];
+  const bottom = liveView?.bottom ?? null;
+  const blocked = liveView?.blocked ?? false;
   const pendingCount = isLive ? pendingTradeCount(state, effectiveVenue, minWon) : 0;
   const strength = replay.kind === "past" ? replay.strength : replay.kind === "live" ? state.strength : null;
   const cumulative =
@@ -78,6 +84,63 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
   const split = recentBuySell(entries);
   const windowed = useWindowedRows(entries.length);
   const empty = entries.length === 0;
+
+  const bottomRef = useRef(bottom);
+  bottomRef.current = bottom;
+  const blockedRef = useRef(blocked);
+  blockedRef.current = blocked;
+  const entriesLengthRef = useRef(entries.length);
+  entriesLengthRef.current = entries.length;
+  const lastRangeEndRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!isLive || !windowVisible || !historyDone) {
+      lastRangeEndRef.current = null;
+      return;
+    }
+    if (lastRangeEndRef.current === windowed.range.end) return;
+    lastRangeEndRef.current = windowed.range.end;
+    const currentBottom = bottomRef.current;
+    if (currentBottom?.kind === "more" && entriesLengthRef.current > 0 && windowed.range.end >= entriesLengthRef.current - LOAD_AHEAD_ROWS) {
+      loadOlder(currentBottom.untilSecond, currentBottom.floorWon);
+    }
+  }, [isLive, windowVisible, historyDone, windowed.range.end, loadOlder]);
+
+  const prevClampMinWonRef = useRef(minWon);
+  useLayoutEffect(() => {
+    const previousMinWon = prevClampMinWonRef.current;
+    if (previousMinWon === minWon) return;
+    prevClampMinWonRef.current = minWon;
+    if (!isLive || !windowVisible || !historyDone) return;
+    const element = windowed.scroller.current;
+    if (minWon < previousMinWon && element) {
+      const maxScrollTop = Math.max(0, element.scrollHeight - element.clientHeight);
+      if (element.scrollTop > maxScrollTop) {
+        element.scrollTop = maxScrollTop;
+        windowed.onScroll();
+        if (scrollAction(element.scrollTop) === "release" && heldRef.current) {
+          heldRef.current = false;
+          dispatch({ type: "release" });
+        }
+      }
+    }
+  }, [minWon, isLive, windowVisible, historyDone, windowed.scroller, windowed.onScroll, dispatch]);
+
+  const prevRefillMinWonRef = useRef(minWon);
+  useEffect(() => {
+    const previousMinWon = prevRefillMinWonRef.current;
+    if (previousMinWon === minWon) return;
+    prevRefillMinWonRef.current = minWon;
+    if (!isLive || !windowVisible || !historyDone) return;
+    const currentBottom = bottomRef.current;
+    if (currentBottom?.kind !== "more") return;
+    const element = windowed.scroller.current;
+    const rowHeight = tapeRowHeightPx(density);
+    const viewportRows = Math.ceil((element?.clientHeight || 480) / rowHeight);
+    if (blockedRef.current || entriesLengthRef.current < 2 * viewportRows) {
+      loadOlder(currentBottom.untilSecond, currentBottom.floorWon);
+    }
+  }, [minWon, isLive, windowVisible, historyDone, density, windowed.scroller, loadOlder]);
 
   const onTapeScroll = (event: UIEvent<HTMLDivElement>) => {
     windowed.onScroll();
@@ -147,6 +210,27 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
                   ),
                 )}
               </div>
+              {isLive && historyDone && bottom !== null && bottom.kind !== "idle" && bottom.kind !== "more" && (
+                <div className="tr-older" data-testid="trade-older" data-state={bottom.kind}>
+                  {bottom.kind === "loading" && (
+                    <>
+                      <span className="tr-older-spin" aria-hidden="true" />
+                      <span>이전 체결 불러오는 중</span>
+                    </>
+                  )}
+                  {bottom.kind === "failed" && (
+                    <>
+                      <span>이전 체결을 불러오지 못했습니다</span>
+                      <button type="button" className="tr-older-retry" onClick={() => loadOlder(bottom.untilSecond, bottom.floorWon)}>
+                        다시 시도
+                      </button>
+                    </>
+                  )}
+                  {bottom.kind === "start-of-day" && <span>09:00:00 장 시작까지 모두 봤습니다</span>}
+                  {bottom.kind === "capped" && <span>최근 5,000건까지 이어 봅니다 · 더 이전은 호가 복기</span>}
+                  {bottom.kind === "unavailable" && <span>이전 체결은 수집 종목에서만 이어 봅니다</span>}
+                </div>
+              )}
               {empty && (replay.kind === "past" || history !== "failed") && (
                 <p className="tr-empty">
                   {replay.kind === "past"

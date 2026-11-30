@@ -1,9 +1,13 @@
 import type { FeedTrade } from "../../api/generated/FeedTrade";
 import type { TradePrint } from "../../api/generated/TradePrint";
 import type { TradeTape } from "../../api/generated/TradeTape";
+import type { TradeTapeOlder } from "../../api/generated/TradeTapeOlder";
 import type { Venue } from "../../api/generated/Venue";
 
 export const MAX_TAPE_ROWS = 500;
+export const MAX_HELD_ROWS = 5_000;
+export const OLDER_PAGE_ROWS = 300;
+export const LOAD_AHEAD_ROWS = 40;
 export const RECENT_RATIO_ROWS = 100;
 
 export const MIN_AMOUNT_OPTIONS = [
@@ -62,6 +66,12 @@ export type TapeBottom =
   | { readonly kind: "capped" }
   | { readonly kind: "unavailable" };
 
+export interface OlderRequestState {
+  readonly kind: "loading" | "failed";
+  readonly untilSecond: number;
+  readonly floorWon: number;
+}
+
 export interface VenueTotals {
   readonly krx: number;
   readonly nxt: number;
@@ -76,6 +86,7 @@ export interface TapeState {
   readonly pendingOverflowed: boolean;
   readonly segments: readonly TapeSegment[];
   readonly bottom: TapeBottom;
+  readonly olderRequest: OlderRequestState | null;
   readonly historyVenue: Venue | null;
   readonly historyTotals: VenueTotals;
   readonly liveTotals: VenueTotals;
@@ -93,6 +104,7 @@ export const emptyTape: TapeState = {
   pendingOverflowed: false,
   segments: [],
   bottom: { kind: "idle" },
+  olderRequest: null,
   historyVenue: null,
   historyTotals: NO_TOTALS,
   liveTotals: NO_TOTALS,
@@ -106,6 +118,10 @@ export const emptyTape: TapeState = {
 
 export type TapeAction =
   | { type: "history"; tape: TradeTape; floorWon?: number }
+  | { type: "older-start"; untilSecond: number; floorWon: number }
+  | { type: "older"; page: TradeTapeOlder; floorWon: number; untilSecond: number }
+  | { type: "older-failed"; untilSecond: number; floorWon: number }
+  | { type: "older-abort" }
   | { type: "live"; trades: readonly FeedTrade[]; receivedAt: number }
   | { type: "link"; live: boolean; at: number }
   | { type: "resync"; at: number }
@@ -168,6 +184,12 @@ export function cumulativeDayVolume(state: TapeState, venue: Venue, daySummaryVo
   return daySummaryVolume + liveQuantity(state, venue);
 }
 
+export function heldRowCount(state: TapeState): number {
+  let total = state.head.length;
+  for (const segment of state.segments) total += segment.rows.length;
+  return total;
+}
+
 function historyTotalsOf(segments: readonly TapeSegment[]): VenueTotals {
   let totals = NO_TOTALS;
   for (const segment of segments) {
@@ -227,13 +249,18 @@ function mergeAdjacentSegments(segments: readonly TapeSegment[]): readonly TapeS
   return merged;
 }
 
-export function replaceSecondRange(
+export interface RangeReplaceResult {
+  readonly segments: readonly TapeSegment[];
+  readonly hasBelow: boolean;
+}
+
+export function replaceSecondRangeDetailed(
   segments: readonly TapeSegment[],
   incomingRows: readonly TapeEntry[],
   floorWon: number,
   fromSecond: number,
   toSecondExclusive: number,
-): readonly TapeSegment[] {
+): RangeReplaceResult {
   const above: TapeSegment[] = [];
   const below: TapeSegment[] = [];
   let effectiveUpperExclusive = toSecondExclusive;
@@ -255,7 +282,80 @@ export function replaceSecondRange(
       ? incomingRows
       : incomingRows.filter((entry) => entrySecond(entry) < effectiveUpperExclusive);
   const added = keptIncoming.length > 0 ? [makeSegment(keptIncoming, floorWon)] : [];
-  return mergeAdjacentSegments([...above, ...added, ...below]);
+  return {
+    segments: mergeAdjacentSegments([...above, ...added, ...below]),
+    hasBelow: below.length > 0,
+  };
+}
+
+export function replaceSecondRange(
+  segments: readonly TapeSegment[],
+  incomingRows: readonly TapeEntry[],
+  floorWon: number,
+  fromSecond: number,
+  toSecondExclusive: number,
+): readonly TapeSegment[] {
+  return replaceSecondRangeDetailed(segments, incomingRows, floorWon, fromSecond, toSecondExclusive).segments;
+}
+
+function nextFloorStep(floorWon: number): number | null {
+  for (const option of MIN_AMOUNT_OPTIONS) {
+    if (option.won > floorWon) return option.won;
+  }
+  return null;
+}
+
+function trimHeldRows(state: TapeState): TapeState {
+  if (state.holding) return state;
+  let held = heldRowCount(state);
+  if (held <= MAX_HELD_ROWS || state.segments.length === 0) return state;
+
+  const segments = [...state.segments];
+  let bottom = state.bottom;
+  let changed = false;
+
+  while (held > MAX_HELD_ROWS && segments.length > 0) {
+    const last = segments[segments.length - 1]!;
+    const nextFloor = nextFloorStep(last.floorWon);
+    if (nextFloor !== null) {
+      const kept = last.rows.filter((entry) => entry.kind === "trade" && passesMinAmount(entry, nextFloor));
+      held -= last.rows.length - kept.length;
+      changed = true;
+      if (kept.length === 0) {
+        segments.pop();
+        if (bottom.kind === "start-of-day") {
+          const tail = segments[segments.length - 1];
+          const untilSecond = tail !== undefined ? tail.oldestSecond : last.newestSecond;
+          bottom = { kind: "more", untilSecond, floorWon: tail ? tail.floorWon : nextFloor };
+        }
+      } else {
+        segments[segments.length - 1] = makeSegment(kept, nextFloor);
+      }
+    } else {
+      const excess = held - MAX_HELD_ROWS;
+      const keepCount = Math.max(0, last.rows.length - excess);
+      changed = true;
+      if (keepCount === 0) {
+        segments.pop();
+        held -= last.rows.length;
+      } else {
+        segments[segments.length - 1] = makeSegment(last.rows.slice(0, keepCount), last.floorWon);
+        held -= last.rows.length - keepCount;
+      }
+      const tail = segments[segments.length - 1];
+      const untilSecond = tail !== undefined ? tail.oldestSecond : state.head.length > 0 ? secondBounds(state.head)[1] : 0;
+      bottom = { kind: "more", untilSecond, floorWon: tail ? tail.floorWon : last.floorWon };
+    }
+  }
+
+  if (!changed) return state;
+  const merged = mergeAdjacentSegments(segments);
+  return {
+    ...state,
+    segments: merged,
+    bottom,
+    historyTotals: historyTotalsOf(merged),
+  };
 }
 
 function settleHistory(state: TapeState): TapeState {
@@ -276,9 +376,9 @@ function settleHistory(state: TapeState): TapeState {
   return { ...state, segments: nextSegments, historyTotals: historyTotalsOf(nextSegments) };
 }
 
-function historyRows(tape: TradeTape, startKey: number): TradeRow[] {
+function tradePrintRows(trades: readonly TradePrint[], startKey: number): TradeRow[] {
   const rows: TradeRow[] = [];
-  tape.trades.forEach((print: TradePrint, index) => {
+  trades.forEach((print: TradePrint, index) => {
     const second = parseClockSecond(print.time);
     if (second === null) return;
     rows.push({ kind: "trade", key: `h${startKey + index}`, origin: "history", secondOfDay: second, price: print.price, quantity: Math.abs(print.quantity), side: sideOf(print.quantity), venue: print.exchange, receivedAt: 0 });
@@ -304,7 +404,7 @@ function pushHead(state: TapeState, entries: readonly TapeEntry[]): TapeState {
     state.bottom.kind === "idle" && tail !== undefined
       ? { kind: "more" as const, untilSecond: tail.oldestSecond, floorWon: tail.floorWon }
       : state.bottom;
-  return { ...state, head, segments, bottom };
+  return trimHeldRows({ ...state, head, segments, bottom });
 }
 
 function withNewest(state: TapeState, entries: readonly TapeEntry[]): TapeState {
@@ -382,7 +482,7 @@ export function tapeReducer(state: TapeState, action: TapeAction): TapeState {
       return { ...emptyTape, nextKey: state.nextKey };
     case "history": {
       const floorWon = action.floorWon ?? 0;
-      const rows = historyRows(action.tape, state.nextKey);
+      const rows = tradePrintRows(action.tape.trades, state.nextKey);
       const nextKey = state.nextKey + action.tape.trades.length;
       const upperBound = !state.holding && state.firstLiveSecond !== null ? state.firstLiveSecond : Infinity;
       const filtered = upperBound === Infinity ? rows : rows.filter((row) => row.secondOfDay < upperBound);
@@ -396,14 +496,45 @@ export function tapeReducer(state: TapeState, action: TapeAction): TapeState {
         (state.bottom.kind === "idle" || state.bottom.kind === "more") && tail !== undefined
           ? { kind: "more", untilSecond: tail.oldestSecond, floorWon: tail.floorWon }
           : state.bottom;
-      return {
+      return trimHeldRows({
         ...state,
         segments,
         bottom,
         historyVenue: action.tape.venue,
         historyTotals: historyTotalsOf(segments),
         nextKey,
-      };
+      });
+    }
+    case "older-start":
+      return { ...state, olderRequest: { kind: "loading", untilSecond: action.untilSecond, floorWon: action.floorWon } };
+    case "older-failed":
+      return { ...state, olderRequest: { kind: "failed", untilSecond: action.untilSecond, floorWon: action.floorWon } };
+    case "older-abort":
+      return state.olderRequest === null ? state : { ...state, olderRequest: null };
+    case "older": {
+      if (action.page.coverage !== "collected") {
+        return { ...state, bottom: { kind: "unavailable" }, olderRequest: null };
+      }
+      const rows = tradePrintRows(action.page.trades, state.nextKey);
+      const nextKey = state.nextKey + action.page.trades.length;
+      const liveCap = !state.holding && state.firstLiveSecond !== null ? state.firstLiveSecond : Infinity;
+      const upperExclusive = Math.min(action.untilSecond + 1, liveCap);
+      const fromSecond = action.page.nextUntilSec === null ? 0 : action.page.nextUntilSec + 1;
+      const filtered = rows.filter((row) => row.secondOfDay >= fromSecond && row.secondOfDay < upperExclusive);
+      const { segments, hasBelow } = replaceSecondRangeDetailed(state.segments, filtered, action.floorWon, fromSecond, upperExclusive);
+      const bottom: TapeBottom = hasBelow
+        ? state.bottom
+        : action.page.nextUntilSec === null
+          ? { kind: "start-of-day" }
+          : { kind: "more", untilSecond: action.page.nextUntilSec, floorWon: action.floorWon };
+      return trimHeldRows({
+        ...state,
+        segments,
+        bottom,
+        olderRequest: null,
+        historyTotals: historyTotalsOf(segments),
+        nextKey,
+      });
     }
     case "live":
       return liveTrades(state, action.trades, action.receivedAt);
@@ -426,13 +557,14 @@ export function tapeReducer(state: TapeState, action: TapeAction): TapeState {
           segments: [],
           historyTotals: NO_TOTALS,
           bottom: oldest === null ? { kind: "idle" } : { kind: "more", untilSecond: oldest, floorWon: 0 },
+          olderRequest: null,
           firstLiveSecond: oldestTradeSecond(head),
           holding: false,
         };
       }
       const base = { ...state, pending: [], holding: false };
       const flushed = state.pending.length > 0 ? pushHead(base, state.pending) : base;
-      return settleHistory(flushed);
+      return trimHeldRows(settleHistory(flushed));
     }
   }
 }
@@ -440,11 +572,12 @@ export function tapeReducer(state: TapeState, action: TapeAction): TapeState {
 export interface TapeView {
   readonly entries: readonly TapeEntry[];
   readonly bottom: TapeBottom;
+  readonly blocked: boolean;
 }
 
 interface CachedSegmentView {
   readonly entries: readonly TapeEntry[];
-  readonly blockedBottom: TapeBottom | null;
+  readonly blockedBottom: { readonly kind: "more"; readonly untilSecond: number; readonly floorWon: number } | null;
 }
 
 const segmentViewCache = new WeakMap<readonly TapeSegment[], Map<string, CachedSegmentView>>();
@@ -456,15 +589,19 @@ function filterSegments(segments: readonly TapeSegment[], venue: Venue, minWon: 
   if (cached !== undefined) return cached;
 
   const entries: TapeEntry[] = [];
-  let blockedBottom: TapeBottom | null = null;
+  let blockedBottom: { readonly kind: "more"; readonly untilSecond: number; readonly floorWon: number } | null = null;
+  let previousSegment: TapeSegment | null = null;
   for (const segment of segments) {
     if (segment.floorWon > minWon) {
-      blockedBottom = { kind: "more", untilSecond: segment.newestSecond, floorWon: minWon };
+      const gapUntil = previousSegment !== null && previousSegment.oldestSecond > 0 ? previousSegment.oldestSecond - 1 : segment.newestSecond;
+      const untilSecond = Math.max(segment.newestSecond, gapUntil);
+      blockedBottom = { kind: "more", untilSecond, floorWon: minWon };
       break;
     }
     for (const entry of segment.rows) {
       if (keepEntry(entry, venue, minWon)) entries.push(entry);
     }
+    previousSegment = segment;
   }
   const result: CachedSegmentView = { entries, blockedBottom };
   if (byKey === undefined) {
@@ -479,13 +616,31 @@ export function visibleEntries(state: TapeState, venue: Venue, minWon: number): 
   const headEntries = state.head.filter((entry) => keepEntry(entry, venue, minWon));
   const segmentView = filterSegments(state.segments, venue, minWon);
   const entries = segmentView.entries.length === 0 ? headEntries : headEntries.length === 0 ? segmentView.entries : [...headEntries, ...segmentView.entries];
-  const bottom: TapeBottom =
-    segmentView.blockedBottom !== null
-      ? segmentView.blockedBottom
-      : state.bottom.kind === "more" && state.bottom.floorWon !== minWon
+  const blocked = segmentView.blockedBottom !== null;
+
+  let baseBottom: TapeBottom;
+  if (segmentView.blockedBottom !== null) {
+    baseBottom = state.bottom.kind === "unavailable" ? state.bottom : segmentView.blockedBottom;
+  } else {
+    baseBottom =
+      state.bottom.kind === "more" && state.bottom.floorWon !== minWon
         ? { ...state.bottom, floorWon: minWon }
         : state.bottom;
-  return { entries, bottom };
+  }
+
+  let bottom: TapeBottom = baseBottom;
+  if (
+    state.olderRequest !== null &&
+    baseBottom.kind === "more" &&
+    state.olderRequest.floorWon === minWon &&
+    state.olderRequest.untilSecond === baseBottom.untilSecond
+  ) {
+    bottom = state.olderRequest;
+  } else if (bottom.kind === "more" && heldRowCount(state) >= MAX_HELD_ROWS && (state.holding || !blocked)) {
+    bottom = { kind: "capped" };
+  }
+
+  return { entries, bottom, blocked };
 }
 
 export function pendingTradeCount(state: TapeState, venue: Venue, minWon: number): number {

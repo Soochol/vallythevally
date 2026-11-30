@@ -605,3 +605,152 @@ test("아래로 스크롤해 hold 중일 때 실시간 체결이 와도 첫 보�
   await expect(rows(page).first()).toContainText("10:00:06");
   await expect(rows(page).first()).toHaveAttribute("data-price", "75200");
 });
+
+const clockOf = (sec: number): string => {
+  const hh = String(Math.floor(sec / 3600)).padStart(2, "0");
+  const mm = String(Math.floor((sec % 3600) / 60)).padStart(2, "0");
+  const ss = String(sec % 60).padStart(2, "0");
+  return `${hh}:${mm}:${ss}`;
+};
+
+test("바닥까지 스크롤하면 /trades/older를 이어 불러 시각이 단조 감소하고 중복 없이 장 시작 문구가 뜬다", async ({ page, scenario }) => {
+  const initial: TradePrint[] = Array.from({ length: 120 }, (_, index) => print(clockOf(36_000 - index), 71_000 - index, 10, "krx"));
+  const page1: TradePrint[] = Array.from({ length: 50 }, (_, index) => print(clockOf(35_881 - index), 70_500 - index, 20, "krx"));
+  const page2: TradePrint[] = Array.from({ length: 10 }, (_, index) => print(clockOf(35_831 - index), 70_000 - index, 30, "krx"));
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", { body: { symbol: "005930", venue: "combined", trades: initial, skippedRows: 0 } });
+  const olderQueries: { untilSec: string | null; minWon: string | null }[] = [];
+  scenario.on(
+    (url) => url.pathname === "/api/symbols/005930/trades/older",
+    (request) => {
+      const params = new URL(request.url()).searchParams;
+      olderQueries.push({ untilSec: params.get("untilSec"), minWon: params.get("minWon") });
+      const untilSec = Number(params.get("untilSec"));
+      if (untilSec >= 35_881) {
+        return { body: { symbol: "005930", venue: "combined", coverage: "collected", trades: page1, nextUntilSec: 35_831, gaps: [] } };
+      }
+      return { body: { symbol: "005930", venue: "combined", coverage: "collected", trades: page2, nextUntilSec: null, gaps: [] } };
+    },
+  );
+
+  await openTradesWindow(page, scenario);
+  await expect(rows(page).first()).toContainText("10:00:00");
+  expect(olderQueries).toHaveLength(0);
+
+  const tape = page.getByTestId("trade-tape");
+  await tape.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  await pollSaved(() => olderQueries.length).toBeGreaterThanOrEqual(1);
+  expect(olderQueries[0]).toEqual({ untilSec: "35881", minWon: "0" });
+
+  await tape.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  await pollSaved(() => olderQueries.length).toBeGreaterThanOrEqual(2);
+  await expect(page.getByTestId("trade-older")).toHaveAttribute("data-state", "start-of-day");
+  await expect(page.getByTestId("trade-older")).toContainText("09:00:00 장 시작까지 모두 봤습니다");
+
+  const visibleTimes = await tape.evaluate((element) =>
+    [...element.querySelectorAll<HTMLElement>("[data-testid=trade-row] .tr-time")].map((node) => node.textContent ?? ""),
+  );
+  expect(visibleTimes.length).toBeGreaterThan(0);
+  for (let i = 1; i < visibleTimes.length; i++) {
+    expect(visibleTimes[i]! <= visibleTimes[i - 1]!).toBe(true);
+  }
+  expect(new Set(visibleTimes).size).toBe(visibleTimes.length);
+});
+
+test("3천만 필터에서는 minWon=30000000으로 요청하고 1억으로 깊이 내린 뒤 전체로 바꾸면 막힌 지점부터 전체 기준으로 요청한다", async ({ page, scenario }) => {
+  const initialBig: TradePrint[] = Array.from({ length: 120 }, (_, index) => print(clockOf(36_000 - index), 100_000, 1_200, "krx"));
+  const olderQueries: { untilSec: number; minWon: number }[] = [];
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", { body: { symbol: "005930", venue: "combined", trades: initialBig, skippedRows: 0 } });
+  scenario.on(
+    (url) => url.pathname === "/api/symbols/005930/trades/older",
+    (request) => {
+      const params = new URL(request.url()).searchParams;
+      const untilSec = Number(params.get("untilSec"));
+      const minWon = Number(params.get("minWon"));
+      olderQueries.push({ untilSec, minWon });
+      if (minWon === 100_000_000) {
+        return {
+          body: {
+            symbol: "005930",
+            venue: "combined",
+            coverage: "collected",
+            trades: Array.from({ length: 20 }, (_, i) => print(clockOf(untilSec - i), 100_000, 1_500, "krx")),
+            nextUntilSec: untilSec - 20,
+            gaps: [],
+          },
+        };
+      }
+      if (minWon === 30_000_000) {
+        return { body: { symbol: "005930", venue: "combined", coverage: "collected", trades: [print(clockOf(untilSec), 100_000, 400, "krx")], nextUntilSec: untilSec - 5, gaps: [] } };
+      }
+      return { body: { symbol: "005930", venue: "combined", coverage: "collected", trades: [print(clockOf(untilSec), 100_000, 10, "krx")], nextUntilSec: null, gaps: [] } };
+    },
+  );
+
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), tradesMinAmount: "100m" });
+  await openTradesWindow(page, scenario);
+  await expect(rows(page).first()).toContainText("10:00:00");
+  expect(olderQueries).toHaveLength(0);
+
+  const tape = page.getByTestId("trade-tape");
+  await tape.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  await pollSaved(() => olderQueries.some((q) => q.minWon === 100_000_000)).toBe(true);
+  expect(olderQueries[0]).toEqual({ untilSec: 35_881, minWon: 100_000_000 });
+
+  const minGroup = page.getByTestId("trades-window").getByRole("group", { name: "최소 체결 금액" });
+  await minGroup.getByRole("button", { name: "3천만" }).click();
+  await pollSaved(() => olderQueries.some((q) => q.minWon === 30_000_000)).toBe(true);
+  expect(olderQueries.find((q) => q.minWon === 30_000_000)).toEqual({ untilSec: 36_000, minWon: 30_000_000 });
+
+  await minGroup.getByRole("button", { name: "전체" }).click();
+  await pollSaved(() => olderQueries.some((q) => q.minWon === 0)).toBe(true);
+  expect(olderQueries.find((q) => q.minWon === 0)).toEqual({ untilSec: 36_000, minWon: 0 });
+  await expect(page.getByTestId("trade-older")).toHaveAttribute("data-state", "start-of-day");
+});
+
+test("수집 안 된 종목은 안내 문구를 보이고 390px 폭에서 머리·새 체결 단추·상태 줄 가로 넘침이 없다", async ({ page, scenario }) => {
+  const initial: TradePrint[] = Array.from({ length: 80 }, (_, index) => print(clockOf(36_000 - index), 71_000 - index, 10, "krx"));
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", { body: { symbol: "005930", venue: "combined", trades: initial, skippedRows: 0 } });
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/trades/older", {
+    body: { symbol: "005930", venue: "combined", coverage: "symbol_not_collected", trades: [], nextUntilSec: null, gaps: [] },
+  });
+
+  const sub = await openTradesWindow(page, scenario);
+  await expect(rows(page).first()).toContainText("10:00:00");
+
+  const group = page.locator("[data-dock-group]").filter({ has: page.getByTestId("trades-window") });
+  await group.evaluate((element) => {
+    element.setAttribute("style", `${element.getAttribute("style") ?? ""};flex:none;width:390px;height:420px`);
+  });
+
+  const tape = page.getByTestId("trade-tape");
+  await tape.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  await expect(tape).toHaveAttribute("data-held", "");
+  await expect(page.getByTestId("trade-older")).toHaveAttribute("data-state", "unavailable");
+  await expect(page.getByTestId("trade-older")).toContainText("이전 체결은 수집 종목에서만 이어 봅니다");
+
+  emit(scenario, sub, [live("10:00:10", 72_000, 50, "krx")]);
+  await expect(page.getByTestId("trade-new-pill")).toHaveText("새 체결 1건 ▲");
+
+  const overflow = await page.getByTestId("trades-window").evaluate((win) => {
+    const winBox = win.getBoundingClientRect();
+    const head = win.querySelector<HTMLElement>(".tr-strips")!;
+    const pill = win.querySelector<HTMLElement>("[data-testid=trade-new-pill]")!;
+    const older = win.querySelector<HTMLElement>("[data-testid=trade-older]")!;
+    const pillBox = pill.getBoundingClientRect();
+    const olderBox = older.getBoundingClientRect();
+    return {
+      headOverflow: head.scrollWidth > head.clientWidth + 1,
+      pillOverflow: pillBox.left < winBox.left - 1 || pillBox.right > winBox.right + 1,
+      olderOverflow: older.scrollWidth > older.clientWidth + 1 || olderBox.right > winBox.right + 1,
+    };
+  });
+  expect(overflow).toEqual({ headOverflow: false, pillOverflow: false, olderOverflow: false });
+});
