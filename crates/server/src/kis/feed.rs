@@ -110,6 +110,10 @@ impl MarketSource for KisSource {
         self.gated(|market| market.trades_page(code, venue, cursor, priority))
     }
 
+    fn trades_cursor_at(&self, until_sec: u32) -> Option<Cursor> {
+        self.market.trades_cursor_at(until_sec)
+    }
+
     fn program_trades_page(&self, code: StockCode, today: KstDate, cursor: Option<Cursor>, priority: Priority) -> BoxFuture<'_, Result<TapePage<api::ProgramTradePoint>, SourceError>> {
         self.gated(|market| market.program_trades_page(code, today, cursor, priority))
     }

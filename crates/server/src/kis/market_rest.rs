@@ -504,6 +504,14 @@ impl MarketSource for KisMarket {
         })
     }
 
+    fn trades_cursor_at(&self, until_sec: u32) -> Option<Cursor> {
+        let capped = until_sec.min(86_399);
+        let hour = capped / 3600;
+        let minute = (capped % 3600) / 60;
+        let second = capped % 60;
+        Some(Cursor::new(format!("{hour:02}{minute:02}{second:02}:0")))
+    }
+
     fn program_trades_page(&self, code: StockCode, _today: KstDate, _cursor: Option<Cursor>, priority: Priority) -> BoxFuture<'_, Result<TapePage<api::ProgramTradePoint>, SourceError>> {
         Box::pin(async move {
             let query = vec![("FID_COND_MRKT_DIV_CODE", COMBINED_MARKET.into()), ("FID_INPUT_ISCD", code.as_str().into())];

@@ -2020,6 +2020,20 @@ pub struct TradeTape {
     pub trades: Vec<TradePrint>,
     /// 읽지 못해 뺀 행 수.
     pub skipped_rows: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub next_cursor: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub next_until_sec: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum TradeTapeOlderSource {
+    Collected,
+    Api,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -2033,6 +2047,12 @@ pub struct TradeTapeOlder {
     pub next_until_sec: Option<u32>,
     #[ts(type = "[number, number][]")]
     pub gaps: Vec<[i64; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub next_cursor: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub source: Option<TradeTapeOlderSource>,
 }
 
 /// 프로그램매매 한 시점(통합). 수량은 주, 금액은 원. 매수·매도는 당일 누적이고 순매수는 부호가 방향이다.

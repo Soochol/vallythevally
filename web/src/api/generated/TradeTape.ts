@@ -16,4 +16,4 @@ venue: Venue, trades: Array<TradePrint>,
 /**
  * 읽지 못해 뺀 행 수.
  */
-skippedRows: number, };
+skippedRows: number, nextCursor?: string, nextUntilSec?: number, };

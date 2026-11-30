@@ -492,3 +492,93 @@ test("hold 중에는 5,000줄이 넘어도 줄이지 않고 바닥이 capped가 
   expect(heldRowCount(afterOlder)).toBe(MAX_HELD_ROWS + 1);
   expect(visibleEntries(afterOlder, "combined", 0).bottom).toEqual({ kind: "capped" });
 });
+
+test("미수집 종목 API 폴백은 nextCursor를 이어 전달하고 source가 api가 아니면 unavailable로 멈춘다", () => {
+  const fullTape: TradeTape = {
+    symbol: "005935",
+    venue: "combined",
+    trades: [print("10:00:04", 100_000, 10), print("10:00:02", 100_000, 10)],
+    skippedRows: 0,
+    nextCursor: "CUR_FULL",
+    nextUntilSec: 36_002,
+  };
+  const firstPageTape: TradeTape = {
+    symbol: "005935",
+    venue: "combined",
+    trades: [print("10:00:04", 100_000, 10)],
+    skippedRows: 0,
+    nextCursor: "CUR_FIRST",
+    nextUntilSec: 36_004,
+  };
+  const afterHistory = run({ type: "history", tape: fullTape, floorWon: 0 }, { type: "history", tape: firstPageTape, floorWon: 0 });
+  expect(visibleEntries(afterHistory, "combined", 0).bottom).toEqual({
+    kind: "more",
+    untilSecond: 36_002,
+    floorWon: 0,
+    cursor: "CUR_FULL",
+  });
+  expect(visibleEntries(afterHistory, "combined", minAmountWon("100m")).bottom).toEqual({
+    kind: "more",
+    untilSecond: 36_002,
+    floorWon: minAmountWon("100m"),
+    cursor: "CUR_FULL",
+  });
+
+  const apiOlder: TradeTapeOlder = {
+    symbol: "005935",
+    venue: "combined",
+    coverage: "symbol_not_collected",
+    source: "api",
+    trades: [print("10:00:02", 100_000, 10), print("10:00:01", 100_000, 20)],
+    nextUntilSec: 36_000,
+    nextCursor: "CUR_OLDER_2",
+    gaps: [],
+  };
+  const afterApiOlder = tapeReducer(afterHistory, { type: "older", page: apiOlder, floorWon: 0, untilSecond: 36_002 });
+  const apiView = visibleEntries(afterApiOlder, "combined", 0);
+  expect(apiView.entries.map((entry) => (entry.kind === "trade" ? `${entry.secondOfDay}:${entry.quantity}` : "gap"))).toEqual([
+    "36004:10",
+    "36002:10",
+    "36001:20",
+  ]);
+  expect(apiView.bottom).toEqual({
+    kind: "more",
+    untilSecond: 36_000,
+    floorWon: 0,
+    cursor: "CUR_OLDER_2",
+  });
+
+  const finished = tapeReducer(afterApiOlder, {
+    type: "older",
+    floorWon: 0,
+    untilSecond: 36_000,
+    page: {
+      symbol: "005935",
+      venue: "combined",
+      coverage: "symbol_not_collected",
+      source: "api",
+      trades: [print("09:59:59", 100_000, 30)],
+      nextUntilSec: null,
+      gaps: [],
+    },
+  });
+  expect(visibleEntries(finished, "combined", 0).bottom).toEqual({ kind: "start-of-day" });
+
+  const higherFloor = tapeReducer(emptyTape, {
+    type: "history",
+    floorWon: minAmountWon("100m"),
+    tape: {
+      symbol: "005935",
+      venue: "combined",
+      trades: [],
+      skippedRows: 0,
+      nextCursor: "CUR_100M",
+      nextUntilSec: 35_000,
+    },
+  });
+  expect(visibleEntries(higherFloor, "combined", 0).bottom).toEqual({
+    kind: "more",
+    untilSecond: 35_000,
+    floorWon: 0,
+  });
+});

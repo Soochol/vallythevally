@@ -59,18 +59,16 @@ export interface TapeSegment {
 
 export type TapeBottom =
   | { readonly kind: "idle" }
-  | { readonly kind: "more"; readonly untilSecond: number; readonly floorWon: number }
+  | { readonly kind: "more"; readonly untilSecond: number; readonly floorWon: number; readonly cursor?: string }
   | { readonly kind: "loading"; readonly untilSecond: number; readonly floorWon: number }
-  | { readonly kind: "failed"; readonly untilSecond: number; readonly floorWon: number }
+  | { readonly kind: "failed"; readonly untilSecond: number; readonly floorWon: number; readonly cursor?: string }
   | { readonly kind: "start-of-day" }
   | { readonly kind: "capped" }
   | { readonly kind: "unavailable" };
 
-export interface OlderRequestState {
-  readonly kind: "loading" | "failed";
-  readonly untilSecond: number;
-  readonly floorWon: number;
-}
+export type OlderRequestState =
+  | { readonly kind: "loading"; readonly untilSecond: number; readonly floorWon: number }
+  | { readonly kind: "failed"; readonly untilSecond: number; readonly floorWon: number; readonly cursor?: string };
 
 export interface VenueTotals {
   readonly krx: number;
@@ -120,7 +118,7 @@ export type TapeAction =
   | { type: "history"; tape: TradeTape; floorWon?: number }
   | { type: "older-start"; untilSecond: number; floorWon: number }
   | { type: "older"; page: TradeTapeOlder; floorWon: number; untilSecond: number }
-  | { type: "older-failed"; untilSecond: number; floorWon: number }
+  | { type: "older-failed"; untilSecond: number; floorWon: number; cursor?: string }
   | { type: "older-abort" }
   | { type: "live"; trades: readonly FeedTrade[]; receivedAt: number }
   | { type: "link"; live: boolean; at: number }
@@ -487,15 +485,26 @@ export function tapeReducer(state: TapeState, action: TapeAction): TapeState {
       const upperBound = !state.holding && state.firstLiveSecond !== null ? state.firstLiveSecond : Infinity;
       const filtered = upperBound === Infinity ? rows : rows.filter((row) => row.secondOfDay < upperBound);
       if (filtered.length === 0) {
-        return { ...state, historyVenue: action.tape.venue, nextKey };
+        const emptyBottom: TapeBottom =
+          state.segments.length === 0 &&
+          (state.bottom.kind === "idle" || state.bottom.kind === "more") &&
+          action.tape.nextCursor !== undefined &&
+          action.tape.nextUntilSec !== undefined
+            ? { kind: "more", untilSecond: action.tape.nextUntilSec, floorWon, cursor: action.tape.nextCursor }
+            : state.bottom;
+        return { ...state, bottom: emptyBottom, historyVenue: action.tape.venue, nextKey };
       }
       const [, oldestSecond] = secondBounds(filtered);
-      const segments = replaceSecondRange(state.segments, filtered, floorWon, oldestSecond, upperBound);
+      const { segments, hasBelow } = replaceSecondRangeDetailed(state.segments, filtered, floorWon, oldestSecond, upperBound);
       const tail = segments[segments.length - 1];
-      const bottom: TapeBottom =
-        (state.bottom.kind === "idle" || state.bottom.kind === "more") && tail !== undefined
-          ? { kind: "more", untilSecond: tail.oldestSecond, floorWon: tail.floorWon }
-          : state.bottom;
+      let bottom: TapeBottom = state.bottom;
+      if ((state.bottom.kind === "idle" || state.bottom.kind === "more") && tail !== undefined && !hasBelow) {
+        const untilSecond = action.tape.nextUntilSec ?? tail.oldestSecond;
+        bottom =
+          action.tape.nextCursor !== undefined
+            ? { kind: "more", untilSecond, floorWon: tail.floorWon, cursor: action.tape.nextCursor }
+            : { kind: "more", untilSecond, floorWon: tail.floorWon };
+      }
       return trimHeldRows({
         ...state,
         segments,
@@ -508,11 +517,17 @@ export function tapeReducer(state: TapeState, action: TapeAction): TapeState {
     case "older-start":
       return { ...state, olderRequest: { kind: "loading", untilSecond: action.untilSecond, floorWon: action.floorWon } };
     case "older-failed":
-      return { ...state, olderRequest: { kind: "failed", untilSecond: action.untilSecond, floorWon: action.floorWon } };
+      return {
+        ...state,
+        olderRequest:
+          action.cursor !== undefined
+            ? { kind: "failed", untilSecond: action.untilSecond, floorWon: action.floorWon, cursor: action.cursor }
+            : { kind: "failed", untilSecond: action.untilSecond, floorWon: action.floorWon },
+      };
     case "older-abort":
       return state.olderRequest === null ? state : { ...state, olderRequest: null };
     case "older": {
-      if (action.page.coverage !== "collected") {
+      if (action.page.coverage !== "collected" && action.page.source !== "api") {
         return { ...state, bottom: { kind: "unavailable" }, olderRequest: null };
       }
       const rows = tradePrintRows(action.page.trades, state.nextKey);
@@ -526,7 +541,9 @@ export function tapeReducer(state: TapeState, action: TapeAction): TapeState {
         ? state.bottom
         : action.page.nextUntilSec === null
           ? { kind: "start-of-day" }
-          : { kind: "more", untilSecond: action.page.nextUntilSec, floorWon: action.floorWon };
+          : action.page.nextCursor !== undefined
+            ? { kind: "more", untilSecond: action.page.nextUntilSec, floorWon: action.floorWon, cursor: action.page.nextCursor }
+            : { kind: "more", untilSecond: action.page.nextUntilSec, floorWon: action.floorWon };
       return trimHeldRows({
         ...state,
         segments,
@@ -624,7 +641,9 @@ export function visibleEntries(state: TapeState, venue: Venue, minWon: number): 
   } else {
     baseBottom =
       state.bottom.kind === "more" && state.bottom.floorWon !== minWon
-        ? { ...state.bottom, floorWon: minWon }
+        ? state.bottom.floorWon < minWon && state.bottom.cursor !== undefined
+          ? { kind: "more", untilSecond: state.bottom.untilSecond, floorWon: minWon, cursor: state.bottom.cursor }
+          : { kind: "more", untilSecond: state.bottom.untilSecond, floorWon: minWon }
         : state.bottom;
   }
 

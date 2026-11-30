@@ -2,6 +2,7 @@
 import type { BookReplayCoverage } from "./BookReplayCoverage";
 import type { SymbolCode } from "./SymbolCode";
 import type { TradePrint } from "./TradePrint";
+import type { TradeTapeOlderSource } from "./TradeTapeOlderSource";
 import type { Venue } from "./Venue";
 
-export type TradeTapeOlder = { symbol: SymbolCode, venue: Venue, coverage: BookReplayCoverage, trades: Array<TradePrint>, nextUntilSec: number | null, gaps: [number, number][], };
+export type TradeTapeOlder = { symbol: SymbolCode, venue: Venue, coverage: BookReplayCoverage, trades: Array<TradePrint>, nextUntilSec: number | null, gaps: [number, number][], nextCursor?: string, source?: TradeTapeOlderSource, };

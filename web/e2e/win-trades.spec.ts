@@ -754,3 +754,72 @@ test("수집 안 된 종목은 안내 문구를 보이고 390px 폭에서 머리
   });
   expect(overflow).toEqual({ headOverflow: false, pillOverflow: false, olderOverflow: false });
 });
+
+test("미수집 종목도 API 폴백 응답이면 cursor를 이어 보내 과거 체결을 끝까지 불러온다", async ({ page, scenario }) => {
+  const initial: TradePrint[] = Array.from({ length: 120 }, (_, index) => print(clockOf(36_000 - index), 71_000 - index, 10, "krx"));
+  const olderQueries: Array<{ untilSec: number; cursor: string | null }> = [];
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", {
+    body: {
+      symbol: "005930",
+      venue: "combined",
+      trades: initial,
+      skippedRows: 0,
+      nextCursor: "API_CURSOR_1",
+      nextUntilSec: 35_881,
+    },
+  });
+  scenario.on(
+    (url) => url.pathname === "/api/symbols/005930/trades/older",
+    (request) => {
+      const params = new URL(request.url()).searchParams;
+      const untilSec = Number(params.get("untilSec"));
+      const cursor = params.get("cursor");
+      olderQueries.push({ untilSec, cursor });
+      if (cursor === "API_CURSOR_1") {
+        return {
+          body: {
+            symbol: "005930",
+            venue: "combined",
+            coverage: "symbol_not_collected",
+            source: "api",
+            trades: Array.from({ length: 60 }, (_, index) => print(clockOf(35_881 - index), 70_500 - index, 12, "krx")),
+            nextUntilSec: 35_821,
+            nextCursor: "API_CURSOR_2",
+            gaps: [],
+          },
+        };
+      }
+      return {
+        body: {
+          symbol: "005930",
+          venue: "combined",
+          coverage: "symbol_not_collected",
+          source: "api",
+          trades: [print(clockOf(35_821), 70_400, 15, "krx"), print("09:00:00", 70_000, 20, "krx")],
+          nextUntilSec: null,
+          gaps: [],
+        },
+      };
+    },
+  );
+
+  await openTradesWindow(page, scenario);
+  await expect(rows(page).first()).toContainText("10:00:00");
+  expect(olderQueries).toHaveLength(0);
+
+  const tape = page.getByTestId("trade-tape");
+  await tape.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  await pollSaved(() => olderQueries.length >= 1).toBe(true);
+  expect(olderQueries[0]).toEqual({ untilSec: 35_881, cursor: "API_CURSOR_1" });
+
+  await tape.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  await pollSaved(() => olderQueries.length >= 2).toBe(true);
+  expect(olderQueries[1]).toEqual({ untilSec: 35_821, cursor: "API_CURSOR_2" });
+
+  await expect(page.getByTestId("trade-older")).toHaveAttribute("data-state", "start-of-day");
+  await expect(page.getByTestId("trade-older")).toContainText("09:00:00 장 시작까지 모두 봤습니다");
+});
