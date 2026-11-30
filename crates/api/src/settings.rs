@@ -1,0 +1,98 @@
+use crate::config::*;
+use crate::secrets::Secret;
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use std::collections::HashMap;
+use std::net::SocketAddr;
+
+pub enum StoreSetting {
+    Postgres(Secret),
+    Memory,
+}
+
+pub struct Settings {
+    pub bind: SocketAddr,
+    pub store: StoreSetting,
+    pub ticket_seed: [u8; 32],
+    pub config: ApiConfig,
+}
+
+pub fn parse_env_file(text: &str) -> HashMap<String, String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .filter_map(|line| line.split_once('='))
+        .map(|(key, value)| {
+            let value = value.trim();
+            let unquoted = value
+                .strip_prefix('"')
+                .and_then(|rest| rest.strip_suffix('"'))
+                .or_else(|| value.strip_prefix('\'').and_then(|rest| rest.strip_suffix('\'')))
+                .unwrap_or(value);
+            (key.trim().to_owned(), unquoted.to_owned())
+        })
+        .collect()
+}
+
+impl Settings {
+    pub fn from_values(values: &HashMap<String, String>) -> Result<Self, ConfigError> {
+        let get = |name: &str| values.get(name).filter(|value| !value.is_empty());
+        let required = |name: &str| get(name).cloned().ok_or_else(|| ConfigError(format!("{name}가 필요합니다")));
+        let number = |name: &str, default: u32| get(name).map_or(Ok(default), |value| value.parse().map_err(|_| ConfigError(format!("{name}를 읽을 수 없습니다"))));
+        let endpoint = |name: &str, default: &str| IdpUrl::parse(get(name).map_or(default, String::as_str));
+        let public_url = PublicUrl::parse(&required("TIKK_API_PUBLIC_ORIGIN")?)?;
+        let bind = get("TIKK_API_BIND")
+            .map_or("127.0.0.1:8790", String::as_str)
+            .parse()
+            .map_err(|_| ConfigError("TIKK_API_BIND를 읽을 수 없습니다".into()))?;
+        let store = match (get("TIKK_API_DATABASE_URL"), get("TIKK_API_DEV_MEMORY_STORE").map(String::as_str)) {
+            (Some(url), None) => StoreSetting::Postgres(Secret::new(url.clone())),
+            (None, Some("1")) => StoreSetting::Memory,
+            _ => return Err(ConfigError("TIKK_API_DATABASE_URL 하나만 주거나, 개발용으로 TIKK_API_DEV_MEMORY_STORE=1만 줍니다".into())),
+        };
+        let ticket_seed: [u8; 32] = URL_SAFE_NO_PAD
+            .decode(required("TIKK_API_TICKET_SEED")?)
+            .ok()
+            .and_then(|bytes| bytes.try_into().ok())
+            .ok_or_else(|| ConfigError("TIKK_API_TICKET_SEED는 32바이트 base64url이어야 합니다".into()))?;
+        let optional_pair = |id_name: &str, secret_name: &str| match (get(id_name), get(secret_name)) {
+            (Some(id), Some(secret)) => Ok(Some((id.clone(), Secret::new(secret.clone())))),
+            (None, None) => Ok(None),
+            (Some(_), None) => Err(ConfigError(format!("{secret_name}가 필요합니다"))),
+            (None, Some(_)) => Err(ConfigError(format!("{id_name}가 필요합니다"))),
+        };
+        let google = match optional_pair("TIKK_API_GOOGLE_CLIENT_ID", "TIKK_API_GOOGLE_CLIENT_SECRET")? {
+            Some((client_id, client_secret)) => Some(GoogleConfig {
+                client_id,
+                client_secret,
+                authorize_url: endpoint("TIKK_API_GOOGLE_AUTHORIZE_URL", GOOGLE_AUTHORIZE_URL)?,
+                token_url: endpoint("TIKK_API_GOOGLE_TOKEN_URL", GOOGLE_TOKEN_URL)?,
+            }),
+            None => None,
+        };
+        let naver = match optional_pair("TIKK_API_NAVER_CLIENT_ID", "TIKK_API_NAVER_CLIENT_SECRET")? {
+            Some((client_id, client_secret)) => Some(NaverConfig {
+                client_id,
+                client_secret,
+                authorize_url: endpoint("TIKK_API_NAVER_AUTHORIZE_URL", NAVER_AUTHORIZE_URL)?,
+                token_url: endpoint("TIKK_API_NAVER_TOKEN_URL", NAVER_TOKEN_URL)?,
+                profile_url: endpoint("TIKK_API_NAVER_PROFILE_URL", NAVER_PROFILE_URL)?,
+            }),
+            None => None,
+        };
+        if google.is_none() && naver.is_none() {
+            return Err(ConfigError("로그인 공급자를 하나 이상 설정해야 합니다(TIKK_API_GOOGLE_CLIENT_ID 또는 TIKK_API_NAVER_CLIENT_ID)".into()));
+        }
+        let cell_count = u16::try_from(number("TIKK_API_GW_CELLS", 1)?).map_err(|_| ConfigError("TIKK_API_GW_CELLS가 너무 큽니다".into()))?;
+        let cells = CellPlan::new(cell_count, number("TIKK_API_GW_CELL_CAPACITY", DEFAULT_CELL_CAPACITY)?)?;
+        let config = ApiConfig {
+            public_url,
+            google,
+            naver,
+            cells,
+            max_accounts: number("TIKK_API_MAX_ACCOUNTS", DEFAULT_MAX_ACCOUNTS)?,
+            pending_login_limit: number("TIKK_API_PENDING_LOGIN_LIMIT", DEFAULT_PENDING_LOGIN_LIMIT)?,
+        };
+        Ok(Self { bind, store, ticket_seed, config })
+    }
+}

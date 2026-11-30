@@ -1,0 +1,45 @@
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "contract/")]
+pub enum LoginProvider {
+    Google,
+    Naver,
+}
+
+impl LoginProvider {
+    pub fn parse(text: &str) -> Option<LoginProvider> {
+        match text {
+            "google" => Some(LoginProvider::Google),
+            "naver" => Some(LoginProvider::Naver),
+            _ => None,
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            LoginProvider::Google => "google",
+            LoginProvider::Naver => "naver",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct SessionView {
+    pub provider: LoginProvider,
+    #[ts(type = "number")]
+    pub created_at: i64,
+    pub device_key_bound: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct ApiErrorBody {
+    pub code: String,
+    pub message: String,
+}

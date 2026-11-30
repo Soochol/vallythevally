@@ -1,0 +1,320 @@
+use crate::clock::Clock;
+use crate::config::ApiConfig;
+use crate::error::ApiError;
+use crate::idp::{AuthorizeParams, CodeGrant, IdpClient};
+use crate::secrets::{Secret, random_bytes, random_string, s256_challenge};
+use crate::store::{AccountSlot, CellSlot, DeviceBind, NewPendingLogin, PendingLoginSlot, SESSION_ABSOLUTE_SECONDS, SessionRecord, Store};
+use axum::body::Bytes;
+use axum::extract::{DefaultBodyLimit, Path, RawQuery, State};
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, COOKIE, LOCATION, ORIGIN, RETRY_AFTER, SET_COOKIE};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, post};
+use axum::{Json, Router};
+use contract::device::{DeviceKeyBinding, check_signed_at};
+use contract::secret::SecretText;
+use contract::session::{LoginProvider, SessionView};
+use contract::ticket::{Audience, TicketClaims, TicketGrant, TicketId, TicketPublicKey, TicketRequest, TicketSigner};
+use serde::Serialize;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+const SESSION_TOKEN_LENGTH: usize = 43;
+const LOGIN_COOKIE_SECONDS: u32 = 600;
+const BODY_LIMIT: usize = 4096;
+
+struct AppState {
+    store: Store,
+    idp: IdpClient,
+    clock: Arc<dyn Clock>,
+    config: ApiConfig,
+    signer: TicketSigner,
+    session_cookie_name: &'static str,
+    login_cookie_prefix: &'static str,
+}
+
+type Shared = State<Arc<AppState>>;
+
+pub fn router(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>) -> Router {
+    let secure = config.public_url.is_secure();
+    let state = Arc::new(AppState {
+        store,
+        idp: IdpClient::new(&config),
+        clock,
+        config,
+        signer,
+        session_cookie_name: if secure { "__Host-tikk_session" } else { "tikk_session" },
+        login_cookie_prefix: if secure { "__Host-tikk_login_" } else { "tikk_login_" },
+    });
+    Router::new()
+        .route("/v1/auth/{provider}/start", get(start_login))
+        .route("/v1/auth/{provider}/callback", get(callback))
+        .route("/v1/session", get(current_session))
+        .route("/v1/session/logout", post(logout))
+        .route("/v1/account", delete(delete_account))
+        .route("/v1/device-key", post(bind_device_key))
+        .route("/v1/tickets", post(issue_ticket))
+        .route("/v1/ticket-key", get(ticket_key))
+        .layer(DefaultBodyLimit::max(BODY_LIMIT))
+        .fallback(|| async { ApiError::not_found() })
+        .method_not_allowed_fallback(|| async { ApiError::method_not_allowed() })
+        .layer(axum::middleware::map_response(no_store))
+        .with_state(state)
+}
+
+async fn no_store(response: Response) -> Response {
+    let plain_client_error = response.status().is_client_error()
+        && response.headers().get(CONTENT_TYPE).and_then(|value| value.to_str().ok()).is_some_and(|value| value.starts_with("text/plain"));
+    let mut response = if plain_client_error { ApiError::from_rejection(response.status()).into_response() } else { response };
+    response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
+    headers
+        .get_all(COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|line| line.split(';'))
+        .filter_map(|pair| pair.trim().split_once('='))
+        .find(|(cookie_name, _)| *cookie_name == name)
+        .map(|(_, value)| value.to_owned())
+}
+
+fn redirect(location: &str) -> Response {
+    match HeaderValue::from_str(location) {
+        Ok(value) => (StatusCode::FOUND, [(LOCATION, value)]).into_response(),
+        Err(_) => ApiError::internal().into_response(),
+    }
+}
+
+fn with_cookie(mut response: Response, cookie: &str) -> Response {
+    if let Ok(value) = HeaderValue::from_str(cookie) {
+        response.headers_mut().append(SET_COOKIE, value);
+    }
+    response
+}
+
+impl AppState {
+    fn secure_suffix(&self) -> &'static str {
+        if self.config.public_url.is_secure() { "; Secure" } else { "" }
+    }
+
+    fn login_cookie(&self, idp_state: &str, value: &str, max_age: u32) -> String {
+        format!("{}{idp_state}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{}", self.login_cookie_prefix, self.secure_suffix())
+    }
+
+    fn session_cookie(&self, value: &str, max_age: i64) -> String {
+        format!("{}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{}", self.session_cookie_name, self.secure_suffix())
+    }
+
+    fn session_token(&self, headers: &HeaderMap) -> Option<String> {
+        cookie_value(headers, self.session_cookie_name).filter(|token| token.len() == SESSION_TOKEN_LENGTH)
+    }
+
+    async fn session(&self, headers: &HeaderMap) -> Result<(String, SessionRecord), ApiError> {
+        let token = self.session_token(headers).ok_or_else(ApiError::unauthorized)?;
+        let record = self.store.touch_session(&token, self.clock.now_secs()).await?.ok_or_else(ApiError::unauthorized)?;
+        Ok((token, record))
+    }
+
+    fn enabled_provider(&self, raw: &str) -> Result<LoginProvider, ApiError> {
+        let provider = LoginProvider::parse(raw).ok_or_else(ApiError::provider_not_found)?;
+        if !self.idp.is_enabled(provider) {
+            return Err(ApiError::provider_disabled());
+        }
+        Ok(provider)
+    }
+
+    fn require_same_origin_json(&self, headers: &HeaderMap) -> Result<(), ApiError> {
+        let same_origin = headers.get(ORIGIN).and_then(|value| value.to_str().ok()) == Some(self.config.public_url.origin());
+        if !same_origin {
+            return Err(ApiError::forbidden());
+        }
+        let is_json = headers
+            .get(CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.split(';').next())
+            .is_some_and(|essence| essence.trim().eq_ignore_ascii_case("application/json"));
+        if !is_json {
+            return Err(ApiError::unsupported_media_type());
+        }
+        Ok(())
+    }
+
+    fn landing(&self, refusal: Option<Refusal>) -> String {
+        match refusal {
+            None => format!("{}/", self.config.public_url.origin()),
+            Some(refusal) => format!("{}/?login=error&reason={}", self.config.public_url.origin(), refusal.code()),
+        }
+    }
+}
+
+async fn start_login(State(state): Shared, Path(provider): Path<String>) -> Result<Response, ApiError> {
+    let provider = state.enabled_provider(&provider)?;
+    let now = state.clock.now_secs();
+    state.store.purge_expired(now).await?;
+    let idp_state = random_string(32);
+    let browser_secret = random_string(32);
+    let nonce = random_string(32);
+    let idp_code_verifier = match provider {
+        LoginProvider::Google => Some(random_string(32)),
+        LoginProvider::Naver => None,
+    };
+    let code_challenge = idp_code_verifier.as_deref().map(s256_challenge);
+    let pending = NewPendingLogin { idp_state: &idp_state, provider, browser_secret: &browser_secret, nonce: &nonce, idp_code_verifier: idp_code_verifier.as_deref() };
+    if state.store.insert_pending_login(pending, now, state.config.pending_login_limit).await? == PendingLoginSlot::Full {
+        return Ok(login_busy_page());
+    }
+    let authorize = state
+        .idp
+        .authorize_url(provider, AuthorizeParams { state: &idp_state, nonce: &nonce, code_challenge: code_challenge.as_deref() })
+        .ok_or_else(ApiError::provider_disabled)?;
+    Ok(with_cookie(redirect(authorize.as_str()), &state.login_cookie(&idp_state, &browser_secret, LOGIN_COOKIE_SECONDS)))
+}
+
+fn login_error_page() -> Response {
+    let body = "<!doctype html><meta charset=\"utf-8\"><title>로그인 실패</title><p>로그인을 마치지 못했습니다. 처음 화면에서 로그인을 다시 시작하세요.</p>";
+    (StatusCode::BAD_REQUEST, [(CONTENT_TYPE, "text/html; charset=utf-8")], body).into_response()
+}
+
+fn login_busy_page() -> Response {
+    let body = "<!doctype html><meta charset=\"utf-8\"><title>로그인 대기</title><p>로그인 요청이 많아 잠시 받지 않습니다. 잠시 뒤 다시 시작하세요.</p>";
+    (StatusCode::SERVICE_UNAVAILABLE, [(CONTENT_TYPE, "text/html; charset=utf-8"), (RETRY_AFTER, "60")], body).into_response()
+}
+
+#[derive(Clone, Copy)]
+enum Refusal {
+    Cancelled,
+    IdpFailed,
+    AccountLimit,
+}
+
+impl Refusal {
+    fn code(self) -> &'static str {
+        match self {
+            Refusal::Cancelled => "cancelled",
+            Refusal::IdpFailed => "idp_failed",
+            Refusal::AccountLimit => "account_limit",
+        }
+    }
+}
+
+async fn callback(State(state): Shared, Path(provider): Path<String>, RawQuery(raw): RawQuery, headers: HeaderMap) -> Result<Response, ApiError> {
+    let provider = state.enabled_provider(&provider)?;
+    let query: HashMap<String, String> = url::form_urlencoded::parse(raw.unwrap_or_default().as_bytes()).into_owned().collect();
+    let Some(idp_state) = query.get("state") else { return Ok(login_error_page()) };
+    let Some(browser_secret) = cookie_value(&headers, &format!("{}{idp_state}", state.login_cookie_prefix)) else { return Ok(login_error_page()) };
+    let now = state.clock.now_secs();
+    let Some(pending) = state.store.take_pending_login(provider, idp_state, &browser_secret, now).await? else { return Ok(login_error_page()) };
+    let clear = state.login_cookie(idp_state, "", 0);
+    let admission = if query.contains_key("error") {
+        Err(Refusal::Cancelled)
+    } else if let Some(code) = query.get("code") {
+        let grant = CodeGrant { code, state: idp_state, nonce: &pending.nonce, code_verifier: pending.idp_code_verifier.as_ref().map(Secret::expose), now_secs: now };
+        match state.idp.subject(provider, grant).await {
+            Ok(subject) => match state.store.account_for_identity(provider, &subject, now, state.config.max_accounts).await? {
+                AccountSlot::Existing(account) | AccountSlot::Created(account) => Ok(account),
+                AccountSlot::Full => Err(Refusal::AccountLimit),
+            },
+            Err(failure) => {
+                tracing::warn!(provider = provider.as_str(), reason = failure.0, "IdP 로그인 실패");
+                Err(Refusal::IdpFailed)
+            }
+        }
+    } else {
+        Err(Refusal::IdpFailed)
+    };
+    let response = match admission {
+        Err(refusal) => redirect(&state.landing(Some(refusal))),
+        Ok(account) => {
+            let session = random_string(32);
+            state.store.insert_session(&session, account, now).await?;
+            tracing::info!(provider = provider.as_str(), account = %account.to_base64url(), "로그인");
+            with_cookie(redirect(&state.landing(None)), &state.session_cookie(&session, SESSION_ABSOLUTE_SECONDS))
+        }
+    };
+    Ok(with_cookie(response, &clear))
+}
+
+fn view(record: &SessionRecord) -> SessionView {
+    SessionView { provider: record.provider, created_at: record.created_at, device_key_bound: record.device_key.is_some() }
+}
+
+async fn current_session(State(state): Shared, headers: HeaderMap) -> Result<Json<SessionView>, ApiError> {
+    let (_, record) = state.session(&headers).await?;
+    Ok(Json(view(&record)))
+}
+
+fn clearing(state: &AppState) -> Response {
+    with_cookie(StatusCode::NO_CONTENT.into_response(), &state.session_cookie("", 0))
+}
+
+async fn logout(State(state): Shared, headers: HeaderMap) -> Result<Response, ApiError> {
+    state.require_same_origin_json(&headers)?;
+    if let Some(token) = state.session_token(&headers) {
+        state.store.revoke_session(&token).await?;
+    }
+    Ok(clearing(&state))
+}
+
+async fn delete_account(State(state): Shared, headers: HeaderMap) -> Result<Response, ApiError> {
+    state.require_same_origin_json(&headers)?;
+    let (_, record) = state.session(&headers).await?;
+    state.store.delete_account(record.account).await?;
+    tracing::info!(account = %record.account.to_base64url(), "계정 삭제");
+    Ok(clearing(&state))
+}
+
+fn parse_body<T: serde::de::DeserializeOwned>(body: &Bytes) -> Result<T, ApiError> {
+    serde_json::from_slice(body).map_err(|_| ApiError::invalid_request("본문 형식이 맞지 않습니다"))
+}
+
+async fn bind_device_key(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<Json<SessionView>, ApiError> {
+    state.require_same_origin_json(&headers)?;
+    let (token, record) = state.session(&headers).await?;
+    let binding: DeviceKeyBinding = parse_body(&body)?;
+    check_signed_at(binding.signed_at_ms, state.clock.now_ms()).map_err(|_| ApiError::stale_signature())?;
+    let key = binding.verified_key().ok_or_else(ApiError::bad_signature)?;
+    match state.store.bind_device_key(&token, key).await? {
+        DeviceBind::Bound | DeviceBind::AlreadyBound => Ok(Json(SessionView { device_key_bound: true, ..view(&record) })),
+        DeviceBind::OtherKeyBound => Err(ApiError::device_key_bound()),
+        DeviceBind::NoSession => Err(ApiError::unauthorized()),
+    }
+}
+
+async fn issue_ticket(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<Json<TicketGrant>, ApiError> {
+    state.require_same_origin_json(&headers)?;
+    let (token, record) = state.session(&headers).await?;
+    let request: TicketRequest = parse_body(&body)?;
+    let device_key = record.device_key.ok_or_else(ApiError::device_key_required)?;
+    let now_ms = state.clock.now_ms();
+    check_signed_at(request.signed_at_ms, now_ms).map_err(|_| ApiError::stale_signature())?;
+    let signed = TicketRequest::signing_input(request.audience, request.signed_at_ms);
+    if !device_key.verify(signed.as_bytes(), &request.signature) {
+        return Err(ApiError::bad_signature());
+    }
+    if !state.store.advance_ticket_mark(&token, request.signed_at_ms).await? {
+        return Err(ApiError::replayed_signature());
+    }
+    let cell = match request.audience {
+        Audience::Rt => None,
+        Audience::Gw => match state.store.assign_cell(record.account, state.config.cells).await? {
+            CellSlot::Assigned(cell) => Some(cell),
+            CellSlot::Full => return Err(ApiError::cells_full()),
+        },
+    };
+    let claims = TicketClaims::new(request.audience, cell, record.account, device_key.fingerprint(), TicketId::from_bytes(random_bytes()), now_ms.div_euclid(1000))
+        .map_err(|_| ApiError::internal())?;
+    Ok(Json(TicketGrant { ticket: SecretText::new(state.signer.sign(&claims)), audience: request.audience, expires_at: claims.expires_at(), cell }))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TicketKeyView {
+    public_key: TicketPublicKey,
+}
+
+async fn ticket_key(State(state): Shared) -> Json<TicketKeyView> {
+    Json(TicketKeyView { public_key: state.signer.public_key() })
+}

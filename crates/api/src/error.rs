@@ -1,0 +1,106 @@
+use axum::Json;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use contract::session::ApiErrorBody;
+
+#[derive(Debug)]
+pub struct ApiError {
+    status: StatusCode,
+    code: &'static str,
+    message: &'static str,
+}
+
+impl ApiError {
+    const fn new(status: StatusCode, code: &'static str, message: &'static str) -> Self {
+        Self { status, code, message }
+    }
+
+    pub const fn status(&self) -> StatusCode {
+        self.status
+    }
+
+    pub const fn code(&self) -> &'static str {
+        self.code
+    }
+
+    pub const fn invalid_request(message: &'static str) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, "invalid_request", message)
+    }
+
+    pub const fn provider_not_found() -> Self {
+        Self::new(StatusCode::NOT_FOUND, "provider_not_found", "지원하지 않는 로그인 방식입니다")
+    }
+
+    pub const fn provider_disabled() -> Self {
+        Self::new(StatusCode::BAD_REQUEST, "provider_disabled", "비활성화된 로그인 방식입니다")
+    }
+
+    pub const fn not_found() -> Self {
+        Self::new(StatusCode::NOT_FOUND, "not_found", "없는 길입니다")
+    }
+
+    pub const fn method_not_allowed() -> Self {
+        Self::new(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed", "허용하지 않는 메서드입니다")
+    }
+
+    pub const fn unauthorized() -> Self {
+        Self::new(StatusCode::UNAUTHORIZED, "unauthorized", "로그인이 필요합니다")
+    }
+
+    pub const fn forbidden() -> Self {
+        Self::new(StatusCode::FORBIDDEN, "forbidden", "이 출처의 요청만 받습니다")
+    }
+
+    pub const fn unsupported_media_type() -> Self {
+        Self::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_media_type", "본문은 application/json이어야 합니다")
+    }
+
+    pub const fn bad_signature() -> Self {
+        Self::new(StatusCode::UNAUTHORIZED, "bad_signature", "기기 서명이 맞지 않습니다")
+    }
+
+    pub const fn stale_signature() -> Self {
+        Self::new(StatusCode::UNAUTHORIZED, "stale_signature", "기기 서명 시각이 허용 범위 밖입니다")
+    }
+
+    pub const fn replayed_signature() -> Self {
+        Self::new(StatusCode::CONFLICT, "replayed_signature", "이미 쓴 기기 서명입니다")
+    }
+
+    pub const fn device_key_required() -> Self {
+        Self::new(StatusCode::CONFLICT, "device_key_required", "세션에 기기 서명 키가 없습니다")
+    }
+
+    pub const fn device_key_bound() -> Self {
+        Self::new(StatusCode::CONFLICT, "device_key_bound", "세션에 다른 기기 서명 키가 묶여 있습니다")
+    }
+
+    pub const fn cells_full() -> Self {
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, "cells_full", "게이트웨이 셀에 자리가 없습니다")
+    }
+
+    pub const fn from_rejection(status: StatusCode) -> Self {
+        match status.as_u16() {
+            413 => Self::new(StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large", "본문이 너무 큽니다"),
+            _ => Self::new(StatusCode::BAD_REQUEST, "invalid_request", "요청을 처리할 수 없습니다"),
+        }
+    }
+
+    pub const fn internal() -> Self {
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "서버 오류입니다")
+    }
+}
+
+impl From<sqlx::Error> for ApiError {
+    fn from(error: sqlx::Error) -> Self {
+        tracing::error!(%error, "저장소 오류");
+        Self::internal()
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let body = ApiErrorBody { code: self.code.to_owned(), message: self.message.to_owned() };
+        (self.status, Json(body)).into_response()
+    }
+}

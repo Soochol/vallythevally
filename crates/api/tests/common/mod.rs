@@ -1,0 +1,212 @@
+#![allow(dead_code)]
+use account_server::fake_idp::{ClientCredentials, FakeIdp};
+use api::Secret;
+use api::clock::ManualClock;
+use api::config::{ApiConfig, CellPlan, GoogleConfig, IdpUrl, NaverConfig, PublicUrl};
+use api::store::Store;
+use contract::device::{DeviceKeyBinding, DevicePublicKey, DeviceSignature};
+use contract::ticket::{Audience, TicketPublicKey, TicketRequest, TicketSigner};
+use ring::rand::SystemRandom;
+use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use url::Url;
+
+pub const START_SECS: i64 = 1_800_000_000;
+pub const GOOGLE_SECRET: &str = "google-secret-must-not-leak-7f3a";
+pub const NAVER_SECRET: &str = "naver-secret-must-not-leak-91bc";
+pub const TICKET_SEED: [u8; 32] = [7; 32];
+
+pub async fn fresh_store() -> Store {
+    let Ok(admin) = std::env::var("TIKK_API_TEST_DATABASE_URL") else { return Store::memory() };
+    let mut suffix = [0u8; 8];
+    getrandom::fill(&mut suffix).unwrap();
+    let name = format!("tikk_api_test_{}", suffix.iter().map(|b| format!("{b:02x}")).collect::<String>());
+    let pool = sqlx::PgPool::connect(&admin).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}"))).execute(&pool).await.unwrap();
+    pool.close().await;
+    let mut url = Url::parse(&admin).unwrap();
+    url.set_path(&name);
+    Store::postgres(url.as_str()).await.unwrap()
+}
+
+pub struct Harness {
+    pub clock: Arc<ManualClock>,
+    pub idp: FakeIdp,
+    pub base: String,
+    pub ticket_key: TicketPublicKey,
+}
+
+pub struct Options {
+    pub cells: CellPlan,
+    pub max_accounts: u32,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options { cells: CellPlan::new(2, 250).unwrap(), max_accounts: 100 }
+    }
+}
+
+impl Harness {
+    pub async fn start() -> Harness {
+        Harness::start_with(Options::default()).await
+    }
+
+    pub async fn start_with(options: Options) -> Harness {
+        let idp_clock = Arc::new(account_server::ManualClock::new(account_server::UnixSeconds(START_SECS)));
+        let idp = FakeIdp::start(
+            ClientCredentials { id: "google-client".into(), secret: GOOGLE_SECRET.into() },
+            ClientCredentials { id: "naver-client".into(), secret: NAVER_SECRET.into() },
+            idp_clock,
+        )
+        .await;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let config = ApiConfig {
+            public_url: PublicUrl::parse(&base).unwrap(),
+            google: Some(GoogleConfig {
+                client_id: "google-client".into(),
+                client_secret: Secret::new(GOOGLE_SECRET),
+                authorize_url: IdpUrl::parse(&idp.url("/google/authorize")).unwrap(),
+                token_url: IdpUrl::parse(&idp.url("/google/token")).unwrap(),
+            }),
+            naver: Some(NaverConfig {
+                client_id: "naver-client".into(),
+                client_secret: Secret::new(NAVER_SECRET),
+                authorize_url: IdpUrl::parse(&idp.url("/naver/authorize")).unwrap(),
+                token_url: IdpUrl::parse(&idp.url("/naver/token")).unwrap(),
+                profile_url: IdpUrl::parse(&idp.url("/naver/profile")).unwrap(),
+            }),
+            cells: options.cells,
+            max_accounts: options.max_accounts,
+            pending_login_limit: 100,
+        };
+        let clock = Arc::new(ManualClock::new(START_SECS * 1000));
+        let signer = TicketSigner::from_seed(&TICKET_SEED).unwrap();
+        let ticket_key = signer.public_key();
+        let app = api::router(config, fresh_store().await, signer, clock.clone());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        Harness { clock, idp, base, ticket_key }
+    }
+
+    pub fn now_ms(&self) -> i64 {
+        use api::clock::Clock;
+        self.clock.now_ms()
+    }
+
+    pub fn browser(&self) -> Browser {
+        Browser { http: reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap(), base: self.base.clone(), cookies: BTreeMap::new(), set_cookies: Vec::new() }
+    }
+
+    pub async fn login(&self, provider: &str, subject: &str) -> Browser {
+        let mut browser = self.browser();
+        let landing = self.login_into(&mut browser, provider, subject).await;
+        assert_eq!(landing, format!("{}/", self.base));
+        browser
+    }
+
+    pub async fn login_into(&self, browser: &mut Browser, provider: &str, subject: &str) -> String {
+        self.idp.set_subject(subject);
+        let start = browser.get(&format!("{}/v1/auth/{provider}/start", self.base)).await;
+        let authorize = location(&start);
+        let idp = browser.get(authorize.as_str()).await;
+        let callback = location(&idp);
+        let done = browser.get(callback.as_str()).await;
+        location(&done).to_string()
+    }
+}
+
+pub fn location(response: &reqwest::Response) -> Url {
+    assert_eq!(response.status(), 302, "리다이렉트여야 한다");
+    Url::parse(response.headers()["location"].to_str().unwrap()).unwrap()
+}
+
+pub struct Browser {
+    pub http: reqwest::Client,
+    pub base: String,
+    pub cookies: BTreeMap<String, String>,
+    pub set_cookies: Vec<String>,
+}
+
+impl Browser {
+    fn cookie_line(&self) -> String {
+        self.cookies.iter().map(|(name, value)| format!("{name}={value}")).collect::<Vec<_>>().join("; ")
+    }
+
+    fn remember(&mut self, response: &reqwest::Response) {
+        for value in response.headers().get_all("set-cookie") {
+            let line = value.to_str().unwrap().to_owned();
+            let (name, cookie_value) = line.split(';').next().unwrap().split_once('=').unwrap();
+            if cookie_value.is_empty() {
+                self.cookies.remove(name);
+            } else {
+                self.cookies.insert(name.to_owned(), cookie_value.to_owned());
+            }
+            self.set_cookies.push(line);
+        }
+    }
+
+    pub async fn get(&mut self, url: &str) -> reqwest::Response {
+        let mut request = self.http.get(url);
+        if url.starts_with(&self.base) && !self.cookies.is_empty() {
+            request = request.header("cookie", self.cookie_line());
+        }
+        let response = request.send().await.unwrap();
+        if url.starts_with(&self.base) {
+            self.remember(&response);
+        }
+        response
+    }
+
+    pub async fn send(&mut self, method: reqwest::Method, path: &str, body: &str) -> reqwest::Response {
+        let origin = self.base.clone();
+        self.send_from(method, path, body, &origin).await
+    }
+
+    pub async fn send_from(&mut self, method: reqwest::Method, path: &str, body: &str, origin: &str) -> reqwest::Response {
+        let mut request = self.http.request(method, format!("{}{path}", self.base)).header("origin", origin).header("content-type", "application/json").body(body.to_owned());
+        if !self.cookies.is_empty() {
+            request = request.header("cookie", self.cookie_line());
+        }
+        let response = request.send().await.unwrap();
+        self.remember(&response);
+        response
+    }
+
+    pub async fn post(&mut self, path: &str, body: &str) -> reqwest::Response {
+        self.send(reqwest::Method::POST, path, body).await
+    }
+}
+
+pub struct Device {
+    pair: EcdsaKeyPair,
+    rng: SystemRandom,
+}
+
+impl Device {
+    pub fn new() -> Device {
+        let rng = SystemRandom::new();
+        let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
+        Device { pair: EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng).unwrap(), rng }
+    }
+
+    pub fn public_key(&self) -> DevicePublicKey {
+        DevicePublicKey::parse(self.pair.public_key().as_ref()).unwrap()
+    }
+
+    pub fn sign(&self, text: &str) -> DeviceSignature {
+        DeviceSignature::from_bytes(self.pair.sign(&self.rng, text.as_bytes()).unwrap().as_ref().try_into().unwrap())
+    }
+
+    pub fn binding(&self, signed_at_ms: i64) -> String {
+        let public_key = self.public_key();
+        let binding = DeviceKeyBinding { public_key, signed_at_ms, signature: self.sign(&DeviceKeyBinding::signing_input(&public_key, signed_at_ms)) };
+        serde_json::to_string(&binding).unwrap()
+    }
+
+    pub fn ticket_request(&self, audience: Audience, signed_at_ms: i64) -> String {
+        let request = TicketRequest { audience, signed_at_ms, signature: self.sign(&TicketRequest::signing_input(audience, signed_at_ms)) };
+        serde_json::to_string(&request).unwrap()
+    }
+}
