@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DENSITY_SCALE } from "../persist/density";
-import { findDensityScaleViolations, findLadderScaleViolations, findStickyStripBgViolations, findUi2Violations, findUndefinedTokens, findWindowRowFontSizeViolations, folderOf, type SourceFile } from "./styleRules";
+import { findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findStickyStripBgViolations, findUi2Violations, findUndefinedTokens, findWindowRowFontSizeViolations, folderOf, LIST_ROW_TSX_PATHS, type SourceFile } from "./styleRules";
 
 const TOKENS_PATH = "/src/styles/tokens.css";
 const TOKENS_TEXT = ":root { --text: #fff; --size-3: 3px; }";
@@ -230,5 +230,32 @@ describe("밀도 표 정합", () => {
       "compact --mw-row-fs: var(--fs-s) !== var(--fs-row-3)",
       "compact --mw-row-fs: 12 !== 13px",
     ]);
+  });
+});
+
+describe("목록 행 TSX 글자 유틸리티", () => {
+  it("대상 파일에서 text-row* 밖의 글자 크기 유틸리티나 인라인 fontSize를 쓰면 잡는다", () => {
+    const bad: SourceFile = {
+      path: "/src/features/watch/WatchRow.tsx",
+      text: `const a = <span className="text-b phone:text-m text-xs text-[12px] text-[var(--fs-s)]" style={{ fontSize: 13 }} />;`,
+    };
+    expect(findListRowTsxFontViolations([bad]).map((violation) => violation.detail)).toEqual([
+      "text-b",
+      "text-m",
+      "text-xs",
+      "text-[12px]",
+      "text-[var(--fs-s)]",
+      "fontSize: 13",
+    ]);
+    const ok: SourceFile = {
+      path: "/src/features/watch/WatchRow.tsx",
+      text: `const a = <span className="text-row text-row-sub text-row-note text-right text-text-2 text-[var(--on-data)]" style={{ fontSize: "var(--fs-row)" }} />;`,
+    };
+    expect(findListRowTsxFontViolations([ok])).toEqual([]);
+  });
+
+  it("관심종목·스크리너 행 TSX 네 파일이 모두 존재하고 text-row*만 쓴다", () => {
+    for (const path of LIST_ROW_TSX_PATHS) expect(rawSources[path], path).toBeDefined();
+    expect(findListRowTsxFontViolations(sources)).toEqual([]);
   });
 });

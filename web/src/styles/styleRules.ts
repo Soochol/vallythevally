@@ -446,3 +446,37 @@ export function findLadderScaleViolations(marketWindowPath: string, marketWindow
   }
   return violations;
 }
+
+export const LIST_ROW_TSX_PATHS: readonly string[] = [
+  "/src/features/watch/WatchRow.tsx",
+  "/src/features/watch/QuoteCells.tsx",
+  "/src/features/list/listRow.tsx",
+  "/src/features/screener/ResultTable.tsx",
+];
+
+const FORBIDDEN_ROW_TEXT_UTILITY = /(?:^|[\s"'`:])(text-(?:xs|s|b|m|l|h|xl|display|title|lead))(?![\w-])/g;
+const FORBIDDEN_ROW_ARBITRARY_TEXT_SIZE = /(?:^|[\s"'`:])(text-\[(?:[\d.]+(?:px|r?em)|length:[^\]]+|var\(\s*--(?:fs|list-fs|size)[\w-]*\s*\))\])/g;
+const ALLOWED_INLINE_ROW_FONT_SIZE = /^var\(\s*--fs-row(?:-sub|-note)?\s*\)$/;
+
+export function findListRowTsxFontViolations(files: readonly SourceFile[], targetPaths: readonly string[] = LIST_ROW_TSX_PATHS): RuleViolation[] {
+  const targets = new Set(targetPaths);
+  const violations: RuleViolation[] = [];
+  for (const file of files) {
+    if (!targets.has(file.path)) continue;
+    const scanned = scanScript(file.text);
+    for (const literal of scanned.literals) {
+      for (const match of literal.matchAll(FORBIDDEN_ROW_TEXT_UTILITY)) {
+        violations.push({ path: file.path, rule: "목록 행 TSX 글자 유틸리티", detail: match[1]! });
+      }
+      for (const match of literal.matchAll(FORBIDDEN_ROW_ARBITRARY_TEXT_SIZE)) {
+        violations.push({ path: file.path, rule: "목록 행 TSX 글자 유틸리티", detail: match[1]! });
+      }
+    }
+    for (const value of scriptValues(scanned.code, SCRIPT_SIZE_KEY)) {
+      if (!ALLOWED_INLINE_ROW_FONT_SIZE.test(withoutImportant(value))) {
+        violations.push({ path: file.path, rule: "목록 행 TSX 글자 유틸리티", detail: `fontSize: ${value}` });
+      }
+    }
+  }
+  return violations;
+}

@@ -33,7 +33,7 @@ import { useWindowVisible } from "../workspace/windowVisibility";
 import { ChevronIcon, CloseIcon, CopyIcon, PlusIcon } from "../icons";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { Kbd } from "../ui/Kbd";
-import { ListHead } from "../list/listRow";
+import { ListHead } from "../list/ListHead";
 import { columnTemplate, fitColumns, type WatchVariant } from "./columns";
 import { GroupHead, type HeadDrop, REFUSAL_NOTE, UngroupedHead } from "./GroupHead";
 import { type GroupNaming, setCollapsed, startGroup } from "./groupActions";
