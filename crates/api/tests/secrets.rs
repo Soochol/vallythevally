@@ -74,7 +74,8 @@ async fn secrets_never_reach_logs_the_audit_log_or_the_database() {
     secrets.extend(failing.cookies.values().cloned());
     let idp = failing.get(common::location(&start).as_str()).await;
     let callback = common::location(&idp);
-    secrets.extend(callback.query_pairs().filter(|(name, _)| name == "code").map(|(_, value)| value.into_owned()));
+    let code = callback.query_pairs().find(|(name, _)| name == "code").map(|(_, value)| value.into_owned()).expect("IdP 인가 코드");
+    secrets.push(code.clone());
     let refused = failing.get(callback.as_str()).await;
     assert_eq!(common::location(&refused).query(), Some("login=error&reason=idp_failed"));
     harness.idp.set_fault(Fault::None);
@@ -84,17 +85,22 @@ async fn secrets_never_reach_logs_the_audit_log_or_the_database() {
     assert!(audit_text.contains("ticket_refused"));
     assert_eq!(naver.post("/v1/session/logout", "{}").await.status(), 204);
     let database = match &harness.store_url {
-        Some(url) => postgres_rows(url).await,
-        None => String::new(),
+        Some(url) => Some(postgres_rows(url).await),
+        None => {
+            eprintln!("TIKK_API_TEST_DATABASE_URL이 없어 Postgres 행 검사를 건너뛴다");
+            None
+        }
     };
     let log_text = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
     assert!(log_text.contains("로그인"), "로그가 실제로 잡혀야 한다");
     assert!(log_text.contains("IdP 로그인 실패"));
-    secrets.retain(|secret| secret.len() >= 16);
-    assert!(secrets.len() >= 8, "{secrets:?}");
+    secrets.retain(|secret| !secret.is_empty());
+    assert!(secrets.contains(&code) && secrets.len() >= 9, "{secrets:?}");
     for secret in &secrets {
         assert!(!log_text.contains(secret.as_str()), "로그에 비밀값이 있다");
         assert!(!audit_text.contains(secret.as_str()), "감사 로그에 비밀값이 있다");
-        assert!(!database.contains(secret.as_str()), "DB에 비밀값이 있다");
+        if let Some(database) = &database {
+            assert!(!database.contains(secret.as_str()), "DB에 비밀값이 있다");
+        }
     }
 }

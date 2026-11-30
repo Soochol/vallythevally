@@ -27,6 +27,7 @@ async fn a_user_reads_their_own_audit_chain_and_it_verifies() {
 
     let all = page(&mut laptop, "").await;
     assert!(!all.more);
+    assert_eq!((all.head_seq, all.head_hash), (5, all.records.last().unwrap().hash));
     assert_eq!(verify_chain(AuditHash::GENESIS, 0, &all.records).unwrap(), all.records.last().unwrap().hash);
     let entries: Vec<_> = all.records.iter().map(|record| record.entry().unwrap()).collect();
     assert_eq!(
@@ -77,4 +78,23 @@ async fn postgres_refuses_to_rewrite_or_remove_audit_rows_while_the_account_exis
     assert_eq!(browser.send(reqwest::Method::DELETE, "/v1/account", "{}").await.status(), 204);
     let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM audit_log").fetch_one(&pool).await.unwrap();
     assert_eq!(left, 0);
+}
+
+#[tokio::test]
+async fn refused_ticket_signatures_are_recorded_once_per_window() {
+    let harness = Harness::start().await;
+    let device = Device::new();
+    let mut browser = harness.login("google", "flooded").await;
+    assert_eq!(browser.post("/v1/device-key", &device.binding(harness.now_ms())).await.status(), 200);
+    let forger = Device::new();
+    for offset in 0..50 {
+        assert_eq!(browser.post("/v1/tickets", &forger.ticket_request(Audience::Rt, harness.now_ms() + offset)).await.status(), 401);
+    }
+    let refused = |page: &AuditPage| page.records.iter().filter(|record| matches!(record.entry().unwrap().event, AuditEvent::TicketRefused { .. })).count();
+    assert_eq!(refused(&page(&mut browser, "").await), 1);
+    harness.clock.advance_ms(contract::audit::TICKET_REFUSAL_AUDIT_WINDOW_MS);
+    assert_eq!(browser.post("/v1/tickets", &forger.ticket_request(Audience::Rt, harness.now_ms())).await.status(), 401);
+    let after_window = page(&mut browser, "").await;
+    assert_eq!(refused(&after_window), 2);
+    verify_chain(AuditHash::GENESIS, 0, &after_window.records).unwrap();
 }

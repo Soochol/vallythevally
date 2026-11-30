@@ -11,7 +11,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
-use contract::audit::{AuditEvent, AuditPage, MAX_AUDIT_PAGE};
+use contract::audit::{AuditEvent, AuditPage, MAX_AUDIT_PAGE, TICKET_REFUSAL_AUDIT_WINDOW_MS};
 use contract::device::{DeviceKeyBinding, check_signed_at};
 use contract::secret::SecretText;
 use contract::session::{LoginProvider, SessionView};
@@ -257,10 +257,11 @@ fn clearing(state: &AppState) -> Response {
 async fn logout(State(state): Shared, headers: HeaderMap) -> Result<Response, ApiError> {
     state.require_same_origin_json(&headers)?;
     if let Some(token) = state.session_token(&headers) {
-        if let Some(record) = state.store.touch_session(&token, state.clock.now_secs()).await? {
+        let record = state.store.touch_session(&token, state.clock.now_secs()).await?;
+        state.store.revoke_session(&token).await?;
+        if let Some(record) = record {
             state.store.append_audit(record.account, state.clock.now_ms(), record.device_key.map(|key| key.fingerprint()), AuditEvent::Logout).await?;
         }
-        state.store.revoke_session(&token).await?;
     }
     Ok(clearing(&state))
 }
@@ -303,7 +304,9 @@ async fn issue_ticket(State(state): Shared, headers: HeaderMap, body: Bytes) -> 
     check_signed_at(request.signed_at_ms, now_ms).map_err(|_| ApiError::stale_signature())?;
     let signed = TicketRequest::signing_input(request.audience, request.signed_at_ms);
     if !device_key.verify(signed.as_bytes(), &request.signature) {
-        state.store.append_audit(record.account, now_ms, Some(device_key.fingerprint()), AuditEvent::TicketRefused { audience: request.audience }).await?;
+        if state.store.claim_refusal_audit(&token, now_ms, TICKET_REFUSAL_AUDIT_WINDOW_MS).await? {
+            state.store.append_audit(record.account, now_ms, Some(device_key.fingerprint()), AuditEvent::TicketRefused { audience: request.audience }).await?;
+        }
         return Err(ApiError::bad_signature());
     }
     if !state.store.advance_ticket_mark(&token, request.signed_at_ms).await? {

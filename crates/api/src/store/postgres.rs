@@ -409,6 +409,22 @@ impl PgStore {
             .into_iter()
             .map(|row| Ok(AuditRecord { seq: row.get("seq"), prev_hash: hash(row.get("prev_hash"))?, hash: hash(row.get("hash"))?, entry: row.get("entry") }))
             .collect::<Result<Vec<_>, sqlx::Error>>()?;
-        Ok(audit_page_of(records, after, limit))
+        let head = sqlx::query("SELECT audit_seq, audit_head FROM accounts WHERE id = $1").bind(account.as_bytes().as_slice()).fetch_optional(&self.pool).await?;
+        let (head_seq, head_hash) = match head {
+            Some(row) => (row.get("audit_seq"), hash(row.get("audit_head"))?),
+            None => (0, AuditHash::GENESIS),
+        };
+        Ok(audit_page_of(records, after, limit, head_seq, head_hash))
+    }
+
+    pub async fn claim_refusal_audit(&self, session: &str, now_ms: i64, window_ms: i64) -> Result<bool, sqlx::Error> {
+        let claimed = sqlx::query("UPDATE sessions SET last_refusal_audit_ms = $1 WHERE token_hash = $2 AND last_refusal_audit_ms <= $3")
+            .bind(now_ms)
+            .bind(sha256(session))
+            .bind(now_ms.saturating_sub(window_ms))
+            .execute(&self.pool)
+            .await?
+            .rows_affected();
+        Ok(claimed == 1)
     }
 }

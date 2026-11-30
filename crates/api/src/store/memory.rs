@@ -38,6 +38,7 @@ struct SessionRow {
     last_used_at: i64,
     device_key: Option<DevicePublicKey>,
     last_ticket_signed_at_ms: i64,
+    last_refusal_audit_ms: i64,
 }
 
 #[derive(Default)]
@@ -119,7 +120,7 @@ impl MemoryStore {
     }
 
     pub fn insert_session(&self, session: &str, account: AccountId, now: i64) {
-        let row = SessionRow { account, created_at: now, last_used_at: now, device_key: None, last_ticket_signed_at_ms: i64::MIN };
+        let row = SessionRow { account, created_at: now, last_used_at: now, device_key: None, last_ticket_signed_at_ms: i64::MIN, last_refusal_audit_ms: i64::MIN };
         self.tables().sessions.insert(sha256(session), row);
     }
 
@@ -265,7 +266,20 @@ impl MemoryStore {
 
     pub fn audit_page(&self, account: AccountId, after: i64, limit: usize) -> AuditPage {
         let tables = self.tables();
-        let records = tables.audit.get(&account).map_or_else(Vec::new, |log| log.iter().filter(|record| record.seq > after).take(limit + 1).cloned().collect());
-        audit_page_of(records, after, limit)
+        let log = tables.audit.get(&account).map_or(&[][..], Vec::as_slice);
+        let records = log.iter().filter(|record| record.seq > after).take(limit + 1).cloned().collect();
+        let (head_seq, head_hash) = log.last().map_or((0, AuditHash::GENESIS), |last| (last.seq, last.hash));
+        audit_page_of(records, after, limit, head_seq, head_hash)
+    }
+
+    pub fn claim_refusal_audit(&self, session: &str, now_ms: i64, window_ms: i64) -> bool {
+        let mut tables = self.tables();
+        match tables.sessions.get_mut(&sha256(session)) {
+            Some(row) if row.last_refusal_audit_ms <= now_ms.saturating_sub(window_ms) => {
+                row.last_refusal_audit_ms = now_ms;
+                true
+            }
+            _ => false,
+        }
     }
 }

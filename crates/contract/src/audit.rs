@@ -13,6 +13,7 @@ use crate::ticket::Audience;
 use crate::wire::base64url_bytes;
 
 pub const MAX_AUDIT_PAGE: usize = 500;
+pub const TICKET_REFUSAL_AUDIT_WINDOW_MS: i64 = 10 * 60 * 1000;
 const AUDIT_HASH_CONTEXT: &[u8] = b"tikk-audit-v1\0";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -125,6 +126,10 @@ pub struct AuditPage {
     #[ts(type = "number")]
     pub cursor: i64,
     pub more: bool,
+    #[ts(type = "number")]
+    pub head_seq: i64,
+    #[ts(type = "string")]
+    pub head_hash: AuditHash,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
