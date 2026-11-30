@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::{Router, body::Body, http::Request};
+use base64::Engine;
 use domain::{KstDate, KstTime, Market, Symbol, SymbolInfo, SymbolKind, TimeOfDay};
 use duckdb::Connection;
 use http_body_util::BodyExt;
@@ -884,9 +885,245 @@ async fn older_trades_reject_invalid_queries_and_symbols_with_400() {
         "/api/symbols/005930/trades/older?untilSec=32400&limit=abc",
         "/api/symbols/IDX:001/trades/older?untilSec=32400",
         "/api/symbols/bad/trades/older?untilSec=32400",
+        "/api/symbols/005930/trades/older?untilSec=32400&cursor=",
+        "/api/symbols/005930/trades/older?untilSec=32400&cursor=!!!invalid!!!",
     ] {
         let (status, body) = f.get(path).await;
         assert_eq!((status, &body["error"]["code"]), (400, &json!("bad_request")), "{path}: {body}");
     }
     assert!(f.fake.calls().is_empty());
+}
+
+fn ka10003_page(rows: &[(&str, &str, &str, &str)], next_key: Option<&str>) -> Value {
+    let items: Vec<Value> = rows
+        .iter()
+        .map(|(tm, price, qty, stex)| {
+            json!({
+                "tm": tm,
+                "cur_prc": price,
+                "pred_pre": "+100",
+                "pre_rt": "+0.14",
+                "cntr_trde_qty": qty,
+                "acc_trde_qty": "1000",
+                "stex_tp": stex,
+            })
+        })
+        .collect();
+    let mut body = json!({
+        "cntr_infr": items,
+        "return_code": 0,
+        "return_msg": "정상적으로 처리되었습니다",
+    });
+    if let Some(key) = next_key {
+        body["_headers"] = json!({ "cont-yn": "Y", "next-key": key });
+    }
+    body
+}
+
+#[tokio::test]
+async fn older_trades_keep_using_collected_ticks_without_kiwoom_even_when_connected() {
+    let f = Fixture::start_with_collector(true, true).await;
+    write_today_trade_flow(
+        &f,
+        "005930",
+        vec![
+            trade_flow_row(today_ms(9, 0, 10), "090010", "70000", "+10", Some("KRX")),
+            trade_flow_row(today_ms(9, 0, 20), "090020", "70100", "-20", Some("NXT")),
+        ],
+    );
+
+    let (status, body) = f.get("/api/symbols/005930/trades/older?untilSec=32460").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["coverage"], json!("collected"));
+    assert_eq!(body["source"], json!("collected"));
+    assert!(body.get("nextCursor").is_none());
+    assert_eq!(body["trades"].as_array().unwrap().len(), 2);
+    assert!(f.fake.calls().is_empty());
+}
+
+#[tokio::test]
+async fn older_trades_fall_back_to_kiwoom_for_uncollected_symbol_without_dropping_mid_page_rows() {
+    let f = Fixture::start_with_collector(true, true).await;
+    write_today_trade_flow(&f, "005930", vec![trade_flow_row(today_ms(9, 0, 10), "090010", "70000", "+10", Some("KRX"))]);
+
+    f.fake.respond_with(
+        "ka10003",
+        200,
+        ka10003_page(
+            &[
+                ("153000", "+70100", "+30", "KRX"),
+                ("152959", "-70000", "-12", "NXT"),
+                ("152959", "+70000", "+5", "KRX"),
+                ("152958", "+69900", "+7", "KRX"),
+            ],
+            Some("P2"),
+        ),
+    );
+    f.fake.respond_with_for_key(
+        "ka10003",
+        "P2",
+        200,
+        ka10003_page(
+            &[
+                ("152958", "-69900", "-8", "NXT"),
+                ("152957", "+69800", "+9", "KRX"),
+                ("152957", "-69800", "-4", "KRX"),
+                ("152956", "+69700", "+6", "KRX"),
+            ],
+            Some("P3"),
+        ),
+    );
+    f.fake.respond_with_for_key(
+        "ka10003",
+        "P3",
+        200,
+        ka10003_page(
+            &[
+                ("152956", "-69700", "-2", "NXT"),
+                ("152955", "+69600", "+11", "KRX"),
+            ],
+            None,
+        ),
+    );
+
+    let (status, initial) = f.get("/api/symbols/005935/trades?limit=2").await;
+    assert_eq!(status, 200, "{initial}");
+    assert_eq!(
+        initial["trades"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| (row["time"].as_str().unwrap(), row["quantity"].as_i64().unwrap()))
+            .collect::<Vec<_>>(),
+        [("15:30:00", 30), ("15:29:59", -12)]
+    );
+    assert_eq!(initial["nextUntilSec"], json!(55_799));
+    let mut cursor = initial["nextCursor"].as_str().map(str::to_owned);
+    assert!(cursor.is_some());
+
+    let mut pages = Vec::new();
+    let mut until_sec = initial["nextUntilSec"].as_u64();
+    while let Some(sec) = until_sec {
+        assert!(pages.len() < 10, "커서가 끝나지 않았다");
+        let query = match &cursor {
+            Some(token) => format!("/api/symbols/005935/trades/older?untilSec={sec}&limit=2&cursor={token}"),
+            None => format!("/api/symbols/005935/trades/older?untilSec={sec}&limit=2"),
+        };
+        let (status, page) = f.get(&query).await;
+        assert_eq!(status, 200, "{page}");
+        assert_eq!(page["coverage"], json!("symbol_not_collected"));
+        assert_eq!(page["source"], json!("api"));
+        assert_eq!(page["gaps"], json!([]));
+        let page_rows: Vec<_> = page["trades"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| (row["time"].as_str().unwrap().to_owned(), row["quantity"].as_i64().unwrap()))
+            .collect();
+        pages.push(page_rows);
+        until_sec = page["nextUntilSec"].as_u64();
+        cursor = page["nextCursor"].as_str().map(str::to_owned);
+    }
+    assert!(cursor.is_none());
+    assert_eq!(
+        pages,
+        vec![
+            vec![("15:29:59".into(), -12), ("15:29:59".into(), 5)],
+            vec![("15:29:58".into(), 7), ("15:29:58".into(), -8)],
+            vec![("15:29:57".into(), 9), ("15:29:57".into(), -4)],
+            vec![("15:29:56".into(), 6), ("15:29:56".into(), -2)],
+            vec![("15:29:55".into(), 11)],
+        ]
+    );
+}
+
+#[tokio::test]
+async fn older_trades_recover_when_broker_rejects_expired_next_key() {
+    let f = Fixture::start_with_collector(true, false).await;
+    f.fake.respond_with(
+        "ka10003",
+        200,
+        ka10003_page(
+            &[
+                ("153000", "+70100", "+30", "KRX"),
+                ("152959", "-70000", "-12", "NXT"),
+            ],
+            Some("EXPIRED"),
+        ),
+    );
+    let (status, initial) = f.get("/api/symbols/005935/trades?pages=1&limit=2").await;
+    assert_eq!(status, 200, "{initial}");
+
+    f.fake.respond_with(
+        "ka10003",
+        200,
+        ka10003_page(
+            &[
+                ("153000", "+70100", "+30", "KRX"),
+                ("152959", "-70000", "-12", "NXT"),
+            ],
+            Some("FRESH2"),
+        ),
+    );
+    f.fake.respond_with_for_key(
+        "ka10003",
+        "EXPIRED",
+        200,
+        json!({"return_code": 2, "return_msg": "입력 값 오류입니다[1511:유효하지 않은 연속조회 키]"}),
+    );
+    f.fake.respond_with_for_key(
+        "ka10003",
+        "FRESH2",
+        200,
+        ka10003_page(
+            &[
+                ("152958", "+69900", "+7", "KRX"),
+                ("152957", "-69800", "-4", "KRX"),
+            ],
+            None,
+        ),
+    );
+
+    let expired_cursor = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(r#"{"k":"EXPIRED","s":0}"#);
+    let (status, body) = f.get(&format!("/api/symbols/005935/trades/older?untilSec=55798&cursor={expired_cursor}")).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["coverage"], json!("day_not_collected"));
+    assert_eq!(body["source"], json!("api"));
+    assert_eq!(body["nextUntilSec"], Value::Null);
+    assert!(body.get("nextCursor").is_none());
+    let rows: Vec<_> = body["trades"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| (row["time"].as_str().unwrap(), row["quantity"].as_i64().unwrap()))
+        .collect();
+    assert_eq!(rows, [("15:29:58", 7), ("15:29:57", -4)]);
+    let asked_keys: Vec<_> = f.calls("ka10003").into_iter().skip(1).map(|c| c.next_key).collect();
+    assert_eq!(asked_keys, [Some("EXPIRED".into()), None, Some("FRESH2".into())]);
+}
+
+#[tokio::test]
+async fn older_trades_api_fallback_uses_screen_bulk_priority_and_rejects_unlisted_symbols() {
+    let f = Fixture::start_with_collector(true, false).await;
+    let (status, unlisted) = f.get("/api/symbols/000660/trades/older?untilSec=55800").await;
+    assert_eq!((status, &unlisted["error"]["code"]), (404, &json!("unknown_symbol")));
+    assert!(f.calls("ka10003").is_empty());
+
+    f.script_five_pages("ka10003", "ka10003_005930_AL_p1", "ka10003_005930_AL_p2");
+    let (status, _) = f.get("/api/symbols/005935/trades?pages=1").await;
+    assert_eq!(status, 200);
+    let older_walk = f.get_in_background("/api/symbols/005935/trades/older?untilSec=55800&limit=500");
+    f.until_calls("ka10003", 3).await;
+    let next_symbol = f.get_in_background("/api/symbols/005930/trades?pages=1");
+    f.until_calls("ka10003", 4).await;
+    f.settle().await;
+    assert_eq!(
+        asked(&f.calls("ka10003")),
+        [page("005935_AL", None), page("005935_AL", None), page("005935_AL", Some("PAGE2")), page("005930_AL", None)]
+    );
+    assert_eq!(next_symbol.await.unwrap().0, 200);
+    tokio::time::advance(Duration::from_secs(10)).await;
+    let (status, body) = older_walk.await.unwrap();
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["source"], json!("api"));
 }

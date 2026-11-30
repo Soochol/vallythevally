@@ -586,6 +586,8 @@ async fn the_first_screen_reads_the_order_book_the_tape_and_the_program_trades()
     assert_eq!(tape.skipped, 1);
     assert_eq!(tape.rows.iter().map(|t| (t.time.as_str(), t.price, t.quantity)).collect::<Vec<_>>(), [("09:30:02", 71_100, 30), ("09:30:01", 71_000, -20)], "매도호가 이상은 매수, 매수호가 이하는 매도");
     assert_eq!(tape.next.as_ref().map(Cursor::as_str), Some("093001:2"));
+    assert_eq!(rig.market.trades_cursor_at(9 * 3600 + 30 * 60 + 1).as_ref().map(Cursor::as_str), Some("093001:0"));
+    assert_eq!(rig.market.trades_cursor_at(90_000).as_ref().map(Cursor::as_str), Some("235959:0"));
     rig.market.trades_page(code("005930"), Venue::Krx, tape.next, Priority::Screen).await.unwrap();
     assert_eq!(rig.transport.sent_to(KisApiId::TodayTrades)[1].get("FID_INPUT_HOUR_1"), "093001");
 

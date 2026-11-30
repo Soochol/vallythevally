@@ -107,6 +107,10 @@ impl MarketSource for ActiveSource {
         Box::pin(async move { source.trades_page(code, venue, cursor, priority).await })
     }
 
+    fn trades_cursor_at(&self, until_sec: u32) -> Option<Cursor> {
+        self.current().trades_cursor_at(until_sec)
+    }
+
     fn program_trades_page(&self, code: StockCode, today: KstDate, cursor: Option<Cursor>, priority: Priority) -> BoxFuture<'_, Result<TapePage<api::ProgramTradePoint>, SourceError>> {
         let source = self.current();
         Box::pin(async move { source.program_trades_page(code, today, cursor, priority).await })

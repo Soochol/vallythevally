@@ -5,8 +5,8 @@ import type { Venue } from "../../api/generated/Venue";
 import { getJson } from "../../api/http";
 import { OLDER_PAGE_ROWS, type TapeAction } from "./tape";
 
-export const olderTradesPath = (code: SymbolCode, venue: Venue, untilSecond: number, minWon: number, limit = OLDER_PAGE_ROWS): string =>
-  `/api/symbols/${encodeURIComponent(code)}/trades/older?venue=${venue}&untilSec=${untilSecond}&minWon=${minWon}&limit=${limit}`;
+export const olderTradesPath = (code: SymbolCode, venue: Venue, untilSecond: number, minWon: number, limit = OLDER_PAGE_ROWS, cursor?: string): string =>
+  `/api/symbols/${encodeURIComponent(code)}/trades/older?venue=${venue}&untilSec=${untilSecond}&minWon=${minWon}&limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
 
 export function useOlderTrades(
   code: SymbolCode,
@@ -27,9 +27,9 @@ export function useOlderTrades(
   }, [code, venue, minWon, enabled, dispatch]);
 
   return useCallback(
-    (untilSecond: number, floorWon: number) => {
+    (untilSecond: number, floorWon: number, cursor?: string) => {
       if (!enabled) return;
-      const key = `${code}:${venue}:${untilSecond}:${floorWon}`;
+      const key = `${code}:${venue}:${untilSecond}:${floorWon}:${cursor ?? ""}`;
       if (inFlightRef.current?.key === key) return;
       if (inFlightRef.current !== null) {
         inFlightRef.current.controller.abort();
@@ -38,7 +38,7 @@ export function useOlderTrades(
       const controller = new AbortController();
       inFlightRef.current = { key, controller };
       dispatch({ type: "older-start", untilSecond, floorWon });
-      getJson<TradeTapeOlder>(olderTradesPath(code, venue, untilSecond, floorWon), controller.signal).then(
+      getJson<TradeTapeOlder>(olderTradesPath(code, venue, untilSecond, floorWon, OLDER_PAGE_ROWS, cursor), controller.signal).then(
         (page) => {
           if (controller.signal.aborted) return;
           if (inFlightRef.current?.controller === controller) inFlightRef.current = null;
@@ -47,7 +47,7 @@ export function useOlderTrades(
         () => {
           if (controller.signal.aborted) return;
           if (inFlightRef.current?.controller === controller) inFlightRef.current = null;
-          dispatch({ type: "older-failed", untilSecond, floorWon });
+          dispatch(cursor !== undefined ? { type: "older-failed", untilSecond, floorWon, cursor } : { type: "older-failed", untilSecond, floorWon });
         },
       );
     },

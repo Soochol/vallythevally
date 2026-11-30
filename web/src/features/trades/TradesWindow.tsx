@@ -102,7 +102,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
     lastRangeEndRef.current = windowed.range.end;
     const currentBottom = bottomRef.current;
     if (currentBottom?.kind === "more" && entriesLengthRef.current > 0 && windowed.range.end >= entriesLengthRef.current - LOAD_AHEAD_ROWS) {
-      loadOlder(currentBottom.untilSecond, currentBottom.floorWon);
+      loadOlder(currentBottom.untilSecond, currentBottom.floorWon, currentBottom.cursor);
     }
   }, [isLive, windowVisible, historyDone, windowed.range.end, loadOlder]);
 
@@ -138,7 +138,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
     const rowHeight = tapeRowHeightPx(density);
     const viewportRows = Math.ceil((element?.clientHeight || 480) / rowHeight);
     if (blockedRef.current || entriesLengthRef.current < 2 * viewportRows) {
-      loadOlder(currentBottom.untilSecond, currentBottom.floorWon);
+      loadOlder(currentBottom.untilSecond, currentBottom.floorWon, currentBottom.cursor);
     }
   }, [minWon, isLive, windowVisible, historyDone, density, windowed.scroller, loadOlder]);
 
@@ -221,7 +221,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
                   {bottom.kind === "failed" && (
                     <>
                       <span>이전 체결을 불러오지 못했습니다</span>
-                      <button type="button" className="tr-older-retry" onClick={() => loadOlder(bottom.untilSecond, bottom.floorWon)}>
+                      <button type="button" className="tr-older-retry" onClick={() => loadOlder(bottom.untilSecond, bottom.floorWon, bottom.cursor)}>
                         다시 시도
                       </button>
                     </>

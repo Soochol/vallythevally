@@ -231,6 +231,7 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<TradePrint>(),
         generated::<TradeTape>(),
         generated::<TradeTapeOlder>(),
+        generated::<TradeTapeOlderSource>(),
         generated::<HeatmapFlowPoint>(),
         generated::<HeatmapFlowSeries>(),
         generated::<IchimokuTest>(),
