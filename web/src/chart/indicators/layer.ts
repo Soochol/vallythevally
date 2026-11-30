@@ -36,7 +36,7 @@ import { applyToPoints, DrawQueue, pointAtTime } from "./drawQueue";
 import { FinancialIndicatorStore } from "./financialFamily";
 import { addIchimokuCloud, buildIchimokuCloudPoints, ichimokuLineOpacities, ichimokuLineWidth, ichimokuPalette, ichimokuSwatchColor, type IchimokuCloudSeries } from "./ichimokuCloud";
 import { computeAnchoredVwap, resolveQuickAnchor } from "./anchoredVwap";
-import { isAnchoredVwap, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isMicroFeed, isProPriceOverlay, isProgramFlow, isQuoteDepth, isQuoteTotals, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type QuoteTotalsSpec, type TapeVelocitySpec, isBarLine, placementsOf, specLines, specName, nameParts, type NameToken } from "./kinds";
+import { isAnchoredVwap, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isMicroFeed, isProPriceOverlay, isProgramFlow, isFreshWall, isQuoteDepth, isQuoteTotals, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type QuoteTotalsSpec, type TapeVelocitySpec, isBarLine, placementsOf, specLines, specName, nameParts, type NameToken } from "./kinds";
 import { computeBarVolumeProfile } from "./volumeProfile";
 import { InvestorFlowController, type InvestorFamilyDeps, type InvestorTarget } from "./investorFamily";
 import { type MicroFamilyDeps, MicroIndicatorController, type MicroTarget, tickCvdLineValue } from "./microFamily";
@@ -408,7 +408,7 @@ export class IndicatorLayer {
   }
 
   private applyQuoteDepthUpdate(): void {
-    for (const s of this.shown.values()) if (isQuoteDepth(s.config.spec)) {
+    for (const s of this.shown.values()) if (isQuoteDepth(s.config.spec) || isFreshWall(s.config.spec)) {
       this.updateQuoteDepthStatus(s);
     }
     this.host.requestFrame();
@@ -541,7 +541,7 @@ export class IndicatorLayer {
       else if (isQuoteTotals(s.config.spec)) {
         this.updateQuoteStatus(s);
         if (s.config.visible) this.syncQuoteTotals(s, null);
-      } else if (isQuoteDepth(s.config.spec)) {
+      } else if (isQuoteDepth(s.config.spec) || isFreshWall(s.config.spec)) {
         this.updateQuoteDepthStatus(s);
       } else if (isTickCvd(s.config.spec)) {
         this.updateTickCvdStatus(s);
@@ -636,7 +636,7 @@ export class IndicatorLayer {
 
   private resetNow(h: History, keepQuotes = false): void {
     for (const s of this.shown.values()) {
-      if (keepQuotes && (isQuoteTotals(s.config.spec) || isQuoteDepth(s.config.spec) || isMicroFeed(s.config.spec) || isInvestorFlow(s.config.spec))) continue;
+      if (keepQuotes && (isQuoteTotals(s.config.spec) || isQuoteDepth(s.config.spec) || isFreshWall(s.config.spec) || isMicroFeed(s.config.spec) || isInvestorFlow(s.config.spec))) continue;
       this.clearLines(s);
       if (s.config.visible) s.status = { kind: "pending" };
     }
@@ -663,7 +663,7 @@ export class IndicatorLayer {
       else if (isQuoteTotals(s.config.spec) && !keepQuotes) {
         this.updateQuoteStatus(s);
         if (s.config.visible) this.syncQuoteTotals(s, null);
-      } else if (isQuoteDepth(s.config.spec) && !keepQuotes) {
+      } else if ((isQuoteDepth(s.config.spec) || isFreshWall(s.config.spec)) && !keepQuotes) {
         this.updateQuoteDepthStatus(s);
       } else if (isTickCvd(s.config.spec) && !keepQuotes) {
         this.updateTickCvdStatus(s);
@@ -935,6 +935,9 @@ export class IndicatorLayer {
       if (isQuoteDepth(config.spec)) {
         return { ...this.quotes.depthRow(config, time, tokens), draggable };
       }
+      if (isFreshWall(config.spec)) {
+        return { ...this.quotes.freshWallRow(config, time, tokens), draggable };
+      }
       if (isTickCvd(config.spec)) {
         return { ...this.micro.tickCvdRow(config, time, tokens, panelInfo), draggable };
       }
@@ -986,6 +989,10 @@ export class IndicatorLayer {
       if (isFinancial(config.spec) || isQuoteTotals(config.spec) || isMicro(config.spec) || isInvestorFlow(config.spec) || panelIndex >= 0) continue;
       if (isQuoteDepth(config.spec)) {
         rows.push(this.quotes.depthPriceLegend(config, this.display));
+        continue;
+      }
+      if (isFreshWall(config.spec)) {
+        rows.push({ id: config.id, slots: [] });
         continue;
       }
       const slots: (readonly string[])[] = [];
@@ -1299,7 +1306,7 @@ export class IndicatorLayer {
             if (line.points.length) this.draw(line, line.points);
           }
         }
-      } else if (isQuoteDepth(s.config.spec)) {
+      } else if (isQuoteDepth(s.config.spec) || isFreshWall(s.config.spec)) {
         this.updateQuoteDepthStatus(s);
       } else if (isTickCvd(s.config.spec)) {
         this.updateTickCvdStatus(s);
@@ -1867,6 +1874,10 @@ export class IndicatorLayer {
   private updateQuoteDepthStatus(s: Shown): void {
     if (!s.config.visible) {
       s.status = { kind: "hidden" };
+      return;
+    }
+    if (isFreshWall(s.config.spec)) {
+      s.status = this.quotes.freshWallState(s.config) === "loading" ? { kind: "pending" } : { kind: "ready" };
       return;
     }
     const state = this.quotes.depthView(s.config.id)?.state ?? "loading";

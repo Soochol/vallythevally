@@ -55,8 +55,8 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
   const dispatchRef = useRef(dispatch);
   dispatchRef.current = dispatch;
   useEffect(() => {
-    if (!isLive) heldRef.current = false;
-  }, [isLive]);
+    if (!isLive || !windowVisible) heldRef.current = false;
+  }, [isLive, windowVisible]);
   useEffect(() => () => {
     if (heldRef.current) dispatchRef.current({ type: "release" });
   }, []);
@@ -91,20 +91,30 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
   blockedRef.current = blocked;
   const entriesLengthRef = useRef(entries.length);
   entriesLengthRef.current = entries.length;
-  const lastRangeEndRef = useRef<number | null>(null);
+  const moreKey =
+    bottom?.kind === "more"
+      ? `${bottom.untilSecond}:${bottom.floorWon}:${bottom.cursor ?? ""}`
+      : null;
+  const lastRequestedMoreKeyRef = useRef<string | null>(null);
+  const lastMoreMinWonRef = useRef(minWon);
 
   useEffect(() => {
+    if (lastMoreMinWonRef.current !== minWon) {
+      lastMoreMinWonRef.current = minWon;
+      lastRequestedMoreKeyRef.current = null;
+    }
     if (!isLive || !windowVisible || !historyDone) {
-      lastRangeEndRef.current = null;
+      lastRequestedMoreKeyRef.current = null;
       return;
     }
-    if (lastRangeEndRef.current === windowed.range.end) return;
-    lastRangeEndRef.current = windowed.range.end;
+    if (moreKey === null || lastRequestedMoreKeyRef.current === moreKey) return;
     const currentBottom = bottomRef.current;
-    if (currentBottom?.kind === "more" && entriesLengthRef.current > 0 && windowed.range.end >= entriesLengthRef.current - LOAD_AHEAD_ROWS) {
+    if (currentBottom?.kind !== "more") return;
+    if (entriesLengthRef.current === 0 || windowed.range.end >= entriesLengthRef.current - LOAD_AHEAD_ROWS) {
+      lastRequestedMoreKeyRef.current = moreKey;
       loadOlder(currentBottom.untilSecond, currentBottom.floorWon, currentBottom.cursor);
     }
-  }, [isLive, windowVisible, historyDone, windowed.range.end, loadOlder]);
+  }, [isLive, windowVisible, historyDone, minWon, moreKey, windowed.range.end, entries.length, loadOlder]);
 
   const prevClampMinWonRef = useRef(minWon);
   useLayoutEffect(() => {
@@ -128,23 +138,24 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
 
   const prevRefillMinWonRef = useRef(minWon);
   useEffect(() => {
+    if (!isLive || !windowVisible || !historyDone) return;
     const previousMinWon = prevRefillMinWonRef.current;
     if (previousMinWon === minWon) return;
     prevRefillMinWonRef.current = minWon;
-    if (!isLive || !windowVisible || !historyDone) return;
     const currentBottom = bottomRef.current;
     if (currentBottom?.kind !== "more") return;
     const element = windowed.scroller.current;
     const rowHeight = tapeRowHeightPx(density);
     const viewportRows = Math.ceil((element?.clientHeight || 480) / rowHeight);
     if (blockedRef.current || entriesLengthRef.current < 2 * viewportRows) {
+      lastRequestedMoreKeyRef.current = `${currentBottom.untilSecond}:${currentBottom.floorWon}:${currentBottom.cursor ?? ""}`;
       loadOlder(currentBottom.untilSecond, currentBottom.floorWon, currentBottom.cursor);
     }
   }, [minWon, isLive, windowVisible, historyDone, density, windowed.scroller, loadOlder]);
 
   const onTapeScroll = (event: UIEvent<HTMLDivElement>) => {
     windowed.onScroll();
-    if (!isLive) return;
+    if (!isLive || !windowVisible) return;
     const action = scrollAction(event.currentTarget.scrollTop);
     if ((action === "hold") !== heldRef.current) {
       heldRef.current = action === "hold";

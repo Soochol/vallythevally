@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { useState } from "react";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { windowId } from "../../layout/kinds";
@@ -11,6 +12,7 @@ import { BookWindow } from "../book/BookWindow";
 import { OrderWindow } from "../order/OrderWindow";
 import { BASE, CODE, setupOrderEnv } from "../order/orderTestHarness";
 import { TradesWindow } from "../trades/TradesWindow";
+import { WindowVisibleProvider } from "../workspace/windowVisibility";
 import { feedRejectionText } from "./feedStatus";
 
 afterEach(() => {
@@ -656,4 +658,41 @@ test("체결 소리 설정은 끄기·켜기 전환, suspended 상태 안내와 
     audioState = "closed";
     vi.unstubAllGlobals();
   }
+});
+
+test("체결창이 숨김에서 복귀해 테이프가 초기화된 뒤 다시 스크롤하면 홀드가 정상 동작한다", async () => {
+  setupOrderEnv();
+  useLayoutStore.setState((s) => ({
+    ...s,
+    layout: {
+      ...s.layout,
+      windows: [...s.layout.windows, { id: windowId("trades"), link: "a", kind: "trades" }],
+    },
+  }));
+  let setVisible!: (next: boolean) => void;
+  function Harness() {
+    const [visible, update] = useState(true);
+    setVisible = update;
+    return (
+      <WindowVisibleProvider value={visible}>
+        <TradesWindow id={windowId("trades")} />
+      </WindowVisibleProvider>
+    );
+  }
+  const { client, unmount } = renderWithProviders(<Harness />);
+  const tape = await screen.findByTestId("trade-tape");
+  tape.scrollTop = 120;
+  fireEvent.scroll(tape);
+  await waitFor(() => expect(tape.hasAttribute("data-held")).toBe(true));
+
+  await act(async () => setVisible(false));
+  await act(async () => setVisible(true));
+  await waitFor(() => expect(tape.hasAttribute("data-held")).toBe(false));
+
+  tape.scrollTop = 120;
+  fireEvent.scroll(tape);
+  await waitFor(() => expect(tape.hasAttribute("data-held")).toBe(true));
+
+  client.clear();
+  unmount();
 });

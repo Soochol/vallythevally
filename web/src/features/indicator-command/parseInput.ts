@@ -20,6 +20,7 @@ const ALIASES: Record<IndicatorKind, readonly string[]> = {
   institutionFlow: ["기관 순매수", "기관", "기관수급", "institution"],
   quoteTotals: ["총잔량", "호가잔량", "호가"],
   quoteDepth: ["호가 잔량 히트맵", "호가히트맵", "히트맵", "호가"],
+  freshWall: ["새 호가 벽", "호가벽", "호가 벽", "새 벽", "fresh wall"],
   revenue: ["매출액", "매출", "revenue"],
   operating_income: ["영업이익", "operating income"],
   owner_roe: ["지배주주 ROE", "지배주주", "roe"],

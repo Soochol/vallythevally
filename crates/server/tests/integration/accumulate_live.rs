@@ -10,7 +10,7 @@ use server::accumulate::{
 };
 use server::alert::MemorySink;
 use server::api::{self, Broker, KiwoomEnvironment, KiwoomTarget, KiwoomTargetKind, OrderPlaceInput, OrderSide, OrderType, OrdersSwitchInput, SystemSettings};
-use server::app::{ApplicationInputs, application, application_with_system};
+use server::app::{ApplicationInputs, application_with_system};
 use server::clock::{Clock, kst};
 use server::config::{KiwoomCredentials, Secret};
 use server::db::AppDb;
@@ -20,13 +20,14 @@ use server::kis::transport::{HttpRequest as KisHttpRequest, HttpResponse as KisH
 use server::kiwoom::auth::KiwoomAuth;
 use server::kiwoom::key_file::{FileBases, KeyFile, KeyId, KeyList, StoredKey, startup_keys};
 use server::kiwoom::keys::{KeySetup, KisFactory, LaneFactory};
+use server::kiwoom::private_file::PrivateFile;
 use server::kiwoom::rest::{Access, KiwoomRest};
 use server::kiwoom::stream::KiwoomStream;
 use server::kiwoom::transport::{HttpRequest, HttpResponse, Stage, Transport, TransportError};
 use server::screener::store::Store as ScreenerStore;
 use server::symbols::{Directory, SymbolDirectory};
-use server::system_routes::SystemStartup;
-use server::trading::KisAccountSettings;
+use server::system_routes::{SystemStartup, SystemState};
+use server::trading::{KisAccountSettings, ORDER_SWITCH_FILE_NAME, SwitchStore};
 
 const SAMSUNG: &str = "005930";
 const ACCOUNT_NO: &str = "1234567801";
@@ -201,7 +202,10 @@ struct KiwoomHarness {
 
 impl KiwoomHarness {
     async fn start(start_time: domain::KstTime) -> KiwoomHarness {
-        let dir = tempfile::tempdir().unwrap();
+        Self::start_in(tempfile::tempdir().unwrap(), start_time).await
+    }
+
+    async fn start_in(dir: tempfile::TempDir, start_time: domain::KstTime) -> KiwoomHarness {
         let clock = Clock::fake(start_time);
         let db = AppDb::open(&dir.path().join("vally.db")).await.unwrap();
         let screener_store = ScreenerStore::open(&dir.path().join("screener.duckdb")).unwrap();
@@ -210,25 +214,41 @@ impl KiwoomHarness {
         let rest = KiwoomRest::with_send_spacing(Arc::new(fake.clone()), auth, clock.clone(), Duration::ZERO);
         let (stream, _desired) = KiwoomStream::detached();
         let (_events, rx) = tokio::sync::mpsc::channel(16);
-        let state = application(ApplicationInputs {
-            rest,
-            clock: clock.clone(),
-            symbols: symbols_dir(),
-            db,
-            screener_store,
-            stream: (stream, rx),
-            static_dir: dir.path().to_path_buf(),
-            screener_update_on_connect: false,
-        });
+        let startup = SystemStartup {
+            state: SystemState::unconfigured(),
+            key_setup: None,
+            kis_factory: None,
+            order_switch: Some(SwitchStore::file(
+                PrivateFile::new(dir.path().join("state").join(ORDER_SWITCH_FILE_NAME)),
+                KiwoomEnvironment::Real,
+            )),
+        };
+        let state = application_with_system(
+            ApplicationInputs {
+                rest,
+                clock: clock.clone(),
+                symbols: symbols_dir(),
+                db,
+                screener_store,
+                stream: (stream, rx),
+                static_dir: dir.path().to_path_buf(),
+                screener_update_on_connect: false,
+            },
+            startup,
+        );
         state.rest.set_access(Access::Open);
         let sink = Arc::new(MemorySink::new());
         state.accumulate.set_alert_sink(Some(sink.clone()));
-        let switched = state
-            .accounts
-            .set_enabled(OrdersSwitchInput { key_id: None, enabled: true, confirm_account_tail: Some(ACCOUNT_TAIL.into()) })
-            .await
-            .unwrap();
-        let account_ref = switched.account_ref.expect("계좌 참조가 발급된다");
+        let account_ref = match state.accounts.listing().into_iter().find_map(|a| a.account_ref) {
+            Some(existing) => existing,
+            None => state
+                .accounts
+                .set_enabled(OrdersSwitchInput { key_id: None, enabled: true, confirm_account_tail: Some(ACCOUNT_TAIL.into()) })
+                .await
+                .unwrap()
+                .account_ref
+                .expect("계좌 참조가 발급된다"),
+        };
         KiwoomHarness { state, fake, sink, clock, account_ref, _dir: dir }
     }
 }
@@ -400,6 +420,80 @@ async fn broker_reject_maps_reason_and_market_closed_defers_to_next_day() {
     });
     h_closed.clock.jump(24 * 3600);
     let tuesday_runs = h_closed.state.accumulate.run_due_once().await.unwrap();
+    assert_eq!(tuesday_runs.len(), 1);
+    assert_eq!(tuesday_runs[0].trading_day, day(2026, 12, 1));
+    assert_eq!(tuesday_runs[0].outcome, Outcome::Pending);
+}
+
+#[tokio::test]
+async fn market_closed_survives_restart_without_broker_rejected_or_alert() {
+    let monday = day(2026, 11, 30);
+    let created = kst(monday, 8, 0, 0).unix();
+    let dir = tempfile::tempdir().unwrap();
+
+    let account_ref = {
+        let h = KiwoomHarness::start_in(dir, kst(monday, 9, 5, 0)).await;
+        h.fake.update(|s| {
+            s.buy_mode = KiwoomBuyMode::Reject { return_code: 20, return_msg: "[2000](571489:장이 열리지 않는 날입니다)".into() };
+        });
+        let mut weekly_mon = live_rule("r-closed-restart", &h.account_ref, Basis::Amount(Won(100_000)), OrderKind::Market, created);
+        weekly_mon.cycle = Cycle::Weekly(server::accumulate::Weekdays::from_weekdays(&[domain::Weekday::Mon]).unwrap());
+        h.state.accumulate.store().create_rule(&weekly_mon).await.unwrap();
+
+        let runs = h.state.accumulate.run_due_once().await.unwrap();
+        assert!(runs.is_empty());
+        assert!(h.state.accumulate.store().list_runs(&RunFilter::default()).await.unwrap().is_empty());
+        assert!(h.sink.messages().is_empty());
+        assert_eq!(h.fake.buy_calls().len(), 1);
+        (h.account_ref, h._dir)
+    };
+    let (account_ref, dir) = account_ref;
+
+    let dir = {
+        let h = KiwoomHarness::start_in(dir, kst(monday, 9, 10, 0)).await;
+        assert_eq!(h.account_ref, account_ref);
+
+        let existing = h
+            .state
+            .accounts
+            .place_with_detail(OrderPlaceInput {
+                account: Some(h.account_ref.clone()),
+                command_id: deterministic_command_id("r-closed-restart", monday),
+                code: SAMSUNG.into(),
+                side: OrderSide::Buy,
+                quantity: 2,
+                price: None,
+                order_type: OrderType::Market,
+                venue: Some(api::Venue::Krx),
+                confirm_high_value: false,
+            })
+            .await
+            .unwrap();
+        assert!(existing.market_closed);
+
+        let after_restart = h.state.accumulate.run_due_once().await.unwrap();
+        assert!(after_restart.is_empty());
+        assert!(h.state.accumulate.store().list_runs(&RunFilter::default()).await.unwrap().is_empty());
+        assert!(h.sink.messages().is_empty());
+        assert!(h.fake.buy_calls().is_empty());
+        assert!(!h.state.accumulate.is_trading_day(monday));
+
+        let mut tx = h.state.db.begin_write().await.unwrap();
+        sqlx::query("DELETE FROM accumulate_closed_days").execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+        h._dir
+    };
+
+    let h = KiwoomHarness::start_in(dir, kst(monday, 9, 15, 0)).await;
+    let after_command_replay = h.state.accumulate.run_due_once().await.unwrap();
+    assert!(after_command_replay.is_empty());
+    assert!(h.state.accumulate.store().list_runs(&RunFilter::default()).await.unwrap().is_empty());
+    assert!(h.sink.messages().is_empty());
+    assert!(h.fake.buy_calls().is_empty());
+    assert!(!h.state.accumulate.is_trading_day(monday));
+
+    h.clock.jump(24 * 3600);
+    let tuesday_runs = h.state.accumulate.run_due_once().await.unwrap();
     assert_eq!(tuesday_runs.len(), 1);
     assert_eq!(tuesday_runs[0].trading_day, day(2026, 12, 1));
     assert_eq!(tuesday_runs[0].outcome, Outcome::Pending);
@@ -727,4 +821,31 @@ async fn kis_live_best_limit_order_and_fill_settlement() {
 
     let updated = store.get_rule("r-kis-best").await.unwrap().unwrap();
     assert_eq!((updated.total_quantity, updated.total_cost_won, updated.carry_won), (2, Won(99_600), Won(20_400)));
+}
+
+#[tokio::test]
+async fn live_rule_holding_legacy_key_id_resolves_to_canonical_account_and_fills() {
+    let monday = day(2026, 11, 30);
+    let h = KiwoomHarness::start(kst(monday, 9, 5, 0)).await;
+    let store = h.state.accumulate.store();
+    let key_id = h.state.accounts.listing()[0].key_id.clone();
+    assert_ne!(key_id, h.account_ref);
+
+    store
+        .create_rule(&live_rule("r-legacy-key", &key_id, Basis::Amount(Won(120_000)), OrderKind::Market, kst(monday, 8, 0, 0).unix()))
+        .await
+        .unwrap();
+
+    let runs = h.state.accumulate.run_due_once().await.unwrap();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].outcome, Outcome::Pending);
+    assert_eq!(h.fake.buy_calls().len(), 1);
+
+    h.fake.update(|s| {
+        s.executions.push(kt00007_row("0010001", 2, 50_000, "09:05:05"));
+    });
+    let synced = h.state.accumulate.sync_fills_once().await.unwrap();
+    assert_eq!(synced.len(), 1);
+    assert_eq!(synced[0].outcome, Outcome::Filled);
+    assert_eq!(synced[0].filled_quantity, 2);
 }

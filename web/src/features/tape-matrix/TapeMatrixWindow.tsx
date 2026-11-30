@@ -346,7 +346,7 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
         return;
       }
       const rows = await queryClient.fetchQuery({
-        queryKey: ["symbols", raw, undefined, undefined],
+        queryKey: ["symbols-exact", raw],
         queryFn: ({ signal }) => getJson<SymbolInfo[]>(`/api/symbols?q=${encodeURIComponent(raw)}`, signal),
         staleTime: 60_000,
       });

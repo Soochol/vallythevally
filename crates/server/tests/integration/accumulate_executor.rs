@@ -126,7 +126,7 @@ impl AccumulateEnv for FakeEnv {
         })
     }
 
-    fn order_command<'a>(&'a self, _command_id: &'a str) -> BoxFuture<'a, Option<OrderCommand>> {
+    fn order_command<'a>(&'a self, _command_id: &'a str) -> BoxFuture<'a, Option<PlacedOrder>> {
         Box::pin(async { None })
     }
 
@@ -732,4 +732,159 @@ async fn live_env_reads_real_market_hub_vi_symbol_directory_halt_and_accounts() 
     assert_eq!(ok_run.outcome, Outcome::DryRun);
     assert_eq!((ok_run.quantity, ok_run.price_won, ok_run.amount_won), (2, Won(50_000), Won(100_000)));
     assert_eq!(sink.messages().len(), 3);
+}
+
+struct BootRecoveryEnv {
+    paths: Arc<CollectorPathsSlot>,
+    connected: Mutex<bool>,
+    command: OrderCommand,
+    executions: Vec<api::TradingExecution>,
+    changes: tokio::sync::broadcast::Sender<server::trading::AccountChanged>,
+}
+
+impl AccumulateEnv for BootRecoveryEnv {
+    fn is_trading_day(&self, day: KstDate) -> bool {
+        calendar_is_trading_day(&self.paths.snapshot(), day)
+    }
+
+    fn account_readiness<'a>(&'a self, _account_ref: &'a str) -> BoxFuture<'a, AccountReadiness> {
+        Box::pin(async { AccountReadiness { available: true, confirm_won: 100_000_000 } })
+    }
+
+    fn symbol_status<'a>(&'a self, _code: StockCode) -> BoxFuture<'a, SymbolStatus> {
+        Box::pin(async { SymbolStatus { halted: false, vi_active: false } })
+    }
+
+    fn quote<'a>(&'a self, _code: StockCode, _order_kind: OrderKind) -> BoxFuture<'a, QuoteSnapshot> {
+        Box::pin(async { QuoteSnapshot { current_won: Some(Won(50_000)), best_ask_won: None } })
+    }
+
+    fn buying_power<'a>(&'a self, _account_ref: &'a str, _code: StockCode, _price_won: Won) -> BoxFuture<'a, Option<Won>> {
+        Box::pin(async { Some(Won(10_000_000)) })
+    }
+
+    fn place_order<'a>(&'a self, _input: api::OrderPlaceInput) -> BoxFuture<'a, Result<PlacedOrder, TradingError>> {
+        Box::pin(async { Err(TradingError::Off) })
+    }
+
+    fn order_command<'a>(&'a self, command_id: &'a str) -> BoxFuture<'a, Option<PlacedOrder>> {
+        let matched = (self.command.command_id == command_id).then(|| PlacedOrder { command: self.command.clone(), market_closed: false });
+        Box::pin(async move { matched })
+    }
+
+    fn executions_on<'a>(&'a self, _account_ref: &'a str, _day: KstDate) -> BoxFuture<'a, Result<Vec<api::TradingExecution>, TradingError>> {
+        let connected = *self.connected.lock().unwrap();
+        let executions = self.executions.clone();
+        Box::pin(async move {
+            if connected {
+                Ok(executions)
+            } else {
+                Err(TradingError::Off)
+            }
+        })
+    }
+
+    fn subscribe_account_changes(&self) -> Option<tokio::sync::broadcast::Receiver<server::trading::AccountChanged>> {
+        Some(self.changes.subscribe())
+    }
+}
+
+fn past_pending_fixture(past_day: KstDate) -> (OrderCommand, Vec<api::TradingExecution>, NewRun) {
+    let command_id = format!("acc-r-past-{}", past_day.yyyymmdd());
+    let command = OrderCommand {
+        command_id: command_id.clone(),
+        account_ref: DEFAULT_ACCOUNT.into(),
+        kind: OrderCommandKind::Buy,
+        code: Some(SAMSUNG.into()),
+        venue: Some(api::Venue::Krx),
+        quantity: Some(2),
+        price: None,
+        target_order_no: None,
+        state: OrderCommandState::Accepted,
+        reason: None,
+        order_no: Some("0007777".into()),
+        reconciled: false,
+        created_at: UnixSeconds(1),
+        updated_at: UnixSeconds(1),
+    };
+    let executions = vec![api::TradingExecution {
+        order_no: "0007777".into(),
+        code: SAMSUNG.into(),
+        name: "삼성전자".into(),
+        side: api::OrderSide::Buy,
+        quantity: 2,
+        price: 50_000,
+        time: "09:05:10".into(),
+        venue: api::Venue::Krx,
+    }];
+    let pending = NewRun {
+        rule_id: "r-past".into(),
+        trading_day: past_day,
+        trigger: RunTrigger::Scheduled,
+        outcome: Outcome::Pending,
+        reason: None,
+        code: code(SAMSUNG),
+        account_ref: DEFAULT_ACCOUNT.into(),
+        quantity: 2,
+        price_won: Won(50_000),
+        amount_won: Won(100_000),
+        filled_quantity: 0,
+        filled_amount_won: Won::ZERO,
+        command_id: Some(command_id),
+        notified: false,
+        created_at: 100,
+        updated_at: 100,
+    };
+    (command, executions, pending)
+}
+
+#[tokio::test]
+async fn past_pending_run_settles_on_account_changed_and_on_short_retry_timer() {
+    let friday = day(2026, 11, 27);
+    let monday = day(2026, 11, 30);
+
+    for wake_via_account_change in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let db = AppDb::open(&dir.path().join("vally.db")).await.unwrap();
+        let store = AccumulateStore::new(db);
+        let mut rule = daily_rule("r-past", kst(friday, 8, 0, 0).unix());
+        rule.mode = RuleMode::Live;
+        rule.enabled = false;
+        store.create_rule(&rule).await.unwrap();
+
+        let (command, executions, pending) = past_pending_fixture(friday);
+        store.record_run(&pending).await.unwrap();
+
+        let (changes_tx, _) = tokio::sync::broadcast::channel(8);
+        let env = Arc::new(BootRecoveryEnv {
+            paths: Arc::new(CollectorPathsSlot::new()),
+            connected: Mutex::new(false),
+            command,
+            executions,
+            changes: changes_tx.clone(),
+        });
+        let clock = Clock::fake(kst(monday, 8, 30, 0));
+        let service = AccumulateService::new(store.clone(), clock.clone(), env.clone(), None);
+        let mut events = service.subscribe_events();
+        let handle = service.spawn_scheduler();
+
+        settle_scheduler().await;
+        assert_eq!(store.pending_runs_on(friday).await.unwrap().len(), 1);
+
+        *env.connected.lock().unwrap() = true;
+        if wake_via_account_change {
+            let _ = changes_tx.send(server::trading::AccountChanged { account_ref: DEFAULT_ACCOUNT.into(), fill: None });
+        } else {
+            clock.jump(60);
+        }
+
+        let settled = wait_for_run(&mut events).await;
+        assert_eq!(settled.trading_day, friday);
+        assert_eq!(settled.outcome, Outcome::Filled);
+        assert_eq!((settled.filled_quantity, settled.filled_amount_won), (2, Won(100_000)));
+        assert!(store.pending_runs_on(friday).await.unwrap().is_empty());
+
+        drop(service);
+        handle.await.unwrap();
+    }
 }

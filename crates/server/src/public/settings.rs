@@ -162,6 +162,10 @@ impl ClientIpHeader {
     }
 
     pub fn extract(&self, headers: &HeaderMap) -> Option<IpAddr> {
+        if self.0 == HeaderName::from_static("x-forwarded-for") {
+            let last = headers.get_all(&self.0).iter().next_back()?;
+            return last.to_str().ok()?.rsplit(',').next()?.trim().parse::<IpAddr>().ok();
+        }
         let mut values = headers.get_all(&self.0).iter();
         let first = values.next()?;
         if values.next().is_some() {
@@ -402,6 +406,17 @@ mod tests {
         headers.insert("cf-connecting-ip", "203.0.113.10".parse().unwrap());
         headers.append("cf-connecting-ip", "203.0.113.11".parse().unwrap());
         assert_eq!(header.extract(&headers), None);
+
+        let xff = ClientIpHeader::parse("X-Forwarded-For").unwrap();
+        let mut xff_headers = HeaderMap::new();
+        xff_headers.insert("x-forwarded-for", "198.51.100.1, 203.0.113.10".parse().unwrap());
+        assert_eq!(xff.extract(&xff_headers), Some("203.0.113.10".parse().unwrap()));
+
+        xff_headers.append("x-forwarded-for", "198.51.100.9, 203.0.113.20".parse().unwrap());
+        assert_eq!(xff.extract(&xff_headers), Some("203.0.113.20".parse().unwrap()));
+
+        xff_headers.insert("x-forwarded-for", "203.0.113.10, invalid".parse().unwrap());
+        assert_eq!(xff.extract(&xff_headers), None);
     }
 
     #[test]

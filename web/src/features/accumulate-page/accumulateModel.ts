@@ -181,6 +181,11 @@ export function findAccountByRef(accounts: readonly OrdersAccount[], accountRef:
   return accounts.find((account) => account.accountRef === accountRef || account.keyId === accountRef);
 }
 
+export function canonicalAccountRef(accounts: readonly OrdersAccount[], accountRef: string): string {
+  const matched = findAccountByRef(accounts, accountRef);
+  return matched?.accountRef ?? accountRef;
+}
+
 export function isAccountOrderReady(account: OrdersAccount | undefined): boolean {
   return account !== undefined && account.state === "on" && account.accountRef !== null;
 }
@@ -248,11 +253,11 @@ export function createEmptyDraft(accounts: readonly OrdersAccount[]): RuleDraft 
   };
 }
 
-export function draftFromRule(rule: AccumulateRule): RuleDraft {
+export function draftFromRule(rule: AccumulateRule, accounts: readonly OrdersAccount[] = []): RuleDraft {
   return {
     code: rule.code,
     symbolName: rule.symbolName ?? rule.code,
-    accountRef: rule.accountRef,
+    accountRef: canonicalAccountRef(accounts, rule.accountRef),
     mode: rule.mode,
     basis: rule.basis,
     amountWon: rule.amountWon > 0 ? rule.amountWon : 100_000,
@@ -326,10 +331,10 @@ export function draftToRuleInput(draft: RuleDraft, options: { includeMode: boole
   return base;
 }
 
-export function ruleToUpdateInput(rule: AccumulateRule, patch: Partial<Pick<AccumulateRule, "enabled">>): AccumulateRuleInput {
+export function ruleToUpdateInput(rule: AccumulateRule, patch: Partial<Pick<AccumulateRule, "enabled" | "accountRef">>): AccumulateRuleInput {
   return {
     code: rule.code,
-    accountRef: rule.accountRef,
+    accountRef: patch.accountRef ?? rule.accountRef,
     confirmLive: false,
     basis: rule.basis,
     amountWon: rule.basis === "amount" ? rule.amountWon : undefined,

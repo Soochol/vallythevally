@@ -20,6 +20,7 @@ import {
   SKIP_REASON_LABEL,
   type RuleDraft,
   accountLabel,
+  canonicalAccountRef,
   computeMonthDryRunWon,
   computeReturnRate,
   draftToRuleInput,
@@ -181,7 +182,10 @@ export function AccumulatePage() {
     try {
       await mutations.updateRule.mutateAsync({
         id: rule.id,
-        input: ruleToUpdateInput(rule, { enabled: !rule.enabled }),
+        input: ruleToUpdateInput(rule, {
+          enabled: !rule.enabled,
+          accountRef: canonicalAccountRef(accounts, rule.accountRef),
+        }),
       });
     } catch (err) {
       showToast(errorMessageOf(err, "규칙 상태를 바꾸지 못했습니다"), { tone: "error" });
@@ -219,8 +223,9 @@ export function AccumulatePage() {
     setPendingLive({ kind: "switch", rule, target: targetFromRule(rule) });
   };
 
-  const handleRuleFormSubmit = async (draft: RuleDraft) => {
+  const handleRuleFormSubmit = async (rawDraft: RuleDraft) => {
     setDialogError(null);
+    const draft: RuleDraft = { ...rawDraft, accountRef: canonicalAccountRef(accounts, rawDraft.accountRef) };
     const editing = ruleDialog.editing;
     const needsLiveConfirm = draft.mode === "live" && !(editing !== null && editing.mode === "live");
     if (needsLiveConfirm) {
@@ -263,20 +268,35 @@ export function AccumulatePage() {
     setDialogError(null);
     try {
       if (pendingLive.kind === "switch") {
+        const canonical = canonicalAccountRef(accounts, pendingLive.rule.accountRef);
+        if (canonical !== pendingLive.rule.accountRef) {
+          await mutations.updateRule.mutateAsync({
+            id: pendingLive.rule.id,
+            input: ruleToUpdateInput(pendingLive.rule, { accountRef: canonical }),
+          });
+        }
         await mutations.setMode.mutateAsync({
           id: pendingLive.rule.id,
           input: { mode: "live", confirmLive: true },
         });
         showToast(`${pendingLive.target.symbolName} 규칙을 실주문으로 바꿨습니다`);
       } else if (pendingLive.kind === "create") {
+        const normalizedDraft: RuleDraft = {
+          ...pendingLive.draft,
+          accountRef: canonicalAccountRef(accounts, pendingLive.draft.accountRef),
+        };
         await mutations.createRule.mutateAsync(
-          draftToRuleInput(pendingLive.draft, { includeMode: true, confirmLive: true }),
+          draftToRuleInput(normalizedDraft, { includeMode: true, confirmLive: true }),
         );
         showToast("새 규칙을 만들었습니다 (실주문)");
       } else {
+        const normalizedDraft: RuleDraft = {
+          ...pendingLive.draft,
+          accountRef: canonicalAccountRef(accounts, pendingLive.draft.accountRef),
+        };
         await mutations.updateRule.mutateAsync({
           id: pendingLive.rule.id,
-          input: draftToRuleInput(pendingLive.draft, { includeMode: false, confirmLive: false }),
+          input: draftToRuleInput(normalizedDraft, { includeMode: false, confirmLive: false }),
         });
         await mutations.setMode.mutateAsync({
           id: pendingLive.rule.id,
