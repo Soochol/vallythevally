@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { type ChartSettings, DEFAULT_CHART_SETTINGS, type IndicatorConfig } from "../src/chart/settings";
 import type { Bar } from "../src/api/generated/Bar";
+import type { QuoteTotalsPage } from "../src/api/generated/QuoteTotalsPage";
 import { installChartProbe } from "./chart-probe";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, saveChartShare, test, firstChart, withFirstChart, pickDesktopVenue, pollSaved, fixedWait } from "./harness";
 import { selectMinute } from "./select-option";
@@ -809,4 +810,147 @@ test("기본 설정의 봉 값 줄은 좁은 데스크톱 칸에서도 지금처
   const row = (await ohlc(page).boundingBox())!;
   const first = (await ohlc(page).locator(":scope > span").first().boundingBox())!;
   expect(row.height).toBeLessThan(first.height * 1.5);
+});
+
+test("분봉에서 좌측 가격축이 열려도 화면 내 최고·최저 점과 꼬리표는 극값 캔들 자리에 정확히 놓인다", async ({ page, scenario }) => {
+  const kstAt = (hh: number, mm: number) =>
+    Date.parse(`2026-11-06T${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}:00+09:00`) / 1000;
+  const makeBars = (startH: number, startM: number, count: number, highIdx: number, lowIdx: number): Bar[] => {
+    const start = kstAt(startH, startM);
+    return Array.from({ length: count }, (_, i) => {
+      const base = 70_000 + Math.round(Math.sin(i / 8) * 1_200);
+      return {
+        t: start + i * 300,
+        o: base,
+        h: i === highIdx ? 84_000 : base + 250,
+        l: i === lowIdx ? 58_000 : base - 250,
+        c: base + 50,
+        v: 1_000 + i * 10,
+      };
+    });
+  };
+  const pre = makeBars(8, 0, 12, -1, -1);
+  const reg = makeBars(9, 0, 79, 78, 20);
+  const after = makeBars(15, 35, 30, 29, 2);
+  const allBars = [...pre, ...reg, ...after];
+
+  scenario.reply(
+    (url) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === "005930" && url.searchParams.get("period") === "5m",
+    { body: { symbol: "005930", venue: "combined", period: "5m", bars: allBars, current: null, nextBefore: null, seq: null } },
+  );
+  scenario.on(
+    (url, request) => request.method() === "GET" && /^\/api\/symbols\/[^/]+\/quote-totals$/.test(url.pathname),
+    () => {
+      const body: QuoteTotalsPage = {
+        available: true,
+        venue: "combined",
+        days: [{ date: "2026-11-06", state: "closed" }],
+        points: allBars.map((b) => ({
+          t: b.t,
+          ask: 50_000,
+          bid: 60_000,
+          askWon: 3_500_000_000,
+          bidWon: 4_200_000_000,
+          askBandWon: 1_000_000_000,
+          bidBandWon: 1_200_000_000,
+          askSpanPpm: 5_000,
+          bidSpanPpm: 5_000,
+        })),
+      };
+      return { body };
+    },
+  );
+
+  const volPanelId = DEFAULT_CHART_SETTINGS.panels[0]!.id;
+  const quoteTotalsInd: IndicatorConfig = {
+    id: "qt-left-axis",
+    spec: { kind: "quoteTotals", unit: "density" },
+    panel: volPanelId,
+    visible: true,
+    style: { colors: ["ind-2", "ind-3"], width: 1 },
+  };
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  scenario.documents.saveLayout({
+    ...layout,
+    revision: layout.revision + 1,
+    windows: withFirstChart(layout, {
+      symbol: "005930",
+      venue: "combined",
+      period: "5m",
+      chartSettings: {
+        ...DEFAULT_CHART_SETTINGS,
+        visibleBars: 60,
+        showExtremes: true,
+        indicators: [...DEFAULT_CHART_SETTINGS.indicators, quoteTotalsInd],
+      },
+    }),
+  });
+
+  await page.addInitScript(installChartProbe);
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", String(allBars.length));
+  await expect(cell(page).locator("[data-extreme=high] > span")).toBeVisible();
+  await expect(cell(page).locator("[data-extreme=low] > span")).toBeVisible();
+
+  const measure = () => page.evaluate(() => {
+    const { chart, main } = window.chartProbe;
+    const scale = chart.timeScale();
+    const range = scale.getVisibleLogicalRange()!;
+    const paneEl = chart.panes()[0]!.getHTMLElement()!;
+    const tds = [...paneEl.querySelectorAll("td")];
+    const plotCanvas = tds[1]!.querySelector("canvas")!;
+    const canvasRect = plotCanvas.getBoundingClientRect();
+    let high = { price: -Infinity, time: 0 };
+    let low = { price: Infinity, time: 0 };
+    for (let i = Math.max(0, Math.floor(range.from) - 5); i <= Math.ceil(range.to) + 5; i++) {
+      const bar = main.dataByIndex(i);
+      if (!bar || !("high" in bar)) continue;
+      const x = scale.timeToCoordinate(bar.time);
+      if (x === null || x < 0 || x > scale.width()) continue;
+      if (bar.high >= high.price) high = { price: bar.high, time: bar.time as number };
+      if (bar.low <= low.price) low = { price: bar.low, time: bar.time as number };
+    }
+    const readSide = (side: "high" | "low", target: { price: number; time: number }) => {
+      const root = document.querySelector(`.chart-extreme[data-extreme=${side}]`) as HTMLElement;
+      const dotRect = root.querySelector(":scope > i")!.getBoundingClientRect();
+      const labelRect = root.querySelector(":scope > span")!.getBoundingClientRect();
+      const expectedX = canvasRect.left + scale.timeToCoordinate(target.time as never)!;
+      const expectedY = canvasRect.top + main.priceToCoordinate(target.price)!;
+      return {
+        dx: dotRect.left + dotRect.width / 2 - expectedX,
+        dy: dotRect.top + dotRect.height / 2 - expectedY,
+        labelLeftInPlot: labelRect.left - canvasRect.left,
+        labelRightInPlot: labelRect.right - canvasRect.left,
+        plotWidth: canvasRect.width,
+      };
+    };
+    return {
+      leftAxisWidth: chart.priceScale("left").width(),
+      high: readSide("high", high),
+      low: readSide("low", low),
+    };
+  });
+
+  await expect.poll(async () => (await measure()).leftAxisWidth).toBeGreaterThan(0);
+  const full = await measure();
+  for (const side of [full.high, full.low]) {
+    expect(Math.abs(side.dx)).toBeLessThanOrEqual(1);
+    expect(Math.abs(side.dy)).toBeLessThanOrEqual(1);
+    expect(side.labelLeftInPlot).toBeGreaterThanOrEqual(0);
+    expect(side.labelRightInPlot).toBeLessThanOrEqual(side.plotWidth);
+  }
+
+  await openSettings(page, "시간");
+  await popover(page).getByRole("switch", { name: /^정규장만 보기/ }).click();
+  await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", String(reg.length));
+  await expect(cell(page).locator("[data-extreme=low] > span")).toBeVisible();
+  const regular = await measure();
+  expect(regular.leftAxisWidth).toBeGreaterThan(0);
+  for (const side of [regular.high, regular.low]) {
+    expect(Math.abs(side.dx)).toBeLessThanOrEqual(1);
+    expect(Math.abs(side.dy)).toBeLessThanOrEqual(1);
+    expect(side.labelLeftInPlot).toBeGreaterThanOrEqual(0);
+    expect(side.labelRightInPlot).toBeLessThanOrEqual(side.plotWidth);
+  }
 });

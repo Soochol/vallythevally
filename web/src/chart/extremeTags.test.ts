@@ -1,5 +1,5 @@
-import { describe, expect, test } from "vitest";
-import { extremeChange, placeExtremeLabel } from "./extremeTags";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { extremeChange, ExtremeTags, placeExtremeLabel } from "./extremeTags";
 
 test("현재가 대비는 현재가에서 최고가·최저가까지의 등락률이다", () => {
   expect(extremeChange(60_000, 50_000, "last")).toBe("+20.00%");
@@ -82,5 +82,85 @@ describe("최고·최저 꼬리표 자리", () => {
     const placement = placeExtremeLabel("high", { x: 100, y: 140 }, "최고 70,000", { ...SURFACE, avoid: null });
     expect(placement.top).toBe(-30);
     expect(placement.overlap).toBe(0);
+  });
+});
+
+interface FakeElement {
+  className: string;
+  dataset: Record<string, string>;
+  style: Record<string, string>;
+  attrs: Record<string, string>;
+  hidden: boolean;
+  textContent: string;
+  children: (FakeElement | string)[];
+  setAttribute(name: string, value: string): void;
+  append(...nodes: (FakeElement | string)[]): void;
+  remove(): void;
+}
+
+function makeFakeElement(): FakeElement {
+  return {
+    className: "",
+    dataset: {},
+    style: {},
+    attrs: {},
+    hidden: false,
+    textContent: "",
+    children: [],
+    setAttribute(name, value) { this.attrs[name] = value; },
+    append(...nodes) { this.children.push(...nodes); },
+    remove() {},
+  };
+}
+
+describe("ExtremeTags DOM 오프셋", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  test("좌측 가격축이 열리면 루트 변환에 paneLeft·paneTop을 더하고 라벨·지시선은 플롯 안쪽 좌표계를 유지한다", () => {
+    const parent = makeFakeElement();
+    vi.stubGlobal("document", {
+      createElement: () => makeFakeElement(),
+      createElementNS: () => makeFakeElement(),
+    });
+
+    const tags = new ExtremeTags(parent as unknown as HTMLElement);
+    const [highRoot, lowRoot] = parent.children as [FakeElement, FakeElement];
+    const [highSvg, , highLabel] = highRoot.children as [FakeElement, FakeElement, FakeElement];
+    const highLine = highSvg.children[0] as FakeElement;
+    const [lowSvg, , lowLabel] = lowRoot.children as [FakeElement, FakeElement, FakeElement];
+    const lowLine = lowSvg.children[0] as FakeElement;
+
+    tags.show(
+      {
+        high: { x: 600, y: 120, price: "74,000", change: "+5.00%" },
+        low: { x: 4, y: 420, price: "66,000", change: "−5.00%" },
+      },
+      { paneLeft: 72, paneTop: 0, paneWidth: 800, paneHeight: 500, avoid: null },
+    );
+
+    expect(highRoot.style.transform).toBe("translate(672px, 120px)");
+    expect(highLabel.style.transform).toBe("translate(12px, -30px)");
+    expect(highLine.attrs.x2).toBe("12");
+    expect(highLine.attrs.y2).toBe("-10");
+
+    expect(lowRoot.style.transform).toBe("translate(76px, 420px)");
+    expect(lowLabel.style.transform).toBe("translate(12px, 10px)");
+    expect(lowLine.attrs.x2).toBe("12");
+    expect(lowLine.attrs.y2).toBe("10");
+
+    tags.show(
+      {
+        high: { x: 600, y: 120, price: "74,000", change: "+5.00%" },
+        low: { x: 4, y: 420, price: "66,000", change: "−5.00%" },
+      },
+      { paneLeft: 0, paneTop: 0, paneWidth: 872, paneHeight: 500, avoid: null },
+    );
+
+    expect(highRoot.style.transform).toBe("translate(600px, 120px)");
+    expect(lowRoot.style.transform).toBe("translate(4px, 420px)");
+
+    tags.dispose();
   });
 });
