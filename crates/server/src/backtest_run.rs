@@ -401,16 +401,16 @@ impl PriceBars for EditionBars<'_> {
     }
 }
 
-struct Columns {
-    open: Vec<f64>,
-    high: Vec<f64>,
-    low: Vec<f64>,
-    close: Vec<f64>,
-    volume: Vec<f64>,
-    value: Vec<f64>,
+pub(crate) struct Columns {
+    pub(crate) open: Vec<f64>,
+    pub(crate) high: Vec<f64>,
+    pub(crate) low: Vec<f64>,
+    pub(crate) close: Vec<f64>,
+    pub(crate) volume: Vec<f64>,
+    pub(crate) value: Vec<f64>,
 }
 
-fn columns(bars: &PeriodBars, range: std::ops::Range<usize>) -> Columns {
+pub(crate) fn columns(bars: &PeriodBars, range: std::ops::Range<usize>) -> Columns {
     let take = |field: BarField, scale: f64| range.clone().map(|at| bars.column(field).at(at) as f64 * scale).collect::<Vec<f64>>();
     Columns { open: take(BarField::Open, 0.01), high: take(BarField::High, 0.01), low: take(BarField::Low, 0.01), close: take(BarField::Close, 0.01), volume: take(BarField::Volume, 1.0), value: take(BarField::TradedValue, 1_000_000.0) }
 }
@@ -652,8 +652,23 @@ pub fn trace(edition: &Edition, strategy: &Strategy, code: &str) -> Result<Backt
     })
 }
 
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BacktestFromScreen {
+    pub source: String,
+    pub conditions: u32,
+    pub unsupported: Vec<String>,
+}
+
 pub fn routes() -> Router<Arc<AppState>> {
-    Router::new().route("/api/backtest/run", post(run)).route("/api/backtest/trace", post(run_trace))
+    Router::new().route("/api/backtest/run", post(run)).route("/api/backtest/trace", post(run_trace)).route("/api/backtest/from-screen", post(from_screen))
+}
+
+async fn from_screen(body: Body) -> Result<Json<BacktestFromScreen>, ApiFailure> {
+    let screen: api::Screen = read_json(body, setup::JSON_LIMIT, "조건식 본문").await?;
+    let converted = crate::screener::to_code::convert(&screen);
+    Ok(Json(BacktestFromScreen { source: converted.source, conditions: converted.conditions as u32, unsupported: converted.unsupported }))
 }
 
 async fn run_trace(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>, body: Body) -> Result<Json<BacktestTrace>, ApiFailure> {

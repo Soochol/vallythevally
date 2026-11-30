@@ -157,6 +157,7 @@ plot(sma(close, 60), "60일선")
 | 교차 | `cross_up(a, b)` `cross_down(a, b)` | 직전 봉에 `a ≤ b`(`a ≥ b`)이고 이번 봉에 `a > b`(`a < b`) |
 | 방향 | `rising(x, n)` `falling(x, n)` | `n`봉 연속 오름·내림 |
 | 조건 세기 | `count(c, n)` `bars_since(c)` | `n`봉 안의 참 수, 마지막 참 뒤 지난 봉 수 |
+| 값 있음 | `defined(x)` | `x`가 결측이 아니면 참(PR 8, 스크리너 조건식 변환이 지표의 모든 선이 계산된 봉만 고르려고 쓴다) |
 | 수학 | `abs(x)` `min(a, b)` `max(a, b)` `log(x)` `sqrt(x)` `round(x, d=0)` | 봉마다 계산 |
 | 파라미터 | `param(default, lo, hi, step=, label=)` | 숫자. 조절기와 스윕 축이 된다 |
 

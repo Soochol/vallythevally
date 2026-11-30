@@ -8,7 +8,7 @@ use std::process::Command;
 
 use indicators::{LineId, MaMethod, Spec as IndicatorSpec};
 use server::api::*;
-use server::backtest_run::{BacktestDiagnostic, BacktestDiagnosticCategory, BacktestEquityPoint, BacktestExitReason, BacktestMetrics, BacktestMonth, BacktestParamSpec, BacktestParamValue, BacktestRequest, BacktestResponse, BacktestResult, BacktestSource, BacktestSpan, BacktestTrace, BacktestTraceBar, BacktestTracePlot, BacktestTraceRequest, BacktestTrade};
+use server::backtest_run::{BacktestDiagnostic, BacktestDiagnosticCategory, BacktestEquityPoint, BacktestExitReason, BacktestFromScreen, BacktestMetrics, BacktestMonth, BacktestParamSpec, BacktestParamValue, BacktestRequest, BacktestResponse, BacktestResult, BacktestSource, BacktestSpan, BacktestTrace, BacktestTraceBar, BacktestTracePlot, BacktestTraceRequest, BacktestTrade};
 use server::collector::wire::{CollectorAlert, CollectorCoverage, CollectorCoverageDay, CollectorDayBytes, CollectorDayState, CollectorDisk, CollectorDiskUsage, CollectorFilesystem, CollectorKey, CollectorKeyRole, CollectorKeyState, CollectorKeyUsage, CollectorObservationDay, CollectorPhase, CollectorRenamedStock, CollectorRest, CollectorStatus, CollectorStock, CollectorToday, CollectorTrUsage, CollectorUniverseChanges, CollectorVerdict};
 use server::collector::{CollectorAccess, CollectorAccessState, CollectorStatusPage, DaemonJudgment};
 use server::drawing_api::*;
@@ -497,6 +497,7 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<BacktestTraceBar>(),
         generated::<BacktestTracePlot>(),
         generated::<BacktestTraceRequest>(),
+        generated::<BacktestFromScreen>(),
     ];
     let mut committed: Vec<String> = git(&["ls-tree", "--name-only", "HEAD", &format!("{DIR}/")])
         .lines()

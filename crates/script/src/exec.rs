@@ -334,6 +334,7 @@ impl<'p, 'b> Evaluation<'p, 'b> {
             Builtin::Rising | Builtin::Falling => Column::Condition(k::direction(&self.series(arg(0)), self.length(arg(1), name, 1.0)?, builtin == Builtin::Rising)),
             Builtin::Count => Column::Series(k::count(&self.conditions(arg(0)), self.length(arg(1), name, 1.0)?)),
             Builtin::BarsSince => Column::Series(k::bars_since(&self.conditions(arg(0)))),
+            Builtin::Defined => Column::Condition(self.series(arg(0)).iter().map(|v| !v.is_nan()).collect()),
             Builtin::Abs => unary(f64::abs),
             Builtin::Log => unary(k::log),
             Builtin::Sqrt => unary(k::sqrt),
