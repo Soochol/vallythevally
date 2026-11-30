@@ -41,7 +41,7 @@ import type { ReplaySession } from "../features/replay-core/replayModel";
 import { planTickReplayTransition, projectTickReplayBars } from "../features/tick-replay/chartBars";
 import { preservesTickReplay } from "../features/tick-replay/scope";
 import { displayBars, type FetchPage, filterRegularHistory, type History } from "./barFeed";
-import { barAtRightEdge, type JumpAnchor, jumpAnchor, jumpHeld, type JumpOutcome, jumpRoute, kstDateOf, lastBarBefore, periodKeepAnchor } from "./barJump";
+import { barAtRightEdge, type JumpAnchor, jumpAnchor, jumpHeld, type JumpOutcome, jumpRoute, kstDateOf, lastBarBefore, type PeriodKeepAnchor, periodKeepAnchor, periodKeepNotice } from "./barJump";
 import { type CompareEntry, CompareLayer, compareVenue } from "./compare";
 import { CompareLegend } from "./compareLegend";
 import { CrosshairMarker } from "./crosshairMarker";
@@ -148,6 +148,7 @@ export interface CellView {
   info: SymbolInfo | undefined;
   previewIndicator?: string | null;
   compareNames?: Readonly<Partial<Record<SymbolCode, string>>>;
+  keepDateOnPeriodChange?: boolean;
 }
 
 /** React가 그리는 칸 상태: 불러오는 중, 오류, 또는 마지막 봉(휴대폰 머리용). */
@@ -188,6 +189,7 @@ export interface ControllerDeps {
   onCompareRemove?: (code: SymbolCode) => void;
   onCorner?: (corner: { width: number; height: number }) => void;
   onJumpBadge?: (state: JumpBadgeState | null) => void;
+  onNotice?: (message: string) => void;
 }
 
 /** 칸 하나의 차트 엔진 래퍼(frontend.md §5.4). React 밖의 명령형 객체다. */
@@ -219,11 +221,14 @@ export class ChartController {
   get venueAnchor(): HTMLElement { return this.legend.venueAnchor; }
   private readonly feed: JumpableFeed;
   private readonly onJumpBadge?: (state: JumpBadgeState | null) => void;
+  private readonly onNotice?: (message: string) => void;
   private lastJumpBadge: JumpBadgeState | null = null;
   private jumpToken = 0;
   private jumpInterval: BarInterval | null = null;
   private enteringJump: { date: KstDate; interval: BarInterval } | null = null;
   private extendingJump = false;
+  private pendingKeep: PeriodKeepAnchor | null = null;
+  private settlingKeep = false;
   private pendingEnd: UnixSeconds | null = null;
   private readonly fineBars: FineBars;
   private readonly onStatus: (s: CellStatus) => void;
@@ -316,6 +321,7 @@ export class ChartController {
     });
     this.extremeTags = new ExtremeTags(el);
     this.onJumpBadge = deps.onJumpBadge;
+    this.onNotice = deps.onNotice;
     this.daySeparators = new DaySeparators(this.chart, {
       shown: () => this.view !== null && this.view.settings.showDaySeparators && isIntraday(this.view.period),
       bars: () => this.bars,
@@ -397,6 +403,7 @@ export class ChartController {
         prepended: (h, added) => this.onPrepended(h, added),
         failed: (e) => this.onFailed(e),
         olderFailed: (e) => {
+          if (this.settlingKeep) return;
           if (this.ready === null) this.onFailed(e, false);
           else this.patchReady({ olderError: e, olderLoading: false });
         },
@@ -496,6 +503,7 @@ export class ChartController {
     if ((prev !== null && targetChanged) || !next.settings.showLegend) this.indicatorLegend.closeFold();
     const preserveTickReplay = this.tickReplay !== null && preservesTickReplay(prev, next);
     if (targetChanged) {
+      const wasArchiveTickReplay = this.tickReplay !== null && this.tickReplay.isArchive;
       if (this.tickReplay !== null && !preserveTickReplay) {
         this.detachTickReplayState();
       }
@@ -503,8 +511,17 @@ export class ChartController {
         this.jumpToken++;
         this.enteringJump = null;
         this.extendingJump = false;
-        const preservingJump = prev !== null && this.feed.activeDate !== null && keepsJumpMode({ symbol: prev.symbol, venue: prev.venue, period: prev.period }, { symbol: next.symbol, venue: next.venue, period: next.period });
-        this.jumpInterval = preservingJump ? (periodKeepAnchor(this.bars, this.rightEdgeT(), prev.period)?.interval ?? null) : null;
+        this.pendingKeep = null;
+        this.settlingKeep = false;
+        const periodOnly = prev !== null && prev.symbol === next.symbol && prev.venue === next.venue && prev.period !== next.period;
+        const wasInJumpMode = this.feed.activeDate !== null;
+        const keepsJump = periodOnly && wasInJumpMode && keepsJumpMode({ symbol: prev.symbol, venue: prev.venue, period: prev.period }, { symbol: next.symbol, venue: next.venue, period: next.period });
+        const keepEnabled = periodOnly && Boolean(next.keepDateOnPeriodChange);
+        const liveAtEnd = (!wasInJumpMode && !wasArchiveTickReplay) || keepsJump;
+        const keep = (keepEnabled || keepsJump) ? periodKeepAnchor(this.bars, this.rightEdgeT(prev.period), prev.period, liveAtEnd) : null;
+        const directJumpDate = keepEnabled && keep !== null && isIntraday(next.period) && keep.date < kstDateOf(nowSeconds()) ? keep.date : undefined;
+        this.jumpInterval = keep?.interval ?? null;
+        this.pendingKeep = keepEnabled ? keep : null;
         if (prev && prev.symbol !== next.symbol) this.resetAxisFloors();
         if (prev && isIndexCode(prev.symbol) !== isIndex) {
           this.main.api.applyOptions({ priceFormat: priceFormat(isIndex, this.priceAxisGeometry()) });
@@ -521,7 +538,7 @@ export class ChartController {
         this.indicators.clear();
         this.onStatus({ kind: "loading" });
         this.pendingEnd = null;
-        this.feed.open({ symbol: next.symbol, venue: next.venue, period: next.period });
+        this.feed.open({ symbol: next.symbol, venue: next.venue, period: next.period }, directJumpDate ? { date: directJumpDate } : undefined);
         this.fineBars.open({ symbol: next.symbol, venue: next.venue, period: next.period });
       } else {
         this.clearPointedBar();
@@ -558,7 +575,7 @@ export class ChartController {
       } else if (this.rawHistory !== null) {
         this.reapplyHistory();
       }
-    } else if (prev && prev.settings.visibleBars !== next.settings.visibleBars) {
+    } else if (!targetChanged && prev && prev.settings.visibleBars !== next.settings.visibleBars) {
       this.fitInitialRange();
     }
     if (prev?.settings.showExtremes !== next.settings.showExtremes || prev?.settings.extremeBasis !== next.settings.extremeBasis) this.scheduleFrame();
@@ -628,6 +645,7 @@ export class ChartController {
   /** 같은 봉 열을 처음부터 다시 받는다(오류 뒤 `다시 시도`). */
   reload(): void {
     if (!this.view) return;
+    this.pendingKeep = null;
     this.ready = null;
     this.onStatus({ kind: "loading" });
     this.feed.reload();
@@ -695,6 +713,7 @@ export class ChartController {
       if (!view) return;
       this.hoverIndex = null;
       this.financialHoverTime = null;
+      this.pendingKeep = null;
       this.initialRange.release();
       this.ready = null;
       this.pendingDraw.clear();
@@ -1259,6 +1278,8 @@ export class ChartController {
   }
 
   endJumpMode(): void {
+    this.jumpToken++;
+    this.pendingKeep = null;
     this.feed.endMode();
   }
 
@@ -1508,6 +1529,8 @@ export class ChartController {
       }
       return;
     }
+    const pendingKeep = this.pendingKeep;
+    this.pendingKeep = null;
     this.pendingEnd = null;
     const h = this.deriveHistory(raw);
     this.history = h;
@@ -1519,28 +1542,25 @@ export class ChartController {
     this.withDataGuard(() => {
       this.setBars(bars);
       this.indicators.reset(h);
-      if (bars.length > 0) this.fitInitialRange();
+      if (bars.length > 0 && pendingKeep === null) this.fitInitialRange();
     });
-    this.compare.coverFrom(this.leftT());
-    this.renderLegend();
     const latest = bars[bars.length - 1];
     if (latest) {
-      this.ready = {
-        kind: "ready",
-        latest,
-        prev: bars[bars.length - 2] ?? null,
-        isCurrent: h.current !== null && latest.t === h.current.t,
-        olderError: null,
-        olderLoading: false,
-        intradayEnd: false,
-      };
-      this.onStatus(this.ready);
-      this.updateIntradayEnd();
+      if (pendingKeep !== null) {
+        this.ready = null;
+        this.onStatus({ kind: "loading" });
+        void this.settleKeep(pendingKeep, this.jumpToken);
+        return;
+      }
+      this.commitReady(false);
     } else if (this.regularFilterActive() && h.nextBefore !== null) {
+      this.pendingKeep = pendingKeep;
       this.ready = null;
       this.onStatus({ kind: "loading" });
       this.feed.needOlder();
     } else {
+      this.compare.coverFrom(this.leftT());
+      this.renderLegend();
       this.ready = null;
       this.onStatus({ kind: "error", error: new ApiRequestError("internal", "받은 봉이 없습니다") });
     }
@@ -1550,10 +1570,10 @@ export class ChartController {
     return this.initialRange.fit({ bars: this.bars, period: this.period(), visibleBars: this.view?.settings.visibleBars ?? null, narrow: this.narrow, rightOffset: this.rightOffset() });
   }
 
-  private rightEdgeT(): UnixSeconds | null {
+  private rightEdgeT(period = this.period()): UnixSeconds | null {
     const r = this.chart.timeScale().getVisibleLogicalRange();
     if (!r || this.bars.length === 0) return null;
-    return chartTimeProjection(this.chart.timeScale(), this.period()).toTime(Math.floor(r.to + 0.5 + 1e-6));
+    return chartTimeProjection(this.chart.timeScale(), period).toTime(Math.floor(r.to + 0.5 + 1e-6));
   }
 
   jumpAnchor(): JumpAnchor | null {
@@ -1563,8 +1583,24 @@ export class ChartController {
   async jumpTo(request: JumpRequest): Promise<JumpOutcome> {
     const view = this.view;
     if (!view || this.disposed) return "cancelled";
+    this.pendingKeep = null;
     const token = ++this.jumpToken;
     this.feed.cancelEntering();
+    return this.moveTo(request, token);
+  }
+
+  private olderUntilCapped(reaches: (bars: readonly Bar[]) => boolean) {
+    let checks = 0;
+    return this.feed.olderUntil((history) => {
+      if (reaches(displayBars(this.deriveHistory(history)))) return true;
+      checks += 1;
+      return checks > MAX_JUMP_PRESERVE_PAGES;
+    });
+  }
+
+  private async moveTo(request: JumpRequest, token: number): Promise<JumpOutcome> {
+    const view = this.view;
+    if (!view || this.disposed || token !== this.jumpToken) return "cancelled";
     const today = kstDateOf(nowSeconds());
     const modeDate = this.feed.activeDate;
     const held = jumpHeld({ bars: this.bars, interval: request.interval, date: request.date, modeDate });
@@ -1579,7 +1615,7 @@ export class ChartController {
       }
       if (token !== this.jumpToken) return "cancelled";
       if (this.regularFilterActive() && lastBarBefore(this.bars, request.interval) === null) {
-        const reached = await this.feed.olderUntil((h) => lastBarBefore(displayBars(this.deriveHistory(h)), request.interval) !== null);
+        const reached = await this.olderUntilCapped((bars) => lastBarBefore(bars, request.interval) !== null);
         if (reached === "stale" || token !== this.jumpToken) return "cancelled";
         if (reached === "failed" && this.bars.length === 0) return "failed";
       }
@@ -1589,21 +1625,82 @@ export class ChartController {
       this.feed.endMode();
       return "moved";
     }
-    const reaches = route === "extend" ? (bars: readonly Bar[]) => lastBarBefore(bars, request.interval) !== null : request.date >= today ? (bars: readonly Bar[]) => (bars[0]?.t ?? Infinity) <= request.interval.start : null;
+    const needsOlderInMode = route === "view" && modeDate !== null && modeDate === request.date && lastBarBefore(this.bars, request.interval) === null;
+    const reaches = route === "extend" || needsOlderInMode
+      ? (bars: readonly Bar[]) => lastBarBefore(bars, request.interval) !== null
+      : request.date >= today
+        ? (bars: readonly Bar[]) => (bars[0]?.t ?? Infinity) <= request.interval.start
+        : null;
     if (reaches) {
-      const reached = await this.feed.olderUntil((h) => reaches(displayBars(this.deriveHistory(h))));
+      const reached = await this.olderUntilCapped(reaches);
       if (reached === "stale" || token !== this.jumpToken) return "cancelled";
-      if (route === "extend" && lastBarBefore(this.bars, request.interval) === null) return reached === "failed" ? "failed" : "empty";
+      if (lastBarBefore(this.bars, request.interval) === null) return reached === "failed" ? "failed" : "empty";
     }
     const outcome = this.endingOutcome(request.interval);
     if (outcome === "empty") return outcome;
-    const end = lastBarBefore(this.bars, request.interval);
+    const end = lastBarBefore(this.bars, request.interval, this.period());
     if (end) this.fitEndingAt(this.bars[end.index]!.t);
     return outcome;
   }
 
+  private commitReady(isJumpMode: boolean): void {
+    const latest = this.bars[this.bars.length - 1];
+    if (!latest || !this.history) return;
+    this.ready = {
+      kind: "ready",
+      latest,
+      prev: this.bars[this.bars.length - 2] ?? null,
+      isCurrent: !isJumpMode && this.history.current !== null && latest.t === this.history.current.t,
+      olderError: null,
+      olderLoading: false,
+      intradayEnd: false,
+    };
+    this.onStatus(this.ready);
+    this.compare.coverFrom(this.leftT());
+    this.renderLegend();
+    this.updateIntradayEnd();
+  }
+
+  private fallbackPendingKeep(keep: PeriodKeepAnchor, outcome: "empty" | "failed"): void {
+    this.pendingKeep = null;
+    this.jumpInterval = null;
+    const notice = periodKeepNotice(outcome, keep.date, this.period());
+    if (notice) this.onNotice?.(notice);
+    if (this.feed.activeDate !== null) {
+      this.ready = null;
+      this.onStatus({ kind: "loading" });
+      this.feed.endMode();
+      return;
+    }
+    if (this.bars.length > 0) {
+      this.fitInitialRange();
+      this.commitReady(false);
+    }
+  }
+
+  private async settleKeep(keep: PeriodKeepAnchor, token: number): Promise<void> {
+    this.settlingKeep = true;
+    try {
+      const outcome = await this.moveTo({ date: keep.date, interval: keep.interval }, token);
+      if (this.disposed || token !== this.jumpToken || outcome === "cancelled") return;
+      if (outcome === "empty" || outcome === "failed") {
+        this.fallbackPendingKeep(keep, outcome);
+        return;
+      }
+      const notice = periodKeepNotice(outcome, keep.date, this.period());
+      if (notice) this.onNotice?.(notice);
+      this.commitReady(this.feed.activeDate !== null);
+    } finally {
+      if (token === this.jumpToken) {
+        this.settlingKeep = false;
+        this.extendingJump = false;
+        this.renderBadge();
+      }
+    }
+  }
+
   private endingOutcome(interval: BarInterval): JumpOutcome {
-    const end = lastBarBefore(this.bars, interval);
+    const end = lastBarBefore(this.bars, interval, this.period());
     return end === null ? "empty" : end.inInterval ? "moved" : "previous";
   }
 
@@ -1627,6 +1724,8 @@ export class ChartController {
       this.jumpInterval = this.enteringJump.interval;
       this.enteringJump = null;
     }
+    const pendingKeep = this.pendingKeep;
+    this.pendingKeep = null;
     this.pendingEnd = null;
     this.initialRange.release();
     this.rawHistory = raw;
@@ -1644,6 +1743,14 @@ export class ChartController {
     });
     const latest = bars[bars.length - 1];
     if (latest) {
+      if (pendingKeep !== null) {
+        this.ready = null;
+        this.extendingJump = true;
+        this.onStatus({ kind: "loading" });
+        this.renderBadge();
+        void this.settleKeep(pendingKeep, this.jumpToken);
+        return;
+      }
       const end = this.jumpInterval ? lastBarBefore(bars, this.jumpInterval) : null;
       if (end === null && this.jumpInterval !== null && h.nextBefore !== null) {
         this.ready = null;
@@ -1658,9 +1765,13 @@ export class ChartController {
         else this.fitInitialRange();
       }
     } else if (this.regularFilterActive() && h.nextBefore !== null) {
+      this.pendingKeep = pendingKeep;
       this.ready = null;
       this.onStatus({ kind: "loading" });
       this.feed.needOlder();
+    } else if (pendingKeep !== null) {
+      this.fallbackPendingKeep(pendingKeep, "empty");
+      return;
     } else {
       this.ready = null;
       this.onStatus({ kind: "error", error: new ApiRequestError("internal", "받은 봉이 없습니다") });
@@ -1671,24 +1782,15 @@ export class ChartController {
   }
 
   private async extendJumpToInterval(target: BarInterval, token: number): Promise<void> {
-    let pages = 0;
     try {
-      const reached = await this.feed.olderUntil((history) => {
-        if (lastBarBefore(displayBars(this.deriveHistory(history)), target) !== null) return true;
-        pages += 1;
-        return pages >= MAX_JUMP_PRESERVE_PAGES;
-      });
+      const reached = await this.olderUntilCapped((bars) => lastBarBefore(bars, target) !== null);
       if (this.disposed || token !== this.jumpToken || reached === "stale" || this.feed.activeDate === null) return;
       const latest = this.bars[this.bars.length - 1];
       if (!latest) return;
-      this.ready = { kind: "ready", latest, prev: this.bars[this.bars.length - 2] ?? null, isCurrent: false, olderError: null, olderLoading: false, intradayEnd: false };
-      this.onStatus(this.ready);
       const end = lastBarBefore(this.bars, target);
       if (end) this.fitEndingAt(this.bars[end.index]!.t);
       else this.fitInitialRange();
-      this.compare.coverFrom(this.leftT());
-      this.renderLegend();
-      this.updateIntradayEnd();
+      this.commitReady(true);
     } finally {
       if (token === this.jumpToken) {
         this.extendingJump = false;
@@ -1837,13 +1939,21 @@ export class ChartController {
     this.history = h;
     const bars = displayBars(h);
     if (wasLoadingEmpty) {
+      const pendingKeep = this.pendingKeep;
       const latest = bars[bars.length - 1];
       if (latest) {
+        this.pendingKeep = null;
         this.withDataGuard(() => {
           this.setBars(bars);
           this.indicators.reset(h);
-          this.fitInitialRange();
+          if (pendingKeep === null) this.fitInitialRange();
         });
+        if (pendingKeep !== null) {
+          this.ready = null;
+          this.onStatus({ kind: "loading" });
+          void this.settleKeep(pendingKeep, this.jumpToken);
+          return;
+        }
         this.ready = {
           kind: "ready",
           latest,
@@ -1863,6 +1973,8 @@ export class ChartController {
         this.updateIntradayEnd();
       } else if (added > 0 && h.nextBefore !== null) {
         this.feed.needOlder();
+      } else if (pendingKeep !== null) {
+        this.fallbackPendingKeep(pendingKeep, "empty");
       } else {
         this.onStatus({ kind: "error", error: new ApiRequestError("internal", "받은 봉이 없습니다") });
       }
@@ -1906,6 +2018,11 @@ export class ChartController {
 
   private onFailed(error: ApiRequestError, clearRaw = true): void {
     if (this.tickReplay !== null) return;
+    if (this.pendingKeep !== null && this.feed.activeDate !== null) {
+      this.fallbackPendingKeep(this.pendingKeep, "failed");
+      return;
+    }
+    this.pendingKeep = null;
     this.initialRange.release();
     this.ready = null;
     if (clearRaw) this.rawHistory = null;

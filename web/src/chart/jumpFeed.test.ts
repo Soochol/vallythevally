@@ -362,4 +362,31 @@ describe("분봉 주기 전환 시 바로가기 모드 유지", () => {
     expect(h.feed.mode).toEqual({ date: "2026-11-09", entering: false, unadjustedDays: ["2026-11-01"] });
     expect(h.shown()).toEqual([40, 45]);
   });
+
+  test("일반 모드에서 date 옵션을 주면 평소 조회·구독 없이 바로가기 모드로 직행하고 endMode로 새 주기의 평소 조회로 돌아온다", async () => {
+    const h = harness();
+    h.feed.open(key("005930", "D"));
+    h.normal[0]!.resolve(latest([bar(100), bar(101)]));
+    await h.flush();
+    expect(h.subscribers()).toBe(1);
+
+    h.feed.open(key("005930", "5m"), { date: "2026-10-20" });
+    expect(h.normal).toHaveLength(1);
+    expect(h.subscribers()).toBe(0);
+    expect(h.feed.activeDate).toBe("2026-10-20");
+    expect(h.feed.mode).toEqual({ date: "2026-10-20", entering: true, unadjustedDays: [] });
+    expect(h.jumps).toHaveLength(1);
+    expect(h.jumps[0]!.q).toMatchObject({ symbol: "005930", period: "5m", date: "2026-10-20" });
+
+    h.jumps[0]!.resolve(jump([bar(20), bar(25)], null, ["2026-10-19"]));
+    await h.flush();
+    expect(h.feed.mode).toEqual({ date: "2026-10-20", entering: false, unadjustedDays: ["2026-10-19"] });
+    expect(h.shown()).toEqual([20, 25]);
+
+    h.feed.endMode();
+    expect(h.feed.mode).toBeNull();
+    expect(h.normal).toHaveLength(2);
+    expect(h.normal[1]!.q).toMatchObject({ symbol: "005930", period: "5m" });
+    expect(h.subscribers()).toBe(1);
+  });
 });

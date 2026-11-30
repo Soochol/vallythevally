@@ -65,11 +65,11 @@ export class JumpableFeed {
     return this.active?.date ?? null;
   }
 
-  open(key: SeriesKey): void {
+  open(key: SeriesKey, options?: { date?: KstDate }): void {
     const prevKey = this.key;
     const hadEntering = this.entering !== null;
     const hadActive = this.active !== null;
-    const keepDate = this.active && keepsJumpMode(prevKey, key) ? this.active.date : null;
+    const keepDate = options?.date ?? (this.active && keepsJumpMode(prevKey, key) ? this.active.date : null);
     this.key = key;
     this.dropEntering("cancelled", false);
     if (keepDate !== null) {

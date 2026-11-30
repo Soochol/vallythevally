@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { Bar } from "../api/generated/Bar";
 import type { Period } from "../api/generated/Period";
 import { windowId } from "../layout/kinds";
-import { barAtRightEdge, jumpAnchor, jumpHeld, jumpNotice, jumpRoute, type JumpChart, jumpTargets, lastBarBefore, periodKeepAnchor } from "./barJump";
+import { barAtRightEdge, jumpAnchor, jumpHeld, jumpNotice, jumpRoute, type JumpChart, jumpTargets, lastBarBefore, periodKeepAnchor, periodKeepNotice } from "./barJump";
 import { barInterval } from "./crosshairSync";
 
 const kst = (text: string) => Date.parse(`${text}+09:00`) / 1000;
@@ -107,6 +107,19 @@ describe("주기 전환 기준 봉", () => {
       interval: barInterval(months[0]!.t, "M"),
     });
   });
+
+  test("바로가기 모드처럼 끝 봉이 실시간이 아니면 마지막 봉에서도 기준 구간을 돌려준다", () => {
+    expect(periodKeepAnchor(minutes, minutes[2]!.t, "5m", false)).toEqual({
+      date: "2026-11-09",
+      interval: barInterval(minutes[2]!.t, "5m"),
+    });
+    expect(periodKeepAnchor(minutes, null, "5m", false)).toEqual({
+      date: "2026-11-09",
+      interval: barInterval(minutes[2]!.t, "5m"),
+    });
+    expect(periodKeepAnchor([], null, "5m", false)).toBeNull();
+    expect(periodKeepAnchor(minutes, minutes[0]!.t - 1, "5m", false)).toBeNull();
+  });
 });
 
 describe("길 고르기", () => {
@@ -155,6 +168,17 @@ describe("오른쪽 끝 봉", () => {
     expect(lastBarBefore(minutes("2026-11-10", 0, 2), interval)).toBeNull();
     expect(lastBarBefore([], interval)).toBeNull();
   });
+
+  test("짧은 주기 구간을 덮는 긴 주기 봉은 구간 안으로 판정한다", () => {
+    const minuteInterval = barInterval(kst("2026-11-09T10:03:00"), "1m");
+    const days = [bar(kst("2026-11-06T00:00:00")), bar(kst("2026-11-09T00:00:00")), bar(kst("2026-11-10T00:00:00"))];
+    expect(lastBarBefore(days, minuteInterval, "D")).toEqual({ index: 1, inInterval: true });
+    expect(lastBarBefore([days[0]!, days[2]!], minuteInterval, "D")).toEqual({ index: 0, inInterval: false });
+
+    const bars5m = [bar(kst("2026-11-09T09:55:00")), bar(kst("2026-11-09T10:00:00")), bar(kst("2026-11-09T10:05:00"))];
+    expect(lastBarBefore(bars5m, minuteInterval, "5m")).toEqual({ index: 1, inInterval: true });
+    expect(lastBarBefore([bars5m[0]!, bars5m[2]!], minuteInterval, "5m")).toEqual({ index: 0, inInterval: false });
+  });
 });
 
 describe("이미 가졌는지", () => {
@@ -194,5 +218,15 @@ describe("결과 알림", () => {
   test("옮긴 것과 실패가 섞이면 이어 붙인다. 취소만 있으면 알림이 없다", () => {
     expect(jumpNotice([{ period: "1m", outcome: "moved" }, { period: "5m", outcome: "failed" }], "2026-11-09")).toBe("1분 차트를 2026-11-09 기준으로 옮겼습니다 분봉을 받지 못했습니다");
     expect(jumpNotice([{ period: "1m", outcome: "cancelled" }], "2026-11-09")).toBeNull();
+  });
+
+  test("주기 전환 날짜 유지 알림은 moved·cancelled에서 비고 나머지는 jumpNotice 문장을 재사용한다", () => {
+    expect(periodKeepNotice("moved", "2026-11-09", "5m")).toBeNull();
+    expect(periodKeepNotice("cancelled", "2026-11-09", "5m")).toBeNull();
+    expect(periodKeepNotice("previous", "2026-11-09", "5m")).toBe("5분 차트는 그 날 분봉이 없어 직전 봉까지 보입니다");
+    expect(periodKeepNotice("empty", "2024-11-29", "5m")).toBe("2024-11-29 분봉을 키움이 주지 않습니다 · 분봉은 대개 최근 1년까지입니다");
+    expect(periodKeepNotice("empty", "2024-11-29", "D")).toBe("2024-11-29 일봉을 받을 수 없습니다");
+    expect(periodKeepNotice("failed", "2026-11-09", "5m")).toBe("분봉을 받지 못했습니다");
+    expect(periodKeepNotice("failed", "2026-11-09", "D")).toBe("일봉을 받지 못했습니다");
   });
 });
