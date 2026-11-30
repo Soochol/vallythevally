@@ -92,6 +92,11 @@ impl SharedQuotes {
         counter.fetch_add(1, Ordering::Relaxed);
     }
 
+    pub(super) fn observation_day(&self) -> Option<KstDate> {
+        let loaded = self.data.snapshot(Venue::Krx).current()?;
+        KstDate::parse_yyyymmdd(&loaded.header.observation_date)
+    }
+
     pub(super) fn snapshot(&self, observation: Observation, today: KstDate, previous_day: Option<KstDate>) -> Option<Snapshot> {
         let loaded = self.data.snapshot(Venue::Krx).current()?;
         let observation_day = KstDate::parse_yyyymmdd(&loaded.header.observation_date)?;
