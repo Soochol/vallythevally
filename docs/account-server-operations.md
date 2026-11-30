@@ -21,10 +21,10 @@ flock "$(git rev-parse --path-format=absolute --git-common-dir)/compile.lock" en
 | `VALLY_ACCOUNT_PUBLIC_URL` | 예 | 없음 | 사용자가 보는 출처. 운영 공용 서버는 `https://tikk.trading`이다. `https://<도메인>` 형식이고 경로·질의 없이 출처만 적는다. 루프백 IP의 `http`도 허용한다. callback 주소가 여기서 만들어진다 |
 | `VALLY_ACCOUNT_BIND` | 아니오 | `127.0.0.1:8090` | 묶을 주소 |
 | `VALLY_ACCOUNT_DB_PATH` | 아니오 | `data/account.db` | SQLite 파일. 상위 폴더가 없으면 만든다. 상대 경로는 작업 폴더 기준이다 |
-| `VALLY_ACCOUNT_GOOGLE_CLIENT_ID` | 예 | 없음 | Google OAuth 클라이언트 ID |
-| `VALLY_ACCOUNT_GOOGLE_CLIENT_SECRET` | 예 | 없음 | Google OAuth 클라이언트 secret |
-| `VALLY_ACCOUNT_NAVER_CLIENT_ID` | 예 | 없음 | 네이버 애플리케이션 Client ID |
-| `VALLY_ACCOUNT_NAVER_CLIENT_SECRET` | 예 | 없음 | 네이버 애플리케이션 Client Secret |
+| `VALLY_ACCOUNT_GOOGLE_CLIENT_ID` | 조건부 | 없음 | Google OAuth 클라이언트 ID. `SECRET`과 쌍으로 적는다 |
+| `VALLY_ACCOUNT_GOOGLE_CLIENT_SECRET` | 조건부 | 없음 | Google OAuth 클라이언트 secret. `ID`와 쌍으로 적는다 |
+| `VALLY_ACCOUNT_NAVER_CLIENT_ID` | 조건부 | 없음 | 네이버 애플리케이션 Client ID. `SECRET`과 쌍으로 적는다 |
+| `VALLY_ACCOUNT_NAVER_CLIENT_SECRET` | 조건부 | 없음 | 네이버 애플리케이션 Client Secret. `ID`와 쌍으로 적는다 |
 | `VALLY_ACCOUNT_PENDING_LOGIN_LIMIT` | 아니오 | `10000` | 만료되지 않은 대기 로그인 수의 한도 |
 | `VALLY_ACCOUNT_GOOGLE_AUTHORIZE_URL` | 아니오 | `https://accounts.google.com/o/oauth2/v2/auth` | IdP 주소 바꾸기(시험용) |
 | `VALLY_ACCOUNT_GOOGLE_TOKEN_URL` | 아니오 | `https://oauth2.googleapis.com/token` | 같음 |
@@ -35,6 +35,7 @@ flock "$(git rev-parse --path-format=absolute --git-common-dir)/compile.lock" en
 | `VALLY_ACCOUNT_LOG` | 아니오 | `info` | 로그 수준(`tracing` 필터 형식) |
 
 - 빈 값은 없는 것으로 본다. IdP 주소 5개는 운영에서 건드리지 않는다. https이거나 루프백 IP의 http만 받고, 시험이 가짜 IdP를 가리킬 때 쓴다.
+- Google과 네이버는 각각 `CLIENT_ID`와 `CLIENT_SECRET`을 쌍으로 설정한다. 한쪽만 적거나 두 공급자 모두 비어 있으면 시작하지 않는다. 비활성화된 공급자의 로그인 시작과 callback 요청은 `400 provider_disabled`로 거절한다.
 - env 파일은 한 줄에 `이름=값`이고, `#`로 시작하는 줄과 빈 줄은 무시하며, 값은 큰따옴표나 작은따옴표로 감쌀 수 있다. 파일 권한이 다른 사용자에게 열려 있으면(`group`·`other` 비트가 하나라도 있으면) 시작하지 않는다. `chmod 600 <env 파일>`로 만든다.
 - 처음 만들 때: `install -m 600 /dev/null /etc/vally-account.env`를 한 뒤 편집기로 채운다. secret을 셸 기록이나 명령 인자에 남기지 않는다.
 

@@ -13,8 +13,8 @@ pub struct IdpFailure(pub &'static str);
 pub struct IdpClient {
     http: reqwest::Client,
     public_url: PublicUrl,
-    google: GoogleConfig,
-    naver: NaverConfig,
+    google: Option<GoogleConfig>,
+    naver: Option<NaverConfig>,
 }
 
 pub struct AuthorizeParams<'a> {
@@ -46,19 +46,32 @@ impl IdpClient {
         }
     }
 
-    pub fn authorize_url(&self, provider: Provider, params: AuthorizeParams<'_>) -> Url {
+    pub fn is_enabled(&self, provider: Provider) -> bool {
+        match provider {
+            Provider::Google => self.google.is_some(),
+            Provider::Naver => self.naver.is_some(),
+        }
+    }
+
+    pub fn authorize_url(&self, provider: Provider, params: AuthorizeParams<'_>) -> Option<Url> {
         let redirect_uri = self.public_url.callback_url(provider.as_str());
         match provider {
-            Provider::Google => google::authorize_url(&self.google, &redirect_uri, params),
-            Provider::Naver => naver::authorize_url(&self.naver, &redirect_uri, params),
+            Provider::Google => self.google.as_ref().map(|config| google::authorize_url(config, &redirect_uri, params)),
+            Provider::Naver => self.naver.as_ref().map(|config| naver::authorize_url(config, &redirect_uri, params)),
         }
     }
 
     pub async fn subject(&self, provider: Provider, grant: CodeGrant<'_>) -> Result<String, IdpFailure> {
         let redirect_uri = self.public_url.callback_url(provider.as_str());
         let subject = match provider {
-            Provider::Google => google::subject(&self.http, &self.google, &redirect_uri, grant).await?,
-            Provider::Naver => naver::subject(&self.http, &self.naver, &redirect_uri, grant).await?,
+            Provider::Google => {
+                let config = self.google.as_ref().ok_or(IdpFailure("비활성화된 로그인 방식이다"))?;
+                google::subject(&self.http, config, &redirect_uri, grant).await?
+            }
+            Provider::Naver => {
+                let config = self.naver.as_ref().ok_or(IdpFailure("비활성화된 로그인 방식이다"))?;
+                naver::subject(&self.http, config, &redirect_uri, grant).await?
+            }
         };
         if subject.is_empty() || subject.len() > 255 {
             return Err(IdpFailure("subject 형식이 맞지 않는다"));

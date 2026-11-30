@@ -330,8 +330,8 @@ impl<'a> Spec<'a> {
                 let endpoint = |path: &str| IdpUrl::parse(&self.idp.url(path)).unwrap();
                 let account_config = AccountConfig {
                     public_url: PublicUrl::parse(&public_origin).unwrap(),
-                    google: GoogleConfig { client_id: "google-id".into(), client_secret: Secret::new(GOOGLE_SECRET), authorize_url: endpoint("/google/authorize"), token_url: endpoint("/google/token") },
-                    naver: NaverConfig { client_id: "naver-id".into(), client_secret: Secret::new(NAVER_SECRET), authorize_url: endpoint("/naver/authorize"), token_url: endpoint("/naver/token"), profile_url: endpoint("/naver/profile") },
+                    google: Some(GoogleConfig { client_id: "google-id".into(), client_secret: Secret::new(GOOGLE_SECRET), authorize_url: endpoint("/google/authorize"), token_url: endpoint("/google/token") }),
+                    naver: Some(NaverConfig { client_id: "naver-id".into(), client_secret: Secret::new(NAVER_SECRET), authorize_url: endpoint("/naver/authorize"), token_url: endpoint("/naver/token"), profile_url: endpoint("/naver/profile") }),
                 };
                 let accounts_db = self.work.path().join("data/public-accounts.db");
                 support::template_db::seed_account_db(&accounts_db);

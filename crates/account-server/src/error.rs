@@ -29,6 +29,10 @@ impl ApiError {
         Self::new(StatusCode::NOT_FOUND, "provider_not_found", "지원하지 않는 로그인 방식입니다")
     }
 
+    pub fn provider_disabled() -> Self {
+        Self::new(StatusCode::BAD_REQUEST, "provider_disabled", "비활성화된 로그인 방식입니다")
+    }
+
     pub fn not_found() -> Self {
         Self::new(StatusCode::NOT_FOUND, "not_found", "없는 길입니다")
     }

@@ -47,19 +47,36 @@ impl Settings {
             .parse()
             .map_err(|_| ConfigError("VALLY_ACCOUNT_BIND를 읽을 수 없습니다".into()))?;
         let database_path = get("VALLY_ACCOUNT_DB_PATH").map_or("data/account.db", String::as_str).into();
-        let google = GoogleConfig {
-            client_id: required("VALLY_ACCOUNT_GOOGLE_CLIENT_ID")?,
-            client_secret: Secret::new(required("VALLY_ACCOUNT_GOOGLE_CLIENT_SECRET")?),
-            authorize_url: endpoint("VALLY_ACCOUNT_GOOGLE_AUTHORIZE_URL", GOOGLE_AUTHORIZE_URL)?,
-            token_url: endpoint("VALLY_ACCOUNT_GOOGLE_TOKEN_URL", GOOGLE_TOKEN_URL)?,
+        let optional_pair = |id_name: &str, secret_name: &str| match (get(id_name), get(secret_name)) {
+            (Some(id), Some(secret)) => Ok(Some((id.clone(), Secret::new(secret.clone())))),
+            (None, None) => Ok(None),
+            (Some(_), None) => Err(ConfigError(format!("{secret_name}가 필요합니다"))),
+            (None, Some(_)) => Err(ConfigError(format!("{id_name}가 필요합니다"))),
         };
-        let naver = NaverConfig {
-            client_id: required("VALLY_ACCOUNT_NAVER_CLIENT_ID")?,
-            client_secret: Secret::new(required("VALLY_ACCOUNT_NAVER_CLIENT_SECRET")?),
-            authorize_url: endpoint("VALLY_ACCOUNT_NAVER_AUTHORIZE_URL", NAVER_AUTHORIZE_URL)?,
-            token_url: endpoint("VALLY_ACCOUNT_NAVER_TOKEN_URL", NAVER_TOKEN_URL)?,
-            profile_url: endpoint("VALLY_ACCOUNT_NAVER_PROFILE_URL", NAVER_PROFILE_URL)?,
+        let google = match optional_pair("VALLY_ACCOUNT_GOOGLE_CLIENT_ID", "VALLY_ACCOUNT_GOOGLE_CLIENT_SECRET")? {
+            Some((client_id, client_secret)) => Some(GoogleConfig {
+                client_id,
+                client_secret,
+                authorize_url: endpoint("VALLY_ACCOUNT_GOOGLE_AUTHORIZE_URL", GOOGLE_AUTHORIZE_URL)?,
+                token_url: endpoint("VALLY_ACCOUNT_GOOGLE_TOKEN_URL", GOOGLE_TOKEN_URL)?,
+            }),
+            None => None,
         };
+        let naver = match optional_pair("VALLY_ACCOUNT_NAVER_CLIENT_ID", "VALLY_ACCOUNT_NAVER_CLIENT_SECRET")? {
+            Some((client_id, client_secret)) => Some(NaverConfig {
+                client_id,
+                client_secret,
+                authorize_url: endpoint("VALLY_ACCOUNT_NAVER_AUTHORIZE_URL", NAVER_AUTHORIZE_URL)?,
+                token_url: endpoint("VALLY_ACCOUNT_NAVER_TOKEN_URL", NAVER_TOKEN_URL)?,
+                profile_url: endpoint("VALLY_ACCOUNT_NAVER_PROFILE_URL", NAVER_PROFILE_URL)?,
+            }),
+            None => None,
+        };
+        if google.is_none() && naver.is_none() {
+            return Err(ConfigError(
+                "로그인 공급자를 하나 이상 설정해야 합니다(VALLY_ACCOUNT_GOOGLE_CLIENT_ID 또는 VALLY_ACCOUNT_NAVER_CLIENT_ID가 필요합니다)".into(),
+            ));
+        }
         let pending_login_limit = get("VALLY_ACCOUNT_PENDING_LOGIN_LIMIT").map_or(Ok(DEFAULT_PENDING_LOGIN_LIMIT), |value| {
             value.parse().map_err(|_| ConfigError("VALLY_ACCOUNT_PENDING_LOGIN_LIMIT를 읽을 수 없습니다".into()))
         })?;

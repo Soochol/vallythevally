@@ -46,7 +46,7 @@ pub(crate) async fn session_account(state: &AppState, headers: &HeaderMap) -> Re
 }
 
 async fn start(State(state): Shared, Path(provider): Path<String>) -> Result<Response, ApiError> {
-    begin_login(&state, Provider::parse(&provider)?, LoginFlow::Browser).await
+    begin_login(&state, state.enabled_provider(&provider)?, LoginFlow::Browser).await
 }
 
 #[derive(Serialize)]

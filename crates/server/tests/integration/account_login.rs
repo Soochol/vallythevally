@@ -34,8 +34,8 @@ impl Accounts {
         let endpoint = |path: &str| IdpUrl::parse(&idp.url(path)).unwrap();
         let config = AccountConfig {
             public_url: PublicUrl::parse(&base).unwrap(),
-            google: GoogleConfig { client_id: "google-id".into(), client_secret: Secret::new(GOOGLE_SECRET), authorize_url: endpoint("/google/authorize"), token_url: endpoint("/google/token") },
-            naver: NaverConfig { client_id: "naver-id".into(), client_secret: Secret::new(NAVER_SECRET), authorize_url: endpoint("/naver/authorize"), token_url: endpoint("/naver/token"), profile_url: endpoint("/naver/profile") },
+            google: Some(GoogleConfig { client_id: "google-id".into(), client_secret: Secret::new(GOOGLE_SECRET), authorize_url: endpoint("/google/authorize"), token_url: endpoint("/google/token") }),
+            naver: Some(NaverConfig { client_id: "naver-id".into(), client_secret: Secret::new(NAVER_SECRET), authorize_url: endpoint("/naver/authorize"), token_url: endpoint("/naver/token"), profile_url: endpoint("/naver/profile") }),
         };
         let dir = tempfile::tempdir().unwrap();
         let accounts_db = dir.path().join("account.db");

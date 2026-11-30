@@ -112,11 +112,28 @@ impl Harness {
     }
 
     pub async fn start_configured(options: AccountOptions, public_origin: Option<&str>) -> Self {
+        Self::start_with_config(options, public_origin, test_config).await
+    }
+
+    pub async fn start_naver_only() -> Self {
+        Self::start_with_config(AccountOptions::default(), None, |base, idp| {
+            let mut config = test_config(base, idp);
+            config.google = None;
+            config
+        })
+        .await
+    }
+
+    pub async fn start_with_config(
+        options: AccountOptions,
+        public_origin: Option<&str>,
+        build_config: impl FnOnce(&str, &FakeIdp) -> AccountConfig,
+    ) -> Self {
         let clock = Arc::new(ManualClock::new(UnixSeconds(START_TIME)));
         let idp = Arc::new(FakeIdp::start(credentials(GOOGLE_ID, GOOGLE_SECRET), credentials(NAVER_ID, NAVER_SECRET), clock.clone()).await);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
-        let config = test_config(public_origin.unwrap_or(&base), &idp);
+        let config = build_config(public_origin.unwrap_or(&base), &idp);
         let dir = tempfile::tempdir().unwrap();
         let pool = open_database(&dir.path().join("account.db")).await.unwrap();
         let app = Accounts::new(config, options, pool.clone(), clock.clone()).router();
@@ -223,19 +240,19 @@ pub fn test_config(base: &str, idp: &FakeIdp) -> AccountConfig {
     let endpoint = |path: &str| IdpUrl::parse(&idp.url(path)).unwrap();
     AccountConfig {
         public_url: PublicUrl::parse(base).unwrap(),
-        google: GoogleConfig {
+        google: Some(GoogleConfig {
             client_id: GOOGLE_ID.into(),
             client_secret: Secret::new(GOOGLE_SECRET),
             authorize_url: endpoint("/google/authorize"),
             token_url: endpoint("/google/token"),
-        },
-        naver: NaverConfig {
+        }),
+        naver: Some(NaverConfig {
             client_id: NAVER_ID.into(),
             client_secret: Secret::new(NAVER_SECRET),
             authorize_url: endpoint("/naver/authorize"),
             token_url: endpoint("/naver/token"),
             profile_url: endpoint("/naver/profile"),
-        },
+        }),
     }
 }
 

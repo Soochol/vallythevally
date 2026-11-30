@@ -90,8 +90,8 @@ pub struct NaverConfig {
 #[derive(Clone, Debug)]
 pub struct AccountConfig {
     pub public_url: PublicUrl,
-    pub google: GoogleConfig,
-    pub naver: NaverConfig,
+    pub google: Option<GoogleConfig>,
+    pub naver: Option<NaverConfig>,
 }
 
 #[derive(Clone, Debug, Default)]

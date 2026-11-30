@@ -187,6 +187,14 @@ pub(crate) fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
 }
 
 impl AppState {
+    pub(crate) fn enabled_provider(&self, raw: &str) -> Result<Provider, ApiError> {
+        let provider = Provider::parse(raw)?;
+        if !self.idp.is_enabled(provider) {
+            return Err(ApiError::provider_disabled());
+        }
+        Ok(provider)
+    }
+
     fn login_cookie(&self, idp_state: &str, value: &str, max_age: u32) -> String {
         let secure = if self.secure_cookie { "; Secure" } else { "" };
         format!("{}{idp_state}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}", self.cookie_prefix)
@@ -202,7 +210,7 @@ async fn start(
     Path(provider): Path<String>,
     RawQuery(raw): RawQuery,
 ) -> Result<Response, ApiError> {
-    let provider = Provider::parse(&provider)?;
+    let provider = state.enabled_provider(&provider)?;
     let request = StartRequest::parse(&query_map(raw))?;
     begin_login(&state, provider, LoginFlow::Connector(request)).await
 }
@@ -236,10 +244,13 @@ pub(crate) async fn begin_login(state: &AppState, provider: Provider, flow: Logi
     if matches!(slot, PendingLoginSlot::Full) {
         return Ok(login_busy_page());
     }
-    let authorize = state.idp.authorize_url(
-        provider,
-        AuthorizeParams { state: &idp_state, nonce: &nonce, code_challenge: idp_code_challenge.as_deref() },
-    );
+    let authorize = state
+        .idp
+        .authorize_url(
+            provider,
+            AuthorizeParams { state: &idp_state, nonce: &nonce, code_challenge: idp_code_challenge.as_deref() },
+        )
+        .ok_or_else(ApiError::provider_disabled)?;
     let cookie = state.login_cookie(&idp_state, &browser_secret, 600);
     Ok(with_cookie(redirect(authorize.as_str()), &cookie))
 }
@@ -329,7 +340,7 @@ async fn callback(
     RawQuery(raw): RawQuery,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let provider = Provider::parse(&provider)?;
+    let provider = state.enabled_provider(&provider)?;
     let query = query_map(raw);
     let Some(idp_state) = query.get("state") else {
         return Ok(login_error_page());
