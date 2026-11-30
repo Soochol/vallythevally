@@ -1,4 +1,4 @@
-import { memo, type ReactNode, type RefObject, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import { formatPrice } from "../../lib/format";
 import { useStoreValue, type ValueStore } from "../../lib/valueStore";
@@ -40,6 +40,7 @@ interface Props {
   readonly buyRatio?: BuyRatioPercent | null;
   readonly buying: BuyingPower | null;
   readonly hover: ValueStore<HoverCell | null>;
+  readonly hoveredPrice?: ValueStore<number | null>;
   readonly actions: LadderActions;
   readonly averagePrice: number | null;
   readonly dayPrices?: DayPrices | null;
@@ -79,6 +80,7 @@ const chipVisible = (side: OrderSide, row: LadderRow, repeated: ReadonlySet<numb
 
 interface CellApi {
   readonly hover: ValueStore<HoverCell | null>;
+  readonly hoveredPrice?: ValueStore<number | null>;
   readonly drag: OrderDrag;
   readonly actions: LadderActions;
   readonly openMenu: (menu: MenuState) => void;
@@ -235,10 +237,18 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable
       data-disabled={canEdit ? undefined : ""}
       data-target={targeted ? "" : undefined}
       title={replayLocked ? REPLAY_LOCKED_TEXT : undefined}
-      onPointerEnter={() => api.hover.set({ side, price, rowKey })}
-      onPointerLeave={() => {
+      onPointerEnter={() => {
+        api.hover.set({ side, price, rowKey });
+        api.hoveredPrice?.set(price);
+      }}
+      onPointerLeave={(event) => {
         const current = api.hover.get();
         if (current !== null && current.side === side && current.rowKey === rowKey) api.hover.set(null);
+        if (api.hoveredPrice?.get() !== price) return;
+        const related = event.relatedTarget;
+        if (!related || !(related instanceof Node) || !event.currentTarget.closest(".mw-lr")?.contains(related)) {
+          api.hoveredPrice.set(null);
+        }
       }}
     >
       {group
@@ -273,11 +283,21 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable
   );
 });
 
-export function OrderLadder({ rows, previousClose, groups, writable, replayLocked = false, onReplayBlocked, onReplayUnlock, previewQuantity, buyRatio = null, buying, hover, actions, averagePrice, dayPrices = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, explorerOn, explorerUnavailable, explorerTitle, onToggleExplorer, explorerCenterPrice, ladder, drag, rowSlots, expectedPrice, viState, auctionState }: Props) {
+export function OrderLadder({ rows, previousClose, groups, writable, replayLocked = false, onReplayBlocked, onReplayUnlock, previewQuantity, buyRatio = null, buying, hover, hoveredPrice, actions, averagePrice, dayPrices = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, explorerOn, explorerUnavailable, explorerTitle, onToggleExplorer, explorerCenterPrice, ladder, drag, rowSlots, expectedPrice, viState, auctionState }: Props) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const dragging = useStoreValue(drag.views, (view) => view !== null);
   const canEdit = writable && !replayLocked;
-  const api = useMemo<CellApi>(() => ({ hover, drag, actions, openMenu: setMenu, onReplayBlocked }), [hover, drag, actions, onReplayBlocked]);
+  const api = useMemo<CellApi>(() => ({ hover, hoveredPrice, drag, actions, openMenu: setMenu, onReplayBlocked }), [hover, hoveredPrice, drag, actions, onReplayBlocked]);
+  const handleRowEnter = useCallback((price: number) => {
+    hoveredPrice?.set(price);
+  }, [hoveredPrice]);
+  const handleRowLeave = useCallback((price: number) => {
+    if (hoveredPrice?.get() === price) hoveredPrice.set(null);
+  }, [hoveredPrice]);
+  useEffect(() => () => {
+    hover.set(null);
+    hoveredPrice?.set(null);
+  }, [hover, hoveredPrice]);
 
   const exploring = explorerOn;
   const [range, setRange] = useState<RowRange>({ start: 0, end: 0 });
@@ -371,7 +391,7 @@ export function OrderLadder({ rows, previousClose, groups, writable, replayLocke
   };
 
   const shown = exploring ? rows.slice(range.start, range.end) : rows;
-  const ladderView = <PriceLadder rows={shown} previousClose={previousClose} rateShown={rateShown} slots={slots} rowSlots={exploring ? undefined : rowSlots} mark={{ price: averagePrice, label: "평단가" }} dayPrices={dayPrices} expectedPrice={expectedPrice} firstBidIndex={exploring ? Math.max(0, (centerIndex < 0 ? rowCount : centerIndex) - range.start) : undefined} />;
+  const ladderView = <PriceLadder rows={shown} previousClose={previousClose} rateShown={rateShown} slots={slots} rowSlots={exploring ? undefined : rowSlots} mark={{ price: averagePrice, label: "평단가" }} dayPrices={dayPrices} expectedPrice={expectedPrice} firstBidIndex={exploring ? Math.max(0, (centerIndex < 0 ? rowCount : centerIndex) - range.start) : undefined} onRowPointerEnter={hoveredPrice ? handleRowEnter : undefined} onRowPointerLeave={hoveredPrice ? handleRowLeave : undefined} />;
 
   const headSlot = resolveHeadSlot({ replayLocked, onReplayUnlock, viState, auctionState });
   const explorerControl: OrderExplorerControl = { explorerOn, explorerUnavailable, explorerTitle, onToggleExplorer };
@@ -379,6 +399,10 @@ export function OrderLadder({ rows, previousClose, groups, writable, replayLocke
   return (
     <div ref={ladder} className="od-ladder" data-testid="order-ladder" data-explorer={exploring ? "" : undefined} data-dragging={dragging ? "" : undefined} data-divider={divider ? "" : undefined}
       onScroll={onLadderScroll}
+      onPointerLeave={() => {
+        hover.set(null);
+        hoveredPrice?.set(null);
+      }}
       onDoubleClick={(e) => {
         if (!writable || !ladder.current) return;
         const resolved = resolveOrderCellAt(ladder.current, e.clientX, e.clientY, e.target);

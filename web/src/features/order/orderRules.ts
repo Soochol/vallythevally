@@ -235,6 +235,43 @@ export function orderQuantityForPrice(
   return quantity;
 }
 
+export type QuantityDisplay =
+  | { readonly kind: "fixed"; readonly text: string }
+  | {
+      readonly kind: "buyRatio";
+      readonly text: string;
+      readonly source: "hover" | "reference";
+      readonly price: number;
+      readonly quantity: number;
+    };
+
+export function resolveQuantityDisplay({
+  input,
+  buyRatio,
+  buying,
+  referencePrice,
+  hoveredPrice,
+}: {
+  readonly input: string;
+  readonly buyRatio: BuyRatioPercent | null;
+  readonly buying: BuyingPower | null;
+  readonly referencePrice: number | null;
+  readonly hoveredPrice: number | null;
+}): QuantityDisplay {
+  if (buyRatio === null || buying === null) return { kind: "fixed", text: input };
+  const fromHover = hoveredPrice !== null && hoveredPrice > 0;
+  const price = fromHover ? hoveredPrice : referencePrice;
+  if (price === null || !(price > 0)) return { kind: "fixed", text: input };
+  const quantity = buyQuantityForRatio(price, buying.amount, buyRatio);
+  return {
+    kind: "buyRatio",
+    text: String(quantity),
+    source: fromHover ? "hover" : "reference",
+    price,
+    quantity,
+  };
+}
+
 const LIMIT_NAME: Readonly<Record<MarginPolicy, string>> = { cash_only: "현금 주문가능", allow_margin: "미수 포함 주문가능" };
 
 export const marginOf = (won: number, buying: BuyingPower | null): number =>

@@ -981,59 +981,103 @@ test.describe("주문 후속", () => {
   });
 });
 
-test("매수 비율 토글 모드는 입력 수량을 유지하고 호가별 수량을 미리보여 주며 1회 주문 또는 수량 수정 시 즉시 해제된다", async ({ page, scenario }) => {
+test("매수 비율은 입력창에 현재가·호버 호가 기준 예상 수량을 실시간 표시하고 직접 수정 시 고정 수량으로 전환되며 매도 비율도 편집 가능하다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario);
   api.orderable = { cashAmount: 7_000_000, cashQuantity: 100, marginAmount: 14_000_000, marginQuantity: 200 };
   await openOrderWindow(page, scenario);
 
   const qtyInput = page.getByRole("textbox", { name: "수량", exact: true });
+  await expect(qtyInput).toBeEnabled();
   await qtyInput.fill("15");
 
   const row = page.getByTestId("order-quantity-row");
-  await row.getByRole("group", { name: "프리셋 기준" }).getByRole("button", { name: "매수", exact: true }).click();
+  const modeGroup = row.getByRole("group", { name: "프리셋 기준" });
+  await modeGroup.getByRole("button", { name: "매수", exact: true }).click();
   const buyPresets = row.getByRole("group", { name: "매수 비율 프리셋" });
   const btn50 = buyPresets.getByRole("button", { name: "50%", exact: true });
+  const btnFull = buyPresets.getByRole("button", { name: "전량", exact: true });
   const btn25 = buyPresets.getByRole("button", { name: "25%", exact: true });
 
   await expect(btn50).toBeEnabled();
   await expect(btn50).toHaveAttribute("aria-pressed", "false");
   await expect(qtyInput).not.toHaveAttribute("data-ratio-active", "");
 
-  await btn50.click();
-  await expect(btn50).toHaveAttribute("aria-pressed", "true");
-  await expect(qtyInput).toHaveValue("15");
+  await btnFull.click();
+  await expect(qtyInput).toBeEnabled();
+  await expect(btnFull).toHaveAttribute("aria-pressed", "true");
+  await expect(qtyInput).toHaveValue("100");
   await expect(qtyInput).toHaveAttribute("data-ratio-active", "");
+  await expect(qtyInput).toHaveAttribute("data-ratio-source", "reference");
 
-  await cellAt(page, "buy", 70_000).hover();
-  await expect(cellAt(page, "buy", 70_000).getByTestId("order-preview")).toHaveText("매수 50");
+  const higherPriceCell = page.locator('.mw-lr[data-price="70100"] .mw-px');
+  const lowerPriceCell = page.locator('.mw-lr[data-price="69100"] .mw-px');
+  await higherPriceCell.hover();
+  await expect(qtyInput).toHaveValue("99");
+  await expect(qtyInput).toHaveAttribute("data-ratio-source", "hover");
+
+  await lowerPriceCell.hover();
+  await expect(qtyInput).toHaveValue("101");
+  await expect(qtyInput).toHaveAttribute("data-ratio-source", "hover");
+
+  await row.hover();
+  await expect(qtyInput).toHaveValue("100");
+  await expect(qtyInput).toHaveAttribute("data-ratio-source", "reference");
+
   await cellAt(page, "buy", 70_100).hover();
-  await expect(cellAt(page, "buy", 70_100).getByTestId("order-preview")).toHaveText("매수 49");
+  await expect(cellAt(page, "buy", 70_100).getByTestId("order-preview")).toHaveText("매수 99");
+  await expect(qtyInput).toHaveValue("99");
+  await expect(qtyInput).toHaveAttribute("data-ratio-source", "hover");
 
-  await btn50.click();
-  await expect(btn50).toHaveAttribute("aria-pressed", "false");
+  await btnFull.click();
+  await expect(btnFull).toHaveAttribute("aria-pressed", "false");
   await expect(qtyInput).not.toHaveAttribute("data-ratio-active", "");
+  await expect(qtyInput).toHaveValue("15");
   await cellAt(page, "buy", 70_100).hover();
   await expect(cellAt(page, "buy", 70_100).getByTestId("order-preview")).toHaveText("매수 15");
 
-  await btn50.click();
-  await expect(btn50).toHaveAttribute("aria-pressed", "true");
+  await btnFull.click();
+  await expect(btnFull).toHaveAttribute("aria-pressed", "true");
   await cellAt(page, "buy", 70_100).dblclick();
   await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
-  expect(writesTo(api, "place")[0]!.body).toMatchObject({ side: "buy", price: 70_100, quantity: 49 });
-  await expect(btn50).toHaveAttribute("aria-pressed", "false");
+  expect(writesTo(api, "place")[0]?.body).toMatchObject({ side: "buy", price: 70_100, quantity: 99 });
+  await expect(btnFull).toHaveAttribute("aria-pressed", "false");
   await expect(qtyInput).not.toHaveAttribute("data-ratio-active", "");
+  await expect(qtyInput).toHaveValue("15");
+
+  await btnFull.click();
+  await expect(btnFull).toHaveAttribute("aria-pressed", "true");
+  await cellAt(page, "buy", 69_100).dblclick();
+  await pollSaved(() => writesTo(api, "place")).toHaveLength(2);
+  expect(writesTo(api, "place")[1]?.body).toMatchObject({ side: "buy", price: 69_100, quantity: 101 });
+  await expect(btnFull).toHaveAttribute("aria-pressed", "false");
   await expect(qtyInput).toHaveValue("15");
 
   await btn25.click();
   await expect(btn25).toHaveAttribute("aria-pressed", "true");
   await expect(qtyInput).toHaveAttribute("data-ratio-active", "");
+  await expect(qtyInput).toHaveValue("25");
   await qtyInput.fill("8");
   await expect(btn25).toHaveAttribute("aria-pressed", "false");
   await expect(qtyInput).not.toHaveAttribute("data-ratio-active", "");
   await cellAt(page, "buy", 70_000).dblclick();
-  await pollSaved(() => writesTo(api, "place")).toHaveLength(2);
-  expect(writesTo(api, "place")[1]!.body).toMatchObject({ side: "buy", price: 70_000, quantity: 8 });
+  await pollSaved(() => writesTo(api, "place")).toHaveLength(3);
+  expect(writesTo(api, "place")[2]?.body).toMatchObject({ side: "buy", price: 70_000, quantity: 8 });
+  await cellAt(page, "buy", 70_100).dblclick();
+  await pollSaved(() => writesTo(api, "place")).toHaveLength(4);
+  expect(writesTo(api, "place")[3]?.body).toMatchObject({ side: "buy", price: 70_100, quantity: 8 });
+
+  await modeGroup.getByRole("button", { name: "매도", exact: true }).click();
+  const sellPresets = row.getByRole("group", { name: "매도 비율 프리셋" });
+  const sell25 = sellPresets.getByRole("button", { name: "25%", exact: true });
+  await expect(sell25).toBeEnabled();
+  await sell25.click();
+  await expect(qtyInput).toBeEnabled();
+  await expect(qtyInput).toHaveValue("25000");
+  await expect(sell25).toHaveAttribute("data-picked", "");
+  await qtyInput.fill("120");
+  await expect(sell25).not.toHaveAttribute("data-picked", "");
+  await expect(qtyInput).toHaveValue("120");
 });
 
 test("미체결 조회가 실패하면 상태 줄에 경고와 다시 시도를 보이고 사다리에 stale 표시를 건다", async ({ page, scenario }) => {

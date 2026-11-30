@@ -1,7 +1,11 @@
 import { type ChangeEvent, type FocusEvent, type KeyboardEvent, memo, type MouseEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { formatPrice } from "../../lib/format";
+import { createValueStore, useStoreValue, type ValueStore } from "../../lib/valueStore";
 import { ALL_SELLING_TEXT } from "./holdingSummary";
-import { type BuyingPower, buyQuantityForRatio, type BuyRatioPercent, maxBuyQuantity, quantityForAmount, quantityForRatio, RATIO_PRESETS } from "./orderRules";
+import { type BuyingPower, buyQuantityForRatio, buyRatioLabel, type BuyRatioPercent, maxBuyQuantity, quantityForAmount, quantityForRatio, RATIO_PRESETS, resolveQuantityDisplay } from "./orderRules";
 import { AMOUNT_UNIT_WON, PRESET_MODES, type PresetMode } from "./orderSettings";
+
+const EMPTY_HOVER_PRICE = createValueStore<number | null>(null);
 
 const NO_REFERENCE_PRICE_TEXT = "현재가를 아직 받지 못했습니다";
 const NO_BUYING_POWER_TEXT = "주문가능 금액을 받지 못했습니다";
@@ -22,6 +26,7 @@ interface Props {
   readonly buyRatio: BuyRatioPercent | null;
   readonly amountPresets: readonly number[];
   readonly referencePrice: number | null;
+  readonly hoveredPrice?: ValueStore<number | null>;
   readonly buying: BuyingPower | null;
   readonly sellableRemaining: number | null;
   readonly hasHolding: boolean;
@@ -95,20 +100,39 @@ function buildSellRatioButtons(sellableRemaining: number | null, hasHolding: boo
   });
 }
 
-export const QuantityRow = memo(function QuantityRow({ input, mode, buyRatio, amountPresets, referencePrice, buying, sellableRemaining, hasHolding, onMode, onInput, onBuyRatio, trailing }: Props) {
+export const QuantityRow = memo(function QuantityRow({ input, mode, buyRatio, amountPresets, referencePrice, hoveredPrice, buying, sellableRemaining, hasHolding, onMode, onInput, onBuyRatio, trailing }: Props) {
   const field = useRef<HTMLInputElement>(null);
   const digitsBeforeCaret = useRef<number | null>(null);
   const [picked, setPicked] = useState<{ readonly mode: PresetMode; readonly key: string; readonly value: string } | null>(null);
+  const activeHoveredPrice = useStoreValue(
+    hoveredPrice ?? EMPTY_HOVER_PRICE,
+    (price) => (mode === "buy" && buyRatio !== null ? price : null),
+  );
+  const activeBuyRatio = mode === "buy" ? buyRatio : null;
+  const display = resolveQuantityDisplay({
+    input,
+    buyRatio: activeBuyRatio,
+    buying,
+    referencePrice,
+    hoveredPrice: activeHoveredPrice,
+  });
   useLayoutEffect(() => {
     if (digitsBeforeCaret.current === null || field.current === null) return;
     field.current.setSelectionRange(digitsBeforeCaret.current, digitsBeforeCaret.current);
     digitsBeforeCaret.current = null;
-  }, [input]);
+  }, [display.text]);
+  const commitDisplayedAsFixed = () => {
+    if (picked !== null) setPicked(null);
+    if (activeBuyRatio !== null) onInput(display.text);
+  };
   const change = (event: ChangeEvent<HTMLInputElement>) => {
     const { value, selectionStart } = event.target;
     const digits = value.replace(/[^0-9]/g, "");
     const digitsBefore = value.slice(0, selectionStart ?? value.length).replace(/[^0-9]/g, "").length;
-    if (digits === input) {
+    if (
+      (display.kind === "fixed" && activeBuyRatio === null && digits === input)
+      || (display.kind === "buyRatio" && digits === display.text && value !== digits)
+    ) {
       const target = event.target;
       queueMicrotask(() => target.setSelectionRange(digitsBefore, digitsBefore));
       return;
@@ -118,16 +142,19 @@ export const QuantityRow = memo(function QuantityRow({ input, mode, buyRatio, am
     onInput(digits);
   };
   const nudge = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (buyRatio !== null && /^[0-9]$/.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      setPicked(null);
-      onBuyRatio(null);
+    if (/^[0-9]$/.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      commitDisplayedAsFixed();
+      return;
+    }
+    if ((event.key === "Backspace" || event.key === "Delete") && !event.altKey) {
+      commitDisplayedAsFixed();
       return;
     }
     if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
     event.preventDefault();
     const step = (event.key === "ArrowUp" ? 1 : -1) * (event.shiftKey ? 10 : 1);
     setPicked(null);
-    onInput(String(Math.max(0, (Number(input) || 0) + step)));
+    onInput(String(Math.max(0, (Number(display.text) || 0) + step)));
   };
   const buttons = mode === "amount"
     ? buildAmountButtons(amountPresets, referencePrice)
@@ -151,10 +178,29 @@ export const QuantityRow = memo(function QuantityRow({ input, mode, buyRatio, am
     const target = event.currentTarget;
     if (target.selectionStart === target.selectionEnd) target.select();
   };
+  const ratioTitle = display.kind === "buyRatio" && activeBuyRatio !== null
+    ? `매수 ${buyRatioLabel(activeBuyRatio)} · ${display.source === "hover" ? "호버 호가" : "현재가"} ${formatPrice(display.price, false)}원 기준 ${display.quantity.toLocaleString("ko-KR")}주 · 직접 입력하면 고정 수량으로 전환`
+    : undefined;
   const currentModeLabel = PRESET_MODES.find((option) => option.value === mode)!.label;
   return (
     <div className="od-qty" data-testid="order-quantity-row" data-preset-mode={mode}>
-      <input ref={field} className="od-qty-input" data-ratio-active={mode === "buy" && buyRatio !== null ? "" : undefined} aria-label="수량" inputMode="numeric" autoComplete="off" value={input} onChange={change} onKeyDown={nudge} onFocus={selectAllOnFocus} onClick={selectAllOnClick} />
+      <input
+        ref={field}
+        className="od-qty-input"
+        data-ratio-active={display.kind === "buyRatio" ? "" : undefined}
+        data-ratio-source={display.kind === "buyRatio" ? display.source : undefined}
+        data-ratio-zero={display.kind === "buyRatio" && display.quantity === 0 ? "" : undefined}
+        title={ratioTitle}
+        aria-label="수량"
+        inputMode="numeric"
+        autoComplete="off"
+        value={display.text}
+        onChange={change}
+        onKeyDown={nudge}
+        onPaste={commitDisplayedAsFixed}
+        onFocus={selectAllOnFocus}
+        onClick={selectAllOnClick}
+      />
       <div className="ui-seg od-preset-mode" data-size="sm" role="group" aria-label="프리셋 기준">
         {PRESET_MODES.map((option) => (
           <button
