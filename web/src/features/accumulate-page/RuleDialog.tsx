@@ -13,6 +13,7 @@ import {
   accountLabel,
   accountValueOf,
   buildRulePreview,
+  canonicalAccountRef,
   createEmptyDraft,
   draftFromRule,
   findAccountByRef,
@@ -53,7 +54,7 @@ export function RuleDialog({
   const capId = useId();
 
   const [draft, setDraft] = useState<RuleDraft>(() =>
-    editing ? draftFromRule(editing) : createEmptyDraft(accounts),
+    editing ? draftFromRule(editing, accounts) : createEmptyDraft(accounts),
   );
   const [symbolQuery, setSymbolQuery] = useState("");
   const [searchingSymbol, setSearchingSymbol] = useState(() => editing === null);
@@ -92,17 +93,18 @@ export function RuleDialog({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const err = validateRuleDraft(draft);
+    const normalizedDraft: RuleDraft = { ...draft, accountRef: canonicalAccountRef(accounts, draft.accountRef) };
+    const err = validateRuleDraft(normalizedDraft);
     if (err !== null) {
       setValidationError(err);
       return;
     }
-    if (draft.mode === "live" && !wasLive && !selectedAccountReady) {
+    if (normalizedDraft.mode === "live" && !wasLive && !selectedAccountReady) {
       setValidationError("주문 사용이 꺼진 계좌에서는 실주문으로 저장할 수 없습니다. 모의 실행으로 저장하거나 시스템 설정에서 주문 사용을 켜세요.");
       return;
     }
     setValidationError(null);
-    onSubmit(draft);
+    onSubmit(normalizedDraft);
   };
 
   const shownError = validationError ?? error;

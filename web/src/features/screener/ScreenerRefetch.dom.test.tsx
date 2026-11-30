@@ -238,3 +238,33 @@ test("수동 필요 상태(대량 감지 및 한투 단독)에서는 경고와 �
   }
   client.clear();
 });
+
+test("refetch_started 직후 상태 폴링 전에 자동 재수집이 끝나도 멈추지 않고 자동 재실행해 결과를 표시한다", async () => {
+  let runCalls = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, "http://localhost");
+      if (url.pathname === "/api/screens") return new Response(JSON.stringify({ revision: 1, screens: [SCREEN] }), { status: 200 });
+      if (url.pathname === "/api/screener/status") return new Response(JSON.stringify(READY), { status: 200 });
+      if (url.pathname === "/api/screener/run") {
+        runCalls += 1;
+        if (runCalls === 1) {
+          return apiError("refetch_started", "수정 이력 확인이 필요한 종목(300001)을 감지해 확정 이력 업데이트를 자동으로 시작했습니다. 끝나면 다시 실행하세요");
+        }
+        return new Response(JSON.stringify(RESULT), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    }),
+  );
+
+  const client = mountPanel();
+  const runBtn = await screen.findByRole("button", { name: "실행" });
+  await waitFor(() => expect(runBtn.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(runBtn);
+
+  await waitFor(() => expect(screen.getByText("가상전자")).toBeTruthy());
+  expect(runCalls).toBe(2);
+  expect(useScreenerStore.getState().autoRerunTarget).toBeNull();
+  client.clear();
+});

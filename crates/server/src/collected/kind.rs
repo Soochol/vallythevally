@@ -386,6 +386,21 @@ impl CollectedKind for MicroEvents {
     }
 }
 
+pub struct FreshWallChanges;
+
+impl CollectedKind for FreshWallChanges {
+    const TYPE_CODE: &'static str = crate::fresh_walls::FRESH_WALL_TYPE_CODE;
+    type View = crate::fresh_walls::FreshWallRow;
+
+    fn fids() -> &'static [u32] {
+        &crate::fresh_walls::FRESH_WALL_FIDS
+    }
+
+    fn decode(recv_ms: i64, values: &FidValues<'_>) -> Option<Self::View> {
+        crate::fresh_walls::change_from_fields(recv_ms, |fid| values.get(fid).map(str::to_owned))
+    }
+}
+
 fn trimmed_or_empty(raw: Option<&str>) -> &str {
     raw.map(str::trim).unwrap_or_default()
 }

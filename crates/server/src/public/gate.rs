@@ -1,13 +1,13 @@
 
-use std::net::IpAddr;
+use std::net::SocketAddr;
 use std::sync::Arc;
 
-use axum::extract::{Request, State};
+use axum::extract::{ConnectInfo, Request, State};
 use axum::http::Method;
 use axum::middleware::Next;
 use axum::response::Response;
 
-use super::limits::{IpBuckets, Rate, TokenBucket, locked};
+use super::limits::{IpBuckets, LoginClientKey, Rate, TokenBucket, locked};
 use super::{AccountMark, Principal, Runtime, errors};
 use crate::api::AccountProvider;
 use crate::collector::SessionIdentity;
@@ -71,12 +71,12 @@ impl Meters {
         self.account.with(account, || TokenBucket::new(self.account_rate, now), |bucket| bucket.refund(cost));
     }
 
-    fn login_ip(&self, ip: IpAddr, now: i64) -> Result<(), i64> {
-        self.login_ip.take(ip, self.login_ip_rate, now)
+    fn login_ip(&self, key: LoginClientKey, now: i64) -> Result<(), i64> {
+        self.login_ip.take(key, self.login_ip_rate, now)
     }
 
-    fn refund_login_ip(&self, ip: IpAddr) {
-        self.login_ip.refund(ip);
+    fn refund_login_ip(&self, key: LoginClientKey) {
+        self.login_ip.refund(key);
     }
 }
 
@@ -104,15 +104,21 @@ pub(super) async fn gate(State(runtime): State<Arc<Runtime>>, mut request: Reque
         Kind::Unlisted => errors::not_found(),
         Kind::LoginStart | Kind::Login => {
             if matches!(kind, Kind::LoginStart) {
-                let client_ip = runtime.limits.client_ip_header.as_ref().and_then(|header| header.extract(request.headers()));
-                if let Some(ip) = client_ip
-                    && let Err(retry_at) = runtime.meters.login_ip(ip, now)
+                let login_key = runtime.limits.client_ip_header.as_ref().map(|header| {
+                    let peer_ip = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|info| info.0.ip());
+                    match header.extract(request.headers()).or(peer_ip) {
+                        Some(ip) => LoginClientKey::Ip(ip),
+                        None => LoginClientKey::Unknown,
+                    }
+                });
+                if let Some(key) = login_key
+                    && let Err(retry_at) = runtime.meters.login_ip(key, now)
                 {
                     return errors::too_many(now, retry_at);
                 }
                 if let Err(retry_at) = locked(&runtime.meters.login).take(1.0, now) {
-                    if let Some(ip) = client_ip {
-                        runtime.meters.refund_login_ip(ip);
+                    if let Some(key) = login_key {
+                        runtime.meters.refund_login_ip(key);
                     }
                     return errors::too_many(now, retry_at);
                 }

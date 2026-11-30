@@ -299,6 +299,12 @@ impl Trading {
         self.journal.get(command_id).await?.ok_or(TradingError::CommandNotFound)
     }
 
+    pub async fn command_with_detail(&self, command_id: &str) -> Result<PlacedOrder, TradingError> {
+        self.ready().await?;
+        let (command, market_closed) = self.journal.get_detail(command_id).await?.ok_or(TradingError::CommandNotFound)?;
+        Ok(PlacedOrder { command, market_closed })
+    }
+
     pub async fn commands(&self) -> Result<api::OrderCommands, TradingError> {
         self.ready().await?;
         let account_ref = Self::account_ref_of_record(self.enabled_record()?)?;
@@ -333,7 +339,7 @@ impl Trading {
         self.ready().await?;
         let command = match self.journal.begin(&prepared, self.clock.now().unix()).await? {
             Begun::Created(command) => command,
-            Begun::Existing(command) => return Ok(PlacedOrder { command, market_closed: false }),
+            Begun::Existing { command, market_closed } => return Ok(PlacedOrder { command, market_closed }),
             Begun::DifferentRequest => return Err(TradingError::BadRequest("같은 command_id가 다른 내용으로 왔습니다")),
         };
         let turn = self.turn_of(&command.account_ref);
@@ -379,9 +385,9 @@ impl Trading {
         if matches!(settled.state, OrderCommandState::Accepted | OrderCommandState::Unknown) {
             self.recent_open.forget();
         }
-        if let Err(e) = self.journal.finish_sending(command_id, settled.state, settled.reason, settled.order_no.as_deref(), now()).await {
+        if let Err(e) = self.journal.finish_sending(command_id, settled.state, settled.reason, settled.order_no.as_deref(), settled.market_closed, now()).await {
             tracing::error!(error = %e, "보낸 뒤 결과를 저널에 쓰지 못했습니다. 결과 불명으로 남깁니다");
-            let _ = self.journal.finish_sending(command_id, OrderCommandState::Unknown, None, None, now()).await;
+            let _ = self.journal.finish_sending(command_id, OrderCommandState::Unknown, None, None, false, now()).await;
             return Err(e.into());
         }
         let command = self.journal.get(command_id).await?.ok_or(TradingError::CommandNotFound)?;

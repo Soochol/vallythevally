@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use axum::extract::{Query, State};
 use axum::response::Json;
-use domain::{KstDate, KstTime, Price, StockCode, Symbol, Weekday};
+use domain::{KstDate, KstTime, Price, StockCode, Symbol};
 use futures::future::join_all;
 
 use super::broker_book::{build_broker_book, build_broker_book_from_live, live_queries_for};
@@ -12,7 +12,7 @@ use super::disclosures::build_disclosure_radar;
 use super::dto::{MarketOverviewBrokerBook, MarketOverviewPart, MarketOverviewPhase, MarketOverviewProCard, MarketOverviewScope, MarketOverviewSessionDna};
 use super::rrg::{RrgInputs, build_rrg};
 use super::samples::Sample;
-use super::session::{observation_day, phase};
+use super::session::{board_matches_day, is_weekend_observation, observation_day, phase};
 use super::session_dna::{build_session_dna, build_session_dna_with_venue_eok};
 use super::shared;
 use super::snapshot_store::{PersistParams, SnapshotMetric, SnapshotScope, load_snapshot, persist_snapshot};
@@ -124,14 +124,6 @@ pub fn derive_pro_card(inputs: &ProInputs<'_>) -> MarketOverviewProCard {
         broker_book,
         disclosures,
     }
-}
-
-fn is_weekend_observation(now: KstTime) -> bool {
-    matches!(observation_day(now).weekday(), Weekday::Sat | Weekday::Sun)
-}
-
-fn board_matches_day(observation_date: &str, expected_day: &str, weekend: bool) -> bool {
-    weekend || observation_date == expected_day
 }
 
 fn collect_samples(st: &AppState, now: KstTime, scope: MarketOverviewScope) -> Vec<Sample> {
@@ -317,6 +309,9 @@ fn matching_minute_venue_share(
     expected_day: &str,
     weekend: bool,
 ) -> Option<(KstDate, f64, f64)> {
+    if !st.shared_data.is_enabled() {
+        return None;
+    }
     let (day, share) = minute_venue_share(&st.shared_data.minutes, catalog, scope)?;
     board_matches_day(&day.yyyymmdd(), expected_day, weekend)
         .then_some((day, share.krx_trade_value_eok, share.nxt_trade_value_eok))
@@ -326,12 +321,26 @@ pub(crate) async fn capture_pro_snapshots(st: &AppState, now: KstTime, force: bo
     let today = observation_day(now);
     let expected_day = today.yyyymmdd();
     let weekend = is_weekend_observation(now);
-    let combined = st.shared_data.snapshot_combined.current().filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
-    let krx = st.shared_data.snapshot_krx.current().filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
-    let nxt = st.shared_data.snapshot_nxt.current().filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
-    let rankings = st.shared_data.rankings.current().filter(|merged| board_matches_day(&merged.observation_date, &expected_day, weekend));
+    let shared_enabled = st.shared_data.is_enabled();
+    let combined = shared_enabled
+        .then(|| st.shared_data.snapshot_combined.current())
+        .flatten()
+        .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
+    let krx = shared_enabled
+        .then(|| st.shared_data.snapshot_krx.current())
+        .flatten()
+        .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
+    let nxt = shared_enabled
+        .then(|| st.shared_data.snapshot_nxt.current())
+        .flatten()
+        .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
+    let rankings = shared_enabled
+        .then(|| st.shared_data.rankings.current())
+        .flatten()
+        .filter(|merged| board_matches_day(&merged.observation_date, &expected_day, weekend));
     let all_samples = collect_samples(st, now, MarketOverviewScope::All);
-    let has_minutes = st.shared_data.minutes.day().is_some_and(|day| board_matches_day(&day.yyyymmdd(), &expected_day, weekend));
+    let has_minutes = shared_enabled
+        && st.shared_data.minutes.day().is_some_and(|day| board_matches_day(&day.yyyymmdd(), &expected_day, weekend));
     if krx.is_none() && nxt.is_none() && rankings.is_none() && all_samples.is_empty() && !has_minutes {
         return;
     }
@@ -426,13 +435,29 @@ pub async fn pro(
     };
     let expected_day = observation_day(now).yyyymmdd();
     let weekend = is_weekend_observation(now);
-    let combined = st.shared_data.snapshot_combined.current().filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
-    let krx = st.shared_data.snapshot_krx.current().filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
-    let nxt = st.shared_data.snapshot_nxt.current().filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
-    let overview_board = st.shared_data.market_overview.current().filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
-    let intraday_themes = st.shared_data.intraday_themes.current().filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
+    let shared_enabled = st.shared_data.is_enabled();
+    let combined = shared_enabled
+        .then(|| st.shared_data.snapshot_combined.current())
+        .flatten()
+        .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
+    let krx = shared_enabled
+        .then(|| st.shared_data.snapshot_krx.current())
+        .flatten()
+        .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
+    let nxt = shared_enabled
+        .then(|| st.shared_data.snapshot_nxt.current())
+        .flatten()
+        .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
+    let overview_board = shared_enabled
+        .then(|| st.shared_data.market_overview.current())
+        .flatten()
+        .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
+    let intraday_themes = shared_enabled
+        .then(|| st.shared_data.intraday_themes.current())
+        .flatten()
+        .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
     let themes_catalog = st.kiwoom_catalog.latest().or_else(|| {
-        st.shared_data.kiwoom_themes.current().map(|loaded| {
+        shared_enabled.then(|| st.shared_data.kiwoom_themes.current()).flatten().map(|loaded| {
             Arc::new(StoredCatalog {
                 date: loaded.header.observation_date.clone(),
                 collected_at: loaded.header.as_of,
@@ -445,7 +470,10 @@ pub async fn pro(
             })
         })
     });
-    let rankings = st.shared_data.rankings.current().filter(|merged| board_matches_day(&merged.observation_date, &expected_day, weekend));
+    let rankings = shared_enabled
+        .then(|| st.shared_data.rankings.current())
+        .flatten()
+        .filter(|merged| board_matches_day(&merged.observation_date, &expected_day, weekend));
     let samples = collect_samples(&st, now, scope);
     let disclosures = st.market_overview.load_security_disclosures().await;
     let mut card = derive_pro_card(&ProInputs {

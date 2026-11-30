@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::num::NonZeroU64;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 
 use domain::{KstDate, KstTime, StockCode, TimeOfDay, Venue};
@@ -24,6 +25,7 @@ use crate::trading::{AccountChanged, AccountReadiness, Accounts, PlacedOrder, Tr
 
 const MAX_PLAIN_RULE_ID_IN_COMMAND: usize = 51;
 const MAX_HASHED_PREFIX_LEN: usize = 32;
+const SETTLE_RETRY_SECS: i64 = 60;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AccumulateEvent {
@@ -38,7 +40,7 @@ pub trait AccumulateEnv: Send + Sync + 'static {
     fn quote<'a>(&'a self, code: StockCode, order_kind: OrderKind) -> BoxFuture<'a, QuoteSnapshot>;
     fn buying_power<'a>(&'a self, account_ref: &'a str, code: StockCode, price_won: Won) -> BoxFuture<'a, Option<Won>>;
     fn place_order<'a>(&'a self, input: api::OrderPlaceInput) -> BoxFuture<'a, Result<PlacedOrder, TradingError>>;
-    fn order_command<'a>(&'a self, command_id: &'a str) -> BoxFuture<'a, Option<api::OrderCommand>>;
+    fn order_command<'a>(&'a self, command_id: &'a str) -> BoxFuture<'a, Option<PlacedOrder>>;
     fn executions_on<'a>(&'a self, account_ref: &'a str, day: KstDate) -> BoxFuture<'a, Result<Vec<api::TradingExecution>, TradingError>>;
     fn subscribe_account_changes(&self) -> Option<broadcast::Receiver<AccountChanged>> {
         None
@@ -63,6 +65,10 @@ impl LiveAccumulateEnv {
     ) -> LiveAccumulateEnv {
         LiveAccumulateEnv { collector_paths, accounts, symbols, hub, source }
     }
+
+    fn resolve_account_ref(&self, account_ref: &str) -> String {
+        self.accounts.canonical_account_ref(account_ref).unwrap_or_else(|| account_ref.to_owned())
+    }
 }
 
 impl AccumulateEnv for LiveAccumulateEnv {
@@ -71,7 +77,8 @@ impl AccumulateEnv for LiveAccumulateEnv {
     }
 
     fn account_readiness<'a>(&'a self, account_ref: &'a str) -> BoxFuture<'a, AccountReadiness> {
-        Box::pin(async move { self.accounts.readiness(account_ref).await })
+        let resolved = self.resolve_account_ref(account_ref);
+        Box::pin(async move { self.accounts.readiness(&resolved).await })
     }
 
     fn symbol_status<'a>(&'a self, code: StockCode) -> BoxFuture<'a, SymbolStatus> {
@@ -112,25 +119,28 @@ impl AccumulateEnv for LiveAccumulateEnv {
     }
 
     fn buying_power<'a>(&'a self, account_ref: &'a str, code: StockCode, price_won: Won) -> BoxFuture<'a, Option<Won>> {
+        let resolved = self.resolve_account_ref(account_ref);
         Box::pin(async move {
             self.accounts
-                .orderable(Some(account_ref), code, OrderSide::Buy, price_won.get())
+                .orderable(Some(&resolved), code, OrderSide::Buy, price_won.get())
                 .await
                 .ok()
                 .map(|orderable| Won(orderable.amount))
         })
     }
 
-    fn place_order<'a>(&'a self, input: api::OrderPlaceInput) -> BoxFuture<'a, Result<PlacedOrder, TradingError>> {
+    fn place_order<'a>(&'a self, mut input: api::OrderPlaceInput) -> BoxFuture<'a, Result<PlacedOrder, TradingError>> {
+        input.account = input.account.map(|account| self.resolve_account_ref(&account));
         Box::pin(async move { self.accounts.place_with_detail(input).await })
     }
 
-    fn order_command<'a>(&'a self, command_id: &'a str) -> BoxFuture<'a, Option<api::OrderCommand>> {
-        Box::pin(async move { self.accounts.command(command_id).await.ok() })
+    fn order_command<'a>(&'a self, command_id: &'a str) -> BoxFuture<'a, Option<PlacedOrder>> {
+        Box::pin(async move { self.accounts.command_with_detail(command_id).await.ok() })
     }
 
     fn executions_on<'a>(&'a self, account_ref: &'a str, day: KstDate) -> BoxFuture<'a, Result<Vec<api::TradingExecution>, TradingError>> {
-        Box::pin(async move { self.accounts.executions_on(Some(account_ref), day).await.map(|reply| reply.executions) })
+        let resolved = self.resolve_account_ref(account_ref);
+        Box::pin(async move { self.accounts.executions_on(Some(&resolved), day).await.map(|reply| reply.executions) })
     }
 
     fn subscribe_account_changes(&self) -> Option<broadcast::Receiver<AccountChanged>> {
@@ -252,6 +262,7 @@ struct RunnerCore {
     env: Arc<dyn AccumulateEnv>,
     alert_sink: RwLock<Option<Arc<dyn AlertSink>>>,
     closed_days: RwLock<HashSet<KstDate>>,
+    closed_days_loaded: AtomicBool,
     events: broadcast::Sender<AccumulateEvent>,
     serialize: Mutex<()>,
 }
@@ -271,6 +282,7 @@ impl AccumulateService {
             env,
             alert_sink: RwLock::new(alert_sink),
             closed_days: RwLock::new(HashSet::new()),
+            closed_days_loaded: AtomicBool::new(false),
             events,
             serialize: Mutex::new(()),
         });
@@ -283,6 +295,10 @@ impl AccumulateService {
 
     pub fn is_trading_day(&self, day: KstDate) -> bool {
         self.core.is_trading_day(day)
+    }
+
+    pub async fn hydrate_closed_days(&self) -> Result<(), StoreError> {
+        self.core.ensure_closed_days_loaded().await
     }
 
     pub fn set_alert_sink(&self, sink: Option<Arc<dyn AlertSink>>) {
@@ -346,12 +362,27 @@ impl RunnerCore {
         self.alert_sink.read().expect("알림 싱크 읽기 잠금").clone()
     }
 
+    async fn ensure_closed_days_loaded(&self) -> Result<(), StoreError> {
+        if self.closed_days_loaded.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        let persisted = self.store.list_closed_days().await?;
+        {
+            let mut guard = self.closed_days.write().expect("휴장일 캐시 쓰기 잠금");
+            guard.extend(persisted);
+        }
+        self.closed_days_loaded.store(true, Ordering::Release);
+        Ok(())
+    }
+
     fn is_trading_day(&self, day: KstDate) -> bool {
         !self.closed_days.read().expect("휴장일 캐시 읽기 잠금").contains(&day) && self.env.is_trading_day(day)
     }
 
-    fn mark_closed_day(&self, day: KstDate) {
+    async fn mark_closed_day(&self, day: KstDate, now: i64) -> Result<(), StoreError> {
+        self.store.mark_closed_day(day, now).await?;
         self.closed_days.write().expect("휴장일 캐시 쓰기 잠금").insert(day);
+        Ok(())
     }
 
     async fn evaluate_rule(&self, rule: &AccumulateRule, settings: AccumulateSettings, today_live_spent_won: Won) -> Evaluation {
@@ -438,6 +469,7 @@ impl RunnerCore {
 
     async fn run_due_once_at(&self, now: KstTime) -> Result<Vec<AccumulateRun>, StoreError> {
         let _guard = self.serialize.lock().await;
+        self.ensure_closed_days_loaded().await?;
         let today = now.kst_date();
         if !self.is_trading_day(today) {
             return Ok(Vec::new());
@@ -658,7 +690,7 @@ impl RunnerCore {
                         }
                         OrderCommandState::Rejected if market_closed => {
                             self.store.delete_run(run.id).await?;
-                            self.mark_closed_day(today);
+                            self.mark_closed_day(today, after.unix()).await?;
                             Ok(ScheduledStep::MarketClosed)
                         }
                         OrderCommandState::Rejected => {
@@ -683,6 +715,7 @@ impl RunnerCore {
 
     async fn reconcile_pending_on(&self, day: KstDate, finalize_eod: bool) -> Result<Vec<AccumulateRun>, StoreError> {
         let _guard = self.serialize.lock().await;
+        self.ensure_closed_days_loaded().await?;
         let pending = self.store.pending_runs_on(day).await?;
         if pending.is_empty() {
             return Ok(Vec::new());
@@ -703,15 +736,20 @@ impl RunnerCore {
                 Some(command_id) => self.env.order_command(command_id).await,
                 None => None,
             };
-            if let Some(command) = &cmd {
-                match command.state {
+            if let Some(placed) = &cmd {
+                match placed.command.state {
                     OrderCommandState::Unknown => {
                         let final_run = self.transition_terminal(&run, RuleMode::Live, Outcome::Failed, Some(SkipReason::UnknownOutcome), now).await?;
                         updated_runs.push(final_run);
                         continue;
                     }
+                    OrderCommandState::Rejected if placed.market_closed => {
+                        self.store.delete_run(run.id).await?;
+                        self.mark_closed_day(day, now.unix()).await?;
+                        continue;
+                    }
                     OrderCommandState::Rejected => {
-                        let reason = map_reject_reason(command.reason);
+                        let reason = map_reject_reason(placed.command.reason);
                         let final_run = self.transition_terminal(&run, RuleMode::Live, Outcome::Skipped, Some(reason), now).await?;
                         updated_runs.push(final_run);
                         continue;
@@ -720,7 +758,7 @@ impl RunnerCore {
                 }
             }
 
-            let Some(order_no) = cmd.as_ref().and_then(|c| c.order_no.as_deref()) else {
+            let Some(order_no) = cmd.as_ref().and_then(|placed| placed.command.order_no.as_deref()) else {
                 if finalize_eod {
                     let final_run = self.transition_terminal(&run, RuleMode::Live, Outcome::Failed, Some(SkipReason::UnknownOutcome), now).await?;
                     updated_runs.push(final_run);
@@ -890,9 +928,14 @@ impl RunnerCore {
     }
 
     async fn next_wake_time_from(&self, now: KstTime) -> Result<KstTime, StoreError> {
+        self.ensure_closed_days_loaded().await?;
         let today = now.kst_date();
         let mut next = next_day_check(today);
-        if !self.store.pending_runs_on(today).await?.is_empty() {
+        let has_past_pending = !self.store.pending_days_before(today).await?.is_empty();
+        let has_today_pending = !self.store.pending_runs_on(today).await?.is_empty();
+        if has_past_pending || (has_today_pending && now >= eod_settle_time(today)) {
+            next = next.min(now.plus_secs(SETTLE_RETRY_SECS));
+        } else if has_today_pending {
             let settle_at = eod_settle_time(today);
             if settle_at > now {
                 next = next.min(settle_at);
@@ -916,19 +959,21 @@ impl RunnerCore {
     }
 }
 
-async fn recv_fill_notice(changes: &mut Option<broadcast::Receiver<AccountChanged>>) -> bool {
+enum AccountNotice {
+    Fill,
+    Changed,
+}
+
+async fn recv_account_notice(changes: &mut Option<broadcast::Receiver<AccountChanged>>) -> AccountNotice {
     let Some(rx) = changes.as_mut() else {
         return std::future::pending().await;
     };
-    loop {
-        match rx.recv().await {
-            Ok(AccountChanged { fill: Some(_), .. }) => return true,
-            Ok(AccountChanged { fill: None, .. }) => continue,
-            Err(broadcast::error::RecvError::Lagged(_)) => return true,
-            Err(broadcast::error::RecvError::Closed) => {
-                *changes = None;
-                return std::future::pending().await;
-            }
+    match rx.recv().await {
+        Ok(AccountChanged { fill: Some(_), .. }) | Err(broadcast::error::RecvError::Lagged(_)) => AccountNotice::Fill,
+        Ok(AccountChanged { fill: None, .. }) => AccountNotice::Changed,
+        Err(broadcast::error::RecvError::Closed) => {
+            *changes = None;
+            std::future::pending().await
         }
     }
 }
@@ -955,13 +1000,13 @@ async fn scheduler_loop(core: Arc<RunnerCore>, mut wake_rx: watch::Receiver<u64>
             had_error = true;
         }
         let next_wake = if had_error {
-            core.clock.now().plus_secs(60)
+            core.clock.now().plus_secs(SETTLE_RETRY_SECS)
         } else {
             match core.next_wake_time_from(tick_now).await {
                 Ok(at) => at,
                 Err(error) => {
                     tracing::warn!(%error, "주식 모으기 다음 실행 시각을 계산하지 못했습니다");
-                    core.clock.now().plus_secs(60)
+                    core.clock.now().plus_secs(SETTLE_RETRY_SECS)
                 }
             }
         };
@@ -972,10 +1017,12 @@ async fn scheduler_loop(core: Arc<RunnerCore>, mut wake_rx: watch::Receiver<u64>
                     return;
                 }
             }
-            _ = recv_fill_notice(&mut account_changes) => {
-                let fill_day = core.clock.now().kst_date();
-                if let Err(error) = core.reconcile_pending_on(fill_day, false).await {
-                    tracing::warn!(%error, "주식 모으기 체결 대조를 처리하지 못했습니다");
+            notice = recv_account_notice(&mut account_changes) => {
+                if matches!(notice, AccountNotice::Fill) {
+                    let fill_day = core.clock.now().kst_date();
+                    if let Err(error) = core.reconcile_pending_on(fill_day, false).await {
+                        tracing::warn!(%error, "주식 모으기 체결 대조를 처리하지 못했습니다");
+                    }
                 }
             }
         }
@@ -1052,24 +1099,27 @@ mod tests {
             Box::pin(async { Err(TradingError::Off) })
         }
 
-        fn order_command<'a>(&'a self, command_id: &'a str) -> BoxFuture<'a, Option<api::OrderCommand>> {
+        fn order_command<'a>(&'a self, command_id: &'a str) -> BoxFuture<'a, Option<PlacedOrder>> {
             let command_id = command_id.to_owned();
             Box::pin(async move {
-                Some(api::OrderCommand {
-                    command_id,
-                    account_ref: "acc-1".into(),
-                    kind: api::OrderCommandKind::Buy,
-                    code: Some("005930".into()),
-                    venue: Some(api::Venue::Krx),
-                    quantity: Some(2),
-                    price: Some(50_000),
-                    target_order_no: None,
-                    state: OrderCommandState::Accepted,
-                    reason: None,
-                    order_no: Some("0000123".into()),
-                    reconciled: false,
-                    created_at: api::UnixSeconds(0),
-                    updated_at: api::UnixSeconds(0),
+                Some(PlacedOrder {
+                    command: api::OrderCommand {
+                        command_id,
+                        account_ref: "acc-1".into(),
+                        kind: api::OrderCommandKind::Buy,
+                        code: Some("005930".into()),
+                        venue: Some(api::Venue::Krx),
+                        quantity: Some(2),
+                        price: Some(50_000),
+                        target_order_no: None,
+                        state: OrderCommandState::Accepted,
+                        reason: None,
+                        order_no: Some("0000123".into()),
+                        reconciled: false,
+                        created_at: api::UnixSeconds(0),
+                        updated_at: api::UnixSeconds(0),
+                    },
+                    market_closed: false,
                 })
             })
         }
@@ -1179,7 +1229,7 @@ mod tests {
 
         let eod_now = service.core.clock.now();
         assert!(service.core.reconcile_pending_on(monday, true).await.unwrap().is_empty());
-        assert_eq!(service.core.next_wake_time_from(eod_now).await.unwrap(), next_day_check(monday));
+        assert_eq!(service.core.next_wake_time_from(eod_now).await.unwrap(), eod_now.plus_secs(SETTLE_RETRY_SECS));
     }
 
     #[tokio::test]

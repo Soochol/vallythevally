@@ -382,21 +382,23 @@ impl AccumulateStore {
         self.get_rule(&rule.id).await
     }
 
-    pub async fn set_rule_mode(&self, id: &str, mode: RuleMode, now: i64) -> Result<Option<AccumulateRule>, StoreError> {
+    pub async fn set_rule_mode(&self, id: &str, mode: RuleMode, account_ref: Option<&str>, now: i64) -> Result<Option<AccumulateRule>, StoreError> {
         let mut tx = self.db.begin_write().await?;
         let Some(existing_mode_raw) = sqlx::query_scalar::<_, String>("SELECT mode FROM accumulate_rules WHERE id = ?").bind(id).fetch_optional(&mut *tx).await? else {
             return Ok(None);
         };
         let existing_mode = mode_from_db(&existing_mode_raw)?;
         if existing_mode == RuleMode::DryRun && mode == RuleMode::Live {
-            sqlx::query("UPDATE accumulate_rules SET mode = 'live', total_quantity = 0, total_cost_won = 0, updated_at = ? WHERE id = ?")
+            sqlx::query("UPDATE accumulate_rules SET mode = 'live', account_ref = COALESCE(?, account_ref), total_quantity = 0, total_cost_won = 0, updated_at = ? WHERE id = ?")
+                .bind(account_ref)
                 .bind(now)
                 .bind(id)
                 .execute(&mut *tx)
                 .await?;
         } else {
-            sqlx::query("UPDATE accumulate_rules SET mode = ?, updated_at = ? WHERE id = ?")
+            sqlx::query("UPDATE accumulate_rules SET mode = ?, account_ref = COALESCE(?, account_ref), updated_at = ? WHERE id = ?")
                 .bind(mode_to_db(mode))
+                .bind(account_ref)
                 .bind(now)
                 .bind(id)
                 .execute(&mut *tx)
@@ -594,6 +596,26 @@ impl AccumulateStore {
         .await?;
         rows.iter().map(run_from_row).collect()
     }
+
+    pub async fn mark_closed_day(&self, trading_day: KstDate, now: i64) -> Result<(), StoreError> {
+        let mut tx = self.db.begin_write().await?;
+        sqlx::query("INSERT OR IGNORE INTO accumulate_closed_days (trading_day, recorded_at) VALUES (?, ?)")
+            .bind(i64::from(date_yyyymmdd_u32(trading_day)))
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn list_closed_days(&self) -> Result<Vec<KstDate>, StoreError> {
+        let rows: Vec<i64> = sqlx::query_scalar("SELECT trading_day FROM accumulate_closed_days ORDER BY trading_day ASC")
+            .fetch_all(self.db.read())
+            .await?;
+        rows.into_iter()
+            .map(|raw| u32::try_from(raw).ok().and_then(parse_yyyymmdd_u32).ok_or_else(|| StoreError(format!("올바르지 않은 휴장일입니다: {raw}"))))
+            .collect()
+    }
 }
 
 #[cfg(test)]
@@ -664,7 +686,7 @@ mod tests {
         let created = store.create_rule(&sample_rule("r1")).await.unwrap();
         assert_eq!(created, sample_rule("r1"));
 
-        let live = store.set_rule_mode("r1", RuleMode::Live, 600).await.unwrap().unwrap();
+        let live = store.set_rule_mode("r1", RuleMode::Live, None, 600).await.unwrap().unwrap();
         assert_eq!(live.mode, RuleMode::Live);
         assert_eq!(live.total_quantity, 0);
         assert_eq!(live.total_cost_won, Won::ZERO);
@@ -755,5 +777,16 @@ mod tests {
             let mut tx = db.begin_write().await.unwrap();
             assert!(sqlx::query(bad_sql).execute(&mut *tx).await.is_err(), "{bad_sql}");
         }
+    }
+
+    #[tokio::test]
+    async fn closed_days_round_trip_and_deduplicate() {
+        let (_dir, store) = test_store().await;
+        let d1 = KstDate::new(2026, 11, 30).unwrap();
+        let d2 = KstDate::new(2026, 12, 25).unwrap();
+        store.mark_closed_day(d2, 100).await.unwrap();
+        store.mark_closed_day(d1, 200).await.unwrap();
+        store.mark_closed_day(d1, 300).await.unwrap();
+        assert_eq!(store.list_closed_days().await.unwrap(), vec![d1, d2]);
     }
 }

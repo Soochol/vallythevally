@@ -69,7 +69,7 @@ pub enum BatchBegun {
 
 pub enum Begun {
     Created(OrderCommand),
-    Existing(OrderCommand),
+    Existing { command: OrderCommand, market_closed: bool },
     DifferentRequest,
 }
 
@@ -109,12 +109,17 @@ fn command_of(row: &SqliteRow) -> Result<OrderCommand, JournalError> {
     })
 }
 
+fn market_closed_of(row: &SqliteRow) -> Result<bool, JournalError> {
+    Ok(row.try_get::<i64, _>("market_closed")? == 1)
+}
+
 async fn begin_in(conn: &mut SqliteConnection, command: &Prepared, batch_id: Option<&str>, now: i64) -> Result<Begun, JournalError> {
     let fingerprint = command.fingerprint();
     if let Some(row) = sqlx::query("SELECT *, fingerprint AS stored FROM order_commands WHERE command_id = ?").bind(&command.command_id).fetch_optional(&mut *conn).await? {
         let stored: String = row.try_get("stored")?;
         let existing = command_of(&row)?;
-        return Ok(if stored == fingerprint { Begun::Existing(existing) } else { Begun::DifferentRequest });
+        let market_closed = market_closed_of(&row)?;
+        return Ok(if stored == fingerprint { Begun::Existing { command: existing, market_closed } } else { Begun::DifferentRequest });
     }
     sqlx::query(
         "INSERT INTO order_commands (command_id, account_ref, fingerprint, kind, code, venue, quantity, price, target_order_no, batch_id, state, created_at, updated_at) \
@@ -183,7 +188,7 @@ impl Journal {
         for cancel in cancels {
             match begin_in(&mut tx, cancel, Some(&batch.batch_id), now).await? {
                 Begun::Created(command) => commands.push(command),
-                Begun::Existing(command) => {
+                Begun::Existing { command, .. } => {
                     sqlx::query("UPDATE order_commands SET batch_id = ? WHERE command_id = ? AND batch_id IS NULL").bind(&batch.batch_id).bind(&command.command_id).execute(&mut *tx).await?;
                     commands.push(command);
                 }
@@ -197,6 +202,11 @@ impl Journal {
     pub async fn get(&self, command_id: &str) -> Result<Option<OrderCommand>, JournalError> {
         let row = sqlx::query("SELECT * FROM order_commands WHERE command_id = ?").bind(command_id).fetch_optional(self.db.read()).await?;
         row.as_ref().map(command_of).transpose()
+    }
+
+    pub async fn get_detail(&self, command_id: &str) -> Result<Option<(OrderCommand, bool)>, JournalError> {
+        let row = sqlx::query("SELECT * FROM order_commands WHERE command_id = ?").bind(command_id).fetch_optional(self.db.read()).await?;
+        row.as_ref().map(|r| Ok((command_of(r)?, market_closed_of(r)?))).transpose()
     }
 
     pub async fn recent(&self, account_ref: &str) -> Result<Vec<OrderCommand>, JournalError> {
@@ -221,8 +231,8 @@ impl Journal {
         self.exactly_one(sqlx::query("UPDATE order_commands SET state = 'sending', updated_at = ? WHERE command_id = ? AND state = 'prepared'").bind(now).bind(command_id)).await
     }
 
-    pub async fn finish_sending(&self, command_id: &str, state: OrderCommandState, reason: Option<OrderRejectReason>, order_no: Option<&str>, now: i64) -> Result<(), JournalError> {
-        self.exactly_one(sqlx::query("UPDATE order_commands SET state = ?, reason = ?, order_no = ?, updated_at = ? WHERE command_id = ? AND state = 'sending'").bind(wire(&state)).bind(reason.map(|r| wire(&r))).bind(order_no).bind(now).bind(command_id)).await
+    pub async fn finish_sending(&self, command_id: &str, state: OrderCommandState, reason: Option<OrderRejectReason>, order_no: Option<&str>, market_closed: bool, now: i64) -> Result<(), JournalError> {
+        self.exactly_one(sqlx::query("UPDATE order_commands SET state = ?, reason = ?, order_no = ?, market_closed = ?, updated_at = ? WHERE command_id = ? AND state = 'sending'").bind(wire(&state)).bind(reason.map(|r| wire(&r))).bind(order_no).bind(i64::from(market_closed)).bind(now).bind(command_id)).await
     }
 
     pub async fn mark_reconciled(&self, account_ref: &str, now: i64) -> Result<u64, JournalError> {

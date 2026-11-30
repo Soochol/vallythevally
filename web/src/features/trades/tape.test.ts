@@ -3,7 +3,7 @@ import type { FeedTrade } from "../../api/generated/FeedTrade";
 import type { TradeTape } from "../../api/generated/TradeTape";
 import type { TradeTapeOlder } from "../../api/generated/TradeTapeOlder";
 import type { Venue } from "../../api/generated/Venue";
-import { cumulativeDayVolume, cumulativeQuantity, emptyTape, heldRowCount, MAX_HELD_ROWS, MAX_TAPE_ROWS, minAmountWon, pendingTradeCount, recentBuySell, syncDayVolumeAnchor, tapeReducer, visibleEntries, type TapeAction, type TapeState } from "./tape";
+import { cumulativeDayVolume, cumulativeQuantity, emptyTape, heldRowCount, MAX_HELD_ROWS, MAX_SECOND_OF_DAY, MAX_TAPE_ROWS, minAmountWon, pendingTradeCount, recentBuySell, syncDayVolumeAnchor, tapeReducer, visibleEntries, type TapeAction, type TapeState } from "./tape";
 
 const DAY = Date.UTC(2026, 10, 9) / 1000 - 9 * 3600;
 const at = (hhmmss: string): number => {
@@ -237,7 +237,7 @@ test("올림 전환은 상태를 바꾸지 않고 보유 줄만 즉시 거르며
   );
   const lowered = visibleEntries(highState, "combined", minAmountWon("all"));
   expect(lowered.entries.map((e) => (e.kind === "trade" ? e.quantity : 0))).toEqual([50]);
-  expect(lowered.bottom).toEqual({ kind: "more", untilSecond: 35_998, floorWon: 0 });
+  expect(lowered.bottom).toEqual({ kind: "more", untilSecond: 36_000, floorWon: 0 });
 });
 
 test("첫 쪽과 전체 응답의 도착 순서가 달라도 보이는 줄과 바닥 커서가 같다", () => {
@@ -313,7 +313,7 @@ test("5,000줄 보유 중 실시간 1틱이 와도 구간 참조가 유지돼 �
   });
   const base: TapeState = {
     ...emptyTape,
-    segments: [{ rows, floorWon: 0, newestSecond: 35_000, oldestSecond: 34_500 }],
+    segments: [{ rows, floorWon: 0, newestSecond: 35_000, oldestSecond: 34_500, upperSecond: 35_000 }],
     bottom: { kind: "more", untilSecond: 34_500, floorWon: 0 },
   };
 
@@ -448,12 +448,13 @@ test("5,000줄을 넘으면 hold 아닐 때 가장 오래된 구간 floor를 0�
   const stateZero: TapeState = {
     ...emptyTape,
     segments: [
-      { rows: makeRows(2_600, 36_000, 100_000, 10), floorWon: 0, newestSecond: 36_000, oldestSecond: 35_481 },
+      { rows: makeRows(2_600, 36_000, 100_000, 10), floorWon: 0, newestSecond: 36_000, oldestSecond: 35_481, upperSecond: 36_000 },
       {
         rows: [...makeRows(2_300, 35_400, 100_000, 10), ...makeRows(200, 34_900, 100_000, 500)],
         floorWon: 0,
         newestSecond: 35_400,
         oldestSecond: 34_861,
+        upperSecond: 35_400,
       },
     ],
     bottom: { kind: "start-of-day" },
@@ -470,12 +471,13 @@ test("5,000줄을 넘으면 hold 아닐 때 가장 오래된 구간 floor를 0�
   const state30m: TapeState = {
     ...emptyTape,
     segments: [
-      { rows: makeRows(2_600, 36_000, 100_000, 500), floorWon: minAmountWon("30m"), newestSecond: 36_000, oldestSecond: 35_481 },
+      { rows: makeRows(2_600, 36_000, 100_000, 500), floorWon: minAmountWon("30m"), newestSecond: 36_000, oldestSecond: 35_481, upperSecond: 36_000 },
       {
         rows: [...makeRows(2_300, 35_400, 100_000, 500), ...makeRows(200, 34_900, 100_000, 1_500)],
         floorWon: minAmountWon("30m"),
         newestSecond: 35_400,
         oldestSecond: 34_861,
+        upperSecond: 35_400,
       },
     ],
     bottom: { kind: "start-of-day" },
@@ -491,7 +493,7 @@ test("5,000줄을 넘으면 hold 아닐 때 가장 오래된 구간 floor를 0�
 
   const state100m: TapeState = {
     ...emptyTape,
-    segments: [{ rows: makeRows(MAX_HELD_ROWS, 36_000, 100_000, 1_500), floorWon: minAmountWon("100m"), newestSecond: 36_000, oldestSecond: 35_001 }],
+    segments: [{ rows: makeRows(MAX_HELD_ROWS, 36_000, 100_000, 1_500), floorWon: minAmountWon("100m"), newestSecond: 36_000, oldestSecond: 35_001, upperSecond: 36_000 }],
     bottom: { kind: "start-of-day" },
   };
   const dropped = tapeReducer(state100m, {
@@ -519,7 +521,7 @@ test("hold 중에는 5,000줄이 넘어도 줄이지 않고 바닥이 capped가 
   const heldState: TapeState = {
     ...emptyTape,
     holding: true,
-    segments: [{ rows, floorWon: 0, newestSecond: 36_000, oldestSecond: 35_501 }],
+    segments: [{ rows, floorWon: 0, newestSecond: 36_000, oldestSecond: 35_501, upperSecond: 36_000 }],
     bottom: { kind: "more", untilSecond: 35_500, floorWon: 0 },
   };
   const afterOlder = tapeReducer(heldState, {
@@ -615,9 +617,73 @@ test("미수집 종목 API 폴백은 nextCursor를 이어 전달하고 source가
       nextUntilSec: 35_000,
     },
   });
-  expect(visibleEntries(higherFloor, "combined", 0).bottom).toEqual({
+  expect(visibleEntries(higherFloor, "combined", minAmountWon("100m")).bottom).toEqual({
     kind: "more",
     untilSecond: 35_000,
+    floorWon: minAmountWon("100m"),
+    cursor: "CUR_100M",
+  });
+  expect(visibleEntries(higherFloor, "combined", 0).bottom).toEqual({
+    kind: "more",
+    untilSecond: MAX_SECOND_OF_DAY,
     floorWon: 0,
   });
+});
+
+test("높은 minWon 초기 조회 후 minWon을 낮추면 newestSecond 위 조회 상한까지 빠짐없이 이어 요청한다", () => {
+  const highHistory = tapeOf([print("09:59:50", 100_000, 1_200)]);
+  const withoutLive = run({ type: "history", tape: highHistory, floorWon: minAmountWon("100m") });
+  expect(visibleEntries(withoutLive, "combined", 0)).toMatchObject({
+    blocked: true,
+    bottom: { kind: "more", untilSecond: MAX_SECOND_OF_DAY, floorWon: 0 },
+  });
+
+  const liveFirst = run(
+    { type: "live", trades: [live("10:00:10", 100_000, 10)], receivedAt: 0 },
+    { type: "history", tape: highHistory, floorWon: minAmountWon("100m") },
+  );
+  expect(visibleEntries(liveFirst, "combined", 0)).toMatchObject({
+    blocked: true,
+    bottom: { kind: "more", untilSecond: 36_009, floorWon: 0 },
+  });
+
+  const historyFirst = run(
+    { type: "history", tape: highHistory, floorWon: minAmountWon("100m") },
+    { type: "live", trades: [live("10:00:10", 100_000, 10)], receivedAt: 0 },
+  );
+  expect(visibleEntries(historyFirst, "combined", 0)).toMatchObject({
+    blocked: true,
+    bottom: { kind: "more", untilSecond: 36_009, floorWon: 0 },
+  });
+
+  const refilled = tapeReducer(liveFirst, {
+    type: "older",
+    floorWon: 0,
+    untilSecond: 36_009,
+    page: olderPageOf([print("10:00:05", 100_000, 20), print("09:59:55", 100_000, 30)], 35_994),
+  });
+  const refilledView = visibleEntries(refilled, "combined", 0);
+  expect(refilledView.entries.map((entry) => (entry.kind === "trade" ? `${entry.secondOfDay}:${entry.quantity}` : "gap"))).toEqual([
+    "36010:10",
+    "36005:20",
+    "35995:30",
+  ]);
+  expect(refilledView.bottom).toEqual({ kind: "more", untilSecond: 35_994, floorWon: 0 });
+
+  const emptyHighHistory = run(
+    { type: "live", trades: [live("10:00:10", 100_000, 10)], receivedAt: 0 },
+    { type: "history", tape: tapeOf([]), floorWon: minAmountWon("100m") },
+  );
+  expect(visibleEntries(emptyHighHistory, "combined", minAmountWon("100m")).bottom).toEqual({ kind: "idle" });
+  expect(visibleEntries(emptyHighHistory, "combined", 0)).toMatchObject({
+    blocked: true,
+    bottom: { kind: "more", untilSecond: 36_009, floorWon: 0 },
+  });
+  const emptyRefilled = tapeReducer(emptyHighHistory, {
+    type: "older",
+    floorWon: 0,
+    untilSecond: 36_009,
+    page: olderPageOf([], null),
+  });
+  expect(visibleEntries(emptyRefilled, "combined", 0).bottom).toEqual({ kind: "start-of-day" });
 });

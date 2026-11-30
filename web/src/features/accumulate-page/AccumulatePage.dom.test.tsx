@@ -219,3 +219,95 @@ test("실주문 전환 확인은 체크 전까지 비활성이고, 확인하면 
     header: "1",
   });
 });
+
+test("이미 실주문인 규칙을 수정할 때도 X-Vally-Order: 1 헤더를 보낸다", async () => {
+  const liveRule: AccumulateRule = { ...DRY_RULE, mode: "live" };
+  const updateRequests: Array<{ header: string | null; enabled: boolean }> = [];
+
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = new URL(typeof input === "string" ? input : input.toString(), "http://localhost");
+    if (url.pathname === "/api/accumulate") {
+      const overview: AccumulateOverview = {
+        settings: { paused: false, dailyLimitWon: 1_000_000, updatedAt: 1700000000 },
+        rules: [liveRule],
+        accounts: [READY_ACCOUNT],
+        todaySpentWon: 0,
+        monthFilledWon: 0,
+      };
+      return jsonResponse(overview);
+    }
+    if (url.pathname === "/api/accumulate/runs") return jsonResponse({ runs: [], nextBeforeId: null });
+    if (url.pathname === "/api/quotes") return jsonResponse([{ symbol: "005930", price: 55_000, change: 500, changeRate: 0.92, volume: 1000, t: 1700000000, source: "polled" }]);
+    if (url.pathname === "/api/accumulate/rules/rule-1" && init?.method === "PUT") {
+      const headers = new Headers(init.headers);
+      const body = JSON.parse(String(init.body));
+      updateRequests.push({ header: headers.get("X-Vally-Order"), enabled: body.enabled });
+      return jsonResponse({ ...liveRule, enabled: body.enabled });
+    }
+    return jsonResponse({});
+  });
+
+  renderPage();
+  const toggle = await screen.findByRole("switch");
+  fireEvent.click(toggle);
+
+  await waitFor(() => expect(updateRequests).toHaveLength(1));
+  expect(updateRequests[0]).toEqual({ header: "1", enabled: false });
+});
+
+test("주문 OFF 때 keyId로 저장된 규칙은 주문 ON 뒤 실주문 전환과 규칙 편집 시 canonical accountRef로 정규화된다", async () => {
+  let currentRule: AccumulateRule = { ...DRY_RULE, accountRef: READY_ACCOUNT.keyId, mode: "dry_run" };
+  const calls: Array<{ path: string; accountRef?: string; mode?: string }> = [];
+
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = new URL(typeof input === "string" ? input : input.toString(), "http://localhost");
+    if (url.pathname === "/api/accumulate") {
+      return jsonResponse({
+        settings: { paused: false, dailyLimitWon: 1_000_000, updatedAt: 1700000000 },
+        rules: [currentRule],
+        accounts: [READY_ACCOUNT],
+        todaySpentWon: 0,
+        monthFilledWon: 0,
+      } satisfies AccumulateOverview);
+    }
+    if (url.pathname === "/api/accumulate/runs") return jsonResponse({ runs: [], nextBeforeId: null });
+    if (url.pathname === "/api/quotes") return jsonResponse([{ symbol: "005930", price: 55_000, change: 500, changeRate: 0.92, volume: 1000, t: 1700000000, source: "polled" }]);
+    if (url.pathname === "/api/accumulate/rules/rule-1" && init?.method === "PUT") {
+      const body = JSON.parse(String(init.body));
+      calls.push({ path: url.pathname, accountRef: body.accountRef });
+      currentRule = { ...currentRule, accountRef: body.accountRef };
+      return jsonResponse(currentRule);
+    }
+    if (url.pathname === "/api/accumulate/rules/rule-1/mode" && init?.method === "PUT") {
+      const body = JSON.parse(String(init.body));
+      calls.push({ path: url.pathname, mode: body.mode });
+      currentRule = { ...currentRule, mode: body.mode };
+      return jsonResponse(currentRule);
+    }
+    return jsonResponse({});
+  });
+
+  const first = renderPage();
+  const modeButton = await screen.findByRole("button", { name: "삼성전자 실행 모드: 모의 실행" });
+  fireEvent.click(modeButton);
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByRole("button", { name: "실주문으로 전환" }));
+
+  await waitFor(() => expect(calls).toHaveLength(2));
+  expect(calls).toEqual([
+    { path: "/api/accumulate/rules/rule-1", accountRef: READY_ACCOUNT.accountRef! },
+    { path: "/api/accumulate/rules/rule-1/mode", mode: "live" },
+  ]);
+  first.unmount();
+
+  currentRule = { ...DRY_RULE, accountRef: READY_ACCOUNT.keyId, mode: "dry_run" };
+  calls.length = 0;
+
+  renderPage();
+  const editButton = await screen.findByRole("button", { name: "편집" });
+  fireEvent.click(editButton);
+  fireEvent.click(screen.getByRole("button", { name: "저장" }));
+
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(calls[0]).toEqual({ path: "/api/accumulate/rules/rule-1", accountRef: READY_ACCOUNT.accountRef! });
+});

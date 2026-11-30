@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import type { CellStatus } from "../../chart/ChartController";
 import { direction, formatChange, formatPercent, formatPrice } from "../../lib/format";
@@ -7,10 +8,10 @@ import { usePublicMode } from "../../public-mode/serverMode";
 import type { ChartWindowState } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { exitActiveReplay, useTickReplayStore } from "../../stores/tickReplay";
-import { useVenue } from "../../stores/ui";
-import { ExploreReplayLayer, useReplayToolbarMode } from "../book-replay/ReplayMorph";
+import { useUiStore, useVenue } from "../../stores/ui";
+import { ExploreReplayLayer, type ReplayToolbarMode, useReplayToolbarMode } from "../book-replay/ReplayMorph";
 import { PhoneTickReplayBar, PhoneTickReplayScrubber, useTickReplayScrubber } from "../book-replay/TickReplayToolbar";
-import { BookIcon } from "../icons";
+import { BookIcon, ClockIcon } from "../icons";
 import { ConnectionIndicator, useConnectionView } from "../status/ConnectionIndicator";
 import { useExploreReplayTarget } from "../tick-replay/useExploreReplayTarget";
 import { VenueFallbackBadge, VenuePicker } from "../venue/VenuePicker";
@@ -21,6 +22,7 @@ const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-text-2" } as c
 export function PhoneHeader({ cell, info, status }: { cell: ChartWindowState; info: SymbolInfo | undefined; status: CellStatus }) {
   const openSearch = useSelectionStore((s) => s.openSearch);
   const openPhoneBook = useSelectionStore((s) => s.openPhoneBook);
+  const setBookReplay = useUiStore((s) => s.setBookReplay);
   const appVenue = useVenue();
   const isIndex = isIndexCode(cell.symbol);
   const effectiveVenue = shownVenue(cell.symbol, appVenue, info);
@@ -35,8 +37,28 @@ export function PhoneHeader({ cell, info, status }: { cell: ChartWindowState; in
   const exploreActive = replayMode === "explore";
   const tickActive = replayMode === "tick" && activeTick !== null;
   const replayActive = exploreActive || tickActive;
+  const canShowReplayEntry = replayMode !== null && !isIndex && !publicMode;
+  const phoneReplayMode: ReplayToolbarMode | null = replayMode === null ? null : tickActive ? "tick" : exploreActive ? "explore" : "idle";
   const exploreTarget = useExploreReplayTarget(exploreActive);
   const tickScrubber = useTickReplayScrubber(tickActive ? activeTick : null, { withMs: false });
+  const idleBtnRef = useRef<HTMLButtonElement>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const prevModeRef = useRef<ReplayToolbarMode | null>(phoneReplayMode);
+
+  useEffect(() => {
+    const prev = prevModeRef.current;
+    prevModeRef.current = phoneReplayMode;
+    if (prev === null || phoneReplayMode === null || prev === phoneReplayMode) return;
+    if (phoneReplayMode === "explore" || phoneReplayMode === "tick") {
+      if (toolbarRef.current && toolbarRef.current.getClientRects().length > 0) {
+        toolbarRef.current.focus({ preventScroll: true });
+      }
+    } else if (prev === "explore" || prev === "tick") {
+      if (idleBtnRef.current && idleBtnRef.current.getClientRects().length > 0) {
+        idleBtnRef.current.focus({ preventScroll: true });
+      }
+    }
+  }, [phoneReplayMode]);
 
   return (
     <header className="hidden px-3 pb-1 pt-2 [grid-area:mhead] phone:block phone-land:flex phone-land:h-[var(--phone-head-h)] phone-land:items-center phone-land:border-b phone-land:border-line phone-land:px-2 phone-land:py-0">
@@ -67,7 +89,7 @@ export function PhoneHeader({ cell, info, status }: { cell: ChartWindowState; in
         </div>
         <div
           className="phone-replay-row flex min-h-11 items-center justify-between gap-2 phone-land:h-auto phone-land:min-h-0 phone-land:flex-none"
-          data-replay={tickActive ? "tick" : exploreActive ? "explore" : "idle"}
+          data-replay={phoneReplayMode ?? "idle"}
         >
           <div className="phone-replay-price" aria-hidden={replayActive || undefined}>
             <div className="flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden tabular-nums phone-land:flex-none">
@@ -87,13 +109,29 @@ export function PhoneHeader({ cell, info, status }: { cell: ChartWindowState; in
             </div>
             {!publicMode && <ConnectionIndicator view={connection} short className="flex-none text-xs text-text-2 phone-land:hidden" />}
           </div>
+          {canShowReplayEntry && (
+            <button
+              ref={idleBtnRef}
+              type="button"
+              className="phone-replay-idle phone-land:hidden"
+              data-testid="phone-replay-toggle"
+              aria-label="호가 복기"
+              aria-pressed={false}
+              aria-hidden={replayActive || undefined}
+              tabIndex={replayActive ? -1 : 0}
+              title="호가 복기"
+              onClick={() => setBookReplay(true)}
+            >
+              <ClockIcon size={18} />
+            </button>
+          )}
           {exploreActive && (
-            <div className="phone-replay-morph" role="toolbar" aria-label="호가 복기 툴바" data-mode="explore" tabIndex={-1}>
+            <div ref={toolbarRef} className="phone-replay-morph" role="toolbar" aria-label="호가 복기 툴바" data-mode="explore" tabIndex={-1}>
               <ExploreReplayLayer target={exploreTarget} onExit={exitActiveReplay} variant="phone" />
             </div>
           )}
           {tickActive && activeTick !== null && (
-            <div className="phone-replay-morph" role="toolbar" aria-label="호가 복기 툴바" data-mode="tick" tabIndex={-1}>
+            <div ref={toolbarRef} className="phone-replay-morph" role="toolbar" aria-label="호가 복기 툴바" data-mode="tick" tabIndex={-1}>
               <PhoneTickReplayBar
                 active={activeTick}
                 scrubber={tickScrubber}

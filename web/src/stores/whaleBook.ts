@@ -18,6 +18,8 @@ export class WhaleBook {
   private watchedCount = 0;
   private initialized = false;
   private pendingEvents: WhaleEvent[] = [];
+  private pendingSummaries = new Map<SymbolCode, WhaleStockSummary>();
+  private pendingWatchedCount: number | null = null;
   private rafId: number | null = null;
   private snapshot: WhaleBookSnapshot = { events: this.events, summaries: this.summaries, watchedCount: 0, initialized: false };
   private readonly listeners = new Set<() => void>();
@@ -42,6 +44,8 @@ export class WhaleBook {
           this.rafId = null;
         }
         this.pendingEvents = [];
+        this.pendingSummaries.clear();
+        this.pendingWatchedCount = null;
         if (this.unsubSocket !== null) {
           this.unsubSocket();
           this.unsubSocket = null;
@@ -56,6 +60,8 @@ export class WhaleBook {
       this.rafId = null;
     }
     this.pendingEvents = [];
+    this.pendingSummaries.clear();
+    this.pendingWatchedCount = null;
     this.events = [];
     this.summaries = new Map();
     this.watchedCount = 0;
@@ -70,6 +76,8 @@ export class WhaleBook {
         this.rafId = null;
       }
       this.pendingEvents = [];
+      this.pendingSummaries.clear();
+      this.pendingWatchedCount = null;
       this.events = event.events.slice(0, MAX_EVENTS);
       const nextSummaries = new Map<SymbolCode, WhaleStockSummary>();
       for (const s of event.summaries) nextSummaries.set(s.symbol, s);
@@ -80,9 +88,8 @@ export class WhaleBook {
       return;
     }
     this.pendingEvents.push(event.event);
-    this.summaries.set(event.summary.symbol, event.summary);
-    this.watchedCount = event.watchedCount;
-    this.initialized = true;
+    this.pendingSummaries.set(event.summary.symbol, event.summary);
+    this.pendingWatchedCount = event.watchedCount;
     if (typeof requestAnimationFrame !== "function") {
       this.flushPending();
       return;
@@ -96,11 +103,19 @@ export class WhaleBook {
   }
 
   private flushPending(): void {
-    if (this.pendingEvents.length === 0) return;
+    if (this.pendingEvents.length === 0 && this.pendingSummaries.size === 0) return;
     const incoming = this.pendingEvents.reverse();
     this.pendingEvents = [];
     this.events = [...incoming, ...this.events].slice(0, MAX_EVENTS);
-    this.summaries = new Map(this.summaries);
+    const nextSummaries = new Map(this.summaries);
+    for (const [symbol, summary] of this.pendingSummaries) nextSummaries.set(symbol, summary);
+    this.pendingSummaries.clear();
+    this.summaries = nextSummaries;
+    if (this.pendingWatchedCount !== null) {
+      this.watchedCount = this.pendingWatchedCount;
+      this.pendingWatchedCount = null;
+    }
+    this.initialized = true;
     this.publish();
   }
 

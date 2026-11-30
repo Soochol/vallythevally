@@ -55,6 +55,7 @@ export interface TapeSegment {
   readonly floorWon: number;
   readonly newestSecond: number;
   readonly oldestSecond: number;
+  readonly upperSecond: number;
 }
 
 export type TapeBottom =
@@ -83,6 +84,7 @@ export interface TapeState {
   readonly pending: readonly TapeEntry[];
   readonly pendingOverflowed: boolean;
   readonly segments: readonly TapeSegment[];
+  readonly emptyHistoryFloor: number;
   readonly bottom: TapeBottom;
   readonly olderRequest: OlderRequestState | null;
   readonly historyVenue: Venue | null;
@@ -101,6 +103,7 @@ export const emptyTape: TapeState = {
   pending: [],
   pendingOverflowed: false,
   segments: [],
+  emptyHistoryFloor: 0,
   bottom: { kind: "idle" },
   olderRequest: null,
   historyVenue: null,
@@ -129,6 +132,7 @@ export type TapeAction =
 
 const KST_OFFSET_SECONDS = 9 * 3600;
 const DAY_SECONDS = 86_400;
+export const MAX_SECOND_OF_DAY = DAY_SECONDS - 1;
 
 export const secondOfDay = (unixSeconds: number): number => (((Math.floor(unixSeconds) + KST_OFFSET_SECONDS) % DAY_SECONDS) + DAY_SECONDS) % DAY_SECONDS;
 
@@ -261,9 +265,17 @@ function oldestTradeSecond(rows: readonly TapeEntry[]): number | null {
   return oldest === Infinity ? null : oldest;
 }
 
-function makeSegment(rows: readonly TapeEntry[], floorWon: number): TapeSegment {
+function historyUpperSecond(state: TapeState): number {
+  if (!state.holding && state.firstLiveSecond !== null) {
+    return Math.max(0, state.firstLiveSecond - 1);
+  }
+  return MAX_SECOND_OF_DAY;
+}
+
+function makeSegment(rows: readonly TapeEntry[], floorWon: number, upperSecond?: number): TapeSegment {
   const [newestSecond, oldestSecond] = secondBounds(rows);
-  return { rows, floorWon, newestSecond, oldestSecond };
+  const coveredUpper = upperSecond === undefined ? newestSecond : Math.max(newestSecond, Math.min(upperSecond, MAX_SECOND_OF_DAY));
+  return { rows, floorWon, newestSecond, oldestSecond, upperSecond: coveredUpper };
 }
 
 function mergeTwoSegments(upper: TapeSegment, lower: TapeSegment): TapeSegment {
@@ -272,6 +284,7 @@ function mergeTwoSegments(upper: TapeSegment, lower: TapeSegment): TapeSegment {
     floorWon: upper.floorWon,
     newestSecond: Math.max(upper.newestSecond, lower.newestSecond),
     oldestSecond: Math.min(upper.oldestSecond, lower.oldestSecond),
+    upperSecond: Math.max(upper.upperSecond, lower.upperSecond),
   };
 }
 
@@ -313,15 +326,19 @@ export function replaceSecondRangeDetailed(
     }
     const upper = segment.rows.filter((entry) => entrySecond(entry) >= effectiveUpperExclusive);
     const lower = segment.rows.filter((entry) => entrySecond(entry) < fromSecond);
-    if (upper.length > 0) above.push(makeSegment(upper, segment.floorWon));
-    if (lower.length > 0) below.push(makeSegment(lower, segment.floorWon));
+    if (upper.length > 0) above.push(makeSegment(upper, segment.floorWon, segment.upperSecond));
+    if (lower.length > 0) {
+      const lowerUpper = fromSecond > 0 ? Math.min(segment.upperSecond, fromSecond - 1) : segment.upperSecond;
+      below.push(makeSegment(lower, segment.floorWon, lowerUpper));
+    }
   }
 
   const keptIncoming =
     effectiveUpperExclusive === toSecondExclusive
       ? incomingRows
       : incomingRows.filter((entry) => entrySecond(entry) < effectiveUpperExclusive);
-  const added = keptIncoming.length > 0 ? [makeSegment(keptIncoming, floorWon)] : [];
+  const incomingUpper = effectiveUpperExclusive === Infinity ? MAX_SECOND_OF_DAY : Math.max(0, effectiveUpperExclusive - 1);
+  const added = keptIncoming.length > 0 ? [makeSegment(keptIncoming, floorWon, incomingUpper)] : [];
   return {
     segments: mergeAdjacentSegments([...above, ...added, ...below]),
     hasBelow: below.length > 0,
@@ -365,11 +382,11 @@ function trimHeldRows(state: TapeState): TapeState {
         segments.pop();
         if (bottom.kind === "start-of-day") {
           const tail = segments[segments.length - 1];
-          const untilSecond = tail !== undefined ? tail.oldestSecond : last.newestSecond;
+          const untilSecond = tail !== undefined ? tail.oldestSecond : last.upperSecond;
           bottom = { kind: "more", untilSecond, floorWon: tail ? tail.floorWon : nextFloor };
         }
       } else {
-        segments[segments.length - 1] = makeSegment(kept, nextFloor);
+        segments[segments.length - 1] = makeSegment(kept, nextFloor, last.upperSecond);
       }
     } else {
       const excess = held - MAX_HELD_ROWS;
@@ -379,7 +396,7 @@ function trimHeldRows(state: TapeState): TapeState {
         segments.pop();
         held -= last.rows.length;
       } else {
-        segments[segments.length - 1] = makeSegment(last.rows.slice(0, keepCount), last.floorWon);
+        segments[segments.length - 1] = makeSegment(last.rows.slice(0, keepCount), last.floorWon, last.upperSecond);
         held -= last.rows.length - keepCount;
       }
       const tail = segments[segments.length - 1];
@@ -401,16 +418,20 @@ function trimHeldRows(state: TapeState): TapeState {
 function settleHistory(state: TapeState): TapeState {
   if (state.holding || state.firstLiveSecond === null || state.segments.length === 0) return state;
   const cutoff = state.firstLiveSecond;
+  const cappedUpper = Math.max(0, cutoff - 1);
   let changed = false;
   const nextSegments: TapeSegment[] = [];
   for (const segment of state.segments) {
-    if (segment.newestSecond < cutoff) {
+    if (segment.newestSecond < cutoff && segment.upperSecond < cutoff) {
       nextSegments.push(segment);
       continue;
     }
     const kept = segment.rows.filter((entry) => entry.kind !== "trade" || entry.origin !== "history" || entry.secondOfDay < cutoff);
-    if (kept.length !== segment.rows.length) changed = true;
-    if (kept.length > 0) nextSegments.push(kept.length === segment.rows.length ? segment : makeSegment(kept, segment.floorWon));
+    const nextUpper = Math.min(segment.upperSecond, cappedUpper);
+    if (kept.length !== segment.rows.length || nextUpper !== segment.upperSecond) changed = true;
+    if (kept.length > 0) {
+      nextSegments.push(kept.length === segment.rows.length ? { ...segment, upperSecond: nextUpper } : makeSegment(kept, segment.floorWon, nextUpper));
+    }
   }
   if (!changed) return state;
   return { ...state, segments: nextSegments, historyTotals: historyTotalsOf(nextSegments) };
@@ -534,7 +555,13 @@ export function tapeReducer(state: TapeState, action: TapeAction): TapeState {
           action.tape.nextUntilSec !== undefined
             ? { kind: "more", untilSecond: action.tape.nextUntilSec, floorWon, cursor: action.tape.nextCursor }
             : state.bottom;
-        return { ...state, bottom: emptyBottom, historyVenue: action.tape.venue, nextKey };
+        const emptyHistoryFloor =
+          state.segments.length === 0
+            ? state.emptyHistoryFloor === 0
+              ? floorWon
+              : Math.min(state.emptyHistoryFloor, floorWon)
+            : 0;
+        return { ...state, bottom: emptyBottom, emptyHistoryFloor, historyVenue: action.tape.venue, nextKey };
       }
       const [, oldestSecond] = secondBounds(filtered);
       const { segments, hasBelow } = replaceSecondRangeDetailed(state.segments, filtered, floorWon, oldestSecond, upperBound);
@@ -550,6 +577,7 @@ export function tapeReducer(state: TapeState, action: TapeAction): TapeState {
       return trimHeldRows({
         ...state,
         segments,
+        emptyHistoryFloor: 0,
         bottom,
         historyVenue: action.tape.venue,
         historyTotals: historyTotalsOf(segments),
@@ -589,6 +617,7 @@ export function tapeReducer(state: TapeState, action: TapeAction): TapeState {
       return trimHeldRows({
         ...state,
         segments,
+        emptyHistoryFloor: segments.length > 0 ? 0 : Math.min(state.emptyHistoryFloor, action.floorWon),
         bottom,
         olderRequest: null,
         historyTotals: historyTotalsOf(segments),
@@ -614,6 +643,7 @@ export function tapeReducer(state: TapeState, action: TapeAction): TapeState {
           pending: [],
           pendingOverflowed: false,
           segments: [],
+          emptyHistoryFloor: 0,
           historyTotals: NO_TOTALS,
           bottom: oldest === null ? { kind: "idle" } : { kind: "more", untilSecond: oldest, floorWon: 0 },
           olderRequest: null,
@@ -652,8 +682,8 @@ function filterSegments(segments: readonly TapeSegment[], venue: Venue, minWon: 
   let previousSegment: TapeSegment | null = null;
   for (const segment of segments) {
     if (segment.floorWon > minWon) {
-      const gapUntil = previousSegment !== null && previousSegment.oldestSecond > 0 ? previousSegment.oldestSecond - 1 : segment.newestSecond;
-      const untilSecond = Math.max(segment.newestSecond, gapUntil);
+      const gapUntil = previousSegment !== null && previousSegment.oldestSecond > 0 ? previousSegment.oldestSecond - 1 : segment.upperSecond;
+      const untilSecond = Math.max(segment.upperSecond, gapUntil);
       blockedBottom = { kind: "more", untilSecond, floorWon: minWon };
       break;
     }
@@ -675,11 +705,17 @@ export function visibleEntries(state: TapeState, venue: Venue, minWon: number): 
   const headEntries = state.head.filter((entry) => keepEntry(entry, venue, minWon));
   const segmentView = filterSegments(state.segments, venue, minWon);
   const entries = segmentView.entries.length === 0 ? headEntries : headEntries.length === 0 ? segmentView.entries : [...headEntries, ...segmentView.entries];
-  const blocked = segmentView.blockedBottom !== null;
+  const emptyBlocked = segmentView.blockedBottom === null && state.segments.length === 0 && state.emptyHistoryFloor > minWon;
+  const blocked = segmentView.blockedBottom !== null || emptyBlocked;
 
   let baseBottom: TapeBottom;
   if (segmentView.blockedBottom !== null) {
     baseBottom = state.bottom.kind === "unavailable" ? state.bottom : segmentView.blockedBottom;
+  } else if (emptyBlocked) {
+    baseBottom =
+      state.bottom.kind === "unavailable"
+        ? state.bottom
+        : { kind: "more", untilSecond: historyUpperSecond(state), floorWon: minWon };
   } else {
     baseBottom =
       state.bottom.kind === "more" && state.bottom.floorWon !== minWon

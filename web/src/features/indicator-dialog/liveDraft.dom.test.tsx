@@ -68,7 +68,7 @@ function visibleResolvedColors(config: IndicatorConfig, tokens: ThemeTokens): Re
     }
     return out;
   }
-  if (config.spec.kind === "quoteDepth") {
+  if (config.spec.kind === "quoteDepth" || config.spec.kind === "freshWall") {
     return {
       ask: resolvePartColor(config, "ask", tokens),
       bid: resolvePartColor(config, "bid", tokens),

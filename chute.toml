@@ -18,7 +18,7 @@ paths = ["scripts/themes.py", "scripts/test-themes.py"]
 
 [[verify]]
 name = "clippy"
-run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo clippy -p server -p hoga-format -p collector -p account-server -p setup -p contract -p api -p script --all-targets -- -D warnings"
+run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo clippy -p server -p hoga-format -p collector -p account-server -p setup -p contract -p api -p script -p backtest --all-targets -- -D warnings"
 paths = ["crates/", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
 
 [[verify]]
@@ -59,6 +59,12 @@ name = "script-test"
 run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo test -p script"
 failed = 'test (\S+) \.\.\. FAILED'
 paths = ["crates/script/", "crates/indicators/", "crates/domain/", "docs/strategy-python.md", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
+
+[[verify]]
+name = "backtest-test"
+run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo test -p backtest"
+failed = 'test (\S+) \.\.\. FAILED'
+paths = ["crates/backtest/", "crates/script/", "docs/strategy-python.md", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
 
 [[verify]]
 name = "setup-test"
