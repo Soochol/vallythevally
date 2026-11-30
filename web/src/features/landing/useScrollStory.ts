@@ -1,12 +1,18 @@
-import { type RefObject, useLayoutEffect, useState } from "react";
+import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { progressOf, slideOpacity, STEP_COUNT, stepOf, VISIBLE_OPACITY_THRESHOLD } from "./scrollProgress";
+
+export interface ScrollStoryState {
+  readonly step: number;
+  readonly progressRef: RefObject<number>;
+}
 
 export function useScrollStory(
   container: RefObject<HTMLElement | null>,
   story: RefObject<HTMLElement | null>,
   enabled: boolean,
-): number {
+): ScrollStoryState {
   const [step, setStep] = useState(1);
+  const progressRef = useRef(0);
 
   useLayoutEffect(() => {
     const scroller = container.current;
@@ -19,6 +25,7 @@ export function useScrollStory(
     const apply = () => {
       frame = 0;
       const progress = progressOf(scroller.scrollTop, pin.offsetTop, pin.offsetHeight, scroller.clientHeight);
+      progressRef.current = progress;
       const nextStep = stepOf(progress, stepCount);
       scroller.style.setProperty("--p", progress.toFixed(4));
       section.dataset.step = String(nextStep);
@@ -37,6 +44,7 @@ export function useScrollStory(
       scroller.removeEventListener("scroll", schedule);
       window.removeEventListener("resize", schedule);
       if (frame) cancelAnimationFrame(frame);
+      progressRef.current = 0;
       scroller.style.removeProperty("--p");
       slides.forEach((slide) => {
         slide.style.removeProperty("--slide-opacity");
@@ -45,5 +53,5 @@ export function useScrollStory(
     };
   }, [container, story, enabled]);
 
-  return step;
+  return { step, progressRef };
 }

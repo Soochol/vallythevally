@@ -69,10 +69,15 @@ test.describe("1440×900", () => {
       await expect(page.getByRole("heading", { name: HEADINGS[step - 1]! })).toBeVisible();
       await expect(rail(page).getByRole("button").nth(step - 1)).toHaveAttribute("aria-current", "step");
     }
-    await expect(page.locator(".landing-line")).not.toHaveCSS("stroke-dashoffset", "0px");
+    const fieldCanvas = story(page).locator("canvas.landing-field");
+    await expect(fieldCanvas).toHaveCount(1);
+    await expect(fieldCanvas).toHaveAttribute("aria-hidden", "true");
+    await expect(fieldCanvas).not.toHaveAttribute("aria-label", /.*/);
+    await expect(story(page).locator("canvas.landing-still")).toHaveCount(0);
+    await expect(story(page).getByRole("img")).toHaveCount(0);
+    await expect(page.locator(".landing-line")).toHaveCount(0);
 
     await scrollTo(page, 5);
-    await expect(page.locator(".landing-line")).toHaveCSS("stroke-dashoffset", "0px");
     await scrollToEnd(page);
     await expect(serverNote(page)).toBeInViewport();
     await expect(page.getByText("키움 키와 토큰, 시세, 스크리너 일봉, 재무자료")).toBeInViewport();
@@ -215,7 +220,7 @@ test.describe("1440×900", () => {
     await expect(loginDialog(page).getByRole("button", { name: "네이버로 로그인" })).toBeEnabled();
   });
 
-  test("움직임 줄이기: 고정 구간 없이 다섯 장이 모두 보이고 위에서 아래로 놓인다. 차트 선은 다 그려져 있다", async ({ page, scenario }) => {
+  test("움직임 줄이기: 고정 구간 없이 다섯 장이 모두 보이고 위에서 아래로 놓인다. 장마다 정지 그림이 붙는다", async ({ page, scenario }) => {
     scenario.live.account = SIGNED_OUT;
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
@@ -232,7 +237,15 @@ test.describe("1440×900", () => {
       expect(box!.y).toBeGreaterThan(previousTop);
       previousTop = box!.y;
     }
-    await expect(page.locator(".landing-line")).toHaveCSS("stroke-dashoffset", "0px");
+    await expect(page.locator(".landing-line")).toHaveCount(0);
+    await expect(story(page).locator("canvas.landing-field")).toHaveCount(0);
+    const stills = story(page).locator("canvas.landing-still");
+    await expect(stills).toHaveCount(5);
+    for (let index = 0; index < 5; index++) {
+      await expect(stills.nth(index)).toHaveAttribute("aria-hidden", "true");
+      await expect(stills.nth(index)).not.toHaveAttribute("aria-label", /.*/);
+    }
+    await expect(story(page).getByRole("img")).toHaveCount(0);
     await expect(page.getByText("스크롤", { exact: true })).toHaveCount(0);
     await expect(page.locator(".landing-progress")).toHaveCount(0);
     await expect(page.locator(".landing-rail")).toHaveCount(0);

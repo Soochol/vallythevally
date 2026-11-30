@@ -1,11 +1,9 @@
-import type { Ref, RefObject } from "react";
+import type { RefObject } from "react";
 import { Link } from "react-router";
 import { pathOfPage } from "../page-rail/pages";
+import { ParticleField } from "./ParticleField";
+import { ParticleStill } from "./ParticleStill";
 import { SLIDES, type Slide, type SlideFact } from "./slides";
-
-const CHART_LINE = "M0 540 L80 520 L160 530 L240 470 L320 490 L400 420 L480 440 L560 360 L640 390 L720 320 L800 340 L880 260 L960 290 L1040 210 L1120 230 L1200 150 L1280 170 L1360 100 L1440 80";
-const GRID_LINES = [160, 320, 480];
-const GRID_COLUMNS = [360, 720, 1080];
 
 function formatIndex(index: number): string {
   return String(index + 1).padStart(2, "0");
@@ -46,6 +44,7 @@ function renderFact(fact: SlideFact) {
 interface SlideItemProps {
   slide: Slide;
   index: number;
+  reduced: boolean;
   signedOut: boolean;
   ctaLoginRef: RefObject<HTMLButtonElement | null>;
   ctaLoginOpen: boolean;
@@ -53,7 +52,7 @@ interface SlideItemProps {
   onViewNote(): void;
 }
 
-function SlideItem({ slide, index, signedOut, ctaLoginRef, ctaLoginOpen, onToggleCtaLogin, onViewNote }: SlideItemProps) {
+function SlideItem({ slide, index, reduced, signedOut, ctaLoginRef, ctaLoginOpen, onToggleCtaLogin, onViewNote }: SlideItemProps) {
   const Heading = index === 0 ? "h1" : "h2";
   const [first, last] = slide.lines;
   return (
@@ -101,6 +100,7 @@ function SlideItem({ slide, index, signedOut, ctaLoginRef, ctaLoginOpen, onToggl
           </a>
         </div>
       )}
+      {reduced && <ParticleStill formIndex={index} />}
     </div>
   );
 }
@@ -108,7 +108,9 @@ function SlideItem({ slide, index, signedOut, ctaLoginRef, ctaLoginOpen, onToggl
 interface Props {
   reduced: boolean;
   step: number;
-  storyRef: Ref<HTMLElement>;
+  containerRef: RefObject<HTMLElement | null>;
+  storyRef: RefObject<HTMLElement | null>;
+  progressRef: RefObject<number>;
   signedOut: boolean;
   ctaLoginRef: RefObject<HTMLButtonElement | null>;
   ctaLoginOpen: boolean;
@@ -120,7 +122,9 @@ interface Props {
 export function ScrollStory({
   reduced,
   step,
+  containerRef,
   storyRef,
+  progressRef,
   signedOut,
   ctaLoginRef,
   ctaLoginOpen,
@@ -131,23 +135,7 @@ export function ScrollStory({
   return (
     <div className="landing-pin" data-reduced={reduced || undefined}>
       <section ref={storyRef} aria-label="스크롤 이야기" className="landing-story" data-step={reduced ? undefined : step}>
-        <svg aria-hidden="true" viewBox="0 0 1440 640" preserveAspectRatio="none" className="landing-chart">
-          <g stroke="var(--grid)">
-            {GRID_LINES.map((y) => <line key={y} x1="0" y1={y} x2="1440" y2={y} />)}
-            {GRID_COLUMNS.map((x) => <line key={x} x1={x} y1="0" x2={x} y2="640" />)}
-          </g>
-          <path
-            className="landing-line"
-            pathLength="1000"
-            d={CHART_LINE}
-            fill="none"
-            stroke="var(--accent)"
-            strokeWidth="4"
-            strokeLinejoin="round"
-            strokeLinecap="round"
-            vectorEffect="non-scaling-stroke"
-          />
-        </svg>
+        {!reduced && <ParticleField containerRef={containerRef} storyRef={storyRef} progressRef={progressRef} />}
         <div aria-hidden="true" className="landing-scrim" />
         {!reduced && <div aria-hidden="true" className="landing-progress" />}
         <div className="landing-slides">
@@ -156,6 +144,7 @@ export function ScrollStory({
               key={slide.chapter}
               slide={slide}
               index={index}
+              reduced={reduced}
               signedOut={signedOut}
               ctaLoginRef={ctaLoginRef}
               ctaLoginOpen={ctaLoginOpen}
