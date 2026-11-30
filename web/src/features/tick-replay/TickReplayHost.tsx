@@ -1,22 +1,19 @@
-import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
-import { useBookReplayAvailable, useBookReplayDays } from "../../api/bookReplay";
-import { useSymbolInfo } from "../../api/queries";
-import { isIndexCode, isMinutePeriod } from "../../lib/symbol";
+import { useBookReplayAvailable } from "../../api/bookReplay";
 import { isTypingTarget } from "../../lib/typingTarget";
-import { useBookReplayStore } from "../../stores/bookReplay";
-import { chartWindows, useLayoutStore } from "../../stores/layout";
+import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { type ActiveTickReplayState, exitActiveReplay, useTickReplayStore } from "../../stores/tickReplay";
 import { useBookReplayPref, useVenue } from "../../stores/ui";
-import { kstDateOf, REPLAY_REASON } from "../book-replay/replay";
+import { REPLAY_REASON } from "../book-replay/replay";
 import { ownsChartKeyboard } from "../overlay/topLayer";
 import { pageOfPath } from "../page-rail/pages";
 import { ReplayEngine } from "../replay-core/replayEngine";
 import { useReplayData } from "../replay-core/useReplayData";
-import { secondOfDay } from "../trades/tape";
 import { shouldStopTickReplayOnLayout } from "./scope";
-import { type DockPos, ExploreReplayDock, TickReplayDock } from "./TickReplayDock";
+import { type DockPos, TickReplayDock } from "./TickReplayDock";
+import { useExploreReplayTarget } from "./useExploreReplayTarget";
 
 interface Props {
   readonly workspaceRef: RefObject<HTMLElement | null>;
@@ -188,68 +185,14 @@ function ActiveTickReplayHost({
   );
 }
 
-function ExploreReplayHost({
-  workspaceRef,
-  pos,
-  onPosChange,
-}: {
-  readonly workspaceRef: RefObject<HTMLElement | null>;
-  readonly pos: DockPos | null;
-  readonly onPosChange: (next: DockPos | null) => void;
-}) {
+function ExploreReplayHost() {
   const onWorkspace = (pageOfPath(useLocation().pathname) ?? "workspace") === "workspace";
-  const hovered = useBookReplayStore((s) => s.hovered);
-  const pointed = useBookReplayStore((s) => s.pointed);
-  const pointedCellId = useBookReplayStore((s) => s.pointedCellId);
-  const activeCell = useSelectionStore((s) => s.activeCell);
-  const layout = useLayoutStore((s) => s.layout);
+  const target = useExploreReplayTarget(true);
 
-  const charts = chartWindows(layout);
-  const sourcePoint = hovered !== null
-    ? { cellId: hovered.cellId, symbol: hovered.symbol, bar: hovered.bar }
-    : pointed !== null
-      ? { cellId: pointedCellId, symbol: pointed.symbol, bar: pointed.bar }
-      : null;
-
-  const targetChart = sourcePoint === null
-    ? null
-    : charts.find((c) => c.id === sourcePoint.cellId && c.symbol === sourcePoint.symbol && isMinutePeriod(c.period))
-      ?? charts.find((c) => c.id === activeCell && c.symbol === sourcePoint.symbol && isMinutePeriod(c.period))
-      ?? charts.find((c) => c.symbol === sourcePoint.symbol && isMinutePeriod(c.period))
-      ?? null;
-
-  const symbol = sourcePoint?.symbol ?? null;
-  const stockSymbol = symbol !== null && !isIndexCode(symbol) ? symbol : null;
-  const symbolInfo = useSymbolInfo(symbol ?? "").data;
-  const daysQuery = useBookReplayDays(stockSymbol ?? "", stockSymbol !== null);
-
-  const targetDate = sourcePoint !== null ? kstDateOf(sourcePoint.bar.start) : null;
-  const hasCollectedDay = targetDate !== null && (daysQuery.data?.days.includes(targetDate) ?? false);
-  const canStartTick = targetChart !== null && stockSymbol !== null && targetDate !== null && hasCollectedDay;
-  const startDisabledReason = sourcePoint === null
-    ? "분봉 차트의 봉을 먼저 가리키세요"
-    : targetChart === null || stockSymbol === null
-      ? "분봉 종목 차트에서만 틱 재생할 수 있습니다"
-      : daysQuery.isPending
-        ? "수집 여부 확인 중"
-        : "수집 데이터 없음";
-
-  const startTickFromCurrent = useCallback(() => {
-    if (!canStartTick || sourcePoint === null || targetChart === null || targetDate === null) return;
-    useTickReplayStore.getState().start({
-      cellId: targetChart.id,
-      symbol: sourcePoint.symbol,
-      link: targetChart.link,
-      date: targetDate,
-      start: { kind: "atSec", sec: secondOfDay(sourcePoint.bar.start) },
-      autoPlay: true,
-    });
-  }, [canStartTick, sourcePoint, targetChart, targetDate]);
-
-  const startTickRef = useRef(startTickFromCurrent);
-  startTickRef.current = startTickFromCurrent;
-  const canStartRef = useRef(canStartTick);
-  canStartRef.current = canStartTick;
+  const startTickRef = useRef(target.startTick);
+  startTickRef.current = target.startTick;
+  const canStartRef = useRef(target.canStartTick);
+  canStartRef.current = target.canStartTick;
 
   useEffect(() => {
     if (!onWorkspace) return;
@@ -298,25 +241,7 @@ function ExploreReplayHost({
     };
   }, [onWorkspace]);
 
-  const symbolName = symbol !== null ? (symbolInfo?.name ?? symbol) : null;
-  const statusNote = sourcePoint !== null && targetChart !== null && stockSymbol !== null && !daysQuery.isPending && !hasCollectedDay
-    ? "수집 없음"
-    : undefined;
-
-  return (
-    <ExploreReplayDock
-      symbolName={symbolName}
-      canStartTick={canStartTick}
-      startDisabledReason={startDisabledReason}
-      statusNote={statusNote}
-      anchorCellId={targetChart?.id ?? activeCell}
-      workspaceRef={workspaceRef}
-      pos={pos}
-      onPosChange={onPosChange}
-      onStartTick={startTickFromCurrent}
-      onExit={exitActiveReplay}
-    />
-  );
+  return null;
 }
 
 export function TickReplayHost({ workspaceRef }: Props) {
@@ -337,13 +262,7 @@ export function TickReplayHost({ workspaceRef }: Props) {
     );
   }
   if (bookAvailable) {
-    return (
-      <ExploreReplayHost
-        workspaceRef={workspaceRef}
-        pos={dockPos}
-        onPosChange={setDockPos}
-      />
-    );
+    return <ExploreReplayHost />;
   }
   return null;
 }
