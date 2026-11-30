@@ -4,6 +4,8 @@
 
 (2026-11-26 개정) Preview(`:8443`)처럼 별도 `tailscale serve --https=<포트>` 리스너를 함께 쓸 수 있도록 `VALLY_TAILNET_HOSTS`는 `<기기>.<tailnet>.ts.net`에 더해 443이 아닌 명시적 포트를 붙인 `<기기>.<tailnet>.ts.net:<포트>`도 받는다. 포트는 선행 0 없는 1~65535 정수이며, 기본 HTTPS 포트 `:443`은 브라우저의 Host·Origin에 붙지 않으므로 계속 거절한다. 포트를 붙여 설정한 항목은 Host와 `https://<항목>` Origin에서도 같은 포트가 정확히 일치할 때만 받는다.
 
+(2026-11-30 개정) 공개 리스너의 인터넷 입구는 Tailscale Funnel(`*.ts.net`)에서 Cloudflare Tunnel과 `https://tikk.trading`으로 바꿨다. 운영자 리스너의 원격 접속 규칙(루프백 바인드, `tailscale serve`, `VALLY_TAILNET_HOSTS`, Host·Origin 검사)은 그대로 유지한다. [ADR 0059](0059-public-entrance-is-tikk-trading-through-cloudflare-tunnel.md).
+
 실서버를 Tailscale 망의 서버 PC로 옮기고 같은 망의 기기(개발 PC, 폰) 브라우저로 쓰려 한다. 계획은 [서버 PC 이전](../plans/server-pc.md)이다. 서버는 루프백만 받고, `write_guard.rs`의 Host·Origin 검사는 루프백 형태가 아닌 Host를 거절한다. 이 검사는 DNS rebinding으로 남의 웹 페이지가 로컬 서버에 쓰는 것을 막는 장치이고, 쓰기 가드와 계좌번호 조회(`GET /api/trading/account-number`), 로그인 완료(`GET /auth/complete`)에 걸려 있다. 그래서 `tailscale serve`를 거친 요청은 지금 모두 거절된다.
 
 ## 정한 것
