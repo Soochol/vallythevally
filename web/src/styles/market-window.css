@@ -234,7 +234,7 @@ button.mw-card-row:focus-visible { outline:var(--size-1) solid var(--accent); ou
 }
 .pg-change { display:flex; align-items:center; justify-content:flex-end; height:100%; }
 .pg-change em { padding-left:var(--size-4); font-style:normal; }
-.pg-table { display:flex; flex:1; flex-direction:column; min-height:0; font-size:var(--list-fs); }
+.pg-table { display:flex; flex:1; flex-direction:column; min-height:0; font-size:var(--fs-row); }
 .pg-body { flex:1; min-height:0; overflow-y:auto; scrollbar-gutter:stable; }
 .pg-tr { box-sizing:border-box; display:grid; grid-template-columns:max(var(--pg-time), var(--size-60)) max(var(--pg-price), var(--size-60)) minmax(0, 1fr); align-items:center; gap:var(--s4); height:var(--tape-row-h); padding:0 var(--s4); }
 .pg-time { color:var(--text-2); }

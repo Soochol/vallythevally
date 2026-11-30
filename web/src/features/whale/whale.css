@@ -144,7 +144,7 @@
 .wh-table tbody tr {
   height: var(--tape-row-h);
   border-bottom: var(--size-1) solid var(--line);
-  font-size: var(--list-fs);
+  font-size: var(--fs-row);
   cursor: pointer;
 }
 

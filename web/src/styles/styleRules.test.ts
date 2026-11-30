@@ -92,10 +92,11 @@ describe("정의되지 않은 토큰 규칙", () => {
     expect(findUndefinedTokens(sources, TOKENS_PATH, tokensText!)).toEqual([]);
   });
 
-  it("CSS가 쓰는 --size-3·--size-6·--size-180이 tokens.css에 정의돼 있고 쓰지 않는 --mono는 없다", () => {
+  it("CSS가 쓰는 --size-3·--size-6·--size-180이 tokens.css에 정의돼 있고 쓰지 않는 --mono·--list-fs는 없다", () => {
     const tokensText = rawSources[TOKENS_PATH]!;
     for (const name of ["--size-3", "--size-6", "--size-180"]) expect(tokensText).toMatch(new RegExp(`${name}\\s*:`));
     expect(tokensText).not.toMatch(/--mono\s*:/);
+    expect(tokensText).not.toMatch(/--list-fs\s*:/);
   });
 });
 
@@ -168,8 +169,9 @@ describe("붙박이 면 배경 규칙", () => {
 
 describe("창 행 글자 크기 토큰 규칙", () => {
   it("창 행 선택자에 행 역할·호가 토큰 밖의 글자 크기를 쓰면 잡는다", () => {
-    expect(findWindowRowFontSizeViolations([{ path: "/src/a.css", text: ".scn-row { font-size: var(--fs-xs); } .tr-row { font-size: var(--fs-row-1); } .pg-gap { font-size: var(--fs-xs); } .tr-gap { font-size: var(--fs-xs); } .pm-day-row { font-size: var(--fs-xs); }" }])).toEqual([
+    expect(findWindowRowFontSizeViolations([{ path: "/src/a.css", text: ".scn-row { font-size: var(--fs-xs); } .rk-window { font-size: var(--list-fs); } .tr-row { font-size: var(--fs-row-1); } .pg-gap { font-size: var(--fs-xs); } .tr-gap { font-size: var(--fs-xs); } .pm-day-row { font-size: var(--fs-xs); }" }])).toEqual([
       { path: "/src/a.css", rule: "창 행 글자 크기 토큰", detail: ".scn-row: var(--fs-xs)" },
+      { path: "/src/a.css", rule: "창 행 글자 크기 토큰", detail: ".rk-window: var(--list-fs)" },
       { path: "/src/a.css", rule: "창 행 글자 크기 토큰", detail: ".tr-row: var(--fs-row-1)" },
       { path: "/src/a.css", rule: "창 행 글자 크기 토큰", detail: ".pg-gap: var(--fs-xs)" },
       { path: "/src/a.css", rule: "창 행 글자 크기 토큰", detail: ".tr-gap: var(--fs-xs)" },
@@ -177,7 +179,7 @@ describe("창 행 글자 크기 토큰 규칙", () => {
     ]);
     expect(findWindowRowFontSizeViolations([{
       path: "/src/a.css",
-      text: ".scn-row { font-size: var(--list-fs); } .tr-row { font-size: var(--fs-row); } .br-row { font-size: var(--fs-row-sub); } .thm-row { font-size: var(--fs-row-note); } .pg-gap { font-size: var(--fs-row-note); } .tr-gap { font-size: var(--fs-row-note); } .pm-day-row { font-size: var(--fs-row-note); } .mw-lr { font-size: var(--mw-row-fs, var(--fs-b)); } .pg-table { font-size: var(--mw-card-fs, var(--fs-xs)); }",
+      text: ".scn-row { font-size: var(--fs-row); } .tr-row { font-size: var(--fs-row); } .br-row { font-size: var(--fs-row-sub); } .thm-row { font-size: var(--fs-row-note); } .pg-gap { font-size: var(--fs-row-note); } .tr-gap { font-size: var(--fs-row-note); } .pm-day-row { font-size: var(--fs-row-note); } .mw-lr { font-size: var(--mw-row-fs, var(--fs-b)); } .pg-table { font-size: var(--mw-card-fs, var(--fs-xs)); }",
     }])).toEqual([]);
   });
 

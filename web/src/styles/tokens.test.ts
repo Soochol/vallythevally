@@ -195,7 +195,7 @@ describe("공통 치수 토큰", () => {
     expect(token("--fs-row")).toBe("var(--fs-row-3)");
     expect(token("--fs-row-sub")).toBe("var(--fs-row-sub-3)");
     expect(token("--fs-row-note")).toBe("var(--fs-xs)");
-    expect(token("--list-fs")).toBe("var(--fs-row)");
+    expect(rootTokens.has("--list-fs")).toBe(false);
     expect(token("--win-head-h")).toBe("32px");
     expect(token("--win-colhead-h")).toBe("24px");
     expect(tokensCss).toMatch(/\[data-density="micro"\]\s*\{[^}]*--row-h:\s*20px[^}]*--row-h-sm:\s*16px[^}]*--tape-row-h:\s*16px[^}]*--fs-row:\s*var\(--fs-row-1\)[^}]*--fs-row-sub:\s*var\(--fs-row-sub-1\)/);

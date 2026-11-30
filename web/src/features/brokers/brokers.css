@@ -52,7 +52,7 @@
 .br-num-row em { font-style:normal; white-space:nowrap; }
 .br-num-cum { opacity:.75; }
 .br-list { display:flex; flex-direction:column; padding:var(--size-2) 0; }
-.br-row { box-sizing:border-box; display:grid; grid-template-columns:var(--size-84) minmax(0, 1fr) var(--size-96); align-items:center; gap:var(--s3); height:var(--tape-row-h); padding:0 var(--s4); font-size:var(--list-fs); }
+.br-row { box-sizing:border-box; display:grid; grid-template-columns:var(--size-84) minmax(0, 1fr) var(--size-96); align-items:center; gap:var(--s3); height:var(--tape-row-h); padding:0 var(--s4); font-size:var(--fs-row); }
 .br-row:hover { background:var(--hover); }
 .br-row-label { display:inline-flex; align-items:center; min-width:0; overflow:hidden; color:var(--text); white-space:nowrap; }
 .br-row-label > span:first-child { overflow:hidden; text-overflow:ellipsis; }
@@ -67,7 +67,7 @@
 .br-det-cap { flex:none; padding:var(--size-6) var(--s4) var(--size-3); color:var(--text); font-size:var(--fs-s); font-weight:600; }
 .br-det-table { display:flex; flex:1; flex-direction:column; min-height:0; }
 .br-det-body { flex:1; min-height:0; overflow-y:auto; scrollbar-gutter:stable; }
-.br-det-tr { box-sizing:border-box; display:grid; grid-template-columns:minmax(var(--size-60), 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); align-items:center; gap:var(--s3); height:var(--tape-row-h); padding:0 var(--s4); border-bottom:var(--size-1) solid var(--line); font-size:var(--list-fs); white-space:nowrap; }
+.br-det-tr { box-sizing:border-box; display:grid; grid-template-columns:minmax(var(--size-60), 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); align-items:center; gap:var(--s3); height:var(--tape-row-h); padding:0 var(--s4); border-bottom:var(--size-1) solid var(--line); font-size:var(--fs-row); white-space:nowrap; }
 .br-det-th { position:sticky; top:0; z-index:1; height:var(--win-colhead-h); background:var(--strip-cover); color:var(--text-3); font-size:var(--fs-xs); font-weight:500; }
 .br-det-time { color:var(--text-2); text-align:left; }
 .br-det-num { text-align:right; }
