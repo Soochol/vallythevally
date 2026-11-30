@@ -872,3 +872,17 @@ async fn turning_fill_notices_off_again_brings_the_refused_holder_back() {
     assert!(messages.contains(&ServerMessage::FeedSubscribed { sub: refused.clone(), kind: FeedKind::Trades }), "밀려난 구독이 다시 받는다고 알린다: {messages:?}");
     assert!(refused_subs(messages).is_empty());
 }
+
+#[tokio::test(start_paused = true)]
+async fn setting_forty_desired_feeds_while_fill_notices_are_wanted_still_registers_the_fill_notice() {
+    let (mut rig, _notices) = rig_with(Some(SEAT_HTS_ID));
+    let mut peer = rig.connector.queue_connection();
+    let desired: DesiredFeeds = listed(LIMIT).into_iter().map(|symbol| (symbol, BTreeSet::from([StreamKind::Trades]))).collect();
+    rig.stream.set_desired(desired);
+    assert!(matches!(next_event(&mut rig.events).await, StreamEvent::Live { .. }));
+    let heard = settled(&mut peer).await;
+    assert!(heard.contains(&Control::register("H0STCNI0", SEAT_HTS_ID)), "체결통보가 누락되지 않아야 한다: {heard:?}");
+    let opens = open_registrations(&heard);
+    assert!(opens.iter().all(|&open| open <= LIMIT), "열린 등록은 {LIMIT}을 넘지 않는다: {opens:?}");
+    assert_eq!(opens.last().copied(), Some(LIMIT));
+}

@@ -1,0 +1,39 @@
+import { readFile } from "node:fs/promises";
+import { beforeAll, describe, expect, it } from "vitest";
+import init, * as script from "../../wasm/script/script.js";
+import { accept, caretPosition, nameAt, prefixAt } from "./completion";
+
+beforeAll(async () => {
+  await init({ module_or_path: await readFile(new URL("../../wasm/script/script_bg.wasm", import.meta.url)) });
+});
+
+describe("언어 서비스 WASM", () => {
+  it("진단·요약·서식·자동 완성·설명을 돌려준다", () => {
+    const bad = script.analyze("import os\nbuy(when=close > open)\n");
+    expect(bad.ok).toBe(false);
+    expect(bad.diagnostics[0]).toMatchObject({ line: 1, col: 1, category: "blocked" });
+    const good = script.analyze("buy(when=close > open)\nstop_loss(8)\n");
+    expect(good.ok && good.summary.map((l) => l.text)).toEqual(["매수: 종가가 시가보다 큼일 때 다음 봉 시가에 산다. 최대 10종목, 같은 비중.", "손절: 평균 단가보다 8% 내리면 판다.", "비용: 기본값(수수료 0.015%, 슬리피지 0.1%, 거래세 0%)."]);
+    expect(script.formatSource("x=sma( close,5 )\n")).toEqual({ ok: true, text: "x = sma(close, 5)\n" });
+    expect(script.complete("", "cross").map((e) => e.name)).toEqual(["cross_up", "cross_down"]);
+    expect(script.describe("", "atr")).toMatchObject({ signature: "atr(n=14)", kind: "function" });
+    expect(script.describe("", "없음")).toBeNull();
+  });
+});
+
+describe("자동 완성 도우미", () => {
+  const entry = (name: string, kind: "function" | "series") => ({ name, kind, signature: name, doc: "" });
+
+  it("캐럿 앞 이름 조각과 캐럿에 걸친 이름을 찾는다", () => {
+    expect(prefixAt("x = sm", 6)).toBe("sm");
+    expect(prefixAt("x = 1 +", 7)).toBe("");
+    expect(nameAt("y = shift(close, 1)", 6)).toBe("shift");
+    expect(caretPosition("ab\ncde", 5)).toEqual({ line: 2, col: 2 });
+  });
+
+  it("고른 이름으로 조각을 바꾸고 함수면 여는 괄호를 붙인다", () => {
+    expect(accept("x = sm", 6, entry("sma", "function"))).toEqual({ source: "x = sma(", caret: 8 });
+    expect(accept("x = cl + 1", 6, entry("close", "series"))).toEqual({ source: "x = close + 1", caret: 9 });
+    expect(accept("x = sm(close, 5)", 6, entry("sma", "function"))).toEqual({ source: "x = sma(close, 5)", caret: 7 });
+  });
+});

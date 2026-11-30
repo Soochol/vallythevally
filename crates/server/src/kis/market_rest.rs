@@ -180,6 +180,10 @@ impl KisMarket {
 
     async fn index_chart_calendar(&self, code: IndexCode, period: Period, base: KstDate, cursor: Option<Cursor>, priority: Priority) -> Result<ChartPage, SourceError> {
         let index_code = kis_index_code(code)?;
+        let previous_oldest = match &cursor {
+            Some(cursor) => Some(KstDate::parse_yyyymmdd(cursor.as_str()).ok_or_else(|| SourceError::Malformed("한투 지수 일봉 연속조회 키를 읽지 못했습니다".into()))?),
+            None => None,
+        };
         let query = vec![
             ("FID_COND_MRKT_DIV_CODE", INDEX_MARKET_DIVISION.into()),
             ("FID_INPUT_ISCD", index_code.into()),
@@ -189,7 +193,12 @@ impl KisMarket {
         ];
         let page = if cursor.is_some() { self.next_page(KisApiId::IndexChart, query, priority).await? } else { self.page(KisApiId::IndexChart, query, priority).await? };
         let body: ChartBody = parse_body(KisApiId::IndexChart, &page)?;
-        Ok(ChartPage { bars: calendar_bars(period, &body.output2)?, next: page.more.then(|| Cursor::new("next")) })
+        let bars = calendar_bars(period, &body.output2)?;
+        let oldest = bars.first().map(|bar| bar.bucket.start().kst_date());
+        let next = oldest
+            .filter(|date| page.more && previous_oldest.is_none_or(|prev| *date < prev))
+            .map(|date| Cursor::new(date.yyyymmdd()));
+        Ok(ChartPage { bars, next })
     }
 
     fn first_minute_bound(&self, base: KstDate) -> KstTime {
@@ -595,7 +604,7 @@ fn calendar_window_days(period: Period) -> i64 {
     }
 }
 
-fn price_query(code: StockCode, venue: Venue) -> Vec<(&'static str, String)> {
+pub(crate) fn price_query(code: StockCode, venue: Venue) -> Vec<(&'static str, String)> {
     vec![("FID_COND_MRKT_DIV_CODE", market_division(venue).into()), ("FID_INPUT_ISCD", code.as_str().into())]
 }
 

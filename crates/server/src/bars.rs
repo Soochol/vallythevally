@@ -131,6 +131,66 @@ pub(crate) struct Cont {
 
 const MAX_STAGNANT_MONTHLY_PAGES: usize = 8;
 const MAX_REPEATED_MONTHLY_CURSOR: usize = 3;
+pub(crate) const MAX_PAGINATION_PAGES: usize = 512;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PageStep {
+    Continue,
+    StopEmpty,
+    StopNoProgress,
+    StopRepeatedCursor,
+    StopPageLimit,
+}
+
+pub(crate) struct PageProgress {
+    pages: usize,
+    oldest: Option<KstTime>,
+    cursor: Option<Cursor>,
+}
+
+impl PageProgress {
+    pub(crate) fn new() -> Self {
+        PageProgress { pages: 0, oldest: None, cursor: None }
+    }
+
+    pub(crate) fn record(&mut self, oldest: Option<KstTime>, next: Option<&Cursor>) -> PageStep {
+        self.pages += 1;
+        let Some(page_oldest) = oldest else {
+            return PageStep::StopEmpty;
+        };
+        let progressed = self.oldest.is_none_or(|prev| page_oldest < prev);
+        let repeated = next.is_some() && self.cursor.as_ref() == next;
+        if progressed {
+            self.oldest = Some(page_oldest);
+        } else if repeated {
+            return PageStep::StopRepeatedCursor;
+        } else {
+            return PageStep::StopNoProgress;
+        }
+        self.cursor = next.cloned();
+        if self.pages >= MAX_PAGINATION_PAGES {
+            PageStep::StopPageLimit
+        } else {
+            PageStep::Continue
+        }
+    }
+}
+
+pub(crate) struct ExtendGuard {
+    steps: usize,
+}
+
+impl ExtendGuard {
+    pub(crate) fn new() -> Self {
+        ExtendGuard { steps: 0 }
+    }
+
+    pub(crate) fn should_stop(&mut self, before_len: usize, before_oldest: Option<KstTime>, after_len: usize, after_oldest: Option<KstTime>) -> bool {
+        self.steps += 1;
+        let advanced = after_len > before_len && after_oldest.is_some_and(|t| before_oldest.is_none_or(|old| t < old));
+        !advanced || self.steps >= MAX_PAGINATION_PAGES
+    }
+}
 
 struct MonthlyProgress {
     oldest: Option<KstTime>,
@@ -221,16 +281,38 @@ impl BarService {
         match before {
             None => {
                 self.refresh_latest_unless_shared(&slot, seen_latest, key, &mut s, prio).await?;
+                let mut guard = ExtendGuard::new();
                 while s.bars.len() < limit && !s.reached_origin {
+                    let before_oldest = s.bars.first().map(|b| b.bucket.start());
+                    let before_len = s.bars.len();
                     self.extend_older(key, &mut s, prio).await?;
+                    if guard.should_stop(before_len, before_oldest, s.bars.len(), s.bars.first().map(|b| b.bucket.start())) {
+                        if !s.reached_origin {
+                            tracing::warn!(symbol = %key.feed.symbol().as_wire(), venue = ?key.feed.venue(), period = key.period.as_wire(), "과거 봉 연속조회가 진전하지 않거나 쪽 상한에 닿아 중단합니다");
+                            s.reached_origin = true;
+                            s.cont = None;
+                        }
+                        break;
+                    }
                 }
             }
             Some(before) => {
                 if s.current.is_some_and(|c| c.bucket.start() < before && c.bucket.is_confirmed_at(self.clock.now())) {
                     self.refresh_latest_unless_shared(&slot, seen_latest, key, &mut s, prio).await?;
                 }
+                let mut guard = ExtendGuard::new();
                 while s.bars.partition_point(|b| b.bucket.start() < before) < limit && !s.reached_origin {
+                    let before_oldest = s.bars.first().map(|b| b.bucket.start());
+                    let before_len = s.bars.len();
                     self.extend_older(key, &mut s, prio).await?;
+                    if guard.should_stop(before_len, before_oldest, s.bars.len(), s.bars.first().map(|b| b.bucket.start())) {
+                        if !s.reached_origin {
+                            tracing::warn!(symbol = %key.feed.symbol().as_wire(), venue = ?key.feed.venue(), period = key.period.as_wire(), "과거 봉 연속조회가 진전하지 않거나 쪽 상한에 닿아 중단합니다");
+                            s.reached_origin = true;
+                            s.cont = None;
+                        }
+                        break;
+                    }
                 }
             }
         }
@@ -392,6 +474,12 @@ impl BarService {
         let now = self.clock.now();
         if let Some(c) = s.cont.clone().filter(|c| now.unix() - c.received_at.unix() < CONT_FRESH_SECS) {
             let page = self.fetch(key, c.base, Some(&c), prio).await?;
+            if page.rows.is_empty() {
+                tracing::warn!(symbol = %key.feed.symbol().as_wire(), venue = ?key.feed.venue(), period = key.period.as_wire(), "연속조회가 빈 페이지를 반환해 과거 조회를 마칩니다");
+                s.reached_origin = true;
+                s.cont = None;
+                return Ok(());
+            }
             let below = match (page.rows.last(), s.bars.first()) {
                 (Some(newest_new), Some(oldest_old)) => newest_new.bucket.start() < oldest_old.bucket.start(),
                 (None, _) => true,
@@ -399,7 +487,14 @@ impl BarService {
             };
             if below {
                 let (confirmed, _) = split_current(&page.rows, now);
-                Self::ingest(s, confirmed, page.next);
+                let before_oldest = s.bars.first().map(|b| b.bucket.start());
+                let progressed = confirmed.first().is_some_and(|b| before_oldest.is_none_or(|old| b.bucket.start() < old));
+                if progressed || page.next.is_none() {
+                    Self::ingest(s, confirmed, page.next);
+                } else {
+                    tracing::warn!(symbol = %key.feed.symbol().as_wire(), venue = ?key.feed.venue(), period = key.period.as_wire(), "연속조회가 과거로 진전하지 않아 과거 조회를 마칩니다");
+                    Self::ingest(s, confirmed, None);
+                }
                 return Ok(());
             }
             tracing::info!(symbol = %key.feed.symbol().as_wire(), venue = ?key.feed.venue(), cont_age_secs = now.unix() - c.received_at.unix(), "연속조회 키가 기대한 위치를 주지 않아 다시 따라갑니다");
@@ -417,14 +512,22 @@ impl BarService {
     async fn follow_from(&self, key: SeriesKey, s: &mut Series, base: KstDate, prio: Priority) -> Result<(), BarError> {
         let target = s.bars.first().map(|b| b.bucket.start());
         let mut cont: Option<Cont> = None;
+        let mut progress = PageProgress::new();
         loop {
             let page = self.fetch(key, base, cont.as_ref(), prio).await?;
+            let page_oldest = page.rows.first().map(|r| r.bucket.start());
             let (confirmed, _) = split_current(&page.rows, self.clock.now());
             let reached = match (confirmed.first(), target) {
                 (Some(oldest_new), Some(t)) => oldest_new.bucket.start() < t,
                 (Some(_), None) => true,
                 (None, _) => false,
             };
+            let step = progress.record(page_oldest, page.next.as_ref().map(|c| &c.key));
+            if !reached && page.next.is_some() && step != PageStep::Continue {
+                tracing::warn!(symbol = %key.feed.symbol().as_wire(), venue = ?key.feed.venue(), period = key.period.as_wire(), reason = ?step, "연속조회 가드에 걸려 과거 조회를 마칩니다");
+                Self::ingest(s, confirmed, None);
+                return Ok(());
+            }
             cont = page.next.clone();
             Self::ingest(s, confirmed, page.next);
             if reached || cont.is_none() {
@@ -1380,5 +1483,80 @@ mod tests {
         assert_eq!(s.bars, previous.bars);
         assert_eq!(s.current, previous.current);
         assert!(s.reached_origin);
+    }
+
+    fn scripted_daily_harness(
+        handler: impl Fn(&Sent, usize) -> (Vec<&'static str>, Option<String>) + Send + Sync + 'static,
+    ) -> Harness {
+        let calls = AtomicUsize::new(0);
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, move |s| {
+            if s.api_id == ApiId::Au10001 {
+                return token(1);
+            }
+            let call = calls.fetch_add(1, Ordering::SeqCst);
+            let (dates, next) = handler(s, call);
+            let rows: Vec<_> = dates
+                .into_iter()
+                .map(|dt| json!({"dt": dt, "open_pric": "1000", "high_pric": "1010", "low_pric": "990", "cur_prc": "1005", "trde_qty": "10"}))
+                .collect();
+            ok(json!({array_of(s.api_id.market().unwrap()): rows, "return_code": 0}), next.as_deref())
+        }));
+        let clock = Clock::fake(monday_night());
+        let rest = KiwoomRest::new(Arc::new(fake.clone()), KiwoomAuth::new(Secret::new("k".into()), Secret::new("s".into()), None), clock.clone());
+        let symbols = Arc::new(SymbolDirectory::default());
+        symbols.replace(Directory::build(vec![SymbolInfo { symbol: Symbol::parse(SAMSUNG).unwrap(), name: SAMSUNG.into(), kind: SymbolKind::Common, market: Market::Kospi, nxt_enabled: true }]));
+        Harness { fake, bars: Arc::new(BarService::new(rest, symbols, clock.clone())), clock }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn extend_older_stops_when_continuation_returns_an_empty_page_with_more() {
+        let h = scripted_daily_harness(|s, _| match s.cont.as_deref() {
+            None => (vec!["20261106", "20261105"], Some("P2".to_owned())),
+            Some(_) => (vec![], Some("P2".to_owned())),
+        });
+        let page = h.bars.page(key(SAMSUNG, Period::Day), None, 10).await.unwrap();
+        assert_eq!(page.bars.len(), 2);
+        assert_eq!(page.next_before, None);
+        assert_eq!(h.chart_calls().len(), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn follow_from_stops_when_oldest_stagnates_with_repeated_or_changing_cursor() {
+        for changing_cursor in [false, true] {
+            let h = scripted_daily_harness(move |s, call| {
+                let next = Some(if changing_cursor { format!("K{call}") } else { "NEXT".to_owned() });
+                match s.cont.as_deref() {
+                    None => (vec!["20261106", "20261105"], next),
+                    Some(_) => (vec!["20261106", "20261105"], next),
+                }
+            });
+            let page = h.bars.page(key(SAMSUNG, Period::Day), None, 10).await.unwrap();
+            assert_eq!(page.bars.len(), 2);
+            assert_eq!(page.next_before, None);
+            assert!(h.chart_calls().len() <= 4, "changing_cursor={changing_cursor} calls={}", h.chart_calls().len());
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn follow_from_stops_at_the_maximum_page_limit() {
+        let start = date(2026, 11, 6);
+        let calls = AtomicUsize::new(0);
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, move |s| {
+            if s.api_id == ApiId::Au10001 {
+                return token(1);
+            }
+            let step = calls.fetch_add(1, Ordering::SeqCst);
+            let day = start.add_days(-(step as i64));
+            let rows = vec![json!({"dt": day.yyyymmdd(), "open_pric": "1000", "high_pric": "1010", "low_pric": "990", "cur_prc": "1005", "trde_qty": "10"})];
+            ok(json!({array_of(s.api_id.market().unwrap()): rows, "return_code": 0}), Some(&format!("P{}", step + 1)))
+        }));
+        let clock = Clock::fake(monday_night());
+        let rest = KiwoomRest::new(Arc::new(fake.clone()), KiwoomAuth::new(Secret::new("k".into()), Secret::new("s".into()), None), clock.clone());
+        let symbols = Arc::new(SymbolDirectory::default());
+        symbols.replace(Directory::build(vec![SymbolInfo { symbol: Symbol::parse(SAMSUNG).unwrap(), name: SAMSUNG.into(), kind: SymbolKind::Common, market: Market::Kospi, nxt_enabled: true }]));
+        let bars = BarService::new(rest, symbols, clock);
+        let page = bars.page(key(SAMSUNG, Period::Day), None, MAX_PAGINATION_PAGES + 50).await.unwrap();
+        assert_eq!(page.next_before, None);
+        assert_eq!(fake.market_sent().len(), MAX_PAGINATION_PAGES + 1);
     }
 }

@@ -667,6 +667,9 @@ impl KisTransport for FakeKisTransport {
                     let fills = state.lock().unwrap().fills.clone();
                     fine(json!({"ctx_area_fk100": "", "ctx_area_nk100": "", "output1": fills, "output2": {}}))
                 }
+                tr if tr == server::kis::api::KisApiId::CurrentPrice.tr_id() => {
+                    fine(json!({"output": {"stck_prpr": "50000", "stck_mxpr": "65000", "stck_llam": "35000"}}))
+                }
                 other => panic!("예상하지 못한 한투 TR: {path} tr_id={other}"),
             }
         })

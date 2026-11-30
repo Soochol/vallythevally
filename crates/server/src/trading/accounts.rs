@@ -45,13 +45,35 @@ impl Accounts {
         accounts
     }
 
+    fn market_key_id(&self, views: &[KeyView], kis_views: &[KisAccountView]) -> Option<KeyId> {
+        if let Some(source) = self.ring.source_key()
+            && (views.iter().any(|view| view.id == source.id) || kis_views.iter().any(|view| view.id == source.id))
+        {
+            return Some(source.id);
+        }
+        if let Some(market) = views.iter().find(|view| view.market) {
+            return Some(market.id.clone());
+        }
+        if let Some(active) = kis_views.iter().find(|view| self.store.load(&view.id).ok().flatten().is_some_and(|record| record.enabled)) {
+            return Some(active.id.clone());
+        }
+        kis_views.first().map(|view| view.id.clone())
+    }
+
     fn lines(&self) -> Vec<Line> {
         let (views, kis_views) = (self.ring.views(), self.ring.kis_views());
         if views.is_empty() && kis_views.is_empty() {
             return vec![Line { alias: FIXED_ALIAS.to_owned(), market: true, service: self.fixed() }];
         }
-        let kiwoom = views.into_iter().map(|view| Line { service: self.service_of(&view), alias: view.alias, market: view.market });
-        let kis = kis_views.into_iter().map(|view| Line { service: self.kis_service_of(&view), alias: view.alias, market: false });
+        let market_id = self.market_key_id(&views, &kis_views);
+        let kiwoom = views.into_iter().map(|view| {
+            let market = market_id.as_ref() == Some(&view.id);
+            Line { service: self.service_of(&view), alias: view.alias, market }
+        });
+        let kis = kis_views.into_iter().map(|view| {
+            let market = market_id.as_ref() == Some(&view.id);
+            Line { service: self.kis_service_of(&view), alias: view.alias, market }
+        });
         kiwoom.chain(kis).collect()
     }
 
@@ -86,10 +108,16 @@ impl Accounts {
     }
 
     pub fn market(&self) -> Arc<Trading> {
-        match self.ring.market() {
-            Some(market) => self.service_of(&market),
-            None => self.fixed(),
+        let (views, kis_views) = (self.ring.views(), self.ring.kis_views());
+        if let Some(market_id) = self.market_key_id(&views, &kis_views) {
+            if let Some(view) = views.iter().find(|view| view.id == market_id) {
+                return self.service_of(view);
+            }
+            if let Some(view) = kis_views.iter().find(|view| view.id == market_id) {
+                return self.kis_service_of(view);
+            }
         }
+        self.fixed()
     }
 
     fn by_key(&self, key_id: Option<&str>) -> Result<Arc<Trading>, TradingError> {

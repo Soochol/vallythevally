@@ -119,7 +119,14 @@ export const retryLabelOf = (account: string | null): string => (account === nul
 export function statusOfFailure(error: unknown, retry?: () => void, account: string | null = null): OrderStatus {
   if (!(error instanceof ApiRequestError) || isUnanswered(error)) {
     const text = "서버의 답을 받지 못했습니다. 다시 보내면 같은 명령으로 보냅니다";
-    return retry ? { tone: "error", text, action: { label: retryLabelOf(account), run: retry } } : { tone: "error", text };
+    if (!retry) return { tone: "error", text };
+    let used = false;
+    const run = () => {
+      if (used) return;
+      used = true;
+      retry();
+    };
+    return { tone: "error", text, action: { label: retryLabelOf(account), run } };
   }
   return { tone: "error", text: `거절 · ${error.message}` };
 }

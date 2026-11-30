@@ -71,7 +71,7 @@ impl Total {
     }
 }
 
-pub(super) enum Column {
+pub(crate) enum Column {
     Narrow(Vec<u32>),
     Wide(Vec<u64>),
     Widest(Vec<u128>),
@@ -113,7 +113,7 @@ impl Column {
         }
     }
 
-    pub(super) fn at(&self, at: usize) -> u128 {
+    pub(crate) fn at(&self, at: usize) -> u128 {
         match self {
             Column::Narrow(values) => u128::from(values[at]),
             Column::Wide(values) => u128::from(values[at]),
@@ -138,7 +138,7 @@ impl Column {
     }
 }
 
-pub(super) struct PeriodBars {
+pub(crate) struct PeriodBars {
     offsets: Vec<u32>,
     cells: Vec<u32>,
     columns: [Column; BAR_COLUMNS],
@@ -173,15 +173,15 @@ impl PeriodBars {
         self.columns.iter_mut().for_each(Column::shrink);
     }
 
-    pub(super) fn range(&self, stock: usize) -> Range<usize> {
+    pub(crate) fn range(&self, stock: usize) -> Range<usize> {
         self.offsets[stock] as usize..self.offsets[stock + 1] as usize
     }
 
-    pub(super) fn cells(&self, range: Range<usize>) -> &[u32] {
+    pub(crate) fn cells(&self, range: Range<usize>) -> &[u32] {
         &self.cells[range]
     }
 
-    pub(super) fn column(&self, field: BarField) -> &Column {
+    pub(crate) fn column(&self, field: BarField) -> &Column {
         &self.columns[field as usize]
     }
 
@@ -259,6 +259,8 @@ pub struct Edition {
     day: PeriodBars,
     week: PeriodBars,
     month: PeriodBars,
+    quarter: PeriodBars,
+    year: PeriodBars,
 }
 
 fn primitive<T: ArrowPrimitiveType>(batch: &RecordBatch, k: usize) -> Result<&[T::Native], StoreError> {
@@ -316,8 +318,8 @@ impl Edition {
             }
             None => (Vec::new(), std::array::from_fn(|_| PeriodBars::without_bars(stocks.len()))),
         };
-        let [day, week, month] = bars;
-        Ok(Edition { generation, last_day, listing_lost, full_refetch, pending_refetch, persistent_mismatches, mismatch_index, calendar_days, stocks, index, day, week, month })
+        let [day, week, month, quarter, year] = bars;
+        Ok(Edition { generation, last_day, listing_lost, full_refetch, pending_refetch, persistent_mismatches, mismatch_index, calendar_days, stocks, index, day, week, month, quarter, year })
     }
 
     fn load_stocks(tx: &duckdb::Transaction) -> Result<Vec<StoredStock>, StoreError> {
@@ -357,11 +359,13 @@ impl Edition {
         .collect()
     }
 
-    fn load_bars(tx: &duckdb::Transaction, last_day: KstDate, calendar: &[KstDate], stocks: &mut [StoredStock]) -> Result<[PeriodBars; 3], StoreError> {
+    fn load_bars(tx: &duckdb::Transaction, last_day: KstDate, calendar: &[KstDate], stocks: &mut [StoredStock]) -> Result<[PeriodBars; 5], StoreError> {
         let cell_ids = |period: Period| Cells::new(period, calendar).of_day.iter().map(|&cell| cell as u32).collect::<Vec<u32>>();
         let mut day = Aggregation::new(stocks.len(), (0..calendar.len() as u32).collect());
         let mut week = Aggregation::new(stocks.len(), cell_ids(Period::Week));
         let mut month = Aggregation::new(stocks.len(), cell_ids(Period::Month));
+        let mut quarter = Aggregation::new(stocks.len(), cell_ids(Period::Quarter));
+        let mut year = Aggregation::new(stocks.len(), cell_ids(Period::Year));
         let rows: u64 = tx.query_row("SELECT count(*) FROM daily WHERE day <= ?", params![date_value(last_day)], |row| row.get(0))?;
         day.bars.cells.reserve(rows as usize);
         let mut stmt = tx.prepare(
@@ -382,7 +386,7 @@ impl Edition {
                         done.record_in(&mut stocks[done.stock]);
                     }
                     while finished < stock {
-                        [&mut day, &mut week, &mut month].into_iter().for_each(Aggregation::end_stock);
+                        [&mut day, &mut week, &mut month, &mut quarter, &mut year].into_iter().for_each(Aggregation::end_stock);
                         finished += 1;
                     }
                     walk = Some(Walk::at(stock));
@@ -402,6 +406,8 @@ impl Edition {
                         day.add(walking.calendar_cursor, bar);
                         week.add(walking.calendar_cursor, bar);
                         month.add(walking.calendar_cursor, bar);
+                        quarter.add(walking.calendar_cursor, bar);
+                        year.add(walking.calendar_cursor, bar);
                     }
                 }
             }
@@ -410,10 +416,10 @@ impl Edition {
             done.record_in(&mut stocks[done.stock]);
         }
         while finished < stocks.len() {
-            [&mut day, &mut week, &mut month].into_iter().for_each(Aggregation::end_stock);
+            [&mut day, &mut week, &mut month, &mut quarter, &mut year].into_iter().for_each(Aggregation::end_stock);
             finished += 1;
         }
-        let mut bars = [day.bars, week.bars, month.bars];
+        let mut bars = [day.bars, week.bars, month.bars, quarter.bars, year.bars];
         bars.iter_mut().for_each(PeriodBars::shrink);
         Ok(bars)
     }
@@ -432,7 +438,7 @@ impl Edition {
 
     pub fn bytes(&self) -> usize {
         let stocks = self.stocks.len() * size_of::<StoredStock>() + self.stocks.iter().map(|s| s.name.len()).sum::<usize>();
-        stocks + self.calendar_days.len() * size_of::<KstDate>() + self.day.bytes() + self.week.bytes() + self.month.bytes()
+        stocks + self.calendar_days.len() * size_of::<KstDate>() + [&self.day, &self.week, &self.month, &self.quarter, &self.year].iter().map(|b| b.bytes()).sum::<usize>()
     }
 
     pub(super) fn bars(&self, period: ScreenPeriod) -> &PeriodBars {
@@ -441,6 +447,42 @@ impl Edition {
             ScreenPeriod::Week => &self.week,
             ScreenPeriod::Month => &self.month,
         }
+    }
+
+    pub(crate) fn period_bars(&self, period: Period) -> Option<&PeriodBars> {
+        match period {
+            Period::Day => Some(&self.day),
+            Period::Week => Some(&self.week),
+            Period::Month => Some(&self.month),
+            Period::Quarter => Some(&self.quarter),
+            Period::Year => Some(&self.year),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn cell_last_days(&self, period: Period) -> Vec<KstDate> {
+        let cells = Cells::new(period, &self.calendar_days);
+        let mut last: Vec<KstDate> = Vec::new();
+        for (&cell, &day) in cells.of_day.iter().zip(&self.calendar_days) {
+            if last.len() == cell as usize {
+                last.push(day);
+            } else if let Some(end) = last.last_mut() {
+                *end = day;
+            }
+        }
+        last
+    }
+
+    pub(crate) fn stock_position(&self, code: &StockCode) -> Option<usize> {
+        self.index.get(code).copied()
+    }
+
+    pub(crate) fn stock_names(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.stocks.iter().map(|s| (s.code.as_str(), s.name.as_str()))
+    }
+
+    pub(crate) fn stock_codes(&self) -> impl Iterator<Item = &StockCode> {
+        self.stocks.iter().map(|s| &s.code)
     }
 
     pub(super) fn stock(&self, code: &StockCode) -> Option<&StoredStock> {
@@ -565,6 +607,44 @@ mod tests {
         let reloaded = memory.edition_for(&store, repaired).await.unwrap();
         assert_eq!((reloaded.generation(), reloaded.last_day()), (repaired, Some(day(5))));
         assert!(!Arc::ptr_eq(&reloaded, &loaded));
+    }
+
+    #[test]
+    fn quarter_and_year_bars_are_the_daily_bars_aggregated() {
+        let start = KstDate::new(2024, 1, 2).unwrap();
+        let days: Vec<KstDate> = std::iter::successors(Some(start), |d| Some(d.add_days(1))).filter(|d| !matches!(d.weekday(), domain::Weekday::Sat | domain::Weekday::Sun)).take(600).collect();
+        let (_dir, store) = crate::backtest_run::tests::market(5, &days);
+        let edition = Edition::load(&store).unwrap();
+        for period in [Period::Week, Period::Month, Period::Quarter, Period::Year] {
+            let cells = Cells::new(period, &edition.calendar_days);
+            let daily = edition.period_bars(Period::Day).unwrap();
+            let grouped = edition.period_bars(period).unwrap();
+            assert_eq!(edition.cell_last_days(period).len(), cells.of_day.last().map_or(0, |c| *c as usize + 1), "{period:?}");
+            for stock in 0..edition.stocks.len() {
+                let mut expected: Vec<(u32, [u128; 6])> = Vec::new();
+                for at in daily.range(stock) {
+                    let cell = cells.of_day[daily.cells[at] as usize] as u32;
+                    let bar: [u128; 6] = std::array::from_fn(|k| daily.column(FIELDS[k]).at(at));
+                    match expected.last_mut() {
+                        Some((c, total)) if *c == cell => {
+                            total[1] = total[1].max(bar[1]);
+                            total[2] = total[2].min(bar[2]);
+                            total[3] = bar[3];
+                            total[4] += bar[4];
+                            total[5] += bar[5];
+                        }
+                        _ => expected.push((cell, bar)),
+                    }
+                }
+                let range = grouped.range(stock);
+                let actual: Vec<(u32, [u128; 6])> = range.clone().map(|at| (grouped.cells[at], std::array::from_fn(|k| grouped.column(FIELDS[k]).at(at)))).collect();
+                assert_eq!(actual, expected, "{period:?} 종목 {stock}");
+            }
+        }
+        let years = edition.period_bars(Period::Year).unwrap();
+        assert_eq!(years.range(0).len(), 3, "2024·2025·2026년 봉");
+        let quarters = edition.period_bars(Period::Quarter).unwrap();
+        assert_eq!(quarters.range(0).len(), 10);
     }
 
     #[tokio::test]

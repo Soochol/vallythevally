@@ -128,6 +128,30 @@ test("답 없음 막대의 다시 보내기는 같은 명령 번호로 요청을
   await expect(status(page)).toContainText("접수");
 });
 
+test("답 없음 막대의 다시 보내기를 빠르게 두 번 눌러도 중복 주문을 보내지 않는다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario);
+  await openOrderWindow(page, scenario);
+  let failures = 1;
+  await page.route("**/api/trading/commands/place", (route) => {
+    if (failures <= 0) return route.fallback();
+    failures -= 1;
+    return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: { code: "internal", message: "서버가 응답하지 못했습니다", reason: null, retryAt: null, manualActionRequired: false } }) });
+  });
+  await cellAt(page, "buy", 70_000).dblclick();
+  await expect(status(page)).toContainText("서버의 답을 받지 못했습니다");
+  await expect(placeRequests(scenario)).toHaveLength(1);
+  const retryButton = status(page).getByTestId("order-status-action");
+  await retryButton.evaluate((element: HTMLButtonElement) => {
+    element.click();
+    element.click();
+  });
+  await expect(status(page)).toContainText("접수");
+  expect(placeRequests(scenario)).toHaveLength(2);
+  const [first, second] = placeRequests(scenario).map((request) => String((request.postDataJSON() as Record<string, unknown>).commandId));
+  expect(second).toBe(first);
+});
+
 test("정정 고액 확인 상자의 주문 경로는 창의 경로가 아니라 원주문의 거래소를 보인다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario, [{ ...openOrder("N-0001", "buy", 70_000, 1500), venue: "nxt" }]);

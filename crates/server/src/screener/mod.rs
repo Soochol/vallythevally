@@ -9,6 +9,7 @@ mod rules;
 mod shared;
 pub mod store;
 pub mod summary;
+pub mod to_code;
 mod update;
 
 use std::path::PathBuf;
@@ -109,9 +110,16 @@ enum Observation {
     Unresolved,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CalendarSource {
+    Broker,
+    LocalFallback,
+}
+
 struct Calendar {
     fetched_at: KstTime,
     days: Vec<KstDate>,
+    source: CalendarSource,
 }
 
 impl Calendar {
@@ -216,6 +224,15 @@ impl Screener {
         tokio::task::spawn_blocking(move || f(&store)).await.map_err(|e| StoreError(format!("저장소 작업이 끝나지 못했습니다: {e}")))?
     }
 
+    pub(crate) async fn current_edition(&self) -> Result<Arc<memory::Edition>, ApiFailure> {
+        let generation = self.with_store(|store| Ok(store.generation())).await?;
+        let edition = self.memory.edition_for(&self.store, generation).await?;
+        if edition.last_day().is_none() {
+            return Err(ApiFailure::new(api::ApiErrorCode::ScreenerNotReady, "스크리너 저장소가 아직 비어 있습니다. 스크리너 업데이트를 먼저 돌리세요"));
+        }
+        Ok(edition)
+    }
+
     pub fn read_shared_snapshots(&self, data: Arc<crate::shared_data::SharedData>, stale_limit: Duration) {
         if self.shared.set(SharedQuotes::new(data, stale_limit)).is_err() {
             tracing::warn!("스크리너가 이미 공용 스냅샷을 읽고 있어 다시 켜지 않습니다");
@@ -238,16 +255,24 @@ impl Screener {
         self.with_store(|store| Ok(store.generation())).await
     }
 
-    pub fn keep_calendar_fresh(self: &Arc<Self>) {
+    pub async fn warm_calendar(&self) {
+        if let Err(e) = self.calendar(CalendarUse::Update).await {
+            tracing::warn!(error = %e, "거래일 달력을 새로 받지 못했습니다");
+            if let Err(store_err) = self.refresh_fallback_calendar().await {
+                tracing::warn!(error = %store_err, "로컬 저장소에서 폴백 거래일 달력을 만들지 못했습니다");
+            }
+        }
+    }
+
+    pub async fn keep_calendar_fresh(self: &Arc<Self>) {
+        self.warm_calendar().await;
         let me = self.clone();
         tokio::spawn(async move {
             let mut ticks = tokio::time::interval_at(tokio::time::Instant::now() + CALENDAR_REFRESH, CALENDAR_REFRESH);
             ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
                 ticks.tick().await;
-                if let Err(e) = me.calendar(CalendarUse::Update).await {
-                    tracing::warn!(error = %e, "거래일 달력을 새로 받지 못했습니다");
-                }
+                me.warm_calendar().await;
             }
         });
     }
@@ -524,7 +549,53 @@ impl Screener {
         let now = self.clock.now();
         let page = self.bars.page_with(SeriesKey { feed: Feed::Index(IndexCode::KOSPI), period: Period::Day }, None, CALENDAR_DAYS, priority).await?;
         let days = page.bars.iter().map(|b| b.bucket).chain(page.current.map(|c| c.bucket)).map(|b| b.start().kst_date()).collect();
-        Ok(Arc::new(Calendar { fetched_at: now, days }))
+        Ok(Arc::new(Calendar { fetched_at: now, days, source: CalendarSource::Broker }))
+    }
+
+    async fn derive_local_calendar(&self) -> Result<Option<Arc<Calendar>>, StoreError> {
+        let mut days = self.with_store(|store| store.recent_trading_days(CALENDAR_DAYS)).await?;
+        if days.is_empty() {
+            return Ok(None);
+        }
+        if let Some(snapshot_day) = self.shared.get().and_then(SharedQuotes::observation_day)
+            && !days.contains(&snapshot_day)
+        {
+            days.push(snapshot_day);
+            days.sort_unstable();
+        }
+        if days.len() > CALENDAR_DAYS {
+            days.drain(..days.len() - CALENDAR_DAYS);
+        }
+        Ok(Some(Arc::new(Calendar { fetched_at: self.clock.now(), days, source: CalendarSource::LocalFallback })))
+    }
+
+    async fn refresh_fallback_calendar(&self) -> Result<Option<Arc<Calendar>>, StoreError> {
+        let Some(local) = self.derive_local_calendar().await? else {
+            return Ok(None);
+        };
+        let mut cached = self.calendar.lock().await;
+        if cached.as_ref().is_some_and(|c| c.source == CalendarSource::Broker) {
+            return Ok(cached.clone());
+        }
+        *cached = Some(local.clone());
+        Ok(Some(local))
+    }
+
+    async fn public_calendar(&self) -> Result<Option<Arc<Calendar>>, StoreError> {
+        let cached = self.calendar.lock().await.clone();
+        if let Some(cal) = cached {
+            if cal.source == CalendarSource::Broker {
+                return Ok(Some(cal));
+            }
+            let now = self.clock.now();
+            let shared_day = self.shared.get().and_then(SharedQuotes::observation_day);
+            let up_to_date = cal.fetched_at.kst_date() == now.kst_date()
+                && shared_day.is_none_or(|day| cal.days.first().is_some_and(|first| day < *first) || cal.days.contains(&day));
+            if up_to_date {
+                return Ok(Some(cal));
+            }
+        }
+        self.refresh_fallback_calendar().await
     }
 
     async fn calendar(&self, using: CalendarUse) -> Result<Arc<Calendar>, BarError> {
@@ -535,7 +606,7 @@ impl Screener {
         }
         let mut cached = self.calendar.lock().await;
         let now = self.clock.now();
-        if let Some(c) = cached.as_ref().filter(|c| c.fetched_at.kst_date() == now.kst_date() && now.unix() - c.fetched_at.unix() < CALENDAR_FRESH_SECS) {
+        if let Some(c) = cached.as_ref().filter(|c| c.source == CalendarSource::Broker && c.fetched_at.kst_date() == now.kst_date() && now.unix() - c.fetched_at.unix() < CALENDAR_FRESH_SECS) {
             return Ok(c.clone());
         }
         let calendar = self.fetch_calendar(Priority::Screen).await?;
@@ -549,7 +620,7 @@ impl Screener {
 
     pub async fn status_for(&self, from_shared_data_only: bool) -> Result<ScreenerStatus, StoreError> {
         let calendar = if from_shared_data_only {
-            self.calendar.lock().await.clone()
+            self.public_calendar().await?
         } else {
             match self.calendar(CalendarUse::Status).await {
                 Ok(c) => Some(c),
@@ -624,12 +695,14 @@ impl Screener {
     async fn run_screen(self: &Arc<Self>, screen: RunnableScreen, screen_key: String, from_shared_data_only: bool) -> Result<ScreenerResult, ApiFailure> {
         let now = self.clock.now();
         let calendar = if from_shared_data_only {
-            self.calendar.lock().await.clone().ok_or_else(|| ApiFailure::new(api::ApiErrorCode::NotPrepared, "서버가 아직 거래일 달력을 받지 못했습니다"))?
+            self.public_calendar().await?.ok_or_else(|| ApiFailure::new(api::ApiErrorCode::NotPrepared, "서버가 아직 거래일 달력을 받지 못했습니다"))?
         } else {
             self.calendar(CalendarUse::Status).await.map_err(|e| Lookup::ScreenerRun.failure(e, now))?
         };
         let need_day = calendar.need_day(now);
-        self.refill_listing().await.map_err(|e| Lookup::ScreenerRun.failure(e, now))?;
+        if !from_shared_data_only {
+            self.refill_listing().await.map_err(|e| Lookup::ScreenerRun.failure(e, now))?;
+        }
         self.recents_started_outside_recent()?;
         if !screen.micros.is_empty()
             && let Some(shared_dir) = self.daily_micro_dir.get().cloned()

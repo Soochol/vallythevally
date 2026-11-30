@@ -9,13 +9,15 @@ use serde::de::DeserializeOwned;
 use serde_json::json;
 
 use super::kis_account::KisAccountNumber;
+use super::memory::PriceBand;
 use super::request::{OrderNumber, OrderPricing, OrderRoute};
 use super::service::{OpenEntry, Trading, TradingError, Verified, centi, integer, non_negative, price, stock_code, unsigned};
 use super::tr::KisTradingApiId;
 use crate::api::{self, OrderSide};
 use crate::config::Secret;
+use crate::kis::api::KisApiId;
 use crate::kis::error::Category;
-use crate::kis::market_rest::kis_priority;
+use crate::kis::market_rest::{kis_priority, price_query, whole};
 use crate::kis::rest::{KisError, KisPage, KisRequest, KisRest, SendOnce};
 use crate::kiwoom::rest::Priority;
 
@@ -282,6 +284,19 @@ struct WriteReply {
 struct WriteOutput {
     #[serde(default, rename = "ODNO", alias = "odno")]
     odno: String,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct PriceBandReply {
+    output: PriceBandOutput,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct PriceBandOutput {
+    stck_mxpr: String,
+    stck_llam: String,
 }
 
 #[derive(Clone, Debug)]
@@ -572,5 +587,11 @@ impl Trading {
         let once = SendOnce::new(Arc::new(move || open.load(Ordering::SeqCst)));
         let result = desk.rest.call(KisRequest::write_once(outbound.api(), Secret::new(body.to_string()), once.clone())).await;
         (result, once.happened())
+    }
+
+    pub(super) async fn kis_price_band(&self, rest: &KisRest, code: StockCode) -> Result<Option<PriceBand>, TradingError> {
+        let page = rest.call(KisRequest::new(KisApiId::CurrentPrice, price_query(code, Venue::Krx), kis_priority(Priority::Order))).await?;
+        let reply: PriceBandReply = serde_json::from_str(&page.body).map_err(|_| TradingError::Unreadable("한투 응답 형식"))?;
+        Ok(PriceBand::from_limits(whole(&reply.output.stck_mxpr), whole(&reply.output.stck_llam)))
     }
 }

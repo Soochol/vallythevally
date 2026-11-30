@@ -71,6 +71,8 @@ struct Checker<'m> {
     buy_written: bool,
     assign_target: Option<(String, Span)>,
     expanded_nodes: u64,
+    strategy_span: Option<Span>,
+    period_span: Option<Span>,
     globals_version: u64,
     expansions: HashMap<(usize, Vec<Value>, u64), Value>,
 }
@@ -91,6 +93,8 @@ pub(crate) fn check(source: &str, module: &Module, diagnostics: Diagnostics) -> 
         buy_written: false,
         assign_target: None,
         expanded_nodes: 0,
+        strategy_span: None,
+        period_span: None,
         globals_version: 0,
         expansions: HashMap::new(),
     };
@@ -105,7 +109,7 @@ pub(crate) fn check(source: &str, module: &Module, diagnostics: Diagnostics) -> 
         let origin = Span::new(Pos::origin(), Pos::origin());
         checker.diagnostics.report(origin, Category::Invalid, "`buy(when=…)`가 없습니다. 언제 살지 정해야 백테스트를 돌릴 수 있습니다.");
     }
-    if checker.diagnostics.is_empty() { Ok(Program { graph: checker.graph, params: checker.params, actions: checker.actions }) } else { Err(checker.diagnostics) }
+    if checker.diagnostics.is_empty() { Ok(Program { graph: checker.graph, params: checker.params, actions: checker.actions, strategy_span: checker.strategy_span, period_span: checker.period_span }) } else { Err(checker.diagnostics) }
 }
 
 fn has_batchim(word: &str) -> bool {
@@ -1156,7 +1160,8 @@ impl<'m> Checker<'m> {
                     Some(n) => n,
                     None => return self.fail(span, Category::Invalid, "`strategy`에 `name` 인수가 없습니다. `strategy(\"전략 이름\")`처럼 씁니다."),
                 };
-                let period_span = period_slot.as_ref().map_or(span, |s| s.1);
+                let given_period = period_slot.as_ref().map(|s| s.1);
+                let period_span = given_period.unwrap_or(span);
                 let period = match self.text_arg(f, "period", period_slot)? {
                     None => Period::Day,
                     Some(code) => match Period::ALL.into_iter().find(|p| p.code() == code) {
@@ -1182,6 +1187,8 @@ impl<'m> Checker<'m> {
                     return self.fail(end_span, Category::Invalid, format!("`end`({e})는 `start`({s})보다 뒤여야 합니다."));
                 }
                 let capital = self.numeric_arg("`strategy`의 `capital`", capital_slot, 1e8, Range::open_low(0.0, 1e15), span)?;
+                self.strategy_span = Some(span);
+                self.period_span = given_period;
                 Ok(Action::Strategy { name, period, start, end, capital })
             }
             StrategyFunction::Buy => {

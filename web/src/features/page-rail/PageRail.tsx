@@ -2,13 +2,13 @@ import { useSyncExternalStore } from "react";
 import { Link } from "react-router";
 import { appliedThemeMode, chooseThemeMode, DEFAULT_THEME_MODE, subscribeTheme } from "../../persist/theme";
 import { usePublicMode } from "../../public-mode/serverMode";
-import { AccumulateIcon, EtfIcon, HeatmapIcon, JournalIcon, KeyboardIcon, MarketIcon, MoonIcon, SunIcon, WorkspaceIcon } from "../icons";
+import { AccumulateIcon, BacktestIcon, EtfIcon, HeatmapIcon, JournalIcon, KeyboardIcon, MarketIcon, MoonIcon, SunIcon, WorkspaceIcon } from "../icons";
 import { SystemButton } from "../system-settings/SystemButton";
 import { useSelectionStore } from "../../stores/selection";
 import { visibleRailPages, type PageId } from "./pages";
 import "./pageRail.css";
 
-const ICONS = { workspace: WorkspaceIcon, market: MarketIcon, heatmap: HeatmapIcon, etf: EtfIcon, journal: JournalIcon, accumulate: AccumulateIcon } as const;
+const ICONS = { workspace: WorkspaceIcon, market: MarketIcon, heatmap: HeatmapIcon, etf: EtfIcon, journal: JournalIcon, backtest: BacktestIcon, accumulate: AccumulateIcon } as const;
 
 export function PageRail({ page }: { page: PageId }) {
   const publicMode = usePublicMode();

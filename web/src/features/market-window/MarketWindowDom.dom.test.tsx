@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { daySummaryQueryKey } from "../../api/userData";
 import { windowId } from "../../layout/kinds";
 import { useLayoutStore } from "../../stores/layout";
 import { marketSocket } from "../../stores/realtime";
@@ -807,6 +808,90 @@ test("체결 소리 설정은 끄기·켜기 전환, suspended 상태 안내와 
     audioState = "closed";
     vi.unstubAllGlobals();
   }
+});
+
+test("체결창은 day-summary 캐시가 갱신돼도 이전 실시간 체결량을 중복 집계하지 않고 이후 체결만 더한다", async () => {
+  const env = setupOrderEnv();
+  useLayoutStore.setState((s) => ({
+    ...s,
+    layout: {
+      ...s.layout,
+      windows: [...s.layout.windows, { id: windowId("trades"), link: "a", kind: "trades" }],
+    },
+  }));
+  const { client, unmount } = renderWithProviders(<TradesWindow id={windowId("trades")} />);
+  await screen.findByTestId("trades-window");
+  await waitFor(() => expect(screen.getByTestId("trade-cumulative").textContent).toBe("1,230,000"));
+  await waitFor(() => expect(env.socket.subsOf("trades", CODE).length).toBeGreaterThan(0));
+
+  await act(async () => {
+    for (const sub of env.socket.subsOf("trades", CODE)) {
+      env.socket.emit({
+        type: "feed_trades",
+        sub,
+        seq: 1,
+        trades: [
+          { t: 1_794_186_001, price: BASE, qty: 30, venue: "krx", strength: 105 },
+          { t: 1_794_186_002, price: BASE, qty: -5, venue: "nxt", strength: 104 },
+        ],
+      });
+    }
+  });
+  await waitFor(() => expect(screen.getByTestId("trade-cumulative").textContent).toBe("1,230,035"));
+
+  await act(async () => {
+    client.setQueryData(
+      daySummaryQueryKey(CODE, "combined"),
+      {
+        symbol: CODE,
+        venue: "combined",
+        price: BASE,
+        open: 69_900,
+        high: BASE + 500,
+        low: BASE - 500,
+        volume: 1_230_035,
+        tradeValueWon: 86_002_450_000,
+        previousClose: BASE,
+        t: 1_794_186_005,
+      },
+      { updatedAt: Date.now() + 5_000 },
+    );
+  });
+  await waitFor(() => expect(screen.getByTestId("trade-cumulative").textContent).toBe("1,230,035"));
+
+  await act(async () => {
+    for (const sub of env.socket.subsOf("trades", CODE)) {
+      env.socket.emit({
+        type: "feed_trades",
+        sub,
+        seq: 2,
+        trades: [{ t: 1_794_186_006, price: BASE, qty: 20, venue: "krx", strength: 106 }],
+      });
+    }
+  });
+  await waitFor(() => expect(screen.getByTestId("trade-cumulative").textContent).toBe("1,230,055"));
+
+  client.clear();
+  unmount();
+});
+
+test("체결창은 거래소가 통합으로 내려오면 day-summary도 effectiveVenue로 조회한다", async () => {
+  const env = setupOrderEnv({ nxtEnabled: false });
+  useUiStore.setState((s) => ({ prefs: { ...s.prefs, venue: "nxt" } }));
+  useLayoutStore.setState((s) => ({
+    ...s,
+    layout: {
+      ...s.layout,
+      windows: [...s.layout.windows, { id: windowId("trades"), link: "a", kind: "trades" }],
+    },
+  }));
+  const { client, unmount } = renderWithProviders(<TradesWindow id={windowId("trades")} />);
+  await screen.findByTestId("trades-window");
+  await waitFor(() => expect(screen.getByTestId("trade-integrated-only")).toBeTruthy());
+  await waitFor(() => expect(env.daySummaryCalls("combined")).toBeGreaterThan(0));
+
+  client.clear();
+  unmount();
 });
 
 test("체결창이 숨김에서 복귀해 테이프가 초기화된 뒤 다시 스크롤하면 홀드가 정상 동작한다", async () => {

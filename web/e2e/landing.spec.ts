@@ -143,7 +143,7 @@ test.describe("1440×900", () => {
     await expect(landing(page)).toBeVisible();
     await expect(headerBar(page).getByRole("link", { name: "작업 영역 열기", exact: true })).toBeVisible();
     await expect(loginButton(page)).toHaveCount(0);
-    await expect(pageShortcuts(page).getByRole("link")).toHaveCount(5);
+    await expect(pageShortcuts(page).getByRole("link")).toHaveCount(6);
 
     await scrollTo(page, 2.2);
     await expect(story(page)).toHaveAttribute("data-step", "3");

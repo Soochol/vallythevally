@@ -8,7 +8,7 @@ import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import type { CommandIcon, SearchCommand } from "../commands/registry";
 import { isPublicMode } from "../../public-mode/serverMode";
-import { AccumulateIcon, BookIcon, BrokersIcon, CameraIcon, ChartIcon, CopyIcon, EtfIcon, FunnelIcon, GearIcon, HeatmapIcon, IndicatorIcon, KeyboardIcon, ListIcon, LogScaleIcon, MarketIcon, OrderIcon, PreMarketIcon, ProgramIcon, RankingIcon, TradesIcon, UndoIcon, WhaleIcon, WorkspaceIcon } from "../icons";
+import { AccumulateIcon, BacktestIcon, BookIcon, BrokersIcon, CameraIcon, ChartIcon, CopyIcon, EtfIcon, FunnelIcon, GearIcon, HeatmapIcon, IndicatorIcon, KeyboardIcon, ListIcon, LogScaleIcon, MarketIcon, OrderIcon, PreMarketIcon, ProgramIcon, RankingIcon, TradesIcon, UndoIcon, WhaleIcon, WorkspaceIcon } from "../icons";
 import { visibleRailPages } from "../page-rail/pages";
 import { CHART_LIMIT_REASON, WINDOW_LIMIT_REASON, addWindow, workspaceRoom } from "../workspace/manage";
 import { openIndicatorAdd } from "../indicator-command/open";
@@ -47,7 +47,7 @@ const WINDOW_ICONS: Record<WindowKind, CommandIcon> = {
   scanner: RankingIcon, themes: ListIcon, tape_matrix: BookIcon, whale: WhaleIcon,
 };
 
-const PAGE_ICONS = { workspace: WorkspaceIcon, market: MarketIcon, heatmap: HeatmapIcon, etf: EtfIcon, journal: TradesIcon, accumulate: AccumulateIcon } as const;
+const PAGE_ICONS = { workspace: WorkspaceIcon, market: MarketIcon, heatmap: HeatmapIcon, etf: EtfIcon, journal: TradesIcon, backtest: BacktestIcon, accumulate: AccumulateIcon } as const;
 
 const addWindowCommands = (): readonly SearchCommand[] => WINDOW_KIND_LIST.map((kind): SearchCommand => ({
   id: `add-window-${kind}`,

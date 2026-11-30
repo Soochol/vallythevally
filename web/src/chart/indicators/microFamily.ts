@@ -426,6 +426,29 @@ interface ForeignBrokerSeriesCacheEntry {
   readonly data: ForeignBrokerFlowSeriesData;
 }
 
+type UnseededDayTraded = {
+  readonly kind: "unseeded";
+  readonly preFetch: Map<UnixSeconds, number>;
+  inFlight: Map<UnixSeconds, number> | null;
+};
+
+type DayTradedTracker =
+  | UnseededDayTraded
+  | {
+      readonly kind: "seeded";
+      readonly httpT: UnixSeconds;
+      readonly httpWon: number;
+      liveAfterHttpWon: number;
+    };
+
+function mergeInFlightIntoPreFetch(entry: UnseededDayTraded): void {
+  if (entry.inFlight === null) return;
+  for (const [bucketT, won] of entry.inFlight) {
+    entry.preFetch.set(bucketT, (entry.preFetch.get(bucketT) ?? 0) + won);
+  }
+  entry.inFlight = null;
+}
+
 export class MicroIndicatorController {
   private readonly fetchCvd: (symbol: SymbolCode, period: Period, range: MicroRange, signal: AbortSignal) => Promise<TickCvdPage>;
   private readonly fetchProgram: (symbol: SymbolCode, period: Period, range: MicroRange, signal: AbortSignal) => Promise<ProgramSeriesPage>;
@@ -440,8 +463,8 @@ export class MicroIndicatorController {
   private readonly foreignBrokerSeriesCache = new Map<string, ForeignBrokerSeriesCacheEntry>();
   private programRev = 0;
   private foreignBrokerRev = 0;
-  private readonly httpDayTradedWon = new Map<string, { t: UnixSeconds; won: number }>();
-  private readonly liveDayTradedWon = new Map<string, number>();
+  private readonly dayTraded = new Map<string, DayTradedTracker>();
+  private programFetchChunk: DateRange | null = null;
   private target: MicroTarget | null = null;
   private cvdActive = false;
   private programActive = false;
@@ -468,8 +491,7 @@ export class MicroIndicatorController {
     const nextKey = target ? targetKey(target) : null;
     this.target = target;
     if (prevKey !== nextKey) {
-      this.httpDayTradedWon.clear();
-      this.liveDayTradedWon.clear();
+      this.clearDayTraded();
     }
     if (sync) this.syncFeeds();
   }
@@ -493,13 +515,12 @@ export class MicroIndicatorController {
       this.foreignBroker.liveLatestRegularT = null;
       this.foreignBroker.pendingLive = [];
       this.foreignBrokerRev++;
-      this.liveDayTradedWon.clear();
+      this.clearLiveDayTraded();
     }
   }
 
   invalidateCoverage(): void {
-    this.httpDayTradedWon.clear();
-    this.liveDayTradedWon.clear();
+    this.clearDayTraded();
     if (this.cvdActive && this.cvd.key !== null) resetStore(this.cvd, this.cvd.key, "loading");
     if (this.programActive && this.program.key !== null) {
       resetStore(this.program, this.program.key, "loading");
@@ -547,12 +568,12 @@ export class MicroIndicatorController {
         resetStore(this.program, null, "loading");
         this.programRev++;
       }
-      this.httpDayTradedWon.clear();
+      this.clearProgramHttpTraded();
     } else if (!programEligible) {
       if (this.program.state !== "unsupported" || this.program.key !== null) {
         resetStore(this.program, null, "unsupported");
         this.programRev++;
-        this.httpDayTradedWon.clear();
+        this.clearProgramHttpTraded();
         this.host.onProgramChanged(null);
       }
     } else {
@@ -560,13 +581,12 @@ export class MicroIndicatorController {
       if (this.program.key !== key) {
         resetStore(this.program, key, "loading");
         this.programRev++;
-        this.httpDayTradedWon.clear();
+        this.clearProgramHttpTraded();
         this.host.onProgramChanged(null);
       } else if (!prevShareActive && this.programShareActive && !this.cvdActive && !this.tapeActive && this.program.have.length > 0) {
         resetStore(this.program, key, "loading");
         this.programRev++;
-        this.httpDayTradedWon.clear();
-        this.liveDayTradedWon.clear();
+        this.clearDayTraded();
       }
     }
 
@@ -645,7 +665,7 @@ export class MicroIndicatorController {
       const bucketT = bucketStartSec(tick.t, period);
       if (bucketT !== null && tick.qty !== 0 && tick.price > 0) {
         const day = kstDateOf(bucketT);
-        this.liveDayTradedWon.set(day, (this.liveDayTradedWon.get(day) ?? 0) + Math.abs(tick.price * tick.qty));
+        this.recordLiveTradeTurnover(day, bucketT, Math.abs(tick.price * tick.qty));
         if (this.cvdActive && !this.cvd.fetchFailed && !rangesContain(this.cvd.have, day)) {
           if (this.cvd.pendingLive.length < MAX_PENDING_LIVE) this.cvd.pendingLive.push(tick);
         }
@@ -987,13 +1007,108 @@ export class MicroIndicatorController {
     resetStore(this.foreignBroker, null, "loading");
     this.programSeriesCache.clear();
     this.foreignBrokerSeriesCache.clear();
-    this.httpDayTradedWon.clear();
-    this.liveDayTradedWon.clear();
+    this.clearDayTraded();
+  }
+
+  private clearDayTraded(): void {
+    this.dayTraded.clear();
+    this.programFetchChunk = null;
+  }
+
+  private clearProgramHttpTraded(): void {
+    this.programFetchChunk = null;
+    for (const [day, entry] of this.dayTraded) {
+      if (entry.kind === "seeded") this.dayTraded.delete(day);
+      else mergeInFlightIntoPreFetch(entry);
+    }
+  }
+
+  private clearLiveDayTraded(): void {
+    for (const [day, entry] of this.dayTraded) {
+      if (entry.kind === "seeded") entry.liveAfterHttpWon = 0;
+      else this.dayTraded.delete(day);
+    }
+  }
+
+  private recordLiveTradeTurnover(day: string, bucketT: UnixSeconds, won: number): void {
+    const entry = this.dayTraded.get(day);
+    if (!entry) {
+      if (this.programFetchChunk !== null && dateInRange(day, this.programFetchChunk)) {
+        this.dayTraded.set(day, { kind: "unseeded", preFetch: new Map(), inFlight: new Map([[bucketT, won]]) });
+      } else {
+        this.dayTraded.set(day, { kind: "unseeded", preFetch: new Map([[bucketT, won]]), inFlight: null });
+      }
+      return;
+    }
+    if (entry.kind === "seeded") {
+      if (bucketT >= entry.httpT) entry.liveAfterHttpWon += won;
+      return;
+    }
+    const target = entry.inFlight ?? entry.preFetch;
+    target.set(bucketT, (target.get(bucketT) ?? 0) + won);
+  }
+
+  private beginProgramFetchTurnover(chunk: DateRange): void {
+    this.programFetchChunk = chunk;
+    for (const [day, entry] of this.dayTraded) {
+      if (entry.kind === "unseeded" && dateInRange(day, chunk)) {
+        entry.inFlight = new Map();
+      }
+    }
+  }
+
+  private finishProgramFetchTurnover(
+    chunk: DateRange,
+    period: Period,
+    httpByDay: ReadonlyMap<string, { t: UnixSeconds; won: number }>,
+  ): void {
+    this.programFetchChunk = null;
+    const periodSec = (INTRADAY_MINUTES[period] ?? 0) * 60;
+    for (const [day, http] of httpByDay) {
+      let liveAfterHttpWon = 0;
+      const existing = this.dayTraded.get(day);
+      if (existing?.kind === "unseeded") {
+        if (periodSec > 0) {
+          const httpEnd = http.t + periodSec;
+          for (const [bucketT, won] of existing.preFetch) {
+            if (bucketT >= httpEnd) liveAfterHttpWon += won;
+          }
+        }
+        if (existing.inFlight !== null) {
+          for (const [bucketT, won] of existing.inFlight) {
+            if (bucketT >= http.t) liveAfterHttpWon += won;
+          }
+        }
+      }
+      this.dayTraded.set(day, { kind: "seeded", httpT: http.t, httpWon: http.won, liveAfterHttpWon });
+    }
+    for (const [day, entry] of this.dayTraded) {
+      if (entry.kind === "unseeded" && dateInRange(day, chunk)) {
+        mergeInFlightIntoPreFetch(entry);
+      }
+    }
+  }
+
+  private abortProgramFetchTurnover(): void {
+    this.programFetchChunk = null;
+    for (const entry of this.dayTraded.values()) {
+      if (entry.kind === "unseeded") mergeInFlightIntoPreFetch(entry);
+    }
   }
 
   private dayTradedWonFor(day: string): number | undefined {
     if (this.program.fetching && !rangesContain(this.program.have, day)) return undefined;
-    const total = (this.httpDayTradedWon.get(day)?.won ?? 0) + (this.liveDayTradedWon.get(day) ?? 0);
+    const entry = this.dayTraded.get(day);
+    if (!entry) return undefined;
+    if (entry.kind === "seeded") {
+      const total = entry.httpWon + entry.liveAfterHttpWon;
+      return total > 0 ? total : undefined;
+    }
+    let total = 0;
+    for (const won of entry.preFetch.values()) total += won;
+    if (entry.inFlight !== null) {
+      for (const won of entry.inFlight.values()) total += won;
+    }
     return total > 0 ? total : undefined;
   }
 
@@ -1084,6 +1199,7 @@ export class MicroIndicatorController {
     const ac = new AbortController();
     store.fetching = true;
     store.abort = ac;
+    this.beginProgramFetchTurnover(chunk);
     this.fetchProgram(target.symbol, target.period, { from: kstDayStartSec(chunk.from), to: kstDayEndSec(chunk.to) }, ac.signal).then(
       (page) => {
         if (this.disposed || gen !== store.gen) return;
@@ -1101,15 +1217,17 @@ export class MicroIndicatorController {
         for (const t of [...store.points.keys()]) {
           if (dateInRange(kstDateOf(t), chunk)) store.points.delete(t);
         }
+        const httpByDay = new Map<string, { t: UnixSeconds; won: number }>();
         for (const pt of page.points) {
           store.points.set(pt.t, pt);
           const won = tradedWonOfPoint(pt);
           if (won !== null) {
             const day = kstDateOf(pt.t);
-            const prev = this.httpDayTradedWon.get(day);
-            if (!prev || pt.t >= prev.t) this.httpDayTradedWon.set(day, { t: pt.t, won });
+            const prev = httpByDay.get(day);
+            if (!prev || pt.t >= prev.t) httpByDay.set(day, { t: pt.t, won });
           }
         }
+        this.finishProgramFetchTurnover(chunk, target.period, httpByDay);
         for (const row of toReplay) {
           const bucketT = bucketStartSec(row.t, target.period);
           const dayTraded = bucketT !== null ? this.dayTradedWonFor(kstDateOf(bucketT)) : undefined;
@@ -1130,6 +1248,7 @@ export class MicroIndicatorController {
         store.fetchFailed = true;
         store.pendingLive = [];
         store.abort = null;
+        this.abortProgramFetchTurnover();
         if (store.points.size === 0 && store.state === "loading") {
           store.state = "failed";
           this.programRev++;

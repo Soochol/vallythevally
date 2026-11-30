@@ -1,0 +1,414 @@
+use crate::api::{BarField, Bound, BollingerBand, BollingerTest, Condition, Direction, Extreme, IchimokuTest, MacdTest, MaOrder, PriceField, RsiTest, Screen, ScreenPeriod, Side, StochasticTest, SurgeField};
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Converted {
+    pub source: String,
+    pub unsupported: Vec<String>,
+    pub conditions: usize,
+}
+
+fn number(value: f64) -> String {
+    if value.fract() == 0.0 && value.abs() < 1e15 { format!("{}", value as i64) } else { format!("{value}") }
+}
+
+fn bar_field(field: BarField) -> &'static str {
+    match field {
+        BarField::Open => "open",
+        BarField::High => "high",
+        BarField::Low => "low",
+        BarField::Close => "close",
+        BarField::Volume => "volume",
+        BarField::TradedValue => "value",
+    }
+}
+
+fn price_field(field: PriceField) -> &'static str {
+    match field {
+        PriceField::Open => "open",
+        PriceField::High => "high",
+        PriceField::Low => "low",
+        PriceField::Close => "close",
+    }
+}
+
+fn ma(method: indicators::MaMethod, x: &str, n: u16) -> String {
+    match method {
+        indicators::MaMethod::Sma => format!("sma({x}, {n})"),
+        indicators::MaMethod::Ema => format!("ema({x}, {n})"),
+    }
+}
+
+fn compare(value: &str, side: Side, of: &str) -> String {
+    match side {
+        Side::Above => format!("{value} > {of}"),
+        Side::Below => format!("{value} < {of}"),
+    }
+}
+
+fn cross(direction: Direction, a: &str, b: &str) -> String {
+    match direction {
+        Direction::Up => format!("cross_up({a}, {b})"),
+        Direction::Down => format!("cross_down({a}, {b})"),
+    }
+}
+
+fn within(value: &str, min: Bound, max: Bound) -> String {
+    let mut parts = vec![format!("defined({value})")];
+    if let Some(lo) = min.0 {
+        parts.push(format!("{value} >= {}", number(lo)));
+    }
+    if let Some(hi) = max.0 {
+        parts.push(format!("{value} <= {}", number(hi)));
+    }
+    parts.join(" and ")
+}
+
+fn period_name(period: ScreenPeriod) -> &'static str {
+    match period {
+        ScreenPeriod::Day => "일봉",
+        ScreenPeriod::Week => "주봉",
+        ScreenPeriod::Month => "월봉",
+    }
+}
+
+fn kind_name(condition: &Condition) -> &'static str {
+    match condition {
+        Condition::NewHigh { .. } => "신고가",
+        Condition::NewLow { .. } => "신저가",
+        Condition::ValueRange { .. } => "값 범위",
+        Condition::Change { .. } => "등락률",
+        Condition::NearExtreme { .. } => "고가·저가 근접",
+        Condition::Surge { .. } => "급증",
+        Condition::MaPosition { .. } => "이평 위치",
+        Condition::MaAlignment { .. } => "이평 정배열·역배열",
+        Condition::MaCross { .. } => "이평 교차",
+        Condition::Rsi { .. } => "RSI",
+        Condition::Macd { .. } => "MACD",
+        Condition::Stochastic { .. } => "스토캐스틱",
+        Condition::Bollinger { .. } => "볼린저",
+        Condition::Ichimoku { .. } => "일목",
+        Condition::MarketCap { .. } => "시가총액",
+        Condition::ProgramNetBuy { .. } => "프로그램 순매수",
+        Condition::WhaleNetBuy { .. } => "고래 순매수",
+        Condition::ViTriggered { .. } => "VI 발동",
+    }
+}
+
+fn period_of(condition: &Condition) -> Option<ScreenPeriod> {
+    match condition {
+        Condition::NewHigh { period, .. }
+        | Condition::NewLow { period, .. }
+        | Condition::ValueRange { period, .. }
+        | Condition::Change { period, .. }
+        | Condition::NearExtreme { period, .. }
+        | Condition::Surge { period, .. }
+        | Condition::MaPosition { period, .. }
+        | Condition::MaAlignment { period, .. }
+        | Condition::MaCross { period, .. }
+        | Condition::Rsi { period, .. }
+        | Condition::Macd { period, .. }
+        | Condition::Stochastic { period, .. }
+        | Condition::Bollinger { period, .. }
+        | Condition::Ichimoku { period, .. } => Some(*period),
+        Condition::MarketCap { .. } | Condition::ProgramNetBuy { .. } | Condition::WhaleNetBuy { .. } | Condition::ViTriggered { .. } => None,
+    }
+}
+
+fn recent_of(condition: &Condition) -> u64 {
+    match condition {
+        Condition::NewHigh { recent_bars, .. }
+        | Condition::NewLow { recent_bars, .. }
+        | Condition::ValueRange { recent_bars, .. }
+        | Condition::Change { recent_bars, .. }
+        | Condition::NearExtreme { recent_bars, .. }
+        | Condition::Surge { recent_bars, .. }
+        | Condition::MaPosition { recent_bars, .. }
+        | Condition::MaAlignment { recent_bars, .. }
+        | Condition::MaCross { recent_bars, .. }
+        | Condition::Rsi { recent_bars, .. }
+        | Condition::Macd { recent_bars, .. }
+        | Condition::Stochastic { recent_bars, .. }
+        | Condition::Bollinger { recent_bars, .. }
+        | Condition::Ichimoku { recent_bars, .. } => u64::from(*recent_bars),
+        _ => 1,
+    }
+}
+
+pub fn condition_expr(condition: &Condition) -> Result<String, String> {
+    let name = kind_name(condition);
+    match period_of(condition) {
+        None => return Err(format!("{name} 조건은 그 계열을 저장소에 더하기 전(PR 16)에는 전략 코드로 옮길 수 없습니다")),
+        Some(ScreenPeriod::Day) => {}
+        Some(period) => return Err(format!("{} {name} 조건은 다른 봉 주기 참조(tf, PR 14) 전에는 일봉 전략 코드로 옮길 수 없습니다", period_name(period))),
+    }
+    Ok(match condition {
+        Condition::NewHigh { field, n, .. } => format!("{f} == highest({f}, {n})", f = bar_field(*field)),
+        Condition::NewLow { field, n, .. } => format!("{f} == lowest({f}, {n})", f = bar_field(*field)),
+        Condition::ValueRange { field, min, max, .. } => within(bar_field(*field), *min, *max),
+        Condition::Change { back, min_pct, max_pct, .. } => within(&format!("pct_change(close, {back})"), *min_pct, *max_pct),
+        Condition::NearExtreme { extreme, n, within_pct, .. } => match extreme {
+            Extreme::High => format!("(highest(high, {n}) - close) * 100 <= {} * highest(high, {n})", number(*within_pct)),
+            Extreme::Low => format!("(close - lowest(low, {n})) * 100 <= {} * lowest(low, {n})", number(*within_pct)),
+        },
+        Condition::Surge { field, n, times, .. } => {
+            let f = match field {
+                SurgeField::Volume => "volume",
+                SurgeField::TradedValue => "value",
+            };
+            format!("{f} > 0 and {f} * {n} >= {} * shift(sum({f}, {n}), 1)", number(*times))
+        }
+        Condition::MaPosition { field, method, length, side, .. } => compare(price_field(*field), *side, &ma(*method, "close", *length)),
+        Condition::MaAlignment { method, lengths, order, .. } => {
+            let side = match order {
+                MaOrder::Bullish => Side::Above,
+                MaOrder::Bearish => Side::Below,
+            };
+            let parts: Vec<String> = lengths.windows(2).map(|w| compare(&ma(*method, "close", w[0]), side, &ma(*method, "close", w[1]))).collect();
+            if parts.is_empty() { format!("defined({})", ma(*method, "close", lengths.first().copied().unwrap_or(1))) } else { parts.join(" and ") }
+        }
+        Condition::MaCross { method, fast, slow, direction, .. } => match fast {
+            Some(fast) => cross(*direction, &ma(*method, "close", *fast), &ma(*method, "close", *slow)),
+            None => cross(*direction, "close", &ma(*method, "close", *slow)),
+        },
+        Condition::Rsi { length, test, .. } => {
+            let rsi = format!("rsi(close, {length})");
+            match test {
+                RsiTest::Range { min, max } => within(&rsi, *min, *max),
+                RsiTest::Breakout { value, direction } => cross(*direction, &rsi, &number(*value)),
+            }
+        }
+        Condition::Macd { fast, slow, signal, test, .. } => {
+            let line = format!("macd(close, {fast}, {slow}, {signal})");
+            let sig = format!("macd_signal(close, {fast}, {slow}, {signal})");
+            match test {
+                MacdTest::SignalCross { direction } => cross(*direction, &line, &sig),
+                MacdTest::ZeroBreakout { direction } => format!("{} and defined(shift({sig}, 1))", cross(*direction, &line, "0")),
+                MacdTest::VsSignal { side } => compare(&line, *side, &sig),
+            }
+        }
+        Condition::Stochastic { k, d, smooth, test, .. } => {
+            let k_line = format!("stoch_k({k}, {d}, {smooth})");
+            let d_line = format!("stoch_d({k}, {d}, {smooth})");
+            match test {
+                StochasticTest::Cross { direction } => cross(*direction, &k_line, &d_line),
+                StochasticTest::Range { min, max } => format!("{} and defined({d_line})", within(&k_line, *min, *max)),
+            }
+        }
+        Condition::Bollinger { length, k, test, .. } => {
+            let band = |band: BollingerBand| match band {
+                BollingerBand::Upper => format!("bb_upper(close, {length}, {})", number(*k)),
+                BollingerBand::Lower => format!("bb_lower(close, {length}, {})", number(*k)),
+            };
+            match test {
+                BollingerTest::Outside { side: Side::Above } => format!("close > {}", band(BollingerBand::Upper)),
+                BollingerTest::Outside { side: Side::Below } => format!("close < {}", band(BollingerBand::Lower)),
+                BollingerTest::Cross { band: which, direction } => cross(*direction, "close", &band(*which)),
+            }
+        }
+        Condition::Ichimoku { conversion, base, span_b, displacement, test, .. } => {
+            let ahead = displacement.saturating_sub(1);
+            let span_a = format!("shift(ichimoku_span_a({conversion}, {base}), {ahead})");
+            let span_b_line = format!("shift(ichimoku_span_b({span_b}), {ahead})");
+            match test {
+                IchimokuTest::Cloud { side } => format!("{} and {}", compare("close", *side, &span_a), compare("close", *side, &span_b_line)),
+                IchimokuTest::Cross { direction } => format!(
+                    "{} and defined(shift({span_a}, 1)) and defined(shift({span_b_line}, 1))",
+                    cross(*direction, &format!("ichimoku_conversion({conversion})"), &format!("ichimoku_base({base})"))
+                ),
+            }
+        }
+        Condition::MarketCap { .. } | Condition::ProgramNetBuy { .. } | Condition::WhaleNetBuy { .. } | Condition::ViTriggered { .. } => unreachable!("앞에서 거른다"),
+    })
+}
+
+fn quoted(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+pub fn convert(screen: &Screen) -> Converted {
+    let mut unsupported = Vec::new();
+    if !screen.markets.is_empty() || !screen.exclude.is_empty() {
+        unsupported.push("시장·제외 종목 범위는 universe(PR 14) 전에는 옮길 수 없어 전 종목으로 둡니다".to_string());
+    }
+    let mut lines = vec![format!("strategy({}, period=\"1D\")", quoted(if screen.name.is_empty() { "조건식에서 연 전략" } else { &screen.name })), String::new()];
+    let mut names = Vec::new();
+    for condition in &screen.conditions {
+        match condition_expr(condition) {
+            Ok(expr) => {
+                let name = format!("c{}", names.len() + 1);
+                let recent = recent_of(condition);
+                let line = if recent > 1 { format!("{name} = count({expr}, {recent}) > 0") } else { format!("{name} = {expr}") };
+                lines.push(line);
+                names.push(name);
+            }
+            Err(reason) => unsupported.push(reason),
+        }
+    }
+    if !names.is_empty() {
+        lines.push(String::new());
+    }
+    let when = if names.is_empty() { "True".to_string() } else { names.join(" and ") };
+    lines.push(format!("buy(when={when})"));
+    lines.push("time_stop(20)".to_string());
+    Converted { source: lines.join("\n") + "\n", unsupported, conditions: names.len() }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use domain::{KstDate, KstTime, Period, TimeOfDay, Venue, Weekday};
+    use serde_json::{Value, json};
+
+    use super::*;
+    use crate::api::Broker;
+    use crate::screener::engine;
+    use crate::screener::memory::Edition;
+    use crate::screener::rules::parse_screen;
+    use crate::screener::summary::{CollectionBasis, CollectionId, MissingSummary, StockSummary, SummaryBatch};
+    use crate::screener::Observation;
+
+    fn open_days(from: KstDate, count: usize) -> Vec<KstDate> {
+        std::iter::successors(Some(from), |d| Some(d.add_days(1))).filter(|d| !matches!(d.weekday(), Weekday::Sat | Weekday::Sun)).take(count).collect()
+    }
+
+    fn screen(conditions: Vec<Value>) -> Screen {
+        serde_json::from_value(json!({"id": "S1", "name": "대조", "markets": [], "exclude": [], "conditions": conditions})).unwrap()
+    }
+
+    fn screener_picks(edition: &Edition, store: &crate::screener::store::Store, screen: &Screen) -> BTreeSet<String> {
+        let stored_day = edition.last_day().unwrap();
+        let at = KstTime::from_kst_civil(stored_day, TimeOfDay::MIDNIGHT);
+        let stocks: BTreeMap<_, _> = edition.stock_codes().map(|code| (*code, StockSummary { received_at: at, result: Err(MissingSummary::OtherDate(stored_day)) })).collect();
+        let batch = SummaryBatch { id: CollectionId::next(), basis: CollectionBasis { generation: edition.generation(), update_epoch: 1 }, target: stored_day.add_days(1), broker: Broker::Kiwoom, venue: Venue::Krx, started_at: at, completed_at: at, stocks };
+        let runnable = parse_screen(screen).unwrap();
+        let result = engine::screen(edition, &runnable, &batch, Observation::PreviousOnly(stored_day), store).unwrap_or_else(|e| panic!("스크리너 판정 실패: {}", e.into_body().message));
+        result.rows.iter().map(|row| row.symbol.0.clone()).collect()
+    }
+
+    fn code_picks(edition: &Edition, source: &str) -> BTreeSet<String> {
+        let program = script::compile(source).unwrap_or_else(|e| panic!("{source}\n{}", e.iter().map(|d| d.to_string()).collect::<Vec<_>>().join("\n")));
+        let Some(script::program::Action::Buy { when, .. }) = program.buy().cloned() else { panic!("buy가 없다") };
+        let plan = script::plan::Plan::new(&program);
+        let bars = edition.period_bars(Period::Day).unwrap();
+        let codes: Vec<String> = edition.stock_codes().map(|c| c.as_str().to_string()).collect();
+        let mut picked = BTreeSet::new();
+        for (s, code) in codes.iter().enumerate() {
+            let range = bars.range(s);
+            if range.is_empty() {
+                continue;
+            }
+            let c = crate::backtest_run::columns(bars, range);
+            let input = script::exec::Bars::new(&c.open, &c.high, &c.low, &c.close, &c.volume, &c.value).unwrap();
+            let mut evaluation = script::exec::Evaluation::new(&program, &plan, input);
+            evaluation.run().unwrap();
+            let last = match evaluation.column(when) {
+                Some(script::exec::Column::Condition(v)) => v.last().copied().unwrap_or(false),
+                Some(script::exec::Column::Bool(b)) => *b,
+                other => panic!("조건이 아니다: {other:?}"),
+            };
+            if last {
+                picked.insert(code.clone());
+            }
+        }
+        picked
+    }
+
+    fn cases() -> Vec<(&'static str, Vec<Value>)> {
+        let d = |kind: &str, recent: u32, rest: Value| {
+            let mut object = rest.as_object().unwrap().clone();
+            object.insert("kind".into(), json!(kind));
+            object.insert("period".into(), json!("D"));
+            object.insert("recentBars".into(), json!(recent));
+            Value::Object(object)
+        };
+        vec![
+            ("신고가 종가 20", vec![d("new_high", 1, json!({"field": "close", "n": 20}))]),
+            ("신고가 고가 5 최근 3", vec![d("new_high", 3, json!({"field": "high", "n": 5}))]),
+            ("신고가 거래량 10 최근 2", vec![d("new_high", 2, json!({"field": "volume", "n": 10}))]),
+            ("신고가 거래대금 4", vec![d("new_high", 1, json!({"field": "traded_value", "n": 4}))]),
+            ("신저가 저가 4 최근 2", vec![d("new_low", 2, json!({"field": "low", "n": 4}))]),
+            ("값 범위 종가", vec![d("value_range", 3, json!({"field": "close", "min": 6000.0, "max": 30000.0}))]),
+            ("값 범위 거래량 하한", vec![d("value_range", 1, json!({"field": "volume", "min": 500000.0, "max": null}))]),
+            ("등락률 상승", vec![d("change", 2, json!({"back": 2, "minPct": 1.0, "maxPct": null}))]),
+            ("등락률 하락", vec![d("change", 1, json!({"back": 5, "minPct": null, "maxPct": -1.0}))]),
+            ("고가 근접", vec![d("near_extreme", 1, json!({"extreme": "high", "n": 6, "withinPct": 3.0}))]),
+            ("저가 근접", vec![d("near_extreme", 2, json!({"extreme": "low", "n": 10, "withinPct": 5.0}))]),
+            ("거래량 급증", vec![d("surge", 2, json!({"field": "volume", "n": 3, "times": 1.2}))]),
+            ("거래대금 급증", vec![d("surge", 1, json!({"field": "traded_value", "n": 5, "times": 1.5}))]),
+            ("이평 위", vec![d("ma_position", 3, json!({"field": "close", "method": "sma", "length": 20, "side": "above"}))]),
+            ("이평 아래", vec![d("ma_position", 1, json!({"field": "low", "method": "ema", "length": 10, "side": "below"}))]),
+            ("정배열", vec![d("ma_alignment", 1, json!({"method": "ema", "lengths": [5, 20], "order": "bullish"}))]),
+            ("역배열", vec![d("ma_alignment", 2, json!({"method": "sma", "lengths": [5, 20, 60], "order": "bearish"}))]),
+            ("종가 이평 상향 돌파", vec![d("ma_cross", 5, json!({"method": "sma", "fast": null, "slow": 20, "direction": "up"}))]),
+            ("데드크로스", vec![d("ma_cross", 10, json!({"method": "ema", "fast": 5, "slow": 20, "direction": "down"}))]),
+            ("RSI 범위", vec![d("rsi", 5, json!({"length": 14, "test": {"kind": "range", "min": null, "max": 45.0}}))]),
+            ("RSI 돌파", vec![d("rsi", 10, json!({"length": 14, "test": {"kind": "breakout", "value": 50.0, "direction": "up"}}))]),
+            ("MACD 신호선 교차", vec![d("macd", 3, json!({"fast": 6, "slow": 13, "signal": 4, "test": {"kind": "signal_cross", "direction": "up"}}))]),
+            ("MACD 0선 하향", vec![d("macd", 10, json!({"fast": 12, "slow": 26, "signal": 9, "test": {"kind": "zero_breakout", "direction": "down"}}))]),
+            ("MACD 신호선 위", vec![d("macd", 1, json!({"fast": 12, "slow": 26, "signal": 9, "test": {"kind": "vs_signal", "side": "above"}}))]),
+            ("스토캐스틱 교차", vec![d("stochastic", 5, json!({"k": 14, "d": 3, "smooth": 3, "test": {"kind": "cross", "direction": "up"}}))]),
+            ("스토캐스틱 범위", vec![d("stochastic", 1, json!({"k": 5, "d": 3, "smooth": 3, "test": {"kind": "range", "min": 20.0, "max": 80.0}}))]),
+            ("볼린저 위 이탈", vec![d("bollinger", 3, json!({"length": 20, "k": 1.0, "test": {"kind": "outside", "side": "above"}}))]),
+            ("볼린저 아래 이탈", vec![d("bollinger", 5, json!({"length": 10, "k": 1.5, "test": {"kind": "outside", "side": "below"}}))]),
+            ("볼린저 위 선 돌파", vec![d("bollinger", 10, json!({"length": 20, "k": 2.0, "test": {"kind": "cross", "band": "upper", "direction": "up"}}))]),
+            ("구름 위", vec![d("ichimoku", 1, json!({"conversion": 9, "base": 26, "spanB": 52, "displacement": 26, "test": {"kind": "cloud", "side": "above"}}))]),
+            ("전환선 기준선 교차", vec![d("ichimoku", 10, json!({"conversion": 9, "base": 26, "spanB": 52, "displacement": 26, "test": {"kind": "cross", "direction": "up"}}))]),
+            ("여러 줄", vec![d("ma_position", 1, json!({"field": "close", "method": "sma", "length": 20, "side": "above"})), d("rsi", 3, json!({"length": 14, "test": {"kind": "range", "min": 40.0, "max": null}}))]),
+        ]
+    }
+
+    #[test]
+    fn each_daily_condition_converts_to_code_that_picks_the_screeners_stocks() {
+        let days = open_days(KstDate::new(2025, 1, 2).unwrap(), 300);
+        let (_dir, store) = crate::backtest_run::tests::market(24, &days);
+        let edition = Edition::load(&store).unwrap();
+        let mut differing = Vec::new();
+        let mut nonempty = 0;
+        let mut kinds = BTreeSet::new();
+        for (label, conditions) in cases() {
+            for c in &conditions {
+                kinds.insert(c["kind"].as_str().unwrap().to_string());
+            }
+            let screen = screen(conditions);
+            let converted = convert(&screen);
+            assert!(converted.unsupported.is_empty(), "{label}: {:?}", converted.unsupported);
+            let (screener, code) = (screener_picks(&edition, &store, &screen), code_picks(&edition, &converted.source));
+            if !screener.is_empty() {
+                nonempty += 1;
+            }
+            if screener != code {
+                differing.push(format!("{label}: 스크리너 {screener:?} / 코드 {code:?}\n{}", converted.source));
+            }
+        }
+        assert!(differing.is_empty(), "{}", differing.join("\n\n"));
+        assert_eq!(kinds.len(), 14, "일봉으로 옮길 수 있는 조건 종류 14개를 모두 대조한다: {kinds:?}");
+        assert!(nonempty >= cases().len() * 2 / 3, "고정 입력이 대부분의 조건에서 종목을 골라야 대조가 의미 있다: {nonempty}");
+    }
+
+    #[test]
+    fn conditions_that_need_later_features_are_named_and_left_out() {
+        let screen: Screen = serde_json::from_value(json!({"id": "S1", "name": "가\"나", "markets": ["kosdaq"], "exclude": [], "conditions": [
+            {"kind": "new_high", "period": "W", "recentBars": 1, "field": "close", "n": 5},
+            {"kind": "market_cap", "min": 1e11, "max": null},
+            {"kind": "program_net_buy", "days": 5, "minMillionWon": 100.0, "maxMillionWon": null},
+            {"kind": "whale_net_buy", "days": 5, "minMillionWon": 100.0, "maxMillionWon": null},
+            {"kind": "vi_triggered", "days": 5, "minCount": 1},
+            {"kind": "rsi", "period": "D", "recentBars": 1, "length": 14, "test": {"kind": "range", "min": null, "max": 30.0}}
+        ]})).unwrap();
+        let converted = convert(&screen);
+        assert_eq!(converted.conditions, 1);
+        assert_eq!(converted.unsupported.len(), 6, "{:?}", converted.unsupported);
+        assert!(converted.unsupported[0].contains("universe"));
+        assert!(converted.unsupported[1].contains("주봉 신고가"));
+        assert!(converted.unsupported[2].contains("시가총액"));
+        assert_eq!(converted.source, "strategy(\"가\\\"나\", period=\"1D\")\n\nc1 = defined(rsi(close, 14)) and rsi(close, 14) <= 30\n\nbuy(when=c1)\ntime_stop(20)\n");
+        script::compile(&converted.source).unwrap();
+        let empty = convert(&screen_of_nothing());
+        assert_eq!(empty.source, "strategy(\"빈 조건식\", period=\"1D\")\n\nbuy(when=True)\ntime_stop(20)\n");
+    }
+
+    fn screen_of_nothing() -> Screen {
+        serde_json::from_value(json!({"id": "S2", "name": "빈 조건식", "markets": [], "exclude": [], "conditions": []})).unwrap()
+    }
+}

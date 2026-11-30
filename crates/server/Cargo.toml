@@ -20,9 +20,11 @@ name = "dart-smoke"
 path = "src/bin/dart-smoke.rs"
 
 [dependencies]
+backtest = { path = "../backtest" }
 domain = { path = "../domain" }
 hoga-format = { path = "../hoga-format" }
 indicators = { path = "../indicators" }
+script = { path = "../script" }
 setup = { path = "../setup" }
 axum = { version = "0.8", features = ["ws"] }
 aes = "0.8"

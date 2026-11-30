@@ -72,8 +72,9 @@ fn write_parquet_groups(data: &Path, date: &str, type_code: &str, symbol_rows: &
 }
 
 fn tick_sql(symbol: &str, recv_ms: i64, hhmmss: &str, price: i64, signed_qty: i64) -> String {
+    let f15_plus = signed_qty > 0;
     format!(
-        "SELECT '{symbol}' AS symbol, {recv_ms}::BIGINT AS recv_ms, '{hhmmss}' AS f20, {price}::BIGINT AS f10, {signed_qty}::BIGINT AS f15, NULL::BIGINT AS f1313, 'KRX' AS f9081"
+        "SELECT '{symbol}' AS symbol, {recv_ms}::BIGINT AS recv_ms, '{hhmmss}' AS f20, {price}::BIGINT AS f10, {signed_qty}::BIGINT AS f15, {f15_plus}::BOOLEAN AS f15_plus, NULL::BIGINT AS f1313, 'KRX' AS f9081"
     )
 }
 
@@ -520,6 +521,42 @@ async fn forensics_intended_price_ignores_prior_day_and_other_symbol_collisions(
     let (status, body) = h.get("/api/trading/executions/forensics?date=20261120").await;
     assert_eq!(status, 200);
     assert_eq!(body["items"][0]["slippageTicks"], 1);
+}
+
+#[tokio::test]
+async fn forensics_endpoint_ignores_unsigned_parquet_whale_ticks() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hoga = tmp.path().join("hoga");
+    let date = KstDate::parse_yyyymmdd("20261120").unwrap();
+    let now = kst(date, 15, 0, 0);
+
+    write_complete(&hoga, "20261120", &["035420"]);
+    let unsigned_whale = format!(
+        "SELECT '035420_AL' AS symbol, {}::BIGINT AS recv_ms, '093000' AS f20, 100000::BIGINT AS f10, 1500::BIGINT AS f15, false::BOOLEAN AS f15_plus, NULL::BIGINT AS f1313, 'KRX' AS f9081",
+        at_ms(date, 9, 30, 0),
+    );
+    write_parquet_groups(
+        &hoga,
+        "20261120",
+        "0B",
+        &[(
+            "035420_AL",
+            vec![
+                unsigned_whale,
+                tick_sql("035420_AL", at_ms(date, 9, 30, 20), "093020", 100_000, 50),
+                tick_sql("035420_AL", at_ms(date, 9, 33, 0), "093300", 101_000, 80),
+            ],
+        )],
+    );
+
+    let executions = vec![execution_row("0000501", "035420", "NAVER", "buy", 4, 100_000, "09:30:20")];
+    let h = Harness::start(now, Some(hoga), executions, &[("035420", "NAVER")]).await;
+
+    let (status, body) = h.get("/api/trading/executions/forensics?date=20261120").await;
+    assert_eq!(status, 200);
+    let item = &body["items"][0];
+    assert_eq!(item["diagnosis"], "neutral");
+    assert_eq!(item["whaleNetDeltaMillionWon"], 0.0);
 }
 
 #[tokio::test]

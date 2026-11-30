@@ -62,6 +62,7 @@ pub enum Builtin {
     Falling,
     Count,
     BarsSince,
+    Defined,
     Abs,
     Min,
     Max,
@@ -134,7 +135,7 @@ const fn sig(builtin: Builtin, params: &'static [ParamSpec], returns: Returns) -
     Signature { builtin, params, returns }
 }
 
-const SIGNATURES: [Signature; 39] = [
+const SIGNATURES: [Signature; 40] = [
     sig(Builtin::Sma, X_N, Returns::Series),
     sig(Builtin::Ema, X_N, Returns::Series),
     sig(Builtin::Wma, X_N, Returns::Series),
@@ -168,6 +169,7 @@ const SIGNATURES: [Signature; 39] = [
     sig(Builtin::Falling, X_N, Returns::Condition),
     sig(Builtin::Count, COUNT, Returns::Series),
     sig(Builtin::BarsSince, BARS_SINCE, Returns::Series),
+    sig(Builtin::Defined, X, Returns::Condition),
     sig(Builtin::Abs, X, Returns::Elementwise),
     sig(Builtin::Min, PAIR, Returns::Elementwise),
     sig(Builtin::Max, PAIR, Returns::Elementwise),
@@ -212,6 +214,7 @@ impl Builtin {
             Builtin::Falling => "falling",
             Builtin::Count => "count",
             Builtin::BarsSince => "bars_since",
+            Builtin::Defined => "defined",
             Builtin::Abs => "abs",
             Builtin::Min => "min",
             Builtin::Max => "max",

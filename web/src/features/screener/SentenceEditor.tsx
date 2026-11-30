@@ -12,6 +12,7 @@ import { dropPendingOpen } from "./resultActions";
 import { type ChosenScreen, FIX_INVALID, type ScreenEditing, type ScreenEntry } from "./screenEditing";
 import { removeChosen } from "./useScreenEditing";
 import { draftOf, type ScreenDraft } from "../screen-dialog/screenForm";
+import { useBacktestOpener } from "../backtest-page/fromScreen";
 
 const KEEPS_DRAFT = "닫아도 편집 내용은 남습니다";
 const BLOCKED_HINT = "자료 상태를 확인한 뒤 실행하세요";
@@ -29,6 +30,7 @@ interface EditorProps {
 }
 
 export function SentenceEditor({ screenEditing, chosen, entries, blocked, menu, editing, onEditingChange, onRun }: EditorProps) {
+  const openInBacktest = useBacktestOpener();
   const section = useRef<HTMLElement>(null);
   const head = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
@@ -50,6 +52,7 @@ export function SentenceEditor({ screenEditing, chosen, entries, blocked, menu, 
     { kind: "action", label: "이름 바꾸기", onSelect: () => { renameOpener.current = head.current?.querySelector<HTMLElement>(`[aria-label="${PANEL_MENU}"]`) ?? null; setRename(draft.name); } },
     { kind: "action", label: "복제", icon: <CopyIcon size={14} />, onSelect: () => create(true) },
     { kind: "action", label: "새 조건식", icon: <PlusIcon />, onSelect: () => create() },
+    ...(openInBacktest ? [{ kind: "action" as const, label: "백테스트로 열기", onSelect: () => openInBacktest(chosen.screen) }] : []),
     { kind: "action", label: "지우기", icon: <Icon path={DRAWING_ICONS.trash} size={14} />, danger: true, onSelect: () => void removeChosen(screenEditing, chosen) },
   ];
   const invalid = !checked.ok;

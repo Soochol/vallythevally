@@ -24,11 +24,11 @@ export function SymbolDragOverlay() {
     const onFinish = () => useSymbolDragStore.getState().end();
     window.addEventListener("dragover", onDragOver, true);
     window.addEventListener("dragend", onFinish, true);
-    window.addEventListener("drop", onFinish, true);
+    window.addEventListener("drop", onFinish, false);
     return () => {
       window.removeEventListener("dragover", onDragOver, true);
       window.removeEventListener("dragend", onFinish, true);
-      window.removeEventListener("drop", onFinish, true);
+      window.removeEventListener("drop", onFinish, false);
     };
   }, [payload]);
 

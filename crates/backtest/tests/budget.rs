@@ -73,7 +73,7 @@ fn the_whole_market_over_ten_years_runs_within_the_budget() {
     let signal_time = started.elapsed();
     let pairs: Vec<_> = stocks.iter().copied().zip(signals).collect();
     let started = Instant::now();
-    backtest::simulate(strategy.rules(), &calendar, &pairs).unwrap();
+    backtest::simulate(strategy.rules(), &calendar, pairs).unwrap();
     let simulation_time = started.elapsed();
     println!("신호 {signal_time:?}, 시뮬레이션 {simulation_time:?}");
     let started = Instant::now();

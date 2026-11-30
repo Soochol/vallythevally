@@ -6,6 +6,8 @@ pub struct Program {
     pub graph: Graph,
     pub params: Vec<Param>,
     pub actions: Vec<ActionAt>,
+    pub strategy_span: Option<Span>,
+    pub period_span: Option<Span>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

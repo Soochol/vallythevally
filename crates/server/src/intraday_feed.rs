@@ -79,13 +79,19 @@ impl ProgramTradeCache {
         })
     }
 
-    fn insert(&self, started: CacheTicket, stock: StockCode, entry: CachedProgramTrades) {
-        let (today, now) = (entry.date, entry.fetched_at);
+    fn insert(&self, started: CacheTicket, stock: StockCode, entry: CachedProgramTrades, now: KstTime) {
+        let today = now.kst_date();
         self.entries.keep(started.generation, |entries| {
             if self.epoch.load(Ordering::SeqCst) != started.epoch {
                 return;
             }
             entries.retain(|_, existing| existing.is_fresh(today, now));
+            if !entry.is_fresh(today, now) {
+                return;
+            }
+            if entries.get(&stock).is_some_and(|existing| existing.fetched_at.unix() > entry.fetched_at.unix()) {
+                return;
+            }
             entries.insert(stock, entry);
         });
     }
@@ -385,6 +391,7 @@ async fn program_trades(State(st): State<Arc<AppState>>, Path(code): Path<String
                     skipped_rows: walk.skipped_rows,
                     truncated: walk.truncated,
                 },
+                st.clock.now(),
             );
         }
         return Ok(Json(api::ProgramTradeTimeline {
@@ -908,4 +915,57 @@ async fn walk_older_pages(
         }
     }
     Ok(OlderApiWalk { trades, next_until_sec: None, next_cursor: None })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::clock::kst;
+
+    fn sample_entry(date: KstDate, fetched_at: KstTime, net_quantity: i64) -> CachedProgramTrades {
+        CachedProgramTrades {
+            date,
+            fetched_at,
+            points: vec![api::ProgramTradePoint {
+                time: "09:01:00".to_owned(),
+                price: Some(70_000),
+                buy_quantity: 30,
+                sell_quantity: 10,
+                net_quantity,
+                buy_amount: 2_000_000,
+                sell_amount: 1_000_000,
+                net_amount: 1_000_000,
+            }],
+            skipped_rows: 0,
+            truncated: false,
+        }
+    }
+
+    #[test]
+    fn slow_insert_keeps_newer_other_stock_skips_stale_entry_and_never_overwrites_newer_same_stock() {
+        let generation = SourceGeneration::default();
+        let cache = ProgramTradeCache::with_generation(generation);
+        let day = KstDate::new(2026, 11, 9).unwrap();
+        let at = |secs: u32| kst(day, 9, 0, secs);
+        let samsung = StockCode::parse("005930").unwrap();
+        let sk = StockCode::parse("000660").unwrap();
+
+        let slow_ticket = cache.ticket();
+        let fast_ticket = cache.ticket();
+        cache.insert(fast_ticket, sk, sample_entry(day, at(2), 55), at(2));
+        cache.insert(slow_ticket, samsung, sample_entry(day, at(0), 10), at(3));
+
+        assert_eq!(cache.get(sk, day, at(4)).map(|e| e.points[0].net_quantity), Some(55));
+        assert_eq!(cache.get(samsung, day, at(4)).map(|e| e.points[0].net_quantity), Some(10));
+
+        let older_ticket = cache.ticket();
+        let newer_ticket = cache.ticket();
+        cache.insert(newer_ticket, samsung, sample_entry(day, at(6), 88), at(6));
+        cache.insert(older_ticket, samsung, sample_entry(day, at(5), 11), at(7));
+        assert_eq!(cache.get(samsung, day, at(8)).map(|e| e.points[0].net_quantity), Some(88));
+
+        let expired_ticket = cache.ticket();
+        cache.insert(expired_ticket, sk, sample_entry(day, at(0), 99), at(20));
+        assert!(cache.get(sk, day, at(20)).is_none());
+    }
 }

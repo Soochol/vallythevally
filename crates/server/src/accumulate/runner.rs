@@ -315,7 +315,7 @@ impl AccumulateService {
     }
 
     pub async fn run_due_once(&self) -> Result<Vec<AccumulateRun>, StoreError> {
-        self.core.run_due_once().await
+        self.core.run_due_once_at(self.core.clock.now()).await
     }
 
     pub async fn sync_fills_once(&self) -> Result<Vec<AccumulateRun>, StoreError> {
@@ -459,8 +459,7 @@ impl RunnerCore {
         }
     }
 
-    async fn settle_past_pending_days(&self) -> Result<(), StoreError> {
-        let today = self.clock.now().kst_date();
+    async fn settle_past_pending_days(&self, today: KstDate) -> Result<(), StoreError> {
         let past_days = self.store.pending_days_before(today).await?;
         for day in past_days {
             self.reconcile_pending_on(day, true).await?;
@@ -468,10 +467,9 @@ impl RunnerCore {
         Ok(())
     }
 
-    async fn run_due_once(&self) -> Result<Vec<AccumulateRun>, StoreError> {
+    async fn run_due_once_at(&self, now: KstTime) -> Result<Vec<AccumulateRun>, StoreError> {
         let _guard = self.serialize.lock().await;
         self.ensure_closed_days_loaded().await?;
-        let now = self.clock.now();
         let today = now.kst_date();
         if !self.is_trading_day(today) {
             return Ok(Vec::new());
@@ -494,7 +492,7 @@ impl RunnerCore {
 
         let mut recorded = Vec::new();
         for rule in candidates {
-            let step_now = self.clock.now();
+            let step_now = self.clock.now().max(now);
             let run_at = scheduled_time(today, rule.at_minute);
             if step_now >= cutoff {
                 if let Some(run) = self.record_missed(&rule, today, step_now).await? {
@@ -929,9 +927,8 @@ impl RunnerCore {
         Ok(Some(run))
     }
 
-    async fn next_wake_time(&self) -> Result<KstTime, StoreError> {
+    async fn next_wake_time_from(&self, now: KstTime) -> Result<KstTime, StoreError> {
         self.ensure_closed_days_loaded().await?;
-        let now = self.clock.now();
         let today = now.kst_date();
         let mut next = next_day_check(today);
         let has_past_pending = !self.store.pending_days_before(today).await?.is_empty();
@@ -955,7 +952,7 @@ impl RunnerCore {
             .into_iter()
             .filter(|rule| rule.enabled && !ran_today.contains(&rule.id) && due_on(rule.cycle, today, |day| self.is_trading_day(day)))
             .map(|rule| (rule.created_at, scheduled_time(today, rule.at_minute)))
-            .filter(|&(created_at, run_at)| created_at <= run_at.unix() && run_at > now)
+            .filter(|&(created_at, run_at)| created_at <= run_at.unix())
             .map(|(_, run_at)| run_at)
             .min();
         Ok(earliest.map_or(next, |at| at.min(next)))
@@ -985,24 +982,32 @@ async fn scheduler_loop(core: Arc<RunnerCore>, mut wake_rx: watch::Receiver<u64>
     let mut account_changes = core.env.subscribe_account_changes();
     loop {
         let _ = *wake_rx.borrow_and_update();
-        if let Err(error) = core.settle_past_pending_days().await {
+        let tick_now = core.clock.now();
+        let today = tick_now.kst_date();
+        let mut had_error = false;
+        if let Err(error) = core.settle_past_pending_days(today).await {
             tracing::warn!(%error, "이전 관측일 주식 모으기 정산을 처리하지 못했습니다");
+            had_error = true;
         }
-        if let Err(error) = core.run_due_once().await {
+        if let Err(error) = core.run_due_once_at(tick_now).await {
             tracing::warn!(%error, "주식 모으기 예정 실행을 처리하지 못했습니다");
+            had_error = true;
         }
-        let now = core.clock.now();
-        let today = now.kst_date();
-        if now >= eod_settle_time(today)
+        if tick_now >= eod_settle_time(today)
             && let Err(error) = core.reconcile_pending_on(today, true).await
         {
             tracing::warn!(%error, "주식 모으기 장 마감 정산을 처리하지 못했습니다");
+            had_error = true;
         }
-        let next_wake = match core.next_wake_time().await {
-            Ok(at) => at,
-            Err(error) => {
-                tracing::warn!(%error, "주식 모으기 다음 실행 시각을 계산하지 못했습니다");
-                core.clock.now().plus_secs(SETTLE_RETRY_SECS)
+        let next_wake = if had_error {
+            core.clock.now().plus_secs(SETTLE_RETRY_SECS)
+        } else {
+            match core.next_wake_time_from(tick_now).await {
+                Ok(at) => at,
+                Err(error) => {
+                    tracing::warn!(%error, "주식 모으기 다음 실행 시각을 계산하지 못했습니다");
+                    core.clock.now().plus_secs(SETTLE_RETRY_SECS)
+                }
             }
         };
         tokio::select! {
@@ -1063,5 +1068,223 @@ mod tests {
             exec("0000099999", OrderSide::Buy, 5, 50_000),
         ];
         assert_eq!(aggregate_fills("00012345", &executions), (3, Won(151_000)));
+    }
+
+    struct StubEnv {
+        executions_fail: bool,
+    }
+
+    impl AccumulateEnv for StubEnv {
+        fn is_trading_day(&self, _day: KstDate) -> bool {
+            true
+        }
+
+        fn account_readiness<'a>(&'a self, _account_ref: &'a str) -> BoxFuture<'a, AccountReadiness> {
+            Box::pin(async { AccountReadiness { available: true, confirm_won: 100_000_000 } })
+        }
+
+        fn symbol_status<'a>(&'a self, _code: StockCode) -> BoxFuture<'a, SymbolStatus> {
+            Box::pin(async { SymbolStatus { halted: false, vi_active: false } })
+        }
+
+        fn quote<'a>(&'a self, _code: StockCode, _order_kind: OrderKind) -> BoxFuture<'a, QuoteSnapshot> {
+            Box::pin(async { QuoteSnapshot { current_won: Some(Won(50_000)), best_ask_won: Some(Won(50_100)) } })
+        }
+
+        fn buying_power<'a>(&'a self, _account_ref: &'a str, _code: StockCode, _price_won: Won) -> BoxFuture<'a, Option<Won>> {
+            Box::pin(async { Some(Won(10_000_000)) })
+        }
+
+        fn place_order<'a>(&'a self, _input: api::OrderPlaceInput) -> BoxFuture<'a, Result<PlacedOrder, TradingError>> {
+            Box::pin(async { Err(TradingError::Off) })
+        }
+
+        fn order_command<'a>(&'a self, command_id: &'a str) -> BoxFuture<'a, Option<PlacedOrder>> {
+            let command_id = command_id.to_owned();
+            Box::pin(async move {
+                Some(PlacedOrder {
+                    command: api::OrderCommand {
+                        command_id,
+                        account_ref: "acc-1".into(),
+                        kind: api::OrderCommandKind::Buy,
+                        code: Some("005930".into()),
+                        venue: Some(api::Venue::Krx),
+                        quantity: Some(2),
+                        price: Some(50_000),
+                        target_order_no: None,
+                        state: OrderCommandState::Accepted,
+                        reason: None,
+                        order_no: Some("0000123".into()),
+                        reconciled: false,
+                        created_at: api::UnixSeconds(0),
+                        updated_at: api::UnixSeconds(0),
+                    },
+                    market_closed: false,
+                })
+            })
+        }
+
+        fn executions_on<'a>(&'a self, _account_ref: &'a str, _day: KstDate) -> BoxFuture<'a, Result<Vec<api::TradingExecution>, TradingError>> {
+            let fail = self.executions_fail;
+            Box::pin(async move { if fail { Err(TradingError::Off) } else { Ok(Vec::new()) } })
+        }
+    }
+
+    fn test_rule(id: &str, created_at: i64, at_minute: super::super::types::AtMinute) -> AccumulateRule {
+        AccumulateRule {
+            id: id.into(),
+            code: StockCode::parse("005930").unwrap(),
+            account_ref: "acc-1".into(),
+            basis: Basis::Amount(Won(100_000)),
+            cycle: super::super::types::Cycle::Daily,
+            at_minute,
+            order_kind: OrderKind::Market,
+            price_cap_won: None,
+            carry_enabled: true,
+            carry_won: Won::ZERO,
+            mode: RuleMode::DryRun,
+            enabled: true,
+            total_quantity: 0,
+            total_cost_won: Won::ZERO,
+            created_at,
+            updated_at: created_at,
+        }
+    }
+
+    #[tokio::test]
+    async fn boundary_tick_crossing_scheduled_minute_does_not_skip_to_next_day() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = crate::db::AppDb::open(&dir.path().join("vally.db")).await.unwrap();
+        let store = AccumulateStore::new(db);
+        let monday = KstDate::new(2026, 11, 30).unwrap();
+        let clock = Clock::frozen(crate::clock::kst(monday, 9, 4, 59));
+        let service = AccumulateService::new(store.clone(), clock.clone(), Arc::new(StubEnv { executions_fail: false }), None);
+
+        let rule = test_rule("r-0905", crate::clock::kst(monday, 8, 0, 0).unix(), super::super::types::AtMinute::from_hm(9, 5).unwrap());
+        store.create_rule(&rule).await.unwrap();
+
+        let tick_now = service.core.clock.now();
+        assert!(service.core.run_due_once_at(tick_now).await.unwrap().is_empty());
+
+        clock.jump(1);
+        let expected_run_at = crate::clock::kst(monday, 9, 5, 0);
+        let wake = service.core.next_wake_time_from(tick_now).await.unwrap();
+        assert_eq!(wake, expected_run_at);
+        assert_eq!(service.core.next_wake_time_from(expected_run_at).await.unwrap(), expected_run_at);
+
+        tokio::time::timeout(std::time::Duration::from_secs(1), service.core.clock.sleep_until(wake))
+            .await
+            .expect("경계 시각이 지났으면 즉시 깨어나야 한다");
+
+        let runs = service.core.run_due_once_at(service.core.clock.now()).await.unwrap();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].rule_id, "r-0905");
+        assert_eq!(runs[0].outcome, Outcome::DryRun);
+        assert_eq!(service.core.next_wake_time_from(service.core.clock.now()).await.unwrap(), next_day_check(monday));
+    }
+
+    #[tokio::test]
+    async fn boundary_tick_crossing_eod_settle_time_does_not_skip_to_next_day_and_does_not_busy_loop() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = crate::db::AppDb::open(&dir.path().join("vally.db")).await.unwrap();
+        let store = AccumulateStore::new(db);
+        let monday = KstDate::new(2026, 11, 30).unwrap();
+        let clock = Clock::frozen(crate::clock::kst(monday, 15, 39, 59));
+        let service = AccumulateService::new(store.clone(), clock.clone(), Arc::new(StubEnv { executions_fail: true }), None);
+
+        let rule = test_rule("r-eod", crate::clock::kst(monday, 8, 0, 0).unix(), super::super::types::AtMinute::from_hm(9, 5).unwrap());
+        store.create_rule(&rule).await.unwrap();
+        let stamp = crate::clock::kst(monday, 9, 5, 0).unix();
+        store
+            .record_run(&NewRun {
+                rule_id: rule.id.clone(),
+                trading_day: monday,
+                trigger: RunTrigger::Scheduled,
+                outcome: Outcome::Pending,
+                reason: None,
+                code: rule.code,
+                account_ref: rule.account_ref.clone(),
+                quantity: 2,
+                price_won: Won(50_000),
+                amount_won: Won(100_000),
+                filled_quantity: 0,
+                filled_amount_won: Won::ZERO,
+                command_id: Some("acc-r-eod-20261130".into()),
+                notified: false,
+                created_at: stamp,
+                updated_at: stamp,
+            })
+            .await
+            .unwrap();
+
+        let tick_now = service.core.clock.now();
+        assert!(tick_now < eod_settle_time(monday));
+
+        clock.jump(1);
+        let wake = service.core.next_wake_time_from(tick_now).await.unwrap();
+        assert_eq!(wake, eod_settle_time(monday));
+        tokio::time::timeout(std::time::Duration::from_secs(1), service.core.clock.sleep_until(wake))
+            .await
+            .expect("15:40 경계가 지났으면 즉시 깨어나야 한다");
+
+        let eod_now = service.core.clock.now();
+        assert!(service.core.reconcile_pending_on(monday, true).await.unwrap().is_empty());
+        assert_eq!(service.core.next_wake_time_from(eod_now).await.unwrap(), eod_now.plus_secs(SETTLE_RETRY_SECS));
+    }
+
+    #[tokio::test]
+    async fn scheduler_loop_settles_eod_across_1540_boundary() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = crate::db::AppDb::open(&dir.path().join("vally.db")).await.unwrap();
+        let store = AccumulateStore::new(db);
+        let monday = KstDate::new(2026, 11, 30).unwrap();
+        let clock = Clock::frozen(crate::clock::kst(monday, 15, 39, 59));
+        let service = AccumulateService::new(store.clone(), clock.clone(), Arc::new(StubEnv { executions_fail: false }), None);
+
+        let rule = test_rule("r-eod-loop", crate::clock::kst(monday, 8, 0, 0).unix(), super::super::types::AtMinute::from_hm(9, 5).unwrap());
+        store.create_rule(&rule).await.unwrap();
+        let stamp = crate::clock::kst(monday, 9, 5, 0).unix();
+        store
+            .record_run(&NewRun {
+                rule_id: rule.id.clone(),
+                trading_day: monday,
+                trigger: RunTrigger::Scheduled,
+                outcome: Outcome::Pending,
+                reason: None,
+                code: rule.code,
+                account_ref: rule.account_ref.clone(),
+                quantity: 2,
+                price_won: Won(50_000),
+                amount_won: Won(100_000),
+                filled_quantity: 0,
+                filled_amount_won: Won::ZERO,
+                command_id: Some("acc-r-eod-loop-20261130".into()),
+                notified: false,
+                created_at: stamp,
+                updated_at: stamp,
+            })
+            .await
+            .unwrap();
+
+        let mut events = service.subscribe_events();
+        let handle = service.spawn_scheduler();
+        tokio::task::yield_now().await;
+        clock.jump(1);
+
+        let settled = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                if let Ok(AccumulateEvent::RunRecorded(run)) = events.recv().await {
+                    return run;
+                }
+            }
+        })
+        .await
+        .expect("15:40 정산 이벤트를 기다리다 시간이 지났습니다");
+        assert_eq!(settled.rule_id, "r-eod-loop");
+        assert_eq!(settled.outcome, Outcome::Skipped);
+        assert_eq!(settled.reason, Some(SkipReason::Unfilled));
+
+        drop(service);
+        handle.await.unwrap();
     }
 }
