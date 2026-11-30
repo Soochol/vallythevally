@@ -41,7 +41,9 @@
 | `VALLY_PUBLIC_LIGHT_COST` | 0.1 | 메모리만 읽는 경로(종목 하나 조회, 종목 검색, 스크리너 상태, 서버 모드)가 한 번에 쓰는 양 |
 | `VALLY_PUBLIC_TOTAL_RATE`, `_TOTAL_BURST` | 초당 200, 400 | 로그인한 요청 전체 버킷 |
 | `VALLY_PUBLIC_ANON_RATE`, `_ANON_BURST` | 초당 5, 20 | 익명 요청 전체 버킷(로그인 시작, callback, 세션 조회, 401 응답) |
-| `VALLY_PUBLIC_LOGIN_PER_MINUTE` | 30 | 로그인 시작 버킷 |
+| `VALLY_PUBLIC_LOGIN_PER_MINUTE` | 30 | 로그인 시작 전체 버킷 |
+| `VALLY_PUBLIC_CLIENT_IP_HEADER` | 없음 | 프록시가 채우는 단일 클라이언트 IP 헤더 이름(예: `CF-Connecting-IP`). 비어 있거나 없으면 IP 헤더를 읽지 않는다. 설정한 헤더 하나만 읽고 `X-Forwarded-For` 같은 다른 헤더는 무시한다 |
+| `VALLY_PUBLIC_LOGIN_PER_IP_PER_MINUTE` | 10 | `VALLY_PUBLIC_CLIENT_IP_HEADER`가 설정됐을 때 같은 IP의 로그인 시작 분당 한도 |
 | `VALLY_PUBLIC_MAX_IN_FLIGHT` | 64 | 전체 동시 처리 |
 | `VALLY_PUBLIC_ACCOUNT_IN_FLIGHT` | 8 | 계정당 동시 처리 |
 | `VALLY_PUBLIC_ANON_IN_FLIGHT` | 16 | 익명 동시 처리 |
@@ -86,6 +88,7 @@
 VALLY_SHARED_DATA_DIR=<수집 데몬이 공용 자료를 쓰는 절대 경로>
 VALLY_PUBLIC_BIND=127.0.0.1:<공개 포트>
 VALLY_PUBLIC_ORIGIN=https://tikk.trading
+VALLY_PUBLIC_CLIENT_IP_HEADER=CF-Connecting-IP
 VALLY_PUBLIC_GOOGLE_CLIENT_ID=<Google client id>
 VALLY_PUBLIC_GOOGLE_CLIENT_SECRET=<Google client secret>
 VALLY_PUBLIC_NAVER_CLIENT_ID=<Naver client id>
@@ -138,7 +141,7 @@ P3 확인 목록:
 
 P4 확인 목록:
 
-- `https://tikk.trading`으로 들어오는 요청의 `Host` 모양과 `CF-Connecting-IP` 헤더를 확인한다. 지금 코드는 IP 헤더를 믿지 않고 엣지 제한과 전체 버킷만 쓴다.
+- `https://tikk.trading`으로 들어오는 요청의 `Host` 모양과 `CF-Connecting-IP` 헤더를 확인한다. `VALLY_PUBLIC_CLIENT_IP_HEADER=CF-Connecting-IP`로 앱 안 IP별 로그인 시작 버킷(`VALLY_PUBLIC_LOGIN_PER_IP_PER_MINUTE`)을 켜고 `X-Forwarded-For` 등 다른 헤더는 무시한다.
 - 테스트 계정으로 Google·네이버 로그인 왕복과 실패 경로(취소, state 재사용, 만료 state, 다른 브라우저 callback), 탈퇴 뒤 재가입을 확인한다.
 - 응답 헤더(`Set-Cookie`의 `__Host-`·`Secure`·`HttpOnly`·`SameSite=Lax`, HSTS)와 `journalctl` 로그에 secret·code·state·토큰이 남지 않는지 확인한다.
 - 바깥망에서 운영자 라우트가 404이고 운영자 주소(`*.ts.net`)는 tailnet 전용으로 남아 있는지 확인한다.
@@ -170,7 +173,7 @@ P5 되돌리기: `cloudflared` 서비스를 멈추고, 공개 설정(`VALLY_PUBL
 ## 받아들일 한계
 
 - **같은 프로세스.** 공개 처리 중 panic이 운영자 쪽과 나눠 쓰는 `std::sync::Mutex`를 오염시키면 운영자 쪽도 계속 실패할 수 있다. 공개 라우터는 panic을 잡고(`500`), 동시 처리와 시간 상한으로 자원 고갈을 막지만 구조로 없애지는 못한다.
-- **IP를 모름.** 지금 코드는 클라이언트 IP 헤더를 믿지 않아 로그인 시작 버킷을 한 사람이 다 쓸 수 있다. 운영에서는 Cloudflare 엣지 속도 제한을 먼저 걸고, 후속 작업(`public-client-ip`)에서 신뢰할 단일 헤더(`CF-Connecting-IP`) 기반 IP별 버킷을 더한다.
+- **프록시 헤더 전제.** `VALLY_PUBLIC_CLIENT_IP_HEADER`를 설정하지 않으면 클라이언트 IP를 알지 못해 로그인 시작 전체 버킷을 한 사람이 다 쓸 수 있다. 설정할 때는 루프백에 묶인 공개 리스너 앞에 그 헤더를 덮어쓰는 프록시(예: Cloudflare Tunnel의 `CF-Connecting-IP`)만 연결해야 한다.
 - **엣지 TLS 종료.** Cloudflare Tunnel은 Cloudflare 엣지에서 TLS를 끝낸다. 쿠키와 토큰이 Cloudflare 엣지를 평문으로 지나고 서울 PoP 경유 구간이 더해진다([ADR 0059](adr/0059-public-entrance-is-tikk-trading-through-cloudflare-tunnel.md)).
 - **오래된 브라우저의 `no-cors` `GET`.** `Sec-Fetch-Site`를 보내지 않는 브라우저의 Origin 없는 `GET`은 운영자 리스너에 닿는다. 응답은 읽히지 않는다.
 - **가입 상한 선점.** 가입 100명이 차면 새 가입이 막힌다. 차단 목록이 있으므로 받아들인다.

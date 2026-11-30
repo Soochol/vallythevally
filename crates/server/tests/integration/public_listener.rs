@@ -1057,6 +1057,114 @@ async fn the_login_start_bucket_is_its_own_and_retry_at_matches_retry_after() {
 }
 
 #[tokio::test]
+async fn login_start_per_ip_bucket_reads_only_the_configured_header_and_uses_the_clock() {
+    let work = Work::new();
+    let idp = start_idp().await;
+    let site = Spec::new(&work, &idp)
+        .env(&[
+            ("VALLY_PUBLIC_CLIENT_IP_HEADER", "CF-Connecting-IP"),
+            ("VALLY_PUBLIC_LOGIN_PER_IP_PER_MINUTE", "2"),
+            ("VALLY_PUBLIC_LOGIN_PER_MINUTE", "30"),
+        ])
+        .frozen_clock()
+        .start()
+        .await;
+
+    for (turn, spoofed) in ["198.51.100.1", "198.51.100.2"].iter().enumerate() {
+        let reply = Reply::of(
+            site.public_get("/v1/session/google/start")
+                .header("CF-Connecting-IP", "203.0.113.1")
+                .header("X-Forwarded-For", *spoofed)
+                .send()
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_ne!(reply.status, 429, "{turn}번째");
+    }
+
+    let refused = Reply::of(
+        site.public_get("/v1/session/google/start")
+            .header("CF-Connecting-IP", "203.0.113.1")
+            .header("X-Forwarded-For", "198.51.100.3")
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(refused.status, 429);
+    assert_retry_matches(&site, &refused);
+
+    let other_ip = Reply::of(
+        site.public_get("/v1/session/google/start")
+            .header("CF-Connecting-IP", "203.0.113.2")
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_ne!(other_ip.status, 429, "다른 IP는 영향을 받지 않는다");
+
+    for turn in 0..3 {
+        let ignored_xff = Reply::of(
+            site.public_get("/v1/session/google/start")
+                .header("X-Forwarded-For", "203.0.113.1")
+                .send()
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_ne!(ignored_xff.status, 429, "설정하지 않은 X-Forwarded-For는 무시한다({turn})");
+    }
+
+    let wait: i64 = refused.header("retry-after").unwrap().parse().unwrap();
+    site.jump(wait);
+    let again = Reply::of(
+        site.public_get("/v1/session/google/start")
+            .header("CF-Connecting-IP", "203.0.113.1")
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_ne!(again.status, 429, "Retry-After({wait}초)만큼 시계를 넘기면 다시 받는다: {}", head(&again.text()));
+}
+
+#[tokio::test]
+async fn without_client_ip_header_login_start_ignores_forwarded_headers() {
+    let work = Work::new();
+    let idp = start_idp().await;
+    let site = Spec::new(&work, &idp)
+        .env(&[("VALLY_PUBLIC_LOGIN_PER_IP_PER_MINUTE", "1"), ("VALLY_PUBLIC_LOGIN_PER_MINUTE", "3")])
+        .frozen_clock()
+        .start()
+        .await;
+
+    for turn in 0..3 {
+        let reply = Reply::of(
+            site.public_get("/v1/session/google/start")
+                .header("CF-Connecting-IP", "203.0.113.1")
+                .header("X-Forwarded-For", "203.0.113.1")
+                .send()
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_ne!(reply.status, 429, "헤더 설정이 없으면 기존 전체 버킷만 적용한다({turn})");
+    }
+    let refused = Reply::of(
+        site.public_get("/v1/session/google/start")
+            .header("CF-Connecting-IP", "203.0.113.2")
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(refused.status, 429);
+    assert_retry_matches(&site, &refused);
+}
+
+#[tokio::test]
 async fn anonymous_requests_over_the_anonymous_in_flight_cap_leave_signed_in_accounts_alone() {
     let work = Work::new();
     let idp = start_idp().await;
