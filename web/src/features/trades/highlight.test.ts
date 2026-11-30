@@ -3,13 +3,16 @@ import type { TradeRow, TradeSide } from "./tape";
 import {
   activeTiers,
   DEFAULT_TRADE_HIGHLIGHT,
+  formatTierWon,
   HIGHLIGHT_PRESETS,
   highlightTier,
+  nextTierWon,
   NO_TIERS,
   parseTradeHighlight,
   presetOf,
   sameTradeHighlight,
 } from "./highlight";
+import { parseWonInput } from "../../lib/won";
 
 const trade = (price: number, quantity: number, side: TradeSide = "buy"): TradeRow => ({
   kind: "trade",
@@ -126,5 +129,22 @@ describe("체결 하이라이트 설정 파서·프리셋·활성 티어", () =>
     expect(sameTradeHighlight(DEFAULT_TRADE_HIGHLIGHT, { enabled: false, tiersWon: [30_000_000, 100_000_000, 300_000_000] })).toBe(false);
     expect(sameTradeHighlight(DEFAULT_TRADE_HIGHLIGHT, { enabled: true, tiersWon: [30_000_000, 100_000_000] })).toBe(false);
     expect(sameTradeHighlight(DEFAULT_TRADE_HIGHLIGHT, { enabled: true, tiersWon: [30_000_000, 100_000_000, 400_000_000] })).toBe(false);
+  });
+
+  test("formatTierWon은 입력 파서와 왕복하고 nextTierWon은 오름차순 다음 단을 만든다", () => {
+    for (const [won, text] of [
+      [10_000_000, "1천만"],
+      [30_000_000, "3천만"],
+      [35_000_000, "3,500만"],
+      [100_000_000, "1억"],
+      [150_000_000, "1.5억"],
+      [1_000_000_000, "10억"],
+    ] as const) {
+      expect(formatTierWon(won)).toBe(text);
+      expect(parseWonInput(text, { clampMin: false })).toBe(won);
+    }
+    expect(nextTierWon([30_000_000])).toBe(100_000_000);
+    expect(nextTierWon([30_000_000, 100_000_000])).toBe(300_000_000);
+    expect(nextTierWon([500_000_000])).toBe(1_000_000_000);
   });
 });

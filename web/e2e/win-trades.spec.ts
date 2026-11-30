@@ -238,7 +238,7 @@ test.describe("체결 창 띠 반응형", () => {
   const TRADES_STRIP_ROW_HEIGHT = 32;
   const SHORT_WINDOW_HEIGHT = 250;
   const TALL_WINDOW_HEIGHT = 320;
-  const NARROW_STRIP_WIDTHS = [240, 300, 330];
+  const NARROW_STRIP_WIDTHS = [240, 280, 300, 330, 360, 420];
   const LONG_STRENGTH = 123.45;
   const LONG_QUANTITY = 12_000_000;
   const printOf = (second: number): TradePrint => ({ time: `10:00:${String(second).padStart(2, "0")}`, price: 71_000 + 100 * second, quantity: 10 + second, exchange: "krx" });
@@ -304,6 +304,7 @@ test.describe("체결 창 띠 반응형", () => {
       const strength = one("[data-testid=trade-strength]");
       const cumulative = one("[data-testid=trade-cumulative]");
       const badge = one("[data-testid=trade-integrated-only]");
+      const gear = one("[data-testid=trades-settings-button]");
       const buttons = [...window.querySelectorAll<HTMLElement>(".ui-seg button")];
       const names = [...window.querySelectorAll<HTMLElement>(".tr-strips .tr-name")];
       return {
@@ -316,6 +317,7 @@ test.describe("체결 창 띠 반응형", () => {
         cumulativeInside: cumulative !== null && inside(cumulative),
         cumulativeEllipsis: cumulative !== null && getComputedStyle(cumulative).textOverflow === "ellipsis",
         buttonsInside: buttons.length === 3 && buttons.every(inside),
+        gearInside: gear !== null && inside(gear),
         badgeInside: badge === null ? null : inside(badge),
         namesKept: names.length === 3 && names.every((name) => getComputedStyle(name).display !== "none" && (name.textContent ?? "").trim() !== ""),
       };
@@ -334,7 +336,7 @@ test.describe("체결 창 띠 반응형", () => {
 
   async function expectNarrowStrip(page: Page, where: string, integrated: boolean) {
     await expect.poll(async () => (await stripFit(page)).stripsHeight, { message: where }).toBe(TRADES_STRIP_ROW_HEIGHT);
-    const settled = async () => { const fit = await stripFit(page); return fit.strengthInside && fit.cumulativeInside && fit.buttonsInside && fit.namesKept && (!integrated || fit.badgeInside === true); };
+    const settled = async () => { const fit = await stripFit(page); return fit.strengthInside && fit.cumulativeInside && fit.buttonsInside && fit.gearInside && fit.namesKept && (!integrated || fit.badgeInside === true); };
     await expect.poll(settled, { message: where }).toBe(true);
     const fit = await stripFit(page);
     const note = `${where} ${JSON.stringify(fit)}`;
@@ -382,4 +384,100 @@ test.describe("체결 창 띠 반응형", () => {
     await floating.evaluate((element, size) => { element.style.width = `${size.width}px`; element.style.height = `${size.height}px`; }, { width: NARROW_STRIP_WIDTHS[0]!, height: SHORT_WINDOW_HEIGHT });
     await expectNarrowStrip(page, "떠 있는 창 220px 통합 기준", true);
   });
+});
+
+test("체결 하이라이트는 10호가·호가주문·체결창에 함께 적용되고 팝오버로 끄면 사라지며 새로고침 후에도 유지된다", async ({ page, scenario }) => {
+  await page.clock.setFixedTime(new Date(scenario.now));
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [
+    { id: "cell-0", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS },
+    { id: "trades", link: "a", kind: "trades" },
+    { id: "book", link: "a", kind: "book" },
+    { id: "order", link: "a", kind: "order", venue: "krx" },
+  ];
+  scenario.documents.saveLayout({
+    ...layout,
+    windows,
+    placement: {
+      v: 1,
+      dock: {
+        root: {
+          kind: "split",
+          dir: "row",
+          ratio: 0.25,
+          first: { kind: "group", id: "g-chart", tabs: ["cell-0"], active: "cell-0" },
+          second: {
+            kind: "split",
+            dir: "row",
+            ratio: 0.34,
+            first: { kind: "group", id: "g-trades", tabs: ["trades"], active: "trades" },
+            second: {
+              kind: "split",
+              dir: "row",
+              ratio: 0.5,
+              first: { kind: "group", id: "g-book", tabs: ["book"], active: "book" },
+              second: { kind: "group", id: "g-order", tabs: ["order"], active: "order" },
+            },
+          },
+        },
+        floats: [],
+      },
+      canvas: null,
+    },
+    revision: layout.revision + 1,
+  });
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", { body: { symbol: "005930", venue: "combined", trades: [], skippedRows: 0 } });
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/order-book", {
+    body: {
+      symbol: "005930",
+      asks: Array.from({ length: 10 }, (_, i) => ({ price: 100_100 + 100 * i, quantity: 10 + i })),
+      bids: Array.from({ length: 10 }, (_, i) => ({ price: 100_000 - 100 * i, quantity: 20 + i })),
+      totalAskQuantity: 1_000,
+      totalBidQuantity: 2_000,
+      afterHoursAskQuantity: null,
+      afterHoursBidQuantity: null,
+      bookTime: null,
+      expected: null,
+    },
+  });
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/fundamentals", {
+    body: { symbol: "005930", upperLimit: 130_000, lowerLimit: 70_000, marketCap: 600_000_000_000_000, listedShares: 5_900_000_000 },
+  });
+  pinQuote(scenario, "005930", 100_000, 1_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+
+  await expect(page.getByTestId("trades-window")).toBeVisible();
+  await expect(page.getByTestId("book-window")).toBeVisible();
+  await expect(page.getByTestId("order-window")).toBeVisible();
+
+  await pollSaved(() => scenario.live.messages.filter((m) => m.type === "subscribe_feed" && m.kind === "trades" && m.symbol === "005930").length).toBeGreaterThanOrEqual(3);
+  const subs = scenario.live.messages.flatMap((m) => (m.type === "subscribe_feed" && m.kind === "trades" && m.symbol === "005930" ? [m.sub] : []));
+  for (const sub of subs) {
+    scenario.live.emit({
+      type: "feed_trades",
+      sub,
+      seq: 1,
+      trades: [{ t: scenario.now / 1000 + 1, price: 100_000, qty: 3_000, venue: "krx", strength: 120 }],
+    });
+  }
+
+  await expect(page.getByTestId("trades-window").getByTestId("trade-row").first()).toHaveAttribute("data-hl", "3");
+  await expect(page.getByTestId("book-window").getByTestId("ladder-trade").first()).toHaveAttribute("data-hl", "3");
+  await expect(page.getByTestId("order-window").getByTestId("ladder-trade").first()).toHaveAttribute("data-hl", "3");
+
+  await page.getByTestId("trades-settings-button").click();
+  const pop = page.getByTestId("trades-settings");
+  await expect(pop).toContainText("10호가·호가주문·체결창에 적용");
+  await pop.getByRole("checkbox", { name: "체결 하이라이트" }).click();
+
+  await expect(page.getByTestId("trades-window").getByTestId("trade-row").first()).not.toHaveAttribute("data-hl");
+  await expect(page.getByTestId("book-window").getByTestId("ladder-trade").first()).not.toHaveAttribute("data-hl");
+  await expect(page.getByTestId("order-window").getByTestId("ladder-trade").first()).not.toHaveAttribute("data-hl");
+  await pollSaved(() => (scenario.documents.uiState() as { tradeHighlight?: { enabled: boolean } }).tradeHighlight?.enabled).toBe(false);
+
+  await page.reload();
+  await expect(page.getByTestId("trades-window")).toBeVisible();
+  await page.getByTestId("trades-settings-button").click();
+  await expect(page.getByTestId("trades-settings").getByRole("checkbox", { name: "체결 하이라이트" })).not.toBeChecked();
 });

@@ -18,6 +18,7 @@ import { useWindowedRows } from "../market-window/useWindowedRows";
 import { EmptyState } from "../overlay/State";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { TradeRow } from "./TradeRow";
+import { TradesSettingsPopover } from "./TradesSettingsPopover";
 import { cumulativeDayVolume, formatSecond, MIN_AMOUNT_OPTIONS, minAmountWon, recentBuySell, visibleEntries, type MinAmountKey } from "./tape";
 import { useTradeTape } from "./useTradeTape";
 import "./trades.css";
@@ -83,6 +84,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
           <span className="tr-name tr-min-label">최소 금액</span>
           <Segmented<MinAmountKey> label="최소 체결 금액" options={MIN_AMOUNT_OPTIONS} value={minKey} onChange={setMinKey} />
           {integratedOnly && <span className="mw-integrated" data-testid="trade-integrated-only" title="이 종목은 선택한 거래소로 조회되지 않아 통합 값을 보입니다"><span>통합</span><span className="tr-detail"> 기준</span></span>}
+          <TradesSettingsPopover />
         </div>
       </div>
       {isLive && history === "failed" && <Notice tone="danger" className="mw-notice" action={{ label: "다시 시도", onClick: retry }}>당일 체결을 불러오지 못했습니다</Notice>}

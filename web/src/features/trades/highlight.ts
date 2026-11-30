@@ -85,3 +85,18 @@ export function sameTradeHighlight(a: TradeHighlight, b: TradeHighlight): boolea
     a.tiersWon.every((won, index) => won === b.tiersWon[index])
   );
 }
+
+export function formatTierWon(won: number): string {
+  if (won >= 100_000_000) {
+    const eok = won / 100_000_000;
+    return `${Number.isInteger(eok) ? eok : Number(eok.toFixed(2))}억`;
+  }
+  if (won >= 10_000_000 && won % 10_000_000 === 0) return `${won / 10_000_000}천만`;
+  return `${Math.round(won / 10_000).toLocaleString("ko-KR")}만`;
+}
+
+export function nextTierWon(tiersWon: readonly number[]): number {
+  const last = tiersWon[tiersWon.length - 1] ?? BASE_TIERS[0]!;
+  const fallback = BASE_TIERS[tiersWon.length] ?? last * 2;
+  return fallback > last ? fallback : last * 2;
+}

@@ -3,6 +3,7 @@ import { CogIcon } from "../icons";
 import { LadderSpacingField } from "../order/LadderSpacingField";
 import type { OrderSettings } from "../order/orderSettings";
 import { Popover } from "../overlay/Popover";
+import { TradeHighlightField } from "../trades/TradeHighlightField";
 import { setLadderRate } from "../workspace/canvasCommands";
 
 interface Props {
@@ -68,6 +69,7 @@ export function BookSettingsPopover({ settings, onChange }: Props) {
             />
             호가 사이 빈 가격 건너뛰기
           </label>
+          <TradeHighlightField />
         </Popover>
       )}
     </div>

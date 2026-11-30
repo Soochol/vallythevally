@@ -2,7 +2,7 @@ import { MINUS } from "./format";
 
 export const MIN_WON_INPUT = 10_000_000;
 
-export function parseWonInput(raw: string): number | null {
+export function parseWonInput(raw: string, options?: { readonly clampMin?: boolean }): number | null {
   const trimmed = raw.trim().replace(/,/g, "");
   if (!trimmed) return null;
   const match = /^(\d+(?:\.\d+)?)\s*(억|만|천만?)?$/.exec(trimmed);
@@ -15,7 +15,8 @@ export function parseWonInput(raw: string): number | null {
   else if (unit === "천" || unit === "천만") won = Math.round(value * 10_000_000);
   else if (unit === "만") won = Math.round(value * 10_000);
   else won = value >= 1_000 ? Math.round(value * 10_000) : Math.round(value * 100_000_000);
-  return won >= MIN_WON_INPUT ? won : MIN_WON_INPUT;
+  if (won < MIN_WON_INPUT) return options?.clampMin === false ? null : MIN_WON_INPUT;
+  return won;
 }
 
 export function formatWonShort(won: number, signed = false): string {
