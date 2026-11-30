@@ -1,9 +1,9 @@
-use super::{AccountChange, AccountSlot, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use super::{AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide};
 use crate::secrets::{Secret, random_bytes, sha256};
 use contract::device::DevicePublicKey;
-use contract::documents::{ACCOUNT_DOCUMENT_BYTES, DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
+use contract::documents::{ACCOUNT_DOCUMENT_BYTES, MAX_ACCOUNT_DOCUMENTS, DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
 use contract::session::LoginProvider;
 use contract::ticket::{AccountId, CellId};
 use std::collections::HashMap;
@@ -22,6 +22,7 @@ struct AccountRow {
     provider: LoginProvider,
     document_seq: i64,
     document_bytes: usize,
+    document_count: usize,
 }
 
 struct DocumentRecord {
@@ -51,7 +52,7 @@ struct Tables {
 #[derive(Clone)]
 pub struct MemoryStore {
     tables: Arc<Mutex<Tables>>,
-    changes: broadcast::Sender<AccountChange>,
+    changes: broadcast::Sender<ChangeSignal>,
 }
 
 impl Default for MemoryStore {
@@ -110,7 +111,7 @@ impl MemoryStore {
             return AccountSlot::Full;
         }
         let account = AccountId::from_bytes(random_bytes());
-        tables.accounts.insert(account, AccountRow { provider, document_seq: 0, document_bytes: 0 });
+        tables.accounts.insert(account, AccountRow { provider, document_seq: 0, document_bytes: 0, document_count: 0 });
         tables.identities.insert(key, account);
         AccountSlot::Created(account)
     }
@@ -213,18 +214,21 @@ impl MemoryStore {
             Decision::Invalid(reason) => return DocumentOutcome::Invalid(reason),
         };
         let old_size = current.map_or(0, |record| record.row.size);
+        let is_new = current.is_none();
         let Some(owner) = tables.accounts.get_mut(&account) else { return DocumentOutcome::NotFound };
         let bytes = owner.document_bytes - old_size + row.size;
-        if bytes > ACCOUNT_DOCUMENT_BYTES {
+        let count = owner.document_count + usize::from(is_new);
+        if bytes > ACCOUNT_DOCUMENT_BYTES || count > MAX_ACCOUNT_DOCUMENTS {
             return DocumentOutcome::AccountFull;
         }
         owner.document_bytes = bytes;
+        owner.document_count = count;
         owner.document_seq += 1;
         let seq = owner.document_seq;
         let written = stored(kind, id, &row, now_ms);
         let change = DocumentChange { seq, kind, id: id.to_owned(), version: row.version, deleted: row.deleted };
         tables.documents.insert(key, DocumentRecord { row, seq, updated_at_ms: now_ms });
-        let _ = self.changes.send(AccountChange { account, change });
+        let _ = self.changes.send(ChangeSignal::Change(AccountChange { account, change }));
         DocumentOutcome::Written(written)
     }
 
@@ -238,10 +242,11 @@ impl MemoryStore {
             .collect();
         changes.sort_by_key(|change| change.seq);
         changes.truncate(limit + 1);
-        page(changes, after, limit)
+        let head = tables.accounts.get(&account).map_or(0, |owner| owner.document_seq);
+        page(changes, after, limit, head)
     }
 
-    pub fn subscribe_changes(&self) -> broadcast::Receiver<AccountChange> {
+    pub fn subscribe_changes(&self) -> broadcast::Receiver<ChangeSignal> {
         self.changes.subscribe()
     }
 }

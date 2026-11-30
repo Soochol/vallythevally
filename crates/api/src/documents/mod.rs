@@ -4,7 +4,7 @@ pub use decide::{Decision, DocumentRow, Mutation, decide};
 
 use crate::app::{AppState, Shared, parse_body};
 use crate::error::ApiError;
-use crate::store::{AccountChange, DocumentOutcome, Store};
+use crate::store::{AccountChange, ChangeSignal, DocumentOutcome};
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -19,6 +19,7 @@ use serde::Deserialize;
 use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::broadcast;
 use tokio::sync::broadcast::error::RecvError;
 
@@ -115,10 +116,13 @@ struct EventsQuery {
     after: Option<i64>,
 }
 
+pub const SESSION_RECHECK: Duration = Duration::from_secs(30);
+
 struct Feed {
-    store: Store,
+    state: Arc<AppState>,
+    session: String,
     account: AccountId,
-    receiver: broadcast::Receiver<AccountChange>,
+    receiver: broadcast::Receiver<ChangeSignal>,
     pending: VecDeque<DocumentChange>,
     last: i64,
 }
@@ -127,13 +131,18 @@ impl Feed {
     async fn catch_up(&mut self) -> Result<(), sqlx::Error> {
         let mut cursor = self.last;
         loop {
-            let page = self.store.changes(self.account, cursor, MAX_CHANGES_PAGE).await?;
+            let page = self.state.store.changes(self.account, cursor, MAX_CHANGES_PAGE).await?;
             cursor = page.cursor;
+            self.last = self.last.min(page.head);
             self.pending.extend(page.changes);
             if !page.more {
                 return Ok(());
             }
         }
+    }
+
+    async fn session_alive(&self) -> bool {
+        matches!(self.state.store.touch_session(&self.session, self.state.clock.now_secs()).await, Ok(Some(record)) if record.account == self.account)
     }
 
     async fn next(mut self) -> Option<(Result<Event, Infallible>, Feed)> {
@@ -142,14 +151,32 @@ impl Feed {
                 if change.seq <= self.last {
                     continue;
                 }
+                if !self.session_alive().await {
+                    return None;
+                }
                 self.last = change.seq;
                 let event = Event::default().id(change.seq.to_string()).event("change").json_data(&change).ok()?;
                 return Some((Ok(event), self));
             }
-            match self.receiver.recv().await {
-                Ok(AccountChange { account, change }) if account == self.account => self.pending.push_back(change),
-                Ok(_) => {}
-                Err(RecvError::Lagged(_)) => self.catch_up().await.ok()?,
+            let signal = tokio::select! {
+                signal = self.receiver.recv() => signal,
+                () = tokio::time::sleep(SESSION_RECHECK) => {
+                    if !self.session_alive().await {
+                        return None;
+                    }
+                    continue;
+                }
+            };
+            match signal {
+                Ok(ChangeSignal::Change(AccountChange { account, change })) if account == self.account => {
+                    if change.seq > self.last + 1 {
+                        self.catch_up().await.ok()?;
+                    } else {
+                        self.pending.push_back(change);
+                    }
+                }
+                Ok(ChangeSignal::Change(_)) => {}
+                Ok(ChangeSignal::Resync) | Err(RecvError::Lagged(_)) => self.catch_up().await.ok()?,
                 Err(RecvError::Closed) => return None,
             }
         }
@@ -157,10 +184,10 @@ impl Feed {
 }
 
 async fn events(State(state): Shared, Query(query): Query<EventsQuery>, headers: HeaderMap) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, ApiError> {
-    let (_, session) = state.session(&headers).await?;
+    let (token, session) = state.session(&headers).await?;
     let resume = headers.get("last-event-id").and_then(|value| value.to_str().ok()).and_then(|value| value.parse().ok());
     let receiver = state.store.subscribe_changes();
-    let mut feed = Feed { store: state.store.clone(), account: session.account, receiver, pending: VecDeque::new(), last: query.after.or(resume).unwrap_or(0) };
+    let mut feed = Feed { state: state.clone(), session: token, account: session.account, receiver, pending: VecDeque::new(), last: resume.or(query.after).unwrap_or(0) };
     feed.catch_up().await?;
     Ok(Sse::new(futures_util::stream::unfold(feed, Feed::next)).keep_alive(KeepAlive::default()))
 }

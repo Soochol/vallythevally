@@ -1,7 +1,7 @@
 mod common;
 
 use common::{Browser, Harness};
-use contract::documents::{DocumentChange, DocumentChanges, DocumentConflict, DocumentKind, StoredDocument};
+use contract::documents::{MAX_ACCOUNT_DOCUMENTS, DocumentChange, DocumentChanges, DocumentConflict, DocumentKind, StoredDocument};
 use contract::session::ApiErrorBody;
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -157,7 +157,7 @@ async fn the_change_feed_pages_by_cursor_and_keeps_the_latest_state() {
     let rest = changes(&mut browser, &format!("?after={}&limit=2", first.cursor)).await;
     assert_eq!(rest.changes.iter().map(|change| (change.kind, change.seq)).collect::<Vec<_>>(), vec![(DocumentKind::Settings, 4)]);
     assert!(!rest.more);
-    assert_eq!(changes(&mut browser, &format!("?after={}", rest.cursor)).await, DocumentChanges { changes: vec![], cursor: 4, more: false });
+    assert_eq!(changes(&mut browser, &format!("?after={}", rest.cursor)).await, DocumentChanges { changes: vec![], cursor: 4, more: false, head: 4 });
 }
 
 async fn next_change(response: &mut reqwest::Response, buffer: &mut String) -> DocumentChange {
@@ -220,4 +220,54 @@ async fn changes_written_through_one_api_instance_reach_streams_on_another() {
     let mut buffer = String::new();
     let pushed = next_change(&mut stream, &mut buffer).await;
     assert_eq!((pushed.kind, pushed.seq), (DocumentKind::Watchlists, 1));
+}
+
+#[tokio::test]
+async fn an_open_stream_stops_once_its_session_is_logged_out() {
+    let harness = Harness::start().await;
+    let mut watcher = harness.login("google", "leaving").await;
+    let mut writer = harness.login("google", "leaving").await;
+    let mut stream = get(&mut watcher, "/v1/document-events").await;
+    assert_eq!(stream.status(), 200);
+    assert_eq!(watcher.post("/v1/session/logout", "{}").await.status(), 204);
+    written(put(&mut writer, "/v1/documents/settings/main", 0, json!({"secret-ish": "layout name"})).await).await;
+    let mut seen = String::new();
+    while let Ok(Some(chunk)) = tokio::time::timeout(Duration::from_secs(5), stream.chunk()).await.expect("스트림이 5초 안에 끝나야 한다") {
+        seen.push_str(std::str::from_utf8(&chunk).unwrap());
+    }
+    assert!(!seen.contains("event: change"), "{seen}");
+}
+
+#[tokio::test]
+async fn a_cursor_past_the_head_still_receives_new_changes() {
+    let harness = Harness::start().await;
+    let mut watcher = harness.login("google", "ahead").await;
+    let mut writer = harness.login("google", "ahead").await;
+    let mut stream = get(&mut watcher, "/v1/document-events?after=1000").await;
+    assert_eq!(changes(&mut watcher, "?after=1000").await, DocumentChanges { changes: vec![], cursor: 0, more: false, head: 0 });
+    written(put(&mut writer, "/v1/documents/settings/main", 0, json!({})).await).await;
+    let mut buffer = String::new();
+    assert_eq!(next_change(&mut stream, &mut buffer).await.seq, 1);
+}
+
+#[tokio::test]
+async fn an_account_holds_a_bounded_number_of_document_rows_including_tombstones() {
+    use api::documents::Mutation;
+    use api::store::{AccountSlot, DocumentOutcome};
+    use contract::session::LoginProvider;
+    let store = common::fresh_store().await;
+    let AccountSlot::Created(account) = store.account_for_identity(LoginProvider::Google, "many", 0, 10).await.unwrap() else { panic!() };
+    for index in 0..MAX_ACCOUNT_DOCUMENTS {
+        let id = format!("l{index}");
+        let outcome = store.mutate_document(account, DocumentKind::Layouts, &id, Mutation::Put { read_version: 0, body: json!({}) }, 0).await.unwrap();
+        assert!(matches!(outcome, DocumentOutcome::Written(_)), "{index}");
+        if index == 0 {
+            let removed = store.mutate_document(account, DocumentKind::Layouts, &id, Mutation::Delete { read_version: 1 }, 0).await.unwrap();
+            assert!(matches!(removed, DocumentOutcome::Written(_)));
+        }
+    }
+    let over = store.mutate_document(account, DocumentKind::Layouts, "one-more", Mutation::Put { read_version: 0, body: json!({}) }, 0).await.unwrap();
+    assert_eq!(over, DocumentOutcome::AccountFull);
+    let reused = store.mutate_document(account, DocumentKind::Layouts, "l0", Mutation::Put { read_version: 2, body: json!({}) }, 0).await.unwrap();
+    assert!(matches!(reused, DocumentOutcome::Written(_)));
 }

@@ -74,6 +74,12 @@ pub struct AccountChange {
     pub change: DocumentChange,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChangeSignal {
+    Change(AccountChange),
+    Resync,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum DocumentOutcome {
     Written(StoredDocument),
@@ -87,11 +93,11 @@ fn stored(kind: DocumentKind, id: &str, row: &DocumentRow, updated_at_ms: i64) -
     StoredDocument { kind, id: id.to_owned(), version: row.version, deleted: row.deleted, body: row.body.clone(), updated_at_ms }
 }
 
-fn page(mut changes: Vec<DocumentChange>, after: i64, limit: usize) -> DocumentChanges {
+fn page(mut changes: Vec<DocumentChange>, after: i64, limit: usize, head: i64) -> DocumentChanges {
     let more = changes.len() > limit;
     changes.truncate(limit);
-    let cursor = changes.last().map_or(after, |change| change.seq);
-    DocumentChanges { changes, cursor, more }
+    let cursor = changes.last().map_or(after.min(head), |change| change.seq);
+    DocumentChanges { changes, cursor, more, head }
 }
 
 fn session_expired(now: i64, created_at: i64, last_used_at: i64) -> bool {
@@ -188,7 +194,7 @@ impl Store {
         dispatch!(self.changes(account, after, limit))
     }
 
-    pub fn subscribe_changes(&self) -> broadcast::Receiver<AccountChange> {
+    pub fn subscribe_changes(&self) -> broadcast::Receiver<ChangeSignal> {
         match self {
             Store::Memory(store) => store.subscribe_changes(),
             Store::Postgres(store) => store.subscribe_changes(),

@@ -10,6 +10,7 @@ pub const DRAWING_ITEM_BYTES: usize = 64 * 1024;
 pub const MAX_DRAWING_ITEMS: usize = 500;
 pub const MAX_DRAWING_OPS: usize = 100;
 pub const MAX_CHANGES_PAGE: usize = 500;
+pub const MAX_ACCOUNT_DOCUMENTS: usize = 5000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -152,4 +153,6 @@ pub struct DocumentChanges {
     #[ts(type = "number")]
     pub cursor: i64,
     pub more: bool,
+    #[ts(type = "number")]
+    pub head: i64,
 }
