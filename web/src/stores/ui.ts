@@ -47,6 +47,7 @@ interface UiStore {
   setChartPeriodTemplate(profile: PeriodProfile, settings: PeriodChartSettings | undefined): void;
   setTradeHighlight(highlight: TradeHighlight): void;
   setTradesMinAmount(key: MinAmountKey): void;
+  setKeepDateOnPeriodChange(enabled: boolean): void;
 }
 
 const withEntryAt = (entries: OrderEntries, [key, entry]: readonly [string, OrderEntry]): OrderEntries => withOrderEntry(entries, key, entry);
@@ -126,6 +127,8 @@ export const useUiStore = create<UiStore>()((set, get) => {
       }),
     setTradesMinAmount: (tradesMinAmount) =>
       edit((p) => (p.tradesMinAmount === tradesMinAmount ? p : { ...p, tradesMinAmount })),
+    setKeepDateOnPeriodChange: (keepDateOnPeriodChange) =>
+      edit((p) => (p.keepDateOnPeriodChange === keepDateOnPeriodChange ? p : { ...p, keepDateOnPeriodChange })),
     setVenue: (venue) => edit((p) => (p.venue === venue ? p : { ...p, venue })),
     setDrawingPrefs: (patch) => edit((p) => ({ ...p, drawing: { ...p.drawing, ...patch } })),
     setWatchGroupCollapsed: (id, collapsed, known) =>
@@ -201,3 +204,5 @@ export const useTradeHighlightThreshold = (): number | null => useUiStore(select
 export const useLastCustomHighlightWon = (): number | null => useUiStore((s) => s.lastCustomHighlightWon);
 
 export const useTradesMinAmount = (): MinAmountKey => useUiStore((s) => s.prefs.tradesMinAmount);
+
+export const useKeepDateOnPeriodChange = (): boolean => useUiStore((s) => s.prefs.keepDateOnPeriodChange);
