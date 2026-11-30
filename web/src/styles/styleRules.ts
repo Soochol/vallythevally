@@ -273,7 +273,10 @@ const WINDOW_ROW_SELECTORS = new Set([
   ".scn-row",
   ".thm-row",
   ".tr-row",
+  ".tr-gap",
   ".pg-table",
+  ".pg-gap",
+  ".pm-day-row",
   ".br-row",
   ".br-det-tr",
   ".wh-table tbody tr",
@@ -394,6 +397,47 @@ export function findDensityScaleViolations(tokensPath: string, tokensCss: string
       ["--tape-row-h", spec.tapeRowPx],
       ["--fs-row", spec.rowFontPx],
       ["--fs-row-sub", spec.rowSubFontPx],
+    ];
+    for (const [prop, px] of expected) {
+      const actual = resolveCssPx(prop, merged);
+      if (actual !== px) report(`${spec.value} ${prop}: ${actual ?? "없음"} !== ${px}px`);
+    }
+  }
+  return violations;
+}
+
+export function findLadderScaleViolations(marketWindowPath: string, marketWindowCss: string, tokensCss: string, scale: readonly DensitySpec[]): RuleViolation[] {
+  const tokensClean = tokensCss.replace(BLOCK_COMMENT, "");
+  const rootProps = parseBlockCustomProperties(tokensClean, ":root");
+  if (!rootProps) {
+    return [{ path: marketWindowPath, rule: "호가 밀도 표 정합", detail: "tokens.css에 :root 블록이 없다" }];
+  }
+  const marketClean = marketWindowCss.replace(BLOCK_COMMENT, "");
+  const baseProps = parseBlockCustomProperties(marketClean, ".bk, .od");
+  if (!baseProps) {
+    return [{ path: marketWindowPath, rule: "호가 밀도 표 정합", detail: ".bk, .od 블록이 없다" }];
+  }
+  const violations: RuleViolation[] = [];
+  const report = (detail: string) => violations.push({ path: marketWindowPath, rule: "호가 밀도 표 정합", detail });
+
+  for (const spec of scale) {
+    const selector = spec.value === "normal" ? ".bk, .od" : `.bk[data-ladder-density=${spec.value}], .od[data-ladder-density=${spec.value}]`;
+    const blockProps = spec.value === "normal" ? baseProps : parseBlockCustomProperties(marketClean, selector);
+    if (!blockProps) {
+      report(`${selector} 블록이 없다`);
+      continue;
+    }
+    if (blockProps.get("--mw-row-fs") !== `var(--fs-row-${spec.step})`) {
+      report(`${spec.value} --mw-row-fs: ${blockProps.get("--mw-row-fs") ?? "없음"} !== var(--fs-row-${spec.step})`);
+    }
+    if (blockProps.get("--mw-card-fs") !== `var(--fs-row-sub-${spec.step})`) {
+      report(`${spec.value} --mw-card-fs: ${blockProps.get("--mw-card-fs") ?? "없음"} !== var(--fs-row-sub-${spec.step})`);
+    }
+    const merged = new Map([...rootProps, ...baseProps, ...blockProps]);
+    const expected: readonly [string, number][] = [
+      ["--mw-row-h", spec.ladderRowPx],
+      ["--mw-row-fs", spec.rowFontPx],
+      ["--mw-card-fs", spec.rowSubFontPx],
     ];
     for (const [prop, px] of expected) {
       const actual = resolveCssPx(prop, merged);

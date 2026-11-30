@@ -10,6 +10,7 @@ test.use({ viewport: { width: 1440, height: 900 } });
 const dialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
 const ladderRows = (page: Page) => win(page).locator(".mw-lr");
 const rowHeight = (page: Page) => ladderRows(page).first().evaluate((row) => Math.round(row.getBoundingClientRect().height));
+const rowFontSize = (page: Page) => ladderRows(page).first().evaluate((row) => parseFloat(getComputedStyle(row).fontSize));
 
 async function pickGlobalDensity(page: Page, target: Density) {
   await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
@@ -26,6 +27,7 @@ test("시스템 따름 호가주문창은 전역 7단계 목록 밀도와 1:1 �
 
   await expect(win(page)).toHaveAttribute("data-ladder-density", "compact");
   await expect.poll(() => rowHeight(page)).toBe(20);
+  await expect.poll(() => rowFontSize(page)).toBe(13);
 
   await page.getByLabel("수량", { exact: true }).fill("5");
   await cellAt(page, "buy", BASE - 100).dblclick();
@@ -35,6 +37,7 @@ test("시스템 따름 호가주문창은 전역 7단계 목록 밀도와 1:1 �
   await pickGlobalDensity(page, "micro");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "micro");
   await expect.poll(() => rowHeight(page)).toBe(14);
+  await expect.poll(() => rowFontSize(page)).toBe(11);
   await cellAt(page, "buy", BASE - 200).dblclick();
   await pollSaved(() => writesTo(api, "place").length).toBe(2);
   expect(writesTo(api, "place").at(-1)?.body).toMatchObject({ side: "buy", price: BASE - 200, quantity: 5 });
@@ -42,22 +45,27 @@ test("시스템 따름 호가주문창은 전역 7단계 목록 밀도와 1:1 �
   await pickGlobalDensity(page, "ultra");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "ultra");
   await expect.poll(() => rowHeight(page)).toBe(16);
+  await expect.poll(() => rowFontSize(page)).toBe(12);
 
   await pickGlobalDensity(page, "normal");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "normal");
   await expect.poll(() => rowHeight(page)).toBe(24);
+  await expect.poll(() => rowFontSize(page)).toBe(13);
 
   await pickGlobalDensity(page, "spacious");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "spacious");
   await expect.poll(() => rowHeight(page)).toBe(30);
+  await expect.poll(() => rowFontSize(page)).toBe(14);
 
   await pickGlobalDensity(page, "relaxed");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "relaxed");
   await expect.poll(() => rowHeight(page)).toBe(32);
+  await expect.poll(() => rowFontSize(page)).toBe(14);
 
   await pickGlobalDensity(page, "max");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "max");
   await expect.poll(() => rowHeight(page)).toBe(34);
+  await expect.poll(() => rowFontSize(page)).toBe(14);
   await cellAt(page, "buy", BASE - 300).dblclick();
   await pollSaved(() => writesTo(api, "place").length).toBe(3);
   expect(writesTo(api, "place").at(-1)?.body).toMatchObject({ side: "buy", price: BASE - 300, quantity: 5 });
@@ -74,24 +82,29 @@ test("호가 간격을 직접 고르면 목록 밀도를 바꿔도 유지되고 
 
   await expect(win(page)).toHaveAttribute("data-ladder-density", "normal");
   await expect.poll(() => rowHeight(page)).toBe(24);
+  await expect.poll(() => rowFontSize(page)).toBe(13);
 
   await pickGlobalDensity(page, "micro");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "normal");
   await expect.poll(() => rowHeight(page)).toBe(24);
+  await expect.poll(() => rowFontSize(page)).toBe(13);
 
   await page.getByTestId("order-settings-button").click();
   const pop = page.getByTestId("order-settings");
   await pop.getByRole("button", { name: "시스템 따름", exact: true }).click();
   await expect(win(page)).toHaveAttribute("data-ladder-density", "micro");
   await expect.poll(() => rowHeight(page)).toBe(14);
+  await expect.poll(() => rowFontSize(page)).toBe(11);
   await pop.getByRole("button", { name: "여유", exact: true }).click();
   await expect(win(page)).toHaveAttribute("data-ladder-density", "spacious");
   await expect.poll(() => rowHeight(page)).toBe(30);
+  await expect.poll(() => rowFontSize(page)).toBe(14);
   await page.keyboard.press("Escape");
 
   await pickGlobalDensity(page, "max");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "spacious");
   await expect.poll(() => rowHeight(page)).toBe(30);
+  await expect.poll(() => rowFontSize(page)).toBe(14);
 });
 
 test("시스템 따름 호가주문창은 자유 배치에서 전역 목록 밀도가 바뀔 때 푼 값의 최소 크기를 따른다", async ({ page, scenario }) => {
