@@ -144,7 +144,14 @@ def capped_worker_options(options):
     return [*kept, f"--workers={count}"]
 
 
-WASM_FILES = {"indicators.js", "indicators.d.ts", "indicators_bg.wasm", "indicators_bg.wasm.d.ts"}
+WASM_PACKAGES = (("indicators-wasm", "indicators"), ("script-wasm", "script"))
+
+
+def wasm_files(name):
+    return {f"{name}.js", f"{name}.d.ts", f"{name}_bg.wasm", f"{name}_bg.wasm.d.ts"}
+
+
+WASM_FILES = wasm_files("indicators")
 
 
 def run(command, cwd, environment):
@@ -165,7 +172,7 @@ def environment_for(root, temporary):
 
 def wasm_packages(root):
     workspace = tomllib.loads((root / "Cargo.toml").read_text()).get("workspace", {}).get("dependencies", {})
-    pending = [root / "crates/indicators-wasm"]
+    pending = [root / "crates" / crate for crate, _ in WASM_PACKAGES]
     packages = set()
     while pending:
         package = pending.pop().resolve()
@@ -212,26 +219,39 @@ def wasm_key(root, environment, tools):
     return key.hexdigest()
 
 
-def package_hashes(package):
+def package_hashes(package, name):
     files = {path.relative_to(package).as_posix(): dev.digest(path) for path in package.rglob("*") if path.is_file()}
-    if not WASM_FILES.issubset(files):
+    if not wasm_files(name).issubset(files):
         raise ValueError("WASM 패키지의 필수 파일이 빠졌습니다")
-    with (package / "indicators_bg.wasm").open("rb") as stream:
+    with (package / f"{name}_bg.wasm").open("rb") as stream:
         if stream.read(4) != b"\0asm":
             raise ValueError("WASM 산출물이 올바르지 않습니다")
     return files
 
 
+def wasm_output(root, name):
+    return root / "web/src/wasm" / name
+
+
+def wasm_artifact(name):
+    return "wasm" if name == "indicators" else f"wasm-{name}"
+
+
 def valid_wasm(root, key):
     try:
         state = json.loads((root / "target/web/wasm.json").read_text())
-        return state["key"] == key and state["outputs"] == package_hashes(root / "web/src/wasm/indicators")
+        return state["key"] == key and all(state["outputs"][name] == package_hashes(wasm_output(root, name), name) for _, name in WASM_PACKAGES)
     except (OSError, ValueError, KeyError, TypeError):
         return False
 
 
-def run_wasm_pack(root, destination, environment):
-    run(["wasm-pack", "build", str(root / "crates/indicators-wasm"), "--release", "--target", "web", "--out-name", "indicators", "--out-dir", str(destination), "--no-pack", "--no-gitignore", "--", "--locked"], root, environment)
+def run_wasm_pack(root, destination, environment, crate, name):
+    run(["wasm-pack", "build", str(root / "crates" / crate), "--release", "--target", "web", "--out-name", name, "--out-dir", str(destination), "--no-pack", "--no-gitignore", "--", "--locked"], root, environment)
+
+
+def record_wasm(root, execution, key):
+    for _, name in WASM_PACKAGES:
+        evidence.artifact(wasm_artifact(name), wasm_output(root, name), execution, key)
 
 
 def ensure_wasm(root, environment):
@@ -240,7 +260,7 @@ def ensure_wasm(root, environment):
     key = wasm_key(root, environment, tools)
     if valid_wasm(root, key):
         print("dev-web: WASM 재사용 (컴파일 잠금 생략)", flush=True)
-        evidence.artifact("wasm", root / "web/src/wasm/indicators", "reused", key)
+        record_wasm(root, "reused", key)
         return
     lock = dev.compile_lock_path(root)
     print(f"dev-web: WASM 준비 / 컴파일 잠금({lock.name}) 대기", flush=True)
@@ -248,31 +268,41 @@ def ensure_wasm(root, environment):
         key = wasm_key(root, environment, tools)
         if valid_wasm(root, key):
             print("dev-web: 다른 요청이 준비한 WASM 재사용", flush=True)
-            evidence.artifact("wasm", root / "web/src/wasm/indicators", "reused", key)
+            record_wasm(root, "reused", key)
             return
-        output = root / "web/src/wasm/indicators"
-        output.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix=".indicators-", dir=output.parent) as temporary:
+        parent = root / "web/src/wasm"
+        parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".indicators-", dir=parent) as temporary:
             staged = Path(temporary)
-            package = staged / "package"
-            run_wasm_pack(root, package, environment)
-            hashes = package_hashes(package)
+            outputs = {}
+            for crate, name in WASM_PACKAGES:
+                package = staged / "package" / name
+                run_wasm_pack(root, package, environment, crate, name)
+                outputs[name] = package_hashes(package, name)
             if wasm_key(root, environment, tools) != key:
                 raise ValueError("WASM 빌드 중 입력이 바뀌어 산출물을 게시하지 않았습니다. 다시 실행하세요")
-            backup = staged / "previous"
-            if output.exists():
-                output.rename(backup)
+            moved = []
             try:
-                package.rename(output)
+                for _, name in WASM_PACKAGES:
+                    output = wasm_output(root, name)
+                    backup = staged / "previous" / name
+                    backup.parent.mkdir(parents=True, exist_ok=True)
+                    if output.exists():
+                        output.rename(backup)
+                    moved.append((output, backup))
+                    (staged / "package" / name).rename(output)
             except OSError:
-                if backup.exists():
-                    backup.rename(output)
+                for output, backup in moved:
+                    if backup.exists():
+                        if output.exists():
+                            shutil.rmtree(output)
+                        backup.rename(output)
                 raise
             state = staged / "wasm.json"
-            state.write_text(json.dumps({"key": key, "outputs": hashes}, sort_keys=True))
+            state.write_text(json.dumps({"key": key, "outputs": outputs}, sort_keys=True))
             dev.install(state, root / "target/web/wasm.json")
         print("dev-web: WASM 준비 완료", flush=True)
-        evidence.artifact("wasm", output, "direct", key)
+        record_wasm(root, "direct", key)
 
 
 def prepare_web(root, environment):

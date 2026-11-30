@@ -23,6 +23,7 @@ web/dist/
 web/test-results/
 web/playwright-report/
 
-# 지표 wasm 빌드 산출물(web/scripts/build-wasm.sh)
+# wasm 빌드 산출물(web/scripts/build-wasm.sh): 지표, 전략 코드 언어 서비스
 web/src/wasm/indicators/
+web/src/wasm/script/
 web/src/wasm/.indicators-*/

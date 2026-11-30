@@ -1,0 +1,95 @@
+use script::builtins::{Builtin, SeriesField, StrategyFunction};
+use script::catalog;
+use script_wasm::service;
+use serde_json::json;
+
+const SOURCE: &str = "strategy(\"60일 신고가 돌파\", period=\"1D\", capital=100_000_000)\nn = param(60, 10, 180, step=5, label=\"신고가 봉 수\")\nmult = param(2.0, 1.0, 5.0)\n\ndef breakout(length):\n    top = highest(high, length)\n    return close > shift(top, 1)\n\nbusy = value > sma(value, 20) * mult\nbuy(when=breakout(n) and busy, max_positions=10, size=size_equal())\nsell(when=cross_down(close, sma(close, 5)), label=\"5일선 이탈\")\nstop_loss(8)\ntime_stop(40)\n";
+
+fn summary(source: &str) -> Vec<(u64, String)> {
+    let analysis = service::analyze(source);
+    assert_eq!(analysis["ok"], json!(true), "{analysis}");
+    analysis["summary"].as_array().unwrap().iter().map(|l| (l["line"].as_u64().unwrap(), l["text"].as_str().unwrap().to_string())).collect()
+}
+
+#[test]
+fn every_language_name_has_a_description() {
+    for name in catalog::every_language_name() {
+        let entry = catalog::find(name).unwrap_or_else(|| panic!("{name} 설명이 없습니다"));
+        assert!(entry.signature.starts_with(name), "{name}: {}", entry.signature);
+        assert!(!entry.doc.is_empty());
+    }
+    assert_eq!(catalog::ENTRIES.iter().filter(|e| e.kind != catalog::EntryKind::Keyword).count(), SeriesField::ALL.len() + Builtin::all().count() + StrategyFunction::ALL.len() + 2);
+}
+
+#[test]
+fn the_summary_reads_what_the_code_does_line_by_line() {
+    let lines = summary(SOURCE);
+    let texts: Vec<&str> = lines.iter().map(|(_, t)| t.as_str()).collect();
+    assert_eq!(texts, [
+        "「60일 신고가 돌파」 일봉 전략, 시작 자산 1억 원.",
+        "매수: 종가가 전 봉 60봉 고가 최고값보다 큼, 그리고 거래대금이 거래대금의 20봉 평균 × 2보다 큼일 때 다음 봉 시가에 산다. 최대 10종목, 같은 비중.",
+        "매도(5일선 이탈): 종가가 종가의 5봉 평균을 아래로 뚫음이면 다음 봉 시가에 판다.",
+        "손절: 평균 단가보다 8% 내리면 판다.",
+        "시간 청산: 진입 뒤 40봉이 지나면 판다.",
+        "비용: 기본값(수수료 0.015%, 슬리피지 0.1%, 거래세 0%).",
+    ]);
+    assert_eq!(lines.iter().map(|(l, _)| *l).collect::<Vec<_>>(), [1, 10, 11, 12, 13, 0]);
+}
+
+#[test]
+fn the_summary_follows_each_edit_of_the_code() {
+    let edited = SOURCE.replace("stop_loss(8)", "stop_loss(9)").replace("param(60,", "param(120,").replace("period=\"1D\"", "period=\"1W\"");
+    let texts: Vec<String> = summary(&edited).into_iter().map(|(_, t)| t).collect();
+    assert!(texts.contains(&"손절: 평균 단가보다 9% 내리면 판다.".to_string()), "{texts:?}");
+    assert!(texts[0].contains("주봉 전략"), "{texts:?}");
+    assert!(texts[1].contains("전 봉 120봉 고가 최고값"), "{texts:?}");
+    let with_costs = format!("{SOURCE}costs(commission=0.01, slippage=0.2, tax=0.18)\n");
+    assert!(summary(&with_costs).iter().any(|(l, t)| *l == 14 && t == "비용: 수수료 0.01%, 슬리피지 0.2%, 거래세 0.18%."));
+}
+
+#[test]
+fn errors_come_back_located_without_a_summary() {
+    let analysis = service::analyze("import os\nbuy(when=close > open)\n");
+    assert_eq!(analysis["ok"], json!(false));
+    assert!(analysis["summary"].is_null());
+    assert_eq!((analysis["diagnostics"][0]["line"].clone(), analysis["diagnostics"][0]["category"].clone()), (json!(1), json!("blocked")));
+}
+
+#[test]
+fn formatting_returns_the_canonical_text_or_the_syntax_errors() {
+    assert_eq!(service::format("x=sma( close,20 )\nbuy(when=close>x)\n"), json!({"ok": true, "text": "x = sma(close, 20)\nbuy(when=close > x)\n"}));
+    let broken = service::format("x = (1\n");
+    assert_eq!(broken["ok"], json!(false));
+    assert_eq!(broken["diagnostics"][0]["category"], json!("syntax"));
+}
+
+#[test]
+fn completion_offers_this_codes_names_first_then_the_builtins() {
+    let names = |source: &str, prefix: &str| -> Vec<String> { service::complete(source, prefix).as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap().to_string()).collect() };
+    assert_eq!(names(SOURCE, "br"), ["breakout"]);
+    assert_eq!(names(SOURCE, "bu"), ["busy", "buy"]);
+    assert_eq!(names(SOURCE, "sm"), ["sma"]);
+    assert_eq!(names(SOURCE, "cross"), ["cross_up", "cross_down"]);
+    assert!(names(SOURCE, "").len() <= service::MAX_COMPLETIONS);
+    assert!(names("x = (", "s").contains(&"sma".to_string()), "읽지 못하는 코드에서도 내장 이름은 나온다");
+    let first = &service::complete(SOURCE, "sma")[0];
+    assert!(first.is_null() || first["name"] != json!("sma"), "다 친 이름은 다시 권하지 않는다");
+}
+
+#[test]
+fn description_covers_builtins_and_this_codes_functions() {
+    assert_eq!(service::describe(SOURCE, "breakout"), json!({"name": "breakout", "kind": "user_function", "signature": "breakout(length)", "doc": "이 코드에서 만든 함수. 호출 자리에 펼쳐진다."}));
+    assert_eq!(service::describe(SOURCE, "shift")["signature"], json!("shift(x, n)"));
+    assert!(service::describe(SOURCE, "nothing").is_null());
+}
+
+#[test]
+fn a_deep_expression_summarizes_without_overflowing() {
+    let mut source = String::from("x = close\n");
+    for _ in 0..1_500 {
+        source.push_str("x = x + 1\n");
+    }
+    source.push_str("buy(when=x > 0)\n");
+    let analysis = service::analyze(&source);
+    assert!(analysis["ok"] == json!(false) || analysis["summary"][0]["text"].as_str().unwrap().contains('…'));
+}

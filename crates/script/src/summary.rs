@@ -1,0 +1,241 @@
+use crate::ast::{BinaryOp, CompareOp};
+use crate::builtins::{Builtin, SeriesField};
+use crate::graph::{ExprId, Graph, Node, number_text};
+use crate::program::{Action, Period, Program, Sizing};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SummaryLine {
+    pub line: u32,
+    pub text: String,
+}
+
+const MAX_PHRASE: usize = 240;
+
+fn has_batchim(text: &str) -> bool {
+    match text.chars().rev().find(|c| !matches!(c, ')' | ' ' | '%')) {
+        Some(c @ '가'..='힣') => !(c as u32 - 0xAC00).is_multiple_of(28),
+        Some(c) if c.is_ascii_digit() => matches!(c, '0' | '1' | '3' | '6' | '7' | '8'),
+        Some(c) if c.is_ascii_alphabetic() => matches!(c.to_ascii_lowercase(), 'l' | 'm' | 'n'),
+        _ => false,
+    }
+}
+
+fn subject(text: &str) -> String {
+    format!("{text}{}", if has_batchim(text) { "이" } else { "가" })
+}
+
+fn object(text: &str) -> String {
+    format!("{text}{}", if has_batchim(text) { "을" } else { "를" })
+}
+
+fn of(text: &str) -> String {
+    format!("{text}의")
+}
+
+const MAX_DEPTH: usize = 40;
+
+struct Phrases<'p> {
+    graph: &'p Graph,
+    program: &'p Program,
+    depth: std::cell::Cell<usize>,
+}
+
+impl Phrases<'_> {
+    fn number(&self, id: ExprId) -> Option<String> {
+        match self.graph.node(id) {
+            Node::Param(p) => {
+                let param = self.program.params.get(usize::from(p.0))?;
+                Some(number_text(param.default))
+            }
+            _ => self.graph.constant(id).map(number_text),
+        }
+    }
+
+    fn bars(&self, id: ExprId) -> String {
+        format!("{}봉", self.number(id).unwrap_or_else(|| "?".into()))
+    }
+
+    fn phrase(&self, id: ExprId) -> String {
+        let text = self.raw(id);
+        if text.chars().count() > MAX_PHRASE { format!("{}…", text.chars().take(MAX_PHRASE).collect::<String>()) } else { text }
+    }
+
+    fn raw(&self, id: ExprId) -> String {
+        if self.depth.get() >= MAX_DEPTH {
+            return "…".into();
+        }
+        self.depth.set(self.depth.get() + 1);
+        let text = self.raw_inner(id);
+        self.depth.set(self.depth.get() - 1);
+        text
+    }
+
+    fn raw_inner(&self, id: ExprId) -> String {
+        if let Some(n) = self.number(id).filter(|_| matches!(self.graph.node(id), Node::Number(_) | Node::Param(_) | Node::Neg(_) | Node::Arith(..)) && !self.graph.ty(id).is_series()) {
+            return n;
+        }
+        match self.graph.node(id).clone() {
+            Node::Number(bits) => number_text(f64::from_bits(bits)),
+            Node::Bool(true) => "항상".into(),
+            Node::Bool(false) => "결코 아님".into(),
+            Node::Series(field) => series_name(field).into(),
+            Node::Param(_) => self.number(id).unwrap_or_default(),
+            Node::Neg(a) => format!("-{}", self.raw(a)),
+            Node::Arith(op, a, b) => {
+                let symbol = match op {
+                    BinaryOp::Add => "+",
+                    BinaryOp::Sub => "-",
+                    BinaryOp::Mul => "×",
+                    BinaryOp::Div => "÷",
+                    BinaryOp::FloorDiv => "÷(몫)",
+                    BinaryOp::Mod => "나머지",
+                    BinaryOp::Pow => "^",
+                };
+                format!("{} {symbol} {}", self.raw(a), self.raw(b))
+            }
+            Node::Compare(op, a, b) => {
+                let (a, b) = (self.raw(a), self.raw(b));
+                match op {
+                    CompareOp::Gt => format!("{} {}보다 큼", subject(&a), b),
+                    CompareOp::Ge => format!("{} {} 이상", subject(&a), b),
+                    CompareOp::Lt => format!("{} {}보다 작음", subject(&a), b),
+                    CompareOp::Le => format!("{} {} 이하", subject(&a), b),
+                    CompareOp::Eq => format!("{} {}와 같음", subject(&a), b),
+                    CompareOp::Ne => format!("{} {}와 다름", subject(&a), b),
+                }
+            }
+            Node::And(a, b) => format!("{}, 그리고 {}", self.raw(a), self.raw(b)),
+            Node::Or(a, b) => format!("({} 또는 {})", self.raw(a), self.raw(b)),
+            Node::Not(a) => format!("({})이 아님", self.raw(a)),
+            Node::Select { test, then, otherwise } => format!("({}이면 {}, 아니면 {})", self.raw(test), self.raw(then), self.raw(otherwise)),
+            Node::Call(builtin, args) => self.call(builtin, &args),
+        }
+    }
+
+    fn call(&self, builtin: Builtin, args: &[ExprId]) -> String {
+        let x = |i: usize| self.raw(args[i]);
+        let n = |i: usize| self.bars(args[i]);
+        match builtin {
+            Builtin::Sma => format!("{} {} 평균", of(&x(0)), n(1)),
+            Builtin::Ema => format!("{} {} 지수평균", of(&x(0)), n(1)),
+            Builtin::Wma => format!("{} {} 가중평균", of(&x(0)), n(1)),
+            Builtin::Rsi => format!("{} RSI({})", of(&x(0)), self.number(args[1]).unwrap_or_default()),
+            Builtin::Roc | Builtin::PctChange => format!("{} {} 변화율", of(&x(0)), n(1)),
+            Builtin::Momentum | Builtin::Change => format!("{} {} 차이", of(&x(0)), n(1)),
+            Builtin::Macd => format!("{} MACD", of(&x(0))),
+            Builtin::MacdSignal => format!("{} MACD 신호선", of(&x(0))),
+            Builtin::MacdHist => format!("{} MACD 막대", of(&x(0))),
+            Builtin::StochK => "스토캐스틱 %K".into(),
+            Builtin::StochD => "스토캐스틱 %D".into(),
+            Builtin::Stdev => format!("{} {} 표준편차", of(&x(0)), n(1)),
+            Builtin::TrueRange => "진폭".into(),
+            Builtin::Atr => format!("{} 평균 진폭", n(0)),
+            Builtin::BbUpper => format!("{} 볼린저 위 선", of(&x(0))),
+            Builtin::BbMid => format!("{} 볼린저 가운데 선", of(&x(0))),
+            Builtin::BbLower => format!("{} 볼린저 아래 선", of(&x(0))),
+            Builtin::IchimokuConversion => "일목 전환선".into(),
+            Builtin::IchimokuBase => "일목 기준선".into(),
+            Builtin::IchimokuSpanA => "일목 선행스팬 A".into(),
+            Builtin::IchimokuSpanB => "일목 선행스팬 B".into(),
+            Builtin::Highest => format!("{} {} 최고값", n(1), x(0)),
+            Builtin::Lowest => format!("{} {} 최저값", n(1), x(0)),
+            Builtin::Sum => format!("{} {} 합", n(1), x(0)),
+            Builtin::Shift => match self.number(args[1]).as_deref() {
+                Some("0") => x(0),
+                Some("1") => format!("전 봉 {}", x(0)),
+                _ => format!("{} 전 {}", n(1), x(0)),
+            },
+            Builtin::CrossUp => format!("{} {} 위로 뚫음", subject(&x(0)), object(&x(1))),
+            Builtin::CrossDown => format!("{} {} 아래로 뚫음", subject(&x(0)), object(&x(1))),
+            Builtin::Rising => format!("{} {} 연속 오름", subject(&x(0)), n(1)),
+            Builtin::Falling => format!("{} {} 연속 내림", subject(&x(0)), n(1)),
+            Builtin::Count => format!("{} 안에서 ({}) 횟수", n(1), x(0)),
+            Builtin::BarsSince => format!("({}) 뒤 지난 봉 수", x(0)),
+            Builtin::Abs => format!("|{}|", x(0)),
+            Builtin::Min => format!("{}와 {} 중 작은 값", x(0), x(1)),
+            Builtin::Max => format!("{}와 {} 중 큰 값", x(0), x(1)),
+            Builtin::Log => format!("log({})", x(0)),
+            Builtin::Sqrt => format!("√({})", x(0)),
+            Builtin::Round => format!("{} 반올림", x(0)),
+        }
+    }
+}
+
+fn series_name(field: SeriesField) -> &'static str {
+    match field {
+        SeriesField::Open => "시가",
+        SeriesField::High => "고가",
+        SeriesField::Low => "저가",
+        SeriesField::Close => "종가",
+        SeriesField::Volume => "거래량",
+        SeriesField::Value => "거래대금",
+    }
+}
+
+fn period_name(period: Period) -> &'static str {
+    match period {
+        Period::Day => "일봉",
+        Period::Week => "주봉",
+        Period::Month => "월봉",
+        Period::Quarter => "분기봉",
+        Period::Year => "년봉",
+    }
+}
+
+fn won(amount: f64) -> String {
+    if amount >= 1e8 && (amount / 1e8).fract() == 0.0 {
+        format!("{}억 원", number_text(amount / 1e8))
+    } else if amount >= 1e4 && (amount / 1e4).fract() == 0.0 {
+        format!("{}만 원", number_text(amount / 1e4))
+    } else {
+        format!("{} 원", number_text(amount))
+    }
+}
+
+pub fn summarize(program: &Program) -> Vec<SummaryLine> {
+    let phrases = Phrases { graph: &program.graph, program, depth: std::cell::Cell::new(0) };
+    let value = |id: ExprId| phrases.number(id).unwrap_or_else(|| "?".into());
+    let mut lines: Vec<SummaryLine> = Vec::new();
+    let mut costs_written = false;
+    for at in &program.actions {
+        let line = at.span.start.line;
+        let text = match &at.action {
+            Action::Strategy { name, period, start, end, capital } => {
+                let range = match (start, end) {
+                    (Some(s), Some(e)) => format!(", {s} ~ {e}"),
+                    (Some(s), None) => format!(", {s}부터"),
+                    (None, Some(e)) => format!(", {e}까지"),
+                    (None, None) => String::new(),
+                };
+                let capital = phrases.graph.constant(*capital).map_or_else(|| "?".into(), won);
+                format!("「{name}」 {} 전략{range}, 시작 자산 {capital}.", period_name(*period))
+            }
+            Action::Buy { when, rank, max_positions, size } => {
+                let size = match size {
+                    Sizing::Equal => "같은 비중".to_string(),
+                    Sizing::Fraction(f) => format!("자산의 {}%", phrases.graph.constant(*f).map_or_else(|| "?".into(), |v| number_text(v * 100.0))),
+                };
+                let ranked = rank.map(|r| format!(" 후보가 많으면 {} 큰 순.", phrases.phrase(r))).unwrap_or_default();
+                format!("매수: {}일 때 다음 봉 시가에 산다. 최대 {}종목, {size}.{ranked}", phrases.phrase(*when), value(*max_positions))
+            }
+            Action::Sell { when, label } => {
+                let label = label.as_ref().map(|l| format!("({l})")).unwrap_or_default();
+                format!("매도{label}: {}이면 다음 봉 시가에 판다.", phrases.phrase(*when))
+            }
+            Action::StopLoss { pct } => format!("손절: 평균 단가보다 {}% 내리면 판다.", value(*pct)),
+            Action::TakeProfit { pct } => format!("익절: 평균 단가보다 {}% 오르면 판다.", value(*pct)),
+            Action::TrailingStop { pct } => format!("트레일링: 보유 뒤 최고가보다 {}% 내리면 판다.", value(*pct)),
+            Action::TimeStop { bars } => format!("시간 청산: 진입 뒤 {}봉이 지나면 판다.", value(*bars)),
+            Action::Costs { commission, slippage, tax } => {
+                costs_written = true;
+                format!("비용: 수수료 {}%, 슬리피지 {}%, 거래세 {}%.", value(*commission), value(*slippage), value(*tax))
+            }
+            Action::Plot { value: shown, label } => format!("표시: {}을 「{label}」로 그린다.", phrases.phrase(*shown)),
+        };
+        lines.push(SummaryLine { line, text });
+    }
+    if !costs_written {
+        lines.push(SummaryLine { line: 0, text: "비용: 기본값(수수료 0.015%, 슬리피지 0.1%, 거래세 0%).".into() });
+    }
+    lines
+}
