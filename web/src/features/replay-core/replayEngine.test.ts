@@ -43,13 +43,13 @@ function makeFixture() {
         low: 71_000,
         close: 71_200,
         volume: 300,
-        cumVol: 0,
-        cumVal: 0,
-        cumBuyQty: 0,
-        cumSellQty: 0,
-        dayOpen: null,
-        dayHigh: null,
-        dayLow: null,
+        cumVol: 300,
+        cumVal: 71_000 * 100 + 71_100 * 150 + 71_200 * 50,
+        cumBuyQty: 250,
+        cumSellQty: 50,
+        dayOpen: 71_000,
+        dayHigh: 71_200,
+        dayLow: 71_000,
         totalAsk: 3_000,
         totalBid: 2_500,
         programNetQty: null,
@@ -698,5 +698,304 @@ describe("ReplayEngine", () => {
 
     expect(delayed.getFrame().cursorMs).toBe(manualTargetMs);
     delayed.dispose();
+  });
+
+  it("무거래 분 탐색 시 직전 분 누적 지표를 유지하고 분 내 첫 체결 전 미래 종가를 누수하지 않는다", async () => {
+    const M545 = 545 * 60_000;
+    const span545 = encodeHogaSpan({
+      date: 20261125,
+      startMinute: 545,
+      lengthMinutes: 5,
+      symbol: "005930_AL",
+      streams: [
+        {
+          kind: "book",
+          columns: {
+            recv_ms: [M540 + 50_000, M545 + 1_200],
+            t_s: [32_450, 32_701],
+            ask_px1: [71_100, 71_500],
+            bid_px1: [71_000, 71_400],
+            ask_qty1: [100, 200],
+            bid_qty1: [100, 200],
+            ask_total: [100, 200],
+            bid_total: [100, 200],
+          },
+        },
+        {
+          kind: "trades",
+          columns: {
+            recv_ms: [M545 + 1_500, M545 + 30_000],
+            t_s: [32_701, 32_730],
+            price: [71_300, 71_900],
+            qty: [50, -30],
+            venue: [1, 1],
+          },
+        },
+        {
+          kind: "program",
+          columns: {
+            recv_ms: [M540 + 55_000, M545 + 2_000],
+            t_s: [32_455, 32_702],
+            sell_qty: [100, 100],
+            sell_amt: [7, 7],
+            buy_qty: [600, 900],
+            buy_amt: [42, 64],
+          },
+        },
+      ],
+    });
+    const meta: BookReplayMeta = {
+      symbol: "005930",
+      date: DATE,
+      coverage: "collected",
+      resolution: "tick",
+      spanMinutes: 5,
+      covered: [[540, 560]],
+      gapsMs: [],
+      spans: [{ startMinute: 545, bookRows: 2, tradeRows: 2, programRows: 2 }],
+      minutes: [
+        {
+          minute: 540,
+          open: 71_000,
+          high: 71_100,
+          low: 70_900,
+          close: 71_100,
+          volume: 100,
+          cumVol: 100,
+          cumVal: 7_100_000,
+          cumBuyQty: 80,
+          cumSellQty: 20,
+          dayOpen: 71_000,
+          dayHigh: 71_100,
+          dayLow: 70_900,
+          totalAsk: 100,
+          totalBid: 100,
+          programNetQty: 500,
+          programNetAmtMillion: 35,
+          singlePrice: false,
+        },
+        {
+          minute: 545,
+          open: 71_300,
+          high: 71_900,
+          low: 71_300,
+          close: 71_900,
+          volume: 80,
+          cumVol: 180,
+          cumVal: 7_100_000 + 71_300 * 50 + 71_900 * 30,
+          cumBuyQty: 130,
+          cumSellQty: 50,
+          dayOpen: 71_000,
+          dayHigh: 71_900,
+          dayLow: 70_900,
+          totalAsk: 200,
+          totalBid: 200,
+          programNetQty: 800,
+          programNetAmtMillion: 57,
+          singlePrice: false,
+        },
+      ],
+    };
+    const session = buildReplaySessionFromMeta({
+      meta,
+      bars1m: [],
+      quoteTotals: [],
+      programPoints: [],
+      previousClose: 70_000,
+      symbolKind: "common",
+    });
+
+    const engine = new ReplayEngine({
+      code: "005930",
+      session,
+      meta,
+      spanFetcher: async () => span545.slice(0),
+      nowPerf: () => 5_000,
+    });
+    await new Promise((r) => setTimeout(r, 0));
+
+    engine.seekMs(541 * 60_000 + 10_000);
+    const emptyFrame = engine.getFrame();
+    expect(emptyFrame.cumVol).toBe(100);
+    expect(emptyFrame.vwap).toBe(71_000);
+    expect(emptyFrame.strength).toBe(400);
+    expect(emptyFrame.dayOpen).toBe(71_000);
+    expect(emptyFrame.dayHigh).toBe(71_100);
+    expect(emptyFrame.dayLow).toBe(70_900);
+    expect(emptyFrame.price).toBe(71_100);
+    expect(emptyFrame.programNetQty).toBe(500);
+
+    engine.seekMs(M545 + 500);
+    const preTradeFrame = engine.getFrame();
+    expect(preTradeFrame.price).toBe(71_100);
+    expect(preTradeFrame.cumVol).toBe(100);
+    expect(preTradeFrame.dayHigh).toBe(71_100);
+    expect(preTradeFrame.programNetQty).toBe(500);
+    expect(preTradeFrame.recentProgramRows.every((row) => row.netQtyChange !== 0 && row.key !== "p-545-0")).toBe(true);
+
+    engine.seekMs(M545 + 2_500);
+    const midTradeFrame = engine.getFrame();
+    expect(midTradeFrame.price).toBe(71_300);
+    expect(midTradeFrame.cumVol).toBe(150);
+    expect(midTradeFrame.dayHigh).toBe(71_300);
+    expect(midTradeFrame.programNetQty).toBe(800);
+    expect(midTradeFrame.recentProgramRows[0]!.netQtyChange).toBe(300);
+
+    engine.seekMs(546 * 60_000 + 5_000);
+    const afterSpanMin = engine.getFrame();
+    expect(afterSpanMin.cumVol).toBe(180);
+    expect(afterSpanMin.dayHigh).toBe(71_900);
+    expect(afterSpanMin.price).toBe(71_900);
+
+    engine.dispose();
+  });
+
+  it("시간 단위 재생이 미캐시 5분 경계 진입 시 buffering이 진동하지 않고 스팬 도착 후 이어서 재생된다", async () => {
+    const M545 = 545 * 60_000;
+    const span540 = encodeHogaSpan({
+      date: 20261125,
+      startMinute: 540,
+      lengthMinutes: 5,
+      symbol: "005930_AL",
+      streams: [
+        {
+          kind: "trades",
+          columns: {
+            recv_ms: [M540 + 299_900],
+            t_s: [544 * 60 + 59],
+            price: [71_000],
+            qty: [10],
+            venue: [1],
+          },
+        },
+      ],
+    });
+    const span545 = encodeHogaSpan({
+      date: 20261125,
+      startMinute: 545,
+      lengthMinutes: 5,
+      symbol: "005930_AL",
+      streams: [
+        {
+          kind: "trades",
+          columns: {
+            recv_ms: [M545 + 50],
+            t_s: [545 * 60],
+            price: [71_200],
+            qty: [20],
+            venue: [1],
+          },
+        },
+      ],
+    });
+    const meta: BookReplayMeta = {
+      symbol: "005930",
+      date: DATE,
+      coverage: "collected",
+      resolution: "tick",
+      spanMinutes: 5,
+      covered: [[540, 549]],
+      gapsMs: [],
+      spans: [
+        { startMinute: 540, bookRows: 0, tradeRows: 1, programRows: 0 },
+        { startMinute: 545, bookRows: 0, tradeRows: 1, programRows: 0 },
+      ],
+      minutes: [
+        {
+          minute: 544,
+          open: 71_000,
+          high: 71_000,
+          low: 71_000,
+          close: 71_000,
+          volume: 10,
+          cumVol: 10,
+          cumVal: 710_000,
+          cumBuyQty: 10,
+          cumSellQty: 0,
+          dayOpen: 71_000,
+          dayHigh: 71_000,
+          dayLow: 71_000,
+          totalAsk: null,
+          totalBid: null,
+          programNetQty: null,
+          programNetAmtMillion: null,
+          singlePrice: false,
+        },
+        {
+          minute: 545,
+          open: 71_200,
+          high: 71_200,
+          low: 71_200,
+          close: 71_200,
+          volume: 20,
+          cumVol: 30,
+          cumVal: 710_000 + 71_200 * 20,
+          cumBuyQty: 30,
+          cumSellQty: 0,
+          dayOpen: 71_000,
+          dayHigh: 71_200,
+          dayLow: 71_000,
+          totalAsk: null,
+          totalBid: null,
+          programNetQty: null,
+          programNetAmtMillion: null,
+          singlePrice: false,
+        },
+      ],
+    };
+    const session = buildReplaySessionFromMeta({
+      meta,
+      bars1m: [],
+      quoteTotals: [],
+      programPoints: [],
+      previousClose: 70_000,
+      symbolKind: "common",
+    });
+
+    let resolve545!: (buf: ArrayBuffer) => void;
+    const engine = new ReplayEngine({
+      code: "005930",
+      session,
+      meta,
+      spanFetcher: (url) => {
+        const startMin = Number(new URL(url, "http://localhost").searchParams.get("startMinute"));
+        if (startMin === 540) return Promise.resolve(span540.slice(0));
+        return new Promise<ArrayBuffer>((resolve) => {
+          resolve545 = resolve;
+        });
+      },
+      nowPerf: () => 5_000,
+    });
+    await new Promise((r) => setTimeout(r, 0));
+
+    engine.seekMs(M545 - 10);
+    engine.setMode({ kind: "time", speed: 1, skipIdleMs: null });
+    engine.setPlaying(true);
+
+    const bufferingEvents: boolean[] = [];
+    engine.subscribeControl((state) => {
+      bufferingEvents.push(state.buffering);
+    });
+    bufferingEvents.length = 0;
+
+    engine.stepFrameForTest(16);
+    expect(engine.getFrame().buffering).toBe(true);
+    expect(engine.getFrame().cursorMs).toBe(M545);
+
+    engine.stepFrameForTest(16);
+    engine.stepFrameForTest(16);
+    engine.stepFrameForTest(16);
+    expect(bufferingEvents).toEqual([true]);
+
+    resolve545(span545.slice(0));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(engine.getFrame().buffering).toBe(false);
+    expect(bufferingEvents).toEqual([true, false]);
+
+    engine.stepFrameForTest(60);
+    expect(engine.getFrame().price).toBe(71_200);
+    expect(engine.getFrame().cumVol).toBe(30);
+
+    engine.dispose();
   });
 });

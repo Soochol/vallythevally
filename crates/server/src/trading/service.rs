@@ -30,6 +30,7 @@ const VERIFY_TTL_SECS: i64 = 60;
 const MAX_PAGES: usize = 100;
 const MAX_KIWOOM_SYNC_DAYS_PER_REQUEST: usize = 35;
 const KIWOOM_MARKET_CLOSED_REASON: u32 = 571489;
+const KIWOOM_HISTORY_LIMIT_REASON: u32 = 500001;
 const DEFAULT_ALL_LOOKBACK_DAYS: i64 = 365;
 const KIS_MAX_LOOKBACK_DAYS: i64 = 89;
 const ACCOUNT_DIGITS: usize = 10;
@@ -716,7 +717,7 @@ impl Trading {
                     let executions = self.history.load_day(&account.account_ref, day).await?;
                     return Ok(api::TradingExecutions { account_ref: account.account_ref, day: api::KstDate(day), executions });
                 }
-                Err(TradingError::Kiwoom(KiwoomError::Failed(ref failure))) if day < today && failure.category() == KiwoomCategory::BusinessRejected => {
+                Err(TradingError::Kiwoom(KiwoomError::Failed(ref failure))) if day < today && is_kiwoom_history_limit(failure) => {
                     self.history.mark_finalized_preserving_existing(&account.account_ref, &[day], now.unix()).await?;
                     let executions = self.history.load_day(&account.account_ref, day).await?;
                     return Ok(api::TradingExecutions { account_ref: account.account_ref, day: api::KstDate(day), executions });
@@ -834,7 +835,7 @@ impl Trading {
                         self.history.mark_finalized_preserving_existing(&account.account_ref, &[day], synced_at).await?;
                     }
                 }
-                Err(TradingError::Kiwoom(KiwoomError::Failed(ref failure))) if day < today && failure.category() == KiwoomCategory::BusinessRejected => {
+                Err(TradingError::Kiwoom(KiwoomError::Failed(ref failure))) if day < today && is_kiwoom_history_limit(failure) => {
                     let cutoff_days: Vec<KstDate> = missing[idx..].iter().copied().filter(|d| *d < today).collect();
                     self.history.mark_finalized_preserving_existing(&account.account_ref, &cutoff_days, synced_at).await?;
                     pending_days = 0;
@@ -1042,6 +1043,11 @@ fn venue(labels: &[&str]) -> Result<Venue, TradingError> {
 pub(super) fn is_kiwoom_market_closed(failure: &crate::kiwoom::error::Failure) -> bool {
     failure.category() == KiwoomCategory::BusinessRejected
         && failure.vendor_reason().map(|reason| reason.number()) == Some(KIWOOM_MARKET_CLOSED_REASON)
+}
+
+fn is_kiwoom_history_limit(failure: &crate::kiwoom::error::Failure) -> bool {
+    failure.category() == KiwoomCategory::BusinessRejected
+        && failure.vendor_reason().map(|reason| reason.number()) == Some(KIWOOM_HISTORY_LIMIT_REASON)
 }
 
 fn is_sync_day(day: KstDate) -> bool {

@@ -270,6 +270,18 @@ pub(super) fn read_day_meta(
         let tm = trade_by_min.get(&minute);
         let pm = program_by_min.get(&minute);
 
+        if let Some(t) = tm {
+            cum_vol = cum_vol.saturating_add(t.volume);
+            cum_val = cum_val.saturating_add(t.value);
+            cum_buy_qty = cum_buy_qty.saturating_add(t.buy_qty);
+            cum_sell_qty = cum_sell_qty.saturating_add(t.sell_qty);
+            if day_open.is_none() {
+                day_open = Some(t.open);
+            }
+            day_high = Some(day_high.map_or(t.high, |prev| prev.max(t.high)));
+            day_low = Some(day_low.map_or(t.low, |prev| prev.min(t.low)));
+        }
+
         minutes.push(api::BookReplayMinuteCheckpoint {
             minute,
             open: tm.map(|t| t.open),
@@ -290,18 +302,6 @@ pub(super) fn read_day_meta(
             program_net_amt_million: pm.map(|p| p.net_amt_million),
             single_price: bm.is_some_and(|b| b.single_price),
         });
-
-        if let Some(t) = tm {
-            cum_vol = cum_vol.saturating_add(t.volume);
-            cum_val = cum_val.saturating_add(t.value);
-            cum_buy_qty = cum_buy_qty.saturating_add(t.buy_qty);
-            cum_sell_qty = cum_sell_qty.saturating_add(t.sell_qty);
-            if day_open.is_none() {
-                day_open = Some(t.open);
-            }
-            day_high = Some(day_high.map_or(t.high, |prev| prev.max(t.high)));
-            day_low = Some(day_low.map_or(t.low, |prev| prev.min(t.low)));
-        }
     }
 
     let previous_close = if has_books || has_trades || has_program {
@@ -736,11 +736,23 @@ mod tests {
         assert_eq!(meta.spans[1].book_rows, 2);
         assert_eq!(meta.spans[1].trade_rows, 2);
 
+        let ck540 = meta.minutes.iter().find(|m| m.minute == 540).unwrap();
+        assert_eq!(ck540.cum_vol, 100);
+        assert_eq!(ck540.cum_val, 71_100 * 100);
+        assert_eq!(ck540.cum_buy_qty, 100);
+        assert_eq!(ck540.cum_sell_qty, 0);
+        assert_eq!(ck540.day_open, Some(71_100));
+        assert_eq!(ck540.day_high, Some(71_100));
+        assert_eq!(ck540.day_low, Some(71_100));
+
         let ck545 = meta.minutes.iter().find(|m| m.minute == 545).unwrap();
-        assert_eq!(ck545.cum_vol, 100);
-        assert_eq!(ck545.cum_buy_qty, 100);
-        assert_eq!(ck545.cum_sell_qty, 0);
+        assert_eq!(ck545.cum_vol, 180);
+        assert_eq!(ck545.cum_val, 71_100 * 100 + 71_200 * 50 + 71_100 * 30);
+        assert_eq!(ck545.cum_buy_qty, 150);
+        assert_eq!(ck545.cum_sell_qty, 30);
         assert_eq!(ck545.day_open, Some(71_100));
+        assert_eq!(ck545.day_high, Some(71_200));
+        assert_eq!(ck545.day_low, Some(71_100));
         assert_eq!(ck545.open, Some(71_200));
         assert_eq!(ck545.low, Some(71_100));
 

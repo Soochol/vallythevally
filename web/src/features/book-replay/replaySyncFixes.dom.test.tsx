@@ -63,10 +63,18 @@ function ProgramProbe({ cursor }: { cursor: WorkspaceReplayCursor }) {
   return <div data-testid="program-probe" data-kind={view.kind} data-reason={view.kind === "none" ? view.reason : ""} />;
 }
 
-function TradesProbe({ cursor }: { cursor: WorkspaceReplayCursor }) {
-  const view = useTradesReplay(CODE, cursor, "combined", 0);
+function TradesProbe({ cursor, venue = "combined", minWon = 0 }: { cursor: WorkspaceReplayCursor; venue?: "combined" | "krx" | "nxt"; minWon?: number }) {
+  const view = useTradesReplay(CODE, cursor, venue, minWon);
   if (view.kind === "past") {
-    return <div data-testid="trades-probe" data-kind="past" data-vol={String(view.cumVolume)} data-entries={String(view.entries.length)} />;
+    return (
+      <div
+        data-testid="trades-probe"
+        data-kind="past"
+        data-vol={String(view.cumVolume)}
+        data-entries={String(view.entries.length)}
+        data-venue={view.venue}
+      />
+    );
   }
   return <div data-testid="trades-probe" data-kind={view.kind} data-reason={view.kind === "none" ? view.reason : ""} />;
 }
@@ -211,6 +219,150 @@ test("useTradesReplay refetches today after TODAY_REFETCH_MS when hovered bar is
   await waitFor(() => expect(fetchCount).toBe(2));
   await waitFor(() => expect(screen.getByTestId("trades-probe").getAttribute("data-kind")).toBe("past"));
   expect(screen.getByTestId("trades-probe").getAttribute("data-vol")).toBe("500");
+  view.client.clear();
+});
+
+test("useTradesReplay does not leak placeholder data across untilSec, venue, or minWon changes and refetches today when newer rows are missing", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.setSystemTime(Date.parse("2026-11-23T10:00:00+09:00"));
+
+  let resolveBar2: ((reply: { body: BookReplayTrades }) => void) | null = null;
+  let resolveKrx: ((reply: { body: BookReplayTrades }) => void) | null = null;
+  let bar0910Fetches = 0;
+
+  stubFetch(({ pathname, url }) => {
+    if (pathname === `/api/symbols/${CODE}/book-replay/trades`) {
+      const untilSec = Number(url.searchParams.get("untilSec"));
+      const venue = (url.searchParams.get("venue") ?? "combined") as "combined" | "krx" | "nxt";
+      const minWon = Number(url.searchParams.get("minWon") ?? "0");
+      if (untilSec === secAt(9, 4, 59) && venue === "combined" && minWon === 0) {
+        const body: BookReplayTrades = {
+          symbol: CODE,
+          date: TODAY,
+          coverage: "collected",
+          previousClose: 70_000,
+          venue: "combined",
+          gaps: [],
+          cumVolume: 100,
+          cumBuyQty: 100,
+          cumSellQty: 0,
+          strength: 300,
+          trades: [{ secondOfDay: secAt(9, 4, 59), price: 71_000, quantity: 100, side: "buy", venue: "krx" }],
+        };
+        return { body };
+      }
+      if (untilSec === secAt(9, 14, 59) && venue === "combined" && minWon === 0) {
+        bar0910Fetches += 1;
+        if (bar0910Fetches === 1) {
+          return new Promise<{ body: BookReplayTrades }>((resolve) => {
+            resolveBar2 = resolve;
+          });
+        }
+        const body: BookReplayTrades = {
+          symbol: CODE,
+          date: TODAY,
+          coverage: "collected",
+          previousClose: 70_000,
+          venue: "combined",
+          gaps: [],
+          cumVolume: 650,
+          cumBuyQty: 500,
+          cumSellQty: 150,
+          strength: 333.33,
+          trades: [
+            { secondOfDay: secAt(9, 14, 59), price: 71_500, quantity: 150, side: "buy", venue: "krx" },
+            { secondOfDay: secAt(9, 12, 0), price: 71_300, quantity: 500, side: "buy", venue: "krx" },
+          ],
+        };
+        return { body };
+      }
+      if (untilSec === secAt(9, 14, 59) && venue === "krx") {
+        return new Promise<{ body: BookReplayTrades }>((resolve) => {
+          resolveKrx = resolve;
+        });
+      }
+    }
+    return { body: {} };
+  });
+
+  const bar0900 = pointedCursor("2026-11-23", TODAY, 9, 0, true);
+  const bar0910 = pointedCursor("2026-11-23", TODAY, 9, 10, true);
+  const view = renderWithProviders(<TradesProbe cursor={bar0900} />);
+
+  await waitFor(() => expect(screen.getByTestId("trades-probe").getAttribute("data-vol")).toBe("100"));
+
+  view.rerender(
+    <QueryClientProvider client={view.client}>
+      <TradesProbe cursor={bar0910} />
+    </QueryClientProvider>,
+  );
+  expect(screen.getByTestId("trades-probe").getAttribute("data-kind")).toBe("none");
+  expect(screen.getByTestId("trades-probe").getAttribute("data-reason")).toBe(REPLAY_REASON.loading);
+
+  await act(async () => {
+    vi.advanceTimersByTime(100);
+  });
+  await waitFor(() => expect(resolveBar2).not.toBeNull());
+  expect(screen.getByTestId("trades-probe").getAttribute("data-kind")).toBe("none");
+
+  await act(async () => {
+    resolveBar2!({
+      body: {
+        symbol: CODE,
+        date: TODAY,
+        coverage: "collected",
+        previousClose: 70_000,
+        venue: "combined",
+        gaps: [],
+        cumVolume: 500,
+        cumBuyQty: 350,
+        cumSellQty: 150,
+        strength: 233.33,
+        trades: [{ secondOfDay: secAt(9, 12, 0), price: 71_300, quantity: 500, side: "buy", venue: "krx" }],
+      },
+    });
+  });
+  await waitFor(() => expect(screen.getByTestId("trades-probe").getAttribute("data-vol")).toBe("500"));
+
+  await act(async () => {
+    vi.advanceTimersByTime(TODAY_REFETCH_MS + 100);
+  });
+  await waitFor(() => expect(bar0910Fetches).toBe(2));
+  await waitFor(() => expect(screen.getByTestId("trades-probe").getAttribute("data-vol")).toBe("650"));
+
+  await act(async () => {
+    vi.advanceTimersByTime(TODAY_REFETCH_MS + 1_000);
+  });
+  expect(bar0910Fetches).toBe(2);
+
+  view.rerender(
+    <QueryClientProvider client={view.client}>
+      <TradesProbe cursor={bar0910} venue="krx" />
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect(resolveKrx).not.toBeNull());
+  expect(screen.getByTestId("trades-probe").getAttribute("data-kind")).toBe("none");
+  expect(screen.getByTestId("trades-probe").getAttribute("data-reason")).toBe(REPLAY_REASON.loading);
+
+  await act(async () => {
+    resolveKrx!({
+      body: {
+        symbol: CODE,
+        date: TODAY,
+        coverage: "collected",
+        previousClose: 70_000,
+        venue: "krx",
+        gaps: [],
+        cumVolume: 400,
+        cumBuyQty: 300,
+        cumSellQty: 100,
+        strength: 300,
+        trades: [{ secondOfDay: secAt(9, 14, 59), price: 71_500, quantity: 400, side: "buy", venue: "krx" }],
+      },
+    });
+  });
+  await waitFor(() => expect(screen.getByTestId("trades-probe").getAttribute("data-venue")).toBe("krx"));
+  expect(screen.getByTestId("trades-probe").getAttribute("data-vol")).toBe("400");
   view.client.clear();
 });
 

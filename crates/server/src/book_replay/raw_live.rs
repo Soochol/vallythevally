@@ -11,12 +11,13 @@ use zstd::stream::read::Decoder;
 
 use crate::api;
 use crate::clock::kst;
-use crate::shared_data::live_quote_stock_keys;
+use crate::shared_data::{FlowCursor, flow_folder, live_quote_stock_keys};
 
 use super::live;
 use super::span::{SPAN_MINUTES, clamp_i32_range, ms_of_day, parse_hhmmss_i64};
 
 const MS_PER_MINUTE: i64 = 60_000;
+const MS_PER_DAY: i64 = 86_400_000;
 const RAW_SUFFIX: &str = ".jsonl.zst";
 
 #[derive(Deserialize)]
@@ -38,6 +39,12 @@ struct RawWireLine {
     msg: Option<Value>,
 }
 
+struct LiveProgramMinute {
+    recv_ms: i64,
+    net_qty: i64,
+    net_amt_million: i64,
+}
+
 pub(super) fn read_live_meta(
     data_dir: &Path,
     shared_dir: &Path,
@@ -54,6 +61,16 @@ pub(super) fn read_live_meta(
         api::BookReplayResolution::MinuteOnly
     };
 
+    let day_start_ms = kst(date, 0, 0, 0).unix() * 1000;
+    let last_covered = day.covered.last().map(|range| range[1]);
+    let program_by_min = if day.coverage == api::BookReplayCoverage::Collected
+        && let Some(last) = last_covered
+    {
+        read_live_program_by_min(shared_dir, date_str, stock.as_str(), day_start_ms, last)
+    } else {
+        BTreeMap::new()
+    };
+
     let mut book_by_min: BTreeMap<u32, &api::BookReplayBook> = BTreeMap::new();
     for book in &day.books {
         book_by_min.insert(book.minute, book);
@@ -66,6 +83,7 @@ pub(super) fn read_live_meta(
     let mut active_minutes: BTreeSet<u32> = BTreeSet::new();
     active_minutes.extend(book_by_min.keys().copied());
     active_minutes.extend(trades_by_min.keys().copied());
+    active_minutes.extend(program_by_min.keys().copied());
 
     let mut minutes = Vec::with_capacity(active_minutes.len());
     let mut cum_vol: u64 = 0;
@@ -79,6 +97,7 @@ pub(super) fn read_live_meta(
     for minute in active_minutes {
         let book = book_by_min.get(&minute).copied();
         let trades = trades_by_min.get(&minute);
+        let program = program_by_min.get(&minute);
         let mut open: Option<u64> = None;
         let mut high: Option<u64> = None;
         let mut low: Option<u64> = None;
@@ -107,6 +126,20 @@ pub(super) fn read_live_meta(
             }
         }
 
+        cum_vol = cum_vol.saturating_add(vol);
+        cum_val = cum_val.saturating_add(val);
+        cum_buy_qty = cum_buy_qty.saturating_add(buy_qty);
+        cum_sell_qty = cum_sell_qty.saturating_add(sell_qty);
+        if day_open.is_none() {
+            day_open = open;
+        }
+        if let Some(h) = high {
+            day_high = Some(day_high.map_or(h, |prev| prev.max(h)));
+        }
+        if let Some(l) = low {
+            day_low = Some(day_low.map_or(l, |prev| prev.min(l)));
+        }
+
         let single_price = book.is_some_and(|b| !b.asks.is_empty() && !b.bids.is_empty() && b.asks.len() <= 3 && b.bids.len() <= 3);
 
         minutes.push(api::BookReplayMinuteCheckpoint {
@@ -125,24 +158,10 @@ pub(super) fn read_live_meta(
             day_low,
             total_ask: book.map(|b| b.total_ask),
             total_bid: book.map(|b| b.total_bid),
-            program_net_qty: None,
-            program_net_amt_million: None,
+            program_net_qty: program.map(|p| p.net_qty),
+            program_net_amt_million: program.map(|p| p.net_amt_million),
             single_price,
         });
-
-        cum_vol = cum_vol.saturating_add(vol);
-        cum_val = cum_val.saturating_add(val);
-        cum_buy_qty = cum_buy_qty.saturating_add(buy_qty);
-        cum_sell_qty = cum_sell_qty.saturating_add(sell_qty);
-        if day_open.is_none() {
-            day_open = open;
-        }
-        if let Some(h) = high {
-            day_high = Some(day_high.map_or(h, |prev| prev.max(h)));
-        }
-        if let Some(l) = low {
-            day_low = Some(day_low.map_or(l, |prev| prev.min(l)));
-        }
     }
 
     let spans = raw_span_minutes
@@ -151,7 +170,12 @@ pub(super) fn read_live_meta(
             start_minute,
             book_rows: 1,
             trade_rows: 1,
-            program_rows: 0,
+            program_rows: u32::from(
+                program_by_min
+                    .range(start_minute..start_minute + u32::from(SPAN_MINUTES))
+                    .next()
+                    .is_some(),
+            ),
         })
         .collect();
 
@@ -181,12 +205,14 @@ pub(super) fn read_live_span(
 ) -> Result<Option<Span>, String> {
     let keys = candidate_keys(data_dir, shared_dir, date_str, stock_code);
     let span_files = find_span_files(data_dir, date_str, &keys, start_minute);
-    let prev_files = start_minute
-        .checked_sub(SPAN_MINUTES)
-        .map(|prev| find_span_files(data_dir, date_str, &keys, prev))
-        .unwrap_or_default();
+    let earlier_spans: Vec<u16> = list_raw_span_minutes(data_dir, date_str, &keys)
+        .into_iter()
+        .filter(|&minute| minute < u32::from(start_minute))
+        .map(|minute| minute as u16)
+        .rev()
+        .collect();
 
-    if span_files.is_empty() && prev_files.is_empty() {
+    if span_files.is_empty() && earlier_spans.is_empty() {
         return Ok(None);
     }
 
@@ -195,29 +221,39 @@ pub(super) fn read_live_span(
     let from_ms = day_start_ms + i64::from(start_minute) * MS_PER_MINUTE;
     let to_ms = from_ms + i64::from(SPAN_MINUTES) * MS_PER_MINUTE;
 
-    let mut carry_book: Option<Vec<i64>> = None;
-    let mut carry_program: Option<Vec<i64>> = None;
-    for path in &prev_files {
-        scan_raw_file(path, &target_symbol, day_start_ms, |kind, recv_ms, row| {
-            if recv_ms >= from_ms {
-                return;
-            }
-            match kind {
-                StreamKind::Book => carry_book = Some(row),
-                StreamKind::Program => carry_program = Some(row),
-                _ => {}
-            }
-        });
+    let mut carry_book: Option<(i64, Vec<i64>)> = None;
+    let mut carry_program: Option<(i64, Vec<i64>)> = None;
+    for prev_minute in earlier_spans {
+        let prev_files = find_span_files(data_dir, date_str, &keys, prev_minute);
+        for path in &prev_files {
+            scan_raw_file(path, &target_symbol, day_start_ms, |kind, recv_ms, row| {
+                if recv_ms >= from_ms {
+                    return;
+                }
+                match kind {
+                    StreamKind::Book if carry_book.as_ref().is_none_or(|(best_ms, _)| recv_ms >= *best_ms) => {
+                        carry_book = Some((recv_ms, row));
+                    }
+                    StreamKind::Program if carry_program.as_ref().is_none_or(|(best_ms, _)| recv_ms >= *best_ms) => {
+                        carry_program = Some((recv_ms, row));
+                    }
+                    _ => {}
+                }
+            });
+        }
+        if carry_book.is_some() && carry_program.is_some() {
+            break;
+        }
     }
 
-    let mut book_rows: Vec<Vec<i64>> = Vec::new();
-    let mut trade_rows: Vec<Vec<i64>> = Vec::new();
-    let mut program_rows: Vec<Vec<i64>> = Vec::new();
-    if let Some(row) = carry_book {
-        book_rows.push(row);
+    let mut book_rows: Vec<(i64, Vec<i64>)> = Vec::new();
+    let mut trade_rows: Vec<(i64, Vec<i64>)> = Vec::new();
+    let mut program_rows: Vec<(i64, Vec<i64>)> = Vec::new();
+    if let Some(entry) = carry_book {
+        book_rows.push(entry);
     }
-    if let Some(row) = carry_program {
-        program_rows.push(row);
+    if let Some(entry) = carry_program {
+        program_rows.push(entry);
     }
 
     for path in &span_files {
@@ -226,13 +262,17 @@ pub(super) fn read_live_span(
                 return;
             }
             match kind {
-                StreamKind::Book => book_rows.push(row),
-                StreamKind::Trades => trade_rows.push(row),
-                StreamKind::Program => program_rows.push(row),
+                StreamKind::Book => book_rows.push((recv_ms, row)),
+                StreamKind::Trades => trade_rows.push((recv_ms, row)),
+                StreamKind::Program => program_rows.push((recv_ms, row)),
                 _ => {}
             }
         });
     }
+
+    book_rows.sort_by_key(|(recv_ms, _)| *recv_ms);
+    trade_rows.sort_by_key(|(recv_ms, _)| *recv_ms);
+    program_rows.sort_by_key(|(recv_ms, _)| *recv_ms);
 
     let mut streams = Vec::new();
     if let Some(stream) = rows_to_stream(StreamKind::Book, &book_rows) {
@@ -252,6 +292,84 @@ pub(super) fn read_live_span(
         symbol: target_symbol,
         streams,
     }))
+}
+
+fn read_live_program_by_min(
+    shared_dir: &Path,
+    date_str: &str,
+    stock_code: &str,
+    day_start_ms: i64,
+    last_covered: u32,
+) -> BTreeMap<u32, LiveProgramMinute> {
+    let mut by_min: BTreeMap<u32, LiveProgramMinute> = BTreeMap::new();
+    let folder = flow_folder(shared_dir, date_str, "0w", stock_code);
+    let Ok(entries) = std::fs::read_dir(&folder) else { return by_min };
+    let day_end_ms = day_start_ms + MS_PER_DAY;
+    let mut paths: Vec<PathBuf> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            (name.ends_with(".flow") && entry.file_type().ok()?.is_file()).then_some(entry.path())
+        })
+        .collect();
+    paths.sort();
+    for path in paths {
+        let mut cursor = FlowCursor::new(path);
+        let Ok(blocks) = cursor.read_new() else { continue };
+        for block in blocks {
+            let idx_sell_qty = block.description.fids.iter().position(|&f| f == 202);
+            let idx_sell_amt = block.description.fids.iter().position(|&f| f == 204);
+            let idx_buy_qty = block.description.fids.iter().position(|&f| f == 206);
+            let idx_buy_amt = block.description.fids.iter().position(|&f| f == 208);
+            let idx_net_qty = block.description.fids.iter().position(|&f| f == 210);
+            let idx_net_amt = block.description.fids.iter().position(|&f| f == 212);
+            for row in block.rows {
+                if row.recv_ms < day_start_ms || row.recv_ms >= day_end_ms {
+                    continue;
+                }
+                let minute = ((row.recv_ms - day_start_ms) / MS_PER_MINUTE) as u32;
+                if minute > last_covered {
+                    continue;
+                }
+                let val = |idx: Option<usize>| -> Option<i64> {
+                    parse_signed_text(row.values.get(idx?)?.as_deref()?)
+                };
+                let net_qty = match (val(idx_buy_qty), val(idx_sell_qty)) {
+                    (Some(buy), Some(sell)) => buy.saturating_sub(sell),
+                    _ => match val(idx_net_qty) {
+                        Some(net) => net,
+                        None => continue,
+                    },
+                };
+                let net_amt_million = match (val(idx_buy_amt), val(idx_sell_amt)) {
+                    (Some(buy), Some(sell)) => buy.saturating_sub(sell),
+                    _ => val(idx_net_amt).unwrap_or(0),
+                };
+                if by_min.get(&minute).is_none_or(|prev| row.recv_ms >= prev.recv_ms) {
+                    by_min.insert(
+                        minute,
+                        LiveProgramMinute {
+                            recv_ms: row.recv_ms,
+                            net_qty,
+                            net_amt_million,
+                        },
+                    );
+                }
+            }
+        }
+    }
+    by_min
+}
+
+fn parse_signed_text(raw: &str) -> Option<i64> {
+    let text = raw.trim();
+    if text.is_empty() {
+        return None;
+    }
+    match text.strip_prefix('-') {
+        Some(rest) => rest.trim_start().parse::<i64>().ok().map(|v| -v),
+        None => text.strip_prefix('+').unwrap_or(text).trim_start().parse::<i64>().ok(),
+    }
 }
 
 fn candidate_keys(data_dir: &Path, shared_dir: &Path, date_str: &str, stock_code: &str) -> Vec<String> {
@@ -465,13 +583,13 @@ fn parse_program_row(rel_ms: i64, recv_ms: i64, day_start_ms: i64, values: &Map<
     ])
 }
 
-fn rows_to_stream(kind: StreamKind, rows: &[Vec<i64>]) -> Option<Stream> {
+fn rows_to_stream(kind: StreamKind, rows: &[(i64, Vec<i64>)]) -> Option<Stream> {
     if rows.is_empty() {
         return None;
     }
     let col_count = kind.columns().len();
     let mut columns: Vec<Vec<i64>> = (0..col_count).map(|_| Vec::with_capacity(rows.len())).collect();
-    for row in rows {
+    for (_, row) in rows {
         if row.len() != col_count {
             continue;
         }
@@ -553,5 +671,172 @@ mod tests {
         assert_eq!(trades.column("price").unwrap(), &[71_200]);
         assert_eq!(trades.column("qty").unwrap(), &[45]);
         assert_eq!(trades.column("venue").unwrap(), &[1]);
+    }
+
+    #[test]
+    fn read_live_span_looks_back_beyond_five_minutes_and_sorts_multi_key_rows_by_recv_ms() {
+        let tmp = tempfile::tempdir().unwrap();
+        let date = KstDate::new(2026, 11, 26).unwrap();
+        let day_start_ms = kst(date, 0, 0, 0).unix() * 1000;
+        std::fs::create_dir_all(tmp.path().join("plan")).unwrap();
+        std::fs::write(
+            tmp.path().join("plan").join("20261126.json"),
+            r#"{"format_version":1,"keys":[{"name":"k1","stocks":["005930"]},{"name":"k2","stocks":["005930"]}]}"#,
+        )
+        .unwrap();
+
+        let old_book_ms = day_start_ms + 540 * 60_000 + 20_000;
+        let old_prog_ms = day_start_ms + 540 * 60_000 + 30_000;
+        let cur_late_ms = day_start_ms + 555 * 60_000 + 5_000;
+        let cur_early_ms = day_start_ms + 555 * 60_000 + 2_000;
+
+        write_zst_lines(
+            &tmp.path().join("raw/20261126/k1/0900-000.jsonl.zst"),
+            &[
+                format!(
+                    r#"{{"recv_ms":{old_book_ms},"msg":{{"trnm":"REAL","data":[{{"type":"0D","item":"005930_AL","values":{{"21":"090020","41":"+70100","51":"+70000","61":"50","71":"60","121":"50","125":"60"}}}}]}}}}"#
+                ),
+                format!(
+                    r#"{{"recv_ms":{old_prog_ms},"msg":{{"trnm":"REAL","data":[{{"type":"0w","item":"005930_AL","values":{{"20":"090030","202":"100","204":"7","206":"500","208":"35"}}}}]}}}}"#
+                ),
+            ],
+        );
+        write_zst_lines(
+            &tmp.path().join("raw/20261126/k1/0915-000.jsonl.zst"),
+            &[
+                format!(
+                    r#"{{"recv_ms":{cur_late_ms},"msg":{{"trnm":"REAL","data":[{{"type":"0D","item":"005930_AL","values":{{"21":"091505","41":"+70500","51":"+70400","61":"90","71":"95","121":"90","125":"95"}}}},{{"type":"0B","item":"005930_AL","values":{{"20":"091505","10":"+70500","15":"+20","9081":"KRX"}}}}]}}}}"#
+                ),
+            ],
+        );
+        write_zst_lines(
+            &tmp.path().join("raw/20261126/k2/0915-000.jsonl.zst"),
+            &[
+                format!(
+                    r#"{{"recv_ms":{cur_early_ms},"msg":{{"trnm":"REAL","data":[{{"type":"0D","item":"005930_AL","values":{{"21":"091502","41":"+70300","51":"+70200","61":"70","71":"80","121":"70","125":"80"}}}},{{"type":"0B","item":"005930_AL","values":{{"20":"091502","10":"+70300","15":"+10","9081":"NXT"}}}}]}}}}"#
+                ),
+            ],
+        );
+
+        let shared = tmp.path().join("shared");
+        let span = read_live_span(tmp.path(), &shared, date, 20261126, "20261126", "005930", 555)
+            .unwrap()
+            .expect("raw span should carry forward across empty spans");
+        let encoded = hoga_format::encode(&span).unwrap();
+        let decoded = hoga_format::decode(&encoded).unwrap();
+
+        let books = decoded.stream(StreamKind::Book).unwrap();
+        assert_eq!(books.column("ask_px1").unwrap(), &[70_100, 70_300, 70_500]);
+        assert_eq!(
+            books.column("recv_ms").unwrap(),
+            &[540 * 60_000 + 20_000, 555 * 60_000 + 2_000, 555 * 60_000 + 5_000]
+        );
+
+        let trades = decoded.stream(StreamKind::Trades).unwrap();
+        assert_eq!(trades.column("price").unwrap(), &[70_300, 70_500]);
+        assert_eq!(trades.column("recv_ms").unwrap(), &[555 * 60_000 + 2_000, 555 * 60_000 + 5_000]);
+
+        let program = decoded.stream(StreamKind::Program).unwrap();
+        assert_eq!(program.rows(), 1);
+        assert_eq!(program.column("buy_qty").unwrap(), &[500]);
+        assert_eq!(program.column("sell_qty").unwrap(), &[100]);
+    }
+
+    #[test]
+    fn read_live_meta_populates_end_of_minute_checkpoints_and_program_net_qty() {
+        use crate::shared_data::{
+            DataKind, FeedWriter, FlowDescription, FlowRow, FlowWriter, Header, Ladder, LevelQty, LiveQuoteWriter, QuoteMinute, TradeMinuteLine, VenueQuote, flow_links_path, flow_path,
+            trade_minute_path,
+        };
+
+        let tmp = tempfile::tempdir().unwrap();
+        let date = KstDate::new(2026, 11, 26).unwrap();
+        let date_str = "20261126";
+        let day_start_ms = kst(date, 0, 0, 0).unix() * 1000;
+        let shared = tmp.path().join("shared");
+
+        let mut quote_writer = LiveQuoteWriter::open(&shared, date_str, "k1", 1).unwrap();
+        let ladder = Ladder { asks: vec![LevelQty(71_100, 100)], bids: vec![LevelQty(71_000, 120)] };
+        quote_writer
+            .append_minute(
+                "005930",
+                &QuoteMinute {
+                    minute: 540,
+                    close_sec: 540 * 60 + 59,
+                    single_price: false,
+                    combined: VenueQuote { close: ladder.clone(), peak: ladder.clone(), price_max: ladder },
+                    krx: VenueQuote::default(),
+                    nxt: VenueQuote::default(),
+                },
+            )
+            .unwrap();
+
+        let links_path = flow_links_path(&shared, date_str, "k1");
+        std::fs::create_dir_all(links_path.parent().unwrap()).unwrap();
+        let links = format!(
+            "{{\"t\":{},\"event\":\"live\"}}\n{{\"t\":{},\"event\":\"alive\"}}\n",
+            day_start_ms + 539 * 60_000,
+            day_start_ms + 546 * 60_000
+        );
+        std::fs::write(links_path, links).unwrap();
+
+        let mut trade_writer = FeedWriter::open_at(
+            &trade_minute_path(&shared, date_str, "k1", "005930"),
+            Header::new(DataKind::TradeMinute, date, 1, 1, Vec::new()),
+        )
+        .unwrap();
+        trade_writer
+            .append(&TradeMinuteLine {
+                minute: 540,
+                trades: vec![(540 * 60 + 10, 71_000, 100), (540 * 60 + 20, 71_200, -40)],
+            })
+            .unwrap();
+
+        let mut flow_writer = FlowWriter::open(
+            &flow_path(&shared, date_str, "0w", "005930", "k1"),
+            FlowDescription::new("0w", "005930", date_str, "k1", &[20, 202, 204, 206, 208]),
+        )
+        .unwrap();
+        flow_writer
+            .append(&[
+                FlowRow {
+                    recv_ms: day_start_ms + 540 * 60_000 + 30_000,
+                    values: vec![
+                        Some("090030".into()),
+                        Some("300".into()),
+                        Some("21".into()),
+                        Some("1500".into()),
+                        Some("106".into()),
+                    ],
+                },
+                FlowRow {
+                    recv_ms: day_start_ms + 544 * 60_000 + 50_000,
+                    values: vec![
+                        Some("090450".into()),
+                        Some("400".into()),
+                        Some("28".into()),
+                        Some("2000".into()),
+                        Some("142".into()),
+                    ],
+                },
+            ])
+            .unwrap();
+
+        let meta = read_live_meta(tmp.path(), &shared, StockCode::parse("005930").unwrap(), date, date_str).unwrap();
+        let ck540 = meta.minutes.iter().find(|m| m.minute == 540).unwrap();
+        assert_eq!(ck540.cum_vol, 140);
+        assert_eq!(ck540.cum_val, 71_000 * 100 + 71_200 * 40);
+        assert_eq!(ck540.cum_buy_qty, 100);
+        assert_eq!(ck540.cum_sell_qty, 40);
+        assert_eq!(ck540.day_open, Some(71_000));
+        assert_eq!(ck540.day_high, Some(71_200));
+        assert_eq!(ck540.day_low, Some(71_000));
+        assert_eq!(ck540.program_net_qty, Some(1_200));
+        assert_eq!(ck540.program_net_amt_million, Some(85));
+
+        let ck544 = meta.minutes.iter().find(|m| m.minute == 544).unwrap();
+        assert_eq!(ck544.cum_vol, 140);
+        assert_eq!(ck544.program_net_qty, Some(1_600));
+        assert_eq!(ck544.program_net_amt_million, Some(114));
     }
 }
