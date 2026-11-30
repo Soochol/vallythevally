@@ -2,10 +2,13 @@ import { memo, type ReactNode, type RefObject, useCallback, useLayoutEffect, use
 import type { OrderSide } from "../../api/generated/OrderSide";
 import { formatPrice } from "../../lib/format";
 import { useStoreValue, type ValueStore } from "../../lib/valueStore";
+import type { CallAuctionViewState } from "../../stores/callAuctionSession";
+import type { ViViewState } from "../../stores/viSession";
 import { ClockIcon } from "../icons";
 import type { LadderRow } from "../market-window/ladder";
 import { type DayPrices, ladderColumns, type LadderRowSlots, PriceLadder } from "../market-window/PriceLadder";
 import { formatShares } from "../market-window/format";
+import { ExpectedHeaderBar, type OrderExplorerControl } from "./ExpectedHeaderBar";
 import { type BuyingPower, buyPreview, type BuyRatioPercent, groupKey, orderQuantityForPrice, type PriceGroup, type PriceKey, previewText, SIDE_LABEL } from "./orderRules";
 import { PENDING_CHIP_TEXT, PENDING_TEXT, REPLAY_LOCKED_TEXT, REPLAY_UNLOCK_LABEL } from "./statusText";
 import { LADDER_ROW_HEIGHT_PX, type RowRange, scrollTopToCenter, visibleRowRange } from "./priceRange";
@@ -52,7 +55,8 @@ interface Props {
   readonly drag: OrderDrag;
   readonly rowSlots?: LadderRowSlots;
   readonly expectedPrice?: number | null;
-  readonly headerOverlay?: ReactNode;
+  readonly viState: ViViewState;
+  readonly auctionState: CallAuctionViewState;
 }
 
 type MenuState = { readonly x: number; readonly y: number; readonly group: PriceKey | null };
@@ -96,11 +100,25 @@ interface CellProps {
 
 const HEAD_COLUMNS = ladderColumns(true, true);
 
-interface HeadProps {
-  readonly explorerOn: boolean;
-  readonly explorerUnavailable: boolean;
-  readonly explorerTitle: string | undefined;
-  readonly onToggleExplorer: () => void;
+type LadderHeadSlot =
+  | { readonly kind: "replay"; readonly onUnlock: () => void }
+  | { readonly kind: "expected"; readonly viState: ViViewState; readonly auctionState: CallAuctionViewState }
+  | { readonly kind: "columns" };
+
+function resolveHeadSlot({
+  replayLocked,
+  onReplayUnlock,
+  viState,
+  auctionState,
+}: {
+  readonly replayLocked: boolean;
+  readonly onReplayUnlock: (() => void) | undefined;
+  readonly viState: ViViewState;
+  readonly auctionState: CallAuctionViewState;
+}): LadderHeadSlot {
+  if (replayLocked && onReplayUnlock) return { kind: "replay", onUnlock: onReplayUnlock };
+  if (viState.kind === "active" || auctionState.kind === "active") return { kind: "expected", viState, auctionState };
+  return { kind: "columns" };
 }
 
 export function OrderReplayBanner({ onUnlock }: { readonly onUnlock: () => void }) {
@@ -115,7 +133,7 @@ export function OrderReplayBanner({ onUnlock }: { readonly onUnlock: () => void 
   );
 }
 
-const LadderHead = memo(function LadderHead({ explorerOn, explorerUnavailable, explorerTitle, onToggleExplorer }: HeadProps) {
+const LadderHead = memo(function LadderHead({ explorerOn, explorerUnavailable, explorerTitle, onToggleExplorer }: OrderExplorerControl) {
   return (
     <div className="od-colhead" role="row" data-testid="order-colhead" style={{ gridTemplateColumns: HEAD_COLUMNS }}>
       <span role="columnheader" data-short="매도"><i>매도주문</i></span>
@@ -126,6 +144,47 @@ const LadderHead = memo(function LadderHead({ explorerOn, explorerUnavailable, e
     </div>
   );
 });
+
+function OrderLadderHead({
+  slot,
+  previousClose,
+  explorer,
+}: {
+  readonly slot: LadderHeadSlot;
+  readonly previousClose: number | null;
+  readonly explorer: OrderExplorerControl;
+}) {
+  switch (slot.kind) {
+    case "replay":
+      return <OrderReplayBanner onUnlock={slot.onUnlock} />;
+    case "expected":
+      return (
+        <ExpectedHeaderBar
+          viState={slot.viState}
+          auctionState={slot.auctionState}
+          previousClose={previousClose}
+          variant="order"
+          explorerOn={explorer.explorerOn}
+          explorerUnavailable={explorer.explorerUnavailable}
+          explorerTitle={explorer.explorerTitle}
+          onToggleExplorer={explorer.onToggleExplorer}
+        />
+      );
+    case "columns":
+      return (
+        <LadderHead
+          explorerOn={explorer.explorerOn}
+          explorerUnavailable={explorer.explorerUnavailable}
+          explorerTitle={explorer.explorerTitle}
+          onToggleExplorer={explorer.onToggleExplorer}
+        />
+      );
+    default: {
+      const _exhaustive: never = slot;
+      return _exhaustive;
+    }
+  }
+}
 
 const centerRowOffset = (element: HTMLElement, fallbackToBid: boolean): number | null => {
   const row = element.querySelector<HTMLElement>(".mw-lr[data-current]") ?? (fallbackToBid ? element.querySelector<HTMLElement>('.mw-lr[data-side="bid"]') : null);
@@ -206,7 +265,7 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable
   );
 });
 
-export function OrderLadder({ rows, previousClose, groups, writable, replayLocked = false, onReplayBlocked, onReplayUnlock, previewQuantity, buyRatio = null, buying, hover, actions, averagePrice, dayPrices = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, explorerOn, explorerUnavailable, explorerTitle, onToggleExplorer, explorerCenterPrice, ladder, drag, rowSlots, expectedPrice, headerOverlay }: Props) {
+export function OrderLadder({ rows, previousClose, groups, writable, replayLocked = false, onReplayBlocked, onReplayUnlock, previewQuantity, buyRatio = null, buying, hover, actions, averagePrice, dayPrices = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, explorerOn, explorerUnavailable, explorerTitle, onToggleExplorer, explorerCenterPrice, ladder, drag, rowSlots, expectedPrice, viState, auctionState }: Props) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const dragging = useStoreValue(drag.views, (view) => view !== null);
   const canEdit = writable && !replayLocked;
@@ -306,6 +365,9 @@ export function OrderLadder({ rows, previousClose, groups, writable, replayLocke
   const shown = exploring ? rows.slice(range.start, range.end) : rows;
   const ladderView = <PriceLadder rows={shown} previousClose={previousClose} rateShown={rateShown} slots={slots} rowSlots={exploring ? undefined : rowSlots} mark={{ price: averagePrice, label: "평단가" }} dayPrices={dayPrices} expectedPrice={expectedPrice} firstBidIndex={exploring ? Math.max(0, (centerIndex < 0 ? rowCount : centerIndex) - range.start) : undefined} />;
 
+  const headSlot = resolveHeadSlot({ replayLocked, onReplayUnlock, viState, auctionState });
+  const explorerControl: OrderExplorerControl = { explorerOn, explorerUnavailable, explorerTitle, onToggleExplorer };
+
   return (
     <div ref={ladder} className="od-ladder" data-testid="order-ladder" data-explorer={exploring ? "" : undefined} data-dragging={dragging ? "" : undefined} data-divider={divider ? "" : undefined}
       onScroll={onLadderScroll}
@@ -320,12 +382,7 @@ export function OrderLadder({ rows, previousClose, groups, writable, replayLocke
         actions.place(resolved.side, resolved.price);
       }}
       onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, group: null }); }}>
-      {headerOverlay}
-      {replayLocked && onReplayUnlock ? (
-        <OrderReplayBanner onUnlock={onReplayUnlock} />
-      ) : (
-        <LadderHead explorerOn={explorerOn} explorerUnavailable={explorerUnavailable} explorerTitle={explorerTitle} onToggleExplorer={onToggleExplorer} />
-      )}
+      <OrderLadderHead slot={headSlot} previousClose={previousClose} explorer={explorerControl} />
       {exploring
         ? <div className="od-explorer-rows" data-testid="order-explorer-rows" style={{ paddingTop: range.start * rowHeightPx, paddingBottom: (rowCount - range.end) * rowHeightPx }}>{ladderView}</div>
         : ladderView}

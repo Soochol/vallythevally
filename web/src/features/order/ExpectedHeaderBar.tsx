@@ -110,16 +110,74 @@ function ExpectedSparkSvg({
   );
 }
 
-interface Props {
+function spokenCountdown(remainingSec: number): string {
+  const clamped = Math.max(0, Math.floor(remainingSec));
+  const minutes = Math.floor(clamped / 60);
+  const seconds = clamped % 60;
+  return minutes > 0 ? `${minutes}분 ${seconds}초` : `${seconds}초`;
+}
+
+function buildAriaLabel({
+  fullLabel,
+  remainingSec,
+  latest,
+  rate,
+  trap,
+}: {
+  readonly fullLabel: string;
+  readonly remainingSec: number;
+  readonly latest: ViExpectedPoint | null;
+  readonly rate: number | null;
+  readonly trap: string | null;
+}): string {
+  const parts = [fullLabel, `남은 시간 ${spokenCountdown(remainingSec)}`];
+  if (latest !== null) {
+    const pricePart = rate !== null
+      ? `예상가 ${formatPrice(latest.price, false)}원 ${formatPercent(rate)}`
+      : `예상가 ${formatPrice(latest.price, false)}원`;
+    parts.push(pricePart, `예상체결량 ${formatVolume(latest.qty)}주`);
+  }
+  if (trap !== null) parts.push(trap);
+  return parts.join(", ");
+}
+
+export interface OrderExplorerControl {
+  readonly explorerOn: boolean;
+  readonly explorerUnavailable: boolean;
+  readonly explorerTitle: string | undefined;
+  readonly onToggleExplorer: () => void;
+}
+
+type Props = {
   readonly viState: ViViewState;
   readonly auctionState: CallAuctionViewState;
   readonly previousClose: number | null;
-  readonly variant: "order" | "book";
+} & (
+  | ({ readonly variant: "order" } & OrderExplorerControl)
+  | { readonly variant: "book" }
+);
+
+function ExplorerTrailButton({ explorerOn, explorerUnavailable, explorerTitle, onToggleExplorer }: OrderExplorerControl) {
+  return (
+    <button
+      type="button"
+      className="od-colhead-explorer"
+      data-testid="order-explorer"
+      aria-pressed={explorerOn}
+      disabled={explorerUnavailable}
+      title={explorerTitle}
+      data-short="전체"
+      onClick={onToggleExplorer}
+    >
+      <i>전체호가</i>
+    </button>
+  );
 }
 
-export function ExpectedHeaderBar({ viState, auctionState, previousClose, variant }: Props) {
+export function ExpectedHeaderBar(props: Props) {
+  const { viState, auctionState, previousClose, variant } = props;
   const [openKey, setOpenKey] = useState<string | null>(null);
-  const barRef = useRef<HTMLButtonElement>(null);
+  const mainRef = useRef<HTMLButtonElement>(null);
 
   const activeKey =
     viState.kind === "active"
@@ -134,57 +192,78 @@ export function ExpectedHeaderBar({ viState, auctionState, previousClose, varian
     if (openKey !== null && openKey !== activeKey) setOpenKey(null);
   }, [activeKey, openKey]);
 
+  const headClass = variant === "order" ? "od-colhead od-xhead" : "mw-lhead od-xhead";
+  const explorerTrail = props.variant === "order" ? (
+    <ExplorerTrailButton
+      explorerOn={props.explorerOn}
+      explorerUnavailable={props.explorerUnavailable}
+      explorerTitle={props.explorerTitle}
+      onToggleExplorer={props.onToggleExplorer}
+    />
+  ) : null;
+
   if (viState.kind === "active") {
     const { trigger, remainingSec, expectedSeries, trapAlert } = viState;
     const latest = expectedSeries[expectedSeries.length - 1] ?? null;
     const reference = previousClose ?? trigger.triggerPrice;
     const rate = latest !== null && reference !== null && reference > 0 ? ((latest.price - reference) / reference) * 100 : null;
     const dir = trigger.direction ?? "unknown";
+    const fullLabel = `${directionBadgeLabel(trigger.direction)} · ${marketLabel(trigger.market)}`;
+    const trap = trapAlert !== null ? trapLabel(trigger.direction, trapAlert) : null;
+    const ariaLabel = buildAriaLabel({ fullLabel, remainingSec, latest, rate, trap });
 
     return (
       <>
-        <button
-          ref={barRef}
-          type="button"
-          className={variant === "order" ? "od-colhead od-xbar" : "mw-lhead od-xbar"}
+        <div
+          className={headClass}
           data-testid="order-vi-top"
           data-kind="vi"
           data-direction={dir}
-          aria-expanded={popoverOpen}
-          onClick={() => setOpenKey((prev) => (prev === activeKey ? null : activeKey))}
+          data-trap={trapAlert !== null ? "" : undefined}
         >
-          <span className="ui-badge od-xbar-badge" data-testid="order-vi-badge" data-direction={dir} data-tone={dir === "up" ? "up" : dir === "down" ? "down" : "warning"}>
-            {directionBadgeLabel(trigger.direction)} · {marketLabel(trigger.market)}
-          </span>
-          <span className="od-xbar-timer" data-testid="order-vi-countdown" data-late={remainingSec <= 15 ? "" : undefined}>
-            {formatCountdown(remainingSec)}
-          </span>
-          {trapAlert !== null && (
-            <span className="od-xbar-trap" data-testid="order-vi-trap" role="alert">
-              {trapLabel(trigger.direction, trapAlert)}
+          <button
+            ref={mainRef}
+            type="button"
+            className="od-xhead-main"
+            aria-haspopup="dialog"
+            aria-expanded={popoverOpen}
+            aria-label={ariaLabel}
+            onClick={() => setOpenKey((prev) => (prev === activeKey ? null : activeKey))}
+          >
+            <span className="ui-badge od-xbar-badge" data-testid="order-vi-badge" data-direction={dir} data-tone={dir === "up" ? "up" : dir === "down" ? "down" : "warning"}>
+              {fullLabel}
             </span>
-          )}
-          {latest !== null && (
-            <span className="od-xbar-latest" data-testid="order-vi-expected-latest">
-              <b data-tone={rate === null ? "flat" : toneOf(rate)}>{formatPrice(latest.price, false)}</b>
-              {rate !== null && <span data-tone={toneOf(rate)}>{formatPercent(rate)}</span>}
-              <small>{formatVolume(latest.qty)}주</small>
+            <span className="od-xbar-timer" data-testid="order-vi-countdown" data-late={remainingSec <= 15 ? "" : undefined}>
+              {formatCountdown(remainingSec)}
             </span>
-          )}
-          <ExpectedSparkSvg
-            series={expectedSeries}
-            direction={trigger.direction}
-            width={INLINE_W}
-            height={INLINE_H}
-            className="od-vi-spark od-xbar-spark"
-            testId="order-vi-sparkline"
-          />
-        </button>
+            {trap !== null && (
+              <span className="od-xbar-trap" data-testid="order-vi-trap" role="alert">
+                {trap}
+              </span>
+            )}
+            {latest !== null && (
+              <span className="od-xbar-latest" data-testid="order-vi-expected-latest">
+                <b data-tone={rate === null ? "flat" : toneOf(rate)}>{formatPrice(latest.price, false)}</b>
+                {rate !== null && <span data-tone={toneOf(rate)}>{formatPercent(rate)}</span>}
+                <small>{formatVolume(latest.qty)}주</small>
+              </span>
+            )}
+            <ExpectedSparkSvg
+              series={expectedSeries}
+              direction={trigger.direction}
+              width={INLINE_W}
+              height={INLINE_H}
+              className="od-vi-spark od-xbar-spark"
+              testId="order-vi-sparkline"
+            />
+          </button>
+          {explorerTrail}
+        </div>
         {popoverOpen && (
           <Popover
             solid
-            anchor={barRef}
-            releasesClick={(target) => barRef.current?.contains(target) === true}
+            anchor={mainRef}
+            releasesClick={(target) => mainRef.current?.contains(target) === true}
             onClose={() => setOpenKey(null)}
             role="dialog"
             aria-label="VI 예상체결 추이"
@@ -193,7 +272,7 @@ export function ExpectedHeaderBar({ viState, auctionState, previousClose, varian
           >
             <div className="od-xbar-pop-head">
               <span className="ui-badge od-xbar-badge" data-direction={dir} data-tone={dir === "up" ? "up" : dir === "down" ? "down" : "warning"}>
-                {directionBadgeLabel(trigger.direction)} · {marketLabel(trigger.market)}
+                {fullLabel}
               </span>
               {trigger.triggerPrice !== null && <span className="od-xbar-pop-meta">발동 {formatPrice(trigger.triggerPrice, false)}</span>}
               <span className="od-xbar-timer" data-late={remainingSec <= 15 ? "" : undefined}>{formatCountdown(remainingSec)}</span>
@@ -225,46 +304,54 @@ export function ExpectedHeaderBar({ viState, auctionState, previousClose, varian
     const latest = expectedSeries[expectedSeries.length - 1] ?? null;
     const rate = latest !== null && previousClose !== null && previousClose > 0 ? ((latest.price - previousClose) / previousClose) * 100 : null;
     const sparkDir: ViDirection | "auction" = rate === null || rate === 0 ? "auction" : rate > 0 ? "up" : "down";
+    const ariaLabel = buildAriaLabel({ fullLabel: auction.fullLabel, remainingSec, latest, rate, trap: null });
 
     return (
       <>
-        <button
-          ref={barRef}
-          type="button"
-          className={variant === "order" ? "od-colhead od-xbar" : "mw-lhead od-xbar"}
+        <div
+          className={headClass}
           data-testid="order-auction-top"
           data-kind="auction"
           data-auction-kind={auction.kind}
-          aria-expanded={popoverOpen}
-          onClick={() => setOpenKey((prev) => (prev === activeKey ? null : activeKey))}
         >
-          <span className="ui-badge od-xbar-badge" data-direction="auction" data-tone="warning">
-            {auction.shortLabel}
-          </span>
-          <span className="od-xbar-timer" data-testid="order-auction-countdown" data-late={remainingSec <= 15 ? "" : undefined}>
-            {formatCountdown(remainingSec)}
-          </span>
-          {latest !== null && (
-            <span className="od-xbar-latest" data-testid="order-auction-expected-latest">
-              <b data-tone={rate === null ? "flat" : toneOf(rate)}>{formatPrice(latest.price, false)}</b>
-              {rate !== null && <span data-tone={toneOf(rate)}>{formatPercent(rate)}</span>}
-              <small>{formatVolume(latest.qty)}주</small>
+          <button
+            ref={mainRef}
+            type="button"
+            className="od-xhead-main"
+            aria-haspopup="dialog"
+            aria-expanded={popoverOpen}
+            aria-label={ariaLabel}
+            onClick={() => setOpenKey((prev) => (prev === activeKey ? null : activeKey))}
+          >
+            <span className="ui-badge od-xbar-badge" data-direction="auction" data-tone="warning">
+              {auction.shortLabel}
             </span>
-          )}
-          <ExpectedSparkSvg
-            series={expectedSeries}
-            direction={sparkDir}
-            width={INLINE_W}
-            height={INLINE_H}
-            className="od-vi-spark od-xbar-spark"
-            testId="order-auction-sparkline"
-          />
-        </button>
+            <span className="od-xbar-timer" data-testid="order-auction-countdown" data-late={remainingSec <= 15 ? "" : undefined}>
+              {formatCountdown(remainingSec)}
+            </span>
+            {latest !== null && (
+              <span className="od-xbar-latest" data-testid="order-auction-expected-latest">
+                <b data-tone={rate === null ? "flat" : toneOf(rate)}>{formatPrice(latest.price, false)}</b>
+                {rate !== null && <span data-tone={toneOf(rate)}>{formatPercent(rate)}</span>}
+                <small>{formatVolume(latest.qty)}주</small>
+              </span>
+            )}
+            <ExpectedSparkSvg
+              series={expectedSeries}
+              direction={sparkDir}
+              width={INLINE_W}
+              height={INLINE_H}
+              className="od-vi-spark od-xbar-spark"
+              testId="order-auction-sparkline"
+            />
+          </button>
+          {explorerTrail}
+        </div>
         {popoverOpen && (
           <Popover
             solid
-            anchor={barRef}
-            releasesClick={(target) => barRef.current?.contains(target) === true}
+            anchor={mainRef}
+            releasesClick={(target) => mainRef.current?.contains(target) === true}
             onClose={() => setOpenKey(null)}
             role="dialog"
             aria-label="동시호가 예상체결 추이"
