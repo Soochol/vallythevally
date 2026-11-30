@@ -110,6 +110,7 @@ export interface OrderTestEnv {
   blocked: boolean;
   accountNumberText: string | null;
   customBalanceHandler: (() => Promise<Response | { status?: number; body?: unknown }> | { status?: number; body?: unknown }) | null;
+  customPlaceHandler: ((req: Record<string, unknown>) => Promise<Response | { status?: number; body?: unknown }> | { status?: number; body?: unknown }) | null;
   balanceCalls: () => number;
   forensicsCalls: () => number;
   daySummaryCalls: (venue?: string) => number;
@@ -189,6 +190,7 @@ export function setupOrderEnv(opts: {
     blocked: false,
     accountNumberText: "12345678",
     customBalanceHandler: null,
+    customPlaceHandler: null,
   };
 
   const keys: KiwoomKeyList = {
@@ -250,6 +252,7 @@ export function setupOrderEnv(opts: {
     if (pathname === "/api/trading/commands/place" && method === "POST") {
       const req = json() as Record<string, unknown>;
       placed.push(req);
+      if (state.customPlaceHandler) return state.customPlaceHandler(req);
       const reply: OrderCommand = {
         commandId: `cmd-${seq++}`,
         accountRef: ACCOUNT,

@@ -29,12 +29,13 @@ test("보내는 중·취소 중·정정 중 문구", () => {
   expect(statusOfModifying(70_000, 70_100).text).toBe("정정 중 · 70,000원 → 70,100원");
 });
 
-test("답을 못 받은 실패에만 다시 보내기가 붙고 누르면 넘겨 준 동작을 부른다", () => {
+test("답을 못 받은 실패에만 다시 보내기가 붙고 누르면 넘겨 준 동작을 한 번만 부른다", () => {
   let sent = 0;
   const retry = () => { sent += 1; };
   const unanswered = statusOfFailure(new ApiRequestError("network", "서버에 연결하지 못했습니다"), retry);
   expect(unanswered.tone).toBe("error");
   expect(unanswered.action?.label).toBe(RETRY_LABEL);
+  unanswered.action?.run();
   unanswered.action?.run();
   expect(sent).toBe(1);
   expect(statusOfFailure(new ApiRequestError("network", "x"), retry, "키움 ****-**01").action?.label).toBe("다시 보내기 · 키움 ****-**01");

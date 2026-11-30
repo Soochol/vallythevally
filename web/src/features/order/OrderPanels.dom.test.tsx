@@ -247,3 +247,76 @@ test("호가주문창 하나를 닫아도 다른 호가주문창의 낙관적 �
   expect(pendingWrites.snapshot()).toEqual([]);
   client.clear();
 });
+
+test("다시 보내기를 연속 2회 클릭해도 같은 commandId로 한 번만 재전송하고 계좌 전환 시 일반 주문 상태는 초기화된다", async () => {
+  const SECOND = "ref-k2";
+  const env = setupOrderEnv({
+    ordersStatus: {
+      state: "on",
+      accountRef: ACCOUNT,
+      accountTail: "12",
+      message: "주문 사용이 켜져 있습니다",
+      accounts: [
+        { keyId: "k1", broker: "kiwoom", alias: "주계좌", market: true, state: "on", accountRef: ACCOUNT, accountTail: "12" },
+        { keyId: "k2", broker: "kiwoom", alias: "보조", market: false, state: "on", accountRef: SECOND, accountTail: "34" },
+      ],
+    },
+  });
+  let failures = 2;
+  env.customPlaceHandler = (req) => {
+    if (failures > 0) {
+      failures -= 1;
+      return { status: 503, body: { error: { code: "internal", message: "서버가 응답하지 못했습니다", reason: null, retryAt: null, manualActionRequired: false } } };
+    }
+    return {
+      body: {
+        commandId: String(req.commandId),
+        accountRef: ACCOUNT,
+        kind: "buy",
+        code: CODE,
+        venue: "krx",
+        quantity: 10,
+        price: BASE,
+        targetOrderNo: null,
+        state: "accepted",
+        reason: null,
+        orderNo: "ord-retry-ok",
+        reconciled: false,
+        createdAt: 1_794_186_000,
+        updatedAt: 1_794_186_000,
+      },
+    };
+  };
+
+  const { client, unmount } = renderWithProviders(<OrderWindow id={windowId("order")} />);
+  await waitFor(() => expect(screen.getByTestId("order-window").hasAttribute("data-writable")).toBe(true));
+
+  fireEvent.dblClick(document.querySelector(`[data-order-cell][data-side="buy"][data-price="${BASE}"]`)!);
+  const firstRetry = await screen.findByTestId("order-status-action");
+  expect(env.placedBodies()).toHaveLength(1);
+
+  fireEvent.click(firstRetry);
+  fireEvent.click(firstRetry);
+
+  await waitFor(() => expect(env.placedBodies()).toHaveLength(2));
+  expect(env.placedBodies()[1]!.commandId).toBe(env.placedBodies()[0]!.commandId);
+
+  const secondRetry = await screen.findByTestId("order-status-action");
+  expect(secondRetry.textContent).toContain("다시 보내기");
+  fireEvent.click(secondRetry);
+  fireEvent.click(secondRetry);
+
+  await waitFor(() => expect(env.placedBodies()).toHaveLength(3));
+  expect(env.placedBodies()[2]!.commandId).toBe(env.placedBodies()[0]!.commandId);
+  await waitFor(() => expect(screen.getByTestId("order-status").textContent).toContain("접수"));
+
+  fireEvent.click(screen.getByTestId("account-label"));
+  const picker = await screen.findByTestId("account-menu");
+  fireEvent.click(within(picker).getByRole("radio", { name: /34/ }));
+
+  await waitFor(() => expect(screen.queryByTestId("order-status")).toBeNull());
+  expect(env.placedBodies()).toHaveLength(3);
+
+  unmount();
+  client.clear();
+});

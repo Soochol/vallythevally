@@ -49,6 +49,7 @@ interface StatusEntry {
   readonly status: OrderStatus;
   readonly symbolCode: string | null;
   readonly symbolName: string | null;
+  readonly preserveAcrossScope?: boolean;
 }
 
 const acceptedOrderNo = (command: OrderCommand): string | null => command.state === "accepted" ? command.orderNo : null;
@@ -106,10 +107,17 @@ export function useOrderWrites(
   const broker = account?.broker ?? "kiwoom";
   const accountText = accountNumberText(broker, account?.tail ?? null);
   const writeScope = `${account?.state ?? ""}|${accountRef ?? ""}`;
+  const writeScopeRef = useRef(writeScope);
+  writeScopeRef.current = writeScope;
+  const [statusScope, setStatusScope] = useState(writeScope);
+  if (statusScope !== writeScope) {
+    setStatusScope(writeScope);
+    setStatusEntry((prev) => (prev?.preserveAcrossScope ? prev : null));
+  }
   useEffect(() => () => pendingWrites.clear({ owner: windowId, scope: writeScope }), [windowId, writeScope]);
 
-  const setForPlan = useCallback((plan: Pick<Plan<unknown>, "symbolCode" | "symbolName">, next: OrderStatus) => {
-    setStatusEntry({ status: next, symbolCode: plan.symbolCode, symbolName: plan.symbolName });
+  const setForPlan = useCallback((plan: Pick<Plan<unknown>, "symbolCode" | "symbolName">, next: OrderStatus, preserveAcrossScope = false) => {
+    setStatusEntry({ status: next, symbolCode: plan.symbolCode, symbolName: plan.symbolName, preserveAcrossScope });
   }, []);
 
   const enqueue: <T>(plan: Plan<T>) => void = useCallback(<T,>(plan: Plan<T>) => {
@@ -117,10 +125,12 @@ export function useOrderWrites(
       setStatusEntry({ status: guardRef.current.onBlocked(), symbolCode: null, symbolName: null });
       return;
     }
+    const callWriteScope = writeScopeRef.current;
     const ledgerKey = actionInAccount(plan.action, accountRef);
     const coalesced = plan.coalesce ? orderLedger.issue(ledgerKey) : null;
     if (coalesced && !coalesced.send) return;
     const commandId = coalesced?.id ?? orderLedger.issueEach(windowId, ledgerKey);
+    setStatusEntry((prev) => (prev?.status.action ? null : prev));
     pendingWrites.begin({ ...plan.mark, owner: windowId, scope: writeScope });
     setQueued((n) => n + 1);
     tail.current = tail.current.then(async () => {
@@ -129,19 +139,32 @@ export function useOrderWrites(
         if (coalesced) orderLedger.settle(ledgerKey, "answered");
         else orderLedger.settleEach(windowId, ledgerKey, commandId, "answered");
         setQueued((n) => n - 1);
-        setStatusEntry({ status: guardRef.current.onBlocked(), symbolCode: null, symbolName: null });
+        if (writeScopeRef.current === callWriteScope) {
+          setStatusEntry({ status: guardRef.current.onBlocked(), symbolCode: null, symbolName: null });
+        }
         return;
       }
       let settlement: Settlement = "answered";
-      setForPlan(plan, plan.starting);
+      if (writeScopeRef.current === callWriteScope) {
+        setForPlan(plan, plan.starting);
+      }
       try {
         const result = await plan.call(commandId);
         plan.onResult?.(result);
         pendingWrites.resolve(plan.mark.key, plan.settled(result));
-        setForPlan(plan, plan.describe(result));
+        if (writeScopeRef.current === callWriteScope) {
+          setForPlan(plan, plan.describe(result));
+        }
       } catch (error) {
-        if (isUnanswered(error)) settlement = "unanswered";
-        setForPlan(plan, statusOfFailure(error, () => enqueue(plan), accountText));
+        const unanswered = isUnanswered(error);
+        if (unanswered) settlement = "unanswered";
+        if (unanswered || writeScopeRef.current === callWriteScope) {
+          const retry = () => {
+            setStatusEntry(null);
+            enqueue(plan);
+          };
+          setForPlan(plan, statusOfFailure(error, retry, accountText), unanswered);
+        }
       } finally {
         pendingWrites.resolve(plan.mark.key, []);
         if (coalesced) orderLedger.settle(ledgerKey, settlement);
@@ -227,14 +250,23 @@ export function useOrderWrites(
   }, [code, symbolName, enqueue, accountRef, broker]);
 
   const reconcile = useCallback(() => {
+    const originWriteScope = writeScope;
     reconcileOrders(accountRef).then(
-      (result) => setStatusEntry({ status: { tone: "ok", text: `조회로 확인했습니다 · 미체결 ${result.openOrders.length}건, 정리 ${result.cleared}건` }, symbolCode: null, symbolName: null }),
-      (error: unknown) => setStatusEntry({ status: statusOfFailure(error), symbolCode: null, symbolName: null }),
+      (result) => {
+        if (writeScopeRef.current === originWriteScope) {
+          setStatusEntry({ status: { tone: "ok", text: `조회로 확인했습니다 · 미체결 ${result.openOrders.length}건, 정리 ${result.cleared}건` }, symbolCode: null, symbolName: null });
+        }
+      },
+      (error: unknown) => {
+        if (writeScopeRef.current === originWriteScope) {
+          setStatusEntry({ status: statusOfFailure(error), symbolCode: null, symbolName: null });
+        }
+      },
     ).finally(() => {
       void queryClient.invalidateQueries({ queryKey: ORDER_QUERY_KEY });
       void queryClient.invalidateQueries({ queryKey: EXECUTION_FORENSICS_QUERY_KEY });
     });
-  }, [queryClient, accountRef]);
+  }, [queryClient, accountRef, writeScope]);
 
   const say = useCallback((next: OrderStatus) => {
     setStatusEntry({ status: next, symbolCode: null, symbolName: null });
