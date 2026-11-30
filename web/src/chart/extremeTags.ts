@@ -31,6 +31,8 @@ export interface ExtremeBox {
 }
 
 export interface ExtremeSurface {
+  readonly paneLeft?: number;
+  readonly paneTop?: number;
   readonly paneWidth: number;
   readonly paneHeight: number;
   readonly avoid: ExtremeBox | null;
@@ -193,7 +195,9 @@ class Tag {
       this.root.hidden = hidden;
     }
     if (!tag) return null;
-    const transform = `translate(${tag.x}px, ${tag.y}px)`;
+    const offsetX = surface.paneLeft ?? 0;
+    const offsetY = surface.paneTop ?? 0;
+    const transform = `translate(${offsetX + tag.x}px, ${offsetY + tag.y}px)`;
     if (this.lastTransform !== transform) {
       this.lastTransform = transform;
       this.root.style.transform = transform;

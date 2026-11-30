@@ -1394,19 +1394,34 @@ export class ChartController {
     if (resetting) this.scheduleFrame();
   }
 
+  private plotLeftOffset(): number {
+    try {
+      return this.chart.priceScale("left").width();
+    } catch {
+      return this.leftAxisWidth();
+    }
+  }
+
   private renderExtremes(): void {
     const view = this.view;
     const range = this.chart.timeScale().getVisibleLogicalRange();
     const info = view?.settings.showExtremes && this.bars.length && range ? this.main.api.barsInLogicalRange(range) : null;
+    const paneLeft = this.plotLeftOffset();
     const paneWidth = this.chart.timeScale().width();
     const xOf = (index: number) => this.chart.timeScale().timeToCoordinate(toChartTime(this.bars[index]!.t));
     const onScreen = (index: number) => { const x = xOf(index); return x !== null && x >= 0 && x <= paneWidth; };
-    let first = Math.max(0, Math.floor(info?.barsBefore ?? 0));
-    let lastIndex = Math.min(this.bars.length - 1, this.bars.length - 1 - Math.floor(info?.barsAfter ?? 0));
-    while (info && first <= lastIndex && !onScreen(first)) first++;
-    while (info && lastIndex >= first && !onScreen(lastIndex)) lastIndex--;
-    const found = info && findExtremes(this.bars, first, lastIndex);
-    const last = this.bars[lastIndex];
+    let first = 0;
+    let lastIndex = -1;
+    if (info && typeof info.from === "number" && typeof info.to === "number") {
+      const fromIndex = barIndexAtOrAfter(this.bars, fromChartTime(info.from as UTCTimestamp));
+      const afterTo = barIndexAfter(this.bars, fromChartTime(info.to as UTCTimestamp));
+      first = fromIndex >= 0 ? fromIndex : this.bars.length;
+      lastIndex = afterTo === -1 ? this.bars.length - 1 : afterTo - 1;
+    }
+    while (first <= lastIndex && !onScreen(first)) first++;
+    while (lastIndex >= first && !onScreen(lastIndex)) lastIndex--;
+    const found = first <= lastIndex ? findExtremes(this.bars, first, lastIndex) : null;
+    const last = found ? this.bars[lastIndex] : undefined;
     const paneHeight = this.chart.panes()[0]?.getHeight() ?? 0;
     const obstacles: { left: number; top: number; right: number; bottom: number }[] = [];
     if (found && last) {
@@ -1428,7 +1443,7 @@ export class ChartController {
         });
       }
     }
-    const surface = { paneWidth, paneHeight, avoid: this.legend.avoid, obstacles };
+    const surface = { paneLeft, paneWidth, paneHeight, avoid: this.legend.avoid, obstacles };
     if (!view || !last || !found) return this.extremeTags.show(null, surface);
     const isIndex = isIndexCode(view.symbol);
     const tag = ({ index, price }: Extreme): ExtremeTag | null => {
