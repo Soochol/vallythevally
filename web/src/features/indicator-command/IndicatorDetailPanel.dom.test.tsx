@@ -8,6 +8,7 @@ import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { ChartRightPanel } from "./ChartRightPanel";
 import { IndicatorDetailPanel } from "./IndicatorDetailPanel";
 import { openIndicatorBubble } from "./open";
+import { clearSettingsHistory, undoChartSettings, watchChartSettings } from "./settingsHistory";
 
 vi.mock("../../chart/indicators/validate", () => ({
   loadValidator: () => Promise.resolve(() => ({ ok: true as const })),
@@ -143,4 +144,44 @@ test("모바일 폭에서는 범례 클릭이 우측 패널 대신 하단 시트
     field: "period",
     anchor,
   });
+});
+
+test("외부 undoChartSettings로 지표가 되돌아가면 상세 패널 draft도 동기화돼 다음 편집 시 취소된 값이 되살아나지 않는다", async () => {
+  clearSettingsHistory();
+  let now = 1_000;
+  const stop = watchChartSettings(() => {
+    now += 1_000;
+    return now;
+  });
+  try {
+    const cellId = firstCellId();
+    const rsiId = useLayoutStore.getState().addIndicator(cellId, { kind: "rsi", period: 14, signal: null }, { colors: ["ind-1"], width: 1 }, "panel")!;
+    useSelectionStore.getState().openChartRightPanelDetail(cellId, { kind: "rsi", indicatorId: rsiId, field: null });
+    render(<ConnectedDetail cellId={cellId} />);
+
+    const periodInput = screen.getByLabelText("기간") as HTMLInputElement;
+    fireEvent.change(periodInput, { target: { value: "20" } });
+    await waitFor(() => {
+      const current = chartWindows(useLayoutStore.getState().layout)[0]!.chartSettings.indicators.find((i) => i.id === rsiId);
+      expect(current?.spec).toEqual({ kind: "rsi", period: 20, signal: null });
+    });
+
+    act(() => {
+      expect(undoChartSettings({ kind: "chart", cellId })).toBe(true);
+    });
+
+    await waitFor(() => {
+      expect(periodInput.value).toBe("14");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "3" }));
+    await waitFor(() => {
+      const current = chartWindows(useLayoutStore.getState().layout)[0]!.chartSettings.indicators.find((i) => i.id === rsiId);
+      expect(current?.spec).toEqual({ kind: "rsi", period: 14, signal: null });
+      expect(current?.style.width).toBe(3);
+    });
+  } finally {
+    stop();
+    clearSettingsHistory();
+  }
 });

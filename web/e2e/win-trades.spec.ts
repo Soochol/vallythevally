@@ -846,3 +846,112 @@ test("미수집 종목도 API 폴백 응답이면 cursor를 이어 보내 과거
   await expect(page.getByTestId("trade-older")).toHaveAttribute("data-state", "start-of-day");
   await expect(page.getByTestId("trade-older")).toContainText("09:00:00 장 시작까지 모두 봤습니다");
 });
+
+test("이전 체결 페이지가 0건을 돌려줘도 새 커서로 다음 페이지를 자동 이어 부른다", async ({ page, scenario }) => {
+  const initial: TradePrint[] = Array.from({ length: 120 }, (_, index) => print(clockOf(36_000 - index), 100_000, 1_200, "krx"));
+  const olderQueries: Array<{ untilSec: number; cursor: string | null }> = [];
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", {
+    body: {
+      symbol: "005930",
+      venue: "combined",
+      trades: initial,
+      skippedRows: 0,
+      nextCursor: "EMPTY_CURSOR_1",
+      nextUntilSec: 35_880,
+    },
+  });
+  scenario.on(
+    (url) => url.pathname === "/api/symbols/005930/trades/older",
+    (request) => {
+      const params = new URL(request.url()).searchParams;
+      const untilSec = Number(params.get("untilSec"));
+      const cursor = params.get("cursor");
+      olderQueries.push({ untilSec, cursor });
+      if (cursor === "EMPTY_CURSOR_1") {
+        return {
+          body: {
+            symbol: "005930",
+            venue: "combined",
+            coverage: "symbol_not_collected",
+            source: "api",
+            trades: [],
+            nextUntilSec: 35_880,
+            nextCursor: "EMPTY_CURSOR_2",
+            gaps: [],
+          },
+        };
+      }
+      return {
+        body: {
+          symbol: "005930",
+          venue: "combined",
+          coverage: "symbol_not_collected",
+          source: "api",
+          trades: [print("09:05:00", 100_000, 1_500, "krx")],
+          nextUntilSec: null,
+          gaps: [],
+        },
+      };
+    },
+  );
+
+  await openTradesWindow(page, scenario);
+  await expect(rows(page).first()).toContainText("10:00:00");
+
+  const tape = page.getByTestId("trade-tape");
+  await tape.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+
+  await pollSaved(() => olderQueries.length).toBe(2);
+  expect(olderQueries).toEqual([
+    { untilSec: 35_880, cursor: "EMPTY_CURSOR_1" },
+    { untilSec: 35_880, cursor: "EMPTY_CURSOR_2" },
+  ]);
+  await expect(page.getByTestId("trade-older")).toHaveAttribute("data-state", "start-of-day");
+  await expect(page.getByTestId("trades-window")).toContainText("09:05:00");
+});
+
+test("최소 금액 필터가 저장된 상태로 진입해 초기 /trades가 0건이어도 다음 커서로 과거 체결을 불러온다", async ({ page, scenario }) => {
+  const olderQueries: Array<{ untilSec: number; minWon: number; cursor: string | null }> = [];
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", {
+    body: {
+      symbol: "005930",
+      venue: "combined",
+      trades: [],
+      skippedRows: 0,
+      nextCursor: "FILTERED_INIT_1",
+      nextUntilSec: 35_000,
+    },
+  });
+  scenario.on(
+    (url) => url.pathname === "/api/symbols/005930/trades/older",
+    (request) => {
+      const params = new URL(request.url()).searchParams;
+      const untilSec = Number(params.get("untilSec"));
+      const minWon = Number(params.get("minWon"));
+      const cursor = params.get("cursor");
+      olderQueries.push({ untilSec, minWon, cursor });
+      return {
+        body: {
+          symbol: "005930",
+          venue: "combined",
+          coverage: "symbol_not_collected",
+          source: "api",
+          trades: [print("09:15:00", 100_000, 1_500, "krx")],
+          nextUntilSec: null,
+          gaps: [],
+        },
+      };
+    },
+  );
+
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), tradesMinAmount: "100m" });
+  await openTradesWindow(page, scenario);
+
+  await pollSaved(() => olderQueries.length).toBe(1);
+  expect(olderQueries[0]).toEqual({ untilSec: 35_000, minWon: 100_000_000, cursor: "FILTERED_INIT_1" });
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page).first()).toContainText("09:15:00");
+  await expect(page.getByTestId("trade-older")).toHaveAttribute("data-state", "start-of-day");
+});
