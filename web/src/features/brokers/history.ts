@@ -35,8 +35,8 @@ export function estimatedAvgPrice(
 ): number | null {
   if (bars.length === 0 || track.events.length === 0) return null;
   const cumulative = cumulativeUntil(track, cursor);
-  if (cumulative === null) return null;
-  const side = cumulative >= 0 ? 1 : -1;
+  if (cumulative === null || cumulative === 0) return null;
+  const side = cumulative > 0 ? 1 : -1;
   let qtySum = 0;
   let weightedSum = 0;
   for (const event of track.events) {

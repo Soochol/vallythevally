@@ -78,5 +78,18 @@ describe("거래원 수집 자료", () => {
     expect(estimatedAvgPrice(buyer, bars, 30)).toBeNull();
     expect(estimatedAvgPrice(buyer, [], null)).toBeNull();
     expect(estimatedAvgPrice(seller, bars, null)).toBe(Math.round((100 * 70_000 + 240 * 74_000) / 340));
+
+    const flat: BrokerTrack = {
+      code: "152",
+      name: "미래",
+      cumulative: 0,
+      events: [
+        { t: 60, net: 100, cumulative: 100, first: true, gap: false },
+        { t: 120, net: -100, cumulative: 0, first: false, gap: false },
+      ],
+    };
+    expect(estimatedAvgPrice(flat, bars, null)).toBeNull();
+    expect(estimatedAvgPrice(flat, bars, 120)).toBeNull();
+    expect(estimatedAvgPrice(flat, bars, 60)).toBe(70_000);
   });
 });
