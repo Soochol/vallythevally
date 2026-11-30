@@ -548,3 +548,34 @@ async fn browser_google_login_fails_with_idp_failed_when_pkce_verifier_is_missin
     assert_eq!(harness.count("accounts").await, 0);
     assert_eq!(harness.count("pending_logins").await, 0);
 }
+
+#[tokio::test]
+async fn naver_only_server_allows_naver_browser_login_and_rejects_disabled_google() {
+    let harness = Harness::start_naver_only().await;
+    let mut browser = harness.browser();
+
+    let disabled_start = browser.get(&format!("{}/v1/session/google/start", harness.base)).await;
+    assert_eq!(disabled_start.status(), 400);
+    assert!(disabled_start.headers().get("location").is_none());
+    assert!(disabled_start.headers().get("set-cookie").is_none());
+    let start_body: serde_json::Value = disabled_start.json().await.unwrap();
+    assert_eq!(start_body["code"], "provider_disabled");
+
+    let disabled_callback = browser.get(&format!("{}/v1/auth/google/callback?state=s&code=c", harness.base)).await;
+    assert_eq!(disabled_callback.status(), 400);
+    assert!(disabled_callback.headers().get("location").is_none());
+    assert!(disabled_callback.headers().get("set-cookie").is_none());
+    let callback_body: serde_json::Value = disabled_callback.json().await.unwrap();
+    assert_eq!(callback_body["code"], "provider_disabled");
+
+    assert_eq!(harness.count("pending_logins").await, 0);
+    assert_eq!(harness.count("sessions").await, 0);
+    assert!(harness.idp.authorize_requests("google").is_empty());
+
+    let mut signed_in = sign_in(&harness, "naver").await;
+    let session_response = signed_in.get(&format!("{}/v1/session", harness.base)).await;
+    assert_eq!(session_response.status(), 200);
+    let session: serde_json::Value = session_response.json().await.unwrap();
+    assert_eq!(session["provider"], "naver");
+    assert_eq!(harness.count("sessions").await, 1);
+}

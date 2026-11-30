@@ -386,7 +386,7 @@ fn settings_read_names_defaults_and_env_files() {
     let settings = Settings::from_values(&values).unwrap();
     assert_eq!(settings.bind.to_string(), "127.0.0.1:8090");
     assert_eq!(settings.database_path.to_str(), Some("data/account.db"));
-    assert_eq!(settings.config.google.client_secret.expose(), "gs");
+    assert_eq!(settings.config.google.as_ref().unwrap().client_secret.expose(), "gs");
     assert_eq!(settings.pending_login_limit, 10_000);
     values.insert("VALLY_ACCOUNT_PENDING_LOGIN_LIMIT".into(), "25".into());
     assert_eq!(Settings::from_values(&values).unwrap().pending_login_limit, 25);
@@ -622,4 +622,113 @@ async fn migration_0006_leaves_existing_pending_logins_with_null_idp_verifier() 
         .await
         .unwrap();
     assert_eq!(verifier, None);
+}
+
+#[test]
+fn settings_accept_single_provider_and_reject_incomplete_or_missing_pairs() {
+    use account_server::settings::Settings;
+    use std::collections::HashMap;
+
+    let map = |pairs: &[(&str, &str)]| -> HashMap<String, String> {
+        pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()
+    };
+
+    let naver_only = Settings::from_values(&map(&[
+        ("VALLY_ACCOUNT_PUBLIC_URL", "https://accounts.example.test"),
+        ("VALLY_ACCOUNT_NAVER_CLIENT_ID", "n"),
+        ("VALLY_ACCOUNT_NAVER_CLIENT_SECRET", "ns"),
+    ]))
+    .unwrap();
+    assert!(naver_only.config.google.is_none());
+    assert!(naver_only.config.naver.is_some());
+
+    let naver_with_empty_google = Settings::from_values(&map(&[
+        ("VALLY_ACCOUNT_PUBLIC_URL", "https://accounts.example.test"),
+        ("VALLY_ACCOUNT_GOOGLE_CLIENT_ID", ""),
+        ("VALLY_ACCOUNT_GOOGLE_CLIENT_SECRET", ""),
+        ("VALLY_ACCOUNT_NAVER_CLIENT_ID", "n"),
+        ("VALLY_ACCOUNT_NAVER_CLIENT_SECRET", "ns"),
+    ]))
+    .unwrap();
+    assert!(naver_with_empty_google.config.google.is_none());
+    assert!(naver_with_empty_google.config.naver.is_some());
+
+    let google_only = Settings::from_values(&map(&[
+        ("VALLY_ACCOUNT_PUBLIC_URL", "https://accounts.example.test"),
+        ("VALLY_ACCOUNT_GOOGLE_CLIENT_ID", "g"),
+        ("VALLY_ACCOUNT_GOOGLE_CLIENT_SECRET", "gs"),
+    ]))
+    .unwrap();
+    assert!(google_only.config.google.is_some());
+    assert!(google_only.config.naver.is_none());
+
+    for (extra, missing) in [
+        ([("VALLY_ACCOUNT_GOOGLE_CLIENT_ID", "g"), ("VALLY_ACCOUNT_NAVER_CLIENT_ID", "n"), ("VALLY_ACCOUNT_NAVER_CLIENT_SECRET", "ns")].as_slice(), "VALLY_ACCOUNT_GOOGLE_CLIENT_SECRET"),
+        ([("VALLY_ACCOUNT_GOOGLE_CLIENT_SECRET", "gs"), ("VALLY_ACCOUNT_NAVER_CLIENT_ID", "n"), ("VALLY_ACCOUNT_NAVER_CLIENT_SECRET", "ns")].as_slice(), "VALLY_ACCOUNT_GOOGLE_CLIENT_ID"),
+        ([("VALLY_ACCOUNT_GOOGLE_CLIENT_ID", "g"), ("VALLY_ACCOUNT_GOOGLE_CLIENT_SECRET", "gs"), ("VALLY_ACCOUNT_NAVER_CLIENT_ID", "n")].as_slice(), "VALLY_ACCOUNT_NAVER_CLIENT_SECRET"),
+        ([("VALLY_ACCOUNT_GOOGLE_CLIENT_ID", "g"), ("VALLY_ACCOUNT_GOOGLE_CLIENT_SECRET", "gs"), ("VALLY_ACCOUNT_NAVER_CLIENT_SECRET", "ns")].as_slice(), "VALLY_ACCOUNT_NAVER_CLIENT_ID"),
+    ] {
+        let mut pairs = vec![("VALLY_ACCOUNT_PUBLIC_URL", "https://accounts.example.test")];
+        pairs.extend_from_slice(extra);
+        let error = Settings::from_values(&map(&pairs)).err().unwrap();
+        assert!(error.to_string().contains(missing), "{error}");
+    }
+
+    for extra in [
+        [].as_slice(),
+        [
+            ("VALLY_ACCOUNT_GOOGLE_CLIENT_ID", ""),
+            ("VALLY_ACCOUNT_GOOGLE_CLIENT_SECRET", ""),
+            ("VALLY_ACCOUNT_NAVER_CLIENT_ID", ""),
+            ("VALLY_ACCOUNT_NAVER_CLIENT_SECRET", ""),
+        ]
+        .as_slice(),
+    ] {
+        let mut pairs = vec![("VALLY_ACCOUNT_PUBLIC_URL", "https://accounts.example.test")];
+        pairs.extend_from_slice(extra);
+        let error = Settings::from_values(&map(&pairs)).err().unwrap();
+        assert!(error.to_string().contains("VALLY_ACCOUNT_GOOGLE_CLIENT_ID"), "{error}");
+        assert!(error.to_string().contains("VALLY_ACCOUNT_NAVER_CLIENT_ID"), "{error}");
+    }
+}
+
+#[tokio::test]
+async fn naver_only_server_completes_naver_login_and_rejects_disabled_google() {
+    let harness = Harness::start_naver_only().await;
+
+    let completed = harness.login("naver", "a").await;
+    let exchanged = harness.exchange(&completed.code, &completed.verifier).await;
+    assert_eq!(exchanged.status(), 200);
+    let body: serde_json::Value = exchanged.json().await.unwrap();
+    assert_eq!(body["account"]["provider"], "naver");
+    let token = body["token"].as_str().unwrap();
+    let me_response = harness.me(token).await;
+    assert_eq!(me_response.status(), 200);
+    let me: serde_json::Value = me_response.json().await.unwrap();
+    assert_eq!(me["id"], body["account"]["id"]);
+    assert_eq!(me["provider"], "naver");
+
+    let mut browser = harness.browser();
+    let disabled_start = browser.get(&harness.start_url("google", "b")).await;
+    assert_eq!(disabled_start.status(), 400);
+    assert!(disabled_start.headers().get("location").is_none());
+    assert!(disabled_start.headers().get("set-cookie").is_none());
+    let start_body: serde_json::Value = disabled_start.json().await.unwrap();
+    assert_eq!(start_body["code"], "provider_disabled");
+    assert_eq!(harness.count("pending_logins").await, 0);
+    assert!(harness.idp.authorize_requests("google").is_empty());
+
+    let disabled_callback = browser.get(&format!("{}/v1/auth/google/callback?state=s&code=c", harness.base)).await;
+    assert_eq!(disabled_callback.status(), 400);
+    assert!(disabled_callback.headers().get("location").is_none());
+    assert!(disabled_callback.headers().get("set-cookie").is_none());
+    let callback_body: serde_json::Value = disabled_callback.json().await.unwrap();
+    assert_eq!(callback_body["code"], "provider_disabled");
+
+    for url in [harness.start_url("github", "c"), format!("{}/v1/auth/github/callback?state=s&code=c", harness.base)] {
+        let unknown = browser.get(&url).await;
+        assert_eq!(unknown.status(), 404, "{url}");
+        let unknown_body: serde_json::Value = unknown.json().await.unwrap();
+        assert_eq!(unknown_body["code"], "provider_not_found");
+    }
 }
