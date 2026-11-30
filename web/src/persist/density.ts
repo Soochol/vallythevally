@@ -9,6 +9,8 @@ export interface DensitySpec {
   readonly listRowPx: number;
   readonly tapeRowPx: number;
   readonly ladderRowPx: number;
+  readonly rowFontPx: number;
+  readonly rowSubFontPx: number;
 }
 
 export const DENSITY_STORAGE_KEY = "vally.density";
@@ -20,13 +22,13 @@ export const MIN_DENSITY_STEP: DensityStep = 1;
 export const MAX_DENSITY_STEP: DensityStep = 7;
 
 export const DENSITY_SCALE = [
-  { value: "micro", step: 1, label: "최대 밀집", listRowPx: 20, tapeRowPx: 16, ladderRowPx: 14 },
-  { value: "ultra", step: 2, label: "초촘촘", listRowPx: 24, tapeRowPx: 18, ladderRowPx: 16 },
-  { value: "compact", step: 3, label: "촘촘", listRowPx: 28, tapeRowPx: 21, ladderRowPx: 20 },
-  { value: "normal", step: 4, label: "보통", listRowPx: 32, tapeRowPx: 24, ladderRowPx: 24 },
-  { value: "spacious", step: 5, label: "여유", listRowPx: 36, tapeRowPx: 28, ladderRowPx: 30 },
-  { value: "relaxed", step: 6, label: "더 여유", listRowPx: 40, tapeRowPx: 30, ladderRowPx: 32 },
-  { value: "max", step: 7, label: "최대 여유", listRowPx: 44, tapeRowPx: 32, ladderRowPx: 34 },
+  { value: "micro", step: 1, label: "최대 밀집", listRowPx: 20, tapeRowPx: 16, ladderRowPx: 14, rowFontPx: 11, rowSubFontPx: 11 },
+  { value: "ultra", step: 2, label: "초촘촘", listRowPx: 24, tapeRowPx: 18, ladderRowPx: 16, rowFontPx: 12, rowSubFontPx: 11 },
+  { value: "compact", step: 3, label: "촘촘", listRowPx: 28, tapeRowPx: 21, ladderRowPx: 20, rowFontPx: 13, rowSubFontPx: 11 },
+  { value: "normal", step: 4, label: "보통", listRowPx: 32, tapeRowPx: 24, ladderRowPx: 24, rowFontPx: 13, rowSubFontPx: 11 },
+  { value: "spacious", step: 5, label: "여유", listRowPx: 36, tapeRowPx: 28, ladderRowPx: 30, rowFontPx: 14, rowSubFontPx: 12 },
+  { value: "relaxed", step: 6, label: "더 여유", listRowPx: 40, tapeRowPx: 30, ladderRowPx: 32, rowFontPx: 14, rowSubFontPx: 12 },
+  { value: "max", step: 7, label: "최대 여유", listRowPx: 44, tapeRowPx: 32, ladderRowPx: 34, rowFontPx: 14, rowSubFontPx: 12 },
 ] as const satisfies readonly DensitySpec[];
 
 export const DENSITY_OPTIONS = DENSITY_SCALE;

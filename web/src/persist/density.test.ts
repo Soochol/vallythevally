@@ -67,18 +67,18 @@ describe("목록 밀도 저장", () => {
     expect(MAX_DENSITY_STEP).toBe(7);
     expect(DENSITY_OPTIONS.map((option) => option.value)).toEqual(["micro", "ultra", "compact", "normal", "spacious", "relaxed", "max"]);
     const expected = [
-      ["micro", 1, "최대 밀집", 20, 16, 14],
-      ["ultra", 2, "초촘촘", 24, 18, 16],
-      ["compact", 3, "촘촘", 28, 21, 20],
-      ["normal", 4, "보통", 32, 24, 24],
-      ["spacious", 5, "여유", 36, 28, 30],
-      ["relaxed", 6, "더 여유", 40, 30, 32],
-      ["max", 7, "최대 여유", 44, 32, 34],
+      ["micro", 1, "최대 밀집", 20, 16, 14, 11, 11],
+      ["ultra", 2, "초촘촘", 24, 18, 16, 12, 11],
+      ["compact", 3, "촘촘", 28, 21, 20, 13, 11],
+      ["normal", 4, "보통", 32, 24, 24, 13, 11],
+      ["spacious", 5, "여유", 36, 28, 30, 14, 12],
+      ["relaxed", 6, "더 여유", 40, 30, 32, 14, 12],
+      ["max", 7, "최대 여유", 44, 32, 34, 14, 12],
     ] as const;
-    for (const [value, step, label, listPx, tapePx, ladderPx] of expected) {
+    for (const [value, step, label, listPx, tapePx, ladderPx, rowFontPx, rowSubFontPx] of expected) {
       writeDensity(value, () => storage);
       expect(readDensity(() => storage)).toBe(value);
-      expect(densitySpec(value)).toEqual({ value, step, label, listRowPx: listPx, tapeRowPx: tapePx, ladderRowPx: ladderPx });
+      expect(densitySpec(value)).toEqual({ value, step, label, listRowPx: listPx, tapeRowPx: tapePx, ladderRowPx: ladderPx, rowFontPx, rowSubFontPx });
       expect(densityStep(value)).toBe(step);
       expect(densityFromStep(step)).toBe(value);
       expect(densityLabel(value)).toBe(label);
@@ -93,6 +93,8 @@ describe("목록 밀도 저장", () => {
       expect(curr.listRowPx).toBeGreaterThan(prev.listRowPx);
       expect(curr.tapeRowPx).toBeGreaterThan(prev.tapeRowPx);
       expect(curr.ladderRowPx).toBeGreaterThan(prev.ladderRowPx);
+      expect(curr.rowFontPx).toBeGreaterThanOrEqual(prev.rowFontPx);
+      expect(curr.rowSubFontPx).toBeGreaterThanOrEqual(prev.rowSubFontPx);
     }
   });
 
