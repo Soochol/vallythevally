@@ -168,11 +168,13 @@ fn a_live_day_joins_finished_minutes_the_current_minute_and_gaps_across_keys() {
     first.append_minute("005930", &plain(541, START + 59, 10)).unwrap();
     first.append_minute("005930", &plain(542, START + 70, 20)).unwrap();
     first.append_minute("000660", &plain(541, START + 59, 1)).unwrap();
+    first.append_gap(30_000, 32_460).unwrap();
     first.append_gap(50_000, 50_060).unwrap();
 
     let mut second = LiveQuoteWriter::open(tmp.path(), DATE, "spare-01", 1).unwrap();
     second.append_minute("005930", &plain(542, START + 110, 30)).unwrap();
-    second.append_gap(30_000, 32_460).unwrap();
+    second.append_gap(31_000, 32_000).unwrap();
+    second.append_gap(40_000, 40_060).unwrap();
     let current = CurrentQuotes { minutes: [("005930".to_owned(), plain(543, START + 130, 40))].into() };
     second.write_current(&current, 5).unwrap();
     assert_eq!(second.load_current().unwrap(), current);
@@ -186,10 +188,10 @@ fn a_live_day_joins_finished_minutes_the_current_minute_and_gaps_across_keys() {
     assert!(!day.closed);
     let merged = plain(542, START + 70, 20).merged_with(&plain(542, START + 110, 30)).unwrap();
     assert_eq!(day.minutes, [plain(541, START + 59, 10), merged, plain(543, START + 130, 40)]);
-    assert_eq!(day.gaps, [(30_000, 32_460), (50_000, 50_060)]);
+    assert_eq!(day.gaps, [(30_000, 32_460), (40_000, 40_060)]);
 
     let other = read_quote_day(tmp.path(), DATE, "000660").unwrap().unwrap();
-    assert_eq!(other.gaps, [(50_000, 50_060)]);
+    assert_eq!(other.gaps, [(30_000, 32_460), (50_000, 50_060)]);
     assert_eq!(read_quote_day(tmp.path(), DATE, "035420").unwrap(), None);
     assert_eq!(read_quote_day(tmp.path(), "20261125", "005930").unwrap(), None);
 
@@ -197,6 +199,28 @@ fn a_live_day_joins_finished_minutes_the_current_minute_and_gaps_across_keys() {
     reopened.append_minute("005930", &plain(544, START + 190, 50)).unwrap();
     let minutes: Vec<u16> = read_quote_day(tmp.path(), DATE, "005930").unwrap().unwrap().minutes.iter().map(|minute| minute.minute).collect();
     assert_eq!(minutes, [541, 542, 543, 544]);
+}
+
+#[test]
+fn a_live_handoff_clips_straddling_gaps_and_drops_post_handoff_old_key_outages() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut primary = LiveQuoteWriter::open(tmp.path(), DATE, "collect-01", 1).unwrap();
+    primary.append_minute("005930", &plain(541, START + 50, 10)).unwrap();
+    primary.append_minute("000660", &plain(541, START + 50, 1)).unwrap();
+    primary.append_gap(START + 60, START + 300).unwrap();
+    primary.append_gap(50_000, 50_600).unwrap();
+
+    let mut backup = LiveQuoteWriter::open(tmp.path(), DATE, "backup-01", 1).unwrap();
+    let handoff_sec = START + 150;
+    backup.append_minute("005930", &plain(543, handoff_sec, 20)).unwrap();
+    backup.append_gap(30_000, START + 100).unwrap();
+    backup.append_gap(40_000, 40_120).unwrap();
+
+    let handed = read_quote_day(tmp.path(), DATE, "005930").unwrap().unwrap();
+    assert_eq!(handed.gaps, [(START + 60, handoff_sec), (40_000, 40_120)]);
+
+    let stayed = read_quote_day(tmp.path(), DATE, "000660").unwrap().unwrap();
+    assert_eq!(stayed.gaps, [(START + 60, START + 300), (50_000, 50_600)]);
 }
 
 #[test]

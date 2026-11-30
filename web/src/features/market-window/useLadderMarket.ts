@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
+import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { Venue } from "../../api/generated/Venue";
 import { useFundamentals, useSymbolInfo } from "../../api/queries";
 import { daySummaryQuery } from "../../api/userData";
@@ -16,13 +17,13 @@ import type { LastTrade, TradeRow } from "../trades/tape";
 import { useTradeTape } from "../trades/useTradeTape";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { useFeedDownSince } from "./feedStatus";
-import { type ResolvedLadderMarket, resolveLadderMarket } from "./ladderMarket";
+import { type ResolvedLadderMarket, resolveLadderMarket, viForExpected } from "./ladderMarket";
 import { type InfoKey, type InfoLine, type InfoPage, quoteInfoItems, toggleInfoKey } from "./quoteInfo";
 import { tradeRows } from "./recentTrades";
 import { useShownVenue } from "./useShownVenue";
 import { useViInfo } from "./useViInfo";
 
-const CLOCK_MS = 30_000;
+const CLOCK_MS = 1_000;
 const HISTORY_PAGES = 1;
 
 export interface InfoPager {
@@ -83,17 +84,15 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
   const symbolInfo = useSymbolInfo(code).data;
   const summary = useQuery({ ...daySummaryQuery(code, venue), enabled: windowVisible }).data ?? null;
 
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const serverTimeOrigin = useServerClock((s) => s.serverTimeOrigin);
+  const [nowSeconds, setNowSeconds] = useState<UnixSeconds>(() => Math.floor(serverNow(serverTimeOrigin) / 1000));
   useEffect(() => {
     if (!windowVisible) return;
-    setNowMs(Date.now());
-    const timer = setInterval(() => setNowMs(Date.now()), CLOCK_MS);
+    setNowSeconds(Math.floor(serverNow(serverTimeOrigin) / 1000));
+    const timer = setInterval(() => setNowSeconds(Math.floor(serverNow(serverTimeOrigin) / 1000)), CLOCK_MS);
     return () => clearInterval(timer);
-  }, [windowVisible]);
+  }, [windowVisible, serverTimeOrigin]);
 
-  const serverTimeOrigin = useServerClock((s) => s.serverTimeOrigin);
-  const nowSeconds = Math.floor(nowMs / 1000);
-  const serverNowSeconds = Math.floor(serverNow(serverTimeOrigin) / 1000);
   const vi = useSymbolVi(code, "krx");
   const nxtVi = useSymbolVi(code, "nxt");
   const nxtEnabled = symbolInfo?.nxtEnabled === true;
@@ -115,13 +114,13 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
         venue,
         nxtEnabled,
         nowSeconds,
-        serverNowSeconds,
         skipSpreadGap,
       }),
-    [feed.book, feed.afterHours, feed.lastPrice, feed.previousClose, fundamentals, symbolInfo?.kind, replay, replayOrderLock, vi, nxtVi, venue, nxtEnabled, nowSeconds, serverNowSeconds, skipSpreadGap],
+    [feed.book, feed.afterHours, feed.lastPrice, feed.previousClose, fundamentals, symbolInfo?.kind, replay, replayOrderLock, vi, nxtVi, venue, nxtEnabled, nowSeconds, skipSpreadGap],
   );
 
-  const viInfo = useViInfo({ code, vi, shown: pager.page === 1, regularSession: resolved.regularSession, now: nowSeconds, tickRule: resolved.tickRule });
+  const venueVi = viForExpected(venue, vi, nxtVi);
+  const viInfo = useViInfo({ code, vi: venueVi, shown: pager.page === 1, regularSession: resolved.regularSession, now: nowSeconds, tickRule: resolved.tickRule });
   const info = quoteInfoItems(
     pager.page,
     { price: feed.lastPrice ?? summary?.price ?? null, previousClose: feed.previousClose, summary, fundamentals: fundamentals ?? null, sameTimeRatio: trades.sameTimeRatio, vi: viInfo },
