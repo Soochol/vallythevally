@@ -2,7 +2,7 @@ import type { FlowAggregation, FlowDisplayMode, FlowUnit, IndicatorKind, Indicat
 import type { Period } from "../api/generated/Period";
 import type { QuoteDepthSource } from "../api/generated/QuoteDepthSource";
 import type { SymbolCode } from "../api/generated/SymbolCode";
-import { defaultSlotColor, isIndicatorColor, type IndicatorColor, KINDS, type MicroLabelMode, type Placement, placementOf, placementsOf, setPartColor } from "./indicators/kinds";
+import { defaultSlotColor, FRESH_WALL_WINDOW_MAX, FRESH_WALL_WINDOW_MIN, isIndicatorColor, type IndicatorColor, KINDS, type MicroLabelMode, type Placement, placementOf, placementsOf, setPartColor } from "./indicators/kinds";
 
 export const PERIOD_PROFILES = ["minute", "D", "W", "M", "Q", "Y"] as const;
 export type PeriodProfile = (typeof PERIOD_PROFILES)[number];
@@ -552,6 +552,16 @@ export function readSpecShape(raw: unknown): IndicatorSpec | null {
             ...(r.microLabelMode !== undefined ? { microLabelMode: r.microLabelMode } : {}),
             ...(r.dynamicContrast !== undefined ? { dynamicContrast: r.dynamicContrast } : {}),
           }
+        : null;
+    case "freshWall":
+      return isNum(r.windowMin)
+        && Number.isInteger(r.windowMin)
+        && r.windowMin >= FRESH_WALL_WINDOW_MIN
+        && r.windowMin <= FRESH_WALL_WINDOW_MAX
+        && typeof r.showAsk === "boolean"
+        && typeof r.showBid === "boolean"
+        && isDepthOpacity(r.maxOpacity)
+        ? { kind: "freshWall", windowMin: r.windowMin, showAsk: r.showAsk, showBid: r.showBid, maxOpacity: r.maxOpacity }
         : null;
     case "ma":
       return (r.method === "sma" || r.method === "ema") && isNum(r.period) ? { kind: "ma", method: r.method, period: r.period } : null;

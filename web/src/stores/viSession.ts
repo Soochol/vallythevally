@@ -6,6 +6,7 @@ import type { ViDirection } from "../api/generated/ViDirection";
 import type { ViExpectedPoint } from "../api/generated/ViExpectedPoint";
 import type { ViState } from "../api/generated/ViState";
 import { viExpectedStore } from "./realtime";
+import { serverNow, useServerClock } from "./serverClock";
 import { appendExpectedPoint, EMPTY_EXPECTED_POINTS, MAX_EXPECTED_POINTS } from "./viExpectedStore";
 
 export { appendExpectedPoint, MAX_EXPECTED_POINTS };
@@ -128,13 +129,14 @@ export function useViSession(
   overlayVisible: boolean = trackingEnabled,
   expectedAt: UnixSeconds | null = null,
 ): ViViewState {
+  const serverTimeOrigin = useServerClock((s) => s.serverTimeOrigin);
   const trackingActive = trackingEnabled && vi !== null && vi.active;
   const visible = trackingActive && overlayVisible;
   const sessionKey = trackingActive ? viSessionKey(code, vi) : null;
   const market = vi?.market ?? "krx";
   const triggeredAt = vi?.triggeredAt ?? null;
 
-  const [nowSec, setNowSec] = useState<UnixSeconds>(() => Math.floor(Date.now() / 1000));
+  const [nowSec, setNowSec] = useState<UnixSeconds>(() => Math.floor(serverNow(serverTimeOrigin) / 1000));
   const subscribeExpected = useCallback((listener: () => void) => viExpectedStore.subscribe(code, listener), [code]);
   const expectedSeries = useSyncExternalStore(
     subscribeExpected,
@@ -143,18 +145,18 @@ export function useViSession(
 
   useEffect(() => {
     if (!visible) return;
-    setNowSec(Math.floor(Date.now() / 1000));
-    const timer = setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), TICK_INTERVAL_MS);
+    setNowSec(Math.floor(serverNow(serverTimeOrigin) / 1000));
+    const timer = setInterval(() => setNowSec(Math.floor(serverNow(serverTimeOrigin) / 1000)), TICK_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [visible, sessionKey]);
+  }, [visible, sessionKey, serverTimeOrigin]);
 
   useEffect(() => {
     if (!trackingActive || vi === null || expected === null) return;
-    const now = Math.floor(Date.now() / 1000);
+    const now = Math.floor(serverNow(serverTimeOrigin) / 1000);
     setNowSec(now);
     const stamp = expectedAt ?? now;
     viExpectedStore.record(code, market, triggeredAt, expected, stamp);
-  }, [trackingActive, code, market, triggeredAt, expected?.price, expected?.qty, expectedAt]);
+  }, [trackingActive, code, market, triggeredAt, expected?.price, expected?.qty, expectedAt, serverTimeOrigin]);
 
   return useMemo(() => {
     if (!visible || vi === null || sessionKey === null) return { kind: "inactive" };

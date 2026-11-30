@@ -123,3 +123,25 @@ test("정정으로 생긴 접수 기억은 재조회가 원래 주문을 아직 
   store.observe("005930", { orders: [], at: 3_000 });
   expect(store.snapshot()).toEqual([]);
 });
+
+test("소유자와 범위로 지우면 다른 창의 같은 종목·다른 종목 표시와 접수 기억이 모두 남는다", () => {
+  const { store } = clocked();
+  store.begin({ kind: "sending", key: "w1-send", code: "005930", owner: "win-1", scope: "on|acc-1", side: "buy", price: 70_000, quantity: 10, listedWhenIn: 0 });
+  store.begin({ kind: "canceling", key: "w1-cancel", code: "005930", owner: "win-1", scope: "on|acc-1", orderNo: "0000001" });
+  store.resolve("w1-cancel", [{ kind: "gone", code: "005930", orderNo: "0000001" }]);
+  store.begin({ kind: "sending", key: "w2-same", code: "005930", owner: "win-2", scope: "on|acc-1", side: "buy", price: 70_100, quantity: 5, listedWhenIn: 0 });
+  store.resolve("w2-same", [{ kind: "placed", code: "005930", order: order("0000055", 70_100, 5) }]);
+  store.begin({ kind: "sending", key: "w2-other", code: "000660", owner: "win-2", scope: "on|acc-1", side: "buy", price: 190_000, quantity: 2, listedWhenIn: 0 });
+
+  store.clear({ owner: "win-2", scope: "on|acc-1" });
+  expect(store.snapshot().map((write) => ({ kind: write.kind, owner: write.owner, scope: write.scope }))).toEqual([
+    { kind: "sending", owner: "win-1", scope: "on|acc-1" },
+    { kind: "gone", owner: "win-1", scope: "on|acc-1" },
+  ]);
+
+  store.clear({ owner: "win-1", scope: "on|acc-2" });
+  expect(store.snapshot()).toHaveLength(2);
+
+  store.clear({ owner: "win-1", scope: "on|acc-1" });
+  expect(store.snapshot()).toEqual([]);
+});

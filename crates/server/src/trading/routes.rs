@@ -36,8 +36,14 @@ pub fn routes(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/api/trading/commands/cancel-batch", post(cancel_batch))
         .route("/api/trading/commands/reconcile", post(reconcile))
         .layer(middleware::from_fn(require_order_header));
+    let auto_orders = Router::new()
+        .route("/api/trading/auto-orders", get(auto_orders_list).post(auto_orders_unwired))
+        .route("/api/trading/auto-orders/master", put(auto_orders_master))
+        .route("/api/trading/auto-orders/{id}", put(auto_orders_unwired).delete(auto_orders_delete))
+        .layer(middleware::from_fn(require_order_header));
     Router::new()
         .merge(commands)
+        .merge(auto_orders)
         .route("/api/system/orders", get(status).put(switch))
         .route("/api/system/orders/margin", get(margin_policy).put(set_margin_policy))
         .route("/api/system/orders/check-account", post(check_account))
@@ -48,9 +54,6 @@ pub fn routes(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/api/trading/executions", get(executions))
         .route("/api/trading/executions/history", get(execution_history))
         .route("/api/trading/executions/forensics", get(execution_forensics))
-        .route("/api/trading/auto-orders", get(auto_orders_list).post(auto_orders_create))
-        .route("/api/trading/auto-orders/master", put(auto_orders_master))
-        .route("/api/trading/auto-orders/{id}", put(auto_orders_update).delete(auto_orders_delete))
         .layer(Extension(ForensicsCache::new()))
         .layer(middleware::from_fn_with_state(state, crate::write_guard::guard_writes))
 }
@@ -237,14 +240,8 @@ async fn auto_orders_list(State(st): State<Arc<AppState>>) -> Result<Json<api::A
     st.auto_orders.list().await.map(Json).map_err(ApiFailure::bad_request)
 }
 
-async fn auto_orders_create(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<api::AutoOrderRule>, ApiFailure> {
-    let input: api::AutoOrderUpsertInput = read_json(body).await?;
-    st.auto_orders.create(input).await.map(Json).map_err(ApiFailure::bad_request)
-}
-
-async fn auto_orders_update(State(st): State<Arc<AppState>>, Path(id): Path<String>, body: Body) -> Result<Json<api::AutoOrderRule>, ApiFailure> {
-    let input: api::AutoOrderUpsertInput = read_json(body).await?;
-    st.auto_orders.update(&id, input).await.map(Json).map_err(ApiFailure::bad_request)
+async fn auto_orders_unwired() -> ApiFailure {
+    ApiFailure::new(api::ApiErrorCode::Conflict, "자동감시는 아직 실제 주문과 연결되지 않아 규칙을 만들거나 고칠 수 없습니다")
 }
 
 async fn auto_orders_delete(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> Result<axum::http::StatusCode, ApiFailure> {

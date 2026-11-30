@@ -654,6 +654,10 @@ impl KiwoomRest {
         self.0.environment
     }
 
+    pub fn same_lane(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
     pub fn usage(&self) -> Usage {
         self.0.usage()
     }
@@ -1380,6 +1384,9 @@ impl Inner {
         if job.once.is_some() {
             if self.resends_order_write(job, &failure) {
                 job.rate_limited += 1;
+                if let Some(once) = &job.once {
+                    once.transmitted.0.store(false, std::sync::atomic::Ordering::SeqCst);
+                }
                 tracing::warn!(api_id, resends = job.rate_limited, "주문 쓰기가 요청 개수 초과를 받아 창이 비는 시각에 같은 요청을 다시 보냅니다");
                 q.requeue_front(id);
                 return;
@@ -2432,6 +2439,11 @@ mod tests {
     }
 
     fn write_call<'a>(rest: &'a KiwoomRest, api: TradingApiId, body: &str, admit: Option<Admission>) -> Call<'a> {
+        tracked_write_call(rest, api, body, admit).0
+    }
+
+    fn tracked_write_call<'a>(rest: &'a KiwoomRest, api: TradingApiId, body: &str, admit: Option<Admission>) -> (Call<'a>, Transmitted) {
+        let transmitted = Transmitted::default();
         let dispatch = Dispatch {
             endpoint: api.into(),
             body: body.to_owned(),
@@ -2439,9 +2451,9 @@ mod tests {
             priority: Priority::Order,
             scope: MergeScope::default(),
             admit,
-            once: Some(SendOnce { transmitted: Transmitted::default() }),
+            once: Some(SendOnce { transmitted: transmitted.clone() }),
         };
-        Box::pin(async move { rest.call_endpoint(dispatch, |_: &serde_json::Value| true).await.map(drop) })
+        (Box::pin(async move { rest.call_endpoint(dispatch, |_: &serde_json::Value| true).await.map(drop) }), transmitted)
     }
 
     async fn all_ok(calls: Vec<Call<'_>>) {
@@ -2633,10 +2645,54 @@ mod tests {
             let checks = checks.clone();
             Arc::new(move || checks.fetch_add(1, Ordering::SeqCst) == 0)
         };
-        let err = write_call(&rest, BUY_WRITE, "order", Some(admit)).await.unwrap_err();
+        let (call, transmitted) = tracked_write_call(&rest, BUY_WRITE, "order", Some(admit));
+        let err = call.await.unwrap_err();
         assert_eq!(err, KiwoomError::NotConnected);
         assert_eq!(fake.market_sent().len(), 1);
         assert_eq!(checks.load(Ordering::SeqCst), 2);
+        assert!(!transmitted.happened());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_order_write_cancelled_by_disconnect_while_waiting_to_resend_after_429_is_not_transmitted() {
+        let fake = write_fake(vec![limited_with(Some(5)), list_ok()]);
+        let rest = real_rest(&fake).await;
+        let transmitted = Transmitted::default();
+        let pending = tokio::spawn({
+            let rest = rest.clone();
+            let transmitted = transmitted.clone();
+            async move {
+                let dispatch = Dispatch {
+                    endpoint: BUY_WRITE.into(),
+                    body: "order".to_owned(),
+                    cont: None,
+                    priority: Priority::Order,
+                    scope: MergeScope::default(),
+                    admit: None,
+                    once: Some(SendOnce { transmitted }),
+                };
+                rest.call_endpoint(dispatch, |_: &serde_json::Value| true).await.map(drop)
+            }
+        });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(fake.market_sent().len(), 1);
+        assert!(!transmitted.happened());
+        rest.set_access(Access::Closed);
+        let err = pending.await.unwrap().unwrap_err();
+        assert_eq!(err, KiwoomError::NotConnected);
+        assert_eq!(fake.market_sent().len(), 1);
+        assert!(!transmitted.happened());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_order_write_marks_transmitted_again_when_resending_after_429() {
+        let fake = write_fake(vec![limited_with(Some(5)), Err(TransportError::refused())]);
+        let rest = real_rest(&fake).await;
+        let (call, transmitted) = tracked_write_call(&rest, BUY_WRITE, "order", None);
+        let err = call.await.unwrap_err();
+        assert!(matches!(err, KiwoomError::Failed(_)), "{err:?}");
+        assert_eq!(fake.market_sent().len(), 2);
+        assert!(transmitted.happened());
     }
 
     #[tokio::test(start_paused = true)]

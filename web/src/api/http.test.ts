@@ -3,7 +3,7 @@ import { useKiwoomStore } from "../stores/kiwoom";
 import { useKiwoomLinkStore } from "../stores/kiwoomLink";
 import type { KiwoomLinkStatus } from "./generated/KiwoomLinkStatus";
 import { serverNow, useServerClock } from "../stores/serverClock";
-import { ApiRequestError, getJson } from "./http";
+import { ApiRequestError, deleteJson, getJson } from "./http";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -118,4 +118,26 @@ test("사유 unsupported는 모의투자에서만 모의 문구로 바꾼다", a
   await expect(getJson("/api/x")).rejects.toMatchObject({ message: "키움이 지원하지 않는 요청입니다" });
   useKiwoomLinkStore.setState({ status: { environment: "mock" } as KiwoomLinkStatus });
   await expect(getJson("/api/x")).rejects.toMatchObject({ code: "bad_request", reason: "unsupported", message: "모의투자에서 지원하지 않는 기능입니다" });
+});
+
+test("deleteJson은 JSON Content-Type과 전달한 헤더·옵션을 함께 보낸다", async () => {
+  const send = vi.fn(async () => new Response(null, { status: 204 }));
+  vi.stubGlobal("fetch", send);
+  const controller = new AbortController();
+
+  await deleteJson("/api/layouts/L1");
+  await deleteJson("/api/drawings/D1", { keepalive: true, signal: controller.signal, headers: { "X-Custom": "1" } });
+
+  expect(send).toHaveBeenNthCalledWith(1, "/api/layouts/L1", {
+    method: "DELETE",
+    signal: undefined,
+    keepalive: undefined,
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+  });
+  expect(send).toHaveBeenNthCalledWith(2, "/api/drawings/D1", {
+    method: "DELETE",
+    signal: controller.signal,
+    keepalive: true,
+    headers: { Accept: "application/json", "Content-Type": "application/json", "X-Custom": "1" },
+  });
 });

@@ -513,11 +513,8 @@ impl EtfSharesBook {
         let mut cum: i64 = 0;
         let points = steps[slice_start..]
             .iter()
-            .enumerate()
-            .map(|(idx, step)| {
-                if idx > 0 {
-                    cum = cum.saturating_add(step.net_flow_won);
-                }
+            .map(|step| {
+                cum = cum.saturating_add(step.net_flow_won);
                 EtfSharesPoint {
                     date: ApiKstDate(step.date),
                     listed_shares: step.listed_shares,
@@ -1358,5 +1355,33 @@ mod tests {
         }
         let steps = compute_steps(&days, code);
         assert_eq!(compute_streak(&steps), 3);
+    }
+
+    #[test]
+    fn series_sliced_window_includes_first_day_net_flow_in_cumulative_sum() {
+        let code = StockCode::parse("091160").unwrap();
+        let mut days = BTreeMap::new();
+        for (idx, shares) in [1_000_000u64, 1_100_000, 1_300_000, 1_250_000, 1_400_000].into_iter().enumerate() {
+            let day = KstDate::new(2026, 11, 16 + idx as u8).unwrap();
+            days.insert(day, HashMap::from([(code, record(shares, 10_000.0, 10_000, shares * 10_000))]));
+        }
+        let book = EtfSharesBook::default();
+        book.restore(days, StoredSharesState::default());
+        let catalog = Catalog::default();
+
+        let sliced = book.series(&catalog, code, 3).unwrap();
+        assert_eq!(sliced.points.len(), 3);
+        assert_eq!(sliced.points[0].net_flow_won, 2_000_000_000);
+        assert_eq!(sliced.points[0].cum_net_flow_won, 2_000_000_000);
+        assert_eq!(sliced.points[1].net_flow_won, -500_000_000);
+        assert_eq!(sliced.points[1].cum_net_flow_won, 1_500_000_000);
+        assert_eq!(sliced.points[2].net_flow_won, 1_500_000_000);
+        assert_eq!(sliced.points[2].cum_net_flow_won, 3_000_000_000);
+
+        let full = book.series(&catalog, code, 10).unwrap();
+        assert_eq!(full.points.len(), 5);
+        assert_eq!(full.points[0].net_flow_won, 0);
+        assert_eq!(full.points[0].cum_net_flow_won, 0);
+        assert_eq!(full.points[4].cum_net_flow_won, 4_000_000_000);
     }
 }

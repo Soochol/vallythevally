@@ -1,7 +1,7 @@
 import { type KeyboardEvent, type RefObject, useRef, useState } from "react";
 import type { LinkColor } from "../../api/generated/LinkColor";
 import { LINK_COLORS } from "../../api/linkColors";
-import { isFollowsWindow, isPinnableWindow, isWindowLocked, linkedWindowCount, linkLabel, useLayoutStore, type WindowState } from "../../stores/layout";
+import { isFollowsWindow, isWindowLocked, linkedWindowCount, linkLabel, useLayoutStore, type WindowState } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { Popover } from "../overlay/Popover";
 import { swatchIndexAfterKey, swatchLinkAt } from "./linkSwatchKeys";
@@ -25,7 +25,7 @@ export function LinkSwatchMenu({ window, dot, onClose }: { window: WindowState; 
   const countOf = (link: LinkColor | null) => (link === null ? 0 : linkedWindowCount(windows, link, window.id));
   const described = pointed === undefined ? focused : pointed;
   const canLock = isFollowsWindow(window);
-  const locked = canLock && (isWindowLocked(window, lockedWindows) || (isPinnableWindow(window) && window.symbol !== undefined));
+  const locked = isWindowLocked(window, lockedWindows);
 
   const onKeyDown = (event: KeyboardEvent) => {
     event.stopPropagation();

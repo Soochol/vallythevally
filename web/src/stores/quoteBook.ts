@@ -38,7 +38,7 @@ const sameOrder = (a: readonly SymbolCode[], b: readonly SymbolCode[]) => a.leng
 
 function mergeRealtimeQuote(incoming: Quote, previous: Quote | undefined): Quote {
   if (!previous) return incoming;
-  const volume = incoming.source === "expected" ? previous.volume : incoming.volume;
+  const volume = incoming.source === "expected" ? (previous.volume > 0 ? previous.volume : incoming.volume) : incoming.volume;
   let tradedMillionWon = incoming.tradedMillionWon;
   if (tradedMillionWon === undefined && previous.tradedMillionWon !== undefined) {
     const deltaVolume = incoming.source === "expected" ? 0 : Math.max(0, incoming.volume - previous.volume);
@@ -48,11 +48,15 @@ function mergeRealtimeQuote(incoming: Quote, previous: Quote | undefined): Quote
   return tradedMillionWon === undefined ? { ...incoming, volume } : { ...incoming, volume, tradedMillionWon };
 }
 
-function backfillTradedValue(existing: Quote, polled: Quote): Quote {
-  if (existing.tradedMillionWon !== undefined || polled.tradedMillionWon === undefined) return existing;
-  const deltaVolume = existing.source === "expected" ? 0 : Math.max(0, existing.volume - polled.volume);
-  const tradedMillionWon = Math.round(polled.tradedMillionWon + (deltaVolume * existing.price) / 1_000_000);
-  return { ...existing, tradedMillionWon };
+function backfillFromPolled(existing: Quote, polled: Quote): Quote {
+  const volume = existing.source === "expected" && existing.volume === 0 && polled.volume > 0 ? polled.volume : existing.volume;
+  let tradedMillionWon = existing.tradedMillionWon;
+  if (tradedMillionWon === undefined && polled.tradedMillionWon !== undefined) {
+    const deltaVolume = existing.source === "expected" ? 0 : Math.max(0, existing.volume - polled.volume);
+    tradedMillionWon = Math.round(polled.tradedMillionWon + (deltaVolume * existing.price) / 1_000_000);
+  }
+  if (volume === existing.volume && tradedMillionWon === existing.tradedMillionWon) return existing;
+  return tradedMillionWon === undefined ? { ...existing, volume } : { ...existing, volume, tradedMillionWon };
 }
 
 /**
@@ -180,9 +184,11 @@ export class QuoteBook {
       const row = this.get(c);
       return row.quote === undefined || (acceptStale && row.stale);
     };
-    const needsTradedValue = (c: SymbolCode) => {
-      const row = this.get(c);
-      return row.quote !== undefined && row.quote.tradedMillionWon === undefined && !isIndexCode(c);
+    const needsBackfill = (c: SymbolCode) => {
+      const q = this.get(c).quote;
+      if (q === undefined) return false;
+      if (q.source === "expected" && q.volume === 0) return true;
+      return q.tradedMillionWon === undefined && !isIndexCode(c);
     };
     let quotes: Quote[];
     try {
@@ -190,7 +196,7 @@ export class QuoteBook {
     } catch (e) {
       if (!shouldRetry(failures, e)) return;
       setTimeout(() => {
-        const missing = symbols.filter((c) => sameEntry(c) && (needsQuote(c) || needsTradedValue(c)));
+        const missing = symbols.filter((c) => sameEntry(c) && (needsQuote(c) || needsBackfill(c)));
         if (missing.length > 0) void this.load(missing, failures + 1, acceptStale);
       }, retryDelay(failures, e));
       return;
@@ -201,7 +207,7 @@ export class QuoteBook {
       if (needsQuote(q.symbol)) {
         this.put(q.symbol, { quote: q, limited: row.limited, stale: !this.live || row.limited });
       } else if (row.quote !== undefined) {
-        const merged = backfillTradedValue(row.quote, q);
+        const merged = backfillFromPolled(row.quote, q);
         if (merged !== row.quote) this.put(q.symbol, { quote: merged, limited: row.limited, stale: row.stale });
       }
     }

@@ -12,7 +12,7 @@ pub const TRADE_PRINT_BYTES: usize = 17;
 pub const BOOK_LEVEL_BYTES: usize = 12;
 pub const QUOTE_BODY_BYTES: usize = 44;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "contract/")]
 pub enum FeedChannel {
@@ -37,7 +37,7 @@ impl FeedChannel {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "contract/")]
 pub enum FeedVenue {

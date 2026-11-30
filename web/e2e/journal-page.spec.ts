@@ -471,6 +471,40 @@ test("같은 날 같은 종목 다회 거래를 좌측 슬림 카드로 묶고 �
   await expect(page.locator('[data-group-key="2026-11-27|328130"]')).toHaveAttribute("data-group-count", "2");
 });
 
+test("같은 날 KRX+NXT 혼합 거래 그룹을 선택하면 combined 거래소로 봉을 조회하고 단일 거래 탭에서는 해당 거래소를 조회한다", async ({ page, scenario }) => {
+  const mixedDays: readonly HistoryDayFixture[] = [
+    {
+      day: "2026-11-27",
+      executions: [
+        { orderNo: "K1B1", code: "005930", name: "삼성전자", side: "buy", quantity: 10, price: 70_000, time: "09:05:00", venue: "krx" },
+        { orderNo: "K1S1", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 71_000, time: "09:20:00", venue: "krx" },
+        { orderNo: "N1B1", code: "005930", name: "삼성전자", side: "buy", quantity: 10, price: 71_500, time: "16:10:00", venue: "nxt" },
+        { orderNo: "N1S1", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 72_000, time: "16:30:00", venue: "nxt" },
+      ],
+    },
+  ];
+  seedJournalHistory(scenario, mixedDays);
+  const requestedVenues: string[] = [];
+  page.on("request", (req) => {
+    const url = new URL(req.url());
+    if (url.pathname === "/api/bars" && url.searchParams.get("symbol") === "005930") {
+      requestedVenues.push(url.searchParams.get("venue") ?? "");
+    }
+  });
+
+  await page.goto("/journal");
+  await expect(page.getByTestId("journal-candle-chart")).toHaveAttribute("data-trade-count", "2");
+  await expect.poll(() => requestedVenues.includes("combined")).toBe(true);
+
+  await page.getByTestId("journal-rt-tab-1").click();
+  await expect(page.getByTestId("journal-candle-chart")).toHaveAttribute("data-trade-count", "1");
+  await expect.poll(() => requestedVenues.includes("krx")).toBe(true);
+
+  await page.getByTestId("journal-rt-tab-2").click();
+  await expect(page.getByTestId("journal-candle-chart")).toHaveAttribute("data-trade-count", "1");
+  await expect.poll(() => requestedVenues.includes("nxt")).toBe(true);
+});
+
 test.describe("휴대폰 매매 복기", () => {
   test.use(PHONE);
 

@@ -2,9 +2,11 @@
 import { useState } from "react";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { daySummaryQueryKey } from "../../api/userData";
 import { windowId } from "../../layout/kinds";
 import { useLayoutStore } from "../../stores/layout";
 import { marketSocket } from "../../stores/realtime";
+import { useServerClock } from "../../stores/serverClock";
 import { useUiStore } from "../../stores/ui";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
@@ -17,6 +19,7 @@ import { feedRejectionText } from "./feedStatus";
 
 afterEach(() => {
   vi.useRealTimers();
+  useServerClock.setState({ serverTimeOrigin: null });
   marketSocket.stop();
 });
 
@@ -381,6 +384,153 @@ test("호가주문창은 VI 활성 시 열 머리를 예상체결 머리 한 슬
   view.unmount();
 });
 
+test("NXT VI 발동 시 호가창 헤더와 종목 정보 카드가 NXT·통합·KRX 거래소 선택에 맞춰 일치한다", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const regMs = Date.parse("2026-11-09T10:00:00+09:00");
+  vi.setSystemTime(regMs);
+  const regSec = Math.floor(regMs / 1000);
+  const triggeredAt = regSec - 20;
+
+  const env = setupOrderEnv({ priceLimits: { upperLimit: 91_000, lowerLimit: 49_000 } });
+  const view = renderWithProviders(<OrderWindow id={windowId("order")} />);
+  await screen.findByTestId("price-ladder");
+  await waitFor(() => expect(env.socket.subsOf("book", CODE).length).toBeGreaterThan(0));
+
+  await act(async () => {
+    env.socket.emit({ type: "vi_snapshot", states: [] });
+    env.socket.emit({
+      type: "vi_update",
+      state: { symbol: CODE, market: "nxt", active: true, direction: "up", triggerPrice: 77_200, base: 70_000, triggeredAt, releasedAt: null },
+    });
+    for (const sub of env.socket.subsOf("book", CODE)) {
+      env.socket.emit({
+        type: "feed_book",
+        sub,
+        book: { t: triggeredAt + 10, asks: [{ price: BASE + 100, qty: 50 }], bids: [{ price: BASE, qty: 80 }], totalAskQty: 50, totalBidQty: 80, expected: { price: 77_300, qty: 200 } },
+      });
+    }
+  });
+
+  fireEvent.click(screen.getByRole("tab", { name: "종목" }));
+
+  const viTopCombined = await waitFor(() => screen.getByTestId("order-vi-top"));
+  expect(viTopCombined.querySelector(".od-xbar-lbl-full")?.textContent).toBe("상승 VI · NXT");
+  await waitFor(() => expect(infoSlotEl("상승VI 발동")?.textContent).toContain("77,200"));
+
+  await act(async () => {
+    useUiStore.getState().setVenue("nxt");
+  });
+  await waitFor(() => expect(screen.getByTestId("order-vi-top").querySelector(".od-xbar-lbl-full")?.textContent).toBe("상승 VI · NXT"));
+  expect(infoSlotEl("상승VI 발동")?.textContent).toContain("77,200");
+
+  await act(async () => {
+    useUiStore.getState().setVenue("krx");
+  });
+  await waitFor(() => expect(screen.queryByTestId("order-vi-top")).toBeNull());
+  await waitFor(() => expect(infoSlotEl("상승VI 발동")).toBeUndefined());
+  expect(infoSlotEl("상승VI")).toBeTruthy();
+
+  view.client.clear();
+  view.unmount();
+});
+
+test("useLadderMarket는 1초 서버 시계로 15:30 NXT 동시호가 경계에서 즉시 예상체결과 3단 절단을 반영한다", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const clientMs = Date.parse("2026-11-09T15:29:29+09:00");
+  const serverMs = Date.parse("2026-11-09T15:29:59+09:00");
+  vi.setSystemTime(clientMs);
+  useServerClock.setState({ serverTimeOrigin: serverMs - performance.now() });
+  const serverSec = Math.floor(serverMs / 1000);
+
+  const env = setupOrderEnv();
+  useUiStore.getState().setVenue("nxt");
+  const view = renderWithProviders(<BookWindow id={windowId("book")} />);
+  await screen.findByTestId("price-ladder");
+  await waitFor(() => expect(env.socket.subsOf("book", CODE).length).toBeGreaterThan(0));
+
+  const asks = Array.from({ length: 10 }, (_, i) => ({ price: BASE + 100 * (i + 1), qty: 50 + i }));
+  const bids = Array.from({ length: 10 }, (_, i) => ({ price: BASE - 100 * i, qty: 80 + i }));
+  await act(async () => {
+    for (const sub of env.socket.subsOf("book", CODE)) {
+      env.socket.emit({
+        type: "feed_book",
+        sub,
+        book: { t: serverSec, asks, bids, totalAskQty: 545, totalBidQty: 845, expected: { price: BASE + 50, qty: 300 } },
+      });
+    }
+  });
+
+  await waitFor(() => expect(screen.getByTestId("price-ladder").textContent).toContain("70,400"));
+  expect(infoSlotEl("예상체결가")).toBeUndefined();
+
+  await act(async () => {
+    vi.advanceTimersByTime(1_000);
+    for (const sub of env.socket.subsOf("book", CODE)) {
+      env.socket.emit({
+        type: "feed_book",
+        sub,
+        book: { t: serverSec + 1, asks, bids, totalAskQty: 545, totalBidQty: 845, expected: { price: BASE + 50, qty: 300 } },
+      });
+    }
+  });
+
+  await waitFor(() => expect(infoSlotEl("예상체결가")?.textContent).toContain("70,050"));
+  await waitFor(() => expect(screen.getByTestId("price-ladder").textContent).not.toContain("70,400"));
+
+  view.client.clear();
+  view.unmount();
+});
+
+test("useViSession은 클라이언트 시계가 뒤처져도 서버 시계 기준으로 120초 카운트다운과 막판 15초 경보를 표시한다", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const clientMs = Date.parse("2026-11-09T10:01:20+09:00");
+  const serverMs = Date.parse("2026-11-09T10:01:50+09:00");
+  vi.setSystemTime(clientMs);
+  useServerClock.setState({ serverTimeOrigin: serverMs - performance.now() });
+  const serverSec = Math.floor(serverMs / 1000);
+  const triggeredAt = serverSec - 110;
+
+  const env = setupOrderEnv({ priceLimits: { upperLimit: 91_000, lowerLimit: 49_000 } });
+  const view = renderWithProviders(<OrderWindow id={windowId("order")} />);
+  await screen.findByTestId("price-ladder");
+  await waitFor(() => expect(env.socket.subsOf("book", CODE).length).toBeGreaterThan(0));
+
+  await act(async () => {
+    env.socket.emit({ type: "vi_snapshot", states: [] });
+    env.socket.emit({
+      type: "vi_update",
+      state: { symbol: CODE, market: "krx", active: true, direction: "up", triggerPrice: 77_000, base: 70_000, triggeredAt, releasedAt: null },
+    });
+    env.socket.emit({
+      type: "vi_expected_snapshot",
+      symbol: CODE,
+      market: "krx",
+      triggeredAt,
+      points: [
+        { t: triggeredAt + 30, price: 80_000, qty: 1_000 },
+        { t: triggeredAt + 110, price: 79_000, qty: 1_000 },
+      ],
+    });
+    for (const sub of env.socket.subsOf("book", CODE)) {
+      env.socket.emit({
+        type: "feed_book",
+        sub,
+        book: { t: triggeredAt + 110, asks: [{ price: BASE + 100, qty: 50 }], bids: [{ price: BASE, qty: 80 }], totalAskQty: 50, totalBidQty: 80, expected: { price: 79_000, qty: 1_000 } },
+      });
+    }
+  });
+
+  const countdown = await waitFor(() => screen.getByTestId("order-vi-countdown"));
+  expect(countdown.textContent).toBe("00:10");
+  expect(countdown.hasAttribute("data-late")).toBe(true);
+  const viTop = screen.getByTestId("order-vi-top");
+  expect(viTop.textContent).toContain("막판급락");
+  expect(viTop.hasAttribute("data-trap")).toBe(true);
+
+  view.client.clear();
+  view.unmount();
+});
+
 test("feedRejectionText는 호가·체결·프로그램 대상어에 맞는 조사로 거절 문장을 만든다", () => {
   expect(feedRejectionText("realtime_limit")).toBe("실시간 자리가 부족해 호가가 갱신되지 않습니다");
   expect(feedRejectionText("realtime_limit", "체결")).toBe("실시간 자리가 부족해 체결이 갱신되지 않습니다");
@@ -658,6 +808,90 @@ test("체결 소리 설정은 끄기·켜기 전환, suspended 상태 안내와 
     audioState = "closed";
     vi.unstubAllGlobals();
   }
+});
+
+test("체결창은 day-summary 캐시가 갱신돼도 이전 실시간 체결량을 중복 집계하지 않고 이후 체결만 더한다", async () => {
+  const env = setupOrderEnv();
+  useLayoutStore.setState((s) => ({
+    ...s,
+    layout: {
+      ...s.layout,
+      windows: [...s.layout.windows, { id: windowId("trades"), link: "a", kind: "trades" }],
+    },
+  }));
+  const { client, unmount } = renderWithProviders(<TradesWindow id={windowId("trades")} />);
+  await screen.findByTestId("trades-window");
+  await waitFor(() => expect(screen.getByTestId("trade-cumulative").textContent).toBe("1,230,000"));
+  await waitFor(() => expect(env.socket.subsOf("trades", CODE).length).toBeGreaterThan(0));
+
+  await act(async () => {
+    for (const sub of env.socket.subsOf("trades", CODE)) {
+      env.socket.emit({
+        type: "feed_trades",
+        sub,
+        seq: 1,
+        trades: [
+          { t: 1_794_186_001, price: BASE, qty: 30, venue: "krx", strength: 105 },
+          { t: 1_794_186_002, price: BASE, qty: -5, venue: "nxt", strength: 104 },
+        ],
+      });
+    }
+  });
+  await waitFor(() => expect(screen.getByTestId("trade-cumulative").textContent).toBe("1,230,035"));
+
+  await act(async () => {
+    client.setQueryData(
+      daySummaryQueryKey(CODE, "combined"),
+      {
+        symbol: CODE,
+        venue: "combined",
+        price: BASE,
+        open: 69_900,
+        high: BASE + 500,
+        low: BASE - 500,
+        volume: 1_230_035,
+        tradeValueWon: 86_002_450_000,
+        previousClose: BASE,
+        t: 1_794_186_005,
+      },
+      { updatedAt: Date.now() + 5_000 },
+    );
+  });
+  await waitFor(() => expect(screen.getByTestId("trade-cumulative").textContent).toBe("1,230,035"));
+
+  await act(async () => {
+    for (const sub of env.socket.subsOf("trades", CODE)) {
+      env.socket.emit({
+        type: "feed_trades",
+        sub,
+        seq: 2,
+        trades: [{ t: 1_794_186_006, price: BASE, qty: 20, venue: "krx", strength: 106 }],
+      });
+    }
+  });
+  await waitFor(() => expect(screen.getByTestId("trade-cumulative").textContent).toBe("1,230,055"));
+
+  client.clear();
+  unmount();
+});
+
+test("체결창은 거래소가 통합으로 내려오면 day-summary도 effectiveVenue로 조회한다", async () => {
+  const env = setupOrderEnv({ nxtEnabled: false });
+  useUiStore.setState((s) => ({ prefs: { ...s.prefs, venue: "nxt" } }));
+  useLayoutStore.setState((s) => ({
+    ...s,
+    layout: {
+      ...s.layout,
+      windows: [...s.layout.windows, { id: windowId("trades"), link: "a", kind: "trades" }],
+    },
+  }));
+  const { client, unmount } = renderWithProviders(<TradesWindow id={windowId("trades")} />);
+  await screen.findByTestId("trades-window");
+  await waitFor(() => expect(screen.getByTestId("trade-integrated-only")).toBeTruthy());
+  await waitFor(() => expect(env.daySummaryCalls("combined")).toBeGreaterThan(0));
+
+  client.clear();
+  unmount();
 });
 
 test("체결창이 숨김에서 복귀해 테이프가 초기화된 뒤 다시 스크롤하면 홀드가 정상 동작한다", async () => {

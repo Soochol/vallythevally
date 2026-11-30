@@ -11,6 +11,7 @@ use crate::collected::Collected;
 use crate::collected::kind::{CollectedProgramRow, CollectedTradeTick};
 use crate::collected_store::read_stamp;
 use crate::db::AppDb;
+use crate::market_source::stream::TradeSide;
 use crate::micro_events::MicroEventService;
 use crate::shared_data::CollectorPaths;
 use crate::symbols::SymbolDirectory;
@@ -510,10 +511,10 @@ fn compute_whale_net_delta(ticks: &[CollectedTradeTick], start_secs: u32, end_se
         let value = tick.value_won();
         if value >= WHALE_TICK_THRESHOLD_WON {
             let signed = i128::from(value);
-            if tick.signed_qty > 0 {
-                net_won += signed;
-            } else {
-                net_won -= signed;
+            match tick.side() {
+                Some(TradeSide::Buy) => net_won += signed,
+                Some(TradeSide::Sell) => net_won -= signed,
+                None => {}
             }
         }
     }
@@ -631,12 +632,19 @@ mod tests {
     }
 
     fn tick_row(date: KstDate, h: u32, m: u32, s: u32, price_won: u64, signed_qty: i64) -> CollectedTradeTick {
+        let side = if signed_qty > 0 {
+            Some(TradeSide::Buy)
+        } else if signed_qty < 0 {
+            Some(TradeSide::Sell)
+        } else {
+            None
+        };
         CollectedTradeTick {
             recv_ms: at_ms(date, h, m, s),
             hhmmss: hms(h, m, s),
             price_won,
             signed_qty,
-            side: None,
+            side,
             instant_value_thousand_won: None,
             exchange: None,
         }
@@ -879,7 +887,7 @@ mod tests {
                     hhmmss: hms(9, 29, 30),
                     price_won: 70_000,
                     signed_qty: 2_000,
-                    side: None,
+                    side: Some(TradeSide::Buy),
                     instant_value_thousand_won: None,
                     exchange: None,
                 },
@@ -962,5 +970,39 @@ mod tests {
         let normal_fill = make_fill("0008", OrderSide::Buy, 70_200, "093015");
         let res_zero_intended = analyze_execution(&normal_fill, date, SymbolKind::Common, Some(0), Some(&data));
         assert!(res_zero_intended.slippage_ticks.is_none());
+    }
+
+    #[test]
+    fn unsigned_whale_ticks_are_excluded_from_whale_net_delta_and_diagnosis() {
+        let date = KstDate::new(2026, 11, 25).unwrap();
+        let unsigned_whale = CollectedTradeTick {
+            recv_ms: at_ms(date, 9, 29, 30),
+            hhmmss: hms(9, 29, 30),
+            price_won: 70_000,
+            signed_qty: 2_000,
+            side: None,
+            instant_value_thousand_won: None,
+            exchange: None,
+        };
+        let mixed = vec![
+            unsigned_whale,
+            tick_row(date, 9, 29, 40, 70_000, 2_000),
+            tick_row(date, 9, 29, 50, 70_000, -1_500),
+        ];
+        assert_eq!(compute_whale_net_delta(&mixed, hms(9, 29, 15).secs(), hms(9, 30, 15).secs()), 35.0);
+
+        let auction_only = SymbolCollectedData {
+            ticks: vec![
+                unsigned_whale,
+                tick_row(date, 9, 30, 15, 70_000, 50),
+                tick_row(date, 9, 33, 0, 70_700, 100),
+            ],
+            program: vec![],
+            micro_events: vec![],
+        };
+        let fill = make_fill("0009", OrderSide::Buy, 70_000, "093015");
+        let res = analyze_execution(&fill, date, SymbolKind::Common, None, Some(&auction_only));
+        assert_eq!(res.whale_net_delta_million_won, Some(0.0));
+        assert_eq!(res.diagnosis, DiagnosisTag::Neutral);
     }
 }

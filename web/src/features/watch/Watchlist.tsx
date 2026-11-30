@@ -363,7 +363,7 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
 
   const needsMicro = columns.some(isMicroWatchColumn);
 
-  useWatchKeys({ enabled: variant === "desktop" && sender !== null && onScreen, sender, list, collapsed, scroller, preview, revealOffscreen });
+  useWatchKeys({ enabled: variant === "desktop" && sender !== null && onScreen, sender, list, collapsed, scroller, preview, selection, revealOffscreen });
   useEffect(() => (onScreen ? quoteBook.lease(leasedSymbols) : undefined), [onScreen, leasedSymbols]);
   useEffect(() => (onScreen && needsMicro ? watchMicroBook.lease(leasedSymbols) : undefined), [onScreen, needsMicro, leasedSymbols]);
 

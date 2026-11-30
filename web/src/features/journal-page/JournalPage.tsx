@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
+import { useOrdersStatus } from "../../api/system";
 import { useExecutionForensics, useTradingExecutionHistory } from "../../api/trading";
 import { useOrderAccount } from "../order/useOrderAccount";
 import { ErrorState, Skeleton } from "../overlay/State";
@@ -32,7 +33,9 @@ export function JournalPage() {
   const { pathname } = useLocation();
   const isAnalytics = pathname.replace(/\/+$/, "") === JOURNAL_ANALYTICS_PATH;
   const publicMode = usePublicMode();
+  const ordersStatus = useOrdersStatus();
   const orderAccount = useOrderAccount();
+  const accountReady = orderAccount.current !== null || ordersStatus.isError;
   const accountRef = orderAccount.current?.ref ?? null;
   const accountKey = accountRef ?? "";
 
@@ -46,7 +49,8 @@ export function JournalPage() {
 
   const fallbackToday = useMemo(() => todayKstIso(), []);
   const historyRange = useMemo(() => computeHistoryQueryRange(period, fallbackToday), [period, fallbackToday]);
-  const historyQuery = useTradingExecutionHistory(accountRef, historyRange, !publicMode && !demoMode);
+  const historyEnabled = !publicMode && !demoMode && accountReady;
+  const historyQuery = useTradingExecutionHistory(accountRef, historyRange, historyEnabled);
   const { data: historyData, isFetching: historyFetching, isError: historyHasError, isPending: historyPending, refetch: refetchHistory } = historyQuery;
 
   const serverToday = useMemo(() => {
@@ -63,7 +67,7 @@ export function JournalPage() {
     return anchor.replace(/-/g, "");
   }, [period.type, period.anchor, today]);
 
-  const forensicsQuery = useExecutionForensics(accountRef, !publicMode && !demoMode, forensicsDate);
+  const forensicsQuery = useExecutionForensics(accountRef, historyEnabled, forensicsDate);
 
   const [accumulated, setAccumulated] = useState<AccumulatedHistory>(() => ({
     accountKey,

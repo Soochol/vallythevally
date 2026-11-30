@@ -295,6 +295,18 @@ pub fn read_day_meta(hogaplay_dir: &Path, date_str: &str, stock: StockCode) -> R
         let bm = book_by_min.get(&minute);
         let tm = trade_by_min.get(&minute);
 
+        if let Some(t) = tm {
+            cum_vol = cum_vol.saturating_add(t.volume);
+            cum_val = cum_val.saturating_add(t.value);
+            cum_buy_qty = cum_buy_qty.saturating_add(t.buy_qty);
+            cum_sell_qty = cum_sell_qty.saturating_add(t.sell_qty);
+            if day_open.is_none() {
+                day_open = Some(t.open);
+            }
+            day_high = Some(day_high.map_or(t.high, |prev| prev.max(t.high)));
+            day_low = Some(day_low.map_or(t.low, |prev| prev.min(t.low)));
+        }
+
         minutes.push(api::BookReplayMinuteCheckpoint {
             minute,
             open: tm.map(|t| t.open),
@@ -315,18 +327,6 @@ pub fn read_day_meta(hogaplay_dir: &Path, date_str: &str, stock: StockCode) -> R
             program_net_amt_million: None,
             single_price: bm.is_some_and(|b| b.single_price),
         });
-
-        if let Some(t) = tm {
-            cum_vol = cum_vol.saturating_add(t.volume);
-            cum_val = cum_val.saturating_add(t.value);
-            cum_buy_qty = cum_buy_qty.saturating_add(t.buy_qty);
-            cum_sell_qty = cum_sell_qty.saturating_add(t.sell_qty);
-            if day_open.is_none() {
-                day_open = Some(t.open);
-            }
-            day_high = Some(day_high.map_or(t.high, |prev| prev.max(t.high)));
-            day_low = Some(day_low.map_or(t.low, |prev| prev.min(t.low)));
-        }
     }
 
     Ok(api::BookReplayMeta {

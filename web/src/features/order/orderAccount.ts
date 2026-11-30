@@ -32,7 +32,15 @@ export function chooseAccount(status: OrdersStatus | undefined, saved: string | 
   const picked = saved === null ? undefined : accounts.find((account) => account.accountRef === saved && isPickable(account));
   if (picked) return { accounts, current: currentOf(picked), fellBack: false };
   const market = accounts.find((account) => account.market);
-  return { accounts, current: { keyId: market?.keyId ?? null, broker: market?.broker ?? "kiwoom", ref: status.accountRef, tail: status.accountTail, state: status.state, message: status.message }, fellBack: saved !== null };
+  if (market) {
+    return { accounts, current: { keyId: market.keyId, broker: market.broker, ref: status.accountRef, tail: status.accountTail, state: status.state, message: status.message }, fellBack: saved !== null };
+  }
+  const fallback = accounts.find(isPickable) ?? (accounts.length === 1 ? accounts[0] : undefined);
+  if (fallback) {
+    const current = currentOf(fallback);
+    return { accounts, current: fallback.state === "on" ? current : { ...current, message: fallback.state === status.state ? status.message : "" }, fellBack: saved !== null };
+  }
+  return { accounts, current: { keyId: null, broker: "kiwoom", ref: status.accountRef, tail: status.accountTail, state: status.state, message: status.message }, fellBack: saved !== null };
 }
 
 export const canPick = (accounts: readonly OrdersAccount[]): boolean => accounts.length > 1;

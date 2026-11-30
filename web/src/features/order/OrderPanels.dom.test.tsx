@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, expect, test } from "vitest";
 import { marketSocket } from "../../stores/realtime";
@@ -14,8 +14,11 @@ import { MOCK_KEY_NOTICE } from "../system-settings/KiwoomKeyForm";
 import { MockBadge } from "../topbar/MockBadge";
 import { BookWindow } from "../book/BookWindow";
 import { OrderWindow } from "./OrderWindow";
+import type { CurrentAccount } from "./orderAccount";
 import { DEFAULT_ORDER_SETTINGS } from "./orderSettings";
+import { pendingWrites } from "./pendingWrites";
 import { MOCK_KRX_ONLY_TEXT } from "./statusText";
+import { type OrderWrites, useOrderWrites } from "./useOrderWrites";
 import { ACCOUNT, BASE, CODE, openOrder, setupOrderEnv } from "./orderTestHarness";
 
 afterEach(() => {
@@ -198,5 +201,122 @@ test("10호가창과 호가주문창 설정에서 호가 간격 밀도를 바꾸
   fireEvent.click(within(orderPop).getByRole("button", { name: "여유" }));
   expect(screen.getByTestId("book-window").getAttribute("data-ladder-density")).toBe("spacious");
   expect(screen.getByTestId("order-window").getAttribute("data-ladder-density")).toBe("spacious");
+  client.clear();
+});
+
+test("호가주문창 하나를 닫아도 다른 호가주문창의 낙관적 주문 상태는 유지되고 계좌 전환 시 자기 범위만 정리된다", async () => {
+  setupOrderEnv();
+  let firstWrites: OrderWrites | null = null;
+  let setShowSecond: ((open: boolean) => void) | null = null;
+  let setAccount: ((account: CurrentAccount) => void) | null = null;
+
+  const accountA: CurrentAccount = { keyId: "k1", broker: "kiwoom", state: "on", ref: ACCOUNT, tail: "12", message: "" };
+  const accountB: CurrentAccount = { keyId: "k2", broker: "kiwoom", state: "on", ref: "ref-k2", tail: "34", message: "" };
+
+  function SecondWindow({ account }: { account: CurrentAccount }) {
+    useOrderWrites(account, "000660", "krx", "order-second");
+    return <div data-testid="second-order" />;
+  }
+
+  function Harness() {
+    const [account, updateAccount] = useState<CurrentAccount>(accountA);
+    const [showSecond, updateShowSecond] = useState(true);
+    setAccount = updateAccount;
+    setShowSecond = updateShowSecond;
+    firstWrites = useOrderWrites(account, CODE, "krx", "order-first");
+    return showSecond ? <SecondWindow account={account} /> : null;
+  }
+
+  const { client } = renderWithProviders(<Harness />);
+  expect(screen.getByTestId("second-order")).toBeTruthy();
+
+  act(() => {
+    firstWrites!.place({ side: "buy", price: BASE, quantity: 3, confirmHighValue: false, listedWhenIn: 0 });
+  });
+  await waitFor(() => expect(pendingWrites.snapshot().some((write) => write.kind === "placed" && write.code === CODE)).toBe(true));
+
+  act(() => {
+    setShowSecond!(false);
+  });
+  expect(screen.queryByTestId("second-order")).toBeNull();
+  expect(pendingWrites.snapshot().some((write) => write.kind === "placed" && write.code === CODE)).toBe(true);
+
+  act(() => {
+    setAccount!(accountB);
+  });
+  expect(pendingWrites.snapshot()).toEqual([]);
+  client.clear();
+});
+
+test("다시 보내기를 연속 2회 클릭해도 같은 commandId로 한 번만 재전송하고 계좌 전환 시 일반 주문 상태는 초기화된다", async () => {
+  const SECOND = "ref-k2";
+  const env = setupOrderEnv({
+    ordersStatus: {
+      state: "on",
+      accountRef: ACCOUNT,
+      accountTail: "12",
+      message: "주문 사용이 켜져 있습니다",
+      accounts: [
+        { keyId: "k1", broker: "kiwoom", alias: "주계좌", market: true, state: "on", accountRef: ACCOUNT, accountTail: "12" },
+        { keyId: "k2", broker: "kiwoom", alias: "보조", market: false, state: "on", accountRef: SECOND, accountTail: "34" },
+      ],
+    },
+  });
+  let failures = 2;
+  env.customPlaceHandler = (req) => {
+    if (failures > 0) {
+      failures -= 1;
+      return { status: 503, body: { error: { code: "internal", message: "서버가 응답하지 못했습니다", reason: null, retryAt: null, manualActionRequired: false } } };
+    }
+    return {
+      body: {
+        commandId: String(req.commandId),
+        accountRef: ACCOUNT,
+        kind: "buy",
+        code: CODE,
+        venue: "krx",
+        quantity: 10,
+        price: BASE,
+        targetOrderNo: null,
+        state: "accepted",
+        reason: null,
+        orderNo: "ord-retry-ok",
+        reconciled: false,
+        createdAt: 1_794_186_000,
+        updatedAt: 1_794_186_000,
+      },
+    };
+  };
+
+  const { client, unmount } = renderWithProviders(<OrderWindow id={windowId("order")} />);
+  await waitFor(() => expect(screen.getByTestId("order-window").hasAttribute("data-writable")).toBe(true));
+
+  fireEvent.dblClick(document.querySelector(`[data-order-cell][data-side="buy"][data-price="${BASE}"]`)!);
+  const firstRetry = await screen.findByTestId("order-status-action");
+  expect(env.placedBodies()).toHaveLength(1);
+
+  fireEvent.click(firstRetry);
+  fireEvent.click(firstRetry);
+
+  await waitFor(() => expect(env.placedBodies()).toHaveLength(2));
+  expect(env.placedBodies()[1]!.commandId).toBe(env.placedBodies()[0]!.commandId);
+
+  const secondRetry = await screen.findByTestId("order-status-action");
+  expect(secondRetry.textContent).toContain("다시 보내기");
+  fireEvent.click(secondRetry);
+  fireEvent.click(secondRetry);
+
+  await waitFor(() => expect(env.placedBodies()).toHaveLength(3));
+  expect(env.placedBodies()[2]!.commandId).toBe(env.placedBodies()[0]!.commandId);
+  await waitFor(() => expect(screen.getByTestId("order-status").textContent).toContain("접수"));
+
+  fireEvent.click(screen.getByTestId("account-label"));
+  const picker = await screen.findByTestId("account-menu");
+  fireEvent.click(within(picker).getByRole("radio", { name: /34/ }));
+
+  await waitFor(() => expect(screen.queryByTestId("order-status")).toBeNull());
+  expect(env.placedBodies()).toHaveLength(3);
+
+  unmount();
   client.clear();
 });

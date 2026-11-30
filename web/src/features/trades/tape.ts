@@ -170,9 +170,45 @@ function addTotals(totals: VenueTotals, row: TradeRow): VenueTotals {
   return { ...totals, unknown: totals.unknown + row.quantity };
 }
 
+function totalsForVenue(totals: VenueTotals, venue: Venue): number {
+  if (venue === "combined") return totals.krx + totals.nxt + totals.unknown;
+  return venue === "krx" ? totals.krx : totals.nxt;
+}
+
 export function liveQuantity(state: TapeState, venue: Venue): number {
-  if (venue === "combined") return state.liveTotals.krx + state.liveTotals.nxt + state.liveTotals.unknown;
-  return venue === "krx" ? state.liveTotals.krx : state.liveTotals.nxt;
+  return totalsForVenue(state.liveTotals, venue);
+}
+
+export interface DayVolumeAnchor {
+  readonly venue: Venue;
+  readonly updatedAt: number;
+  readonly summaryVolume: number;
+  readonly liveTotals: VenueTotals;
+}
+
+export function syncDayVolumeAnchor(
+  anchor: DayVolumeAnchor | null,
+  venue: Venue,
+  summaryVolume: number | null,
+  updatedAt: number,
+  liveTotals: VenueTotals,
+): DayVolumeAnchor | null {
+  if (summaryVolume === null) return null;
+  const liveReset =
+    anchor !== null &&
+    (liveTotals.krx < anchor.liveTotals.krx ||
+      liveTotals.nxt < anchor.liveTotals.nxt ||
+      liveTotals.unknown < anchor.liveTotals.unknown);
+  if (
+    anchor !== null &&
+    !liveReset &&
+    anchor.venue === venue &&
+    anchor.updatedAt === updatedAt &&
+    anchor.summaryVolume === summaryVolume
+  ) {
+    return anchor;
+  }
+  return { venue, updatedAt, summaryVolume, liveTotals };
 }
 
 export function cumulativeQuantity(state: TapeState, venue: Venue): number {
@@ -181,9 +217,15 @@ export function cumulativeQuantity(state: TapeState, venue: Venue): number {
   return own(state.historyTotals) + state.historyTotals.unknown + own(state.liveTotals);
 }
 
-export function cumulativeDayVolume(state: TapeState, venue: Venue, daySummaryVolume: number | null): number {
+export function cumulativeDayVolume(
+  state: TapeState,
+  venue: Venue,
+  daySummaryVolume: number | null,
+  anchorLiveTotals: VenueTotals = NO_TOTALS,
+): number {
   if (daySummaryVolume === null) return cumulativeQuantity(state, venue);
-  return daySummaryVolume + liveQuantity(state, venue);
+  const delta = Math.max(0, liveQuantity(state, venue) - totalsForVenue(anchorLiveTotals, venue));
+  return daySummaryVolume + delta;
 }
 
 export function heldRowCount(state: TapeState): number {

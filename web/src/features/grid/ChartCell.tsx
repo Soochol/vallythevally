@@ -1,6 +1,7 @@
 import { createPortal } from "react-dom";
 import { VenueFallbackBadge } from "../venue/VenuePicker";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { useFinancials } from "../../api/financials";
 import { financialRequest } from "../../chart/indicators/shown";
 import { useSymbolInfo, useSymbolInfos } from "../../api/queries";
@@ -18,6 +19,7 @@ import { useJumpBadgeStore } from "../../stores/jumpBadge";
 import { chartNumber, chartWindows, useCell, useLayoutStore } from "../../stores/layout";
 import { marketSocket } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
+import { useSymbolVi } from "../../stores/symbolVi";
 import { useTickReplayStore } from "../../stores/tickReplay";
 import { openIndicatorBubble } from "../indicator-command/open";
 import { removeIndicatorWithUndo } from "../indicator-inspector/removalUndo";
@@ -34,7 +36,6 @@ import { NOT_CONNECTED_FALLBACK, beforeConnect } from "../status/beforeConnect";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { BeforeConnectCard } from "../status/BeforeConnectCard";
 import { useDrawingSurface } from "../../chart/drawings/useDrawingSurface";
-import { useAutoGuardLayer } from "../../chart/autoGuard/useAutoGuardLayer";
 import { useShownSettings } from "../indicator-command/preview";
 import { AxisMode } from "./AxisMode";
 import { DrawingOverlay } from "../drawings/DrawingOverlay";
@@ -84,6 +85,19 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   const compareNames = useMemo(() => Object.fromEntries(compareInfos.map((i) => [i.code, i.name])), [compareKey]);
   const request = financialRequest(cell.period, chartSettings);
   const financial = useFinancials(cell.symbol, request.period, request.enabled);
+  const krxVi = useSymbolVi(cell.symbol, "krx");
+  const nxtVi = useSymbolVi(cell.symbol, "nxt");
+  const viTimes = useMemo(() => {
+    const times: UnixSeconds[] = [];
+    if ((venue === null || venue === "combined" || venue === "krx") && krxVi?.triggeredAt != null) {
+      times.push(krxVi.triggeredAt);
+    }
+    if ((venue === null || venue === "combined" || venue === "nxt") && nxtVi?.triggeredAt != null) {
+      if (!times.includes(nxtVi.triggeredAt)) times.push(nxtVi.triggeredAt);
+    }
+    times.sort((a, b) => a - b);
+    return times;
+  }, [venue, krxVi?.triggeredAt, nxtVi?.triggeredAt]);
   const theme = useSyncExternalStore(subscribeTheme, () => appliedThemeKey(), () => DEFAULT_THEME_KEY);
   const replayEnabled = useBookReplayEnabled();
   const tickReplayActive = useTickReplayStore((s) => s.state.kind === "active");
@@ -243,11 +257,14 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   }, [cell.symbol, cell.period, financial.data, financial.error]);
 
   useEffect(() => {
+    ctl.current?.setViTimes(viTimes);
+  }, [viTimes]);
+
+  useEffect(() => {
     ctl.current?.setTheme(readThemeTokens());
   }, [theme]);
 
   useDrawingSurface(ctl, cellId);
-  useAutoGuardLayer(ctl);
 
   const cellNumber = useLayoutStore((s) => chartNumber(s.layout, cellId));
   const name = info?.name ?? cell.symbol;

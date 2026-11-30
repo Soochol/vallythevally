@@ -1,5 +1,6 @@
 import type { ISeriesApi, SeriesType, Time } from "lightweight-charts";
 import type { Bar } from "../../api/generated/Bar";
+import type { FreshWallsPage } from "../../api/generated/FreshWallsPage";
 import type { MicroEvent } from "../../api/generated/MicroEvent";
 import type { MicroEventsPage } from "../../api/generated/MicroEventsPage";
 import type { Period } from "../../api/generated/Period";
@@ -9,6 +10,7 @@ import type { QuoteTotalPoint } from "../../api/generated/QuoteTotalPoint";
 import type { QuoteTotalsPage } from "../../api/generated/QuoteTotalsPage";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
+import { fetchFreshWalls } from "../../api/freshWalls";
 import { fetchMicroEvents, kstYyyymmdd } from "../../api/microEvents";
 import { fetchQuoteDepth, fetchQuoteTotals } from "../../api/quoteMinutes";
 import type { FeedEvent, FeedRequest } from "../../api/socket";
@@ -18,11 +20,13 @@ import type { ShownVenue } from "../../lib/venue";
 import { marketSocket } from "../../stores/realtime";
 import { TrackedValues } from "../legendShapes";
 import { QuoteFeed, type QuoteKey, type QuoteRange, type QuoteState, type QuoteView } from "../quotes/feed";
+import { barDates, FreshWallFeed, type FreshWallFeedState } from "../quotes/freshWallFeed";
+import { absorbMinutes, barIndexAtOrBefore, FreshWallOverlay, type FreshWallBand, type FreshWallLayer, formatWallSummary } from "../quotes/freshWalls";
 import { QuoteDepthHeatmap, type QuoteDepthLayer } from "../quotes/heatmap";
 import type { IndicatorConfig } from "../settings";
 import { resolvePartColor, type ThemeTokens } from "../theme";
 import { isIntraday } from "../time";
-import { isQuoteDepth, isQuoteTotals, specName } from "./kinds";
+import { FRESH_WALL_WINDOW_MAX, isFreshWall, isQuoteDepth, isQuoteTotals, specName } from "./kinds";
 import type { IndicatorRow, LegendValue, PriceLegendValues } from "./layer";
 import { avgTurnoverPerMinAt, barIndexAt, formatQuoteTotalValue, quoteTotalValue } from "./quoteTotals";
 
@@ -36,6 +40,7 @@ export interface QuoteFamilyDeps {
   readonly fetchQuoteTotals?: (key: QuoteKey, range: QuoteRange, signal: AbortSignal) => Promise<QuoteTotalsPage>;
   readonly fetchQuoteDepth?: (key: QuoteKey, range: QuoteRange, signal: AbortSignal) => Promise<QuoteDepthPage>;
   readonly fetchMicroEvents?: (symbol: SymbolCode, date: string, signal: AbortSignal) => Promise<MicroEventsPage>;
+  readonly fetchFreshWalls?: (symbol: SymbolCode, date: string, windowMin: number, signal: AbortSignal) => Promise<FreshWallsPage>;
   readonly subscribeFeed?: (request: FeedRequest, handler: (m: FeedEvent) => void) => () => void;
   readonly now?: () => UnixSeconds;
 }
@@ -64,6 +69,19 @@ const QUOTE_STATE_TEXT: Readonly<Partial<Record<QuoteState, string>>> = {
 
 export function quoteStateMessage(state: QuoteState): string | null {
   return QUOTE_STATE_TEXT[state] ?? null;
+}
+
+const FRESH_WALL_STATE_TEXT: Readonly<Partial<Record<FreshWallFeedState, string>>> = {
+  empty: "수집 자료 없음",
+  failed: "호가 벽 조회 실패",
+};
+
+export function freshWallStateMessage(state: FreshWallFeedState): string | null {
+  return FRESH_WALL_STATE_TEXT[state] ?? null;
+}
+
+function freshWallFeedKey(symbol: SymbolCode, venue: ShownVenue | null, windowMin: number): string {
+  return `${symbol}|${venue ?? ""}|${windowMin}`;
 }
 
 function thickestLevel(levels: readonly (readonly [number, number])[]): readonly [number, number] | null {
@@ -99,24 +117,6 @@ function periodSeconds(period: Period): number {
     case "60m": return 3_600;
     default: return 60;
   }
-}
-
-const KST_OFFSET_SEC = 9 * 3_600;
-const DAY_SECONDS = 86_400;
-
-function barDates(bars: readonly Bar[]): string[] {
-  const dates: string[] = [];
-  let lastDayIndex = -1;
-  for (let i = 0; i < bars.length; i++) {
-    const t = bars[i]!.t;
-    const dayIndex = Math.floor((t + KST_OFFSET_SEC) / DAY_SECONDS);
-    if (dayIndex !== lastDayIndex) {
-      lastDayIndex = dayIndex;
-      const date = kstYyyymmdd(t * 1000);
-      if (!dates.includes(date)) dates.push(date);
-    }
-  }
-  return dates;
 }
 
 const MAX_MICRO_EVENTS_PER_DAY = 2_000;
@@ -164,6 +164,9 @@ export class QuoteIndicatorController {
   private readonly subscribeMicroFeed: (request: FeedRequest, handler: (m: FeedEvent) => void) => () => void;
   private readonly now: () => UnixSeconds;
   private readonly heatmap: QuoteDepthHeatmap;
+  private readonly wallOverlay: FreshWallOverlay;
+  private readonly loadFreshWalls: (symbol: SymbolCode, date: string, windowMin: number, signal: AbortSignal) => Promise<FreshWallsPage>;
+  private readonly wallFeeds = new Map<string, FreshWallFeed>();
   private readonly depthLegends = new Map<string, DepthLegend>();
   private mainSeries: ISeriesApi<SeriesType, Time> | null = null;
   private target: QuoteTarget | null = null;
@@ -186,18 +189,21 @@ export class QuoteIndicatorController {
     this.active = active;
     this.totalsFeed.setPaused(!active);
     for (const feed of this.depthFeeds.values()) feed.setPaused(!active);
+    for (const feed of this.wallFeeds.values()) feed.setActive(active);
     if (!active) {
       this.microLiveStop?.();
       this.microLiveStop = null;
       return;
     }
     this.coverMicroEvents(this.host.bars());
+    for (const feed of this.wallFeeds.values()) feed.cover(this.host.bars());
   }
 
   constructor(private readonly host: QuoteFamilyHost, deps: QuoteFamilyDeps = {}) {
     this.now = deps.now ?? defaultNowSeconds;
     this.fetchDepth = deps.fetchQuoteDepth ?? fetchQuoteDepth;
     this.loadMicroEvents = deps.fetchMicroEvents ?? fetchMicroEvents;
+    this.loadFreshWalls = deps.fetchFreshWalls ?? fetchFreshWalls;
     this.subscribeMicroFeed = deps.subscribeFeed ?? ((request, handler) => marketSocket.subscribeFeed(request, handler));
     this.totalsFeed = new QuoteFeed<QuoteTotalPoint>({
       fetch: deps.fetchQuoteTotals ?? fetchQuoteTotals,
@@ -214,18 +220,29 @@ export class QuoteIndicatorController {
       layers: () => this.depthLayers(),
       periodSec: () => (this.target ? periodSeconds(this.target.period) : 60),
     });
+    this.wallOverlay = new FreshWallOverlay({
+      bars: () => this.host.bars(),
+      tokens: () => this.host.tokens(),
+      period: () => this.host.period?.() ?? this.target?.period ?? "1m",
+      layers: () => this.freshWallLayers(),
+    });
   }
 
   attachMainSeries(series: ISeriesApi<SeriesType, Time>): void {
     if (this.mainSeries === series) return;
-    if (this.mainSeries !== null) this.mainSeries.detachPrimitive(this.heatmap);
+    if (this.mainSeries !== null) {
+      this.mainSeries.detachPrimitive(this.heatmap);
+      this.mainSeries.detachPrimitive(this.wallOverlay);
+    }
     this.mainSeries = series;
     series.attachPrimitive(this.heatmap);
+    series.attachPrimitive(this.wallOverlay);
   }
 
   detachMainSeries(series: ISeriesApi<SeriesType, Time>): void {
     if (this.mainSeries === series) this.mainSeries = null;
     series.detachPrimitive(this.heatmap);
+    series.detachPrimitive(this.wallOverlay);
   }
 
   setTarget(target: QuoteTarget | null, sync = true): void {
@@ -279,8 +296,93 @@ export class QuoteIndicatorController {
     }
     const microWanted = activeDepth.some((c) => isQuoteDepth(c.spec) && (c.spec.showSpoof === true || c.spec.showIceberg === true));
     this.syncMicroEvents(microWanted && target !== null && target.venue !== null ? { symbol: target.symbol, venue: target.venue } : null);
+    this.syncWallFeeds(eligible ? configs.filter((c) => isFreshWall(c.spec) && c.visible) : []);
     this.cover(this.host.bars());
     this.heatmap.redraw();
+    this.wallOverlay.redraw();
+  }
+
+  private syncWallFeeds(active: readonly IndicatorConfig[]): void {
+    const target = this.target;
+    const wanted = new Set<string>();
+    for (const config of active) {
+      if (!isFreshWall(config.spec) || target === null) continue;
+      const windowMin = Math.min(FRESH_WALL_WINDOW_MAX, Math.max(1, Math.round(config.spec.windowMin)));
+      const key = freshWallFeedKey(target.symbol, target.venue, windowMin);
+      wanted.add(key);
+      if (this.wallFeeds.has(key)) continue;
+      const feed = new FreshWallFeed(target.symbol, target.venue, windowMin, {
+        fetch: this.loadFreshWalls,
+        subscribe: this.subscribeMicroFeed,
+        now: this.now,
+        changed: () => {
+          if (this.disposed) return;
+          this.wallOverlay.redraw();
+          this.host.onDepthChanged();
+        },
+      });
+      feed.setActive(this.active);
+      this.wallFeeds.set(key, feed);
+    }
+    for (const [key, feed] of this.wallFeeds) {
+      if (wanted.has(key)) continue;
+      feed.dispose();
+      this.wallFeeds.delete(key);
+    }
+  }
+
+  private wallFeedFor(config: IndicatorConfig): FreshWallFeed | undefined {
+    if (!isFreshWall(config.spec) || this.target === null) return undefined;
+    const windowMin = Math.min(FRESH_WALL_WINDOW_MAX, Math.max(1, Math.round(config.spec.windowMin)));
+    return this.wallFeeds.get(freshWallFeedKey(this.target.symbol, this.target.venue, windowMin));
+  }
+
+  freshWallState(config: IndicatorConfig): FreshWallFeedState {
+    return this.wallFeedFor(config)?.state ?? "loading";
+  }
+
+  freshWallRow(config: IndicatorConfig, time: UnixSeconds | null, tokens: ThemeTokens): IndicatorRow {
+    const name = specName(config.spec);
+    if (!isFreshWall(config.spec)) return { id: config.id, name, color: tokens.down, values: [], state: "hidden", panel: null };
+    const spec = config.spec;
+    const askColor = resolvePartColor(config, "ask", tokens);
+    const bidColor = resolvePartColor(config, "bid", tokens);
+    const color = spec.showAsk ? askColor : bidColor;
+    if (!config.visible) return { id: config.id, name, color, values: [], state: "hidden", panel: null };
+    const feed = this.wallFeedFor(config);
+    const state = feed?.state ?? "loading";
+    if (state === "loading") return { id: config.id, name, color, values: [], state: "pending", panel: null };
+    const statusText = freshWallStateMessage(state);
+    if (statusText !== null || !feed) return { id: config.id, name, color, values: [{ text: statusText ?? "—", color: tokens.text2 }], state: "ok", panel: null };
+    if (time === null) return { id: config.id, name, color, values: [{ text: "—", color }], state: "ok", panel: null };
+    const span = this.target ? periodSeconds(this.target.period) : 60;
+    const live = feed.book.liveAt(time * 1000, (time + span) * 1000).filter((band) => (band.side === "ask" ? spec.showAsk : spec.showBid));
+    const values: LegendValue[] = [];
+    for (const side of ["ask", "bid"] as const) {
+      const biggest = live.filter((band) => band.side === side).reduce<FreshWallBand | null>((best, band) => (best === null || band.peakQty > best.peakQty ? band : best), null);
+      if (biggest) values.push({ text: formatWallSummary(biggest, this.wallMinutes(biggest)), color: side === "ask" ? askColor : bidColor });
+    }
+    if (values.length === 0) values.push({ text: "—", color });
+    const windowMs = feed.windowMsOn(kstYyyymmdd(time * 1000));
+    if (windowMs !== null && windowMs !== feed.windowMin * 60_000) values.push({ text: `이 날은 ${Math.round(windowMs / 60_000)}분 기준`, color: tokens.text2 });
+    return { id: config.id, name, color, values, state: "ok", panel: null };
+  }
+
+  private wallMinutes(band: FreshWallBand): number | null {
+    const bars = this.host.bars();
+    const index = barIndexAtOrBefore(bars, Math.floor(band.bornMs / 1000));
+    if (index < 0) return null;
+    return absorbMinutes(band, avgTurnoverPerMinAt(bars, index, this.host.period?.() ?? this.target?.period ?? "1m"));
+  }
+
+  private freshWallLayers(): FreshWallLayer[] {
+    const out: FreshWallLayer[] = [];
+    for (const config of this.host.configs()) {
+      if (!config.visible || !isFreshWall(config.spec)) continue;
+      const feed = this.wallFeedFor(config);
+      if (feed) out.push({ spec: config.spec, style: config.style, bands: feed.book.bands() });
+    }
+    return out;
   }
 
   cover(bars: readonly Bar[]): void {
@@ -290,10 +392,12 @@ export class QuoteIndicatorController {
     if (this.totalsActive) this.totalsFeed.cover(first.t, last.t);
     for (const feed of this.depthFeeds.values()) feed.cover(first.t, last.t);
     this.coverMicroEvents(bars);
+    if (this.active) for (const feed of this.wallFeeds.values()) feed.cover(bars);
   }
 
   redrawHeatmap(): void {
     this.heatmap.redraw();
+    this.wallOverlay.redraw();
   }
 
   setTotalsOverride(view: QuoteView<QuoteTotalPoint> | null): void {
@@ -446,8 +550,11 @@ export class QuoteIndicatorController {
   dispose(): void {
     this.disposed = true;
     this.clearMicroState();
+    for (const feed of this.wallFeeds.values()) feed.dispose();
+    this.wallFeeds.clear();
     if (this.mainSeries !== null) {
       this.mainSeries.detachPrimitive(this.heatmap);
+      this.mainSeries.detachPrimitive(this.wallOverlay);
       this.mainSeries = null;
     }
     this.totalsFeed.dispose();

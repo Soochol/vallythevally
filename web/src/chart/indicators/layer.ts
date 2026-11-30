@@ -36,7 +36,7 @@ import { applyToPoints, DrawQueue, pointAtTime } from "./drawQueue";
 import { FinancialIndicatorStore } from "./financialFamily";
 import { addIchimokuCloud, buildIchimokuCloudPoints, ichimokuLineOpacities, ichimokuLineWidth, ichimokuPalette, ichimokuSwatchColor, type IchimokuCloudSeries } from "./ichimokuCloud";
 import { computeAnchoredVwap, resolveQuickAnchor } from "./anchoredVwap";
-import { isAnchoredVwap, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isMicroFeed, isProPriceOverlay, isProgramFlow, isQuoteDepth, isQuoteTotals, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type QuoteTotalsSpec, type TapeVelocitySpec, isBarLine, placementsOf, specLines, specName, nameParts, type NameToken } from "./kinds";
+import { isAnchoredVwap, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isMicroFeed, isProPriceOverlay, isProgramFlow, isFreshWall, isQuoteDepth, isQuoteTotals, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type QuoteTotalsSpec, type TapeVelocitySpec, isBarLine, placementsOf, specLines, specName, nameParts, type NameToken } from "./kinds";
 import { computeBarVolumeProfile } from "./volumeProfile";
 import { InvestorFlowController, type InvestorFamilyDeps, type InvestorTarget } from "./investorFamily";
 import { type MicroFamilyDeps, MicroIndicatorController, type MicroTarget, tickCvdLineValue } from "./microFamily";
@@ -208,6 +208,7 @@ export class IndicatorLayer {
   private timesDirty = true;
   private committedT: UnixSeconds | null = null;
   private broken = false;
+  private viTimes: readonly UnixSeconds[] = [];
   private readonly financialStore = new FinancialIndicatorStore();
   private readonly quotes: QuoteIndicatorController;
   private readonly micro: MicroIndicatorController;
@@ -316,6 +317,28 @@ export class IndicatorLayer {
     this.host.requestFrame();
   }
 
+  setViTimes(times: readonly UnixSeconds[]): void {
+    if (times.length === this.viTimes.length && times.every((t, i) => t === this.viTimes[i])) return;
+    this.viTimes = [...times];
+    let hasViAvwap = false;
+    for (const s of this.shown.values()) {
+      if (isAnchoredVwap(s.config.spec) && s.config.spec.anchorPreset === "vi") {
+        hasViAvwap = true;
+        break;
+      }
+    }
+    if (!hasViAvwap) return;
+    this.timesDirty = true;
+    this.host.guard(() => {
+      for (const s of this.shown.values()) {
+        if (isAnchoredVwap(s.config.spec) && s.config.spec.anchorPreset === "vi") {
+          this.syncProIndicator(s);
+        }
+      }
+    });
+    this.host.requestFrame();
+  }
+
   constructor(
     private readonly host: LayerHost,
     open: OpenPort,
@@ -408,7 +431,7 @@ export class IndicatorLayer {
   }
 
   private applyQuoteDepthUpdate(): void {
-    for (const s of this.shown.values()) if (isQuoteDepth(s.config.spec)) {
+    for (const s of this.shown.values()) if (isQuoteDepth(s.config.spec) || isFreshWall(s.config.spec)) {
       this.updateQuoteDepthStatus(s);
     }
     this.host.requestFrame();
@@ -541,7 +564,7 @@ export class IndicatorLayer {
       else if (isQuoteTotals(s.config.spec)) {
         this.updateQuoteStatus(s);
         if (s.config.visible) this.syncQuoteTotals(s, null);
-      } else if (isQuoteDepth(s.config.spec)) {
+      } else if (isQuoteDepth(s.config.spec) || isFreshWall(s.config.spec)) {
         this.updateQuoteDepthStatus(s);
       } else if (isTickCvd(s.config.spec)) {
         this.updateTickCvdStatus(s);
@@ -636,7 +659,7 @@ export class IndicatorLayer {
 
   private resetNow(h: History, keepQuotes = false): void {
     for (const s of this.shown.values()) {
-      if (keepQuotes && (isQuoteTotals(s.config.spec) || isQuoteDepth(s.config.spec) || isMicroFeed(s.config.spec) || isInvestorFlow(s.config.spec))) continue;
+      if (keepQuotes && (isQuoteTotals(s.config.spec) || isQuoteDepth(s.config.spec) || isFreshWall(s.config.spec) || isMicroFeed(s.config.spec) || isInvestorFlow(s.config.spec))) continue;
       this.clearLines(s);
       if (s.config.visible) s.status = { kind: "pending" };
     }
@@ -663,7 +686,7 @@ export class IndicatorLayer {
       else if (isQuoteTotals(s.config.spec) && !keepQuotes) {
         this.updateQuoteStatus(s);
         if (s.config.visible) this.syncQuoteTotals(s, null);
-      } else if (isQuoteDepth(s.config.spec) && !keepQuotes) {
+      } else if ((isQuoteDepth(s.config.spec) || isFreshWall(s.config.spec)) && !keepQuotes) {
         this.updateQuoteDepthStatus(s);
       } else if (isTickCvd(s.config.spec) && !keepQuotes) {
         this.updateTickCvdStatus(s);
@@ -686,15 +709,31 @@ export class IndicatorLayer {
     }
   }
 
-  private syncProIndicator(s: Shown): void {
+  private writeProLine(line: Line, pts: Point[], defer: boolean): void {
+    const hadPoints = line.points.length > 0;
+    line.points = pts;
+    line.legendDirty = true;
+    if (pts.length === 0 && !hadPoints) return;
+    if (defer) {
+      this.queue.push(line, { op: "set", points: pts });
+    } else {
+      this.queue.forget(line);
+      this.draw(line, pts);
+    }
+  }
+
+  private syncProIndicator(s: Shown, defer = false): void {
     const spec = s.config.spec;
     s.status = s.config.visible ? { kind: "ready" } : { kind: "hidden" };
     if (!s.config.visible || this.display.length === 0) return;
     if (isAnchoredVwap(spec)) {
       const anchorTime = spec.anchorPreset === "custom" && spec.anchorTime !== null
         ? spec.anchorTime
-        : resolveQuickAnchor(this.display, spec.anchorPreset === "custom" ? "open" : spec.anchorPreset);
-      if (anchorTime === null) return;
+        : resolveQuickAnchor(this.display, spec.anchorPreset === "custom" ? "open" : spec.anchorPreset, this.viTimes);
+      if (anchorTime === null) {
+        for (const line of s.lines) this.writeProLine(line, [], defer);
+        return;
+      }
       const computed = computeAnchoredVwap(this.display, anchorTime, spec.priceSource);
       for (const line of s.lines) {
         const pts: Point[] = computed.map((pt) => ({
@@ -709,18 +748,19 @@ export class IndicatorLayer {
                   ? pt.lower2
                   : pt.vwap,
         }));
-        line.points = pts;
-        if (pts.length) this.draw(line, pts);
+        this.writeProLine(line, pts, defer);
       }
       return;
     }
     if (isVolumeProfile(spec)) {
       const vp = computeBarVolumeProfile(this.display, spec.bins, spec.valueAreaPct);
-      if (vp.pocPrice === null) return;
+      if (vp.pocPrice === null) {
+        for (const line of s.lines) this.writeProLine(line, [], defer);
+        return;
+      }
       for (const line of s.lines) {
         const pts: Point[] = this.display.map((b) => ({ t: b.t, v: vp.pocPrice! }));
-        line.points = pts;
-        if (pts.length) this.draw(line, pts);
+        this.writeProLine(line, pts, defer);
       }
     }
   }
@@ -776,13 +816,18 @@ export class IndicatorLayer {
       }
     }
     const point = volumePoint(bar);
-    for (const s of this.shown.values()) if (s.config.visible && isPlainVolume(s.config.spec)) {
-      for (const line of s.lines) {
-        const prevLen = line.points.length;
-        const lastT = line.points[prevLen - 1]?.t;
-        line.points = applyToPoints(line.points, { op: "update", point });
-        this.updateLineLegend(line, s.config, prevLen, lastT, point);
-        this.queue.push(line, { op: "update", point });
+    for (const s of this.shown.values()) {
+      if (!s.config.visible) continue;
+      if (isPlainVolume(s.config.spec)) {
+        for (const line of s.lines) {
+          const prevLen = line.points.length;
+          const lastT = line.points[prevLen - 1]?.t;
+          line.points = applyToPoints(line.points, { op: "update", point });
+          this.updateLineLegend(line, s.config, prevLen, lastT, point);
+          this.queue.push(line, { op: "update", point });
+        }
+      } else if (isProPriceOverlay(s.config.spec)) {
+        this.syncProIndicator(s, true);
       }
     }
     this.advanceQuoteTotals(bar);
@@ -935,6 +980,9 @@ export class IndicatorLayer {
       if (isQuoteDepth(config.spec)) {
         return { ...this.quotes.depthRow(config, time, tokens), draggable };
       }
+      if (isFreshWall(config.spec)) {
+        return { ...this.quotes.freshWallRow(config, time, tokens), draggable };
+      }
       if (isTickCvd(config.spec)) {
         return { ...this.micro.tickCvdRow(config, time, tokens, panelInfo), draggable };
       }
@@ -986,6 +1034,10 @@ export class IndicatorLayer {
       if (isFinancial(config.spec) || isQuoteTotals(config.spec) || isMicro(config.spec) || isInvestorFlow(config.spec) || panelIndex >= 0) continue;
       if (isQuoteDepth(config.spec)) {
         rows.push(this.quotes.depthPriceLegend(config, this.display));
+        continue;
+      }
+      if (isFreshWall(config.spec)) {
+        rows.push({ id: config.id, slots: [] });
         continue;
       }
       const slots: (readonly string[])[] = [];
@@ -1299,7 +1351,7 @@ export class IndicatorLayer {
             if (line.points.length) this.draw(line, line.points);
           }
         }
-      } else if (isQuoteDepth(s.config.spec)) {
+      } else if (isQuoteDepth(s.config.spec) || isFreshWall(s.config.spec)) {
         this.updateQuoteDepthStatus(s);
       } else if (isTickCvd(s.config.spec)) {
         this.updateTickCvdStatus(s);
@@ -1869,6 +1921,10 @@ export class IndicatorLayer {
       s.status = { kind: "hidden" };
       return;
     }
+    if (isFreshWall(s.config.spec)) {
+      s.status = this.quotes.freshWallState(s.config) === "loading" ? { kind: "pending" } : { kind: "ready" };
+      return;
+    }
     const state = this.quotes.depthView(s.config.id)?.state ?? "loading";
     s.status = state === "loading" ? { kind: "pending" } : { kind: "ready" };
   }
@@ -2028,7 +2084,7 @@ export class IndicatorLayer {
   }
 
   private redrawPriceOverlays(): void {
-    for (const s of this.shown.values()) if (usesWorker(s.config)) {
+    for (const s of this.shown.values()) if (usesWorker(s.config) || isProPriceOverlay(s.config.spec)) {
       for (const line of s.lines) if (line.priceOverlay && line.points.length) {
         this.queue.forget(line);
         this.draw(line, line.points);

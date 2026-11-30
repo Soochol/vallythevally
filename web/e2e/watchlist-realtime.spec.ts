@@ -94,3 +94,29 @@ test("예상 시세 줄은 가격 뒤에 별표를 단다", async ({ page, scena
   await expect(price).toHaveText("195,000");
   await expect(button).toHaveAccessibleName("삼성전자 195,000 +9.86%");
 });
+
+test("동시호가 예상 시세(거래량 0)가 REST보다 먼저 와도 뒤늦게 온 REST 누적 거래량을 백필하고 유지한다", async ({ page, scenario }) => {
+  const current = scenario.documents.watchlists();
+  scenario.documents.saveWatchlists({ lists: current.lists.map((list, i) => (i === 0 ? { ...list, symbols: ["005930"] } : list)), revision: current.revision + 1 });
+  const ui = scenario.documents.uiState();
+  scenario.documents.saveUiState({ ...ui, watchColumns: ["price", "volume"], revision: ui.revision + 1 });
+  const quotesHold = scenario.hold("/api/quotes");
+
+  await page.goto("/?symbol=005930");
+  await quotesHold.received;
+  await pollSaved(() => scenario.live.messages.some((frame) => frame.type === "watch" && frame.symbols.includes("005930"))).toBe(true);
+
+  const price = row(page, "005930").locator('[data-cell="price"]');
+  const volume = row(page, "005930").locator('[data-cell="volume"]');
+  scenario.live.emit({ type: "quotes", venue: "combined", quotes: [{ ...quote(70_500, 500, 0.71), volume: 0, source: "expected" }] });
+  await expect(price).toHaveText("70,500*");
+  await expect(volume).toHaveText("0");
+
+  quotesHold.reply({ body: [{ ...quote(70_000, 0, 0), volume: 1_500_000, source: "polled", tradedMillionWon: 105_000 }] });
+  await expect(price).toHaveText("70,500*");
+  await expect(volume).toHaveText("150만");
+
+  scenario.live.emit({ type: "quotes", venue: "combined", quotes: [{ ...quote(70_800, 800, 1.14), volume: 0, source: "expected" }] });
+  await expect(price).toHaveText("70,800*");
+  await expect(volume).toHaveText("150만");
+});

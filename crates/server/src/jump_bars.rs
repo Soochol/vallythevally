@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use domain::{ConfirmedBar, Feed, KstDate, KstTime, Ohlcv, Period, Price, SeriesKey, TimeOfDay};
 
-use crate::bars::{BarError, BarService, CONT_FRESH_SECS, Cont, IDLE_EVICT_SECS, MAX_LIMIT, merge, window};
+use crate::bars::{BarError, BarService, CONT_FRESH_SECS, Cont, ExtendGuard, IDLE_EVICT_SECS, MAX_LIMIT, PageProgress, PageStep, merge, window};
 use crate::market_source::Priority;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,8 +66,16 @@ impl JumpTable {
         bars.check(key).await?;
         let slot = self.slot(JumpKey { series: key, date }, bars.now());
         let mut jump = slot.jump.lock().await;
+        let mut guard = ExtendGuard::new();
         while jump.minutes.held_before(before) < limit && !jump.minutes.reached_origin {
+            let before_oldest = jump.minutes.bars.first().map(|b| b.bucket.start());
+            let before_len = jump.minutes.bars.len();
             jump.extend_minutes(bars, key, date, prio).await?;
+            if guard.should_stop(before_len, before_oldest, jump.minutes.bars.len(), jump.minutes.bars.first().map(|b| b.bucket.start())) {
+                jump.minutes.reached_origin = true;
+                jump.minutes.cont = None;
+                break;
+            }
         }
         slot.last_access.store(bars.now().unix(), Ordering::SeqCst);
         let (page_bars, next_before) = window(&jump.minutes.bars, jump.minutes.reached_origin, before, limit);
@@ -157,8 +165,16 @@ impl Jump {
             return Ok(rows);
         };
         let daily_key = SeriesKey { period: Period::Day, ..key };
+        let mut guard = ExtendGuard::new();
         while self.daily.oldest_day().is_none_or(|d| d > oldest) && !self.daily.reached_origin {
+            let before_oldest = self.daily.bars.first().map(|b| b.bucket.start());
+            let before_len = self.daily.bars.len();
             self.extend_daily(bars, daily_key, base, prio).await?;
+            if guard.should_stop(before_len, before_oldest, self.daily.bars.len(), self.daily.bars.first().map(|b| b.bucket.start())) {
+                self.daily.reached_origin = true;
+                self.daily.cont = None;
+                break;
+            }
         }
         let today_daily = today_daily(bars, daily_key, oldest, newest, prio).await?;
         let mut rates: HashMap<KstDate, Option<Rate>> = HashMap::new();
@@ -183,7 +199,11 @@ impl Jump {
 async fn older_pages(bars: &BarService, key: SeriesKey, base: KstDate, column: &Column, prio: Priority) -> Result<Vec<Page>, BarError> {
     let now = bars.now();
     if let Some(c) = column.cont.clone().filter(|c| now.unix() - c.received_at.unix() < CONT_FRESH_SECS) {
-        let page = confirmed_page(bars.fetch_direct(key, c.base, Some(&c.key), prio).await?);
+        let mut page = confirmed_page(bars.fetch_direct(key, c.base, Some(&c.key), prio).await?);
+        if page.rows.is_empty() {
+            page.next = None;
+            return Ok(vec![page]);
+        }
         let below = match (page.rows.last(), column.bars.first()) {
             (Some(newest_new), Some(oldest_old)) => newest_new.bucket.start() < oldest_old.bucket.start(),
             (None, _) | (_, None) => true,
@@ -196,13 +216,22 @@ async fn older_pages(bars: &BarService, key: SeriesKey, base: KstDate, column: &
     let target = column.bars.first().map(|b| b.bucket.start());
     let mut pages = Vec::new();
     let mut cont: Option<Cont> = None;
+    let mut progress = PageProgress::new();
     loop {
-        let page = confirmed_page(bars.fetch_direct(key, base, cont.as_ref().map(|c| &c.key), prio).await?);
-        let reached = match (page.rows.first(), target) {
-            (Some(oldest_new), Some(t)) => oldest_new.bucket.start() < t,
+        let mut page = confirmed_page(bars.fetch_direct(key, base, cont.as_ref().map(|c| &c.key), prio).await?);
+        let page_oldest = page.rows.first().map(|b| b.bucket.start());
+        let reached = match (page_oldest, target) {
+            (Some(oldest_new), Some(t)) => oldest_new < t,
             (Some(_), None) => true,
             (None, _) => false,
         };
+        let step = progress.record(page_oldest, page.next.as_ref().map(|c| &c.key));
+        if !reached && page.next.is_some() && step != PageStep::Continue {
+            tracing::warn!(symbol = %key.feed.symbol().as_wire(), venue = ?key.feed.venue(), period = key.period.as_wire(), reason = ?step, "바로가기 연속조회 가드에 걸려 과거 조회를 마칩니다");
+            page.next = None;
+            pages.push(page);
+            return Ok(pages);
+        }
         cont = page.next.clone();
         pages.push(page);
         if reached || cont.is_none() {

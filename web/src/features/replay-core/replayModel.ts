@@ -628,8 +628,8 @@ export function buildReplaySessionFromMeta(input: BuildSessionFromMetaInput): Re
     if (close !== null) lastPrice = close;
 
     if (ck !== undefined) {
-      lastCumVol = ck.cumVol + ck.volume;
-      lastCumVal = ck.cumVal + (close !== null ? close * ck.volume : 0);
+      lastCumVol = ck.cumVol;
+      lastCumVal = ck.cumVal;
       if (ck.cumBuyQty > 0 || ck.cumSellQty > 0) {
         lastStrength = ck.cumSellQty === 0 ? 300 : Math.min(500, (ck.cumBuyQty / ck.cumSellQty) * 100);
       }

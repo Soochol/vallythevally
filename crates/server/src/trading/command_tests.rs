@@ -394,6 +394,35 @@ async fn turning_orders_off_while_a_command_waits_rejects_it_without_sending() {
 }
 
 #[tokio::test]
+async fn turning_orders_off_while_waiting_to_resend_after_429_rejects_without_locking_account() {
+    let f = on().await;
+    *f.mode.lock().unwrap() = WriteMode::RateLimited;
+    let placing = tokio::spawn({
+        let app = f.app.clone();
+        async move { order(&app, PLACE, buy("cmd-429-off01", 1, 71_000)).await }
+    });
+    for _ in 0..200 {
+        if !writes(&f).is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(writes(&f).len(), 1);
+    f.state.accounts.market().set_enabled(crate::api::OrdersSwitchInput { enabled: false, confirm_account_tail: None, key_id: None }).await.unwrap();
+    let (_, command) = placing.await.unwrap();
+    assert_eq!((command["state"].clone(), command["reason"].clone()), (json!("rejected"), json!("orders_off")), "{command}");
+    assert_eq!(writes(&f).len(), 1);
+
+    *f.mode.lock().unwrap() = WriteMode::Accept;
+    assert_eq!(enable(&f.app, "01").await.0, StatusCode::OK);
+    let (_, list) = get(&f.app, "/api/trading/commands").await;
+    assert_eq!(list["blocked"], false, "{list}");
+    let (_, next) = order(&f.app, PLACE, buy("cmd-429-next1", 1, 71_000)).await;
+    assert_eq!(next["state"], "accepted", "{next}");
+    assert_eq!(writes(&f).len(), 2);
+}
+
+#[tokio::test]
 async fn modify_and_cancel_use_the_remaining_quantity_and_the_original_route() {
     let f = on().await;
     let (_, modified) = order(&f.app, MODIFY, json!({"commandId": "cmd-mod-00001", "orderNo": "0012345", "price": 71_100})).await;

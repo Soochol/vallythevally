@@ -9,6 +9,7 @@ mod accumulate_executor;
 mod accumulate_live;
 mod adjustment_basis;
 mod allowlist;
+mod auto_orders_api;
 mod book_replay;
 mod book_replay_live;
 mod brokers_window_view;

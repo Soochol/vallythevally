@@ -220,6 +220,10 @@ def build_jobs_for(environment):
     return str(max(4, min(cpus, limit)))
 
 
+SCCACHE_ENV = "VALLY_SCCACHE"
+DEFAULT_SCCACHE_CACHE_SIZE = "20G"
+
+
 def build_environment(root, cache, library):
     environment = os.environ.copy()
     environment["CARGO_TARGET_DIR"] = str(root / "target")
@@ -242,6 +246,10 @@ def build_environment(root, cache, library):
                 environment[name] = f"ccache {command}"
         environment["CCACHE_DIR"] = str(cache / "ccache")
         environment["CCACHE_BASEDIR"] = str(root)
+    if environment.get(SCCACHE_ENV) != "0" and not environment.get("RUSTC_WRAPPER") and shutil.which("sccache"):
+        environment["RUSTC_WRAPPER"] = "sccache"
+        environment["SCCACHE_DIR"] = str(cache / "sccache")
+        environment["SCCACHE_CACHE_SIZE"] = DEFAULT_SCCACHE_CACHE_SIZE
     return environment
 
 
@@ -274,7 +282,23 @@ def needs_duckdb(command):
 
 
 COMPILE_LANE_ENV = "VALLY_COMPILE_LANE"
+COMPILE_SLOTS_ENV = "VALLY_COMPILE_SLOTS"
+DEFAULT_COMPILE_SLOTS = 2
+COMPILE_SLOT_POLL_SECONDS = 0.2
 COMPILE_LOCKS = {"": "compile.lock", "gate": "compile-gate.lock"}
+
+
+def compile_slots(environment=None):
+    env = os.environ if environment is None else environment
+    raw = env.get(COMPILE_SLOTS_ENV)
+    if raw is None or raw == "":
+        return DEFAULT_COMPILE_SLOTS
+    if not isinstance(raw, str) or not raw.isascii() or not raw.isdigit():
+        raise ValueError(f"{COMPILE_SLOTS_ENV}는 1 이상의 정수여야 합니다: {raw}")
+    count = int(raw)
+    if count < 1:
+        raise ValueError(f"{COMPILE_SLOTS_ENV}는 1 이상의 정수여야 합니다: {raw}")
+    return count
 
 
 def compile_lock_path(root):
@@ -285,10 +309,59 @@ def compile_lock_path(root):
     return Path(common) / COMPILE_LOCKS[lane]
 
 
+def compile_lock_paths(root, environment=None):
+    env = os.environ if environment is None else environment
+    lane = env.get(COMPILE_LANE_ENV, "")
+    if lane not in COMPILE_LOCKS:
+        raise ValueError(f"{COMPILE_LANE_ENV}는 비우거나 gate여야 합니다: {lane}")
+    common = Path(output(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], root))
+    if lane == "gate":
+        return [common / COMPILE_LOCKS["gate"]]
+    return [common / f"compile-slot-{index}.lock" for index in range(compile_slots(env))]
+
+
+def try_lock_file(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    stream = path.open("a")
+    try:
+        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        stream.close()
+        return None
+    except BaseException:
+        stream.close()
+        raise
+    return stream
+
+
+@contextlib.contextmanager
+def compile_lock(root, environment=None, *, poll_interval=COMPILE_SLOT_POLL_SECONDS):
+    locks = compile_lock_paths(root, environment)
+    if len(locks) == 1:
+        say(f"컴파일 잠금({locks[0].name}) 대기 / Cargo 실행")
+        with locked(locks[0]):
+            yield locks[0]
+        return
+    announced = False
+    while True:
+        for lock in locks:
+            stream = try_lock_file(lock)
+            if stream is not None:
+                try:
+                    say(f"컴파일 슬롯({lock.name}) 확보 / Cargo 실행")
+                    yield lock
+                finally:
+                    stream.close()
+                return
+        if not announced:
+            say(f"컴파일 슬롯 {len(locks)}개 모두 사용 중, 빈 슬롯 대기")
+            announced = True
+        time.sleep(poll_interval)
+
+
 def compile_command(root, command, environment):
-    lock = compile_lock_path(root)
-    say(f"컴파일 잠금({lock.name}) 대기 / Cargo 실행")
-    evidence.command(["flock", str(lock), *command], root, environment)
+    with compile_lock(root):
+        evidence.command(command, root, environment)
 
 
 DEFAULT_TEST_THREADS = "8"

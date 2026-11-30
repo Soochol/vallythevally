@@ -67,6 +67,22 @@ enum Stop {
     Broken(String),
 }
 
+enum KiwoomBandError {
+    NotConnected,
+    Kiwoom(KiwoomError),
+    Semantic(OrderRejectReason),
+}
+
+impl KiwoomBandError {
+    fn into_stop(self) -> Stop {
+        match self {
+            KiwoomBandError::NotConnected => OrderRejectReason::NotConnected.into(),
+            KiwoomBandError::Kiwoom(e) => e.into(),
+            KiwoomBandError::Semantic(reason) => reason.into(),
+        }
+    }
+}
+
 impl From<OrderRejectReason> for Stop {
     fn from(reason: OrderRejectReason) -> Stop {
         Stop::Refuse(reason)
@@ -581,12 +597,57 @@ impl Trading {
         Ok(ResolvedTarget { code, venue, remaining, side: entry.order.side, price: entry.order.price, kis: entry.kis })
     }
 
-    async fn fetch_price_band(&self, code: StockCode) -> Result<PriceBand, Stop> {
-        let reply = self.quote_rest.call(&StockBasicInfo::new(code), None, Priority::Order, MergeScope::default()).await?;
-        let StockBasicInfoResponse::Found { fundamentals, .. } = reply.body else {
-            return Err(OrderRejectReason::UnknownSymbol.into());
+    async fn fetch_kiwoom_price_band_on(&self, rest: &crate::kiwoom::rest::KiwoomRest, code: StockCode) -> Result<PriceBand, KiwoomBandError> {
+        let reply = match rest.call(&StockBasicInfo::new(code), None, Priority::Order, MergeScope::default()).await {
+            Ok(reply) => reply,
+            Err(KiwoomError::NotConnected) => return Err(KiwoomBandError::NotConnected),
+            Err(e) => return Err(KiwoomBandError::Kiwoom(e)),
         };
-        let band = PriceBand::from_limits(fundamentals.upper_limit_won, fundamentals.lower_limit_won).ok_or(OrderRejectReason::LimitsUnavailable)?;
+        let StockBasicInfoResponse::Found { fundamentals, .. } = reply.body else {
+            return Err(KiwoomBandError::Semantic(OrderRejectReason::UnknownSymbol));
+        };
+        PriceBand::from_limits(fundamentals.upper_limit_won, fundamentals.lower_limit_won).ok_or(KiwoomBandError::Semantic(OrderRejectReason::LimitsUnavailable))
+    }
+
+    async fn fetch_kiwoom_price_band(&self, code: StockCode) -> Result<PriceBand, Stop> {
+        let primary = self.rest()?;
+        let primary_err = match self.fetch_kiwoom_price_band_on(&primary, code).await {
+            Ok(band) => return Ok(band),
+            Err(KiwoomBandError::Semantic(reason)) => return Err(reason.into()),
+            Err(err) => err,
+        };
+        if !primary.same_lane(&self.quote_rest) {
+            match self.fetch_kiwoom_price_band_on(&self.quote_rest, code).await {
+                Ok(band) => return Ok(band),
+                Err(KiwoomBandError::NotConnected) => {
+                    if let Some(rest) = self.connected_kis_rest() {
+                        return self.fetch_kis_price_band(&rest, code).await;
+                    }
+                    return Err(primary_err.into_stop());
+                }
+                Err(fallback_err) => return Err(fallback_err.into_stop()),
+            }
+        }
+        if matches!(primary_err, KiwoomBandError::NotConnected)
+            && let Some(rest) = self.connected_kis_rest()
+        {
+            return self.fetch_kis_price_band(&rest, code).await;
+        }
+        Err(primary_err.into_stop())
+    }
+
+    async fn fetch_kis_price_band(&self, rest: &crate::kis::rest::KisRest, code: StockCode) -> Result<PriceBand, Stop> {
+        self.kis_price_band(rest, code).await?.ok_or_else(|| OrderRejectReason::LimitsUnavailable.into())
+    }
+
+    async fn fetch_price_band(&self, code: StockCode) -> Result<PriceBand, Stop> {
+        let band = match self.broker() {
+            Broker::Kis => {
+                let desk = self.kis_desk()?;
+                self.fetch_kis_price_band(&desk.rest, code).await?
+            }
+            Broker::Kiwoom => self.fetch_kiwoom_price_band(code).await?,
+        };
         self.bands.remember(code, self.clock.now().kst_date(), band);
         Ok(band)
     }

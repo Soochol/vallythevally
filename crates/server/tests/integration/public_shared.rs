@@ -703,3 +703,119 @@ async fn a_public_listener_adjustment_returns_refetch_required_and_never_starts_
     assert!(status["update"].is_null(), "{status}");
     assert_eq!(status["refetch"]["pendingCount"], 1, "{status}");
 }
+
+async fn start_site_with_preseeded_store(fake: ScriptedTransport, open_access: bool, include_listing: bool) -> Site {
+    let idp = start_idp().await;
+    let work = work_folder();
+    let (opened, public_port) = open_public_listener();
+    let public_origin = format!("http://127.0.0.1:{public_port}");
+    let mut vars = operator_vars(work.path());
+    vars.extend(public_vars(&idp, &format!("127.0.0.1:{public_port}"), &public_origin));
+    let shared = work.path().join("shared");
+    vars.insert("VALLY_SHARED_DATA_DIR".into(), shared.display().to_string());
+    vars.insert("VALLY_SHARED_DATA_POLL_MILLIS".into(), "3600000".into());
+    let (config, _) = Config::from_values(vars).unwrap_or_else(|e| panic!("설정 오류: {e}"));
+    support::template_db::seed_vally_db(&config.db_path);
+    support::template_db::seed_screener_duckdb(&config.screener_db_path);
+    {
+        let store = server::screener::store::Store::open(&config.screener_db_path).unwrap();
+        let code = domain::StockCode::parse("200010").unwrap();
+        let days = open_days(KstDate::new(2026, 10, 19).unwrap(), KstDate::new(2026, 11, 5).unwrap());
+        if include_listing {
+            store
+                .replace_listing(&[server::market_source::ScreenerListing {
+                    code,
+                    name: "가상200010".into(),
+                    market: server::api::Market::Kospi,
+                    listed_on: Some(days[0]),
+                    listed_shares: Some(std::num::NonZeroU64::new(1_000_000).unwrap()),
+                    excludable_as: Vec::new(),
+                }])
+                .unwrap();
+        }
+        let bars: Vec<_> = days
+            .iter()
+            .enumerate()
+            .map(|(i, &day)| {
+                let price = domain::Price::from_centi((100 + i as u64) * 100).unwrap();
+                let ohlcv = domain::Ohlcv::try_new(price, price, price, price, domain::Volume(1_000)).unwrap();
+                server::screener::store::DayBar { day, ohlcv, traded: server::kiwoom::wire::MillionWon(0) }
+            })
+            .collect();
+        store.write(&[server::screener::store::Write::Replace { code, bars }]).unwrap();
+        store.extend_calendar(&days).unwrap();
+        store.set_last_day(*days.last().unwrap()).unwrap();
+    }
+    write_every_board(&shared);
+    let lock = server::instance::InstanceLock::acquire(&config.lock_path).unwrap();
+    let (events, stream_events) = tokio::sync::mpsc::channel(16);
+    let adapters = Adapters { kiwoom: fake.transport(), kis: None, kis_feed: None, stream: StreamSource::Detached(stream_events), kiwoom_spacing: None };
+    let started = server::app::start_with(&config, &lock, adapters, server::app::StartOptions { public_listener: Some(opened), frozen_clock: true })
+        .await
+        .unwrap_or_else(|_| panic!("서버가 시작하지 못했다"));
+    let server::app::Started { state, router, listener, public } = started;
+    if open_access {
+        state.rest.set_access(Access::Open);
+    }
+    let public = public.expect("공개 설정이 있다");
+    let operator_host = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
+    let mut tasks = Vec::new();
+    let operator_router = router.clone();
+    tasks.push(tokio::spawn(async move {
+        axum::serve(listener, router).await.unwrap();
+    }));
+    let served = public.router();
+    let public_listener = public.listener;
+    tasks.push(tokio::spawn(async move {
+        axum::serve(public_listener, served).await.unwrap();
+    }));
+    let endpoint = |path: &str| IdpUrl::parse(&idp.url(path)).unwrap();
+    let account_config = AccountConfig {
+        public_url: PublicUrl::parse(&public_origin).unwrap(),
+        google: Some(GoogleConfig { client_id: "google-id".into(), client_secret: Secret::new(GOOGLE_SECRET), authorize_url: endpoint("/google/authorize"), token_url: endpoint("/google/token") }),
+        naver: Some(NaverConfig { client_id: "naver-id".into(), client_secret: Secret::new(NAVER_SECRET), authorize_url: endpoint("/naver/authorize"), token_url: endpoint("/naver/token"), profile_url: endpoint("/naver/profile") }),
+    };
+    let accounts_db = work.path().join("data/public-accounts.db");
+    support::template_db::seed_account_db(&accounts_db);
+    let pool = open_database(&accounts_db).await.unwrap();
+    let login_router = Accounts::new(account_config, AccountOptions::default(), pool, Arc::new(SystemClock)).browser_router();
+    Site {
+        state,
+        fake,
+        idp,
+        shared,
+        operator_host,
+        public: public_origin,
+        operator_router,
+        login_router,
+        http: reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).no_proxy().timeout(Duration::from_secs(15)).build().unwrap(),
+        tasks,
+        _work: work,
+        _lock: lock,
+        _events: events,
+    }
+}
+
+#[tokio::test]
+async fn a_public_screener_run_immediately_after_boot_uses_local_fallback_calendar_without_broker_calls() {
+    let fake = ScriptedTransport::new();
+    let site = start_site_with_preseeded_store(fake.clone(), false, true).await;
+    let who = site.login("alice").await;
+    let status = site.get(&who, "/api/screener/status").await;
+    assert_eq!(status.status, 200, "{}", status.text());
+    assert_eq!(status.json()["needDay"], json!("2026-11-05"));
+    let run = site.send_json(&who, reqwest::Method::POST, "/api/screener/run", &new_high_screen()).await;
+    assert_eq!(run.status, 200, "{}", run.text());
+    assert_eq!(fake.requests(), 0);
+}
+
+#[tokio::test]
+async fn a_public_screener_run_skips_refill_listing_when_listing_is_lost() {
+    let fake = ScriptedTransport::new();
+    let site = start_site_with_preseeded_store(fake.clone(), true, false).await;
+    let who = site.login("alice").await;
+    let before = fake.requests();
+    let run = site.send_json(&who, reqwest::Method::POST, "/api/screener/run", &new_high_screen()).await;
+    assert_eq!(run.status, 503, "{}", run.text());
+    assert_eq!(fake.requests(), before);
+}

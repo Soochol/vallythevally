@@ -123,7 +123,17 @@ export function useBookReplayTrades(
         signal,
       ),
     enabled: !publicMode && options.enabled && date !== null && untilSec !== null,
-    placeholderData: (prev) => (prev && prev.symbol === code && prev.date === date ? prev : undefined),
+    placeholderData: (prev, prevQuery) => {
+      if (prev === undefined || prevQuery === undefined) return undefined;
+      const [, , prevCode, prevDate, prevUntilSec, prevVenue, prevMinWon] = prevQuery.queryKey;
+      return prevCode === code
+        && prevDate === date
+        && prevUntilSec === untilSec
+        && prevVenue === venue
+        && prevMinWon === minWon
+        ? prev
+        : undefined;
+    },
     staleTime: options.isToday ? TODAY_REFETCH_MS : Infinity,
     gcTime: GC_TIME_MS,
     retry: false,

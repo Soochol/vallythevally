@@ -62,6 +62,7 @@ export function useTradesReplay(
   }, [code, pointed?.date, pointed?.secondOfDay, venue, minWon, queryClient]);
 
   const activeTarget = pointed !== null && settled !== null && settled.code === code && settled.date === pointed.date ? settled : null;
+  const targetAligned = activeTarget !== null && pointed !== null && activeTarget.untilSec === pointed.secondOfDay;
   const query = useBookReplayTrades(
     code,
     activeTarget?.date ?? null,
@@ -72,14 +73,15 @@ export function useTradesReplay(
   );
 
   const retryDelay = (() => {
-    if (pointed === null || !pointed.isToday || activeTarget === null || query.isFetching) return null;
+    if (pointed === null || !pointed.isToday || !targetAligned || query.isFetching) return null;
     if (query.isError) return Math.max(0, TODAY_REFETCH_MS - Math.max(0, Date.now() - query.errorUpdatedAt));
     if (query.data === undefined) return null;
-    const uncollected =
+    const lastRowSec = query.data.trades.reduce((max, row) => Math.max(max, row.secondOfDay), -1);
+    const needsRefresh =
       query.data.coverage !== "collected" ||
-      (query.data.trades.length === 0 && query.data.cumVolume === 0) ||
+      lastRowSec < pointed.secondOfDay ||
       gapContaining(query.data.gaps, pointed.at) !== null;
-    if (!uncollected) return null;
+    if (!needsRefresh) return null;
     return Math.max(0, TODAY_REFETCH_MS - Math.max(0, Date.now() - query.dataUpdatedAt));
   })();
 
@@ -98,9 +100,9 @@ export function useTradesReplay(
   return useMemo(() => {
     if (tickMatch !== null) return projectTickReplayTrades(tickMatch, tickFrame, minWon);
     return projectTradesReplay(cursor, {
-      data: query.data,
-      isPending: query.isPending,
-      isError: query.isError,
+      data: targetAligned ? query.data : undefined,
+      isPending: !targetAligned || query.isPending,
+      isError: targetAligned && query.isError,
     });
-  }, [tickMatch, tickFrame, minWon, cursor, query.data, query.isPending, query.isError]);
+  }, [tickMatch, tickFrame, minWon, cursor, targetAligned, query.data, query.isPending, query.isError]);
 }

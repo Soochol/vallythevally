@@ -607,7 +607,7 @@ pub fn derive_market_snapshot(inputs: &DerivedInputs<'_>) -> MarketOverviewDeriv
         not_prepared("종목 목록이 아직 준비되지 않아 시장별 거래소 비중을 계산할 수 없습니다")
     } else {
         match (krx, nxt) {
-            (Some(krx_loaded), Some(nxt_loaded)) => {
+            (Some(krx_loaded), Some(nxt_loaded)) if matching_venue_day(Some(krx_loaded), Some(nxt_loaded)).is_some() => {
                 if scope == MarketOverviewScope::All {
                     let krx_refs: Vec<&SnapshotRow> = krx_loaded.body.stocks.iter().collect();
                     let nxt_refs: Vec<&SnapshotRow> = nxt_loaded.body.stocks.iter().collect();
@@ -628,6 +628,7 @@ pub fn derive_market_snapshot(inputs: &DerivedInputs<'_>) -> MarketOverviewDeriv
                     MarketOverviewPart::Ok { value: venue_share_of(&krx_scoped, &nxt_scoped) }
                 }
             }
+            (Some(_), Some(_)) => not_prepared("KRX와 NXT 시세 스냅샷의 기준일이 서로 다릅니다"),
             (None, _) => not_prepared("KRX 시세 스냅샷이 아직 준비되지 않았습니다"),
             (_, None) => not_prepared("NXT 시세 스냅샷이 아직 준비되지 않았습니다"),
         }
@@ -783,8 +784,10 @@ fn board_day(loaded: Option<&Loaded<SnapshotBody>>) -> Option<KstDate> {
     loaded.and_then(|item| KstDate::parse_yyyymmdd(&item.header.observation_date))
 }
 
-fn venue_share_source_day(krx: Option<&Loaded<SnapshotBody>>, nxt: Option<&Loaded<SnapshotBody>>, fallback: KstDate) -> KstDate {
-    [board_day(krx), board_day(nxt)].into_iter().flatten().max().unwrap_or(fallback)
+fn matching_venue_day(krx: Option<&Loaded<SnapshotBody>>, nxt: Option<&Loaded<SnapshotBody>>) -> Option<KstDate> {
+    let krx_day = board_day(krx)?;
+    let nxt_day = board_day(nxt)?;
+    (krx_day == nxt_day).then_some(krx_day)
 }
 
 struct DerivedSnapshotSync<'a> {
@@ -808,21 +811,21 @@ async fn apply_derived_snapshots(
     let scope_key = SnapshotScope::from_scope(scope);
     match &mut card.venue_share {
         MarketOverviewPart::Ok { value } => {
-            let source_day = venue_source_day_override.unwrap_or_else(|| venue_share_source_day(krx, nxt, today));
-            let has_live_venue_source = (krx.is_some() && nxt.is_some()) || venue_source_day_override.is_some();
-            if has_live_venue_source && value.krx_trade_value_eok + value.nxt_trade_value_eok > 0.0 {
-                let mut to_save = value.clone();
-                to_save.snapshot_day = None;
-                persist_snapshot(
-                    &st.db,
-                    &st.market_overview.snapshot_throttle,
-                    PersistParams { metric: SnapshotMetric::VenueShare, scope: scope_key, trading_day: source_day, now, phase: market_phase, force: false },
-                    &to_save,
-                )
-                .await;
-            }
-            if source_day < today {
-                value.snapshot_day = Some(api::KstDate(source_day));
+            if let Some(source_day) = venue_source_day_override.or_else(|| matching_venue_day(krx, nxt)) {
+                if value.krx_trade_value_eok + value.nxt_trade_value_eok > 0.0 {
+                    let mut to_save = value.clone();
+                    to_save.snapshot_day = None;
+                    persist_snapshot(
+                        &st.db,
+                        &st.market_overview.snapshot_throttle,
+                        PersistParams { metric: SnapshotMetric::VenueShare, scope: scope_key, trading_day: source_day, now, phase: market_phase, force: false },
+                        &to_save,
+                    )
+                    .await;
+                }
+                if source_day < today {
+                    value.snapshot_day = Some(api::KstDate(source_day));
+                }
             }
         }
         MarketOverviewPart::Failed { error } if error.code == ApiErrorCode::NotPrepared => {
@@ -1032,11 +1035,11 @@ pub(crate) async fn capture_derived_snapshots(st: &AppState, now: KstTime, force
         .then(|| st.shared_data.snapshot_nxt.current())
         .flatten()
         .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
-    let has_venue = krx.is_some() && nxt.is_some();
+    let venue_day = matching_venue_day(krx.as_deref(), nxt.as_deref());
     let has_minutes = shared_enabled
         && st.shared_data.minutes.day().is_some_and(|day| board_matches_day(&day.yyyymmdd(), &expected_day, weekend));
     let store_snapshot = st.market_overview.derived_ma_cache.snapshot(&st.screener).await;
-    if combined.is_none() && !has_venue && !has_minutes && store_snapshot.closes.is_empty() {
+    if combined.is_none() && venue_day.is_none() && !has_minutes && store_snapshot.closes.is_empty() {
         return;
     }
     let directory = st.symbols.updates().borrow().clone();
@@ -1057,7 +1060,7 @@ pub(crate) async fn capture_derived_snapshots(st: &AppState, now: KstTime, force
     for scope in [MarketOverviewScope::All, MarketOverviewScope::Kospi, MarketOverviewScope::Kosdaq] {
         let scope_key = SnapshotScope::from_scope(scope);
         if scope == MarketOverviewScope::All || !catalog.is_empty() {
-            let venue_entry = if has_venue {
+            let venue_entry = if let Some(source_day) = venue_day {
                 let (krx_loaded, nxt_loaded) = (krx.as_deref().unwrap(), nxt.as_deref().unwrap());
                 let share = if scope == MarketOverviewScope::All {
                     let krx_refs: Vec<&SnapshotRow> = krx_loaded.body.stocks.iter().collect();
@@ -1078,8 +1081,7 @@ pub(crate) async fn capture_derived_snapshots(st: &AppState, now: KstTime, force
                         .collect();
                     venue_share_of(&krx_scoped, &nxt_scoped)
                 };
-                (share.krx_trade_value_eok + share.nxt_trade_value_eok > 0.0)
-                    .then(|| (venue_share_source_day(krx.as_deref(), nxt.as_deref(), today), share))
+                (share.krx_trade_value_eok + share.nxt_trade_value_eok > 0.0).then_some((source_day, share))
             } else if has_minutes {
                 minute_venue_share(&st.shared_data.minutes, catalog, scope)
                     .filter(|(day, _)| board_matches_day(&day.yyyymmdd(), &expected_day, weekend))

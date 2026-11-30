@@ -151,7 +151,7 @@ export const isPinnableWindow = (w: WindowState): w is PinnableWindowState | Bro
 export const isFollowsWindow = (w: WindowState): boolean => WINDOW_KINDS[w.kind].link === "follows";
 
 export function isWindowLocked(w: WindowState, lockedWindows: readonly WindowId[]): boolean {
-  return lockedWindows.includes(w.id) || (isPinnableWindow(w) && w.link !== null && w.symbol !== undefined);
+  return isFollowsWindow(w) && (lockedWindows.includes(w.id) || (isPinnableWindow(w) && w.symbol !== undefined));
 }
 
 export function watchedSymbol(
@@ -705,9 +705,26 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       if (!win || !isFollowsWindow(win)) return { changed: [], notice: null };
       if (isWindowLocked(win, lockedWindows)) {
         if (!options?.unlock) return { changed: [], notice: "종목이 고정된 창입니다. 고정을 해제한 뒤 변경하세요." };
+        if (isPinnableWindow(win) && isIndexCode(target.code)) return { changed: [], notice: null };
         set((s) => ({ lockedWindows: s.lockedWindows.filter((w) => w !== id) }));
+        if (win.link !== null) {
+          const prevPinned = isPinnableWindow(win) ? win.symbol : undefined;
+          if (prevPinned !== undefined) {
+            patchWindows((w) => (w.id === id && isPinnableWindow(w) ? withOptional(w, "symbol", null) : w));
+          }
+          const routed = get().sendSymbolToLink(win.link, id, target);
+          if (prevPinned !== undefined && prevPinned !== target.code && !routed.changed.includes(id)) {
+            return { changed: [...routed.changed, id], notice: routed.notice };
+          }
+          return routed;
+        }
       }
-      if (isChartWindow(win)) return openIn([win], target);
+      if (isChartWindow(win)) {
+        if (win.link !== null && win.symbol !== target.code) {
+          set((s) => ({ lockedWindows: s.lockedWindows.includes(id) ? s.lockedWindows : [...s.lockedWindows, id] }));
+        }
+        return openIn([win], target);
+      }
       if (isPinnableWindow(win)) {
         if (isIndexCode(target.code)) return { changed: [], notice: null };
         if (win.symbol === target.code) return { changed: [], notice: null };
@@ -757,10 +774,9 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       const { layout, lockedWindows, groupSymbols } = get();
       const win = layout.windows.find((w) => w.id === id);
       if (!win || !isFollowsWindow(win)) return;
-      const pinned = isPinnableWindow(win) && win.symbol !== undefined;
-      if (isWindowLocked(win, lockedWindows) || pinned) {
+      if (isWindowLocked(win, lockedWindows)) {
         set((s) => ({ lockedWindows: s.lockedWindows.filter((w) => w !== id) }));
-        if (pinned) {
+        if (isPinnableWindow(win) && win.symbol !== undefined) {
           patchWindows((w) => (w.id === id && isPinnableWindow(w) ? withOptional(w, "symbol", null) : w));
         } else if (isChartWindow(win) && win.link !== null) {
           const groupCode = groupSymbols[win.link] ?? chartWindows(layout).find((c) => c.id !== id && c.link === win.link)?.symbol;
@@ -769,7 +785,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         return;
       }
       set((s) => ({ lockedWindows: s.lockedWindows.includes(id) ? s.lockedWindows : [...s.lockedWindows, id] }));
-      if (isPinnableWindow(win) && win.link !== null) {
+      if (isPinnableWindow(win)) {
         const current = linkedWindowSymbol(layout, id, activeCell, groupSymbols);
         if (current !== null && !isIndexCode(current)) {
           patchWindows((w) => (w.id === id && isPinnableWindow(w) ? withOptional(w, "symbol", current) : w));
@@ -788,6 +804,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
           return isChartWindow(w) && leader ? follow({ ...w, link }, leader) : { ...w, link };
         });
         const changed = windows.some((w, i) => w !== s.layout.windows[i]);
+        const unlockOnRelink = changed && link !== null && s.lockedWindows.includes(id);
         if (!changed && nextLastUsedLink === s.lastUsedLink) return s;
         let groupSymbols = changed ? pruneGroupSymbols(windows, s.groupSymbols) : s.groupSymbols;
         if (changed && link !== null && isChartWindow(target) && (leader === undefined || groupSymbols[link] === undefined)) {
@@ -795,6 +812,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         }
         return {
           ...(nextLastUsedLink === s.lastUsedLink ? {} : { lastUsedLink: nextLastUsedLink }),
+          ...(unlockOnRelink ? { lockedWindows: s.lockedWindows.filter((w) => w !== id) } : {}),
           ...(changed ? { groupSymbols, layout: { ...s.layout, windows }, revision: s.revision + 1 } : {}),
         };
       });
