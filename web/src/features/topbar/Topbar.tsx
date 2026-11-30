@@ -14,7 +14,6 @@ import { LayoutMenu } from "../layouts/LayoutMenu";
 import { VenuePicker } from "../venue/VenuePicker";
 import { AddWindowMenu } from "../workspace/AddWindowMenu";
 import { ReplayMorph, useReplayToolbarMode } from "../book-replay/ReplayMorph";
-import { AutoGuardBadge } from "./AutoGuardBadge";
 import { TopbarClock } from "./TopbarClock";
 
 export function Topbar() {
@@ -84,7 +83,6 @@ export function Topbar() {
         <TopbarClock hidden={replayMode === "tick"} />
       </div>
       <div className="topbar-zone" data-zone="workspace">
-        <AutoGuardBadge />
         <LayoutMenu />
         <ArrangeMenu />
         <AddWindowMenu />
