@@ -1,0 +1,738 @@
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use axum::body::Body;
+use axum::extract::State;
+use axum::routing::post;
+use axum::{Extension, Json, Router};
+use backtest::{BacktestError, Market, PriceBars, Stock, Strategy};
+use domain::{KstDate, Period};
+use script::graph::ParamId;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use ts_rs::TS;
+
+use crate::api::{self, BarField};
+use crate::http::{ApiFailure, AppState, PublicRoute};
+use crate::screener::memory::{Edition, PeriodBars};
+use crate::user_routes::read_json;
+
+pub const BODY_LIMIT: usize = 2 * setup::JSON_LIMIT + 16 * 1024;
+pub const CONCURRENT_RUNS: usize = 2;
+pub const TIME_LIMIT: Duration = Duration::from_secs(10);
+pub const CACHED_RESULTS: usize = 64;
+pub const EQUITY_POINTS: usize = 2_000;
+pub const TRADES_SHOWN: usize = 500;
+const OPERATOR_LANE: &str = "operator";
+
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BacktestRequest {
+    pub source: String,
+    #[serde(default)]
+    pub params: Vec<BacktestParamValue>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub session: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BacktestParamValue {
+    pub id: u16,
+    pub value: f64,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
+pub enum BacktestResponse {
+    Done { result: Arc<BacktestResult>, cached: bool },
+    Invalid { diagnostics: Vec<BacktestDiagnostic> },
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BacktestDiagnostic {
+    pub line: u32,
+    pub col: u32,
+    pub end_line: u32,
+    pub end_col: u32,
+    pub category: BacktestDiagnosticCategory,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum BacktestDiagnosticCategory {
+    Blocked,
+    OutsideSubset,
+    Syntax,
+    Invalid,
+    Limit,
+    NotYet,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BacktestResult {
+    #[ts(type = "number")]
+    pub generation: u64,
+    pub name: String,
+    pub period: String,
+    pub first_day: Option<String>,
+    pub last_day: Option<String>,
+    pub stocks: u32,
+    pub survivors_only: bool,
+    pub params: Vec<f64>,
+    pub metrics: BacktestMetrics,
+    pub equity: Vec<BacktestEquityPoint>,
+    pub monthly: Vec<BacktestMonth>,
+    pub trades: Vec<BacktestTrade>,
+    pub trade_count: u32,
+    pub elapsed_ms: u32,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BacktestMetrics {
+    pub start_equity: f64,
+    pub end_equity: f64,
+    pub total_return: f64,
+    pub cagr: Option<f64>,
+    pub max_drawdown: f64,
+    pub sharpe: Option<f64>,
+    pub sortino: Option<f64>,
+    pub trades: u32,
+    pub open_trades: u32,
+    pub win_rate: Option<f64>,
+    pub payoff_ratio: Option<f64>,
+    pub profit_factor: Option<f64>,
+    pub average_bars_held: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BacktestEquityPoint {
+    pub date: String,
+    pub equity: f64,
+    pub drawdown: f64,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BacktestMonth {
+    pub year: u32,
+    pub month: u32,
+    pub value: f64,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BacktestTrade {
+    pub code: String,
+    pub name: String,
+    pub entry_date: String,
+    pub entry_price: f64,
+    #[ts(type = "number")]
+    pub quantity: u64,
+    pub exit_date: Option<String>,
+    pub exit_price: Option<f64>,
+    pub profit: Option<f64>,
+    pub return_pct: Option<f64>,
+    pub reason: Option<BacktestExitReason>,
+    pub label: Option<String>,
+    pub bars_held: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum BacktestExitReason {
+    Signal,
+    StopLoss,
+    TakeProfit,
+    TrailingStop,
+    TimeStop,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stop {
+    Cancelled,
+    TimeLimit,
+}
+
+type Key = ([u8; 32], u64);
+
+struct Lane {
+    gate: tokio::sync::Mutex<()>,
+    current: Mutex<Option<Arc<AtomicBool>>>,
+}
+
+pub struct BacktestService {
+    permits: tokio::sync::Semaphore,
+    cache: Mutex<VecDeque<(Key, Arc<BacktestResult>)>>,
+    lanes: Mutex<HashMap<String, Arc<Lane>>>,
+    time_limit: Duration,
+}
+
+impl Default for BacktestService {
+    fn default() -> Self {
+        BacktestService::new(CONCURRENT_RUNS, TIME_LIMIT)
+    }
+}
+
+struct CancelOnDrop(Arc<AtomicBool>);
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+impl BacktestService {
+    pub fn new(concurrent: usize, time_limit: Duration) -> Self {
+        BacktestService { permits: tokio::sync::Semaphore::new(concurrent.max(1)), cache: Mutex::new(VecDeque::new()), lanes: Mutex::new(HashMap::new()), time_limit }
+    }
+
+    fn cached(&self, key: &Key) -> Option<Arc<BacktestResult>> {
+        let mut cache = locked(&self.cache);
+        let at = cache.iter().position(|(k, _)| k == key)?;
+        let hit = cache.remove(at)?;
+        let result = hit.1.clone();
+        cache.push_front(hit);
+        Some(result)
+    }
+
+    fn remember(&self, key: Key, result: Arc<BacktestResult>) {
+        let mut cache = locked(&self.cache);
+        cache.retain(|(k, _)| *k != key);
+        cache.push_front((key, result));
+        cache.truncate(CACHED_RESULTS);
+    }
+
+    pub fn cached_count(&self) -> usize {
+        locked(&self.cache).len()
+    }
+
+    fn lane(&self, owner: &str) -> Arc<Lane> {
+        locked(&self.lanes).entry(owner.to_string()).or_insert_with(|| Arc::new(Lane { gate: tokio::sync::Mutex::new(()), current: Mutex::new(None) })).clone()
+    }
+
+    pub async fn run(&self, edition: Arc<Edition>, request: BacktestRequest, owner: &str) -> Result<BacktestResponse, ApiFailure> {
+        let program = match script::compile(&request.source) {
+            Ok(program) => program,
+            Err(diagnostics) => return Ok(BacktestResponse::Invalid { diagnostics: diagnostics.iter().map(diagnostic).collect() }),
+        };
+        let overrides: Vec<(ParamId, f64)> = request.params.iter().map(|p| (ParamId(p.id), p.value)).collect();
+        let strategy = Strategy::with_params(program, &overrides).map_err(|e| ApiFailure::bad_request(e.to_string()))?;
+        let key = (fingerprint(&strategy), edition.generation());
+        if let Some(result) = self.cached(&key) {
+            return Ok(BacktestResponse::Done { result, cached: true });
+        }
+        let lane = self.lane(owner);
+        let cancel = Arc::new(AtomicBool::new(false));
+        if let Some(previous) = locked(&lane.current).replace(cancel.clone()) {
+            previous.store(true, Ordering::SeqCst);
+        }
+        let _cancel_on_drop = CancelOnDrop(cancel.clone());
+        let _turn = lane.gate.lock().await;
+        if cancel.load(Ordering::SeqCst) {
+            return Err(stopped(Stop::Cancelled, self.time_limit));
+        }
+        let _permit = self.permits.acquire().await.map_err(|_| ApiFailure::new(api::ApiErrorCode::Internal, "백테스트 실행 자리를 얻지 못했습니다"))?;
+        let deadline = Instant::now() + self.time_limit;
+        let flag = cancel.clone();
+        let outcome = tokio::task::spawn_blocking(move || compute(&edition, &strategy, &|| if flag.load(Ordering::SeqCst) { Some(Stop::Cancelled) } else if Instant::now() >= deadline { Some(Stop::TimeLimit) } else { None }))
+            .await
+            .map_err(|e| ApiFailure::new(api::ApiErrorCode::Internal, format!("백테스트 작업이 끝나지 못했습니다: {e}")))?;
+        let mut current = locked(&lane.current);
+        if current.as_ref().is_some_and(|c| Arc::ptr_eq(c, &cancel)) {
+            *current = None;
+        }
+        drop(current);
+        let result = Arc::new(outcome.map_err(|stop| stopped(stop, self.time_limit))?);
+        self.remember(key, result.clone());
+        Ok(BacktestResponse::Done { result, cached: false })
+    }
+}
+
+fn stopped(stop: Stop, limit: Duration) -> ApiFailure {
+    match stop {
+        Stop::Cancelled => ApiFailure::new(api::ApiErrorCode::Conflict, "새 실행이 들어와 이 실행을 멈췄습니다"),
+        Stop::TimeLimit => ApiFailure::bad_request(format!("실행 시간 한도 {}초를 넘어 이 실행을 멈췄습니다. 종목 범위나 기간을 줄이세요", limit.as_secs())),
+    }
+}
+
+fn fingerprint(strategy: &Strategy) -> [u8; 32] {
+    Sha256::digest(strategy.canonical().as_bytes()).into()
+}
+
+fn diagnostic(d: &script::diagnostic::Diagnostic) -> BacktestDiagnostic {
+    use script::Category as C;
+    let category = match d.category {
+        C::Blocked(_) => BacktestDiagnosticCategory::Blocked,
+        C::OutsideSubset => BacktestDiagnosticCategory::OutsideSubset,
+        C::Syntax => BacktestDiagnosticCategory::Syntax,
+        C::Invalid => BacktestDiagnosticCategory::Invalid,
+        C::Limit => BacktestDiagnosticCategory::Limit,
+        C::NotYet => BacktestDiagnosticCategory::NotYet,
+    };
+    BacktestDiagnostic { line: d.span.start.line, col: d.span.start.col, end_line: d.span.end.line, end_col: d.span.end.col, category, message: d.message.clone() }
+}
+
+fn domain_period(period: script::program::Period) -> Period {
+    match period {
+        script::program::Period::Day => Period::Day,
+        script::program::Period::Week => Period::Week,
+        script::program::Period::Month => Period::Month,
+        script::program::Period::Quarter => Period::Quarter,
+        script::program::Period::Year => Period::Year,
+    }
+}
+
+fn date_of(day: KstDate) -> backtest::Date {
+    backtest::Date::from_ymd(day.year() as u32, u32::from(day.month()), u32::from(day.day())).expect("거래일은 올바른 날짜다")
+}
+
+struct EditionBars<'e> {
+    code: &'e str,
+    days: &'e [u32],
+    bars: &'e PeriodBars,
+    start: usize,
+}
+
+fn price(bars: &PeriodBars, field: BarField, at: usize) -> f64 {
+    bars.column(field).at(at) as f64 / 100.0
+}
+
+impl PriceBars for EditionBars<'_> {
+    fn code(&self) -> &str {
+        self.code
+    }
+
+    fn days(&self) -> &[u32] {
+        self.days
+    }
+
+    fn open(&self, i: usize) -> f64 {
+        price(self.bars, BarField::Open, self.start + i)
+    }
+
+    fn high(&self, i: usize) -> f64 {
+        price(self.bars, BarField::High, self.start + i)
+    }
+
+    fn low(&self, i: usize) -> f64 {
+        price(self.bars, BarField::Low, self.start + i)
+    }
+
+    fn close(&self, i: usize) -> f64 {
+        price(self.bars, BarField::Close, self.start + i)
+    }
+
+    fn volume(&self, i: usize) -> f64 {
+        self.bars.column(BarField::Volume).at(self.start + i) as f64
+    }
+}
+
+struct Columns {
+    open: Vec<f64>,
+    high: Vec<f64>,
+    low: Vec<f64>,
+    close: Vec<f64>,
+    volume: Vec<f64>,
+    value: Vec<f64>,
+}
+
+fn columns(bars: &PeriodBars, range: std::ops::Range<usize>) -> Columns {
+    let take = |field: BarField, scale: f64| range.clone().map(|at| bars.column(field).at(at) as f64 * scale).collect::<Vec<f64>>();
+    Columns { open: take(BarField::Open, 0.01), high: take(BarField::High, 0.01), low: take(BarField::Low, 0.01), close: take(BarField::Close, 0.01), volume: take(BarField::Volume, 1.0), value: take(BarField::TradedValue, 1_000_000.0) }
+}
+
+pub fn compute(edition: &Edition, strategy: &Strategy, should_stop: &(dyn Fn() -> Option<Stop> + Sync)) -> Result<BacktestResult, Stop> {
+    let started = Instant::now();
+    let rules = strategy.rules();
+    let period = domain_period(rules.period);
+    let Some(bars) = edition.period_bars(period) else { return Err(Stop::Cancelled) };
+    let calendar: Vec<backtest::Date> = edition.cell_last_days(period).into_iter().map(date_of).collect();
+    let codes: Vec<String> = edition.stock_codes().map(|c| c.as_str().to_string()).collect();
+    let names: HashMap<&str, &str> = edition.stock_names().collect();
+    let stocks: Vec<usize> = (0..codes.len()).filter(|&s| !bars.range(s).is_empty()).collect();
+    let workers = std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 8);
+    let chunk = stocks.len().div_ceil(workers).max(1);
+    let stop_seen = AtomicBool::new(false);
+    let signals: Vec<(usize, Result<backtest::Signals, backtest::StrategyError>)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = stocks
+            .chunks(chunk)
+            .map(|part| {
+                let (codes, stop_seen) = (&codes, &stop_seen);
+                scope.spawn(move || {
+                    let mut out = Vec::with_capacity(part.len());
+                    for &s in part {
+                        if stop_seen.load(Ordering::Relaxed) || should_stop().is_some() {
+                            stop_seen.store(true, Ordering::Relaxed);
+                            break;
+                        }
+                        let range = bars.range(s);
+                        let c = columns(bars, range.clone());
+                        let stock = Stock { code: &codes[s], days: bars.cells(range), open: &c.open, high: &c.high, low: &c.low, close: &c.close, volume: &c.volume, value: &c.value };
+                        out.push((s, strategy.signals(&stock)));
+                    }
+                    out
+                })
+            })
+            .collect();
+        handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
+    });
+    if let Some(stop) = should_stop() {
+        return Err(stop);
+    }
+    let mut markets = Vec::with_capacity(signals.len());
+    for (s, outcome) in signals {
+        let Ok(signals) = outcome else { continue };
+        let range = bars.range(s);
+        markets.push(Market { bars: EditionBars { code: &codes[s], days: bars.cells(range.clone()), bars, start: range.start }, signals });
+    }
+    let stock_count = markets.len() as u32;
+    let stop_reason = Mutex::new(None);
+    let report = backtest::simulate_markets(rules, &calendar, markets, &|| match should_stop() {
+        Some(stop) => {
+            *locked(&stop_reason) = Some(stop);
+            true
+        }
+        None => false,
+    });
+    let report = match report {
+        Ok(report) => report,
+        Err(BacktestError::Stopped) => return Err(locked(&stop_reason).unwrap_or(Stop::Cancelled)),
+        Err(_) => return Err(Stop::Cancelled),
+    };
+    Ok(result_of(edition.generation(), strategy, report, stock_count, &names, started.elapsed()))
+}
+
+fn result_of(generation: u64, strategy: &Strategy, report: backtest::Report, stocks: u32, names: &HashMap<&str, &str>, elapsed: Duration) -> BacktestResult {
+    let rules = strategy.rules();
+    let simulation = &report.simulation;
+    let m = &report.metrics;
+    let trades = &simulation.trades;
+    let shown: Vec<BacktestTrade> = trades
+        .iter()
+        .rev()
+        .take(TRADES_SHOWN)
+        .map(|t| {
+            let (reason, label) = match &t.reason {
+                None => (None, None),
+                Some(backtest::ExitReason::Signal(label)) => (Some(BacktestExitReason::Signal), label.clone()),
+                Some(backtest::ExitReason::StopLoss) => (Some(BacktestExitReason::StopLoss), None),
+                Some(backtest::ExitReason::TakeProfit) => (Some(BacktestExitReason::TakeProfit), None),
+                Some(backtest::ExitReason::TrailingStop) => (Some(BacktestExitReason::TrailingStop), None),
+                Some(backtest::ExitReason::TimeStop) => (Some(BacktestExitReason::TimeStop), None),
+            };
+            BacktestTrade {
+                code: t.code.clone(),
+                name: names.get(t.code.as_str()).map_or_else(String::new, |n| n.to_string()),
+                entry_date: t.entry_date.to_string(),
+                entry_price: t.entry_price,
+                quantity: t.quantity,
+                exit_date: t.exit_date.map(|d| d.to_string()),
+                exit_price: t.exit_price,
+                profit: t.is_closed().then(|| t.profit()),
+                return_pct: t.is_closed().then(|| t.return_pct()),
+                reason,
+                label,
+                bars_held: t.bars_held as u32,
+            }
+        })
+        .collect();
+    BacktestResult {
+        generation,
+        name: rules.name.clone(),
+        period: script::program::Period::code(rules.period).to_string(),
+        first_day: simulation.dates.first().map(|d| d.to_string()),
+        last_day: simulation.dates.last().map(|d| d.to_string()),
+        stocks,
+        survivors_only: true,
+        params: strategy.param_values(),
+        metrics: BacktestMetrics {
+            start_equity: m.start_equity,
+            end_equity: m.end_equity,
+            total_return: m.total_return,
+            cagr: m.cagr,
+            max_drawdown: m.max_drawdown,
+            sharpe: m.sharpe,
+            sortino: m.sortino,
+            trades: m.trades as u32,
+            open_trades: m.open_trades as u32,
+            win_rate: m.win_rate,
+            payoff_ratio: m.payoff_ratio,
+            profit_factor: m.profit_factor,
+            average_bars_held: m.average_bars_held,
+        },
+        equity: thin(&simulation.dates, &simulation.equity, &report.drawdown),
+        monthly: report.monthly.iter().map(|r| BacktestMonth { year: r.year, month: r.month, value: r.value }).collect(),
+        trades: shown,
+        trade_count: trades.len() as u32,
+        elapsed_ms: elapsed.as_millis().min(u128::from(u32::MAX)) as u32,
+    }
+}
+
+pub fn thin(dates: &[backtest::Date], equity: &[f64], drawdown: &[f64]) -> Vec<BacktestEquityPoint> {
+    let len = equity.len();
+    let point = |i: usize| BacktestEquityPoint { date: dates[i].to_string(), equity: equity[i], drawdown: drawdown[i] };
+    if len <= EQUITY_POINTS {
+        return (0..len).map(point).collect();
+    }
+    let deepest = (0..len).max_by(|&a, &b| drawdown[a].total_cmp(&drawdown[b])).unwrap_or(0);
+    let stride = len.div_ceil(EQUITY_POINTS - 2);
+    let mut picked: Vec<usize> = (0..len).step_by(stride).collect();
+    picked.push(len - 1);
+    picked.push(deepest);
+    picked.sort_unstable();
+    picked.dedup();
+    picked.into_iter().map(point).collect()
+}
+
+pub fn routes() -> Router<Arc<AppState>> {
+    Router::new().route("/api/backtest/run", post(run))
+}
+
+async fn run(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>, body: Body) -> Result<Json<BacktestResponse>, ApiFailure> {
+    let request: BacktestRequest = read_json(body, BODY_LIMIT, "백테스트 본문").await?;
+    let owner = match (public, principal) {
+        (Some(_), Some(Extension(principal))) => format!("account:{}", principal.key),
+        (Some(_), None) => return Err(ApiFailure::new(api::ApiErrorCode::SignedOut, "로그인한 뒤 백테스트를 실행할 수 있습니다")),
+        (None, _) => request.session.as_deref().filter(|s| !s.is_empty() && s.len() <= 64).map_or_else(|| OPERATOR_LANE.to_string(), |s| format!("session:{s}")),
+    };
+    let edition = st.screener.current_edition().await?;
+    Ok(Json(st.backtest.run(edition, request, &owner).await?))
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::num::NonZeroU64;
+
+    use domain::{Ohlcv, Price, StockCode, Volume, Weekday};
+
+    use super::*;
+    use crate::api::Market as Board;
+    use crate::kiwoom::wire::{MillionWon, ScreenerListing};
+    use crate::screener::store::{DayBar, Store, Write};
+
+    fn open_days(from: KstDate, count: usize) -> Vec<KstDate> {
+        std::iter::successors(Some(from), |d| Some(d.add_days(1))).filter(|d| !matches!(d.weekday(), Weekday::Sat | Weekday::Sun)).take(count).collect()
+    }
+
+    fn walk(seed: u64, days: &[KstDate]) -> Vec<DayBar> {
+        let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+        let mut next = move |below: u64| {
+            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (state >> 33) % below
+        };
+        let mut close = 500_000 + next(5_000_000);
+        days.iter()
+            .map(|&day| {
+                let open = close;
+                close = (close * (9_600 + next(801)) / 10_000).max(10_000);
+                let high = open.max(close) * (10_000 + next(150)) / 10_000;
+                let low = open.min(close) * (10_000 - next(150)) / 10_000;
+                let centi = |v: u64| Price::from_centi(v).unwrap();
+                let volume = 1_000 + next(1_000_000);
+                DayBar { day, ohlcv: Ohlcv::try_new(centi(open), centi(high), centi(low), centi(close), Volume(volume)).unwrap(), traded: MillionWon(volume * close / 100_000_000 + 1) }
+            })
+            .collect()
+    }
+
+    pub(crate) fn market(stocks: usize, days: &[KstDate]) -> (tempfile::TempDir, Store) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("screener.duckdb")).unwrap();
+        let codes: Vec<StockCode> = (0..stocks).map(|i| StockCode::parse(&format!("{:06}", 300_000 + i)).unwrap()).collect();
+        let listing: Vec<ScreenerListing> = codes.iter().map(|&code| ScreenerListing { code, name: format!("가상{}", code.as_str()), listed_on: Some(days[0]), excludable_as: vec![], market: Board::Kospi, listed_shares: NonZeroU64::new(1_000_000) }).collect();
+        store.replace_listing(&listing).unwrap();
+        let writes: Vec<Write> = codes.iter().enumerate().map(|(i, &code)| Write::Extend { code, bars: walk(i as u64 + 1, days), reached_origin: true }).collect();
+        store.write(&writes).unwrap();
+        store.extend_calendar(days).unwrap();
+        store.set_last_day(*days.last().unwrap()).unwrap();
+        (dir, store)
+    }
+
+    fn edition(store: &Store) -> Arc<Edition> {
+        Arc::new(Edition::load(store).unwrap())
+    }
+
+    const SOURCE: &str = "strategy(\"시험\", capital=100000000)\nbuy(when=cross_up(sma(close, 5), sma(close, 20)), rank=roc(close, 20), max_positions=5)\nsell(when=cross_down(sma(close, 5), sma(close, 20)))\nstop_loss(8)\n";
+
+    fn request(source: &str) -> BacktestRequest {
+        BacktestRequest { source: source.into(), params: vec![], session: None }
+    }
+
+    fn done(response: BacktestResponse) -> (Arc<BacktestResult>, bool) {
+        match response {
+            BacktestResponse::Done { result, cached } => (result, cached),
+            BacktestResponse::Invalid { diagnostics } => panic!("컴파일 오류: {diagnostics:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn the_same_code_on_the_same_generation_answers_from_the_cache() {
+        let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 300);
+        let (_dir, store) = market(12, &days);
+        let service = BacktestService::default();
+        let edition = edition(&store);
+        let (first, cached) = done(service.run(edition.clone(), request(SOURCE), "a").await.unwrap());
+        assert!(!cached);
+        assert!(first.trade_count > 0, "고정 입력에서 거래가 나야 한다");
+        assert_eq!((first.stocks, first.period.as_str(), first.generation), (12, "1D", edition.generation()));
+        let reformatted = SOURCE.replace("max_positions=5", "max_positions = 5").replace("\nstop_loss", "\n\nstop_loss");
+        let (second, cached) = done(service.run(edition.clone(), request(&reformatted), "b").await.unwrap());
+        assert!(cached, "서식·빈 줄만 다른 같은 코드는 캐시에서 답한다");
+        assert!(Arc::ptr_eq(&first, &second));
+        let commented = format!("# 주석\nunused = sma(close, 3)\n{SOURCE}");
+        assert!(done(service.run(edition.clone(), request(&commented), "b").await.unwrap()).1, "주석과 쓰지 않는 변수만 다른 코드도 같은 결과다");
+        let changed = request(&SOURCE.replace("stop_loss(8)", "stop_loss(9)"));
+        assert!(!done(service.run(edition.clone(), changed, "a").await.unwrap()).1);
+        let with_param = request(&SOURCE.replace("stop_loss(8)", "stop_loss(param(8, 1, 20))"));
+        assert!(done(service.run(edition.clone(), with_param.clone(), "a").await.unwrap()).1, "param 기본값이 같은 숫자면 같은 결과다");
+        let swept = BacktestRequest { params: vec![BacktestParamValue { id: 0, value: 9.0 }], ..with_param };
+        assert!(done(service.run(edition, swept, "a").await.unwrap()).1, "param 값을 9로 준 실행은 stop_loss(9) 결과와 같다");
+        assert_eq!(service.cached_count(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_new_generation_computes_again() {
+        let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 260);
+        let (_dir, store) = market(6, &days);
+        let service = BacktestService::default();
+        let before = edition(&store);
+        let (old, _) = done(service.run(before.clone(), request(SOURCE), "a").await.unwrap());
+        let more = open_days(days.last().unwrap().add_days(1), 5);
+        let code = StockCode::parse("300000").unwrap();
+        store.write(&[Write::Extend { code, bars: walk(99, &more), reached_origin: true }]).unwrap();
+        store.extend_calendar(&more).unwrap();
+        store.set_last_day(*more.last().unwrap()).unwrap();
+        let after = edition(&store);
+        assert!(after.generation() > before.generation());
+        let (new, cached) = done(service.run(after.clone(), request(SOURCE), "a").await.unwrap());
+        assert!(!cached, "세대가 바뀌면 다시 계산한다");
+        assert_eq!((new.generation, new.last_day.clone()), (after.generation(), Some(backtest::Date::from_ymd(more[4].year() as u32, u32::from(more[4].month()), u32::from(more[4].day())).unwrap().to_string())));
+        assert_ne!(old.last_day, new.last_day);
+    }
+
+    #[tokio::test]
+    async fn a_run_over_its_time_limit_stops_alone_and_is_not_cached() {
+        let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 120);
+        let (_dir, store) = market(4, &days);
+        let edition = edition(&store);
+        let strict = BacktestService::new(1, Duration::ZERO);
+        let error = strict.run(edition.clone(), request(SOURCE), "a").await.unwrap_err();
+        let body = error.into_body();
+        assert_eq!(body.code, api::ApiErrorCode::BadRequest);
+        assert!(body.message.contains("실행 시간 한도"), "{}", body.message);
+        assert_eq!(strict.cached_count(), 0);
+        let relaxed = BacktestService::default();
+        assert!(!done(relaxed.run(edition, request(SOURCE), "a").await.unwrap()).1, "다른 실행은 그대로 돈다");
+    }
+
+    #[tokio::test]
+    async fn a_newer_run_of_the_same_owner_cancels_the_older_and_the_cancelled_one_is_not_cached() {
+        let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 200);
+        let (_dir, store) = market(8, &days);
+        let edition = edition(&store);
+        let service = Arc::new(BacktestService::new(1, TIME_LIMIT));
+        let held = service.permits.acquire().await.unwrap();
+        let older = tokio::spawn({
+            let (service, edition) = (service.clone(), edition.clone());
+            async move { service.run(edition, request(SOURCE), "same").await }
+        });
+        let lane = service.lane("same");
+        let older_flag = loop {
+            if let Some(flag) = locked(&lane.current).clone() {
+                break flag;
+            }
+            tokio::task::yield_now().await;
+        };
+        let newer = tokio::spawn({
+            let (service, edition) = (service.clone(), edition.clone());
+            async move { service.run(edition, request(&SOURCE.replace("stop_loss(8)", "stop_loss(7)")), "same").await }
+        });
+        while !older_flag.load(Ordering::SeqCst) {
+            tokio::task::yield_now().await;
+        }
+        drop(held);
+        let older = older.await.unwrap().unwrap_err().into_body();
+        assert_eq!(older.code, api::ApiErrorCode::Conflict, "{}", older.message);
+        assert!(!done(newer.await.unwrap().unwrap()).1);
+        assert_eq!(service.cached_count(), 1, "취소한 실행은 캐시에 넣지 않는다");
+        let again = done(service.run(edition, request(SOURCE), "other").await.unwrap());
+        assert!(!again.1, "취소된 코드는 캐시에 없어 다시 계산한다");
+    }
+
+    #[tokio::test]
+    async fn invalid_code_answers_with_located_diagnostics() {
+        let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 30);
+        let (_dir, store) = market(2, &days);
+        let response = BacktestService::default().run(edition(&store), request("import os\nbuy(when=close > open)\n"), "a").await.unwrap();
+        let BacktestResponse::Invalid { diagnostics } = response else { panic!("오류가 나야 한다") };
+        assert_eq!((diagnostics[0].line, diagnostics[0].col, diagnostics[0].category), (1, 1, BacktestDiagnosticCategory::Blocked));
+    }
+
+    #[test]
+    fn the_equity_curve_is_thinned_to_two_thousand_points_keeping_the_deepest_drawdown() {
+        let start = backtest::Date::from_ymd(2000, 1, 1).unwrap().ordinal();
+        let dates: Vec<backtest::Date> = (0..9_000).map(|i| crate::backtest_run::tests::civil(start + i)).collect();
+        let equity: Vec<f64> = (0..9_000).map(|i| 100.0 + (i as f64 * 0.01).sin()).collect();
+        let mut drawdown = vec![0.0; 9_000];
+        drawdown[4_321] = 0.5;
+        let points = thin(&dates, &equity, &drawdown);
+        assert!(points.len() <= EQUITY_POINTS, "{}", points.len());
+        assert_eq!(points.first().unwrap().date, dates[0].to_string());
+        assert_eq!(points.last().unwrap().date, dates[8_999].to_string());
+        assert!(points.iter().any(|p| p.drawdown == 0.5));
+        assert_eq!(thin(&dates[..10], &equity[..10], &drawdown[..10]).len(), 10);
+    }
+
+    #[test]
+    #[ignore]
+    fn the_whole_market_over_ten_years_on_the_memory_edition() {
+        let days = open_days(KstDate::new(2016, 1, 4).unwrap(), 2_500);
+        let (_dir, store) = market(2_500, &days);
+        let edition = Edition::load(&store).unwrap();
+        let spec = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/strategy-python.md")).unwrap();
+        let start = spec.find("```python\n").unwrap() + "```python\n".len();
+        let end = start + spec[start..].find("```").unwrap();
+        let strategy = Strategy::new(script::compile(&spec[start..end].replace("start=\"2016-01-01\", ", "")).unwrap()).unwrap();
+        for _ in 0..3 {
+            let started = Instant::now();
+            let result = compute(&edition, &strategy, &|| None).unwrap();
+            println!("종목 {} × 봉 {}: {:?}, 거래 {}건", result.stocks, days.len(), started.elapsed(), result.trade_count);
+        }
+    }
+
+    fn civil(ordinal: i64) -> backtest::Date {
+        let z = ordinal + 719_468;
+        let era = z.div_euclid(146_097);
+        let doe = z - era * 146_097;
+        let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let d = doy - (153 * mp + 2) / 5 + 1;
+        let m = if mp < 10 { mp + 3 } else { mp - 9 };
+        let y = yoe + era * 400 + i64::from(m <= 2);
+        backtest::Date::from_ymd(y as u32, m as u32, d as u32).unwrap()
+    }
+}

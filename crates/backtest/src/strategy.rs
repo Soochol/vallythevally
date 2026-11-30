@@ -198,6 +198,24 @@ impl Strategy {
         Ok(Strategy { program, plan, params: params.to_vec(), rules, entry, rank, exits })
     }
 
+    pub fn canonical(&self) -> String {
+        let graph = &self.program.graph;
+        let values = self.param_values();
+        let text = |id: ExprId| {
+            let mut described = graph.describe(id);
+            for (i, value) in values.iter().enumerate().rev() {
+                described = described.replace(&format!("param#{i}"), &format!("{value:?}"));
+            }
+            described
+        };
+        let exits: Vec<(String, Option<&String>)> = self.exits.iter().map(|(id, label)| (text(*id), label.as_ref())).collect();
+        format!("{:?}|{}|{:?}|{:?}", self.rules, text(self.entry), self.rank.map(text), exits)
+    }
+
+    pub fn param_values(&self) -> Vec<f64> {
+        self.program.params.iter().map(|p| self.params.iter().rev().find(|(id, _)| *id == p.id).map_or(p.default, |(_, v)| *v)).collect()
+    }
+
     pub fn rules(&self) -> &Rules {
         &self.rules
     }

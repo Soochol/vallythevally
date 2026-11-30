@@ -87,6 +87,46 @@ impl fmt::Display for InputError {
 
 impl std::error::Error for InputError {}
 
+pub trait PriceBars {
+    fn code(&self) -> &str;
+    fn days(&self) -> &[u32];
+    fn open(&self, i: usize) -> f64;
+    fn high(&self, i: usize) -> f64;
+    fn low(&self, i: usize) -> f64;
+    fn close(&self, i: usize) -> f64;
+    fn volume(&self, i: usize) -> f64;
+}
+
+impl PriceBars for Stock<'_> {
+    fn code(&self) -> &str {
+        self.code
+    }
+
+    fn days(&self) -> &[u32] {
+        self.days
+    }
+
+    fn open(&self, i: usize) -> f64 {
+        self.open[i]
+    }
+
+    fn high(&self, i: usize) -> f64 {
+        self.high[i]
+    }
+
+    fn low(&self, i: usize) -> f64 {
+        self.low[i]
+    }
+
+    fn close(&self, i: usize) -> f64 {
+        self.close[i]
+    }
+
+    fn volume(&self, i: usize) -> f64 {
+        self.volume[i]
+    }
+}
+
 impl Stock<'_> {
     pub(crate) fn validate(&self, calendar_len: usize) -> Result<(), InputError> {
         let code = self.code.to_string();
