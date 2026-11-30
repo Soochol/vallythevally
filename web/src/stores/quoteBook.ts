@@ -91,7 +91,7 @@ export class QuoteBook {
     if (venue === this.venue) return;
     this.venue = venue;
     this.entries = new Map(this.watched.map((c) => [c, ++this.lastEntry]));
-    for (const code of this.watched) if (this.rows.delete(code)) this.notify(code);
+    for (const code of [...this.rows.keys()]) if (this.rows.delete(code)) this.notify(code);
     if (this.watched.length === 0) return;
     this.deps.socket.setWatch(this.watched, venue);
     for (const code of this.watched) if (this.serverLimited.has(code)) this.setLimited(code, true);
@@ -150,11 +150,20 @@ export class QuoteBook {
     const before = this.entries;
     this.watched = next;
     this.entries = new Map(next.map((c) => [c, before.get(c) ?? ++this.lastEntry]));
-    for (const code of before.keys()) if (!this.entries.has(code) && this.rows.delete(code)) this.notify(code);
+    for (const code of before.keys()) {
+      if (this.entries.has(code)) continue;
+      const row = this.rows.get(code);
+      if (row === undefined) continue;
+      if (row.quote === undefined) {
+        if (this.rows.delete(code)) this.notify(code);
+      } else if (row.limited || !row.stale) {
+        this.put(code, { quote: row.quote, limited: false, stale: true });
+      }
+    }
     this.deps.socket.setWatch(next, this.venue);
     const added = next.filter((c) => !before.has(c));
-    for (const code of added) if (this.serverLimited.has(code)) this.setLimited(code, true);
-    if (added.length > 0) void this.load(added, 0, false);
+    for (const code of added) this.setLimited(code, this.serverLimited.has(code));
+    if (added.length > 0) void this.load(added, 0, true);
     if (newlyFrontStale.length > 0) this.refresh(newlyFrontStale);
   }
 
