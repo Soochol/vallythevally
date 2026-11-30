@@ -6,6 +6,9 @@ export type BrokerView = (typeof BROKER_VIEWS)[number];
 export const BROKER_CARDS = ["bars", "both", "numbers"] as const;
 export type BrokerCards = (typeof BROKER_CARDS)[number];
 
+export const BROKER_BOARD_SCOPES = ["top", "all"] as const;
+export type BrokerBoardScope = (typeof BROKER_BOARD_SCOPES)[number];
+
 export const TRANSFER_RANGE_PRESETS = ["all", "last30", "last10", "peak"] as const;
 export type TransferRangePreset = (typeof TRANSFER_RANGE_PRESETS)[number];
 
@@ -35,6 +38,9 @@ export const isBrokerView = (value: unknown): value is BrokerView =>
 
 export const isBrokerCards = (value: unknown): value is BrokerCards =>
   value === "bars" || value === "both" || value === "numbers";
+
+export const isBrokerBoardScope = (value: unknown): value is BrokerBoardScope =>
+  value === "top" || value === "all";
 
 const isTransferMode = (value: unknown): value is TransferMode =>
   value === "net" || value === "gross";

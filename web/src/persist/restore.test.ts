@@ -163,13 +163,13 @@ test("창별 상태 셋은 서버 레이아웃과 미저장 본문에서 읽고 
     { id: "order", link: null, kind: "order", venue: "nxt", symbol: "0000D0" },
     { id: "trades", link: null, kind: "trades" },
   ]);
-  const draft = draftWith({ id: "watchlist", link: null, kind: "watchlist", list: null }, { id: "screener", link: null, kind: "screener", screen: "S2" }, { id: "program", link: null, kind: "program", symbol: "005930" }, { id: "brokers", link: null, kind: "brokers", symbol: null, view: "list", cards: "numbers" });
+  const draft = draftWith({ id: "watchlist", link: null, kind: "watchlist", list: null }, { id: "screener", link: null, kind: "screener", screen: "S2" }, { id: "program", link: null, kind: "program", symbol: "005930" }, { id: "brokers", link: null, kind: "brokers", symbol: null, view: "list", cards: "numbers", boardScope: "all" });
   const local = await restore(sources({ unsaved: { layout: unsaved("/api/layouts/L1", 11, draft) } }));
   expect(local.layout.windows.slice(1)).toEqual([
     { id: "watchlist", link: null, kind: "watchlist" },
     { id: "screener", link: null, kind: "screener", screen: "S2" },
     { id: "program", link: null, kind: "program", symbol: "005930" },
-    { id: "brokers", link: null, kind: "brokers", view: "list", cards: "numbers" },
+    { id: "brokers", link: null, kind: "brokers", view: "list", cards: "numbers", boardScope: "all" },
   ]);
   expect(local.layoutDirty).toBe(true);
 });
@@ -191,6 +191,7 @@ test.each([
   ["64바이트를 넘는 screen", { id: "screener", link: null, kind: "screener", screen: "x".repeat(65) }],
   ["모르는 거래원 보기", { id: "brokers", link: null, kind: "brokers", view: "grid" }],
   ["모르는 거래원 카드 모양", { id: "brokers", link: null, kind: "brokers", cards: "pie" }],
+  ["모르는 거래원 입체 범위", { id: "brokers", link: null, kind: "brokers", boardScope: "top5" }],
 ])("%s가 든 미저장 본문은 열지 않고 서버 레이아웃을 연다", async (_, bad) => {
   const r = await restore(sources({ unsaved: { layout: unsaved("/api/layouts/L1", 11, draftWith(bad)) } }));
   expect(chartWindows(r.layout).map((w) => w.period)).toEqual(["D"]);

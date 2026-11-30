@@ -4,7 +4,7 @@ import { MINUS } from "../../lib/format";
 import type { BrokerCards } from "../../stores/layout";
 import { formatClock, formatQuantity, withSign } from "../market-window/format";
 import { visibleRowRange } from "../order/priceRange";
-import { barBins, barBinSeconds, barPeakWithoutFirst, type BrokerTrackEvent, cumulativeUntil, eventsUntil, isForeignBroker, type BoardAxis, type BrokerTrack } from "./board";
+import { barBins, barBinSeconds, barPeakWithoutFirst, type BrokerTrackEvent, cumulativeUntil, eventsUntil, isForeignBroker, TOP_BROKER_LIMIT, type BoardAxis, type BrokerTrack } from "./board";
 import { axisGapRanges, type AxisGapRange } from "./history";
 
 const signed = (value: number) => withSign(value, formatQuantity(Math.abs(value)).replace("-", MINUS));
@@ -14,6 +14,7 @@ const NUMBER_ROW_HEIGHT_PX = 16;
 const NUMBER_ROW_OVERSCAN = 16;
 const NUMBER_VIEWPORT_HEIGHT_PX = 104;
 const CURSOR_STEP_SECONDS = 60;
+const EMPTY_OVERFLOW: readonly BrokerTrack[] = [];
 
 export function quantizeCursorTime(axis: BoardAxis, ratio: number, stepSeconds: number): UnixSeconds {
   const span = axis.to - axis.from;
@@ -122,6 +123,7 @@ const BrokerCard = memo(function BrokerCard({
   showCursor,
   dimFuture,
   selected,
+  outside = false,
   onSelect,
   onHoverRatio,
 }: {
@@ -134,6 +136,7 @@ const BrokerCard = memo(function BrokerCard({
   showCursor: boolean;
   dimFuture: boolean;
   selected: boolean;
+  outside?: boolean;
   onSelect(code: string): void;
   onHoverRatio(ratio: number | null): void;
 }) {
@@ -161,7 +164,7 @@ const BrokerCard = memo(function BrokerCard({
   };
 
   return (
-    <button type="button" className="br-card" data-testid="broker-card" data-broker={track.name} aria-pressed={selected} onClick={() => onSelect(track.code)}>
+    <button type="button" className="br-card" data-testid="broker-card" data-broker={track.name} data-outside={outside ? "" : undefined} aria-pressed={selected} onClick={() => onSelect(track.code)}>
       <div className="br-card-head">
         <span className="br-card-name">
           <b>{track.name}</b>
@@ -186,6 +189,7 @@ const BrokerCard = memo(function BrokerCard({
 
 export function BoardView({
   tracks,
+  overflow = EMPTY_OVERFLOW,
   axis,
   gaps,
   mode,
@@ -196,6 +200,7 @@ export function BoardView({
   onCursor,
 }: {
   tracks: readonly BrokerTrack[];
+  overflow?: readonly BrokerTrack[];
   axis: BoardAxis;
   gaps: readonly (readonly [UnixSeconds, UnixSeconds])[];
   mode: BrokerCards;
@@ -286,6 +291,30 @@ export function BoardView({
             onHoverRatio={handleHoverRatio}
           />
         ))}
+        {overflow.length > 0 && (
+          <>
+            <div className="br-outside-divider" data-testid="broker-outside-divider">
+              상위 {TOP_BROKER_LIMIT} 밖 · {overflow.length}곳
+            </div>
+            {overflow.map((track) => (
+              <BrokerCard
+                key={track.code}
+                track={track}
+                axis={axis}
+                gapRanges={gapRanges}
+                mode={mode}
+                binSeconds={binSeconds}
+                cursor={cursor}
+                showCursor={cursorRatio !== null}
+                dimFuture={dimFuture}
+                selected={selected === track.code}
+                outside
+                onSelect={onSelect}
+                onHoverRatio={handleHoverRatio}
+              />
+            ))}
+          </>
+        )}
       </div>
     </div>
   );

@@ -43,8 +43,9 @@ import { defaultRanking } from "../layout/ranking";
 import { isLadderKind, MAX_WINDOWS, windowId, WINDOW_KINDS, type WindowId, type WindowIdentity, type WindowKind, type WindowRef } from "../layout/kinds";
 import type { CanvasPlacement, DockPlacement, Placement } from "../layout/placement";
 import { isIndexCode } from "../lib/symbol";
-import type { BrokerCards, BrokerView } from "../features/brokers/prefs";
+import type { BrokerBoardScope, BrokerCards, BrokerView } from "../features/brokers/prefs";
 import type { Density } from "../persist/density";
+import { hydrateBrokerBoardScopes, writeBrokerBoardScopes } from "../persist/brokerBoardScopes";
 import { readDockOrigins, writeDockOrigins } from "../persist/dockOrigins";
 import { readGroupSymbols, writeGroupSymbols, type GroupSymbols } from "../persist/groupSymbols";
 import { activeWindowId, onWindowTouch } from "./activeWindow";
@@ -79,10 +80,10 @@ export interface PeriodApplyAllResult {
 }
 export type WatchlistWindowState = { id: WindowId; link: LinkColor | null; kind: "watchlist"; list?: string };
 export type ScreenerWindowState = { id: WindowId; link: LinkColor | null; kind: "screener"; screen?: string };
-export type { BrokerCards, BrokerView };
+export type { BrokerBoardScope, BrokerCards, BrokerView };
 export type PinnableKind = "trades" | "book" | "program" | "premarket";
 export type PinnableWindowState = { id: WindowId; link: LinkColor | null; kind: PinnableKind; symbol?: SymbolCode };
-export type BrokersWindowState = { id: WindowId; link: LinkColor | null; kind: "brokers"; symbol?: SymbolCode; view?: BrokerView; cards?: BrokerCards };
+export type BrokersWindowState = { id: WindowId; link: LinkColor | null; kind: "brokers"; symbol?: SymbolCode; view?: BrokerView; cards?: BrokerCards; boardScope?: BrokerBoardScope };
 export type OrderWindowState = { id: WindowId; link: LinkColor | null; kind: "order"; venue: Venue; symbol?: SymbolCode };
 export type RankingWindowState = { id: WindowId; link: LinkColor | null; kind: "ranking"; ranking: Ranking };
 export type OtherWindowState = { id: WindowId; link: LinkColor | null; kind: "indicators" | "scanner" | "themes" | "tape_matrix" | "whale" } | WatchlistWindowState | ScreenerWindowState | PinnableWindowState | BrokersWindowState | OrderWindowState | RankingWindowState;
@@ -331,6 +332,7 @@ interface LayoutState {
   setWindowRanking(window: WindowId, ranking: Ranking): void;
   setBrokersView(window: WindowId, view: BrokerView): void;
   setBrokersCards(window: WindowId, cards: BrokerCards): void;
+  setBrokersBoardScope(window: WindowId, scope: BrokerBoardScope): void;
   pinSymbol(window: WindowId, code: SymbolCode | null): void;
   setPeriod(cellId: WindowId, p: Period): void;
   setStyle(cellId: WindowId, s: ChartStyle): void;
@@ -549,7 +551,10 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       arrangeCanvas(state.layout.windows, next);
       return true;
     },
-    load: (layout) => set((s) => ({ layout, dockOrigins: readDockOrigins(layout), lastUsedLink: null, groupSymbols: seedGroupSymbols(layout), lockedWindows: [], steps: [], redos: [], session: s.session + 1 })),
+    load: (rawLayout) => set((s) => {
+      const layout = hydrateBrokerBoardScopes(rawLayout);
+      return { layout, dockOrigins: readDockOrigins(layout), lastUsedLink: null, groupSymbols: seedGroupSymbols(layout), lockedWindows: [], steps: [], redos: [], session: s.session + 1 };
+    }),
     rename: (name) => set((s) => s.layout.name === name ? s : { layout: { ...s.layout, name }, revision: s.revision + 1 }),
     setCrosshairSync: (enabled) => set((s) => s.layout.sync.crosshair === enabled ? s : { layout: { ...s.layout, sync: { ...s.layout.sync, crosshair: enabled } }, revision: s.revision + 1 }),
     setCrosshairScope: (scope) => set((s) => s.layout.sync.crosshair && s.layout.sync.crosshairScope === scope ? s : { layout: { ...s.layout, sync: { ...s.layout.sync, crosshair: true, crosshairScope: scope } }, revision: s.revision + 1 }),
@@ -799,6 +804,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     setWindowRanking: (id, ranking) => patchWindows((w) => (w.id === id && w.kind === "ranking" ? { ...w, ranking } : w)),
     setBrokersView: (id, view) => patchWindows((w) => (w.id === id && w.kind === "brokers" ? withOptional(w, "view", view === "board" ? null : view) : w)),
     setBrokersCards: (id, cards) => patchWindows((w) => (w.id === id && w.kind === "brokers" ? withOptional(w, "cards", cards === "both" ? null : cards) : w)),
+    setBrokersBoardScope: (id, scope) => patchWindows((w) => (w.id === id && w.kind === "brokers" ? withOptional(w, "boardScope", scope === "top" ? null : scope) : w)),
     pinSymbol: (id, code) =>
       patchWindows((w) => (w.id === id && PINNABLE.has(w.kind) && (code === null || !isIndexCode(code)) ? withOptional(w as PinnableWindowState | BrokersWindowState | OrderWindowState, "symbol", code) : w)),
     setPeriod: (cellId, period) => patchCell(cellId, (c) => switchCellPeriod(c, period, useUiStore.getState().prefs.chartPeriodTemplates)),
@@ -927,6 +933,9 @@ useLayoutStore.subscribe((state, previous) => {
   if (state.layout !== previous.layout || state.dockOrigins !== previous.dockOrigins) writeDockOrigins(state.layout, state.dockOrigins);
   if ((state.layout !== previous.layout || state.groupSymbols !== previous.groupSymbols) && usePersistStore.getState().phase.kind !== "offline") {
     writeGroupSymbols(state.layout, state.groupSymbols);
+  }
+  if (state.layout !== previous.layout && usePersistStore.getState().phase.kind !== "offline") {
+    writeBrokerBoardScopes(state.layout);
   }
 });
 

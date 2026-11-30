@@ -8,6 +8,7 @@ import { fetchLayout, fetchLayouts, layoutPath } from "../../api/userData";
 import { tidyCanvas } from "../workspace/canvasCommands";
 import { defaultDock } from "../../layout/dock/fit";
 import { layoutAutosave } from "../../persist/autosave";
+import { clearBrokerBoardScopes } from "../../persist/brokerBoardScopes";
 import { clearGroupSymbols, writeGroupSymbols } from "../../persist/groupSymbols";
 import { restoreLayout, type RestoredLayout } from "../../persist/restore";
 import { clearUnsaved, readUnsaved } from "../../persist/unsaved";
@@ -76,6 +77,7 @@ export function createLayoutCommands(deps: LayoutCommandsDeps) {
     pendingDelete = null;
     clearUnsaved("layout", Number.MAX_SAFE_INTEGER, layoutPath(pending.id));
     clearGroupSymbols(pending.id);
+    clearBrokerBoardScopes(pending.id);
     deps.install(pending.next);
     await afterMutation();
   };
