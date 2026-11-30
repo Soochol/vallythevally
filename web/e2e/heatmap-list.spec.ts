@@ -50,10 +50,26 @@ test("리스트 탭은 미니 일봉 캔들 없이 24px 행과 등락 강도 헤
   expect((await chipsHead.boundingBox())!.height).toBeLessThanOrEqual(22);
   const headStyle = await chipsHead.evaluate((el) => {
     const s = getComputedStyle(el);
-    return { backgroundColor: s.backgroundColor, boxShadow: s.boxShadow };
+    const probe = document.createElement("div");
+    probe.style.backgroundColor = "var(--surface)";
+    el.parentElement!.appendChild(probe);
+    const surfaceBg = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    const title = getComputedStyle(el.querySelector("h2")!);
+    return {
+      backgroundColor: s.backgroundColor,
+      surfaceBg,
+      borderTopWidth: s.borderTopWidth,
+      boxShadow: s.boxShadow,
+      titleFontSize: title.fontSize,
+      titleFontWeight: title.fontWeight,
+    };
   });
-  expect(headStyle.backgroundColor).toBe("rgba(0, 0, 0, 0)");
+  expect(headStyle.backgroundColor).toBe(headStyle.surfaceBg);
+  expect(headStyle.borderTopWidth).toBe("2px");
   expect(headStyle.boxShadow).toBe("none");
+  expect(headStyle.titleFontSize).toBe("13px");
+  expect(headStyle.titleFontWeight).toBe("700");
 
   const paddingCompare = await listGroup(page, "반도체").evaluate((el) => {
     const read = () => {
@@ -79,6 +95,9 @@ test("리스트 탭은 미니 일봉 캔들 없이 24px 행과 등락 강도 헤
   await main(page).getByRole("tab", { name: "히트맵" }).click();
   await expect(page).toHaveURL(/[?&]view=board(&|$)/);
   await expect(main(page).getByRole("region", { name: "통합 지도" })).toBeVisible();
+  const atlasHead = main(page).locator(".hm-atlas-head").first();
+  await expect(atlasHead).toBeVisible();
+  expect((await atlasHead.boundingBox())!.height).toBeCloseTo(20, 1);
   await page.reload();
   await expect(main(page).getByRole("tab", { name: "히트맵" })).toHaveAttribute("aria-selected", "true");
   await expect(main(page).getByRole("region", { name: "통합 지도" })).toBeVisible();
