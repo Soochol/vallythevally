@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::device::{DeviceKeyFingerprint, DeviceSignature};
+use crate::secret::SecretText;
 use crate::wire::{DecodeError, Reader, Writer, base64url_bytes, decode_base64url, encode_base64url};
 
 pub const TICKET_VERSION: u8 = 1;
@@ -61,11 +62,34 @@ impl Audience {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TicketTarget {
+    Rt,
+    Gw(CellId),
+}
+
+impl TicketTarget {
+    pub const fn audience(self) -> Audience {
+        match self {
+            TicketTarget::Rt => Audience::Rt,
+            TicketTarget::Gw(_) => Audience::Gw,
+        }
+    }
+
+    pub const fn cell(self) -> Option<CellId> {
+        match self {
+            TicketTarget::Rt => None,
+            TicketTarget::Gw(cell) => Some(cell),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TicketError {
     Malformed(DecodeError),
     BadSignature,
     WrongAudience,
+    WrongCell,
     Expired,
     NotYetValid,
     LifetimeTooLong,
@@ -79,6 +103,7 @@ impl fmt::Display for TicketError {
             TicketError::Malformed(error) => write!(f, "입장권 형식이 틀렸다: {error}"),
             TicketError::BadSignature => f.write_str("입장권 서명이 맞지 않는다"),
             TicketError::WrongAudience => f.write_str("입장권 대상이 다르다"),
+            TicketError::WrongCell => f.write_str("입장권의 셀 배정이 이 셀이 아니다"),
             TicketError::Expired => f.write_str("입장권이 만료됐다"),
             TicketError::NotYetValid => f.write_str("입장권 발급 시각이 미래다"),
             TicketError::LifetimeTooLong => f.write_str("입장권 수명이 60초를 넘는다"),
@@ -109,7 +134,8 @@ pub struct TicketClaims {
 
 impl TicketClaims {
     pub fn new(audience: Audience, cell: Option<CellId>, account: AccountId, device_key: DeviceKeyFingerprint, ticket_id: TicketId, issued_at: i64) -> Result<Self, TicketError> {
-        let claims = TicketClaims { audience, cell, account, device_key, ticket_id, issued_at, expires_at: issued_at + TICKET_LIFETIME_SECS };
+        let expires_at = issued_at.checked_add(TICKET_LIFETIME_SECS).ok_or(TicketError::LifetimeTooLong)?;
+        let claims = TicketClaims { audience, cell, account, device_key, ticket_id, issued_at, expires_at };
         claims.check_shape()?;
         Ok(claims)
     }
@@ -185,11 +211,14 @@ impl TicketClaims {
         Ok(claims)
     }
 
-    pub fn check(&self, expected: Audience, now: i64) -> Result<(), TicketError> {
-        if self.audience != expected {
+    pub fn check(&self, target: TicketTarget, now: i64) -> Result<(), TicketError> {
+        if self.audience != target.audience() {
             return Err(TicketError::WrongAudience);
         }
-        if self.issued_at > now + TICKET_MAX_SKEW_SECS {
+        if self.cell != target.cell() {
+            return Err(TicketError::WrongCell);
+        }
+        if self.issued_at > now.saturating_add(TICKET_MAX_SKEW_SECS) {
             return Err(TicketError::NotYetValid);
         }
         if now >= self.expires_at {
@@ -199,7 +228,7 @@ impl TicketClaims {
     }
 
     fn check_shape(&self) -> Result<(), TicketError> {
-        if self.expires_at <= self.issued_at || self.expires_at - self.issued_at > TICKET_LIFETIME_SECS {
+        if self.expires_at.checked_sub(self.issued_at).is_none_or(|lifetime| lifetime <= 0 || lifetime > TICKET_LIFETIME_SECS) {
             return Err(TicketError::LifetimeTooLong);
         }
         match (self.audience, self.cell) {
@@ -240,7 +269,7 @@ pub struct TicketPublicKey([u8; 32]);
 base64url_bytes!(TicketPublicKey, 32, "ticketPublicKey");
 
 impl TicketPublicKey {
-    pub fn verify(&self, text: &str, expected: Audience, now: i64) -> Result<TicketClaims, TicketError> {
+    pub fn verify(&self, text: &str, target: TicketTarget, now: i64) -> Result<TicketClaims, TicketError> {
         if text.len() > TICKET_TEXT_MAX_BYTES {
             return Err(DecodeError::BadText { field: "ticket" }.into());
         }
@@ -249,7 +278,7 @@ impl TicketPublicKey {
         let signature = decode_base64url(signature_text, "ticket")?;
         UnparsedPublicKey::new(&ED25519, &self.0).verify(&signing_input(&claims_bytes), &signature).map_err(|_| TicketError::BadSignature)?;
         let claims = TicketClaims::from_bytes(&claims_bytes)?;
-        claims.check(expected, now)?;
+        claims.check(target, now)?;
         Ok(claims)
     }
 }
@@ -275,7 +304,7 @@ impl TicketRequest {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "contract/")]
 pub struct TicketGrant {
-    pub ticket: String,
+    pub ticket: SecretText,
     pub audience: Audience,
     #[ts(type = "number")]
     pub expires_at: i64,

@@ -73,8 +73,11 @@ pub struct SymbolId(pub u32);
 pub struct Sequence(pub u64);
 
 impl Sequence {
-    pub const fn next(self) -> Sequence {
-        Sequence(self.0 + 1)
+    pub const fn next(self) -> Option<Sequence> {
+        match self.0.checked_add(1) {
+            Some(value) => Some(Sequence(value)),
+            None => None,
+        }
     }
 }
 

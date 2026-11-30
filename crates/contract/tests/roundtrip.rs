@@ -165,7 +165,7 @@ fn tickets_round_trip_through_signature_and_text() {
     assert_eq!(claims.expires_at() - claims.issued_at(), TICKET_LIFETIME_SECS);
     let text = signer(1).sign(&claims);
     assert!(text.len() <= TICKET_TEXT_MAX_BYTES);
-    let verified = signer(1).public_key().verify(&text, Audience::Gw, NOW + 59).unwrap();
+    let verified = signer(1).public_key().verify(&text, TicketTarget::Gw(CellId(3)), NOW + 59).unwrap();
     assert_eq!(verified, claims);
     assert_eq!((verified.account(), verified.device_key(), verified.cell()), (account(1), device(2), Some(CellId(3))));
 }
@@ -175,17 +175,21 @@ fn tickets_reject_expiry_audience_forgery_and_tampering() {
     let claims = gw_claims();
     let text = signer(1).sign(&claims);
     let key = signer(1).public_key();
-    assert_eq!(key.verify(&text, Audience::Gw, NOW + 60), Err(TicketError::Expired));
-    assert_eq!(key.verify(&text, Audience::Gw, NOW - 6), Err(TicketError::NotYetValid));
-    assert_eq!(key.verify(&text, Audience::Rt, NOW), Err(TicketError::WrongAudience));
-    assert_eq!(signer(2).public_key().verify(&text, Audience::Gw, NOW), Err(TicketError::BadSignature));
+    let cell = TicketTarget::Gw(CellId(3));
+    assert_eq!(key.verify(&text, cell, NOW + 60), Err(TicketError::Expired));
+    assert_eq!(key.verify(&text, cell, NOW - 6), Err(TicketError::NotYetValid));
+    assert_eq!(key.verify(&text, TicketTarget::Rt, NOW), Err(TicketError::WrongAudience));
+    assert_eq!(key.verify(&text, TicketTarget::Gw(CellId(7)), NOW), Err(TicketError::WrongCell));
+    assert_eq!(key.verify(&text, cell, i64::MIN), Err(TicketError::NotYetValid));
+    assert_eq!(key.verify(&text, cell, i64::MAX), Err(TicketError::Expired));
+    assert_eq!(signer(2).public_key().verify(&text, cell, NOW), Err(TicketError::BadSignature));
     let (claims_text, signature_text) = text.split_once('.').unwrap();
     let mut bytes = claims.to_bytes();
     bytes[5] ^= 1;
     let tampered = format!("{}.{signature_text}", base64url(&bytes));
-    assert_eq!(key.verify(&tampered, Audience::Gw, NOW), Err(TicketError::BadSignature));
-    assert!(matches!(key.verify(claims_text, Audience::Gw, NOW), Err(TicketError::Malformed(_))));
-    assert!(matches!(key.verify(&"a".repeat(TICKET_TEXT_MAX_BYTES + 1), Audience::Gw, NOW), Err(TicketError::Malformed(_))));
+    assert_eq!(key.verify(&tampered, cell, NOW), Err(TicketError::BadSignature));
+    assert!(matches!(key.verify(claims_text, cell, NOW), Err(TicketError::Malformed(_))));
+    assert!(matches!(key.verify(&"a".repeat(TICKET_TEXT_MAX_BYTES + 1), cell, NOW), Err(TicketError::Malformed(_))));
 }
 
 #[test]
@@ -198,6 +202,10 @@ fn ticket_shape_ties_cells_to_the_gateway_only() {
     let mut long_lived = rt.to_bytes();
     long_lived[TICKET_CLAIMS_BYTES - 8..].copy_from_slice(&(NOW + 61).to_le_bytes());
     assert_eq!(TicketClaims::from_bytes(&long_lived), Err(TicketError::LifetimeTooLong));
+    long_lived[TICKET_CLAIMS_BYTES - 16..TICKET_CLAIMS_BYTES - 8].copy_from_slice(&i64::MIN.to_le_bytes());
+    long_lived[TICKET_CLAIMS_BYTES - 8..].copy_from_slice(&i64::MAX.to_le_bytes());
+    assert_eq!(TicketClaims::from_bytes(&long_lived), Err(TicketError::LifetimeTooLong));
+    assert_eq!(TicketClaims::new(Audience::Rt, None, account(1), device(1), id, i64::MAX), Err(TicketError::LifetimeTooLong));
 }
 
 fn base64url(bytes: &[u8]) -> String {
@@ -279,6 +287,9 @@ fn ticket_requests_and_switches_have_fixed_signing_text() {
     assert_eq!(check_signed_at(1_000, 31_000), Ok(()));
     assert_eq!(check_signed_at(1_000, 31_001), Err(SignatureAgeError::Stale));
     assert_eq!(check_signed_at(10_001, 5_000), Err(SignatureAgeError::FromFuture));
+    assert_eq!(check_signed_at(i64::MIN, 1_764_460_800_000), Err(SignatureAgeError::Stale));
+    assert_eq!(check_signed_at(i64::MAX, i64::MAX), Ok(()));
+    assert_eq!(check_signed_at(i64::MAX, 0), Err(SignatureAgeError::FromFuture));
     assert!(DevicePublicKey::parse(&[2; 65]).is_none());
 }
 
@@ -413,7 +424,16 @@ fn key_bundles_round_trip_and_validate() {
 }
 
 #[test]
+fn sequences_stop_at_the_end_instead_of_wrapping() {
+    assert_eq!(Sequence(1).next(), Some(Sequence(2)));
+    assert_eq!(Sequence(u64::MAX).next(), None);
+}
+
+#[test]
 fn secrets_never_print() {
+    let grant = TicketGrant { ticket: SecretText::new("synthetic.bearer".to_owned()), audience: Audience::Rt, expires_at: NOW + 60, cell: None };
+    assert!(!format!("{grant:?}").contains("synthetic.bearer"));
+    assert_eq!(serde_json::to_string(&grant).unwrap(), r#"{"ticket":"synthetic.bearer","audience":"rt","expiresAt":1764460860,"cell":null}"#);
     let bundle_key = key("synthetic-app-key-9");
     let printed = format!("{bundle_key:?}");
     assert!(!printed.contains("synthetic-app-key-9"));

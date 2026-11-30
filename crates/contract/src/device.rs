@@ -45,9 +45,9 @@ pub enum SignatureAgeError {
 }
 
 pub fn check_signed_at(signed_at_ms: i64, now_ms: i64) -> Result<(), SignatureAgeError> {
-    if signed_at_ms > now_ms + DEVICE_SIGNATURE_MAX_SKEW_MS {
+    if signed_at_ms > now_ms.saturating_add(DEVICE_SIGNATURE_MAX_SKEW_MS) {
         Err(SignatureAgeError::FromFuture)
-    } else if now_ms - signed_at_ms > DEVICE_SIGNATURE_MAX_AGE_MS {
+    } else if now_ms.checked_sub(signed_at_ms).is_none_or(|age| age > DEVICE_SIGNATURE_MAX_AGE_MS) {
         Err(SignatureAgeError::Stale)
     } else {
         Ok(())
