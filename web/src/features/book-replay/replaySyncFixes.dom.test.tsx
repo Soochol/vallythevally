@@ -21,6 +21,7 @@ import { installMockWebSocket, renderWithProviders, stubFetch } from "../../test
 import { resetDomAfterEach } from "../../test/domSetup";
 import { BookWindow } from "../book/BookWindow";
 import { BrokersWindow } from "../brokers/BrokersWindow";
+import { OrderWindow } from "../order/OrderWindow";
 import { BASE, ORDER_BOOK, setupOrderEnv } from "../order/orderTestHarness";
 import { REPLAY_REASON } from "./replay";
 import { useProgramReplay } from "./useProgramReplay";
@@ -439,5 +440,128 @@ test("BookWindow renders ErrorState instead of stale pre-replay OrderBook when r
 
   await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("호가를 불러오지 못했습니다"));
   expect(screen.queryByTestId("price-ladder")).toBeNull();
+  view.client.clear();
+});
+
+const OHL_REPLAY_DAY: BookReplayDay = {
+  symbol: CODE,
+  date: "20261109",
+  coverage: "collected",
+  previousClose: BASE,
+  covered: [[540, 560]],
+  books: [
+    {
+      minute: 540,
+      asks: [[71_200, 120], [71_300, 100], [71_400, 90], [71_500, 80]],
+      bids: [[71_100, 150], [71_000, 140], [70_900, 130], [70_800, 120]],
+      totalAsk: 390,
+      totalBid: 540,
+    },
+    {
+      minute: 545,
+      asks: [[71_300, 110], [71_400, 95], [71_500, 80], [71_600, 70]],
+      bids: [[71_200, 130], [71_100, 120], [71_000, 110], [70_900, 100], [70_800, 90]],
+      totalAsk: 355,
+      totalBid: 550,
+    },
+  ],
+  trades: [
+    [540, secAt(9, 0, 5), 71_100, 10],
+    [542, secAt(9, 2, 10), 71_200, 15],
+    [543, secAt(9, 3, 15), 71_000, -12],
+    [546, secAt(9, 6, 5), 71_400, 20],
+    [547, secAt(9, 7, 10), 70_800, -18],
+  ],
+};
+
+function dayTagPricesIn(root: ParentNode) {
+  const priceOf = (kind: "open" | "high" | "low"): string | null =>
+    root.querySelector(`[data-testid="ladder-day-tag-${kind}"]`)?.closest(".mw-px")?.querySelector(".mw-px-num")?.textContent?.trim() ?? null;
+  return { open: priceOf("open"), high: priceOf("high"), low: priceOf("low") };
+}
+
+function setupOhlReplayEnv() {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.setSystemTime(Date.parse("2026-11-09T10:00:00+09:00"));
+  setupOrderEnv();
+  const baseFetch = globalThis.fetch;
+  stubFetch((call) => {
+    if (call.pathname === "/api/book-replay/access") return { body: { available: true } };
+    if (call.pathname === `/api/symbols/${CODE}/book-replay`) return { body: OHL_REPLAY_DAY };
+    if (call.pathname === `/api/symbols/${CODE}/day-summary`) {
+      return {
+        body: {
+          symbol: CODE,
+          venue: call.url.searchParams.get("venue") ?? "combined",
+          price: BASE,
+          open: 70_000,
+          high: 70_200,
+          low: 69_800,
+          volume: 1_230_000,
+          tradeValueWon: 86_000_000_000,
+          previousClose: BASE,
+          t: unixKst("2026-11-09", "10:00:00"),
+        },
+      };
+    }
+    return baseFetch(call.url.href, { method: call.method, headers: call.headers, body: call.rawBody ?? undefined });
+  });
+  useLayoutStore.setState((s) => ({
+    ...s,
+    layout: {
+      ...s.layout,
+      windows: [
+        { id: windowId("cell-0"), link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "5m", chartSettings: DEFAULT_CHART_SETTINGS },
+        { id: windowId("book"), link: "a", kind: "book" },
+        { id: windowId("order"), link: "a", kind: "order", venue: "krx" },
+      ],
+    },
+  }));
+}
+
+test("BookWindow and OrderWindow display cursor running O/H/L badges during replay and update on forward and backward seek", async () => {
+  setupOhlReplayEnv();
+  const view = renderWithProviders(
+    <>
+      <BookWindow id={windowId("book")} />
+      <OrderWindow id={windowId("order")} />
+    </>,
+  );
+
+  await waitFor(() => {
+    expect(dayTagPricesIn(screen.getByTestId("book-window"))).toEqual({ open: "70,000", high: "70,200", low: "69,800" });
+    expect(dayTagPricesIn(screen.getByTestId("order-window"))).toEqual({ open: "70,000", high: "70,200", low: "69,800" });
+  });
+
+  await act(async () => {
+    useUiStore.getState().setBookReplay(true);
+    useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-09", "09:00:00"), "5m"), 71_000);
+  });
+
+  await waitFor(() => {
+    expect(screen.getByTestId("book-window").getAttribute("data-replay")).toBe("past");
+    expect(screen.getByTestId("order-window").getAttribute("data-replay")).toBe("past");
+    expect(dayTagPricesIn(screen.getByTestId("book-window"))).toEqual({ open: "71,100", high: "71,200", low: "71,000" });
+    expect(dayTagPricesIn(screen.getByTestId("order-window"))).toEqual({ open: "71,100", high: "71,200", low: "71,000" });
+  });
+
+  await act(async () => {
+    useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-09", "09:05:00"), "5m"), 70_800);
+  });
+
+  await waitFor(() => {
+    expect(dayTagPricesIn(screen.getByTestId("book-window"))).toEqual({ open: "71,100", high: "71,400", low: "70,800" });
+    expect(dayTagPricesIn(screen.getByTestId("order-window"))).toEqual({ open: "71,100", high: "71,400", low: "70,800" });
+  });
+
+  await act(async () => {
+    useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-09", "09:00:00"), "5m"), 71_000);
+  });
+
+  await waitFor(() => {
+    expect(dayTagPricesIn(screen.getByTestId("book-window"))).toEqual({ open: "71,100", high: "71,200", low: "71,000" });
+    expect(dayTagPricesIn(screen.getByTestId("order-window"))).toEqual({ open: "71,100", high: "71,200", low: "71,000" });
+  });
+
   view.client.clear();
 });

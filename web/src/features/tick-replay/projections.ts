@@ -76,6 +76,7 @@ export function projectTickReplayBook(
     },
     lastPrice: currentFrame.price,
     previousClose: session.previousClose,
+    dayPrices: { open: currentFrame.dayOpen, high: currentFrame.dayHigh, low: currentFrame.dayLow },
     venueScope: venueScopeOf(active),
     trades: currentFrame.recentTrades.slice(0, MAX_BOOK_REPLAY_TRADES).map(toBookTradeRow),
   };

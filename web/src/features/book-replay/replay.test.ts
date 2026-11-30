@@ -72,3 +72,91 @@ test("수집 호가가 없는 봉은 이유마다 다른 글을 준다", () => {
   expect(reason(DAY, barInterval(at(8, 50), "5m"))).toBe("이 시각의 수집 호가가 없습니다");
   expect(reason({ ...DAY, ...empty })).toBe("이 시각의 수집 호가가 없습니다");
 });
+
+test("복기 커서 시각까지의 누적 시·고·저가를 계산하고 앞뒤 이동 시 미래 체결이 섞이지 않는다", () => {
+  const day: BookReplayDay = {
+    symbol: "005930",
+    date: "20261123",
+    coverage: "collected",
+    previousClose: 70_000,
+    covered: [[540, 600]],
+    books: [
+      { minute: 540, asks: [[71_200, 30]], bids: [[71_100, 60]], totalAsk: 30, totalBid: 60 },
+      { minute: 545, asks: [[71_500, 30]], bids: [[71_400, 60]], totalAsk: 30, totalBid: 60 },
+      { minute: 550, asks: [[70_900, 30]], bids: [[70_800, 60]], totalAsk: 30, totalBid: 60 },
+    ],
+    trades: [
+      [540, 32_400, 0, 1],
+      [540, 32_401, -100, 1],
+      [540, 32_402, Number.NaN, 1],
+      [541, 32_461, 71_100, 10],
+      [542, 32_521, 71_200, 5],
+      [543, 32_581, 71_000, -4],
+      [546, 32_761, 71_500, 8],
+      [551, 33_061, 70_700, -9],
+    ],
+  };
+
+  const beforeValid = replayView(day, barInterval(at(9, 0), "1m"), LATER);
+  expect(beforeValid.kind === "past" && beforeValid.dayPrices).toEqual({ open: null, high: null, low: null });
+
+  const at0901 = replayView(day, barInterval(at(9, 1), "1m"), LATER);
+  expect(at0901.kind === "past" && at0901.dayPrices).toEqual({ open: 71_100, high: 71_100, low: 71_100 });
+
+  const at0900Five = replayView(day, fiveMinutes(9, 0), LATER);
+  expect(at0900Five.kind === "past" && at0900Five.dayPrices).toEqual({ open: 71_100, high: 71_200, low: 71_000 });
+
+  const at0905Five = replayView(day, fiveMinutes(9, 5), LATER);
+  expect(at0905Five.kind === "past" && at0905Five.dayPrices).toEqual({ open: 71_100, high: 71_500, low: 71_000 });
+
+  const at0910Five = replayView(day, fiveMinutes(9, 10), LATER);
+  expect(at0910Five.kind === "past" && at0910Five.dayPrices).toEqual({ open: 71_100, high: 71_500, low: 70_700 });
+
+  const seekBack = replayView(day, fiveMinutes(9, 0), LATER);
+  expect(seekBack.kind === "past" && seekBack.dayPrices).toEqual({ open: 71_100, high: 71_200, low: 71_000 });
+
+  const emptyTrades = replayView({ ...day, trades: [] }, fiveMinutes(9, 0), LATER);
+  expect(emptyTrades.kind === "past" && emptyTrades.dayPrices).toEqual({ open: null, high: null, low: null });
+});
+
+test("09:00 이후부터 수집된 날은 시가를 비우고 고·저가만 주며 09:00 이하 시작은 시가를 유지한다", () => {
+  const lateDay: BookReplayDay = {
+    symbol: "005930",
+    date: "20261123",
+    coverage: "collected",
+    previousClose: 70_000,
+    venueScope: "krx_archive",
+    covered: [[545, 600]],
+    books: [{ minute: 545, asks: [[71_300, 20]], bids: [[71_200, 30]], totalAsk: 20, totalBid: 30 }],
+    trades: [
+      [545, 32_700, 71_200, 10],
+      [546, 32_760, 71_400, 15],
+      [547, 32_820, 71_000, -5],
+    ],
+  };
+
+  const lateView = replayView(lateDay, fiveMinutes(9, 5), LATER);
+  expect(lateView.kind === "past" && lateView.dayPrices).toEqual({ open: null, high: 71_400, low: 71_000 });
+
+  const preMarketDay: BookReplayDay = {
+    ...lateDay,
+    venueScope: undefined,
+    covered: [[480, 600]],
+    books: [{ minute: 480, asks: [[70_900, 10]], bids: [[70_800, 10]], totalAsk: 10, totalBid: 10 }],
+    trades: [
+      [480, 28_800, 70_800, 10],
+      [546, 32_760, 71_400, 15],
+    ],
+  };
+  const preMarketView = replayView(preMarketDay, fiveMinutes(9, 5), LATER);
+  expect(preMarketView.kind === "past" && preMarketView.dayPrices).toEqual({ open: 70_800, high: 71_400, low: 70_800 });
+
+  const exactOpenDay: BookReplayDay = {
+    ...lateDay,
+    venueScope: undefined,
+    covered: [[540, 600]],
+    books: [{ minute: 540, asks: [[71_300, 20]], bids: [[71_200, 30]], totalAsk: 20, totalBid: 30 }],
+  };
+  const exactOpenView = replayView(exactOpenDay, fiveMinutes(9, 5), LATER);
+  expect(exactOpenView.kind === "past" && exactOpenView.dayPrices).toEqual({ open: 71_200, high: 71_400, low: 71_000 });
+});

@@ -5,6 +5,7 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { BarInterval } from "../../chart/crosshairSync";
 import { toChartTime } from "../../chart/time";
 import type { BookView } from "../book/bookModel";
+import type { DayPrices } from "../market-window/PriceLadder";
 import type { TradeRow } from "../trades/tape";
 
 export type ReplayView =
@@ -16,6 +17,7 @@ export type ReplayView =
       readonly book: BookView;
       readonly lastPrice: number | null;
       readonly previousClose: number | null;
+      readonly dayPrices: DayPrices;
       readonly venueScope?: ReplayVenueScope;
       readonly trades: readonly TradeRow[];
     };
@@ -32,6 +34,62 @@ export const REPLAY_REASON = {
 } as const;
 
 const MAX_REPLAY_TRADES = 10;
+const REGULAR_OPEN_MINUTE = 9 * 60;
+const EMPTY_DAY_PRICES: DayPrices = { open: null, high: null, low: null };
+
+interface TradeOhlPrefix {
+  readonly open: number | null;
+  readonly high: Float64Array;
+  readonly low: Float64Array;
+}
+
+const tradeOhlCache = new WeakMap<BookReplayDay, TradeOhlPrefix>();
+
+function buildTradeOhlPrefix(trades: readonly [number, number, number, number][]): TradeOhlPrefix {
+  const high = new Float64Array(trades.length);
+  const low = new Float64Array(trades.length);
+  let open: number | null = null;
+  let max = 0;
+  let min = 0;
+  for (let index = 0; index < trades.length; index++) {
+    const price = trades[index]![2];
+    if (Number.isFinite(price) && price > 0) {
+      if (open === null) {
+        open = price;
+        max = price;
+        min = price;
+      } else {
+        if (price > max) max = price;
+        if (price < min) min = price;
+      }
+    }
+    high[index] = max;
+    low[index] = min;
+  }
+  return { open, high, low };
+}
+
+function tradeOhlPrefixOf(day: BookReplayDay): TradeOhlPrefix {
+  let prefix = tradeOhlCache.get(day);
+  if (prefix === undefined) {
+    prefix = buildTradeOhlPrefix(day.trades);
+    tradeOhlCache.set(day, prefix);
+  }
+  return prefix;
+}
+
+function runningDayPrices(day: BookReplayDay, tradeCount: number, firstStart: number): DayPrices {
+  if (tradeCount === 0) return EMPTY_DAY_PRICES;
+  const prefix = tradeOhlPrefixOf(day);
+  const high = prefix.high[tradeCount - 1]!;
+  const low = prefix.low[tradeCount - 1]!;
+  if (high === 0 || low === 0) return EMPTY_DAY_PRICES;
+  return {
+    open: firstStart > REGULAR_OPEN_MINUTE ? null : prefix.open,
+    high,
+    low,
+  };
+}
 
 const pad2 = (value: number): string => String(value).padStart(2, "0");
 
@@ -72,7 +130,7 @@ function lastBookAtOrBefore(books: readonly BookReplayBook[], minute: number): B
   return lo > 0 ? books[lo - 1]! : null;
 }
 
-function recentTradesAtOrBefore(trades: readonly [number, number, number, number][], minute: number): TradeRow[] {
+function countTradesAtOrBefore(trades: readonly [number, number, number, number][], minute: number): number {
   let lo = 0;
   let hi = trades.length;
   while (lo < hi) {
@@ -80,9 +138,13 @@ function recentTradesAtOrBefore(trades: readonly [number, number, number, number
     if (trades[mid]![0] <= minute) lo = mid + 1;
     else hi = mid;
   }
-  const start = Math.max(0, lo - MAX_REPLAY_TRADES);
+  return lo;
+}
+
+function recentTradesAt(trades: readonly [number, number, number, number][], count: number): TradeRow[] {
+  const start = Math.max(0, count - MAX_REPLAY_TRADES);
   const rows: TradeRow[] = [];
-  for (let index = lo - 1; index >= start; index--) {
+  for (let index = count - 1; index >= start; index--) {
     const [, secondOfDay, price, signedQty] = trades[index]!;
     rows.push({
       kind: "trade",
@@ -174,7 +236,8 @@ export function replayView(day: BookReplayDay, bar: BarInterval, now: UnixSecond
   if (!isCovered(day.covered, minute)) return { kind: "none", reason: REPLAY_REASON.gap };
   const book = lastBookAtOrBefore(day.books, minute);
   if (book === null) return { kind: "none", reason: REPLAY_REASON.beforeFirstCovered };
-  const trades = recentTradesAtOrBefore(day.trades, minute);
+  const tradeCount = countTradesAtOrBefore(day.trades, minute);
+  const trades = recentTradesAt(day.trades, tradeCount);
   return {
     kind: "past",
     at,
@@ -188,6 +251,7 @@ export function replayView(day: BookReplayDay, bar: BarInterval, now: UnixSecond
     },
     lastPrice: trades[0]?.price ?? null,
     previousClose: usablePreviousClose(day.previousClose),
+    dayPrices: runningDayPrices(day, tradeCount, firstStart),
     venueScope: day.venueScope,
     trades,
   };
