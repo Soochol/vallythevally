@@ -15,12 +15,18 @@ const SIGNED_IN: AccountStatus = {
 };
 const SETUP_PATHS = ["/api/layouts", "/api/watchlists", "/api/ui-state"];
 const HEADINGS = [/하루 수백만 틱/, /틱이 모이면/, /지나간 1초를/, /한 종목에서/, /이제, 당신의 틱을/];
+const CAPTION_FIGURES = ["FIG.01", "FIG.02", "FIG.03", "FIG.04", "FIG.05"] as const;
+const CLOCK_PATTERN = /^\d{2}:\d{2}:\d{2}\.\d{3}$/;
 
 const route = (method: string, pathname: string) => (url: URL, request: { method(): string }) => url.pathname === pathname && request.method() === method;
 const setupCalls = (scenario: Scenario) => scenario.requests.filter((r) => SETUP_PATHS.includes(new URL(r.url()).pathname));
 const landing = (page: Page) => page.getByTestId("landing");
+const headerBar = (page: Page) => page.getByRole("banner");
 const story = (page: Page) => page.getByRole("region", { name: "스크롤 이야기" });
+const pageShortcuts = (page: Page) => page.getByRole("region", { name: "페이지 바로가기" });
 const rail = (page: Page) => page.getByRole("list", { name: "장 이동" });
+const caption = (page: Page) => story(page).locator(".landing-caption");
+const replayClock = (page: Page) => story(page).locator(".landing-clock");
 const loginButton = (page: Page) => page.getByRole("button", { name: "로그인", exact: true });
 const ctaLoginButton = (page: Page) => page.getByRole("button", { name: "로그인하고 시작하기", exact: true });
 const loginDialog = (page: Page) => page.getByRole("dialog", { name: "로그인", exact: true });
@@ -59,6 +65,8 @@ test.describe("1440×900", () => {
     await expect(page.getByRole("heading", { level: 1, name: HEADINGS[0] })).toBeVisible();
     await expect(page.getByText("체결과 호가는 읽기도 전에 지나갑니다. tikk은 그 틱을 하나도 버리지 않고, 읽을 수 있는 모양으로 세웁니다.", { exact: true })).toBeVisible();
     await expect(rail(page).getByRole("button").nth(0)).toHaveAttribute("aria-current", "step");
+    await expect(caption(page)).toHaveAttribute("aria-hidden", "true");
+    await expect(caption(page)).toContainText(CAPTION_FIGURES[0]);
     await expect(serverNote(page)).not.toBeInViewport();
     await shot(page, "landing-desktop.png");
 
@@ -68,6 +76,12 @@ test.describe("1440×900", () => {
       await expect(loginButton(page)).toBeInViewport();
       await expect(page.getByRole("heading", { name: HEADINGS[step - 1]! })).toBeVisible();
       await expect(rail(page).getByRole("button").nth(step - 1)).toHaveAttribute("aria-current", "step");
+      await expect(caption(page)).toHaveAttribute("aria-hidden", "true");
+      await expect(caption(page)).toContainText(CAPTION_FIGURES[step - 1]!);
+      if (step === 3) {
+        await expect(replayClock(page)).toHaveText(CLOCK_PATTERN);
+        await shot(page, "landing-chapter3-desktop.png");
+      }
     }
     const fieldCanvas = story(page).locator("canvas.landing-field");
     await expect(fieldCanvas).toHaveCount(1);
@@ -123,16 +137,34 @@ test.describe("1440×900", () => {
     await expect(serverNote(page)).toBeInViewport();
   });
 
-  test("5장 CTA: 로그인 상태 /home에서는 작업 영역 열기 링크가 보인다", async ({ page, scenario }) => {
+  test("로그인 상태 /home에서는 작업 영역 열기·바로가기·장별 설명·서버 안내가 동작한다", async ({ page, scenario }) => {
     scenario.live.account = SIGNED_IN;
     await page.goto("/home");
+    await expect(landing(page)).toBeVisible();
+    await expect(headerBar(page).getByRole("link", { name: "작업 영역 열기", exact: true })).toBeVisible();
+    await expect(loginButton(page)).toHaveCount(0);
+    await expect(pageShortcuts(page).getByRole("link")).toHaveCount(5);
+
+    await scrollTo(page, 2.2);
+    await expect(story(page)).toHaveAttribute("data-step", "3");
+    await expect(caption(page)).toContainText(CAPTION_FIGURES[2]);
+    await expect(replayClock(page)).toHaveText(CLOCK_PATTERN);
+
     await scrollTo(page, 4.2);
     await expect(story(page)).toHaveAttribute("data-step", "5");
-
+    await expect(caption(page)).toContainText(CAPTION_FIGURES[4]);
     const workspaceLink = story(page).getByRole("link", { name: "작업 영역 열기", exact: true });
     await expect(workspaceLink).toBeVisible();
     await expect(workspaceLink).toHaveAttribute("href", "/");
     await expect(ctaLoginButton(page)).toHaveCount(0);
+    await shot(page, "landing-home-desktop.png");
+
+    await page.getByRole("link", { name: "서버에 가는 것 보기", exact: true }).click();
+    await expect(serverNote(page)).toBeInViewport();
+
+    const overflow = await horizontalOverflow(page);
+    expect(overflow.document).toBeLessThanOrEqual(1440);
+    expect(overflow.landing).toBeLessThanOrEqual(1440);
   });
 
   test("로그인 단추가 창을 열고 Esc로 닫으면 초점이 단추로 돌아온다. 창 밖을 눌러도 닫힌다", async ({ page, scenario }) => {
@@ -249,6 +281,7 @@ test.describe("1440×900", () => {
     await expect(page.getByText("스크롤", { exact: true })).toHaveCount(0);
     await expect(page.locator(".landing-progress")).toHaveCount(0);
     await expect(page.locator(".landing-rail")).toHaveCount(0);
+    await expect(page.locator(".landing-caption")).toHaveCount(0);
     await expect(loginButton(page)).toBeVisible();
     await shot(page, "landing-reduced-motion-desktop.png");
     await scrollToEnd(page);
@@ -274,6 +307,9 @@ test.describe("390×844", () => {
       await expect(heading).toBeVisible();
       await expectInsideWidth(heading, 390);
       expect(await heading.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await expect(caption(page)).toBeVisible();
+      await expect(caption(page)).toContainText(CAPTION_FIGURES[step - 1]!);
+      await expectInsideWidth(caption(page), 390);
       const overflow = await horizontalOverflow(page);
       expect(overflow.document).toBeLessThanOrEqual(390);
       expect(overflow.landing).toBeLessThanOrEqual(390);

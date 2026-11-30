@@ -5,9 +5,10 @@ interface ParticleFieldProps {
   readonly containerRef: RefObject<HTMLElement | null>;
   readonly storyRef: RefObject<HTMLElement | null>;
   readonly progressRef: RefObject<number>;
+  readonly clockRef: RefObject<HTMLSpanElement | null>;
 }
 
-export function ParticleField({ containerRef, storyRef, progressRef }: ParticleFieldProps) {
+export function ParticleField({ containerRef, storyRef, progressRef, clockRef }: ParticleFieldProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useParticleField({
@@ -15,6 +16,7 @@ export function ParticleField({ containerRef, storyRef, progressRef }: ParticleF
     containerRef,
     storyRef,
     progressRef,
+    clockRef,
     enabled: true,
   });
 
