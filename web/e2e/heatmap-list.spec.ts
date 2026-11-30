@@ -46,6 +46,26 @@ test("리스트 탭은 미니 일봉 캔들 없이 24px 행과 등락 강도 헤
   await expect(listGroup(page, "반도체").locator(".hm-list-head")).toHaveAttribute("data-level", "3");
   await expect(listGroup(page, "지주").locator(".hm-list-head")).toHaveAttribute("data-level", "0");
 
+  const chipsHead = listGroup(page, "반도체").locator(".hm-list-head");
+  expect((await chipsHead.boundingBox())!.height).toBeLessThanOrEqual(22);
+  const headStyle = await chipsHead.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { backgroundColor: s.backgroundColor, boxShadow: s.boxShadow };
+  });
+  expect(headStyle.backgroundColor).toBe("rgba(0, 0, 0, 0)");
+  expect(headStyle.boxShadow).toBe("none");
+
+  const bentoPadding = await listGroup(page, "반도체").evaluate((el) => {
+    const prev = document.documentElement.dataset.style;
+    document.documentElement.dataset.style = "bento";
+    const s = getComputedStyle(el);
+    const pad = { top: s.paddingTop, right: s.paddingRight, bottom: s.paddingBottom, left: s.paddingLeft };
+    if (prev === undefined) delete document.documentElement.dataset.style;
+    else document.documentElement.dataset.style = prev;
+    return pad;
+  });
+  expect(bentoPadding).toEqual({ top: "0px", right: "0px", bottom: "0px", left: "0px" });
+
   const barRequests = scenario.requests
     .map((req) => new URL(req.url()))
     .filter((url) => url.pathname === "/api/bars" && url.searchParams.get("period") === "D" && url.searchParams.get("limit") === "15");
