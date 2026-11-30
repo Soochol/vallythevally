@@ -90,6 +90,7 @@ export function useTickReplayScrubber(
   const scrubberRef = useRef<HTMLDivElement>(null);
   const scrubbingRef = useRef(false);
 
+  const runId = active?.runId ?? null;
   const session = active?.session ?? null;
   const engine = active?.engine ?? null;
   const activeSecond = active?.control.activeSecond ?? PREMARKET_START_MIN * 60;
@@ -101,7 +102,7 @@ export function useTickReplayScrubber(
   const spanSec = Math.max(1, endSec - startSec);
 
   useEffect(() => {
-    if (active === null) {
+    if (runId === null) {
       scrubbingRef.current = false;
       return;
     }
@@ -133,7 +134,7 @@ export function useTickReplayScrubber(
     return engine.subscribeFrame((frame: ReplayEngineFrame) => {
       paintValues(frame.cursorMs / 1_000, frame.inGap, frame.singlePrice);
     });
-  }, [active !== null, engine, startSec, spanSec, withMs]);
+  }, [runId, engine, startSec, spanSec, withMs]);
 
   const scrubFromClientX = (clientX: number, targetEl: HTMLDivElement) => {
     if (!engine) return;
@@ -247,7 +248,6 @@ export function TickSpeedMenu({ active }: { readonly active: ActiveTickReplaySta
                     type="button"
                     role="menuitemradio"
                     aria-checked={selected}
-                    aria-pressed={selected}
                     onClick={() => setTimeSpeed(sp)}
                   >
                     {`${sp}x`}
@@ -265,7 +265,6 @@ export function TickSpeedMenu({ active }: { readonly active: ActiveTickReplaySta
                     type="button"
                     role="menuitemradio"
                     aria-checked={selected}
-                    aria-pressed={selected}
                     onClick={() => setTickRate(rate)}
                   >
                     {`${rate}틱/s`}
