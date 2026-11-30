@@ -216,3 +216,46 @@ test("종목과 종목 사이에만 옅은 1px 선이 있고 줄 높이는 그�
     { code: "000660", line: true, height: 32 },
   ]);
 });
+
+test("미연결 관심종목에서는 방향키가 차트 종목을 바꾸지 않고 선택 줄과 초점을 위아래로 옮긴다", async ({ scenario, page }) => {
+  scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: THREE, groups: [] }] });
+  await open(page, "005930");
+  await pressHead(page, 3);
+  await page.keyboard.press("ArrowDown");
+  await expect(main(page, "005930")).toHaveAttribute("aria-current", "true");
+  await expect(main(page, "005930")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(main(page, "086520")).toHaveAttribute("aria-current", "true");
+  await expect(main(page, "086520")).toBeFocused();
+  await expect(main(page, "005930")).not.toHaveAttribute("aria-current", "true");
+  await page.keyboard.press("ArrowDown");
+  await expect(main(page, "005935")).toHaveAttribute("aria-current", "true");
+  await expect(main(page, "005935")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(main(page, "005935")).toHaveAttribute("aria-current", "true");
+  await page.keyboard.press("ArrowUp");
+  await expect(main(page, "086520")).toHaveAttribute("aria-current", "true");
+  await expect(main(page, "086520")).toBeFocused();
+  await showsSymbol(page, "삼성전자");
+});
+
+test("미연결 관심종목에서 방향키를 누르고 있다 떼면 마지막 줄 선택이 유지된다", async ({ scenario, page }) => {
+  scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: FOUR, groups: [] }] });
+  await page.clock.install();
+  await open(page, "005930");
+  await expect(row(page, "000660")).toContainText("SK하이닉스");
+  await pressHead(page, 4);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await page.keyboard.down("ArrowDown");
+  await expect(main(page, "005930")).toHaveAttribute("aria-current", "true");
+  await page.keyboard.down("ArrowDown");
+  await page.keyboard.down("ArrowDown");
+  await expect(main(page, "005935")).toHaveAttribute("aria-current", "true");
+  await page.keyboard.up("ArrowDown");
+  await expect(main(page, "005935")).toHaveAttribute("aria-current", "true");
+  await expect(main(page, "005935")).toBeFocused();
+  await page.clock.resume();
+  await page.keyboard.press("ArrowDown");
+  await expect(main(page, "000660")).toHaveAttribute("aria-current", "true");
+  await showsSymbol(page, "삼성전자");
+});

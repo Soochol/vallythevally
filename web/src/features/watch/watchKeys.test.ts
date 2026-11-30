@@ -222,6 +222,27 @@ test("차트 없는 연동 색에 묶인 관심종목의 방향키 이동은 gro
   expect(resolveWatchRow(watchlist, rows, -1, { previewKey: null, focusedKey: null })).toEqual(rows[0]);
 });
 
+test("미연결 관심종목의 방향키 이동은 차트 종목이 아니라 선택된 줄을 기준으로 다음·이전 줄을 고른다", () => {
+  const cell = windowId("cell-0");
+  const watchlist = windowId("watchlist");
+  useLayoutStore.getState().load(structuredClone(DEFAULT_LAYOUT));
+  useLayoutStore.getState().setSymbol(cell, { code: "005930" });
+  useSelectionStore.setState({ activeCell: cell });
+
+  const rows = [
+    { code: "005930", groupId: null },
+    { code: "086520", groupId: null },
+    { code: "005935", groupId: null },
+  ];
+  expect(resolveWatchRow(watchlist, rows, 1, { previewKey: null, selectedKey: null, focusedKey: null })).toEqual(rows[0]);
+  expect(resolveWatchRow(watchlist, rows, -1, { previewKey: null, selectedKey: null, focusedKey: null })).toEqual(rows[2]);
+  expect(resolveWatchRow(watchlist, rows, 1, { previewKey: null, selectedKey: rowKey(rows[1]!), focusedKey: null })).toEqual(rows[2]);
+  expect(resolveWatchRow(watchlist, rows, -1, { previewKey: null, selectedKey: rowKey(rows[1]!), focusedKey: null })).toEqual(rows[0]);
+  expect(resolveWatchRow(watchlist, rows, 1, { previewKey: null, selectedKey: rowKey(rows[2]!), focusedKey: null })).toBeNull();
+  expect(resolveWatchRow(watchlist, rows, -1, { previewKey: null, selectedKey: rowKey(rows[0]!), focusedKey: null })).toBeNull();
+  expect(resolveWatchRow(watchlist, rows, 1, { previewKey: rowKey(rows[1]!), selectedKey: rowKey(rows[0]!), focusedKey: null })).toEqual(rows[2]);
+});
+
 test("showToast 같은 무관한 selection 변경 뒤 ActiveRowStore 줄 스냅숏 알림 횟수는 0이고 종목 전환은 바뀐 두 줄만 깨운다", () => {
   const cell = windowId("cell-0");
   const watchlist = windowId("watchlist");

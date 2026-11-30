@@ -9,7 +9,7 @@ import { isTypingTarget } from "../../lib/typingTarget";
 import { rowKey, type WatchRowRef, watchSections } from "../../lib/watchlist";
 import { activeWatchWindow, registerWatchWindow } from "../../stores/activeWindow";
 import { useAccountStore } from "../../stores/account";
-import { useLayoutStore, watchedSymbol } from "../../stores/layout";
+import { type EditableLayout, useLayoutStore, watchedSymbol } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { ownsChartKeyboard } from "../overlay/topLayer";
 import { useWizardStore, wizardVisible } from "../setup-wizard/wizardOpen";
@@ -94,12 +94,14 @@ export function createActiveRowStore(initial: ActiveWatchTarget = { kind: "none"
   };
 }
 
+const isUnlinkedSender = (layout: EditableLayout, sender: WindowId | null): boolean =>
+  sender !== null && layout.windows.find((w) => w.id === sender)?.link === null;
+
 export function watchActiveTarget(sender: WindowId | null, previewKey: string | null, selectedKey: string | null): ActiveWatchTarget {
   if (previewKey !== null) return { kind: "row", key: previewKey };
   const layoutState = useLayoutStore.getState();
-  if (sender !== null) {
-    const win = layoutState.layout.windows.find((w) => w.id === sender);
-    if (win && win.link === null) return selectedKey === null ? { kind: "none" } : { kind: "row", key: selectedKey };
+  if (isUnlinkedSender(layoutState.layout, sender)) {
+    return selectedKey === null ? { kind: "none" } : { kind: "row", key: selectedKey };
   }
   const watched = watchedSymbol(layoutState.layout, sender, useSelectionStore.getState().activeCell, layoutState.groupSymbols);
   return watched === null ? { kind: "none" } : { kind: "code", code: watched };
@@ -223,12 +225,15 @@ export function visibleWatchRows(list: Watchlist, collapsed: readonly string[]):
 export function nextWatchRow(
   rows: readonly WatchRowRef[],
   step: -1 | 1,
-  state: { previewKey: string | null; watched: SymbolCode | null; focusedKey: string | null },
+  state: { previewKey: string | null; selectedKey?: string | null; watched: SymbolCode | null; focusedKey: string | null },
 ): WatchRowRef | null {
   if (rows.length === 0) return null;
   let at = -1;
   if (state.previewKey !== null) {
     at = rows.findIndex((row) => rowKey(row) === state.previewKey);
+  }
+  if (at < 0 && state.selectedKey != null) {
+    at = rows.findIndex((row) => rowKey(row) === state.selectedKey);
   }
   if (at < 0 && state.watched !== null) {
     if (state.focusedKey !== null) {
@@ -247,11 +252,19 @@ export function resolveWatchRow(
   sender: WindowId,
   rows: readonly WatchRowRef[],
   step: -1 | 1,
-  state: { previewKey: string | null; focusedKey: string | null },
+  state: { previewKey: string | null; selectedKey?: string | null; focusedKey: string | null },
 ): WatchRowRef | null {
   const { layout, groupSymbols } = useLayoutStore.getState();
+  if (isUnlinkedSender(layout, sender)) {
+    return nextWatchRow(rows, step, {
+      previewKey: state.previewKey,
+      selectedKey: state.selectedKey ?? null,
+      watched: null,
+      focusedKey: state.focusedKey,
+    });
+  }
   const watched = watchedSymbol(layout, sender, useSelectionStore.getState().activeCell, groupSymbols);
-  return nextWatchRow(rows, step, { previewKey: state.previewKey, watched, focusedKey: state.focusedKey });
+  return nextWatchRow(rows, step, { previewKey: state.previewKey, selectedKey: null, watched, focusedKey: state.focusedKey });
 }
 
 export function watchKeyStep(event: WatchKeyEvent): -1 | 1 | null {
@@ -296,10 +309,11 @@ interface UseWatchKeysOptions {
   collapsed: readonly string[];
   scroller: RefObject<HTMLElement | null>;
   preview: RowPreviewStore;
+  selection: RowPreviewStore;
   revealOffscreen?: (key: string) => boolean;
 }
 
-export function useWatchKeys({ enabled, sender, list, collapsed, scroller, preview, revealOffscreen }: UseWatchKeysOptions) {
+export function useWatchKeys({ enabled, sender, list, collapsed, scroller, preview, selection, revealOffscreen }: UseWatchKeysOptions) {
   const queryClient = useQueryClient();
   const latest = useRef({ list, collapsed, revealOffscreen });
   latest.current = { list, collapsed, revealOffscreen };
@@ -317,10 +331,15 @@ export function useWatchKeys({ enabled, sender, list, collapsed, scroller, previ
       }
     };
 
-    const openSymbol = (code: SymbolCode) => {
+    const commitRow = (row: WatchRowRef) => {
+      const layoutStore = useLayoutStore.getState();
+      if (isUnlinkedSender(layoutStore.layout, sender)) {
+        selection.set(rowKey(row));
+        return;
+      }
       const cellId = useSelectionStore.getState().activeCell;
-      const info = queryClient.getQueryData<SymbolInfo>(symbolInfoQuery(code).queryKey);
-      const { notice } = useLayoutStore.getState().sendSymbol(sender, cellId, info ?? { code });
+      const info = queryClient.getQueryData<SymbolInfo>(symbolInfoQuery(row.code).queryKey);
+      const { notice } = layoutStore.sendSymbol(sender, cellId, info ?? { code: row.code });
       if (notice) useSelectionStore.getState().showToast(notice);
     };
 
@@ -329,7 +348,7 @@ export function useWatchKeys({ enabled, sender, list, collapsed, scroller, previ
       const target = pending;
       pending = null;
       clearTimer();
-      openSymbol(target.code);
+      commitRow(target);
       preview.set(null);
     };
 
@@ -349,6 +368,7 @@ export function useWatchKeys({ enabled, sender, list, collapsed, scroller, previ
       if (rows.length > 0) event.preventDefault();
       const next = resolveWatchRow(sender, rows, step, {
         previewKey: preview.get(),
+        selectedKey: selection.get(),
         focusedKey: focusedRowKey(scroller.current),
       });
       if (next === null) return;
@@ -363,7 +383,7 @@ export function useWatchKeys({ enabled, sender, list, collapsed, scroller, previ
       }
       pending = null;
       clearTimer();
-      openSymbol(next.code);
+      commitRow(next);
       preview.set(null);
       focusAndRevealRow(scroller.current, key, latest.current.revealOffscreen);
     };
@@ -387,5 +407,5 @@ export function useWatchKeys({ enabled, sender, list, collapsed, scroller, previ
       window.removeEventListener("blur", commitPending);
       window.removeEventListener("pointerdown", onPointerDown, true);
     };
-  }, [enabled, sender, scroller, queryClient, preview]);
+  }, [enabled, sender, scroller, queryClient, preview, selection]);
 }
