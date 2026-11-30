@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
-use contract::SymbolCode;
+use contract::{Broker, SymbolCode};
 use contract::feed::{FeedChannel, FeedVenue, SourceState, TradePrint, TradeSide};
 use contract::ingest::{DemandKey, HubDemand, HubId, IngestEvent, MarketData};
 use feed_ingest::{BlockReason, IngestCommand, IngestConfig, KeyName, KeyRole, KeySession, KeySpec, SessionEvent, SessionFactory, spawn};
@@ -32,6 +32,10 @@ impl SessionFactory for Synthetic {
     fn open(&mut self, key: &KeySpec, events: mpsc::Sender<(KeyName, SessionEvent)>) -> Box<dyn KeySession> {
         self.0.lock().unwrap().events.insert(key.name.clone(), events);
         Box::new(SyntheticSession { name: key.name.clone(), log: self.0.clone() })
+    }
+
+    fn serves(&self, _: &KeySpec, demand: &DemandKey) -> bool {
+        demand.channel != FeedChannel::Quote
     }
 }
 
@@ -66,7 +70,7 @@ fn trades(code: &str) -> DemandKey {
 }
 
 fn spec(name: &str, role: KeyRole, capacity: usize) -> KeySpec {
-    KeySpec { name: KeyName(name.into()), role, capacity }
+    KeySpec { name: KeyName(name.into()), broker: Broker::Kiwoom, role, capacity }
 }
 
 fn print(price: u32) -> MarketData {
@@ -218,4 +222,14 @@ async fn data_nobody_asked_for_is_dropped() {
     let holder = running.synthetic.holder(&trades("000001")).unwrap();
     running.synthetic.emit(&holder, SessionEvent::Data(print(1))).await;
     assert_eq!(running.drain(), vec![]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn demand_no_key_can_serve_is_interrupted_without_taking_a_seat() {
+    let mut running = Running::start(IngestConfig::default(), vec![spec("live", KeyRole::Live, 1)]).await;
+    let quote = key("005930", FeedChannel::Quote);
+    running.demand(1, &[quote.clone(), trades("000001")]).await;
+    assert_eq!(running.drain(), vec![IngestEvent::Source { key: quote.clone(), state: SourceState::Interrupted }]);
+    assert_eq!(running.synthetic.current("live"), BTreeSet::from([trades("000001")]));
+    assert_eq!(running.synthetic.holder(&quote), None);
 }

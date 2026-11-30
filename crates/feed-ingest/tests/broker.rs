@@ -1,11 +1,11 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
-use contract::SymbolCode;
+use contract::{Broker, SymbolCode};
 use contract::feed::{BookLevel, BookState, FeedChannel, FeedVenue, SourceState, TradePrint, TradeSide};
 use contract::ingest::{DemandKey, HubDemand, HubId, IngestEvent, MarketData};
 use domain::{KstDate, KstTime, Price, Symbol, TimeOfDay, Venue, Volume};
-use feed_ingest::broker::{StreamSession, desired_feeds, forward, normalize};
+use feed_ingest::broker::{StreamSession, desired_feeds, forward, normalize, serves};
 use feed_ingest::{BlockReason, IngestCommand, IngestConfig, KeyName, KeyRole, KeySession, KeySpec, SessionEvent, SessionFactory, spawn};
 use server::kiwoom::stream::KiwoomSeats;
 use server::market_source::stream::{self, BookSnapshot, DesiredFeeds, Exchange, MarketStream, RealTick, SeatRules, StreamEvent, StreamKind};
@@ -145,6 +145,10 @@ impl SessionFactory for BrokerFactory {
         forward(key.name.clone(), stream_rx, events);
         Box::new(StreamSession(Recording { desired }))
     }
+
+    fn serves(&self, key: &KeySpec, demand: &DemandKey) -> bool {
+        serves(key.broker, demand)
+    }
 }
 
 impl BrokerFactory {
@@ -159,7 +163,7 @@ impl BrokerFactory {
 async fn a_halted_broker_stream_moves_its_symbols_to_the_spare_end_to_end() {
     let factory = BrokerFactory::default();
     let (outlet, mut out) = mpsc::channel(64);
-    let keys = vec![KeySpec { name: KeyName("live".into()), role: KeyRole::Live, capacity: 200 }, KeySpec { name: KeyName("spare".into()), role: KeyRole::Spare, capacity: 200 }];
+    let keys = vec![KeySpec { name: KeyName("live".into()), broker: Broker::Kiwoom, role: KeyRole::Live, capacity: 200 }, KeySpec { name: KeyName("spare".into()), broker: Broker::Kiwoom, role: KeyRole::Spare, capacity: 200 }];
     let (commands, _task) = spawn(IngestConfig::default(), keys, factory.clone(), outlet);
     let samsung = demand("005930", FeedChannel::Trades, FeedVenue::Combined);
     commands.send(IngestCommand::Demand(HubDemand { hub: HubId(1), keys: vec![samsung.clone()] })).await.unwrap();
@@ -184,4 +188,26 @@ async fn a_halted_broker_stream_moves_its_symbols_to_the_spare_end_to_end() {
     sleep(Duration::from_millis(1)).await;
     assert_eq!(out.try_recv().unwrap(), IngestEvent::Source { key: samsung, state: SourceState::Restored });
     assert!(matches!(out.try_recv(), Ok(IngestEvent::Data { data: MarketData::Trades { prints, .. } }) if prints[0].price == 71_600));
+}
+
+#[test]
+fn brokers_serve_only_what_they_can_deliver() {
+    let trades_krx = demand("005930", FeedChannel::Trades, FeedVenue::Krx);
+    assert!(serves(Broker::Kiwoom, &trades_krx));
+    assert!(!serves(Broker::Kis, &trades_krx), "한투 체결은 거래소별로 나뉘지 않는다");
+    assert!(serves(Broker::Kis, &demand("005930", FeedChannel::Trades, FeedVenue::Combined)));
+    assert!(serves(Broker::Kis, &demand("005930", FeedChannel::Book, FeedVenue::Nxt)));
+    assert!(!serves(Broker::Kiwoom, &demand("005930", FeedChannel::Quote, FeedVenue::Combined)));
+    assert!(!serves(Broker::Kiwoom, &demand("IDX:001", FeedChannel::Trades, FeedVenue::Combined)), "지수 가격은 계약 단위(원)에 담기지 않는다");
+    assert!(!serves(Broker::Kiwoom, &demand("ABCDEFG", FeedChannel::Trades, FeedVenue::Combined)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stream_that_ends_silently_is_treated_as_disconnected() {
+    let (stream_tx, stream_rx) = mpsc::channel(4);
+    let (events, mut received) = mpsc::channel(4);
+    let task = forward(KeyName("live".into()), stream_rx, events);
+    drop(stream_tx);
+    task.await.unwrap();
+    assert_eq!(received.recv().await, Some((KeyName("live".into()), SessionEvent::Blocked(BlockReason::Disconnected))));
 }

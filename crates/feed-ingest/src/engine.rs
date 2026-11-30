@@ -32,6 +32,8 @@ pub trait KeySession: Send {
 
 pub trait SessionFactory: Send + 'static {
     fn open(&mut self, key: &KeySpec, events: mpsc::Sender<(KeyName, SessionEvent)>) -> Box<dyn KeySession>;
+
+    fn serves(&self, key: &KeySpec, demand: &DemandKey) -> bool;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,6 +54,8 @@ impl Default for IngestConfig {
     }
 }
 
+type ServesBox = Box<dyn Fn(&KeySpec, &DemandKey) -> bool + Send>;
+
 struct Engine {
     book: DemandBook,
     pool: KeyPool,
@@ -59,13 +63,15 @@ struct Engine {
     sent: BTreeMap<KeyName, BTreeSet<DemandKey>>,
     interrupted: BTreeSet<DemandKey>,
     outlet: mpsc::Sender<IngestEvent>,
+    serves: ServesBox,
 }
 
 pub fn spawn(config: IngestConfig, keys: Vec<KeySpec>, mut factory: impl SessionFactory, outlet: mpsc::Sender<IngestEvent>) -> (mpsc::Sender<IngestCommand>, JoinHandle<()>) {
     let (commands, command_rx) = mpsc::channel(COMMAND_BUFFER);
     let (events, event_rx) = mpsc::channel(SESSION_EVENT_BUFFER);
     let sessions = keys.iter().map(|key| (key.name.clone(), factory.open(key, events.clone()))).collect();
-    let engine = Engine { book: DemandBook::new(config.always, config.linger), pool: KeyPool::new(keys), sessions, sent: BTreeMap::new(), interrupted: BTreeSet::new(), outlet };
+    let serves = Box::new(move |key: &KeySpec, demand: &DemandKey| factory.serves(key, demand));
+    let engine = Engine { book: DemandBook::new(config.always, config.linger), pool: KeyPool::new(keys), sessions, sent: BTreeMap::new(), interrupted: BTreeSet::new(), outlet, serves };
     (commands, tokio::spawn(engine.run(command_rx, event_rx)))
 }
 
@@ -98,7 +104,7 @@ impl Engine {
 
     async fn refresh(&mut self) {
         let desired = self.book.desired();
-        let plan = self.pool.apply_desired(&desired);
+        let plan = self.pool.apply_desired(&desired, &*self.serves);
         self.interrupted.retain(|key| desired.contains(key));
         self.apply(plan).await;
         let stranded: Vec<DemandKey> = self.pool.stranded().iter().filter(|key| !self.interrupted.contains(*key)).cloned().collect();
@@ -132,12 +138,12 @@ impl Engine {
     async fn on_session(&mut self, name: KeyName, event: SessionEvent) {
         match event {
             SessionEvent::Live => {
-                let plan = self.pool.key_recovered(&name);
+                let plan = self.pool.key_recovered(&name, &*self.serves);
                 self.apply(plan).await;
             }
             SessionEvent::Blocked(reason) => {
                 tracing::warn!(key = %name.0, ?reason, "수집 키가 막혀 종목을 옮긴다");
-                let plan = self.pool.key_failed(&name);
+                let plan = self.pool.key_failed(&name, &*self.serves);
                 self.apply(plan).await;
             }
             SessionEvent::Data(data) => {
