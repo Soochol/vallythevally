@@ -6,9 +6,12 @@ import { shownVenue } from "../../lib/venue";
 import { usePublicMode } from "../../public-mode/serverMode";
 import type { ChartWindowState } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
+import { exitActiveReplay } from "../../stores/tickReplay";
 import { useVenue } from "../../stores/ui";
+import { ExploreReplayLayer, useReplayToolbarMode } from "../book-replay/ReplayMorph";
 import { BookIcon } from "../icons";
 import { ConnectionIndicator, useConnectionView } from "../status/ConnectionIndicator";
+import { useExploreReplayTarget } from "../tick-replay/useExploreReplayTarget";
 import { VenueFallbackBadge, VenuePicker } from "../venue/VenuePicker";
 import { ChartJumpChip } from "../workspace/ChartJumpChip";
 
@@ -25,6 +28,9 @@ export function PhoneHeader({ cell, info, status }: { cell: ChartWindowState; in
   const ready = status.kind === "ready" ? status : null;
   const chg = ready?.prev ? ready.latest.c - ready.prev.c : 0;
   const dir = DIR_CLASS[direction(chg)];
+  const replayMode = useReplayToolbarMode();
+  const exploreActive = replayMode === "explore";
+  const exploreTarget = useExploreReplayTarget(exploreActive);
 
   return (
     <header className="hidden px-3 pb-1 pt-2 [grid-area:mhead] phone:block phone-land:flex phone-land:h-[var(--phone-head-h)] phone-land:items-center phone-land:border-b phone-land:border-line phone-land:px-2 phone-land:py-0">
@@ -53,23 +59,33 @@ export function PhoneHeader({ cell, info, status }: { cell: ChartWindowState; in
             )}
           </div>
         </div>
-        <div className="flex min-h-11 items-center justify-between gap-2 phone-land:h-auto phone-land:min-h-0 phone-land:flex-none">
-          <div className="flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden tabular-nums phone-land:flex-none">
-            {ready ? (
-              <>
-                <strong className={`text-xl font-[700] leading-none tracking-[-0.02em] ${dir} phone-land:text-h phone-land:font-[600]`}>{formatPrice(ready.latest.c, isIndex)}</strong>
-                {ready.prev && (
-                  <span className={`truncate whitespace-pre text-b ${dir}`}>
-                    <span className="phone-land:hidden">{formatChange(chg, isIndex)} </span>
-                    {formatPercent((chg / ready.prev.c) * 100)}
-                  </span>
-                )}
-              </>
-            ) : (
-              <strong className="text-xl font-[700] leading-none text-text-3 phone-land:text-h">—</strong>
-            )}
+        <div
+          className="phone-replay-row flex min-h-11 items-center justify-between gap-2 phone-land:h-auto phone-land:min-h-0 phone-land:flex-none"
+          data-replay={exploreActive ? "explore" : "idle"}
+        >
+          <div className="phone-replay-price" aria-hidden={exploreActive || undefined}>
+            <div className="flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden tabular-nums phone-land:flex-none">
+              {ready ? (
+                <>
+                  <strong className={`text-xl font-[700] leading-none tracking-[-0.02em] ${dir} phone-land:text-h phone-land:font-[600]`}>{formatPrice(ready.latest.c, isIndex)}</strong>
+                  {ready.prev && (
+                    <span className={`truncate whitespace-pre text-b ${dir}`}>
+                      <span className="phone-land:hidden">{formatChange(chg, isIndex)} </span>
+                      {formatPercent((chg / ready.prev.c) * 100)}
+                    </span>
+                  )}
+                </>
+              ) : (
+                <strong className="text-xl font-[700] leading-none text-text-3 phone-land:text-h">—</strong>
+              )}
+            </div>
+            {!publicMode && <ConnectionIndicator view={connection} short className="flex-none text-xs text-text-2 phone-land:hidden" />}
           </div>
-          {!publicMode && <ConnectionIndicator view={connection} short className="flex-none text-xs text-text-2 phone-land:hidden" />}
+          {exploreActive && (
+            <div className="phone-replay-morph" role="toolbar" aria-label="호가 복기 툴바" tabIndex={-1}>
+              <ExploreReplayLayer target={exploreTarget} onExit={exitActiveReplay} variant="phone" />
+            </div>
+          )}
         </div>
       </div>
     </header>

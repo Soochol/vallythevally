@@ -29,6 +29,7 @@ mod feature_route;
 mod financial_calculations;
 mod financial_source_response;
 mod financials;
+mod fresh_walls;
 mod fundamentals;
 mod heatmap_board;
 mod heatmap_flow;

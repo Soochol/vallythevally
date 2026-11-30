@@ -9,6 +9,7 @@ import {
   barBins,
   barBinSeconds,
   barPeakWithoutFirst,
+  bigTradeThreshold,
   boardAxisLabels,
   boardColumnRowCount,
   boardColumns,
@@ -20,6 +21,7 @@ import {
   eventCountUntil,
   eventsUntil,
   formatBrokerShare,
+  isBigTrade,
   isColumnEndCard,
   isForeignBroker,
   TOP_BROKER_LIMIT,
@@ -31,9 +33,9 @@ const signedTone = (value: number) => (value > 0 ? "up" : value < 0 ? "down" : "
 const BAR_VIEW_WIDTH = 600;
 const BOTH_RAIL_RESERVE_PX = 160;
 const BOTH_RECENT_LIMIT = 3;
-const NUMBER_ROW_HEIGHT_PX = 16;
+const NUMBER_ROW_HEIGHT_PX = 18;
 const NUMBER_ROW_OVERSCAN = 16;
-const NUMBER_VIEWPORT_HEIGHT_PX = 104;
+const NUMBER_VIEWPORT_HEIGHT_PX = 144;
 const CURSOR_STEP_SECONDS = 60;
 const EMPTY_OVERFLOW: readonly BrokerTrack[] = [];
 const EMPTY_BARS: readonly Bar[] = [];
@@ -106,7 +108,13 @@ const CardGapLayer = memo(function CardGapLayer({ ranges }: { ranges: readonly A
   );
 });
 
-const BrokerNumberRows = memo(function BrokerNumberRows({ rows, mode }: { rows: readonly BrokerTrackEvent[]; mode: "both" | "numbers" }) {
+const BrokerNumberRows = memo(function BrokerNumberRows({
+  rows,
+  bigThreshold,
+}: {
+  rows: readonly BrokerTrackEvent[];
+  bigThreshold: number;
+}) {
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(NUMBER_VIEWPORT_HEIGHT_PX);
 
@@ -118,46 +126,49 @@ const BrokerNumberRows = memo(function BrokerNumberRows({ rows, mode }: { rows: 
     setViewportHeight((prev) => (prev === nextHeight ? prev : nextHeight));
   }, []);
 
-  const windowed = mode === "numbers" && rows.length > 0;
-  const range = windowed
+  const range = rows.length > 0
     ? visibleRowRange(scrollTop, viewportHeight, rows.length, NUMBER_ROW_HEIGHT_PX, NUMBER_ROW_OVERSCAN)
-    : { start: 0, end: rows.length };
-  const visible = windowed ? rows.slice(range.start, range.end) : rows;
-  const paddingTop = windowed ? range.start * NUMBER_ROW_HEIGHT_PX : 0;
-  const paddingBottom = windowed ? (rows.length - range.end) * NUMBER_ROW_HEIGHT_PX : 0;
+    : { start: 0, end: 0 };
+  const visible = rows.slice(range.start, range.end);
+  const paddingTop = range.start * NUMBER_ROW_HEIGHT_PX;
+  const paddingBottom = (rows.length - range.end) * NUMBER_ROW_HEIGHT_PX;
 
   return (
     <span
       className="br-nums"
       data-testid="broker-numbers"
-      data-mode={mode}
-      onScroll={mode === "numbers" ? handleScroll : undefined}
+      data-mode="numbers"
+      onScroll={handleScroll}
       onClick={(event) => {
-        if (mode === "numbers" && event.target === event.currentTarget && event.nativeEvent.offsetX >= event.currentTarget.clientWidth) {
+        if (event.target === event.currentTarget && event.nativeEvent.offsetX >= event.currentTarget.clientWidth) {
           event.stopPropagation();
         }
       }}
     >
       {rows.length === 0 ? (
-        <span className="br-num-row"><i>-</i></span>
-      ) : windowed ? (
-        <span className="br-nums-list" style={{ paddingTop, paddingBottom }}>
-          {visible.map((event) => (
-            <span key={event.t} className="br-num-row" data-testid="broker-number-row">
-              <i>{formatClock(event.t).slice(0, 5)}</i>
-              <em data-tone={signedTone(event.net)}>{signed(event.net)}</em>
-              <em className="br-num-cum" data-tone={signedTone(event.cumulative)}>{signed(event.cumulative)}</em>
-            </span>
-          ))}
-        </span>
+        <span className="br-num-row"><i>-</i><em data-tone="none">-</em></span>
       ) : (
-        visible.map((event) => (
-          <span key={event.t} className="br-num-row" data-testid="broker-number-row">
-            <i>{formatClock(event.t).slice(0, 5)}</i>
-            <em data-tone={signedTone(event.net)}>{signed(event.net)}</em>
-            <em className="br-num-cum" data-tone={signedTone(event.cumulative)}>{signed(event.cumulative)}</em>
-          </span>
-        ))
+        <span className="br-nums-list" style={{ paddingTop, paddingBottom }}>
+          {visible.map((event) => {
+            const big = isBigTrade(event.net, bigThreshold);
+            const tone = signedTone(event.net);
+            return (
+              <span
+                key={event.t}
+                className="br-num-row"
+                data-testid="broker-number-row"
+                data-big={big ? "" : undefined}
+                data-side={big ? tone : undefined}
+              >
+                <i>
+                  {formatClock(event.t).slice(0, 5)}
+                  {big && <span className="br-num-dot" aria-hidden />}
+                </i>
+                <em data-tone={tone}>{signed(event.net)}</em>
+              </span>
+            );
+          })}
+        </span>
       )}
     </span>
   );
@@ -255,6 +266,11 @@ const BrokerCard = memo(function BrokerCard({
     () => (mode === "both" ? estimatedAvgPrice(track, bars, cursor) : null),
     [mode, track, bars, cursor],
   );
+  const bigThreshold = useMemo(
+    () => (mode === "numbers" ? bigTradeThreshold(rows) : Infinity),
+    [mode, rows],
+  );
+  const latestEvent = rows[0] ?? null;
   const foreign = isForeignBroker(track.name);
   const latestCumulative = track.cumulative ?? 0;
   const absLatest = Math.abs(latestCumulative);
@@ -325,7 +341,31 @@ const BrokerCard = memo(function BrokerCard({
           />
         </div>
       )}
-      {mode === "numbers" && <BrokerNumberRows rows={rows} mode={mode} />}
+      {mode === "numbers" && (
+        <>
+          <span className="br-num-sum" data-testid="broker-number-summary">
+            <span>
+              <i>비중</i>
+              <b>{formatBrokerShare(share)}</b>
+            </span>
+            <span>
+              <i>건수</i>
+              <b>{formatQuantity(rows.length)}</b>
+            </span>
+            <span>
+              <i>마지막 순간</i>
+              <b data-tone={latestEvent ? signedTone(latestEvent.net) : "none"}>
+                {latestEvent ? signed(latestEvent.net) : "-"}
+              </b>
+            </span>
+          </span>
+          <span className="br-num-th" data-testid="broker-number-head">
+            <span>시각</span>
+            <span>증감</span>
+          </span>
+          <BrokerNumberRows rows={rows} bigThreshold={bigThreshold} />
+        </>
+      )}
     </button>
   );
 });
@@ -431,11 +471,11 @@ export function BoardView({
   );
 
   const cursorStyle = cursorRatio !== null ? ({ "--br-cursor-sync": `${cursorRatio * 100}%` } as CSSProperties) : undefined;
-  const cardsStyle = !hasOverflow && columns === 2 ? ({ gridTemplateRows: `repeat(${colRows}, auto)` } as CSSProperties) : undefined;
+  const cardsStyle = mode !== "numbers" && !hasOverflow && columns === 2 ? ({ gridTemplateRows: `repeat(${colRows}, auto)` } as CSSProperties) : undefined;
 
   return (
     <div ref={containerRef} className="br-body" style={cursorStyle} onPointerLeave={() => handleHoverRatio(null)}>
-      <div className="br-cards" data-cols={columns} data-all={hasOverflow ? "" : undefined} style={cardsStyle}>
+      <div className="br-cards" data-mode={mode} data-cols={columns} data-all={hasOverflow ? "" : undefined} style={cardsStyle}>
         {tracks.map((track, index) => (
           <BrokerCard
             key={track.code}

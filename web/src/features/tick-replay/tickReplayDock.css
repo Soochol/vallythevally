@@ -24,10 +24,6 @@
   cursor: grab;
 }
 
-.trd-dock[data-mode="explore"] {
-  max-width: calc(100% - var(--s5) * 2);
-}
-
 .trd-dock[data-mode="tick"][data-dragging="true"] {
   cursor: grabbing;
 }

@@ -256,6 +256,7 @@ async function hoverBar(page: Page, time: number) {
 }
 
 const replayToggle = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "호가 복기", exact: true });
+const exploreToolbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("toolbar", { name: "호가 복기 툴바" });
 const bookWin = (page: Page) => page.getByTestId("book-window");
 const tradesWin = (page: Page) => page.getByTestId("trades-window");
 const programWin = (page: Page) => page.getByTestId("program-window");
@@ -356,7 +357,7 @@ test("호가 복기를 끄면 4창의 실시간 WS가 복원되고 새 라이브
   await pollSaved(() => activeFeedSubs(scenario, "program")).toHaveLength(0);
   await pollSaved(() => activeFeedSubs(scenario, "brokers")).toHaveLength(0);
 
-  await replayToggle(page).click();
+  await exploreToolbar(page).getByTestId("explore-replay-exit").click();
 
   await expect(bookWin(page)).not.toHaveAttribute("data-replay");
   await expect(tradesWin(page)).not.toHaveAttribute("data-replay");

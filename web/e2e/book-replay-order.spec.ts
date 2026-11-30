@@ -33,6 +33,7 @@ const DAY: BookReplayDay = {
 };
 
 const replayToggle = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "호가 복기", exact: true });
+const exploreToolbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("toolbar", { name: "호가 복기 툴바" });
 
 async function openReady(page: Page, scenario: Scenario, options?: { orderable?: { amount: number; cashAmount: number }; replayOn?: boolean }): Promise<Api> {
   await page.addInitScript(installChartProbe);
@@ -116,7 +117,7 @@ test("호가 복기 ON 직후와 과거 호가 동안 호가주문창은 세로 
   await dragChip(page, chipAt(page, "buy", 70_000), await center(cellAt(page, "buy", 70_200)));
   expect(api.writes).toEqual([]);
 
-  await replayToggle(page).click();
+  await exploreToolbar(page).getByTestId("explore-replay-exit").click();
   await expect(win(page)).not.toHaveAttribute("data-replay");
   await expect(win(page)).not.toHaveAttribute("data-replay-locked");
   await expect(win(page)).toHaveAttribute("data-writable", "");
@@ -246,7 +247,7 @@ test.describe("호가 복기 주문 추가", () => {
     await expect(win(page)).toHaveAttribute("data-replay", "past");
     await expect(win(page).getByTestId("order-ladder")).not.toHaveAttribute("data-explorer");
 
-    await replayToggle(page).click();
+    await exploreToolbar(page).getByTestId("explore-replay-exit").click();
     await expect(win(page)).not.toHaveAttribute("data-replay");
     await expect(explorer).toBeEnabled();
     await expect(explorer).toHaveAttribute("aria-pressed", "true");
@@ -358,7 +359,7 @@ test.describe("호가 복기 주문 추가", () => {
     expect(api.writes).toEqual([]);
 
     heldAccess.reply({ body: { available: true } });
-    await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "true");
+    await expect(exploreToolbar(page)).toBeVisible();
     await expect(win(page)).toHaveAttribute("data-replay-locked", "");
     await cellAt(page, "buy", 70_100).dblclick();
     expect(api.writes).toEqual([]);

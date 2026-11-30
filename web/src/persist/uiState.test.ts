@@ -38,9 +38,10 @@ test("옛 라이트 설정은 다크로 옮기고 다른 설정과 모르는 키
     chartPeriodTemplates: {},
     tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight,
     tradesMinAmount: "all",
+    keepDateOnPeriodChange: false,
   });
   expect(extra).toEqual({ phone: { symbol: "000660" } });
-  expect(toUiState(prefs, extra)).toEqual({ ...raw, theme: "dark", orderSettings: DEFAULT_UI_PREFS.orderSettings, orderEntries: {}, hotkeys: {}, pageLink: "a", bookReplay: false, brokers: DEFAULT_UI_PREFS.brokers, chartPeriodTemplates: {}, tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight, tradesMinAmount: "all" });
+  expect(toUiState(prefs, extra)).toEqual({ ...raw, theme: "dark", orderSettings: DEFAULT_UI_PREFS.orderSettings, orderEntries: {}, hotkeys: {}, pageLink: "a", bookReplay: false, brokers: DEFAULT_UI_PREFS.brokers, chartPeriodTemplates: {}, tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight, tradesMinAmount: "all", keepDateOnPeriodChange: false });
 });
 
 test("마이그레이션이 넣은 처음 값(접힘·최근 종목 없음)은 경고 없이 기본값을 채운다", () => {
@@ -295,6 +296,29 @@ test("체결 최소 금액 필터는 없으면 경고 없이 all이고 왕복하
   for (const bad of ["50m", "1억", 100, null]) {
     const { prefs, extra } = parseUiState({ lastLayoutId: null, theme: "dark", tradesMinAmount: bad });
     expect(prefs.tradesMinAmount).toBe("all");
+    expect(extra).toEqual({});
+  }
+  expect(warn).toHaveBeenCalledTimes(4);
+});
+
+test("주기 전환 날짜 유지는 없으면 경고 없이 꺼짐, 불리언이면 왕복하고 틀리면 꺼짐과 경고로 연다", () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  expect(parseUiState({ lastLayoutId: null, theme: "dark" }).prefs.keepDateOnPeriodChange).toBe(false);
+  expect(warn).not.toHaveBeenCalled();
+
+  const on = parseUiState({ lastLayoutId: null, theme: "dark", keepDateOnPeriodChange: true });
+  expect(on.prefs.keepDateOnPeriodChange).toBe(true);
+  expect(on.extra).toEqual({});
+  expect(parseUiState(toUiState(on.prefs, on.extra)).prefs.keepDateOnPeriodChange).toBe(true);
+
+  const off = parseUiState({ lastLayoutId: null, theme: "dark", keepDateOnPeriodChange: false });
+  expect(off.prefs.keepDateOnPeriodChange).toBe(false);
+  expect(toUiState(off.prefs, off.extra)).toMatchObject({ keepDateOnPeriodChange: false });
+  expect(warn).not.toHaveBeenCalled();
+
+  for (const bad of ["yes", 1, null, {}]) {
+    const { prefs, extra } = parseUiState({ lastLayoutId: null, theme: "dark", keepDateOnPeriodChange: bad });
+    expect(prefs.keepDateOnPeriodChange).toBe(false);
     expect(extra).toEqual({});
   }
   expect(warn).toHaveBeenCalledTimes(4);

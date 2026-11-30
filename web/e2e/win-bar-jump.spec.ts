@@ -618,6 +618,50 @@ test("과거 보기 스크롤 전환 뒤 우측 끝으로 돌아와 분봉 주�
   await expect.poll(async () => (await viewOf(page, 2)).edgeT).toBe(lastBarOfDate(scenario, date, "3m"));
 });
 
+test("과거 보기 중 실패한 분봉 전환 뒤 다른 분봉으로 바꾸면 이전 스크롤 구간이 남지 않고 기준일 끝을 보인다", async ({ page, scenario }) => {
+  seed(scenario, [DAILY, MINUTE]);
+  await ready(page);
+  const date = dateBack(scenario, 8);
+  await scrollTo(page, 1, 8);
+  await cell(page, 1).focus();
+  await page.keyboard.press("Alt+KeyG");
+
+  const end5m = lastBarOfDate(scenario, date, "5m");
+  await expect(chartOf(cell(page, 2))).toHaveAttribute("data-last-bar-t", String(end5m));
+  await expect.poll(async () => (await viewOf(page, 2)).edgeT).toBe(end5m);
+
+  await scrollTo(page, 2, 12);
+  const scrolled5m = (await viewOf(page, 2)).edgeT!;
+  expect(scrolled5m).toBeLessThan(end5m);
+
+  scenario.on("/api/bars/jump", (req) => {
+    const q = new URL(req.url()).searchParams;
+    if (q.get("period") === "1m") {
+      return { status: 503, body: { code: "kiwoom_unavailable", message: "조회 실패" } };
+    }
+    return {
+      body: scenario.market.jumpPage({
+        symbol: q.get("symbol")!,
+        period: q.get("period") as Period,
+        date: q.get("date")!,
+        before: q.has("before") ? Number(q.get("before")) : null,
+      }),
+    };
+  });
+
+  await cell(page, 2).focus();
+  await page.keyboard.press("1");
+  await expect(cell(page, 2)).toHaveAttribute("aria-label", /1분$/);
+  await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
+  await expect(badge(page, 2)).toContainText(`과거 ${shortDate(date)}`);
+
+  await page.keyboard.press("3");
+  await expect(cell(page, 2)).toHaveAttribute("aria-label", /3분$/);
+  await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
+  await expect(badge(page, 2)).toContainText(`과거 ${shortDate(date)}`);
+  await expect.poll(async () => (await viewOf(page, 2)).edgeT).toBe(lastBarOfDate(scenario, date, "3m"));
+});
+
 test("5분봉에서 1분봉 첫 페이지 이전 시각으로 스크롤한 뒤 1분봉으로 바꾸면 이전 페이지를 이어 받아 위치를 유지한다", async ({ page, scenario }) => {
   seed(scenario, [DAILY, MINUTE]);
   await ready(page);
