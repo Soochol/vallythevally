@@ -558,8 +558,115 @@ pub fn thin(dates: &[backtest::Date], equity: &[f64], drawdown: &[f64]) -> Vec<B
     picked.into_iter().map(point).collect()
 }
 
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BacktestTraceRequest {
+    pub source: String,
+    #[serde(default)]
+    pub params: Vec<BacktestParamValue>,
+    pub code: String,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BacktestTraceBar {
+    pub date: String,
+    pub open: f64,
+    pub high: f64,
+    pub low: f64,
+    pub close: f64,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BacktestTracePlot {
+    pub label: String,
+    pub values: Vec<Option<f64>>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BacktestTrace {
+    pub code: String,
+    pub name: String,
+    pub period: String,
+    pub bars: Vec<BacktestTraceBar>,
+    pub plots: Vec<BacktestTracePlot>,
+}
+
+pub const TRACE_BARS: usize = 5_000;
+
+pub fn trace(edition: &Edition, strategy: &Strategy, code: &str) -> Result<BacktestTrace, ApiFailure> {
+    let rules = strategy.rules();
+    let period = domain_period(rules.period);
+    let stock_code = domain::StockCode::parse(code).map_err(|_| ApiFailure::bad_request(format!("종목코드 형식이 아닙니다: {code}")))?;
+    let Some(position) = edition.stock_position(&stock_code) else { return Err(ApiFailure::new(api::ApiErrorCode::NotFound, format!("메모리 판에 없는 종목입니다: {code}"))) };
+    let Some(bars) = edition.period_bars(period) else { return Err(ApiFailure::bad_request("이 주기는 서버에서 돌리지 않습니다")) };
+    let range = bars.range(position);
+    let columns = columns(bars, range.clone());
+    let days = bars.cells(range);
+    let calendar: Vec<backtest::Date> = edition.cell_last_days(period).into_iter().map(date_of).collect();
+    let program = strategy.program();
+    let plan = script::plan::Plan::new(program);
+    let script_bars = script::exec::Bars::new(&columns.open, &columns.high, &columns.low, &columns.close, &columns.volume, &columns.value).map_err(|e| ApiFailure::new(api::ApiErrorCode::Internal, e.to_string()))?;
+    let mut evaluation = script::exec::Evaluation::new(program, &plan, script_bars);
+    for (id, value) in strategy.param_values().into_iter().enumerate() {
+        evaluation.set_param(ParamId(id as u16), value).map_err(|e| ApiFailure::bad_request(e.to_string()))?;
+    }
+    evaluation.run().map_err(|e| ApiFailure::bad_request(e.to_string()))?;
+    let inside = |i: usize| {
+        let date = calendar[days[i] as usize];
+        rules.start.is_none_or(|s| date >= s) && rules.end.is_none_or(|e| date <= e)
+    };
+    let mut kept: Vec<usize> = (0..days.len()).filter(|&i| inside(i)).collect();
+    if kept.len() > TRACE_BARS {
+        kept.drain(..kept.len() - TRACE_BARS);
+    }
+    let plots = program
+        .actions
+        .iter()
+        .filter_map(|a| match &a.action {
+            script::program::Action::Plot { value, label } => Some((*value, label.clone())),
+            _ => None,
+        })
+        .map(|(id, label)| {
+            let values = match evaluation.column(id) {
+                Some(script::exec::Column::Series(v)) => kept.iter().map(|&i| v[i]).collect(),
+                Some(script::exec::Column::Number(n)) => vec![*n; kept.len()],
+                _ => vec![f64::NAN; kept.len()],
+            };
+            BacktestTracePlot { label, values: values.into_iter().map(|v: f64| v.is_finite().then_some(v)).collect() }
+        })
+        .collect();
+    let name = edition.stock_names().find(|(c, _)| *c == code).map_or_else(String::new, |(_, n)| n.to_string());
+    Ok(BacktestTrace {
+        code: code.to_string(),
+        name,
+        period: script::program::Period::code(rules.period).to_string(),
+        bars: kept.iter().map(|&i| BacktestTraceBar { date: calendar[days[i] as usize].to_string(), open: columns.open[i], high: columns.high[i], low: columns.low[i], close: columns.close[i] }).collect(),
+        plots,
+    })
+}
+
 pub fn routes() -> Router<Arc<AppState>> {
-    Router::new().route("/api/backtest/run", post(run))
+    Router::new().route("/api/backtest/run", post(run)).route("/api/backtest/trace", post(run_trace))
+}
+
+async fn run_trace(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>, body: Body) -> Result<Json<BacktestTrace>, ApiFailure> {
+    let request: BacktestTraceRequest = read_json(body, BODY_LIMIT, "백테스트 타점 본문").await?;
+    if public.is_some() && principal.is_none() {
+        return Err(ApiFailure::new(api::ApiErrorCode::SignedOut, "로그인한 뒤 백테스트를 실행할 수 있습니다"));
+    }
+    let program = script::compile(&request.source).map_err(|d| ApiFailure::bad_request(d.first().map_or_else(|| "코드에 오류가 있습니다".to_string(), |d| d.to_string())))?;
+    let overrides: Vec<(ParamId, f64)> = request.params.iter().map(|p| (ParamId(p.id), p.value)).collect();
+    let strategy = Strategy::with_params(program, &overrides).map_err(|e| ApiFailure::bad_request(e.to_string()))?;
+    let edition = st.screener.current_edition().await?;
+    let code = request.code;
+    tokio::task::spawn_blocking(move || trace(&edition, &strategy, &code)).await.map_err(|e| ApiFailure::new(api::ApiErrorCode::Internal, format!("타점 계산이 끝나지 못했습니다: {e}")))?.map(Json)
 }
 
 async fn run(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>, body: Body) -> Result<Json<BacktestResponse>, ApiFailure> {
@@ -746,6 +853,27 @@ pub(crate) mod tests {
         let param = &located.params[0];
         assert_eq!((param.name.as_deref(), param.label.as_deref(), param.value, param.low, param.high, param.step), (Some("n"), Some("길이"), 20.0, 5.0, 60.0, Some(5.0)));
         assert_eq!(param.at, BacktestSpan { line: 2, col: 11, end_line: 2, end_col: 13 });
+    }
+
+    #[test]
+    fn the_trace_gives_one_stocks_bars_and_plot_lines_inside_the_strategy_range() {
+        let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 80);
+        let (_dir, store) = market(3, &days);
+        let edition = edition(&store);
+        let source = "strategy(\"가\", start=\"2024-02-01\")\nn = param(5, 2, 20)\nbuy(when=close > sma(close, n))\nplot(sma(close, n), \"평균\")\nplot(close * 2, \"두 배\")\n";
+        let strategy = Strategy::with_params(script::compile(source).unwrap(), &[(ParamId(0), 3.0)]).unwrap();
+        let traced = trace(&edition, &strategy, "300001").unwrap();
+        assert_eq!((traced.code.as_str(), traced.name.as_str(), traced.period.as_str()), ("300001", "가상300001", "1D"));
+        assert_eq!(traced.bars.first().unwrap().date, "2024-02-01");
+        assert_eq!(traced.bars.len(), days.iter().filter(|d| **d >= KstDate::new(2024, 2, 1).unwrap()).count());
+        assert_eq!(traced.plots.iter().map(|p| p.label.as_str()).collect::<Vec<_>>(), ["평균", "두 배"]);
+        let closes: Vec<f64> = traced.bars.iter().map(|b| b.close).collect();
+        assert!(traced.plots[1].values.iter().zip(&closes).all(|(v, c)| *v == Some(c * 2.0)));
+        let last = traced.bars.len() - 1;
+        let expected = (closes[last] + closes[last - 1] + closes[last - 2]) / 3.0;
+        assert!((traced.plots[0].values[last].unwrap() - expected).abs() < 1e-6, "param 덮어쓰기(3)가 반영된다");
+        assert_eq!(trace(&edition, &strategy, "999999").unwrap_err().into_body().code, api::ApiErrorCode::NotFound);
+        assert_eq!(trace(&edition, &strategy, "x").unwrap_err().into_body().code, api::ApiErrorCode::BadRequest);
     }
 
     #[tokio::test]

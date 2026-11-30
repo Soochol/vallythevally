@@ -473,6 +473,10 @@ impl Edition {
         last
     }
 
+    pub(crate) fn stock_position(&self, code: &StockCode) -> Option<usize> {
+        self.index.get(code).copied()
+    }
+
     pub(crate) fn stock_names(&self) -> impl Iterator<Item = (&str, &str)> {
         self.stocks.iter().map(|s| (s.code.as_str(), s.name.as_str()))
     }

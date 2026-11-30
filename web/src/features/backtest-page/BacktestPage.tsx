@@ -6,6 +6,7 @@ import type { ScriptAnalysis, ScriptEntry } from "../../wasm/script/script";
 import { highlightLine, periodIn, PERIODS, setParamValue, setPeriod, type Located, type PeriodCode } from "./codeText";
 import { accept, caretPosition, nameAt, prefixAt } from "./completion";
 import { useLanguageService, type LanguageService } from "./languageService";
+import { MonthlyTable, TracePanel, TradesTable, useTradeSelection } from "./BacktestDetails";
 import { useBacktestRun } from "./useBacktestRun";
 import "./backtestPage.css";
 
@@ -397,6 +398,8 @@ export function BacktestPage() {
   };
   const diagnostics = analysis ? analysis.diagnostics : run.phase === "invalid" ? run.diagnostics : [];
   const stale = run.phase === "invalid" && run.result !== null;
+  const { selected, select } = useTradeSelection(run.result);
+  const noParams = useMemo(() => [], []);
   return (
     <PageFrame title="백테스트" fullWidth>
       <div className="bt-shell">
@@ -432,6 +435,9 @@ export function BacktestPage() {
               <div className="bt-result" data-stale={stale ? "" : undefined}>
                 <Kpis result={run.result} />
                 <EquityChart result={run.result} />
+                <MonthlyTable months={run.result.monthly} />
+                <TradesTable result={run.result} selected={selected} onSelect={select} />
+                {selected && run.resultSource !== null && <TracePanel source={run.resultSource} params={noParams} trade={selected} trades={run.result.trades} />}
               </div>
             )}
           </section>
