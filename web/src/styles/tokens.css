@@ -4,7 +4,7 @@
   --fs-xs: 11px; --fs-s: 12px; --fs-b: 13px; --fs-m: 14px; --fs-l: 17px; --fs-h: 20px; --fs-xl: 28px;
   --fs-row-1: var(--fs-xs); --fs-row-2: var(--fs-s); --fs-row-3: var(--fs-b); --fs-row-4: var(--fs-b); --fs-row-5: var(--fs-m); --fs-row-6: var(--fs-m); --fs-row-7: var(--fs-m);
   --fs-row-sub-1: var(--fs-xs); --fs-row-sub-2: var(--fs-xs); --fs-row-sub-3: var(--fs-xs); --fs-row-sub-4: var(--fs-xs); --fs-row-sub-5: var(--fs-s); --fs-row-sub-6: var(--fs-s); --fs-row-sub-7: var(--fs-s);
-  --fs-row: var(--fs-row-3); --fs-row-sub: var(--fs-row-sub-3); --fs-row-note: var(--fs-xs); --list-fs: var(--fs-row);
+  --fs-row: var(--fs-row-3); --fs-row-sub: var(--fs-row-sub-3); --fs-row-note: var(--fs-xs);
   --fs-display: clamp(34px, 6vw, 88px); --fs-title: clamp(26px, 3vw, 40px); --fs-lead: clamp(15px, 1.4vw, 19px);
   --s1: 2px; --s2: 4px; --s3: 8px; --s4: 12px; --s5: 16px; --s6: 24px;
   --r-s: 2px; --r-m: 2px; --r-l: 0px; --r-pill: 2px; --r-round: 9999px;

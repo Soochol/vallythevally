@@ -282,7 +282,7 @@ const WINDOW_ROW_SELECTORS = new Set([
   ".wh-table tbody tr",
   ".mw-lr",
 ]);
-const ALLOWED_ROW_FONT_SIZE = /^var\(\s*(?:--list-fs|--fs-row-sub|--fs-row-note|--fs-row|--mw-row-fs|--mw-card-fs)(?=\s*[,)])/;
+const ALLOWED_ROW_FONT_SIZE = /^var\(\s*(?:--fs-row-sub|--fs-row-note|--fs-row|--mw-row-fs|--mw-card-fs)(?=\s*[,)])/;
 
 export function findWindowRowFontSizeViolations(files: readonly SourceFile[]): RuleViolation[] {
   const violations: RuleViolation[] = [];

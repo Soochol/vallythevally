@@ -74,7 +74,7 @@
   min-height: var(--row-h);
   padding: var(--size-4) var(--s3);
   text-align: left;
-  font-size: var(--list-fs);
+  font-size: var(--fs-row);
   font-variant-numeric: tabular-nums;
 }
 .thm-row:hover {

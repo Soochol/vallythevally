@@ -106,7 +106,7 @@
   width: 100%;
   border-bottom: var(--size-1) solid var(--line-subtle);
   text-align: left;
-  font-size: var(--list-fs);
+  font-size: var(--fs-row);
 }
 .scn-row strong {
   font-weight: 600;
