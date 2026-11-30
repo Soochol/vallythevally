@@ -2082,7 +2082,7 @@ async fn intraday_adjustment_and_same_day_history_updates_abort_the_whole_result
     adjusted["base_pric"] = "50".into();
     session._fake.set_quote_rows(vec![adjusted]);
     let (status, body) = session.api.run(&every(vec![])).await;
-    assert_eq!((status, body["error"]["reason"].clone()), (409, json!("data_changed")));
+    assert_eq!((status, body["error"]["reason"].clone()), (409, json!("refetch_started")));
     drop(session);
     let session = intraday_session(today, 1, "1200").await;
     session._fake.set_quote_rows(vec![summary_row("300000", today, 120, 150, 3000, 17)]);
@@ -2194,6 +2194,7 @@ async fn regression_223_adjustment_normal_update_recovers() {
     let api = Api::of(&server).await;
     let screen = lines(vec![], &["kospi"]);
     let before = api.run(&screen).await;
+    api.settled().await;
     api.update().await; let updated = api.settled().await;
     let after = api.run(&screen).await;
     assert_eq!((before.0, after.0), (409, 200));
@@ -2341,11 +2342,11 @@ async fn regression_223_adjustment_refetch_missing_midway_recovers_or_excludes_a
     fake.set_quote_rows(vec![summary_row("300000", today, 100, 100, 1000, 1), adjusted.clone()]);
     let server = boot(&fake, dir.path(), &at(today, "1200"));
     let api = Api::of(&server).await;
-    assert_eq!(api.run(&every(vec![])).await.0, 409);
     let refetch = fake.hold("수정 이력 재수집", |call| call.api_id == "ka10081");
-    api.update().await;
+    let (status, body) = api.run(&every(vec![])).await;
+    assert_eq!((status, body["error"]["reason"].clone()), (409, json!("refetch_started")));
     refetch.arrived().await;
-    api.wait_for("수정 이력 재수집", |s| s["update"]["phase"] == "backfill").await;
+    api.wait_for("수정 이력 재수집", |s| s["update"]["phase"] == "refetch").await;
     api.cancel().await;
     refetch.release();
     assert_eq!(api.run(&every(vec![])).await.0, 409, "취소로 수정 확인 필요를 해제하지 않는다");
@@ -2359,7 +2360,11 @@ async fn regression_223_adjustment_refetch_missing_midway_recovers_or_excludes_a
     server.stop().await;
     let server = boot(&fake, dir.path(), &at(today, "1200"));
     let api = Api::of(&server).await;
+    let held_after_restart = fake.hold("재시작 뒤 자동 재조회 보류", |call| call.api_id == "ka10081");
     assert_eq!(api.run(&every(vec![])).await.0, 409, "수정 확인 필요는 재시작해도 남는다");
+    held_after_restart.arrived().await;
+    api.cancel().await;
+    held_after_restart.release();
     let common::support::krx::KrxPage::Page { mut body, .. } = common::support::krx::respond(&market, "ka10081", &json!({"stk_cd": "300001"}), None).unwrap() else { panic!("일봉 페이지") };
     body["_headers"] = json!({"cont-yn": "Y", "next-key": "middle"});
     let mut missing = market.clone(); missing.stocks[1].daily = DailyAnswer::EmptyRow;
@@ -2384,7 +2389,11 @@ async fn regression_223_adjustment_refetch_missing_midway_recovers_or_excludes_a
     assert_eq!(row(&recovered, "300001")["close"], 50.0);
     adjusted["base_pric"] = "25".into();
     fake.set_quote_rows(vec![summary_row("300000", today, 100, 100, 1000, 1), adjusted]);
+    let held_before_delist = fake.hold("상장폐지 전 재조회 보류", |call| call.api_id == "ka10081");
     assert_eq!(api.run(&every(vec![])).await.0, 409);
+    held_before_delist.arrived().await;
+    api.cancel().await;
+    held_before_delist.release();
     server.stop().await;
     missing.stocks.pop();
     fake.set_krx_market(missing);

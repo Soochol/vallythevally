@@ -306,8 +306,9 @@ async fn a_snapshot_base_price_far_from_the_stored_close_blocks_the_run_for_an_a
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    assert_ne!(last.0, 200, "{}", last.1);
-    assert!(last.1.to_string().contains("기준가와 확정 이력의 차이가 커 수정 이력을 확인해야 합니다: 300001"), "{}", last.1);
+    assert_eq!(last.0, 409, "{}", last.1);
+    assert_eq!(last.1["error"]["reason"], "refetch_started", "{}", last.1);
+    assert!(last.1["error"]["message"].as_str().unwrap_or("").contains("300001"), "{}", last.1);
     server.stop().await;
 }
 

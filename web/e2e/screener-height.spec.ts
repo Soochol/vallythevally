@@ -338,7 +338,7 @@ const dotColor = (page: Page) => updateBand(page).locator(".conn-dot").evaluate(
 test("일봉 자료가 없으면 점이 경고색이고 업데이트가 멈추면 위험색이다", async ({ scenario, screener, page }) => {
   scenario.documents.saveScreens({ screens: [screen], revision: 1 });
   screener.showStatus(emptyStatus());
-  screener.updateTo({ ...emptyStatus(), update: { phase: "recent", done: 3, total: 10, full: false, error: runError("키움에 연결하지 못했습니다", "kiwoom_unreachable").error } });
+  screener.updateTo({ ...emptyStatus(), update: { phase: "recent", done: 3, total: 10, full: false, origin: "manual", error: runError("키움에 연결하지 못했습니다", "kiwoom_unreachable").error } });
   await page.goto("/");
   await openScreener(page);
   await expect(updateBand(page)).toContainText("아직 받은 KRX 일봉이 없습니다");

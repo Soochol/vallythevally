@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use super::route::FeatureRoute;
 use crate::kis::link::KisLane;
-use crate::kiwoom::rest::{KiwoomError, KiwoomRest};
+use crate::kiwoom::rest::{Access, KiwoomError, KiwoomRest};
 
 #[derive(Clone)]
 enum Held {
@@ -39,6 +39,22 @@ impl KiwoomHandle {
         match &self.0 {
             Held::Routed(route) => route.kis_receiving_instead_of_kiwoom(),
             Held::Fixed(_) | Held::Absent => None,
+        }
+    }
+
+    pub fn can_update_screener(&self) -> bool {
+        match &self.0 {
+            Held::Fixed(rest) => rest.access() == Access::Open && rest.halted().is_none(),
+            Held::Absent => false,
+            Held::Routed(route) => route.kiwoom_connected() && route.kiwoom_rest().halted().is_none(),
+        }
+    }
+
+    pub fn auth_halted(&self) -> bool {
+        match &self.0 {
+            Held::Fixed(rest) => rest.halted().is_some(),
+            Held::Absent => false,
+            Held::Routed(route) => route.kiwoom_rest().halted().is_some(),
         }
     }
 }

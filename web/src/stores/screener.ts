@@ -5,7 +5,7 @@ import type { ScreenerResult } from "../api/generated/ScreenerResult";
 import type { ScreenerStatus } from "../api/generated/ScreenerStatus";
 import { ApiRequestError } from "../api/http";
 import { runScreen } from "../api/screener";
-import { DEFAULT_SORT, isUpdating, type ResultSort, type ScreenerExtraColumn } from "../lib/screener";
+import { DEFAULT_SORT, hasPendingRefetch, isUpdating, type ResultSort, type ScreenerExtraColumn } from "../lib/screener";
 
 interface CompletedRun {
   result: ScreenerResult;
@@ -24,11 +24,18 @@ interface SeenStore {
   updating: boolean;
 }
 
+interface AutoRerunTarget {
+  screen: Screen;
+  key: string;
+}
+
 interface ScreenerState {
   runs: Readonly<Record<string, ScreenRun>>;
   sort: ResultSort;
   storeVersion: number;
   seen: SeenStore | null;
+  autoRerunScreenId: string | null;
+  autoRerunTarget: AutoRerunTarget | null;
   extraColumns: readonly ScreenerExtraColumn[];
   hiddenAutoColumns: readonly ScreenerExtraColumn[];
   showBars: boolean;
@@ -37,6 +44,7 @@ interface ScreenerState {
   resetColumns(): void;
   setShowBars(show: boolean): void;
   run(screen: Screen): Promise<void>;
+  cancelAutoRerun(): void;
   seeStatus(status: ScreenerStatus): void;
 }
 
@@ -68,8 +76,8 @@ export function rerunReason(run: ScreenRun | null, storeVersion: number, status:
   return completed.storeVersion === storeVersion ? null : { kind: "store_changed" };
 }
 
-const seenOf = ({ lastDay, fullHistory, unconfirmed }: ScreenerStatus, updating: boolean): SeenStore => ({
-  contents: `${lastDay}|${fullHistory.done}|${fullHistory.total}|${unconfirmed}`,
+const seenOf = ({ lastDay, fullHistory, unconfirmed, refetch }: ScreenerStatus, updating: boolean): SeenStore => ({
+  contents: `${lastDay}|${fullHistory.done}|${fullHistory.total}|${unconfirmed}|${refetch.pendingCount}|${refetch.fullRefetchPending ? 1 : 0}|${refetch.persistentMismatchCount}`,
   updating,
 });
 
@@ -82,6 +90,8 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
     sort: DEFAULT_SORT,
     storeVersion: 0,
     seen: null,
+    autoRerunScreenId: null,
+    autoRerunTarget: null,
     extraColumns: [],
     hiddenAutoColumns: [],
     showBars: true,
@@ -104,25 +114,64 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
       }),
     resetColumns: () => set({ extraColumns: [], hiddenAutoColumns: [], showBars: true }),
     setShowBars: (showBars) => set({ showBars }),
+    cancelAutoRerun: () => set((s) => (s.autoRerunScreenId === null && s.autoRerunTarget === null ? s : { autoRerunScreenId: null, autoRerunTarget: null })),
     run: async (screen) => {
       const snapshot = structuredClone(screen);
       const key = screenKey(snapshot);
       const storeVersion = get().storeVersion;
       const pending: ScreenRun = { kind: "running", screen: snapshot, key, shown: completedRun(matching(get().runs[snapshot.id], key)) };
-      record(pending);
+      set((s) => ({ runs: { ...s.runs, [snapshot.id]: pending }, autoRerunScreenId: null, autoRerunTarget: null }));
       try {
         const result = await runScreen(snapshot);
         if (get().runs[snapshot.id] === pending) record({ kind: "done", screen: snapshot, key, result, storeVersion });
       } catch (e) {
-        if (get().runs[snapshot.id] === pending) record({ kind: "failed", screen: snapshot, key, shown: pending.shown, error: asApiError(e) });
+        const error = asApiError(e);
+        if (get().runs[snapshot.id] === pending) {
+          const armed = error.reason === "refetch_started";
+          set((s) => ({
+            runs: { ...s.runs, [snapshot.id]: { kind: "failed", screen: snapshot, key, shown: pending.shown, error } },
+            autoRerunScreenId: armed ? snapshot.id : s.autoRerunScreenId === snapshot.id ? null : s.autoRerunScreenId,
+            autoRerunTarget: armed ? { screen: snapshot, key } : s.autoRerunScreenId === snapshot.id ? null : s.autoRerunTarget,
+          }));
+        }
       }
     },
-    seeStatus: (status) =>
+    seeStatus: (status) => {
+      let rerunScreen: Screen | null = null;
       set((s) => {
-        const next = seenOf(status, isUpdating(status));
-        if (s.seen?.contents === next.contents && s.seen.updating === next.updating) return s;
-        const changed = s.seen !== null && (s.seen.contents !== next.contents || (s.seen.updating && !next.updating));
-        return { seen: next, storeVersion: s.storeVersion + (changed ? 1 : 0) };
-      }),
+        const updating = isUpdating(status);
+        const next = seenOf(status, updating);
+        const finishedUpdating = s.seen?.updating === true && !updating;
+        const failedUpdate = status.update !== null && status.update.error !== null;
+        let autoRerunScreenId = s.autoRerunScreenId;
+        let autoRerunTarget = s.autoRerunTarget;
+        if (autoRerunTarget !== null) {
+          if (failedUpdate) {
+            autoRerunScreenId = null;
+            autoRerunTarget = null;
+          } else if (finishedUpdating && status.update === null && !hasPendingRefetch(status)) {
+            const current = s.runs[autoRerunTarget.screen.id];
+            if (current?.kind === "failed" && current.key === autoRerunTarget.key && current.error.reason === "refetch_started") {
+              rerunScreen = autoRerunTarget.screen;
+            }
+            autoRerunScreenId = null;
+            autoRerunTarget = null;
+          }
+        }
+        const seenUnchanged = s.seen?.contents === next.contents && s.seen.updating === next.updating;
+        const rerunUnchanged = autoRerunScreenId === s.autoRerunScreenId && autoRerunTarget === s.autoRerunTarget;
+        if (seenUnchanged && rerunUnchanged) return s;
+        const changed = s.seen !== null && (s.seen.contents !== next.contents || finishedUpdating);
+        return {
+          seen: next,
+          storeVersion: s.storeVersion + (changed ? 1 : 0),
+          autoRerunScreenId,
+          autoRerunTarget,
+        };
+      });
+      if (rerunScreen !== null) {
+        void get().run(rerunScreen);
+      }
+    },
   };
 });

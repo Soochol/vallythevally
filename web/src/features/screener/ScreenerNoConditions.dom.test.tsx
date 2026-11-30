@@ -7,6 +7,7 @@ import type { ScreenerResult } from "../../api/generated/ScreenerResult";
 import type { ScreenerRow } from "../../api/generated/ScreenerRow";
 import type { ScreenerStatus } from "../../api/generated/ScreenerStatus";
 import type { Screens } from "../../api/generated/Screens";
+import { EMPTY_REFETCH_STATUS } from "../../lib/screener";
 import { useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
@@ -36,6 +37,7 @@ const STATUS: ScreenerStatus = {
   fullHistory: { done: 10, total: 10 },
   unconfirmed: 0,
   update: null,
+  refetch: EMPTY_REFETCH_STATUS,
 };
 
 function makeRows(): ScreenerRow[] {

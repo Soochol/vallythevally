@@ -330,7 +330,7 @@ test("결과를 연 뒤 종목 정보를 기다리는 사이 검색으로 다른
 test.describe("20:00 뒤", () => {
   test("오늘 자료를 받는 안내와 완료 날짜를 보이고, 다음 관측일이 있으면 업데이트를 제안한다", async ({ screener, page }) => {
     const previous = { ...readyStatus(), lastDay: "2026-11-05", needDay: "2026-11-04", todayAvailable: false };
-    screener.updateTo({ ...previous, update: { phase: "backfill", done: 2, total: 10, error: null, full: false } });
+    screener.updateTo({ ...previous, update: { phase: "backfill", done: 2, total: 10, error: null, full: false, origin: "manual" } });
     await page.goto("/");
     await openScreener(page);
     await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
@@ -362,7 +362,7 @@ test("최근 관측일 수집 중 실행을 막고 이력 이어 받기 취소�
   await dialog.getByRole("button", { name: "저장" }).click();
   await savedEditor(dialog);
 
-  screener.updateTo({ ...emptyStatus(), update: { phase: "recent", done: 0, total: 10, error: null, full: false } });
+  screener.updateTo({ ...emptyStatus(), update: { phase: "recent", done: 0, total: 10, error: null, full: false, origin: "manual" } });
   const partial = { ...readyStatus(), fullHistory: { done: 2, total: 10 } };
   screener.cancelTo(partial);
   await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
@@ -370,7 +370,7 @@ test("최근 관측일 수집 중 실행을 막고 이력 이어 받기 취소�
   await expect(runButton(page)).toBeDisabled();
   await expect(panel(page).getByText("자료 상태를 확인한 뒤 실행하세요")).toBeVisible();
 
-  screener.showStatus({ ...partial, update: { phase: "backfill", done: 2, total: 10, error: null, full: false } });
+  screener.showStatus({ ...partial, update: { phase: "backfill", done: 2, total: 10, error: null, full: false, origin: "manual" } });
   await expect(updateBand(page)).toContainText("과거 이력 이어 받기");
   await updateBand(page).getByRole("button", { name: "취소" }).click();
   screener.showResult(resultRows([], { universe: 10, excluded: { listedTooShort: 6, historyShort: 2, unconfirmed: 0 } }));
@@ -394,7 +394,7 @@ test("최근 관측일 수집 중 실행을 막고 이력 이어 받기 취소�
 });
 
 test("운영자 확인이 필요한 업데이트 오류는 이유만 보이고 다시 시도를 숨기며 새 현황에서는 처음 받기를 표시한다", async ({ screener, page }) => {
-  screener.updateTo({ ...emptyStatus(), update: { phase: "recent", done: 0, total: 10, full: false, error: { ...runError("키움 응답 형식이 예상과 다릅니다. 운영자가 확인하고 서버를 다시 켤 때까지 요청을 멈춥니다", "protocol").error, manualActionRequired: true } } });
+  screener.updateTo({ ...emptyStatus(), update: { phase: "recent", done: 0, total: 10, full: false, origin: "manual", error: { ...runError("키움 응답 형식이 예상과 다릅니다. 운영자가 확인하고 서버를 다시 켤 때까지 요청을 멈춥니다", "protocol").error, manualActionRequired: true } } });
   await page.goto("/");
   await openScreener(page);
   await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
@@ -415,7 +415,7 @@ test("운영자 확인이 필요한 업데이트 오류는 이유만 보이고 �
 test.describe("서버와 시계가 어긋난 브라우저", () => {
   const kstClock = (unixSeconds: number) => new Date(unixSeconds * 1000).toLocaleTimeString("en-GB", { timeZone: "Asia/Seoul", hourCycle: "h23" });
   const retryButton = (page: Page) => panel(page).getByRole("alert").getByRole("button", { name: "다시 시도" });
-  const stopped = (retryAt: number): ScreenerStatus => ({ ...emptyStatus(), update: { phase: "recent", done: 0, total: 10, full: false, error: { ...runError("키움에 연결하지 못했습니다", "kiwoom_unreachable").error, retryAt } } });
+  const stopped = (retryAt: number): ScreenerStatus => ({ ...emptyStatus(), update: { phase: "recent", done: 0, total: 10, full: false, origin: "manual", error: { ...runError("키움에 연결하지 못했습니다", "kiwoom_unreachable").error, retryAt } } });
 
   async function expectFullReload(page: Page, check: (item: Locator) => Promise<void>) {
     const toggle = panel(page).getByRole("button", { name: "스크리너 메뉴" });

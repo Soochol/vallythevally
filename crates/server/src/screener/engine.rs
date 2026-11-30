@@ -11,7 +11,7 @@ use crate::http::ApiFailure;
 use crate::kiwoom::wire::KrxSummaryValues;
 use super::line::{Cell, Line, Series};
 use super::rules::RunnableScreen;
-use super::store::{MicroSums, Store, StoreError, exclusion_mask, price_of};
+use super::store::{MicroSums, RefetchRequest, Store, StoreError, base_moved_centi, exclusion_mask, price_of};
 use crate::api::{self, BarField, ScreenPeriod, ScreenerExcluded, ScreenerResult, ScreenerRow, SymbolCode};
 
 const PERIODS: [ScreenPeriod; 3] = [ScreenPeriod::Day, ScreenPeriod::Week, ScreenPeriod::Month];
@@ -270,15 +270,52 @@ pub(super) fn screen(edition: &Edition, screen: &RunnableScreen, batch: &Summary
     Ok(ScreenerResult { as_of: api::KstDate(as_of), collection_started_at: api::UnixSeconds(batch.started_at.unix()), collection_completed_at: api::UnixSeconds(batch.completed_at.unix()), missing_summary, universe: universe.len() as u32, excluded, rows })
 }
 
-pub(super) fn adjustments(edition: &Edition, batch: &SummaryBatch) -> Vec<StockCode> {
+pub(super) fn adjustments(edition: &Edition, batch: &SummaryBatch) -> Vec<RefetchRequest> {
     if edition.last_day >= Some(batch.target) { return Vec::new(); }
-    batch.stocks.iter().filter_map(|(code, stock)| {
+    let mut requests: Vec<RefetchRequest> = batch.stocks.iter().filter_map(|(code, stock)| {
         let quote = stock.result.as_ref().ok()?;
-        let stored = edition.stock(code).filter(|s| !s.refetch)?;
+        let stored = edition.stock(code)?;
+        let base_centi = quote.base.centi();
+        if stored.refetch {
+            let mismatch = edition.persistent_mismatch(code)?;
+            if mismatch.observed_day == batch.target && mismatch.base_centi == base_centi {
+                return None;
+            }
+        }
         let (last_bar, last_traded) = (stored.last_close?, stored.last_traded_close);
-        let moved_from = |close: u64| 10 * u128::from(quote.base.centi().abs_diff(close)) > 3 * u128::from(close);
-        (moved_from(last_bar) && last_traded.is_some_and(moved_from)).then_some(*code)
-    }).collect()
+        (base_moved_centi(base_centi, last_bar) && last_traded.is_some_and(|close| base_moved_centi(base_centi, close))).then_some(RefetchRequest {
+            code: *code,
+            observed_day: Some(batch.target),
+            base_centi: Some(base_centi),
+        })
+    }).collect();
+    requests.sort_by_key(|req| req.code);
+    requests
+}
+
+pub(super) fn resolved_mismatches(edition: &Edition, batch: &SummaryBatch) -> Vec<StockCode> {
+    let mut resolved = Vec::new();
+    for mismatch in &edition.persistent_mismatches {
+        if edition.last_day >= Some(batch.target) {
+            resolved.push(mismatch.code);
+            continue;
+        }
+        let Some(quote) = batch.stocks.get(&mismatch.code).and_then(|s| s.result.as_ref().ok()) else {
+            continue;
+        };
+        let base_centi = quote.base.centi();
+        if mismatch.observed_day == batch.target && mismatch.base_centi == base_centi {
+            continue;
+        }
+        let still_moved = edition.stock(&mismatch.code).is_some_and(|stored| {
+            let Some(last_bar) = stored.last_close else { return false };
+            base_moved_centi(base_centi, last_bar) && stored.last_traded_close.is_some_and(|close| base_moved_centi(base_centi, close))
+        });
+        if !still_moved {
+            resolved.push(mismatch.code);
+        }
+    }
+    resolved
 }
 
 struct Matches {

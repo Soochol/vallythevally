@@ -14,10 +14,12 @@ use crate::api::{ExcludeKind, Market};
 use crate::kiwoom::wire::{MillionWon, ScreenerListing};
 use crate::shared_data::daily_micro_dir;
 
-const SCHEMA_VERSION: i32 = 7;
+const SCHEMA_VERSION: i32 = 8;
+const BEFORE_REFETCH_METADATA: i32 = 7;
 const BEFORE_DAILY_MICRO: i32 = 6;
 const BEFORE_REFETCH_CHECKS: i32 = 5;
-const REFETCH_CHECKS: &str = "CREATE TABLE refetch_checks (code VARCHAR PRIMARY KEY);";
+const REFETCH_CHECKS: &str = "CREATE TABLE refetch_checks (code VARCHAR PRIMARY KEY, observed_day DATE, base_centi UBIGINT);";
+const REFETCH_MISMATCHES: &str = "CREATE TABLE refetch_mismatches (code VARCHAR PRIMARY KEY, observed_day DATE NOT NULL, base_centi UBIGINT NOT NULL, stored_close_centi UBIGINT NOT NULL, attempts USMALLINT NOT NULL, last_checked_at BIGINT NOT NULL);";
 const DAILY_MICRO: &str = "
 CREATE TABLE daily_micro (symbol VARCHAR, date INTEGER, whale_net_won BIGINT, program_net_won BIGINT, program_share_bps INTEGER, foreign_est_net_qty BIGINT, spoof_cancel_rate_bps INTEGER, vi_count INTEGER, vwap_close_gap_bps INTEGER, PRIMARY KEY (symbol, date));
 CREATE TABLE daily_micro_files (date INTEGER PRIMARY KEY, size UBIGINT NOT NULL, mtime_ns BIGINT NOT NULL);
@@ -28,7 +30,8 @@ const LISTED: &str = "CREATE TABLE listed (code VARCHAR NOT NULL, name VARCHAR N
 
 const SCHEMA: &str = "
 CREATE TABLE store_meta (schema_version INTEGER NOT NULL, last_day DATE, full_refetch BOOLEAN NOT NULL);
-CREATE TABLE refetch_checks (code VARCHAR PRIMARY KEY);
+CREATE TABLE refetch_checks (code VARCHAR PRIMARY KEY, observed_day DATE, base_centi UBIGINT);
+CREATE TABLE refetch_mismatches (code VARCHAR PRIMARY KEY, observed_day DATE NOT NULL, base_centi UBIGINT NOT NULL, stored_close_centi UBIGINT NOT NULL, attempts USMALLINT NOT NULL, last_checked_at BIGINT NOT NULL);
 CREATE TABLE history (code VARCHAR PRIMARY KEY, complete BOOLEAN NOT NULL, refetch BOOLEAN NOT NULL);
 CREATE TABLE daily (code VARCHAR NOT NULL, day DATE NOT NULL, open UBIGINT NOT NULL, high UBIGINT NOT NULL, low UBIGINT NOT NULL, close UBIGINT NOT NULL, volume UBIGINT NOT NULL, traded_million_won UBIGINT NOT NULL);
 CREATE TABLE calendar (day DATE PRIMARY KEY);
@@ -114,6 +117,48 @@ pub struct Summary {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RefetchRequest {
+    pub code: StockCode,
+    pub observed_day: Option<KstDate>,
+    pub base_centi: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RefetchTarget {
+    pub code: StockCode,
+    pub observed_day: Option<KstDate>,
+    pub base_centi: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefetchMismatchRecord {
+    pub code: StockCode,
+    pub name: String,
+    pub observed_day: KstDate,
+    pub base_centi: u64,
+    pub stored_close_centi: u64,
+    pub attempts: u16,
+    pub last_checked_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefetchSummary {
+    pub pending_codes: Vec<StockCode>,
+    pub full_refetch: bool,
+    pub persistent_mismatches: Vec<RefetchMismatchRecord>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefetchResolution {
+    Resolved,
+    PersistentMismatch,
+}
+
+pub(super) fn base_moved_centi(base: u64, close: u64) -> bool {
+    10 * u128::from(base.abs_diff(close)) > 3 * u128::from(close)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Listed {
     Present,
     Filled,
@@ -151,6 +196,7 @@ impl Store {
         let conn = connect(path)?;
         let conn = match stored_version(&conn)? {
             Some(SCHEMA_VERSION) => conn,
+            Some(BEFORE_REFETCH_METADATA) => add_refetch_metadata(conn)?,
             Some(BEFORE_DAILY_MICRO) => add_daily_micro(conn)?,
             Some(BEFORE_REFETCH_CHECKS) => add_refetch_checks(conn)?,
             Some(BEFORE_LISTED_MARKET_AND_SHARES) => {
@@ -217,6 +263,7 @@ impl Store {
         tx.execute("DELETE FROM listed", [])?;
         append_listing(&tx, listing)?;
         tx.execute("DELETE FROM refetch_checks WHERE code NOT IN (SELECT code FROM listed)", [])?;
+        tx.execute("DELETE FROM refetch_mismatches WHERE code NOT IN (SELECT code FROM listed)", [])?;
         tx.commit()?;
         self.generation.fetch_add(1, Ordering::SeqCst);
         Ok(())
@@ -415,6 +462,7 @@ impl Store {
                 Write::Replace { code, bars } => {
                     tx.execute("DELETE FROM daily WHERE code = ?", params![code.as_str()])?;
                     tx.execute("DELETE FROM refetch_checks WHERE code = ?", params![code.as_str()])?;
+                    tx.execute("DELETE FROM refetch_mismatches WHERE code = ?", params![code.as_str()])?;
                     tx.execute("INSERT INTO history VALUES (?, true, false) ON CONFLICT (code) DO UPDATE SET complete = true, refetch = false", params![code.as_str()])?;
                     (code, bars)
                 }
@@ -470,24 +518,104 @@ impl Store {
         Ok(())
     }
 
-    pub(super) fn require_refetch(&self, codes: &[StockCode], expected_generation: Option<u64>) -> Result<bool, StoreError> {
+    pub(super) fn require_refetch(&self, requests: &[RefetchRequest], expected_generation: Option<u64>) -> Result<bool, StoreError> {
         let mut conn = self.conn();
         if expected_generation.is_some_and(|expected| expected != self.generation.load(Ordering::SeqCst)) {
             return Ok(false);
         }
         let tx = conn.transaction()?;
-        for code in codes {
-            tx.execute("INSERT INTO history VALUES (?, false, true) ON CONFLICT (code) DO UPDATE SET refetch = true", params![code.as_str()])?;
-            tx.execute("INSERT INTO refetch_checks VALUES (?) ON CONFLICT DO NOTHING", params![code.as_str()])?;
+        for req in requests {
+            let observed_day = req.observed_day.map_or(Value::Null, date_value);
+            let base_centi = req.base_centi.map_or(Value::Null, Value::UBigInt);
+            tx.execute("INSERT INTO history VALUES (?, false, true) ON CONFLICT (code) DO UPDATE SET refetch = true", params![req.code.as_str()])?;
+            tx.execute(
+                "INSERT INTO refetch_checks VALUES (?, ?, ?) ON CONFLICT (code) DO UPDATE SET observed_day = COALESCE(excluded.observed_day, refetch_checks.observed_day), base_centi = COALESCE(excluded.base_centi, refetch_checks.base_centi)",
+                params![req.code.as_str(), observed_day, base_centi],
+            )?;
         }
         tx.commit()?;
         self.generation.fetch_add(1, Ordering::SeqCst);
         Ok(true)
     }
 
+    pub(super) fn clear_mismatches(&self, codes: &[StockCode], expected_generation: Option<u64>) -> Result<bool, StoreError> {
+        let mut conn = self.conn();
+        if expected_generation.is_some_and(|expected| expected != self.generation.load(Ordering::SeqCst)) {
+            return Ok(false);
+        }
+        let tx = conn.transaction()?;
+        for code in codes {
+            tx.execute("DELETE FROM refetch_mismatches WHERE code = ?", params![code.as_str()])?;
+            tx.execute("UPDATE history SET refetch = false WHERE code = ? AND code NOT IN (SELECT code FROM refetch_checks)", params![code.as_str()])?;
+        }
+        tx.commit()?;
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        Ok(true)
+    }
+
+    pub(super) fn resolve_refetch_replace(
+        &self,
+        code: StockCode,
+        bars: &[DayBar],
+        observed_day: Option<KstDate>,
+        base_centi: Option<u64>,
+        checked_at: i64,
+    ) -> Result<RefetchResolution, StoreError> {
+        let last_bar_day = bars.last().map(|b| b.day);
+        let last_close = bars.last().map(|b| b.ohlcv.close().centi());
+        let last_traded_close = bars.iter().rev().find(|b| b.ohlcv.volume().0 > 0).map(|b| b.ohlcv.close().centi());
+        let persistent = match (observed_day, base_centi, last_bar_day, last_close) {
+            (Some(obs_day), Some(base), Some(last_day), Some(close))
+                if last_day < obs_day && base_moved_centi(base, close) && last_traded_close.is_some_and(|traded| base_moved_centi(base, traded)) =>
+            {
+                Some((obs_day, base, close))
+            }
+            _ => None,
+        };
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM daily WHERE code = ?", params![code.as_str()])?;
+        {
+            let mut appender = tx.appender("daily")?;
+            for b in bars {
+                let o = &b.ohlcv;
+                appender.append_row(params![code.as_str(), date_value(b.day), o.open().centi(), o.high().centi(), o.low().centi(), o.close().centi(), o.volume().0, b.traded.0])?;
+            }
+            appender.flush()?;
+        }
+        tx.execute("DELETE FROM refetch_checks WHERE code = ?", params![code.as_str()])?;
+        let resolution = match persistent {
+            Some((obs_day, base, stored_close)) => {
+                tx.execute("INSERT INTO history VALUES (?, true, true) ON CONFLICT (code) DO UPDATE SET complete = true, refetch = true", params![code.as_str()])?;
+                tx.execute(
+                    "INSERT INTO refetch_mismatches VALUES (?, ?, ?, ?, 1, ?)
+                     ON CONFLICT (code) DO UPDATE SET
+                         observed_day = excluded.observed_day,
+                         base_centi = excluded.base_centi,
+                         stored_close_centi = excluded.stored_close_centi,
+                         attempts = CASE WHEN refetch_mismatches.observed_day = excluded.observed_day AND refetch_mismatches.base_centi = excluded.base_centi THEN CAST(least(refetch_mismatches.attempts + 1, 65535) AS USMALLINT) ELSE 1 END,
+                         last_checked_at = excluded.last_checked_at",
+                    params![code.as_str(), date_value(obs_day), base, stored_close, checked_at],
+                )?;
+                RefetchResolution::PersistentMismatch
+            }
+            None => {
+                tx.execute("DELETE FROM refetch_mismatches WHERE code = ?", params![code.as_str()])?;
+                tx.execute("INSERT INTO history VALUES (?, true, false) ON CONFLICT (code) DO UPDATE SET complete = true, refetch = false", params![code.as_str()])?;
+                RefetchResolution::Resolved
+            }
+        };
+        tx.commit()?;
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        Ok(resolution)
+    }
+
     pub(super) fn finish_refetch_attempt(&self, code: StockCode) -> Result<(), StoreError> {
-        let conn = self.conn();
-        conn.execute("DELETE FROM refetch_checks WHERE code = ?", params![code.as_str()])?;
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM refetch_checks WHERE code = ?", params![code.as_str()])?;
+        tx.execute("DELETE FROM refetch_mismatches WHERE code = ?", params![code.as_str()])?;
+        tx.commit()?;
         self.generation.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
@@ -499,11 +627,45 @@ impl Store {
         Ok(())
     }
 
+    pub(super) fn refetch_queue(&self, include_mismatches: bool) -> Result<Vec<RefetchTarget>, StoreError> {
+        let conn = self.conn();
+        let sql = if include_mismatches {
+            "SELECT code, observed_day, base_centi FROM (
+                 SELECT rc.code, rc.observed_day, rc.base_centi FROM refetch_checks AS rc JOIN listed USING (code)
+                 UNION ALL
+                 SELECT rm.code, rm.observed_day, rm.base_centi FROM refetch_mismatches AS rm JOIN listed USING (code) WHERE rm.code NOT IN (SELECT code FROM refetch_checks)
+             ) ORDER BY code"
+        } else {
+            "SELECT rc.code, rc.observed_day, rc.base_centi FROM refetch_checks AS rc JOIN listed USING (code) ORDER BY rc.code"
+        };
+        let mut stmt = conn.prepare(sql)?;
+        let rows = stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<i32>>(1)?, row.get::<_, Option<u64>>(2)?)))?;
+        rows.map(|row| {
+            let (code, observed_day, base_centi) = row?;
+            Ok(RefetchTarget { code: stock_code(&code)?, observed_day: observed_day.map(date_of), base_centi })
+        })
+        .collect()
+    }
+
+    pub(super) fn refetch_summary(&self) -> Result<RefetchSummary, StoreError> {
+        let conn = self.conn();
+        let full_refetch: bool = conn.query_row("SELECT full_refetch FROM store_meta", [], |row| row.get(0))?;
+        let pending_codes = {
+            let mut stmt = conn.prepare("SELECT rc.code FROM refetch_checks AS rc JOIN listed USING (code) ORDER BY rc.code")?;
+            let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+            rows.map(|row| stock_code(&row?)).collect::<Result<Vec<_>, _>>()?
+        };
+        let persistent_mismatches = load_mismatches(&conn)?;
+        Ok(RefetchSummary { pending_codes, full_refetch, persistent_mismatches })
+    }
+
     pub fn backfill_queue(&self, target: KstDate) -> Result<Vec<StockCode>, StoreError> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
             "SELECT listed.code FROM listed LEFT JOIN history USING (code)
-             WHERE NOT coalesce(listed.listed_on > ?, false) AND (coalesce(history.refetch, false) OR (NOT coalesce(history.complete, false) AND listed.code IN (SELECT code FROM daily WHERE day = ?)))
+             WHERE NOT coalesce(listed.listed_on > ?, false)
+               AND listed.code NOT IN (SELECT code FROM refetch_mismatches)
+               AND (coalesce(history.refetch, false) OR (NOT coalesce(history.complete, false) AND listed.code IN (SELECT code FROM daily WHERE day = ?)))
              ORDER BY listed.code",
         )?;
         let rows = stmt.query_map(params![date_value(target), date_value(target)], |row| row.get::<_, String>(0))?;
@@ -750,6 +912,7 @@ fn create(mut conn: Connection) -> Result<Connection, StoreError> {
 fn rebuild_listed(mut conn: Connection) -> Result<Connection, StoreError> {
     let tx = conn.transaction()?;
     tx.execute_batch(REFETCH_CHECKS)?;
+    tx.execute_batch(REFETCH_MISMATCHES)?;
     tx.execute_batch(DAILY_MICRO)?;
     tx.execute_batch("DROP TABLE listed")?;
     tx.execute_batch(LISTED)?;
@@ -761,6 +924,7 @@ fn rebuild_listed(mut conn: Connection) -> Result<Connection, StoreError> {
 fn add_refetch_checks(mut conn: Connection) -> Result<Connection, StoreError> {
     let tx = conn.transaction()?;
     tx.execute_batch(REFETCH_CHECKS)?;
+    tx.execute_batch(REFETCH_MISMATCHES)?;
     tx.execute_batch(DAILY_MICRO)?;
     tx.execute("UPDATE store_meta SET schema_version = ?", params![SCHEMA_VERSION])?;
     tx.commit()?;
@@ -770,9 +934,55 @@ fn add_refetch_checks(mut conn: Connection) -> Result<Connection, StoreError> {
 fn add_daily_micro(mut conn: Connection) -> Result<Connection, StoreError> {
     let tx = conn.transaction()?;
     tx.execute_batch(DAILY_MICRO)?;
+    upgrade_refetch_metadata_in_tx(&tx)?;
     tx.execute("UPDATE store_meta SET schema_version = ?", params![SCHEMA_VERSION])?;
     tx.commit()?;
     Ok(conn)
+}
+
+fn add_refetch_metadata(mut conn: Connection) -> Result<Connection, StoreError> {
+    let tx = conn.transaction()?;
+    upgrade_refetch_metadata_in_tx(&tx)?;
+    tx.execute("UPDATE store_meta SET schema_version = ?", params![SCHEMA_VERSION])?;
+    tx.commit()?;
+    Ok(conn)
+}
+
+fn upgrade_refetch_metadata_in_tx(tx: &Transaction) -> Result<(), StoreError> {
+    tx.execute_batch("ALTER TABLE refetch_checks ADD COLUMN observed_day DATE; ALTER TABLE refetch_checks ADD COLUMN base_centi UBIGINT;")?;
+    tx.execute_batch(REFETCH_MISMATCHES)?;
+    Ok(())
+}
+
+pub(super) fn load_mismatches(conn: &Connection) -> Result<Vec<RefetchMismatchRecord>, StoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT rm.code, listed.name, rm.observed_day, rm.base_centi, rm.stored_close_centi, rm.attempts, rm.last_checked_at
+         FROM refetch_mismatches AS rm JOIN listed USING (code) ORDER BY rm.code",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, i32>(2)?,
+            row.get::<_, u64>(3)?,
+            row.get::<_, u64>(4)?,
+            row.get::<_, u16>(5)?,
+            row.get::<_, i64>(6)?,
+        ))
+    })?;
+    rows.map(|row| {
+        let (code, name, observed_day, base_centi, stored_close_centi, attempts, last_checked_at) = row?;
+        Ok(RefetchMismatchRecord {
+            code: stock_code(&code)?,
+            name,
+            observed_day: date_of(observed_day),
+            base_centi,
+            stored_close_centi,
+            attempts,
+            last_checked_at,
+        })
+    })
+    .collect()
 }
 
 fn append_listing(tx: &Transaction, listing: &[ScreenerListing]) -> Result<(), StoreError> {
@@ -938,7 +1148,7 @@ mod refetch_migration_tests {
         store.set_last_day(day).unwrap();
         store.mark_refetch().unwrap();
         store.end_full_refetch().unwrap();
-        store.conn().execute_batch("DROP TABLE daily_micro; DROP TABLE daily_micro_files; DROP TABLE refetch_checks; UPDATE store_meta SET schema_version = 5").unwrap();
+        store.conn().execute_batch("DROP TABLE daily_micro; DROP TABLE daily_micro_files; DROP TABLE refetch_mismatches; DROP TABLE refetch_checks; UPDATE store_meta SET schema_version = 5").unwrap();
         drop(store);
         let upgraded = Store::open(&path).unwrap();
         assert_eq!(upgraded.bars_from(code, day).unwrap(), [bar]);
@@ -946,7 +1156,7 @@ mod refetch_migration_tests {
         assert_eq!(upgraded.summary().unwrap().unconfirmed, 1);
         assert_eq!(upgraded.backfill_queue(day).unwrap(), [code]);
         let version: i32 = upgraded.conn().query_row("SELECT schema_version FROM store_meta", [], |row| row.get(0)).unwrap();
-        assert_eq!(version, 7);
+        assert_eq!(version, 8);
     }
 
     #[test]
@@ -962,13 +1172,50 @@ mod refetch_migration_tests {
         store.write(&[Write::Replace { code, bars: vec![bar] }]).unwrap();
         store.extend_calendar(&[day]).unwrap();
         store.set_last_day(day).unwrap();
-        store.conn().execute_batch("DROP TABLE daily_micro; DROP TABLE daily_micro_files; UPDATE store_meta SET schema_version = 6").unwrap();
+        store.conn().execute_batch("DROP TABLE daily_micro; DROP TABLE daily_micro_files; DROP TABLE refetch_mismatches; DROP TABLE refetch_checks; CREATE TABLE refetch_checks (code VARCHAR PRIMARY KEY); UPDATE store_meta SET schema_version = 6").unwrap();
         drop(store);
         let upgraded = Store::open(&path).unwrap();
         assert_eq!(upgraded.bars_from(code, day).unwrap(), [bar]);
         assert_eq!(upgraded.ingest_daily_micro(dir.path()).unwrap(), 0);
         let version: i32 = upgraded.conn().query_row("SELECT schema_version FROM store_meta", [], |row| row.get(0)).unwrap();
-        assert_eq!(version, 7);
+        assert_eq!(version, 8);
+    }
+
+    #[test]
+    fn schema_seven_upgrade_preserves_daily_calendar_micro_and_pending_refetch_checks() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("screener.duckdb");
+        let store = Store::open(&path).unwrap();
+        let day = KstDate::new(2026, 11, 6).unwrap();
+        let code = StockCode::parse("300000").unwrap();
+        store.replace_listing(&[ScreenerListing { code, name: "가상".into(), listed_on: Some(day), excludable_as: vec![], market: Market::Kospi, listed_shares: NonZeroU64::new(1) }]).unwrap();
+        let price = Price::from_centi(10000).unwrap();
+        let bar = DayBar { day, ohlcv: Ohlcv::try_new(price, price, price, price, Volume(1000)).unwrap(), traded: MillionWon(1) };
+        store.write(&[Write::Replace { code, bars: vec![bar] }]).unwrap();
+        store.extend_calendar(&[day]).unwrap();
+        store.set_last_day(day).unwrap();
+        store.conn().execute_batch(
+            "INSERT INTO daily_micro VALUES ('300000', 20261106, 100, 200, 50, 10, 0, 1, 0);
+             DROP TABLE refetch_mismatches;
+             DROP TABLE refetch_checks;
+             CREATE TABLE refetch_checks (code VARCHAR PRIMARY KEY);
+             INSERT INTO refetch_checks VALUES ('300000');
+             UPDATE history SET refetch = true WHERE code = '300000';
+             UPDATE store_meta SET schema_version = 7",
+        ).unwrap();
+        drop(store);
+        let upgraded = Store::open(&path).unwrap();
+        assert_eq!(upgraded.bars_from(code, day).unwrap(), [bar]);
+        assert_eq!(upgraded.calendar_last_day().unwrap(), Some(day));
+        assert!(upgraded.has_daily_micro_for_symbol(code).unwrap());
+        assert_eq!(upgraded.summary().unwrap().unconfirmed, 1);
+        let queue = upgraded.refetch_queue(false).unwrap();
+        assert_eq!(queue, [RefetchTarget { code, observed_day: None, base_centi: None }]);
+        let summary = upgraded.refetch_summary().unwrap();
+        assert_eq!(summary.pending_codes, [code]);
+        assert!(summary.persistent_mismatches.is_empty());
+        let version: i32 = upgraded.conn().query_row("SELECT schema_version FROM store_meta", [], |row| row.get(0)).unwrap();
+        assert_eq!(version, 8);
     }
 }
 

@@ -8,6 +8,7 @@ import type { Ranking } from "../../api/generated/Ranking";
 import type { ScreenerStatus } from "../../api/generated/ScreenerStatus";
 import { DEFAULT_CHART_SETTINGS } from "../../chart/settings";
 import { windowId } from "../../layout/kinds";
+import { EMPTY_REFETCH_STATUS } from "../../lib/screener";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useLayoutStore } from "../../stores/layout";
 import { useScreenerStore } from "../../stores/screener";
@@ -86,6 +87,7 @@ const READY_STATUS: ScreenerStatus = {
   fullHistory: { done: 10, total: 10 },
   unconfirmed: 0,
   update: null,
+  refetch: EMPTY_REFETCH_STATUS,
 };
 
 beforeEach(() => {

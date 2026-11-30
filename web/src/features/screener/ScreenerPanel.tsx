@@ -7,6 +7,8 @@ import { useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from "react";
 import type { ApiErrorBody } from "../../api/generated/ApiErrorBody";
 import type { KstDate } from "../../api/generated/KstDate";
+import type { RefetchMismatch } from "../../api/generated/RefetchMismatch";
+import type { RefetchStatus } from "../../api/generated/RefetchStatus";
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerResult } from "../../api/generated/ScreenerResult";
 import type { ScreenerRow } from "../../api/generated/ScreenerRow";
@@ -14,8 +16,11 @@ import type { ScreenerStatus } from "../../api/generated/ScreenerStatus";
 import type { ScreenerUpdate } from "../../api/generated/ScreenerUpdate";
 import type { Screens } from "../../api/generated/Screens";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { UpdatePhase } from "../../api/generated/UpdatePhase";
 import { useScreenerStatus, useUpdateCommands } from "../../api/screener";
+import { formatKstClockSeconds } from "../../chart/time";
+import { usePublicMode } from "../../public-mode/serverMode";
 import { useFeedBeforeConnect } from "../status/beforeConnect";
 import { SCREENER_REFRESH_TOOLTIP, useScreenerRefreshNeedsKiwoom } from "../status/marketFeed";
 import { isTypingTarget } from "../../lib/typingTarget";
@@ -167,12 +172,19 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
   const [onlyBothBuy, setOnlyBothBuy] = useState(false);
   const [localSelected, setLocalSelected] = useState<SymbolCode | null>(null);
   const screenId = screen?.id ?? null;
+  const isDirty = chosen?.dirty ?? false;
+  const cancelAutoRerun = useScreenerStore((s) => s.cancelAutoRerun);
   useEffect(() => {
     setFilterText("");
     setOnlyRising(false);
     setOnlyBothBuy(false);
     setLocalSelected(null);
-  }, [screenId]);
+    cancelAutoRerun();
+  }, [screenId, cancelAutoRerun]);
+  const [editing, setEditing] = useState(false);
+  useEffect(() => {
+    if (editing || isDirty) cancelAutoRerun();
+  }, [editing, isDirty, cancelAutoRerun]);
   const filteredRows = useMemo(() => {
     const q = filterText.trim().toLowerCase();
     if (!q && !onlyRising && !onlyBothBuy) return rows;
@@ -187,7 +199,6 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
   const unlinked = useLayoutStore((s) => id !== null && (s.layout.windows.find((w) => w.id === id)?.link ?? null) === null);
   const watched = useWatchedSymbol(id);
   const active = unlinked ? localSelected : watched;
-  const [editing, setEditing] = useState(false);
   const [keyboardFocus, setKeyboardFocus] = useState<KeyboardFocusRequest | null>(null);
   const select = useCallback((code: SymbolCode) => {
     if (unlinked) setLocalSelected(code);
@@ -314,6 +325,8 @@ interface HeaderProps {
 
 const BLOCK_HINT: Record<RunBlock, string> = {
   updating: "최근 관측일을 채우는 동안에는 실행할 수 없습니다",
+  refetching: "수정 이력을 다시 받는 동안에는 실행할 수 없습니다",
+  refetch_pending: "수정 이력을 먼저 확인해야 실행할 수 있습니다",
   missing_day: "자료가 모자라 실행할 수 없습니다",
   empty: "받은 자료가 없어 실행할 수 없습니다",
 };
@@ -435,10 +448,12 @@ function PanelMenu({ screen, rows, status, lead = [] }: { screen: Screen | null;
   );
 }
 
-function StatePanel({ title, children, action, tone, icon, busy }: { title: string; children?: ReactNode; action?: ReactNode; tone?: "danger"; icon?: ReactNode; busy?: boolean }) {
+function StatePanel({ title, children, action, tone, icon, busy }: { title: string; children?: ReactNode; action?: ReactNode; tone?: "danger" | "info" | "warning"; icon?: ReactNode; busy?: boolean }) {
+  const role = tone === "danger" || tone === "warning" ? "alert" : tone === "info" || busy ? "status" : undefined;
+  const defaultIcon = tone === "danger" || tone === "warning" ? <WarningIcon size={24} /> : tone === "info" ? <SpinnerIcon size={20} /> : <EmptyBoxIcon />;
   return (
-    <div role={tone === "danger" ? "alert" : busy ? "status" : undefined} data-tone={tone} className="ui-state min-h-0 flex-1 justify-start pt-10">
-      <span className="ui-state-icon">{icon ?? (tone === "danger" ? <WarningIcon size={24} /> : <EmptyBoxIcon />)}</span>
+    <div role={role} data-tone={tone} className="ui-state min-h-0 flex-1 justify-start pt-10">
+      <span className={`ui-state-icon ${tone === "info" ? "text-accent" : tone === "warning" ? "text-warning" : ""}`}>{icon ?? defaultIcon}</span>
       <p className="ui-state-title">{title}</p>
       {children && <div className="ui-state-body">{children}</div>}
       {action}
@@ -497,9 +512,26 @@ const KEPT_RESULT = "이전 결과를 그대로 보입니다";
 const NOT_RUN: Record<RunBlock | "ready", { title: string; body: string }> = {
   ready: { title: "실행하면 결과가 여기에 나옵니다", body: `행을 누르거나 ↑↓로 결과를 차례로 칸에 엽니다. ${RESULT_KEYS_HINT}` },
   updating: { title: "최근 관측일을 채우고 있습니다", body: "끝나면 실행할 수 있습니다." },
+  refetching: { title: "수정 이력을 다시 받고 있습니다", body: "끝나면 실행할 수 있습니다." },
+  refetch_pending: { title: "확정 이력 확인이 필요합니다", body: "위에서 업데이트를 실행해 수정 이력을 먼저 확인하세요." },
   missing_day: { title: "새 자료가 필요합니다", body: "위에서 업데이트하면 빠진 관측일을 채웁니다." },
   empty: { title: "저장소가 비어 있습니다", body: "위에서 처음 받기를 누르면 KRX 일봉을 받습니다." },
 };
+
+const PUBLIC_UPDATE_TOOLTIP = "공용 서버에서는 운영자가 업데이트합니다";
+
+function formatMismatchSample(mismatches: readonly RefetchMismatch[], total: number): string {
+  const shown = mismatches.slice(0, 3).map((item) => `${item.symbol} ${item.name}`);
+  const rest = total - shown.length;
+  if (shown.length === 0) return `${count(total)}종목`;
+  return rest > 0 ? `${shown.join(", ")} 외 ${count(rest)}종목` : shown.join(", ");
+}
+
+function formatPendingSample(sample: readonly SymbolCode[], total: number): string {
+  if (sample.length === 0) return `${count(total)}종목`;
+  const joined = sample.join(", ");
+  return total > sample.length ? `${joined} 등` : joined;
+}
 
 interface ResultFilterState {
   query: string;
@@ -529,34 +561,131 @@ interface ResultsProps {
 
 function Results({ screen, run, rows, filteredRows, filter, status, block, onRun, onEdit, selected, keyboardFocus, onSelect, onOpenInCell }: ResultsProps) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
+  const { start } = useUpdateCommands();
+  const offline = useFeedBeforeConnect() !== null;
+  const needsKiwoom = useScreenerRefreshNeedsKiwoom();
+  const publicMode = usePublicMode();
   const result = shownResult(run);
   const storeVersion = useScreenerStore((s) => s.storeVersion);
   const rerun = block === null ? rerunReason(run, storeVersion, status) : null;
   const failure = run?.kind === "failed" ? run : null;
-  const message = failure?.error.reason === "data_changed"
-    ? `수집 중 자료가 바뀌었습니다. ${failure.error.message}`
+  const reason = failure?.error.reason ?? null;
+  const message = reason === "data_changed"
+    ? `수집 중 자료가 바뀌었습니다. ${failure?.error.message ?? ""}`
     : failure?.error.message;
+  const cannotManualUpdate = offline || needsKiwoom || publicMode;
+  const manualUpdateTitle = publicMode ? PUBLIC_UPDATE_TOOLTIP : needsKiwoom ? SCREENER_REFRESH_TOOLTIP : undefined;
+  const startManualUpdate = () => void start(false).catch(showCommandError);
+  const renderFailureBanner = () => {
+    if (!failure) return null;
+    if (reason === "refetch_started") {
+      return (
+        <div role="status" className="flex max-h-[40%] flex-none items-start gap-2 overflow-y-auto border-b border-line bg-accent-soft px-3 py-2">
+          <span className="mt-0.5 flex-none text-accent"><SpinnerIcon size={12} /></span>
+          <span className="min-w-0 flex-1 text-s">
+            <span className="block font-[600] text-accent">수정 이력 업데이트를 자동으로 시작했습니다</span>
+            <span className="block text-xs text-text-2">{message} {KEPT_RESULT}</span>
+          </span>
+        </div>
+      );
+    }
+    if (reason === "refetch_in_progress") {
+      return (
+        <div role="status" className="flex max-h-[40%] flex-none items-start gap-2 overflow-y-auto border-b border-line bg-accent-soft px-3 py-2">
+          <span className="mt-0.5 flex-none text-accent"><SpinnerIcon size={12} /></span>
+          <span className="min-w-0 flex-1 text-s">
+            <span className="block font-[600] text-accent">수정 이력 업데이트가 진행 중입니다</span>
+            <span className="block text-xs text-text-2">{message} {KEPT_RESULT}</span>
+          </span>
+          <RetryButton disabled onClick={onRun} />
+        </div>
+      );
+    }
+    if (reason === "refetch_required") {
+      return (
+        <div role="alert" className="flex max-h-[40%] flex-none items-start gap-2 overflow-y-auto border-b border-line bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] px-3 py-2">
+          <span className="min-w-0 flex-1 text-s">
+            <span className="block font-[600] text-warning">확정 이력 확인이 필요합니다</span>
+            <span className="block text-xs text-text-2">{message} {KEPT_RESULT}</span>
+          </span>
+          <button
+            type="button"
+            className="btn-primary btn-sm flex-none phone:h-11 phone:min-w-11"
+            disabled={cannotManualUpdate || failure.error.manualActionRequired}
+            title={manualUpdateTitle}
+            onClick={startManualUpdate}
+          >
+            지금 업데이트
+          </button>
+        </div>
+      );
+    }
+    return (
+      <div role="alert" className="flex max-h-[40%] flex-none items-start gap-2 overflow-y-auto border-b border-line px-3 py-2">
+        <span className="min-w-0 flex-1 text-s">
+          <span className="block text-danger">실행하지 못했습니다: {message}</span>
+          <span className="block text-xs text-text-2">{KEPT_RESULT}</span>
+        </span>
+        <RetryButton disabled={block !== null} onClick={onRun} />
+      </div>
+    );
+  };
   if (result) return (
     <>
-      {failure && (
-        <div role="alert" className="flex max-h-[40%] flex-none items-start gap-2 overflow-y-auto border-b border-line px-3 py-2">
-          <span className="min-w-0 flex-1 text-s">
-            <span className="block text-danger">실행하지 못했습니다: {message}</span>
-            <span className="block text-xs text-text-2">{KEPT_RESULT}</span>
-          </span>
-          <RetryButton disabled={block !== null} onClick={onRun} />
-        </div>
-      )}
-      <ResultList screen={screen} result={result} rows={rows} filteredRows={filteredRows} filter={filter} running={run?.kind === "running"} rerun={rerun} onRun={onRun} onEdit={onEdit} selected={selected} keyboardFocus={keyboardFocus} onSelect={onSelect} onOpenInCell={onOpenInCell} />
+      {renderFailureBanner()}
+      <ResultList screen={screen} result={result} rows={rows} filteredRows={filteredRows} filter={filter} status={status} running={run?.kind === "running"} rerun={rerun} onRun={onRun} onEdit={onEdit} selected={selected} keyboardFocus={keyboardFocus} onSelect={onSelect} onOpenInCell={onOpenInCell} />
     </>
   );
-  if (failure) return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <StatePanel title="실행하지 못했습니다" tone="danger" action={<RetryButton disabled={block !== null} onClick={onRun} />}>
-        결과 없음. {message}
-      </StatePanel>
-    </div>
-  );
+  if (failure) {
+    if (reason === "refetch_started") {
+      return (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <StatePanel title="수정 이력 업데이트를 자동으로 시작했습니다" tone="info">
+            {message}
+          </StatePanel>
+        </div>
+      );
+    }
+    if (reason === "refetch_in_progress") {
+      return (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <StatePanel title="수정 이력 업데이트가 진행 중입니다" tone="info" action={<RetryButton disabled onClick={onRun} />}>
+            {message}
+          </StatePanel>
+        </div>
+      );
+    }
+    if (reason === "refetch_required") {
+      return (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <StatePanel
+            title="확정 이력 확인이 필요합니다"
+            tone="warning"
+            action={
+              <button
+                type="button"
+                className="btn-primary btn-sm flex-none phone:h-11 phone:min-w-11"
+                disabled={cannotManualUpdate || failure.error.manualActionRequired}
+                title={manualUpdateTitle}
+                onClick={startManualUpdate}
+              >
+                지금 업데이트
+              </button>
+            }
+          >
+            {message}
+          </StatePanel>
+        </div>
+      );
+    }
+    return (
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <StatePanel title="실행하지 못했습니다" tone="danger" action={<RetryButton disabled={block !== null} onClick={onRun} />}>
+          결과 없음. {message}
+        </StatePanel>
+      </div>
+    );
+  }
   if (run?.kind === "running") return <div className="min-h-0 flex-1 overflow-y-auto"><FirstRun universe={status?.fullHistory.total ?? null} /></div>;
   const { title, body } = NOT_RUN[block ?? "ready"];
   return <div className="min-h-0 flex-1 overflow-y-auto"><StatePanel title={title}>{block === null && !desktop ? "행을 누르면 차트에서 엽니다" : body}</StatePanel></div>;
@@ -580,7 +709,7 @@ function FirstRun({ universe }: { universe: number | null }) {
   );
 }
 
-interface ResultListProps extends Omit<ResultsProps, "run" | "status" | "block"> {
+interface ResultListProps extends Omit<ResultsProps, "run" | "block"> {
   result: ScreenerResult;
   running: boolean;
   rerun: Rerun | null;
@@ -592,7 +721,7 @@ const collectionTime = (seconds: number) => new Intl.DateTimeFormat("sv-SE", {
 
 const RESULT_INFO = "수집 시각과 제외 내역";
 
-function ResultInfo({ result }: { result: ScreenerResult }) {
+function ResultInfo({ result, refetch }: { result: ScreenerResult; refetch: RefetchStatus | undefined }) {
   const button = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -620,13 +749,22 @@ function ResultInfo({ result }: { result: ScreenerResult }) {
           <p>잠정은 이번 수집의 당일 요약입니다</p>
           <p>자료 누락 {count(result.missingSummary)}종목{result.missingSummary > 0 && " · 자료를 확인하지 못해 판정에서 빠졌습니다"}</p>
           <p>대상 {count(result.universe)}종목 · 빠짐: {excludedText(result.excluded)}</p>
+          {refetch && refetch.persistentMismatchCount > 0 && (
+            <p className="text-warning">
+              수정 이력 불일치 지속 {count(refetch.persistentMismatchCount)}종목 ({formatMismatchSample(refetch.persistentMismatches, refetch.persistentMismatchCount)})
+            </p>
+          )}
         </div>
       </div>
     </>
   );
 }
 
-function ResultList({ screen, result, rows, filteredRows, filter, running, rerun, onRun, onEdit, selected, keyboardFocus, onSelect, onOpenInCell }: ResultListProps) {
+function ResultList({ screen, result, rows, filteredRows, filter, status, running, rerun, onRun, onEdit, selected, keyboardFocus, onSelect, onOpenInCell }: ResultListProps) {
+  const { start } = useUpdateCommands();
+  const offline = useFeedBeforeConnect() !== null;
+  const needsKiwoom = useScreenerRefreshNeedsKiwoom();
+  const publicMode = usePublicMode();
   const sort = useScreenerStore((s) => s.sort);
   const setSort = useScreenerStore((s) => s.setSort);
   const extraColumns = useScreenerStore((s) => s.extraColumns);
@@ -645,6 +783,10 @@ function ResultList({ screen, result, rows, filteredRows, filter, running, rerun
   const left = result.excluded.listedTooShort + result.excluded.historyShort;
   const hasFilter = filter.query.trim() !== "" || filter.onlyRising || filter.onlyBothBuy;
   const hasBothMicro = rows.some((row) => row.programNetMillionWon !== undefined) && rows.some((row) => row.whaleNetMillionWon !== undefined);
+  const refetch = status?.refetch;
+  const hasPersistentMismatch = refetch !== undefined && refetch.persistentMismatchCount > 0;
+  const cannotRecheck = offline || needsKiwoom || publicMode || isUpdating(status);
+  const recheckTitle = publicMode ? PUBLIC_UPDATE_TOOLTIP : needsKiwoom ? SCREENER_REFRESH_TOOLTIP : undefined;
   return (
     <section ref={sectionRef} aria-label="결과" aria-busy={running} className={`flex min-h-0 flex-1 flex-col ${running ? "opacity-50" : ""}`}>
       <div className="flex h-6 flex-none items-center gap-1.5 pl-3 pr-1.5 text-s phone:h-auto phone:min-h-11">
@@ -655,8 +797,34 @@ function ResultList({ screen, result, rows, filteredRows, filter, running, rerun
           <DataAgeNote recordedAt={result.collectionCompletedAt} cadence="screener" />
         </span>
         {rows.length > 0 && <ScreenerColumnPicker rows={rows} hidden={hiddenExtra} />}
-        <ResultInfo result={result} />
+        <ResultInfo result={result} refetch={refetch} />
       </div>
+      {hasPersistentMismatch && (
+        <div
+          role="status"
+          data-refetch-mismatch
+          className="flex flex-none items-start gap-2 border-t border-line bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] px-3 py-2 text-xs"
+        >
+          <span className="conn-dot mt-1 flex-none" data-tone="amber" />
+          <div className="min-w-0 flex-1">
+            <p className="font-[600] text-warning">
+              수정 이력 불일치 지속 {count(refetch.persistentMismatchCount)}종목 제외 ({formatMismatchSample(refetch.persistentMismatches, refetch.persistentMismatchCount)})
+            </p>
+            <p className="mt-0.5 leading-[1.45] text-text-2">
+              재조회 뒤에도 키움 확정 일봉이 오늘 기준가와 맞지 않아 판정에서 뺐습니다. 나머지 종목은 정상 판정했습니다.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm flex-none phone:h-11 phone:min-w-11"
+            disabled={cannotRecheck}
+            title={recheckTitle}
+            onClick={() => void start(false).catch(showCommandError)}
+          >
+            다시 확인
+          </button>
+        </div>
+      )}
       {rows.length > 0 && (
         <div className="flex h-7 flex-none items-center gap-1 border-t border-line-subtle bg-bg px-2.5 phone:h-auto phone:py-1.5">
           <label className="relative flex min-w-0 flex-1 items-center">
@@ -750,6 +918,7 @@ function ResultList({ screen, result, rows, filteredRows, filter, running, rerun
 const PHASE_NOTE: Record<UpdatePhase, string> = {
   symbols: "종목 목록과 종목 상태를 새로 받습니다.",
   recent: "받는 동안에도 차트는 그대로 쓸 수 있습니다.",
+  refetch: "기준가 차이가 큰 종목의 확정 이력을 다시 받습니다. 끝나면 바로 실행할 수 있습니다.",
   backfill: "지금도 실행할 수 있고, 아직 덜 찬 과거는 이력 부족으로 빠집니다.",
 };
 
@@ -774,15 +943,34 @@ function useUpdateRetry(error: ApiErrorBody | null): UpdateRetry | null {
   return retry;
 }
 
+function useAutoRetryClock(retryAt: UnixSeconds | null): string | null {
+  const origin = useServerClock((s) => s.serverTimeOrigin);
+  const [wakes, wake] = useReducer((n: number) => n + 1, 0);
+  const now = serverNow(origin);
+  const opensAt = retryAt !== null ? retryAt + 1 : null;
+  const active = opensAt !== null && opensAt * 1000 > now ? opensAt : null;
+  useEffect(() => {
+    if (active === null) return;
+    const id = setTimeout(wake, active * 1000 - serverNow(origin));
+    return () => clearTimeout(id);
+  }, [active, origin, wakes]);
+  return active === null ? null : `${formatKstClockSeconds(active)}부터`;
+}
+
 function UpdateBand({ status }: { status: ScreenerStatus }) {
   const { start, cancel } = useUpdateCommands();
   const offline = useFeedBeforeConnect() !== null;
   const needsKiwoom = useScreenerRefreshNeedsKiwoom();
-  const refreshTitle = needsKiwoom ? SCREENER_REFRESH_TOOLTIP : undefined;
+  const publicMode = usePublicMode();
+  const autoRerunScreenId = useScreenerStore((s) => s.autoRerunScreenId);
+  const cancelAutoRerun = useScreenerStore((s) => s.cancelAutoRerun);
+  const cannotUpdate = offline || needsKiwoom || publicMode;
+  const refreshTitle = publicMode ? PUBLIC_UPDATE_TOOLTIP : needsKiwoom ? SCREENER_REFRESH_TOOLTIP : undefined;
   const waitLabel = (label: string) => (offline ? "연결 뒤" : label);
   const run = (full: boolean) => void start(full).catch(showCommandError);
   const update = status.update;
   const retry = useUpdateRetry(update?.error ?? null);
+  const autoRetryFrom = useAutoRetryClock(status.refetch.autoRetryAt);
   const reference = status.needDay ?? status.lastDay;
   const stored = status.lastDay && reference ? `${dayLabel(status.lastDay, reference)}까지 있습니다.` : "받은 자료가 없습니다.";
   const frame = "flex-none border-b border-line bg-surface px-3 py-2.5";
@@ -790,6 +978,13 @@ function UpdateBand({ status }: { status: ScreenerStatus }) {
 
   if (kind === "running" && update) {
     const percent = progressPercent(update);
+    const isAutoRefetch = update.origin === "auto_refetch";
+    const runningNote =
+      update.phase === "refetch" && isAutoRefetch
+        ? `${stored} 기준가 차이가 큰 종목의 확정 이력을 자동으로 다시 받습니다.${autoRerunScreenId !== null ? " 끝나면 자동으로 다시 실행합니다." : ""}`
+        : update.phase === "refetch"
+          ? `${stored} ${PHASE_NOTE.refetch}`
+          : `${stored} ${PHASE_NOTE[update.phase]} ${todayNote(status)}`;
     return (
       <section aria-label="업데이트" role="status" className={frame}>
         <div className="flex items-center gap-2">
@@ -797,12 +992,19 @@ function UpdateBand({ status }: { status: ScreenerStatus }) {
             <SpinnerIcon />
           </span>
           <span className="min-w-0 truncate text-s font-[600]">
-            {update.full && "전체 다시 받기 · "}
+            {update.full ? "전체 다시 받기 · " : isAutoRefetch ? "자동 · " : ""}
             {PHASE_LABEL[update.phase]}
           </span>
           <span className="flex-none text-s tabular-nums text-text-2">{progressLabel(update)}</span>
           <span className="flex-1" />
-          <button type="button" className="btn btn-sm flex-none phone:h-11 phone:min-w-11" onClick={() => void cancel().catch(showCommandError)}>
+          <button
+            type="button"
+            className="btn btn-sm flex-none phone:h-11 phone:min-w-11"
+            onClick={() => {
+              cancelAutoRerun();
+              void cancel().catch(showCommandError);
+            }}
+          >
             취소
           </button>
         </div>
@@ -817,7 +1019,7 @@ function UpdateBand({ status }: { status: ScreenerStatus }) {
           <span className="block h-full origin-left bg-accent" style={{ transform: `scaleX(${percent / 100})` }} />
         </div>
         <p className="mt-1.5 text-xs leading-[1.45] text-text-2">
-          {stored} {PHASE_NOTE[update.phase]} {todayNote(status)}
+          {runningNote}
         </p>
       </section>
     );
@@ -834,7 +1036,7 @@ function UpdateBand({ status }: { status: ScreenerStatus }) {
             <button
               type="button"
               className="btn-primary btn-sm flex-none phone:h-11 phone:min-w-11"
-              disabled={retry.kind === "waiting" || offline || needsKiwoom}
+              disabled={retry.kind === "waiting" || cannotUpdate}
               title={refreshTitle}
               onClick={() => run(update.full)}
             >
@@ -850,6 +1052,45 @@ function UpdateBand({ status }: { status: ScreenerStatus }) {
           {stored}
           {retry.kind === "ready" && ` ${retry.note}`}
         </p>
+      </section>
+    );
+  }
+
+  if (kind === "refetch_pending") {
+    const { refetch } = status;
+    const sample = formatPendingSample(refetch.pendingSample, refetch.pendingCount);
+    const title = refetch.fullRefetchPending
+      ? "중단된 전체 다시 받기를 마쳐야 합니다"
+      : `수정 이력 확인이 필요합니다 (${count(refetch.pendingCount)}종목)`;
+    const description = refetch.fullRefetchPending
+      ? `${stored} 이전 전체 다시 받기가 끝나지 않아 실행이 막혀 있습니다. 위 버튼으로 남은 종목을 이어 받으세요.`
+      : publicMode
+        ? `${stored} 대상 종목(${sample})의 수정 이력을 운영자 서버에서 확인해야 합니다.`
+        : needsKiwoom
+          ? `${stored} 대상 종목(${sample})의 수정 이력을 확인해야 하지만 ${SCREENER_REFRESH_TOOLTIP}.`
+          : autoRetryFrom !== null
+            ? `${stored} 대상 종목(${sample})의 수정 이력을 확인해야 합니다. 자동 재시도는 ${autoRetryFrom} 열리며 지금 업데이트로 바로 받을 수 있습니다.`
+            : refetch.pendingCount > 20
+              ? `${stored} 기준가 차이가 큰 종목이 20종목을 넘어 자동 업데이트를 건너뛰었습니다(${sample}). 확인 후 위 버튼으로 업데이트하세요.`
+              : `${stored} 대상 종목(${sample})의 수정 이력을 먼저 확인해야 실행할 수 있습니다. 위 버튼으로 업데이트하세요.`;
+    return (
+      <section aria-label="업데이트" className={frame}>
+        <div className="flex items-center gap-2">
+          <span className="conn-dot" data-tone="amber" />
+          <span className="min-w-0 truncate text-s font-[600]">{title}</span>
+          <span className="flex-1" />
+          <button
+            type="button"
+            className="btn-primary btn-sm flex-none phone:h-11 phone:min-w-11"
+            disabled={cannotUpdate}
+            title={refreshTitle}
+            aria-label={offline ? "지금 업데이트 (연결 뒤에 쓸 수 있습니다)" : undefined}
+            onClick={() => run(false)}
+          >
+            {waitLabel("지금 업데이트")}
+          </button>
+        </div>
+        <p className="mt-1.5 text-xs leading-[1.45] text-text-2">{description}</p>
       </section>
     );
   }
@@ -912,14 +1153,22 @@ function StoreLine({ status, lastDay }: { status: ScreenerStatus; lastDay: KstDa
   const offline = useFeedBeforeConnect() !== null;
   const needsKiwoom = useScreenerRefreshNeedsKiwoom();
   const today = status.todayAvailable;
+  const mismatchCount = status.refetch.persistentMismatchCount;
   const history = status.fullHistory.done < status.fullHistory.total ? `과거 이력 ${count(status.fullHistory.done)}/${count(status.fullHistory.total)}종목` : null;
-  const unconfirmed = status.unconfirmed > 0 ? `확인 안 됨 ${count(status.unconfirmed)}종목` : null;
+  const unconfirmed =
+    status.unconfirmed > 0
+      ? mismatchCount > 0
+        ? `확인 안 됨 ${count(status.unconfirmed)}종목 (불일치 지속 ${count(mismatchCount)}종목)`
+        : `확인 안 됨 ${count(status.unconfirmed)}종목`
+      : mismatchCount > 0
+        ? `불일치 지속 ${count(mismatchCount)}종목`
+        : null;
   const notes = [today ? "오늘 자료를 받을 수 있습니다" : todayConfirmed(status) ? "빠진 관측일 없음" : "당일 봉은 20:00 뒤에 받습니다", history, unconfirmed].filter((n) => n !== null);
   const titleText = `KRX 일봉 · ${dayLabel(lastDay, status.needDay ?? lastDay)}까지`;
   const noteText = notes.join(" · ");
   return (
     <footer aria-label="KRX 일봉 저장소" title={noteText ? `${titleText} · ${noteText}` : titleText} className="flex h-7 flex-none items-center gap-1.5 border-t border-line px-3 phone:h-auto phone:py-1.5">
-      <span className="conn-dot" data-tone={today ? "amber" : "mint"} />
+      <span className="conn-dot" data-tone={today || mismatchCount > 0 ? "amber" : "mint"} />
       <span className="min-w-0 flex-1 truncate text-xs">
         <span className="font-[600] text-text">{titleText}</span>
         {noteText && <span className={today ? "text-accent" : "text-text-3"}> · {noteText}</span>}

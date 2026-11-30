@@ -6,6 +6,7 @@ import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerResult } from "../../api/generated/ScreenerResult";
 import type { ScreenerStatus } from "../../api/generated/ScreenerStatus";
 import type { Screens } from "../../api/generated/Screens";
+import { EMPTY_REFETCH_STATUS } from "../../lib/screener";
 import { useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
@@ -20,6 +21,7 @@ const STATUS: ScreenerStatus = {
   fullHistory: { done: 16, total: 16 },
   unconfirmed: 0,
   update: null,
+  refetch: EMPTY_REFETCH_STATUS,
 };
 
 const WEEKLY_HIGH: Screen = {
