@@ -22,7 +22,7 @@ import { useTickReplayStore } from "../../stores/tickReplay";
 import { openIndicatorBubble } from "../indicator-command/open";
 import { removeIndicatorWithUndo } from "../indicator-inspector/removalUndo";
 import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme } from "../../persist/theme";
-import { useVenue } from "../../stores/ui";
+import { useKeepDateOnPeriodChange, useVenue } from "../../stores/ui";
 import { matchesSnapTarget, useChartPointerStore } from "../../stores/chartPointer";
 import { replayPointScheduler } from "../book-replay/pointScheduler";
 import { useBookReplayEnabled } from "../book-replay/useBookReplay";
@@ -77,6 +77,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   const { settings: chartSettings, preview } = useShownSettings(cellId, cell.chartSettings);
   const info = useSymbolInfo(cell.symbol).data;
   const appVenue = useVenue();
+  const keepDateOnPeriodChange = useKeepDateOnPeriodChange();
   const venue = shownVenue(cell.symbol, appVenue, info);
   const compareInfos = useSymbolInfos(cell.chartSettings.compare);
   const compareKey = compareInfos.map((i) => `${i.code}:${i.name}`).join("|");
@@ -117,6 +118,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       onStatus: (s) => onStatusRef.current(s),
       socket: marketSocket,
       onJumpBadge: (next) => useJumpBadgeStore.getState().setJumpBadge(cellIdRef.current, next),
+      onNotice: (message) => useSelectionStore.getState().showToast(message),
       onIndicatorCommand: (id, command, anchor, field) => {
         if (command !== "edit") return runIndicatorCommand(cellIdRef.current, id, command);
         openIndicatorBubble(cellIdRef.current, id, anchor, field ?? null);
@@ -192,8 +194,8 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   }, [exploreMode, cellId, cell.symbol]);
 
   useEffect(() => {
-    ctl.current?.apply({ symbol: cell.symbol, venue, period: cell.period, settings: chartSettings, info, previewIndicator: preview?.id ?? null, compareNames });
-  }, [cell, chartSettings, venue, info, preview, compareNames]);
+    ctl.current?.apply({ symbol: cell.symbol, venue, period: cell.period, settings: chartSettings, info, previewIndicator: preview?.id ?? null, compareNames, keepDateOnPeriodChange });
+  }, [cell, chartSettings, venue, info, preview, compareNames, keepDateOnPeriodChange]);
 
   useEffect(() => {
     const root = chartEl.current;

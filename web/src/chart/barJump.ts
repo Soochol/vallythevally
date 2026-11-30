@@ -57,11 +57,11 @@ export interface PeriodKeepAnchor {
   readonly interval: BarInterval;
 }
 
-export function periodKeepAnchor(bars: readonly Bar[], edge: UnixSeconds | null, period: Period): PeriodKeepAnchor | null {
+export function periodKeepAnchor(bars: readonly Bar[], edge: UnixSeconds | null, period: Period, liveAtEnd = true): PeriodKeepAnchor | null {
   const last = bars.at(-1);
   if (!last) return null;
   const bar = barAtRightEdge(bars, edge);
-  if (!bar || bar.t >= last.t) return null;
+  if (!bar || (liveAtEnd && bar.t >= last.t)) return null;
   const interval = barInterval(bar.t, period);
   return { date: kstDateOf(interval.end - 1), interval };
 }
@@ -83,7 +83,7 @@ export interface IntervalEnd {
   inInterval: boolean;
 }
 
-export function lastBarBefore(bars: readonly Bar[], interval: BarInterval): IntervalEnd | null {
+export function lastBarBefore(bars: readonly Bar[], interval: BarInterval, period?: Period): IntervalEnd | null {
   let lo = 0;
   let hi = bars.length;
   while (lo < hi) {
@@ -92,7 +92,9 @@ export function lastBarBefore(bars: readonly Bar[], interval: BarInterval): Inte
     else hi = mid;
   }
   const bar = bars[lo - 1];
-  return bar ? { index: lo - 1, inInterval: bar.t >= interval.start } : null;
+  if (!bar) return null;
+  const inInterval = period ? barInterval(bar.t, period).end > interval.start : bar.t >= interval.start;
+  return { index: lo - 1, inInterval };
 }
 
 export type JumpOutcome = "moved" | "previous" | "empty" | "failed" | "cancelled";
@@ -116,4 +118,9 @@ export function jumpNotice(results: readonly JumpResult[], date: KstDate): strin
   }
   for (const r of results.filter((r) => r.outcome === "failed")) parts.push(`${barKind(r.period)}을 받지 못했습니다`);
   return parts.length === 0 ? null : [...new Set(parts)].join(" ");
+}
+
+export function periodKeepNotice(outcome: JumpOutcome, date: KstDate, period: Period): string | null {
+  if (outcome === "moved" || outcome === "cancelled") return null;
+  return jumpNotice([{ period, outcome }], date);
 }
