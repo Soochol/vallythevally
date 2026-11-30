@@ -378,6 +378,13 @@ export const JournalIcon = ({ size = 16 }: P) => (
     <path d="M8 3.5v17M11.5 9h5M11.5 13h5M11.5 17h3" />
   </Icon>
 );
+export const BacktestIcon = ({ size = 16 }: P) => (
+  <Icon size={size}>
+    <path d="M4 20V4M4 20h16" />
+    <path d="M7 15l3.5-4 3 2.5L19 7" />
+    <path d="M16 7h3v3" />
+  </Icon>
+);
 export const AccumulateIcon = ({ size = 16 }: P) => (
   <Icon size={size}>
     <path d="M4 19h4v-5H4zM10 19h4v-8h-4zM16 19h4V8h-4z" />

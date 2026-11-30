@@ -1,0 +1,150 @@
+import type { Page, Request } from "@playwright/test";
+import type { BacktestDiagnostic } from "../src/api/generated/BacktestDiagnostic";
+import type { BacktestParamSpec } from "../src/api/generated/BacktestParamSpec";
+import type { BacktestRequest } from "../src/api/generated/BacktestRequest";
+import type { BacktestResponse } from "../src/api/generated/BacktestResponse";
+import type { BacktestResult } from "../src/api/generated/BacktestResult";
+import type { BacktestSpan } from "../src/api/generated/BacktestSpan";
+import { expect, test, type Scenario } from "./harness";
+
+const PARAM = /param\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)(?:\s*,\s*step=([\d.]+))?(?:\s*,\s*label="([^"]*)")?/g;
+
+function spanAt(source: string, start: number, end: number): BacktestSpan {
+  const before = source.slice(0, start);
+  const line = before.split("\n").length;
+  const col = start - (before.lastIndexOf("\n") + 1) + 1;
+  return { line, col, endLine: line, endCol: col + (end - start) };
+}
+
+function hash(text: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i += 1) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return (h >>> 0) / 4294967295;
+}
+
+function answer(source: string): BacktestResponse {
+  const lines = source.split("\n");
+  const bad = lines.findIndex((line) => /^\s*import\b/.test(line));
+  if (bad >= 0) {
+    const diagnostics: BacktestDiagnostic[] = [{ line: bad + 1, col: 1, endLine: bad + 1, endCol: 7, category: "blocked", message: "`import`는 쓸 수 없습니다. 전략 코드는 외부 모듈을 불러올 수 없고, 필요한 함수는 내장 함수로 제공됩니다." }];
+    return { kind: "invalid", diagnostics };
+  }
+  const params: BacktestParamSpec[] = [...source.matchAll(PARAM)].map((match, id) => {
+    const start = (match.index ?? 0) + match[0].indexOf(match[1]!);
+    return { id, name: null, label: match[5] ?? null, value: Number(match[1]), low: Number(match[2]), high: Number(match[3]), step: match[4] ? Number(match[4]) : null, at: spanAt(source, start, start + match[1]!.length) };
+  });
+  const strategy = /strategy\([^)]*\)/.exec(source);
+  const period = /period=("[^"]*")/.exec(source);
+  const periodCode = period ? period[1]!.slice(1, -1) : "1D";
+  const total = Math.round((hash(source) - 0.3) * 1000) / 1000;
+  const equity = Array.from({ length: 120 }, (_, i) => ({ date: `2025-${String(1 + Math.floor(i / 10)).padStart(2, "0")}-${String(1 + (i % 10)).padStart(2, "0")}`, equity: 1e8 * (1 + (total * i) / 119 + 0.02 * Math.sin(i / 5)), drawdown: Math.abs(0.02 * Math.sin(i / 5)) }));
+  const result: BacktestResult = {
+    generation: 7,
+    name: "시험 전략",
+    period: periodCode,
+    firstDay: equity[0]!.date,
+    lastDay: equity.at(-1)!.date,
+    stocks: 2400,
+    survivorsOnly: true,
+    params: params.map((p) => p.value),
+    metrics: { startEquity: 1e8, endEquity: 1e8 * (1 + total), totalReturn: total, cagr: total / 2, maxDrawdown: 0.12, sharpe: 1.1, sortino: 1.4, trades: 321, openTrades: 3, winRate: 0.48, payoffRatio: 1.7, profitFactor: 1.3, averageBarsHeld: 9.5 },
+    equity,
+    monthly: [],
+    trades: [],
+    tradeCount: 324,
+    elapsedMs: 412,
+  };
+  return { kind: "done", result, cached: false, source: { params, strategy: strategy ? spanAt(source, strategy.index, strategy.index + strategy[0].length) : null, period: period ? spanAt(source, period.index + "period=".length, period.index + period[0].length) : null } };
+}
+
+function serveBacktest(scenario: Scenario): string[] {
+  const seen: string[] = [];
+  scenario.on("/api/backtest/run", (request: Request) => {
+    const body = request.postDataJSON() as BacktestRequest;
+    seen.push(body.source);
+    return { body: answer(body.source) };
+  });
+  return seen;
+}
+
+const code = (page: Page) => page.getByRole("textbox", { name: "전략 코드" });
+const kpi = (page: Page, key: string) => page.locator(`[data-kpi="${key}"]`);
+
+test("코드 글자를 고치면 다시 계산해 KPI가 바뀌고 주기 단추가 코드의 period를 고친다", async ({ page, scenario }) => {
+  const seen = serveBacktest(scenario);
+  await page.goto("/backtest");
+  await expect(page.getByRole("main", { name: "백테스트", exact: true })).toBeVisible();
+  await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
+  const before = await kpi(page, "total").getAttribute("data-value");
+  await code(page).fill((await code(page).inputValue()).replace("stop_loss(8)", "stop_loss(9)"));
+  await expect.poll(() => seen.at(-1)).toContain("stop_loss(9)");
+  await expect(kpi(page, "total")).not.toHaveAttribute("data-value", before!);
+  await expect(page.getByRole("img", { name: "수익곡선" })).toHaveAttribute("data-points", "120");
+
+  await page.getByRole("group", { name: "봉 주기" }).getByRole("button", { name: "주", exact: true }).click();
+  await expect(code(page)).toHaveValue(/period="1W"/);
+  await expect.poll(() => seen.at(-1)).toContain('period="1W"');
+  await expect(page.getByRole("group", { name: "봉 주기" }).getByRole("button", { name: "주", exact: true })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("코드에 오류가 있으면 오류 줄이 표시되고 마지막으로 통과한 결과가 남는다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  await page.goto("/backtest");
+  await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
+  const passed = await kpi(page, "total").getAttribute("data-value");
+  const fixed = await code(page).inputValue();
+  await code(page).fill(`import os\n${fixed}`);
+  const errors = page.getByRole("list", { name: "코드 오류" });
+  await expect(errors.getByRole("listitem")).toHaveCount(1);
+  await expect(errors.getByRole("listitem")).toHaveAttribute("data-line", "1");
+  await expect(errors).toContainText("`import`는 쓸 수 없습니다");
+  await expect(page.locator(".bt-line[data-error]")).toHaveCount(1);
+  await expect(page.locator(".bt-line").first()).toHaveAttribute("data-error", "");
+  await expect(page.getByRole("note")).toHaveText("코드에 오류가 있어 마지막으로 통과한 결과를 보여 주는 중입니다");
+  await expect(kpi(page, "total")).toHaveAttribute("data-value", passed!);
+
+  await code(page).fill(fixed);
+  await expect(errors).toHaveCount(0);
+  await expect(page.getByRole("note")).toHaveCount(0);
+});
+
+test("조절기를 움직이면 코드의 param() 기본값 글자가 바뀌고 그 코드로 다시 계산한다", async ({ page, scenario }) => {
+  const seen = serveBacktest(scenario);
+  await page.goto("/backtest");
+  const slider = page.getByRole("slider", { name: "신고가 봉 수" });
+  await expect(slider).toBeEnabled();
+  await expect(slider).toHaveValue("60");
+  await slider.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(code(page)).toHaveValue(/n = param\(65, 10, 180, step=5/);
+  await page.keyboard.press("ArrowRight");
+  await expect(code(page)).toHaveValue(/n = param\(70, 10, 180, step=5/);
+  await expect.poll(() => seen.at(-1)).toContain("param(70, 10, 180");
+  const multiplier = page.getByRole("slider", { name: "거래대금 배수" });
+  await multiplier.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(code(page)).toHaveValue(/mult = param\(1\.5, 1\.0, 5\.0/);
+  await expect(code(page)).toHaveValue(/n = param\(70, 10, 180/);
+});
+
+for (const width of [1440, 390]) {
+  test(`${width}px에서 백테스트 페이지가 가로로 넘치지 않는다`, async ({ page, scenario }) => {
+    serveBacktest(scenario);
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/backtest");
+    await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
+  });
+}
+
+test("넓은 화면에서는 코드와 결과가 나란히 놓인다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/backtest");
+  await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
+  const code = await page.getByRole("region", { name: "전략 코드 편집" }).boundingBox();
+  const result = await page.getByRole("region", { name: "백테스트 결과" }).boundingBox();
+  expect(result!.x).toBeGreaterThan(code!.x + code!.width - 1);
+  expect(Math.abs(result!.y - code!.y)).toBeLessThan(2);
+});

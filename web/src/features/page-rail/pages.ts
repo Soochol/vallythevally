@@ -1,4 +1,4 @@
-export type PageId = "workspace" | "home" | "market" | "heatmap" | "etf" | "journal" | "accumulate";
+export type PageId = "workspace" | "home" | "market" | "heatmap" | "etf" | "journal" | "backtest" | "accumulate";
 
 export interface PageEntry {
   id: PageId;
@@ -12,6 +12,7 @@ export const RAIL_PAGES = [
   { id: "heatmap", path: "/heatmap", label: "히트맵" },
   { id: "etf", path: "/etf", label: "ETF" },
   { id: "journal", path: "/journal", label: "매매 복기" },
+  { id: "backtest", path: "/backtest", label: "백테스트" },
   { id: "accumulate", path: "/accumulate", label: "모으기" },
 ] as const satisfies readonly PageEntry[];
 
@@ -37,7 +38,7 @@ export function pageOfPath(pathname: string): PageId | null {
 
 export const pathOfPage = (id: PageId): string => ALL_PAGES.find((page) => page.id === id)!.path;
 
-export type ContentPageId = "market" | "heatmap" | "etf" | "journal" | "accumulate";
+export type ContentPageId = "market" | "heatmap" | "etf" | "journal" | "backtest" | "accumulate";
 
 export const isContentPage = (id: PageId): id is ContentPageId =>
-  id === "market" || id === "heatmap" || id === "etf" || id === "journal" || id === "accumulate";
+  id === "market" || id === "heatmap" || id === "etf" || id === "journal" || id === "backtest" || id === "accumulate";

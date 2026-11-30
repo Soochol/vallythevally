@@ -51,8 +51,57 @@ pub struct BacktestParamValue {
 #[serde(tag = "kind", rename_all = "camelCase")]
 #[ts(export)]
 pub enum BacktestResponse {
-    Done { result: Arc<BacktestResult>, cached: bool },
+    Done { result: Arc<BacktestResult>, cached: bool, source: BacktestSource },
     Invalid { diagnostics: Vec<BacktestDiagnostic> },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BacktestSpan {
+    pub line: u32,
+    pub col: u32,
+    pub end_line: u32,
+    pub end_col: u32,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BacktestParamSpec {
+    pub id: u16,
+    pub name: Option<String>,
+    pub label: Option<String>,
+    pub value: f64,
+    pub low: f64,
+    pub high: f64,
+    pub step: Option<f64>,
+    pub at: BacktestSpan,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BacktestSource {
+    pub params: Vec<BacktestParamSpec>,
+    pub strategy: Option<BacktestSpan>,
+    pub period: Option<BacktestSpan>,
+}
+
+fn span_of(span: script::Span) -> BacktestSpan {
+    BacktestSpan { line: span.start.line, col: span.start.col, end_line: span.end.line, end_col: span.end.col }
+}
+
+fn source_of(program: &script::Program) -> BacktestSource {
+    BacktestSource {
+        params: program
+            .params
+            .iter()
+            .map(|p| BacktestParamSpec { id: p.id.0, name: p.name.clone(), label: p.label.clone(), value: p.default, low: p.low, high: p.high, step: p.step, at: span_of(p.default_span) })
+            .collect(),
+        strategy: program.strategy_span.map(span_of),
+        period: program.period_span.map(span_of),
+    }
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -239,11 +288,12 @@ impl BacktestService {
             Ok(program) => program,
             Err(diagnostics) => return Ok(BacktestResponse::Invalid { diagnostics: diagnostics.iter().map(diagnostic).collect() }),
         };
+        let source = source_of(&program);
         let overrides: Vec<(ParamId, f64)> = request.params.iter().map(|p| (ParamId(p.id), p.value)).collect();
         let strategy = Strategy::with_params(program, &overrides).map_err(|e| ApiFailure::bad_request(e.to_string()))?;
         let key = (fingerprint(&strategy), edition.generation());
         if let Some(result) = self.cached(&key) {
-            return Ok(BacktestResponse::Done { result, cached: true });
+            return Ok(BacktestResponse::Done { result, cached: true, source });
         }
         let lane = self.lane(owner);
         let cancel = Arc::new(AtomicBool::new(false));
@@ -268,7 +318,7 @@ impl BacktestService {
         drop(current);
         let result = Arc::new(outcome.map_err(|stop| stopped(stop, self.time_limit))?);
         self.remember(key, result.clone());
-        Ok(BacktestResponse::Done { result, cached: false })
+        Ok(BacktestResponse::Done { result, cached: false, source })
     }
 }
 
@@ -519,6 +569,9 @@ async fn run(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRou
         (Some(_), None) => return Err(ApiFailure::new(api::ApiErrorCode::SignedOut, "로그인한 뒤 백테스트를 실행할 수 있습니다")),
         (None, _) => request.session.as_deref().filter(|s| !s.is_empty() && s.len() <= 64).map_or_else(|| OPERATOR_LANE.to_string(), |s| format!("session:{s}")),
     };
+    if let Err(diagnostics) = script::compile(&request.source) {
+        return Ok(Json(BacktestResponse::Invalid { diagnostics: diagnostics.iter().map(diagnostic).collect() }));
+    }
     let edition = st.screener.current_edition().await?;
     Ok(Json(st.backtest.run(edition, request, &owner).await?))
 }
@@ -583,7 +636,7 @@ pub(crate) mod tests {
 
     fn done(response: BacktestResponse) -> (Arc<BacktestResult>, bool) {
         match response {
-            BacktestResponse::Done { result, cached } => (result, cached),
+            BacktestResponse::Done { result, cached, .. } => (result, cached),
             BacktestResponse::Invalid { diagnostics } => panic!("컴파일 오류: {diagnostics:?}"),
         }
     }
@@ -680,6 +733,19 @@ pub(crate) mod tests {
         assert_eq!(service.cached_count(), 1, "취소한 실행은 캐시에 넣지 않는다");
         let again = done(service.run(edition, request(SOURCE), "other").await.unwrap());
         assert!(!again.1, "취소된 코드는 캐시에 없어 다시 계산한다");
+    }
+
+    #[tokio::test]
+    async fn the_answer_locates_each_param_default_and_the_period_in_the_code_it_was_given() {
+        let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 40);
+        let (_dir, store) = market(2, &days);
+        let source = "strategy(\"가\", period=\"1D\")\nn = param(20, 5, 60, step=5, label=\"길이\")\nbuy(when=close > sma(close, n))\n";
+        let BacktestResponse::Done { source: located, .. } = BacktestService::default().run(edition(&store), request(source), "a").await.unwrap() else { panic!("통과해야 한다") };
+        assert_eq!(located.strategy, Some(BacktestSpan { line: 1, col: 1, end_line: 1, end_col: 27 }));
+        assert_eq!(located.period, Some(BacktestSpan { line: 1, col: 22, end_line: 1, end_col: 26 }));
+        let param = &located.params[0];
+        assert_eq!((param.name.as_deref(), param.label.as_deref(), param.value, param.low, param.high, param.step), (Some("n"), Some("길이"), 20.0, 5.0, 60.0, Some(5.0)));
+        assert_eq!(param.at, BacktestSpan { line: 2, col: 11, end_line: 2, end_col: 13 });
     }
 
     #[tokio::test]

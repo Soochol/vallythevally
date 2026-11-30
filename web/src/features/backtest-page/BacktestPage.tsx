@@ -1,0 +1,282 @@
+import { useEffect, useMemo, useRef, useState, type UIEvent } from "react";
+import type { BacktestDiagnostic } from "../../api/generated/BacktestDiagnostic";
+import type { BacktestResult } from "../../api/generated/BacktestResult";
+import { PageFrame } from "../pages/PageFrame";
+import { highlightLine, periodIn, PERIODS, setParamValue, setPeriod, type Located, type PeriodCode } from "./codeText";
+import { useBacktestRun } from "./useBacktestRun";
+import "./backtestPage.css";
+
+const DRAFT_KEY = "vally.backtest.draft";
+
+export const DEFAULT_SOURCE = `strategy("60일 신고가 돌파", period="1D", capital=100_000_000)
+
+n = param(60, 10, 180, step=5, label="신고가 봉 수")
+mult = param(2.0, 1.0, 5.0, step=0.5, label="거래대금 배수")
+
+def breakout(length):
+    top = highest(high, length)
+    return close > shift(top, 1)
+
+busy = value > sma(value, 20) * mult
+trend = close > sma(close, 60) and not (rsi(close, 14) > 80)
+
+buy(when=breakout(n) and busy and trend, rank=roc(close, 60), max_positions=10, size=size_equal())
+sell(when=cross_down(close, sma(close, 5)), label="5일선 이탈")
+stop_loss(8)
+take_profit(20)
+time_stop(40)
+`;
+
+function readDraft(): string {
+  try {
+    return localStorage.getItem(DRAFT_KEY) ?? DEFAULT_SOURCE;
+  } catch {
+    return DEFAULT_SOURCE;
+  }
+}
+
+function writeDraft(source: string) {
+  try {
+    localStorage.setItem(DRAFT_KEY, source);
+  } catch {
+    return;
+  }
+}
+
+const percent = (value: number | null | undefined, digits = 1) => (value === null || value === undefined || !Number.isFinite(value) ? "—" : `${(value * 100).toFixed(digits)}%`);
+const ratio = (value: number | null | undefined) => (value === null || value === undefined || !Number.isFinite(value) ? "—" : value.toFixed(2));
+const direction = (value: number | null | undefined) => (value === null || value === undefined || value === 0 ? undefined : value > 0 ? "up" : "down");
+
+const CATEGORY_LABEL: Record<BacktestDiagnostic["category"], string> = {
+  blocked: "막힘",
+  outside_subset: "서브셋 밖",
+  syntax: "문법",
+  invalid: "검사",
+  limit: "한도",
+  not_yet: "아직 지원 안 함",
+};
+
+function CodeEditor({ source, onChange, diagnostics }: { source: string; onChange: (next: string) => void; diagnostics: BacktestDiagnostic[] }) {
+  const highlight = useRef<HTMLPreElement>(null);
+  const lines = useMemo(() => source.split("\n"), [source]);
+  const errorLines = useMemo(() => new Set(diagnostics.map((d) => d.line)), [diagnostics]);
+  const sync = (event: UIEvent<HTMLTextAreaElement>) => {
+    if (!highlight.current) return;
+    highlight.current.scrollTop = event.currentTarget.scrollTop;
+    highlight.current.scrollLeft = event.currentTarget.scrollLeft;
+  };
+  return (
+    <div className="bt-editor">
+      <pre ref={highlight} className="bt-code bt-code-view" aria-hidden="true">
+        {lines.map((line, index) => (
+          <div key={index} className="bt-line" data-error={errorLines.has(index + 1) ? "" : undefined}>
+            <span className="bt-gutter">{index + 1}</span>
+            <span className="bt-text">
+              {highlightLine(line).map((token, k) => (
+                <span key={k} className={`bt-tok-${token.kind}`}>
+                  {token.text}
+                </span>
+              ))}
+              {"\n"}
+            </span>
+          </div>
+        ))}
+      </pre>
+      <textarea
+        className="bt-code bt-code-input"
+        aria-label="전략 코드"
+        spellCheck={false}
+        autoCapitalize="off"
+        autoCorrect="off"
+        autoComplete="off"
+        wrap="off"
+        value={source}
+        onChange={(event) => onChange(event.target.value)}
+        onScroll={sync}
+        onKeyDown={(event) => {
+          if (event.key !== "Tab") return;
+          event.preventDefault();
+          const target = event.currentTarget;
+          const { selectionStart, selectionEnd } = target;
+          const next = `${source.slice(0, selectionStart)}    ${source.slice(selectionEnd)}`;
+          onChange(next);
+          requestAnimationFrame(() => target.setSelectionRange(selectionStart + 4, selectionStart + 4));
+        }}
+      />
+    </div>
+  );
+}
+
+function Diagnostics({ diagnostics }: { diagnostics: BacktestDiagnostic[] }) {
+  if (diagnostics.length === 0) return null;
+  return (
+    <ul className="bt-diagnostics" aria-label="코드 오류">
+      {diagnostics.map((d, i) => (
+        <li key={i} data-line={d.line} data-category={d.category}>
+          <span className="bt-diag-at">
+            {d.line}줄 {d.col}칸
+          </span>
+          <span className="bt-diag-kind">{CATEGORY_LABEL[d.category]}</span>
+          <span>{d.message}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ParamControls({ located, current, onSet }: { located: Located | null; current: boolean; onSet: (id: number, value: number) => void }) {
+  if (!located || located.params.length === 0) return <p className="bt-muted">숫자를 param(기본값, 최소, 최대)로 쓰면 조절기가 생깁니다.</p>;
+  return (
+    <div className="bt-params" role="group" aria-label="파라미터">
+      {located.params.map((param) => {
+        const name = param.label ?? param.name ?? `param ${param.id + 1}`;
+        const step = param.step ?? (Number.isInteger(param.low) && Number.isInteger(param.high) && Number.isInteger(param.value) ? 1 : (param.high - param.low) / 100);
+        return (
+          <label key={param.id} className="bt-param">
+            <span className="bt-param-name">{name}</span>
+            <input
+              type="range"
+              aria-label={name}
+              min={param.low}
+              max={param.high}
+              step={step}
+              value={param.value}
+              disabled={!current}
+              onChange={(event) => onSet(param.id, Number(event.target.value))}
+            />
+            <output className="bt-num">{param.value}</output>
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+
+function PeriodButtons({ located, current, onSet }: { located: Located | null; current: boolean; onSet: (code: PeriodCode) => void }) {
+  const active = periodIn(located);
+  return (
+    <div className="bt-periods" role="group" aria-label="봉 주기">
+      {PERIODS.map(({ code, label }) => (
+        <button key={code} type="button" aria-pressed={active === code} disabled={!current} onClick={() => onSet(code)}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Kpis({ result }: { result: BacktestResult }) {
+  const m = result.metrics;
+  const items: Array<{ key: string; label: string; text: string; value: number | null; dir?: "up" | "down" }> = [
+    { key: "total", label: "총수익률", text: percent(m.totalReturn), value: m.totalReturn, dir: direction(m.totalReturn) },
+    { key: "cagr", label: "CAGR", text: percent(m.cagr), value: m.cagr, dir: direction(m.cagr) },
+    { key: "mdd", label: "MDD", text: percent(-m.maxDrawdown), value: m.maxDrawdown, dir: m.maxDrawdown > 0 ? "down" : undefined },
+    { key: "sharpe", label: "샤프", text: ratio(m.sharpe), value: m.sharpe },
+    { key: "win", label: "승률", text: percent(m.winRate, 0), value: m.winRate },
+    { key: "trades", label: "거래 수", text: m.trades.toLocaleString("ko-KR"), value: m.trades },
+  ];
+  return (
+    <dl className="bt-kpis">
+      {items.map((item) => (
+        <div key={item.key} className="bt-kpi" data-kpi={item.key} data-value={item.value ?? ""}>
+          <dt>{item.label}</dt>
+          <dd className="bt-num" data-dir={item.dir}>
+            {item.text}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+const CHART_W = 1000;
+const EQUITY_H = 220;
+const DRAWDOWN_H = 90;
+
+function EquityChart({ result }: { result: BacktestResult }) {
+  const points = result.equity;
+  if (points.length < 2) return <p className="bt-muted">수익곡선을 그릴 봉이 모자랍니다.</p>;
+  const start = result.metrics.startEquity;
+  const values = points.map((p) => (p.equity / start) * 100);
+  const lo = Math.min(...values, 100);
+  const hi = Math.max(...values, 100);
+  const span = hi - lo || 1;
+  const x = (i: number) => (i / (points.length - 1)) * CHART_W;
+  const y = (v: number) => EQUITY_H - ((v - lo) / span) * EQUITY_H;
+  const line = values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  const deepest = Math.max(...points.map((p) => p.drawdown), 0.0001);
+  const dd = points.map((p, i) => `${x(i).toFixed(1)},${((p.drawdown / deepest) * DRAWDOWN_H).toFixed(1)}`).join(" ");
+  const base = y(100);
+  return (
+    <figure className="bt-chart">
+      <figcaption className="bt-chart-caption">
+        <span>수익곡선 (시작 = 100)</span>
+        <span className="bt-num">
+          {points[0]!.date} ~ {points[points.length - 1]!.date}
+        </span>
+      </figcaption>
+      <svg className="bt-equity" viewBox={`0 0 ${CHART_W} ${EQUITY_H}`} preserveAspectRatio="none" role="img" aria-label="수익곡선" data-points={points.length}>
+        <line x1="0" x2={CHART_W} y1={base} y2={base} className="bt-baseline" />
+        <polyline points={line} className="bt-equity-line" vectorEffect="non-scaling-stroke" />
+      </svg>
+      <figcaption className="bt-chart-caption">
+        <span>낙폭 (MDD {percent(-result.metrics.maxDrawdown)})</span>
+      </figcaption>
+      <svg className="bt-drawdown" viewBox={`0 0 ${CHART_W} ${DRAWDOWN_H}`} preserveAspectRatio="none" role="img" aria-label="낙폭">
+        <polygon points={`0,0 ${dd} ${CHART_W},0`} className="bt-drawdown-area" />
+      </svg>
+    </figure>
+  );
+}
+
+function Status({ phase, result, cached, failure }: { phase: string; result: BacktestResult | null; cached: boolean; failure: string | null }) {
+  if (phase === "failed" && failure) return <p className="bt-banner bt-banner-danger" role="alert">{failure}</p>;
+  if (!result) return <p className="bt-muted" role="status">{phase === "running" ? "계산 중…" : "코드를 고치면 바로 다시 계산합니다."}</p>;
+  return (
+    <p className="bt-muted bt-num" role="status" data-phase={phase}>
+      {phase === "running" ? "다시 계산 중… · " : ""}
+      {result.stocks.toLocaleString("ko-KR")}종목 · {result.period} · {result.firstDay ?? "—"} ~ {result.lastDay ?? "—"} · {cached ? "캐시" : `${result.elapsedMs}ms`}
+      {result.survivorsOnly ? " · 생존 종목만" : ""}
+    </p>
+  );
+}
+
+export function BacktestPage() {
+  const [source, setSource] = useState(readDraft);
+  const run = useBacktestRun(source);
+  useEffect(() => writeDraft(source), [source]);
+  const current = run.located !== null && run.located.source === source;
+  const edit = (next: Located) => {
+    run.adopt(next);
+    setSource(next.source);
+  };
+  const stale = run.phase === "invalid" && run.result !== null;
+  return (
+    <PageFrame title="백테스트" fullWidth>
+      <div className="bt-shell">
+        <div className="bt-page">
+          <section className="bt-code-pane" aria-label="전략 코드 편집">
+            <CodeEditor source={source} onChange={setSource} diagnostics={run.phase === "invalid" ? run.diagnostics : []} />
+            {run.phase === "invalid" && <Diagnostics diagnostics={run.diagnostics} />}
+            <PeriodButtons located={run.located} current={current} onSet={(code) => run.located && edit(setPeriod(run.located, code))} />
+            <ParamControls located={run.located} current={current} onSet={(id, value) => run.located && edit(setParamValue(run.located, id, value))} />
+          </section>
+          <section className="bt-result-pane" aria-label="백테스트 결과">
+            {stale && (
+              <p className="bt-banner bt-banner-warning" role="note">
+                코드에 오류가 있어 마지막으로 통과한 결과를 보여 주는 중입니다
+              </p>
+            )}
+            <Status phase={run.phase} result={run.result} cached={run.cached} failure={run.failure} />
+            {run.result && (
+              <div className="bt-result" data-stale={stale ? "" : undefined}>
+                <Kpis result={run.result} />
+                <EquityChart result={run.result} />
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
+    </PageFrame>
+  );
+}
