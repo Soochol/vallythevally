@@ -120,6 +120,21 @@ impl Accounts {
         known.ok_or(TradingError::UnknownAccount)
     }
 
+    pub fn canonical_account_ref(&self, account_ref_or_key: &str) -> Option<String> {
+        if let Some(found) = self.lines().into_iter().find_map(|line| {
+            line.service
+                .record()
+                .ok()
+                .flatten()
+                .and_then(|record| record.account_ref)
+                .filter(|stored| stored == account_ref_or_key)
+        }) {
+            return Some(found);
+        }
+        let service = self.by_key(Some(account_ref_or_key)).ok()?;
+        service.record().ok().flatten().and_then(|record| record.account_ref)
+    }
+
     pub fn listing(&self) -> Vec<api::OrdersAccount> {
         self.lines().into_iter().map(|line| line.service.listing(&line.alias, line.market)).collect()
     }
@@ -265,6 +280,10 @@ impl Accounts {
 
     pub async fn command(&self, command_id: &str) -> Result<api::OrderCommand, TradingError> {
         self.market().command(command_id).await
+    }
+
+    pub async fn command_with_detail(&self, command_id: &str) -> Result<super::orders::PlacedOrder, TradingError> {
+        self.market().command_with_detail(command_id).await
     }
 }
 

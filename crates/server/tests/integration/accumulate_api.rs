@@ -80,6 +80,10 @@ struct Harness {
 
 impl Harness {
     async fn start() -> Harness {
+        Self::start_with_orders(true).await
+    }
+
+    async fn start_with_orders(enable_orders: bool) -> Harness {
         let dir = tempfile::tempdir().unwrap();
         let monday = KstDate::new(2026, 11, 30).unwrap();
         let clock = Clock::fake(kst(monday, 8, 30, 0));
@@ -109,12 +113,16 @@ impl Harness {
         });
         state.rest.set_access(Access::Open);
         state.system.bound(HOST.parse().unwrap());
-        let switched = state
-            .accounts
-            .set_enabled(OrdersSwitchInput { key_id: None, enabled: true, confirm_account_tail: Some(ACCOUNT_TAIL.into()) })
-            .await
-            .unwrap();
-        let account_ref = switched.account_ref.expect("계좌 참조가 발급된다");
+        let account_ref = if enable_orders {
+            let switched = state
+                .accounts
+                .set_enabled(OrdersSwitchInput { key_id: None, enabled: true, confirm_account_tail: Some(ACCOUNT_TAIL.into()) })
+                .await
+                .unwrap();
+            switched.account_ref.expect("계좌 참조가 발급된다")
+        } else {
+            String::new()
+        };
         let app = router(state.clone());
         Harness { app, state, account_ref, _dir: dir }
     }
@@ -222,6 +230,25 @@ async fn accumulate_crud_mode_switch_dry_run_settings_and_runs_pagination() {
     assert_eq!(live_rule["totalQuantity"], 0);
     assert_eq!(live_rule["totalCostWon"], 0);
     assert_eq!(live_rule["carryWon"], 15_000);
+
+    let mut live_edit = valid_rule_body(&h.account_ref);
+    live_edit["atMinute"] = json!(605);
+    let (status, _) = h.call("PUT", &format!("/api/accumulate/rules/{rule_id}"), Some(live_edit.clone()), &[]).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let unchanged = h.state.accumulate.store().get_rule(&rule_id).await.unwrap().unwrap();
+    assert_eq!(unchanged.at_minute.minutes(), 600);
+
+    let (status, live_edited) = h
+        .call(
+            "PUT",
+            &format!("/api/accumulate/rules/{rule_id}"),
+            Some(live_edit),
+            &[("x-vally-order", "1")],
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{live_edited}");
+    assert_eq!(live_edited["mode"], "live");
+    assert_eq!(live_edited["atMinute"], 605);
 
     let (status, dry1) = h.call("POST", &format!("/api/accumulate/rules/{rule_id}/dry-run"), Some(json!({})), &[]).await;
     assert_eq!(status, StatusCode::OK, "{dry1}");
@@ -360,4 +387,50 @@ async fn websocket_forwards_accumulate_changed_and_run_recorded() {
     assert!(saw_changed);
     assert!(saw_run);
     server_task.abort();
+}
+
+#[tokio::test]
+async fn key_id_account_ref_is_canonicalized_on_mode_switch_and_rule_update() {
+    let h = Harness::start_with_orders(false).await;
+
+    let accounts = h.state.accounts.listing();
+    assert_eq!(accounts.len(), 1);
+    let key_id = accounts[0].key_id.clone();
+    assert!(accounts[0].account_ref.is_none());
+
+    let (status, created_for_mode) = h.call("POST", "/api/accumulate/rules", Some(valid_rule_body(&key_id)), &[]).await;
+    assert_eq!(status, StatusCode::OK, "{created_for_mode}");
+    assert_eq!(created_for_mode["accountRef"], key_id);
+    let mode_rule_id = created_for_mode["id"].as_str().unwrap().to_owned();
+
+    let (status, created_for_edit) = h.call("POST", "/api/accumulate/rules", Some(valid_rule_body(&key_id)), &[]).await;
+    assert_eq!(status, StatusCode::OK, "{created_for_edit}");
+    let edit_rule_id = created_for_edit["id"].as_str().unwrap().to_owned();
+
+    let enabled = h
+        .state
+        .accounts
+        .set_enabled(OrdersSwitchInput { key_id: None, enabled: true, confirm_account_tail: Some(ACCOUNT_TAIL.into()) })
+        .await
+        .unwrap();
+    let canonical = enabled.account_ref.expect("주문 사용을 켜면 accountRef가 발급된다");
+    assert_ne!(canonical, key_id);
+
+    let (status, switched) = h
+        .call(
+            "PUT",
+            &format!("/api/accumulate/rules/{mode_rule_id}/mode"),
+            Some(json!({"mode": "live", "confirmLive": true})),
+            &[("x-vally-order", "1")],
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{switched}");
+    assert_eq!(switched["mode"], "live");
+    assert_eq!(switched["accountRef"], canonical);
+
+    let (status, edited) = h
+        .call("PUT", &format!("/api/accumulate/rules/{edit_rule_id}"), Some(valid_rule_body(&key_id)), &[])
+        .await;
+    assert_eq!(status, StatusCode::OK, "{edited}");
+    assert_eq!(edited["accountRef"], canonical);
 }

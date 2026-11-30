@@ -35,7 +35,7 @@ fn at_ms(date: KstDate, hour: u32, minute: u32, second: u32) -> i64 {
     kst(date, hour, minute, second).unix() * 1000
 }
 
-fn write_complete_with_gaps(data: &Path, date: &str, gaps: Value) {
+pub(crate) fn write_complete_with_gaps(data: &Path, date: &str, gaps: Value) {
     let folder = data.join("store").join(date);
     std::fs::create_dir_all(&folder).unwrap();
     let complete = json!({
@@ -80,14 +80,14 @@ fn trade_sql(symbol: &str, recv_ms: i64, price: i64, signed_qty: i64) -> String 
     format!("SELECT '{symbol}' AS symbol, {recv_ms}::BIGINT AS recv_ms, {price}::BIGINT AS f10, {signed_qty}::BIGINT AS f15")
 }
 
-struct Harness {
-    state: Arc<AppState>,
+pub(crate) struct Harness {
+    pub(crate) state: Arc<AppState>,
     app: Router,
     _tmp: tempfile::TempDir,
 }
 
 impl Harness {
-    async fn start(now: domain::KstTime, hoga: Option<PathBuf>, shared: Option<PathBuf>) -> Harness {
+    pub(crate) async fn start(now: domain::KstTime, hoga: Option<PathBuf>, shared: Option<PathBuf>) -> Harness {
         let clock = Clock::fake(now);
         let auth = KiwoomAuth::new(Secret::new("FAKE_KEY".into()), Secret::new("FAKE_SECRET".into()), None);
         let rest = KiwoomRest::new(ScriptedTransport::new().transport(), auth, clock.clone());
@@ -112,7 +112,7 @@ impl Harness {
         Harness { state, app, _tmp: tmp }
     }
 
-    async fn get(&self, uri: &str) -> (u16, Value) {
+    pub(crate) async fn get(&self, uri: &str) -> (u16, Value) {
         let response = self.app.clone().oneshot(Request::get(uri).body(Body::empty()).unwrap()).await.unwrap();
         let status = response.status().as_u16();
         let bytes = response.into_body().collect().await.unwrap().to_bytes();

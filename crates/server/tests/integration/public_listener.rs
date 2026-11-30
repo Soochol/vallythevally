@@ -319,7 +319,7 @@ impl<'a> Spec<'a> {
                 let router = public.router_with(test_routes(held.clone()));
                 let listener = public.listener;
                 tasks.push(tokio::spawn(async move {
-                    axum::serve(listener, router).await.unwrap();
+                    axum::serve(listener, router.into_make_service_with_connect_info::<std::net::SocketAddr>()).await.unwrap();
                 }));
                 public_origin
             }
@@ -1105,17 +1105,16 @@ async fn login_start_per_ip_bucket_reads_only_the_configured_header_and_uses_the
     .await;
     assert_ne!(other_ip.status, 429, "다른 IP는 영향을 받지 않는다");
 
-    for turn in 0..3 {
-        let ignored_xff = Reply::of(
-            site.public_get("/v1/session/google/start")
-                .header("X-Forwarded-For", "203.0.113.1")
-                .send()
-                .await
-                .unwrap(),
-        )
-        .await;
-        assert_ne!(ignored_xff.status, 429, "설정하지 않은 X-Forwarded-For는 무시한다({turn})");
-    }
+    let ignored_xff = Reply::of(
+        site.public_get("/v1/session/google/start")
+            .header("CF-Connecting-IP", "203.0.113.2")
+            .header("X-Forwarded-For", "203.0.113.1")
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_ne!(ignored_xff.status, 429, "설정하지 않은 X-Forwarded-For는 무시한다");
 
     let wait: i64 = refused.header("retry-after").unwrap().parse().unwrap();
     site.jump(wait);
@@ -1128,6 +1127,114 @@ async fn login_start_per_ip_bucket_reads_only_the_configured_header_and_uses_the
     )
     .await;
     assert_ne!(again.status, 429, "Retry-After({wait}초)만큼 시계를 넘기면 다시 받는다: {}", head(&again.text()));
+}
+
+#[tokio::test]
+async fn login_start_missing_duplicate_or_multihop_client_ip_header_cannot_bypass_per_ip_limit() {
+    let work = Work::new();
+    let idp = start_idp().await;
+    let site = Spec::new(&work, &idp)
+        .env(&[
+            ("VALLY_PUBLIC_CLIENT_IP_HEADER", "CF-Connecting-IP"),
+            ("VALLY_PUBLIC_LOGIN_PER_IP_PER_MINUTE", "2"),
+            ("VALLY_PUBLIC_LOGIN_PER_MINUTE", "30"),
+        ])
+        .frozen_clock()
+        .start()
+        .await;
+
+    let missing = Reply::of(site.public_get("/v1/session/google/start").send().await.unwrap()).await;
+    assert_ne!(missing.status, 429);
+
+    let duplicate = Reply::of(
+        site.public_get("/v1/session/google/start")
+            .header("CF-Connecting-IP", "203.0.113.1")
+            .header("CF-Connecting-IP", "203.0.113.2")
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_ne!(duplicate.status, 429);
+
+    let malformed = Reply::of(
+        site.public_get("/v1/session/google/start")
+            .header("CF-Connecting-IP", "203.0.113.1, 198.51.100.1")
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(malformed.status, 429, "누락·중복·파싱 실패 헤더는 피어 IP 버킷으로 제한된다");
+    assert_retry_matches(&site, &malformed);
+
+    let valid_client = Reply::of(
+        site.public_get("/v1/session/google/start")
+            .header("CF-Connecting-IP", "203.0.113.9")
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_ne!(valid_client.status, 429, "유효한 다른 클라이언트 IP는 별도 버킷을 쓴다");
+
+    let xff_work = Work::new();
+    let xff_site = Spec::new(&xff_work, &idp)
+        .env(&[
+            ("VALLY_PUBLIC_CLIENT_IP_HEADER", "X-Forwarded-For"),
+            ("VALLY_PUBLIC_LOGIN_PER_IP_PER_MINUTE", "2"),
+            ("VALLY_PUBLIC_LOGIN_PER_MINUTE", "30"),
+        ])
+        .frozen_clock()
+        .start()
+        .await;
+
+    for (turn, spoofed) in ["198.51.100.1", "198.51.100.2"].iter().enumerate() {
+        let reply = Reply::of(
+            xff_site
+                .public_get("/v1/session/google/start")
+                .header("X-Forwarded-For", format!("{spoofed}, 203.0.113.5"))
+                .send()
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_ne!(reply.status, 429, "멀티홉 XFF {turn}번째");
+    }
+    let xff_refused = Reply::of(
+        xff_site
+            .public_get("/v1/session/google/start")
+            .header("X-Forwarded-For", "198.51.100.3, 203.0.113.5")
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(xff_refused.status, 429, "멀티홉 XFF는 최우측 IP 기준으로 제한한다");
+    assert_retry_matches(&xff_site, &xff_refused);
+
+    for turn in 0..2 {
+        let invalid = Reply::of(
+            xff_site
+                .public_get("/v1/session/google/start")
+                .header("X-Forwarded-For", "203.0.113.5, not-an-ip")
+                .send()
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_ne!(invalid.status, 429, "잘못된 XFF 폴백 {turn}번째");
+    }
+    let invalid_refused = Reply::of(
+        xff_site
+            .public_get("/v1/session/google/start")
+            .header("X-Forwarded-For", "203.0.113.5, still-bad")
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(invalid_refused.status, 429, "잘못된 XFF도 폴백 버킷으로 제한된다");
 }
 
 #[tokio::test]

@@ -1,9 +1,13 @@
 use std::path::Path;
 
-use domain::{FreshWallConfig, KstDate, MicroSide};
+use domain::{FreshWall, FreshWallChange, FreshWallConfig, KstDate, MicroSide};
 use duckdb::Connection;
 use server::clock::kst;
-use server::fresh_walls::{FreshWallPoint, store_day_spans};
+use serde_json::json;
+use server::fresh_walls::{FRESH_WALL_FIDS, FRESH_WALL_TYPE_CODE, FreshWallPoint, change_to_flow_row, store_day_spans};
+use server::shared_data::{FlowDescription, FlowWriter, flow_path};
+
+use crate::micro_events::{Harness, write_complete_with_gaps};
 
 const BUCKETS: u64 = 64;
 const SYMBOL: &str = "005930_AL";
@@ -127,4 +131,86 @@ fn a_symbol_without_stored_books_has_no_walls() {
     let day_dir = tmp.path().join("store").join("20261125");
     let spans = store_day_spans(&day_dir, day(), "005930", BUCKETS, &[], FreshWallConfig::default()).unwrap();
     assert!(spans.is_empty());
+}
+
+#[tokio::test]
+async fn the_endpoint_reads_a_closed_day_from_the_store_with_the_requested_window() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hoga = tmp.path().join("hoga");
+    write_complete_with_gaps(&hoga, "20261125", json!([]));
+    write_day(&hoga.join("store").join("20261125"), 60..120, 150);
+    let now = kst(KstDate::parse_yyyymmdd("20261126").unwrap(), 10, 0, 0);
+    let h = Harness::start(now, Some(hoga), None).await;
+
+    let (status, body) = h.get("/api/symbols/005930/fresh-walls?date=20261125").await;
+    assert_eq!(status, 200);
+    assert_eq!(body["source"], "store");
+    assert_eq!(body["windowMs"], 600_000);
+    let walls = body["walls"].as_array().unwrap();
+    assert_eq!(walls.len(), 1);
+    assert_eq!(walls[0]["wall"]["side"], "ask");
+    assert_eq!(walls[0]["wall"]["lowWon"], 18_370);
+    assert_eq!(walls[0]["wall"]["highWon"], 18_390);
+    assert_eq!(walls[0]["wall"]["peakQty"], 7_000);
+    assert_eq!(walls[0]["endedMs"], at_sec(120));
+    assert_eq!(walls[0]["points"].as_array().unwrap().len(), 2);
+
+    let (status, body) = h.get("/api/symbols/005930/fresh-walls?date=20261125&window=1").await;
+    assert_eq!(status, 200);
+    assert_eq!(body["windowMs"], 60_000);
+    assert_eq!(body["walls"].as_array().unwrap().len(), 1);
+
+    assert_eq!(h.get("/api/symbols/005930/fresh-walls?date=20261125&window=0").await.0, 400);
+    assert_eq!(h.get("/api/symbols/005930/fresh-walls?date=2026-11-25").await.0, 400);
+    assert_eq!(h.get("/api/symbols/KOSPI/fresh-walls").await.0, 400);
+}
+
+#[tokio::test]
+async fn the_endpoint_folds_todays_collector_flow_into_spans() {
+    let tmp = tempfile::tempdir().unwrap();
+    let shared = tmp.path().join("shared");
+    let now = kst(day(), 10, 0, 0);
+    let wall = |qty: u64| FreshWall {
+        id: 4,
+        side: MicroSide::Bid,
+        low_won: 18_300,
+        high_won: 18_310,
+        born_ms: at_sec(5),
+        added_from_ms: at_sec(1),
+        added_to_ms: at_sec(1),
+        qty,
+        peak_qty: 6_000,
+        level_median_qty: 500,
+    };
+    let path = flow_path(&shared, "20261125", FRESH_WALL_TYPE_CODE, "005930", "k1");
+    let mut writer = FlowWriter::open(&path, FlowDescription::new(FRESH_WALL_TYPE_CODE, "005930", "20261125", "k1", &FRESH_WALL_FIDS)).unwrap();
+    writer
+        .append(&[
+            change_to_flow_row(at_sec(5), FreshWallChange::Appeared(wall(6_000))),
+            change_to_flow_row(at_sec(9), FreshWallChange::Changed(wall(4_000))),
+        ])
+        .unwrap();
+    let h = Harness::start(now, None, Some(shared)).await;
+
+    let (status, body) = h.get("/api/symbols/005930/fresh-walls?window=30").await;
+    assert_eq!(status, 200);
+    assert_eq!(body["date"], "20261125");
+    assert_eq!(body["source"], "flow");
+    assert_eq!(body["windowMs"], 600_000);
+    let walls = body["walls"].as_array().unwrap();
+    assert_eq!(walls.len(), 1);
+    assert_eq!(walls[0]["wall"]["side"], "bid");
+    assert_eq!(walls[0]["wall"]["qty"], 4_000);
+    assert_eq!(walls[0]["endedMs"], serde_json::Value::Null);
+    assert_eq!(walls[0]["points"], json!([{"recvMs": at_sec(5), "qty": 6_000}, {"recvMs": at_sec(9), "qty": 4_000}]));
+}
+
+#[tokio::test]
+async fn the_endpoint_has_no_walls_without_collected_data() {
+    let now = kst(day(), 10, 0, 0);
+    let h = Harness::start(now, None, None).await;
+    let (status, body) = h.get("/api/symbols/005930/fresh-walls").await;
+    assert_eq!(status, 200);
+    assert_eq!(body["source"], "none");
+    assert_eq!(body["walls"], json!([]));
 }

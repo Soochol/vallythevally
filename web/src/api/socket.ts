@@ -21,7 +21,7 @@ export type SubEvent =
 export type QuoteEvent = Extract<ServerMessage, { type: "quotes" | "watch_limited" }> | { type: "resync" };
 
 export type FeedEvent =
-  | Extract<ServerMessage, { type: "feed_subscribed" | "feed_trades" | "feed_book" | "feed_after_hours" | "feed_program" | "feed_brokers" | "feed_micro" | "feed_ofi" | "feed_link" | "sub_error" }>
+  | Extract<ServerMessage, { type: "feed_subscribed" | "feed_trades" | "feed_book" | "feed_after_hours" | "feed_program" | "feed_brokers" | "feed_micro" | "feed_fresh_wall" | "feed_ofi" | "feed_link" | "sub_error" }>
   | { type: "resync" };
 
 export type ViEvent = Extract<ServerMessage, { type: "vi_snapshot" | "vi_update" | "vi_expected_snapshot" }>;
@@ -254,6 +254,7 @@ export class MarketSocket implements MarketSocketLike {
       case "feed_program":
       case "feed_brokers":
       case "feed_micro":
+      case "feed_fresh_wall":
       case "feed_ofi":
       case "feed_link": {
         const feed = this.feeds.get(m.sub);

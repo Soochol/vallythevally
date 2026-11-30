@@ -55,27 +55,33 @@ impl TokenBucket {
 
 const MAX_IP_BUCKETS: usize = 4096;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum LoginClientKey {
+    Ip(IpAddr),
+    Unknown,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct IpBuckets {
-    entries: Mutex<HashMap<IpAddr, TokenBucket>>,
+    entries: Mutex<HashMap<LoginClientKey, TokenBucket>>,
 }
 
 impl IpBuckets {
-    pub fn take(&self, ip: IpAddr, rate: Rate, now: i64) -> Result<(), i64> {
+    pub fn take(&self, key: LoginClientKey, rate: Rate, now: i64) -> Result<(), i64> {
         let mut entries = locked(&self.entries);
-        if !entries.contains_key(&ip) && entries.len() >= MAX_IP_BUCKETS {
+        if !entries.contains_key(&key) && entries.len() >= MAX_IP_BUCKETS {
             entries.retain(|_, bucket| !bucket.is_full(now));
             if entries.len() >= MAX_IP_BUCKETS
-                && let Some(oldest) = entries.iter().min_by_key(|(_, bucket)| bucket.at).map(|(&key, _)| key)
+                && let Some(oldest) = entries.iter().min_by_key(|(_, bucket)| bucket.at).map(|(&k, _)| k)
             {
                 entries.remove(&oldest);
             }
         }
-        entries.entry(ip).or_insert_with(|| TokenBucket::new(rate, now)).take(1.0, now)
+        entries.entry(key).or_insert_with(|| TokenBucket::new(rate, now)).take(1.0, now)
     }
 
-    pub fn refund(&self, ip: IpAddr) {
-        if let Some(bucket) = locked(&self.entries).get_mut(&ip) {
+    pub fn refund(&self, key: LoginClientKey) {
+        if let Some(bucket) = locked(&self.entries).get_mut(&key) {
             bucket.refund(1.0);
         }
     }
@@ -203,13 +209,16 @@ mod tests {
     fn ip_buckets_isolate_clients_refill_by_clock_and_refund() {
         let buckets = IpBuckets::default();
         let rate = Rate { per_second: 2.0 / 60.0, burst: 2.0 };
-        let alice: IpAddr = "203.0.113.1".parse().unwrap();
-        let bob: IpAddr = "203.0.113.2".parse().unwrap();
+        let alice = LoginClientKey::Ip("203.0.113.1".parse().unwrap());
+        let bob = LoginClientKey::Ip("203.0.113.2".parse().unwrap());
 
         assert!(buckets.take(alice, rate, 100).is_ok());
         assert!(buckets.take(alice, rate, 100).is_ok());
         assert_eq!(buckets.take(alice, rate, 100), Err(130));
         assert!(buckets.take(bob, rate, 100).is_ok());
+        assert!(buckets.take(LoginClientKey::Unknown, rate, 100).is_ok());
+        assert!(buckets.take(LoginClientKey::Unknown, rate, 100).is_ok());
+        assert_eq!(buckets.take(LoginClientKey::Unknown, rate, 100), Err(130));
 
         buckets.refund(alice);
         assert!(buckets.take(alice, rate, 100).is_ok());
