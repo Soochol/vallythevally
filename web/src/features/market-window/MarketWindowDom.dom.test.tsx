@@ -311,6 +311,74 @@ test("10호가창과 호가주문창은 하단 상태바에서 실시간 끊김�
   unmount();
 });
 
+test("호가주문창은 VI 활성 시 열 머리를 예상체결 머리 한 슬롯으로 대체하고 끝 전체호가 버튼과 접근성 라벨을 제공한다", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const regMs = Date.parse("2026-11-09T10:00:00+09:00");
+  vi.setSystemTime(regMs);
+  const regSec = Math.floor(regMs / 1000);
+  const triggeredAt = regSec - 20;
+
+  const env = setupOrderEnv({ priceLimits: { upperLimit: 91_000, lowerLimit: 49_000 } });
+  const view = renderWithProviders(<OrderWindow id={windowId("order")} />);
+  await screen.findByTestId("price-ladder");
+  expect(screen.getByTestId("order-colhead")).toBeTruthy();
+  await waitFor(() => expect(screen.getByTestId("order-explorer").hasAttribute("disabled")).toBe(false));
+  await waitFor(() => expect(env.socket.subsOf("book", CODE).length).toBeGreaterThan(0));
+
+  await act(async () => {
+    env.socket.emit({ type: "vi_snapshot", states: [] });
+    env.socket.emit({
+      type: "vi_update",
+      state: { symbol: CODE, market: "krx", active: true, direction: "up", triggerPrice: 77_000, base: 70_000, triggeredAt, releasedAt: null },
+    });
+    for (const sub of env.socket.subsOf("book", CODE)) {
+      env.socket.emit({
+        type: "feed_book",
+        sub,
+        book: { t: triggeredAt + 10, asks: [{ price: BASE + 100, qty: 50 }], bids: [{ price: BASE, qty: 80 }], totalAskQty: 50, totalBidQty: 80, expected: { price: 77_500, qty: 450 } },
+      });
+    }
+  });
+
+  const viTop = await waitFor(() => screen.getByTestId("order-vi-top"));
+  expect(viTop.tagName).toBe("DIV");
+  expect(viTop.classList.contains("od-colhead")).toBe(true);
+  expect(viTop.classList.contains("od-xhead")).toBe(true);
+  expect(screen.queryByTestId("order-colhead")).toBeNull();
+  expect(viTop.querySelector("button button")).toBeNull();
+  expect(viTop.querySelector(".od-xbar-lbl-full")?.textContent).toBe("상승 VI · KRX");
+  expect(viTop.querySelector(".od-xbar-mkt")?.textContent).toBe(" · KRX");
+  expect(viTop.querySelector(".od-xbar-lbl-short")?.textContent).toBe("VI▲");
+
+  const mainBtn = viTop.querySelector<HTMLButtonElement>("button.od-xhead-main")!;
+  expect(mainBtn).toBeTruthy();
+  expect(mainBtn.getAttribute("aria-haspopup")).toBe("dialog");
+  expect(mainBtn.getAttribute("aria-expanded")).toBe("false");
+  const ariaLabel = mainBtn.getAttribute("aria-label") ?? "";
+  expect(ariaLabel).toContain("상승 VI · KRX");
+  expect(ariaLabel).toContain("남은 시간");
+  expect(ariaLabel).toContain("77,500원");
+  expect(ariaLabel).toContain("450주");
+
+  fireEvent.click(mainBtn);
+  await waitFor(() => expect(screen.getByTestId("order-expected-popover")).toBeTruthy());
+  expect(mainBtn.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.click(mainBtn);
+  await waitFor(() => expect(screen.queryByTestId("order-expected-popover")).toBeNull());
+
+  const explorerBtn = within(viTop).getByTestId("order-explorer");
+  expect(explorerBtn.getAttribute("data-short")).toBe("전체");
+  expect(explorerBtn.getAttribute("aria-pressed")).toBe("false");
+  fireEvent.click(explorerBtn);
+
+  await waitFor(() => expect(screen.queryByTestId("order-vi-top")).toBeNull());
+  const colhead = screen.getByTestId("order-colhead");
+  expect(within(colhead).getByTestId("order-explorer").getAttribute("aria-pressed")).toBe("true");
+
+  view.client.clear();
+  view.unmount();
+});
+
 test("feedRejectionText는 호가·체결·프로그램 대상어에 맞는 조사로 거절 문장을 만든다", () => {
   expect(feedRejectionText("realtime_limit")).toBe("실시간 자리가 부족해 호가가 갱신되지 않습니다");
   expect(feedRejectionText("realtime_limit", "체결")).toBe("실시간 자리가 부족해 체결이 갱신되지 않습니다");
@@ -375,14 +443,14 @@ test("체결창·10호가창·호가주문창은 실시간 체결에 data-hl을 
   expect(tradesWin.querySelector("[data-big]")).toBeNull();
 
   await act(async () => {
-    useUiStore.getState().setTradeHighlight({ enabled: false, tiersWon: [30_000_000, 100_000_000, 300_000_000] });
+    useUiStore.getState().setTradeHighlight({ enabled: false, tiersWon: [30_000_000, 100_000_000, 300_000_000], soundFrom: 0 });
   });
   expect(hlOf(tradesWin, "trade-row")).toEqual([null, null, null, null]);
   expect(hlOf(bookWin, "ladder-trade")).toEqual([null, null, null, null]);
   expect(hlOf(orderWin, "ladder-trade")).toEqual([null, null, null, null]);
 
   await act(async () => {
-    useUiStore.getState().setTradeHighlight({ enabled: true, tiersWon: [10_000_000, 30_000_000, 100_000_000] });
+    useUiStore.getState().setTradeHighlight({ enabled: true, tiersWon: [10_000_000, 30_000_000, 100_000_000], soundFrom: 0 });
   });
   expect(hlOf(tradesWin, "trade-row")).toEqual(["3", "3", "2", "1"]);
   expect(hlOf(bookWin, "ladder-trade")).toEqual(["3", "3", "2", "1"]);
@@ -496,4 +564,86 @@ test("체결·10호가·호가주문 설정 팝오버의 체결 하이라이트 
 
   client.clear();
   unmount();
+});
+
+test("체결 소리 설정은 단계 축소 시 soundFrom을 줄이고, suspended 상태 안내와 미리 듣기 resume을 수행한다", async () => {
+  let audioState: AudioContextState = "suspended";
+  let resumeCalls = 0;
+  let oscillatorCount = 0;
+  let allowResume = false;
+  const fakeContext = {
+    get state() {
+      return audioState;
+    },
+    currentTime: 1,
+    destination: {},
+    resume() {
+      resumeCalls += 1;
+      if (allowResume) audioState = "running";
+      return Promise.resolve();
+    },
+    createOscillator() {
+      oscillatorCount += 1;
+      return {
+        type: "sine" as OscillatorType,
+        frequency: { setValueAtTime() {} },
+        onended: null as (() => void) | null,
+        connect() {},
+        disconnect() {},
+        start() {},
+        stop() {},
+      };
+    },
+    createGain() {
+      return {
+        gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} },
+        connect() {},
+        disconnect() {},
+      };
+    },
+  };
+  vi.stubGlobal("AudioContext", function AudioContextStub() {
+    return fakeContext;
+  });
+
+  try {
+    setupOrderEnv();
+    useLayoutStore.setState((s) => ({
+      ...s,
+      layout: {
+        ...s.layout,
+        windows: [...s.layout.windows, { id: windowId("trades"), link: "a", kind: "trades" }],
+      },
+    }));
+    const { client, unmount } = renderWithProviders(<TradesWindow id={windowId("trades")} />);
+    const tradesWin = await screen.findByTestId("trades-window");
+
+    fireEvent.click(within(tradesWin).getByTestId("trades-settings-button"));
+    const pop = await screen.findByTestId("trades-settings");
+
+    expect(within(pop).getByRole("button", { name: "끄기" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(pop).queryByTestId("hl-sound-blocked")).toBeNull();
+
+    fireEvent.click(within(pop).getByRole("button", { name: "3단만" }));
+    expect(useUiStore.getState().prefs.tradeHighlight.soundFrom).toBe(3);
+    expect(within(pop).getByTestId("hl-sound-blocked").textContent).toBe("화면을 한 번 누르면 소리가 켜집니다");
+
+    fireEvent.click(within(pop).getByRole("button", { name: "단계 줄이기" }));
+    expect(useUiStore.getState().prefs.tradeHighlight.tiersWon).toHaveLength(2);
+    expect(useUiStore.getState().prefs.tradeHighlight.soundFrom).toBe(2);
+    expect(within(pop).getByRole("button", { name: "2단만" }).getAttribute("aria-pressed")).toBe("true");
+
+    allowResume = true;
+    const beforeResume = resumeCalls;
+    fireEvent.click(within(pop).getByRole("button", { name: "미리 듣기" }));
+    expect(resumeCalls).toBeGreaterThan(beforeResume);
+    expect(oscillatorCount).toBeGreaterThan(0);
+    await waitFor(() => expect(within(pop).queryByTestId("hl-sound-blocked")).toBeNull());
+
+    client.clear();
+    unmount();
+  } finally {
+    audioState = "closed";
+    vi.unstubAllGlobals();
+  }
 });

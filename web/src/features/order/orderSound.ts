@@ -3,17 +3,12 @@ import type { KstDate } from "../../api/generated/KstDate";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
 import type { TradingExecutions } from "../../api/generated/TradingExecutions";
 import type { TradingFillNotice } from "../../api/generated/TradingFillNotice";
+import { createTonePlayer, installSoundPrimer, type ToneStep } from "../../lib/sound/tonePlayer";
 import { useUiStore } from "../../stores/ui";
 
-export type OrderSoundKind = "buy-accepted" | "sell-accepted" | "filled";
+export type { ToneStep };
 
-export interface ToneStep {
-  readonly frequency: number;
-  readonly delaySec: number;
-  readonly durationSec: number;
-  readonly gain: number;
-  readonly type: OscillatorType;
-}
+export type OrderSoundKind = "buy-accepted" | "sell-accepted" | "filled";
 
 export const ORDER_SOUND_TONES: Readonly<Record<OrderSoundKind, readonly ToneStep[]>> = {
   "buy-accepted": [
@@ -30,11 +25,6 @@ export const ORDER_SOUND_TONES: Readonly<Record<OrderSoundKind, readonly ToneSte
     { frequency: 1567.98, delaySec: 0.14, durationSec: 0.14, gain: 0.17, type: "sine" },
   ],
 };
-
-const ATTACK_SEC = 0.005;
-const MIN_GAIN = 0.0001;
-const GAP_SEC = 0.025;
-const MAX_QUEUE_SEC = 0.25;
 
 export interface ExecutionTracker {
   observe(data: TradingExecutions): boolean;
@@ -113,85 +103,18 @@ export interface OrderSoundPlayer {
   prime(): void;
   play(kind: OrderSoundKind): void;
   isRunning(): boolean;
+  lastPlayedAt(): number;
 }
 
-type AudioContextCtor = new (options?: AudioContextOptions) => AudioContext;
-
-function defaultAudioContext(): AudioContext | null {
-  const host = globalThis as { AudioContext?: AudioContextCtor; webkitAudioContext?: AudioContextCtor };
-  const Ctor = host.AudioContext ?? host.webkitAudioContext;
-  if (typeof Ctor !== "function") return null;
-  try {
-    return new Ctor({ latencyHint: "interactive" });
-  } catch {
-    try {
-      return new Ctor();
-    } catch {
-      return null;
-    }
-  }
-}
-
-export function createOrderSoundPlayer(createContext: () => AudioContext | null = defaultAudioContext): OrderSoundPlayer {
-  let context: AudioContext | null = null;
-  let nextStart = 0;
-
-  const obtain = (): AudioContext | null => {
-    if (context !== null && context.state !== "closed") return context;
-    try {
-      context = createContext();
-      nextStart = 0;
-    } catch {
-      context = null;
-    }
-    return context;
-  };
-
+export function createOrderSoundPlayer(createContext?: () => AudioContext | null): OrderSoundPlayer {
+  const player = createTonePlayer(createContext);
   return {
-    isRunning(): boolean {
-      return context !== null && context.state === "running";
+    prime: () => player.prime(),
+    play: (kind) => {
+      player.play(ORDER_SOUND_TONES[kind]);
     },
-    prime(): void {
-      try {
-        const ctx = obtain();
-        if (ctx !== null && ctx.state === "suspended") void Promise.resolve(ctx.resume()).catch(() => {});
-      } catch {
-        return;
-      }
-    },
-    play(kind: OrderSoundKind): void {
-      try {
-        const ctx = obtain();
-        if (ctx === null) return;
-        if (ctx.state === "suspended") void Promise.resolve(ctx.resume()).catch(() => {});
-        const now = ctx.currentTime;
-        const base = Math.max(now, Math.min(nextStart, now + MAX_QUEUE_SEC));
-        let lastEnd = base;
-        for (const step of ORDER_SOUND_TONES[kind]) {
-          const start = base + step.delaySec;
-          const end = start + step.durationSec;
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.type = step.type;
-          osc.frequency.setValueAtTime(step.frequency, start);
-          gain.gain.setValueAtTime(MIN_GAIN, start);
-          gain.gain.linearRampToValueAtTime(step.gain, start + Math.min(ATTACK_SEC, step.durationSec / 2));
-          gain.gain.exponentialRampToValueAtTime(MIN_GAIN, end);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.onended = () => {
-            osc.disconnect();
-            gain.disconnect();
-          };
-          osc.start(start);
-          osc.stop(end);
-          if (end > lastEnd) lastEnd = end;
-        }
-        nextStart = lastEnd + GAP_SEC;
-      } catch {
-        return;
-      }
-    },
+    isRunning: () => player.isRunning(),
+    lastPlayedAt: () => player.lastPlayedAt(),
   };
 }
 
@@ -213,18 +136,12 @@ export function primeOrderSound(): void {
   if (isSoundEnabled()) orderSoundPlayer.prime();
 }
 
+export function lastOrderSoundAt(): number {
+  return orderSoundPlayer.lastPlayedAt();
+}
+
 export function installOrderSoundPrimer(target: EventTarget | undefined = typeof window === "undefined" ? undefined : window): () => void {
-  if (target === undefined) return () => {};
-  const onGesture = () => {
-    if (isSoundEnabled() && !orderSoundPlayer.isRunning()) orderSoundPlayer.prime();
-  };
-  const options: AddEventListenerOptions = { capture: true, passive: true };
-  target.addEventListener("pointerdown", onGesture, options);
-  target.addEventListener("keydown", onGesture, options);
-  return () => {
-    target.removeEventListener("pointerdown", onGesture, options);
-    target.removeEventListener("keydown", onGesture, options);
-  };
+  return installSoundPrimer(isSoundEnabled, orderSoundPlayer, target);
 }
 
 export function playOrderSound(kind: OrderSoundKind): void {

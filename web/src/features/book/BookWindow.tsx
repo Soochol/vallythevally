@@ -3,6 +3,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WindowId } from "../../layout/kinds";
 import { useLadderDensity, useOrderSettings, useTradeHighlightTiers, useUiStore } from "../../stores/ui";
 import { useCallAuctionSession } from "../../stores/callAuctionSession";
+import { useTradeSoundWatch } from "../../stores/tradeSound";
 import { useViSession } from "../../stores/viSession";
 import { buildDefaultLadder, ROWS_ABOVE_BASE, withVisibleRepeats } from "../market-window/ladder";
 import { infoSlot, replayTradeSlot, tradeSlot } from "../market-window/LadderSlots";
@@ -17,10 +18,12 @@ import { type InfoPager, useInfoPager, useLadderMarket } from "../market-window/
 import { ladderRowHeightPx } from "../order/orderSettings";
 import { ExpectedHeaderBar } from "../order/ExpectedHeaderBar";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
+import { useWindowVisible } from "../workspace/windowVisibility";
 import { BookSettingsPopover } from "./BookSettingsPopover";
 import { useRowsPerSide, visibleLadderRows } from "./useRowsPerSide";
 
 function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: InfoPager }) {
+  const windowVisible = useWindowVisible();
   const ladderBox = useRef<HTMLDivElement>(null);
   const settings = useOrderSettings();
   const setSettings = useUiStore((s) => s.setOrderSettings);
@@ -30,6 +33,7 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
   const rowsPerSide = useRowsPerSide(ladderBox, ladderRowHeightPx(resolvedLadderDensity));
   const market = useLadderMarket(code, pager, skipSpreadGap, id);
   const { feed, replay, totals, view, liveView, trades } = market;
+  useTradeSoundWatch(code, windowVisible && replay.kind === "live");
   const afterHours = totals.source === "afterHours";
   const shownLadder = replay.kind === "past" || (replay.kind === "live" && liveView !== null && market.liveQuotes !== null);
   const viState = useViSession(code, market.activeVi, market.expected, replay.kind === "live", shownLadder, market.liveView?.t ?? null);

@@ -166,6 +166,7 @@ export function setupOrderEnv(opts: {
   forensics?: ExecutionForensics | null;
   nxtEnabled?: boolean;
   quotePrice?: number;
+  priceLimits?: { readonly upperLimit: number; readonly lowerLimit: number };
 } = {}): OrderTestEnv {
   resetOrderStores(opts.environment ?? "real", opts.ordersStatus?.accounts);
   const ordersStatus = opts.ordersStatus ?? defaultOrdersStatus();
@@ -337,6 +338,25 @@ export function setupOrderEnv(opts: {
     }
     if (pathname === `/api/symbols/${CODE}`) {
       return { body: { code: CODE, name: "삼성전자", kind: "stock", market: "kospi", nxtEnabled: opts.nxtEnabled ?? true } };
+    }
+    if (pathname === `/api/symbols/${CODE}/fundamentals` && opts.priceLimits) {
+      return {
+        body: {
+          symbol: CODE,
+          upperLimit: opts.priceLimits.upperLimit,
+          lowerLimit: opts.priceLimits.lowerLimit,
+          marketCap: 82_400_000_000,
+          listedShares: null,
+          per: null,
+          pbr: null,
+          roe: null,
+          eps: null,
+          bps: null,
+          foreignExhaustionRate: null,
+          high52w: null,
+          low52w: null,
+        },
+      };
     }
     if (pathname === "/api/quotes") return { body: [] };
     return { body: {} };

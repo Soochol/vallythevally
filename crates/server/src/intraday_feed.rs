@@ -10,18 +10,21 @@ use domain::{KstDate, KstTime, StockCode, Symbol, Venue, Weekday};
 
 use crate::api;
 use crate::bars::BarError;
+use crate::collected::TradeWindowQuery;
 use crate::collected::kind::CollectedProgramRow;
 use crate::http::{ApiFailure, AppState, Lookup, symbol_list, venue_param};
 use crate::market_source::{Cursor, GenerationScoped, GenerationTicket, MarketFeature, MarketSource, Priority, SourceError, SourceGeneration};
 use crate::quotes::{effective_book_venue, effective_venue};
 
 pub const DEFAULT_TRADE_LIMIT: usize = 200;
+pub const DEFAULT_OLDER_TRADE_LIMIT: usize = 300;
 pub const MAX_TRADE_LIMIT: usize = 500;
 pub const DEFAULT_PROGRAM_LIMIT: usize = 300;
 pub const DEFAULT_PROGRAM_MAX_PAGES: usize = 3;
 pub const PROGRAM_CACHE_TTL_SECS: i64 = 15;
 const MAX_PAGES: usize = 30;
 const MAX_PAST_PROGRAM_DAYS: usize = 5;
+const MAX_SECOND_OF_DAY: u32 = 86_399;
 
 #[derive(Clone)]
 struct CachedProgramTrades {
@@ -86,7 +89,15 @@ pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/api/symbols/{code}/order-book", get(order_book))
         .route("/api/symbols/{code}/trades", get(trades))
+        .route("/api/symbols/{code}/trades/older", get(trades_older))
         .route("/api/symbols/{code}/program-trades", get(program_trades))
+}
+
+fn parse_stock(code: &str) -> Result<StockCode, ApiFailure> {
+    match Symbol::parse(code).map_err(|e| ApiFailure::bad_request(e.to_string()))? {
+        Symbol::Stock(stock) => Ok(stock),
+        Symbol::Index(_) => Err(ApiFailure::bad_request("지수에는 호가·체결·프로그램매매 자료가 없습니다")),
+    }
 }
 
 async fn listed_stock(st: &AppState, code: &str) -> Result<StockCode, ApiFailure> {
@@ -140,6 +151,50 @@ fn min_amount_param(q: &HashMap<String, String>) -> Result<u64, ApiFailure> {
     }
 }
 
+fn until_sec_param(q: &HashMap<String, String>) -> Result<u32, ApiFailure> {
+    let raw = q
+        .get("untilSec")
+        .map(String::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| ApiFailure::bad_request("untilSec 쿼리가 필요합니다"))?;
+    let sec: u32 = raw
+        .parse()
+        .map_err(|_| ApiFailure::bad_request(format!("untilSec는 0~{MAX_SECOND_OF_DAY} 정수여야 합니다: {raw}")))?;
+    if sec > MAX_SECOND_OF_DAY {
+        return Err(ApiFailure::bad_request(format!("untilSec는 0~{MAX_SECOND_OF_DAY} 범위여야 합니다: {sec}")));
+    }
+    Ok(sec)
+}
+
+fn min_won_param(q: &HashMap<String, String>) -> Result<u64, ApiFailure> {
+    match q.get("minWon") {
+        None => Ok(0),
+        Some(raw) => raw.parse::<u64>().map_err(|_| ApiFailure::bad_request(format!("minWon은 0 이상의 정수여야 합니다: {raw}"))),
+    }
+}
+
+fn older_trade_limit_param(q: &HashMap<String, String>) -> Result<usize, ApiFailure> {
+    match q.get("limit") {
+        None => Ok(DEFAULT_OLDER_TRADE_LIMIT),
+        Some(raw) => raw
+            .parse::<usize>()
+            .ok()
+            .filter(|n| (1..=MAX_TRADE_LIMIT).contains(n))
+            .ok_or_else(|| ApiFailure::bad_request(format!("limit은 1~{MAX_TRADE_LIMIT}입니다: {raw}"))),
+    }
+}
+
+fn resolve_trade_venue(st: &AppState, stock: StockCode, requested: Venue) -> Venue {
+    if requested != Venue::Nxt {
+        return requested;
+    }
+    let Some(directory) = st.symbols.updates().borrow().clone() else {
+        return requested;
+    };
+    let nxt_enabled = directory.get(Symbol::Stock(stock)).is_some_and(|info| info.nxt_enabled);
+    effective_venue(requested, nxt_enabled)
+}
+
 async fn trades(State(st): State<Arc<AppState>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::TradeTape>, ApiFailure> {
     let requested = venue_param(&q)?.unwrap_or(Venue::Combined);
     let limit = match q.get("limit") {
@@ -154,6 +209,46 @@ async fn trades(State(st): State<Arc<AppState>>, Path(code): Path<String>, Query
     require(&st, Lookup::Trades, MarketFeature::Trades)?;
     let (trades, skipped_rows) = walk_trades(st.source.as_ref(), stock, venue, limit, max_pages, min_amount).await.map_err(|e| Lookup::Trades.failure(e, st.clock.now()))?;
     Ok(Json(api::TradeTape { symbol: symbol_code(stock), venue: venue.into(), trades, skipped_rows }))
+}
+
+async fn trades_older(State(st): State<Arc<AppState>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::TradeTapeOlder>, ApiFailure> {
+    let stock = parse_stock(&code)?;
+    let until_sec = until_sec_param(&q)?;
+    let requested = venue_param(&q)?.unwrap_or(Venue::Combined);
+    let venue = resolve_trade_venue(&st, stock, requested);
+    let min_won = min_won_param(&q)?;
+    let limit = older_trade_limit_param(&q)?;
+    let now = st.clock.now();
+    let today = now.kst_date();
+    let slice = st
+        .collected
+        .ticks_window_at(
+            st.collector_paths.snapshot(),
+            TradeWindowQuery {
+                stock,
+                date: today,
+                date_str: today.yyyymmdd(),
+                until_sec,
+                venue,
+                min_won,
+                limit,
+                whole_seconds: true,
+                now,
+            },
+        )
+        .await
+        .map_err(|detail| {
+            tracing::warn!(code = stock.as_str(), detail = %detail, "과거 체결 자료를 읽지 못했습니다");
+            ApiFailure::new(api::ApiErrorCode::Internal, "과거 체결 자료를 읽지 못했습니다")
+        })?;
+    Ok(Json(api::TradeTapeOlder {
+        symbol: symbol_code(stock),
+        venue: slice.venue_override.unwrap_or_else(|| venue.into()),
+        coverage: slice.coverage,
+        trades: slice.trades.into_iter().map(trade_print_from_replay).collect(),
+        next_until_sec: slice.next_until_sec,
+        gaps: slice.gaps,
+    }))
 }
 
 async fn program_trades(State(st): State<Arc<AppState>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::ProgramTradeTimeline>, ApiFailure> {
@@ -385,13 +480,30 @@ async fn collected_program_fallback(
     }
 }
 
-fn collected_program_point(row: CollectedProgramRow) -> api::ProgramTradePoint {
-    let secs = row.hhmmss.secs();
+fn format_hms(secs: u32) -> String {
     let hour = secs / 3600;
     let minute = (secs % 3600) / 60;
     let second = secs % 60;
+    format!("{hour:02}:{minute:02}:{second:02}")
+}
+
+fn trade_print_from_replay(row: api::BookReplayTradeRow) -> api::TradePrint {
+    let qty = i64::try_from(row.quantity).unwrap_or(i64::MAX);
+    let quantity = match row.side {
+        api::BookReplayTradeSide::Sell => -qty,
+        api::BookReplayTradeSide::Buy | api::BookReplayTradeSide::None => qty,
+    };
+    api::TradePrint {
+        time: format_hms(row.second_of_day),
+        price: row.price,
+        quantity,
+        exchange: row.venue,
+    }
+}
+
+fn collected_program_point(row: CollectedProgramRow) -> api::ProgramTradePoint {
     api::ProgramTradePoint {
-        time: format!("{hour:02}:{minute:02}:{second:02}"),
+        time: format_hms(row.hhmmss.secs()),
         price: row.price_won,
         buy_quantity: row.buy_qty,
         sell_quantity: row.sell_qty,

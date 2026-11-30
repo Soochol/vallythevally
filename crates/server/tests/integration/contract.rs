@@ -230,6 +230,7 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<ProgramTradeTimeline>(),
         generated::<TradePrint>(),
         generated::<TradeTape>(),
+        generated::<TradeTapeOlder>(),
         generated::<HeatmapFlowPoint>(),
         generated::<HeatmapFlowSeries>(),
         generated::<IchimokuTest>(),

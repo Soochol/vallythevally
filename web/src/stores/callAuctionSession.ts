@@ -21,6 +21,7 @@ export type CallAuctionKind = "opening" | "closing" | "nxt_after";
 export interface CallAuctionWindow {
   readonly kind: CallAuctionKind;
   readonly market: "krx" | "nxt";
+  readonly tinyLabel: string;
   readonly shortLabel: string;
   readonly fullLabel: string;
   readonly startSecond: number;
@@ -31,6 +32,7 @@ const AUCTION_WINDOWS: readonly CallAuctionWindow[] = [
   {
     kind: "opening",
     market: "krx",
+    tinyLabel: "장전",
     shortLabel: "장전동시",
     fullLabel: "장전 동시호가 · KRX",
     startSecond: clockSec(8, 50),
@@ -39,6 +41,7 @@ const AUCTION_WINDOWS: readonly CallAuctionWindow[] = [
   {
     kind: "closing",
     market: "krx",
+    tinyLabel: "장후",
     shortLabel: "장후동시",
     fullLabel: "장후 동시호가 · KRX",
     startSecond: clockSec(15, 20),
@@ -47,6 +50,7 @@ const AUCTION_WINDOWS: readonly CallAuctionWindow[] = [
   {
     kind: "nxt_after",
     market: "nxt",
+    tinyLabel: "애프터",
     shortLabel: "애프터동시",
     fullLabel: "애프터 동시호가 · NXT",
     startSecond: clockSec(15, 30),

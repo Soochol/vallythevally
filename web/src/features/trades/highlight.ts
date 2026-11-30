@@ -6,6 +6,7 @@ export type HighlightTier = 0 | 1 | 2 | 3;
 export interface TradeHighlight {
   readonly enabled: boolean;
   readonly tiersWon: readonly number[];
+  readonly soundFrom: HighlightTier;
 }
 
 export const MIN_TIER_WON = MIN_WON_INPUT;
@@ -28,6 +29,7 @@ export type HighlightPresetKey = HighlightPreset["key"];
 export const DEFAULT_TRADE_HIGHLIGHT: TradeHighlight = Object.freeze({
   enabled: true,
   tiersWon: BASE_TIERS,
+  soundFrom: 0,
 });
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -46,11 +48,25 @@ export function isValidTiersWon(value: unknown): value is readonly number[] {
   return true;
 }
 
+export function clampSoundFrom(soundFrom: HighlightTier, tierCount: number): HighlightTier {
+  const capped = Math.min(soundFrom, tierCount);
+  if (capped >= 3) return 3;
+  if (capped === 2) return 2;
+  if (capped === 1) return 1;
+  return 0;
+}
+
+function parseSoundFrom(value: unknown, tierCount: number): HighlightTier {
+  if (value === 0 || value === 1 || value === 2 || value === 3) return clampSoundFrom(value, tierCount);
+  return DEFAULT_TRADE_HIGHLIGHT.soundFrom;
+}
+
 export function parseTradeHighlight(raw: unknown): TradeHighlight {
   if (!isRecord(raw)) return DEFAULT_TRADE_HIGHLIGHT;
   const enabled = typeof raw.enabled === "boolean" ? raw.enabled : DEFAULT_TRADE_HIGHLIGHT.enabled;
   const tiersWon = isValidTiersWon(raw.tiersWon) ? [...raw.tiersWon] : DEFAULT_TRADE_HIGHLIGHT.tiersWon;
-  return { enabled, tiersWon };
+  const soundFrom = parseSoundFrom(raw.soundFrom, tiersWon.length);
+  return { enabled, tiersWon, soundFrom };
 }
 
 export function highlightTier(
@@ -78,9 +94,14 @@ export function presetOf(tiersWon: readonly number[]): HighlightPresetKey | "cus
   return matched ? matched.key : "custom";
 }
 
+export function isTradeHighlightSoundEnabled(highlight: TradeHighlight): boolean {
+  return highlight.enabled && highlight.soundFrom > 0;
+}
+
 export function sameTradeHighlight(a: TradeHighlight, b: TradeHighlight): boolean {
   return (
     a.enabled === b.enabled &&
+    a.soundFrom === b.soundFrom &&
     a.tiersWon.length === b.tiersWon.length &&
     a.tiersWon.every((won, index) => won === b.tiersWon[index])
   );
