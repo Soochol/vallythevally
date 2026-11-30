@@ -25,6 +25,7 @@ const FLOW = day({ source: "flow", snapshots: [kiwoom(at("08:10:00"), 10), kiwoo
 const window_ = (page: Page) => page.getByTestId("brokers-window");
 const card = (page: Page, name: string) => window_(page).getByTestId("broker-card").and(page.locator(`[data-broker="${name}"]`));
 const replayToggle = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "호가 복기", exact: true });
+const exploreToolbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("toolbar", { name: "호가 복기 툴바" });
 const brokerFeeds = (scenario: Scenario) => scenario.live.messages.filter((m) => m.type === "subscribe_feed" && m.kind === "brokers");
 
 async function barCoordinate(page: Page, time: number): Promise<{ x: number; y: number }> {
@@ -168,7 +169,7 @@ test("날짜 이동과 동기화 버튼이 없고 상단 호가 복기로 분봉
   await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "false");
 
   await replayToggle(page).click();
-  await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "true");
+  await expect(exploreToolbar(page)).toBeVisible();
 
   const earlyPos = await barCoordinate(page, at("09:30:00", "2026-11-06"));
   await page.mouse.move(earlyPos.x, earlyPos.y);
@@ -196,7 +197,7 @@ test("날짜 이동과 동기화 버튼이 없고 상단 호가 복기로 분봉
   await expect(window_(page).getByTestId("broker-detail-row")).toHaveCount(1);
   await expect(window_(page).getByTestId("broker-detail-row").first()).toContainText("09:30:00");
 
-  await replayToggle(page).click();
+  await exploreToolbar(page).getByTestId("explore-replay-exit").click();
   await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "false");
   await expect(card(page, "키움").getByTestId("broker-cumulative")).toHaveText("+100");
 });

@@ -128,6 +128,7 @@ async function barCoordinate(page: Page, time: number, n = 1): Promise<{ x: numb
 }
 
 const replayToggle = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "호가 복기", exact: true });
+const exploreToolbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("toolbar", { name: "호가 복기 툴바" });
 const bookWindow = (page: Page) => page.getByTestId("book-window");
 
 test.beforeEach(async ({ page }) => {
@@ -156,7 +157,7 @@ test("호가 복기를 켜고 봉을 가리키면 10호가창이 그 봉의 수�
   await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "false");
 
   await replayToggle(page).click();
-  await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "true");
+  await expect(exploreToolbar(page)).toBeVisible();
   await expect(bookWindow(page).getByTestId("replay-strip")).toHaveText("실시간 · 차트를 가리키면 그 시각 호가");
   expect(replayRequests).toBe(0);
 
@@ -195,7 +196,7 @@ test("호가 복기를 켜고 봉을 가리키면 10호가창이 그 봉의 수�
   await expect(bookWindow(page)).toHaveAttribute("data-replay", "past");
   await expect(bookWindow(page).getByTestId("replay-venue")).toHaveText("통합");
 
-  await replayToggle(page).click();
+  await exploreToolbar(page).getByTestId("explore-replay-exit").click();
   await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "false");
   await expect(bookWindow(page)).not.toHaveAttribute("data-replay");
   await expect(bookWindow(page).getByTestId("replay-strip")).toHaveCount(0);
@@ -253,7 +254,7 @@ test("새로고침하면 호가 복기 스위치만 남고 10호가창은 실시
 
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "true");
+  await expect(exploreToolbar(page)).toBeVisible();
   await expect(bookWindow(page)).not.toHaveAttribute("data-replay");
   await expect(bookWindow(page).getByTestId("replay-strip")).toHaveText("실시간 · 차트를 가리키면 그 시각 호가");
   await expect(bookWindow(page).getByTestId("price-ladder")).toContainText("80,000");
