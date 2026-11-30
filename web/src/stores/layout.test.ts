@@ -12,7 +12,7 @@ import type { CanvasPlacement, DockNode, DockPlacement, Placement } from "../lay
 import { byteLength, PAYLOAD_LIMIT_BYTES } from "../persist/bytes";
 import type { LinkColor } from "../api/generated/LinkColor";
 import type { SymbolCode } from "../api/generated/SymbolCode";
-import { ARRANGEMENT_STEPS, type ChartWindowState, chartWindow, chartWindows, DEFAULT_LAYOUT, DEFAULT_LINK_COLOR, fittedDock, linkedWindowCount, linkedWindowSymbol, useLayoutStore, watchedSymbol, windowName, windowRefs, type WindowState } from "./layout";
+import { ARRANGEMENT_STEPS, type ChartWindowState, chartWindow, chartWindows, DEFAULT_LAYOUT, DEFAULT_LINK_COLOR, fittedDock, isWindowLocked, linkedWindowCount, linkedWindowSymbol, useLayoutStore, watchedSymbol, windowName, windowRefs, type WindowState } from "./layout";
 import { resetActiveWindow, touchWindow } from "./activeWindow";
 
 const state = () => useLayoutStore.getState();
@@ -24,7 +24,7 @@ const shownTab = (kind: string) => {
 
 beforeEach(() => {
   resetActiveWindow();
-  useLayoutStore.setState({ layout: structuredClone(DEFAULT_LAYOUT), revision: 0, steps: [], redos: [], lastUsedLink: null, groupSymbols: {} });
+  useLayoutStore.setState({ layout: structuredClone(DEFAULT_LAYOUT), revision: 0, steps: [], redos: [], lastUsedLink: null, groupSymbols: {}, lockedWindows: [] });
 });
 
 const room = { area: { w: 1256, h: 684 }, gap: 6 };
@@ -1429,4 +1429,72 @@ test("지표만 같은 주기에 모두 적용은 기존 기본 템플릿의 표
   state().restorePeriodSettingsBatch(result.snapshot);
   expect(useUiStore.getState().prefs.chartPeriodTemplates.minute).toEqual(existingTemplate);
   expect(chartWindow(state().layout, c2).settingsByPeriod?.minute).toBeUndefined();
+});
+
+test("링크된 고정 가능 창에서 unlock: true로 변경하면 고정이 풀리고 링크 그룹 종목과 함께 바뀐다", () => {
+  linked();
+  state().openWindow("book", undefined, { link: "a" });
+  state().pinSymbol(windowId("book"), "035420");
+  const findBook = () => state().layout.windows.find((w) => w.id === "book")!;
+
+  expect(isWindowLocked(findBook(), state().lockedWindows)).toBe(true);
+  const blocked = state().setWindowSymbol(windowId("book"), SK);
+  expect(blocked.changed).toEqual([]);
+  expect(blocked.notice).toContain("고정");
+  expect(isWindowLocked(findBook(), state().lockedWindows)).toBe(true);
+
+  const unlocked = state().setWindowSymbol(windowId("book"), SK, { unlock: true });
+  expect(unlocked.notice).toBeNull();
+  const afterBook = findBook();
+  expect(afterBook.kind === "book" ? afterBook.symbol : "wrong").toBeUndefined();
+  expect(isWindowLocked(afterBook, state().lockedWindows)).toBe(false);
+  expect(chartWindow(state().layout, windowId("a1")).symbol).toBe("000660");
+  expect(state().groupSymbols.a).toBe("000660");
+  expect(linkedWindowSymbol(state().layout, windowId("book"), windowId("a1"), state().groupSymbols)).toBe("000660");
+
+  state().pinSymbol(windowId("book"), "035420");
+  const sameAsGroup = state().setWindowSymbol(windowId("book"), SK, { unlock: true });
+  expect(sameAsGroup.changed).toContain(windowId("book"));
+  expect(isWindowLocked(findBook(), state().lockedWindows)).toBe(false);
+});
+
+test("링크된 차트를 unlock: true로 변경하면 잠금이 해제되고 링크 그룹과 종목이 일치하며, unlock 없이 현재 창만 변경하면 잠금으로 분리된다", () => {
+  linked();
+  state().toggleWindowLock(windowId("a2"), windowId("a1"));
+  state().sendSymbolToLink("a", windowId("a1"), SK);
+  expect(chartWindow(state().layout, windowId("a1")).symbol).toBe("000660");
+  expect(chartWindow(state().layout, windowId("a2")).symbol).toBe("005930");
+  expect(isWindowLocked(chartWindow(state().layout, windowId("a2")), state().lockedWindows)).toBe(true);
+
+  state().setWindowSymbol(windowId("a2"), { code: "035420", name: "NAVER" }, { unlock: true });
+  expect(isWindowLocked(chartWindow(state().layout, windowId("a2")), state().lockedWindows)).toBe(false);
+  expect(chartWindow(state().layout, windowId("a1")).symbol).toBe("035420");
+  expect(chartWindow(state().layout, windowId("a2")).symbol).toBe("035420");
+  expect(state().groupSymbols.a).toBe("035420");
+
+  state().setWindowSymbol(windowId("a2"), SK);
+  expect(chartWindow(state().layout, windowId("a2")).symbol).toBe("000660");
+  expect(chartWindow(state().layout, windowId("a1")).symbol).toBe("035420");
+  expect(isWindowLocked(chartWindow(state().layout, windowId("a2")), state().lockedWindows)).toBe(true);
+});
+
+test("isWindowLocked는 연동 끔 고정 가능 창의 symbol 고정도 잠금으로 판정하고 toggleWindowLock으로 일관되게 고정·해제한다", () => {
+  linked();
+  state().openWindow("book", undefined, { link: null });
+  const findBook = () => state().layout.windows.find((w) => w.id === "book")!;
+
+  expect(isWindowLocked(findBook(), state().lockedWindows)).toBe(false);
+  state().pinSymbol(windowId("book"), "035420");
+  expect(isWindowLocked(findBook(), state().lockedWindows)).toBe(true);
+  expect(state().dropSymbolOnWindow(windowId("book"), SK).notice).toContain("고정");
+
+  state().toggleWindowLock(windowId("book"), windowId("a1"));
+  const unpinnedBook = findBook();
+  expect(isWindowLocked(unpinnedBook, state().lockedWindows)).toBe(false);
+  expect(unpinnedBook.kind === "book" ? unpinnedBook.symbol : "wrong").toBeUndefined();
+
+  state().toggleWindowLock(windowId("book"), windowId("a1"));
+  const repinnedBook = findBook();
+  expect(isWindowLocked(repinnedBook, state().lockedWindows)).toBe(true);
+  expect(repinnedBook.kind === "book" ? repinnedBook.symbol : undefined).toBe("005930");
 });

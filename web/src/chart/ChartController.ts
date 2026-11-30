@@ -648,6 +648,12 @@ export class ChartController {
     this.renderLegend();
   }
 
+  setViTimes(times: readonly UnixSeconds[]): void {
+    this.preserveTime(() => this.indicators.setViTimes(times), true);
+    this.requestLegendSources("indicators");
+    this.renderLegend();
+  }
+
   /** 같은 봉 열을 처음부터 다시 받는다(오류 뒤 `다시 시도`). */
   reload(): void {
     if (!this.view) return;

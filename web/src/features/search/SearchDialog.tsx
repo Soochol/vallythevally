@@ -170,7 +170,9 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
     } else {
       const store = useLayoutStore.getState();
       const { notice } = searchTarget.kind === "link"
-        ? store.sendSymbolToLink(searchTarget.link, cellId, info)
+        ? (unlockOnApply && activeWin && activeWin.link === searchTarget.link && isWindowLocked(activeWin, store.lockedWindows)
+            ? store.setWindowSymbol(activeWin.id, info, { unlock: true })
+            : store.sendSymbolToLink(searchTarget.link, cellId, info))
         : store.setWindowSymbol(searchTarget.windowId, info, { unlock: unlockOnApply });
       if (notice) selection.showToast(notice);
       selection.setPhoneTab("chart");
@@ -260,7 +262,11 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
             className="btn text-xs"
             onClick={() => {
               setUnlockOnApply(true);
-              setSearchTarget({ kind: "window", windowId: activeWin.id });
+              setSearchTarget(
+                activeWin.link !== null
+                  ? { kind: "link", link: activeWin.link }
+                  : { kind: "window", windowId: activeWin.id },
+              );
               inputRef.current?.focus();
             }}
           >
