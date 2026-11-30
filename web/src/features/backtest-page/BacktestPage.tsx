@@ -7,45 +7,11 @@ import { highlightLine, periodIn, PERIODS, setParamValue, setPeriod, type Locate
 import { accept, caretPosition, nameAt, prefixAt } from "./completion";
 import { useLanguageService, type LanguageService } from "./languageService";
 import { MonthlyTable, TracePanel, TradesTable, useTradeSelection } from "./BacktestDetails";
+import { claimIncoming } from "./fromScreen";
+import { readDraft, writeDraft } from "./draft";
+import { SpeechPanel } from "./SpeechPanel";
 import { useBacktestRun } from "./useBacktestRun";
 import "./backtestPage.css";
-
-const DRAFT_KEY = "vally.backtest.draft";
-
-export const DEFAULT_SOURCE = `strategy("60일 신고가 돌파", period="1D", capital=100_000_000)
-
-n = param(60, 10, 180, step=5, label="신고가 봉 수")
-mult = param(2.0, 1.0, 5.0, step=0.5, label="거래대금 배수")
-
-def breakout(length):
-    top = highest(high, length)
-    return close > shift(top, 1)
-
-busy = value > sma(value, 20) * mult
-trend = close > sma(close, 60) and not (rsi(close, 14) > 80)
-
-buy(when=breakout(n) and busy and trend, rank=roc(close, 60), max_positions=10, size=size_equal())
-sell(when=cross_down(close, sma(close, 5)), label="5일선 이탈")
-stop_loss(8)
-take_profit(20)
-time_stop(40)
-`;
-
-function readDraft(): string {
-  try {
-    return localStorage.getItem(DRAFT_KEY) ?? DEFAULT_SOURCE;
-  } catch {
-    return DEFAULT_SOURCE;
-  }
-}
-
-function writeDraft(source: string) {
-  try {
-    localStorage.setItem(DRAFT_KEY, source);
-  } catch {
-    return;
-  }
-}
 
 const percent = (value: number | null | undefined, digits = 1) => (value === null || value === undefined || !Number.isFinite(value) ? "—" : `${(value * 100).toFixed(digits)}%`);
 const ratio = (value: number | null | undefined) => (value === null || value === undefined || !Number.isFinite(value) ? "—" : value.toFixed(2));
@@ -377,8 +343,28 @@ function Status({ phase, result, cached, failure }: { phase: string; result: Bac
   );
 }
 
+const HISTORY = 30;
+
 export function BacktestPage() {
-  const [source, setSource] = useState(readDraft);
+  const [claim] = useState(claimIncoming);
+  const [source, setSource] = useState(() => {
+    const draft = readDraft();
+    return claim && claim.previous === draft && claim.incoming.source !== draft ? claim.incoming.source : draft;
+  });
+  const fresh = claim !== null && claim.incoming.source === source;
+  const incoming = fresh ? claim.incoming : null;
+  const [history, setHistory] = useState<string[]>(() => (fresh ? [claim.previous] : []));
+  const replace = (next: string) => {
+    if (next === source) return;
+    setHistory((h) => [...h, source].slice(-HISTORY));
+    setSource(next);
+  };
+  const undo = () => {
+    const previous = history.at(-1);
+    if (previous === undefined) return;
+    setHistory((h) => h.slice(0, -1));
+    setSource(previous);
+  };
   const run = useBacktestRun(source);
   const service = useLanguageService();
   const [caret, setCaret] = useState(0);
@@ -405,6 +391,12 @@ export function BacktestPage() {
       <div className="bt-shell">
         <div className="bt-page">
           <section className="bt-code-pane" aria-label="전략 코드 편집">
+            {incoming && (
+              <p className="bt-banner bt-banner-warning" role="status">
+                조건식 「{incoming.name}」에서 열었습니다.{incoming.unsupported.length > 0 ? ` 옮기지 못한 것: ${incoming.unsupported.join(" / ")}` : ""}
+              </p>
+            )}
+            <SpeechPanel source={source} canUndo={history.length > 0} onApply={replace} onUndo={undo} />
             <CodeEditor
               source={source}
               onChange={setSource}
@@ -419,7 +411,7 @@ export function BacktestPage() {
             <Description entry={described} />
             <div className="bt-toolbar">
               <PeriodButtons located={run.located} current={current} onSet={(code) => run.located && edit(setPeriod(run.located, code))} />
-              <FormatButton service={service} source={source} onFormat={setSource} />
+              <FormatButton service={service} source={source} onFormat={replace} />
             </div>
             <ParamControls located={run.located} current={current} onSet={(id, value) => run.located && edit(setParamValue(run.located, id, value))} />
             <ReadBack analysis={analysis} />

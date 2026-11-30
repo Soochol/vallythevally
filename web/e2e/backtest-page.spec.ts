@@ -300,3 +300,36 @@ test("차트에서 열기는 작업 영역의 연동 색 차트로 간다", asyn
   await expect(page).toHaveURL(/\/$/);
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스/);
 });
+
+test("예시 문장을 누르면 새 전략 코드를 만들고 바뀐 줄과 읽은 것을 보이며 되돌릴 수 있다", async ({ page, scenario }) => {
+  const seen = serveBacktest(scenario);
+  await page.goto("/backtest");
+  const before = await code(page).inputValue();
+  await page.getByRole("group", { name: "예시 문장" }).getByRole("button", { name: "60일 신고가를 거래대금 2배로 돌파하면 매수, 손절 8%" }).click();
+  await expect(code(page)).toHaveValue(/c1 = close > shift\(highest\(high, 60\), 1\)\nc2 = value > sma\(value, 20\) \* 2\n/);
+  await expect(page.getByRole("list", { name: "읽은 것" }).getByRole("listitem")).toHaveText(["손절 8%", "60일 신고가 돌파", "거래대금이 20일 평균의 2배 넘음"]);
+  await expect(page.getByRole("list", { name: "바뀐 줄" }).locator('li[data-kind="add"]').first()).toBeVisible();
+  await expect(page.getByRole("list", { name: "코드 오류" })).toHaveCount(0);
+  await expect.poll(() => seen.at(-1)).toContain("c2 = value > sma(value, 20) * 2");
+  await page.getByRole("button", { name: "되돌리기" }).click();
+  await expect(code(page)).toHaveValue(before);
+  await expect(page.getByRole("button", { name: "되돌리기" })).toBeDisabled();
+});
+
+test("고치기 문장은 그 줄만 바꾸고, 못 읽은 말은 알리기만 하고 코드를 그대로 둔다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  await page.goto("/backtest");
+  const before = await code(page).inputValue();
+  const say = page.getByRole("textbox", { name: "말로 쓰기" });
+  await say.fill("손절 10%로 바꿔줘");
+  await page.getByRole("button", { name: "지금 코드 고치기" }).click();
+  await expect(page.getByRole("list", { name: "바뀐 줄" }).getByRole("listitem")).toHaveText(["- stop_loss(8)", "+ stop_loss(10)"]);
+  await expect(code(page)).toHaveValue(before.replace("stop_loss(8)", "stop_loss(10)"));
+  const edited = await code(page).inputValue();
+  await say.fill("손절 12%로 하고 보름달이 뜨면");
+  await say.press("Enter");
+  await expect(page.getByRole("alert").filter({ hasText: "못 읽은 부분이 있어 코드를 바꾸지 않았습니다" })).toContainText("보름달이, 뜨면");
+  await expect(code(page)).toHaveValue(edited);
+  await page.getByRole("button", { name: "되돌리기" }).click();
+  await expect(code(page)).toHaveValue(before);
+});

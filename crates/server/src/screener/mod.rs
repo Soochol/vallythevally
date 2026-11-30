@@ -9,6 +9,7 @@ mod rules;
 mod shared;
 pub mod store;
 pub mod summary;
+pub mod to_code;
 mod update;
 
 use std::path::PathBuf;

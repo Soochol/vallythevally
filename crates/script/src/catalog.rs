@@ -73,6 +73,7 @@ pub const ENTRIES: &[Entry] = &[
     entry("falling", F, "falling(x, n)", "n봉 연속 내림."),
     entry("count", F, "count(c, n)", "n봉 안에서 c가 참인 봉 수."),
     entry("bars_since", F, "bars_since(c)", "마지막으로 c가 참이었던 뒤 지난 봉 수."),
+    entry("defined", F, "defined(x)", "x 값이 있으면 참. 계산에 필요한 봉이 모자라 결측인 칸은 거짓."),
     entry("abs", F, "abs(x)", "절댓값."),
     entry("min", F, "min(a, b)", "둘 중 작은 값. 한쪽이 결측이면 결측."),
     entry("max", F, "max(a, b)", "둘 중 큰 값. 한쪽이 결측이면 결측."),

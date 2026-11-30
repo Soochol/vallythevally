@@ -33,6 +33,7 @@ fn every_builtin() -> Vec<String> {
             Builtin::CrossUp | Builtin::CrossDown | Builtin::Min | Builtin::Max => format!("{}(sma(close, 5), sma(close, 20))", b.name()),
             Builtin::Count => "count(close > open, 10)".to_string(),
             Builtin::BarsSince => "bars_since(volume == 0)".to_string(),
+            Builtin::Defined => "defined(sma(close, 30))".to_string(),
             Builtin::Rising | Builtin::Falling => format!("{}(close, 2)", b.name()),
             other => format!("{}(close, 10)", other.name()),
         })
@@ -45,7 +46,7 @@ fn every_builtin_program() -> script::Program {
     let exprs = every_builtin();
     assert_eq!(exprs.len(), Builtin::all().count() + 1);
     let body: String = exprs.iter().enumerate().map(|(i, e)| format!("v{i} = {e}\n")).collect();
-    let condition = exprs.iter().enumerate().map(|(i, e)| if e.starts_with("cross") || e.starts_with("rising") || e.starts_with("falling") { format!("v{i}") } else { format!("v{i} > 0") }).collect::<Vec<_>>().join(" or ");
+    let condition = exprs.iter().enumerate().map(|(i, e)| if e.starts_with("cross") || e.starts_with("rising") || e.starts_with("falling") || e.starts_with("defined") { format!("v{i}") } else { format!("v{i} > 0") }).collect::<Vec<_>>().join(" or ");
     compiled(&format!("{body}buy(when={condition})\n"))
 }
 
