@@ -281,6 +281,10 @@ const WINDOW_ROW_SELECTORS = new Set([
   ".br-det-tr",
   ".wh-table tbody tr",
   ".mw-lr",
+  ".hm-list-name",
+  ".hm-list-price",
+  ".hm-list-rate",
+  ".hm-list-traded",
 ]);
 const ALLOWED_ROW_FONT_SIZE = /^var\(\s*(?:--fs-row-sub|--fs-row-note|--fs-row|--mw-row-fs|--mw-card-fs)(?=\s*[,)])/;
 

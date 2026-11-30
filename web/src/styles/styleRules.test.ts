@@ -169,17 +169,19 @@ describe("붙박이 면 배경 규칙", () => {
 
 describe("창 행 글자 크기 토큰 규칙", () => {
   it("창 행 선택자에 행 역할·호가 토큰 밖의 글자 크기를 쓰면 잡는다", () => {
-    expect(findWindowRowFontSizeViolations([{ path: "/src/a.css", text: ".scn-row { font-size: var(--fs-xs); } .rk-window { font-size: var(--list-fs); } .tr-row { font-size: var(--fs-row-1); } .pg-gap { font-size: var(--fs-xs); } .tr-gap { font-size: var(--fs-xs); } .pm-day-row { font-size: var(--fs-xs); }" }])).toEqual([
+    expect(findWindowRowFontSizeViolations([{ path: "/src/a.css", text: ".scn-row { font-size: var(--fs-xs); } .rk-window { font-size: var(--list-fs); } .tr-row { font-size: var(--fs-row-1); } .pg-gap { font-size: var(--fs-xs); } .tr-gap { font-size: var(--fs-xs); } .pm-day-row { font-size: var(--fs-xs); } .hm-list-name { font-size: var(--fs-s); } .hm-list-traded { font-size: var(--fs-xs); }" }])).toEqual([
       { path: "/src/a.css", rule: "창 행 글자 크기 토큰", detail: ".scn-row: var(--fs-xs)" },
       { path: "/src/a.css", rule: "창 행 글자 크기 토큰", detail: ".rk-window: var(--list-fs)" },
       { path: "/src/a.css", rule: "창 행 글자 크기 토큰", detail: ".tr-row: var(--fs-row-1)" },
       { path: "/src/a.css", rule: "창 행 글자 크기 토큰", detail: ".pg-gap: var(--fs-xs)" },
       { path: "/src/a.css", rule: "창 행 글자 크기 토큰", detail: ".tr-gap: var(--fs-xs)" },
       { path: "/src/a.css", rule: "창 행 글자 크기 토큰", detail: ".pm-day-row: var(--fs-xs)" },
+      { path: "/src/a.css", rule: "창 행 글자 크기 토큰", detail: ".hm-list-name: var(--fs-s)" },
+      { path: "/src/a.css", rule: "창 행 글자 크기 토큰", detail: ".hm-list-traded: var(--fs-xs)" },
     ]);
     expect(findWindowRowFontSizeViolations([{
       path: "/src/a.css",
-      text: ".scn-row { font-size: var(--fs-row); } .tr-row { font-size: var(--fs-row); } .br-row { font-size: var(--fs-row-sub); } .thm-row { font-size: var(--fs-row-note); } .pg-gap { font-size: var(--fs-row-note); } .tr-gap { font-size: var(--fs-row-note); } .pm-day-row { font-size: var(--fs-row-note); } .mw-lr { font-size: var(--mw-row-fs, var(--fs-b)); } .pg-table { font-size: var(--mw-card-fs, var(--fs-xs)); }",
+      text: ".scn-row { font-size: var(--fs-row); } .tr-row { font-size: var(--fs-row); } .br-row { font-size: var(--fs-row-sub); } .thm-row { font-size: var(--fs-row-note); } .pg-gap { font-size: var(--fs-row-note); } .tr-gap { font-size: var(--fs-row-note); } .pm-day-row { font-size: var(--fs-row-note); } .mw-lr { font-size: var(--mw-row-fs, var(--fs-b)); } .pg-table { font-size: var(--mw-card-fs, var(--fs-xs)); } .hm-list-name { font-size: var(--fs-row); } .hm-list-price { font-size: var(--fs-row); } .hm-list-rate { font-size: var(--fs-row); } .hm-list-traded { font-size: var(--fs-row-sub); }",
     }])).toEqual([]);
   });
 
