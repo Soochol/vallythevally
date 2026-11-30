@@ -27,7 +27,7 @@ export function Landing() {
   const ctaLogin = useRef<HTMLButtonElement>(null);
   const noteRef = useRef<HTMLElement>(null);
   const { leaving, error, login } = useLoginStart();
-  const step = useScrollStory(container, story, !reduced);
+  const { step, progressRef } = useScrollStory(container, story, !reduced);
 
   const toggleLogin = (source: LoginTrigger) => {
     setLoginSource((current) => (current === source ? null : source));
@@ -59,7 +59,9 @@ export function Landing() {
         <ScrollStory
           reduced={reduced}
           step={step}
+          containerRef={container}
           storyRef={story}
+          progressRef={progressRef}
           signedOut={signedOut}
           ctaLoginRef={ctaLogin}
           ctaLoginOpen={loginSource === "cta"}

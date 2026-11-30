@@ -38,8 +38,7 @@
 
 .landing-pin { height: 600dvh; }
 .landing-story { position: sticky; top: 0; height: 100dvh; overflow: hidden; }
-.landing-chart { position: absolute; left: 0; bottom: 0; width: 100%; height: 72%; }
-.landing-line { stroke-dasharray: 1000px; stroke-dashoffset: calc((0.88 - var(--p, 0) * 0.88) * 1000px); }
+.landing-field { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 
 .landing-scrim {
   position: absolute;
@@ -213,10 +212,8 @@
 }
 
 .landing-pin[data-reduced] { height: auto; padding-top: var(--size-120); }
-.landing-pin[data-reduced] .landing-story { position: static; height: auto; overflow: visible; display: flex; flex-direction: column; gap: var(--size-32); }
+.landing-pin[data-reduced] .landing-story { position: static; height: auto; overflow: visible; }
 .landing-pin[data-reduced] .landing-scrim { display: none; }
-.landing-pin[data-reduced] .landing-chart { position: relative; order: 2; height: 40dvh; }
-.landing-pin[data-reduced] .landing-line { stroke-dashoffset: 0; }
 .landing-pin[data-reduced] .landing-slides {
   position: static;
   width: 100%;
@@ -225,10 +222,29 @@
   height: auto;
   display: flex;
   flex-direction: column;
-  gap: var(--size-48);
+  gap: var(--size-72);
   padding: 0 var(--landing-gutter);
 }
-.landing-pin[data-reduced] .landing-slide { position: static; transform: none; opacity: 1; visibility: visible; }
+.landing-pin[data-reduced] .landing-slide {
+  position: static;
+  transform: none;
+  opacity: 1;
+  visibility: visible;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: var(--size-48);
+  row-gap: var(--size-20);
+  align-items: center;
+}
+.landing-pin[data-reduced] .landing-slide > * { grid-column: 1; }
+.landing-pin[data-reduced] .landing-still {
+  display: block;
+  width: 100%;
+  grid-column: 2;
+  grid-row: 1 / span 4;
+  height: var(--size-260);
+  border: var(--size-1) solid var(--line-subtle);
+}
 
 .landing-note-wrap { max-width: 1440px; margin: 0 auto; padding: clamp(var(--size-48), 8vw, 112px) var(--landing-gutter); }
 .landing-note {
@@ -271,4 +287,7 @@
   .landing-hint { left: auto; right: var(--landing-gutter); bottom: var(--size-14); flex-direction: row; }
   .landing-cta { height: var(--size-48); padding: 0 var(--size-22); font-size: var(--fs-m); }
   .landing-pin[data-reduced] { padding-top: 88px; }
+  .landing-pin[data-reduced] .landing-slides { gap: var(--size-48); }
+  .landing-pin[data-reduced] .landing-slide { display: flex; align-items: stretch; }
+  .landing-pin[data-reduced] .landing-still { height: 200px; }
 }
