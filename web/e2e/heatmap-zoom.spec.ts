@@ -152,7 +152,9 @@ test("지도에서 방향키로 초점이 옮겨 가고 Shift+F10과 터치 길�
   await expect(second).toHaveAttribute("tabindex", "-1");
   await expect(page.getByRole("tooltip")).toContainText("누르기 차트로 · 우클릭 메뉴");
 
-  await page.keyboard.press("ArrowRight");
+  const firstBox = (await first.boundingBox())!;
+  const secondBox = (await second.boundingBox())!;
+  await page.keyboard.press(secondBox.x > firstBox.x ? "ArrowRight" : "ArrowDown");
   await expect(second).toBeFocused();
   await expect(second).toHaveAttribute("tabindex", "0");
   await expect(first).toHaveAttribute("tabindex", "-1");

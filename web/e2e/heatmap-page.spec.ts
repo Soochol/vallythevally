@@ -80,7 +80,7 @@ test("실시간 프레임은 칸 색을 바로 바꾸지만 자리는 1분마다
   const fetched = asked.length;
   const first = (await tile(page, "005930").boundingBox())!;
   const second = (await tile(page, "000660").boundingBox())!;
-  expect(first.x).toBeLessThan(second.x);
+  expect(first.x < second.x || first.y < second.y).toBe(true);
 
   rows["000660"] = { rate: 9, traded: 200_000 };
   scenario.live.emit({ type: "quotes", venue: "combined", quotes: [heatmapQuote("000660", rows["000660"], "realtime")] });
@@ -92,8 +92,8 @@ test("실시간 프레임은 칸 색을 바로 바꾸지만 자리는 1분마다
 
   await page.clock.runFor(61_000);
   await pollSaved(() => asked.length).toBeGreaterThan(fetched);
-  await expect.poll(async () => (await tile(page, "000660").boundingBox())!.x).toBe(first.x);
-  expect((await tile(page, "005930").boundingBox())!.x).toBe(second.x);
+  await expect.poll(() => tile(page, "000660").boundingBox()).toEqual(first);
+  expect(await tile(page, "005930").boundingBox()).toEqual(second);
 });
 
 test("칸을 누르면 고른 연동 색 차트에 그 종목이 열리고 작업 영역으로 간다", async ({ page, scenario }) => {
