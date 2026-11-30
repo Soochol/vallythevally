@@ -6,6 +6,7 @@ import { toChartTime } from "../src/chart/time";
 import { encodeHogaSpan } from "../src/features/replay-core/hogaDecode";
 import { installChartProbe } from "./chart-probe";
 import { cell, DEFAULT_LAYOUT_ID, expect, type Scenario, test } from "./harness";
+import { PHONE_LANDSCAPE } from "./phone";
 
 test.use({ clockStart: "20261126140000", viewport: { width: 1440, height: 900 } });
 
@@ -402,20 +403,39 @@ for (const width of [1280, 1024, 832, 768]) {
   });
 }
 
-test("390×844 모바일에서는 데스크톱 상단 바가 숨고 PhoneHeader가 탐색·틱 툴바와 전폭 스크러버를 표시하며 실시간 복귀로 가격을 복원한다", async ({ page, scenario }) => {
+test("390×844 모바일에서는 PhoneHeader 44px 호가 복기 버튼으로 탐색·틱 툴바와 전폭 스크러버에 진입하고 실시간 복귀로 가격과 포커스를 복원한다", async ({ page, scenario }) => {
   seedReplayScenario(scenario);
-  scenario.documents.saveUiState({ ...scenario.documents.uiState(), bookReplay: true });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await expect(page.getByRole("toolbar", { name: "차트 도구 막대" })).toBeHidden();
+  const phoneToggle = page.getByTestId("phone-replay-toggle");
+  const phoneReplayRoleBtn = page.getByRole("button", { name: "호가 복기", exact: true });
   const phoneToolbar = page.getByRole("toolbar", { name: "호가 복기 툴바" });
   const priceRow = page.locator(".phone-replay-price");
   const scrubRow = page.locator(".phone-replay-scrubrow");
 
+  await expect(phoneToggle).toBeVisible();
+  await expect(phoneReplayRoleBtn).toHaveCount(1);
+  await expect(phoneToggle).toHaveAttribute("aria-label", "호가 복기");
+  await expect(phoneToggle).toHaveAttribute("aria-pressed", "false");
+  await expect(phoneToolbar).toHaveCount(0);
+
+  const toggleBox = (await phoneToggle.boundingBox())!;
+  const priceBox = (await priceRow.boundingBox())!;
+  expect(Math.round(toggleBox.width)).toBe(44);
+  expect(Math.round(toggleBox.height)).toBe(44);
+  expect(priceBox.x + priceBox.width).toBeLessThanOrEqual(toggleBox.x + 0.5);
+  expect(await phoneToggle.evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+  await phoneToggle.click();
+
   await expect(phoneToolbar).toBeVisible();
   await expect(phoneToolbar).toHaveAttribute("data-mode", "explore");
+  await expect(phoneToolbar).toBeFocused();
+  await expect(phoneReplayRoleBtn).toHaveCount(0);
   await expect(phoneToolbar.getByTestId("explore-replay-guide")).toHaveText("차트를 눌러 가리키기");
   await expect(phoneToolbar.getByTestId("explore-replay-start-tick")).toBeDisabled();
   await expect(scrubRow).toHaveAttribute("data-open", "false");
@@ -427,6 +447,7 @@ test("390×844 모바일에서는 데스크톱 상단 바가 숨고 PhoneHeader�
   await phoneToolbar.getByTestId("explore-replay-start-tick").click();
 
   await expect(phoneToolbar).toHaveAttribute("data-mode", "tick");
+  await expect(phoneToolbar).toBeFocused();
   await expect(phoneToolbar.getByTestId("tick-replay-buffering")).toHaveCount(0);
   await expect(phoneToolbar.getByTestId("tick-replay-play")).toBeVisible();
   await expect(phoneToolbar.getByTestId("tick-replay-clock")).toBeVisible();
@@ -444,6 +465,45 @@ test("390×844 모바일에서는 데스크톱 상단 바가 숨고 PhoneHeader�
   await phoneToolbar.getByTestId("tick-replay-exit").click();
   await expect(phoneToolbar).toHaveCount(0);
   await expect(scrubRow).toHaveAttribute("data-open", "false");
+  await expect(phoneToggle).toBeVisible();
+  await expect(phoneReplayRoleBtn).toHaveCount(1);
+  await expect(phoneToggle).toBeFocused();
   await expect.poll(() => priceRow.evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThan(50);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("390×844 모바일에서는 복기 권한 없음·지수 종목·공개 모드에서 호가 복기 진입 버튼을 숨긴다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  await page.goto(`/?symbol=${CODE}`);
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(page.getByRole("button", { name: "호가", exact: true })).toBeVisible();
+  await expect(page.getByTestId("phone-replay-toggle")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "호가 복기", exact: true })).toHaveCount(0);
+
+  scenario.reply("/api/book-replay/access", { body: { available: true } });
+  await page.goto("/?symbol=IDX:001");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(page.getByTestId("phone-replay-toggle")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "호가 복기", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "호가", exact: true })).toHaveCount(0);
+
+  scenario.publicMode.enable({ provider: "google", createdAt: Math.floor(scenario.now / 1000) });
+  await page.goto(`/?symbol=${CODE}`);
+  await expect(page.getByRole("banner").getByRole("button", { name: /삼성전자/ })).toBeVisible();
+  await expect(page.getByTestId("phone-replay-toggle")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "호가 복기", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "호가", exact: true })).toHaveCount(0);
+});
+
+test.describe("844×390 휴대폰 가로 호가 복기 버튼 숨김", () => {
+  test.use(PHONE_LANDSCAPE);
+
+  test("가로 화면에서는 복기 권한이 있어도 PhoneHeader 호가 복기 버튼을 숨긴다", async ({ page, scenario }) => {
+    seedReplayScenario(scenario);
+    await page.goto("/");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await expect(page.getByTestId("phone-replay-toggle")).toBeHidden();
+    await expect(page.getByRole("button", { name: "호가 복기", exact: true })).toHaveCount(0);
+  });
 });
