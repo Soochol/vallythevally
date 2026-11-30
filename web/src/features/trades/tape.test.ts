@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { FeedTrade } from "../../api/generated/FeedTrade";
 import type { TradeTape } from "../../api/generated/TradeTape";
 import type { Venue } from "../../api/generated/Venue";
-import { cumulativeDayVolume, cumulativeQuantity, emptyTape, MAX_TAPE_ROWS, minAmountWon, recentBuySell, tapeReducer, visibleEntries, type TapeAction } from "./tape";
+import { cumulativeDayVolume, cumulativeQuantity, emptyTape, MAX_TAPE_ROWS, minAmountWon, pendingTradeCount, recentBuySell, tapeReducer, visibleEntries, type TapeAction, type TapeState } from "./tape";
 
 const DAY = Date.UTC(2026, 10, 9) / 1000 - 9 * 3600;
 const at = (hhmmss: string): number => {
@@ -33,14 +33,26 @@ test("조회가 두 번 들어오면 뒤의 것으로 바뀌고 실시간 행과
   expect(times(withLive)).toEqual(["l202", "h101"]);
 });
 
-test("500줄을 넘으면 오래된 줄부터 버린다", () => {
-  const frames: TapeAction[] = Array.from({ length: MAX_TAPE_ROWS + 20 }, (_, i) => ({ type: "live", trades: [live("10:00:00", 1000 + i, 1)], receivedAt: 0 }));
-  const entries = visibleEntries(run(...frames), "combined", 0).entries;
-  expect(entries).toHaveLength(MAX_TAPE_ROWS);
+test("head가 500줄을 넘으면 넘친 줄이 floor 0 구간으로 밀려 구멍 없이 이어진다", () => {
+  const frames: TapeAction[] = Array.from({ length: MAX_TAPE_ROWS + 20 }, (_, i) => ({
+    type: "live",
+    trades: [live(`10:${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}`, 1000 + i, 1)],
+    receivedAt: 0,
+  }));
+  const state = run(...frames);
+  expect(state.head).toHaveLength(MAX_TAPE_ROWS);
+  expect(state.segments).toHaveLength(1);
+  expect(state.segments[0]).toMatchObject({ floorWon: 0 });
+  expect(state.segments[0]!.rows).toHaveLength(20);
+  const entries = visibleEntries(state, "combined", 0).entries;
+  expect(entries).toHaveLength(MAX_TAPE_ROWS + 20);
   expect(entries[0]).toMatchObject({ price: 1000 + MAX_TAPE_ROWS + 19 });
-  expect(entries.at(-1)).toMatchObject({ price: 1020 });
+  expect(entries[MAX_TAPE_ROWS - 1]).toMatchObject({ price: 1020 });
+  expect(entries[MAX_TAPE_ROWS]).toMatchObject({ price: 1019 });
+  expect(entries.at(-1)).toMatchObject({ price: 1000 });
+
   const history = tapeOf(Array.from({ length: MAX_TAPE_ROWS }, (_, i) => print("09:00:00", 500 + i, 1)));
-  expect(visibleEntries(run({ type: "history", tape: history }, { type: "live", trades: [live("10:00:00", 9, 1)], receivedAt: 0 }), "combined", 0).entries).toHaveLength(MAX_TAPE_ROWS);
+  expect(visibleEntries(run({ type: "history", tape: history }, { type: "live", trades: [live("10:00:00", 9, 1)], receivedAt: 0 }), "combined", 0).entries).toHaveLength(MAX_TAPE_ROWS + 1);
 });
 
 test("최소 금액 필터는 가격×수량 기준이다", () => {
@@ -155,8 +167,136 @@ test("큰 체결 1건 뒤 작은 체결 600건이 와도 1억 필터에 그 1건
     })),
   ];
   const state = run(...actions);
-  expect(visibleEntries(state, "combined", minAmountWon("all")).entries).toHaveLength(MAX_TAPE_ROWS);
+  expect(visibleEntries(state, "combined", minAmountWon("all")).entries).toHaveLength(601);
   const big = visibleEntries(state, "combined", minAmountWon("100m")).entries;
   expect(big).toHaveLength(1);
   expect(big[0]).toMatchObject({ kind: "trade", price: 100_000, quantity: 1_500 });
+});
+
+test("올림 전환은 상태를 바꾸지 않고 보유 줄만 즉시 거르며 내림 전환은 floor 경계에서 bottom을 more로 돌려준다", () => {
+  const history = tapeOf([
+    print("09:59:58", 100_000, 1_200),
+    print("09:59:57", 100_000, 400),
+    print("09:59:56", 100_000, 10),
+  ]);
+  const allState = run(
+    { type: "history", tape: history, floorWon: 0 },
+    { type: "live", trades: [live("10:00:01", 100_000, 50), live("10:00:02", 100_000, 1_500)], receivedAt: 0 },
+  );
+  const raised = visibleEntries(allState, "combined", minAmountWon("100m"));
+  expect(raised.entries.map((e) => (e.kind === "trade" ? e.quantity : 0))).toEqual([1_500, 1_200]);
+  expect(raised.bottom).toEqual({ kind: "more", untilSecond: 35_996, floorWon: minAmountWon("100m") });
+
+  const highFloorHistory = tapeOf([
+    print("09:59:58", 100_000, 1_200),
+    print("09:59:50", 100_000, 1_100),
+  ]);
+  const highState = run(
+    { type: "history", tape: highFloorHistory, floorWon: minAmountWon("100m") },
+    { type: "live", trades: [live("10:00:01", 100_000, 50)], receivedAt: 0 },
+  );
+  const lowered = visibleEntries(highState, "combined", minAmountWon("all"));
+  expect(lowered.entries.map((e) => (e.kind === "trade" ? e.quantity : 0))).toEqual([50]);
+  expect(lowered.bottom).toEqual({ kind: "more", untilSecond: 35_998, floorWon: 0 });
+});
+
+test("첫 쪽과 전체 응답의 도착 순서가 달라도 보이는 줄과 바닥 커서가 같다", () => {
+  const firstPage = tapeOf([print("10:00:03", 103, 1), print("10:00:02", 102, 1)]);
+  const full = tapeOf([print("10:00:03", 103, 1), print("10:00:02", 102, 1), print("10:00:01", 101, 1), print("10:00:00", 100, 1)]);
+  const liveOne: TapeAction = { type: "live", trades: [live("10:00:03", 203, 5)], receivedAt: 0 };
+
+  const orders: TapeAction[][] = [
+    [{ type: "history", tape: firstPage }, { type: "history", tape: full }, liveOne],
+    [{ type: "history", tape: full }, { type: "history", tape: firstPage }, liveOne],
+    [liveOne, { type: "history", tape: firstPage }, { type: "history", tape: full }],
+    [liveOne, { type: "history", tape: full }, { type: "history", tape: firstPage }],
+  ];
+  const views = orders.map((actions) => {
+    const view = visibleEntries(run(...actions), "combined", 0);
+    return {
+      rows: view.entries.map((e) => (e.kind === "trade" ? `${e.origin[0]}${e.price}` : "gap")),
+      bottom: view.bottom,
+    };
+  });
+  for (const view of views.slice(1)) {
+    expect(view).toEqual(views[0]);
+  }
+  expect(views[0]).toEqual({
+    rows: ["l203", "h102", "h101", "h100"],
+    bottom: { kind: "more", untilSecond: 36_000, floorWon: 0 },
+  });
+});
+
+test("pending이 500줄을 넘은 뒤 release하면 segments를 비우고 pending 가장 오래된 초를 bottom으로 둔다", () => {
+  const initialHistory = tapeOf([print("09:30:00", 70_000, 10)]);
+  const overflowActions: TapeAction[] = [
+    { type: "history", tape: initialHistory, floorWon: 0 },
+    { type: "hold" },
+    ...Array.from({ length: MAX_TAPE_ROWS + 50 }, (_, i): TapeAction => ({
+      type: "live",
+      trades: [live(`10:${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}`, 2000 + i, 1)],
+      receivedAt: 0,
+    })),
+  ];
+  const held = run(...overflowActions);
+  expect(held.pendingOverflowed).toBe(true);
+  expect(held.pending).toHaveLength(MAX_TAPE_ROWS);
+
+  const released = tapeReducer(held, { type: "release" });
+  expect(released.holding).toBe(false);
+  expect(released.pendingOverflowed).toBe(false);
+  expect(released.pending).toHaveLength(0);
+  expect(released.head).toHaveLength(MAX_TAPE_ROWS);
+  expect(released.segments).toEqual([]);
+  expect(released.bottom).toEqual({ kind: "more", untilSecond: 36_050, floorWon: 0 });
+  expect(visibleEntries(released, "combined", 0).entries).toHaveLength(MAX_TAPE_ROWS);
+});
+
+test("5,000줄 보유 중 실시간 1틱이 와도 구간 참조가 유지돼 구간 거르기를 다시 돌지 않는다", () => {
+  let priceReads = 0;
+  const rows = Array.from({ length: 5_000 }, (_, i) => {
+    const row = {
+      kind: "trade" as const,
+      key: `h${i}`,
+      origin: "history" as const,
+      secondOfDay: 35_000 - Math.floor(i / 10),
+      quantity: 10,
+      side: "buy" as const,
+      venue: "krx" as const,
+      receivedAt: 0,
+      get price() {
+        priceReads += 1;
+        return 70_000;
+      },
+    };
+    return row;
+  });
+  const base: TapeState = {
+    ...emptyTape,
+    segments: [{ rows, floorWon: 0, newestSecond: 35_000, oldestSecond: 34_500 }],
+    bottom: { kind: "more", untilSecond: 34_500, floorWon: 0 },
+  };
+
+  const firstView = visibleEntries(base, "combined", minAmountWon("30m"));
+  expect(firstView.entries).toHaveLength(0);
+  expect(priceReads).toBe(5_000);
+
+  const afterTick = tapeReducer(base, { type: "live", trades: [live("10:00:01", 100_000, 500, "krx")], receivedAt: 0 });
+  expect(afterTick.segments).toBe(base.segments);
+  const secondView = visibleEntries(afterTick, "combined", minAmountWon("30m"));
+  expect(secondView.entries).toHaveLength(1);
+  expect(priceReads).toBe(5_000);
+});
+
+test("pendingTradeCount는 hold 중 필터와 거래소를 통과하는 체결만 세고 끊김 줄은 제외한다", () => {
+  const held = run(
+    { type: "hold" },
+    { type: "link", live: false, at: at("10:00:00") },
+    { type: "live", trades: [live("10:00:01", 100_000, 10, "krx"), live("10:00:02", 100_000, 500, "krx"), live("10:00:03", 100_000, 1_500, "nxt")], receivedAt: 0 },
+  );
+  expect(pendingTradeCount(held, "combined", 0)).toBe(3);
+  expect(pendingTradeCount(held, "combined", minAmountWon("30m"))).toBe(2);
+  expect(pendingTradeCount(held, "combined", minAmountWon("100m"))).toBe(1);
+  expect(pendingTradeCount(held, "krx", minAmountWon("30m"))).toBe(1);
+  expect(pendingTradeCount(tapeReducer(held, { type: "release" }), "combined", 0)).toBe(0);
 });

@@ -5,11 +5,11 @@ import { DEFAULT_TRADE_HIGHLIGHT, NO_TIERS } from "../trades/highlight";
 import type { TradeRow } from "../trades/tape";
 import { emptyTape, tapeReducer, type TapeAction } from "../trades/tape";
 import { tradeHistoryPath } from "../trades/useTradeTape";
-import { infoSlot, replayTradeSlot, scrollAction, tradeSlot } from "./LadderSlots";
+import { infoSlot, replayTradeSlot, tradeSlot } from "./LadderSlots";
 import { buildLadder } from "./ladder";
 import { PriceLadder, priceTone } from "./PriceLadder";
 import { expectedInfoItems, placeInfoItems, quoteInfoItems } from "./quoteInfo";
-import { tradeRows } from "./recentTrades";
+import { scrollAction, tradeRows } from "./recentTrades";
 
 const trade = (price: number, side: TradeRow["side"], key = `l${price}`): TradeRow => ({ kind: "trade", key, origin: "live", secondOfDay: 0, price, quantity: 12, side, venue: "krx", receivedAt: 0 });
 const noop = () => {};

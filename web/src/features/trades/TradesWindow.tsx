@@ -1,3 +1,4 @@
+import { useEffect, useRef, type UIEvent } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Venue } from "../../api/generated/Venue";
 import type { WindowId } from "../../layout/kinds";
@@ -14,12 +15,13 @@ import { MarketFeedStatusBar } from "../market-window/MarketStatusBar";
 import { Notice } from "../ui/Notice";
 import { RatioBar, Segmented } from "../market-window/parts";
 import { formatQuantity } from "../market-window/format";
+import { scrollAction } from "../market-window/recentTrades";
 import { useWindowedRows } from "../market-window/useWindowedRows";
 import { EmptyState } from "../overlay/State";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { TradeRow } from "./TradeRow";
 import { TradesSettingsPopover } from "./TradesSettingsPopover";
-import { cumulativeDayVolume, formatSecond, MIN_AMOUNT_OPTIONS, minAmountWon, recentBuySell, visibleEntries, type MinAmountKey } from "./tape";
+import { cumulativeDayVolume, formatSecond, MIN_AMOUNT_OPTIONS, minAmountWon, pendingTradeCount, recentBuySell, visibleEntries, type MinAmountKey } from "./tape";
 import { useTradeTape } from "./useTradeTape";
 import "./trades.css";
 
@@ -38,7 +40,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
   const minKey = useTradesMinAmount();
   const setMinKey = useUiStore((s) => s.setTradesMinAmount);
   const minWon = minAmountWon(minKey);
-  const { state, history, rejected, connected, downSince, retry } = useTradeTape(marketSocket, code, venue, undefined, windowVisible && isLive, minWon);
+  const { state, dispatch, history, rejected, connected, downSince, retry } = useTradeTape(marketSocket, code, venue, undefined, windowVisible && isLive, minWon);
   const quote = useDayQuote(code, venue, windowVisible);
   const replay = useTradesReplay(code, cursor, venue, minWon, id);
   const previousClose =
@@ -46,9 +48,20 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
       ? resolveReplayPreviousClose(replay.previousClose, cursor.kind === "pointed" && cursor.isToday, quote.previousClose)
       : quote.previousClose;
 
+  const heldRef = useRef(false);
+  const dispatchRef = useRef(dispatch);
+  dispatchRef.current = dispatch;
+  useEffect(() => {
+    if (!isLive) heldRef.current = false;
+  }, [isLive]);
+  useEffect(() => () => {
+    if (heldRef.current) dispatchRef.current({ type: "release" });
+  }, []);
+
   const effectiveVenue = state.historyVenue ?? venue;
   const liveView = isLive ? visibleEntries(state, effectiveVenue, minWon) : null;
   const entries = replay.kind === "past" ? replay.entries : replay.kind === "live" ? liveView!.entries : [];
+  const pendingCount = isLive ? pendingTradeCount(state, effectiveVenue, minWon) : 0;
   const strength = replay.kind === "past" ? replay.strength : replay.kind === "live" ? state.strength : null;
   const cumulative =
     replay.kind === "past"
@@ -65,6 +78,23 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
   const split = recentBuySell(entries);
   const windowed = useWindowedRows(entries.length);
   const empty = entries.length === 0;
+
+  const onTapeScroll = (event: UIEvent<HTMLDivElement>) => {
+    windowed.onScroll();
+    if (!isLive) return;
+    const action = scrollAction(event.currentTarget.scrollTop);
+    if ((action === "hold") !== heldRef.current) {
+      heldRef.current = action === "hold";
+      dispatch({ type: action });
+    }
+  };
+  const jumpToNewest = () => {
+    const element = windowed.scroller.current;
+    if (element) element.scrollTop = 0;
+    windowed.onScroll();
+    heldRef.current = false;
+    dispatch({ type: "release" });
+  };
 
   return (
     <div className="tr-window" data-testid="trades-window" data-symbol={code} data-replay={replay.kind === "live" ? undefined : replay.kind}>
@@ -94,37 +124,44 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
         {replay.kind === "none" ? (
           <EmptyState title={replay.reason} />
         ) : (
-          <div ref={windowed.scroller} className="tr-tape" data-testid="trade-tape" role="table" aria-label="체결 내역" onScroll={windowed.onScroll}>
-            <div role="row" className="tr-head">
-              <span role="columnheader">시각</span>
-              <span role="columnheader">체결가</span>
-              <span role="columnheader">체결량</span>
-            </div>
-            <div ref={windowed.list} className="tr-rows" style={windowed.spacing}>
-              {entries.slice(windowed.range.start, windowed.range.end).map((entry) =>
-                entry.kind === "gap" ? (
-                  <div key={entry.key} role="row" className="tr-gap" data-testid="trade-gap">
-                    끊김 {formatSecond(entry.fromSecond)}{entry.toSecond === null ? " · 이어지기를 기다립니다" : ` → 이어짐 ${formatSecond(entry.toSecond)}`}
-                  </div>
-                ) : (
-                  <TradeRow key={entry.key} row={entry} previousClose={previousClose} tiersWon={highlightTiers} />
-                ),
+          <>
+            {isLive && pendingCount > 0 && (
+              <button type="button" className="tr-new-pill" data-testid="trade-new-pill" onClick={jumpToNewest}>
+                새 체결 {formatQuantity(pendingCount)}건 ▲
+              </button>
+            )}
+            <div ref={windowed.scroller} className="tr-tape" data-testid="trade-tape" data-held={isLive && state.holding ? "" : undefined} role="table" aria-label="체결 내역" onScroll={onTapeScroll}>
+              <div role="row" className="tr-head">
+                <span role="columnheader">시각</span>
+                <span role="columnheader">체결가</span>
+                <span role="columnheader">체결량</span>
+              </div>
+              <div ref={windowed.list} className="tr-rows" style={windowed.spacing}>
+                {entries.slice(windowed.range.start, windowed.range.end).map((entry) =>
+                  entry.kind === "gap" ? (
+                    <div key={entry.key} role="row" className="tr-gap" data-testid="trade-gap">
+                      끊김 {formatSecond(entry.fromSecond)}{entry.toSecond === null ? " · 이어지기를 기다립니다" : ` → 이어짐 ${formatSecond(entry.toSecond)}`}
+                    </div>
+                  ) : (
+                    <TradeRow key={entry.key} row={entry} previousClose={previousClose} tiersWon={highlightTiers} />
+                  ),
+                )}
+              </div>
+              {empty && (replay.kind === "past" || history !== "failed") && (
+                <p className="tr-empty">
+                  {replay.kind === "past"
+                    ? minKey === "all"
+                      ? "이 시각까지 기록된 체결이 없습니다"
+                      : "이 금액 이상의 체결이 없습니다"
+                    : history === "loading"
+                      ? "당일 체결을 불러오는 중입니다"
+                      : minKey === "all"
+                        ? "체결이 아직 없습니다"
+                        : "이 금액 이상의 체결이 아직 없습니다"}
+                </p>
               )}
             </div>
-            {empty && (replay.kind === "past" || history !== "failed") && (
-              <p className="tr-empty">
-                {replay.kind === "past"
-                  ? minKey === "all"
-                    ? "이 시각까지 기록된 체결이 없습니다"
-                    : "이 금액 이상의 체결이 없습니다"
-                  : history === "loading"
-                    ? "당일 체결을 불러오는 중입니다"
-                    : minKey === "all"
-                      ? "체결이 아직 없습니다"
-                      : "이 금액 이상의 체결이 아직 없습니다"}
-              </p>
-            )}
-          </div>
+          </>
         )}
       </div>
       <MarketFeedStatusBar

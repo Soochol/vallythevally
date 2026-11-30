@@ -37,6 +37,8 @@ export function useTradeTape(
   const [socketOpen, setSocketOpen] = useState(true);
   const [attempt, setAttempt] = useState(0);
   const wasEnabled = useRef(enabled);
+  const minWonRef = useRef(minWon);
+  minWonRef.current = minWon;
   const retry = useCallback(() => {
     setHistory("loading");
     setAttempt((count) => count + 1);
@@ -88,12 +90,13 @@ export function useTradeTape(
 
   useEffect(() => {
     if (!enabled) return;
+    const floorWon = minWonRef.current;
     const controller = new AbortController();
     const settle = (tape: TradeTape) => {
-      dispatch({ type: "history", tape });
+      dispatch({ type: "history", tape, floorWon });
       setHistory("ready");
     };
-    const fetchTape = (pages?: number) => getJson<TradeTape>(tradeHistoryPath(code, venue, pages, minWon), controller.signal);
+    const fetchTape = (pages?: number) => getJson<TradeTape>(tradeHistoryPath(code, venue, pages, floorWon), controller.signal);
     if (historyPages !== undefined) {
       fetchTape(historyPages).then(settle, () => {
         if (!controller.signal.aborted) setHistory("failed");
@@ -118,7 +121,7 @@ export function useTradeTape(
       );
     }
     return () => controller.abort();
-  }, [code, venue, historyPages, minWon, dispatch, attempt, enabled]);
+  }, [code, venue, historyPages, dispatch, attempt, enabled]);
 
   const connected = linkLive && socketOpen;
   const downSince = useFeedDownSince(connected);
