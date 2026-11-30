@@ -339,3 +339,20 @@ export function formatBrokerShare(ratio: number): string {
   if (ratio <= 0 || !Number.isFinite(ratio)) return "0%";
   return ratio < 0.1 ? `${(ratio * 100).toFixed(1)}%` : `${Math.round(ratio * 100)}%`;
 }
+
+export function bigTradeThreshold(events: readonly BrokerTrackEvent[]): number {
+  const magnitudes: number[] = [];
+  for (const event of events) {
+    const abs = Math.abs(event.net);
+    if (abs > 0) magnitudes.push(abs);
+  }
+  if (magnitudes.length === 0) return Infinity;
+  magnitudes.sort((a, b) => b - a);
+  const count = Math.max(1, Math.floor(magnitudes.length * 0.1));
+  return magnitudes[count - 1] ?? Infinity;
+}
+
+export function isBigTrade(net: number, threshold: number): boolean {
+  const abs = Math.abs(net);
+  return abs > 0 && abs >= threshold;
+}

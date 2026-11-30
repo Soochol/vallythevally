@@ -267,3 +267,55 @@ test("복합 모드는 숫자 레일에 건수·추정가·최근 3건을 보이
   );
   expect(screen.getAllByTestId("broker-est-price")[0]!.textContent).toBe("-");
 });
+
+test("숫자 모드는 요약 줄·시각/증감 2열 머리와 큰 건 강조를 그린다", () => {
+  const track: BrokerTrack = {
+    code: "151",
+    name: "키움",
+    cumulative: 900,
+    events: [
+      { t: at("09:01:00"), net: 100, cumulative: 100, first: true, gap: false },
+      { t: at("09:02:00"), net: 500, cumulative: 600, first: false, gap: false },
+      { t: at("09:03:00"), net: 100, cumulative: 700, first: false, gap: false },
+      { t: at("09:04:00"), net: 200, cumulative: 900, first: false, gap: false },
+    ],
+  };
+
+  const { container } = render(
+    <BoardView
+      tracks={[track]}
+      totalAbs={1800}
+      axis={AXIS}
+      gaps={[]}
+      mode="numbers"
+      cursor={null}
+      selected={null}
+      onSelect={() => {}}
+      onCursor={() => {}}
+    />,
+  );
+
+  const grid = container.querySelector(".br-cards") as HTMLElement;
+  expect(grid.getAttribute("data-mode")).toBe("numbers");
+  expect(grid.style.gridTemplateRows).toBe("");
+
+  const summary = screen.getByTestId("broker-number-summary");
+  expect(summary.textContent).toContain("비중50%");
+  expect(summary.textContent).toContain("건수4");
+  expect(summary.textContent).toContain("마지막 순간+200");
+
+  const head = screen.getByTestId("broker-number-head");
+  expect(head.textContent).toBe("시각증감");
+  expect(head.textContent).not.toContain("누적");
+
+  const rows = screen.getAllByTestId("broker-number-row");
+  expect(rows).toHaveLength(4);
+  expect(rows[0]!.children).toHaveLength(2);
+  expect(rows[0]!.textContent).toBe("09:04+200");
+  expect(rows[0]!.hasAttribute("data-big")).toBe(false);
+
+  expect(rows[2]!.textContent).toBe("09:02+500");
+  expect(rows[2]!.hasAttribute("data-big")).toBe(true);
+  expect(rows[2]!.getAttribute("data-side")).toBe("up");
+  expect(rows[2]!.querySelector(".br-num-dot")).not.toBeNull();
+});

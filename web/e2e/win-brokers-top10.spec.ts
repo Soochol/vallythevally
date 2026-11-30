@@ -247,3 +247,61 @@ test("복합 모드는 1440px 옆 레일에 건수·추정가·최근 3건을 �
   const narrowOverflow = await win.locator(".br-body").evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(narrowOverflow).toBeLessThanOrEqual(1);
 });
+
+test("숫자 모드는 2열(시각·증감) 표와 큰 건 강조를 보이고 1440px 5열·360px 2열에서 넘치지 않는다", async ({ page, scenario }) => {
+  await openBrokersWithSnapshots(page, scenario, TWELVE_BROKERS_SNAPSHOTS);
+  const win = window_(page);
+  await win.getByRole("group", { name: "카드 모양" }).getByRole("button", { name: "숫자", exact: true }).click();
+
+  const grid = win.locator(".br-cards");
+  await expect(grid).toHaveAttribute("data-mode", "numbers");
+  const cards = win.getByTestId("broker-card");
+  await expect(cards).toHaveCount(10);
+
+  const kiwoom = card(page, "키움");
+  await expect(kiwoom.getByTestId("broker-number-summary")).toContainText("비중");
+  await expect(kiwoom.getByTestId("broker-number-summary")).toContainText("건수");
+  await expect(kiwoom.getByTestId("broker-number-summary")).toContainText("마지막 순간");
+  await expect(kiwoom.getByTestId("broker-number-head")).toHaveText("시각증감");
+  await expect(kiwoom.getByTestId("broker-number-head")).not.toContainText("누적");
+
+  const firstRow = kiwoom.getByTestId("broker-number-row").first();
+  await expect(firstRow).toHaveAttribute("data-big", "");
+  await expect(firstRow).toHaveAttribute("data-side", "up");
+  await expect(firstRow.locator(".br-num-dot")).toHaveCount(1);
+  const rowHeight = await firstRow.evaluate((el) => el.getBoundingClientRect().height);
+  expect(Math.round(rowHeight)).toBe(18);
+  const listHeight = await kiwoom.getByTestId("broker-numbers").evaluate((el) => el.clientHeight);
+  expect(listHeight).toBe(144);
+
+  const wideBoxes = await cards.evaluateAll((els) => els.map((el) => {
+    const rect = el.getBoundingClientRect();
+    return { x: Math.round(rect.x), y: Math.round(rect.y) };
+  }));
+  const firstRowYs = wideBoxes.slice(0, 5).map((b) => b.y);
+  const secondRowYs = wideBoxes.slice(5, 10).map((b) => b.y);
+  expect(Math.max(...firstRowYs) - Math.min(...firstRowYs)).toBeLessThanOrEqual(2);
+  expect(Math.max(...secondRowYs) - Math.min(...secondRowYs)).toBeLessThanOrEqual(2);
+  expect(secondRowYs[0]!).toBeGreaterThan(firstRowYs[0]!);
+  expect(new Set(wideBoxes.slice(0, 5).map((b) => b.x)).size).toBe(5);
+
+  const wideOverflow = await win.locator(".br-body").evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(wideOverflow).toBeLessThanOrEqual(1);
+
+  await win.evaluate((el) => {
+    const target = el as HTMLElement;
+    target.style.width = "360px";
+    target.style.maxWidth = "360px";
+  });
+
+  await expect.poll(async () => {
+    const boxes = await cards.evaluateAll((els) => els.slice(0, 3).map((el) => {
+      const rect = el.getBoundingClientRect();
+      return { x: Math.round(rect.x), y: Math.round(rect.y) };
+    }));
+    return Math.abs(boxes[0]!.y - boxes[1]!.y) <= 2 && boxes[1]!.x > boxes[0]!.x && boxes[2]!.y > boxes[0]!.y;
+  }).toBe(true);
+
+  const narrowOverflow = await win.locator(".br-body").evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(narrowOverflow).toBeLessThanOrEqual(1);
+});

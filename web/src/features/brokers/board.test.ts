@@ -4,6 +4,7 @@ import brokersCss from "./brokers.css?raw";
 import { EMPTY_BROKER_STATE, reduceBrokers } from "./model";
 import {
   barBins,
+  bigTradeThreshold,
   BOARD_NARROW_WIDTH_PX,
   boardAxis,
   boardAxisLabels,
@@ -14,6 +15,7 @@ import {
   eventCountUntil,
   eventsUntil,
   formatBrokerShare,
+  isBigTrade,
   isColumnEndCard,
   isForeignBroker,
   listOrder,
@@ -146,5 +148,26 @@ describe("거래원 카드 자료", () => {
     expect(formatBrokerShare(0)).toBe("0%");
     expect(formatBrokerShare(0.045)).toBe("4.5%");
     expect(formatBrokerShare(0.246)).toBe("25%");
+  });
+
+  it("큰 건 강조 기준은 0이 아닌 순간 절댓값 상위 10%이고 최소 1건을 잡는다", () => {
+    expect(bigTradeThreshold([])).toBe(Infinity);
+    const zeroOnly = track("z", 0, [[10, 0], [20, 0]]).events;
+    expect(bigTradeThreshold(zeroOnly)).toBe(Infinity);
+    expect(isBigTrade(0, bigTradeThreshold(zeroOnly))).toBe(false);
+
+    const small = track("s", 300, [[10, 100], [20, -500], [30, 200]]).events;
+    const smallThreshold = bigTradeThreshold(small);
+    expect(smallThreshold).toBe(500);
+    expect(small.map((e) => isBigTrade(e.net, smallThreshold))).toEqual([false, true, false]);
+
+    const twentyFive = track(
+      "m",
+      0,
+      Array.from({ length: 25 }, (_, i) => [i * 60, (i + 1) * 10 * (i % 2 === 0 ? 1 : -1)] as [number, number]),
+    ).events;
+    const twentyFiveThreshold = bigTradeThreshold(twentyFive);
+    expect(twentyFiveThreshold).toBe(240);
+    expect(twentyFive.filter((e) => isBigTrade(e.net, twentyFiveThreshold)).map((e) => Math.abs(e.net))).toEqual([240, 250]);
   });
 });
