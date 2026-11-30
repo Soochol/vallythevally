@@ -1,0 +1,421 @@
+use contract::device::{DeviceKeyFingerprint, DevicePublicKey, DeviceSignature, SignatureAgeError, check_signed_at};
+use contract::envelope::{BrokerKey, BrokerKeyFingerprint, BrokerToken, EnvelopeError, EnvelopeNonce, KeyBundle, KeyBundleError, RecipientKeyId, SealPurpose, SealedEnvelope, VaultReturnKey, ENVELOPE_MAX_LIFETIME_SECS};
+use contract::feed::*;
+use contract::gateway::*;
+use contract::secret::SecretText;
+use contract::ticket::*;
+use contract::{Broker, DecodeError, EncodeError, SymbolCode};
+use ring::rand::SystemRandom;
+use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
+
+fn symbol(code: &str) -> SymbolCode {
+    SymbolCode::parse(code).unwrap()
+}
+
+fn frames() -> Vec<FeedFrame> {
+    vec![
+        FeedFrame {
+            kind: FrameKind::Delta,
+            venue: FeedVenue::Krx,
+            symbol: SymbolId(7),
+            sequence: Sequence(u64::MAX - 1),
+            body: FeedBody::Trades(vec![
+                TradePrint { at_ms: 1_764_460_800_123, price: 71_500, quantity: 12, side: TradeSide::Buy },
+                TradePrint { at_ms: 1_764_460_800_124, price: 71_400, quantity: u32::MAX, side: TradeSide::Sell },
+                TradePrint { at_ms: -1, price: 0, quantity: 0, side: TradeSide::Unknown },
+            ]),
+        },
+        FeedFrame { kind: FrameKind::Snapshot, venue: FeedVenue::Combined, symbol: SymbolId(0), sequence: Sequence(0), body: FeedBody::Trades(vec![]) },
+        FeedFrame {
+            kind: FrameKind::Snapshot,
+            venue: FeedVenue::Nxt,
+            symbol: SymbolId(u32::MAX),
+            sequence: Sequence(42),
+            body: FeedBody::Book(BookState {
+                at_ms: 1_764_460_800_000,
+                asks: (0..10).map(|i| BookLevel { price: 71_600 + i * 100, quantity: u64::from(i) * 1000 }).collect(),
+                bids: vec![BookLevel { price: 71_500, quantity: u64::MAX }],
+                total_ask_quantity: 123_456,
+                total_bid_quantity: 654_321,
+            }),
+        },
+        FeedFrame {
+            kind: FrameKind::Delta,
+            venue: FeedVenue::Krx,
+            symbol: SymbolId(3),
+            sequence: Sequence(9),
+            body: FeedBody::Quote(QuoteState {
+                at_ms: 1_764_460_800_000,
+                price: 71_500,
+                previous_close: 70_000,
+                open: 70_100,
+                high: 72_000,
+                low: 69_900,
+                volume: 12_345_678,
+                traded_won: 880_000_000_000,
+            }),
+        },
+    ]
+}
+
+#[test]
+fn feed_frames_round_trip_and_report_their_exact_length() {
+    for frame in frames() {
+        let bytes = frame.to_bytes().unwrap();
+        assert_eq!(bytes.len(), frame.encoded_len());
+        assert_eq!(FeedFrame::decode(&bytes).unwrap(), frame);
+        let header = FeedHeader::decode(&bytes).unwrap();
+        assert_eq!((header.kind, header.key, header.sequence), (frame.kind, frame.key(), frame.sequence));
+    }
+}
+
+#[test]
+fn feed_frame_layout_is_little_endian_with_a_sixteen_byte_header() {
+    let frame = FeedFrame { kind: FrameKind::Delta, venue: FeedVenue::Krx, symbol: SymbolId(0x0102_0304), sequence: Sequence(5), body: FeedBody::Trades(vec![]) };
+    assert_eq!(frame.to_bytes().unwrap(), vec![1, 2, 1, 1, 4, 3, 2, 1, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+}
+
+#[test]
+fn every_truncated_feed_frame_is_rejected() {
+    for frame in frames() {
+        let bytes = frame.to_bytes().unwrap();
+        for cut in 0..bytes.len() {
+            assert_eq!(FeedFrame::decode(&bytes[..cut]), Err(DecodeError::Truncated), "{cut}바이트에서 잘린 프레임");
+        }
+        let mut longer = bytes.clone();
+        longer.push(0);
+        assert_eq!(FeedFrame::decode(&longer), Err(DecodeError::TrailingBytes));
+    }
+}
+
+#[test]
+fn unknown_feed_tags_are_rejected() {
+    let bytes = frames()[0].to_bytes().unwrap();
+    let cases = [
+        (0, 9, DecodeError::UnknownVersion(9)),
+        (1, 7, DecodeError::UnknownTag { field: "kind", value: 7 }),
+        (2, 9, DecodeError::UnknownTag { field: "channel", value: 9 }),
+        (3, 9, DecodeError::UnknownTag { field: "venue", value: 9 }),
+        (FEED_HEADER_BYTES + 2 + 16, 9, DecodeError::UnknownTag { field: "side", value: 9 }),
+    ];
+    for (offset, value, expected) in cases {
+        let mut broken = bytes.clone();
+        broken[offset] = value;
+        assert_eq!(FeedFrame::decode(&broken), Err(expected));
+    }
+}
+
+#[test]
+fn feed_limits_hold_on_both_sides() {
+    let too_deep = FeedFrame {
+        kind: FrameKind::Snapshot,
+        venue: FeedVenue::Krx,
+        symbol: SymbolId(1),
+        sequence: Sequence(1),
+        body: FeedBody::Book(BookState { at_ms: 0, asks: vec![BookLevel { price: 1, quantity: 1 }; 11], bids: vec![], total_ask_quantity: 0, total_bid_quantity: 0 }),
+    };
+    assert_eq!(too_deep.to_bytes(), Err(EncodeError::TooMany { field: "asks", count: 11, max: MAX_BOOK_LEVELS }));
+    let mut bytes = frames()[2].to_bytes().unwrap();
+    bytes[FEED_HEADER_BYTES + 24] = 11;
+    assert_eq!(FeedFrame::decode(&bytes), Err(DecodeError::TooMany { field: "asks", count: 11, max: MAX_BOOK_LEVELS }));
+    let too_many = FeedFrame { body: FeedBody::Trades(vec![TradePrint { at_ms: 0, price: 1, quantity: 1, side: TradeSide::Buy }; MAX_TRADES_PER_FRAME + 1]), ..frames()[0].clone() };
+    assert!(matches!(too_many.to_bytes(), Err(EncodeError::TooMany { field: "trades", .. })));
+}
+
+#[test]
+fn feed_control_messages_round_trip_as_json() {
+    let messages = [
+        FeedClientMessage::Subscribe { channel: FeedChannel::Book, venue: FeedVenue::Krx, symbol: symbol("005930"), resume_after: Some(Sequence(41)) },
+        FeedClientMessage::Subscribe { channel: FeedChannel::Trades, venue: FeedVenue::Combined, symbol: symbol("IDX:001"), resume_after: None },
+        FeedClientMessage::Unsubscribe { channel: FeedChannel::Quote, venue: FeedVenue::Nxt, symbol: symbol("0000J0") },
+    ];
+    for message in messages {
+        let text = serde_json::to_string(&message).unwrap();
+        assert_eq!(serde_json::from_str::<FeedClientMessage>(&text).unwrap(), message);
+    }
+    let subscribe = r#"{"type":"subscribe","channel":"book","venue":"krx","symbol":"005930","resumeAfter":41}"#;
+    assert_eq!(serde_json::to_string(&serde_json::from_str::<FeedClientMessage>(subscribe).unwrap()).unwrap(), subscribe);
+    let server = FeedServerMessage::Subscribed { channel: FeedChannel::Book, venue: FeedVenue::Krx, symbol: symbol("005930"), symbol_id: SymbolId(7) };
+    assert_eq!(serde_json::to_string(&server).unwrap(), r#"{"type":"subscribed","channel":"book","venue":"krx","symbol":"005930","symbolId":7}"#);
+    assert!(serde_json::from_str::<FeedClientMessage>(r#"{"type":"subscribe","channel":"book","venue":"krx","symbol":"005930;"}"#).is_err());
+}
+
+fn account(byte: u8) -> AccountId {
+    AccountId::from_bytes([byte; 16])
+}
+
+fn device(byte: u8) -> DeviceKeyFingerprint {
+    DeviceKeyFingerprint::from_bytes([byte; 32])
+}
+
+fn signer(byte: u8) -> TicketSigner {
+    TicketSigner::from_seed(&[byte; 32]).unwrap()
+}
+
+const NOW: i64 = 1_764_460_800;
+
+fn gw_claims() -> TicketClaims {
+    TicketClaims::new(Audience::Gw, Some(CellId(3)), account(1), device(2), TicketId::from_bytes([9; 16]), NOW).unwrap()
+}
+
+#[test]
+fn tickets_round_trip_through_signature_and_text() {
+    let claims = gw_claims();
+    assert_eq!(TicketClaims::from_bytes(&claims.to_bytes()).unwrap(), claims);
+    assert_eq!(claims.expires_at() - claims.issued_at(), TICKET_LIFETIME_SECS);
+    let text = signer(1).sign(&claims);
+    assert!(text.len() <= TICKET_TEXT_MAX_BYTES);
+    let verified = signer(1).public_key().verify(&text, Audience::Gw, NOW + 59).unwrap();
+    assert_eq!(verified, claims);
+    assert_eq!((verified.account(), verified.device_key(), verified.cell()), (account(1), device(2), Some(CellId(3))));
+}
+
+#[test]
+fn tickets_reject_expiry_audience_forgery_and_tampering() {
+    let claims = gw_claims();
+    let text = signer(1).sign(&claims);
+    let key = signer(1).public_key();
+    assert_eq!(key.verify(&text, Audience::Gw, NOW + 60), Err(TicketError::Expired));
+    assert_eq!(key.verify(&text, Audience::Gw, NOW - 6), Err(TicketError::NotYetValid));
+    assert_eq!(key.verify(&text, Audience::Rt, NOW), Err(TicketError::WrongAudience));
+    assert_eq!(signer(2).public_key().verify(&text, Audience::Gw, NOW), Err(TicketError::BadSignature));
+    let (claims_text, signature_text) = text.split_once('.').unwrap();
+    let mut bytes = claims.to_bytes();
+    bytes[5] ^= 1;
+    let tampered = format!("{}.{signature_text}", base64url(&bytes));
+    assert_eq!(key.verify(&tampered, Audience::Gw, NOW), Err(TicketError::BadSignature));
+    assert!(matches!(key.verify(claims_text, Audience::Gw, NOW), Err(TicketError::Malformed(_))));
+    assert!(matches!(key.verify(&"a".repeat(TICKET_TEXT_MAX_BYTES + 1), Audience::Gw, NOW), Err(TicketError::Malformed(_))));
+}
+
+#[test]
+fn ticket_shape_ties_cells_to_the_gateway_only() {
+    let id = TicketId::from_bytes([0; 16]);
+    assert_eq!(TicketClaims::new(Audience::Gw, None, account(1), device(1), id, NOW), Err(TicketError::CellRequired));
+    assert_eq!(TicketClaims::new(Audience::Rt, Some(CellId(1)), account(1), device(1), id, NOW), Err(TicketError::CellNotAllowed));
+    let rt = TicketClaims::new(Audience::Rt, None, account(1), device(1), id, NOW).unwrap();
+    assert_eq!(TicketClaims::from_bytes(&rt.to_bytes()).unwrap(), rt);
+    let mut long_lived = rt.to_bytes();
+    long_lived[TICKET_CLAIMS_BYTES - 8..].copy_from_slice(&(NOW + 61).to_le_bytes());
+    assert_eq!(TicketClaims::from_bytes(&long_lived), Err(TicketError::LifetimeTooLong));
+}
+
+fn base64url(bytes: &[u8]) -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+}
+
+struct TestDevice {
+    pair: EcdsaKeyPair,
+    rng: SystemRandom,
+}
+
+impl TestDevice {
+    fn new() -> TestDevice {
+        let rng = SystemRandom::new();
+        let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
+        let pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng).unwrap();
+        TestDevice { pair, rng }
+    }
+
+    fn public_key(&self) -> DevicePublicKey {
+        DevicePublicKey::parse(self.pair.public_key().as_ref()).unwrap()
+    }
+
+    fn sign(&self, message: &str) -> DeviceSignature {
+        let signature = self.pair.sign(&self.rng, message.as_bytes()).unwrap();
+        DeviceSignature::from_bytes(signature.as_ref().try_into().unwrap())
+    }
+}
+
+fn place_order() -> SignedOrder {
+    SignedOrder {
+        command: OrderCommand::Place {
+            target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: BrokerAccountNo::parse("1234567890").unwrap() },
+            symbol: symbol("005930"),
+            side: OrderSide::Buy,
+            venue: OrderVenue::Krx,
+            price: OrderPrice::Limit { price: 71_500 },
+            quantity: 10,
+        },
+        idempotency_key: IdempotencyKey::parse("01JD2X6Y8Z9A0B1C2D3E4F5G6H").unwrap(),
+        signed_at_ms: NOW * 1000,
+        signature: DeviceSignature::from_bytes([0; 64]),
+    }
+}
+
+#[test]
+fn device_signatures_bind_the_exact_order_text() {
+    let device = TestDevice::new();
+    let key = device.public_key();
+    let mut order = place_order();
+    assert_eq!(order.signing_input(), "tikk-order-v1\n01JD2X6Y8Z9A0B1C2D3E4F5G6H\n1764460800000\nkiwoom\n1234567890\nplace\n005930\nbuy\nkrx\nlimit:71500\n10");
+    order.signature = device.sign(&order.signing_input());
+    assert!(key.verify(order.signing_input().as_bytes(), &order.signature));
+    let round_tripped: SignedOrder = serde_json::from_str(&serde_json::to_string(&order).unwrap()).unwrap();
+    assert_eq!(round_tripped, order);
+    assert!(key.verify(round_tripped.signing_input().as_bytes(), &round_tripped.signature));
+    let mut changed = order.clone();
+    if let OrderCommand::Place { quantity, .. } = &mut changed.command {
+        *quantity = 11;
+    }
+    assert!(!key.verify(changed.signing_input().as_bytes(), &changed.signature));
+    assert!(!TestDevice::new().public_key().verify(order.signing_input().as_bytes(), &order.signature));
+    assert_eq!(key.fingerprint(), DevicePublicKey::parse(key.as_bytes()).unwrap().fingerprint());
+    assert_ne!(key.fingerprint(), TestDevice::new().public_key().fingerprint());
+}
+
+#[test]
+fn ticket_requests_and_switches_have_fixed_signing_text() {
+    assert_eq!(TicketRequest::signing_input(Audience::Gw, 5), "tikk-ticket-request-v1\ngw\n5");
+    assert_eq!(SignedOrderSwitch::signing_input(true, 5), "tikk-order-switch-v1\non\n5");
+    let cancel = OrderCommand::Cancel {
+        target: BrokerAccountRef { broker: Broker::Kis, broker_account: BrokerAccountNo::parse("50012345-01").unwrap() },
+        symbol: symbol("005930"),
+        original_order_no: OrderNo::parse("0000123").unwrap(),
+        quantity: None,
+    };
+    assert_eq!(cancel.signing_input(&IdempotencyKey::parse("aaaaaaaaaaaaaaaa").unwrap(), 1), "tikk-order-v1\naaaaaaaaaaaaaaaa\n1\nkis\n50012345-01\ncancel\n005930\n0000123\nall");
+    assert_eq!(check_signed_at(1_000, 31_000), Ok(()));
+    assert_eq!(check_signed_at(1_000, 31_001), Err(SignatureAgeError::Stale));
+    assert_eq!(check_signed_at(10_001, 5_000), Err(SignatureAgeError::FromFuture));
+    assert!(DevicePublicKey::parse(&[2; 65]).is_none());
+}
+
+#[test]
+fn gateway_messages_round_trip_as_json() {
+    let request = GatewayRequest { id: RequestId(4), call: GatewayCall::Order { order: place_order() } };
+    let text = serde_json::to_string(&request).unwrap();
+    assert_eq!(serde_json::from_str::<GatewayRequest>(&text).unwrap(), request);
+    let calls = [
+        GatewayCall::Balance { target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: BrokerAccountNo::parse("1").unwrap() } },
+        GatewayCall::Lease { until: LeaseUntil::MarketClose },
+        GatewayCall::Detach,
+    ];
+    for call in calls {
+        let text = serde_json::to_string(&call).unwrap();
+        assert_eq!(serde_json::from_str::<GatewayCall>(&text).unwrap(), call);
+    }
+    let response = GatewayServerMessage::Response(GatewayResponse {
+        id: RequestId(4),
+        outcome: GatewayOutcome::Err { error: GatewayError { code: GatewayErrorCode::KeyInUse, retry_at_ms: None, manual_action_required: false } },
+    });
+    assert_eq!(serde_json::to_string(&response).unwrap(), r#"{"kind":"response","id":4,"outcome":{"status":"err","error":{"code":"key_in_use","manualActionRequired":false}}}"#);
+    let event = GatewayServerMessage::Event(GatewayEvent::Session { broker: Broker::Kis, state: BrokerSessionState::KeyInUseElsewhere });
+    let text = serde_json::to_string(&event).unwrap();
+    assert_eq!(text, r#"{"kind":"event","type":"session","broker":"kis","state":"key_in_use_elsewhere"}"#);
+    assert_eq!(serde_json::from_str::<GatewayServerMessage>(&text).unwrap(), event);
+}
+
+#[test]
+fn requests_refuse_an_account_field() {
+    let smuggled = [
+        r#"{"id":1,"call":{"type":"detach"},"accountId":"AAAAAAAAAAAAAAAAAAAAAA"}"#,
+        r#"{"id":1,"call":{"type":"balance","target":{"broker":"kiwoom","brokerAccount":"1"},"accountId":"x"}}"#,
+        r#"{"id":1,"call":{"type":"balance","target":{"broker":"kiwoom","brokerAccount":"1","tenant":"x"}}}"#,
+    ];
+    for text in smuggled {
+        assert!(serde_json::from_str::<GatewayRequest>(text).is_err(), "{text}");
+    }
+    assert!(serde_json::from_str::<FeedClientMessage>(r#"{"type":"unsubscribe","channel":"book","venue":"krx","symbol":"005930","accountId":"x"}"#).is_err());
+    let signature = "A".repeat(86);
+    let clean = format!(r#"{{"audience":"gw","signedAtMs":1,"signature":"{signature}"}}"#);
+    assert!(serde_json::from_str::<TicketRequest>(&clean).is_ok());
+    let smuggled = format!(r#"{{"audience":"gw","signedAtMs":1,"signature":"{signature}","accountId":"x"}}"#);
+    assert!(serde_json::from_str::<TicketRequest>(&smuggled).is_err());
+}
+
+#[test]
+fn checked_text_fields_reject_bad_values() {
+    assert!(BrokerAccountNo::parse("12a").is_err());
+    assert!(BrokerAccountNo::parse("").is_err());
+    assert!(IdempotencyKey::parse("short").is_err());
+    assert!(IdempotencyKey::parse(&"k".repeat(65)).is_err());
+    assert!(OrderNo::parse("12 3").is_err());
+    assert!(SymbolCode::parse("005930\n").is_err());
+    assert!(SymbolCode::parse("ABCDEFGHIJKLM").is_err());
+}
+
+fn envelope() -> SealedEnvelope {
+    SealedEnvelope {
+        purpose: SealPurpose::KeysToGateway,
+        recipient: RecipientKeyId(2),
+        expires_at: NOW + 60,
+        nonce: EnvelopeNonce::from_bytes([7; 16]),
+        enc: [4; 65],
+        ciphertext: (0..=255).collect(),
+    }
+}
+
+#[test]
+fn envelopes_round_trip_and_reject_truncation() {
+    let sealed = envelope();
+    let bytes = sealed.to_bytes().unwrap();
+    assert_eq!(SealedEnvelope::from_bytes(&bytes).unwrap(), sealed);
+    for cut in 0..bytes.len() {
+        assert!(SealedEnvelope::from_bytes(&bytes[..cut]).is_err(), "{cut}바이트에서 잘린 봉투");
+    }
+    let mut suite = bytes.clone();
+    suite[2] = 0x20;
+    assert_eq!(SealedEnvelope::from_bytes(&suite), Err(EnvelopeError::UnsupportedSuite));
+    let mut longer = bytes;
+    longer.push(0);
+    assert_eq!(SealedEnvelope::from_bytes(&longer), Err(EnvelopeError::Malformed(DecodeError::TrailingBytes)));
+}
+
+#[test]
+fn envelope_aad_binds_account_device_expiry_nonce_and_purpose() {
+    let sealed = envelope();
+    let base = sealed.aad(account(1), device(2));
+    assert_ne!(base, sealed.aad(account(3), device(2)));
+    assert_ne!(base, sealed.aad(account(1), device(3)));
+    for other in [
+        SealedEnvelope { expires_at: sealed.expires_at + 1, ..sealed.clone() },
+        SealedEnvelope { nonce: EnvelopeNonce::from_bytes([8; 16]), ..sealed.clone() },
+        SealedEnvelope { purpose: SealPurpose::TokensToVault, ..sealed.clone() },
+        SealedEnvelope { recipient: RecipientKeyId(3), ..sealed.clone() },
+    ] {
+        assert_ne!(base, other.aad(account(1), device(2)));
+    }
+}
+
+#[test]
+fn envelopes_expire_and_cannot_be_dated_far_ahead() {
+    let sealed = envelope();
+    assert_eq!(sealed.check(SealPurpose::KeysToGateway, NOW), Ok(()));
+    assert_eq!(sealed.check(SealPurpose::KeysToGateway, NOW + 60), Err(EnvelopeError::Expired));
+    assert_eq!(sealed.check(SealPurpose::TokensToVault, NOW), Err(EnvelopeError::WrongPurpose));
+    let far = SealedEnvelope { expires_at: NOW + ENVELOPE_MAX_LIFETIME_SECS + 1, ..sealed };
+    assert_eq!(far.check(SealPurpose::KeysToGateway, NOW), Err(EnvelopeError::LifetimeTooLong));
+}
+
+fn key(app_key: &str) -> BrokerKey {
+    BrokerKey { broker: Broker::Kiwoom, label: "주계좌".to_owned(), app_key: SecretText::new(app_key.to_owned()), app_secret: SecretText::new("synthetic-secret".to_owned()) }
+}
+
+#[test]
+fn key_bundles_round_trip_and_validate() {
+    let first = key("synthetic-app-key-1");
+    let bundle = KeyBundle {
+        tokens: vec![BrokerToken { broker: Broker::Kiwoom, key_fingerprint: first.fingerprint(), access_token: SecretText::new("synthetic-token".to_owned()), approval_key: None, expires_at: NOW + 3600 }],
+        keys: vec![first, key("synthetic-app-key-2")],
+        token_return_key: VaultReturnKey::from_bytes([4; 65]),
+    };
+    assert_eq!(bundle.validate(), Ok(()));
+    let text = serde_json::to_string(&bundle).unwrap();
+    assert_eq!(serde_json::from_str::<KeyBundle>(&text).unwrap(), bundle);
+    let duplicate = KeyBundle { keys: vec![key("same"), key("same")], tokens: vec![], ..bundle.clone() };
+    assert_eq!(duplicate.validate(), Err(KeyBundleError::DuplicateKey));
+    let orphan = KeyBundle { keys: vec![key("other")], ..bundle.clone() };
+    assert_eq!(orphan.validate(), Err(KeyBundleError::TokenWithoutKey));
+    assert_eq!(KeyBundle { keys: vec![], tokens: vec![], ..bundle.clone() }.validate(), Err(KeyBundleError::Empty));
+    assert_ne!(BrokerKeyFingerprint::of(Broker::Kiwoom, &SecretText::new("k".to_owned())), BrokerKeyFingerprint::of(Broker::Kis, &SecretText::new("k".to_owned())));
+}
+
+#[test]
+fn secrets_never_print() {
+    let bundle_key = key("synthetic-app-key-9");
+    let printed = format!("{bundle_key:?}");
+    assert!(!printed.contains("synthetic-app-key-9"));
+    assert!(!printed.contains("synthetic-secret"));
+}

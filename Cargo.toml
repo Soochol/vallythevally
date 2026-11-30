@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/domain", "crates/indicators", "crates/indicators-wasm", "crates/server", "crates/hoga-format", "crates/collector", "crates/account-server", "crates/setup"]
+members = ["crates/domain", "crates/indicators", "crates/indicators-wasm", "crates/server", "crates/hoga-format", "crates/collector", "crates/account-server", "crates/setup", "crates/contract"]
 
 [workspace.package]
 edition = "2024"
