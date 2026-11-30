@@ -102,6 +102,11 @@ impl Graph {
         self.nodes.is_empty()
     }
 
+    pub fn id_at(&self, index: usize) -> ExprId {
+        assert!(index < self.nodes.len());
+        ExprId(index as u32)
+    }
+
     pub fn node(&self, id: ExprId) -> &Node {
         &self.nodes[id.index()]
     }

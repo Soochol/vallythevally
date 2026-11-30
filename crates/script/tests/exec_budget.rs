@@ -1,0 +1,41 @@
+mod support;
+
+use std::time::Instant;
+
+use script::exec::Evaluation;
+use script::graph::ParamId;
+use script::plan::Plan;
+use support::bars::Synthetic;
+
+#[test]
+#[ignore]
+fn ten_years_of_daily_bars_for_the_whole_market() {
+    let spec = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/strategy-python.md")).unwrap();
+    let start = spec.find("```python\n").unwrap() + "```python\n".len();
+    let end = start + spec[start..].find("```").unwrap();
+    let program = support::compiled(&spec[start..end]);
+    let plan = Plan::new(&program);
+    let stocks = 2_500usize;
+    let universe: Vec<Synthetic> = (0..16).map(|i| Synthetic::new(2_500, 1_000 + i)).collect();
+    let started = Instant::now();
+    let mut nodes = 0;
+    for i in 0..stocks {
+        let mut evaluation = Evaluation::new(&program, &plan, universe[i % universe.len()].bars());
+        nodes += evaluation.run().unwrap();
+        std::hint::black_box(&evaluation);
+    }
+    let full = started.elapsed();
+    let mut evaluations: Vec<Evaluation> = universe.iter().map(|bars| Evaluation::new(&program, &plan, bars.bars())).collect();
+    for evaluation in &mut evaluations {
+        evaluation.run().unwrap();
+    }
+    let started = Instant::now();
+    let mut recomputed = 0;
+    for i in 0..stocks {
+        let evaluation = &mut evaluations[i % 16];
+        evaluation.set_param(ParamId(1), if (i / 16) % 2 == 0 { 3.0 } else { 2.0 }).unwrap();
+        recomputed += evaluation.run().unwrap();
+    }
+    let partial = started.elapsed();
+    println!("식 {}개, 종목 {stocks}개 × 봉 2,500개: 전체 계산 {full:?}(종목당 {:?}, 마디 {nodes}), `mult`만 바꾼 재계산 {partial:?}(마디 {recomputed})", plan.order().len(), full / stocks as u32);
+}
