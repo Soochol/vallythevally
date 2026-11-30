@@ -1,9 +1,11 @@
 import { useEffect, useRef } from "react";
 import { bookReplayAvailable, useBookReplayAccess } from "../../api/bookReplay";
+import { useSymbolInfo } from "../../api/queries";
 import { exitActiveReplay, useTickReplayStore } from "../../stores/tickReplay";
 import { useBookReplayPref, useUiStore } from "../../stores/ui";
 import { ClockIcon, CloseIcon, PlayIcon } from "../icons";
 import { type ExploreReplayTarget, useExploreReplayTarget } from "../tick-replay/useExploreReplayTarget";
+import { TickReplayDesktopLayer } from "./TickReplayToolbar";
 
 export type ReplayToolbarMode = "idle" | "explore" | "tick";
 
@@ -120,8 +122,12 @@ export function ReplayMorph({ mode: modeProp }: ReplayMorphProps) {
   const storeMode = useReplayToolbarMode();
   const mode = modeProp !== undefined ? modeProp : storeMode;
   const setBookReplay = useUiStore((state) => state.setBookReplay);
-  const expanded = mode === "explore";
-  const target = useExploreReplayTarget(expanded);
+  const tickState = useTickReplayStore((state) => state.state);
+  const activeTick = tickState.kind === "active" ? tickState : null;
+  const tickSymbolInfo = useSymbolInfo(activeTick ? activeTick.target.symbol : "").data;
+  const tickSymbolName = activeTick ? (tickSymbolInfo?.name ?? activeTick.target.symbol) : "";
+  const expanded = mode === "explore" || mode === "tick";
+  const target = useExploreReplayTarget(mode === "explore");
   const idleBtnRef = useRef<HTMLButtonElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const prevModeRef = useRef<ReplayToolbarMode | null>(mode);
@@ -129,18 +135,17 @@ export function ReplayMorph({ mode: modeProp }: ReplayMorphProps) {
   useEffect(() => {
     const prevMode = prevModeRef.current;
     prevModeRef.current = mode;
-    if (prevMode === null || mode === null) return;
-    const prevExpanded = prevMode === "explore";
-    if (expanded && !prevExpanded) {
+    if (prevMode === null || mode === null || prevMode === mode) return;
+    if (mode === "explore" || mode === "tick") {
       if (toolbarRef.current && toolbarRef.current.getClientRects().length > 0) {
         toolbarRef.current.focus({ preventScroll: true });
       }
-    } else if (!expanded && prevExpanded && mode === "idle") {
+    } else if (prevMode === "explore" || prevMode === "tick") {
       if (idleBtnRef.current && idleBtnRef.current.getClientRects().length > 0) {
         idleBtnRef.current.focus({ preventScroll: true });
       }
     }
-  }, [expanded, mode]);
+  }, [mode]);
 
   if (mode === null) return null;
 
@@ -159,11 +164,11 @@ export function ReplayMorph({ mode: modeProp }: ReplayMorphProps) {
         type="button"
         className="replay-morph-idle"
         aria-label="호가 복기"
-        aria-pressed={mode === "tick"}
+        aria-pressed={false}
         aria-hidden={expanded || undefined}
         tabIndex={expanded ? -1 : 0}
         data-replay-mode={mode}
-        title={mode === "tick" ? "호가 복기 끄기 (틱 재생 중)" : "호가 복기"}
+        title="호가 복기"
         onClick={toggle}
       >
         <ClockIcon size={16} />
@@ -174,12 +179,31 @@ export function ReplayMorph({ mode: modeProp }: ReplayMorphProps) {
         className="replay-morph-bar"
         role="toolbar"
         aria-label="호가 복기 툴바"
+        data-mode={mode}
         aria-hidden={!expanded || undefined}
         inert={!expanded}
         tabIndex={-1}
       >
-        <div className="replay-layer replay-layer-explore">
+        <div
+          className="replay-layer replay-layer-explore"
+          aria-hidden={mode !== "explore" || undefined}
+          inert={mode !== "explore"}
+        >
           <ExploreReplayLayer target={target} onExit={exitActiveReplay} variant="desktop" />
+        </div>
+        <div
+          className="replay-layer replay-layer-tick"
+          aria-hidden={mode !== "tick" || undefined}
+          inert={mode !== "tick"}
+        >
+          {activeTick !== null && (
+            <TickReplayDesktopLayer
+              active={activeTick}
+              symbolName={tickSymbolName}
+              onSwitchToExplore={() => useTickReplayStore.getState().returnToExplore()}
+              onExit={exitActiveReplay}
+            />
+          )}
         </div>
       </div>
     </div>
