@@ -287,11 +287,206 @@ test.describe("동시호가 중 복기 잠금 우선순위", () => {
     await expect(banner).toBeVisible();
     await expect(orderWin.getByTestId("order-auction-top")).toHaveCount(0);
     await expect(orderWin.getByTestId("order-colhead")).toHaveCount(0);
+    const chip = banner.getByTestId("order-replay-auction-chip");
+    await expect(chip).toBeVisible();
+    await expect(chip).toContainText("장전동시");
+    await expect(chip.locator(".od-xbar-timer")).toHaveText(/\d{2}:\d{2}/);
 
     const bannerBox = (await banner.boundingBox())!;
     const rowAfter = (await orderWin.getByTestId("order-ladder").locator(".mw-lr").first().boundingBox())!;
     expect(Math.abs(bannerBox.y - headBefore.y)).toBeLessThanOrEqual(1);
     expect(Math.abs(bannerBox.height - headBefore.height)).toBeLessThanOrEqual(1);
     expect(Math.abs(rowAfter.y - rowBefore.y)).toBeLessThanOrEqual(1);
+
+    for (const width of [480, 410, 360, 320, 272]) {
+      await page.evaluate((w) => {
+        const group = document.querySelector('[data-testid="order-window"]')?.closest<HTMLElement>(".dock-group");
+        if (group) group.style.width = `${w}px`;
+      }, width);
+      await assertSlotNoOverflowOrOverlap(banner);
+    }
+  });
+});
+
+async function assertSlotNoOverflowOrOverlap(locator: ReturnType<Page["locator"]>): Promise<void> {
+  const result = await locator.evaluate((el) => {
+    const slotRect = el.getBoundingClientRect();
+    const overflow = el.scrollWidth - el.clientWidth;
+    const isVisible = (node: Element) => {
+      const style = getComputedStyle(node);
+      if (style.display === "none" || style.visibility === "hidden") return false;
+      const r = node.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    };
+    const checkSiblings = (parent: Element): string[] => {
+      const children = [...parent.children].filter(isVisible);
+      const problems: string[] = [];
+      for (let i = 0; i < children.length; i++) {
+        const a = children[i]!.getBoundingClientRect();
+        if (a.right > slotRect.right + 1) {
+          problems.push(`child ${children[i]!.className} clips right (${a.right.toFixed(1)} > ${slotRect.right.toFixed(1)})`);
+        }
+        for (let j = i + 1; j < children.length; j++) {
+          const b = children[j]!.getBoundingClientRect();
+          const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+          const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+          if (overlapX > 0.5 && overlapY > 0.5) {
+            problems.push(`overlap ${children[i]!.className} vs ${children[j]!.className} (${overlapX.toFixed(1)}px)`);
+          }
+        }
+      }
+      return problems;
+    };
+    const problems = [...checkSiblings(el)];
+    const main = el.querySelector(".od-xhead-main");
+    if (main) {
+      if (main.scrollWidth > main.clientWidth + 1) {
+        problems.push(`main overflow (${main.scrollWidth} > ${main.clientWidth})`);
+      }
+      problems.push(...checkSiblings(main));
+    }
+    return { overflow, problems };
+  });
+  expect(result.overflow).toBeLessThanOrEqual(0);
+  expect(result.problems).toEqual([]);
+}
+
+test.describe("좁은 폭 축약 규칙과 4개 테마 대비", () => {
+  test.use({ clockStart: "20261118085800" });
+
+  test("호가주문창과 10호가창은 480·410·360·320·272 폭에서 넘침과 겹침이 0이고 4개 테마 색 대비가 유지된다", async ({ page, scenario }) => {
+    await page.clock.install({ time: scenario.now });
+    await openOrderAndBook(page, scenario);
+
+    const orderWin = page.getByTestId("order-window");
+    const bookWin = page.getByTestId("book-window");
+    const orderAuction = orderWin.getByTestId("order-auction-top");
+    const bookAuction = bookWin.getByTestId("order-auction-top");
+    await expect(orderAuction).toBeVisible();
+    await expect(bookAuction).toBeVisible();
+
+    const subs = await bookSubs(scenario);
+    const nowSec = Math.floor(scenario.now / 1000);
+    for (const sub of subs) {
+      scenario.live.emit({ type: "feed_book", sub, book: liveBook(BASE, nowSec, { price: 1_234_000, qty: 98_120_000 }) });
+    }
+    await expect(orderAuction.getByTestId("order-auction-expected-latest")).toContainText("1,234,000");
+
+    for (const width of [480, 410, 360, 320, 272]) {
+      await page.evaluate((w) => {
+        for (const sel of ['[data-testid="order-window"]', '[data-testid="book-window"]']) {
+          const group = document.querySelector(sel)?.closest<HTMLElement>(".dock-group");
+          if (group) group.style.width = `${w}px`;
+        }
+      }, width);
+      await assertSlotNoOverflowOrOverlap(orderAuction);
+      await assertSlotNoOverflowOrOverlap(bookAuction);
+    }
+
+    await page.evaluate(() => {
+      const group = document.querySelector('[data-testid="book-window"]')?.closest<HTMLElement>(".dock-group");
+      if (group) group.style.width = "220px";
+    });
+    await assertSlotNoOverflowOrOverlap(bookAuction);
+    await expect(bookAuction.locator(".od-xbar-rate")).toBeHidden();
+
+    await page.evaluate(() => {
+      for (const sel of ['[data-testid="order-window"]', '[data-testid="book-window"]']) {
+        const group = document.querySelector(sel)?.closest<HTMLElement>(".dock-group");
+        if (group) group.style.width = "480px";
+      }
+    });
+
+    const targetLateMs = Date.parse("2026-11-18T08:59:48+09:00");
+    await page.clock.pauseAt(targetLateMs);
+    await expect(orderAuction.getByTestId("order-auction-countdown")).toHaveAttribute("data-late", "");
+
+    const themes = [
+      { style: "editorial", theme: "dark" },
+      { style: "editorial", theme: "light" },
+      { style: "bento", theme: "dark" },
+      { style: "bento", theme: "light" },
+    ] as const;
+    for (const { style, theme } of themes) {
+      await page.evaluate(({ s, t }) => {
+        document.documentElement.dataset.style = s;
+        document.documentElement.dataset.theme = t;
+      }, { s: style, t: theme });
+      const contrast = await orderAuction.evaluate((el) => {
+        const parse = (color: string): [number, number, number] => {
+          const canvas = document.createElement("canvas");
+          canvas.width = 1;
+          canvas.height = 1;
+          const ctx = canvas.getContext("2d")!;
+          ctx.fillStyle = color;
+          ctx.fillRect(0, 0, 1, 1);
+          const data = ctx.getImageData(0, 0, 1, 1).data;
+          return [data[0]!, data[1]!, data[2]!];
+        };
+        const lum = ([r, g, b]: [number, number, number]) => {
+          const f = (v: number) => {
+            const x = v / 255;
+            return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+          };
+          return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+        };
+        const ratio = (a: string, b: string) => {
+          const la = lum(parse(a));
+          const lb = lum(parse(b));
+          return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+        };
+        const bg = getComputedStyle(document.documentElement).getPropertyValue("--surface").trim();
+        const badge = getComputedStyle(el.querySelector(".od-xbar-badge")!).color;
+        const timer = getComputedStyle(el.querySelector(".od-xbar-timer")!).color;
+        const rate = getComputedStyle(el.querySelector(".od-xbar-rate")!).color;
+        return {
+          badge: ratio(badge, bg),
+          timer: ratio(timer, bg),
+          rate: ratio(rate, bg),
+        };
+      });
+      expect(contrast.badge, `${style}-${theme} badge`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast.timer, `${style}-${theme} timer`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast.rate, `${style}-${theme} rate`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});
+
+test.describe("VI 함정 좁은 폭 축약", () => {
+  test.use({ clockStart: "20261118100000" });
+
+  test("VI 함정 상태에서도 호가주문창과 10호가창이 480·410·360·320·272 폭에서 넘침과 겹침이 0이다", async ({ page, scenario }) => {
+    await page.clock.install({ time: scenario.now });
+    await openOrderAndBook(page, scenario);
+
+    const orderWin = page.getByTestId("order-window");
+    const bookWin = page.getByTestId("book-window");
+    const subs = await bookSubs(scenario);
+    const nowSec = Math.floor(scenario.now / 1000);
+    const triggeredAt = nowSec - 110;
+    scenario.live.emit({
+      type: "vi_update",
+      state: { symbol: CODE, market: "krx", active: true, direction: "up", triggerPrice: 77_000, base: 70_000, triggeredAt, releasedAt: null },
+    });
+    for (const sub of subs) {
+      scenario.live.emit({ type: "feed_book", sub, book: liveBook(BASE, triggeredAt + 10, { price: 78_000, qty: 600 }) });
+      scenario.live.emit({ type: "feed_book", sub, book: liveBook(BASE, nowSec, { price: 77_200, qty: 500 }) });
+    }
+
+    const orderVi = orderWin.getByTestId("order-vi-top");
+    const bookVi = bookWin.getByTestId("order-vi-top");
+    await expect(orderVi.getByTestId("order-vi-trap")).toBeVisible();
+    await expect(bookVi.getByTestId("order-vi-trap")).toBeVisible();
+
+    for (const width of [480, 410, 360, 320, 272]) {
+      await page.evaluate((w) => {
+        for (const sel of ['[data-testid="order-window"]', '[data-testid="book-window"]']) {
+          const group = document.querySelector(sel)?.closest<HTMLElement>(".dock-group");
+          if (group) group.style.width = `${w}px`;
+        }
+      }, width);
+      await assertSlotNoOverflowOrOverlap(orderVi);
+      await assertSlotNoOverflowOrOverlap(bookVi);
+    }
   });
 });

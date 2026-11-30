@@ -16,6 +16,12 @@ function directionBadgeLabel(direction: ViDirection | null): string {
   return "VI 발동";
 }
 
+function directionTinyLabel(direction: ViDirection | null): string {
+  if (direction === "up") return "VI▲";
+  if (direction === "down") return "VI▼";
+  return "VI";
+}
+
 function marketLabel(market: "krx" | "nxt"): string {
   return market === "nxt" ? "NXT" : "KRX";
 }
@@ -174,6 +180,52 @@ function ExplorerTrailButton({ explorerOn, explorerUnavailable, explorerTitle, o
   );
 }
 
+export function ExpectedReplayChip({
+  viState,
+  auctionState,
+}: {
+  readonly viState: ViViewState;
+  readonly auctionState: CallAuctionViewState;
+}) {
+  if (viState.kind === "active") {
+    const dir = viState.trigger.direction ?? "unknown";
+    const fullLabel = `${directionBadgeLabel(viState.trigger.direction)} · ${marketLabel(viState.trigger.market)}`;
+    const tone = dir === "up" ? "up" : dir === "down" ? "down" : "warning";
+    return (
+      <span
+        className="od-replay-chip"
+        data-testid="order-replay-auction-chip"
+        data-tone={tone}
+        aria-label={`${fullLabel} 남은 시간 ${spokenCountdown(viState.remainingSec)}`}
+      >
+        <span className="od-xbar-lbl-full">{directionBadgeLabel(viState.trigger.direction)}</span>
+        <span className="od-xbar-lbl-short">{directionTinyLabel(viState.trigger.direction)}</span>
+        <span className="od-xbar-timer" data-late={viState.remainingSec <= 15 ? "" : undefined}>
+          {formatCountdown(viState.remainingSec)}
+        </span>
+      </span>
+    );
+  }
+  if (auctionState.kind === "active") {
+    const { auction, remainingSec } = auctionState;
+    return (
+      <span
+        className="od-replay-chip"
+        data-testid="order-replay-auction-chip"
+        data-tone="warning"
+        aria-label={`${auction.fullLabel} 남은 시간 ${spokenCountdown(remainingSec)}`}
+      >
+        <span className="od-xbar-lbl-full">{auction.shortLabel}</span>
+        <span className="od-xbar-lbl-short">{auction.tinyLabel}</span>
+        <span className="od-xbar-timer" data-late={remainingSec <= 15 ? "" : undefined}>
+          {formatCountdown(remainingSec)}
+        </span>
+      </span>
+    );
+  }
+  return null;
+}
+
 export function ExpectedHeaderBar(props: Props) {
   const { viState, auctionState, previousClose, variant } = props;
   const [openKey, setOpenKey] = useState<string | null>(null);
@@ -231,7 +283,11 @@ export function ExpectedHeaderBar(props: Props) {
             onClick={() => setOpenKey((prev) => (prev === activeKey ? null : activeKey))}
           >
             <span className="ui-badge od-xbar-badge" data-testid="order-vi-badge" data-direction={dir} data-tone={dir === "up" ? "up" : dir === "down" ? "down" : "warning"}>
-              {fullLabel}
+              <span className="od-xbar-lbl-full">
+                {directionBadgeLabel(trigger.direction)}
+                <span className="od-xbar-mkt"> · {marketLabel(trigger.market)}</span>
+              </span>
+              <span className="od-xbar-lbl-short">{directionTinyLabel(trigger.direction)}</span>
             </span>
             <span className="od-xbar-timer" data-testid="order-vi-countdown" data-late={remainingSec <= 15 ? "" : undefined}>
               {formatCountdown(remainingSec)}
@@ -244,8 +300,8 @@ export function ExpectedHeaderBar(props: Props) {
             {latest !== null && (
               <span className="od-xbar-latest" data-testid="order-vi-expected-latest">
                 <b data-tone={rate === null ? "flat" : toneOf(rate)}>{formatPrice(latest.price, false)}</b>
-                {rate !== null && <span data-tone={toneOf(rate)}>{formatPercent(rate)}</span>}
-                <small>{formatVolume(latest.qty)}주</small>
+                {rate !== null && <span className="od-xbar-rate" data-tone={toneOf(rate)}>{formatPercent(rate)}</span>}
+                <small className="od-xbar-qty">{formatVolume(latest.qty)}주</small>
               </span>
             )}
             <ExpectedSparkSvg
@@ -324,7 +380,8 @@ export function ExpectedHeaderBar(props: Props) {
             onClick={() => setOpenKey((prev) => (prev === activeKey ? null : activeKey))}
           >
             <span className="ui-badge od-xbar-badge" data-direction="auction" data-tone="warning">
-              {auction.shortLabel}
+              <span className="od-xbar-lbl-full">{auction.shortLabel}</span>
+              <span className="od-xbar-lbl-short">{auction.tinyLabel}</span>
             </span>
             <span className="od-xbar-timer" data-testid="order-auction-countdown" data-late={remainingSec <= 15 ? "" : undefined}>
               {formatCountdown(remainingSec)}
@@ -332,8 +389,8 @@ export function ExpectedHeaderBar(props: Props) {
             {latest !== null && (
               <span className="od-xbar-latest" data-testid="order-auction-expected-latest">
                 <b data-tone={rate === null ? "flat" : toneOf(rate)}>{formatPrice(latest.price, false)}</b>
-                {rate !== null && <span data-tone={toneOf(rate)}>{formatPercent(rate)}</span>}
-                <small>{formatVolume(latest.qty)}주</small>
+                {rate !== null && <span className="od-xbar-rate" data-tone={toneOf(rate)}>{formatPercent(rate)}</span>}
+                <small className="od-xbar-qty">{formatVolume(latest.qty)}주</small>
               </span>
             )}
             <ExpectedSparkSvg

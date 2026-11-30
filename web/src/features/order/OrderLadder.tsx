@@ -8,7 +8,7 @@ import { ClockIcon } from "../icons";
 import type { LadderRow } from "../market-window/ladder";
 import { type DayPrices, ladderColumns, type LadderRowSlots, PriceLadder } from "../market-window/PriceLadder";
 import { formatShares } from "../market-window/format";
-import { ExpectedHeaderBar, type OrderExplorerControl } from "./ExpectedHeaderBar";
+import { ExpectedHeaderBar, ExpectedReplayChip, type OrderExplorerControl } from "./ExpectedHeaderBar";
 import { type BuyingPower, buyPreview, type BuyRatioPercent, groupKey, orderQuantityForPrice, type PriceGroup, type PriceKey, previewText, SIDE_LABEL } from "./orderRules";
 import { PENDING_CHIP_TEXT, PENDING_TEXT, REPLAY_LOCKED_TEXT, REPLAY_UNLOCK_LABEL } from "./statusText";
 import { LADDER_ROW_HEIGHT_PX, type RowRange, scrollTopToCenter, visibleRowRange } from "./priceRange";
@@ -101,7 +101,7 @@ interface CellProps {
 const HEAD_COLUMNS = ladderColumns(true, true);
 
 type LadderHeadSlot =
-  | { readonly kind: "replay"; readonly onUnlock: () => void }
+  | { readonly kind: "replay"; readonly onUnlock: () => void; readonly viState: ViViewState; readonly auctionState: CallAuctionViewState }
   | { readonly kind: "expected"; readonly viState: ViViewState; readonly auctionState: CallAuctionViewState }
   | { readonly kind: "columns" };
 
@@ -116,18 +116,19 @@ function resolveHeadSlot({
   readonly viState: ViViewState;
   readonly auctionState: CallAuctionViewState;
 }): LadderHeadSlot {
-  if (replayLocked && onReplayUnlock) return { kind: "replay", onUnlock: onReplayUnlock };
+  if (replayLocked && onReplayUnlock) return { kind: "replay", onUnlock: onReplayUnlock, viState, auctionState };
   if (viState.kind === "active" || auctionState.kind === "active") return { kind: "expected", viState, auctionState };
   return { kind: "columns" };
 }
 
-export function OrderReplayBanner({ onUnlock }: { readonly onUnlock: () => void }) {
+export function OrderReplayBanner({ onUnlock, chip }: { readonly onUnlock: () => void; readonly chip?: ReactNode }) {
   return (
     <div className="od-colhead od-replay-banner" role="status" data-testid="order-replay-banner">
       <span className="od-replay-banner-icon" aria-hidden="true"><ClockIcon size={14} /></span>
-      <span className="od-replay-banner-text">호가 복기 중 · 주문 잠금</span>
-      <button type="button" className="od-replay-unlock" data-testid="order-replay-unlock" onClick={onUnlock}>
-        {REPLAY_UNLOCK_LABEL}
+      <span className="od-replay-banner-text" data-short="복기 잠금"><i>호가 복기 중 · 주문 잠금</i></span>
+      {chip}
+      <button type="button" className="od-replay-unlock" data-testid="order-replay-unlock" data-short="해제" onClick={onUnlock}>
+        <i>{REPLAY_UNLOCK_LABEL}</i>
       </button>
     </div>
   );
@@ -155,8 +156,15 @@ function OrderLadderHead({
   readonly explorer: OrderExplorerControl;
 }) {
   switch (slot.kind) {
-    case "replay":
-      return <OrderReplayBanner onUnlock={slot.onUnlock} />;
+    case "replay": {
+      const hasExpected = slot.viState.kind === "active" || slot.auctionState.kind === "active";
+      return (
+        <OrderReplayBanner
+          onUnlock={slot.onUnlock}
+          chip={hasExpected ? <ExpectedReplayChip viState={slot.viState} auctionState={slot.auctionState} /> : undefined}
+        />
+      );
+    }
     case "expected":
       return (
         <ExpectedHeaderBar
