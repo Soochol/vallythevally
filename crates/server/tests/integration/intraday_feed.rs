@@ -440,6 +440,81 @@ async fn program_trades_clear_invalidates_inflight_cache_insert() {
 }
 
 #[tokio::test]
+async fn program_trades_slow_insert_keeps_newer_other_stock_and_does_not_overwrite_newer_same_stock() {
+    let f = Fixture::start(true).await;
+    let reply = |net_qty: i64| {
+        json!({
+            "stk_tm_prm_trde_trnsn": [{
+                "tm": "090100",
+                "cur_prc": "70000",
+                "prm_sell_qty": "10",
+                "prm_buy_qty": "30",
+                "prm_netprps_qty": net_qty.to_string(),
+                "prm_sell_amt": "1",
+                "prm_buy_amt": "2",
+                "prm_netprps_amt": "1",
+                "stex_tp": "통합"
+            }],
+            "return_code": 0,
+            "return_msg": "ok"
+        })
+    };
+
+    f.fake.respond_with("ka90008", 200, reply(10));
+    let held_other = f.fake.hold("ka90008-other", |call| {
+        call.api_id == "ka90008" && call.body["stk_cd"].as_str().is_some_and(|code| code.starts_with("005930"))
+    });
+    let slow_samsung = f.get_in_background("/api/symbols/005930/program-trades");
+    held_other.arrived().await;
+
+    tokio::time::advance(Duration::from_secs(2)).await;
+    f.fake.respond_with("ka90008", 200, reply(55));
+    let (status, fast_other) = f.get("/api/symbols/005935/program-trades").await;
+    assert_eq!((status, fast_other["points"][0]["netQuantity"].as_i64()), (200, Some(55)));
+    let calls_before_release = f.calls("ka90008").len();
+
+    tokio::time::advance(Duration::from_secs(1)).await;
+    held_other.release();
+    let (status, slow_body) = slow_samsung.await.unwrap();
+    assert_eq!((status, slow_body["points"][0]["netQuantity"].as_i64()), (200, Some(10)));
+
+    let (status, cached_other) = f.get("/api/symbols/005935/program-trades").await;
+    assert_eq!((status, cached_other["points"][0]["netQuantity"].as_i64()), (200, Some(55)));
+    assert_eq!(f.calls("ka90008").len(), calls_before_release);
+
+    tokio::time::advance(Duration::from_secs(20)).await;
+    let mut page1_with_next = reply(11);
+    page1_with_next["_headers"] = json!({"cont-yn": "Y", "next-key": "SLOW_P2"});
+    f.fake.script(
+        "ka90008",
+        vec![
+            ScriptedReply { status: 200, body: page1_with_next, delay: Duration::ZERO },
+            ScriptedReply { status: 200, body: reply(12), delay: Duration::ZERO },
+            ScriptedReply { status: 200, body: reply(88), delay: Duration::ZERO },
+        ],
+    );
+    let held_same = f.fake.hold("ka90008-same-p2", |call| {
+        call.api_id == "ka90008" && call.next_key.as_deref() == Some("SLOW_P2")
+    });
+    let slow_same = f.get_in_background("/api/symbols/005930/program-trades");
+    held_same.arrived().await;
+
+    tokio::time::advance(Duration::from_secs(2)).await;
+    let (status, newer_same) = f.get("/api/symbols/005930/program-trades").await;
+    assert_eq!((status, newer_same["points"][0]["netQuantity"].as_i64()), (200, Some(88)));
+    let calls_after_newer = f.calls("ka90008").len();
+
+    tokio::time::advance(Duration::from_secs(1)).await;
+    held_same.release();
+    let (status, older_same) = slow_same.await.unwrap();
+    assert_eq!((status, older_same["points"][0]["netQuantity"].as_i64()), (200, Some(11)));
+
+    let (status, cached_same) = f.get("/api/symbols/005930/program-trades").await;
+    assert_eq!((status, cached_same["points"][0]["netQuantity"].as_i64()), (200, Some(88)));
+    assert_eq!(f.calls("ka90008").len(), calls_after_newer);
+}
+
+#[tokio::test]
 async fn program_trades_fall_through_to_source_when_collector_today_flow_is_not_live() {
     let f = Fixture::start_with_collector(true, true).await;
     let shared_dir = f.state.collector_paths.snapshot().shared_dir().unwrap().to_path_buf();

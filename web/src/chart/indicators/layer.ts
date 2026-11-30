@@ -208,6 +208,7 @@ export class IndicatorLayer {
   private timesDirty = true;
   private committedT: UnixSeconds | null = null;
   private broken = false;
+  private viTimes: readonly UnixSeconds[] = [];
   private readonly financialStore = new FinancialIndicatorStore();
   private readonly quotes: QuoteIndicatorController;
   private readonly micro: MicroIndicatorController;
@@ -311,6 +312,28 @@ export class IndicatorLayer {
       for (const s of this.shown.values()) if (isFinancial(s.config.spec)) {
         s.status = { kind: s.config.visible ? "ready" : "hidden" };
         this.drawFinancial(s);
+      }
+    });
+    this.host.requestFrame();
+  }
+
+  setViTimes(times: readonly UnixSeconds[]): void {
+    if (times.length === this.viTimes.length && times.every((t, i) => t === this.viTimes[i])) return;
+    this.viTimes = [...times];
+    let hasViAvwap = false;
+    for (const s of this.shown.values()) {
+      if (isAnchoredVwap(s.config.spec) && s.config.spec.anchorPreset === "vi") {
+        hasViAvwap = true;
+        break;
+      }
+    }
+    if (!hasViAvwap) return;
+    this.timesDirty = true;
+    this.host.guard(() => {
+      for (const s of this.shown.values()) {
+        if (isAnchoredVwap(s.config.spec) && s.config.spec.anchorPreset === "vi") {
+          this.syncProIndicator(s);
+        }
       }
     });
     this.host.requestFrame();
@@ -686,15 +709,31 @@ export class IndicatorLayer {
     }
   }
 
-  private syncProIndicator(s: Shown): void {
+  private writeProLine(line: Line, pts: Point[], defer: boolean): void {
+    const hadPoints = line.points.length > 0;
+    line.points = pts;
+    line.legendDirty = true;
+    if (pts.length === 0 && !hadPoints) return;
+    if (defer) {
+      this.queue.push(line, { op: "set", points: pts });
+    } else {
+      this.queue.forget(line);
+      this.draw(line, pts);
+    }
+  }
+
+  private syncProIndicator(s: Shown, defer = false): void {
     const spec = s.config.spec;
     s.status = s.config.visible ? { kind: "ready" } : { kind: "hidden" };
     if (!s.config.visible || this.display.length === 0) return;
     if (isAnchoredVwap(spec)) {
       const anchorTime = spec.anchorPreset === "custom" && spec.anchorTime !== null
         ? spec.anchorTime
-        : resolveQuickAnchor(this.display, spec.anchorPreset === "custom" ? "open" : spec.anchorPreset);
-      if (anchorTime === null) return;
+        : resolveQuickAnchor(this.display, spec.anchorPreset === "custom" ? "open" : spec.anchorPreset, this.viTimes);
+      if (anchorTime === null) {
+        for (const line of s.lines) this.writeProLine(line, [], defer);
+        return;
+      }
       const computed = computeAnchoredVwap(this.display, anchorTime, spec.priceSource);
       for (const line of s.lines) {
         const pts: Point[] = computed.map((pt) => ({
@@ -709,18 +748,19 @@ export class IndicatorLayer {
                   ? pt.lower2
                   : pt.vwap,
         }));
-        line.points = pts;
-        if (pts.length) this.draw(line, pts);
+        this.writeProLine(line, pts, defer);
       }
       return;
     }
     if (isVolumeProfile(spec)) {
       const vp = computeBarVolumeProfile(this.display, spec.bins, spec.valueAreaPct);
-      if (vp.pocPrice === null) return;
+      if (vp.pocPrice === null) {
+        for (const line of s.lines) this.writeProLine(line, [], defer);
+        return;
+      }
       for (const line of s.lines) {
         const pts: Point[] = this.display.map((b) => ({ t: b.t, v: vp.pocPrice! }));
-        line.points = pts;
-        if (pts.length) this.draw(line, pts);
+        this.writeProLine(line, pts, defer);
       }
     }
   }
@@ -776,13 +816,18 @@ export class IndicatorLayer {
       }
     }
     const point = volumePoint(bar);
-    for (const s of this.shown.values()) if (s.config.visible && isPlainVolume(s.config.spec)) {
-      for (const line of s.lines) {
-        const prevLen = line.points.length;
-        const lastT = line.points[prevLen - 1]?.t;
-        line.points = applyToPoints(line.points, { op: "update", point });
-        this.updateLineLegend(line, s.config, prevLen, lastT, point);
-        this.queue.push(line, { op: "update", point });
+    for (const s of this.shown.values()) {
+      if (!s.config.visible) continue;
+      if (isPlainVolume(s.config.spec)) {
+        for (const line of s.lines) {
+          const prevLen = line.points.length;
+          const lastT = line.points[prevLen - 1]?.t;
+          line.points = applyToPoints(line.points, { op: "update", point });
+          this.updateLineLegend(line, s.config, prevLen, lastT, point);
+          this.queue.push(line, { op: "update", point });
+        }
+      } else if (isProPriceOverlay(s.config.spec)) {
+        this.syncProIndicator(s, true);
       }
     }
     this.advanceQuoteTotals(bar);
@@ -2028,7 +2073,7 @@ export class IndicatorLayer {
   }
 
   private redrawPriceOverlays(): void {
-    for (const s of this.shown.values()) if (usesWorker(s.config)) {
+    for (const s of this.shown.values()) if (usesWorker(s.config) || isProPriceOverlay(s.config.spec)) {
       for (const line of s.lines) if (line.priceOverlay && line.points.length) {
         this.queue.forget(line);
         this.draw(line, line.points);

@@ -1853,3 +1853,83 @@ test("drawingTargets는 자체 축을 가진 지표만 paneIndex와 configs 순�
 
   f.layer.dispose();
 });
+
+test("anchoredVwap과 volumeProfile은 advance 실시간 봉 갱신 후 flush에서 새 봉과 바뀐 값을 반영한다", () => {
+  const avwap: IndicatorConfig = {
+    id: "av1",
+    spec: { kind: "anchoredVwap", priceSource: "close", showBands: false, anchorPreset: "open", anchorTime: null },
+    panel: "price",
+    visible: true,
+    style: { colors: ["ind-1"], width: 1 },
+  };
+  const vp: IndicatorConfig = {
+    id: "vp1",
+    spec: { kind: "volumeProfile", mode: "vrvp", bins: 10, showDelta: false, valueAreaPct: 70 },
+    panel: "price",
+    visible: true,
+    style: { colors: ["ind-2"], width: 1 },
+  };
+  const f = fixture("1m", [avwap, vp], []);
+  const b0: Bar = { t: at(0), o: 100, h: 100, l: 100, c: 100, v: 10 };
+  const b1: Bar = { t: at(1), o: 110, h: 110, l: 110, c: 110, v: 10 };
+  f.layer.reset({ bars: [b0, b1], current: null, nextBefore: null });
+
+  expect(f.active).toHaveLength(2);
+  const avwapSeries = f.active[0]!;
+  const vpSeries = f.active[1]!;
+  expect(avwapSeries.data.map((d) => d.value)).toEqual([100, 105]);
+  const initialPoc = vpSeries.data[0]!.value!;
+
+  const b1Live: Bar = { t: at(1), o: 110, h: 130, l: 110, c: 130, v: 30 };
+  f.layer.advance({ bars: [b0], current: b1Live, nextBefore: null }, b1Live, "live");
+  f.layer.flush();
+
+  expect(avwapSeries.data.map((d) => d.time)).toEqual([toChartTime(at(0)), toChartTime(at(1))]);
+  expect(avwapSeries.data[1]!.value).toBeCloseTo((100 * 10 + 130 * 30) / 40, 5);
+  expect(vpSeries.data[1]!.value).not.toBe(initialPoc);
+
+  const b2: Bar = { t: at(2), o: 200, h: 200, l: 200, c: 200, v: 500 };
+  f.layer.advance({ bars: [b0, b1Live, b2], current: null, nextBefore: null }, b2, "confirmed");
+  f.layer.flush();
+
+  expect(avwapSeries.data.map((d) => d.time)).toEqual([toChartTime(at(0)), toChartTime(at(1)), toChartTime(at(2))]);
+  expect(avwapSeries.data[2]!.value).toBeCloseTo((100 * 10 + 130 * 30 + 200 * 500) / 540, 5);
+  expect(vpSeries.data).toHaveLength(3);
+  expect(vpSeries.data[2]!.value!).toBeGreaterThan(190);
+
+  f.layer.dispose();
+});
+
+test("anchoredVwap의 anchorPreset='vi'는 setViTimes로 전달된 VI 시각에 앵커링되고 변경·비움에 따라 갱신된다", () => {
+  const avwapVi: IndicatorConfig = {
+    id: "av-vi",
+    spec: { kind: "anchoredVwap", priceSource: "close", showBands: false, anchorPreset: "vi", anchorTime: null },
+    panel: "price",
+    visible: true,
+    style: { colors: ["ind-1"], width: 1 },
+  };
+  const f = fixture("1m", [avwapVi], []);
+  const b0: Bar = { t: at(0), o: 100, h: 100, l: 100, c: 100, v: 10 };
+  const b1: Bar = { t: at(1), o: 120, h: 120, l: 120, c: 120, v: 10 };
+  const b2: Bar = { t: at(2), o: 140, h: 140, l: 140, c: 140, v: 10 };
+  f.layer.reset({ bars: [b0, b1, b2], current: null, nextBefore: null });
+
+  const series = f.active[0]!;
+  expect(series.data).toEqual([]);
+
+  f.layer.setViTimes([at(1) - 10]);
+  expect(series.data.filter((d) => d.value !== undefined).map((d) => [d.time, d.value])).toEqual([
+    [toChartTime(at(1)), 120],
+    [toChartTime(at(2)), 130],
+  ]);
+
+  f.layer.setViTimes([at(1) - 10, at(2) - 5]);
+  expect(series.data.filter((d) => d.value !== undefined).map((d) => [d.time, d.value])).toEqual([
+    [toChartTime(at(2)), 140],
+  ]);
+
+  f.layer.setViTimes([]);
+  expect(series.data).toEqual([]);
+
+  f.layer.dispose();
+});
