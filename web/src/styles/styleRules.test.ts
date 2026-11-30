@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DENSITY_SCALE } from "../persist/density";
-import { findDensityScaleViolations, findStickyStripBgViolations, findUi2Violations, findUndefinedTokens, findWindowRowFontSizeViolations, folderOf, type SourceFile } from "./styleRules";
+import { findDensityScaleViolations, findLadderScaleViolations, findStickyStripBgViolations, findUi2Violations, findUndefinedTokens, findWindowRowFontSizeViolations, folderOf, type SourceFile } from "./styleRules";
 
 const TOKENS_PATH = "/src/styles/tokens.css";
 const TOKENS_TEXT = ":root { --text: #fff; --size-3: 3px; }";
@@ -168,13 +168,16 @@ describe("붙박이 면 배경 규칙", () => {
 
 describe("창 행 글자 크기 토큰 규칙", () => {
   it("창 행 선택자에 행 역할·호가 토큰 밖의 글자 크기를 쓰면 잡는다", () => {
-    expect(findWindowRowFontSizeViolations([{ path: "/src/a.css", text: ".scn-row { font-size: var(--fs-xs); } .tr-row { font-size: var(--fs-row-1); }" }])).toEqual([
+    expect(findWindowRowFontSizeViolations([{ path: "/src/a.css", text: ".scn-row { font-size: var(--fs-xs); } .tr-row { font-size: var(--fs-row-1); } .pg-gap { font-size: var(--fs-xs); } .tr-gap { font-size: var(--fs-xs); } .pm-day-row { font-size: var(--fs-xs); }" }])).toEqual([
       { path: "/src/a.css", rule: "창 행 글자 크기 토큰", detail: ".scn-row: var(--fs-xs)" },
       { path: "/src/a.css", rule: "창 행 글자 크기 토큰", detail: ".tr-row: var(--fs-row-1)" },
+      { path: "/src/a.css", rule: "창 행 글자 크기 토큰", detail: ".pg-gap: var(--fs-xs)" },
+      { path: "/src/a.css", rule: "창 행 글자 크기 토큰", detail: ".tr-gap: var(--fs-xs)" },
+      { path: "/src/a.css", rule: "창 행 글자 크기 토큰", detail: ".pm-day-row: var(--fs-xs)" },
     ]);
     expect(findWindowRowFontSizeViolations([{
       path: "/src/a.css",
-      text: ".scn-row { font-size: var(--list-fs); } .tr-row { font-size: var(--fs-row); } .br-row { font-size: var(--fs-row-sub); } .thm-row { font-size: var(--fs-row-note); } .mw-lr { font-size: var(--mw-row-fs, var(--fs-b)); } .pg-table { font-size: var(--mw-card-fs, var(--fs-xs)); }",
+      text: ".scn-row { font-size: var(--list-fs); } .tr-row { font-size: var(--fs-row); } .br-row { font-size: var(--fs-row-sub); } .thm-row { font-size: var(--fs-row-note); } .pg-gap { font-size: var(--fs-row-note); } .tr-gap { font-size: var(--fs-row-note); } .pm-day-row { font-size: var(--fs-row-note); } .mw-lr { font-size: var(--mw-row-fs, var(--fs-b)); } .pg-table { font-size: var(--mw-card-fs, var(--fs-xs)); }",
     }])).toEqual([]);
   });
 
@@ -212,5 +215,20 @@ describe("밀도 표 정합", () => {
     const tokensText = rawSources[TOKENS_PATH];
     expect(tokensText).toBeDefined();
     expect(findDensityScaleViolations(TOKENS_PATH, tokensText!, DENSITY_SCALE)).toEqual([]);
+  });
+
+  it("market-window.css 7단계 호가 블록이 tokens.css 표(--fs-row-N·--fs-row-sub-N)와 DENSITY_SCALE에 일치한다", () => {
+    const tokensText = rawSources[TOKENS_PATH];
+    const marketWindowPath = "/src/styles/market-window.css";
+    const marketWindowText = rawSources[marketWindowPath];
+    expect(tokensText).toBeDefined();
+    expect(marketWindowText).toBeDefined();
+    expect(findLadderScaleViolations(marketWindowPath, marketWindowText!, tokensText!, DENSITY_SCALE)).toEqual([]);
+    expect(marketWindowText).toMatch(/@media \(width < 48rem\), \(\(height < 30rem\) and \(pointer: coarse\)\)\s*\{[^}]*--mw-row-h:\s*var\(--touch-min\)/);
+    const drifted = marketWindowText!.replace("--mw-row-fs:var(--fs-row-3);", "--mw-row-fs:var(--fs-s);");
+    expect(findLadderScaleViolations(marketWindowPath, drifted, tokensText!, DENSITY_SCALE).map((violation) => violation.detail)).toEqual([
+      "compact --mw-row-fs: var(--fs-s) !== var(--fs-row-3)",
+      "compact --mw-row-fs: 12 !== 13px",
+    ]);
   });
 });
