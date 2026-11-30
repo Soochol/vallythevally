@@ -452,6 +452,9 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
     tokio::spawn(daily_maintenance(state.clone()));
     tokio::spawn(crate::account::sync::run(state.clone()));
     tokio::spawn(crate::collector::run(state.clone()));
+    if let Some(shared) = &config.shared_data {
+        state.shared_data.poll_once(&shared.dir).await;
+    }
     state.shared_data.start(config.shared_data.as_ref());
     let collector_paths = crate::shared_data::CollectorPaths::from_config(config);
     if let Some(dir) = collector_paths.hoga_dir() {
@@ -475,7 +478,7 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
     }
     if let Some(shared) = &config.shared_data {
         state.screener.read_shared_snapshots(state.shared_data.clone(), config.screener_snapshot_stale_limit);
-        state.screener.keep_calendar_fresh();
+        state.screener.keep_calendar_fresh().await;
         tracing::info!(path = %shared.dir.display(), "공용 자료 폴더를 연결했습니다");
     }
     crate::market_overview::start(state.clone(), config.market_samples_dir.clone());

@@ -857,3 +857,35 @@ async fn a_kis_daily_series_that_reached_its_origin_asks_only_the_latest_window_
     assert!(shown[0] >= 29 && shown.iter().all(|&n| n == shown[0]), "부를 때마다 같은 봉을 받는다: {shown:?}");
     assert_eq!(requests, [2, 1, 1], "끝에 닿은 뒤의 새로고침은 최신 창 하나만 받는다");
 }
+
+#[tokio::test(start_paused = true)]
+async fn kis_index_chart_calendar_stops_when_more_is_true_without_progress_or_empty() {
+    let day = friday_morning().kst_date();
+    let key = SeriesKey { feed: Feed::Index(IndexCode::KOSPI), period: Period::Day };
+    for empty_followup in [false, true] {
+        let rig = rig_at(friday_morning(), synthetic_master(), move |sent| {
+            let row = |date: &str| format!(r#"{{"stck_bsop_date":"{date}","bstp_nmix_prpr":"2705.38","bstp_nmix_oprc":"2700.00","bstp_nmix_hgpr":"2710.10","bstp_nmix_lwpr":"2690.55","acml_vol":"300"}}"#);
+            if sent.tr_cont.is_none() || !empty_followup {
+                ok_more(format!(r#"{{"rt_cd":"0","output2":[{},{}]}}"#, row("20261119"), row("20261118")), true)
+            } else {
+                ok_more(r#"{"rt_cd":"0","output2":[]}"#.to_owned(), true)
+            }
+        });
+        let source: &dyn MarketSource = rig.market.as_ref();
+        let first = source.chart_page(key, day, None, Priority::Screen, MergeScope::Shared).await.unwrap();
+        assert!(first.next.is_some());
+        let second = source.chart_page(key, day, first.next, Priority::Screen, MergeScope::Shared).await.unwrap();
+        assert_eq!(second.next, None, "empty_followup={empty_followup}");
+
+        let symbols = ready_directory(&rig.market).await;
+        let market = Arc::try_unwrap(rig.market).ok().expect("한 곳에서만 쓴다");
+        let transport = rig.transport.clone();
+        let service = BarService::new(market, symbols, rig.clock.clone());
+        let before = transport.sent_to(KisApiId::IndexChart).len();
+        let page = service.page(key, None, 100).await.unwrap();
+        assert_eq!(page.bars.len(), 2);
+        assert_eq!(page.next_before, None);
+        let calls = transport.sent_to(KisApiId::IndexChart).len() - before;
+        assert!(calls <= 4, "empty_followup={empty_followup} calls={calls}");
+    }
+}
