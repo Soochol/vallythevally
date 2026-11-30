@@ -2,30 +2,73 @@ import { useEffect, useRef, useState } from "react";
 import { useMediaQuery } from "../../lib/media";
 import { useAccountStore } from "../../stores/account";
 import { BrandWordmark } from "../brand";
-import { PageShortcuts } from "./PageShortcuts";
 import { LandingBar } from "./LandingBar";
+import { LoginPopover } from "./LoginPopover";
+import { PageShortcuts } from "./PageShortcuts";
 import { ScrollStory } from "./ScrollStory";
+import { chapterScrollTop } from "./scrollProgress";
 import { SERVER_NOTES } from "./slides";
+import { useLoginStart } from "./useLoginStart";
 import { useScrollStory } from "./useScrollStory";
 
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+
+type LoginTrigger = "bar" | "cta";
 
 export function Landing() {
   const signedOut = useAccountStore((s) => s.status?.state === "signed_out");
   const [failure] = useState(() => useAccountStore.getState().loginFailure);
   useEffect(() => useAccountStore.getState().showLoginFailure(null), []);
   const reduced = useMediaQuery(REDUCED_MOTION_QUERY);
+  const [loginSource, setLoginSource] = useState<LoginTrigger | null>(() => (failure !== null ? "bar" : null));
   const container = useRef<HTMLDivElement>(null);
   const story = useRef<HTMLElement>(null);
-  useScrollStory(container, story, !reduced);
+  const barLogin = useRef<HTMLButtonElement>(null);
+  const ctaLogin = useRef<HTMLButtonElement>(null);
+  const noteRef = useRef<HTMLElement>(null);
+  const { leaving, error, login } = useLoginStart();
+  const step = useScrollStory(container, story, !reduced);
+
+  const toggleLogin = (source: LoginTrigger) => {
+    setLoginSource((current) => (current === source ? null : source));
+  };
+
+  const selectStep = (index: number) => {
+    const scroller = container.current;
+    const pin = story.current?.parentElement;
+    if (!scroller || !pin) return;
+    scroller.scrollTo({
+      top: chapterScrollTop(index, pin.offsetTop, pin.offsetHeight, scroller.clientHeight),
+      behavior: "smooth",
+    });
+  };
+
+  const viewNote = () => {
+    noteRef.current?.scrollIntoView({ behavior: reduced ? "auto" : "smooth" });
+  };
 
   return (
     <div ref={container} data-testid="landing" className="landing">
-      <LandingBar initialFailure={failure} signedOut={signedOut} />
+      <LandingBar
+        signedOut={signedOut}
+        loginOpen={loginSource === "bar"}
+        loginRef={barLogin}
+        onToggleLogin={() => toggleLogin("bar")}
+      />
       <main>
-        <ScrollStory reduced={reduced} storyRef={story} />
+        <ScrollStory
+          reduced={reduced}
+          step={step}
+          storyRef={story}
+          signedOut={signedOut}
+          ctaLoginRef={ctaLogin}
+          ctaLoginOpen={loginSource === "cta"}
+          onToggleCtaLogin={() => toggleLogin("cta")}
+          onSelectStep={selectStep}
+          onViewNote={viewNote}
+        />
         {!signedOut && <PageShortcuts />}
-        <section aria-label="키와 개인정보" className="landing-note-wrap">
+        <section id="landing-note" ref={noteRef} aria-label="키와 개인정보" className="landing-note-wrap">
           <div className="landing-note">
             <h2 className="landing-note-title">서버에 가는 것은<br />셋업뿐입니다.</h2>
             <dl className="landing-note-list">
@@ -43,6 +86,17 @@ export function Landing() {
         <BrandWordmark className="text-m text-text-2" />
         <span>시세는 사용자 PC의 키움 REST API 연결에서만 가져옵니다.</span>
       </footer>
+      {signedOut && loginSource !== null && (
+        <LoginPopover
+          key={loginSource}
+          anchor={loginSource === "cta" ? ctaLogin : barLogin}
+          failure={failure}
+          leaving={leaving}
+          error={error}
+          onLogin={(provider) => void login(provider)}
+          onClose={() => setLoginSource(null)}
+        />
+      )}
     </div>
   );
 }
