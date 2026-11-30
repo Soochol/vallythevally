@@ -1,5 +1,7 @@
 # 공용 서버의 공개 입구는 Cloudflare Tunnel로 여는 `https://tikk.trading`이다
 
+- (2026-11-30 개정) Cloudflare Tunnel과 `https://tikk.trading`은 정적 자산과 로그인·문서 API의 입구로 남는다. 실시간(`rt.`), 계좌·주문(`gw.`), 키 봉투, 금고 번들(`vault.`)은 Cloudflare를 지나지 않고 서울 원본이 TLS를 직접 끝낸다. 그래서 아래 받아들일 한계(엣지 평문)는 이 길에 미치지 않는다. [ADR 0060](0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md).
+
 [ADR 0040](0040-the-public-listener-serves-browser-logins-and-shared-data-apart-from-the-operator-listener.md)은 공개 리스너의 인터넷 입구로 Tailscale Funnel을 전제했고, [ADR 0036](0036-remote-access-goes-through-tailscale-serve-and-a-configured-tailnet-name.md)의 tailnet 이름 규칙과 맞물려 `*.ts.net` 호스트 이름을 쓰기로 했다. [ADR 0045](0045-desktop-app-runs-a-personal-engine-and-the-server-keeps-login-and-shared-data.md)와 [ADR 0048](0048-personal-engine-child-process-run-secret-keychain-and-loopback-login.md)에서 웹 공개판은 운영하지 않기로 정해, 공개 리스너는 데스크톱 앱이 붙는 **공용 서버**의 입구로 남는다.
 
 Tailscale Funnel은 `*.ts.net` 호스트 이름만 내보내므로 사용자 도메인 `tikk.trading`을 연결할 수 없다. Google·네이버 OAuth 동의 화면과 검수에서도 소유한 도메인이 필요하다. 사용자가 2026-11-30에 핸드오프 제안을 승인해 공용 서버의 공개 입구를 Cloudflare Tunnel과 `https://tikk.trading`으로 확정했다.
