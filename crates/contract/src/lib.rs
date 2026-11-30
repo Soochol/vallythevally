@@ -4,6 +4,7 @@ pub mod documents;
 pub mod envelope;
 pub mod feed;
 pub mod gateway;
+pub mod ingest;
 pub mod secret;
 pub mod session;
 pub mod ticket;
