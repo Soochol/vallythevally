@@ -2,6 +2,7 @@
 
 mod aggregate;
 mod bar;
+mod fresh_wall;
 mod listing;
 mod micro;
 mod period;
@@ -12,6 +13,7 @@ mod trade;
 
 pub use aggregate::{Aggregator, Applied, CurrentBar, IgnoreReason, SeedBoundary, aggregate};
 pub use bar::{BarSource, ConfirmedBar, Ohlcv, OhlcvError, SeriesKey};
+pub use fresh_wall::{FRESH_WALL_DEFAULT_WINDOW_MS, FreshWall, FreshWallChange, FreshWallConfig, FreshWallTracker};
 pub use listing::{AuditStatus, Listing, ListingRow, classify};
 pub use micro::{BookSideLevel, MicroConfig, MicroEvent, MicroEventDetector, MicroEventKind, MicroSide, OfiSnapshot};
 pub use period::{Bucket, CLOSE_GRACE_SECS, Period, PeriodError, SESSION_CLOSE, SESSION_OPEN};

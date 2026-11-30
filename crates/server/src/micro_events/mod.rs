@@ -159,19 +159,19 @@ fn compute_and_cache_store_day(
     Ok(Some(events))
 }
 
-struct StoredBook {
-    recv_ms: i64,
-    asks: [BookSideLevel; BOOK_DEPTH],
-    bids: [BookSideLevel; BOOK_DEPTH],
+pub(crate) struct StoredBook {
+    pub(crate) recv_ms: i64,
+    pub(crate) asks: [BookSideLevel; BOOK_DEPTH],
+    pub(crate) bids: [BookSideLevel; BOOK_DEPTH],
 }
 
-struct StoredTrade {
-    recv_ms: i64,
-    price_won: u64,
-    signed_qty: i64,
+pub(crate) struct StoredTrade {
+    pub(crate) recv_ms: i64,
+    pub(crate) price_won: u64,
+    pub(crate) signed_qty: i64,
 }
 
-fn normalize_gaps(gaps_ms: &[(i64, i64)]) -> Vec<(i64, i64)> {
+pub(crate) fn normalize_gaps(gaps_ms: &[(i64, i64)]) -> Vec<(i64, i64)> {
     let mut intervals: Vec<(i64, i64)> = gaps_ms.iter().copied().filter(|&(from_ms, to_ms)| to_ms > from_ms).collect();
     intervals.sort_unstable();
     let mut merged: Vec<(i64, i64)> = Vec::with_capacity(intervals.len());
@@ -188,15 +188,19 @@ fn normalize_gaps(gaps_ms: &[(i64, i64)]) -> Vec<(i64, i64)> {
 }
 
 fn reset_if_crossed_gap(detector: &mut MicroEventDetector, gaps: &[(i64, i64)], gap_idx: &mut usize, prev_ms: Option<i64>, curr_ms: i64) {
+    if crossed_gap(gaps, gap_idx, prev_ms, curr_ms) {
+        detector.reset();
+    }
+}
+
+pub(crate) fn crossed_gap(gaps: &[(i64, i64)], gap_idx: &mut usize, prev_ms: Option<i64>, curr_ms: i64) -> bool {
     let Some(prev) = prev_ms else {
-        return;
+        return false;
     };
     while *gap_idx < gaps.len() && gaps[*gap_idx].1 <= prev {
         *gap_idx += 1;
     }
-    if *gap_idx < gaps.len() && curr_ms > gaps[*gap_idx].0 {
-        detector.reset();
-    }
+    *gap_idx < gaps.len() && curr_ms > gaps[*gap_idx].0
 }
 
 fn compute_store_day(day_dir: &Path, date: KstDate, stock_code: &str, buckets: u64, gaps_ms: &[(i64, i64)]) -> Result<Vec<MicroEvent>, String> {
@@ -239,7 +243,7 @@ fn compute_store_day(day_dir: &Path, date: KstDate, stock_code: &str, buckets: u
     Ok(out)
 }
 
-fn query_books(conn: &Connection, path: &Path, symbol: &str, day_start_ms: i64, day_end_ms: i64) -> Result<Vec<StoredBook>, String> {
+pub(crate) fn query_books(conn: &Connection, path: &Path, symbol: &str, day_start_ms: i64, day_end_ms: i64) -> Result<Vec<StoredBook>, String> {
     let path_text = path_str(path)?;
     let mut stmt = conn.prepare(BOOK_EVENTS_QUERY).map_err(|e| format!("미시 이벤트 호가 조회 준비 실패({path_text}): {e}"))?;
     let rows = stmt
@@ -267,7 +271,7 @@ fn query_books(conn: &Connection, path: &Path, symbol: &str, day_start_ms: i64, 
     Ok(out)
 }
 
-fn query_trades(conn: &Connection, path: &Path, symbol: &str, day_start_ms: i64, day_end_ms: i64) -> Result<Vec<StoredTrade>, String> {
+pub(crate) fn query_trades(conn: &Connection, path: &Path, symbol: &str, day_start_ms: i64, day_end_ms: i64) -> Result<Vec<StoredTrade>, String> {
     let path_text = path_str(path)?;
     let mut stmt = conn.prepare(TRADE_EVENTS_QUERY).map_err(|e| format!("미시 이벤트 체결 조회 준비 실패({path_text}): {e}"))?;
     let rows = stmt
