@@ -2,7 +2,7 @@ import type { BookReplayMeta } from "../../api/generated/BookReplayMeta";
 import type { BookReplayMinuteCheckpoint } from "../../api/generated/BookReplayMinuteCheckpoint";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { bookReplaySpanUrl } from "../../api/bookReplay";
-import { BIG_TRADE_WON } from "../trades/tape";
+import { minAmountWon } from "../trades/tape";
 import {
   EVENT_KIND_BOOK,
   EVENT_KIND_PROGRAM,
@@ -155,7 +155,7 @@ const MAX_ALL_TAPE_LIMIT = 5_000;
 const INITIAL_FILTER_TAPE_LIMIT = 200;
 const LOAD_MORE_FILTER_STEP = 200;
 const MAX_FILTER_TAPE_LIMIT = 2_000;
-const MIN_BIG_INDEX_WON = BIG_TRADE_WON;
+const MIN_BIG_INDEX_WON = minAmountWon("30m");
 const BACKFILL_CONCURRENCY = 2;
 const FLASH_DURATION_MS = 240;
 const HIT_DURATION_MS = 220;

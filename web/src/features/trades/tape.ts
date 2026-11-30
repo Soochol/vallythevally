@@ -4,7 +4,6 @@ import type { TradeTape } from "../../api/generated/TradeTape";
 import type { Venue } from "../../api/generated/Venue";
 
 export const MAX_TAPE_ROWS = 500;
-export const BIG_TRADE_WON = 30_000_000;
 export const RECENT_RATIO_ROWS = 100;
 
 export const MIN_AMOUNT_OPTIONS = [
@@ -121,8 +120,6 @@ export function formatSecond(second: number): string {
 const sideOf = (signedQuantity: number): TradeSide => (signedQuantity > 0 ? "buy" : signedQuantity < 0 ? "sell" : "none");
 
 export const amountWon = (row: Pick<TradeRow, "price" | "quantity">): number => row.price * row.quantity;
-
-export const isBigTrade = (row: Pick<TradeRow, "price" | "quantity">): boolean => amountWon(row) >= BIG_TRADE_WON;
 
 export function matchesVenue(row: TradeRow, venue: Venue): boolean {
   if (venue === "combined") return true;

@@ -8,7 +8,7 @@ import { useStableCallback } from "../../lib/useStableCallback";
 import { createValueStore, useStoreValue } from "../../lib/valueStore";
 import { useMockEnvironment } from "../../stores/kiwoomLink";
 import { useLayoutStore } from "../../stores/layout";
-import { useLadderDensity, useOrderSettings, useUiStore } from "../../stores/ui";
+import { useLadderDensity, useOrderSettings, useTradeHighlightTiers, useUiStore } from "../../stores/ui";
 import { useCallAuctionSession } from "../../stores/callAuctionSession";
 import { exitActiveReplay } from "../../stores/tickReplay";
 import { useViSession } from "../../stores/viSession";
@@ -192,9 +192,10 @@ function OrderBody({
         : buildLadderRows(heldLadder.prices, liveQuotes, heldLadder.sidesSplit)
       : [];
   const rows = replay.kind === "past" ? market.pastRows : liveRows;
+  const highlightTiers = useTradeHighlightTiers();
   const pastRowSlots = useMemo(
-    () => (replay.kind === "past" ? { bottomLeft: replayTradeSlot(replay.trades, market.headPreviousClose) } : undefined),
-    [replay, market.headPreviousClose],
+    () => (replay.kind === "past" ? { bottomLeft: replayTradeSlot(replay.trades, market.headPreviousClose, highlightTiers) } : undefined),
+    [replay, market.headPreviousClose, highlightTiers],
   );
   const infoSlots = replay.kind === "live" ? placeInfoItems(rows, market.info, expectedItemsOnPage(infoPager.page, market.expected, feed.previousClose, infoPager.flipped)) : [];
   const averagePrice = settings.averageDot ? averageRowPrice(rows.map((row) => row.price), holding?.averagePrice ?? null) : null;
@@ -294,7 +295,7 @@ function OrderBody({
         {replay.kind === "none" ? (
           <EmptyState title={replay.reason} />
         ) : shownLadder ? (
-          <OrderLadder rows={rows} previousClose={market.headPreviousClose} groups={data.groups} writable={writable} replayLocked={replayLocked} onReplayBlocked={commands.notifyReplayLocked} onReplayUnlock={exitActiveReplay} previewQuantity={quantity} buyRatio={buyRatioActive} buying={data.capacity.buying} hover={hover} averagePrice={averagePrice} dayPrices={replay.kind === "past" ? replay.dayPrices : feed.dayPrices} divider={settings.divider} rateShown={settings.rate} rowHeightPx={rowHeightPx} explorerOn={explorerOn} explorerUnavailable={replayViewingPast || referencePrice === null || fullPrices === null} explorerTitle={replayViewingPast ? undefined : fullPrices === null ? EXPLORER_UNAVAILABLE : undefined} onToggleExplorer={toggleExplorer} explorerCenterPrice={explorerOn ? referencePrice : null} ladder={ladder} drag={drag} expectedPrice={market.expected?.price ?? null} headerOverlay={headerOverlay} rowSlots={replay.kind === "past" ? pastRowSlots : { infoCard: infoSlot(infoSlots, infoPager), bottomLeft: tradeSlot(trades, feed.previousClose) }} actions={ladderActions} />
+          <OrderLadder rows={rows} previousClose={market.headPreviousClose} groups={data.groups} writable={writable} replayLocked={replayLocked} onReplayBlocked={commands.notifyReplayLocked} onReplayUnlock={exitActiveReplay} previewQuantity={quantity} buyRatio={buyRatioActive} buying={data.capacity.buying} hover={hover} averagePrice={averagePrice} dayPrices={replay.kind === "past" ? replay.dayPrices : feed.dayPrices} divider={settings.divider} rateShown={settings.rate} rowHeightPx={rowHeightPx} explorerOn={explorerOn} explorerUnavailable={replayViewingPast || referencePrice === null || fullPrices === null} explorerTitle={replayViewingPast ? undefined : fullPrices === null ? EXPLORER_UNAVAILABLE : undefined} onToggleExplorer={toggleExplorer} explorerCenterPrice={explorerOn ? referencePrice : null} ladder={ladder} drag={drag} expectedPrice={market.expected?.price ?? null} headerOverlay={headerOverlay} rowSlots={replay.kind === "past" ? pastRowSlots : { infoCard: infoSlot(infoSlots, infoPager), bottomLeft: tradeSlot(trades, feed.previousClose, highlightTiers) }} actions={ladderActions} />
         ) : feed.snapshotFailed ? (
           <ErrorState message="호가를 불러오지 못했습니다" retry={feed.retry} />
         ) : (

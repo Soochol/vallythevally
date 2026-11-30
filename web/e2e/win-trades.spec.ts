@@ -80,9 +80,16 @@ test("당일 체결을 먼저 구독한 뒤 조회하고 겹치는 행은 실시
   emit(scenario, sub, [live("10:00:05", 71_500, 3_000, "krx")]);
   await expect(rows(page).first()).toContainText("10:00:05");
   await expect(rows(page).first()).not.toContainText("대량");
-  await expect(rows(page).first().locator(".tr-qty")).toHaveCSS("font-weight", "700");
+  await expect(rows(page).first()).toHaveAttribute("data-hl", "2");
+  await expect(rows(page).first().locator(".tr-qty")).toHaveCSS("font-weight", "400");
   await expect(rows(page).first().locator(".tr-qty")).toHaveText("3,000");
-  await expect(page.locator(".tr-qty-bar, .tr-big")).toHaveCount(0);
+
+  emit(scenario, sub, [live("10:00:06", 71_500, 5_000, "krx")]);
+  await expect(rows(page).first()).toContainText("10:00:06");
+  await expect(rows(page).first()).toHaveAttribute("data-hl", "3");
+  await expect(rows(page).first().locator(".tr-qty")).toHaveCSS("font-weight", "700");
+  await expect(rows(page).first().locator(".tr-qty")).toHaveText("5,000");
+  await expect(page.locator(".tr-qty-bar, .tr-big, [data-big]")).toHaveCount(0);
 });
 
 test("KRX를 고르면 NXT 체결이 보이지 않는다", async ({ page, scenario }) => {

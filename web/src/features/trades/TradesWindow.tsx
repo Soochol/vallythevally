@@ -4,7 +4,7 @@ import type { Venue } from "../../api/generated/Venue";
 import type { WindowId } from "../../layout/kinds";
 import { formatDecimal } from "../../lib/format";
 import { marketSocket } from "../../stores/realtime";
-import { useVenue } from "../../stores/ui";
+import { useTradeHighlightTiers, useVenue } from "../../stores/ui";
 import { resolveReplayPreviousClose } from "../book-replay/replay";
 import { useTradesReplay } from "../book-replay/useTradesReplay";
 import { useBookReplayEnabled, useWorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
@@ -29,6 +29,7 @@ export function TradesWindow({ id }: { id: WindowId }) {
 
 function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue: Venue }) {
   const windowVisible = useWindowVisible();
+  const highlightTiers = useTradeHighlightTiers();
   const replayEnabled = useBookReplayEnabled(code, id);
   const cursor = useWorkspaceReplayCursor(code, id);
   const isLive = cursor.kind === "live";
@@ -102,7 +103,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
                     끊김 {formatSecond(entry.fromSecond)}{entry.toSecond === null ? " · 이어지기를 기다립니다" : ` → 이어짐 ${formatSecond(entry.toSecond)}`}
                   </div>
                 ) : (
-                  <TradeRow key={entry.key} row={entry} previousClose={previousClose} />
+                  <TradeRow key={entry.key} row={entry} previousClose={previousClose} tiersWon={highlightTiers} />
                 ),
               )}
             </div>

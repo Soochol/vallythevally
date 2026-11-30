@@ -1,10 +1,11 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
+import { DEFAULT_TRADE_HIGHLIGHT, NO_TIERS } from "../trades/highlight";
 import type { TradeRow } from "../trades/tape";
 import { emptyTape, tapeReducer, type TapeAction } from "../trades/tape";
 import { tradeHistoryPath } from "../trades/useTradeTape";
-import { infoSlot, scrollAction, tradeSlot } from "./LadderSlots";
+import { infoSlot, replayTradeSlot, scrollAction, tradeSlot } from "./LadderSlots";
 import { buildLadder } from "./ladder";
 import { PriceLadder, priceTone } from "./PriceLadder";
 import { expectedInfoItems, placeInfoItems, quoteInfoItems } from "./quoteInfo";
@@ -12,7 +13,8 @@ import { tradeRows } from "./recentTrades";
 
 const trade = (price: number, side: TradeRow["side"], key = `l${price}`): TradeRow => ({ kind: "trade", key, origin: "live", secondOfDay: 0, price, quantity: 12, side, venue: "krx", receivedAt: 0 });
 const noop = () => {};
-const renderBox = (trades: TradeRow[], previousClose: number | null) => renderToStaticMarkup(tradeSlot({ strength: 101.5, sameTimeRatio: null, lastTrade: null, trades, hold: noop, release: noop }, previousClose)() as never);
+const renderBox = (trades: TradeRow[], previousClose: number | null, tiersWon: readonly number[] = DEFAULT_TRADE_HIGHLIGHT.tiersWon) =>
+  renderToStaticMarkup(tradeSlot({ strength: 101.5, sameTimeRatio: null, lastTrade: null, trades, hold: noop, release: noop }, previousClose, tiersWon)() as never);
 const priceToneOf = (html: string, price: number) => new RegExp(`data-price="${price}"[^>]*><span class="mw-trade-price" data-tone="(\\w+)"`).exec(html)?.[1];
 
 test("체결 행은 방향을 data-side로 싣고 수량 색은 그 값으로 칠해지며 방향 없는 체결도 행으로 나온다", () => {
@@ -109,4 +111,21 @@ test("정보란과 체결강도는 좁은 폭용 짧은 라벨을 data-short로 
   expect(html1).toContain('<span data-short="시총"><i>시가총액</i></span>');
   const boxHtml = renderBox([trade(70100, "buy")], 70000);
   expect(boxHtml).toContain('<span class="mw-strength-name" data-short="강도"><i>체결강도</i></span>');
+});
+
+test("사다리 실시간·복기 체결 행은 금액 티어에 따라 data-hl을 붙이고 비활성(NO_TIERS)이면 생략한다", () => {
+  const rows: TradeRow[] = [
+    { ...trade(100_000, "buy", "t0"), quantity: 299 },
+    { ...trade(100_000, "buy", "t1"), quantity: 300 },
+    { ...trade(100_000, "sell", "t2"), quantity: 1_000 },
+    { ...trade(100_000, "none", "t3"), quantity: 3_000 },
+  ];
+  const liveHtml = renderBox(rows, 100_000);
+  const replayHtml = renderToStaticMarkup(replayTradeSlot(rows, 100_000, DEFAULT_TRADE_HIGHLIGHT.tiersWon)() as never);
+  for (const html of [liveHtml, replayHtml]) {
+    expect(html.match(/data-hl="[123]"/g)).toEqual(['data-hl="1"', 'data-hl="2"', 'data-hl="3"']);
+    expect(html).not.toContain("data-big");
+  }
+  expect(renderBox(rows, 100_000, NO_TIERS)).not.toContain("data-hl");
+  expect(renderToStaticMarkup(replayTradeSlot(rows, 100_000, NO_TIERS)() as never)).not.toContain("data-hl");
 });
