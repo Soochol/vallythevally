@@ -1,23 +1,19 @@
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { isSharedAudioRunning, subscribeAudioRunning } from "../../lib/sound/tonePlayer";
 import { parseWonInput } from "../../lib/won";
 import { previewTradeSound, primeTradeSound } from "../../stores/tradeSound";
-import { useTradeHighlight, useUiStore } from "../../stores/ui";
+import { useLastCustomHighlightWon, useTradeHighlight, useUiStore } from "../../stores/ui";
 import { Segmented, type SegmentOption } from "../market-window/parts";
 import {
-  clampSoundFrom,
-  formatTierWon,
+  formatThresholdWon,
   HIGHLIGHT_PRESETS,
-  isValidTiersWon,
-  MAX_TIERS,
-  nextTierWon,
+  isValidThresholdWon,
   presetOf,
   type HighlightPresetKey,
-  type HighlightTier,
 } from "./highlight";
 
 type PresetChoice = HighlightPresetKey | "custom";
-type SoundChoice = "0" | "1" | "2" | "3";
+type SoundChoice = "off" | "on";
 
 const PRESET_OPTIONS: readonly SegmentOption<PresetChoice>[] = [
   ...HIGHLIGHT_PRESETS.map((preset) => ({ value: preset.key as PresetChoice, label: preset.label })),
@@ -26,27 +22,12 @@ const PRESET_OPTIONS: readonly SegmentOption<PresetChoice>[] = [
 
 const ALL_PRESET_CHOICES: readonly PresetChoice[] = PRESET_OPTIONS.map((option) => option.value);
 
-const SOUND_CHOICE_TO_TIER: Readonly<Record<SoundChoice, HighlightTier>> = {
-  "0": 0,
-  "1": 1,
-  "2": 2,
-  "3": 3,
-};
+const SOUND_OPTIONS: readonly SegmentOption<SoundChoice>[] = [
+  { value: "off", label: "끄기" },
+  { value: "on", label: "켜기" },
+];
 
-function soundChoiceOf(tier: HighlightTier): SoundChoice {
-  return String(tier) as SoundChoice;
-}
-
-function soundOptions(tierCount: number): readonly SegmentOption<SoundChoice>[] {
-  const options: SegmentOption<SoundChoice>[] = [{ value: "0", label: "끄기" }];
-  for (let tier = 1; tier <= tierCount; tier += 1) {
-    options.push({
-      value: soundChoiceOf(tier as HighlightTier),
-      label: tier === tierCount ? `${tier}단만` : `${tier}단 이상`,
-    });
-  }
-  return options;
-}
+const ALL_SOUND_CHOICES: readonly SoundChoice[] = SOUND_OPTIONS.map((option) => option.value);
 
 interface Props {
   readonly standalone?: boolean;
@@ -54,83 +35,62 @@ interface Props {
 
 export function TradeHighlightField({ standalone = false }: Props) {
   const highlight = useTradeHighlight();
+  const lastCustomWon = useLastCustomHighlightWon();
   const setHighlight = useUiStore((s) => s.setTradeHighlight);
   const audioRunning = useSyncExternalStore(subscribeAudioRunning, isSharedAudioRunning, () => false);
-  const [drafts, setDrafts] = useState<Readonly<Record<number, string>>>({});
-  const [invalidMap, setInvalidMap] = useState<Readonly<Record<number, boolean>>>({});
-  const firstInput = useRef<HTMLInputElement>(null);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [invalid, setInvalid] = useState(false);
+  const [customMode, setCustomMode] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const pendingSelect = useRef(false);
+
+  useLayoutEffect(() => {
+    if (!pendingSelect.current) return;
+    pendingSelect.current = false;
+    inputRef.current?.select();
+  });
 
   const clearEdits = () => {
-    setDrafts({});
-    setInvalidMap({});
+    setDraft(null);
+    setInvalid(false);
   };
 
   const applyPreset = (choice: PresetChoice) => {
+    clearEdits();
     if (choice === "custom") {
-      firstInput.current?.focus();
+      setCustomMode(true);
+      if (lastCustomWon !== null && lastCustomWon !== highlight.thresholdWon) {
+        setHighlight({ ...highlight, thresholdWon: lastCustomWon });
+      }
+      pendingSelect.current = true;
+      inputRef.current?.focus();
+      inputRef.current?.select();
       return;
     }
     const preset = HIGHLIGHT_PRESETS.find((item) => item.key === choice);
     if (!preset) return;
-    clearEdits();
-    setHighlight({
-      ...highlight,
-      tiersWon: preset.tiersWon,
-      soundFrom: clampSoundFrom(highlight.soundFrom, preset.tiersWon.length),
-    });
+    setCustomMode(false);
+    setHighlight({ ...highlight, thresholdWon: preset.thresholdWon });
   };
 
-  const addTier = () => {
-    if (highlight.tiersWon.length >= MAX_TIERS) return;
-    clearEdits();
-    setHighlight({ ...highlight, tiersWon: [...highlight.tiersWon, nextTierWon(highlight.tiersWon)] });
-  };
-
-  const removeTier = () => {
-    if (highlight.tiersWon.length <= 1) return;
-    clearEdits();
-    const nextTiers = highlight.tiersWon.slice(0, -1);
-    setHighlight({
-      ...highlight,
-      tiersWon: nextTiers,
-      soundFrom: clampSoundFrom(highlight.soundFrom, nextTiers.length),
-    });
-  };
-
-  const editTier = (index: number, raw: string) => {
-    setDrafts((prev) => ({ ...prev, [index]: raw }));
+  const editThreshold = (raw: string) => {
+    setDraft(raw);
     const parsed = parseWonInput(raw, { clampMin: false });
-    const candidate = parsed === null ? null : highlight.tiersWon.map((won, at) => (at === index ? parsed : won));
-    if (candidate !== null && isValidTiersWon(candidate)) {
-      setInvalidMap((prev) => {
-        if (!prev[index]) return prev;
-        const next = { ...prev };
-        delete next[index];
-        return next;
-      });
-      setHighlight({ ...highlight, tiersWon: candidate });
+    if (parsed !== null && isValidThresholdWon(parsed)) {
+      setInvalid(false);
+      setHighlight({ ...highlight, thresholdWon: parsed });
       return;
     }
-    setInvalidMap((prev) => ({ ...prev, [index]: true }));
+    setInvalid(true);
   };
 
-  const blurTier = (index: number) => {
-    if (invalidMap[index]) return;
-    setDrafts((prev) => {
-      if (!(index in prev)) return prev;
-      const next = { ...prev };
-      delete next[index];
-      return next;
-    });
+  const blurThreshold = () => {
+    if (invalid) return;
+    setDraft(null);
   };
 
-  const currentPreset = presetOf(highlight.tiersWon);
-  const canAdd = highlight.enabled && highlight.tiersWon.length < MAX_TIERS;
-  const canRemove = highlight.enabled && highlight.tiersWon.length > 1;
-  const currentSoundOptions = soundOptions(highlight.tiersWon.length);
-  const allSoundChoices = currentSoundOptions.map((option) => option.value);
-  const currentSoundFrom = clampSoundFrom(highlight.soundFrom, highlight.tiersWon.length);
-  const showBlockedNotice = highlight.enabled && currentSoundFrom > 0 && !audioRunning;
+  const currentPreset: PresetChoice = customMode ? "custom" : presetOf(highlight.thresholdWon);
+  const showBlockedNotice = highlight.enabled && highlight.sound && !audioRunning;
 
   return (
     <div className={standalone ? "hl-field" : "hl-field hl-field-section"} data-testid="trade-highlight-field">
@@ -158,62 +118,30 @@ export function TradeHighlightField({ standalone = false }: Props) {
         />
       </fieldset>
       <fieldset disabled={!highlight.enabled}>
-        <div className="hl-tiers-head">
-          <legend>단계 기준</legend>
-          <div className="hl-tiers-step">
-            <button
-              type="button"
-              className="hl-step-btn"
-              aria-label="단계 줄이기"
-              disabled={!canRemove}
-              onClick={removeTier}
-            >
-              −
-            </button>
-            <button
-              type="button"
-              className="hl-step-btn"
-              aria-label="단계 추가"
-              disabled={!canAdd}
-              onClick={addTier}
-            >
-              +
-            </button>
-          </div>
-        </div>
-        <div className="hl-tiers-list">
-          {highlight.tiersWon.map((won, index) => {
-            const invalid = invalidMap[index] === true;
-            return (
-              <label key={index} className="hl-tier-row">
-                <span className="hl-tier-label">{index + 1}단</span>
-                <input
-                  ref={index === 0 ? firstInput : undefined}
-                  type="text"
-                  inputMode="text"
-                  aria-label={`${index + 1}단 기준 금액`}
-                  aria-invalid={invalid ? "true" : undefined}
-                  disabled={!highlight.enabled}
-                  value={drafts[index] ?? formatTierWon(won)}
-                  onChange={(event) => editTier(index, event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" && !invalid) event.currentTarget.blur();
-                  }}
-                  onBlur={() => blurTier(index)}
-                />
-              </label>
-            );
-          })}
+        <legend>기준 금액</legend>
+        <div className="hl-threshold-row">
+          <input
+            ref={inputRef}
+            type="text"
+            inputMode="text"
+            aria-label="기준 금액"
+            aria-invalid={invalid ? "true" : undefined}
+            disabled={!highlight.enabled}
+            value={draft ?? formatThresholdWon(highlight.thresholdWon)}
+            onChange={(event) => editThreshold(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !invalid) event.currentTarget.blur();
+            }}
+            onBlur={blurThreshold}
+          />
         </div>
       </fieldset>
       {highlight.enabled && (
         <div className="hl-preview" aria-hidden="true">
-          {highlight.tiersWon.map((won, index) => (
-            <div key={index} className="hl-preview-row" data-hl={index + 1} data-side="buy">
-              <span>{index + 1}단</span>
-              <span className="hl-preview-qty">{formatTierWon(won)}↑</span>
-            </div>
-          ))}
+          <div className="hl-preview-row" data-hl="" data-side="buy">
+            <span>강조</span>
+            <span className="hl-preview-qty">{formatThresholdWon(highlight.thresholdWon)}↑</span>
+          </div>
         </div>
       )}
       <fieldset disabled={!highlight.enabled}>
@@ -224,22 +152,22 @@ export function TradeHighlightField({ standalone = false }: Props) {
             className="hl-preview-btn"
             disabled={!highlight.enabled}
             onClick={() => {
-              previewTradeSound(highlight);
+              previewTradeSound();
             }}
           >
             미리 듣기
           </button>
         </div>
         <Segmented<SoundChoice>
-          label="체결 소리 기준"
-          options={currentSoundOptions}
-          value={soundChoiceOf(currentSoundFrom)}
-          disabled={highlight.enabled ? undefined : allSoundChoices}
+          label="체결 소리"
+          options={SOUND_OPTIONS}
+          value={highlight.sound ? "on" : "off"}
+          disabled={highlight.enabled ? undefined : ALL_SOUND_CHOICES}
           className="hl-sound-seg"
           onChange={(choice) => {
-            const next = SOUND_CHOICE_TO_TIER[choice];
-            if (next > 0) primeTradeSound();
-            setHighlight({ ...highlight, soundFrom: next });
+            const next = choice === "on";
+            if (next) primeTradeSound();
+            setHighlight({ ...highlight, sound: next });
           }}
         />
         {showBlockedNotice && (

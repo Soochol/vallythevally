@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from "vitest";
 import { DEFAULT_UI_PREFS } from "../persist/uiState";
-import { NO_TIERS, activeTiers } from "../features/trades/highlight";
+import { activeThresholdWon } from "../features/trades/highlight";
 import { orderEntryKey, type OrderEntry } from "../features/order/orderEntries";
 import { useUiStore } from "./ui";
 
@@ -62,20 +62,27 @@ test("꺼낸 호가주문창의 기억은 되돌려 넣으면 그 창 기억을 
   expect(useUiStore.getState().prefs).toBe(prefs);
 });
 
-test("체결 하이라이트를 바꾸면 revision이 오르고 같은 값이면 저장하지 않으며 꺼지면 고정 빈 배열을 돌려준다", () => {
+test("체결 하이라이트를 바꾸면 revision이 오르고 같은 값이면 저장하지 않으며 꺼지면 null을 돌려주고 마지막 직접 금액을 기억한다", () => {
   const before = useUiStore.getState().revision;
-  const custom = { enabled: true, tiersWon: [10_000_000, 30_000_000, 100_000_000], soundFrom: 2 as const };
+  expect(useUiStore.getState().lastCustomHighlightWon).toBeNull();
+
+  const custom = { enabled: true, thresholdWon: 50_000_000, sound: true };
   useUiStore.getState().setTradeHighlight(custom);
   expect(useUiStore.getState().prefs.tradeHighlight).toEqual(custom);
   expect(useUiStore.getState().revision).toBe(before + 1);
-  const firstTiers = activeTiers(useUiStore.getState().prefs.tradeHighlight);
-  useUiStore.getState().setTradeHighlight({ enabled: true, tiersWon: [10_000_000, 30_000_000, 100_000_000], soundFrom: 2 });
-  expect(useUiStore.getState().revision).toBe(before + 1);
-  expect(activeTiers(useUiStore.getState().prefs.tradeHighlight)).toBe(firstTiers);
+  expect(activeThresholdWon(useUiStore.getState().prefs.tradeHighlight)).toBe(50_000_000);
+  expect(useUiStore.getState().lastCustomHighlightWon).toBe(50_000_000);
 
-  useUiStore.getState().setTradeHighlight({ enabled: false, tiersWon: [10_000_000, 30_000_000, 100_000_000], soundFrom: 2 });
+  useUiStore.getState().setTradeHighlight({ enabled: true, thresholdWon: 50_000_000, sound: true });
+  expect(useUiStore.getState().revision).toBe(before + 1);
+
+  useUiStore.getState().setTradeHighlight({ enabled: true, thresholdWon: 10_000_000, sound: true });
   expect(useUiStore.getState().revision).toBe(before + 2);
-  expect(activeTiers(useUiStore.getState().prefs.tradeHighlight)).toBe(NO_TIERS);
+  expect(useUiStore.getState().lastCustomHighlightWon).toBe(50_000_000);
+
+  useUiStore.getState().setTradeHighlight({ enabled: false, thresholdWon: 10_000_000, sound: true });
+  expect(useUiStore.getState().revision).toBe(before + 3);
+  expect(activeThresholdWon(useUiStore.getState().prefs.tradeHighlight)).toBeNull();
 });
 
 test("체결 최소 금액 필터를 바꾸면 revision이 오르고 같은 값이면 prefs와 revision을 바꾸지 않는다", () => {

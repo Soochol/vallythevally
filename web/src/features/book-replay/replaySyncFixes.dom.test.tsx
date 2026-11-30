@@ -651,9 +651,9 @@ test("복기 모드에서도 체결창·10호가창·호가주문창 체결 행�
     expect(screen.getByTestId("trades-window").getAttribute("data-replay")).toBe("past");
     expect(screen.getByTestId("book-window").getAttribute("data-replay")).toBe("past");
     expect(screen.getByTestId("order-window").getAttribute("data-replay")).toBe("past");
-    expect(hlOf(screen.getByTestId("trades-window"), "trade-row")).toEqual(["3", "2", "1", null]);
-    expect(hlOf(screen.getByTestId("book-window"), "ladder-trade")).toEqual(["3", "2", "1", null]);
-    expect(hlOf(screen.getByTestId("order-window"), "ladder-trade")).toEqual(["3", "2", "1", null]);
+    expect(hlOf(screen.getByTestId("trades-window"), "trade-row")).toEqual(["", "", "", null]);
+    expect(hlOf(screen.getByTestId("book-window"), "ladder-trade")).toEqual(["", "", "", null]);
+    expect(hlOf(screen.getByTestId("order-window"), "ladder-trade")).toEqual(["", "", "", null]);
   });
 
   let audioState: AudioContextState = "running";
@@ -691,7 +691,7 @@ test("복기 모드에서도 체결창·10호가창·호가주문창 체결 행�
 
   try {
     await act(async () => {
-      useUiStore.getState().setTradeHighlight({ enabled: true, tiersWon: [30_000_000, 100_000_000, 300_000_000], soundFrom: 1 });
+      useUiStore.getState().setTradeHighlight({ enabled: true, thresholdWon: 30_000_000, sound: true });
     });
     const unsubOther = marketSocket.subscribeFeed({ symbol: CODE, kind: "trades" }, () => {});
     const liveSub = env.socket.subsOf("trades", CODE).at(-1);
@@ -706,7 +706,7 @@ test("복기 모드에서도 체결창·10호가창·호가주문창 체결 행�
     expect(oscillatorCount).toBe(0);
 
     await act(async () => {
-      useUiStore.getState().setTradeHighlight({ enabled: false, tiersWon: [30_000_000, 100_000_000, 300_000_000], soundFrom: 0 });
+      useUiStore.getState().setTradeHighlight({ enabled: false, thresholdWon: 30_000_000, sound: false });
     });
     expect(hlOf(screen.getByTestId("trades-window"), "trade-row")).toEqual([null, null, null, null]);
     expect(hlOf(screen.getByTestId("book-window"), "ladder-trade")).toEqual([null, null, null, null]);

@@ -134,14 +134,14 @@ describe("체결 소리 전역 허브", () => {
     expect(net.tapCount).toBe(0);
     expect(net.attachCalls).toBe(0);
 
-    setHighlight({ ...highlight, soundFrom: 2 });
+    setHighlight({ ...highlight, sound: true });
     expect(net.tapCount).toBe(1);
     expect(net.attachCalls).toBe(1);
 
     setHighlight({ ...highlight, enabled: false });
     expect(net.tapCount).toBe(0);
 
-    setHighlight({ ...highlight, enabled: true, soundFrom: 2 });
+    setHighlight({ ...highlight, enabled: true, sound: true });
     expect(net.tapCount).toBe(1);
 
     unwatch();
@@ -154,7 +154,7 @@ describe("체결 소리 전역 허브", () => {
     const net = createSyntheticSocket();
     const played: (readonly ToneStep[])[] = [];
     let now = 1_700_000_000_000;
-    const highlight: TradeHighlight = { ...DEFAULT_TRADE_HIGHLIGHT, soundFrom: 2 };
+    const highlight: TradeHighlight = { ...DEFAULT_TRADE_HIGHLIGHT, sound: true };
 
     const hub = createTradeSoundHub({
       socket: net.socket,
@@ -204,7 +204,7 @@ describe("체결 소리 전역 허브", () => {
     const audio = createFakeAudio("suspended");
     let now = 1_700_000_000_000;
     const player = createTonePlayer(() => audio.context, () => now);
-    const highlight: TradeHighlight = { ...DEFAULT_TRADE_HIGHLIGHT, soundFrom: 1 };
+    const highlight: TradeHighlight = { ...DEFAULT_TRADE_HIGHLIGHT, sound: true };
 
     const hub = createTradeSoundHub({
       socket: net.socket,
@@ -229,12 +229,12 @@ describe("체결 소리 전역 허브", () => {
     expect(audio.oscillatorCount).toBe(0);
 
     net.emitTrades("sub-samsung", bigTrade, 3);
-    expect(audio.oscillatorCount).toBe(3);
+    expect(audio.oscillatorCount).toBe(1);
 
     unSamsung();
     now += 2_000;
     net.emitTrades("sub-samsung", [{ t: now / 1_000, price: 100_000, qty: 3_000, venue: "krx", strength: 120 }], 4);
-    expect(audio.oscillatorCount).toBe(3);
+    expect(audio.oscillatorCount).toBe(1);
     hub.dispose();
   });
 });

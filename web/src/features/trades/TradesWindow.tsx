@@ -6,7 +6,7 @@ import { formatDecimal } from "../../lib/format";
 import { tapeRowHeightPx } from "../../persist/density";
 import { marketSocket } from "../../stores/realtime";
 import { useTradeSoundWatch } from "../../stores/tradeSound";
-import { useDensity, useTradeHighlightTiers, useTradesMinAmount, useUiStore, useVenue } from "../../stores/ui";
+import { useDensity, useTradeHighlightThreshold, useTradesMinAmount, useUiStore, useVenue } from "../../stores/ui";
 import { resolveReplayPreviousClose } from "../book-replay/replay";
 import { useTradesReplay } from "../book-replay/useTradesReplay";
 import { useBookReplayEnabled, useWorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
@@ -35,7 +35,7 @@ export function TradesWindow({ id }: { id: WindowId }) {
 function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue: Venue }) {
   const windowVisible = useWindowVisible();
   const density = useDensity();
-  const highlightTiers = useTradeHighlightTiers();
+  const highlightThreshold = useTradeHighlightThreshold();
   const replayEnabled = useBookReplayEnabled(code, id);
   const cursor = useWorkspaceReplayCursor(code, id);
   const isLive = cursor.kind === "live";
@@ -206,7 +206,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
                       끊김 {formatSecond(entry.fromSecond)}{entry.toSecond === null ? " · 이어지기를 기다립니다" : ` → 이어짐 ${formatSecond(entry.toSecond)}`}
                     </div>
                   ) : (
-                    <TradeRow key={entry.key} row={entry} previousClose={previousClose} tiersWon={highlightTiers} />
+                    <TradeRow key={entry.key} row={entry} previousClose={previousClose} thresholdWon={highlightThreshold} />
                   ),
                 )}
               </div>
