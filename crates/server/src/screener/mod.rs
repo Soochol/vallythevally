@@ -548,15 +548,6 @@ impl Screener {
     }
 
     pub async fn status_for(&self, from_shared_data_only: bool) -> Result<ScreenerStatus, StoreError> {
-        let mut summary = self.with_store(Store::summary).await?;
-        if summary.listing_lost {
-            let current = self.symbols.updates().borrow().clone();
-            if let Some(directory) = current
-                && self.with_store(move |s| s.fill_lost_listing(directory.screener_listing())).await? == Listed::Filled
-            {
-                summary = self.with_store(Store::summary).await?;
-            }
-        }
         let calendar = if from_shared_data_only {
             self.calendar.lock().await.clone()
         } else {
@@ -591,6 +582,15 @@ impl Screener {
             };
             (update, auto_retry_at)
         };
+        let mut summary = self.with_store(Store::summary).await?;
+        if summary.listing_lost {
+            let current = self.symbols.updates().borrow().clone();
+            if let Some(directory) = current
+                && self.with_store(move |s| s.fill_lost_listing(directory.screener_listing())).await? == Listed::Filled
+            {
+                summary = self.with_store(Store::summary).await?;
+            }
+        }
         let persistent_mismatch_count = refetch_summary.persistent_mismatches.len() as u32;
         let persistent_mismatches = refetch_summary.persistent_mismatches.into_iter().take(PERSISTENT_MISMATCH_LIST_LIMIT).map(mismatch_view).collect();
         let pending_count = refetch_summary.pending_codes.len() as u32;

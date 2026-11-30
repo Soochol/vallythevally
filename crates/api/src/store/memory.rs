@@ -1,8 +1,9 @@
-use super::{AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use super::{audit_page_of, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide};
 use crate::secrets::{Secret, random_bytes, sha256};
-use contract::device::DevicePublicKey;
+use contract::audit::{AuditEntry, AuditEvent, AuditHash, AuditPage, AuditRecord};
+use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::documents::{ACCOUNT_DOCUMENT_BYTES, MAX_ACCOUNT_DOCUMENTS, DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
 use contract::session::LoginProvider;
 use contract::ticket::{AccountId, CellId};
@@ -37,6 +38,7 @@ struct SessionRow {
     last_used_at: i64,
     device_key: Option<DevicePublicKey>,
     last_ticket_signed_at_ms: i64,
+    last_refusal_audit_ms: i64,
 }
 
 #[derive(Default)]
@@ -47,6 +49,7 @@ struct Tables {
     sessions: HashMap<Vec<u8>, SessionRow>,
     cells: HashMap<AccountId, CellId>,
     documents: HashMap<(AccountId, DocumentKind, String), DocumentRecord>,
+    audit: HashMap<AccountId, Vec<AuditRecord>>,
 }
 
 #[derive(Clone)]
@@ -117,7 +120,7 @@ impl MemoryStore {
     }
 
     pub fn insert_session(&self, session: &str, account: AccountId, now: i64) {
-        let row = SessionRow { account, created_at: now, last_used_at: now, device_key: None, last_ticket_signed_at_ms: i64::MIN };
+        let row = SessionRow { account, created_at: now, last_used_at: now, device_key: None, last_ticket_signed_at_ms: i64::MIN, last_refusal_audit_ms: i64::MIN };
         self.tables().sessions.insert(sha256(session), row);
     }
 
@@ -172,6 +175,7 @@ impl MemoryStore {
         tables.sessions.retain(|_, row| row.account != account);
         tables.cells.remove(&account);
         tables.documents.retain(|(owner, _, _), _| *owner != account);
+        tables.audit.remove(&account);
     }
 
     pub fn assign_cell(&self, account: AccountId, plan: CellPlan) -> CellSlot {
@@ -248,5 +252,34 @@ impl MemoryStore {
 
     pub fn subscribe_changes(&self) -> broadcast::Receiver<ChangeSignal> {
         self.changes.subscribe()
+    }
+
+    pub fn append_audit(&self, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) {
+        let mut tables = self.tables();
+        if !tables.accounts.contains_key(&account) {
+            return;
+        }
+        let log = tables.audit.entry(account).or_default();
+        let (prev, seq) = log.last().map_or((AuditHash::GENESIS, 1), |last| (last.hash, last.seq + 1));
+        log.push(AuditRecord::seal(prev, &AuditEntry { seq, at_ms, device_key, event }));
+    }
+
+    pub fn audit_page(&self, account: AccountId, after: i64, limit: usize) -> AuditPage {
+        let tables = self.tables();
+        let log = tables.audit.get(&account).map_or(&[][..], Vec::as_slice);
+        let records = log.iter().filter(|record| record.seq > after).take(limit + 1).cloned().collect();
+        let (head_seq, head_hash) = log.last().map_or((0, AuditHash::GENESIS), |last| (last.seq, last.hash));
+        audit_page_of(records, after, limit, head_seq, head_hash)
+    }
+
+    pub fn claim_refusal_audit(&self, session: &str, now_ms: i64, window_ms: i64) -> bool {
+        let mut tables = self.tables();
+        match tables.sessions.get_mut(&sha256(session)) {
+            Some(row) if row.last_refusal_audit_ms <= now_ms.saturating_sub(window_ms) => {
+                row.last_refusal_audit_ms = now_ms;
+                true
+            }
+            _ => false,
+        }
     }
 }

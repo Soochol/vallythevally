@@ -4,7 +4,8 @@ mod postgres;
 use crate::config::CellPlan;
 use crate::documents::{DocumentRow, Mutation};
 use crate::secrets::Secret;
-use contract::device::DevicePublicKey;
+use contract::audit::{AuditEvent, AuditPage};
+use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::documents::{DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
 use tokio::sync::broadcast;
 use contract::session::LoginProvider;
@@ -100,6 +101,13 @@ fn page(mut changes: Vec<DocumentChange>, after: i64, limit: usize, head: i64) -
     DocumentChanges { changes, cursor, more, head }
 }
 
+fn audit_page_of(mut records: Vec<contract::audit::AuditRecord>, after: i64, limit: usize, head_seq: i64, head_hash: contract::audit::AuditHash) -> AuditPage {
+    let more = records.len() > limit;
+    records.truncate(limit);
+    let cursor = records.last().map_or(after.min(head_seq), |record| record.seq);
+    AuditPage { records, cursor, more, head_seq, head_hash }
+}
+
 fn session_expired(now: i64, created_at: i64, last_used_at: i64) -> bool {
     now - last_used_at >= SESSION_IDLE_SECONDS || now - created_at >= SESSION_ABSOLUTE_SECONDS
 }
@@ -192,6 +200,18 @@ impl Store {
 
     pub async fn changes(&self, account: AccountId, after: i64, limit: usize) -> Result<DocumentChanges, sqlx::Error> {
         dispatch!(self.changes(account, after, limit))
+    }
+
+    pub async fn append_audit(&self, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) -> Result<(), sqlx::Error> {
+        dispatch!(self.append_audit(account, at_ms, device_key, event))
+    }
+
+    pub async fn claim_refusal_audit(&self, session: &str, now_ms: i64, window_ms: i64) -> Result<bool, sqlx::Error> {
+        dispatch!(self.claim_refusal_audit(session, now_ms, window_ms))
+    }
+
+    pub async fn audit_page(&self, account: AccountId, after: i64, limit: usize) -> Result<AuditPage, sqlx::Error> {
+        dispatch!(self.audit_page(account, after, limit))
     }
 
     pub fn subscribe_changes(&self) -> broadcast::Receiver<ChangeSignal> {
