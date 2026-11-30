@@ -17,6 +17,10 @@ const TABS: readonly { id: ChartRightPanelTab; label: string }[] = [
   { id: "settings", label: "차트 설정" },
 ];
 
+const restoreFocus = (target: HTMLElement | null) => {
+  if (target?.isConnected) target.focus({ preventScroll: true });
+};
+
 export function ChartRightPanel({ cellId, overlay }: { cellId: WindowId; overlay: boolean }) {
   const panel = useSelectionStore((s) => s.chartRightPanels[cellId] ?? null);
   const cell = useCell(cellId);
@@ -35,6 +39,12 @@ export function ChartRightPanel({ cellId, overlay }: { cellId: WindowId; overlay
       const currentPanel = sel.chartRightPanels[cellId];
       if (currentPanel?.tab === "indicators" && currentPanel.detail !== null) {
         event.preventDefault();
+        if (currentPanel.entry === "legend") {
+          const target = currentPanel.returnFocus;
+          sel.closeChartRightPanel(cellId);
+          restoreFocus(target);
+          return;
+        }
         sel.closeChartRightPanelDetail(cellId, true);
         return;
       }
@@ -53,7 +63,22 @@ export function ChartRightPanel({ cellId, overlay }: { cellId: WindowId; overlay
   const addedCount = cell.chartSettings.indicators.length + cell.chartSettings.compare.length;
   const settingsModified = isChartSettingsModified(cell.chartSettings);
   const tabDomId = (tab: ChartRightPanelTab) => `${id}-${tab}`;
-  const close = () => useSelectionStore.getState().closeChartRightPanel(cellId);
+  const close = () => {
+    const sel = useSelectionStore.getState();
+    const currentPanel = sel.chartRightPanels[cellId];
+    sel.closeChartRightPanel(cellId);
+    if (currentPanel?.entry === "legend") restoreFocus(currentPanel.returnFocus);
+  };
+  const dismissDetail = () => {
+    const sel = useSelectionStore.getState();
+    const currentPanel = sel.chartRightPanels[cellId];
+    if (currentPanel?.entry === "legend") {
+      sel.closeChartRightPanel(cellId);
+      restoreFocus(currentPanel.returnFocus);
+      return;
+    }
+    sel.closeChartRightPanelDetail(cellId, true);
+  };
   const selectTab = (tab: ChartRightPanelTab) => useSelectionStore.getState().openChartRightPanel(cellId, tab);
   const openDetail = (kind: IndicatorKind) => {
     const first = cell.chartSettings.indicators.find((item) => item.spec.kind === kind);
@@ -127,7 +152,7 @@ export function ChartRightPanel({ cellId, overlay }: { cellId: WindowId; overlay
               onSection={(section) => useSelectionStore.getState().setChartRightPanelAddSection(cellId, section)}
               onConfigure={openDetail}
             />
-            {panel.detail !== null && <IndicatorDetailPanel cellId={cellId} detail={panel.detail} />}
+            {panel.detail !== null && <IndicatorDetailPanel cellId={cellId} detail={panel.detail} onDismiss={dismissDetail} />}
           </>
         ) : (
           <ChartSettingsSections cellId={cellId} embedded />

@@ -46,9 +46,9 @@ export const detailRegion = (page: Page, name: string | RegExp): Locator => righ
 
 export async function openPanelPlace(page: Page, rowId: string): Promise<Locator> {
   await page.locator(`[data-indicator-row="${rowId}"] [data-indicator-edit]`).click();
-  const bubble = page.getByRole("dialog", { name: /설정$/ });
-  await expect(bubble).toBeVisible();
-  const toggle = bubble.getByRole("button", { name: /자세히/ });
+  const detail = detailRegion(page, /설정$/);
+  await expect(detail).toBeVisible();
+  const toggle = detail.getByRole("button", { name: /자세히/ });
   if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
-  return bubble;
+  return detail;
 }

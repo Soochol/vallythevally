@@ -35,12 +35,17 @@ export function MaLinesEditor({ cellId, focusDetail, onEmpty }: {
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!focusDetail || focusDetail.field === null) return;
-    const selector = `[data-ma-line="${CSS.escape(focusDetail.indicatorId)}"] input[data-field="${CSS.escape(focusDetail.field)}"]`;
-    const input = rootRef.current?.querySelector<HTMLInputElement>(selector);
-    if (!input || input.disabled) return;
-    input.focus({ preventScroll: true });
-    input.select();
+    if (!focusDetail) return;
+    if (focusDetail.field !== null) {
+      const selector = `[data-ma-line="${CSS.escape(focusDetail.indicatorId)}"] input[data-field="${CSS.escape(focusDetail.field)}"]`;
+      const input = rootRef.current?.querySelector<HTMLInputElement>(selector);
+      if (!input || input.disabled) return;
+      input.focus({ preventScroll: true });
+      input.select();
+      return;
+    }
+    const row = rootRef.current?.querySelector<HTMLElement>(`[data-ma-line="${CSS.escape(focusDetail.indicatorId)}"]`);
+    row?.scrollIntoView({ block: "nearest" });
   }, [focusDetail]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -87,6 +92,7 @@ export function MaLinesEditor({ cellId, focusDetail, onEmpty }: {
           cellId={cellId}
           line={line}
           chartBg={chartBg}
+          active={maLines.length > 1 && focusDetail?.indicatorId === line.id}
           styleOpen={styleOpenId === line.id}
           syncNonce={syncNonce}
           onToggleStyle={() => setStyleOpenId((prev) => (prev === line.id ? null : line.id))}
@@ -101,10 +107,11 @@ export function MaLinesEditor({ cellId, focusDetail, onEmpty }: {
   );
 }
 
-function MaLineRow({ cellId, line, chartBg, styleOpen, syncNonce, onToggleStyle, onRemoved }: {
+function MaLineRow({ cellId, line, chartBg, active, styleOpen, syncNonce, onToggleStyle, onRemoved }: {
   cellId: WindowId;
   line: IndicatorConfig;
   chartBg: string;
+  active: boolean;
   styleOpen: boolean;
   syncNonce: number;
   onToggleStyle(): void;
@@ -123,7 +130,7 @@ function MaLineRow({ cellId, line, chartBg, styleOpen, syncNonce, onToggleStyle,
   const methodValue = (editor.draft.form.text.method === "ema" ? "ema" : "sma") satisfies MaMethod;
 
   return (
-    <div className="ma-line" data-ma-line={line.id} data-hidden={!editor.live.visible ? "true" : undefined}>
+    <div className="ma-line" data-ma-line={line.id} data-active={active ? "true" : undefined} data-hidden={!editor.live.visible ? "true" : undefined}>
       <div className="ma-line-top">
         <button
           type="button"

@@ -114,8 +114,10 @@ test("히트맵을 더하면 값이 보이고 기준을 바꾸면 그 기준으�
   }).toBe(true);
 
   await heatRow.getByRole("button", { name: "호가 잔량 히트맵 설정 열기", exact: true }).click();
-  await dialog.getByRole("group", { name: "잔량 기준" }).getByRole("button", { name: "종가 호가", exact: true }).click();
-  await dialog.getByRole("button", { name: "설정 닫기", exact: true }).click();
+  const panel = page.getByRole("complementary", { name: "차트 설정 패널" });
+  const detail = panel.getByRole("region", { name: "호가 잔량 히트맵 설정", exact: true });
+  await detail.getByRole("group", { name: "잔량 기준" }).getByRole("button", { name: "종가 호가", exact: true }).click();
+  await panel.getByRole("button", { name: "패널 닫기", exact: true }).click();
   await page.mouse.move(0, 0);
 
   await expect(heatRow).toContainText(`${formatPrice(lastBar.c + 100, false)} ${formatVolume(3_210)}`);

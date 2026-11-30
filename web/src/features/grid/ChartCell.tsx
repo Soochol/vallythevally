@@ -91,6 +91,12 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   const pointerSnap = useChartPointerStore((s) => s.snap);
   const lastSnapSeq = useRef(0);
   const openSearch = useSelectionStore((s) => s.openSearch);
+  const editingIndicatorId = useSelectionStore((s) => {
+    const panel = s.chartRightPanels[cellId];
+    if (panel?.tab === "indicators" && panel.detail !== null) return panel.detail.indicatorId;
+    if (s.chartPop?.kind === "indicator" && s.chartPop.cellId === cellId) return s.chartPop.indicatorId;
+    return null;
+  });
   const windowVisible = useWindowVisible();
   const sectionEl = useRef<HTMLElement>(null);
   const chartEl = useRef<HTMLDivElement>(null);
@@ -188,6 +194,20 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   useEffect(() => {
     ctl.current?.apply({ symbol: cell.symbol, venue, period: cell.period, settings: chartSettings, info, previewIndicator: preview?.id ?? null, compareNames });
   }, [cell, chartSettings, venue, info, preview, compareNames]);
+
+  useEffect(() => {
+    const root = chartEl.current;
+    if (!root) return;
+    for (const active of root.querySelectorAll<HTMLElement>("[data-indicator-editing]")) {
+      delete active.dataset.indicatorEditing;
+    }
+    if (editingIndicatorId === null) return;
+    const row = root.querySelector<HTMLElement>(`[data-indicator-row="${CSS.escape(editingIndicatorId)}"]`);
+    if (row) row.dataset.indicatorEditing = "true";
+    return () => {
+      if (row) delete row.dataset.indicatorEditing;
+    };
+  }, [editingIndicatorId, chartSettings]);
 
   useEffect(() => {
     const controller = ctl.current;

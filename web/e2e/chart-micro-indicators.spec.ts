@@ -301,9 +301,10 @@ test("계층별 CVD 없이 프로그램 수급 비중을 켜면 0B trades를 구
   await expect(programRow).toContainText("순매수 +2.00억");
 
   await programRow.locator("[data-indicator-edit]").first().click();
-  const popover = page.getByRole("dialog", { name: "프로그램 수급 설정" });
-  await popover.getByRole("switch", { name: "프로그램 비중(%) 표시" }).click();
-  await popover.getByRole("button", { name: "설정 닫기" }).click();
+  const panel = page.getByRole("complementary", { name: "차트 설정 패널" });
+  const detail = panel.getByRole("region", { name: "프로그램 수급 설정" });
+  await detail.getByRole("switch", { name: "프로그램 비중(%) 표시" }).click();
+  await panel.getByRole("button", { name: "패널 닫기" }).click();
   await page.mouse.move(0, 0);
 
   await expect(programRow).toContainText("비중 20.0%");
@@ -378,15 +379,16 @@ test("계층별 CVD 마지막 활성 계층은 끌 수 없고 아래 프로그�
   await expect(programRow).toHaveCount(1);
 
   await cvdRow.locator("[data-indicator-edit]").first().click();
-  const popover = page.getByRole("dialog", { name: "계층별 CVD 설정" });
-  const whaleSwitch = popover.getByRole("switch", { name: "초대형(1억+)" });
-  const retailSwitch = popover.getByRole("switch", { name: "소형(5백만 미만)" });
+  const panel = page.getByRole("complementary", { name: "차트 설정 패널" });
+  const detail = panel.getByRole("region", { name: "계층별 CVD 설정" });
+  const whaleSwitch = detail.getByRole("switch", { name: "초대형(1억+)" });
+  const retailSwitch = detail.getByRole("switch", { name: "소형(5백만 미만)" });
 
   await whaleSwitch.click();
   await expect(whaleSwitch).toHaveAttribute("aria-checked", "false");
   await expect(retailSwitch).toHaveAttribute("aria-checked", "true");
   await expect(retailSwitch).toBeDisabled();
-  await popover.getByRole("button", { name: "설정 닫기" }).click();
+  await panel.getByRole("button", { name: "패널 닫기" }).click();
 
   const cvdBox = await cvdRow.boundingBox();
   const progBox = await programRow.boundingBox();

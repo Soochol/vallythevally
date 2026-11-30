@@ -163,25 +163,26 @@ test("일봉에서 외국인·기관·프로그램 순매수를 추가하고 단
   expect(programRequests.some((u) => new URL(u).searchParams.get("period") === "D")).toBe(true);
 
   await foreignRow.locator("[data-indicator-edit]").first().click();
-  const popover = page.getByRole("dialog", { name: "외국인 순매수 설정" });
+  const panel = page.getByRole("complementary", { name: "차트 설정 패널" });
+  const detail = panel.getByRole("region", { name: "외국인 순매수 설정" });
 
-  await popover.getByRole("group", { name: "단위" }).getByRole("button", { name: "주", exact: true }).click();
+  await detail.getByRole("group", { name: "단위" }).getByRole("button", { name: "주", exact: true }).click();
   await expect(foreignRow).toContainText("순매수 +20.0만주");
 
-  await popover.getByRole("group", { name: "집계 방식" }).getByRole("button", { name: "누적", exact: true }).click();
+  await detail.getByRole("group", { name: "집계 방식" }).getByRole("button", { name: "누적", exact: true }).click();
   await expect(foreignRow).toContainText("순매수 +30.0만주");
 
-  await popover.getByRole("group", { name: "표시 형태" }).getByRole("button", { name: "라인", exact: true }).click();
-  await expect(popover.getByRole("group", { name: "굵기" })).toBeVisible();
+  await detail.getByRole("group", { name: "표시 형태" }).getByRole("button", { name: "라인", exact: true }).click();
+  await expect(detail.getByRole("group", { name: "굵기" })).toBeVisible();
 
-  await popover.getByRole("group", { name: "표시 형태" }).getByRole("button", { name: "바+누적선", exact: true }).click();
-  await expect(popover.getByRole("group", { name: "집계 방식" }).getByRole("button", { name: "봉별", exact: true })).toBeDisabled();
+  await detail.getByRole("group", { name: "표시 형태" }).getByRole("button", { name: "바+누적선", exact: true }).click();
+  await expect(detail.getByRole("group", { name: "집계 방식" }).getByRole("button", { name: "봉별", exact: true })).toBeDisabled();
   await expect(foreignRow).toContainText("순매수 +20.0만주");
   await expect(foreignRow).toContainText("누적 +30.0만주");
 
-  await popover.getByRole("group", { name: "표시 형태" }).getByRole("button", { name: "세로 바", exact: true }).click();
-  await popover.getByRole("group", { name: "집계 방식" }).getByRole("button", { name: "봉별", exact: true }).click();
-  await popover.getByRole("button", { name: "설정 닫기" }).click();
+  await detail.getByRole("group", { name: "표시 형태" }).getByRole("button", { name: "세로 바", exact: true }).click();
+  await detail.getByRole("group", { name: "집계 방식" }).getByRole("button", { name: "봉별", exact: true }).click();
+  await panel.getByRole("button", { name: "패널 닫기" }).click();
 
   const periods = page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("group", { name: "봉 주기" });
   await periods.getByRole("button", { name: "주", exact: true }).click();
@@ -195,9 +196,9 @@ test("일봉에서 외국인·기관·프로그램 순매수를 추가하고 단
   await page.mouse.move(2, 2);
 
   await foreignRow.locator("[data-indicator-edit]").first().click();
-  const weeklyPopover = page.getByRole("dialog", { name: "외국인 순매수 설정" });
-  await weeklyPopover.getByRole("group", { name: "단위" }).getByRole("button", { name: "주", exact: true }).click();
-  await weeklyPopover.getByRole("button", { name: "설정 닫기" }).click();
+  const weeklyDetail = panel.getByRole("region", { name: "외국인 순매수 설정" });
+  await weeklyDetail.getByRole("group", { name: "단위" }).getByRole("button", { name: "주", exact: true }).click();
+  await panel.getByRole("button", { name: "패널 닫기" }).click();
   await page.mouse.move(2, 2);
 
   const weekExpectedShares = `+${(expectedWeeklyShares / 1e4).toFixed(1)}만주`;
@@ -314,18 +315,19 @@ test("기관 순매수를 외국인 순매수 패널에 합치면 우측 Y축을
   await expect(instRow.locator("[data-indicator-axis]")).toHaveText("R");
 
   await instRow.locator("[data-indicator-edit]").first().click();
-  const popover = page.getByRole("dialog", { name: "기관 순매수 설정" });
-  await popover.getByRole("group", { name: "집계 방식" }).getByRole("button", { name: "누적", exact: true }).click();
+  const panel = page.getByRole("complementary", { name: "차트 설정 패널" });
+  const detail = panel.getByRole("region", { name: "기관 순매수 설정" });
+  await detail.getByRole("group", { name: "집계 방식" }).getByRole("button", { name: "누적", exact: true }).click();
   await expect(foreignRow.locator("[data-indicator-axis]")).toHaveText("R");
   await expect(instRow.locator("[data-indicator-axis]")).toHaveText("L");
   await expect.poll(() => leftAxisVisible(page)).toBe(true);
 
-  await popover.getByRole("group", { name: "집계 방식" }).getByRole("button", { name: "봉별", exact: true }).click();
+  await detail.getByRole("group", { name: "집계 방식" }).getByRole("button", { name: "봉별", exact: true }).click();
   await expect(instRow.locator("[data-indicator-axis]")).toHaveText("R");
   await expect.poll(() => leftAxisVisible(page)).toBe(false);
 
-  await popover.getByRole("group", { name: "단위" }).getByRole("button", { name: "주", exact: true }).click();
-  await popover.getByRole("button", { name: "설정 닫기" }).click();
+  await detail.getByRole("group", { name: "단위" }).getByRole("button", { name: "주", exact: true }).click();
+  await panel.getByRole("button", { name: "패널 닫기" }).click();
   await expect(foreignRow.locator("[data-indicator-axis]")).toHaveText("R");
   await expect(instRow.locator("[data-indicator-axis]")).toHaveText("L");
   await expect.poll(() => leftAxisVisible(page)).toBe(true);

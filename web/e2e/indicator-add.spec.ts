@@ -32,50 +32,58 @@ const addInput = (page: Page) => addDialog(page).getByRole("combobox", { name: "
 const kindOption = (page: Page, name: string) => addDialog(page).getByRole("option", { name, exact: true });
 const toolbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" });
 
-test("범례의 숫자를 누르면 말풍선이 그 칸에 초점을 주고, 바꾼 값은 바로 차트에 반영된다", async ({ page, scenario }) => {
+test("범례의 숫자를 누르면 우측 패널이 그 칸에 초점을 주고, 바꾼 값은 바로 차트에 반영된다", async ({ page, scenario }) => {
   seed(scenario, [MA20]);
   await open(page);
   await expect(row(page, "m20")).toContainText("이동평균 단순 20");
   await row(page, "m20").locator("[data-indicator-token]").click();
-  const bubble = page.getByRole("dialog", { name: "이동평균 단순 20 설정", exact: true });
-  const period = bubble.locator('input[data-field="period"]');
+  await expect(page.getByRole("dialog", { name: "이동평균 단순 20 설정", exact: true })).toHaveCount(0);
+  const detail = detailRegion(page, "이동평균 설정");
+  const period = detail.locator('[data-ma-line="m20"] input[data-field="period"]');
   await expect(period).toBeFocused();
   await period.fill("60");
   await expect(row(page, "m20")).toContainText("이동평균 단순 60");
   await pollSaved(() => specs(scenario)).toEqual([{ kind: "ma", method: "sma", period: 60 }]);
 });
 
-test("Esc는 말풍선을 닫기만 하고 바꾼 값을 남기며, 처음 값으로는 연 때의 값으로 돌린다", async ({ page, scenario }) => {
-  seed(scenario, [MA20]);
+test("Esc는 우측 패널을 닫기만 하고 바꾼 값을 남기며, 처음 값으로는 연 때의 값으로 돌린다", async ({ page, scenario }) => {
+  seed(scenario, [MA20, RSI], [{ id: "p2", stretch: 1 }]);
   await open(page);
-  await row(page, "m20").locator("[data-indicator-edit]").click();
-  const bubble = page.getByRole("dialog", { name: "이동평균 단순 20 설정", exact: true });
-  await expect(bubble.getByRole("button", { name: "처음 값으로", exact: true })).toBeDisabled();
-  await bubble.getByRole("group", { name: "자주 쓰는 기간" }).getByRole("button", { name: "120", exact: true }).click();
-  await expect(row(page, "m20")).toContainText("이동평균 단순 120");
-  await bubble.getByRole("button", { name: "처음 값으로", exact: true }).click();
-  await expect(row(page, "m20")).toContainText("이동평균 단순 20");
-  await bubble.getByRole("group", { name: "자주 쓰는 기간" }).getByRole("button", { name: "60", exact: true }).click();
+  await row(page, "rsi").locator("[data-indicator-edit]").click();
+  const detail = detailRegion(page, "RSI 14 설정");
+  await expect(detail.getByRole("button", { name: "처음 값으로", exact: true })).toBeDisabled();
+  await detail.locator('input[data-field="period"]').fill("21");
+  await expect(row(page, "rsi")).toContainText("RSI 21");
+  await detail.getByRole("button", { name: "처음 값으로", exact: true }).click();
+  await expect(row(page, "rsi")).toContainText("RSI 14");
+  await detail.locator('input[data-field="period"]').fill("9");
+  await expect(row(page, "rsi")).toContainText("RSI 9");
   await page.keyboard.press("Escape");
-  await expect(bubble).toBeHidden();
-  await expect(row(page, "m20")).toContainText("이동평균 단순 60");
-  await pollSaved(() => specs(scenario)).toEqual([{ kind: "ma", method: "sma", period: 60 }]);
+  await expect(rightPanel(page)).toBeHidden();
+  await expect(row(page, "rsi")).toContainText("RSI 9");
+  await pollSaved(() => specs(scenario)).toEqual([
+    { kind: "ma", method: "sma", period: 20 },
+    { kind: "rsi", period: 9, signal: null },
+  ]);
 });
 
-test("Ctrl+Z는 말풍선에서 바꾼 지표 설정을 되돌리고 알린다", async ({ page, scenario }) => {
-  seed(scenario, [MA20]);
+test("Ctrl+Z는 우측 패널에서 바꾼 지표 설정을 되돌리고 알린다", async ({ page, scenario }) => {
+  seed(scenario, [MA20, RSI], [{ id: "p2", stretch: 1 }]);
   await open(page);
-  await row(page, "m20").locator("[data-indicator-edit]").click();
-  const bubble = page.getByRole("dialog", { name: "이동평균 단순 20 설정", exact: true });
-  await bubble.getByRole("group", { name: "자주 쓰는 기간" }).getByRole("button", { name: "60", exact: true }).click();
-  await expect(row(page, "m20")).toContainText("이동평균 단순 60");
+  await row(page, "rsi").locator("[data-indicator-edit]").click();
+  const detail = detailRegion(page, "RSI 14 설정");
+  await detail.locator('input[data-field="period"]').fill("9");
+  await expect(row(page, "rsi")).toContainText("RSI 9");
   await page.keyboard.press("Escape");
-  await expect(bubble).toBeHidden();
+  await expect(rightPanel(page)).toBeHidden();
   await cell(page).focus();
   await page.keyboard.press("Control+z");
-  await expect(row(page, "m20")).toContainText("이동평균 단순 20");
+  await expect(row(page, "rsi")).toContainText("RSI 14");
   await expect(page.getByText("지표·차트 설정 변경을 되돌렸습니다")).toBeVisible();
-  await pollSaved(() => specs(scenario)).toEqual([{ kind: "ma", method: "sma", period: 20 }]);
+  await pollSaved(() => specs(scenario)).toEqual([
+    { kind: "ma", method: "sma", period: 20 },
+    { kind: "rsi", period: 14, signal: null },
+  ]);
 });
 
 test("더하기 창의 스위치로 넣고 빼며, 다시 켜면 마지막 설정으로 돌아온다", async ({ page, scenario }) => {
@@ -92,8 +100,9 @@ test("더하기 창의 스위치로 넣고 빼며, 다시 켜면 마지막 설�
   await page.keyboard.press("Escape");
   const rsiRow = page.locator("[data-indicator-row]", { hasText: "RSI 14" });
   await rsiRow.locator("[data-indicator-token]").click();
-  await page.getByRole("dialog", { name: "RSI 14 설정", exact: true }).locator('input[data-field="period"]').fill("7");
+  await detailRegion(page, "RSI 14 설정").locator('input[data-field="period"]').fill("7");
   await page.keyboard.press("Escape");
+  await expect(rightPanel(page)).toBeHidden();
   await toolbar(page).getByRole("button", { name: "지표", exact: true }).click();
   await kindOption(page, "RSI").click();
   await expect(kindOption(page, "RSI")).toHaveAttribute("aria-selected", "false");
@@ -154,7 +163,7 @@ test("위 막대의 지표 단추로 지표 더하기 창을 열고 닫으며, �
   await expect(kindOption(page, "이동평균")).toHaveAttribute("aria-selected", "true");
   await row(page, "m20").locator("[data-indicator-edit]").click();
   await expect(addDialog(page)).toBeHidden();
-  await expect(page.getByRole("dialog", { name: "이동평균 단순 20 설정", exact: true })).toBeVisible();
+  await expect(detailRegion(page, "이동평균 설정")).toBeVisible();
 });
 
 test("차트 헤더 톱니가 우측 고정 패널을 열고, 열린 동안 위 막대 차트 단추는 같은 패널의 차트 설정 탭으로 전환한다", async ({ page, scenario }) => {
@@ -178,16 +187,16 @@ test("차트 헤더 톱니가 우측 고정 패널을 열고, 열린 동안 위 
   await expect(dialog.getByRole("group", { name: "봉 모양" }).getByRole("button", { name: "라인", exact: true })).toHaveAttribute("aria-pressed", "true");
 });
 
-test("말풍선의 자세히에서 패널 자리 UI는 보이지 않고 합쳐진 패널의 Y축을 고른다", async ({ page, scenario }) => {
+test("우측 패널의 자세히에서 패널 자리 UI는 보이지 않고 합쳐진 패널의 Y축을 고른다", async ({ page, scenario }) => {
   seed(scenario, [VOLUME, { ...RSI, panel: "p1" }], [{ id: "p1", stretch: 1 }]);
   await open(page);
   await row(page, "rsi").locator("[data-indicator-edit]").click();
-  const bubble = page.getByRole("dialog", { name: "RSI 14 설정", exact: true });
-  await bubble.getByRole("button", { name: /자세히/ }).click();
-  await expect(bubble.getByRole("group", { name: "패널 자리" })).toHaveCount(0);
-  await expect(bubble.getByRole("button", { name: /패널에 합치기/ })).toHaveCount(0);
-  await expect(bubble.getByRole("group", { name: "패널 순서와 접기" })).toBeVisible();
-  await bubble.getByRole("group", { name: "Y축" }).getByRole("button", { name: "왼쪽", exact: true }).click();
+  const detail = detailRegion(page, "RSI 14 설정");
+  await detail.getByRole("button", { name: /자세히/ }).click();
+  await expect(detail.getByRole("group", { name: "패널 자리" })).toHaveCount(0);
+  await expect(detail.getByRole("button", { name: /패널에 합치기/ })).toHaveCount(0);
+  await expect(detail.getByRole("group", { name: "패널 순서와 접기" })).toBeVisible();
+  await detail.getByRole("group", { name: "Y축" }).getByRole("button", { name: "왼쪽", exact: true }).click();
   await pollSaved(() => settings(scenario).indicators.find((item) => item.id === "rsi")?.axis).toBe("left");
 });
 
@@ -221,11 +230,12 @@ test("차트 설정·지표·우측 상단 메뉴·단축키·시스템 설정 �
   expect(await bg(ia.locator(".ia-panel"))).toBe("rgba(0, 0, 0, 0)");
 
   await row(page, "m20").locator("[data-indicator-edit]").click();
-  const ip = page.getByRole("dialog", { name: "이동평균 단순 20 설정", exact: true });
-  await expect(ip).toBeVisible();
-  expect(await bg(ip)).toBe(raised);
-  expect(await bg(ip.locator(".ip-sheet"))).toBe("rgba(0, 0, 0, 0)");
+  const panel = rightPanel(page);
+  await expect(panel).toBeVisible();
+  expect(await bg(panel)).toBe(raised);
+  expect(await bg(panel.locator(".crp-detail"))).toBe("rgba(0, 0, 0, 0)");
   await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
 
   for (const [buttonName, menuName] of [[/^레이아웃:/, "레이아웃"], ["배치", "배치"], ["창 더하기", "창 더하기"]] as const) {
     const trigger = typeof buttonName === "string"
@@ -346,7 +356,7 @@ test("설정 화면에서 목록 단추와 Esc 한 번은 목록으로 돌아오
   await expect(rightPanel(page)).toBeHidden();
 });
 
-test("패널이 열려 있을 때 범례의 숫자 토큰을 누르면 패널의 그 입력칸에 초점이 가고 값이 선택되며, 패널을 닫으면 말풍선을 연다", async ({ page, scenario }) => {
+test("범례의 숫자 토큰을 누르면 우측 패널의 그 입력칸에 초점이 가고 값이 선택되며, 패널을 닫은 뒤 다시 누르면 패널이 다시 열린다", async ({ page, scenario }) => {
   seed(scenario, [MA20, RSI], [{ id: "p2", stretch: 1 }]);
   await open(page);
   await openRightPanel(page);
@@ -368,9 +378,9 @@ test("패널이 열려 있을 때 범례의 숫자 토큰을 누르면 패널의
   await expect(rightPanel(page)).toBeHidden();
 
   await row(page, "rsi").locator('[data-indicator-token="period"]').click();
-  const bubble = page.getByRole("dialog", { name: "RSI 14 설정", exact: true });
-  await expect(bubble).toBeVisible();
-  await expect(bubble.locator('input[data-field="period"]')).toBeFocused();
+  await expect(page.getByRole("dialog", { name: "RSI 14 설정", exact: true })).toHaveCount(0);
+  await expect(detail).toBeVisible();
+  await expect(detail.locator('input[data-field="period"]')).toBeFocused();
 });
 
 test("이동평균 설정 화면에서 선 하나의 기간·색·굵기를 바꾸고 숨기고 지우며, 알림의 되돌리기로 살려도 범례는 선마다 한 줄이다", async ({ page, scenario }) => {

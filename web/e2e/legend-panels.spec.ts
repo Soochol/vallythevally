@@ -6,7 +6,7 @@ import { parseChartSettings } from "../src/chart/settings";
 import { installChartProbe } from "./chart-probe";
 import { installFrameProbe } from "./frame-probe";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, firstChart, withFirstChart, pollSaved } from "./harness";
-import { openPanelPlace } from "./indicator-ui";
+import { detailRegion, openPanelPlace, rightPanel } from "./indicator-ui";
 
 async function collapsePanel(page: Page, id: string) {
   const bubble = await openPanelPlace(page, id);
@@ -55,33 +55,30 @@ async function resize(page: Page) {
 
 test("범례 설정은 기간·색·굵기를 즉시 그리고 처음 값으로가 값과 선을 복원하며 Esc는 닫기만 한다", async ({ page, scenario }) => {
   await open(page, scenario);
-  const original = await maLine(page);
-  await row(page, "ma").getByRole("button", { name: /설정 열기/ }).click();
-  const popup = page.getByRole("dialog", { name: /이동평균.*설정/ });
-  await popup.getByRole("button", { name: "색 더 보기", exact: true }).click();
-  await popup.getByRole("textbox", { name: "기간", exact: true }).fill("10");
-  await expect(row(page, "ma")).toContainText("10");
-  await expect.poll(() => maLine(page).then((line) => line?.data)).not.toEqual(original?.data);
-  const colors = popup.getByRole("group", { name: "색상표", exact: true });
+  await row(page, "rsi").getByRole("button", { name: /설정 열기/ }).click();
+  const detail = detailRegion(page, "RSI 14 설정");
+  await expect(detail).toBeVisible();
+  await detail.getByRole("button", { name: "색 더 보기", exact: true }).click();
+  await detail.getByRole("textbox", { name: "기간", exact: true }).fill("10");
+  await expect(row(page, "rsi")).toContainText("10");
+  const colors = detail.getByRole("group", { name: "색상표", exact: true });
   await expect(colors.getByRole("button")).toHaveCount(40);
   const swatch = colors.getByRole("button", { name: "진한 파랑 #4A7FE0", exact: true });
   const color = "#4A7FE0";
   await swatch.click();
   await expect(swatch).toHaveAttribute("aria-pressed", "true");
-  await popup.getByRole("group", { name: "굵기", exact: true }).getByRole("button", { name: "5", exact: true }).click();
-  await expect.poll(() => maLine(page).then((line) => line?.style)).toEqual({ color, width: 5, opacity: 1 });
-  await pollSaved(async () => (await settings(scenario)).indicators[0]?.style).toEqual({ colors: [color], width: 5 });
-  await popup.getByRole("button", { name: "처음 값으로", exact: true }).click();
-  await expect.poll(() => maLine(page).then((line) => ({ data: line?.data, style: line?.style }))).toEqual({ data: original?.data, style: original?.style });
-  await pollSaved(async () => (await settings(scenario)).indicators[0]?.spec).toEqual({ kind: "ma", method: "sma", period: 5 });
-  await pollSaved(async () => (await settings(scenario)).indicators[0]?.style).toEqual({ colors: ["#C7F36B"], width: 1 });
-  await popup.getByRole("textbox", { name: "기간", exact: true }).fill("12");
-  await expect(row(page, "ma")).toContainText("12");
+  await detail.getByRole("group", { name: "굵기", exact: true }).getByRole("button", { name: "5", exact: true }).click();
+  await pollSaved(async () => (await settings(scenario)).indicators[2]?.style).toEqual({ colors: [color], width: 5 });
+  await detail.getByRole("button", { name: "처음 값으로", exact: true }).click();
+  await pollSaved(async () => (await settings(scenario)).indicators[2]?.spec).toEqual({ kind: "rsi", period: 14, signal: null });
+  await pollSaved(async () => (await settings(scenario)).indicators[2]?.style).toEqual({ colors: ["ind-2"], width: 1 });
+  await detail.getByRole("textbox", { name: "기간", exact: true }).fill("12");
+  await expect(row(page, "rsi")).toContainText("12");
   await page.keyboard.press("Escape");
-  await expect(popup).toHaveCount(0);
-  await expect(row(page, "ma")).toContainText("12");
-  await pollSaved(async () => (await settings(scenario)).indicators[0]?.spec).toEqual({ kind: "ma", method: "sma", period: 12 });
-  await expect(row(page, "ma").getByRole("button", { name: /설정 열기/ })).toBeFocused();
+  await expect(rightPanel(page)).toHaveCount(0);
+  await expect(row(page, "rsi")).toContainText("12");
+  await pollSaved(async () => (await settings(scenario)).indicators[2]?.spec).toEqual({ kind: "rsi", period: 12, signal: null });
+  await expect(row(page, "rsi").getByRole("button", { name: /설정 열기/ })).toBeFocused();
 });
 
 test("높이와 접기를 저장하고 새로고침해 복원하며 접힌 패널은 최신 값 한 줄이다", async ({ page, scenario }) => {
@@ -109,23 +106,24 @@ test("높이와 접기를 저장하고 새로고침해 복원하며 접힌 패�
 });
 
 for (const key of ["T", "H"]) {
-  test(`${key} 도구에서도 범례·팝오버·손잡이 입력은 드로잉 저장을 바꾸지 않는다`, async ({ page, scenario }) => {
+  test(`${key} 도구에서도 범례·우측 패널·손잡이 입력은 드로잉 저장을 바꾸지 않는다`, async ({ page, scenario }) => {
     await open(page, scenario);
     const before = scenario.documents.drawings("005930");
     const mutations: string[] = [];
     page.on("request", (request) => { if (new URL(request.url()).pathname.startsWith("/api/drawings") && request.method() !== "GET") mutations.push(request.method()); });
     await cell(page).focus(); await page.keyboard.press(key);
     await row(page, "ma").getByRole("button", { name: /설정 열기/ }).click();
-    const popup = page.getByRole("dialog", { name: /이동평균.*설정/ });
-  await popup.getByRole("button", { name: "색 더 보기", exact: true }).click();
-    await popup.getByRole("textbox", { name: "기간", exact: true }).fill("7");
-    await popup.getByRole("button", { name: "직접 고르기" }).click();
+    const detail = detailRegion(page, "이동평균 설정");
+    await detail.locator('[data-ma-line="ma"] input[data-field="period"]').fill("7");
+    await detail.getByRole("button", { name: "이동평균 7 색·굵기", exact: true }).click();
+    await detail.getByRole("button", { name: "색 더 보기", exact: true }).click();
+    await detail.getByRole("button", { name: "직접 고르기" }).click();
     await expect(page.getByRole("dialog", { name: "선 색", exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name: "선 색", exact: true })).toHaveCount(0);
-    await expect(popup).toBeVisible();
-    await popup.getByRole("group", { name: "굵기", exact: true }).getByRole("button", { name: "3", exact: true }).click();
-    await popup.getByRole("button", { name: "설정 닫기" }).click();
+    await expect(detail).toBeVisible();
+    await detail.getByRole("group", { name: "굵기", exact: true }).getByRole("button", { name: "3", exact: true }).click();
+    await rightPanel(page).getByRole("button", { name: "패널 닫기", exact: true }).click();
     await row(page, "ma").hover();
     await row(page, "ma").getByRole("button", { name: /숨기기/ }).click();
     await resize(page);
@@ -165,105 +163,61 @@ test("손잡이 화살표는 고른 드로잉을 움직이지 않고 범례에�
 });
 
 for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }, { width: 390, height: 844 }]) {
-  test(`범례 팝오버 화면 ${size.width}×${size.height}`, async ({ page, scenario }) => {
+  test(`범례 설정 화면 ${size.width}×${size.height}`, async ({ page, scenario }) => {
     await page.setViewportSize(size);
     await open(page, scenario);
     const fold = cell(page).locator('[data-indicator-fold][aria-expanded="false"]:visible');
     if (await fold.count()) await fold.first().click();
     await row(page, "ma").hover();
     await row(page, "ma").getByRole("button", { name: /설정 열기/ }).click();
-    await expect(page.getByRole("dialog", { name: /이동평균.*설정/ })).toBeVisible();
+    if (size.width < 768) {
+      await expect(page.getByRole("dialog", { name: /이동평균.*설정/ })).toBeVisible();
+    } else {
+      await expect(detailRegion(page, "이동평균 설정")).toBeVisible();
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
     if (process.env.VALLY_E2E_SCREENSHOTS === "1") { await mkdir(resolve("../target/ux-screens"), { recursive: true }); await page.screenshot({ path: resolve(`../target/ux-screens/legend-panels-${size.width}x${size.height}.png`) }); }
   });
 }
 
 for (const [id, label, period] of [["rsi", "아래 패널 지표", "9"], ["ma", "가격 패널 지표", "10"]] satisfies [string, string, string][]) {
-  test(`${label}는 팝오버를 연 채 같은 줄의 숨기기를 한 번 눌러 숨기고 팝오버를 닫으며 고친 값을 유지한다`, async ({ page, scenario }) => {
+  test(`${label}는 우측 패널을 연 채 같은 줄의 숨기기를 한 번 눌러 바로 숨기고 고친 값을 유지한다`, async ({ page, scenario }) => {
     await open(page, scenario);
     await row(page, id).getByRole("button", { name: /설정 열기/ }).click();
-    const popup = page.getByRole("dialog", { name: /설정$/ });
-    await popup.getByRole("textbox", { name: "기간", exact: true }).fill(period);
+    const detail = detailRegion(page, /설정$/);
+    await expect(detail).toBeVisible();
+    const input = id === "ma"
+      ? detail.locator('[data-ma-line="ma"] input[data-field="period"]')
+      : detail.getByRole("textbox", { name: "기간", exact: true });
+    await input.fill(period);
     await pollSaved(async () => (await settings(scenario)).indicators.find((i) => i.id === id)?.spec).toMatchObject({ period: Number(period) });
+    await row(page, id).hover();
     await row(page, id).getByRole("button", { name: /숨기기/ }).click();
-    await expect(popup).toHaveCount(0);
     await expect(row(page, id).getByRole("button", { name: /보이기/ })).toHaveCount(1);
+    await expect(rightPanel(page)).toBeVisible();
     await pollSaved(async () => (await settings(scenario)).indicators.find((i) => i.id === id)).toMatchObject({ visible: false, spec: { period: Number(period) } });
   });
 }
 
-test("팝오버를 연 채 차트의 빈 곳이나 다른 줄의 숨기기를 누르면 팝오버만 닫히고 그 클릭은 실행되지 않는다", async ({ page, scenario }) => {
+test("모바일 바닥 시트를 연 채 차트의 빈 곳을 누르면 시트가 닫힌다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await open(page, scenario);
-  const opened = async () => {
-    await row(page, "rsi").getByRole("button", { name: /설정 열기/ }).click();
-    const popup = page.getByRole("dialog", { name: /RSI.*설정/ });
-    await expect(popup).toBeVisible();
-    return popup;
-  };
-  let popup = await opened();
-  await row(page, "ma").getByRole("button", { name: /숨기기/ }).evaluate((button) => {
-    for (const type of ["pointerdown", "pointerup"]) button.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, button: 0 }));
-    button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, detail: 1 }));
-  });
-  await expect(popup).toHaveCount(0);
-  await expect(row(page, "ma").getByRole("button", { name: /숨기기/ })).toHaveCount(1);
-  popup = await opened();
+  await row(page, "rsi").getByRole("button", { name: /설정 열기/ }).click();
+  const sheet = page.getByRole("dialog", { name: /RSI.*설정/ });
+  await expect(sheet).toBeVisible();
   const box = await cell(page).boundingBox();
   if (!box) throw new Error("차트가 없습니다");
-  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.3);
-  await expect(popup).toHaveCount(0);
+  await page.mouse.click(box.x + box.width * 0.5, box.y + 80);
+  await expect(sheet).toHaveCount(0);
   expect((await settings(scenario)).indicators.map((i) => [i.id, i.visible])).toEqual([["ma", true], ["volume", true], ["rsi", true]]);
 });
 
-test("키보드 Enter로 숨기기는 팝오버와 상관없이 바로 숨긴다", async ({ page, scenario }) => {
+test("키보드 Enter로 숨기기는 패널과 상관없이 바로 숨긴다", async ({ page, scenario }) => {
   await open(page, scenario);
   await row(page, "rsi").getByRole("button", { name: /숨기기/ }).focus();
   await page.keyboard.press("Enter");
   await expect(row(page, "rsi").getByRole("button", { name: /보이기/ })).toHaveCount(1);
 });
-
-async function recordPointerEvents(page: Page) {
-  await page.evaluate(() => {
-    const seen: string[] = [];
-    Object.assign(window, { seenPointerEvents: seen });
-    for (const type of ["click", "contextmenu"]) document.addEventListener(type, () => seen.push(type), true);
-  });
-}
-const seenPointerEvents = (page: Page) => page.evaluate(() => (window as unknown as { seenPointerEvents: string[] }).seenPointerEvents);
-
-test("열린 팝오버 줄의 숨기기를 오른쪽 클릭하면 팝오버만 닫고 메뉴·숨기기를 실행하지 않는다", async ({ page, scenario }) => {
-  await open(page, scenario);
-  const popup = await openRsiPopup(page);
-  await recordPointerEvents(page);
-  await row(page, "rsi").getByRole("button", { name: /숨기기/ }).click({ button: "right" });
-  await expect(popup).toHaveCount(0);
-  expect(await seenPointerEvents(page)).toEqual([]);
-  expect((await settings(scenario)).indicators.find((i) => i.id === "rsi")?.visible).toBe(true);
-});
-
-test("열린 팝오버 줄의 숨기기에서 눌러 다른 곳에서 떼면 숨기지 않고 click도 소비한다", async ({ page, scenario }) => {
-  await open(page, scenario);
-  const popup = await openRsiPopup(page);
-  await recordPointerEvents(page);
-  const button = await row(page, "rsi").getByRole("button", { name: /숨기기/ }).boundingBox();
-  const chart = await cell(page).boundingBox();
-  if (!button || !chart) throw new Error("범례 버튼이나 차트가 없습니다");
-  await page.mouse.move(button.x + button.width / 2, button.y + button.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(chart.x + chart.width * 0.5, chart.y + chart.height * 0.3, { steps: 6 });
-  await page.mouse.up();
-  await expect(popup).toHaveCount(0);
-  expect(await seenPointerEvents(page)).toEqual([]);
-  expect((await settings(scenario)).indicators.find((i) => i.id === "rsi")?.visible).toBe(true);
-});
-
-async function openRsiPopup(page: Page) {
-  await row(page, "rsi").getByRole("button", { name: /설정 열기/ }).click();
-  const popup = page.getByRole("dialog", { name: /RSI.*설정/ });
-  await expect(popup).toBeVisible();
-  await row(page, "rsi").hover();
-  return popup;
-}
 
 test.describe("범례 패널 회귀", () => {
   const layoutOf = async (scenario: Scenario): Promise<Layout> => scenario.documents.layout(DEFAULT_LAYOUT_ID);
@@ -343,37 +297,38 @@ test.describe("범례 패널 회귀", () => {
 
   test("같은 지표 이름을 다시 눌러도 창은 그대로이고 처음 값으로는 처음 연 설정으로 돌아간다", async ({ page, scenario }) => {
     await openPanels(page, scenario);
-    const name = row(page, "ma0").getByRole("button", { name: /설정 열기/ });
-    await row(page, "ma0").hover();
+    const name = row(page, "rsi0").getByRole("button", { name: /설정 열기/ });
+    await row(page, "rsi0").hover();
     await name.click();
-    const popup = page.getByRole("dialog", { name: "이동평균 단순 5 설정", exact: true });
-    await popup.getByRole("textbox", { name: "기간", exact: true }).fill("9");
-    await expect(row(page, "ma0")).toContainText("단순 9");
+    const detail = detailRegion(page, "RSI 14 설정");
+    await detail.getByRole("textbox", { name: "기간", exact: true }).fill("9");
+    await expect(row(page, "rsi0")).toContainText("RSI 9");
     await name.click();
-    await expect(popup).toBeVisible();
-    await popup.getByRole("button", { name: "처음 값으로", exact: true }).click();
-    await expect(row(page, "ma0")).toContainText("단순 5");
-    await pollSaved(async () => firstChart(await layoutOf(scenario)).chartSettings).toMatchObject({ indicators: [ { id: "ma0", spec: { period: 5 } }, { id: "ma1", spec: { period: 20 } }, ...Array.from({ length: 6 }, (_, i) => ({ id: `rsi${i}` })) ] });
+    await expect(detail).toBeVisible();
+    await detail.getByRole("button", { name: "처음 값으로", exact: true }).click();
+    await expect(row(page, "rsi0")).toContainText("RSI 14");
+    await pollSaved(async () => firstChart(await layoutOf(scenario)).chartSettings).toMatchObject({ indicators: [ { id: "ma0", spec: { period: 5 } }, { id: "ma1", spec: { period: 20 } }, { id: "rsi0", spec: { period: 14 } }, ...Array.from({ length: 5 }, (_, i) => ({ id: `rsi${i + 1}` })) ] });
   });
 
-  test("다른 지표 이름은 한 번 눌러 전환하고 Esc는 각 창에서 바꾼 값을 그대로 둔다", async ({ page, scenario }) => {
+  test("다른 지표 이름은 한 번 눌러 패널을 닫지 않고 전환하며 Esc는 각 지표에서 바꾼 값을 그대로 둔다", async ({ page, scenario }) => {
     await openPanels(page, scenario);
-    await row(page, "ma0").hover();
-    await row(page, "ma0").getByRole("button", { name: /설정 열기/ }).click();
-    await page.getByRole("dialog", { name: "이동평균 단순 5 설정", exact: true }).getByRole("textbox", { name: "기간", exact: true }).fill("9");
-    await expect(row(page, "ma0")).toContainText("단순 9");
-    await row(page, "ma1").hover();
-    await row(page, "ma1").getByRole("button", { name: /설정 열기/ }).click();
-    const next = page.getByRole("dialog", { name: "이동평균 단순 20 설정", exact: true });
+    await row(page, "rsi0").hover();
+    await row(page, "rsi0").getByRole("button", { name: /설정 열기/ }).click();
+    const first = detailRegion(page, "RSI 14 설정");
+    await first.getByRole("textbox", { name: "기간", exact: true }).fill("9");
+    await expect(row(page, "rsi0")).toContainText("RSI 9");
+    await row(page, "rsi1").hover();
+    await row(page, "rsi1").getByRole("button", { name: /설정 열기/ }).click();
+    const next = detailRegion(page, "RSI 14 설정");
     await expect(next).toBeVisible();
-    await expect(next.getByRole("textbox", { name: "기간", exact: true })).toHaveValue("20");
+    await expect(next.getByRole("textbox", { name: "기간", exact: true })).toHaveValue("14");
     await next.getByRole("textbox", { name: "기간", exact: true }).fill("25");
-    await expect(row(page, "ma1")).toContainText("단순 25");
+    await expect(row(page, "rsi1")).toContainText("RSI 25");
     await page.keyboard.press("Escape");
-    await expect(next).toHaveCount(0);
-    await expect(row(page, "ma0")).toContainText("단순 9");
-    await expect(row(page, "ma1")).toContainText("단순 25");
-    await pollSaved(async () => firstChart(await layoutOf(scenario)).chartSettings).toMatchObject({ indicators: [{ id: "ma0", spec: { period: 9 } }, { id: "ma1", spec: { period: 25 } }, ...Array.from({ length: 6 }, (_, i) => ({ id: `rsi${i}` }))] });
+    await expect(rightPanel(page)).toHaveCount(0);
+    await expect(row(page, "rsi0")).toContainText("RSI 9");
+    await expect(row(page, "rsi1")).toContainText("RSI 25");
+    await pollSaved(async () => firstChart(await layoutOf(scenario)).chartSettings).toMatchObject({ indicators: [{ id: "ma0", spec: { period: 5 } }, { id: "ma1", spec: { period: 20 } }, { id: "rsi0", spec: { period: 9 } }, { id: "rsi1", spec: { period: 25 } }, ...Array.from({ length: 4 }, (_, i) => ({ id: `rsi${i + 2}` }))] });
   });
 
   test("범례 줄의 숨기기·지우기는 평소 숨겨지고 호버 시 나타나며 접힌 패널에는 펼치기 화살표가 늘 보인다", async ({ page, scenario }) => {

@@ -55,7 +55,6 @@ export interface LayerOptions {
   focus?: boolean;
   dismiss?: boolean;
   follow?: boolean;
-  fitBelow?: number;
   minTop?(): number;
   backdrop?: boolean;
   blockChartKeys?: boolean;
@@ -78,14 +77,6 @@ export function mountLayer(panel: HTMLElement, options: LayerOptions) {
   const place = () => {
     const anchor = options.anchor?.();
     if (!anchor) return;
-    if (options.fitBelow !== undefined) {
-      const room = innerHeight - anchor.bottom - FIT_MARGIN;
-      const maxHeight = room >= options.fitBelow ? `${room}px` : "";
-      if (panel.style.maxHeight !== maxHeight) {
-        if (maxHeight) panel.style.maxHeight = maxHeight;
-        else panel.style.removeProperty("max-height");
-      }
-    }
     const position = placeOverlay(anchor, panel.getBoundingClientRect(), { width: innerWidth, height: innerHeight }, options.placement);
     const top = Math.max(position.top, options.minTop?.() ?? 0);
     if (top > position.top) {

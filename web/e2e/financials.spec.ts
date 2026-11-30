@@ -90,7 +90,9 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
     }
     const revenue = page.locator("[data-indicator-row]").filter({ hasText: /^매출액/ });
     await revenue.locator("[data-indicator-edit]").click();
-    const place = page.getByRole("dialog", { name: "매출액 설정", exact: true });
+    const place = phone
+      ? page.getByRole("dialog", { name: "매출액 설정", exact: true })
+      : page.getByRole("complementary", { name: "차트 설정 패널" }).getByRole("region", { name: "매출액 설정", exact: true });
     await place.getByRole("button", { name: /자세히/ }).click();
     await place.getByRole("button", { name: "아래로", exact: true }).click();
     if (phone) {

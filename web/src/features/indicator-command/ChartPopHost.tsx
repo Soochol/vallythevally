@@ -6,7 +6,7 @@ import { ChartSettingsSections } from "../chart-settings/ChartSettingsDialog";
 import { IndicatorPopover } from "../indicator-dialog/IndicatorPopover";
 import { Popover } from "../overlay/Popover";
 import { IndicatorAddPanel } from "./IndicatorAddPanel";
-import { CHART_POP_TRIGGERS } from "./open";
+import { CHART_POP_TRIGGERS, cellSelector } from "./open";
 import { isUndoKey, undoChartSettings } from "./settingsHistory";
 
 const isTrigger = (target: Node): boolean => target instanceof Element && target.closest(CHART_POP_TRIGGERS) !== null;
@@ -27,15 +27,34 @@ export function ChartPopHost() {
     return cell !== undefined && (pop.kind !== "indicator" || cell.chartSettings.indicators.some((item) => item.id === pop.indicatorId));
   });
   if (!pop || !exists || !pop.anchor.isConnected) return null;
-  if (pop.kind === "indicator") return <IndicatorBubble key={`${pop.cellId}:${pop.indicatorId}`} pop={pop} onClose={close} />;
+  if (pop.kind === "indicator") return <IndicatorBubble key={`indicator:${pop.cellId}`} pop={pop} onClose={close} />;
   if (pop.kind === "add") return <AddPopover key={`add:${pop.cellId}`} pop={pop} onClose={close} />;
   return <SettingsPopover key={`settings:${pop.cellId}`} pop={pop} onClose={close} />;
 }
 
 function IndicatorBubble({ pop, onClose }: { pop: Extract<ChartPop, { kind: "indicator" }>; onClose(): void }) {
-  const initial = useRef(chartWindows(useLayoutStore.getState().layout).find((cell) => cell.id === pop.cellId)?.chartSettings.indicators.find((item) => item.id === pop.indicatorId) ?? null);
-  if (!initial.current) return null;
-  return <IndicatorPopover cellId={pop.cellId} initial={initial.current} anchor={pop.anchor} field={pop.field} onClose={onClose} />;
+  const selectIndicator = (indicatorId: string) => {
+    const nextAnchor = document.querySelector<HTMLElement>(
+      `${cellSelector(pop.cellId)} [data-indicator-row="${CSS.escape(indicatorId)}"] [data-indicator-edit]`,
+    ) ?? pop.anchor;
+    useSelectionStore.getState().openChartPop({
+      kind: "indicator",
+      cellId: pop.cellId,
+      indicatorId,
+      field: null,
+      anchor: nextAnchor,
+    });
+  };
+  return (
+    <IndicatorPopover
+      cellId={pop.cellId}
+      indicatorId={pop.indicatorId}
+      anchor={pop.anchor}
+      field={pop.field}
+      onSelect={selectIndicator}
+      onClose={onClose}
+    />
+  );
 }
 
 function AddPopover({ pop, onClose }: { pop: Extract<ChartPop, { kind: "add" }>; onClose(): void }) {
