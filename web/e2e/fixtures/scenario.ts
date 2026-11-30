@@ -434,7 +434,7 @@ export class Scenario {
     const marketOverview = marketOverviewBaseline(url, method);
     if (marketOverview) return marketOverview;
     if (path === "/api/rankings" && method === "POST") return { body: { rows: [], pages: 1, end: true, limited: false, hidden: 0, fetchedAt: Math.floor(this.now / 1000), source: "kiwoom" } satisfies RankingPage };
-    if (path === "/api/screener/status" && method === "GET") return { body: { lastDay: null, needDay: "2026-11-06", todayAvailable: false, fullHistory: { done: 0, total: 0 }, unconfirmed: 0, update: null } satisfies ScreenerStatus };
+    if (path === "/api/screener/status" && method === "GET") return { body: { lastDay: null, needDay: "2026-11-06", todayAvailable: false, fullHistory: { done: 0, total: 0 }, unconfirmed: 0, update: null, refetch: { pendingCount: 0, pendingSample: [], fullRefetchPending: false, autoRetryAt: null, persistentMismatches: [], persistentMismatchCount: 0 } } satisfies ScreenerStatus };
     if (/\/financials$/.test(path) && method === "GET") return { body: { symbol: decodeURIComponent(path.split("/")[3] ?? ""), period: url.searchParams.get("period") === "Q" ? "Q" : "Y", status: "not_collected", reason: null, failure: null, corpCode: null, fiscalMonth: null, shareClass: null, shareClassReason: null, lastCheckedAt: null, lastAttemptAt: null, disclosureFailure: null, refreshVersion: 0, disclosureVersion: 0, latestCorrections: false, progress: { total: 0, completed: 0, failed: 0, pending: 0 }, series: [] } satisfies FinancialsPage };
     if (/^\/api\/symbols\/[^/]+\/quote-totals$/.test(path) && method === "GET") {
       const venue = url.searchParams.get("venue") ?? "combined";

@@ -2793,7 +2793,18 @@ pub struct ScreenerUpdateRequest {
 pub enum UpdatePhase {
     Symbols,
     Recent,
+    Refetch,
     Backfill,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum UpdateOrigin {
+    #[default]
+    Manual,
+    Startup,
+    AutoRefetch,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -2804,6 +2815,8 @@ pub struct ScreenerUpdate {
     pub total: u32,
     pub error: Option<ApiErrorBody>,
     pub full: bool,
+    #[serde(default)]
+    pub origin: UpdateOrigin,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -2813,7 +2826,32 @@ pub struct FullHistory {
     pub total: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RefetchMismatch {
+    pub symbol: SymbolCode,
+    pub name: String,
+    pub observed_day: KstDate,
+    pub base_price: f64,
+    pub stored_close: f64,
+    pub attempts: u32,
+    pub last_checked_at: UnixSeconds,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RefetchStatus {
+    pub pending_count: u32,
+    pub pending_sample: Vec<SymbolCode>,
+    pub full_refetch_pending: bool,
+    pub auto_retry_at: Option<UnixSeconds>,
+    pub persistent_mismatches: Vec<RefetchMismatch>,
+    pub persistent_mismatch_count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ScreenerStatus {
@@ -2823,6 +2861,8 @@ pub struct ScreenerStatus {
     pub full_history: FullHistory,
     pub unconfirmed: u32,
     pub update: Option<ScreenerUpdate>,
+    #[serde(default)]
+    pub refetch: RefetchStatus,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -2874,6 +2914,9 @@ pub enum ApiErrorReason {
     MissingDay,
     Updating,
     DataChanged,
+    RefetchStarted,
+    RefetchInProgress,
+    RefetchRequired,
     StaleData,
     NotConnected,
     OrdersOff,
@@ -3846,12 +3889,14 @@ mod tests {
             today_available: false,
             full_history: FullHistory { done: 0, total: 3960 },
             unconfirmed: 3,
-            update: Some(ScreenerUpdate { phase: UpdatePhase::Recent, done: 12, total: 3960, error: None, full: false }),
+            update: Some(ScreenerUpdate { phase: UpdatePhase::Recent, done: 12, total: 3960, error: None, full: false, origin: UpdateOrigin::Manual }),
+            refetch: RefetchStatus::default(),
         };
         assert_eq!(
             serde_json::to_value(&status).unwrap(),
             json!({"lastDay": null, "needDay": "2026-11-10", "todayAvailable": false, "fullHistory": {"done": 0, "total": 3960}, "unconfirmed": 3,
-                   "update": {"phase": "recent", "done": 12, "total": 3960, "error": null, "full": false}})
+                   "update": {"phase": "recent", "done": 12, "total": 3960, "error": null, "full": false, "origin": "manual"},
+                   "refetch": {"pendingCount": 0, "pendingSample": [], "fullRefetchPending": false, "autoRetryAt": null, "persistentMismatches": [], "persistentMismatchCount": 0}})
         );
         assert_eq!(serde_json::from_value::<ScreenerUpdateRequest>(json!({"full": true})).unwrap(), ScreenerUpdateRequest { full: true });
         for bad in ["20261110", "2026-1-10", "2026-02-30", "2026-11-10T00:00"] {

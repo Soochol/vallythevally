@@ -6,6 +6,7 @@ import type { FeedBrokerStatus } from "../../api/generated/FeedBrokerStatus";
 import type { MarketSourceStatus } from "../../api/generated/MarketSourceStatus";
 import type { ScreenerResult } from "../../api/generated/ScreenerResult";
 import type { ScreenerStatus } from "../../api/generated/ScreenerStatus";
+import { EMPTY_REFETCH_STATUS } from "../../lib/screener";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
@@ -28,6 +29,7 @@ const STATUS: ScreenerStatus = {
   fullHistory: { done: 10, total: 10 },
   unconfirmed: 0,
   update: null,
+  refetch: EMPTY_REFETCH_STATUS,
 };
 
 const RESULT: ScreenerResult = {

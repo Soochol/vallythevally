@@ -189,16 +189,17 @@ async fn first_load_fills_every_recent_page_then_follows_each_history_to_cont_yn
     let tmp = tempfile::tempdir().unwrap();
     let (server, api) = boot(&fake, tmp.path(), &at(today, "2030")).await;
 
+    let empty_refetch = json!({"pendingCount": 0, "pendingSample": [], "fullRefetchPending": false, "autoRetryAt": null, "persistentMismatches": [], "persistentMismatchCount": 0});
     assert_eq!(
         api.status().await,
-        json!({"lastDay": null, "needDay": wire(day(2026, 11, 5)), "todayAvailable": true, "fullHistory": {"done": 0, "total": 0}, "unconfirmed": 0, "update": null})
+        json!({"lastDay": null, "needDay": wire(day(2026, 11, 5)), "todayAvailable": true, "fullHistory": {"done": 0, "total": 0}, "unconfirmed": 0, "update": null, "refetch": empty_refetch})
     );
     let started = api.update(false).await;
     assert_eq!(started["update"]["phase"], "symbols", "{started}");
     let finished = api.settled().await;
     assert_eq!(
         finished,
-        json!({"lastDay": wire(today), "needDay": wire(day(2026, 11, 5)), "todayAvailable": false, "fullHistory": {"done": 10, "total": 10}, "unconfirmed": 0, "update": null})
+        json!({"lastDay": wire(today), "needDay": wire(day(2026, 11, 5)), "todayAvailable": false, "fullHistory": {"done": 10, "total": 10}, "unconfirmed": 0, "update": null, "refetch": empty_refetch})
     );
     let calls = fake.calls();
     assert_eq!(daily_chains(&calls), first_load(&market), "최근 1페이지 다음에 과거가 덜 찬 종목마다 cont-yn: N까지 따라간다");
@@ -399,7 +400,7 @@ async fn a_store_left_by_a_schema_version_with_no_upgrade_path_starts_empty() {
     let fake = ScriptedTransport::new();
     let today = day(2026, 11, 6);
     let market = KrxMarket::sample(today);
-    for version in [3, 8] {
+    for version in [3, 9] {
         let tmp = tempfile::tempdir().unwrap();
         update_once(&fake, tmp.path(), &market, &at(today, "2030"), false).await;
 
@@ -412,7 +413,8 @@ async fn a_store_left_by_a_schema_version_with_no_upgrade_path_starts_empty() {
         let (server, api) = boot(&fake, tmp.path(), &at(today, "2040")).await;
         assert_eq!(
             api.status().await,
-            json!({"lastDay": null, "needDay": wire(day(2026, 11, 5)), "todayAvailable": true, "fullHistory": {"done": 0, "total": 0}, "unconfirmed": 0, "update": null}),
+            json!({"lastDay": null, "needDay": wire(day(2026, 11, 5)), "todayAvailable": true, "fullHistory": {"done": 0, "total": 0}, "unconfirmed": 0, "update": null,
+                   "refetch": {"pendingCount": 0, "pendingSample": [], "fullRefetchPending": false, "autoRetryAt": null, "persistentMismatches": [], "persistentMismatchCount": 0}}),
             "스키마 {version}"
         );
         let seen = fake.calls().len();
@@ -493,7 +495,8 @@ async fn a_schema_4_store_keeps_its_daily_bars_and_history_and_is_listed_with_sh
     let listed = api.wait_for("켤 때 채운 종목 목록", |s| s["fullHistory"]["total"] == 10).await;
     assert_eq!(
         listed,
-        json!({"lastDay": wire(today), "needDay": wire(day(2026, 11, 5)), "todayAvailable": false, "fullHistory": {"done": 10, "total": 10}, "unconfirmed": 0, "update": null}),
+        json!({"lastDay": wire(today), "needDay": wire(day(2026, 11, 5)), "todayAvailable": false, "fullHistory": {"done": 10, "total": 10}, "unconfirmed": 0, "update": null,
+               "refetch": {"pendingCount": 0, "pendingSample": [], "fullRefetchPending": false, "autoRetryAt": null, "persistentMismatches": [], "persistentMismatchCount": 0}}),
         "앞 시작이 목록을 받기 전에 꺼졌어도 다음 시작이 목록을 채우고, 다 받은 이력이 그대로다"
     );
     for (screen, want) in screens.iter().zip(&want) {
@@ -520,7 +523,7 @@ async fn a_schema_4_store_keeps_its_daily_bars_and_history_and_is_listed_with_sh
 
     let kept: Vec<(String, String, Option<u64>)> =
         market.stocks.iter().map(|s| (s.code.clone(), if s.market_code == "10" { "kosdaq" } else { "kospi" }.to_owned(), s.listed_shares)).collect();
-    assert_eq!(stored_listing(upgraded.path()), (7, kept), "listed에 상장주식수와 시장이 찬다. 상장주식수가 없는 종목은 비워 둔다");
+    assert_eq!(stored_listing(upgraded.path()), (8, kept), "listed에 상장주식수와 시장이 찬다. 상장주식수가 없는 종목은 비워 둔다");
 }
 
 #[tokio::test]

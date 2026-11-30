@@ -1,13 +1,13 @@
 import { environmentManager, focusManager, onlineManager, QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { statusFooter } from "../lib/screener";
+import { EMPTY_REFETCH_STATUS, statusFooter } from "../lib/screener";
 import type { Screen } from "./generated/Screen";
 import type { ScreenerStatus } from "./generated/ScreenerStatus";
 import type { Screens } from "./generated/Screens";
 import { saveScreens, screenerCommands, screenerStatusQuery, screensQuery } from "./screener";
 
-const idle: ScreenerStatus = { lastDay: "2026-11-10", needDay: "2026-11-10", todayAvailable: false, fullHistory: { done: 28, total: 28 }, unconfirmed: 0, update: null };
-const running: ScreenerStatus = { ...idle, update: { phase: "recent", done: 0, total: 28, error: null, full: false } };
+const idle: ScreenerStatus = { lastDay: "2026-11-10", needDay: "2026-11-10", todayAvailable: false, fullHistory: { done: 28, total: 28 }, unconfirmed: 0, update: null, refetch: EMPTY_REFETCH_STATUS };
+const running: ScreenerStatus = { ...idle, update: { phase: "recent", done: 0, total: 28, error: null, full: false, origin: "manual" } };
 const reply = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
 
 let client: QueryClient;

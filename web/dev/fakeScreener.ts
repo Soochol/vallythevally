@@ -137,7 +137,7 @@ export function createScreener(scenario: FakeScreenerScenario, clock: () => numb
   function advance(now: number): ScreenerUpdate | null {
     if (!job) return stopped;
     const { full, startedAt, target, historyFrom, failAt } = job;
-    const at = (phase: UpdatePhase, done: number): ScreenerUpdate => ({ phase, done, total: phase === "symbols" ? 1 : total, error: null, full });
+    const at = (phase: UpdatePhase, done: number): ScreenerUpdate => ({ phase, done, total: phase === "symbols" ? 1 : total, error: null, full, origin: "manual" });
     const elapsed = now - startedAt;
     if (elapsed < SYMBOLS_PHASE_MS) return at("symbols", 0);
     const recentDone = Math.min(total, Math.floor((elapsed - SYMBOLS_PHASE_MS) / RECENT_MS_PER_STOCK));
@@ -158,7 +158,15 @@ export function createScreener(scenario: FakeScreenerScenario, clock: () => numb
     const now = clock();
     const update = advance(now);
     const todayAvailable = todayConfirmedAt(now) && (lastDay === null || lastDay < kstToday(now));
-    return { lastDay, needDay: needDayAt(now), todayAvailable, fullHistory: { done: historyDone, total }, unconfirmed: 0, update };
+    return {
+      lastDay,
+      needDay: needDayAt(now),
+      todayAvailable,
+      fullHistory: { done: historyDone, total },
+      unconfirmed: 0,
+      update,
+      refetch: { pendingCount: 0, pendingSample: [], fullRefetchPending: false, autoRetryAt: null, persistentMismatches: [], persistentMismatchCount: 0 },
+    };
   }
 
   return {

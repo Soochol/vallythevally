@@ -8,12 +8,14 @@ import {
   conditionSentence,
   dayLabel,
   DEFAULT_SORT,
+  EMPTY_REFETCH_STATUS,
   excludedInOrder,
   excludedText,
   marketsInOrder,
   matchedDateText,
   msUntilStatusTurns,
   nextSort,
+  PHASE_LABEL,
   runBlock,
   screenPeriod,
   showsUpdateBand,
@@ -234,19 +236,41 @@ const ready: ScreenerStatus = {
   fullHistory: { done: 3960, total: 3960 },
   unconfirmed: 0,
   update: null,
+  refetch: EMPTY_REFETCH_STATUS,
 };
-const running = (phase: "symbols" | "recent" | "backfill") => ({ phase, done: 12, total: 3960, error: null, full: false });
+const running = (phase: "symbols" | "recent" | "refetch" | "backfill", full = false, origin: "manual" | "startup" | "auto_refetch" = "manual") => ({
+  phase,
+  done: 12,
+  total: 3960,
+  error: null,
+  full,
+  origin,
+});
 const stopped = {
   ...running("recent"),
   error: { code: "kiwoom_unavailable" as const, message: "키움 조회가 응답하지 않습니다", reason: "kiwoom_error" as const, retryAt: null, manualActionRequired: false },
 };
+const pendingRefetch: ScreenerStatus = {
+  ...ready,
+  refetch: { ...EMPTY_REFETCH_STATUS, pendingCount: 2, pendingSample: ["300001", "300002"] },
+};
+const fullRefetchPending: ScreenerStatus = {
+  ...ready,
+  refetch: { ...EMPTY_REFETCH_STATUS, fullRefetchPending: true },
+};
 
-test("실행은 빈 저장소, 직전 관측일이 없는 저장소, 최근 채우기 중에만 막힌다", () => {
+test("실행은 빈 저장소, 직전 관측일이 없는 저장소, 최근 채우기, 수정 이력 재조회 중에만 막힌다", () => {
+  expect(PHASE_LABEL.refetch).toBe("수정 이력 다시 받기");
   expect(runBlock(ready)).toBeNull();
   expect(runBlock({ ...ready, lastDay: null })).toBe("empty");
   expect(runBlock({ ...ready, lastDay: "2026-11-06" })).toBe("missing_day");
   expect(runBlock({ ...ready, update: running("recent") })).toBe("updating");
+  expect(runBlock({ ...ready, update: running("refetch", false, "auto_refetch") })).toBe("refetching");
+  expect(runBlock({ ...ready, update: running("backfill", true) })).toBe("refetching");
   expect(runBlock({ ...ready, update: running("backfill") })).toBeNull();
+  expect(runBlock(pendingRefetch)).toBe("refetch_pending");
+  expect(runBlock(fullRefetchPending)).toBe("refetch_pending");
+  expect(runBlock({ ...pendingRefetch, update: running("symbols") })).toBe("refetching");
   expect(runBlock({ ...ready, update: stopped })).toBeNull();
   expect(runBlock({ ...ready, lastDay: "2026-11-06", update: stopped })).toBe("missing_day");
   expect(runBlock({ ...ready, needDay: null })).toBeNull();
@@ -255,9 +279,12 @@ test("실행은 빈 저장소, 직전 관측일이 없는 저장소, 최근 채�
 test("위쪽 띠는 업데이트가 돌거나 멈췄을 때와 실행이 막혔을 때만 보인다", () => {
   expect(showsUpdateBand(ready)).toBe(false);
   expect(showsUpdateBand({ ...ready, update: running("backfill") })).toBe(true);
+  expect(showsUpdateBand({ ...ready, update: running("refetch", false, "auto_refetch") })).toBe(true);
   expect(showsUpdateBand({ ...ready, update: stopped })).toBe(true);
   expect(showsUpdateBand({ ...ready, lastDay: null })).toBe(true);
   expect(showsUpdateBand({ ...ready, lastDay: "2026-11-06" })).toBe(true);
+  expect(showsUpdateBand(pendingRefetch)).toBe(true);
+  expect(showsUpdateBand(fullRefetchPending)).toBe(true);
 });
 
 const stoppedAtStart = { ...running("symbols"), done: 0, error: stopped.error };
@@ -266,7 +293,10 @@ test.each<[string, ScreenerStatus, UpdateBandKind | null]>([
   ["정상", ready, null],
   ["종목 목록 받는 중", { ...ready, update: running("symbols") }, "running"],
   ["최근 채우는 중", { ...ready, update: running("recent") }, "running"],
+  ["수정 이력 다시 받는 중", { ...ready, update: running("refetch", false, "auto_refetch") }, "running"],
   ["과거 이어 받는 중", { ...ready, update: running("backfill") }, "running"],
+  ["수정 이력 확인 대기", pendingRefetch, "refetch_pending"],
+  ["중단된 전체 다시 받기 대기", fullRefetchPending, "refetch_pending"],
   ["도중에 멈춤", { ...ready, update: stopped }, "stopped"],
   ["시작하자마자 멈춤", { ...ready, update: stoppedAtStart }, "stopped"],
   ["빈 저장소", { ...ready, lastDay: null }, "empty"],

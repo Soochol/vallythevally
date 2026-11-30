@@ -7,6 +7,7 @@ import { screensQuery } from "../../api/screener";
 import { windowId } from "../../layout/kinds";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useScreenerStore } from "../../stores/screener";
+import { EMPTY_REFETCH_STATUS } from "../../lib/screener";
 import { DEFAULT_KEYS } from "../../lib/hotkeys";
 import { defaultSearchCommands } from "../search/commands";
 import { screenEditingFor } from "./useScreenEditing";
@@ -14,7 +15,7 @@ import { screenEditingFor } from "./useScreenEditing";
 const A: Screen = { id: "a", name: "신고가", markets: [], exclude: [], conditions: [] };
 const B: Screen = { id: "b", name: "거래량", markets: [], exclude: [], conditions: [] };
 const LIST: Screens = { revision: 1, screens: [A, B] };
-const READY: ScreenerStatus = { lastDay: "2026-11-06", needDay: null, todayAvailable: true, fullHistory: { done: 0, total: 0 }, unconfirmed: 0, update: null };
+const READY: ScreenerStatus = { lastDay: "2026-11-06", needDay: null, todayAvailable: true, fullHistory: { done: 0, total: 0 }, unconfirmed: 0, update: null, refetch: EMPTY_REFETCH_STATUS };
 const reply = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
 
 let sent: string[] = [];

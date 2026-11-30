@@ -10,6 +10,7 @@ import type { KstDate } from "../api/generated/KstDate";
 import type { MaMethod } from "../api/generated/MaMethod";
 import type { MaOrder } from "../api/generated/MaOrder";
 import type { Market } from "../api/generated/Market";
+import type { RefetchStatus } from "../api/generated/RefetchStatus";
 import type { Screen } from "../api/generated/Screen";
 import type { ScreenerExcluded } from "../api/generated/ScreenerExcluded";
 import type { ScreenerRow } from "../api/generated/ScreenerRow";
@@ -99,7 +100,21 @@ export const excludedInOrder = (exclude: readonly ExcludeKind[]): ExcludeKind[] 
 const MARKET_ORDER = Object.keys(MARKET_LABEL) as Market[];
 export const marketsInOrder = (markets: readonly Market[]): Market[] => MARKET_ORDER.filter((m) => markets.includes(m));
 
-export const PHASE_LABEL: Record<UpdatePhase, string> = { symbols: "종목 목록 받기", recent: "최근 관측일 채우기", backfill: "과거 이력 이어 받기" };
+export const PHASE_LABEL: Record<UpdatePhase, string> = {
+  symbols: "종목 목록 받기",
+  recent: "최근 관측일 채우기",
+  refetch: "수정 이력 다시 받기",
+  backfill: "과거 이력 이어 받기",
+};
+
+export const EMPTY_REFETCH_STATUS: RefetchStatus = {
+  pendingCount: 0,
+  pendingSample: [],
+  fullRefetchPending: false,
+  autoRetryAt: null,
+  persistentMismatches: [],
+  persistentMismatchCount: 0,
+};
 
 const count = (n: number) => n.toLocaleString("ko-KR");
 const decimal = (n: number) => n.toLocaleString("ko-KR", { maximumFractionDigits: 8 });
@@ -367,23 +382,31 @@ export function sortRows(rows: readonly ScreenerRow[], { key, descending }: Resu
   return [...rows].sort((a, b) => unknownLast(a, b) || sign * COMPARE[key](a, b) || byText(a.symbol, b.symbol));
 }
 
-export type RunBlock = "empty" | "missing_day" | "updating";
+export type RunBlock = "empty" | "missing_day" | "updating" | "refetching" | "refetch_pending";
 
 export const isUpdating = (status: ScreenerStatus | undefined): boolean => !!status?.update && status.update.error === null;
 
+export const hasPendingRefetch = (status: ScreenerStatus): boolean =>
+  status.refetch.fullRefetchPending || status.refetch.pendingCount > 0;
+
 export function runBlock(status: ScreenerStatus): RunBlock | null {
-  if (isUpdating(status) && status.update?.phase === "recent") return "updating";
+  if (isUpdating(status)) {
+    const update = status.update;
+    if (update?.phase === "recent") return "updating";
+    if (update?.phase === "refetch" || update?.full || hasPendingRefetch(status)) return "refetching";
+  }
+  if (hasPendingRefetch(status)) return "refetch_pending";
   if (status.lastDay === null) return "empty";
   if (status.needDay !== null && status.lastDay < status.needDay) return "missing_day";
   return null;
 }
 
-export type UpdateBandKind = "running" | "stopped" | "empty" | "missing_day";
+export type UpdateBandKind = "running" | "stopped" | "empty" | "missing_day" | "refetch_pending";
 
 export function updateBandKind(status: ScreenerStatus): UpdateBandKind | null {
   if (status.update) return status.update.error === null ? "running" : "stopped";
   const block = runBlock(status);
-  return block === "empty" || block === "missing_day" ? block : null;
+  return block === "empty" || block === "missing_day" || block === "refetch_pending" ? block : null;
 }
 
 export const showsUpdateBand = (status: ScreenerStatus): boolean => updateBandKind(status) !== null;

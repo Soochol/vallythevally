@@ -190,6 +190,10 @@ impl ApiFailure {
     pub(crate) fn screener_not_ready(reason: api::ApiErrorReason, message: impl Into<String>) -> Self {
         ApiFailure { reason: Some(reason), ..ApiFailure::new(api::ApiErrorCode::ScreenerNotReady, message) }
     }
+
+    pub(crate) fn screener_not_ready_with(reason: api::ApiErrorReason, message: impl Into<String>, retry_at: Option<KstTime>, manual_action_required: bool) -> Self {
+        ApiFailure { reason: Some(reason), retry_at, manual_action_required, ..ApiFailure::new(api::ApiErrorCode::ScreenerNotReady, message) }
+    }
 }
 
 pub fn status_of(code: api::ApiErrorCode) -> StatusCode {

@@ -489,3 +489,22 @@ async fn while_today_is_unknown_before_nine_kis_rows_are_still_readable_as_no_tr
     assert_eq!((symbols(&result).len(), result["missingSummary"].clone(), result["asOf"].clone()), (STOCKS, json!(0), json!(stored.last().unwrap().to_string())), "{result}");
     server.stop().await;
 }
+
+#[tokio::test]
+async fn kis_only_adjustment_returns_refetch_required_without_calling_kiwoom() {
+    let today = day(2026, 11, 9);
+    let stored = last_open_days(20, today.add_days(-1));
+    let adjusted = Quote { price: 50, base: 50, open: 50, high: 50, low: 50, volume: 1_000, traded_won: 100_000 };
+    let scene = Scene::prepare(today, "1000", stored.clone(), with_today(&stored, today), market_quotes(adjusted)).await;
+    let server = scene.boot_without_kiwoom_key(&[]);
+    let api = Api::of(&server).await;
+    api.until_kis_connected().await;
+
+    let (status, body) = api.run(&every_stock()).await;
+    assert_eq!((status, body["error"]["reason"].clone()), (409, json!("refetch_required")), "{body}");
+    assert_eq!(scene.kiwoom_requests(), 0, "한투 단독 모드에서는 키움 재조회를 시작하지 않는다");
+    let (_, st) = api.send(reqwest::Method::GET, "/api/screener/status", None).await;
+    assert!(st["update"].is_null(), "{st}");
+    assert_eq!(st["refetch"]["pendingCount"], 1, "{st}");
+    server.stop().await;
+}

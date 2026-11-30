@@ -6,7 +6,7 @@ use domain::{Feed, IndexCode, KstDate, Period, Price, SeriesKey, StockCode, Venu
 use futures::{StreamExt, TryFutureExt, TryStreamExt, stream};
 
 use super::{Calendar, CalendarUse, Screener};
-use super::store::{DayBar, Listed, Store, Tail, Write};
+use super::store::{DayBar, Listed, RefetchRequest, RefetchResolution, RefetchTarget, Store, Tail, Write, base_moved_centi};
 use crate::api::UpdatePhase;
 use crate::bars::BarError;
 use crate::kiwoom::api::{DailyChart, IndexDailyChart, StockQuotes};
@@ -16,6 +16,13 @@ use crate::kiwoom::wire::{KrxDayQuote, index_days, parse_krx_daily, parse_krx_qu
 
 const IN_FLIGHT: usize = 2;
 const MAX_HISTORY_PAGES: usize = 100;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum UpdateKind {
+    Normal,
+    Full,
+    RefetchOnly,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Catchup {
@@ -44,8 +51,7 @@ impl fmt::Display for Skip {
 }
 
 fn base_moved(base: Price, stored_close: Price) -> bool {
-    let (base, close) = (base.centi(), stored_close.centi());
-    10 * base.abs_diff(close) > 3 * close
+    base_moved_centi(base.centi(), stored_close.centi())
 }
 
 fn unconfirmed(code: StockCode, target: KstDate, reason: &str) {
@@ -68,8 +74,18 @@ impl Screener {
         }
     }
 
-    pub(super) async fn update(&self, id: u64, full: bool) -> Result<(), BarError> {
-        tracing::info!(full, "스크리너 업데이트를 시작합니다");
+    pub(super) async fn update(&self, id: u64, kind: UpdateKind) -> Result<(), BarError> {
+        let full = kind == UpdateKind::Full;
+        tracing::info!(?kind, "스크리너 업데이트를 시작합니다");
+        if kind == UpdateKind::RefetchOnly {
+            let summary = self.with_store(Store::summary).await?;
+            let calendar = self.calendar(CalendarUse::Status).await?;
+            let target = calendar.target(self.clock.now()).ok_or_else(|| BarError::Internal("코스피 일봉에 관측일이 없어 목표 관측일을 정할 수 없습니다".into()))?;
+            let bar_ceiling = summary.last_day.map_or(target, |last| last.min(target));
+            let empty = HashSet::new();
+            let _ = self.refetch(id, bar_ceiling, &empty, false, true).await?;
+            return Ok(());
+        }
         self.report(id, UpdatePhase::Symbols, 0, 1);
         let directory = self.symbols.ready(&self.kiwoom.rest()?).await?;
         if directory.screener_listing().is_empty() {
@@ -85,7 +101,9 @@ impl Screener {
         let calendar = self.calendar(CalendarUse::Update).await?;
         let target = calendar.target(self.clock.now()).ok_or_else(|| BarError::Internal("코스피 일봉에 관측일이 없어 목표 관측일을 정할 수 없습니다".into()))?;
         self.store_calendar(&calendar, target).await?;
-        let unavailable = self.recent(id, target, calendar.last_before(target)).await?;
+        let mut unavailable = self.recent(id, target, calendar.last_before(target)).await?;
+        let handled = self.refetch(id, target, &unavailable, true, false).await?;
+        unavailable.extend(handled);
         self.backfill(id, target, &unavailable).await
     }
 
@@ -173,7 +191,8 @@ impl Screener {
                     Some((day, close)) if q.day == target && Some(day) == day_before_target => {
                         if base_moved(q.base, close) {
                             tracing::info!(code = code.as_str(), base = q.base.centi() / 100, stored_close = close.centi() / 100, "기준가가 저장된 종가와 30% 넘게 달라 전체 이력을 다시 받습니다");
-                            self.with_store(move |s| s.require_refetch(&[code], None)).await?;
+                            let req = RefetchRequest { code, observed_day: Some(q.day), base_centi: Some(q.base.centi()) };
+                            self.with_store(move |s| s.require_refetch(&[req], None)).await?;
                             catchups.push((code, Catchup::WholeHistory));
                         } else {
                             writes.push(Write::Extend { code, bars: vec![DayBar { day: q.day, ohlcv: q.ohlcv, traded: q.traded }], reached_origin: false });
@@ -214,6 +233,55 @@ impl Screener {
         self.with_store(move |s| s.set_last_day(target)).await?;
         tracing::info!(%target, filled = total - skipped, unconfirmed = skipped, "최근 채우기를 마쳤습니다");
         Ok(unavailable)
+    }
+
+    async fn refetch(
+        &self,
+        id: u64,
+        target: KstDate,
+        unavailable: &HashSet<StockCode>,
+        include_mismatches: bool,
+        report_if_empty: bool,
+    ) -> Result<HashSet<StockCode>, BarError> {
+        let mut queue = self.with_store(move |s| s.refetch_queue(include_mismatches)).await?;
+        queue.retain(|item| !unavailable.contains(&item.code));
+        let total = queue.len();
+        if total == 0 && !report_if_empty {
+            return Ok(HashSet::new());
+        }
+        self.report(id, UpdatePhase::Refetch, 0, total);
+        let mut handled = HashSet::new();
+        let mut fetched = stream::iter(queue)
+            .map(|item| {
+                let code = item.code;
+                self.whole_history(code, target)
+                    .inspect_err(move |e| stopped_on(code, e))
+                    .map_ok(move |bars| (item, bars))
+            })
+            .buffered(IN_FLIGHT);
+        let mut done = 0;
+        while let Some((RefetchTarget { code, observed_day, base_centi }, outcome)) = fetched.try_next().await? {
+            match outcome {
+                Ok(bars) => {
+                    let checked_at = self.clock.now().unix();
+                    let resolution = self
+                        .with_store(move |s| s.resolve_refetch_replace(code, &bars, observed_day, base_centi, checked_at))
+                        .await?;
+                    if resolution == RefetchResolution::PersistentMismatch {
+                        tracing::warn!(code = code.as_str(), observed_day = ?observed_day, base_centi = ?base_centi, "수정 이력을 다시 받았지만 기준가와 여전히 30% 넘게 달라 당일 판정에서 격리합니다");
+                        handled.insert(code);
+                    }
+                }
+                Err(skip) => {
+                    handled.insert(code);
+                    self.with_store(move |s| s.finish_refetch_attempt(code)).await?;
+                    tracing::warn!(code = code.as_str(), reason = %skip, "수정 이력 다시 받기에서 이 종목을 건너뜁니다. 다음 업데이트에서 다시 확인합니다");
+                }
+            }
+            done += 1;
+            self.report(id, UpdatePhase::Refetch, done, total);
+        }
+        Ok(handled)
     }
 
     async fn backfill(&self, id: u64, target: KstDate, unavailable: &HashSet<StockCode>) -> Result<(), BarError> {
@@ -259,7 +327,8 @@ impl Screener {
             return Ok(Ok(Write::Extend { code, bars: fresh, reached_origin }));
         }
         tracing::info!(code = code.as_str(), reaches_stored, "최근 일봉이 저장된 봉과 달라 전체 이력을 다시 받습니다");
-        self.with_store(move |s| s.require_refetch(&[code], None)).await?;
+        let req = RefetchRequest { code, observed_day: None, base_centi: None };
+        self.with_store(move |s| s.require_refetch(&[req], None)).await?;
         Ok(self.whole_history(code, target).await?.map(|bars| Write::Replace { code, bars }))
     }
 

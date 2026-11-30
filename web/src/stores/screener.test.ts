@@ -2,23 +2,25 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Screen } from "../api/generated/Screen";
 import type { ScreenerResult } from "../api/generated/ScreenerResult";
 import type { ScreenerStatus } from "../api/generated/ScreenerStatus";
+import { EMPTY_REFETCH_STATUS } from "../lib/screener";
 import { rerunReason, runOf, shownResult, useScreenerStore } from "./screener";
 
 const screen: Screen = { id: "s1", name: "고가 1,000일 신고가", markets: [], exclude: [], conditions: [{ kind: "new_high", period: "D", recentBars: 20, field: "high", n: 1000 }] };
 const result: ScreenerResult = { asOf: "2026-11-10", collectionStartedAt: 1, collectionCompletedAt: 2, missingSummary: 0, universe: 28, excluded: { listedTooShort: 0, historyShort: 28, unconfirmed: 0 }, rows: [] };
-const store = (done: number, update: ScreenerStatus["update"] = null, lastDay = "2026-11-10"): ScreenerStatus => ({
+const store = (done: number, update: ScreenerStatus["update"] = null, lastDay = "2026-11-10", refetch = EMPTY_REFETCH_STATUS): ScreenerStatus => ({
   lastDay,
   needDay: "2026-11-10",
   todayAvailable: false,
   fullHistory: { done, total: 28 },
   unconfirmed: 0,
   update,
+  refetch,
 });
-const backfilling = (full = false): ScreenerStatus["update"] => ({ phase: "backfill", done: 3, total: 28, error: null, full });
-const recentFull: ScreenerStatus["update"] = { phase: "recent", done: 0, total: 28, error: null, full: true };
+const backfilling = (full = false): ScreenerStatus["update"] => ({ phase: "backfill", done: 3, total: 28, error: null, full, origin: "manual" });
+const recentFull: ScreenerStatus["update"] = { phase: "recent", done: 0, total: 28, error: null, full: true, origin: "manual" };
 
 beforeEach(() => {
-  useScreenerStore.setState({ runs: {}, storeVersion: 0, seen: null });
+  useScreenerStore.setState({ runs: {}, storeVersion: 0, seen: null, autoRerunScreenId: null, autoRerunTarget: null });
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(result), { status: 200 })));
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -163,4 +165,61 @@ test("필드 순서만 다른 같은 조건식은 같은 실행 결과에 속하
   const reordered: Screen = { conditions: [{ n: 1000, field: "high", recentBars: 20, period: "D", kind: "new_high" }], exclude: [], markets: [], name: screen.name, id: screen.id };
   expect(runOf(useScreenerStore.getState().runs, reordered)?.kind).toBe("done");
   expect(runOf(useScreenerStore.getState().runs, { ...screen, markets: ["kospi"] })).toBeNull();
+});
+
+test("refetch_started 실패 후 업데이트가 정상 완료되면 1회 자동 재실행한다", async () => {
+  const refetchStarted = new Response(
+    JSON.stringify({ error: { code: "screener_not_ready", reason: "refetch_started", message: "수정 이력 자동 시작", retryAt: null, manualActionRequired: false } }),
+    { status: 409 },
+  );
+  const fetchMock = vi.fn().mockResolvedValueOnce(refetchStarted).mockResolvedValueOnce(responseOf(result));
+  vi.stubGlobal("fetch", fetchMock);
+
+  await useScreenerStore.getState().run(screen);
+  expect(useScreenerStore.getState().autoRerunScreenId).toBe(screen.id);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+
+  see(store(28, { phase: "refetch", done: 0, total: 1, error: null, full: false, origin: "auto_refetch" }, "2026-11-10", { ...EMPTY_REFETCH_STATUS, pendingCount: 1, pendingSample: ["300001"] }));
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+
+  see(store(28, null, "2026-11-10", EMPTY_REFETCH_STATUS));
+  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  await vi.waitFor(() => expect(currentRun()?.kind).toBe("done"));
+  expect(useScreenerStore.getState().autoRerunScreenId).toBeNull();
+
+  see(store(28, { phase: "refetch", done: 0, total: 1, error: null, full: false, origin: "auto_refetch" }));
+  see(store(28, null));
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+test("자동 재실행 대기 중 취소하거나 업데이트가 오류로 끝나면 자동 재실행하지 않는다", async () => {
+  const refetchStarted = () =>
+    new Response(
+      JSON.stringify({ error: { code: "screener_not_ready", reason: "refetch_started", message: "수정 이력 자동 시작", retryAt: null, manualActionRequired: false } }),
+      { status: 409 },
+    );
+  const fetchMock = vi.fn(async () => refetchStarted());
+  vi.stubGlobal("fetch", fetchMock);
+
+  await useScreenerStore.getState().run(screen);
+  expect(useScreenerStore.getState().autoRerunScreenId).toBe(screen.id);
+  useScreenerStore.getState().cancelAutoRerun();
+  expect(useScreenerStore.getState().autoRerunScreenId).toBeNull();
+
+  see(store(28, { phase: "refetch", done: 0, total: 1, error: null, full: false, origin: "auto_refetch" }));
+  see(store(28, null));
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+
+  await useScreenerStore.getState().run(screen);
+  expect(useScreenerStore.getState().autoRerunScreenId).toBe(screen.id);
+  see(store(28, {
+    phase: "refetch",
+    done: 0,
+    total: 1,
+    error: { code: "kiwoom_unavailable", message: "실패", reason: "kiwoom_error", retryAt: null, manualActionRequired: false },
+    full: false,
+    origin: "auto_refetch",
+  }));
+  expect(useScreenerStore.getState().autoRerunScreenId).toBeNull();
+  expect(fetchMock).toHaveBeenCalledTimes(2);
 });

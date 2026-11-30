@@ -9,7 +9,7 @@ use duckdb::arrow::datatypes::{ArrowPrimitiveType, Date32Type, UInt32Type, UInt6
 use duckdb::params;
 
 use super::engine::Cells;
-use super::store::{LISTING_LOST, Store, StoreError, date_of, date_value, market_of, stock_code};
+use super::store::{LISTING_LOST, RefetchMismatchRecord, Store, StoreError, date_of, date_value, load_mismatches, market_of, stock_code};
 use crate::api::{BarField, Market, ScreenPeriod};
 
 const BAR_COLUMNS: usize = 6;
@@ -249,7 +249,10 @@ pub struct Edition {
     generation: u64,
     pub(super) last_day: Option<KstDate>,
     pub(super) listing_lost: bool,
-    pub(super) refetching: bool,
+    pub(super) full_refetch: bool,
+    pub(super) pending_refetch: Vec<StockCode>,
+    pub(super) persistent_mismatches: Vec<RefetchMismatchRecord>,
+    mismatch_index: HashMap<StockCode, usize>,
     pub(super) calendar_days: Vec<KstDate>,
     pub(super) stocks: Vec<StoredStock>,
     index: HashMap<StockCode, usize>,
@@ -289,12 +292,19 @@ impl Edition {
     pub fn load(store: &Store) -> Result<Edition, StoreError> {
         let (generation, mut conn) = store.reader_at_generation()?;
         let tx = conn.transaction()?;
-        let (last_day, listing_lost, refetching) = tx.query_row(
-            &format!("SELECT last_day, {LISTING_LOST}, full_refetch OR EXISTS (SELECT 1 FROM refetch_checks JOIN listed USING (code)) FROM store_meta"),
+        let (last_day, listing_lost, full_refetch) = tx.query_row(
+            &format!("SELECT last_day, {LISTING_LOST}, full_refetch FROM store_meta"),
             [],
             |row| Ok((row.get::<_, Option<i32>>(0)?, row.get::<_, bool>(1)?, row.get::<_, bool>(2)?)),
         )?;
         let last_day = last_day.map(date_of);
+        let pending_refetch = {
+            let mut stmt = tx.prepare("SELECT rc.code FROM refetch_checks AS rc JOIN listed USING (code) ORDER BY rc.code")?;
+            let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+            rows.map(|row| stock_code(&row?)).collect::<Result<Vec<_>, _>>()?
+        };
+        let persistent_mismatches = load_mismatches(&tx)?;
+        let mismatch_index = persistent_mismatches.iter().enumerate().map(|(idx, m)| (m.code, idx)).collect();
         let mut stocks = Self::load_stocks(&tx)?;
         let index = stocks.iter().enumerate().map(|(idx, stock)| (stock.code, idx)).collect();
         let (calendar_days, bars) = match last_day {
@@ -307,7 +317,7 @@ impl Edition {
             None => (Vec::new(), std::array::from_fn(|_| PeriodBars::without_bars(stocks.len()))),
         };
         let [day, week, month] = bars;
-        Ok(Edition { generation, last_day, listing_lost, refetching, calendar_days, stocks, index, day, week, month })
+        Ok(Edition { generation, last_day, listing_lost, full_refetch, pending_refetch, persistent_mismatches, mismatch_index, calendar_days, stocks, index, day, week, month })
     }
 
     fn load_stocks(tx: &duckdb::Transaction) -> Result<Vec<StoredStock>, StoreError> {
@@ -435,6 +445,10 @@ impl Edition {
 
     pub(super) fn stock(&self, code: &StockCode) -> Option<&StoredStock> {
         self.index.get(code).map(|&idx| &self.stocks[idx])
+    }
+
+    pub(super) fn persistent_mismatch(&self, code: &StockCode) -> Option<&RefetchMismatchRecord> {
+        self.mismatch_index.get(code).map(|&idx| &self.persistent_mismatches[idx])
     }
 }
 

@@ -540,7 +540,15 @@ export const screenerFixtures = {
       "needDay": "2026-11-05",
       "todayAvailable": false,
       "unconfirmed": 0,
-      "update": null
+      "update": null,
+      "refetch": {
+        "autoRetryAt": null,
+        "fullRefetchPending": false,
+        "pendingCount": 0,
+        "pendingSample": [],
+        "persistentMismatchCount": 0,
+        "persistentMismatches": []
+      }
     }
   },
   "sample": {
@@ -907,7 +915,15 @@ export const screenerFixtures = {
       "needDay": "2026-11-05",
       "todayAvailable": false,
       "unconfirmed": 0,
-      "update": null
+      "update": null,
+      "refetch": {
+        "autoRetryAt": null,
+        "fullRefetchPending": false,
+        "pendingCount": 0,
+        "pendingSample": [],
+        "persistentMismatchCount": 0,
+        "persistentMismatches": []
+      }
     }
   }
 } satisfies { sample: FixtureSet; conditions: FixtureSet };

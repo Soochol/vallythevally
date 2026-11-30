@@ -21,13 +21,14 @@ use axum::body::Body;
 use axum::extract::{Extension, State};
 use axum::response::Json;
 use axum::routing::{get, post};
-use domain::{Feed, IndexCode, KstDate, KstTime, Period, SeriesKey, TimeOfDay, Weekday};
+use domain::{Feed, IndexCode, KstDate, KstTime, Period, SeriesKey, StockCode, TimeOfDay, Weekday};
 
-use crate::api::{self, ApiErrorBody, ApiErrorReason, FullHistory, Screen, ScreenerResult, ScreenerStatus, ScreenerUpdate, ScreenerUpdateRequest, UpdatePhase};
+use crate::api::{self, ApiErrorBody, ApiErrorReason, FullHistory, RefetchMismatch, RefetchStatus, Screen, ScreenerResult, ScreenerStatus, ScreenerUpdate, ScreenerUpdateRequest, SymbolCode, UpdateOrigin, UpdatePhase};
 use crate::bars::{BarError, BarService};
 use crate::clock::Clock;
 use crate::http::PublicRoute;
 use crate::http::{ApiFailure, AppState, Lookup};
+use crate::kiwoom::api::ApiId;
 use crate::market_source::{KiwoomHandle, Priority, SourceFailure};
 use crate::symbols::SymbolDirectory;
 use crate::setup_documents::parse_stored_screen;
@@ -38,11 +39,19 @@ pub(crate) use rules::{Invalid, RunnableScreen, parse_screen};
 pub use shared::ReuseCounts;
 use shared::{ResultKey, SharedQuotes, screen_key};
 use summary::{CollectionBasis, CollectionError, SummaryBatch, SummaryCollector};
-use store::{Listed, Store, StoreError};
+use store::{Listed, RefetchMismatchRecord, Store, StoreError};
+use update::UpdateKind;
 
 const CALENDAR_DAYS: usize = 10;
 const CALENDAR_FRESH_SECS: i64 = 5 * 60;
 const CALENDAR_REFRESH: Duration = Duration::from_secs(CALENDAR_FRESH_SECS as u64);
+const AUTO_REFETCH_MAX_SYMBOLS: usize = 20;
+const AUTO_REFETCH_COOLDOWN_SECS: i64 = 60;
+const AUTO_REFETCH_BACKOFF_SECS: [i64; 3] = [60, 180, 600];
+const AUTO_REFETCH_MAX_DAILY_RETRIES: u32 = 3;
+const AUTO_REFETCH_CANCEL_HOLD_SECS: i64 = 120;
+const REFETCH_SAMPLE_LIMIT: usize = 5;
+const PERSISTENT_MISMATCH_LIST_LIMIT: usize = 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Progress {
@@ -50,6 +59,35 @@ struct Progress {
     done: u32,
     total: u32,
     full: bool,
+    origin: UpdateOrigin,
+}
+
+#[derive(Default)]
+struct AutoRefetchGuard {
+    last_attempt_at: Option<KstTime>,
+    consecutive_failures: u32,
+    failure_day: Option<KstDate>,
+    cancelled_until: Option<KstTime>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AutoRefetchBlock {
+    PublicListener,
+    NoKiwoomKey,
+    AuthBlocked,
+    FullRefetchPending,
+    TooManySymbols { count: usize },
+    DailyCapReached,
+    Cancelled { until: KstTime },
+    Cooldown { until: KstTime },
+    GateWait { until: KstTime },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AutoRefetchDecision {
+    AlreadyRunning { done: u32, total: u32 },
+    Start,
+    Blocked(AutoRefetchBlock),
 }
 
 enum Run {
@@ -113,6 +151,7 @@ struct SnapshotRun {
     need_day: Option<KstDate>,
     now: KstTime,
     update_epoch: u64,
+    from_shared_data_only: bool,
 }
 
 struct Judging {
@@ -123,6 +162,7 @@ struct Judging {
     need_day: Option<KstDate>,
     now: KstTime,
     basis: CollectionBasis,
+    from_shared_data_only: bool,
 }
 
 pub struct Screener {
@@ -136,6 +176,7 @@ pub struct Screener {
     symbols: Arc<SymbolDirectory>,
     clock: Clock,
     run: Mutex<Run>,
+    auto_refetch: Mutex<AutoRefetchGuard>,
     next_run: AtomicU64,
     recents_started: AtomicU64,
     calendar: tokio::sync::Mutex<Option<Arc<Calendar>>>,
@@ -155,6 +196,7 @@ impl Screener {
             symbols,
             clock,
             run: Mutex::new(Run::Idle),
+            auto_refetch: Mutex::new(AutoRefetchGuard::default()),
             next_run: AtomicU64::new(1),
             recents_started: AtomicU64::new(0),
             calendar: tokio::sync::Mutex::new(None),
@@ -163,6 +205,10 @@ impl Screener {
 
     fn run(&self) -> MutexGuard<'_, Run> {
         self.run.lock().expect("업데이트 상태 잠금")
+    }
+
+    fn auto_refetch(&self) -> MutexGuard<'_, AutoRefetchGuard> {
+        self.auto_refetch.lock().expect("자동 재조회 상태 잠금")
     }
 
     async fn with_store<T: Send + 'static>(&self, f: impl FnOnce(&Store) -> Result<T, StoreError> + Send + 'static) -> Result<T, StoreError> {
@@ -261,18 +307,40 @@ impl Screener {
     }
 
     pub fn start(self: &Arc<Self>, full: bool) {
+        let kind = if full { UpdateKind::Full } else { UpdateKind::Normal };
+        let _ = self.start_kind(kind, UpdateOrigin::Manual, 0);
+    }
+
+    fn start_kind(self: &Arc<Self>, kind: UpdateKind, origin: UpdateOrigin, initial_total: u32) -> bool {
         let mut run = self.run();
         if matches!(*run, Run::Running { .. }) {
-            return;
+            return false;
         }
+        let mut guard = self.auto_refetch();
+        if origin == UpdateOrigin::Manual {
+            guard.cancelled_until = None;
+            guard.consecutive_failures = 0;
+            guard.failure_day = None;
+            guard.last_attempt_at = None;
+        } else if origin == UpdateOrigin::AutoRefetch {
+            guard.last_attempt_at = Some(self.clock.now());
+        }
+        drop(guard);
+        self.spawn_update(&mut run, kind, origin, initial_total);
+        true
+    }
+
+    fn spawn_update(self: &Arc<Self>, run: &mut Run, kind: UpdateKind, origin: UpdateOrigin, initial_total: u32) {
         let id = self.next_run.fetch_add(1, Ordering::SeqCst);
         let me = self.clone();
         let task = tokio::spawn(async move {
-            let outcome = me.update(id, full).await;
+            let outcome = me.update(id, kind).await;
             me.finish(id, outcome);
             me.warm_memory();
         });
-        *run = Run::Running { id, progress: Progress { phase: UpdatePhase::Symbols, done: 0, total: 0, full }, task: task.abort_handle() };
+        let phase = if kind == UpdateKind::RefetchOnly { UpdatePhase::Refetch } else { UpdatePhase::Symbols };
+        let full = kind == UpdateKind::Full;
+        *run = Run::Running { id, progress: Progress { phase, done: 0, total: initial_total, full, origin }, task: task.abort_handle() };
     }
 
     pub fn cancel(&self) {
@@ -280,6 +348,8 @@ impl Screener {
         if let Run::Running { task, .. } = &*run {
             task.abort();
             tracing::info!("스크리너 업데이트를 취소했습니다");
+            let mut guard = self.auto_refetch();
+            guard.cancelled_until = Some(KstTime::from_unix(self.clock.now().unix() + AUTO_REFETCH_CANCEL_HOLD_SECS));
             *run = Run::Idle;
         }
     }
@@ -291,7 +361,7 @@ impl Screener {
             if phase == UpdatePhase::Recent && progress.phase != UpdatePhase::Recent {
                 self.recents_started.fetch_add(1, Ordering::SeqCst);
             }
-            *progress = Progress { phase, done: done as u32, total: total as u32, full: progress.full };
+            *progress = Progress { phase, done: done as u32, total: total as u32, full: progress.full, origin: progress.origin };
         }
     }
 
@@ -307,19 +377,28 @@ impl Screener {
             tracing::warn!("코스피 일봉에 관측일이 없어 서버를 켤 때의 스크리너 업데이트를 건너뜁니다");
             return;
         };
-        let last_day = match self.with_store(Store::summary).await {
-            Ok(summary) => summary.last_day,
+        let (summary, refetch) = match self.with_store(|s| Ok((s.summary()?, s.refetch_summary()?))).await {
+            Ok(pair) => pair,
             Err(e) => {
                 tracing::error!(error = %e, "스크리너 저장소를 읽지 못해 서버를 켤 때의 업데이트를 건너뜁니다");
                 return;
             }
         };
-        if last_day.is_some_and(|last| last >= target) {
-            tracing::info!(%target, "스크리너 저장소가 목표 관측일까지 차 있어 업데이트를 시작하지 않습니다");
+        if summary.last_day.is_some_and(|last| last >= target) {
+            if !refetch.full_refetch
+                && !refetch.pending_codes.is_empty()
+                && refetch.pending_codes.len() <= AUTO_REFETCH_MAX_SYMBOLS
+                && self.kiwoom.can_update_screener()
+            {
+                tracing::info!(count = refetch.pending_codes.len(), "남아 있는 수정 이력 확인을 자동으로 재개합니다");
+                let _ = self.start_kind(UpdateKind::RefetchOnly, UpdateOrigin::Startup, refetch.pending_codes.len() as u32);
+                return;
+            }
+            tracing::info!(%target, full_refetch = refetch.full_refetch, pending = refetch.pending_codes.len(), "스크리너 저장소가 목표 관측일까지 차 있어 업데이트를 시작하지 않습니다");
             return;
         }
-        tracing::info!(last_day = ?last_day, %target, "스크리너 저장소가 목표 관측일보다 뒤처져 업데이트를 시작합니다");
-        self.start(false);
+        tracing::info!(last_day = ?summary.last_day, %target, "스크리너 저장소가 목표 관측일보다 뒤처져 업데이트를 시작합니다");
+        let _ = self.start_kind(UpdateKind::Normal, UpdateOrigin::Startup, 0);
     }
 
     fn finish(&self, id: u64, outcome: Result<(), BarError>) {
@@ -331,13 +410,114 @@ impl Screener {
             return;
         }
         let progress = *progress;
+        let mut guard = self.auto_refetch();
         *run = match outcome {
             Ok(()) => {
-                tracing::info!(full = progress.full, "스크리너 업데이트를 마쳤습니다");
+                guard.consecutive_failures = 0;
+                guard.failure_day = None;
+                guard.cancelled_until = None;
+                tracing::info!(full = progress.full, origin = ?progress.origin, "스크리너 업데이트를 마쳤습니다");
                 Run::Idle
             }
-            Err(e) => Run::Failed { progress, error: Lookup::ScreenerUpdate.failure(e, self.clock.now()).into_body() },
+            Err(e) => {
+                let now = self.clock.now();
+                if progress.origin == UpdateOrigin::AutoRefetch {
+                    if guard.failure_day != Some(now.kst_date()) {
+                        guard.consecutive_failures = 0;
+                        guard.failure_day = Some(now.kst_date());
+                    }
+                    guard.consecutive_failures = guard.consecutive_failures.saturating_add(1);
+                    guard.last_attempt_at = Some(now);
+                }
+                Run::Failed { progress, error: Lookup::ScreenerUpdate.failure(e, now).into_body() }
+            }
         };
+    }
+
+    fn evaluate_auto_refetch(
+        &self,
+        run: &Run,
+        guard: &mut AutoRefetchGuard,
+        now: KstTime,
+        from_shared_data_only: bool,
+        full_refetch_pending: bool,
+        pending_count: usize,
+    ) -> AutoRefetchDecision {
+        if guard.failure_day.is_some_and(|day| day != now.kst_date()) {
+            guard.consecutive_failures = 0;
+            guard.failure_day = None;
+        }
+        if let Run::Running { progress, .. } = run {
+            return AutoRefetchDecision::AlreadyRunning { done: progress.done, total: progress.total };
+        }
+        if from_shared_data_only {
+            return AutoRefetchDecision::Blocked(AutoRefetchBlock::PublicListener);
+        }
+        if full_refetch_pending {
+            return AutoRefetchDecision::Blocked(AutoRefetchBlock::FullRefetchPending);
+        }
+        if self.kiwoom.auth_halted() || matches!(run, Run::Failed { error, .. } if error.manual_action_required) {
+            return AutoRefetchDecision::Blocked(AutoRefetchBlock::AuthBlocked);
+        }
+        if !self.kiwoom.can_update_screener() {
+            return AutoRefetchDecision::Blocked(AutoRefetchBlock::NoKiwoomKey);
+        }
+        if pending_count > AUTO_REFETCH_MAX_SYMBOLS {
+            return AutoRefetchDecision::Blocked(AutoRefetchBlock::TooManySymbols { count: pending_count });
+        }
+        if guard.consecutive_failures > AUTO_REFETCH_MAX_DAILY_RETRIES {
+            return AutoRefetchDecision::Blocked(AutoRefetchBlock::DailyCapReached);
+        }
+        if let Some(until) = guard.cancelled_until.filter(|until| *until > now) {
+            return AutoRefetchDecision::Blocked(AutoRefetchBlock::Cancelled { until });
+        }
+        if let Ok(rest) = self.kiwoom.rest() {
+            if let Some(err) = rest.stopped(ApiId::Ka10081) {
+                if err.manual_action_required() {
+                    return AutoRefetchDecision::Blocked(AutoRefetchBlock::AuthBlocked);
+                }
+                if let Some(until) = err.retry_at().filter(|until| *until > now) {
+                    return AutoRefetchDecision::Blocked(AutoRefetchBlock::GateWait { until });
+                }
+            }
+            if let Some(until) = rest.gate_until().filter(|until| *until > now) {
+                return AutoRefetchDecision::Blocked(AutoRefetchBlock::GateWait { until });
+            }
+        }
+        if let Run::Failed { error, .. } = run
+            && let Some(retry_at) = error.retry_at
+            && retry_at.0 > now.unix()
+        {
+            return AutoRefetchDecision::Blocked(AutoRefetchBlock::GateWait { until: KstTime::from_unix(retry_at.0) });
+        }
+        let wait_secs = match guard.consecutive_failures {
+            0 => AUTO_REFETCH_COOLDOWN_SECS,
+            1 => AUTO_REFETCH_BACKOFF_SECS[0],
+            2 => AUTO_REFETCH_BACKOFF_SECS[1],
+            _ => AUTO_REFETCH_BACKOFF_SECS[2],
+        };
+        if let Some(last) = guard.last_attempt_at {
+            let until = KstTime::from_unix(last.unix() + wait_secs);
+            if until > now {
+                return AutoRefetchDecision::Blocked(AutoRefetchBlock::Cooldown { until });
+            }
+        }
+        AutoRefetchDecision::Start
+    }
+
+    fn handle_pending_refetch(self: &Arc<Self>, codes: &[StockCode], full_refetch: bool, now: KstTime, from_shared_data_only: bool) -> ApiFailure {
+        let mut run = self.run();
+        let mut guard = self.auto_refetch();
+        match self.evaluate_auto_refetch(&run, &mut guard, now, from_shared_data_only, full_refetch, codes.len()) {
+            AutoRefetchDecision::AlreadyRunning { done, total } => refetch_in_progress(done, total),
+            AutoRefetchDecision::Start => {
+                guard.last_attempt_at = Some(now);
+                drop(guard);
+                self.spawn_update(&mut run, UpdateKind::RefetchOnly, UpdateOrigin::AutoRefetch, codes.len() as u32);
+                refetch_started(codes)
+            }
+            AutoRefetchDecision::Blocked(block) => refetch_required(codes, block),
+        }
     }
 
     async fn fetch_calendar(&self, priority: Priority) -> Result<Arc<Calendar>, BarError> {
@@ -390,11 +570,31 @@ impl Screener {
         };
         let now = self.clock.now();
         let today = now.kst_date();
-        let update = match &*self.run() {
-            Run::Idle => None,
-            Run::Running { progress, .. } => Some(update_view(progress, None)),
-            Run::Failed { progress, error } => Some(update_view(progress, Some(error.clone()))),
+        let refetch_summary = self.with_store(Store::refetch_summary).await?;
+        let (update, auto_retry_at) = {
+            let run = self.run();
+            let mut guard = self.auto_refetch();
+            let update = match &*run {
+                Run::Idle => None,
+                Run::Running { progress, .. } => Some(update_view(progress, None)),
+                Run::Failed { progress, error } => Some(update_view(progress, Some(error.clone()))),
+            };
+            let auto_retry_at = if !refetch_summary.pending_codes.is_empty() && !matches!(*run, Run::Running { .. }) {
+                match self.evaluate_auto_refetch(&run, &mut guard, now, from_shared_data_only, refetch_summary.full_refetch, refetch_summary.pending_codes.len()) {
+                    AutoRefetchDecision::Blocked(
+                        AutoRefetchBlock::Cancelled { until } | AutoRefetchBlock::Cooldown { until } | AutoRefetchBlock::GateWait { until },
+                    ) => Some(api::UnixSeconds(until.unix())),
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            (update, auto_retry_at)
         };
+        let persistent_mismatch_count = refetch_summary.persistent_mismatches.len() as u32;
+        let persistent_mismatches = refetch_summary.persistent_mismatches.into_iter().take(PERSISTENT_MISMATCH_LIST_LIMIT).map(mismatch_view).collect();
+        let pending_count = refetch_summary.pending_codes.len() as u32;
+        let pending_sample = refetch_summary.pending_codes.into_iter().take(REFETCH_SAMPLE_LIMIT).map(|c| SymbolCode(c.as_str().to_owned())).collect();
         Ok(ScreenerStatus {
             last_day: summary.last_day.map(api::KstDate),
             need_day: calendar.as_ref().and_then(|c| c.need_day(now)).map(api::KstDate),
@@ -402,6 +602,14 @@ impl Screener {
             full_history: FullHistory { done: summary.complete, total: summary.listed },
             unconfirmed: summary.unconfirmed,
             update,
+            refetch: RefetchStatus {
+                pending_count,
+                pending_sample,
+                full_refetch_pending: refetch_summary.full_refetch,
+                auto_retry_at,
+                persistent_mismatches,
+                persistent_mismatch_count,
+            },
         })
     }
 
@@ -430,25 +638,25 @@ impl Screener {
         }
         let update_epoch = self.next_run.load(Ordering::SeqCst);
         if let Some(shared) = self.shared.get() {
-            return self.run_from_snapshot(shared, SnapshotRun { screen, screen_key, calendar, need_day, now, update_epoch }).await;
+            return self.run_from_snapshot(shared, SnapshotRun { screen, screen_key, calendar, need_day, now, update_epoch, from_shared_data_only }).await;
         }
         let (generation, codes) = self.with_store(Store::collection_targets).await?;
         let edition = self.memory.edition_for(&self.store, generation).await?;
-        self.check_ready(&edition, need_day, now)?;
+        self.check_ready(&edition, need_day, now, from_shared_data_only)?;
         let basis = CollectionBasis { generation, update_epoch };
         let batch = self.summaries.collect_observing(codes, basis, calendar.observation(now)).await.map_err(|error| match error {
             CollectionError::Kiwoom(error) => Lookup::ScreenerRun.failure(error.into(), self.clock.now()),
             CollectionError::Kis(error) => Lookup::ScreenerRun.failure(error.into(), self.clock.now()),
             error => data_changed(error.to_string()),
         })?;
-        self.judge(Judging { screen, edition, batch, calendar, need_day, now, basis }).await
+        self.judge(Judging { screen, edition, batch, calendar, need_day, now, basis, from_shared_data_only }).await
     }
 
     async fn run_from_snapshot(self: &Arc<Self>, shared: &SharedQuotes, run: SnapshotRun) -> Result<ScreenerResult, ApiFailure> {
-        let SnapshotRun { screen, screen_key, calendar, need_day, now, update_epoch } = run;
+        let SnapshotRun { screen, screen_key, calendar, need_day, now, update_epoch, from_shared_data_only } = run;
         let generation = self.with_store(|store| Ok(store.generation())).await?;
         let edition = self.memory.edition_for(&self.store, generation).await?;
-        self.check_ready(&edition, need_day, now)?;
+        self.check_ready(&edition, need_day, now, from_shared_data_only)?;
         let observation = calendar.observation(now);
         let Some(snapshot) = shared.snapshot(observation, now.kst_date(), need_day) else {
             return Err(ApiFailure::new(api::ApiErrorCode::KiwoomUnavailable, "공용 시세 스냅샷을 아직 받지 못했습니다. 수집 데몬이 오늘 첫 스냅샷을 쓴 뒤 다시 실행하세요"));
@@ -463,7 +671,7 @@ impl Screener {
             .get_or_try_init(|| async {
                 judged_here = true;
                 let batch = shared.batch(&snapshot, edition.stocks.iter().map(|stock| stock.code), basis, now.kst_date());
-                self.judge(Judging { screen, edition: edition.clone(), batch, calendar, need_day, now, basis }).await.map(Arc::new)
+                self.judge(Judging { screen, edition: edition.clone(), batch, calendar, need_day, now, basis, from_shared_data_only }).await.map(Arc::new)
             })
             .await?;
         shared.count(judged_here);
@@ -471,40 +679,72 @@ impl Screener {
     }
 
     async fn judge(self: &Arc<Self>, judging: Judging) -> Result<ScreenerResult, ApiFailure> {
-        let Judging { screen, edition, batch, calendar, need_day, now, basis } = judging;
+        let Judging { screen, edition, batch, calendar, need_day, now, basis, from_shared_data_only } = judging;
         let (generation, update_epoch) = (basis.generation, basis.update_epoch);
         let edition_generation = edition.generation();
         let me = self.clone();
         let started = std::time::Instant::now();
-        let judged = tokio::task::spawn_blocking(move || {
+        let (judged, cleared_mismatches) = tokio::task::spawn_blocking(move || -> Result<(ScreenerResult, bool), ApiFailure> {
             if me.clock.now().kst_date() != batch.target || batch.target != now.kst_date() {
                 return Err(data_changed("실행 중 날짜가 바뀌었습니다. 다시 실행하세요"));
             }
             if batch.basis != basis || me.store.generation() != generation || me.next_run.load(Ordering::SeqCst) != update_epoch {
+                if let Run::Running { progress, .. } = &*me.run()
+                    && (progress.phase == UpdatePhase::Refetch || progress.full)
+                {
+                    return Err(refetch_in_progress(progress.done, progress.total));
+                }
                 return Err(data_changed("수집 중 확정 이력이 바뀌었습니다. 업데이트가 끝난 뒤 다시 실행하세요"));
             }
-            me.check_ready(&edition, need_day, now)?;
+            me.check_ready(&edition, need_day, now, from_shared_data_only)?;
             let adjustments = engine::adjustments(&edition, &batch);
             if !adjustments.is_empty() {
-                me.store.require_refetch(&adjustments, Some(generation))?;
-                let named: Vec<&str> = adjustments.iter().take(5).map(|code| code.as_str()).collect();
-                let more = if adjustments.len() > named.len() { " 등" } else { "" };
-                return Err(data_changed(format!("기준가와 확정 이력의 차이가 커 수정 이력을 확인해야 합니다: {}{more}. 업데이트 후 다시 실행하세요. 업데이트 뒤에도 같은 종목이 거절되면 키움이 준 이력이 기준가와 맞지 않는 것이라, 그 종목의 이력이 바뀔 때까지 실행할 수 없습니다", named.join(", "))));
+                let codes: Vec<StockCode> = adjustments.iter().map(|req| req.code).collect();
+                let wrote = me.store.require_refetch(&adjustments, Some(generation))?;
+                if wrote {
+                    return Err(me.handle_pending_refetch(&codes, false, me.clock.now(), from_shared_data_only));
+                }
+                if let Run::Running { progress, .. } = &*me.run()
+                    && (progress.phase == UpdatePhase::Refetch || progress.full)
+                {
+                    return Err(refetch_in_progress(progress.done, progress.total));
+                }
+                let refetch_summary = me.store.refetch_summary()?;
+                if !refetch_summary.pending_codes.is_empty() || refetch_summary.full_refetch {
+                    return Err(me.handle_pending_refetch(&refetch_summary.pending_codes, refetch_summary.full_refetch, me.clock.now(), from_shared_data_only));
+                }
+                return Err(data_changed("수집 중 확정 이력이 바뀌었습니다. 업데이트가 끝난 뒤 다시 실행하세요"));
             }
-            let result = engine::screen(&edition, &screen, &batch, calendar.observation(me.clock.now()), &me.store)?;
-            if me.store.generation() != generation || me.next_run.load(Ordering::SeqCst) != update_epoch || me.clock.now().kst_date() != batch.target {
+            let resolved = engine::resolved_mismatches(&edition, &batch);
+            let (active_edition, expected_gen, cleared) = if !resolved.is_empty() && me.store.clear_mismatches(&resolved, Some(generation))? {
+                let fresh = Arc::new(Edition::load(&me.store)?);
+                let fresh_gen = fresh.generation();
+                (fresh, fresh_gen, true)
+            } else {
+                (edition, generation, false)
+            };
+            let result = engine::screen(&active_edition, &screen, &batch, calendar.observation(me.clock.now()), &me.store)?;
+            if me.store.generation() != expected_gen || me.next_run.load(Ordering::SeqCst) != update_epoch || me.clock.now().kst_date() != batch.target {
                 return Err(data_changed("판정 중 날짜나 확정 이력이 바뀌었습니다. 다시 실행하세요"));
             }
-            Ok(result)
-        }).await.map_err(|e| StoreError(format!("실행 작업이 끝나지 못했습니다: {e}")))?;
+            Ok((result, cleared))
+        }).await.map_err(|e| StoreError(format!("실행 작업이 끝나지 못했습니다: {e}")))?.map(|(result, cleared)| (Ok(result), cleared)).unwrap_or_else(|err| (Err(err), false));
+        if cleared_mismatches {
+            self.warm_memory();
+        }
         tracing::info!(judging_us = started.elapsed().as_micros() as u64, edition = edition_generation, ok = judged.is_ok(), "스크리너 판정을 마쳤습니다");
         judged
     }
 
-    fn check_ready(&self, edition: &Edition, need_day: Option<KstDate>, now: KstTime) -> Result<(), ApiFailure> {
+    fn check_ready(self: &Arc<Self>, edition: &Edition, need_day: Option<KstDate>, now: KstTime, from_shared_data_only: bool) -> Result<(), ApiFailure> {
         self.recents_started_outside_recent()?;
-        if edition.refetching {
-            return Err(data_changed("확정 이력을 다시 받는 중입니다. 업데이트가 끝난 뒤 다시 실행하세요"));
+        if let Run::Running { progress, .. } = &*self.run()
+            && (progress.phase == UpdatePhase::Refetch || progress.full)
+        {
+            return Err(refetch_in_progress(progress.done, progress.total));
+        }
+        if edition.full_refetch || !edition.pending_refetch.is_empty() {
+            return Err(self.handle_pending_refetch(&edition.pending_refetch, edition.full_refetch, now, from_shared_data_only));
         }
         if edition.listing_lost {
             return Err(Lookup::ScreenerRun.failure(BarError::ListNotReady, now));
@@ -536,8 +776,95 @@ fn updating() -> ApiFailure {
     ApiFailure::screener_not_ready(ApiErrorReason::Updating, "최근 관측일을 채우는 동안에는 실행할 수 없습니다. 과거 이어 받기로 넘어가거나 업데이트가 끝나면 실행하세요")
 }
 
+fn sample_codes(codes: &[StockCode]) -> String {
+    let named: Vec<&str> = codes.iter().take(REFETCH_SAMPLE_LIMIT).map(StockCode::as_str).collect();
+    if codes.len() > named.len() {
+        format!("{} 등", named.join(", "))
+    } else {
+        named.join(", ")
+    }
+}
+
+fn refetch_started(codes: &[StockCode]) -> ApiFailure {
+    ApiFailure::screener_not_ready(
+        ApiErrorReason::RefetchStarted,
+        format!("수정 이력 확인이 필요한 종목({})을 감지해 확정 이력 업데이트를 자동으로 시작했습니다. 끝나면 다시 실행하세요", sample_codes(codes)),
+    )
+}
+
+fn refetch_in_progress(done: u32, total: u32) -> ApiFailure {
+    let message = if total > 0 {
+        format!("수정 이력을 확인하는 업데이트가 진행 중입니다({done}/{total}종목). 끝나면 다시 실행하세요")
+    } else {
+        "수정 이력을 확인하는 업데이트가 진행 중입니다. 끝나면 다시 실행하세요".to_owned()
+    };
+    ApiFailure::screener_not_ready(ApiErrorReason::RefetchInProgress, message)
+}
+
+fn refetch_required(codes: &[StockCode], block: AutoRefetchBlock) -> ApiFailure {
+    let sample = sample_codes(codes);
+    match block {
+        AutoRefetchBlock::PublicListener => ApiFailure::screener_not_ready(
+            ApiErrorReason::RefetchRequired,
+            format!("기준가와 확정 이력의 차이가 커 수정 이력을 확인해야 합니다: {sample}. 공용 서버에서는 자동으로 업데이트하지 않으므로 운영자 업데이트가 끝난 뒤 다시 실행하세요"),
+        ),
+        AutoRefetchBlock::NoKiwoomKey => ApiFailure::screener_not_ready(
+            ApiErrorReason::RefetchRequired,
+            format!("기준가와 확정 이력의 차이가 커 수정 이력을 확인해야 합니다: {sample}. 연결된 키움 키가 없어 자동으로 업데이트하지 못했습니다. 키움 키를 연결한 뒤 업데이트하세요"),
+        ),
+        AutoRefetchBlock::AuthBlocked => ApiFailure::screener_not_ready_with(
+            ApiErrorReason::RefetchRequired,
+            format!("키움 인증이 차단되어 수정 이력({sample})을 자동으로 업데이트하지 못했습니다. 시스템 설정에서 키움 연결을 복구한 뒤 업데이트하세요"),
+            None,
+            true,
+        ),
+        AutoRefetchBlock::FullRefetchPending => ApiFailure::screener_not_ready(
+            ApiErrorReason::RefetchRequired,
+            "중단된 전체 다시 받기를 마쳐야 실행할 수 있습니다. 위에서 업데이트를 이어서 실행하세요",
+        ),
+        AutoRefetchBlock::TooManySymbols { count } => ApiFailure::screener_not_ready(
+            ApiErrorReason::RefetchRequired,
+            format!("기준가 차이가 큰 종목이 {count}종목으로 많아 자동 업데이트를 건너뛰었습니다. 위에서 업데이트를 실행하세요"),
+        ),
+        AutoRefetchBlock::DailyCapReached => ApiFailure::screener_not_ready(
+            ApiErrorReason::RefetchRequired,
+            format!("수정 이력 자동 업데이트가 오늘 {AUTO_REFETCH_MAX_DAILY_RETRIES}회 연속 실패해 자동 재시도를 멈췄습니다. 위에서 수동으로 업데이트하세요"),
+        ),
+        AutoRefetchBlock::Cancelled { until } => ApiFailure::screener_not_ready_with(
+            ApiErrorReason::RefetchRequired,
+            "업데이트를 취소해 잠시 자동 업데이트를 보류했습니다. 필요하면 위에서 지금 업데이트를 누르세요",
+            Some(until),
+            false,
+        ),
+        AutoRefetchBlock::Cooldown { until } => ApiFailure::screener_not_ready_with(
+            ApiErrorReason::RefetchRequired,
+            "최근 자동 업데이트 시도 직후라 잠시 보류했습니다. 잠시 뒤 다시 실행하거나 위에서 지금 업데이트를 누르세요",
+            Some(until),
+            false,
+        ),
+        AutoRefetchBlock::GateWait { until } => ApiFailure::screener_not_ready_with(
+            ApiErrorReason::RefetchRequired,
+            "키움 요청 대기 중이라 수정 이력 자동 업데이트를 보류했습니다. 대기 시각이 지난 뒤 다시 실행하세요",
+            Some(until),
+            false,
+        ),
+    }
+}
+
 fn update_view(p: &Progress, error: Option<ApiErrorBody>) -> ScreenerUpdate {
-    ScreenerUpdate { phase: p.phase, done: p.done, total: p.total, error, full: p.full }
+    ScreenerUpdate { phase: p.phase, done: p.done, total: p.total, error, full: p.full, origin: p.origin }
+}
+
+fn mismatch_view(record: RefetchMismatchRecord) -> RefetchMismatch {
+    RefetchMismatch {
+        symbol: SymbolCode(record.code.as_str().to_owned()),
+        name: record.name,
+        observed_day: api::KstDate(record.observed_day),
+        base_price: record.base_centi as f64 / 100.0,
+        stored_close: record.stored_close_centi as f64 / 100.0,
+        attempts: u32::from(record.attempts),
+        last_checked_at: api::UnixSeconds(record.last_checked_at),
+    }
 }
 
 impl From<StoreError> for ApiFailure {

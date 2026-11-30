@@ -666,3 +666,40 @@ async fn a_calendar_renewal_waiting_on_kiwoom_does_not_hold_up_public_screener_r
     held.release();
     assert!(matches!(answered, Ok((200, run)) if run < 500), "달력 갱신이 키움을 기다리는 동안 공개 요청이 멈췄다: {answered:?}");
 }
+
+#[tokio::test]
+async fn a_public_listener_adjustment_returns_refetch_required_and_never_starts_auto_refetch() {
+    let site = Site::start_frozen(ScriptedTransport::new()).await;
+    site.fill_screener_store().await;
+    site.load_symbols();
+    let monday = KstDate::new(2026, 11, 9).unwrap();
+    let mut market = screener_market();
+    market.days.push(monday);
+    site.fake.set_krx_market(market);
+    let target_now = server::clock::kst(monday, 12, 0, 0).unix();
+    let delta = target_now - site.state.clock.now().unix();
+    site.state.clock.jump(delta);
+    assert_eq!(site.operator_get("/api/screener/status").await.status, 200);
+    let adjusted = SnapshotRow {
+        code: "200010".into(),
+        day: monday.yyyymmdd(),
+        current_won: 50,
+        base_won: 50,
+        open_won: 50,
+        high_won: 50,
+        low_won: 50,
+        volume: 1_000,
+        traded_million_won: 1,
+        traded_at: Some(target_now),
+    };
+    write_snapshot(&site.shared, Header::new(DataKind::SnapshotKrx, monday, target_now, target_now, vec![]), SnapshotBody { closing: false, requested: 1, missing: 0, stocks: vec![adjusted], indices: vec![] }).unwrap();
+    site.poll().await;
+    let who = site.login("alice").await;
+    let daily_before = site.fake.calls().iter().filter(|c| c.api_id == "ka10081").count();
+    let run = site.send_json(&who, reqwest::Method::POST, "/api/screener/run", &new_high_screen()).await;
+    assert_eq!((run.status, run.json()["error"]["reason"].clone()), (409, json!("refetch_required")), "{}", run.text());
+    assert_eq!(site.fake.calls().iter().filter(|c| c.api_id == "ka10081").count(), daily_before, "공개 리스너에서는 자동 재조회를 시작하지 않는다");
+    let status = site.get(&who, "/api/screener/status").await.json();
+    assert!(status["update"].is_null(), "{status}");
+    assert_eq!(status["refetch"]["pendingCount"], 1, "{status}");
+}
