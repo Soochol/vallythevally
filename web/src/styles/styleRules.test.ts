@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { findStickyStripBgViolations, findUi2Violations, findUndefinedTokens, findWindowRowFontSizeViolations, folderOf, type SourceFile } from "./styleRules";
+import { DENSITY_SCALE } from "../persist/density";
+import { findDensityScaleViolations, findStickyStripBgViolations, findUi2Violations, findUndefinedTokens, findWindowRowFontSizeViolations, folderOf, type SourceFile } from "./styleRules";
 
 const TOKENS_PATH = "/src/styles/tokens.css";
 const TOKENS_TEXT = ":root { --text: #fff; --size-3: 3px; }";
@@ -166,14 +167,18 @@ describe("붙박이 면 배경 규칙", () => {
 });
 
 describe("창 행 글자 크기 토큰 규칙", () => {
-  it("창 행 선택자에 --list-fs·--mw-row-fs 밖의 글자 크기를 쓰면 잡는다", () => {
-    expect(findWindowRowFontSizeViolations([{ path: "/src/a.css", text: ".scn-row { font-size: var(--fs-xs); }" }])).toEqual([
+  it("창 행 선택자에 행 역할·호가 토큰 밖의 글자 크기를 쓰면 잡는다", () => {
+    expect(findWindowRowFontSizeViolations([{ path: "/src/a.css", text: ".scn-row { font-size: var(--fs-xs); } .tr-row { font-size: var(--fs-row-1); }" }])).toEqual([
       { path: "/src/a.css", rule: "창 행 글자 크기 토큰", detail: ".scn-row: var(--fs-xs)" },
+      { path: "/src/a.css", rule: "창 행 글자 크기 토큰", detail: ".tr-row: var(--fs-row-1)" },
     ]);
-    expect(findWindowRowFontSizeViolations([{ path: "/src/a.css", text: ".scn-row { font-size: var(--list-fs); } .mw-lr { font-size: var(--mw-row-fs, var(--fs-b)); }" }])).toEqual([]);
+    expect(findWindowRowFontSizeViolations([{
+      path: "/src/a.css",
+      text: ".scn-row { font-size: var(--list-fs); } .tr-row { font-size: var(--fs-row); } .br-row { font-size: var(--fs-row-sub); } .thm-row { font-size: var(--fs-row-note); } .mw-lr { font-size: var(--mw-row-fs, var(--fs-b)); } .pg-table { font-size: var(--mw-card-fs, var(--fs-xs)); }",
+    }])).toEqual([]);
   });
 
-  it("지금 저장소의 창 행 선택자는 --list-fs·--mw-row-fs만 쓴다", () => {
+  it("지금 저장소의 창 행 선택자는 허용 행 토큰만 쓴다", () => {
     expect(findWindowRowFontSizeViolations(sources)).toEqual([]);
   });
 
@@ -184,5 +189,28 @@ describe("창 행 글자 크기 토큰 규칙", () => {
     expect(block).toBeDefined();
     expect(block).toMatch(/--mw-row-h:\s*var\(--size-24\)/);
     expect(block).not.toContain("--tape-row-h");
+  });
+});
+
+describe("밀도 표 정합", () => {
+  it("tokens.css와 DENSITY_SCALE의 px가 어긋나거나 주 글자가 줄 높이의 0.8을 넘으면 잡는다", () => {
+    const brokenCss = `
+      :root { --fs-xs: 11px; --fs-s: 12px; --fs-row-1: var(--fs-s); --fs-row-sub-1: var(--fs-xs); }
+      [data-density="micro"] { --row-h: 22px; --row-h-sm: 16px; --tape-row-h: 16px; --fs-row: var(--fs-row-1); --fs-row-sub: var(--fs-row-sub-1); }
+    `;
+    const sample = [
+      { value: "micro", step: 1, label: "최대 밀집", listRowPx: 20, tapeRowPx: 16, ladderRowPx: 14, rowFontPx: 12, rowSubFontPx: 11 },
+    ] as const;
+    const violations = findDensityScaleViolations(TOKENS_PATH, brokenCss, sample);
+    expect(violations.map((violation) => violation.detail)).toEqual([
+      "micro --mw-row-h: 12px > 14px * 0.8",
+      "micro --row-h: 22 !== 20px",
+    ]);
+  });
+
+  it("지금 저장소의 tokens.css 밀도 표가 DENSITY_SCALE과 일치하고 모든 단계에서 주 글자가 줄 높이의 0.8 이하다", () => {
+    const tokensText = rawSources[TOKENS_PATH];
+    expect(tokensText).toBeDefined();
+    expect(findDensityScaleViolations(TOKENS_PATH, tokensText!, DENSITY_SCALE)).toEqual([]);
   });
 });

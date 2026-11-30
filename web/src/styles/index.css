@@ -68,6 +68,9 @@
   --text-l: var(--fs-l);
   --text-h: var(--fs-h);
   --text-xl: var(--fs-xl);
+  --text-row: var(--fs-row);
+  --text-row-sub: var(--fs-row-sub);
+  --text-row-note: var(--fs-row-note);
   --text-display: var(--fs-display);
   --text-title: var(--fs-title);
   --text-lead: var(--fs-lead);

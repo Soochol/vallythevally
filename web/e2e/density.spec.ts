@@ -60,6 +60,7 @@ async function setDensity(page: Page, target: Density) {
 
 const rowHeight = (page: Page) => rows(page).first().evaluate((el) => Math.round(el.getBoundingClientRect().height));
 const tradeRowHeight = (page: Page) => page.getByTestId("trade-row").first().evaluate((el) => Math.round(el.getBoundingClientRect().height));
+const tradeRowFontSize = (page: Page) => page.getByTestId("trade-row").first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
 
 const visibleRows = (page: Page) =>
   panel(page).getByRole("list").evaluate((list) => {
@@ -131,24 +132,31 @@ test("일곱 단계 목록 밀도 슬라이더를 움직이면 대화상자를 �
   await windowTabs(page).getByRole("tab", { name: /^체결/ }).click();
   await expect(page.getByTestId("trade-row").first()).toBeVisible();
   await expect.poll(() => tradeRowHeight(page)).toBe(32);
+  await expect.poll(() => tradeRowFontSize(page)).toBe(14);
 
   await openSettings(page);
   await setDensity(page, "relaxed");
   await expect.poll(() => tradeRowHeight(page)).toBe(30);
+  await expect.poll(() => tradeRowFontSize(page)).toBe(14);
   await setDensity(page, "spacious");
   await expect.poll(() => tradeRowHeight(page)).toBe(28);
+  await expect.poll(() => tradeRowFontSize(page)).toBe(14);
   await setDensity(page, "normal");
   await expect.poll(() => tradeRowHeight(page)).toBe(24);
+  await expect.poll(() => tradeRowFontSize(page)).toBe(13);
   await setDensity(page, "ultra");
   await expect.poll(() => tradeRowHeight(page)).toBe(18);
+  await expect.poll(() => tradeRowFontSize(page)).toBe(12);
   await setDensity(page, "micro");
   await expect.poll(() => tradeRowHeight(page)).toBe(16);
+  await expect.poll(() => tradeRowFontSize(page)).toBe(11);
 
   await densityReset(page).click();
   await expect(root(page)).toHaveAttribute("data-density", "compact");
   await expect(densitySlider(page)).toHaveValue("3");
   await expect(densityReset(page)).toBeDisabled();
   await expect.poll(() => tradeRowHeight(page)).toBe(21);
+  await expect.poll(() => tradeRowFontSize(page)).toBe(13);
 });
 
 test("키보드 방향키와 Home·End로 슬라이더 단계를 이동할 수 있다", async ({ scenario, page }) => {
