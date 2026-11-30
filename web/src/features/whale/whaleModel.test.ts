@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { WhaleEvent } from "../../api/generated/WhaleEvent";
-import { aggregateWhaleRows, filterWhaleEvents, formatWhaleWon, parseCustomWon, summarizeWhaleEvents, WHALE_MIN_PRESETS } from "./whaleModel";
+import { aggregateWhaleRows, filterWhaleEvents, summarizeWhaleEvents, WHALE_MIN_PRESETS } from "./whaleModel";
 
 const sample = (overrides: Partial<WhaleEvent>): WhaleEvent => ({
   id: 1,
@@ -23,16 +23,6 @@ test("최소 금액 프리셋은 3천만~5억+ 다섯 단계다", () => {
   ]);
 });
 
-test("사용자 정의 금액 문자열을 원 단위로 변환한다", () => {
-  expect(parseCustomWon("2억")).toBe(200_000_000);
-  expect(parseCustomWon("1.5억")).toBe(150_000_000);
-  expect(parseCustomWon("4000만")).toBe(40_000_000);
-  expect(parseCustomWon("3천")).toBe(30_000_000);
-  expect(parseCustomWon("500만")).toBe(10_000_000);
-  expect(parseCustomWon("")).toBeNull();
-  expect(parseCustomWon("abc")).toBeNull();
-});
-
 test("금액·방향·검색어로 필터링하고 종목별 순매수/횟수로 집계한다", () => {
   const events: WhaleEvent[] = [
     sample({ id: 1, symbol: "005930", side: "buy", amountWon: 35_000_000 }),
@@ -52,7 +42,6 @@ test("금액·방향·검색어로 필터링하고 종목별 순매수/횟수로
 
   const byNet = aggregateWhaleRows(events, "net", nameOf);
   expect(byNet.map((r) => r.symbol)).toEqual(["000660", "005930"]);
-  expect(formatWhaleWon(250_000_000, true)).toBe("+2.50억");
 });
 
 test("필터 적용 시 실시간 요약 맵과 종목집계 행의 횟수·순매수가 일치한다", () => {

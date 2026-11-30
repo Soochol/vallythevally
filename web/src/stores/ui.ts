@@ -12,6 +12,7 @@ import { actualKeys, type ActionKeys, type HotkeyOverrides } from "../lib/hotkey
 import { type BrokerPrefs, mergeBrokerPrefs } from "../features/brokers/prefs";
 import { type OrderEntries, type OrderEntry, orderEntryKey, withOrderEntry } from "../features/order/orderEntries";
 import { resolveLadderDensity, type OrderSettings } from "../features/order/orderSettings";
+import { activeTiers, sameTradeHighlight, type TradeHighlight } from "../features/trades/highlight";
 import { appliedDensity, DEFAULT_DENSITY, subscribeDensity, type Density } from "../persist/density";
 import { DEFAULT_UI_PREFS, MAX_RECENT, type Theme, type UiExtra, type UiPrefs } from "../persist/uiState";
 import { registerWindowReclaim } from "./windowReclaim";
@@ -42,6 +43,7 @@ interface UiStore {
   setBookReplay(enabled: boolean): void;
   setBrokerPrefs(patch: Partial<BrokerPrefs>): void;
   setChartPeriodTemplate(profile: PeriodProfile, settings: PeriodChartSettings | undefined): void;
+  setTradeHighlight(highlight: TradeHighlight): void;
 }
 
 const withEntryAt = (entries: OrderEntries, [key, entry]: readonly [string, OrderEntry]): OrderEntries => withOrderEntry(entries, key, entry);
@@ -103,6 +105,8 @@ export const useUiStore = create<UiStore>()((set, get) => {
         if (current !== undefined && samePeriodSettings(current, settings)) return p;
         return { ...p, chartPeriodTemplates: { ...p.chartPeriodTemplates, [profile]: structuredClone(settings) } };
       }),
+    setTradeHighlight: (tradeHighlight) =>
+      edit((p) => (sameTradeHighlight(p.tradeHighlight, tradeHighlight) ? p : { ...p, tradeHighlight })),
     setVenue: (venue) => edit((p) => (p.venue === venue ? p : { ...p, venue })),
     setDrawingPrefs: (patch) => edit((p) => ({ ...p, drawing: { ...p.drawing, ...patch } })),
     setWatchGroupCollapsed: (id, collapsed, known) =>
@@ -168,3 +172,9 @@ export const ladderDensity = (): Density =>
 export const useActionKeys = (): ActionKeys => actualKeys(useUiStore((s) => s.prefs.hotkeys));
 
 export const currentActionKeys = (): ActionKeys => actualKeys(useUiStore.getState().prefs.hotkeys);
+
+const selectTradeHighlightTiers = (s: UiStore): readonly number[] => activeTiers(s.prefs.tradeHighlight);
+
+export const useTradeHighlight = (): TradeHighlight => useUiStore((s) => s.prefs.tradeHighlight);
+
+export const useTradeHighlightTiers = (): readonly number[] => useUiStore(selectTradeHighlightTiers);

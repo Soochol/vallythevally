@@ -4,6 +4,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WhaleEvent } from "../../api/generated/WhaleEvent";
 import type { WindowId } from "../../layout/kinds";
 import { formatPrice } from "../../lib/format";
+import { formatWonShort, parseWonInput } from "../../lib/won";
 import { useSymbolInfos } from "../../api/queries";
 import { useFeedLink } from "../../stores/kiwoomLink";
 import { useLayoutStore, watchedSymbol } from "../../stores/layout";
@@ -22,8 +23,6 @@ import {
   fitWhaleRankColumns,
   fitWhaleStreamColumns,
   formatWhaleTime,
-  formatWhaleWon,
-  parseCustomWon,
   summarizeWhaleEvents,
   WHALE_MIN_PRESETS,
   type WhaleFilteredSummary,
@@ -102,7 +101,7 @@ const WhaleStreamRow = memo(function WhaleStreamRow({
       </td>
       <td className="wh-num wh-amt-cell">
         <div className="wh-amt-bar" data-side={ev.side} style={{ width: `${barPct}%` }} />
-        <span className={`wh-amt-val ${ev.side === "buy" ? "wh-up" : "wh-down"}`}>{formatWhaleWon(ev.amountWon)}</span>
+        <span className={`wh-amt-val ${ev.side === "buy" ? "wh-up" : "wh-down"}`}>{formatWonShort(ev.amountWon)}</span>
       </td>
       {cols.showPrice && <td className="wh-num">{formatPrice(ev.price, false)}</td>}
       {cols.showCount && (
@@ -111,7 +110,7 @@ const WhaleStreamRow = memo(function WhaleStreamRow({
         </td>
       )}
       {cols.showNet && (
-        <td className={`wh-num ${netWon > 0 ? "wh-up" : netWon < 0 ? "wh-down" : ""}`}>{formatWhaleWon(netWon, true)}</td>
+        <td className={`wh-num ${netWon > 0 ? "wh-up" : netWon < 0 ? "wh-down" : ""}`}>{formatWonShort(netWon, true)}</td>
       )}
     </tr>
   );
@@ -157,8 +156,8 @@ const WhaleRankTableRow = memo(function WhaleRankTableRow({
       <td className="wh-center">
         {row.totalCount} (<span className="wh-up">{row.buyCount}</span>/<span className="wh-down">{row.sellCount}</span>)
       </td>
-      <td className={`wh-num ${row.netWon > 0 ? "wh-up" : row.netWon < 0 ? "wh-down" : ""}`}>{formatWhaleWon(row.netWon, true)}</td>
-      {cols.showTotal && <td className="wh-num">{formatWhaleWon(row.totalWon)}</td>}
+      <td className={`wh-num ${row.netWon > 0 ? "wh-up" : row.netWon < 0 ? "wh-down" : ""}`}>{formatWonShort(row.netWon, true)}</td>
+      {cols.showTotal && <td className="wh-num">{formatWonShort(row.totalWon)}</td>}
     </tr>
   );
 });
@@ -267,7 +266,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
 
   const applyCustomAmount = (raw: string) => {
     setCustomInput(raw);
-    const parsed = parseCustomWon(raw);
+    const parsed = parseWonInput(raw);
     if (parsed !== null) setMinWon(parsed);
   };
 
@@ -500,9 +499,9 @@ export function WhaleWindow({ id }: { id: WindowId }) {
 
       <div className="wh-foot">
         <span data-testid="whale-stat-count">{filtered.length}건</span>
-        <span>매수 <b className="wh-up">{formatWhaleWon(totals.buyWon)}</b></span>
-        <span>매도 <b className="wh-down">{formatWhaleWon(totals.sellWon)}</b></span>
-        <span>순매수 <b className={totals.netWon > 0 ? "wh-up" : totals.netWon < 0 ? "wh-down" : ""}>{formatWhaleWon(totals.netWon, true)}</b></span>
+        <span>매수 <b className="wh-up">{formatWonShort(totals.buyWon)}</b></span>
+        <span>매도 <b className="wh-down">{formatWonShort(totals.sellWon)}</b></span>
+        <span>순매수 <b className={totals.netWon > 0 ? "wh-up" : totals.netWon < 0 ? "wh-down" : ""}>{formatWonShort(totals.netWon, true)}</b></span>
       </div>
     </div>
   );

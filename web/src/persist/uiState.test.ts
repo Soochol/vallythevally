@@ -36,9 +36,10 @@ test("옛 라이트 설정은 다크로 옮기고 다른 설정과 모르는 키
     bookReplay: false,
     brokers: DEFAULT_UI_PREFS.brokers,
     chartPeriodTemplates: {},
+    tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight,
   });
   expect(extra).toEqual({ phone: { symbol: "000660" } });
-  expect(toUiState(prefs, extra)).toEqual({ ...raw, theme: "dark", orderSettings: DEFAULT_UI_PREFS.orderSettings, orderEntries: {}, hotkeys: {}, pageLink: "a", bookReplay: false, brokers: DEFAULT_UI_PREFS.brokers, chartPeriodTemplates: {} });
+  expect(toUiState(prefs, extra)).toEqual({ ...raw, theme: "dark", orderSettings: DEFAULT_UI_PREFS.orderSettings, orderEntries: {}, hotkeys: {}, pageLink: "a", bookReplay: false, brokers: DEFAULT_UI_PREFS.brokers, chartPeriodTemplates: {}, tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight });
 });
 
 test("마이그레이션이 넣은 처음 값(접힘·최근 종목 없음)은 경고 없이 기본값을 채운다", () => {
@@ -251,4 +252,20 @@ test("주기별 기본 템플릿은 유효한 프로필만 왕복하고 틀린 �
   });
   expect(partial.prefs.chartPeriodTemplates).toEqual({ minute: validMinute });
   expect(warn).toHaveBeenCalledOnce();
+});
+
+test("체결 하이라이트는 없으면 기본값이고 extra로 새지 않으며 왕복한다", () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  expect(parseUiState({ lastLayoutId: null, theme: "dark" }).prefs.tradeHighlight).toEqual(DEFAULT_UI_PREFS.tradeHighlight);
+  expect(warn).not.toHaveBeenCalled();
+
+  const custom = { enabled: false, tiersWon: [10_000_000, 50_000_000] };
+  const { prefs, extra } = parseUiState({ lastLayoutId: null, theme: "dark", tradeHighlight: custom });
+  expect(prefs.tradeHighlight).toEqual(custom);
+  expect(extra).toEqual({});
+  expect(parseUiState(toUiState(prefs, extra)).prefs.tradeHighlight).toEqual(custom);
+
+  const invalid = parseUiState({ lastLayoutId: null, theme: "dark", tradeHighlight: { enabled: true, tiersWon: [100_000_000, 30_000_000] } });
+  expect(invalid.prefs.tradeHighlight).toEqual(DEFAULT_UI_PREFS.tradeHighlight);
+  expect(invalid.extra).toEqual({});
 });
