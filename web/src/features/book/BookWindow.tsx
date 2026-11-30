@@ -48,7 +48,7 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
     if (replay.kind === "past") {
       const ref = market.replayRef!;
       const rows = rowsPerSide >= ROWS_ABOVE_BASE ? market.pastRows : withVisibleRepeats(visibleLadderRows(market.pastRows, rowsPerSide), replay.lastPrice);
-      return <PriceLadder rows={rows} firstBidIndex={rowsPerSide} previousClose={ref.previousClose} rateShown={rate} expectedPrice={null} rowSlots={{ bottomLeft: replayTradeSlot(replay.trades, ref.previousClose) }} />;
+      return <PriceLadder rows={rows} firstBidIndex={rowsPerSide} previousClose={ref.previousClose} dayPrices={replay.dayPrices} rateShown={rate} expectedPrice={null} rowSlots={{ bottomLeft: replayTradeSlot(replay.trades, ref.previousClose) }} />;
     }
     if (liveView === null || market.liveQuotes === null) return feed.snapshotFailed ? <ErrorState message="호가를 불러오지 못했습니다" retry={feed.retry} /> : <Skeleton label="호가 불러오는 중" shape="line" rows={10} />;
     const fullRows = buildDefaultLadder({ ...market.liveQuotes, bounds: market.bounds, skipSpreadGap, tickRule: market.tickRule });

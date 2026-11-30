@@ -76,6 +76,7 @@ describe("resolveLadderMarket", () => {
       book: PAST_VIEW,
       lastPrice: 69_000,
       previousClose: null,
+      dayPrices: { open: null, high: null, low: null },
       trades: [],
     };
     const resolved = resolveLadderMarket({
@@ -113,6 +114,7 @@ describe("resolveLadderMarket", () => {
       },
       lastPrice: 120_100,
       previousClose: 120_000,
+      dayPrices: { open: null, high: null, low: null },
       trades: [],
     };
     const resolved = resolveLadderMarket({

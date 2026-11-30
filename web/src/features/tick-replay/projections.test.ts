@@ -157,6 +157,17 @@ describe("tick-replay projections", () => {
     expect(view.trades).toHaveLength(2);
     expect(view.lastPrice).toBe(71_100);
     expect(view.previousClose).toBe(70_000);
+    expect(view.dayPrices).toEqual({ open: 71_000, high: 71_100, low: 71_000 });
+  });
+
+  test("projects null dayPrices before first trade in tick replay", () => {
+    const view = projectTickReplayBook(
+      makeActive(),
+      makeFrame({ dayOpen: null, dayHigh: null, dayLow: null, price: null, recentTrades: [] }),
+    );
+    expect(view.kind).toBe("past");
+    if (view.kind !== "past") return;
+    expect(view.dayPrices).toEqual({ open: null, high: null, low: null });
   });
 
   test("filters trades by minWon and preserves strength, cumVolume, and archive scope", () => {
