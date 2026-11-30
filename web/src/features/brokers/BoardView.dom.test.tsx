@@ -87,3 +87,47 @@ test("같은 분 구간 안의 포인터 이동은 onCursor를 중복 호출하�
   expect(onCursor).toHaveBeenLastCalledWith(null);
   expect(body.style.getPropertyValue("--br-cursor")).toBe("");
 });
+
+test("overflow가 주어지면 구분선 아래에 data-outside 카드를 붙이고 구분선에는 broker-card를 두지 않는다", () => {
+  const overflow: readonly BrokerTrack[] = [
+    {
+      code: "181",
+      name: "대신",
+      cumulative: 50,
+      events: [{ t: at("09:03:00"), net: 50, cumulative: 50, first: true, gap: false }],
+    },
+    {
+      code: "191",
+      name: "하나",
+      cumulative: -30,
+      events: [{ t: at("09:04:00"), net: -30, cumulative: -30, first: true, gap: false }],
+    },
+  ];
+  const onSelect = vi.fn();
+  render(
+    <BoardView
+      tracks={TRACKS}
+      overflow={overflow}
+      axis={AXIS}
+      gaps={[]}
+      mode="both"
+      cursor={null}
+      selected={null}
+      onSelect={onSelect}
+      onCursor={() => {}}
+    />,
+  );
+
+  const divider = screen.getByTestId("broker-outside-divider");
+  expect(divider.textContent).toBe("상위 10 밖 · 2곳");
+  expect(divider.getAttribute("data-testid")).not.toBe("broker-card");
+
+  const cards = screen.getAllByTestId("broker-card");
+  expect(cards).toHaveLength(3);
+  expect(cards[0]!.hasAttribute("data-outside")).toBe(false);
+  expect(cards[1]!.hasAttribute("data-outside")).toBe(true);
+  expect(cards[2]!.hasAttribute("data-outside")).toBe(true);
+
+  fireEvent.click(cards[1]!);
+  expect(onSelect).toHaveBeenCalledWith("181");
+});

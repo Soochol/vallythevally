@@ -1,0 +1,389 @@
+use std::fmt::Write as _;
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+use crate::device::DeviceSignature;
+use crate::{Broker, DecodeError, SymbolCode};
+
+pub const IDEMPOTENCY_KEY_BYTES: std::ops::RangeInclusive<usize> = 16..=64;
+pub const BROKER_ACCOUNT_MAX_BYTES: usize = 20;
+pub const ORDER_NO_MAX_BYTES: usize = 32;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(transparent)]
+#[ts(export, export_to = "contract/")]
+pub struct RequestId(pub u32);
+
+fn bounded_text(text: &str, field: &'static str, bytes: std::ops::RangeInclusive<usize>, allowed: impl Fn(u8) -> bool) -> Result<String, DecodeError> {
+    if bytes.contains(&text.len()) && text.bytes().all(allowed) { Ok(text.to_owned()) } else { Err(DecodeError::BadText { field }) }
+}
+
+macro_rules! checked_text {
+    ($name:ident, $field:literal, $bytes:expr, $allowed:expr) => {
+        #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+        #[serde(try_from = "String", into = "String")]
+        #[ts(export, export_to = "contract/", type = "string")]
+        pub struct $name(String);
+
+        impl $name {
+            pub fn parse(text: &str) -> Result<Self, DecodeError> {
+                bounded_text(text, $field, $bytes, $allowed).map($name)
+            }
+
+            pub fn as_str(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl TryFrom<String> for $name {
+            type Error = DecodeError;
+
+            fn try_from(value: String) -> Result<Self, Self::Error> {
+                $name::parse(&value)
+            }
+        }
+
+        impl From<$name> for String {
+            fn from(value: $name) -> Self {
+                value.0
+            }
+        }
+    };
+}
+
+checked_text!(BrokerAccountNo, "brokerAccount", 1..=BROKER_ACCOUNT_MAX_BYTES, |b: u8| b.is_ascii_digit() || b == b'-');
+checked_text!(IdempotencyKey, "idempotencyKey", IDEMPOTENCY_KEY_BYTES, |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+checked_text!(OrderNo, "orderNo", 1..=ORDER_NO_MAX_BYTES, |b: u8| b.is_ascii_alphanumeric() || b == b'-');
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "contract/")]
+pub struct BrokerAccountRef {
+    pub broker: Broker,
+    pub broker_account: BrokerAccountNo,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "contract/")]
+pub enum OrderSide {
+    Buy,
+    Sell,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "contract/")]
+pub enum OrderVenue {
+    Krx,
+    Nxt,
+    Sor,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export, export_to = "contract/")]
+pub enum OrderPrice {
+    Limit { price: u32 },
+    Market,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "contract/")]
+pub enum OrderCommand {
+    Place {
+        target: BrokerAccountRef,
+        symbol: SymbolCode,
+        side: OrderSide,
+        venue: OrderVenue,
+        price: OrderPrice,
+        quantity: u32,
+    },
+    Amend {
+        target: BrokerAccountRef,
+        symbol: SymbolCode,
+        original_order_no: OrderNo,
+        price: OrderPrice,
+        quantity: u32,
+    },
+    Cancel {
+        target: BrokerAccountRef,
+        symbol: SymbolCode,
+        original_order_no: OrderNo,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        quantity: Option<u32>,
+    },
+}
+
+fn price_text(price: OrderPrice) -> String {
+    match price {
+        OrderPrice::Limit { price } => format!("limit:{price}"),
+        OrderPrice::Market => "market".to_owned(),
+    }
+}
+
+impl OrderCommand {
+    pub fn target(&self) -> &BrokerAccountRef {
+        match self {
+            OrderCommand::Place { target, .. } | OrderCommand::Amend { target, .. } | OrderCommand::Cancel { target, .. } => target,
+        }
+    }
+
+    pub fn signing_input(&self, idempotency_key: &IdempotencyKey, signed_at_ms: i64) -> String {
+        let mut out = format!("tikk-order-v1\n{}\n{}\n", idempotency_key.as_str(), signed_at_ms);
+        let target = self.target();
+        let _ = write!(out, "{}\n{}\n", target.broker.label(), target.broker_account.as_str());
+        let _ = match self {
+            OrderCommand::Place { symbol, side, venue, price, quantity, .. } => {
+                let side = match side {
+                    OrderSide::Buy => "buy",
+                    OrderSide::Sell => "sell",
+                };
+                let venue = match venue {
+                    OrderVenue::Krx => "krx",
+                    OrderVenue::Nxt => "nxt",
+                    OrderVenue::Sor => "sor",
+                };
+                write!(out, "place\n{symbol}\n{side}\n{venue}\n{}\n{quantity}", price_text(*price))
+            }
+            OrderCommand::Amend { symbol, original_order_no, price, quantity, .. } => {
+                write!(out, "amend\n{symbol}\n{}\n{}\n{quantity}", original_order_no.as_str(), price_text(*price))
+            }
+            OrderCommand::Cancel { symbol, original_order_no, quantity, .. } => {
+                let quantity = quantity.map_or_else(|| "all".to_owned(), |q| q.to_string());
+                write!(out, "cancel\n{symbol}\n{}\n{quantity}", original_order_no.as_str())
+            }
+        };
+        out
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "contract/")]
+pub struct SignedOrder {
+    pub command: OrderCommand,
+    pub idempotency_key: IdempotencyKey,
+    #[ts(type = "number")]
+    pub signed_at_ms: i64,
+    #[ts(type = "string")]
+    pub signature: DeviceSignature,
+}
+
+impl SignedOrder {
+    pub fn signing_input(&self) -> String {
+        self.command.signing_input(&self.idempotency_key, self.signed_at_ms)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "contract/")]
+pub struct SignedOrderSwitch {
+    pub enabled: bool,
+    #[ts(type = "number")]
+    pub signed_at_ms: i64,
+    #[ts(type = "string")]
+    pub signature: DeviceSignature,
+}
+
+impl SignedOrderSwitch {
+    pub fn signing_input(enabled: bool, signed_at_ms: i64) -> String {
+        format!("tikk-order-switch-v1\n{}\n{signed_at_ms}", if enabled { "on" } else { "off" })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "contract/")]
+pub enum LeaseUntil {
+    GracePeriod,
+    MarketClose,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "contract/")]
+pub enum GatewayCall {
+    Balance { target: BrokerAccountRef },
+    Holdings { target: BrokerAccountRef },
+    OpenOrders { target: BrokerAccountRef },
+    WatchAccount { target: BrokerAccountRef },
+    UnwatchAccount { target: BrokerAccountRef },
+    Order { order: SignedOrder },
+    OrderSwitch { switch: SignedOrderSwitch },
+    Lease { until: LeaseUntil },
+    Detach,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "contract/")]
+pub struct GatewayRequest {
+    pub id: RequestId,
+    pub call: GatewayCall,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct AccountBalance {
+    #[ts(type = "number")]
+    pub deposit_won: i64,
+    #[ts(type = "number")]
+    pub orderable_won: i64,
+    #[ts(type = "number")]
+    pub evaluation_won: i64,
+    #[ts(type = "number")]
+    pub profit_won: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct Holding {
+    pub symbol: SymbolCode,
+    #[ts(type = "number")]
+    pub quantity: u64,
+    #[ts(type = "number")]
+    pub sellable_quantity: u64,
+    pub average_price: u32,
+    pub current_price: u32,
+    #[ts(type = "number")]
+    pub evaluation_won: i64,
+    #[ts(type = "number")]
+    pub profit_won: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct OpenOrder {
+    pub order_no: OrderNo,
+    pub symbol: SymbolCode,
+    pub side: OrderSide,
+    pub price: OrderPrice,
+    pub quantity: u32,
+    pub remaining_quantity: u32,
+    #[ts(type = "number")]
+    pub placed_at_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub enum GatewayReply {
+    Balance { balance: AccountBalance },
+    Holdings { items: Vec<Holding> },
+    OpenOrders { items: Vec<OpenOrder> },
+    OrderAccepted { order_no: OrderNo, duplicate: bool },
+    OrderSwitch { enabled: bool },
+    Lease { until: LeaseUntil },
+    Done,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "contract/")]
+pub enum GatewayErrorCode {
+    NotConnected,
+    KeyInUse,
+    UnknownBrokerAccount,
+    OrderSwitchOff,
+    BadSignature,
+    StaleSignature,
+    IdempotencyConflict,
+    RateLimited,
+    TokenInvalid,
+    AuthBlocked,
+    AuthUncertain,
+    BusinessRejected,
+    BrokerUnavailable,
+    Unsupported,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct GatewayError {
+    pub code: GatewayErrorCode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub retry_at_ms: Option<i64>,
+    pub manual_action_required: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "status", rename_all = "snake_case")]
+#[ts(export, export_to = "contract/")]
+pub enum GatewayOutcome {
+    Ok { reply: GatewayReply },
+    Err { error: GatewayError },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct GatewayResponse {
+    pub id: RequestId,
+    pub outcome: GatewayOutcome,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub enum AccountUpdate {
+    OrderAccepted { order_no: OrderNo, symbol: SymbolCode, side: OrderSide, quantity: u32 },
+    Filled { order_no: OrderNo, symbol: SymbolCode, side: OrderSide, price: u32, quantity: u32, remaining_quantity: u32, #[ts(type = "number")] at_ms: i64 },
+    Rejected { order_no: OrderNo, code: GatewayErrorCode },
+    BalanceChanged,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "contract/")]
+pub enum BrokerSessionState {
+    Connected,
+    Reconnecting,
+    AuthBlocked,
+    KeyInUseElsewhere,
+    Closed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub enum GatewayEvent {
+    Account { target: BrokerAccountRef, update: AccountUpdate },
+    Session { broker: Broker, state: BrokerSessionState },
+    TokenReturn { sealed: String },
+    LeaseEnding { #[ts(type = "number")] at_ms: i64 },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export, export_to = "contract/")]
+pub enum GatewayServerMessage {
+    Response(GatewayResponse),
+    Event(GatewayEvent),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct ConnectReply {
+    pub brokers: Vec<Broker>,
+    pub order_switch: bool,
+    pub lease: LeaseUntil,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct ConnectRejected {
+    pub code: GatewayErrorCode,
+}

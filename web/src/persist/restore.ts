@@ -8,7 +8,7 @@ import { ApiRequestError } from "../api/http";
 import { parseChartSettingsBundle } from "../chart/settings";
 import { MAX_WINDOWS, windowId, WINDOW_KINDS, type WindowKind } from "../layout/kinds";
 import { parsePlacement } from "../layout/placement";
-import { isBrokerCards, isBrokerView } from "../features/brokers/prefs";
+import { isBrokerBoardScope, isBrokerCards, isBrokerView, type BrokerBoardScope } from "../features/brokers/prefs";
 import { isRanking } from "../features/ranking/rankingShape";
 import { alignLinks, DEFAULT_LAYOUT, type EditableLayout, type WindowState } from "../stores/layout";
 import { layoutPath, UI_STATE_PATH, WATCHLISTS_PATH } from "../api/userData";
@@ -68,7 +68,13 @@ function isDraftWindow(w: unknown): w is LayoutWindow {
   if (w.kind === "watchlist") return absent(w.list) || isId(w.list, MAX_WATCHLIST_ID_BYTES);
   if (w.kind === "screener") return absent(w.screen) || isId(w.screen, MAX_SCREEN_ID_BYTES);
   if (PINNABLE_KINDS.includes(w.kind) && !isPin(w.symbol)) return false;
-  if (w.kind === "brokers") return (absent(w.view) || isBrokerView(w.view)) && (absent(w.cards) || isBrokerCards(w.cards));
+  if (w.kind === "brokers") {
+    return (
+      (absent(w.view) || isBrokerView(w.view))
+      && (absent(w.cards) || isBrokerCards(w.cards))
+      && (absent(w.boardScope) || isBrokerBoardScope(w.boardScope))
+    );
+  }
   if (w.kind === "ranking") return isRanking(w.ranking);
   if (w.kind === "order") return w.venue === "combined" || w.venue === "krx" || w.venue === "nxt";
   return w.kind !== "chart" || (typeof w.symbol === "string" && typeof w.period === "string" && (w.venue === null || typeof w.venue === "string") && "chartSettings" in w);
@@ -161,6 +167,11 @@ async function openLayout(src: RestoreSources, id: string | null): Promise<Layou
 
 const optional = <K extends string>(key: K, value: string | null | undefined): { [P in K]?: string } => (typeof value === "string" ? ({ [key]: value } as { [P in K]?: string }) : {});
 
+function readBrokerBoardScope(raw: LayoutWindow): BrokerBoardScope | undefined {
+  if (!("boardScope" in raw)) return undefined;
+  return isBrokerBoardScope(raw.boardScope) && raw.boardScope !== "top" ? raw.boardScope : undefined;
+}
+
 function restoreWindow(raw: LayoutWindow): WindowState {
   const base = { id: windowId(raw.id), link: raw.link };
   switch (raw.kind) {
@@ -175,14 +186,17 @@ function restoreWindow(raw: LayoutWindow): WindowState {
     case "program":
     case "premarket":
       return { ...base, kind: raw.kind, ...optional("symbol", raw.symbol) };
-    case "brokers":
+    case "brokers": {
+      const boardScope = readBrokerBoardScope(raw);
       return {
         ...base,
         kind: raw.kind,
         ...optional("symbol", raw.symbol),
         ...(raw.view && raw.view !== "board" ? { view: raw.view } : {}),
         ...(raw.cards && raw.cards !== "both" ? { cards: raw.cards } : {}),
+        ...(boardScope !== undefined ? { boardScope } : {}),
       };
+    }
     case "ranking":
       return { ...base, kind: raw.kind, ranking: raw.ranking };
     case "indicators":
