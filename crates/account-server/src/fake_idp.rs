@@ -38,6 +38,8 @@ struct Grant {
     state: String,
     redirect_uri: String,
     client_id: String,
+    code_challenge: Option<String>,
+    code_challenge_method: Option<String>,
     fault: Fault,
 }
 
@@ -151,8 +153,19 @@ impl Inner {
         if cancel {
             location.query_pairs_mut().append_pair("error", "access_denied").append_pair("state", &state);
         } else {
+            let optional = |name: &str| query.get(name).filter(|value| !value.is_empty()).cloned();
             let code = self.next_id("fake-code");
-            let grant = Grant { subject, email, nonce: field("nonce"), state: state.clone(), redirect_uri, client_id: field("client_id"), fault };
+            let grant = Grant {
+                subject,
+                email,
+                nonce: field("nonce"),
+                state: state.clone(),
+                redirect_uri,
+                client_id: field("client_id"),
+                code_challenge: optional("code_challenge"),
+                code_challenge_method: optional("code_challenge_method"),
+                fault,
+            };
             self.codes.lock().unwrap().insert(code.clone(), grant);
             location.query_pairs_mut().append_pair("code", &code).append_pair("state", &state);
         }
@@ -189,6 +202,17 @@ async fn google_token(State(inner): State<Arc<Inner>>, Form(form): Form<HashMap<
     };
     if form.get("redirect_uri") != Some(&grant.redirect_uri) {
         return (StatusCode::BAD_REQUEST, Json(json!({"error": "redirect_uri_mismatch"}))).into_response();
+    }
+    let pkce_matches = match (
+        grant.code_challenge.as_deref(),
+        grant.code_challenge_method.as_deref(),
+        form.get("code_verifier").map(String::as_str).filter(|value| !value.is_empty()),
+    ) {
+        (Some(challenge), Some("S256"), Some(verifier)) => crate::secrets::s256_challenge(verifier) == challenge,
+        _ => false,
+    };
+    if !pkce_matches {
+        return rejected();
     }
     let now = inner.clock.now().0;
     let claims = json!({

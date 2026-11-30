@@ -506,3 +506,120 @@ async fn concurrent_starts_never_push_pending_logins_past_the_limit() {
     assert_eq!(statuses.iter().filter(|status| **status == 503).count(), 18);
     assert_eq!(harness.count("pending_logins").await, 5);
 }
+
+async fn stored_idp_verifier(harness: &Harness, idp_state: &str) -> Option<String> {
+    sqlx::query_scalar("SELECT idp_code_verifier FROM pending_logins WHERE idp_state = ?")
+        .bind(idp_state)
+        .fetch_one(&harness.pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn google_sends_s256_pkce_per_pending_login_and_naver_leaves_it_null() {
+    let harness = Harness::start().await;
+    let mut browser = harness.browser();
+    let callback_a = harness.idp_callback_url(&mut browser, "google", "a").await;
+    let callback_b = harness.idp_callback_url(&mut browser, "google", "b").await;
+    let callback_naver = harness.idp_callback_url(&mut browser, "naver", "c").await;
+
+    let google_requests = harness.idp.authorize_requests("google");
+    assert_eq!(google_requests.len(), 2);
+    let state_a = idp_state_of(&callback_a);
+    let state_b = idp_state_of(&callback_b);
+    let verifier_a = stored_idp_verifier(&harness, &state_a).await.expect("Google 대기 로그인은 verifier를 갖는다");
+    let verifier_b = stored_idp_verifier(&harness, &state_b).await.expect("두 번째 Google 대기 로그인도 verifier를 갖는다");
+    assert_ne!(verifier_a, verifier_b);
+    assert_eq!(verifier_a.len(), 43);
+    assert_eq!(verifier_b.len(), 43);
+    assert_eq!(google_requests[0]["code_challenge_method"], "S256");
+    assert_eq!(google_requests[0]["code_challenge"], challenge_of(&verifier_a));
+    assert_eq!(google_requests[1]["code_challenge_method"], "S256");
+    assert_eq!(google_requests[1]["code_challenge"], challenge_of(&verifier_b));
+
+    let naver_requests = harness.idp.authorize_requests("naver");
+    assert_eq!(naver_requests.len(), 1);
+    assert!(!naver_requests[0].contains_key("code_challenge"));
+    assert!(!naver_requests[0].contains_key("code_challenge_method"));
+    assert_eq!(stored_idp_verifier(&harness, &idp_state_of(&callback_naver)).await, None);
+
+    harness.finish(&mut browser, &callback_a, "a").await;
+    let remaining: Option<Option<String>> = sqlx::query_scalar("SELECT idp_code_verifier FROM pending_logins WHERE idp_state = ?")
+        .bind(&state_a)
+        .fetch_optional(&harness.pool)
+        .await
+        .unwrap();
+    assert!(remaining.is_none());
+    assert_eq!(stored_idp_verifier(&harness, &state_b).await.as_deref(), Some(verifier_b.as_str()));
+
+    harness.finish(&mut browser, &callback_b, "b").await;
+    harness.finish(&mut browser, &callback_naver, "c").await;
+    assert_eq!(harness.count("pending_logins").await, 0);
+}
+
+#[tokio::test]
+async fn google_exchange_without_or_with_wrong_verifier_is_rejected_as_idp_failed() {
+    let harness = Harness::start().await;
+    for tampered in [None, Some("wrong-idp-code-verifier-0123456789abcdefghijk")] {
+        let mut browser = harness.browser();
+        let callback = harness.idp_callback_url(&mut browser, "google", "e").await;
+        let idp_state = idp_state_of(&callback);
+        sqlx::query("UPDATE pending_logins SET idp_code_verifier = ? WHERE idp_state = ?")
+            .bind(tampered)
+            .bind(&idp_state)
+            .execute(&harness.pool)
+            .await
+            .unwrap();
+        let redirected = harness.finish_error(&mut browser, &callback).await;
+        assert_eq!(redirected.query["error"], "idp_failed", "{tampered:?}");
+        assert!(!redirected.query.contains_key("code"));
+    }
+    assert_eq!(harness.count("accounts").await, 0);
+    assert_eq!(harness.count("auth_codes").await, 0);
+    assert_eq!(harness.count("pending_logins").await, 0);
+}
+
+#[tokio::test]
+async fn migration_0006_leaves_existing_pending_logins_with_null_idp_verifier() {
+    let dir = tempfile::tempdir().unwrap();
+    let pre_migrations = dir.path().join("migrations");
+    std::fs::create_dir(&pre_migrations).unwrap();
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+    for name in [
+        "0001_accounts.sql",
+        "0002_setup_documents.sql",
+        "0003_heatmap_themes.sql",
+        "0004_browser_sessions.sql",
+        "0005_setup_document_order.sql",
+    ] {
+        std::fs::copy(source.join(name), pre_migrations.join(name)).unwrap();
+    }
+    let db_path = dir.path().join("legacy.db");
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(&db_path).create_if_missing(true);
+    let legacy_pool = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect_with(options).await.unwrap();
+    sqlx::migrate::Migrator::new(pre_migrations).await.unwrap().run(&legacy_pool).await.unwrap();
+    sqlx::query(
+        "INSERT INTO pending_logins (idp_state, provider, browser_hash, nonce, flow, connector_port, connector_state, code_challenge, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind("legacy-state")
+    .bind("google")
+    .bind(vec![1u8; 32])
+    .bind("legacy-nonce")
+    .bind("browser")
+    .bind(Option::<i64>::None)
+    .bind(Option::<String>::None)
+    .bind(Option::<String>::None)
+    .bind(START_TIME + 600)
+    .execute(&legacy_pool)
+    .await
+    .unwrap();
+    legacy_pool.close().await;
+
+    let upgraded = account_server::open_database(&db_path).await.unwrap();
+    let verifier: Option<String> = sqlx::query_scalar("SELECT idp_code_verifier FROM pending_logins WHERE idp_state = ?")
+        .bind("legacy-state")
+        .fetch_one(&upgraded)
+        .await
+        .unwrap();
+    assert_eq!(verifier, None);
+}

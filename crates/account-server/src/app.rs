@@ -3,7 +3,7 @@ use crate::config::{AccountConfig, AccountOptions};
 use crate::error::ApiError;
 use crate::idp::{AuthorizeParams, CodeGrant, IdpClient};
 use crate::model::{ConnectorPort, LoginFlow, Provider, StartRequest};
-use crate::secrets::{random_string, s256_challenge};
+use crate::secrets::{Secret, random_string, s256_challenge};
 use crate::setup_access::SetupPut;
 use crate::setup_api::{ChangesResponse, PushResponse, SummaryResponse};
 use crate::setup_store::{LayoutHead, Removal, SetupDocument};
@@ -213,6 +213,11 @@ pub(crate) async fn begin_login(state: &AppState, provider: Provider, flow: Logi
     let idp_state = random_string(32);
     let browser_secret = random_string(32);
     let nonce = random_string(32);
+    let idp_code_verifier = match provider {
+        Provider::Google => Some(random_string(32)),
+        Provider::Naver => None,
+    };
+    let idp_code_challenge = idp_code_verifier.as_deref().map(s256_challenge);
     let slot = state
         .store
         .insert_pending_login(
@@ -221,6 +226,7 @@ pub(crate) async fn begin_login(state: &AppState, provider: Provider, flow: Logi
                 provider,
                 browser_secret: &browser_secret,
                 nonce: &nonce,
+                idp_code_verifier: idp_code_verifier.as_deref(),
                 flow: &flow,
             },
             now,
@@ -230,7 +236,10 @@ pub(crate) async fn begin_login(state: &AppState, provider: Provider, flow: Logi
     if matches!(slot, PendingLoginSlot::Full) {
         return Ok(login_busy_page());
     }
-    let authorize = state.idp.authorize_url(provider, AuthorizeParams { state: &idp_state, nonce: &nonce });
+    let authorize = state.idp.authorize_url(
+        provider,
+        AuthorizeParams { state: &idp_state, nonce: &nonce, code_challenge: idp_code_challenge.as_deref() },
+    );
     let cookie = state.login_cookie(&idp_state, &browser_secret, 600);
     Ok(with_cookie(redirect(authorize.as_str()), &cookie))
 }
@@ -284,6 +293,7 @@ async fn verified_subject(
     query: &HashMap<String, String>,
     idp_state: &str,
     nonce: &str,
+    code_verifier: Option<&str>,
     now: crate::clock::UnixSeconds,
 ) -> Result<String, Refusal> {
     if query.contains_key("error") {
@@ -292,7 +302,7 @@ async fn verified_subject(
     let Some(code) = query.get("code") else {
         return Err(Refusal::IdpFailed);
     };
-    state.idp.subject(provider, CodeGrant { code, state: idp_state, nonce, now }).await.map_err(|failure| {
+    state.idp.subject(provider, CodeGrant { code, state: idp_state, nonce, code_verifier, now }).await.map_err(|failure| {
         tracing::warn!(%provider, reason = failure.0, "IdP 로그인 실패");
         Refusal::IdpFailed
     })
@@ -332,7 +342,8 @@ async fn callback(
         return Ok(login_error_page());
     };
     let clear = state.login_cookie(idp_state, "", 0);
-    let admission = match verified_subject(&state, provider, &query, idp_state, &pending.nonce, now).await {
+    let code_verifier = pending.idp_code_verifier.as_ref().map(Secret::expose);
+    let admission = match verified_subject(&state, provider, &query, idp_state, &pending.nonce, code_verifier, now).await {
         Ok(subject) => admitted_account(&state, provider, &subject, now).await?,
         Err(refusal) => Err(refusal),
     };
