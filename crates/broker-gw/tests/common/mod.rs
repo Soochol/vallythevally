@@ -124,3 +124,68 @@ pub mod sealing {
         serde_json::from_slice(&plaintext).ok()
     }
 }
+
+impl broker_gw::AccountPort for SyntheticBroker {
+    async fn kiwoom_call(&self, tr: server::trading::TradingApiId, _token: &SecretText, _body: &str, _next: Option<&str>) -> Result<broker_gw::Page, broker_gw::CallFailure> {
+        match tr {
+            server::trading::TradingApiId::Ka00001 => Ok(broker_gw::Page { body: r#"{"return_code":0,"return_msg":"","acctNo":"1234567890"}"#.to_owned(), next: None }),
+            _ => Err(broker_gw::CallFailure::Refused(GatewayErrorCode::Unsupported)),
+        }
+    }
+}
+
+pub mod scripted {
+    use std::collections::VecDeque;
+    use std::sync::{Arc, Mutex};
+
+    use broker_gw::{AccountLink, AccountSocket};
+    use futures_util::future::BoxFuture;
+    use tokio::sync::mpsc;
+
+    pub struct ScriptedLink {
+        pub from_gateway: mpsc::UnboundedSender<String>,
+        pub to_gateway: mpsc::UnboundedReceiver<String>,
+    }
+
+    impl AccountLink for ScriptedLink {
+        fn send(&mut self, text: String) -> BoxFuture<'_, bool> {
+            let ok = self.from_gateway.send(text).is_ok();
+            Box::pin(async move { ok })
+        }
+
+        fn recv(&mut self) -> BoxFuture<'_, Option<String>> {
+            Box::pin(self.to_gateway.recv())
+        }
+    }
+
+    pub struct Peer {
+        pub sent: mpsc::UnboundedReceiver<String>,
+        pub push: mpsc::UnboundedSender<String>,
+    }
+
+    #[derive(Default)]
+    pub struct ScriptedSocket {
+        pub connects: Mutex<usize>,
+        pub peers: Mutex<VecDeque<ScriptedLink>>,
+    }
+
+    impl ScriptedSocket {
+        pub fn prepare(&self) -> Peer {
+            let (from_gateway, sent) = mpsc::unbounded_channel();
+            let (push, to_gateway) = mpsc::unbounded_channel();
+            self.peers.lock().unwrap().push_back(ScriptedLink { from_gateway, to_gateway });
+            Peer { sent, push }
+        }
+    }
+
+    pub struct SharedSocket(pub Arc<ScriptedSocket>);
+
+    impl AccountSocket for SharedSocket {
+        fn connect(&self) -> BoxFuture<'static, Option<Box<dyn AccountLink>>> {
+            *self.0.connects.lock().unwrap() += 1;
+            let link = self.0.peers.lock().unwrap().pop_front();
+            Box::pin(async move { link.map(|link| Box::new(link) as Box<dyn AccountLink>) })
+        }
+    }
+}
+

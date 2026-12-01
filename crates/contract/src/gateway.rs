@@ -232,9 +232,7 @@ pub struct GatewayRequest {
 #[ts(export, export_to = "contract/")]
 pub struct AccountBalance {
     #[ts(type = "number")]
-    pub deposit_won: i64,
-    #[ts(type = "number")]
-    pub orderable_won: i64,
+    pub purchase_won: i64,
     #[ts(type = "number")]
     pub evaluation_won: i64,
     #[ts(type = "number")]
@@ -256,6 +254,7 @@ pub struct Holding {
     pub evaluation_won: i64,
     #[ts(type = "number")]
     pub profit_won: i64,
+    pub credit: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -340,9 +339,14 @@ pub struct GatewayResponse {
 #[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
 #[ts(export, export_to = "contract/")]
 pub enum AccountUpdate {
-    OrderAccepted { order_no: OrderNo, symbol: SymbolCode, side: OrderSide, quantity: u32 },
-    Filled { order_no: OrderNo, symbol: SymbolCode, side: OrderSide, price: u32, quantity: u32, remaining_quantity: u32, #[ts(type = "number")] at_ms: i64 },
-    Rejected { order_no: OrderNo, code: GatewayErrorCode },
+    OrderChanged {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        order_no: Option<OrderNo>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional, type = "number")]
+        filled_quantity: Option<u64>,
+    },
     BalanceChanged,
 }
 

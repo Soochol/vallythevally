@@ -44,10 +44,18 @@ fn certificate(key: &GatewayKey) -> GatewayKeyCertificate {
 }
 
 async fn start() -> Running {
+    start_with(Arc::new(NoAccountSocket)).await
+}
+
+async fn start_with(socket: Arc<dyn AccountSocket>) -> Running {
+    start_full(socket, SyntheticBroker::default()).await
+}
+
+async fn start_full(socket: Arc<dyn AccountSocket>, broker: SyntheticBroker) -> Running {
     let key = GatewayKey::derive(RecipientKeyId(9), &[30; 32]);
     let config = GatewayConfig { app_origin: APP.to_owned(), vault_origin: VAULT.to_owned(), ticket_key: signer().public_key(), certificate: certificate(&key) };
     let cell = Cell::new(CellConfig::new(CELL), MemoryLeases::default(), gateway_secret());
-    let gateway = Arc::new(Gateway::new(cell, SyntheticBroker::default(), GatewayKey::derive(RecipientKeyId(9), &[30; 32]), config, Fixed));
+    let gateway = Arc::new(Gateway::new(cell, broker, GatewayKey::derive(RecipientKeyId(9), &[30; 32]), config, Fixed).with_account_socket(socket));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
     let app = router(gateway.clone());
@@ -225,4 +233,76 @@ async fn a_gw_ticket_works_once() {
     let socket_ticket = gw_ticket(1);
     assert!(account_socket(&running, APP, &socket_ticket).await.is_ok());
     assert_eq!(account_socket(&running, APP, &socket_ticket).await.err(), Some(401));
+}
+
+#[tokio::test]
+async fn account_events_reach_the_account_socket() {
+    let scripted = Arc::new(common::scripted::ScriptedSocket::default());
+    let running = start_with(Arc::new(common::scripted::SharedSocket(scripted.clone()))).await;
+    let a = tenant(1, CELL);
+    assert_eq!(post_keys(&running, VAULT, &gw_ticket(1), sealed(&running, &a, vec![key(Broker::Kiwoom, "kw")], 20)).await.status(), 200);
+    let mut socket = account_socket(&running, APP, &gw_ticket(1)).await.unwrap();
+    next_text(&mut socket).await;
+    let mut peer = scripted.prepare();
+    let target = contract::gateway::BrokerAccountRef { broker: Broker::Kiwoom, broker_account: contract::gateway::BrokerAccountNo::parse("1234567890").unwrap() };
+    let watch = GatewayRequest { id: RequestId(7), call: GatewayCall::WatchAccount { target: target.clone() } };
+    socket.send(Message::Text(serde_json::to_string(&watch).unwrap().into())).await.unwrap();
+    let GatewayServerMessage::Response(response) = serde_json::from_str(&next_text(&mut socket).await).unwrap() else { panic!() };
+    assert!(matches!(response.outcome, GatewayOutcome::Ok { reply: GatewayReply::Done }));
+
+    peer.sent.recv().await.unwrap();
+    peer.push.send(r#"{"trnm":"LOGIN","return_code":0,"return_msg":""}"#.to_owned()).unwrap();
+    peer.sent.recv().await.unwrap();
+    peer.push.send(r#"{"trnm":"REG","return_code":0,"return_msg":""}"#.to_owned()).unwrap();
+    peer.push.send(serde_json::json!({ "trnm": "REAL", "data": [{ "type": "04", "name": "잔고", "item": "", "values": { "9201": "1234567890" } }] }).to_string()).unwrap();
+    let first: GatewayServerMessage = serde_json::from_str(&next_text(&mut socket).await).unwrap();
+    assert_eq!(first, GatewayServerMessage::Event(contract::gateway::GatewayEvent::Session { broker: Broker::Kiwoom, state: contract::gateway::BrokerSessionState::Connected }));
+    let second: GatewayServerMessage = serde_json::from_str(&next_text(&mut socket).await).unwrap();
+    assert_eq!(second, GatewayServerMessage::Event(contract::gateway::GatewayEvent::Account { target, update: contract::gateway::AccountUpdate::BalanceChanged }));
+}
+
+#[tokio::test]
+async fn a_detach_on_one_socket_closes_the_other_sockets_of_the_account() {
+    let running = start().await;
+    let a = tenant(1, CELL);
+    assert_eq!(post_keys(&running, VAULT, &gw_ticket(1), sealed(&running, &a, vec![key(Broker::Kiwoom, "kw")], 30)).await.status(), 200);
+    let mut first = account_socket(&running, APP, &gw_ticket(1)).await.unwrap();
+    next_text(&mut first).await;
+    let mut second = account_socket(&running, APP, &gw_ticket(1)).await.unwrap();
+    next_text(&mut second).await;
+    let detach = GatewayRequest { id: RequestId(3), call: GatewayCall::Detach };
+    first.send(Message::Text(serde_json::to_string(&detach).unwrap().into())).await.unwrap();
+    let rejected: ConnectRejected = serde_json::from_str(&next_text(&mut second).await).unwrap();
+    assert_eq!(rejected.code, GatewayErrorCode::NotConnected);
+}
+
+#[tokio::test]
+async fn events_keep_flowing_while_a_slow_query_is_pending() {
+    let scripted = Arc::new(common::scripted::ScriptedSocket::default());
+    let running_slow = start_full(Arc::new(common::scripted::SharedSocket(scripted.clone())), SyntheticBroker::default()).await;
+    let a = tenant(1, CELL);
+    assert_eq!(post_keys(&running_slow, VAULT, &gw_ticket(1), sealed(&running_slow, &a, vec![key(Broker::Kiwoom, "kw")], 31)).await.status(), 200);
+    let mut socket = account_socket(&running_slow, APP, &gw_ticket(1)).await.unwrap();
+    next_text(&mut socket).await;
+    let mut peer = scripted.prepare();
+    let target = contract::gateway::BrokerAccountRef { broker: Broker::Kiwoom, broker_account: contract::gateway::BrokerAccountNo::parse("1234567890").unwrap() };
+    socket.send(Message::Text(serde_json::to_string(&GatewayRequest { id: RequestId(1), call: GatewayCall::WatchAccount { target: target.clone() } }).unwrap().into())).await.unwrap();
+    next_text(&mut socket).await;
+    peer.sent.recv().await.unwrap();
+    peer.push.send(r#"{"trnm":"LOGIN","return_code":0,"return_msg":""}"#.to_owned()).unwrap();
+    peer.sent.recv().await.unwrap();
+    peer.push.send(r#"{"trnm":"REG","return_code":0,"return_msg":""}"#.to_owned()).unwrap();
+    next_text(&mut socket).await;
+    let slow = GatewayRequest { id: RequestId(2), call: GatewayCall::Balance { target: target.clone() } };
+    {
+        let mut cell = running_slow.gateway.cell.lock().unwrap();
+        let limits = cell.actor_mut(&a).unwrap().limits_mut(&key(Broker::Kiwoom, "kw").fingerprint()).unwrap();
+        for _ in 0..5 {
+            limits.try_send("kt00018", Priority::Screen, NOW_MS).unwrap();
+        }
+    }
+    socket.send(Message::Text(serde_json::to_string(&slow).unwrap().into())).await.unwrap();
+    peer.push.send(serde_json::json!({ "trnm": "REAL", "data": [{ "type": "04", "name": "잔고", "item": "", "values": { "9201": "1234567890" } }] }).to_string()).unwrap();
+    let event: GatewayServerMessage = serde_json::from_str(&next_text(&mut socket).await).unwrap();
+    assert_eq!(event, GatewayServerMessage::Event(contract::gateway::GatewayEvent::Account { target, update: contract::gateway::AccountUpdate::BalanceChanged }));
 }
