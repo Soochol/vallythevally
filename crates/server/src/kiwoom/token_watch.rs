@@ -4,9 +4,10 @@ use std::path::PathBuf;
 
 use domain::KstTime;
 
+use super::auth::{AuthError, KiwoomAuth, TokenGen, format_kst_datetime};
 use super::private_file::{FileError, PrivateFile, parse_stamped};
 use super::token_file::Saved;
-use super::wire::parse_kst_datetime;
+use super::wire::{TokenResponse, parse_kst_datetime};
 use crate::api::KiwoomEnvironment;
 use crate::config::Secret;
 
@@ -20,6 +21,10 @@ pub struct FileToken {
 impl FileToken {
     pub fn usable_at(&self, now: KstTime) -> bool {
         now < self.expires_at
+    }
+
+    pub fn adopt(&self, auth: &KiwoomAuth, now: KstTime) -> Result<TokenGen, AuthError> {
+        auth.record_issued(TokenResponse { token: self.value.expose().clone(), expires_dt: format_kst_datetime(self.expires_at) }, now)
     }
 }
 
@@ -155,6 +160,12 @@ mod tests {
         assert_eq!(token.expires_at, parse_kst_datetime("20261202200500").unwrap());
         assert!(token.usable_at(parse_kst_datetime("20261202200459").unwrap()));
         assert!(!token.usable_at(token.expires_at));
+        let auth = KiwoomAuth::keyless(None);
+        let now = parse_kst_datetime("20261202090000").unwrap();
+        token.adopt(&auth, now).unwrap();
+        let (adopted, _) = auth.current(now).expect("키 없는 인증이 그 토큰을 쓴다");
+        assert_eq!(adopted.expose(), "FAKE-TOKEN-watch-1");
+        assert_eq!(auth.token_expires_at(), Some(token.expires_at));
         assert_eq!(watch.poll(), Ok(TokenChange::Unchanged));
         assert_eq!(std::fs::read(file.path()).unwrap(), before, "읽기만 하고 쓰지 않는다");
 

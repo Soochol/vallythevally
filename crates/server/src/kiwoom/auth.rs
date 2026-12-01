@@ -578,7 +578,7 @@ fn carry_replaced_records(from: &State, to: &mut State) {
     to.auth_block = carried.or_else(|| to.auth_block.take());
 }
 
-fn format_kst_datetime(t: KstTime) -> String {
+pub(crate) fn format_kst_datetime(t: KstTime) -> String {
     let secs = t.kst_time_of_day().secs();
     format!("{}{:02}{:02}{:02}", t.kst_date().yyyymmdd(), secs / 3600, secs / 60 % 60, secs % 60)
 }

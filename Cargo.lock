@@ -2879,6 +2879,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "rest-pool"
+version = "0.1.0"
+dependencies = [
+ "domain",
+ "futures",
+ "serde_json",
+ "server",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "ring"
 version = "0.17.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
