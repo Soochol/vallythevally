@@ -1,0 +1,39 @@
+mod common;
+
+use std::time::Duration;
+
+use common::{Harness, Options};
+use domain::{KstDate, KstTime, TimeOfDay};
+use server::shared_data::{Broker, DataKind, Header, ListedRow, SourceKey, SymbolsBody, data_path, write_snapshot_at};
+use shared_reads::{Reads, ReadsConfig};
+
+const DAY: &str = "20261109";
+
+fn listed(code: &str, name: &str) -> ListedRow {
+    ListedRow { code: code.into(), name: name.into(), market_code: "0".into(), company_class_name: String::new(), nxt_enable: "Y".into(), reg_day: "19750611".into(), audit_info: "정상".into(), list_count: "1000".into() }
+}
+
+#[tokio::test]
+async fn shared_reads_answer_only_a_signed_in_session_and_keep_the_legacy_error_shape() {
+    let dir = tempfile::Builder::new().prefix("api-shared-reads").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let header = Header::new(DataKind::Symbols, KstDate::parse_yyyymmdd(DAY).unwrap(), 1, 1, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
+    write_snapshot_at(data_path(dir.path(), DataKind::Symbols, DAY, "json"), header, SymbolsBody { rows: vec![listed("005930", "삼성전자")] }).unwrap();
+    let config = ReadsConfig { shared_dir: dir.path().to_owned(), poll: Duration::from_secs(1), financial_db: None };
+    let reads = Reads::new(&config, server::clock::Clock::frozen(KstTime::from_kst_civil(KstDate::parse_yyyymmdd(DAY).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap())));
+    reads.refresh(dir.path()).await;
+    let harness = Harness::start_with(Options { reads: Some(reads.router()), ..Options::default() }).await;
+
+    let mut stranger = harness.browser();
+    let refused = stranger.get(&format!("{}/api/symbols/005930", harness.base)).await;
+    assert_eq!(refused.status(), 401);
+
+    let mut alice = harness.login("google", "alice").await;
+    let found = alice.get(&format!("{}/api/symbols/005930", harness.base)).await;
+    assert_eq!(found.status(), 200);
+    let body: serde_json::Value = found.json().await.unwrap();
+    assert_eq!(body["name"], "삼성전자");
+    let unknown: serde_json::Value = alice.get(&format!("{}/api/symbols/999999", harness.base)).await.json().await.unwrap();
+    assert_eq!(unknown["error"]["code"], "unknown_symbol");
+    assert_eq!(alice.get(&format!("{}/api/screener/status", harness.base)).await.status(), 404);
+    assert_eq!(alice.get(&format!("{}/v1/session", harness.base)).await.status(), 200);
+}

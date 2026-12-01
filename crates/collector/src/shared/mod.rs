@@ -16,6 +16,7 @@ pub mod rankings;
 mod runner;
 mod themes;
 pub mod snapshot;
+mod symbols;
 pub mod trade_minute;
 mod usage;
 mod vi;
@@ -39,6 +40,7 @@ pub enum JobName {
     IntradaySamples,
     Snapshot,
     Rankings,
+    Symbols,
 }
 
 impl JobName {
@@ -52,6 +54,7 @@ impl JobName {
             JobName::IntradaySamples => Arc::new(overview::IntradaySamplesJob::default()),
             JobName::Snapshot => Arc::new(snapshot::SnapshotJob::default()),
             JobName::Rankings => Arc::new(rankings::RankingsJob::default()),
+            JobName::Symbols => Arc::new(symbols::SymbolsJob::default()),
         }
     }
 }

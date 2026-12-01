@@ -40,7 +40,7 @@ async fn one_account_cannot_reach_another_accounts_documents() {
     let harness = Harness::start().await;
     let mut alice = harness.login("google", "alice").await;
     let mut bob = harness.login("naver", "bob").await;
-    let paths = ["/v1/documents/settings/main", "/v1/documents/layouts/home", "/v1/documents/watchlists/main", "/v1/documents/screens/main"];
+    let paths = ["/v1/documents/settings/main", "/v1/documents/layouts/home", "/v1/documents/watchlists/main", "/v1/documents/screens/main", "/v1/documents/heatmap_themes/main"];
     for path in paths {
         written(put(&mut alice, path, 0, json!({"owner": "alice"})).await).await;
     }
@@ -64,7 +64,7 @@ async fn one_account_cannot_reach_another_accounts_documents() {
 
     let alice_settings: StoredDocument = get(&mut alice, "/v1/documents/settings/main").await.json().await.unwrap();
     assert_eq!((alice_settings.version, alice_settings.body), (1, Some(json!({"owner": "alice"}))));
-    assert_eq!(changes(&mut alice, "").await.changes.len(), 5);
+    assert_eq!(changes(&mut alice, "").await.changes.len(), 6);
     assert_eq!(changes(&mut bob, "").await.changes.len(), 1);
 }
 

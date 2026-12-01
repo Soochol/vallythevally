@@ -15,6 +15,14 @@ pub struct Settings {
     pub store: StoreSetting,
     pub ticket_seed: [u8; 32],
     pub config: ApiConfig,
+    pub shared_reads: Option<shared_reads::ReadsConfig>,
+}
+
+pub const DEFAULT_SHARED_POLL_MILLIS: u32 = 1000;
+
+fn absolute(name: &str, value: &str) -> Result<std::path::PathBuf, ConfigError> {
+    let path = std::path::PathBuf::from(value);
+    if path.is_absolute() { Ok(path) } else { Err(ConfigError(format!("{name}는 절대 경로여야 합니다"))) }
 }
 
 pub fn parse_env_file(text: &str) -> HashMap<String, String> {
@@ -95,6 +103,25 @@ impl Settings {
             internal_token: std::env::var("TIKK_API_INTERNAL_TOKEN").ok().filter(|value| !value.is_empty()).map(|value| crate::config::parse_internal_token(&value)).transpose()?,
             vault_origin: std::env::var("TIKK_API_VAULT_ORIGIN").ok().filter(|value| !value.is_empty()).map(|value| crate::config::parse_vault_origin(&value)).transpose()?,
         };
-        Ok(Self { bind, store, ticket_seed, config })
+        let shared_reads = match get("TIKK_API_SHARED_DIR") {
+            None => {
+                if get("TIKK_API_FINANCIAL_DB").is_some() {
+                    return Err(ConfigError("TIKK_API_FINANCIAL_DB는 TIKK_API_SHARED_DIR와 함께 줍니다".into()));
+                }
+                None
+            }
+            Some(dir) => {
+                let poll = number("TIKK_API_SHARED_POLL_MILLIS", DEFAULT_SHARED_POLL_MILLIS)?;
+                if poll == 0 {
+                    return Err(ConfigError("TIKK_API_SHARED_POLL_MILLIS는 1 이상이어야 합니다".into()));
+                }
+                Some(shared_reads::ReadsConfig {
+                    shared_dir: absolute("TIKK_API_SHARED_DIR", dir)?,
+                    poll: std::time::Duration::from_millis(u64::from(poll)),
+                    financial_db: get("TIKK_API_FINANCIAL_DB").map(|path| absolute("TIKK_API_FINANCIAL_DB", path)).transpose()?,
+                })
+            }
+        };
+        Ok(Self { bind, store, ticket_seed, config, shared_reads })
     }
 }

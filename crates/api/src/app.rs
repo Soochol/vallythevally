@@ -37,6 +37,10 @@ pub(crate) struct AppState {
 pub(crate) type Shared = State<Arc<AppState>>;
 
 pub fn router(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>) -> Router {
+    router_with_reads(config, store, signer, clock, None)
+}
+
+pub fn router_with_reads(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, reads: Option<Router>) -> Router {
     let secure = config.public_url.is_secure();
     let state = Arc::new(AppState {
         store,
@@ -47,7 +51,8 @@ pub fn router(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<
         session_cookie_name: if secure { "__Host-tikk_session" } else { "tikk_session" },
         login_cookie_prefix: if secure { "__Host-tikk_login_" } else { "tikk_login_" },
     });
-    Router::new()
+    let signed_in_reads = reads.map(|reads| reads.route_layer(axum::middleware::from_fn_with_state(state.clone(), signed_in)));
+    let app = Router::new()
         .route("/v1/auth/{provider}/start", get(start_login))
         .route("/v1/auth/{provider}/callback", get(callback))
         .route("/v1/session", get(current_session))
@@ -63,7 +68,18 @@ pub fn router(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<
         .fallback(|| async { ApiError::not_found() })
         .method_not_allowed_fallback(|| async { ApiError::method_not_allowed() })
         .layer(axum::middleware::map_response(no_store))
-        .with_state(state)
+        .with_state(state);
+    match signed_in_reads {
+        Some(reads) => reads.merge(app),
+        None => app,
+    }
+}
+
+async fn signed_in(State(state): Shared, request: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    match state.session(request.headers()).await {
+        Ok(_) => next.run(request).await,
+        Err(error) => error.into_response(),
+    }
 }
 
 async fn no_store(response: Response) -> Response {

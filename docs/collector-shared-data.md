@@ -101,6 +101,11 @@ TR 줄:
 | 종목 흐름 (`symbol-flow`) | `symbol-flow/<YYYYMMDD>/` | | `symbol-flow/<YYYYMMDD>/<타입>/<종목코드>/<키 이름>.flow`, `links/<키 이름>.jsonl` | `FlowDescription`, `FlowRow` |
 | `marketOverview` | `market-overview/` | `market-overview/<YYYYMMDD>.json` | | `OverviewBody`, `MadeCard` |
 | `kiwoomThemes` | `kiwoom-themes/` | `kiwoom-themes/<YYYYMMDD>.json` | | `ThemesBody`, `ThemeEntry` |
+| `symbols` (종목 사전) | `symbols/` | `symbols/<YYYYMMDD>.json` | | `SymbolsBody`, `ListedRow` |
+
+## 종목 사전 (`symbols`)
+
+공용 자료 일 `symbols`(키움 `rest` 키)가 관측일마다 07:30 뒤 한 번 키움 `ka10099`(거래소·코스닥)로 전체 종목 행을 받아 `symbols/<YYYYMMDD>.json`에 쓴다. 본문은 행을 원문 글자 그대로 담는다(`ListedRow`: `code`, `name`, `marketCode`, `companyClassName`, `nxtEnable`, `regDay`, `auditInfo`, `listCount`). 읽는 쪽은 `SymbolsBody::directory()`로 서버와 같은 분류(`domain::classify`)를 거쳐 종목 사전을 만든다. 서버의 키움 종목 목록도 같은 함수(`directory_of`)를 쓴다. 오늘 파일이 있으면 다시 받지 않고, 받지 못하면 5분 뒤 다시 묻는다. 증권사 키 없이 종목 검색·조회를 하는 [공용 읽기](shared-reads.md)가 이 파일을 쓴다.
 
 ## 1분봉
 

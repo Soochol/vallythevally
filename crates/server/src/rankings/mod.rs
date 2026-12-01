@@ -17,7 +17,7 @@ use crate::bars::BarError;
 use crate::http::{ApiFailure, AppState, Lookup, feature_symbol_list};
 use crate::market_source::Priority;
 use crate::market_source::rankings::{RankingKind, Unsupported, condition_key, excludes_of};
-use crate::shared_data::{ConditionState, to_api_broker};
+use crate::shared_data::{ConditionState, MergedRankings, SharedData, to_api_broker};
 use crate::symbols::Directory;
 use crate::user_routes::read_json;
 
@@ -36,7 +36,7 @@ pub fn routes() -> Router<Arc<AppState>> {
 async fn rankings(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, body: Body) -> Result<Json<api::RankingPage>, ApiFailure> {
     let request: api::RankingRequest = read_json(body, REQUEST_LIMIT, "순위 요청 본문").await?;
     let excludes = excludes_of(&request.ranking);
-    if st.shared_data.is_enabled() && let Some(page) = from_shared(&st, &request, excludes, public.is_some()).await? {
+    if st.shared_data.is_enabled() && let Some(page) = from_shared(&st, &request, public.is_some()).await? {
         return Ok(Json(page));
     }
     let priority = match request.trigger {
@@ -49,31 +49,52 @@ async fn rankings(State(st): State<Arc<AppState>>, public: Option<Extension<Publ
     present(raw_rows(&served), served.pages.len(), served.end, served.limited, served.fetched_at, picked.broker, excludes, &directory).map(Json).map_err(|e| Lookup::Rankings.failure(e, st.clock.now()))
 }
 
-async fn from_shared(st: &AppState, request: &api::RankingRequest, excludes: api::Excludes, public: bool) -> Result<Option<api::RankingPage>, ApiFailure> {
+async fn from_shared(st: &AppState, request: &api::RankingRequest, public: bool) -> Result<Option<api::RankingPage>, ApiFailure> {
+    let Some(found) = find_shared(&st.shared_data, request, public, st.clock.now())? else { return Ok(None) };
+    let directory = feature_symbol_list(st).await?;
+    found.present(&directory, st.clock.now()).map(Some)
+}
+
+pub struct SharedRanking {
+    merged: Arc<MergedRankings>,
+    ranking: api::Ranking,
+    wanted: u8,
+}
+
+pub fn find_shared(shared: &SharedData, request: &api::RankingRequest, public: bool, now: KstTime) -> Result<Option<SharedRanking>, ApiFailure> {
     let not_prepared = || match public {
         true => Err(ApiFailure::new(api::ApiErrorCode::NotPrepared, "수집기가 미리 만들지 않은 순위 조건입니다")),
         false => Ok(None),
     };
     let wanted = u8::from(request.pages);
-    let merged = st.shared_data.rankings.current();
-    let Some(condition) = merged.as_ref().and_then(|merged| merged.find(&request.ranking, wanted)) else { return not_prepared() };
-    let answer = condition.last.as_ref().and_then(|last| last.first_pages(wanted).map(|first| (last, first)));
-    let (last, first) = match (&condition.state, answer) {
-        (ConditionState::Unavailable, _) => return Err(Lookup::Rankings.failure(BarError::Source(Unsupported::Kind(RankingKind::of(&request.ranking)).into_failure()), st.clock.now())),
-        (_, Some(answer)) => answer,
-        (ConditionState::Failed { message, .. }, None) => {
+    let Some(merged) = shared.rankings.current() else { return not_prepared() };
+    let Some(condition) = merged.find(&request.ranking, wanted) else { return not_prepared() };
+    let answered = condition.last.as_ref().and_then(|last| last.first_pages(wanted)).is_some();
+    match (&condition.state, answered) {
+        (ConditionState::Unavailable, _) => Err(Lookup::Rankings.failure(BarError::Source(Unsupported::Kind(RankingKind::of(&request.ranking)).into_failure()), now)),
+        (_, true) => Ok(Some(SharedRanking { merged: merged.clone(), ranking: request.ranking, wanted })),
+        (ConditionState::Failed { message, .. }, false) => {
             tracing::warn!(condition = %condition_key(&request.ranking), %message, "수집기가 이 순위 조건을 받지 못했고 이전 값도 없습니다");
-            return Err(ApiFailure::new(api::ApiErrorCode::CollectorUnavailable, "수집기가 이 순위를 받지 못했습니다"));
+            Err(ApiFailure::new(api::ApiErrorCode::CollectorUnavailable, "수집기가 이 순위를 받지 못했습니다"))
         }
-        (ConditionState::Ready, None) => return not_prepared(),
-    };
-    let directory = feature_symbol_list(st).await?;
-    let rows = first.rows.iter().filter_map(|row| match Symbol::parse(&row.code.0) {
-        Ok(Symbol::Stock(code)) => Some(RawRow { code, name: &row.name, price: row.price, change_rate: row.change_rate, figures: &row.figures }),
-        _ => None,
-    });
-    let limited = !first.end && first.pages == api::MAX_RANKING_PAGES;
-    present(rows, usize::from(first.pages), first.end, limited, KstTime::from_unix(last.received_at), to_api_broker(last.broker), excludes, &directory).map(Some).map_err(|e| Lookup::Rankings.failure(e, st.clock.now()))
+        (ConditionState::Ready, false) => not_prepared(),
+    }
+}
+
+impl SharedRanking {
+    pub fn present(&self, directory: &Directory, now: KstTime) -> Result<api::RankingPage, ApiFailure> {
+        let excludes = excludes_of(&self.ranking);
+        let lost = || ApiFailure::new(api::ApiErrorCode::Internal, "서버 내부 오류입니다");
+        let condition = self.merged.find(&self.ranking, self.wanted).ok_or_else(lost)?;
+        let last = condition.last.as_ref().ok_or_else(lost)?;
+        let first = last.first_pages(self.wanted).ok_or_else(lost)?;
+        let rows = first.rows.iter().filter_map(|row| match Symbol::parse(&row.code.0) {
+            Ok(Symbol::Stock(code)) => Some(RawRow { code, name: &row.name, price: row.price, change_rate: row.change_rate, figures: &row.figures }),
+            _ => None,
+        });
+        let limited = !first.end && first.pages == api::MAX_RANKING_PAGES;
+        present(rows, usize::from(first.pages), first.end, limited, KstTime::from_unix(last.received_at), to_api_broker(last.broker), excludes, directory).map_err(|e| Lookup::Rankings.failure(e, now))
+    }
 }
 
 fn failure(error: WalkError, st: &AppState) -> ApiFailure {
