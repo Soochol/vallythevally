@@ -152,10 +152,10 @@ describe("journalEngine", () => {
     expect(after.wins).toBe(1);
     expect(after.losses).toBe(1);
 
-    const onlySwing = trades.filter((t) => matchTradeFilter(t, { ...EMPTY_FILTERS, pair: 2 }, {}, true));
+    const onlySwing = trades.filter((t) => matchTradeFilter(t, { ...EMPTY_FILTERS, pair: 2 }, {}, true, new Map()));
     expect(onlySwing.map((t) => t.code)).toEqual(["042700"]);
 
-    const exceptSym = trades.filter((t) => matchTradeFilter(t, { ...EMPTY_FILTERS, sym: "042700" }, {}, true, "sym"));
+    const exceptSym = trades.filter((t) => matchTradeFilter(t, { ...EMPTY_FILTERS, sym: "042700" }, {}, true, new Map(), "sym"));
     expect(exceptSym).toHaveLength(2);
   });
 

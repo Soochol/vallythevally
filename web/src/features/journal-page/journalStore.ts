@@ -63,6 +63,7 @@ interface JournalStoreState {
   selection: JournalSelection | null;
   tf: JournalTf | null;
   demoMode: boolean;
+  patternRequested: boolean;
   notes: Record<string, JournalNote>;
 
   setPeriodType: (type: JournalPeriodType) => void;
@@ -90,6 +91,7 @@ interface JournalStoreState {
   selectGroup: (key: string) => void;
   setTf: (tf: JournalTf | null) => void;
   setDemoMode: (on: boolean) => void;
+  requestPatterns: () => void;
   saveMemo: (tradeId: string, memo: string, fallbackTags: readonly string[]) => void;
   toggleTradeTag: (tradeId: string, tag: string, fallbackMemo: string, fallbackTags: readonly string[]) => void;
 }
@@ -114,6 +116,7 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
   selection: null,
   tf: loadJournalTf(),
   demoMode: false,
+  patternRequested: false,
   notes: loadJournalNotes(),
 
   setPeriodType: (type) =>
@@ -243,6 +246,8 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
     set({ tf });
   },
   setDemoMode: (demoMode) => set({ demoMode, selection: null }),
+
+  requestPatterns: () => set((s) => (s.patternRequested ? s : { patternRequested: true })),
 
   saveMemo: (tradeId, memo, fallbackTags) =>
     set((s) => {

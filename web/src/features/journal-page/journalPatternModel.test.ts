@@ -1,0 +1,207 @@
+import { describe, expect, it } from "vitest";
+import type { EntryContext } from "../../api/generated/EntryContext";
+import { activeFilterTokens, buildRoundTrips, matchTradeFilter } from "./journalEngine";
+import { PATTERN_CONDITIONS, parsePatternFilter, patternFilterKey } from "./journalPatternConditions";
+import {
+  PATTERN_MIN_TRADES,
+  axisCoverage,
+  buildAxisConclusion,
+  buildPatternReadings,
+  classifyEntry,
+  conditionTable,
+  patternIndexOf,
+  summarizePatterns,
+} from "./journalPatternModel";
+import { EMPTY_FILTERS, type StoredExecutionRecord } from "./journalTypes";
+
+function context(overrides: {
+  readonly price?: number;
+  readonly daily?: Partial<EntryContext["daily"]>;
+  readonly size?: Partial<EntryContext["size"]>;
+  readonly market?: Partial<EntryContext["market"]>;
+  readonly day?: string;
+  readonly orderNo?: string;
+  readonly code?: string;
+}): EntryContext {
+  return {
+    day: overrides.day ?? "2026-11-25",
+    orderNo: overrides.orderNo ?? "B1",
+    code: overrides.code ?? "005930",
+    name: "삼성전자",
+    time: "09:05:00",
+    price: overrides.price ?? 10_000,
+    daily: {
+      state: "measured",
+      dayOpen: 10_000,
+      prevOpen: 9_900,
+      prevClose: 9_950,
+      recentCloses: [9_800, 9_850, 9_900, 9_950],
+      ma5: 9_900,
+      ma20: 9_600,
+      ma60: 9_300,
+      ma120: 9_000,
+      prevMa20: 9_580,
+      prevMa60: 9_290,
+      prevMa120: 8_990,
+      vah: 9_700,
+      poc: 9_500,
+      val: 9_200,
+      high52w: 12_000,
+      low52w: 8_000,
+      high60d: 10_500,
+      low60d: 9_000,
+      low5d: 9_700,
+      ...overrides.daily,
+    },
+    size: { state: "measured", marketCapWon: 2e12, capBasis: "current_shares", avgValueWon20d: 5e10, market: "kospi", ...overrides.size },
+    volume: { state: "measured", prevVolume: 1_000, avgVolume20d: 900 },
+    market: { state: "measured", indexCode: "001", indexPrevClose: 2_600, indexMa20: 2_550, indexMa5: 2_590, indexMa5Prev: 2_580, ...overrides.market },
+  };
+}
+
+describe("classifyEntry", () => {
+  it("진입 순간의 일봉·체급·지수 값을 조건별 구간 이름으로 나눈다", () => {
+    const bins = classifyEntry(context({}));
+    expect(Object.fromEntries(bins)).toEqual({
+      align: "정배열",
+      maPos: "5일선 위 추세",
+      vp: "매물대 위",
+      high: "박스권",
+      pat: "연속 양봉",
+      cap: "중대형 1~10조",
+      tv: "300~1,000억",
+      board: "코스피",
+      itrend: "20일선 위 · 상승",
+    });
+  });
+
+  it("이평선 자리는 위에서부터 먼저 맞는 규칙을 고른다", () => {
+    expect(classifyEntry(context({ price: 11_100 })).get("maPos")).toBe("이격 과열");
+    expect(classifyEntry(context({ price: 9_620, daily: { prevClose: 9_500, ma5: 9_550 } })).get("maPos")).toBe("20일선 돌파");
+    expect(classifyEntry(context({ price: 9_700, daily: { dayOpen: 9_650, ma5: 9_750 } })).get("maPos")).toBe("20일선 지지");
+    expect(classifyEntry(context({ price: 9_500, daily: { dayOpen: 9_500, ma5: 9_550 } })).get("maPos")).toBe("20일선 아래");
+    expect(classifyEntry(context({ price: 9_800, daily: { dayOpen: 9_900, ma5: 9_850 } })).get("maPos")).toBe("5·20일선 사이");
+    expect(PATTERN_CONDITIONS.find((c) => c.id === "maPos")!.rule).toContain("위면 5·20일선 사이");
+  });
+
+  it("매물대는 전일 종가와 그날 시가로 상단 돌파와 하단 지지를 가른다", () => {
+    expect(classifyEntry(context({ daily: { prevClose: 9_650 } })).get("vp")).toBe("상단 돌파");
+    expect(classifyEntry(context({ price: 9_400, daily: { dayOpen: 9_350 } })).get("vp")).toBe("하단 지지");
+    expect(classifyEntry(context({ price: 9_500, daily: { dayOpen: 9_600 } })).get("vp")).toBe("매물대 내부");
+    expect(classifyEntry(context({ price: 9_100 })).get("vp")).toBe("매물대 아래");
+  });
+
+  it("일봉 패턴은 장대양봉·갭상승·바닥 반등·음봉 조정을 가른다", () => {
+    expect(classifyEntry(context({ daily: { recentCloses: [9_000, 9_100, 9_200, 9_950] } })).get("pat")).toBe("장대양봉 뒤 눌림");
+    expect(classifyEntry(context({ price: 10_200, daily: { recentCloses: [9_000, 9_100, 9_200, 9_950] } })).get("pat")).toBe("장대양봉 뒤 추격");
+    expect(classifyEntry(context({ daily: { dayOpen: 10_300 } })).get("pat")).toBe("갭상승");
+    expect(classifyEntry(context({ daily: { recentCloses: [10_000, 9_900, 9_980, 9_950], low5d: 8_900, low60d: 9_000 } })).get("pat")).toBe("바닥 반등");
+    expect(classifyEntry(context({ price: 9_900, daily: { recentCloses: [10_000, 9_900, 9_980, 9_950] } })).get("pat")).toBe("음봉 조정 중");
+  });
+
+  it("신고가 거리와 체급 문턱", () => {
+    expect(classifyEntry(context({ price: 12_000 })).get("high")).toBe("신고가 돌파");
+    expect(classifyEntry(context({ price: 11_200 })).get("high")).toBe("전고점 근접");
+    expect(classifyEntry(context({ price: 8_900, daily: { dayOpen: 8_900 } })).get("high")).toBe("바닥권");
+    expect(classifyEntry(context({ size: { marketCapWon: 1e13, avgValueWon20d: 1e11, market: "kosdaq" } })).get("cap")).toBe("대형 10조 이상");
+    expect(classifyEntry(context({ size: { marketCapWon: 1e13, avgValueWon20d: 1e11, market: "kosdaq" } })).get("tv")).toBe("1,000억 이상");
+    expect(classifyEntry(context({ size: { market: "kosdaq" } })).get("board")).toBe("코스닥");
+    expect(classifyEntry(context({ size: { marketCapWon: 2.9e11, avgValueWon20d: 9e9 } })).get("cap")).toBe("소형 3천억 미만");
+  });
+
+  it("지수 추세는 20일선 위·아래와 5일선 방향으로 나눈다", () => {
+    expect(classifyEntry(context({ market: { indexMa5: 2_570 } })).get("itrend")).toBe("20일선 위 · 꺾임");
+    expect(classifyEntry(context({ market: { indexPrevClose: 2_500 } })).get("itrend")).toBe("20일선 아래 · 반등");
+    expect(classifyEntry(context({ market: { indexPrevClose: 2_500, indexMa5: 2_570 } })).get("itrend")).toBe("20일선 아래 · 하락");
+  });
+
+  it("수정주가가 어긋난 일봉 축과 값이 빈 조건은 재지 않는다", () => {
+    const held = classifyEntry(context({ daily: { state: "price_basis_mismatch" } }));
+    expect(["align", "maPos", "vp", "high", "pat"].some((id) => held.has(id as never))).toBe(false);
+    expect(held.get("cap")).toBe("중대형 1~10조");
+    const young = classifyEntry(context({ daily: { state: "insufficient_history", ma120: null, vah: null, val: null } }));
+    expect(young.has("align")).toBe(false);
+    expect(young.has("vp")).toBe(false);
+    expect(young.get("maPos")).toBe("5일선 위 추세");
+    const unknown = classifyEntry(context({ daily: { state: "symbol_not_collected" }, size: { state: "symbol_not_collected", marketCapWon: null, avgValueWon20d: null, market: null }, market: { state: "symbol_not_collected" } }));
+    expect(unknown.size).toBe(0);
+  });
+});
+
+function fill(orderNo: string, code: string, side: "buy" | "sell", price: number, time: string): StoredExecutionRecord {
+  return { orderNo, code, name: code, side, quantity: 10, price, time, venue: "krx", mfePct: null, maePct: null, fillAt: null };
+}
+
+function roundTrips(count: number, winEvery: number) {
+  const executions: StoredExecutionRecord[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const code = String(100_000 + i);
+    const minute = String(10 + i).padStart(2, "0");
+    executions.push(fill(`B${i}`, code, "buy", 10_000, `09:${minute}:00`));
+    executions.push(fill(`S${i}`, code, "sell", i % winEvery === 0 ? 10_500 : 9_800, `10:${minute}:00`));
+  }
+  return buildRoundTrips([{ day: "2026-11-25", executions }]);
+}
+
+describe("집계와 거르기", () => {
+  it("거래의 첫 매수 주문으로 진입 자리를 찾고, 구간 줄로 위쪽 목록까지 거른다", () => {
+    const trades = roundTrips(10, 2);
+    const contexts = trades.map((trade, i) => context({ orderNo: trade.buys[0]!.orderNo, code: trade.code, size: { market: i < 6 ? "kospi" : "kosdaq" } }));
+    const readings = buildPatternReadings(trades, contexts);
+    const index = patternIndexOf(readings);
+    expect(readings.size).toBe(10);
+    const key = patternFilterKey("board", "코스닥");
+    const kept = trades.filter((t) => matchTradeFilter(t, { ...EMPTY_FILTERS, pattern: key }, {}, true, index));
+    expect(kept.map((t) => t.code)).toEqual(trades.slice(6).map((t) => t.code));
+    expect(trades.filter((t) => matchTradeFilter(t, { ...EMPTY_FILTERS, pattern: key }, {}, true, new Map()))).toEqual([]);
+    expect(activeFilterTokens({ ...EMPTY_FILTERS, pattern: key }, new Map())).toEqual([{ key: "pattern", label: "시장 구분 코스닥" }]);
+    expect(parsePatternFilter("board|나스닥")).toBeNull();
+  });
+
+  it("한 주문이 두 매매로 나뉘면 진입가가 같은 매매에만 진입 자리를 붙인다", () => {
+    const trades = buildRoundTrips([
+      { day: "2026-11-25", executions: [fill("A", "005930", "buy", 10_000, "09:00:00"), fill("S1", "005930", "sell", 10_100, "09:01:00"), fill("A", "005930", "buy", 10_900, "09:02:00"), fill("S2", "005930", "sell", 10_800, "09:03:00")] },
+    ]);
+    const readings = buildPatternReadings(trades, [context({ orderNo: "A", code: "005930", price: 10_000 })]);
+    expect(trades.map((t) => [t.buys[0]!.price, readings.get(t.id)?.context.price])).toEqual([[10_000, 10_000], [10_900, undefined]]);
+  });
+
+  it("구간 표는 잰 매매로만 비중을 나누고 자료 없는 매매를 따로 센다", () => {
+    const trades = roundTrips(10, 2);
+    const contexts = trades.slice(0, 8).map((trade, i) => context({ orderNo: trade.buys[0]!.orderNo, code: trade.code, size: { market: i < 6 ? "kospi" : "kosdaq" } }));
+    const readings = buildPatternReadings(trades, contexts);
+    const board = PATTERN_CONDITIONS.find((c) => c.id === "board")!;
+    const table = conditionTable(board, trades, patternIndexOf(readings), true);
+    expect(table.missing).toBe(2);
+    expect(table.measured).toBe(8);
+    expect(table.rows.map((r) => [r.bin, r.agg.n, r.share])).toEqual([
+      ["코스피", 6, 75],
+      ["코스닥", 2, 25],
+    ]);
+    expect(axisCoverage("size", trades, readings)).toEqual({ total: 10, measured: 8, unmatched: 2, held: 0, young: 0 });
+  });
+
+  it(`요약과 결론은 표본 ${PATTERN_MIN_TRADES}건 이상인 구간만 견준다`, () => {
+    const trades = roundTrips(20, 2);
+    const contexts = trades.map((trade, i) => context({ orderNo: trade.buys[0]!.orderNo, code: trade.code, size: { market: i % 2 === 0 ? "kospi" : "kosdaq" } }));
+    const index = patternIndexOf(buildPatternReadings(trades, contexts));
+    const tables = PATTERN_CONDITIONS.map((c) => conditionTable(c, trades, index, false));
+    const summary = summarizePatterns(tables);
+    expect(summary.best[0]?.bin).toBe("코스피");
+    expect(summary.worst[0]?.bin).toBe("코스닥");
+    expect(summary.splits.map((s) => [s.condition.id, s.high.bin, s.low.bin, Math.round(s.gap)])).toEqual([["board", "코스피", "코스닥", 100]]);
+    const sizeTables = tables.filter((t) => t.condition.axis === "size");
+    const text = buildAxisConclusion(sizeTables).map((seg) => seg.text).join("");
+    expect(text).toContain("가장 자주 산 자리는 시가총액 중대형 1~10조(20건 · 100%).");
+    expect(text).toContain("가장 많이 번 자리는 시장 구분 코스피");
+    expect(text).toContain("가장 많이 잃은 자리는 시장 구분 코스닥");
+  });
+
+  it("축의 첫 조건을 잴 수 없어도 잰 조건으로 결론을 쓴다", () => {
+    const trades = roundTrips(1, 1);
+    const young = context({ orderNo: trades[0]!.buys[0]!.orderNo, code: trades[0]!.code, daily: { state: "insufficient_history", ma120: null, vah: null, val: null } });
+    const index = patternIndexOf(buildPatternReadings(trades, [young]));
+    const daily = PATTERN_CONDITIONS.filter((c) => c.axis === "daily").map((c) => conditionTable(c, trades, index, true));
+    expect(buildAxisConclusion(daily).map((seg) => seg.text).join("")).toContain("가장 자주 산 자리는 이평선 자리 5일선 위 추세(1건 · 100%).");
+  });
+});

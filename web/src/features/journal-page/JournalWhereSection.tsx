@@ -7,6 +7,7 @@ import {
   toneClass,
   tradePnl,
 } from "./journalEngine";
+import type { PatternIndex } from "./journalPatternConditions";
 import { useJournalStore } from "./journalStore";
 import { DEFAULT_TAGS, type JournalFilterKey, type JournalTrade } from "./journalTypes";
 import {
@@ -41,11 +42,12 @@ import {
 
 interface Props {
   readonly periodTrades: readonly JournalTrade[];
+  readonly patternIndex: PatternIndex;
   readonly filteredListCount: number;
   readonly onScrollTop: () => void;
 }
 
-function ConclusionText({
+export function ConclusionText({
   segments,
   testId,
 }: {
@@ -64,7 +66,7 @@ function ConclusionText({
   );
 }
 
-function usePlotWidth(ref: RefObject<HTMLDivElement | null>, minWidth = 660): number {
+export function usePlotWidth(ref: RefObject<HTMLDivElement | null>, minWidth = 660): number {
   const [width, setWidth] = useState(minWidth);
 
   useEffect(() => {
@@ -84,7 +86,7 @@ function usePlotWidth(ref: RefObject<HTMLDivElement | null>, minWidth = 660): nu
   return width;
 }
 
-export function JournalWhereSection({ periodTrades, filteredListCount, onScrollTop }: Props) {
+export function JournalWhereSection({ periodTrades, patternIndex, filteredListCount, onScrollTop }: Props) {
   const filters = useJournalStore((s) => s.filters);
   const afterCost = useJournalStore((s) => s.afterCost);
   const notes = useJournalStore((s) => s.notes);
@@ -110,8 +112,8 @@ export function JournalWhereSection({ periodTrades, filteredListCount, onScrollT
 
   const tradesExcept = useCallback(
     (except: JournalFilterKey) =>
-      periodTrades.filter((t) => matchTradeFilter(t, filters, notes, afterCost, except)),
-    [periodTrades, filters, notes, afterCost],
+      periodTrades.filter((t) => matchTradeFilter(t, filters, notes, afterCost, patternIndex, except)),
+    [periodTrades, filters, notes, afterCost, patternIndex],
   );
 
   const timeTrades = useMemo(

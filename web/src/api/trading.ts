@@ -1,4 +1,5 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
+import type { EntryContexts } from "./generated/EntryContexts";
 import type { ExecutionForensics } from "./generated/ExecutionForensics";
 import type { TradingExecutionHistory } from "./generated/TradingExecutionHistory";
 import type { TradingExecutions } from "./generated/TradingExecutions";
@@ -10,6 +11,7 @@ const GC_TIME_MS = 10 * 60 * 1000;
 export const EXECUTION_FORENSICS_QUERY_KEY = ["trading", "executions", "forensics"] as const;
 export const TRADING_EXECUTIONS_QUERY_KEY = ["trading", "executions"] as const;
 export const TRADING_EXECUTION_HISTORY_QUERY_KEY = ["trading", "executions", "history"] as const;
+export const ENTRY_CONTEXTS_QUERY_KEY = ["trading", "executions", "context"] as const;
 
 export function fetchTradingExecutions(accountRef: string | null, signal?: AbortSignal, date?: string): Promise<TradingExecutions> {
   const params = new URLSearchParams();
@@ -97,4 +99,38 @@ export function executionForensicsQuery(accountRef: string | null, enabled: bool
 
 export function useExecutionForensics(accountRef: string | null, enabled: boolean, date?: string) {
   return useQuery(executionForensicsQuery(accountRef, enabled, date));
+}
+
+export function fetchEntryContexts(
+  accountRef: string | null,
+  range: readonly [string, string] | null,
+  signal?: AbortSignal,
+): Promise<EntryContexts> {
+  const params = new URLSearchParams();
+  if (range !== null) {
+    params.set("from", range[0]);
+    params.set("to", range[1]);
+  }
+  if (accountRef !== null && accountRef !== "") params.set("account", accountRef);
+  const query = params.toString();
+  return getJson<EntryContexts>(`/api/trading/executions/context${query === "" ? "" : `?${query}`}`, signal);
+}
+
+export function useEntryContexts(
+  accountRef: string | null,
+  range: readonly [string, string] | null,
+  historyStamp: number,
+  enabled: boolean,
+) {
+  return useQuery(
+    queryOptions({
+      queryKey: [...ENTRY_CONTEXTS_QUERY_KEY, accountRef ?? "", range?.[0] ?? "all", range?.[1] ?? "all", historyStamp],
+      queryFn: ({ signal }) => fetchEntryContexts(accountRef, range, signal),
+      enabled,
+      staleTime: STALE_MS,
+      gcTime: GC_TIME_MS,
+      retry: false,
+      placeholderData: (previous) => previous,
+    }),
+  );
 }
