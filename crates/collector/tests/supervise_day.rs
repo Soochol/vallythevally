@@ -679,7 +679,7 @@ async fn a_holiday_runs_no_stage_and_the_status_shows_why() {
     harness.until(at(7, 25, 0)).await;
     harness.until(at(20, 30, 0)).await;
     assert_eq!(harness.launcher.launched(), 0);
-    assert_eq!(harness.kiwoom.calls(), 0);
+    assert_eq!(harness.kiwoom.calls(), harness.recorder.count("au10001"), "토큰 재발급 말고는 키움을 부르지 않는다");
     assert_eq!(harness.finalizer.runs.lock().unwrap().len(), 0);
     assert!(!harness.data().join("plan").join(format!("{DATE}.json")).exists());
     assert!(!harness.data().join("universe").join(format!("{DATE}.json")).exists());
@@ -691,6 +691,57 @@ async fn a_holiday_runs_no_stage_and_the_status_shows_why() {
     let judged = harness.journal_of("observation_judged");
     assert_eq!(judged.len(), 1);
     assert_eq!((judged[0]["verdict"].as_str(), judged[0]["treated_as"].as_str()), (Some("closed"), Some("closed")));
+    harness.finish().await;
+}
+
+fn assert_reissued_once_each_from(harness: &Harness, close: KstTime) {
+    let times: Vec<KstTime> = ["collect-01", "collect-02", "spare-01"]
+        .iter()
+        .map(|key| {
+            let times = harness.kiwoom.issue_times(key);
+            assert_eq!(times.len(), 1, "{key}: {times:?}");
+            times[0]
+        })
+        .collect();
+    assert!(times[0] >= close && times[0] < minute_after(close), "{times:?}");
+    for pair in times.windows(2) {
+        assert_eq!(pair[1].unix() - pair[0].unix(), 30, "재발급은 키마다 엇갈린다: {times:?}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_holiday_still_reissues_every_token_at_the_close_time() {
+    let harness = Harness::start(Config { holidays: Holidays::Listed(vec![(20261118, "임시공휴일")]), ..Config::default() });
+    harness.until(at(20, 4, 0)).await;
+    assert_eq!(harness.kiwoom.calls(), 0);
+    harness.until(at(20, 7, 0)).await;
+    assert_reissued_once_each_from(&harness, at(20, 5, 0));
+    assert_eq!(harness.journal_of("token_issued").len(), 3);
+    assert_eq!(harness.kiwoom.calls(), 3);
+    assert!(harness.status_now().alerts.is_empty(), "{:?}", harness.status_now().alerts);
+    harness.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_day_whose_journal_cannot_open_still_reissues_every_token() {
+    let harness = Harness::start_with(Config { holidays: Holidays::Listed(vec![(20261118, "임시공휴일")]), ..Config::default() }, |data| {
+        std::fs::create_dir_all(journal_path(data, DATE)).unwrap();
+    });
+    harness.until(at(20, 7, 0)).await;
+    assert_reissued_once_each_from(&harness, at(20, 5, 0));
+    assert!(harness.status_now().alerts.iter().any(|alert| alert.message.contains("사건 기록 파일")), "{:?}", harness.status_now().alerts);
+    harness.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_weekend_day_still_reissues_every_token_at_the_close_time() {
+    let saturday = KstDate::new(2026, 11, 21).unwrap();
+    let harness = Harness::start(Config { start: kst(saturday, 7, 0, 0), seed_history: false, ..Config::default() });
+    harness.until(kst(saturday, 20, 4, 0)).await;
+    assert_eq!(harness.kiwoom.calls(), 0);
+    harness.until(kst(saturday, 20, 7, 0)).await;
+    assert_reissued_once_each_from(&harness, kst(saturday, 20, 5, 0));
+    assert_eq!(harness.launcher.launched(), 0);
     harness.finish().await;
 }
 
@@ -908,14 +959,15 @@ async fn a_daemon_recovers_interrupted_store_and_quote_swaps_on_startup() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_daemon_started_after_the_close_with_a_complete_file_does_nothing() {
+async fn a_daemon_started_after_the_close_with_a_complete_file_only_reissues_tokens() {
     let harness = Harness::start_with(Config { start: at(21, 0, 0), ..Config::default() }, |data| {
         write(&data.join("store").join(DATE.to_string()).join("complete.json"), &complete_json(DATE, json!([])));
     });
     let before = std::fs::read(harness.data().join("store").join(DATE.to_string()).join("complete.json")).unwrap();
     harness.until(at(23, 0, 0)).await;
     assert_eq!(harness.launcher.launched(), 0);
-    assert_eq!(harness.kiwoom.calls(), 0);
+    assert_reissued_once_each_from(&harness, at(21, 0, 0));
+    assert_eq!(harness.kiwoom.calls(), 3);
     assert_eq!(harness.finalizer.runs.lock().unwrap().len(), 0);
     assert_eq!(harness.holidays.calls.lock().unwrap().len(), 0);
     assert_eq!(std::fs::read(harness.data().join("store").join(DATE.to_string()).join("complete.json")).unwrap(), before);
