@@ -48,6 +48,25 @@ describe("PR 14 문법", () => {
   });
 });
 
+describe("PR 15 문법", () => {
+  it("추가 매수·분할 익절·리스크 사이징·리밸런싱을 읽고 요약한다", () => {
+    const source = [
+      "buy(when=close > open, size=size_risk(2, atr(14) * 2))",
+      "add_position(when=close > shift(close, 1), size=0.5, max_adds=2)",
+      "take_profit(10, portion=0.5)",
+      'rebalance(every="monthly", hold=close > sma(close, 20))',
+      "",
+    ].join("\n");
+    const analysis = script.analyze(source);
+    expect(analysis.ok).toBe(true);
+    const texts = analysis.ok ? analysis.summary.map((l) => l.text) : [];
+    expect(texts[0]).toContain("자산의 2%를 1주 위험");
+    expect(texts[1]).toBe("추가 매수: 보유 중 종가가 전 봉 종가보다 큼이면 다음 봉 시가에 첫 진입 수량의 50%를 더 산다. 최대 2번.");
+    expect(texts[2]).toBe("분할 익절: 평균 단가보다 10% 오르면 남은 수량의 50%를 판다.");
+    expect(texts[3]).toContain("리밸런싱: 매달 마지막 봉에");
+  });
+});
+
 describe("자동 완성 도우미", () => {
   const entry = (name: string, kind: "function" | "series") => ({ name, kind, signature: name, doc: "" });
 

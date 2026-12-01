@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 
 const SPEC: &str = include_str!("../../../../docs/strategy-python.md");
-pub const LANDED_PR: u32 = 14;
+pub const LANDED_PR: u32 = 15;
 pub const API_VERSION: &str = "2026-10-21";
 pub const FALLBACK_BETA: &str = "server-side-fallback-2026-07-01";
 const TAUGHT_SECTIONS: [u32; 6] = [3, 4, 5, 6, 7, 8];

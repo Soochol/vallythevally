@@ -89,11 +89,15 @@ pub const ENTRIES: &[Entry] = &[
     entry("buy", T, "buy(when=, rank=, max_positions=10, size=size_equal())", "when이 참인 봉 종가에 신호, 다음 봉 시가에 산다. 후보가 많으면 rank 큰 순."),
     entry("sell", T, "sell(when=, label=)", "when이 참인 봉 종가에 신호, 다음 봉 시가에 판다."),
     entry("stop_loss", T, "stop_loss(pct)", "평균 단가보다 pct% 내리면 봉 안에서 판다. 시가가 이미 넘었으면 시가."),
-    entry("take_profit", T, "take_profit(pct)", "평균 단가보다 pct% 오르면 봉 안에서 판다."),
+    entry("take_profit", T, "take_profit(pct, portion=1.0)", "평균 단가보다 pct% 오르면 봉 안에서 남은 수량의 portion만큼 판다. 여러 번 써서 나눠 팔 수 있다."),
     entry("trailing_stop", T, "trailing_stop(pct)", "보유 뒤 최고가보다 pct% 내리면 판다."),
     entry("time_stop", T, "time_stop(bars)", "진입 봉을 1봉으로 세어 bars봉이 지나면 다음 봉 시가에 판다."),
     entry("costs", T, "costs(commission=0.015, slippage=0.1, tax=0)", "수수료·슬리피지·매도 거래세(%)."),
     entry("universe", T, "universe(markets=\"kospi+kosdaq\", exclude=\"etf,spac\", where=)", "대상 종목. 시장과 종목 종류로 거르고, where가 참인 봉에서만 사고 순위에 넣는다. 관리종목 같은 상태 제외는 미래참조라 쓸 수 없다."),
+    entry("add_position", T, "add_position(when=, size=0.5, max_adds=1)", "보유 중 when이 참인 봉 종가에 신호, 다음 봉 시가에 첫 진입 수량 × size를 더 산다. 평균 단가를 다시 계산한다."),
+    entry("rebalance", T, "rebalance(every=\"monthly\", hold=)", "주기(weekly·monthly·quarterly) 마지막 봉에 hold가 거짓인 보유를 다음 봉 시가에 판다. 새 진입도 주기 첫 봉에만 한다."),
+    entry("size_risk", T, "size_risk(risk_pct, per_share_risk)", "수량 = 전날 자산 × risk_pct% ÷ 신호 봉의 1주 위험. buy의 size=에 쓴다."),
+    entry("size_volatility", T, "size_volatility(target=15)", "자산 ÷ max_positions × min(1, 목표 연 변동성 ÷ 종목의 20봉 연 변동성). buy의 size=에 쓴다."),
     entry("plot", T, "plot(x, label)", "타점 차트에 선을 그린다."),
     entry("def", K, "def 이름(인수):", "함수를 만든다. 호출 자리에 펼쳐진다. 재귀는 막는다."),
     entry("return", K, "return 식", "함수의 값을 돌려준다. 함수 끝에 하나만 쓴다."),
@@ -108,5 +112,5 @@ pub fn find(name: &str) -> Option<&'static Entry> {
 }
 
 pub fn every_language_name() -> impl Iterator<Item = &'static str> {
-    SeriesField::ALL.iter().map(|f| f.name()).chain(Builtin::all().map(Builtin::name)).chain(StrategyFunction::ALL.iter().map(|f| f.name())).chain([crate::builtins::PARAM, crate::builtins::SIZE_EQUAL, crate::builtins::TF])
+    SeriesField::ALL.iter().map(|f| f.name()).chain(Builtin::all().map(Builtin::name)).chain(StrategyFunction::ALL.iter().map(|f| f.name())).chain([crate::builtins::PARAM, crate::builtins::SIZE_EQUAL, crate::builtins::TF, crate::builtins::SIZE_RISK, crate::builtins::SIZE_VOLATILITY])
 }

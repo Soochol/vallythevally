@@ -9,7 +9,7 @@ use std::fmt;
 pub use input::{Date, InputError, PriceBars, Stock};
 pub use metrics::{Metrics, MonthlyReturn};
 pub use sim::{ExitReason, Market, Simulation, Trade};
-pub use strategy::{Costs, CrossValues, FrameInput, Rules, Signals, Size, Strategy, StrategyError, Universe};
+pub use strategy::{AddRule, Costs, CrossValues, FrameInput, Rules, Signals, Size, Strategy, StrategyError, TakeLevel, Universe};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Report {

@@ -88,6 +88,7 @@ const REASON: Record<NonNullable<BacktestTrade["reason"]>, string> = {
   take_profit: "익절",
   trailing_stop: "트레일링",
   time_stop: "시간",
+  rebalance: "리밸런싱",
 };
 
 const price = (value: number | null) => (value === null ? "—" : Math.round(value).toLocaleString("ko-KR"));
