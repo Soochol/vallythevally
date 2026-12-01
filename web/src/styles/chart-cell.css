@@ -171,7 +171,52 @@
   font-variant-numeric: tabular-nums;
 }
 .chart-jump-chip-phone {
-  height: var(--size-24);
+  display: flex;
+  width: 100%;
+  height: var(--touch-min);
+  margin-top: var(--size-4);
+}
+.chart-jump-chip-phone .chart-jump-pill-btn {
+  min-height: var(--touch-min);
+}
+.chart-jump-chip-phone .chart-jump-pill-step {
+  width: var(--touch-min);
+  min-width: var(--touch-min);
+}
+.chart-jump-chip-phone .chart-jump-pill-date {
+  flex: 1;
+  min-width: 0;
+  justify-content: center;
+}
+.chart-jump-chip-phone .chart-jump-pill-live {
+  min-width: var(--touch-min);
+  padding: 0 var(--size-10);
+}
+@container (max-width: 380px) {
+  .window-head .chart-jump-pill-live > span:last-child,
+  .window-head .chart-jump-pill-date svg,
+  .window-head .chart-jump-pill-viewing {
+    display: none;
+  }
+  .window-head .chart-jump-pill-step {
+    width: var(--size-18);
+  }
+  .window-head .chart-jump-pill-date,
+  .window-head .chart-jump-pill-live {
+    padding: 0 var(--size-4);
+  }
+}
+@container (max-width: 300px) {
+  .window-head {
+    gap: var(--s1);
+    padding: 0 var(--s2);
+  }
+  .window-head .window-actions {
+    gap: var(--size-2);
+  }
+  .window-head .window-action {
+    width: var(--size-20);
+  }
 }
 .chart-jump-pill-btn {
   display: inline-flex;

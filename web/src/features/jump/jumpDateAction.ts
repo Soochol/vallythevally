@@ -37,5 +37,5 @@ export async function stepCellJumpDate(cellId: WindowId, dir: -1 | 1): Promise<v
 
 export function exitCellJumpMode(cellId: WindowId): void {
   useJumpBadgeStore.getState().closeCalendar();
-  controllerFor(cellId)?.endJumpMode();
+  controllerFor(cellId)?.returnToLive();
 }

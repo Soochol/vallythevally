@@ -1327,6 +1327,17 @@ export class ChartController {
     void this.feed.endMode();
   }
 
+  returnToLive(): void {
+    if (this.feed.mode !== null) {
+      this.endJumpMode();
+      return;
+    }
+    if (!this.settlingKeep && this.bars.length > 0) {
+      this.pendingEnd = null;
+      this.fitInitialRange();
+    }
+  }
+
   jumpBadgeState(): JumpBadgeState | null {
     return this.lastJumpBadge;
   }
@@ -1670,14 +1681,28 @@ export class ChartController {
   async stepJumpDate(dir: -1 | 1): Promise<{ readonly date: KstDate; readonly outcome: JumpOutcome | "live" | "noop" }> {
     const today = kstDateOf(nowSeconds());
     if (!this.view || this.disposed) return { date: today, outcome: "cancelled" };
-    const active = this.feed.activeDate;
-    if (active === null) {
-      if (dir > 0) return { date: today, outcome: "noop" };
-      const target = stepTradingWeekday(today, -1);
+    const mode = this.feed.mode;
+    if (mode === null) {
+      const rightBar = barAtRightEdge(this.bars, this.rightEdgeT());
+      const lastBar = this.bars.at(-1);
+      const atLiveEnd = rightBar === null || lastBar === undefined || rightBar.t >= lastBar.t;
+      if (dir > 0) {
+        if (atLiveEnd) return { date: today, outcome: "noop" };
+        const target = stepTradingWeekday(kstDateOf(rightBar.t), 1);
+        if (target >= today) {
+          this.pendingEnd = null;
+          this.fitInitialRange();
+          return { date: today, outcome: "live" };
+        }
+        return { date: target, outcome: await this.jumpToDate(target) };
+      }
+      const base = atLiveEnd ? today : kstDateOf(rightBar.t);
+      const target = stepTradingWeekday(base, -1);
       return { date: target, outcome: await this.jumpToDate(target) };
     }
+    const modeDate = mode.date;
     if (dir > 0) {
-      const target = stepTradingWeekday(active, 1);
+      const target = stepTradingWeekday(modeDate, 1);
       if (target >= today) {
         this.endJumpMode();
         return { date: today, outcome: "live" };
@@ -1685,8 +1710,8 @@ export class ChartController {
       return { date: target, outcome: await this.jumpToDate(target) };
     }
     const lastBar = this.bars.at(-1);
-    const lastDate = lastBar ? kstDateOf(lastBar.t) : active;
-    const base = lastDate < active ? lastDate : active;
+    const lastDate = lastBar ? kstDateOf(lastBar.t) : null;
+    const base = !mode.entering && this.feed.activeDate === modeDate && lastDate !== null && lastDate < modeDate ? lastDate : modeDate;
     const target = stepTradingWeekday(base, -1);
     return { date: target, outcome: await this.jumpToDate(target) };
   }

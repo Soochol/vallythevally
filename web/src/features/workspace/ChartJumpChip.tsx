@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { type RefObject, useEffect, useId, useRef, useState } from "react";
+import type { KstDate } from "../../api/generated/KstDate";
 import { jumpBadgeExtraCount, jumpBadgeLabel, jumpBadgeShortDate, jumpBadgeTooltipLines } from "../../chart/jumpBadge";
 import { isIntraday } from "../../chart/time";
 import type { WindowId } from "../../layout/kinds";
@@ -33,6 +34,16 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
     if (state === null || calOpen) setTooltipOpen(false);
   }, [state, calOpen]);
 
+  const renderCalendar = (anchor: RefObject<HTMLElement | null>, selectedDate: KstDate | null) =>
+    calOpen ? (
+      <JumpCalendar
+        anchor={anchor}
+        selectedDate={selectedDate}
+        onSelect={(date) => void jumpCellToDate(cellId, date)}
+        onClose={closeCalendar}
+      />
+    ) : null;
+
   if (state === null) {
     if (variant !== "phone" && period !== null && isIntraday(period)) {
       const triggerClass = variant === "dock" ? "dock-chart-settings phone:hidden" : "window-action window-chart-settings phone:hidden";
@@ -53,14 +64,7 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
           >
             <CalendarIcon size={13} />
           </button>
-          {calOpen && (
-            <JumpCalendar
-              anchor={liveCalBtnRef}
-              selectedDate={null}
-              onSelect={(date) => void jumpCellToDate(cellId, date)}
-              onClose={closeCalendar}
-            />
-          )}
+          {renderCalendar(liveCalBtnRef, null)}
         </>
       );
     }
@@ -68,12 +72,7 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
     return (
       <>
         <span ref={fallbackAnchorRef} className="chart-jump-anchor" />
-        <JumpCalendar
-          anchor={fallbackAnchorRef}
-          selectedDate={null}
-          onSelect={(date) => void jumpCellToDate(cellId, date)}
-          onClose={closeCalendar}
-        />
+        {renderCalendar(fallbackAnchorRef, null)}
       </>
     );
   }
@@ -182,14 +181,7 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
           <div className="chart-jump-tooltip-foot">날짜 클릭: 달력 선택 · 실시간 클릭: 오늘로 복귀</div>
         </Popover>
       )}
-      {calOpen && (
-        <JumpCalendar
-          anchor={dateBtnRef}
-          selectedDate={state.date}
-          onSelect={(date) => void jumpCellToDate(cellId, date)}
-          onClose={closeCalendar}
-        />
-      )}
+      {renderCalendar(dateBtnRef, state.date)}
     </>
   );
 }

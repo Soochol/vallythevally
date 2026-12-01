@@ -82,7 +82,6 @@ export function PhoneHeader({ cell, info, status }: { cell: ChartWindowState; in
             <small className="flex-none text-s text-text-3 phone-land:hidden">{symbolSub(cell.symbol, info)}</small>
           </button>
           <div className="flex flex-none items-center gap-1.5 phone-land:hidden">
-            <ChartJumpChip cellId={cell.id} variant="phone" />
             {!isIndex && effectiveVenue !== null && effectiveVenue !== appVenue && <VenueFallbackBadge />}
             <VenuePicker variant="phone" />
             {!isIndex && !publicMode && (
@@ -162,6 +161,9 @@ export function PhoneHeader({ cell, info, status }: { cell: ChartWindowState; in
               <PhoneTickReplayScrubber active={activeTick} scrubber={tickScrubber} />
             )}
           </div>
+        </div>
+        <div className="empty:hidden phone-land:hidden">
+          <ChartJumpChip cellId={cell.id} variant="phone" />
         </div>
       </div>
     </header>

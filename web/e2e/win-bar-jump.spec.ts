@@ -6,6 +6,7 @@ import { barInterval } from "../src/chart/crosshairSync";
 import { formatBarTime, fromChartTime, toChartTime } from "../src/chart/time";
 import { installChartProbe } from "./chart-probe";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, dragTowardPast, expect, test } from "./harness";
+import { expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -1059,4 +1060,126 @@ test("단축키 Alt+←/→, Alt+Shift+G, Alt+End로 과거 보기 진입·전�
   await page.keyboard.press("Alt+End");
   await expect(badge(page, 1)).toBeHidden();
   await expect(chartOf(cell(page, 1))).toHaveAttribute("data-last-bar-t", latest5m);
+});
+
+test("단축키 Alt+← 연타 시 첫 점프 응답 전이라도 전전 거래일을 요청한다", async ({ page, scenario }) => {
+  seed(scenario, [MINUTE]);
+  await ready(page, 1);
+  const firstJump = scenario.hold((url) => url.pathname === "/api/bars/jump" && url.searchParams.get("date") === "2026-11-06");
+
+  await cell(page, 1).focus();
+  await page.keyboard.press("Alt+ArrowLeft");
+  await firstJump.received;
+  await expect(badge(page, 1)).toContainText("과거 11-06");
+  await expect(badge(page, 1)).toHaveAttribute("data-receiving", "");
+
+  await page.keyboard.press("Alt+ArrowLeft");
+  await expect(badge(page, 1)).toContainText("과거 11-05");
+  await expect(chartOf(cell(page, 1))).toHaveAttribute("data-last-bar-t", String(lastBarOfDate(scenario, "2026-11-05")));
+  expect(jumpCalls(scenario).map((q) => q.get("date"))).toEqual(["2026-11-06", "2026-11-05"]);
+});
+
+test("단일 탭 도킹 탭에 포커스가 있어도 단축키 Alt+←와 Alt+End가 충돌 없이 동작한다", async ({ page, scenario }) => {
+  seed(scenario, [MINUTE]);
+  await ready(page, 1);
+  const latest5m = String(scenario.market.page({ symbol: SYMBOL, period: "5m" }).current!.t);
+
+  const tab = page.getByRole("tab", { name: /5분/ });
+  await tab.click();
+  await expect(tab).toBeFocused();
+
+  await page.keyboard.press("Alt+ArrowLeft");
+  await expect(badge(page, 1)).toContainText("과거 11-06");
+  await expect(chartOf(cell(page, 1))).toHaveAttribute("data-last-bar-t", String(lastBarOfDate(scenario, "2026-11-06")));
+
+  await page.keyboard.press("Alt+End");
+  await expect(badge(page, 1)).toBeHidden();
+  await expect(chartOf(cell(page, 1))).toHaveAttribute("data-last-bar-t", latest5m);
+});
+
+test("일봉 차트에서 단축키 Alt+←·달력·Alt+→·Alt+End가 정상 이동하고 최신 봉으로 복귀한다", async ({ page, scenario }) => {
+  seed(scenario, [DAILY]);
+  await ready(page, 1);
+  const latestDaily = scenario.market.page({ symbol: SYMBOL, period: "D" }).current!.t;
+
+  await cell(page, 1).focus();
+  await page.keyboard.press("Alt+ArrowLeft");
+  await expect.poll(async () => formatBarTime((await viewOf(page, 1)).edgeT!, "D")).toBe("2026-11-06");
+
+  await page.keyboard.press("Alt+ArrowLeft");
+  await expect.poll(async () => formatBarTime((await viewOf(page, 1)).edgeT!, "D")).toBe("2026-11-05");
+
+  await page.keyboard.press("Alt+Shift+KeyG");
+  const cal = jumpCalendar(page);
+  await expect(cal).toBeVisible();
+  await cal.locator('[data-date="2026-11-04"]').click();
+  await expect(cal).toBeHidden();
+  await expect.poll(async () => formatBarTime((await viewOf(page, 1)).edgeT!, "D")).toBe("2026-11-04");
+
+  await cell(page, 1).focus();
+  await page.keyboard.press("Alt+ArrowRight");
+  await expect.poll(async () => formatBarTime((await viewOf(page, 1)).edgeT!, "D")).toBe("2026-11-05");
+
+  await page.keyboard.press("Alt+End");
+  await expect.poll(async () => (await viewOf(page, 1)).edgeT).toBe(latestDaily);
+  expect(jumpCalls(scenario)).toEqual([]);
+});
+
+test("휴대폰 세로 화면의 과거 보기 필은 종목명을 가리지 않고 44px 터치 영역을 지킨다", async ({ page, scenario }) => {
+  seed(scenario, [MINUTE]);
+  await page.setViewportSize(PHONE.viewport);
+  await ready(page, 1);
+
+  await cell(page, 1).focus();
+  await page.keyboard.press("Alt+ArrowLeft");
+
+  const phoneHeader = page.locator("header").filter({ has: page.locator("[data-jump-chip]") });
+  const phonePill = phoneHeader.locator("[data-jump-chip]");
+  await expect(phonePill).toBeVisible();
+  await expect(phonePill).toContainText("과거 11-06");
+
+  const symbolName = phoneHeader.locator("button b").first();
+  await expect(symbolName).toBeVisible();
+  const nameBox = (await symbolName.boundingBox())!;
+  expect(nameBox.width).toBeGreaterThan(20);
+
+  await expectTouchTargets(page);
+  await expectNoHorizontalScroll(page);
+});
+
+test("캔버스 최소 폭 차트 창에서 과거 보기 필이 열려도 닫기 버튼이 창 밖으로 넘치지 않는다", async ({ page, scenario }) => {
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  scenario.documents.saveLayout({
+    ...layout,
+    windows: [DAILY, MINUTE].map((w): LayoutWindow => ({ id: w.id, link: null, kind: "chart", symbol: w.symbol, venue: "combined", period: w.period, chartSettings: settings() })),
+    placement: {
+      v: 1,
+      dock: null,
+      canvas: {
+        order: ["cell-0", "cell-1"],
+        rects: {
+          "cell-0": { x: 0, y: 0, w: 0.5, h: 1 },
+          "cell-1": { x: 0.55, y: 0, w: 0.01, h: 1 },
+        },
+      },
+    },
+    revision: layout.revision + 1,
+  });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas" });
+  await ready(page);
+
+  await cell(page, 2).focus();
+  await page.keyboard.press("Alt+ArrowLeft");
+  await expect(badge(page, 2)).toBeVisible();
+  await expect(badge(page, 2)).toContainText("과거 11-06");
+  await frames(page);
+
+  const frame = page.locator('[data-canvas-window="cell-1"]');
+  const surfaceBox = (await frame.locator(".window-surface").boundingBox())!;
+  const closeBox = (await frame.locator('.window-action[aria-label$="닫기"]').boundingBox())!;
+  const chipBox = (await badge(page, 2).boundingBox())!;
+
+  expect(surfaceBox.width).toBeLessThanOrEqual(285);
+  expect(closeBox.x + closeBox.width).toBeLessThanOrEqual(surfaceBox.x + surfaceBox.width + 0.5);
+  expect(chipBox.x + chipBox.width).toBeLessThanOrEqual(surfaceBox.x + surfaceBox.width + 0.5);
 });

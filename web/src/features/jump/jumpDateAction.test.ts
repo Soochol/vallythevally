@@ -9,7 +9,7 @@ import { exitCellJumpMode, jumpCellToDate, stepCellJumpDate } from "./jumpDateAc
 interface MockController {
   jumpToDate: ReturnType<typeof vi.fn<(date: KstDate) => Promise<JumpOutcome | "live">>>;
   stepJumpDate: ReturnType<typeof vi.fn<(dir: -1 | 1) => Promise<{ readonly date: KstDate; readonly outcome: JumpOutcome | "live" | "noop" }>>>;
-  endJumpMode: ReturnType<typeof vi.fn<() => void>>;
+  returnToLive: ReturnType<typeof vi.fn<() => void>>;
 }
 
 const charts = vi.hoisted(() => ({ list: [] as { id: string; symbol: string; period: Period }[] }));
@@ -29,7 +29,7 @@ function makeController(overrides?: Partial<{
   return {
     jumpToDate: vi.fn(async () => overrides?.jumpOutcome ?? "moved"),
     stepJumpDate: vi.fn(async () => overrides?.stepResult ?? { date: "2026-11-06", outcome: "moved" }),
-    endJumpMode: vi.fn(),
+    returnToLive: vi.fn(),
   };
 }
 
@@ -94,13 +94,13 @@ describe("jumpDateAction", () => {
     expect(toast).not.toHaveBeenCalled();
   });
 
-  test("exitCellJumpMode는 달력을 닫고 endJumpMode를 부른다", () => {
+  test("exitCellJumpMode는 달력을 닫고 returnToLive를 부른다", () => {
     const ctrl = makeController();
     controllers.set(CELL, ctrl);
     useJumpBadgeStore.getState().openCalendar(CELL);
 
     exitCellJumpMode(CELL);
     expect(useJumpBadgeStore.getState().calendarCellId).toBeNull();
-    expect(ctrl.endJumpMode).toHaveBeenCalledTimes(1);
+    expect(ctrl.returnToLive).toHaveBeenCalledTimes(1);
   });
 });

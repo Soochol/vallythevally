@@ -15,7 +15,7 @@ import { ChartJumpChip } from "./ChartJumpChip";
 interface MockController {
   jumpToDate: ReturnType<typeof vi.fn<(date: KstDate) => Promise<JumpOutcome | "live">>>;
   stepJumpDate: ReturnType<typeof vi.fn<(dir: -1 | 1) => Promise<{ readonly date: KstDate; readonly outcome: JumpOutcome | "live" | "noop" }>>>;
-  endJumpMode: ReturnType<typeof vi.fn<() => void>>;
+  returnToLive: ReturnType<typeof vi.fn<() => void>>;
 }
 
 const controllers = vi.hoisted(() => new Map<string, MockController>());
@@ -49,7 +49,7 @@ function registerController(): MockController {
   const ctrl: MockController = {
     jumpToDate: vi.fn(async () => "moved"),
     stepJumpDate: vi.fn(async () => ({ date: "2026-11-04", outcome: "moved" })),
-    endJumpMode: vi.fn(),
+    returnToLive: vi.fn(),
   };
   controllers.set(CELL, ctrl);
   return ctrl;
@@ -113,7 +113,7 @@ describe("ChartJumpChip", () => {
     expect(ctrl.stepJumpDate).toHaveBeenCalledWith(1);
 
     fireEvent.click(within(group!).getByRole("button", { name: "실시간으로 복귀" }));
-    expect(ctrl.endJumpMode).toHaveBeenCalledTimes(1);
+    expect(ctrl.returnToLive).toHaveBeenCalledTimes(1);
   });
 
   test("날짜 버튼을 누르면 달력 팝오버가 열리고 주말·미래는 비활성화되며 평일과 오늘(실시간)을 고를 수 있다", () => {

@@ -29,12 +29,10 @@ export const useJumpBadgeStore = create<JumpBadgeStoreState>()((set) => ({
       const hasBadge = current.byCell[cellId] !== undefined;
       const hasCalendar = current.calendarCellId === cellId;
       if (!hasBadge && !hasCalendar) return current;
-      const next = hasBadge ? { ...current.byCell } : current.byCell;
-      if (hasBadge) delete (next as Partial<Record<WindowId, JumpBadgeState>>)[cellId];
-      return {
-        byCell: next,
-        calendarCellId: hasCalendar ? null : current.calendarCellId,
-      };
+      if (!hasBadge) return { calendarCellId: null };
+      const next = { ...current.byCell };
+      delete next[cellId];
+      return hasCalendar ? { byCell: next, calendarCellId: null } : { byCell: next };
     }),
   openCalendar: (cellId) =>
     set((current) => (current.calendarCellId === cellId ? current : { calendarCellId: cellId })),
