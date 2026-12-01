@@ -51,24 +51,34 @@ test("리스트 탭은 미니 일봉 캔들 없이 24px 행과 등락 강도 헤
 
   const chipsHead = listGroup(page, "반도체").locator(".hm-list-head");
   expect((await chipsHead.boundingBox())!.height).toBeLessThanOrEqual(22);
-  const headStyle = await chipsHead.evaluate((el) => {
-    const s = getComputedStyle(el);
+  const headBackground = (name: string) => listGroup(page, name).locator(".hm-list-head").evaluate((el) => {
     const probe = document.createElement("div");
     probe.style.backgroundColor = "var(--surface)";
     el.parentElement!.appendChild(probe);
     const surfaceBg = getComputedStyle(probe).backgroundColor;
     probe.remove();
+    return { backgroundColor: getComputedStyle(el).backgroundColor, surfaceBg };
+  });
+  const strongHead = await headBackground("반도체");
+  expect(strongHead.backgroundColor).not.toBe(strongHead.surfaceBg);
+  const calmHead = await headBackground("지주");
+  expect(calmHead.backgroundColor).toBe(calmHead.surfaceBg);
+  await expect(listGroup(page, "반도체").locator(".hm-list-rate[data-level]").first()).toHaveAttribute("data-level", "3");
+  await expect(row(page, "005930").locator(".hm-list-name")).toHaveAttribute("data-lead", "");
+  await expect(row(page, "000660").locator(".hm-list-name")).not.toHaveAttribute("data-lead");
+  expect(await row(page, "005930").locator(".hm-list-share").evaluate((el) => el.style.width)).toBe("100%");
+  expect(await row(page, "000660").locator(".hm-list-share").evaluate((el) => el.style.width)).toBe("67%");
+
+  const headStyle = await chipsHead.evaluate((el) => {
+    const s = getComputedStyle(el);
     const title = getComputedStyle(el.querySelector("h2")!);
     return {
-      backgroundColor: s.backgroundColor,
-      surfaceBg,
       borderTopWidth: s.borderTopWidth,
       boxShadow: s.boxShadow,
       titleFontSize: title.fontSize,
       titleFontWeight: title.fontWeight,
     };
   });
-  expect(headStyle.backgroundColor).toBe(headStyle.surfaceBg);
   expect(headStyle.borderTopWidth).toBe("2px");
   expect(headStyle.boxShadow).toBe("none");
   expect(headStyle.titleFontSize).toBe("13px");
@@ -143,9 +153,9 @@ test("리스트 뷰에서 검색·정렬·접기 펼치기와 실시간 시세 �
   await main(page).getByRole("button", { name: "검색 지우기" }).click();
   await expect(listGroup(page, "지주").locator(".hm-list-row")).toHaveCount(2);
 
-  await listGroup(page, "반도체").locator(".hm-list-head").click();
+  await listGroup(page, "반도체").locator(".hm-list-title").click();
   await expect(listGroup(page, "반도체").locator(".hm-list-row")).toHaveCount(0);
-  await listGroup(page, "반도체").locator(".hm-list-head").click();
+  await listGroup(page, "반도체").locator(".hm-list-title").click();
   await expect(listGroup(page, "반도체").locator(".hm-list-row")).toHaveCount(2);
 
   await row(page, "005930").click({ button: "right" });
@@ -222,7 +232,7 @@ test("색 범위를 ±15로 바꾸면 리스트 테마 머리의 등락 강도 �
   await expect(chipsHead).toHaveAttribute("data-side", "up");
   await expect(chipsHead).toHaveAttribute("data-level", "2");
   await expect(chipsHead.locator(".hm-list-head-traded")).toHaveText("5,000억");
-  await expect(chipsHead.locator(".hm-list-head-meta .hm-breadth-bar")).toBeVisible();
+  await expect(chipsHead.locator(".hm-list-head-meta")).toHaveText("▲2▼0");
 
   await main(page).getByRole("tab", { name: "히트맵" }).click();
   await main(page).getByRole("group", { name: "색 범위" }).getByRole("button", { name: "±15%" }).click();
@@ -259,6 +269,116 @@ test("시스템 설정에서 목록 밀도를 바꾸면 히트맵 리스트 행 
   await expect.poll(measure).toEqual({ height: 32, name: 14, price: 14, rate: 14, traded: 12 });
 });
 
+test("리스트는 CSS 다단 없이 폭에 맞춘 열에 그룹을 순서대로 나누고 좁아지면 2줄 압축 한 열이 된다", async ({ page, scenario }) => {
+  const codes = ["005930", "000660", "028260", "086520", "010140", "009540", "042660"];
+  const rows: HeatmapTable = Object.fromEntries(codes.map((code, i) => [code, { rate: i - 3, traded: (i + 1) * 10_000 }]));
+  const themes = { revision: 100, themes: codes.map((_, i) => ({ id: `t${i}`, name: `테마${i}`, symbols: codes.slice(0, i + 1) })) };
+  seedHeatmapThemes(scenario, rows, themes);
+  await page.goto("/heatmap?order=custom");
+  const groups = main(page).locator(".hm-list-groups");
+  await expect(groups).toHaveAttribute("data-layout", "chip");
+  const shape = () => groups.evaluate((el) => ({
+    width: el.getBoundingClientRect().width,
+    columnCount: getComputedStyle(el).columnCount,
+    columns: [...el.querySelectorAll(":scope > .hm-list-col")].map((col) => [...col.querySelectorAll(":scope > .hm-list-group")].map((group) => group.getAttribute("data-group"))),
+    rowContain: getComputedStyle(el.querySelector(".hm-list-row")!).contain,
+  }));
+  const wide = await shape();
+  expect(wide.columnCount).toBe("auto");
+  expect(wide.rowContain).toBe("layout style");
+  expect(wide.columns).toHaveLength(Math.floor(wide.width / 320));
+  expect(wide.columns.flat()).toEqual(themes.themes.map((theme) => theme.id));
+  expect(wide.columns.every((column) => column.length > 0)).toBe(true);
+
+  await page.setViewportSize({ width: 900, height: 900 });
+  await expect.poll(async () => (await shape()).columns.length).toBe(2);
+  expect((await shape()).columns.flat()).toEqual(themes.themes.map((theme) => theme.id));
+
+  await page.setViewportSize({ width: 600, height: 900 });
+  await expect(groups).toHaveAttribute("data-layout", "stacked");
+  await expect.poll(async () => (await shape()).columns.length).toBe(1);
+  const stacked = listGroup(page, "테마4").locator('.hm-list-row[data-code="010140"]');
+  await expect(stacked).toHaveAttribute("data-variant", "stacked");
+  await expect(stacked.locator(".hm-list-meta")).toHaveText("010140 · 500억");
+  await expect(listGroup(page, "테마6").locator(".hm-list-head-sub")).toContainText("7종목");
+});
+
+test("다른 테마를 접거나 종목 추가가 열린 동안 종목을 넣거나 검색해도 그룹이 열을 옮기지 않아 입력 중인 검색어가 남고 닫으면 다시 나눈다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 900, height: 900 });
+  const themes = { revision: 100, themes: [
+    { id: "t0", name: "테마0", symbols: ["005930"] },
+    { id: "t1", name: "테마1", symbols: ["000660"] },
+    { id: "t2", name: "테마2", symbols: ["028260"] },
+    { id: "t3", name: "테마3", symbols: ["086520", "010140", "009540"] },
+  ] };
+  seedHeatmapThemes(scenario, { ...table(), "010140": { rate: 1, traded: 1_000 }, "009540": { rate: 2, traded: 2_000 }, "042660": { rate: 3, traded: 3_000 } }, themes);
+  await page.goto("/heatmap?order=custom");
+  const columnsOf = () => main(page).locator(".hm-list-groups").evaluate((el) => [...el.querySelectorAll(":scope > .hm-list-col")].map((col) => [...col.querySelectorAll(":scope > .hm-list-group")].map((group) => group.getAttribute("data-group"))));
+  await expect.poll(columnsOf).toEqual([["t0", "t1"], ["t2", "t3"]]);
+
+  await listGroup(page, "테마3").locator(".hm-list-head").hover();
+  await listGroup(page, "테마3").getByRole("button", { name: "테마3 종목 추가" }).click();
+  const input = listGroup(page, "테마3").getByRole("searchbox", { name: "테마3 종목 검색" });
+  await input.fill("삼성화재");
+  await input.evaluate((el) => el.setAttribute("data-probe", ""));
+  await listGroup(page, "테마0").locator(".hm-list-title").click();
+  await expect(listGroup(page, "테마0").locator(".hm-list-row")).toHaveCount(0);
+  expect(await columnsOf()).toEqual([["t0", "t1"], ["t2", "t3"]]);
+  await expect(input).toHaveValue("삼성화재");
+  await expect(input).toHaveAttribute("data-probe", "");
+
+  await listGroup(page, "테마3").getByRole("button", { name: /삼성화재/ }).click();
+  await expect(listGroup(page, "테마3").locator(".hm-list-row")).toHaveCount(4);
+  expect(await columnsOf()).toEqual([["t0", "t1"], ["t2", "t3"]]);
+  await expect(input).toHaveValue("삼성화재");
+  await expect(input).toHaveAttribute("data-probe", "");
+
+  const search = main(page).getByRole("searchbox", { name: "종목·테마 검색" });
+  await search.fill("테마3");
+  await expect.poll(columnsOf).toEqual([[], ["t3"]]);
+  await search.fill("");
+  await expect.poll(columnsOf).toEqual([["t0", "t1"], ["t2", "t3"]]);
+  await expect(input).toHaveValue("삼성화재");
+  await expect(input).toHaveAttribute("data-probe", "");
+
+  await listGroup(page, "테마3").getByRole("button", { name: "종목 추가 닫기" }).click();
+  await expect.poll(columnsOf).toEqual([["t0", "t1", "t2"], ["t3"]]);
+});
+
+test("등락률 순서에서 종목을 넣어 테마 순서가 바뀌어도 종목 추가가 열린 동안 그룹은 제 열에 남고 닫으면 새 순서로 다시 나눈다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 900, height: 900 });
+  const themes = { revision: 100, themes: [
+    { id: "t0", name: "테마0", symbols: ["005930"] },
+    { id: "t1", name: "테마1", symbols: ["000660"] },
+    { id: "t2", name: "테마2", symbols: ["028260"] },
+    { id: "t3", name: "테마3", symbols: ["086520"] },
+  ] };
+  seedHeatmapThemes(scenario, {
+    "005930": { rate: 4, traded: 10_000 },
+    "000660": { rate: 3, traded: 10_000 },
+    "028260": { rate: 2, traded: 10_000 },
+    "086520": { rate: 1, traded: 10_000 },
+    "000810": { rate: 20, traded: 900_000 },
+  }, themes);
+  await page.goto("/heatmap");
+  const columnsOf = () => main(page).locator(".hm-list-groups").evaluate((el) => [...el.querySelectorAll(":scope > .hm-list-col")].map((col) => [...col.querySelectorAll(":scope > .hm-list-group")].map((group) => group.getAttribute("data-group"))));
+  await expect.poll(columnsOf).toEqual([["t0", "t1"], ["t2", "t3"]]);
+
+  await listGroup(page, "테마3").locator(".hm-list-head").hover();
+  await listGroup(page, "테마3").getByRole("button", { name: "테마3 종목 추가" }).click();
+  const input = listGroup(page, "테마3").getByRole("searchbox", { name: "테마3 종목 검색" });
+  await input.fill("삼성화재");
+  await input.evaluate((el) => el.setAttribute("data-probe", ""));
+  await listGroup(page, "테마3").getByRole("button", { name: /삼성화재/ }).click();
+  await expect(listGroup(page, "테마3").locator(".hm-list-row")).toHaveCount(2);
+  await expect.poll(columnsOf).toEqual([["t0", "t1"], ["t3", "t2"]]);
+  await expect(input).toHaveValue("삼성화재");
+  await expect(input).toHaveAttribute("data-probe", "");
+
+  await listGroup(page, "테마3").getByRole("button", { name: "종목 추가 닫기" }).click();
+  await expect.poll(columnsOf).toEqual([["t3", "t0"], ["t1", "t2"]]);
+});
+
 test.describe("휴대폰 리스트 보기", () => {
   test.use(PHONE);
 
@@ -274,6 +394,10 @@ test.describe("휴대폰 리스트 보기", () => {
     await expect(firstRow).toBeVisible();
     expect((await firstRow.boundingBox())!.height).toBeGreaterThanOrEqual(47.5);
     expect(await firstRow.locator(".hm-list-name").evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBe(14);
+    await expect(firstRow).toHaveAttribute("data-variant", "stacked");
+    await expect(firstRow.locator(".hm-list-traded")).toBeVisible();
+    await expect(firstRow.locator(".hm-list-meta")).toHaveText("005930 · 3,000억");
+    await expect(listGroup(page, "반도체").locator(".hm-list-head-sub")).toContainText("거래대금 5,000억");
     await expect(firstRow.locator(".hm-list-rm")).toHaveCount(0);
 
     const grip = listGroup(page, "반도체").locator(".hm-list-grip");
