@@ -185,6 +185,13 @@ fn series_name(field: SeriesField) -> &'static str {
 
 fn period_name(period: Period) -> &'static str {
     match period {
+        Period::Minute1 => "1분봉",
+        Period::Minute3 => "3분봉",
+        Period::Minute5 => "5분봉",
+        Period::Minute10 => "10분봉",
+        Period::Minute15 => "15분봉",
+        Period::Minute30 => "30분봉",
+        Period::Minute60 => "60분봉",
         Period::Day => "일봉",
         Period::Week => "주봉",
         Period::Month => "월봉",

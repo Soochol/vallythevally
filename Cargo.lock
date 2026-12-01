@@ -3068,6 +3068,7 @@ dependencies = [
 name = "script-wasm"
 version = "0.1.0"
 dependencies = [
+ "backtest",
  "js-sys",
  "script",
  "serde_json",
@@ -3231,6 +3232,7 @@ dependencies = [
  "roxmltree",
  "scraper",
  "script",
+ "script-wasm",
  "serde",
  "serde_json",
  "setup",

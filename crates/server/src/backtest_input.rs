@@ -126,7 +126,7 @@ pub(crate) fn in_universe(edition: &Edition, strategy: &Strategy, stock: usize) 
 }
 
 pub(crate) fn prepare<'e>(edition: &'e Edition, strategy: &Strategy) -> Option<Prepared<'e>> {
-    let period = domain_period(strategy.rules().period);
+    let period = domain_period(strategy.rules().period)?;
     let bars = edition.period_bars(period)?;
     let base_last = edition.cell_last_days(period);
     let calendar = base_last.iter().copied().map(date_of).collect();
@@ -134,7 +134,7 @@ pub(crate) fn prepare<'e>(edition: &'e Edition, strategy: &Strategy) -> Option<P
     let stocks = (0..codes.len()).filter(|&s| !bars.range(s).is_empty() && in_universe(edition, strategy, s)).collect();
     let mut higher = Vec::new();
     for period in strategy.periods() {
-        let domain = domain_period(period);
+        let domain = domain_period(period)?;
         higher.push(Higher { period, bars: edition.period_bars(domain)?, last: edition.cell_last_days(domain) });
     }
     let exempt = (1u16 << ExcludeKind::Etf as u16) | (1u16 << ExcludeKind::Etn as u16);

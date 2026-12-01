@@ -1,7 +1,10 @@
 use std::fmt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Date(u32);
+pub struct Date {
+    ymd: u32,
+    minute: u16,
+}
 
 impl Date {
     pub fn from_ymd(year: u32, month: u32, day: u32) -> Option<Date> {
@@ -13,7 +16,35 @@ impl Date {
             2 => 28,
             _ => return None,
         };
-        ((1..=9999).contains(&year) && (1..=days).contains(&day)).then_some(Date(year * 10_000 + month * 100 + day))
+        ((1..=9999).contains(&year) && (1..=days).contains(&day)).then_some(Date { ymd: year * 10_000 + month * 100 + day, minute: 0 })
+    }
+
+    pub fn from_unix_kst(seconds: i64) -> Option<Date> {
+        let local = seconds.checked_add(9 * 3600)?;
+        let days = local.div_euclid(86_400);
+        let minute = (local.rem_euclid(86_400) / 60) as u16;
+        let z = days + 719_468;
+        let era = z.div_euclid(146_097);
+        let doe = z - era * 146_097;
+        let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let day = doy - (153 * mp + 2) / 5 + 1;
+        let month = if mp < 10 { mp + 3 } else { mp - 9 };
+        let year = yoe + era * 400 + i64::from(month <= 2);
+        Date::from_ymd(u32::try_from(year).ok()?, month as u32, day as u32)?.at_minute(minute)
+    }
+
+    pub fn at_minute(self, minute_of_day: u16) -> Option<Date> {
+        (minute_of_day < 24 * 60).then_some(Date { minute: minute_of_day, ..self })
+    }
+
+    pub fn minute_of_day(self) -> u16 {
+        self.minute
+    }
+
+    pub fn day_only(self) -> Date {
+        Date { minute: 0, ..self }
     }
 
     pub fn parse(text: &str) -> Option<Date> {
@@ -23,15 +54,15 @@ impl Date {
     }
 
     pub fn year(self) -> u32 {
-        self.0 / 10_000
+        self.ymd / 10_000
     }
 
     pub fn month(self) -> u32 {
-        self.0 / 100 % 100
+        self.ymd / 100 % 100
     }
 
     pub fn day(self) -> u32 {
-        self.0 % 100
+        self.ymd % 100
     }
 
     pub fn ordinal(self) -> i64 {
@@ -48,7 +79,11 @@ impl Date {
 
 impl fmt::Display for Date {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{:04}-{:02}-{:02}", self.year(), self.month(), self.day())
+        write!(f, "{:04}-{:02}-{:02}", self.year(), self.month(), self.day())?;
+        if self.minute > 0 {
+            write!(f, " {:02}:{:02}", self.minute / 60, self.minute % 60)?;
+        }
+        Ok(())
     }
 }
 
