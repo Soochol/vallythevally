@@ -45,11 +45,28 @@ test("실시간 중단 상태에서도 HTTP 조회 차트와 주기 전환을 �
   await page.goto("/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   scenario.live.status({ realtime: "halted", since: AT_1000, backfilling: false });
-  await expect(page.getByTestId("shell-banner")).toContainText("실시간 멈춤: 서버를 다시 켜야 합니다");
+  await expect(page.getByTestId("shell-banner")).toContainText("실시간 멈춤: 실시간 다시 연결을 누르세요");
   await page.goto("/?symbol=005930&period=1m");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(async () => Number(await chartOf(cell(page)).getAttribute("data-bar-count"))).toBeGreaterThan(0);
-  await expect(page.getByTestId("shell-banner")).toContainText("실시간 멈춤: 서버를 다시 켜야 합니다");
+  await expect(page.getByTestId("shell-banner")).toContainText("실시간 멈춤: 실시간 다시 연결을 누르세요");
+});
+
+test("실시간이 멈추면 배너의 단추 하나로 서버를 다시 켜지 않고 다시 연결한다", async ({ page, scenario }) => {
+  const restarts: string[] = [];
+  scenario.on((url, request) => url.pathname === "/api/system/realtime/restart" && request.method() === "POST", () => {
+    restarts.push("POST");
+    scenario.live.status({ realtime: "live", since: AT_1000, backfilling: false });
+    return { status: 204 };
+  });
+  await page.goto("/?symbol=005930");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  scenario.live.status({ realtime: "halted", since: AT_1000, backfilling: false });
+  const banner = page.getByTestId("shell-banner");
+  await expect(banner).toContainText("실시간 멈춤: 실시간 다시 연결을 누르세요");
+  await banner.getByRole("button", { name: "실시간 다시 연결" }).click();
+  await expect(banner).toHaveCount(0);
+  expect(restarts).toEqual(["POST"]);
 });
 
 test("둘째 탭에 HTTP 페이지보다 늦게 온 옛 subscribed가 새 봉을 되돌리지 않는다", async ({ page, scenario, context }) => {

@@ -2,6 +2,7 @@
 
 pub mod hub;
 pub mod outbox;
+pub mod realtime_alert;
 pub mod subscriptions;
 pub mod vi;
 pub mod venue_volume;

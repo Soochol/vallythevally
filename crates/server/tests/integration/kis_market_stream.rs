@@ -594,6 +594,22 @@ async fn an_in_use_elsewhere_answer_halts_the_stream_and_ten_minutes_later_there
 }
 
 #[tokio::test(start_paused = true)]
+async fn an_in_use_elsewhere_halt_reconnects_and_turns_live_again_when_a_restart_is_asked() {
+    let mut rig = rig();
+    let mut peer = rig.connector.queue_connection();
+    let mut second = rig.connector.queue_connection();
+    rig.stream.set_desired(feeds(&[(stock("005930"), &[StreamKind::Trades])]));
+    peer.heard().await;
+    peer.say(&fixture("in_use_elsewhere.json"));
+    assert!(matches!(next_data_event(&mut rig.events).await, StreamEvent::Halted));
+    rig.stream.restart();
+    assert!(matches!(next_event(&mut rig.events).await, StreamEvent::Live { .. }), "다시 이으면 허브에 Live가 간다");
+    second.heard().await;
+    assert_eq!(rig.connector.attempts(), 2);
+    assert_eq!(rig.stream.status(), StreamStatus::Open);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_reconnect_while_the_bridge_is_backed_up_still_reports_down_and_then_live() {
     let mut rig = rig();
     let mut first = rig.connector.queue_connection();

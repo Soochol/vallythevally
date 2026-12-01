@@ -70,6 +70,11 @@ impl MarketControl {
         self.switch.source_connected()
     }
 
+    pub fn restart_realtime(&self) {
+        tracing::info!("실시간 다시 연결을 요청받았습니다");
+        self.switch.restart_realtime();
+    }
+
     pub async fn sync(&self) {
         self.switch.sync().await;
         self.publish();

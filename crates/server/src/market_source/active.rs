@@ -267,6 +267,10 @@ impl MarketStream for ActiveStream {
     fn forget_vi_history(&self) {
         self.current.lock().expect("스트림 잠금").stream.forget_vi_history();
     }
+
+    fn restart(&self) {
+        self.current.lock().expect("스트림 잠금").stream.restart();
+    }
 }
 
 struct ActiveSeats(Arc<ActiveStream>);
