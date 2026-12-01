@@ -14,6 +14,7 @@ import { restoreLayout, type RestoredLayout } from "../../persist/restore";
 import { clearUnsaved, readUnsaved } from "../../persist/unsaved";
 import { useDrawingSession } from "../../stores/drawingSession";
 import { clearActiveWindow } from "../../stores/activeWindow";
+import { resetChartHover } from "../../stores/chartHover";
 import { useLayoutStore, chartWindows, windowRefs } from "../../stores/layout";
 import { toWireWindow } from "../../persist/layoutWire";
 import { usePersistStore } from "../../stores/persist";
@@ -42,6 +43,7 @@ function install(next: RestoredLayout) {
   flushSync(() => usePersistStore.getState().setPhase({ kind: "restoring" }));
   clearActiveWindow();
   useSelectionStore.setState({ activeCell: chartWindows(next.layout)[0]!.id, hoveredCell: null, dialog: null, chartPop: null, toast: null });
+  resetChartHover();
   useDrawingSession.getState().clearCells();
   useIndicatorPreview.setState({ current: null });
   useLayoutStore.getState().load(next.layout);

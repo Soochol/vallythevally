@@ -1,6 +1,7 @@
 import { type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CellStatus } from "../../chart/ChartController";
 import type { WindowId } from "../../layout/kinds";
+import { hoverChartActivate, hoverChartLeave, hoverChartMove } from "../../stores/chartHover";
 import { useSelectionStore } from "../../stores/selection";
 import { ChartCell } from "../grid/ChartCell";
 import { CHART_RIGHT_PANEL_DOCK_MIN_WIDTH, ChartRightPanel } from "../indicator-command/ChartRightPanel";
@@ -14,17 +15,31 @@ export function ChartWindow({ id }: { id: WindowId }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [hostWidth, setHostWidth] = useState(0);
   const choose = () => useSelectionStore.getState().setActiveCell(id);
+  const pointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    hoverChartActivate(event.clientY);
+    choose();
+  };
   const hover = (event: PointerEvent<HTMLDivElement>) => {
     if (!visible || event.pointerType === "touch" || event.buttons !== 0 || hasBlockingLayer()) return;
     if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
-    useSelectionStore.getState().setHoveredCell(id);
+    hoverChartMove(id, event.clientY);
+  };
+  const leave = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "touch") return;
+    hoverChartLeave(id);
   };
 
   useEffect(() => {
-    if (!visible) useSelectionStore.getState().clearHoveredCell(id);
+    if (!visible) {
+      hoverChartLeave(id);
+      useSelectionStore.getState().clearHoveredCell(id);
+    }
   }, [id, visible]);
 
-  useEffect(() => () => useSelectionStore.getState().clearHoveredCell(id), [id]);
+  useEffect(() => () => {
+    hoverChartLeave(id);
+    useSelectionStore.getState().clearHoveredCell(id);
+  }, [id]);
 
   useLayoutEffect(() => {
     const el = hostRef.current;
@@ -43,9 +58,10 @@ export function ChartWindow({ id }: { id: WindowId }) {
       ref={hostRef}
       data-chart-overlay-host
       className="relative flex min-h-0 min-w-0 flex-1"
-      onPointerDownCapture={choose}
+      onPointerDownCapture={pointerDown}
       onFocusCapture={choose}
       onPointerMoveCapture={hover}
+      onPointerLeave={leave}
     >
       <ChartCell cellId={id} status={status} onStatus={setStatus} />
       <ChartRightPanel cellId={id} overlay={panelOverlay} />

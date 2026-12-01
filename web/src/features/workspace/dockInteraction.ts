@@ -9,6 +9,7 @@ import type { WindowId } from "../../layout/kinds";
 import type { DockPlacement, Rect } from "../../layout/placement";
 import { useLayoutStore, windowName, type WindowState } from "../../stores/layout";
 import { touchWindow } from "../../stores/activeWindow";
+import { hoverChartActivate } from "../../stores/chartHover";
 import { useSelectionStore } from "../../stores/selection";
 import { ladderDensity, ladderRateHidden, useUiStore } from "../../stores/ui";
 import { commandAt, evaluateView, type DockCommand, type DockPlan } from "./dockCommands";
@@ -39,7 +40,10 @@ export const focusTab = (id: WindowId) => requestAnimationFrame(() => focusWitho
 
 function choose(id: WindowId) {
   touchWindow(id);
-  if (useLayoutStore.getState().layout.windows.some((window) => window.id === id && window.kind === "chart")) useSelectionStore.getState().setActiveCell(id);
+  if (useLayoutStore.getState().layout.windows.some((window) => window.id === id && window.kind === "chart")) {
+    hoverChartActivate();
+    useSelectionStore.getState().setActiveCell(id);
+  }
 }
 
 export function useDockInteraction({ root, dock, saved, space, enabled, onPick }: { root: RefObject<HTMLElement | null>; dock: DockPlacement; saved: DockPlacement; space: DockSpace | null; enabled: boolean; onPick(window: WindowId): void }) {

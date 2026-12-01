@@ -12,6 +12,7 @@ import { groupOfWindow, listGroups } from "../../layout/dock/tree";
 import type { WindowId } from "../../layout/kinds";
 import { useLayoutStore, windowRefs } from "../../stores/layout";
 import { touchWindow, windowIdFromTarget } from "../../stores/activeWindow";
+import { resetChartHover } from "../../stores/chartHover";
 import { useSelectionStore } from "../../stores/selection";
 import { useLadderDensity, useLadderRateShown, useUiStore } from "../../stores/ui";
 import { CanvasWorkspace } from "./CanvasWorkspace";
@@ -56,7 +57,6 @@ export function Workspace() {
   const shown = useMemo(() => (space && pending !== drawn.dock ? drawDock(pending, space, pick).dock : pending), [pending, drawn.dock, space, pick]);
   const maximize = useDockMaximize({ dock: drawn.dock, enabled: mode === "dock", dragging: interaction.dragging });
   const activeCell = useSelectionStore((s) => s.activeCell);
-  const hoveredCell = useSelectionStore((s) => s.hoveredCell);
   const shownCharts = useMemo(() => [...listGroups(drawn.dock.root).filter((group) => maximize.maximized === null || group.id === maximize.maximized).map((group) => group.active), ...drawn.dock.floats.map((float) => float.window)].filter((id) => windows.some((w) => w.id === id && w.kind === "chart")), [drawn.dock, windows, maximize.maximized]);
   const folded = drawn.folds > 0;
   const commitRatios = (next: DockPlacement, from: DockPlacement) => useLayoutStore.getState().setDock(carryRatios(dock, from, next));
@@ -69,6 +69,9 @@ export function Workspace() {
       if (targetId !== null) touchWindow(targetId);
       const { hoveredCell, clearHoveredCell } = useSelectionStore.getState();
       if (hoveredCell !== null && targetId !== hoveredCell) clearHoveredCell();
+      if (targetId === null || !useLayoutStore.getState().layout.windows.some((w) => w.id === targetId && w.kind === "chart")) {
+        resetChartHover();
+      }
     };
     element.addEventListener("pointerdown", onPointerDown, true);
     return () => element.removeEventListener("pointerdown", onPointerDown, true);
@@ -87,8 +90,13 @@ export function Workspace() {
     const selection = useSelectionStore.getState();
     const [first] = shownCharts;
     if (first && !shownCharts.includes(activeCell)) selection.setActiveCell(first);
-    else if (hoveredCell !== null && !shownCharts.includes(hoveredCell)) selection.clearHoveredCell(hoveredCell);
-  }, [shownCharts, activeCell, hoveredCell, mode]);
+    else if (selection.hoveredCell !== null && !shownCharts.includes(selection.hoveredCell)) selection.clearHoveredCell(selection.hoveredCell);
+    return useSelectionStore.subscribe((state, previous) => {
+      if (state.hoveredCell !== previous.hoveredCell && state.hoveredCell !== null && !shownCharts.includes(state.hoveredCell)) {
+        state.clearHoveredCell(state.hoveredCell);
+      }
+    });
+  }, [shownCharts, activeCell, mode]);
 
   useLayoutEffect(() => {
     const state = useLayoutStore.getState();
