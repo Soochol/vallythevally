@@ -61,21 +61,33 @@ impl Transport for Kiwoom {
             return reply(json!({"return_code": 0, "token": "fake-token", "expires_dt": "20991231000000"}));
         }
         let body: Value = serde_json::from_str(req.body.expose()).unwrap();
-        let code = body["stk_cd"].as_str().unwrap_or("").split('_').next().unwrap().to_owned();
+        let raw_codes: Vec<String> = body["stk_cd"].as_str().or(body["inds_cd"].as_str()).unwrap_or("").split('|').map(str::to_owned).collect();
+        let code = raw_codes.iter().map(|c| c.split('_').next().unwrap()).collect::<Vec<_>>().join(",");
         self.calls.lock().unwrap().push((api_id.clone(), code));
         match api_id.as_str() {
+            "ka10095" => reply(json!({"return_code": 0, "return_msg": "정상적으로 처리되었습니다", "atn_stk_infr": raw_codes.iter().map(|c| kiwoom_quote_row(c)).collect::<Vec<_>>()})),
             "ka10080" => {
                 let rows = [("20261119090300", 10_500), ("20261119090000", 10_500), ("20261118153000", 10_000)].map(|(time, close)| minute_row(time, close));
                 reply(json!({"return_code": 0, "return_msg": "정상적으로 처리되었습니다", "stk_min_pole_chart_qry": rows}))
             }
             "ka90001" => reply(json!({"return_code": 0, "thema_grp": []})),
+            "ka20006" => {
+                let rows = [("20261119", "270000"), ("20261118", "260000")].map(|(dt, close)| json!({"dt": dt, "cur_prc": close, "open_pric": close, "high_pric": close, "low_pric": close, "trde_qty": "5", "trde_prica": "9"}));
+                reply(json!({"return_code": 0, "return_msg": "정상적으로 처리되었습니다", "inds_dt_pole_qry": rows}))
+            }
             _ => reply(json!({"return_code": 0})),
         }
     }
 }
 
+fn kiwoom_quote_row(raw: &str) -> Value {
+    json!({"stk_cd": raw, "stk_nm": raw, "cur_prc": "77000", "base_pric": "70000", "pred_pre": "7000", "pred_pre_sig": "2", "flu_rt": "0", "trde_qty": "100",
+           "trde_prica": "900", "open_pric": "1", "high_pric": "1", "low_pric": "1", "close_pric": "1", "cntr_tm": "100000", "dt": "20261119", "upl_pric": "1", "lst_pric": "1"})
+}
+
 struct Harness {
     state: Arc<AppState>,
+    rest: KiwoomRest,
     app: Router,
     kiwoom: Kiwoom,
     shared: PathBuf,
@@ -104,7 +116,7 @@ impl Harness {
         if shared {
             state.shared_data.enable(shared_dir.clone());
         }
-        Harness { app: router(state.clone()), state, kiwoom, shared: shared_dir, _tmp: tmp }
+        Harness { app: router(state.clone()), state, rest, kiwoom, shared: shared_dir, _tmp: tmp }
     }
 
     async fn poll(&self) {
@@ -215,9 +227,9 @@ async fn the_board_reads_each_venues_snapshot_and_never_calls_kiwoom() {
     assert_eq!(
         chip["members"],
         json!([
-            {"symbol": "005930", "name": "삼성전자", "changeRate": 2.0, "tradedMillionWon": 5_000},
-            {"symbol": "000660", "name": "SK하이닉스", "changeRate": 9.0, "tradedMillionWon": 50},
-            {"symbol": "042700", "name": "한미반도체", "changeRate": -1.0, "tradedMillionWon": 30},
+            {"symbol": "005930", "name": "삼성전자", "price": 51_000.0, "changeRate": 2.0, "tradedMillionWon": 5_000},
+            {"symbol": "000660", "name": "SK하이닉스", "price": 109_000.0, "changeRate": 9.0, "tradedMillionWon": 50},
+            {"symbol": "042700", "name": "한미반도체", "price": 99_000.0, "changeRate": -1.0, "tradedMillionWon": 30},
         ])
     );
     assert_eq!(chip["missing"], json!(["999990"]));
@@ -225,8 +237,8 @@ async fn the_board_reads_each_venues_snapshot_and_never_calls_kiwoom() {
 
     let nxt = h.ok("/api/heatmap/board?venue=nxt").await;
     let members = &nxt["themes"][0]["members"];
-    assert_eq!(members[0], json!({"symbol": "005930", "name": "삼성전자", "changeRate": 3.0, "tradedMillionWon": 700}), "NXT 종목은 NXT 판에서");
-    assert_eq!(members[1], json!({"symbol": "042700", "name": "한미반도체", "changeRate": -2.0, "tradedMillionWon": 30}), "NXT 비대상은 통합 판에서");
+    assert_eq!(members[0], json!({"symbol": "005930", "name": "삼성전자", "price": 51_500.0, "changeRate": 3.0, "tradedMillionWon": 700}), "NXT 종목은 NXT 판에서");
+    assert_eq!(members[1], json!({"symbol": "042700", "name": "한미반도체", "price": 98_000.0, "changeRate": -2.0, "tradedMillionWon": 30}), "NXT 비대상은 통합 판에서");
     assert_eq!(nxt["themes"][0]["missing"], json!(["000660", "999990"]), "NXT 판에 없는 NXT 종목은 빠진 것");
     assert_eq!(nxt["asOf"], unix(10, 0, 45));
 
@@ -391,7 +403,138 @@ async fn the_board_keeps_showing_the_last_snapshot_with_its_own_as_of_until_the_
         h.state.clock.jump(target - h.state.clock.now().unix());
         let board = h.ok("/api/heatmap/board?venue=krx").await;
         assert_eq!(board["asOf"], unix(10, 0, 0), "{days_later}일 뒤 {hour}시에도 마지막 판의 기준 시각");
-        assert_eq!(board["themes"][0]["members"][0], json!({"symbol": "005930", "name": "삼성전자", "changeRate": 2.0, "tradedMillionWon": 5_000}));
+        assert_eq!(board["themes"][0]["members"][0], json!({"symbol": "005930", "name": "삼성전자", "price": 51_000.0, "changeRate": 2.0, "tradedMillionWon": 5_000}));
     }
     assert_eq!(h.kiwoom.total(), 0);
+}
+
+fn prices(quotes: &Value) -> Vec<(String, f64, String)> {
+    quotes.as_array().unwrap().iter().map(|q| (q["symbol"].as_str().unwrap().to_owned(), q["price"].as_f64().unwrap(), q["venue"].as_str().unwrap_or("").to_owned())).collect()
+}
+
+fn priced(rows: &[(&str, f64, &str)]) -> Vec<(String, f64, String)> {
+    rows.iter().map(|(code, price, venue)| ((*code).to_owned(), *price, (*venue).to_owned())).collect()
+}
+
+fn jump_to(h: &Harness, hour: u32, minute: u32) {
+    h.state.clock.jump(unix(hour, minute, 0) - h.state.clock.now().unix());
+}
+
+#[tokio::test]
+async fn quotes_on_a_fresh_board_come_from_the_shared_snapshot_without_calling_kiwoom() {
+    let h = Harness::start(true).await;
+    write_boards(&h.shared);
+    h.poll().await;
+
+    let quotes = h.ok("/api/quotes?symbols=005930,000660&venue=krx").await;
+    assert_eq!(
+        quotes[0],
+        json!({"symbol": "005930", "price": 51_000.0, "change": 1_000.0, "changeRate": 2.0, "volume": 100, "t": unix(9, 59, 0), "source": "polled", "venue": "krx", "tradedMillionWon": 5_000})
+    );
+    assert_eq!(prices(&quotes), priced(&[("005930", 51_000.0, "krx"), ("000660", 109_000.0, "krx")]));
+    assert_eq!(h.kiwoom.total(), 0);
+}
+
+#[tokio::test]
+async fn only_symbols_missing_from_the_board_are_asked_of_kiwoom_and_the_answer_keeps_the_request_order() {
+    let h = Harness::start(true).await;
+    write_boards(&h.shared);
+    h.poll().await;
+
+    let quotes = h.ok("/api/quotes?symbols=035420,005930,069500").await;
+    assert_eq!(h.kiwoom.calls_of("ka10095"), ["035420,069500"]);
+    assert_eq!(prices(&quotes), priced(&[("035420", 77_000.0, "combined"), ("005930", 51_000.0, "combined"), ("069500", 77_000.0, "combined")]));
+}
+
+#[tokio::test]
+async fn a_board_older_than_the_limit_while_its_exchange_trades_is_skipped_for_kiwoom() {
+    let h = Harness::start(true).await;
+    write_boards(&h.shared);
+    h.poll().await;
+
+    jump_to(&h, 10, 2);
+    h.ok("/api/quotes?symbols=005930&venue=krx").await;
+    assert_eq!(h.kiwoom.total(), 0, "120초 안");
+    jump_to(&h, 10, 3);
+    let quotes = h.ok("/api/quotes?symbols=005930&venue=krx").await;
+    assert_eq!(h.kiwoom.calls_of("ka10095"), ["005930"], "180초 지난 판은 쓰지 않는다");
+    assert_eq!(prices(&quotes), priced(&[("005930", 77_000.0, "krx")]));
+}
+
+#[tokio::test]
+async fn after_its_exchange_closes_todays_last_board_is_used_whatever_its_age() {
+    let h = Harness::start(true).await;
+    write_boards(&h.shared);
+    h.poll().await;
+
+    jump_to(&h, 18, 30);
+    let krx = h.ok("/api/quotes?symbols=005930&venue=krx").await;
+    assert_eq!(prices(&krx), priced(&[("005930", 51_000.0, "krx")]), "KRX는 18시에 닫혔다");
+    assert_eq!(h.kiwoom.total(), 0);
+    h.ok("/api/quotes?symbols=005930").await;
+    assert_eq!(h.kiwoom.calls_of("ka10095"), ["005930"], "통합은 20시까지 열려 있어 낡은 판을 쓰지 않는다");
+
+    jump_to(&h, 20, 30);
+    let combined = h.ok("/api/quotes?symbols=000660").await;
+    assert_eq!(prices(&combined), priced(&[("000660", 109_000.0, "combined")]));
+    assert_eq!(h.kiwoom.total(), 1);
+}
+
+#[tokio::test]
+async fn a_board_of_another_day_is_never_used_for_quotes() {
+    let h = Harness::start(true).await;
+    write_yesterdays_krx_board(&h.shared);
+    h.poll().await;
+
+    let quotes = h.ok("/api/quotes?symbols=005930&venue=krx").await;
+    assert_eq!(h.kiwoom.calls_of("ka10095"), ["005930"]);
+    assert_eq!(prices(&quotes), priced(&[("005930", 77_000.0, "krx")]));
+}
+
+#[tokio::test]
+async fn nxt_quotes_read_the_nxt_board_and_symbols_not_on_nxt_read_the_combined_board() {
+    let h = Harness::start(true).await;
+    write_boards(&h.shared);
+    h.poll().await;
+
+    let quotes = h.ok("/api/quotes?symbols=005930,042700&venue=nxt").await;
+    assert_eq!(prices(&quotes), priced(&[("005930", 51_500.0, "nxt"), ("042700", 98_000.0, "combined")]));
+    assert_eq!(h.kiwoom.calls_of("ka10095"), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn index_quotes_keep_coming_from_the_daily_bars_even_when_the_board_has_the_index() {
+    let h = Harness::start(true).await;
+    write_boards(&h.shared);
+    h.poll().await;
+
+    let quotes = h.ok("/api/quotes?symbols=IDX:001,005930").await;
+    assert_eq!(h.kiwoom.calls_of("ka20006"), ["001"], "지수는 판의 행이 아니라 지수 일봉에서");
+    assert_eq!(h.kiwoom.calls_of("ka10095"), Vec::<String>::new());
+    assert_eq!(quotes[0]["symbol"], "IDX:001");
+    assert_eq!((quotes[0]["price"].clone(), quotes[0]["volume"].clone()), (json!(2_700.0), json!(5)), "판의 2,650이 아니라 일봉 종가와 거래량");
+}
+
+#[tokio::test]
+async fn without_kiwoom_the_symbols_found_on_the_board_are_still_answered() {
+    let h = Harness::start(true).await;
+    write_boards(&h.shared);
+    h.poll().await;
+    h.rest.set_access(Access::Closed);
+
+    let quotes = h.ok("/api/quotes?symbols=035420,005930").await;
+    assert_eq!(prices(&quotes), priced(&[("005930", 51_000.0, "combined")]), "판 밖 종목만 빠진다");
+    let (status, body) = h.send("GET", "/api/quotes?symbols=035420", None).await;
+    assert_eq!((status, body["error"]["reason"].as_str()), (503, Some("not_connected")), "찾은 것이 없으면 실패 그대로: {body}");
+}
+
+#[tokio::test]
+async fn without_kiwoom_nxt_quotes_still_come_from_the_boards_with_the_loaded_symbol_list() {
+    let h = Harness::start(true).await;
+    write_boards(&h.shared);
+    h.poll().await;
+    h.rest.set_access(Access::Closed);
+
+    let quotes = h.ok("/api/quotes?symbols=005930,042700&venue=nxt").await;
+    assert_eq!(prices(&quotes), priced(&[("005930", 51_500.0, "nxt"), ("042700", 98_000.0, "combined")]));
 }

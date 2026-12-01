@@ -182,7 +182,7 @@ test("테마 100개×종목 60개 보드에서 통합 지도 종목 칸 수가 �
   scenario.on("/api/heatmap/board", () => {
     const memberOf = (code: string) => {
       const row = table[code];
-      return row ? { symbol: code, name: names.get(code) ?? code, changeRate: row.rate, tradedMillionWon: row.traded } : null;
+      return row ? { symbol: code, name: names.get(code) ?? code, price: heatmapQuote(code, row).price, changeRate: row.rate, tradedMillionWon: row.traded } : null;
     };
     return { body: boardOf(scenario.documents.heatmapThemes(), memberOf, "rate", QUOTED_AT) };
   });

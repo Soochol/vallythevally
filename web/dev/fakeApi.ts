@@ -111,7 +111,7 @@ export function fakeApi(screenerScenario: string | undefined): Plugin {
           const memberOf = (code: string) => {
             const s = findSymbol(code);
             const q = s && quoteOf(s, now, venue);
-            return s && q ? { symbol: code, name: s.name, changeRate: q.changeRate, ...(q.tradedMillionWon === undefined ? {} : { tradedMillionWon: q.tradedMillionWon }) } : null;
+            return s && q ? { symbol: code, name: s.name, price: q.price, changeRate: q.changeRate, ...(q.tradedMillionWon === undefined ? {} : { tradedMillionWon: q.tradedMillionWon }) } : null;
           };
           const asOf = Math.floor(now / 1000);
           return send(res, 200, source === "kiwoom" ? kiwoomBoardOf(FAKE_KIWOOM_CATALOG, memberOf, order, asOf) : boardOf(user.getHeatmapThemes(), memberOf, order, asOf));

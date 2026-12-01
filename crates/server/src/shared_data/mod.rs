@@ -153,6 +153,7 @@ pub struct SharedData {
     pub snapshot_nxt: Board<SnapshotBody>,
     pub minutes: MinuteBook,
     dir: OnceLock<PathBuf>,
+    snapshot_stale_limit: OnceLock<Duration>,
     pub rankings: RankingsBoard,
     pub market_samples: SampleBoard,
 }
@@ -173,6 +174,7 @@ impl SharedData {
             minutes: MinuteBook::new(),
             market_samples: SampleBoard::new(),
             dir: OnceLock::new(),
+            snapshot_stale_limit: OnceLock::new(),
         })
     }
 
@@ -182,6 +184,14 @@ impl SharedData {
 
     pub fn is_enabled(&self) -> bool {
         self.dir.get().is_some()
+    }
+
+    pub fn limit_snapshot_age(&self, limit: Duration) {
+        let _ = self.snapshot_stale_limit.set(limit);
+    }
+
+    pub fn snapshot_stale_limit(&self) -> Duration {
+        self.snapshot_stale_limit.get().copied().unwrap_or(crate::config::DEFAULT_SCREENER_SNAPSHOT_STALE_LIMIT)
     }
 
     pub fn dir(&self) -> Option<&Path> {

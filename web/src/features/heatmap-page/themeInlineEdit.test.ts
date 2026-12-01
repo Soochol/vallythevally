@@ -17,8 +17,8 @@ const SAMPLE_BOARD: HeatmapBoard = {
       name: "반도체",
       summary: { weightedRate: 2.0, tradedMillionWon: 500_000, rising: 2, flat: 0, falling: 0, leader: code("000660") },
       members: [
-        { symbol: code("005930"), name: "삼성전자", changeRate: 1.0, tradedMillionWon: 300_000 },
-        { symbol: code("000660"), name: "SK하이닉스", changeRate: 3.5, tradedMillionWon: 200_000 },
+        { symbol: code("005930"), name: "삼성전자", price: 10_000, changeRate: 1.0, tradedMillionWon: 300_000 },
+        { symbol: code("000660"), name: "SK하이닉스", price: 10_000, changeRate: 3.5, tradedMillionWon: 200_000 },
       ],
       missing: [],
     },
@@ -27,7 +27,7 @@ const SAMPLE_BOARD: HeatmapBoard = {
       name: "바이오",
       summary: { weightedRate: -3.2, tradedMillionWon: 200_000, rising: 0, flat: 0, falling: 1, leader: code("196170") },
       members: [
-        { symbol: code("196170"), name: "알테오젠", changeRate: -3.2, tradedMillionWon: 200_000 },
+        { symbol: code("196170"), name: "알테오젠", price: 10_000, changeRate: -3.2, tradedMillionWon: 200_000 },
       ],
       missing: [],
     },
@@ -77,6 +77,19 @@ test("낙관적 보드 투영은 옮긴 종목과 가중 평균을 즉시 반영
   expect(projected.themes[0]!.summary?.weightedRate).toBe(1);
   expect(projected.themes[1]!.summary?.weightedRate).toBeCloseTo(0.15, 4);
   expect(projected.themes[2]!.missing).toEqual([code("999999")]);
+});
+
+test("보드에 없던 종목은 실시간 시세의 현재가와 등락률로 멤버가 된다", () => {
+  const live = new Map([[code("777777"), { price: 12_340, changeRate: 2.5 }]]);
+  const projected = projectBoardThemes(
+    SAMPLE_BOARD,
+    [{ id: "t-a", name: "반도체", symbols: [code("777777"), code("999999")] }],
+    "custom",
+    (symbol) => live.get(symbol) ?? null,
+    new Map([[code("777777"), "새종목"]]),
+  );
+  expect(projected.themes[0]!.members).toEqual([{ symbol: code("777777"), name: "새종목", price: 12_340, changeRate: 2.5 }]);
+  expect(projected.themes[0]!.missing).toEqual([code("999999")]);
 });
 
 test("현재 화면 정렬 상태를 스냅샷해 내 순서 전환 시 종목 순서를 보존한다", () => {

@@ -140,6 +140,17 @@ test("확대 중 30초 보드가 다시 와도 확대 화면이 유지된다", a
   await expect(zoom.locator('.hm-tile[data-code="005930"]')).toBeVisible();
 });
 
+test("현재가 요청이 끝나기 전에도 타일 카드는 보드의 현재가를 보인다", async ({ page, scenario }) => {
+  seedHeatmapThemes(scenario, table());
+  const quotes = scenario.hold("/api/quotes");
+  await page.goto("/heatmap?view=board&order=custom&size=equal");
+  await quotes.received;
+  await tile(page, "005930").focus();
+  await expect(page.getByRole("tooltip")).toContainText("현재가102,000");
+  await tile(page, "086520").focus();
+  await expect(page.getByRole("tooltip")).toContainText("현재가96,000");
+});
+
 test("지도에서 방향키로 초점이 옮겨 가고 Shift+F10과 터치 길게 누르기로 메뉴가 열린다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
   await page.clock.install({ time: scenario.now });

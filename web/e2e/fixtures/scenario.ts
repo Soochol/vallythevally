@@ -357,7 +357,7 @@ export class Scenario {
       const memberOf = (code: string) => {
         const quote = this.market.quote(code, venue);
         const name = this.market.symbols.find((value) => value.code === code)?.name ?? code;
-        return quote ? { symbol: code, name, changeRate: quote.changeRate, ...(quote.tradedMillionWon === undefined ? {} : { tradedMillionWon: quote.tradedMillionWon }) } : null;
+        return quote ? { symbol: code, name, price: quote.price, changeRate: quote.changeRate, ...(quote.tradedMillionWon === undefined ? {} : { tradedMillionWon: quote.tradedMillionWon }) } : null;
       };
       return { body: source === "kiwoom" ? kiwoomBoardOf(this.kiwoomCatalog, memberOf, order, null) : boardOf(this.documents.heatmapThemes(), memberOf, order, null) };
     }
