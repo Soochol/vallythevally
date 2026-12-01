@@ -196,7 +196,25 @@ export function defaultLadderPrices(input: LadderInput): LadderPrices {
   return { prices: gridPrices(bestBidPrice(input) ?? basePrice(input), input.bounds, input.tickRule), sidesSplit: false };
 }
 
-export function buildLadderRows(prices: readonly (number | null)[], { asks, bids, lastPrice, previousClose }: LadderQuotes, sidesSplit = false): LadderRow[] {
+export function maxBookQuantity({ asks, bids }: Pick<LadderQuotes, "asks" | "bids">): number {
+  let largest = 0;
+  for (const level of levelsByPrice(asks).values()) {
+    const quantity = usableQuantity(level);
+    if (quantity > largest) largest = quantity;
+  }
+  for (const level of levelsByPrice(bids).values()) {
+    const quantity = usableQuantity(level);
+    if (quantity > largest) largest = quantity;
+  }
+  return largest;
+}
+
+export function buildLadderRows(
+  prices: readonly (number | null)[],
+  { asks, bids, lastPrice, previousClose }: LadderQuotes,
+  sidesSplit = false,
+  largestQuantity?: number,
+): LadderRow[] {
   const asksAt = levelsByPrice(asks);
   const bidsAt = levelsByPrice(bids);
   const priced = prices.map((price, index) => ({
@@ -204,7 +222,15 @@ export function buildLadderRows(prices: readonly (number | null)[], { asks, bids
     ask: price === null || (sidesSplit && index >= ROWS_ABOVE_BASE) ? null : asksAt.get(price) ?? null,
     bid: price === null || (sidesSplit && index < ROWS_ABOVE_BASE) ? null : bidsAt.get(price) ?? null,
   }));
-  const largest = Math.max(0, ...priced.flatMap(({ ask, bid }) => [usableQuantity(ask), usableQuantity(bid)]));
+  let largest = largestQuantity ?? 0;
+  if (largestQuantity === undefined) {
+    for (const { ask, bid } of priced) {
+      const askQty = usableQuantity(ask);
+      const bidQty = usableQuantity(bid);
+      if (askQty > largest) largest = askQty;
+      if (bidQty > largest) largest = bidQty;
+    }
+  }
   const ratio = (level: BookLevel | null): number => (largest > 0 ? usableQuantity(level) / largest : 0);
   const shown = new Set<number>();
   return priced.map(({ price, ask, bid }, index) => {

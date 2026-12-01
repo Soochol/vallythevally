@@ -6,7 +6,7 @@ import { alignEquity, metricRows } from "./compare";
 const METRICS: BacktestMetrics = { startEquity: 1_000, endEquity: 1_200, totalReturn: 0.2, cagr: 0.1, maxDrawdown: 0.2, sharpe: 1, sortino: 1.5, trades: 100, openTrades: 0, winRate: 0.5, payoffRatio: 1.2, profitFactor: 1.3, averageBarsHeld: 5 };
 
 function result(points: Array<[string, number]>, metrics: Partial<BacktestMetrics> = {}): BacktestResult {
-  return { generation: 1, name: "", period: "1D", firstDay: null, lastDay: null, stocks: 1, survivorsOnly: false, params: [], metrics: { ...METRICS, ...metrics }, equity: points.map(([date, equity]) => ({ date, equity, drawdown: 0 })), monthly: [], trades: [], tradeCount: 0, elapsedMs: 0 };
+  return { generation: 1, name: "", period: "1D", firstDay: null, lastDay: null, stocks: 1, survivorsOnly: false, params: [], metrics: { ...METRICS, ...metrics }, equity: points.map(([date, equity]) => ({ date, equity, drawdown: 0 })), ghost: [], monthly: [], trades: [], tradeCount: 0, elapsedMs: 0 };
 }
 
 test("두 수익곡선은 날짜를 합친 축에 시작 = 100으로 맞추고 없는 날은 비운다", () => {

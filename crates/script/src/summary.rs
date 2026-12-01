@@ -241,6 +241,15 @@ pub fn summarize(program: &Program) -> Vec<SummaryLine> {
                 format!("비용: 수수료 {}%, 슬리피지 {}%, 거래세 {}%.", value(*commission), value(*slippage), value(*tax))
             }
             Action::Plot { value: shown, label } => format!("표시: {}을 「{label}」로 그린다.", phrases.phrase(*shown)),
+            Action::Fills { volume_share, price_limits, halted } => {
+                let on = |id: &ExprId| phrases.graph.constant(*id).is_some_and(|v| v != 0.0);
+                format!(
+                    "체결 제약: 그 봉 거래량의 {}%까지 산다{}{}.",
+                    value(*volume_share),
+                    if on(price_limits) { ", 상·하한가에 갇힌 봉에서는 사고팔지 않는다" } else { "" },
+                    if on(halted) { ", 거래량 0 봉에서는 체결하지 않는다" } else { "" }
+                )
+            }
             Action::AddPosition { when, size, max_adds } => format!("추가 매수: 보유 중 {}이면 다음 봉 시가에 첫 진입 수량의 {}%를 더 산다. 최대 {}번.", phrases.phrase(*when), phrases.graph.constant(*size).map_or_else(|| "?".into(), |v| number_text(v * 100.0)), value(*max_adds)),
             Action::Rebalance { every, hold } => {
                 let every = match every {

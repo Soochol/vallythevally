@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { tickSize } from "../market-window/tick";
-import { fullRangePrices, scrollTopToCenter, visibleRowRange } from "./priceRange";
+import { findCenterPriceIndex, fullRangePrices, hasFullRangeBounds, scrollTopToCenter, visibleRowRange } from "./priceRange";
 
 const BOUNDS = { lower: 49_000, upper: 91_000 };
 
@@ -22,6 +22,38 @@ describe("전체 호가 가격 목록", () => {
   it("상·하한을 모르면 목록이 없다", () => {
     expect(fullRangePrices({ lower: null, upper: 91_000 }, "stock")).toBeNull();
     expect(fullRangePrices({ lower: 49_000, upper: null }, "stock")).toBeNull();
+    expect(fullRangePrices({ lower: Number.NaN, upper: 91_000 }, "stock")).toBeNull();
+    expect(fullRangePrices({ lower: 49_000, upper: Number.POSITIVE_INFINITY }, "stock")).toBeNull();
+    expect(fullRangePrices({ lower: Number.NEGATIVE_INFINITY, upper: 91_000 }, "stock")).toBeNull();
+    expect(fullRangePrices({ lower: 0, upper: 91_000 }, "stock")).toBeNull();
+    expect(fullRangePrices({ lower: 91_000, upper: 49_000 }, "stock")).toBeNull();
+    expect(hasFullRangeBounds({ lower: 700_000, upper: 1_300_000 })).toBe(true);
+    expect(hasFullRangeBounds({ lower: Number.POSITIVE_INFINITY, upper: 1_300_000 })).toBe(false);
+  });
+
+  it("100만원대 고가 ETF 5원 틱 전 구간이 잘리지 않고 기준가와 하한까지 포함된다", () => {
+    const prices = fullRangePrices({ lower: 700_000, upper: 1_300_000 }, "etf")!;
+    expect(prices[0]).toBe(1_300_000);
+    expect(prices.at(-1)).toBe(700_000);
+    expect(prices).toHaveLength(120_001);
+    expect(findCenterPriceIndex(prices, 1_000_000)).toBe(60_000);
+    expect(prices[60_000]).toBe(1_000_000);
+    expect(findCenterPriceIndex(prices, 1_000_003)).toBe(60_000);
+    expect(findCenterPriceIndex(prices, 1_400_000)).toBe(0);
+    expect(findCenterPriceIndex(prices, 699_995)).toBe(-1);
+  });
+
+  it("20만원대 ETF 5원 틱도 20,000틱을 넘어 하한까지 모두 만든다", () => {
+    const prices = fullRangePrices({ lower: 140_000, upper: 260_000 }, "etf")!;
+    expect(prices).toHaveLength(24_001);
+    expect(prices[0]).toBe(260_000);
+    expect(prices.at(-1)).toBe(140_000);
+  });
+
+  it("부동소수점 정밀도 한계에서도 무한 루프 없이 멈춘다", () => {
+    const ceiling = 2 ** 57;
+    const prices = fullRangePrices({ lower: ceiling - 100, upper: ceiling }, "etf")!;
+    expect(prices).toEqual([ceiling]);
   });
 });
 

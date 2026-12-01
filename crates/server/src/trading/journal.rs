@@ -119,7 +119,7 @@ async fn begin_in(conn: &mut SqliteConnection, command: &Prepared, batch_id: Opt
         let stored: String = row.try_get("stored")?;
         let existing = command_of(&row)?;
         let market_closed = market_closed_of(&row)?;
-        return Ok(if stored == fingerprint { Begun::Existing { command: existing, market_closed } } else { Begun::DifferentRequest });
+        return Ok(if stored == fingerprint && existing.account_ref == command.account_ref { Begun::Existing { command: existing, market_closed } } else { Begun::DifferentRequest });
     }
     sqlx::query(
         "INSERT INTO order_commands (command_id, account_ref, fingerprint, kind, code, venue, quantity, price, target_order_no, batch_id, state, created_at, updated_at) \

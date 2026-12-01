@@ -5,13 +5,13 @@ import { useStoreValue, type ValueStore } from "../../lib/valueStore";
 import type { CallAuctionViewState } from "../../stores/callAuctionSession";
 import type { ViViewState } from "../../stores/viSession";
 import { ClockIcon } from "../icons";
-import type { LadderRow } from "../market-window/ladder";
+import { buildLadderRows, type LadderQuotes, type LadderRow, maxBookQuantity } from "../market-window/ladder";
 import { type DayPrices, ladderColumns, type LadderRowSlots, PriceLadder } from "../market-window/PriceLadder";
 import { formatShares } from "../market-window/format";
 import { ExpectedHeaderBar, ExpectedReplayChip, type OrderExplorerControl } from "./ExpectedHeaderBar";
 import { type BuyingPower, buyPreview, type BuyRatioPercent, groupKey, orderQuantityForPrice, type PriceGroup, type PriceKey, previewText, SIDE_LABEL } from "./orderRules";
 import { PENDING_CHIP_TEXT, PENDING_TEXT, REPLAY_LOCKED_TEXT, REPLAY_UNLOCK_LABEL } from "./statusText";
-import { LADDER_ROW_HEIGHT_PX, type RowRange, scrollTopToCenter, visibleRowRange } from "./priceRange";
+import { findCenterPriceIndex, LADDER_ROW_HEIGHT_PX, type RowRange, scrollTopToCenter, visibleRowRange } from "./priceRange";
 import { OrderList, type OrderListItem } from "./OrderList";
 import { resolveOrderCellAt } from "./nearestCell";
 import type { OrderDrag } from "./useOrderDrag";
@@ -26,6 +26,12 @@ export interface LadderActions {
   place(side: OrderSide, price: number): void;
   cancelOne(orderNo: string): void;
   cancelGroups(keys: readonly PriceKey[]): void;
+}
+
+export interface ExplorerSource {
+  readonly prices: readonly number[];
+  readonly quotes: LadderQuotes;
+  readonly centerPrice: number | null;
 }
 
 interface Props {
@@ -47,11 +53,10 @@ interface Props {
   readonly divider: boolean;
   readonly rateShown: boolean;
   readonly rowHeightPx?: number;
-  readonly explorerOn: boolean;
+  readonly explorerSource: ExplorerSource | null;
   readonly explorerUnavailable: boolean;
   readonly explorerTitle: string | undefined;
   readonly onToggleExplorer: () => void;
-  readonly explorerCenterPrice: number | null;
   readonly ladder: RefObject<HTMLDivElement | null>;
   readonly drag: OrderDrag;
   readonly rowSlots?: LadderRowSlots;
@@ -283,7 +288,7 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable
   );
 });
 
-export function OrderLadder({ rows, previousClose, groups, writable, replayLocked = false, onReplayBlocked, onReplayUnlock, previewQuantity, buyRatio = null, buying, hover, hoveredPrice, actions, averagePrice, dayPrices = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, explorerOn, explorerUnavailable, explorerTitle, onToggleExplorer, explorerCenterPrice, ladder, drag, rowSlots, expectedPrice, viState, auctionState }: Props) {
+export function OrderLadder({ rows, previousClose, groups, writable, replayLocked = false, onReplayBlocked, onReplayUnlock, previewQuantity, buyRatio = null, buying, hover, hoveredPrice, actions, averagePrice, dayPrices = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, explorerSource, explorerUnavailable, explorerTitle, onToggleExplorer, ladder, drag, rowSlots, expectedPrice, viState, auctionState }: Props) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const dragging = useStoreValue(drag.views, (view) => view !== null);
   const canEdit = writable && !replayLocked;
@@ -299,10 +304,10 @@ export function OrderLadder({ rows, previousClose, groups, writable, replayLocke
     hoveredPrice?.set(null);
   }, [hover, hoveredPrice]);
 
-  const exploring = explorerOn;
+  const exploring = explorerSource !== null;
   const [range, setRange] = useState<RowRange>({ start: 0, end: 0 });
-  const rowCount = rows.length;
-  const centerIndex = explorerCenterPrice === null ? -1 : rows.findIndex((row) => row.price !== null && row.price <= explorerCenterPrice);
+  const rowCount = exploring ? explorerSource.prices.length : rows.length;
+  const centerIndex = !exploring || explorerSource.centerPrice === null ? -1 : findCenterPriceIndex(explorerSource.prices, explorerSource.centerPrice);
 
   const measureRange = useCallback(() => {
     const element = ladder.current;
@@ -328,8 +333,8 @@ export function OrderLadder({ rows, previousClose, groups, writable, replayLocke
     measureRange();
   }, [exploring, rowHeightPx]);
 
-  const hasCurrent = rows.some((row) => row.current);
-  const hasPricedRows = rows.some((row) => row.price !== null);
+  const hasCurrent = !exploring && rows.some((row) => row.current);
+  const hasPricedRows = !exploring && rows.some((row) => row.price !== null);
   const placed = useRef<number | null>(null);
   const wasExploring = useRef(exploring);
   const centerCurrentRow = useCallback((fallbackToBid: boolean) => {
@@ -390,11 +395,18 @@ export function OrderLadder({ rows, previousClose, groups, writable, replayLocke
     return [entry("매수", side("buy")), entry("매도", side("sell")), entry("전체", all)];
   };
 
-  const shown = exploring ? rows.slice(range.start, range.end) : rows;
+  const shown = exploring
+    ? buildLadderRows(
+        explorerSource.prices.slice(range.start, range.end),
+        explorerSource.quotes,
+        false,
+        maxBookQuantity(explorerSource.quotes),
+      )
+    : rows;
   const ladderView = <PriceLadder rows={shown} previousClose={previousClose} rateShown={rateShown} slots={slots} rowSlots={exploring ? undefined : rowSlots} mark={{ price: averagePrice, label: "평단가" }} dayPrices={dayPrices} expectedPrice={expectedPrice} firstBidIndex={exploring ? Math.max(0, (centerIndex < 0 ? rowCount : centerIndex) - range.start) : undefined} onRowPointerEnter={hoveredPrice ? handleRowEnter : undefined} onRowPointerLeave={hoveredPrice ? handleRowLeave : undefined} />;
 
   const headSlot = resolveHeadSlot({ replayLocked, onReplayUnlock, viState, auctionState });
-  const explorerControl: OrderExplorerControl = { explorerOn, explorerUnavailable, explorerTitle, onToggleExplorer };
+  const explorerControl: OrderExplorerControl = { explorerOn: exploring, explorerUnavailable, explorerTitle, onToggleExplorer };
 
   return (
     <div ref={ladder} className="od-ladder" data-testid="order-ladder" data-explorer={exploring ? "" : undefined} data-dragging={dragging ? "" : undefined} data-divider={divider ? "" : undefined}

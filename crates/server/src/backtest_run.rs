@@ -143,6 +143,7 @@ pub struct BacktestResult {
     pub params: Vec<f64>,
     pub metrics: BacktestMetrics,
     pub equity: Vec<BacktestEquityPoint>,
+    pub ghost: Vec<BacktestEquityPoint>,
     pub monthly: Vec<BacktestMonth>,
     pub trades: Vec<BacktestTrade>,
     pub trade_count: u32,
@@ -439,19 +440,22 @@ pub fn compute(edition: &Edition, strategy: &Strategy, should_stop: &(dyn Fn() -
     }
     let stock_count = markets.len() as u32;
     let stop_reason = Mutex::new(None);
-    let report = backtest::simulate_markets(rules, calendar, markets, &|| match should_stop() {
+    let report = backtest::simulate_with_ghost(rules, calendar, markets, &|| match should_stop() {
         Some(stop) => {
             *locked(&stop_reason) = Some(stop);
             true
         }
         None => false,
     });
-    let report = match report {
-        Ok(report) => report,
+    let (report, ghost) = match report {
+        Ok(pair) => pair,
         Err(BacktestError::Stopped) => return Err(locked(&stop_reason).unwrap_or(Stop::Cancelled)),
         Err(_) => return Err(Stop::Cancelled),
     };
-    Ok(result_of(edition.generation(), strategy, report, stock_count, &names, started.elapsed()))
+    let mut result = result_of(edition.generation(), strategy, report, stock_count, &names, started.elapsed());
+    let ghost_drawdown = vec![0.0; ghost.equity.len()];
+    result.ghost = thin(&ghost.dates, &ghost.equity, &ghost_drawdown);
+    Ok(result)
 }
 
 fn result_of(generation: u64, strategy: &Strategy, report: backtest::Report, stocks: u32, names: &HashMap<&str, &str>, elapsed: Duration) -> BacktestResult {
@@ -500,6 +504,7 @@ fn result_of(generation: u64, strategy: &Strategy, report: backtest::Report, sto
         params: strategy.param_values(),
         metrics: metrics_of(m),
         equity: thin(&simulation.dates, &simulation.equity, &report.drawdown),
+        ghost: Vec::new(),
         monthly: report.monthly.iter().map(|r| BacktestMonth { year: r.year, month: r.month, value: r.value }).collect(),
         trades: shown,
         trade_count: trades.len() as u32,

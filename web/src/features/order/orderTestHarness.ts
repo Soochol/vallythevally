@@ -109,7 +109,9 @@ export interface OrderTestEnv {
   daySummaryOpen: number | null;
   blocked: boolean;
   accountNumberText: string | null;
+  ordersStatus: OrdersStatus;
   customBalanceHandler: (() => Promise<Response | { status?: number; body?: unknown }> | { status?: number; body?: unknown }) | null;
+  customOpenOrdersHandler: (() => Promise<Response | { status?: number; body?: unknown }> | { status?: number; body?: unknown }) | null;
   customPlaceHandler: ((req: Record<string, unknown>) => Promise<Response | { status?: number; body?: unknown }> | { status?: number; body?: unknown }) | null;
   balanceCalls: () => number;
   forensicsCalls: () => number;
@@ -189,7 +191,9 @@ export function setupOrderEnv(opts: {
     daySummaryOpen: 69_900,
     blocked: false,
     accountNumberText: "12345678",
+    ordersStatus,
     customBalanceHandler: null,
+    customOpenOrdersHandler: null,
     customPlaceHandler: null,
   };
 
@@ -223,7 +227,7 @@ export function setupOrderEnv(opts: {
     if (pathname === "/api/collector/access") return { body: { access: "denied" } };
     if (pathname === "/api/system/settings") return { body: sysSettings };
     if (pathname === "/api/system/kiwoom/keys") return { body: keys };
-    if (pathname === "/api/system/orders") return { body: ordersStatus };
+    if (pathname === "/api/system/orders") return { body: state.ordersStatus };
     if (pathname === "/api/system/orders/margin" && method === "PUT") {
       if (state.policyFailMessage) {
         return { status: 400, body: { error: { code: "bad_request", message: state.policyFailMessage, reason: null, retryAt: null, manualActionRequired: false } } };
@@ -243,7 +247,10 @@ export function setupOrderEnv(opts: {
       if (state.customBalanceHandler) return state.customBalanceHandler();
       return { body: { accountRef: ACCOUNT, holdings: state.holdings, creditHoldings: state.creditHoldings, totalPurchase: 0, totalEvaluation: 0, totalProfit: 0 } satisfies TradingBalance };
     }
-    if (pathname === "/api/trading/open-orders") return { body: { accountRef: ACCOUNT, orders: state.openOrders } };
+    if (pathname === "/api/trading/open-orders") {
+      if (state.customOpenOrdersHandler) return state.customOpenOrdersHandler();
+      return { body: { accountRef: ACCOUNT, orders: state.openOrders } };
+    }
     if (pathname === "/api/trading/executions") return { body: { accountRef: ACCOUNT, executions: state.executions } };
     if (pathname === "/api/trading/executions/forensics") {
       return { body: state.forensics ?? { date: "20261109", account: ACCOUNT, items: [] } };

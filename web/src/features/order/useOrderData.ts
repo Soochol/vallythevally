@@ -6,7 +6,7 @@ import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
-import { KIWOOM_KEYS_QUERY_KEY, useKiwoomKeys } from "../../api/system";
+import { invalidateOrdersOnStaleError, KIWOOM_KEYS_QUERY_KEY, ORDERS_QUERY_KEY, useKiwoomKeys } from "../../api/system";
 import { useKiwoomOnlyLink } from "../../stores/kiwoomLink";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import type { OrderAccountChoice } from "./orderAccount";
@@ -59,6 +59,7 @@ export function useOrderAccess(choice: OrderAccountChoice): OrderAccess {
     if (lastLinkState.current === link?.state) return;
     lastLinkState.current = link?.state;
     void queryClient.invalidateQueries({ queryKey: KIWOOM_KEYS_QUERY_KEY });
+    void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
   }, [link?.state, queryClient]);
   return orderAccessOf(choice, link, keys);
 }
@@ -103,22 +104,28 @@ export function useOrderData(
   useGatewayAccountUpdates(open ? account : null, () => {
     void client.invalidateQueries({ queryKey: [...ORDER_QUERY_KEY, scope] });
   });
-  const openOrders = useQuery({ queryKey: [...ORDER_QUERY_KEY, scope, "open"], queryFn: ({ signal }) => fetchOpenOrders(account, signal), enabled: open, refetchInterval: POLL_MS, staleTime: 0, retry: false });
-  const commands = useQuery({ queryKey: [...ORDER_QUERY_KEY, scope, "commands"], queryFn: ({ signal }) => fetchCommands(account, signal), enabled: open, refetchInterval: POLL_MS, staleTime: 0, retry: false });
+  const guardOrders = <T,>(run: () => Promise<T>): Promise<T> =>
+    run().catch((error: unknown) => {
+      invalidateOrdersOnStaleError(client, error);
+      throw error;
+    });
+  const openOrders = useQuery({ queryKey: [...ORDER_QUERY_KEY, scope, "open"], queryFn: ({ signal }) => guardOrders(() => fetchOpenOrders(account, signal)), enabled: open, refetchInterval: POLL_MS, staleTime: 0, retry: false });
+  const commands = useQuery({ queryKey: [...ORDER_QUERY_KEY, scope, "commands"], queryFn: ({ signal }) => guardOrders(() => fetchCommands(account, signal)), enabled: open, refetchInterval: POLL_MS, staleTime: 0, retry: false });
   const executions = useQuery({
     queryKey: [...ORDER_QUERY_KEY, scope, "executions"],
-    queryFn: async ({ signal }) => {
-      const data = await fetchExecutions(account, signal);
-      observeOrderExecutions(client, data);
-      return data;
-    },
+    queryFn: ({ signal }) =>
+      guardOrders(async () => {
+        const data = await fetchExecutions(account, signal);
+        observeOrderExecutions(client, data);
+        return data;
+      }),
     enabled: open,
     refetchInterval: POLL_MS * 3,
     staleTime: POLL_MS,
     retry: false,
   });
   const orderableEnabled = open && referencePrice !== null;
-  const buyable = useQuery({ queryKey: [...ORDERABLE_QUERY_KEY, scope, code, "buy"], queryFn: ({ signal }) => fetchOrderable(account, code, "buy", referencePrice!, signal), enabled: orderableEnabled, refetchInterval: POLL_MS * 3, staleTime: POLL_MS, retry: false });
+  const buyable = useQuery({ queryKey: [...ORDERABLE_QUERY_KEY, scope, code, "buy"], queryFn: ({ signal }) => guardOrders(() => fetchOrderable(account, code, "buy", referencePrice!, signal)), enabled: orderableEnabled, refetchInterval: POLL_MS * 3, staleTime: POLL_MS, retry: false });
   const balance = balanceState.data;
   const orders = openOrders.data?.orders;
   const writes = useSyncExternalStore(pendingWrites.subscribe, pendingWrites.snapshot);
@@ -128,6 +135,7 @@ export function useOrderData(
   const capacity = useMemo(() => ({ sellableQuantity: sellableQuantityOf(balance, code), buying: buyingPowerOf(buyable.data ?? null) }), [balance, buyable.data, code]);
 
   const problem: OrderDataProblem | null = (() => {
+    if (!open) return null;
     const failed: { readonly label: string; readonly updatedAt: number; readonly refetch: () => void }[] = [];
     if (openOrders.isError) failed.push({ label: "미체결 조회 실패", updatedAt: openOrders.dataUpdatedAt, refetch: () => { void openOrders.refetch(); } });
     if (commands.isError) failed.push({ label: "주문 상태 조회 실패", updatedAt: commands.dataUpdatedAt, refetch: () => { void commands.refetch(); } });
@@ -154,7 +162,7 @@ export function useOrderData(
     executions: executions.data?.executions ?? NONE,
     orderable: buyable.data ?? null,
     capacity,
-    buyableProblem: buyable.error?.message ?? null,
+    buyableProblem: open ? (buyable.error?.message ?? null) : null,
     problem,
     pending: writes,
   };

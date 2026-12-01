@@ -266,7 +266,7 @@ fn gaps_of(stock: &StockCoverage, handoff: Option<&(String, String, i64)>, timel
         let from_timeline = timelines.get(&Some(from.clone()));
         let to_timeline = timelines.get(&Some(to.clone()));
         let from_last = from_timeline.map_or(at_ms, |timeline| timeline.last_ms);
-        let resumed = to_timeline.map(|timeline| timeline.confirmations.iter().copied().find(|confirmed| *confirmed >= at_ms).unwrap_or(timeline.last_ms));
+        let resumed = to_timeline.and_then(|timeline| timeline.confirmations.iter().copied().find(|confirmed| *confirmed >= at_ms));
         let cut = resumed.unwrap_or(i64::MAX);
         let mut gaps: Vec<Gap> = from_timeline
             .into_iter()
@@ -274,11 +274,20 @@ fn gaps_of(stock: &StockCoverage, handoff: Option<&(String, String, i64)>, timel
             .filter(|gap| gap.from_ms < cut)
             .map(|gap| Gap { from_ms: gap.from_ms, to_ms: gap.to_ms.min(cut) })
             .collect();
-        if let (Some(resumed), Some(to_timeline)) = (resumed, to_timeline) {
-            if resumed > from_last {
-                gaps.push(Gap { from_ms: from_last, to_ms: resumed });
+        match (resumed, to_timeline) {
+            (Some(resumed), Some(to_timeline)) => {
+                if resumed > from_last {
+                    gaps.push(Gap { from_ms: from_last, to_ms: resumed });
+                }
+                gaps.extend(to_timeline.gaps.iter().filter(|gap| gap.from_ms >= resumed).copied());
             }
-            gaps.extend(to_timeline.gaps.iter().filter(|gap| gap.from_ms >= resumed).copied());
+            _ => {
+                if let Some(day_last_ms) = timelines.values().map(|timeline| timeline.last_ms).max()
+                    && from_last < day_last_ms
+                {
+                    gaps.push(Gap { from_ms: from_last, to_ms: day_last_ms });
+                }
+            }
         }
         return coalesce(gaps);
     }
@@ -300,4 +309,71 @@ fn coalesce(mut gaps: Vec<Gap>) -> Vec<Gap> {
         }
     }
     merged
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unconfirmed_handoff_keeps_source_gaps_and_records_gap_to_day_end() {
+        let mut timelines = KeyTimelines::new();
+        timelines.insert(
+            Some("collect-01".to_owned()),
+            KeyTimeline { last_ms: 50_000, confirmations: vec![1_000], gaps: Vec::new(), open_since: None },
+        );
+        timelines.insert(
+            Some("collect-02".to_owned()),
+            KeyTimeline {
+                last_ms: 5_000,
+                confirmations: vec![1_000],
+                gaps: vec![Gap { from_ms: 2_000, to_ms: 3_500 }],
+                open_since: None,
+            },
+        );
+        timelines.insert(
+            Some("spare-01".to_owned()),
+            KeyTimeline { last_ms: 3_000, confirmations: vec![1_000], gaps: Vec::new(), open_since: None },
+        );
+        let journal = vec![JournalFact::Handoff {
+            at: "2026-11-17T09:00:06+09:00".to_owned(),
+            at_ms: 6_000,
+            from: "collect-02".to_owned(),
+            to: "spare-01".to_owned(),
+            stocks: vec!["000050".to_owned()],
+        }];
+        let symbol_messages = BTreeMap::new();
+        let stocks = build_coverage(&CoverageInput { plan: None, journal: &journal, timelines: &timelines, symbol_messages: &symbol_messages });
+        assert_eq!(stocks.len(), 1);
+        assert_eq!(stocks[0].gaps, vec![Gap { from_ms: 2_000, to_ms: 3_500 }, Gap { from_ms: 5_000, to_ms: 50_000 }]);
+    }
+
+    #[test]
+    fn unconfirmed_handoff_without_target_timeline_merges_tail_gap_with_source_gap() {
+        let mut timelines = KeyTimelines::new();
+        timelines.insert(
+            Some("collect-01".to_owned()),
+            KeyTimeline { last_ms: 50_000, confirmations: vec![1_000], gaps: Vec::new(), open_since: None },
+        );
+        timelines.insert(
+            Some("collect-02".to_owned()),
+            KeyTimeline {
+                last_ms: 5_000,
+                confirmations: vec![1_000],
+                gaps: vec![Gap { from_ms: 4_000, to_ms: 5_000 }],
+                open_since: None,
+            },
+        );
+        let journal = vec![JournalFact::Handoff {
+            at: "2026-11-17T09:00:06+09:00".to_owned(),
+            at_ms: 6_000,
+            from: "collect-02".to_owned(),
+            to: "spare-01".to_owned(),
+            stocks: vec!["000050".to_owned()],
+        }];
+        let symbol_messages = BTreeMap::new();
+        let stocks = build_coverage(&CoverageInput { plan: None, journal: &journal, timelines: &timelines, symbol_messages: &symbol_messages });
+        assert_eq!(stocks.len(), 1);
+        assert_eq!(stocks[0].gaps, vec![Gap { from_ms: 4_000, to_ms: 50_000 }]);
+    }
 }

@@ -9,7 +9,7 @@ use std::fmt;
 pub use input::{Date, InputError, PriceBars, Stock};
 pub use metrics::{Metrics, MonthlyReturn};
 pub use sim::{ExitReason, Market, Simulation, Trade};
-pub use strategy::{AddRule, Costs, CrossValues, FrameInput, Rules, Signals, Size, Strategy, StrategyError, TakeLevel, Universe};
+pub use strategy::{AddRule, Costs, Fills, CrossValues, FrameInput, Rules, Signals, Size, Strategy, StrategyError, TakeLevel, Universe};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Report {
@@ -55,6 +55,21 @@ pub fn simulate(rules: &Rules, calendar: &[Date], stocks: Vec<(Stock, Signals)>)
         stock.validate(calendar.len()).map_err(BacktestError::Input)?;
     }
     simulate_markets(rules, calendar, stocks.into_iter().map(|(bars, signals)| Market { bars, signals }).collect(), &|| false)
+}
+
+pub fn ghost_rules(rules: &Rules) -> Rules {
+    Rules { costs: Costs::NONE, fills: Fills::NONE, ..rules.clone() }
+}
+
+pub fn simulate_with_ghost<B: PriceBars>(rules: &Rules, calendar: &[Date], mut markets: Vec<Market<B>>, should_stop: &dyn Fn() -> bool) -> Result<(Report, Simulation), BacktestError> {
+    input::validate_calendar(calendar).map_err(BacktestError::Input)?;
+    markets.sort_by(|a, b| a.bars.code().cmp(b.bars.code()));
+    let ghost = sim::simulate(&ghost_rules(rules), calendar, &markets, should_stop).ok_or(BacktestError::Stopped)?;
+    let simulation = sim::simulate(rules, calendar, &markets, should_stop).ok_or(BacktestError::Stopped)?;
+    let drawdown = metrics::drawdown(&simulation.equity);
+    let metrics = metrics::metrics(&simulation, rules.capital, rules.periods_per_year());
+    let monthly = metrics::monthly(&simulation.dates, &simulation.equity, rules.capital);
+    Ok((Report { simulation, drawdown, metrics, monthly }, ghost))
 }
 
 pub fn simulate_markets<B: PriceBars>(rules: &Rules, calendar: &[Date], mut markets: Vec<Market<B>>, should_stop: &dyn Fn() -> bool) -> Result<Report, BacktestError> {

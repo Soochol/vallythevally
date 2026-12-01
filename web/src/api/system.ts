@@ -19,7 +19,7 @@ import type { OrdersSwitchInput } from "./generated/OrdersSwitchInput";
 import type { PublicIpCheck } from "./generated/PublicIpCheck";
 import type { RegisteredIpInput } from "./generated/RegisteredIpInput";
 import { gatewayRuntime } from "../gateway/start";
-import { getJson, putJson, sendJson, sendNoContent } from "./http";
+import { ApiRequestError, getJson, putJson, sendJson, sendNoContent } from "./http";
 
 export async function loadKiwoomLink(signal?: AbortSignal): Promise<void> {
   if (isPublicMode()) return;
@@ -56,19 +56,20 @@ export function useSystemSettings() {
 
 const KIWOOM = "/api/system/kiwoom";
 
-async function applyLink(run: () => Promise<KiwoomLinkStatus>): Promise<void> {
+async function applyLink(queryClient: QueryClient | undefined, run: () => Promise<KiwoomLinkStatus>): Promise<void> {
   const pushesAtRequest = useKiwoomLinkStore.getState().pushes;
   useKiwoomLinkStore.getState().receiveSnapshot(await run(), pushesAtRequest);
+  void queryClient?.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
 }
 
 const post = (path: string, body: unknown = {}) => sendJson<KiwoomLinkStatus>("POST", path, JSON.stringify(body));
 
-export const saveKiwoomKey = (input: KiwoomKeyInput) => applyLink(() => putJson<KiwoomLinkStatus>(`${KIWOOM}/key`, input));
-export const deleteKiwoomKey = () => applyLink(() => sendJson<KiwoomLinkStatus>("DELETE", `${KIWOOM}/key`, "{}"));
-export const connectKiwoom = (input: KiwoomConnectInput) => applyLink(() => post(`${KIWOOM}/connect`, input));
-export const disconnectKiwoom = () => applyLink(() => post(`${KIWOOM}/disconnect`));
+export const saveKiwoomKey = (queryClient: QueryClient | undefined, input: KiwoomKeyInput) => applyLink(queryClient, () => putJson<KiwoomLinkStatus>(`${KIWOOM}/key`, input));
+export const deleteKiwoomKey = (queryClient: QueryClient | undefined) => applyLink(queryClient, () => sendJson<KiwoomLinkStatus>("DELETE", `${KIWOOM}/key`, "{}"));
+export const connectKiwoom = (queryClient: QueryClient | undefined, input: KiwoomConnectInput) => applyLink(queryClient, () => post(`${KIWOOM}/connect`, input));
+export const disconnectKiwoom = (queryClient: QueryClient | undefined) => applyLink(queryClient, () => post(`${KIWOOM}/disconnect`));
 export const restartRealtime = () => sendNoContent("POST", "/api/system/realtime/restart", "{}");
-export const recheckKiwoomTokenFile = () => applyLink(() => post(`${KIWOOM}/recheck-token-file`));
+export const recheckKiwoomTokenFile = (queryClient: QueryClient | undefined) => applyLink(queryClient, () => post(`${KIWOOM}/recheck-token-file`));
 export async function saveRegisteredIp(input: RegisteredIpInput): Promise<void> {
   const { registeredIp } = await putJson<KiwoomLinkStatus>(`${KIWOOM}/registered-ip`, input);
   const current = useKiwoomLinkStore.getState().kiwoom;
@@ -99,6 +100,16 @@ export const disconnectKiwoomKey = (keyId: string) => sendJson<KiwoomKeyList>("P
 
 const ORDERS = "/api/system/orders";
 export const ORDERS_QUERY_KEY = ["system", "orders"] as const;
+
+export function isOrdersStatusStaleError(error: unknown): boolean {
+  return error instanceof ApiRequestError && (error.reason === "account_changed" || error.reason === "orders_off");
+}
+
+export function invalidateOrdersOnStaleError(queryClient: QueryClient, error: unknown): void {
+  if (isOrdersStatusStaleError(error)) {
+    void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
+  }
+}
 
 const gatewayOrders = () => gatewayRuntime()?.orders ?? null;
 

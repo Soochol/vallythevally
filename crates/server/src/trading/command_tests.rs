@@ -1005,3 +1005,123 @@ async fn mock_environment_allows_krx_market_and_best_limit_and_refuses_non_krx()
         ]
     );
 }
+
+#[tokio::test]
+async fn same_command_id_for_a_different_account_is_rejected_as_different_request() {
+    let f = on().await;
+    let journal = f.state.accounts.market().journal.clone();
+    let first = Prepared {
+        command_id: "cmd-acct-ref-01".into(),
+        account_ref: "acct-a".into(),
+        kind: OrderCommandKind::Buy,
+        order_type: Some(crate::api::OrderType::Limit),
+        code: Some("005930".into()),
+        venue: Some(domain::Venue::Krx),
+        quantity: Some(1),
+        price: Some(71_000),
+        target_order_no: None,
+    };
+    assert!(matches!(journal.begin(&first, 1).await.unwrap(), Begun::Created(_)));
+    let same = Prepared { account_ref: "acct-a".into(), command_id: "cmd-acct-ref-01".into(), code: Some("005930".into()), ..first };
+    assert!(matches!(journal.begin(&same, 2).await.unwrap(), Begun::Existing { command, .. } if command.account_ref == "acct-a"));
+    let other = Prepared { account_ref: "acct-b".into(), command_id: "cmd-acct-ref-01".into(), code: Some("005930".into()), ..same };
+    assert!(matches!(journal.begin(&other, 3).await.unwrap(), Begun::DifferentRequest));
+    let batch = PreparedBatch { batch_id: "batch-acct-ref-01".into(), account_ref: "acct-b".into(), code: "005930".into(), side: crate::api::OrderSide::Buy, price: 71_000 };
+    assert!(matches!(journal.begin_batch(&batch, &[other], 4).await.unwrap(), BatchBegun::DifferentRequest));
+}
+
+#[tokio::test]
+async fn run_one_skips_execution_when_journal_left_prepared_while_waiting_for_turn() {
+    let f = on().await;
+    let trading = f.state.accounts.market().clone();
+    let account_ref = trading.enabled_record().unwrap().account_ref.unwrap();
+    let turn = trading.turns.lock().unwrap().entry(account_ref).or_default().clone();
+    let held = turn.lock().await;
+    let pending = tokio::spawn({
+        let app = f.app.clone();
+        async move { order(&app, PLACE, buy("cmd-turn-stale1", 1, 71_000)).await }
+    });
+    for _ in 0..50 {
+        if trading.journal.get("cmd-turn-stale1").await.unwrap().is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(trading.journal.get("cmd-turn-stale1").await.unwrap().unwrap().state, OrderCommandState::Prepared);
+    trading.journal.reject("cmd-turn-stale1", crate::api::OrderRejectReason::NotSent, 100).await.unwrap();
+    drop(held);
+    let (code, reply) = pending.await.unwrap();
+    assert_eq!((code, reply["state"].clone(), reply["reason"].clone()), (StatusCode::OK, json!("rejected"), json!("not_sent")));
+    assert!(writes(&f).is_empty());
+}
+
+#[tokio::test]
+async fn reconcile_and_cancel_batch_reject_when_account_changes_before_completing() {
+    let f = on().await;
+    *f.mode.lock().unwrap() = WriteMode::Timeout;
+    let (_, unknown) = order(&f.app, PLACE, buy("cmd-rec-chg001", 1, 71_000)).await;
+    assert_eq!(unknown["state"], "unknown");
+    *f.mode.lock().unwrap() = WriteMode::Accept;
+
+    let trading = f.state.accounts.market().clone();
+    let account_ref_a = trading.enabled_record().unwrap().account_ref.unwrap();
+    let turn = trading.turns.lock().unwrap().entry(account_ref_a.clone()).or_default().clone();
+    let held = turn.lock().await;
+    let reconciling = tokio::spawn({
+        let trading = trading.clone();
+        async move { trading.reconcile().await }
+    });
+    let batching = tokio::spawn({
+        let trading = trading.clone();
+        async move {
+            trading
+                .cancel_batch(crate::api::OrderCancelBatchInput {
+                    batch_id: "batch-chg-0001".into(),
+                    account: None,
+                    code: "005930".into(),
+                    side: crate::api::OrderSide::Buy,
+                    price: 71_000,
+                })
+                .await
+        }
+    });
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+
+    let (code, _) = call(&f.app, "PUT", "/api/system/orders", Some(json!({"enabled": false}))).await;
+    assert_eq!(code, StatusCode::OK);
+    *f.account.lock().unwrap() = super::tests::OTHER_ACCOUNT.to_owned();
+    assert_eq!(enable(&f.app, "02").await.0, StatusCode::OK);
+    drop(held);
+
+    assert!(matches!(reconciling.await.unwrap(), Err(super::TradingError::AccountChanged)));
+    assert!(matches!(batching.await.unwrap(), Err(super::TradingError::AccountChanged)));
+    assert_eq!(trading.journal.blocking_unknown(&account_ref_a).await.unwrap(), 1);
+    let batch = PreparedBatch { batch_id: "batch-chg-0001".into(), account_ref: account_ref_a, code: "005930".into(), side: crate::api::OrderSide::Buy, price: 71_000 };
+    assert!(trading.journal.existing_batch(&batch).await.unwrap().is_none());
+    assert_eq!(writes(&f).len(), 1);
+}
+
+#[tokio::test]
+async fn reconcile_rejects_when_account_changes_mid_reconcile() {
+    let f = fixture_with(Duration::from_millis(80), Duration::ZERO).await;
+    assert_eq!(enable(&f.app, "01").await.0, StatusCode::OK);
+    *f.mode.lock().unwrap() = WriteMode::Timeout;
+    let (_, unknown) = order(&f.app, PLACE, buy("cmd-mid-chg001", 1, 71_000)).await;
+    assert_eq!(unknown["state"], "unknown");
+    *f.mode.lock().unwrap() = WriteMode::Accept;
+
+    let trading = f.state.accounts.market().clone();
+    let account_ref_a = trading.enabled_record().unwrap().account_ref.unwrap();
+    let reconciling = tokio::spawn({
+        let trading = trading.clone();
+        async move { trading.reconcile().await }
+    });
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    *f.account.lock().unwrap() = super::tests::OTHER_ACCOUNT.to_owned();
+    assert_eq!(enable(&f.app, "02").await.0, StatusCode::OK);
+
+    assert!(matches!(reconciling.await.unwrap(), Err(super::TradingError::AccountChanged)));
+    assert_eq!(trading.journal.blocking_unknown(&account_ref_a).await.unwrap(), 1);
+}

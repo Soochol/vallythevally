@@ -1711,3 +1711,43 @@ test("보내는 중에 미체결을 다시 읽어도 같은 가격 보내는 중
   await expect(page.getByTestId("summary-remaining")).toHaveText("남은 40");
   held.reply({ body: commandOf("sell", { price: 70_800, quantity: 30 }) });
 });
+
+test("100만원대 고가 ETF 전체 호가는 5원 틱 전 구간을 가상화해 기준가 가운데 정렬·매수/매도 구분·상하한 도달이 된다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario);
+  const etfPrice = 1_000_000;
+  const etfBook = {
+    symbol: CODE,
+    asks: Array.from({ length: 10 }, (_, i) => ({ price: etfPrice + 5 * (i + 1), quantity: 10 + i })),
+    bids: Array.from({ length: 10 }, (_, i) => ({ price: etfPrice - 5 * i, quantity: 20 + i })),
+    totalAskQuantity: 1000,
+    totalBidQuantity: 3000,
+    afterHoursAskQuantity: null,
+    afterHoursBidQuantity: null,
+    bookTime: null,
+    expected: null,
+  };
+  scenario.reply(`/api/symbols/${CODE}`, { body: { code: CODE, name: "금리ETF", kind: "etf", market: "kospi", nxtEnabled: false } });
+  await openOrderWindow(page, scenario, false, "krx", { upper: 1_300_000, lower: 700_000 }, false, etfBook);
+  lastTrade(scenario, etfPrice);
+  await page.getByTestId("order-explorer").click();
+  await expect(page.getByTestId("order-explorer")).toHaveAttribute("aria-pressed", "true");
+
+  const ladder = page.getByTestId("order-ladder");
+  const current = cellAt(page, "buy", etfPrice);
+  await expect(current).toBeVisible();
+  const area = (await ladder.boundingBox())!;
+  const middle = (await current.boundingBox())!;
+  expect(Math.abs(middle.y + middle.height / 2 - (area.y + area.height / 2))).toBeLessThan(30);
+
+  await expect(page.locator('.mw-lr[data-price="1000005"]')).toHaveAttribute("data-side", "ask");
+  await expect(page.locator('.mw-lr[data-price="1000000"]')).toHaveAttribute("data-side", "bid");
+  const rendered = await ladderRows(page).count();
+  expect(rendered).toBeGreaterThan(20);
+  expect(rendered).toBeLessThan(200);
+
+  await scrollLadder(page, "end");
+  await expect(cellAt(page, "buy", 700_000)).toBeVisible();
+  await scrollLadder(page, 0);
+  await expect(cellAt(page, "sell", 1_300_000)).toBeVisible();
+});

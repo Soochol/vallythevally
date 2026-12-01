@@ -529,6 +529,29 @@ impl MarketHub {
         quotes::effective_book_venue(feed.requested_venue, self.directory.borrow().as_ref().and_then(|dir| dir.get(feed.symbol)).map(|info| info.nxt_enabled))
     }
 
+    fn evict_unknown_feeds(&mut self) {
+        let Some(dir) = self.directory.borrow().clone() else {
+            return;
+        };
+        let unknown: Vec<(ConnId, SubId, FeedSub)> = self
+            .conns
+            .iter()
+            .flat_map(|(&conn, c)| c.feeds.iter().map(move |(sub, &feed)| (conn, sub, feed)))
+            .filter(|(_, _, feed)| matches!(feed.symbol, Symbol::Stock(_)) && dir.get(feed.symbol).is_none())
+            .map(|(conn, sub, feed)| (conn, sub.clone(), feed))
+            .collect();
+        for (conn, sub, feed) in unknown {
+            if let Some(c) = self.conns.get_mut(&conn) {
+                c.feeds.remove(&sub);
+                c.outbox.forget_feed(&sub);
+            }
+            let holder = feed.holder(conn, &sub);
+            self.manager.forget(feed.symbol, &holder);
+            self.rejected.remove(&holder);
+            push(&self.conns, &mut self.closing, conn, ServerMessage::SubError { sub: sub.0, code: SubErrorCode::UnknownSymbol });
+        }
+    }
+
     fn resettle_book_venues(&mut self, now: KstTime) {
         let moved: Vec<(ConnId, SubId, FeedSub, Venue)> = self
             .conns
@@ -1523,6 +1546,7 @@ impl MarketHub {
         }
         if self.directory.has_changed().unwrap_or(false) {
             self.directory.borrow_and_update();
+            self.evict_unknown_feeds();
             self.resettle_book_venues(now);
             let conns: Vec<ConnId> = self.conns.keys().copied().collect();
             for conn in conns {
@@ -4058,6 +4082,51 @@ mod tests {
         tokio::time::sleep(Duration::from_secs(2)).await;
         let msgs = out.take(true).messages;
         assert!(desired_kinds(&h, samsung_symbol()).contains(&StreamKind::Book(Venue::Combined)), "옛 통합 0D는 30초 유예 뒤 REMOVE: desired={:?} msgs={msgs:?}", desired_kinds(&h, samsung_symbol()));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unlisted_stock_feed_subscribed_before_the_directory_loads_is_evicted_when_it_loads() {
+        let h = std_harness_before_the_directory();
+        live(&h).await;
+        let (conn, out) = connect(&h).await;
+        for i in 0..REALTIME_LIMIT - 1 {
+            h.hub.subscribe_feed(conn, sub(&format!("f{i}")), Symbol::parse(&listed_filler(i)).unwrap(), FeedKind::Trades, Venue::Combined);
+        }
+        let unlisted = Symbol::parse("999999").unwrap();
+        h.hub.subscribe_feed(conn, sub("bad"), unlisted, FeedKind::Trades, Venue::Combined);
+        h.hub.subscribe_feed(conn, sub("wait"), samsung_symbol(), FeedKind::Trades, Venue::Combined);
+        settle().await;
+        let initial = out.take(true).messages;
+        assert!(initial.contains(&feed_subscribed("bad", FeedKind::Trades)), "{initial:?}");
+        assert!(initial.contains(&sub_error("wait", SubErrorCode::RealtimeLimit)), "{initial:?}");
+        assert!(h.desired.borrow().contains_key(&unlisted));
+
+        h.events
+            .send(StreamEvent::Tick {
+                tick: RealTick {
+                    symbol: unlisted,
+                    hhmmss: TimeOfDay::hms(9, 0, 51).unwrap(),
+                    price: won(10_000),
+                    qty: Volume(1),
+                    side: Some(TradeSide::Buy),
+                    exchange: Some(Exchange::Krx),
+                    day: None,
+                    strength_centi: None,
+                    same_time_ratio_centi: None,
+                },
+                received_at: h.clock.now(),
+            })
+            .await
+            .unwrap();
+        settle().await;
+        h.symbols.replace(listed_directory());
+        tokio::time::sleep(Duration::from_secs(2)).await;
+
+        let msgs = out.take(true).messages;
+        assert!(msgs.contains(&sub_error("bad", SubErrorCode::UnknownSymbol)), "{msgs:?}");
+        assert!(!msgs.iter().any(|m| matches!(m, ServerMessage::FeedTrades { sub, .. } if sub == "bad")), "{msgs:?}");
+        assert!(msgs.contains(&feed_subscribed("wait", FeedKind::Trades)), "{msgs:?}");
+        assert!(!h.desired.borrow().contains_key(&unlisted));
     }
 
     #[tokio::test(start_paused = true)]

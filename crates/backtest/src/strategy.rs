@@ -23,6 +23,18 @@ pub struct AddRule {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fills {
+    pub volume_share: f64,
+    pub price_limits: bool,
+    pub halted: bool,
+}
+
+impl Fills {
+    pub const DEFAULT: Fills = Fills { volume_share: 0.05, price_limits: true, halted: true };
+    pub const NONE: Fills = Fills { volume_share: f64::INFINITY, price_limits: false, halted: true };
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TakeLevel {
     pub pct: f64,
     pub portion: f64,
@@ -56,6 +68,7 @@ pub struct Rules {
     pub universe: Option<Universe>,
     pub add: Option<AddRule>,
     pub rebalance: Option<Every>,
+    pub fills: Fills,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -174,6 +187,7 @@ impl Strategy {
         scalars.run_scalars()?;
         let number = |id: ExprId| match scalars.column(id) {
             Some(Column::Number(v)) => *v,
+            Some(Column::Bool(b)) => f64::from(u8::from(*b)),
             _ => f64::NAN,
         };
         let mut rules = Rules {
@@ -192,6 +206,7 @@ impl Strategy {
             universe: None,
             add: None,
             rebalance: None,
+            fills: Fills::DEFAULT,
         };
         let mut filter = None;
         let (mut add_when, mut sizing, mut hold) = (None, None, None);
@@ -268,6 +283,9 @@ impl Strategy {
                     }
                     add_when = Some(*when);
                     rules.add = Some(AddRule { size, max_adds: adds as usize });
+                }
+                Action::Fills { volume_share, price_limits, halted } => {
+                    rules.fills = Fills { volume_share: percent("`fills`의 `volume_share`", number(*volume_share))?, price_limits: number(*price_limits) != 0.0, halted: number(*halted) != 0.0 };
                 }
                 Action::Rebalance { every, hold: keep } => {
                     rules.rebalance = Some(*every);
