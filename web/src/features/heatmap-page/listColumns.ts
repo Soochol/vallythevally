@@ -33,6 +33,17 @@ function fill(lines: readonly number[], capacity: number): number[][] {
   return columns;
 }
 
+export function keepColumns(keys: readonly string[], columnOf: ReadonlyMap<string, number>, count: number): number[][] | null {
+  if (keys.length !== columnOf.size) return null;
+  const columns: number[][] = Array.from({ length: Math.max(1, count) }, () => []);
+  for (const [index, key] of keys.entries()) {
+    const column = columnOf.get(key);
+    if (column === undefined || column >= columns.length) return null;
+    columns[column]!.push(index);
+  }
+  return columns;
+}
+
 export function balanceColumns(lines: readonly number[], count: number): number[][] {
   const columnCount = Math.max(1, count);
   let low = Math.max(0, ...lines);

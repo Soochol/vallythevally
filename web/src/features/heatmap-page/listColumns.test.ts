@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { balanceColumns, groupLines, LIST_COLUMN_MIN_PX, planListColumns } from "./listColumns";
+import { balanceColumns, groupLines, keepColumns, LIST_COLUMN_MIN_PX, planListColumns } from "./listColumns";
 
 const heights = (lines: readonly number[], columns: number[][]) => columns.map((column) => column.reduce((sum, index) => sum + lines[index]!, 0));
 
@@ -31,6 +31,25 @@ describe("balanceColumns", () => {
 
   test("가장 높은 그룹 하나가 열 높이의 하한이다", () => {
     expect(balanceColumns([30, 1, 1, 1], 2)).toEqual([[0], [1, 2, 3]]);
+  });
+});
+
+describe("keepColumns", () => {
+  const columnOf = new Map([["a", 0], ["b", 0], ["c", 1], ["d", 1]]);
+
+  test("순서가 바뀌어도 그룹마다 놓였던 열에 두고 열 안에서만 새 순서를 따른다", () => {
+    expect(keepColumns(["d", "a", "c", "b"], columnOf, 2)).toEqual([[1, 3], [0, 2]]);
+  });
+
+  test("그룹이 늘거나 빠지거나 열 수가 줄면 지킬 수 없다", () => {
+    expect(keepColumns(["a", "b", "c", "d", "e"], columnOf, 2)).toBeNull();
+    expect(keepColumns(["a", "b", "c"], columnOf, 2)).toBeNull();
+    expect(keepColumns(["a", "b", "c", "x"], columnOf, 2)).toBeNull();
+    expect(keepColumns(["a", "b", "c", "d"], columnOf, 1)).toBeNull();
+  });
+
+  test("열 수가 늘면 남는 열은 비운다", () => {
+    expect(keepColumns(["a", "b", "c", "d"], columnOf, 3)).toEqual([[0, 1], [2, 3], []]);
   });
 });
 

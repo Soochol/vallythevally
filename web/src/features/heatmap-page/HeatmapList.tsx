@@ -16,7 +16,7 @@ import { boardRows, sortRows, type SnapshotRow } from "./arrange";
 import { BreadthBar } from "./HeatmapGroup";
 import type { HeatmapSection } from "./HeatmapPage";
 import { filterThemeRows, normalizeSearchQuery } from "./search";
-import { balanceColumns, groupLines, type ListLayout, planListColumns } from "./listColumns";
+import { balanceColumns, groupLines, keepColumns, type ListLayout, planListColumns } from "./listColumns";
 import type { HeatmapSettings } from "./settings";
 import { rateIntensityLevel } from "./themeInlineEdit";
 import { TileMenu, type TileMenuState } from "./TileMenu";
@@ -881,16 +881,17 @@ export function HeatmapList({ sections, settings, names, themes, query, edit, on
     return matched.length > 0 || section.title.toLowerCase().includes(needle) ? [{ section, rows: matched }] : [];
   }), [sections, names, settings.sort, needle]);
 
+  const editing = addingId !== null || renamingId !== null || deletingId !== null || draggingStock;
   const groupKeys = visible.map(({ section }) => section.key).join("\n");
   const lineText = visible.map(({ rows }) => groupLines(rows.length)).join(",");
-  const heldColumns = useRef<{ groupKeys: string; count: number; columns: number[][] } | null>(null);
+  const columnOfKey = useRef<ReadonlyMap<string, number>>(new Map());
   const columns = useMemo(() => {
-    const held = heldColumns.current;
-    if (addingId !== null && held && held.groupKeys === groupKeys && held.count === plan.count) return held.columns;
-    const next = balanceColumns(lineText === "" ? [] : lineText.split(",").map(Number), plan.count);
-    heldColumns.current = { groupKeys, count: plan.count, columns: next };
+    const keys = groupKeys === "" ? [] : groupKeys.split("\n");
+    const kept = editing ? keepColumns(keys, columnOfKey.current, plan.count) : null;
+    const next = kept ?? balanceColumns(lineText === "" ? [] : lineText.split(",").map(Number), plan.count);
+    columnOfKey.current = new Map(next.flatMap((column, columnIndex) => column.map((index) => [keys[index]!, columnIndex] as const)));
     return next;
-  }, [addingId, groupKeys, lineText, plan.count]);
+  }, [editing, groupKeys, lineText, plan.count]);
 
   const noMatch = needle !== "" && visible.length === 0;
 

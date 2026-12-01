@@ -337,6 +337,40 @@ test("다른 테마를 접거나 종목 추가가 열린 동안 종목을 넣어
   await expect.poll(columnsOf).toEqual([["t0", "t1", "t2"], ["t3"]]);
 });
 
+test("등락률 순서에서 종목을 넣어 테마 순서가 바뀌어도 종목 추가가 열린 동안 그룹은 제 열에 남고 닫으면 새 순서로 다시 나눈다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 900, height: 900 });
+  const themes = { revision: 100, themes: [
+    { id: "t0", name: "테마0", symbols: ["005930"] },
+    { id: "t1", name: "테마1", symbols: ["000660"] },
+    { id: "t2", name: "테마2", symbols: ["028260"] },
+    { id: "t3", name: "테마3", symbols: ["086520"] },
+  ] };
+  seedHeatmapThemes(scenario, {
+    "005930": { rate: 4, traded: 10_000 },
+    "000660": { rate: 3, traded: 10_000 },
+    "028260": { rate: 2, traded: 10_000 },
+    "086520": { rate: 1, traded: 10_000 },
+    "000810": { rate: 20, traded: 900_000 },
+  }, themes);
+  await page.goto("/heatmap");
+  const columnsOf = () => main(page).locator(".hm-list-groups").evaluate((el) => [...el.querySelectorAll(":scope > .hm-list-col")].map((col) => [...col.querySelectorAll(":scope > .hm-list-group")].map((group) => group.getAttribute("data-group"))));
+  await expect.poll(columnsOf).toEqual([["t0", "t1"], ["t2", "t3"]]);
+
+  await listGroup(page, "테마3").locator(".hm-list-head").hover();
+  await listGroup(page, "테마3").getByRole("button", { name: "테마3 종목 추가" }).click();
+  const input = listGroup(page, "테마3").getByRole("searchbox", { name: "테마3 종목 검색" });
+  await input.fill("삼성화재");
+  await input.evaluate((el) => el.setAttribute("data-probe", ""));
+  await listGroup(page, "테마3").getByRole("button", { name: /삼성화재/ }).click();
+  await expect(listGroup(page, "테마3").locator(".hm-list-row")).toHaveCount(2);
+  await expect.poll(columnsOf).toEqual([["t0", "t1"], ["t3", "t2"]]);
+  await expect(input).toHaveValue("삼성화재");
+  await expect(input).toHaveAttribute("data-probe", "");
+
+  await listGroup(page, "테마3").getByRole("button", { name: "종목 추가 닫기" }).click();
+  await expect.poll(columnsOf).toEqual([["t3", "t0"], ["t1", "t2"]]);
+});
+
 test.describe("휴대폰 리스트 보기", () => {
   test.use(PHONE);
 
