@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { densityStep } from "../src/persist/density";
+import type { FixtureReply } from "./fixtures/scenario";
 import { HEATMAP_TABLE, heatmapQuote, seedHeatmapThemes, type HeatmapTable } from "./fixtures/heatmap-data";
 import { cell, expect, pollSaved, test, withFirstChart, type Scenario } from "./harness";
 import { expectInputsReadable, expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
@@ -163,6 +164,35 @@ test("현재가 요청이 끝나기 전에도 행은 보드의 현재가를 보�
   scenario.live.emit({ type: "quotes", venue: "combined", quotes: [{ ...heatmapQuote("000660", { rate: 6.5, traded: 500_000 }, "realtime"), price: 215_000 }] });
   await expect(row(page, "000660").locator(".hm-list-price")).toHaveText("215,000");
   await expect(row(page, "000660")).toContainText("+6.50%");
+});
+
+test("200종목을 넘는 현재가는 먼저 온 청크부터 보이고 실패한 청크만 다시 묻는다", async ({ page, scenario }) => {
+  const codes = Array.from({ length: 220 }, (_, i) => String(900_000 + i * 10));
+  const rows: HeatmapTable = Object.fromEntries(codes.map((code, i) => [code, { rate: 1, traded: 1_000 + i }]));
+  const themes = Array.from({ length: 4 }, (_, t) => ({ id: `bulk-${t}`, name: `묶음${t}`, symbols: codes.slice(t * 55, t * 55 + 55) }));
+  seedHeatmapThemes(scenario, rows, { revision: 100, themes });
+  const asked: string[][] = [];
+  let failSecond: (reply: FixtureReply) => void = () => {};
+  const secondChunk = new Promise<FixtureReply>((resolve) => { failSecond = resolve; });
+  scenario.on("/api/quotes", (request) => {
+    const symbols = (new URL(request.url()).searchParams.get("symbols") ?? "").split(",");
+    asked.push(symbols);
+    const shortPages = asked.filter((page) => page.length < 200).length;
+    if (symbols.length < 200 && shortPages === 1) return secondChunk;
+    return { body: symbols.map((symbol) => ({ ...heatmapQuote(symbol, rows[symbol]!), price: 101_007 })) };
+  });
+  await page.goto("/heatmap?sort=custom");
+  await expect.poll(() => asked.length).toBe(2);
+  const first = asked.find((page) => page.length === 200)!;
+  const second = asked.find((page) => page.length === 20)!;
+  await expect(row(page, first[0]!).locator(".hm-list-price")).toHaveText("101,007");
+  await row(page, second[0]!).scrollIntoViewIfNeeded();
+  await expect(row(page, second[0]!).locator(".hm-list-price")).toHaveText("101,000");
+
+  failSecond({ status: 503, body: { error: { code: "kiwoom_unavailable", message: "요청이 많습니다", reason: "rate_limited", retryAt: Math.floor(scenario.now / 1000), manualActionRequired: false } } });
+  await expect.poll(() => asked.length).toBe(3);
+  expect(asked[2]).toEqual(second);
+  await expect(row(page, second[0]!).locator(".hm-list-price")).toHaveText("101,007");
 });
 
 test("리스트 행을 누르면 고른 연동 색 차트에 종목이 열리고 작업 영역으로 간다", async ({ page, scenario }) => {

@@ -12,9 +12,9 @@ function setup() {
       },
       onQuotes: () => () => {},
     },
-    fetchQuotes: (symbols) => {
+    fetchQuotePages: (symbols) => {
       fetches.push([...symbols]);
-      return Promise.resolve([]);
+      return [{ symbols, quotes: Promise.resolve([]) }];
     },
   });
   return { book, watches, fetches };

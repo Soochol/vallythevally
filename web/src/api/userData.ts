@@ -21,13 +21,23 @@ export const fetchLayout = (id: string, signal?: AbortSignal) => getJson<Layout>
 export const fetchUiState = (signal?: AbortSignal) => getJson<unknown>(UI_STATE_PATH, signal);
 export const fetchWatchlists = (signal?: AbortSignal) => getJson<Watchlists>(WATCHLISTS_PATH, signal);
 
-export async function fetchQuotes(symbols: readonly SymbolCode[], venue: Venue, signal?: AbortSignal): Promise<Quote[]> {
+export interface QuotePage {
+  readonly symbols: readonly SymbolCode[];
+  readonly quotes: Promise<Quote[]>;
+}
+
+export function fetchQuotePages(symbols: readonly SymbolCode[], venue: Venue, signal?: AbortSignal): QuotePage[] {
   if (isPublicMode()) return [];
-  const chunks: SymbolCode[][] = [];
-  for (let i = 0; i < symbols.length; i += QUOTES_MAX_SYMBOLS) chunks.push(symbols.slice(i, i + QUOTES_MAX_SYMBOLS));
-  const pages = await Promise.all(
-    chunks.map((c) => getJson<Quote[]>(`/api/quotes?symbols=${c.map(encodeURIComponent).join(",")}&venue=${venue}`, signal)),
-  );
+  const pages: QuotePage[] = [];
+  for (let i = 0; i < symbols.length; i += QUOTES_MAX_SYMBOLS) {
+    const chunk = symbols.slice(i, i + QUOTES_MAX_SYMBOLS);
+    pages.push({ symbols: chunk, quotes: getJson<Quote[]>(`/api/quotes?symbols=${chunk.map(encodeURIComponent).join(",")}&venue=${venue}`, signal) });
+  }
+  return pages;
+}
+
+export async function fetchQuotes(symbols: readonly SymbolCode[], venue: Venue, signal?: AbortSignal): Promise<Quote[]> {
+  const pages = await Promise.all(fetchQuotePages(symbols, venue, signal).map((page) => page.quotes));
   return pages.flat();
 }
 
