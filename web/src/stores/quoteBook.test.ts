@@ -646,4 +646,105 @@ describe("QuoteBook", () => {
       expect(book.get("005930").quote?.volume).toBe(450_000);
     });
   });
+
+  describe("prime", () => {
+    test("보이는 범위 밖 종목은 실시간 구독 없이 REST로 stale 값을 미리 채우고, 범위에 들어오면 REST로 새로 고친다", async () => {
+      const { book, watches, fetches, price } = setup();
+      book.lease(["005930"]);
+      book.prime(["005930", "000660", "035420"]);
+      await settle();
+      expect(watches).toEqual([["005930"]]);
+      expect(fetches.map((f) => f.symbols)).toEqual([["005930"], ["000660", "035420"]]);
+
+      fetches[1]!.resolve([quote("000660", 180_000, "polled"), quote("035420", 200_000, "polled")]);
+      await settle();
+      expect(book.get("000660")).toEqual({ quote: quote("000660", 180_000, "polled"), limited: false, stale: true });
+
+      book.lease(["000660"]);
+      await settle();
+      expect(watches.at(-1)).toEqual(["005930", "000660"]);
+      expect(fetches.map((f) => f.symbols).at(-1)).toEqual(["000660"]);
+      fetches.at(-1)!.resolve([quote("000660", 181_000, "polled")]);
+      await settle();
+      expect(book.get("000660")).toEqual({ quote: quote("000660", 181_000, "polled"), limited: false, stale: false });
+      expect(price("035420")).toBe(200_000);
+    });
+
+    test("늦게 온 prime 응답은 실시간 값을 덮지 않는다", async () => {
+      const { book, fetches, price, realtime } = setup();
+      book.prime(["005930"]);
+      await settle();
+      book.lease(["005930"]);
+      await settle();
+      realtime(quote("005930", 72_000));
+      fetches[0]!.resolve([quote("005930", 70_000, "polled")]);
+      await settle();
+      expect(price("005930")).toBe(72_000);
+      expect(book.get("005930").stale).toBe(false);
+    });
+
+    test("이미 값이 있거나 묻는 중인 종목은 다시 묻지 않는다", async () => {
+      const { book, fetches } = setup();
+      book.prime(["005930", "000660"]);
+      await settle();
+      book.prime(["005930", "000660", "035420"]);
+      await settle();
+      expect(fetches.map((f) => f.symbols)).toEqual([["005930", "000660"], ["035420"]]);
+      fetches[0]!.resolve([quote("005930", 71_000, "polled"), quote("000660", 180_000, "polled")]);
+      await settle();
+      book.lease(["IDX:001"]);
+      await settle();
+      expect(fetches.map((f) => f.symbols).at(-1)).toEqual(["IDX:001"]);
+    });
+
+    test("거래소를 바꾸면 범위 밖 종목도 새 거래소로 다시 채우고, 옛 거래소 응답은 버린다", async () => {
+      const { book, fetches, price } = setup();
+      book.prime(["000660"]);
+      await settle();
+      book.setVenue("krx");
+      expect(fetches.map((f) => [f.venue, f.symbols])).toEqual([["combined", ["000660"]], ["krx", ["000660"]]]);
+      fetches[0]!.resolve([quote("000660", 180_000, "polled")]);
+      await settle();
+      expect(price("000660")).toBeUndefined();
+      fetches[1]!.resolve([{ ...quote("000660", 179_500, "polled"), venue: "krx" }]);
+      await settle();
+      expect(price("000660")).toBe(179_500);
+    });
+
+    test("실패한 prime은 retry 규칙대로 아직 비어 있는 종목만 다시 묻는다", async () => {
+      const { book, fetches } = setup();
+      book.prime(["005930", "000660"]);
+      await settle();
+      book.lease(["005930"]);
+      await settle();
+      fetches[0]!.reject(new ApiRequestError("network", "서버에 연결하지 못했습니다"));
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(fetches.map((f) => f.symbols)).toEqual([["005930", "000660"], ["005930"], ["000660"]]);
+    });
+
+    test("재시도까지 실패한 prime 종목은 같은 거래소에서 목록이 다시 맞춰져도 또 묻지 않는다", async () => {
+      const { book, fetches } = setup();
+      const network = new ApiRequestError("network", "서버에 연결하지 못했습니다");
+      book.prime(["000660"]);
+      await settle();
+      fetches[0]!.reject(network);
+      await vi.advanceTimersByTimeAsync(1_000);
+      fetches[1]!.reject(network);
+      await vi.advanceTimersByTimeAsync(2_000);
+      fetches[2]!.reject(network);
+      await vi.advanceTimersByTimeAsync(10_000);
+      book.lease(["005930"]);
+      await settle();
+      expect(fetches.map((f) => f.symbols)).toEqual([["000660"], ["000660"], ["000660"], ["005930"]]);
+    });
+
+    test("풀린 prime은 다음 거래소 변경에서 다시 부르지 않는다", async () => {
+      const { book, fetches } = setup();
+      const release = book.prime(["000660"]);
+      await settle();
+      release();
+      book.setVenue("krx");
+      expect(fetches).toHaveLength(1);
+    });
+  });
 });
