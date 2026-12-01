@@ -1,4 +1,4 @@
-use backtest::metrics::{closed_positions, metrics, underwater};
+use backtest::metrics::{closed_positions, drawdown, metrics, underwater};
 use backtest::sim::{ExitReason, Simulation, Trade};
 use backtest::Date;
 
@@ -79,9 +79,9 @@ fn calmar_volatility_and_turnover_come_from_the_equity_curve() {
 
 #[test]
 fn underwater_measures_the_longest_spell_below_the_peak_and_the_recovery_from_the_deepest_trough() {
-    let shape = underwater(&[100.0, 90.0, 95.0, 101.0, 99.0, 98.0, 97.0, 96.0]);
+    let shape = underwater(&drawdown(&[100.0, 90.0, 95.0, 101.0, 99.0, 98.0, 97.0, 96.0]));
     assert_eq!(shape.longest, 4);
     assert_eq!(shape.recovery, Some(2));
-    assert_eq!(underwater(&[100.0, 80.0, 90.0]).recovery, None);
-    assert_eq!(underwater(&[100.0, 110.0]).recovery, None);
+    assert_eq!(underwater(&drawdown(&[100.0, 80.0, 90.0])).recovery, None);
+    assert_eq!(underwater(&drawdown(&[100.0, 110.0])).recovery, None);
 }

@@ -109,11 +109,10 @@ pub struct Underwater {
     pub recovery: Option<usize>,
 }
 
-pub fn underwater(equity: &[f64]) -> Underwater {
-    let depth = drawdown(equity);
+pub fn underwater(depth: &[f64]) -> Underwater {
     let mut longest = 0;
     let mut run = 0;
-    for &d in &depth {
+    for &d in depth {
         run = if d > 0.0 { run + 1 } else { 0 };
         longest = longest.max(run);
     }
@@ -153,8 +152,9 @@ pub fn metrics(simulation: &Simulation, capital: f64, periods_per_year: f64) -> 
     } else {
         (None, None)
     };
-    let max_drawdown = drawdown(&simulation.equity).into_iter().fold(0.0, f64::max);
-    let underwater = underwater(&simulation.equity);
+    let depth = drawdown(&simulation.equity);
+    let max_drawdown = depth.iter().copied().fold(0.0, f64::max);
+    let underwater = underwater(&depth);
     let invested: Vec<f64> = simulation.equity.iter().zip(&simulation.cash).filter(|(e, _)| **e > 0.0).map(|(e, c)| (e - c) / e).collect();
     let bought: f64 = simulation.trades.iter().map(|t| t.paid).sum();
     let average_equity = (!simulation.equity.is_empty()).then(|| mean(&simulation.equity)).filter(|e| *e > 0.0);
