@@ -168,8 +168,10 @@ export class QuoteBook {
     this.deps.socket.setWatch(next, this.venue);
     const added = next.filter((c) => !before.has(c));
     for (const code of added) this.setLimited(code, this.serverLimited.has(code));
-    if (added.length > 0) this.load(added, 0, true);
-    if (newlyFrontStale.length > 0) this.refresh(newlyFrontStale);
+    const refreshed = new Set(newlyFrontStale);
+    for (const code of refreshed) this.entries.set(code, ++this.lastEntry);
+    const asked = next.filter((c) => !before.has(c) || refreshed.has(c));
+    if (asked.length > 0) this.load(asked, 0, true);
   }
 
   private refresh(symbols: readonly SymbolCode[]): void {

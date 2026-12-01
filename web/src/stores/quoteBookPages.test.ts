@@ -49,7 +49,7 @@ function setup() {
     },
   });
   const answer = (page: Page, price: number) => page.resolve(page.symbols.map((code) => quote(code, price, "polled", 500)));
-  return { book, pages, answer, realtime: (...quotes: Quote[]) => emit({ type: "quotes", venue: "combined", quotes }) };
+  return { book, pages, answer, emit: (e: QuoteEvent) => emit(e), realtime: (...quotes: Quote[]) => emit({ type: "quotes", venue: "combined", quotes }) };
 }
 
 const settle = () => vi.advanceTimersByTimeAsync(0);
@@ -137,4 +137,17 @@ test("페이지보다 실시간 시세가 먼저 오면 페이지 값은 덮지 
   answer(pages[1]!, 300);
   await settle();
   expect(book.get("C").quote).toMatchObject({ price: 777, source: "realtime", tradedMillionWon: 500 });
+});
+
+test("앞자리로 다시 묻는 종목은 같은 틱에 들어온 일반 목록보다 앞 페이지에 선다", async () => {
+  const { book, pages, answer, emit } = setup();
+  book.lease(["F1", "F2"]);
+  await settle();
+  answer(pages[0]!, 100);
+  await settle();
+  emit({ type: "resync" });
+  book.lease(["F1", "F2"], { front: true });
+  book.lease(["N1", "N2", "N3", "N4"]);
+  await settle();
+  expect(pages.slice(1).map((page) => page.symbols)).toEqual([["F1", "F2"], ["N1", "N2"], ["N3", "N4"]]);
 });
