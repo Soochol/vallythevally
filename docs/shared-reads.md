@@ -10,8 +10,13 @@
   - 증권사 없는 스크리너(켰을 때): 스크리너 저장소 **사본**과 `KiwoomHandle::absent()`, 늘 거절하는 시세 공급원 `NoBroker`로 세운다. 공개 모드(`from_shared_data_only`)로만 돌아 자동 재조회를 시작하지 않는다.
   - ETF 장부(켰을 때): 기존 서버가 모은 PDF·좌수 폴더를 30분마다 다시 읽는다(`EtfBook::read_folders`). 네이버·KRX는 부르지 않는다.
 - **공용 자료만 읽는 계산**은 서버 크레이트의 `server::shared_reads`에 둔다. 순위(`find_ranking`, `SharedRanking::present`), 시장 개요 칸(`overview_*`), 종목 검색·조회(`search_in`, `symbol_in`)다. 기존 서버의 운영자·공개 리스너 핸들러도 공용 자료 모드에서 같은 함수를 부른다. 그래서 두 길의 응답이 같다. 형식 타입이 서버 크레이트(`server::shared_data`)에 있고 수집기도 그 타입으로 쓰기 때문이다.
-- **읽는 판**은 이 경로들이 쓰는 것뿐이다(`SharedData::poll_reads`): 순위, 장중 테마, VI 발동, 시장 개요, 종목 사전, 시세 스냅샷(스크리너·히트맵 보드), 키움 테마(히트맵 키움 출처), 1분봉(히트맵 흐름). 장중 표본과 시험용 판은 읽지 않는다.
+- **읽는 판**은 이 경로들이 쓰는 것뿐이다(`SharedData::poll_reads`): 순위, 장중 테마, VI 발동, 시장 개요, 종목 사전, 시세 스냅샷(스크리너·히트맵 보드), 키움 테마(히트맵 키움 출처), 1분봉(히트맵 흐름), 장중 표본(`market-samples`, 장중 수급·프로 카드). 시험용 판은 읽지 않는다.
 - **ETF 핸들러**는 `EtfHost`(ETF 장부, 스크리너, 종목 사전)에 대해 일반화했다. 기존 서버의 `AppState`와 공용 읽기의 `EtfReads`가 함께 구현한다.
+- **시장 개요 파생·프로·장중 수급**(`derived`·`pro`·`flow/intraday`) 핸들러는 `OverviewHost`(시계, 공용 자료 판, 종목 사전, 스크리너(없을 수 있음), `MarketOverview`의 이평선·공시·표본 캐시, 키움 테마 카탈로그, 스냅샷 저장소, 대체 증권사 표시)에 대해 일반화했다. 기존 서버의 `AppState`와 공용 읽기의 `Reads`가 함께 구현한다.
+  - 공용 읽기는 늘 공개 정책(`SourcePolicy::Public`)으로 부른다(`server::shared_reads::overview_derived`·`overview_pro`·`overview_intraday_flow`). 운영자 실시간 공급원(`operator_sources`: 지수 시세·NXT 거래대금·순위로 만드는 호가 장부)은 `AppState`만 주고 `Reads`는 없다. 그래서 키움을 부르는 대체 경로에 닿지 않는다.
+  - 스크리너 사본이 없으면 이평선·일봉 입력이 빈 것으로 계산한다. 기존 서버에서 저장소가 비었을 때와 같다. 종목 목록은 종목 사전에서 만든다.
+  - 장 마감 뒤에 보여 줄 마지막 값(거래소 비중, 시총 기여, 세션 DNA, 호가 장부, 장중 수급)은 `SnapshotStore`에 둔다. 기존 서버는 운영자 SQLite(`market_overview_snapshots`)에, 공용 읽기는 프로세스 메모리(`MemorySnapshots`)에 둔다. 디스크와 운영자 DB에 쓰지 않는다. 같은 지표·범위는 거래일이 같거나 새로울 때만 바꾸고, 5분 쓰로틀도 같다.
+  - 공시 레이더는 `TIKK_API_FINANCIAL_DB`를 읽기 전용으로 연다(`Store::open_read_only`). 주지 않으면 공시 칸은 `not_prepared`다.
 - **히트맵**은 계정의 `heatmap_themes` 문서를 쓴다. `api`가 `AccountDocuments`로 자기 문서 저장소를 넘기고, 세션 확인이 요청에 계정(`ReadAccount`)을 붙인다.
   - 문서가 없으면 빈 테마다. 기존 공개 리스너는 운영자 자신의 테마를 기본값으로 주지만, 그린필드에는 운영자 문서가 없어서 다르다.
   - 문서는 읽을 때 기존 서버와 같은 규칙(`check_heatmap_themes`: 테마 100개, 테마마다 종목 60개 등)으로 검사한다. 어기면 `400`이다. 키움 출처(`source=kiwoom`)는 문서를 읽지 않는다.
@@ -45,6 +50,9 @@
 - 응답과 오류 모양은 기존 서버와 같다(`{"error": {"code", ...}}`). 본문이 넘치면 `413 payload_too_large`, 없는 요청 방식은 `405 method_not_allowed`다. 응답에는 `Cache-Control: no-store`가 붙는다. 웹 창은 지금의 상대 경로(`/api/...`)를 그대로 쓴다.
 - 종목 코드가 형식에 맞지 않으면 사전을 기다리지 않고 바로 `400`이다(기존 서버도 같다).
 - 재무 경로는 종목 사전이 아직 없으면 `404 not_prepared`다(기존 서버는 `kiwoom_unavailable`).
+- 시장 개요 파생·프로·장중 수급은 기존 서버의 공개 리스너와 같은 JSON이다. 다른 점은 이렇다.
+  - 장 마감 뒤 대체 스냅샷이 `api` 프로세스 메모리에만 있다. `api`를 다시 띄우면 그날 처음 값을 다시 볼 때까지 비고, 그동안 해당 칸은 `not_prepared`다(장중 수급은 빈 `points`). 기존 서버는 SQLite에 남아 재시작 뒤에도 보이고, 장중 5분마다와 마감 시점에 배경에서도 저장한다(`run_snapshot_saver`). 공용 읽기는 요청이 왔을 때만 저장한다.
+  - 공용 시장 개요 판 머리에 증권사 표시가 없으면 `source`는 `kiwoom`이다. 기존 서버는 고른 시장 공급원의 증권사다.
 - `api`가 `server` 크레이트(`default-features = false`)에 의존하므로, 수집기처럼 실행 때 `libduckdb.so`가 있어야 한다. 배포 절차(PR 15)에 넣는다.
 
 ## 경로
@@ -55,6 +63,8 @@
 | `POST /api/rankings` | 순위 판. 수집기가 미리 만든 조건과 쪽 수만 답하고 나머지는 `404 not_prepared`다. 본문 상한 4 KiB |
 | `GET /api/market-overview/{index,sectors,flow,turnover,streaks}` | 시장 개요 판 |
 | `GET /api/market-overview/themes`, `GET /api/market-overview/vi` | 장중 테마, VI 발동 판(오늘 관측일만) |
+| `GET /api/market-overview/derived?scope=`, `GET /api/market-overview/pro?scope=` | 시세 스냅샷(KRX·NXT·통합), 시장 개요 판, 1분봉, 순위 판, 장중 테마, 키움 테마, 장중 표본, 스크리너 사본(켰을 때), 재무 저장소(켰을 때), 메모리 스냅샷 |
+| `GET /api/market-overview/flow/intraday?market=` | 장중 표본, 메모리 스냅샷 |
 | `GET /api/symbols/{code}/financials`, `GET /api/symbols/{code}/financial-source` | 재무 저장소(켰을 때만) |
 | `GET /api/screener/status`, `POST /api/screener/run` | 스크리너 저장소와 시세 스냅샷(켰을 때만). 본문 상한 64 KiB |
 | `GET /api/heatmap/board`, `GET /api/heatmap/flow` | 계정의 `heatmap_themes` 문서, 시세 스냅샷, 1분봉 |
@@ -67,7 +77,6 @@
 - 수집기가 장 시작 뒤 하루 중간에 다시 시작해 1분봉 파일에 빈 분이 생기면, 오늘 분봉에도 그만큼 빈 분이 생긴다. 거래가 없던 분과 구별하지 못한다. 수집기가 빈 구간을 알려 주는 표시가 생기면 그 구간만 키움으로 메운다.
 - 운영자 키 토큰을 파일에 남기지 않아 `api`를 다시 띄울 때마다 새 토큰을 받는다. 같은 키를 다른 프로세스가 쓰면 그쪽 토큰이 무효가 될 수 있으니 운영자 키는 `api` 전용으로 둔다.
 
-- 시장 개요의 `derived`·`pro`·`flow/intraday`는 GET에서 DB에 쓰고 키움 폴백이 섞여 있어 PR 14 뒤로 미룬다(Q49).
 - 종목 펀더멘털과 키움 테마는 지금 키움을 직접 부르므로 PR 14가 수집 쪽으로 옮긴다.
 - 사본을 `api`가 도는 곳으로 옮기는 일(같은 PC가 아니면 복제)은 PR 15에서 정한다.
 - 스크리너 실행에는 동시·계정별 한도가 아직 없다. 기존 공개 리스너는 동시 4, 계정당 분당 2회다. 개시 전에 판정 CPU를 지킬 한도가 필요하다.
@@ -76,7 +85,8 @@
 
 ## 시험
 
-- `crates/shared-reads/tests/reads.rs`: 합성 공용 자료로 경로마다 답과 `not_prepared`를 본다.
+- `crates/shared-reads/tests/reads.rs`: 합성 공용 자료로 경로마다 답과 `not_prepared`를 본다. 시장 개요 파생·프로·장중 수급은 시계를 다음 날로 옮겨 메모리 스냅샷으로 답하는지, 공용 자료 폴더에 새 파일이 생기지 않는지도 본다.
+- `crates/server/src/market_overview/snapshot_store.rs`: 메모리 스냅샷 저장소가 SQLite처럼 더 새로운 거래일만 남긴다.
 - `crates/shared-reads/tests/reads.rs`의 봉 시험: 합성 공급원으로 오늘 분봉은 수집 파일에서 답하고 과거만 공급원에 가는지, 긴 분봉 합치기, 깨진 수집 분봉이나 장 시작 뒤에 시작한 수집 분봉이면 공급원으로 넘어가는지, 공급원 쪽이 오늘 봉만 담았을 때 연속조회를 따라가는지, 일봉·다른 거래소·바로가기가 공급원에서 오는지 본다.
 - `crates/api/tests/shared_reads.rs`: 세션이 없으면 `401`, 있으면 공용 읽기가 답한다.
 - `crates/api/tests/settings.rs`: 운영자 키는 짝으로, 공용 자료 폴더와 함께만 받는다.
