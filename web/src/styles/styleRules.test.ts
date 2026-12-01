@@ -315,6 +315,11 @@ describe("창 폭·높이 단계 규칙", () => {
     expect(findWindowStepViolations([{ path: "/src/a.css", text: css }], WINDOW_CONTAINER, WINDOW_STEPS).map((violation) => violation.detail)).toEqual(["win (width < 320px)", "win (max-height: 20rem)"]);
   });
 
+  it("범위·논리 키워드·대문자처럼 해석하지 못하는 win 질의는 통째로 잡는다", () => {
+    const css = "@container win (301px < width < 500px) { .a { gap:0; } } @container win (inline-size < 301px) { .b { gap:0; } } @container win (WIDTH < 300px) { .c { gap:0; } } @container win (width < 300px) or (width < 360px) { .d { gap:0; } }";
+    expect(findWindowStepViolations([{ path: "/src/a.css", text: css }], WINDOW_CONTAINER, WINDOW_STEPS).map((violation) => violation.detail)).toEqual(["win (301px < width < 500px)", "win (inline-size < 301px)", "win (WIDTH < 300px)", "win (width < 300px) or (width < 360px)"]);
+  });
+
   it("지금 저장소의 win 컨테이너 질의는 단계 토큰만 쓴다", () => {
     expect(findWindowStepViolations(sources, WINDOW_CONTAINER, WINDOW_STEPS)).toEqual([]);
   });
@@ -323,6 +328,11 @@ describe("창 폭·높이 단계 규칙", () => {
     const css = "@container od (width < 410px) { .a { gap:0; } } @container od (width < 421px) { .b { gap:0; } } @container od (width >= 680px) { .c { gap:0; } } @container (width < 100px) { .d { gap:0; } } @container scr (max-height: 240px) { .e { gap:0; } } @container scr (max-height: 239px) { .f { gap:0; } }";
     const minSizes = new Map([["od", { w: 420, h: 520 }], ["scr", { w: 280, h: 240 }]]);
     expect(findUnreachableContainerQueries([{ path: "/src/a.css", text: css }], minSizes).map((violation) => violation.detail)).toEqual(["od (width < 410px) · 최소 420px", "scr (max-height: 239px) · 최소 240px"]);
+  });
+
+  it("or처럼 해석하지 못하는 질의는 닿지 않는 규칙으로 잡지 않는다", () => {
+    const css = "@container od (width < 100px) or (width < 600px) { .a { gap:0; } } @container od (width < 100px) and (height < 900px) { .b { gap:0; } }";
+    expect(findUnreachableContainerQueries([{ path: "/src/a.css", text: css }], new Map([["od", { w: 420, h: 520 }]])).map((violation) => violation.detail)).toEqual(["od (width < 100px) · 최소 420px"]);
   });
 
   it("기본 설정의 최소 크기에서 닿지 않는 창 규칙은 좁은 호가 배치 전까지의 호가주문·10호가 목록뿐이다", () => {
