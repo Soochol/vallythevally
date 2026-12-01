@@ -4,13 +4,17 @@ use ts_rs::TS;
 use crate::SymbolCode;
 use crate::wire::{DecodeError, EncodeError, Reader, Writer};
 
-pub const FEED_FRAME_VERSION: u8 = 1;
+pub const FEED_FRAME_VERSION: u8 = 2;
 pub const FEED_HEADER_BYTES: usize = 16;
 pub const MAX_BOOK_LEVELS: usize = 10;
 pub const MAX_TRADES_PER_FRAME: usize = 4096;
-pub const TRADE_PRINT_BYTES: usize = 17;
+pub const TRADE_PRINT_BYTES: usize = 18;
 pub const BOOK_LEVEL_BYTES: usize = 12;
 pub const QUOTE_BODY_BYTES: usize = 44;
+pub const EXPECTED_FILL_BYTES: usize = 13;
+pub const MAX_MINUTE_BARS: usize = 60;
+pub const MINUTE_BAR_BYTES: usize = 32;
+pub const MINUTE_MS: i64 = 60_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -19,16 +23,18 @@ pub enum FeedChannel {
     Trades,
     Book,
     Quote,
+    Bars,
 }
 
 impl FeedChannel {
-    pub const ALL: [FeedChannel; 3] = [FeedChannel::Trades, FeedChannel::Book, FeedChannel::Quote];
+    pub const ALL: [FeedChannel; 4] = [FeedChannel::Trades, FeedChannel::Book, FeedChannel::Quote, FeedChannel::Bars];
 
     pub const fn wire(self) -> u8 {
         match self {
             FeedChannel::Trades => 1,
             FeedChannel::Book => 2,
             FeedChannel::Quote => 3,
+            FeedChannel::Bars => 4,
         }
     }
 
@@ -116,6 +122,31 @@ impl TradeSide {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "contract/")]
+pub enum PrintVenue {
+    Unknown,
+    Krx,
+    Nxt,
+}
+
+impl PrintVenue {
+    const ALL: [PrintVenue; 3] = [PrintVenue::Unknown, PrintVenue::Krx, PrintVenue::Nxt];
+
+    pub const fn wire(self) -> u8 {
+        match self {
+            PrintVenue::Unknown => 0,
+            PrintVenue::Krx => 1,
+            PrintVenue::Nxt => 2,
+        }
+    }
+
+    fn from_wire(value: u8) -> Result<Self, DecodeError> {
+        PrintVenue::ALL.into_iter().find(|v| v.wire() == value).ok_or(DecodeError::UnknownTag { field: "printVenue", value })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "contract/")]
 pub struct TradePrint {
@@ -124,6 +155,39 @@ pub struct TradePrint {
     pub price: u32,
     pub quantity: u32,
     pub side: TradeSide,
+    pub venue: PrintVenue,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct ExpectedFill {
+    pub price: u32,
+    #[ts(type = "number")]
+    pub quantity: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct MinuteBar {
+    #[ts(type = "number")]
+    pub start_ms: i64,
+    pub open: u32,
+    pub high: u32,
+    pub low: u32,
+    pub close: u32,
+    #[ts(type = "number")]
+    pub volume: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct MinuteBars {
+    #[ts(type = "number")]
+    pub covered_from_ms: i64,
+    pub bars: Vec<MinuteBar>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -147,6 +211,7 @@ pub struct BookState {
     pub total_ask_quantity: u64,
     #[ts(type = "number")]
     pub total_bid_quantity: u64,
+    pub expected: Option<ExpectedFill>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -198,6 +263,7 @@ pub enum FeedBody {
     Trades(Vec<TradePrint>),
     Book(BookState),
     Quote(QuoteState),
+    Bars(MinuteBars),
 }
 
 impl FeedBody {
@@ -206,6 +272,7 @@ impl FeedBody {
             FeedBody::Trades(_) => FeedChannel::Trades,
             FeedBody::Book(_) => FeedChannel::Book,
             FeedBody::Quote(_) => FeedChannel::Quote,
+            FeedBody::Bars(_) => FeedChannel::Bars,
         }
     }
 }
@@ -257,8 +324,9 @@ impl FeedFrame {
         FEED_HEADER_BYTES
             + match &self.body {
                 FeedBody::Trades(prints) => 2 + prints.len() * TRADE_PRINT_BYTES,
-                FeedBody::Book(book) => 8 + 8 + 8 + 2 + (book.asks.len() + book.bids.len()) * BOOK_LEVEL_BYTES,
+                FeedBody::Book(book) => 8 + 8 + 8 + 2 + (book.asks.len() + book.bids.len()) * BOOK_LEVEL_BYTES + EXPECTED_FILL_BYTES,
                 FeedBody::Quote(_) => QUOTE_BODY_BYTES,
+                FeedBody::Bars(bars) => 8 + 1 + bars.bars.len() * MINUTE_BAR_BYTES,
             }
     }
 
@@ -280,6 +348,7 @@ impl FeedFrame {
                     w.u32(print.price);
                     w.u32(print.quantity);
                     w.u8(print.side.wire());
+                    w.u8(print.venue.wire());
                 }
             }
             FeedBody::Book(book) => {
@@ -291,6 +360,22 @@ impl FeedFrame {
                 for level in book.asks.iter().chain(&book.bids) {
                     w.u32(level.price);
                     w.u64(level.quantity);
+                }
+                let expected = book.expected.unwrap_or(ExpectedFill { price: 0, quantity: 0 });
+                w.u8(u8::from(book.expected.is_some()));
+                w.u32(expected.price);
+                w.u64(expected.quantity);
+            }
+            FeedBody::Bars(bars) => {
+                w.i64(bars.covered_from_ms);
+                w.u8(bars.bars.len() as u8);
+                for bar in &bars.bars {
+                    w.i64(bar.start_ms);
+                    w.u32(bar.open);
+                    w.u32(bar.high);
+                    w.u32(bar.low);
+                    w.u32(bar.close);
+                    w.u64(bar.volume);
                 }
             }
             FeedBody::Quote(quote) => {
@@ -327,7 +412,7 @@ impl FeedFrame {
                 }
                 let mut prints = Vec::with_capacity(count);
                 for _ in 0..count {
-                    prints.push(TradePrint { at_ms: r.i64()?, price: r.u32()?, quantity: r.u32()?, side: TradeSide::from_wire(r.u8()?)? });
+                    prints.push(TradePrint { at_ms: r.i64()?, price: r.u32()?, quantity: r.u32()?, side: TradeSide::from_wire(r.u8()?)?, venue: PrintVenue::from_wire(r.u8()?)? });
                 }
                 FeedBody::Trades(prints)
             }
@@ -347,7 +432,25 @@ impl FeedFrame {
                 };
                 let asks = read_levels(ask_count)?;
                 let bids = read_levels(bid_count)?;
-                FeedBody::Book(BookState { at_ms, asks, bids, total_ask_quantity, total_bid_quantity })
+                let has_expected = match r.u8()? {
+                    0 => false,
+                    1 => true,
+                    value => return Err(DecodeError::UnknownTag { field: "expected", value }),
+                };
+                let expected = ExpectedFill { price: r.u32()?, quantity: r.u64()? };
+                FeedBody::Book(BookState { at_ms, asks, bids, total_ask_quantity, total_bid_quantity, expected: has_expected.then_some(expected) })
+            }
+            FeedChannel::Bars => {
+                let covered_from_ms = r.i64()?;
+                let count = usize::from(r.u8()?);
+                if count > MAX_MINUTE_BARS {
+                    return Err(DecodeError::TooMany { field: "bars", count, max: MAX_MINUTE_BARS });
+                }
+                let mut bars = Vec::with_capacity(count);
+                for _ in 0..count {
+                    bars.push(MinuteBar { start_ms: r.i64()?, open: r.u32()?, high: r.u32()?, low: r.u32()?, close: r.u32()?, volume: r.u64()? });
+                }
+                FeedBody::Bars(MinuteBars { covered_from_ms, bars })
             }
             FeedChannel::Quote => FeedBody::Quote(QuoteState {
                 at_ms: r.i64()?,
@@ -369,6 +472,7 @@ impl FeedFrame {
             FeedBody::Trades(prints) => &[("trades", prints.len(), MAX_TRADES_PER_FRAME)],
             FeedBody::Book(book) => &[("asks", book.asks.len(), MAX_BOOK_LEVELS), ("bids", book.bids.len(), MAX_BOOK_LEVELS)],
             FeedBody::Quote(_) => &[],
+            FeedBody::Bars(bars) => &[("bars", bars.bars.len(), MAX_MINUTE_BARS)],
         };
         match limits.iter().find(|(_, count, max)| count > max) {
             Some(&(field, count, max)) => Err(EncodeError::TooMany { field, count, max }),

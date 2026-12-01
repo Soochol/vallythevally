@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use contract::{Broker, SymbolCode};
-use contract::feed::{FeedChannel, FeedVenue, SourceState, TradePrint, TradeSide};
+use contract::feed::{FeedChannel, FeedVenue, SourceState, TradePrint, TradeSide, PrintVenue};
 use contract::ingest::{DemandKey, HubDemand, HubId, IngestEvent, MarketData};
 use feed_ingest::{BlockReason, IngestCommand, IngestConfig, KeyName, KeyRole, KeySession, KeySpec, SessionEvent, SessionFactory, spawn};
 use tokio::sync::mpsc;
@@ -74,7 +74,7 @@ fn spec(name: &str, role: KeyRole, capacity: usize) -> KeySpec {
 }
 
 fn print(price: u32) -> MarketData {
-    MarketData::Trades { symbol: SymbolCode::parse("005930").unwrap(), venue: FeedVenue::Combined, prints: vec![TradePrint { at_ms: 1, price, quantity: 1, side: TradeSide::Buy }] }
+    MarketData::Trades { symbol: SymbolCode::parse("005930").unwrap(), venue: FeedVenue::Combined, prints: vec![TradePrint { at_ms: 1, price, quantity: 1, side: TradeSide::Buy, venue: PrintVenue::Unknown }] }
 }
 
 async fn settle() {

@@ -60,7 +60,7 @@ test("탭 두 개가 시세 허브 WSS 하나를 나누고, 두 탭의 체결 �
   expect(subscribes(hub, TRADES)).toHaveLength(1);
   expect(hub.issued).toHaveLength(1);
 
-  hub.push(TRADES, { channel: "trades", data: [{ atMs: at("10:00:04"), price: 71_400, quantity: 5, side: "sell" }] });
+  hub.push(TRADES, { channel: "trades", data: [{ atMs: at("10:00:04"), price: 71_400, quantity: 5, side: "sell", venue: "unknown" }] });
   for (const tab of [page, second]) {
     await expect(rows(tab).first()).toContainText("71,400");
     await expect(rows(tab).first()).toContainText("10:00:04");
@@ -78,7 +78,7 @@ test("호가 창이 허브 호가를 그린다", async ({ page, scenario, hub })
   await showTab(page, /^10호가/, "book-window");
   await expect(page.getByTestId("book-total-ask")).toHaveText("1,000");
   await expect.poll(() => subscribes(hub, BOOK).length).toBe(1);
-  hub.push(BOOK, { channel: "book", data: { atMs: at("10:00:05"), asks: [{ price: 71_500, quantity: 321 }], bids: [{ price: 71_400, quantity: 654 }], totalAskQuantity: 4_321, totalBidQuantity: 8_765 } });
+  hub.push(BOOK, { channel: "book", data: { atMs: at("10:00:05"), asks: [{ price: 71_500, quantity: 321 }], bids: [{ price: 71_400, quantity: 654 }], totalAskQuantity: 4_321, totalBidQuantity: 8_765, expected: null } });
   await expect(page.getByTestId("book-total-ask")).toHaveText("4,321");
   await expect(page.getByTestId("book-total-bid")).toHaveText("8,765");
   expect(legacyMarketFeeds(scenario)).toEqual([]);
@@ -90,19 +90,45 @@ test("가려진 창의 구독은 내려가고, 다시 보이면 마지막 순번
   const second = await context.newPage();
   await showTab(second, /^체결/, "trades-window");
   await expect.poll(() => subscribes(hub, TRADES).length).toBe(1);
-  hub.push(TRADES, { channel: "trades", data: [{ atMs: at("10:00:04"), price: 71_400, quantity: 5, side: "buy" }] });
+  hub.push(TRADES, { channel: "trades", data: [{ atMs: at("10:00:04"), price: 71_400, quantity: 5, side: "buy", venue: "unknown" }] });
   await expect(rows(second).first()).toContainText("71,400");
 
   await setVisible(second, false);
-  hub.push(TRADES, { channel: "trades", data: [{ atMs: at("10:00:05"), price: 71_500, quantity: 6, side: "buy" }] });
+  hub.push(TRADES, { channel: "trades", data: [{ atMs: at("10:00:05"), price: 71_500, quantity: 6, side: "buy", venue: "unknown" }] });
   await expect(rows(page).first()).toContainText("71,500");
   expect(unsubscribes(hub, TRADES)).toHaveLength(0);
   await setVisible(page, false);
   await expect.poll(() => unsubscribes(hub, TRADES).length).toBe(1);
 
-  hub.push(TRADES, { channel: "trades", data: [{ atMs: at("10:00:06"), price: 71_600, quantity: 7, side: "buy" }] });
+  hub.push(TRADES, { channel: "trades", data: [{ atMs: at("10:00:06"), price: 71_600, quantity: 7, side: "buy", venue: "unknown" }] });
   await setVisible(page, true);
   await expect.poll(() => subscribes(hub, TRADES).at(-1)).toEqual({ type: "subscribe", ...TRADES, resumeAfter: 2, resumeEpoch: hub.epoch });
   expect(hub.connections).toHaveLength(1);
   await expect(rows(page).first()).toContainText("71,600");
+});
+
+test("분 차트의 봉 갱신은 허브 분봉으로 받고 기존 소켓에는 봉 구독을 보내지 않는다", async ({ page, scenario, hub }) => {
+  const BARS: StreamRef = { channel: "bars", venue: "combined", symbol: CODE };
+  const t = (clock: string) => at(clock) / 1000;
+  const history = Array.from({ length: 6 }, (_, i) => ({ t: t(`09:${String(i * 5).padStart(2, "0")}:00`), o: 70_000, h: 70_200, l: 69_900, c: 70_100, v: 100 }));
+  scenario.reply((url) => url.pathname === "/api/bars" && url.searchParams.get("period") === "5m", { body: { symbol: CODE, venue: "combined", period: "5m", bars: history, current: null, nextBefore: null, seq: 500 } });
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [{ id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "5m", chartSettings: SETTINGS }, ...layout.windows.filter((w) => w.kind !== "chart")];
+  scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  const chart = cell(page).locator("[data-bar-count]");
+  await expect(chart).toHaveAttribute("data-bar-count", String(history.length));
+  await expect.poll(() => subscribes(hub, BARS).length).toBe(1);
+
+  const minute = (clock: string, open: number, close: number, volume: number) => ({ startMs: at(clock), open, high: Math.max(open, close), low: Math.min(open, close), close, volume });
+  hub.push(BARS, { channel: "bars", data: { coveredFromMs: at("09:29:30"), bars: [minute("09:30:00", 70_100, 70_300, 7), minute("09:31:00", 70_300, 70_400, 3)] } });
+  await expect(chart).toHaveAttribute("data-last-bar-t", String(t("09:30:00")));
+  await expect(chart).toHaveAttribute("data-last-close", "70400");
+  hub.push(BARS, { channel: "bars", data: { coveredFromMs: at("09:29:30"), bars: [minute("09:35:00", 70_400, 70_600, 2)] } });
+  await expect(chart).toHaveAttribute("data-last-bar-t", String(t("09:35:00")));
+  await expect(chart).toHaveAttribute("data-last-close", "70600");
+  await expect(chart).toHaveAttribute("data-bar-count", String(history.length + 2));
+  expect(scenario.live.subscriptions().filter((s) => s.symbol === CODE && s.period === "5m")).toEqual([]);
 });

@@ -61,7 +61,7 @@ function advance(ms: number) {
 const socket = () => sockets.at(-1)!;
 const state = (tab: Tab, visible: boolean, wants: StreamRef[]) => hub.receive(tab, { type: "state", visible, wants });
 const grant = (tab: Tab) => hub.receive(tab, { type: "ticket", grant: { url: URL_BASE, ticket: "t/1+" } });
-const trades = (sequence: number, price: number, kind: "snapshot" | "delta" = "delta"): FeedFrame => ({ kind, venue: "combined", symbol: 3, sequence, body: { channel: "trades", data: [{ atMs: 1_000 * sequence, price, quantity: 1, side: "buy" }] } });
+const trades = (sequence: number, price: number, kind: "snapshot" | "delta" = "delta"): FeedFrame => ({ kind, venue: "combined", symbol: 3, sequence, body: { channel: "trades", data: [{ atMs: 1_000 * sequence, price, quantity: 1, side: "buy", venue: "unknown" }] } });
 
 function openWith(tab: Tab) {
   grant(tab);
@@ -132,6 +132,27 @@ describe("탭 여럿이 소켓 하나를 나눈다", () => {
     expect(sockets).toHaveLength(0);
     state(b, true, [TRADES]);
     expect(b.ticketAsks()).toBe(1);
+  });
+});
+
+describe("분봉 스트림", () => {
+  test("늦게 붙은 탭은 쌓인 분봉을 합친 스냅샷을 받고, 받기 범위가 바뀌면 옛 분봉을 버린다", () => {
+    const BARS: StreamRef = { channel: "bars", venue: "combined", symbol: "005930" };
+    const bar = (start: number, close: number) => ({ startMs: start * 60_000, open: close, high: close, low: close, close, volume: 1 });
+    const frame = (sequence: number, kind: "snapshot" | "delta", coveredFromMs: number, bars: ReturnType<typeof bar>[]): FeedFrame => ({ kind, venue: "combined", symbol: 3, sequence, body: { channel: "bars", data: { coveredFromMs, bars } } });
+    const a = new Tab();
+    state(a, true, [BARS]);
+    openWith(a);
+    socket().reply({ type: "subscribed", ...BARS, symbolId: 3, epoch: 11 });
+    socket().frame(frame(1, "snapshot", 0, [bar(1, 70_000), bar(2, 70_100)]));
+    socket().frame(frame(2, "delta", 0, [bar(2, 70_200), bar(3, 70_300)]));
+    const b = new Tab();
+    state(b, true, [BARS]);
+    expect(b.events()[1]).toMatchObject({ frame: { kind: "snapshot", body: { data: { coveredFromMs: 0, bars: [bar(1, 70_000), bar(2, 70_200), bar(3, 70_300)] } } } });
+    socket().frame(frame(3, "delta", 240_000, [bar(4, 70_400)]));
+    const c = new Tab();
+    state(c, true, [BARS]);
+    expect(c.events()[1]).toMatchObject({ frame: { body: { data: { coveredFromMs: 240_000, bars: [bar(4, 70_400)] } } } });
   });
 });
 

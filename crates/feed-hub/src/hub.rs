@@ -190,7 +190,7 @@ impl Hub {
                 let seq = stream.seq();
                 let frames = match (*cursor, key.channel) {
                     (Some(at), _) if at == seq => continue,
-                    (Some(at), FeedChannel::Trades) => stream.after(at).or_else(|| stream.snapshot(*key).map(|frame| vec![frame])),
+                    (Some(at), FeedChannel::Trades | FeedChannel::Bars) => stream.after(at).or_else(|| stream.snapshot(*key).map(|frame| vec![frame])),
                     (Some(_), FeedChannel::Book | FeedChannel::Quote) => stream.latest().map(|frame| vec![frame]),
                     (None, _) => stream.snapshot(*key).map(|frame| vec![frame]),
                 };

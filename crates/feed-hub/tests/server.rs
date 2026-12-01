@@ -79,7 +79,7 @@ async fn subscribing_reports_demand_and_delivers_snapshot_then_deltas() {
     let demand = timeout(Duration::from_secs(5), running.demand.recv()).await.unwrap().unwrap();
     assert_eq!(demand, HubDemand { hub: HubId(7), keys: vec![DemandKey { symbol: SymbolCode::parse("005930").unwrap(), channel: FeedChannel::Trades, venue: FeedVenue::Combined }] });
 
-    let print = |n: u32| TradePrint { at_ms: 1, price: 70_000 + n, quantity: 1, side: TradeSide::Sell };
+    let print = |n: u32| TradePrint { at_ms: 1, price: 70_000 + n, quantity: 1, side: TradeSide::Sell, venue: PrintVenue::Unknown };
     for n in 0..2 {
         running.ingest.send(IngestEvent::Data { data: MarketData::Trades { symbol: SymbolCode::parse("005930").unwrap(), venue: FeedVenue::Combined, prints: vec![print(n)] } }).await.unwrap();
         let message = timeout(Duration::from_secs(5), socket.next()).await.unwrap().unwrap().unwrap();

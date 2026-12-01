@@ -10,7 +10,7 @@ fn code(text: &str) -> SymbolCode {
 }
 
 fn print(n: u32) -> TradePrint {
-    TradePrint { at_ms: i64::from(n), price: 70_000 + n, quantity: 1, side: TradeSide::Buy }
+    TradePrint { at_ms: i64::from(n), price: 70_000 + n, quantity: 1, side: TradeSide::Buy, venue: PrintVenue::Unknown }
 }
 
 fn trades(symbol: &str, prints: Vec<TradePrint>) -> IngestEvent {
@@ -18,7 +18,7 @@ fn trades(symbol: &str, prints: Vec<TradePrint>) -> IngestEvent {
 }
 
 fn book(symbol: &str, bid: u32) -> IngestEvent {
-    let state = BookState { at_ms: 0, asks: vec![], bids: vec![BookLevel { price: bid, quantity: 1 }], total_ask_quantity: 0, total_bid_quantity: 1 };
+    let state = BookState { at_ms: 0, asks: vec![], bids: vec![BookLevel { price: bid, quantity: 1 }], total_ask_quantity: 0, total_bid_quantity: 1, expected: None };
     IngestEvent::Data { data: MarketData::Book { symbol: code(symbol), venue: FeedVenue::Combined, state } }
 }
 
@@ -365,4 +365,73 @@ fn epochs_survive_a_round_trip_through_a_javascript_number() {
         assert!(epoch <= MAX_EPOCH);
         assert_eq!(epoch as f64 as u64, epoch);
     }
+}
+
+fn minute(n: i64, close: u32, volume: u64) -> MinuteBar {
+    MinuteBar { start_ms: n * MINUTE_MS, open: 70_000, high: close.max(70_000), low: close.min(70_000), close, volume }
+}
+
+fn bars(symbol: &str, covered_from_ms: i64, bars: Vec<MinuteBar>) -> IngestEvent {
+    IngestEvent::Data { data: MarketData::Bars { symbol: code(symbol), venue: FeedVenue::Combined, bars: MinuteBars { covered_from_ms, bars } } }
+}
+
+fn bars_of(frame: &FeedFrame) -> MinuteBars {
+    let FeedBody::Bars(bars) = &frame.body else { panic!("{frame:?}") };
+    bars.clone()
+}
+
+#[test]
+fn minute_bars_snapshot_holds_the_last_sixty_minutes_and_deltas_carry_only_changed_bars() {
+    let mut hub = Hub::new(config());
+    let outbox = connected(&mut hub, 1);
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Bars, "005930", None));
+    drain(&outbox);
+    for n in 0..70 {
+        hub.ingest(bars("005930", 0, vec![minute(n, 70_100, 1)]));
+    }
+    hub.ingest(bars("005930", 0, vec![minute(69, 70_200, 5)]));
+    hub.flush();
+    let first = frames(drain(&outbox));
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].kind, FrameKind::Snapshot);
+    let snapshot = bars_of(&first[0]);
+    assert_eq!(snapshot.bars.len(), MAX_MINUTE_BARS);
+    assert_eq!(snapshot.bars.first().unwrap().start_ms, 10 * MINUTE_MS);
+    assert_eq!(*snapshot.bars.last().unwrap(), minute(69, 70_200, 5));
+
+    hub.ingest(bars("005930", 0, vec![minute(70, 70_300, 2)]));
+    hub.ingest(bars("005930", 0, vec![minute(70, 70_400, 3)]));
+    hub.flush();
+    let delta = frames(drain(&outbox));
+    assert_eq!(delta.len(), 1);
+    assert_eq!((delta[0].kind, bars_of(&delta[0]).bars), (FrameKind::Delta, vec![minute(70, 70_400, 3)]));
+
+    let late = connected(&mut hub, 2);
+    hub.client_message(ConnId(2), subscribe(FeedChannel::Bars, "005930", None));
+    hub.flush();
+    let joined = frames(drain(&late));
+    assert_eq!(bars_of(&joined[0]).bars.last().copied(), Some(minute(70, 70_400, 3)));
+}
+
+#[test]
+fn new_coverage_drops_bars_from_before_the_gap() {
+    let mut hub = Hub::new(config());
+    let outbox = connected(&mut hub, 1);
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Bars, "005930", None));
+    hub.ingest(bars("005930", 0, vec![minute(1, 70_100, 1), minute(2, 70_100, 1)]));
+    hub.ingest(bars("005930", 5 * MINUTE_MS + 7, vec![minute(5, 70_100, 1)]));
+    hub.flush();
+    let snapshot = bars_of(&frames(drain(&outbox))[0]);
+    assert_eq!(snapshot.covered_from_ms, 5 * MINUTE_MS + 7);
+    assert_eq!(snapshot.bars, vec![minute(5, 70_100, 1)]);
+}
+
+#[test]
+fn a_bars_stream_without_bars_sends_no_snapshot_of_another_channel() {
+    let mut hub = Hub::new(config());
+    let outbox = connected(&mut hub, 1);
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Bars, "005930", None));
+    hub.ingest(trades("005930", vec![print(1)]));
+    hub.flush();
+    assert!(frames(drain(&outbox)).iter().all(|frame| frame.body.channel() == FeedChannel::Bars));
 }

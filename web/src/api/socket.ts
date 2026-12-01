@@ -1,4 +1,4 @@
-import type { FeedRoute } from "../feed/legacy";
+import type { BarRoute, FeedRoute } from "../feed/legacy";
 import type { SeriesKey } from "./bars";
 import type { AccountStatus } from "./generated/AccountStatus";
 import type { ClientMessage } from "./generated/ClientMessage";
@@ -120,6 +120,8 @@ export class MarketSocket implements MarketSocketLike {
   private readonly feedTaps = new Set<(request: FeedRequest, event: FeedEvent, sub: string) => void>();
   private readonly tradingAccountHandlers = new Set<(change: TradingAccountChange) => void>();
   private feedRoute: FeedRoute | null = null;
+  private barRoute: BarRoute | null = null;
+  private readonly routedBars = new Set<string>();
   private readonly routedFeeds = new Set<string>();
 
   constructor(private readonly opts: { url: () => string; connect?: Connect; onKiwoomLink?: (status: KiwoomLinkStatus) => void; onMarketSource?: (status: MarketSourceStatus) => void; onAccount?: (status: AccountStatus) => void; onSetupChanged?: (kinds: readonly DocumentKind[]) => void; onCollectorDaemon?: (judgment: DaemonJudgment, at: UnixSeconds) => void }) {}
@@ -142,6 +144,13 @@ export class MarketSocket implements MarketSocketLike {
 
   subscribe(key: SeriesKey, handler: (m: SubEvent) => void): () => void {
     const sub = `s${this.nextSub++}`;
+    if (this.barRoute?.handles(key)) {
+      this.routedBars.add(sub);
+      const stop = this.barRoute.subscribe(key, sub, handler);
+      return () => {
+        if (this.routedBars.delete(sub)) stop();
+      };
+    }
     this.subs.set(sub, { key, handler });
     if (this.connection.socket === "open") this.sendSubscribe(sub, key);
     return () => {
@@ -151,6 +160,10 @@ export class MarketSocket implements MarketSocketLike {
 
   routeFeeds(route: FeedRoute | null): void {
     this.feedRoute = route;
+  }
+
+  routeBars(route: BarRoute | null): void {
+    this.barRoute = route;
   }
 
   subscribeFeed(request: FeedRequest, handler: (m: FeedEvent) => void): () => void {

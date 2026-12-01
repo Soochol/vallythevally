@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::SymbolCode;
-use crate::feed::{BookState, FeedChannel, FeedVenue, QuoteState, SourceState, TradePrint};
+use crate::feed::{BookState, FeedChannel, FeedVenue, MinuteBars, QuoteState, SourceState, TradePrint};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -28,6 +28,7 @@ pub enum MarketData {
     Trades { symbol: SymbolCode, venue: FeedVenue, prints: Vec<TradePrint> },
     Book { symbol: SymbolCode, venue: FeedVenue, state: BookState },
     Quote { symbol: SymbolCode, venue: FeedVenue, state: QuoteState },
+    Bars { symbol: SymbolCode, venue: FeedVenue, bars: MinuteBars },
 }
 
 impl MarketData {
@@ -36,6 +37,7 @@ impl MarketData {
             MarketData::Trades { symbol, venue, .. } => (symbol, FeedChannel::Trades, venue),
             MarketData::Book { symbol, venue, .. } => (symbol, FeedChannel::Book, venue),
             MarketData::Quote { symbol, venue, .. } => (symbol, FeedChannel::Quote, venue),
+            MarketData::Bars { symbol, venue, .. } => (symbol, FeedChannel::Bars, venue),
         };
         DemandKey { symbol: symbol.clone(), channel, venue: *venue }
     }

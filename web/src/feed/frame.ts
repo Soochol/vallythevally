@@ -4,20 +4,27 @@ import type { FeedChannel } from "../api/generated/contract/FeedChannel";
 import type { FeedFrame } from "../api/generated/contract/FeedFrame";
 import type { FeedVenue } from "../api/generated/contract/FeedVenue";
 import type { FrameKind } from "../api/generated/contract/FrameKind";
+import type { MinuteBar } from "../api/generated/contract/MinuteBar";
+import type { PrintVenue } from "../api/generated/contract/PrintVenue";
 import type { TradeSide } from "../api/generated/contract/TradeSide";
 
-export const FEED_FRAME_VERSION = 1;
+export const FEED_FRAME_VERSION = 2;
 export const FEED_HEADER_BYTES = 16;
 export const MAX_BOOK_LEVELS = 10;
 export const MAX_TRADES_PER_FRAME = 4096;
-const TRADE_PRINT_BYTES = 17;
+export const MAX_MINUTE_BARS = 60;
+export const MINUTE_MS = 60_000;
+const TRADE_PRINT_BYTES = 18;
+const EXPECTED_FILL_BYTES = 13;
+const MINUTE_BAR_BYTES = 32;
 const BOOK_LEVEL_BYTES = 12;
 const QUOTE_BODY_BYTES = 44;
 
 const KINDS: readonly FrameKind[] = ["snapshot", "delta"];
-const CHANNELS: readonly FeedChannel[] = ["trades", "book", "quote"];
+const CHANNELS: readonly FeedChannel[] = ["trades", "book", "quote", "bars"];
 const VENUES: readonly FeedVenue[] = ["combined", "krx", "nxt"];
 const SIDES: readonly TradeSide[] = ["unknown", "buy", "sell"];
+const PRINT_VENUES: readonly PrintVenue[] = ["unknown", "krx", "nxt"];
 
 export class FrameDecodeError extends Error {}
 
@@ -76,7 +83,7 @@ function readBody(r: Reader, channel: FeedChannel): FeedBody {
       if (count > MAX_TRADES_PER_FRAME) throw new FrameDecodeError(`체결 ${count}건은 상한을 넘는다`);
       if (r.remaining() < count * TRADE_PRINT_BYTES) throw new FrameDecodeError("프레임이 잘렸다");
       const data = [];
-      for (let i = 0; i < count; i++) data.push({ atMs: r.i64(), price: r.u32(), quantity: r.u32(), side: tag(SIDES, r.u8(), 0, "side") });
+      for (let i = 0; i < count; i++) data.push({ atMs: r.i64(), price: r.u32(), quantity: r.u32(), side: tag(SIDES, r.u8(), 0, "side"), venue: tag(PRINT_VENUES, r.u8(), 0, "printVenue") });
       return { channel, data };
     }
     case "book": {
@@ -88,7 +95,18 @@ function readBody(r: Reader, channel: FeedChannel): FeedBody {
       if (askCount > MAX_BOOK_LEVELS || bidCount > MAX_BOOK_LEVELS) throw new FrameDecodeError("호가 단 수가 상한을 넘는다");
       const asks = readLevels(r, askCount);
       const bids = readLevels(r, bidCount);
-      return { channel, data: { atMs, asks, bids, totalAskQuantity, totalBidQuantity } };
+      const flag = r.u8();
+      if (flag > 1) throw new FrameDecodeError(`expected 값 ${flag}을 모른다`);
+      const expected = { price: r.u32(), quantity: r.u64() };
+      return { channel, data: { atMs, asks, bids, totalAskQuantity, totalBidQuantity, expected: flag === 1 ? expected : null } };
+    }
+    case "bars": {
+      const coveredFromMs = r.i64();
+      const count = r.u8();
+      if (count > MAX_MINUTE_BARS) throw new FrameDecodeError(`분봉 ${count}개는 상한을 넘는다`);
+      const bars: MinuteBar[] = [];
+      for (let i = 0; i < count; i++) bars.push({ startMs: r.i64(), open: r.u32(), high: r.u32(), low: r.u32(), close: r.u32(), volume: r.u64() });
+      return { channel, data: { coveredFromMs, bars } };
     }
     case "quote":
       return { channel, data: { atMs: r.i64(), price: r.u32(), previousClose: r.u32(), open: r.u32(), high: r.u32(), low: r.u32(), volume: r.u64(), tradedWon: r.u64() } };
@@ -115,9 +133,11 @@ function bodyBytes(body: FeedBody): number {
     case "trades":
       return 2 + body.data.length * TRADE_PRINT_BYTES;
     case "book":
-      return 26 + (body.data.asks.length + body.data.bids.length) * BOOK_LEVEL_BYTES;
+      return 26 + (body.data.asks.length + body.data.bids.length) * BOOK_LEVEL_BYTES + EXPECTED_FILL_BYTES;
     case "quote":
       return QUOTE_BODY_BYTES;
+    case "bars":
+      return 9 + body.data.bars.length * MINUTE_BAR_BYTES;
   }
 }
 
@@ -145,6 +165,7 @@ export function encodeFeedFrame(frame: FeedFrame): Uint8Array {
         u32(print.price);
         u32(print.quantity);
         u8(SIDES.indexOf(print.side));
+        u8(PRINT_VENUES.indexOf(print.venue));
       }
       break;
     case "book":
@@ -156,6 +177,21 @@ export function encodeFeedFrame(frame: FeedFrame): Uint8Array {
       for (const level of [...body.data.asks, ...body.data.bids]) {
         u32(level.price);
         u64(level.quantity);
+      }
+      u8(body.data.expected ? 1 : 0);
+      u32(body.data.expected?.price ?? 0);
+      u64(body.data.expected?.quantity ?? 0);
+      break;
+    case "bars":
+      i64(body.data.coveredFromMs);
+      u8(body.data.bars.length);
+      for (const bar of body.data.bars) {
+        i64(bar.startMs);
+        u32(bar.open);
+        u32(bar.high);
+        u32(bar.low);
+        u32(bar.close);
+        u64(bar.volume);
       }
       break;
     case "quote":
