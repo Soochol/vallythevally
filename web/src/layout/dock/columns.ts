@@ -6,7 +6,7 @@ import { dockMinSize, drawDock, leadLength, ratioForLead, tabsMinSize, wholePixe
 type Metrics = Pick<DockSpace, "gap" | "windows">;
 type Column = { node: DockNode; width: number; wanted: number; parts: readonly [Column, Column] | null };
 
-export type ColumnShift = { targets: ReadonlySet<WindowId>; change: number; before: DockSpace; after: DockSpace };
+export type ColumnShift = { targets: ReadonlySet<WindowId>; changeFor: (tabs: readonly WindowId[], width: number) => number; before: DockSpace; after: DockSpace };
 
 const limitedByMin = (wanted: number, width: number, least: number): number => Math.max(wanted, Math.min(0, least - width));
 
@@ -14,7 +14,8 @@ const smallerMove = (a: number, b: number): number => (a === 0 ? b : b === 0 || 
 
 function measureColumn(node: DockNode, width: number, shift: ColumnShift, metrics: Metrics): Column {
   if (node.kind === "group") {
-    const wanted = node.tabs.some((tab) => shift.targets.has(tab)) ? limitedByMin(shift.change, width, tabsMinSize(metrics.windows, node.tabs).w) : 0;
+    const targets = node.tabs.filter((tab) => shift.targets.has(tab));
+    const wanted = targets.length > 0 ? limitedByMin(shift.changeFor(targets, width), width, tabsMinSize(metrics.windows, node.tabs).w) : 0;
     return { node, width, wanted, parts: null };
   }
   if (node.dir === "column") {

@@ -16,7 +16,7 @@ const widths = (dock: DockPlacement, rateHidden = false) => Object.fromEntries(l
 const shift = (dock: DockPlacement, show: boolean): DockPlacement =>
   shiftColumns(dock, {
     targets: new Set([windowId("order"), windowId("book")]),
-    change: show ? 48 : -48,
+    changeFor: () => (show ? 48 : -48),
     before: { area: AREA, gap: GAP, windows: refs(show) },
     after: { area: AREA, gap: GAP, windows: refs(!show) },
   });

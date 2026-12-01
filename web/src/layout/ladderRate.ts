@@ -4,7 +4,8 @@ import { carryRatios } from "./dock/carry";
 import { shiftColumns, splitShape } from "./dock/columns";
 import { fitDock, type WindowList } from "./dock/fit";
 import { floatRects } from "./dock/floats";
-import { isLadderKind, LADDER_RATE_WIDTH, type WindowId, type WindowRef } from "./kinds";
+import { isLadderKind, LADDER_RATE_WIDTH, type WindowId, type WindowKind, type WindowRef } from "./kinds";
+import { WINDOW_WIDTH_STEPS } from "./windowSteps";
 import type { LayoutMode, PlacementRoom } from "./modes";
 import type { CanvasPlacement, DockPlacement, Placement, Rect } from "./placement";
 
@@ -15,7 +16,14 @@ export type ShiftedPlacement = { placement: Placement; remembered: readonly [str
 
 const ladderWindows = (windows: readonly WindowRef[]): readonly WindowRef[] => windows.filter(({ kind }) => isLadderKind(kind));
 
-const widthChange = (show: boolean): number => (show ? LADDER_RATE_WIDTH : -LADDER_RATE_WIDTH);
+const ORDER_RATE_SHOWN_FROM = WINDOW_WIDTH_STEPS.W2;
+
+function rateWidthChange(kinds: readonly WindowKind[], width: number, show: boolean): number {
+  const change = show ? LADDER_RATE_WIDTH : -LADDER_RATE_WIDTH;
+  if (kinds.some((kind) => kind !== "order")) return change;
+  const rateShownAfter = show ? width + change >= ORDER_RATE_SHOWN_FROM : width >= ORDER_RATE_SHOWN_FROM;
+  return rateShownAfter ? change : 0;
+}
 
 function widened(stored: Rect, drawn: Rect, window: WindowRef, change: number, area: Area): Rect {
   const w = Math.max(minWindowSize(window.kind, window.rateHidden, window.ladderDensity).w, drawn.w + change);
@@ -27,7 +35,8 @@ function shiftCanvas(canvas: CanvasPlacement, { show, windows, room }: LadderRat
   const moved = ladderWindows(show ? windows.shown : windows.hidden).flatMap((window): [WindowId, Rect][] => {
     const stored = canvas.rects[window.id];
     const box = drawn[window.id];
-    return stored && box ? [[window.id, widened(stored, box, window, widthChange(show), room.canvas)]] : [];
+    const change = box ? rateWidthChange([window.kind], box.w, show) : 0;
+    return stored && box && change !== 0 ? [[window.id, widened(stored, box, window, change, room.canvas)]] : [];
   });
   return moved.length === 0 ? canvas : { ...canvas, rects: { ...canvas.rects, ...Object.fromEntries(moved) } };
 }
@@ -40,18 +49,20 @@ function shiftFloats(dock: DockPlacement, { show, windows, room }: LadderRateCha
   return dock.floats.map((float) => {
     const window = ladders.get(float.window);
     const box = drawn[float.window];
-    return window && box ? { ...float, rect: widened(float.rect, box, window, widthChange(show), area) } : float;
+    const change = window && box ? rateWidthChange([window.kind], box.w, show) : 0;
+    return window && box && change !== 0 ? { ...float, rect: widened(float.rect, box, window, change, area) } : float;
   });
 }
 
 function shiftDock(dock: DockPlacement, change: LadderRateChange, memory: DockMemory): DockPlacement {
   const { show, windows, room } = change;
   const remembered = memory.get(splitShape(dock.root));
+  const kindOf = new Map(windows.shown.map(({ id, kind }) => [id, kind]));
   const columns = remembered
     ? carryRatios(dock, dock, remembered)
     : shiftColumns(dock, {
         targets: new Set(ladderWindows(windows.shown).map(({ id }) => id)),
-        change: widthChange(show),
+        changeFor: (tabs, width) => rateWidthChange(tabs.map((tab) => kindOf.get(tab)!), width, show),
         before: { ...room.dock, windows: show ? windows.hidden : windows.shown },
         after: { ...room.dock, windows: show ? windows.shown : windows.hidden },
       });

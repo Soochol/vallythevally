@@ -73,17 +73,43 @@ test("자유 배치는 그려진 폭에서 48px을 빼고 왼쪽·높이·다른
   expect(off.order).toBe(canvas.order);
 });
 
-test("최소 폭으로 늘어나 그려지던 창은 호가주문 280 ↔ 328, 10호가 232 ↔ 280으로 열 번 왕복해도 같다", () => {
+test("최소 폭으로 늘어나 그려지던 창은 호가주문 280 그대로, 10호가 232 ↔ 280으로 열 번 왕복해도 같다", () => {
   let canvas = canvasOf({ chart: rect(0, 0.2), order: rect(0.5, 0.1), book: rect(0.22, 0.05) });
   for (let round = 0; round < 10; round += 1) {
     canvas = run(placementOf(null, canvas), false).placement.canvas!;
     expect([drawn(canvas, true)[windowId("order")]!.w, drawn(canvas, true)[windowId("book")]!.w]).toEqual([expect.closeTo(280, 6), expect.closeTo(232, 6)]);
     canvas = run(placementOf(null, canvas), true).placement.canvas!;
-    expect([drawn(canvas, false)[windowId("order")]!.w, drawn(canvas, false)[windowId("book")]!.w]).toEqual([expect.closeTo(328, 6), expect.closeTo(280, 6)]);
+    expect([drawn(canvas, false)[windowId("order")]!.w, drawn(canvas, false)[windowId("book")]!.w]).toEqual([expect.closeTo(280, 6), expect.closeTo(280, 6)]);
   }
 });
 
+test("호가주문은 등락률 칸이 보이는 360px 폭을 넘나들 때만 48px을 옮겨 좁은 창은 끄고 켜도 그대로이고 켜서 보이게 할 때만 넓힌다", () => {
+  const orderWidth = (canvas: CanvasPlacement, hidden: boolean) => drawn(canvas, hidden)[windowId("order")]!.w;
+  for (const [start, off, back] of [[400, 352, 400], [360, 312, 360], [340, 340, 388], [311, 311, 311], [280, 280, 280]] as const) {
+    const canvas = canvasOf({ chart: rect(0, 0.2), order: rect(0.5, start / area.w), book: rect(0.22, 0.25) });
+    const hidden = run(placementOf(null, canvas), false).placement.canvas!;
+    expect(orderWidth(hidden, true), `${start} 끄기`).toBeCloseTo(off, 6);
+    const shown = run(placementOf(null, hidden), true).placement.canvas!;
+    expect(orderWidth(shown, false), `${start} 켜기`).toBeCloseTo(back, 6);
+  }
+});
+
+test("떠 있는 호가주문 창도 280px 최소 폭에서 등락률을 끄고 켜도 넓어지지 않는다", () => {
+  const floating: DockPlacement = { root: { kind: "group", id: "g1", tabs: [windowId("chart"), windowId("book")], active: windowId("chart") }, floats: [{ window: windowId("order"), rect: rect(0.1, 280 / 1440) }] };
+  const off = run(placementOf(floating, null), false, "dock").placement.dock!;
+  const on = run(placementOf(off, null), true, "dock").placement.dock!;
+  expect(floatRects(on, windows.shown, dockArea)[windowId("order")]!.w).toBeCloseTo(floatRects(floating, windows.shown, dockArea)[windowId("order")]!.w, 6);
+});
+
 const split = (ratio: number): DockPlacement => ({ root: { kind: "split", dir: "row", ratio, first: { kind: "group", id: "g1", tabs: [windowId("chart")], active: windowId("chart") }, second: { kind: "group", id: "g2", tabs: [windowId("order")], active: windowId("order") } }, floats: [{ window: windowId("book"), rect: rect(0.1, 0.3) }] });
+
+test("도킹에서 등락률 칸이 안 보이는 300px 남짓 호가주문 묶음은 등락률을 끄고 켜도 나눔 비율이 그대로다", () => {
+  const narrowOrder = split(0.79);
+  const off = run(placementOf(narrowOrder, null), false, "dock").placement.dock!;
+  expect(off.root).toMatchObject({ ratio: 0.79 });
+  const on = run(placementOf(off, null), true, "dock").placement.dock!;
+  expect(on.root).toMatchObject({ ratio: 0.79 });
+});
 
 test("도킹 나눔·떠 있는 창·자유 배치 저장값을 함께 고친다", () => {
   const canvas = canvasOf({ chart: rect(0, 0.2), order: rect(0.5, 0.35), book: rect(0.22, 0.25) });

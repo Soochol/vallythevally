@@ -502,8 +502,7 @@ test("호가주문 창은 호가 간격·등락률 설정과 무관하게 280×3
   await openSettings(page);
   await page.getByRole("checkbox", { name: "등락률 표시" }).check();
   await page.keyboard.press("Escape");
-  await expect.poll(frameSize).toEqual({ w: 328, h: 394 });
-  await assertCompactLayout("ultra 328px rate on");
+  await expect.poll(frameSize).toEqual({ w: 280, h: 394 });
   await orderFrame.evaluate((element) => { element.style.width = "420px"; });
   await expect.poll(async () => Math.round((await orderFrame.boundingBox())!.width)).toBe(420);
   await assertCompactLayout("ultra 420px rate on");

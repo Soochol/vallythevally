@@ -99,14 +99,14 @@ test("자유 배치에서 등락률을 끄면 10호가와 호가주문 창이 48
   for (const area of [book(page), win(page)]) await expect(rates(area)).toHaveCount(20);
 });
 
-test("등락률을 끈 동안 호가주문 창 최소 폭은 372px이고 켜면 420px이다", async ({ page, scenario }) => {
+test("호가주문 창 최소 폭은 등락률과 무관하게 280px이고 그 폭에서는 등락률을 끄고 켜도 넓어지지 않는다", async ({ page, scenario }) => {
   await canvasWith(page, scenario, { book: { x: 0.02, y: 0.35, w: 0.25, h: 0.6 }, order: { x: 0.5, y: 0.01, w: 0.1, h: 0.7 } });
   const order = frame(page, "order");
-  await expect.poll(() => width(order)).toBeCloseTo(420, 0);
+  await expect.poll(() => width(order)).toBeCloseTo(280, 0);
   await setRate(page, false);
-  await expect.poll(() => width(order)).toBeCloseTo(372, 0);
+  await expect.poll(() => width(order)).toBeCloseTo(280, 0);
   await setRate(page, true);
-  await expect.poll(() => width(order)).toBeCloseTo(420, 0);
+  await expect.poll(() => width(order)).toBeCloseTo(280, 0);
 });
 
 test("도킹에서 등락률을 끄면 호가주문 칸이 48px 좁아지고 옆 차트 칸이 그만큼 넓어진다", async ({ page, scenario }) => {
