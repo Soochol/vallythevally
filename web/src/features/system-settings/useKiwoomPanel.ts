@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { PublicIpCheck } from "../../api/generated/PublicIpCheck";
 import { connectKiwoom, disconnectKiwoom, recheckKiwoomTokenFile, saveRegisteredIp } from "../../api/system";
@@ -8,6 +9,7 @@ import { useConfirmations } from "./useConfirmations";
 import { useWaitingClock } from "./useWaitingClock";
 
 export function useKiwoomPanel(holdConfirmations = false) {
+  const queryClient = useQueryClient();
   const status = useKiwoomOnlyLink();
   const now = useWaitingClock([status?.retryAt]);
   const command = useCommand();
@@ -22,7 +24,7 @@ export function useKiwoomPanel(holdConfirmations = false) {
   };
 
   const connect = async (acknowledged: boolean) => {
-    await command.run(() => connectKiwoom({ acknowledged }));
+    await command.run(() => connectKiwoom(queryClient, { acknowledged }));
     if (useKiwoomLinkStore.getState().kiwoom?.problem === "authBlocked8050") setConfirmations(NO_CONFIRMATIONS);
   };
 
@@ -37,8 +39,8 @@ export function useKiwoomPanel(holdConfirmations = false) {
     clearConfirmations: () => setConfirmations(NO_CONFIRMATIONS),
     confirm: (next: Confirmations, registeredIpChecked: boolean) => void confirm(next, registeredIpChecked),
     connect: (acknowledged: boolean) => void connect(acknowledged),
-    disconnect: () => void command.run(disconnectKiwoom),
-    recheckTokenFile: () => void command.run(recheckKiwoomTokenFile),
+    disconnect: () => void command.run(() => disconnectKiwoom(queryClient)),
+    recheckTokenFile: () => void command.run(() => recheckKiwoomTokenFile(queryClient)),
   };
 }
 

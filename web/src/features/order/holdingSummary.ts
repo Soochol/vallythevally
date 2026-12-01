@@ -102,9 +102,22 @@ export const costTitle = (holding: TradingHolding | null): string | undefined =>
 
 export function averageRowPrice(rowPrices: readonly (number | null)[], average: number | null): number | null {
   if (average === null || !(average > 0)) return null;
-  const prices = rowPrices.filter((p): p is number => p !== null);
-  if (prices.length === 0 || average < Math.min(...prices) || average > Math.max(...prices)) return null;
-  return prices.reduce((best, price) => (Math.abs(price - average) < Math.abs(best - average) ? price : best));
+  let min = Infinity;
+  let max = -Infinity;
+  let best: number | null = null;
+  let bestGap = Infinity;
+  for (const price of rowPrices) {
+    if (price === null) continue;
+    if (price < min) min = price;
+    if (price > max) max = price;
+    const gap = Math.abs(price - average);
+    if (gap < bestGap) {
+      bestGap = gap;
+      best = price;
+    }
+  }
+  if (best === null || average < min || average > max) return null;
+  return best;
 }
 
 const AFTER_HOURS_START_SECOND = 15 * 3600 + 30 * 60;

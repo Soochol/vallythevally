@@ -6,6 +6,7 @@ import type { OrderCommands } from "../../api/generated/OrderCommands";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { Venue } from "../../api/generated/Venue";
+import { invalidateOrdersOnStaleError, ORDERS_QUERY_KEY } from "../../api/system";
 import { EXECUTION_FORENSICS_QUERY_KEY } from "../../api/trading";
 import { actionInAccount, cancelAction, cancelBatchAction, modifyAction, orderLedger, placeAction, type Settlement } from "./commandLedger";
 import { accountNumberText, type CurrentAccount } from "./orderAccount";
@@ -53,6 +54,9 @@ interface StatusEntry {
 }
 
 const acceptedOrderNo = (command: OrderCommand): string | null => command.state === "accepted" ? command.orderNo : null;
+
+const commandStalesOrders = (command: OrderCommand): boolean =>
+  command.state === "rejected" && (command.reason === "account_changed" || command.reason === "orders_off");
 
 export interface PlaceRequest {
   readonly side: OrderSide;
@@ -156,6 +160,7 @@ export function useOrderWrites(
           setForPlan(plan, plan.describe(result));
         }
       } catch (error) {
+        invalidateOrdersOnStaleError(queryClient, error);
         const unanswered = isUnanswered(error);
         if (unanswered) settlement = "unanswered";
         if (unanswered || writeScopeRef.current === callWriteScope) {
@@ -194,9 +199,10 @@ export function useOrderWrites(
       },
       onResult: (command) => {
         if (command.state === "accepted") playOrderSound(r.side === "buy" ? "buy-accepted" : "sell-accepted");
+        if (commandStalesOrders(command)) void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
       },
     });
-  }, [code, symbolName, venue, enqueue, accountRef, broker]);
+  }, [code, symbolName, venue, enqueue, accountRef, broker, queryClient]);
 
   const modifyAll = useCallback((targets: readonly TradingOpenOrder[], price: number) => {
     for (const order of targets) {
@@ -215,9 +221,12 @@ export function useOrderWrites(
           const replaced: PendingDraft = { kind: "gone", code, orderNo: order.orderNo };
           return command.orderNo === null ? [replaced] : [replaced, { kind: "placed", code, replaces: order.orderNo, order: openOrderOf(command.orderNo, code, order.venue, order.side, price, order.openQuantity) }];
         },
+        onResult: (command) => {
+          if (commandStalesOrders(command)) void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
+        },
       });
     }
-  }, [code, symbolName, enqueue, accountRef, broker]);
+  }, [code, symbolName, enqueue, accountRef, broker, queryClient]);
 
   const cancelOne = useCallback((orderNo: string) => {
     const action = cancelAction(orderNo);
@@ -231,8 +240,11 @@ export function useOrderWrites(
       call: (commandId) => cancelOrder({ ...accountField(accountRef), commandId, orderNo }),
       describe: (command) => statusOfCommand(command, broker),
       settled: (command) => command.state === "accepted" ? [{ kind: "gone", code, orderNo }] : [],
+      onResult: (command) => {
+        if (commandStalesOrders(command)) void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
+      },
     });
-  }, [code, symbolName, enqueue, accountRef, broker]);
+  }, [code, symbolName, enqueue, accountRef, broker, queryClient]);
 
   const cancelAtPrice = useCallback((side: OrderSide, price: number) => {
     const action = cancelBatchAction(code, side, price);
@@ -246,8 +258,11 @@ export function useOrderWrites(
       call: (batchId) => cancelOrdersAtPrice({ ...accountField(accountRef), batchId, code, side, price }),
       describe: (result) => statusOfBatch(result, broker),
       settled: (result) => result.commands.flatMap((command) => command.state === "accepted" && command.targetOrderNo !== null ? [{ kind: "gone", code, orderNo: command.targetOrderNo } satisfies PendingDraft] : []),
+      onResult: (result) => {
+        if (result.commands.some(commandStalesOrders)) void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
+      },
     });
-  }, [code, symbolName, enqueue, accountRef, broker]);
+  }, [code, symbolName, enqueue, accountRef, broker, queryClient]);
 
   const reconcile = useCallback(() => {
     const originWriteScope = writeScope;
@@ -258,6 +273,7 @@ export function useOrderWrites(
         }
       },
       (error: unknown) => {
+        invalidateOrdersOnStaleError(queryClient, error);
         if (writeScopeRef.current === originWriteScope) {
           setStatusEntry({ status: statusOfFailure(error), symbolCode: null, symbolName: null });
         }

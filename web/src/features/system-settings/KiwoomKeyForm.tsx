@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useReducer } from "react";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { SystemSettings } from "../../api/generated/SystemSettings";
@@ -12,6 +13,7 @@ import type { Command } from "./useCommand";
 export const MOCK_KEY_NOTICE = "모의투자 키는 환경 설정(VALLY_KIWOOM_MOCK_APP_KEY)에서만 받습니다";
 
 export function KiwoomKeyForm({ status, command, onSaved, onOpenIpHelp, onEditingChange }: { status: KiwoomLinkStatus | null; command: Command; onSaved(): void; onOpenIpHelp?(): void; onEditingChange?(editing: boolean): void }) {
+  const queryClient = useQueryClient();
   const [form, dispatch] = useReducer(keyFormReducer, EMPTY_KEY_FORM);
   const { trimmed, change } = useTrimNotice<"appKey" | "appSecret">(dispatch);
   const target = useSystemSettings().data?.kiwoomTarget;
@@ -29,13 +31,13 @@ export function KiwoomKeyForm({ status, command, onSaved, onOpenIpHelp, onEditin
 
   const save = async () => {
     const input = { appKey: form.appKey.trim(), appSecret: form.appSecret.trim() };
-    if (!(await command.run(() => saveKiwoomKey(input)))) return;
+    if (!(await command.run(() => saveKiwoomKey(queryClient, input)))) return;
     dispatch({ type: "saved" });
     onSaved();
   };
   const remove = async () => {
     if (!(await confirmAction("저장한 키움 키를 지웁니다", { action: "키 지우기", danger: true }))) return;
-    await command.run(deleteKiwoomKey);
+    await command.run(() => deleteKiwoomKey(queryClient));
   };
 
   return (

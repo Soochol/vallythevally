@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type RefObject, useId, useState } from "react";
 import type { MarginPolicy } from "../../api/generated/MarginPolicy";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
+import { invalidateOrdersOnStaleError } from "../../api/system";
 import { Popover } from "../overlay/Popover";
 import { type FundsCard, fundsView, MARGIN_CONFIRM_TEXT, MARGIN_LOCKED_TEXT, marginLocked } from "./funds";
 import { listAnchorRect, listWidthIn, listWindowOf } from "./listPopover";
@@ -82,6 +83,7 @@ export function FundsPopover({ account, orderable, opener, onClose }: Props) {
       await putMarginPolicy(next, account);
       await client.invalidateQueries({ queryKey: ORDERABLE_QUERY_KEY });
     } catch (error) {
+      invalidateOrdersOnStaleError(client, error);
       setFailure(error instanceof Error ? error.message : "미수 정책을 바꾸지 못했습니다");
     } finally {
       setRequested(null);
