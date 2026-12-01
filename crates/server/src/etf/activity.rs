@@ -11,7 +11,6 @@ use super::accumulation::{discover_days, hash_day_dir, read_stored_snapshot};
 use super::collect::pdf_dir;
 use super::history::{Held, compare};
 use super::{EtfChangeKind, EtfRecentActivity};
-use crate::http::AppState;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ActivityDirStamp {
@@ -92,16 +91,16 @@ fn compute_activities(dir: &Path, days: &[KstDate], codes: &[StockCode]) -> Hash
 }
 
 impl RecentActivityCache {
-    pub(super) async fn get(&self, st: &AppState) -> Arc<HashMap<StockCode, EtfRecentActivity>> {
-        let Some(dir) = st.etf.pdf_dir().map(PathBuf::from) else {
+    pub(super) async fn get<H: super::EtfHost>(&self, st: &H) -> Arc<HashMap<StockCode, EtfRecentActivity>> {
+        let Some(dir) = st.etf().pdf_dir().map(PathBuf::from) else {
             return Arc::default();
         };
         let scan_dir = dir.clone();
         let dir_stamp = tokio::task::spawn_blocking(move || scan_activity_stamp(&scan_dir))
             .await
             .unwrap_or_else(|_| ActivityDirStamp { days: Vec::new(), dir_mtimes: Vec::new(), days_fingerprint: 0 });
-        let catalog = st.etf.catalog();
-        let catalog_revision = st.etf.revision();
+        let catalog = st.etf().catalog();
+        let catalog_revision = st.etf().revision();
         let stamp = ActivityCacheStamp { dir: dir_stamp, catalog_revision };
         if let Some(entry) = self.entry.lock().expect("최근 리밸런싱 캐시 잠금").as_ref()
             && entry.stamp == stamp

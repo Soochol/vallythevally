@@ -542,6 +542,11 @@ impl EtfSharesBook {
         })
     }
 
+    pub(super) async fn read_folder(&self, dir: &Path) {
+        let (days, saved) = load_from_disk(dir).await;
+        self.restore(days, saved);
+    }
+
     fn configure(&self, configured: bool, backfill_target_days: u32) {
         let mut store = self.inner.write().expect("ETF 좌수 잠금");
         store.configured = configured;

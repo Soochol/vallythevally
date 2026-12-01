@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { colorsFrom, editablePartsOf, firstUnusedColor, initialColorsFor, isFinancial, isFlow, isForeignFlow, isInstitutionFlow, isInvestorFlow, isMicro, isProgramFlow, isQuote, isQuoteDepth, isQuoteTotals, isTechnical, isTickCvd, KIND_ORDER, KINDS, lineColor, colorLine, partColor, partsOf, placementsOf, setPartColor, shownColor, specLines, specName, nameParts } from "./kinds";
+import { applyPrimaryColor, colorsFrom, editablePartsOf, firstUnusedColor, initialColorsFor, isFinancial, isFlow, isForeignFlow, isInstitutionFlow, isInvestorFlow, isMicro, isProgramFlow, isQuote, isQuoteDepth, isQuoteTotals, isTechnical, isTickCvd, KIND_ORDER, KINDS, lineColor, colorLine, partColor, partsOf, placementsOf, setPartColor, shownColor, specLines, specName, nameParts, VOLUME_PROFILE_BINS_MAX, VOLUME_PROFILE_BINS_MIN, VOLUME_PROFILE_VA_MAX, VOLUME_PROFILE_VA_MIN } from "./kinds";
+import { validateNonTechnicalSpec } from "./validate";
 
 test("기본값은 backend.md §9.5 표를 따른다", () => {
   expect(KIND_ORDER.map((k) => KINDS[k].defaults)).toEqual([
@@ -170,4 +171,23 @@ test("새 호가 벽은 가격 위 띠이고 기준창·양쪽 표시·불투명
     ["maxOpacity", "최대 불투명도", "percent"],
   ]);
   expect(partsOf(KINDS.freshWall.defaults).map((part) => [part.id, part.defaultColor])).toEqual([["ask", "down"], ["bid", "up"]]);
+});
+
+test("매물대는 가격 위 primitive 오버레이이고 vpPoc 부품 색과 범위 검증을 갖는다", () => {
+  const spec = KINDS.volumeProfile.defaults;
+  expect(placementsOf("volumeProfile")).toEqual(["price"]);
+  expect(specLines(spec)).toEqual([]);
+  expect(colorLine(spec)).toBeNull();
+  expect(editablePartsOf(spec).map((part) => [part.id, part.label, part.defaultColor])).toEqual([
+    ["vpPoc", "POC · 매물대 색", "ind-2"],
+  ]);
+  expect(initialColorsFor(spec, "ind-2")).toEqual(["ind-2"]);
+  expect(initialColorsFor(spec, "ind-3")).toEqual(["ind-3"]);
+  expect(applyPrimaryColor(spec, ["ind-2"], "ind-5")).toEqual(["ind-5"]);
+  expect(setPartColor(spec, [], "vpPoc", "ind-5")).toEqual(["ind-5"]);
+  expect(validateNonTechnicalSpec(spec)).toEqual({ ok: true });
+  expect(validateNonTechnicalSpec({ ...spec, bins: VOLUME_PROFILE_BINS_MIN - 1 }).ok).toBe(false);
+  expect(validateNonTechnicalSpec({ ...spec, bins: VOLUME_PROFILE_BINS_MAX + 1 }).ok).toBe(false);
+  expect(validateNonTechnicalSpec({ ...spec, valueAreaPct: VOLUME_PROFILE_VA_MIN - 1 }).ok).toBe(false);
+  expect(validateNonTechnicalSpec({ ...spec, valueAreaPct: VOLUME_PROFILE_VA_MAX + 1 }).ok).toBe(false);
 });

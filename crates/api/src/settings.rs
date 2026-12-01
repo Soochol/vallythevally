@@ -19,6 +19,7 @@ pub struct Settings {
 }
 
 pub const DEFAULT_SHARED_POLL_MILLIS: u32 = 1000;
+pub const DEFAULT_SNAPSHOT_STALE_SECS: u32 = 120;
 
 fn absolute(name: &str, value: &str) -> Result<std::path::PathBuf, ConfigError> {
     let path = std::path::PathBuf::from(value);
@@ -105,8 +106,10 @@ impl Settings {
         };
         let shared_reads = match get("TIKK_API_SHARED_DIR") {
             None => {
-                if get("TIKK_API_FINANCIAL_DB").is_some() {
-                    return Err(ConfigError("TIKK_API_FINANCIAL_DB는 TIKK_API_SHARED_DIR와 함께 줍니다".into()));
+                for dependent in ["TIKK_API_FINANCIAL_DB", "TIKK_API_SCREENER_DB", "TIKK_API_SCREENER_SNAPSHOT_STALE_SECS", "TIKK_API_SHARED_POLL_MILLIS", "TIKK_API_ETF_PDF_DIR", "TIKK_API_ETF_SHARES_DIR"] {
+                    if get(dependent).is_some() {
+                        return Err(ConfigError(format!("{dependent}는 TIKK_API_SHARED_DIR와 함께 줍니다")));
+                    }
                 }
                 None
             }
@@ -119,6 +122,21 @@ impl Settings {
                     shared_dir: absolute("TIKK_API_SHARED_DIR", dir)?,
                     poll: std::time::Duration::from_millis(u64::from(poll)),
                     financial_db: get("TIKK_API_FINANCIAL_DB").map(|path| absolute("TIKK_API_FINANCIAL_DB", path)).transpose()?,
+                    screener_db: get("TIKK_API_SCREENER_DB").map(|path| absolute("TIKK_API_SCREENER_DB", path)).transpose()?,
+                    snapshot_stale_limit: match number("TIKK_API_SCREENER_SNAPSHOT_STALE_SECS", DEFAULT_SNAPSHOT_STALE_SECS)? {
+                        0 => return Err(ConfigError("TIKK_API_SCREENER_SNAPSHOT_STALE_SECS는 1 이상이어야 합니다".into())),
+                        secs => std::time::Duration::from_secs(u64::from(secs)),
+                    },
+                    etf: match (get("TIKK_API_ETF_PDF_DIR"), get("TIKK_API_ETF_SHARES_DIR")) {
+                        (None, None) => None,
+                        (Some(pdf), Some(shares)) => {
+                            if get("TIKK_API_SCREENER_DB").is_none() {
+                                return Err(ConfigError("ETF 읽기는 TIKK_API_SCREENER_DB가 있어야 합니다".into()));
+                            }
+                            Some(shared_reads::EtfFolders { pdf_dir: absolute("TIKK_API_ETF_PDF_DIR", pdf)?, shares_dir: absolute("TIKK_API_ETF_SHARES_DIR", shares)? })
+                        }
+                        _ => return Err(ConfigError("TIKK_API_ETF_PDF_DIR와 TIKK_API_ETF_SHARES_DIR는 함께 줍니다".into())),
+                    },
                 })
             }
         };

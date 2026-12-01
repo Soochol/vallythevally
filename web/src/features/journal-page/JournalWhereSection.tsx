@@ -2,9 +2,7 @@ import { type MouseEvent, type RefObject, useCallback, useEffect, useMemo, useRe
 import { Segmented } from "../ui/Segmented";
 import {
   formatCompactWon,
-  formatPct,
   matchTradeFilter,
-  metricValueOf,
   resolveNote,
   toneClass,
   tradePnl,
@@ -45,55 +43,6 @@ interface Props {
   readonly periodTrades: readonly JournalTrade[];
   readonly filteredListCount: number;
   readonly onScrollTop: () => void;
-}
-
-interface DivRowProps {
-  readonly label: string;
-  readonly sub: string;
-  readonly val: number;
-  readonly maxAbs: number;
-  readonly mainText: string;
-  readonly secText: string;
-  readonly isCount: boolean;
-  readonly active: boolean;
-  readonly onClick: () => void;
-  readonly testId?: string;
-}
-
-function DivergingRow({ label, sub, val, maxAbs, mainText, secText, isCount, active, onClick, testId }: DivRowProps) {
-  const widthPct = maxAbs > 0 && val !== 0 ? Math.max(4, Math.min(100, (Math.abs(val) / maxAbs) * 100)) : 0;
-  const isPos = val >= 0;
-  const tone = isCount ? "" : toneClass(val);
-  return (
-    <button
-      type="button"
-      className="jrn-div-row"
-      aria-pressed={active}
-      data-testid={testId}
-      onClick={onClick}
-    >
-      <div className="jrn-div-l">
-        <span className="jrn-div-name">{label}</span>
-        {sub !== "" && <span className="jrn-div-sub">{sub}</span>}
-      </div>
-      <div className="jrn-div-track">
-        <div className="jrn-div-neg">
-          {!isCount && !isPos && val !== 0 && <div className="jrn-div-bar-neg" style={{ width: `${widthPct.toFixed(1)}%` }} />}
-        </div>
-        <div className="jrn-div-pos">
-          {isCount && val > 0 ? (
-            <div className="jrn-div-bar-ink" style={{ width: `${widthPct.toFixed(1)}%` }} />
-          ) : (
-            !isCount && isPos && val !== 0 && <div className="jrn-div-bar-pos" style={{ width: `${widthPct.toFixed(1)}%` }} />
-          )}
-        </div>
-      </div>
-      <div className="jrn-div-r">
-        <span className={`jrn-div-main${tone ? ` jrn-${tone}` : ""}`}>{mainText}</span>
-        {secText !== "" && <span className="jrn-div-sec">{secText}</span>}
-      </div>
-    </button>
-  );
 }
 
 function ConclusionText({
@@ -138,9 +87,7 @@ function usePlotWidth(ref: RefObject<HTMLDivElement | null>, minWidth = 660): nu
 export function JournalWhereSection({ periodTrades, filteredListCount, onScrollTop }: Props) {
   const filters = useJournalStore((s) => s.filters);
   const afterCost = useJournalStore((s) => s.afterCost);
-  const metric = useJournalStore((s) => s.metric);
   const notes = useJournalStore((s) => s.notes);
-  const setMetric = useJournalStore((s) => s.setMetric);
   const toggleFilter = useJournalStore((s) => s.toggleFilter);
 
   const [timeTab, setTimeTab] = useState<WhereTimeTab>("ribbon");
@@ -159,13 +106,7 @@ export function JournalWhereSection({ periodTrades, filteredListCount, onScrollT
   const styleWidth = usePlotWidth(stylePlotRef, 660);
   const holdWidth = usePlotWidth(holdPlotRef, 660);
 
-  const isCount = metric === "n";
   const hasAnyFilter = Object.values(filters).some((v) => v !== null);
-
-  const fmtMain = (n: number, p: number, b: number) =>
-    n === 0 ? "—" : metric === "pnl" ? formatCompactWon(p) : metric === "ret" ? formatPct(b > 0 ? (p / b) * 100 : 0) : `${n}건`;
-  const fmtSec = (n: number, p: number, b: number) =>
-    n === 0 ? "" : metric === "pnl" ? formatPct(b > 0 ? (p / b) * 100 : 0) : formatCompactWon(p);
 
   const tradesExcept = useCallback(
     (except: JournalFilterKey) =>
@@ -233,24 +174,6 @@ export function JournalWhereSection({ periodTrades, filteredListCount, onScrollT
       .filter((x) => x.n > 0 || filters.tag === x.tag)
       .sort((a, b) => b.n - a.n);
   }, [tradesExcept, afterCost, notes, filters.tag]);
-
-  const symRows = useMemo(() => {
-    const map = new Map<string, { code: string; name: string; n: number; w: number; p: number; b: number }>();
-    for (const t of tradesExcept("sym")) {
-      const cur = map.get(t.code) ?? { code: t.code, name: t.name, n: 0, w: 0, p: 0, b: 0 };
-      const tp = tradePnl(t, afterCost);
-      cur.n += 1;
-      cur.p += tp;
-      cur.b += t.buyAmt;
-      if (tp > 0) cur.w += 1;
-      map.set(t.code, cur);
-    }
-    const list = [...map.values()].sort(
-      (a, b) => metricValueOf(b.p, b.b, b.n, metric) - metricValueOf(a.p, a.b, a.n, metric),
-    );
-    const maxAbs = Math.max(1e-6, ...list.map((g) => Math.abs(metricValueOf(g.p, g.b, g.n, metric))));
-    return { list, maxAbs };
-  }, [tradesExcept, afterCost, metric]);
 
   const handleHover = useCallback((content: WhereTooltipContent, e: MouseEvent<SVGElement>) => {
     setTip({ content, clientX: e.clientX, clientY: e.clientY });
@@ -604,46 +527,6 @@ export function JournalWhereSection({ periodTrades, filteredListCount, onScrollT
                   <span>{`#${x.tag}`}</span>
                   <em>{`${x.n} · ${formatCompactWon(x.p)}`}</em>
                 </button>
-              ))
-            )}
-          </div>
-        </article>
-
-        <article className="jrn-v2-card jrn-v2-tail-card" data-testid="journal-where-symbols-card">
-          <div className="jrn-fc-head">
-            <span className="jrn-fc-title">종목별 실현손익</span>
-            <span className="jrn-fc-meta">{`${symRows.list.length}개 종목`}</span>
-            <span className="jrn-grow" />
-            <Segmented
-              label="비교 기준"
-              mode="pressed"
-              size="xs"
-              value={metric}
-              options={[
-                { value: "pnl", label: "손익" },
-                { value: "ret", label: "수익률" },
-                { value: "n", label: "건수" },
-              ]}
-              onChange={setMetric}
-            />
-          </div>
-          <div className={`jrn-div-list jrn-div-scroll${filters.sym !== null ? " jrn-has-sel" : ""}`}>
-            {symRows.list.length === 0 ? (
-              <span className="jrn-mute">거래 없음</span>
-            ) : (
-              symRows.list.map((g) => (
-                <DivergingRow
-                  key={g.code}
-                  label={g.name}
-                  sub={`${g.n}건 · 승률 ${g.n > 0 ? Math.round((g.w / g.n) * 100) : 0}%`}
-                  val={metricValueOf(g.p, g.b, g.n, metric)}
-                  maxAbs={symRows.maxAbs}
-                  mainText={fmtMain(g.n, g.p, g.b)}
-                  secText={fmtSec(g.n, g.p, g.b)}
-                  isCount={isCount}
-                  active={filters.sym === g.code}
-                  onClick={() => toggleFilter("sym", g.code)}
-                />
               ))
             )}
           </div>

@@ -8,7 +8,7 @@ use std::time::UNIX_EPOCH;
 
 use domain::{KstDate, Ohlcv, Price, StockCode, Volume};
 use duckdb::types::Value;
-use duckdb::{Config, Connection, OptionalExt, Transaction, params};
+use duckdb::{AccessMode, Config, Connection, OptionalExt, Transaction, params};
 
 use crate::api::{ExcludeKind, Market};
 use crate::kiwoom::wire::{MillionWon, ScreenerListing};
@@ -198,6 +198,19 @@ pub(super) fn exclusion_mask(kinds: &[ExcludeKind]) -> u16 {
 pub struct Store {
     conn: Mutex<Connection>,
     generation: AtomicU64,
+    read_only: bool,
+}
+
+fn connect_read_only(path: &Path) -> Result<Connection, StoreError> {
+    if !path.is_file() {
+        return Err(StoreError(format!("{}에 스크리너 저장소 사본이 없습니다", path.display())));
+    }
+    let config = Config::default().access_mode(AccessMode::ReadOnly)?.enable_autoload_extension(false)?;
+    let conn = Connection::open_with_flags(path, config).map_err(|e| StoreError(format!("{}를 읽기 전용 DuckDB로 열 수 없습니다: {e}", path.display())))?;
+    match stored_version(&conn)? {
+        Some(SCHEMA_VERSION) => Ok(conn),
+        other => Err(StoreError(format!("{}의 스키마 버전({other:?})이 이 판({SCHEMA_VERSION})과 달라 열지 않습니다", path.display()))),
+    }
 }
 
 impl Store {
@@ -237,7 +250,41 @@ impl Store {
             None if table_count(&conn)? == 0 => create(conn)?,
             None => return Err(StoreError(format!("{}는 스크리너 저장소가 아닌 DuckDB 파일입니다. VALLY_SCREENER_DB_PATH를 다른 경로로 주세요", path.display()))),
         };
-        Ok(Store { conn: Mutex::new(conn), generation: AtomicU64::new(0) })
+        Ok(Store { conn: Mutex::new(conn), generation: AtomicU64::new(0), read_only: false })
+    }
+
+    pub fn open_read_only(path: &Path) -> Result<Store, StoreError> {
+        Ok(Store { conn: Mutex::new(connect_read_only(path)?), generation: AtomicU64::new(0), read_only: true })
+    }
+
+    pub fn is_read_only(&self) -> bool {
+        self.read_only
+    }
+
+    pub fn reopen_read_only(&self, path: &Path) -> Result<(), StoreError> {
+        let fresh = connect_read_only(path)?;
+        let mut conn = self.conn();
+        *conn = fresh;
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+
+    pub fn export_copy(&self, target: &Path) -> Result<(), StoreError> {
+        let staging = target.with_extension("staging");
+        let wal = staging.with_extension(wal_extension(&staging));
+        for file in [&staging, &wal] {
+            match std::fs::remove_file(file) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(StoreError(format!("{}를 지울 수 없습니다: {e}", file.display()))),
+                _ => {}
+            }
+        }
+        let quoted = staging.to_str().ok_or_else(|| StoreError(format!("{}는 UTF-8 경로가 아닙니다", staging.display())))?.replace('\'', "''");
+        {
+            let conn = self.conn();
+            let source: String = conn.query_row("SELECT current_database()", [], |row| row.get(0))?;
+            conn.execute_batch(&format!("ATTACH '{quoted}' AS screener_copy; COPY FROM DATABASE \"{}\" TO screener_copy; DETACH screener_copy;", source.replace('"', "\"\"")))?;
+        }
+        std::fs::rename(&staging, target).map_err(|e| StoreError(format!("{}를 {}로 옮길 수 없습니다: {e}", staging.display(), target.display())))
     }
 
     fn conn(&self) -> MutexGuard<'_, Connection> {
@@ -588,6 +635,9 @@ impl Store {
     }
 
     pub(super) fn clear_mismatches(&self, codes: &[StockCode], expected_generation: Option<u64>) -> Result<bool, StoreError> {
+        if self.read_only {
+            return Ok(false);
+        }
         let mut conn = self.conn();
         if expected_generation.is_some_and(|expected| expected != self.generation.load(Ordering::SeqCst)) {
             return Ok(false);
@@ -722,6 +772,9 @@ impl Store {
     }
 
     pub fn ingest_daily_micro(&self, shared_dir: &Path) -> Result<usize, StoreError> {
+        if self.read_only {
+            return Ok(0);
+        }
         let dir = daily_micro_dir(shared_dir);
         let mut files: Vec<(i32, PathBuf, u64, i64)> = Vec::new();
         match std::fs::read_dir(&dir) {
@@ -1450,5 +1503,68 @@ mod daily_micro_program_series_tests {
         );
         assert!(store.daily_micro_program_series(samsung, Some(d10), Some(d04)).unwrap().is_empty());
         assert!(store.daily_micro_program_series(missing, None, None).unwrap().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod read_only_copy_tests {
+    use super::*;
+
+    fn filled(path: &Path) -> (Store, StockCode, DayBar) {
+        let store = Store::open(path).unwrap();
+        let day = KstDate::new(2026, 11, 6).unwrap();
+        let code = StockCode::parse("300000").unwrap();
+        store.replace_listing(&[ScreenerListing { code, name: "가상".into(), listed_on: Some(day), excludable_as: vec![], market: Market::Kospi, listed_shares: NonZeroU64::new(1) }]).unwrap();
+        let price = Price::from_centi(10000).unwrap();
+        let bar = DayBar { day, ohlcv: Ohlcv::try_new(price, price, price, price, Volume(1000)).unwrap(), traded: MillionWon(1) };
+        store.write(&[Write::Replace { code, bars: vec![bar] }]).unwrap();
+        (store, code, bar)
+    }
+
+    #[test]
+    fn a_copy_opens_read_only_while_the_operator_store_stays_open_and_refuses_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        let (operator, code, bar) = filled(&dir.path().join("screener.duckdb"));
+        let copy = dir.path().join("screener-copy.duckdb");
+        operator.export_copy(&copy).unwrap();
+        let reader = Store::open_read_only(&copy).unwrap();
+        assert!(reader.is_read_only() && !operator.is_read_only());
+        assert_eq!(reader.bars_from(code, bar.day).unwrap(), [bar]);
+        assert_eq!(reader.ingest_daily_micro(dir.path()).unwrap(), 0);
+        assert!(!reader.clear_mismatches(&[code], None).unwrap());
+        assert!(reader.conn().execute_batch("CREATE TABLE intruder (x INTEGER)").is_err(), "읽기 전용 연결은 쓰지 못한다");
+        assert!(!dir.path().join("screener-copy.staging").exists());
+    }
+
+    #[test]
+    fn a_missing_or_foreign_copy_is_refused_without_creating_or_deleting_anything() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("nested").join("copy.duckdb");
+        assert!(Store::open_read_only(&missing).is_err());
+        assert!(!dir.path().join("nested").exists(), "없는 경로에 폴더나 파일을 만들지 않는다");
+        let (operator, _, _) = filled(&dir.path().join("screener.duckdb"));
+        operator.conn().execute_batch("UPDATE store_meta SET schema_version = 1").unwrap();
+        let copy = dir.path().join("old.duckdb");
+        operator.export_copy(&copy).unwrap();
+        assert!(Store::open_read_only(&copy).is_err());
+        assert!(copy.is_file(), "판이 다른 사본도 지우지 않는다");
+    }
+
+    #[test]
+    fn reopening_a_replaced_copy_moves_the_generation_and_shows_the_new_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let (operator, code, bar) = filled(&dir.path().join("screener.duckdb"));
+        let copy = dir.path().join("copy.duckdb");
+        operator.export_copy(&copy).unwrap();
+        let reader = Store::open_read_only(&copy).unwrap();
+        let before = reader.generation();
+        let next_day = KstDate::new(2026, 11, 9).unwrap();
+        let later = DayBar { day: next_day, ..bar };
+        operator.write(&[Write::Replace { code, bars: vec![bar, later] }]).unwrap();
+        operator.export_copy(&copy).unwrap();
+        assert_eq!(reader.bars_from(code, bar.day).unwrap(), [bar], "다시 열기 전에는 옛 사본을 본다");
+        reader.reopen_read_only(&copy).unwrap();
+        assert!(reader.generation() > before);
+        assert_eq!(reader.bars_from(code, bar.day).unwrap(), [bar, later]);
     }
 }

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { IndicatorSpec } from "../../api/generated/IndicatorSpec";
-import { colorsFrom, isFinancial, isFinancialBar, isFlow, isQuote, KIND_ORDER, KINDS } from "../../chart/indicators/kinds";
+import { colorsFrom, isFinancial, isFinancialBar, isFlow, isQuote, isVolumeProfile, KIND_ORDER, KINDS, validateNonTechnicalSpec } from "../../chart/indicators/kinds";
 import type { HexColor } from "../../lib/colors";
 import { addIndicator, DEFAULT_CHART_SETTINGS, type IndicatorConfig } from "../../chart/settings";
 import {
@@ -112,7 +112,8 @@ test("색 견본은 색을 고를 선이 있을 때만 보인다", () => {
   const prog = formFromSpec(KINDS.programFlow.defaults);
   expect(hasColor(prog)).toBe(false);
   expect(hasColor(edit(prog, { showShare: "true" }))).toBe(true);
-  for (const kind of KIND_ORDER.filter((k) => { const spec = KINDS[k].defaults; return k !== "volume" && !isQuote(spec) && !isFlow(spec) && !(isFinancial(spec) && isFinancialBar(spec.kind)); })) expect(hasColor(formFromSpec(KINDS[kind].defaults))).toBe(true);
+  expect(hasColor(formFromSpec(KINDS.volumeProfile.defaults))).toBe(false);
+  for (const kind of KIND_ORDER.filter((k) => { const spec = KINDS[k].defaults; return k !== "volume" && !isQuote(spec) && !isFlow(spec) && !isVolumeProfile(spec) && !(isFinancial(spec) && isFinancialBar(spec.kind)); })) expect(hasColor(formFromSpec(KINDS[kind].defaults))).toBe(true);
 });
 
 test("주 버튼은 무엇이 추가될지를 말하고, 편집이면 변경 적용이다", () => {
@@ -205,4 +206,16 @@ test("재무·호가·수급 지표만 주기 안내 문구를 돌려준다", ()
   expect(indicatorPeriodNotice("institutionFlow")).toContain("일봉 이상");
   expect(indicatorPeriodNotice("ma")).toBeNull();
   expect(indicatorPeriodNotice("rsi")).toBeNull();
+});
+
+test("매물대 폼 검증은 범위 밖 bins·valueAreaPct에 필드 오류를 돌려준다", () => {
+  const form = formFromSpec(KINDS.volumeProfile.defaults);
+  expect(checkForm(edit(form, { bins: "2" }), validateNonTechnicalSpec)).toMatchObject({
+    ok: false,
+    errors: [{ field: "bins", message: "가격대 수는 4~200단 사이 정수입니다." }],
+  });
+  expect(checkForm(edit(form, { valueAreaPct: "5" }), validateNonTechnicalSpec)).toMatchObject({
+    ok: false,
+    errors: [{ field: "valueAreaPct", message: "가치영역은 10~100% 사이 정수입니다." }],
+  });
 });

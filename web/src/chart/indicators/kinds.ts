@@ -69,6 +69,10 @@ export type VolumeProfileSpec = {
   showDelta: boolean;
   valueAreaPct: number;
 };
+export const VOLUME_PROFILE_BINS_MIN = 4;
+export const VOLUME_PROFILE_BINS_MAX = 200;
+export const VOLUME_PROFILE_VA_MIN = 10;
+export const VOLUME_PROFILE_VA_MAX = 100;
 export type TapeVelocitySpec = {
   kind: "tapeVelocity";
   metric: "tps" | "turnover" | "buyRatio";
@@ -106,6 +110,31 @@ export const isForeignBrokerFlow = (spec: IndicatorSpec): spec is ForeignBrokerF
 export const isMicroFeed = (spec: IndicatorSpec): spec is MicroSpec | TapeVelocitySpec | ForeignBrokerFlowSpec => isMicro(spec) || isTapeVelocity(spec) || isForeignBrokerFlow(spec);
 export const isProIndicator = (spec: IndicatorSpec): spec is ProIndicatorSpec => isAnchoredVwap(spec) || isVolumeProfile(spec) || isTapeVelocity(spec) || isForeignBrokerFlow(spec);
 export const isTechnical = (spec: IndicatorSpec): spec is TechnicalSpec => !isFinancial(spec) && !isQuote(spec) && !isMicro(spec) && !isInvestorFlow(spec) && !isProIndicator(spec);
+
+export function validateNonTechnicalSpec(spec: IndicatorSpec): SpecValidation {
+  if (isTickCvd(spec) && !spec.showWhale && !spec.showLarge && !spec.showMid && !spec.showRetail) {
+    return { ok: false, errors: [{ field: "", message: "최소 1개 계층을 선택해야 합니다." }] };
+  }
+  if (isFreshWall(spec)) {
+    if (!Number.isInteger(spec.windowMin) || spec.windowMin < FRESH_WALL_WINDOW_MIN || spec.windowMin > FRESH_WALL_WINDOW_MAX) {
+      return { ok: false, errors: [{ field: "windowMin", message: `기준창은 ${FRESH_WALL_WINDOW_MIN}~${FRESH_WALL_WINDOW_MAX}분 사이 정수입니다.` }] };
+    }
+    if (!spec.showAsk && !spec.showBid) {
+      return { ok: false, errors: [{ field: "", message: "매도벽과 매수벽 가운데 하나는 표시해야 합니다." }] };
+    }
+  }
+  if (isVolumeProfile(spec)) {
+    const errors: { field: string; message: string }[] = [];
+    if (!Number.isInteger(spec.bins) || spec.bins < VOLUME_PROFILE_BINS_MIN || spec.bins > VOLUME_PROFILE_BINS_MAX) {
+      errors.push({ field: "bins", message: `가격대 수는 ${VOLUME_PROFILE_BINS_MIN}~${VOLUME_PROFILE_BINS_MAX}단 사이 정수입니다.` });
+    }
+    if (!Number.isInteger(spec.valueAreaPct) || spec.valueAreaPct < VOLUME_PROFILE_VA_MIN || spec.valueAreaPct > VOLUME_PROFILE_VA_MAX) {
+      errors.push({ field: "valueAreaPct", message: `가치영역은 ${VOLUME_PROFILE_VA_MIN}~${VOLUME_PROFILE_VA_MAX}% 사이 정수입니다.` });
+    }
+    if (errors.length > 0) return { ok: false, errors };
+  }
+  return { ok: true };
+}
 export const isFinancialBar = (kind: FinancialMetric) => kind !== "owner_roe" && kind !== "debt_ratio";
 export type PlotLineId =
   | LineId
@@ -421,8 +450,11 @@ export const KINDS: Registry = {
       { key: "showDelta", label: "매수/매도 Delta 분리", type: "flag" },
       int("valueAreaPct", "가치영역(VA)", "%"),
     ],
+    parts: [
+      { id: "vpPoc", role: "line", slot: 0, label: "POC · 매물대 색", defaultColor: "ind-2", followsPrimary: true },
+    ],
     name: (s) => `매물대 (${s.mode === "vrvp" ? "VRVP" : "세션"} ${s.bins}단)`,
-    lines: () => ["vpPoc"],
+    lines: () => [],
   },
   tapeVelocity: {
     label: "체결강도 & 체결속도",
@@ -600,7 +632,11 @@ export function colorsFrom(spec: IndicatorSpec, base: IndicatorColor): Indicator
   const parts = slottedPartsOf(spec);
   if (parts.length === 0) return [];
   const primary = colorLine(spec);
-  if (primary === null) return parts.map((part) => part.defaultColor ?? INDICATOR_COLORS[0]);
+  if (primary === null) {
+    const declaredPrimary = KINDS[spec.kind].parts?.find((part) => part.followsPrimary === true && part.slot !== undefined)?.slot;
+    if (declaredPrimary === undefined) return parts.map((part) => part.defaultColor ?? INDICATOR_COLORS[0]);
+    return parts.map((part) => (part.followsPrimary === true ? derivedSlotColor(base, part.slot, declaredPrimary) : (part.defaultColor ?? INDICATOR_COLORS[0])));
+  }
   return parts.map((part) => (part.followsPrimary === false ? (part.defaultColor ?? INDICATOR_COLORS[0]) : derivedSlotColor(base, part.slot, primary)));
 }
 

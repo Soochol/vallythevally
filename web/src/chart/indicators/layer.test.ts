@@ -1870,34 +1870,61 @@ test("anchoredVwap과 volumeProfile은 advance 실시간 봉 갱신 후 flush에
     style: { colors: ["ind-2"], width: 1 },
   };
   const f = fixture("1m", [avwap, vp], []);
+  const attached: { attached?: (param: unknown) => void; detached?: () => void }[] = [];
+  const detached: unknown[] = [];
+  const requestUpdate = vi.fn();
+  const mainSeries = {
+    attachPrimitive(primitive: { attached?: (param: unknown) => void; detached?: () => void }) {
+      attached.push(primitive);
+      primitive.attached?.({ chart: {}, series: mainSeries, requestUpdate });
+    },
+    detachPrimitive(primitive: { detached?: () => void }) {
+      detached.push(primitive);
+      primitive.detached?.();
+    },
+    seriesOrder: () => 0,
+    setSeriesOrder() {},
+  } as unknown as ISeriesApi<SeriesType, Time>;
+  f.layer.attachMainSeries(mainSeries);
+
   const b0: Bar = { t: at(0), o: 100, h: 100, l: 100, c: 100, v: 10 };
   const b1: Bar = { t: at(1), o: 110, h: 110, l: 110, c: 110, v: 10 };
   f.layer.reset({ bars: [b0, b1], current: null, nextBefore: null });
 
-  expect(f.active).toHaveLength(2);
+  expect(f.active).toHaveLength(1);
+  expect(attached.length).toBeGreaterThanOrEqual(1);
   const avwapSeries = f.active[0]!;
-  const vpSeries = f.active[1]!;
   expect(avwapSeries.data.map((d) => d.value)).toEqual([100, 105]);
-  const initialPoc = vpSeries.data[0]!.value!;
+  const initialRow = f.layer.rows(at(1)).find((row) => row.id === "vp1")!;
+  expect(initialRow.state).toBe("ok");
+  expect(initialRow.values.map((v) => v.text)).toEqual(expect.arrayContaining([expect.stringMatching(/^POC /), expect.stringMatching(/^VAH /), expect.stringMatching(/^VAL /)]));
+  const initialPocText = initialRow.values[0]!.text;
 
+  const updatesBeforeLive = requestUpdate.mock.calls.length;
   const b1Live: Bar = { t: at(1), o: 110, h: 130, l: 110, c: 130, v: 30 };
   f.layer.advance({ bars: [b0], current: b1Live, nextBefore: null }, b1Live, "live");
   f.layer.flush();
 
   expect(avwapSeries.data.map((d) => d.time)).toEqual([toChartTime(at(0)), toChartTime(at(1))]);
   expect(avwapSeries.data[1]!.value).toBeCloseTo((100 * 10 + 130 * 30) / 40, 5);
-  expect(vpSeries.data[1]!.value).not.toBe(initialPoc);
+  expect(requestUpdate.mock.calls.length).toBeGreaterThan(updatesBeforeLive);
+  const liveRow = f.layer.rows(at(1)).find((row) => row.id === "vp1")!;
+  expect(liveRow.values[0]!.text).not.toBe(initialPocText);
 
+  const updatesBeforeConfirm = requestUpdate.mock.calls.length;
   const b2: Bar = { t: at(2), o: 200, h: 200, l: 200, c: 200, v: 500 };
   f.layer.advance({ bars: [b0, b1Live, b2], current: null, nextBefore: null }, b2, "confirmed");
+  expect(requestUpdate.mock.calls.length).toBe(updatesBeforeConfirm);
   f.layer.flush();
 
   expect(avwapSeries.data.map((d) => d.time)).toEqual([toChartTime(at(0)), toChartTime(at(1)), toChartTime(at(2))]);
   expect(avwapSeries.data[2]!.value).toBeCloseTo((100 * 10 + 130 * 30 + 200 * 500) / 540, 5);
-  expect(vpSeries.data).toHaveLength(3);
-  expect(vpSeries.data[2]!.value!).toBeGreaterThan(190);
+  expect(requestUpdate.mock.calls.length).toBeGreaterThan(updatesBeforeConfirm);
+  const confirmedRow = f.layer.rows(at(2)).find((row) => row.id === "vp1")!;
+  expect(confirmedRow.values[0]!.text).toBe("POC 195");
 
   f.layer.dispose();
+  expect(detached.length).toBeGreaterThanOrEqual(1);
 });
 
 test("anchoredVwap의 anchorPreset='vi'는 setViTimes로 전달된 VI 시각에 앵커링되고 변경·비움에 따라 갱신된다", () => {

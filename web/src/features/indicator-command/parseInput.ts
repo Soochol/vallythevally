@@ -1,4 +1,4 @@
-import { KIND_ORDER, KINDS, specName, type IndicatorKind } from "../../chart/indicators/kinds";
+import { isTechnical, KIND_ORDER, KINDS, specName, validateNonTechnicalSpec, type IndicatorKind } from "../../chart/indicators/kinds";
 import { checkForm, formFromSpec, type FieldError, type SpecForm } from "../indicator-dialog/indicatorForm";
 import { highlight, normalizeQuery } from "../search/highlight";
 
@@ -64,7 +64,8 @@ export function parseIndicatorInput(input: string): IndicatorCandidate[] {
       const valid = field.type === "float" ? Number(value) > 0 && Number.isFinite(Number(value)) : /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 65535;
       if (!valid) errors.push({ field: field.key, message: field.type === "float" ? "0보다 큰 수를 입력하세요." : "1부터 65535까지의 정수를 입력하세요." });
     });
-    const spec = checkForm(form, null).spec;
-    return { kind, label: spec ? specName(spec) : KINDS[kind].label, form, errors };
+    const checked = checkForm(form, (spec) => (isTechnical(spec) ? { ok: true } : validateNonTechnicalSpec(spec)));
+    if (errors.length === 0 && !checked.ok) errors.push(...checked.errors);
+    return { kind, label: checked.spec ? specName(checked.spec) : KINDS[kind].label, form, errors };
   });
 }

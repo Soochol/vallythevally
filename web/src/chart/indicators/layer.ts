@@ -37,7 +37,8 @@ import { FinancialIndicatorStore } from "./financialFamily";
 import { addIchimokuCloud, buildIchimokuCloudPoints, ichimokuLineOpacities, ichimokuLineWidth, ichimokuPalette, ichimokuSwatchColor, type IchimokuCloudSeries } from "./ichimokuCloud";
 import { computeAnchoredVwap, resolveQuickAnchor } from "./anchoredVwap";
 import { isAnchoredVwap, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isMicroFeed, isProPriceOverlay, isProgramFlow, isFreshWall, isQuoteDepth, isQuoteTotals, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type QuoteTotalsSpec, type TapeVelocitySpec, isBarLine, placementsOf, specLines, specName, nameParts, type NameToken } from "./kinds";
-import { computeBarVolumeProfile } from "./volumeProfile";
+import { activeVolumeProfileSummary, type LogicalIndexRange } from "./volumeProfile";
+import { VolumeProfileOverlay, type VolumeProfileLayer } from "./volumeProfilePrimitive";
 import { InvestorFlowController, type InvestorFamilyDeps, type InvestorTarget } from "./investorFamily";
 import { type MicroFamilyDeps, MicroIndicatorController, type MicroTarget, tickCvdLineValue } from "./microFamily";
 import { tapeMetricValue } from "./tapeVelocity";
@@ -213,16 +214,37 @@ export class IndicatorLayer {
   private readonly quotes: QuoteIndicatorController;
   private readonly micro: MicroIndicatorController;
   private readonly investors: InvestorFlowController;
+  private readonly volumeProfile: VolumeProfileOverlay;
+  private volumeProfileDirty = false;
+  private lastVisibleBounds: string | null = null;
   private mainSeries: ISeriesApi<SeriesType, Time> | null = null;
 
+  private readonly onVisibleRangeChange = (): void => {
+    if (!this.configs.some((c) => c.visible && isVolumeProfile(c.spec))) return;
+    const range = this.visibleLogicalRange();
+    const bounds = range === null || this.display.length === 0
+      ? "all"
+      : `${Math.max(0, Math.floor(range.from))}:${Math.min(this.display.length - 1, Math.ceil(range.to))}`;
+    if (bounds === this.lastVisibleBounds) return;
+    this.lastVisibleBounds = bounds;
+    this.host.requestFrame();
+  };
+
   attachMainSeries(series: ISeriesApi<SeriesType, Time>): void {
-    this.mainSeries = series;
+    if (this.mainSeries !== series) {
+      this.mainSeries?.detachPrimitive(this.volumeProfile);
+      this.mainSeries = series;
+      series.attachPrimitive(this.volumeProfile);
+    }
     this.quotes.attachMainSeries(series);
     this.syncPriceOrder();
   }
 
   detachMainSeries(series: ISeriesApi<SeriesType, Time>): void {
-    if (this.mainSeries === series) this.mainSeries = null;
+    if (this.mainSeries === series) {
+      series.detachPrimitive(this.volumeProfile);
+      this.mainSeries = null;
+    }
     this.quotes.detachMainSeries(series);
   }
 
@@ -380,6 +402,13 @@ export class IndicatorLayer {
       },
       investorDeps,
     );
+    this.volumeProfile = new VolumeProfileOverlay({
+      bars: () => this.display,
+      tokens: () => this.host.tokens(),
+      period: () => this.host.period(),
+      layers: () => this.volumeProfileLayers(),
+    });
+    this.host.chart.timeScale?.()?.subscribeVisibleLogicalRangeChange?.(this.onVisibleRangeChange);
   }
 
   private applyTickCvdUpdate(from: UnixSeconds | null): void {
@@ -441,6 +470,7 @@ export class IndicatorLayer {
     if (id === this.previewId) return;
     this.previewId = id;
     for (const s of this.shown.values()) this.styleLines(s);
+    this.volumeProfile.redraw();
   }
 
   setConfigs(configs: IndicatorConfig[], panels: Panel[]): void {
@@ -585,6 +615,8 @@ export class IndicatorLayer {
         this.syncProIndicator(s);
       }
     }
+    this.lastVisibleBounds = null;
+    this.volumeProfile.redraw();
     this.syncPriceOrder();
   }
 
@@ -647,6 +679,7 @@ export class IndicatorLayer {
       this.quotes.markDepthLegendsDirty();
       this.load(h, false);
       this.quotes.redrawHeatmap();
+      this.volumeProfile.redraw();
     });
   }
 
@@ -675,6 +708,7 @@ export class IndicatorLayer {
     this.history = h;
     this.display = displayBars(h);
     this.timesDirty = true;
+    this.lastVisibleBounds = null;
     if (!keepQuotes) this.quotes.markDepthLegendsDirty();
     this.committedT = h.bars[h.bars.length - 1]?.t ?? null;
     this.quotes.cover(this.display);
@@ -725,6 +759,14 @@ export class IndicatorLayer {
   private syncProIndicator(s: Shown, defer = false): void {
     const spec = s.config.spec;
     s.status = s.config.visible ? { kind: "ready" } : { kind: "hidden" };
+    if (isVolumeProfile(spec)) {
+      if (defer) this.volumeProfileDirty = true;
+      else {
+        this.volumeProfileDirty = false;
+        this.volumeProfile.redraw();
+      }
+      return;
+    }
     if (!s.config.visible || this.display.length === 0) return;
     if (isAnchoredVwap(spec)) {
       const anchorTime = spec.anchorPreset === "custom" && spec.anchorTime !== null
@@ -752,17 +794,6 @@ export class IndicatorLayer {
       }
       return;
     }
-    if (isVolumeProfile(spec)) {
-      const vp = computeBarVolumeProfile(this.display, spec.bins, spec.valueAreaPct);
-      if (vp.pocPrice === null) {
-        for (const line of s.lines) this.writeProLine(line, [], defer);
-        return;
-      }
-      for (const line of s.lines) {
-        const pts: Point[] = this.display.map((b) => ({ t: b.t, v: vp.pocPrice! }));
-        this.writeProLine(line, pts, defer);
-      }
-    }
   }
 
   clear(): void {
@@ -774,6 +805,8 @@ export class IndicatorLayer {
     this.display = [];
     this.timesDirty = true;
     this.committedT = null;
+    this.volumeProfileDirty = false;
+    this.lastVisibleBounds = null;
     this.port.post({ type: "drop", chart: this.port.chart, ids: "all" });
     for (const s of this.shown.values()) {
       s.gen = 0;
@@ -781,6 +814,7 @@ export class IndicatorLayer {
       if (s.config.visible && s.status.kind !== "error") s.status = { kind: "pending" };
     }
     this.quotes.clearDepthLegends();
+    this.volumeProfile.redraw();
   }
 
   advance(h: History, bar: Bar, kind: "live" | "confirmed"): void {
@@ -878,6 +912,10 @@ export class IndicatorLayer {
   }
 
   flush(): void {
+    if (this.volumeProfileDirty) {
+      this.volumeProfileDirty = false;
+      this.volumeProfile.redraw();
+    }
     if (this.queue.size === 0) return;
     const entries = this.queue.drain();
     const redraws = entries.filter(([, pending]) => pending === "redraw");
@@ -921,6 +959,7 @@ export class IndicatorLayer {
       for (const line of s.lines) if (isBarLine(line.id)) this.draw(line, line.points);
     }
     this.quotes.redrawHeatmap();
+    this.volumeProfile.redraw();
   }
 
   refreshPriceFormat(): void {
@@ -998,6 +1037,9 @@ export class IndicatorLayer {
       if (isInvestorFlow(config.spec)) {
         return { ...this.investors.row(config, time, tokens, panelInfo), draggable };
       }
+      if (isVolumeProfile(config.spec)) {
+        return { ...this.volumeProfileRow(config, time, tokens), draggable };
+      }
       const values: LegendValue[] =
         state !== "ok" || time === null || !s
           ? []
@@ -1038,6 +1080,11 @@ export class IndicatorLayer {
       }
       if (isFreshWall(config.spec)) {
         rows.push({ id: config.id, slots: [] });
+        continue;
+      }
+      if (isVolumeProfile(config.spec)) {
+        const texts = this.volumeProfileSummaryTexts(config, this.display.at(-1)?.t ?? null);
+        rows.push({ id: config.id, slots: texts.map((text) => [text]) });
         continue;
       }
       const slots: (readonly string[])[] = [];
@@ -1177,12 +1224,77 @@ export class IndicatorLayer {
   }
 
   dispose(): void {
+    this.host.chart.timeScale?.()?.unsubscribeVisibleLogicalRangeChange?.(this.onVisibleRangeChange);
+    if (this.mainSeries) {
+      this.mainSeries.detachPrimitive(this.volumeProfile);
+      this.mainSeries = null;
+    }
     this.quotes.dispose();
     this.micro.dispose();
     this.investors.dispose();
     this.port.close();
     this.clearPanelAnchors();
     for (const id of [...this.shown.keys()]) this.removeShown(id);
+  }
+
+  private volumeProfileLayers(): VolumeProfileLayer[] {
+    const out: VolumeProfileLayer[] = [];
+    for (const config of this.configs) {
+      if (!config.visible || !isVolumeProfile(config.spec)) continue;
+      out.push({ id: config.id, spec: config.spec, style: config.style, preview: config.id === this.previewId });
+    }
+    return out;
+  }
+
+  private visibleLogicalRange(): LogicalIndexRange | null {
+    const range = this.host.chart.timeScale?.()?.getVisibleLogicalRange?.();
+    return range ? { from: range.from, to: range.to } : null;
+  }
+
+  private volumeProfileSummaryTexts(config: IndicatorConfig, time: UnixSeconds | null): string[] {
+    if (!config.visible || !isVolumeProfile(config.spec) || this.display.length === 0) return [];
+    const summary = activeVolumeProfileSummary(
+      this.display,
+      config.spec,
+      this.host.period(),
+      this.visibleLogicalRange(),
+      time,
+    );
+    if (!summary || summary.pocPrice === null) return [];
+    const isIndex = this.host.isIndex();
+    const texts = [`POC ${formatPrice(summary.pocPrice, isIndex)}`];
+    if (summary.vahPrice !== null) texts.push(`VAH ${formatPrice(summary.vahPrice, isIndex)}`);
+    if (summary.valPrice !== null) texts.push(`VAL ${formatPrice(summary.valPrice, isIndex)}`);
+    return texts;
+  }
+
+  private volumeProfileRow(config: IndicatorConfig, time: UnixSeconds | null, tokens: ThemeTokens): IndicatorRow {
+    const color = resolvePartColor(config, "vpPoc", tokens);
+    if (!config.visible) {
+      return {
+        id: config.id,
+        name: specName(config.spec),
+        tokens: nameParts(config.spec).tokens,
+        color,
+        values: [],
+        state: "hidden",
+        panel: null,
+      };
+    }
+    const texts = this.volumeProfileSummaryTexts(config, time);
+    const values: LegendValue[] = texts.map((text, idx) => ({
+      text,
+      color: idx === 0 ? color : tokens.text2,
+    }));
+    return {
+      id: config.id,
+      name: specName(config.spec),
+      tokens: nameParts(config.spec).tokens,
+      color,
+      values,
+      state: "ok",
+      panel: null,
+    };
   }
 
   private create(configs: IndicatorConfig[]): void {
@@ -2091,6 +2203,7 @@ export class IndicatorLayer {
       }
       if (s.cloud) this.drawCloud(s);
     }
+    this.volumeProfile.redraw();
   }
 
   refreshPriceOverlays(): void {

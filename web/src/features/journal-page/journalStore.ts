@@ -8,7 +8,6 @@ import {
   type JournalDistMode,
   type JournalFilterKey,
   type JournalFilters,
-  type JournalMetric,
   type JournalNote,
   type JournalPeriod,
   type JournalPeriodGrain,
@@ -49,7 +48,6 @@ interface JournalStoreState {
   anchorTouched: boolean;
   afterCost: boolean;
   filters: JournalFilters;
-  metric: JournalMetric;
   view: "flow" | "cal" | "table";
   periodGrain: JournalPeriodGrain;
   periodDrillStack: readonly PeriodDrillEntry[];
@@ -76,7 +74,6 @@ interface JournalStoreState {
   toggleFilter: <K extends JournalFilterKey>(key: K, value: NonNullable<JournalFilters[K]>) => void;
   setFilter: <K extends JournalFilterKey>(key: K, value: JournalFilters[K]) => void;
   clearFilter: (key: JournalFilterKey | "*") => void;
-  setMetric: (metric: JournalMetric) => void;
   setView: (view: "flow" | "cal" | "table") => void;
   setPeriodGrain: (grain: JournalPeriodGrain) => void;
   drillPeriodRow: (anchorDay: string) => void;
@@ -102,7 +99,6 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
   anchorTouched: false,
   afterCost: true,
   filters: EMPTY_FILTERS,
-  metric: "pnl",
   view: "flow",
   periodGrain: "day",
   periodDrillStack: [],
@@ -175,7 +171,6 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
         : { filters: { ...s.filters, [key]: null } },
     ),
 
-  setMetric: (metric) => set({ metric }),
   setView: (view) => set({ view }),
   setPeriodGrain: (periodGrain) => set({ periodGrain }),
 

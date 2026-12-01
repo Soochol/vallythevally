@@ -40,7 +40,19 @@ pub fn router(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<
     router_with_reads(config, store, signer, clock, None)
 }
 
-pub fn router_with_reads(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, reads: Option<Router>) -> Router {
+struct StoreDocuments(Store);
+
+impl shared_reads::AccountDocuments for StoreDocuments {
+    fn heatmap_themes(&self, account: contract::ticket::AccountId) -> shared_reads::DocumentFuture<'_> {
+        Box::pin(async move {
+            let found = self.0.document(account, contract::documents::DocumentKind::HeatmapThemes, contract::documents::SINGLETON_DOCUMENT_ID).await.map_err(|error| error.to_string())?;
+            Ok(found.and_then(|document| document.body))
+        })
+    }
+}
+
+pub fn router_with_reads(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, reads: Option<Arc<shared_reads::Reads>>) -> Router {
+    let reads = reads.map(|reads| reads.router(Some(Arc::new(StoreDocuments(store.clone())))));
     let secure = config.public_url.is_secure();
     let state = Arc::new(AppState {
         store,
@@ -76,8 +88,12 @@ pub fn router_with_reads(config: ApiConfig, store: Store, signer: TicketSigner, 
 }
 
 async fn signed_in(State(state): Shared, request: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let mut request = request;
     match state.session(request.headers()).await {
-        Ok(_) => next.run(request).await,
+        Ok((_, record)) => {
+            request.extensions_mut().insert(shared_reads::ReadAccount(record.account));
+            next.run(request).await
+        }
         Err(error) => error.into_response(),
     }
 }

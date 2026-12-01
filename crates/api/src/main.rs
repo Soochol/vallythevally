@@ -32,12 +32,16 @@ async fn run() -> Result<(), String> {
         StoreSetting::Memory => Store::memory(),
     };
     let signer = TicketSigner::from_seed(&settings.ticket_seed).map_err(|_| "입장권 서명 키를 만들지 못했다".to_owned())?;
-    let reads = settings.shared_reads.as_ref().map(|config| {
-        let reads = shared_reads::Reads::new(config, server::clock::Clock::system());
-        reads.start(config);
-        tracing::info!(dir = %config.shared_dir.display(), financials = config.financial_db.is_some(), "공용 자료 읽기를 켰다");
-        reads.router()
-    });
+    let reads = match settings.shared_reads.as_ref() {
+        None => None,
+        Some(config) => {
+            let reads = shared_reads::Reads::new(config, server::clock::Clock::system()).map_err(|error| error.to_string())?;
+            reads.reload_etf().await;
+            reads.start(config);
+            tracing::info!(dir = %config.shared_dir.display(), financials = config.financial_db.is_some(), screener = config.screener_db.is_some(), etf = config.etf.is_some(), "공용 자료 읽기를 켰다");
+            Some(reads)
+        }
+    };
     let app = api::router_with_reads(settings.config.clone(), store, signer, Arc::new(SystemClock), reads);
     let listener = tokio::net::TcpListener::bind(settings.bind).await.map_err(|error| format!("{}에 묶지 못했다: {error}", settings.bind))?;
     tracing::info!(bind = %settings.bind, "api 시작");
