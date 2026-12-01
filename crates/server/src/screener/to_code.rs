@@ -366,6 +366,25 @@ mod tests {
     }
 
     #[test]
+    fn a_stock_dropped_from_the_listing_never_shows_in_the_screener() {
+        let days = open_days(KstDate::new(2025, 1, 2).unwrap(), 300);
+        let (_dir, store) = crate::backtest_run::tests::market(24, &days);
+        let before = Edition::load(&store).unwrap();
+        let picked: BTreeSet<String> = cases().into_iter().flat_map(|(_, conditions)| screener_picks(&before, &store, &screen(conditions))).collect();
+        let gone = picked.iter().next().expect("어느 조건이든 고르는 종목이 있다").clone();
+        let kept: Vec<_> = (0..24).map(|i| format!("{:06}", 300_000 + i)).filter(|code| *code != gone).map(|code| {
+            let code = domain::StockCode::parse(&code).unwrap();
+            crate::kiwoom::wire::ScreenerListing { code, name: format!("가상{}", code.as_str()), listed_on: Some(days[0]), excludable_as: vec![], market: crate::api::Market::Kospi, listed_shares: std::num::NonZeroU64::new(1_000_000) }
+        }).collect();
+        store.replace_listing(&kept).unwrap();
+        let after = Edition::load(&store).unwrap();
+        assert_eq!(after.stock_codes().count(), 24);
+        for (label, conditions) in cases() {
+            assert!(!screener_picks(&after, &store, &screen(conditions)).contains(&gone), "{label}: 상장폐지된 {gone}이 스크리너에 나왔다");
+        }
+    }
+
+    #[test]
     fn each_daily_condition_converts_to_code_that_picks_the_screeners_stocks() {
         let days = open_days(KstDate::new(2025, 1, 2).unwrap(), 300);
         let (_dir, store) = crate::backtest_run::tests::market(24, &days);

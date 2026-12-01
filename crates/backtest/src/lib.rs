@@ -3,6 +3,7 @@ pub mod input;
 pub mod metrics;
 pub mod sim;
 pub mod strategy;
+pub mod tax;
 
 use std::fmt;
 

@@ -75,6 +75,7 @@ function answer(source: string): BacktestResponse {
     lastDay: equity.at(-1)!.date,
     stocks: 2400,
     survivorsOnly: true,
+    delisted: 2,
     params: params.map((p) => p.value),
     metrics: { startEquity: 1e8, endEquity: 1e8 * (1 + total), totalReturn: total, cagr: total / 2, maxDrawdown: 0.12, sharpe: 1.1, sortino: 1.4, trades: 321, openTrades: 3, winRate: 0.48, payoffRatio: 1.7, profitFactor: 1.3, averageBarsHeld: 9.5 },
     equity,
@@ -621,4 +622,12 @@ test("수익곡선에 비용·체결 제약을 끈 환상 곡선을 겹치고 �
   await expect(page.getByLabel("곡선 범례")).toHaveText("수익곡선환상 곡선");
   await expect(page.locator(".bt-equity-ghost")).not.toHaveCount(0);
   await expect(page.getByLabel("환상 곡선과의 차이")).toHaveText(/^비용·체결 제약을 끈 환상 곡선보다 \d+\.\d%p 낮습니다$/);
+});
+
+test("상태 줄은 판에 오른 상장폐지 종목 수와 그 전분이 빠졌음을 알린다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  await page.goto("/backtest");
+  const survivors = page.locator(".bt-survivors");
+  await expect(survivors).toHaveText(" · 상장폐지 2종목 포함(보존 뒤분만)");
+  await expect(survivors).toHaveAttribute("title", /그 전 상장폐지분은 아직 없어/);
 });

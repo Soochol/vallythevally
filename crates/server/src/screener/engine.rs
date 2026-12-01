@@ -161,7 +161,7 @@ pub(super) fn screen(edition: &Edition, screen: &RunnableScreen, batch: &Summary
         .stocks
         .iter()
         .enumerate()
-        .filter(|(_, s)| s.excludable_as & unwanted == 0 && screen.covers(s.market))
+        .filter(|(_, s)| s.delisted_on.is_none() && s.excludable_as & unwanted == 0 && screen.covers(s.market))
         .map(|(stored, s)| {
             let today = if with_today_bars { today_bar(batch, &s.code) } else { None };
             Stock {

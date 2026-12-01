@@ -178,14 +178,14 @@ pub fn run_batch(edition: &Edition, program: &Program, batch: &[Cell], should_st
             .iter()
             .zip(per_cell)
             .map(|(&k, signals)| {
-                let (strategies, codes, calendar, stop_reason) = (&strategies, &codes, &calendar, &stop_reason);
+                let (strategies, codes, calendar, stop_reason, sale_taxed) = (&strategies, &codes, &calendar, &stop_reason, &prepared.sale_taxed);
                 scope.spawn(move || {
                     let strategy = strategies[k].as_ref().expect("고른 칸은 전략이 있다");
                     let markets: Vec<Market<EditionBars>> = signals
                         .into_iter()
                         .map(|(s, signals)| {
                             let range = bars.range(s);
-                            Market { bars: EditionBars { code: &codes[s], days: bars.cells(range.clone()), bars, start: range.start }, signals }
+                            Market { bars: EditionBars { code: &codes[s], days: bars.cells(range.clone()), bars, start: range.start, taxed: sale_taxed[s] }, signals }
                         })
                         .collect();
                     backtest::simulate_markets(strategy.rules(), calendar, markets, &|| match should_stop() {

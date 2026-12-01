@@ -432,7 +432,11 @@ function Status({ phase, result, cached, failure }: { phase: string; result: Bac
     <p className="bt-muted bt-num" role="status" data-phase={phase}>
       {phase === "running" ? "다시 계산 중… · " : ""}
       {result.stocks.toLocaleString("ko-KR")}종목 · {result.period} · {result.firstDay ?? "—"} ~ {result.lastDay ?? "—"} · {cached ? "캐시" : `${result.elapsedMs}ms`}
-      {result.survivorsOnly ? " · 생존 종목만" : ""}
+      {result.survivorsOnly && (
+        <span className="bt-survivors" title="상장폐지 종목은 보존을 시작한 뒤에 빠진 것만 포함합니다. 그 전 상장폐지분은 아직 없어 결과가 실제보다 좋게 나올 수 있습니다.">
+          {result.delisted > 0 ? ` · 상장폐지 ${result.delisted.toLocaleString("ko-KR")}종목 포함(보존 뒤분만)` : " · 생존 종목만"}
+        </span>
+      )}
     </p>
   );
 }

@@ -44,11 +44,19 @@ pub struct TakeLevel {
 pub struct Costs {
     pub commission: f64,
     pub slippage: f64,
-    pub tax: f64,
+    pub tax: Option<f64>,
 }
 
 impl Costs {
-    pub const NONE: Costs = Costs { commission: 0.0, slippage: 0.0, tax: 0.0 };
+    pub const NONE: Costs = Costs { commission: 0.0, slippage: 0.0, tax: Some(0.0) };
+
+    pub fn sale_tax(&self, date: Date, taxed: bool) -> f64 {
+        match self.tax {
+            Some(tax) => tax,
+            None if taxed => crate::tax::statutory_sale_tax(date),
+            None => 0.0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -202,7 +210,7 @@ impl Strategy {
             take_profit: Vec::new(),
             trailing_stop: None,
             time_stop: None,
-            costs: Costs { commission: 0.015 / 100.0, slippage: 0.1 / 100.0, tax: 0.0 },
+            costs: Costs { commission: 0.015 / 100.0, slippage: 0.1 / 100.0, tax: None },
             universe: None,
             add: None,
             rebalance: None,
@@ -273,7 +281,7 @@ impl Strategy {
                     rules.time_stop = Some(bars as usize);
                 }
                 Action::Costs { commission, slippage, tax } => {
-                    rules.costs = Costs { commission: number(*commission) / 100.0, slippage: number(*slippage) / 100.0, tax: number(*tax) / 100.0 };
+                    rules.costs = Costs { commission: number(*commission) / 100.0, slippage: number(*slippage) / 100.0, tax: tax.map(|t| number(t) / 100.0) };
                 }
                 Action::Plot { .. } => {}
                 Action::AddPosition { when, size, max_adds } => {

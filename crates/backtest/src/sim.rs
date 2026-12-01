@@ -64,6 +64,7 @@ struct Position {
     adds: usize,
     pending_add: bool,
     taken: Vec<bool>,
+    taxed: bool,
 }
 
 enum Order {
@@ -130,7 +131,7 @@ impl Book<'_> {
     fn sell_part(&mut self, position: &mut Position, quantity: u64, date: Date, raw: f64, bars_held: usize) {
         let costs = self.rules.costs;
         let price = raw * (1.0 - costs.slippage);
-        let received = quantity as f64 * price * (1.0 - costs.commission - costs.tax);
+        let received = quantity as f64 * price * (1.0 - costs.commission - costs.sale_tax(date, position.taxed));
         self.cash += received;
         let open = &mut self.trades[position.trade];
         let paid = open.paid * quantity as f64 / position.quantity as f64;
@@ -144,7 +145,7 @@ impl Book<'_> {
     fn sell(&mut self, position: &Position, date: Date, raw: f64, reason: ExitReason, bars_held: usize) {
         let costs = self.rules.costs;
         let price = raw * (1.0 - costs.slippage);
-        let received = position.quantity as f64 * price * (1.0 - costs.commission - costs.tax);
+        let received = position.quantity as f64 * price * (1.0 - costs.commission - costs.sale_tax(date, position.taxed));
         self.cash += received;
         let trade = &mut self.trades[position.trade];
         trade.exit_date = Some(date);
@@ -363,7 +364,7 @@ pub(crate) fn simulate<B: PriceBars>(rules: &Rules, calendar: &[Date], markets: 
                 }
             };
             let Some((trade, price, quantity)) = book.buy(stock.code(), date, stock.open(i), order, stock.volume(i)) else { continue };
-            let mut position = Position { stock: s, next: i, last_close: stock.close(i), trade, entry: price, quantity, peak: price, bars_held: 0, pending: None, first_quantity: quantity, adds: 0, pending_add: false, taken: vec![false; rules.take_profit.len()] };
+            let mut position = Position { stock: s, next: i, last_close: stock.close(i), trade, entry: price, quantity, peak: price, bars_held: 0, pending: None, first_quantity: quantity, adds: 0, pending_add: false, taken: vec![false; rules.take_profit.len()], taxed: stock.sale_taxed() };
             let events = intrabar(rules, &position, stock.open(i), stock.high(i), stock.low(i), false);
             if settle(&mut book, rules, &mut position, date, events, 1) {
                 exited[s] = true;
