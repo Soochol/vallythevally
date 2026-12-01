@@ -18,6 +18,16 @@ pub enum Column {
 }
 
 #[derive(Debug, Clone, Copy)]
+pub struct MarketColumns<'a> {
+    pub kospi: &'a [f64],
+    pub kosdaq: &'a [f64],
+    pub market_cap: &'a [f64],
+    pub program_net: &'a [f64],
+    pub whale_net: &'a [f64],
+    pub vi_count: &'a [f64],
+}
+
+#[derive(Debug, Clone, Copy)]
 pub struct Bars<'a> {
     open: &'a [f64],
     high: &'a [f64],
@@ -25,6 +35,7 @@ pub struct Bars<'a> {
     close: &'a [f64],
     volume: &'a [f64],
     value: &'a [f64],
+    market: Option<MarketColumns<'a>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -35,6 +46,7 @@ pub enum ExecError {
     UnknownParam(ParamId),
     MissingFrame(Period),
     CrossSection(&'static str),
+    NoMarketData(&'static str),
 }
 
 impl fmt::Display for ExecError {
@@ -46,6 +58,7 @@ impl fmt::Display for ExecError {
             ExecError::UnknownParam(param) => write!(f, "`param` {}이 없습니다.", param.0),
             ExecError::CrossSection(name) => write!(f, "`{name}`는 모든 종목을 함께 봐야 하는 횡단면 계산이라 종목 하나로는 계산할 수 없습니다."),
             ExecError::MissingFrame(period) => write!(f, "상위 봉 주기 {}의 봉이 주어지지 않았습니다.", period.code()),
+            ExecError::NoMarketData(name) => write!(f, "계열 `{name}`의 자료가 이 실행에 주어지지 않았습니다. 서버 백테스트에서만 계산합니다."),
         }
     }
 }
@@ -60,7 +73,17 @@ impl<'a> Bars<'a> {
                 return Err(ExecError::LengthMismatch { field, len: column.len(), expected });
             }
         }
-        Ok(Bars { open, high, low, close, volume, value })
+        Ok(Bars { open, high, low, close, volume, value, market: None })
+    }
+
+    pub fn with_market(self, market: MarketColumns<'a>) -> Result<Self, ExecError> {
+        let expected = self.close.len();
+        for (field, column) in [("kospi", market.kospi), ("kosdaq", market.kosdaq), ("market_cap", market.market_cap), ("program_net", market.program_net), ("whale_net", market.whale_net), ("vi_count", market.vi_count)] {
+            if column.len() != expected {
+                return Err(ExecError::LengthMismatch { field, len: column.len(), expected });
+            }
+        }
+        Ok(Bars { market: Some(market), ..self })
     }
 
     pub fn len(&self) -> usize {
@@ -71,15 +94,22 @@ impl<'a> Bars<'a> {
         self.close.is_empty()
     }
 
-    pub fn field(&self, field: SeriesField) -> &'a [f64] {
-        match field {
+    pub fn field(&self, field: SeriesField) -> Result<&'a [f64], ExecError> {
+        let market = || self.market.ok_or(ExecError::NoMarketData(field.name()));
+        Ok(match field {
             SeriesField::Open => self.open,
             SeriesField::High => self.high,
             SeriesField::Low => self.low,
             SeriesField::Close => self.close,
             SeriesField::Volume => self.volume,
             SeriesField::Value => self.value,
-        }
+            SeriesField::Kospi => market()?.kospi,
+            SeriesField::Kosdaq => market()?.kosdaq,
+            SeriesField::MarketCap => market()?.market_cap,
+            SeriesField::ProgramNet => market()?.program_net,
+            SeriesField::WhaleNet => market()?.whale_net,
+            SeriesField::ViCount => market()?.vi_count,
+        })
     }
 }
 
@@ -296,8 +326,8 @@ impl<'p, 'b> Evaluation<'p, 'b> {
         Ok(match graph.node(id) {
             Node::Number(bits) => Column::Number(f64::from_bits(*bits)),
             Node::Bool(b) => Column::Bool(*b),
-            Node::Series(field) => Column::Series(self.bars.field(*field).to_vec()),
-            Node::SeriesIn(field, _) => Column::Series(bars.field(*field).to_vec()),
+            Node::Series(field) => Column::Series(self.bars.field(*field)?.to_vec()),
+            Node::SeriesIn(field, _) => Column::Series(bars.field(*field)?.to_vec()),
             Node::Tf(period, inner) => {
                 let visible = self.frame(*period)?.visible;
                 match self.get(*inner) {

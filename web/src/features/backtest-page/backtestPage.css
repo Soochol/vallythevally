@@ -950,3 +950,24 @@
 .bt-legend [data-line="ghost"]::before {
   border-top: 2px dotted var(--text-3);
 }
+
+.bt-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-4);
+  margin: var(--size-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bt-series-badge {
+  padding: 0 var(--size-6);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--size-4);
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+
+.bt-series-badge[data-kind="missing"] {
+  border-color: var(--down);
+}

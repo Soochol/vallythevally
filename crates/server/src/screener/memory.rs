@@ -262,7 +262,12 @@ pub struct Edition {
     month: PeriodBars,
     quarter: PeriodBars,
     year: PeriodBars,
+    index_closes: HashMap<(String, KstDate), f64>,
+    micro: Vec<MicroDays>,
+    micro_since: Option<KstDate>,
 }
+
+type MicroDays = Vec<(KstDate, [f64; 3])>;
 
 fn primitive<T: ArrowPrimitiveType>(batch: &RecordBatch, k: usize) -> Result<&[T::Native], StoreError> {
     let array = batch.column(k);
@@ -320,7 +325,38 @@ impl Edition {
             None => (Vec::new(), std::array::from_fn(|_| PeriodBars::without_bars(stocks.len()))),
         };
         let [day, week, month, quarter, year] = bars;
-        Ok(Edition { generation, last_day, listing_lost, full_refetch, pending_refetch, persistent_mismatches, mismatch_index, calendar_days, stocks, index, day, week, month, quarter, year })
+        let index_closes = Self::load_index_closes(&tx)?;
+        let (micro, micro_since) = Self::load_micro(&tx, &index, stocks.len(), last_day)?;
+        Ok(Edition { generation, last_day, listing_lost, full_refetch, pending_refetch, persistent_mismatches, mismatch_index, calendar_days, stocks, index, day, week, month, quarter, year, index_closes, micro, micro_since })
+    }
+
+    fn load_index_closes(tx: &duckdb::Transaction) -> Result<HashMap<(String, KstDate), f64>, StoreError> {
+        let mut stmt = tx.prepare("SELECT index_code, day, close_centi FROM index_daily")?;
+        let rows = stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i32>(1)?, row.get::<_, u64>(2)?)))?;
+        rows.map(|row| {
+            let (code, day, close) = row?;
+            Ok(((code, date_of(day)), close as f64 / 100.0))
+        })
+        .collect()
+    }
+
+    fn load_micro(tx: &duckdb::Transaction, index: &HashMap<StockCode, usize>, stocks: usize, last_day: Option<KstDate>) -> Result<(Vec<MicroDays>, Option<KstDate>), StoreError> {
+        let mut micro: Vec<MicroDays> = vec![Vec::new(); stocks];
+        let mut since: Option<KstDate> = None;
+        let mut stmt = tx.prepare("SELECT symbol, date, program_net_won, whale_net_won, vi_count FROM daily_micro ORDER BY symbol, date")?;
+        let rows = stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i32>(1)?, row.get::<_, Option<i64>>(2)?, row.get::<_, Option<i64>>(3)?, row.get::<_, Option<i32>>(4)?)))?;
+        for row in rows {
+            let (symbol, date, program, whale, vi) = row?;
+            let Some(day) = KstDate::new(date / 10_000, (date / 100 % 100) as u8, (date % 100) as u8) else { continue };
+            if last_day.is_some_and(|last| day > last) {
+                continue;
+            }
+            let Some(&stock) = StockCode::parse(&symbol).ok().and_then(|code| index.get(&code)) else { continue };
+            since = Some(since.map_or(day, |s| s.min(day)));
+            let value = |v: Option<i64>| v.map_or(f64::NAN, |v| v as f64);
+            micro[stock].push((day, [value(program), value(whale), vi.map_or(f64::NAN, f64::from)]));
+        }
+        Ok((micro, since))
     }
 
     fn load_stocks(tx: &duckdb::Transaction) -> Result<Vec<StoredStock>, StoreError> {
@@ -484,6 +520,26 @@ impl Edition {
 
     pub(crate) fn stock_names(&self) -> impl Iterator<Item = (&str, &str)> {
         self.stocks.iter().map(|s| (s.code.as_str(), s.name.as_str()))
+    }
+
+    pub(crate) fn index_close(&self, index_code: &str, day: KstDate) -> Option<f64> {
+        self.index_closes.get(&(index_code.to_string(), day)).copied()
+    }
+
+    pub(crate) fn listed_shares(&self, stock: usize) -> Option<u64> {
+        self.stocks.get(stock).and_then(|s| s.listed_shares).map(NonZeroU64::get)
+    }
+
+    pub(crate) fn micro(&self, stock: usize) -> &[(KstDate, [f64; 3])] {
+        self.micro.get(stock).map_or(&[], Vec::as_slice)
+    }
+
+    pub(crate) fn has_index(&self, index_code: &str) -> bool {
+        self.index_closes.keys().any(|(code, _)| code == index_code)
+    }
+
+    pub(crate) fn micro_since(&self) -> Option<KstDate> {
+        self.micro_since
     }
 
     pub(crate) fn delisted_count(&self, stocks: &[usize]) -> u32 {

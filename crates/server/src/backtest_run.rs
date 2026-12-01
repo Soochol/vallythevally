@@ -141,6 +141,7 @@ pub struct BacktestResult {
     pub stocks: u32,
     pub survivors_only: bool,
     pub delisted: u32,
+    pub badges: Vec<BacktestBadge>,
     pub params: Vec<f64>,
     pub metrics: BacktestMetrics,
     pub equity: Vec<BacktestEquityPoint>,
@@ -149,6 +150,57 @@ pub struct BacktestResult {
     pub trades: Vec<BacktestTrade>,
     pub trade_count: u32,
     pub elapsed_ms: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum BacktestBadgeKind {
+    Approximate,
+    Range,
+    Missing,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BacktestBadge {
+    pub kind: BacktestBadgeKind,
+    pub series: String,
+    pub message: String,
+}
+
+fn badges_of(edition: &Edition, used: &std::collections::BTreeSet<script::builtins::SeriesField>) -> Vec<BacktestBadge> {
+    use script::builtins::SeriesField;
+    let mut badges = Vec::new();
+    for &field in used {
+        let series = field.name().to_string();
+        let index_code = match field {
+            SeriesField::Kospi => Some("001"),
+            SeriesField::Kosdaq => Some("101"),
+            _ => None,
+        };
+        if let Some(code) = index_code.filter(|code| !edition.has_index(code)) {
+            badges.push(BacktestBadge { kind: BacktestBadgeKind::Missing, series, message: format!("`{}` 지수 일봉({code})이 아직 저장소에 없어 비어 있습니다. 스크리너 업데이트가 받아 옵니다.", field.name()) });
+        } else if field.is_approximate() {
+            badges.push(BacktestBadge { kind: BacktestBadgeKind::Approximate, series, message: "`market_cap`은 오늘 상장주식수에 그날 종가를 곱한 근사값입니다. 과거 증자·감자·분할은 반영하지 않습니다.".into() });
+        } else if field.is_collected() {
+            let message = match edition.micro_since() {
+                Some(since) => format!("`{}`는 수집을 시작한 {since}부터 있어 실행 범위를 그날부터로 줄였습니다.", field.name()),
+                None => format!("`{}` 수집 자료가 아직 없어 비어 있습니다.", field.name()),
+            };
+            let kind = if edition.micro_since().is_some() { BacktestBadgeKind::Range } else { BacktestBadgeKind::Missing };
+            badges.push(BacktestBadge { kind, series, message });
+        }
+    }
+    badges
+}
+
+pub(crate) fn narrowed_rules(edition: &Edition, rules: &backtest::Rules, used: &std::collections::BTreeSet<script::builtins::SeriesField>) -> Option<backtest::Rules> {
+    let since = date_of(edition.micro_since().filter(|_| used.iter().any(|f| f.is_collected()))?);
+    let mut narrowed = rules.clone();
+    narrowed.start = Some(narrowed.start.map_or(since, |start| start.max(since)));
+    Some(narrowed)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -426,7 +478,9 @@ pub(crate) fn columns(bars: &PeriodBars, range: std::ops::Range<usize>) -> Colum
 
 pub fn compute(edition: &Edition, strategy: &Strategy, should_stop: &(dyn Fn() -> Option<Stop> + Sync)) -> Result<BacktestResult, Stop> {
     let started = Instant::now();
-    let rules = strategy.rules();
+    let series_used = strategy.program().series_used();
+    let narrowed = narrowed_rules(edition, strategy.rules(), &series_used);
+    let rules = narrowed.as_ref().unwrap_or(strategy.rules());
     let Some(prepared) = crate::backtest_input::prepare(edition, strategy) else { return Err(Stop::Cancelled) };
     let names: HashMap<&str, &str> = edition.stock_names().collect();
     let provided = if strategy.has_cross() { Some(crate::backtest_input::cross_columns(&prepared, strategy, should_stop)?) } else { None };
@@ -464,6 +518,7 @@ pub fn compute(edition: &Edition, strategy: &Strategy, should_stop: &(dyn Fn() -
     let ghost_drawdown = vec![0.0; ghost.equity.len()];
     result.ghost = thin(&ghost.dates, &ghost.equity, &ghost_drawdown);
     result.delisted = edition.delisted_count(&used);
+    result.badges = badges_of(edition, &series_used);
     Ok(result)
 }
 
@@ -511,6 +566,7 @@ fn result_of(generation: u64, strategy: &Strategy, report: backtest::Report, sto
         stocks,
         survivors_only: true,
         delisted: 0,
+        badges: Vec::new(),
         params: strategy.param_values(),
         metrics: metrics_of(m),
         equity: thin(&simulation.dates, &simulation.equity, &report.drawdown),
@@ -613,11 +669,17 @@ pub fn trace(edition: &Edition, strategy: &Strategy, code: &str) -> Result<Backt
     let program = strategy.program();
     let plan = script::plan::Plan::new(program);
     let internal = |e: script::exec::ExecError| ApiFailure::new(api::ApiErrorCode::Internal, e.to_string());
-    let script_bars = script::exec::Bars::new(&columns.open, &columns.high, &columns.low, &columns.close, &columns.volume, &columns.value).map_err(internal)?;
+    let mut script_bars = script::exec::Bars::new(&columns.open, &columns.high, &columns.low, &columns.close, &columns.volume, &columns.value).map_err(internal)?;
+    if let Some(market) = prepared.stock(position, &data).market {
+        script_bars = script_bars.with_market(market).map_err(internal)?;
+    }
     let mut evaluation = script::exec::Evaluation::new(program, &plan, script_bars);
     let frames = data.frames();
     for frame in &frames {
-        let frame_bars = script::exec::Bars::new(frame.open, frame.high, frame.low, frame.close, frame.volume, frame.value).map_err(internal)?;
+        let mut frame_bars = script::exec::Bars::new(frame.open, frame.high, frame.low, frame.close, frame.volume, frame.value).map_err(internal)?;
+        if let Some(market) = frame.market {
+            frame_bars = frame_bars.with_market(market).map_err(internal)?;
+        }
         evaluation.add_frame(frame.period, frame_bars, frame.visible).map_err(internal)?;
     }
     for (id, value) in strategy.param_values().into_iter().enumerate() {
@@ -780,6 +842,99 @@ pub(crate) mod tests {
             BacktestResponse::Done { result, cached, .. } => (result, cached),
             BacktestResponse::Invalid { diagnostics } => panic!("컴파일 오류: {diagnostics:?}"),
         }
+    }
+
+    fn write_micro(store: &Store, dir: &std::path::Path, rows: &[(KstDate, &str, i64, i64, i32)]) {
+        let shared = dir.join("shared");
+        let micro_dir = crate::shared_data::daily_micro_dir(&shared);
+        std::fs::create_dir_all(&micro_dir).unwrap();
+        let mut by_date: std::collections::BTreeMap<i32, Vec<String>> = std::collections::BTreeMap::new();
+        for &(day, symbol, whale, program, vi) in rows {
+            let date = day.year() * 10_000 + i32::from(day.month()) * 100 + i32::from(day.day());
+            by_date.entry(date).or_default().push(format!("({date}, '{symbol}', {whale}, {program}, 0, 0, 0, {vi}, 0)"));
+        }
+        for (date, values) in by_date {
+            let conn = duckdb::Connection::open_in_memory().unwrap();
+            let path = micro_dir.join(format!("{date}.parquet")).to_string_lossy().replace('\'', "''");
+            conn.execute_batch(&format!(
+                "CREATE TABLE tmp (date INTEGER, symbol VARCHAR, whale_net_won BIGINT, program_net_won BIGINT, program_share_bps INTEGER, foreign_est_net_qty BIGINT, spoof_cancel_rate_bps INTEGER, vi_count INTEGER, vwap_close_gap_bps INTEGER);
+                 INSERT INTO tmp VALUES {};
+                 COPY tmp TO '{path}' (FORMAT PARQUET);",
+                values.join(", ")
+            ))
+            .unwrap();
+        }
+        store.ingest_daily_micro(&shared).unwrap();
+    }
+
+    fn strategy_of(source: &str) -> backtest::Strategy {
+        backtest::Strategy::new(script::compile(source).unwrap_or_else(|e| panic!("{e:?}"))).unwrap()
+    }
+
+    #[test]
+    fn index_series_read_the_stored_close_of_each_bar_and_of_each_week() {
+        let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 40);
+        let (_dir, store) = market(2, &days);
+        let kospi: Vec<(KstDate, u64)> = days.iter().enumerate().map(|(i, &d)| (d, 250_000 + i as u64 * 100)).collect();
+        store.write_index_days("001", &kospi[..30]).unwrap();
+        let edition = edition(&store);
+        let strategy = strategy_of("plot(tf(\"1W\", kospi), \"주\")\nbuy(when=kospi > kosdaq)\n");
+        let prepared = crate::backtest_input::prepare(&edition, &strategy).unwrap();
+        let data = prepared.data(0);
+        let market = prepared.stock(0, &data).market.expect("시장 계열을 쓰면 열을 만든다");
+        let expected: Vec<f64> = (0..40).map(|i| if i < 30 { 2_500.0 + i as f64 } else { f64::NAN }).collect();
+        assert_eq!(format!("{:?}", market.kospi), format!("{expected:?}"), "그날 지수 종가, 없는 날은 NaN");
+        assert!(market.kosdaq.iter().all(|v| v.is_nan()));
+        let frames = data.frames();
+        let week = frames[0].market.unwrap();
+        let week_last = edition.cell_last_days(domain::Period::Week);
+        let cells = edition.period_bars(domain::Period::Week).unwrap().cells(edition.period_bars(domain::Period::Week).unwrap().range(0));
+        for (k, &cell) in cells.iter().enumerate() {
+            let at = days.iter().position(|d| *d == week_last[cell as usize]).unwrap();
+            let want = if at < 30 { 2_500.0 + at as f64 } else { f64::NAN };
+            assert!(week.kospi[k] == want || (want.is_nan() && week.kospi[k].is_nan()), "주봉은 그 주 마지막 날의 지수 종가");
+        }
+        let plain = crate::backtest_input::prepare(&edition, &strategy_of("buy(when=close > open)\n")).unwrap();
+        assert!(plain.stock(0, &plain.data(0)).market.is_none(), "시장 계열을 안 쓰면 열을 만들지 않는다");
+    }
+
+    #[test]
+    fn market_cap_is_the_close_times_todays_shares_and_flows_sum_over_the_week() {
+        let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 20);
+        let (dir, store) = market(1, &days);
+        write_micro(&store, dir.path(), &[(days[3], "300000", 10, 100, 1), (days[4], "300000", 20, 200, 0), (days[8], "300000", 5, -50, 2)]);
+        let edition = edition(&store);
+        let strategy = strategy_of("plot(tf(\"1W\", program_net), \"주\")\nbuy(when=market_cap > 0 and whale_net > 0 and vi_count >= 0)\n");
+        let prepared = crate::backtest_input::prepare(&edition, &strategy).unwrap();
+        let data = prepared.data(0);
+        let market = prepared.stock(0, &data).market.unwrap();
+        for (cap, close) in market.market_cap.iter().zip(&data.columns.close) {
+            assert_eq!(*cap, close * 1_000_000.0);
+        }
+        assert_eq!((market.program_net[3], market.whale_net[4], market.vi_count[8]), (100.0, 20.0, 2.0));
+        assert!(market.program_net[0].is_nan() && market.program_net[5].is_nan(), "수집 행이 없는 날은 NaN");
+        let week = data.frames()[0].market.unwrap();
+        let week_last = edition.cell_last_days(domain::Period::Week);
+        let cells = edition.period_bars(domain::Period::Week).unwrap().cells(edition.period_bars(domain::Period::Week).unwrap().range(0));
+        let week_of = |day: KstDate| cells.iter().position(|&c| week_last[c as usize] >= day).unwrap();
+        assert_eq!(week.program_net[week_of(days[3])], 100.0, "1/2~1/5 주에는 1/5 한 행");
+        assert_eq!(week_of(days[4]), week_of(days[8]));
+        assert_eq!(week.program_net[week_of(days[8])], 150.0, "1/8~1/12 주는 200 + (-50)");
+    }
+
+    #[test]
+    fn badges_tell_approximate_missing_and_narrowed_series_and_collected_series_narrow_the_run() {
+        let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 120);
+        let (dir, store) = market(3, &days);
+        write_micro(&store, dir.path(), &[(days[60], "300000", 1, 1, 0)]);
+        let edition = edition(&store);
+        let result = compute(&edition, &strategy_of("buy(when=market_cap > 0 and kosdaq > 0 or close > 0)\nsell(when=program_net > 0)\n"), &|| None).unwrap();
+        let kinds: Vec<(BacktestBadgeKind, &str)> = result.badges.iter().map(|b| (b.kind, b.series.as_str())).collect();
+        assert_eq!(kinds, [(BacktestBadgeKind::Missing, "kosdaq"), (BacktestBadgeKind::Approximate, "market_cap"), (BacktestBadgeKind::Range, "program_net")]);
+        assert_eq!(result.first_day.as_deref(), Some(days[60].to_string().as_str()), "수집 계열을 쓰면 수집 시작일부터 돈다");
+        let plain = compute(&edition, &strategy_of("buy(when=close > 0)\n"), &|| None).unwrap();
+        assert!(plain.badges.is_empty());
+        assert_eq!(plain.first_day.as_deref(), Some(days[0].to_string().as_str()));
     }
 
     #[tokio::test]

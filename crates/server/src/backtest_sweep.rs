@@ -172,13 +172,14 @@ pub fn run_batch(edition: &Edition, program: &Program, batch: &[Cell], should_st
             }
         }
     }
+    let narrowed: Vec<Option<backtest::Rules>> = strategies.iter().map(|s| s.as_ref().ok().and_then(|s| crate::backtest_run::narrowed_rules(edition, s.rules(), &s.program().series_used()))).collect();
     let stop_reason = Mutex::new(None);
     let simulated: Vec<Result<backtest::Report, backtest::BacktestError>> = std::thread::scope(|scope| {
         let handles: Vec<_> = valid
             .iter()
             .zip(per_cell)
             .map(|(&k, signals)| {
-                let (strategies, codes, calendar, stop_reason, sale_taxed) = (&strategies, &codes, &calendar, &stop_reason, &prepared.sale_taxed);
+                let (strategies, codes, calendar, stop_reason, sale_taxed, narrowed) = (&strategies, &codes, &calendar, &stop_reason, &prepared.sale_taxed, &narrowed);
                 scope.spawn(move || {
                     let strategy = strategies[k].as_ref().expect("고른 칸은 전략이 있다");
                     let markets: Vec<Market<EditionBars>> = signals
@@ -188,7 +189,7 @@ pub fn run_batch(edition: &Edition, program: &Program, batch: &[Cell], should_st
                             Market { bars: EditionBars { code: &codes[s], days: bars.cells(range.clone()), bars, start: range.start, taxed: sale_taxed[s] }, signals }
                         })
                         .collect();
-                    backtest::simulate_markets(strategy.rules(), calendar, markets, &|| match should_stop() {
+                    backtest::simulate_markets(narrowed[k].as_ref().unwrap_or(strategy.rules()), calendar, markets, &|| match should_stop() {
                         Some(stop) => {
                             *locked(stop_reason) = Some(stop);
                             true

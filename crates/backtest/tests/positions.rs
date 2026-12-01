@@ -30,7 +30,7 @@ impl Owned {
     }
 
     fn stock(&self) -> Stock<'_> {
-        Stock { code: &self.code, days: &self.days, open: &self.open, high: &self.high, low: &self.low, close: &self.close, volume: &self.volume, value: &self.value }
+        Stock { code: &self.code, days: &self.days, open: &self.open, high: &self.high, low: &self.low, close: &self.close, volume: &self.volume, value: &self.value, market: None }
     }
 }
 
