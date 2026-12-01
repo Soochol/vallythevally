@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type FocusEvent, type KeyboardEvent, memo, type PointerEvent, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { formatPercent, formatPrice } from "../../lib/format";
+import { formatKrwCompact, formatPercent, formatPrice } from "../../lib/format";
 import { needsStrongInk, rateFill, rateSide } from "../../lib/heat/colors";
 import { nameLines, tileLabel, type TileLabel } from "../../lib/heat/tileLabel";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
@@ -9,7 +9,7 @@ import { quoteBook } from "../../stores/realtime";
 import { DialogFrame } from "../dialog/DialogParts";
 import { CloseIcon } from "../icons";
 import { useSendSymbol } from "../pages/sendSymbol";
-import { tradedText, type Arrangement, type SnapshotRow } from "./arrange";
+import type { Arrangement, SnapshotRow } from "./arrange";
 import { type NavDirection, nearestInDirection } from "./mapNav";
 import type { HeatmapSettings } from "./settings";
 import { TileMenu, type TileMenuState } from "./TileMenu";
@@ -192,7 +192,7 @@ function TileCard({ row, rect, mapWidth, mapHeight, cardOrigin, themeName, theme
   const price = quote?.price ?? row.price;
   const rate = quote?.changeRate ?? row.changeRate;
   const expected = quote?.source === "expected";
-  const traded = row.tradedMillionWon === null ? "–" : tradedText(row.tradedMillionWon);
+  const traded = row.tradedMillionWon === null ? "–" : formatKrwCompact(row.tradedMillionWon, "full");
   const share = row.tradedMillionWon === null || themeTraded <= 0 ? null : `${((row.tradedMillionWon / themeTraded) * 100).toFixed(1)}%`;
   const originX = cardOrigin?.x ?? 0;
   const originY = cardOrigin?.y ?? 0;
@@ -251,7 +251,7 @@ function TileSheet({ row, themeName, themeTraded, onSend, onAddToWatchlist, onRe
   const rate = quote?.changeRate ?? row.changeRate;
   const expected = quote?.source === "expected";
   const side = rate === null ? "none" : rateSide(rate);
-  const traded = row.tradedMillionWon === null ? "–" : tradedText(row.tradedMillionWon);
+  const traded = row.tradedMillionWon === null ? "–" : formatKrwCompact(row.tradedMillionWon, "full");
   const share = row.tradedMillionWon === null || themeTraded <= 0 ? null : `${((row.tradedMillionWon / themeTraded) * 100).toFixed(1)}%`;
 
   return (

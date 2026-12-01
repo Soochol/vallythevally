@@ -1,8 +1,7 @@
 import { memo, useMemo } from "react";
 import type { HeatmapBoardTheme } from "../../api/generated/HeatmapBoardTheme";
-import { formatPercent } from "../../lib/format";
+import { formatKrwCompact, formatPercent } from "../../lib/format";
 import { type ColorRange, rateFill, rateSide } from "../../lib/heat/colors";
-import { tradedText } from "./arrange";
 import { summarizeOverview } from "./overview";
 
 interface HeatmapOverviewProps {
@@ -27,7 +26,7 @@ export const HeatmapOverview = memo(function HeatmapOverview({ themes, range, zo
         </span>
         <span className="hm-overview-stat">
           <span className="hm-overview-label">거래대금</span>
-          <b>{tradedText(data.tradedMillionWon)}</b>
+          <b>{formatKrwCompact(data.tradedMillionWon, "full")}</b>
         </span>
         {data.strongest && (
           <span className="hm-overview-stat hm-overview-extremes">
