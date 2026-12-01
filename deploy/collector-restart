@@ -39,9 +39,14 @@ check_window() {
 }
 
 check_shared() {
-    shared_keys="${VALLY_KEYS:-$HOME/.config/vally/collector-keys.json}"
-    shared_assignment="${VALLY_SHARED_CONFIG:-$HOME/.config/vally/collector-shared.json}"
-    shared_state="${VALLY_STATE:-$HOME/.local/state/vallythevally/collector}"
+    shared_home="${HOME:-}"
+    if [ -z "$shared_home" ] && { [ -z "${VALLY_KEYS:-}" ] || [ -z "${VALLY_SHARED_CONFIG:-}" ] || [ -z "${VALLY_STATE:-}" ]; }; then
+        printf '%s\n' "vally-deploy collector-restart: 경고: HOME이 없어 공용 자료 설정을 검사하지 못했습니다. VALLY_KEYS·VALLY_SHARED_CONFIG·VALLY_STATE를 주세요" >&2
+        return 0
+    fi
+    shared_keys="${VALLY_KEYS:-$shared_home/.config/vally/collector-keys.json}"
+    shared_assignment="${VALLY_SHARED_CONFIG:-$shared_home/.config/vally/collector-shared.json}"
+    shared_state="${VALLY_STATE:-$shared_home/.local/state/vallythevally/collector}"
     if ! shared_verdict="$("$(judge_binary)" shared-check --keys "$shared_keys" --shared-config "$shared_assignment" --state "$shared_state" 2>&1)"; then
         printf '%s\n' "vally-deploy collector-restart: 경고: $shared_verdict" >&2
     fi

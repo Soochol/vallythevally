@@ -1106,6 +1106,69 @@ fn universe_file(date: u32) -> String {
     json!({"format_version": 1, "date": date, "fetched_at": format!("{date} 07:20"), "stocks": stocks, "warnings": [], "diff": {"added": [], "removed": [], "renamed": [], "halt_started": [], "halt_lifted": []}, "replaced": null}).to_string()
 }
 
+fn start_day_at(start: KstTime, folder: tempfile::TempDir, path_of: fn(PathBuf) -> AssignmentPath, telegram: Option<(Arc<server::alert::MemorySink>, PathBuf)>, prepare: impl FnOnce(&Path, &Path)) -> DayHarness {
+    let data = folder.path().join("data");
+    std::fs::create_dir_all(data.join("universe")).unwrap();
+    std::fs::write(data.join("universe").join(format!("{DATE}.json")), universe_file(DATE)).unwrap();
+    std::fs::write(folder.path().join("holiday-key"), "SvcKey-shared-test").unwrap();
+    let config = folder.path().join("collector-shared.json");
+    prepare(&config, &data);
+    let mut keys: Vec<ActiveKey> = [("collect-01", KeyRole::Collecting), ("collect-02", KeyRole::Collecting), ("spare-01", KeyRole::Spare)].iter().map(|(name, role)| plain_key(folder.path(), name, *role)).collect();
+    keys.push(rest_key(folder.path(), "rest-01", Broker::Kiwoom));
+    keys.push(rest_key(folder.path(), "rest-02", Broker::Kiwoom));
+    let clock = Clock::fake(start);
+    let kiwoom = FakeKiwoom::new(Limit::None);
+    let launcher = FakeLauncher::new(kiwoom.clone(), clock.clone(), data.join("shared"));
+    let daemon = Daemon::start(
+        DaemonInputs { keys, data_dir: data.clone(), supervisor: Settings::default(), schedule: ScheduleSettings::default(), holiday_key_path: folder.path().join("holiday-key") },
+        DaemonInjected { launcher: launcher.clone(), transport: kiwoom, holidays: Arc::new(NoHolidays), finalizer: Arc::new(NoFinalize), clock: clock.clone() },
+    )
+    .unwrap_or_else(|error| panic!("시작하지 못했다: {error}"));
+    let daemon = daemon.with_shared_jobs(SharedJobs { assignment_path: path_of(config), kis_transport: None });
+    let daemon = match telegram {
+        Some((sink, state)) => daemon.with_telegram(Some(collector::supervise::AlertTelegram::spawn_with_sink(sink, &state, clock.clone()))),
+        None => daemon,
+    };
+    let status = daemon.status();
+    let (stop, shutdown) = watch::channel(false);
+    let done = tokio::spawn(daemon.run(shutdown));
+    DayHarness { folder, clock, launcher, status, stop, done }
+}
+
+fn sent(sink: &server::alert::MemorySink) -> Vec<String> {
+    sink.messages().into_iter().map(|message| message.html).collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_daemon_restarted_during_market_hours_without_the_given_assignment_sends_the_telegram_that_day() {
+    let state = tempfile::tempdir().unwrap();
+    let sink = Arc::new(server::alert::MemorySink::new());
+    let first = start_day_at(at(7, 0, 0), tempfile::tempdir().unwrap(), AssignmentPath::Given, Some((sink.clone(), state.path().to_path_buf())), |config, _| write_assignment(config, "rest-01", 30));
+    first.until(at(8, 0, 0)).await;
+    first.finish().await;
+    let before = sent(&sink).len();
+    let second = start_day_at(at(8, 0, 0), tempfile::tempdir().unwrap(), AssignmentPath::Given, Some((sink.clone(), state.path().to_path_buf())), |_, _| {});
+    second.until(at(8, 20, 0)).await;
+    assert_eq!(second.status_now().shared_jobs, Some(SharedJobsState::Off { reason: SharedJobsOff::NoFile }));
+    let after: Vec<String> = sent(&sink).into_iter().skip(before).collect();
+    assert_eq!(after.iter().filter(|html| html.contains("공용 자료 일 꺼짐")).count(), 1, "{after:?}");
+    second.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_daemon_started_before_the_plan_sends_the_reason_and_path_once_at_the_plan_time() {
+    let state = tempfile::tempdir().unwrap();
+    let sink = Arc::new(server::alert::MemorySink::new());
+    let day = start_day_at(at(7, 0, 0), tempfile::tempdir().unwrap(), AssignmentPath::Given, Some((sink.clone(), state.path().to_path_buf())), |_, _| {});
+    day.until(at(7, 10, 0)).await;
+    assert_eq!(day.status_now().shared_jobs, Some(SharedJobsState::Off { reason: SharedJobsOff::NoFile }), "시작하자마자 상태에 보인다");
+    day.until(at(9, 0, 0)).await;
+    let messages = sent(&sink);
+    let warnings: Vec<&String> = messages.iter().filter(|html| html.contains("collector-shared.json") && html.contains("공용 자료 일 꺼짐")).collect();
+    assert_eq!(warnings.len(), 1, "{messages:#?}");
+    day.finish().await;
+}
+
 fn start_day(with_shared: bool, prepare: impl FnOnce(&Path, &Path)) -> DayHarness {
     start_day_with(with_shared.then_some(AssignmentPath::Given), prepare)
 }

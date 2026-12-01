@@ -21,7 +21,7 @@ use crate::calendar::{Calendar, HolidayTransport, Judgment};
 use crate::finalize::{COMPLETE_FILE_NAME, recover_all_interrupted_quote_swaps, recover_all_interrupted_swaps, store_dir};
 use crate::keys::{ActiveKey, KeyRole};
 use crate::shared::{AssignmentPath, AssignmentStore};
-use report::Reporter;
+use report::{Reporter, SharedJobsNotice};
 
 mod finalizer;
 mod report;
@@ -192,7 +192,7 @@ impl Daemon {
     }
 
     pub async fn run(mut self, mut shutdown: watch::Receiver<bool>) {
-        self.reload_shared_assignment();
+        self.reload_shared_assignment(SharedJobsNotice::StatusOnly);
         if let Err(error) = recover_all_interrupted_swaps(&self.data_dir) {
             tracing::warn!(%error, data_dir = %self.data_dir.display(), "시작 시 끊긴 저장소 교체를 복구하지 못했습니다");
         }
@@ -255,7 +255,7 @@ impl Daemon {
         self.reporter.phase(DayPhase::MorningPrep);
         let universe = self.morning_universe(day, shutdown).await?;
         self.wait(shutdown, day.times.plan).await?;
-        self.reload_shared_assignment();
+        self.reload_shared_assignment(SharedJobsNotice::StatusAndTelegram);
         let plan = self.plan(day, universe)?;
         self.wait(shutdown, day.times.launch).await?;
         if self.clock.now().unix() >= day.times.close.unix() {

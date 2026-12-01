@@ -97,6 +97,27 @@ fn the_check_keeps_its_verdict_and_warns_on_stderr_while_shared_jobs_are_off() {
     assert!(String::from_utf8_lossy(&wrong.stderr).contains("unusable"), "{}", String::from_utf8_lossy(&wrong.stderr));
 }
 
+#[test]
+fn the_check_without_home_keeps_its_verdict_and_exit_code() {
+    let sandbox = Sandbox::new();
+    let wrapper = sandbox.folder.path().join("stubs/collector");
+    write_executable(&wrapper, &format!("exec '{}' \"$@\"\n", env!("CARGO_BIN_EXE_collector")));
+    let output = Command::new(SCRIPT)
+        .arg("--check")
+        .env_clear()
+        .env("PATH", std::env::var("PATH").unwrap())
+        .env("XDG_CONFIG_HOME", sandbox.folder.path().join("config"))
+        .env("VALLY_COLLECTOR_BIN", &wrapper)
+        .env("VALLY_DATA", sandbox.folder.path().join("data"))
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.starts_with("now\t") || stdout.starts_with("wait\t"), "{stdout}");
+    assert!(stderr.contains("HOME이 없어 공용 자료 설정을 검사하지 못했습니다"), "{stderr}");
+}
+
 fn script_path() -> PathBuf {
     PathBuf::from(SCRIPT).canonicalize().unwrap()
 }
