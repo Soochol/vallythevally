@@ -232,12 +232,16 @@ impl MinuteBook {
         published.cells.get(series).cloned()
     }
 
-    pub fn bars(&self, day: KstDate, series: &MinuteSeries) -> Vec<MinuteBar> {
-        let reading = self.reading.lock().unwrap_or_else(|e| e.into_inner());
+    pub fn bars_unless_busy(&self, day: KstDate, series: &MinuteSeries) -> Option<Vec<MinuteBar>> {
+        let reading = match self.reading.try_lock() {
+            Ok(reading) => reading,
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return None,
+        };
         if reading.day != Some(day) {
-            return Vec::new();
+            return Some(Vec::new());
         }
-        merged_minutes(&reading.files, series).into_values().collect()
+        Some(merged_minutes(&reading.files, series).into_values().collect())
     }
 
     pub fn stock_venue_totals_won(&self, mut include_stock: impl FnMut(&str) -> bool) -> Option<(KstDate, u128, u128)> {

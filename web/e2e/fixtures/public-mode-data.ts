@@ -79,7 +79,7 @@ export class PublicDocuments {
     if (expected !== undefined && expected !== (current?.version ?? 0)) return { status: 409, body: { code: "version_conflict", latest: current ?? null } };
     const version = (current?.version ?? 0) + 1;
     if (method === "PUT") return { body: this.store(kind, id, version, payload.body) };
-    if (method === "DELETE") return current ? { body: this.store(kind, id, version, null, true) } : failure(404, "document_not_found", "문서가 없습니다");
+    if (method === "DELETE") return current && !current.deleted ? { body: this.store(kind, id, version, null, true) } : failure(404, "document_not_found", "문서가 없습니다");
     if (method !== "PATCH") return failure(405, "method_not_allowed", "허용하지 않는 메서드입니다");
     const items = { ...((current?.body as { items?: Record<string, unknown> } | null | undefined)?.items ?? {}) };
     for (const op of payload.ops ?? []) {

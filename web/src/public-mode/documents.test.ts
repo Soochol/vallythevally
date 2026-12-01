@@ -185,13 +185,42 @@ describe("드로잉", () => {
     expect(Object.keys((api.stored.get("drawings/005930")?.body as { items: object }).items)).toEqual(["d1", "d2"]);
   });
 
-  test("지우기는 배운 종목으로 보내고 모르는 항목은 조용히 끝낸다", async () => {
+  test("지우기는 배운 종목으로 보내고, 모르는 항목은 드로잉 문서 목록에서 찾는다", async () => {
     const { api, adapter } = setup();
     await adapter.handle("/api/drawings/d1", init("PUT", drawing("d1", 1)));
     expect((await adapter.handle("/api/drawings/d1", init("DELETE"))).status).toBe(204);
     expect(api.stored.get("drawings/005930")?.body).toEqual({ items: {} });
     const before = api.calls.length;
     expect((await adapter.handle("/api/drawings/unknown", init("DELETE"))).status).toBe(204);
-    expect(api.calls).toHaveLength(before);
+    expect(api.calls.slice(before).map((c) => `${c.method} ${c.path}`)).toEqual(["GET /v1/documents/drawings"]);
+  });
+
+  test("새 탭이 다시 보내는 지우기도 종목을 몰라도 지운다", async () => {
+    const { api, adapter } = setup();
+    await adapter.handle("/api/drawings/d1", init("PUT", drawing("d1", 1)));
+    const reopened = new DocumentAdapter(api.fetch);
+    expect((await reopened.handle("/api/drawings/d1", init("DELETE"))).status).toBe(204);
+    expect(api.stored.get("drawings/005930")?.body).toEqual({ items: {} });
+  });
+
+  test("다른 탭이 지운 드로잉을 지우기 전 편집이 되살리지 않는다", async () => {
+    const { api, adapter } = setup();
+    await adapter.handle("/api/drawings/d1", init("PUT", drawing("d1", 1)));
+    await new DocumentAdapter(api.fetch).handle("/api/drawings/d1", init("DELETE"));
+    expect(await errorCode(await adapter.handle("/api/drawings/d1", init("PUT", drawing("d1", NOW_MS - 1))))).toBe("stale_revision");
+    expect(api.stored.get("drawings/005930")?.body).toEqual({ items: {} });
+    expect((await adapter.handle("/api/drawings/d2", init("PUT", drawing("d2", 2)))).status).toBe(200);
+  });
+});
+
+describe("지운 문서", () => {
+  test("다른 탭이 지운 레이아웃은 지운 시각 이전 편집으로 되살리지 않는다", async () => {
+    const { api, adapter } = setup();
+    await adapter.handle("/api/layouts/a", init("PUT", layout("a", "첫째", 1)));
+    await adapter.handle("/api/layouts/b", init("PUT", layout("b", "둘째", 1)));
+    expect((await new DocumentAdapter(api.fetch).handle("/api/layouts/b", init("DELETE"))).status).toBe(204);
+    expect(await errorCode(await adapter.handle("/api/layouts/b", init("PUT", layout("b", "둘째", NOW_MS - 1))))).toBe("stale_revision");
+    expect(api.stored.get("layouts/b")?.deleted).toBe(true);
+    expect((await adapter.handle("/api/layouts/b", init("PUT", layout("b", "둘째", NOW_MS + 1)))).status).toBe(200);
   });
 });

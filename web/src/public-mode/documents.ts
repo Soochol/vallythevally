@@ -42,6 +42,8 @@ const LEGACY_CODES: Readonly<Record<string, ApiErrorCode>> = {
   payload_too_large: "payload_too_large",
   account_documents_full: "payload_too_large",
   method_not_allowed: "method_not_allowed",
+  version_conflict: "conflict",
+  unsupported_media_type: "bad_request",
 };
 
 interface Failure {
@@ -53,8 +55,11 @@ interface Failure {
 
 interface DrawingSnapshot {
   version: number;
+  updatedAtMs: number;
   items: Record<string, unknown>;
 }
+
+type Removal = "removed" | "absent" | "conflict";
 
 type Route = (init: RequestInit) => Promise<Response>;
 
@@ -97,6 +102,7 @@ function itemsOf(document: StoredDocument | null): Record<string, unknown> {
 
 export class DocumentAdapter {
   private readonly versions = new Map<string, number>();
+  private readonly deletedAtMs = new Map<string, number>();
   private readonly drawings = new Map<string, DrawingSnapshot>();
   private readonly drawingSymbols = new Map<string, string>();
   private layoutNames = new Map<string, string>();
@@ -165,7 +171,15 @@ export class DocumentAdapter {
   }
 
   private remember(document: StoredDocument) {
-    this.versions.set(cacheKey(document.kind, document.id), document.version);
+    const key = cacheKey(document.kind, document.id);
+    this.versions.set(key, document.version);
+    if (document.deleted) this.deletedAtMs.set(key, document.updatedAtMs);
+    else this.deletedAtMs.delete(key);
+  }
+
+  private refuseOlderThanDeletion(kind: DocumentKind, id: string, body: unknown) {
+    const deletedAt = this.deletedAtMs.get(cacheKey(kind, id));
+    if (deletedAt !== undefined && revisionOf(body) <= deletedAt) throw new Refusal(staleRevision(deletedAt));
   }
 
   private async readDocument(kind: DocumentKind, id: string, options: SendOptions): Promise<StoredDocument | null> {
@@ -191,6 +205,7 @@ export class DocumentAdapter {
   private async writeDocument(kind: DocumentKind, id: string, body: unknown, options: SendOptions): Promise<StoredDocument> {
     let readVersion = await this.readVersion(kind, id, options);
     for (let attempt = 0; ; attempt += 1) {
+      this.refuseOlderThanDeletion(kind, id, body);
       const res = await this.call("PUT", documentPath(kind, id), { readVersion, body } satisfies DocumentWrite, options);
       if (res.ok) {
         const document = (await res.json()) as StoredDocument;
@@ -208,20 +223,21 @@ export class DocumentAdapter {
     }
   }
 
-  private async removeDocument(kind: DocumentKind, id: string, options: SendOptions): Promise<boolean> {
+  private async removeDocument(kind: DocumentKind, id: string, options: SendOptions): Promise<Removal> {
     let readVersion = await this.readVersion(kind, id, options);
     for (let attempt = 0; ; attempt += 1) {
       const res = await this.call("DELETE", documentPath(kind, id), { readVersion } satisfies DocumentDelete, options);
       if (res.ok) {
         this.remember((await res.json()) as StoredDocument);
-        return true;
+        return "removed";
       }
       const failure = await readFailure(res);
-      if (failure.code === "document_not_found") return false;
+      if (failure.code === "document_not_found") return "absent";
       if (failure.code !== "version_conflict") throw refusalOf(failure);
       const latest = latestOf(failure);
       if (latest) this.remember(latest);
-      if (latest === null || latest.deleted || attempt > 0) return false;
+      if (latest === null || latest.deleted) return "absent";
+      if (attempt > 0) return "conflict";
       readVersion = latest.version;
     }
   }
@@ -273,7 +289,9 @@ export class DocumentAdapter {
     const documents = await this.layoutDocuments(options);
     if (!documents.some((document) => document.id === id)) return legacyFailure(404, "not_found", NO_SUCH_LAYOUT);
     if (documents.length <= 1) return legacyFailure(409, "conflict", "마지막 레이아웃은 지울 수 없습니다");
-    if (!(await this.removeDocument("layouts", id, options))) return legacyFailure(404, "not_found", NO_SUCH_LAYOUT);
+    const removal = await this.removeDocument("layouts", id, options);
+    if (removal === "absent") return legacyFailure(404, "not_found", NO_SUCH_LAYOUT);
+    if (removal === "conflict") return legacyFailure(409, "conflict", "다른 곳에서 먼저 바뀌어 지우지 못했습니다");
     this.layoutNames.delete(id);
     return this.noContent();
   }
@@ -285,7 +303,7 @@ export class DocumentAdapter {
   }
 
   private keepDrawings(symbol: string, document: StoredDocument | null): DrawingSnapshot {
-    const snapshot = { version: document?.version ?? 0, items: itemsOf(document) };
+    const snapshot = { version: document?.version ?? 0, updatedAtMs: document?.updatedAtMs ?? 0, items: itemsOf(document) };
     this.drawings.set(symbol, snapshot);
     for (const itemId of Object.keys(snapshot.items)) this.drawingSymbols.set(itemId, symbol);
     return snapshot;
@@ -320,7 +338,9 @@ export class DocumentAdapter {
   private async putDrawing(id: string, init: RequestInit): Promise<Response> {
     const body = JSON.parse(String(init.body)) as Record<string, unknown>;
     const symbol = typeof body.symbol === "string" ? body.symbol : "";
+    const seenBefore = this.drawingSymbols.has(id);
     const stale = (snapshot: DrawingSnapshot) => {
+      if (!(id in snapshot.items)) return seenBefore && snapshot.updatedAtMs >= revisionOf(body) ? staleRevision(snapshot.updatedAtMs) : null;
       const stored = revisionOf(snapshot.items[id]);
       return stored >= revisionOf(body) ? staleRevision(stored) : null;
     };
@@ -330,8 +350,20 @@ export class DocumentAdapter {
     return this.ok({ ...body, updatedAt: secondsOf(result) });
   }
 
+  private async symbolOfDrawing(id: string, options: SendOptions): Promise<string | undefined> {
+    const known = this.drawingSymbols.get(id);
+    if (known !== undefined) return known;
+    const res = await this.call("GET", `${DOCUMENTS_PATH}/drawings`, undefined, options);
+    if (!res.ok) throw refusalOf(await readFailure(res));
+    for (const document of (await res.json()) as StoredDocument[]) {
+      this.remember(document);
+      this.keepDrawings(document.id, document);
+    }
+    return this.drawingSymbols.get(id);
+  }
+
   private async deleteDrawing(id: string, init: RequestInit): Promise<Response> {
-    const symbol = this.drawingSymbols.get(id);
+    const symbol = await this.symbolOfDrawing(id, init);
     if (symbol === undefined) return this.noContent();
     const absent = (snapshot: DrawingSnapshot) => (id in snapshot.items ? null : this.noContent());
     const result = await this.patchDrawings(symbol, { op: "remove", itemId: id }, init, absent);

@@ -153,6 +153,9 @@ pub fn heatmap_source_is_kiwoom(query: &HashMap<String, String>) -> bool {
 }
 
 const BEFORE_COLLECTED_DAY: &str = "collected-day-before";
+const MAX_TODAY_PAGES: usize = 8;
+const KRX_OPEN_MINUTE: u16 = 9 * 60;
+const NXT_OPEN_MINUTE: u16 = 8 * 60;
 
 pub struct CollectedFirst {
     inner: std::sync::Arc<dyn crate::market_source::MarketSource>,
@@ -168,17 +171,18 @@ impl CollectedFirst {
     fn collected_today(&self, key: domain::SeriesKey, base: domain::KstDate) -> Option<Vec<crate::market_source::PeriodBar>> {
         key.period.minutes()?;
         let (domain::Feed::Stock(code, venue), true) = (key.feed, base == self.clock.now().kst_date()) else { return None };
-        let series = crate::shared_data::MinuteSeries {
-            symbol: code.as_str().to_owned(),
-            instrument: crate::shared_data::MinuteInstrument::Stock,
-            venue: Some(match venue {
-                domain::Venue::Krx => crate::shared_data::MinuteVenue::Krx,
-                domain::Venue::Nxt => crate::shared_data::MinuteVenue::Nxt,
-                domain::Venue::Combined => crate::shared_data::MinuteVenue::Combined,
-            }),
+        let (minute_venue, open_minute) = match venue {
+            domain::Venue::Krx => (crate::shared_data::MinuteVenue::Krx, KRX_OPEN_MINUTE),
+            domain::Venue::Nxt => (crate::shared_data::MinuteVenue::Nxt, NXT_OPEN_MINUTE),
+            domain::Venue::Combined => (crate::shared_data::MinuteVenue::Combined, KRX_OPEN_MINUTE),
         };
+        let series = crate::shared_data::MinuteSeries { symbol: code.as_str().to_owned(), instrument: crate::shared_data::MinuteInstrument::Stock, venue: Some(minute_venue) };
+        let minutes = self.shared.minutes.bars_unless_busy(base, &series)?;
+        if minutes.first().is_none_or(|first| first.minute > open_minute) {
+            return None;
+        }
         let mut rows: Vec<crate::market_source::PeriodBar> = Vec::new();
-        for bar in self.shared.minutes.bars(base, &series) {
+        for bar in minutes {
             let Some(row) = period_bar_of(&bar, base, key.period) else {
                 tracing::warn!(symbol = %bar.symbol, minute = bar.minute, "수집기 분봉 값이 봉 불변식을 어겨 오늘 분봉을 증권사에서 받습니다");
                 return None;
@@ -191,7 +195,23 @@ impl CollectedFirst {
                 None => rows.push(row),
             }
         }
-        (!rows.is_empty()).then_some(rows)
+        let now = self.clock.now();
+        rows.iter().any(|row| row.bucket.is_confirmed_at(now)).then_some(rows)
+    }
+
+    async fn before_day(&self, key: domain::SeriesKey, base: domain::KstDate, priority: crate::market_source::Priority, scope: crate::market_source::MergeScope) -> Result<crate::market_source::ChartPage, crate::market_source::SourceError> {
+        let day_start = domain::KstTime::from_kst_civil(base, domain::TimeOfDay::MIDNIGHT);
+        let mut cursor = None;
+        for _ in 0..MAX_TODAY_PAGES {
+            let mut page = self.inner.chart_page(key, base, cursor, priority, scope).await?;
+            page.bars.retain(|bar| bar.bucket.start() < day_start);
+            if !page.bars.is_empty() || page.next.is_none() {
+                return Ok(page);
+            }
+            cursor = page.next;
+        }
+        tracing::warn!(symbol = %key.feed.symbol().as_wire(), period = key.period.as_wire(), "오늘 봉만 담긴 쪽이 이어져 어제 이전 봉에 닿지 못했습니다");
+        Ok(crate::market_source::ChartPage { bars: Vec::new(), next: None })
     }
 }
 
@@ -245,12 +265,7 @@ impl crate::market_source::MarketSource for CollectedFirst {
                 Some(bars) => Box::pin(async move { Ok(crate::market_source::ChartPage { bars, next: Some(crate::market_source::Cursor::new(BEFORE_COLLECTED_DAY)) }) }),
                 None => self.inner.chart_page(key, base, None, priority, scope),
             },
-            Some(cursor) if cursor.as_str() == BEFORE_COLLECTED_DAY => Box::pin(async move {
-                let day_start = domain::KstTime::from_kst_civil(base, domain::TimeOfDay::MIDNIGHT);
-                let mut page = self.inner.chart_page(key, base, None, priority, scope).await?;
-                page.bars.retain(|bar| bar.bucket.start() < day_start);
-                Ok(page)
-            }),
+            Some(cursor) if cursor.as_str() == BEFORE_COLLECTED_DAY => Box::pin(self.before_day(key, base, priority, scope)),
             Some(cursor) => self.inner.chart_page(key, base, Some(cursor), priority, scope),
         }
     }
