@@ -1,0 +1,125 @@
+import type { KeysAccepted } from "../api/generated/contract/KeysAccepted";
+import { buffer, fromBase64url, toBase64url, utf8 } from "./bytes";
+import { type GatewayKeyCertificate, verifyGatewayKey } from "./certificate";
+import { ENVELOPE_MAX_LIFETIME_SECS, envelopeAad, envelopeFromBase64url, encodeEnvelope, HPKE_INFO, ticketParty, type TicketParty } from "./envelope";
+import { open, seal } from "./hpke";
+import type { VaultBroker, VaultFailure } from "./protocol";
+import { keyFingerprint, type StoredKey, type StoredToken } from "./store";
+
+export interface VaultConfig {
+  readonly appOrigin: string;
+  readonly gatewayUrl: string;
+  readonly rootPublicKey: string;
+}
+
+export interface Keyring {
+  keys(): Promise<StoredKey[]>;
+  tokens(): Promise<StoredToken[]>;
+  saveTokens(tokens: readonly StoredToken[]): Promise<void>;
+  readonly returnKey: CryptoKeyPair;
+  readonly returnPublic: Uint8Array;
+}
+
+export type ConnectOutcome = { readonly ok: true; readonly brokers: VaultBroker[] } | { readonly ok: false; readonly code: VaultFailure };
+
+const ENVELOPE_LIFETIME_SECS = 60;
+
+export function parseConfig(value: unknown): VaultConfig | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { appOrigin, gatewayUrl, rootPublicKey } = value as Record<string, unknown>;
+  if (typeof appOrigin !== "string" || typeof gatewayUrl !== "string" || typeof rootPublicKey !== "string") return null;
+  try {
+    if (new URL(appOrigin).origin !== appOrigin || new URL(gatewayUrl).protocol !== "https:") return null;
+    if (fromBase64url(rootPublicKey).length !== 65) return null;
+  } catch {
+    return null;
+  }
+  return { appOrigin, gatewayUrl: gatewayUrl.replace(/\/+$/, ""), rootPublicKey };
+}
+
+async function currentTokens(keys: readonly StoredKey[], tokens: readonly StoredToken[], nowSecs: number): Promise<StoredToken[]> {
+  const prints = new Set(await Promise.all(keys.map(async (key) => `${key.broker}|${toBase64url(await keyFingerprint(key))}`)));
+  return tokens.filter((token) => prints.has(`${token.broker}|${token.keyFingerprint}`) && token.expiresAt > nowSecs);
+}
+
+function isStoredToken(value: unknown): value is StoredToken {
+  if (typeof value !== "object" || value === null) return false;
+  const token = value as Record<string, unknown>;
+  return (token.broker === "kiwoom" || token.broker === "kis") && typeof token.keyFingerprint === "string" && typeof token.accessToken === "string" && token.accessToken.length > 0 && typeof token.proof === "string" && Number.isSafeInteger(token.expiresAt) && (token.approvalKey === undefined || typeof token.approvalKey === "string");
+}
+
+async function sessionAccount(config: VaultConfig, fetcher: typeof fetch): Promise<string | null> {
+  try {
+    const response = await fetcher(`${config.appOrigin}/v1/session`, { credentials: "include", headers: { Accept: "application/json" } });
+    if (!response.ok) return null;
+    const view = (await response.json()) as { account?: unknown };
+    return typeof view.account === "string" ? view.account : null;
+  } catch {
+    return null;
+  }
+}
+
+async function openReturnedTokens(keyring: Keyring, sealedText: string, party: TicketParty, nowSecs: number): Promise<StoredToken[] | null> {
+  try {
+    const envelope = envelopeFromBase64url(sealedText);
+    if (envelope.purpose !== "tokens_to_vault" || envelope.expiresAt <= nowSecs) return null;
+    const plain = await open(keyring.returnKey.privateKey, keyring.returnPublic, HPKE_INFO.tokens_to_vault, envelopeAad(envelope, party), envelope);
+    const parsed = JSON.parse(new TextDecoder().decode(plain)) as { tokens?: StoredToken[] };
+    plain.fill(0);
+    return Array.isArray(parsed.tokens) && parsed.tokens.every(isStoredToken) ? parsed.tokens : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function connectKeys(config: VaultConfig, keyring: Keyring, ticket: string, fetcher: typeof fetch = fetch, nowSecs: () => number = () => Math.floor(Date.now() / 1000)): Promise<ConnectOutcome> {
+  let party: TicketParty;
+  try {
+    party = ticketParty(ticket);
+  } catch {
+    return { ok: false, code: "bad_ticket" };
+  }
+  const keys = await keyring.keys();
+  if (keys.length === 0) return { ok: false, code: "no_keys" };
+  const account = await sessionAccount(config, fetcher);
+  if (account === null) return { ok: false, code: "not_signed_in" };
+  if (account !== toBase64url(party.account)) return { ok: false, code: "account_mismatch" };
+  let certificate: GatewayKeyCertificate;
+  try {
+    const response = await fetcher(`${config.gatewayUrl}/v1/gateway-key`, { credentials: "omit" });
+    if (!response.ok) return { ok: false, code: "gateway_unreachable" };
+    certificate = (await response.json()) as GatewayKeyCertificate;
+  } catch {
+    return { ok: false, code: "gateway_unreachable" };
+  }
+  const now = nowSecs();
+  const gateway = await verifyGatewayKey(certificate, fromBase64url(config.rootPublicKey), now);
+  if (!gateway) return { ok: false, code: "gateway_key_untrusted" };
+  const stored = await keyring.tokens();
+  const tokens = await currentTokens(keys, stored, now);
+  const bundle = { keys, tokens, tokenReturnKey: toBase64url(keyring.returnPublic) };
+  const head = { purpose: "keys_to_gateway" as const, recipient: gateway.recipient, expiresAt: now + Math.min(ENVELOPE_LIFETIME_SECS, ENVELOPE_MAX_LIFETIME_SECS), nonce: crypto.getRandomValues(new Uint8Array(16)) };
+  const plain = utf8(JSON.stringify(bundle));
+  const sealed = await seal(gateway.publicKey, HPKE_INFO.keys_to_gateway, envelopeAad(head, party), plain);
+  plain.fill(0);
+  let response: Response;
+  try {
+    response = await fetcher(`${config.gatewayUrl}/v1/keys`, { method: "POST", credentials: "omit", headers: { Authorization: `Bearer ${ticket}`, "Content-Type": "application/octet-stream" }, body: buffer(encodeEnvelope({ ...head, ...sealed })) });
+  } catch {
+    return { ok: false, code: "gateway_unreachable" };
+  }
+  if (response.status === 409) {
+    const body = (await response.json().catch(() => null)) as { code?: string } | null;
+    return { ok: false, code: body?.code === "key_in_use" ? "key_in_use" : "rejected" };
+  }
+  if (!response.ok) return { ok: false, code: "rejected" };
+  const accepted = (await response.json()) as KeysAccepted;
+  if (accepted.sealedTokens) {
+    const returned = await openReturnedTokens(keyring, accepted.sealedTokens, party, nowSecs());
+    if (returned) {
+      const replaced = new Set(returned.map((token) => `${token.broker}|${token.keyFingerprint}`));
+      await keyring.saveTokens([...tokens.filter((token) => !replaced.has(`${token.broker}|${token.keyFingerprint}`)), ...returned]);
+    }
+  }
+  return { ok: true, brokers: accepted.reply.brokers };
+}

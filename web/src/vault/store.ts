@@ -1,0 +1,101 @@
+import { buffer, concat, utf8 } from "./bytes";
+import type { VaultBroker } from "./protocol";
+
+const DB_NAME = "tikk-vault";
+const STORE = "vault";
+const BROKER_KEY_CONTEXT = utf8("tikk-broker-key-v1\0");
+const BROKER_WIRE: Record<VaultBroker, number> = { kiwoom: 1, kis: 2 };
+
+export interface StoredKey {
+  readonly broker: VaultBroker;
+  readonly label: string;
+  readonly appKey: string;
+  readonly appSecret: string;
+}
+
+export interface StoredToken {
+  readonly broker: VaultBroker;
+  readonly keyFingerprint: string;
+  readonly accessToken: string;
+  readonly approvalKey?: string;
+  readonly expiresAt: number;
+  readonly proof: string;
+}
+
+interface Sealed {
+  readonly iv: Uint8Array;
+  readonly data: Uint8Array;
+}
+
+function request<T>(req: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function keyFingerprint(key: Pick<StoredKey, "broker" | "appKey">): Promise<Uint8Array> {
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", buffer(concat(BROKER_KEY_CONTEXT, Uint8Array.of(BROKER_WIRE[key.broker]), utf8(key.appKey)))));
+}
+
+export class VaultStore {
+  private constructor(
+    private readonly db: IDBDatabase,
+    private readonly wrap: CryptoKey,
+    readonly returnKey: CryptoKeyPair,
+    readonly returnPublic: Uint8Array,
+  ) {}
+
+  static async open(): Promise<VaultStore> {
+    const opening = indexedDB.open(DB_NAME, 1);
+    opening.onupgradeneeded = () => opening.result.createObjectStore(STORE);
+    const db = await request(opening);
+    const read = <T>(id: string) => request(db.transaction(STORE, "readonly").objectStore(STORE).get(id)) as Promise<T | undefined>;
+    const write = (id: string, value: unknown) => request(db.transaction(STORE, "readwrite").objectStore(STORE).put(value, id));
+    let wrap = await read<CryptoKey>("wrap");
+    if (!wrap) {
+      wrap = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+      await write("wrap", wrap);
+    }
+    let returnKey = await read<{ pair: CryptoKeyPair; public: Uint8Array }>("return");
+    if (!returnKey) {
+      const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
+      returnKey = { pair, public: new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey)) };
+      await write("return", returnKey);
+    }
+    return new VaultStore(db, wrap, returnKey.pair, returnKey.public);
+  }
+
+  private async load<T>(id: string, fallback: T): Promise<T> {
+    const sealed = (await request(this.db.transaction(STORE, "readonly").objectStore(STORE).get(id))) as Sealed | undefined;
+    if (!sealed) return fallback;
+    const plain = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: buffer(sealed.iv) }, this.wrap, buffer(sealed.data)));
+    const value = JSON.parse(new TextDecoder().decode(plain)) as T;
+    plain.fill(0);
+    return value;
+  }
+
+  private async save(id: string, value: unknown): Promise<void> {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const plain = utf8(JSON.stringify(value));
+    const data = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: buffer(iv) }, this.wrap, buffer(plain)));
+    plain.fill(0);
+    await request(this.db.transaction(STORE, "readwrite").objectStore(STORE).put({ iv, data } satisfies Sealed, id));
+  }
+
+  keys(): Promise<StoredKey[]> {
+    return this.load<StoredKey[]>("keys", []);
+  }
+
+  saveKeys(keys: readonly StoredKey[]): Promise<void> {
+    return this.save("keys", keys);
+  }
+
+  tokens(): Promise<StoredToken[]> {
+    return this.load<StoredToken[]>("tokens", []);
+  }
+
+  saveTokens(tokens: readonly StoredToken[]): Promise<void> {
+    return this.save("tokens", tokens);
+  }
+}

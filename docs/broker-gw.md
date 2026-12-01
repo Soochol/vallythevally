@@ -1,10 +1,34 @@
 # 게이트웨이 셀(broker-gw)
 
-그린필드 멀티유저 구조([ADR 0060](adr/0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md))의 계좌·주문 평면이다. 코드는 `crates/broker-gw`, 계약 타입은 `crates/contract/src/gateway.rs`와 `envelope.rs`다. 지금은 라이브러리 뼈대다. 셀, `TenantCtx`, **테넌트 Actor**의 수명, **키 임대**, TR별 한도 창이 들어 있다. 다음 PR이 이렇게 채운다.
+그린필드 멀티유저 구조([ADR 0060](adr/0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md))의 계좌·주문 평면이다. 코드는 `crates/broker-gw`, 계약 타입은 `crates/contract/src/gateway.rs`와 `envelope.rs`다. 셀, `TenantCtx`, **테넌트 Actor**의 수명, **키 임대**, TR별 한도 창, 키 봉투 입구가 들어 있다. 금고 쪽은 [금고 출처](vault.md)다. 다음 PR이 이렇게 채운다.
 
-- PR 10: 키 봉투를 여는 WSS 입구
 - PR 11: 계좌 조회·계좌 실시간과 실제 증권사 transport
 - PR 12: 주문
+
+## 입구(`server.rs`)
+
+| 경로 | 출처 | 내용 |
+|---|---|---|
+| `GET /v1/gateway-key` | 누구나(응답에 금고 출처 CORS) | 오프라인 루트 키가 서명한 `GatewayKeyCertificate`(수신 키 번호, P-256 공개키, 만료) |
+| `OPTIONS`, `POST /v1/keys` | 금고 출처만 | `Authorization: Bearer <gw 입장권>`, `application/octet-stream` 봉투, 32KB 이하. 성공이면 `KeysAccepted`, 실패면 `ConnectRejected` |
+| `GET /v1/gateway?ticket=` | 앱 출처만 | 계좌 WSS. 붙으면 `ConnectReply`, Actor가 없으면 `ConnectRejected{not_connected}` 뒤 `4404`로 닫는다. 그 뒤 `GatewayRequest` 텍스트를 받아 `GatewayServerMessage::Response`로 답한다. 형식이 틀리면 `1008`로 닫는다 |
+
+`POST /v1/keys`의 상태 코드는 다음과 같다.
+
+| 상태 | 코드 | 경우 |
+|---|---|---|
+| 401 | `bad_signature` | 입장권이 틀리거나 다른 셀 것 |
+| 400 | `envelope_rejected` | 형식이 틀리거나, 만료됐거나, 다른 수신 키이거나, 열리지 않거나(다른 계정 AAD 포함), 재전송이다 |
+| 400 | `invalid_keys` | 키 묶음 내용이 틀렸다 |
+| 409 | `key_in_use` | 다른 Actor가 그 키를 쓰고 있다 |
+| 409 | `not_connected` | 회수됐다 |
+| 429 | `rate_limited` | 같은 계정의 연결이 진행 중이다 |
+| 503 | `cell_full` | 셀이 다 찼다 |
+| 502 | 증권사 코드 | 토큰 발급이 실패했다 |
+
+`gw` 입장권은 입구에서 한 번만 받는다(입장권 번호를 만료까지 기억). 계좌 WSS는 브라우저가 헤더를 실을 수 없어 입장권을 주소에 싣는데, 주소가 기록에 남아도 다시 쓸 수 없다. 봉투 일회용 값과 입장권 번호는 만료순 표에 두어, 들어올 때마다 만료된 것만 지운다. 봉투를 여는 동안에는 표를 잠그지 않는다.
+
+키 봉투로 생긴 Actor는 계좌 WSS가 붙기 전까지 끊긴 것으로 치고 유예를 센다. `spawn_ticker`가 1초마다 유예가 끝난 Actor를 지운다.
 
 ## 테넌트
 

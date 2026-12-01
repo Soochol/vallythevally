@@ -1,0 +1,32 @@
+{
+  "gatewayPublic": "04c11c1d0f07601562ae489202929b14e67e49976d8b32fe49e13f177c2bf23cf04fa5b7d22061c8c17882c55b1b8e58b4f297ddb7bded2cb2209d3cc17e53d2cc",
+  "gatewayRecipient": 9,
+  "ticket": "AQIBAwABAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEJCQkJCQkJCQkJCQkJCQkJwIb9agAAAAD8hv1qAAAAAA.FSvHSibrMGk5zk0gj08nMMsgYZjl1BRYctARdXiB3HwMlJeAWyVE6fvZ4kXv63Lc_chbvR3Qw5molGj6y5snCA",
+  "tokensEnvelope": "AQIQAAEAAgAAAAAAOIf9agAAAACjqOQ9GDweS_0OkniqPA4EBFDt3usgNsWaF-9GSqHAWC6heeUlPdogSPspRk87HBCdKKJdghCFSiPe9tP-OlJZVstD60o3w-1jIJANrSqCZ2HgAAAAsUQuD1YG11PmHIXc_gZpIKOssf1k4sBety9T4t2UgGKqHRpU90vWhRb35lAv5nw3--oc8M_WJgiqHByCoLqRszTrVgAgeSxpkLvUtJhs73u42KaeR9GQrpyHj8-xrtMykN1dKHvhO3oCDAASHpCHaPIAghv7HvTauWdfAFPSMLc71grKLv3CyY42lUoFiXjeUJDdN_31_4s6Vc6e3ZYOq7Dy2q4W3hwYyyhdkESLl73_ApNyCpskwM99TWqhj3_57YrzV0kUVilyvI6zGrWg-xrpAMwOwO0DeWECvCQdaWA",
+  "tokensPlaintext": {
+    "tokens": [
+      {
+        "accessToken": "SYNTH-FIXTURE-TOKEN",
+        "broker": "kiwoom",
+        "expiresAt": 1795003600,
+        "keyFingerprint": "Sb-37vnK_URO-UlQABNBTppofb_tIODGEL5G_gioJ6g",
+        "proof": "qlrp-G2glL62rI_G5UQinlf2ndsM9a-2567kocEaQ7Y"
+      }
+    ]
+  },
+  "vaultPrivate": "7915c86edf5343f538eef855f471b1c8e54195609edd8c1521266c37d886c61d",
+  "vaultPublic": "04cc83751f241f39685c890bfc1e14b16b5c0ee5fed72d26fefe51abf3ac4b44e22b93621e953ffbe07275327551ca7bb418ee995487a25a664a919c6cee865505",
+  "keysEnvelope": "AQEQAAEAAgAJAAAA_Ib9agAAAAAHBwcHBwcHBwcHBwcHBwcHBMd0DZxTAH7wDxbzWw3RJ4teMPlR516Q12EWHy2_Zjbr9uqOcsQUYKjUw18k4sIkDNz35n7wh3uxNgz4GUptx3r6AAAA65T9bIG-KVnBJA03NHO3Hi68Oh65kUSJ_SMpV9CZeZDKbNszYHWuU4Fajd2yVjknwb-wK-KvzXf6MiBsqONlLxEQh6zzT8_KgyP5wDl7dt-vihwKfKdSjzixvzoU7ph_QEMF5YWEPIsw8C9urUTIZY5ex1SibtBgW_lprlZbT0MFKLTXBl4kegd7dCDRRThU5HXnhoH4uytXPkNwg-c-uAoQfrvqRKbz99tsxOr8RJws58PpuRO4K58ETkDI8XeZxgvwiptCD5r0QWledJXPk6YoSMKW4kwMgFfTXl4GUCl8ehkcoZq7Dq3MAYqA17TZKhJieow2b_kfxQ",
+  "keysPlaintext": {
+    "keys": [
+      {
+        "broker": "kiwoom",
+        "label": "fixture",
+        "appKey": "SYNTH-APPKEY-fixture",
+        "appSecret": "SYNTH-SECRET-fixture"
+      }
+    ],
+    "tokens": [],
+    "tokenReturnKey": "BMyDdR8kHzloXIkL_B4UsWtcDuX-1y0m_v5Rq_OsS0TiK5NiHpU_--BydTJ1Ucp7tBjumVSHolpmSpGcbO6GVQU"
+  }
+}

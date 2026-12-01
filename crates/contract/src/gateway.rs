@@ -303,6 +303,9 @@ pub enum GatewayErrorCode {
     BusinessRejected,
     BrokerUnavailable,
     Unsupported,
+    EnvelopeRejected,
+    InvalidKeys,
+    CellFull,
     Unknown,
 }
 
@@ -386,4 +389,14 @@ pub struct ConnectReply {
 #[ts(export, export_to = "contract/")]
 pub struct ConnectRejected {
     pub code: GatewayErrorCode,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct KeysAccepted {
+    pub reply: ConnectReply,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub sealed_tokens: Option<String>,
 }

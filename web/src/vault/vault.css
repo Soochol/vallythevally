@@ -1,0 +1,49 @@
+:root {
+  color-scheme: dark light;
+  font-family: system-ui, sans-serif;
+  font-size: 14px;
+}
+body {
+  margin: 0;
+  padding: 12px;
+  background: #15171b;
+  color: #e6e8eb;
+}
+h1 {
+  font-size: 15px;
+  margin: 0 0 6px;
+}
+.vault-lead,
+.vault-note {
+  color: #aab0b8;
+  margin: 4px 0 10px;
+}
+.vault-keys {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+}
+.vault-keys li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 0;
+}
+.vault-key-mask {
+  color: #8a9099;
+  font-family: ui-monospace, monospace;
+}
+.vault-form {
+  display: grid;
+  gap: 6px;
+}
+.vault-form label {
+  display: grid;
+  gap: 2px;
+}
+input,
+select,
+button {
+  font: inherit;
+  padding: 4px 6px;
+}
