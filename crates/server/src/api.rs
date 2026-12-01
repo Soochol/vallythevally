@@ -3319,9 +3319,22 @@ pub struct TradingExecutionHistory {
 #[ts(export)]
 pub enum EntryContextState {
     Measured,
+    Approximate,
     InsufficientHistory,
     PriceBasisMismatch,
     SymbolNotCollected,
+    BeforeCollection,
+    OutOfRetention,
+    Pending,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum EntrySource {
+    Collected,
+    BrokerMinute,
+    Daily,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -3376,6 +3389,35 @@ pub struct EntryVolume {
     #[ts(type = "number | null")]
     pub prev_volume: Option<u64>,
     pub avg_volume20d: Option<f64>,
+    pub intraday_state: EntryContextState,
+    pub source: Option<EntrySource>,
+    pub volume_to_entry: Option<f64>,
+    pub prev_volume_to_same_time: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct EntryIntraday {
+    pub state: EntryContextState,
+    pub source: Option<EntrySource>,
+    pub high_to_entry: Option<f64>,
+    pub low_to_entry: Option<f64>,
+    pub vwap_to_entry: Option<f64>,
+    pub value_won_to_entry: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct EntryFlow {
+    pub state: EntryContextState,
+    pub source: Option<EntrySource>,
+    pub program_net_won_to_entry: Option<f64>,
+    pub program_net_won_last10m: Option<f64>,
+    pub program_net_won_prev30m: Option<f64>,
+    pub program_net_won_day: Option<f64>,
+    pub value_won_day: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -3388,6 +3430,9 @@ pub struct EntryMarket {
     pub index_ma20: Option<f64>,
     pub index_ma5: Option<f64>,
     pub index_ma5_prev: Option<f64>,
+    pub intraday_state: EntryContextState,
+    pub source: Option<EntrySource>,
+    pub index_change_pct_at_entry: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -3405,6 +3450,8 @@ pub struct EntryContext {
     pub size: EntrySize,
     pub volume: EntryVolume,
     pub market: EntryMarket,
+    pub intraday: EntryIntraday,
+    pub flow: EntryFlow,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -3415,6 +3462,8 @@ pub struct EntryContexts {
     pub from: KstDate,
     pub to: KstDate,
     pub items: Vec<EntryContext>,
+    #[ts(type = "number")]
+    pub pending_days: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]

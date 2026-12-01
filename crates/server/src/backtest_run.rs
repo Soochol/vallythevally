@@ -856,7 +856,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn write_micro(store: &Store, dir: &std::path::Path, rows: &[(KstDate, &str, i64, i64, i32)]) {
+    pub(crate) fn write_micro(store: &Store, dir: &std::path::Path, rows: &[(KstDate, &str, i64, i64, i32)]) {
         let shared = dir.join("shared");
         let micro_dir = crate::shared_data::daily_micro_dir(&shared);
         std::fs::create_dir_all(&micro_dir).unwrap();

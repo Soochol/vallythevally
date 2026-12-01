@@ -19,7 +19,7 @@ use std::time::Duration;
 
 pub use board::{Board, read_snapshot};
 pub use feed::Feed;
-pub use format::{Broker, DataKind, FORMAT_VERSION, Header, Loaded, Probe, ProbeBody, ProbeItem, SNAPSHOT_EXTENSION, SourceKey, data_path};
+pub use format::{Broker, DataKind, FORMAT_VERSION, Header, Loaded, Probe, ProbeBody, ProbeItem, FEED_EXTENSION, SNAPSHOT_EXTENSION, SourceKey, data_path};
 pub use minute::{CELL_MINUTES, MinuteBar, MinuteBarKey, MinuteBook, MinuteCell, MinuteCells, MinuteInstrument, MinuteSeries, MinuteTrade, MinuteVenue, minute_path};
 pub use quote_minutes::{
     BOOK_DEPTH, BookLevel, BookRow, ClosedQuotes, CurrentQuotes, Ladder, LadderBandTotals, LevelQty, LiveQuoteWriter, QuoteDay, QuoteMinute, QuoteMinuteBuilder, SideBandTotals, VenueQuote, closed_day_dir, live_day_dir,
