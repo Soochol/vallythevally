@@ -41,9 +41,12 @@ describe("keepColumns", () => {
     expect(keepColumns(["d", "a", "c", "b"], columnOf, 2)).toEqual([[1, 3], [0, 2]]);
   });
 
-  test("그룹이 늘거나 빠지거나 열 수가 줄면 지킬 수 없다", () => {
+  test("일부만 보이면 보이는 그룹만 제 열에 둔다", () => {
+    expect(keepColumns(["d", "a"], columnOf, 2)).toEqual([[1], [0]]);
+  });
+
+  test("모르는 그룹이 생기거나 열 수가 줄면 지킬 수 없다", () => {
     expect(keepColumns(["a", "b", "c", "d", "e"], columnOf, 2)).toBeNull();
-    expect(keepColumns(["a", "b", "c"], columnOf, 2)).toBeNull();
     expect(keepColumns(["a", "b", "c", "x"], columnOf, 2)).toBeNull();
     expect(keepColumns(["a", "b", "c", "d"], columnOf, 1)).toBeNull();
   });

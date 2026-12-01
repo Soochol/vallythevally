@@ -889,7 +889,8 @@ export function HeatmapList({ sections, settings, names, themes, query, edit, on
     const keys = groupKeys === "" ? [] : groupKeys.split("\n");
     const kept = editing ? keepColumns(keys, columnOfKey.current, plan.count) : null;
     const next = kept ?? balanceColumns(lineText === "" ? [] : lineText.split(",").map(Number), plan.count);
-    columnOfKey.current = new Map(next.flatMap((column, columnIndex) => column.map((index) => [keys[index]!, columnIndex] as const)));
+    const placed = next.flatMap((column, columnIndex) => column.map((index) => [keys[index]!, columnIndex] as const));
+    columnOfKey.current = kept ? new Map([...columnOfKey.current, ...placed]) : new Map(placed);
     return next;
   }, [editing, groupKeys, lineText, plan.count]);
 

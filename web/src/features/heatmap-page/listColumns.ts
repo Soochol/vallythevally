@@ -34,7 +34,6 @@ function fill(lines: readonly number[], capacity: number): number[][] {
 }
 
 export function keepColumns(keys: readonly string[], columnOf: ReadonlyMap<string, number>, count: number): number[][] | null {
-  if (keys.length !== columnOf.size) return null;
   const columns: number[][] = Array.from({ length: Math.max(1, count) }, () => []);
   for (const [index, key] of keys.entries()) {
     const column = columnOf.get(key);

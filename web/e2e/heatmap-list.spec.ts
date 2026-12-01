@@ -303,7 +303,7 @@ test("리스트는 CSS 다단 없이 폭에 맞춘 열에 그룹을 순서대로
   await expect(listGroup(page, "테마6").locator(".hm-list-head-sub")).toContainText("7종목");
 });
 
-test("다른 테마를 접거나 종목 추가가 열린 동안 종목을 넣어도 그룹이 열을 옮기지 않아 입력 중인 검색어가 남고 닫으면 다시 나눈다", async ({ page, scenario }) => {
+test("다른 테마를 접거나 종목 추가가 열린 동안 종목을 넣거나 검색해도 그룹이 열을 옮기지 않아 입력 중인 검색어가 남고 닫으면 다시 나눈다", async ({ page, scenario }) => {
   await page.setViewportSize({ width: 900, height: 900 });
   const themes = { revision: 100, themes: [
     { id: "t0", name: "테마0", symbols: ["005930"] },
@@ -330,6 +330,14 @@ test("다른 테마를 접거나 종목 추가가 열린 동안 종목을 넣어
   await listGroup(page, "테마3").getByRole("button", { name: /삼성화재/ }).click();
   await expect(listGroup(page, "테마3").locator(".hm-list-row")).toHaveCount(4);
   expect(await columnsOf()).toEqual([["t0", "t1"], ["t2", "t3"]]);
+  await expect(input).toHaveValue("삼성화재");
+  await expect(input).toHaveAttribute("data-probe", "");
+
+  const search = main(page).getByRole("searchbox", { name: "종목·테마 검색" });
+  await search.fill("테마3");
+  await expect.poll(columnsOf).toEqual([[], ["t3"]]);
+  await search.fill("");
+  await expect.poll(columnsOf).toEqual([["t0", "t1"], ["t2", "t3"]]);
   await expect(input).toHaveValue("삼성화재");
   await expect(input).toHaveAttribute("data-probe", "");
 
