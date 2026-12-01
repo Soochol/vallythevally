@@ -100,6 +100,19 @@ describe("classifyEntry", () => {
     expect(bins.get("maPos")).toBe("20일선 지지");
   });
 
+  it("문턱 값은 규칙 글대로 경계를 포함한다", () => {
+    expect(classifyEntry(context({ price: 115, daily: { prevClose: 100 } })).get("chg")).toBe("15% 이상");
+    expect(classifyEntry(context({ price: 138, daily: { prevClose: 120 } })).get("chg")).toBe("15% 이상");
+    const flat = classifyEntry(context({ intraday: { state: "measured", source: "collected", highToEntry: 10_100, lowToEntry: 9_900, vwapToEntry: 10_000, valueWonToEntry: 1e9 }, flow: { state: "measured", source: "collected", programNetWonToEntry: -1e7, programNetWonLast10m: 0, programNetWonPrev30m: 0 } }));
+    expect(flat.get("prog")).toBe("중립");
+  });
+
+  it("못 잰 이유가 있으면 채운 출처보다 그 이유로 센다", () => {
+    const trades = roundTrips(1, 1);
+    const ctx = context({ orderNo: trades[0]!.buys[0]!.orderNo, code: trades[0]!.code, volume: { intradayState: "insufficient_history", source: "broker_minute", volumeToEntry: 500, prevVolumeToSameTime: null } });
+    expect(axisCoverage("volume", trades, buildPatternReadings(trades, [ctx])).notes).toEqual({ young: 1 });
+  });
+
   it("일 단위 수급은 강도만 재고 진입 직전 수급은 재지 않는다", () => {
     const bins = classifyEntry(context({ flow: { state: "approximate", source: "daily", programNetWonDay: -5e8, valueWonDay: 1e10 } }));
     expect(bins.get("prog")).toBe("유출");

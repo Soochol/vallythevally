@@ -425,6 +425,7 @@ struct DayMinutes {
     on_day: HashMap<Series, Vec<Minute>>,
     on_prev: HashMap<Series, Vec<Minute>>,
     fills: HashMap<Series, Fill>,
+    retry: HashSet<Series>,
 }
 
 fn previous_trading_day(edition: &Edition, day: KstDate) -> Option<KstDate> {
@@ -454,38 +455,50 @@ async fn gather_day(feed: &dyn IntradayFeed, day: KstDate, prev: Option<KstDate>
         None => HashMap::new(),
     };
     let mut fills = HashMap::new();
+    let mut retry = HashSet::new();
     for &series in wanted {
         let needs_prev = matches!(series, Series::Stock(_)) && prev.is_some();
-        let fill = if on_day.contains_key(&series) && (!needs_prev || on_prev.contains_key(&series)) {
+        let day_collected = on_day.contains_key(&series);
+        let prev_missing = needs_prev && !on_prev.contains_key(&series);
+        let askable = day < today && day >= today.add_days(-BROKER_MINUTE_DAYS);
+        let fill = if day_collected && (!prev_missing || !askable) {
             Fill::Collected
         } else if day >= today {
             Fill::Failed
-        } else if day < today.add_days(-BROKER_MINUTE_DAYS) {
+        } else if !askable {
             Fill::OutOfRetention
         } else if *budget == 0 {
             Fill::Pending
         } else {
             *budget -= 1;
             match feed.broker_minutes(series, day, prev.unwrap_or(day)).await {
-                Ok(mut days) => match days.remove(&day) {
-                    Some(minutes) => {
-                        on_day.insert(series, minutes);
-                        if let Some(minutes) = prev.and_then(|p| days.remove(&p)) {
-                            on_prev.insert(series, minutes);
-                        }
-                        Fill::Broker
+                Ok(mut days) => {
+                    if let Some(minutes) = prev.and_then(|p| days.remove(&p)) {
+                        on_prev.entry(series).or_insert(minutes);
                     }
-                    None => Fill::OutOfRetention,
-                },
+                    match (day_collected, days.remove(&day)) {
+                        (true, _) => Fill::Collected,
+                        (false, Some(minutes)) => {
+                            on_day.insert(series, minutes);
+                            Fill::Broker
+                        }
+                        (false, None) => Fill::OutOfRetention,
+                    }
+                }
                 Err(reason) => {
                     tracing::warn!(%reason, %day, "진입 자리의 분봉을 증권사에서 받지 못했습니다");
-                    Fill::Failed
+                    if day_collected {
+                        retry.insert(series);
+                        Fill::Collected
+                    } else {
+                        Fill::Failed
+                    }
                 }
             }
         };
         fills.insert(series, fill);
     }
-    Ok(DayMinutes { on_day, on_prev, fills })
+    Ok(DayMinutes { on_day, on_prev, fills, retry })
 }
 
 async fn fill_entry(feed: &dyn IntradayFeed, edition: &Edition, entry: &Entry, measured: &mut Measured, minutes: &DayMinutes) -> Result<bool, String> {
@@ -514,7 +527,7 @@ async fn fill_entry(feed: &dyn IntradayFeed, edition: &Edition, entry: &Entry, m
         }
     }
     let index_fill = index_of(measured.size.market).map(|index| (Series::Index(index), minutes.fills.get(&Series::Index(index)).copied().unwrap_or(Fill::Failed)));
-    let mut transient = fill.transient();
+    let mut transient = fill.transient() || minutes.retry.contains(&stock);
     match index_fill {
         Some((series, index_fill)) => {
             transient |= index_fill.transient();

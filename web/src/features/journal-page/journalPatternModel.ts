@@ -127,8 +127,14 @@ export interface EntryReadings {
   readonly indexChange: number | null;
 }
 
+const PRECISION = 1e9;
+
+function steady(value: number): number {
+  return Math.round(value * PRECISION) / PRECISION;
+}
+
 function ratio(top: number | null, bottom: number | null): number | null {
-  return top !== null && bottom !== null && bottom > 0 ? top / bottom : null;
+  return top !== null && bottom !== null && bottom > 0 ? steady(top / bottom) : null;
 }
 
 export function readEntry(ctx: EntryContext): EntryReadings {
@@ -145,8 +151,8 @@ export function readEntry(ctx: EntryContext): EntryReadings {
   return {
     lowSeen: low ?? Math.min(p, ctx.daily.dayOpen ?? p),
     position: high !== null && low !== null ? (high > low ? ((p - low) / (high - low)) * 100 : 50) : null,
-    change: usable(ctx.daily.state) && ctx.daily.prevClose !== null && ctx.daily.prevClose > 0 ? (p / ctx.daily.prevClose - 1) * 100 : null,
-    programShare: programShare === null ? null : programShare * 100,
+    change: usable(ctx.daily.state) && ctx.daily.prevClose !== null && ctx.daily.prevClose > 0 ? steady(((p - ctx.daily.prevClose) / ctx.daily.prevClose) * 100) : null,
+    programShare: programShare === null ? null : steady(programShare * 100),
     volumeRatio: ctx.volume.intradayState === "measured" ? ratio(ctx.volume.volumeToEntry, ctx.volume.prevVolumeToSameTime) : null,
     prevVolumeRatio: ctx.volume.state === "measured" ? ratio(ctx.volume.prevVolume, ctx.volume.avgVolume20d) : null,
     indexChange: ctx.market.intradayState === "measured" ? ctx.market.indexChangePctAtEntry : null,
@@ -178,7 +184,7 @@ function programBin(share: number | null): string | null {
   if (share === null) return null;
   if (share >= STRONG_INFLOW) return "강한 유입";
   if (share >= INFLOW) return "유입";
-  return share > -INFLOW ? "중립" : "유출";
+  return share >= -INFLOW ? "중립" : "유출";
 }
 
 function accelerationBin(ctx: EntryContext): string | null {
@@ -405,7 +411,7 @@ export function axisCoverage(axis: PatternAxisId, trades: readonly JournalTrade[
     }
     if (conditions.some((condition) => reading.bins.has(condition.id))) measured += 1;
     const status = axisStatus(axis, reading.context);
-    const note = (status.source !== null ? SOURCE_NOTES[status.source] : undefined) ?? STATE_NOTES[status.state];
+    const note = STATE_NOTES[status.state] ?? (status.source !== null ? SOURCE_NOTES[status.source] : undefined);
     if (note !== undefined) notes[note] = (notes[note] ?? 0) + 1;
   }
   return { total: trades.length, measured, unmatched, notes };

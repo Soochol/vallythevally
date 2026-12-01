@@ -215,3 +215,31 @@ async fn daily_program_stands_in_when_the_program_was_not_collected() {
     assert_eq!((flow.program_net_won_day, flow.value_won_day), (Some(5e9), Some(250e6)));
     assert_eq!(flow.program_net_won_to_entry, None, "일 단위로는 진입 전 수급을 잴 수 없다");
 }
+
+#[tokio::test]
+async fn collected_entry_day_minutes_count_even_without_the_previous_day_file() {
+    let (_edir, edition, days) = rising_edition(151);
+    let day = days[150];
+    let mut feed = FakeFeed::default();
+    feed.collected.insert((day, stock()), session(11_400.0, 60, 100.0));
+    feed.collected.insert((day, kospi()), session(2_700.0, 60, 0.0));
+
+    let (_dir, _db, store) = fresh_store().await;
+    let today = entry_contexts(&store, &edition, &feed, executions(day, 11_500), day).await.unwrap();
+    let item = &today.items[0];
+    assert_eq!((item.intraday.state, item.intraday.source, item.volume.volume_to_entry), (EntryContextState::Measured, Some(EntrySource::Collected), Some(3_000.0)));
+    assert_eq!(item.volume.intraday_state, EntryContextState::InsufficientHistory);
+    assert!(feed.calls().is_empty(), "오늘은 증권사에 묻지 않는다");
+
+    let (_dir2, db2, store2) = fresh_store().await;
+    let old = entry_contexts(&store2, &edition, &feed, executions(day, 11_500), day.add_days(400)).await.unwrap();
+    assert_eq!((old.items[0].intraday.state, old.items[0].intraday.source), (EntryContextState::Measured, Some(EntrySource::Collected)));
+    assert_eq!(stored_rows(&db2).await.len(), 1);
+
+    let backfill = FakeFeed { collected: feed.collected.clone(), broker_days: days.clone(), ..FakeFeed::default() };
+    let (_dir3, _db3, store3) = fresh_store().await;
+    let filled = entry_contexts(&store3, &edition, &backfill, executions(day, 11_500), day.add_days(3)).await.unwrap();
+    assert_eq!(filled.items[0].intraday.source, Some(EntrySource::Collected), "진입일은 수집 분봉을 쓰고 전일만 증권사로 채운다");
+    assert_eq!(filled.items[0].volume.prev_volume_to_same_time, Some(1_500.0));
+    assert_eq!(backfill.calls(), vec![(stock(), day)]);
+}
