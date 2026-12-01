@@ -177,6 +177,7 @@ const KNOWN_KEYS: &[&str] = &[
     "VALLY_CLOCK_START",
     "VALLY_DB_PATH",
     "VALLY_SCREENER_DB_PATH",
+    "VALLY_SCREENER_COPY_PATH",
     "VALLY_SCREENER_UPDATE_ON_START",
     "VALLY_SCREENER_SNAPSHOT_STALE_SECS",
     "VALLY_LOCK_PATH",
@@ -232,6 +233,7 @@ pub struct Config {
     /// 사용자 자료 SQLite 파일(§7.1). 상대 경로면 서버 작업 디렉터리 기준.
     pub db_path: PathBuf,
     pub screener_db_path: PathBuf,
+    pub screener_copy_path: Option<PathBuf>,
     pub screener_update_on_start: bool,
     pub screener_snapshot_stale_limit: Duration,
     pub log_filter: String,
@@ -499,6 +501,7 @@ impl Config {
             tailnet_hosts: TailnetHosts::parse(vars.get("VALLY_TAILNET_HOSTS").map_or("", String::as_str))?,
             static_dir: PathBuf::from(vars.get("VALLY_STATIC_DIR").map_or("web/dist", String::as_str)),
             screener_db_path: PathBuf::from(vars.get("VALLY_SCREENER_DB_PATH").map_or(default_screener_db, String::as_str)),
+            screener_copy_path: vars.get("VALLY_SCREENER_COPY_PATH").filter(|value| !value.is_empty()).map(PathBuf::from),
             screener_update_on_start: match vars.get("VALLY_SCREENER_UPDATE_ON_START").map(String::as_str) {
                 None => !mock,
                 Some("on") => true,
@@ -541,6 +544,9 @@ impl Config {
             ("VALLY_SCREENER_DB_PATH", &config.screener_db_path),
             ("VALLY_FINANCIAL_DB_PATH", &config.financial_db_path),
         ];
+        if let Some((key, _)) = other_files.iter().find(|(_, path)| Some(*path) == config.screener_copy_path.as_ref()) {
+            return Err(ConfigError(format!("{key}가 스크리너 사본 파일(VALLY_SCREENER_COPY_PATH)과 같은 파일입니다")));
+        }
         if let Some((key, _)) = other_files.iter().find(|(_, path)| Some(*path) == config.kis_token_path.as_ref()) {
             return Err(ConfigError(format!("{key}가 한투 토큰 파일(VALLY_KIS_TOKEN_PATH)과 같은 파일입니다")));
         }

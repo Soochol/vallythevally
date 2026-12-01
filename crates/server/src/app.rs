@@ -450,6 +450,11 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
     }
     let state = application_with_system(ApplicationInputs { rest: rest.clone(), clock: clock.clone(), symbols: symbols.clone(), db, screener_store, stream, static_dir: config.static_dir.clone(), screener_update_on_connect: config.screener_update_on_start }, system);
     state.assist.install(crate::script_assist::AssistService::new(config.assist.clone()));
+    if let Some(copy) = &config.screener_copy_path {
+        state.screener.copy_after_updates(copy.clone());
+        let screener = state.screener.clone();
+        tokio::spawn(async move { screener.export_copy().await });
+    }
     state.system.bound(bound_addr);
     state.market_control.sync().await;
     tokio::spawn(daily_maintenance(state.clone()));

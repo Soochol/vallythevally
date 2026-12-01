@@ -190,9 +190,10 @@ fn document_of(catalog: &crate::kiwoom_themes::CatalogStore, source: HeatmapSour
 
 fn symbols_of(document: &HeatmapThemes) -> Result<Vec<Symbol>, ApiFailure> {
     let mut symbols: Vec<Symbol> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for code in document.themes.iter().flat_map(|t| &t.symbols) {
         let symbol = Symbol::parse(&code.0).map_err(|e| ApiFailure::bad_request(format!("저장된 테마의 종목 코드가 틀렸습니다: {e}")))?;
-        if !symbols.contains(&symbol) {
+        if seen.insert(symbol) {
             symbols.push(symbol);
         }
     }

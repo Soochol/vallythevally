@@ -143,3 +143,11 @@ pub use crate::etf::{EtfBook, EtfHost, routes_for as etf_routes};
 pub use crate::heatmap_board::board_from as heatmap_board;
 pub use crate::heatmap_flow::flow_from as heatmap_flow;
 pub use crate::kiwoom_themes::CatalogStore;
+
+pub fn check_heatmap_themes(all: &crate::api::HeatmapThemes) -> Result<(), ApiFailure> {
+    Ok(crate::setup_documents::check_heatmap_themes(all)?)
+}
+
+pub fn heatmap_source_is_kiwoom(query: &HashMap<String, String>) -> bool {
+    query.get("source").map(String::as_str) == Some("kiwoom")
+}

@@ -35,6 +35,13 @@ fn clock() -> Clock {
     Clock::frozen(KstTime::from_kst_civil(KstDate::parse_yyyymmdd(DAY).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap()))
 }
 
+fn screener_copy(dir: &Path) -> std::path::PathBuf {
+    let operator = server::shared_reads::ScreenerStore::open(&dir.join("operator.duckdb")).unwrap();
+    let copy = dir.join("screener-copy.duckdb");
+    operator.export_copy(&copy).unwrap();
+    copy
+}
+
 fn work_dir() -> tempfile::TempDir {
     tempfile::Builder::new().prefix("shared-reads").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap()
 }
@@ -270,7 +277,7 @@ async fn an_account_without_a_theme_document_gets_an_empty_board() {
 
 #[tokio::test]
 async fn the_screener_runs_only_from_shared_data_and_never_reaches_a_broker() {
-    let h = Harness::with(|dir| ReadsConfig { screener_db: Some(dir.join("screener.db")), ..config(dir) }, None);
+    let h = Harness::with(|dir| ReadsConfig { screener_db: Some(screener_copy(dir)), ..config(dir) }, None);
     write_symbols(h.shared());
     h.refresh().await;
     let (status, screener) = h.get("/api/screener/status").await;
@@ -287,11 +294,35 @@ async fn etf_reads_serve_the_catalog_from_folders_and_need_the_screener() {
     let folders = |dir: &Path| EtfFolders { pdf_dir: dir.join("etf-pdf"), shares_dir: dir.join("etf-shares") };
     let dir = work_dir();
     assert!(Reads::new(&ReadsConfig { etf: Some(folders(dir.path())), ..config(dir.path()) }, clock()).is_err());
-    let h = Harness::with(|dir| ReadsConfig { screener_db: Some(dir.join("screener.db")), etf: Some(folders(dir)), ..config(dir) }, None);
+    let h = Harness::with(|dir| ReadsConfig { screener_db: Some(screener_copy(dir)), etf: Some(folders(dir)), ..config(dir) }, None);
     h.reads.reload_etf().await;
     let (status, funds) = h.get("/api/etf/funds").await;
     assert_eq!(status, 200, "{funds}");
     assert!(funds["funds"].as_array().is_some());
     assert_eq!(h.get("/api/etf/funds/abc").await.0, 400);
+}
+
+#[tokio::test]
+async fn a_missing_screener_copy_turns_off_only_the_screener_and_etf() {
+    let h = Harness::with(|dir| ReadsConfig { screener_db: Some(dir.join("absent.duckdb")), etf: Some(EtfFolders { pdf_dir: dir.join("p"), shares_dir: dir.join("s") }), ..config(dir) }, None);
+    write_symbols(h.shared());
+    h.refresh().await;
+    assert_eq!(h.get("/api/screener/status").await.0, 404);
+    assert_eq!(h.get("/api/etf/funds").await.0, 404);
+    assert_eq!(h.get("/api/symbols/005930").await.0, 200);
+    assert!(!h.shared().join("absent.duckdb").exists(), "없는 사본을 새로 만들지 않는다");
+}
+
+#[tokio::test]
+async fn a_theme_document_that_breaks_the_rules_is_refused_but_the_kiwoom_source_still_works() {
+    let crowded: Vec<String> = (0..61).map(|n| format!("{:06}", 100_000 + n)).collect();
+    let themes = json!({"revision": 1, "themes": [{"id": "t1", "name": "많음", "symbols": crowded}]});
+    let h = Harness::with(config, Some(Arc::new(Themes(themes))));
+    h.refresh().await;
+    assert_eq!(h.get("/api/heatmap/board").await.1["error"]["code"], "bad_request");
+    assert_eq!(h.get("/api/heatmap/board?source=kiwoom").await.0, 200);
+    let broken = Harness::with(config, Some(Arc::new(Themes(json!({"owner": "alice"})))));
+    assert_eq!(broken.get("/api/heatmap/board").await.0, 400);
+    assert_eq!(broken.get("/api/heatmap/board?source=kiwoom").await.0, 200);
 }
 

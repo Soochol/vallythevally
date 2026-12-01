@@ -23,6 +23,7 @@ use server::symbols::{Directory, SymbolDirectory};
 pub const RANKING_BODY_LIMIT: usize = 4 * 1024;
 pub const SCREEN_BODY_LIMIT: usize = 64 * 1024;
 pub const ETF_RELOAD: Duration = Duration::from_secs(30 * 60);
+pub const COPY_WATCH: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadsConfig {
@@ -99,20 +100,27 @@ impl Reads {
         let financials = config.financial_db.as_deref().map(|path| Financials::read_only(path, clock.clone()));
         let catalog = CatalogStore::default();
         catalog.read_shared(shared.clone());
+        if config.etf.is_some() && config.screener_db.is_none() {
+            return Err(ReadsError("ETF 읽기는 스크리너 저장소 사본이 있어야 합니다".into()));
+        }
         let screener = match &config.screener_db {
             None => None,
-            Some(path) => {
-                let store = ScreenerStore::open(path).map_err(|error| ReadsError(format!("스크리너 저장소를 열 수 없습니다({}): {error}", path.display())))?;
-                let screener = reads::shared_screener(store, symbols.clone(), clock.clone());
-                screener.read_shared_snapshots(shared.clone(), config.snapshot_stale_limit);
-                screener.read_daily_micro(config.shared_dir.clone());
-                Some(screener)
-            }
+            Some(path) => match ScreenerStore::open_read_only(path) {
+                Ok(store) => {
+                    let screener = reads::shared_screener(store, symbols.clone(), clock.clone());
+                    screener.read_shared_snapshots(shared.clone(), config.snapshot_stale_limit);
+                    screener.read_daily_micro(config.shared_dir.clone());
+                    Some(screener)
+                }
+                Err(error) => {
+                    tracing::error!(%error, "스크리너 저장소 사본을 열지 못해 스크리너와 ETF 읽기를 끈다. 사본을 만든 뒤 다시 시작한다");
+                    None
+                }
+            },
         };
         let etf = match (&config.etf, &screener) {
             (Some(folders), Some(screener)) => Some(Arc::new(EtfReads { etf: EtfBook::default(), screener: screener.clone(), symbols: symbols.clone(), folders: folders.clone() })),
-            (Some(_), None) => return Err(ReadsError("ETF 읽기는 스크리너 저장소가 있어야 합니다".into())),
-            (None, _) => None,
+            _ => None,
         };
         Ok(Arc::new(Reads { shared, symbols, loaded_symbols: Mutex::new(None), financials, catalog, screener, etf, clock }))
     }
@@ -120,12 +128,35 @@ impl Reads {
     pub fn start(self: &Arc<Self>, config: &ReadsConfig) -> tokio::task::JoinHandle<()> {
         let settings = SharedDataSettings { dir: config.shared_dir.clone(), poll: config.poll };
         let reads = self.clone();
-        if let Some(screener) = &self.screener {
+        if let (Some(screener), Some(path)) = (self.screener.clone(), config.screener_db.clone()) {
             screener.warm_memory();
+            tokio::spawn(async move {
+                let stamp = |path: &std::path::Path| std::fs::metadata(path).ok().map(|meta| (meta.len(), meta.modified().ok()));
+                let mut seen = stamp(&path);
+                let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + COPY_WATCH, COPY_WATCH);
+                tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                loop {
+                    tick.tick().await;
+                    let now = stamp(&path);
+                    if now.is_none() || now == seen {
+                        continue;
+                    }
+                    let (reopened, target) = (screener.clone(), path.clone());
+                    match tokio::task::spawn_blocking(move || reopened.reopen_copy(&target)).await {
+                        Ok(Ok(())) => {
+                            seen = now;
+                            tracing::info!("스크리너 저장소 사본이 바뀌어 다시 열었다");
+                            screener.warm_memory();
+                        }
+                        Ok(Err(error)) => tracing::warn!(%error, "바뀐 스크리너 저장소 사본을 다시 열지 못했다"),
+                        Err(error) => tracing::warn!(%error, "스크리너 저장소 사본을 다시 여는 작업이 멈췄다"),
+                    }
+                }
+            });
         }
         if let Some(etf) = self.etf.clone() {
             tokio::spawn(async move {
-                let mut tick = tokio::time::interval(ETF_RELOAD);
+                let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + ETF_RELOAD, ETF_RELOAD);
                 tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
                 loop {
                     tick.tick().await;
@@ -283,7 +314,11 @@ async fn themes_of(state: &HeatmapState, account: AccountId) -> Result<HeatmapTh
     let empty = || HeatmapThemes { themes: Vec::new(), revision: Revision(0) };
     match state.documents.heatmap_themes(account).await {
         Ok(None) => Ok(empty()),
-        Ok(Some(body)) => serde_json::from_value(body).map_err(|error| reads::invalid(format!("저장된 히트맵 테마를 읽지 못했습니다: {error}"))),
+        Ok(Some(body)) => {
+            let themes: HeatmapThemes = serde_json::from_value(body).map_err(|error| reads::invalid(format!("저장된 히트맵 테마를 읽지 못했습니다: {error}")))?;
+            reads::check_heatmap_themes(&themes)?;
+            Ok(themes)
+        }
         Err(error) => {
             tracing::warn!(%error, "히트맵 테마 문서를 읽지 못했습니다");
             Err(reads::not_prepared("히트맵 테마 문서를 읽지 못했습니다"))
@@ -292,9 +327,12 @@ async fn themes_of(state: &HeatmapState, account: AccountId) -> Result<HeatmapTh
 }
 
 async fn heatmap_board(State(state): State<HeatmapState>, Extension(account): Extension<ReadAccount>, Query(q): Query<HashMap<String, String>>) -> Response {
-    let themes = match themes_of(&state, account.0).await {
-        Ok(themes) => themes,
-        Err(failure) => return failure.into_response(),
+    let themes = match reads::heatmap_source_is_kiwoom(&q) {
+        true => HeatmapThemes { themes: Vec::new(), revision: Revision(0) },
+        false => match themes_of(&state, account.0).await {
+            Ok(themes) => themes,
+            Err(failure) => return failure.into_response(),
+        },
     };
     let directory = state.reads.symbols.updates().borrow().clone();
     match reads::heatmap_board(&state.reads.shared, &state.reads.catalog, directory, &q, themes) {
