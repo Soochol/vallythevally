@@ -1,3 +1,4 @@
+use crate::builtins::Builtin;
 use crate::graph::{ExprId, Node, ParamId};
 use crate::program::Program;
 
@@ -31,6 +32,20 @@ pub struct Plan {
     order: Vec<ExprId>,
     depends: Vec<ParamSet>,
     reachable: Vec<bool>,
+    after_cross: Vec<bool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CrossKind {
+    Top { n: ExprId },
+    Pct,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CrossNode {
+    pub id: ExprId,
+    pub x: ExprId,
+    pub kind: CrossKind,
 }
 
 impl Plan {
@@ -45,6 +60,7 @@ impl Plan {
             stack.extend(graph.children(graph.node(id)));
         }
         let mut depends = vec![ParamSet::default(); graph.len()];
+        let mut after_cross = vec![false; graph.len()];
         let mut order = Vec::new();
         for (index, &needed) in reachable.iter().enumerate() {
             if !needed {
@@ -57,9 +73,29 @@ impl Plan {
                 _ => ParamSet::default(),
             };
             depends[index] = graph.children(node).iter().fold(own, |acc, child| acc.union(depends[child.index()]));
+            after_cross[index] = matches!(node, Node::Call(builtin, _) if builtin.is_cross_sectional()) || graph.children(node).iter().any(|child| after_cross[child.index()]);
             order.push(id);
         }
-        Plan { order, depends, reachable }
+        Plan { order, depends, reachable, after_cross }
+    }
+
+    pub fn after_cross(&self, id: ExprId) -> bool {
+        self.after_cross.get(id.index()).copied().unwrap_or(false)
+    }
+
+    pub fn has_cross(&self) -> bool {
+        self.order.iter().any(|id| self.after_cross(*id))
+    }
+
+    pub fn cross_nodes(&self, program: &Program) -> Vec<CrossNode> {
+        self.order
+            .iter()
+            .filter_map(|&id| match program.graph.node(id) {
+                Node::Call(Builtin::RankTop, args) => Some(CrossNode { id, x: args[0], kind: CrossKind::Top { n: args[1] } }),
+                Node::Call(Builtin::RankPct, args) => Some(CrossNode { id, x: args[0], kind: CrossKind::Pct }),
+                _ => None,
+            })
+            .collect()
     }
 
     pub fn order(&self) -> &[ExprId] {

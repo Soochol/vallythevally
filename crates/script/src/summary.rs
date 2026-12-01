@@ -79,6 +79,8 @@ impl Phrases<'_> {
             Node::Bool(true) => "항상".into(),
             Node::Bool(false) => "결코 아님".into(),
             Node::Series(field) => series_name(field).into(),
+            Node::SeriesIn(field, period) => format!("{} {}", period_name(period), series_name(field)),
+            Node::Tf(period, inner) => format!("(지난 {} 기준 {})", period_name(period), self.raw(inner)),
             Node::Param(_) => self.number(id).unwrap_or_default(),
             Node::Neg(a) => format!("-{}", self.raw(a)),
             Node::Arith(op, a, b) => {
@@ -158,6 +160,8 @@ impl Phrases<'_> {
             Builtin::Log => format!("log({})", x(0)),
             Builtin::Sqrt => format!("√({})", x(0)),
             Builtin::Round => format!("{} 반올림", x(0)),
+            Builtin::RankTop => format!("그날 {} 상위 {}종목", of(&x(0)), self.number(args[1]).unwrap_or_default()),
+            Builtin::RankPct => format!("그날 {} 백분위", of(&x(0))),
         }
     }
 }
@@ -232,6 +236,12 @@ pub fn summarize(program: &Program) -> Vec<SummaryLine> {
                 format!("비용: 수수료 {}%, 슬리피지 {}%, 거래세 {}%.", value(*commission), value(*slippage), value(*tax))
             }
             Action::Plot { value: shown, label } => format!("표시: {}을 「{label}」로 그린다.", phrases.phrase(*shown)),
+            Action::Universe { markets, exclude, filter } => {
+                let markets = markets.iter().map(|m| if m == "kospi" { "코스피" } else { "코스닥" }).collect::<Vec<_>>().join("·");
+                let excluded = if exclude.is_empty() { String::new() } else { format!(", {} 제외", exclude.join("·")) };
+                let filtered = filter.map(|f| format!(", 그날 {}인 종목만", phrases.phrase(f))).unwrap_or_default();
+                format!("대상: {markets}{excluded}{filtered}.")
+            }
         };
         lines.push(SummaryLine { line, text });
     }
@@ -240,3 +250,4 @@ pub fn summarize(program: &Program) -> Vec<SummaryLine> {
     }
     lines
 }
+

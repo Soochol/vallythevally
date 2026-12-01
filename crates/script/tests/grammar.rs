@@ -28,6 +28,7 @@ fn the_specification_example_compiles_into_every_action() {
             Action::TimeStop { .. } => "time_stop",
             Action::Costs { .. } => "costs",
             Action::Plot { .. } => "plot",
+            Action::Universe { .. } => "universe",
         })
         .collect();
     assert_eq!(kinds, ["strategy", "buy", "sell", "stop_loss", "take_profit", "time_stop", "plot"]);
@@ -123,15 +124,13 @@ fn comments_blank_lines_and_parenthesised_line_breaks_are_kept() {
 }
 
 #[test]
-fn for_and_if_statements_read_but_wait_for_their_pr() {
+fn for_and_if_statements_read_and_compile() {
     let source = "for i in range(3):\n    x = close\nif True:\n    y = 1\nelif False:\n    y = 2\nelse:\n    y = 3\n";
     let module = script::parse(source).unwrap();
     assert!(matches!(module.body[0].kind, StmtKind::For { .. }));
     let StmtKind::If { branches, otherwise } = &module.body[1].kind else { panic!() };
     assert_eq!((branches.len(), otherwise.is_some()), (2, true));
-    let errors = support::errors(&with_buy(source));
-    assert!(errors.iter().all(|e| e.category == script::Category::NotYet), "{}", support::render(&errors));
-    assert_eq!(errors.len(), 2);
+    support::compiled(&with_buy(source));
 }
 
 #[test]

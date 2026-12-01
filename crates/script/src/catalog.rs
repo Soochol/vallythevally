@@ -74,6 +74,9 @@ pub const ENTRIES: &[Entry] = &[
     entry("count", F, "count(c, n)", "n봉 안에서 c가 참인 봉 수."),
     entry("bars_since", F, "bars_since(c)", "마지막으로 c가 참이었던 뒤 지난 봉 수."),
     entry("defined", F, "defined(x)", "x 값이 있으면 참. 계산에 필요한 봉이 모자라 결측인 칸은 거짓."),
+    entry("tf", F, "tf(period, x)", "상위 봉 주기(\"1W\"·\"1M\"·\"1Q\"·\"1Y\")로 계산한 x. 끝난 상위 봉의 값만 내려오고, 상위 봉이 끝난 뒤 첫 봉부터 보인다."),
+    entry("rank_top", F, "rank_top(x, n)", "그날 상장돼 있고 거래된 종목 가운데 x 상위 n종목이면 참. 같으면 종목코드 순."),
+    entry("rank_pct", F, "rank_pct(x)", "그날 상장돼 있고 거래된 종목 가운데 x의 백분위(가장 크면 100, 가장 작으면 0)."),
     entry("abs", F, "abs(x)", "절댓값."),
     entry("min", F, "min(a, b)", "둘 중 작은 값. 한쪽이 결측이면 결측."),
     entry("max", F, "max(a, b)", "둘 중 큰 값. 한쪽이 결측이면 결측."),
@@ -90,6 +93,7 @@ pub const ENTRIES: &[Entry] = &[
     entry("trailing_stop", T, "trailing_stop(pct)", "보유 뒤 최고가보다 pct% 내리면 판다."),
     entry("time_stop", T, "time_stop(bars)", "진입 봉을 1봉으로 세어 bars봉이 지나면 다음 봉 시가에 판다."),
     entry("costs", T, "costs(commission=0.015, slippage=0.1, tax=0)", "수수료·슬리피지·매도 거래세(%)."),
+    entry("universe", T, "universe(markets=\"kospi+kosdaq\", exclude=\"etf,spac\", where=)", "대상 종목. 시장과 종목 종류로 거르고, where가 참인 봉에서만 사고 순위에 넣는다. 관리종목 같은 상태 제외는 미래참조라 쓸 수 없다."),
     entry("plot", T, "plot(x, label)", "타점 차트에 선을 그린다."),
     entry("def", K, "def 이름(인수):", "함수를 만든다. 호출 자리에 펼쳐진다. 재귀는 막는다."),
     entry("return", K, "return 식", "함수의 값을 돌려준다. 함수 끝에 하나만 쓴다."),
@@ -104,5 +108,5 @@ pub fn find(name: &str) -> Option<&'static Entry> {
 }
 
 pub fn every_language_name() -> impl Iterator<Item = &'static str> {
-    SeriesField::ALL.iter().map(|f| f.name()).chain(Builtin::all().map(Builtin::name)).chain(StrategyFunction::ALL.iter().map(|f| f.name())).chain([crate::builtins::PARAM, crate::builtins::SIZE_EQUAL])
+    SeriesField::ALL.iter().map(|f| f.name()).chain(Builtin::all().map(Builtin::name)).chain(StrategyFunction::ALL.iter().map(|f| f.name())).chain([crate::builtins::PARAM, crate::builtins::SIZE_EQUAL, crate::builtins::TF])
 }

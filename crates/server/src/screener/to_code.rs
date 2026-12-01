@@ -139,7 +139,7 @@ pub fn condition_expr(condition: &Condition) -> Result<String, String> {
     match period_of(condition) {
         None => return Err(format!("{name} 조건은 그 계열을 저장소에 더하기 전(PR 16)에는 전략 코드로 옮길 수 없습니다")),
         Some(ScreenPeriod::Day) => {}
-        Some(period) => return Err(format!("{} {name} 조건은 다른 봉 주기 참조(tf, PR 14) 전에는 일봉 전략 코드로 옮길 수 없습니다", period_name(period))),
+        Some(period) => return Err(format!("{} {name} 조건은 옮기지 않습니다. 스크리너는 진행 중인 {}으로 판정하고 전략 코드의 tf()는 끝난 봉만 보므로 같은 종목을 고르지 않습니다", period_name(period), period_name(period))),
     }
     Ok(match condition {
         Condition::NewHigh { field, n, .. } => format!("{f} == highest({f}, {n})", f = bar_field(*field)),
@@ -227,10 +227,17 @@ fn quoted(text: &str) -> String {
 
 pub fn convert(screen: &Screen) -> Converted {
     let mut unsupported = Vec::new();
-    if !screen.markets.is_empty() || !screen.exclude.is_empty() {
-        unsupported.push("시장·제외 종목 범위는 universe(PR 14) 전에는 옮길 수 없어 전 종목으로 둡니다".to_string());
-    }
     let mut lines = vec![format!("strategy({}, period=\"1D\")", quoted(if screen.name.is_empty() { "조건식에서 연 전략" } else { &screen.name })), String::new()];
+    let kinds: Vec<String> = screen.exclude.iter().map(crate::userdata::wire_name).collect();
+    let (static_kinds, status_kinds): (Vec<String>, Vec<String>) = kinds.into_iter().partition(|k| script::builtins::UNIVERSE_KINDS.contains(&k.as_str()));
+    if !status_kinds.is_empty() {
+        unsupported.push(format!("상태 제외({})는 오늘 지정 상태라 과거 날짜에 쓰면 미래참조이므로 옮기지 않습니다", status_kinds.join(", ")));
+    }
+    if !screen.markets.is_empty() || !static_kinds.is_empty() {
+        let markets: Vec<String> = if screen.markets.is_empty() { vec!["kospi".into(), "kosdaq".into()] } else { screen.markets.iter().map(crate::userdata::wire_name).collect() };
+        lines.push(format!("universe(markets={}, exclude={})", quoted(&markets.join("+")), quoted(&static_kinds.join(","))));
+        lines.push(String::new());
+    }
     let mut names = Vec::new();
     for condition in &screen.conditions {
         match condition_expr(condition) {
@@ -398,14 +405,24 @@ mod tests {
         ]})).unwrap();
         let converted = convert(&screen);
         assert_eq!(converted.conditions, 1);
-        assert_eq!(converted.unsupported.len(), 6, "{:?}", converted.unsupported);
-        assert!(converted.unsupported[0].contains("universe"));
-        assert!(converted.unsupported[1].contains("주봉 신고가"));
-        assert!(converted.unsupported[2].contains("시가총액"));
-        assert_eq!(converted.source, "strategy(\"가\\\"나\", period=\"1D\")\n\nc1 = defined(rsi(close, 14)) and rsi(close, 14) <= 30\n\nbuy(when=c1)\ntime_stop(20)\n");
+        assert_eq!(converted.unsupported.len(), 5, "{:?}", converted.unsupported);
+        assert!(converted.unsupported[0].contains("주봉 신고가 조건은 옮기지 않습니다"), "{}", converted.unsupported[0]);
+        assert!(converted.unsupported[1].contains("시가총액"));
+        assert_eq!(converted.source, "strategy(\"가\\\"나\", period=\"1D\")\n\nuniverse(markets=\"kosdaq\", exclude=\"\")\n\nc1 = defined(rsi(close, 14)) and rsi(close, 14) <= 30\n\nbuy(when=c1)\ntime_stop(20)\n");
         script::compile(&converted.source).unwrap();
         let empty = convert(&screen_of_nothing());
         assert_eq!(empty.source, "strategy(\"빈 조건식\", period=\"1D\")\n\nbuy(when=True)\ntime_stop(20)\n");
+    }
+
+    #[test]
+    fn market_and_kind_ranges_become_a_universe_and_status_exclusions_are_named() {
+        let screen: Screen = serde_json::from_value(json!({"id": "S3", "name": "범위", "markets": [], "exclude": ["etf", "spac", "managed", "trading_halted"], "conditions": []})).unwrap();
+        let converted = convert(&screen);
+        assert_eq!(converted.source, "strategy(\"범위\", period=\"1D\")\n\nuniverse(markets=\"kospi+kosdaq\", exclude=\"etf,spac\")\n\nbuy(when=True)\ntime_stop(20)\n");
+        assert_eq!(converted.unsupported, ["상태 제외(managed, trading_halted)는 오늘 지정 상태라 과거 날짜에 쓰면 미래참조이므로 옮기지 않습니다"]);
+        script::compile(&converted.source).unwrap();
+        let only_status: Screen = serde_json::from_value(json!({"id": "S4", "name": "상태만", "markets": [], "exclude": ["managed"], "conditions": []})).unwrap();
+        assert!(!convert(&only_status).source.contains("universe"));
     }
 
     fn screen_of_nothing() -> Screen {

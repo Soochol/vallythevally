@@ -211,8 +211,8 @@ fn strategy_functions_check_their_arguments() {
 
 #[test]
 fn features_from_later_prs_are_named_as_not_yet_supported() {
-    has(&with_buy("x = tf(\"1W\", close)"), Category::NotYet, "`tf`는 아직 지원하지 않는 기능입니다");
-    has(&with_buy("x = rank_top(roc(close, 60), 5)"), Category::NotYet, "`rank_top`");
+    has(&with_buy("x = obv()"), Category::NotYet, "`obv`는 아직 지원하지 않는 기능입니다");
+    has(&with_buy("x = size_risk(1, 2)"), Category::NotYet, "`size_risk`");
     has(&with_buy("x = kospi > 1"), Category::NotYet, "계열 `kospi`는 아직 지원하지 않는 기능입니다");
     has(&with_buy("add_position(when=close > open)"), Category::NotYet, "`add_position`");
     has(&with_buy("x = add_position(when=close > open)"), Category::NotYet, "`add_position`");

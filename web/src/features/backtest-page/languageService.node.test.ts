@@ -21,6 +21,33 @@ describe("언어 서비스 WASM", () => {
   });
 });
 
+describe("PR 14 문법", () => {
+  it("tf·rank_top·universe·for·if를 읽고 요약한다", () => {
+    const source = [
+      'strategy("주봉 추세 상위")',
+      'universe(markets="kospi", exclude="etf,spac", where=value > 1e9)',
+      "n = param(3, 1, 5, step=1)",
+      "score = close * 0",
+      "for k in range(1, 4):",
+      "    score = score + roc(close, k * 5)",
+      "if n > 2:",
+      "    line = sma(close, 20)",
+      "else:",
+      "    line = sma(close, 5)",
+      'buy(when=rank_top(score, 10) and close > tf("1W", sma(close, 10)) and close > line)',
+      "",
+    ].join("\n");
+    const analysis = script.analyze(source);
+    expect(analysis.ok).toBe(true);
+    const texts = analysis.ok ? analysis.summary.map((l) => l.text) : [];
+    expect(texts[1]).toBe("대상: 코스피, etf·spac 제외, 그날 거래대금이 1000000000보다 큼인 종목만.");
+    expect(texts[2]).toContain("그날 ");
+    expect(texts[2]).toContain("지난 주봉 기준");
+    const status = script.analyze('universe(exclude="managed")\nbuy(when=close > open)\n');
+    expect(!status.ok && status.diagnostics[0]).toMatchObject({ category: "blocked" });
+  });
+});
+
 describe("자동 완성 도우미", () => {
   const entry = (name: string, kind: "function" | "series") => ({ name, kind, signature: name, doc: "" });
 
