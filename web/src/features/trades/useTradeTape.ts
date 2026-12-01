@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SubErrorCode } from "../../api/generated/SubErrorCode";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { TradeTape } from "../../api/generated/TradeTape";
@@ -30,7 +30,10 @@ export function useTradeTape(
   minWon = 0,
 ) {
   const [held, fold] = useFrameFold<Held>(() => ({ code, venue, tape: emptyTape, shownUntilHistory: null }));
-  const state = held.code === code && held.venue === venue ? (held.shownUntilHistory ?? held.tape) : emptyTape;
+  const state = useMemo(() => {
+    if (held.code !== code || held.venue !== venue) return emptyTape;
+    return held.shownUntilHistory === null ? held.tape : { ...held.shownUntilHistory, liveTotals: held.tape.liveTotals };
+  }, [held, code, venue]);
   const dispatch = useCallback(
     (action: TapeAction) =>
       fold((previous) => {

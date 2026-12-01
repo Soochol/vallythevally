@@ -92,8 +92,9 @@ export function useBookFeed(code: SymbolCode, venue: Venue, lastTrade: LastTrade
   const fetchedAt = Math.floor(snapshot.dataUpdatedAt / 1000);
   const freshBook = snapshot.data ? acceptSnapshot(current.book, snapshot.data, fetchedAt) : current.book;
   const freshAfterHours = snapshot.data ? acceptAfterHoursSnapshot(current.afterHours, snapshot.data, fetchedAt) : current.afterHours;
+  if (lastShown.current !== null && (lastShown.current.code !== code || lastShown.current.venue !== venue)) lastShown.current = null;
   const previous = lastShown.current;
-  const keepPrevious = freshBook.phase === "empty" && !snapshot.isError && previous !== null && previous.code === code && previous.venue === venue;
+  const keepPrevious = freshBook.phase === "empty" && !snapshot.isError && previous !== null;
   const book = keepPrevious ? previous.book : freshBook;
   const afterHours = keepPrevious ? previous.afterHours : freshAfterHours;
   if (book.phase !== "empty") lastShown.current = { code, venue, book, afterHours };
