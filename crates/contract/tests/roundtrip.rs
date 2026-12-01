@@ -603,3 +603,13 @@ fn amend_and_market_signing_inputs_are_fixed_text_shared_with_the_web() {
     assert_eq!(partial.signing_input(&key, 9), "tikk-order-v1\ncmd-0000000000000001\n9\nkiwoom\n1234567890\ncancel\n005930\n0000123\n4");
     assert_eq!(SignedOrderSwitch::signing_input(false, 10), "tikk-order-switch-v1\noff\n10");
 }
+
+#[test]
+fn heatmap_themes_is_a_singleton_document_that_holds_the_largest_theme_set() {
+    use contract::documents::{DocumentKind, SINGLETON_DOCUMENT_ID};
+    let kind = DocumentKind::HeatmapThemes;
+    assert_eq!(DocumentKind::parse("heatmap_themes"), Some(kind));
+    assert!(kind.accepts_id(SINGLETON_DOCUMENT_ID));
+    assert!(!kind.accepts_id("other"));
+    assert!(kind.body_limit() >= setup::HEATMAP_THEMES_LIMIT, "{} < {}", kind.body_limit(), setup::HEATMAP_THEMES_LIMIT);
+}

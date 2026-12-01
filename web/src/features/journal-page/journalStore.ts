@@ -1,21 +1,25 @@
 import { create } from "zustand";
-import { stepPeriodAnchor, todayKstIso } from "./journalEngine";
+import { defaultPeriodGrain, nextDrillGrain, stepPeriodAnchor, todayKstIso } from "./journalEngine";
 import { loadJournalNotes, saveJournalNotes } from "./journalNotes";
 import {
+  DEFAULT_PERIOD_OPTIONAL_COLS,
   EMPTY_FILTERS,
   JOURNAL_TFS,
   type JournalDistMode,
   type JournalFilterKey,
   type JournalFilters,
-  type JournalGrain,
   type JournalMetric,
   type JournalNote,
   type JournalPeriod,
+  type JournalPeriodGrain,
   type JournalPeriodType,
   type JournalQuickFilter,
   type JournalSelection,
   type JournalSort,
   type JournalTf,
+  type PeriodDrillEntry,
+  type PeriodOptionalColumn,
+  type PeriodSortKey,
 } from "./journalTypes";
 
 export const JOURNAL_TF_STORAGE_KEY = "vally.journal.tf.v1";
@@ -47,7 +51,13 @@ interface JournalStoreState {
   filters: JournalFilters;
   metric: JournalMetric;
   view: "flow" | "cal" | "table";
-  grain: JournalGrain;
+  periodGrain: JournalPeriodGrain;
+  periodDrillStack: readonly PeriodDrillEntry[];
+  periodSortKey: PeriodSortKey;
+  periodSortDir: 1 | -1;
+  periodShowEmpty: boolean;
+  periodOptionalCols: readonly PeriodOptionalColumn[];
+  periodCollapsed: boolean;
   distMode: JournalDistMode;
   sort: JournalSort;
   sortDir: 1 | -1;
@@ -68,7 +78,14 @@ interface JournalStoreState {
   clearFilter: (key: JournalFilterKey | "*") => void;
   setMetric: (metric: JournalMetric) => void;
   setView: (view: "flow" | "cal" | "table") => void;
-  setGrain: (grain: JournalGrain) => void;
+  setPeriodGrain: (grain: JournalPeriodGrain) => void;
+  drillPeriodRow: (anchorDay: string) => void;
+  popPeriodDrillTo: (index: number) => void;
+  popPeriodDrillOne: () => void;
+  togglePeriodSort: (key: PeriodSortKey) => void;
+  togglePeriodOptionalCol: (col: PeriodOptionalColumn) => void;
+  togglePeriodShowEmpty: () => void;
+  togglePeriodCollapsed: () => void;
   setDistMode: (distMode: JournalDistMode) => void;
   setSort: (sort: JournalSort) => void;
   setQuick: (quick: JournalQuickFilter) => void;
@@ -80,9 +97,6 @@ interface JournalStoreState {
   toggleTradeTag: (tradeId: string, tag: string, fallbackMemo: string, fallbackTags: readonly string[]) => void;
 }
 
-const defaultGrainFor = (type: JournalPeriodType): JournalGrain =>
-  type === "day" ? "sym" : type === "year" || type === "all" ? "month" : "day";
-
 export const useJournalStore = create<JournalStoreState>((set) => ({
   period: { type: "month", anchor: todayKstIso() },
   anchorTouched: false,
@@ -90,7 +104,13 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
   filters: EMPTY_FILTERS,
   metric: "pnl",
   view: "flow",
-  grain: "day",
+  periodGrain: "day",
+  periodDrillStack: [],
+  periodSortKey: "time",
+  periodSortDir: -1,
+  periodShowEmpty: false,
+  periodOptionalCols: DEFAULT_PERIOD_OPTIONAL_COLS,
+  periodCollapsed: false,
   distMode: "hold",
   sort: "time",
   sortDir: -1,
@@ -103,14 +123,16 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
   setPeriodType: (type) =>
     set((s) => ({
       period: { type, anchor: s.period.anchor },
-      grain: defaultGrainFor(type),
+      periodGrain: defaultPeriodGrain(type),
+      periodDrillStack: [],
     })),
 
   setPeriod: (period) =>
     set({
       period,
       anchorTouched: true,
-      grain: defaultGrainFor(period.type),
+      periodGrain: defaultPeriodGrain(period.type),
+      periodDrillStack: [],
     }),
 
   syncInitialAnchor: (day) =>
@@ -124,12 +146,14 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
     set((s) => ({
       period: { type: s.period.type, anchor: stepPeriodAnchor(s.period, dir, today) },
       anchorTouched: true,
+      periodDrillStack: [],
     })),
 
   jumpToday: (today) =>
     set((s) => ({
       period: { type: s.period.type, anchor: today },
       anchorTouched: true,
+      periodDrillStack: [],
     })),
 
   toggleAfterCost: () => set((s) => ({ afterCost: !s.afterCost })),
@@ -153,7 +177,66 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
 
   setMetric: (metric) => set({ metric }),
   setView: (view) => set({ view }),
-  setGrain: (grain) => set({ grain }),
+  setPeriodGrain: (periodGrain) => set({ periodGrain }),
+
+  drillPeriodRow: (anchorDay) =>
+    set((s) => {
+      const nextGrain = nextDrillGrain(s.periodGrain);
+      if (nextGrain === null) return s;
+      return {
+        periodDrillStack: [...s.periodDrillStack, { period: s.period, grain: s.periodGrain }],
+        period: { type: s.periodGrain, anchor: anchorDay },
+        anchorTouched: true,
+        periodGrain: nextGrain,
+        periodSortKey: "time",
+        periodSortDir: -1,
+      };
+    }),
+
+  popPeriodDrillTo: (index) =>
+    set((s) => {
+      const target = s.periodDrillStack[index];
+      if (target === undefined) return s;
+      return {
+        periodDrillStack: s.periodDrillStack.slice(0, index),
+        period: target.period,
+        periodGrain: target.grain,
+        periodSortKey: "time",
+        periodSortDir: -1,
+      };
+    }),
+
+  popPeriodDrillOne: () =>
+    set((s) => {
+      if (s.periodDrillStack.length === 0) return s;
+      const lastIdx = s.periodDrillStack.length - 1;
+      const target = s.periodDrillStack[lastIdx]!;
+      return {
+        periodDrillStack: s.periodDrillStack.slice(0, lastIdx),
+        period: target.period,
+        periodGrain: target.grain,
+        periodSortKey: "time",
+        periodSortDir: -1,
+      };
+    }),
+
+  togglePeriodSort: (key) =>
+    set((s) =>
+      s.periodSortKey === key
+        ? { periodSortDir: s.periodSortDir === -1 ? 1 : -1 }
+        : { periodSortKey: key, periodSortDir: -1 },
+    ),
+
+  togglePeriodOptionalCol: (col) =>
+    set((s) => ({
+      periodOptionalCols: s.periodOptionalCols.includes(col)
+        ? s.periodOptionalCols.filter((c) => c !== col)
+        : [...s.periodOptionalCols, col],
+    })),
+
+  togglePeriodShowEmpty: () => set((s) => ({ periodShowEmpty: !s.periodShowEmpty })),
+  togglePeriodCollapsed: () => set((s) => ({ periodCollapsed: !s.periodCollapsed })),
+
   setDistMode: (distMode) => set({ distMode }),
   setSort: (sort) =>
     set((s) => (s.sort === sort ? { sortDir: s.sortDir === -1 ? 1 : -1 } : { sort, sortDir: -1 })),

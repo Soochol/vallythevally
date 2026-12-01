@@ -5,7 +5,7 @@ import { useSymbolSearch } from "../../api/queries";
 import { formatKrwCompact, formatPercent, formatPrice } from "../../lib/format";
 import { rateSide } from "../../lib/heat/colors";
 import { MAX_THEME_SYMBOLS } from "../../lib/heatmapThemes";
-import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
+import { DESKTOP_QUERY, PHONE_QUERY, useMediaQuery } from "../../lib/media";
 import { isIndexCode } from "../../lib/symbol";
 import { quoteBook } from "../../stores/realtime";
 import { ChevronIcon, CloseIcon, ExpandIcon, GripIcon, MoreIcon, PenIcon, PlusIcon } from "../icons";
@@ -16,13 +16,19 @@ import { boardRows, sortRows, type SnapshotRow } from "./arrange";
 import { BreadthBar } from "./HeatmapGroup";
 import type { HeatmapSection } from "./HeatmapPage";
 import { filterThemeRows, normalizeSearchQuery } from "./search";
+import { balanceColumns, groupLines, keepColumns, type ListLayout, planListColumns } from "./listColumns";
 import type { HeatmapSettings } from "./settings";
 import { rateIntensityLevel } from "./themeInlineEdit";
 import { TileMenu, type TileMenuState } from "./TileMenu";
 import { addToActiveWatchlist, type ThemeChoice } from "./themeQuickEdit";
+import { useElementSize } from "./useElementSize";
 import type { InlineEditActions } from "./useHeatmapInlineEdit";
 
 const SEARCH_RESULT_LIMIT = 8;
+
+export type RowVariant = "plain" | ListLayout;
+
+const MIN_SHARE_PERCENT = 4;
 
 export type ListDrag =
   | { kind: "group"; themeId: string }
@@ -41,6 +47,10 @@ interface ListProps {
 interface RowProps {
   themeId: string;
   row: SnapshotRow;
+  variant?: RowVariant;
+  range?: HeatmapSettings["range"];
+  leader?: boolean;
+  sharePercent?: number | null;
   desktop?: boolean;
   dndEnabled: boolean;
   customSort: boolean;
@@ -73,6 +83,10 @@ function useLiveRowQuote(row: SnapshotRow) {
 export const ListRow = memo(function ListRow({
   themeId,
   row,
+  variant = "plain",
+  range,
+  leader = false,
+  sharePercent = null,
   desktop = true,
   dndEnabled,
   customSort,
@@ -92,8 +106,20 @@ export const ListRow = memo(function ListRow({
   const [dragging, setDragging] = useState(false);
   const rateText = rate === null ? "–" : formatPercent(rate);
   const priceText = price === null ? "–" : formatPrice(price, false);
-  const traded = row.tradedMillionWon === null ? "–" : formatKrwCompact(row.tradedMillionWon, "short");
+  const traded = row.tradedMillionWon === null ? "–" : formatKrwCompact(row.tradedMillionWon, variant === "stacked" ? "full" : "short");
   const side = rate === null ? "none" : rateSide(rate);
+  const rateMarks = (
+    <span className="hm-list-rate" data-side={side} data-level={variant === "chip" ? rateIntensityLevel(rate, range) : undefined}>
+      {rateText}
+      {expected && <span aria-hidden="true">*</span>}
+    </span>
+  );
+  const priceMarks = (
+    <span className="hm-list-price">
+      {priceText}
+      {expected && <span aria-hidden="true">*</span>}
+    </span>
+  );
 
   return (
     <li className="hm-list-item" data-drop-row={dropMark}>
@@ -102,6 +128,7 @@ export const ListRow = memo(function ListRow({
         tabIndex={0}
         draggable
         className="hm-list-row"
+        data-variant={variant}
         data-code={row.code}
         data-side={side}
         data-dragging={dragging ? "" : undefined}
@@ -181,19 +208,31 @@ export const ListRow = memo(function ListRow({
           }
         }}
       >
-        <span className="hm-list-row-grip" aria-hidden="true">
-          <GripIcon size={11} />
-        </span>
-        <span className="hm-list-name">{row.name}</span>
-        <span className="hm-list-price">
-          {priceText}
-          {expected && <span aria-hidden="true">*</span>}
-        </span>
-        <span className="hm-list-rate" data-side={side}>
-          {rateText}
-          {expected && <span aria-hidden="true">*</span>}
-        </span>
-        <span className="hm-list-traded">{traded}</span>
+        {variant === "stacked" ? (
+          <>
+            <span className="hm-list-name" data-lead={leader ? "" : undefined}>{row.name}</span>
+            {rateMarks}
+            <span className="hm-list-meta">
+              <span className="hm-list-code">{row.code}</span>
+              {" · "}
+              <span className="hm-list-traded">{traded}</span>
+            </span>
+            {priceMarks}
+          </>
+        ) : (
+          <>
+            <span className="hm-list-row-grip" aria-hidden="true">
+              <GripIcon size={11} />
+            </span>
+            <span className="hm-list-name" data-lead={leader ? "" : undefined}>{row.name}</span>
+            {priceMarks}
+            {rateMarks}
+            <span className="hm-list-traded">
+              {traded}
+              {sharePercent !== null && <i className="hm-list-share" aria-hidden="true" style={{ width: `${sharePercent}%` }} />}
+            </span>
+          </>
+        )}
         {desktop ? (
           <button
             type="button"
@@ -360,6 +399,7 @@ export function InlineSymbolAdd({
 interface GroupProps {
   section: HeatmapSection;
   rows: readonly SnapshotRow[];
+  layout: ListLayout;
   range: HeatmapSettings["range"];
   names: ReadonlyMap<SymbolCode, string>;
   themes: readonly ThemeChoice[];
@@ -387,6 +427,7 @@ interface GroupProps {
 const ListGroup = memo(function ListGroup({
   section,
   rows,
+  layout,
   range,
   names,
   themes,
@@ -456,6 +497,12 @@ const ListGroup = memo(function ListGroup({
   const weightedText = weighted === null ? "–" : formatPercent(weighted);
   const weightedSide = weighted === null ? "none" : rateSide(weighted);
   const intensity = rateIntensityLevel(weighted, range);
+  const leaderCode = layout === "chip" ? summary?.leader ?? null : null;
+  const maxTraded = useMemo(() => Math.max(0, ...rows.map((row) => row.tradedMillionWon ?? 0)), [rows]);
+  const shareOf = (row: SnapshotRow) => {
+    if (layout !== "chip" || row.tradedMillionWon === null || maxTraded <= 0) return null;
+    return Math.max(MIN_SHARE_PERCENT, Math.round((row.tradedMillionWon / maxTraded) * 100));
+  };
 
   const groupMenuItems: MenuItem[] = [
     { kind: "action", label: "확대", onSelect: () => onZoom(section.key) },
@@ -585,10 +632,10 @@ const ListGroup = memo(function ListGroup({
         )}
 
         <div className="hm-list-head-slot">
-          {summary && !renaming && (
-            <span className="hm-list-head-meta">
-              <BreadthBar summary={summary} />
-              <span className="hm-list-head-traded">{formatKrwCompact(summary.tradedMillionWon, "short")}</span>
+          {summary && !renaming && layout === "chip" && (
+            <span className="hm-list-head-meta" aria-label={`상승 ${summary.rising} · 하락 ${summary.falling}`}>
+              <b data-side="up">▲{summary.rising}</b>
+              <b data-side="down">▼{summary.falling}</b>
             </span>
           )}
           <div className="hm-list-head-actions">
@@ -676,9 +723,21 @@ const ListGroup = memo(function ListGroup({
           </div>
         </div>
 
+        {summary && !renaming && layout === "chip" && (
+          <span className="hm-list-head-traded">{formatKrwCompact(summary.tradedMillionWon, "short")}</span>
+        )}
+
         <span className="hm-list-avg" data-side={weightedSide} aria-label={`거래대금 가중 평균 ${weightedText}`}>
           {weightedText}
         </span>
+
+        {summary && !renaming && layout === "stacked" && (
+          <span className="hm-list-head-sub">
+            <BreadthBar summary={summary} />
+            <span>▲{summary.rising} · ▼{summary.falling} · {rows.length}종목</span>
+            <span className="hm-list-head-traded">거래대금 {formatKrwCompact(summary.tradedMillionWon, "full")}</span>
+          </span>
+        )}
       </div>
 
       {!collapsed && (
@@ -695,6 +754,10 @@ const ListGroup = memo(function ListGroup({
                   key={row.code}
                   themeId={section.key}
                   row={row}
+                  variant={layout}
+                  range={range}
+                  leader={row.code === leaderCode}
+                  sharePercent={shareOf(row)}
                   desktop={desktop}
                   dndEnabled={dndEnabled}
                   customSort={customSort}
@@ -747,6 +810,10 @@ const ListGroup = memo(function ListGroup({
 
 export function HeatmapList({ sections, settings, names, themes, query, edit, onZoom }: ListProps) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
+  const phone = useMediaQuery(PHONE_QUERY);
+  const groupsRef = useRef<HTMLDivElement>(null);
+  const { w: listWidth } = useElementSize(groupsRef);
+  const plan = planListColumns(listWidth, phone);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [addingId, setAddingId] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -814,41 +881,61 @@ export function HeatmapList({ sections, settings, names, themes, query, edit, on
     return matched.length > 0 || section.title.toLowerCase().includes(needle) ? [{ section, rows: matched }] : [];
   }), [sections, names, settings.sort, needle]);
 
-  if (needle && visible.length === 0) {
-    return <EmptyState title="조건에 맞는 종목이 없습니다" />;
-  }
+  const editing = addingId !== null || renamingId !== null || deletingId !== null || draggingStock;
+  const groupKeys = visible.map(({ section }) => section.key).join("\n");
+  const lineText = visible.map(({ rows }) => groupLines(rows.length)).join(",");
+  const columnOfKey = useRef<ReadonlyMap<string, number>>(new Map());
+  const columns = useMemo(() => {
+    const keys = groupKeys === "" ? [] : groupKeys.split("\n");
+    const kept = editing ? keepColumns(keys, columnOfKey.current, plan.count) : null;
+    const next = kept ?? balanceColumns(lineText === "" ? [] : lineText.split(",").map(Number), plan.count);
+    const placed = next.flatMap((column, columnIndex) => column.map((index) => [keys[index]!, columnIndex] as const));
+    columnOfKey.current = kept ? new Map([...columnOfKey.current, ...placed]) : new Map(placed);
+    return next;
+  }, [editing, groupKeys, lineText, plan.count]);
+
+  const noMatch = needle !== "" && visible.length === 0;
 
   return (
     <>
-      <div className="hm-list-groups">
-        {visible.map(({ section, rows }) => (
-          <ListGroup
-            key={section.key}
-            section={section}
-            rows={rows}
-            range={settings.range}
-            names={names}
-            themes={themes}
-            desktop={desktop}
-            dndEnabled={!needle}
-            customSort={settings.sort === "custom"}
-            collapsed={collapsed.has(section.key)}
-            adding={addingId === section.key}
-            renaming={renamingId === section.key}
-            deleting={deletingId === section.key}
-            dragRef={dragRef}
-            onToggle={toggle}
-            onToggleAdd={toggleAdd}
-            onStartRename={startRename}
-            onCommitRename={commitRename}
-            onCancelRename={cancelRename}
-            onAskDelete={askDelete}
-            onCancelDelete={cancelDelete}
-            onConfirmDelete={confirmDelete}
-            onZoom={onZoom}
-            onStockDragChange={setDraggingStock}
-            edit={edit}
-          />
+      {noMatch && <EmptyState title="조건에 맞는 종목이 없습니다" />}
+      <div ref={groupsRef} className="hm-list-groups" data-layout={plan.layout} hidden={noMatch}>
+        {columns.map((column, columnIndex) => (
+          <div key={columnIndex} className="hm-list-col">
+            {column.map((index) => {
+              const { section, rows } = visible[index]!;
+              return (
+                <ListGroup
+                  key={section.key}
+                  section={section}
+                  rows={rows}
+                  layout={plan.layout}
+                  range={settings.range}
+                  names={names}
+                  themes={themes}
+                  desktop={desktop}
+                  dndEnabled={!needle}
+                  customSort={settings.sort === "custom"}
+                  collapsed={collapsed.has(section.key)}
+                  adding={addingId === section.key}
+                  renaming={renamingId === section.key}
+                  deleting={deletingId === section.key}
+                  dragRef={dragRef}
+                  onToggle={toggle}
+                  onToggleAdd={toggleAdd}
+                  onStartRename={startRename}
+                  onCommitRename={commitRename}
+                  onCancelRename={cancelRename}
+                  onAskDelete={askDelete}
+                  onCancelDelete={cancelDelete}
+                  onConfirmDelete={confirmDelete}
+                  onZoom={onZoom}
+                  onStockDragChange={setDraggingStock}
+                  edit={edit}
+                />
+              );
+            })}
+          </div>
         ))}
       </div>
       {draggingStock && <p className="hm-drag-hint" role="status">Shift를 누르면 복제</p>}

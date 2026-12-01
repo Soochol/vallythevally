@@ -50,6 +50,7 @@ pub mod screener;
 pub mod script_assist;
 pub mod setup_bundle;
 pub mod shared_data;
+pub mod shared_reads;
 pub mod symbols;
 mod sync_log;
 pub mod system_routes;

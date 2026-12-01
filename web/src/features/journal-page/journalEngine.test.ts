@@ -2,19 +2,26 @@ import { describe, expect, it } from "vitest";
 import { buildBarFillClusters, findBarIndexForFill } from "./journalChartOverlay";
 import {
   aggregateSummary,
+  allowedPeriodGrains,
   autoTfForTrades,
   autoTfOf,
   buildCalendarWeeks,
   buildDaySymbolGroups,
+  buildPeriodPnlRows,
+  buildPeriodSparkline,
   buildRoundTrips,
-  buildTableGroups,
+  buildSymbolTableRows,
   computeHistoryQueryRange,
   computePeriodRange,
+  defaultPeriodGrain,
   isPeriodAtToday,
   matchTradeFilter,
+  mondayOf,
+  nextDrillGrain,
   resolveTradesVenue,
   synthesizeDemoBars,
   tfStepMinutes,
+  weekNameOf,
 } from "./journalEngine";
 import { combineDayExecutionsWithForensics } from "./journalNotes";
 import { useJournalStore } from "./journalStore";
@@ -163,8 +170,8 @@ describe("journalEngine", () => {
     expect(totalWeekCount).toBe(2);
     expect(totalWeekPnl).toBe(100_000);
 
-    const bySym = buildTableGroups(trades, "sym", false);
-    expect(bySym.map((r) => r.key)).toEqual(["042700", "000660"]);
+    const bySym = buildSymbolTableRows(trades, false);
+    expect(bySym.map((r) => r.code)).toEqual(["042700", "000660"]);
     expect(bySym[0]!.summary.net).toBe(160_000);
     expect(bySym[1]!.summary.net).toBe(-60_000);
   });
@@ -433,5 +440,215 @@ describe("journalEngine", () => {
     expect(clusters5m).toHaveLength(2);
     expect(clusters5m[0]).toMatchObject({ barIdx: 0, side: "buy", count: 3, totalQty: 40, vwap: 54_300 });
     expect(clusters5m[1]).toMatchObject({ barIdx: 1, side: "sell", count: 2, totalQty: 40, vwap: 56_200 });
+  });
+
+  it("기간 묶음 허용 단위·기본 단위·다음 드릴다운 단계와 주 이름을 일관되게 계산한다", () => {
+    expect(allowedPeriodGrains("day")).toEqual(["day"]);
+    expect(allowedPeriodGrains("week")).toEqual(["day"]);
+    expect(allowedPeriodGrains("month")).toEqual(["day", "week"]);
+    expect(allowedPeriodGrains("year")).toEqual(["day", "week", "month"]);
+    expect(allowedPeriodGrains("all")).toEqual(["day", "week", "month", "year"]);
+
+    expect(defaultPeriodGrain("day")).toBe("day");
+    expect(defaultPeriodGrain("week")).toBe("day");
+    expect(defaultPeriodGrain("month")).toBe("day");
+    expect(defaultPeriodGrain("year")).toBe("month");
+    expect(defaultPeriodGrain("all")).toBe("month");
+
+    expect(nextDrillGrain("year")).toBe("month");
+    expect(nextDrillGrain("month")).toBe("week");
+    expect(nextDrillGrain("week")).toBe("day");
+    expect(nextDrillGrain("day")).toBeNull();
+
+    expect(mondayOf("2026-10-01")).toBe("2026-09-28");
+    expect(mondayOf("2026-11-29")).toBe("2026-11-23");
+    expect(weekNameOf("2026-11-23")).toBe("11월 4주");
+    expect(weekNameOf("2025-12-29")).toBe("12월 5주");
+  });
+
+  it("월 경계·연말 주 경계·청산일 귀속·세전/세후·진행 중/일부 표지를 정확히 계산한다", () => {
+    const crossHistory: readonly StoredDayExecutions[] = [
+      {
+        day: "2025-12-30",
+        executions: [
+          { orderNo: "YB1", code: "005930", name: "삼성전자", side: "buy", quantity: 10, price: 70_000, time: "14:00:00", venue: "krx", mfePct: null, maePct: null, fillAt: null },
+        ],
+      },
+      {
+        day: "2026-01-02",
+        executions: [
+          { orderNo: "YS1", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 75_000, time: "09:30:00", venue: "krx", mfePct: null, maePct: null, fillAt: null },
+        ],
+      },
+      {
+        day: "2026-09-30",
+        executions: [
+          { orderNo: "MB1", code: "000660", name: "SK하이닉스", side: "buy", quantity: 5, price: 200_000, time: "15:10:00", venue: "krx", mfePct: null, maePct: null, fillAt: null },
+        ],
+      },
+      {
+        day: "2026-10-02",
+        executions: [
+          { orderNo: "MS1", code: "000660", name: "SK하이닉스", side: "sell", quantity: 5, price: 210_000, time: "10:00:00", venue: "krx", mfePct: null, maePct: null, fillAt: null },
+        ],
+      },
+      {
+        day: "2026-10-14",
+        executions: [
+          { orderNo: "OB1", code: "005930", name: "삼성전자", side: "buy", quantity: 10, price: 80_000, time: "09:10:00", venue: "krx", mfePct: null, maePct: null, fillAt: null },
+          { orderNo: "OS1", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 78_000, time: "10:10:00", venue: "krx", mfePct: null, maePct: null, fillAt: null },
+        ],
+      },
+    ];
+    const all = buildRoundTrips(crossHistory);
+    expect(all.map((t) => t.exitDay)).toEqual(["2026-01-02", "2026-10-02", "2026-10-14"]);
+
+    const octTrades = all.filter((t) => t.exitDay >= "2026-10-01" && t.exitDay <= "2026-10-31");
+    const octWeeksGross = buildPeriodPnlRows({
+      trades: octTrades,
+      periodType: "month",
+      grain: "week",
+      range: ["2026-10-01", "2026-10-31"],
+      today: "2026-10-15",
+      afterCost: false,
+      showEmpty: false,
+      sortKey: "time",
+      sortDir: 1,
+    });
+    expect(octWeeksGross).toHaveLength(2);
+    expect(octWeeksGross[0]).toMatchObject({
+      key: "2026-09-28",
+      endDay: "2026-10-02",
+      flag: "partial",
+      cumPnl: 50_000,
+    });
+    expect(octWeeksGross[0]!.summary.buyAmt).toBe(1_000_000);
+    expect(octWeeksGross[1]).toMatchObject({
+      key: "2026-10-12",
+      endDay: "2026-10-16",
+      flag: "live",
+      cumPnl: 30_000,
+    });
+
+    const octWeeksNet = buildPeriodPnlRows({
+      trades: octTrades,
+      periodType: "month",
+      grain: "week",
+      range: ["2026-10-01", "2026-10-31"],
+      today: "2026-10-15",
+      afterCost: true,
+      showEmpty: false,
+      sortKey: "pnl",
+      sortDir: 1,
+    });
+    expect(octWeeksNet[0]!.key).toBe("2026-10-12");
+    expect(octWeeksNet[0]!.summary.net).toBeLessThan(-20_000);
+    expect(octWeeksNet[0]!.cumPnl).toBe(octWeeksNet[1]!.summary.net + octWeeksNet[0]!.summary.net);
+    expect(octWeeksNet[1]!.cumPnl).toBe(octWeeksNet[1]!.summary.net);
+
+    const yearWeeks = buildPeriodPnlRows({
+      trades: all,
+      periodType: "year",
+      grain: "week",
+      range: ["2026-01-01", "2026-12-31"],
+      today: "2026-10-15",
+      afterCost: false,
+      showEmpty: false,
+      sortKey: "time",
+      sortDir: 1,
+    });
+    expect(yearWeeks[0]).toMatchObject({
+      key: "2025-12-29",
+      endDay: "2026-01-02",
+      flag: "partial",
+      label: "12월 5주 · 12.29–1.02",
+    });
+  });
+
+  it("빈 기간 채우기는 일요일 시작 월에서 이전 달 유령 주를 만들지 않고 오늘 이후를 채우지 않는다", () => {
+    const trades = buildRoundTrips(SAMPLE_HISTORY);
+    const novWeeks = buildPeriodPnlRows({
+      trades,
+      periodType: "month",
+      grain: "week",
+      range: ["2026-11-01", "2026-11-30"],
+      today: "2026-11-27",
+      afterCost: false,
+      showEmpty: true,
+      sortKey: "time",
+      sortDir: 1,
+    });
+    expect(novWeeks.map((r) => r.key)).toEqual(["2026-11-02", "2026-11-09", "2026-11-16", "2026-11-23"]);
+    expect(novWeeks[0]!.summary.count).toBe(0);
+    expect(novWeeks[3]!.summary.count).toBe(2);
+    expect(novWeeks[3]!.flag).toBe("live");
+
+    const weekDays = buildPeriodPnlRows({
+      trades,
+      periodType: "week",
+      grain: "day",
+      range: ["2026-11-23", "2026-11-27"],
+      today: "2026-11-27",
+      afterCost: false,
+      showEmpty: true,
+      sortKey: "time",
+      sortDir: 1,
+    });
+    expect(weekDays.map((r) => r.key)).toEqual([
+      "2026-11-23",
+      "2026-11-24",
+      "2026-11-25",
+      "2026-11-26",
+      "2026-11-27",
+    ]);
+  });
+
+  it("기간 스파크라인은 일간은 거래순, 다일간은 일자별 누적으로 계산한다", () => {
+    const trades = buildRoundTrips(SAMPLE_HISTORY);
+    expect(buildPeriodSparkline(trades, "day", false)).toEqual([0, 160_000, 100_000]);
+    expect(buildPeriodSparkline(trades, "month", false)).toEqual([0, 100_000]);
+    expect(buildPeriodSparkline([], "month", true)).toEqual([]);
+  });
+
+  it("스토어 기간별 표 드릴다운 스택은 년→월→주→일 이동과 빵부스러기 복귀·초기화를 유지한다", () => {
+    useJournalStore.setState({
+      period: { type: "all", anchor: "2026-11-27" },
+      periodGrain: "year",
+      periodDrillStack: [],
+      periodSortKey: "pnl",
+      periodSortDir: 1,
+    });
+
+    useJournalStore.getState().drillPeriodRow("2026-01-01");
+    expect(useJournalStore.getState().period).toEqual({ type: "year", anchor: "2026-01-01" });
+    expect(useJournalStore.getState().periodGrain).toBe("month");
+    expect(useJournalStore.getState().periodDrillStack).toHaveLength(1);
+    expect(useJournalStore.getState().periodSortKey).toBe("time");
+
+    useJournalStore.getState().drillPeriodRow("2026-11-01");
+    expect(useJournalStore.getState().period).toEqual({ type: "month", anchor: "2026-11-01" });
+    expect(useJournalStore.getState().periodGrain).toBe("week");
+    expect(useJournalStore.getState().periodDrillStack).toHaveLength(2);
+
+    useJournalStore.getState().drillPeriodRow("2026-11-23");
+    expect(useJournalStore.getState().period).toEqual({ type: "week", anchor: "2026-11-23" });
+    expect(useJournalStore.getState().periodGrain).toBe("day");
+    expect(useJournalStore.getState().periodDrillStack).toHaveLength(3);
+
+    useJournalStore.getState().popPeriodDrillOne();
+    expect(useJournalStore.getState().period).toEqual({ type: "month", anchor: "2026-11-01" });
+    expect(useJournalStore.getState().periodGrain).toBe("week");
+    expect(useJournalStore.getState().periodDrillStack).toHaveLength(2);
+
+    useJournalStore.getState().popPeriodDrillTo(0);
+    expect(useJournalStore.getState().period).toEqual({ type: "all", anchor: "2026-11-27" });
+    expect(useJournalStore.getState().periodGrain).toBe("year");
+    expect(useJournalStore.getState().periodDrillStack).toHaveLength(0);
+
+    useJournalStore.getState().drillPeriodRow("2026-01-01");
+    expect(useJournalStore.getState().periodDrillStack).toHaveLength(1);
+    useJournalStore.getState().setPeriodType("month");
+    expect(useJournalStore.getState().periodDrillStack).toHaveLength(0);
+    expect(useJournalStore.getState().periodGrain).toBe("day");
   });
 });
