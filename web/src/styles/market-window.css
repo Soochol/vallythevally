@@ -126,11 +126,12 @@ button.mw-card-row:focus-visible { outline:var(--size-1) solid var(--accent); ou
   .od-ladder .mw-tbox > .mw-strength { padding:var(--size-1) var(--trade-gap) 0 var(--size-3); gap:var(--size-2); }
   .od-ladder .mw-strength-name[data-short] > i { display:none; }
   .od-ladder .mw-strength-name[data-short]::before { content:attr(data-short); }
+  .od-ladder .mw-strength b { font-size:var(--mw-card-fs); }
   .od-ladder .mw-trade-price { margin-left:var(--size-2); }
 }
-@container (width < 76px) {
+@container (width < 80px) {
   .od-ladder .mw-strength-name { display:none; }
-  .od-ladder .mw-tbox > .mw-strength { grid-template-columns:minmax(0, 1fr); }
+  .od-ladder .mw-tbox > .mw-strength { grid-template-columns:minmax(0, 1fr); padding:var(--size-1) var(--size-2) 0; }
 }
 @container (width < 72px) {
   .od-ladder .mw-trade-price { display:none; }

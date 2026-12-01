@@ -29,12 +29,12 @@ export const HoldingSummary = memo(function HoldingSummary({ account, holding, o
   return (
     <div className="od-summary" data-testid="order-summary">
       <div className="od-summary-holding">
-        <button type="button" className="od-kv" data-testid="summary-quantity" disabled={fill === null} title={allSelling ? ALL_SELLING_TEXT : costTitle(holding)} onClick={() => fill && onFill(fill)}>
+        <button type="button" className="od-kv od-held" data-testid="summary-quantity" disabled={fill === null} title={allSelling ? ALL_SELLING_TEXT : costTitle(holding)} onClick={() => fill && onFill(fill)}>
           <span className="od-kv-label">보유</span>
           <b>{holding === null ? "-" : formatQuantity(holding.quantity)}</b>
           {holding !== null && sellOrdered > 0 && <i className="od-remaining" data-testid="summary-remaining">남은 {formatQuantity(Math.max(0, remainingToSell(holding, sellOrdered)))}</i>}
         </button>
-        <div className="od-kv" data-testid="summary-average">
+        <div className="od-kv od-average" data-testid="summary-average">
           <span className="od-kv-label">평단</span>
           <b title={holding === null ? undefined : formatPrice(holding.averagePrice, false)}>{holding === null ? "-" : formatPrice(holding.averagePrice, false)}</b>
         </div>
