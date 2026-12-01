@@ -3,7 +3,7 @@ import type { BacktestDiagnostic } from "../../api/generated/BacktestDiagnostic"
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import { PageFrame } from "../pages/PageFrame";
 import type { ScriptAnalysis, ScriptEntry } from "../../wasm/script/script";
-import { highlightLine, periodIn, PERIODS, setParamValue, setPeriod, type Located, type PeriodCode } from "./codeText";
+import { highlightLine, locate, periodIn, PERIODS, setParamValue, setPeriod, type Located, type PeriodCode } from "./codeText";
 import { accept, caretPosition, nameAt, prefixAt } from "./completion";
 import { useLanguageService, type LanguageService } from "./languageService";
 import { MonthlyTable, TracePanel, TradesTable, useTradeSelection } from "./BacktestDetails";
@@ -15,6 +15,9 @@ import { SweepPanel } from "./SweepPanel";
 import { alignEquity, metricRows, type Pinned } from "./compare";
 import { nameOf } from "./drawer";
 import { useBacktestRun } from "./useBacktestRun";
+import { MinutePanel } from "./minute/MinutePanel";
+import { kstToday, parseCodes, planMinute } from "./minute/limits";
+import { useMinuteRun } from "./minute/useMinuteRun";
 import "./backtestPage.css";
 
 const percent = (value: number | null | undefined, digits = 1) => (value === null || value === undefined || !Number.isFinite(value) ? "—" : `${(value * 100).toFixed(digits)}%`);
@@ -456,6 +459,24 @@ function Status({ phase, result, cached, failure }: { phase: string; result: Bac
 
 const HISTORY = 30;
 
+const MINUTE_CODES_KEY = "vally.backtest.minuteCodes";
+
+function readMinuteCodes(): string {
+  try {
+    return window.localStorage.getItem(MINUTE_CODES_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function writeMinuteCodes(text: string) {
+  try {
+    window.localStorage.setItem(MINUTE_CODES_KEY, text);
+  } catch {
+    return;
+  }
+}
+
 export function BacktestPage() {
   const [claim] = useState(claimIncoming);
   const [source, setSource] = useState(() => {
@@ -476,12 +497,22 @@ export function BacktestPage() {
     setHistory((h) => h.slice(0, -1));
     setSource(previous);
   };
-  const run = useBacktestRun(source);
   const service = useLanguageService();
+  const analysis = useMemo(() => service?.analyze(source) ?? null, [service, source]);
+  const strategyInfo = analysis?.ok ? analysis.strategy : null;
+  const minute = strategyInfo?.minute ?? false;
+  const server = useBacktestRun(source, !minute);
+  const [codesText, setCodesText] = useState(readMinuteCodes);
+  useEffect(() => writeMinuteCodes(codesText), [codesText]);
+  const plan = useMemo(() => (minute && strategyInfo ? planMinute(strategyInfo.period, parseCodes(codesText), strategyInfo.start, strategyInfo.end, kstToday(Date.now())) : null), [minute, strategyInfo, codesText]);
+  const minuteRun = useMinuteRun(source, plan);
+  const minuteLocated = useMemo(() => (minute && analysis?.ok ? locate(source, analysis.source) : null), [minute, analysis, source]);
+  const run = minute
+    ? { phase: minuteRun.phase, result: minuteRun.result, cached: false, diagnostics: minuteRun.diagnostics, located: minuteLocated, resultSource: minuteRun.resultSource, failure: minuteRun.failure, adopt: (_: Located) => undefined }
+    : server;
   const [caret, setCaret] = useState(0);
   const [completion, setCompletion] = useState<{ items: ScriptEntry[]; active: number }>({ items: [], active: 0 });
   useEffect(() => writeDraft(source), [source]);
-  const analysis = useMemo(() => service?.analyze(source) ?? null, [service, source]);
   const described = useMemo(() => {
     const chosen = completion.items[completion.active];
     if (chosen) return chosen;
@@ -528,7 +559,19 @@ export function BacktestPage() {
               <FormatButton service={service} source={source} onFormat={replace} />
             </div>
             <ParamControls located={run.located} current={current} onSet={(id, value) => run.located && edit(setParamValue(run.located, id, value))} />
-            {run.located && (
+            {plan && (
+              <MinutePanel
+                plan={plan}
+                codesText={codesText}
+                onCodes={setCodesText}
+                loading={minuteRun.loading}
+                progress={minuteRun.progress}
+                fresh={minuteRun.fresh}
+                onLoad={minuteRun.load}
+                onCancel={minuteRun.cancel}
+              />
+            )}
+            {run.located && !minute && (
               <SweepPanel
                 source={source}
                 params={run.located.params}
@@ -561,7 +604,7 @@ export function BacktestPage() {
                 <EquityChart result={run.result} pinned={pinned} />
                 <MonthlyTable months={run.result.monthly} />
                 <TradesTable result={run.result} selected={selected} onSelect={select} />
-                {selected && run.resultSource !== null && <TracePanel source={run.resultSource} params={noParams} trade={selected} trades={run.result.trades} />}
+                {selected && run.resultSource !== null && !minute && <TracePanel source={run.resultSource} params={noParams} trade={selected} trades={run.result.trades} />}
               </div>
             )}
           </section>

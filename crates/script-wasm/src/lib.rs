@@ -7,7 +7,10 @@ use wasm_bindgen::prelude::*;
 const TYPES: &str = r#"
 export type ScriptDiagnostic = { line: number; col: number; endLine: number; endCol: number; category: "blocked" | "outside_subset" | "syntax" | "invalid" | "limit" | "not_yet"; message: string };
 export type ScriptSummaryLine = { line: number; text: string };
-export type ScriptAnalysis = { ok: true; diagnostics: []; summary: ScriptSummaryLine[] } | { ok: false; diagnostics: ScriptDiagnostic[]; summary: null };
+export type ScriptSpan = { line: number; col: number; endLine: number; endCol: number };
+export type ScriptParamSpec = { id: number; name: string | null; label: string | null; value: number; low: number; high: number; step: number | null; at: ScriptSpan };
+export type ScriptStrategy = { period: string; minute: boolean; start: string | null; end: string | null };
+export type ScriptAnalysis = { ok: true; diagnostics: []; summary: ScriptSummaryLine[]; strategy: ScriptStrategy; source: { params: ScriptParamSpec[]; strategy: ScriptSpan | null; period: ScriptSpan | null } } | { ok: false; diagnostics: ScriptDiagnostic[]; summary: null };
 export type ScriptFormat = { ok: true; text: string } | { ok: false; diagnostics: ScriptDiagnostic[] };
 export type MinuteRun = { kind: "done"; result: unknown } | { kind: "invalid"; diagnostics: ScriptDiagnostic[] } | { kind: "failed"; message: string };
 export type ScriptEntry = { name: string; kind: "series" | "function" | "strategy" | "keyword" | "user_function" | "user_variable"; signature: string; doc: string };
