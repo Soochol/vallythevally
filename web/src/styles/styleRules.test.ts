@@ -330,9 +330,17 @@ describe("창 폭·높이 단계 규칙", () => {
     expect(findUnreachableContainerQueries([{ path: "/src/a.css", text: css }], minSizes).map((violation) => violation.detail)).toEqual(["od (width < 410px) · 최소 420px", "scr (max-height: 239px) · 최소 240px"]);
   });
 
-  it("or처럼 해석하지 못하는 질의는 닿지 않는 규칙으로 잡지 않는다", () => {
-    const css = "@container od (width < 100px) or (width < 600px) { .a { gap:0; } } @container od (width < 100px) and (height < 900px) { .b { gap:0; } }";
-    expect(findUnreachableContainerQueries([{ path: "/src/a.css", text: css }], new Map([["od", { w: 420, h: 520 }]])).map((violation) => violation.detail)).toEqual(["od (width < 100px) · 최소 420px"]);
+  it("창 컨테이너 질의가 or·not·뒤집은 범위·px 아닌 단위를 쓰면 닿는지 가릴 수 없어 해석 불가로 잡고 쉼표 목록은 질의마다 본다", () => {
+    const css = "@container od (width < 100px) or (width < 600px) { .a { gap:0; } } @container od not (width >= 400px) { .b { gap:0; } } @container od (400px > width) { .c { gap:0; } } @container od (width < 25rem) { .d { gap:0; } } @container od (width < 100px) and (height < 900px) { .e { gap:0; } } @container pg (width < 300px), od (width < 410px) { .f { gap:0; } }";
+    expect(findUnreachableContainerQueries([{ path: "/src/a.css", text: css }], new Map([["od", { w: 420, h: 520 }]])).map((violation) => `${violation.rule}: ${violation.detail}`)).toEqual([
+      "해석할 수 없는 창 컨테이너 질의: od (width < 100px) or (width < 600px)",
+      "해석할 수 없는 창 컨테이너 질의: od not (width >= 400px)",
+      "해석할 수 없는 창 컨테이너 질의: od (400px > width)",
+      "해석할 수 없는 창 컨테이너 질의: od (width < 25rem)",
+      "최소 크기에서 닿지 않는 창 규칙: od (width < 100px) · 최소 420px",
+      "최소 크기에서 닿지 않는 창 규칙: od (width < 410px) · 최소 420px",
+    ]);
+    expect(findWindowStepViolations([{ path: "/src/a.css", text: "@container od (width < 410px), win (width < 320px) { .a { gap:0; } }" }], WINDOW_CONTAINER, WINDOW_STEPS).map((violation) => violation.detail)).toEqual(["win (width < 320px)"]);
   });
 
   it("기본 설정의 최소 크기에서 닿지 않는 창 규칙은 좁은 호가 배치 전까지의 호가주문·10호가 목록뿐이다", () => {

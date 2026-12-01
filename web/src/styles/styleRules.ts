@@ -312,7 +312,8 @@ export function findWindowRowFontSizeViolations(files: readonly SourceFile[]): R
   return violations;
 }
 
-const CONTAINER_QUERY = /@container\s+([\w-]+)\s*([^{]*)\{/g;
+const CONTAINER_RULE = /@container\s+([^{]*)\{/g;
+const NAMED_QUERY = /^(?!not\b|style\b)([\w-]+)\s*(.*)$/s;
 const RANGE_FEATURE = /\(\s*(width|height)\s*(<=|>=|<|>)\s*([\d.]+)(px|[a-z%]+)\s*\)/g;
 const MIN_MAX_FEATURE = /\(\s*(min|max)-(width|height)\s*:\s*([\d.]+)(px|[a-z%]+)\s*\)/g;
 
@@ -320,20 +321,23 @@ type QueryAxis = "width" | "height";
 interface ContainerCondition { readonly axis: QueryAxis; readonly op: "<" | "<=" | ">" | ">="; readonly value: number; readonly unit: string; readonly text: string }
 interface ContainerQuery { readonly path: string; readonly name: string; readonly prelude: string; readonly understood: boolean; readonly conditions: readonly ContainerCondition[] }
 
+function parseContainerQuery(path: string, query: string): ContainerQuery {
+  const named = query.match(NAMED_QUERY);
+  const name = named ? named[1]! : "";
+  const prelude = (named ? named[2]! : query).trim();
+  const conditions: ContainerCondition[] = [
+    ...[...prelude.matchAll(RANGE_FEATURE)].map(([text, axis, op, value, unit]) => ({ axis: axis as QueryAxis, op: op as ContainerCondition["op"], value: Number(value), unit: unit!, text: text! })),
+    ...[...prelude.matchAll(MIN_MAX_FEATURE)].map(([text, bound, axis, value, unit]) => ({ axis: axis as QueryAxis, op: bound === "max" ? "<=" as const : ">=" as const, value: Number(value), unit: unit!, text: text! })),
+  ];
+  const understood = prelude.replace(RANGE_FEATURE, "").replace(MIN_MAX_FEATURE, "").replace(/\band\b/g, "").trim() === "" && conditions.every((condition) => condition.unit === "px");
+  return { path, name, prelude, understood, conditions };
+}
+
 function containerQueries(files: readonly SourceFile[]): ContainerQuery[] {
-  const queries: ContainerQuery[] = [];
-  for (const file of files) {
-    if (!isStyleSheet(file.path)) continue;
-    for (const [, name, prelude] of file.text.replace(BLOCK_COMMENT, "").matchAll(CONTAINER_QUERY)) {
-      const conditions: ContainerCondition[] = [
-        ...[...prelude!.matchAll(RANGE_FEATURE)].map(([text, axis, op, value, unit]) => ({ axis: axis as QueryAxis, op: op as ContainerCondition["op"], value: Number(value), unit: unit!, text: text! })),
-        ...[...prelude!.matchAll(MIN_MAX_FEATURE)].map(([text, bound, axis, value, unit]) => ({ axis: axis as QueryAxis, op: bound === "max" ? "<=" as const : ">=" as const, value: Number(value), unit: unit!, text: text! })),
-      ];
-      const understood = prelude!.replace(RANGE_FEATURE, "").replace(MIN_MAX_FEATURE, "").replace(/\band\b/g, "").trim() === "";
-      queries.push({ path: file.path, name: name!, prelude: prelude!.trim(), understood, conditions });
-    }
-  }
-  return queries;
+  return files
+    .filter((file) => isStyleSheet(file.path))
+    .flatMap((file) => [...file.text.replace(BLOCK_COMMENT, "").matchAll(CONTAINER_RULE)]
+      .flatMap(([, list]) => splitTopLevel(list!, ",").map((query) => parseContainerQuery(file.path, query.trim()))));
 }
 
 export interface WindowSteps { readonly width: readonly number[]; readonly height: readonly number[] }
@@ -343,7 +347,7 @@ export function findWindowStepViolations(files: readonly SourceFile[], container
     .filter((query) => query.name === container)
     .flatMap((query) => query.understood
       ? query.conditions
-        .filter((condition) => condition.unit !== "px" || !steps[condition.axis].includes(condition.value))
+        .filter((condition) => !steps[condition.axis].includes(condition.value))
         .map((condition) => ({ path: query.path, rule: "창 폭·높이 단계 토큰", detail: `${container} ${condition.text}` }))
       : [{ path: query.path, rule: "창 폭·높이 단계 토큰", detail: `${container} ${query.prelude}` }]);
 }
@@ -353,9 +357,10 @@ export interface ContainerMinSize { readonly w: number; readonly h: number }
 export function findUnreachableContainerQueries(files: readonly SourceFile[], minSizes: ReadonlyMap<string, ContainerMinSize>): RuleViolation[] {
   return containerQueries(files).flatMap((query) => {
     const min = minSizes.get(query.name);
-    if (!min || !query.understood) return [];
+    if (!min) return [];
+    if (!query.understood) return [{ path: query.path, rule: "해석할 수 없는 창 컨테이너 질의", detail: `${query.name} ${query.prelude}` }];
     return query.conditions.flatMap((condition) => {
-      if (condition.unit !== "px" || condition.op === ">" || condition.op === ">=") return [];
+      if (condition.op === ">" || condition.op === ">=") return [];
       const floor = condition.axis === "width" ? min.w : min.h;
       const reachable = condition.op === "<" ? floor < condition.value : floor <= condition.value;
       return reachable ? [] : [{ path: query.path, rule: "최소 크기에서 닿지 않는 창 규칙", detail: `${query.name} ${condition.text} · 최소 ${floor}px` }];
