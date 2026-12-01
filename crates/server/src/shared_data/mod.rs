@@ -265,6 +265,11 @@ impl SharedData {
             data.vi_events.poll(&dir);
             data.market_overview.poll(&dir);
             data.symbols.poll(&dir);
+            for venue in Venue::ALL {
+                data.snapshot(venue).poll(&dir);
+            }
+            data.kiwoom_themes.poll(&dir);
+            data.minutes.poll(&dir);
         })
         .await
         {

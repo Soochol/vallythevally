@@ -58,8 +58,11 @@ fn unix_of(day: KstDate, minute: u32, second: u32) -> i64 {
 }
 
 pub(super) fn day(st: &AppState, feed: Feed) -> Result<Arc<SymbolDay>, DayError> {
-    let today = st.clock.now().kst_date();
-    let data = &st.shared_data;
+    day_in(&st.shared_data, st.clock.now(), feed)
+}
+
+pub(super) fn day_in(data: &SharedData, now: domain::KstTime, feed: Feed) -> Result<Arc<SymbolDay>, DayError> {
+    let today = now.kst_date();
     let collected = data.minutes.cells(today, &series_of(feed)).ok_or(DayError::NotCollected)?;
     let (base_centi, weighting) = base_of(data, feed, today).ok_or_else(|| DayError::Bars(BarError::Internal("오늘 날짜의 공용 스냅샷에 전일 종가가 없습니다".into())))?;
     let cells = collected.cells.iter().filter_map(|cell| Some(CollectedCell { start: unix_of(today, u32::from(cell.start_minute), 0), close_centi: centi(cell.close)?, traded_won: cell.traded_won }));

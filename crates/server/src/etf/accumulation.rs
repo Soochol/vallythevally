@@ -20,7 +20,7 @@ use super::{
     EtfAccumulationStyle, EtfChangeKind, EtfMaStates, EtfStyle, stock_name,
 };
 use crate::api;
-use crate::http::{ApiFailure, AppState};
+use crate::http::ApiFailure;
 
 const MAX_AFTER_LAG_TRADING_DAYS: usize = 1;
 const MAX_AFTER_LAG_CALENDAR_DAYS: i64 = 5;
@@ -595,21 +595,21 @@ fn style_matches(fund_style: EtfStyle, filter: EtfAccumulationStyle) -> bool {
 }
 
 impl AccumulationCache {
-    pub(super) async fn get(
+    pub(super) async fn get<H: super::EtfHost>(
         &self,
-        st: &AppState,
+        st: &H,
         ma_cache: &MaCache,
         window: u32,
         style: EtfAccumulationStyle,
         direction: EtfAccumulationDirection,
     ) -> EtfAccumulation {
-        let Some(dir) = st.etf.pdf_dir().map(PathBuf::from) else {
+        let Some(dir) = st.etf().pdf_dir().map(PathBuf::from) else {
             return empty_response(window, style, direction, 0);
         };
-        let catalog = st.etf.catalog();
-        let catalog_revision = st.etf.revision();
-        let ma_generation = st.screener.store_generation().await.ok();
-        let symbols_revision = st.symbols.revision();
+        let catalog = st.etf().catalog();
+        let catalog_revision = st.etf().revision();
+        let ma_generation = st.etf_screener().store_generation().await.ok();
+        let symbols_revision = st.etf_symbols().revision();
         let key = (window, style, direction);
         let cached = ma_generation.and_then(|ma_gen| {
             let guard = self.entries.lock().expect("동시 매집 캐시 잠금");
@@ -664,7 +664,7 @@ impl AccumulationCache {
         };
         let aggregated = computed.rows;
         let ma = ma_cache
-            .snapshot(&st.screener, || {
+            .snapshot(st.etf_screener(), || {
                 let mut codes = catalog.stock_codes();
                 codes.extend(aggregated.iter().filter_map(|item| StockCode::parse(&item.code).ok()));
                 codes

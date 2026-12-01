@@ -154,8 +154,24 @@ pub async fn board_within(st: &AppState, q: &HashMap<String, String>, mine: Heat
         return Err(ApiFailure::new(crate::api::ApiErrorCode::NotPrepared, "공용 자료 폴더가 없어 보드를 만들 수 없습니다"));
     }
     let wanted = wanted_by(st, params.source, mine).await?;
-    let shared = shared::quotes(&st.shared_data, &wanted.symbols, params.venue, wanted.directory.as_deref());
-    Ok(board_of(&params, wanted, shared.quotes, shared.as_of))
+    Ok(board_in(&st.shared_data, &params, wanted))
+}
+
+pub fn board_from(shared: &crate::shared_data::SharedData, catalog: &crate::kiwoom_themes::CatalogStore, directory: Option<Arc<crate::symbols::Directory>>, q: &HashMap<String, String>, mine: HeatmapThemes) -> Result<HeatmapBoard, ApiFailure> {
+    let params = board_params(q)?;
+    let (document, catalog) = document_of(catalog, params.source, mine);
+    let symbols = symbols_of(&document)?;
+    let directory = match (symbols.is_empty(), directory) {
+        (true, _) => None,
+        (false, Some(directory)) => Some(directory),
+        (false, None) => return Err(ApiFailure::new(crate::api::ApiErrorCode::NotPrepared, "수집기가 아직 종목 사전을 만들지 않았습니다")),
+    };
+    Ok(board_in(shared, &params, Wanted { document, catalog, symbols, directory }))
+}
+
+fn board_in(shared: &crate::shared_data::SharedData, params: &BoardParams, wanted: Wanted) -> HeatmapBoard {
+    let quotes = shared::quotes(shared, &wanted.symbols, params.venue, wanted.directory.as_deref());
+    board_of(params, wanted, quotes.quotes, quotes.as_of)
 }
 
 struct Wanted {
@@ -165,18 +181,28 @@ struct Wanted {
     directory: Option<Arc<crate::symbols::Directory>>,
 }
 
-async fn wanted_by(st: &AppState, source: HeatmapSource, mine: HeatmapThemes) -> Result<Wanted, ApiFailure> {
-    let (document, catalog) = match source {
+fn document_of(catalog: &crate::kiwoom_themes::CatalogStore, source: HeatmapSource, mine: HeatmapThemes) -> (HeatmapThemes, Option<KiwoomCatalogInfo>) {
+    match source {
         HeatmapSource::Mine => (mine, None),
-        HeatmapSource::Kiwoom => (kiwoom_document(&st.kiwoom_catalog), Some(st.kiwoom_catalog.info())),
-    };
+        HeatmapSource::Kiwoom => (kiwoom_document(catalog), Some(catalog.info())),
+    }
+}
+
+fn symbols_of(document: &HeatmapThemes) -> Result<Vec<Symbol>, ApiFailure> {
     let mut symbols: Vec<Symbol> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for code in document.themes.iter().flat_map(|t| &t.symbols) {
         let symbol = Symbol::parse(&code.0).map_err(|e| ApiFailure::bad_request(format!("저장된 테마의 종목 코드가 틀렸습니다: {e}")))?;
-        if !symbols.contains(&symbol) {
+        if seen.insert(symbol) {
             symbols.push(symbol);
         }
     }
+    Ok(symbols)
+}
+
+async fn wanted_by(st: &AppState, source: HeatmapSource, mine: HeatmapThemes) -> Result<Wanted, ApiFailure> {
+    let (document, catalog) = document_of(&st.kiwoom_catalog, source, mine);
+    let symbols = symbols_of(&document)?;
     let directory = if symbols.is_empty() { None } else { Some(symbol_list(st).await?) };
     Ok(Wanted { document, catalog, symbols, directory })
 }

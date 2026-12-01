@@ -50,7 +50,7 @@ pub const INTERNAL_TOKEN: &str = "synthetic-internal-token-0123456789abcdef";
 pub struct Options {
     pub cells: CellPlan,
     pub max_accounts: u32,
-    pub reads: Option<axum::Router>,
+    pub reads: Option<std::sync::Arc<shared_reads::Reads>>,
 }
 
 impl Default for Options {

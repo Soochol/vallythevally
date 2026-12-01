@@ -188,6 +188,7 @@ pub struct Screener {
     next_run: AtomicU64,
     recents_started: AtomicU64,
     calendar: tokio::sync::Mutex<Option<Arc<Calendar>>>,
+    copy_path: OnceLock<PathBuf>,
 }
 
 impl Screener {
@@ -208,6 +209,7 @@ impl Screener {
             next_run: AtomicU64::new(1),
             recents_started: AtomicU64::new(0),
             calendar: tokio::sync::Mutex::new(None),
+            copy_path: OnceLock::new(),
         }
     }
 
@@ -360,7 +362,11 @@ impl Screener {
         let me = self.clone();
         let task = tokio::spawn(async move {
             let outcome = me.update(id, kind).await;
+            let succeeded = outcome.is_ok();
             me.finish(id, outcome);
+            if succeeded {
+                me.export_copy().await;
+            }
             me.warm_memory();
         });
         let phase = if kind == UpdateKind::RefetchOnly { UpdatePhase::Refetch } else { UpdatePhase::Symbols };
@@ -773,7 +779,7 @@ impl Screener {
             let adjustments = engine::adjustments(&edition, &batch);
             if !adjustments.is_empty() {
                 let codes: Vec<StockCode> = adjustments.iter().map(|req| req.code).collect();
-                let wrote = me.store.require_refetch(&adjustments, Some(generation))?;
+                let wrote = me.store.is_read_only() || me.store.require_refetch(&adjustments, Some(generation))?;
                 if wrote {
                     return Err(me.handle_pending_refetch(&codes, false, me.clock.now(), from_shared_data_only));
                 }
@@ -995,6 +1001,33 @@ async fn run_screen(State(st): State<Arc<AppState>>, public: Option<Extension<Pu
     let screen: Screen = read_json(body, JSON_LIMIT, "조건식 본문").await?;
     let runnable = parse_stored_screen(&screen)?;
     Ok(Json(st.screener.run_screen(runnable, screen_key(&screen), public.is_some()).await?))
+}
+
+impl Screener {
+    pub fn copy_after_updates(&self, target: PathBuf) {
+        let _ = self.copy_path.set(target);
+    }
+
+    pub async fn export_copy(self: &Arc<Self>) {
+        let Some(target) = self.copy_path.get().cloned() else { return };
+        match self.with_store(move |store| store.export_copy(&target)).await {
+            Ok(()) => tracing::info!("스크리너 저장소의 읽기 전용 사본을 만들었습니다"),
+            Err(e) => tracing::warn!(error = %e, "스크리너 저장소의 읽기 전용 사본을 만들지 못했습니다"),
+        }
+    }
+
+    pub fn reopen_copy(&self, path: &std::path::Path) -> Result<(), StoreError> {
+        self.store.reopen_read_only(path)
+    }
+
+    pub async fn run_shared(self: &Arc<Self>, screen: &Screen) -> Result<ScreenerResult, ApiFailure> {
+        let runnable = parse_stored_screen(screen)?;
+        self.run_screen(runnable, screen_key(screen), true).await
+    }
+
+    pub async fn shared_status(&self) -> Result<ScreenerStatus, ApiFailure> {
+        Ok(self.status_for(true).await?)
+    }
 }
 
 impl From<Invalid> for ApiFailure {
