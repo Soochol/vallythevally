@@ -1,4 +1,4 @@
-use backtest::metrics::{closed_positions, drawdown, metrics, underwater};
+use backtest::metrics::{closed_positions, drawdown, metrics, monthly, underwater, Metrics};
 use backtest::sim::{ExitReason, Simulation, Trade};
 use backtest::Date;
 
@@ -13,6 +13,12 @@ fn trade(code: &str, entry: Date, exit: Option<Date>, paid: f64, received: f64) 
 fn simulation(equity: &[f64], cash: &[f64], trades: Vec<Trade>) -> Simulation {
     let dates = (0..equity.len() as u32).map(|i| if i < 3 { day(1, 2 + i) } else { day(2, i) }).collect();
     Simulation { dates, equity: equity.to_vec(), cash: cash.to_vec(), holdings: vec![0; equity.len()], trades }
+}
+
+fn measure(simulation: &Simulation, capital: f64) -> Metrics {
+    let depth = drawdown(&simulation.equity);
+    let months = monthly(&simulation.dates, &simulation.equity, capital);
+    metrics(simulation, capital, 252.0, &depth, &months)
 }
 
 fn close(a: Option<f64>, b: f64) -> bool {
@@ -42,7 +48,7 @@ fn position_statistics_follow_the_hand_calculation() {
         trade("C", day(1, 3), Some(day(2, 3)), 1_000.0, 1_300.0),
         trade("C", day(1, 3), Some(day(2, 4)), 1_000.0, 1_100.0),
     ];
-    let m = metrics(&simulation(&[10_000.0, 9_500.0, 9_000.0, 9_900.0, 10_500.0], &[10_000.0, 8_000.0, 9_000.0, 9_900.0, 10_500.0], trades), 10_000.0, 252.0);
+    let m = measure(&simulation(&[10_000.0, 9_500.0, 9_000.0, 9_900.0, 10_500.0], &[10_000.0, 8_000.0, 9_000.0, 9_900.0, 10_500.0], trades), 10_000.0);
     assert_eq!(m.trades, 4);
     assert!(close(m.win_rate, 0.5));
     assert_eq!(m.positions, 3);
@@ -66,7 +72,7 @@ fn position_statistics_follow_the_hand_calculation() {
 fn calmar_volatility_and_turnover_come_from_the_equity_curve() {
     let equity = [10_000.0, 11_000.0, 9_900.0, 12_000.0, 12_100.0];
     let trades = vec![trade("A", day(1, 2), Some(day(1, 3)), 3_000.0, 3_100.0), trade("B", day(1, 3), None, 2_000.0, 0.0)];
-    let m = metrics(&simulation(&equity, &equity, trades), 10_000.0, 252.0);
+    let m = measure(&simulation(&equity, &equity, trades), 10_000.0);
     let years = (day(2, 4).ordinal() - day(1, 2).ordinal()) as f64 / 365.25;
     assert!(close(m.calmar, m.cagr.unwrap() / 0.1));
     let returns = [0.0, 0.1, -0.1, 12_000.0 / 9_900.0 - 1.0, 12_100.0 / 12_000.0 - 1.0];

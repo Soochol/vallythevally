@@ -28,7 +28,10 @@ type Kind = "percent" | "ratio" | "count" | "won" | "bars" | "times";
 
 interface Metric {
   label: string;
+  kpiLabel?: string;
   kind: Kind;
+  digits?: number;
+  missing?: string;
   better: "higher" | "lower" | null;
   read: (m: BacktestMetrics) => number | null;
 }
@@ -41,13 +44,13 @@ const CATALOG = {
   end: { label: "끝 자산", kind: "won", better: "higher", read: (m) => m.endEquity },
   mdd: { label: "MDD", kind: "percent", better: "lower", read: (m) => m.maxDrawdown },
   underwater: { label: "최장 낙폭 기간", kind: "bars", better: "lower", read: (m) => m.longestDrawdownBars },
-  recovery: { label: "MDD 회복 기간", kind: "bars", better: "lower", read: (m) => m.recoveryBars },
+  recovery: { label: "MDD 회복 기간", kind: "bars", missing: "회복 못 함", better: "lower", read: (m) => m.recoveryBars },
   volatility: { label: "연 변동성", kind: "percent", better: "lower", read: (m) => m.volatility },
-  sharpe: { label: "샤프", kind: "ratio", better: "higher", read: (m) => m.sharpe },
+  sharpe: { label: "샤프", kpiLabel: "샤프 · 무위험 0%", kind: "ratio", better: "higher", read: (m) => m.sharpe },
   sortino: { label: "소르티노", kind: "ratio", better: "higher", read: (m) => m.sortino },
   calmar: { label: "Calmar", kind: "ratio", better: "higher", read: (m) => m.calmar },
   trades: { label: "거래 수", kind: "count", better: null, read: (m) => m.positions },
-  win: { label: "승률", kind: "percent", better: "higher", read: (m) => m.positionWinRate },
+  win: { label: "승률", kind: "percent", digits: 0, better: "higher", read: (m) => m.positionWinRate },
   expectancy: { label: "기대값", kind: "won", better: "higher", read: (m) => m.expectancy },
   averageReturn: { label: "평균 수익률", kind: "percent", better: "higher", read: (m) => m.averageReturn },
   averageWin: { label: "평균 수익", kind: "won", better: "higher", read: (m) => m.averageWin },
@@ -66,11 +69,13 @@ const CATALOG = {
   turnover: { label: "회전율(연)", kind: "times", better: null, read: (m) => m.turnover },
 } satisfies Record<string, Metric>;
 
-export type MetricKey = keyof typeof CATALOG;
+type MetricKey = keyof typeof CATALOG;
+
+const metricOf = (key: MetricKey): Metric => CATALOG[key];
 
 const COMPARED: MetricKey[] = ["total", "cagr", "mdd", "sharpe", "sortino", "calmar", "volatility", "win", "payoff", "pf", "expectancy", "trades"];
 
-export const KPI_KEYS: MetricKey[] = ["total", "cagr", "mdd", "sharpe", "calmar", "pf", "win", "trades"];
+const KPI_KEYS: MetricKey[] = ["total", "cagr", "mdd", "sharpe", "calmar", "pf", "win", "trades"];
 
 const GROUPS: Array<{ key: string; label: string; keys: MetricKey[] }> = [
   { key: "returns", label: "수익", keys: ["total", "cagr", "monthWin", "start", "end"] },
@@ -93,8 +98,9 @@ const finite = (v: number | null): v is number => v !== null && Number.isFinite(
 
 const signedOf = (key: MetricKey, v: number) => (key === "mdd" ? -v : v);
 
-function shown(kind: Kind, key: MetricKey, v: number | null, digits = 1): string {
-  if (!finite(v)) return key === "recovery" ? "회복 못 함" : "—";
+function shown(key: MetricKey, v: number | null, digits = 1): string {
+  const { kind, missing } = metricOf(key);
+  if (!finite(v)) return missing ?? "—";
   if (kind === "percent") return `${(signedOf(key, v) * 100).toFixed(digits)}%`;
   if (kind === "ratio") return v.toFixed(2);
   if (kind === "won") return `${Math.round(v).toLocaleString("ko-KR")}원`;
@@ -123,34 +129,39 @@ export interface Kpi {
   dir: "up" | "down" | undefined;
 }
 
+const DIRECTED: ReadonlySet<MetricKey> = new Set(["total", "cagr", "mdd"]);
+
+function directionOf(key: MetricKey, value: number | null): Kpi["dir"] {
+  if (!DIRECTED.has(key) || !finite(value) || value === 0) return undefined;
+  return signedOf(key, value) > 0 ? "up" : "down";
+}
+
 export function kpis(m: BacktestMetrics): Kpi[] {
   return KPI_KEYS.map((key) => {
-    const metric: Metric = CATALOG[key];
+    const metric = metricOf(key);
     const value = metric.read(m);
-    const signedValue = finite(value) ? signedOf(key, value) : 0;
-    const dir = key === "total" || key === "cagr" || key === "mdd" ? (signedValue > 0 ? "up" : signedValue < 0 ? "down" : undefined) : undefined;
-    return { key, label: key === "sharpe" ? "샤프 · 무위험 0%" : metric.label, text: shown(metric.kind, key, value, key === "win" ? 0 : 1), value, dir };
+    return { key, label: metric.kpiLabel ?? metric.label, text: shown(key, value, metric.digits), value, dir: directionOf(key, value) };
   });
 }
 
 export function metricRows(a: BacktestMetrics, b: BacktestMetrics): Row[] {
   return COMPARED.map((key) => {
-    const metric: Metric = CATALOG[key];
+    const metric = metricOf(key);
     const x = metric.read(a);
     const y = metric.read(b);
     const delta = finite(x) && finite(y) ? y - x : 0;
     const verdict = metric.better === null || delta === 0 || Math.abs(delta) < 1e-12 ? null : (metric.better === "higher") === delta > 0 ? "better" : "worse";
-    return { key, label: metric.label, a: shown(metric.kind, key, x), b: shown(metric.kind, key, y), diff: difference(metric.kind, key, x, y), verdict };
+    return { key, label: metric.label, a: shown(key, x), b: shown(key, y), diff: difference(metric.kind, key, x, y), verdict };
   });
 }
 
-export interface SheetRow {
+interface SheetRow {
   key: MetricKey;
   label: string;
   value: string;
 }
 
-export interface SheetGroup {
+interface SheetGroup {
   key: string;
   label: string;
   rows: SheetRow[];
@@ -160,9 +171,6 @@ export function metricGroups(m: BacktestMetrics): SheetGroup[] {
   return GROUPS.map((group) => ({
     key: group.key,
     label: group.label,
-    rows: group.keys.map((key) => {
-      const metric: Metric = CATALOG[key];
-      return { key, label: metric.label, value: shown(metric.kind, key, metric.read(m)) };
-    }),
+    rows: group.keys.map((key) => ({ key, label: metricOf(key).label, value: shown(key, metricOf(key).read(m)) })),
   }));
 }

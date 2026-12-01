@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 
 use crate::input::Date;
 use crate::sim::{Simulation, Trade};
@@ -38,14 +38,14 @@ pub struct Metrics {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Position {
+pub struct ClosedPosition {
     pub entry_date: Date,
     pub exit_date: Date,
     pub paid: f64,
     pub received: f64,
 }
 
-impl Position {
+impl ClosedPosition {
     pub fn profit(&self) -> f64 {
         self.received - self.paid
     }
@@ -86,24 +86,85 @@ fn sample_std(values: &[f64]) -> Option<f64> {
     (variance > 0.0).then(|| variance.sqrt())
 }
 
-pub fn closed_positions(trades: &[Trade]) -> Vec<Position> {
-    let mut grouped: BTreeMap<(Date, &str), (Option<Position>, bool)> = BTreeMap::new();
+struct Fills {
+    closed: Option<ClosedPosition>,
+    still_open: bool,
+}
+
+pub fn closed_positions(trades: &[Trade]) -> Vec<ClosedPosition> {
+    let mut grouped: HashMap<(&str, Date), Fills> = HashMap::with_capacity(trades.len());
     for trade in trades {
-        let entry = grouped.entry((trade.entry_date, trade.code.as_str())).or_insert((None, true));
+        let fills = grouped.entry((trade.code.as_str(), trade.entry_date)).or_insert(Fills { closed: None, still_open: false });
         let Some(exit_date) = trade.exit_date else {
-            entry.1 = false;
+            fills.still_open = true;
             continue;
         };
-        let position = entry.0.get_or_insert(Position { entry_date: trade.entry_date, exit_date, paid: 0.0, received: 0.0 });
+        let position = fills.closed.get_or_insert(ClosedPosition { entry_date: trade.entry_date, exit_date, paid: 0.0, received: 0.0 });
         position.paid += trade.paid;
         position.received += trade.received;
         position.exit_date = position.exit_date.max(exit_date);
     }
-    let mut positions: Vec<Position> = grouped.into_values().filter_map(|(position, closed)| position.filter(|_| closed)).collect();
-    positions.sort_by(|a, b| a.exit_date.cmp(&b.exit_date).then(a.entry_date.cmp(&b.entry_date)));
+    let mut positions: Vec<ClosedPosition> = grouped.into_values().filter(|fills| !fills.still_open).filter_map(|fills| fills.closed).collect();
+    positions.sort_by(|a, b| a.exit_date.cmp(&b.exit_date).then(a.entry_date.cmp(&b.entry_date)).then(a.paid.total_cmp(&b.paid)));
     positions
 }
 
+#[derive(Debug, Default)]
+struct PositionStats {
+    count: usize,
+    wins: usize,
+    win_sum: f64,
+    losses: usize,
+    loss_sum: f64,
+    profit_sum: f64,
+    return_sum: f64,
+    return_square_sum: f64,
+    best: Option<f64>,
+    worst: Option<f64>,
+    streak: usize,
+    max_streak: usize,
+}
+
+impl PositionStats {
+    fn of(positions: &[ClosedPosition]) -> PositionStats {
+        let mut stats = PositionStats::default();
+        for position in positions {
+            let (profit, rate) = (position.profit(), position.return_rate());
+            stats.count += 1;
+            stats.profit_sum += profit;
+            stats.return_sum += rate;
+            stats.return_square_sum += rate * rate;
+            stats.best = Some(stats.best.map_or(rate, |b| b.max(rate)));
+            stats.worst = Some(stats.worst.map_or(rate, |w| w.min(rate)));
+            if profit > 0.0 {
+                stats.wins += 1;
+                stats.win_sum += profit;
+            } else if profit < 0.0 {
+                stats.losses += 1;
+                stats.loss_sum -= profit;
+            }
+            stats.streak = if profit < 0.0 { stats.streak + 1 } else { 0 };
+            stats.max_streak = stats.max_streak.max(stats.streak);
+        }
+        stats
+    }
+
+    fn per_position(&self, sum: f64) -> Option<f64> {
+        (self.count > 0).then(|| sum / self.count as f64)
+    }
+
+    fn sqn(&self) -> Option<f64> {
+        if self.count < 2 {
+            return None;
+        }
+        let n = self.count as f64;
+        let average = self.return_sum / n;
+        let variance = (self.return_square_sum - n * average * average) / (n - 1.0);
+        (variance > 0.0).then(|| n.sqrt() * average / variance.sqrt())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Underwater {
     pub longest: usize,
     pub recovery: Option<usize>,
@@ -128,7 +189,7 @@ fn years(dates: &[Date]) -> Option<f64> {
     }
 }
 
-pub fn metrics(simulation: &Simulation, capital: f64, periods_per_year: f64) -> Metrics {
+pub fn metrics(simulation: &Simulation, capital: f64, periods_per_year: f64, depth: &[f64], months: &[MonthlyReturn]) -> Metrics {
     let end_equity = simulation.equity.last().copied().unwrap_or(capital);
     let total_return = end_equity / capital - 1.0;
     let span = years(&simulation.dates);
@@ -152,24 +213,12 @@ pub fn metrics(simulation: &Simulation, capital: f64, periods_per_year: f64) -> 
     } else {
         (None, None)
     };
-    let depth = drawdown(&simulation.equity);
     let max_drawdown = depth.iter().copied().fold(0.0, f64::max);
-    let underwater = underwater(&depth);
-    let invested: Vec<f64> = simulation.equity.iter().zip(&simulation.cash).filter(|(e, _)| **e > 0.0).map(|(e, c)| (e - c) / e).collect();
+    let underwater = underwater(depth);
+    let (invested_sum, invested_bars) = simulation.equity.iter().zip(&simulation.cash).filter(|(e, _)| **e > 0.0).fold((0.0, 0usize), |(sum, n), (e, c)| (sum + (e - c) / e, n + 1));
     let bought: f64 = simulation.trades.iter().map(|t| t.paid).sum();
     let average_equity = (!simulation.equity.is_empty()).then(|| mean(&simulation.equity)).filter(|e| *e > 0.0);
-    let positions = closed_positions(&simulation.trades);
-    let position_returns: Vec<f64> = positions.iter().map(Position::return_rate).collect();
-    let position_profits: Vec<f64> = positions.iter().map(Position::profit).collect();
-    let position_wins: Vec<f64> = position_profits.iter().copied().filter(|p| *p > 0.0).collect();
-    let position_losses: Vec<f64> = position_profits.iter().filter(|p| **p < 0.0).map(|p| -p).collect();
-    let mut streak = 0;
-    let mut max_consecutive_losses = 0;
-    for profit in &position_profits {
-        streak = if *profit < 0.0 { streak + 1 } else { 0 };
-        max_consecutive_losses = max_consecutive_losses.max(streak);
-    }
-    let months = monthly(&simulation.dates, &simulation.equity, capital);
+    let stats = PositionStats::of(&closed_positions(&simulation.trades));
     let closed: Vec<&Trade> = simulation.trades.iter().filter(|t| t.is_closed()).collect();
     let wins: Vec<f64> = closed.iter().map(|t| t.profit()).filter(|p| *p > 0.0).collect();
     let losses: Vec<f64> = closed.iter().map(|t| -t.profit()).filter(|p| *p > 0.0).collect();
@@ -191,18 +240,18 @@ pub fn metrics(simulation: &Simulation, capital: f64, periods_per_year: f64) -> 
         average_bars_held: (!closed.is_empty()).then(|| closed.iter().map(|t| t.bars_held as f64).sum::<f64>() / closed.len() as f64),
         calmar: cagr.filter(|_| max_drawdown > 0.0).map(|c| c / max_drawdown),
         volatility: deviation.map(|d| d * scale),
-        exposure: (!invested.is_empty()).then(|| mean(&invested)),
+        exposure: (invested_bars > 0).then(|| invested_sum / invested_bars as f64),
         turnover: span.zip(average_equity).map(|(years, average)| bought / average / years),
-        positions: positions.len(),
-        position_win_rate: (!positions.is_empty()).then(|| position_wins.len() as f64 / positions.len() as f64),
-        expectancy: (!positions.is_empty()).then(|| mean(&position_profits)),
-        average_return: (!positions.is_empty()).then(|| mean(&position_returns)),
-        sqn: sample_std(&position_returns).map(|d| (position_returns.len() as f64).sqrt() * mean(&position_returns) / d),
-        average_win: (!position_wins.is_empty()).then(|| mean(&position_wins)),
-        average_loss: (!position_losses.is_empty()).then(|| mean(&position_losses)),
-        best_trade: position_returns.iter().copied().reduce(f64::max),
-        worst_trade: position_returns.iter().copied().reduce(f64::min),
-        max_consecutive_losses,
+        positions: stats.count,
+        position_win_rate: stats.per_position(stats.wins as f64),
+        expectancy: stats.per_position(stats.profit_sum),
+        average_return: stats.per_position(stats.return_sum),
+        sqn: stats.sqn(),
+        average_win: (stats.wins > 0).then(|| stats.win_sum / stats.wins as f64),
+        average_loss: (stats.losses > 0).then(|| stats.loss_sum / stats.losses as f64),
+        best_trade: stats.best,
+        worst_trade: stats.worst,
+        max_consecutive_losses: stats.max_streak,
         longest_drawdown_bars: underwater.longest,
         recovery_bars: underwater.recovery,
         monthly_win_rate: (!months.is_empty()).then(|| months.iter().filter(|m| m.value > 0.0).count() as f64 / months.len() as f64),
