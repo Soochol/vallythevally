@@ -135,6 +135,15 @@ impl Program {
         })
     }
 
+    pub fn series_used(&self) -> std::collections::BTreeSet<crate::builtins::SeriesField> {
+        (0..self.graph.len())
+            .filter_map(|i| match self.graph.node(self.graph.id_at(i)) {
+                crate::graph::Node::Series(field) | crate::graph::Node::SeriesIn(field, _) => Some(*field),
+                _ => None,
+            })
+            .collect()
+    }
+
     pub fn buy(&self) -> Option<&Action> {
         self.actions.iter().map(|a| &a.action).find(|a| matches!(a, Action::Buy { .. }))
     }

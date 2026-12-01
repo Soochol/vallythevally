@@ -174,6 +174,12 @@ fn series_name(field: SeriesField) -> &'static str {
         SeriesField::Close => "종가",
         SeriesField::Volume => "거래량",
         SeriesField::Value => "거래대금",
+        SeriesField::Kospi => "코스피 지수",
+        SeriesField::Kosdaq => "코스닥 지수",
+        SeriesField::MarketCap => "시가총액",
+        SeriesField::ProgramNet => "프로그램 순매수",
+        SeriesField::WhaleNet => "고래 순매수",
+        SeriesField::ViCount => "VI 발동 횟수",
     }
 }
 

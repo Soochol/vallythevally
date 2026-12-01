@@ -62,6 +62,7 @@ pub struct Stock<'a> {
     pub close: &'a [f64],
     pub volume: &'a [f64],
     pub value: &'a [f64],
+    pub market: Option<script::exec::MarketColumns<'a>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

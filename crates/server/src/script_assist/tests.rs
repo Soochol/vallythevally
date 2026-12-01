@@ -100,10 +100,10 @@ fn the_instructions_come_from_the_language_spec_and_leave_out_features_not_yet_b
     for taught in ["## 1. 한 장 예시", "## 3. 받는 문법", "### 4.1 이름을 밝혀 막는 다섯 가지", "## 5. 파이썬과 뜻이 다른 곳 세 가지", "## 6. 계열", "## 7. 내장 함수", "## 8. 전략 함수", "`import`는 쓸 수 없습니다", "미래참조입니다", "`defined(x)`"] {
         assert!(system.contains(taught), "지시문에 {taught:?}가 없다");
     }
-    for taught in ["`tf(period, 식)`", "`rank_top(x, n)`", "`rank_pct(x)`", "`universe(markets=", "`for i in range(3):`", "### 3.0 `for`·`if` 문장", "`add_position(", "`rebalance(", "`size_risk(", "`size_volatility(", "`fills(volume_share="] {
+    for taught in ["`tf(period, 식)`", "`rank_top(x, n)`", "`rank_pct(x)`", "`universe(markets=", "`for i in range(3):`", "### 3.0 `for`·`if` 문장", "`add_position(", "`rebalance(", "`size_risk(", "`size_volatility(", "`fills(volume_share=", "지수 종가", "`program_net`", "`market_cap`"] {
         assert!(system.contains(taught), "지시문에 {taught:?}가 없다");
     }
-    for later in ["## 9. 체결 규칙", "## 10. 한도", "## 13. LLM 지시문", "지수 종가", "program_net", "market_cap", "`obv`"] {
+    for later in ["## 9. 체결 규칙", "## 10. 한도", "## 13. LLM 지시문", "`obv`"] {
         assert!(!system.contains(later), "지시문에 아직 없는 기능이나 다른 절 {later:?}가 들어갔다");
     }
 }

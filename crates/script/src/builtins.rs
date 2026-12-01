@@ -6,10 +6,29 @@ pub enum SeriesField {
     Close,
     Volume,
     Value,
+    Kospi,
+    Kosdaq,
+    MarketCap,
+    ProgramNet,
+    WhaleNet,
+    ViCount,
 }
 
 impl SeriesField {
-    pub const ALL: [SeriesField; 6] = [SeriesField::Open, SeriesField::High, SeriesField::Low, SeriesField::Close, SeriesField::Volume, SeriesField::Value];
+    pub const ALL: [SeriesField; 12] = [
+        SeriesField::Open,
+        SeriesField::High,
+        SeriesField::Low,
+        SeriesField::Close,
+        SeriesField::Volume,
+        SeriesField::Value,
+        SeriesField::Kospi,
+        SeriesField::Kosdaq,
+        SeriesField::MarketCap,
+        SeriesField::ProgramNet,
+        SeriesField::WhaleNet,
+        SeriesField::ViCount,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -19,7 +38,25 @@ impl SeriesField {
             SeriesField::Close => "close",
             SeriesField::Volume => "volume",
             SeriesField::Value => "value",
+            SeriesField::Kospi => "kospi",
+            SeriesField::Kosdaq => "kosdaq",
+            SeriesField::MarketCap => "market_cap",
+            SeriesField::ProgramNet => "program_net",
+            SeriesField::WhaleNet => "whale_net",
+            SeriesField::ViCount => "vi_count",
         }
+    }
+
+    pub fn is_market(self) -> bool {
+        !matches!(self, SeriesField::Open | SeriesField::High | SeriesField::Low | SeriesField::Close | SeriesField::Volume | SeriesField::Value)
+    }
+
+    pub fn is_approximate(self) -> bool {
+        self == SeriesField::MarketCap
+    }
+
+    pub fn is_collected(self) -> bool {
+        matches!(self, SeriesField::ProgramNet | SeriesField::WhaleNet | SeriesField::ViCount)
     }
 
     pub fn from_name(name: &str) -> Option<SeriesField> {
@@ -253,7 +290,6 @@ pub(crate) fn shift_signature() -> &'static Signature {
 
 pub(crate) const BLOCKED_CALLS: [&str; 13] = ["open", "eval", "exec", "compile", "input", "print", "globals", "locals", "vars", "getattr", "setattr", "delattr", "__import__"];
 
-pub(crate) const NOT_YET_SERIES: [&str; 6] = ["kospi", "kosdaq", "program_net", "whale_net", "vi_count", "market_cap"];
 
 pub(crate) const TF: &str = "tf";
 

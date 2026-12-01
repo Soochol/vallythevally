@@ -76,6 +76,10 @@ function answer(source: string): BacktestResponse {
     stocks: 2400,
     survivorsOnly: true,
     delisted: 2,
+    badges: [
+      { kind: "approximate", series: "market_cap", message: "`market_cap`은 오늘 상장주식수에 그날 종가를 곱한 근사값입니다." },
+      { kind: "range", series: "program_net", message: "`program_net`는 수집을 시작한 2025-06-02부터 있어 실행 범위를 그날부터로 줄였습니다." },
+    ],
     params: params.map((p) => p.value),
     metrics: { startEquity: 1e8, endEquity: 1e8 * (1 + total), totalReturn: total, cagr: total / 2, maxDrawdown: 0.12, sharpe: 1.1, sortino: 1.4, trades: 321, openTrades: 3, winRate: 0.48, payoffRatio: 1.7, profitFactor: 1.3, averageBarsHeld: 9.5 },
     equity,
@@ -630,4 +634,12 @@ test("상태 줄은 판에 오른 상장폐지 종목 수와 그 전분이 빠�
   const survivors = page.locator(".bt-survivors");
   await expect(survivors).toHaveText(" · 상장폐지 2종목 포함(보존 뒤분만)");
   await expect(survivors).toHaveAttribute("title", /그 전 상장폐지분은 아직 없어/);
+});
+
+test("결과의 계열 배지를 상태 줄 아래에 종류와 설명으로 보인다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  await page.goto("/backtest");
+  const badges = page.getByRole("list", { name: "계열 배지" }).getByRole("listitem");
+  await expect(badges).toHaveText(["근사 market_cap", "범위 program_net"]);
+  await expect(badges.nth(1)).toHaveAttribute("title", /수집을 시작한 2025-06-02부터/);
 });

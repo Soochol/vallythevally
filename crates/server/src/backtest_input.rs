@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use backtest::cross::{CrossInput, rank_pct, rank_top};
 use backtest::{CrossValues, FrameInput, Stock, Strategy};
 use domain::KstDate;
-use script::exec::Column;
+use script::exec::{Column, MarketColumns};
 use script::plan::CrossKind;
 
 use crate::api::{ExcludeKind, Market};
@@ -11,6 +11,8 @@ use crate::backtest_run::{Columns, Stop, columns, date_of, domain_period};
 use crate::screener::memory::{Edition, PeriodBars};
 
 pub(crate) struct Prepared<'e> {
+    edition: &'e Edition,
+    market_needed: bool,
     pub(crate) bars: &'e PeriodBars,
     pub(crate) calendar: Vec<backtest::Date>,
     pub(crate) codes: Vec<String>,
@@ -26,16 +28,72 @@ struct Higher<'e> {
     last: Vec<KstDate>,
 }
 
+pub(crate) struct MarketData {
+    kospi: Vec<f64>,
+    kosdaq: Vec<f64>,
+    market_cap: Vec<f64>,
+    program_net: Vec<f64>,
+    whale_net: Vec<f64>,
+    vi_count: Vec<f64>,
+}
+
+impl MarketData {
+    fn of(edition: &Edition, stock: usize, cells: &[u32], last: &[KstDate], close: &[f64]) -> MarketData {
+        let index = |code: &str| cells.iter().map(|&c| edition.index_close(code, last[c as usize]).unwrap_or(f64::NAN)).collect();
+        let shares = edition.listed_shares(stock).map_or(f64::NAN, |s| s as f64);
+        let micro = edition.micro(stock);
+        let mut sums: [Vec<f64>; 3] = std::array::from_fn(|_| Vec::with_capacity(cells.len()));
+        let mut at = 0;
+        for &c in cells {
+            let end = last[c as usize];
+            let start = (c as usize).checked_sub(1).map(|p| last[p]);
+            while at < micro.len() && start.is_some_and(|s| micro[at].0 <= s) {
+                at += 1;
+            }
+            let mut total = [f64::NAN; 3];
+            while at < micro.len() && micro[at].0 <= end {
+                for (k, slot) in total.iter_mut().enumerate() {
+                    let v = micro[at].1[k];
+                    if !v.is_nan() {
+                        *slot = if slot.is_nan() { v } else { *slot + v };
+                    }
+                }
+                at += 1;
+            }
+            for (k, column) in sums.iter_mut().enumerate() {
+                column.push(total[k]);
+            }
+        }
+        let [program_net, whale_net, vi_count] = sums;
+        MarketData { kospi: index("001"), kosdaq: index("101"), market_cap: close.iter().map(|c| c * shares).collect(), program_net, whale_net, vi_count }
+    }
+
+    fn view(&self) -> MarketColumns<'_> {
+        MarketColumns { kospi: &self.kospi, kosdaq: &self.kosdaq, market_cap: &self.market_cap, program_net: &self.program_net, whale_net: &self.whale_net, vi_count: &self.vi_count }
+    }
+}
+
 pub(crate) struct StockData {
     pub(crate) columns: Columns,
-    frames: Vec<(script::program::Period, Columns, Vec<Option<u32>>)>,
+    market: Option<MarketData>,
+    frames: Vec<FrameData>,
+}
+
+struct FrameData {
+    period: script::program::Period,
+    columns: Columns,
+    market: Option<MarketData>,
+    visible: Vec<Option<u32>>,
 }
 
 impl StockData {
     pub(crate) fn frames(&self) -> Vec<FrameInput<'_>> {
         self.frames
             .iter()
-            .map(|(period, c, visible)| FrameInput { period: *period, open: &c.open, high: &c.high, low: &c.low, close: &c.close, volume: &c.volume, value: &c.value, visible })
+            .map(|f| {
+                let c = &f.columns;
+                FrameInput { period: f.period, open: &c.open, high: &c.high, low: &c.low, close: &c.close, volume: &c.volume, value: &c.value, market: f.market.as_ref().map(MarketData::view), visible: &f.visible }
+            })
             .collect()
     }
 }
@@ -81,7 +139,8 @@ pub(crate) fn prepare<'e>(edition: &'e Edition, strategy: &Strategy) -> Option<P
     }
     let exempt = (1u16 << ExcludeKind::Etf as u16) | (1u16 << ExcludeKind::Etn as u16);
     let sale_taxed = (0..codes.len()).map(|s| edition.stock_kind(s).is_none_or(|(_, kinds)| kinds & exempt == 0)).collect();
-    Some(Prepared { bars, calendar, codes, stocks, sale_taxed, base_last, higher })
+    let market_needed = strategy.program().series_used().iter().any(|f| f.is_market());
+    Some(Prepared { edition, market_needed, bars, calendar, codes, stocks, sale_taxed, base_last, higher })
 }
 
 pub(crate) fn visible(base_cells: &[u32], base_last: &[KstDate], higher_cells: &[u32], higher_last: &[KstDate]) -> Vec<Option<u32>> {
@@ -112,15 +171,19 @@ impl Prepared<'_> {
             .map(|h| {
                 let hrange = h.bars.range(stock);
                 let shown = visible(base_cells, &self.base_last, h.bars.cells(hrange.clone()), &h.last);
-                (h.period, columns(h.bars, hrange), shown)
+                let c = columns(h.bars, hrange.clone());
+                let market = self.market_needed.then(|| MarketData::of(self.edition, stock, h.bars.cells(hrange), &h.last, &c.close));
+                FrameData { period: h.period, columns: c, market, visible: shown }
             })
             .collect();
-        StockData { columns: columns(self.bars, range), frames }
+        let c = columns(self.bars, range);
+        let market = self.market_needed.then(|| MarketData::of(self.edition, stock, base_cells, &self.base_last, &c.close));
+        StockData { columns: c, market, frames }
     }
 
     pub(crate) fn stock<'a>(&'a self, stock: usize, data: &'a StockData) -> Stock<'a> {
         let c = &data.columns;
-        Stock { code: &self.codes[stock], days: self.days(stock), open: &c.open, high: &c.high, low: &c.low, close: &c.close, volume: &c.volume, value: &c.value }
+        Stock { code: &self.codes[stock], days: self.days(stock), open: &c.open, high: &c.high, low: &c.low, close: &c.close, volume: &c.volume, value: &c.value, market: data.market.as_ref().map(MarketData::view) }
     }
 }
 

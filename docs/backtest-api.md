@@ -58,6 +58,8 @@
 
 - 모든 실행에 `fills()` 기본값(거래량 5% 상한, 상·하한가 갇힘, 거래량 0 봉)이 적용된다. 코드에 `fills(...)`를 쓰면 그 값을 쓴다. 규칙은 [`strategy-python.md`](strategy-python.md) 8·9절이다.
 - 결과의 `ghost`는 같은 신호를 비용(`costs`)과 체결 제약을 끄고 돌린 수익곡선이다(환상 곡선). 화면은 수익곡선에 점선으로 겹치고 마지막 날 차이를 %p로 보인다. 상장폐지 종목은 스크리너 저장소의 상장 이력 표(`listing_history`)에 남아 백테스트 판에 오르고(스크리너에는 나오지 않는다), 결과의 `delisted`가 그 수다. 이력은 스키마 9로 올린 때부터 쌓이므로 그 전 상장폐지분이 빠진 동안 `survivorsOnly`는 참이고 화면이 배지로 알린다.
+- 결과의 `badges`는 쓰인 계열의 한계를 알린다. `approximate`는 `market_cap`(오늘 상장주식수로 계산), `range`는 `program_net`·`whale_net`·`vi_count`(수집 시작일부터라 실행 범위를 그날부터로 줄임), `missing`은 자료가 아직 없는 계열(지수 일봉 미저장, 수집 자료 없음)이다. 화면은 상태 줄 아래에 배지로 보인다.
+- 지수 일봉(`kospi`·`kosdaq`)은 스크리너 업데이트가 끝날 때 저장소 `index_daily`(스키마 10)에 받아 둔다. 코스피는 관측일 달력을 받는 같은 응답에서 저장한다.
 - 거래세는 매도일의 법정 세율표(D9, [`strategy-python.md`](strategy-python.md) 8절 `costs`)를 기본으로 쓰고, `costs(tax=)`를 쓰면 그 값으로 덮어쓴다. ETF·ETN은 법정 세율이 0이다.
 
 ## 조건식에서 열기 `POST /api/backtest/from-screen`

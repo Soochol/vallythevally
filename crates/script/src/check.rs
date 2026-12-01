@@ -199,7 +199,6 @@ fn reserved(name: &str) -> bool {
         || name == builtins::TF
         || name == builtins::SIZE_RISK
         || name == builtins::SIZE_VOLATILITY
-        || builtins::NOT_YET_SERIES.contains(&name)
         || builtins::NOT_YET_FUNCTIONS.contains(&name)
         || builtins::BLOCKED_CALLS.contains(&name)
 }
@@ -812,9 +811,6 @@ impl<'m> Checker<'m> {
             };
             return self.add(node, Ty::Series, span).map(Value::Expr);
         }
-        if builtins::NOT_YET_SERIES.contains(&name) {
-            return self.fail(span, Category::NotYet, format!("계열 {} 아직 지원하지 않는 기능입니다.", topic(name)));
-        }
         if builtins::BLOCKED_CALLS.contains(&name) {
             return self.fail(span, Category::Blocked(Blocked::Escape), format!("{} 쓸 수 없습니다. 전략 코드는 파일·네트워크에 닿거나 다른 코드를 실행할 수 없습니다.", topic(name)));
         }
@@ -1103,7 +1099,7 @@ impl<'m> Checker<'m> {
                 if builtins::NOT_YET_FUNCTIONS.contains(&name.as_str()) {
                     return self.fail(callee.span, Category::NotYet, format!("{} 아직 지원하지 않는 기능입니다.", topic(name)));
                 }
-                if SeriesField::from_name(name).is_some() || builtins::NOT_YET_SERIES.contains(&name.as_str()) {
+                if SeriesField::from_name(name).is_some() {
                     return self.fail(callee.span, Category::Invalid, format!("{} 계열이라 부를 수 없습니다. 괄호 없이 씁니다.", topic(name)));
                 }
                 if name == "range" {

@@ -183,10 +183,18 @@ fn parse_krx_daily_row(r: &ChartRow) -> Result<KrxDailyRow, WireError> {
     Ok(KrxDailyRow { day: bar.bucket.start().kst_date(), ohlcv: bar.ohlcv, traded: MillionWon(unsigned(&r.trde_prica)?) })
 }
 
-pub fn index_days(body: IndexDailyChartResponse) -> Result<Vec<KstDate>, WireError> {
-    let mut days = body.into_rows().iter().rev().map(|r| KstDate::parse_yyyymmdd(&r.dt).ok_or_else(|| WireError(format!("날짜가 아닙니다: {:?}", r.dt)))).collect::<Result<Vec<_>, _>>()?;
-    days.dedup();
-    Ok(days)
+pub fn index_closes(body: IndexDailyChartResponse) -> Result<Vec<(KstDate, u64)>, WireError> {
+    let mut closes = body
+        .into_rows()
+        .iter()
+        .rev()
+        .map(|r| {
+            let day = KstDate::parse_yyyymmdd(&r.dt).ok_or_else(|| WireError(format!("날짜가 아닙니다: {:?}", r.dt)))?;
+            Ok((day, index_price(&r.cur_prc)?.centi()))
+        })
+        .collect::<Result<Vec<_>, WireError>>()?;
+    closes.dedup_by_key(|(day, _)| *day);
+    Ok(closes)
 }
 
 fn spanning(o: Price, h: Price, l: Price, c: Price, v: Volume) -> Ohlcv {

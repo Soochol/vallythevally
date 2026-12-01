@@ -94,6 +94,7 @@ pub struct FrameInput<'a> {
     pub close: &'a [f64],
     pub volume: &'a [f64],
     pub value: &'a [f64],
+    pub market: Option<script::exec::MarketColumns<'a>>,
     pub visible: &'a [Option<u32>],
 }
 
@@ -171,10 +172,21 @@ pub struct Strategy {
     hold: Option<ExprId>,
 }
 
+fn with_market<'b>(bars: Bars<'b>, market: Option<script::exec::MarketColumns<'b>>) -> Result<Bars<'b>, ExecError> {
+    match market {
+        Some(market) => bars.with_market(market),
+        None => Ok(bars),
+    }
+}
+
+fn stock_bars<'b>(stock: &Stock<'b>) -> Result<Bars<'b>, ExecError> {
+    with_market(Bars::new(stock.open, stock.high, stock.low, stock.close, stock.volume, stock.value)?, stock.market)
+}
+
 fn prepared<'p, 'b>(program: &'p Program, plan: &'p Plan, bars: Bars<'b>, frames: &[FrameInput<'b>], params: &[(ParamId, f64)]) -> Result<Evaluation<'p, 'b>, ExecError> {
     let mut evaluation = Evaluation::new(program, plan, bars);
     for frame in frames {
-        evaluation.add_frame(frame.period, Bars::new(frame.open, frame.high, frame.low, frame.close, frame.volume, frame.value)?, frame.visible)?;
+        evaluation.add_frame(frame.period, with_market(Bars::new(frame.open, frame.high, frame.low, frame.close, frame.volume, frame.value)?, frame.market)?, frame.visible)?;
     }
     for &(id, value) in params {
         evaluation.set_param(id, value)?;
@@ -376,7 +388,7 @@ impl Strategy {
     }
 
     pub fn signals_in(&self, stock: &Stock, frames: &[FrameInput], provided: &[Column]) -> Result<Signals, StrategyError> {
-        let bars = Bars::new(stock.open, stock.high, stock.low, stock.close, stock.volume, stock.value)?;
+        let bars = stock_bars(stock)?;
         let mut evaluation = prepared(&self.program, &self.plan, bars, frames, &self.params)?;
         for (node, column) in self.cross.iter().zip(provided) {
             evaluation.provide(node.id, column.clone());
@@ -386,7 +398,7 @@ impl Strategy {
     }
 
     pub fn cross_values(&self, stock: &Stock, frames: &[FrameInput]) -> Result<CrossValues, StrategyError> {
-        let bars = Bars::new(stock.open, stock.high, stock.low, stock.close, stock.volume, stock.value)?;
+        let bars = stock_bars(stock)?;
         let mut evaluation = prepared(&self.program, &self.plan, bars, frames, &self.params)?;
         evaluation.run_before_cross()?;
         let len = stock.close.len();
@@ -408,7 +420,7 @@ impl Strategy {
     }
 
     pub fn sweep_signals(&self, stock: &Stock, frames: &[FrameInput], cells: &[Vec<(ParamId, f64)>]) -> Vec<Result<Signals, StrategyError>> {
-        let bars = match Bars::new(stock.open, stock.high, stock.low, stock.close, stock.volume, stock.value) {
+        let bars = match stock_bars(stock) {
             Ok(bars) => bars,
             Err(e) => return cells.iter().map(|_| Err(StrategyError::Exec(e.clone()))).collect(),
         };

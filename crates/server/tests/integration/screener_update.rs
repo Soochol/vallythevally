@@ -400,7 +400,7 @@ async fn a_store_left_by_a_schema_version_with_no_upgrade_path_starts_empty() {
     let fake = ScriptedTransport::new();
     let today = day(2026, 11, 6);
     let market = KrxMarket::sample(today);
-    for version in [3, 10] {
+    for version in [3, 11] {
         let tmp = tempfile::tempdir().unwrap();
         update_once(&fake, tmp.path(), &market, &at(today, "2030"), false).await;
 
@@ -523,7 +523,7 @@ async fn a_schema_4_store_keeps_its_daily_bars_and_history_and_is_listed_with_sh
 
     let kept: Vec<(String, String, Option<u64>)> =
         market.stocks.iter().map(|s| (s.code.clone(), if s.market_code == "10" { "kosdaq" } else { "kospi" }.to_owned(), s.listed_shares)).collect();
-    assert_eq!(stored_listing(upgraded.path()), (9, kept), "listed에 상장주식수와 시장이 찬다. 상장주식수가 없는 종목은 비워 둔다");
+    assert_eq!(stored_listing(upgraded.path()), (10, kept), "listed에 상장주식수와 시장이 찬다. 상장주식수가 없는 종목은 비워 둔다");
 }
 
 #[tokio::test]
@@ -1254,4 +1254,24 @@ async fn a_run_after_the_stock_list_arrives_but_before_the_start_fills_the_store
     let (status, summary) = call(Request::get("/api/screener/status").body(Body::empty()).unwrap()).await;
     assert_eq!((status, summary["fullHistory"].clone()), (200, json!({"done": 10, "total": 10})));
     assert_eq!(count(&fake.calls(), "ka10081"), 0);
+}
+
+#[tokio::test]
+async fn an_update_stores_the_kospi_and_kosdaq_daily_closes_without_asking_kospi_twice() {
+    let fake = ScriptedTransport::new();
+    let today = day(2026, 11, 6);
+    let market = KrxMarket::sample(today);
+    let tmp = tempfile::tempdir().unwrap();
+    let (_, calls) = update_once(&fake, tmp.path(), &market, &at(today, "2030"), false).await;
+    let asked = |code: &str| calls.iter().filter(|c| c.api_id == "ka20006" && c.body["inds_cd"] == code && c.next_key.is_none()).count();
+    let conn = duckdb::Connection::open(tmp.path().join("run/screener.duckdb")).unwrap();
+    let stored = |code: &str| -> (u32, Option<i32>) { conn.query_row("SELECT count(*), max(day) FROM index_daily WHERE index_code = ?", [code], |row| Ok((row.get(0)?, row.get(1)?))).unwrap() };
+    let calendar_days: u32 = conn.query_row("SELECT count(*) FROM calendar", [], |row| row.get(0)).unwrap();
+    let (kospi, kospi_last) = stored("001");
+    let (kosdaq, _) = stored("101");
+    assert!(kospi >= calendar_days && kospi > 0, "코스피 종가는 관측일 달력과 같은 응답에서 저장한다: {kospi} / {calendar_days}");
+    assert!(kosdaq > 0, "코스닥 종가를 받아 저장한다");
+    assert!(kospi_last.is_some());
+    assert_eq!(asked("001"), 3, "켤 때, 업데이트의 최근 달력, 관측일 달력 거슬러 받기. 지수 저장이 코스피를 다시 묻지 않는다");
+    assert_eq!(asked("101"), 1);
 }

@@ -12,7 +12,7 @@ use crate::bars::BarError;
 use crate::kiwoom::api::{DailyChart, IndexDailyChart, StockQuotes};
 use crate::kiwoom::error::{Failure, Surface};
 use crate::kiwoom::rest::{ContKey, KiwoomError, MergeScope, Priority};
-use crate::kiwoom::wire::{KrxDayQuote, index_days, parse_krx_daily, parse_krx_quotes};
+use crate::kiwoom::wire::{KrxDayQuote, index_closes, parse_krx_daily, parse_krx_quotes};
 
 const IN_FLIGHT: usize = 2;
 const MAX_HISTORY_PAGES: usize = 100;
@@ -104,7 +104,9 @@ impl Screener {
         let mut unavailable = self.recent(id, target, calendar.last_before(target)).await?;
         let handled = self.refetch(id, target, &unavailable, true, false).await?;
         unavailable.extend(handled);
-        self.backfill(id, target, &unavailable).await
+        let backfilled = self.backfill(id, target, &unavailable).await;
+        self.store_indexes(target).await;
+        backfilled
     }
 
     async fn store_calendar(&self, recent: &Calendar, target: KstDate) -> Result<(), BarError> {
@@ -113,13 +115,60 @@ impl Screener {
             return Ok(());
         }
         let recent_reaches_stored = stored_through.is_some_and(|last| recent.days.first().is_some_and(|first| *first <= last));
-        let mut days = if recent_reaches_stored { recent.days.clone() } else { self.kospi_days_back_to(stored_through).await? };
+        let mut days = if recent_reaches_stored {
+            recent.days.clone()
+        } else {
+            let mut closes = self.kospi_days_back_to(stored_through).await?;
+            closes.retain(|(day, _)| *day <= target);
+            let days = closes.iter().map(|(day, _)| *day).collect();
+            let name = IndexCode::KOSPI.as_str().to_string();
+            self.with_store(move |s| s.write_index_days(&name, &closes)).await?;
+            days
+        };
         days.retain(|d| *d <= target && stored_through.is_none_or(|last| *d > last));
         tracing::info!(count = days.len(), "코스피 일봉 날짜를 관측일 달력에 덧붙입니다");
         Ok(self.with_store(move |s| s.extend_calendar(&days)).await?)
     }
 
-    async fn kospi_days_back_to(&self, stored_through: Option<KstDate>) -> Result<Vec<KstDate>, BarError> {
+    async fn store_indexes(&self, target: KstDate) {
+        for code in [IndexCode::KOSPI, IndexCode::KOSDAQ] {
+            if let Err(error) = self.store_index(code, target).await {
+                tracing::warn!(index = code.as_str(), %error, "지수 일봉을 저장하지 못했습니다. 백테스트의 kospi·kosdaq 계열은 다음 업데이트까지 그만큼 비어 있습니다");
+            }
+        }
+    }
+
+    async fn store_index(&self, code: IndexCode, target: KstDate) -> Result<(), BarError> {
+        let name = code.as_str().to_string();
+        let stored = self.with_store({
+            let name = name.clone();
+            move |s| s.index_last_day(&name)
+        }).await?;
+        if stored.is_some_and(|last| last >= target) {
+            return Ok(());
+        }
+        let key = SeriesKey { feed: Feed::Index(code), period: Period::Day };
+        let base = self.clock.now().kst_date();
+        let mut closes = Vec::new();
+        let mut cont = None;
+        for _ in 0..MAX_HISTORY_PAGES {
+            let page = self.bars.source().chart_page(key, base, cont, Priority::Background, MergeScope::default()).await?;
+            let reaches_stored = stored.is_some_and(|last| page.bars.first().is_some_and(|bar| bar.bucket.start().kst_date() <= last));
+            let exhausted = page.bars.is_empty();
+            closes.extend(page.bars.iter().map(|bar| (bar.bucket.start().kst_date(), bar.ohlcv.close().centi())));
+            cont = page.next;
+            if reaches_stored || exhausted || cont.is_none() {
+                break;
+            }
+        }
+        closes.retain(|(day, _)| *day <= target && stored.is_none_or(|last| *day > last));
+        closes.sort_by_key(|(day, _)| *day);
+        closes.dedup_by_key(|(day, _)| *day);
+        tracing::info!(index = %name, count = closes.len(), "지수 일봉 종가를 저장합니다");
+        Ok(self.with_store(move |s| s.write_index_days(&name, &closes)).await?)
+    }
+
+    async fn kospi_days_back_to(&self, stored_through: Option<KstDate>) -> Result<Vec<(KstDate, u64)>, BarError> {
         if self.kiwoom.kis_receiving_instead().is_none() {
             return self.kiwoom_kospi_days_back_to(stored_through).await;
         }
@@ -129,32 +178,32 @@ impl Screener {
         let mut cont = None;
         for _ in 0..MAX_HISTORY_PAGES {
             let page = self.bars.source().chart_page(key, base, cont, Priority::Background, MergeScope::default()).await?;
-            let days: Vec<KstDate> = page.bars.iter().map(|bar| bar.bucket.start().kst_date()).collect();
-            let reaches_stored = stored_through.is_some_and(|last| days.first().is_some_and(|oldest| *oldest <= last));
+            let days: Vec<(KstDate, u64)> = page.bars.iter().map(|bar| (bar.bucket.start().kst_date(), bar.ohlcv.close().centi())).collect();
+            let reaches_stored = stored_through.is_some_and(|last| days.first().is_some_and(|(oldest, _)| *oldest <= last));
             pages.push(days);
             cont = page.next;
             if reaches_stored || cont.is_none() {
-                let mut days: Vec<KstDate> = pages.into_iter().rev().flatten().collect();
-                days.dedup();
+                let mut days: Vec<(KstDate, u64)> = pages.into_iter().rev().flatten().collect();
+                days.dedup_by_key(|(day, _)| *day);
                 return Ok(days);
             }
         }
         Err(BarError::Internal(format!("코스피 일봉이 {MAX_HISTORY_PAGES}페이지를 넘어 관측일 달력 받기를 멈췄습니다")))
     }
 
-    async fn kiwoom_kospi_days_back_to(&self, stored_through: Option<KstDate>) -> Result<Vec<KstDate>, BarError> {
+    async fn kiwoom_kospi_days_back_to(&self, stored_through: Option<KstDate>) -> Result<Vec<(KstDate, u64)>, BarError> {
         let req = IndexDailyChart::new(IndexCode::KOSPI, self.clock.now().kst_date());
         let mut pages = Vec::new();
         let mut cont = None;
         for _ in 0..MAX_HISTORY_PAGES {
             let page = self.kiwoom.rest()?.call(&req, cont.as_ref(), Priority::Background, MergeScope::default()).await?;
-            let days = index_days(page.body).map_err(|e| BarError::Internal(format!("코스피 일봉 응답을 읽지 못했습니다: {e}")))?;
-            let reaches_stored = stored_through.is_some_and(|last| days.first().is_some_and(|oldest| *oldest <= last));
+            let days = index_closes(page.body).map_err(|e| BarError::Internal(format!("코스피 일봉 응답을 읽지 못했습니다: {e}")))?;
+            let reaches_stored = stored_through.is_some_and(|last| days.first().is_some_and(|(oldest, _)| *oldest <= last));
             pages.push(days);
             cont = page.next;
             if reaches_stored || cont.is_none() {
-                let mut days: Vec<KstDate> = pages.into_iter().rev().flatten().collect();
-                days.dedup();
+                let mut days: Vec<(KstDate, u64)> = pages.into_iter().rev().flatten().collect();
+                days.dedup_by_key(|(day, _)| *day);
                 return Ok(days);
             }
         }

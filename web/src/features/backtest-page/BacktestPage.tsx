@@ -425,10 +425,13 @@ function ComparePanel({ pinned, result, onUnpin }: { pinned: Pinned; result: Bac
   );
 }
 
+const BADGE_LABEL: Record<BacktestResult["badges"][number]["kind"], string> = { approximate: "근사", range: "범위", missing: "자료 없음" };
+
 function Status({ phase, result, cached, failure }: { phase: string; result: BacktestResult | null; cached: boolean; failure: string | null }) {
   if (phase === "failed" && failure) return <p className="bt-banner bt-banner-danger" role="alert">{failure}</p>;
   if (!result) return <p className="bt-muted" role="status">{phase === "running" ? "계산 중…" : "코드를 고치면 바로 다시 계산합니다."}</p>;
   return (
+    <>
     <p className="bt-muted bt-num" role="status" data-phase={phase}>
       {phase === "running" ? "다시 계산 중… · " : ""}
       {result.stocks.toLocaleString("ko-KR")}종목 · {result.period} · {result.firstDay ?? "—"} ~ {result.lastDay ?? "—"} · {cached ? "캐시" : `${result.elapsedMs}ms`}
@@ -438,6 +441,16 @@ function Status({ phase, result, cached, failure }: { phase: string; result: Bac
         </span>
       )}
     </p>
+    {result.badges.length > 0 && (
+      <ul className="bt-badges" aria-label="계열 배지">
+        {result.badges.map((badge) => (
+          <li key={badge.series} className="bt-series-badge" data-kind={badge.kind} title={badge.message}>
+            <b>{BADGE_LABEL[badge.kind]}</b> {badge.series}
+          </li>
+        ))}
+      </ul>
+    )}
+    </>
   );
 }
 
