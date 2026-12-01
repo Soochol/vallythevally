@@ -39,6 +39,7 @@ pub(crate) struct KeySlot {
     pub credential: Credential,
     pub limits: RateWindows,
     pub verified_account: Option<BrokerAccountNo>,
+    pub claimed_account: Option<BrokerAccountNo>,
 }
 
 fn route_of(slot: &KeySlot) -> Route {
@@ -158,8 +159,8 @@ impl Actor {
         self.keys.iter_mut().find(|slot| slot.fingerprint == *fingerprint).map(|slot| &mut slot.limits)
     }
 
-    pub(crate) fn key_routes(&self) -> Vec<(Broker, String, Route)> {
-        self.keys.iter().map(|slot| (slot.broker, slot.label.clone(), route_of(slot))).collect()
+    pub(crate) fn key_routes(&self) -> Vec<(Broker, String, Route, Option<BrokerAccountNo>)> {
+        self.keys.iter().map(|slot| (slot.broker, slot.label.clone(), route_of(slot), slot.claimed_account.clone())).collect()
     }
 
     pub(crate) fn routes(&self, target: &BrokerAccountRef) -> Vec<Route> {

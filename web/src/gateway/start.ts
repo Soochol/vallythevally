@@ -4,7 +4,7 @@ import { browserDeviceSigner, fetchTicket } from "../feed/ticket";
 import { GatewayClient, type GatewayWorkerLink } from "./client";
 import { readGatewaySocketUrl } from "./config";
 import { GatewayHub } from "./hub";
-import { GatewayOrders } from "./orders";
+import { browserCommands, GatewayOrders } from "./orders";
 import { type GatewayTabMessage, type GatewayWorkerMessage, TAB_HEARTBEAT_MS } from "./protocol";
 import { browserGatewayDeps } from "./socket";
 
@@ -60,7 +60,7 @@ export function startGateway(url: string): GatewayRuntime {
   const signer = browserDeviceSigner();
   const link = typeof SharedWorker === "function" ? sharedWorkerLink() : inPageLink();
   const client = new GatewayClient(link, async () => ({ url, ticket: (await fetchTicket(signer, "gw")).ticket }), browserPageLife());
-  return { client, orders: new GatewayOrders({ gateway: client, signer, now: () => Date.now(), nameOf: cachedNames() }) };
+  return { client, orders: new GatewayOrders({ gateway: client, commands: browserCommands(), signer, now: () => Date.now(), nameOf: cachedNames() }) };
 }
 
 let runtime: GatewayRuntime | null | undefined;

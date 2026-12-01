@@ -6,7 +6,7 @@ import type { SignedOrder } from "../api/generated/contract/SignedOrder";
 import { ApiRequestError } from "../api/http";
 import type { DeviceSigner } from "../feed/ticket";
 import { GatewayUnanswered } from "./client";
-import { GatewayOrders, NOT_CONNECTED_TEXT, targetOf } from "./orders";
+import { batchCommandId, type CommandStore, GatewayOrders, memoryCommands, NOT_CONNECTED_TEXT, targetOf } from "./orders";
 
 const KIWOOM_REF = "kiwoom:1234567890";
 const KIS_REF = "kis:12345678-01";
@@ -27,17 +27,19 @@ const signer: DeviceSigner = {
   sign: async () => new Uint8Array(64).fill(1),
 };
 
-function harness(answer: (call: GatewayCall) => GatewayOutcome | "unanswered") {
+function harness(answer: (call: GatewayCall) => GatewayOutcome | "unanswered" | "lost", commands: CommandStore = memoryCommands()) {
   const calls: GatewayCall[] = [];
   const orders = new GatewayOrders({
     gateway: {
       call: async (call) => {
         calls.push(call);
         const outcome = answer(call);
-        if (outcome === "unanswered") throw new GatewayUnanswered();
+        if (outcome === "unanswered") throw new GatewayUnanswered(false);
+        if (outcome === "lost") throw new GatewayUnanswered(true);
         return outcome;
       },
     },
+    commands,
     signer,
     now: () => 1_764_460_800_000,
     nameOf: async (code) => (code === "005930" ? "삼성전자" : code),
@@ -157,5 +159,59 @@ describe("게이트웨이 주문 어댑터", () => {
     await orders.switchOrders({ enabled: true, confirmAccountTail: "01", keyId: KIS_REF });
     const switched = calls.find((call) => call.type === "order_switch");
     expect(switched).toMatchObject({ type: "order_switch", switch: { enabled: true, signedAtMs: 1_764_460_800_000 } });
+  });
+
+  test("보낸 뒤 끊긴 주문은 unknown으로 남아 모든 탭의 새 주문·정정·취소를 막고, 같은 명령의 다시 보내기만 허락한다", async () => {
+    const shared = memoryCommands();
+    const open: GatewayReply = { type: "open_orders", items: [{ orderNo: "0000555", symbol: "005930", side: "buy", price: { kind: "limit", price: 70000 }, quantity: 10, remainingQuantity: 4, placedAtMs: 0 }] };
+    const replies: (GatewayOutcome | "lost")[] = ["lost"];
+    const first = harness((call) => (call.type === "open_orders" ? ok(open) : replies.shift() ?? ok({ type: "order_accepted", orderNo: "0000901", duplicate: true })), shared);
+    const lost = await first.orders.place(place).catch((e: unknown) => e);
+    expect((lost as ApiRequestError).code).toBe("network");
+    const other = harness(() => ok({ type: "order_accepted", orderNo: "0000999", duplicate: false }), shared);
+    expect((await other.orders.commands(KIWOOM_REF)).blocked).toBe(true);
+    expect((await other.orders.place({ ...place, commandId: "cmd-other-tab-000001" })).reason).toBe("unknown_pending");
+    await first.orders.openOrders(KIWOOM_REF);
+    expect((await first.orders.modify({ account: KIWOOM_REF, commandId: "cmd-modify-blocked-1", orderNo: "0000555", price: 70100, confirmHighValue: false })).reason).toBe("unknown_pending");
+    expect((await first.orders.cancel({ account: KIWOOM_REF, commandId: "cmd-cancel-blocked-1", orderNo: "0000555" })).reason).toBe("unknown_pending");
+    expect(other.sentOrders()).toHaveLength(0);
+    const again = await first.orders.place(place);
+    expect([again.state, again.orderNo]).toEqual(["accepted", "0000901"]);
+    expect(first.sentOrders().map((o) => o.idempotencyKey)).toEqual([place.commandId, place.commandId]);
+  });
+
+  test("보내지 못한 주문은 막지 않는다", async () => {
+    const { orders } = harness(() => "unanswered");
+    await orders.place(place).catch(() => null);
+    expect((await orders.commands(KIWOOM_REF)).blocked).toBe(false);
+  });
+
+  test("다시 보내기는 처음 서명한 명령을 그대로 싣고, 멱등 키 충돌은 unknown이다", async () => {
+    const items = [{ orderNo: "0000555", symbol: "005930", side: "buy" as const, price: { kind: "limit" as const, price: 70000 }, quantity: 10, remainingQuantity: 4, placedAtMs: 0 }];
+    const replies: (GatewayOutcome | "unanswered")[] = ["unanswered", err("idempotency_conflict")];
+    const { orders, sentOrders } = harness((call) => (call.type === "open_orders" ? ok({ type: "open_orders", items }) : replies.shift()!));
+    await orders.openOrders(KIWOOM_REF);
+    const modify = { account: KIWOOM_REF, commandId: "cmd-modify-retry-001", orderNo: "0000555", price: 70500, confirmHighValue: false };
+    await orders.modify(modify).catch(() => null);
+    items[0]!.remainingQuantity = 2;
+    await orders.openOrders(KIWOOM_REF);
+    expect((await orders.modify(modify)).state).toBe("unknown");
+    expect(sentOrders().map((o) => (o.command.type === "amend" ? o.command.quantity : null))).toEqual([4, 4]);
+  });
+
+  test("일괄 취소의 멱등 키는 주문번호에서 나와 미체결 순서가 바뀌어도 같은 주문에 같은 키다", async () => {
+    const a = await batchCommandId("batch-00000000-0000-0000-0000-000000000001", "0000555");
+    const b = await batchCommandId("batch-00000000-0000-0000-0000-000000000001", "0000556");
+    expect(a).not.toBe(b);
+    expect(a).toBe(await batchCommandId("batch-00000000-0000-0000-0000-000000000001", "0000555"));
+    expect(a).toMatch(/^batch-[A-Za-z0-9_-]{43}$/);
+  });
+
+  test("주문을 켤 때는 끝자리 확인이 꼭 있어야 한다", async () => {
+    const { orders, calls } = harness(() => ok(ACCOUNTS));
+    await expect(orders.switchOrders({ enabled: true, confirmAccountTail: null })).rejects.toBeInstanceOf(ApiRequestError);
+    expect(calls.some((call) => call.type === "order_switch")).toBe(false);
+    await orders.switchOrders({ enabled: false, confirmAccountTail: null });
+    expect(calls.some((call) => call.type === "order_switch")).toBe(true);
   });
 });

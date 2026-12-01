@@ -123,7 +123,7 @@ describe("게이트웨이 연결 워커", () => {
     expect(new Set(sockets[0]!.sent.map((r) => r.id)).size).toBe(2);
     sockets[0]!.answer(1);
     expect(a.replies()).toHaveLength(0);
-    expect(b.replies()).toEqual([{ type: "reply", callId: 7, outcome: { status: "ok", reply: { type: "done" } } }]);
+    expect(b.replies()).toEqual([{ type: "reply", callId: 7, outcome: { status: "ok", reply: { type: "done" } }, sent: true }]);
   });
 
   test("Actor가 없으면(4404) 요청을 not_connected로 답하고, 금고 연결 알림이나 30초 뒤에만 다시 붙는다", () => {
@@ -156,7 +156,7 @@ describe("게이트웨이 연결 워커", () => {
     expect(first.sent.map((r) => r.call)).toEqual([{ type: "watch_account", target: KIWOOM }]);
     hub.receive(a, { type: "call", callId: 3, call: { type: "open_orders", target: KIWOOM } });
     first.on.close(1006);
-    expect(a.replies()).toEqual([{ type: "reply", callId: 3, outcome: null }]);
+    expect(a.replies()).toEqual([{ type: "reply", callId: 3, outcome: null, sent: true }]);
     expect(hub.linkState()).toBe("closed");
     advance(RECONNECT_DELAYS_MS[0]);
     expect(a.ticketAsks()).toBe(2);
@@ -170,7 +170,7 @@ describe("게이트웨이 연결 워커", () => {
     hub.receive(a, { type: "state", visible: true, watches: [] });
     hub.receive(a, { type: "call", callId: 4, call: { type: "accounts" } });
     advance(UNSENT_CALL_WAIT_MS);
-    expect(a.replies()).toEqual([{ type: "reply", callId: 4, outcome: null }]);
+    expect(a.replies()).toEqual([{ type: "reply", callId: 4, outcome: null, sent: false }]);
     ticket(a);
     sockets.at(-1)!.greet();
     expect(sockets.at(-1)!.sent).toHaveLength(0);
@@ -215,5 +215,37 @@ describe("게이트웨이 연결 워커", () => {
     expect(a.ticketAsks()).toBe(1);
     advance(RECONNECT_DELAYS_MS[0]);
     expect(a.ticketAsks()).toBe(2);
+  });
+
+  test("쓸려 나가는 탭의 요청에도 답하고, 숨은 탭은 오래 조용해도 바로 쓸려 나가지 않는다", () => {
+    const { hub, advance, open } = harness();
+    const a = new Tab();
+    hub.receive(a, { type: "state", visible: false, watches: [] });
+    const socket = open(a);
+    hub.receive(a, { type: "call", callId: 9, call: { type: "accounts" } });
+    advance(60_000);
+    hub.sweep();
+    expect(socket.closed).toBe(false);
+    advance(TAB_SILENCE_MS);
+    hub.sweep();
+    expect(a.replies()).toEqual([{ type: "reply", callId: 9, outcome: null, sent: true }]);
+    expect(socket.closed).toBe(true);
+  });
+
+  test("끊긴 동안 내린 구독은 다시 붙을 때 내리고, 금고가 다시 연결하면 구독을 다시 보낸다", () => {
+    const { hub, advance, open } = harness();
+    const a = new Tab();
+    hub.receive(a, { type: "state", visible: true, watches: [KIWOOM, KIS] });
+    const first = open(a);
+    first.on.close(1006);
+    hub.receive(a, { type: "state", visible: true, watches: [KIWOOM] });
+    advance(RECONNECT_DELAYS_MS[0]);
+    const second = open(a);
+    expect(second.sent.map((r) => r.call)).toEqual([
+      { type: "unwatch_account", target: KIS },
+      { type: "watch_account", target: KIWOOM },
+    ]);
+    hub.receive(a, { type: "retry" });
+    expect(second.sent.slice(2).map((r) => r.call)).toEqual([{ type: "watch_account", target: KIWOOM }]);
   });
 });

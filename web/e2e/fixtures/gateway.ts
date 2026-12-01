@@ -8,7 +8,7 @@ import type { GatewayOutcome } from "../../src/api/generated/contract/GatewayOut
 import type { GatewayRequest } from "../../src/api/generated/contract/GatewayRequest";
 import type { OpenOrder } from "../../src/api/generated/contract/OpenOrder";
 import type { SignedOrder } from "../../src/api/generated/contract/SignedOrder";
-import { orderSigningInput } from "../../src/gateway/signing";
+import { orderSigningInput, switchSigningInput } from "../../src/gateway/signing";
 
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 export const GATEWAY_ACCOUNT = "1234567890";
@@ -183,6 +183,12 @@ export class FakeGateway {
         this.accepted.set(order.idempotencyKey, orderNo);
         return { status: "ok", reply: { type: "order_accepted", orderNo, duplicate: known !== undefined } };
       }
+      case "order_switch": {
+        const change = call.switch;
+        if (change.deviceKey !== this.boundKey || !verifySignature(change.deviceKey, switchSigningInput(change.enabled, change.signedAtMs), change.signature)) return { status: "err", error: { code: "bad_signature", manualActionRequired: false } };
+        this.orderSwitch = change.enabled;
+        return { status: "ok", reply: { type: "order_switch", enabled: change.enabled } };
+      }
       default:
         return { status: "ok", reply: { type: "done" } };
     }
@@ -212,4 +218,26 @@ export async function showGatewayMeta(context: BrowserContext, url: string): Pro
       observer.observe(document, { childList: true, subtree: true });
     }
   }, url);
+}
+
+export async function showVaultMeta(context: BrowserContext): Promise<void> {
+  const vaultUrl = "https://vault.invalid/vault.html";
+  await context.route("https://vault.invalid/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>vault</title>" }));
+  await context.addInitScript((url: string) => {
+    const add = () => {
+      if (!document.head) return false;
+      if (document.querySelector('meta[name="tikk-vault"]')) return true;
+      const meta = document.createElement("meta");
+      meta.name = "tikk-vault";
+      meta.content = url;
+      document.head.append(meta);
+      return true;
+    };
+    if (!add()) {
+      const observer = new MutationObserver(() => {
+        if (add()) observer.disconnect();
+      });
+      observer.observe(document, { childList: true, subtree: true });
+    }
+  }, vaultUrl);
 }

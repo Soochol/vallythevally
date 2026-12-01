@@ -346,8 +346,8 @@ fn slot(key: BrokerKey, fingerprint: BrokerKeyFingerprint, digest: KeyDigest, to
         Broker::Kiwoom => RateWindows::default(),
         Broker::Kis => RateWindows::new(crate::limit::KIS_SENDS_PER_WINDOW),
     };
-    let verified_account = if broker == Broker::Kis { account_no } else { None };
-    KeySlot { broker, label, fingerprint, lease: LeaseKey::of(&fingerprint), digest, credential, limits, verified_account }
+    let claimed_account = if broker == Broker::Kis { account_no } else { None };
+    KeySlot { broker, label, fingerprint, lease: LeaseKey::of(&fingerprint), digest, credential, limits, verified_account: None, claimed_account }
 }
 
 struct PendingGuard<'a, L: LeaseTable> {

@@ -13,8 +13,8 @@ export interface GatewayWorkerLink {
 }
 
 export class GatewayUnanswered extends Error {
-  constructor() {
-    super("게이트웨이의 답을 받지 못했다");
+  constructor(readonly sent: boolean) {
+    super(sent ? "게이트웨이에 보낸 뒤 답을 받지 못했다" : "게이트웨이에 보내지 못했다");
     this.name = "GatewayUnanswered";
   }
 }
@@ -108,7 +108,7 @@ export class GatewayClient {
         if (!waiting) return;
         this.waiting.delete(message.callId);
         if (message.outcome) waiting.resolve(message.outcome);
-        else waiting.reject(new GatewayUnanswered());
+        else waiting.reject(new GatewayUnanswered(message.sent));
         return;
       }
       case "event": {

@@ -75,6 +75,7 @@ export class GatewayHub {
   private readonly tabs = new Map<GatewayTabPort, Tab>();
   private readonly calls: PendingCall[] = [];
   private readonly watched = new Map<string, BrokerAccountRef>();
+  private readonly unwatched = new Map<string, BrokerAccountRef>();
   private link: Link = { kind: "closed" };
   private attempt = 0;
   private nextWire = 1;
@@ -139,10 +140,13 @@ export class GatewayHub {
   }
 
   private detach(port: GatewayTabPort): void {
-    if (!this.tabs.delete(port)) return;
+    if (!this.tabs.has(port)) return;
     for (const call of [...this.calls]) {
-      if (call.from === port && call.wire === null) this.drop(call);
+      if (call.from !== port) continue;
+      this.drop(call);
+      this.answer(call, null);
     }
+    this.tabs.delete(port);
     this.syncWatches();
     if (this.link.kind === "waiting_ticket" && this.link.from === port) {
       this.link.cancel();
@@ -174,12 +178,14 @@ export class GatewayHub {
     for (const [id, target] of desired) {
       if (this.watched.has(id)) continue;
       this.watched.set(id, target);
+      this.unwatched.delete(id);
       if (this.ready()) this.sendInternal({ type: "watch_account", target });
     }
     for (const [id, target] of [...this.watched]) {
       if (desired.has(id)) continue;
       this.watched.delete(id);
       if (this.ready()) this.sendInternal({ type: "unwatch_account", target });
+      else this.unwatched.set(id, target);
     }
   }
 
@@ -227,14 +233,14 @@ export class GatewayHub {
   }
 
   private answer(call: PendingCall, outcome: GatewayOutcome | null): void {
-    if (call.from && this.tabs.has(call.from)) call.from.post({ type: "reply", callId: call.callId, outcome });
+    if (call.from && this.tabs.has(call.from)) call.from.post({ type: "reply", callId: call.callId, outcome, sent: call.wire !== null });
   }
 
   private failSent(outcome: GatewayOutcome | null): void {
     for (const call of [...this.calls]) {
       if (call.wire === null) continue;
-      this.drop(call);
       this.answer(call, outcome);
+      this.drop(call);
     }
   }
 
@@ -291,6 +297,10 @@ export class GatewayHub {
   }
 
   private retryNow(): void {
+    if (this.ready()) {
+      for (const target of this.watched.values()) this.sendInternal({ type: "watch_account", target });
+      return;
+    }
     if (this.link.kind === "no_keys" || this.link.kind === "backoff") {
       this.link.cancel();
       this.link = { kind: "closed" };
@@ -350,6 +360,8 @@ export class GatewayHub {
         this.link.session = message;
         this.attempt = 0;
         this.broadcast(this.linkMessage());
+        for (const target of this.unwatched.values()) this.sendInternal({ type: "unwatch_account", target });
+        this.unwatched.clear();
         for (const target of this.watched.values()) this.sendInternal({ type: "watch_account", target });
         for (const call of [...this.calls]) if (call.wire === null) this.transmit(call);
       } else if (isRejected(message)) {

@@ -1,4 +1,5 @@
-import { type QueryClient, useQuery } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { isPublicMode } from "../public-mode/serverMode";
 import { receiveKiwoomLinkPush, useKiwoomLinkStore } from "../stores/kiwoomLink";
 import type { KiwoomLinkStatus } from "./generated/KiwoomLinkStatus";
@@ -102,6 +103,14 @@ export const ORDERS_QUERY_KEY = ["system", "orders"] as const;
 const gatewayOrders = () => gatewayRuntime()?.orders ?? null;
 
 export function useOrdersStatus() {
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    let previous: string | null = null;
+    return gatewayRuntime()?.client.watchLink((view) => {
+      if (view.link === "open" && previous !== null && previous !== "open") void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
+      previous = view.link;
+    });
+  }, [queryClient]);
   return useQuery({ queryKey: ORDERS_QUERY_KEY, queryFn: ({ signal }) => gatewayOrders()?.status() ?? getJson<OrdersStatus>(ORDERS, signal), staleTime: Infinity });
 }
 export const checkOrdersAccount = (keyId: string) => gatewayOrders()?.checkAccount(keyId) ?? sendJson<OrdersAccountCheck>("POST", `${ORDERS}/check-account?keyId=${encodeURIComponent(keyId)}`, "{}");

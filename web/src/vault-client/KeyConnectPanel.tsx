@@ -1,8 +1,11 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ORDERS_QUERY_KEY } from "../api/system";
 import { browserDeviceSigner, fetchTicket, TicketError } from "../feed/ticket";
 import { gatewayRuntime } from "../gateway/start";
 import type { VaultFailure, VaultStatus } from "../vault/protocol";
 import { VaultClient } from "./client";
+import { GatewayOrderSwitch } from "./GatewayOrderSwitch";
 import type { VaultLocation } from "./config";
 
 const BROKER_LABEL = { kiwoom: "키움", kis: "한국투자" } as const;
@@ -34,6 +37,7 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
   const [status, setStatus] = useState<VaultStatus | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => client.receive(event);
@@ -53,7 +57,10 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
       const reply = await client.request({ type: "connect", ticket: grant.ticket });
       setStatus(reply.status);
       if (reply.type === "failed") setProblem(FAILURE_TEXT[reply.code]);
-      else gatewayRuntime()?.client.retry();
+      else {
+        gatewayRuntime()?.client.retry();
+        void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
+      }
     } catch (error) {
       setProblem(error instanceof TicketError ? FAILURE_TEXT.ticket : FAILURE_TEXT.gateway_unreachable);
     } finally {
@@ -77,6 +84,7 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
           {problem}
         </p>
       ) : null}
+      {gatewayRuntime() ? <GatewayOrderSwitch /> : null}
     </div>
   );
 }

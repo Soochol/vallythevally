@@ -22,7 +22,7 @@ export function validHtsId(broker: VaultBroker, htsId: string): boolean {
 }
 
 export function validAccountNo(broker: VaultBroker, accountNo: string): boolean {
-  return accountNo === "" || (broker === "kis" && /^\d{8}-?\d{2}$/.test(accountNo));
+  return accountNo === "" || (broker === "kis" && accountNo.length <= 20 && /^[0-9-]+$/.test(accountNo) && accountNo.replace(/-/g, "").length === 10);
 }
 
 export interface StoredToken {
