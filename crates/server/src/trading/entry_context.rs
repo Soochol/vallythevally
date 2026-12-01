@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 
 use super::entry_intraday::{IntradayFeed, Minute, Series, entry_minute, index_change_pct, program_at, up_to_entry, volume_before};
+use super::forensics::parse_fill_time;
 use super::history::StoredExecutions;
 use super::journal::JournalError;
 use crate::api::{self, BarField, EntryContext, EntryContextState, EntryContexts, EntryDaily, EntryFlow, EntryIntraday, EntryMarket, EntrySize, EntrySource, EntryVolume, Market, MarketCapBasis, OrderSide, TradingExecutionDay, Venue};
@@ -431,12 +432,6 @@ fn previous_trading_day(edition: &Edition, day: KstDate) -> Option<KstDate> {
     calendar.partition_point(|d| *d < day).checked_sub(1).map(|k| calendar[k])
 }
 
-fn entry_secs(time: &str) -> Option<u32> {
-    let digits: String = time.chars().filter(char::is_ascii_digit).collect();
-    let part = |range: std::ops::Range<usize>| digits.get(range).and_then(|text| text.parse::<u32>().ok());
-    Some(part(0..2)? * 3600 + part(2..4)? * 60 + part(4..6)?)
-}
-
 fn index_of(market: Option<Market>) -> Option<IndexCode> {
     market.map(|market| match market {
         Market::Kospi => IndexCode::KOSPI,
@@ -494,7 +489,7 @@ async fn gather_day(feed: &dyn IntradayFeed, day: KstDate, prev: Option<KstDate>
 }
 
 async fn fill_entry(feed: &dyn IntradayFeed, edition: &Edition, entry: &Entry, measured: &mut Measured, minutes: &DayMinutes) -> Result<bool, String> {
-    let Some((code, secs)) = StockCode::parse(&entry.code).ok().zip(entry_secs(&entry.time)) else {
+    let Some((code, secs)) = StockCode::parse(&entry.code).ok().zip(parse_fill_time(&entry.time).map(|tod| tod.secs())) else {
         let missing = EntryContextState::InsufficientHistory;
         measured.intraday = unfilled_intraday(missing);
         measured.flow = unfilled_flow(missing);
