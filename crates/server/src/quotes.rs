@@ -301,13 +301,16 @@ mod tests {
 
     #[test]
     fn krx_trades_from_0830_to_1800_and_nxt_or_combined_from_0800_to_2000() {
-        let tod = |h, m| TimeOfDay::hms(h, m, 0).unwrap();
-        for (venue, opens, closes) in [(Venue::Krx, tod(8, 30), tod(18, 0)), (Venue::Nxt, tod(8, 0), tod(20, 0)), (Venue::Combined, tod(8, 0), tod(20, 0))] {
+        let tod = |h, m, s| TimeOfDay::hms(h, m, s).unwrap();
+        for (venue, before_open, opens, closes) in [
+            (Venue::Krx, tod(8, 29, 59), tod(8, 30, 0), tod(18, 0, 0)),
+            (Venue::Nxt, tod(7, 59, 59), tod(8, 0, 0), tod(20, 0, 0)),
+            (Venue::Combined, tod(7, 59, 59), tod(8, 0, 0), tod(20, 0, 0)),
+        ] {
+            assert!(!exchange_trades_at(venue, before_open), "{venue:?} 열기 직전");
             assert!(exchange_trades_at(venue, opens), "{venue:?} 여는 시각");
+            assert!(exchange_trades_at(venue, tod(12, 0, 0)));
             assert!(!exchange_trades_at(venue, closes), "{venue:?} 닫는 시각");
-            let before = opens.secs() - 1;
-            assert!(!exchange_trades_at(venue, TimeOfDay::hms(before / 3600, before / 60 % 60, before % 60).unwrap()), "{venue:?} 열기 직전");
-            assert!(exchange_trades_at(venue, tod(12, 0)));
         }
     }
 
