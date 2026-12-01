@@ -26,6 +26,8 @@ import type { TradingExecutions } from "../api/generated/TradingExecutions";
 import type { TradingHolding } from "../api/generated/TradingHolding";
 import type { TradingOpenOrder } from "../api/generated/TradingOpenOrder";
 import type { TradingOpenOrders } from "../api/generated/TradingOpenOrders";
+import type { TradingOrderable } from "../api/generated/TradingOrderable";
+import type { OrderSide } from "../api/generated/OrderSide";
 import type { Venue } from "../api/generated/Venue";
 import { ApiRequestError } from "../api/http";
 import { base64url, type DeviceSigner } from "../feed/ticket";
@@ -284,7 +286,48 @@ export class GatewayOrders {
 
   async executions(account: string | null): Promise<TradingExecutions> {
     const target = await this.target(account);
-    return { accountRef: accountRefOf(target), day: kstDay(this.deps.now()), executions: [] };
+    const reply = await this.askOrNetwork({ type: "fills", target });
+    if (reply.type !== "fills") throw new ApiRequestError("internal", "게이트웨이 답이 체결 내역이 아니다");
+    const executions = await Promise.all(
+      reply.items.map(async (fill) => ({
+        orderNo: fill.orderNo,
+        code: fill.symbol,
+        name: await this.deps.nameOf(fill.symbol),
+        side: fill.side,
+        quantity: fill.quantity,
+        price: fill.price,
+        time: kstClock(fill.filledAtMs),
+        venue: fill.venue === "sor" ? ("combined" as const) : fill.venue,
+      })),
+    );
+    return { accountRef: accountRefOf(target), day: kstDay(this.deps.now()), executions };
+  }
+
+  async orderable(account: string | null, code: string, side: OrderSide, price: number): Promise<TradingOrderable> {
+    if (!Number.isInteger(price) || price <= 0) throw new ApiRequestError("bad_request", "가격은 0보다 커야 합니다");
+    const target = await this.target(account);
+    const reply = await this.askOrNetwork({ type: "buying_power", target, symbol: code, price });
+    if (reply.type !== "buying_power") throw new ApiRequestError("internal", "게이트웨이 답이 주문 가능 금액이 아니다");
+    const power = reply.power;
+    const rate = (centi: number | undefined) => (centi === undefined ? null : centi / 100);
+    return {
+      accountRef: accountRefOf(target),
+      code,
+      side,
+      price,
+      amount: power.cashWon,
+      quantity: power.cashQuantity,
+      policy: "cash_only",
+      cashAmount: power.cashWon,
+      cashQuantity: power.cashQuantity,
+      marginAmount: power.marginWon ?? null,
+      marginQuantity: power.marginQuantity ?? null,
+      deposit: power.depositWon,
+      unpaid: power.unpaidWon,
+      stockRate: rate(power.stockRateCenti),
+      accountRate: rate(power.accountRateCenti),
+      appliedRate: rate(power.appliedRateCenti),
+    };
   }
 
   async commands(account: string | null): Promise<OrderCommands> {

@@ -6,6 +6,8 @@ import type { GatewayCall } from "../../src/api/generated/contract/GatewayCall";
 import type { GatewayEvent } from "../../src/api/generated/contract/GatewayEvent";
 import type { GatewayOutcome } from "../../src/api/generated/contract/GatewayOutcome";
 import type { GatewayRequest } from "../../src/api/generated/contract/GatewayRequest";
+import type { BuyingPower } from "../../src/api/generated/contract/BuyingPower";
+import type { Fill } from "../../src/api/generated/contract/Fill";
 import type { OpenOrder } from "../../src/api/generated/contract/OpenOrder";
 import type { SignedOrder } from "../../src/api/generated/contract/SignedOrder";
 import { orderSigningInput, switchSigningInput } from "../../src/gateway/signing";
@@ -89,6 +91,8 @@ export class FakeGateway {
   readonly seen: SeenCall[] = [];
   readonly forged: SignedOrder[] = [];
   open: OpenOrder[] = [];
+  fills: Fill[] = [];
+  buyingPower: BuyingPower = { cashWon: 100_000_000, cashQuantity: 1_000, depositWon: 100_000_000, unpaidWon: 0 };
   orderSwitch = true;
   private boundKey: string | null = null;
   private readonly accepted = new Map<string, string>();
@@ -170,6 +174,10 @@ export class FakeGateway {
         return { status: "ok", reply: { type: "balance", balance: { purchaseWon: 0, evaluationWon: 0, profitWon: 0 } } };
       case "open_orders":
         return { status: "ok", reply: { type: "open_orders", items: this.open } };
+      case "fills":
+        return { status: "ok", reply: { type: "fills", items: this.fills } };
+      case "buying_power":
+        return { status: "ok", reply: { type: "buying_power", power: this.buyingPower } };
       case "order": {
         const order = call.order;
         const signed = order.deviceKey === this.boundKey && verifySignature(order.deviceKey, orderSigningInput(order.command, order.idempotencyKey, order.signedAtMs), order.signature);

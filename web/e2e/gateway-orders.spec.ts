@@ -65,6 +65,23 @@ test("계좌 알림이 오면 폴링을 기다리지 않고 미체결을 다시 
   await expect(cellAt(page, "buy", BASE - 100).getByTestId("order-chip")).toBeVisible();
 });
 
+test("체결 탭과 매수 한도는 게이트웨이의 당일 체결과 주문 가능 금액에서 온다", async ({ page, scenario, gateway, legacyTrading }) => {
+  gateway.fills = [{ orderNo: "0000321", symbol: CODE, side: "buy", quantity: 4, price: BASE, filledAtMs: Date.now(), venue: "krx" }];
+  gateway.buyingPower = { cashWon: BASE * 5, cashQuantity: 5, depositWon: BASE * 5, unpaidWon: 0 };
+  await openOrderWindow(page, scenario);
+  await page.getByTestId("account-tab-fills").click();
+  await expect(page.getByTestId("account-fill")).toHaveCount(1);
+  await expect(page.getByTestId("account-fill")).toContainText("4");
+  await page.keyboard.press("Escape");
+  await expect.poll(() => gateway.calls("buying_power").length).toBeGreaterThan(0);
+  expect(gateway.calls("buying_power")[0]).toMatchObject({ target: GATEWAY_TARGET, symbol: CODE });
+
+  await cellAt(page, "buy", BASE).dblclick();
+  await expect(status(page)).toContainText("최대 5");
+  expect(gateway.calls("order")).toHaveLength(0);
+  expect(legacyTrading.map((request) => new URL(request.url()).pathname)).toEqual([]);
+});
+
 test("게이트웨이 모드의 설정 화면에서 계좌 끝자리를 확인해야 주문을 켠다", async ({ page, context, gateway }) => {
   gateway.orderSwitch = false;
   await showVaultMeta(context);
