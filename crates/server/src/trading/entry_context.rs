@@ -22,7 +22,6 @@ const RECENT_LOW_BARS: usize = 5;
 const RECENT_CLOSES: usize = 4;
 const YEAR_DAYS: i64 = 364;
 const PRICE_LIMIT_SHARE: f64 = 0.3;
-const INDEX_LOOKBACK_DAYS: usize = 40;
 const INDEX_CLOSES: usize = AVERAGE_BARS + 1;
 const CENTI: f64 = 100.0;
 const MILLION: f64 = 1_000_000.0;
@@ -38,13 +37,17 @@ pub struct Entry {
     pub venue: Venue,
 }
 
+fn clock_digits(time: &str) -> String {
+    time.chars().filter(char::is_ascii_digit).collect()
+}
+
 pub fn first_buys(days: &[TradingExecutionDay]) -> Vec<Entry> {
     let mut entries: Vec<Entry> = Vec::new();
     for day in days {
         let mut at: HashMap<(&str, &str), usize> = HashMap::new();
         for fill in day.executions.iter().filter(|fill| fill.side == OrderSide::Buy) {
             match at.get(&(fill.order_no.as_str(), fill.code.as_str())) {
-                Some(&k) if entries[k].time <= fill.time => {}
+                Some(&k) if clock_digits(&entries[k].time) <= clock_digits(&fill.time) => {}
                 Some(&k) => {
                     entries[k].time.clone_from(&fill.time);
                     entries[k].price = fill.price;
@@ -63,6 +66,7 @@ pub fn first_buys(days: &[TradingExecutionDay]) -> Vec<Entry> {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Measured {
+    pub entry_price: u64,
     pub daily: EntryDaily,
     pub size: EntrySize,
     pub volume: EntryVolume,
@@ -70,15 +74,26 @@ pub struct Measured {
 }
 
 impl Measured {
-    fn uncollected(day: KstDate) -> Measured {
+    fn uncollected(entry: &Entry) -> Measured {
         let not_collected = EntryContextState::SymbolNotCollected;
         Measured {
-            daily: daily_of(not_collected, &[], None, day),
+            entry_price: entry.price,
+            daily: daily_of(not_collected, &[], None, entry.day),
             size: EntrySize { state: not_collected, market_cap_won: None, cap_basis: MarketCapBasis::CurrentShares, avg_value_won20d: None, market: None },
             volume: EntryVolume { state: not_collected, prev_volume: None, avg_volume20d: None },
-            market: EntryMarket { state: not_collected, index_code: None, index_prev_close: None, index_ma20: None, index_ma5: None, index_ma5_prev: None },
+            market: uncollected_market(),
         }
     }
+}
+
+impl Measured {
+    fn settled(&self) -> bool {
+        [self.daily.state, self.size.state, self.volume.state, self.market.state].iter().all(|state| matches!(state, EntryContextState::Measured | EntryContextState::PriceBasisMismatch))
+    }
+}
+
+fn uncollected_market() -> EntryMarket {
+    EntryMarket { state: EntryContextState::SymbolNotCollected, index_code: None, index_prev_close: None, index_ma20: None, index_ma5: None, index_ma5_prev: None }
 }
 
 struct Window {
@@ -236,7 +251,7 @@ fn index_code(market: Market) -> &'static str {
 
 fn market_of(edition: &Edition, market: Market, cutoff: usize) -> EntryMarket {
     let code = index_code(market);
-    let closes: Vec<f64> = edition.calendar()[..cutoff].iter().rev().take(INDEX_LOOKBACK_DAYS).filter_map(|&d| edition.index_close(code, d)).take(INDEX_CLOSES).collect();
+    let closes: Vec<f64> = edition.calendar()[..cutoff].iter().rev().map_while(|&d| edition.index_close(code, d)).take(INDEX_CLOSES).collect();
     let recent = |skip: usize, count: usize| (closes.len() >= skip + count).then(|| closes[skip..skip + count].iter().sum::<f64>() / count as f64);
     EntryMarket {
         state: if closes.len() >= INDEX_CLOSES { EntryContextState::Measured } else { EntryContextState::InsufficientHistory },
@@ -251,7 +266,7 @@ fn market_of(edition: &Edition, market: Market, cutoff: usize) -> EntryMarket {
 pub fn measure(edition: &Edition, entry: &Entry) -> Measured {
     let found = StockCode::parse(&entry.code).ok().and_then(|code| edition.stock_position(&code)).and_then(|stock| Some((stock, window(edition, stock, entry.day)?)));
     let Some((stock, Window { prior, entry_day, cutoff })) = found else {
-        return Measured::uncollected(entry.day);
+        return Measured::uncollected(entry);
     };
     let market = edition.stock_kind(stock).map(|(market, _)| market);
     let prev_close = prior.last().map(|(_, bar)| won(bar.close));
@@ -268,6 +283,7 @@ pub fn measure(edition: &Edition, entry: &Entry) -> Measured {
     let averaged = tail(&prior, AVERAGE_BARS);
     let before_prev = prior.len().checked_sub(1).and_then(|end| tail(&prior[..end], AVERAGE_BARS));
     Measured {
+        entry_price: entry.price,
         daily: daily_of(daily_state, &prior, Some((entry.price as f64, entry_day.as_ref())), entry.day),
         size: EntrySize {
             state: enough(AVERAGE_BARS),
@@ -281,10 +297,7 @@ pub fn measure(edition: &Edition, entry: &Entry) -> Measured {
             prev_volume: prior.last().map(|(_, bar)| bar.volume),
             avg_volume20d: before_prev.and_then(|bars| mean(bars.iter().map(|(_, bar)| bar.volume as f64))),
         },
-        market: match market {
-            Some(market) => market_of(edition, market, cutoff),
-            None => Measured::uncollected(entry.day).market,
-        },
+        market: market.map_or_else(uncollected_market, |market| market_of(edition, market, cutoff)),
     }
 }
 
@@ -347,7 +360,7 @@ impl EntryContextStore {
 
 fn still_current(edition: &Edition, entry: &Entry, stored: &Measured) -> bool {
     let now = StockCode::parse(&entry.code).ok().and_then(|code| edition.stock_position(&code)).and_then(|stock| prev_close_won(edition, stock, entry.day));
-    stored.daily.state != EntryContextState::SymbolNotCollected && now.is_some() && now == stored.daily.prev_close
+    stored.entry_price == entry.price && now.is_some() && now == stored.daily.prev_close
 }
 
 pub async fn entry_contexts(store: &EntryContextStore, edition: &Edition, executions: StoredExecutions, today: KstDate) -> Result<EntryContexts, JournalError> {
@@ -361,7 +374,7 @@ pub async fn entry_contexts(store: &EntryContextStore, edition: &Edition, execut
             Some(kept) => (kept, false),
             None => {
                 let fresh = measure(edition, entry);
-                let keep = entry.day <= closed_through && fresh.daily.state != EntryContextState::SymbolNotCollected;
+                let keep = entry.day <= closed_through && fresh.daily.day_open.is_some() && fresh.settled();
                 (fresh, keep)
             }
         })
@@ -371,7 +384,7 @@ pub async fn entry_contexts(store: &EntryContextStore, edition: &Edition, execut
     let items = entries
         .into_iter()
         .zip(measured)
-        .map(|(entry, (Measured { daily, size, volume, market }, _))| EntryContext {
+        .map(|(entry, (Measured { daily, size, volume, market, .. }, _))| EntryContext {
             day: api::KstDate(entry.day),
             order_no: entry.order_no,
             code: entry.code,

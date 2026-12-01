@@ -290,3 +290,91 @@ async fn the_route_answers_from_stored_executions_and_checks_the_range() {
     let (status, _) = get(&app, "/api/trading/executions/context?from=2026-11-02").await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+#[test]
+fn the_earliest_fill_wins_even_when_time_formats_differ() {
+    let day = KstDate::new(2026, 11, 5).unwrap();
+    let days = vec![TradingExecutionDay { day: api::KstDate(day), executions: vec![fill("0001", "300000", OrderSide::Buy, 1_000, "093000"), fill("0001", "300000", OrderSide::Buy, 999, "09:29:00")] }];
+    assert_eq!(first_buys(&days)[0].price, 999);
+}
+
+fn gapped_edition(days: &[KstDate], stock_through: usize, index_through: usize) -> (tempfile::TempDir, Edition) {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("screener.duckdb")).unwrap();
+    let code = StockCode::parse("300000").unwrap();
+    store.replace_listing(&[ScreenerListing { code, name: "가상".into(), listed_on: Some(days[0]), excludable_as: vec![], market: Market::Kospi, listed_shares: NonZeroU64::new(SHARES) }]).unwrap();
+    let rows: Vec<DayBar> = days[..stock_through]
+        .iter()
+        .enumerate()
+        .map(|(i, &day)| {
+            let b = rising(10_000, 10, i);
+            DayBar { day, ohlcv: Ohlcv::try_new(price(b.open), price(b.high), price(b.low), price(b.close), Volume(b.volume)).unwrap(), traded: MillionWon(b.traded_million) }
+        })
+        .collect();
+    store.write(&[Write::Extend { code, bars: rows, reached_origin: true }]).unwrap();
+    store.extend_calendar(days).unwrap();
+    let index: Vec<(KstDate, u64)> = days[..index_through].iter().enumerate().map(|(i, &d)| (d, 250_000 + 100 * i as u64)).collect();
+    store.write_index_days("001", &index).unwrap();
+    store.set_last_day(*days.last().unwrap()).unwrap();
+    let edition = Edition::load(&store).unwrap();
+    (dir, edition)
+}
+
+async fn fresh_store() -> (tempfile::TempDir, AppDb, EntryContextStore) {
+    let dir = tempfile::tempdir().unwrap();
+    let db = AppDb::open(&dir.path().join("vally.db")).await.unwrap();
+    let store = EntryContextStore::new(db.clone());
+    (dir, db, store)
+}
+
+#[tokio::test]
+async fn a_missing_index_close_on_the_previous_day_is_not_measured_and_not_kept() {
+    let days = weekdays_ending(KstDate::new(2026, 11, 6).unwrap(), 151);
+    let (_d1, lagging) = gapped_edition(&days, 151, 149);
+    let (_dir, db, store) = fresh_store().await;
+    let today = days[150].add_days(3);
+    let first = entry_contexts(&store, &lagging, executions(days[150], 11_500), today).await.unwrap();
+    assert_eq!((first.items[0].market.state, first.items[0].market.index_prev_close), (EntryContextState::InsufficientHistory, None), "지난 날의 지수 종가를 전일 값으로 내지 않는다");
+    assert!(stored_rows(&db).await.is_empty());
+    let (_d2, complete) = gapped_edition(&days, 151, 151);
+    let second = entry_contexts(&store, &complete, executions(days[150], 11_500), today).await.unwrap();
+    assert_eq!(second.items[0].market.index_prev_close, Some(2_649.0));
+}
+
+#[tokio::test]
+async fn an_entry_whose_day_bar_has_not_arrived_is_not_kept() {
+    let days = weekdays_ending(KstDate::new(2026, 11, 6).unwrap(), 151);
+    let (_d1, lagging) = gapped_edition(&days, 150, 151);
+    let (_dir, db, store) = fresh_store().await;
+    let today = days[150].add_days(3);
+    entry_contexts(&store, &lagging, executions(days[150], 11_530), today).await.unwrap();
+    assert!(stored_rows(&db).await.is_empty(), "그날 일봉이 없으면 시가와 가격 기준 판정이 비어 있어 저장하지 않는다");
+    let (_d2, complete) = gapped_edition(&days, 151, 151);
+    let second = entry_contexts(&store, &complete, executions(days[150], 11_530), today).await.unwrap();
+    assert_eq!((second.items[0].daily.state, second.items[0].daily.day_open), (EntryContextState::PriceBasisMismatch, Some(11_495.0)));
+}
+
+#[tokio::test]
+async fn a_kept_context_is_recomputed_when_the_entry_price_differs() {
+    let (_edir, edition, days) = rising_edition(151);
+    let (_dir, _db, store) = fresh_store().await;
+    let today = days[150].add_days(3);
+    entry_contexts(&store, &edition, executions(days[150], 11_500), today).await.unwrap();
+    let again = entry_contexts(&store, &edition, executions(days[150], 11_300), today).await.unwrap();
+    assert_eq!(again.items[0].daily.ma5, Some((11_460.0 + 11_470.0 + 11_480.0 + 11_490.0 + 11_300.0) / 5.0));
+}
+
+#[tokio::test]
+async fn insufficient_history_is_not_kept_so_a_backfill_is_seen() {
+    let all = weekdays_ending(KstDate::new(2026, 11, 6).unwrap(), 151);
+    let bars: Vec<Won> = (0..151).map(|i| rising(10_000, 10, i)).collect();
+    let (_a, young) = edition_of("300000", &all[120..], &bars[120..]);
+    let (_b, full) = edition_of("300000", &all, &bars);
+    let (_dir, db, store) = fresh_store().await;
+    let today = all[150].add_days(3);
+    let first = entry_contexts(&store, &young, executions(all[150], 11_500), today).await.unwrap();
+    assert_eq!(first.items[0].daily.state, EntryContextState::InsufficientHistory);
+    assert!(stored_rows(&db).await.is_empty());
+    let second = entry_contexts(&store, &full, executions(all[150], 11_500), today).await.unwrap();
+    assert_eq!(second.items[0].daily.state, EntryContextState::Measured);
+}
