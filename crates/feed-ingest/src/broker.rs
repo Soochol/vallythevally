@@ -189,7 +189,7 @@ impl Normalizer {
                 };
                 let print = TradePrint { at_ms: at_ms(received_at, tick.hhmmss), price: won(tick.price), quantity: shares(tick.qty), side, venue: print_venue };
                 if let Symbol::Stock(stock) = tick.symbol {
-                    self.carry.on_tick(stock, tick.exchange, KstTime::from_kst_civil(received_at.kst_date(), tick.hhmmss));
+                    self.carry.on_tick(stock, tick.exchange, tick.hhmmss, received_at);
                 }
                 let mut out = Vec::new();
                 for venue in std::iter::once(FeedVenue::Combined).chain(exchange) {
@@ -211,14 +211,17 @@ impl Normalizer {
             }
             StreamEvent::Live { .. } => {
                 self.bars.clear();
+                self.carry.reset_books();
                 vec![SessionEvent::Live]
             }
             StreamEvent::Down { .. } => {
                 self.bars.clear();
+                self.carry.reset_books();
                 vec![SessionEvent::Blocked(BlockReason::Disconnected)]
             }
             StreamEvent::Halted => {
                 self.bars.clear();
+                self.carry.reset_books();
                 vec![SessionEvent::Blocked(BlockReason::AuthBlocked)]
             }
             _ => Vec::new(),

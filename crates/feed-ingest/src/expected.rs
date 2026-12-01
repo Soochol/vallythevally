@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, RwLock};
 
-use domain::{KstDate, KstTime, StockCode, Symbol, Venue, resolve_trade_time};
+use domain::{KstDate, KstTime, StockCode, Symbol, TimeOfDay, Venue, resolve_trade_time};
 use server::market::vi::{BaseAfterRelease, ViBoard};
 use server::market_source::stream::{BookSnapshot, Exchange, ExpectedQuote, ExpectedTrade};
 use server::market_source::vi::{ViMarket, ViSignal};
@@ -62,8 +62,14 @@ impl ExpectedCarry {
         self.nxt_seen.contains(&code) || self.listing.contains(code)
     }
 
-    pub fn on_tick(&mut self, code: StockCode, exchange: Option<Exchange>, at: KstTime) {
-        self.settle(at);
+    pub fn reset_books(&mut self) {
+        self.last_expected.clear();
+        self.last_books.clear();
+    }
+
+    pub fn on_tick(&mut self, code: StockCode, exchange: Option<Exchange>, hhmmss: TimeOfDay, received_at: KstTime) {
+        self.settle(received_at);
+        let Ok(at) = resolve_trade_time(received_at, hhmmss) else { return };
         if let Some(exchange) = exchange {
             if exchange == Exchange::Nxt {
                 self.nxt_seen.insert(code);
@@ -87,7 +93,7 @@ impl ExpectedCarry {
     pub fn on_book(&mut self, book: &BookSnapshot, received_at: KstTime) -> BookSnapshot {
         self.settle(received_at);
         let Symbol::Stock(code) = book.symbol else { return *book };
-        if book.venue == Venue::Nxt {
+        if book.venue == Venue::Nxt && book.asks.iter().chain(&book.bids).any(Option::is_some) {
             self.nxt_seen.insert(code);
         }
         let nxt_enabled = self.nxt_enabled(code);
@@ -143,8 +149,10 @@ impl ExpectedCarry {
             }
             let key = (code, venue);
             self.last_expected.insert(key, (trade, at));
+            let auction = quotes::call_auction_window(at.kst_time_of_day(), venue, nxt_enabled);
             if let Some((cached, cached_at)) = self.last_books.get(&key).copied()
                 && cached_at.kst_date() == at.kst_date()
+                && (vi_matches || auction.is_some_and(|window| quotes::call_auction_window(cached_at.kst_time_of_day(), venue, nxt_enabled) == Some(window)))
             {
                 let book = BookSnapshot { hhmmss: quote.hhmmss, expected: Some(trade), ..cached };
                 self.last_books.insert(key, (book, received_at));

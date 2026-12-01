@@ -338,8 +338,8 @@ fn an_auction_expected_fill_refreshes_the_last_book_and_carries_into_later_books
     assert_eq!(books(&normalizer.push(expected_quote((8, 55, 5), 71_500, 40))), vec![(FeedVenue::Krx, ms(8, 55, 5), fill)], "책이 있는 칸만 다시 보낸다");
     assert_eq!(books(&normalizer.push(plain_book(Venue::Krx, (8, 55, 10), None))), vec![(FeedVenue::Krx, ms(8, 55, 10), fill)]);
     assert_eq!(books(&normalizer.push(plain_book(Venue::Combined, (8, 55, 11), None))), vec![(FeedVenue::Combined, ms(8, 55, 11), fill)], "NXT가 아니면 통합 칸도 같은 예상 체결을 쓴다");
-    assert_eq!(books(&normalizer.push(plain_book(Venue::Krx, (9, 0, 5), None))), vec![(FeedVenue::Krx, ms(9, 0, 5), None)], "동시호가가 끝나면 잇지 않는다");
     assert_eq!(books(&normalizer.push(plain_book(Venue::Nxt, (8, 55, 20), None))), vec![(FeedVenue::Nxt, ms(8, 55, 20), None)]);
+    assert_eq!(books(&normalizer.push(plain_book(Venue::Krx, (9, 0, 5), None))), vec![(FeedVenue::Krx, ms(9, 0, 5), None)], "동시호가가 끝나면 잇지 않는다");
 }
 
 #[test]
@@ -367,7 +367,62 @@ fn outside_an_auction_or_vi_a_book_expected_fill_is_not_carried() {
     let mut normalizer = Normalizer::default();
     normalizer.push(plain_book(Venue::Krx, (10, 0, 2), Some((72_000, 7))));
     assert_eq!(books(&normalizer.push(plain_book(Venue::Krx, (10, 0, 3), None))), vec![(FeedVenue::Krx, ms(10, 0, 3), None)]);
-    assert!(books(&normalizer.push(expected_quote((10, 0, 4), 72_000, 7))).iter().all(|(venue, _, _)| *venue == FeedVenue::Krx));
+    assert!(books(&normalizer.push(expected_quote((10, 0, 4), 72_000, 7))).is_empty(), "동시호가·VI가 아니면 지난 호가를 다시 보내지 않는다");
+}
+
+#[test]
+fn a_reconnect_drops_the_cached_book_so_an_expected_fill_does_not_resend_old_levels() {
+    let mut normalizer = Normalizer::default();
+    normalizer.push(plain_book(Venue::Krx, (15, 20, 30), None));
+    normalizer.push(expected_quote((15, 20, 40), 69_000, 2));
+    normalizer.push(StreamEvent::Live { since: kst(15, 21, 0) });
+    assert_eq!(books(&normalizer.push(plain_book(Venue::Krx, (15, 21, 1), None))), vec![(FeedVenue::Krx, ms(15, 21, 1), None)], "재접속 전 예상 체결은 잊는다");
+    normalizer.push(StreamEvent::Down { at: kst(15, 21, 2) });
+    assert!(books(&normalizer.push(expected_quote((15, 21, 5), 70_000, 9))).is_empty(), "재접속 전 호가를 다시 보내지 않는다");
+    let fill = Some(ExpectedFill { price: 70_000, quantity: 9 });
+    assert_eq!(books(&normalizer.push(plain_book(Venue::Krx, (15, 21, 15), None))), vec![(FeedVenue::Krx, ms(15, 21, 15), fill)]);
+}
+
+#[test]
+fn an_expected_quote_during_a_vi_refreshes_the_book_and_the_vi_lapses_after_its_limit() {
+    let mut normalizer = Normalizer::default();
+    let alert = server::market_source::vi::ViAlert {
+        code: domain::StockCode::parse("005930").unwrap(),
+        market: server::market_source::vi::ViMarket::Krx,
+        direction: None,
+        trigger_price: None,
+        static_base: None,
+        triggered: TimeOfDay::hms(11, 0, 0).unwrap(),
+        released: None,
+    };
+    normalizer.push(StreamEvent::Vi { signal: server::market_source::vi::ViSignal::Alert(alert), received_at: kst(11, 0, 1) });
+    normalizer.push(plain_book(Venue::Krx, (11, 0, 2), None));
+    let fill = Some(ExpectedFill { price: 73_000, quantity: 5 });
+    assert_eq!(books(&normalizer.push(expected_quote((11, 0, 3), 73_000, 5))), vec![(FeedVenue::Krx, ms(11, 0, 3), fill)]);
+    assert_eq!(books(&normalizer.push(plain_book(Venue::Krx, (11, 4, 0), None))), vec![(FeedVenue::Krx, ms(11, 4, 0), fill)]);
+    assert_eq!(books(&normalizer.push(plain_book(Venue::Krx, (11, 5, 1), None))), vec![(FeedVenue::Krx, ms(11, 5, 1), None)], "5분이 지나면 VI가 끝난 것으로 본다");
+}
+
+#[test]
+fn an_nxt_tick_marks_the_symbol_as_nxt_listed_but_an_empty_nxt_book_does_not() {
+    let mut empty = Normalizer::default();
+    let mut blank = plain_book(Venue::Nxt, (15, 32, 0), None);
+    if let StreamEvent::Book { book, .. } = &mut blank {
+        book.asks = [None; stream::BOOK_DEPTH];
+    }
+    empty.push(blank);
+    empty.push(plain_book(Venue::Krx, (15, 32, 1), None));
+    assert!(books(&empty.push(expected_quote((15, 32, 5), 70_900, 3))).is_empty(), "NXT 종목이 아니면 NXT 칸을 움직이지 않는다");
+
+    let mut seen = Normalizer::default();
+    let mut nxt_tick = tick_at("005930", 70_900, 1, (15, 31, 59), Some(Exchange::Nxt));
+    if let StreamEvent::Tick { received_at, .. } = &mut nxt_tick {
+        *received_at = kst(15, 32, 0);
+    }
+    seen.push(nxt_tick);
+    seen.push(plain_book(Venue::Nxt, (15, 32, 1), None));
+    seen.push(plain_book(Venue::Krx, (15, 32, 1), None));
+    assert_eq!(books(&seen.push(expected_quote((15, 32, 5), 70_900, 3))).into_iter().map(|(venue, _, _)| venue).collect::<Vec<_>>(), vec![FeedVenue::Nxt]);
 }
 
 #[test]
