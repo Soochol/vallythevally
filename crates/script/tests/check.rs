@@ -198,7 +198,7 @@ fn strategy_functions_check_their_arguments() {
     has("buy(when=close > open, max_positions=0)", Category::Invalid, "`buy`의 `max_positions`은 1 이상 1000 이하");
     has("buy(when=close > open, size=1.5)", Category::Invalid, "`buy`의 `size`은 0 초과 1 이하");
     has("buy(when=close > open)\nstop_loss(0)", Category::Invalid, "`stop_loss`의 `pct`은 0 초과 100 이하");
-    has("buy(when=close > open)\ntake_profit(20, portion=0.5)", Category::NotYet, "분할 매도");
+    has("buy(when=close > open)\ntake_profit(20, portion=1.5)", Category::Invalid, "`take_profit`의 `portion`은 0 초과 1 이하여야 합니다");
     has("buy(when=close > open)\ntime_stop(close)", Category::Invalid, "`time_stop`의 `bars`는 숫자여야");
     has("buy(when=close > open)\nplot(close)", Category::Invalid, "`label` 인수가 없습니다");
     has("x = buy(when=close > open)", Category::Invalid, "값을 돌려주지 않으므로");
@@ -212,10 +212,9 @@ fn strategy_functions_check_their_arguments() {
 #[test]
 fn features_from_later_prs_are_named_as_not_yet_supported() {
     has(&with_buy("x = obv()"), Category::NotYet, "`obv`는 아직 지원하지 않는 기능입니다");
-    has(&with_buy("x = size_risk(1, 2)"), Category::NotYet, "`size_risk`");
+    has(&with_buy("x = fills()"), Category::NotYet, "`fills`");
     has(&with_buy("x = kospi > 1"), Category::NotYet, "계열 `kospi`는 아직 지원하지 않는 기능입니다");
-    has(&with_buy("add_position(when=close > open)"), Category::NotYet, "`add_position`");
-    has(&with_buy("x = add_position(when=close > open)"), Category::NotYet, "`add_position`");
+    has(&with_buy("x = mfi()"), Category::NotYet, "`mfi`");
 }
 
 #[test]
@@ -229,4 +228,16 @@ fn syntax_errors_point_at_the_problem() {
     has(&with_buy("def f(x):\n\treturn x"), Category::Syntax, "탭");
     has(&with_buy("x = 가격"), Category::Syntax, "알 수 없는 글자 `가`");
     has(&with_buy("x = 1 if close > open"), Category::Syntax, "`else`");
+}
+
+#[test]
+fn position_functions_check_their_arguments() {
+    compiled("buy(when=close > open, size=size_risk(2, atr(14) * 2))\nadd_position(when=close > shift(close, 1), size=0.5, max_adds=2)\ntake_profit(10, portion=0.5)\ntake_profit(20)\nrebalance(every=\"weekly\", hold=close > sma(close, 20))\n");
+    compiled("buy(when=close > open, size=size_volatility())\n");
+    has("x = size_risk(2, close)\nbuy(when=close > open)\ny = x + 1\n", Category::Invalid, "`buy`의 `size=` 인수에만 씁니다");
+    has("buy(when=close > open, size=size_risk(0, close))\n", Category::Invalid, "`size_risk`의 `risk_pct`은 0 초과 100 이하여야 합니다");
+    has("buy(when=close > open)\nrebalance(every=\"daily\", hold=close > open)\n", Category::Invalid, "\"weekly\"·\"monthly\"·\"quarterly\" 가운데 하나");
+    has("buy(when=close > open)\nrebalance(every=\"monthly\")\n", Category::Invalid, "`rebalance`에 `hold` 인수가 없습니다");
+    has("buy(when=close > open)\nadd_position(when=close > open, max_adds=0)\n", Category::Invalid, "`add_position`의 `max_adds`은 1 이상 100 이하의 정수여야 합니다");
+    has("buy(when=close > open)\nadd_position(when=close > open)\nadd_position(when=close < open)\n", Category::Invalid, "`add_position`은 한 번만 쓸 수 있습니다");
 }

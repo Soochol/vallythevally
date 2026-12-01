@@ -313,3 +313,17 @@ test("세부 설정은 취소·확인 없이 즉시 저장하고 닫기·바깥 
     periods: initial.periods,
   });
 });
+
+test("세부 설정이 열린 상태에서 모바일 폭으로 전환했다 돌아와도 에디터가 해제되어 단축키와 포인터가 잠기지 않는다", async ({ page, scenario }) => {
+  const dialog = await placeFibAndOpenDetails(page);
+  await expect(dialog).toBeVisible();
+
+  await page.setViewportSize({ width: 640, height: 900 });
+  await expect(dialog).toBeHidden();
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(dialog).toBeHidden();
+
+  await placeWith(page, "T", [[0.35, 0.7], [0.65, 0.3]], true);
+  await pollSaved(async () => (await drawings(scenario)).filter((d) => d.tool === "trendline").length).toBe(1);
+});

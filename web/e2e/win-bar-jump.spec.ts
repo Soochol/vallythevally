@@ -806,3 +806,66 @@ test("캔버스 배치의 창 머리에도 과거 보기 칩이 붙고 클릭으
   await chip.click();
   await expect(chip).toBeHidden();
 });
+
+test("첫 페이지 밖 과거 시각 진입, 같은 기준일 더 이른 시각 점프, 과거 모드에서 오늘 특정 시각 복귀가 모두 정확히 이동한다", async ({ page, scenario }) => {
+  seed(scenario, [DAILY, MINUTE, { id: "cell-2", symbol: SYMBOL, period: "1m" }]);
+  await ready(page, 3);
+  const date = dateBack(scenario, 8);
+  await scrollTo(page, 1, 8);
+  await cell(page, 1).focus();
+  await page.keyboard.press("Alt+KeyG");
+
+  await expect(badge(page, 2)).toContainText(`과거 ${shortDate(date)}`);
+  await expect(badge(page, 3)).toContainText(`과거 ${shortDate(date)}`);
+  const page5m = scenario.market.jumpPage({ symbol: SYMBOL, period: "5m", date });
+  const page1m = scenario.market.jumpPage({ symbol: SYMBOL, period: "1m", date });
+  const first1mT = page1m.bars[0]!.t;
+  const morningIndex = page5m.bars.findIndex((b) => formatBarTime(b.t, "D") === date && b.t < first1mT && formatBarTime(b.t, "5m").endsWith("10:00"));
+  expect(morningIndex).toBeGreaterThanOrEqual(SHOW);
+  await expect(chartOf(cell(page, 2))).toHaveAttribute("data-last-bar-t", String(page5m.bars.at(-1)!.t));
+  await expect(chartOf(cell(page, 3))).toHaveAttribute("data-last-bar-t", String(page1m.bars.at(-1)!.t));
+
+  await scrollTo(page, 2, page5m.bars.length - 1 - morningIndex);
+  const morning5mT = (await viewOf(page, 2)).edgeT!;
+  expect(morning5mT).toBeLessThan(first1mT);
+  const morningInterval = barInterval(morning5mT, "5m");
+
+  const jumpCallsBeforeEarlier = jumpCalls(scenario).filter((q) => q.get("period") === "1m").length;
+  await cell(page, 2).focus();
+  await page.keyboard.press("Alt+KeyG");
+  await expect(page.locator(".ui-toast").filter({ hasText: new RegExp(`^1분 차트를 ${date} 기준으로 옮겼습니다$`) })).toBeVisible();
+  await expect(page.locator(".ui-toast", { hasText: "키움이 주지 않습니다" })).toHaveCount(0);
+  await expect.poll(async () => (await viewOf(page, 3)).edgeT).toBeLessThan(morningInterval.end);
+  expect((await viewOf(page, 3)).edgeT!).toBeGreaterThanOrEqual(morningInterval.start);
+  const earlierCalls = jumpCalls(scenario).filter((q) => q.get("period") === "1m").slice(jumpCallsBeforeEarlier);
+  expect(earlierCalls.length).toBeGreaterThan(0);
+  expect(earlierCalls.every((q) => q.get("date") === date && q.get("before") !== null)).toBe(true);
+
+  await badge(page, 3).click();
+  await expect(badge(page, 3)).toBeHidden();
+  await expect(cell(page, 3)).toHaveAttribute("aria-busy", "false");
+
+  await cell(page, 2).focus();
+  await page.keyboard.press("Alt+KeyG");
+  await expect(badge(page, 3)).toContainText(`과거 ${shortDate(date)}`);
+  await expect.poll(async () => (await viewOf(page, 3)).edgeT).toBeLessThan(morningInterval.end);
+  expect((await viewOf(page, 3)).edgeT!).toBeGreaterThanOrEqual(morningInterval.start);
+  await expect(page.locator(".ui-toast").filter({ hasText: new RegExp(`^1분 차트를 ${date} 기준으로 옮겼습니다$`) })).toBeVisible();
+  await expect(page.locator(".ui-toast", { hasText: "키움이 주지 않습니다" })).toHaveCount(0);
+
+  await badge(page, 2).click();
+  await expect(badge(page, 2)).toBeHidden();
+  await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
+  const today5mLatest = Number(await chartOf(cell(page, 2)).getAttribute("data-last-bar-t"));
+  await scrollTo(page, 2, 4);
+  const todayTarget5mT = (await viewOf(page, 2)).edgeT!;
+  expect(todayTarget5mT).toBeLessThan(today5mLatest);
+  const todayInterval = barInterval(todayTarget5mT, "5m");
+
+  await cell(page, 2).focus();
+  await page.keyboard.press("Alt+KeyG");
+  await expect(badge(page, 3)).toBeHidden();
+  await expect(cell(page, 3)).toHaveAttribute("aria-busy", "false");
+  await expect.poll(async () => (await viewOf(page, 3)).edgeT).toBeLessThan(todayInterval.end);
+  expect((await viewOf(page, 3)).edgeT!).toBeGreaterThanOrEqual(todayInterval.start);
+});

@@ -187,16 +187,16 @@ plot(sma(close, 60), "60일선")
 | `buy(when=, rank=, max_positions=10, size=size_equal())` | 진입. `when`이 참인 봉 종가에 신호, 다음 봉 시가에 체결. 빈자리보다 후보가 많으면 `rank` 큰 순, 같으면 종목코드 순 | 한 번 | 3 |
 | `sell(when=, label=)` | 조건 청산. 다음 봉 시가 | 여러 번 | 3 |
 | `stop_loss(pct)` | 평균 단가 대비 `pct`% 하락에 봉 안 청산 | 한 번 | 3 |
-| `take_profit(pct, portion=1.0)` | 평균 단가 대비 `pct`% 상승에 봉 안 청산. `portion`은 PR 15 | 여러 번 | 3 |
+| `take_profit(pct, portion=1.0)` | 평균 단가 대비 `pct`% 상승에 봉 안 청산. `portion`(PR 15)은 그때 남은 수량에서 팔 비율이다. 여러 번 써서 단계마다 나눠 팔 수 있다 | 여러 번 | 3 |
 | `trailing_stop(pct)` | 보유 뒤 최고가 대비 `pct`% 하락에 봉 안 청산 | 한 번 | 3 |
 | `time_stop(bars)` | 진입 뒤 `bars`봉이 지나면 다음 봉 시가 청산 | 한 번 | 3 |
 | `size_equal()` | 자산 ÷ `max_positions` | | 3 |
 | `costs(commission=0.015, slippage=0.1, tax=0)` | 수수료(%), 슬리피지(%), 매도 거래세(%). 날짜별 세율표는 PR 16에서 출처와 함께 정한다 | 한 번 | 3 |
-| `add_position(when=, size=0.5, max_adds=1)` | 추가 매수. `size`는 첫 진입 수량 대비 비율. 평균 단가를 다시 계산 | 한 번 | 15 |
-| `size_risk(risk_pct, per_share_risk)` | 수량 = 자산 × `risk_pct`% ÷ 1주 위험 | | 15 |
-| `size_volatility(target=15)` | 연 변동성 목표(%) | | 15 |
+| `add_position(when=, size=0.5, max_adds=1)` | 추가 매수. 보유 중 `when`이 참인 봉 종가에 신호, 다음 봉 시가에 첫 진입 수량 × `size`(1주 단위로 내림)를 더 산다. 평균 단가를 다시 계산하고 손절·익절은 새 평균 단가를 쓴다. 포지션마다 `max_adds`번까지 | 한 번 | 15 |
+| `size_risk(risk_pct, per_share_risk)` | `buy(size=…)`에 쓴다. 수량 = 내림(전날 평가 자산 × `risk_pct`% ÷ 신호 봉의 `per_share_risk`). 1주 위험이 결측이거나 0 이하면 사지 않는다 | | 15 |
+| `size_volatility(target=15)` | `buy(size=…)`에 쓴다. 금액 = 전날 평가 자산 ÷ `max_positions` × min(1, `target` ÷ 종목의 연 변동성). 연 변동성은 20봉 수익률(%) 표준편차 × √(연 봉 수) | | 15 |
 | `universe(markets="kospi+kosdaq", exclude="etf,spac", where=)` | 대상 종목. `markets`는 `kospi`·`kosdaq`을 `+`로, `exclude`는 종목 종류 `etf` `etn` `spac` `reit` `preferred` `infrastructure` `mutual_fund`를 쉼표로 잇는다. `where`가 참인 봉에서만 사고 그날 횡단면 순위의 후보가 된다. 관리종목·투자경고·거래정지 같은 상태 제외는 오늘 지정 상태라 미래참조이므로 컴파일 오류. `universe`를 쓰지 않으면 거르지 않는다(전 종목) | 한 번 | 14 |
-| `rebalance(every="monthly", hold=)` | 주기마다 `hold`가 참인 종목으로 교체 | 한 번 | 15 |
+| `rebalance(every="monthly", hold=)` | `every`는 `"weekly"` `"monthly"` `"quarterly"`. 주기의 마지막 봉 종가에 `hold`가 거짓인 보유 종목을 다음 주기 첫 봉 시가에 판다. 이 코드에서는 새 진입도 주기 첫 봉에만 한다(그 전 봉의 `buy` 신호). 그 밖의 날에는 교체하지 않는다 | 한 번 | 15 |
 | `fills(volume_share=5, price_limits=True, halted=True)` | 체결 제약: 거래대금 대비 상한(%), 상·하한가 갇힘, 거래량 0 봉 | 한 번 | 16 |
 | `plot(x, label)` | 타점 차트와 연동 색 차트에 선을 그린다. 최대 16개 | 여러 번 | 7 |
 
@@ -215,6 +215,8 @@ plot(sma(close, 60), "60일선")
 - `time_stop(n)`은 진입 봉을 1봉으로 세어 n봉째 종가에 청산을 정하고 다음 봉 시가에 판다.
 - 거래량 0 봉에서는 체결하지 않는다. 그날 진입할 신호는 버리고, 청산 주문은 다음 거래 봉으로 넘긴다.
 - `size_equal()`은 전날 평가 자산 ÷ `max_positions`, `size=f`는 전날 평가 자산 × f를 쓰고, 둘 다 남은 현금을 넘지 않는다. 같은 날 청산한 종목은 그날 다시 사지 않는다.
+- 추가 매수는 그날 청산 뒤, 새 진입 앞에 시가로 체결한다. 남은 현금을 넘지 않는다. 그날 봉 안 손절·익절은 추가 전 평균 단가로 이미 판정했다.
+- 분할 익절은 단계마다 한 번 닿는다. 시가가 이미 넘었으면 시가에, 아니면 그 단계 가격에 판다. 판 몫은 따로 닫힌 거래로 기록하고 산 금액은 수량 비율로 나눈다. 남은 수량이 0이 되면 포지션을 닫는다. 같은 봉에 손절도 닿으면 손절이 먼저다.
 - 수수료는 사고팔 때 모두, 거래세는 팔 때만 체결 금액에 붙는다. 슬리피지는 사면 시가를 올리고 팔면 체결가를 내린다.
 
 ## 10. 한도

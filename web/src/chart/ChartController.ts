@@ -226,6 +226,7 @@ export class ChartController {
   private jumpToken = 0;
   private jumpInterval: BarInterval | null = null;
   private enteringJump: { date: KstDate; interval: BarInterval } | null = null;
+  private exitingJump: number | null = null;
   private extendingJump = false;
   private pendingKeep: PeriodKeepAnchor | null = null;
   private settlingKeep = false;
@@ -404,8 +405,12 @@ export class ChartController {
         failed: (e) => this.onFailed(e),
         olderFailed: (e) => {
           if (this.settlingKeep) return;
-          if (this.ready === null) this.onFailed(e, false);
-          else this.patchReady({ olderError: e, olderLoading: false });
+          if (this.ready === null) {
+            if (this.extendingJump && this.bars.length > 0) return;
+            this.onFailed(e, false);
+          } else {
+            this.patchReady({ olderError: e, olderLoading: false });
+          }
         },
         olderLoading: () => this.patchReady({ olderError: null, olderLoading: true }),
         live: (h, bar) => this.onRealtime(h, bar, "live"),
@@ -513,6 +518,7 @@ export class ChartController {
         const wasSettlingKeep = this.settlingKeep;
         this.jumpToken++;
         this.enteringJump = null;
+        this.exitingJump = null;
         this.extendingJump = false;
         this.pendingKeep = null;
         this.settlingKeep = false;
@@ -657,7 +663,12 @@ export class ChartController {
   /** 같은 봉 열을 처음부터 다시 받는다(오류 뒤 `다시 시도`). */
   reload(): void {
     if (!this.view) return;
+    this.jumpToken++;
+    this.enteringJump = null;
+    this.exitingJump = null;
+    this.extendingJump = false;
     this.pendingKeep = null;
+    this.settlingKeep = false;
     this.ready = null;
     this.onStatus({ kind: "loading" });
     this.feed.reload();
@@ -1293,7 +1304,9 @@ export class ChartController {
     if (this.feed.activeDate === null) {
       if (this.feed.mode === null || this.settlingKeep) return;
       this.jumpToken++;
-      this.feed.endMode();
+      this.enteringJump = null;
+      this.exitingJump = null;
+      void this.feed.endMode();
       if (this.ready === null && this.bars.length > 0) {
         this.fitInitialRange();
         this.commitReady(false);
@@ -1301,10 +1314,12 @@ export class ChartController {
       return;
     }
     this.jumpToken++;
+    this.enteringJump = null;
+    this.exitingJump = null;
     this.pendingKeep = null;
     this.settlingKeep = false;
     this.extendingJump = false;
-    this.feed.endMode();
+    void this.feed.endMode();
   }
 
   jumpBadgeState(): JumpBadgeState | null {
@@ -1553,6 +1568,8 @@ export class ChartController {
       }
       return;
     }
+    const fromExitingJump = this.exitingJump !== null && this.exitingJump === this.jumpToken;
+    if (fromExitingJump) this.exitingJump = null;
     const pendingKeep = this.pendingKeep;
     this.pendingKeep = null;
     this.pendingEnd = null;
@@ -1566,8 +1583,12 @@ export class ChartController {
     this.withDataGuard(() => {
       this.setBars(bars);
       this.indicators.reset(h);
-      if (bars.length > 0 && pendingKeep === null) this.fitInitialRange();
+      if (bars.length > 0 && pendingKeep === null && !fromExitingJump) this.fitInitialRange();
     });
+    if (fromExitingJump) {
+      this.ready = null;
+      return;
+    }
     const latest = bars[bars.length - 1];
     if (latest) {
       if (pendingKeep !== null) {
@@ -1610,16 +1631,21 @@ export class ChartController {
     this.pendingKeep = null;
     this.settlingKeep = false;
     this.extendingJump = false;
+    this.exitingJump = null;
     const token = ++this.jumpToken;
     this.feed.cancelEntering();
     this.renderBadge();
-    const modeBefore = this.feed.activeDate;
     const outcome = await this.moveTo(request, token);
     if (this.disposed || token !== this.jumpToken || outcome === "cancelled") return outcome;
-    const returnedToNormal = modeBefore !== null && this.feed.activeDate === null;
-    if (!returnedToNormal && !this.extendingJump && this.ready === null && this.bars.length > 0) {
-      if (outcome === "empty" || outcome === "failed") this.fitInitialRange();
-      this.commitReady(this.feed.activeDate !== null);
+    if (!this.extendingJump && this.ready === null) {
+      if (this.bars.length > 0) {
+        if (outcome === "empty" || outcome === "failed") this.fitInitialRange();
+        this.commitReady(this.feed.activeDate !== null);
+      } else if (outcome === "empty" && this.history !== null) {
+        this.compare.coverFrom(this.leftT());
+        this.renderLegend();
+        this.onStatus({ kind: "error", error: new ApiRequestError("internal", "받은 봉이 없습니다") });
+      }
     }
     return outcome;
   }
@@ -1633,13 +1659,30 @@ export class ChartController {
     });
   }
 
+  private async extendToReach(reaches: (bars: readonly Bar[]) => boolean, token: number): Promise<"reached" | "exhausted" | "failed" | "stale"> {
+    if (reaches(this.bars)) return "reached";
+    this.extendingJump = true;
+    if (this.ready === null) this.onStatus({ kind: "loading" });
+    this.renderBadge();
+    try {
+      const reached = await this.olderUntilCapped(reaches);
+      if (this.disposed || token !== this.jumpToken) return "stale";
+      return reached;
+    } finally {
+      if (token === this.jumpToken) {
+        this.extendingJump = false;
+        this.renderBadge();
+      }
+    }
+  }
+
   private async moveTo(request: JumpRequest, token: number): Promise<JumpOutcome> {
     const view = this.view;
     if (!view || this.disposed || token !== this.jumpToken) return "cancelled";
     const today = kstDateOf(nowSeconds());
     const modeDate = this.feed.activeDate;
     const held = jumpHeld({ bars: this.bars, interval: request.interval, date: request.date, modeDate });
-    const route = jumpRoute({ period: view.period, date: request.date, today, held });
+    const route = jumpRoute({ period: view.period, date: request.date, today, held, modeDate });
     if (route === "mode") {
       const pending = { date: request.date, interval: request.interval };
       this.enteringJump = pending;
@@ -1648,32 +1691,35 @@ export class ChartController {
         if (this.enteringJump === pending) this.enteringJump = null;
         return entry;
       }
-      if (token !== this.jumpToken) return "cancelled";
-      if (this.regularFilterActive() && lastBarBefore(this.bars, request.interval) === null) {
-        const reached = await this.olderUntilCapped((bars) => lastBarBefore(bars, request.interval) !== null);
-        if (reached === "stale" || token !== this.jumpToken) return "cancelled";
-        if (reached === "failed" && this.bars.length === 0) return "failed";
-      }
-      return this.endingOutcome(request.interval);
-    }
-    if (route === "view" && request.date >= today && modeDate !== null) {
-      this.feed.endMode();
-      return "moved";
-    }
-    const needsOlderInMode = route === "view" && modeDate !== null && modeDate === request.date && lastBarBefore(this.bars, request.interval) === null;
-    const reaches = route === "extend" || needsOlderInMode
-      ? (bars: readonly Bar[]) => lastBarBefore(bars, request.interval) !== null
-      : request.date >= today
-        ? (bars: readonly Bar[]) => (bars[0]?.t ?? Infinity) <= request.interval.start
-        : null;
-    if (reaches) {
-      const reached = await this.olderUntilCapped(reaches);
+      if (this.disposed || token !== this.jumpToken) return "cancelled";
+      const reached = await this.extendToReach((bars) => lastBarBefore(bars, request.interval) !== null, token);
       if (reached === "stale" || token !== this.jumpToken) return "cancelled";
       if (lastBarBefore(this.bars, request.interval) === null) return reached === "failed" ? "failed" : "empty";
+    } else {
+      if (route === "view" && request.date >= today && modeDate !== null) {
+        this.exitingJump = token;
+        this.ready = null;
+        this.onStatus({ kind: "loading" });
+        const exit = await this.feed.endMode();
+        if (this.exitingJump === token) this.exitingJump = null;
+        if (this.disposed || token !== this.jumpToken || exit === "cancelled") return "cancelled";
+        if (exit === "failed") return "failed";
+      }
+      const reaches = route === "extend"
+        ? (bars: readonly Bar[]) => lastBarBefore(bars, request.interval) !== null
+        : request.date >= today
+          ? (bars: readonly Bar[]) => (bars[0]?.t ?? Infinity) <= request.interval.start
+          : null;
+      if (reaches) {
+        const reached = await this.extendToReach(reaches, token);
+        if (reached === "stale" || token !== this.jumpToken) return "cancelled";
+        if (lastBarBefore(this.bars, request.interval) === null) return reached === "failed" ? "failed" : "empty";
+      }
     }
+    if (this.feed.activeDate === request.date) this.jumpInterval = request.interval;
     const outcome = this.endingOutcome(request.interval);
     if (outcome === "empty") return outcome;
-    const end = lastBarBefore(this.bars, request.interval, this.period());
+    const end = lastBarBefore(this.bars, request.interval, view.period);
     if (end) this.fitEndingAt(this.bars[end.index]!.t);
     return outcome;
   }
@@ -1704,7 +1750,7 @@ export class ChartController {
     if (this.feed.activeDate !== null) {
       this.ready = null;
       this.onStatus({ kind: "loading" });
-      this.feed.endMode();
+      void this.feed.endMode();
       return;
     }
     if (this.bars.length > 0) {
@@ -1760,8 +1806,9 @@ export class ChartController {
       this.updateIntradayEnd();
       return;
     }
-    if (this.enteringJump !== null && this.enteringJump.date === this.feed.activeDate && this.feed.mode?.entering !== true) {
-      this.jumpInterval = this.enteringJump.interval;
+    const fromEnterMode = this.enteringJump !== null && this.enteringJump.date === this.feed.activeDate && this.feed.mode?.entering !== true;
+    if (fromEnterMode) {
+      this.jumpInterval = this.enteringJump!.interval;
       this.enteringJump = null;
     }
     const pendingKeep = this.pendingKeep;
@@ -1781,6 +1828,10 @@ export class ChartController {
       this.setBars(bars);
       this.indicators.reset(h);
     });
+    if (fromEnterMode) {
+      this.ready = null;
+      return;
+    }
     const latest = bars[bars.length - 1];
     if (latest) {
       if (pendingKeep !== null) {
@@ -1979,6 +2030,15 @@ export class ChartController {
     this.history = h;
     const bars = displayBars(h);
     if (wasLoadingEmpty) {
+      if (this.extendingJump) {
+        if (bars.length > 0) {
+          this.withDataGuard(() => {
+            this.setBars(bars);
+            this.indicators.reset(h);
+          });
+        }
+        return;
+      }
       const pendingKeep = this.pendingKeep;
       const latest = bars[bars.length - 1];
       if (latest) {

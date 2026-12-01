@@ -52,6 +52,27 @@ pub const MINUTE_PERIODS: [&str; 5] = ["1m", "5m", "15m", "30m", "60m"];
 pub enum Sizing {
     Equal,
     Fraction(ExprId),
+    Risk { pct: ExprId, per_share: ExprId },
+    Volatility { target: ExprId, volatility: ExprId },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Every {
+    Weekly,
+    Monthly,
+    Quarterly,
+}
+
+impl Every {
+    pub const ALL: [Every; 3] = [Every::Weekly, Every::Monthly, Every::Quarterly];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Every::Weekly => "weekly",
+            Every::Monthly => "monthly",
+            Every::Quarterly => "quarterly",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -60,12 +81,14 @@ pub enum Action {
     Buy { when: ExprId, rank: Option<ExprId>, max_positions: ExprId, size: Sizing },
     Sell { when: ExprId, label: Option<String> },
     StopLoss { pct: ExprId },
-    TakeProfit { pct: ExprId },
+    TakeProfit { pct: ExprId, portion: ExprId },
     TrailingStop { pct: ExprId },
     TimeStop { bars: ExprId },
     Costs { commission: ExprId, slippage: ExprId, tax: ExprId },
     Plot { value: ExprId, label: String },
     Universe { markets: Vec<String>, exclude: Vec<String>, filter: Option<ExprId> },
+    AddPosition { when: ExprId, size: ExprId, max_adds: ExprId },
+    Rebalance { every: Every, hold: ExprId },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -81,17 +104,23 @@ impl Action {
             Action::Buy { when, rank, max_positions, size } => {
                 let mut ids = vec![*when, *max_positions];
                 ids.extend(rank);
-                if let Sizing::Fraction(f) = size {
-                    ids.push(*f);
+                match size {
+                    Sizing::Equal => {}
+                    Sizing::Fraction(f) => ids.push(*f),
+                    Sizing::Risk { pct, per_share } => ids.extend([*pct, *per_share]),
+                    Sizing::Volatility { target, volatility } => ids.extend([*target, *volatility]),
                 }
                 ids
             }
             Action::Sell { when, .. } => vec![*when],
-            Action::StopLoss { pct } | Action::TakeProfit { pct } | Action::TrailingStop { pct } => vec![*pct],
+            Action::StopLoss { pct } | Action::TrailingStop { pct } => vec![*pct],
+            Action::TakeProfit { pct, portion } => vec![*pct, *portion],
             Action::TimeStop { bars } => vec![*bars],
             Action::Costs { commission, slippage, tax } => vec![*commission, *slippage, *tax],
             Action::Plot { value, .. } => vec![*value],
             Action::Universe { filter, .. } => filter.iter().copied().collect(),
+            Action::AddPosition { when, size, max_adds } => vec![*when, *size, *max_adds],
+            Action::Rebalance { hold, .. } => vec![*hold],
         }
     }
 }
