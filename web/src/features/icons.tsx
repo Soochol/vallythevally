@@ -148,6 +148,16 @@ export const PlayIcon = ({ size = 10 }: P) => (
     <path d="M3 1.8v8.4L10 6z" fill="currentColor" />
   </svg>
 );
+export const StepPrevIcon = ({ size = 10 }: P) => (
+  <svg viewBox="0 0 10 10" width={size} height={size} aria-hidden="true" className="flex-none">
+    <path d="M1 1h1.6v8H1zM9 1L3.5 5 9 9z" fill="currentColor" />
+  </svg>
+);
+export const StepNextIcon = ({ size = 10 }: P) => (
+  <svg viewBox="0 0 10 10" width={size} height={size} aria-hidden="true" className="flex-none">
+    <path d="M7.4 1H9v8H7.4zM1 1l5.5 4L1 9z" fill="currentColor" />
+  </svg>
+);
 export const SpinnerIcon = ({ size = 12 }: P) => (
   <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" className="flex-none animate-spin motion-reduce:animate-none">
     <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="3" />

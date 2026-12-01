@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
+import { useSymbolInfo } from "../../api/queries";
 import type { CellStatus } from "../../chart/ChartController";
 import { direction, formatChange, formatPercent, formatPrice } from "../../lib/format";
 import { isIndexCode, symbolSub } from "../../lib/symbol";
@@ -9,8 +10,13 @@ import type { ChartWindowState } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { exitActiveReplay, useTickReplayStore } from "../../stores/tickReplay";
 import { useUiStore, useVenue } from "../../stores/ui";
-import { ExploreReplayLayer, type ReplayToolbarMode, useReplayToolbarMode } from "../book-replay/ReplayMorph";
-import { PhoneTickReplayBar, PhoneTickReplayScrubber, useTickReplayScrubber } from "../book-replay/TickReplayToolbar";
+import { type ReplayToolbarMode, useReplayToolbarMode } from "../book-replay/ReplayMorph";
+import {
+  PhoneReplayBar,
+  PhoneTickReplayScrubber,
+  type ReplayBarState,
+  useTickReplayScrubber,
+} from "../book-replay/TickReplayToolbar";
 import { BookIcon, ClockIcon } from "../icons";
 import { ConnectionIndicator, useConnectionView } from "../status/ConnectionIndicator";
 import { useExploreReplayTarget } from "../tick-replay/useExploreReplayTarget";
@@ -34,13 +40,20 @@ export function PhoneHeader({ cell, info, status }: { cell: ChartWindowState; in
   const replayMode = useReplayToolbarMode();
   const tickState = useTickReplayStore((s) => s.state);
   const activeTick = tickState.kind === "active" ? tickState : null;
+  const tickSymbolInfo = useSymbolInfo(activeTick ? activeTick.target.symbol : "").data;
+  const tickSymbolName = activeTick ? (tickSymbolInfo?.name ?? activeTick.target.symbol) : "";
   const exploreActive = replayMode === "explore";
   const tickActive = replayMode === "tick" && activeTick !== null;
   const replayActive = exploreActive || tickActive;
   const canShowReplayEntry = replayMode !== null && !isIndex && !publicMode;
   const phoneReplayMode: ReplayToolbarMode | null = replayMode === null ? null : tickActive ? "tick" : exploreActive ? "explore" : "idle";
   const exploreTarget = useExploreReplayTarget(exploreActive);
-  const tickScrubber = useTickReplayScrubber(tickActive ? activeTick : null, { withMs: false });
+  const phoneBarState: ReplayBarState | null = tickActive && activeTick !== null
+    ? { mode: "tick", active: activeTick, symbolName: tickSymbolName }
+    : exploreActive
+      ? { mode: "explore", target: exploreTarget }
+      : null;
+  const tickScrubber = useTickReplayScrubber(phoneBarState, { withMs: false });
   const idleBtnRef = useRef<HTMLButtonElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const prevModeRef = useRef<ReplayToolbarMode | null>(phoneReplayMode);
@@ -125,15 +138,17 @@ export function PhoneHeader({ cell, info, status }: { cell: ChartWindowState; in
               <ClockIcon size={18} />
             </button>
           )}
-          {exploreActive && (
-            <div ref={toolbarRef} className="phone-replay-morph" role="toolbar" aria-label="호가 복기 툴바" data-mode="explore" tabIndex={-1}>
-              <ExploreReplayLayer target={exploreTarget} onExit={exitActiveReplay} variant="phone" />
-            </div>
-          )}
-          {tickActive && activeTick !== null && (
-            <div ref={toolbarRef} className="phone-replay-morph" role="toolbar" aria-label="호가 복기 툴바" data-mode="tick" tabIndex={-1}>
-              <PhoneTickReplayBar
-                active={activeTick}
+          {phoneBarState !== null && (
+            <div
+              ref={toolbarRef}
+              className="phone-replay-morph"
+              role="toolbar"
+              aria-label="호가 복기 툴바"
+              data-mode={phoneBarState.mode}
+              tabIndex={-1}
+            >
+              <PhoneReplayBar
+                state={phoneBarState}
                 scrubber={tickScrubber}
                 onSwitchToExplore={() => useTickReplayStore.getState().returnToExplore()}
                 onExit={exitActiveReplay}

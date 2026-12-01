@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
@@ -10,9 +10,15 @@ import { windowId } from "../../layout/kinds";
 import { useServerModeStore } from "../../public-mode/serverMode";
 import { useBookReplayStore } from "../../stores/bookReplay";
 import type { ChartWindowState } from "../../stores/layout";
-import { useTickReplayStore } from "../../stores/tickReplay";
+import {
+  type ActiveTickReplayState,
+  DEFAULT_PLAYBACK_PREFS,
+  useTickReplayStore,
+} from "../../stores/tickReplay";
 import { useUiStore } from "../../stores/ui";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
+import type { PlaybackMode, ReplayEngine, ReplayEngineFrame } from "../replay-core/replayEngine";
+import type { ReplaySession } from "../replay-core/replayModel";
 import { PhoneHeader } from "./PhoneHeader";
 
 function makeCell(symbol: SymbolCode = "005930" as SymbolCode): ChartWindowState {
@@ -78,6 +84,7 @@ beforeEach(() => {
   useUiStore.getState().setBookReplay(false);
   useBookReplayStore.getState().clear();
   useTickReplayStore.getState().stop();
+  useTickReplayStore.setState({ playbackPrefs: DEFAULT_PLAYBACK_PREFS });
 });
 
 afterEach(() => {
@@ -150,5 +157,71 @@ describe("PhoneHeader 호가 복기 진입 버튼", () => {
     expect(toggle.getAttribute("aria-hidden")).toBeNull();
     expect(toggle.getAttribute("tabindex")).toBe("0");
     expect(document.activeElement).toBe(toggle);
+  });
+
+  test("폰 탐색과 틱 재생은 같은 재생 버튼·인라인 방식·스텝퍼를 유지하고 팝오버를 쓰지 않는다", () => {
+    const setMode = vi.fn<(mode: PlaybackMode) => void>();
+    const togglePlay = vi.fn();
+    const fakeEngine = {
+      subscribeFrame(listener: (frame: ReplayEngineFrame) => void) {
+        listener({
+          cursorMs: (9 * 3600 + 2 * 60 + 13) * 1_000,
+          playing: false,
+          buffering: false,
+          inGap: false,
+          singlePrice: false,
+        } as ReplayEngineFrame);
+        return () => {};
+      },
+      setMode,
+      togglePlay,
+      dispose: vi.fn(),
+    } as unknown as ReplayEngine;
+
+    renderPhoneHeader({ available: true });
+    fireEvent.click(screen.getByTestId("phone-replay-toggle"));
+
+    const playInExplore = screen.getByTestId("tick-replay-play");
+    expect(playInExplore.hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByTestId("tick-replay-speed-trigger")).toBeNull();
+    expect(screen.getByTestId("tick-replay-speed-value").textContent).toBe("1x");
+
+    fireEvent.click(screen.getByTestId("tick-replay-speed-up"));
+    expect(screen.getByTestId("tick-replay-speed-value").textContent).toBe("2x");
+
+    const activeTick: ActiveTickReplayState = {
+      kind: "active",
+      runId: 1,
+      target: {
+        cellId: windowId("cell-0"),
+        symbol: "005930" as SymbolCode,
+        link: "a",
+        date: "20261125",
+        start: { kind: "atSec", sec: 9 * 3600 + 2 * 60 + 13 },
+        autoPlay: false,
+      },
+      load: { kind: "ready" },
+      session: { sessionStartSec: 8 * 3600, sessionEndSec: 20 * 3600 } as ReplaySession,
+      engine: fakeEngine,
+      isArchive: false,
+      control: {
+        playing: false,
+        buffering: false,
+        mode: { kind: "time", speed: 2, skipIdleMs: null },
+        activeSecond: 9 * 3600 + 2 * 60 + 13,
+        loadedSpanCount: 1,
+      },
+    };
+    act(() => {
+      useTickReplayStore.setState({ state: activeTick });
+    });
+
+    expect(screen.getByTestId("tick-replay-play")).toBe(playInExplore);
+    expect(playInExplore.hasAttribute("disabled")).toBe(false);
+    expect(screen.getByTestId("tick-replay-clock").textContent).toBe("09:02:13");
+    expect(screen.getByTestId("tick-replay-skip-idle")).toBeTruthy();
+
+    fireEvent.click(playInExplore);
+    expect(togglePlay).toHaveBeenCalledTimes(1);
   });
 });

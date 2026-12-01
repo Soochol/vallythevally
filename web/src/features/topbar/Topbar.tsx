@@ -80,7 +80,7 @@ export function Topbar() {
           <span className="shell-search-hint">종목·지표·명령 찾기</span>
           {keys.search?.slice(0, 2).map((key) => <kbd key={key}>{keyCapsLabel(key)}</kbd>)}
         </button>
-        <TopbarClock hidden={replayMode === "tick"} />
+        <TopbarClock hidden={replayExpanded} />
       </div>
       <div className="topbar-zone" data-zone="workspace">
         <LayoutMenu />

@@ -1,18 +1,27 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import { barInterval } from "../chart/crosshairSync";
-import { ReplayEngine } from "../features/replay-core/replayEngine";
+import { DEFAULT_SKIP_IDLE_MS, ReplayEngine } from "../features/replay-core/replayEngine";
 import { buildReplaySession } from "../features/replay-core/replayModel";
 import { windowId } from "../layout/kinds";
 import { DEFAULT_UI_PREFS } from "../persist/uiState";
 import { useBookReplayStore } from "./bookReplay";
-import { exitActiveReplay, useTickReplayStore } from "./tickReplay";
+import {
+  canStepPlaybackSpeed,
+  DEFAULT_PLAYBACK_PREFS,
+  exitActiveReplay,
+  playbackModeFromPrefs,
+  stepPlaybackSpeed,
+  syncPrefsFromMode,
+  useTickReplayStore,
+} from "./tickReplay";
 import { useUiStore } from "./ui";
 
 const CODE: SymbolCode = "005930";
 
 afterEach(() => {
   useTickReplayStore.getState().stop();
+  useTickReplayStore.setState({ playbackPrefs: DEFAULT_PLAYBACK_PREFS });
   useBookReplayStore.getState().clear();
   useUiStore.setState({ prefs: DEFAULT_UI_PREFS });
 });
@@ -161,5 +170,99 @@ describe("useTickReplayStore", () => {
     expect(useBookReplayStore.getState().pointed?.symbol).toBe(CODE);
     expect(useBookReplayStore.getState().pointed?.bar.start).toBe(session.dayStartUnix + (9 * 60 + 2) * 60);
     expect(useBookReplayStore.getState().pointedCellId).toBe(windowId("cell-0"));
+  });
+
+  test("playbackPrefs helpers step speeds with 0.5x..30x and 1..60 tick rates and sync from mode", () => {
+    expect(playbackModeFromPrefs(DEFAULT_PLAYBACK_PREFS)).toEqual({
+      kind: "time",
+      speed: 1,
+      skipIdleMs: null,
+    });
+    expect(canStepPlaybackSpeed(DEFAULT_PLAYBACK_PREFS, -1)).toBe(true);
+    expect(canStepPlaybackSpeed(DEFAULT_PLAYBACK_PREFS, 1)).toBe(true);
+
+    const slowed = stepPlaybackSpeed(DEFAULT_PLAYBACK_PREFS, -1);
+    expect(slowed.timeSpeed).toBe(0.5);
+    expect(canStepPlaybackSpeed(slowed, -1)).toBe(false);
+    expect(stepPlaybackSpeed(slowed, -1)).toBe(slowed);
+
+    let fastest = slowed;
+    for (let i = 0; i < 6; i++) fastest = stepPlaybackSpeed(fastest, 1);
+    expect(fastest.timeSpeed).toBe(30);
+    expect(canStepPlaybackSpeed(fastest, 1)).toBe(false);
+
+    const tickPrefs = { ...DEFAULT_PLAYBACK_PREFS, kind: "tick" as const, tickRateHz: 1 as const };
+    expect(canStepPlaybackSpeed(tickPrefs, -1)).toBe(false);
+    expect(stepPlaybackSpeed(tickPrefs, 1).tickRateHz).toBe(2);
+
+    const synced = syncPrefsFromMode(DEFAULT_PLAYBACK_PREFS, {
+      kind: "tick",
+      rateHz: 30,
+      filter: "trade",
+    });
+    expect(synced).toEqual({
+      ...DEFAULT_PLAYBACK_PREFS,
+      kind: "tick",
+      tickRateHz: 30,
+      tickFilter: "trade",
+    });
+  });
+
+  test("playbackPrefs actions seed new tick runs and forward changes to the active engine", () => {
+    useTickReplayStore.getState().toggleSkipIdle();
+    useTickReplayStore.getState().stepPlaybackSpeed(1);
+    useTickReplayStore.getState().setPlaybackKind("tick");
+    useTickReplayStore.getState().setTickFilter("book");
+    useTickReplayStore.getState().stepPlaybackSpeed(1);
+
+    const runId = useTickReplayStore.getState().start({
+      cellId: windowId("cell-0"),
+      symbol: CODE,
+      link: "a",
+      date: "20261125",
+      start: { kind: "dayStart" },
+      autoPlay: false,
+    });
+
+    const loadingState = useTickReplayStore.getState().state;
+    expect(loadingState.kind).toBe("active");
+    if (loadingState.kind === "active") {
+      expect(loadingState.control.mode).toEqual({ kind: "tick", rateHz: 15, filter: "book" });
+    }
+
+    const session = buildReplaySession({
+      day: {
+        symbol: CODE,
+        date: "20261125",
+        coverage: "collected",
+        previousClose: 70_000,
+        covered: [[540, 545]],
+        books: [],
+        trades: [],
+      },
+      bars1m: [],
+      quoteTotals: [],
+      programPoints: [],
+      previousClose: 70_000,
+      symbolKind: "common",
+    });
+    const engine = new ReplayEngine({ code: CODE, session, meta: null });
+    engine.setMode(playbackModeFromPrefs(useTickReplayStore.getState().playbackPrefs));
+    const setModeSpy = vi.spyOn(engine, "setMode");
+    useTickReplayStore.getState().attachEngine(runId, { session, engine, isArchive: false });
+
+    useTickReplayStore.getState().togglePlaybackKind();
+    expect(setModeSpy).toHaveBeenLastCalledWith({
+      kind: "time",
+      speed: 2,
+      skipIdleMs: DEFAULT_SKIP_IDLE_MS,
+    });
+
+    useTickReplayStore.getState().toggleSkipIdle();
+    expect(setModeSpy).toHaveBeenLastCalledWith({
+      kind: "time",
+      speed: 2,
+      skipIdleMs: null,
+    });
   });
 });
