@@ -3314,6 +3314,109 @@ pub struct TradingExecutionHistory {
     pub pending_days: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum EntryContextState {
+    Measured,
+    InsufficientHistory,
+    PriceBasisMismatch,
+    SymbolNotCollected,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum MarketCapBasis {
+    CurrentShares,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct EntryDaily {
+    pub state: EntryContextState,
+    pub day_open: Option<f64>,
+    pub prev_open: Option<f64>,
+    pub prev_close: Option<f64>,
+    pub recent_closes: Vec<f64>,
+    pub ma5: Option<f64>,
+    pub ma20: Option<f64>,
+    pub ma60: Option<f64>,
+    pub ma120: Option<f64>,
+    pub prev_ma20: Option<f64>,
+    pub prev_ma60: Option<f64>,
+    pub prev_ma120: Option<f64>,
+    pub vah: Option<f64>,
+    pub poc: Option<f64>,
+    pub val: Option<f64>,
+    pub high52w: Option<f64>,
+    pub low52w: Option<f64>,
+    pub high60d: Option<f64>,
+    pub low60d: Option<f64>,
+    pub low5d: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct EntrySize {
+    pub state: EntryContextState,
+    pub market_cap_won: Option<f64>,
+    pub cap_basis: MarketCapBasis,
+    pub avg_value_won20d: Option<f64>,
+    pub market: Option<Market>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct EntryVolume {
+    pub state: EntryContextState,
+    #[ts(type = "number | null")]
+    pub prev_volume: Option<u64>,
+    pub avg_volume20d: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct EntryMarket {
+    pub state: EntryContextState,
+    pub index_code: Option<String>,
+    pub index_prev_close: Option<f64>,
+    pub index_ma20: Option<f64>,
+    pub index_ma5: Option<f64>,
+    pub index_ma5_prev: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct EntryContext {
+    pub day: KstDate,
+    pub order_no: String,
+    pub code: String,
+    pub name: String,
+    pub time: String,
+    #[ts(type = "number")]
+    pub price: u64,
+    pub daily: EntryDaily,
+    pub size: EntrySize,
+    pub volume: EntryVolume,
+    pub market: EntryMarket,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct EntryContexts {
+    pub account_ref: String,
+    pub from: KstDate,
+    pub to: KstDate,
+    pub items: Vec<EntryContext>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]

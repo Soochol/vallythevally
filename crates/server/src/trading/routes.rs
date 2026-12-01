@@ -11,6 +11,7 @@ use axum::response::Json;
 use axum::routing::{get, post, put};
 use domain::{KstDate, StockCode};
 
+use super::entry_context::{EntryContextStore, entry_contexts};
 use super::forensics::{ForensicsCache, ForensicsInputs, compute_forensics};
 use crate::api::{self, OrderSide};
 use crate::http::{ApiFailure, AppState};
@@ -54,6 +55,7 @@ pub fn routes(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/api/trading/executions", get(executions))
         .route("/api/trading/executions/history", get(execution_history))
         .route("/api/trading/executions/forensics", get(execution_forensics))
+        .route("/api/trading/executions/context", get(execution_contexts))
         .layer(Extension(ForensicsCache::new()))
         .layer(middleware::from_fn_with_state(state, crate::write_guard::guard_writes))
 }
@@ -138,9 +140,9 @@ async fn executions(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<Str
     }
 }
 
-async fn execution_history(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::TradingExecutionHistory>, ApiFailure> {
-    let from = parse_optional_date(&q, "from")?;
-    let to = parse_optional_date(&q, "to")?;
+fn history_range(q: &HashMap<String, String>) -> Result<(Option<KstDate>, Option<KstDate>), ApiFailure> {
+    let from = parse_optional_date(q, "from")?;
+    let to = parse_optional_date(q, "to")?;
     if from.is_some() != to.is_some() {
         return Err(ApiFailure::bad_request("from과 to는 함께 지정하거나 모두 비워야 합니다"));
     }
@@ -152,7 +154,23 @@ async fn execution_history(State(st): State<Arc<AppState>>, Query(q): Query<Hash
             return Err(ApiFailure::bad_request(format!("조회 범위는 {MAX_HISTORY_RANGE_DAYS}일까지입니다")));
         }
     }
+    Ok((from, to))
+}
+
+async fn execution_history(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::TradingExecutionHistory>, ApiFailure> {
+    let (from, to) = history_range(&q)?;
     st.accounts.executions_history(account_of(&q), from, to).await.map(Json).map_err(ApiFailure::trading)
+}
+
+async fn execution_contexts(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::EntryContexts>, ApiFailure> {
+    let (from, to) = history_range(&q)?;
+    let executions = st.accounts.stored_executions(account_of(&q), from, to).await.map_err(ApiFailure::trading)?;
+    let edition = st.screener.current_edition().await?;
+    let today = st.clock.now().kst_date();
+    entry_contexts(&EntryContextStore::new(st.db.clone()), &edition, executions, today).await.map(Json).map_err(|error| {
+        tracing::error!(reason = %error, "진입 자리를 계산하지 못했습니다");
+        ApiFailure::new(api::ApiErrorCode::Internal, "진입 자리를 계산하지 못했습니다")
+    })
 }
 
 async fn execution_forensics(
