@@ -23,7 +23,7 @@ import {
   watchSections,
 } from "../../lib/watchlist";
 import type { WindowId } from "../../layout/kinds";
-import { listRowHeightPx } from "../../persist/density";
+import { densitySpec, listRowHeightPx } from "../../persist/density";
 import { quoteBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { useDensity, useUiStore } from "../../stores/ui";
@@ -34,7 +34,7 @@ import { ChevronIcon, CloseIcon, CopyIcon, PlusIcon } from "../icons";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { Kbd } from "../ui/Kbd";
 import { ListHead } from "../list/ListHead";
-import { columnTemplate, fitColumns, type WatchVariant } from "./columns";
+import { columnTemplate, fitColumnsAt, type WatchVariant } from "./columns";
 import { GroupHead, type HeadDrop, REFUSAL_NOTE, UngroupedHead } from "./GroupHead";
 import { type GroupNaming, setCollapsed, startGroup } from "./groupActions";
 import { WatchColumnPicker } from "./WatchColumnPicker";
@@ -71,7 +71,9 @@ export function WatchPanel({ id }: { id: WindowId }) {
   const [naming, onNaming] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const chosen = useUiStore((s) => s.prefs.watchColumns);
-  const columns = useFitted(scroller, chosen, fitColumns);
+  const rowFontPx = densitySpec(useDensity()).rowFontPx;
+  const fit = useMemo(() => fitColumnsAt(rowFontPx), [rowFontPx]);
+  const columns = useFitted(scroller, chosen, fit);
   return (
     <aside aria-label="관심종목" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <WatchHead window={id} hidden={chosen.filter((c) => !columns.includes(c))} onNaming={onNaming} />
@@ -299,13 +301,14 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
   const activePreview = variant === "desktop" ? preview : null;
   const activeRow = useMemo(() => createActiveRowStore(watchActiveTarget(sender, activePreview?.get() ?? null, selection.get())), []);
   useLayoutEffect(() => syncWatchActiveRows(activeRow, sender, activePreview, selection), [activeRow, sender, activePreview, selection]);
-  const template = useMemo(() => ({ gridTemplateColumns: columnTemplate(variant, columns) }), [variant, columns]);
   const sections = useMemo(() => watchSections(list), [list]);
   const primedSymbols = useMemo(() => sections.flatMap((section) => section.symbols), [sections]);
   const grouped = list.groups.length > 0;
 
   const density = useDensity();
   const desktopRowHeight = listRowHeightPx(density);
+  const rowFontPx = densitySpec(density).rowFontPx;
+  const template = useMemo(() => ({ gridTemplateColumns: columnTemplate(variant, columns, rowFontPx) }), [variant, columns, rowFontPx]);
 
   const [viewport, setViewport] = useState<WatchViewport>(() => ({
     top: 0,

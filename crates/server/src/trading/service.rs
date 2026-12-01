@@ -7,7 +7,7 @@ use domain::{KstDate, StockCode, Venue, Weekday};
 use sha2::{Digest, Sha256};
 use tokio::sync::broadcast;
 
-use super::history::ExecutionHistoryStore;
+use super::history::{ExecutionHistoryStore, StoredExecutions};
 use super::request::{AccountNumber, Balance, BalanceRow, Executions, OpenOrders, Orderable, OrderableReply, Rows, TradingRequest};
 use super::switch::{SwitchRecord, SwitchStore};
 use super::kis::{KisDesk, KisOrigin};
@@ -801,6 +801,18 @@ impl Trading {
             days,
             pending_days,
         })
+    }
+
+    pub async fn stored_executions(&self, requested_from: Option<KstDate>, requested_to: Option<KstDate>) -> Result<StoredExecutions, TradingError> {
+        let account = self.verified(Priority::Screen).await?;
+        let today = self.clock.now().kst_date();
+        let (from, to) = match (requested_from, requested_to) {
+            (Some(from), Some(to)) => (from, to),
+            (None, None) => (self.history.earliest_day(&account.account_ref).await?.map_or(today, |day| day.min(today)), today),
+            _ => return Err(TradingError::BadRequest("from과 to는 함께 지정하거나 모두 비워야 합니다")),
+        };
+        let days = self.history.load_range(&account.account_ref, from, to).await?;
+        Ok(StoredExecutions { account_ref: account.account_ref, from, to, days })
     }
 
     async fn sync_kis_history(&self, account: &Verified, from: KstDate, to: KstDate, today: KstDate, synced_at: i64, priority: Priority) -> Result<(), TradingError> {

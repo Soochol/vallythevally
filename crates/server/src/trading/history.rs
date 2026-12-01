@@ -102,6 +102,13 @@ async fn write_day_in(conn: &mut SqliteConnection, account_ref: &str, day: KstDa
     Ok(())
 }
 
+pub struct StoredExecutions {
+    pub account_ref: String,
+    pub from: KstDate,
+    pub to: KstDate,
+    pub days: Vec<TradingExecutionDay>,
+}
+
 #[derive(Clone)]
 pub struct ExecutionHistoryStore {
     db: AppDb,
