@@ -1,14 +1,58 @@
 // @vitest-environment happy-dom
-import { act, screen, waitFor } from "@testing-library/react";
-import { beforeEach, expect, test } from "vitest";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
 import type { OrdersStatus } from "../../api/generated/OrdersStatus";
 import { useServerModeStore } from "../../public-mode/serverMode";
 import { useUiStore } from "../../stores/ui";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { JournalPage } from "./JournalPage";
+import { JOURNAL_TF_STORAGE_KEY, loadJournalTf, useJournalStore } from "./journalStore";
+
+vi.mock("lightweight-charts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("lightweight-charts")>();
+  return {
+    ...actual,
+    createChart: (el: HTMLElement) => {
+      const chartEl = document.createElement("div");
+      el.append(chartEl);
+      const timeScale = {
+        options: () => ({ barSpacing: 8, rightBarStaysOnScroll: true }),
+        applyOptions: () => {},
+        getVisibleLogicalRange: () => null,
+        setVisibleLogicalRange: () => {},
+        subscribeVisibleLogicalRangeChange: () => {},
+        unsubscribeVisibleLogicalRangeChange: () => {},
+      };
+      const pane = {
+        attachPrimitive: () => {},
+        detachPrimitive: () => {},
+      };
+      return {
+        addSeries: () => ({
+          setData: () => {},
+          applyOptions: () => {},
+          attachPrimitive: () => {},
+          detachPrimitive: () => {},
+        }),
+        priceScale: () => ({ applyOptions: () => {} }),
+        timeScale: () => timeScale,
+        panes: () => [pane],
+        chartElement: () => chartEl,
+        applyOptions: () => {},
+        subscribeCrosshairMove: () => {},
+        unsubscribeCrosshairMove: () => {},
+        remove: () => {
+          chartEl.remove();
+        },
+      };
+    },
+  };
+});
 
 beforeEach(() => {
+  localStorage.removeItem(JOURNAL_TF_STORAGE_KEY);
+  useJournalStore.setState({ tf: null, selection: null });
   useServerModeStore.setState({ kind: "local" });
   useUiStore.getState().setOrderSettings({ ...useUiStore.getState().prefs.orderSettings, account: null });
 });
@@ -93,4 +137,121 @@ test("JournalPage waits for useOrdersStatus before calling execution history and
   await waitFor(() => expect(historyAccounts).toEqual(["acc-second"]));
   await waitFor(() => expect(forensicsAccounts).toEqual(["acc-second"]));
   view.client.clear();
+});
+
+function stubJournalTradeFetch() {
+  stubFetch(({ pathname, url }) => {
+    if (pathname === "/api/system/orders") {
+      return {
+        body: {
+          state: "on",
+          accountRef: "acc-1",
+          accountTail: "01",
+          message: "",
+          accounts: [
+            { keyId: "k1", broker: "kiwoom", alias: "시세", market: true, state: "on", accountRef: "acc-1", accountTail: "01" },
+          ],
+        } satisfies OrdersStatus,
+      };
+    }
+    if (pathname === "/api/trading/executions/history") {
+      return {
+        body: {
+          accountRef: "acc-1",
+          today: "2026-11-27",
+          from: url.searchParams.get("from") ?? "2026-11-01",
+          to: url.searchParams.get("to") ?? "2026-11-30",
+          days: [
+            {
+              day: "2026-11-27",
+              executions: [
+                { orderNo: "B1", code: "005930", name: "삼성전자", side: "buy", quantity: 20, price: 70_000, time: "09:05:00", venue: "krx" },
+                { orderNo: "S1", code: "005930", name: "삼성전자", side: "sell", quantity: 20, price: 72_000, time: "09:22:00", venue: "krx" },
+              ],
+            },
+          ],
+          pendingDays: 0,
+        },
+      };
+    }
+    if (pathname === "/api/trading/executions/forensics") {
+      return {
+        body: {
+          date: url.searchParams.get("date") ?? "20261127",
+          account: "acc-1",
+          items: [],
+        },
+      };
+    }
+    if (pathname === "/api/bars") {
+      return {
+        body: {
+          symbol: url.searchParams.get("symbol") ?? "005930",
+          venue: url.searchParams.get("venue") ?? "krx",
+          period: url.searchParams.get("period") ?? "3m",
+          bars: [],
+          current: null,
+          nextBefore: null,
+          seq: 1,
+        },
+      };
+    }
+    return { body: {} };
+  });
+}
+
+test("JournalPage restores a saved timeframe from localStorage on mount", async () => {
+  localStorage.setItem(JOURNAL_TF_STORAGE_KEY, "10");
+  useJournalStore.setState({ tf: loadJournalTf(), selection: null });
+  stubJournalTradeFetch();
+
+  const view = renderWithProviders(<JournalPage />, { route: "/journal" });
+  const chart = await screen.findByTestId("journal-candle-chart");
+  expect(chart.getAttribute("data-tf")).toBe("10");
+  expect(chart.getAttribute("data-period")).toBe("10m");
+
+  const tfGroup = screen.getByRole("group", { name: "봉 주기" });
+  expect(within(tfGroup).getByRole("button", { name: "10분" }).getAttribute("aria-pressed")).toBe("true");
+  view.client.clear();
+});
+
+test("JournalPage falls back to autoTfForTrades when stored timeframe is invalid", async () => {
+  localStorage.setItem(JOURNAL_TF_STORAGE_KEY, "invalid");
+  useJournalStore.setState({ tf: loadJournalTf(), selection: null });
+  stubJournalTradeFetch();
+
+  const view = renderWithProviders(<JournalPage />, { route: "/journal" });
+  const chart = await screen.findByTestId("journal-candle-chart");
+  expect(chart.getAttribute("data-tf")).toBe("3");
+  expect(chart.getAttribute("data-period")).toBe("3m");
+
+  const tfGroup = screen.getByRole("group", { name: "봉 주기" });
+  expect(within(tfGroup).getByRole("button", { name: "3분" }).getAttribute("aria-pressed")).toBe("true");
+  view.client.clear();
+});
+
+test("JournalPage keeps the selected timeframe across unmount and remount", async () => {
+  stubJournalTradeFetch();
+
+  const first = renderWithProviders(<JournalPage />, { route: "/journal" });
+  const firstChart = await screen.findByTestId("journal-candle-chart");
+  expect(firstChart.getAttribute("data-tf")).toBe("3");
+
+  const tfGroup = screen.getByRole("group", { name: "봉 주기" });
+  fireEvent.click(within(tfGroup).getByRole("button", { name: "일봉" }));
+
+  await waitFor(() => expect(screen.getByTestId("journal-candle-chart").getAttribute("data-tf")).toBe("D"));
+  expect(localStorage.getItem(JOURNAL_TF_STORAGE_KEY)).toBe("D");
+
+  first.unmount();
+  first.client.clear();
+
+  const second = renderWithProviders(<JournalPage />, { route: "/journal" });
+  const secondChart = await screen.findByTestId("journal-candle-chart");
+  expect(secondChart.getAttribute("data-tf")).toBe("D");
+  expect(secondChart.getAttribute("data-period")).toBe("D");
+  expect(
+    within(screen.getByRole("group", { name: "봉 주기" })).getByRole("button", { name: "일봉" }).getAttribute("aria-pressed"),
+  ).toBe("true");
+  second.client.clear();
 });

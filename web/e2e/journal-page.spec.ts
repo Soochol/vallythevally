@@ -505,6 +505,114 @@ test("같은 날 KRX+NXT 혼합 거래 그룹을 선택하면 combined 거래소
   await expect.poll(() => requestedVenues.includes("nxt")).toBe(true);
 });
 
+test("선택한 봉 주기가 다른 거래 선택, 다른 페이지 왕복, 새로고침 뒤에도 유지된다", async ({ page, scenario }) => {
+  seedJournalHistory(scenario);
+  const requestedBars: Array<{ symbol: string; period: string }> = [];
+  page.on("request", (req) => {
+    const url = new URL(req.url());
+    if (url.pathname === "/api/bars") {
+      requestedBars.push({
+        symbol: url.searchParams.get("symbol") ?? "",
+        period: url.searchParams.get("period") ?? "",
+      });
+    }
+  });
+
+  await page.goto("/journal");
+  const chart = page.getByTestId("journal-candle-chart");
+  const tfGroup = page.getByRole("group", { name: "봉 주기" });
+  await expect(chart).toBeVisible();
+  await expect(chart).toHaveAttribute("data-tf", "5");
+
+  requestedBars.length = 0;
+  await tfGroup.getByRole("button", { name: "10분", exact: true }).click();
+  await expect(tfGroup.getByRole("button", { name: "10분", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(chart).toHaveAttribute("data-tf", "10");
+  await expect(chart).toHaveAttribute("data-period", "10m");
+  await expect.poll(() => requestedBars.some((r) => r.symbol === "000660" && r.period === "10m")).toBe(true);
+
+  requestedBars.length = 0;
+  await page.getByTestId("journal-trade-row-005930").click();
+  await expect(page.getByTestId("journal-detail-name")).toHaveText("삼성전자");
+  await expect(tfGroup.getByRole("button", { name: "10분", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(chart).toHaveAttribute("data-tf", "10");
+  await expect(chart).toHaveAttribute("data-period", "10m");
+  await expect.poll(() => requestedBars.some((r) => r.symbol === "005930" && r.period === "10m")).toBe(true);
+
+  await page.getByTestId("journal-go-analytics").click();
+  await expect(page).toHaveURL(/\/journal\/analytics$/);
+  await expect(page.getByTestId("journal-analytics-view")).toBeVisible();
+
+  requestedBars.length = 0;
+  await page.getByTestId("journal-back-btn").click();
+  await expect(page).toHaveURL(/\/journal$/);
+  await expect(tfGroup.getByRole("button", { name: "10분", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(chart).toHaveAttribute("data-tf", "10");
+  await expect(chart).toHaveAttribute("data-period", "10m");
+  await expect.poll(() => requestedBars.some((r) => r.period === "10m")).toBe(true);
+
+  const rail = page.getByRole("navigation", { name: "페이지 메뉴" });
+  await rail.getByRole("link", { name: "시장 종합", exact: true }).click();
+  await expect(page).toHaveURL(/\/market$/);
+  await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+
+  requestedBars.length = 0;
+  await rail.getByRole("link", { name: "매매 복기", exact: true }).click();
+  await expect(page).toHaveURL(/\/journal$/);
+  await expect(tfGroup.getByRole("button", { name: "10분", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(chart).toHaveAttribute("data-tf", "10");
+  await expect(chart).toHaveAttribute("data-period", "10m");
+  await expect.poll(() => requestedBars.some((r) => r.period === "10m")).toBe(true);
+
+  requestedBars.length = 0;
+  await page.reload();
+  await expect(chart).toBeVisible();
+  await expect(tfGroup.getByRole("button", { name: "10분", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(chart).toHaveAttribute("data-tf", "10");
+  await expect(chart).toHaveAttribute("data-period", "10m");
+  await expect.poll(() => requestedBars.some((r) => r.period === "10m")).toBe(true);
+});
+
+test("저장된 봉 주기 값이 잘못되어도 기본 봉 주기로 안전하게 복구하고 이후 선택한 주기를 유지한다", async ({ page, scenario }) => {
+  seedJournalHistory(scenario);
+  const requestedPeriods: string[] = [];
+  page.on("request", (req) => {
+    const url = new URL(req.url());
+    if (url.pathname === "/api/bars") {
+      requestedPeriods.push(url.searchParams.get("period") ?? "");
+    }
+  });
+
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem("__seeded_invalid_journal_tf")) {
+      sessionStorage.setItem("__seeded_invalid_journal_tf", "1");
+      localStorage.setItem("vally.journal.tf.v1", "invalid");
+    }
+  });
+
+  await page.goto("/journal");
+  const chart = page.getByTestId("journal-candle-chart");
+  const tfGroup = page.getByRole("group", { name: "봉 주기" });
+  await expect(chart).toBeVisible();
+  await expect(tfGroup.getByRole("button", { name: "5분", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(chart).toHaveAttribute("data-tf", "5");
+  await expect(chart).toHaveAttribute("data-period", "5m");
+  await expect.poll(() => requestedPeriods.includes("5m")).toBe(true);
+
+  await tfGroup.getByRole("button", { name: "일봉", exact: true }).click();
+  await expect(tfGroup.getByRole("button", { name: "일봉", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(chart).toHaveAttribute("data-tf", "D");
+  await expect(chart).toHaveAttribute("data-period", "D");
+
+  requestedPeriods.length = 0;
+  await page.reload();
+  await expect(chart).toBeVisible();
+  await expect(tfGroup.getByRole("button", { name: "일봉", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(chart).toHaveAttribute("data-tf", "D");
+  await expect(chart).toHaveAttribute("data-period", "D");
+  await expect.poll(() => requestedPeriods.includes("D")).toBe(true);
+});
+
 test.describe("휴대폰 매매 복기", () => {
   test.use(PHONE);
 
