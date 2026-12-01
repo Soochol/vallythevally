@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { type CSSProperties, memo, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ProgramTradeTimeline } from "../../api/generated/ProgramTradeTimeline";
 import type { SubErrorCode } from "../../api/generated/SubErrorCode";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
@@ -32,8 +32,17 @@ const PROGRAM_HISTORY_STALE_MS = 15_000;
 const PROGRAM_HISTORY_GC_MS = 5 * 60_000;
 const quantityFormat = new Intl.NumberFormat("ko-KR");
 
+interface ProgramLiveHeld {
+  readonly live: ProgramLiveState;
+  readonly shownUntilHistory: ProgramLiveState | null;
+}
+
+const EMPTY_PROGRAM_HELD: ProgramLiveHeld = { live: EMPTY_PROGRAM_LIVE, shownUntilHistory: null };
+
 function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number, active: boolean) {
-  const [live, fold] = useFrameFold<ProgramLiveState>(() => EMPTY_PROGRAM_LIVE);
+  const [held, foldHeld] = useFrameFold<ProgramLiveHeld>(() => EMPTY_PROGRAM_HELD);
+  const fold = useCallback((change: (state: ProgramLiveState) => ProgramLiveState) => foldHeld((state) => ({ ...state, live: change(state.live) })), [foldHeld]);
+  const showFreshLive = useCallback(() => foldHeld((state) => (state.shownUntilHistory === null ? state : { ...state, shownUntilHistory: null })), [foldHeld]);
   const [rejected, setRejected] = useState<SubErrorCode | null>(null);
   const [linkLive, setLinkLive] = useState(true);
   const [socketOpen, setSocketOpen] = useState(true);
@@ -43,7 +52,7 @@ function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number,
     const key = `${code}:${today}:${sourceRevision}`;
     if (resetKey.current !== key) {
       resetKey.current = key;
-      fold(() => EMPTY_PROGRAM_LIVE);
+      foldHeld(() => EMPTY_PROGRAM_HELD);
       setRejected(null);
       setLinkLive(true);
     }
@@ -53,7 +62,7 @@ function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number,
     }
     if (!wasActive.current) {
       wasActive.current = true;
-      fold(() => EMPTY_PROGRAM_LIVE);
+      foldHeld((state) => ({ live: EMPTY_PROGRAM_LIVE, shownUntilHistory: state.shownUntilHistory ?? state.live }));
       setRejected(null);
       setLinkLive(true);
     }
@@ -82,10 +91,10 @@ function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number,
       stopWatch();
       stopFeed();
     };
-  }, [code, today, sourceRevision, active, fold]);
+  }, [code, today, sourceRevision, active, fold, foldHeld]);
   const connected = linkLive && socketOpen;
   const downSince = useFeedDownSince(connected);
-  return { live, connected, rejected, downSince };
+  return { live: held.shownUntilHistory ?? held.live, connected, rejected, downSince, showFreshLive };
 }
 
 const priceText = (row: ProgramRow): string => (row.price === null ? "—" : formatPrice(row.price, false));
@@ -211,15 +220,19 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     refetchOnWindowFocus: false,
   });
 
+  const { live, connected, rejected, downSince, showFreshLive } = useLiveProgram(code, today, sourceRevision, liveActive);
   const prevLiveActive = useRef(liveActive);
+  const resumeRun = useRef(0);
   useEffect(() => {
     if (!prevLiveActive.current && liveActive) {
-      void history.refetch();
+      const run = ++resumeRun.current;
+      void history.refetch().finally(() => {
+        if (resumeRun.current === run) showFreshLive();
+      });
     }
+    if (!liveActive) resumeRun.current += 1;
     prevLiveActive.current = liveActive;
-  }, [liveActive, history.refetch]);
-
-  const { live, connected, rejected, downSince } = useLiveProgram(code, today, sourceRevision, liveActive);
+  }, [liveActive, history.refetch, showFreshLive]);
   const feedStatus = { connected, rejected, downSince };
   const hasLive = live.latest !== null;
   const historyDate = history.data?.date ?? null;

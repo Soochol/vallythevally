@@ -200,6 +200,40 @@ test("체결창은 /api/quotes 대신 당일 요약을 한 번 읽고 10초가 �
   expect(count("/api/quotes")).toBe(0);
 });
 
+test("작업 영역 복귀 중 당일 체결 응답 전에 받은 실시간 체결도 누적에 더한다", async ({ page, scenario }) => {
+  tradesOf(scenario, "combined");
+  let summaryVolume = 125_000;
+  scenario.on((url) => url.pathname === "/api/symbols/005930/day-summary", () => ({
+    body: { symbol: "005930", venue: "combined", price: 71_300, previousClose: 71_200, open: 71_000, high: 71_500, low: 70_900, volume: summaryVolume, tradeValueWon: 8_900_000_000, t: at("10:00:03") },
+  }));
+  await page.clock.install({ time: scenario.now });
+  const sub = await openTradesWindow(page, scenario);
+  await expect(rows(page)).toHaveCount(4);
+  await expect(page.getByTestId("trade-cumulative")).toHaveText("125,000");
+  emit(scenario, sub, [live("10:00:04", 71_400, 35, "krx")]);
+  await expect(page.getByTestId("trade-cumulative")).toHaveText("125,035");
+
+  await page.getByRole("navigation").getByRole("link", { name: "히트맵" }).click();
+  await expect(page.getByTestId("trades-window")).toBeHidden();
+  await page.clock.fastForward(61_000);
+  summaryVolume = 125_035;
+  const refetch = scenario.hold((url) => url.pathname === "/api/symbols/005930/trades");
+  const summaryResponse = page.waitForResponse((r) => r.url().includes("/api/symbols/005930/day-summary"));
+  const beforeReturn = feedRequests(scenario).length;
+  await page.getByRole("navigation").getByRole("link", { name: "작업 영역" }).click();
+  await refetch.received;
+  await summaryResponse;
+  await pollSaved(() => feedRequests(scenario).length).toBeGreaterThan(beforeReturn);
+  await expect(page.getByTestId("trade-cumulative")).toHaveText("125,035");
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  emit(scenario, feedSub(scenario)!, [live("10:00:10", 71_500, 7, "krx")]);
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  refetch.reply({ body: { symbol: "005930", venue: "combined", trades: TODAY, skippedRows: 0 } });
+  await expect(rows(page).first()).toContainText("10:00:10");
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(page.getByTestId("trade-cumulative")).toHaveText("125,042");
+});
+
 test("다른 페이지로 이동하면 체결 실시간 구독을 해제하고 돌아오면 다시 구독한다", async ({ page, scenario }) => {
   tradesOf(scenario, "combined");
   const firstSub = await openTradesWindow(page, scenario);
@@ -212,6 +246,24 @@ test("다른 페이지로 이동하면 체결 실시간 구독을 해제하고 �
   await page.getByRole("navigation").getByRole("link", { name: "작업 영역" }).click();
   await pollSaved(() => feedRequests(scenario).length).toBeGreaterThan(beforeReturn);
   await expect(rows(page)).toHaveCount(4);
+});
+
+test("작업 영역으로 돌아오면 당일 체결을 다시 받는 동안 보던 체결을 그대로 두고 응답이 오면 바꾼다", async ({ page, scenario }) => {
+  tradesOf(scenario, "combined");
+  await openTradesWindow(page, scenario);
+  await expect(rows(page)).toHaveCount(4);
+
+  await page.getByRole("navigation").getByRole("link", { name: "히트맵" }).click();
+  await expect(page.getByTestId("trades-window")).toBeHidden();
+  const refetch = scenario.hold((url) => url.pathname === "/api/symbols/005930/trades");
+  await page.getByRole("navigation").getByRole("link", { name: "작업 영역" }).click();
+  await refetch.received;
+  await expect(page.getByTestId("trades-window")).toBeVisible();
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  expect(await rows(page).count()).toBe(4);
+
+  refetch.reply({ body: { symbol: "005930", venue: "combined", trades: TODAY.slice(0, 3), skippedRows: 0 } });
+  await expect(rows(page)).toHaveCount(3);
 });
 
 test("체결 구독 거절과 링크 끊김을 바닥 상태 자리에 표시하고 복구 시 지운다", async ({ page, scenario }) => {
