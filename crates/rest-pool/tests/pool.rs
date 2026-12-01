@@ -1,0 +1,309 @@
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use domain::{KstDate, StockCode, Venue};
+use futures::future::{BoxFuture, join_all};
+use rest_pool::{Health, LaneId, LaneSpec, PoolError, PoolSettings, RestPool};
+use server::clock::{Clock, kst};
+use server::instance::InstanceLock;
+use server::kiwoom::api::StockQuotes;
+use server::kiwoom::rest::{ContKey, KiwoomError, Priority};
+use server::kiwoom::token_file::{Saved, SavedToken, TokenFile, credential_id};
+use server::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
+use tokio::time::{Instant, sleep};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reply {
+    Answer,
+    Continues,
+    ServerError,
+    TokenInvalid,
+    AuthBlocked,
+    BadRequest,
+}
+
+#[derive(Debug, Clone)]
+struct Sent {
+    token: String,
+    cont: Option<String>,
+    at: Instant,
+}
+
+struct FakeKiwoom {
+    replies: Mutex<HashMap<String, Reply>>,
+    sent: Mutex<Vec<Sent>>,
+    latency: Duration,
+}
+
+impl FakeKiwoom {
+    fn reply(&self, token: &str, reply: Reply) {
+        self.replies.lock().unwrap().insert(token.to_owned(), reply);
+    }
+
+    fn sent(&self) -> Vec<Sent> {
+        self.sent.lock().unwrap().clone()
+    }
+
+    fn sent_by_token(&self) -> BTreeMap<String, usize> {
+        let mut counts = BTreeMap::new();
+        for sent in self.sent() {
+            *counts.entry(sent.token).or_insert(0) += 1;
+        }
+        counts
+    }
+}
+
+fn respond(status: u16, body: serde_json::Value, next: Option<&str>) -> Result<HttpResponse, TransportError> {
+    Ok(HttpResponse { status, next_key: next.map(str::to_owned), body: body.to_string() })
+}
+
+impl Transport for FakeKiwoom {
+    fn send(&self, req: HttpRequest) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
+        let token = req.token.map(|token| token.expose().clone()).unwrap_or_default();
+        let reply = self.replies.lock().unwrap().get(&token).copied().unwrap_or(Reply::Answer);
+        self.sent.lock().unwrap().push(Sent { token, cont: req.cont.map(|cont| cont.as_str().to_owned()), at: Instant::now() });
+        let answer = serde_json::json!({"return_code": 0, "return_msg": "정상", "atn_stk_infr": []});
+        let response = match reply {
+            Reply::Answer => respond(200, answer, None),
+            Reply::Continues => respond(200, answer, Some("next-1")),
+            Reply::ServerError => respond(500, serde_json::json!({"return_code": 1, "return_msg": "합성 서버 오류"}), None),
+            Reply::TokenInvalid => respond(200, serde_json::json!({"return_code": 3, "return_msg": "인증에 실패했습니다[8005:Token이 유효하지 않습니다]"}), None),
+            Reply::AuthBlocked => respond(200, serde_json::json!({"return_code": 3, "return_msg": "인증에 실패했습니다[8050:지정단말기 인증에 실패했습니다]"}), None),
+            Reply::BadRequest => respond(200, serde_json::json!({"return_code": 2, "return_msg": "입력 값 오류[1511:필수 입력 값에 값이 존재하지 않습니다]"}), None),
+        };
+        let latency = self.latency;
+        Box::pin(async move {
+            sleep(latency).await;
+            response
+        })
+    }
+}
+
+fn app_key(lane: usize) -> String {
+    format!("FAKE-APPKEY-lane-{lane}")
+}
+
+fn token_of(lane: usize) -> String {
+    format!("FAKE-TOKEN-lane-{lane}")
+}
+
+fn lane_folder(root: &Path, lane: usize) -> PathBuf {
+    root.join(format!("lane-{lane}"))
+}
+
+fn write_token(root: &Path, lane: usize, value: &str) {
+    let folder = lane_folder(root, lane);
+    let lock = InstanceLock::acquire(&folder.join("collector.lock")).unwrap();
+    let saved = Saved {
+        credential: Some(credential_id(&app_key(lane))),
+        token: Some(SavedToken { value: value.to_owned(), expires_dt: "20991231000000".to_owned(), issued_at: 1_796_000_000 }),
+        last_request_at: 1_796_000_000,
+        ..Saved::default()
+    };
+    TokenFile::new(folder.join("token.json"), &lock).save(&saved).unwrap();
+}
+
+struct Harness {
+    root: tempfile::TempDir,
+    pool: Arc<RestPool>,
+    kiwoom: Arc<FakeKiwoom>,
+}
+
+impl Harness {
+    fn start(lanes: usize, latency: Duration, settings: PoolSettings) -> Harness {
+        let root = tempfile::tempdir().unwrap();
+        for lane in 0..lanes {
+            write_token(root.path(), lane, &token_of(lane));
+        }
+        let kiwoom = Arc::new(FakeKiwoom { replies: Mutex::default(), sent: Mutex::default(), latency });
+        let specs = (0..lanes)
+            .map(|lane| LaneSpec { name: format!("collect-{lane:02}"), token_path: lane_folder(root.path(), lane).join("token.json"), credential: credential_id(&app_key(lane)) })
+            .collect();
+        let clock = Clock::fake(kst(KstDate::new(2026, 12, 2).unwrap(), 10, 0, 0));
+        let pool = Arc::new(RestPool::new(specs, kiwoom.clone(), clock, settings));
+        Harness { root, pool, kiwoom }
+    }
+
+    fn opened(lanes: usize, latency: Duration, settings: PoolSettings) -> Harness {
+        let harness = Harness::start(lanes, latency, settings);
+        harness.pool.refresh_tokens();
+        harness
+    }
+
+    fn health(&self, lane: usize) -> Health {
+        self.pool.report()[lane].health
+    }
+
+    async fn call(&self) -> Result<LaneId, PoolError> {
+        quote(&self.pool).await
+    }
+}
+
+fn request() -> StockQuotes {
+    request_for(5930)
+}
+
+fn request_for(code: usize) -> StockQuotes {
+    StockQuotes::new(&[StockCode::parse(&format!("{code:06}")).unwrap()], Venue::Combined).unwrap()
+}
+
+async fn quote(pool: &RestPool) -> Result<LaneId, PoolError> {
+    pool.call(&request(), Priority::Screen).await.map(|page| page.lane)
+}
+
+fn spawn_calls(pool: &Arc<RestPool>, count: usize) -> Vec<tokio::task::JoinHandle<Result<LaneId, PoolError>>> {
+    (0..count)
+        .map(|index| {
+            let pool = pool.clone();
+            tokio::spawn(async move { pool.call(&request_for(100 + index), Priority::Screen).await.map(|page| page.lane) })
+        })
+        .collect()
+}
+
+const QUICK: Duration = Duration::from_millis(40);
+
+#[tokio::test(start_paused = true)]
+async fn no_lane_answers_before_the_token_files_are_read_and_each_lane_then_sends_its_own_token() {
+    let harness = Harness::start(3, QUICK, PoolSettings::default());
+    assert_eq!(harness.call().await, Err(PoolError::Unavailable));
+    assert!(harness.kiwoom.sent().is_empty());
+    harness.pool.refresh_tokens();
+    for _ in 0..3 {
+        harness.call().await.unwrap();
+    }
+    let tokens: HashSet<String> = harness.kiwoom.sent().into_iter().map(|sent| sent.token).collect();
+    assert_eq!(tokens, (0..3).map(token_of).collect::<HashSet<_>>());
+}
+
+#[tokio::test(start_paused = true)]
+async fn concurrent_requests_go_to_the_lane_with_the_fewest_in_flight() {
+    let harness = Harness::opened(10, Duration::from_secs(2), PoolSettings::default());
+    for call in join_all(spawn_calls(&harness.pool, 10)).await {
+        call.unwrap().unwrap();
+    }
+    let counts = harness.kiwoom.sent_by_token();
+    assert_eq!(counts.len(), 10, "{counts:?}");
+    assert!(counts.values().all(|count| *count == 1), "{counts:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn fifty_requests_leave_at_once_five_per_lane_and_the_fifty_first_waits_for_its_lanes_window() {
+    let harness = Harness::opened(10, Duration::from_secs(3), PoolSettings::default());
+    let started = Instant::now();
+    let calls = spawn_calls(&harness.pool, 51);
+    sleep(Duration::from_millis(100)).await;
+    let sent = harness.kiwoom.sent();
+    assert_eq!(sent.len(), 50, "창 안의 50건은 기다리지 않는다");
+    assert!(sent.iter().all(|sent| sent.at - started < Duration::from_millis(100)));
+    assert!(harness.kiwoom.sent_by_token().values().all(|count| *count == 5), "{:?}", harness.kiwoom.sent_by_token());
+    for call in join_all(calls).await {
+        call.unwrap().unwrap();
+    }
+    let last = harness.kiwoom.sent().last().unwrap().at - started;
+    assert!(last >= Duration::from_millis(1050), "51번째는 그 차선의 창이 빈 뒤에 나간다: {last:?}");
+    assert!(harness.pool.report().iter().all(|lane| lane.in_flight == 0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn server_errors_hand_the_request_to_another_lane_and_cool_the_failing_lane() {
+    let harness = Harness::opened(2, QUICK, PoolSettings::default());
+    harness.kiwoom.reply(&token_of(0), Reply::ServerError);
+    harness.call().await.unwrap();
+    let tokens: Vec<String> = harness.kiwoom.sent().into_iter().map(|sent| sent.token).collect();
+    assert_eq!(tokens.first(), Some(&token_of(0)));
+    assert_eq!(tokens.last(), Some(&token_of(1)));
+    assert!(matches!(harness.health(0), Health::Cooling { .. }), "{:?}", harness.health(0));
+    let before = harness.kiwoom.sent().len();
+    for _ in 0..5 {
+        harness.call().await.unwrap();
+    }
+    let after: Vec<String> = harness.kiwoom.sent()[before..].iter().map(|sent| sent.token.clone()).collect();
+    assert!(after.iter().all(|token| *token == token_of(1)), "식는 동안에는 그 차선을 고르지 않는다: {after:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_rejected_token_closes_only_its_lane_until_the_daemon_replaces_the_token_file() {
+    let harness = Harness::opened(2, QUICK, PoolSettings::default());
+    harness.kiwoom.reply(&token_of(0), Reply::TokenInvalid);
+    harness.call().await.expect("8005를 받은 요청은 다른 차선에서 답한다");
+    assert_eq!(harness.health(0), Health::NoToken);
+    assert_eq!(harness.health(1), Health::Open);
+    harness.pool.refresh_tokens();
+    assert_eq!(harness.health(0), Health::NoToken, "토큰 파일이 그대로면 닫힌 채 둔다");
+    let before = harness.kiwoom.sent().len();
+    for _ in 0..4 {
+        harness.call().await.unwrap();
+    }
+    assert!(harness.kiwoom.sent()[before..].iter().all(|sent| sent.token == token_of(1)));
+
+    write_token(harness.root.path(), 0, "FAKE-TOKEN-lane-0-reissued");
+    harness.pool.refresh_tokens();
+    assert_eq!(harness.health(0), Health::Open);
+    let before = harness.kiwoom.sent().len();
+    for _ in 0..4 {
+        harness.call().await.unwrap();
+    }
+    assert!(harness.kiwoom.sent()[before..].iter().any(|sent| sent.token == "FAKE-TOKEN-lane-0-reissued"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_request_the_server_calls_invalid_is_returned_without_trying_another_lane() {
+    let harness = Harness::opened(2, QUICK, PoolSettings::default());
+    harness.kiwoom.reply(&token_of(0), Reply::BadRequest);
+    let error = harness.call().await.unwrap_err();
+    assert!(matches!(error, PoolError::Kiwoom(KiwoomError::Failed(_))), "{error:?}");
+    assert_eq!(harness.kiwoom.sent().len(), 1);
+    assert_eq!(harness.health(0), Health::Open, "요청 탓이라 차선은 그대로다");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_auth_blocked_lane_halts_for_good_and_the_request_is_answered_elsewhere() {
+    let harness = Harness::opened(2, QUICK, PoolSettings::default());
+    harness.kiwoom.reply(&token_of(0), Reply::AuthBlocked);
+    harness.call().await.unwrap();
+    assert_eq!(harness.health(0), Health::Halted);
+    write_token(harness.root.path(), 0, "FAKE-TOKEN-lane-0-after-8050");
+    harness.pool.refresh_tokens();
+    assert_eq!(harness.health(0), Health::Halted);
+}
+
+#[tokio::test(start_paused = true)]
+async fn when_every_open_lane_is_full_the_pool_answers_busy_and_without_open_lanes_unavailable() {
+    let harness = Harness::opened(2, Duration::from_secs(5), PoolSettings { max_in_flight_per_lane: 1, ..PoolSettings::default() });
+    let calls = spawn_calls(&harness.pool, 2);
+    sleep(Duration::from_millis(10)).await;
+    assert_eq!(harness.call().await, Err(PoolError::Busy));
+    for call in join_all(calls).await {
+        call.unwrap().unwrap();
+    }
+    for lane in 0..2 {
+        std::fs::remove_file(lane_folder(harness.root.path(), lane).join("token.json")).unwrap();
+    }
+    harness.pool.refresh_tokens();
+    assert_eq!(harness.call().await, Err(PoolError::Unavailable));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_continuation_stays_on_the_lane_that_gave_its_key_and_is_lost_when_that_lane_closes() {
+    let harness = Harness::opened(3, QUICK, PoolSettings::default());
+    for lane in 0..3 {
+        harness.kiwoom.reply(&token_of(lane), Reply::Continues);
+    }
+    let first = harness.pool.call(&request(), Priority::Screen).await.unwrap();
+    let next = first.value.next.clone().expect("연속조회 키");
+    let lane_token = harness.kiwoom.sent()[0].token.clone();
+    for _ in 0..3 {
+        let page = harness.pool.call_on(first.lane, &request(), &next, Priority::ScreenBulk).await.unwrap();
+        assert_eq!(page.lane, first.lane);
+    }
+    let continued = &harness.kiwoom.sent()[1..];
+    assert!(continued.iter().all(|sent| sent.token == lane_token && sent.cont.as_deref() == Some("next-1")), "{continued:?}");
+
+    let lane = (0..3).find(|lane| token_of(*lane) == lane_token).unwrap();
+    std::fs::remove_file(lane_folder(harness.root.path(), lane).join("token.json")).unwrap();
+    harness.pool.refresh_tokens();
+    let lost = harness.pool.call_on(first.lane, &request(), &ContKey::new("next-1"), Priority::ScreenBulk).await;
+    assert!(matches!(lost, Err(PoolError::LaneLost)), "{lost:?}");
+}
