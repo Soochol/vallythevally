@@ -27,15 +27,16 @@ test("창 폭에 따라 수급·거래대금 열도 우선순위로 빠진다", 
   expect(fitColumns(flow, fittedWidth(["price", "changeRate"], 13) - 1)).toEqual(["price"]);
 });
 
-test("열 폭은 행 글자에 맞춰 늘고 줄어 14px 글자에서는 13px 폭에 들던 열이 빠진다", () => {
+test("열 폭은 13px보다 큰 행 글자에서만 늘어 14px 글자에서는 13px 폭에 들던 열이 빠지고 작은 글자에서도 줄지 않는다", () => {
   const flow = ["price", "changeRate", "tradedValue", "program"] as const;
   expect(fittedWidth(flow, 13)).toBe(24 + 96 + 4 * 8 + 76 + 64 + 62 + 64);
   expect(fittedWidth(flow, 14)).toBe(24 + 104 + 4 * 8 + 82 + 69 + 67 + 69);
-  expect(fittedWidth(flow, 11)).toBe(24 + 82 + 4 * 8 + 65 + 55 + 53 + 55);
+  expect(fittedWidth(flow, 11)).toBe(fittedWidth(flow, 13));
   expect(fitColumnsAt(13)(flow, fittedWidth(flow, 13))).toBe(flow);
   expect(fitColumnsAt(14)(flow, fittedWidth(flow, 13))).toEqual(["price", "changeRate", "tradedValue"]);
   expect(fitColumnsAt(11)(flow, fittedWidth(flow, 11))).toBe(flow);
   expect(columnTemplate("desktop", ["price", "changeRate"], 14)).toBe("minmax(104px, 237px) 82px 69px");
   expect(columnTemplate("desktop", ["price", "changeRate"], 13)).toBe("minmax(96px, 220px) 76px 64px");
+  expect(columnTemplate("desktop", ["price", "changeRate"], 11)).toBe("minmax(96px, 220px) 76px 64px");
   expect(columnTemplate("phone", ["price", "changeRate"], 11)).toBe("minmax(0,1fr) 76px 64px");
 });

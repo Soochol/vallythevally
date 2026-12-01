@@ -12,7 +12,7 @@ const NAME_MIN = 96;
 const NAME_MAX = 220;
 const BASE_ROW_FONT_PX = 13;
 
-const scaled = (px: number, rowFontPx: number) => Math.ceil((px * rowFontPx) / BASE_ROW_FONT_PX);
+const scaled = (px: number, rowFontPx: number) => Math.ceil((px * Math.max(rowFontPx, BASE_ROW_FONT_PX)) / BASE_ROW_FONT_PX);
 const columnWidth = (variant: WatchVariant, column: WatchColumn, rowFontPx: number) =>
   variant === "desktop" ? scaled(WIDTH.desktop[column], rowFontPx) : WIDTH.phone[column];
 

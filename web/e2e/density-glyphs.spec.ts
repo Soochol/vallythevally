@@ -18,7 +18,7 @@ async function pickDensity(page: Page, target: Density) {
   await expect(dialog(page)).toHaveCount(0);
 }
 
-test("관심종목 열 폭은 목록 밀도의 행 글자에 맞춰 늘고 준다", async ({ page, scenario }) => {
+test("관심종목 열 폭은 목록 밀도의 행 글자가 13px보다 크면 늘고 작아도 줄지 않는다", async ({ page, scenario }) => {
   scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "all", name: "기본", symbols: ["005930", "000660"] }] });
   const ui = scenario.documents.uiState();
   scenario.documents.saveUiState({ ...ui, watchColumns: ["price", "changeRate"], revision: ui.revision + 1 });
@@ -31,7 +31,7 @@ test("관심종목 열 폭은 목록 밀도의 행 글자에 맞춰 늘고 준�
   await expect.poll(() => watchHeadTemplate(page)).toBe("minmax(104px, 237px) 82px 69px");
 
   await pickDensity(page, "micro");
-  await expect.poll(() => watchHeadTemplate(page)).toBe("minmax(82px, 187px) 65px 55px");
+  await expect.poll(() => watchHeadTemplate(page)).toBe("minmax(96px, 220px) 76px 64px");
 });
 
 test("호가 미니 그리드 호가 글자는 목록 밀도의 보조 행 글자를 따른다", async ({ page, scenario }) => {

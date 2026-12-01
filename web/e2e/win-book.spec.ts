@@ -1397,7 +1397,7 @@ test.describe("10호가 창 높이 축소", () => {
     expect(fit.asks).toBe(fit.bids);
   });
 
-  test("272px보다 좁은 10호가의 잔량 글자는 고정 11px 대신 호가 간격의 보조 글자를 따른다", async ({ page, scenario }) => {
+  test("272px보다 좁은 10호가의 잔량 글자는 고정 11px 대신 호가 간격의 보조 글자를 따르고 8자리 잔량도 잘리지 않는다", async ({ page, scenario }) => {
     const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
     const windows: LayoutWindow[] = [
       { id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS },
@@ -1407,7 +1407,9 @@ test.describe("10호가 창 높이 축소", () => {
     scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
     scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas", orderSettings: { version: ORDER_SETTINGS_VERSION, ladderDensity: "max", rate: false } });
     scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/fundamentals`, { body: { symbol: CODE, upperLimit: 91000, lowerLimit: 49000, ...FUNDAMENTAL_FIGURES } });
-    scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: bookFitSnapshot() });
+    const wide = bookFitSnapshot();
+    const eightDigits = { ...wide, asks: wide.asks.map((level, index) => ({ ...level, quantity: 12_345_678 - index })), bids: wide.bids.map((level, index) => ({ ...level, quantity: 12_345_678 - index })) };
+    scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: eightDigits });
     scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/trades`, { body: { symbol: CODE, venue: "combined", trades: [], skippedRows: 0 } });
     pinQuote(scenario, CODE, BOOK_BASE, 1000);
     await page.goto("/");
@@ -1419,6 +1421,17 @@ test.describe("10호가 창 높이 축소", () => {
     const priceFont = () => ladderRows(page).first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
     await expect.poll(qtyFont).toBe(12);
     expect(await priceFont()).toBe(14);
+    await expect(ladderRows(page).locator(".mw-qty-value").first()).toHaveText(/^12,345,6[67]\d$/);
+    const clipped = await ladderRows(page).locator(".mw-qty").evaluateAll((cells) =>
+      cells.flatMap((qtyCell) => {
+        const value = qtyCell.querySelector(".mw-qty-value");
+        if (!value) return [];
+        const outer = qtyCell.getBoundingClientRect();
+        const inner = value.getBoundingClientRect();
+        return inner.left < outer.left - 0.5 || inner.right > outer.right + 0.5 ? [value.textContent] : [];
+      }),
+    );
+    expect(clipped).toEqual([]);
   });
 });
 
