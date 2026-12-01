@@ -793,3 +793,41 @@ test("mergePeriodSettings는 all 범위에서 전체를 깊은 복사하고 indi
   const cleared = mergePeriodSettings(target, emptySource, "indicators");
   expect(cleared).toEqual({ ...target, indicators: [], panels: [] });
 });
+
+test("volumeProfile 설정 파싱은 유효 범위(bins 4~200, valueAreaPct 10~100) 밖의 항목을 거부한다", () => {
+  const valid = parseChartSettings({
+    v: 2,
+    style: "candle",
+    scale: "normal",
+    compare: [],
+    panels: [],
+    indicators: [
+      { id: "vp-ok", spec: { kind: "volumeProfile", mode: "vrvp", bins: 32, showDelta: true, valueAreaPct: 70 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } },
+    ],
+  });
+  expect(valid.indicators.map((i) => i.id)).toEqual(["vp-ok"]);
+
+  const invalidBins = parseChartSettings({
+    v: 2,
+    style: "candle",
+    scale: "normal",
+    compare: [],
+    panels: [],
+    indicators: [
+      { id: "vp-low-bins", spec: { kind: "volumeProfile", mode: "vrvp", bins: 2, showDelta: true, valueAreaPct: 70 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } },
+    ],
+  });
+  expect(invalidBins.indicators.some((i) => i.id === "vp-low-bins")).toBe(false);
+
+  const invalidVa = parseChartSettings({
+    v: 2,
+    style: "candle",
+    scale: "normal",
+    compare: [],
+    panels: [],
+    indicators: [
+      { id: "vp-low-va", spec: { kind: "volumeProfile", mode: "session", bins: 32, showDelta: false, valueAreaPct: 5 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } },
+    ],
+  });
+  expect(invalidVa.indicators.some((i) => i.id === "vp-low-va")).toBe(false);
+});

@@ -2,7 +2,7 @@ import type { FlowAggregation, FlowDisplayMode, FlowUnit, IndicatorKind, Indicat
 import type { Period } from "../api/generated/Period";
 import type { QuoteDepthSource } from "../api/generated/QuoteDepthSource";
 import type { SymbolCode } from "../api/generated/SymbolCode";
-import { defaultSlotColor, FRESH_WALL_WINDOW_MAX, FRESH_WALL_WINDOW_MIN, isIndicatorColor, type IndicatorColor, KINDS, type MicroLabelMode, type Placement, placementOf, placementsOf, setPartColor } from "./indicators/kinds";
+import { defaultSlotColor, FRESH_WALL_WINDOW_MAX, FRESH_WALL_WINDOW_MIN, isIndicatorColor, isTechnical, type IndicatorColor, KINDS, type MicroLabelMode, type Placement, placementOf, placementsOf, setPartColor, validateNonTechnicalSpec } from "./indicators/kinds";
 
 export const PERIOD_PROFILES = ["minute", "D", "W", "M", "Q", "Y"] as const;
 export type PeriodProfile = (typeof PERIOD_PROFILES)[number];
@@ -482,7 +482,7 @@ function readIndicator(raw: unknown): IndicatorConfig | null {
   if (!isRecord(raw) || typeof raw.id !== "string" || typeof raw.panel !== "string" || typeof raw.visible !== "boolean") return null;
   const spec = readSpecShape(raw.spec);
   const style = raw.style;
-  if (!spec || !isRecord(style) || !isOneOf(WIDTHS, style.width)) return null;
+  if (!spec || (!isTechnical(spec) && !validateNonTechnicalSpec(spec).ok) || !isRecord(style) || !isOneOf(WIDTHS, style.width)) return null;
   const rawColors = style.colors;
   if (!Array.isArray(rawColors)) return null;
   let colors: IndicatorColor[] = rawColors.map((entry, slot) => (isIndicatorColor(entry) ? entry : defaultSlotColor(spec, slot)));
@@ -596,8 +596,10 @@ export function readSpecShape(raw: unknown): IndicatorSpec | null {
     case "volumeProfile":
       return (r.mode === "vrvp" || r.mode === "session")
         && isNum(r.bins)
+        && Number.isInteger(r.bins)
         && typeof r.showDelta === "boolean"
         && isNum(r.valueAreaPct)
+        && Number.isInteger(r.valueAreaPct)
         ? { kind: "volumeProfile", mode: r.mode, bins: r.bins, showDelta: r.showDelta, valueAreaPct: r.valueAreaPct }
         : null;
     case "tapeVelocity":

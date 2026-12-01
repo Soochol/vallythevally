@@ -25,8 +25,14 @@ test("한글 이름·초성·재무 지표를 찾고 숫자 종목 코드는 지
   expect(parseIndicatorInput("없는 지표")).toEqual([]);
 });
 
-test.each(["이평 0", "ma -1", "ma 2.5", "ma 65536", "ma nope", "bb 20 -2", "bb 20 2 5", "매출액 20"])("숫자가 틀린 입력 %s를 추가 가능한 후보로 만들지 않는다", (input) => {
+test.each(["이평 0", "ma -1", "ma 2.5", "ma 65536", "ma nope", "bb 20 -2", "bb 20 2 5", "매출액 20", "매물대 2", "매물대 201", "매물대 32 5", "매물대 32 101"])("숫자가 틀린 입력 %s를 추가 가능한 후보로 만들지 않는다", (input) => {
   expect(first(input)?.errors.length).toBeGreaterThan(0);
+});
+
+test("매물대 유효 범위 숫자는 오류 없이 후보를 만들고 범위 밖 입력은 필드 오류를 반환한다", () => {
+  expect(first("매물대 24 70")).toMatchObject({ kind: "volumeProfile", form: { text: { bins: "24", valueAreaPct: "70" } }, errors: [] });
+  expect(first("매물대 2 70")?.errors).toEqual([{ field: "bins", message: "가격대 수는 4~200단 사이 정수입니다." }]);
+  expect(first("매물대 32 5")?.errors).toEqual([{ field: "valueAreaPct", message: "가치영역은 10~100% 사이 정수입니다." }]);
 });
 
 test("설정 양식과 같은 방식으로 작은 소수와 지수 표기를 읽는다", () => {
