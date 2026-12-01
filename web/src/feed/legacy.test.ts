@@ -102,7 +102,7 @@ describe("호가의 예상 체결가", () => {
 const BASE = Date.UTC(2026, 11, 1, 0, 0, 0);
 const minute = (n: number, close: number, volume = 1, open = close): MinuteBar => ({ startMs: BASE + n * 60_000, open, high: Math.max(open, close), low: Math.min(open, close), close, volume });
 
-function barHarness(period: "1m" | "5m" | "D", venue: "krx" | null = "krx") {
+function barHarness(period: "1m" | "5m" | "D", venue: "combined" | "krx" | null = "combined") {
   const { feed, subs } = fakeFeed();
   const got: SubEvent[] = [];
   const route = hubBarRoute(feed);
@@ -110,46 +110,65 @@ function barHarness(period: "1m" | "5m" | "D", venue: "krx" | null = "krx") {
   const handled = route.handles(key);
   const stop = handled ? route.subscribe(key, "s9", (event) => got.push(event)) : () => {};
   const push = (kind: "snapshot" | "delta", coveredFromMs: number, bars: MinuteBar[]) =>
-    subs[0]!.handler({ type: "frame", stream: subs[0]!.ref, frame: { kind, venue: "krx", symbol: 1, sequence: 1, body: { channel: "bars", data: { coveredFromMs, bars } } } });
-  return { handled, got, push, subs, stop };
+    subs[0]!.handler({ type: "frame", stream: subs[0]!.ref, frame: { kind, venue: "combined", symbol: 1, sequence: 1, body: { channel: "bars", data: { coveredFromMs, bars } } } });
+  return { handled, got, push, subs, stop, route };
 }
 
+const at = (minuteIndex: number) => (BASE + minuteIndex * 60_000) / 1000;
+
 describe("허브 분봉으로 차트 봉 만들기", () => {
-  test("분 주기만 허브로 받고 일봉 이상과 지수는 기존 소켓에 둔다", () => {
+  test("통합 분 주기만 허브로 받고 일봉 이상, 거래소별, 지수는 기존 소켓에 둔다", () => {
     expect(barHarness("5m").handled).toBe(true);
     expect(barHarness("D").handled).toBe(false);
+    expect(barHarness("1m", "krx").handled).toBe(false);
     expect(barHarness("1m", null).handled).toBe(false);
-    expect(barHarness("5m").subs[0]!.ref).toEqual({ channel: "bars", venue: "krx", symbol: "005930" });
+    expect(barHarness("5m").subs[0]!.ref).toEqual({ channel: "bars", venue: "combined", symbol: "005930" });
   });
 
   test("받기 시작한 뒤에 열린 구간만 봉으로 보내고, 구간이 넘어가면 확정한다", () => {
     const { got, push } = barHarness("5m");
-    push("snapshot", BASE + 2 * 60_000 + 500, [minute(2, 70_000, 3), minute(3, 70_100, 2)]);
-    expect(got).toEqual([{ type: "subscribed", sub: "s9", seq: UNSEQUENCED_HUB_BAR, current: null }]);
-    push("delta", BASE + 2 * 60_000 + 500, [minute(4, 70_200, 1)]);
-    expect(got).toHaveLength(1);
-    push("delta", BASE + 2 * 60_000 + 500, [minute(5, 70_300, 4, 70_250), minute(6, 70_150, 1)]);
-    expect(got.slice(1)).toEqual([{ type: "bar", sub: "s9", seq: UNSEQUENCED_HUB_BAR, bar: { t: (BASE + 5 * 60_000) / 1000, o: 70_250, h: 70_300, l: 70_150, c: 70_150, v: 5 } }]);
-    push("delta", BASE + 2 * 60_000 + 500, [minute(10, 70_400, 2)]);
-    expect(got.slice(2)).toEqual([
-      { type: "confirmed", sub: "s9", seq: UNSEQUENCED_HUB_BAR, bar: { t: (BASE + 5 * 60_000) / 1000, o: 70_250, h: 70_300, l: 70_150, c: 70_150, v: 5 } },
-      { type: "bar", sub: "s9", seq: UNSEQUENCED_HUB_BAR, bar: { t: (BASE + 10 * 60_000) / 1000, o: 70_400, h: 70_400, l: 70_400, c: 70_400, v: 2 } },
+    push("snapshot", BASE + 4 * 60_000 + 500, [minute(4, 70_200, 1)]);
+    push("delta", BASE + 4 * 60_000 + 500, [minute(5, 70_300, 4, 70_250), minute(6, 70_150, 1)]);
+    push("delta", BASE + 4 * 60_000 + 500, [minute(10, 70_400, 2)]);
+    const bar5 = { t: at(5), o: 70_250, h: 70_300, l: 70_150, c: 70_150, v: 5 };
+    expect(got.slice(-3)).toEqual([
+      { type: "subscribed", sub: "s9", seq: UNSEQUENCED_HUB_BAR, current: bar5 },
+      { type: "confirmed", sub: "s9", seq: UNSEQUENCED_HUB_BAR, bar: bar5 },
+      { type: "bar", sub: "s9", seq: UNSEQUENCED_HUB_BAR, bar: { t: at(10), o: 70_400, h: 70_400, l: 70_400, c: 70_400, v: 2 } },
     ]);
   });
 
   test("받기 시작 시각이 구간 시작보다 이르면 구독 답에 지금 봉을 싣는다", () => {
     const { got, push } = barHarness("1m");
     push("snapshot", BASE, [minute(0, 70_000, 3), minute(1, 70_100, 2)]);
-    expect(got).toEqual([{ type: "subscribed", sub: "s9", seq: UNSEQUENCED_HUB_BAR, current: { t: (BASE + 60_000) / 1000, o: 70_100, h: 70_100, l: 70_100, c: 70_100, v: 2 } }]);
+    expect(got).toEqual([{ type: "subscribed", sub: "s9", seq: UNSEQUENCED_HUB_BAR, current: { t: at(1), o: 70_100, h: 70_100, l: 70_100, c: 70_100, v: 2 } }]);
   });
 
-  test("받기가 끊겨 범위가 새로 시작하면 그 구간은 보내지 않는다", () => {
+  test("체결이 없던 구간을 건너뛰어도 앞 봉을 확정한 뒤 새 봉을 보낸다", () => {
+    const { got, push } = barHarness("1m");
+    push("snapshot", BASE, [minute(3, 70_000, 3)]);
+    push("delta", BASE, [minute(5, 70_100, 1)]);
+    expect(got.map((event) => event.type)).toEqual(["subscribed", "confirmed", "bar"]);
+    expect(got[1]).toMatchObject({ bar: { t: at(3) } });
+  });
+
+  test("미완성 구간에서 넘어가면 차트가 REST로 다시 읽게 하고 새 구간부터 받는다", () => {
+    const { got, push } = barHarness("5m");
+    push("snapshot", BASE + 2 * 60_000 + 500, [minute(2, 70_000, 3)]);
+    expect(got).toEqual([{ type: "subscribed", sub: "s9", seq: UNSEQUENCED_HUB_BAR, current: null }]);
+    push("delta", BASE + 2 * 60_000 + 500, [minute(5, 70_100, 1)]);
+    expect(got.slice(1)).toEqual([{ type: "resync" }, { type: "subscribed", sub: "s9", seq: UNSEQUENCED_HUB_BAR, current: { t: at(5), o: 70_100, h: 70_100, l: 70_100, c: 70_100, v: 1 } }]);
+  });
+
+  test("받기가 끊겨 범위가 새로 시작하면 다시 읽게 하고 그 구간은 보내지 않는다", () => {
     const { got, push } = barHarness("5m");
     push("snapshot", BASE, [minute(0, 70_000)]);
     push("delta", BASE + 3 * 60_000 + 10, [minute(3, 70_500, 9)]);
-    expect(got.map((event) => event.type)).toEqual(["subscribed"]);
+    expect(got.map((event) => event.type)).toEqual(["subscribed", "resync", "subscribed"]);
+    expect(got[2]).toMatchObject({ current: null });
     push("delta", BASE + 3 * 60_000 + 10, [minute(5, 70_600)]);
-    expect(got.slice(1)).toEqual([{ type: "bar", sub: "s9", seq: UNSEQUENCED_HUB_BAR, bar: { t: (BASE + 5 * 60_000) / 1000, o: 70_600, h: 70_600, l: 70_600, c: 70_600, v: 1 } }]);
+    expect(got.slice(3).map((event) => event.type)).toEqual(["resync", "subscribed"]);
+    expect(got[4]).toMatchObject({ current: { t: at(5), c: 70_600 } });
   });
 
   test("이미 받은 뒤 스냅샷이 다시 오면 빈틈으로 알리고 처음부터 다시 만든다", () => {
@@ -158,5 +177,17 @@ describe("허브 분봉으로 차트 봉 만들기", () => {
     push("snapshot", BASE, [minute(0, 70_000), minute(1, 70_100)]);
     expect(got.map((event) => event.type)).toEqual(["subscribed", "resync", "subscribed"]);
   });
-});
 
+  test("같은 종목의 두 번째 칸은 쌓인 분봉으로 시작하고, 마지막 칸이 닫혀야 허브 구독을 내린다", () => {
+    const { push, subs, route, stop } = barHarness("1m");
+    push("snapshot", BASE, [minute(0, 70_000, 2), minute(1, 70_100, 3), minute(2, 70_200, 1)]);
+    const second: SubEvent[] = [];
+    const stopSecond = route.subscribe({ symbol: "005930", venue: "combined", period: "5m" }, "s10", (event) => second.push(event));
+    expect(subs).toHaveLength(1);
+    expect(second).toEqual([{ type: "subscribed", sub: "s10", seq: UNSEQUENCED_HUB_BAR, current: { t: at(0), o: 70_000, h: 70_200, l: 70_000, c: 70_200, v: 6 } }]);
+    stop();
+    expect(subs[0]!.live).toBe(true);
+    stopSecond();
+    expect(subs[0]!.live).toBe(false);
+  });
+});

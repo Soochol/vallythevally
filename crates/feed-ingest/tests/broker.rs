@@ -5,7 +5,7 @@ use contract::{Broker, SymbolCode};
 use contract::feed::{BookLevel, BookState, ExpectedFill, FeedChannel, FeedVenue, MinuteBar, MinuteBars, PrintVenue, SourceState, TradePrint, TradeSide};
 use contract::ingest::{DemandKey, HubDemand, HubId, IngestEvent, MarketData};
 use domain::{KstDate, KstTime, Price, Symbol, TimeOfDay, Venue, Volume};
-use feed_ingest::broker::{Normalizer, StreamSession, desired_feeds, forward, serves};
+use feed_ingest::broker::{BarWants, Normalizer, StreamSession, desired_feeds, forward, serves};
 use feed_ingest::{BlockReason, IngestCommand, IngestConfig, KeyName, KeyRole, KeySession, KeySpec, SessionEvent, SessionFactory, spawn};
 use server::kiwoom::stream::KiwoomSeats;
 use server::market_source::stream::{self, BookSnapshot, DesiredFeeds, Exchange, ExpectedTrade, MarketStream, RealTick, SeatRules, StreamEvent, StreamKind};
@@ -53,9 +53,9 @@ fn at_ms() -> i64 {
 fn ticks_are_parsed_once_into_combined_and_exchange_prints_that_name_their_venue() {
     let print = TradePrint { at_ms: at_ms(), price: 71_500, quantity: 12, side: TradeSide::Sell, venue: PrintVenue::Nxt };
     let minute = at_ms() - 1_000;
-    let bars = MinuteBars { covered_from_ms: at_ms(), bars: vec![MinuteBar { start_ms: minute, open: 71_500, high: 71_500, low: 71_500, close: 71_500, volume: 12 }] };
+    let bars = MinuteBars { covered_from_ms: at_ms() + 1, bars: vec![MinuteBar { start_ms: minute, open: 71_500, high: 71_500, low: 71_500, close: 71_500, volume: 12 }] };
     assert_eq!(
-        Normalizer::default().push(tick("005930", 71_500, Some(Exchange::Nxt))),
+        wanting(&[("005930", FeedVenue::Combined), ("005930", FeedVenue::Nxt)]).1.push(tick("005930", 71_500, Some(Exchange::Nxt))),
         vec![
             SessionEvent::Data(MarketData::Trades { symbol: code("005930"), venue: FeedVenue::Combined, prints: vec![print] }),
             SessionEvent::Data(MarketData::Bars { symbol: code("005930"), venue: FeedVenue::Combined, bars: bars.clone() }),
@@ -63,9 +63,16 @@ fn ticks_are_parsed_once_into_combined_and_exchange_prints_that_name_their_venue
             SessionEvent::Data(MarketData::Bars { symbol: code("005930"), venue: FeedVenue::Nxt, bars }),
         ]
     );
-    let unknown = Normalizer::default().push(tick("005930", 71_500, None));
+    let unknown = wanting(&[("005930", FeedVenue::Combined)]).1.push(tick("005930", 71_500, None));
     assert_eq!(unknown.len(), 2);
+    assert_eq!(Normalizer::default().push(tick("005930", 71_500, None)).len(), 1, "분봉 수요가 없으면 분봉을 만들지 않는다");
     assert!(matches!(&unknown[0], SessionEvent::Data(MarketData::Trades { prints, .. }) if prints[0].venue == PrintVenue::Unknown));
+}
+
+fn wanting(keys: &[(&str, FeedVenue)]) -> (BarWants, Normalizer) {
+    let wants = BarWants::default();
+    wants.replace(&keys.iter().map(|(symbol, venue)| DemandKey { symbol: code(symbol), channel: FeedChannel::Bars, venue: *venue }).collect());
+    (wants.clone(), Normalizer::new(wants))
 }
 
 fn bar_of(events: &[SessionEvent], venue: FeedVenue) -> MinuteBars {
@@ -77,21 +84,42 @@ fn bar_of(events: &[SessionEvent], venue: FeedVenue) -> MinuteBars {
 
 #[test]
 fn ticks_build_minute_bars_and_coverage_restarts_after_a_reconnect() {
-    let mut normalizer = Normalizer::default();
+    let (_wants, mut normalizer) = wanting(&[("005930", FeedVenue::Combined)]);
     let ms = |h: u32, m: u32, sec: u32| KstTime::from_kst_civil(KstDate::new(2026, 11, 30).unwrap(), TimeOfDay::hms(h, m, sec).unwrap()).unix() * 1000;
     let first = bar_of(&normalizer.push(tick_at("005930", 71_500, 10, (9, 30, 5), None)), FeedVenue::Combined);
-    assert_eq!(first.covered_from_ms, ms(9, 30, 5));
+    assert_eq!(first.covered_from_ms, ms(9, 30, 5) + 1);
     let same = bar_of(&normalizer.push(tick_at("005930", 71_500, 10, (9, 30, 5), None)), FeedVenue::Combined);
     assert_eq!(same.bars, vec![MinuteBar { start_ms: ms(9, 30, 0), open: 71_500, high: 71_500, low: 71_500, close: 71_500, volume: 20 }]);
     normalizer.push(tick_at("005930", 71_900, 1, (9, 30, 30), None));
     let low = bar_of(&normalizer.push(tick_at("005930", 71_200, 2, (9, 30, 59), None)), FeedVenue::Combined);
     assert_eq!(low.bars, vec![MinuteBar { start_ms: ms(9, 30, 0), open: 71_500, high: 71_900, low: 71_200, close: 71_200, volume: 23 }]);
     let next = bar_of(&normalizer.push(tick_at("005930", 71_300, 4, (9, 31, 0), None)), FeedVenue::Combined);
-    assert_eq!((next.covered_from_ms, next.bars), (ms(9, 30, 5), vec![MinuteBar { start_ms: ms(9, 31, 0), open: 71_300, high: 71_300, low: 71_300, close: 71_300, volume: 4 }]));
-    assert!(normalizer.push(tick_at("005930", 70_000, 4, (9, 30, 50), None)).iter().all(|event| !matches!(event, SessionEvent::Data(MarketData::Bars { .. }))));
+    assert_eq!((next.covered_from_ms, next.bars), (ms(9, 30, 5) + 1, vec![MinuteBar { start_ms: ms(9, 31, 0), open: 71_300, high: 71_300, low: 71_300, close: 71_300, volume: 4 }]));
+    let late = bar_of(&normalizer.push(tick_at("005930", 70_000, 4, (9, 30, 59), None)), FeedVenue::Combined);
+    assert_eq!(late.bars, vec![MinuteBar { start_ms: ms(9, 30, 0), open: 71_500, high: 71_900, low: 70_000, close: 70_000, volume: 27 }], "늦게 온 체결은 직전 분봉에 더한다");
+    assert!(normalizer.push(tick_at("005930", 70_000, 4, (9, 29, 50), None)).iter().all(|event| !matches!(event, SessionEvent::Data(MarketData::Bars { .. }))));
     normalizer.push(StreamEvent::Live { since: received_at() });
     let resumed = bar_of(&normalizer.push(tick_at("005930", 71_400, 1, (9, 33, 7), None)), FeedVenue::Combined);
-    assert_eq!(resumed.covered_from_ms, ms(9, 33, 7));
+    assert_eq!(resumed.covered_from_ms, ms(9, 33, 7) + 1);
+}
+
+#[test]
+fn coverage_starts_when_bar_demand_starts_and_close_grace_ticks_join_the_last_minute() {
+    let (wants, mut normalizer) = wanting(&[]);
+    let ms = |h: u32, m: u32, sec: u32| KstTime::from_kst_civil(KstDate::new(2026, 11, 30).unwrap(), TimeOfDay::hms(h, m, sec).unwrap()).unix() * 1000;
+    normalizer.push(tick_at("005930", 71_500, 1, (9, 0, 0), None));
+    let bars = DemandKey { symbol: code("005930"), channel: FeedChannel::Bars, venue: FeedVenue::Combined };
+    wants.replace(&BTreeSet::from([bars.clone()]));
+    let wanted = bar_of(&normalizer.push(tick_at("005930", 71_500, 1, (10, 31, 30), None)), FeedVenue::Combined);
+    assert_eq!(wanted.covered_from_ms, ms(10, 31, 30) + 1);
+    wants.replace(&BTreeSet::new());
+    normalizer.push(tick_at("005930", 71_500, 1, (10, 40, 0), None));
+    wants.replace(&BTreeSet::from([bars]));
+    let again = bar_of(&normalizer.push(tick_at("005930", 71_500, 1, (19, 59, 30), None)), FeedVenue::Combined);
+    assert_eq!(again.covered_from_ms, ms(19, 59, 30) + 1, "수요가 빠졌다 돌아오면 받기 시작 시각을 새로 잡는다");
+    let grace = bar_of(&normalizer.push(tick_at("005930", 71_600, 3, (20, 0, 5), None)), FeedVenue::Combined);
+    assert_eq!(grace.bars[0].start_ms, ms(19, 59, 0));
+    assert_eq!(grace.bars[0].volume, 4);
 }
 
 #[test]
@@ -180,8 +208,9 @@ impl SessionFactory for BrokerFactory {
         let (stream_tx, stream_rx) = mpsc::channel(64);
         let desired = watch::channel(DesiredFeeds::new()).0;
         self.lanes.lock().unwrap().push((key.name.clone(), stream_tx, desired.subscribe()));
-        forward(key.name.clone(), stream_rx, events);
-        Box::new(StreamSession(Recording { desired }))
+        let wants = BarWants::default();
+        forward(key.name.clone(), stream_rx, events, wants.clone());
+        Box::new(StreamSession::new(Recording { desired }, wants))
     }
 
     fn serves(&self, key: &KeySpec, demand: &DemandKey) -> bool {
@@ -247,7 +276,7 @@ fn brokers_serve_only_what_they_can_deliver() {
 async fn a_stream_that_ends_silently_is_treated_as_disconnected() {
     let (stream_tx, stream_rx) = mpsc::channel(4);
     let (events, mut received) = mpsc::channel(4);
-    let task = forward(KeyName("live".into()), stream_rx, events);
+    let task = forward(KeyName("live".into()), stream_rx, events, BarWants::default());
     drop(stream_tx);
     task.await.unwrap();
     assert_eq!(received.recv().await, Some((KeyName("live".into()), SessionEvent::Blocked(BlockReason::Disconnected))));

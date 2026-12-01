@@ -71,6 +71,7 @@ impl Stream {
                 if self.covered_from_ms != Some(bars.covered_from_ms) {
                     self.covered_from_ms = Some(bars.covered_from_ms);
                     self.bars.retain(|start, _| *start >= bars.covered_from_ms);
+                    self.pending_bars.clear();
                 }
                 for bar in bars.bars {
                     self.bars.insert(bar.start_ms, bar);

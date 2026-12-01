@@ -118,9 +118,41 @@ function merged(bars: readonly MinuteBar[], bucketMs: number): Bar | null {
   };
 }
 
+export type MinuteChange = "data" | "restart";
+
+export class MinuteStore {
+  readonly minutes = new Map<number, MinuteBar>();
+  coveredFromMs: number | null = null;
+
+  apply(kind: "snapshot" | "delta", data: MinuteBars): MinuteChange {
+    const known = this.coveredFromMs !== null;
+    const restart = known && (kind === "snapshot" || this.coveredFromMs !== data.coveredFromMs);
+    if (kind === "snapshot" || this.coveredFromMs !== data.coveredFromMs) this.minutes.clear();
+    this.coveredFromMs = data.coveredFromMs;
+    for (const bar of data.bars) this.minutes.set(bar.startMs, bar);
+    const latest = this.latest();
+    if (latest !== null) for (const start of [...this.minutes.keys()]) if (start < latest - MINUTES_KEPT * 60_000) this.minutes.delete(start);
+    return restart ? "restart" : "data";
+  }
+
+  latest(): number | null {
+    let latest: number | null = null;
+    for (const start of this.minutes.keys()) if (latest === null || start > latest) latest = start;
+    return latest;
+  }
+
+  complete(bucketMs: number): boolean {
+    return this.coveredFromMs !== null && this.coveredFromMs <= bucketMs;
+  }
+
+  bar(bucketMs: number, minutes: number): Bar | null {
+    return merged([...this.minutes.values()].filter((bar) => bar.startMs < bucketMs + minutes * 60_000), bucketMs);
+  }
+}
+
+const MINUTES_KEPT = 120;
+
 export class HubBarEvents {
-  private readonly minutes = new Map<number, MinuteBar>();
-  private coveredFromMs: number | null = null;
   private bucketMs: number | null = null;
   private subscribed = false;
 
@@ -130,73 +162,82 @@ export class HubBarEvents {
     private readonly deliver: (event: SubEvent) => void,
   ) {}
 
-  receive(event: HubEvent): void {
-    switch (event.type) {
-      case "rejected":
-        return this.deliver({ type: "sub_error", sub: this.sub, code: rejectCode(event.reason) });
-      case "subscribed":
-      case "link":
-        return;
-      case "frame": {
-        const body = event.frame.body;
-        if (body.channel !== "bars") return;
-        if (event.frame.kind === "snapshot" && this.subscribed) {
-          this.minutes.clear();
-          this.bucketMs = null;
-          this.subscribed = false;
-          this.deliver({ type: "resync" });
-        }
-        return this.absorb(body.data);
-      }
-    }
+  rejected(reason: FeedRejectReason): void {
+    this.deliver({ type: "sub_error", sub: this.sub, code: rejectCode(reason) });
   }
 
-  private complete(bucketMs: number): boolean {
-    return this.coveredFromMs !== null && this.coveredFromMs <= bucketMs;
-  }
-
-  private bucketBar(bucketMs: number): Bar | null {
-    const span = this.periodMinutes * 60_000;
-    return merged([...this.minutes.values()].filter((bar) => bar.startMs < bucketMs + span), bucketMs);
-  }
-
-  private absorb(data: MinuteBars): void {
-    if (this.coveredFromMs !== data.coveredFromMs) {
-      this.coveredFromMs = data.coveredFromMs;
-      const firstMinute = bucketOf(data.coveredFromMs, 1);
-      for (const start of [...this.minutes.keys()]) if (start < firstMinute) this.minutes.delete(start);
-    }
-    for (const bar of data.bars) this.minutes.set(bar.startMs, bar);
-    const latest = Math.max(...this.minutes.keys());
-    if (!Number.isFinite(latest)) return;
+  update(store: MinuteStore, change: MinuteChange): void {
+    if (change === "restart" && this.subscribed) this.restart();
+    const latest = store.latest();
+    if (latest === null) return;
     const bucketMs = bucketOf(latest, this.periodMinutes);
-    for (const start of [...this.minutes.keys()]) if (start < bucketMs - this.periodMinutes * 60_000) this.minutes.delete(start);
+    if (!this.subscribed) return this.open(store, bucketMs);
     const previous = this.bucketMs;
-    this.bucketMs = bucketMs;
-    if (!this.subscribed) {
-      this.subscribed = true;
-      const current = this.complete(bucketMs) ? this.bucketBar(bucketMs) : null;
-      this.deliver({ type: "subscribed", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, current });
-      return;
-    }
-    if (previous !== null && previous < bucketMs && this.complete(previous)) {
-      const closed = this.bucketBar(previous);
+    if (previous !== null && previous < bucketMs) {
+      if (!store.complete(previous)) {
+        this.restart();
+        return this.open(store, bucketMs);
+      }
+      const closed = store.bar(previous, this.periodMinutes);
       if (closed) this.deliver({ type: "confirmed", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, bar: closed });
     }
-    if (!this.complete(bucketMs)) return;
-    const bar = this.bucketBar(bucketMs);
+    this.bucketMs = bucketMs;
+    if (!store.complete(bucketMs)) return;
+    const bar = store.bar(bucketMs, this.periodMinutes);
     if (bar) this.deliver({ type: "bar", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, bar });
+  }
+
+  private restart(): void {
+    this.subscribed = false;
+    this.bucketMs = null;
+    this.deliver({ type: "resync" });
+  }
+
+  private open(store: MinuteStore, bucketMs: number): void {
+    this.subscribed = true;
+    this.bucketMs = bucketMs;
+    const current = store.complete(bucketMs) ? store.bar(bucketMs, this.periodMinutes) : null;
+    this.deliver({ type: "subscribed", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, current });
   }
 }
 
+interface SharedMinutes {
+  readonly store: MinuteStore;
+  readonly views: Set<HubBarEvents>;
+  readonly stop: () => void;
+}
+
 export function hubBarRoute(feed: HubFeed): BarRoute {
+  const shared = new Map<string, SharedMinutes>();
   return {
-    handles: (key) => key.venue !== null && periodMinutes(key.period) !== null,
+    handles: (key) => key.venue === "combined" && periodMinutes(key.period) !== null,
     subscribe: (key, sub, handler) => {
       const minutes = periodMinutes(key.period);
-      if (minutes === null || key.venue === null) throw new Error(`시세 허브는 ${key.period} 봉을 싣지 않는다`);
-      const events = new HubBarEvents(sub, minutes, handler);
-      return feed.subscribe({ channel: "bars", venue: key.venue, symbol: key.symbol }, (event) => events.receive(event));
+      if (minutes === null || key.venue !== "combined") throw new Error(`시세 허브는 ${key.venue ?? "지수"} ${key.period} 봉을 싣지 않는다`);
+      const ref: StreamRef = { channel: "bars", venue: key.venue, symbol: key.symbol };
+      const id = `${ref.venue}|${ref.symbol}`;
+      let entry = shared.get(id);
+      if (!entry) {
+        const store = new MinuteStore();
+        const views = new Set<HubBarEvents>();
+        const stop = feed.subscribe(ref, (event) => {
+          if (event.type === "rejected") for (const view of [...views]) view.rejected(event.reason);
+          if (event.type !== "frame" || event.frame.body.channel !== "bars") return;
+          const change = store.apply(event.frame.kind, event.frame.body.data);
+          for (const view of [...views]) view.update(store, change);
+        });
+        entry = { store, views, stop };
+        shared.set(id, entry);
+      }
+      const view = new HubBarEvents(sub, minutes, handler);
+      entry.views.add(view);
+      view.update(entry.store, "data");
+      const owner = entry;
+      return () => {
+        if (!owner.views.delete(view) || owner.views.size > 0) return;
+        owner.stop();
+        shared.delete(id);
+      };
     },
   };
 }

@@ -1,9 +1,10 @@
 use std::collections::{BTreeSet, HashMap};
+use std::sync::{Arc, Mutex};
 
 use contract::{Broker, SymbolCode};
-use contract::feed::{BookLevel, BookState, ExpectedFill, FeedChannel, FeedVenue, MINUTE_MS, MinuteBar, MinuteBars, PrintVenue, TradePrint, TradeSide};
+use contract::feed::{BookLevel, BookState, ExpectedFill, FeedChannel, FeedVenue, MinuteBar, MinuteBars, PrintVenue, TradePrint, TradeSide};
 use contract::ingest::{DemandKey, MarketData};
-use domain::{KstTime, Price, Symbol, TimeOfDay, Venue, Volume};
+use domain::{KstTime, Period, Price, Symbol, TimeOfDay, Venue, Volume};
 use server::market_source::stream::{self, DesiredFeeds, Exchange, MarketStream, StreamEvent, StreamKind};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -71,41 +72,90 @@ fn levels(levels: &[Option<stream::BookLevel>]) -> Vec<BookLevel> {
     levels.iter().flatten().map(|level| BookLevel { price: won(level.price), quantity: level.qty.0 }).collect()
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct BarWants(Arc<Mutex<WantedBars>>);
+
+#[derive(Debug, Default)]
+struct WantedBars {
+    keys: HashMap<(SymbolCode, FeedVenue), u64>,
+    generations: u64,
+}
+
+impl BarWants {
+    pub fn replace(&self, desired: &BTreeSet<DemandKey>) {
+        let mut wants = self.0.lock().expect("분봉 수요 잠금");
+        let wanted: BTreeSet<(SymbolCode, FeedVenue)> = desired.iter().filter(|key| key.channel == FeedChannel::Bars).map(|key| (key.symbol.clone(), key.venue)).collect();
+        wants.keys.retain(|key, _| wanted.contains(key));
+        for key in wanted {
+            if !wants.keys.contains_key(&key) {
+                wants.generations += 1;
+                let generation = wants.generations;
+                wants.keys.insert(key, generation);
+            }
+        }
+    }
+
+    fn generation(&self, key: &(SymbolCode, FeedVenue)) -> Option<u64> {
+        self.0.lock().expect("분봉 수요 잠금").keys.get(key).copied()
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 struct BarCursor {
+    generation: u64,
     covered_from_ms: i64,
-    bar: MinuteBar,
+    previous: Option<MinuteBar>,
+    current: MinuteBar,
 }
 
 #[derive(Debug, Default)]
 pub struct Normalizer {
+    wants: BarWants,
     bars: HashMap<(SymbolCode, FeedVenue), BarCursor>,
 }
 
+fn add_print(bar: &mut MinuteBar, print: TradePrint) {
+    bar.high = bar.high.max(print.price);
+    bar.low = bar.low.min(print.price);
+    bar.close = print.price;
+    bar.volume = bar.volume.saturating_add(u64::from(print.quantity));
+}
+
 impl Normalizer {
-    fn bar(&mut self, symbol: &SymbolCode, venue: FeedVenue, print: TradePrint) -> Option<MarketData> {
-        let start_ms = print.at_ms - print.at_ms.rem_euclid(MINUTE_MS);
-        let fresh = MinuteBar { start_ms, open: print.price, high: print.price, low: print.price, close: print.price, volume: u64::from(print.quantity) };
-        let cursor = match self.bars.entry((symbol.clone(), venue)) {
-            std::collections::hash_map::Entry::Vacant(slot) => slot.insert(BarCursor { covered_from_ms: print.at_ms, bar: fresh }),
-            std::collections::hash_map::Entry::Occupied(slot) => {
-                let cursor = slot.into_mut();
-                if start_ms < cursor.bar.start_ms {
-                    return None;
-                }
-                if start_ms > cursor.bar.start_ms {
-                    cursor.bar = fresh;
-                } else {
-                    let bar = &mut cursor.bar;
-                    bar.high = bar.high.max(print.price);
-                    bar.low = bar.low.min(print.price);
-                    bar.close = print.price;
-                    bar.volume = bar.volume.saturating_add(u64::from(print.quantity));
-                }
-                cursor
-            }
+    pub fn new(wants: BarWants) -> Normalizer {
+        Normalizer { wants, bars: HashMap::new() }
+    }
+
+    fn bar(&mut self, symbol: &SymbolCode, venue: FeedVenue, at: KstTime, print: TradePrint) -> Option<MarketData> {
+        let key = (symbol.clone(), venue);
+        let Some(generation) = self.wants.generation(&key) else {
+            self.bars.remove(&key);
+            return None;
         };
-        Some(MarketData::Bars { symbol: symbol.clone(), venue, bars: MinuteBars { covered_from_ms: cursor.covered_from_ms, bars: vec![cursor.bar] } })
+        let start_ms = Period::M1.trade_bucket(at).start().unix().saturating_mul(1000);
+        let fresh = MinuteBar { start_ms, open: print.price, high: print.price, low: print.price, close: print.price, volume: u64::from(print.quantity) };
+        let restart = BarCursor { generation, covered_from_ms: print.at_ms + 1, previous: None, current: fresh };
+        match self.bars.get_mut(&key) {
+            Some(cursor) if cursor.generation == generation => {
+                if start_ms > cursor.current.start_ms {
+                    cursor.previous = Some(cursor.current);
+                    cursor.current = fresh;
+                } else if start_ms == cursor.current.start_ms {
+                    add_print(&mut cursor.current, print);
+                } else {
+                    let previous = cursor.previous.as_mut().filter(|bar| bar.start_ms == start_ms)?;
+                    add_print(previous, print);
+                    let changed = *previous;
+                    return Some(MarketData::Bars { symbol: symbol.clone(), venue, bars: MinuteBars { covered_from_ms: cursor.covered_from_ms, bars: vec![changed] } });
+                }
+            }
+            Some(cursor) => *cursor = restart,
+            None => {
+                self.bars.insert(key.clone(), restart);
+            }
+        }
+        let cursor = self.bars.get(&key)?;
+        Some(MarketData::Bars { symbol: symbol.clone(), venue, bars: MinuteBars { covered_from_ms: cursor.covered_from_ms, bars: vec![cursor.current] } })
     }
 
     pub fn push(&mut self, event: StreamEvent) -> Vec<SessionEvent> {
@@ -126,7 +176,7 @@ impl Normalizer {
                 let mut out = Vec::new();
                 for venue in std::iter::once(FeedVenue::Combined).chain(exchange) {
                     out.push(SessionEvent::Data(MarketData::Trades { symbol: symbol.clone(), venue, prints: vec![print] }));
-                    if let Some(bars) = self.bar(&symbol, venue, print) {
+                    if let Some(bars) = self.bar(&symbol, venue, KstTime::from_kst_civil(received_at.kst_date(), tick.hhmmss), print) {
                         out.push(SessionEvent::Data(bars));
                     }
                 }
@@ -161,17 +211,27 @@ impl Normalizer {
     }
 }
 
-pub struct StreamSession<S: MarketStream>(pub S);
+pub struct StreamSession<S: MarketStream> {
+    stream: S,
+    wants: BarWants,
+}
 
-impl<S: MarketStream> KeySession for StreamSession<S> {
-    fn set_desired(&mut self, desired: BTreeSet<DemandKey>) {
-        self.0.set_desired(desired_feeds(&desired));
+impl<S: MarketStream> StreamSession<S> {
+    pub fn new(stream: S, wants: BarWants) -> StreamSession<S> {
+        StreamSession { stream, wants }
     }
 }
 
-pub fn forward(name: KeyName, mut stream_events: mpsc::Receiver<StreamEvent>, events: mpsc::Sender<(KeyName, SessionEvent)>) -> JoinHandle<()> {
+impl<S: MarketStream> KeySession for StreamSession<S> {
+    fn set_desired(&mut self, desired: BTreeSet<DemandKey>) {
+        self.wants.replace(&desired);
+        self.stream.set_desired(desired_feeds(&desired));
+    }
+}
+
+pub fn forward(name: KeyName, mut stream_events: mpsc::Receiver<StreamEvent>, events: mpsc::Sender<(KeyName, SessionEvent)>, wants: BarWants) -> JoinHandle<()> {
     tokio::spawn(async move {
-        let mut normalizer = Normalizer::default();
+        let mut normalizer = Normalizer::new(wants);
         while let Some(event) = stream_events.recv().await {
             for normalized in normalizer.push(event) {
                 if events.send((name.clone(), normalized)).await.is_err() {

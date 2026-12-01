@@ -424,6 +424,11 @@ fn new_coverage_drops_bars_from_before_the_gap() {
     let snapshot = bars_of(&frames(drain(&outbox))[0]);
     assert_eq!(snapshot.covered_from_ms, 5 * MINUTE_MS + 7);
     assert_eq!(snapshot.bars, vec![minute(5, 70_100, 1)]);
+    hub.ingest(bars("005930", 5 * MINUTE_MS + 7, vec![minute(6, 70_100, 1)]));
+    hub.ingest(bars("005930", 8 * MINUTE_MS + 1, vec![minute(8, 70_200, 2)]));
+    hub.flush();
+    let delta = frames(drain(&outbox));
+    assert_eq!(delta.iter().map(bars_of).collect::<Vec<_>>(), vec![MinuteBars { covered_from_ms: 8 * MINUTE_MS + 1, bars: vec![minute(8, 70_200, 2)] }], "범위가 바뀐 묶음은 옛 범위의 봉을 새 범위로 싣지 않는다");
 }
 
 #[test]
