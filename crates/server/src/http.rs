@@ -498,7 +498,13 @@ async fn quotes(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String,
     }
     let failure = |e: BarError| Lookup::Quotes.failure(e, st.clock.now());
     let directory = match venue {
-        Venue::Nxt if symbols.iter().any(|s| matches!(s, Symbol::Stock(_))) => Some(st.symbols.ready(st.source.as_ref()).await.map_err(|e| failure(e.into()))?),
+        Venue::Nxt if symbols.iter().any(|s| matches!(s, Symbol::Stock(_))) => {
+            let loaded = st.symbols.updates().borrow().clone();
+            match loaded {
+                Some(directory) => Some(directory),
+                None => Some(st.symbols.ready(st.source.as_ref()).await.map_err(|e| failure(e.into()))?),
+            }
+        }
         _ => None,
     };
     Ok(Json(crate::quotes::quotes_preferring_shared(&st, directory.as_deref(), &symbols, venue).await?))

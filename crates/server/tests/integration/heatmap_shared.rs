@@ -527,3 +527,14 @@ async fn without_kiwoom_the_symbols_found_on_the_board_are_still_answered() {
     let (status, body) = h.send("GET", "/api/quotes?symbols=035420", None).await;
     assert_eq!((status, body["error"]["reason"].as_str()), (503, Some("not_connected")), "찾은 것이 없으면 실패 그대로: {body}");
 }
+
+#[tokio::test]
+async fn without_kiwoom_nxt_quotes_still_come_from_the_boards_with_the_loaded_symbol_list() {
+    let h = Harness::start(true).await;
+    write_boards(&h.shared);
+    h.poll().await;
+    h.rest.set_access(Access::Closed);
+
+    let quotes = h.ok("/api/quotes?symbols=005930,042700&venue=nxt").await;
+    assert_eq!(prices(&quotes), priced(&[("005930", 51_500.0, "nxt"), ("042700", 98_000.0, "combined")]));
+}
