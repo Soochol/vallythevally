@@ -23,7 +23,8 @@
 .hm-chip-rate[data-side="down"] { color: var(--down); }
 .hm-chip-rate[data-side="flat"], .hm-chip-rate[data-side="none"] { color: var(--text-3); }
 
-.hm-toolbar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-4) var(--size-6); min-height: var(--size-30); padding: var(--size-2) var(--size-6); border-bottom: var(--size-1) solid var(--line); }
+.hm-pinned-scope { display: flex; flex: 1 0 auto; flex-direction: column; min-width: 0; }
+.hm-toolbar { position: sticky; top: 0; z-index: var(--z-chrome); flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-4) var(--size-6); min-height: var(--size-30); padding: var(--size-2) var(--size-6); border-bottom: var(--size-1) solid var(--line); background: var(--hm-bar-bg, var(--bg)); }
 .hm-toolbar-end { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--size-4) var(--size-6); margin-left: auto; }
 .hm-toolbar-ctl { display: inline-flex; flex: none; align-items: center; gap: var(--size-4); }
 .hm-toolbar-label { color: var(--text-3); font-size: var(--fs-xs); white-space: nowrap; }
@@ -353,6 +354,10 @@
   .hm-zoom-kbd { display: none; }
 }
 
+@media (width >= 56rem) {
+  .hm-pinned-scope[data-zoomed] { flex-shrink: 1; min-height: 0; }
+}
+
 @media (width < 56rem) {
   .hm-zoom-layout { grid-template-columns: 1fr; grid-template-rows: auto; }
   .hm-zoom-map-wrap { flex: none; height: 46vh; min-height: var(--size-260); }
@@ -364,7 +369,7 @@
   .hm-overview-extremes { display: none; }
   .hm-overview-chips { border-left: 0; border-top: var(--size-1) solid var(--line-subtle); }
   .hm-chip { height: var(--touch-min); min-height: var(--touch-min); padding: 0 var(--size-10); font-size: var(--fs-s); }
-  .hm-toolbar { gap: var(--size-6); padding: var(--size-4) 0; }
+  .hm-toolbar { top: calc(-1 * var(--size-8)); gap: var(--size-6); margin-inline: calc(-1 * var(--size-8)); padding: var(--size-4) var(--size-8); }
   .hm-toolbar-end { flex-wrap: nowrap; gap: var(--size-6); margin-left: auto; overflow: visible; padding-bottom: 0; }
   .hm-settings-btn, .hm-add-btn { height: var(--touch-min); min-height: var(--touch-min); min-width: var(--touch-min); padding: 0 var(--size-10); font-size: var(--fs-s); }
   .hm-list-search { order: 3; flex: 1 0 100%; width: 100%; height: var(--touch-min); min-height: var(--touch-min); padding: 0 var(--size-4) 0 var(--size-32); }

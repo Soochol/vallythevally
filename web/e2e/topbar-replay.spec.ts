@@ -196,7 +196,22 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(installChartProbe);
 });
 
-test("상단 바 호가 복기 버튼이 heartbeat 없이 탐색·틱 툴바로 모핑하고 시계 접기·배속 메뉴·Esc 복원·포커스·reducedMotion을 지킨다", async ({ page, scenario }) => {
+async function measureMorphGeometry(page: Page) {
+  return page.evaluate(() => {
+    const morph = document.querySelector<HTMLElement>(".desktop-topbar .replay-morph");
+    const play = document.querySelector<HTMLElement>('.desktop-topbar [data-testid="tick-replay-play"]');
+    if (!morph || !play) throw new Error("복기 툴바 요소를 찾을 수 없습니다");
+    const mr = morph.getBoundingClientRect();
+    const pr = play.getBoundingClientRect();
+    return {
+      morphW: mr.width,
+      playX: pr.left,
+      runningAnimations: morph.getAnimations().filter((a) => a.playState === "running").length,
+    };
+  });
+}
+
+test("상단 바 호가 복기 버튼이 고정폭 통합 툴바로 모핑하고 상태 전환 내내 폭·재생 버튼 x 0px 변동과 인라인 설정·단축키·reducedMotion을 지킨다", async ({ page, scenario }) => {
   seedReplayScenario(scenario);
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -238,30 +253,83 @@ test("상단 바 호가 복기 버튼이 heartbeat 없이 탐색·틱 툴바로 
   await expect(morphToolbar).toBeVisible();
   await expect(morphToolbar).toHaveAttribute("data-mode", "explore");
   await expect(morphToolbar).toBeFocused();
-  await expect(clock).toBeVisible();
+  await expect(clock).toBeHidden();
+  await expect.poll(() => clock.evaluate((el) => el.getBoundingClientRect().width)).toBeLessThanOrEqual(1);
   await expect.poll(() => search.evaluate((el) => el.getBoundingClientRect().width)).toBeLessThanOrEqual(1);
+  await expect.poll(async () => (await measureMorphGeometry(page)).runningAnimations).toBe(0);
+
+  const baseline = await measureMorphGeometry(page);
+  expect(baseline.morphW).toBeGreaterThanOrEqual(700);
+  expect(baseline.morphW).toBeLessThanOrEqual(760.5);
+  const assertZeroDelta = async (label: string) => {
+    const now = await measureMorphGeometry(page);
+    expect(Math.abs(now.morphW - baseline.morphW), `${label}: morphW`).toBeLessThan(0.5);
+    expect(Math.abs(now.playX - baseline.playX), `${label}: playX`).toBeLessThan(0.5);
+  };
+
+  await expect(morphToolbar.getByTestId("tick-replay-play")).toBeDisabled();
+  await expect(morphToolbar.getByTestId("tick-replay-step-prev")).toBeDisabled();
+  await expect(morphToolbar.getByTestId("tick-replay-step-next")).toBeDisabled();
+  await expect(morphToolbar.getByTestId("explore-replay-guide")).toHaveText("차트에서 시점 가리키기");
+  await expect(morphToolbar.getByTestId("tick-replay-clock")).toHaveText("--:--:--");
+  await expect(morphToolbar.getByTestId("tick-replay-session")).toHaveText("탐색");
+  await expect(morphToolbar.getByTestId("tick-replay-speed-trigger")).toHaveCount(0);
 
   await page.keyboard.press("Space");
   await expect(morphToolbar).toHaveAttribute("data-mode", "explore");
   await expect(replay).toHaveCount(0);
 
   await hoverCollectedBar(page, at(9, 2));
-  await expect(morphToolbar.getByTestId("explore-replay-start-tick")).toBeEnabled();
-  await page.keyboard.press("Space");
+  await expect(morphToolbar.getByTestId("tick-replay-play")).toBeEnabled();
+  await expect(morphToolbar.getByTestId("explore-replay-ready")).toHaveText("Space · 여기서 틱 재생");
+  await expect(morphToolbar.getByTestId("tick-replay-clock")).toHaveText("09:02:00.000");
+  await expect(morphToolbar.getByTestId("tick-replay-session")).toHaveText("선택됨");
+  await assertZeroDelta("explore picked");
 
+  await page.keyboard.press("Space");
   await expect(morphToolbar).toHaveAttribute("data-mode", "tick");
   await expect(morphToolbar).toBeFocused();
+  await expect(morphToolbar.getByTestId("tick-replay-buffering")).toHaveCount(0);
   await expect(morphToolbar.getByTestId("tick-replay-play")).toBeVisible();
   await expect(morphToolbar.getByTestId("tick-replay-clock")).toBeVisible();
   await expect(morphToolbar.getByRole("slider", { name: "재생 시각 스크러버" })).toBeVisible();
-  await expect(morphToolbar.getByTestId("tick-replay-speed-trigger")).toBeVisible();
+  await expect(morphToolbar.getByTestId("tick-replay-speed-stepper")).toBeVisible();
   await expect(clock).toBeHidden();
-  await expect.poll(() => clock.evaluate((el) => el.getBoundingClientRect().width)).toBeLessThanOrEqual(1);
+  await assertZeroDelta("tick playing");
 
-  const speedTrigger = morphToolbar.getByTestId("tick-replay-speed-trigger");
-  await speedTrigger.click();
-  await page.getByTestId("tick-replay-time-speeds").getByRole("menuitemradio", { name: "10x", exact: true }).click();
-  await expect(speedTrigger).toContainText("10x");
+  await page.keyboard.press("Space");
+  await expect(morphToolbar.getByTestId("tick-replay-play")).toHaveAttribute("data-playing", "false");
+  await assertZeroDelta("tick paused");
+
+  await morphToolbar.getByTestId("tick-replay-skip-idle").click();
+  await expect(morphToolbar.getByTestId("tick-replay-skip-idle")).toHaveAttribute("aria-pressed", "true");
+  await assertZeroDelta("skip idle on");
+
+  await page.keyboard.press("ArrowUp");
+  await expect(morphToolbar.getByTestId("tick-replay-speed-value")).toHaveText("2x");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await expect(morphToolbar.getByTestId("tick-replay-speed-value")).toHaveText("0.5x");
+  await assertZeroDelta("speed step");
+
+  await page.keyboard.press("KeyM");
+  await expect(morphToolbar.getByTestId("tick-replay-speed-value")).toHaveText("5틱/s");
+  await expect(cell(page)).toHaveAttribute("aria-label", / 1분$/);
+  await morphToolbar.getByTestId("tick-replay-filter").getByRole("button", { name: "체결", exact: true }).click();
+  await assertZeroDelta("tick mode & filter");
+
+  await morphToolbar.getByTestId("tick-replay-clock").click();
+  const jumpInput = morphToolbar.getByRole("textbox", { name: "시각 점프 (HH:MM:SS)" });
+  await expect(jumpInput).toBeVisible();
+  await jumpInput.fill("15:30:00");
+  await jumpInput.press("Enter");
+  await expect(morphToolbar.getByTestId("tick-replay-session")).toHaveText("끝");
+  await expect(morphToolbar.getByTestId("tick-replay-ended")).toHaveText("끝 · Space로 처음부터");
+  await assertZeroDelta("tick ended");
+
+  await morphToolbar.getByTestId("replay-mode-explore").click();
+  await expect(morphToolbar).toHaveAttribute("data-mode", "explore");
+  await assertZeroDelta("return to explore");
 
   await page.keyboard.press("Escape");
   await expect(morphToolbar).toHaveCount(0);
@@ -281,25 +349,25 @@ test("상단 바 호가 복기 버튼이 heartbeat 없이 탐색·틱 툴바로 
         morph: pick(".replay-morph"),
         idle: pick(".replay-morph-idle"),
         bar: pick(".replay-morph-bar"),
-        tickLayer: pick(".replay-layer-tick"),
+        layer: pick(".replay-layer"),
         search: pick(".shell-search"),
         clock: pick(".topbar-clock"),
       };
     });
-  expect(await readDurations()).toEqual({ morph: "0s", idle: "0s", bar: "0s", tickLayer: "0s", search: "0s", clock: "0s" });
+  expect(await readDurations()).toEqual({ morph: "0s", idle: "0s", bar: "0s", layer: "0s", search: "0s", clock: "0s" });
 
   await replay.click();
   await expect(morphToolbar).toHaveAttribute("data-mode", "explore");
-  expect(await readDurations()).toEqual({ morph: "0s", idle: "0s", bar: "0s", tickLayer: "0s", search: "0s", clock: "0s" });
+  expect(await readDurations()).toEqual({ morph: "0s", idle: "0s", bar: "0s", layer: "0s", search: "0s", clock: "0s" });
 
   await hoverCollectedBar(page, at(9, 2));
   await page.keyboard.press("Space");
   await expect(morphToolbar).toHaveAttribute("data-mode", "tick");
-  expect(await readDurations()).toEqual({ morph: "0s", idle: "0s", bar: "0s", tickLayer: "0s", search: "0s", clock: "0s" });
+  expect(await readDurations()).toEqual({ morph: "0s", idle: "0s", bar: "0s", layer: "0s", search: "0s", clock: "0s" });
 });
 
 for (const width of [1280, 1024, 832, 768]) {
-  test(`${width}px 폭의 idle·explore·tick 상태에서 상단 바와 복기 툴바가 넘치지 않고 폭별 항목을 접는다`, async ({ page, scenario }) => {
+  test(`${width}px 폭의 idle·explore·tick 상태에서 상단 바와 복기 툴바가 넘치지 않고 폭·재생 버튼 x가 0px로 유지된다`, async ({ page, scenario }) => {
     seedReplayScenario(scenario);
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/");
@@ -329,18 +397,11 @@ for (const width of [1280, 1024, 832, 768]) {
     await replay.click();
     await expect(morphToolbar).toHaveAttribute("data-mode", "explore");
     await expect.poll(() => search.evaluate((el) => el.getBoundingClientRect().width)).toBeLessThanOrEqual(1);
-    if (width < 1280) {
-      await expect(morphToolbar.locator(".replay-label")).toBeHidden();
-      await expect(morphToolbar.locator("kbd.replay-w-xl")).toBeHidden();
-    } else {
-      await expect(morphToolbar.locator(".replay-label")).toBeVisible();
-      await expect(morphToolbar.locator("kbd.replay-w-xl")).toBeVisible();
-    }
-    if (width < 1024) {
-      await expect(morphToolbar.getByTestId("explore-replay-start-tick").locator(".replay-w-lg")).toBeHidden();
-    } else {
-      await expect(morphToolbar.getByTestId("explore-replay-start-tick").locator(".replay-w-lg")).toBeVisible();
-    }
+    await expect(clock).toBeHidden();
+    await expect.poll(() => clock.evaluate((el) => el.getBoundingClientRect().width)).toBeLessThanOrEqual(1);
+    await expect.poll(async () => (await measureMorphGeometry(page)).runningAnimations).toBe(0);
+
+    const exploreGeom = await measureMorphGeometry(page);
     expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
     await expect.poll(() => morphToolbar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 
@@ -349,7 +410,7 @@ for (const width of [1280, 1024, 832, 768]) {
         const box = toolbar.getBoundingClientRect();
         const offenders: string[] = [];
         for (const node of toolbar.querySelectorAll<HTMLElement>(
-          "button, kbd, [role='slider'], .replay-label, .replay-sym, .replay-time, .replay-date, .replay-clock, .replay-pill, .replay-edge, .replay-guide",
+          "button, [role='slider'], output, .replay-stack, .replay-zone-set, .replay-edge",
         )) {
           if (node.closest("[inert]")) continue;
           const cs = getComputedStyle(node);
@@ -365,36 +426,48 @@ for (const width of [1280, 1024, 832, 768]) {
     expect(await checkControlsInside()).toEqual([]);
 
     await hoverCollectedBar(page, at(9, 2));
-    await expect(morphToolbar.getByTestId("explore-replay-start-tick")).toBeEnabled();
+    await expect(morphToolbar.getByTestId("tick-replay-play")).toBeEnabled();
     await page.keyboard.press("Space");
     await expect(morphToolbar).toHaveAttribute("data-mode", "tick");
     await expect(morphToolbar.getByTestId("tick-replay-buffering")).toHaveCount(0);
     await expect(clock).toBeHidden();
-    await expect.poll(() => clock.evaluate((el) => el.getBoundingClientRect().width)).toBeLessThanOrEqual(1);
 
-    if (width < 1280) {
+    const tickGeom = await measureMorphGeometry(page);
+    expect(Math.abs(tickGeom.morphW - exploreGeom.morphW)).toBeLessThan(0.5);
+    expect(Math.abs(tickGeom.playX - exploreGeom.playX)).toBeLessThan(0.5);
+
+    if (width < 832) {
       await expect(morphToolbar.getByTestId("tick-replay-step-prev")).toBeHidden();
       await expect(morphToolbar.getByTestId("tick-replay-step-next")).toBeHidden();
-    } else {
+      await expect(morphToolbar.getByTestId("tick-replay-mode-toggle")).toBeVisible();
+    } else if (width >= 1280) {
       await expect(morphToolbar.getByTestId("tick-replay-step-prev")).toBeVisible();
       await expect(morphToolbar.getByTestId("tick-replay-step-next")).toBeVisible();
-    }
-    if (width < 1024) {
-      await expect(morphToolbar.getByTestId("tick-replay-symbol")).toBeHidden();
-      await expect(morphToolbar.getByTestId("tick-replay-session")).toBeHidden();
-    } else {
-      await expect(morphToolbar.getByTestId("tick-replay-symbol")).toBeVisible();
-      await expect(morphToolbar.getByTestId("tick-replay-session")).toBeVisible();
+      await expect(morphToolbar.getByTestId("tick-replay-mode-switch")).toBeVisible();
     }
     await expect(morphToolbar.getByTestId("tick-replay-play")).toBeVisible();
     await expect(morphToolbar.getByTestId("tick-replay-clock")).toBeVisible();
     await expect(morphToolbar.getByTestId("tick-replay-scrubber")).toBeVisible();
-    await expect(morphToolbar.getByTestId("tick-replay-speed-trigger")).toBeVisible();
+    await expect(morphToolbar.getByTestId("tick-replay-speed-stepper")).toBeVisible();
     await expect(morphToolbar.getByTestId("tick-replay-exit")).toBeVisible();
 
     expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
     await expect.poll(() => morphToolbar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
     expect(await checkControlsInside()).toEqual([]);
+
+    await page.keyboard.press("KeyM");
+    await expect(morphToolbar.getByTestId("tick-replay-speed-value")).toHaveText("5틱/s");
+    await morphToolbar.getByTestId("tick-replay-speed-up").click();
+    await expect(morphToolbar.getByTestId("tick-replay-speed-value")).toHaveText("15틱/s");
+    const speedClip = await morphToolbar.getByTestId("tick-replay-speed-value").evaluate((el) => ({
+      scrollW: el.scrollWidth,
+      clientW: el.clientWidth,
+    }));
+    expect(speedClip.scrollW).toBeLessThanOrEqual(speedClip.clientW);
+
+    const tickModeGeom = await measureMorphGeometry(page);
+    expect(Math.abs(tickModeGeom.morphW - exploreGeom.morphW)).toBeLessThan(0.5);
+    expect(Math.abs(tickModeGeom.playX - exploreGeom.playX)).toBeLessThan(0.5);
 
     await morphToolbar.getByTestId("tick-replay-exit").click();
     await expect(morphToolbar).toHaveCount(0);
@@ -403,7 +476,7 @@ for (const width of [1280, 1024, 832, 768]) {
   });
 }
 
-test("390×844 모바일에서는 PhoneHeader 44px 호가 복기 버튼으로 탐색·틱 툴바와 전폭 스크러버에 진입하고 실시간 복귀로 가격과 포커스를 복원한다", async ({ page, scenario }) => {
+test("390×844 모바일에서는 PhoneHeader 44px 호가 복기 버튼으로 통합 고정칸 탐색·틱 툴바와 스크러버에 진입하고 재생 버튼 x가 0px로 유지된다", async ({ page, scenario }) => {
   seedReplayScenario(scenario);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
@@ -436,15 +509,31 @@ test("390×844 모바일에서는 PhoneHeader 44px 호가 복기 버튼으로 �
   await expect(phoneToolbar).toHaveAttribute("data-mode", "explore");
   await expect(phoneToolbar).toBeFocused();
   await expect(phoneReplayRoleBtn).toHaveCount(0);
-  await expect(phoneToolbar.getByTestId("explore-replay-guide")).toHaveText("차트를 눌러 가리키기");
-  await expect(phoneToolbar.getByTestId("explore-replay-start-tick")).toBeDisabled();
+  await expect(phoneToolbar.getByTestId("explore-replay-guide")).toHaveText("차트 누르기");
+  await expect(phoneToolbar.getByTestId("tick-replay-play")).toBeDisabled();
+  await expect(phoneToolbar.getByTestId("tick-replay-speed-trigger")).toHaveCount(0);
+  await expect(phoneToolbar.getByTestId("tick-replay-mode-switch")).toBeVisible();
+  await expect(phoneToolbar.getByTestId("tick-replay-speed-stepper")).toBeVisible();
   await expect(scrubRow).toHaveAttribute("data-open", "false");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await expect.poll(() => priceRow.evaluate((el) => el.getBoundingClientRect().width)).toBeLessThanOrEqual(1);
+  await expect.poll(() => priceRow.evaluate((el) => el.getBoundingClientRect().width)).toBeLessThanOrEqual(0.5);
+  await expect.poll(() => phoneToggle.evaluate((el) => el.getBoundingClientRect().width)).toBeLessThanOrEqual(0.5);
+  await expect.poll(() =>
+    page.evaluate(() =>
+      [...document.querySelectorAll(".phone-replay-price, .phone-replay-idle")]
+        .flatMap((el) => el.getAnimations())
+        .filter((a) => a.playState === "running").length,
+    ),
+  ).toBe(0);
+
+  const phonePlayExploreX = (await phoneToolbar.getByTestId("tick-replay-play").boundingBox())!.x;
 
   await hoverCollectedBar(page, at(9, 2));
-  await expect(phoneToolbar.getByTestId("explore-replay-start-tick")).toBeEnabled();
-  await phoneToolbar.getByTestId("explore-replay-start-tick").click();
+  await expect(phoneToolbar.getByTestId("tick-replay-play")).toBeEnabled();
+  const phonePlayPickedX = (await phoneToolbar.getByTestId("tick-replay-play").boundingBox())!.x;
+  expect(Math.abs(phonePlayPickedX - phonePlayExploreX)).toBeLessThan(0.5);
+
+  await phoneToolbar.getByTestId("tick-replay-play").click();
 
   await expect(phoneToolbar).toHaveAttribute("data-mode", "tick");
   await expect(phoneToolbar).toBeFocused();
@@ -454,12 +543,20 @@ test("390×844 모바일에서는 PhoneHeader 44px 호가 복기 버튼으로 �
   await expect(phoneToolbar.getByTestId("tick-replay-session")).toBeVisible();
   await expect(scrubRow).toHaveAttribute("data-open", "true");
   await expect(scrubRow.getByRole("slider", { name: "재생 시각 스크러버" })).toBeVisible();
+  await expect(scrubRow.getByTestId("tick-replay-skip-idle")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
-  const speedTrigger = phoneToolbar.getByTestId("tick-replay-speed-trigger");
-  await speedTrigger.click();
-  await page.getByTestId("tick-replay-time-speeds").getByRole("menuitemradio", { name: "5x", exact: true }).click();
-  await expect(speedTrigger).toContainText("5x");
+  const phonePlayTickX = (await phoneToolbar.getByTestId("tick-replay-play").boundingBox())!.x;
+  expect(Math.abs(phonePlayTickX - phonePlayExploreX)).toBeLessThan(0.5);
+
+  await phoneToolbar.getByTestId("tick-replay-speed-up").click();
+  await phoneToolbar.getByTestId("tick-replay-speed-up").click();
+  await expect(phoneToolbar.getByTestId("tick-replay-speed-value")).toHaveText("5x");
+  await phoneToolbar.getByTestId("tick-replay-mode-switch").getByRole("button", { name: "틱", exact: true }).click();
+  await expect(phoneToolbar.getByTestId("tick-replay-speed-value")).toHaveText("5틱/s");
+  await expect(scrubRow.getByTestId("tick-replay-filter")).toBeVisible();
+  const phonePlayAfterSettingsX = (await phoneToolbar.getByTestId("tick-replay-play").boundingBox())!.x;
+  expect(Math.abs(phonePlayAfterSettingsX - phonePlayExploreX)).toBeLessThan(0.5);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
   await phoneToolbar.getByTestId("tick-replay-exit").click();

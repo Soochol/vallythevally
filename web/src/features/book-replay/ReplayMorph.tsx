@@ -1,19 +1,14 @@
 import { useEffect, useRef } from "react";
 import { bookReplayAvailable, useBookReplayAccess } from "../../api/bookReplay";
 import { useSymbolInfo } from "../../api/queries";
+import { clearActiveWindow } from "../../stores/activeWindow";
 import { exitActiveReplay, useTickReplayStore } from "../../stores/tickReplay";
 import { useBookReplayPref, useUiStore } from "../../stores/ui";
-import { ClockIcon, CloseIcon, PlayIcon } from "../icons";
-import { type ExploreReplayTarget, useExploreReplayTarget } from "../tick-replay/useExploreReplayTarget";
-import { TickReplayDesktopLayer } from "./TickReplayToolbar";
+import { ClockIcon } from "../icons";
+import { useExploreReplayTarget } from "../tick-replay/useExploreReplayTarget";
+import { type ReplayBarState, ReplayDesktopBar } from "./TickReplayToolbar";
 
 export type ReplayToolbarMode = "idle" | "explore" | "tick";
-
-export interface ExploreReplayLayerProps {
-  readonly target: ExploreReplayTarget;
-  readonly onExit: () => void;
-  readonly variant: "desktop" | "phone";
-}
 
 export interface ReplayMorphProps {
   readonly mode?: ReplayToolbarMode | null;
@@ -25,97 +20,6 @@ export function useReplayToolbarMode(): ReplayToolbarMode | null {
   const tickActive = useTickReplayStore((state) => state.state.kind === "active");
   if (!bookReplayAvailable(access)) return null;
   return tickActive ? "tick" : bookEnabled ? "explore" : "idle";
-}
-
-export function ExploreReplayLayer({ target, onExit, variant }: ExploreReplayLayerProps) {
-  if (variant === "phone") {
-    return (
-      <>
-        <span className="replay-dot" aria-hidden="true" />
-        {target.symbolName !== null ? (
-          <>
-            <span className="replay-sym" data-testid="explore-replay-symbol">{target.symbolName}</span>
-            {target.barTimeText !== null && (
-              <span className="replay-time" data-testid="explore-replay-time">{target.barTimeText}</span>
-            )}
-            {!target.canStartTick && target.statusNote && (
-              <span className="replay-status" data-testid="explore-replay-status">{target.statusNote}</span>
-            )}
-          </>
-        ) : (
-          <span className="replay-guide" data-testid="explore-replay-guide">차트를 눌러 가리키기</span>
-        )}
-        <span className="replay-fill" aria-hidden="true" />
-        <button
-          type="button"
-          className="replay-cta"
-          data-testid="explore-replay-start-tick"
-          disabled={!target.canStartTick}
-          title={target.canStartTick ? "가리킨 봉 시각부터 틱 재생" : target.startDisabledReason}
-          onClick={target.startTick}
-        >
-          <PlayIcon size={9} />
-          <span>여기서 재생</span>
-        </button>
-        <button
-          type="button"
-          className="replay-btn replay-btn-icon replay-exit"
-          data-testid="explore-replay-exit"
-          aria-label="실시간 복귀"
-          title="실시간 복귀"
-          onClick={onExit}
-        >
-          <CloseIcon size={13} />
-        </button>
-      </>
-    );
-  }
-
-  return (
-    <>
-      <span className="replay-dot" aria-hidden="true" />
-      <span className="replay-label replay-w-xl">복기 탐색</span>
-      <span className="replay-sep replay-w-xl" aria-hidden="true" />
-      {target.symbolName !== null ? (
-        <>
-          <span className="replay-sym" data-testid="explore-replay-symbol">{target.symbolName}</span>
-          {target.barTimeText !== null && (
-            <span className="replay-time replay-w-lg" data-testid="explore-replay-time">{target.barTimeText}</span>
-          )}
-          {!target.canStartTick && target.statusNote && (
-            <span className="replay-status" data-testid="explore-replay-status">{target.statusNote}</span>
-          )}
-        </>
-      ) : (
-        <span className="replay-guide" data-testid="explore-replay-guide">차트 가리키기</span>
-      )}
-      <span className="replay-fill" aria-hidden="true" />
-      <button
-        type="button"
-        className="replay-cta"
-        data-testid="explore-replay-start-tick"
-        disabled={!target.canStartTick}
-        title={target.canStartTick ? "가리킨 봉 시각부터 틱 재생 (Space)" : target.startDisabledReason}
-        onClick={target.startTick}
-      >
-        <PlayIcon size={9} />
-        <kbd className="replay-kbd">Space</kbd>{" "}
-        <span className="replay-w-lg">여기서 틱 재생</span>
-      </button>
-      <span className="replay-sep" aria-hidden="true" />
-      <kbd className="replay-kbd replay-w-xl" aria-hidden="true">Esc</kbd>
-      <button
-        type="button"
-        className="replay-btn replay-btn-icon replay-exit"
-        data-testid="explore-replay-exit"
-        aria-label="실시간 복귀"
-        title="실시간 복귀 (Esc)"
-        onClick={onExit}
-      >
-        <CloseIcon size={13} />
-      </button>
-    </>
-  );
 }
 
 export function ReplayMorph({ mode: modeProp }: ReplayMorphProps) {
@@ -157,8 +61,13 @@ export function ReplayMorph({ mode: modeProp }: ReplayMorphProps) {
     }
   };
 
+  const barState: ReplayBarState =
+    mode === "tick" && activeTick !== null
+      ? { mode: "tick", active: activeTick, symbolName: tickSymbolName }
+      : { mode: "explore", target };
+
   return (
-    <div className="replay-morph" data-mode={mode}>
+    <div className="replay-morph" data-mode={mode} onPointerDown={clearActiveWindow}>
       <button
         ref={idleBtnRef}
         type="button"
@@ -184,26 +93,12 @@ export function ReplayMorph({ mode: modeProp }: ReplayMorphProps) {
         inert={!expanded}
         tabIndex={-1}
       >
-        <div
-          className="replay-layer replay-layer-explore"
-          aria-hidden={mode !== "explore" || undefined}
-          inert={mode !== "explore"}
-        >
-          <ExploreReplayLayer target={target} onExit={exitActiveReplay} variant="desktop" />
-        </div>
-        <div
-          className="replay-layer replay-layer-tick"
-          aria-hidden={mode !== "tick" || undefined}
-          inert={mode !== "tick"}
-        >
-          {activeTick !== null && (
-            <TickReplayDesktopLayer
-              active={activeTick}
-              symbolName={tickSymbolName}
-              onSwitchToExplore={() => useTickReplayStore.getState().returnToExplore()}
-              onExit={exitActiveReplay}
-            />
-          )}
+        <div className="replay-layer">
+          <ReplayDesktopBar
+            state={barState}
+            onSwitchToExplore={() => useTickReplayStore.getState().returnToExplore()}
+            onExit={exitActiveReplay}
+          />
         </div>
       </div>
     </div>

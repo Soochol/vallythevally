@@ -16,7 +16,7 @@ mod tenant;
 mod watch;
 
 pub use actor::{Actor, Presence};
-pub use account::{KisAccountParts, Unreadable, clock_ms_on_day_of, kis_account_parts};
+pub use account::{KisAccountParts, Unreadable, clock_ms_on_day_of, kis_account_parts, kst_day_text};
 pub use book::{MAX_ORDER_RECORDS, ORDER_BOOK_IDLE_MS, OrderBook};
 pub use audit::{AuditSink, HttpAudit, MemoryAudit, NoAudit};
 pub use order::ORDER_RATE_LIMIT_RESENDS;

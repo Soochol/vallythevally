@@ -4,10 +4,81 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import { barInterval } from "../chart/crosshairSync";
 import type { WindowId } from "../layout/kinds";
 import { replayPointScheduler } from "../features/book-replay/pointScheduler";
-import type { ReplayEngine, ReplayEngineControlState } from "../features/replay-core/replayEngine";
+import {
+  DEFAULT_SKIP_IDLE_MS,
+  type PlaybackMode,
+  type ReplayEngine,
+  type ReplayEngineControlState,
+  TICK_REPLAY_RATES,
+  type TickEventFilter,
+  type TickReplayRate,
+  WORKSPACE_TIME_SPEEDS,
+  type WorkspaceTimeSpeed,
+} from "../features/replay-core/replayEngine";
 import { kstMidnightUnix, PREMARKET_START_MIN, type ReplaySession } from "../features/replay-core/replayModel";
 import { useBookReplayStore } from "./bookReplay";
 import { useUiStore } from "./ui";
+
+export interface ReplayPlaybackPrefs {
+  readonly kind: PlaybackMode["kind"];
+  readonly timeSpeed: WorkspaceTimeSpeed;
+  readonly skipIdleMs: number | null;
+  readonly tickRateHz: TickReplayRate;
+  readonly tickFilter: TickEventFilter;
+}
+
+export const DEFAULT_PLAYBACK_PREFS: ReplayPlaybackPrefs = {
+  kind: "time",
+  timeSpeed: 1,
+  skipIdleMs: null,
+  tickRateHz: 5,
+  tickFilter: "all",
+};
+
+export function playbackModeFromPrefs(prefs: ReplayPlaybackPrefs): PlaybackMode {
+  if (prefs.kind === "time") {
+    return { kind: "time", speed: prefs.timeSpeed, skipIdleMs: prefs.skipIdleMs };
+  }
+  return { kind: "tick", rateHz: prefs.tickRateHz, filter: prefs.tickFilter };
+}
+
+export function canStepPlaybackSpeed(prefs: ReplayPlaybackPrefs, delta: -1 | 1): boolean {
+  if (prefs.kind === "time") {
+    const idx = WORKSPACE_TIME_SPEEDS.indexOf(prefs.timeSpeed);
+    return delta < 0 ? idx > 0 : idx >= 0 && idx < WORKSPACE_TIME_SPEEDS.length - 1;
+  }
+  const idx = TICK_REPLAY_RATES.indexOf(prefs.tickRateHz);
+  return delta < 0 ? idx > 0 : idx >= 0 && idx < TICK_REPLAY_RATES.length - 1;
+}
+
+export function stepPlaybackSpeed(prefs: ReplayPlaybackPrefs, delta: -1 | 1): ReplayPlaybackPrefs {
+  if (prefs.kind === "time") {
+    const idx = WORKSPACE_TIME_SPEEDS.indexOf(prefs.timeSpeed);
+    if (idx < 0) return prefs;
+    const nextIdx = Math.max(0, Math.min(WORKSPACE_TIME_SPEEDS.length - 1, idx + delta));
+    if (nextIdx === idx) return prefs;
+    return { ...prefs, timeSpeed: WORKSPACE_TIME_SPEEDS[nextIdx]! };
+  }
+  const idx = TICK_REPLAY_RATES.indexOf(prefs.tickRateHz);
+  if (idx < 0) return prefs;
+  const nextIdx = Math.max(0, Math.min(TICK_REPLAY_RATES.length - 1, idx + delta));
+  if (nextIdx === idx) return prefs;
+  return { ...prefs, tickRateHz: TICK_REPLAY_RATES[nextIdx]! };
+}
+
+export function syncPrefsFromMode(prefs: ReplayPlaybackPrefs, mode: PlaybackMode): ReplayPlaybackPrefs {
+  if (mode.kind === "time") {
+    const nextSpeed = WORKSPACE_TIME_SPEEDS.find((speed) => speed === mode.speed) ?? prefs.timeSpeed;
+    if (prefs.kind === "time" && prefs.timeSpeed === nextSpeed && prefs.skipIdleMs === mode.skipIdleMs) {
+      return prefs;
+    }
+    return { ...prefs, kind: "time", timeSpeed: nextSpeed, skipIdleMs: mode.skipIdleMs };
+  }
+  if (prefs.kind === "tick" && prefs.tickRateHz === mode.rateHz && prefs.tickFilter === mode.filter) {
+    return prefs;
+  }
+  return { ...prefs, kind: "tick", tickRateHz: mode.rateHz, tickFilter: mode.filter };
+}
 
 export type TickReplayStart =
   | { readonly kind: "dayStart" }
@@ -51,11 +122,17 @@ export interface AttachTickReplayEngineInput {
 
 interface TickReplayStore {
   readonly state: TickReplayState;
+  readonly playbackPrefs: ReplayPlaybackPrefs;
   start(target: TickReplayTarget): number;
   attachEngine(runId: number, input: AttachTickReplayEngineInput): void;
   updateSession(runId: number, session: ReplaySession, isArchive: boolean): void;
   setLoad(runId: number, load: TickReplayLoadState): void;
   setControl(runId: number, control: ReplayEngineControlState): void;
+  setPlaybackKind(kind: PlaybackMode["kind"]): void;
+  togglePlaybackKind(): void;
+  stepPlaybackSpeed(delta: -1 | 1): void;
+  setTickFilter(filter: TickEventFilter): void;
+  toggleSkipIdle(): void;
   stop(): void;
   returnToExplore(): void;
 }
@@ -64,12 +141,12 @@ const IDLE_STATE: TickReplayState = { kind: "idle" };
 
 let nextRunId = 0;
 
-function initialControl(start: TickReplayStart): ReplayEngineControlState {
+function initialControl(start: TickReplayStart, prefs: ReplayPlaybackPrefs): ReplayEngineControlState {
   const activeSecond = start.kind === "atSec" ? Math.max(0, Math.floor(start.sec)) : PREMARKET_START_MIN * 60;
   return {
     playing: false,
     buffering: true,
-    mode: { kind: "time", speed: 1, skipIdleMs: null },
+    mode: playbackModeFromPrefs(prefs),
     activeSecond,
     loadedSpanCount: 0,
   };
@@ -100,97 +177,146 @@ function clearBookReplayForTickReplay(): void {
   useBookReplayStore.getState().clear();
 }
 
-export const useTickReplayStore = create<TickReplayStore>()((set, get) => ({
-  state: IDLE_STATE,
-  start: (target) => {
-    const prev = get().state;
-    if (prev.kind === "active" && prev.engine !== null) {
-      prev.engine.dispose();
-    }
-    clearBookReplayForTickReplay();
-    const runId = ++nextRunId;
-    set({
-      state: {
-        kind: "active",
-        runId,
-        target,
-        load: { kind: "loading" },
-        session: null,
-        engine: null,
-        isArchive: false,
-        control: initialControl(target.start),
-      },
-    });
-    return runId;
-  },
-  attachEngine: (runId, { session, engine, isArchive }) => {
-    const current = get().state;
-    if (current.kind !== "active" || current.runId !== runId) {
-      engine.dispose();
+export const useTickReplayStore = create<TickReplayStore>()((set, get) => {
+  const applyPrefs = (next: ReplayPlaybackPrefs) => {
+    const store = get();
+    if (next === store.playbackPrefs) return;
+    const mode = playbackModeFromPrefs(next);
+    if (store.state.kind === "active" && store.state.engine === null) {
+      set({
+        playbackPrefs: next,
+        state: { ...store.state, control: { ...store.state.control, mode } },
+      });
       return;
     }
-    if (current.engine !== null && current.engine !== engine) {
-      current.engine.dispose();
+    set({ playbackPrefs: next });
+    if (store.state.kind === "active" && store.state.engine !== null) {
+      store.state.engine.setMode(mode);
     }
-    set({
-      state: {
-        ...current,
-        load: { kind: "ready" },
-        session,
-        engine,
-        isArchive,
-        control: engine.getControlState(),
-      },
-    });
-  },
-  updateSession: (runId, session, isArchive) => {
-    set((store) => {
-      if (store.state.kind !== "active" || store.state.runId !== runId) return store;
-      if (store.state.session === session && store.state.isArchive === isArchive) return store;
-      return { state: { ...store.state, session, isArchive } };
-    });
-  },
-  setLoad: (runId, load) => {
-    set((store) => {
-      if (store.state.kind !== "active" || store.state.runId !== runId) return store;
-      return { state: { ...store.state, load } };
-    });
-  },
-  setControl: (runId, control) => {
-    set((store) => {
-      if (store.state.kind !== "active" || store.state.runId !== runId) return store;
-      if (sameControl(store.state.control, control)) return store;
-      return { state: { ...store.state, control } };
-    });
-  },
-  stop: () => {
-    const prev = get().state;
-    if (prev.kind === "idle") return;
-    if (prev.engine !== null) {
-      prev.engine.dispose();
-    }
-    set({ state: IDLE_STATE });
-  },
-  returnToExplore: () => {
-    const prev = get().state;
-    if (prev.kind === "idle") {
+  };
+
+  return {
+    state: IDLE_STATE,
+    playbackPrefs: DEFAULT_PLAYBACK_PREFS,
+    start: (target) => {
+      const prev = get().state;
+      if (prev.kind === "active" && prev.engine !== null) {
+        prev.engine.dispose();
+      }
+      clearBookReplayForTickReplay();
+      const runId = ++nextRunId;
+      const prefs = get().playbackPrefs;
+      set({
+        state: {
+          kind: "active",
+          runId,
+          target,
+          load: { kind: "loading" },
+          session: null,
+          engine: null,
+          isArchive: false,
+          control: initialControl(target.start, prefs),
+        },
+      });
+      return runId;
+    },
+    attachEngine: (runId, { session, engine, isArchive }) => {
+      const store = get();
+      const current = store.state;
+      if (current.kind !== "active" || current.runId !== runId) {
+        engine.dispose();
+        return;
+      }
+      if (current.engine !== null && current.engine !== engine) {
+        current.engine.dispose();
+      }
+      const control = engine.getControlState();
+      set({
+        playbackPrefs: syncPrefsFromMode(store.playbackPrefs, control.mode),
+        state: {
+          ...current,
+          load: { kind: "ready" },
+          session,
+          engine,
+          isArchive,
+          control,
+        },
+      });
+    },
+    updateSession: (runId, session, isArchive) => {
+      set((store) => {
+        if (store.state.kind !== "active" || store.state.runId !== runId) return store;
+        if (store.state.session === session && store.state.isArchive === isArchive) return store;
+        return { state: { ...store.state, session, isArchive } };
+      });
+    },
+    setLoad: (runId, load) => {
+      set((store) => {
+        if (store.state.kind !== "active" || store.state.runId !== runId) return store;
+        return { state: { ...store.state, load } };
+      });
+    },
+    setControl: (runId, control) => {
+      set((store) => {
+        if (store.state.kind !== "active" || store.state.runId !== runId) return store;
+        const nextPrefs = syncPrefsFromMode(store.playbackPrefs, control.mode);
+        if (sameControl(store.state.control, control) && nextPrefs === store.playbackPrefs) return store;
+        return {
+          playbackPrefs: nextPrefs,
+          state: { ...store.state, control },
+        };
+      });
+    },
+    setPlaybackKind: (kind) => {
+      const prefs = get().playbackPrefs;
+      if (prefs.kind === kind) return;
+      applyPrefs({ ...prefs, kind });
+    },
+    togglePlaybackKind: () => {
+      const prefs = get().playbackPrefs;
+      applyPrefs({ ...prefs, kind: prefs.kind === "time" ? "tick" : "time" });
+    },
+    stepPlaybackSpeed: (delta) => {
+      applyPrefs(stepPlaybackSpeed(get().playbackPrefs, delta));
+    },
+    setTickFilter: (filter) => {
+      const prefs = get().playbackPrefs;
+      if (prefs.tickFilter === filter) return;
+      applyPrefs({ ...prefs, tickFilter: filter });
+    },
+    toggleSkipIdle: () => {
+      const prefs = get().playbackPrefs;
+      applyPrefs({ ...prefs, skipIdleMs: prefs.skipIdleMs === null ? DEFAULT_SKIP_IDLE_MS : null });
+    },
+    stop: () => {
+      const prev = get().state;
+      if (prev.kind === "idle") return;
+      if (prev.engine !== null) {
+        prev.engine.dispose();
+      }
+      set({ state: IDLE_STATE });
+    },
+    returnToExplore: () => {
+      const prev = get().state;
+      if (prev.kind === "idle") {
+        useUiStore.getState().setBookReplay(true);
+        return;
+      }
+      const frame = prev.engine?.getFrame() ?? null;
+      const sec = frame !== null ? Math.floor(frame.cursorMs / 1_000) : prev.control.activeSecond;
+      const dayStartUnix = prev.session?.dayStartUnix ?? kstMidnightUnix(prev.target.date);
+      const minuteStart = dayStartUnix + Math.floor(Math.max(0, sec) / 60) * 60;
+      const price = frame?.price ?? null;
+      const { symbol, cellId } = prev.target;
+      if (prev.engine !== null) {
+        prev.engine.dispose();
+      }
+      set({ state: IDLE_STATE });
       useUiStore.getState().setBookReplay(true);
-      return;
-    }
-    const frame = prev.engine?.getFrame() ?? null;
-    const sec = frame !== null ? Math.floor(frame.cursorMs / 1_000) : prev.control.activeSecond;
-    const dayStartUnix = prev.session?.dayStartUnix ?? kstMidnightUnix(prev.target.date);
-    const minuteStart = dayStartUnix + Math.floor(Math.max(0, sec) / 60) * 60;
-    const price = frame?.price ?? null;
-    const { symbol, cellId } = prev.target;
-    if (prev.engine !== null) {
-      prev.engine.dispose();
-    }
-    set({ state: IDLE_STATE });
-    useUiStore.getState().setBookReplay(true);
-    useBookReplayStore.getState().point(symbol, barInterval(minuteStart, "1m"), price, cellId);
-  },
-}));
+      useBookReplayStore.getState().point(symbol, barInterval(minuteStart, "1m"), price, cellId);
+    },
+  };
+});
 
 export function exitActiveReplay(): void {
   if (useTickReplayStore.getState().state.kind === "active") {

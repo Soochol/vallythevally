@@ -25,11 +25,13 @@ pub const MAX_PAGES: usize = 20;
 const KIS_BALANCE_QUERY: [(&str, &str); 7] = [("AFHR_FLPR_YN", "N"), ("OFL_YN", ""), ("INQR_DVSN", "02"), ("UNPR_DVSN", "01"), ("FUND_STTL_ICLD_YN", "N"), ("FNCG_AMT_AUTO_RDPT_YN", "N"), ("PRCS_DVSN", "00")];
 pub(crate) const KIS_OPEN_ORDERS_QUERY: [(&str, &str); 2] = [("INQR_DVSN_1", "0"), ("INQR_DVSN_2", "0")];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Query {
     Balance,
     Holdings,
     OpenOrders,
+    BuyingPower { symbol: contract::SymbolCode, price: u32 },
+    Fills,
 }
 
 pub(crate) fn error(code: GatewayErrorCode) -> GatewayError {
@@ -101,6 +103,20 @@ impl<L: LeaseTable> Call<'_, L> {
 }
 
 pub(crate) async fn kiwoom_pages<L: LeaseTable, P: AccountPort, T: DeserializeOwned>(call: &Call<'_, L>, port: &P, route: &Route, tr: TradingApiId, body: &str) -> Result<Vec<T>, GatewayError> {
+    kiwoom_read(call, port, route, tr, body, Pages::All).await
+}
+
+async fn kiwoom_first<L: LeaseTable, P: AccountPort, T: DeserializeOwned>(call: &Call<'_, L>, port: &P, route: &Route, tr: TradingApiId, body: &str) -> Result<T, GatewayError> {
+    kiwoom_read(call, port, route, tr, body, Pages::First).await?.pop().ok_or_else(|| unreadable(Unreadable("빈 응답")))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pages {
+    All,
+    First,
+}
+
+async fn kiwoom_read<L: LeaseTable, P: AccountPort, T: DeserializeOwned>(call: &Call<'_, L>, port: &P, route: &Route, tr: TradingApiId, body: &str, wanted: Pages) -> Result<Vec<T>, GatewayError> {
     let CallCredential::Kiwoom { access_token } = &route.credential else { return Err(error(GatewayErrorCode::Unknown)) };
     let mut pages = Vec::new();
     let mut next: Option<String> = None;
@@ -108,6 +124,9 @@ pub(crate) async fn kiwoom_pages<L: LeaseTable, P: AccountPort, T: DeserializeOw
     for _ in 0..MAX_PAGES {
         let page = call.send(&route.fingerprint, tr.as_str(), || port.kiwoom_call(tr, access_token, body, next.as_deref())).await?;
         pages.push(serde_json::from_str::<T>(&page.body).map_err(|_| unreadable(Unreadable("키움 응답 형식")))?);
+        if wanted == Pages::First {
+            return Ok(pages);
+        }
         match page.next {
             Some(key) if seen.insert(key.clone()) => next = Some(key),
             Some(_) => return Err(unreadable(Unreadable("연속조회 키 반복"))),
@@ -127,13 +146,33 @@ impl KisPaged for KisBalancePage {
     }
 }
 
+impl KisPaged for account::KisFillsPage {
+    fn continuation(&self) -> (String, String) {
+        (self.ctx_area_fk100.clone(), self.ctx_area_nk100.clone())
+    }
+}
+
+impl KisPaged for account::KisBuyingPage {
+    fn continuation(&self) -> (String, String) {
+        (String::new(), String::new())
+    }
+}
+
 impl KisPaged for KisOpenOrdersPage {
     fn continuation(&self) -> (String, String) {
         (self.ctx_area_fk100.clone(), self.ctx_area_nk100.clone())
     }
 }
 
-pub(crate) async fn kis_pages<L: LeaseTable, P: AccountPort, T: KisPaged>(call: &Call<'_, L>, port: &P, route: &Route, api: KisTradingApiId, target: &BrokerAccountRef, fixed: &[(&'static str, &'static str)]) -> Result<Vec<T>, GatewayError> {
+pub(crate) async fn kis_pages<L: LeaseTable, P: AccountPort, T: KisPaged>(call: &Call<'_, L>, port: &P, route: &Route, api: KisTradingApiId, target: &BrokerAccountRef, fixed: &[(&'static str, &str)]) -> Result<Vec<T>, GatewayError> {
+    kis_read(call, port, route, api, target, fixed, Pages::All).await
+}
+
+async fn kis_first<L: LeaseTable, P: AccountPort, T: KisPaged>(call: &Call<'_, L>, port: &P, route: &Route, api: KisTradingApiId, target: &BrokerAccountRef, fixed: &[(&'static str, &str)]) -> Result<T, GatewayError> {
+    kis_read(call, port, route, api, target, fixed, Pages::First).await?.pop().ok_or_else(|| unreadable(Unreadable("빈 응답")))
+}
+
+async fn kis_read<L: LeaseTable, P: AccountPort, T: KisPaged>(call: &Call<'_, L>, port: &P, route: &Route, api: KisTradingApiId, target: &BrokerAccountRef, fixed: &[(&'static str, &str)], wanted: Pages) -> Result<Vec<T>, GatewayError> {
     let CallCredential::Kis { app_key, app_secret, access_token, .. } = &route.credential else { return Err(error(GatewayErrorCode::Unknown)) };
     let parts = account::kis_account_parts(&target.broker_account).map_err(|_| error(GatewayErrorCode::UnknownBrokerAccount))?;
     let credentials = KisCredentials { app_key, app_secret, access_token };
@@ -148,7 +187,7 @@ pub(crate) async fn kis_pages<L: LeaseTable, P: AccountPort, T: KisPaged>(call: 
         let parsed: T = serde_json::from_str(&page.body).map_err(|_| unreadable(Unreadable("한투 응답 형식")))?;
         let next = parsed.continuation();
         pages.push(parsed);
-        if page.next.is_none() {
+        if page.next.is_none() || wanted == Pages::First {
             return Ok(pages);
         }
         if !seen.insert(next.clone()) {
@@ -181,6 +220,11 @@ async fn kiwoom_query<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &
         Query::Balance => GatewayReply::Balance { balance: account::kiwoom_balance(&kiwoom_pages::<L, P, KiwoomBalancePage>(call, port, route, TradingApiId::Kt00018, account::KIWOOM_BALANCE_BODY).await?).map_err(unreadable)? },
         Query::Holdings => GatewayReply::Holdings { items: account::kiwoom_holdings(&kiwoom_pages::<L, P, KiwoomBalancePage>(call, port, route, TradingApiId::Kt00018, account::KIWOOM_BALANCE_BODY).await?).map_err(unreadable)? },
         Query::OpenOrders => GatewayReply::OpenOrders { items: account::kiwoom_open_orders(&kiwoom_pages::<L, P, KiwoomOpenOrdersPage>(call, port, route, TradingApiId::Ka10075, account::KIWOOM_OPEN_ORDERS_BODY).await?, &target.broker_account, now).map_err(unreadable)? },
+        Query::BuyingPower { symbol, price } => {
+            let page: account::KiwoomBuyingPage = kiwoom_first(call, port, route, TradingApiId::Kt00011, &account::kiwoom_buying_power_body(&symbol, price)).await?;
+            GatewayReply::BuyingPower { power: account::kiwoom_buying_power(&page).map_err(unreadable)? }
+        }
+        Query::Fills => GatewayReply::Fills { items: account::kiwoom_fills(&kiwoom_pages::<L, P, account::KiwoomFillsPage>(call, port, route, TradingApiId::Kt00007, &account::kiwoom_fills_body(&account::kst_day_text(now))).await?, now).map_err(unreadable)? },
     };
     Ok(Some(reply))
 }
@@ -191,6 +235,16 @@ async fn kis_query<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, 
         Query::Balance => kis_pages::<L, P, KisBalancePage>(call, port, route, KisTradingApiId::Balance, target, &KIS_BALANCE_QUERY).await.and_then(|pages| account::kis_balance(&pages).map(|balance| GatewayReply::Balance { balance }).map_err(unreadable)),
         Query::Holdings => kis_pages::<L, P, KisBalancePage>(call, port, route, KisTradingApiId::Balance, target, &KIS_BALANCE_QUERY).await.and_then(|pages| account::kis_holdings(&pages).map(|items| GatewayReply::Holdings { items }).map_err(unreadable)),
         Query::OpenOrders => kis_pages::<L, P, KisOpenOrdersPage>(call, port, route, KisTradingApiId::Revisable, target, &KIS_OPEN_ORDERS_QUERY).await.and_then(|pages| account::kis_open_orders(&pages, now).map(|items| GatewayReply::OpenOrders { items }).map_err(unreadable)),
+        Query::BuyingPower { symbol, price } => {
+            let price = price.to_string();
+            let fixed = [("PDNO", symbol.as_str()), ("ORD_UNPR", price.as_str()), ("ORD_DVSN", account::KIS_BUYABLE_ORDER_KIND), ("CMA_EVLU_AMT_ICLD_YN", "N"), ("OVRS_ICLD_YN", "N")];
+            kis_first::<L, P, account::KisBuyingPage>(call, port, route, KisTradingApiId::Buyable, target, &fixed).await.and_then(|page| account::kis_buying_power(&page).map(|power| GatewayReply::BuyingPower { power }).map_err(unreadable))
+        }
+        Query::Fills => {
+            let today = account::kst_day_text(now);
+            let fixed = [("INQR_STRT_DT", today.as_str()), ("INQR_END_DT", today.as_str()), ("SLL_BUY_DVSN_CD", "00"), ("PDNO", ""), ("CCLD_DVSN", "01"), ("INQR_DVSN", "00"), ("INQR_DVSN_3", "00"), ("ORD_GNO_BRNO", ""), ("ODNO", ""), ("INQR_DVSN_1", ""), ("EXCG_ID_DVSN_CD", "ALL")];
+            kis_pages::<L, P, account::KisFillsPage>(call, port, route, KisTradingApiId::DailyFills, target, &fixed).await.and_then(|pages| account::kis_fills(&pages, now).map(|items| GatewayReply::Fills { items }).map_err(unreadable))
+        }
     };
     match result {
         Ok(reply) => {
@@ -210,8 +264,8 @@ async fn account_query<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: 
     let mut last = None;
     for route in &routes {
         let reply = match target.broker {
-            Broker::Kiwoom => kiwoom_query(call, port, route, target, query).await,
-            Broker::Kis => kis_query(call, port, route, target, query).await,
+            Broker::Kiwoom => kiwoom_query(call, port, route, target, query.clone()).await,
+            Broker::Kis => kis_query(call, port, route, target, query.clone()).await,
         };
         match reply {
             Ok(Some(reply)) => return Ok(reply),
@@ -353,6 +407,8 @@ pub async fn handle<L: LeaseTable, P: AccountPort>(cell: &Mutex<Cell<L>>, port: 
         GatewayCall::Balance { target } => Some((target.clone(), Query::Balance)),
         GatewayCall::Holdings { target } => Some((target.clone(), Query::Holdings)),
         GatewayCall::OpenOrders { target } => Some((target.clone(), Query::OpenOrders)),
+        GatewayCall::BuyingPower { target, symbol, price } => Some((target.clone(), Query::BuyingPower { symbol: symbol.clone(), price: *price })),
+        GatewayCall::Fills { target } => Some((target.clone(), Query::Fills)),
         _ => None,
     };
     let Some((target, query)) = query else { return cell.lock().expect("셀 잠금").handle(ctx, request) };

@@ -1,24 +1,35 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { windowId } from "../../layout/kinds";
 import { useServerModeStore } from "../../public-mode/serverMode";
 import { useBookReplayStore } from "../../stores/bookReplay";
-import { type ActiveTickReplayState, useTickReplayStore } from "../../stores/tickReplay";
+import {
+  type ActiveTickReplayState,
+  DEFAULT_PLAYBACK_PREFS,
+  useTickReplayStore,
+} from "../../stores/tickReplay";
 import { useUiStore } from "../../stores/ui";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
-import type { PlaybackMode, ReplayEngine, ReplayEngineFrame } from "../replay-core/replayEngine";
+import { DEFAULT_SKIP_IDLE_MS, type PlaybackMode, type ReplayEngine, type ReplayEngineFrame } from "../replay-core/replayEngine";
 import type { ReplaySession } from "../replay-core/replayModel";
 import type { ExploreReplayTarget } from "../tick-replay/useExploreReplayTarget";
-import { ExploreReplayLayer, ReplayMorph, type ReplayToolbarMode } from "./ReplayMorph";
-import { sessionPillFor, speedChipLabel, TickReplayDesktopLayer } from "./TickReplayToolbar";
+import { ReplayMorph, type ReplayToolbarMode } from "./ReplayMorph";
+import {
+  parseJumpClockSec,
+  type ReplayBarState,
+  ReplayDesktopBar,
+  sessionPillFor,
+  speedChipLabel,
+} from "./TickReplayToolbar";
 
 function makeTarget(overrides: Partial<ExploreReplayTarget> = {}): ExploreReplayTarget {
   return {
     symbolName: "삼성전자",
-    barTimeText: "09:02",
+    barSec: 9 * 3600 + 2 * 60,
+    dateText: "11-25",
     canStartTick: true,
     startDisabledReason: "수집 데이터 없음",
     statusNote: undefined,
@@ -29,8 +40,10 @@ function makeTarget(overrides: Partial<ExploreReplayTarget> = {}): ExploreReplay
 
 function makeFakeEngine(initialCursorMs = (9 * 3600 + 2 * 60 + 13) * 1_000) {
   const listeners = new Set<(frame: ReplayEngineFrame) => void>();
-  const frame = {
+  let currentFrame = {
     cursorMs: initialCursorMs,
+    playing: false,
+    buffering: false,
     inGap: false,
     singlePrice: false,
   } as ReplayEngineFrame;
@@ -38,10 +51,14 @@ function makeFakeEngine(initialCursorMs = (9 * 3600 + 2 * 60 + 13) * 1_000) {
   const togglePlay = vi.fn();
   const stepTick = vi.fn<(delta: number) => void>();
   const seekSec = vi.fn<(sec: number) => void>();
+  const emitFrame = (patch: Partial<ReplayEngineFrame>) => {
+    currentFrame = { ...currentFrame, ...patch };
+    for (const listener of listeners) listener(currentFrame);
+  };
   const engine = {
     subscribeFrame(listener: (f: ReplayEngineFrame) => void) {
       listeners.add(listener);
-      listener(frame);
+      listener(currentFrame);
       return () => {
         listeners.delete(listener);
       };
@@ -52,7 +69,7 @@ function makeFakeEngine(initialCursorMs = (9 * 3600 + 2 * 60 + 13) * 1_000) {
     seekSec,
     dispose: vi.fn(),
   } as unknown as ReplayEngine;
-  return { engine, setMode, togglePlay, stepTick, seekSec };
+  return { engine, setMode, togglePlay, stepTick, seekSec, emitFrame };
 }
 
 function makeActiveTick(
@@ -89,18 +106,33 @@ function makeActiveTick(
   };
 }
 
-function renderLayer(
-  overrides: Partial<ExploreReplayTarget> = {},
-  variant: "desktop" | "phone" = "desktop",
-) {
-  const target = makeTarget(overrides);
+function renderDesktopBar(state: ReplayBarState) {
+  const onSwitchToExplore = vi.fn();
   const onExit = vi.fn();
-  const result = render(
+  const view = render(
     <div role="toolbar" aria-label="호가 복기 툴바">
-      <ExploreReplayLayer target={target} onExit={onExit} variant={variant} />
+      <ReplayDesktopBar
+        state={state}
+        onSwitchToExplore={onSwitchToExplore}
+        onExit={onExit}
+      />
     </div>,
   );
-  return { ...result, target, onExit };
+  return {
+    ...view,
+    onSwitchToExplore,
+    onExit,
+    rerenderState: (nextState: ReplayBarState) =>
+      view.rerender(
+        <div role="toolbar" aria-label="호가 복기 툴바">
+          <ReplayDesktopBar
+            state={nextState}
+            onSwitchToExplore={onSwitchToExplore}
+            onExit={onExit}
+          />
+        </div>,
+      ),
+  };
 }
 
 function renderMorph(mode: ReplayToolbarMode | null) {
@@ -125,6 +157,7 @@ beforeEach(() => {
   useUiStore.getState().setBookReplay(false);
   useBookReplayStore.getState().clear();
   useTickReplayStore.getState().stop();
+  useTickReplayStore.setState({ playbackPrefs: DEFAULT_PLAYBACK_PREFS });
 });
 
 afterEach(() => {
@@ -134,40 +167,89 @@ afterEach(() => {
 resetDomAfterEach();
 
 describe("TickReplayToolbar helpers", () => {
-  test("sessionPillFor와 speedChipLabel은 구간·재생 방식에 맞는 라벨과 톤을 반환한다", () => {
+  test("sessionPillFor, speedChipLabel, parseJumpClockSec는 구간·방식·시각 점프를 정확히 처리한다", () => {
+    expect(sessionPillFor(false, false, 15 * 3600 + 30 * 60, true)).toEqual({ kind: "ended", tone: "neutral", label: "끝" });
     expect(sessionPillFor(true, false, 9 * 3600)).toEqual({ kind: "gap", tone: "danger", label: "수집 끊김" });
     expect(sessionPillFor(false, true, 9 * 3600)).toEqual({ kind: "vi", tone: "warning", label: "단일가" });
     expect(sessionPillFor(false, false, 8 * 3600 + 30)).toEqual({ kind: "extended", tone: "neutral", label: "장전" });
     expect(sessionPillFor(false, false, 9 * 3600 + 30)).toEqual({ kind: "open", tone: "accent", label: "정규장" });
     expect(sessionPillFor(false, false, 16 * 3600)).toEqual({ kind: "extended", tone: "neutral", label: "장후" });
 
+    expect(speedChipLabel({ kind: "time", speed: 0.5, skipIdleMs: null })).toBe("0.5x");
     expect(speedChipLabel({ kind: "time", speed: 5, skipIdleMs: null })).toBe("5x");
     expect(speedChipLabel({ kind: "tick", rateHz: 15, filter: "all" })).toBe("15틱/s");
+
+    expect(parseJumpClockSec("09:15:30")).toBe(9 * 3600 + 15 * 60 + 30);
+    expect(parseJumpClockSec("09:15")).toBe(9 * 3600 + 15 * 60);
+    expect(parseJumpClockSec("091530")).toBe(9 * 3600 + 15 * 60 + 30);
+    expect(parseJumpClockSec("25:00:00")).toBeNull();
+    expect(parseJumpClockSec("abc")).toBeNull();
+  });
+});
+
+describe("ReplayDesktopBar", () => {
+  test("탐색 미선택·선택·수집 없음 상태에서 통합 툴바 골격과 오버레이·재생 버튼 상태를 바꾼다", () => {
+    const unpicked = makeTarget({
+      symbolName: null,
+      barSec: null,
+      dateText: null,
+      canStartTick: false,
+      startDisabledReason: "분봉 차트의 봉을 먼저 가리키세요",
+    });
+    const view = renderDesktopBar({ mode: "explore", target: unpicked });
+
+    const playBtn = screen.getByTestId("tick-replay-play");
+    expect(screen.getByTestId("replay-mode-explore").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("tick-replay-step-prev").hasAttribute("disabled")).toBe(true);
+    expect(screen.getByTestId("tick-replay-step-next").hasAttribute("disabled")).toBe(true);
+    expect(playBtn.hasAttribute("disabled")).toBe(true);
+    expect(playBtn.getAttribute("aria-label")).toBe("여기서 틱 재생");
+    expect(screen.getByTestId("tick-replay-clock").textContent).toBe("--:--:--");
+    expect(screen.getByTestId("tick-replay-session").textContent).toBe("탐색");
+    expect(screen.getByTestId("explore-replay-guide").textContent).toBe("차트에서 시점 가리키기");
+    expect(screen.queryByTestId("tick-replay-speed-trigger")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("tick-replay-speed-up"));
+    expect(screen.getByTestId("tick-replay-speed-value").textContent).toBe("2x");
+
+    const unavailable = makeTarget({
+      canStartTick: false,
+      statusNote: "수집 없음",
+    });
+    view.rerenderState({ mode: "explore", target: unavailable });
+    expect(playBtn.hasAttribute("disabled")).toBe(true);
+    expect(screen.getByTestId("explore-replay-status").textContent).toBe("수집 없음");
+    expect(screen.getByTestId("tick-replay-session").textContent).toBe("수집 없음");
+
+    const picked = makeTarget({ canStartTick: true });
+    view.rerenderState({ mode: "explore", target: picked });
+    expect(playBtn.hasAttribute("disabled")).toBe(false);
+    expect(screen.getByTestId("tick-replay-clock").textContent).toBe("09:02:00.000");
+    expect(screen.getByTestId("tick-replay-session").textContent).toBe("선택됨");
+    expect(screen.getByTestId("tick-replay-date").textContent).toBe("11-25");
+    expect(screen.getByTestId("explore-replay-ready").textContent).toBe("Space · 여기서 틱 재생");
+
+    fireEvent.click(playBtn);
+    expect(picked.startTick).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId("explore-replay-exit"));
+    expect(view.onExit).toHaveBeenCalledTimes(1);
   });
 
-  test("TickReplayDesktopLayer는 틱 재생 컨트롤과 배속 팝오버 메뉴 전환을 동작시킨다", () => {
+  test("틱 재생 상태에서 인라인 방식·스텝퍼·필터·건너뛰기·시각 점프·끝 오버레이가 동작한다", () => {
     const fake = makeFakeEngine();
-    const onSwitchToExplore = vi.fn();
-    const onExit = vi.fn();
     const active = makeActiveTick(fake.engine, { isArchive: true });
-    const { rerender } = render(
-      <div role="toolbar" aria-label="호가 복기 툴바">
-        <TickReplayDesktopLayer
-          active={active}
-          symbolName="삼성전자"
-          onSwitchToExplore={onSwitchToExplore}
-          onExit={onExit}
-        />
-      </div>,
-    );
+    useTickReplayStore.setState({ state: active });
+    const view = renderDesktopBar({ mode: "tick", active, symbolName: "삼성전자" });
 
-    expect(screen.getByTestId("tick-replay-symbol").textContent).toBe("삼성전자");
+    expect(screen.getByTestId("replay-mode-explore").getAttribute("aria-pressed")).toBe("false");
     expect(screen.getByTestId("tick-replay-date").textContent).toBe("11-25");
     expect(screen.getByTestId("tick-replay-clock").textContent).toBe("09:02:13.000");
     expect(screen.getByTestId("tick-replay-session").textContent).toBe("정규장");
     expect(screen.getByTestId("tick-replay-archive-badge").textContent).toBe("KRX 단독");
     expect(screen.getByTestId("tick-replay-start-edge").textContent).toBe("08:00");
     expect(screen.getByTestId("tick-replay-end-edge").textContent).toBe("20:00");
+    expect(screen.queryByTestId("tick-replay-speed-trigger")).toBeNull();
 
     fireEvent.click(screen.getByTestId("tick-replay-play"));
     expect(fake.togglePlay).toHaveBeenCalledTimes(1);
@@ -176,143 +258,57 @@ describe("TickReplayToolbar helpers", () => {
     expect(fake.stepTick).toHaveBeenNthCalledWith(1, -1);
     expect(fake.stepTick).toHaveBeenNthCalledWith(2, 1);
 
-    const speedTrigger = screen.getByTestId("tick-replay-speed-trigger");
-    expect(speedTrigger.textContent).toBe("1x");
-    expect(speedTrigger.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByTestId("tick-replay-speed-value").textContent).toBe("1x");
+    fireEvent.click(screen.getByTestId("tick-replay-speed-down"));
+    expect(fake.setMode).toHaveBeenLastCalledWith({ kind: "time", speed: 0.5, skipIdleMs: null });
+    fireEvent.wheel(screen.getByTestId("tick-replay-speed-stepper"), { deltaY: -100 });
+    expect(fake.setMode).toHaveBeenLastCalledWith({ kind: "time", speed: 1, skipIdleMs: null });
+    fireEvent.wheel(screen.getByTestId("tick-replay-speed-stepper"), { deltaY: -100 });
+    expect(fake.setMode).toHaveBeenLastCalledWith({ kind: "time", speed: 2, skipIdleMs: null });
 
-    fireEvent.click(speedTrigger);
-    expect(speedTrigger.getAttribute("aria-expanded")).toBe("true");
-    const timeGroup = screen.getByTestId("tick-replay-time-speeds");
-    fireEvent.click(within(timeGroup).getByRole("menuitemradio", { name: "30x" }));
-    expect(fake.setMode).toHaveBeenCalledWith({ kind: "time", speed: 30, skipIdleMs: null });
-    expect(speedTrigger.getAttribute("aria-expanded")).toBe("false");
+    const skipBtn = screen.getByTestId("tick-replay-skip-idle");
+    expect(skipBtn.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(skipBtn);
+    expect(fake.setMode).toHaveBeenLastCalledWith({ kind: "time", speed: 2, skipIdleMs: DEFAULT_SKIP_IDLE_MS });
 
-    fireEvent.click(speedTrigger);
     fireEvent.click(within(screen.getByTestId("tick-replay-mode-switch")).getByRole("button", { name: "틱" }));
-    expect(fake.setMode).toHaveBeenCalledWith({ kind: "tick", rateHz: 5, filter: "all" });
+    expect(fake.setMode).toHaveBeenLastCalledWith({ kind: "tick", rateHz: 5, filter: "all" });
 
     const tickModeActive = makeActiveTick(fake.engine, {
+      isArchive: true,
       control: {
         ...active.control,
         mode: { kind: "tick", rateHz: 5, filter: "all" },
       },
     });
-    rerender(
-      <div role="toolbar" aria-label="호가 복기 툴바">
-        <TickReplayDesktopLayer
-          active={tickModeActive}
-          symbolName="삼성전자"
-          onSwitchToExplore={onSwitchToExplore}
-          onExit={onExit}
-        />
-      </div>,
-    );
+    useTickReplayStore.setState({ state: tickModeActive });
+    view.rerenderState({ mode: "tick", active: tickModeActive, symbolName: "삼성전자" });
 
-    expect(speedTrigger.textContent).toBe("5틱/s");
-    const tickGroup = screen.getByTestId("tick-replay-tick-rates");
-    fireEvent.click(within(tickGroup).getByRole("menuitemradio", { name: "15틱/s" }));
-    expect(fake.setMode).toHaveBeenCalledWith({ kind: "tick", rateHz: 15, filter: "all" });
-    expect(speedTrigger.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByTestId("tick-replay-speed-value").textContent).toBe("5틱/s");
+    fireEvent.click(screen.getByTestId("tick-replay-speed-up"));
+    expect(fake.setMode).toHaveBeenLastCalledWith({ kind: "tick", rateHz: 15, filter: "all" });
+
+    const filterGroup = screen.getByTestId("tick-replay-filter");
+    fireEvent.click(within(filterGroup).getByRole("button", { name: "체결" }));
+    expect(fake.setMode).toHaveBeenLastCalledWith({ kind: "tick", rateHz: 15, filter: "trade" });
+
+    fireEvent.click(screen.getByTestId("tick-replay-clock"));
+    const jumpInput = screen.getByRole("textbox", { name: "시각 점프 (HH:MM:SS)" });
+    fireEvent.change(jumpInput, { target: { value: "09:15:30" } });
+    fireEvent.keyDown(jumpInput, { key: "Enter" });
+    expect(fake.seekSec).toHaveBeenCalledWith(9 * 3600 + 15 * 60 + 30);
+    expect(screen.queryByRole("textbox", { name: "시각 점프 (HH:MM:SS)" })).toBeNull();
+
+    act(() => {
+      fake.emitFrame({ cursorMs: 20 * 3600 * 1_000 - 100, playing: false, buffering: false });
+    });
+    expect(screen.getByTestId("tick-replay-session").textContent).toBe("끝");
+    expect(screen.getByTestId("tick-replay-ended").textContent).toBe("끝 · Space로 처음부터");
 
     fireEvent.click(screen.getByTestId("replay-mode-explore"));
-    expect(onSwitchToExplore).toHaveBeenCalledTimes(1);
+    expect(view.onSwitchToExplore).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByTestId("tick-replay-exit"));
-    expect(onExit).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("ExploreReplayLayer", () => {
-  test("데스크톱 탐색 레이어는 복기 탐색 라벨, 종목명, 봉 시각, Space 틱 재생 버튼, Esc 키캡, 종료 버튼을 순서대로 표시한다", () => {
-    renderLayer({ canStartTick: true, barTimeText: "09:02" });
-
-    const toolbar = screen.getByRole("toolbar", { name: "호가 복기 툴바" });
-    const startBtn = screen.getByTestId("explore-replay-start-tick");
-    const symbol = screen.getByTestId("explore-replay-symbol");
-    const time = screen.getByTestId("explore-replay-time");
-    const exitBtn = screen.getByTestId("explore-replay-exit");
-    const kbds = [...toolbar.querySelectorAll("kbd.replay-kbd")];
-
-    expect(toolbar.textContent ?? "").toContain("복기 탐색");
-    expect(symbol.textContent).toBe("삼성전자");
-    expect(time.textContent).toBe("09:02");
-    expect(startBtn.querySelector("kbd")?.textContent).toBe("Space");
-    expect(startBtn.textContent?.trim()).toBe("Space 여기서 틱 재생");
-    expect(startBtn.textContent ?? "").not.toMatch(/\d{2}:\d{2}/);
-    expect(kbds.map((el) => el.textContent)).toEqual(["Space", "Esc"]);
-    expect(exitBtn.getAttribute("aria-label")).toBe("실시간 복귀");
-
-    expect(screen.queryByTestId("explore-replay-status")).toBeNull();
-    expect(screen.queryByTestId("explore-replay-guide")).toBeNull();
-    expect(toolbar.textContent ?? "").not.toContain("1분 스냅샷");
-    expect(toolbar.textContent ?? "").not.toContain("포인터 탐색");
-
-    expect(symbol.compareDocumentPosition(time) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
-    expect(time.compareDocumentPosition(startBtn) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
-    expect(startBtn.compareDocumentPosition(kbds[1]!) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
-    expect(kbds[1]!.compareDocumentPosition(exitBtn) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
-  });
-
-  test("종목이 아직 가리켜지지 않으면 시작 버튼이 비활성화되고 차트 가리키기 안내를 표시한다", () => {
-    const { target } = renderLayer({
-      symbolName: null,
-      barTimeText: null,
-      canStartTick: false,
-      startDisabledReason: "분봉 차트의 봉을 먼저 가리키세요",
-    });
-
-    const startBtn = screen.getByTestId("explore-replay-start-tick");
-    expect(startBtn.hasAttribute("disabled")).toBe(true);
-    expect(startBtn.getAttribute("title")).toBe("분봉 차트의 봉을 먼저 가리키세요");
-    expect(screen.getByTestId("explore-replay-guide").textContent).toBe("차트 가리키기");
-    expect(screen.queryByTestId("explore-replay-symbol")).toBeNull();
-    expect(screen.queryByTestId("explore-replay-time")).toBeNull();
-
-    fireEvent.click(startBtn);
-    expect(target.startTick).not.toHaveBeenCalled();
-  });
-
-  test("비수집일이면 시작 버튼이 비활성화되고 종목명 옆에 수집 없음 안내를 표시한다", () => {
-    const { target } = renderLayer({
-      symbolName: "삼성전자",
-      barTimeText: "09:05",
-      canStartTick: false,
-      startDisabledReason: "수집 데이터 없음",
-      statusNote: "수집 없음",
-    });
-
-    const startBtn = screen.getByTestId("explore-replay-start-tick");
-    expect(startBtn.hasAttribute("disabled")).toBe(true);
-    expect(startBtn.getAttribute("title")).toBe("수집 데이터 없음");
-    expect(screen.getByTestId("explore-replay-symbol").textContent).toBe("삼성전자");
-    expect(screen.getByTestId("explore-replay-time").textContent).toBe("09:05");
-    expect(screen.getByTestId("explore-replay-status").textContent).toBe("수집 없음");
-
-    fireEvent.click(startBtn);
-    expect(target.startTick).not.toHaveBeenCalled();
-  });
-
-  test("canStartTick이 true이면 시작 버튼 클릭으로 startTick이 호출된다", () => {
-    const { target } = renderLayer({ canStartTick: true });
-
-    const startBtn = screen.getByTestId("explore-replay-start-tick");
-    expect(startBtn.hasAttribute("disabled")).toBe(false);
-
-    fireEvent.click(startBtn);
-    expect(target.startTick).toHaveBeenCalledTimes(1);
-  });
-
-  test("종료 × 버튼 클릭으로 onExit이 호출된다", () => {
-    const { onExit } = renderLayer();
-
-    fireEvent.click(screen.getByRole("button", { name: "실시간 복귀" }));
-    expect(onExit).toHaveBeenCalledTimes(1);
-  });
-
-  test("폰 탐색 레이어는 터치 안내 문구와 축약 CTA를 표시한다", () => {
-    renderLayer({ symbolName: null, barTimeText: null, canStartTick: false }, "phone");
-
-    expect(screen.getByTestId("explore-replay-guide").textContent).toBe("차트를 눌러 가리키기");
-    expect(screen.getByTestId("explore-replay-start-tick").textContent?.trim()).toBe("여기서 재생");
+    expect(view.onExit).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -322,14 +318,13 @@ describe("ReplayMorph", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  test("idle, explore, tick 모드에 따라 버튼과 툴바 레이어 접근성 상태를 전환한다", () => {
+  test("idle, explore, tick 모드에서 단일 레이어와 같은 재생 버튼 노드를 유지하고 접근성 상태를 전환한다", () => {
     const { container, rerenderMode } = renderMorph("idle");
 
     const shell = container.querySelector(".replay-morph")!;
     const idleBtn = screen.getByRole("button", { name: "호가 복기" });
     const toolbarEl = container.querySelector(".replay-morph-bar") as HTMLElement;
-    const exploreLayer = container.querySelector(".replay-layer-explore") as HTMLElement;
-    const tickLayer = container.querySelector(".replay-layer-tick") as HTMLElement;
+    expect(container.querySelectorAll(".replay-layer")).toHaveLength(1);
 
     expect(shell.getAttribute("data-mode")).toBe("idle");
     expect(idleBtn.getAttribute("aria-pressed")).toBe("false");
@@ -349,9 +344,9 @@ describe("ReplayMorph", () => {
     expect(toolbarEl.getAttribute("data-mode")).toBe("explore");
     expect(toolbarEl.getAttribute("aria-hidden")).toBeNull();
     expect(toolbarEl.hasAttribute("inert")).toBe(false);
-    expect(exploreLayer.hasAttribute("inert")).toBe(false);
-    expect(tickLayer.hasAttribute("inert")).toBe(true);
     expect(screen.getByRole("toolbar", { name: "호가 복기 툴바" })).toBe(toolbarEl);
+
+    const playBtnInExplore = screen.getByTestId("tick-replay-play");
 
     fireEvent.click(screen.getByTestId("explore-replay-exit"));
     expect(useUiStore.getState().prefs.bookReplay).toBe(false);
@@ -360,17 +355,11 @@ describe("ReplayMorph", () => {
     useTickReplayStore.setState({ state: makeActiveTick(fake.engine) });
     rerenderMode("tick");
     expect(shell.getAttribute("data-mode")).toBe("tick");
-    expect(idleBtn.getAttribute("aria-pressed")).toBe("false");
-    expect(idleBtn.getAttribute("aria-hidden")).toBe("true");
-    expect(idleBtn.getAttribute("tabindex")).toBe("-1");
     expect(toolbarEl.getAttribute("data-mode")).toBe("tick");
-    expect(toolbarEl.getAttribute("aria-hidden")).toBeNull();
-    expect(toolbarEl.hasAttribute("inert")).toBe(false);
-    expect(exploreLayer.hasAttribute("inert")).toBe(true);
-    expect(tickLayer.hasAttribute("inert")).toBe(false);
-    expect(screen.getByTestId("tick-replay-play")).toBeTruthy();
+    expect(screen.getByTestId("tick-replay-play")).toBe(playBtnInExplore);
     expect(screen.getByTestId("tick-replay-scrubber")).toBeTruthy();
-    expect(screen.getByTestId("tick-replay-speed-trigger")).toBeTruthy();
+    expect(screen.getByTestId("tick-replay-speed-stepper")).toBeTruthy();
+    expect(screen.queryByTestId("tick-replay-speed-trigger")).toBeNull();
   });
 
   test("초기 마운트에서는 포커스를 옮기지 않고 idle↔explore↔tick 전환마다 포커스를 관리한다", () => {

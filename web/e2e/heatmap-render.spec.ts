@@ -299,8 +299,66 @@ test("리스트가 화면보다 길면 스테이지가 세로로 스크롤돼 �
   expect(lastRowBox.y + lastRowBox.height).toBeLessThanOrEqual(stageBox.y + stageBox.height + 1);
 });
 
+async function scrollToolbarScroller(page: Page) {
+  return main(page).locator(".hm-toolbar").evaluate((bar) => {
+    let scroller: Element = document.scrollingElement!;
+    for (let el = bar.parentElement; el; el = el.parentElement) {
+      const overflowY = getComputedStyle(el).overflowY;
+      if ((overflowY === "auto" || overflowY === "scroll") && el.scrollHeight > el.clientHeight) {
+        scroller = el;
+        break;
+      }
+    }
+    const viewTop = scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top + scroller.clientTop;
+    const restingOffset = bar.getBoundingClientRect().top - viewTop;
+    scroller.scrollTop = scroller.scrollHeight;
+    const rect = bar.getBoundingClientRect();
+    const xs = Array.from({ length: 9 }, (_, i) => rect.left + ((i + 1) * rect.width) / 10);
+    const ys = [rect.top + 1, rect.top + rect.height / 2, rect.bottom - 2];
+    const hits = xs.flatMap((x) => ys.map((y) => document.elementFromPoint(x, y)));
+    const alpha = Number(/rgba?\(([^)]+)\)/.exec(getComputedStyle(bar).backgroundColor)?.[1]?.split(",")[3] ?? "1");
+    return { scrolledPastBar: scroller.scrollTop - restingOffset, gap: Math.abs(rect.top - viewTop), coveredByBar: hits.every((hit) => hit !== null && bar.contains(hit)), alpha };
+  });
+}
+
+async function expectToolbarPinned(page: Page) {
+  await expect(main(page).locator(".hm-toolbar")).toBeVisible();
+  const pinned = await scrollToolbarScroller(page);
+  expect(pinned.scrolledPastBar).toBeGreaterThan(40);
+  expect(pinned.gap).toBeLessThanOrEqual(1);
+  expect(pinned.coveredByBar).toBe(true);
+  expect(pinned.alpha).toBe(1);
+}
+
+const PINNED_VIEWS = [
+  { name: "리스트", path: "/heatmap", ready: ".hm-list-row", phone: { width: 390, height: 844 } },
+  { name: "통합 지도", path: "/heatmap?view=board", ready: ".hm-atlas", phone: { width: 844, height: 390 } },
+  { name: "테마별 지도", path: "/heatmap?view=board&map=themes", ready: ".hm-map", phone: { width: 390, height: 844 } },
+  { name: "테마 확대", path: "/heatmap?view=board&zoom=theme-0", ready: ".hm-zoom", phone: { width: 390, height: 844 } },
+] as const;
+
+for (const view of PINNED_VIEWS) {
+  test(`${view.name} 보기에서 스크롤해도 툴바가 스테이지 위 끝에 불투명하게 붙어 있다`, async ({ page, scenario }) => {
+    await page.setViewportSize({ width: 800, height: 420 });
+    seedWideBoard(scenario, wideTable());
+    await page.goto(view.path);
+    await expect(main(page).locator(view.ready).first()).toBeVisible();
+    await expectToolbarPinned(page);
+  });
+}
+
 test.describe("휴대폰 히트맵 보기", () => {
   test.use(PHONE);
+
+  for (const view of PINNED_VIEWS) {
+    test(`${view.phone.width}×${view.phone.height} ${view.name} 보기에서 스크롤해도 툴바가 위 끝에 불투명하게 붙어 있다`, async ({ page, scenario }) => {
+      await page.setViewportSize(view.phone);
+      seedWideBoard(scenario, wideTable());
+      await page.goto(view.path);
+      await expect(main(page).locator(view.ready).first()).toBeVisible();
+      await expectToolbarPinned(page);
+    });
+  }
 
   test("390×844에서 지도 높이가 폭의 1.2배 이상이고 칸을 누르면 하단 시트가 열리며 차트로 이동한다", async ({ page, scenario }) => {
     seedWideBoard(scenario, wideTable());

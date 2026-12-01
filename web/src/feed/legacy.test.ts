@@ -1,8 +1,9 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type { FeedEvent, SubEvent } from "../api/socket";
 import type { MinuteBar } from "../api/generated/contract/MinuteBar";
 import type { HubFeed } from "./client";
-import { hubBarRoute, hubFeedRoute, legacyBook, legacyTrade, UNSEQUENCED_HUB_BAR } from "./legacy";
+import type { Bar } from "../api/generated/Bar";
+import { hubBarRoute, hubFeedRoute, legacyBook, legacyTrade, periodStartMs, UNSEQUENCED_HUB_BAR } from "./legacy";
 import type { HubEvent, StreamRef } from "./protocol";
 
 const TRADES: StreamRef = { channel: "trades", venue: "krx", symbol: "005930" };
@@ -117,9 +118,9 @@ function barHarness(period: "1m" | "5m" | "D", venue: "combined" | "krx" | null 
 const at = (minuteIndex: number) => (BASE + minuteIndex * 60_000) / 1000;
 
 describe("허브 분봉으로 차트 봉 만들기", () => {
-  test("통합 분 주기만 허브로 받고 일봉 이상, 거래소별, 지수는 기존 소켓에 둔다", () => {
+  test("통합 분·일 이상 주기를 허브로 받고 거래소별, 지수는 기존 소켓에 둔다", () => {
     expect(barHarness("5m").handled).toBe(true);
-    expect(barHarness("D").handled).toBe(false);
+    expect(barHarness("D").handled).toBe(true);
     expect(barHarness("1m", "krx").handled).toBe(false);
     expect(barHarness("1m", null).handled).toBe(false);
     expect(barHarness("5m").subs[0]!.ref).toEqual({ channel: "bars", venue: "combined", symbol: "005930" });
@@ -189,5 +190,198 @@ describe("허브 분봉으로 차트 봉 만들기", () => {
     expect(subs[0]!.live).toBe(true);
     stopSecond();
     expect(subs[0]!.live).toBe(false);
+  });
+});
+
+const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+const KST_DAY = BASE - 9 * 3_600_000;
+const DAY = 86_400_000;
+
+function dayHarness(period: "D" | "W", seeds: (Bar | null | Error)[], nowMs: number) {
+  const { feed, subs } = fakeFeed();
+  const got: SubEvent[] = [];
+  const fetched: number[] = [];
+  let clock = nowMs;
+  const pending: (() => void)[] = [];
+  const route = hubBarRoute(
+    feed,
+    () => {
+      fetched.push(clock);
+      const seed = seeds.shift() ?? null;
+      return new Promise<Bar | null>((resolve, reject) => pending.push(() => (seed instanceof Error ? reject(seed) : resolve(seed))));
+    },
+    () => clock,
+  );
+  const stop = route.subscribe({ symbol: "005930", venue: "combined", period }, "d1", (event) => got.push(event));
+  const push = (kind: "snapshot" | "delta", coveredFromMs: number, bars: MinuteBar[]) =>
+    subs[0]!.handler({ type: "frame", stream: subs[0]!.ref, frame: { kind, venue: "combined", symbol: 1, sequence: 1, body: { channel: "bars", data: { coveredFromMs, bars } } } });
+  const settle = async () => {
+    while (pending.length > 0) pending.shift()!();
+    await flush();
+  };
+  return { got, push, settle, fetched, stop, setNow: (ms: number) => (clock = ms) };
+}
+
+describe("허브 분봉으로 일봉 이상 만들기", () => {
+  test("구간 시작은 KST 날·월요일·달·분기·해 첫날 자정이다", () => {
+    const tuesday = BASE + 60_000;
+    expect(periodStartMs("D", tuesday)).toBe(KST_DAY);
+    expect(periodStartMs("W", tuesday)).toBe(KST_DAY - DAY);
+    expect(periodStartMs("M", tuesday)).toBe(KST_DAY);
+    expect(periodStartMs("Q", tuesday)).toBe(Date.UTC(2026, 9, 1) - 9 * 3_600_000);
+    expect(periodStartMs("Y", tuesday)).toBe(Date.UTC(2026, 0, 1) - 9 * 3_600_000);
+    expect(periodStartMs("D", KST_DAY - 1)).toBe(KST_DAY - DAY);
+    expect(periodStartMs("W", KST_DAY + 5 * DAY + 3_600_000)).toBe(KST_DAY - DAY);
+    expect(periodStartMs("W", KST_DAY + 6 * DAY)).toBe(KST_DAY + 6 * DAY);
+  });
+
+  test("REST 진행 중 봉을 시드로 받고 받은 분부터의 허브 분봉을 더한다", async () => {
+    const seed: Bar = { t: KST_DAY / 1000, o: 69_000, h: 70_500, l: 68_800, c: 70_000, v: 1_000 };
+    const { got, push, settle, fetched } = dayHarness("D", [seed], BASE + 3 * 60_000 + 20_000);
+    push("snapshot", BASE, [minute(2, 70_000, 5), minute(3, 70_100, 7)]);
+    expect(got).toEqual([]);
+    await settle();
+    expect(fetched).toEqual([BASE + 3 * 60_000 + 20_000]);
+    expect(got).toEqual([{ type: "subscribed", sub: "d1", seq: UNSEQUENCED_HUB_BAR, current: { t: KST_DAY / 1000, o: 69_000, h: 70_500, l: 68_800, c: 70_100, v: 1_007 } }]);
+    push("delta", BASE, [minute(4, 70_900, 3, 70_100)]);
+    expect(got.at(-1)).toEqual({ type: "bar", sub: "d1", seq: UNSEQUENCED_HUB_BAR, bar: { t: KST_DAY / 1000, o: 69_000, h: 70_900, l: 68_800, c: 70_900, v: 1_010 } });
+    push("delta", BASE, [minute(4, 70_900, 3, 70_100)]);
+    expect(got).toHaveLength(2);
+  });
+
+  test("시드는 허브의 받기 범위를 안 뒤에 받고, 기준은 지금·받기 시작·마지막 분봉 가운데 가장 늦은 때다", async () => {
+    const seed: Bar = { t: KST_DAY / 1000, o: 69_000, h: 70_500, l: 68_800, c: 70_000, v: 1_000 };
+    const { got, push, settle, fetched } = dayHarness("D", [seed], BASE);
+    await settle();
+    expect(fetched).toEqual([]);
+    push("snapshot", BASE + 2 * 60_000 + 30_000, [minute(2, 70_000, 5)]);
+    await settle();
+    expect(fetched).toEqual([BASE]);
+    push("delta", BASE + 2 * 60_000 + 30_000, [minute(5, 70_200, 4)]);
+    expect(got).toEqual([
+      { type: "subscribed", sub: "d1", seq: UNSEQUENCED_HUB_BAR, current: { t: KST_DAY / 1000, o: 69_000, h: 70_500, l: 68_800, c: 70_000, v: 1_005 } },
+      { type: "bar", sub: "d1", seq: UNSEQUENCED_HUB_BAR, bar: { t: KST_DAY / 1000, o: 69_000, h: 70_500, l: 68_800, c: 70_200, v: 1_009 } },
+    ]);
+  });
+
+  test("지난 구간의 REST 봉은 시드로 쓰지 않고 오늘 분봉으로 새 봉을 연다", async () => {
+    const stale: Bar = { t: (KST_DAY - DAY) / 1000, o: 1, h: 1, l: 1, c: 1, v: 1 };
+    const { got, push, settle } = dayHarness("D", [stale], BASE - 60 * 60_000);
+    push("snapshot", BASE - 2 * 60 * 60_000, []);
+    await settle();
+    expect(got).toEqual([{ type: "subscribed", sub: "d1", seq: UNSEQUENCED_HUB_BAR, current: null }]);
+    push("delta", BASE - 2 * 60 * 60_000, [minute(0, 70_000, 2)]);
+    expect(got.at(-1)).toEqual({ type: "bar", sub: "d1", seq: UNSEQUENCED_HUB_BAR, bar: { t: KST_DAY / 1000, o: 70_000, h: 70_000, l: 70_000, c: 70_000, v: 2 } });
+  });
+
+  test("날이 바뀌면 일봉은 확정하고 새 봉을 열며, 주봉은 같은 주 안에서 이어 쌓는다", async () => {
+    const daySeed: Bar = { t: KST_DAY / 1000, o: 69_000, h: 70_000, l: 69_000, c: 70_000, v: 10 };
+    const weekSeed: Bar = { t: (KST_DAY - DAY) / 1000, o: 68_000, h: 70_000, l: 67_000, c: 70_000, v: 100 };
+    const nextDay = (n: number, close: number, volume: number) => ({ ...minute(n, close, volume), startMs: BASE + DAY + n * 60_000 });
+    const daily = dayHarness("D", [daySeed], BASE);
+    const weekly = dayHarness("W", [weekSeed], BASE);
+    for (const harness of [daily, weekly]) {
+      harness.push("snapshot", BASE, [minute(0, 70_000, 1)]);
+      await harness.settle();
+      harness.push("delta", BASE, [nextDay(0, 71_000, 2)]);
+    }
+    expect(daily.got.slice(1)).toEqual([
+      { type: "confirmed", sub: "d1", seq: UNSEQUENCED_HUB_BAR, bar: { t: KST_DAY / 1000, o: 69_000, h: 70_000, l: 69_000, c: 70_000, v: 11 } },
+      { type: "bar", sub: "d1", seq: UNSEQUENCED_HUB_BAR, bar: { t: (KST_DAY + DAY) / 1000, o: 71_000, h: 71_000, l: 71_000, c: 71_000, v: 2 } },
+    ]);
+    expect(weekly.got.slice(1)).toEqual([{ type: "bar", sub: "d1", seq: UNSEQUENCED_HUB_BAR, bar: { t: (KST_DAY - DAY) / 1000, o: 68_000, h: 71_000, l: 67_000, c: 71_000, v: 103 } }]);
+  });
+
+  test("시드를 못 받으면 잠시 뒤 다시 받고, 칸이 닫힌 뒤 온 시드는 버린다", async () => {
+    const seed: Bar = { t: KST_DAY / 1000, o: 69_000, h: 70_000, l: 69_000, c: 70_000, v: 10 };
+    const { got, push, settle, fetched, setNow, stop } = dayHarness("D", [new Error("down"), seed], BASE);
+    push("snapshot", BASE, [minute(0, 70_000, 1)]);
+    await settle();
+    expect(fetched).toEqual([BASE]);
+    setNow(BASE + 31_000);
+    push("delta", BASE, [minute(0, 70_000, 1)]);
+    expect(fetched).toEqual([BASE, BASE + 31_000]);
+    stop();
+    await settle();
+    expect(got).toEqual([]);
+  });
+
+  test("구독 중에 받기가 다시 시작되면 다시 읽게 하고 새 시드로 다시 구독한다", async () => {
+    const seed: Bar = { t: KST_DAY / 1000, o: 69_000, h: 70_000, l: 69_000, c: 70_000, v: 10 };
+    const { got, push, settle, fetched, setNow } = dayHarness("D", [seed, { ...seed, v: 20 }], BASE);
+    push("snapshot", BASE, [minute(0, 70_000, 1)]);
+    await settle();
+    setNow(BASE + 10 * 60_000);
+    push("snapshot", BASE + 9 * 60_000, [minute(9, 70_100, 2)]);
+    await settle();
+    expect(got.map((event) => event.type)).toEqual(["subscribed", "resync", "subscribed"]);
+    expect(fetched).toEqual([BASE, BASE + 10 * 60_000]);
+    expect(got.at(-1)).toEqual({ type: "subscribed", sub: "d1", seq: UNSEQUENCED_HUB_BAR, current: { ...seed, v: 20 } });
+    push("delta", BASE + 9 * 60_000, [minute(16, 70_300, 3)]);
+    expect(got.at(-1)).toEqual({ type: "bar", sub: "d1", seq: UNSEQUENCED_HUB_BAR, bar: { t: KST_DAY / 1000, o: 69_000, h: 70_300, l: 69_000, c: 70_300, v: 23 } });
+  });
+
+  test("월봉은 달이 바뀌면 확정하고 새 달 봉을 연다", async () => {
+    const lastDay = Date.UTC(2026, 10, 30, 0, 0, 0);
+    const monthSeed: Bar = { t: (Date.UTC(2026, 10, 1) - 9 * 3_600_000) / 1000, o: 60_000, h: 72_000, l: 59_000, c: 70_000, v: 500 };
+    const monthly = (() => {
+      const { feed, subs } = fakeFeed();
+      const events: SubEvent[] = [];
+      let resolveSeed: (bar: Bar | null) => void = () => {};
+      const route = hubBarRoute(feed, () => new Promise<Bar | null>((resolve) => (resolveSeed = resolve)), () => lastDay);
+      route.subscribe({ symbol: "005930", venue: "combined", period: "M" }, "m1", (event) => events.push(event));
+      const send = (bars: MinuteBar[]) => subs[0]!.handler({ type: "frame", stream: subs[0]!.ref, frame: { kind: "delta", venue: "combined", symbol: 1, sequence: 1, body: { channel: "bars", data: { coveredFromMs: lastDay - 60_000, bars } } } });
+      return { events, send, resolve: (bar: Bar | null) => resolveSeed(bar) };
+    })();
+    monthly.send([{ startMs: lastDay, open: 70_000, high: 70_100, low: 70_000, close: 70_100, volume: 4 }]);
+    monthly.resolve(monthSeed);
+    await flush();
+    monthly.send([{ startMs: lastDay + DAY, open: 71_000, high: 71_000, low: 71_000, close: 71_000, volume: 2 }]);
+    expect(monthly.events).toEqual([
+      { type: "subscribed", sub: "m1", seq: UNSEQUENCED_HUB_BAR, current: { ...monthSeed, h: 72_000, c: 70_100, v: 504 } },
+      { type: "confirmed", sub: "m1", seq: UNSEQUENCED_HUB_BAR, bar: { ...monthSeed, c: 70_100, v: 504 } },
+      { type: "bar", sub: "m1", seq: UNSEQUENCED_HUB_BAR, bar: { t: (Date.UTC(2026, 11, 1) - 9 * 3_600_000) / 1000, o: 71_000, h: 71_000, l: 71_000, c: 71_000, v: 2 } },
+    ]);
+  });
+
+  test("같은 종목·주기의 칸들은 시드 요청 하나를 함께 쓰고, 멈춘 요청은 10초 뒤 끊고 30초 뒤 다시 받는다", async () => {
+    vi.useFakeTimers();
+    try {
+      const { feed, subs } = fakeFeed();
+      const signals: AbortSignal[] = [];
+      const route = hubBarRoute(
+        feed,
+        (_key, signal) => {
+          signals.push(signal);
+          return new Promise<Bar | null>((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+        },
+        () => Date.now(),
+      );
+      const key = { symbol: "005930", venue: "combined", period: "D" } as const;
+      const stopA = route.subscribe(key, "a", () => {});
+      route.subscribe(key, "b", () => {});
+      expect(signals).toHaveLength(0);
+      subs[0]!.handler({ type: "frame", stream: subs[0]!.ref, frame: { kind: "snapshot", venue: "combined", symbol: 1, sequence: 1, body: { channel: "bars", data: { coveredFromMs: Date.now(), bars: [] } } } });
+      expect(signals).toHaveLength(1);
+      stopA();
+      expect(signals[0]!.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(signals[0]!.aborted).toBe(true);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(signals).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("브라우저 시계가 허브보다 늦어도 시드 기준을 허브의 마지막 분봉에 맞춘다", async () => {
+    const seed: Bar = { t: KST_DAY / 1000, o: 69_000, h: 70_000, l: 69_000, c: 70_000, v: 10 };
+    const { got, push, settle, fetched } = dayHarness("D", [seed], BASE);
+    push("snapshot", BASE, [minute(0, 70_000, 1), minute(5, 70_200, 2)]);
+    await settle();
+    expect(fetched).toEqual([BASE]);
+    expect(got).toEqual([{ type: "subscribed", sub: "d1", seq: UNSEQUENCED_HUB_BAR, current: { t: KST_DAY / 1000, o: 69_000, h: 70_200, l: 69_000, c: 70_200, v: 12 } }]);
+    expect(fetched).toHaveLength(1);
   });
 });
