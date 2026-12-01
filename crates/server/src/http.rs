@@ -79,6 +79,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/ws", get(crate::ws::upgrade))
         .merge(crate::user_routes::routes())
         .merge(crate::drawings::routes())
+        .merge(crate::strategies::routes())
         .merge(crate::setup_bundle::routes(state.clone()))
         .merge(crate::screener::routes())
         .merge(crate::backtest_run::routes())

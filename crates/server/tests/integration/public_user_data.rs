@@ -555,6 +555,43 @@ async fn every_user_route_saves_for_its_account_and_hides_it_from_the_other() {
     assert_eq!(site.public(&bob, "PUT", "/api/drawings/D2", Some(&drawing_body("D2", "005930", 0.0, json!({"kind": "layout", "layoutId": "L-alice"}), 1))).await.status, 400, "다른 계정의 레이아웃은 범위가 될 수 없다");
 }
 
+fn strategy_body(id: &str, name: &str, source: &str, revision: i64) -> Value {
+    json!({"id": id, "name": name, "source": source, "lastRun": {"cagr": 10.5, "maxDrawdown": -20.0, "sharpe": null, "trades": 3, "generation": 4, "ranAt": 1_794_152_000}, "revision": revision})
+}
+
+#[tokio::test]
+async fn a_strategy_is_saved_for_its_account_listed_with_its_compile_state_and_removed() {
+    let (Pair { site, alice, bob }, _idp) = pair(&[]).await;
+    let good = strategy_body("ST1", "60일 신고가", "buy(when=close > shift(highest(high, 60), 1))\n", 5);
+    let saved = site.public(&alice, "PUT", "/api/strategies/ST1", Some(&good)).await;
+    assert_eq!(saved.status, 200, "{}", head(&saved.text()));
+    let mut want = good.clone();
+    want["updatedAt"] = json!(site.now());
+    assert_eq!(saved.json(), want);
+    assert_eq!(site.public(&alice, "GET", "/api/strategies/ST1", None).await.json(), want);
+    let draft = strategy_body("ST2", "작성 중", "import os\n", 6);
+    assert_eq!(site.public(&alice, "PUT", "/api/strategies/ST2", Some(&draft)).await.status, 200, "오류가 있는 코드도 저장한다");
+    let listed = site.public(&alice, "GET", "/api/strategies", None).await.json();
+    assert_eq!(listed.as_array().unwrap().iter().map(|s| (s["id"].clone(), s["compiles"].clone())).collect::<Vec<_>>(), [(json!("ST1"), json!(true)), (json!("ST2"), json!(false))]);
+    assert!(listed[0].get("source").is_none(), "목록은 코드를 싣지 않는다");
+    assert_eq!(site.public(&bob, "GET", "/api/strategies", None).await.json(), json!([]));
+    assert_eq!(site.public(&bob, "GET", "/api/strategies/ST1", None).await.status, 404);
+    let stale = site.public(&alice, "PUT", "/api/strategies/ST1", Some(&strategy_body("ST1", "바뀐 이름", "buy(when=close > open)\n", 5))).await;
+    assert_eq!(stale.code(), "stale_revision");
+    let too_big = site.public(&alice, "PUT", "/api/strategies/ST3", Some(&strategy_body("ST3", "큼", &"x".repeat(64 * 1024 + 1), 1))).await;
+    assert_eq!(too_big.status, 413, "{}", head(&too_big.text()));
+    assert_eq!(site.public(&alice, "PUT", "/api/strategies/ST3", Some(&strategy_body("ST3", " 공백", "", 1))).await.status, 400);
+    assert_eq!(site.public(&alice, "DELETE", "/api/strategies/ST2", None).await.status, 204);
+    assert_eq!(site.public(&alice, "GET", "/api/strategies/ST2", None).await.status, 404);
+    assert_eq!(site.public(&alice, "GET", "/api/strategies", None).await.json().as_array().unwrap().len(), 1);
+    let empty = json!({});
+    for (method, path) in [("GET", "/api/strategies"), ("GET", "/api/strategies/ST1"), ("PUT", "/api/strategies/ST1"), ("DELETE", "/api/strategies/ST1")] {
+        let request = site.public_request(None, method, path, if method == "GET" { None } else { Some(&empty) });
+        let reply = through(&site.public_router, request).await;
+        assert_eq!((reply.status, reply.code().as_str()), (401, "signed_out"), "{method} {path}");
+    }
+}
+
 #[tokio::test]
 async fn without_a_session_every_user_route_is_401_signed_out() {
     let (Pair { site, .. }, _idp) = pair(&[]).await;

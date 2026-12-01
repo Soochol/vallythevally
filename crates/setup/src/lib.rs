@@ -26,6 +26,9 @@ pub const WATCHLISTS_LIMIT: usize = (MAX_WATCH_GROUPS + 1) * JSON_LIMIT + MAX_WA
 
 pub const SCREENS_LIMIT: usize = 2 * JSON_LIMIT;
 
+pub const STRATEGY_SOURCE_LIMIT: usize = 64 * 1024;
+pub const STRATEGY_LIMIT: usize = 2 * JSON_LIMIT + 16 * 1024;
+
 pub const MAX_HEATMAP_THEMES: usize = 100;
 pub const MAX_HEATMAP_THEME_SYMBOLS: usize = 60;
 pub const MAX_HEATMAP_THEME_NAME_CHARS: usize = 40;
@@ -44,10 +47,11 @@ pub enum DocumentKind {
     Layout,
     Drawing,
     HeatmapThemes,
+    Strategy,
 }
 
 impl DocumentKind {
-    pub const ALL: [DocumentKind; 6] = [DocumentKind::Watchlists, DocumentKind::Screens, DocumentKind::UiState, DocumentKind::Layout, DocumentKind::Drawing, DocumentKind::HeatmapThemes];
+    pub const ALL: [DocumentKind; 7] = [DocumentKind::Watchlists, DocumentKind::Screens, DocumentKind::UiState, DocumentKind::Layout, DocumentKind::Drawing, DocumentKind::HeatmapThemes, DocumentKind::Strategy];
 
     pub const fn wire_name(self) -> &'static str {
         match self {
@@ -57,6 +61,7 @@ impl DocumentKind {
             DocumentKind::Layout => "layout",
             DocumentKind::Drawing => "drawing",
             DocumentKind::HeatmapThemes => "heatmap_themes",
+            DocumentKind::Strategy => "strategy",
         }
     }
 
@@ -81,6 +86,7 @@ impl DocumentKind {
             DocumentKind::Screens => SCREENS_LIMIT,
             DocumentKind::Layout => LAYOUT_LIMIT,
             DocumentKind::HeatmapThemes => HEATMAP_THEMES_LIMIT,
+            DocumentKind::Strategy => STRATEGY_LIMIT,
             DocumentKind::UiState | DocumentKind::Drawing => JSON_LIMIT,
         }
     }
@@ -228,9 +234,9 @@ mod tests {
     }
 
     #[test]
-    fn the_kind_names_are_the_six_closed_wire_names() {
+    fn the_kind_names_are_the_seven_closed_wire_names() {
         let names: Vec<_> = DocumentKind::ALL.iter().map(|kind| serde_json::to_value(kind).unwrap()).collect();
-        assert_eq!(names, ["watchlists", "screens", "ui_state", "layout", "drawing", "heatmap_themes"].map(|name| json!(name)));
+        assert_eq!(names, ["watchlists", "screens", "ui_state", "layout", "drawing", "heatmap_themes", "strategy"].map(|name| json!(name)));
         assert!(DocumentKind::ALL.iter().all(|kind| serde_json::to_value(kind).unwrap() == kind.wire_name()));
         assert!(serde_json::from_value::<DocumentKind>(json!("quotes")).is_err());
     }
@@ -241,7 +247,7 @@ mod tests {
             assert_eq!(live(kind, "main", json!({})).check(), Ok(2));
             assert!(matches!(live(kind, "other", json!({})).check(), Err(ShapeError::Id { .. })));
         }
-        for kind in [DocumentKind::Layout, DocumentKind::Drawing] {
+        for kind in [DocumentKind::Layout, DocumentKind::Drawing, DocumentKind::Strategy] {
             assert_eq!(live(kind, "01900000-0000-7000-8000-000000000001", json!({})).check(), Ok(2));
             assert_eq!(live(kind, &"a".repeat(64), json!({})).check(), Ok(2));
             for id in ["", &"a".repeat(65), "a b", "가", "a/b", "a.b"] {
@@ -279,6 +285,13 @@ mod tests {
     }
 
     #[test]
+    fn a_strategy_with_the_largest_source_fits_even_when_every_character_is_escaped() {
+        let source = "\"".repeat(STRATEGY_SOURCE_LIMIT);
+        let body = json!({"name": "가".repeat(40), "source": source, "lastRun": {"cagr": 12.5, "maxDrawdown": -30.25, "sharpe": 1.1, "trades": 1234, "generation": 9_007_199_254_740_991_i64, "ranAt": 1_794_152_040}, "updatedAt": 1_794_152_040});
+        assert!(live(DocumentKind::Strategy, "S1", body).check().is_ok());
+    }
+
+    #[test]
     fn a_body_the_route_took_still_fits_after_the_server_fields_change() {
         let route_body = padded(DocumentKind::Drawing.body_limit());
         let stored = json!({"pad": route_body["pad"], "updatedAt": 1_794_152_040_i64});
@@ -289,7 +302,7 @@ mod tests {
     fn the_limits_keep_the_values_the_routes_had() {
         let limits = DocumentKind::ALL.map(DocumentKind::body_limit);
         assert_eq!((JSON_LIMIT, MAX_CHART_WINDOWS), (64 * 1024, 8));
-        assert_eq!(limits, [WATCHLISTS_LIMIT, 128 * 1024, 64 * 1024, 9 * 64 * 1024 + 16 * 1024, 64 * 1024, HEATMAP_THEMES_LIMIT]);
+        assert_eq!(limits, [WATCHLISTS_LIMIT, 128 * 1024, 64 * 1024, 9 * 64 * 1024 + 16 * 1024, 64 * 1024, HEATMAP_THEMES_LIMIT, 144 * 1024]);
         assert_eq!(WATCHLISTS_LIMIT, 6_976_916);
         assert_eq!(HEATMAP_THEMES_LIMIT, 145_236);
     }
