@@ -227,7 +227,31 @@ impl Strategy {
     pub fn signals(&self, stock: &Stock) -> Result<Signals, StrategyError> {
         let bars = Bars::new(stock.open, stock.high, stock.low, stock.close, stock.volume, stock.value)?;
         let mut evaluation = evaluation(&self.program, &self.plan, bars, &self.params)?;
-        let len = stock.close.len();
+        Ok(self.extract(&mut evaluation, stock.close.len(), true))
+    }
+
+    pub fn sweep_signals(&self, stock: &Stock, cells: &[Vec<(ParamId, f64)>]) -> Vec<Result<Signals, StrategyError>> {
+        let bars = match Bars::new(stock.open, stock.high, stock.low, stock.close, stock.volume, stock.value) {
+            Ok(bars) => bars,
+            Err(e) => return cells.iter().map(|_| Err(StrategyError::Exec(e.clone()))).collect(),
+        };
+        let mut evaluation = Evaluation::new(&self.program, &self.plan, bars);
+        let base = self.param_values();
+        cells
+            .iter()
+            .map(|cell| {
+                for (index, value) in base.iter().enumerate() {
+                    let id = ParamId(index as u16);
+                    let wanted = cell.iter().rev().find(|(p, _)| *p == id).map_or(*value, |(_, v)| *v);
+                    evaluation.set_param(id, wanted)?;
+                }
+                evaluation.run()?;
+                Ok(self.extract(&mut evaluation, stock.close.len(), false))
+            })
+            .collect()
+    }
+
+    fn extract(&self, evaluation: &mut Evaluation, len: usize, consume: bool) -> Signals {
         let mut remaining: HashMap<ExprId, usize> = HashMap::new();
         for id in std::iter::once(self.entry).chain(self.exits.iter().map(|(id, _)| *id)) {
             *remaining.entry(id).or_default() += 1;
@@ -239,7 +263,7 @@ impl Strategy {
             });
             match evaluation.column(id) {
                 Some(Column::Bool(b)) => vec![*b; len],
-                Some(Column::Condition(v)) if left > 0 => v.clone(),
+                Some(Column::Condition(v)) if left > 0 || !consume => v.clone(),
                 Some(Column::Condition(_)) => match evaluation.take_column(id) {
                     Some(Column::Condition(v)) => v,
                     _ => vec![false; len],
@@ -254,10 +278,6 @@ impl Strategy {
             Some(Column::Number(n)) => vec![*n; len],
             _ => vec![f64::NAN; len],
         });
-        Ok(Signals {
-            entry,
-            rank,
-            exits,
-        })
+        Signals { entry, rank, exits }
     }
 }

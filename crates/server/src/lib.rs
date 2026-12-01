@@ -7,6 +7,7 @@ pub mod alert;
 pub mod api;
 pub mod app;
 pub mod backtest_run;
+pub mod backtest_sweep;
 pub mod bars;
 pub mod book_replay;
 pub mod calendar;
