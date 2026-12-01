@@ -1359,10 +1359,13 @@ impl Inner {
         let Gate::Probing { cause, misses, .. } = std::mem::take(&mut q.gate) else {
             unreachable!("send_market이 확인 요청임을 확인했다")
         };
+        let is_order_write = q.jobs.get(&id).is_some_and(|job| job.once.is_some());
         let order_write_resends = q.jobs.get(&id).is_some_and(|job| self.resends_order_write(job, &failure));
+        if is_order_write && (order_write_resends || failure.policy().stop == Stop::Gate) {
+            return self.market_failed(q, id, generation, failure);
+        }
         let err = match (cause.policy().stop, failure.policy().stop) {
-            _ if order_write_resends => return self.market_failed(q, id, generation, failure),
-            (Stop::Gate, Stop::Gate) => self.close_gate(q, failure, misses + 1),
+            (Stop::Gate, Stop::Gate) => self.close_gate(q, failure, misses.saturating_add(1)),
             (Stop::AuthGate, Stop::AuthGate) => {
                 tracing::error!(api_id = failure.api_id().as_str(), "{failure}. 10분 뒤 확인도 실패해 조회와 토큰 발급을 멈춥니다");
                 self.auth.halt(failure.clone(), self.clock.now());
@@ -2987,6 +2990,28 @@ mod tests {
         the_write(&rest).await.unwrap();
         assert_eq!(sent_of(&fake, BUY_WRITE).len(), 2);
         assert_eq!(rest.gate_until(), None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_order_write_that_probes_the_gate_and_hits_a_gate_failure_does_not_reclose_the_gate() {
+        let fake = fake_with(Duration::ZERO, move |s| {
+            if s.api_id == Endpoint::from(ApiId::Ka10001) && s.body == "k0" {
+                return limited_with(Some(5));
+            }
+            if s.api_id == Endpoint::from(BUY_WRITE) {
+                return status(500, json!({"return_code": -1, "return_msg": "서버 오류"}));
+            }
+            list_ok()
+        });
+        let rest = real_rest(&fake).await;
+        assert_eq!(category(tr_call(&rest, ApiId::Ka10001, "k0", Priority::Screen).await.err()), Some(Category::RateLimit));
+        assert!(rest.gate_until().is_some());
+        tokio::time::sleep(GATE_WAIT + Duration::from_secs(1)).await;
+        let err = the_write(&rest).await.unwrap_err();
+        assert!(matches!(err, KiwoomError::Failed(ref f) if f.category() == Category::Transient), "{err:?}");
+        assert_eq!(sent_of(&fake, BUY_WRITE).len(), 1);
+        assert_eq!(rest.gate_until(), None);
+        tr_call(&rest, ApiId::Ka10001, "k1", Priority::Screen).await.unwrap();
     }
 
     #[tokio::test(start_paused = true)]
