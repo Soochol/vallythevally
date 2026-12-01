@@ -12,6 +12,7 @@ use axum::routing::{get, post, put};
 use domain::{KstDate, StockCode};
 
 use super::entry_context::{EntryContextStore, entry_contexts};
+use super::entry_intraday::LiveIntradayFeed;
 use super::forensics::{ForensicsCache, ForensicsInputs, compute_forensics};
 use crate::api::{self, OrderSide};
 use crate::http::{ApiFailure, AppState};
@@ -167,7 +168,8 @@ async fn execution_contexts(State(st): State<Arc<AppState>>, Query(q): Query<Has
     let executions = st.accounts.stored_executions(account_of(&q), from, to).await.map_err(ApiFailure::trading)?;
     let edition = st.screener.current_edition().await?;
     let today = st.clock.now().kst_date();
-    entry_contexts(&EntryContextStore::new(st.db.clone()), &edition, executions, today).await.map(Json).map_err(|error| {
+    let feed = LiveIntradayFeed { paths: st.collector_paths.snapshot(), source: st.bars.source().clone(), collected: st.collected.clone(), now: st.clock.now() };
+    entry_contexts(&EntryContextStore::new(st.db.clone()), &edition, &feed, executions, today).await.map(Json).map_err(|error| {
         tracing::error!(reason = %error, "진입 자리를 계산하지 못했습니다");
         ApiFailure::new(api::ApiErrorCode::Internal, "진입 자리를 계산하지 못했습니다")
     })

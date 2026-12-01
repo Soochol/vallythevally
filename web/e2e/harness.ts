@@ -117,7 +117,7 @@ export const test = base.extend<{ scenario: Scenario; clockStart: string | null 
         }
         const url = new URL(request.url());
         const today = "2026-11-27";
-        return { body: { accountRef: url.searchParams.get("account") ?? "", from: url.searchParams.get("from") ?? today, to: url.searchParams.get("to") ?? today, items: [] } };
+        return { body: { accountRef: url.searchParams.get("account") ?? "", from: url.searchParams.get("from") ?? today, to: url.searchParams.get("to") ?? today, items: [], pendingDays: 0 } };
       },
     );
     scenario.on(

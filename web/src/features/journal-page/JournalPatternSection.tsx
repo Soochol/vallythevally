@@ -18,6 +18,7 @@ import {
   stripPoints,
   summarizePatterns,
   type AxisCoverage,
+  type CoverageNote,
   type PatternBinRow,
   type PatternConditionTable,
   type PatternReading,
@@ -47,10 +48,22 @@ const STRIP_MIN_WIDTH = 280;
 const STRIP_HEIGHT = 64;
 const STRIP_PAD = 22;
 
+const NOTE_LABELS: Readonly<Record<CoverageNote, string>> = {
+  broker: "증권사 분봉으로 채움",
+  daily: "일 단위로 대신",
+  young: "상장 초기·자료 부족",
+  held: "수정주가 불일치로 보류",
+  retention: "분봉 보관 기간 밖",
+  before: "수집 전",
+  pending: "계산 대기",
+};
+
 function coverageText(axis: PatternAxis, coverage: AxisCoverage): string {
   const parts = [`측정 ${coverage.measured} / ${coverage.total}건`];
-  if (coverage.young > 0) parts.push(`상장 초기·자료 부족 ${coverage.young}건`);
-  if (coverage.held > 0) parts.push(`수정주가 불일치로 보류 ${coverage.held}건`);
+  for (const [note, label] of Object.entries(NOTE_LABELS) as [CoverageNote, string][]) {
+    const count = coverage.notes[note] ?? 0;
+    if (count > 0) parts.push(`${label} ${count}건`);
+  }
   if (coverage.unmatched > 0) parts.push(`진입 자리 없음 ${coverage.unmatched}건`);
   if (axis.id === "size") parts.push("시가총액은 그날 종가 × 지금 상장주식수");
   return parts.join(" · ");

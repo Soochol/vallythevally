@@ -845,7 +845,7 @@ const RICH_ENTRIES: readonly EntryFixture[] = [
   { orderNo: "T8B", code: "328130", price: 54_000, market: "kosdaq" },
 ];
 
-function entryContext(entry: EntryFixture) {
+function entryContext(entry: EntryFixture, filled = true) {
   const p = entry.price;
   return {
     day: "2026-11-27",
@@ -877,8 +877,14 @@ function entryContext(entry: EntryFixture) {
       low5d: p * 0.97,
     },
     size: { state: "measured", marketCapWon: 2e12, capBasis: "current_shares", avgValueWon20d: 5e10, market: entry.market },
-    volume: { state: "measured", prevVolume: 1_000, avgVolume20d: 900 },
-    market: { state: "measured", indexCode: entry.market === "kospi" ? "001" : "101", indexPrevClose: 2_600, indexMa20: 2_550, indexMa5: 2_590, indexMa5Prev: 2_580 },
+    volume: { state: "measured", prevVolume: 1_000, avgVolume20d: 900, intradayState: filled ? "measured" : "pending", source: filled ? "collected" : null, volumeToEntry: filled ? 3_000 : null, prevVolumeToSameTime: filled ? 1_000 : null },
+    market: { state: "measured", indexCode: entry.market === "kospi" ? "001" : "101", indexPrevClose: 2_600, indexMa20: 2_550, indexMa5: 2_590, indexMa5Prev: 2_580, intradayState: filled ? "measured" : "pending", source: filled ? "collected" : null, indexChangePctAtEntry: filled ? 0.4 : null },
+    intraday: filled
+      ? { state: "measured", source: "collected", highToEntry: p * 1.02, lowToEntry: p * 0.98, vwapToEntry: p * 0.995, valueWonToEntry: 1e10 }
+      : { state: "pending", source: null, highToEntry: null, lowToEntry: null, vwapToEntry: null, valueWonToEntry: null },
+    flow: filled
+      ? { state: "measured", source: "collected", programNetWonToEntry: 2e8, programNetWonLast10m: 3e7, programNetWonPrev30m: 3e7, programNetWonDay: 5e8, valueWonDay: null }
+      : { state: "pending", source: null, programNetWonToEntry: null, programNetWonLast10m: null, programNetWonPrev30m: null, programNetWonDay: null, valueWonDay: null },
   };
 }
 
@@ -887,7 +893,7 @@ function seedEntryContexts(scenario: Scenario, entries: readonly EntryFixture[])
     (url) => url.pathname === "/api/trading/executions/context",
     (request) => {
       const url = new URL(request.url());
-      return { body: { accountRef: "acc-1", from: url.searchParams.get("from") ?? "2026-11-27", to: url.searchParams.get("to") ?? "2026-11-27", items: entries.map(entryContext) } };
+      return { body: { accountRef: "acc-1", from: url.searchParams.get("from") ?? "2026-11-27", to: url.searchParams.get("to") ?? "2026-11-27", items: entries.map((entry) => entryContext(entry)), pendingDays: 0 } };
     },
   );
 }
@@ -945,7 +951,7 @@ test("구간으로 거른 뒤 진입 자리를 다시 받지 못하면 그 거�
       served += 1;
       if (served > 1) return { status: 500, body: { error: { code: "internal", message: "진입 자리를 계산하지 못했습니다", reason: null, retryAt: null, manualActionRequired: false } } };
       const url = new URL(request.url());
-      return { body: { accountRef: "acc-1", from: url.searchParams.get("from") ?? "2026-11-27", to: url.searchParams.get("to") ?? "2026-11-27", items: RICH_ENTRIES.map(entryContext) } };
+      return { body: { accountRef: "acc-1", from: url.searchParams.get("from") ?? "2026-11-27", to: url.searchParams.get("to") ?? "2026-11-27", items: RICH_ENTRIES.map((entry) => entryContext(entry)), pendingDays: 0 } };
     },
   );
   await page.goto("/journal");
@@ -957,6 +963,28 @@ test("구간으로 거른 뒤 진입 자리를 다시 받지 못하면 그 거�
   await expect(page.getByTestId("journal-pattern-state")).toContainText("진입 자리를 불러오지 못했습니다");
   await expect(page.getByTestId("journal-token-pattern")).toHaveCount(0);
   await expect(page.getByTestId("journal-list-count")).toHaveText("거래 8건");
+});
+
+test("분봉을 다 채우지 못한 진입 자리는 계산 대기로 적고 서버가 남은 날을 알리는 동안 이어 묻는다", async ({ page, scenario }) => {
+  seedJournalHistory(scenario, RICH_DAYS);
+  let served = 0;
+  scenario.on(
+    (url) => url.pathname === "/api/trading/executions/context",
+    (request) => {
+      served += 1;
+      const url = new URL(request.url());
+      const filled = served > 1;
+      return { body: { accountRef: "acc-1", from: url.searchParams.get("from") ?? "2026-11-27", to: url.searchParams.get("to") ?? "2026-11-27", items: RICH_ENTRIES.map((entry) => entryContext(entry, filled)), pendingDays: filled ? 0 : 1 } };
+    },
+  );
+  await page.goto("/journal");
+  await page.getByTestId("journal-pattern-section").scrollIntoViewIfNeeded();
+  await expect(page.getByTestId("journal-pattern-coverage-intra")).toContainText("측정 8 / 8건");
+  await expect(page.getByTestId("journal-pattern-cond-pos")).toContainText("8건");
+  await expect(page.getByTestId("journal-pattern-coverage-volume")).not.toContainText("계산 대기");
+  expect(served).toBe(2);
+  await expect(page.getByTestId("journal-pattern-axis-flow")).toBeVisible();
+  await expect(page.getByTestId("journal-pattern-strip-market").locator("circle")).toHaveCount(8);
 });
 
 test("진입 자리를 받지 못하면 섹션에 다시 시도를 띄운다", async ({ page, scenario }) => {

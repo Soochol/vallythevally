@@ -156,6 +156,19 @@ export function JournalPage() {
   );
   const patternIndex = useMemo(() => patternIndexOf(patternReadings), [patternReadings]);
 
+  const contextsPending = contextsQuery.data?.pendingDays ?? 0;
+  const contextsFetching = contextsQuery.isFetching;
+  const refetchContexts = contextsQuery.refetch;
+  const contextsBackfillRef = useRef<{ key: string; pending: number | null }>({ key: "", pending: null });
+  useEffect(() => {
+    const key = `${accountKey}|${rangeKey}`;
+    if (contextsBackfillRef.current.key !== key) contextsBackfillRef.current = { key, pending: null };
+    if (demoMode || contextsPending <= 0 || contextsFetching || contextsQuery.isError) return;
+    if (contextsBackfillRef.current.pending !== null && contextsPending >= contextsBackfillRef.current.pending) return;
+    contextsBackfillRef.current = { key, pending: contextsPending };
+    void refetchContexts();
+  }, [accountKey, rangeKey, demoMode, contextsPending, contextsFetching, contextsQuery.isError, refetchContexts]);
+
   const filteredAllTrades = useMemo(
     () => allTrades.filter((t) => matchTradeFilter(t, filters, notes, afterCost, patternIndex)),
     [allTrades, filters, notes, afterCost, patternIndex],
