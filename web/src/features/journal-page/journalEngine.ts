@@ -651,6 +651,24 @@ export function formatPeriodLabel(period: JournalPeriod, range: readonly [string
   return `${sy}.${pad2(sm ?? 1)} – ${ey}.${pad2(em ?? 1)}`;
 }
 
+export function parseMatrixCellKey(key: string): readonly [number, number] | null {
+  const parts = key.split("-");
+  if (parts.length !== 2) return null;
+  const entry = Number(parts[0]);
+  const exit = Number(parts[1]);
+  if (!Number.isInteger(entry) || !Number.isInteger(exit)) return null;
+  if (entry < 0 || entry >= SESSIONS.length || exit < 0 || exit > SESSIONS.length) return null;
+  return [entry, exit];
+}
+
+export function matchesMatrixCell(trade: JournalTrade, key: string): boolean {
+  const parsed = parseMatrixCellKey(key);
+  if (parsed === null) return false;
+  const [entry, exit] = parsed;
+  if (trade.entrySlot !== entry) return false;
+  return exit === SESSIONS.length ? trade.swing : !trade.swing && trade.exitSlot === exit;
+}
+
 export function matchTradeFilter(
   trade: JournalTrade,
   filters: JournalFilters,
@@ -660,6 +678,7 @@ export function matchTradeFilter(
 ): boolean {
   if (exceptKey !== "slot" && filters.slot !== null && !trade.fillSlots.includes(filters.slot)) return false;
   if (exceptKey !== "pair" && filters.pair !== null && trade.pairIdx !== filters.pair) return false;
+  if (exceptKey !== "matrixCell" && filters.matrixCell !== null && !matchesMatrixCell(trade, filters.matrixCell)) return false;
   if (exceptKey !== "hold" && filters.hold !== null && trade.holdBucket !== filters.hold) return false;
   if (exceptKey !== "ret" && filters.ret !== null && retBucketOf(tradeRetPct(trade, afterCost)) !== filters.ret) return false;
   if (exceptKey !== "style" && filters.style !== null && trade.styleIdx !== filters.style) return false;
@@ -675,6 +694,15 @@ export function activeFilterTokens(
   const out: { readonly key: JournalFilterKey; readonly label: string }[] = [];
   if (filters.slot !== null) out.push({ key: "slot", label: `시간대 ${SESSIONS[filters.slot]?.short ?? ""}` });
   if (filters.pair !== null) out.push({ key: "pair", label: PAIRS[filters.pair]?.label ?? "" });
+  if (filters.matrixCell !== null) {
+    const parsed = parseMatrixCellKey(filters.matrixCell);
+    if (parsed !== null) {
+      const [entry, exit] = parsed;
+      const entryLabel = SESSIONS[entry]?.short ?? "";
+      const exitLabel = exit === SESSIONS.length ? "익일+" : (SESSIONS[exit]?.short ?? "");
+      out.push({ key: "matrixCell", label: `${entryLabel} → ${exitLabel}` });
+    }
+  }
   if (filters.hold !== null) out.push({ key: "hold", label: `보유 ${HOLD_LABELS[filters.hold] ?? ""}` });
   if (filters.ret !== null) out.push({ key: "ret", label: `수익률 ${RET_FULL[filters.ret] ?? ""}` });
   if (filters.style !== null) out.push({ key: "style", label: STYLE_SHORT[filters.style] ?? "" });
