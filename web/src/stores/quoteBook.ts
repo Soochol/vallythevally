@@ -75,6 +75,8 @@ export class QuoteBook {
   private serverLimited = new Set<SymbolCode>();
   private readonly rows = new Map<SymbolCode, WatchQuote>();
   private readonly listeners = new Map<SymbolCode, Set<() => void>>();
+  private readonly primes = new Set<readonly SymbolCode[]>();
+  private primeAsked = new Set<SymbolCode>();
   private scheduled = false;
   private live = true;
 
@@ -92,15 +94,27 @@ export class QuoteBook {
     };
   }
 
+  prime(symbols: readonly SymbolCode[]): () => void {
+    const registered = [...symbols];
+    this.primes.add(registered);
+    this.schedule();
+    return () => {
+      this.primes.delete(registered);
+    };
+  }
+
   setVenue(venue: Venue): void {
     if (venue === this.venue) return;
     this.venue = venue;
     this.entries = new Map(this.watched.map((c) => [c, ++this.lastEntry]));
+    this.primeAsked = new Set();
     for (const code of [...this.rows.keys()]) if (this.rows.delete(code)) this.notify(code);
-    if (this.watched.length === 0) return;
-    this.deps.socket.setWatch(this.watched, venue);
-    for (const code of this.watched) if (this.serverLimited.has(code)) this.setLimited(code, true);
-    this.load(this.watched, 0, false);
+    if (this.watched.length > 0) {
+      this.deps.socket.setWatch(this.watched, venue);
+      for (const code of this.watched) if (this.serverLimited.has(code)) this.setLimited(code, true);
+      this.load(this.watched, 0, false);
+    }
+    this.loadPrimes();
   }
 
   get(code: SymbolCode): WatchQuote {
@@ -141,6 +155,50 @@ export class QuoteBook {
 
   private reconcile(): void {
     this.scheduled = false;
+    this.reconcileWatch();
+    this.loadPrimes();
+  }
+
+  private needsPrime(code: SymbolCode): boolean {
+    return !this.entries.has(code) && this.get(code).quote === undefined;
+  }
+
+  private loadPrimes(): void {
+    const missing = union(this.primes).filter((c) => this.needsPrime(c) && !this.primeAsked.has(c));
+    if (missing.length > 0) this.loadPrimed(missing, 0);
+  }
+
+  private loadPrimed(symbols: readonly SymbolCode[], failures: number): void {
+    for (const code of symbols) this.primeAsked.add(code);
+    for (const page of this.deps.fetchQuotePages(symbols, this.venue)) void this.loadPrimedPage(page, failures);
+  }
+
+  private async loadPrimedPage(page: QuotePage, failures: number): Promise<void> {
+    const asked = this.primeAsked;
+    const sameVenue = () => asked === this.primeAsked;
+    let quotes: Quote[];
+    try {
+      quotes = await page.quotes;
+    } catch (e) {
+      if (!shouldRetry(failures, e)) return;
+      setTimeout(() => {
+        if (!sameVenue()) return;
+        const primed = new Set(union(this.primes));
+        const missing = page.symbols.filter((c) => primed.has(c) && this.needsPrime(c));
+        const retried = new Set(missing);
+        for (const code of page.symbols) if (!retried.has(code)) asked.delete(code);
+        if (missing.length > 0) this.loadPrimed(missing, failures + 1);
+      }, retryDelay(failures, e));
+      return;
+    }
+    if (!sameVenue()) return;
+    for (const code of page.symbols) if (this.entries.has(code)) asked.delete(code);
+    for (const q of quotes) {
+      if (this.needsPrime(q.symbol)) this.put(q.symbol, { quote: q, limited: false, stale: true });
+    }
+  }
+
+  private reconcileWatch(): void {
     const { lists, front } = this.orderedLists();
     const prevFront = this.frontSymbols;
     this.frontSymbols = front;
