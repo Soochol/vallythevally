@@ -1183,3 +1183,191 @@ test("캔버스 최소 폭 차트 창에서 과거 보기 필이 열려도 닫�
   expect(closeBox.x + closeBox.width).toBeLessThanOrEqual(surfaceBox.x + surfaceBox.width + 0.5);
   expect(chipBox.x + chipBox.width).toBeLessThanOrEqual(surfaceBox.x + surfaceBox.width + 0.5);
 });
+
+test("주봉 차트에서 Alt+←와 Alt+→로 봉 단위로 이동하고 최신 봉에 닿으면 실시간 복귀 안내를 보인다", async ({ page, scenario }) => {
+  seed(scenario, [{ id: "cell-0", symbol: SYMBOL, period: "W" }]);
+  await ready(page, 1);
+  const weeks = scenario.market.page({ symbol: SYMBOL, period: "W" });
+  const allWeeks = weeks.current ? [...weeks.bars, weeks.current] : weeks.bars;
+  const latestWeekT = allWeeks.at(-1)!.t;
+  const prevWeekT = allWeeks.at(-2)!.t;
+
+  await cell(page, 1).focus();
+  await page.keyboard.press("Alt+ArrowLeft");
+  await expect.poll(async () => (await viewOf(page, 1)).edgeT).toBe(prevWeekT);
+
+  await page.keyboard.press("Alt+ArrowRight");
+  await expect.poll(async () => (await viewOf(page, 1)).edgeT).toBe(latestWeekT);
+  await expect(page.locator(".ui-toast")).toContainText("오늘이라 실시간으로 돌아왔습니다");
+  expect(jumpCalls(scenario)).toEqual([]);
+});
+
+test("휴대폰 세로 화면에서 과거 보기 필로 달력을 열어도 모든 버튼이 44px 터치 영역과 가로 스크롤 없음을 지킨다", async ({ page, scenario }) => {
+  seed(scenario, [MINUTE]);
+  await page.setViewportSize(PHONE.viewport);
+  await ready(page, 1);
+
+  await cell(page, 1).focus();
+  await page.keyboard.press("Alt+ArrowLeft");
+
+  const phonePill = page.locator(".chart-jump-chip-phone");
+  await expect(phonePill).toBeVisible();
+  await phonePill.locator("[data-jump-date]").click();
+  await expect(jumpCalendar(page)).toBeVisible();
+
+  await expectTouchTargets(page);
+  await expectNoHorizontalScroll(page);
+});
+
+test("280px 최소 도킹 그룹에서 비교·미반영 표식이 있는 15분 과거 보기 필도 설정 버튼이 넘치지 않는다", async ({ page, scenario }) => {
+  scenario.on("/api/bars/jump", (request) => {
+    const q = new URL(request.url()).searchParams;
+    const jump = scenario.market.jumpPage({
+      symbol: q.get("symbol")!,
+      period: q.get("period") as Period,
+      date: q.get("date")!,
+      before: q.has("before") ? Number(q.get("before")) : null,
+    });
+    return { body: { ...jump, unadjustedDays: ["2026-10-28"] } };
+  });
+
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const narrowMinute: Seeded = { id: "cell-1", symbol: SYMBOL, period: "15m", compare: ["000660"] };
+  scenario.documents.saveLayout({
+    ...layout,
+    windows: [DAILY, narrowMinute].map((w): LayoutWindow => ({
+      id: w.id,
+      link: null,
+      kind: "chart",
+      symbol: w.symbol,
+      venue: "combined",
+      period: w.period,
+      chartSettings: settings(w.compare),
+    })),
+    placement: {
+      v: 1,
+      dock: {
+        root: {
+          kind: "split",
+          dir: "row",
+          ratio: 0.9,
+          first: { kind: "group", id: "g1", tabs: ["cell-0"], active: "cell-0" },
+          second: { kind: "group", id: "g2", tabs: ["cell-1"], active: "cell-1" },
+        },
+        floats: [],
+      },
+      canvas: null,
+    },
+    revision: layout.revision + 1,
+  });
+  await ready(page);
+
+  await cell(page, 2).focus();
+  await page.keyboard.press("Alt+ArrowLeft");
+  await expect(badge(page, 2)).toBeVisible();
+  await expect(badge(page, 2)).toContainText("과거 11-06");
+  await frames(page);
+
+  const dockGroup = page.locator('[data-dock-group="g2"]');
+  const dockGroupBox = (await dockGroup.boundingBox())!;
+  const dockSettingsBox = (await dockGroup.locator(".dock-chart-settings").boundingBox())!;
+  const dockChipBox = (await badge(page, 2).boundingBox())!;
+  expect(dockGroupBox.width).toBeLessThanOrEqual(285);
+  expect(dockSettingsBox.x + dockSettingsBox.width).toBeLessThanOrEqual(dockGroupBox.x + dockGroupBox.width + 0.5);
+  expect(dockChipBox.x + dockChipBox.width).toBeLessThanOrEqual(dockGroupBox.x + dockGroupBox.width + 0.5);
+});
+
+test("280px 최소 캔버스 창에서 비교·미반영 표식이 있는 15분 과거 보기 필도 닫기 버튼이 넘치지 않는다", async ({ page, scenario }) => {
+  scenario.on("/api/bars/jump", (request) => {
+    const q = new URL(request.url()).searchParams;
+    const jump = scenario.market.jumpPage({
+      symbol: q.get("symbol")!,
+      period: q.get("period") as Period,
+      date: q.get("date")!,
+      before: q.has("before") ? Number(q.get("before")) : null,
+    });
+    return { body: { ...jump, unadjustedDays: ["2026-10-28"] } };
+  });
+
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const narrowMinute: Seeded = { id: "cell-1", symbol: SYMBOL, period: "15m", compare: ["000660"] };
+  scenario.documents.saveLayout({
+    ...layout,
+    windows: [DAILY, narrowMinute].map((w): LayoutWindow => ({
+      id: w.id,
+      link: null,
+      kind: "chart",
+      symbol: w.symbol,
+      venue: "combined",
+      period: w.period,
+      chartSettings: settings(w.compare),
+    })),
+    placement: {
+      v: 1,
+      dock: null,
+      canvas: {
+        order: ["cell-0", "cell-1"],
+        rects: {
+          "cell-0": { x: 0, y: 0, w: 0.5, h: 1 },
+          "cell-1": { x: 0.55, y: 0, w: 0.01, h: 1 },
+        },
+      },
+    },
+    revision: layout.revision + 1,
+  });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas" });
+  await ready(page);
+
+  await cell(page, 2).focus();
+  await page.keyboard.press("Alt+ArrowLeft");
+  await expect(badge(page, 2)).toBeVisible();
+  await expect(badge(page, 2)).toContainText("과거 11-06");
+  await frames(page);
+
+  const frame = page.locator('[data-canvas-window="cell-1"]');
+  const surfaceBox = (await frame.locator(".window-surface").boundingBox())!;
+  const closeBox = (await frame.locator('.window-action[aria-label$="닫기"]').boundingBox())!;
+  const canvasChipBox = (await badge(page, 2).boundingBox())!;
+  expect(surfaceBox.width).toBeLessThanOrEqual(285);
+  expect(closeBox.x + closeBox.width).toBeLessThanOrEqual(surfaceBox.x + surfaceBox.width + 0.5);
+  expect(canvasChipBox.x + canvasChipBox.width).toBeLessThanOrEqual(surfaceBox.x + surfaceBox.width + 0.5);
+});
+
+test("Alt+← 응답을 기다리는 동안 분봉 주기를 1분으로 바꾸면 새 주기가 과거 11-06 모드를 이어받는다", async ({ page, scenario }) => {
+  seed(scenario, [MINUTE]);
+  await ready(page, 1);
+  const held5m = scenario.hold((url) => url.pathname === "/api/bars/jump" && url.searchParams.get("period") === "5m" && url.searchParams.get("date") === "2026-11-06");
+
+  await cell(page, 1).focus();
+  await page.keyboard.press("Alt+ArrowLeft");
+  await held5m.received;
+  await expect(badge(page, 1)).toContainText("과거 11-06");
+
+  await page.keyboard.press("1");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /1분$/);
+  await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
+  await expect(badge(page, 1)).toContainText("과거 11-06");
+  await expect(chartOf(cell(page, 1))).toHaveAttribute("data-last-bar-t", String(lastBarOfDate(scenario, "2026-11-06", "1m")));
+});
+
+test("2분할 도킹에서 비활성 칸의 달력 버튼을 눌러 날짜를 고르면 그 칸이 활성화되어 이어지는 Alt+←도 그 칸을 이동한다", async ({ page, scenario }) => {
+  seed(scenario, [
+    { id: "cell-0", symbol: SYMBOL, period: "5m" },
+    { id: "cell-1", symbol: SYMBOL, period: "1m" },
+  ]);
+  await ready(page, 2);
+
+  await cell(page, 1).focus();
+  await calTrigger(page, 2).click();
+  const cal = jumpCalendar(page);
+  await expect(cal).toBeVisible();
+  await cal.locator('[data-date="2026-11-06"]').click();
+  await expect(cal).toBeHidden();
+  await expect(badge(page, 2)).toContainText("과거 11-06");
+  await expect(badge(page, 1)).toBeHidden();
+
+  await page.keyboard.press("Alt+ArrowLeft");
+  await expect(badge(page, 2)).toContainText("과거 11-05");
+  await expect(badge(page, 1)).toBeHidden();
+  await expect(chartOf(cell(page, 2))).toHaveAttribute("data-last-bar-t", String(lastBarOfDate(scenario, "2026-11-05", "1m")));
+});

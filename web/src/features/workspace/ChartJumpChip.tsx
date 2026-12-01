@@ -6,6 +6,7 @@ import type { WindowId } from "../../layout/kinds";
 import { keyTitle } from "../../lib/hotkeys";
 import { useJumpBadge, useJumpBadgeStore, useJumpCalendarOpen } from "../../stores/jumpBadge";
 import { useLayoutStore } from "../../stores/layout";
+import { useSelectionStore } from "../../stores/selection";
 import { useActionKeys } from "../../stores/ui";
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from "../icons";
 import { exitCellJumpMode, jumpCellToDate, stepCellJumpDate } from "../jump/jumpDateAction";
@@ -59,7 +60,10 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
             aria-haspopup="dialog"
             aria-expanded={calOpen}
             title={keyTitle("과거 날짜 선택", actionKeys, "jumpCalendar")}
-            onPointerDown={(event) => event.stopPropagation()}
+            onPointerDown={(event) => {
+              event.stopPropagation();
+              useSelectionStore.getState().setActiveCell(cellId);
+            }}
             onClick={() => toggleCalendar(cellId)}
           >
             <CalendarIcon size={13} />
@@ -98,7 +102,10 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
         data-compare-hidden={state.compareHidden ? "" : undefined}
         data-unadjusted={hasUnadjusted ? "" : undefined}
         aria-label={`과거 보기 ${state.date}`}
-        onPointerDown={(event) => event.stopPropagation()}
+        onPointerDown={(event) => {
+          event.stopPropagation();
+          useSelectionStore.getState().setActiveCell(cellId);
+        }}
         onPointerEnter={() => { if (!calOpen) setTooltipOpen(true); }}
         onPointerLeave={() => setTooltipOpen(false)}
       >

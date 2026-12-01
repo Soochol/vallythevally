@@ -193,20 +193,35 @@
   padding: 0 var(--size-10);
 }
 @container (max-width: 380px) {
-  .window-head .chart-jump-pill-live > span:last-child,
-  .window-head .chart-jump-pill-date svg,
-  .window-head .chart-jump-pill-viewing {
+  :is(.window-head, .dock-tabs) .chart-jump-pill-live > span:last-child,
+  :is(.window-head, .dock-tabs) .chart-jump-pill-date svg,
+  :is(.window-head, .dock-tabs) .chart-jump-pill-viewing {
     display: none;
   }
-  .window-head .chart-jump-pill-step {
+  :is(.window-head, .dock-tabs) .chart-jump-pill-step {
     width: var(--size-18);
   }
-  .window-head .chart-jump-pill-date,
-  .window-head .chart-jump-pill-live {
+  :is(.window-head, .dock-tabs) .chart-jump-pill-date {
     padding: 0 var(--size-4);
   }
+  :is(.window-head, .dock-tabs) .chart-jump-pill-live {
+    padding: 0 var(--size-5);
+  }
 }
-@container (max-width: 300px) {
+@container (max-width: 320px) {
+  :is(.window-head, .dock-tabs) .chart-jump-chip-extra {
+    display: none;
+  }
+  :is(.window-head, .dock-tabs) .chart-jump-pill-date {
+    padding: 0 var(--size-3);
+    gap: var(--size-2);
+  }
+  :is(.window-head, .dock-tabs) .chart-jump-pill-step {
+    width: var(--size-16);
+  }
+  :is(.window-head, .dock-tabs) .chart-jump-pill-live {
+    padding: 0 var(--size-4);
+  }
   .window-head {
     gap: var(--s1);
     padding: 0 var(--s2);
@@ -216,6 +231,18 @@
   }
   .window-head .window-action {
     width: var(--size-20);
+    height: var(--size-20);
+  }
+  .dock-tabs {
+    gap: var(--size-2);
+    padding: 0 var(--size-4);
+  }
+  .dock-tabs .dock-tabs-lead {
+    gap: var(--size-2);
+  }
+  .dock-tabs .dock-chart-settings {
+    width: var(--size-22);
+    height: var(--size-22);
   }
 }
 .chart-jump-pill-btn {
@@ -520,6 +547,10 @@
   [data-compare-row] { min-height:var(--touch-min); }
   [data-compare-row] > button { position:relative; z-index:1; overflow:visible; }
   [data-compare-row] > button::after { content:""; position:absolute; inset:50% auto auto 50%; width:max(100%, var(--touch-min)); height:max(100%, var(--touch-min)); transform:translate(-50%, -50%); }
+  .chart-jump-cal { width: min(calc(100vw - var(--size-16)), var(--size-340)); }
+  .chart-jump-cal-nav { width: var(--touch-min); height: var(--touch-min); }
+  .chart-jump-cal-day { min-width: var(--touch-min); height: var(--touch-min); }
+  .chart-jump-cal-today { height: auto; min-height: var(--touch-min); padding: 0 var(--size-12); }
 }
 .chart-extreme[data-extreme=high]>i { background:var(--up); }
 .chart-extreme[data-extreme=high] b { color:var(--up); }
