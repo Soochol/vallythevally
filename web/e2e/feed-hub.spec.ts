@@ -152,11 +152,14 @@ test.describe("일봉 이상", () => {
     const chart = cell(page).locator("[data-bar-count]");
     await expect(chart).toHaveAttribute("data-bar-count", String(history.length + 1));
     await expect.poll(() => subscribes(hub, BARS).length).toBe(1);
-    await expect.poll(() => scenario.requests.map((request) => new URL(request.url())).filter((url) => url.pathname === "/api/bars" && url.searchParams.get("limit") === "1").length).toBe(1);
+    const seedRequests = () => scenario.requests.map((request) => new URL(request.url())).filter((url) => url.pathname === "/api/bars" && url.searchParams.get("limit") === "1").length;
+    expect(seedRequests()).toBe(0);
 
     const minute = (clock: string, open: number, close: number, volume: number) => ({ startMs: at(clock), open, high: Math.max(open, close), low: Math.min(open, close), close, volume });
     hub.push(BARS, { channel: "bars", data: { coveredFromMs: at("09:29:30"), bars: [minute("09:31:00", 70_100, 70_200, 3), minute("09:32:00", 70_200, 70_900, 4)] } });
+    await expect.poll(seedRequests).toBe(1);
     await expect(chart).toHaveAttribute("data-last-close", "70900");
+    await expect(chart).toHaveAttribute("data-last-volume", "504");
     await expect(chart).toHaveAttribute("data-last-bar-t", String(current.t));
     await expect(chart).toHaveAttribute("data-bar-count", String(history.length + 1));
     expect(scenario.live.subscriptions().filter((s) => s.symbol === CODE && s.period === "D")).toEqual([]);

@@ -234,11 +234,48 @@ export function periodStartMs(period: DayPeriod, atMs: number): number {
   return startDay * DAY_MS - KST_OFFSET_MS;
 }
 
-export type FetchSeed = (key: SeriesKey) => Promise<Bar | null>;
+export type FetchSeed = (key: SeriesKey, signal: AbortSignal) => Promise<Bar | null>;
 
-export const fetchCurrentBar: FetchSeed = async (key) => (await fetchBarsPage({ ...key, limit: 1 })).current;
+export const fetchCurrentBar: FetchSeed = async (key, signal) => (await fetchBarsPage({ ...key, limit: 1 }, signal)).current;
 
 const SEED_RETRY_MS = 30_000;
+const SEED_TIMEOUT_MS = 10_000;
+
+type SharedSeed = (key: SeriesKey) => { readonly bar: Promise<Bar | null>; readonly release: () => void };
+
+function sharedSeeds(fetchSeed: FetchSeed): SharedSeed {
+  const inFlight = new Map<string, { bar: Promise<Bar | null>; abort: AbortController; users: number }>();
+  return (key) => {
+    const id = `${key.symbol}|${key.venue}|${key.period}`;
+    let entry = inFlight.get(id);
+    if (!entry) {
+      const abort = new AbortController();
+      const timer = setTimeout(() => abort.abort(new Error("시드 요청 시간 초과")), SEED_TIMEOUT_MS);
+      const bar = fetchSeed(key, abort.signal).finally(() => {
+        clearTimeout(timer);
+        if (inFlight.get(id) === created) inFlight.delete(id);
+      });
+      const created = { bar, abort, users: 0 };
+      entry = created;
+      inFlight.set(id, created);
+    }
+    const owner = entry;
+    owner.users += 1;
+    let released = false;
+    return {
+      bar: owner.bar,
+      release: () => {
+        if (released) return;
+        released = true;
+        owner.users -= 1;
+        if (owner.users === 0 && inFlight.get(id) === owner) {
+          inFlight.delete(id);
+          owner.abort.abort(new Error("칸이 닫혔다"));
+        }
+      },
+    };
+  };
+}
 
 interface Seed {
   readonly anchorMs: number;
@@ -273,13 +310,15 @@ export class HubPeriodEvents {
   private closed = false;
   private sent: Bar | null = null;
   private store: MinuteStore | null = null;
+  private release: (() => void) | null = null;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly minutes = new Map<number, MinuteBar>();
 
   constructor(
     private readonly sub: string,
     private readonly key: SeriesKey & { period: DayPeriod },
     private readonly deliver: (event: SubEvent) => void,
-    private readonly fetchSeed: FetchSeed,
+    private readonly seeds: SharedSeed,
     private readonly now: () => number,
   ) {}
 
@@ -289,14 +328,18 @@ export class HubPeriodEvents {
 
   close(): void {
     this.closed = true;
+    this.release?.();
+    this.release = null;
+    if (this.retryTimer !== null) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
   }
 
   update(store: MinuteStore, change: MinuteChange): void {
     this.store = store;
     if (change === "restart") this.restart();
+    if (store.coveredFromMs === null) return;
     const seed = this.seed;
     if (seed === null) return this.requestSeed();
-    if (store.coveredFromMs === null) return;
     if (store.coveredFromMs > seed.anchorMs) {
       this.restart();
       return this.requestSeed();
@@ -319,6 +362,8 @@ export class HubPeriodEvents {
 
   private rollDays(): void {
     let seed = this.seed!;
+    const latest = this.store?.latest() ?? null;
+    if (latest === null || kstDayIndex(latest) <= kstDayIndex(seed.anchorMs)) return;
     for (;;) {
       const seedDay = kstDayIndex(seed.anchorMs);
       const later = [...this.minutes.keys()].filter((start) => kstDayIndex(start) > seedDay);
@@ -345,12 +390,17 @@ export class HubPeriodEvents {
   }
 
   private requestSeed(): void {
-    const startedAtMs = this.now();
-    if (this.fetching || this.closed || startedAtMs < this.retryAtMs) return;
+    const nowMs = this.now();
+    if (this.fetching || this.closed) return;
+    if (nowMs < this.retryAtMs) return this.retryLater(this.retryAtMs - nowMs);
+    const startedAtMs = Math.max(nowMs, this.store?.coveredFromMs ?? nowMs, this.store?.latest() ?? nowMs);
     this.fetching = true;
-    this.fetchSeed(this.key).then(
+    const seed = this.seeds(this.key);
+    this.release = seed.release;
+    seed.bar.then(
       (bar) => {
         this.fetching = false;
+        this.release = null;
         if (this.closed) return;
         const fresh = bar !== null && bar.t * 1000 === periodStartMs(this.key.period, startedAtMs);
         this.seed = { anchorMs: startedAtMs, bar: fresh ? bar : null };
@@ -358,9 +408,20 @@ export class HubPeriodEvents {
       },
       () => {
         this.fetching = false;
-        this.retryAtMs = startedAtMs + SEED_RETRY_MS;
+        this.release = null;
+        if (this.closed) return;
+        this.retryAtMs = this.now() + SEED_RETRY_MS;
+        this.retryLater(SEED_RETRY_MS);
       },
     );
+  }
+
+  private retryLater(delayMs: number): void {
+    if (this.retryTimer !== null || this.closed) return;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      if (this.seed === null) this.requestSeed();
+    }, delayMs);
   }
 }
 
@@ -378,6 +439,7 @@ interface SharedMinutes {
 
 export function hubBarRoute(feed: HubFeed, fetchSeed: FetchSeed = fetchCurrentBar, now: () => number = Date.now): BarRoute {
   const shared = new Map<string, SharedMinutes>();
+  const seeds = sharedSeeds(fetchSeed);
   return {
     handles: (key) => key.venue === "combined" && (periodMinutes(key.period) !== null || isDayPeriod(key.period)),
     subscribe: (key, sub, handler) => {
@@ -399,7 +461,7 @@ export function hubBarRoute(feed: HubFeed, fetchSeed: FetchSeed = fetchCurrentBa
         shared.set(id, entry);
       }
       const period = key.period;
-      const view: BarView = isDayPeriod(period) ? new HubPeriodEvents(sub, { ...key, period }, handler, fetchSeed, now) : new HubBarEvents(sub, minutes ?? 1, handler);
+      const view: BarView = isDayPeriod(period) ? new HubPeriodEvents(sub, { ...key, period }, handler, seeds, now) : new HubBarEvents(sub, minutes ?? 1, handler);
       entry.views.add(view);
       view.update(entry.store, "data");
       const owner = entry;
