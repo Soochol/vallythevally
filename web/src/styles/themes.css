@@ -417,7 +417,7 @@
 :is([data-style="bento"], [data-style="carbon"])[data-theme="light"] .etf-rail,
 :is([data-style="bento"], [data-style="carbon"])[data-theme="light"] .etf-scope-bar,
 :is([data-style="bento"], [data-style="carbon"])[data-theme="light"] .cb-card,
-:is([data-style="bento"], [data-style="carbon"])[data-theme="light"] .jrn-fact-strip,
+:is([data-style="bento"], [data-style="carbon"])[data-theme="light"] .jrn-v2-card,
 :is([data-style="bento"], [data-style="carbon"])[data-theme="light"] .jrn-cal-c:not(.jrn-cal-empty):not(.jrn-cal-wk) {
   box-shadow: var(--card-shadow);
 }
@@ -1246,7 +1246,7 @@
 [data-style="forest"][data-theme="light"] .etf-rail,
 [data-style="forest"][data-theme="light"] .etf-scope-bar,
 [data-style="forest"][data-theme="light"] .cb-card,
-[data-style="forest"][data-theme="light"] .jrn-fact-strip,
+[data-style="forest"][data-theme="light"] .jrn-v2-card,
 [data-style="forest"][data-theme="light"] .jrn-cal-c:not(.jrn-cal-empty):not(.jrn-cal-wk) {
   box-shadow: var(--card-shadow);
 }

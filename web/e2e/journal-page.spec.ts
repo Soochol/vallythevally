@@ -121,20 +121,91 @@ test("/journal에서 타점 복기 스튜디오와 어디서 벌고 잃었나가
   await expect(page.getByTestId("journal-list-count")).toHaveText("거래 2건");
   await expect(page.getByTestId("journal-candle-chart")).toBeVisible();
   await expect(page.getByTestId("journal-where-section")).toBeVisible();
+  await expect(page.getByTestId("journal-chart-ribbon")).toBeVisible();
+  await expect(page.getByTestId("journal-chart-strip")).toBeVisible();
+  await expect(page.getByTestId("journal-chart-mirror")).toBeVisible();
+  await expect(page.getByTestId("journal-where-tags-card")).toBeVisible();
+  await expect(page.getByTestId("journal-where-symbols-card")).toBeVisible();
 
-  await page.getByTestId("journal-pair-open_open").click();
+  await page.getByTestId("journal-ribbon-slot-1").hover();
+  await expect(page.getByTestId("journal-where-tooltip")).toContainText("장초반");
+
+  await page.getByTestId("journal-ribbon-slot-1").click();
   await expect(page.getByTestId("journal-list-count")).toHaveText("거래 1건");
-  await expect(page.getByTestId("journal-token-pair")).toBeVisible();
+  await expect(page.getByTestId("journal-token-slot")).toBeVisible();
   await expect(page.getByTestId("journal-where-jump-top")).toContainText("1건");
 
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("journal-list-count")).toHaveText("거래 2건");
+
+  await page.getByRole("group", { name: "매매시간 차트" }).getByRole("button", { name: "진입→청산 흐름", exact: true }).click();
+  await expect(page.getByTestId("journal-chart-matrix")).toBeVisible();
+  await page.getByTestId("journal-matrix-cell-1-1").click();
+  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 1건");
+  await expect(page.getByTestId("journal-token-matrixCell")).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 2건");
+
+  await page.getByRole("group", { name: "보유기간 차트" }).getByRole("button", { name: "보유 × 수익률", exact: true }).click();
+  await expect(page.getByTestId("journal-chart-scatter")).toBeVisible();
 
   await page.getByTestId("journal-memo-input").fill("시초 거래대금 돌파 확인");
   await expect(page.getByTestId("journal-memo-input")).toHaveValue("시초 거래대금 돌파 확인");
 
   await page.getByRole("group", { name: "봉 주기" }).getByRole("button", { name: "일봉", exact: true }).click();
   await expect(page.getByTestId("journal-candle-chart")).toHaveAttribute("data-tf", "D");
+});
+
+test("어디서 벌고 잃었나는 표본이 8건 이상이면 기대값 지도를 기본 표시하고 방식·보유 카드 필터를 연동한다", async ({ page, scenario }) => {
+  const richDays: readonly HistoryDayFixture[] = [
+    {
+      day: "2026-11-27",
+      executions: [
+        { orderNo: "T1B", code: "005930", name: "삼성전자", side: "buy", quantity: 10, price: 70_000, time: "09:05:00", venue: "krx" },
+        { orderNo: "T1S", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 71_500, time: "09:15:00", venue: "krx" },
+        { orderNo: "T2B", code: "000660", name: "SK하이닉스", side: "buy", quantity: 5, price: 200_000, time: "09:10:00", venue: "krx" },
+        { orderNo: "T2S", code: "000660", name: "SK하이닉스", side: "sell", quantity: 5, price: 204_000, time: "09:25:00", venue: "krx" },
+        { orderNo: "T3B1", code: "042700", name: "한미반도체", side: "buy", quantity: 10, price: 110_000, time: "09:35:00", venue: "krx" },
+        { orderNo: "T3B2", code: "042700", name: "한미반도체", side: "buy", quantity: 10, price: 112_000, time: "09:42:00", venue: "krx" },
+        { orderNo: "T3S", code: "042700", name: "한미반도체", side: "sell", quantity: 20, price: 116_000, time: "10:10:00", venue: "krx" },
+        { orderNo: "T4B1", code: "035420", name: "NAVER", side: "buy", quantity: 5, price: 180_000, time: "10:05:00", venue: "krx" },
+        { orderNo: "T4B2", code: "035420", name: "NAVER", side: "buy", quantity: 5, price: 182_000, time: "10:15:00", venue: "krx" },
+        { orderNo: "T4S", code: "035420", name: "NAVER", side: "sell", quantity: 10, price: 178_000, time: "10:40:00", venue: "krx" },
+        { orderNo: "T5B1", code: "005380", name: "현대차", side: "buy", quantity: 5, price: 240_000, time: "11:40:00", venue: "krx" },
+        { orderNo: "T5B2", code: "005380", name: "현대차", side: "buy", quantity: 5, price: 236_000, time: "11:55:00", venue: "krx" },
+        { orderNo: "T5S", code: "005380", name: "현대차", side: "sell", quantity: 10, price: 230_000, time: "13:10:00", venue: "krx" },
+        { orderNo: "T6B", code: "064350", name: "현대로템", side: "buy", quantity: 20, price: 60_000, time: "13:40:00", venue: "krx" },
+        { orderNo: "T6S", code: "064350", name: "현대로템", side: "sell", quantity: 20, price: 59_000, time: "14:20:00", venue: "krx" },
+        { orderNo: "T7B", code: "012450", name: "한화에어로스페이스", side: "buy", quantity: 4, price: 350_000, time: "14:05:00", venue: "krx" },
+        { orderNo: "T7S", code: "012450", name: "한화에어로스페이스", side: "sell", quantity: 4, price: 358_000, time: "14:50:00", venue: "krx" },
+        { orderNo: "T8B", code: "328130", name: "루닛", side: "buy", quantity: 15, price: 54_000, time: "15:21:00", venue: "krx" },
+        { orderNo: "T8S", code: "328130", name: "루닛", side: "sell", quantity: 15, price: 54_800, time: "15:28:00", venue: "krx" },
+      ],
+    },
+  ];
+  seedJournalHistory(scenario, richDays);
+  await page.goto("/journal");
+
+  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 8건");
+  await expect(page.getByTestId("journal-chart-quad")).toBeVisible();
+  await expect(page.getByTestId("journal-where-style-auto-note")).toHaveCount(0);
+  await expect(page.getByTestId("journal-where-time-conclusion")).not.toBeEmpty();
+  await expect(page.getByTestId("journal-where-style-conclusion")).not.toBeEmpty();
+  await expect(page.getByTestId("journal-where-hold-conclusion")).not.toBeEmpty();
+
+  await page.getByTestId("journal-style-card-1").click();
+  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 2건");
+  await expect(page.getByTestId("journal-token-style")).toBeVisible();
+
+  await page.getByRole("group", { name: "진입방식 차트" }).getByRole("button", { name: "분포 스트립", exact: true }).click();
+  await expect(page.getByTestId("journal-chart-strip")).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 8건");
+
+  await page.getByTestId("journal-mirror-hold-1").click();
+  await expect(page.getByTestId("journal-token-hold")).toBeVisible();
 });
 
 test("/journal과 /journal/analytics 2페이지가 분리되어 오가며 날짜·행 클릭 시 복기로 점프한다", async ({ page, scenario }) => {

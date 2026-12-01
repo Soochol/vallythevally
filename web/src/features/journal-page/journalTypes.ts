@@ -26,6 +26,7 @@ export interface JournalPeriod {
 export interface JournalFilters {
   readonly slot: number | null;
   readonly pair: number | null;
+  readonly matrixCell: string | null;
   readonly hold: number | null;
   readonly ret: number | null;
   readonly style: number | null;
@@ -219,6 +220,7 @@ export const DEFAULT_TAGS = ["원칙준수", "돌파매매", "눌림목", "스�
 export const EMPTY_FILTERS: JournalFilters = {
   slot: null,
   pair: null,
+  matrixCell: null,
   hold: null,
   ret: null,
   style: null,
