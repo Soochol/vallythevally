@@ -1,0 +1,251 @@
+# 단일 사용자 기능 대 다중 사용자 경로 대조표 (초안)
+
+PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음")을 재기 위한 초안이다. 빈 칸을 어떻게 나눠 채울지는 결정을 받은 뒤 이 문서를 고친다.
+
+기준 커밋: `bolt/greenfield-v2-pr14d` (14bf357e). 화면 목록은 `web/src/features/*`, 호출 경로는 `web/src/api/*.ts`와 각 창의 `getJson`/`marketSocket` 호출을 grep으로 확인했다.
+
+## 읽는 법
+
+- 상태: **연결됨**(서버·웹 둘 다 있음) / **부분**(서버만 있거나 일부만 있음) / **빈 칸**(다중 사용자 경로 없음) / **운영자·해당 없음**.
+- `SR` = `crates/shared-reads/src/lib.rs` `Reads::router`(53~91행 부근에서 경로 등록, 재무는 `crates/server/src/financials/routes.rs`, ETF는 `server::reads::etf_routes`)
+- `DOC` = `crates/api/src/documents/mod.rs` `/v1/documents/{kind}[/{id}]`, 종류 `crates/contract/src/documents.rs` `DocumentKind` 6개(watchlists, screens, layouts, drawings, settings, heatmap_themes)
+- `GW` = `crates/contract/src/gateway.rs` `GatewayCall`(balance, holdings, open_orders, watch_account, unwatch_account, order, order_switch, lease, accounts, buying_power, fills, detach), 웹 어댑터 `web/src/gateway/orders.ts`
+- `HUB` = `crates/feed-hub`, 웹 라우팅 `web/src/feed/legacy.ts`(`hubFeedRoute`는 `trades`·`book`만, `hubBarRoute`는 통합 거래소 봉만)
+- 웹 어댑터 주의: `web/src`에서 `/v1/documents`를 부르는 코드는 한 줄도 없다(grep 확인). 사용자 문서는 지금도 `/api/layouts`·`/api/watchlists` 등 옛 경로를 그대로 부른다. 그래서 문서 행은 대부분 "부분"이다.
+- 확인 필요: 코드를 읽고도 단정하지 못한 행.
+
+## 1. 로그인·계정·감사
+
+| 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
+|---|---|---|---|
+| 로그인(Google/Naver)·세션 | `/api/account`, `/api/account/login`·`logout`·`refresh` | `/v1/auth/{provider}/start`·`callback`, `/v1/session`, `/v1/session/logout` (`crates/api/src/app.rs`), 웹 `web/src/public-mode/session.ts`, `features/landing/useLoginStart.ts` | 연결됨 |
+| 계정 삭제 | `/api/account/delete` | `DELETE /v1/account` (`app.rs`) | 연결됨 (웹 호출처 확인 필요) |
+| 최초 동기화·로컬 교체 | `/api/account/initial-sync`, `replace-local`, `sync` | 해당 없음(계정이 곧 문서 저장소, 동기화 개념 없음) | 운영자·해당 없음 |
+| 서버 모드 판별 | `/api/server-mode`, `/api/public-usage` | 해당 없음 | 운영자·해당 없음 |
+| 감사 기록 | (없음) | `/v1/audit`, `/internal/v1/audit` | 연결됨 (신규) |
+| 입장권 | (없음) | `POST /v1/tickets`, `/v1/device-key`, `/v1/ticket-key` | 연결됨 (신규) |
+
+## 2. 차트(`features/grid`, `chart/`, `jump`, `chart-settings`, `indicator-*`)
+
+| 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
+|---|---|---|---|
+| 실시간 봉(통합 거래소, 1~60분) | `/api/ws` `subscribe`(bar/confirmed) | HUB 분봉 채널 + `hubBarRoute` (`web/src/feed/legacy.ts`) | 연결됨 |
+| 실시간 일·주·월·분기·년봉 | `/api/ws` `subscribe` | HUB 분봉으로 합침, 시드는 REST `/api/bars?limit=1` | 부분 (시드 REST가 없음) |
+| 거래소별(KRX/NXT) 실시간 봉 | `/api/ws` `subscribe` venue | 없음(`docs/feed-hub.md`: 한투 수집은 거래소별 체결 없음) | 빈 칸 |
+| 과거 봉 페이지 | `GET /api/bars` | SR에 없음 | 빈 칸 |
+| 날짜 점프 | `GET /api/bars/jump` | SR에 없음 | 빈 칸 |
+| 재무 지표 오버레이 | `/api/symbols/{code}/financials`, `financial-source` | SR 재무(`TIKK_API_FINANCIAL_DB` 켰을 때) | 연결됨 |
+| 투자자 순매수 지표 | `/api/symbols/{code}/investor-net-shares` | SR에 없음 | 빈 칸 |
+| 틱 CVD·프로그램 시계열·체결 속도·외국계 거래원·매물대 | `/api/symbols/{code}/tick-cvd`, `program-series`, `tape-velocity`, `foreign-broker-series`, `volume-profile` | SR에 없음 | 빈 칸 |
+| 호가 합계·깊이 시계열 | `/api/symbols/{code}/quote-totals`, `quote-depth` | SR에 없음 | 빈 칸 |
+| 신규 호가벽 | `/api/symbols/{code}/fresh-walls`, ws `feed_fresh_wall` | 없음 | 빈 칸 |
+| 미시 이벤트 | `/api/symbols/{code}/micro-events` | 없음 | 빈 칸 |
+| 비교 종목 | `/api/bars` | SR에 없음 | 빈 칸 |
+| 지표 설정·보조 지표 연산 | 클라이언트(`indicators-wasm`) | 서버 경로 불필요 | 운영자·해당 없음 |
+| 지표·차트 설정 저장 | `/api/ui-state`, 레이아웃 | DOC `settings`, `layouts` | 부분 |
+
+## 3. 호가(`features/book`, `market-window`)
+
+| 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
+|---|---|---|---|
+| 실시간 호가 | `/api/ws` `subscribe_feed` book | HUB 호가 채널 + `hubFeedRoute` | 연결됨 |
+| 호가 초기 스냅샷(REST) | `GET /api/symbols/{code}/order-book` (`features/book/useBookFeed.ts:80`) | 없음. 허브 구독 스냅샷으로 대체 가능한지 확인 필요 | 빈 칸 (확인 필요) |
+| 예상 체결(동시호가·VI) | ws book `expected` | HUB 호가 프레임 `expected` (pr14b) | 연결됨 |
+| 시간외 합계 | ws `feed_after_hours` | 없음 | 빈 칸 |
+| 종목 일 요약·시세 정보 | `GET /api/symbols/{code}/day-summary` | SR에 없음 | 빈 칸 |
+| 펀더멘털(시세 정보 창) | `GET /api/symbols/{code}/fundamentals` | SR에 없음(`docs/shared-reads.md`: PR 14가 수집 쪽으로 옮김) | 빈 칸 |
+| VI 상태·VI 예상가 | ws `vi_snapshot`·`vi_update`·`vi_expected_snapshot` | SR `/api/market-overview/vi`(카드만, 오늘 관측일) | 부분 (종목별 실시간 VI 없음) |
+| 종목 정보·시세 REST | `GET /api/quotes?symbols=` | SR에 없음 | 빈 칸 |
+
+## 4. 체결(`features/trades`, `tape-matrix`, `whale`)
+
+| 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
+|---|---|---|---|
+| 실시간 체결 테이프 | `/api/ws` `subscribe_feed` trades | HUB 체결 채널 | 연결됨 |
+| 당일 체결 초기값 | `GET /api/symbols/{code}/trades` | 없음(`feed-hub.md`는 REST로 따로 받는다고만 적음) | 빈 칸 |
+| 더 오래된 체결 | `GET /api/symbols/{code}/trades/older` | 없음 | 빈 칸 |
+| 체결음 | 클라이언트(`onFeedTap`) | HUB 체결을 그대로 탐 | 연결됨 |
+| 체결 매트릭스 | `GET /api/symbols?q=`, ws trades | SR 검색 + HUB 체결 | 연결됨 (확인 필요: 종목 수 상한 200) |
+| 고래(대량 체결) | ws `subscribe_whales`, `whale_snapshot`·`whale_tick` | 없음 | 빈 칸 |
+
+## 5. 프로그램·거래원·미시(`program`, `brokers`, `order`의 micro)
+
+| 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
+|---|---|---|---|
+| 프로그램 실시간 | ws `subscribe_feed` program | 없음(허브는 trades·book뿐) | 빈 칸 |
+| 프로그램 당일 타임라인 | `GET /api/symbols/{code}/program-trades` | 없음 | 빈 칸 |
+| 거래원 실시간 | ws `subscribe_feed` brokers | 없음 | 빈 칸 |
+| 거래원 일자별 | `GET /api/symbols/{code}/brokers`, `brokers/days` | 없음 | 빈 칸 |
+| 미시 지표 피드(OFI 등) | ws `subscribe_feed` micro, `feed_ofi` | 없음 | 빈 칸 |
+| 투자자별 기록(`investors`) | `/api/symbols/{code}/investor-net-shares` | 없음 | 빈 칸 |
+
+## 6. 관심종목·검색·순위·스캐너
+
+| 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
+|---|---|---|---|
+| 관심종목 목록 저장 | `GET/PUT /api/watchlists` | DOC `watchlists` | 부분 (웹 어댑터 없음) |
+| 관심종목 실시간 시세 | ws `watch`, `quotes`, `watch_limited` | 없음(허브에 시세 채널 프레임 형식은 있으나 웹 라우팅 없음, 확인 필요) | 빈 칸 |
+| 관심종목 프로그램·고래 열 | `GET /api/watch/micro` | 없음 | 빈 칸 |
+| 종목 검색 | `GET /api/symbols?q=` | SR `/api/symbols` | 연결됨 |
+| 종목 정보 | `GET /api/symbols/{code}` | SR `/api/symbols/{code}` | 연결됨 |
+| 검색 미리보기 차트 | `GET /api/bars` | SR에 없음 | 빈 칸 |
+| 순위 창 | `POST /api/rankings` | SR `/api/rankings`(수집기가 미리 만든 조건만) | 부분 (임의 조건은 `not_prepared`) |
+| 스캐너(`scanner`) | 순위·`quotes` 조합 | SR 순위 + 시세 없음 | 부분 (확인 필요) |
+| 종목 끌어놓기·링크 색상 | 클라이언트 | `layouts` 문서에 담김 | 부분 |
+
+## 7. 스크리너(`screener`, `screen-dialog`)
+
+| 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
+|---|---|---|---|
+| 조건 실행 | `POST /api/screener/run` | SR(스크리너 사본 `TIKK_API_SCREENER_DB` 켰을 때) | 연결됨 |
+| 상태 | `GET /api/screener/status` | SR | 연결됨 |
+| 저장된 조건 | `/api/screens` | DOC `screens` | 부분 (웹 어댑터 없음) |
+| 업데이트·취소 | `POST /api/screener/update`, `update/cancel` | 없음(운영자 작업) | 운영자·해당 없음 |
+| 실행 한도(동시·계정당) | 공개 리스너 `shared_guard` | `docs/shared-reads.md`: 아직 없음 | 빈 칸 |
+
+## 8. 시장 페이지(`market-page`, `themes`)
+
+| 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
+|---|---|---|---|
+| 지수·업종·수급·거래대금·연속 | `/api/market-overview/{index,sectors,flow,turnover,streaks}` | SR 같은 경로 | 연결됨 |
+| 테마 | `/api/market-overview/themes` | SR | 연결됨 |
+| VI 발동 | `/api/market-overview/vi` | SR | 연결됨 |
+| 파생 카드 | `/api/market-overview/derived` | 없음(`shared-reads.md`: GET이 DB에 씀, PR 14 뒤) | 빈 칸 |
+| 프로 카드 | `/api/market-overview/pro` | 없음 | 빈 칸 |
+| 장중 수급 | `/api/market-overview/flow/intraday` | 없음 | 빈 칸 |
+| 키움 테마 순환 | `/api/kiwoom-themes`, `/api/kiwoom-themes/{code}` | 없음. 키움 테마는 공용 자료로만 있고 히트맵 읽기에 쓰임 | 빈 칸 |
+
+## 9. 히트맵(`heatmap-page`)
+
+| 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
+|---|---|---|---|
+| 보드 | `GET /api/heatmap/board` | SR(계정 `heatmap_themes` 문서 읽음) | 연결됨 |
+| 흐름 | `GET /api/heatmap/flow` | SR | 연결됨 |
+| 테마 편집·저장 | `GET/PUT /api/heatmap/themes` (`web/src/api/heatmapThemes.ts`) | DOC `heatmap_themes` | 부분 (웹 어댑터 없음, 문서가 비면 빈 테마) |
+| 키움 출처 보드 | `source=kiwoom` | SR(공용 자료 `kiwoomThemes`) | 연결됨 |
+| 테마 CLI(`heatmap-themes-cli`) | 운영자 도구 | 해당 없음 | 운영자·해당 없음 |
+
+## 10. ETF(`etf-page`)
+
+| 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
+|---|---|---|---|
+| 펀드 목록·상세·변경·이력·좌수·유사 | `/api/etf/funds…` | SR `etf_routes`(ETF 폴더 설정 시) | 연결됨 |
+| 종목별 보유 ETF | `/api/etf/stocks/{code}` | SR | 연결됨 |
+| 누적·자금 흐름 | `/api/etf/accumulation`, `/api/etf/flows` | SR | 연결됨 |
+| ETF 원자료 수집 | 기존 서버가 폴더에 모음 | `shared-reads.md`: 수집 데몬 이전은 PR 14 이후 | 부분 |
+
+## 11. 주문·계좌(`order`, `account`, `status`, `topbar`)
+
+| 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
+|---|---|---|---|
+| 계좌 목록·상태 | `/api/system/orders`, `/api/system/kiwoom` | GW `accounts` (`orders.ts` `status`) | 연결됨 |
+| 주문 스위치 | `PUT /api/system/orders` | GW `order_switch` | 연결됨 |
+| 계좌번호 확인 | `/api/trading/account-number`, `/api/system/orders/check-account` | GW `accounts` | 연결됨 |
+| 잔고·보유 | `/api/trading/balance` | GW `balance`, `holdings` | 연결됨 |
+| 미체결 | `/api/trading/open-orders` | GW `open_orders` | 연결됨 |
+| 신규·정정·취소·일괄 취소 | `/api/trading/commands/place`·`modify`·`cancel`·`cancel-batch` | GW `order` (서명 `signing.ts`) | 연결됨 |
+| 명령 목록·조회 확인 | `/api/trading/commands`, `commands/reconcile` | 브라우저 `localStorage` 명령 저장소(서버 저장 없음) | 부분 (기기를 바꾸면 사라짐) |
+| 주문 가능 금액 | `/api/trading/orderable` | GW `buying_power` (`orders.ts:309`) | 연결됨 (`docs/broker-gw.md`는 아직 "거절"이라고 적혀 있어 문서가 뒤처짐) |
+| 당일 체결 | `/api/trading/executions` | GW `fills` (`orders.ts:289`) | 연결됨 |
+| 계좌 실시간 알림 | ws `trading_account_changed` | GW `watch_account` | 연결됨 |
+| 미수 정책 | `PUT /api/system/orders/margin` | 없음, 웹이 "지원 안 함"으로 거절(`orderApi.ts`) | 빈 칸 |
+| 증권사 키 연결 | `/api/system/kiwoom/*` | 금고 출처 `web/src/vault/*` + `POST /v1/keys` (`docs/vault.md`) | 연결됨 (잠금 비밀번호는 아직 `unsupported`) |
+| 키 삭제 시 Actor 즉시 종료 | `/api/system/kiwoom/keys/{id}` | `docs/vault.md`: 아직 없음 | 빈 칸 |
+| 사용량·IP 확인·등록 IP | `/api/system/kiwoom/usage`, `ip-check`, `registered-ip` | 없음 | 빈 칸 (사용자 키 기준 필요, 확인 필요) |
+| 시세 출처(마켓 키) | `/api/system/market-source`, `market-key` | 공용 수집으로 대체 | 운영자·해당 없음 |
+| 실시간 재시작 | `/api/system/realtime/restart` | 해당 없음 | 운영자·해당 없음 |
+
+## 12. 매매일지(`journal-page`)
+
+| 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
+|---|---|---|---|
+| 체결 기간 기록 | `/api/trading/executions/history` | GW `fills`는 당일뿐 | 빈 칸 |
+| 체결 포렌식 | `/api/trading/executions/forensics` | 없음 | 빈 칸 |
+| 일지 속 캔들 차트 | `/api/bars`, `/api/bars/jump` | SR에 없음 | 빈 칸 |
+| 일지 메모·노트 | 서버 저장 여부 확인 필요 | DOC에 해당 종류 없음 | 빈 칸 (확인 필요) |
+
+## 13. 백테스트·전략·셋업(`backtest-page`, `setup-wizard`)
+
+| 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
+|---|---|---|---|
+| 백테스트 실행·추적·스윕 | `POST /api/backtest/run`·`trace`·`sweep` | 없음. `crates/backtest`는 있으나 `crates/api`·SR에 경로 없음(ADR 0061) | 빈 칸 |
+| 화면 결과로 백테스트 | `/api/backtest/from-screen` | 없음 | 빈 칸 |
+| VI 구간 조회 | `/api/backtest/vi` | 없음 | 빈 칸 |
+| 분봉 백테스트(브라우저 연산) | 클라이언트 + `/api/bars` | 연산은 클라이언트, 봉 시드 없음 | 부분 |
+| 전략 저장 | `/api/strategies` | ADR 0062의 `strategy` 문서 종류가 `DocumentKind`에 없음 | 빈 칸 |
+| 스크립트 도움(LLM) | `/api/script/assist` | 없음(ADR 0063) | 빈 칸 |
+| 셋업 내보내기·가져오기 | `/api/setup/export`, `import` | DOC로 대체 가능하나 웹 경로 없음 | 빈 칸 |
+| 최초 설정 마법사 | `/api/system/*`, `/api/account` | 금고 연결 + `/v1/session` | 부분 (확인 필요) |
+
+## 14. 사용자 저장물: 레이아웃·그리기·설정
+
+| 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
+|---|---|---|---|
+| 레이아웃 목록·저장 | `/api/layouts`, `/api/layouts/{id}` | DOC `layouts` | 부분 (웹 어댑터 없음) |
+| 화면 상태 | `/api/ui-state` | DOC `settings` (확인 필요) | 부분 |
+| 그리기 도구 | `/api/drawings`, `/api/drawings/{id}` (`chart/drawings/sync.ts`) | DOC `drawings` | 부분 |
+| 변경 알림(다른 탭) | ws `setup_changed` | `/v1/document-changes`, `/v1/document-events` | 부분 (웹 소비 없음) |
+| 테마·밀도·단축키 | 로컬 저장 | `settings` 문서 | 부분 (확인 필요) |
+
+## 15. 적립식(`accumulate-page`)·자동주문(`topbar`·`autoGuard`)·알림(`toast`)
+
+| 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
+|---|---|---|---|
+| 적립 규칙·설정·실행 기록 | `/api/accumulate*` | 없음. 서버가 때맞춰 주문해야 해서 키·임대를 서버가 쥐어야 함 | 빈 칸 |
+| 자동주문 규칙·마스터 | `/api/trading/auto-orders*`, ws `auto_order_*` | 없음 | 빈 칸 |
+| 알림·토스트 | 클라이언트, ws 이벤트 | GW 계좌 이벤트는 오지만 자동주문 이벤트 없음 | 부분 |
+| 임대(장 마감까지 유지) | (없음) | GW `lease` (`LeaseUntil`) — 웹 UI 연결 확인 필요 | 부분 (확인 필요) |
+
+## 16. 복기·수집(`book-replay`, `tick-replay`, `replay-core`, `premarket`, `collector-board`)
+
+| 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
+|---|---|---|---|
+| 호가 복기 | `/api/symbols/{code}/book-replay`, `span`, `meta`, `days` | 없음 | 빈 칸 |
+| 복기 체결·프로그램 | `/api/symbols/{code}/book-replay/trades`, `program` | 없음 | 빈 칸 |
+| 복기 접근 확인 | `/api/book-replay/access`, `catalog` | 없음 | 빈 칸 |
+| 틱 복기 | 위 복기 경로 + `/api/bars`, `quote-minutes` | 없음 | 빈 칸 |
+| 시초 전 비교·일 목록 | `/api/symbols/{code}/premarket/days`, `compare`, `/api/premarket/snapshot` | 없음 | 빈 칸 |
+| 수집 현황판 | `/api/collector/status`, `coverage`, `disk`, `access` | 해당 없음(수집기 운영자 화면) | 운영자·해당 없음 |
+| 수집 데몬 알림 | ws `collector_daemon` | 해당 없음 | 운영자·해당 없음 |
+| 연결 상태 표시줄 | ws `kiwoom_link`, `market_source`, `status`, `hello` | HUB `link`/`source` 메시지, GW `ConnectReply` | 부분 |
+
+---
+
+## 요약: 빈 칸 행을 채우는 일의 종류
+
+### A. 과거 자료를 REST로 읽는 길(SR 확장 또는 수집기 자료)
+가장 큰 덩어리다. 차트가 막힌다.
+- `GET /api/bars`, `/api/bars/jump` (차트·일지·검색 미리보기·비교 종목·백테스트 분봉이 모두 의존)
+- `/api/symbols/{code}/trades`, `trades/older`, `order-book`, `day-summary`, `/api/quotes`
+- `quote-totals`, `quote-depth`, `tick-cvd`, `program-series`, `tape-velocity`, `foreign-broker-series`, `volume-profile`, `fresh-walls`, `micro-events`, `investor-net-shares`, `program-trades`, `brokers`, `brokers/days`
+- 복기 계열 `book-replay/*`, 시초 전 `premarket/*`
+- `fundamentals`, 시장 개요 `derived`·`pro`·`flow/intraday`, `/api/kiwoom-themes*`
+
+### B. `/api/ws` 실시간 종류를 허브에 더 싣기
+- `program`, `brokers`, `micro` 피드, `feed_ofi`, `feed_after_hours`, `feed_fresh_wall`
+- 고래(`subscribe_whales`), 관심종목 시세(`watch`·`quotes`), 종목별 VI(`vi_*`)
+- 거래소별 봉(KRX/NXT)
+
+### C. 사용자 문서 종류와 웹 어댑터
+- 웹 어댑터: `watchlists`, `screens`, `layouts`, `drawings`, `settings`(ui-state), `heatmap_themes`는 서버(`DOC`)에 있으나 웹이 옛 `/api/*`를 부름
+- 새 종류: `strategy`(ADR 0062), 적립 규칙, 일지 메모(확인 필요)
+- 변경 알림(`document-events`)을 `setup_changed` 자리에 연결
+
+### D. 게이트웨이 호출 추가
+- 기간별 체결 이력, 포렌식(`executions/history`, `forensics`)
+- 미수 정책(`orders/margin`)
+- 키 삭제 때 Actor 즉시 종료(`api`가 `revoke`를 부르는 내부 경로)
+- 명령 목록의 서버 저장(지금은 `localStorage`)
+
+### E. 서버 쪽 스케줄러·임대 실행
+- 적립식, 자동주문: 브라우저가 닫힌 뒤에도 돌아야 하므로 게이트웨이의 `lease`와 서버 측 예약 실행이 필요
+- 백테스트 실행(`crates/backtest`를 `api`에 붙이기, 계정별 한도), 스크리너 실행 한도
+- 스크립트 도움(LLM) 호출과 사용량 한도
+
+### F. 운영자 전용·해당 없음(채울 필요 없음)
+- `/api/system/*`(키움 키·재시작·시장 출처), `/api/collector/*`, 스크리너 업데이트, 히트맵 테마 CLI, `/api/account/*` 동기화 계열, `/api/server-mode`, `/api/public-usage`
+
+## 집계(대략)
+
+- 표의 행 115개: 연결됨 34, 부분 21, 빈 칸 51, 운영자·해당 없음 9 (스크립트로 센 값).  행을 묶거나 쪼개는 방식에 따라 달라질 수 있다.
+- 확인 필요 행: 계정 삭제 웹 호출처, 호가 REST 스냅샷 필요 여부, 스캐너, `ui-state`와 `settings` 매핑, 일지 메모 저장, 임대 UI, 마법사, 사용량·IP 확인.
