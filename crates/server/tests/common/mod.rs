@@ -149,6 +149,11 @@ impl Server {
 
     pub fn logs(&self) -> String { String::from_utf8(self.output.0.lock().unwrap().clone()).unwrap() }
 
+    pub fn log_reader(&self) -> impl Fn() -> String + Send + Sync + 'static {
+        let output = self.output.clone();
+        move || String::from_utf8_lossy(&output.0.lock().unwrap()).into_owned()
+    }
+
     pub async fn addr(&self) -> SocketAddr {
         let mut address = self.address.clone();
         loop {
