@@ -8,13 +8,14 @@ const CELL_2 = "cell-2" as WindowId;
 
 const sample: JumpBadgeState = {
   date: "2026-02-25",
+  viewingDate: "2026-02-25",
   receiving: false,
   unadjustedDays: [],
   compareHidden: false,
 };
 
 afterEach(() => {
-  useJumpBadgeStore.setState({ byCell: {} });
+  useJumpBadgeStore.setState({ byCell: {}, calendarCellId: null });
 });
 
 describe("useJumpBadgeStore", () => {
@@ -27,7 +28,7 @@ describe("useJumpBadgeStore", () => {
     store.setJumpBadge(CELL_1, { ...sample });
     expect(useJumpBadgeStore.getState().byCell).toBe(firstMap);
 
-    store.setJumpBadge(CELL_2, { ...sample, date: "2026-02-24", receiving: true });
+    store.setJumpBadge(CELL_2, { ...sample, date: "2026-02-24", viewingDate: "2026-02-24", receiving: true });
     expect(useJumpBadgeStore.getState().byCell[CELL_1]).toEqual(sample);
     expect(useJumpBadgeStore.getState().byCell[CELL_2]?.date).toBe("2026-02-24");
 
@@ -37,5 +38,29 @@ describe("useJumpBadgeStore", () => {
 
     store.clearJumpBadge(CELL_2);
     expect(useJumpBadgeStore.getState().byCell).toEqual({});
+  });
+
+  test("달력 열림 상태를 토글하고 clearJumpBadge가 해당 창 달력을 함께 닫는다", () => {
+    const store = useJumpBadgeStore.getState();
+    expect(useJumpBadgeStore.getState().calendarCellId).toBeNull();
+
+    store.openCalendar(CELL_1);
+    expect(useJumpBadgeStore.getState().calendarCellId).toBe(CELL_1);
+
+    store.toggleCalendar(CELL_1);
+    expect(useJumpBadgeStore.getState().calendarCellId).toBeNull();
+
+    store.toggleCalendar(CELL_2);
+    expect(useJumpBadgeStore.getState().calendarCellId).toBe(CELL_2);
+
+    store.clearJumpBadge(CELL_1);
+    expect(useJumpBadgeStore.getState().calendarCellId).toBe(CELL_2);
+
+    store.clearJumpBadge(CELL_2);
+    expect(useJumpBadgeStore.getState().calendarCellId).toBeNull();
+
+    store.openCalendar(CELL_1);
+    store.closeCalendar();
+    expect(useJumpBadgeStore.getState().calendarCellId).toBeNull();
   });
 });

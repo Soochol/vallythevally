@@ -14,6 +14,7 @@ import { toChartTime } from "./time";
 
 let fakeTimes: number[] = [];
 let fakeRange: { from: number; to: number } | null = null;
+let rangeListeners: (() => void)[] = [];
 
 vi.mock("lightweight-charts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("lightweight-charts")>();
@@ -50,7 +51,7 @@ vi.mock("lightweight-charts", async (importOriginal) => {
       const timeScale = {
         getVisibleLogicalRange: () => fakeRange,
         setVisibleLogicalRange: (range: { from: number; to: number }) => { fakeRange = range; },
-        subscribeVisibleLogicalRangeChange: () => {},
+        subscribeVisibleLogicalRangeChange: (cb: () => void) => { rangeListeners.push(cb); },
         subscribeSizeChange: () => {},
         width: () => 600,
         height: () => 24,
@@ -162,6 +163,7 @@ function createHarness() {
 beforeEach(() => {
   fakeTimes = [];
   fakeRange = null;
+  rangeListeners = [];
   installDomShims();
   Object.defineProperty(document, "fonts", {
     value: { addEventListener: () => {}, removeEventListener: () => {}, ready: new Promise(() => {}) },
@@ -525,6 +527,160 @@ describe("ChartController 바로가기 점프 제어 흐름 회귀", () => {
     expect(h.statuses.at(-1)?.kind).toBe("ready");
     expect(fakeRange).not.toBeNull();
     expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-11-05T09:34:00")));
+    h.controller.dispose();
+  });
+
+  test("Q2: keepDateOnPeriodChange가 꺼져 있어도 분봉끼리 전환은 과거 날이면 바로가기 모드로 직행하고 오늘 과거 시각은 위치를 유지한다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    const bars5m = [
+      bar(kst("2026-11-06T14:00:00")),
+      bar(kst("2026-11-09T09:30:00")),
+      bar(kst("2026-11-09T14:55:00")),
+    ];
+    h.controller.apply(h.view("5m", { keepDateOnPeriodChange: false }));
+    h.normal.shift()!.resolve(pageOf("5m", bars5m));
+    await flush();
+
+    fakeRange = { from: 0, to: 1 };
+    h.controller.apply(h.view("1m", { keepDateOnPeriodChange: false }));
+    expect(h.jumps).toHaveLength(0);
+    expect(h.normal).toHaveLength(1);
+    const bars1mToday = [
+      bar(kst("2026-11-09T09:30:00")),
+      bar(kst("2026-11-09T09:34:00")),
+      bar(kst("2026-11-09T14:59:00")),
+    ];
+    h.normal.shift()!.resolve(pageOf("1m", bars1mToday));
+    await flush();
+    expect(h.controller.jumpBadgeState()).toBeNull();
+    expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-11-09T09:34:00")));
+
+    h.controller.apply(h.view("5m", { keepDateOnPeriodChange: false }));
+    h.normal.shift()!.resolve(pageOf("5m", bars5m));
+    await flush();
+
+    fakeRange = { from: 0, to: 0 };
+    h.controller.apply(h.view("1m", { keepDateOnPeriodChange: false }));
+    expect(h.jumps).toHaveLength(1);
+    expect(h.jumps[0]!.q).toMatchObject({ period: "1m", date: "2026-11-06" });
+    const past1m = [bar(kst("2026-11-06T14:00:00")), bar(kst("2026-11-06T14:04:00")), bar(kst("2026-11-06T15:30:00"))];
+    h.jumps.shift()!.resolve(jumpPage("1m", "2026-11-06", past1m, null));
+    await flush();
+    expect(h.controller.jumpBadgeState()?.date).toBe("2026-11-06");
+    expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-11-06T14:04:00")));
+    h.controller.dispose();
+  });
+
+  test("Q1: 바로가기 모드에서 더 이른 날로 끈 뒤 분봉 주기를 바꿔도 기준일 activeDate는 유지되고 viewingDate가 따라간다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    h.controller.apply(h.view("5m", { keepDateOnPeriodChange: false }));
+    h.normal.shift()!.resolve(pageOf("5m", [bar(kst("2026-11-09T14:55:00"))]));
+    await flush();
+
+    const entered = h.controller.jumpToDate("2026-11-05");
+    const multiDay5m = [
+      bar(kst("2026-11-03T10:00:00")),
+      bar(kst("2026-11-04T10:00:00")),
+      bar(kst("2026-11-05T15:25:00")),
+    ];
+    h.jumps.shift()!.resolve(jumpPage("5m", "2026-11-05", multiDay5m, null));
+    expect(await entered).toBe("moved");
+    expect(h.controller.jumpBadgeState()).toMatchObject({ date: "2026-11-05", viewingDate: "2026-11-05" });
+
+    fakeRange = { from: 0, to: 0 };
+    for (const listener of rangeListeners) listener();
+    expect(h.controller.jumpBadgeState()).toMatchObject({ date: "2026-11-05", viewingDate: "2026-11-03" });
+
+    h.controller.apply(h.view("1m", { keepDateOnPeriodChange: false }));
+    expect(h.jumps).toHaveLength(1);
+    expect(h.jumps[0]!.q).toMatchObject({ period: "1m", date: "2026-11-05" });
+    const page1 = [bar(kst("2026-11-05T15:29:00"))];
+    h.jumps.shift()!.resolve(jumpPage("1m", "2026-11-05", page1, page1[0]!.t));
+    await flush();
+
+    expect(h.jumps).toHaveLength(1);
+    expect(h.jumps[0]!.q).toMatchObject({ period: "1m", date: "2026-11-05", before: page1[0]!.t });
+    const page2 = [bar(kst("2026-11-03T10:00:00")), bar(kst("2026-11-03T10:04:00"))];
+    h.jumps.shift()!.resolve(jumpPage("1m", "2026-11-05", page2, null));
+    await flush();
+
+    expect(h.controller.jumpBadgeState()).toMatchObject({ date: "2026-11-05", viewingDate: "2026-11-03" });
+    expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-11-03T10:04:00")));
+    h.controller.dispose();
+  });
+
+  test("Q3: stepJumpDate는 실시간에서 전 거래일 바로가기 모드로 진입하고 오늘에 닿으면 실시간으로 돌아온다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    const normalBars = [
+      bar(kst("2026-11-06T15:25:00")),
+      bar(kst("2026-11-09T14:55:00")),
+    ];
+    h.controller.apply(h.view("5m", { keepDateOnPeriodChange: false }));
+    h.normal.shift()!.resolve(pageOf("5m", normalBars));
+    await flush();
+
+    expect(await h.controller.stepJumpDate(1)).toEqual({ date: "2026-11-09", outcome: "noop" });
+
+    const prevStep = h.controller.stepJumpDate(-1);
+    expect(h.jumps).toHaveLength(1);
+    expect(h.jumps[0]!.q).toMatchObject({ period: "5m", date: "2026-11-06" });
+    h.jumps.shift()!.resolve(jumpPage("5m", "2026-11-06", [bar(kst("2026-11-06T15:25:00"))], null));
+    expect(await prevStep).toEqual({ date: "2026-11-06", outcome: "moved" });
+    expect(h.controller.jumpBadgeState()?.date).toBe("2026-11-06");
+
+    const nextStep = await h.controller.stepJumpDate(1);
+    expect(nextStep).toEqual({ date: "2026-11-09", outcome: "live" });
+    expect(h.controller.jumpBadgeState()).toBeNull();
+    expect(h.normal).toHaveLength(1);
+    h.normal.shift()!.resolve(pageOf("5m", normalBars));
+    await flush();
+    expect(h.statuses.at(-1)?.kind).toBe("ready");
+    h.controller.dispose();
+  });
+
+  test("jumpToDate는 일반 봉에 이미 있는 과거 날짜도 바로가기 모드로 진입하고 오늘 날짜는 모드를 끝낸다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    const normalBars = [
+      bar(kst("2026-11-06T15:25:00")),
+      bar(kst("2026-11-09T14:55:00")),
+    ];
+    h.controller.apply(h.view("5m"));
+    h.normal.shift()!.resolve(pageOf("5m", normalBars));
+    await flush();
+
+    const enter = h.controller.jumpToDate("2026-11-06");
+    expect(h.jumps).toHaveLength(1);
+    expect(h.jumps[0]!.q).toMatchObject({ period: "5m", date: "2026-11-06" });
+    h.jumps.shift()!.resolve(jumpPage("5m", "2026-11-06", [bar(kst("2026-11-06T15:25:00"))], null));
+    expect(await enter).toBe("moved");
+    expect(h.controller.jumpBadgeState()?.date).toBe("2026-11-06");
+
+    expect(await h.controller.jumpToDate("2026-11-09")).toBe("live");
+    expect(h.controller.jumpBadgeState()).toBeNull();
+    expect(h.normal).toHaveLength(1);
+    h.controller.dispose();
+  });
+
+  test("휴장일 점프 뒤 stepJumpDate(-1)은 실제 마지막 봉 날짜 기준으로 한 거래일 더 내려간다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    h.controller.apply(h.view("5m"));
+    h.normal.shift()!.resolve(pageOf("5m", [bar(kst("2026-11-09T14:55:00"))]));
+    await flush();
+
+    const holiday = h.controller.jumpToDate("2026-11-05");
+    h.jumps.shift()!.resolve(jumpPage("5m", "2026-11-05", [bar(kst("2026-11-04T15:25:00"))], null));
+    expect(await holiday).toBe("previous");
+
+    const stepBack = h.controller.stepJumpDate(-1);
+    expect(h.jumps).toHaveLength(1);
+    expect(h.jumps[0]!.q).toMatchObject({ period: "5m", date: "2026-11-03" });
+    h.jumps.shift()!.resolve(jumpPage("5m", "2026-11-03", [bar(kst("2026-11-03T15:25:00"))], null));
+    expect(await stepBack).toEqual({ date: "2026-11-03", outcome: "moved" });
     h.controller.dispose();
   });
 });
