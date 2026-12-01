@@ -1,5 +1,6 @@
 import type { EntryContext } from "../../api/generated/EntryContext";
 import type { EntryContextState } from "../../api/generated/EntryContextState";
+import type { EntrySource } from "../../api/generated/EntrySource";
 import {
   PATTERN_CONDITIONS,
   type PatternAxisId,
@@ -24,6 +25,11 @@ const BIG_CANDLE = 0.07;
 const PULLBACK = 1.01;
 const GAP_UP = 0.03;
 const TRILLION = 1e12;
+const STRONG_INFLOW = 5;
+const INFLOW = 1;
+const ACCELERATION = 1.5;
+const LAST_WINDOW_MINUTES = 10;
+const PREVIOUS_WINDOW_MINUTES = 30;
 const HUNDRED_MILLION = 1e8;
 
 export function entryKeyOf(day: string, orderNo: string, code: string): string {
@@ -111,25 +117,133 @@ function indexTrend(ctx: EntryContext): string | null {
   return rising ? "20일선 아래 · 반등" : "20일선 아래 · 하락";
 }
 
+export interface EntryReadings {
+  readonly lowSeen: number;
+  readonly position: number | null;
+  readonly change: number | null;
+  readonly programShare: number | null;
+  readonly volumeRatio: number | null;
+  readonly prevVolumeRatio: number | null;
+  readonly indexChange: number | null;
+}
+
+const PRECISION = 1e9;
+
+function steady(value: number): number {
+  return Math.round(value * PRECISION) / PRECISION;
+}
+
+function ratio(top: number | null, bottom: number | null): number | null {
+  return top !== null && bottom !== null && bottom > 0 ? steady(top / bottom) : null;
+}
+
+export function readEntry(ctx: EntryContext): EntryReadings {
+  const p = ctx.price;
+  const intraday = ctx.intraday.state === "measured" ? ctx.intraday : null;
+  const high = intraday?.highToEntry ?? null;
+  const low = intraday?.lowToEntry ?? null;
+  const programShare =
+    ctx.flow.state === "measured"
+      ? ratio(ctx.flow.programNetWonToEntry, intraday?.valueWonToEntry ?? null)
+      : ctx.flow.state === "approximate"
+        ? ratio(ctx.flow.programNetWonDay, ctx.flow.valueWonDay)
+        : null;
+  return {
+    lowSeen: low ?? Math.min(p, ctx.daily.dayOpen ?? p),
+    position: high !== null && low !== null ? (high > low ? ((p - low) / (high - low)) * 100 : 50) : null,
+    change: usable(ctx.daily.state) && ctx.daily.prevClose !== null && ctx.daily.prevClose > 0 ? steady(((p - ctx.daily.prevClose) / ctx.daily.prevClose) * 100) : null,
+    programShare: programShare === null ? null : steady(programShare * 100),
+    volumeRatio: ctx.volume.intradayState === "measured" ? ratio(ctx.volume.volumeToEntry, ctx.volume.prevVolumeToSameTime) : null,
+    prevVolumeRatio: ctx.volume.state === "measured" ? ratio(ctx.volume.prevVolume, ctx.volume.avgVolume20d) : null,
+    indexChange: ctx.market.intradayState === "measured" ? ctx.market.indexChangePctAtEntry : null,
+  };
+}
+
+function positionBin(position: number | null): string | null {
+  if (position === null) return null;
+  return ["저점권 0–20", "20–40", "중단 40–60", "60–80", "고점권 80–100"][Math.min(4, Math.max(0, Math.floor(position / 20)))] ?? null;
+}
+
+function vwapBin(ctx: EntryContext): string | null {
+  const open = ctx.daily.dayOpen;
+  const vwap = ctx.intraday.state === "measured" ? ctx.intraday.vwapToEntry : null;
+  if (open === null || vwap === null) return null;
+  return `시가${ctx.price >= open ? "↑" : "↓"} · VWAP${ctx.price >= vwap ? "↑" : "↓"}`;
+}
+
+function changeBin(change: number | null): string | null {
+  if (change === null) return null;
+  if (change < 0) return "하락 중";
+  if (change < 3) return "0~3%";
+  if (change < 7) return "3~7%";
+  if (change < 15) return "7~15%";
+  return "15% 이상";
+}
+
+function programBin(share: number | null): string | null {
+  if (share === null) return null;
+  if (share >= STRONG_INFLOW) return "강한 유입";
+  if (share >= INFLOW) return "유입";
+  return share >= -INFLOW ? "중립" : "유출";
+}
+
+function accelerationBin(ctx: EntryContext): string | null {
+  const { programNetWonLast10m: last, programNetWonPrev30m: previous } = ctx.flow;
+  if (ctx.flow.state !== "measured" || last === null || previous === null) return null;
+  const recent = last / LAST_WINDOW_MINUTES;
+  const before = previous / PREVIOUS_WINDOW_MINUTES;
+  if (recent > 0) return recent > Math.max(before, 0) * ACCELERATION ? "유입 가속" : "유입 유지";
+  return before > 0 ? "매도 전환" : "유출 지속";
+}
+
+function volumeBin(volumeRatio: number | null): string | null {
+  if (volumeRatio === null) return null;
+  if (volumeRatio >= 5) return "5배 이상";
+  if (volumeRatio >= 2) return "2~5배";
+  return volumeRatio >= 1 ? "1~2배" : "전일보다 적음";
+}
+
+function prevVolumeBin(prevVolumeRatio: number | null): string | null {
+  if (prevVolumeRatio === null) return null;
+  if (prevVolumeRatio >= 3) return "폭증 3배 이상";
+  if (prevVolumeRatio >= 1.5) return "증가 1.5~3배";
+  return prevVolumeRatio >= 0.5 ? "평소 수준" : "급감 0.5배 미만";
+}
+
+function indexChangeBin(indexChange: number | null): string | null {
+  if (indexChange === null) return null;
+  if (indexChange >= 1) return "강세 +1% 이상";
+  if (indexChange >= 0) return "강보합 0~+1%";
+  return indexChange > -1 ? "약보합 −1~0%" : "급락 −1% 이하";
+}
+
 export function classifyEntry(ctx: EntryContext): PatternBins {
   const bins = new Map<PatternConditionId, string>();
   const put = (id: PatternConditionId, bin: string | null) => {
     if (bin !== null) bins.set(id, bin);
   };
   const p = ctx.price;
+  const read = readEntry(ctx);
   if (usable(ctx.daily.state)) {
-    const lowSeen = Math.min(p, ctx.daily.dayOpen ?? p);
     put("align", align(p, ctx.daily.ma5, ctx.daily.ma20, ctx.daily.ma60, ctx.daily.ma120));
-    put("maPos", maPosition(ctx, lowSeen));
-    put("vp", valueArea(ctx, lowSeen));
+    put("maPos", maPosition(ctx, read.lowSeen));
+    put("vp", valueArea(ctx, read.lowSeen));
     put("high", highDistance(p, ctx.daily.high52w, ctx.daily.low52w));
     put("pat", candlePattern(ctx));
   }
+  put("pos", positionBin(read.position));
+  put("vwap", vwapBin(ctx));
+  put("chg", changeBin(read.change));
+  put("prog", programBin(read.programShare));
+  put("accel", accelerationBin(ctx));
   if (ctx.size.state !== "symbol_not_collected") {
     put("cap", capBin(ctx.size.marketCapWon));
     put("tv", valueBin(ctx.size.avgValueWon20d));
     if (ctx.size.market !== null) put("board", ctx.size.market === "kospi" ? "코스피" : "코스닥");
   }
+  put("rvol", volumeBin(read.volumeRatio));
+  put("pvol", prevVolumeBin(read.prevVolumeRatio));
+  put("idx", indexChangeBin(read.indexChange));
   if (usable(ctx.market.state)) put("itrend", indexTrend(ctx));
   return bins;
 }
@@ -245,20 +359,50 @@ export function buildAxisConclusion(tables: readonly PatternConditionTable[]): r
   return segments;
 }
 
+export type CoverageNote = "young" | "held" | "broker" | "daily" | "retention" | "before" | "pending";
+
 export interface AxisCoverage {
   readonly total: number;
   readonly measured: number;
   readonly unmatched: number;
-  readonly held: number;
-  readonly young: number;
+  readonly notes: Readonly<Partial<Record<CoverageNote, number>>>;
 }
+
+function axisStatus(axis: PatternAxisId, ctx: EntryContext): { readonly state: EntryContextState; readonly source: EntrySource | null } {
+  switch (axis) {
+    case "daily":
+      return { state: ctx.daily.state, source: null };
+    case "intra":
+      return { state: ctx.intraday.state, source: ctx.intraday.source };
+    case "flow":
+      return { state: ctx.flow.state, source: ctx.flow.source };
+    case "size":
+      return { state: ctx.size.state, source: null };
+    case "volume":
+      return { state: ctx.volume.intradayState, source: ctx.volume.source };
+    case "market":
+      return { state: ctx.market.intradayState, source: ctx.market.source };
+  }
+}
+
+const STATE_NOTES: Partial<Record<EntryContextState, CoverageNote>> = {
+  insufficient_history: "young",
+  price_basis_mismatch: "held",
+  out_of_retention: "retention",
+  before_collection: "before",
+  pending: "pending",
+};
+
+const SOURCE_NOTES: Partial<Record<EntrySource, CoverageNote>> = {
+  broker_minute: "broker",
+  daily: "daily",
+};
 
 export function axisCoverage(axis: PatternAxisId, trades: readonly JournalTrade[], readings: ReadonlyMap<string, PatternReading>): AxisCoverage {
   const conditions = PATTERN_CONDITIONS.filter((condition) => condition.axis === axis);
   let measured = 0;
   let unmatched = 0;
-  let held = 0;
-  let young = 0;
+  const notes: Partial<Record<CoverageNote, number>> = {};
   for (const trade of trades) {
     const reading = readings.get(trade.id);
     if (reading === undefined) {
@@ -266,11 +410,11 @@ export function axisCoverage(axis: PatternAxisId, trades: readonly JournalTrade[
       continue;
     }
     if (conditions.some((condition) => reading.bins.has(condition.id))) measured += 1;
-    const state = axis === "daily" ? reading.context.daily.state : axis === "size" ? reading.context.size.state : reading.context.market.state;
-    if (state === "price_basis_mismatch") held += 1;
-    if (state === "insufficient_history") young += 1;
+    const status = axisStatus(axis, reading.context);
+    const note = STATE_NOTES[status.state] ?? (status.source !== null ? SOURCE_NOTES[status.source] : undefined);
+    if (note !== undefined) notes[note] = (notes[note] ?? 0) + 1;
   }
-  return { total: trades.length, measured, unmatched, held, young };
+  return { total: trades.length, measured, unmatched, notes };
 }
 
 export interface PatternStripPoint {
@@ -294,6 +438,20 @@ export const PATTERN_STRIPS: Readonly<Record<PatternAxisId, PatternStripSpec>> =
     log: false,
     valueOf: (ctx) => (ctx.daily.ma20 !== null && usable(ctx.daily.state) ? (ctx.price / ctx.daily.ma20 - 1) * 100 : null),
   },
+  intra: {
+    name: "당일 고저 대비 진입 위치",
+    unit: "%",
+    ticks: [0, 20, 40, 60, 80, 100],
+    log: false,
+    valueOf: (ctx) => readEntry(ctx).position,
+  },
+  flow: {
+    name: "프로그램 순매수 ÷ 거래대금",
+    unit: "%",
+    ticks: [-10, -5, 0, 5, 10, 15],
+    log: false,
+    valueOf: (ctx) => readEntry(ctx).programShare,
+  },
   size: {
     name: "시가총액",
     unit: "조",
@@ -301,12 +459,19 @@ export const PATTERN_STRIPS: Readonly<Record<PatternAxisId, PatternStripSpec>> =
     log: true,
     valueOf: (ctx) => (ctx.size.marketCapWon !== null && ctx.size.marketCapWon > 0 ? ctx.size.marketCapWon / TRILLION : null),
   },
+  volume: {
+    name: "전일 동시간 대비 거래량",
+    unit: "배",
+    ticks: [0.25, 0.5, 1, 2, 5, 10, 20],
+    log: true,
+    valueOf: (ctx) => readEntry(ctx).volumeRatio,
+  },
   market: {
-    name: "지수 전일 종가의 20일선 이격도",
+    name: "진입 시점 지수 등락률",
     unit: "%",
-    ticks: [-6, -3, 0, 3, 6],
+    ticks: [-3, -2, -1, 0, 1, 2, 3],
     log: false,
-    valueOf: (ctx) => (ctx.market.indexPrevClose !== null && ctx.market.indexMa20 !== null ? (ctx.market.indexPrevClose / ctx.market.indexMa20 - 1) * 100 : null),
+    valueOf: (ctx) => readEntry(ctx).indexChange,
   },
 };
 

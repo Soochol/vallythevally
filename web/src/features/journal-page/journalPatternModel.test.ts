@@ -19,6 +19,9 @@ function context(overrides: {
   readonly daily?: Partial<EntryContext["daily"]>;
   readonly size?: Partial<EntryContext["size"]>;
   readonly market?: Partial<EntryContext["market"]>;
+  readonly volume?: Partial<EntryContext["volume"]>;
+  readonly intraday?: Partial<EntryContext["intraday"]>;
+  readonly flow?: Partial<EntryContext["flow"]>;
   readonly day?: string;
   readonly orderNo?: string;
   readonly code?: string;
@@ -54,8 +57,10 @@ function context(overrides: {
       ...overrides.daily,
     },
     size: { state: "measured", marketCapWon: 2e12, capBasis: "current_shares", avgValueWon20d: 5e10, market: "kospi", ...overrides.size },
-    volume: { state: "measured", prevVolume: 1_000, avgVolume20d: 900 },
-    market: { state: "measured", indexCode: "001", indexPrevClose: 2_600, indexMa20: 2_550, indexMa5: 2_590, indexMa5Prev: 2_580, ...overrides.market },
+    volume: { state: "measured", prevVolume: 1_000, avgVolume20d: 900, intradayState: "pending", source: null, volumeToEntry: null, prevVolumeToSameTime: null, ...overrides.volume },
+    market: { state: "measured", indexCode: "001", indexPrevClose: 2_600, indexMa20: 2_550, indexMa5: 2_590, indexMa5Prev: 2_580, intradayState: "pending", source: null, indexChangePctAtEntry: null, ...overrides.market },
+    intraday: { state: "pending", source: null, highToEntry: null, lowToEntry: null, vwapToEntry: null, valueWonToEntry: null, ...overrides.intraday },
+    flow: { state: "pending", source: null, programNetWonToEntry: null, programNetWonLast10m: null, programNetWonPrev30m: null, programNetWonDay: null, valueWonDay: null, ...overrides.flow },
   };
 }
 
@@ -71,8 +76,49 @@ describe("classifyEntry", () => {
       cap: "중대형 1~10조",
       tv: "300~1,000억",
       board: "코스피",
+      pvol: "평소 수준",
+      chg: "0~3%",
       itrend: "20일선 위 · 상승",
     });
+  });
+
+  it("분봉·수급·거래량·지수 당일 등락은 진입 시점까지의 값으로 나눈다", () => {
+    const bins = classifyEntry(
+      context({
+        intraday: { state: "measured", source: "collected", highToEntry: 10_200, lowToEntry: 9_600, vwapToEntry: 10_050, valueWonToEntry: 5e9 },
+        flow: { state: "measured", source: "collected", programNetWonToEntry: 3e8, programNetWonLast10m: 4e7, programNetWonPrev30m: 3e7 },
+        volume: { intradayState: "measured", source: "collected", volumeToEntry: 3_000, prevVolumeToSameTime: 1_000 },
+        market: { intradayState: "measured", source: "collected", indexChangePctAtEntry: -1.2 },
+      }),
+    );
+    expect(bins.get("pos")).toBe("60–80");
+    expect(bins.get("vwap")).toBe("시가↑ · VWAP↓");
+    expect(bins.get("prog")).toBe("강한 유입");
+    expect(bins.get("accel")).toBe("유입 가속");
+    expect(bins.get("rvol")).toBe("2~5배");
+    expect(bins.get("idx")).toBe("급락 −1% 이하");
+    expect(bins.get("maPos")).toBe("20일선 지지");
+  });
+
+  it("문턱 값은 규칙 글대로 경계를 포함한다", () => {
+    expect(classifyEntry(context({ price: 115, daily: { prevClose: 100 } })).get("chg")).toBe("15% 이상");
+    expect(classifyEntry(context({ price: 138, daily: { prevClose: 120 } })).get("chg")).toBe("15% 이상");
+    const flat = classifyEntry(context({ intraday: { state: "measured", source: "collected", highToEntry: 10_100, lowToEntry: 9_900, vwapToEntry: 10_000, valueWonToEntry: 1e9 }, flow: { state: "measured", source: "collected", programNetWonToEntry: -1e7, programNetWonLast10m: 0, programNetWonPrev30m: 0 } }));
+    expect(flat.get("prog")).toBe("중립");
+  });
+
+  it("못 잰 이유가 있으면 채운 출처보다 그 이유로 센다", () => {
+    const trades = roundTrips(1, 1);
+    const ctx = context({ orderNo: trades[0]!.buys[0]!.orderNo, code: trades[0]!.code, volume: { intradayState: "insufficient_history", source: "broker_minute", volumeToEntry: 500, prevVolumeToSameTime: null } });
+    expect(axisCoverage("volume", trades, buildPatternReadings(trades, [ctx])).notes).toEqual({ young: 1 });
+  });
+
+  it("일 단위 수급은 강도만 재고 진입 직전 수급은 재지 않는다", () => {
+    const bins = classifyEntry(context({ flow: { state: "approximate", source: "daily", programNetWonDay: -5e8, valueWonDay: 1e10 } }));
+    expect(bins.get("prog")).toBe("유출");
+    expect(bins.has("accel")).toBe(false);
+    const turning = classifyEntry(context({ flow: { state: "measured", source: "collected", programNetWonToEntry: 0, programNetWonLast10m: -1e6, programNetWonPrev30m: 3e7 } }));
+    expect(turning.get("accel")).toBe("매도 전환");
   });
 
   it("이평선 자리는 위에서부터 먼저 맞는 규칙을 고른다", () => {
@@ -106,6 +152,8 @@ describe("classifyEntry", () => {
     expect(classifyEntry(context({ size: { marketCapWon: 1e13, avgValueWon20d: 1e11, market: "kosdaq" } })).get("cap")).toBe("대형 10조 이상");
     expect(classifyEntry(context({ size: { marketCapWon: 1e13, avgValueWon20d: 1e11, market: "kosdaq" } })).get("tv")).toBe("1,000억 이상");
     expect(classifyEntry(context({ size: { market: "kosdaq" } })).get("board")).toBe("코스닥");
+    expect(classifyEntry(context({ volume: { prevVolume: 3_000, avgVolume20d: 1_000 } })).get("pvol")).toBe("폭증 3배 이상");
+    expect(classifyEntry(context({ volume: { prevVolume: 400, avgVolume20d: 1_000 } })).get("pvol")).toBe("급감 0.5배 미만");
     expect(classifyEntry(context({ size: { marketCapWon: 2.9e11, avgValueWon20d: 9e9 } })).get("cap")).toBe("소형 3천억 미만");
   });
 
@@ -123,7 +171,7 @@ describe("classifyEntry", () => {
     expect(young.has("align")).toBe(false);
     expect(young.has("vp")).toBe(false);
     expect(young.get("maPos")).toBe("5일선 위 추세");
-    const unknown = classifyEntry(context({ daily: { state: "symbol_not_collected" }, size: { state: "symbol_not_collected", marketCapWon: null, avgValueWon20d: null, market: null }, market: { state: "symbol_not_collected" } }));
+    const unknown = classifyEntry(context({ daily: { state: "symbol_not_collected" }, size: { state: "symbol_not_collected", marketCapWon: null, avgValueWon20d: null, market: null }, market: { state: "symbol_not_collected" }, volume: { state: "symbol_not_collected" } }));
     expect(unknown.size).toBe(0);
   });
 });
@@ -178,7 +226,8 @@ describe("집계와 거르기", () => {
       ["코스피", 6, 75],
       ["코스닥", 2, 25],
     ]);
-    expect(axisCoverage("size", trades, readings)).toEqual({ total: 10, measured: 8, unmatched: 2, held: 0, young: 0 });
+    expect(axisCoverage("size", trades, readings)).toEqual({ total: 10, measured: 8, unmatched: 2, notes: {} });
+    expect(axisCoverage("intra", trades, readings)).toEqual({ total: 10, measured: 8, unmatched: 2, notes: { pending: 8 } });
   });
 
   it(`요약과 결론은 표본 ${PATTERN_MIN_TRADES}건 이상인 구간만 견준다`, () => {

@@ -1,6 +1,7 @@
 mod accounts;
 pub mod auto_orders;
 mod entry_context;
+mod entry_intraday;
 pub mod forensics;
 mod history;
 mod journal;
@@ -34,3 +35,5 @@ mod kis_tests;
 mod tests;
 #[cfg(test)]
 mod entry_context_tests;
+#[cfg(test)]
+mod entry_intraday_tests;

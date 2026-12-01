@@ -272,7 +272,7 @@ fn fnv1a_bytes(mut hash: u64, bytes: &[u8]) -> u64 {
     hash
 }
 
-fn parse_fill_time(raw: &str) -> Option<TimeOfDay> {
+pub(super) fn parse_fill_time(raw: &str) -> Option<TimeOfDay> {
     let digits: String = raw.chars().filter(char::is_ascii_digit).collect();
     if digits.len() < 6 {
         return None;

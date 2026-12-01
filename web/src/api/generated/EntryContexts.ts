@@ -2,4 +2,4 @@
 import type { EntryContext } from "./EntryContext";
 import type { KstDate } from "./KstDate";
 
-export type EntryContexts = { accountRef: string, from: KstDate, to: KstDate, items: Array<EntryContext>, };
+export type EntryContexts = { accountRef: string, from: KstDate, to: KstDate, items: Array<EntryContext>, pendingDays: number, };
