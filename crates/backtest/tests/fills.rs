@@ -1,0 +1,148 @@
+use backtest::{Date, ExitReason, Report, Stock, Strategy};
+
+struct Owned {
+    code: String,
+    days: Vec<u32>,
+    open: Vec<f64>,
+    high: Vec<f64>,
+    low: Vec<f64>,
+    close: Vec<f64>,
+    volume: Vec<f64>,
+    value: Vec<f64>,
+}
+
+impl Owned {
+    fn new(code: &str, rows: &[(f64, f64, f64, f64)]) -> Owned {
+        Owned::from_days(code, (0..rows.len() as u32).collect(), rows)
+    }
+
+    fn from_days(code: &str, days: Vec<u32>, rows: &[(f64, f64, f64, f64)]) -> Owned {
+        Owned {
+            code: code.to_string(),
+            days,
+            open: rows.iter().map(|r| r.0).collect(),
+            high: rows.iter().map(|r| r.1).collect(),
+            low: rows.iter().map(|r| r.2).collect(),
+            close: rows.iter().map(|r| r.3).collect(),
+            volume: vec![1_000.0; rows.len()],
+            value: rows.iter().map(|r| r.3 * 1_000.0).collect(),
+        }
+    }
+
+    fn stock(&self) -> Stock<'_> {
+        Stock { code: &self.code, days: &self.days, open: &self.open, high: &self.high, low: &self.low, close: &self.close, volume: &self.volume, value: &self.value }
+    }
+}
+
+fn calendar_from(year: u32, len: usize) -> Vec<Date> {
+    let start = Date::from_ymd(year, 1, 1).unwrap().ordinal();
+    (0..len as i64).map(|i| civil(start + i)).collect()
+}
+
+fn civil(ordinal: i64) -> Date {
+    let z = ordinal + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    Date::from_ymd(y as u32, m as u32, d as u32).unwrap()
+}
+
+fn strategy(source: &str) -> Strategy {
+    let program = script::compile(source).unwrap_or_else(|e| panic!("{}", e.iter().map(|d| d.to_string()).collect::<Vec<_>>().join("\n")));
+    Strategy::new(program).unwrap()
+}
+
+fn run_in(year: u32, source: &str, stocks: &[Owned]) -> Report {
+    let len = stocks.iter().flat_map(|s| s.days.iter()).max().map_or(0, |d| *d as usize + 1);
+    let views: Vec<Stock> = stocks.iter().map(Owned::stock).collect();
+    backtest::run(&strategy(source), &calendar_from(year, len), &views).unwrap()
+}
+
+fn run(source: &str, stocks: &[Owned]) -> Report {
+    run_in(2024, source, stocks)
+}
+
+const NO_COSTS: &str = "costs(commission=0, slippage=0, tax=0)\nfills(volume_share=100)\n";
+
+fn flat(price: f64) -> (f64, f64, f64, f64) {
+    (price, price, price, price)
+}
+
+#[test]
+fn no_buy_on_a_bar_locked_at_the_upper_limit() {
+    let rows = [flat(100.0), (100.0, 101.0, 99.0, 100.0), flat(130.0), (131.0, 140.0, 125.0, 135.0)];
+    let report = run(&format!("strategy(\"t\", capital=100000)\nbuy(when=close > 0, max_positions=1)\n{NO_COSTS}"), &[Owned::new("A", &rows)]);
+    let first = &report.simulation.trades[0];
+    assert_eq!((first.entry_date, first.entry_price), (calendar_from(2024, 4)[1], 100.0), "1일 시가에 산다");
+    let locked = run(&format!("strategy(\"t\", capital=100000)\nbuy(when=close == 101, max_positions=1)\n{NO_COSTS}"), &[Owned::new("A", &[flat(100.0), (100.0, 101.0, 99.0, 101.0), flat(131.3), (131.0, 140.0, 125.0, 135.0)])]);
+    assert!(locked.simulation.trades.is_empty(), "2일은 전 봉(101) 대비 +30%에 고가 = 저가라 상한가에 갇혀 사지 않는다: {:?}", locked.simulation.trades);
+    let off = run("strategy(\"t\", capital=100000)\nbuy(when=close == 101, max_positions=1)\ncosts(commission=0, slippage=0, tax=0)\nfills(volume_share=100, price_limits=False)\n", &[Owned::new("A", &[flat(100.0), (100.0, 101.0, 99.0, 101.0), flat(131.3), (131.0, 140.0, 125.0, 135.0)])]);
+    assert_eq!(off.simulation.trades[0].entry_price, 131.3, "price_limits=False면 그 봉에 산다");
+}
+
+#[test]
+fn a_bar_locked_at_the_lower_limit_carries_the_sale_to_the_next_bar() {
+    let rows = [flat(100.0), flat(100.0), (100.0, 100.0, 100.0, 100.0), flat(70.0), (72.0, 75.0, 69.0, 73.0)];
+    let source = format!("strategy(\"t\", capital=100000)\nbuy(when=close == 100, max_positions=1)\nsell(when=close == 100 and shift(close, 1) == 100 and shift(close, 2) == 100)\n{NO_COSTS}");
+    let report = run(&source, &[Owned::new("A", &rows)]);
+    let trade = &report.simulation.trades[0];
+    let calendar = calendar_from(2024, 5);
+    assert_eq!((trade.exit_date, trade.exit_price), (Some(calendar[4]), Some(72.0)), "3일은 하한가에 갇혀 팔지 않고 4일 시가에 판다");
+    let stopped = run(&format!("strategy(\"t\", capital=100000)\nbuy(when=close == 100, max_positions=1)\nstop_loss(10)\n{NO_COSTS}"), &[Owned::new("A", &[flat(100.0), flat(100.0), flat(70.0), (72.0, 75.0, 69.0, 73.0)])]);
+    let trade = &stopped.simulation.trades[0];
+    assert_eq!((trade.exit_date, trade.exit_price, trade.reason.clone()), (Some(calendar[3]), Some(72.0), Some(ExitReason::StopLoss)), "하한가 갇힘 봉에 닿은 손절도 다음 봉 시가로 넘긴다");
+}
+
+#[test]
+fn nothing_fills_on_a_bar_without_volume() {
+    let mut stock = Owned::new("A", &[flat(100.0), flat(100.0), flat(101.0)]);
+    stock.volume[1] = 0.0;
+    let report = run(&format!("strategy(\"t\", capital=100000)\nbuy(when=close == 100 and volume > 0, max_positions=1)\n{NO_COSTS}"), &[stock]);
+    assert!(report.simulation.trades.is_empty(), "신호 다음 봉이 거래량 0이면 그날 진입 신호는 버린다");
+}
+
+#[test]
+fn an_ex_rights_day_in_adjusted_prices_is_not_a_limit_move() {
+    let rows = [flat(50.0), flat(50.0), flat(49.0), flat(49.5)];
+    let report = run(&format!("strategy(\"t\", capital=100000)\nbuy(when=close == 50, max_positions=1)\nsell(when=close == 50 and shift(close, 1) == 50)\n{NO_COSTS}"), &[Owned::new("A", &rows)]);
+    let trade = &report.simulation.trades[0];
+    assert_eq!((trade.exit_date, trade.exit_price), (Some(calendar_from(2024, 4)[2]), Some(49.0)), "원래 가격이 100 → 49로 반 토막 난 권리락 날도 수정주가로는 -2%라 갇힘이 아니어서 판다");
+}
+
+#[test]
+fn the_price_limit_was_fifteen_percent_before_june_2015() {
+    let rows = [flat(100.0), flat(100.0), flat(84.0), flat(85.0)];
+    let source = format!("strategy(\"t\", capital=100000)\nbuy(when=close == 100, max_positions=1)\nsell(when=close == 100 and shift(close, 1) == 100)\n{NO_COSTS}");
+    let before = run_in(2014, &source, &[Owned::new("A", &rows)]);
+    assert_eq!(before.simulation.trades[0].exit_price, Some(85.0), "2014년의 -16%는 하한가(15%) 갇힘이라 다음 봉에 판다");
+    let after = run_in(2024, &source, &[Owned::new("A", &rows)]);
+    assert_eq!(after.simulation.trades[0].exit_price, Some(84.0), "2024년의 -16%는 가격제한폭(30%) 안이라 그 봉에 판다");
+}
+
+#[test]
+fn buys_stay_within_the_volume_share_of_the_bar() {
+    let rows = [flat(100.0), flat(100.0), flat(100.0)];
+    let report = run("strategy(\"t\", capital=100000000)\nbuy(when=close == 100, max_positions=1)\ncosts(commission=0, slippage=0, tax=0)\n", &[Owned::new("A", &rows)]);
+    assert_eq!(report.simulation.trades[0].quantity, 50, "기본 5%: 거래량 1,000 × 5% = 50주");
+    let wider = run("strategy(\"t\", capital=100000000)\nbuy(when=close == 100, max_positions=1)\ncosts(commission=0, slippage=0, tax=0)\nfills(volume_share=20)\n", &[Owned::new("A", &rows)]);
+    assert_eq!(wider.simulation.trades[0].quantity, 200);
+}
+
+#[test]
+fn the_illusion_curve_ignores_costs_and_fill_constraints() {
+    let rows = [flat(100.0), (100.0, 101.0, 99.0, 101.0), flat(131.3), flat(140.0)];
+    let program = script::compile("strategy(\"t\", capital=100000)\nbuy(when=close == 101, max_positions=1)\ncosts(commission=0.5, slippage=1, tax=0.2)\n").unwrap();
+    let strategy = Strategy::new(program).unwrap();
+    let stock = Owned::new("A", &rows);
+    let signals = strategy.signals(&stock.stock()).unwrap();
+    let (report, ghost) = backtest::simulate_with_ghost(strategy.rules(), &calendar_from(2024, 4), vec![backtest::Market { bars: stock.stock(), signals }], &|| false).unwrap();
+    assert!(report.simulation.trades.is_empty(), "제약을 켠 실행은 상한가 갇힘 봉에서 사지 않는다");
+    assert_eq!(ghost.trades.len(), 1, "환상 곡선은 그 봉에 산다");
+    assert_eq!(ghost.trades[0].entry_price, 131.3, "비용·슬리피지도 없다");
+    assert!(ghost.equity.last().unwrap() > report.simulation.equity.last().unwrap());
+}

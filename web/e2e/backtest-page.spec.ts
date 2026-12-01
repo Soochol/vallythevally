@@ -78,6 +78,7 @@ function answer(source: string): BacktestResponse {
     params: params.map((p) => p.value),
     metrics: { startEquity: 1e8, endEquity: 1e8 * (1 + total), totalReturn: total, cagr: total / 2, maxDrawdown: 0.12, sharpe: 1.1, sortino: 1.4, trades: 321, openTrades: 3, winRate: 0.48, payoffRatio: 1.7, profitFactor: 1.3, averageBarsHeld: 9.5 },
     equity,
+    ghost: equity.map((p, i) => ({ date: p.date, equity: p.equity * (1 + 0.0005 * i), drawdown: 0 })),
     monthly: Array.from({ length: 14 }, (_, i) => ({ year: 2025 + Math.floor(i / 12), month: (i % 12) + 1, value: Math.round(Math.sin(i + total * 10) * 600) / 10_000 })),
     trades: tradesOf(120),
     tradeCount: 324,
@@ -523,7 +524,7 @@ test("지금 결과를 A로 고정하면 코드를 고친 B와 지표 차이 표
   await expect(compareRow(page, "total").nth(2)).toHaveText(`${delta > 0 ? "+" : "−"}${Math.abs(delta).toFixed(1)}%p`);
   await expect(compareRow(page, "total").nth(2)).toHaveAttribute("data-verdict", delta > 0 ? "better" : "worse");
   await expect(compareRow(page, "trades").nth(0)).toHaveText(before.trades);
-  await expect(page.getByLabel("곡선 범례")).toHaveText("B 지금A 60일 신고가 돌파");
+  await expect(page.getByLabel("곡선 범례")).toHaveText("B 지금A 60일 신고가 돌파환상 곡선");
   await expect(page.getByRole("img", { name: "수익곡선" })).toHaveAttribute("data-pinned", /^[1-9]\d*$/);
   await expect(page.locator(".bt-equity-pin")).not.toHaveCount(0);
   await panel.getByRole("button", { name: "고정 풀기" }).click();
@@ -611,4 +612,13 @@ test("스윕 중에 취소하면 요청을 끊고 계산한 칸까지만 알린�
   await panel.getByRole("button", { name: "취소" }).click();
   await expect(panel.getByRole("status", { name: "스윕 상태" })).toHaveText("취소했습니다. 0칸까지 계산했습니다");
   await expect(panel.getByRole("button", { name: "스윕 실행" })).toBeEnabled();
+});
+
+test("수익곡선에 비용·체결 제약을 끈 환상 곡선을 겹치고 그 차이를 알린다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  await page.goto("/backtest");
+  await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
+  await expect(page.getByLabel("곡선 범례")).toHaveText("수익곡선환상 곡선");
+  await expect(page.locator(".bt-equity-ghost")).not.toHaveCount(0);
+  await expect(page.getByLabel("환상 곡선과의 차이")).toHaveText(/^비용·체결 제약을 끈 환상 곡선보다 \d+\.\d%p 낮습니다$/);
 });

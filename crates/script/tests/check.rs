@@ -212,7 +212,7 @@ fn strategy_functions_check_their_arguments() {
 #[test]
 fn features_from_later_prs_are_named_as_not_yet_supported() {
     has(&with_buy("x = obv()"), Category::NotYet, "`obv`는 아직 지원하지 않는 기능입니다");
-    has(&with_buy("x = fills()"), Category::NotYet, "`fills`");
+    has(&with_buy("x = cci()"), Category::NotYet, "`cci`");
     has(&with_buy("x = kospi > 1"), Category::NotYet, "계열 `kospi`는 아직 지원하지 않는 기능입니다");
     has(&with_buy("x = mfi()"), Category::NotYet, "`mfi`");
 }
