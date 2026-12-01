@@ -481,6 +481,7 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
         state.screener.read_daily_micro(shared_dir.to_path_buf());
     }
     if let Some(shared) = &config.shared_data {
+        state.shared_data.limit_snapshot_age(config.screener_snapshot_stale_limit);
         state.screener.read_shared_snapshots(state.shared_data.clone(), config.screener_snapshot_stale_limit);
         state.screener.keep_calendar_fresh().await;
         tracing::info!(path = %shared.dir.display(), "공용 자료 폴더를 연결했습니다");

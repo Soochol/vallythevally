@@ -291,7 +291,7 @@ fn shared_data_settings(vars: &BTreeMap<String, String>) -> Result<Option<crate:
     Ok(Some(crate::shared_data::SharedDataSettings { dir, poll }))
 }
 
-const DEFAULT_SCREENER_SNAPSHOT_STALE_LIMIT: Duration = Duration::from_secs(120);
+pub(crate) const DEFAULT_SCREENER_SNAPSHOT_STALE_LIMIT: Duration = Duration::from_secs(120);
 const DEFAULT_ETF_SHARES_BACKFILL_DAYS: u32 = 60;
 const MAX_ETF_SHARES_BACKFILL_DAYS: u32 = 250;
 

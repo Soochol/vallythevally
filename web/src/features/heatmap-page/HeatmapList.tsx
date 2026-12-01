@@ -62,14 +62,12 @@ const lowerHalf = (event: DragEvent<HTMLElement>) => {
   return event.clientY > box.top + box.height / 2;
 };
 
-function useLiveRowQuote(code: SymbolCode, fallbackRate: number | null) {
+function useLiveRowQuote(row: SnapshotRow) {
+  const { code } = row;
   const subscribe = useMemo(() => (listener: () => void) => quoteBook.subscribe(code, listener), [code]);
-  const live = useSyncExternalStore(subscribe, () => quoteBook.get(code));
-  return {
-    price: live.quote?.price ?? null,
-    rate: live.quote?.changeRate ?? fallbackRate,
-    expected: live.quote?.source === "expected",
-  };
+  const { quote } = useSyncExternalStore(subscribe, () => quoteBook.get(code));
+  if (quote) return { price: quote.price, rate: quote.changeRate, expected: quote.source === "expected" };
+  return { price: row.price, rate: row.changeRate, expected: false };
 }
 
 export const ListRow = memo(function ListRow({
@@ -90,7 +88,7 @@ export const ListRow = memo(function ListRow({
   onTransferStock,
   onStockDragChange,
 }: RowProps) {
-  const { price, rate, expected } = useLiveRowQuote(row.code, row.changeRate);
+  const { price, rate, expected } = useLiveRowQuote(row);
   const [dragging, setDragging] = useState(false);
   const rateText = rate === null ? "–" : formatPercent(rate);
   const priceText = price === null ? "–" : formatPrice(price, false);

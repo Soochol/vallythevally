@@ -1,10 +1,11 @@
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
-use domain::{Symbol, Venue};
+use domain::{KstTime, Symbol, Venue};
 
 use crate::api::{Quote, QuoteSource, SymbolCode, UnixSeconds};
-use crate::quotes::effective_venue;
+use crate::quotes::{effective_venue, exchange_trades_at};
 use crate::shared_data::{Loaded, SharedData, SnapshotBody, SnapshotRow};
 use crate::symbols::Directory;
 
@@ -37,6 +38,36 @@ fn stock_quote(symbol: Symbol, venue: Venue, row: &SnapshotRow, as_of: i64) -> Q
     }
 }
 
+type StockRows<'a> = Vec<(Venue, i64, HashMap<&'a str, &'a SnapshotRow>)>;
+
+fn stock_rows(boards: &Boards, usable: impl Fn(Venue, &Loaded<SnapshotBody>) -> bool) -> StockRows<'_> {
+    Venue::ALL
+        .iter()
+        .filter_map(|venue| boards.at(*venue).filter(|loaded| usable(*venue, loaded)).map(|loaded| (*venue, loaded.header.as_of, loaded.body.stocks.iter().rev().map(|row| (row.code.as_str(), row)).collect())))
+        .collect()
+}
+
+fn stock_of(rows: &StockRows<'_>, symbol: Symbol, requested: Venue, directory: Option<&Directory>) -> Option<(Quote, i64)> {
+    let Symbol::Stock(code) = symbol else { return None };
+    let nxt_enabled = directory.and_then(|d| d.get(symbol)).is_some_and(|info| info.nxt_enabled);
+    let venue = effective_venue(requested, nxt_enabled);
+    let (_, as_of, by_code) = rows.iter().find(|(v, _, _)| *v == venue)?;
+    let row = by_code.get(code.as_str())?;
+    Some((stock_quote(symbol, venue, row, *as_of), *as_of))
+}
+
+fn current_enough(loaded: &Loaded<SnapshotBody>, venue: Venue, now: KstTime, stale_limit: Duration) -> bool {
+    let as_of = loaded.header.as_of;
+    let within_limit = now.unix() - as_of <= stale_limit.as_secs() as i64;
+    KstTime::from_unix(as_of).kst_date() == now.kst_date() && (within_limit || !exchange_trades_at(venue, now.kst_time_of_day()))
+}
+
+pub(crate) fn current_stock_quotes(data: &SharedData, wanted: &[Symbol], requested: Venue, directory: Option<&Directory>, now: KstTime, stale_limit: Duration) -> HashMap<Symbol, Quote> {
+    let boards = Boards::of(data);
+    let rows = stock_rows(&boards, |venue, loaded| current_enough(loaded, venue, now, stale_limit));
+    wanted.iter().filter_map(|symbol| stock_of(&rows, *symbol, requested, directory).map(|(quote, _)| (*symbol, quote))).collect()
+}
+
 pub(super) struct SharedQuotes {
     pub quotes: HashMap<Symbol, Quote>,
     pub as_of: Option<UnixSeconds>,
@@ -44,21 +75,15 @@ pub(super) struct SharedQuotes {
 
 pub(super) fn quotes(data: &SharedData, wanted: &[Symbol], requested: Venue, directory: Option<&Directory>) -> SharedQuotes {
     let boards = Boards::of(data);
-    let rows_by_venue: Vec<(Venue, HashMap<&str, &SnapshotRow>)> = Venue::ALL
-        .iter()
-        .filter_map(|venue| boards.at(*venue).map(|loaded| (*venue, loaded.body.stocks.iter().rev().map(|row| (row.code.as_str(), row)).collect())))
-        .collect();
+    let rows = stock_rows(&boards, |_, _| true);
     let mut found = HashMap::with_capacity(wanted.len());
     let mut as_of: Option<i64> = None;
     for symbol in wanted {
         match symbol {
-            Symbol::Stock(code) => {
-                let nxt_enabled = directory.and_then(|d| d.get(*symbol)).is_some_and(|info| info.nxt_enabled);
-                let venue = effective_venue(requested, nxt_enabled);
-                let Some(row) = rows_by_venue.iter().find(|(v, _)| *v == venue).and_then(|(_, rows)| rows.get(code.as_str())) else { continue };
-                let board_as_of = boards.at(venue).expect("행이 있으면 판이 있다").header.as_of;
+            Symbol::Stock(_) => {
+                let Some((quote, board_as_of)) = stock_of(&rows, *symbol, requested, directory) else { continue };
                 as_of = as_of.max(Some(board_as_of));
-                found.insert(*symbol, stock_quote(*symbol, venue, row, board_as_of));
+                found.insert(*symbol, quote);
             }
             Symbol::Index(code) => {
                 let Some((loaded, row)) = std::iter::once(requested).chain(Venue::ALL).find_map(|venue| boards.at(venue).and_then(|loaded| loaded.body.indices.iter().find(|row| row.code == code.as_str()).map(|row| (loaded, row)))) else { continue };

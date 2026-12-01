@@ -123,6 +123,10 @@ pub struct ApiFailure {
 }
 
 impl ApiFailure {
+    pub(crate) fn kiwoom_absent(&self) -> bool {
+        self.code == api::ApiErrorCode::NotPrepared || self.reason == Some(api::ApiErrorReason::NotConnected)
+    }
+
     pub(crate) fn new(code: api::ApiErrorCode, message: impl Into<String>) -> Self {
         ApiFailure { code, message: message.into(), reason: None, retry_at: None, manual_action_required: false }
     }
@@ -497,7 +501,7 @@ async fn quotes(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String,
         Venue::Nxt if symbols.iter().any(|s| matches!(s, Symbol::Stock(_))) => Some(st.symbols.ready(st.source.as_ref()).await.map_err(|e| failure(e.into()))?),
         _ => None,
     };
-    Ok(Json(crate::quotes::quotes(st.source.as_ref(), &st.bars, directory.as_deref(), &symbols, venue).await.map_err(failure)?))
+    Ok(Json(crate::quotes::quotes_preferring_shared(&st, directory.as_deref(), &symbols, venue).await?))
 }
 
 async fn method_not_allowed(method: Method, uri: Uri) -> ApiFailure {

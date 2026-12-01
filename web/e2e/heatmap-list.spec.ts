@@ -151,6 +151,20 @@ test("리스트 뷰에서 검색·정렬·접기 펼치기와 실시간 시세 �
   await page.keyboard.press("Escape");
 });
 
+test("현재가 요청이 끝나기 전에도 행은 보드의 현재가를 보이고 실시간 시세가 오면 그 값으로 바뀐다", async ({ page, scenario }) => {
+  seedHeatmapThemes(scenario, table());
+  const quotes = scenario.hold("/api/quotes");
+  await page.goto("/heatmap");
+  await quotes.received;
+  const boardPrices = { "005930": "102,000", "000660": "99,000", "028260": "105,000", "086520": "96,000" };
+  for (const [code, price] of Object.entries(boardPrices)) await expect(row(page, code).locator(".hm-list-price")).toHaveText(price);
+  await expect(row(page, "000660")).toContainText("−1.00%");
+
+  scenario.live.emit({ type: "quotes", venue: "combined", quotes: [{ ...heatmapQuote("000660", { rate: 6.5, traded: 500_000 }, "realtime"), price: 215_000 }] });
+  await expect(row(page, "000660").locator(".hm-list-price")).toHaveText("215,000");
+  await expect(row(page, "000660")).toContainText("+6.50%");
+});
+
 test("리스트 행을 누르면 고른 연동 색 차트에 종목이 열리고 작업 영역으로 간다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
   const layout = scenario.documents.layout();

@@ -4,10 +4,11 @@
 
 use std::collections::HashMap;
 
-use domain::{Feed, IndexCode, KstTime, Period, Price, SeriesKey, StockCode, Symbol, TimeOfDay, Venue};
+use domain::{Feed, IndexCode, KstTime, Period, Price, SESSION_CLOSE, SESSION_OPEN, SeriesKey, StockCode, Symbol, TimeOfDay, Venue};
 
 use crate::api;
 use crate::bars::{BarError, BarService};
+use crate::http::{ApiFailure, AppState, Lookup};
 use crate::market::venue_volume::DayVolumes;
 use crate::market_source::stream::Exchange;
 use crate::market_source::{MarketFeature, MarketSource, Priority, SourceError};
@@ -61,6 +62,34 @@ pub async fn quotes(source: &dyn MarketSource, bars: &BarService, directory: Opt
     let (stock_quotes, index_quotes) = futures::try_join!(stock_quotes, index_quotes)?;
     let mut by_symbol: HashMap<Symbol, api::Quote> = stock_quotes.into_iter().chain(index_quotes.into_iter().flatten()).collect();
     Ok(symbols.iter().filter_map(|s| by_symbol.remove(s)).collect())
+}
+
+pub async fn quotes_preferring_shared(st: &AppState, directory: Option<&Directory>, symbols: &[Symbol], requested: Venue) -> Result<Vec<api::Quote>, ApiFailure> {
+    let now = st.clock.now();
+    let mut found = if st.shared_data.is_enabled() {
+        crate::heatmap_board::shared::current_stock_quotes(&st.shared_data, symbols, requested, directory, now, st.shared_data.snapshot_stale_limit())
+    } else {
+        HashMap::new()
+    };
+    let unfound: Vec<Symbol> = symbols.iter().filter(|s| !found.contains_key(s)).copied().collect();
+    let started = st.heatmap_quotes.ticket();
+    let (cached, asked) = st.heatmap_quotes.fresh(&unfound, requested, now);
+    found.extend(cached);
+    if !asked.is_empty() {
+        match quotes(st.source.as_ref(), &st.bars, directory, &asked, requested).await {
+            Ok(fetched) => {
+                st.heatmap_quotes.keep(started, requested, now, &fetched);
+                found.extend(fetched.into_iter().filter_map(|quote| Symbol::parse(&quote.symbol.0).ok().map(|symbol| (symbol, quote))));
+            }
+            Err(e) => {
+                let failure = Lookup::Quotes.failure(e, now);
+                if found.is_empty() || !failure.kiwoom_absent() {
+                    return Err(failure);
+                }
+            }
+        }
+    }
+    Ok(symbols.iter().filter_map(|s| found.remove(s)).collect())
 }
 
 async fn index_quote(bars: &BarService, code: IndexCode) -> Result<Option<(Symbol, api::Quote)>, BarError> {
@@ -148,6 +177,17 @@ pub fn open_exchanges(at: TimeOfDay) -> OpenExchanges {
         KRX_CLOSING_AUCTION..NXT_AFTER_OPEN => OpenExchanges::KrxOnly,
         NXT_AFTER_OPEN..NXT_AFTER_BOTH_OPEN => OpenExchanges::NxtOnly,
         _ => OpenExchanges::Both,
+    }
+}
+
+const KRX_TRADING_OPEN: u32 = 8 * 3600 + 30 * 60;
+const KRX_TRADING_CLOSE: u32 = 18 * 3600;
+
+pub fn exchange_trades_at(venue: Venue, at: TimeOfDay) -> bool {
+    let secs = at.secs();
+    match venue {
+        Venue::Krx => (KRX_TRADING_OPEN..KRX_TRADING_CLOSE).contains(&secs),
+        Venue::Nxt | Venue::Combined => (SESSION_OPEN.secs()..SESSION_CLOSE.secs()).contains(&secs),
     }
 }
 
@@ -257,6 +297,18 @@ mod tests {
         assert_eq!(effective_venue(Venue::Nxt, true), Venue::Nxt);
         assert_eq!(effective_venue(Venue::Krx, false), Venue::Krx);
         assert_eq!(effective_venue(Venue::Combined, false), Venue::Combined);
+    }
+
+    #[test]
+    fn krx_trades_from_0830_to_1800_and_nxt_or_combined_from_0800_to_2000() {
+        let tod = |h, m| TimeOfDay::hms(h, m, 0).unwrap();
+        for (venue, opens, closes) in [(Venue::Krx, tod(8, 30), tod(18, 0)), (Venue::Nxt, tod(8, 0), tod(20, 0)), (Venue::Combined, tod(8, 0), tod(20, 0))] {
+            assert!(exchange_trades_at(venue, opens), "{venue:?} 여는 시각");
+            assert!(!exchange_trades_at(venue, closes), "{venue:?} 닫는 시각");
+            let before = opens.secs() - 1;
+            assert!(!exchange_trades_at(venue, TimeOfDay::hms(before / 3600, before / 60 % 60, before % 60).unwrap()), "{venue:?} 열기 직전");
+            assert!(exchange_trades_at(venue, tod(12, 0)));
+        }
     }
 
     #[test]
