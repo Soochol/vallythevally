@@ -52,6 +52,7 @@ import {
   type WatchSectionSlice,
   type WatchViewport,
 } from "./watchVirtual";
+import { NARROW_HIDDEN } from "../list/NarrowHidden";
 import { useFitted } from "../list/useFitted";
 import { useBeforeConnect } from "../status/beforeConnect";
 
@@ -73,10 +74,10 @@ export function WatchPanel({ id }: { id: WindowId }) {
   const chosen = useUiStore((s) => s.prefs.watchColumns);
   const rowFontPx = densitySpec(useDensity()).rowFontPx;
   const fit = useMemo(() => fitColumnsAt(rowFontPx), [rowFontPx]);
-  const columns = useFitted(scroller, chosen, fit);
+  const { shown: columns, hidden } = useFitted(scroller, chosen, fit);
   return (
     <aside aria-label="관심종목" className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <WatchHead window={id} hidden={chosen.filter((c) => !columns.includes(c))} onNaming={onNaming} />
+      <WatchHead window={id} hidden={hidden} onNaming={onNaming} />
       <WatchList variant="desktop" sender={id} editing={false} naming={naming} onNaming={onNaming} columns={columns} scrollerRef={scroller} />
     </aside>
   );
@@ -175,7 +176,7 @@ function ListMenu({ window, list, hidden, onName, onNaming }: { window: WindowId
     } },
     { kind: "separator" },
     { kind: "heading", label: "열" },
-    ...WATCH_COLUMNS.map((c): MenuItem => ({ kind: "check", label: WATCH_COLUMN_LABEL[c], checked: columns.includes(c), hint: hidden.includes(c) ? "창이 좁아 숨김" : undefined, onSelect: () => ui.toggleWatchColumn(c) })),
+    ...WATCH_COLUMNS.map((c): MenuItem => ({ kind: "check", label: WATCH_COLUMN_LABEL[c], checked: columns.includes(c), hint: hidden.includes(c) ? NARROW_HIDDEN : undefined, onSelect: () => ui.toggleWatchColumn(c) })),
     { kind: "separator" },
     { kind: "action", label: "목록 지우기", danger: true, disabled: lists.length <= 1, onSelect: removeActive },
   ];

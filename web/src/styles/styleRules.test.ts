@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { contentMinSize, type WindowKind } from "../layout/kinds";
+import { WINDOW_CONTAINER, WINDOW_HEIGHT_STEPS, WINDOW_WIDTH_STEPS } from "../layout/windowSteps";
 import { DENSITY_SCALE } from "../persist/density";
-import { findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findStickyStripBgViolations, findUi2Violations, findUndefinedTokens, findWindowRowFontSizeViolations, folderOf, LIST_ROW_TSX_PATHS, type SourceFile } from "./styleRules";
+import { findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findStickyStripBgViolations, findUi2Violations, findUndefinedTokens, findUnreachableContainerQueries, findWindowRowFontSizeViolations, findWindowStepViolations, folderOf, LIST_ROW_TSX_PATHS, type SourceFile } from "./styleRules";
 
 const TOKENS_PATH = "/src/styles/tokens.css";
 const TOKENS_TEXT = ":root { --text: #fff; --size-3: 3px; }";
@@ -270,5 +272,83 @@ describe("목록 행 TSX 글자 유틸리티", () => {
   it("관심종목·스크리너 행 TSX 네 파일이 모두 존재하고 text-row*만 쓴다", () => {
     for (const path of LIST_ROW_TSX_PATHS) expect(rawSources[path], path).toBeDefined();
     expect(findListRowTsxFontViolations(sources)).toEqual([]);
+  });
+});
+
+const WINDOW_STEPS = { width: Object.values(WINDOW_WIDTH_STEPS), height: Object.values(WINDOW_HEIGHT_STEPS) };
+const KIND_CONTAINERS: Readonly<Record<string, WindowKind>> = {
+  book: "book",
+  od: "order",
+  "od-account": "order",
+  "od-summary": "order",
+  tr: "trades",
+  pg: "program",
+  brokers: "brokers",
+  pm: "premarket",
+  scn: "scanner",
+  thm: "themes",
+  "wh-window": "whale",
+  "wh-head": "whale",
+  screener: "screener",
+};
+const KIND_MIN_SIZES = new Map(Object.entries(KIND_CONTAINERS).map(([name, kind]) => [name, contentMinSize(kind)]));
+const UNREACHABLE_BEFORE_NARROW_LADDERS = [
+  "od (width < 410px) · 최소 420px",
+  "od (width < 360px) · 최소 420px",
+  "od (width < 320px) · 최소 420px",
+  "od-account (width < 410px) · 최소 420px",
+  "od-account (width < 350px) · 최소 420px",
+  "od-summary (width < 410px) · 최소 420px",
+  "od-summary (width < 360px) · 최소 420px",
+  "od-summary (width < 330px) · 최소 420px",
+  "od (width < 410px) · 최소 420px",
+  "od (width < 360px) · 최소 420px",
+  "od (width < 320px) · 최소 420px",
+  "od (width < 272px) · 최소 420px",
+  "book (width < 272px) · 최소 280px",
+  "book (width < 220px) · 최소 280px",
+];
+
+describe("창 폭·높이 단계 규칙", () => {
+  it("win 컨테이너 질의는 W·H 단계 px만 쓴다", () => {
+    const css = "@container win (width < 300px) { .a { gap:0; } } @container win (width < 320px) and (height < 240px) { .b { gap:0; } } @container win (max-height: 20rem) { .c { gap:0; } } @container od (width < 320px) { .d { gap:0; } }";
+    expect(findWindowStepViolations([{ path: "/src/a.css", text: css }], WINDOW_CONTAINER, WINDOW_STEPS).map((violation) => violation.detail)).toEqual(["win (width < 320px)", "win (max-height: 20rem)"]);
+  });
+
+  it("범위·논리 키워드·대문자처럼 해석하지 못하는 win 질의는 통째로 잡는다", () => {
+    const css = "@container win (301px < width < 500px) { .a { gap:0; } } @container win (inline-size < 301px) { .b { gap:0; } } @container win (WIDTH < 300px) { .c { gap:0; } } @container win (width < 300px) or (width < 360px) { .d { gap:0; } }";
+    expect(findWindowStepViolations([{ path: "/src/a.css", text: css }], WINDOW_CONTAINER, WINDOW_STEPS).map((violation) => violation.detail)).toEqual(["win (301px < width < 500px)", "win (inline-size < 301px)", "win (WIDTH < 300px)", "win (width < 300px) or (width < 360px)"]);
+  });
+
+  it("지금 저장소의 win 컨테이너 질의는 단계 토큰만 쓴다", () => {
+    expect(findWindowStepViolations(sources, WINDOW_CONTAINER, WINDOW_STEPS)).toEqual([]);
+  });
+
+  it("창 컨테이너 기준점이 최소 크기 이하이면 닿지 않는 규칙으로 잡고 넓힘 조건과 이름 없는 질의는 건너뛴다", () => {
+    const css = "@container od (width < 410px) { .a { gap:0; } } @container od (width < 421px) { .b { gap:0; } } @container od (width >= 680px) { .c { gap:0; } } @container (width < 100px) { .d { gap:0; } } @container scr (max-height: 240px) { .e { gap:0; } } @container scr (max-height: 239px) { .f { gap:0; } }";
+    const minSizes = new Map([["od", { w: 420, h: 520 }], ["scr", { w: 280, h: 240 }]]);
+    expect(findUnreachableContainerQueries([{ path: "/src/a.css", text: css }], minSizes).map((violation) => violation.detail)).toEqual(["od (width < 410px) · 최소 420px", "scr (max-height: 239px) · 최소 240px"]);
+  });
+
+  it("창 컨테이너 질의가 or·not·뒤집은 범위·px 아닌 단위를 쓰면 닿는지 가릴 수 없어 해석 불가로 잡고 쉼표 목록은 질의마다 본다", () => {
+    const css = "@container od (width < 100px) or (width < 600px) { .a { gap:0; } } @container od not (width >= 400px) { .b { gap:0; } } @container od (400px > width) { .c { gap:0; } } @container od (width < 25rem) { .d { gap:0; } } @container od (width < 100px) and (height < 900px) { .e { gap:0; } } @container pg (width < 300px), od (width < 410px) { .f { gap:0; } }";
+    expect(findUnreachableContainerQueries([{ path: "/src/a.css", text: css }], new Map([["od", { w: 420, h: 520 }]])).map((violation) => `${violation.rule}: ${violation.detail}`)).toEqual([
+      "해석할 수 없는 창 컨테이너 질의: od (width < 100px) or (width < 600px)",
+      "해석할 수 없는 창 컨테이너 질의: od not (width >= 400px)",
+      "해석할 수 없는 창 컨테이너 질의: od (400px > width)",
+      "해석할 수 없는 창 컨테이너 질의: od (width < 25rem)",
+      "최소 크기에서 닿지 않는 창 규칙: od (width < 100px) · 최소 420px",
+      "최소 크기에서 닿지 않는 창 규칙: od (width < 410px) · 최소 420px",
+    ]);
+    expect(findWindowStepViolations([{ path: "/src/a.css", text: "@container od (width < 410px), win (width < 320px) { .a { gap:0; } }" }], WINDOW_CONTAINER, WINDOW_STEPS).map((violation) => violation.detail)).toEqual(["win (width < 320px)"]);
+  });
+
+  it("기본 설정의 최소 크기에서 닿지 않는 창 규칙은 좁은 호가 배치 전까지의 호가주문·10호가 목록뿐이다", () => {
+    expect(findUnreachableContainerQueries(sources, KIND_MIN_SIZES).map((violation) => violation.detail).sort()).toEqual([...UNREACHABLE_BEFORE_NARROW_LADDERS].sort());
+  });
+
+  it("W·H 단계는 넓은 단계부터 좁아지고 W0 경계는 300px이다", () => {
+    expect(Object.values(WINDOW_WIDTH_STEPS)).toEqual([480, 360, 300]);
+    expect(Object.values(WINDOW_HEIGHT_STEPS)).toEqual([360, 240]);
   });
 });

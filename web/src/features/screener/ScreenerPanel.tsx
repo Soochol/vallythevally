@@ -775,11 +775,7 @@ function ResultList({ screen, result, rows, filteredRows, filter, status, runnin
     () => activeScreenerColumns(rows, extraColumns, hiddenAutoColumns),
     [rows, extraColumns, hiddenAutoColumns],
   );
-  const fittedExtra = useFitted(sectionRef, chosenExtra, fitScreenerColumns);
-  const hiddenExtra = useMemo(
-    () => chosenExtra.filter((col) => !fittedExtra.includes(col)),
-    [chosenExtra, fittedExtra],
-  );
+  const { shown: fittedExtra, hidden: hiddenExtra } = useFitted(sectionRef, chosenExtra, fitScreenerColumns);
   const left = result.excluded.listedTooShort + result.excluded.historyShort;
   const hasFilter = filter.query.trim() !== "" || filter.onlyRising || filter.onlyBothBuy;
   const hasBothMicro = rows.some((row) => row.programNetMillionWon !== undefined) && rows.some((row) => row.whaleNetMillionWon !== undefined);

@@ -7,6 +7,8 @@ import {
 } from "../../lib/screener";
 import { useScreenerStore } from "../../stores/screener";
 import { CheckIcon, SlidersIcon } from "../icons";
+import { fitByPriority } from "../list/fitByPriority";
+import { NarrowHiddenTag } from "../list/NarrowHidden";
 import { LIST_COLUMN_GAP, LIST_EDGE, LIST_PRICE_WIDTH, LIST_RATE_WIDTH } from "../list/listRow";
 import { Popover } from "../overlay/Popover";
 
@@ -21,16 +23,9 @@ export const SCREENER_EXTRA_WIDTH: Record<ScreenerExtraColumn, number> = {
 const SCREENER_BASE_WIDTH = LIST_EDGE * 2 + 96 + LIST_COLUMN_GAP + LIST_PRICE_WIDTH + LIST_COLUMN_GAP + LIST_RATE_WIDTH;
 
 export function fitScreenerColumns(chosen: readonly ScreenerExtraColumn[], width: number): readonly ScreenerExtraColumn[] {
-  if (width <= 0 || chosen.length === 0) return chosen;
-  let used = SCREENER_BASE_WIDTH;
-  const kept: ScreenerExtraColumn[] = [];
-  for (const column of chosen) {
-    const next = used + SCREENER_EXTRA_WIDTH[column] + LIST_COLUMN_GAP;
-    if (next > width) continue;
-    used = next;
-    kept.push(column);
-  }
-  return kept.length === chosen.length ? chosen : kept;
+  if (width <= 0) return chosen;
+  const extraWidth = (kept: readonly ScreenerExtraColumn[]) => kept.reduce((sum, column) => sum + SCREENER_EXTRA_WIDTH[column] + LIST_COLUMN_GAP, 0);
+  return fitByPriority(chosen, { keepOrder: SCREENER_EXTRA_COLUMNS, fits: (kept) => SCREENER_BASE_WIDTH + extraWidth(kept) <= width });
 }
 
 export function autoScreenerColumns(rows: readonly ScreenerRow[]): ReadonlySet<ScreenerExtraColumn> {
@@ -134,7 +129,7 @@ export function ScreenerColumnPicker({ rows, hidden = NO_HIDDEN }: { rows: reado
                       {SCREENER_COLUMN_LABEL[column]}
                     </span>
                     {hidden.includes(column) ? (
-                      <span className="ml-auto text-xs text-text-3">창이 좁아 숨김</span>
+                      <NarrowHiddenTag />
                     ) : isAuto ? (
                       <span className="ml-auto text-xs text-text-3">조건</span>
                     ) : null}

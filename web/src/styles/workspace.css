@@ -121,7 +121,7 @@ html.dock-resizing-row, html.dock-resizing-row * { cursor:row-resize !important;
 .dock-junction:hover, .dock-junction[data-dragging] { background:var(--accent); }
 .dock-junction-line { position:absolute; z-index:var(--z-dock-divider); pointer-events:none; border-radius:var(--r-pill); background:var(--accent); }
 html.dock-resizing-junction, html.dock-resizing-junction * { cursor:move !important; user-select:none !important; }
-.dock-window-host { container-type:inline-size; display:flex; flex:1; flex-direction:column; min-width:0; min-height:0; }
+.dock-window-host { container:win / size; display:flex; flex:1; flex-direction:column; min-width:0; min-height:0; }
 .dock-add { display:grid; flex:none; place-items:center; align-self:center; width:var(--size-26); height:var(--size-26); border-radius:var(--r-m); color:var(--text-3); transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .dock-add:hover, .dock-add:focus-visible { background:var(--hover); color:var(--text); }
 .dock-chart-settings { position:relative; display:grid; flex:none; place-items:center; align-self:center; width:var(--size-26); height:var(--size-26); border-radius:var(--r-m); color:var(--text-3); transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
