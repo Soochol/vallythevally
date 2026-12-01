@@ -2,4 +2,4 @@
 import type { Broker } from "./Broker";
 import type { SecretText } from "./SecretText";
 
-export type BrokerToken = { broker: Broker, keyFingerprint: string, accessToken: SecretText, approvalKey?: SecretText, expiresAt: number, };
+export type BrokerToken = { broker: Broker, keyFingerprint: string, accessToken: SecretText, approvalKey?: SecretText, expiresAt: number, proof: string, };

@@ -1,0 +1,19 @@
+[package]
+name = "broker-gw"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+contract = { path = "../contract" }
+ring = "0.17"
+zeroize = "1"
+tracing = "0.1"
+
+[dev-dependencies]
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "macros", "sync", "time", "test-util"] }
+tracing-subscriber = { version = "0.3", features = ["fmt"] }
+
+[lints]
+workspace = true

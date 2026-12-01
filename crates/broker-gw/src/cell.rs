@@ -1,0 +1,371 @@
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use contract::Broker;
+use contract::envelope::{BrokerKey, BrokerKeyFingerprint, BrokerToken, KeyBundle, TokenReturn};
+use contract::gateway::{ConnectReply, GatewayCall, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, GatewayRequest, GatewayResponse, LeaseUntil};
+use contract::ticket::{AccountId, CellId};
+
+use crate::actor::{Actor, Credential, KeySlot, Presence};
+use crate::broker::BrokerPort;
+use crate::lease::{LeaseKey, LeaseTable};
+use crate::limit::RateWindows;
+use crate::proof::{GatewaySecret, KeyDigest};
+use crate::tenant::TenantCtx;
+
+pub const DEFAULT_CAPACITY: usize = 250;
+pub const DEFAULT_GRACE_MS: i64 = 120_000;
+pub const TOKEN_REUSE_MARGIN_SECS: i64 = 60;
+
+const KST_OFFSET_MS: i64 = 9 * 3_600_000;
+const DAY_MS: i64 = 86_400_000;
+const MARKET_CLOSE_KST_MS: i64 = 15 * 3_600_000 + 30 * 60_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CellConfig {
+    pub id: CellId,
+    pub capacity: usize,
+    pub grace_ms: i64,
+}
+
+impl CellConfig {
+    pub const fn new(id: CellId) -> CellConfig {
+        CellConfig { id, capacity: DEFAULT_CAPACITY, grace_ms: DEFAULT_GRACE_MS }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConnectError {
+    WrongCell,
+    InvalidKeys,
+    Busy,
+    CellFull,
+    KeyInUse,
+    Revoked,
+    Broker(GatewayErrorCode),
+}
+
+#[derive(Debug)]
+pub struct Connected {
+    pub reply: ConnectReply,
+    pub token_return: TokenReturn,
+    pub issued: usize,
+}
+
+enum Reservation {
+    Reattached(ConnectReply),
+    Fresh(u64),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Owner {
+    account: AccountId,
+    id: u64,
+}
+
+#[derive(Debug)]
+struct Pending {
+    id: u64,
+    fresh: Vec<LeaseKey>,
+}
+
+pub fn market_close_on(at_ms: i64) -> i64 {
+    (at_ms + KST_OFFSET_MS).div_euclid(DAY_MS) * DAY_MS - KST_OFFSET_MS + MARKET_CLOSE_KST_MS
+}
+
+fn reply_of(actor: &Actor) -> ConnectReply {
+    ConnectReply { brokers: actor.brokers(), order_switch: actor.order_switch(), lease: actor.lease() }
+}
+
+fn failure(id: contract::gateway::RequestId, code: GatewayErrorCode) -> GatewayResponse {
+    GatewayResponse { id, outcome: GatewayOutcome::Err { error: GatewayError { code, retry_at_ms: None, manual_action_required: false } } }
+}
+
+pub struct Cell<L: LeaseTable> {
+    config: CellConfig,
+    leases: L,
+    secret: Arc<GatewaySecret>,
+    actors: HashMap<AccountId, Actor>,
+    pending: HashMap<AccountId, Pending>,
+    owners: HashMap<LeaseKey, Owner>,
+    next_id: u64,
+}
+
+impl<L: LeaseTable> std::fmt::Debug for Cell<L> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Cell").field("config", &self.config).field("actors", &self.actors).field("pending", &self.pending.len()).finish()
+    }
+}
+
+impl<L: LeaseTable> Cell<L> {
+    pub fn new(config: CellConfig, leases: L, secret: GatewaySecret) -> Cell<L> {
+        Cell { config, leases, secret: Arc::new(secret), actors: HashMap::new(), pending: HashMap::new(), owners: HashMap::new(), next_id: 1 }
+    }
+
+    pub fn config(&self) -> CellConfig {
+        self.config
+    }
+
+    pub fn len(&self) -> usize {
+        self.actors.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.actors.is_empty()
+    }
+
+    pub fn actor(&self, ctx: &TenantCtx) -> Option<&Actor> {
+        if ctx.cell() != self.config.id {
+            return None;
+        }
+        self.actors.get(&ctx.account())
+    }
+
+    pub fn actor_mut(&mut self, ctx: &TenantCtx) -> Option<&mut Actor> {
+        if ctx.cell() != self.config.id {
+            return None;
+        }
+        self.actors.get_mut(&ctx.account())
+    }
+
+    fn reserve(&mut self, ctx: &TenantCtx, fingerprints: &[BrokerKeyFingerprint], digests: &[KeyDigest]) -> Result<Reservation, ConnectError> {
+        if ctx.cell() != self.config.id {
+            return Err(ConnectError::WrongCell);
+        }
+        let account = ctx.account();
+        if self.pending.contains_key(&account) {
+            return Err(ConnectError::Busy);
+        }
+        match self.actors.get_mut(&account) {
+            Some(actor) if actor.same_keys(digests) => {
+                actor.attach();
+                return Ok(Reservation::Reattached(reply_of(actor)));
+            }
+            Some(_) => {}
+            None => {
+                if self.actors.len() + self.pending.len() >= self.config.capacity {
+                    return Err(ConnectError::CellFull);
+                }
+            }
+        }
+        let id = self.next_id;
+        self.next_id += 1;
+        let owner = Owner { account, id };
+        let mut fresh = Vec::new();
+        for fingerprint in fingerprints {
+            let lease = LeaseKey::of(fingerprint);
+            let free = match self.owners.get(&lease) {
+                Some(held) if held.account == account => continue,
+                Some(_) => false,
+                None => self.leases.acquire(lease, self.config.id),
+            };
+            if !free {
+                self.release_owned(owner, &fresh);
+                return Err(ConnectError::KeyInUse);
+            }
+            self.owners.insert(lease, owner);
+            fresh.push(lease);
+        }
+        self.pending.insert(account, Pending { id, fresh });
+        Ok(Reservation::Fresh(id))
+    }
+
+    fn release_owned(&mut self, owner: Owner, leases: &[LeaseKey]) {
+        for lease in leases {
+            if self.owners.get(lease) == Some(&owner) {
+                self.owners.remove(lease);
+                self.leases.release(*lease, self.config.id);
+            }
+        }
+    }
+
+    fn cancel(&mut self, account: AccountId, id: u64) {
+        if self.pending.get(&account).is_some_and(|pending| pending.id == id)
+            && let Some(pending) = self.pending.remove(&account)
+        {
+            self.release_owned(Owner { account, id }, &pending.fresh);
+        }
+    }
+
+    fn claim(&mut self, owner: Owner, leases: &[LeaseKey]) -> bool {
+        for lease in leases {
+            let ok = match self.owners.get(lease) {
+                Some(held) => held.account == owner.account,
+                None => {
+                    let got = self.leases.acquire(*lease, self.config.id);
+                    if got {
+                        self.owners.insert(*lease, owner);
+                    }
+                    got
+                }
+            };
+            if !ok {
+                self.release_owned(owner, leases);
+                return false;
+            }
+        }
+        for lease in leases {
+            self.owners.insert(*lease, owner);
+        }
+        true
+    }
+
+    fn install(&mut self, account: AccountId, id: u64, slots: Vec<KeySlot>) -> Result<ConnectReply, ConnectError> {
+        if self.pending.get(&account).is_none_or(|pending| pending.id != id) {
+            return Err(ConnectError::Revoked);
+        }
+        self.pending.remove(&account);
+        let owner = Owner { account, id };
+        let leases: Vec<LeaseKey> = slots.iter().map(|slot| slot.lease).collect();
+        if !self.claim(owner, &leases) {
+            return Err(ConnectError::KeyInUse);
+        }
+        if let Some(old) = self.actors.remove(&account) {
+            let old_leases: Vec<LeaseKey> = old.lease_keys().collect();
+            self.release_owned(Owner { account, id: old.owner() }, &old_leases);
+        }
+        let actor = Actor::new(account, id, slots);
+        let reply = reply_of(&actor);
+        self.actors.insert(account, actor);
+        tracing::info!(cell = self.config.id.0, actors = self.actors.len(), "테넌트 Actor가 생겼다");
+        Ok(reply)
+    }
+
+    fn remove(&mut self, account: AccountId) -> bool {
+        let Some(actor) = self.actors.remove(&account) else { return false };
+        let leases: Vec<LeaseKey> = actor.lease_keys().collect();
+        self.release_owned(Owner { account, id: actor.owner() }, &leases);
+        drop(actor);
+        tracing::info!(cell = self.config.id.0, actors = self.actors.len(), "테넌트 Actor가 사라졌다");
+        true
+    }
+
+    pub fn detach(&mut self, ctx: &TenantCtx, now_ms: i64) {
+        if let Some(actor) = self.actor_mut(ctx) {
+            actor.detach(now_ms);
+        }
+    }
+
+    pub fn revoke(&mut self, account: AccountId) -> bool {
+        let pending = self.pending.remove(&account);
+        if let Some(pending) = &pending {
+            self.release_owned(Owner { account, id: pending.id }, &pending.fresh);
+        }
+        self.remove(account) || pending.is_some()
+    }
+
+    pub fn expires_at(&self, actor: &Actor) -> Option<i64> {
+        let Presence::Detached { since_ms } = actor.presence() else { return None };
+        let grace = since_ms + self.config.grace_ms;
+        Some(match actor.lease() {
+            LeaseUntil::GracePeriod => grace,
+            LeaseUntil::MarketClose => grace.max(market_close_on(since_ms)),
+        })
+    }
+
+    pub fn tick(&mut self, now_ms: i64) -> Vec<AccountId> {
+        let expired: Vec<AccountId> = self.actors.values().filter(|actor| self.expires_at(actor).is_some_and(|at| now_ms >= at)).map(Actor::account).collect();
+        for account in &expired {
+            self.remove(*account);
+        }
+        expired
+    }
+
+    pub fn handle(&mut self, ctx: &TenantCtx, request: GatewayRequest) -> GatewayResponse {
+        let id = request.id;
+        let Some(actor) = self.actor_mut(ctx) else { return failure(id, GatewayErrorCode::NotConnected) };
+        let reply = match request.call {
+            GatewayCall::Lease { until } => {
+                actor.set_lease(until);
+                GatewayReply::Lease { until }
+            }
+            GatewayCall::Detach => {
+                self.remove(ctx.account());
+                GatewayReply::Done
+            }
+            GatewayCall::Balance { .. }
+            | GatewayCall::Holdings { .. }
+            | GatewayCall::OpenOrders { .. }
+            | GatewayCall::WatchAccount { .. }
+            | GatewayCall::UnwatchAccount { .. }
+            | GatewayCall::Order { .. }
+            | GatewayCall::OrderSwitch { .. } => return failure(id, GatewayErrorCode::Unsupported),
+        };
+        GatewayResponse { id, outcome: GatewayOutcome::Ok { reply } }
+    }
+}
+
+fn reusable_token(secret: &GatewaySecret, account: AccountId, tokens: &mut Vec<BrokerToken>, broker: Broker, fingerprint: &BrokerKeyFingerprint, now_secs: i64) -> Option<BrokerToken> {
+    let at = tokens.iter().position(|token| token.broker == broker && token.key_fingerprint == *fingerprint && token.expires_at > now_secs + TOKEN_REUSE_MARGIN_SECS && secret.verify(account, token))?;
+    Some(tokens.swap_remove(at))
+}
+
+fn slot(key: BrokerKey, fingerprint: BrokerKeyFingerprint, digest: KeyDigest, token: BrokerToken) -> KeySlot {
+    let BrokerKey { broker, app_key, app_secret, .. } = key;
+    let BrokerToken { access_token, approval_key, expires_at, .. } = token;
+    let credential = match broker {
+        Broker::Kiwoom => Credential::Kiwoom { access_token, expires_at },
+        Broker::Kis => Credential::Kis { app_key, app_secret, access_token, approval_key, expires_at },
+    };
+    KeySlot { broker, fingerprint, lease: LeaseKey::of(&fingerprint), digest, credential, limits: RateWindows::default() }
+}
+
+struct PendingGuard<'a, L: LeaseTable> {
+    cell: &'a Mutex<Cell<L>>,
+    account: AccountId,
+    id: u64,
+    armed: bool,
+}
+
+impl<L: LeaseTable> Drop for PendingGuard<'_, L> {
+    fn drop(&mut self) {
+        if self.armed {
+            self.cell.lock().expect("셀 잠금").cancel(self.account, self.id);
+        }
+    }
+}
+
+pub async fn connect<L: LeaseTable, B: BrokerPort>(cell: &Mutex<Cell<L>>, broker: &B, ctx: &TenantCtx, bundle: KeyBundle, now_ms: i64) -> Result<Connected, ConnectError> {
+    bundle.validate().map_err(|_| ConnectError::InvalidKeys)?;
+    let KeyBundle { keys, mut tokens, .. } = bundle;
+    let account = ctx.account();
+    let fingerprints: Vec<BrokerKeyFingerprint> = keys.iter().map(BrokerKey::fingerprint).collect();
+    let (secret, reservation) = {
+        let mut guard = cell.lock().expect("셀 잠금");
+        let secret = guard.secret.clone();
+        let digests: Vec<KeyDigest> = keys.iter().map(|key| secret.key_digest(key)).collect();
+        (secret, guard.reserve(ctx, &fingerprints, &digests)?)
+    };
+    let mut guard = match reservation {
+        Reservation::Reattached(reply) => return Ok(Connected { reply, token_return: TokenReturn { tokens: Vec::new() }, issued: 0 }),
+        Reservation::Fresh(id) => PendingGuard { cell, account, id, armed: true },
+    };
+    let now_secs = now_ms.div_euclid(1000);
+    let mut slots = Vec::with_capacity(keys.len());
+    let mut returned = Vec::new();
+    for (key, fingerprint) in keys.into_iter().zip(fingerprints) {
+        let digest = secret.key_digest(&key);
+        let token = match reusable_token(&secret, account, &mut tokens, key.broker, &fingerprint, now_secs) {
+            Some(token) => token,
+            None => match broker.issue_token(&key).await {
+                Ok(issued) => {
+                    let proof = secret.prove(account, key.broker, &fingerprint, &issued.access_token, issued.approval_key.as_ref(), issued.expires_at);
+                    let token = BrokerToken { broker: key.broker, key_fingerprint: fingerprint, access_token: issued.access_token, approval_key: issued.approval_key, expires_at: issued.expires_at, proof };
+                    returned.push(token.clone());
+                    token
+                }
+                Err(failure) => {
+                    drop(guard);
+                    tracing::warn!(broker = ?key.broker, code = ?failure.code(), "토큰을 발급받지 못했다");
+                    return Err(ConnectError::Broker(failure.code()));
+                }
+            },
+        };
+        slots.push(slot(key, fingerprint, digest, token));
+    }
+    let issued = returned.len();
+    guard.armed = false;
+    let installed = cell.lock().expect("셀 잠금").install(account, guard.id, slots);
+    let reply = installed?;
+    Ok(Connected { reply, token_return: TokenReturn { tokens: returned }, issued })
+}
