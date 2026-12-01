@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { getJson } from "../../api/http";
 import type { OrderBook } from "../../api/generated/OrderBook";
 import type { SubErrorCode } from "../../api/generated/SubErrorCode";
@@ -37,6 +37,13 @@ interface Live {
 
 const fresh = (code: SymbolCode, venue: Venue, epoch: number, socketOpen: boolean): Live => ({ code, venue, epoch, book: EMPTY_BOOK, afterHours: null, linkLive: true, socketOpen, rejected: null });
 
+interface Shown {
+  readonly code: SymbolCode;
+  readonly venue: Venue;
+  readonly book: BookState;
+  readonly afterHours: AfterHoursState | null;
+}
+
 const isCurrent = (state: Live, code: SymbolCode, venue: Venue, epoch: number) => state.code === code && state.venue === venue && state.epoch === epoch;
 
 export function useBookFeed(code: SymbolCode, venue: Venue, lastTrade: LastTrade | null, enabled = true): BookFeed {
@@ -48,6 +55,7 @@ export function useBookFeed(code: SymbolCode, venue: Venue, lastTrade: LastTrade
   }
   const [live, fold] = useFrameFold<Live>(() => fresh(code, venue, resumeEpoch, true));
   const current = isCurrent(live, code, venue, resumeEpoch) ? live : fresh(code, venue, resumeEpoch, live.socketOpen);
+  const lastShown = useRef<Shown | null>(null);
 
   useEffect(() => {
     if (!enabled) return;
@@ -82,8 +90,13 @@ export function useBookFeed(code: SymbolCode, venue: Venue, lastTrade: LastTrade
   const dayPrices = useMemo<DayPrices>(() => ({ open, high, low }), [open, high, low]);
 
   const fetchedAt = Math.floor(snapshot.dataUpdatedAt / 1000);
-  const book = snapshot.data ? acceptSnapshot(current.book, snapshot.data, fetchedAt) : current.book;
-  const afterHours = snapshot.data ? acceptAfterHoursSnapshot(current.afterHours, snapshot.data, fetchedAt) : current.afterHours;
+  const freshBook = snapshot.data ? acceptSnapshot(current.book, snapshot.data, fetchedAt) : current.book;
+  const freshAfterHours = snapshot.data ? acceptAfterHoursSnapshot(current.afterHours, snapshot.data, fetchedAt) : current.afterHours;
+  const previous = lastShown.current;
+  const keepPrevious = freshBook.phase === "empty" && !snapshot.isError && previous !== null && previous.code === code && previous.venue === venue;
+  const book = keepPrevious ? previous.book : freshBook;
+  const afterHours = keepPrevious ? previous.afterHours : freshAfterHours;
+  if (book.phase !== "empty") lastShown.current = { code, venue, book, afterHours };
   const quoted = summary.data?.price != null && summary.data.t != null ? { price: summary.data.price, t: summary.data.t } : null;
   return {
     book,

@@ -214,6 +214,24 @@ test("다른 페이지로 이동하면 체결 실시간 구독을 해제하고 �
   await expect(rows(page)).toHaveCount(4);
 });
 
+test("작업 영역으로 돌아오면 당일 체결을 다시 받는 동안 보던 체결을 그대로 두고 응답이 오면 바꾼다", async ({ page, scenario }) => {
+  tradesOf(scenario, "combined");
+  await openTradesWindow(page, scenario);
+  await expect(rows(page)).toHaveCount(4);
+
+  await page.getByRole("navigation").getByRole("link", { name: "히트맵" }).click();
+  await expect(page.getByTestId("trades-window")).toBeHidden();
+  const refetch = scenario.hold((url) => url.pathname === "/api/symbols/005930/trades");
+  await page.getByRole("navigation").getByRole("link", { name: "작업 영역" }).click();
+  await refetch.received;
+  await expect(page.getByTestId("trades-window")).toBeVisible();
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  expect(await rows(page).count()).toBe(4);
+
+  refetch.reply({ body: { symbol: "005930", venue: "combined", trades: TODAY.slice(0, 3), skippedRows: 0 } });
+  await expect(rows(page)).toHaveCount(3);
+});
+
 test("체결 구독 거절과 링크 끊김을 바닥 상태 자리에 표시하고 복구 시 지운다", async ({ page, scenario }) => {
   tradesOf(scenario, "combined");
   const sub = await openTradesWindow(page, scenario);

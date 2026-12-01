@@ -1413,6 +1413,21 @@ test("다른 페이지로 이동하면 10호가 book·trades 구독을 해제하
   await pollSaved(() => scenario.live.messages.filter((m) => m.type === "subscribe_feed" && m.kind === "book").length).toBeGreaterThan(beforeReturn);
 });
 
+test("작업 영역으로 돌아오면 호가 스냅샷을 다시 받는 동안 보던 호가를 그대로 둔다", async ({ page, scenario }) => {
+  await open(page, scenario, 70000);
+  await expect(ladderRows(page)).toHaveCount(20);
+
+  await page.getByRole("navigation").getByRole("link", { name: "히트맵" }).click();
+  await expect(book(page)).toBeHidden();
+  const refetch = scenario.hold((url) => url.pathname === `/api/symbols/${CODE}/order-book`);
+  await page.getByRole("navigation").getByRole("link", { name: "작업 영역" }).click();
+  await refetch.received;
+  await expect(book(page)).toBeVisible();
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(book(page).getByRole("status", { name: "호가 불러오는 중" })).toHaveCount(0);
+  expect(await ladderRows(page).count()).toBe(20);
+});
+
 test("호가 스냅샷 응답을 기다리는 동안 빈 상태 대신 Skeleton(role=status)을 보인다", async ({ page, scenario }) => {
   bookWindow(scenario, CODE);
   replyBook(scenario, 70000, 1000);

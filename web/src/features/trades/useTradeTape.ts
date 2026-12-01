@@ -18,6 +18,7 @@ interface Held {
   readonly code: SymbolCode;
   readonly venue: Venue;
   readonly tape: TapeState;
+  readonly shownUntilHistory: TapeState | null;
 }
 
 export function useTradeTape(
@@ -28,9 +29,31 @@ export function useTradeTape(
   enabled = true,
   minWon = 0,
 ) {
-  const [held, fold] = useFrameFold<Held>(() => ({ code, venue, tape: emptyTape }));
-  const state = held.code === code && held.venue === venue ? held.tape : emptyTape;
-  const dispatch = useCallback((action: TapeAction) => fold((previous) => ({ code, venue, tape: tapeReducer(previous.code === code && previous.venue === venue ? previous.tape : emptyTape, action) })), [fold, code, venue]);
+  const [held, fold] = useFrameFold<Held>(() => ({ code, venue, tape: emptyTape, shownUntilHistory: null }));
+  const state = held.code === code && held.venue === venue ? (held.shownUntilHistory ?? held.tape) : emptyTape;
+  const dispatch = useCallback(
+    (action: TapeAction) =>
+      fold((previous) => {
+        const same = previous.code === code && previous.venue === venue;
+        const tape = tapeReducer(same ? previous.tape : emptyTape, action);
+        const shownUntilHistory = same && action.type !== "history" ? previous.shownUntilHistory : null;
+        return { code, venue, tape, shownUntilHistory };
+      }),
+    [fold, code, venue],
+  );
+  const resume = useCallback(
+    () =>
+      fold((previous) =>
+        previous.code === code && previous.venue === venue
+          ? { code, venue, tape: tapeReducer(previous.tape, { type: "reset" }), shownUntilHistory: previous.shownUntilHistory ?? previous.tape }
+          : { code, venue, tape: emptyTape, shownUntilHistory: null },
+      ),
+    [fold, code, venue],
+  );
+  const showFreshTape = useCallback(
+    () => fold((previous) => (previous.shownUntilHistory === null ? previous : { ...previous, shownUntilHistory: null })),
+    [fold],
+  );
   const [history, setHistory] = useState<HistoryStatus>("loading");
   const [historyDone, setHistoryDone] = useState(false);
   const [rejected, setRejected] = useState<SubErrorCode | null>(null);
@@ -61,7 +84,7 @@ export function useTradeTape(
     }
     if (!wasEnabled.current) {
       wasEnabled.current = true;
-      dispatch({ type: "reset" });
+      resume();
       setHistory("loading");
       setHistoryDone(false);
       setRejected(null);
@@ -90,7 +113,7 @@ export function useTradeTape(
       stopWatch?.();
       stopFeed();
     };
-  }, [socket, code, venue, dispatch, enabled]);
+  }, [socket, code, venue, dispatch, resume, enabled]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -109,6 +132,7 @@ export function useTradeTape(
         },
         () => {
           if (!controller.signal.aborted) {
+            showFreshTape();
             setHistory("failed");
             setHistoryDone(true);
           }
@@ -131,6 +155,7 @@ export function useTradeTape(
         () => {
           fullSettled = true;
           if (!controller.signal.aborted) {
+            showFreshTape();
             setHistory("failed");
             setHistoryDone(true);
           }
@@ -138,7 +163,7 @@ export function useTradeTape(
       );
     }
     return () => controller.abort();
-  }, [code, venue, historyPages, dispatch, attempt, enabled]);
+  }, [code, venue, historyPages, dispatch, showFreshTape, attempt, enabled]);
 
   const connected = linkLive && socketOpen;
   const downSince = useFeedDownSince(connected);
