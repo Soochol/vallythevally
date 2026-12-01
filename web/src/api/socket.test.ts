@@ -4,7 +4,7 @@ import type { ClientMessage } from "./generated/ClientMessage";
 import type { ConnectionStatus } from "./generated/ConnectionStatus";
 import type { ServerMessage } from "./generated/ServerMessage";
 import type { Quote } from "./generated/Quote";
-import { type Connection, type Connect, type FeedEvent, MarketSocket, type QuoteEvent, sameOriginWsUrl, type SubEvent, type TransportEvents } from "./socket";
+import { type Connection, type Connect, type FeedEvent, type FeedRequest, MarketSocket, type QuoteEvent, sameOriginWsUrl, type SubEvent, type TransportEvents } from "./socket";
 
 const LIVE: ConnectionStatus = { realtime: "live", since: 1_000, backfilling: false };
 const key: SeriesKey = { symbol: "005930", venue: "combined", period: "1m" };
@@ -308,5 +308,34 @@ describe("MarketSocket", () => {
     expect(transports).toHaveLength(2);
     last().receive(hello());
     expect(last().sent).toEqual([]);
+  });
+
+  test("시세 허브 경로를 꽂으면 그 경로가 맡는 창 구독은 기존 소켓으로 보내지 않는다", () => {
+    const { socket, last } = setup();
+    socket.start();
+    last().receive(hello());
+    const routed: FeedRequest[] = [];
+    let stopped = 0;
+    socket.routeFeeds({
+      handles: (request) => request.kind === "trades",
+      subscribe: (request, sub, handler) => {
+        routed.push(request);
+        handler({ type: "feed_subscribed", sub, kind: "trades" });
+        handler({ type: "resync" });
+        return () => stopped++;
+      },
+    });
+    const tapped: [FeedRequest, string, string][] = [];
+    socket.onFeedTap((request, event, sub) => tapped.push([request, event.type, sub]));
+    const off = socket.subscribeFeed({ symbol: "005930", kind: "trades", venue: "krx" }, () => {});
+    expect(socket.hasFeedSub("s1")).toBe(true);
+    socket.subscribeFeed({ symbol: "005930", kind: "program" }, () => {});
+    off();
+    off();
+    expect(socket.hasFeedSub("s1")).toBe(false);
+    expect(routed).toEqual([{ symbol: "005930", kind: "trades", venue: "krx" }]);
+    expect(tapped).toEqual([[{ symbol: "005930", kind: "trades", venue: "krx" }, "feed_subscribed", "s1"]]);
+    expect(stopped).toBe(1);
+    expect(last().sent).toEqual([{ type: "subscribe_feed", sub: "s2", symbol: "005930", kind: "program", venue: null }]);
   });
 });

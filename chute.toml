@@ -82,7 +82,7 @@ paths = ["crates/setup/", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts
 name = "contract-test"
 run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo test -p contract"
 failed = 'test (\S+) \.\.\. FAILED'
-paths = ["crates/contract/", "web/src/api/generated/contract/", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
+paths = ["crates/contract/", "web/src/api/generated/contract/", "web/src/feed/frames.fixture.json", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
 
 [[verify]]
 name = "api-test"

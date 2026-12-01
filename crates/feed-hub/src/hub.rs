@@ -7,6 +7,8 @@ use contract::ingest::{DemandKey, IngestEvent};
 use crate::outbox::{Outbound, Outbox};
 use crate::stream::Stream;
 
+pub const MAX_EPOCH: u64 = (1 << 53) - 1;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ConnId(pub u64);
 
@@ -107,7 +109,7 @@ impl Hub {
         let made = &mut self.streams_made;
         self.streams.entry(key).or_insert_with(|| {
             *made += 1;
-            Stream::new(seed.wrapping_add(*made))
+            Stream::new(seed.wrapping_add(*made) & MAX_EPOCH)
         })
     }
 

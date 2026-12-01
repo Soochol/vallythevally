@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use contract::SymbolCode;
 use contract::feed::*;
 use contract::ingest::{DemandKey, IngestEvent, MarketData};
-use feed_hub::{ConnId, Hub, HubConfig, Outbound, Outbox};
+use feed_hub::{ConnId, Hub, HubConfig, MAX_EPOCH, Outbound, Outbox};
 
 fn code(text: &str) -> SymbolCode {
     SymbolCode::parse(text).unwrap()
@@ -350,4 +350,19 @@ fn resuming_with_another_hubs_epoch_starts_from_a_snapshot() {
     hub.flush();
     let got = frames(drain(&outbox));
     assert_eq!((got.len(), got[0].kind), (1, FrameKind::Snapshot));
+}
+
+#[test]
+fn epochs_survive_a_round_trip_through_a_javascript_number() {
+    let mut hub = Hub::new(HubConfig { epoch_seed: u64::MAX - 1, ..HubConfig::default() });
+    let outbox = connected(&mut hub, 1);
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Trades, "005930", None));
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Book, "005930", None));
+    let epochs: Vec<u64> = drain(&outbox).into_iter().filter_map(|seen| if let Seen::Control(FeedServerMessage::Subscribed { epoch, .. }) = seen { Some(epoch) } else { None }).collect();
+    assert_eq!(epochs.len(), 2);
+    assert_ne!(epochs[0], epochs[1]);
+    for epoch in epochs {
+        assert!(epoch <= MAX_EPOCH);
+        assert_eq!(epoch as f64 as u64, epoch);
+    }
 }

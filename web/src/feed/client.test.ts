@@ -1,0 +1,88 @@
+import { describe, expect, test } from "vitest";
+import { HubFeed, type PageLife, type WorkerLink } from "./client";
+import type { HubEvent, StreamRef, TabMessage, WorkerMessage } from "./protocol";
+
+const TRADES: StreamRef = { channel: "trades", venue: "combined", symbol: "005930" };
+const BOOK: StreamRef = { channel: "book", venue: "combined", symbol: "005930" };
+
+function harness() {
+  const posted: TabMessage[] = [];
+  let toTab: (message: WorkerMessage) => void = () => {};
+  const link: WorkerLink = { post: (m) => posted.push(m), listen: (handler) => (toTab = handler) };
+  let visible = true;
+  const hooks: { change: (() => void)[]; leave: (() => void)[]; tick: (() => void)[] } = { change: [], leave: [], tick: [] };
+  const page: PageLife = { visible: () => visible, onChange: (h) => hooks.change.push(h), onLeave: (h) => hooks.leave.push(h), every: (run) => hooks.tick.push(run) };
+  let tickets = 0;
+  const feed = new HubFeed(link, async () => ({ url: "wss://rt.example/v1/feed", ticket: `t${++tickets}` }), page);
+  return {
+    feed,
+    posted,
+    send: (m: WorkerMessage) => toTab(m),
+    hide: () => {
+      visible = false;
+      for (const h of hooks.change) h();
+    },
+    show: () => {
+      visible = true;
+      for (const h of hooks.change) h();
+    },
+    leave: () => hooks.leave.forEach((h) => h()),
+    tick: () => hooks.tick.forEach((h) => h()),
+    tickets: () => tickets,
+  };
+}
+
+const states = (posted: TabMessage[]) => posted.filter((m) => m.type === "state");
+
+describe("탭 쪽 시세 허브", () => {
+  test("같은 스트림을 여러 창이 봐도 워커에는 한 번만 알린다", () => {
+    const h = harness();
+    const stopA = h.feed.subscribe(TRADES, () => {});
+    const stopB = h.feed.subscribe(TRADES, () => {});
+    h.feed.subscribe(BOOK, () => {});
+    expect(states(h.posted).map((m) => m.wants)).toEqual([[], [TRADES], [TRADES, BOOK]]);
+    stopA();
+    expect(states(h.posted)).toHaveLength(3);
+    stopB();
+    expect(states(h.posted).at(-1)).toEqual({ type: "state", visible: true, wants: [BOOK] });
+  });
+
+  test("가려지면 보이지 않는 상태를, 떠나면 bye를 보내고 돌아오면 다시 알린다", () => {
+    const h = harness();
+    h.feed.subscribe(TRADES, () => {});
+    h.hide();
+    expect(h.posted.at(-1)).toEqual({ type: "state", visible: false, wants: [TRADES] });
+    h.leave();
+    expect(h.posted.at(-1)).toEqual({ type: "bye" });
+    h.tick();
+    expect(h.posted.at(-1)).toEqual({ type: "bye" });
+    h.show();
+    expect(h.posted.at(-1)).toEqual({ type: "state", visible: true, wants: [TRADES] });
+    h.tick();
+    expect(h.posted.at(-1)).toEqual({ type: "state", visible: true, wants: [TRADES] });
+  });
+
+  test("워커가 입장권을 물으면 한 번만 받아 돌려준다", async () => {
+    const h = harness();
+    h.send({ type: "need_ticket" });
+    h.send({ type: "need_ticket" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(h.tickets()).toBe(1);
+    expect(h.posted.filter((m) => m.type === "ticket")).toEqual([{ type: "ticket", grant: { url: "wss://rt.example/v1/feed", ticket: "t1" } }]);
+  });
+
+  test("사건은 그 스트림을 구독한 창에만 간다", () => {
+    const h = harness();
+    const trades: HubEvent[] = [];
+    const book: HubEvent[] = [];
+    h.feed.subscribe(TRADES, (e) => trades.push(e));
+    h.feed.subscribe(BOOK, (e) => book.push(e));
+    h.send({ type: "event", event: { type: "subscribed", stream: TRADES } });
+    expect([trades.length, book.length]).toEqual([1, 0]);
+    const opens: boolean[] = [];
+    h.feed.watchSocket((open) => opens.push(open));
+    h.send({ type: "socket", open: true });
+    h.send({ type: "socket", open: true });
+    expect(opens).toEqual([false, true]);
+  });
+});
