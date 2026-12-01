@@ -45,7 +45,7 @@ pub fn tenant(account: u8, cell: CellId) -> TenantCtx {
 }
 
 pub fn key(broker: Broker, name: &str) -> BrokerKey {
-    BrokerKey { broker, label: name.to_owned(), app_key: SecretText::new(format!("SYNTH-APPKEY-{name}")), app_secret: SecretText::new(format!("SYNTH-SECRET-{name}")), hts_id: None }
+    BrokerKey { broker, label: name.to_owned(), app_key: SecretText::new(format!("SYNTH-APPKEY-{name}")), app_secret: SecretText::new(format!("SYNTH-SECRET-{name}")), hts_id: None, account_no: None }
 }
 
 pub fn bundle(keys: Vec<BrokerKey>) -> KeyBundle {

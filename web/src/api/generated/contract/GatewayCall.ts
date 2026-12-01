@@ -4,4 +4,4 @@ import type { LeaseUntil } from "./LeaseUntil";
 import type { SignedOrder } from "./SignedOrder";
 import type { SignedOrderSwitch } from "./SignedOrderSwitch";
 
-export type GatewayCall = { "type": "balance", target: BrokerAccountRef, } | { "type": "holdings", target: BrokerAccountRef, } | { "type": "open_orders", target: BrokerAccountRef, } | { "type": "watch_account", target: BrokerAccountRef, } | { "type": "unwatch_account", target: BrokerAccountRef, } | { "type": "order", order: SignedOrder, } | { "type": "order_switch", switch: SignedOrderSwitch, } | { "type": "lease", until: LeaseUntil, } | { "type": "detach" };
+export type GatewayCall = { "type": "balance", target: BrokerAccountRef, } | { "type": "holdings", target: BrokerAccountRef, } | { "type": "open_orders", target: BrokerAccountRef, } | { "type": "watch_account", target: BrokerAccountRef, } | { "type": "unwatch_account", target: BrokerAccountRef, } | { "type": "order", order: SignedOrder, } | { "type": "order_switch", switch: SignedOrderSwitch, } | { "type": "lease", until: LeaseUntil, } | { "type": "accounts" } | { "type": "detach" };

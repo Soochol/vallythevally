@@ -375,3 +375,45 @@ async fn a_refused_kis_registration_stops_the_watch() {
     peer.push.send(serde_json::json!({ "header": { "tr_id": "H0STCNI0" }, "body": { "rt_cd": "1", "msg_cd": "OPSP8996", "msg1": "ALREADY IN USE appkey" } }).to_string()).unwrap();
     assert_eq!(next_event(&mut events).await, GatewayEvent::Session { broker: Broker::Kis, state: BrokerSessionState::AuthBlocked });
 }
+
+#[tokio::test(start_paused = true)]
+async fn accounts_lists_the_kiwoom_account_of_each_key_and_kis_accounts_given_with_the_key() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let a = tenant(1, CELL);
+    let kis_with_account = contract::envelope::BrokerKey { account_no: Some(contract::gateway::BrokerAccountNo::parse("12345678-01").unwrap()), ..key(Broker::Kis, "한투") };
+    desk.connect(&a, vec![key(Broker::Kiwoom, "키움"), kis_with_account, key(Broker::Kis, "계좌없음")]).await;
+    let reply = desk.call(&a, GatewayCall::Accounts).await.unwrap();
+    let GatewayReply::Accounts { items, order_switch } = reply else { panic!() };
+    assert!(!order_switch);
+    let listed: Vec<_> = items.iter().map(|item| (item.label.as_str(), item.target.broker, item.target.broker_account.as_str())).collect();
+    assert_eq!(listed, vec![("키움", Broker::Kiwoom, ACCOUNT), ("한투", Broker::Kis, "12345678-01")]);
+    desk.call(&a, GatewayCall::Accounts).await.unwrap();
+    assert_eq!(desk.kiwoom.sent("ka00001").len(), 1);
+    assert_eq!(desk.call(&tenant(2, CELL), GatewayCall::Accounts).await.unwrap_err().code, GatewayErrorCode::NotConnected);
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_unreadable_kiwoom_key_does_not_hide_the_other_accounts_and_a_claimed_kis_account_is_not_verified() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let a = tenant(1, CELL);
+    let claimed = contract::envelope::BrokerKey { account_no: Some(contract::gateway::BrokerAccountNo::parse("12345678-01").unwrap()), ..key(Broker::Kis, "한투") };
+    desk.connect(&a, vec![key(Broker::Kiwoom, "첫째"), key(Broker::Kiwoom, "둘째"), claimed]).await;
+    desk.kiwoom.lost.lock().unwrap().insert("ka00001".to_owned(), 1);
+    let GatewayReply::Accounts { items, .. } = desk.call(&a, GatewayCall::Accounts).await.unwrap() else { panic!() };
+    let labels: Vec<_> = items.iter().map(|item| item.label.as_str()).collect();
+    assert_eq!(labels, vec!["둘째", "한투"]);
+    let cell = desk.cell.lock().unwrap();
+    let actor = cell.actor(&a).unwrap();
+    assert!(actor.verified_account(&contract::envelope::BrokerKeyFingerprint::of(Broker::Kis, &contract::secret::SecretText::new("SYNTH-APPKEY-한투".to_owned()))).is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn renaming_a_key_in_the_vault_changes_the_listed_label() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let a = tenant(1, CELL);
+    desk.connect(&a, vec![key(Broker::Kiwoom, "옛이름")]).await;
+    let renamed = contract::envelope::BrokerKey { label: "새이름".to_owned(), ..key(Broker::Kiwoom, "옛이름") };
+    desk.connect(&a, vec![renamed]).await;
+    let GatewayReply::Accounts { items, .. } = desk.call(&a, GatewayCall::Accounts).await.unwrap() else { panic!() };
+    assert_eq!(items.iter().map(|item| item.label.as_str()).collect::<Vec<_>>(), vec!["새이름"]);
+}

@@ -1,7 +1,7 @@
 import "./vault.css";
 import { connectKeys, parseConfig, type VaultConfig } from "./connect";
 import { parseCommand, type VaultBroker, type VaultReply, type VaultStatus } from "./protocol";
-import { HTS_ID_MAX, type StoredKey, validHtsId, VaultStore } from "./store";
+import { HTS_ID_MAX, type StoredKey, validAccountNo, validHtsId, VaultStore } from "./store";
 
 const BROKER_LABEL: Record<VaultBroker, string> = { kiwoom: "키움", kis: "한국투자" };
 const LABEL_MAX = 20;
@@ -111,6 +111,7 @@ class Vault {
     const appKey = element("input", { name: "appKey", required: true, autocomplete: "off", spellcheck: false, ariaLabel: "앱키" });
     const appSecret = element("input", { name: "appSecret", type: "password", required: true, autocomplete: "off", spellcheck: false, ariaLabel: "시크릿" });
     const htsId = element("input", { name: "htsId", maxLength: HTS_ID_MAX, autocomplete: "off", spellcheck: false, ariaLabel: "HTS ID" });
+    const accountNo = element("input", { name: "accountNo", maxLength: 11, autocomplete: "off", spellcheck: false, inputMode: "numeric", ariaLabel: "계좌번호" });
     const form = element(
       "form",
       { className: "vault-form" },
@@ -119,13 +120,15 @@ class Vault {
       element("label", {}, "앱키", appKey),
       element("label", {}, "시크릿", appSecret),
       element("label", {}, "HTS ID(한국투자 체결통보용, 선택)", htsId),
+      element("label", {}, "계좌번호(한국투자, 8-2자리)", accountNo),
       element("button", { type: "submit" }, "키 저장"),
     );
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       const chosen = broker.value === "kis" ? "kis" : "kiwoom";
       const hts = htsId.value.trim();
-      const key: StoredKey = { broker: chosen, label: label.value.trim(), appKey: appKey.value.trim(), appSecret: appSecret.value.trim(), ...(hts ? { htsId: hts } : {}) };
+      const account = accountNo.value.trim();
+      const key: StoredKey = { broker: chosen, label: label.value.trim(), appKey: appKey.value.trim(), appSecret: appSecret.value.trim(), ...(hts ? { htsId: hts } : {}), ...(account ? { accountNo: account } : {}) };
       appSecret.value = "";
       appKey.value = "";
       void this.add(key).then(() => form.reset());
@@ -140,6 +143,10 @@ class Vault {
     }
     if (!validHtsId(key.broker, key.htsId ?? "")) {
       this.note.textContent = "HTS ID는 한국투자 키에만, 영문·숫자 16자 이하로 넣어 주세요.";
+      return;
+    }
+    if (!validAccountNo(key.broker, key.accountNo ?? "")) {
+      this.note.textContent = "계좌번호는 한국투자 키에만, 숫자 8자리-2자리로 넣어 주세요.";
       return;
     }
     const keys = await this.store.keys();

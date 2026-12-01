@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use contract::Broker;
 use contract::envelope::BrokerKeyFingerprint;
-use contract::gateway::{BrokerAccountRef, GatewayCall, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, GatewayRequest, GatewayResponse};
+use contract::gateway::{BrokerAccountNo, BrokerAccountRef, GatewayCall, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, GatewayRequest, GatewayResponse};
 use serde::de::DeserializeOwned;
 use server::trading::{KisTradingApiId, TradingApiId};
 
@@ -281,6 +281,46 @@ async fn watch<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, sock
     Err(last.unwrap_or_else(|| error(GatewayErrorCode::UnknownBrokerAccount)))
 }
 
+async fn kiwoom_account_of<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, route: &Route) -> Result<BrokerAccountNo, GatewayError> {
+    let pages: Vec<KiwoomAccountNumber> = kiwoom_pages(call, port, route, TradingApiId::Ka00001, account::KIWOOM_ACCOUNT_NUMBER_BODY).await?;
+    let account = pages.first().ok_or_else(|| unreadable(Unreadable("빈 응답")))?.account().map_err(unreadable)?;
+    if let Some(actor) = call.cell.lock().expect("셀 잠금").actor_mut(call.ctx) {
+        actor.verify(&route.fingerprint, account.clone());
+    }
+    Ok(account)
+}
+
+async fn accounts<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P) -> Result<GatewayReply, GatewayError> {
+    let (keys, order_switch) = {
+        let cell = call.cell.lock().expect("셀 잠금");
+        let actor = cell.actor(call.ctx).ok_or_else(|| error(GatewayErrorCode::NotConnected))?;
+        (actor.key_routes(), actor.order_switch())
+    };
+    let mut items = Vec::new();
+    let mut failure = None;
+    for (broker, label, route, claimed) in keys {
+        let account = match (&route.verified, broker) {
+            (Some(account), _) => Some(account.clone()),
+            (None, Broker::Kiwoom) => match kiwoom_account_of(call, port, &route).await {
+                Ok(account) => Some(account),
+                Err(error) => {
+                    tracing::warn!(code = ?error.code, "키움 키 하나의 계좌번호를 알지 못해 목록에서 뺐다");
+                    failure = Some(error);
+                    None
+                }
+            },
+            (None, Broker::Kis) => claimed,
+        };
+        if let Some(account) = account {
+            items.push(contract::gateway::GatewayAccount { target: BrokerAccountRef { broker, broker_account: account }, label });
+        }
+    }
+    if let (true, Some(error)) = (items.is_empty(), failure) {
+        return Err(error);
+    }
+    Ok(GatewayReply::Accounts { items, order_switch })
+}
+
 pub async fn handle<L: LeaseTable, P: AccountPort>(cell: &Mutex<Cell<L>>, port: &P, socket: &Arc<dyn AccountSocket>, audit: &dyn AuditSink, ctx: &TenantCtx, request: GatewayRequest, now: &(dyn Fn() -> i64 + Send + Sync)) -> GatewayResponse {
     let id = request.id;
     let call = Call { cell, ctx, now };
@@ -290,6 +330,7 @@ pub async fn handle<L: LeaseTable, P: AccountPort>(cell: &Mutex<Cell<L>>, port: 
     };
     match &request.call {
         GatewayCall::Order { order } => return GatewayResponse { id, outcome: outcome(crate::order::place(&call, port, audit, order).await) },
+        GatewayCall::Accounts => return GatewayResponse { id, outcome: outcome(accounts(&call, port).await) },
         GatewayCall::OrderSwitch { switch } => return GatewayResponse { id, outcome: outcome(crate::order::switch(&call, audit, switch).await) },
         GatewayCall::WatchAccount { target } => {
             let outcome = match watch(&call, port, socket, target).await {

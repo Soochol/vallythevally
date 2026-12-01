@@ -402,7 +402,7 @@ fn envelopes_expire_and_cannot_be_dated_far_ahead() {
 }
 
 fn key(app_key: &str) -> BrokerKey {
-    BrokerKey { broker: Broker::Kiwoom, label: "주계좌".to_owned(), app_key: SecretText::new(app_key.to_owned()), app_secret: SecretText::new("synthetic-secret".to_owned()), hts_id: None }
+    BrokerKey { broker: Broker::Kiwoom, label: "주계좌".to_owned(), app_key: SecretText::new(app_key.to_owned()), app_secret: SecretText::new("synthetic-secret".to_owned()), hts_id: None, account_no: None }
 }
 
 #[test]
@@ -542,7 +542,7 @@ fn gateway_key_certificates_verify_only_under_the_root_key_and_before_expiry() {
 
 #[test]
 fn an_hts_id_belongs_only_to_a_kis_key_and_is_short_alphanumeric() {
-    let kis = |hts_id: Option<&str>| BrokerKey { broker: Broker::Kis, label: "한투".to_owned(), app_key: SecretText::new("synthetic-kis".to_owned()), app_secret: SecretText::new("synthetic-secret".to_owned()), hts_id: hts_id.map(str::to_owned) };
+    let kis = |hts_id: Option<&str>| BrokerKey { broker: Broker::Kis, label: "한투".to_owned(), app_key: SecretText::new("synthetic-kis".to_owned()), app_secret: SecretText::new("synthetic-secret".to_owned()), hts_id: hts_id.map(str::to_owned), account_no: None };
     let bundle = |key: BrokerKey| KeyBundle { keys: vec![key], tokens: Vec::new(), token_return_key: VaultReturnKey::from_bytes([4; 65]) };
     assert_eq!(bundle(kis(Some("trader01"))).validate(), Ok(()));
     assert_eq!(bundle(kis(None)).validate(), Ok(()));
@@ -553,4 +553,29 @@ fn an_hts_id_belongs_only_to_a_kis_key_and_is_short_alphanumeric() {
     let text = serde_json::to_string(&kis(Some("trader01"))).unwrap();
     assert!(text.contains(r#""htsId":"trader01""#));
     assert!(!serde_json::to_string(&kis(None)).unwrap().contains("htsId"));
+}
+
+#[test]
+fn a_kis_key_may_carry_its_ten_digit_account_number() {
+    let kis = |account: Option<&str>| BrokerKey { broker: Broker::Kis, label: "한투".to_owned(), app_key: SecretText::new("synthetic-kis".to_owned()), app_secret: SecretText::new("synthetic-secret".to_owned()), hts_id: None, account_no: account.map(|text| BrokerAccountNo::parse(text).unwrap()) };
+    let bundle = |key: BrokerKey| KeyBundle { keys: vec![key], tokens: Vec::new(), token_return_key: VaultReturnKey::from_bytes([4; 65]) };
+    assert_eq!(bundle(kis(Some("12345678-01"))).validate(), Ok(()));
+    assert_eq!(bundle(kis(Some("1234567801"))).validate(), Ok(()));
+    for bad in ["123", "12345678901", "1234-5678"] {
+        assert_eq!(bundle(kis(Some(bad))).validate(), Err(KeyBundleError::BadAccountNo), "{bad}");
+    }
+    assert_eq!(bundle(BrokerKey { account_no: Some(BrokerAccountNo::parse("1234567801").unwrap()), ..key("synthetic-app-key-1") }).validate(), Err(KeyBundleError::BadAccountNo));
+}
+
+#[test]
+fn amend_and_market_signing_inputs_are_fixed_text_shared_with_the_web() {
+    let target = BrokerAccountRef { broker: Broker::Kiwoom, broker_account: BrokerAccountNo::parse("1234567890").unwrap() };
+    let key = IdempotencyKey::parse("cmd-0000000000000001").unwrap();
+    let amend = OrderCommand::Amend { target: target.clone(), symbol: SymbolCode::parse("005930").unwrap(), original_order_no: OrderNo::parse("0000123").unwrap(), price: OrderPrice::Limit { price: 70000 }, quantity: 3 };
+    assert_eq!(amend.signing_input(&key, 7), "tikk-order-v1\ncmd-0000000000000001\n7\nkiwoom\n1234567890\namend\n005930\n0000123\nlimit:70000\n3");
+    let market = OrderCommand::Place { target: target.clone(), symbol: SymbolCode::parse("000660").unwrap(), side: OrderSide::Sell, venue: OrderVenue::Sor, price: OrderPrice::Market, quantity: 2 };
+    assert_eq!(market.signing_input(&key, 8), "tikk-order-v1\ncmd-0000000000000001\n8\nkiwoom\n1234567890\nplace\n000660\nsell\nsor\nmarket\n2");
+    let partial = OrderCommand::Cancel { target, symbol: SymbolCode::parse("005930").unwrap(), original_order_no: OrderNo::parse("0000123").unwrap(), quantity: Some(4) };
+    assert_eq!(partial.signing_input(&key, 9), "tikk-order-v1\ncmd-0000000000000001\n9\nkiwoom\n1234567890\ncancel\n005930\n0000123\n4");
+    assert_eq!(SignedOrderSwitch::signing_input(false, 10), "tikk-order-switch-v1\noff\n10");
 }

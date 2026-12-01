@@ -64,6 +64,7 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<RecipientKeyId>(),
         generated::<GatewayKeyCertificate>(),
         generated::<KeysAccepted>(),
+        generated::<GatewayAccount>(),
         generated::<RequestId>(),
         generated::<BrokerAccountNo>(),
         generated::<IdempotencyKey>(),

@@ -1,4 +1,5 @@
-import { type QueryClient, useQuery } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { isPublicMode } from "../public-mode/serverMode";
 import { receiveKiwoomLinkPush, useKiwoomLinkStore } from "../stores/kiwoomLink";
 import type { KiwoomLinkStatus } from "./generated/KiwoomLinkStatus";
@@ -17,6 +18,7 @@ import type { OrdersStatus } from "./generated/OrdersStatus";
 import type { OrdersSwitchInput } from "./generated/OrdersSwitchInput";
 import type { PublicIpCheck } from "./generated/PublicIpCheck";
 import type { RegisteredIpInput } from "./generated/RegisteredIpInput";
+import { gatewayRuntime } from "../gateway/start";
 import { ApiRequestError, getJson, putJson, sendJson, sendNoContent } from "./http";
 
 export async function loadKiwoomLink(signal?: AbortSignal): Promise<void> {
@@ -109,11 +111,21 @@ export function invalidateOrdersOnStaleError(queryClient: QueryClient, error: un
   }
 }
 
+const gatewayOrders = () => gatewayRuntime()?.orders ?? null;
+
 export function useOrdersStatus() {
-  return useQuery({ queryKey: ORDERS_QUERY_KEY, queryFn: ({ signal }) => getJson<OrdersStatus>(ORDERS, signal), staleTime: Infinity });
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    let previous: string | null = null;
+    return gatewayRuntime()?.client.watchLink((view) => {
+      if (view.link === "open" && previous !== null && previous !== "open") void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
+      previous = view.link;
+    });
+  }, [queryClient]);
+  return useQuery({ queryKey: ORDERS_QUERY_KEY, queryFn: ({ signal }) => gatewayOrders()?.status() ?? getJson<OrdersStatus>(ORDERS, signal), staleTime: Infinity });
 }
-export const checkOrdersAccount = (keyId: string) => sendJson<OrdersAccountCheck>("POST", `${ORDERS}/check-account?keyId=${encodeURIComponent(keyId)}`, "{}");
-export const switchOrders = (input: OrdersSwitchInput) => putJson<OrdersStatus>(ORDERS, input);
+export const checkOrdersAccount = (keyId: string) => gatewayOrders()?.checkAccount(keyId) ?? sendJson<OrdersAccountCheck>("POST", `${ORDERS}/check-account?keyId=${encodeURIComponent(keyId)}`, "{}");
+export const switchOrders = (input: OrdersSwitchInput) => gatewayOrders()?.switchOrders(input) ?? putJson<OrdersStatus>(ORDERS, input);
 
 export function useKiwoomUsage(refreshMs: number) {
   return useQuery({ queryKey: ["system", "kiwoom-usage"], queryFn: ({ signal }) => getJson<KiwoomUsage>(`${KIWOOM}/usage`, signal), refetchInterval: refreshMs, staleTime: 0 });

@@ -266,6 +266,9 @@ pub struct BrokerKey {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub hts_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "string")]
+    pub account_no: Option<crate::gateway::BrokerAccountNo>,
 }
 
 impl BrokerKey {
@@ -300,6 +303,7 @@ pub enum KeyBundleError {
     DuplicateKey,
     TokenWithoutKey,
     BadHtsId,
+    BadAccountNo,
 }
 
 impl fmt::Display for KeyBundleError {
@@ -312,6 +316,7 @@ impl fmt::Display for KeyBundleError {
             KeyBundleError::DuplicateKey => "같은 앱키가 두 번 있다",
             KeyBundleError::TokenWithoutKey => "토큰의 키가 묶음에 없다",
             KeyBundleError::BadHtsId => "HTS ID는 한투 키에만, 영숫자 1~16자다",
+            KeyBundleError::BadAccountNo => "계좌번호는 한투 키에만, 숫자 10자리(8-2)다",
         };
         f.write_str(text)
     }
@@ -350,6 +355,12 @@ impl KeyBundle {
                 let shaped = (1..=HTS_ID_MAX_CHARS).contains(&hts_id.len()) && hts_id.bytes().all(|b| b.is_ascii_alphanumeric());
                 if key.broker != Broker::Kis || !shaped {
                     return Err(KeyBundleError::BadHtsId);
+                }
+            }
+            if let Some(account) = &key.account_no {
+                let digits: String = account.as_str().chars().filter(|c| *c != '-').collect();
+                if key.broker != Broker::Kis || digits.len() != 10 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+                    return Err(KeyBundleError::BadAccountNo);
                 }
             }
             if !seen.insert(key.fingerprint()) {
