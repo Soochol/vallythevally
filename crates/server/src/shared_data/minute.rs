@@ -232,6 +232,14 @@ impl MinuteBook {
         published.cells.get(series).cloned()
     }
 
+    pub fn bars(&self, day: KstDate, series: &MinuteSeries) -> Vec<MinuteBar> {
+        let reading = self.reading.lock().unwrap_or_else(|e| e.into_inner());
+        if reading.day != Some(day) {
+            return Vec::new();
+        }
+        merged_minutes(&reading.files, series).into_values().collect()
+    }
+
     pub fn stock_venue_totals_won(&self, mut include_stock: impl FnMut(&str) -> bool) -> Option<(KstDate, u128, u128)> {
         let published = self.published.read().unwrap_or_else(|e| e.into_inner());
         let day = published.day?;

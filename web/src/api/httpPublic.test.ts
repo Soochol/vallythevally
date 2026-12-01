@@ -23,14 +23,14 @@ afterEach(() => {
 describe("공개 모드의 요청", () => {
   test("401 signed_out이면 계정 상태가 로그아웃으로 바뀐다", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json(401, failure("signed_out"))));
-    await expect(getJson("/api/watchlists")).rejects.toMatchObject({ code: "signed_out" });
+    await expect(getJson("/api/quotes")).rejects.toMatchObject({ code: "signed_out" });
     expect(useAccountStore.getState().status).toEqual({ state: "signed_out" });
   });
 
   test("로컬 모드에서는 401이어도 계정 상태를 바꾸지 않는다", async () => {
     useServerModeStore.setState({ kind: "local" });
     vi.stubGlobal("fetch", vi.fn(async () => json(401, failure("signed_out"))));
-    await expect(getJson("/api/watchlists")).rejects.toBeInstanceOf(ApiRequestError);
+    await expect(getJson("/api/quotes")).rejects.toBeInstanceOf(ApiRequestError);
     expect(useAccountStore.getState().status?.state).toBe("signed_in");
   });
 

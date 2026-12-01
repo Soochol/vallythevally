@@ -16,6 +16,12 @@ pub struct Settings {
     pub ticket_seed: [u8; 32],
     pub config: ApiConfig,
     pub shared_reads: Option<shared_reads::ReadsConfig>,
+    pub operator_kiwoom: Option<OperatorKiwoomKey>,
+}
+
+pub struct OperatorKiwoomKey {
+    pub app_key: Secret,
+    pub app_secret: Secret,
 }
 
 pub const DEFAULT_SHARED_POLL_MILLIS: u32 = 1000;
@@ -106,7 +112,7 @@ impl Settings {
         };
         let shared_reads = match get("TIKK_API_SHARED_DIR") {
             None => {
-                for dependent in ["TIKK_API_FINANCIAL_DB", "TIKK_API_SCREENER_DB", "TIKK_API_SCREENER_SNAPSHOT_STALE_SECS", "TIKK_API_SHARED_POLL_MILLIS", "TIKK_API_ETF_PDF_DIR", "TIKK_API_ETF_SHARES_DIR"] {
+                for dependent in ["TIKK_API_KIWOOM_APP_KEY", "TIKK_API_KIWOOM_APP_SECRET", "TIKK_API_FINANCIAL_DB", "TIKK_API_SCREENER_DB", "TIKK_API_SCREENER_SNAPSHOT_STALE_SECS", "TIKK_API_SHARED_POLL_MILLIS", "TIKK_API_ETF_PDF_DIR", "TIKK_API_ETF_SHARES_DIR"] {
                     if get(dependent).is_some() {
                         return Err(ConfigError(format!("{dependent}는 TIKK_API_SHARED_DIR와 함께 줍니다")));
                     }
@@ -140,6 +146,7 @@ impl Settings {
                 })
             }
         };
-        Ok(Self { bind, store, ticket_seed, config, shared_reads })
+        let operator_kiwoom = optional_pair("TIKK_API_KIWOOM_APP_KEY", "TIKK_API_KIWOOM_APP_SECRET")?.map(|(app_key, app_secret)| OperatorKiwoomKey { app_key: Secret::new(app_key), app_secret });
+        Ok(Self { bind, store, ticket_seed, config, shared_reads, operator_kiwoom })
     }
 }

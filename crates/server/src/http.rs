@@ -419,13 +419,13 @@ async fn day_summary(State(st): State<Arc<AppState>>, Path(code): Path<String>, 
     Ok(Json(crate::quotes::day_summary(st.source.as_ref(), stock, venue, nxt_enabled).await.map_err(failure)?))
 }
 
-struct BarsQuery {
-    key: SeriesKey,
-    before: Option<KstTime>,
-    limit: usize,
+pub(crate) struct BarsQuery {
+    pub(crate) key: SeriesKey,
+    pub(crate) before: Option<KstTime>,
+    pub(crate) limit: usize,
 }
 
-fn parse_bars_query(q: &HashMap<String, String>) -> Result<BarsQuery, ApiFailure> {
+pub(crate) fn parse_bars_query(q: &HashMap<String, String>) -> Result<BarsQuery, ApiFailure> {
     let required = |k: &str| q.get(k).ok_or_else(|| ApiFailure::bad_request(format!("{k}가 없습니다")));
     let symbol = Symbol::parse(required("symbol")?).map_err(|e| ApiFailure::bad_request(e.to_string()))?;
     let period = Period::parse(required("period")?).map_err(|e| ApiFailure::bad_request(e.to_string()))?;
@@ -455,22 +455,30 @@ async fn bars(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String, S
         Some(_) => None,
     };
     let page = st.bars.page(q.key, q.before, q.limit).await.map_err(|e| Lookup::Bars.failure(e, st.clock.now()))?;
-    let (bars, current, seq) = with_snapshot(page.bars, page.current, snapshot_before_page);
-    Ok(Json(api::BarsPage {
-        symbol: api::SymbolCode(q.key.feed.symbol().as_wire()),
-        venue: q.key.feed.venue().map(api::Venue::from),
-        period: q.key.period.into(),
+    Ok(Json(bars_body(q.key, page, snapshot_before_page)))
+}
+
+pub(crate) fn bars_body(key: SeriesKey, page: crate::bars::BarPage, snapshot: Option<HubSnapshot>) -> api::BarsPage {
+    let (bars, current, seq) = with_snapshot(page.bars, page.current, snapshot);
+    api::BarsPage {
+        symbol: api::SymbolCode(key.feed.symbol().as_wire()),
+        venue: key.feed.venue().map(api::Venue::from),
+        period: key.period.into(),
         bars: bars.iter().map(api::Bar::from).collect(),
         current,
         next_before: page.next_before.map(|t| api::UnixSeconds(t.unix())),
         seq,
-    }))
+    }
 }
 
 async fn jump_bars(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::JumpBarsPage>, ApiFailure> {
-    let query = parse_bars_query(&q)?;
+    jump_bars_from(&st.bars, &st.clock, &q).await
+}
+
+pub(crate) async fn jump_bars_from(bars: &BarService, clock: &Clock, q: &HashMap<String, String>) -> Result<Json<api::JumpBarsPage>, ApiFailure> {
+    let query = parse_bars_query(q)?;
     let date: api::KstDate = q.get("date").ok_or_else(|| ApiFailure::bad_request("date가 없습니다"))?.parse().map_err(ApiFailure::bad_request)?;
-    let page = st.bars.jump_page(query.key, date.0, query.before, query.limit).await.map_err(|e| Lookup::Bars.failure(e, st.clock.now()))?;
+    let page = bars.jump_page(query.key, date.0, query.before, query.limit).await.map_err(|e| Lookup::Bars.failure(e, clock.now()))?;
     Ok(Json(api::JumpBarsPage {
         symbol: api::SymbolCode(query.key.feed.symbol().as_wire()),
         venue: query.key.feed.venue().map(api::Venue::from),

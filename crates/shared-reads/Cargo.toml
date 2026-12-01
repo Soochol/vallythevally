@@ -14,6 +14,7 @@ tracing = "0.1"
 
 [dev-dependencies]
 domain = { path = "../domain" }
+futures = "0.3"
 tempfile = "3"
 tower = { version = "0.5", features = ["util"] }
 

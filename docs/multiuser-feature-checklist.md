@@ -11,7 +11,7 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 - `DOC` = `crates/api/src/documents/mod.rs` `/v1/documents/{kind}[/{id}]`, 종류 `crates/contract/src/documents.rs` `DocumentKind` 6개(watchlists, screens, layouts, drawings, settings, heatmap_themes)
 - `GW` = `crates/contract/src/gateway.rs` `GatewayCall`(balance, holdings, open_orders, watch_account, unwatch_account, order, order_switch, lease, accounts, buying_power, fills, detach), 웹 어댑터 `web/src/gateway/orders.ts`
 - `HUB` = `crates/feed-hub`, 웹 라우팅 `web/src/feed/legacy.ts`(`hubFeedRoute`는 `trades`·`book`만, `hubBarRoute`는 통합 거래소 봉만)
-- 웹 어댑터 주의: `web/src`에서 `/v1/documents`를 부르는 코드는 한 줄도 없다(grep 확인). 사용자 문서는 지금도 `/api/layouts`·`/api/watchlists` 등 옛 경로를 그대로 부른다. 그래서 문서 행은 대부분 "부분"이다.
+- 웹 어댑터: 공개 모드에서만 `web/src/public-mode/documents.ts`가 `web/src/api/http.ts`의 요청 계층에서 옛 `/api/watchlists`·`/api/screens`·`/api/heatmap/themes`·`/api/ui-state`·`/api/layouts`·`/api/drawings` 호출을 `/v1/documents`로 바꿔 보낸다. 호출처 코드와 응답 모양은 그대로이고 로컬 모드는 옛 경로를 그대로 쓴다. 본문은 `revision`까지 그대로 문서 본문에 저장한다(서버 히트맵 읽기가 `HeatmapThemes` 모양을 읽는다).
 - 확인 필요: 코드를 읽고도 단정하지 못한 행.
 
 ## 1. 로그인·계정·감사
@@ -30,19 +30,19 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 | 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
 |---|---|---|---|
 | 실시간 봉(통합 거래소, 1~60분) | `/api/ws` `subscribe`(bar/confirmed) | HUB 분봉 채널 + `hubBarRoute` (`web/src/feed/legacy.ts`) | 연결됨 |
-| 실시간 일·주·월·분기·년봉 | `/api/ws` `subscribe` | HUB 분봉으로 합침, 시드는 REST `/api/bars?limit=1` | 부분 (시드 REST가 없음) |
+| 실시간 일·주·월·분기·년봉 | `/api/ws` `subscribe` | HUB 분봉으로 합침, 시드는 SR `/api/bars?limit=1` | 연결됨 |
 | 거래소별(KRX/NXT) 실시간 봉 | `/api/ws` `subscribe` venue | 없음(`docs/feed-hub.md`: 한투 수집은 거래소별 체결 없음) | 빈 칸 |
-| 과거 봉 페이지 | `GET /api/bars` | SR에 없음 | 빈 칸 |
-| 날짜 점프 | `GET /api/bars/jump` | SR에 없음 | 빈 칸 |
+| 과거 봉 페이지 | `GET /api/bars` | SR `/api/bars`(오늘 분봉=수집 파일, 과거=운영자 키+캐시) | 연결됨 |
+| 날짜 점프 | `GET /api/bars/jump` | SR `/api/bars/jump`(운영자 키+캐시) | 연결됨 |
 | 재무 지표 오버레이 | `/api/symbols/{code}/financials`, `financial-source` | SR 재무(`TIKK_API_FINANCIAL_DB` 켰을 때) | 연결됨 |
 | 투자자 순매수 지표 | `/api/symbols/{code}/investor-net-shares` | SR에 없음 | 빈 칸 |
 | 틱 CVD·프로그램 시계열·체결 속도·외국계 거래원·매물대 | `/api/symbols/{code}/tick-cvd`, `program-series`, `tape-velocity`, `foreign-broker-series`, `volume-profile` | SR에 없음 | 빈 칸 |
 | 호가 합계·깊이 시계열 | `/api/symbols/{code}/quote-totals`, `quote-depth` | SR에 없음 | 빈 칸 |
 | 신규 호가벽 | `/api/symbols/{code}/fresh-walls`, ws `feed_fresh_wall` | 없음 | 빈 칸 |
 | 미시 이벤트 | `/api/symbols/{code}/micro-events` | 없음 | 빈 칸 |
-| 비교 종목 | `/api/bars` | SR에 없음 | 빈 칸 |
+| 비교 종목 | `/api/bars` | SR `/api/bars` | 연결됨 |
 | 지표 설정·보조 지표 연산 | 클라이언트(`indicators-wasm`) | 서버 경로 불필요 | 운영자·해당 없음 |
-| 지표·차트 설정 저장 | `/api/ui-state`, 레이아웃 | DOC `settings`, `layouts` | 부분 |
+| 지표·차트 설정 저장 | `/api/ui-state`, 레이아웃 | DOC `settings`, `layouts` | 연결됨 (공개 모드 웹 어댑터) |
 
 ## 3. 호가(`features/book`, `market-window`)
 
@@ -83,12 +83,12 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 
 | 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
 |---|---|---|---|
-| 관심종목 목록 저장 | `GET/PUT /api/watchlists` | DOC `watchlists` | 부분 (웹 어댑터 없음) |
+| 관심종목 목록 저장 | `GET/PUT /api/watchlists` | DOC `watchlists` | 연결됨 (공개 모드 웹 어댑터, 문서가 비면 빈 "기본" 목록) |
 | 관심종목 실시간 시세 | ws `watch`, `quotes`, `watch_limited` | 없음(허브에 시세 채널 프레임 형식은 있으나 웹 라우팅 없음, 확인 필요) | 빈 칸 |
 | 관심종목 프로그램·고래 열 | `GET /api/watch/micro` | 없음 | 빈 칸 |
 | 종목 검색 | `GET /api/symbols?q=` | SR `/api/symbols` | 연결됨 |
 | 종목 정보 | `GET /api/symbols/{code}` | SR `/api/symbols/{code}` | 연결됨 |
-| 검색 미리보기 차트 | `GET /api/bars` | SR에 없음 | 빈 칸 |
+| 검색 미리보기 차트 | `GET /api/bars` | SR `/api/bars` | 연결됨 |
 | 순위 창 | `POST /api/rankings` | SR `/api/rankings`(수집기가 미리 만든 조건만) | 부분 (임의 조건은 `not_prepared`) |
 | 스캐너(`scanner`) | 순위·`quotes` 조합 | SR 순위 + 시세 없음 | 부분 (확인 필요) |
 | 종목 끌어놓기·링크 색상 | 클라이언트 | `layouts` 문서에 담김 | 부분 |
@@ -99,7 +99,7 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 |---|---|---|---|
 | 조건 실행 | `POST /api/screener/run` | SR(스크리너 사본 `TIKK_API_SCREENER_DB` 켰을 때) | 연결됨 |
 | 상태 | `GET /api/screener/status` | SR | 연결됨 |
-| 저장된 조건 | `/api/screens` | DOC `screens` | 부분 (웹 어댑터 없음) |
+| 저장된 조건 | `/api/screens` | DOC `screens` | 연결됨 (공개 모드 웹 어댑터, 문서가 비면 빈 목록) |
 | 업데이트·취소 | `POST /api/screener/update`, `update/cancel` | 없음(운영자 작업) | 운영자·해당 없음 |
 | 실행 한도(동시·계정당) | 공개 리스너 `shared_guard` | `docs/shared-reads.md`: 아직 없음 | 빈 칸 |
 
@@ -121,7 +121,7 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 |---|---|---|---|
 | 보드 | `GET /api/heatmap/board` | SR(계정 `heatmap_themes` 문서 읽음) | 연결됨 |
 | 흐름 | `GET /api/heatmap/flow` | SR | 연결됨 |
-| 테마 편집·저장 | `GET/PUT /api/heatmap/themes` (`web/src/api/heatmapThemes.ts`) | DOC `heatmap_themes` | 부분 (웹 어댑터 없음, 문서가 비면 빈 테마) |
+| 테마 편집·저장 | `GET/PUT /api/heatmap/themes` (`web/src/api/heatmapThemes.ts`) | DOC `heatmap_themes` | 연결됨 (공개 모드 웹 어댑터, 문서가 비면 빈 테마, 본문은 `HeatmapThemes` 그대로) |
 | 키움 출처 보드 | `source=kiwoom` | SR(공용 자료 `kiwoomThemes`) | 연결됨 |
 | 테마 CLI(`heatmap-themes-cli`) | 운영자 도구 | 해당 없음 | 운영자·해당 없음 |
 
@@ -161,7 +161,7 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 |---|---|---|---|
 | 체결 기간 기록 | `/api/trading/executions/history` | GW `fills`는 당일뿐 | 빈 칸 |
 | 체결 포렌식 | `/api/trading/executions/forensics` | 없음 | 빈 칸 |
-| 일지 속 캔들 차트 | `/api/bars`, `/api/bars/jump` | SR에 없음 | 빈 칸 |
+| 일지 속 캔들 차트 | `/api/bars`, `/api/bars/jump` | SR `/api/bars`, `/api/bars/jump` | 연결됨 |
 | 일지 메모·노트 | 서버 저장 여부 확인 필요 | DOC에 해당 종류 없음 | 빈 칸 (확인 필요) |
 
 ## 13. 백테스트·전략·셋업(`backtest-page`, `setup-wizard`)
@@ -171,7 +171,7 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 | 백테스트 실행·추적·스윕 | `POST /api/backtest/run`·`trace`·`sweep` | 없음. `crates/backtest`는 있으나 `crates/api`·SR에 경로 없음(ADR 0061) | 빈 칸 |
 | 화면 결과로 백테스트 | `/api/backtest/from-screen` | 없음 | 빈 칸 |
 | VI 구간 조회 | `/api/backtest/vi` | 없음 | 빈 칸 |
-| 분봉 백테스트(브라우저 연산) | 클라이언트 + `/api/bars` | 연산은 클라이언트, 봉 시드 없음 | 부분 |
+| 분봉 백테스트(브라우저 연산) | 클라이언트 + `/api/bars` | 연산은 클라이언트, 봉은 SR `/api/bars` | 연결됨 |
 | 전략 저장 | `/api/strategies` | ADR 0062의 `strategy` 문서 종류가 `DocumentKind`에 없음 | 빈 칸 |
 | 스크립트 도움(LLM) | `/api/script/assist` | 없음(ADR 0063) | 빈 칸 |
 | 셋업 내보내기·가져오기 | `/api/setup/export`, `import` | DOC로 대체 가능하나 웹 경로 없음 | 빈 칸 |
@@ -181,8 +181,8 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 
 | 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
 |---|---|---|---|
-| 레이아웃 목록·저장 | `/api/layouts`, `/api/layouts/{id}` | DOC `layouts` | 부분 (웹 어댑터 없음) |
-| 화면 상태 | `/api/ui-state` | DOC `settings` (확인 필요) | 부분 |
+| 레이아웃 목록·저장 | `/api/layouts`, `/api/layouts/{id}` | DOC `layouts` | 연결됨 (공개 모드 웹 어댑터, 목록은 문서 id 순서, 같은 이름·마지막 레이아웃 삭제 거절은 어댑터가 흉내) |
+| 화면 상태 | `/api/ui-state` | DOC `settings` | 연결됨 (공개 모드 웹 어댑터, id `main`) |
 | 그리기 도구 | `/api/drawings`, `/api/drawings/{id}` (`chart/drawings/sync.ts`) | DOC `drawings` | 부분 |
 | 변경 알림(다른 탭) | ws `setup_changed` | `/v1/document-changes`, `/v1/document-events` | 부분 (웹 소비 없음) |
 | 테마·밀도·단축키 | 로컬 저장 | `settings` 문서 | 부분 (확인 필요) |
@@ -215,7 +215,7 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 
 ### A. 과거 자료를 REST로 읽는 길(SR 확장 또는 수집기 자료)
 가장 큰 덩어리다. 차트가 막힌다.
-- `GET /api/bars`, `/api/bars/jump` (차트·일지·검색 미리보기·비교 종목·백테스트 분봉이 모두 의존)
+- ~~`GET /api/bars`, `/api/bars/jump`~~ 14d에서 연결(오늘 분봉=수집 파일, 과거=운영자 키+캐시). 사용자 키 폴백은 14h
 - `/api/symbols/{code}/trades`, `trades/older`, `order-book`, `day-summary`, `/api/quotes`
 - `quote-totals`, `quote-depth`, `tick-cvd`, `program-series`, `tape-velocity`, `foreign-broker-series`, `volume-profile`, `fresh-walls`, `micro-events`, `investor-net-shares`, `program-trades`, `brokers`, `brokers/days`
 - 복기 계열 `book-replay/*`, 시초 전 `premarket/*`
@@ -227,7 +227,7 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 - 거래소별 봉(KRX/NXT)
 
 ### C. 사용자 문서 종류와 웹 어댑터
-- 웹 어댑터: `watchlists`, `screens`, `layouts`, `drawings`, `settings`(ui-state), `heatmap_themes`는 서버(`DOC`)에 있으나 웹이 옛 `/api/*`를 부름
+- 웹 어댑터: `watchlists`, `screens`, `layouts`, `drawings`, `settings`(ui-state), `heatmap_themes` 여섯 종류를 공개 모드에서 `web/src/public-mode/documents.ts`가 연결한다. 드로잉은 종목 문서(id=종목코드)의 `items`에 항목 PATCH로 저장한다. 옛 `stale_revision`은 문서 버전 충돌(`version_conflict`)과 본문 `revision` 비교로 흉내 낸다. 남은 일: 변경 알림(`document-events`) 연결, 기본 레이아웃 시드(문서가 비면 웹 기본 화면)
 - 새 종류: `strategy`(ADR 0062), 적립 규칙, 일지 메모(확인 필요)
 - 변경 알림(`document-events`)을 `setup_changed` 자리에 연결
 
@@ -248,4 +248,4 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 ## 집계(대략)
 
 - 표의 행 115개: 연결됨 34, 부분 21, 빈 칸 51, 운영자·해당 없음 9 (스크립트로 센 값).  행을 묶거나 쪼개는 방식에 따라 달라질 수 있다.
-- 확인 필요 행: 계정 삭제 웹 호출처, 호가 REST 스냅샷 필요 여부, 스캐너, `ui-state`와 `settings` 매핑, 일지 메모 저장, 임대 UI, 마법사, 사용량·IP 확인.
+- 확인 필요 행: 계정 삭제 웹 호출처, 호가 REST 스냅샷 필요 여부, 스캐너, 일지 메모 저장, 임대 UI, 마법사, 사용량·IP 확인.

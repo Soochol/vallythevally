@@ -35,10 +35,12 @@ async fn run() -> Result<(), String> {
     let reads = match settings.shared_reads.as_ref() {
         None => None,
         Some(config) => {
-            let reads = shared_reads::Reads::new(config, server::clock::Clock::system()).map_err(|error| error.to_string())?;
+            let clock = server::clock::Clock::system();
+            let market = settings.operator_kiwoom.as_ref().map(|key| server::shared_reads::operator_kiwoom(key.app_key.expose().to_owned(), key.app_secret.expose().to_owned(), clock.clone())).transpose()?;
+            let reads = shared_reads::Reads::with_market(config, clock, market).map_err(|error| error.to_string())?;
             reads.reload_etf().await;
             reads.start(config);
-            tracing::info!(dir = %config.shared_dir.display(), financials = config.financial_db.is_some(), screener = config.screener_db.is_some(), etf = config.etf.is_some(), "공용 자료 읽기를 켰다");
+            tracing::info!(dir = %config.shared_dir.display(), financials = config.financial_db.is_some(), screener = config.screener_db.is_some(), etf = config.etf.is_some(), bars = settings.operator_kiwoom.is_some(), "공용 자료 읽기를 켰다");
             Some(reads)
         }
     };

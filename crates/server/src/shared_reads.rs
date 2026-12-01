@@ -151,3 +151,167 @@ pub fn check_heatmap_themes(all: &crate::api::HeatmapThemes) -> Result<(), ApiFa
 pub fn heatmap_source_is_kiwoom(query: &HashMap<String, String>) -> bool {
     query.get("source").map(String::as_str) == Some("kiwoom")
 }
+
+const BEFORE_COLLECTED_DAY: &str = "collected-day-before";
+
+pub struct CollectedFirst {
+    inner: std::sync::Arc<dyn crate::market_source::MarketSource>,
+    shared: std::sync::Arc<SharedData>,
+    clock: crate::clock::Clock,
+}
+
+impl CollectedFirst {
+    pub fn new(inner: std::sync::Arc<dyn crate::market_source::MarketSource>, shared: std::sync::Arc<SharedData>, clock: crate::clock::Clock) -> CollectedFirst {
+        CollectedFirst { inner, shared, clock }
+    }
+
+    fn collected_today(&self, key: domain::SeriesKey, base: domain::KstDate) -> Option<Vec<crate::market_source::PeriodBar>> {
+        key.period.minutes()?;
+        let (domain::Feed::Stock(code, venue), true) = (key.feed, base == self.clock.now().kst_date()) else { return None };
+        let series = crate::shared_data::MinuteSeries {
+            symbol: code.as_str().to_owned(),
+            instrument: crate::shared_data::MinuteInstrument::Stock,
+            venue: Some(match venue {
+                domain::Venue::Krx => crate::shared_data::MinuteVenue::Krx,
+                domain::Venue::Nxt => crate::shared_data::MinuteVenue::Nxt,
+                domain::Venue::Combined => crate::shared_data::MinuteVenue::Combined,
+            }),
+        };
+        let mut rows: Vec<crate::market_source::PeriodBar> = Vec::new();
+        for bar in self.shared.minutes.bars(base, &series) {
+            let Some(row) = period_bar_of(&bar, base, key.period) else {
+                tracing::warn!(symbol = %bar.symbol, minute = bar.minute, "수집기 분봉 값이 봉 불변식을 어겨 오늘 분봉을 증권사에서 받습니다");
+                return None;
+            };
+            match rows.last_mut().filter(|last| last.bucket == row.bucket) {
+                Some(last) => {
+                    let (a, b) = (last.ohlcv, row.ohlcv);
+                    last.ohlcv = domain::Ohlcv::try_new(a.open(), a.high().max(b.high()), a.low().min(b.low()), b.close(), domain::Volume(a.volume().0.saturating_add(b.volume().0))).ok()?;
+                }
+                None => rows.push(row),
+            }
+        }
+        (!rows.is_empty()).then_some(rows)
+    }
+}
+
+fn period_bar_of(bar: &crate::shared_data::MinuteBar, day: domain::KstDate, period: domain::Period) -> Option<crate::market_source::PeriodBar> {
+    let price = |won: f64| (won.is_finite() && won > 0.0).then(|| domain::Price::from_centi((won * 100.0).round() as u64)).flatten();
+    let ohlcv = domain::Ohlcv::try_new(price(bar.open)?, price(bar.high)?, price(bar.low)?, price(bar.close)?, domain::Volume(u64::try_from(bar.volume).ok()?)).ok()?;
+    let start = domain::TimeOfDay::hms(u32::from(bar.minute / 60), u32::from(bar.minute % 60), 0)?;
+    Some(crate::market_source::PeriodBar { bucket: period.trade_bucket(domain::KstTime::from_kst_civil(day, start)), ohlcv })
+}
+
+impl crate::market_source::MarketSource for CollectedFirst {
+    fn features(&self) -> crate::market_source::MarketFeatures {
+        self.inner.features()
+    }
+
+    fn outage(&self) -> Option<crate::market_source::SourceError> {
+        self.inner.outage()
+    }
+
+    fn list_outage(&self) -> Option<crate::market_source::SourceError> {
+        self.inner.list_outage()
+    }
+
+    fn until_outage(&self) -> futures::future::BoxFuture<'_, crate::market_source::SourceError> {
+        self.inner.until_outage()
+    }
+
+    fn until_list_outage(&self) -> futures::future::BoxFuture<'_, crate::market_source::SourceError> {
+        self.inner.until_list_outage()
+    }
+
+    fn directory(&self, priority: crate::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Directory, crate::market_source::SourceError>> {
+        self.inner.directory(priority)
+    }
+
+    fn fundamentals(&self, code: domain::StockCode, priority: crate::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Option<crate::market_source::StockFundamentals>, crate::market_source::SourceError>> {
+        self.inner.fundamentals(code, priority)
+    }
+
+    fn quotes(&self, rows: Vec<(domain::StockCode, domain::Venue)>, priority: crate::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Vec<crate::market_source::QuoteRow>, crate::market_source::SourceError>> {
+        self.inner.quotes(rows, priority)
+    }
+
+    fn day_summary(&self, code: domain::StockCode, venue: domain::Venue, priority: crate::market_source::Priority) -> futures::future::BoxFuture<'_, Result<crate::market_source::DaySummary, crate::market_source::SourceError>> {
+        self.inner.day_summary(code, venue, priority)
+    }
+
+    fn chart_page(&self, key: domain::SeriesKey, base: domain::KstDate, cursor: Option<crate::market_source::Cursor>, priority: crate::market_source::Priority, scope: crate::market_source::MergeScope) -> futures::future::BoxFuture<'_, Result<crate::market_source::ChartPage, crate::market_source::SourceError>> {
+        match cursor {
+            None => match self.collected_today(key, base) {
+                Some(bars) => Box::pin(async move { Ok(crate::market_source::ChartPage { bars, next: Some(crate::market_source::Cursor::new(BEFORE_COLLECTED_DAY)) }) }),
+                None => self.inner.chart_page(key, base, None, priority, scope),
+            },
+            Some(cursor) if cursor.as_str() == BEFORE_COLLECTED_DAY => Box::pin(async move {
+                let day_start = domain::KstTime::from_kst_civil(base, domain::TimeOfDay::MIDNIGHT);
+                let mut page = self.inner.chart_page(key, base, None, priority, scope).await?;
+                page.bars.retain(|bar| bar.bucket.start() < day_start);
+                Ok(page)
+            }),
+            Some(cursor) => self.inner.chart_page(key, base, Some(cursor), priority, scope),
+        }
+    }
+
+    fn order_book(&self, code: domain::StockCode, venue: domain::Venue, priority: crate::market_source::Priority) -> futures::future::BoxFuture<'_, Result<crate::market_source::OrderBookSnapshot, crate::market_source::SourceError>> {
+        self.inner.order_book(code, venue, priority)
+    }
+
+    fn trades_page(&self, code: domain::StockCode, venue: domain::Venue, cursor: Option<crate::market_source::Cursor>, priority: crate::market_source::Priority) -> futures::future::BoxFuture<'_, Result<crate::market_source::TapePage<crate::api::TradePrint>, crate::market_source::SourceError>> {
+        self.inner.trades_page(code, venue, cursor, priority)
+    }
+
+    fn trades_cursor_at(&self, until_sec: u32) -> Option<crate::market_source::Cursor> {
+        self.inner.trades_cursor_at(until_sec)
+    }
+
+    fn program_trades_page(&self, code: domain::StockCode, today: domain::KstDate, cursor: Option<crate::market_source::Cursor>, priority: crate::market_source::Priority) -> futures::future::BoxFuture<'_, Result<crate::market_source::TapePage<crate::api::ProgramTradePoint>, crate::market_source::SourceError>> {
+        self.inner.program_trades_page(code, today, cursor, priority)
+    }
+
+    fn supports_past_program_trades(&self) -> bool {
+        self.inner.supports_past_program_trades()
+    }
+}
+
+pub use crate::bars::BarService;
+
+pub fn shared_bars(market: std::sync::Arc<dyn crate::market_source::MarketSource>, shared: std::sync::Arc<SharedData>, symbols: std::sync::Arc<crate::symbols::SymbolDirectory>, clock: crate::clock::Clock) -> std::sync::Arc<BarService> {
+    let source: std::sync::Arc<dyn crate::market_source::MarketSource> = std::sync::Arc::new(CollectedFirst::new(market, shared, clock.clone()));
+    std::sync::Arc::new(BarService::new(source, symbols, clock))
+}
+
+pub async fn bars_page(bars: &BarService, clock: &crate::clock::Clock, query: &HashMap<String, String>) -> Result<Json<crate::api::BarsPage>, ApiFailure> {
+    let q = crate::http::parse_bars_query(query)?;
+    let page = bars.page(q.key, q.before, q.limit).await.map_err(|e| crate::http::Lookup::Bars.failure(e, clock.now()))?;
+    Ok(Json(crate::http::bars_body(q.key, page, None)))
+}
+
+pub async fn jump_bars_page(bars: &BarService, clock: &crate::clock::Clock, query: &HashMap<String, String>) -> Result<Json<crate::api::JumpBarsPage>, ApiFailure> {
+    crate::http::jump_bars_from(bars, clock, query).await
+}
+
+pub fn operator_kiwoom(app_key: String, app_secret: String, clock: crate::clock::Clock) -> Result<std::sync::Arc<dyn crate::market_source::MarketSource>, String> {
+    let transport = crate::kiwoom::transport::ReqwestTransport::new(crate::config::KIWOOM_BASE_URL.to_owned()).map_err(|error| format!("키움 HTTP 클라이언트를 만들지 못했습니다: {error}"))?;
+    let auth = crate::kiwoom::auth::KiwoomAuth::new(crate::config::Secret::new(app_key), crate::config::Secret::new(app_secret), None);
+    Ok(crate::kiwoom::rest::KiwoomRest::new(std::sync::Arc::new(transport), auth, clock).into())
+}
+
+pub const DAILY_RESET_AT: domain::TimeOfDay = crate::app::DAILY_RESET_AT;
+
+pub async fn keep_bars_fresh(bars: std::sync::Arc<BarService>, clock: crate::clock::Clock) {
+    let mut evict = tokio::time::interval(std::time::Duration::from_secs(60));
+    evict.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut reset_at = crate::clock::next_daily(clock.now(), DAILY_RESET_AT);
+    loop {
+        tokio::select! {
+            _ = evict.tick() => bars.evict_idle(&std::collections::HashSet::new()),
+            _ = clock.sleep_until(reset_at) => {
+                bars.clear_all();
+                reset_at = crate::clock::next_daily(clock.now(), DAILY_RESET_AT);
+            }
+        }
+    }
+}

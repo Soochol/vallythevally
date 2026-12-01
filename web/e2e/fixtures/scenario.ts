@@ -262,7 +262,7 @@ export class Scenario {
   readonly market: MarketFixtures;
   readonly live: LiveFrames;
   readonly requests: Request[] = [];
-  readonly publicMode = new PublicMode();
+  readonly publicMode = new PublicMode(this.documents, () => this.now);
   kiwoomCatalog: KiwoomCatalog = EMPTY_KIWOOM_CATALOG;
   private handlers: Array<{ match: Matcher; handler: Handler }> = [];
   private failures: string[] = [];

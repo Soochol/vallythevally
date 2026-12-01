@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, test, type Scenario } from "./harness";
+import { expect, pollSaved, test, type Scenario } from "./harness";
 import { HEATMAP_TABLE, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { rankingRows, serveRankings } from "./fixtures/ranking-data";
@@ -46,4 +46,36 @@ test("로그인 뒤 순위 창·히트맵·공개 불가 창이 금지 경로 �
   await page.goto("/accumulate");
   await expect(page).toHaveURL(/\/$/);
   listenerOnlyForbidden(scenario);
+});
+
+const documentWrites = (scenario: Scenario) => scenario.requests.filter((r) => r.method() !== "GET").map((r) => `${r.method()} ${pathOf(r)}`);
+const watchlistSymbols = (scenario: Scenario) => (scenario.publicMode.documents.body("watchlists", "main") as { lists: { symbols: string[] }[] }).lists[0]!.symbols;
+
+test("관심종목 저장은 /v1/documents로 가고 새로고침 뒤에도 남는다", async ({ page, scenario }) => {
+  scenario.publicMode.enable(SESSION);
+  scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: ["005930", "086520", "000660"] }] });
+  const rows = () => page.getByRole("complementary", { name: "관심종목" }).locator("li[data-code]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-code")));
+  await page.goto("/");
+  await expect.poll(rows).toEqual(["005930", "086520", "000660"]);
+  await page.getByRole("complementary", { name: "관심종목" }).locator('li[data-code="000660"] [data-main]').press("Alt+ArrowUp");
+  await pollSaved(() => watchlistSymbols(scenario)).toEqual(["005930", "000660", "086520"]);
+  expect(documentWrites(scenario)).toContain("PUT /v1/documents/watchlists/main");
+  expect(documentWrites(scenario).filter((w) => w.includes("/api/"))).toEqual([]);
+
+  await page.reload();
+  await expect.poll(rows).toEqual(["005930", "000660", "086520"]);
+});
+
+test("히트맵 테마는 revision이 든 HeatmapThemes 본문 그대로 heatmap_themes 문서에 저장된다", async ({ page, scenario }) => {
+  scenario.publicMode.enable(SESSION);
+  seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE), { revision: 100, themes: [{ id: "chips", name: "반도체", symbols: ["005930", "000660", "028260"] }] });
+  await page.goto("/heatmap");
+  const list = page.getByRole("main", { name: "히트맵", exact: true }).getByRole("region", { name: "반도체 목록" });
+  const rowOf = (code: string) => list.locator(`.hm-list-row[data-code="${code}"]`);
+  await rowOf("000660").dragTo(rowOf("028260"), { targetPosition: { x: 40, y: 2 } });
+  await pollSaved(() => scenario.publicMode.documents.body("heatmap_themes", "main")).toMatchObject({ themes: [{ id: "chips", name: "반도체", symbols: ["000660", "028260", "005930"] }] });
+  const body = scenario.publicMode.documents.body("heatmap_themes", "main") as { revision: number };
+  expect(body.revision).toBeGreaterThan(100);
+  expect(documentWrites(scenario)).toContain("PUT /v1/documents/heatmap_themes/main");
+  expect(documentWrites(scenario).filter((w) => w.includes("/api/"))).toEqual([]);
 });

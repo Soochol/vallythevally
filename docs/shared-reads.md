@@ -1,6 +1,6 @@
 # 공용 읽기(shared-reads)
 
-그린필드 멀티유저 구조([ADR 0060](adr/0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md))에서 `tikk.trading`의 `api`가 로그인한 사용자에게 공용 자료를 내주는 길이다. 공용 자료는 수집 데몬이 만들고 서버는 읽기만 한다([ADR 0043](adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md)). 공용 읽기는 증권사 키가 없고 증권사를 한 번도 부르지 않는다.
+그린필드 멀티유저 구조([ADR 0060](adr/0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md))에서 `tikk.trading`의 `api`가 로그인한 사용자에게 공용 자료를 내주는 길이다. 공용 자료는 수집 데몬이 만들고 서버는 읽기만 한다([ADR 0043](adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md)). 공용 읽기는 사용자 키를 쓰지 않는다. 증권사를 부르는 곳은 운영자 REST 키를 줬을 때의 봉 경로(`/api/bars`, `/api/bars/jump`) 하나뿐이다(Q71).
 
 ## 구조
 
@@ -21,6 +21,13 @@
   - 열지 못하면 스크리너와 ETF만 끄고 나머지는 뜬다.
   - 1분마다 사본의 크기와 수정 시각을 보고, 바뀌었으면 다시 연다. 세대 번호가 올라 메모리 판과 ETF 캐시를 새로 만든다.
   - 읽기 전용 저장소는 재조회 표시, 불일치 지우기, 일일 미시 지표 넣기를 하지 않는다. 수정주가를 감지하면 `refetch_required`로 답한다. 그 자료는 운영 서버가 갱신한 뒤 다음 사본에 들어온다.
+- **봉**(`BarService`, [ADR 0003](adr/0003-market-data-is-a-cache.md)의 메모리 캐시)은 운영자 키를 줬을 때만 켠다. 공급원은 `CollectedFirst`로 감싼 운영자 키움 REST다.
+  - 오늘 날짜 주식 분봉의 최신 쪽은 수집기 1분봉 파일(`minute/<관측일>/*.jsonl`)에서 만든다. 1분봉을 그 주기의 봉 구간(`Period::trade_bucket`)으로 합친다. 증권사를 부르지 않는다.
+  - 그보다 과거(어제 이전)로 내려갈 때만 키움 최신 쪽부터 받아 오늘 봉을 버리고 잇는다. 그 뒤 연속조회는 키움 키 그대로 따라간다.
+  - 수집 파일에 없는 종목·거래소, 지수, 일·주·월·분기·년봉, 과거 날짜 바로가기는 처음부터 키움에서 받는다.
+  - 수집 분봉 하나라도 봉 불변식(저가 ≤ 시가·종가 ≤ 고가, 양수 가격)을 어기면 그날 분봉 전체를 키움에서 받는다.
+  - 종목 사전은 수집기 사전을 쓴다. 사전을 받으려고 키움을 부르지 않는다.
+  - 07:45에 캐시를 비우고, 1분마다 10분 넘게 안 쓴 시리즈를 내린다. 실시간 구독이 없어 붙잡아 둔 시리즈는 없다.
 - **종목 사전**은 수집기의 공용 자료 `symbols`([종목 사전](collector-shared-data.md#종목-사전-symbols))로 만든다. 판이 바뀌면 사전을 바꾼다. 파일이 아직 없으면 사전이 필요한 경로는 `404 not_prepared`다.
 
 ## `api`에 붙이기
@@ -30,6 +37,7 @@
 - `TIKK_API_FINANCIAL_DB`(절대 경로, 선택): 재무 읽기 경로를 켠다.
 - `TIKK_API_SCREENER_DB`(절대 경로, 선택): 기존 서버의 `VALLY_SCREENER_COPY_PATH` 사본 경로다. 운영 저장소(`VALLY_SCREENER_DB_PATH`)를 주면 안 된다. 스크리너 실행·상태를 켠다. `TIKK_API_SCREENER_SNAPSHOT_STALE_SECS`(기본 120, 1 이상)는 장중 스냅샷 나이 한도다.
 - `TIKK_API_ETF_PDF_DIR`·`TIKK_API_ETF_SHARES_DIR`(절대 경로, 함께, 선택): ETF 읽기를 켠다. 스크리너 저장소가 있어야 한다(이동평균 캐시).
+- `TIKK_API_KIWOOM_APP_KEY`·`TIKK_API_KIWOOM_APP_SECRET`(함께, 선택): 운영자 키움 REST 키. 봉 경로를 켠다. 값은 env 파일(권한 600)로 준다. 접속처는 실제 키움(`https://api.kiwoom.com`)으로 고정이다.
 - 위 선택값을 `TIKK_API_SHARED_DIR` 없이 주면 설정 오류다.
 - 모든 경로는 `api` 세션이 있어야 한다. 세션이 없으면 `api`의 `401`이다.
 - 응답과 오류 모양은 기존 서버와 같다(`{"error": {"code", ...}}`). 본문이 넘치면 `413 payload_too_large`, 없는 요청 방식은 `405 method_not_allowed`다. 응답에는 `Cache-Control: no-store`가 붙는다. 웹 창은 지금의 상대 경로(`/api/...`)를 그대로 쓴다.
@@ -48,9 +56,13 @@
 | `GET /api/symbols/{code}/financials`, `GET /api/symbols/{code}/financial-source` | 재무 저장소(켰을 때만) |
 | `GET /api/screener/status`, `POST /api/screener/run` | 스크리너 저장소와 시세 스냅샷(켰을 때만). 본문 상한 64 KiB |
 | `GET /api/heatmap/board`, `GET /api/heatmap/flow` | 계정의 `heatmap_themes` 문서, 시세 스냅샷, 1분봉 |
+| `GET /api/bars`, `GET /api/bars/jump` | 오늘 분봉은 수집기 1분봉, 나머지는 운영자 키움 REST와 메모리 캐시(운영자 키를 줬을 때만). 질의와 응답은 기존 서버와 같고 `seq`는 언제나 `null`이다 |
 | `GET /api/etf/funds…`, `/api/etf/stocks/{code}`, `/api/etf/accumulation`, `/api/etf/flows` | ETF 장부(켰을 때만) |
 
 ## 아직 없는 것
+
+- 봉 경로에서 운영자 키가 한도에 걸리거나 실패할 때 사용자 키(게이트웨이 `bars` 호출)로 다시 읽는 단계는 없다. 게이트웨이 추가 호출 조각(14h)에서 붙인다. 여러 운영자 키를 묶는 조회 풀(`PooledSource`)은 `MarketSource` 자리에 따로 꽂는다.
+- 수집기가 하루 중간에 다시 시작해 1분봉 파일에 빈 분이 생기면, 오늘 분봉에도 그만큼 빈 분이 생긴다. 거래가 없던 분과 구별하지 못한다.
 
 - 시장 개요의 `derived`·`pro`·`flow/intraday`는 GET에서 DB에 쓰고 키움 폴백이 섞여 있어 PR 14 뒤로 미룬다(Q49).
 - 종목 펀더멘털과 키움 테마는 지금 키움을 직접 부르므로 PR 14가 수집 쪽으로 옮긴다.
@@ -62,5 +74,7 @@
 ## 시험
 
 - `crates/shared-reads/tests/reads.rs`: 합성 공용 자료로 경로마다 답과 `not_prepared`를 본다.
+- `crates/shared-reads/tests/reads.rs`의 봉 시험: 합성 공급원으로 오늘 분봉은 수집 파일에서 답하고 과거만 공급원에 가는지, 긴 분봉 합치기, 깨진 수집 분봉이면 공급원으로 넘어가는지, 일봉·다른 거래소·바로가기가 공급원에서 오는지 본다.
 - `crates/api/tests/shared_reads.rs`: 세션이 없으면 `401`, 있으면 공용 읽기가 답한다.
+- `crates/api/tests/settings.rs`: 운영자 키는 짝으로, 공용 자료 폴더와 함께만 받는다.
 - `crates/collector/tests/shared_symbols.rs`: 종목 사전 일이 07:30 뒤 한 번 받고, 실패하면 5분 뒤 다시 받는다.

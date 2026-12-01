@@ -211,7 +211,7 @@ async fn market_overview_cards_come_from_the_board_and_a_missing_card_is_not_pre
 #[tokio::test]
 async fn only_the_shared_read_routes_exist() {
     let h = Harness::start();
-    for path in ["/api/market-overview/derived?market=kospi", "/api/market-overview/pro?market=kospi", "/api/market-overview/flow/intraday?market=kospi", "/api/symbols/005930/fundamentals", "/api/symbols/005930/financials", "/api/screener/status", "/api/etf/funds", "/api/heatmap/board"] {
+    for path in ["/api/market-overview/derived?market=kospi", "/api/market-overview/pro?market=kospi", "/api/market-overview/flow/intraday?market=kospi", "/api/symbols/005930/fundamentals", "/api/symbols/005930/financials", "/api/screener/status", "/api/etf/funds", "/api/heatmap/board", "/api/bars?symbol=005930&period=1m", "/api/bars/jump?symbol=005930&period=D&date=20261105"] {
         assert_eq!(h.get(path).await.0, 404, "{path}");
     }
 }
@@ -326,3 +326,180 @@ async fn a_theme_document_that_breaks_the_rules_is_refused_but_the_kiwoom_source
     assert_eq!(broken.get("/api/heatmap/board?source=kiwoom").await.0, 200);
 }
 
+
+struct FakeBroker {
+    calls: std::sync::Mutex<Vec<(domain::Period, String, Option<String>)>>,
+    rows: Vec<(domain::Period, KstTime, u64)>,
+}
+
+impl FakeBroker {
+    fn with(rows: Vec<(domain::Period, KstTime, u64)>) -> Arc<FakeBroker> {
+        Arc::new(FakeBroker { calls: std::sync::Mutex::new(Vec::new()), rows })
+    }
+
+    fn calls(&self) -> Vec<(domain::Period, String, Option<String>)> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+fn refused<T: Send + 'static>() -> futures::future::BoxFuture<'static, Result<T, server::market_source::SourceError>> {
+    Box::pin(async { Err(server::market_source::SourceError::UnknownSymbol) })
+}
+
+fn won(price: u64) -> domain::Price {
+    domain::Price::from_centi(price * 100).unwrap()
+}
+
+impl server::market_source::MarketSource for FakeBroker {
+    fn features(&self) -> server::market_source::MarketFeatures {
+        server::market_source::MarketFeatures::ALL
+    }
+
+    fn outage(&self) -> Option<server::market_source::SourceError> {
+        None
+    }
+
+    fn list_outage(&self) -> Option<server::market_source::SourceError> {
+        None
+    }
+
+    fn until_outage(&self) -> futures::future::BoxFuture<'_, server::market_source::SourceError> {
+        Box::pin(std::future::pending())
+    }
+
+    fn until_list_outage(&self) -> futures::future::BoxFuture<'_, server::market_source::SourceError> {
+        Box::pin(std::future::pending())
+    }
+
+    fn directory(&self, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::symbols::Directory, server::market_source::SourceError>> {
+        refused()
+    }
+
+    fn fundamentals(&self, _: domain::StockCode, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Option<server::market_source::StockFundamentals>, server::market_source::SourceError>> {
+        refused()
+    }
+
+    fn quotes(&self, _: Vec<(domain::StockCode, domain::Venue)>, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Vec<server::market_source::QuoteRow>, server::market_source::SourceError>> {
+        refused()
+    }
+
+    fn day_summary(&self, _: domain::StockCode, _: domain::Venue, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::market_source::DaySummary, server::market_source::SourceError>> {
+        refused()
+    }
+
+    fn chart_page(&self, key: domain::SeriesKey, base: KstDate, cursor: Option<server::market_source::Cursor>, _: server::market_source::Priority, _: server::market_source::MergeScope) -> futures::future::BoxFuture<'_, Result<server::market_source::ChartPage, server::market_source::SourceError>> {
+        self.calls.lock().unwrap().push((key.period, base.to_string(), cursor.map(|cursor| cursor.as_str().to_owned())));
+        let bars = self.rows.iter().filter(|(period, _, _)| *period == key.period).map(|(period, at, price)| server::market_source::PeriodBar {
+            bucket: period.bucket(*at),
+            ohlcv: domain::Ohlcv::try_new(won(*price), won(*price), won(*price), won(*price), domain::Volume(7)).unwrap(),
+        }).collect();
+        Box::pin(async move { Ok(server::market_source::ChartPage { bars, next: None }) })
+    }
+
+    fn order_book(&self, _: domain::StockCode, _: domain::Venue, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::market_source::OrderBookSnapshot, server::market_source::SourceError>> {
+        refused()
+    }
+
+    fn trades_page(&self, _: domain::StockCode, _: domain::Venue, _: Option<server::market_source::Cursor>, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::market_source::TapePage<server::api::TradePrint>, server::market_source::SourceError>> {
+        refused()
+    }
+
+    fn program_trades_page(&self, _: domain::StockCode, _: KstDate, _: Option<server::market_source::Cursor>, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::market_source::TapePage<server::api::ProgramTradePoint>, server::market_source::SourceError>> {
+        refused()
+    }
+}
+
+fn at(day: &str, hour: u32, minute: u32) -> KstTime {
+    KstTime::from_kst_civil(KstDate::parse_yyyymmdd(day).unwrap(), TimeOfDay::hms(hour, minute, 0).unwrap())
+}
+
+fn collected(minute: u16, open: f64, high: f64, low: f64, close: f64, volume: i64) -> Value {
+    json!({"symbol": "005930", "instrument": "stock", "venue": "combined", "minute": minute, "open": open, "high": high, "low": low, "close": close, "volume": volume, "value": 0, "trades": 1, "firstSec": 0, "lastSec": 59})
+}
+
+fn write_minutes(dir: &Path, lines: &[Value]) {
+    let path = server::shared_data::minute_path(dir, DAY, "collect-01");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut text = serde_json::to_string(&header(DataKind::Minute)).unwrap();
+    text.push('\n');
+    for line in lines {
+        text.push_str(&line.to_string());
+        text.push('\n');
+    }
+    std::fs::write(path, text).unwrap();
+}
+
+fn with_broker(broker: Arc<FakeBroker>) -> Harness {
+    let dir = work_dir();
+    let reads = Reads::with_market(&config(dir.path()), clock(), Some(broker)).unwrap();
+    let app = reads.router(None);
+    Harness { reads, app, dir }
+}
+
+fn closes(page: &Value) -> Vec<(i64, f64)> {
+    page["bars"].as_array().unwrap().iter().map(|bar| (bar["t"].as_i64().unwrap(), bar["c"].as_f64().unwrap())).collect()
+}
+
+#[tokio::test]
+async fn todays_minutes_come_from_the_collector_and_only_older_bars_reach_the_broker() {
+    let broker = FakeBroker::with(vec![(domain::Period::M1, at("20261106", 15, 29), 600), (domain::Period::M1, at(DAY, 9, 58), 1)]);
+    let h = with_broker(broker.clone());
+    write_symbols(h.shared());
+    write_minutes(h.shared(), &[collected(597, 700.0, 710.0, 690.0, 705.0, 3), collected(598, 705.0, 720.0, 700.0, 715.0, 4), collected(599, 715.0, 716.0, 701.0, 702.0, 5)]);
+    h.refresh().await;
+    let (status, page) = h.get("/api/bars?symbol=005930&period=1m&limit=2").await;
+    assert_eq!(status, 200, "{page}");
+    assert_eq!(closes(&page), vec![(at(DAY, 9, 57).unix(), 705.0), (at(DAY, 9, 58).unix(), 715.0)]);
+    assert_eq!(page["current"]["c"], 702.0);
+    assert!(broker.calls().is_empty(), "{:?}", broker.calls());
+    let (status, page) = h.get("/api/bars?symbol=005930&period=1m&limit=10").await;
+    assert_eq!(status, 200, "{page}");
+    assert_eq!(closes(&page), vec![(at("20261106", 15, 29).unix(), 600.0), (at(DAY, 9, 57).unix(), 705.0), (at(DAY, 9, 58).unix(), 715.0)]);
+    assert_eq!(page["current"]["t"], at(DAY, 9, 59).unix());
+    assert_eq!(broker.calls(), vec![(domain::Period::M1, KstDate::parse_yyyymmdd(DAY).unwrap().to_string(), None)]);
+    assert_eq!(page["nextBefore"], Value::Null);
+}
+
+#[tokio::test]
+async fn collected_minutes_fold_into_longer_minute_bars() {
+    let h = with_broker(FakeBroker::with(Vec::new()));
+    write_symbols(h.shared());
+    write_minutes(h.shared(), &[collected(595, 700.0, 710.0, 690.0, 705.0, 3), collected(597, 705.0, 720.0, 700.0, 715.0, 4), collected(599, 715.0, 716.0, 689.0, 702.0, 5)]);
+    h.refresh().await;
+    let (status, page) = h.get("/api/bars?symbol=005930&period=5m&limit=1").await;
+    assert_eq!(status, 200, "{page}");
+    assert_eq!(page["current"], json!({"t": at(DAY, 9, 55).unix(), "o": 700.0, "h": 720.0, "l": 689.0, "c": 702.0, "v": 12}));
+}
+
+#[tokio::test]
+async fn a_broken_collected_minute_sends_the_whole_day_to_the_broker() {
+    let broker = FakeBroker::with(vec![(domain::Period::M1, at(DAY, 9, 58), 1)]);
+    let h = with_broker(broker.clone());
+    write_symbols(h.shared());
+    write_minutes(h.shared(), &[collected(597, 700.0, 710.0, 690.0, 705.0, 3), collected(598, 705.0, 690.0, 700.0, 715.0, 4)]);
+    h.refresh().await;
+    let (status, page) = h.get("/api/bars?symbol=005930&period=1m&limit=1").await;
+    assert_eq!(status, 200, "{page}");
+    assert_eq!(closes(&page), vec![(at(DAY, 9, 58).unix(), 1.0)]);
+}
+
+#[tokio::test]
+async fn day_bars_other_venues_and_past_jumps_read_the_broker() {
+    let broker = FakeBroker::with(vec![(domain::Period::Day, at("20261105", 0, 0), 500), (domain::Period::Day, at("20261106", 0, 0), 510), (domain::Period::M1, at("20261106", 15, 29), 600), (domain::Period::M1, at(DAY, 9, 58), 3)]);
+    let h = with_broker(broker.clone());
+    write_symbols(h.shared());
+    write_minutes(h.shared(), &[collected(598, 705.0, 720.0, 700.0, 715.0, 4)]);
+    h.refresh().await;
+    let (status, page) = h.get("/api/bars?symbol=005930&period=D").await;
+    assert_eq!(status, 200, "{page}");
+    assert_eq!(closes(&page), vec![(at("20261105", 0, 0).unix(), 500.0), (at("20261106", 0, 0).unix(), 510.0)]);
+    let (status, page) = h.get("/api/bars?symbol=005930&period=1m&venue=krx&limit=1").await;
+    assert_eq!(status, 200, "{page}");
+    assert_eq!(closes(&page), vec![(at(DAY, 9, 58).unix(), 3.0)]);
+    let (status, page) = h.get("/api/bars/jump?symbol=005930&period=1m&date=2026-11-06").await;
+    assert_eq!(status, 200, "{page}");
+    assert_eq!(page["date"], "2026-11-06");
+    assert!(closes(&page).contains(&(at("20261106", 15, 29).unix(), 600.0)), "{page}");
+    assert!(broker.calls().iter().all(|(_, _, cursor)| cursor.is_none()), "{:?}", broker.calls());
+    assert_eq!(h.get("/api/bars?symbol=005930&period=X").await.1["error"]["code"], "bad_request");
+}
