@@ -1,4 +1,4 @@
-import { memo, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import { formatPrice } from "../../lib/format";
@@ -24,11 +24,21 @@ export const HoldingSummary = memo(function HoldingSummary({ id, account, holdin
   const allSelling = holding !== null && sellOrdered > 0 && fill === null;
   const [funds, setFunds] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const summary = root.current;
+    if (!funds || !summary) return;
+    const observer = new ResizeObserver(() => {
+      if (summary.getClientRects().length === 0) setFunds(false);
+    });
+    observer.observe(summary);
+    return () => observer.disconnect();
+  }, [funds]);
   const policy = orderable?.policy ?? null;
   const tone = holding === null ? undefined : holding.evaluationProfit > 0 ? "up" : holding.evaluationProfit < 0 ? "down" : undefined;
   const profit = profitDisplay(holding, unit);
   return (
-    <div id={id} className="od-summary" data-testid="order-summary">
+    <div ref={root} id={id} className="od-summary" data-testid="order-summary">
       <div className="od-summary-holding">
         <button type="button" className="od-kv od-held" data-testid="summary-quantity" disabled={fill === null} title={allSelling ? ALL_SELLING_TEXT : costTitle(holding)} onClick={() => fill && onFill(fill)}>
           <span className="od-kv-label">보유</span>

@@ -4,7 +4,7 @@ import { carryRatios } from "./dock/carry";
 import { shiftColumns, splitShape } from "./dock/columns";
 import { fitDock, type WindowList } from "./dock/fit";
 import { floatRects } from "./dock/floats";
-import { isLadderKind, LADDER_RATE_WIDTH, type WindowId, type WindowKind, type WindowRef } from "./kinds";
+import { isLadderKind, LADDER_RATE_WIDTH, WINDOW_BORDER_X, type WindowId, type WindowKind, type WindowRef } from "./kinds";
 import { WINDOW_WIDTH_STEPS } from "./windowSteps";
 import type { LayoutMode, PlacementRoom } from "./modes";
 import type { CanvasPlacement, DockPlacement, Placement, Rect } from "./placement";
@@ -16,11 +16,13 @@ export type ShiftedPlacement = { placement: Placement; remembered: readonly [str
 
 const ladderWindows = (windows: readonly WindowRef[]): readonly WindowRef[] => windows.filter(({ kind }) => isLadderKind(kind));
 
-const ORDER_RATE_SHOWN_FROM = WINDOW_WIDTH_STEPS.W2;
+const ORDER_RATE_SHOWN_FROM = WINDOW_WIDTH_STEPS.W2 + WINDOW_BORDER_X;
 
 function rateWidthChange(kinds: readonly WindowKind[], width: number, show: boolean): number {
+  const ladders = kinds.filter(isLadderKind);
+  if (ladders.length === 0) return 0;
   const change = show ? LADDER_RATE_WIDTH : -LADDER_RATE_WIDTH;
-  if (kinds.some((kind) => kind !== "order")) return change;
+  if (ladders.some((kind) => kind !== "order")) return change;
   const rateShownAfter = show ? width + change >= ORDER_RATE_SHOWN_FROM : width >= ORDER_RATE_SHOWN_FROM;
   return rateShownAfter ? change : 0;
 }
@@ -61,8 +63,7 @@ function shiftDock(dock: DockPlacement, change: LadderRateChange, memory: DockMe
   const columns = remembered
     ? carryRatios(dock, dock, remembered)
     : shiftColumns(dock, {
-        targets: new Set(ladderWindows(windows.shown).map(({ id }) => id)),
-        changeFor: (tabs, width) => rateWidthChange(tabs.map((tab) => kindOf.get(tab)!), width, show),
+        changeFor: (tabs, width) => rateWidthChange(tabs.flatMap((tab) => kindOf.get(tab) ?? []), width, show),
         before: { ...room.dock, windows: show ? windows.hidden : windows.shown },
         after: { ...room.dock, windows: show ? windows.shown : windows.hidden },
       });

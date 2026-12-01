@@ -83,9 +83,9 @@ test("최소 폭으로 늘어나 그려지던 창은 호가주문 280 그대로,
   }
 });
 
-test("호가주문은 등락률 칸이 보이는 360px 폭을 넘나들 때만 48px을 옮겨 좁은 창은 끄고 켜도 그대로이고 켜서 보이게 할 때만 넓힌다", () => {
+test("호가주문은 등락률 칸이 보이는 본문 360px(창 테두리 포함 362px) 폭을 넘나들 때만 48px을 옮겨 좁은 창은 끄고 켜도 그대로이고 켜서 보이게 할 때만 넓힌다", () => {
   const orderWidth = (canvas: CanvasPlacement, hidden: boolean) => drawn(canvas, hidden)[windowId("order")]!.w;
-  for (const [start, off, back] of [[400, 352, 400], [360, 312, 360], [340, 340, 388], [311, 311, 311], [280, 280, 280]] as const) {
+  for (const [start, off, back] of [[410, 362, 410], [362, 314, 362], [361, 361, 409], [340, 340, 388], [313, 313, 313], [280, 280, 280]] as const) {
     const canvas = canvasOf({ chart: rect(0, 0.2), order: rect(0.5, start / area.w), book: rect(0.22, 0.25) });
     const hidden = run(placementOf(null, canvas), false).placement.canvas!;
     expect(orderWidth(hidden, true), `${start} 끄기`).toBeCloseTo(off, 6);

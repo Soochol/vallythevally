@@ -3,6 +3,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { LinkColor } from "../src/api/generated/LinkColor";
 import type { TradingExecution } from "../src/api/generated/TradingExecution";
 import type { TradingHolding } from "../src/api/generated/TradingHolding";
+import type { TradingOpenOrder } from "../src/api/generated/TradingOpenOrder";
 import { DEFAULT_ORDER_SETTINGS } from "../src/features/order/orderSettings";
 import type { Density } from "../src/persist/density";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
@@ -359,12 +360,12 @@ async function overlappingTexts(area: Locator): Promise<string[]> {
   });
 }
 
-type Narrowest = { readonly rate?: boolean; readonly ladderDensity?: Density; readonly levelQuantity?: number };
+type Narrowest = { readonly rate?: boolean; readonly ladderDensity?: Density; readonly levelQuantity?: number; readonly openOrders?: readonly TradingOpenOrder[] };
 
-async function openNarrowest(page: Page, scenario: Scenario, { rate = false, ladderDensity = "normal", levelQuantity = 1_234_567 }: Narrowest = {}): Promise<Api> {
+async function openNarrowest(page: Page, scenario: Scenario, { rate = false, ladderDensity = "normal", levelQuantity = 1_234_567, openOrders = [openOrder("0000001", "buy", 69_900, 10)] }: Narrowest = {}): Promise<Api> {
   const LARGE = 1_234_567;
   ordersOn(scenario);
-  const api = tradingApi(scenario, [openOrder("0000001", "buy", 69_900, 10)]);
+  const api = tradingApi(scenario, [...openOrders]);
   api.holdings = [{ ...HOLDING, quantity: LARGE, sellableQuantity: LARGE, evaluationProfit: -123_456_789, profitRateCenti: -1234 }];
   scenario.reply("/api/trading/balance", { body: { accountRef: ACCOUNT, holdings: api.holdings, creditHoldings: [], totalPurchase: 1_000_000_000, totalEvaluation: 876_543_211, totalProfit: -123_456_789 } });
   nxtTraded(scenario, true);
@@ -422,8 +423,8 @@ test("등락률을 켠 280px 호가주문 창은 좁은 폭에서 등락률을 �
   expect(writesTo(api, "place")[0]!.body).toMatchObject({ code: CODE, side: "sell", price: 70_100 });
 });
 
-test("최대 여유 간격 호가주문 창은 280·300·320px에서도 8자리 잔량·1억 넘는 손익 요약·미체결 합계 단추 글자가 잘리거나 겹치지 않는다", async ({ page, scenario }) => {
-  await openNarrowest(page, scenario, { rate: true, ladderDensity: "max", levelQuantity: 12_345_678 });
+for (const ladderDensity of ["micro", "ultra", "max"] as const) test(`${ladderDensity} 간격 호가주문 창은 280·300·320px에서도 8자리 잔량·1억 넘는 손익 요약·미체결 합계 단추 글자가 잘리거나 겹치지 않는다`, async ({ page, scenario }) => {
+  await openNarrowest(page, scenario, { rate: true, ladderDensity, levelQuantity: 12_345_678 });
   const frame = page.locator('[data-canvas-window="order"]');
   for (const width of [280, 300, 320]) {
     await frame.evaluate((element, w) => { (element as HTMLElement).style.width = `${w}px`; }, width);
@@ -436,6 +437,71 @@ test("최대 여유 간격 호가주문 창은 280·300·320px에서도 8자리 
     }
   }
 });
+
+test("합계 줄은 320–359px에서 양쪽 여러 건 미체결 단추와 8자리 총잔량이 함께 있어도 단추가 창 안에 다 보인다", async ({ page, scenario }) => {
+  const sells = [70_100, 70_200, 70_300].map((price, index) => openOrder(`000010${index}`, "sell", price, 1_234));
+  const buys = [69_900, 69_800, 69_700].map((price, index) => openOrder(`000020${index}`, "buy", price, 1_234));
+  await openNarrowest(page, scenario, { rate: true, openOrders: [...sells, ...buys] });
+  const frame = page.locator('[data-canvas-window="order"]');
+  for (const width of [320, 330, 340, 359]) {
+    await frame.evaluate((element, w) => { (element as HTMLElement).style.width = `${w}px`; }, width);
+    await expect.poll(async () => Math.round((await frame.boundingBox())!.width)).toBe(width);
+    const fit = await win(page).evaluate((order) => {
+      const edge = order.getBoundingClientRect();
+      return [...order.querySelectorAll<HTMLElement>(".od-total")].map((button) => {
+        const box = button.getBoundingClientRect();
+        return { text: button.textContent, inside: box.left >= edge.left - 1 && box.right <= edge.right + 1, whole: button.scrollWidth <= button.clientWidth };
+      });
+    });
+    expect(fit, `${width}`).toEqual([{ text: "3,702 (3)", inside: true, whole: true }, { text: "3,702 (3)", inside: true, whole: true }]);
+  }
+});
+
+test("체결 상자 가격은 창 폭을 줄여 갈 때 한 번 숨으면 다시 나타나지 않는다", async ({ page, scenario }) => {
+  await openNarrowest(page, scenario, { rate: true });
+  const frame = page.locator('[data-canvas-window="order"]');
+  const shown: boolean[] = [];
+  for (const width of [340, 320, 310, 304, 302, 300, 299, 296, 290, 285, 284, 282, 280]) {
+    await frame.evaluate((element, w) => { (element as HTMLElement).style.width = `${w}px`; }, width);
+    await expect.poll(async () => Math.round((await frame.boundingBox())!.width)).toBe(width);
+    shown.push(await win(page).locator(".mw-trade-price").first().isVisible());
+  }
+  const firstHidden = shown.indexOf(false);
+  expect(firstHidden).toBeGreaterThanOrEqual(0);
+  expect(shown.slice(firstHidden)).toEqual(shown.slice(firstHidden).map(() => false));
+});
+
+test("높이 440px 아래에서 펼친 보유 요약은 연동 종목이 바뀌어도 펼친 채로 남고 자금 팝오버는 요약이 접히면 닫힌다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario).holdings = [HOLDING];
+  await openOrderWindow(page, scenario, true);
+  const host = () => win(page).evaluate((order) => order.closest<HTMLElement>(".dock-window-host")!.style.cssText);
+  const setHostHeight = (height: string) => win(page).evaluate((order, h) => {
+    const box = order.closest<HTMLElement>(".dock-window-host")!;
+    box.style.flex = h === "" ? "" : "none";
+    box.style.height = h;
+  }, height);
+  const summary = page.getByTestId("order-summary");
+  const toggle = page.getByTestId("order-summary-toggle");
+
+  await setHostHeight("600px");
+  await expect(summary).toBeVisible();
+  await page.getByTestId("summary-buyable").click();
+  await expect(page.getByTestId("funds-panel")).toBeVisible();
+  await setHostHeight("400px");
+  await expect(summary).toBeHidden();
+  await expect(page.getByTestId("funds-panel")).toHaveCount(0);
+
+  await toggle.click();
+  await expect(summary).toBeVisible();
+  await cell(page, 2).click();
+  await expect(win(page)).toHaveAttribute("data-symbol", "000660");
+  expect(await host()).toContain("height: 400px");
+  await expect(summary).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await setHostHeight("");
+});
+
 
 test("높이 440px 아래 호가주문 창은 빈 상태 줄과 보유 요약을 접고 펼침 단추로 요약을 다시 보이며 주문 결과가 오면 상태 줄이 돌아온다", async ({ page, scenario }) => {
   const api = await openNarrowest(page, scenario, { rate: true });

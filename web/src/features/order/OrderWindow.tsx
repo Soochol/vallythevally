@@ -115,6 +115,8 @@ function OrderBody({
   writes,
   accountPanel,
   onAccountPanelChange,
+  summaryOpen,
+  onSummaryOpenChange,
 }: {
   id: WindowId;
   code: SymbolCode;
@@ -125,6 +127,8 @@ function OrderBody({
   writes: OrderWrites;
   accountPanel: AccountPanelKind | null;
   onAccountPanelChange: (next: AccountPanelKind | null) => void;
+  summaryOpen: boolean;
+  onSummaryOpenChange: (open: boolean) => void;
 }) {
   const windowVisible = useWindowVisible();
   const mock = useMockEnvironment();
@@ -255,15 +259,14 @@ function OrderBody({
   );
   const hasHolding = holding !== null;
   const summaryId = useId();
-  const [summaryOpen, setSummaryOpen] = useState(false);
   const bandTrailing = useMemo(
     () => (
       <>
-        <SummaryToggle summaryId={summaryId} open={summaryOpen} onToggle={setSummaryOpen} />
+        <SummaryToggle summaryId={summaryId} open={summaryOpen} onToggle={onSummaryOpenChange} />
         <OrderSettingsPopover settings={settings} venue={orderVenue} mock={mock} nxtNotTraded={nxtNotTraded} holding={hasHolding} onChange={setSettings} />
       </>
     ),
-    [summaryId, summaryOpen, settings, orderVenue, mock, nxtNotTraded, hasHolding, setSettings],
+    [summaryId, summaryOpen, onSummaryOpenChange, settings, orderVenue, mock, nxtNotTraded, hasHolding, setSettings],
   );
   const sellOrdered = sellOrderQuantity(data.groups, data.pending, code, data.openOrdersListedAt);
   const sellableRemaining = holding === null ? null : Math.max(0, remainingToSell(holding, sellOrdered));
@@ -373,6 +376,7 @@ function OrderStockWindow({ id, code, infoPager }: { id: WindowId; code: SymbolC
     symbolName,
   );
   const [accountPanel, setAccountPanel] = useState<AccountPanelKind | null>(null);
+  const [summaryOpen, setSummaryOpen] = useState(false);
   return (
     <OrderBody
       key={code}
@@ -385,6 +389,8 @@ function OrderStockWindow({ id, code, infoPager }: { id: WindowId; code: SymbolC
       writes={writes}
       accountPanel={accountPanel}
       onAccountPanelChange={setAccountPanel}
+      summaryOpen={summaryOpen}
+      onSummaryOpenChange={setSummaryOpen}
     />
   );
 }

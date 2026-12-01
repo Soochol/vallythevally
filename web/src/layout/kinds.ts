@@ -2,6 +2,7 @@ import type { LayoutWindow } from "../api/generated/LayoutWindow";
 import type { Density } from "../persist/density";
 
 export const WINDOW_HEAD_HEIGHT = 34;
+export const WINDOW_BORDER_X = 2;
 export const MAX_WINDOWS = 50;
 
 export type LinkRole = "follows" | "sends" | "none";
