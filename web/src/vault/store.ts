@@ -12,12 +12,17 @@ export interface StoredKey {
   readonly appKey: string;
   readonly appSecret: string;
   readonly htsId?: string;
+  readonly accountNo?: string;
 }
 
 export const HTS_ID_MAX = 16;
 
 export function validHtsId(broker: VaultBroker, htsId: string): boolean {
   return htsId === "" || (broker === "kis" && htsId.length <= HTS_ID_MAX && /^[A-Za-z0-9]+$/.test(htsId));
+}
+
+export function validAccountNo(broker: VaultBroker, accountNo: string): boolean {
+  return accountNo === "" || (broker === "kis" && accountNo.length <= 20 && /^[0-9-]+$/.test(accountNo) && accountNo.replace(/-/g, "").length === 10);
 }
 
 export interface StoredToken {

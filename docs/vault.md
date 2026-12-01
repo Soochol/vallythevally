@@ -5,7 +5,7 @@
 ## 흐름
 
 1. 앱 화면은 문서에 `<meta name="tikk-vault" content="https://vault.tikk.trading/vault.html">`가 있을 때만 시스템 설정의 "증권사 · 계좌" 자리에 금고 iframe과 "게이트웨이에 연결" 단추를 보인다. 없으면 지금 화면 그대로다.
-2. 사용자는 iframe 안(금고 출처)에서 증권사, 키 이름, 앱키, 시크릿을 넣는다. 한국투자 키는 체결통보용 HTS ID(영문·숫자 16자 이하)를 선택으로 넣는다. 금고는 `extractable: false` AES-GCM-256 키로 감싸 금고 출처의 IndexedDB(`tikk-vault`)에 둔다.
+2. 사용자는 iframe 안(금고 출처)에서 증권사, 키 이름, 앱키, 시크릿을 넣는다. 한국투자 키는 체결통보용 HTS ID(영문·숫자 16자 이하)와 계좌번호(8-2자리)를 선택으로 넣는다. 한투는 토큰으로 계좌번호를 알려 주지 않아서, 계좌번호를 넣어야 앱 화면의 계좌 목록에 나온다. 게이트웨이는 이 값을 확인된 계좌로 쓰지 않는다. 금고는 `extractable: false` AES-GCM-256 키로 감싸 금고 출처의 IndexedDB(`tikk-vault`)에 둔다.
 3. "연결"을 누르면 앱 화면이 기기 서명으로 `gw` 입장권을 받아 금고에 `connect` 명령으로 넘긴다. 입장권은 60초짜리이고 비밀값이 아니다.
 4. 금고는 다음 순서로 키를 보낸다.
    1. 같은 사이트의 `api`에 사용자 쿠키로 `GET {앱 출처}/v1/session`을 묻는다. 세션 계정이 입장권의 계정과 다르면 키를 보내지 않는다(`account_mismatch`). 로그인 상태를 모르면 보내지 않는다(`not_signed_in`). 앱 출처의 스크립트가 공격자 계정의 입장권을 넘겨 사용자의 키를 공격자 Actor로 보내는 길을 막는다. `api`는 `TIKK_API_VAULT_ORIGIN`으로 정한 금고 출처에만 이 응답의 자격 증명 CORS를 연다.
@@ -13,7 +13,7 @@
    3. 키 묶음(`KeyBundle`: 키, 아직 쓸 수 있는 되받은 토큰, 금고 되받기 공개키)을 HPKE로 봉한다. 묶음은 DHKEM(P-256, HKDF-SHA256), HKDF-SHA256, AES-256-GCM이다.
    4. 봉투를 `POST {gw}/v1/keys`에 `Authorization: Bearer <입장권>`, `application/octet-stream`으로 보낸다.
 5. 게이트웨이는 봉투를 열어 Actor를 만들고, 새로 발급한 토큰을 금고의 되받기 공개키로 봉해 돌려준다(`KeysAccepted.sealedTokens`). 금고는 그것을 열어 저장한다. 다음 연결에서는 토큰을 함께 보내 발급을 건너뛴다.
-6. 계좌 WSS(`GET {gw}/v1/gateway?ticket=`)는 앱 출처에서 열고, 이미 있는 Actor에 붙는다. 앱 쪽 연결은 PR 11의 연결 워커가 맡는다.
+6. 계좌 WSS(`GET {gw}/v1/gateway?ticket=`)는 앱 출처에서 열고, 이미 있는 Actor에 붙는다. 앱 쪽 연결은 `web/src/gateway/`의 연결 워커가 맡는다([게이트웨이 셀](broker-gw.md)의 "앱 화면 쪽 연결"). 금고에서 연결에 성공하면 앱 화면이 워커에 다시 붙으라고 알린다.
 
 ## 봉투
 

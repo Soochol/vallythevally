@@ -220,7 +220,16 @@ pub enum GatewayCall {
     Order { order: SignedOrder },
     OrderSwitch { switch: SignedOrderSwitch },
     Lease { until: LeaseUntil },
+    Accounts,
     Detach,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct GatewayAccount {
+    pub target: BrokerAccountRef,
+    pub label: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -285,6 +294,7 @@ pub enum GatewayReply {
     OrderAccepted { order_no: OrderNo, duplicate: bool },
     OrderSwitch { enabled: bool },
     Lease { until: LeaseUntil },
+    Accounts { items: Vec<GatewayAccount>, order_switch: bool },
     Done,
 }
 
