@@ -979,6 +979,16 @@ async fn history_fixture(
     on_kt00007: impl Fn(&str, Option<&str>) -> Result<crate::kiwoom::transport::HttpResponse, crate::kiwoom::transport::TransportError> + Send + Sync + 'static,
 ) -> (Router, Arc<AppState>, Arc<FakeTransport>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
+    let screener_store = crate::screener::store::Store::open(&dir.path().join("screener.duckdb")).unwrap();
+    history_fixture_with(today, dir, screener_store, on_kt00007).await
+}
+
+pub(super) async fn history_fixture_with(
+    today: KstDate,
+    dir: tempfile::TempDir,
+    screener_store: crate::screener::store::Store,
+    on_kt00007: impl Fn(&str, Option<&str>) -> Result<crate::kiwoom::transport::HttpResponse, crate::kiwoom::transport::TransportError> + Send + Sync + 'static,
+) -> (Router, Arc<AppState>, Arc<FakeTransport>, tempfile::TempDir) {
     let fake = Arc::new(FakeTransport::new(Duration::ZERO, move |sent| {
         if sent.api_id == Endpoint::ISSUE {
             return token(1);
@@ -996,7 +1006,6 @@ async fn history_fixture(
     let db = AppDb::open(&dir.path().join("vally.db")).await.unwrap();
     let (stream, _desired) = KiwoomStream::detached();
     let (_events, receiver) = tokio::sync::mpsc::channel(8);
-    let screener_store = crate::screener::store::Store::open(&dir.path().join("screener.duckdb")).unwrap();
     let state = application(ApplicationInputs { rest: rest.clone(), clock, symbols: listed_symbols(), db, screener_store, stream: (stream, receiver), static_dir: dir.path().to_owned(), screener_update_on_connect: false });
     rest.set_access(Access::Open);
     state.system.bound(HOST.parse().unwrap());
@@ -1005,7 +1014,7 @@ async fn history_fixture(
     (app, state, fake, dir)
 }
 
-fn kt00007_row(order_no: &str, code: &str, name: &str, side: &str, qty: u64, price: u64, time: &str) -> Value {
+pub(super) fn kt00007_row(order_no: &str, code: &str, name: &str, side: &str, qty: u64, price: u64, time: &str) -> Value {
     json!({
         "ord_no": order_no,
         "stk_cd": format!("A{code}"),

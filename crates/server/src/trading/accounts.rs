@@ -278,6 +278,10 @@ impl Accounts {
         self.by_ref(account)?.executions_history(from, to).await
     }
 
+    pub async fn stored_executions(&self, account: Option<&str>, from: Option<domain::KstDate>, to: Option<domain::KstDate>) -> Result<super::history::StoredExecutions, TradingError> {
+        self.by_ref(account)?.stored_executions(from, to).await
+    }
+
     pub async fn place(&self, input: api::OrderPlaceInput) -> Result<api::OrderCommand, TradingError> {
         self.by_ref(input.account.as_deref())?.place(input).await
     }

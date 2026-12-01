@@ -514,6 +514,10 @@ impl Edition {
         last
     }
 
+    pub(crate) fn calendar(&self) -> &[KstDate] {
+        &self.calendar_days
+    }
+
     pub(crate) fn stock_position(&self, code: &StockCode) -> Option<usize> {
         self.index.get(code).copied()
     }
