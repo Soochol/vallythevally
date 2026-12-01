@@ -15,8 +15,7 @@ export function planListColumns(width: number, phone: boolean): ListColumnPlan {
   return { layout: "chip", count: Math.max(1, Math.floor(width / LIST_COLUMN_MIN_PX)) };
 }
 
-export function groupLines(rowCount: number, collapsed: boolean): number {
-  if (collapsed) return HEAD_LINES;
+export function groupLines(rowCount: number): number {
   return HEAD_LINES + (rowCount === 0 ? EMPTY_LINES : rowCount);
 }
 

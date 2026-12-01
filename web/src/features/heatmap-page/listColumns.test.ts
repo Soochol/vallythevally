@@ -34,10 +34,9 @@ describe("balanceColumns", () => {
   });
 });
 
-test("그룹 줄 수는 머리와 행 수이고 접히면 머리만, 빈 테마는 빈 안내 줄을 더한다", () => {
-  expect(groupLines(5, false)).toBe(7);
-  expect(groupLines(5, true)).toBe(2);
-  expect(groupLines(0, false)).toBe(4);
+test("그룹 줄 수는 머리와 행 수이고 빈 테마는 빈 안내 줄을 더한다", () => {
+  expect(groupLines(5)).toBe(7);
+  expect(groupLines(0)).toBe(4);
 });
 
 describe("planListColumns", () => {

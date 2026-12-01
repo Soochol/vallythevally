@@ -303,6 +303,40 @@ test("리스트는 CSS 다단 없이 폭에 맞춘 열에 그룹을 순서대로
   await expect(listGroup(page, "테마6").locator(".hm-list-head-sub")).toContainText("7종목");
 });
 
+test("다른 테마를 접거나 종목 추가가 열린 동안 종목을 넣어도 그룹이 열을 옮기지 않아 입력 중인 검색어가 남고 닫으면 다시 나눈다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 900, height: 900 });
+  const themes = { revision: 100, themes: [
+    { id: "t0", name: "테마0", symbols: ["005930"] },
+    { id: "t1", name: "테마1", symbols: ["000660"] },
+    { id: "t2", name: "테마2", symbols: ["028260"] },
+    { id: "t3", name: "테마3", symbols: ["086520", "010140", "009540"] },
+  ] };
+  seedHeatmapThemes(scenario, { ...table(), "010140": { rate: 1, traded: 1_000 }, "009540": { rate: 2, traded: 2_000 }, "042660": { rate: 3, traded: 3_000 } }, themes);
+  await page.goto("/heatmap?order=custom");
+  const columnsOf = () => main(page).locator(".hm-list-groups").evaluate((el) => [...el.querySelectorAll(":scope > .hm-list-col")].map((col) => [...col.querySelectorAll(":scope > .hm-list-group")].map((group) => group.getAttribute("data-group"))));
+  await expect.poll(columnsOf).toEqual([["t0", "t1"], ["t2", "t3"]]);
+
+  await listGroup(page, "테마3").locator(".hm-list-head").hover();
+  await listGroup(page, "테마3").getByRole("button", { name: "테마3 종목 추가" }).click();
+  const input = listGroup(page, "테마3").getByRole("searchbox", { name: "테마3 종목 검색" });
+  await input.fill("삼성화재");
+  await input.evaluate((el) => el.setAttribute("data-probe", ""));
+  await listGroup(page, "테마0").locator(".hm-list-title").click();
+  await expect(listGroup(page, "테마0").locator(".hm-list-row")).toHaveCount(0);
+  expect(await columnsOf()).toEqual([["t0", "t1"], ["t2", "t3"]]);
+  await expect(input).toHaveValue("삼성화재");
+  await expect(input).toHaveAttribute("data-probe", "");
+
+  await listGroup(page, "테마3").getByRole("button", { name: /삼성화재/ }).click();
+  await expect(listGroup(page, "테마3").locator(".hm-list-row")).toHaveCount(4);
+  expect(await columnsOf()).toEqual([["t0", "t1"], ["t2", "t3"]]);
+  await expect(input).toHaveValue("삼성화재");
+  await expect(input).toHaveAttribute("data-probe", "");
+
+  await listGroup(page, "테마3").getByRole("button", { name: "종목 추가 닫기" }).click();
+  await expect.poll(columnsOf).toEqual([["t0", "t1", "t2"], ["t3"]]);
+});
+
 test.describe("휴대폰 리스트 보기", () => {
   test.use(PHONE);
 
