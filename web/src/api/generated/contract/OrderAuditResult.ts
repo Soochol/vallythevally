@@ -2,4 +2,4 @@
 import type { GatewayErrorCode } from "./GatewayErrorCode";
 import type { OrderNo } from "./OrderNo";
 
-export type OrderAuditResult = { "result": "accepted", orderNo: OrderNo, } | { "result": "duplicate" } | { "result": "refused", code: GatewayErrorCode, };
+export type OrderAuditResult = { "result": "accepted", orderNo: OrderNo, } | { "result": "duplicate" } | { "result": "refused", code: GatewayErrorCode, } | { "result": "unknown" };

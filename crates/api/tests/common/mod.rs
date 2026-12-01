@@ -45,6 +45,7 @@ pub struct Harness {
 }
 
 pub const VAULT_ORIGIN: &str = "https://vault.tikk.test";
+pub const INTERNAL_TOKEN: &str = "synthetic-internal-token-0123456789abcdef";
 
 pub struct Options {
     pub cells: CellPlan,
@@ -91,6 +92,7 @@ impl Harness {
             max_accounts: options.max_accounts,
             pending_login_limit: 100,
             vault_origin: Some(VAULT_ORIGIN.to_owned()),
+            internal_token: Some(Secret::new(INTERNAL_TOKEN)),
         };
         let clock = Arc::new(ManualClock::new(START_SECS * 1000));
         let signer = TicketSigner::from_seed(&TICKET_SEED).unwrap();

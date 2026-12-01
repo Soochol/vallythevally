@@ -119,3 +119,17 @@ describe("금고 메시지", () => {
     expect(parseCommand("status")).toBeNull();
   });
 });
+
+describe("HTS ID", () => {
+  test("한국투자 키에만, 영문·숫자 16자까지 받고 키 묶음에 그대로 싣는다", async () => {
+    const { validHtsId } = await import("./store");
+    expect(validHtsId("kis", "trader01")).toBe(true);
+    expect(validHtsId("kis", "")).toBe(true);
+    expect(validHtsId("kiwoom", "")).toBe(true);
+    for (const [broker, value] of [["kiwoom", "trader01"], ["kis", "has space"], ["kis", "a".repeat(17)], ["kis", "한글"]] as const) expect(validHtsId(broker, value)).toBe(false);
+    const kis: StoredKey = { broker: "kis", label: "한투", appKey: "SYNTH-APPKEY-2", appSecret: "SYNTH-SECRET-2", htsId: "trader01" };
+    const env = await setup([kis]);
+    await connectKeys(env.config, env.keyring, fixture.ticket, env.fetcher, () => NOW);
+    expect(env.seen[0]!.bundle.keys).toEqual([kis]);
+  });
+});

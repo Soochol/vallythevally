@@ -40,4 +40,14 @@ pub trait AccountPort: Send + Sync {
         let _ = (api, credentials, query, next_page);
         async { Err(crate::live::CallFailure::Refused(GatewayErrorCode::Unsupported)) }
     }
+
+    fn kis_write(&self, api: server::trading::KisTradingApiId, credentials: crate::live::KisCredentials<'_>, body: String) -> impl Future<Output = Result<crate::live::Page, crate::live::CallFailure>> + Send {
+        let _ = (api, credentials, body);
+        async { Err(crate::live::CallFailure::Refused(GatewayErrorCode::Unsupported)) }
+    }
+
+    fn kis_approval(&self, app_key: &SecretText, app_secret: &SecretText) -> impl Future<Output = Result<SecretText, crate::live::CallFailure>> + Send {
+        let _ = (app_key, app_secret);
+        async { Err(crate::live::CallFailure::Refused(GatewayErrorCode::Unsupported)) }
+    }
 }

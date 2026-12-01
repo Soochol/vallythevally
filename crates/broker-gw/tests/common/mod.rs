@@ -32,12 +32,20 @@ pub fn ticket(audience: Audience, cell: Option<CellId>, account: u8, issued_at: 
     signer().sign(&claims)
 }
 
+pub fn tenant_with_device(account: u8, device: DeviceKeyFingerprint, cell: CellId) -> TenantCtx {
+    static NEXT_DEVICE_TICKET: AtomicU64 = AtomicU64::new(1 << 40);
+    let mut id = [7u8; 16];
+    id[..8].copy_from_slice(&NEXT_DEVICE_TICKET.fetch_add(1, Ordering::SeqCst).to_le_bytes());
+    let claims = TicketClaims::new(Audience::Gw, Some(cell), AccountId::from_bytes([account; 16]), device, TicketId::from_bytes(id), NOW_SECS).unwrap();
+    TenantCtx::from_ticket(&signer().public_key(), &signer().sign(&claims), cell, NOW_SECS).unwrap()
+}
+
 pub fn tenant(account: u8, cell: CellId) -> TenantCtx {
     TenantCtx::from_ticket(&signer().public_key(), &ticket(Audience::Gw, Some(cell), account, NOW_SECS), cell, NOW_SECS).unwrap()
 }
 
 pub fn key(broker: Broker, name: &str) -> BrokerKey {
-    BrokerKey { broker, label: name.to_owned(), app_key: SecretText::new(format!("SYNTH-APPKEY-{name}")), app_secret: SecretText::new(format!("SYNTH-SECRET-{name}")) }
+    BrokerKey { broker, label: name.to_owned(), app_key: SecretText::new(format!("SYNTH-APPKEY-{name}")), app_secret: SecretText::new(format!("SYNTH-SECRET-{name}")), hts_id: None }
 }
 
 pub fn bundle(keys: Vec<BrokerKey>) -> KeyBundle {
@@ -134,6 +142,8 @@ impl broker_gw::AccountPort for SyntheticBroker {
     }
 }
 
+pub mod synthetic;
+
 pub mod scripted {
     use std::collections::VecDeque;
     use std::sync::{Arc, Mutex};
@@ -181,7 +191,7 @@ pub mod scripted {
     pub struct SharedSocket(pub Arc<ScriptedSocket>);
 
     impl AccountSocket for SharedSocket {
-        fn connect(&self) -> BoxFuture<'static, Option<Box<dyn AccountLink>>> {
+        fn connect(&self, _broker: contract::Broker) -> BoxFuture<'static, Option<Box<dyn AccountLink>>> {
             *self.0.connects.lock().unwrap() += 1;
             let link = self.0.peers.lock().unwrap().pop_front();
             Box::pin(async move { link.map(|link| Box::new(link) as Box<dyn AccountLink>) })

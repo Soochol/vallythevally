@@ -1,7 +1,7 @@
 import "./vault.css";
 import { connectKeys, parseConfig, type VaultConfig } from "./connect";
 import { parseCommand, type VaultBroker, type VaultReply, type VaultStatus } from "./protocol";
-import { type StoredKey, VaultStore } from "./store";
+import { HTS_ID_MAX, type StoredKey, validHtsId, VaultStore } from "./store";
 
 const BROKER_LABEL: Record<VaultBroker, string> = { kiwoom: "키움", kis: "한국투자" };
 const LABEL_MAX = 20;
@@ -110,6 +110,7 @@ class Vault {
     const label = element("input", { name: "label", maxLength: LABEL_MAX, required: true, autocomplete: "off", ariaLabel: "키 이름" });
     const appKey = element("input", { name: "appKey", required: true, autocomplete: "off", spellcheck: false, ariaLabel: "앱키" });
     const appSecret = element("input", { name: "appSecret", type: "password", required: true, autocomplete: "off", spellcheck: false, ariaLabel: "시크릿" });
+    const htsId = element("input", { name: "htsId", maxLength: HTS_ID_MAX, autocomplete: "off", spellcheck: false, ariaLabel: "HTS ID" });
     const form = element(
       "form",
       { className: "vault-form" },
@@ -117,11 +118,14 @@ class Vault {
       element("label", {}, "키 이름", label),
       element("label", {}, "앱키", appKey),
       element("label", {}, "시크릿", appSecret),
+      element("label", {}, "HTS ID(한국투자 체결통보용, 선택)", htsId),
       element("button", { type: "submit" }, "키 저장"),
     );
     form.addEventListener("submit", (event) => {
       event.preventDefault();
-      const key: StoredKey = { broker: broker.value === "kis" ? "kis" : "kiwoom", label: label.value.trim(), appKey: appKey.value.trim(), appSecret: appSecret.value.trim() };
+      const chosen = broker.value === "kis" ? "kis" : "kiwoom";
+      const hts = htsId.value.trim();
+      const key: StoredKey = { broker: chosen, label: label.value.trim(), appKey: appKey.value.trim(), appSecret: appSecret.value.trim(), ...(hts ? { htsId: hts } : {}) };
       appSecret.value = "";
       appKey.value = "";
       void this.add(key).then(() => form.reset());
@@ -132,6 +136,10 @@ class Vault {
   private async add(key: StoredKey): Promise<void> {
     if (!key.label || key.label.length > LABEL_MAX || !key.appKey || !key.appSecret) {
       this.note.textContent = "키 이름(20자 이하), 앱키, 시크릿을 모두 넣어 주세요.";
+      return;
+    }
+    if (!validHtsId(key.broker, key.htsId ?? "")) {
+      this.note.textContent = "HTS ID는 한국투자 키에만, 영문·숫자 16자 이하로 넣어 주세요.";
       return;
     }
     const keys = await this.store.keys();

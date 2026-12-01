@@ -89,6 +89,7 @@ pub struct Cell<L: LeaseTable> {
     pending: HashMap<AccountId, Pending>,
     owners: HashMap<LeaseKey, Owner>,
     events: HashMap<AccountId, tokio::sync::broadcast::Sender<contract::gateway::GatewayEvent>>,
+    books: HashMap<AccountId, crate::book::OrderBook>,
     next_id: u64,
 }
 
@@ -100,7 +101,7 @@ impl<L: LeaseTable> std::fmt::Debug for Cell<L> {
 
 impl<L: LeaseTable> Cell<L> {
     pub fn new(config: CellConfig, leases: L, secret: GatewaySecret) -> Cell<L> {
-        Cell { config, leases, secret: Arc::new(secret), actors: HashMap::new(), pending: HashMap::new(), owners: HashMap::new(), events: HashMap::new(), next_id: 1 }
+        Cell { config, leases, secret: Arc::new(secret), actors: HashMap::new(), pending: HashMap::new(), owners: HashMap::new(), events: HashMap::new(), books: HashMap::new(), next_id: 1 }
     }
 
     pub fn config(&self) -> CellConfig {
@@ -278,7 +279,25 @@ impl<L: LeaseTable> Cell<L> {
         })
     }
 
+    pub(crate) fn book(&mut self, ctx: &TenantCtx, now_ms: i64) -> Option<&mut crate::book::OrderBook> {
+        if ctx.cell() != self.config.id {
+            return None;
+        }
+        let book = self.books.entry(ctx.account()).or_insert_with(|| crate::book::OrderBook::new(now_ms));
+        book.touch(now_ms);
+        Some(book)
+    }
+
+    pub fn order_book(&self, ctx: &TenantCtx) -> Option<&crate::book::OrderBook> {
+        if ctx.cell() != self.config.id {
+            return None;
+        }
+        self.books.get(&ctx.account())
+    }
+
     pub fn tick(&mut self, now_ms: i64) -> Vec<AccountId> {
+        let actors = &self.actors;
+        self.books.retain(|account, book| actors.contains_key(account) || now_ms - book.idle_since() < crate::book::ORDER_BOOK_IDLE_MS);
         let expired: Vec<AccountId> = self.actors.values().filter(|actor| self.expires_at(actor).is_some_and(|at| now_ms >= at)).map(Actor::account).collect();
         for account in &expired {
             self.remove(*account);
@@ -316,11 +335,11 @@ fn reusable_token(secret: &GatewaySecret, account: AccountId, tokens: &mut Vec<B
 }
 
 fn slot(key: BrokerKey, fingerprint: BrokerKeyFingerprint, digest: KeyDigest, token: BrokerToken) -> KeySlot {
-    let BrokerKey { broker, app_key, app_secret, .. } = key;
+    let BrokerKey { broker, app_key, app_secret, hts_id, .. } = key;
     let BrokerToken { access_token, approval_key, expires_at, .. } = token;
     let credential = match broker {
         Broker::Kiwoom => Credential::Kiwoom { access_token, expires_at },
-        Broker::Kis => Credential::Kis { app_key, app_secret, access_token, approval_key, expires_at },
+        Broker::Kis => Credential::Kis { app_key, app_secret, access_token, approval_key, expires_at, hts_id },
     };
     let limits = match broker {
         Broker::Kiwoom => RateWindows::default(),
