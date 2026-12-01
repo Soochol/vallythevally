@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
 import { useOrdersStatus } from "../../api/system";
-import { useExecutionForensics, useTradingExecutionHistory } from "../../api/trading";
+import { useEntryContexts, useExecutionForensics, useTradingExecutionHistory } from "../../api/trading";
 import { useOrderAccount } from "../order/useOrderAccount";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { PageFrame } from "../pages/PageFrame";
@@ -20,8 +20,10 @@ import {
   todayKstIso,
 } from "./journalEngine";
 import { combineDayExecutionsWithForensics, normalizeDayString } from "./journalNotes";
+import { buildPatternReadings, patternIndexOf } from "./journalPatternModel";
 import { useJournalStore } from "./journalStore";
 import { JournalStudioView } from "./JournalStudioView";
+import type { PatternStatus } from "./JournalPatternSection";
 import "./journalPage.css";
 
 interface AccumulatedHistory {
@@ -46,12 +48,13 @@ export function JournalPage() {
   const demoMode = useJournalStore((s) => s.demoMode);
   const notes = useJournalStore((s) => s.notes);
   const syncInitialAnchor = useJournalStore((s) => s.syncInitialAnchor);
+  const patternRequested = useJournalStore((s) => s.patternRequested);
 
   const fallbackToday = useMemo(() => todayKstIso(), []);
   const historyRange = useMemo(() => computeHistoryQueryRange(period, fallbackToday), [period, fallbackToday]);
   const historyEnabled = !publicMode && !demoMode && accountReady;
   const historyQuery = useTradingExecutionHistory(accountRef, historyRange, historyEnabled);
-  const { data: historyData, isFetching: historyFetching, isError: historyHasError, isPending: historyPending, refetch: refetchHistory } = historyQuery;
+  const { data: historyData, dataUpdatedAt: historyUpdatedAt, isFetching: historyFetching, isError: historyHasError, isPending: historyPending, refetch: refetchHistory } = historyQuery;
 
   const serverToday = useMemo(() => {
     const raw = historyData?.today ?? "";
@@ -145,15 +148,30 @@ export function JournalPage() {
     [allTrades, range],
   );
 
+  const contextsQuery = useEntryContexts(accountRef, historyRange, historyUpdatedAt, historyEnabled && patternRequested && pendingFromServer === 0);
+  const patternReadings = useMemo(
+    () => buildPatternReadings(allTrades, demoMode ? [] : (contextsQuery.data?.items ?? [])),
+    [allTrades, demoMode, contextsQuery.data?.items],
+  );
+  const patternIndex = useMemo(() => patternIndexOf(patternReadings), [patternReadings]);
+
   const filteredAllTrades = useMemo(
-    () => allTrades.filter((t) => matchTradeFilter(t, filters, notes, afterCost)),
-    [allTrades, filters, notes, afterCost],
+    () => allTrades.filter((t) => matchTradeFilter(t, filters, notes, afterCost, patternIndex)),
+    [allTrades, filters, notes, afterCost, patternIndex],
   );
 
   const filteredTrades = useMemo(
-    () => periodTrades.filter((t) => matchTradeFilter(t, filters, notes, afterCost)),
-    [periodTrades, filters, notes, afterCost],
+    () => periodTrades.filter((t) => matchTradeFilter(t, filters, notes, afterCost, patternIndex)),
+    [periodTrades, filters, notes, afterCost, patternIndex],
   );
+
+  const patternStatus: PatternStatus = demoMode
+    ? "demo"
+    : contextsQuery.isError
+      ? "error"
+      : contextsQuery.data === undefined
+        ? "loading"
+        : "ready";
 
   const visibleList = useMemo(
     () =>
@@ -226,6 +244,7 @@ export function JournalPage() {
             pendingDays={pendingDays}
             historyError={historyError}
             onRetryHistory={retryHistory}
+            pattern={{ readings: patternReadings, index: patternIndex, status: patternStatus, retry: () => void contextsQuery.refetch() }}
           />
         )}
       </div>

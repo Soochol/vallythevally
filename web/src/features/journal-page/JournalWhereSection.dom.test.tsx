@@ -35,6 +35,7 @@ describe("JournalWhereSection", () => {
     render(
       <JournalWhereSection
         periodTrades={TWO_TRADES}
+        patternIndex={new Map()}
         filteredListCount={TWO_TRADES.length}
         onScrollTop={vi.fn()}
       />,
@@ -58,6 +59,7 @@ describe("JournalWhereSection", () => {
     render(
       <JournalWhereSection
         periodTrades={richTrades}
+        patternIndex={new Map()}
         filteredListCount={richTrades.length}
         onScrollTop={vi.fn()}
       />,
@@ -88,6 +90,7 @@ describe("JournalWhereSection", () => {
     render(
       <JournalWhereSection
         periodTrades={TWO_TRADES}
+        patternIndex={new Map()}
         filteredListCount={TWO_TRADES.length}
         onScrollTop={vi.fn()}
       />,

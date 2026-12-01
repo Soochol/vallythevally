@@ -1,0 +1,68 @@
+// @vitest-environment happy-dom
+import { fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { EntryContext } from "../../api/generated/EntryContext";
+import { resetDomAfterEach } from "../../test/domSetup";
+import { buildRoundTrips } from "./journalEngine";
+import { buildPatternReadings, patternIndexOf } from "./journalPatternModel";
+import { JournalPatternSection, type JournalPatternData } from "./JournalPatternSection";
+import { useJournalStore } from "./journalStore";
+import { EMPTY_FILTERS } from "./journalTypes";
+
+const TRADES = buildRoundTrips([
+  {
+    day: "2026-11-27",
+    executions: [
+      { orderNo: "B1", code: "005930", name: "삼성전자", side: "buy", quantity: 20, price: 70_000, time: "09:05:00", venue: "krx", mfePct: null, maePct: null, fillAt: null },
+      { orderNo: "S1", code: "005930", name: "삼성전자", side: "sell", quantity: 20, price: 72_000, time: "09:22:00", venue: "krx", mfePct: null, maePct: null, fillAt: null },
+      { orderNo: "B2", code: "247540", name: "에코프로비엠", side: "buy", quantity: 10, price: 200_000, time: "11:45:00", venue: "krx", mfePct: null, maePct: null, fillAt: null },
+      { orderNo: "S2", code: "247540", name: "에코프로비엠", side: "sell", quantity: 10, price: 195_000, time: "12:35:00", venue: "krx", mfePct: null, maePct: null, fillAt: null },
+    ],
+  },
+]);
+
+function contextOf(orderNo: string, code: string, price: number, market: "kospi" | "kosdaq"): EntryContext {
+  return {
+    day: "2026-11-27",
+    orderNo,
+    code,
+    name: code,
+    time: "09:05:00",
+    price,
+    daily: { state: "symbol_not_collected", dayOpen: null, prevOpen: null, prevClose: null, recentCloses: [], ma5: null, ma20: null, ma60: null, ma120: null, prevMa20: null, prevMa60: null, prevMa120: null, vah: null, poc: null, val: null, high52w: null, low52w: null, high60d: null, low60d: null, low5d: null },
+    size: { state: "measured", marketCapWon: 5e12, capBasis: "current_shares", avgValueWon20d: 2e10, market },
+    volume: { state: "measured", prevVolume: 1, avgVolume20d: 1 },
+    market: { state: "measured", indexCode: "001", indexPrevClose: 100, indexMa20: 90, indexMa5: 101, indexMa5Prev: 100 },
+  };
+}
+
+function data(status: JournalPatternData["status"]): JournalPatternData {
+  const readings = buildPatternReadings(TRADES, [contextOf("B1", "005930", 70_000, "kospi"), contextOf("B2", "247540", 200_000, "kosdaq")]);
+  return { readings, index: patternIndexOf(readings), status, retry: vi.fn() };
+}
+
+beforeEach(() => {
+  useJournalStore.setState({ filters: EMPTY_FILTERS, afterCost: true, notes: {} });
+});
+
+resetDomAfterEach();
+
+describe("JournalPatternSection", () => {
+  it("잰 매매가 없는 축은 비었다고 적고, 구간 줄을 누르면 거르기에 조건 구간을 건다", () => {
+    render(<JournalPatternSection periodTrades={TRADES} pattern={data("ready")} filteredListCount={2} onScrollTop={vi.fn()} />);
+    expect(screen.getByTestId("journal-pattern-coverage-daily").textContent).toContain("측정 0 / 2건");
+    expect(screen.getByTestId("journal-pattern-axis-daily").textContent).toContain("이 기간에 잰 매매가 없습니다");
+    fireEvent.click(screen.getByTestId("journal-pattern-row-board-1"));
+    expect(useJournalStore.getState().filters.pattern).toBe("board|코스닥");
+    expect(screen.getByTestId("journal-pattern-hint").textContent).toContain("시장 구분 코스닥 · 1매매");
+    expect(screen.getByTestId("journal-pattern-row-board-0").textContent).toContain("1");
+  });
+
+  it("데모·불러오는 중에는 표 대신 상태를 적는다", () => {
+    const { rerender } = render(<JournalPatternSection periodTrades={TRADES} pattern={data("demo")} filteredListCount={2} onScrollTop={vi.fn()} />);
+    expect(screen.getByTestId("journal-pattern-state").textContent).toContain("데모 매매에는 진입 자리 자료가 없습니다");
+    rerender(<JournalPatternSection periodTrades={TRADES} pattern={data("loading")} filteredListCount={2} onScrollTop={vi.fn()} />);
+    expect(screen.getByTestId("journal-pattern-state").textContent).toContain("계산하는 중");
+    expect(screen.queryByTestId("journal-pattern-summary")).toBeNull();
+  });
+});

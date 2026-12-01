@@ -1,4 +1,5 @@
 import type { Venue } from "../../api/generated/Venue";
+import { matchesPattern, parsePatternFilter, type PatternIndex } from "./journalPatternConditions";
 import {
   HOLD_LABELS,
   PAIRS,
@@ -673,6 +674,7 @@ export function matchTradeFilter(
   filters: JournalFilters,
   notes: Record<string, JournalNote>,
   afterCost: boolean,
+  patterns: PatternIndex,
   exceptKey: JournalFilterKey | null = null,
 ): boolean {
   if (exceptKey !== "slot" && filters.slot !== null && !trade.fillSlots.includes(filters.slot)) return false;
@@ -683,6 +685,7 @@ export function matchTradeFilter(
   if (exceptKey !== "style" && filters.style !== null && trade.styleIdx !== filters.style) return false;
   if (exceptKey !== "tag" && filters.tag !== null && !resolveNote(trade, notes).tags.includes(filters.tag)) return false;
   if (exceptKey !== "sym" && filters.sym !== null && trade.code !== filters.sym) return false;
+  if (exceptKey !== "pattern" && filters.pattern !== null && !matchesPattern(trade.id, filters.pattern, patterns)) return false;
   return true;
 }
 
@@ -707,6 +710,10 @@ export function activeFilterTokens(
   if (filters.style !== null) out.push({ key: "style", label: STYLE_SHORT[filters.style] ?? "" });
   if (filters.tag !== null) out.push({ key: "tag", label: `#${filters.tag}` });
   if (filters.sym !== null) out.push({ key: "sym", label: symbolNames.get(filters.sym) ?? filters.sym });
+  if (filters.pattern !== null) {
+    const pattern = parsePatternFilter(filters.pattern);
+    if (pattern !== null) out.push({ key: "pattern", label: `${pattern.condition.name} ${pattern.bin}` });
+  }
   return out;
 }
 

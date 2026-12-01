@@ -67,6 +67,33 @@ const MULTI_PERIOD_DAYS: readonly HistoryDayFixture[] = [
   ...DEFAULT_TODAY_DAYS,
 ];
 
+const RICH_DAYS: readonly HistoryDayFixture[] = [
+  {
+    day: "2026-11-27",
+    executions: [
+      { orderNo: "T1B", code: "005930", name: "삼성전자", side: "buy", quantity: 10, price: 70_000, time: "09:05:00", venue: "krx" },
+      { orderNo: "T1S", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 71_500, time: "09:15:00", venue: "krx" },
+      { orderNo: "T2B", code: "000660", name: "SK하이닉스", side: "buy", quantity: 5, price: 200_000, time: "09:10:00", venue: "krx" },
+      { orderNo: "T2S", code: "000660", name: "SK하이닉스", side: "sell", quantity: 5, price: 204_000, time: "09:25:00", venue: "krx" },
+      { orderNo: "T3B1", code: "042700", name: "한미반도체", side: "buy", quantity: 10, price: 110_000, time: "09:35:00", venue: "krx" },
+      { orderNo: "T3B2", code: "042700", name: "한미반도체", side: "buy", quantity: 10, price: 112_000, time: "09:42:00", venue: "krx" },
+      { orderNo: "T3S", code: "042700", name: "한미반도체", side: "sell", quantity: 20, price: 116_000, time: "10:10:00", venue: "krx" },
+      { orderNo: "T4B1", code: "035420", name: "NAVER", side: "buy", quantity: 5, price: 180_000, time: "10:05:00", venue: "krx" },
+      { orderNo: "T4B2", code: "035420", name: "NAVER", side: "buy", quantity: 5, price: 182_000, time: "10:15:00", venue: "krx" },
+      { orderNo: "T4S", code: "035420", name: "NAVER", side: "sell", quantity: 10, price: 178_000, time: "10:40:00", venue: "krx" },
+      { orderNo: "T5B1", code: "005380", name: "현대차", side: "buy", quantity: 5, price: 240_000, time: "11:40:00", venue: "krx" },
+      { orderNo: "T5B2", code: "005380", name: "현대차", side: "buy", quantity: 5, price: 236_000, time: "11:55:00", venue: "krx" },
+      { orderNo: "T5S", code: "005380", name: "현대차", side: "sell", quantity: 10, price: 230_000, time: "13:10:00", venue: "krx" },
+      { orderNo: "T6B", code: "064350", name: "현대로템", side: "buy", quantity: 20, price: 60_000, time: "13:40:00", venue: "krx" },
+      { orderNo: "T6S", code: "064350", name: "현대로템", side: "sell", quantity: 20, price: 59_000, time: "14:20:00", venue: "krx" },
+      { orderNo: "T7B", code: "012450", name: "한화에어로스페이스", side: "buy", quantity: 4, price: 350_000, time: "14:05:00", venue: "krx" },
+      { orderNo: "T7S", code: "012450", name: "한화에어로스페이스", side: "sell", quantity: 4, price: 358_000, time: "14:50:00", venue: "krx" },
+      { orderNo: "T8B", code: "328130", name: "루닛", side: "buy", quantity: 15, price: 54_000, time: "15:21:00", venue: "krx" },
+      { orderNo: "T8S", code: "328130", name: "루닛", side: "sell", quantity: 15, price: 54_800, time: "15:28:00", venue: "krx" },
+    ],
+  },
+];
+
 function seedJournalHistory(
   scenario: Scenario,
   days: readonly HistoryDayFixture[] = DEFAULT_TODAY_DAYS,
@@ -158,33 +185,7 @@ test("/journal에서 타점 복기 스튜디오와 어디서 벌고 잃었나가
 });
 
 test("어디서 벌고 잃었나는 표본이 8건 이상이면 기대값 지도를 기본 표시하고 방식·보유 카드 필터를 연동한다", async ({ page, scenario }) => {
-  const richDays: readonly HistoryDayFixture[] = [
-    {
-      day: "2026-11-27",
-      executions: [
-        { orderNo: "T1B", code: "005930", name: "삼성전자", side: "buy", quantity: 10, price: 70_000, time: "09:05:00", venue: "krx" },
-        { orderNo: "T1S", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 71_500, time: "09:15:00", venue: "krx" },
-        { orderNo: "T2B", code: "000660", name: "SK하이닉스", side: "buy", quantity: 5, price: 200_000, time: "09:10:00", venue: "krx" },
-        { orderNo: "T2S", code: "000660", name: "SK하이닉스", side: "sell", quantity: 5, price: 204_000, time: "09:25:00", venue: "krx" },
-        { orderNo: "T3B1", code: "042700", name: "한미반도체", side: "buy", quantity: 10, price: 110_000, time: "09:35:00", venue: "krx" },
-        { orderNo: "T3B2", code: "042700", name: "한미반도체", side: "buy", quantity: 10, price: 112_000, time: "09:42:00", venue: "krx" },
-        { orderNo: "T3S", code: "042700", name: "한미반도체", side: "sell", quantity: 20, price: 116_000, time: "10:10:00", venue: "krx" },
-        { orderNo: "T4B1", code: "035420", name: "NAVER", side: "buy", quantity: 5, price: 180_000, time: "10:05:00", venue: "krx" },
-        { orderNo: "T4B2", code: "035420", name: "NAVER", side: "buy", quantity: 5, price: 182_000, time: "10:15:00", venue: "krx" },
-        { orderNo: "T4S", code: "035420", name: "NAVER", side: "sell", quantity: 10, price: 178_000, time: "10:40:00", venue: "krx" },
-        { orderNo: "T5B1", code: "005380", name: "현대차", side: "buy", quantity: 5, price: 240_000, time: "11:40:00", venue: "krx" },
-        { orderNo: "T5B2", code: "005380", name: "현대차", side: "buy", quantity: 5, price: 236_000, time: "11:55:00", venue: "krx" },
-        { orderNo: "T5S", code: "005380", name: "현대차", side: "sell", quantity: 10, price: 230_000, time: "13:10:00", venue: "krx" },
-        { orderNo: "T6B", code: "064350", name: "현대로템", side: "buy", quantity: 20, price: 60_000, time: "13:40:00", venue: "krx" },
-        { orderNo: "T6S", code: "064350", name: "현대로템", side: "sell", quantity: 20, price: 59_000, time: "14:20:00", venue: "krx" },
-        { orderNo: "T7B", code: "012450", name: "한화에어로스페이스", side: "buy", quantity: 4, price: 350_000, time: "14:05:00", venue: "krx" },
-        { orderNo: "T7S", code: "012450", name: "한화에어로스페이스", side: "sell", quantity: 4, price: 358_000, time: "14:50:00", venue: "krx" },
-        { orderNo: "T8B", code: "328130", name: "루닛", side: "buy", quantity: 15, price: 54_000, time: "15:21:00", venue: "krx" },
-        { orderNo: "T8S", code: "328130", name: "루닛", side: "sell", quantity: 15, price: 54_800, time: "15:28:00", venue: "krx" },
-      ],
-    },
-  ];
-  seedJournalHistory(scenario, richDays);
+  seedJournalHistory(scenario, RICH_DAYS);
   await page.goto("/journal");
 
   await expect(page.getByTestId("journal-list-count")).toHaveText("거래 8건");
@@ -823,5 +824,125 @@ test.describe("휴대폰 매매 복기", () => {
 
     await page.getByTestId("period-pnl-card-2026-11").click();
     await expect(page.getByTestId("period-pnl-card-2026-11-23")).toBeVisible();
+  });
+});
+
+interface EntryFixture {
+  readonly orderNo: string;
+  readonly code: string;
+  readonly price: number;
+  readonly market: "kospi" | "kosdaq";
+}
+
+const RICH_ENTRIES: readonly EntryFixture[] = [
+  { orderNo: "T1B", code: "005930", price: 70_000, market: "kospi" },
+  { orderNo: "T2B", code: "000660", price: 200_000, market: "kospi" },
+  { orderNo: "T3B1", code: "042700", price: 110_000, market: "kosdaq" },
+  { orderNo: "T4B1", code: "035420", price: 180_000, market: "kospi" },
+  { orderNo: "T5B1", code: "005380", price: 240_000, market: "kospi" },
+  { orderNo: "T6B", code: "064350", price: 60_000, market: "kospi" },
+  { orderNo: "T7B", code: "012450", price: 350_000, market: "kospi" },
+  { orderNo: "T8B", code: "328130", price: 54_000, market: "kosdaq" },
+];
+
+function entryContext(entry: EntryFixture) {
+  const p = entry.price;
+  return {
+    day: "2026-11-27",
+    orderNo: entry.orderNo,
+    code: entry.code,
+    name: entry.code,
+    time: "09:05:00",
+    price: p,
+    daily: {
+      state: "measured",
+      dayOpen: p,
+      prevOpen: p * 0.99,
+      prevClose: p * 0.995,
+      recentCloses: [p * 0.98, p * 0.985, p * 0.99, p * 0.995],
+      ma5: p * 0.99,
+      ma20: p * 0.96,
+      ma60: p * 0.93,
+      ma120: p * 0.9,
+      prevMa20: p * 0.958,
+      prevMa60: p * 0.929,
+      prevMa120: p * 0.899,
+      vah: p * 0.97,
+      poc: p * 0.95,
+      val: p * 0.92,
+      high52w: p * 1.2,
+      low52w: p * 0.8,
+      high60d: p * 1.05,
+      low60d: p * 0.9,
+      low5d: p * 0.97,
+    },
+    size: { state: "measured", marketCapWon: 2e12, capBasis: "current_shares", avgValueWon20d: 5e10, market: entry.market },
+    volume: { state: "measured", prevVolume: 1_000, avgVolume20d: 900 },
+    market: { state: "measured", indexCode: entry.market === "kospi" ? "001" : "101", indexPrevClose: 2_600, indexMa20: 2_550, indexMa5: 2_590, indexMa5Prev: 2_580 },
+  };
+}
+
+function seedEntryContexts(scenario: Scenario, entries: readonly EntryFixture[]) {
+  scenario.on(
+    (url) => url.pathname === "/api/trading/executions/context",
+    (request) => {
+      const url = new URL(request.url());
+      return { body: { accountRef: "acc-1", from: url.searchParams.get("from") ?? "2026-11-27", to: url.searchParams.get("to") ?? "2026-11-27", items: entries.map(entryContext) } };
+    },
+  );
+}
+
+const contextRequests = (scenario: Scenario) => scenario.requests.filter((r) => new URL(r.url()).pathname === "/api/trading/executions/context").length;
+
+test("내 매매패턴 분석은 화면에 들어올 때 진입 자리를 받아 축 카드를 그리고, 구간 줄로 위쪽 목록까지 거른다", async ({ page, scenario }) => {
+  seedJournalHistory(scenario, RICH_DAYS);
+  seedEntryContexts(scenario, RICH_ENTRIES);
+  await page.goto("/journal");
+
+  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 8건");
+  expect(contextRequests(scenario)).toBe(0);
+
+  const section = page.getByTestId("journal-pattern-section");
+  await section.scrollIntoViewIfNeeded();
+  await expect(page.getByTestId("journal-pattern-axis-daily")).toBeVisible();
+  expect(contextRequests(scenario)).toBeGreaterThan(0);
+  await expect(page.getByTestId("journal-pattern-coverage-size")).toContainText("측정 8 / 8건");
+  await expect(page.getByTestId("journal-pattern-conclusion-daily")).toContainText("가장 자주 산 자리는 이평선 배열 정배열(8건 · 100%)");
+  await expect(page.getByTestId("journal-pattern-strip-daily").locator("circle")).toHaveCount(8);
+
+  await page.getByTestId("journal-pattern-row-board-1").click();
+  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 2건");
+  await expect(page.getByTestId("journal-token-pattern")).toContainText("시장 구분 코스닥");
+  await expect(page.getByTestId("journal-pattern-row-board-1")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("journal-pattern-hint")).toContainText("거르는 중 · 시장 구분 코스닥 · 2매매");
+  await expect(page.getByTestId("journal-pattern-jump-top")).toContainText("2건");
+
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 8건");
+});
+
+test("진입 자리를 받지 못하면 섹션에 다시 시도를 띄운다", async ({ page, scenario }) => {
+  seedJournalHistory(scenario);
+  scenario.on(
+    (url) => url.pathname === "/api/trading/executions/context",
+    () => ({ status: 500, body: { error: { code: "internal", message: "진입 자리를 계산하지 못했습니다", reason: null, retryAt: null, manualActionRequired: false } } }),
+  );
+  await page.goto("/journal");
+  await page.getByTestId("journal-pattern-section").scrollIntoViewIfNeeded();
+  await expect(page.getByTestId("journal-pattern-state")).toContainText("진입 자리를 불러오지 못했습니다");
+  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 2건");
+});
+
+test.describe("휴대폰 매매패턴 분석", () => {
+  test.use(PHONE);
+
+  test("390×844에서 축 카드와 구간 표가 터치 대상과 넘침 기준을 지킨다", async ({ page, scenario }) => {
+    seedJournalHistory(scenario, RICH_DAYS);
+    seedEntryContexts(scenario, RICH_ENTRIES);
+    await page.goto("/journal");
+    await page.getByTestId("journal-pattern-section").scrollIntoViewIfNeeded();
+    await expect(page.getByTestId("journal-pattern-axis-market")).toBeVisible();
+    await expectTouchTargets(page);
+    await expectNoHorizontalScroll(page);
   });
 });

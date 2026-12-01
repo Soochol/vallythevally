@@ -37,6 +37,7 @@ import {
   type JournalSymbolGroup,
   type JournalTrade,
 } from "./journalTypes";
+import { JournalPatternSection, type JournalPatternData } from "./JournalPatternSection";
 import { JournalWhereSection } from "./JournalWhereSection";
 import { PeriodSparkline } from "./PeriodPnlSection";
 
@@ -53,6 +54,7 @@ interface Props {
   readonly pendingDays: number;
   readonly historyError: string | null;
   readonly onRetryHistory: () => void;
+  readonly pattern: JournalPatternData;
 }
 
 type ResolvedSelection =
@@ -72,9 +74,13 @@ export function JournalStudioView({
   pendingDays,
   historyError,
   onRetryHistory,
+  pattern,
 }: Props) {
   const navigate = useNavigate();
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const scrollTop = () => {
+    rootRef.current?.closest(".page-stage")?.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   const period = useJournalStore((s) => s.period);
   const afterCost = useJournalStore((s) => s.afterCost);
@@ -848,10 +854,15 @@ export function JournalStudioView({
 
         <JournalWhereSection
           periodTrades={periodTrades}
+          patternIndex={pattern.index}
           filteredListCount={visibleList.length}
-          onScrollTop={() => {
-            rootRef.current?.closest(".page-stage")?.scrollTo({ top: 0, behavior: "smooth" });
-          }}
+          onScrollTop={scrollTop}
+        />
+        <JournalPatternSection
+          periodTrades={periodTrades}
+          pattern={pattern}
+          filteredListCount={visibleList.length}
+          onScrollTop={scrollTop}
         />
       </div>
     </div>
