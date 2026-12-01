@@ -1661,6 +1661,25 @@ impl<'m> Checker<'m> {
                 };
                 Ok(Action::Universe { markets, exclude, filter })
             }
+            StrategyFunction::Fills => {
+                let (share_slot, limits_slot, halted_slot) = (next(), next(), next());
+                let volume_share = self.numeric_arg("`fills`의 `volume_share`", share_slot, 5.0, Range::open_low(0.0, 100.0), span)?;
+                let mut flag = |slot: Option<(Value, Span)>, what: &str| -> Check<ExprId> {
+                    match slot {
+                        None => self.add(Node::Bool(true), Ty::Bool, span),
+                        Some((value, arg_span)) => {
+                            let id = self.as_expr(value, arg_span)?;
+                            if self.graph.ty(id) != Ty::Bool || self.graph.depends_on_param(id) {
+                                return self.fail(arg_span, Category::Invalid, format!("`fills`의 `{what}`는 `True`나 `False`입니다."));
+                            }
+                            Ok(id)
+                        }
+                    }
+                };
+                let price_limits = flag(limits_slot, "price_limits")?;
+                let halted = flag(halted_slot, "halted")?;
+                Ok(Action::Fills { volume_share, price_limits, halted })
+            }
             StrategyFunction::AddPosition => {
                 let (when_slot, size_slot, max_slot) = (next(), next(), next());
                 let when = self.required(f, when_slot, "when", span).and_then(|s| self.condition(f, "when", s))?;

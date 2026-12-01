@@ -98,6 +98,7 @@ pub const ENTRIES: &[Entry] = &[
     entry("rebalance", T, "rebalance(every=\"monthly\", hold=)", "주기(weekly·monthly·quarterly) 마지막 봉에 hold가 거짓인 보유를 다음 봉 시가에 판다. 새 진입도 주기 첫 봉에만 한다."),
     entry("size_risk", T, "size_risk(risk_pct, per_share_risk)", "수량 = 전날 자산 × risk_pct% ÷ 신호 봉의 1주 위험. buy의 size=에 쓴다."),
     entry("size_volatility", T, "size_volatility(target=15)", "자산 ÷ max_positions × min(1, 목표 연 변동성 ÷ 종목의 20봉 연 변동성). buy의 size=에 쓴다."),
+    entry("fills", T, "fills(volume_share=5, price_limits=True, halted=True)", "체결 제약. 그 봉 거래량의 volume_share%까지만 사고, 상·하한가에 갇힌 봉에서는 사지(상한가)·팔지(하한가) 않으며, 거래량 0 봉에서는 체결하지 않는다. 쓰지 않아도 이 기본값이 적용된다."),
     entry("plot", T, "plot(x, label)", "타점 차트에 선을 그린다."),
     entry("def", K, "def 이름(인수):", "함수를 만든다. 호출 자리에 펼쳐진다. 재귀는 막는다."),
     entry("return", K, "return 식", "함수의 값을 돌려준다. 함수 끝에 하나만 쓴다."),

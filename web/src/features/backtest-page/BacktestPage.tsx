@@ -327,31 +327,44 @@ function EquityChart({ result, pinned }: { result: BacktestResult; pinned: Pinne
   const span = hi - lo || 1;
   const count = values.length;
   const x = (i: number) => (i / Math.max(count - 1, 1)) * CHART_W;
-  const y = (v: number) => EQUITY_H - ((v - lo) / span) * EQUITY_H;
-  const lines = polyline(values, x, y);
-  const pinLines = polyline(pinValues, x, y);
+  const ghostByDate = new Map(result.ghost.map((p) => [p.date, (p.equity / start) * 100]));
+  const dates = aligned ? aligned.dates : points.map((p) => p.date);
+  const ghostValues = dates.map((d) => ghostByDate.get(d) ?? null);
+  const ghostKnown = ghostValues.filter((v): v is number => v !== null);
+  const lowest = Math.min(lo, ...ghostKnown);
+  const highest = Math.max(hi, ...ghostKnown);
+  const fullSpan = highest - lowest || span;
+  const yy = (v: number) => EQUITY_H - ((v - lowest) / fullSpan) * EQUITY_H;
+  const lines = polyline(values, x, yy);
+  const pinLines = polyline(pinValues, x, yy);
+  const ghostLines = polyline(ghostValues, x, yy);
+  const ghostEnd = ghostKnown.at(-1);
+  const realEnd = values.filter((v): v is number => v !== null).at(-1);
+  const illusion = ghostEnd !== undefined && realEnd !== undefined ? ghostEnd - realEnd : null;
   const dx = (i: number) => (i / (points.length - 1)) * CHART_W;
   const deepest = Math.max(...points.map((p) => p.drawdown), 0.0001);
   const dd = points.map((p, i) => `${dx(i).toFixed(1)},${((p.drawdown / deepest) * DRAWDOWN_H).toFixed(1)}`).join(" ");
-  const base = y(100);
+  const base = yy(100);
   const first = aligned ? aligned.dates[0] : points[0]!.date;
   const last = aligned ? aligned.dates[aligned.dates.length - 1] : points[points.length - 1]!.date;
   return (
     <figure className="bt-chart">
       <figcaption className="bt-chart-caption">
         <span>수익곡선 (시작 = 100)</span>
-        {pinned && (
-          <span className="bt-legend" aria-label="곡선 범례">
-            <span data-line="b">B 지금</span>
-            <span data-line="a">A {pinned.name}</span>
-          </span>
-        )}
+        <span className="bt-legend" aria-label="곡선 범례">
+          <span data-line="b">{pinned ? "B 지금" : "수익곡선"}</span>
+          {pinned && <span data-line="a">A {pinned.name}</span>}
+          {ghostLines.length > 0 && <span data-line="ghost">환상 곡선</span>}
+        </span>
         <span className="bt-num">
           {first} ~ {last}
         </span>
       </figcaption>
       <svg className="bt-equity" viewBox={`0 0 ${CHART_W} ${EQUITY_H}`} preserveAspectRatio="none" role="img" aria-label="수익곡선" data-points={points.length} data-pinned={pinned ? pinValues.filter((v) => v !== null).length : undefined}>
         <line x1="0" x2={CHART_W} y1={base} y2={base} className="bt-baseline" />
+        {ghostLines.map((line, i) => (
+          <polyline key={`g${i}`} points={line} className="bt-equity-ghost" vectorEffect="non-scaling-stroke" />
+        ))}
         {pinLines.map((line, i) => (
           <polyline key={`a${i}`} points={line} className="bt-equity-pin" vectorEffect="non-scaling-stroke" />
         ))}
@@ -359,6 +372,11 @@ function EquityChart({ result, pinned }: { result: BacktestResult; pinned: Pinne
           <polyline key={`b${i}`} points={line} className="bt-equity-line" vectorEffect="non-scaling-stroke" />
         ))}
       </svg>
+      {illusion !== null && (
+        <p className="bt-muted bt-num" aria-label="환상 곡선과의 차이">
+          비용·체결 제약을 끈 환상 곡선보다 {Math.abs(illusion).toFixed(1)}%p {illusion >= 0 ? "낮습니다" : "높습니다"}
+        </p>
+      )}
       <figcaption className="bt-chart-caption">
         <span>낙폭 (MDD {percent(-result.metrics.maxDrawdown)})</span>
       </figcaption>

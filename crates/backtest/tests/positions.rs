@@ -63,7 +63,7 @@ fn run(source: &str, stocks: &[Owned]) -> Report {
     backtest::run(&strategy(source), &calendar(len), &views).unwrap()
 }
 
-const FREE: &str = "costs(commission=0, slippage=0, tax=0)\n";
+const FREE: &str = "costs(commission=0, slippage=0, tax=0)\nfills(volume_share=100, price_limits=False)\n";
 
 fn flat(price: f64) -> (f64, f64, f64, f64) {
     (price, price, price, price)

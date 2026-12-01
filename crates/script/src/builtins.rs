@@ -257,8 +257,8 @@ pub(crate) const NOT_YET_SERIES: [&str; 6] = ["kospi", "kosdaq", "program_net", 
 
 pub(crate) const TF: &str = "tf";
 
-pub(crate) const NOT_YET_FUNCTIONS: [&str; 23] = [
-    "fills", "obv", "mfi", "vwap_n", "cci", "williams_r", "adx", "di_plus", "di_minus", "keltner_upper", "keltner_mid", "keltner_lower", "donchian_upper", "donchian_mid", "donchian_lower", "gap_up", "gap_down", "body", "upper_wick", "lower_wick", "zscore", "correlation", "beta",
+pub(crate) const NOT_YET_FUNCTIONS: [&str; 22] = [
+    "obv", "mfi", "vwap_n", "cci", "williams_r", "adx", "di_plus", "di_minus", "keltner_upper", "keltner_mid", "keltner_lower", "donchian_upper", "donchian_mid", "donchian_lower", "gap_up", "gap_down", "body", "upper_wick", "lower_wick", "zscore", "correlation", "beta",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -275,6 +275,7 @@ pub enum StrategyFunction {
     Universe,
     AddPosition,
     Rebalance,
+    Fills,
 }
 
 pub const UNIVERSE_MARKETS: [&str; 2] = ["kospi", "kosdaq"];
@@ -282,7 +283,7 @@ pub const UNIVERSE_KINDS: [&str; 7] = ["etf", "etn", "spac", "reit", "preferred"
 pub const STATUS_KINDS: [&str; 7] = ["managed", "investment_caution_alert", "investment_warning", "investment_danger", "investment_caution", "short_term_overheated", "trading_halted"];
 
 impl StrategyFunction {
-    pub const ALL: [StrategyFunction; 12] = [
+    pub const ALL: [StrategyFunction; 13] = [
         StrategyFunction::Strategy,
         StrategyFunction::Buy,
         StrategyFunction::Sell,
@@ -295,6 +296,7 @@ impl StrategyFunction {
         StrategyFunction::Universe,
         StrategyFunction::AddPosition,
         StrategyFunction::Rebalance,
+        StrategyFunction::Fills,
     ];
 
     pub fn name(self) -> &'static str {
@@ -311,6 +313,7 @@ impl StrategyFunction {
             StrategyFunction::Universe => "universe",
             StrategyFunction::AddPosition => "add_position",
             StrategyFunction::Rebalance => "rebalance",
+            StrategyFunction::Fills => "fills",
         }
     }
 
@@ -331,6 +334,7 @@ impl StrategyFunction {
             StrategyFunction::Universe => &["markets", "exclude", "where"],
             StrategyFunction::AddPosition => &["when", "size", "max_adds"],
             StrategyFunction::Rebalance => &["every", "hold"],
+            StrategyFunction::Fills => &["volume_share", "price_limits", "halted"],
         }
     }
 
@@ -338,7 +342,7 @@ impl StrategyFunction {
         match self {
             StrategyFunction::Strategy | StrategyFunction::StopLoss | StrategyFunction::TakeProfit | StrategyFunction::TrailingStop | StrategyFunction::TimeStop => 1,
             StrategyFunction::Plot => 2,
-            StrategyFunction::Buy | StrategyFunction::Sell | StrategyFunction::Costs | StrategyFunction::Universe | StrategyFunction::AddPosition | StrategyFunction::Rebalance => 0,
+            StrategyFunction::Buy | StrategyFunction::Sell | StrategyFunction::Costs | StrategyFunction::Universe | StrategyFunction::AddPosition | StrategyFunction::Rebalance | StrategyFunction::Fills => 0,
         }
     }
 
