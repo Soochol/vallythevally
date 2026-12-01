@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type UIEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type UIEvent } from "react";
+import type { BacktestTrade } from "../../api/generated/BacktestTrade";
 import type { BacktestDiagnostic } from "../../api/generated/BacktestDiagnostic";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import { PageFrame } from "../pages/PageFrame";
@@ -18,6 +19,8 @@ import { useBacktestRun } from "./useBacktestRun";
 import { MinutePanel } from "./minute/MinutePanel";
 import { kstToday, parseCodes, planMinute } from "./minute/limits";
 import { useMinuteRun } from "./minute/useMinuteRun";
+import { CheckList, MetricSheet, ModeSwitch, Splitter, TabBar, TabPanel, ViewSwitch } from "./Workbench";
+import { checksOf, isModeToggle, PARAMS_IN_STRIP, readLayout, resultTabs, shownEditorTab, writeLayout, type EditorTab, type Layout, type NarrowView, type ResultTab } from "./workbench";
 import "./backtestPage.css";
 
 const percent = (value: number | null | undefined, digits = 1) => (value === null || value === undefined || !Number.isFinite(value) ? "—" : `${(value * 100).toFixed(digits)}%`);
@@ -184,10 +187,9 @@ function Description({ entry }: { entry: ScriptEntry | null }) {
 }
 
 function ReadBack({ analysis }: { analysis: ScriptAnalysis | null }) {
-  if (!analysis?.ok) return null;
+  if (!analysis?.ok) return <p className="bt-muted">코드를 읽을 수 있게 되면 읽은 대로 풀어 보입니다.</p>;
   return (
     <section className="bt-readback" aria-label="읽은 대로">
-      <h2 className="bt-section-title">읽은 대로</h2>
       <ol>
         {analysis.summary.map((line, index) => (
           <li key={index} data-line={line.line}>
@@ -201,7 +203,7 @@ function ReadBack({ analysis }: { analysis: ScriptAnalysis | null }) {
 }
 
 function Diagnostics({ diagnostics }: { diagnostics: ReadonlyArray<Pick<BacktestDiagnostic, "line" | "col" | "category" | "message">> }) {
-  if (diagnostics.length === 0) return null;
+  if (diagnostics.length === 0) return <p className="bt-muted">오류가 없습니다.</p>;
   return (
     <ul className="bt-diagnostics" aria-label="코드 오류">
       {diagnostics.map((d, i) => (
@@ -217,11 +219,19 @@ function Diagnostics({ diagnostics }: { diagnostics: ReadonlyArray<Pick<Backtest
   );
 }
 
-function ParamControls({ located, current, onSet }: { located: Located | null; current: boolean; onSet: (id: number, value: number) => void }) {
-  if (!located || located.params.length === 0) return <p className="bt-muted">숫자를 param(기본값, 최소, 최대)로 쓰면 조절기가 생깁니다.</p>;
+function ParamStrip({ located, current, onSet }: { located: Located | null; current: boolean; onSet: (id: number, value: number) => void }) {
+  const [open, setOpen] = useState(false);
+  if (!located || located.params.length === 0) return <p className="bt-muted bt-params-empty">숫자를 param(기본값, 최소, 최대)로 쓰면 조절기가 생깁니다.</p>;
+  const hidden = located.params.length - PARAMS_IN_STRIP;
+  const shown = open ? located.params : located.params.slice(0, PARAMS_IN_STRIP);
   return (
     <div className="bt-params" role="group" aria-label="파라미터">
-      {located.params.map((param) => {
+      {hidden > 0 && (
+        <button type="button" className="bt-tool bt-params-more" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "접기" : `${hidden}개 더`}
+        </button>
+      )}
+      {shown.map((param) => {
         const name = param.label ?? param.name ?? `param ${param.id + 1}`;
         const step = param.step ?? (Number.isInteger(param.low) && Number.isInteger(param.high) && Number.isInteger(param.value) ? 1 : (param.high - param.low) / 100);
         return (
@@ -281,6 +291,8 @@ function Kpis({ result }: { result: BacktestResult }) {
     { key: "cagr", label: "CAGR", text: percent(m.cagr), value: m.cagr, dir: direction(m.cagr) },
     { key: "mdd", label: "MDD", text: percent(-m.maxDrawdown), value: m.maxDrawdown, dir: m.maxDrawdown > 0 ? "down" : undefined },
     { key: "sharpe", label: "샤프", text: ratio(m.sharpe), value: m.sharpe },
+    { key: "sortino", label: "소르티노", text: ratio(m.sortino), value: m.sortino },
+    { key: "pf", label: "수익 팩터", text: ratio(m.profitFactor), value: m.profitFactor },
     { key: "win", label: "승률", text: percent(m.winRate, 0), value: m.winRate },
     { key: "trades", label: "거래 수", text: m.trades.toLocaleString("ko-KR"), value: m.trades },
   ];
@@ -527,89 +539,165 @@ export function BacktestPage() {
   const diagnostics = analysis ? analysis.diagnostics : run.phase === "invalid" ? run.diagnostics : [];
   const stale = run.phase === "invalid" && run.result !== null;
   const { selected, select } = useTradeSelection(run.result);
-  const noParams = useMemo(() => [], []);
   const [pinned, setPinned] = useState<Pinned | null>(null);
   const pinnable = run.result !== null && run.resultSource === source;
+  const [layout, setLayout] = useState<Layout>(readLayout);
+  const [view, setView] = useState<NarrowView>("result");
+  const [resultTab, setResultTab] = useState<ResultTab>("overview");
+  const [editorTab, setEditorTab] = useState<EditorTab>("readback");
+  const bench = useRef<HTMLDivElement>(null);
+  useEffect(() => writeLayout(layout), [layout]);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!isModeToggle(event)) return;
+      event.preventDefault();
+      setLayout((now) => ({ ...now, mode: now.mode === "write" ? "analyze" : "write" }));
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+  const shownTab = shownEditorTab(editorTab, diagnostics.length);
+  const editorTabs: Array<{ id: EditorTab; label: string }> = [
+    { id: "readback", label: "읽은 대로" },
+    { id: "errors", label: diagnostics.length > 0 ? `오류 ${diagnostics.length}` : "오류" },
+    { id: "help", label: "도움" },
+  ];
+  const result = run.result;
   return (
     <PageFrame title="백테스트" fullWidth>
       <div className="bt-shell">
-        <div className="bt-page">
-          <section className="bt-code-pane" aria-label="전략 코드 편집">
-            {incoming && (
-              <p className="bt-banner bt-banner-warning" role="status">
-                조건식 「{incoming.name}」에서 열었습니다.{incoming.unsupported.length > 0 ? ` 옮기지 못한 것: ${incoming.unsupported.join(" / ")}` : ""}
-              </p>
-            )}
-            <StrategyDrawer source={source} result={run.resultSource === source ? run.result : null} onOpen={replace} onPin={(name, result) => setPinned({ name, result })} />
-            <SpeechPanel source={source} canUndo={history.length > 0} onApply={replace} onUndo={undo} />
-            <CodeEditor
-              source={source}
-              onChange={setSource}
-              diagnostics={diagnostics}
-              service={service}
-              onCaret={setCaret}
-              completions={completion.items}
-              active={completion.active}
-              onCompletions={(items, active) => setCompletion({ items, active })}
-            />
-            <Diagnostics diagnostics={diagnostics} />
-            <Description entry={described} />
-            <div className="bt-toolbar">
-              <PeriodButtons located={run.located} current={current} onSet={(code) => run.located && edit(setPeriod(run.located, code))} />
-              <FormatButton service={service} source={source} onFormat={replace} />
+        <div className="bt-bench" data-mode={layout.mode} data-view={view} style={{ "--bt-code-share": `${(layout.split * 100).toFixed(1)}%` } as CSSProperties}>
+          <div className="bt-command" role="group" aria-label="명령 띠">
+            <StrategyDrawer source={source} result={run.resultSource === source ? run.result : null} onOpen={replace} onPin={(name, pinnedResult) => setPinned({ name, result: pinnedResult })} />
+            <PeriodButtons located={run.located} current={current} onSet={(code) => run.located && edit(setPeriod(run.located, code))} />
+            <div className="bt-command-status">
+              <Status phase={run.phase} result={run.result} cached={run.cached} failure={run.failure} />
             </div>
-            <ParamControls located={run.located} current={current} onSet={(id, value) => run.located && edit(setParamValue(run.located, id, value))} />
-            {plan && (
-              <MinutePanel
-                plan={plan}
-                codesText={codesText}
-                onCodes={setCodesText}
-                loading={minuteRun.loading}
-                progress={minuteRun.progress}
-                fresh={minuteRun.fresh}
-                onLoad={minuteRun.load}
-                onCancel={minuteRun.cancel}
-              />
-            )}
-            {run.located && !minute && (
-              <SweepPanel
+            <ModeSwitch mode={layout.mode} onMode={(mode) => setLayout((now) => ({ ...now, mode }))} />
+            <ViewSwitch view={view} onView={setView} />
+          </div>
+          <div className="bt-page" ref={bench}>
+            <section className="bt-code-pane" aria-label="전략 코드 편집">
+              {incoming && (
+                <p className="bt-banner bt-banner-warning" role="status">
+                  조건식 「{incoming.name}」에서 열었습니다.{incoming.unsupported.length > 0 ? ` 옮기지 못한 것: ${incoming.unsupported.join(" / ")}` : ""}
+                </p>
+              )}
+              <SpeechPanel source={source} canUndo={history.length > 0} onApply={replace} onUndo={undo} />
+              <CodeEditor
                 source={source}
-                params={run.located.params}
-                current={current}
-                onApply={(x, y) => {
-                  if (!run.located) return;
-                  const moved = setParamValue(run.located, x.id, x.value);
-                  edit(y ? setParamValue(moved, y.id, y.value) : moved);
-                }}
+                onChange={setSource}
+                diagnostics={diagnostics}
+                service={service}
+                onCaret={setCaret}
+                completions={completion.items}
+                active={completion.active}
+                onCompletions={(items, active) => setCompletion({ items, active })}
               />
-            )}
-            <ReadBack analysis={analysis} />
-          </section>
-          <section className="bt-result-pane" aria-label="백테스트 결과">
-            {stale && (
-              <p className="bt-banner bt-banner-warning" role="note">
-                코드에 오류가 있어 마지막으로 통과한 결과를 보여 주는 중입니다
-              </p>
-            )}
-            <Status phase={run.phase} result={run.result} cached={run.cached} failure={run.failure} />
-            {run.result && (
-              <div className="bt-result" data-stale={stale ? "" : undefined}>
-                <div className="bt-pin-row">
-                  <Kpis result={run.result} />
-                  <button type="button" className="bt-tool" disabled={!pinnable} onClick={() => run.result && setPinned({ name: nameOf(source), result: run.result })} title="지금 결과를 A로 고정하고 이후 편집과 비교">
-                    A로 고정
-                  </button>
+              <div className="bt-editor-foot">
+                <div className="bt-editor-tabs">
+                  <TabBar label="편집기 아래" idPrefix="bt-editor" tabs={editorTabs} active={shownTab} onPick={setEditorTab} />
+                  <FormatButton service={service} source={source} onFormat={replace} />
                 </div>
-                {pinned && <ComparePanel pinned={pinned} result={run.result} onUnpin={() => setPinned(null)} />}
-                <EquityChart result={run.result} pinned={pinned} />
-                <MonthlyTable months={run.result.monthly} />
-                <TradesTable result={run.result} selected={selected} onSelect={select} />
-                {selected && run.resultSource !== null && !minute && <TracePanel source={run.resultSource} params={noParams} trade={selected} trades={run.result.trades} />}
+                <TabPanel idPrefix="bt-editor" id="readback" active={shownTab === "readback"}>
+                  <ReadBack analysis={analysis} />
+                </TabPanel>
+                <TabPanel idPrefix="bt-editor" id="errors" active={shownTab === "errors"}>
+                  <Diagnostics diagnostics={diagnostics} />
+                </TabPanel>
+                <TabPanel idPrefix="bt-editor" id="help" active={shownTab === "help"}>
+                  <Description entry={described} />
+                </TabPanel>
               </div>
-            )}
-          </section>
+            </section>
+            <Splitter split={layout.split} container={bench} onSplit={(split) => setLayout((now) => ({ ...now, split }))} />
+            <section className="bt-result-pane" aria-label="백테스트 결과">
+              <div className="bt-result-head">
+                {result && (
+                  <div className="bt-pin-row" data-stale={stale ? "" : undefined}>
+                    <Kpis result={result} />
+                    <button type="button" className="bt-tool" disabled={!pinnable} onClick={() => setPinned({ name: nameOf(source), result })} title="지금 결과를 A로 고정하고 이후 편집과 비교">
+                      A로 고정
+                    </button>
+                  </div>
+                )}
+                <ParamStrip located={run.located} current={current} onSet={(id, value) => run.located && edit(setParamValue(run.located, id, value))} />
+              </div>
+              <div className="bt-result-body">
+                {stale && (
+                  <p className="bt-banner bt-banner-warning" role="note">
+                    코드에 오류가 있어 마지막으로 통과한 결과를 보여 주는 중입니다
+                  </p>
+                )}
+                <TabBar label="결과 보기" idPrefix="bt-result" className="bt-result-tabs" tabs={resultTabs(minute)} active={resultTab} onPick={setResultTab} />
+                <div className="bt-result" data-stale={stale ? "" : undefined}>
+                  <TabPanel idPrefix="bt-result" id="overview" active={resultTab === "overview"}>
+                    {result ? (
+                      <>
+                        {pinned && <ComparePanel pinned={pinned} result={result} onUnpin={() => setPinned(null)} />}
+                        <EquityChart result={result} pinned={pinned} />
+                        <MonthlyTable months={result.monthly} />
+                      </>
+                    ) : (
+                      <Waiting minute={minute} />
+                    )}
+                  </TabPanel>
+                  <TabPanel idPrefix="bt-result" id="trades" active={resultTab === "trades"} className="bt-trades-split">
+                    {result ? <TradesTab result={result} minute={minute} source={run.resultSource} selected={selected} onSelect={select} /> : <Waiting minute={minute} />}
+                  </TabPanel>
+                  <TabPanel idPrefix="bt-result" id="analysis" active={resultTab === "analysis"}>
+                    {result ? <MetricSheet metrics={result.metrics} /> : <Waiting minute={minute} />}
+                  </TabPanel>
+                  <TabPanel idPrefix="bt-result" id="tuning" active={resultTab === "tuning"}>
+                    {plan && (
+                      <MinutePanel
+                        plan={plan}
+                        codesText={codesText}
+                        onCodes={setCodesText}
+                        loading={minuteRun.loading}
+                        progress={minuteRun.progress}
+                        fresh={minuteRun.fresh}
+                        onLoad={minuteRun.load}
+                        onCancel={minuteRun.cancel}
+                      />
+                    )}
+                    {run.located && !minute && (
+                      <SweepPanel
+                        source={source}
+                        params={run.located.params}
+                        current={current}
+                        onApply={(x, y) => {
+                          if (!run.located) return;
+                          const moved = setParamValue(run.located, x.id, x.value);
+                          edit(y ? setParamValue(moved, y.id, y.value) : moved);
+                        }}
+                      />
+                    )}
+                    {!plan && !run.located && <p className="bt-muted">코드를 한 번 돌리면 감도 지도를 쓸 수 있습니다.</p>}
+                  </TabPanel>
+                  <TabPanel idPrefix="bt-result" id="checks" active={resultTab === "checks"}>
+                    {result ? <CheckList checks={checksOf(result)} /> : <Waiting minute={minute} />}
+                  </TabPanel>
+                </div>
+              </div>
+            </section>
+          </div>
         </div>
       </div>
     </PageFrame>
+  );
+}
+
+function Waiting({ minute }: { minute: boolean }) {
+  return <p className="bt-muted">{minute ? "분봉 전략은 자료 탭에서 분봉을 받으면 돌아갑니다." : "결과가 나오면 여기에 보입니다."}</p>;
+}
+
+function TradesTab({ result, minute, source, selected, onSelect }: { result: BacktestResult; minute: boolean; source: string | null; selected: BacktestTrade | null; onSelect: (trade: BacktestTrade) => void }) {
+  const noParams = useMemo(() => [], []);
+  return (
+    <>
+      <TradesTable result={result} selected={selected} onSelect={onSelect} />
+      {!minute && (selected && source !== null ? <TracePanel source={source} params={noParams} trade={selected} trades={result.trades} /> : <p className="bt-muted bt-trace-empty">거래 줄을 고르면 이 자리에 타점 차트가 나옵니다.</p>)}
+    </>
   );
 }

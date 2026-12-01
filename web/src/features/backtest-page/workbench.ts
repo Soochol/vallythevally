@@ -1,0 +1,102 @@
+import type { BacktestResult } from "../../api/generated/BacktestResult";
+
+export type Mode = "write" | "analyze";
+export type NarrowView = "code" | "result";
+export type ResultTab = "overview" | "trades" | "analysis" | "tuning" | "checks";
+export type EditorTab = "readback" | "errors" | "help";
+
+export interface Layout {
+  mode: Mode;
+  split: number;
+}
+
+export const SPLIT_MIN = 0.25;
+export const SPLIT_MAX = 0.7;
+export const SPLIT_STEP = 0.02;
+export const DEFAULT_LAYOUT: Layout = { mode: "write", split: 0.44 };
+export const PARAMS_IN_STRIP = 4;
+
+const LAYOUT_KEY = "vally.backtest.layout";
+
+export function resultTabs(minute: boolean): Array<{ id: ResultTab; label: string }> {
+  return [
+    { id: "overview", label: "개요" },
+    { id: "trades", label: "거래" },
+    { id: "analysis", label: "분석" },
+    { id: "tuning", label: minute ? "자료" : "튜닝" },
+    { id: "checks", label: "검증" },
+  ];
+}
+
+export const clampSplit = (value: number) => (Number.isFinite(value) ? Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, value)) : DEFAULT_LAYOUT.split);
+
+export function parseLayout(text: string | null): Layout {
+  if (!text) return DEFAULT_LAYOUT;
+  try {
+    const raw = JSON.parse(text) as Partial<Layout> | null;
+    return { mode: raw?.mode === "analyze" ? "analyze" : "write", split: clampSplit(typeof raw?.split === "number" ? raw.split : DEFAULT_LAYOUT.split) };
+  } catch {
+    return DEFAULT_LAYOUT;
+  }
+}
+
+export function readLayout(): Layout {
+  try {
+    return parseLayout(window.localStorage.getItem(LAYOUT_KEY));
+  } catch {
+    return DEFAULT_LAYOUT;
+  }
+}
+
+export function writeLayout(layout: Layout) {
+  try {
+    window.localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
+  } catch {
+    return;
+  }
+}
+
+export const shownEditorTab = (chosen: EditorTab, errors: number): EditorTab => (errors > 0 && chosen === "readback" ? "errors" : chosen);
+
+export const isModeToggle = (event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey">) => (event.ctrlKey || event.metaKey) && !event.altKey && event.key === "\\";
+
+export interface Check {
+  key: string;
+  tone: "ok" | "caution" | "info";
+  title: string;
+  text: string;
+}
+
+const BADGE_LABEL: Record<BacktestResult["badges"][number]["kind"], string> = { approximate: "근사", range: "범위", missing: "자료 없음" };
+
+export const FEW_TRADES = 30;
+
+export function illusionGap(result: BacktestResult): number | null {
+  const ghostEnd = result.ghost.at(-1);
+  const realEnd = result.equity.at(-1);
+  if (!ghostEnd || !realEnd) return null;
+  return ((ghostEnd.equity - realEnd.equity) / result.metrics.startEquity) * 100;
+}
+
+export function checksOf(result: BacktestResult): Check[] {
+  const count = result.metrics.trades.toLocaleString("ko-KR");
+  const survivors: Check = result.survivorsOnly
+    ? {
+        key: "survivors",
+        tone: "caution",
+        title: "생존 편향",
+        text:
+          result.delisted > 0
+            ? `상장폐지 종목은 보존을 시작한 뒤 빠진 ${result.delisted.toLocaleString("ko-KR")}개만 들어 있습니다. 그 전에 사라진 종목이 빠져 수익이 실제보다 좋게 나올 수 있습니다.`
+            : "생존 종목만 들어 있어 수익이 실제보다 좋게 나올 수 있습니다.",
+      }
+    : { key: "survivors", tone: "ok", title: "생존 편향", text: "상장폐지 종목을 포함했습니다." };
+  const badges = result.badges.map((badge): Check => ({ key: `badge-${badge.series}`, tone: badge.kind === "missing" ? "caution" : "info", title: `${BADGE_LABEL[badge.kind]} ${badge.series}`, text: badge.message }));
+  const trades: Check =
+    result.metrics.trades < FEW_TRADES
+      ? { key: "trades", tone: "caution", title: "거래 수", text: `닫힌 거래가 ${count}건뿐이라 지표가 우연일 수 있습니다.` }
+      : { key: "trades", tone: "ok", title: "거래 수", text: `닫힌 거래 ${count}건으로 지표를 냈습니다.` };
+  const gap = illusionGap(result);
+  const illusion: Check[] = gap === null ? [] : [{ key: "illusion", tone: "info", title: "환상 차이", text: gap >= 0 ? `비용·체결 제약이 수익의 ${gap.toFixed(1)}%p를 가져갑니다.` : `비용·체결 제약을 끈 곡선보다 ${Math.abs(gap).toFixed(1)}%p 높습니다.` }];
+  return [survivors, ...badges, trades, ...illusion];
+}
