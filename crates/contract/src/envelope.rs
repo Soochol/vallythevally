@@ -59,8 +59,58 @@ pub struct EnvelopeNonce([u8; 16]);
 
 base64url_bytes!(EnvelopeNonce, 16, "nonce");
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(transparent)]
+#[ts(export, export_to = "contract/")]
 pub struct RecipientKeyId(pub u32);
+
+pub const VAULT_RECIPIENT: RecipientKeyId = RecipientKeyId(0);
+const GATEWAY_KEY_CONTEXT: &[u8] = b"tikk-gateway-key-v1\0";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GatewayPublicKey([u8; HPKE_ENC_BYTES]);
+
+base64url_bytes!(GatewayPublicKey, 65, "publicKey");
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RootPublicKey([u8; HPKE_ENC_BYTES]);
+
+base64url_bytes!(RootPublicKey, 65, "rootPublicKey");
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RootSignature([u8; 64]);
+
+base64url_bytes!(RootSignature, 64, "signature");
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "contract/")]
+pub struct GatewayKeyCertificate {
+    pub recipient: RecipientKeyId,
+    #[ts(type = "string")]
+    pub public_key: GatewayPublicKey,
+    #[ts(type = "number")]
+    pub not_after: i64,
+    #[ts(type = "string")]
+    pub signature: RootSignature,
+}
+
+impl GatewayKeyCertificate {
+    pub fn signing_input(recipient: RecipientKeyId, public_key: &GatewayPublicKey, not_after: i64) -> Vec<u8> {
+        let mut out = Vec::with_capacity(GATEWAY_KEY_CONTEXT.len() + 4 + HPKE_ENC_BYTES + 8);
+        let mut w = Writer(&mut out);
+        w.bytes(GATEWAY_KEY_CONTEXT);
+        w.u32(recipient.0);
+        w.bytes(public_key.as_bytes());
+        w.i64(not_after);
+        out
+    }
+
+    pub fn verify(&self, root: &RootPublicKey, now: i64) -> bool {
+        let signed = GatewayKeyCertificate::signing_input(self.recipient, &self.public_key, self.not_after);
+        now < self.not_after && ring::signature::UnparsedPublicKey::new(&ring::signature::ECDSA_P256_SHA256_FIXED, root.as_bytes()).verify(&signed, self.signature.as_bytes()).is_ok()
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EnvelopeError {
@@ -143,6 +193,14 @@ impl SealedEnvelope {
         let ciphertext = r.take(length)?.to_vec();
         r.finish()?;
         Ok(SealedEnvelope { purpose, recipient, expires_at, nonce, enc, ciphertext })
+    }
+
+    pub fn to_base64url(&self) -> Result<String, EncodeError> {
+        self.to_bytes().map(|bytes| crate::wire::encode_base64url(&bytes))
+    }
+
+    pub fn from_base64url(text: &str) -> Result<SealedEnvelope, EnvelopeError> {
+        SealedEnvelope::from_bytes(&crate::wire::decode_base64url(text, "envelope")?)
     }
 
     pub fn aad(&self, account: AccountId, device_key: DeviceKeyFingerprint) -> Vec<u8> {

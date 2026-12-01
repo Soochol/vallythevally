@@ -93,10 +93,16 @@ async fn the_same_account_reattaches_without_issuing_and_detaches_per_connection
     let again = connect(&cell, &broker, &a, bundle(vec![key(Broker::Kiwoom, "a")]), NOW_MS).await.unwrap();
     assert_eq!((again.issued, broker.issued()), (0, 1));
     let mut guard = cell.lock().unwrap();
+    assert_eq!(guard.actor(&a).unwrap().presence(), Presence::Detached { since_ms: NOW_MS });
+    assert_eq!(guard.attach(&a).unwrap().brokers, vec![Broker::Kiwoom]);
+    guard.attach(&a);
+    assert!(guard.attach(&tenant(2, CELL)).is_none());
     assert_eq!(guard.actor(&a).unwrap().presence(), Presence::Attached { connections: 2 });
     guard.detach(&a, NOW_MS);
     assert_eq!(guard.actor(&a).unwrap().presence(), Presence::Attached { connections: 1 });
     guard.detach(&a, NOW_MS + 5);
+    assert_eq!(guard.actor(&a).unwrap().presence(), Presence::Detached { since_ms: NOW_MS + 5 });
+    guard.detach(&a, NOW_MS + 9);
     assert_eq!(guard.actor(&a).unwrap().presence(), Presence::Detached { since_ms: NOW_MS + 5 });
 }
 
@@ -140,6 +146,7 @@ async fn reattaching_inside_the_grace_period_keeps_the_actor() {
     connect(&cell, &broker, &a, bundle(vec![key(Broker::Kiwoom, "k")]), NOW_MS).await.unwrap();
     cell.lock().unwrap().detach(&a, NOW_MS);
     connect(&cell, &broker, &a, bundle(vec![key(Broker::Kiwoom, "k")]), NOW_MS + 60_000).await.unwrap();
+    cell.lock().unwrap().attach(&a).unwrap();
     assert!(cell.lock().unwrap().tick(NOW_MS + 10 * DEFAULT_GRACE_MS).is_empty());
     assert_eq!(broker.issued(), 1);
 }
@@ -324,6 +331,9 @@ fn the_gateway_source_has_no_file_writes() {
         include_str!("../src/cell.rs"),
         include_str!("../src/lease.rs"),
         include_str!("../src/limit.rs"),
+        include_str!("../src/envelope.rs"),
+        include_str!("../src/proof.rs"),
+        include_str!("../src/server.rs"),
         include_str!("../src/tenant.rs"),
     ];
     for source in sources {
@@ -431,7 +441,7 @@ async fn a_new_secret_for_the_same_app_key_replaces_the_actor() {
     let guard = cell.lock().unwrap();
     let (_, secret, _) = guard.actor(&a).unwrap().kis_credentials(&old.fingerprint()).unwrap();
     assert_eq!(secret.expose(), "SYNTH-SECRET-rotated");
-    assert_eq!(guard.actor(&a).unwrap().presence(), Presence::Attached { connections: 1 });
+    assert_eq!(guard.actor(&a).unwrap().presence(), Presence::Detached { since_ms: NOW_MS });
 }
 
 #[tokio::test]
@@ -446,4 +456,31 @@ async fn a_detach_request_ends_only_the_callers_actor_and_frees_its_keys() {
     assert!(matches!(response.outcome, GatewayOutcome::Ok { reply: GatewayReply::Done }));
     assert!(cell.lock().unwrap().actor(&a).is_none());
     assert_eq!(leases.len(), 1);
+}
+
+#[tokio::test]
+async fn keys_that_no_account_socket_ever_attaches_to_expire_after_the_grace_period() {
+    let leases = MemoryLeases::default();
+    let cell = cell_with(leases.clone(), CELL);
+    connect(&cell, &SyntheticBroker::default(), &tenant(1, CELL), bundle(vec![key(Broker::Kiwoom, "k")]), NOW_MS).await.unwrap();
+    assert!(cell.lock().unwrap().tick(NOW_MS + DEFAULT_GRACE_MS - 1).is_empty());
+    assert_eq!(cell.lock().unwrap().tick(NOW_MS + DEFAULT_GRACE_MS).len(), 1);
+    assert!(leases.is_empty());
+}
+
+#[tokio::test]
+async fn switching_keys_while_a_socket_is_attached_keeps_the_socket_and_the_lease_choice() {
+    let cell = cell_with(MemoryLeases::default(), CELL);
+    let broker = SyntheticBroker::default();
+    let a = tenant(1, CELL);
+    connect(&cell, &broker, &a, bundle(vec![key(Broker::Kiwoom, "old")]), NOW_MS).await.unwrap();
+    cell.lock().unwrap().attach(&a).unwrap();
+    cell.lock().unwrap().handle(&a, request(GatewayCall::Lease { until: LeaseUntil::MarketClose }));
+    connect(&cell, &broker, &a, bundle(vec![key(Broker::Kiwoom, "new")]), NOW_MS + 5).await.unwrap();
+    let guard = cell.lock().unwrap();
+    let actor = guard.actor(&a).unwrap();
+    assert_eq!(actor.fingerprints(), vec![key(Broker::Kiwoom, "new").fingerprint()]);
+    assert_eq!((actor.presence(), actor.lease()), (Presence::Attached { connections: 1 }, LeaseUntil::MarketClose));
+    drop(guard);
+    assert!(cell.lock().unwrap().tick(NOW_MS + 100 * DEFAULT_GRACE_MS).is_empty());
 }

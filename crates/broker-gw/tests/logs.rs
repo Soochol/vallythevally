@@ -37,11 +37,19 @@ async fn logs_and_debug_output_never_show_synthetic_keys_or_tokens() {
     *broker.fail.lock().unwrap() = Some(BrokerFailure::Unavailable);
     let _ = connect(&cell, &broker, &tenant(3, CELL), bundle(vec![key(Broker::Kis, "other")]), NOW_MS).await;
     let debug = format!("{:?} {:?}", cell.lock().unwrap(), leases);
+    let gateway_key = GatewayKey::derive(contract::envelope::RecipientKeyId(1), &[40; 32]);
+    let gateway_debug = format!("{gateway_key:?} {:?}", gateway_secret());
+    let guard = ReplayGuard::default();
+    let sealed = common::sealing::seal_keys(&bundle(vec![key(Broker::Kiwoom, "kw")]), &gateway_key.public_key(), gateway_key.recipient(), &a, NOW_SECS + 60, [1; 16]).to_bytes().unwrap();
+    let rejected = open_keys(&gateway_key, &guard, &sealed, &tenant(9, CELL), NOW_SECS);
+    tracing::warn!(rejection = ?rejected.as_ref().err(), "키 봉투를 받지 않았다");
+    let opened = open_keys(&gateway_key, &guard, &sealed, &a, NOW_SECS);
+    let opened_debug = format!("{opened:?}");
     cell.lock().unwrap().revoke(a.account());
 
     let logs = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
     assert!(logs.contains("테넌트 Actor가 생겼다") && logs.contains("토큰을 발급받지 못했다") && logs.contains("테넌트 Actor가 사라졌다"), "{logs}");
-    for text in [&logs, &debug] {
+    for text in [&logs, &debug, &gateway_debug, &opened_debug] {
         assert!(!text.contains("SYNTH-"), "{text}");
     }
 }

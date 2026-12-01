@@ -1,0 +1,64 @@
+# 금고 출처(vault)와 키 봉투
+
+그린필드 멀티유저 구조([ADR 0060](adr/0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md))에서 증권사 키를 보관하고 게이트웨이로 보내는 `vault.tikk.trading`의 정적 번들이다. 코드는 `web/src/vault/`(번들 입구 `web/vault.html`)이고, 앱 화면 쪽은 `web/src/vault-client/`, 게이트웨이 쪽은 `crates/broker-gw/src/{envelope,server}.rs`(설계는 [게이트웨이 셀](broker-gw.md))다.
+
+## 흐름
+
+1. 앱 화면은 문서에 `<meta name="tikk-vault" content="https://vault.tikk.trading/vault.html">`가 있을 때만 시스템 설정의 "증권사 · 계좌" 자리에 금고 iframe과 "게이트웨이에 연결" 단추를 보인다. 없으면 지금 화면 그대로다.
+2. 사용자는 iframe 안(금고 출처)에서 증권사, 키 이름, 앱키, 시크릿을 넣는다. 금고는 `extractable: false` AES-GCM-256 키로 감싸 금고 출처의 IndexedDB(`tikk-vault`)에 둔다.
+3. "연결"을 누르면 앱 화면이 기기 서명으로 `gw` 입장권을 받아 금고에 `connect` 명령으로 넘긴다. 입장권은 60초짜리이고 비밀값이 아니다.
+4. 금고는 다음 순서로 키를 보낸다.
+   1. 같은 사이트의 `api`에 사용자 쿠키로 `GET {앱 출처}/v1/session`을 묻는다. 세션 계정이 입장권의 계정과 다르면 키를 보내지 않는다(`account_mismatch`). 로그인 상태를 모르면 보내지 않는다(`not_signed_in`). 앱 출처의 스크립트가 공격자 계정의 입장권을 넘겨 사용자의 키를 공격자 Actor로 보내는 길을 막는다. `api`는 `TIKK_API_VAULT_ORIGIN`으로 정한 금고 출처에만 이 응답의 자격 증명 CORS를 연다.
+   2. 게이트웨이 키 인증서(`GET {gw}/v1/gateway-key`)를 번들 설정의 루트 공개키(ECDSA P-256)로 확인한다.
+   3. 키 묶음(`KeyBundle`: 키, 아직 쓸 수 있는 되받은 토큰, 금고 되받기 공개키)을 HPKE로 봉한다. 묶음은 DHKEM(P-256, HKDF-SHA256), HKDF-SHA256, AES-256-GCM이다.
+   4. 봉투를 `POST {gw}/v1/keys`에 `Authorization: Bearer <입장권>`, `application/octet-stream`으로 보낸다.
+5. 게이트웨이는 봉투를 열어 Actor를 만들고, 새로 발급한 토큰을 금고의 되받기 공개키로 봉해 돌려준다(`KeysAccepted.sealedTokens`). 금고는 그것을 열어 저장한다. 다음 연결에서는 토큰을 함께 보내 발급을 건너뛴다.
+6. 계좌 WSS(`GET {gw}/v1/gateway?ticket=`)는 앱 출처에서 열고, 이미 있는 Actor에 붙는다. 앱 쪽 연결은 PR 11의 연결 워커가 맡는다.
+
+## 봉투
+
+- 형식과 AAD는 `crates/contract/src/envelope.rs`를 따른다. AAD는 용도, 수신 키 번호, 계정 ID, 기기 키 지문, 만료 시각, 일회용 값이다. 금고는 계정 ID와 기기 키 지문을 입장권의 claims에서 읽는다. 게이트웨이는 같은 값을 자기가 검증한 입장권에서 꺼내 AAD를 만든다. 그래서 다른 계정의 입장권으로 보낸 봉투는 열리지 않는다.
+- 만료는 최대 120초이고 금고는 60초로 봉한다. 게이트웨이는 연 봉투의 일회용 값을 만료까지 기억해 재전송을 거절한다. 열리지 않는 봉투는 일회용 값을 기억하지 않는다.
+- Rust(`hpke` 크레이트)와 TS(`web/src/vault/hpke.ts`, WebCrypto)가 서로 봉한 봉투를 여는지 `web/src/vault/hpke.fixture.json`으로 양쪽에서 시험한다.
+
+## 메시지
+
+- 금고는 브라우저가 조상 출처(`location.ancestorOrigins`)를 알려 주면 그것이 설정의 앱 출처 하나인지 본다. 아니면 화면을 그리지 않는다. 기본 막이는 호스팅의 `frame-ancestors`다.
+- 앱 화면과 금고는 `postMessage`로만 말한다.
+  - 금고는 설정의 앱 출처에서, 그리고 부모 창에서 온 메시지만 받는다. 답은 그 출처로만 보낸다.
+  - 앱 화면은 금고 출처의 그 iframe에서 온 답만 받는다.
+- 명령은 `connect`, `disconnect`, `lock`, `status` 넷이다. 답은 키 수, 증권사, 연결 여부뿐이고, 키나 토큰을 돌려주는 명령은 없다. 모르는 명령은 `unknown_command`다.
+
+## 배포 설정
+
+- 금고는 같은 출처의 `vault-config.json`을 읽는다. 앱 출처와 게이트웨이 주소를 런타임 인수로 받지 않는 것은 다른 사이트가 금고를 끼워 자기 입장권으로 키를 빼 가지 못하게 하려는 것이다.
+
+  ```json
+  { "appOrigin": "https://tikk.trading", "gatewayUrl": "https://gw.tikk.trading", "rootPublicKey": "<65바이트 P-256 공개키 base64url>" }
+  ```
+
+- 금고 응답 헤더(호스팅에서 건다, PR 15):
+
+  ```text
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://tikk.trading https://gw.tikk.trading; frame-ancestors https://tikk.trading; base-uri 'none'; form-action 'none'
+  Origin-Agent-Cluster: ?1
+  ```
+
+  e2e(`web/e2e/vault.spec.ts`)는 이 헤더를 그대로 건 채 금고를 띄운다. 앱 화면 CSP의 `frame-src`에 금고 출처가 있어야 한다.
+- 번들은 Vite의 둘째 입구(`vault.html`)다. 금고 청크는 앱 코드를 import하지 않는다(생성 타입은 타입 전용 import).
+
+## 시험
+
+| 단정 | 시험 |
+|---|---|
+| 앱 출처 스크립트가 금고 입력 값·IndexedDB를 읽지 못함 | `e2e/vault.spec.ts` "앱 화면의 스크립트는…"(`SecurityError`, 앱 출처 DB 목록에 `tikk-vault` 없음) |
+| 금고 명령에 키·토큰 반환 없음 | 같은 e2e와 `src/vault/connect.test.ts` "금고 메시지" |
+| 네트워크 기록의 봉투 본문에 평문 키 없음 | `e2e/vault.spec.ts` 첫 시험(모든 요청 본문 검사), `src/vault/hpke.test.ts` |
+| 재전송·만료·다른 계정 AAD 거절 | `crates/broker-gw/tests/envelope.rs`, `tests/server.rs` |
+| 다른 계정 입장권으로 키를 보내지 않음 | `e2e/vault.spec.ts` 마지막 시험, `src/vault/connect.test.ts`, `crates/api/tests/tickets.rs`(세션 CORS) |
+| 자료 폴더 새 파일 0개 | `crates/broker-gw/tests/disk.rs` |
+
+## 아직 없는 것
+
+- 선택 잠금 비밀번호(PBKDF2-SHA256 600,000회). `lock` 명령은 지금 `unsupported`다.
+- 금고에서 키를 지웠을 때 게이트웨이 Actor를 바로 끝내는 길. `api`가 셀의 `revoke`를 부르는 내부 경로와 함께 만든다.

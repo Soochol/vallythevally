@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::ticket::AccountId;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "contract/")]
@@ -30,6 +32,8 @@ impl LoginProvider {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "contract/")]
 pub struct SessionView {
+    #[ts(type = "string")]
+    pub account: AccountId,
     pub provider: LoginProvider,
     #[ts(type = "number")]
     pub created_at: i64,
