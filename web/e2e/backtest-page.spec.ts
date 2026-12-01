@@ -221,6 +221,31 @@ test("작업대는 KPI·파라미터 띠를 결과 탭 위에 붙박이로 두�
   await page.keyboard.press("Control+Backslash");
   await expect(page.getByRole("region", { name: "전략 코드 편집" })).toBeVisible();
   await expect(split).toHaveAttribute("aria-valuenow", "46");
+  await code(page).focus();
+  await page.keyboard.press("Control+Backslash");
+  await expect(page.getByRole("region", { name: "전략 코드 편집" })).toBeHidden();
+  await page.keyboard.press("Control+Backslash");
+  await expect(code(page)).toBeFocused();
+});
+
+test("편집기 아래 탭은 오류가 새로 생기면 읽은 대로 대신 오류를 앞에 두되 도움 탭은 두고, 오류 중에도 다른 탭을 고를 수 있다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  await page.goto("/backtest");
+  await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
+  await code(page).fill(`import os\n${await code(page).inputValue()}`);
+  await expect(editorTab(page, "오류 1")).toHaveAttribute("aria-selected", "true");
+  await editorTab(page, "읽은 대로").click();
+  await expect(editorTab(page, "읽은 대로")).toHaveAttribute("aria-selected", "true");
+  await editorTab(page, "도움").click();
+  await expect(editorTab(page, "도움")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("region", { name: "함수 설명" })).toBeVisible();
+  await editorTab(page, "오류 1").click();
+  await code(page).fill((await code(page).inputValue()).replace("import os\n", ""));
+  await expect(editorTab(page, "읽은 대로")).toHaveAttribute("aria-selected", "true");
+  await editorTab(page, "도움").click();
+  await code(page).fill(`import os\n${await code(page).inputValue()}`);
+  await expect(editorTab(page, "오류 1")).toBeVisible();
+  await expect(editorTab(page, "도움")).toHaveAttribute("aria-selected", "true");
 });
 
 test("좁은 화면에서는 KPI 띠를 둔 채 코드와 결과를 전환한다", async ({ page, scenario }) => {
@@ -235,6 +260,10 @@ test("좁은 화면에서는 KPI 띠를 둔 채 코드와 결과를 전환한다
   await expect(code(page)).toBeVisible();
   await expect(kpi(page, "total")).toBeVisible();
   await expect(resultTab(page, "개요")).toBeHidden();
+  await code(page).focus();
+  await page.keyboard.press("Control+Backslash");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(page.getByRole("group", { name: "화면 모드" }).getByRole("button", { name: "작성" })).toHaveAttribute("aria-pressed", "true");
 });
 
 test("읽은 대로 요약이 코드 문장을 따라 바뀐다", async ({ page, scenario }) => {

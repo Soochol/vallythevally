@@ -20,7 +20,7 @@ import { MinutePanel } from "./minute/MinutePanel";
 import { kstToday, parseCodes, planMinute } from "./minute/limits";
 import { useMinuteRun } from "./minute/useMinuteRun";
 import { CheckList, MetricSheet, ModeSwitch, Splitter, TabBar, TabPanel, ViewSwitch } from "./Workbench";
-import { checksOf, isModeToggle, PARAMS_IN_STRIP, readLayout, resultTabs, shownEditorTab, writeLayout, type EditorTab, type Layout, type NarrowView, type ResultTab } from "./workbench";
+import { checksOf, isModeToggle, PARAMS_IN_STRIP, WIDE_MIN, readLayout, resultTabs, editorTabAfter, writeLayout, type EditorTab, type Layout, type NarrowView, type ResultTab } from "./workbench";
 import "./backtestPage.css";
 
 const percent = (value: number | null | undefined, digits = 1) => (value === null || value === undefined || !Number.isFinite(value) ? "—" : `${(value * 100).toFixed(digits)}%`);
@@ -545,18 +545,32 @@ export function BacktestPage() {
   const [view, setView] = useState<NarrowView>("result");
   const [resultTab, setResultTab] = useState<ResultTab>("overview");
   const [editorTab, setEditorTab] = useState<EditorTab>("readback");
+  const hasErrors = diagnostics.length > 0;
+  const [hadErrors, setHadErrors] = useState(hasErrors);
+  if (hadErrors !== hasErrors) {
+    setHadErrors(hasErrors);
+    setEditorTab(editorTabAfter(editorTab, hadErrors, hasErrors));
+  }
   const bench = useRef<HTMLDivElement>(null);
+  const shell = useRef<HTMLDivElement>(null);
+  const focusBeforeAnalyze = useRef<HTMLElement | null>(null);
   useEffect(() => writeLayout(layout), [layout]);
   useEffect(() => {
+    if (layout.mode === "analyze") return;
+    const target = focusBeforeAnalyze.current;
+    focusBeforeAnalyze.current = null;
+    if (target?.isConnected && document.activeElement === document.body) target.focus();
+  }, [layout.mode]);
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (!isModeToggle(event)) return;
+      if (!isModeToggle(event) || (shell.current?.clientWidth ?? 0) < WIDE_MIN) return;
       event.preventDefault();
+      if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) focusBeforeAnalyze.current = document.activeElement;
       setLayout((now) => ({ ...now, mode: now.mode === "write" ? "analyze" : "write" }));
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
-  const shownTab = shownEditorTab(editorTab, diagnostics.length);
   const editorTabs: Array<{ id: EditorTab; label: string }> = [
     { id: "readback", label: "읽은 대로" },
     { id: "errors", label: diagnostics.length > 0 ? `오류 ${diagnostics.length}` : "오류" },
@@ -565,7 +579,7 @@ export function BacktestPage() {
   const result = run.result;
   return (
     <PageFrame title="백테스트" fullWidth>
-      <div className="bt-shell">
+      <div className="bt-shell" ref={shell}>
         <div className="bt-bench" data-mode={layout.mode} data-view={view} style={{ "--bt-code-share": `${(layout.split * 100).toFixed(1)}%` } as CSSProperties}>
           <div className="bt-command" role="group" aria-label="명령 띠">
             <StrategyDrawer source={source} result={run.resultSource === source ? run.result : null} onOpen={replace} onPin={(name, pinnedResult) => setPinned({ name, result: pinnedResult })} />
@@ -596,16 +610,16 @@ export function BacktestPage() {
               />
               <div className="bt-editor-foot">
                 <div className="bt-editor-tabs">
-                  <TabBar label="편집기 아래" idPrefix="bt-editor" tabs={editorTabs} active={shownTab} onPick={setEditorTab} />
+                  <TabBar label="편집기 아래" idPrefix="bt-editor" tabs={editorTabs} active={editorTab} onPick={setEditorTab} />
                   <FormatButton service={service} source={source} onFormat={replace} />
                 </div>
-                <TabPanel idPrefix="bt-editor" id="readback" active={shownTab === "readback"}>
+                <TabPanel idPrefix="bt-editor" id="readback" active={editorTab === "readback"}>
                   <ReadBack analysis={analysis} />
                 </TabPanel>
-                <TabPanel idPrefix="bt-editor" id="errors" active={shownTab === "errors"}>
+                <TabPanel idPrefix="bt-editor" id="errors" active={editorTab === "errors"}>
                   <Diagnostics diagnostics={diagnostics} />
                 </TabPanel>
-                <TabPanel idPrefix="bt-editor" id="help" active={shownTab === "help"}>
+                <TabPanel idPrefix="bt-editor" id="help" active={editorTab === "help"}>
                   <Description entry={described} />
                 </TabPanel>
               </div>

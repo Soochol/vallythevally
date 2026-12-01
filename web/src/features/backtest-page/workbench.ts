@@ -56,7 +56,13 @@ export function writeLayout(layout: Layout) {
   }
 }
 
-export const shownEditorTab = (chosen: EditorTab, errors: number): EditorTab => (errors > 0 && chosen === "readback" ? "errors" : chosen);
+export function editorTabAfter(tab: EditorTab, hadErrors: boolean, hasErrors: boolean): EditorTab {
+  if (hasErrors && !hadErrors && tab === "readback") return "errors";
+  if (!hasErrors && hadErrors && tab === "errors") return "readback";
+  return tab;
+}
+
+export const WIDE_MIN = 1000;
 
 export const isModeToggle = (event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey">) => (event.ctrlKey || event.metaKey) && !event.altKey && event.key === "\\";
 

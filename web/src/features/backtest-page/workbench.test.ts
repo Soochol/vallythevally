@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import { metricSheet } from "./compare";
-import { checksOf, clampSplit, DEFAULT_LAYOUT, isModeToggle, parseLayout, resultTabs, shownEditorTab } from "./workbench";
+import { checksOf, clampSplit, DEFAULT_LAYOUT, editorTabAfter, isModeToggle, parseLayout, resultTabs } from "./workbench";
 
 const METRICS: BacktestResult["metrics"] = { startEquity: 1_000, endEquity: 1_200, totalReturn: 0.2, cagr: 0.1, maxDrawdown: 0.2, sharpe: 1, sortino: null, trades: 100, openTrades: 2, winRate: 0.5, payoffRatio: 1.2, profitFactor: 1.3, averageBarsHeld: 5.25 };
 
@@ -24,10 +24,12 @@ test("결과 탭은 다섯 개이고 분봉 전략이면 튜닝 자리가 자료
   expect(resultTabs(true).map((tab) => tab.label)).toEqual(["개요", "거래", "분석", "자료", "검증"]);
 });
 
-test("오류가 있으면 읽은 대로 대신 오류 탭을 앞에 두고 사용자가 고른 다른 탭은 그대로 둔다", () => {
-  expect(shownEditorTab("readback", 0)).toBe("readback");
-  expect(shownEditorTab("readback", 2)).toBe("errors");
-  expect(shownEditorTab("help", 2)).toBe("help");
+test("오류가 새로 생기면 읽은 대로 대신 오류 탭을 앞에 두되 치는 중에 보는 도움 탭은 두고, 오류가 사라지면 오류 탭에서 읽은 대로로 돌아간다", () => {
+  expect(editorTabAfter("readback", false, true)).toBe("errors");
+  expect(editorTabAfter("help", false, true)).toBe("help");
+  expect(editorTabAfter("readback", true, true)).toBe("readback");
+  expect(editorTabAfter("errors", true, false)).toBe("readback");
+  expect(editorTabAfter("help", true, false)).toBe("help");
 });
 
 test("Ctrl+\\만 작성/분석 모드를 바꾼다", () => {

@@ -87,6 +87,9 @@
   top: 0;
   z-index: 2;
   display: flex;
+  flex: none;
+  max-height: 45vh;
+  overflow-y: auto;
   flex-direction: column;
   gap: var(--size-8);
   padding-bottom: var(--size-8);
@@ -190,7 +193,12 @@
 
   .bt-editor-foot {
     flex: none;
-    max-height: 32%;
+    max-height: 28%;
+    overflow-y: auto;
+  }
+
+  .bt-code-pane .bt-examples {
+    max-height: 4.5rem;
     overflow-y: auto;
   }
 }
