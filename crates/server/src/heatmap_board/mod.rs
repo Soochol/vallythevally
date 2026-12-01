@@ -140,14 +140,19 @@ async fn board(State(st): State<Arc<AppState>>, policy: SourcePolicy, Extension(
         HeatmapSource::Kiwoom => HeatmapThemes { themes: Vec::new(), revision: Revision(0) },
     };
     let wanted = wanted_by(&st, params.source, mine).await?;
-    let (quotes, as_of) = if policy.is_public() || st.shared_data.snapshot_ready(params.venue) {
-        let shared = shared::quotes(&st.shared_data, &wanted.symbols, params.venue, wanted.directory.as_deref());
-        (shared.quotes, shared.as_of)
-    } else {
-        let quotes = polled_quotes(&st, &cache, &wanted.symbols, params.venue, wanted.directory.as_deref()).await?;
-        let as_of = quotes.values().map(|quote| quote.t.0).max().map(UnixSeconds);
-        (quotes, as_of)
+    let directory = wanted.directory.as_deref();
+    let (from_shared, live): (Vec<Symbol>, Vec<Symbol>) = match policy {
+        SourcePolicy::Public => (wanted.symbols.clone(), Vec::new()),
+        SourcePolicy::Operator => wanted.symbols.iter().partition(|symbol| shared::snapshot_ready_for(&st.shared_data, **symbol, params.venue, directory)),
     };
+    let shared = shared::quotes(&st.shared_data, &from_shared, params.venue, directory);
+    let polled = match live.is_empty() {
+        true => HashMap::new(),
+        false => polled_quotes(&st, &cache, &live, params.venue, directory).await?,
+    };
+    let as_of = shared.as_of.max(polled.values().map(|quote| quote.t).max());
+    let mut quotes = shared.quotes;
+    quotes.extend(polled);
     Ok(Json(board_of(&params, wanted, quotes, as_of)))
 }
 

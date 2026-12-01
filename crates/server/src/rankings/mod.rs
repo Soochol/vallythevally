@@ -74,7 +74,10 @@ pub fn find_shared(shared: &SharedData, request: &api::RankingRequest, public: b
         (_, true) => Ok(Some(SharedRanking { merged: merged.clone(), ranking: request.ranking, wanted })),
         (ConditionState::Failed { message, .. }, false) => {
             tracing::warn!(condition = %condition_key(&request.ranking), %message, "수집기가 이 순위 조건을 받지 못했고 이전 값도 없습니다");
-            Err(ApiFailure::new(api::ApiErrorCode::CollectorUnavailable, "수집기가 이 순위를 받지 못했습니다"))
+            match public {
+                true => Err(ApiFailure::new(api::ApiErrorCode::CollectorUnavailable, "수집기가 이 순위를 받지 못했습니다")),
+                false => Ok(None),
+            }
         }
         (ConditionState::Ready, false) => not_prepared(),
     }

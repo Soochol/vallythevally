@@ -501,3 +501,18 @@ async fn the_server_sampler_runs_as_before_without_the_variable() {
     let (requests, _) = requests_after_a_sampling_minute(false, false).await;
     assert!(requests > 0);
 }
+
+#[tokio::test]
+async fn a_failed_condition_without_a_previous_value_falls_back_to_kiwoom_only_on_the_operator_listener() {
+    let h = Harness::start(true).await;
+    let failed = ConditionState::Failed { at: RECEIVED_AT + 10, message: "연속조회 키가 되풀이됐다".into() };
+    write_rankings(&h.shared, vec![entry(&trade_amount(KEEP_ALL), failed, None)]);
+    h.poll().await;
+    let (status, body) = h.rank(&h.public, trade_amount(KEEP_ALL), 1).await;
+    assert_eq!((status, body["error"]["code"].as_str()), (503, Some("collector_unavailable")), "{body}");
+    assert_eq!(h.kiwoom_calls(), Vec::<String>::new());
+    script_trade_amount(&h.fake);
+    let (status, body) = h.rank(&h.operator, trade_amount(KEEP_ALL), 1).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(h.kiwoom_calls().iter().any(|id| id == "ka10032"), "{:?}", h.kiwoom_calls());
+}

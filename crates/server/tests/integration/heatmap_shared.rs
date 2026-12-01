@@ -573,3 +573,16 @@ async fn operator_flow_falls_back_to_kiwoom_when_minutes_exist_without_snapshots
     assert_eq!(flow["missing"], json!([]), "{flow}");
     assert_eq!(h.kiwoom.calls_of("ka10080"), ["005930"]);
 }
+
+#[tokio::test]
+async fn operator_nxt_board_reads_kiwoom_for_symbols_whose_combined_snapshot_is_not_ready() {
+    let h = Harness::start(true).await;
+    h.themes(chip_theme()).await;
+    write_board(&h.shared, DataKind::SnapshotNxt, unix(10, 0, 45), vec![row("005930", 51_500, 50_000, 700)], vec![kospi()]);
+    h.poll().await;
+    assert!(!h.state.shared_data.is_ready(DataKind::SnapshotCombined));
+    let board = h.ok("/api/heatmap/board?venue=nxt").await;
+    let members: Vec<&str> = board["themes"][0]["members"].as_array().unwrap().iter().map(|m| m["symbol"].as_str().unwrap()).collect();
+    assert!(members.contains(&"005930") && members.contains(&"042700"), "{board}");
+    assert!(!h.kiwoom.calls_of("ka10095").is_empty());
+}
