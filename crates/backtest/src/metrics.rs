@@ -82,8 +82,7 @@ fn sample_std(values: &[f64]) -> Option<f64> {
         return None;
     }
     let m = mean(values);
-    let variance = values.iter().map(|v| (v - m).powi(2)).sum::<f64>() / (values.len() - 1) as f64;
-    (variance > 0.0).then(|| variance.sqrt())
+    Some((values.iter().map(|v| (v - m).powi(2)).sum::<f64>() / (values.len() - 1) as f64).sqrt())
 }
 
 struct Fills {
@@ -209,7 +208,7 @@ pub fn metrics(simulation: &Simulation, capital: f64, periods_per_year: f64, dep
     let (sharpe, sortino) = if returns.len() >= 2 {
         let m = mean(&returns);
         let downside = (returns.iter().map(|r| r.min(0.0).powi(2)).sum::<f64>() / returns.len() as f64).sqrt();
-        (deviation.map(|d| m / d * scale), (downside > 0.0).then(|| m / downside * scale))
+        (deviation.filter(|d| *d > 0.0).map(|d| m / d * scale), (downside > 0.0).then(|| m / downside * scale))
     } else {
         (None, None)
     };

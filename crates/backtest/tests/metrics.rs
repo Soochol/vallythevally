@@ -91,3 +91,12 @@ fn underwater_measures_the_longest_spell_below_the_peak_and_the_recovery_from_th
     assert_eq!(underwater(&drawdown(&[100.0, 80.0, 90.0])).recovery, None);
     assert_eq!(underwater(&drawdown(&[100.0, 110.0])).recovery, None);
 }
+
+#[test]
+fn a_flat_curve_has_zero_volatility_and_no_sharpe() {
+    let m = measure(&simulation(&[10_000.0; 5], &[10_000.0; 5], Vec::new()), 10_000.0);
+    assert!(close(m.volatility, 0.0));
+    assert_eq!(m.sharpe, None);
+    assert_eq!(m.recovery_bars, None);
+    assert_eq!(m.positions, 0);
+}
