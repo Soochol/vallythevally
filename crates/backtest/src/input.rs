@@ -98,6 +98,7 @@ pub struct Stock<'a> {
     pub volume: &'a [f64],
     pub value: &'a [f64],
     pub market: Option<script::exec::MarketColumns<'a>>,
+    pub blocked: Option<&'a [bool]>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -134,6 +135,9 @@ pub trait PriceBars {
     fn sale_taxed(&self) -> bool {
         true
     }
+    fn blocked(&self, _i: usize) -> bool {
+        false
+    }
 }
 
 impl PriceBars for Stock<'_> {
@@ -163,6 +167,10 @@ impl PriceBars for Stock<'_> {
 
     fn volume(&self, i: usize) -> f64 {
         self.volume[i]
+    }
+
+    fn blocked(&self, i: usize) -> bool {
+        self.blocked.is_some_and(|b| b.get(i).copied().unwrap_or(false))
     }
 }
 

@@ -2,9 +2,10 @@ import type { BacktestRequest } from "./generated/BacktestRequest";
 import type { BacktestResponse } from "./generated/BacktestResponse";
 import type { BacktestTrace } from "./generated/BacktestTrace";
 import type { BacktestTraceRequest } from "./generated/BacktestTraceRequest";
+import type { BacktestVi } from "./generated/BacktestVi";
 import type { SweepEvent } from "./generated/SweepEvent";
 import type { SweepRequest } from "./generated/SweepRequest";
-import { postStream, sendJson } from "./http";
+import { getJson, postStream, sendJson } from "./http";
 
 export const runBacktest = (request: BacktestRequest, signal: AbortSignal): Promise<BacktestResponse> =>
   sendJson<BacktestResponse>("POST", "/api/backtest/run", JSON.stringify(request), { signal });
@@ -31,4 +32,8 @@ export async function* sweepEvents(request: SweepRequest, signal: AbortSignal): 
     if (done) break;
   }
   if (pending.trim() !== "") yield JSON.parse(pending) as SweepEvent;
+}
+
+export function fetchBacktestVi(code: string, from: string, to: string, signal?: AbortSignal): Promise<BacktestVi> {
+  return getJson<BacktestVi>(`/api/backtest/vi?${new URLSearchParams({ code, from, to })}`, signal);
 }

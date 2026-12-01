@@ -13,6 +13,8 @@ pub struct Columns<'a> {
     pub low: &'a [f64],
     pub close: &'a [f64],
     pub volume: &'a [f64],
+    pub vi_offsets: &'a [u32],
+    pub vi: &'a [f64],
 }
 
 struct Owned {
@@ -24,11 +26,12 @@ struct Owned {
     close: Vec<f64>,
     volume: Vec<f64>,
     value: Vec<f64>,
+    blocked: Vec<bool>,
 }
 
 impl Owned {
     fn stock(&self) -> Stock<'_> {
-        Stock { code: &self.code, days: &self.days, open: &self.open, high: &self.high, low: &self.low, close: &self.close, volume: &self.volume, value: &self.value, market: None }
+        Stock { code: &self.code, days: &self.days, open: &self.open, high: &self.high, low: &self.low, close: &self.close, volume: &self.volume, value: &self.value, market: None, blocked: Some(&self.blocked) }
     }
 }
 
@@ -46,7 +49,8 @@ pub fn run(source: &str, params: &[(u16, f64)], columns: &Columns) -> Value {
         Ok(strategy) => strategy,
         Err(e) => return failure(e.to_string()),
     };
-    let stocks = match owned(columns) {
+    let bar_seconds = f64::from(strategy.rules().period.minutes().unwrap_or(24 * 60) * 60);
+    let stocks = match owned(columns, bar_seconds) {
         Ok(stocks) => stocks,
         Err(message) => return failure(message),
     };
@@ -72,7 +76,12 @@ pub fn run(source: &str, params: &[(u16, f64)], columns: &Columns) -> Value {
     }
 }
 
-fn owned(c: &Columns) -> Result<Vec<(Owned, Vec<Date>)>, String> {
+fn blocked_by(times: &[f64], bar_seconds: f64, spans: &[f64]) -> Vec<bool> {
+    let pairs: Vec<(f64, f64)> = spans.chunks_exact(2).map(|p| (p[0], p[1])).collect();
+    times.iter().map(|&t| pairs.iter().any(|&(start, end)| start < t + bar_seconds && end > t)).collect()
+}
+
+fn owned(c: &Columns, bar_seconds: f64) -> Result<Vec<(Owned, Vec<Date>)>, String> {
     let total = c.t.len();
     for (name, column) in [("open", c.open), ("high", c.high), ("low", c.low), ("close", c.close), ("volume", c.volume)] {
         if column.len() != total {
@@ -81,6 +90,10 @@ fn owned(c: &Columns) -> Result<Vec<(Owned, Vec<Date>)>, String> {
     }
     if c.offsets.len() != c.codes.len() + 1 || c.offsets.first() != Some(&0) || c.offsets.last().map(|&o| o as usize) != Some(total) || c.offsets.windows(2).any(|w| w[1] < w[0]) {
         return Err("종목 구간 표가 봉 수와 맞지 않습니다.".into());
+    }
+    let vi_known = !c.vi_offsets.is_empty();
+    if vi_known && (c.vi_offsets.len() != c.codes.len() + 1 || c.vi_offsets.last().map(|&o| o as usize) != Some(c.vi.len()) || !c.vi.len().is_multiple_of(2) || c.vi_offsets.windows(2).any(|w| w[1] < w[0] || !w[0].is_multiple_of(2))) {
+        return Err("VI 구간 표가 맞지 않습니다.".into());
     }
     let mut stocks = Vec::with_capacity(c.codes.len());
     for (k, code) in c.codes.iter().enumerate() {
@@ -93,7 +106,9 @@ fn owned(c: &Columns) -> Result<Vec<(Owned, Vec<Date>)>, String> {
         let close = take(c.close);
         let volume = take(c.volume);
         let value = close.iter().zip(&volume).map(|(c, v)| c * v).collect();
-        stocks.push((Owned { code: code.clone(), days: Vec::new(), open: take(c.open), high: take(c.high), low: take(c.low), close, volume, value }, times));
+        let spans: &[f64] = if vi_known { &c.vi[c.vi_offsets[k] as usize..c.vi_offsets[k + 1] as usize] } else { &[] };
+        let blocked = blocked_by(&c.t[range.clone()], bar_seconds, spans);
+        stocks.push((Owned { code: code.clone(), days: Vec::new(), open: take(c.open), high: take(c.high), low: take(c.low), close, volume, value, blocked }, times));
     }
     Ok(stocks)
 }

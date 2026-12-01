@@ -252,15 +252,32 @@ fn period_ends(rules: &Rules, calendar: &[Date]) -> Vec<bool> {
     (0..calendar.len()).map(|d| calendar.get(d + 1).is_some_and(|next| bucket(every, *next) != bucket(every, calendar[d]))).collect()
 }
 
-fn entry_buckets<B: PriceBars>(markets: &[Market<B>], first: usize, last: usize, halted: bool) -> Vec<Vec<(usize, usize)>> {
+pub const REGULAR_OPEN: u16 = 9 * 60;
+pub const CLOSING_AUCTION: u16 = 15 * 60 + 20;
+pub const CLOSING_PRINT: u16 = 15 * 60 + 30;
+
+pub fn outside_continuous_session(date: Date) -> bool {
+    let minute = date.minute_of_day();
+    minute != 0 && (minute < REGULAR_OPEN || (CLOSING_AUCTION..CLOSING_PRINT).contains(&minute) || minute > CLOSING_PRINT)
+}
+
+fn open_for_fills<B: PriceBars>(calendar: &[Date], market: &Market<B>, i: usize) -> bool {
+    let date = calendar[market.bars.days()[i] as usize];
+    !outside_continuous_session(date) && !market.bars.blocked(i)
+}
+
+fn entry_buckets<B: PriceBars>(calendar: &[Date], markets: &[Market<B>], first: usize, last: usize, halted: bool) -> Vec<Vec<(usize, usize)>> {
     let mut buckets: Vec<Vec<(usize, usize)>> = vec![Vec::new(); last.saturating_sub(first)];
     for (s, market) in markets.iter().enumerate() {
         let days = market.bars.days();
         for (i, signal) in market.signals.entry.iter().enumerate() {
-            let Some(&day) = days.get(i + 1) else { break };
-            let (signal_day, day) = (days[i] as usize, day as usize);
-            if *signal && signal_day >= first && (first..last).contains(&day) && (!halted || market.bars.volume(i + 1) > 0.0) {
-                buckets[day - first].push((s, i + 1));
+            if !*signal {
+                continue;
+            }
+            let Some(fill) = (i + 1..days.len()).find(|&j| open_for_fills(calendar, market, j)) else { continue };
+            let (signal_day, day) = (days[i] as usize, days[fill] as usize);
+            if signal_day >= first && (first..last).contains(&day) && (!halted || market.bars.volume(fill) > 0.0) {
+                buckets[day - first].push((s, fill));
             }
         }
     }
@@ -271,8 +288,8 @@ pub(crate) fn simulate<B: PriceBars>(rules: &Rules, calendar: &[Date], markets: 
     let first = rules.start.map_or(0, |start| calendar.partition_point(|d| *d < start));
     let last = rules.end.map_or(calendar.len(), |end| calendar.partition_point(|d| d.day_only() <= end)).max(first);
     let fills = rules.fills;
-    let buckets = entry_buckets(markets, first, last, fills.halted);
-    let tradable = |s: usize, i: usize| !fills.halted || markets[s].bars.volume(i) > 0.0;
+    let buckets = entry_buckets(calendar, markets, first, last, fills.halted);
+    let tradable = |s: usize, i: usize| (!fills.halted || markets[s].bars.volume(i) > 0.0) && open_for_fills(calendar, &markets[s], i);
     let locked = |s: usize, i: usize, date: Date| if fills.price_limits { lock(&markets[s].bars, i, date) } else { None };
     let mut book = Book { rules, cash: rules.capital, trades: Vec::new() };
     let mut positions: Vec<Position> = Vec::new();

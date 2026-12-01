@@ -3,7 +3,7 @@ use script_wasm::run::{Columns, run};
 const BASE: f64 = 1_704_153_600.0;
 
 fn columns<'a>(codes: &'a [String], offsets: &'a [u32], t: &'a [f64], close: &'a [f64]) -> Columns<'a> {
-    Columns { codes, offsets, t, open: close, high: close, low: close, close, volume: close }
+    Columns { codes, offsets, t, open: close, high: close, low: close, close, volume: close, vi_offsets: &[], vi: &[] }
 }
 
 #[test]
@@ -36,4 +36,22 @@ fn bad_code_and_bad_columns_answer_instead_of_panicking() {
     assert_eq!(crooked["kind"], "failed");
     let backwards = run("buy(when=close > 0)\n", &[], &columns(&codes, &[0, 2], &[BASE + 60.0, BASE], &close));
     assert_eq!((backwards["kind"].as_str(), backwards["message"].as_str().map(|m| m.contains("오름차순"))), (Some("failed"), Some(true)));
+}
+
+#[test]
+fn a_bar_overlapping_a_vi_interval_takes_no_fill() {
+    let codes = vec!["000010".to_string()];
+    let t: Vec<f64> = (0..5).map(|m| BASE + 3600.0 + f64::from(m) * 60.0).collect();
+    let close = [100.0, 101.0, 110.0, 111.0, 112.0];
+    let source = "strategy(\"분\", period=\"1m\", capital=1000000)\nbuy(when=close == 101, max_positions=1)\ncosts(commission=0, slippage=0, tax=0)\nfills(volume_share=100, price_limits=False)\n";
+    let entry = |vi_offsets: &[u32], vi: &[f64]| {
+        let columns = Columns { codes: &codes, offsets: &[0, 5], t: &t, open: &close, high: &close, low: &close, close: &close, volume: &close, vi_offsets, vi };
+        let out = run(source, &[], &columns);
+        assert_eq!(out["kind"], "done", "{out}");
+        out["result"]["trades"][0]["entryDate"].as_str().unwrap().to_string()
+    };
+    assert_eq!(entry(&[], &[]), "2024-01-02 10:02");
+    assert_eq!(entry(&[0, 2], &[t[2] + 10.0, t[2] + 110.0]), "2024-01-02 10:04", "10:02:10~10:03:50 VI가 10:02·10:03 봉에 걸쳐 두 봉을 건너뛴다");
+    let crooked = run(source, &[], &Columns { codes: &codes, offsets: &[0, 5], t: &t, open: &close, high: &close, low: &close, close: &close, volume: &close, vi_offsets: &[0, 3], vi: &[1.0, 2.0, 3.0] });
+    assert_eq!(crooked["kind"], "failed");
 }

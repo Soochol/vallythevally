@@ -11,7 +11,7 @@ function ProgressRow({ p, pagesPerStock }: { p: StockProgress; pagesPerStock: nu
       <span className="bt-num">{p.code}</span>
       <progress max={100} value={percent} aria-label={`${p.code} 분봉 받기`} />
       <span className="bt-muted bt-num">
-        {STATE_LABEL[p.state]} · {p.pages}쪽 · {p.bars.toLocaleString("ko-KR")}봉{p.message ? ` · ${p.message}` : ""}
+        {STATE_LABEL[p.state]} · {p.pages}쪽 · {p.bars.toLocaleString("ko-KR")}봉{p.viDays !== undefined && p.viDays !== null ? ` · VI 기록 ${p.viDays}일` : ""}{p.message ? ` · ${p.message}` : ""}
       </span>
     </li>
   );
@@ -42,6 +42,9 @@ export function MinutePanel({
     <section className="bt-minute" aria-label="분봉 받기">
       <p className="bt-muted">
         분봉 전략은 서버가 아니라 이 브라우저에서 돕니다. 고른 종목의 {label}을 받아 실행합니다. 키움은 분봉을 1년만 주므로 최대 {MAX_STOCKS}종목·1년입니다.
+      </p>
+      <p className="bt-muted" aria-label="분봉 체결 규칙">
+        정규장(09:00~15:20)과 15:30 종가 단일가에서만 체결합니다. 장 전·장 후 봉과 마감 동시호가(15:20~15:30) 봉, VI 단일가 구간 봉에서는 체결하지 않고 그 뒤 첫 봉 시가로 넘깁니다. VI 구간은 수집 저장소에 기록이 있는 날만 압니다.
       </p>
       <label className="bt-minute-codes">
         <span>종목코드(쉼표나 빈칸으로 구분)</span>

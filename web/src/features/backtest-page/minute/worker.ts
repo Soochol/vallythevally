@@ -18,7 +18,7 @@ self.onmessage = (e: MessageEvent<ToRunner>) => {
     if (!ok) return;
     const started = performance.now();
     const f = flatten(msg.stocks);
-    const run = runBacktest(msg.source, Uint16Array.from(msg.params.map((p) => p.id)), Float64Array.from(msg.params.map((p) => p.value)), f.codes, f.offsets, f.t, f.o, f.h, f.l, f.c, f.v);
+    const run = runBacktest(msg.source, Uint16Array.from(msg.params.map((p) => p.id)), Float64Array.from(msg.params.map((p) => p.value)), f.codes, f.offsets, f.t, f.o, f.h, f.l, f.c, f.v, f.viOffsets, f.vi);
     post({ type: "done", id: msg.id, run, elapsedMs: Math.round(performance.now() - started) });
   });
 };

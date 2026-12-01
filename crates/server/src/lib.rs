@@ -9,6 +9,7 @@ pub mod app;
 pub mod backtest_input;
 pub mod backtest_run;
 pub mod backtest_sweep;
+pub mod backtest_vi;
 pub mod bars;
 pub mod book_replay;
 pub mod calendar;

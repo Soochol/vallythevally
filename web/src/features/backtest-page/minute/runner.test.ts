@@ -18,7 +18,7 @@ class FakeWorker implements RunnerWorker {
   }
 }
 
-const bars: MinuteBars = { code: "000010", t: new Float64Array([1]), o: new Float64Array([1]), h: new Float64Array([1]), l: new Float64Array([1]), c: new Float64Array([1]), v: new Float64Array([1]) };
+const bars: MinuteBars = { code: "000010", t: new Float64Array([1]), o: new Float64Array([1]), h: new Float64Array([1]), l: new Float64Array([1]), c: new Float64Array([1]), v: new Float64Array([1]), vi: new Float64Array() };
 
 describe("분봉 실행기 클라이언트", () => {
   it("가장 마지막 요청만 결과를 받고 앞의 요청은 밀렸다고 알린다", async () => {
