@@ -3,8 +3,8 @@
 use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
 
-use domain::{IndexCode, KstTime, Symbol, Volume};
-use futures::{Sink, SinkExt, Stream, StreamExt, future::BoxFuture};
+use domain::{IndexCode, KstTime, Symbol, TimeOfDay, Volume};
+use futures::{FutureExt, Sink, SinkExt, Stream, StreamExt, future::BoxFuture};
 use tokio::sync::{broadcast, mpsc, watch};
 use tokio::time::{Instant, sleep_until, timeout};
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
@@ -172,11 +172,20 @@ const BACKOFF: [Duration; 5] = [Duration::from_secs(1), Duration::from_secs(2), 
 const DROP_WARN_EVERY: Duration = Duration::from_secs(60);
 const STABLE: Duration = Duration::from_secs(60);
 const RATE_LIMIT_PAUSE: Duration = Duration::from_secs(1);
+const CONTROL_CAP: Duration = Duration::from_secs(20);
+const REG_SPACING: Duration = Duration::from_millis(200);
+const REG_BATCH: usize = 50;
+const DRAIN_AT_DEADLINE: usize = 1024;
+const OPENING_COALESCE: Duration = Duration::from_secs(1);
+const OPENING_FROM: TimeOfDay = TimeOfDay::hms(8, 59, 30).expect("올바른 시각");
+const OPENING_UNTIL: TimeOfDay = TimeOfDay::hms(9, 1, 0).expect("올바른 시각");
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Timings {
     /// LOGIN·REG·REMOVE 응답과 연결을 기다리는 시간.
     pub control: Duration,
+    pub control_cap: Duration,
+    pub reg_spacing: Duration,
     /// 아무 메시지도 없으면 연결이 죽었다고 보는 시간. 키움은 10초마다 PING을 보낸다(kiwoom.md §8).
     pub silence: Duration,
     /// n번째 다시 연결 전에 쉬는 시간. 끝 값을 계속 쓴다.
@@ -188,7 +197,7 @@ pub(crate) struct Timings {
 
 impl Default for Timings {
     fn default() -> Timings {
-        Timings { control: Duration::from_secs(5), silence: Duration::from_secs(30), backoff: BACKOFF, live_resets_backoff_after: STABLE, rate_limit_pause: RATE_LIMIT_PAUSE }
+        Timings { control: Duration::from_secs(5), control_cap: CONTROL_CAP, silence: Duration::from_secs(30), backoff: BACKOFF, live_resets_backoff_after: STABLE, rate_limit_pause: RATE_LIMIT_PAUSE, reg_spacing: REG_SPACING }
     }
 }
 
@@ -245,7 +254,7 @@ impl Control {
             let removed: BTreeSet<Symbol> = accepted.difference(desired).filter(|(k, _)| *k == kind).map(|&(_, symbol)| symbol).collect();
             (!removed.is_empty()).then_some(Control::Remove(kind, removed))
         });
-        let added: Registrations = desired.difference(accepted).copied().collect();
+        let added: Registrations = desired.difference(accepted).take(REG_BATCH).copied().collect();
         remove.or_else(|| (!added.is_empty()).then_some(Control::Reg(added)))
     }
 
@@ -326,6 +335,34 @@ enum Wake {
     Desired,
 }
 
+#[derive(Clone, Copy)]
+struct Deadline {
+    cap: Instant,
+    idle: Option<(Duration, Instant)>,
+}
+
+impl Deadline {
+    fn at(cap: Instant) -> Deadline {
+        Deadline { cap, idle: None }
+    }
+
+    fn without_progress(idle: Duration, cap: Duration) -> Deadline {
+        let since = Instant::now();
+        Deadline { cap: since + cap, idle: Some((idle, since)) }
+    }
+
+    fn due(&self, last_frame: Instant) -> Instant {
+        match self.idle {
+            Some((idle, since)) => (last_frame.max(since) + idle).min(self.cap),
+            None => self.cap,
+        }
+    }
+}
+
+fn coalesces_changes_at(now: KstTime) -> bool {
+    (OPENING_FROM..OPENING_UNTIL).contains(&now.kst_time_of_day())
+}
+
 #[derive(Default)]
 struct Dropped {
     auction_only: u64,
@@ -373,6 +410,9 @@ struct Conn {
     ws: Socket,
     silence: Duration,
     silent_at: Instant,
+    last_frame: Instant,
+    frames: u64,
+    last_reg: Option<Instant>,
     /// 0J 체결량을 구하려고 지수마다 앞 프레임의 누적거래량을 든다. 연결마다 새로 시작한다.
     index_cumulative: HashMap<IndexCode, u64>,
     vi_reply_owed: bool,
@@ -621,6 +661,11 @@ impl Session {
                 }
             }
             match self.recv(&mut conn, None, true).await {
+                Ok(Wake::Desired) if coalesces_changes_at(self.clock.now()) => {
+                    if let Err(end) = self.serve_until(&mut conn, OPENING_COALESCE).await {
+                        break end;
+                    }
+                }
                 Ok(Wake::Desired) => {}
                 Ok(Wake::Ack(control, _)) => {
                     conn.vi_reply_owed &= control != WsControl::Reg;
@@ -668,6 +713,13 @@ impl Session {
     /// 응답에 요청 번호가 없어서, 시간 안에 응답이 없으면 늦은 응답이 어느 요청의 것인지 알 수 없다. 그 연결로는 더 보내지 않는다.
     async fn control(&mut self, conn: &mut Conn, control: &Control) -> Result<(), End> {
         let message = control.message();
+        if matches!(control, Control::Reg(_)) {
+            let wait = conn.last_reg.map_or(Duration::ZERO, |at| (at + self.timings.reg_spacing).saturating_duration_since(Instant::now()));
+            if !wait.is_zero() {
+                self.serve_until(conn, wait).await?;
+            }
+            conn.last_reg = Some(Instant::now());
+        }
         let mut resent = false;
         loop {
             tracing::debug!(trnm = control.kind().trnm(), resent, message = %message, "제어 메시지를 보냅니다");
@@ -689,7 +741,7 @@ impl Session {
     }
 
     async fn serve_until(&mut self, conn: &mut Conn, wait: Duration) -> Result<(), End> {
-        let until = Instant::now() + wait;
+        let until = Deadline::at(Instant::now() + wait);
         loop {
             match self.recv(conn, Some(until), false).await? {
                 Wake::Deadline => return Ok(()),
@@ -700,7 +752,18 @@ impl Session {
     }
 
     async fn await_ack(&mut self, conn: &mut Conn, control: WsControl) -> Result<(), End> {
-        let deadline = Instant::now() + self.timings.control;
+        let (sent_at, frames_before) = (Instant::now(), conn.frames);
+        let result = self.await_reply(conn, control).await;
+        let (waited_ms, frames, event_room) = (sent_at.elapsed().as_millis() as u64, conn.frames - frames_before, self.events.capacity());
+        match &result {
+            Err(End::ControlTimeout(_)) => tracing::warn!(trnm = control.trnm(), waited_ms, frames, event_room, "제어 응답을 기다리다 시간이 다 됐습니다"),
+            _ => tracing::debug!(trnm = control.trnm(), waited_ms, frames, event_room, "제어 응답을 기다렸습니다"),
+        }
+        result
+    }
+
+    async fn await_reply(&mut self, conn: &mut Conn, control: WsControl) -> Result<(), End> {
+        let deadline = Deadline::without_progress(self.timings.control, self.timings.control_cap);
         let mut maybe_vi_reply = None;
         loop {
             match self.recv(conn, Some(deadline), false).await? {
@@ -723,15 +786,24 @@ impl Session {
         }
     }
 
-    async fn recv(&mut self, conn: &mut Conn, deadline: Option<Instant>, watch_desired: bool) -> Result<Wake, End> {
+    async fn recv(&mut self, conn: &mut Conn, deadline: Option<Deadline>, watch_desired: bool) -> Result<Wake, End> {
+        let mut drained = 0;
         loop {
+            let due = deadline.map(|deadline| deadline.due(conn.last_frame));
             let message = tokio::select! {
-                m = conn.ws.next() => m,
-                () = sleep_until(conn.silent_at) => return Err(End::Silent),
+                biased;
                 _ = self.access.wait_for(|access| *access != Access::Open) => return Err(End::LinkClosed),
-                () = sleep_until(deadline.unwrap_or_else(Instant::now)), if deadline.is_some() => return Ok(Wake::Deadline),
+                () = sleep_until(due.unwrap_or_else(Instant::now)), if due.is_some() => match conn.ws.next().now_or_never() {
+                    Some(m) if drained < DRAIN_AT_DEADLINE => {
+                        drained += 1;
+                        m
+                    }
+                    _ => return Ok(Wake::Deadline),
+                },
                 changed = self.desired.changed(), if watch_desired => return changed.map(|()| Wake::Desired).map_err(|_| End::Shutdown),
                 changed = self.account_wanted.changed(), if watch_desired => return changed.map(|()| Wake::Desired).map_err(|_| End::Shutdown),
+                m = conn.ws.next() => m,
+                () = sleep_until(conn.silent_at) => return Err(End::Silent),
             };
             let text = match message {
                 Some(Ok(Message::Text(text))) => text,
@@ -814,11 +886,14 @@ impl Session {
 
 impl Conn {
     fn new(ws: Socket, silence: Duration) -> Conn {
-        Conn { ws, silence, silent_at: Instant::now() + silence, index_cumulative: HashMap::new(), vi_reply_owed: false }
+        let now = Instant::now();
+        Conn { ws, silence, silent_at: now + silence, last_frame: now, frames: 0, last_reg: None, index_cumulative: HashMap::new(), vi_reply_owed: false }
     }
 
     fn touch(&mut self) {
-        self.silent_at = Instant::now() + self.silence;
+        self.last_frame = Instant::now();
+        self.silent_at = self.last_frame + self.silence;
+        self.frames += 1;
     }
 
     async fn send(&mut self, text: String) -> Result<(), End> {
@@ -894,7 +969,7 @@ pub(crate) mod tests {
     }
 
     fn fast() -> Timings {
-        Timings { control: Duration::from_millis(500), silence: Duration::from_secs(30), backoff: [Duration::from_millis(50); 5], live_resets_backoff_after: Duration::from_secs(60), rate_limit_pause: Duration::from_millis(300) }
+        Timings { control: Duration::from_millis(500), control_cap: Duration::from_secs(2), silence: Duration::from_secs(30), backoff: [Duration::from_millis(50); 5], live_resets_backoff_after: Duration::from_secs(60), rate_limit_pause: Duration::from_millis(300), reg_spacing: Duration::ZERO }
     }
 
     fn clock() -> Clock {
@@ -998,6 +1073,8 @@ pub(crate) mod tests {
         OkThenFlood,
         AfterLate { late: u32, own: u32 },
         Refuse,
+        TicksThenOk { ticks: u32, every: Duration },
+        FloodThenOk { ticks: usize },
     }
 
     #[derive(Clone)]
@@ -1103,6 +1180,22 @@ pub(crate) mod tests {
                         if let Reply::AfterLate { late, .. } = reply {
                             let ack = json!({"trnm": trnm, "return_code": late, "return_msg": ""});
                             let _ = incoming_tx.unbounded_send(Ok(Message::Text(ack.to_string().into())));
+                        }
+                        if let Reply::TicksThenOk { ticks, every } = reply {
+                            let (incoming_tx, trnm) = (incoming_tx.clone(), trnm.clone());
+                            tokio::spawn(async move {
+                                for _ in 0..ticks {
+                                    tokio::time::sleep(every).await;
+                                    let frame = json!({"trnm": "REAL", "data": [trade("093001", 71000, 1, 100, "KRX")]});
+                                    let _ = incoming_tx.unbounded_send(Ok(Message::Text(frame.to_string().into())));
+                                }
+                                let _ = incoming_tx.unbounded_send(Ok(Message::Text(json!({"trnm": trnm, "return_code": 0, "return_msg": ""}).to_string().into())));
+                            });
+                            continue;
+                        }
+                        if let Reply::FloodThenOk { ticks } = reply {
+                            let frame = json!({"trnm": "REAL", "data": vec![trade("093001", 71000, 1, 100, "KRX"); ticks]});
+                            let _ = incoming_tx.unbounded_send(Ok(Message::Text(frame.to_string().into())));
                         }
                         let code = match reply { Reply::Code(code) | Reply::AfterLate { own: code, .. } => code, _ => 0 };
                         if !matches!(reply, Reply::Silent | Reply::Refuse) {
@@ -1574,6 +1667,91 @@ pub(crate) mod tests {
         }
     }
 
+    fn stock(code: u32) -> Symbol {
+        Symbol::Stock(StockCode::parse(&format!("{code:06}")).unwrap())
+    }
+
+    fn items_in(message: &Value) -> usize {
+        message["data"].as_array().unwrap().iter().map(|entry| entry["item"].as_array().unwrap().len()).sum()
+    }
+
+    fn drained(events: &mut mpsc::Receiver<StreamEvent>) -> Vec<StreamEvent> {
+        std::iter::from_fn(|| events.try_recv().ok()).filter(|event| !matches!(event, StreamEvent::Tick { .. })).collect()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_reply_behind_streaming_ticks_is_waited_for_while_frames_keep_coming() {
+        let peer = Peer::new(|_, trnm, nth| if (trnm, nth) == ("REG", 2) { Reply::TicksThenOk { ticks: 4, every: Duration::from_millis(400) } } else { Reply::Ok });
+        let (stream, mut events, _) = peer.start(fast(), &[samsung()]);
+        assert!(matches!(next(&mut events).await, StreamEvent::Live { .. }));
+        stream.set_desired(trades_only([samsung(), kospi()].into()));
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        assert_eq!(drained(&mut events), []);
+        assert_eq!(peer.controls(0), ["LOGIN", "REG", "REG"]);
+        assert_eq!(peer.logins(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_reply_that_never_comes_times_out_at_the_cap_even_while_ticks_keep_coming() {
+        let peer = Peer::new(|conn, trnm, nth| if (conn, trnm, nth) == (0, "REG", 2) { Reply::TicksThenOk { ticks: 100, every: Duration::from_millis(400) } } else { Reply::Ok });
+        let (stream, mut events, _) = peer.start(fast(), &[samsung()]);
+        assert!(matches!(next(&mut events).await, StreamEvent::Live { .. }));
+        stream.set_desired(trades_only([samsung(), kospi()].into()));
+        let sent = Instant::now();
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        assert!(matches!(drained(&mut events).as_slice(), [StreamEvent::Down { .. }, StreamEvent::Live { .. }]));
+        let down_after = peer.sent_at(1, "LOGIN")[0] - sent - fast().backoff[0];
+        assert!(down_after >= fast().control_cap && down_after < fast().control_cap + fast().control, "{down_after:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_reply_already_received_when_the_deadline_passes_is_read_before_timing_out() {
+        let peer = Peer::new(|_, trnm, nth| if (trnm, nth) == ("REG", 2) { Reply::FloodThenOk { ticks: EVENT_BUFFER + 10 } } else { Reply::Ok });
+        let (stream, mut events, _) = peer.start(fast(), &[samsung()]);
+        assert!(matches!(next(&mut events).await, StreamEvent::Live { .. }));
+        stream.set_desired(trades_only([samsung(), kospi()].into()));
+        tokio::time::sleep(fast().control_cap * 2).await;
+        for _ in 0..EVENT_BUFFER + 10 {
+            assert!(matches!(next(&mut events).await, StreamEvent::Tick { .. }));
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(drained(&mut events), []);
+        assert_eq!(peer.controls(0), ["LOGIN", "REG", "REG"]);
+        assert_eq!(peer.logins(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_large_registration_goes_out_in_batches_of_fifty_spaced_apart() {
+        let peer = Peer::ok();
+        let symbols: Vec<Symbol> = (0..60).map(|n| stock(100_000 + n)).collect();
+        let timings = Timings { reg_spacing: Timings::default().reg_spacing, ..fast() };
+        let (_stream, mut events, _) = peer.start(timings, &symbols);
+        assert!(matches!(next(&mut events).await, StreamEvent::Live { .. }));
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let regs: Vec<Value> = peer.messages(0).into_iter().filter(|m| m["trnm"] == "REG").collect();
+        assert_eq!(regs.iter().map(items_in).collect::<Vec<_>>(), [50, 50, 20]);
+        let at = peer.sent_at(0, "REG");
+        assert_eq!([at[1] - at[0], at[2] - at[1]], [timings.reg_spacing; 2]);
+        assert_eq!(drained(&mut events), []);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn changes_around_the_opening_bell_are_sent_together() {
+        for ((h, m, s), regs) in [((8, 59, 50), 2), ((9, 30, 0), 3)] {
+            let peer = Peer::ok();
+            let clock = Clock::fake(crate::clock::kst(KstDate::new(2026, 11, 9).unwrap(), h, m, s));
+            let (rest, _) = rest(&clock);
+            let (stream, mut events) = peer.start_rest(rest, clock, fast(), &[samsung()]);
+            assert!(matches!(next(&mut events).await, StreamEvent::Live { .. }));
+            stream.set_desired(trades_only([samsung(), kospi()].into()));
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            stream.set_desired(trades_only([samsung(), kospi(), stock(660)].into()));
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            assert_eq!(peer.controls(0).iter().filter(|c| *c == "REG").count(), regs, "{h}:{m}:{s}");
+            assert_eq!(items_in(peer.messages(0).last().unwrap()), if regs == 2 { 3 } else { 2 }, "{h}:{m}:{s}");
+        }
+    }
+
     #[tokio::test(start_paused = true)]
     async fn full_limit_removes_before_registering() {
         let peer = Peer::ok();
@@ -1581,13 +1759,15 @@ pub(crate) mod tests {
         let both = |range: std::ops::RangeInclusive<u32>| -> DesiredFeeds { range.map(|n| (stock(n), [StreamKind::Trades, StreamKind::Book(Venue::Combined)].into())).collect() };
         let (stream, mut events) = peer.start_feeds(both(1..=200));
         assert!(matches!(next(&mut events).await, StreamEvent::Live { .. }));
+        until("처음 600개가 모두 등록됐다", || peer.controls(0).len() == 13).await;
+        assert_eq!(peer.messages(0)[1..].iter().map(items_in).collect::<Vec<_>>(), [50; 12]);
         stream.set_desired(both(2..=201));
-        until("바꾼 종목이 등록됐다", || peer.controls(0).len() == 6).await;
-        assert_eq!(peer.controls(0), ["LOGIN", "REG", "REMOVE", "REMOVE", "REMOVE", "REG"]);
-        assert_eq!(peer.messages(0)[2]["data"], json!([{"item": ["000001_AL"], "type": ["0B"]}]));
-        assert_eq!(peer.messages(0)[3]["data"], json!([{"item": ["000001_AL"], "type": ["0D"]}]));
-        assert_eq!(peer.messages(0)[4]["data"], json!([{"item": ["000001_AL"], "type": ["0H"]}]));
-        assert_eq!(peer.messages(0)[5]["data"], json!([{"item": ["000201_AL"], "type": ["0B"]}, {"item": ["000201_AL"], "type": ["0D"]}, {"item": ["000201_AL"], "type": ["0H"]}]));
+        until("바꾼 종목이 등록됐다", || peer.controls(0).len() == 17).await;
+        assert_eq!(peer.controls(0)[13..], ["REMOVE", "REMOVE", "REMOVE", "REG"]);
+        assert_eq!(peer.messages(0)[13]["data"], json!([{"item": ["000001_AL"], "type": ["0B"]}]));
+        assert_eq!(peer.messages(0)[14]["data"], json!([{"item": ["000001_AL"], "type": ["0D"]}]));
+        assert_eq!(peer.messages(0)[15]["data"], json!([{"item": ["000001_AL"], "type": ["0H"]}]));
+        assert_eq!(peer.messages(0)[16]["data"], json!([{"item": ["000201_AL"], "type": ["0B"]}, {"item": ["000201_AL"], "type": ["0D"]}, {"item": ["000201_AL"], "type": ["0H"]}]));
         assert!(events.try_recv().is_err());
     }
 
@@ -1753,7 +1933,7 @@ pub(crate) mod tests {
         let clock = clock();
         let (rest, _) = rest(&clock);
         let access = rest.watch_access();
-        let session = Session { connector: Box::new(peer.clone()), rest, clock, timings: Timings::default(), desired, access, events: events_tx, account: stream.account_feed(), account_wanted: stream.account_feed().wanted.subscribe(), account_registered: false, account_refused: None, registers_vi: false, budget: TokenBudget::Fresh, rebuild: ControlBudget::Fresh, dropped: Dropped::default() };
+        let session = Session { connector: Box::new(peer.clone()), rest, clock, timings: Timings { reg_spacing: Duration::ZERO, ..Timings::default() }, desired, access, events: events_tx, account: stream.account_feed(), account_wanted: stream.account_feed().wanted.subscribe(), account_registered: false, account_refused: None, registers_vi: false, budget: TokenBudget::Fresh, rebuild: ControlBudget::Fresh, dropped: Dropped::default() };
         let sender = session.events.clone();
         stream.set_desired(trades_only([samsung()].into()));
         tokio::spawn(session.run());
