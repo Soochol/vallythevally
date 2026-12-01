@@ -333,3 +333,60 @@ test("고치기 문장은 그 줄만 바꾸고, 못 읽은 말은 알리기만 �
   await page.getByRole("button", { name: "되돌리기" }).click();
   await expect(code(page)).toHaveValue(before);
 });
+
+const LIMITS = { dayCalls: 30, monthCalls: 300, dayTokens: 300_000, monthTokens: 3_000_000 };
+const usageOf = (calls: number) => ({ spent: { dayCalls: calls, monthCalls: calls, dayTokens: calls * 900, monthTokens: calls * 900 }, limits: LIMITS });
+
+function serveAssist(scenario: Scenario, reply: (body: { source: string; sentence: string; mode: string }) => unknown) {
+  const asked: { source: string; sentence: string; mode: string }[] = [];
+  scenario.on("/api/script/assist", (request: Request) => {
+    if (request.method() === "GET") return { body: { enabled: true, usage: usageOf(asked.length) } };
+    const body = request.postDataJSON() as { source: string; sentence: string; mode: string };
+    asked.push(body);
+    return { body: reply(body) };
+  });
+  return asked;
+}
+
+test("못 읽은 말은 AI에게 물어 컴파일을 통과한 코드만 바뀐 줄과 함께 적용하고 사용량을 보이며 되돌릴 수 있다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  const asked = serveAssist(scenario, (body) => ({ kind: "done", source: body.source.replace("stop_loss(8)", "stop_loss(12)"), attempts: 2, usage: usageOf(2) }));
+  await page.goto("/backtest");
+  await expect(page.getByLabel("AI 사용량")).toHaveText("AI 오늘 0/30회 · 이번 달 0/300회");
+  const before = await code(page).inputValue();
+  const say = page.getByRole("textbox", { name: "말로 쓰기" });
+  await say.fill("손절 12%로 하고 보름달이 뜨면");
+  await say.press("Enter");
+  await expect(page.getByRole("status", { name: "AI" })).toHaveText("AI가 고쳤습니다(2번째 답이 컴파일 검사를 통과)");
+  expect(asked).toEqual([{ source: before, sentence: "손절 12%로 하고 보름달이 뜨면", mode: "edit" }]);
+  await expect(page.getByRole("list", { name: "바뀐 줄" }).getByRole("listitem")).toHaveText(["- stop_loss(8)", "+ stop_loss(12)"]);
+  await expect(code(page)).toHaveValue(before.replace("stop_loss(8)", "stop_loss(12)"));
+  await expect(page.getByLabel("AI 사용량")).toHaveText("AI 오늘 2/30회 · 이번 달 2/300회");
+  await expect(page.getByRole("alert").filter({ hasText: "못 읽은 부분" })).toHaveCount(0);
+  await page.getByRole("button", { name: "되돌리기" }).click();
+  await expect(code(page)).toHaveValue(before);
+});
+
+test("0층이 다 읽은 말은 AI에게 보내지 않고, AI 한도에 걸리거나 고치지 못하면 코드를 그대로 둔다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  const replies = [
+    { kind: "limited", reason: "오늘 AI 요청 30회를 다 썼습니다", retryAt: "2026-12-02 00:00", usage: usageOf(30) },
+    { kind: "failed", reason: "AI가 3번 쓴 코드가 모두 컴파일 검사에서 떨어져 적용하지 않았습니다", attempts: 3, diagnostics: [], usage: usageOf(30) },
+  ];
+  const asked = serveAssist(scenario, () => replies.shift());
+  await page.goto("/backtest");
+  await expect(page.getByLabel("AI 사용량")).toBeVisible();
+  const say = page.getByRole("textbox", { name: "말로 쓰기" });
+  await say.fill("손절 10%로 바꿔줘");
+  await say.press("Enter");
+  await expect(page.getByRole("list", { name: "바뀐 줄" }).getByRole("listitem")).toHaveText(["- stop_loss(8)", "+ stop_loss(10)"]);
+  const edited = await code(page).inputValue();
+  await say.fill("보름달이 뜨면 사줘");
+  await say.press("Enter");
+  await expect(page.getByRole("status", { name: "AI" })).toHaveText("AI에게 묻지 않았습니다: 오늘 AI 요청 30회를 다 썼습니다. 2026-12-02 00:00부터 다시 물을 수 있습니다");
+  await expect(page.getByLabel("AI 사용량")).toHaveText("AI 오늘 30/30회 · 이번 달 30/300회");
+  await say.press("Enter");
+  await expect(page.getByRole("status", { name: "AI" })).toHaveText(/^AI가 고치지 못해 코드를 바꾸지 않았습니다: AI가 3번 쓴 코드가/);
+  await expect(code(page)).toHaveValue(edited);
+  expect(asked.map((a) => a.sentence)).toEqual(["보름달이 뜨면 사줘", "보름달이 뜨면 사줘"]);
+});

@@ -230,6 +230,11 @@
   color: var(--warning);
 }
 
+.bt-banner-info {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
 .bt-banner-danger {
   background: var(--danger-soft);
   color: var(--danger);
@@ -607,6 +612,13 @@
   background: var(--surface);
   color: var(--text);
   font-size: var(--fs-s);
+}
+
+.bt-ai-usage {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-s);
+  font-variant-numeric: tabular-nums;
 }
 
 .bt-examples {

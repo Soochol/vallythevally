@@ -170,6 +170,7 @@ impl PublicListener {
             .merge(crate::quote_minutes::routes(runtime.state.quote_minutes.clone()))
             .merge(screener)
             .merge(crate::backtest_run::routes().route_layer(axum::Extension(crate::http::PublicRoute)))
+            .merge(crate::script_assist::routes().route_layer(axum::Extension(crate::http::PublicRoute)))
             .merge(crate::collector::routes())
             .merge(extra)
             .with_state(runtime.state.clone());

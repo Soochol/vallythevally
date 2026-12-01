@@ -63,6 +63,53 @@
 - 주·월봉 조건은 다른 봉 주기 참조(`tf`, PR 14) 전, 시가총액·프로그램·고래·VI 조건은 그 계열(PR 16) 전, 시장·제외 범위는 `universe`(PR 14) 전에는 옮기지 못하고 `unsupported`에 이유를 적는다.
 - 매수 신호만 옮기고 청산은 `time_stop(20)`으로 둔다. 사용자가 이어서 고친다.
 
+## AI 도우미 `/api/script/assist`
+
+자연어 1층(서버 프록시, [ADR 0063](adr/0063-natural-language-has-three-layers-and-llm-output-passes-the-compile-check.md))이다. 화면은 0층 해석기가 못 읽은 말이 있을 때만 보낸다.
+
+- `GET`: `ScriptAssistStatus { enabled, usage }`. `enabled`는 운영자 키가 있는지다. `usage`는 오늘·이번 달 사용량(`spent`)과 이 계정의 한도(`limits`)다.
+- `POST`: 본문 `ScriptAssistRequest { source, sentence, mode: "new" | "edit" }`. `new`면 지금 코드를 보내지 않는다. 말은 1,000자, 코드는 64KB까지다.
+- 응답 `ScriptAssistResponse`(`kind`로 가른다).
+  - `done { source, attempts, usage }`: 컴파일 검사를 통과한 코드 전체다.
+  - `failed { reason, attempts, diagnostics, usage }`: 세 번 물어도 통과하지 못했거나, 공급자가 거절했거나, 출력 한도에서 잘렸다. 코드는 적용하지 않는다.
+  - `limited { reason, retryAt, usage }`: 한도나 요청 간격에 걸려 LLM을 부르지 않았다. `retryAt`은 `YYYY-MM-DD HH:MM`(KST)이다.
+  - `unavailable { reason }`: 운영자 키가 없거나 공급자에 닿지 못했다.
+- 사용자: 공개 리스너는 로그인한 계정의 계정 ID, 운영자 리스너는 `local` 하나다.
+
+### 순서
+
+1. 요청 간격 하한을 본다. 걸리면 `limited`.
+2. 묻기 전마다 하루·한 달의 호출 수와 토큰 수를 한도와 견준다. 첫 질문에서 걸리면 `limited`, 재질의에서 걸리면 `failed`다.
+3. 답을 받으면 호출 1회와 토큰(입력 + 캐시 쓰기 + 캐시 읽기 + 출력)을 그 날짜 줄에 더한다. 연결 실패처럼 답이 없으면 더하지 않는다.
+4. 돌아온 코드를 서버에서 컴파일 검사한다. 떨어지면 직전 코드와 오류 문장을 붙여 다시 묻는다(모두 세 번).
+
+### 보내는 것
+
+`crates/server/src/script_assist/prompt.rs`가 만들고 `script_assist::tests`가 본문 전체를 고정한다.
+
+- `system`: [`strategy-python.md`](strategy-python.md) 13절의 지시문 하나. 프롬프트 캐시(`cache_control`)를 건다.
+- `messages`: 사용자 말 하나. 지금 코드(`edit`일 때), 이번에 한 말, 재질의면 직전 코드와 오류 문장. 이전 대화, 계좌, 주문, 증권사 키, 시세, 다른 사용자의 전략은 싣지 않는다.
+- `output_config`: `effort: "low"`, `{ source: string }` JSON 스키마.
+- `fallbacks: "default"`(머리 `anthropic-beta: server-side-fallback-2026-07-01`): 안전 분류기가 거절하면 공급자가 다른 모델로 다시 답한다. `VALLY_LLM_FALLBACKS=off`로 끈다.
+- 키는 머리 `x-api-key`에만 싣는다. 말, 코드, 응답 본문은 저장하거나 로그에 남기지 않는다. 로그에는 시도 번호와 토큰 수만 남는다.
+
+### 저장
+
+사용자 자료 DB의 `llm_usage(user_id, day, calls, input_tokens, output_tokens)`가 계정·날짜(KST)별 사용량이다. 하루는 KST 자정, 한 달은 1일에 끊는다. 계정별 한도는 `llm_limits(user_id, day_calls, month_calls, day_tokens, month_tokens)`에 넣는다. 빈 칸은 서버 기본값을 따른다. 아직 화면이 없어 운영자가 DB에 직접 넣는다.
+
+### 설정
+
+| 이름 | 기본값 | 뜻 |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | 없음 | 운영자 키. 없으면 1층이 꺼지고 화면은 0층만 쓴다. 실서버 env 파일에만 둔다 |
+| `VALLY_LLM_MODEL` | `claude-sonnet-5-5` | 모델 ID |
+| `VALLY_LLM_BASE_URL` | `https://api.anthropic.com` | 시험용으로 HTTP 루프백만 더 받는다. `VALLY_CLOCK_START`와 실제 주소·키를 함께 쓰면 시작하지 않는다 |
+| `VALLY_LLM_FALLBACKS` | `default` | `off`면 대체 모델을 쓰지 않는다 |
+| `VALLY_LLM_DAY_CALLS` / `VALLY_LLM_MONTH_CALLS` | 30 / 300 | 계정당 호출 수 |
+| `VALLY_LLM_DAY_TOKENS` / `VALLY_LLM_MONTH_TOKENS` | 300,000 / 3,000,000 | 계정당 토큰 수 |
+| `VALLY_LLM_MAX_OUTPUT` | 4,000 | 회당 출력 토큰 상한(`max_tokens`) |
+| `VALLY_LLM_MIN_INTERVAL_SECS` | 5 | 같은 계정의 요청 간격 하한(초) |
+
 ## 오류
 
 | 상황 | 상태 | `error.code` |
@@ -71,7 +118,7 @@
 | 실행 시간 한도를 넘음 | 400 | `bad_request` |
 | 같은 실행 주체의 새 요청이 이 실행을 멈춤 | 409 | `conflict` |
 | 스크리너 저장소가 비어 있음 | 409 | `screener_not_ready` |
-| 공개 리스너에서 로그인하지 않음 | 401 | `signed_out` |
+| 공개 리스너에서 로그인하지 않음(백테스트, AI 도우미) | 401 | `signed_out` |
 
 ## 공개 리스너
 

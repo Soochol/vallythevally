@@ -45,6 +45,7 @@ pub mod quote_minutes;
 pub mod quotes;
 pub mod rankings;
 pub mod screener;
+pub mod script_assist;
 pub mod setup_bundle;
 pub mod shared_data;
 pub mod symbols;
