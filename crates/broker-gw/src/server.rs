@@ -9,21 +9,23 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use contract::envelope::GatewayKeyCertificate;
-use contract::gateway::{ConnectRejected, GatewayErrorCode, GatewayRequest, GatewayServerMessage, KeysAccepted};
+use contract::gateway::{ConnectRejected, GatewayCall, GatewayErrorCode, GatewayRequest, GatewayResponse, GatewayServerMessage, KeysAccepted};
 use contract::ticket::{TicketId, TicketPublicKey};
 use serde::Deserialize;
 
-use crate::broker::BrokerPort;
+use crate::broker::{AccountPort, BrokerPort};
 use crate::cell::{Cell, ConnectError, connect};
 use crate::envelope::{EnvelopeRejection, GatewayKey, OnceSet, ReplayGuard, open_keys, seal_tokens};
 use crate::lease::LeaseTable;
 use crate::tenant::TenantCtx;
+use crate::watch::{AccountSocket, NoAccountSocket};
 
 pub const MAX_ENVELOPE_BODY_BYTES: usize = 32 * 1024;
 pub const MAX_REQUEST_TEXT_BYTES: usize = 16 * 1024;
 pub const NOT_CONNECTED_CLOSE: u16 = 4404;
 pub const BAD_REQUEST_CLOSE: u16 = 1008;
 pub const TICK_INTERVAL: Duration = Duration::from_secs(1);
+pub const REQUEST_QUEUE: usize = 16;
 
 pub trait Now: Send + Sync + 'static {
     fn now_ms(&self) -> i64;
@@ -52,13 +54,19 @@ pub struct Gateway<L: LeaseTable, B: BrokerPort, N: Now> {
     key: GatewayKey,
     replay: ReplayGuard,
     tickets: OnceSet<TicketId>,
+    socket: Arc<dyn AccountSocket>,
     config: GatewayConfig,
     now: N,
 }
 
 impl<L: LeaseTable, B: BrokerPort, N: Now> Gateway<L, B, N> {
     pub fn new(cell: Cell<L>, broker: B, key: GatewayKey, config: GatewayConfig, now: N) -> Gateway<L, B, N> {
-        Gateway { cell: Arc::new(Mutex::new(cell)), broker, key, replay: ReplayGuard::default(), tickets: OnceSet::default(), config, now }
+        Gateway { cell: Arc::new(Mutex::new(cell)), broker, key, replay: ReplayGuard::default(), tickets: OnceSet::default(), socket: Arc::new(NoAccountSocket), config, now }
+    }
+
+    pub fn with_account_socket(mut self, socket: Arc<dyn AccountSocket>) -> Gateway<L, B, N> {
+        self.socket = socket;
+        self
     }
 
     fn now_secs(&self) -> i64 {
@@ -77,7 +85,7 @@ impl<L: LeaseTable, B: BrokerPort, N: Now> Gateway<L, B, N> {
     }
 }
 
-pub fn spawn_ticker<L: LeaseTable + 'static, B: BrokerPort + 'static, N: Now>(gateway: Arc<Gateway<L, B, N>>) -> tokio::task::JoinHandle<()> {
+pub fn spawn_ticker<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N: Now>(gateway: Arc<Gateway<L, B, N>>) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(TICK_INTERVAL);
         loop {
@@ -107,11 +115,11 @@ fn with_vault_cors(mut response: Response, vault_origin: &str) -> Response {
     response
 }
 
-async fn certificate<L: LeaseTable + 'static, B: BrokerPort + 'static, N: Now>(State(gateway): State<Arc<Gateway<L, B, N>>>) -> Response {
+async fn certificate<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N: Now>(State(gateway): State<Arc<Gateway<L, B, N>>>) -> Response {
     with_vault_cors(axum::Json(gateway.config.certificate).into_response(), &gateway.config.vault_origin)
 }
 
-async fn preflight<L: LeaseTable + 'static, B: BrokerPort + 'static, N: Now>(State(gateway): State<Arc<Gateway<L, B, N>>>, headers: HeaderMap) -> Response {
+async fn preflight<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N: Now>(State(gateway): State<Arc<Gateway<L, B, N>>>, headers: HeaderMap) -> Response {
     if !origin_is(&headers, &gateway.config.vault_origin) {
         return StatusCode::FORBIDDEN.into_response();
     }
@@ -135,13 +143,13 @@ fn connect_status(error: ConnectError) -> (StatusCode, GatewayErrorCode) {
     }
 }
 
-async fn accept_keys<L: LeaseTable + 'static, B: BrokerPort + 'static, N: Now>(State(gateway): State<Arc<Gateway<L, B, N>>>, headers: HeaderMap, body: Bytes) -> Response {
+async fn accept_keys<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N: Now>(State(gateway): State<Arc<Gateway<L, B, N>>>, headers: HeaderMap, body: Bytes) -> Response {
     let vault_origin = gateway.config.vault_origin.clone();
     let response = accept_keys_inner(&gateway, &headers, &body).await;
     with_vault_cors(response, &vault_origin)
 }
 
-async fn accept_keys_inner<L: LeaseTable + 'static, B: BrokerPort + 'static, N: Now>(gateway: &Gateway<L, B, N>, headers: &HeaderMap, body: &[u8]) -> Response {
+async fn accept_keys_inner<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N: Now>(gateway: &Gateway<L, B, N>, headers: &HeaderMap, body: &[u8]) -> Response {
     if !origin_is(headers, &gateway.config.vault_origin) {
         return StatusCode::FORBIDDEN.into_response();
     }
@@ -185,7 +193,7 @@ struct TicketQuery {
     ticket: String,
 }
 
-async fn account_socket<L: LeaseTable + 'static, B: BrokerPort + 'static, N: Now>(State(gateway): State<Arc<Gateway<L, B, N>>>, headers: HeaderMap, query: Result<Query<TicketQuery>, axum::extract::rejection::QueryRejection>, upgrade: WebSocketUpgrade) -> Response {
+async fn account_socket<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N: Now>(State(gateway): State<Arc<Gateway<L, B, N>>>, headers: HeaderMap, query: Result<Query<TicketQuery>, axum::extract::rejection::QueryRejection>, upgrade: WebSocketUpgrade) -> Response {
     if !origin_is(&headers, &gateway.config.app_origin) {
         return StatusCode::FORBIDDEN.into_response();
     }
@@ -203,7 +211,7 @@ async fn close(socket: &mut WebSocket, code: u16, reason: &'static str) {
     let _ = socket.send(Message::Close(Some(CloseFrame { code, reason: reason.into() }))).await;
 }
 
-async fn serve_account<L: LeaseTable + 'static, B: BrokerPort + 'static, N: Now>(gateway: Arc<Gateway<L, B, N>>, ctx: TenantCtx, mut socket: WebSocket) {
+async fn serve_account<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N: Now>(gateway: Arc<Gateway<L, B, N>>, ctx: TenantCtx, mut socket: WebSocket) {
     let attached = gateway.cell.lock().expect("셀 잠금").attach(&ctx);
     let Some(reply) = attached else {
         let _ = socket.send(text(&ConnectRejected { code: GatewayErrorCode::NotConnected })).await;
@@ -214,31 +222,73 @@ async fn serve_account<L: LeaseTable + 'static, B: BrokerPort + 'static, N: Now>
         gateway.cell.lock().expect("셀 잠금").detach(&ctx, gateway.now.now_ms());
         return;
     }
-    while let Some(Ok(message)) = socket.recv().await {
-        match message {
-            Message::Text(body) => {
-                let Ok(request) = serde_json::from_str::<GatewayRequest>(&body) else {
-                    close(&mut socket, BAD_REQUEST_CLOSE, "bad_request").await;
-                    break;
-                };
-                let response = gateway.cell.lock().expect("셀 잠금").handle(&ctx, request);
-                let ended = matches!(response.outcome, contract::gateway::GatewayOutcome::Ok { reply: contract::gateway::GatewayReply::Done });
-                if socket.send(text(&GatewayServerMessage::Response(response))).await.is_err() || ended {
+    let Some(mut events) = gateway.cell.lock().expect("셀 잠금").subscribe(&ctx) else {
+        close(&mut socket, NOT_CONNECTED_CLOSE, "not_connected").await;
+        return;
+    };
+    let (requests, mut pending) = tokio::sync::mpsc::channel::<GatewayRequest>(REQUEST_QUEUE);
+    let (answered, mut responses) = tokio::sync::mpsc::channel::<(GatewayResponse, bool)>(REQUEST_QUEUE);
+    let worker = {
+        let gateway = gateway.clone();
+        tokio::spawn(async move {
+            while let Some(request) = pending.recv().await {
+                let detaching = matches!(request.call, GatewayCall::Detach);
+                let now = || gateway.now.now_ms();
+                let response = crate::desk::handle(&gateway.cell, &gateway.broker, &gateway.socket, &ctx, request, &now).await;
+                if answered.send((response, detaching)).await.is_err() {
                     break;
                 }
             }
-            Message::Binary(_) => {
-                close(&mut socket, BAD_REQUEST_CLOSE, "bad_request").await;
-                break;
+        })
+    };
+    loop {
+        tokio::select! {
+            message = socket.recv() => {
+                let Some(Ok(message)) = message else { break };
+                match message {
+                    Message::Text(body) => {
+                        let Ok(request) = serde_json::from_str::<GatewayRequest>(&body) else {
+                            close(&mut socket, BAD_REQUEST_CLOSE, "bad_request").await;
+                            break;
+                        };
+                        if requests.send(request).await.is_err() {
+                            break;
+                        }
+                    }
+                    Message::Binary(_) => {
+                        close(&mut socket, BAD_REQUEST_CLOSE, "bad_request").await;
+                        break;
+                    }
+                    Message::Close(_) => break,
+                    Message::Ping(_) | Message::Pong(_) => {}
+                }
             }
-            Message::Close(_) => break,
-            Message::Ping(_) | Message::Pong(_) => {}
+            response = responses.recv() => {
+                let Some((response, detaching)) = response else { break };
+                if socket.send(text(&GatewayServerMessage::Response(response))).await.is_err() || detaching {
+                    break;
+                }
+            }
+            event = events.recv() => match event {
+                Ok(event) => {
+                    if socket.send(text(&GatewayServerMessage::Event(event))).await.is_err() {
+                        break;
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => tracing::warn!(skipped, "계좌 이벤트가 밀려 일부를 버렸다"),
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                    let _ = socket.send(text(&ConnectRejected { code: GatewayErrorCode::NotConnected })).await;
+                    close(&mut socket, NOT_CONNECTED_CLOSE, "not_connected").await;
+                    break;
+                }
+            },
         }
     }
+    worker.abort();
     gateway.cell.lock().expect("셀 잠금").detach(&ctx, gateway.now.now_ms());
 }
 
-pub fn router<L: LeaseTable + 'static, B: BrokerPort + 'static, N: Now>(gateway: Arc<Gateway<L, B, N>>) -> Router {
+pub fn router<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N: Now>(gateway: Arc<Gateway<L, B, N>>) -> Router {
     Router::new()
         .route("/v1/gateway-key", get(certificate::<L, B, N>))
         .route("/v1/keys", post(accept_keys::<L, B, N>).options(preflight::<L, B, N>))

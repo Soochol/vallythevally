@@ -2,7 +2,6 @@
 
 그린필드 멀티유저 구조([ADR 0060](adr/0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md))의 계좌·주문 평면이다. 코드는 `crates/broker-gw`, 계약 타입은 `crates/contract/src/gateway.rs`와 `envelope.rs`다. 셀, `TenantCtx`, **테넌트 Actor**의 수명, **키 임대**, TR별 한도 창, 키 봉투 입구가 들어 있다. 금고 쪽은 [금고 출처](vault.md)다. 다음 PR이 이렇게 채운다.
 
-- PR 11: 계좌 조회·계좌 실시간과 실제 증권사 transport
 - PR 12: 주문
 
 ## 입구(`server.rs`)
@@ -75,6 +74,44 @@
 - 주문 쓰기 `kt10000`~`kt10003`은 한 창으로 센다.
 - 화면·주문 단계가 최근 10초 안에 그 창을 썼으면 뒤쪽 단계(화면 뒤쪽·복구·배경)에는 2칸을 비워 둔다.
 - 제한 응답을 받으면 그 TR만 창의 가장 오래된 전송이 빠질 때까지 붙잡는다. `유량=N`은 `set_limit`으로 반영한다.
+
+## 계좌 조회(`desk.rs`, `account.rs`, `live.rs`)
+
+계좌 WSS의 `balance`·`holdings`·`open_orders` 요청을 증권사 REST로 바꾼다.
+
+- **전송**: 증권사 호출은 서버 크레이트의 `kiwoom::transport::Transport`·`kis::transport::Transport`를 그대로 쓴다. 운영은 `Transports::live()`(각 `ReqwestTransport`), 시험은 합성 transport다. 응답 판정은 서버의 `kiwoom::error::judge`·`kis::error::judge_market`·`judge_issue`(ADR 0009 범주)를 쓴다.
+- **토큰 발급**도 같은 전송으로 한다. 키움은 `au10001`, 한투는 `/oauth2/tokenP`다.
+- **어느 키로 보낼지**:
+  - 키움은 키마다 `ka00001`로 그 토큰의 계좌번호를 한 번 묻고 기억한다. 요청한 계좌와 다르면 그 키로 보내지 않는다.
+  - 한투는 그 계좌로 처음 성공한 키를 기억한다.
+  - 맞는 키가 없으면 `unknown_broker_account`다. 계좌번호는 `-`를 뺀 숫자로 비교한다.
+  - 아직 확인하지 않은 키가 오류로 답하면 다음 키로 넘어간다. 모든 키가 실패하면 마지막 오류를 돌려준다.
+  - 신용·대출 보유 행이 읽히지 않으면 그 행만 건너뛴다(서버와 같음). 현금 보유 행이 읽히지 않으면 조회 전체가 실패한다.
+- **TR**:
+  - 키움: 잔고·보유 `kt00018`(`qry_tp=2`, `dmst_stex_tp=KRX`), 미체결 `ka10075`.
+  - 한투: 잔고·보유 `TTTC8434R`, 미체결 `TTTC0084R`.
+  - 연속조회는 키움 `cont-yn`/`next-key`, 한투 `tr_cont`와 `CTX_AREA_*`로 20쪽까지 잇는다.
+  - 응답 필드와 숫자 읽기는 `crates/server/src/trading`의 것을 옮겼다.
+- **한도 창**: 보낼 때마다 그 Actor·키의 창을 지난다.
+  - 키움은 (키, TR)마다 1초 5회다. 한투는 키 하나에 1초 15회(`KIS_PER_SECOND_LIMIT`)를 한 창으로 센다.
+  - 창이 차면 비는 시각까지 기다린다. 3초(`MAX_WINDOW_WAIT_MS`)를 넘게 기다려야 하면 기다리지 않고 `rate_limited`와 `retryAtMs`로 답한다.
+  - 증권사가 한도 초과로 답하면 그 TR을 붙잡고 다시 보낸다. `유량=N`은 한도로 반영하고, 세 번째도 한도 초과면 `rate_limited`다.
+- **오류**: `token_invalid`·`auth_blocked`는 `manualActionRequired: true`다. 금고에서 다시 연결해 새 토큰을 받아야 한다.
+- **계약**:
+  - `AccountBalance`는 매입·평가·손익 합계다. 예수금·주문가능 금액은 지금 서버도 만들지 않아 칸을 두지 않았다.
+  - `Holding.evaluationWon`은 현재가 × 보유수량이고, `credit`은 신용·대출 보유다.
+
+## 계좌 실시간(`watch.rs`)
+
+- `watch_account`는 키움 계좌 웹소켓에 붙는다. 순서는 `LOGIN`(토큰), `REG`(`00` 주문체결, `04` 잔고), `REAL`이다. 그 계좌(`9201`)의 이벤트만 `GatewayEvent::Account`로 그 계정의 모든 계좌 WSS 연결에 보낸다.
+  - `00`은 `OrderChanged{orderNo, filledQuantity}`다.
+  - `04`는 `BalanceChanged`다. 화면은 이것을 받고 조회를 다시 한다.
+  - 메시지 만들기와 읽기는 서버의 `kiwoom::wire`(`login_message`, `account_reg_message`, `parse_ws_frame`)를 쓴다.
+- 세션 상태는 `GatewayEvent::Session`(`connected`, `reconnecting`, `auth_blocked`)으로 알린다. 끊기면 1·2·5·10초로 물러섰다가 다시 붙고, 로그인이 인증 문제로 거절되면 멈춘다. `PING`은 받은 글자 그대로 돌려준다.
+- 감시는 Actor에 묶인다. `unwatch_account`, Actor 교체·만료·회수 때 작업을 끝낸다. 같은 계좌를 두 번 감시해도 연결은 하나다. 로그인이 막혀 끝난 감시는 다음 `watch_account`가 새로 시작한다. 감시를 시작하기 직전에 그 키가 아직 Actor에 있는지 다시 본다.
+- 연결 10초(`CONNECT_TIMEOUT`), 무응답 90초(`IDLE_TIMEOUT`)가 지나면 끊고 다시 붙는다.
+- 계좌 WSS 연결마다 요청은 별도 작업에서 차례로 처리하므로, 느린 조회가 그 연결의 이벤트 전달을 막지 않는다. Actor가 끝나면(다른 탭의 `detach`, 회수, 만료) 남은 연결은 `ConnectRejected{not_connected}` 뒤 `4404`로 닫힌다.
+- 한투 체결통보(`H0STCNI0`)는 구독 키로 HTS ID가 필요하다. 지금 키 묶음에 그 칸이 없어 `unsupported`로 답한다.
 
 ## 디스크와 로그
 
