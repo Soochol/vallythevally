@@ -7,14 +7,14 @@ use domain::{KstDate, KstTime, Price, StockCode, Symbol};
 use futures::future::join_all;
 
 use super::broker_book::{build_broker_book, build_broker_book_from_live, live_queries_for};
-use super::derived::{StockCatalog, minute_venue_share, not_prepared, parse_scope};
+use super::derived::{StockCatalog, host_store_snapshot, minute_venue_share, not_prepared, parse_scope};
 use super::disclosures::build_disclosure_radar;
 use super::dto::{MarketOverviewBrokerBook, MarketOverviewPart, MarketOverviewPhase, MarketOverviewProCard, MarketOverviewScope, MarketOverviewSessionDna};
 use super::rrg::{RrgInputs, build_rrg};
 use super::samples::Sample;
 use super::session::{board_matches_day, is_weekend_observation, observation_day, phase};
 use super::session_dna::{build_session_dna, build_session_dna_with_venue_eok};
-use super::shared;
+use super::{OverviewHost, shared};
 use super::snapshot_store::{PersistParams, SnapshotMetric, SnapshotScope, load_snapshot, persist_snapshot};
 use crate::api::{self, ApiErrorCode, Market, SymbolCode, UnixSeconds};
 use crate::financials::store::SecurityDisclosures;
@@ -22,7 +22,7 @@ use crate::http::{ApiFailure, AppState, SourcePolicy};
 use crate::kiwoom_themes::{StoredCatalog, StoredTheme};
 use crate::market_source::Priority;
 use crate::market_source::rankings::condition_key;
-use crate::shared_data::{DataKind, IntradayThemesBody, Loaded, MergedRankings, OverviewBody, SharedRankingRow, SnapshotBody};
+use crate::shared_data::{DataKind, IntradayThemesBody, Loaded, MergedRankings, OverviewBody, SharedData, SharedRankingRow, SnapshotBody};
 
 pub struct ProInputs<'a> {
     pub now: KstTime,
@@ -126,7 +126,7 @@ pub fn derive_pro_card(inputs: &ProInputs<'_>) -> MarketOverviewProCard {
     }
 }
 
-fn collect_samples(st: &AppState, policy: SourcePolicy, now: KstTime, scope: MarketOverviewScope) -> Vec<Sample> {
+fn collect_samples<H: OverviewHost + ?Sized>(host: &H, policy: SourcePolicy, now: KstTime, scope: MarketOverviewScope) -> Vec<Sample> {
     let markets: &[Market] = match scope {
         MarketOverviewScope::All => &[Market::Kospi, Market::Kosdaq],
         MarketOverviewScope::Kospi => &[Market::Kospi],
@@ -137,15 +137,15 @@ fn collect_samples(st: &AppState, policy: SourcePolicy, now: KstTime, scope: Mar
     let mut out = Vec::new();
     for &market in markets {
         if weekend {
-            if st.shared_data.any_market_samples_ready() {
-                out.extend(shared::latest_samples(st, market));
+            if host.overview_shared().any_market_samples_ready() {
+                out.extend(shared::latest_samples(host.overview_shared(), market));
             } else if policy.allows_live_fallback() {
-                out.extend(st.market_overview.samples.samples(now, market));
+                out.extend(host.overview_book().samples.samples(now, market));
             }
-        } else if st.shared_data.market_samples_ready_for(today) {
-            out.extend(shared::samples(st, now, market));
+        } else if host.overview_shared().market_samples_ready_for(today) {
+            out.extend(shared::samples(host.overview_shared(), now, market));
         } else if policy.allows_live_fallback() {
-            out.extend(st.market_overview.samples.samples(now, market));
+            out.extend(host.overview_book().samples.samples(now, market));
         }
     }
     out
@@ -189,7 +189,7 @@ struct ProSnapshotSync<'a> {
     samples: &'a [Sample],
 }
 
-async fn apply_pro_snapshots(st: &AppState, ctx: &ProSnapshotSync<'_>, card: &mut MarketOverviewProCard) {
+async fn apply_pro_snapshots<H: OverviewHost + ?Sized>(host: &H, ctx: &ProSnapshotSync<'_>, card: &mut MarketOverviewProCard) {
     let ProSnapshotSync { scope, now, market_phase, krx, nxt, minute_day, rankings, samples } = *ctx;
     let today = observation_day(now);
     let scope_key = SnapshotScope::from_scope(scope);
@@ -206,8 +206,8 @@ async fn apply_pro_snapshots(st: &AppState, ctx: &ProSnapshotSync<'_>, card: &mu
                 to_save.active_window = None;
                 to_save.snapshot_day = None;
                 persist_snapshot(
-                    &st.db,
-                    &st.market_overview.snapshot_throttle,
+                    host.overview_snapshots(),
+                    &host.overview_book().snapshot_throttle,
                     PersistParams { metric: SnapshotMetric::SessionDna, scope: scope_key, trading_day: source_day, now, phase: market_phase, force: false },
                     &to_save,
                 )
@@ -219,7 +219,7 @@ async fn apply_pro_snapshots(st: &AppState, ctx: &ProSnapshotSync<'_>, card: &mu
             }
         }
         MarketOverviewPart::Failed { error } if error.code == ApiErrorCode::NotPrepared => {
-            if let Some(stored) = load_snapshot::<MarketOverviewSessionDna>(&st.db, SnapshotMetric::SessionDna, scope_key).await {
+            if let Some(stored) = load_snapshot::<MarketOverviewSessionDna>(host.overview_snapshots(), SnapshotMetric::SessionDna, scope_key).await {
                 let mut value = stored.value;
                 value.day = api::KstDate(stored.trading_day);
                 value.active_window = None;
@@ -236,8 +236,8 @@ async fn apply_pro_snapshots(st: &AppState, ctx: &ProSnapshotSync<'_>, card: &mu
             let mut to_save = value.clone();
             to_save.snapshot_day = None;
             persist_snapshot(
-                &st.db,
-                &st.market_overview.snapshot_throttle,
+                host.overview_snapshots(),
+                &host.overview_book().snapshot_throttle,
                 PersistParams { metric: SnapshotMetric::BrokerBook, scope: scope_key, trading_day: source_day, now, phase: market_phase, force: false },
                 &to_save,
             )
@@ -247,7 +247,7 @@ async fn apply_pro_snapshots(st: &AppState, ctx: &ProSnapshotSync<'_>, card: &mu
             }
         }
         MarketOverviewPart::Failed { error } if error.code == ApiErrorCode::NotPrepared => {
-            if let Some(stored) = load_snapshot::<MarketOverviewBrokerBook>(&st.db, SnapshotMetric::BrokerBook, scope_key).await {
+            if let Some(stored) = load_snapshot::<MarketOverviewBrokerBook>(host.overview_snapshots(), SnapshotMetric::BrokerBook, scope_key).await {
                 let mut value = stored.value;
                 value.snapshot_day = Some(api::KstDate(stored.trading_day));
                 card.broker_book = MarketOverviewPart::Ok { value };
@@ -307,16 +307,16 @@ async fn fetch_live_broker_book(
 }
 
 fn matching_minute_venue_share(
-    st: &AppState,
+    shared: &SharedData,
     catalog: &StockCatalog,
     scope: MarketOverviewScope,
     expected_day: &str,
     weekend: bool,
 ) -> Option<(KstDate, f64, f64)> {
-    if !st.shared_data.is_ready(DataKind::Minute) {
+    if !shared.is_ready(DataKind::Minute) {
         return None;
     }
-    let (day, share) = minute_venue_share(&st.shared_data.minutes, catalog, scope)?;
+    let (day, share) = minute_venue_share(&shared.minutes, catalog, scope)?;
     board_matches_day(&day.yyyymmdd(), expected_day, weekend)
         .then_some((day, share.krx_trade_value_eok, share.nxt_trade_value_eok))
 }
@@ -380,7 +380,7 @@ pub(crate) async fn capture_pro_snapshots(st: &AppState, now: KstTime, force: bo
             MarketOverviewScope::Kosdaq => all_samples.iter().filter(|s| s.market == Market::Kosdaq).cloned().collect(),
         };
         let minute_venue = if krx.is_none() && nxt.is_none() {
-            matching_minute_venue_share(st, &catalog, scope, &expected_day, weekend)
+            matching_minute_venue_share(&st.shared_data, &catalog, scope, &expected_day, weekend)
         } else {
             None
         };
@@ -426,16 +426,25 @@ pub(crate) async fn capture_pro_snapshots(st: &AppState, now: KstTime, force: bo
     }
 }
 
-pub async fn pro(
-    State(st): State<Arc<AppState>>,
+pub async fn pro<H: OverviewHost>(
+    State(host): State<Arc<H>>,
     policy: SourcePolicy,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<MarketOverviewProCard>, ApiFailure> {
-    let scope = parse_scope(&query)?;
-    let now = st.clock.now();
+    pro_card(host.as_ref(), policy, &query).await
+}
+
+pub async fn pro_card<H: OverviewHost + ?Sized>(
+    host: &H,
+    policy: SourcePolicy,
+    query: &HashMap<String, String>,
+) -> Result<Json<MarketOverviewProCard>, ApiFailure> {
+    let scope = parse_scope(query)?;
+    let now = host.overview_clock().now();
     let market_phase = phase(now);
-    let store_snapshot = st.market_overview.derived_ma_cache.snapshot(&st.screener).await;
-    let directory = st.symbols.updates().borrow().clone();
+    let shared_data = host.overview_shared();
+    let store_snapshot = host_store_snapshot(host).await;
+    let directory = host.overview_symbols().updates().borrow().clone();
     let fallback_catalog;
     let catalog = if !store_snapshot.catalog.is_empty() {
         &store_snapshot.catalog
@@ -447,38 +456,33 @@ pub async fn pro(
     };
     let expected_day = observation_day(now).yyyymmdd();
     let weekend = is_weekend_observation(now);
-    let combined = st
-        .shared_data
+    let combined = shared_data
         .is_ready(DataKind::SnapshotCombined)
-        .then(|| st.shared_data.snapshot_combined.current())
+        .then(|| shared_data.snapshot_combined.current())
         .flatten()
         .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
-    let krx = st
-        .shared_data
+    let krx = shared_data
         .is_ready(DataKind::SnapshotKrx)
-        .then(|| st.shared_data.snapshot_krx.current())
+        .then(|| shared_data.snapshot_krx.current())
         .flatten()
         .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
-    let nxt = st
-        .shared_data
+    let nxt = shared_data
         .is_ready(DataKind::SnapshotNxt)
-        .then(|| st.shared_data.snapshot_nxt.current())
+        .then(|| shared_data.snapshot_nxt.current())
         .flatten()
         .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
-    let overview_board = st
-        .shared_data
+    let overview_board = shared_data
         .is_ready(DataKind::MarketOverview)
-        .then(|| st.shared_data.market_overview.current())
+        .then(|| shared_data.market_overview.current())
         .flatten()
         .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
-    let intraday_themes = st
-        .shared_data
+    let intraday_themes = shared_data
         .is_ready(DataKind::IntradayThemes)
-        .then(|| st.shared_data.intraday_themes.current())
+        .then(|| shared_data.intraday_themes.current())
         .flatten()
         .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
-    let themes_catalog = st.kiwoom_catalog.latest().or_else(|| {
-        st.shared_data.is_ready(DataKind::KiwoomThemes).then(|| st.shared_data.kiwoom_themes.current()).flatten().map(|loaded| {
+    let themes_catalog = host.overview_catalog().latest().or_else(|| {
+        shared_data.is_ready(DataKind::KiwoomThemes).then(|| shared_data.kiwoom_themes.current()).flatten().map(|loaded| {
             Arc::new(StoredCatalog {
                 date: loaded.header.observation_date.clone(),
                 collected_at: loaded.header.as_of,
@@ -491,14 +495,13 @@ pub async fn pro(
             })
         })
     });
-    let rankings = st
-        .shared_data
+    let rankings = shared_data
         .is_ready(DataKind::Rankings)
-        .then(|| st.shared_data.rankings.current())
+        .then(|| shared_data.rankings.current())
         .flatten()
         .filter(|merged| board_matches_day(&merged.observation_date, &expected_day, weekend));
-    let samples = collect_samples(&st, policy, now, scope);
-    let disclosures = st.market_overview.load_security_disclosures().await;
+    let samples = collect_samples(host, policy, now, scope);
+    let disclosures = host.overview_book().load_security_disclosures().await;
     let mut card = derive_pro_card(&ProInputs {
         now,
         scope,
@@ -518,7 +521,7 @@ pub async fn pro(
         trading_days: &store_snapshot.trading_days,
     });
     let minute_venue = if krx.is_none() && nxt.is_none() {
-        matching_minute_venue_share(&st, catalog, scope, &expected_day, weekend)
+        matching_minute_venue_share(shared_data, catalog, scope, &expected_day, weekend)
     } else {
         None
     };
@@ -534,15 +537,17 @@ pub async fn pro(
             MarketOverviewPart::Failed { .. } => {}
         }
     }
-    if matches!(&card.broker_book, MarketOverviewPart::Failed { error } if error.code == ApiErrorCode::NotPrepared) {
+    if matches!(&card.broker_book, MarketOverviewPart::Failed { error } if error.code == ApiErrorCode::NotPrepared)
+        && let Some(st) = host.operator_sources()
+    {
         let live_rates = live_rates_of(combined.as_deref(), store_snapshot.latest_day);
-        if let Some((book, fetched_at)) = fetch_live_broker_book(&st, policy, scope, &live_rates, Priority::Screen).await {
+        if let Some((book, fetched_at)) = fetch_live_broker_book(st, policy, scope, &live_rates, Priority::Screen).await {
             card.broker_book = MarketOverviewPart::Ok { value: book };
             card.received_at = max_unix(card.received_at, Some(UnixSeconds(fetched_at)));
         }
     }
     apply_pro_snapshots(
-        &st,
+        host,
         &ProSnapshotSync {
             scope,
             now,

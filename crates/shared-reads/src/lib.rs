@@ -12,12 +12,12 @@ use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, post};
 use contract::ticket::AccountId;
-use server::api::{HeatmapThemes, RankingRequest, Revision, Screen};
+use server::api::{Broker, HeatmapThemes, RankingRequest, Revision, Screen};
 use server::clock::Clock;
 use server::financials::Financials;
 use server::shared_data::{Loaded, SharedData, SharedDataSettings, SymbolsBody};
 use server::screener::Screener;
-use server::shared_reads::{self as reads, CatalogStore, EtfBook, EtfHost, MarketReads, OperatorMarket, ReadFailure, ScreenerStore};
+use server::shared_reads::{self as reads, CatalogStore, EtfBook, EtfHost, MarketOverview, MarketReads, MemorySnapshots, OperatorMarket, OverviewHost, ReadFailure, ScreenerStore, SnapshotStore};
 use server::symbols::{Directory, SymbolDirectory};
 
 pub const RANKING_BODY_LIMIT: usize = 4 * 1024;
@@ -83,6 +83,42 @@ pub struct Reads {
     shared_dir: PathBuf,
     quote_minutes: server::quote_minutes::QuoteCache,
     clock: Clock,
+    overview: MarketOverview,
+    overview_snapshots: MemorySnapshots,
+}
+
+impl OverviewHost for Reads {
+    fn overview_clock(&self) -> &Clock {
+        &self.clock
+    }
+
+    fn overview_shared(&self) -> &SharedData {
+        &self.shared
+    }
+
+    fn overview_symbols(&self) -> &SymbolDirectory {
+        &self.symbols
+    }
+
+    fn overview_screener(&self) -> Option<&Screener> {
+        self.screener.as_deref()
+    }
+
+    fn overview_book(&self) -> &MarketOverview {
+        &self.overview
+    }
+
+    fn overview_catalog(&self) -> &CatalogStore {
+        &self.catalog
+    }
+
+    fn overview_snapshots(&self) -> &dyn SnapshotStore {
+        &self.overview_snapshots
+    }
+
+    fn overview_broker(&self) -> Broker {
+        Broker::Kiwoom
+    }
 }
 
 #[derive(Debug)]
@@ -130,7 +166,9 @@ impl Reads {
             _ => None,
         };
         let market = market.map(|market| Arc::new(MarketReads::new(market, shared.clone(), symbols.clone(), clock.clone())));
-        Ok(Arc::new(Reads { shared, symbols, loaded_symbols: Mutex::new(None), financials, catalog, screener, etf, market, shared_dir: config.shared_dir.clone(), quote_minutes: server::quote_minutes::QuoteCache::default(), clock }))
+        let overview = MarketOverview::default();
+        overview.set_financial_db_path(config.financial_db.clone());
+        Ok(Arc::new(Reads { shared, symbols, loaded_symbols: Mutex::new(None), financials, catalog, screener, etf, market, shared_dir: config.shared_dir.clone(), quote_minutes: server::quote_minutes::QuoteCache::default(), clock, overview, overview_snapshots: MemorySnapshots::default() }))
     }
 
     pub fn start(self: &Arc<Self>, config: &ReadsConfig) -> tokio::task::JoinHandle<()> {
@@ -234,6 +272,9 @@ impl Reads {
             .route("/api/market-overview/vi", get(vi))
             .route("/api/symbols/{code}/quote-totals", get(|State(r): State<Arc<Reads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { server::quote_minutes::totals_from(&r.quote_sources(), &r.quote_minutes, &code, &q).await.map(Json) }))
             .route("/api/symbols/{code}/quote-depth", get(|State(r): State<Arc<Reads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { server::quote_minutes::depth_from(&r.quote_sources(), &r.quote_minutes, &code, &q).await.map(Json) }))
+            .route("/api/market-overview/derived", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_derived(r.as_ref(), &q).await }))
+            .route("/api/market-overview/pro", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_pro(r.as_ref(), &q).await }))
+            .route("/api/market-overview/flow/intraday", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_intraday_flow(r.as_ref(), &q).await }))
             .with_state(self.clone());
         if let Some(screener) = &self.screener {
             router = router.merge(

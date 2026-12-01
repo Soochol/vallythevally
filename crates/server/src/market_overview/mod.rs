@@ -26,12 +26,18 @@ use axum::routing::get;
 use domain::{KstDate, KstTime, StockCode};
 
 use crate::api::{Broker, Market};
+use crate::clock::Clock;
 use crate::financials::store::SecurityDisclosures;
 use crate::http::AppState;
+use crate::kiwoom_themes::CatalogStore;
 use crate::market_source::route::Picked;
 use crate::market_source::{GenerationTicket, OverviewSource, SourceGeneration};
+use crate::screener::Screener;
+use crate::shared_data::SharedData;
+use crate::symbols::SymbolDirectory;
+use snapshot_store::SnapshotStore;
 
-pub use cards::{CardEnv, StreakFilter, flow_card, index_card, sectors_card, streaks_card, turnover_card};
+pub use cards::{CardEnv, StreakFilter, flow_card, index_card, intraday_flow_card, sectors_card, streaks_card, turnover_card};
 pub use dto::*;
 pub use kiwoom_overview::KiwoomOverview;
 pub use sampler::{investors as investor_sample, program as program_sample, start};
@@ -120,11 +126,11 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/market-overview/index", get(cards::index))
         .route("/api/market-overview/sectors", get(cards::sectors))
         .route("/api/market-overview/flow", get(cards::flow))
-        .route("/api/market-overview/flow/intraday", get(cards::intraday_flow))
+        .route("/api/market-overview/flow/intraday", get(cards::intraday_flow::<AppState>))
         .route("/api/market-overview/turnover", get(cards::turnover))
         .route("/api/market-overview/streaks", get(cards::streaks))
-        .route("/api/market-overview/derived", get(derived::derived))
-        .route("/api/market-overview/pro", get(pro::pro))
+        .route("/api/market-overview/derived", get(derived::derived::<AppState>))
+        .route("/api/market-overview/pro", get(pro::pro::<AppState>))
         .route("/api/market-overview/themes", get(events::themes))
         .route("/api/market-overview/vi", get(events::vi))
 }
@@ -148,6 +154,59 @@ pub struct MarketOverview {
     financial_db_path: Mutex<Option<PathBuf>>,
     disclosure_cache: disclosures::DisclosureCache,
     pub(crate) snapshot_throttle: snapshot_store::SnapshotThrottle,
+}
+
+pub trait OverviewHost: Send + Sync + 'static {
+    fn overview_clock(&self) -> &Clock;
+    fn overview_shared(&self) -> &SharedData;
+    fn overview_symbols(&self) -> &SymbolDirectory;
+    fn overview_screener(&self) -> Option<&Screener>;
+    fn overview_book(&self) -> &MarketOverview;
+    fn overview_catalog(&self) -> &CatalogStore;
+    fn overview_snapshots(&self) -> &dyn SnapshotStore;
+    fn overview_broker(&self) -> Broker;
+
+    fn operator_sources(&self) -> Option<&AppState> {
+        None
+    }
+}
+
+impl OverviewHost for AppState {
+    fn overview_clock(&self) -> &Clock {
+        &self.clock
+    }
+
+    fn overview_shared(&self) -> &SharedData {
+        &self.shared_data
+    }
+
+    fn overview_symbols(&self) -> &SymbolDirectory {
+        &self.symbols
+    }
+
+    fn overview_screener(&self) -> Option<&Screener> {
+        Some(&self.screener)
+    }
+
+    fn overview_book(&self) -> &MarketOverview {
+        &self.market_overview
+    }
+
+    fn overview_catalog(&self) -> &CatalogStore {
+        &self.kiwoom_catalog
+    }
+
+    fn overview_snapshots(&self) -> &dyn SnapshotStore {
+        &self.db
+    }
+
+    fn overview_broker(&self) -> Broker {
+        overview_source(self).broker
+    }
+
+    fn operator_sources(&self) -> Option<&AppState> {
+        Some(self)
+    }
 }
 
 pub fn overview_source(st: &AppState) -> Picked<dyn OverviewSource> {

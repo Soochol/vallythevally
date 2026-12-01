@@ -1,6 +1,7 @@
 use axum::response::Json;
 use domain::KstTime;
 
+use super::OverviewHost;
 use super::samples::Sample;
 use super::session::observation_day;
 use crate::api::{ApiErrorCode, Broker, Market};
@@ -20,30 +21,30 @@ pub(super) fn answer<T: Clone>(st: &AppState, policy: SourcePolicy, market: Mark
     }
 }
 
-pub(super) fn samples_with_broker(st: &AppState, policy: SourcePolicy, now: KstTime, market: Market) -> (Vec<Sample>, Broker) {
-    if st.shared_data.market_samples_ready_for(observation_day(now)) {
-        (samples(st, now, market), broker(st))
+pub(super) fn samples_with_broker<H: OverviewHost + ?Sized>(host: &H, policy: SourcePolicy, now: KstTime, market: Market) -> (Vec<Sample>, Broker) {
+    if host.overview_shared().market_samples_ready_for(observation_day(now)) {
+        (samples(host.overview_shared(), now, market), broker(host))
     } else if policy.allows_live_fallback() {
-        (st.market_overview.samples.samples(now, market), super::overview_source(st).broker)
+        (host.overview_book().samples.samples(now, market), host.overview_broker())
     } else {
-        (Vec::new(), broker(st))
+        (Vec::new(), broker(host))
     }
 }
 
-pub(super) fn samples(st: &AppState, now: KstTime, market: Market) -> Vec<Sample> {
-    let Some(today) = st.shared_data.market_samples.current().filter(|today| today.day == observation_day(now)) else { return Vec::new() };
+pub(super) fn samples(shared: &SharedData, now: KstTime, market: Market) -> Vec<Sample> {
+    let Some(today) = shared.market_samples.current().filter(|today| today.day == observation_day(now)) else { return Vec::new() };
     let mut samples: Vec<_> = today.samples.iter().filter(|sample| sample.market == market).cloned().collect();
     samples.sort_by_key(|sample| sample.at);
     samples
 }
 
-pub(super) fn latest_samples(st: &AppState, market: Market) -> Vec<Sample> {
-    let Some(latest) = st.shared_data.market_samples.current() else { return Vec::new() };
+pub(super) fn latest_samples(shared: &SharedData, market: Market) -> Vec<Sample> {
+    let Some(latest) = shared.market_samples.current() else { return Vec::new() };
     let mut samples: Vec<_> = latest.samples.iter().filter(|sample| sample.market == market).cloned().collect();
     samples.sort_by_key(|sample| sample.at);
     samples
 }
 
-pub(super) fn broker(st: &AppState) -> Broker {
-    st.shared_data.market_overview.current().and_then(|board| broker_of_part(&board.header)).map_or_else(|| super::overview_source(st).broker, to_api_broker)
+pub(super) fn broker<H: OverviewHost + ?Sized>(host: &H) -> Broker {
+    host.overview_shared().market_overview.current().and_then(|board| broker_of_part(&board.header)).map_or_else(|| host.overview_broker(), to_api_broker)
 }

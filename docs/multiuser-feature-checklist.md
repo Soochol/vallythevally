@@ -110,9 +110,9 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 | 지수·업종·수급·거래대금·연속 | `/api/market-overview/{index,sectors,flow,turnover,streaks}` | SR 같은 경로 | 연결됨 |
 | 테마 | `/api/market-overview/themes` | SR | 연결됨 |
 | VI 발동 | `/api/market-overview/vi` | SR | 연결됨 |
-| 파생 카드 | `/api/market-overview/derived` | 없음(`shared-reads.md`: GET이 DB에 씀, PR 14 뒤) | 빈 칸 |
-| 프로 카드 | `/api/market-overview/pro` | 없음 | 빈 칸 |
-| 장중 수급 | `/api/market-overview/flow/intraday` | 없음 | 빈 칸 |
+| 파생 카드 | `/api/market-overview/derived` | SR(공개 정책, 장 마감 뒤 대체 스냅샷은 `api` 프로세스 메모리) | 연결됨 |
+| 프로 카드 | `/api/market-overview/pro` | SR(공개 정책, 공시 레이더는 `TIKK_API_FINANCIAL_DB` 읽기 전용, 대체 스냅샷은 메모리) | 연결됨 |
+| 장중 수급 | `/api/market-overview/flow/intraday` | SR(공용 자료 장중 표본, 대체 스냅샷은 메모리) | 연결됨 |
 | 키움 테마 순환 | `/api/kiwoom-themes`, `/api/kiwoom-themes/{code}` | SR `kiwoom-themes`(운영자 키움 REST, 45초 캐시) | 연결됨 |
 
 ## 9. 히트맵(`heatmap-page`)
@@ -219,7 +219,7 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 - `/api/symbols/{code}/trades`, `trades/older`, `order-book`, `day-summary`, `/api/quotes`
 - `quote-totals`, `quote-depth`, `tick-cvd`, `program-series`, `tape-velocity`, `foreign-broker-series`, `volume-profile`, `fresh-walls`, `micro-events`, `investor-net-shares`, `program-trades`, `brokers`, `brokers/days`
 - 복기 계열 `book-replay/*`, 시초 전 `premarket/*`
-- `fundamentals`, 시장 개요 `derived`·`pro`·`flow/intraday`, `/api/kiwoom-themes*`
+- `fundamentals`, `/api/kiwoom-themes*`(시장 개요 `derived`·`pro`·`flow/intraday`는 14e에서 연결)
 
 ### B. `/api/ws` 실시간 종류를 허브에 더 싣기
 - `program`, `brokers`, `micro` 피드, `feed_ofi`, `feed_after_hours`, `feed_fresh_wall`

@@ -9,7 +9,7 @@ use futures::future::join_all;
 use super::dto::*;
 use super::session::{board_matches_day, is_weekend_observation, observation_day, phase};
 use super::snapshot_store::{PersistParams, SnapshotMetric, SnapshotScope, load_snapshot, persist_snapshot};
-use super::{IndexQuoteSnapshot, overview_source};
+use super::{IndexQuoteSnapshot, OverviewHost, overview_source};
 use crate::api::{self, ApiErrorCode, ExcludeKind, Market, SymbolCode, UnixSeconds};
 use crate::http::{ApiFailure, AppState, SourcePolicy};
 use crate::kiwoom::api::StockQuotes;
@@ -801,8 +801,8 @@ struct DerivedSnapshotSync<'a> {
     latest_bar_day: Option<KstDate>,
 }
 
-async fn apply_derived_snapshots(
-    st: &AppState,
+async fn apply_derived_snapshots<H: OverviewHost + ?Sized>(
+    host: &H,
     ctx: &DerivedSnapshotSync<'_>,
     card: &mut MarketOverviewDerivedCard,
 ) {
@@ -816,8 +816,8 @@ async fn apply_derived_snapshots(
                     let mut to_save = value.clone();
                     to_save.snapshot_day = None;
                     persist_snapshot(
-                        &st.db,
-                        &st.market_overview.snapshot_throttle,
+                        host.overview_snapshots(),
+                        &host.overview_book().snapshot_throttle,
                         PersistParams { metric: SnapshotMetric::VenueShare, scope: scope_key, trading_day: source_day, now, phase: market_phase, force: false },
                         &to_save,
                     )
@@ -829,7 +829,7 @@ async fn apply_derived_snapshots(
             }
         }
         MarketOverviewPart::Failed { error } if error.code == ApiErrorCode::NotPrepared => {
-            if let Some(stored) = load_snapshot::<MarketOverviewVenueShare>(&st.db, SnapshotMetric::VenueShare, scope_key).await {
+            if let Some(stored) = load_snapshot::<MarketOverviewVenueShare>(host.overview_snapshots(), SnapshotMetric::VenueShare, scope_key).await {
                 let mut value = stored.value;
                 value.snapshot_day = Some(api::KstDate(stored.trading_day));
                 card.venue_share = MarketOverviewPart::Ok { value };
@@ -845,8 +845,8 @@ async fn apply_derived_snapshots(
                 let mut to_save = value.clone();
                 to_save.snapshot_day = None;
                 persist_snapshot(
-                    &st.db,
-                    &st.market_overview.snapshot_throttle,
+                    host.overview_snapshots(),
+                    &host.overview_book().snapshot_throttle,
                     PersistParams { metric: SnapshotMetric::Attribution, scope: scope_key, trading_day: source_day, now, phase: market_phase, force: false },
                     &to_save,
                 )
@@ -858,8 +858,8 @@ async fn apply_derived_snapshots(
                 let mut to_save = value.clone();
                 to_save.snapshot_day = None;
                 persist_snapshot(
-                    &st.db,
-                    &st.market_overview.snapshot_throttle,
+                    host.overview_snapshots(),
+                    &host.overview_book().snapshot_throttle,
                     PersistParams { metric: SnapshotMetric::Attribution, scope: scope_key, trading_day: bar_day, now, phase: market_phase, force: false },
                     &to_save,
                 )
@@ -870,7 +870,7 @@ async fn apply_derived_snapshots(
             }
         }
         MarketOverviewPart::Failed { error } if error.code == ApiErrorCode::NotPrepared => {
-            if let Some(stored) = load_snapshot::<MarketOverviewAttribution>(&st.db, SnapshotMetric::Attribution, scope_key).await {
+            if let Some(stored) = load_snapshot::<MarketOverviewAttribution>(host.overview_snapshots(), SnapshotMetric::Attribution, scope_key).await {
                 let mut value = stored.value;
                 value.snapshot_day = Some(api::KstDate(stored.trading_day));
                 card.attribution = MarketOverviewPart::Ok { value };
@@ -1174,16 +1174,33 @@ pub(crate) async fn capture_derived_snapshots(st: &AppState, now: KstTime, force
     }
 }
 
-pub async fn derived(
-    State(st): State<Arc<AppState>>,
+pub(crate) async fn host_store_snapshot<H: OverviewHost + ?Sized>(host: &H) -> Arc<DerivedStoreSnapshot> {
+    match host.overview_screener() {
+        Some(screener) => host.overview_book().derived_ma_cache.snapshot(screener).await,
+        None => Arc::default(),
+    }
+}
+
+pub async fn derived<H: OverviewHost>(
+    State(host): State<Arc<H>>,
     policy: SourcePolicy,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<MarketOverviewDerivedCard>, ApiFailure> {
-    let scope = parse_scope(&query)?;
-    let now = st.clock.now();
+    derived_card(host.as_ref(), policy, &query).await
+}
+
+pub async fn derived_card<H: OverviewHost + ?Sized>(
+    host: &H,
+    policy: SourcePolicy,
+    query: &HashMap<String, String>,
+) -> Result<Json<MarketOverviewDerivedCard>, ApiFailure> {
+    let scope = parse_scope(query)?;
+    let now = host.overview_clock().now();
     let market_phase = phase(now);
-    let store_snapshot = st.market_overview.derived_ma_cache.snapshot(&st.screener).await;
-    let directory = st.symbols.updates().borrow().clone();
+    let shared = host.overview_shared();
+    let operator = host.operator_sources();
+    let store_snapshot = host_store_snapshot(host).await;
+    let directory = host.overview_symbols().updates().borrow().clone();
     let fallback_catalog;
     let catalog = if !store_snapshot.catalog.is_empty() {
         &store_snapshot.catalog
@@ -1196,29 +1213,25 @@ pub async fn derived(
     let today = observation_day(now);
     let expected_day = today.yyyymmdd();
     let weekend = is_weekend_observation(now);
-    let combined = st
-        .shared_data
+    let combined = shared
         .is_ready(DataKind::SnapshotCombined)
-        .then(|| st.shared_data.snapshot_combined.current())
+        .then(|| shared.snapshot_combined.current())
         .flatten()
         .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
-    let krx = st
-        .shared_data
+    let krx = shared
         .is_ready(DataKind::SnapshotKrx)
-        .then(|| st.shared_data.snapshot_krx.current())
+        .then(|| shared.snapshot_krx.current())
         .flatten()
         .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
-    let nxt = st
-        .shared_data
+    let nxt = shared
         .is_ready(DataKind::SnapshotNxt)
-        .then(|| st.shared_data.snapshot_nxt.current())
+        .then(|| shared.snapshot_nxt.current())
         .flatten()
         .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
     let attribution_market = attribution_market_for(scope);
-    let mut overview_index = st
-        .shared_data
+    let mut overview_index = shared
         .is_ready(DataKind::MarketOverview)
-        .then(|| st.shared_data.market_overview.current())
+        .then(|| shared.market_overview.current())
         .flatten()
         .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend))
         .and_then(|board| {
@@ -1229,9 +1242,10 @@ pub async fn derived(
             }
         });
     if resolve_index_quote(attribution_market, combined.as_deref(), krx.as_deref(), overview_index).is_none() {
-        overview_index = resolve_live_index_snapshot(&st, policy, attribution_market, now, Priority::Screen)
-            .await
-            .map(|quote| (quote.level, quote.change_rate));
+        overview_index = match operator {
+            Some(st) => resolve_live_index_snapshot(st, policy, attribution_market, now, Priority::Screen).await.map(|quote| (quote.level, quote.change_rate)),
+            None => None,
+        };
     }
     let mut card = derive_market_snapshot(&DerivedInputs {
         scope,
@@ -1249,23 +1263,26 @@ pub async fn derived(
     if matches!(&card.venue_share, MarketOverviewPart::Failed { error } if error.code == ApiErrorCode::NotPrepared)
         && (scope == MarketOverviewScope::All || !catalog.is_empty())
     {
-        let minute_share = st
-            .shared_data
+        let minute_share = shared
             .is_ready(DataKind::Minute)
-            .then(|| minute_venue_share(&st.shared_data.minutes, catalog, scope))
+            .then(|| minute_venue_share(&shared.minutes, catalog, scope))
             .flatten()
             .filter(|(day, _)| board_matches_day(&day.yyyymmdd(), &expected_day, weekend));
+        let live_share = match (&minute_share, operator) {
+            (None, Some(st)) => live_venue_share(st, policy, catalog, directory.as_deref(), scope, now, Priority::Screen).await,
+            _ => None,
+        };
         if let Some((minute_day, share)) = minute_share {
             card.venue_share = MarketOverviewPart::Ok { value: share };
             venue_source_day_override = Some(minute_day);
-        } else if let Some((fetched_at, share)) = live_venue_share(&st, policy, catalog, directory.as_deref(), scope, now, Priority::Screen).await {
+        } else if let Some((fetched_at, share)) = live_share {
             card.venue_share = MarketOverviewPart::Ok { value: share };
             card.received_at = max_unix(card.received_at, Some(UnixSeconds(fetched_at)));
             venue_source_day_override = Some(today);
         }
     }
     apply_derived_snapshots(
-        &st,
+        host,
         &DerivedSnapshotSync {
             scope,
             now,

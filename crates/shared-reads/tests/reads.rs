@@ -211,7 +211,7 @@ async fn market_overview_cards_come_from_the_board_and_a_missing_card_is_not_pre
 #[tokio::test]
 async fn only_the_shared_read_routes_exist() {
     let h = Harness::start();
-    for path in ["/api/market-overview/derived?market=kospi", "/api/market-overview/pro?market=kospi", "/api/market-overview/flow/intraday?market=kospi", "/api/symbols/005930/fundamentals", "/api/symbols/005930/financials", "/api/screener/status", "/api/etf/funds", "/api/heatmap/board", "/api/bars?symbol=005930&period=1m", "/api/bars/jump?symbol=005930&period=D&date=20261105", "/api/quotes?symbols=005930", "/api/symbols/005930/order-book", "/api/symbols/005930/trades", "/api/kiwoom-themes"] {
+    for path in ["/api/symbols/005930/fundamentals", "/api/symbols/005930/financials", "/api/screener/status", "/api/etf/funds", "/api/heatmap/board", "/api/bars?symbol=005930&period=1m", "/api/bars/jump?symbol=005930&period=D&date=20261105", "/api/quotes?symbols=005930", "/api/symbols/005930/order-book", "/api/symbols/005930/trades", "/api/kiwoom-themes"] {
         assert_eq!(h.get(path).await.0, 404, "{path}");
     }
 }
@@ -581,4 +581,130 @@ async fn kiwoom_themes_need_the_operator_kiwoom_key_and_quote_minutes_read_the_s
     let (status, depth) = h.get("/api/symbols/005930/quote-depth?period=1m&from=2026-11-09&to=2026-11-09").await;
     assert_eq!(status, 200, "{depth}");
     assert_eq!(depth["points"], json!([]));
+}
+
+const ONE_DAY_SECS: i64 = 24 * 60 * 60;
+
+fn overview_harness() -> (Harness, Clock) {
+    let dir = work_dir();
+    let moving = clock();
+    let reads = Reads::new(&config(dir.path()), moving.clone()).unwrap();
+    let app = reads.router(None);
+    (Harness { reads, app, dir }, moving)
+}
+
+fn files_under(dir: &Path) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    let mut pending = vec![dir.to_owned()];
+    while let Some(folder) = pending.pop() {
+        for entry in std::fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                found.push(path);
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+fn venue_row(code: &str, traded_million_won: u64) -> server::shared_data::SnapshotRow {
+    server::shared_data::SnapshotRow { traded_million_won, ..snapshot_row(code, 71_000, 70_000) }
+}
+
+fn write_venue_snapshot(dir: &Path, kind: DataKind, rows: Vec<server::shared_data::SnapshotRow>) {
+    let body = server::shared_data::SnapshotBody { closing: false, requested: u32::try_from(rows.len()).unwrap(), missing: 0, stocks: rows, indices: Vec::new() };
+    write_snapshot_at(data_path(dir, kind, DAY, "json"), header(kind), body).unwrap();
+}
+
+fn write_samples(dir: &Path) {
+    let investors = server::market_overview::Sample { at: at(DAY, 9, 58).unix(), received_at: RECEIVED_AT, market: server::api::Market::Kospi, value: server::market_overview::SampleValue::Investors { individual_eok: -120, foreign_eok: 80, institution_eok: 40 } };
+    let program = server::market_overview::Sample { at: at(DAY, 9, 59).unix(), received_at: RECEIVED_AT + 60, market: server::api::Market::Kospi, value: server::market_overview::SampleValue::Program { arbitrage_million_won: None, non_arbitrage_million_won: None, total_million_won: 25_000 } };
+    let folder = dir.join(server::shared_data::SAMPLES_FOLDER);
+    std::fs::create_dir_all(&folder).unwrap();
+    let lines: String = [investors, program].iter().map(|sample| format!("{}\n", serde_json::to_string(sample).unwrap())).collect();
+    std::fs::write(folder.join(format!("{DAY}.jsonl")), lines).unwrap();
+}
+
+fn part_not_prepared(part: &Value) -> bool {
+    part["status"] == "failed" && part["error"]["code"] == "not_prepared"
+}
+
+#[tokio::test]
+async fn intraday_flow_comes_from_shared_samples_and_falls_back_to_the_in_memory_snapshot() {
+    let (h, moving) = overview_harness();
+    h.refresh().await;
+    let (status, empty) = h.get("/api/market-overview/flow/intraday?market=kospi").await;
+    assert_eq!(status, 200, "{empty}");
+    assert_eq!((empty["points"].as_array().map(Vec::len), empty["day"].as_str(), empty.get("snapshotDay")), (Some(0), Some("2026-11-09"), None), "{empty}");
+    assert_eq!(h.get("/api/market-overview/flow/intraday").await.0, 400);
+    write_samples(h.shared());
+    h.refresh().await;
+    let inputs = files_under(h.shared());
+    let (status, flow) = h.get("/api/market-overview/flow/intraday?market=kospi").await;
+    assert_eq!(status, 200, "{flow}");
+    assert_eq!(flow["points"], json!([{"at": at(DAY, 9, 58).unix(), "individualEok": -120, "foreignEok": 80, "institutionEok": 40, "programEok": null}, {"at": at(DAY, 9, 59).unix(), "individualEok": null, "foreignEok": null, "institutionEok": null, "programEok": 250.0}]), "{flow}");
+    assert_eq!((flow["context"]["receivedAt"].as_i64(), flow["context"]["source"].as_str()), (Some(RECEIVED_AT + 60), Some("kiwoom")), "{flow}");
+    assert_eq!(h.get("/api/market-overview/flow/intraday?market=kosdaq").await.1["points"], json!([]));
+    moving.jump(ONE_DAY_SECS);
+    let (status, kept) = h.get("/api/market-overview/flow/intraday?market=kospi").await;
+    assert_eq!(status, 200, "{kept}");
+    assert_eq!((kept["snapshotDay"].as_str(), kept["day"].as_str()), (Some("2026-11-09"), Some("2026-11-09")), "{kept}");
+    assert_eq!(kept["points"], flow["points"]);
+    assert_eq!(files_under(h.shared()), inputs, "공용 읽기는 스냅샷을 디스크에 쓰지 않는다");
+}
+
+#[tokio::test]
+async fn derived_card_reads_the_venue_snapshots_and_keeps_the_last_share_in_memory() {
+    let (h, moving) = overview_harness();
+    h.refresh().await;
+    let (status, before) = h.get("/api/market-overview/derived?scope=all").await;
+    assert_eq!(status, 200, "{before}");
+    assert!(part_not_prepared(&before["histogram"]) && part_not_prepared(&before["venueShare"]) && part_not_prepared(&before["attribution"]), "{before}");
+    write_symbols(h.shared());
+    write_snapshot(h.shared(), vec![snapshot_row("005930", 71_000, 70_000), snapshot_row("000660", 99_000, 100_000)]);
+    write_venue_snapshot(h.shared(), DataKind::SnapshotKrx, vec![venue_row("005930", 30_000), venue_row("000660", 50_000)]);
+    write_venue_snapshot(h.shared(), DataKind::SnapshotNxt, vec![venue_row("005930", 20_000)]);
+    h.refresh().await;
+    let inputs = files_under(h.shared());
+    let (status, card) = h.get("/api/market-overview/derived?scope=all").await;
+    assert_eq!(status, 200, "{card}");
+    assert_eq!((card["scope"].as_str(), card["histogram"]["status"].as_str(), card["receivedAt"].as_i64()), (Some("all"), Some("ok"), Some(RECEIVED_AT)), "{card}");
+    let share = &card["venueShare"];
+    assert_eq!((share["status"].as_str(), share["value"]["krxTradeValueEok"].as_f64(), share["value"]["nxtTradeValueEok"].as_f64()), (Some("ok"), Some(800.0), Some(200.0)), "{card}");
+    assert_eq!(share["value"].get("snapshotDay"), None, "{card}");
+    assert_eq!(h.get("/api/market-overview/derived?scope=nyse").await.0, 400);
+    moving.jump(ONE_DAY_SECS);
+    let (status, next_day) = h.get("/api/market-overview/derived?scope=all").await;
+    assert_eq!(status, 200, "{next_day}");
+    let kept = &next_day["venueShare"];
+    assert_eq!((kept["status"].as_str(), kept["value"]["krxTradeValueEok"].as_f64(), kept["value"]["snapshotDay"].as_str()), (Some("ok"), Some(800.0), Some("2026-11-09")), "{next_day}");
+    assert_eq!(files_under(h.shared()), inputs, "공용 읽기는 스냅샷을 디스크에 쓰지 않는다");
+}
+
+#[tokio::test]
+async fn pro_card_builds_session_dna_from_shared_samples_and_needs_no_broker() {
+    let (h, moving) = overview_harness();
+    h.refresh().await;
+    let (status, before) = h.get("/api/market-overview/pro?scope=kospi").await;
+    assert_eq!(status, 200, "{before}");
+    for part in ["rrg", "sessionDna", "brokerBook", "disclosures"] {
+        assert!(part_not_prepared(&before[part]), "{part}: {before}");
+    }
+    write_symbols(h.shared());
+    write_samples(h.shared());
+    h.refresh().await;
+    let inputs = files_under(h.shared());
+    let (status, card) = h.get("/api/market-overview/pro?scope=kospi").await;
+    assert_eq!(status, 200, "{card}");
+    assert_eq!((card["scope"].as_str(), card["sessionDna"]["status"].as_str(), card["sessionDna"]["value"]["day"].as_str()), (Some("kospi"), Some("ok"), Some("2026-11-09")), "{card}");
+    assert!(part_not_prepared(&card["brokerBook"]) && part_not_prepared(&card["disclosures"]), "{card}");
+    assert_eq!(h.get("/api/market-overview/pro?scope=nyse").await.0, 400);
+    moving.jump(ONE_DAY_SECS);
+    let (status, next_day) = h.get("/api/market-overview/pro?scope=kospi").await;
+    assert_eq!(status, 200, "{next_day}");
+    assert_eq!((next_day["sessionDna"]["status"].as_str(), next_day["sessionDna"]["value"]["snapshotDay"].as_str()), (Some("ok"), Some("2026-11-09")), "{next_day}");
+    assert_eq!(files_under(h.shared()), inputs, "공용 읽기는 스냅샷을 디스크에 쓰지 않는다");
 }

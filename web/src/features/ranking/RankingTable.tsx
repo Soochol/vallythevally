@@ -3,6 +3,7 @@ import type { Ranking } from "../../api/generated/Ranking";
 import type { RankingRow } from "../../api/generated/RankingRow";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { LIST_COLUMN_GAP, LIST_EDGE, RateBadge, listRowFill } from "../list/listRow";
+import { NarrowHiddenNote } from "../list/NarrowHidden";
 import { useFitted } from "../list/useFitted";
 import { useListCursor } from "../list/useListCursor";
 import { type Column, RANK_WIDTH, columnsFor, fitRankingColumns, placesOf } from "./rankingColumns";
@@ -35,7 +36,7 @@ function ValueCell({ column, row }: { column: Column; row: RankingRow }) {
 export function RankingTable({ ranking, rows, cursor, watched, onChoose, onOpenInCell, onCursor, onNearEnd, scroller }: Props) {
   const all = useMemo(() => columnsFor(ranking), [ranking]);
   const fit = useCallback((chosen: readonly Column[], width: number) => fitRankingColumns(ranking.kind, chosen, width), [ranking.kind]);
-  const columns = useFitted(scroller, all, fit);
+  const { shown: columns, hidden } = useFitted(scroller, all, fit);
   const table = useRef<HTMLTableElement>(null);
   const [menu, setMenu] = useState<RankingMenuState | null>(null);
   const menuRow = menu && rows.find((row) => row.code === menu.code);
@@ -76,7 +77,7 @@ export function RankingTable({ ranking, rows, cursor, watched, onChoose, onOpenI
         <thead>
           <tr>
             <th scope="col" className="rk-rank">#</th>
-            <th scope="col" className="rk-name">종목</th>
+            <th scope="col" className="rk-name">종목<NarrowHiddenNote labels={hidden.map((c) => c.label)} /></th>
             {columns.map((c) => (
               <th key={c.key} scope="col" className="rk-num" title={c.label}>{c.label}</th>
             ))}
@@ -104,7 +105,7 @@ export function RankingTable({ ranking, rows, cursor, watched, onChoose, onOpenI
                   {places && <small className={`rk-tone-${places.tone}`} data-testid="ranking-places">{places.text}</small>}
                 </td>
                 <td className="rk-name">
-                  <b title={`${row.name} ${row.code}`}>{row.name}</b>
+                  <b title={[`${row.name} ${row.code}`, ...hidden.map((c) => `${c.label} ${c.cell(row).text}`)].join("\n")}>{row.name}</b>
                 </td>
                 {columns.map((c) => (
                   <td key={c.key} data-col={c.key} className={`rk-num ${c.rate ? "" : `rk-tone-${c.cell(row).tone}`}`}>

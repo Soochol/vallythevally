@@ -328,7 +328,7 @@ const HEADER_FIT_SPECS: readonly { readonly kind: WindowKind; readonly window: L
   { kind: "brokers", window: { id: "brokers", link: null, kind: "brokers" }, headSelector: '[data-testid="brokers-window"] .mw-head' },
 ];
 
-test("창 뿌리는 inline-size 컨테이너이며 기본 창 머리는 minSize.w 폭에서 가로 넘침이 없다", async ({ page, scenario }) => {
+test("창 뿌리는 win 크기 컨테이너이며 기본 창 머리는 minSize.w 폭에서 가로 넘침이 없다", async ({ page, scenario }) => {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [CHART, ...HEADER_FIT_SPECS.map((spec) => spec.window)];
   scenario.documents.saveLayout({
@@ -344,7 +344,7 @@ test("창 뿌리는 inline-size 컨테이너이며 기본 창 머리는 minSize.
     const minW = WINDOW_KINDS[spec.kind].minSize.w;
     const host = page.locator(`[role=tabpanel][data-window-id="${spec.window.id}"] .dock-window-host`);
     await expect(host).toBeVisible();
-    expect(await host.evaluate((el) => getComputedStyle(el).containerType), spec.kind).toBe("inline-size");
+    expect(await host.evaluate((el) => [getComputedStyle(el).containerName, getComputedStyle(el).containerType]), spec.kind).toEqual(["win", "size"]);
     const head = page.locator(spec.headSelector);
     await expect(head).toBeVisible();
     const overflowPx = await head.evaluate((el, width) => {
