@@ -214,6 +214,7 @@ pub enum BacktestExitReason {
     TakeProfit,
     TrailingStop,
     TimeStop,
+    Rebalance,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -470,6 +471,7 @@ fn result_of(generation: u64, strategy: &Strategy, report: backtest::Report, sto
                 Some(backtest::ExitReason::TakeProfit) => (Some(BacktestExitReason::TakeProfit), None),
                 Some(backtest::ExitReason::TrailingStop) => (Some(BacktestExitReason::TrailingStop), None),
                 Some(backtest::ExitReason::TimeStop) => (Some(BacktestExitReason::TimeStop), None),
+                Some(backtest::ExitReason::Rebalance) => (Some(BacktestExitReason::Rebalance), None),
             };
             BacktestTrade {
                 code: t.code.clone(),

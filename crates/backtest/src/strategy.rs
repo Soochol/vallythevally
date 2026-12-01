@@ -4,7 +4,7 @@ use std::fmt;
 use script::exec::{Bars, Column, Evaluation, ExecError};
 use script::graph::{ExprId, ParamId};
 use script::plan::{CrossKind, CrossNode, Plan};
-use script::program::{Action, Period, Program, Sizing};
+use script::program::{Action, Every, Period, Program, Sizing};
 
 use crate::input::{Date, Stock};
 
@@ -12,6 +12,20 @@ use crate::input::{Date, Stock};
 pub enum Size {
     Equal,
     Fraction(f64),
+    Risk(f64),
+    Volatility(f64),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AddRule {
+    pub size: f64,
+    pub max_adds: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TakeLevel {
+    pub pct: f64,
+    pub portion: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -35,11 +49,13 @@ pub struct Rules {
     pub max_positions: usize,
     pub size: Size,
     pub stop_loss: Option<f64>,
-    pub take_profit: Option<f64>,
+    pub take_profit: Vec<TakeLevel>,
     pub trailing_stop: Option<f64>,
     pub time_stop: Option<usize>,
     pub costs: Costs,
     pub universe: Option<Universe>,
+    pub add: Option<AddRule>,
+    pub rebalance: Option<Every>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -114,6 +130,9 @@ pub struct Signals {
     pub entry: Vec<bool>,
     pub rank: Option<Vec<f64>>,
     pub exits: Vec<Exit>,
+    pub add: Option<Vec<bool>>,
+    pub sizing: Option<Vec<f64>>,
+    pub hold: Option<Vec<bool>>,
 }
 
 pub struct Strategy {
@@ -126,6 +145,9 @@ pub struct Strategy {
     exits: Vec<(ExprId, Option<String>)>,
     filter: Option<ExprId>,
     cross: Vec<CrossNode>,
+    add_when: Option<ExprId>,
+    sizing: Option<ExprId>,
+    hold: Option<ExprId>,
 }
 
 fn prepared<'p, 'b>(program: &'p Program, plan: &'p Plan, bars: Bars<'b>, frames: &[FrameInput<'b>], params: &[(ParamId, f64)]) -> Result<Evaluation<'p, 'b>, ExecError> {
@@ -163,13 +185,16 @@ impl Strategy {
             max_positions: 10,
             size: Size::Equal,
             stop_loss: None,
-            take_profit: None,
+            take_profit: Vec::new(),
             trailing_stop: None,
             time_stop: None,
             costs: Costs { commission: 0.015 / 100.0, slippage: 0.1 / 100.0, tax: 0.0 },
             universe: None,
+            add: None,
+            rebalance: None,
         };
         let mut filter = None;
+        let (mut add_when, mut sizing, mut hold) = (None, None, None);
         let mut entry = None;
         let mut rank = None;
         let mut exits = Vec::new();
@@ -200,13 +225,29 @@ impl Strategy {
                             }
                             Size::Fraction(f)
                         }
+                        Sizing::Risk { pct, per_share } => {
+                            sizing = Some(*per_share);
+                            Size::Risk(percent("`size_risk`의 `risk_pct`", number(*pct))?)
+                        }
+                        Sizing::Volatility { target, volatility } => {
+                            sizing = Some(*volatility);
+                            Size::Volatility(percent("`size_volatility`의 `target`", number(*target)).or_else(|_| {
+                                let t = number(*target);
+                                if t.is_finite() && t > 0.0 { Ok(t / 100.0) } else { Err(StrategyError::BadValue { what: "`size_volatility`의 `target`", value: t }) }
+                            })?)
+                        }
                     };
                 }
                 Action::Sell { when, label } => exits.push((*when, label.clone())),
                 Action::StopLoss { pct } => rules.stop_loss = Some(percent("`stop_loss`", number(*pct))?),
-                Action::TakeProfit { pct } => {
+                Action::TakeProfit { pct, portion } => {
                     let level = percent("`take_profit`", number(*pct))?;
-                    rules.take_profit = Some(rules.take_profit.map_or(level, |t: f64| t.min(level)));
+                    let portion = number(*portion);
+                    if !(portion > 0.0 && portion <= 1.0) {
+                        return Err(StrategyError::BadValue { what: "`take_profit`의 `portion`", value: portion });
+                    }
+                    rules.take_profit.push(TakeLevel { pct: level, portion });
+                    rules.take_profit.sort_by(|a, b| a.pct.total_cmp(&b.pct));
                 }
                 Action::TrailingStop { pct } => rules.trailing_stop = Some(percent("`trailing_stop`", number(*pct))?),
                 Action::TimeStop { bars } => {
@@ -220,6 +261,18 @@ impl Strategy {
                     rules.costs = Costs { commission: number(*commission) / 100.0, slippage: number(*slippage) / 100.0, tax: number(*tax) / 100.0 };
                 }
                 Action::Plot { .. } => {}
+                Action::AddPosition { when, size, max_adds } => {
+                    let (size, adds) = (number(*size), number(*max_adds));
+                    if !(size > 0.0 && size.is_finite() && adds.fract() == 0.0 && adds >= 1.0) {
+                        return Err(StrategyError::BadValue { what: "`add_position`", value: size });
+                    }
+                    add_when = Some(*when);
+                    rules.add = Some(AddRule { size, max_adds: adds as usize });
+                }
+                Action::Rebalance { every, hold: keep } => {
+                    rules.rebalance = Some(*every);
+                    hold = Some(*keep);
+                }
                 Action::Universe { markets, exclude, filter: condition } => {
                     rules.universe = Some(Universe { markets: markets.clone(), exclude: exclude.clone() });
                     filter = *condition;
@@ -232,7 +285,7 @@ impl Strategy {
         let entry = entry.ok_or(StrategyError::NoBuy)?;
         drop(scalars);
         let cross = plan.cross_nodes(&program);
-        Ok(Strategy { program, plan, params: params.to_vec(), rules, entry, rank, exits, filter, cross })
+        Ok(Strategy { program, plan, params: params.to_vec(), rules, entry, rank, exits, filter, cross, add_when, sizing, hold })
     }
 
     pub fn canonical(&self) -> String {
@@ -246,7 +299,7 @@ impl Strategy {
             described
         };
         let exits: Vec<(String, Option<&String>)> = self.exits.iter().map(|(id, label)| (text(*id), label.as_ref())).collect();
-        format!("{:?}|{}|{:?}|{:?}|{:?}", self.rules, text(self.entry), self.rank.map(text), exits, self.filter.map(text))
+        format!("{:?}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}", self.rules, text(self.entry), self.rank.map(text), exits, self.filter.map(text), self.add_when.map(text), self.sizing.map(text), self.hold.map(text))
     }
 
     pub fn param_values(&self) -> Vec<f64> {
@@ -358,6 +411,13 @@ impl Strategy {
             Some(Column::Bool(b)) => Some(vec![*b; len]),
             _ => None,
         });
+        let condition = |id: ExprId| match evaluation.column(id) {
+            Some(Column::Condition(v)) => v.clone(),
+            Some(Column::Bool(b)) => vec![*b; len],
+            _ => vec![false; len],
+        };
+        let add = self.add_when.map(condition);
+        let hold = self.hold.map(condition);
         let mut remaining: HashMap<ExprId, usize> = HashMap::new();
         for id in std::iter::once(self.entry).chain(self.exits.iter().map(|(id, _)| *id)) {
             *remaining.entry(id).or_default() += 1;
@@ -382,11 +442,13 @@ impl Strategy {
             entry.iter_mut().zip(allowed).for_each(|(e, a)| *e &= *a);
         }
         let exits = self.exits.iter().map(|(id, label)| Exit { when: truth(*id), label: label.clone() }).collect();
-        let rank = self.rank.map(|id| match evaluation.column(id) {
+        let series = |id: ExprId| match evaluation.column(id) {
             Some(Column::Series(v)) => v.clone(),
             Some(Column::Number(n)) => vec![*n; len],
             _ => vec![f64::NAN; len],
-        });
-        Signals { entry, rank, exits }
+        };
+        let rank = self.rank.map(series);
+        let sizing = self.sizing.map(series);
+        Signals { entry, rank, exits, add, sizing, hold }
     }
 }

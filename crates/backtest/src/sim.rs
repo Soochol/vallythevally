@@ -1,3 +1,5 @@
+use script::program::Every;
+
 use crate::input::{Date, PriceBars};
 use crate::strategy::{Rules, Signals, Size};
 
@@ -8,6 +10,7 @@ pub enum ExitReason {
     TakeProfit,
     TrailingStop,
     TimeStop,
+    Rebalance,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -57,6 +60,20 @@ struct Position {
     peak: f64,
     bars_held: usize,
     pending: Option<ExitReason>,
+    first_quantity: u64,
+    adds: usize,
+    pending_add: bool,
+    taken: Vec<bool>,
+}
+
+enum Order {
+    Budget(f64),
+    Shares(u64),
+}
+
+enum Event {
+    Full(ExitReason),
+    Part(usize),
 }
 
 pub struct Market<B> {
@@ -71,19 +88,55 @@ struct Book<'r> {
 }
 
 impl Book<'_> {
-    fn buy(&mut self, code: &str, date: Date, open: f64, budget: f64) -> Option<(usize, f64, u64)> {
+    fn shares(&self, open: f64, order: Order) -> Option<(f64, u64)> {
         let costs = self.rules.costs;
         let price = open * (1.0 + costs.slippage);
-        let budget = budget.min(self.cash);
-        let quantity = (budget / (price * (1.0 + costs.commission))).floor();
-        if quantity.is_nan() || quantity < 1.0 {
+        let unit = price * (1.0 + costs.commission);
+        let affordable = (self.cash / unit).floor();
+        let wanted = match order {
+            Order::Budget(budget) => (budget.min(self.cash) / unit).floor(),
+            Order::Shares(shares) => (shares as f64).min(affordable),
+        };
+        if wanted.is_nan() || wanted < 1.0 {
             return None;
         }
-        let paid = quantity * price * (1.0 + costs.commission);
+        Some((price, wanted as u64))
+    }
+
+    fn buy(&mut self, code: &str, date: Date, open: f64, order: Order) -> Option<(usize, f64, u64)> {
+        let (price, quantity) = self.shares(open, order)?;
+        let paid = quantity as f64 * price * (1.0 + self.rules.costs.commission);
         self.cash -= paid;
-        let quantity = quantity as u64;
         self.trades.push(Trade { code: code.to_string(), entry_date: date, entry_price: price, quantity, paid, exit_date: None, exit_price: None, received: 0.0, reason: None, bars_held: 0 });
         Some((self.trades.len() - 1, price, quantity))
+    }
+
+    fn add(&mut self, position: &mut Position, open: f64, shares: u64) -> bool {
+        let Some((price, quantity)) = self.shares(open, Order::Shares(shares)) else { return false };
+        let paid = quantity as f64 * price * (1.0 + self.rules.costs.commission);
+        self.cash -= paid;
+        let total = position.quantity + quantity;
+        position.entry = (position.entry * position.quantity as f64 + price * quantity as f64) / total as f64;
+        position.quantity = total;
+        let trade = &mut self.trades[position.trade];
+        trade.paid += paid;
+        trade.quantity = total;
+        trade.entry_price = position.entry;
+        true
+    }
+
+    fn sell_part(&mut self, position: &mut Position, quantity: u64, date: Date, raw: f64, bars_held: usize) {
+        let costs = self.rules.costs;
+        let price = raw * (1.0 - costs.slippage);
+        let received = quantity as f64 * price * (1.0 - costs.commission - costs.tax);
+        self.cash += received;
+        let open = &mut self.trades[position.trade];
+        let paid = open.paid * quantity as f64 / position.quantity as f64;
+        open.paid -= paid;
+        open.quantity -= quantity;
+        let part = Trade { code: open.code.clone(), entry_date: open.entry_date, entry_price: position.entry, quantity, paid, exit_date: Some(date), exit_price: Some(price), received, reason: Some(ExitReason::TakeProfit), bars_held };
+        self.trades.push(part);
+        position.quantity -= quantity;
     }
 
     fn sell(&mut self, position: &Position, date: Date, raw: f64, reason: ExitReason, bars_held: usize) {
@@ -109,32 +162,65 @@ fn protective(rules: &Rules, position: &Position) -> Option<(f64, ExitReason)> {
     }
 }
 
-fn intrabar(rules: &Rules, position: &Position, open: f64, high: f64, low: f64, gap: bool) -> Option<(f64, ExitReason)> {
+fn intrabar(rules: &Rules, position: &Position, open: f64, high: f64, low: f64, gap: bool) -> Vec<(f64, Event)> {
     let stop = protective(rules, position);
-    let take = rules.take_profit.map(|pct| position.entry * (1.0 + pct));
+    if let Some((level, reason)) = &stop
+        && gap
+        && open <= *level
+    {
+        return vec![(open, Event::Full(reason.clone()))];
+    }
+    let levels: Vec<(usize, f64)> = rules.take_profit.iter().enumerate().filter(|(k, _)| !position.taken[*k]).map(|(k, t)| (k, position.entry * (1.0 + t.pct))).collect();
+    let mut events = Vec::new();
     if gap {
-        if let Some((level, reason)) = &stop
-            && open <= *level
-        {
-            return Some((open, reason.clone()));
-        }
-        if let Some(level) = take
-            && open >= level
-        {
-            return Some((open, ExitReason::TakeProfit));
-        }
+        events.extend(levels.iter().filter(|(_, level)| open >= *level).map(|&(k, _)| (open, Event::Part(k))));
+    }
+    if !events.is_empty() {
+        return events;
     }
     if let Some((level, reason)) = stop
         && low <= level
     {
-        return Some((level, reason));
+        return vec![(level, Event::Full(reason))];
     }
-    if let Some(level) = take
-        && high >= level
-    {
-        return Some((level, ExitReason::TakeProfit));
+    levels.into_iter().filter(|(_, level)| high >= *level).map(|(k, level)| (level, Event::Part(k))).collect()
+}
+
+fn settle(book: &mut Book, rules: &Rules, position: &mut Position, date: Date, events: Vec<(f64, Event)>, bars_held: usize) -> bool {
+    for (price, event) in events {
+        match event {
+            Event::Full(reason) => {
+                book.sell(position, date, price, reason, bars_held);
+                return true;
+            }
+            Event::Part(k) => {
+                position.taken[k] = true;
+                let portion = rules.take_profit[k].portion;
+                let quantity = if portion >= 1.0 { position.quantity } else { (position.quantity as f64 * portion).floor() as u64 };
+                if quantity >= position.quantity {
+                    book.sell(position, date, price, ExitReason::TakeProfit, bars_held);
+                    return true;
+                }
+                if quantity > 0 {
+                    book.sell_part(position, quantity, date, price, bars_held);
+                }
+            }
+        }
     }
-    None
+    false
+}
+
+fn bucket(every: Every, date: Date) -> i64 {
+    match every {
+        Every::Weekly => (date.ordinal() + 3).div_euclid(7),
+        Every::Monthly => i64::from(date.year()) * 12 + i64::from(date.month()),
+        Every::Quarterly => i64::from(date.year()) * 4 + i64::from((date.month() - 1) / 3),
+    }
+}
+
+fn period_ends(rules: &Rules, calendar: &[Date]) -> Vec<bool> {
+    let Some(every) = rules.rebalance else { return vec![false; calendar.len()] };
+    (0..calendar.len()).map(|d| calendar.get(d + 1).is_some_and(|next| bucket(every, *next) != bucket(every, calendar[d]))).collect()
 }
 
 fn entry_buckets<B: PriceBars>(markets: &[Market<B>], first: usize, last: usize) -> Vec<Vec<(usize, usize)>> {
@@ -163,6 +249,7 @@ pub(crate) fn simulate<B: PriceBars>(rules: &Rules, calendar: &[Date], markets: 
     let mut touched: Vec<usize> = Vec::new();
     let mut out = Simulation { dates: Vec::new(), equity: Vec::new(), cash: Vec::new(), holdings: Vec::new(), trades: Vec::new() };
     let mut equity = rules.capital;
+    let ends = period_ends(rules, calendar);
     for (day, &date) in calendar.iter().enumerate().take(last).skip(first) {
         if (day - first).is_multiple_of(64) && should_stop() {
             return None;
@@ -177,23 +264,35 @@ pub(crate) fn simulate<B: PriceBars>(rules: &Rules, calendar: &[Date], markets: 
         positions.retain_mut(|position| {
             let Some(i) = bar_today(position).filter(|&i| markets[position.stock].bars.volume(i) > 0.0) else { return true };
             let stock = &markets[position.stock].bars;
-            let exit = match position.pending.take() {
-                Some(reason) => Some((stock.open(i), reason)),
+            let events = match position.pending.take() {
+                Some(reason) => vec![(stock.open(i), Event::Full(reason))],
                 None => intrabar(rules, position, stock.open(i), stock.high(i), stock.low(i), true),
             };
-            match exit {
-                Some((price, reason)) => {
-                    book.sell(position, date, price, reason, position.bars_held);
-                    held[position.stock] = false;
-                    exited[position.stock] = true;
-                    touched.push(position.stock);
-                    false
-                }
-                None => true,
+            let bars_held = position.bars_held;
+            if settle(&mut book, rules, position, date, events, bars_held) {
+                held[position.stock] = false;
+                exited[position.stock] = true;
+                touched.push(position.stock);
+                return false;
             }
+            true
         });
+        if let Some(add) = rules.add {
+            for position in &mut positions {
+                if !position.pending_add {
+                    continue;
+                }
+                let Some(i) = bar_today(position).filter(|&i| markets[position.stock].bars.volume(i) > 0.0) else { continue };
+                position.pending_add = false;
+                let shares = (position.first_quantity as f64 * add.size).floor() as u64;
+                if shares >= 1 && book.add(position, markets[position.stock].bars.open(i), shares) {
+                    position.adds += 1;
+                }
+            }
+        }
+        let rebalancing = rules.rebalance.is_none() || (day > first && ends[day - 1]);
         let free = rules.max_positions.saturating_sub(positions.len());
-        let mut candidates: Vec<(usize, usize)> = if free == 0 { Vec::new() } else { buckets[day - first].iter().copied().filter(|&(s, _)| !held[s] && !exited[s]).collect() };
+        let mut candidates: Vec<(usize, usize)> = if free == 0 || !rebalancing { Vec::new() } else { buckets[day - first].iter().copied().filter(|&(s, _)| !held[s] && !exited[s]).collect() };
         let rank = |&(s, i): &(usize, usize)| markets[s].signals.rank.as_ref().map_or(0.0, |r| if r[i - 1].is_nan() { f64::NEG_INFINITY } else { r[i - 1] });
         candidates.sort_by(|a, b| rank(b).total_cmp(&rank(a)).then_with(|| markets[a.0].bars.code().cmp(markets[b.0].bars.code())));
         for (s, i) in candidates {
@@ -201,15 +300,29 @@ pub(crate) fn simulate<B: PriceBars>(rules: &Rules, calendar: &[Date], markets: 
                 break;
             }
             let stock = &markets[s].bars;
-            let budget = match rules.size {
-                Size::Equal => equity / rules.max_positions as f64,
-                Size::Fraction(f) => equity * f,
+            let sized = markets[s].signals.sizing.as_ref().map_or(f64::NAN, |v| v[i - 1]);
+            let order = match rules.size {
+                Size::Equal => Order::Budget(equity / rules.max_positions as f64),
+                Size::Fraction(f) => Order::Budget(equity * f),
+                Size::Risk(pct) => {
+                    let shares = (equity * pct / sized).floor();
+                    if !(shares.is_finite() && shares >= 1.0) {
+                        continue;
+                    }
+                    Order::Shares(shares as u64)
+                }
+                Size::Volatility(target) => {
+                    let annual = sized * rules.periods_per_year().sqrt();
+                    if !(annual.is_finite() && annual > 0.0) {
+                        continue;
+                    }
+                    Order::Budget(equity / rules.max_positions as f64 * (target * 100.0 / annual).min(1.0))
+                }
             };
-            let Some((trade, price, quantity)) = book.buy(stock.code(), date, stock.open(i), budget) else { continue };
-            let mut position = Position { stock: s, next: i, last_close: stock.close(i), trade, entry: price, quantity, peak: price, bars_held: 0, pending: None };
-            if let Some((level, reason)) = intrabar(rules, &position, stock.open(i), stock.high(i), stock.low(i), false) {
-                position.bars_held = 1;
-                book.sell(&position, date, level, reason, 1);
+            let Some((trade, price, quantity)) = book.buy(stock.code(), date, stock.open(i), order) else { continue };
+            let mut position = Position { stock: s, next: i, last_close: stock.close(i), trade, entry: price, quantity, peak: price, bars_held: 0, pending: None, first_quantity: quantity, adds: 0, pending_add: false, taken: vec![false; rules.take_profit.len()] };
+            let events = intrabar(rules, &position, stock.open(i), stock.high(i), stock.low(i), false);
+            if settle(&mut book, rules, &mut position, date, events, 1) {
                 exited[s] = true;
                 touched.push(s);
                 continue;
@@ -231,6 +344,15 @@ pub(crate) fn simulate<B: PriceBars>(rules: &Rules, calendar: &[Date], markets: 
             }
             if position.pending.is_none() && rules.time_stop.is_some_and(|n| position.bars_held >= n) {
                 position.pending = Some(ExitReason::TimeStop);
+            }
+            if position.pending.is_none() && ends[day] && market.signals.hold.as_ref().is_some_and(|h| !h[i]) {
+                position.pending = Some(ExitReason::Rebalance);
+            }
+            if position.pending.is_none()
+                && rules.add.is_some_and(|add| position.adds < add.max_adds)
+                && market.signals.add.as_ref().is_some_and(|a| a[i])
+            {
+                position.pending_add = true;
             }
             book.trades[position.trade].bars_held = position.bars_held;
         }

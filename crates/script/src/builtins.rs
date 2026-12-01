@@ -257,8 +257,8 @@ pub(crate) const NOT_YET_SERIES: [&str; 6] = ["kospi", "kosdaq", "program_net", 
 
 pub(crate) const TF: &str = "tf";
 
-pub(crate) const NOT_YET_FUNCTIONS: [&str; 27] = [
-    "add_position", "size_risk", "size_volatility", "rebalance", "fills", "obv", "mfi", "vwap_n", "cci", "williams_r", "adx", "di_plus", "di_minus", "keltner_upper", "keltner_mid", "keltner_lower", "donchian_upper", "donchian_mid", "donchian_lower", "gap_up", "gap_down", "body", "upper_wick", "lower_wick", "zscore", "correlation", "beta",
+pub(crate) const NOT_YET_FUNCTIONS: [&str; 23] = [
+    "fills", "obv", "mfi", "vwap_n", "cci", "williams_r", "adx", "di_plus", "di_minus", "keltner_upper", "keltner_mid", "keltner_lower", "donchian_upper", "donchian_mid", "donchian_lower", "gap_up", "gap_down", "body", "upper_wick", "lower_wick", "zscore", "correlation", "beta",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -273,6 +273,8 @@ pub enum StrategyFunction {
     Costs,
     Plot,
     Universe,
+    AddPosition,
+    Rebalance,
 }
 
 pub const UNIVERSE_MARKETS: [&str; 2] = ["kospi", "kosdaq"];
@@ -280,7 +282,7 @@ pub const UNIVERSE_KINDS: [&str; 7] = ["etf", "etn", "spac", "reit", "preferred"
 pub const STATUS_KINDS: [&str; 7] = ["managed", "investment_caution_alert", "investment_warning", "investment_danger", "investment_caution", "short_term_overheated", "trading_halted"];
 
 impl StrategyFunction {
-    pub const ALL: [StrategyFunction; 10] = [
+    pub const ALL: [StrategyFunction; 12] = [
         StrategyFunction::Strategy,
         StrategyFunction::Buy,
         StrategyFunction::Sell,
@@ -291,6 +293,8 @@ impl StrategyFunction {
         StrategyFunction::Costs,
         StrategyFunction::Plot,
         StrategyFunction::Universe,
+        StrategyFunction::AddPosition,
+        StrategyFunction::Rebalance,
     ];
 
     pub fn name(self) -> &'static str {
@@ -305,6 +309,8 @@ impl StrategyFunction {
             StrategyFunction::Costs => "costs",
             StrategyFunction::Plot => "plot",
             StrategyFunction::Universe => "universe",
+            StrategyFunction::AddPosition => "add_position",
+            StrategyFunction::Rebalance => "rebalance",
         }
     }
 
@@ -323,6 +329,8 @@ impl StrategyFunction {
             StrategyFunction::Costs => &["commission", "slippage", "tax"],
             StrategyFunction::Plot => &["x", "label"],
             StrategyFunction::Universe => &["markets", "exclude", "where"],
+            StrategyFunction::AddPosition => &["when", "size", "max_adds"],
+            StrategyFunction::Rebalance => &["every", "hold"],
         }
     }
 
@@ -330,7 +338,7 @@ impl StrategyFunction {
         match self {
             StrategyFunction::Strategy | StrategyFunction::StopLoss | StrategyFunction::TakeProfit | StrategyFunction::TrailingStop | StrategyFunction::TimeStop => 1,
             StrategyFunction::Plot => 2,
-            StrategyFunction::Buy | StrategyFunction::Sell | StrategyFunction::Costs | StrategyFunction::Universe => 0,
+            StrategyFunction::Buy | StrategyFunction::Sell | StrategyFunction::Costs | StrategyFunction::Universe | StrategyFunction::AddPosition | StrategyFunction::Rebalance => 0,
         }
     }
 
@@ -340,4 +348,7 @@ impl StrategyFunction {
 }
 
 pub(crate) const SIZE_EQUAL: &str = "size_equal";
+pub(crate) const SIZE_RISK: &str = "size_risk";
+pub(crate) const SIZE_VOLATILITY: &str = "size_volatility";
+pub const VOLATILITY_BARS: f64 = 20.0;
 pub(crate) const PARAM: &str = "param";

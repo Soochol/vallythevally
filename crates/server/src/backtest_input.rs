@@ -311,4 +311,18 @@ mod tests {
             assert_eq!(outcome.unwrap(), single.metrics);
         }
     }
+
+    #[test]
+    fn position_rules_run_over_the_edition() {
+        let days = open_days(day(2024, 1, 2), 300);
+        let (_dir, store) = market(8, &days);
+        let edition = Edition::load(&store).unwrap();
+        let never = || None;
+        let source = "buy(when=close > shift(close, 1), rank=roc(close, 10), max_positions=4, size=size_volatility(20))\nadd_position(when=close > shift(close, 1) * 1.02, size=0.5)\ntake_profit(5, portion=0.5)\ntake_profit(12)\nrebalance(every=\"monthly\", hold=close > sma(close, 10))\n";
+        let result = compute(&edition, &strategy(source), &never).unwrap();
+        assert!(result.trade_count > 10, "{result:?}");
+        assert!(result.trades.iter().any(|t| t.reason == Some(crate::backtest_run::BacktestExitReason::Rebalance)), "리밸런싱 청산이 나온다");
+        let risk = compute(&edition, &strategy("buy(when=close > shift(close, 1), max_positions=3, size=size_risk(1, atr(14)))\ntime_stop(5)\n"), &never).unwrap();
+        assert!(risk.trade_count > 0);
+    }
 }

@@ -219,6 +219,8 @@ pub fn summarize(program: &Program) -> Vec<SummaryLine> {
                 let size = match size {
                     Sizing::Equal => "같은 비중".to_string(),
                     Sizing::Fraction(f) => format!("자산의 {}%", phrases.graph.constant(*f).map_or_else(|| "?".into(), |v| number_text(v * 100.0))),
+                    Sizing::Risk { pct, per_share } => format!("자산의 {}%를 1주 위험({})으로 나눈 수량", value(*pct), phrases.phrase(*per_share)),
+                    Sizing::Volatility { target, .. } => format!("연 변동성 {}%에 맞춘 비중", value(*target)),
                 };
                 let ranked = rank.map(|r| format!(" 후보가 많으면 {} 큰 순.", phrases.phrase(r))).unwrap_or_default();
                 format!("매수: {}일 때 다음 봉 시가에 산다. 최대 {}종목, {size}.{ranked}", phrases.phrase(*when), value(*max_positions))
@@ -228,7 +230,10 @@ pub fn summarize(program: &Program) -> Vec<SummaryLine> {
                 format!("매도{label}: {}이면 다음 봉 시가에 판다.", phrases.phrase(*when))
             }
             Action::StopLoss { pct } => format!("손절: 평균 단가보다 {}% 내리면 판다.", value(*pct)),
-            Action::TakeProfit { pct } => format!("익절: 평균 단가보다 {}% 오르면 판다.", value(*pct)),
+            Action::TakeProfit { pct, portion } => match phrases.graph.constant(*portion) {
+                Some(p) if p < 1.0 => format!("분할 익절: 평균 단가보다 {}% 오르면 남은 수량의 {}%를 판다.", value(*pct), number_text(p * 100.0)),
+                _ => format!("익절: 평균 단가보다 {}% 오르면 판다.", value(*pct)),
+            },
             Action::TrailingStop { pct } => format!("트레일링: 보유 뒤 최고가보다 {}% 내리면 판다.", value(*pct)),
             Action::TimeStop { bars } => format!("시간 청산: 진입 뒤 {}봉이 지나면 판다.", value(*bars)),
             Action::Costs { commission, slippage, tax } => {
@@ -236,6 +241,15 @@ pub fn summarize(program: &Program) -> Vec<SummaryLine> {
                 format!("비용: 수수료 {}%, 슬리피지 {}%, 거래세 {}%.", value(*commission), value(*slippage), value(*tax))
             }
             Action::Plot { value: shown, label } => format!("표시: {}을 「{label}」로 그린다.", phrases.phrase(*shown)),
+            Action::AddPosition { when, size, max_adds } => format!("추가 매수: 보유 중 {}이면 다음 봉 시가에 첫 진입 수량의 {}%를 더 산다. 최대 {}번.", phrases.phrase(*when), phrases.graph.constant(*size).map_or_else(|| "?".into(), |v| number_text(v * 100.0)), value(*max_adds)),
+            Action::Rebalance { every, hold } => {
+                let every = match every {
+                    crate::program::Every::Weekly => "매주",
+                    crate::program::Every::Monthly => "매달",
+                    crate::program::Every::Quarterly => "매 분기",
+                };
+                format!("리밸런싱: {every} 마지막 봉에 {}이 아닌 보유 종목을 다음 봉 시가에 팔고, 새로 사는 것도 그날만 한다.", phrases.phrase(*hold))
+            }
             Action::Universe { markets, exclude, filter } => {
                 let markets = markets.iter().map(|m| if m == "kospi" { "코스피" } else { "코스닥" }).collect::<Vec<_>>().join("·");
                 let excluded = if exclude.is_empty() { String::new() } else { format!(", {} 제외", exclude.join("·")) };

@@ -5,7 +5,7 @@ use crate::builtins::{self, ArgKind, Returns, SeriesField, Signature, StrategyFu
 use crate::diagnostic::{Blocked, Category, Diagnostics, Pos, Span};
 use crate::graph::{Bounds, ExprId, Frame, Graph, GraphFull, Node, ParamId, Ty, number_text};
 use crate::limits;
-use crate::program::{Action, ActionAt, MINUTE_PERIODS, Param, Period, Program, Sizing};
+use crate::program::{Action, ActionAt, Every, MINUTE_PERIODS, Param, Period, Program, Sizing};
 
 #[derive(Debug)]
 struct Fail;
@@ -197,6 +197,8 @@ fn reserved(name: &str) -> bool {
         || name == builtins::PARAM
         || name == builtins::SIZE_EQUAL
         || name == builtins::TF
+        || name == builtins::SIZE_RISK
+        || name == builtins::SIZE_VOLATILITY
         || builtins::NOT_YET_SERIES.contains(&name)
         || builtins::NOT_YET_FUNCTIONS.contains(&name)
         || builtins::BLOCKED_CALLS.contains(&name)
@@ -943,7 +945,7 @@ impl<'m> Checker<'m> {
             Value::Expr(id) => Ok(id),
             Value::Poison => Err(Fail),
             Value::Text(_) => self.fail(span, Category::OutsideSubset, "문자열 연산은 전략 코드에서 쓰지 않습니다. 문자열은 `label=` 같은 정해진 인수에만 씁니다."),
-            Value::Sizing(_) => self.fail(span, Category::Invalid, "`size_equal()`은 `buy`의 `size=` 인수에만 씁니다."),
+            Value::Sizing(_) => self.fail(span, Category::Invalid, "`size_equal()`·`size_risk()`·`size_volatility()`는 `buy`의 `size=` 인수에만 씁니다."),
             Value::Function(index) => {
                 let name = self.defs[index].def.name.name.clone();
                 self.fail(span, Category::Invalid, format!("함수 {} 값으로 쓸 수 없습니다. `{name}(…)`처럼 부르세요.", topic(&name)))
@@ -1066,6 +1068,30 @@ impl<'m> Checker<'m> {
                     let evaluated = self.evaluate_args(args, locals);
                     self.bind(name, &[], 0, evaluated, span)?;
                     return Ok(Value::Sizing(Sizing::Equal));
+                }
+                if name == builtins::SIZE_RISK {
+                    let evaluated = self.evaluate_args(args, locals);
+                    let slots = self.bind(name, &["risk_pct", "per_share_risk"], 2, evaluated, span)?;
+                    let mut slots = slots.into_iter();
+                    let pct = self.required_value(name, slots.next().flatten(), "risk_pct", span)?;
+                    let per_share = self.required_value(name, slots.next().flatten(), "per_share_risk", span)?;
+                    let pct = self.as_expr(pct.0, pct.1).and_then(|id| self.number_in(id, pct.1, "`size_risk`의 `risk_pct`", Range::open_low(0.0, 100.0)).map(|_| id))?;
+                    let per_share = self.as_expr(per_share.0, per_share.1).and_then(|id| self.expect_numeric(id, per_share.1, "`size_risk`의 `per_share_risk`").map(|_| id))?;
+                    return Ok(Value::Sizing(Sizing::Risk { pct, per_share }));
+                }
+                if name == builtins::SIZE_VOLATILITY {
+                    let evaluated = self.evaluate_args(args, locals);
+                    let slots = self.bind(name, &["target"], 1, evaluated, span)?;
+                    let target = match slots.into_iter().next().flatten() {
+                        None => self.number(15.0, span)?,
+                        Some((value, arg_span)) => self.as_expr(value, arg_span).and_then(|id| self.number_in(id, arg_span, "`size_volatility`의 `target`", Range::open_low(0.0, 1000.0)).map(|_| id))?,
+                    };
+                    let close = self.add(Node::Series(SeriesField::Close), Ty::Series, span)?;
+                    let one = self.number(1.0, span)?;
+                    let returns = self.add(Node::Call(builtins::Builtin::PctChange, vec![close, one]), Ty::Series, span)?;
+                    let bars = self.number(builtins::VOLATILITY_BARS, span)?;
+                    let volatility = self.add(Node::Call(builtins::Builtin::Stdev, vec![returns, bars]), Ty::Series, span)?;
+                    return Ok(Value::Sizing(Sizing::Volatility { target, volatility }));
                 }
                 if let Some(signature) = builtins::signature(name) {
                     let evaluated = self.evaluate_args(args, locals);
@@ -1455,6 +1481,13 @@ impl<'m> Checker<'m> {
         Ok(())
     }
 
+    fn required_value(&mut self, function: &str, slot: Option<(Value, Span)>, param: &str, span: Span) -> Check<(Value, Span)> {
+        match slot {
+            Some(v) => Ok(v),
+            None => self.fail(span, Category::Invalid, format!("`{function}`에 `{param}` 인수가 없습니다.")),
+        }
+    }
+
     fn required(&mut self, function: StrategyFunction, slot: Option<(Value, Span)>, param: &str, span: Span) -> Check<(Value, Span)> {
         match slot {
             Some(v) => Ok(v),
@@ -1561,16 +1594,11 @@ impl<'m> Checker<'m> {
                 let (pct_slot, portion_slot) = (next(), next());
                 let pct_slot = self.required(f, pct_slot, "pct", span)?;
                 let pct = self.numeric_arg(&format!("`{}`의 `pct`", f.name()), Some(pct_slot), 0.0, Range::open_low(0.0, 100.0), span)?;
-                if let Some((value, arg_span)) = portion_slot {
-                    let id = self.as_expr(value, arg_span)?;
-                    if self.graph.constant_bounds(id) != Some([1.0; 3]) {
-                        return self.fail(arg_span, Category::NotYet, "`take_profit`의 `portion=`(분할 매도)은 아직 지원하지 않는 기능입니다.");
-                    }
-                }
+                let portion = self.numeric_arg("`take_profit`의 `portion`", portion_slot, 1.0, Range::open_low(0.0, 1.0), span)?;
                 Ok(match function {
                     StrategyFunction::StopLoss => Action::StopLoss { pct },
                     StrategyFunction::TrailingStop => Action::TrailingStop { pct },
-                    _ => Action::TakeProfit { pct },
+                    _ => Action::TakeProfit { pct, portion },
                 })
             }
             StrategyFunction::TimeStop => {
@@ -1632,6 +1660,33 @@ impl<'m> Checker<'m> {
                     }
                 };
                 Ok(Action::Universe { markets, exclude, filter })
+            }
+            StrategyFunction::AddPosition => {
+                let (when_slot, size_slot, max_slot) = (next(), next(), next());
+                let when = self.required(f, when_slot, "when", span).and_then(|s| self.condition(f, "when", s))?;
+                let size = self.numeric_arg("`add_position`의 `size`", size_slot, 0.5, Range::open_low(0.0, 10.0), span)?;
+                let max_adds = match max_slot {
+                    None => self.number(1.0, span)?,
+                    Some((value, arg_span)) => {
+                        let id = self.as_expr(value, arg_span)?;
+                        self.integer_in(id, arg_span, "`add_position`의 `max_adds`", 1.0, 100.0)?;
+                        id
+                    }
+                };
+                Ok(Action::AddPosition { when, size, max_adds })
+            }
+            StrategyFunction::Rebalance => {
+                let (every_slot, hold_slot) = (next(), next());
+                let every_span = every_slot.as_ref().map_or(span, |s| s.1);
+                let every = match self.text_arg(f, "every", every_slot)? {
+                    None => Every::Monthly,
+                    Some(code) => match Every::ALL.into_iter().find(|e| e.code() == code) {
+                        Some(every) => every,
+                        None => return self.fail(every_span, Category::Invalid, format!("`rebalance`의 `every`는 \"weekly\"·\"monthly\"·\"quarterly\" 가운데 하나입니다: \"{code}\"")),
+                    },
+                };
+                let hold = self.required(f, hold_slot, "hold", span).and_then(|s| self.condition(f, "hold", s))?;
+                Ok(Action::Rebalance { every, hold })
             }
             StrategyFunction::Plot => {
                 let (x_slot, label_slot) = (next(), next());

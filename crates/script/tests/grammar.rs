@@ -29,6 +29,8 @@ fn the_specification_example_compiles_into_every_action() {
             Action::Costs { .. } => "costs",
             Action::Plot { .. } => "plot",
             Action::Universe { .. } => "universe",
+            Action::AddPosition { .. } => "add_position",
+            Action::Rebalance { .. } => "rebalance",
         })
         .collect();
     assert_eq!(kinds, ["strategy", "buy", "sell", "stop_loss", "take_profit", "time_stop", "plot"]);
