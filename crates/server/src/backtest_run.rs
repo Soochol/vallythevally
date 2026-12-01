@@ -25,7 +25,7 @@ pub const TIME_LIMIT: Duration = Duration::from_secs(10);
 pub const CACHED_RESULTS: usize = 64;
 pub const EQUITY_POINTS: usize = 2_000;
 pub const TRADES_SHOWN: usize = 500;
-const OPERATOR_LANE: &str = "operator";
+pub(crate) const OPERATOR_LANE: &str = "operator";
 
 #[derive(Debug, Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -149,7 +149,7 @@ pub struct BacktestResult {
     pub elapsed_ms: u32,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct BacktestMetrics {
@@ -230,9 +230,10 @@ struct Lane {
 }
 
 pub struct BacktestService {
-    permits: tokio::sync::Semaphore,
+    pub(crate) permits: tokio::sync::Semaphore,
     cache: Mutex<VecDeque<(Key, Arc<BacktestResult>)>>,
     lanes: Mutex<HashMap<String, Arc<Lane>>>,
+    pub(crate) sweeps: Mutex<HashMap<String, Arc<AtomicBool>>>,
     time_limit: Duration,
 }
 
@@ -242,7 +243,7 @@ impl Default for BacktestService {
     }
 }
 
-struct CancelOnDrop(Arc<AtomicBool>);
+pub(crate) struct CancelOnDrop(pub(crate) Arc<AtomicBool>);
 
 impl Drop for CancelOnDrop {
     fn drop(&mut self) {
@@ -250,13 +251,13 @@ impl Drop for CancelOnDrop {
     }
 }
 
-fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+pub(crate) fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 impl BacktestService {
     pub fn new(concurrent: usize, time_limit: Duration) -> Self {
-        BacktestService { permits: tokio::sync::Semaphore::new(concurrent.max(1)), cache: Mutex::new(VecDeque::new()), lanes: Mutex::new(HashMap::new()), time_limit }
+        BacktestService { permits: tokio::sync::Semaphore::new(concurrent.max(1)), cache: Mutex::new(VecDeque::new()), lanes: Mutex::new(HashMap::new()), sweeps: Mutex::new(HashMap::new()), time_limit }
     }
 
     fn cached(&self, key: &Key) -> Option<Arc<BacktestResult>> {
@@ -346,7 +347,7 @@ pub(crate) fn diagnostic(d: &script::diagnostic::Diagnostic) -> BacktestDiagnost
     BacktestDiagnostic { line: d.span.start.line, col: d.span.start.col, end_line: d.span.end.line, end_col: d.span.end.col, category, message: d.message.clone() }
 }
 
-fn domain_period(period: script::program::Period) -> Period {
+pub(crate) fn domain_period(period: script::program::Period) -> Period {
     match period {
         script::program::Period::Day => Period::Day,
         script::program::Period::Week => Period::Week,
@@ -356,15 +357,15 @@ fn domain_period(period: script::program::Period) -> Period {
     }
 }
 
-fn date_of(day: KstDate) -> backtest::Date {
+pub(crate) fn date_of(day: KstDate) -> backtest::Date {
     backtest::Date::from_ymd(day.year() as u32, u32::from(day.month()), u32::from(day.day())).expect("거래일은 올바른 날짜다")
 }
 
-struct EditionBars<'e> {
-    code: &'e str,
-    days: &'e [u32],
-    bars: &'e PeriodBars,
-    start: usize,
+pub(crate) struct EditionBars<'e> {
+    pub(crate) code: &'e str,
+    pub(crate) days: &'e [u32],
+    pub(crate) bars: &'e PeriodBars,
+    pub(crate) start: usize,
 }
 
 fn price(bars: &PeriodBars, field: BarField, at: usize) -> f64 {
@@ -519,26 +520,30 @@ fn result_of(generation: u64, strategy: &Strategy, report: backtest::Report, sto
         stocks,
         survivors_only: true,
         params: strategy.param_values(),
-        metrics: BacktestMetrics {
-            start_equity: m.start_equity,
-            end_equity: m.end_equity,
-            total_return: m.total_return,
-            cagr: m.cagr,
-            max_drawdown: m.max_drawdown,
-            sharpe: m.sharpe,
-            sortino: m.sortino,
-            trades: m.trades as u32,
-            open_trades: m.open_trades as u32,
-            win_rate: m.win_rate,
-            payoff_ratio: m.payoff_ratio,
-            profit_factor: m.profit_factor,
-            average_bars_held: m.average_bars_held,
-        },
+        metrics: metrics_of(m),
         equity: thin(&simulation.dates, &simulation.equity, &report.drawdown),
         monthly: report.monthly.iter().map(|r| BacktestMonth { year: r.year, month: r.month, value: r.value }).collect(),
         trades: shown,
         trade_count: trades.len() as u32,
         elapsed_ms: elapsed.as_millis().min(u128::from(u32::MAX)) as u32,
+    }
+}
+
+pub(crate) fn metrics_of(m: &backtest::Metrics) -> BacktestMetrics {
+    BacktestMetrics {
+        start_equity: m.start_equity,
+        end_equity: m.end_equity,
+        total_return: m.total_return,
+        cagr: m.cagr,
+        max_drawdown: m.max_drawdown,
+        sharpe: m.sharpe,
+        sortino: m.sortino,
+        trades: m.trades as u32,
+        open_trades: m.open_trades as u32,
+        win_rate: m.win_rate,
+        payoff_ratio: m.payoff_ratio,
+        profit_factor: m.profit_factor,
+        average_bars_held: m.average_bars_held,
     }
 }
 
@@ -662,7 +667,7 @@ pub struct BacktestFromScreen {
 }
 
 pub fn routes() -> Router<Arc<AppState>> {
-    Router::new().route("/api/backtest/run", post(run)).route("/api/backtest/trace", post(run_trace)).route("/api/backtest/from-screen", post(from_screen))
+    Router::new().route("/api/backtest/run", post(run)).route("/api/backtest/trace", post(run_trace)).route("/api/backtest/from-screen", post(from_screen)).route("/api/backtest/sweep", post(crate::backtest_sweep::sweep))
 }
 
 async fn from_screen(body: Body) -> Result<Json<BacktestFromScreen>, ApiFailure> {
@@ -709,7 +714,7 @@ pub(crate) mod tests {
     use crate::kiwoom::wire::{MillionWon, ScreenerListing};
     use crate::screener::store::{DayBar, Store, Write};
 
-    fn open_days(from: KstDate, count: usize) -> Vec<KstDate> {
+    pub(crate) fn open_days(from: KstDate, count: usize) -> Vec<KstDate> {
         std::iter::successors(Some(from), |d| Some(d.add_days(1))).filter(|d| !matches!(d.weekday(), Weekday::Sat | Weekday::Sun)).take(count).collect()
     }
 

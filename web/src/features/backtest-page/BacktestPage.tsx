@@ -11,6 +11,7 @@ import { claimIncoming } from "./fromScreen";
 import { readDraft, writeDraft } from "./draft";
 import { SpeechPanel } from "./SpeechPanel";
 import { StrategyDrawer } from "./StrategyDrawer";
+import { SweepPanel } from "./SweepPanel";
 import { alignEquity, metricRows, type Pinned } from "./compare";
 import { nameOf } from "./drawer";
 import { useBacktestRun } from "./useBacktestRun";
@@ -492,6 +493,18 @@ export function BacktestPage() {
               <FormatButton service={service} source={source} onFormat={replace} />
             </div>
             <ParamControls located={run.located} current={current} onSet={(id, value) => run.located && edit(setParamValue(run.located, id, value))} />
+            {run.located && (
+              <SweepPanel
+                source={source}
+                params={run.located.params}
+                current={current}
+                onApply={(x, y) => {
+                  if (!run.located) return;
+                  const moved = setParamValue(run.located, x.id, x.value);
+                  edit(y ? setParamValue(moved, y.id, y.value) : moved);
+                }}
+              />
+            )}
             <ReadBack analysis={analysis} />
           </section>
           <section className="bt-result-pane" aria-label="백테스트 결과">

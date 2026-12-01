@@ -859,6 +859,16 @@ async fn a_backtest_runs_only_for_a_signed_in_account_and_repeats_from_the_cache
     assert_eq!(traced.json()["code"], "200010");
     assert!(traced.json()["bars"].as_array().unwrap().len() >= 10, "{}", head(&traced.text()));
     assert_eq!(traced.json()["plots"][0]["label"], "3일선");
+    let sweep_body = json!({"source": "n = param(2, 1, 3, step=1)\nbuy(when=close > shift(close, n))\nsell(when=close > sma(close, 3) * 2)\n", "x": 0});
+    let anonymous_sweep = Reply::of(site.http.post(format!("{}/api/backtest/sweep", site.public)).header("origin", &site.public).header("content-type", "application/json").body(sweep_body.to_string()).send().await.unwrap()).await;
+    assert_eq!(anonymous_sweep.status, 401, "{}", head(&anonymous_sweep.text()));
+    let swept = site.post(&who, "/api/backtest/sweep", &sweep_body).await;
+    assert_eq!(swept.status, 200, "{}", head(&swept.text()));
+    let events: Vec<Value> = swept.text().lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+    assert_eq!(events.first().unwrap()["kind"], "started");
+    assert_eq!(events.first().unwrap()["x"]["values"], json!([1.0, 2.0, 3.0]));
+    assert_eq!(events.iter().filter(|e| e["kind"] == "cell").count(), 3);
+    assert_eq!(events.last().unwrap()["kind"], "done", "{}", head(&swept.text()));
     assert_eq!(site.fake.requests(), requests_before, "백테스트는 키움을 부르지 않는다");
 }
 

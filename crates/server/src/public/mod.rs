@@ -229,7 +229,7 @@ impl Predicate for NotPreEncoded {
 pub fn compression() -> CompressionLayer<impl Predicate> {
     CompressionLayer::new()
         .quality(CompressionLevel::Precise(COMPRESSION_QUALITY))
-        .compress_when(DefaultPredicate::new().and(NotForContentType::const_new("font/woff2")).and(NotForContentType::const_new("font/woff")).and(NotForContentType::const_new("application/zip")).and(NotPreEncoded))
+        .compress_when(DefaultPredicate::new().and(NotForContentType::const_new("font/woff2")).and(NotForContentType::const_new("font/woff")).and(NotForContentType::const_new("application/zip")).and(NotForContentType::const_new(crate::backtest_sweep::NDJSON)).and(NotPreEncoded))
 }
 
 async fn v1_proxy(State(login): State<Router>, mut request: Request) -> Response {

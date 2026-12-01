@@ -110,6 +110,39 @@
 | `VALLY_LLM_MAX_OUTPUT` | 4,000 | 회당 출력 토큰 상한(`max_tokens`) |
 | `VALLY_LLM_MIN_INTERVAL_SECS` | 5 | 같은 계정의 요청 간격 하한(초) |
 
+## 스윕 `POST /api/backtest/sweep`
+
+`param` 한두 개의 값을 격자로 바꿔 가며 같은 코드를 돌리고 칸마다 지표를 흘려 보낸다. `crates/server/src/backtest_sweep.rs`가 맡는다.
+
+- 본문: `SweepRequest { source, x, y?, session? }`. `x`, `y`는 `param`의 순번이다. 둘이 같거나 코드에 없으면 400이다. 코드 오류도 400이다.
+- 축 값
+  - `step`이 있으면 그 간격, 없으면 최소~최대를 11칸으로 나눈다. 정수 `param`은 정수만 쓴다.
+  - 한 축이 15칸을 넘으면 양 끝을 포함해 고르게 15칸을 고른다. 칸은 최대 225개다.
+- 응답: `application/x-ndjson`. 한 줄에 `SweepEvent` 하나다. 압축하지 않는다.
+  1. `started { x, y, cells, generation }`: 두 축의 이름(`label` → 변수 이름)과 값.
+  2. `cell { x, y, metrics, error }`: 칸 하나의 결과. 칸마다 코드 실행 오류가 날 수 있다(`error`).
+  3. `done { cells, elapsedMs }` 또는 `stopped { reason, cells }`.
+- 칸 순서는 굵은 격자부터다. 간격 8 → 4 → 2 → 1칸으로 좁혀 가므로, 처음 몇 칸만으로도 지도 전체의 윤곽이 보인다.
+- 계산
+  - 칸 4개씩 묶어 돌린다. 종목마다 평가기 하나로 묶음의 칸을 차례로 돌린다.
+  - `param`이 바뀌면 그 `param`에 달린 식만 다시 계산하고 나머지 식은 다시 쓴다(`Plan::dependents`, `Strategy::sweep_signals`).
+  - 종목은 병렬로 나눠 계산하고, 칸마다 시뮬레이션도 병렬이다.
+  - 칸의 지표는 같은 값으로 `/api/backtest/run`을 돌린 지표와 같다(`backtest_sweep::tests::every_sweep_cell_equals_a_single_run_with_the_same_values`).
+- 실행 자리: 묶음마다 백테스트 실행 자리(동시 2)를 얻고 돌려준다. 그래서 긴 스윕도 단일 실행을 오래 막지 않는다.
+- 멈춤
+  - 연결이 끊기거나(화면의 "취소"), 같은 실행 주체의 새 스윕이 오면 멈춘다. 이때 지금 묶음 안에서도 종목 사이·시뮬레이션 봉 사이에서 멈추고, 남은 칸은 계산하지 않는다.
+  - 시간 한도는 180초다.
+- 공개 리스너는 로그인한 계정만 받는다(401 `signed_out`).
+
+### 감도 지도(화면)
+
+- 가로·세로 축(`param`)과 지표(CAGR·총수익률·샤프·MDD)를 고르고 "스윕 실행"을 누른다. 칸이 들어오는 대로 칠해지고 진행 칸 수가 보인다.
+- 칸 값은 가운데에서 멀수록 진하게 칠한다. 좋은 쪽이 오름 색이고, MDD는 작을수록 좋다.
+- 칸을 누르면 코드의 두 `param` 기본값 글자를 그 칸의 값으로 바꾸고 다시 계산한다.
+- 판정 문구
+  - 고원: 가장 좋은 칸 둘레 8칸 가운데 절반 이상이 그 칸 값에서 전체 범위의 20% 안에 있으면 "고원"이라고 말한다.
+  - 봉우리: 그렇지 않으면 "봉우리(과최적화일 수 있음)"라고 말한다.
+
 ## 전략 저장 `/api/strategies`
 
 셋업 문서 종류 `strategy`([ADR 0062](adr/0062-strategy-is-python-subset-code-stored-as-a-setup-document.md))다. 운영자 리스너는 사용자 자료 DB의 `strategies` 표에, 공개 리스너는 계정 서버의 셋업 문서에 둔다. 경로와 본문은 둘이 같다.

@@ -47,20 +47,26 @@ impl Env {
     }
 }
 
+const REQUEST_LIMIT: Duration = Duration::from_secs(30);
+
 struct Client {
     base: String,
     port: u16,
     http: reqwest::Client,
+    logs: Box<dyn Fn() -> String + Send + Sync>,
 }
 
 impl Client {
     async fn of(server: &Server) -> Client {
         let addr = server.addr().await;
-        Client { base: format!("http://{addr}"), port: addr.port(), http: reqwest::Client::new() }
+        let http = reqwest::Client::builder().timeout(REQUEST_LIMIT).build().unwrap();
+        Client { base: format!("http://{addr}"), port: addr.port(), http, logs: Box::new(server.log_reader()) }
     }
 
     async fn get(&self, path: &str) -> (u16, Value) {
-        answer(self.http.get(format!("{}{path}", self.base)).send().await.unwrap()).await
+        let sent = self.http.get(format!("{}{path}", self.base)).send().await;
+        let response = sent.unwrap_or_else(|e| panic!("GET {path}의 답이 {REQUEST_LIMIT:?} 안에 오지 않았다: {e}\n서버 로그 끝:\n{}", tail(&(self.logs)())));
+        answer(response).await
     }
 
     fn write(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> reqwest::RequestBuilder {
@@ -104,6 +110,11 @@ impl Client {
     fn put_request(&self, key: &str, secret: &str) -> reqwest::RequestBuilder {
         self.write(reqwest::Method::PUT, "/api/system/kiwoom/key", Some(json!({"appKey": key, "appSecret": secret})))
     }
+}
+
+fn tail(logs: &str) -> String {
+    let lines: Vec<&str> = logs.lines().collect();
+    lines[lines.len().saturating_sub(80)..].join("\n")
 }
 
 async fn answer(response: reqwest::Response) -> (u16, Value) {
