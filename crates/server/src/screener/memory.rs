@@ -481,6 +481,10 @@ impl Edition {
         self.stocks.iter().map(|s| (s.code.as_str(), s.name.as_str()))
     }
 
+    pub(crate) fn stock_kind(&self, stock: usize) -> Option<(Market, u16)> {
+        self.stocks.get(stock).map(|s| (s.market, s.excludable_as))
+    }
+
     pub(crate) fn stock_codes(&self) -> impl Iterator<Item = &StockCode> {
         self.stocks.iter().map(|s| &s.code)
     }

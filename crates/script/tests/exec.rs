@@ -25,6 +25,7 @@ fn prefix_equal(a: &Column, b: &Column, keep: usize) -> bool {
 
 fn every_builtin() -> Vec<String> {
     let mut exprs: Vec<String> = Builtin::all()
+        .filter(|b| !b.is_cross_sectional())
         .map(|b| match b {
             Builtin::TrueRange | Builtin::StochK | Builtin::StochD | Builtin::IchimokuConversion | Builtin::IchimokuBase | Builtin::IchimokuSpanA | Builtin::IchimokuSpanB | Builtin::Atr => format!("{}()", b.name()),
             Builtin::Macd | Builtin::MacdSignal | Builtin::MacdHist | Builtin::Abs | Builtin::Log | Builtin::Sqrt | Builtin::Round => format!("{}(close)", b.name()),
@@ -44,7 +45,7 @@ fn every_builtin() -> Vec<String> {
 
 fn every_builtin_program() -> script::Program {
     let exprs = every_builtin();
-    assert_eq!(exprs.len(), Builtin::all().count() + 1);
+    assert_eq!(exprs.len(), Builtin::all().filter(|b| !b.is_cross_sectional()).count() + 1);
     let body: String = exprs.iter().enumerate().map(|(i, e)| format!("v{i} = {e}\n")).collect();
     let condition = exprs.iter().enumerate().map(|(i, e)| if e.starts_with("cross") || e.starts_with("rising") || e.starts_with("falling") || e.starts_with("defined") { format!("v{i}") } else { format!("v{i} > 0") }).collect::<Vec<_>>().join(" or ");
     compiled(&format!("{body}buy(when={condition})\n"))

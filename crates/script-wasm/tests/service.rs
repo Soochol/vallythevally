@@ -18,7 +18,7 @@ fn every_language_name_has_a_description() {
         assert!(entry.signature.starts_with(name), "{name}: {}", entry.signature);
         assert!(!entry.doc.is_empty());
     }
-    assert_eq!(catalog::ENTRIES.iter().filter(|e| e.kind != catalog::EntryKind::Keyword).count(), SeriesField::ALL.len() + Builtin::all().count() + StrategyFunction::ALL.len() + 2);
+    assert_eq!(catalog::ENTRIES.iter().filter(|e| e.kind != catalog::EntryKind::Keyword).count(), SeriesField::ALL.len() + Builtin::all().count() + StrategyFunction::ALL.len() + 3);
 }
 
 #[test]

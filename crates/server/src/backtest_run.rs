@@ -7,7 +7,7 @@ use axum::body::Body;
 use axum::extract::State;
 use axum::routing::post;
 use axum::{Extension, Json, Router};
-use backtest::{BacktestError, Market, PriceBars, Stock, Strategy};
+use backtest::{BacktestError, Market, PriceBars, Strategy};
 use domain::{KstDate, Period};
 use script::graph::ParamId;
 use serde::{Deserialize, Serialize};
@@ -419,41 +419,17 @@ pub(crate) fn columns(bars: &PeriodBars, range: std::ops::Range<usize>) -> Colum
 pub fn compute(edition: &Edition, strategy: &Strategy, should_stop: &(dyn Fn() -> Option<Stop> + Sync)) -> Result<BacktestResult, Stop> {
     let started = Instant::now();
     let rules = strategy.rules();
-    let period = domain_period(rules.period);
-    let Some(bars) = edition.period_bars(period) else { return Err(Stop::Cancelled) };
-    let calendar: Vec<backtest::Date> = edition.cell_last_days(period).into_iter().map(date_of).collect();
-    let codes: Vec<String> = edition.stock_codes().map(|c| c.as_str().to_string()).collect();
+    let Some(prepared) = crate::backtest_input::prepare(edition, strategy) else { return Err(Stop::Cancelled) };
     let names: HashMap<&str, &str> = edition.stock_names().collect();
-    let stocks: Vec<usize> = (0..codes.len()).filter(|&s| !bars.range(s).is_empty()).collect();
-    let workers = std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 8);
-    let chunk = stocks.len().div_ceil(workers).max(1);
-    let stop_seen = AtomicBool::new(false);
-    let signals: Vec<(usize, Result<backtest::Signals, backtest::StrategyError>)> = std::thread::scope(|scope| {
-        let handles: Vec<_> = stocks
-            .chunks(chunk)
-            .map(|part| {
-                let (codes, stop_seen) = (&codes, &stop_seen);
-                scope.spawn(move || {
-                    let mut out = Vec::with_capacity(part.len());
-                    for &s in part {
-                        if stop_seen.load(Ordering::Relaxed) || should_stop().is_some() {
-                            stop_seen.store(true, Ordering::Relaxed);
-                            break;
-                        }
-                        let range = bars.range(s);
-                        let c = columns(bars, range.clone());
-                        let stock = Stock { code: &codes[s], days: bars.cells(range), open: &c.open, high: &c.high, low: &c.low, close: &c.close, volume: &c.volume, value: &c.value };
-                        out.push((s, strategy.signals(&stock)));
-                    }
-                    out
-                })
-            })
-            .collect();
-        handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
-    });
-    if let Some(stop) = should_stop() {
-        return Err(stop);
-    }
+    let provided = if strategy.has_cross() { Some(crate::backtest_input::cross_columns(&prepared, strategy, should_stop)?) } else { None };
+    let order: Vec<usize> = (0..prepared.stocks.len()).collect();
+    let signals: Vec<(usize, Result<backtest::Signals, backtest::StrategyError>)> = crate::backtest_input::parallel(&order, should_stop, |i| {
+        let s = prepared.stocks[i];
+        let data = prepared.data(s);
+        let cross = provided.as_ref().map_or(&[][..], |p| p[i].as_slice());
+        (s, strategy.signals_in(&prepared.stock(s, &data), &data.frames(), cross))
+    })?;
+    let (bars, codes, calendar) = (prepared.bars, &prepared.codes, &prepared.calendar);
     let mut markets = Vec::with_capacity(signals.len());
     for (s, outcome) in signals {
         let Ok(signals) = outcome else { continue };
@@ -462,7 +438,7 @@ pub fn compute(edition: &Edition, strategy: &Strategy, should_stop: &(dyn Fn() -
     }
     let stock_count = markets.len() as u32;
     let stop_reason = Mutex::new(None);
-    let report = backtest::simulate_markets(rules, &calendar, markets, &|| match should_stop() {
+    let report = backtest::simulate_markets(rules, calendar, markets, &|| match should_stop() {
         Some(stop) => {
             *locked(&stop_reason) = Some(stop);
             true
@@ -610,17 +586,38 @@ pub fn trace(edition: &Edition, strategy: &Strategy, code: &str) -> Result<Backt
     let period = domain_period(rules.period);
     let stock_code = domain::StockCode::parse(code).map_err(|_| ApiFailure::bad_request(format!("종목코드 형식이 아닙니다: {code}")))?;
     let Some(position) = edition.stock_position(&stock_code) else { return Err(ApiFailure::new(api::ApiErrorCode::NotFound, format!("메모리 판에 없는 종목입니다: {code}"))) };
-    let Some(bars) = edition.period_bars(period) else { return Err(ApiFailure::bad_request("이 주기는 서버에서 돌리지 않습니다")) };
+    let Some(prepared) = crate::backtest_input::prepare(edition, strategy) else { return Err(ApiFailure::bad_request("이 주기는 서버에서 돌리지 않습니다")) };
+    let bars = prepared.bars;
     let range = bars.range(position);
-    let columns = columns(bars, range.clone());
+    let data = prepared.data(position);
+    let columns = &data.columns;
     let days = bars.cells(range);
     let calendar: Vec<backtest::Date> = edition.cell_last_days(period).into_iter().map(date_of).collect();
     let program = strategy.program();
     let plan = script::plan::Plan::new(program);
-    let script_bars = script::exec::Bars::new(&columns.open, &columns.high, &columns.low, &columns.close, &columns.volume, &columns.value).map_err(|e| ApiFailure::new(api::ApiErrorCode::Internal, e.to_string()))?;
+    let internal = |e: script::exec::ExecError| ApiFailure::new(api::ApiErrorCode::Internal, e.to_string());
+    let script_bars = script::exec::Bars::new(&columns.open, &columns.high, &columns.low, &columns.close, &columns.volume, &columns.value).map_err(internal)?;
     let mut evaluation = script::exec::Evaluation::new(program, &plan, script_bars);
+    let frames = data.frames();
+    for frame in &frames {
+        let frame_bars = script::exec::Bars::new(frame.open, frame.high, frame.low, frame.close, frame.volume, frame.value).map_err(internal)?;
+        evaluation.add_frame(frame.period, frame_bars, frame.visible).map_err(internal)?;
+    }
     for (id, value) in strategy.param_values().into_iter().enumerate() {
         evaluation.set_param(ParamId(id as u16), value).map_err(|e| ApiFailure::bad_request(e.to_string()))?;
+    }
+    if strategy.has_cross() {
+        let never = || None;
+        let provided = crate::backtest_input::cross_columns(&prepared, strategy, &never).map_err(|_| ApiFailure::new(api::ApiErrorCode::Internal, "횡단면 순위를 계산하지 못했습니다"))?;
+        let own = prepared.stocks.iter().position(|&s| s == position);
+        for (k, node) in strategy.cross_nodes().iter().enumerate() {
+            let column = match (own, node.kind) {
+                (Some(i), _) => provided[i][k].clone(),
+                (None, script::plan::CrossKind::Top { .. }) => script::exec::Column::Condition(vec![false; days.len()]),
+                (None, script::plan::CrossKind::Pct) => script::exec::Column::Series(vec![f64::NAN; days.len()]),
+            };
+            evaluation.provide(node.id, column);
+        }
     }
     evaluation.run().map_err(|e| ApiFailure::bad_request(e.to_string()))?;
     let inside = |i: usize| {

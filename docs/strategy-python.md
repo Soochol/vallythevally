@@ -57,6 +57,13 @@ plot(sma(close, 60), "60일선")
 | 상수 반복 | `for i in range(3):` — 컴파일 때 펼친다 | 14 |
 | 조건 문장 | `if 조건:` / `elif` / `else` — 조건이 숫자·`param`일 때만 | 14 |
 
+### 3.0 `for`·`if` 문장(PR 14)
+
+- `for 이름 in range(끝)` / `range(시작, 끝)` / `range(시작, 끝, 간격)`만 받는다. 인수는 `param`에 달리지 않는 정수다. 컴파일 때 펼치므로 펼친 결과는 손으로 늘어놓은 식과 같다. 코드 전체의 펼친 횟수 합은 256까지다(10절).
+- `if`·`elif`·`else`의 조건은 봉마다 같은 참거짓(숫자·`param`으로 정해지는 비교)이어야 한다. 봉마다 달라지는 조건은 `a if 조건 else b` 식으로 쓴다.
+- 조건이 상수면 그 갈래만 실행한다. 조건이 `param`에 달리면 두 갈래를 모두 읽고, 갈래마다 대입한 변수를 `값1 if 조건 else 값2`로 합친다. 이때 모든 갈래에서 대입해야 하고(또는 `if` 앞에서 먼저 대입), 갈래 안에서 전략 함수를 부를 수 없다.
+- `for`·`if` 안에서는 `def`를 만들 수 없다. `def` 안에서도 `for`·`if`를 쓸 수 있고, `return`은 함수 끝에 하나만 둔다.
+
 ### 3.1 형
 
 모든 식은 컴파일 때 형이 정해진다.
@@ -165,9 +172,9 @@ plot(sma(close, 60), "60일선")
 
 | 갈래 | 함수 | PR |
 |---|---|---|
-| 상위 봉 주기 | `tf(period, 식)` — 끝난 상위 봉의 값만 내려온다. 상위 봉이 끝난 뒤 첫 하위 봉부터 보인다 | 14 |
-| 횡단면 | `rank_top(x, n)` — 그날 상장돼 있고 거래된 종목 가운데 `x` 상위 `n`. 같으면 종목코드 순 | 14 |
-| 횡단면 | `rank_pct(x)` — 그날 백분위(0~100) | 14 |
+| 상위 봉 주기 | `tf(period, 식)` — `period`는 `"1W"` `"1M"` `"1Q"` `"1Y"`이고 전략 봉 주기보다 길어야 한다. 식은 그 주기의 봉으로 계산하고, 끝난 상위 봉의 값만 내려온다. 상위 봉이 끝난 날 당일에는 보이지 않고 다음 하위 봉부터 보인다. 식 안의 `atr`·`stoch_*`·`true_range`·`ichimoku_*`도 상위 봉으로 계산한다. `tf` 안에 `tf`, 바깥에서 만든 계열 변수, 횡단면 순위는 쓸 수 없다 | 14 |
+| 횡단면 | `rank_top(x, n)` — 그날 상장돼 있고(그 종목의 봉이 있고) 거래된(거래량 > 0) 종목 가운데 `x` 값이 있는 종목만 줄 세워 상위 `n`이면 참. 같으면 종목코드 순. `universe(where=)`가 거짓인 종목은 그날 후보가 아니다 | 14 |
+| 횡단면 | `rank_pct(x)` — 같은 후보 가운데 백분위. 가장 크면 100, 가장 작으면 0이고 같은 값은 종목코드 순으로 줄 세운다. 후보가 아닌 날은 결측 | 14 |
 | 거래량·캔들·통계 | `obv` `mfi` `vwap_n` `cci` `williams_r` `adx` `di_plus` `di_minus` `keltner_*` `donchian_*` `gap_up` `gap_down` `body` `upper_wick` `lower_wick` `zscore` `correlation` `beta` 등 | 2차분 |
 
 ## 8. 전략 함수
@@ -188,7 +195,7 @@ plot(sma(close, 60), "60일선")
 | `add_position(when=, size=0.5, max_adds=1)` | 추가 매수. `size`는 첫 진입 수량 대비 비율. 평균 단가를 다시 계산 | 한 번 | 15 |
 | `size_risk(risk_pct, per_share_risk)` | 수량 = 자산 × `risk_pct`% ÷ 1주 위험 | | 15 |
 | `size_volatility(target=15)` | 연 변동성 목표(%) | | 15 |
-| `universe(markets="kospi+kosdaq", exclude="etf,spac", where=)` | 대상 종목. `where`는 봉마다 거른다. 관리종목·거래정지 같은 상태 제외는 미래참조라 컴파일 오류 | 한 번 | 14 |
+| `universe(markets="kospi+kosdaq", exclude="etf,spac", where=)` | 대상 종목. `markets`는 `kospi`·`kosdaq`을 `+`로, `exclude`는 종목 종류 `etf` `etn` `spac` `reit` `preferred` `infrastructure` `mutual_fund`를 쉼표로 잇는다. `where`가 참인 봉에서만 사고 그날 횡단면 순위의 후보가 된다. 관리종목·투자경고·거래정지 같은 상태 제외는 오늘 지정 상태라 미래참조이므로 컴파일 오류. `universe`를 쓰지 않으면 거르지 않는다(전 종목) | 한 번 | 14 |
 | `rebalance(every="monthly", hold=)` | 주기마다 `hold`가 참인 종목으로 교체 | 한 번 | 15 |
 | `fills(volume_share=5, price_limits=True, halted=True)` | 체결 제약: 거래대금 대비 상한(%), 상·하한가 갇힘, 거래량 0 봉 | 한 번 | 16 |
 | `plot(x, label)` | 타점 차트와 연동 색 차트에 선을 그린다. 최대 16개 | 여러 번 | 7 |

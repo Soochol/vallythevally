@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 
 const SPEC: &str = include_str!("../../../../docs/strategy-python.md");
-pub const LANDED_PR: u32 = 9;
+pub const LANDED_PR: u32 = 14;
 pub const API_VERSION: &str = "2026-10-21";
 pub const FALLBACK_BETA: &str = "server-side-fallback-2026-07-01";
 const TAUGHT_SECTIONS: [u32; 6] = [3, 4, 5, 6, 7, 8];
@@ -38,11 +38,18 @@ fn section(number: u32) -> String {
     let Some(first) = lines.next() else { return String::new() };
     let mut kept = vec![first];
     let mut skipping = false;
+    let mut pr_table = false;
     for line in lines.take_while(|line| !line.starts_with("## ")) {
         if line.starts_with("### ") {
             skipping = later_heading(line);
         }
-        if !skipping && !later_row(line) {
+        if !line.starts_with('|') {
+            pr_table = false;
+        } else if last_cell(line) == "PR" {
+            pr_table = true;
+        }
+        let later = pr_table && last_cell(line) != "PR" && !last_cell(line).starts_with("---") && last_cell(line).parse::<u32>().map_or(true, |pr| pr > LANDED_PR);
+        if !skipping && !later {
             kept.push(line);
         }
     }
@@ -53,10 +60,8 @@ fn later_heading(line: &str) -> bool {
     line.split("(PR ").nth(1).and_then(|rest| rest.split(|c: char| !c.is_ascii_digit()).next()).and_then(|n| n.parse::<u32>().ok()).is_some_and(|pr| pr > LANDED_PR)
 }
 
-fn later_row(line: &str) -> bool {
-    let Some(row) = line.strip_prefix('|') else { return false };
-    let last = row.trim_end().trim_end_matches('|').rsplit('|').next().unwrap_or("").trim();
-    last.parse::<u32>().is_ok_and(|pr| pr > LANDED_PR)
+fn last_cell(line: &str) -> &str {
+    line.trim_start_matches('|').trim_end().trim_end_matches('|').rsplit('|').next().unwrap_or("").trim()
 }
 
 pub fn user_message(turn: &Turn) -> String {

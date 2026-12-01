@@ -9,14 +9,14 @@ use axum::extract::State;
 use axum::http::header;
 use axum::response::Response;
 use axum::Extension;
-use backtest::{Market, Stock, Strategy};
+use backtest::{Market, Strategy};
 use script::graph::ParamId;
 use script::program::{Param, Program};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::api;
-use crate::backtest_run::{BODY_LIMIT, BacktestMetrics, BacktestService, CancelOnDrop, EditionBars, OPERATOR_LANE, Stop, columns, date_of, domain_period, locked, metrics_of};
+use crate::backtest_run::{BODY_LIMIT, BacktestMetrics, BacktestService, CancelOnDrop, EditionBars, OPERATOR_LANE, Stop, locked, metrics_of};
 use crate::http::{ApiFailure, AppState, PublicRoute};
 use crate::screener::memory::Edition;
 use crate::user_routes::read_json;
@@ -147,42 +147,23 @@ pub fn run_batch(edition: &Edition, program: &Program, batch: &[Cell], should_st
         return Ok(strategies.into_iter().map(|s| Err(s.err().unwrap_or_default())).collect());
     };
     let base = strategies[first].as_ref().map_err(|_| Stop::Cancelled)?;
-    let rules = base.rules();
-    let period = domain_period(rules.period);
-    let Some(bars) = edition.period_bars(period) else { return Err(Stop::Cancelled) };
-    let calendar: Vec<backtest::Date> = edition.cell_last_days(period).into_iter().map(date_of).collect();
-    let codes: Vec<String> = edition.stock_codes().map(|c| c.as_str().to_string()).collect();
-    let stocks: Vec<usize> = (0..codes.len()).filter(|&s| !bars.range(s).is_empty()).collect();
-    let cell_params: Vec<Vec<(ParamId, f64)>> = valid.iter().map(|&k| batch[k].params.clone()).collect();
-    let workers = std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 8);
-    let chunk = stocks.len().div_ceil(workers).max(1);
-    let stop_seen = AtomicBool::new(false);
-    let signals: Vec<(usize, Vec<Result<backtest::Signals, backtest::StrategyError>>)> = std::thread::scope(|scope| {
-        let handles: Vec<_> = stocks
-            .chunks(chunk)
-            .map(|part| {
-                let (codes, stop_seen, cell_params) = (&codes, &stop_seen, &cell_params);
-                scope.spawn(move || {
-                    let mut out = Vec::with_capacity(part.len());
-                    for &s in part {
-                        if stop_seen.load(Ordering::Relaxed) || should_stop().is_some() {
-                            stop_seen.store(true, Ordering::Relaxed);
-                            break;
-                        }
-                        let range = bars.range(s);
-                        let c = columns(bars, range.clone());
-                        let stock = Stock { code: &codes[s], days: bars.cells(range), open: &c.open, high: &c.high, low: &c.low, close: &c.close, volume: &c.volume, value: &c.value };
-                        out.push((s, base.sweep_signals(&stock, cell_params)));
-                    }
-                    out
-                })
-            })
-            .collect();
-        handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
-    });
-    if let Some(stop) = should_stop() {
-        return Err(stop);
+    if base.has_cross() {
+        let mut outcomes = Vec::with_capacity(batch.len());
+        for strategy in &strategies {
+            outcomes.push(match strategy {
+                Ok(strategy) => Ok(crate::backtest_run::compute(edition, strategy, should_stop)?.metrics),
+                Err(why) => Err(why.clone()),
+            });
+        }
+        return Ok(outcomes);
     }
+    let Some(prepared) = crate::backtest_input::prepare(edition, base) else { return Err(Stop::Cancelled) };
+    let cell_params: Vec<Vec<(ParamId, f64)>> = valid.iter().map(|&k| batch[k].params.clone()).collect();
+    let signals: Vec<(usize, Vec<Result<backtest::Signals, backtest::StrategyError>>)> = crate::backtest_input::parallel(&prepared.stocks, should_stop, |s| {
+        let data = prepared.data(s);
+        (s, base.sweep_signals(&prepared.stock(s, &data), &data.frames(), &cell_params))
+    })?;
+    let (bars, codes, calendar) = (prepared.bars, &prepared.codes, &prepared.calendar);
     let mut per_cell: Vec<Vec<(usize, backtest::Signals)>> = valid.iter().map(|_| Vec::with_capacity(signals.len())).collect();
     for (s, outcomes) in signals {
         for (slot, outcome) in outcomes.into_iter().enumerate() {

@@ -78,6 +78,10 @@ impl Diagnostics {
         self.push(Diagnostic::new(span, category, message));
     }
 
+    pub(crate) fn len(&self) -> usize {
+        self.items.len()
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
