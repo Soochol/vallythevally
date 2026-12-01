@@ -389,4 +389,28 @@ describe("분봉 주기 전환 시 바로가기 모드 유지", () => {
     expect(h.normal[1]!.q).toMatchObject({ symbol: "005930", period: "5m" });
     expect(h.subscribers()).toBe(1);
   });
+
+  test("endMode 프로미스는 평소 첫 페이지 도착·실패·취소 시점에 맞춰 완료된다", async () => {
+    const h1 = await entered();
+    let settled1: string | null = null;
+    const p1 = h1.feed.endMode().then((exit) => {
+      settled1 = exit;
+      return exit;
+    });
+    await h1.flush();
+    expect(settled1).toBeNull();
+    h1.normal[1]!.resolve(latest([bar(200), bar(201)]));
+    expect(await p1).toBe("ended");
+    expect(h1.shown()).toEqual([200, 201]);
+
+    const h2 = await entered();
+    const p2 = h2.feed.endMode();
+    h2.normal[1]!.reject(new ApiRequestError("kiwoom_unavailable", "timeout"));
+    expect(await p2).toBe("failed");
+
+    const h3 = await entered();
+    const p3 = h3.feed.endMode();
+    h3.feed.open(key("000660", "1m"));
+    expect(await p3).toBe("cancelled");
+  });
 });
