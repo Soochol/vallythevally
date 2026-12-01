@@ -31,6 +31,7 @@
         "kind": "market_open_missing",
         "message": "관측일인데 08:00까지 0s가 오지 않았습니다"
       }
-    ]
+    ],
+    "shared_jobs": { "state": "off", "reason": "no_file" }
   }
 }

@@ -192,6 +192,53 @@ impl Assignment {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AssignmentPath {
+    Given(PathBuf),
+    Default(PathBuf),
+}
+
+impl AssignmentPath {
+    pub fn path(&self) -> &Path {
+        match self {
+            AssignmentPath::Given(path) | AssignmentPath::Default(path) => path,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SharedJobsOff {
+    NoFile,
+    Unusable,
+    NoRestKeys,
+    NoJobs,
+}
+
+impl SharedJobsOff {
+    pub fn wire_name(self) -> &'static str {
+        match self {
+            SharedJobsOff::NoFile => "no_file",
+            SharedJobsOff::Unusable => "unusable",
+            SharedJobsOff::NoRestKeys => "no_rest_keys",
+            SharedJobsOff::NoJobs => "no_jobs",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum SharedJobsState {
+    On { jobs: usize },
+    Off { reason: SharedJobsOff },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SharedJobsCheck {
+    pub state: SharedJobsState,
+    pub warning: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Reload {
     NoFile,
@@ -201,14 +248,20 @@ pub enum Reload {
 }
 
 pub struct AssignmentStore {
-    path: PathBuf,
-    last_good_path: PathBuf,
+    path: AssignmentPath,
+    last_good_path: Option<PathBuf>,
     current: Option<Assignment>,
 }
 
 impl AssignmentStore {
-    pub fn new(path: PathBuf, data_dir: &Path) -> AssignmentStore {
-        AssignmentStore { path, last_good_path: data_dir.join("plan").join(LAST_GOOD_FILE), current: None }
+    pub fn new(path: AssignmentPath, data_dir: &Path) -> AssignmentStore {
+        AssignmentStore { path, last_good_path: Some(data_dir.join("plan").join(LAST_GOOD_FILE)), current: None }
+    }
+
+    pub fn check_only(path: AssignmentPath, keys: &[ActiveKey]) -> SharedJobsCheck {
+        let mut store = AssignmentStore { path, last_good_path: None, current: None };
+        let reload = store.reload(keys);
+        store.check(&reload, keys)
     }
 
     pub fn current(&self) -> Option<&Assignment> {
@@ -216,15 +269,15 @@ impl AssignmentStore {
     }
 
     pub fn reload(&mut self, keys: &[ActiveKey]) -> Reload {
-        let text = match std::fs::read_to_string(&self.path) {
+        let text = match std::fs::read_to_string(self.path.path()) {
             Ok(text) => text,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 self.current = None;
                 return Reload::NoFile;
             }
-            Err(error) => return self.fall_back(AssignmentError::Unreadable { path: self.path.clone(), kind: error.kind() }, keys),
+            Err(error) => return self.fall_back(AssignmentError::Unreadable { path: self.path.path().to_owned(), kind: error.kind() }, keys),
         };
-        match Assignment::parse(&text, &self.path, keys) {
+        match Assignment::parse(&text, self.path.path(), keys) {
             Ok(assignment) => {
                 self.remember(&text);
                 self.current = Some(assignment);
@@ -234,9 +287,25 @@ impl AssignmentStore {
         }
     }
 
+    pub fn check(&self, reload: &Reload, keys: &[ActiveKey]) -> SharedJobsCheck {
+        let has_rest_keys = keys.iter().any(|key| key.identity.role == KeyRole::Rest);
+        let path = self.path.path().display();
+        let off = |reason: SharedJobsOff, warning: Option<String>| SharedJobsCheck { state: SharedJobsState::Off { reason }, warning };
+        match (reload, &self.path, self.current.as_ref()) {
+            (Reload::NoFile, AssignmentPath::Given(_), _) => off(SharedJobsOff::NoFile, Some(format!("키 배정표 {path}가 없어 공용 자료 일(시장 개요·스냅샷·순위 등)을 돌리지 않습니다"))),
+            (Reload::NoFile, AssignmentPath::Default(_), _) => off(SharedJobsOff::NoFile, None),
+            (Reload::Unusable(error), _, _) if !has_rest_keys => off(SharedJobsOff::NoRestKeys, Some(format!("rest 역할 키가 없어 공용 자료 일을 돌리지 않습니다: {error}"))),
+            (Reload::Unusable(error), _, _) => off(SharedJobsOff::Unusable, Some(format!("키 배정표를 읽지 못해 공용 자료 일을 돌리지 않습니다: {error}"))),
+            (_, _, Some(assignment)) if !assignment.is_empty() => SharedJobsCheck { state: SharedJobsState::On { jobs: assignment.jobs.len() }, warning: None },
+            (_, _, _) => off(SharedJobsOff::NoJobs, None),
+        }
+    }
+
     fn fall_back(&mut self, error: AssignmentError, keys: &[ActiveKey]) -> Reload {
-        if self.current.is_none() {
-            self.current = std::fs::read_to_string(&self.last_good_path).ok().and_then(|text| Assignment::parse(&text, &self.last_good_path, keys).ok());
+        if self.current.is_none()
+            && let Some(last_good_path) = &self.last_good_path
+        {
+            self.current = std::fs::read_to_string(last_good_path).ok().and_then(|text| Assignment::parse(&text, last_good_path, keys).ok());
         }
         match self.current {
             Some(_) => Reload::KeptPrevious(error),
@@ -245,11 +314,12 @@ impl AssignmentStore {
     }
 
     fn remember(&self, text: &str) {
-        let Some(folder) = self.last_good_path.parent() else { return };
-        let temporary = self.last_good_path.with_extension("tmp");
-        let written = std::fs::create_dir_all(folder).and_then(|()| std::fs::write(&temporary, text)).and_then(|()| std::fs::rename(&temporary, &self.last_good_path));
+        let Some(last_good_path) = &self.last_good_path else { return };
+        let Some(folder) = last_good_path.parent() else { return };
+        let temporary = last_good_path.with_extension("tmp");
+        let written = std::fs::create_dir_all(folder).and_then(|()| std::fs::write(&temporary, text)).and_then(|()| std::fs::rename(&temporary, last_good_path));
         if let Err(error) = written {
-            tracing::warn!(path = %self.last_good_path.display(), %error, "직전 배정표 사본을 쓰지 못했습니다");
+            tracing::warn!(path = %last_good_path.display(), %error, "직전 배정표 사본을 쓰지 못했습니다");
         }
     }
 }

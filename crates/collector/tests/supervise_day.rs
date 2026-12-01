@@ -1279,6 +1279,7 @@ async fn the_status_socket_answers_in_every_phase_with_the_contract_shape() {
     let filled = fixture("reply-status-filled.json");
     let mut with_alert = reply.clone();
     with_alert["status"]["alerts"] = filled["status"]["alerts"].clone();
+    with_alert["status"]["shared_jobs"] = filled["status"]["shared_jobs"].clone();
     let mut shape_reference = filled.clone();
     shape_reference["status"]["keys"] = fixture("reply-status.json")["status"]["keys"].clone();
     same_shape(&shape_reference, &with_alert, "장중 수집");

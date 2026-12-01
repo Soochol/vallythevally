@@ -960,9 +960,10 @@ fn collector_wire_replies_decode_losslessly_into_server_wire_types() {
         Alert, AlertKind, CoverageDay, CoverageState, DaemonStatus, DayBytes, DiskUsage, ErrorCode, Filesystem, KeyStatus, KeyUsage,
         ObservationDay, ObservationVerdict, ReplyBody, RestProgress, Today,
     };
+    use collector::shared::{SharedJobsOff, SharedJobsState};
     use collector::universe::{Diff, Named, Renamed};
     use server::collector::wire::{
-        CollectorDayState, CollectorKeyRole, CollectorKeyState, CollectorKeyUsage, CollectorPhase, CollectorTrUsage, CollectorVerdict,
+        CollectorDayState, CollectorKeyRole, CollectorKeyState, CollectorKeyUsage, CollectorPhase, CollectorSharedJobs, CollectorSharedJobsOff, CollectorTrUsage, CollectorVerdict,
         Line as ServerLine, Reply as ServerReply,
     };
 
@@ -1044,6 +1045,7 @@ fn collector_wire_replies_decode_losslessly_into_server_wire_types() {
                 kind: AlertKind::SharedJobMoved,
                 message: "공용 작업을 rest-01로 옮겼습니다".to_owned(),
             }],
+            shared_jobs: Some(SharedJobsState::Off { reason: SharedJobsOff::NoFile }),
         },
     });
     let ServerLine::Reply(ServerReply::Status(decoded_status)) = ServerLine::parse(status_reply.to_line().as_bytes()) else {
@@ -1076,6 +1078,8 @@ fn collector_wire_replies_decode_losslessly_into_server_wire_types() {
     assert_eq!((changes.added.len(), changes.removed.len(), changes.renamed.len(), changes.halt_started.len(), changes.halt_lifted.len()), (1, 1, 1, 1, 1));
     assert_eq!(decoded_status.status.observation_day.as_ref().unwrap().verdict, CollectorVerdict::Observed);
     assert_eq!(decoded_status.status.alerts[0].kind, "shared_job_moved");
+    assert_eq!(decoded_status.status.shared_jobs, Some(CollectorSharedJobs::Off { reason: CollectorSharedJobsOff::NoFile }));
+    assert!(status_reply.to_line().contains(r#""shared_jobs":{"state":"off","reason":"no_file"}"#), "{}", status_reply.to_line());
 
     let heartbeat = Reply::new(ReplyBody::Heartbeat {
         sent_at: "2026-11-18T09:05:05+09:00".to_owned(),

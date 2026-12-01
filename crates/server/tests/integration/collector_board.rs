@@ -557,6 +557,8 @@ fn every_example_message_reads_as_a_connector_type() {
     let Reply::Status(filled) = read("reply-status-filled.json") else { panic!("status-filled") };
     assert_eq!(filled.status.universe_changes.as_ref().map(|changes| (changes.added.len(), changes.renamed.len(), changes.halt_lifted.len())), Some((1, 1, 1)));
     assert!(filled.status.observation_day.is_some());
+    assert_eq!(filled.status.shared_jobs, Some(server::collector::wire::CollectorSharedJobs::Off { reason: server::collector::wire::CollectorSharedJobsOff::NoFile }));
+    assert_eq!(plain.status.shared_jobs, None);
     let Reply::Heartbeat(heartbeat) = read("reply-heartbeat.json") else { panic!("heartbeat") };
     assert_eq!(heartbeat.sequence, 12);
     let Reply::Coverage(coverage) = read("reply-coverage.json") else { panic!("coverage") };

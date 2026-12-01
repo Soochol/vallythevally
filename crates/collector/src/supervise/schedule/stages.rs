@@ -9,7 +9,7 @@ use server::kiwoom::wire::index_days;
 use tokio::sync::watch;
 
 use super::rest::RestSession;
-use super::{Daemon, DayEnd, DayRun, Halt, StageResult, date_number, stoppable};
+use super::{Daemon, DayEnd, DayRun, Halt, SharedJobsNotice, StageResult, date_number, stoppable};
 use crate::calendar::{
     CachedHolidaysOnly, Calendar, CrossCheck, DEFAULT_OPEN_MINUTE, Day, Judgment, Mismatch, Verdict, cross_check, read_service_key,
 };
@@ -156,14 +156,14 @@ impl Daemon {
         Ok(morning)
     }
 
-    pub(super) fn reload_shared_assignment(&mut self) {
+    pub(super) fn reload_shared_assignment(&mut self, notice: SharedJobsNotice) {
         let Some(shared) = &mut self.shared else { return };
         let outcome = shared.store.reload(&self.rest_keys);
-        match outcome {
-            Reload::NoFile | Reload::Loaded => {}
-            Reload::KeptPrevious(error) => self.reporter.alert(AlertKind::StageFailed, format!("키 배정표를 읽지 못해 전날 배정을 씁니다: {error}")),
-            Reload::Unusable(error) => self.reporter.alert(AlertKind::StageFailed, format!("키 배정표를 읽지 못해 공용 자료 일을 돌리지 않습니다: {error}")),
+        let check = shared.store.check(&outcome, &self.rest_keys);
+        if let Reload::KeptPrevious(error) = outcome {
+            self.reporter.alert(AlertKind::StageFailed, format!("키 배정표를 읽지 못해 전날 배정을 씁니다: {error}"));
         }
+        self.reporter.shared_jobs(check, notice);
     }
 
     fn start_shared(&mut self, day: &DayRun, settings: &Settings) -> Option<SharedSupervisor> {
