@@ -24,26 +24,65 @@ export function alignEquity(a: BacktestResult, b: BacktestResult): Aligned {
   return { dates, a: dates.map((d) => left.get(d) ?? null), b: dates.map((d) => right.get(d) ?? null) };
 }
 
-type Kind = "percent" | "ratio" | "count";
+type Kind = "percent" | "ratio" | "count" | "won" | "bars" | "times";
 
 interface Metric {
-  key: string;
   label: string;
+  kpiLabel?: string;
   kind: Kind;
+  digits?: number;
+  missing?: (m: BacktestMetrics) => string;
   better: "higher" | "lower" | null;
   read: (m: BacktestMetrics) => number | null;
 }
 
-const METRICS: Metric[] = [
-  { key: "total", label: "총수익률", kind: "percent", better: "higher", read: (m) => m.totalReturn },
-  { key: "cagr", label: "CAGR", kind: "percent", better: "higher", read: (m) => m.cagr },
-  { key: "mdd", label: "MDD", kind: "percent", better: "lower", read: (m) => m.maxDrawdown },
-  { key: "sharpe", label: "샤프", kind: "ratio", better: "higher", read: (m) => m.sharpe },
-  { key: "sortino", label: "소르티노", kind: "ratio", better: "higher", read: (m) => m.sortino },
-  { key: "win", label: "승률", kind: "percent", better: "higher", read: (m) => m.winRate },
-  { key: "payoff", label: "손익비", kind: "ratio", better: "higher", read: (m) => m.payoffRatio },
-  { key: "pf", label: "수익 팩터", kind: "ratio", better: "higher", read: (m) => m.profitFactor },
-  { key: "trades", label: "거래 수", kind: "count", better: null, read: (m) => m.trades },
+const CATALOG = {
+  total: { label: "총수익률", kind: "percent", better: "higher", read: (m) => m.totalReturn },
+  cagr: { label: "CAGR", kind: "percent", better: "higher", read: (m) => m.cagr },
+  monthWin: { label: "월 승률", kind: "percent", better: "higher", read: (m) => m.monthlyWinRate },
+  start: { label: "시작 자산", kind: "won", better: null, read: (m) => m.startEquity },
+  end: { label: "끝 자산", kind: "won", better: "higher", read: (m) => m.endEquity },
+  mdd: { label: "MDD", kind: "percent", better: "lower", read: (m) => m.maxDrawdown },
+  underwater: { label: "최장 낙폭 기간", kind: "bars", better: "lower", read: (m) => m.longestDrawdownBars },
+  recovery: { label: "MDD 회복 기간", kind: "bars", missing: (m) => (m.maxDrawdown > 0 ? "회복 못 함" : "낙폭 없음"), better: "lower", read: (m) => m.recoveryBars },
+  volatility: { label: "연 변동성", kind: "percent", better: "lower", read: (m) => m.volatility },
+  sharpe: { label: "샤프", kpiLabel: "샤프 · 무위험 0%", kind: "ratio", better: "higher", read: (m) => m.sharpe },
+  sortino: { label: "소르티노", kind: "ratio", better: "higher", read: (m) => m.sortino },
+  calmar: { label: "Calmar", kind: "ratio", better: "higher", read: (m) => m.calmar },
+  trades: { label: "거래 수", kind: "count", better: null, read: (m) => m.positions },
+  win: { label: "승률", kind: "percent", digits: 0, better: "higher", read: (m) => m.positionWinRate },
+  expectancy: { label: "기대값", kind: "won", better: "higher", read: (m) => m.expectancy },
+  averageReturn: { label: "평균 수익률", kind: "percent", better: "higher", read: (m) => m.averageReturn },
+  averageWin: { label: "평균 수익", kind: "won", better: "higher", read: (m) => m.averageWin },
+  averageLoss: { label: "평균 손실", kind: "won", better: "lower", read: (m) => m.averageLoss },
+  best: { label: "최고 거래", kind: "percent", better: "higher", read: (m) => m.bestTrade },
+  worst: { label: "최악 거래", kind: "percent", better: "higher", read: (m) => m.worstTrade },
+  losingStreak: { label: "최대 연속 손실", kind: "count", better: "lower", read: (m) => m.maxConsecutiveLosses },
+  sqn: { label: "SQN", kind: "ratio", better: "higher", read: (m) => m.sqn },
+  fills: { label: "체결 수", kind: "count", better: null, read: (m) => m.trades },
+  open: { label: "미청산", kind: "count", better: null, read: (m) => m.openTrades },
+  fillWin: { label: "체결 승률", kind: "percent", better: "higher", read: (m) => m.winRate },
+  payoff: { label: "손익비", kind: "ratio", better: "higher", read: (m) => m.payoffRatio },
+  pf: { label: "수익 팩터", kind: "ratio", better: "higher", read: (m) => m.profitFactor },
+  held: { label: "평균 보유", kind: "bars", better: null, read: (m) => m.averageBarsHeld },
+  exposure: { label: "노출도", kind: "percent", better: null, read: (m) => m.exposure },
+  turnover: { label: "회전율(연)", kind: "times", better: null, read: (m) => m.turnover },
+} satisfies Record<string, Metric>;
+
+type MetricKey = keyof typeof CATALOG;
+
+const metricOf = (key: MetricKey): Metric => CATALOG[key];
+
+const COMPARED: MetricKey[] = ["total", "cagr", "mdd", "sharpe", "sortino", "calmar", "volatility", "win", "payoff", "pf", "expectancy", "trades"];
+
+const KPI_KEYS: MetricKey[] = ["total", "cagr", "mdd", "sharpe", "calmar", "pf", "win", "trades"];
+
+const GROUPS: Array<{ key: string; label: string; keys: MetricKey[] }> = [
+  { key: "returns", label: "수익", keys: ["total", "cagr", "monthWin", "start", "end"] },
+  { key: "risk", label: "위험 · 무위험 수익률 0%", keys: ["mdd", "underwater", "recovery", "volatility", "sharpe", "sortino", "calmar"] },
+  { key: "positions", label: "거래 · 포지션 기준", keys: ["trades", "win", "expectancy", "averageReturn", "averageWin", "averageLoss", "best", "worst", "losingStreak", "sqn"] },
+  { key: "fills", label: "체결 기준", keys: ["fills", "open", "fillWin", "payoff", "pf", "held"] },
+  { key: "usage", label: "운용", keys: ["exposure", "turnover"] },
 ];
 
 export interface Row {
@@ -57,46 +96,82 @@ export interface Row {
 
 const finite = (v: number | null): v is number => v !== null && Number.isFinite(v);
 
-function shown(kind: Kind, key: string, v: number | null): string {
-  if (!finite(v)) return "—";
-  if (kind === "percent") return `${((key === "mdd" ? -v : v) * 100).toFixed(1)}%`;
+const signedOf = (key: MetricKey, v: number) => (key === "mdd" ? -v : v);
+
+function shown(key: MetricKey, m: BacktestMetrics, digits = 1): string {
+  const { kind, missing, read } = metricOf(key);
+  const v = read(m);
+  if (!finite(v)) return missing?.(m) ?? "—";
+  if (kind === "percent") return `${(signedOf(key, v) * 100).toFixed(digits)}%`;
   if (kind === "ratio") return v.toFixed(2);
+  if (kind === "won") return `${Math.round(v).toLocaleString("ko-KR")}원`;
+  if (kind === "bars") return `${Number.isInteger(v) ? v.toLocaleString("ko-KR") : v.toFixed(1)}봉`;
+  if (kind === "times") return `${v.toFixed(1)}회`;
   return v.toLocaleString("ko-KR");
 }
 
 const signed = (v: number, text: string) => `${v > 0 ? "+" : v < 0 ? "−" : "±"}${text}`;
 
-function difference(kind: Kind, key: string, a: number | null, b: number | null): string {
+function difference(kind: Kind, key: MetricKey, a: number | null, b: number | null): string {
   if (!finite(a) || !finite(b)) return "—";
   const d = key === "mdd" ? a - b : b - a;
   if (kind === "percent") return signed(d, `${Math.abs(d * 100).toFixed(1)}%p`);
   if (kind === "ratio") return signed(d, Math.abs(d).toFixed(2));
+  if (kind === "won") return signed(d, `${Math.round(Math.abs(d)).toLocaleString("ko-KR")}원`);
+  if (kind === "times") return signed(d, `${Math.abs(d).toFixed(1)}회`);
   return signed(d, Math.abs(d).toLocaleString("ko-KR"));
 }
 
+export interface Kpi {
+  key: MetricKey;
+  label: string;
+  text: string;
+  value: number | null;
+  dir: "up" | "down" | undefined;
+}
+
+const DIRECTED: ReadonlySet<MetricKey> = new Set(["total", "cagr", "mdd"]);
+
+function directionOf(key: MetricKey, value: number | null): Kpi["dir"] {
+  if (!DIRECTED.has(key) || !finite(value) || value === 0) return undefined;
+  return signedOf(key, value) > 0 ? "up" : "down";
+}
+
+export function kpis(m: BacktestMetrics): Kpi[] {
+  return KPI_KEYS.map((key) => {
+    const metric = metricOf(key);
+    const value = metric.read(m);
+    return { key, label: metric.kpiLabel ?? metric.label, text: shown(key, m, metric.digits), value, dir: directionOf(key, value) };
+  });
+}
+
 export function metricRows(a: BacktestMetrics, b: BacktestMetrics): Row[] {
-  return METRICS.map((metric) => {
+  return COMPARED.map((key) => {
+    const metric = metricOf(key);
     const x = metric.read(a);
     const y = metric.read(b);
     const delta = finite(x) && finite(y) ? y - x : 0;
     const verdict = metric.better === null || delta === 0 || Math.abs(delta) < 1e-12 ? null : (metric.better === "higher") === delta > 0 ? "better" : "worse";
-    return { key: metric.key, label: metric.label, a: shown(metric.kind, metric.key, x), b: shown(metric.kind, metric.key, y), diff: difference(metric.kind, metric.key, x, y), verdict };
+    return { key, label: metric.label, a: shown(key, a), b: shown(key, b), diff: difference(metric.kind, key, x, y), verdict };
   });
 }
 
-export interface SheetRow {
-  key: string;
+interface SheetRow {
+  key: MetricKey;
   label: string;
   value: string;
 }
 
-export function metricSheet(m: BacktestMetrics): SheetRow[] {
-  const rows = METRICS.map((metric) => ({ key: metric.key, label: metric.key === "sharpe" ? "샤프(무위험 0%)" : metric.label, value: shown(metric.kind, metric.key, metric.read(m)) }));
-  return [
-    ...rows,
-    { key: "open", label: "미청산", value: m.openTrades.toLocaleString("ko-KR") },
-    { key: "held", label: "평균 보유", value: finite(m.averageBarsHeld) ? `${m.averageBarsHeld.toFixed(1)}봉` : "—" },
-    { key: "start", label: "시작 자산", value: Math.round(m.startEquity).toLocaleString("ko-KR") },
-    { key: "end", label: "끝 자산", value: Math.round(m.endEquity).toLocaleString("ko-KR") },
-  ];
+interface SheetGroup {
+  key: string;
+  label: string;
+  rows: SheetRow[];
+}
+
+export function metricGroups(m: BacktestMetrics): SheetGroup[] {
+  return GROUPS.map((group) => ({
+    key: group.key,
+    label: group.label,
+    rows: group.keys.map((key) => ({ key, label: metricOf(key).label, value: shown(key, m) })),
+  }));
 }

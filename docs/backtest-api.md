@@ -29,7 +29,7 @@
 | `stocks` | 신호를 계산한 종목 수 |
 | `survivorsOnly` | 지금 상장된 종목만 판에 있다는 표시. 상장 이력 테이블(PR 16) 전까지 늘 `true`다 |
 | `params` | 실제로 쓴 `param` 값(코드 순서) |
-| `metrics` | `BacktestMetrics`: `startEquity`, `endEquity`, `totalReturn`, `cagr`, `maxDrawdown`(양수 비율), `sharpe`, `sortino`, `trades`(청산 수), `openTrades`, `winRate`, `payoffRatio`, `profitFactor`, `averageBarsHeld`. 계산할 수 없으면 `null` |
+| `metrics` | `BacktestMetrics`. 계산할 수 없으면 `null`이다. 체결 기준: `startEquity`, `endEquity`, `totalReturn`, `cagr`, `maxDrawdown`(양수 비율), `sharpe`·`sortino`(무위험 수익률 0), `trades`(청산 체결 수, 분할 익절 몫을 따로 셈), `openTrades`, `winRate`, `payoffRatio`, `profitFactor`, `averageBarsHeld`. 곡선: `calmar`(CAGR ÷ MDD), `volatility`(연 변동성), `exposure`(봉마다 보유 금액 ÷ 자산의 평균), `turnover`(매수 금액 ÷ 평균 자산 ÷ 햇수), `longestDrawdownBars`(고점 아래에 머문 가장 긴 봉 수), `recoveryBars`(MDD 바닥에서 고점 회복까지 봉 수, 회복 못 하면 `null`), `monthlyWinRate`. 포지션 기준(같은 종목·같은 진입일의 체결을 묶고 전량 청산된 것만): `positions`, `positionWinRate`, `expectancy`(포지션당 평균 손익, 원), `averageReturn`, `sqn`(√N × 평균 수익률 ÷ 표준편차), `averageWin`·`averageLoss`(원, 손실은 양수), `bestTrade`·`worstTrade`(수익률), `maxConsecutiveLosses`(청산 순) |
 | `equity` | `BacktestEquityPoint[]`(`date`, `equity`, `drawdown`). 2,000점을 넘으면 고르게 솎되 첫 점·마지막 점·가장 깊은 낙폭 점은 남긴다 |
 | `monthly` | `BacktestMonth[]`(`year`, `month`, `value`): 월말 평가 자산의 연쇄 수익률 |
 | `trades` | `BacktestTrade[]`: 최근 거래 500건(늦은 진입 순). `code`, `name`, `entryDate`, `entryPrice`, `quantity`, `exitDate`, `exitPrice`, `profit`, `returnPct`, `reason`(`signal`·`stop_loss`·`take_profit`·`trailing_stop`·`time_stop`, 미청산이면 `null`), `label`(`sell(label=)`), `barsHeld` |

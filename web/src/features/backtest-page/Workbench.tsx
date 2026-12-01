@@ -1,6 +1,6 @@
 import { useRef, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import type { BacktestMetrics } from "../../api/generated/BacktestMetrics";
-import { metricSheet } from "./compare";
+import { metricGroups } from "./compare";
 import { clampSplit, SPLIT_PERCENT, SPLIT_STEP, type Check, type Mode, type NarrowView } from "./workbench";
 
 interface TabBarProps<T extends string> {
@@ -135,14 +135,19 @@ export function MetricSheet({ metrics }: { metrics: BacktestMetrics }) {
   return (
     <section className="bt-section" aria-label="지표 전체">
       <h2 className="bt-section-title">지표 전체</h2>
-      <dl className="bt-sheet">
-        {metricSheet(metrics).map((row) => (
-          <div key={row.key} data-metric={row.key}>
-            <dt>{row.label}</dt>
-            <dd className="bt-num">{row.value}</dd>
-          </div>
-        ))}
-      </dl>
+      {metricGroups(metrics).map((group) => (
+        <section key={group.key} className="bt-sheet-group" aria-label={group.label} data-group={group.key}>
+          <h3 className="bt-sheet-title">{group.label}</h3>
+          <dl className="bt-sheet">
+            {group.rows.map((row) => (
+              <div key={row.key} data-metric={row.key}>
+                <dt>{row.label}</dt>
+                <dd className="bt-num">{row.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ))}
     </section>
   );
 }
