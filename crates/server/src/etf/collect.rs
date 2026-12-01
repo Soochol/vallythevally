@@ -90,6 +90,16 @@ impl EtfBook {
         state.attempts.clone()
     }
 
+    pub async fn read_folders(&self, pdf_dir: Option<&Path>, shares_dir: Option<&Path>) {
+        if let Some(dir) = pdf_dir {
+            self.pdf_dir.set(dir.to_owned()).ok();
+            self.restore(load(dir).await);
+        }
+        if let Some(dir) = shares_dir {
+            self.shares.read_folder(dir).await;
+        }
+    }
+
     fn restore(&self, loaded: Collected) {
         *self.state.lock().expect("ETF 수집 잠금") = loaded;
         self.publish();

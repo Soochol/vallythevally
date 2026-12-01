@@ -282,24 +282,62 @@ pub struct EtfAccumulation {
     pub rows: Vec<EtfAccumulationRow>,
 }
 
+pub trait EtfHost: Send + Sync + 'static {
+    fn etf(&self) -> &EtfBook;
+    fn etf_screener(&self) -> &Arc<crate::screener::Screener>;
+    fn etf_symbols(&self) -> &crate::symbols::SymbolDirectory;
+}
+
+impl<T: EtfHost> EtfHost for Arc<T> {
+    fn etf(&self) -> &EtfBook {
+        T::etf(self)
+    }
+
+    fn etf_screener(&self) -> &Arc<crate::screener::Screener> {
+        T::etf_screener(self)
+    }
+
+    fn etf_symbols(&self) -> &crate::symbols::SymbolDirectory {
+        T::etf_symbols(self)
+    }
+}
+
+impl EtfHost for AppState {
+    fn etf(&self) -> &EtfBook {
+        &self.etf
+    }
+
+    fn etf_screener(&self) -> &Arc<crate::screener::Screener> {
+        &self.screener
+    }
+
+    fn etf_symbols(&self) -> &crate::symbols::SymbolDirectory {
+        &self.symbols
+    }
+}
+
 pub fn routes() -> Router<Arc<AppState>> {
+    routes_for::<AppState>()
+}
+
+pub fn routes_for<H: EtfHost>() -> Router<Arc<H>> {
     Router::new()
-        .route("/api/etf/funds", get(funds))
-        .route("/api/etf/funds/{code}", get(fund))
-        .route("/api/etf/funds/{code}/similar", get(similar))
-        .route("/api/etf/funds/{code}/history", get(history))
-        .route("/api/etf/funds/{code}/changes", get(changes))
-        .route("/api/etf/funds/{code}/shares", get(fund_shares))
-        .route("/api/etf/stocks/{code}", get(stock))
-        .route("/api/etf/accumulation", get(accumulation))
-        .route("/api/etf/flows", get(flows))
+        .route("/api/etf/funds", get(funds::<H>))
+        .route("/api/etf/funds/{code}", get(fund::<H>))
+        .route("/api/etf/funds/{code}/similar", get(similar::<H>))
+        .route("/api/etf/funds/{code}/history", get(history::<H>))
+        .route("/api/etf/funds/{code}/changes", get(changes::<H>))
+        .route("/api/etf/funds/{code}/shares", get(fund_shares::<H>))
+        .route("/api/etf/stocks/{code}", get(stock::<H>))
+        .route("/api/etf/accumulation", get(accumulation::<H>))
+        .route("/api/etf/flows", get(flows::<H>))
         .layer(Extension(Arc::new(MaCache::default())))
         .layer(Extension(Arc::new(accumulation::AccumulationCache::default())))
         .layer(Extension(Arc::new(activity::RecentActivityCache::default())))
 }
 
-fn summary(st: &AppState, fund: &Fund, recent_activity: Option<EtfRecentActivity>) -> EtfFundSummary {
-    let hint = st.etf.shares().fund_hint(fund.code);
+fn summary<H: EtfHost>(st: &H, fund: &Fund, recent_activity: Option<EtfRecentActivity>) -> EtfFundSummary {
+    let hint = st.etf().shares().fund_hint(fund.code);
     EtfFundSummary {
         code: fund.code.as_str().into(),
         name: fund.name.clone(),
@@ -320,29 +358,29 @@ fn code_in(path: &str) -> Result<StockCode, ApiFailure> {
     StockCode::parse(path).map_err(|e| ApiFailure::bad_request(e.to_string()))
 }
 
-fn stock_name(st: &AppState, catalog: &Catalog, code: StockCode) -> Option<String> {
-    let listed = st.symbols.updates().borrow().as_ref().and_then(|dir| dir.get(Symbol::Stock(code)).map(|info| info.name.clone()));
+fn stock_name<H: EtfHost>(st: &H, catalog: &Catalog, code: StockCode) -> Option<String> {
+    let listed = st.etf_symbols().updates().borrow().as_ref().and_then(|dir| dir.get(Symbol::Stock(code)).map(|info| info.name.clone()));
     listed.or_else(|| catalog.stock_name(code).map(str::to_owned))
 }
 
-async fn funds(
-    State(st): State<Arc<AppState>>,
+async fn funds<H: EtfHost>(
+    State(st): State<Arc<H>>,
     Extension(activity_cache): Extension<Arc<activity::RecentActivityCache>>,
 ) -> Json<EtfFundList> {
-    let catalog = st.etf.catalog();
+    let catalog = st.etf().catalog();
     let activity = activity_cache.get(&st).await;
     Json(EtfFundList { funds: catalog.funds().iter().map(|f| summary(&st, f, activity.get(&f.code).copied())).collect() })
 }
 
-async fn fund(
-    State(st): State<Arc<AppState>>,
+async fn fund<H: EtfHost>(
+    State(st): State<Arc<H>>,
     Extension(cache): Extension<Arc<MaCache>>,
     Extension(activity_cache): Extension<Arc<activity::RecentActivityCache>>,
     Path(code): Path<String>,
 ) -> Result<Json<EtfFundDetail>, ApiFailure> {
-    let catalog = st.etf.catalog();
+    let catalog = st.etf().catalog();
     let fund = catalog.fund(code_in(&code)?).ok_or_else(|| ApiFailure::new(api::ApiErrorCode::NotFound, format!("없는 ETF입니다: {code}")))?;
-    let ma = cache.snapshot(&st.screener, || catalog.stock_codes()).await;
+    let ma = cache.snapshot(st.etf_screener(), || catalog.stock_codes()).await;
     let activity = activity_cache.get(&st).await;
     let holdings = fund
         .holdings
@@ -352,13 +390,13 @@ async fn fund(
     Ok(Json(EtfFundDetail { fund: summary(&st, fund, activity.get(&fund.code).copied()), holdings, ma_as_of: ma.as_of.map(KstDate) }))
 }
 
-async fn similar(
-    State(st): State<Arc<AppState>>,
+async fn similar<H: EtfHost>(
+    State(st): State<Arc<H>>,
     Extension(activity_cache): Extension<Arc<activity::RecentActivityCache>>,
     Path(code): Path<String>,
 ) -> Result<Json<EtfSimilarFunds>, ApiFailure> {
     let code = listed_fund(&st, &code)?;
-    let catalog = st.etf.catalog();
+    let catalog = st.etf().catalog();
     let activity = activity_cache.get(&st).await;
     let items = catalog
         .similar(code, 6)
@@ -372,16 +410,16 @@ async fn similar(
     Ok(Json(EtfSimilarFunds { code: code.as_str().into(), items }))
 }
 
-async fn stock(
-    State(st): State<Arc<AppState>>,
+async fn stock<H: EtfHost>(
+    State(st): State<Arc<H>>,
     Extension(cache): Extension<Arc<MaCache>>,
     Extension(activity_cache): Extension<Arc<activity::RecentActivityCache>>,
     Path(code): Path<String>,
 ) -> Result<Json<EtfStockHolders>, ApiFailure> {
-    let catalog = st.etf.catalog();
+    let catalog = st.etf().catalog();
     let stock = code_in(&code)?;
     let ma = cache
-        .snapshot(&st.screener, || {
+        .snapshot(st.etf_screener(), || {
             let mut codes = catalog.stock_codes();
             codes.push(stock);
             codes
@@ -396,14 +434,14 @@ async fn stock(
     Ok(Json(EtfStockHolders { code: stock.as_str().into(), name: stock_name(&st, &catalog, stock), ma: ma.states(stock), ma_as_of: ma.as_of.map(KstDate), holders }))
 }
 
-fn listed_fund(st: &AppState, code: &str) -> Result<StockCode, ApiFailure> {
+fn listed_fund<H: EtfHost>(st: &H, code: &str) -> Result<StockCode, ApiFailure> {
     let code = code_in(code)?;
-    st.etf.catalog().fund(code).ok_or_else(|| ApiFailure::new(api::ApiErrorCode::NotFound, format!("없는 ETF입니다: {}", code.as_str())))?;
+    st.etf().catalog().fund(code).ok_or_else(|| ApiFailure::new(api::ApiErrorCode::NotFound, format!("없는 ETF입니다: {}", code.as_str())))?;
     Ok(code)
 }
 
-async fn collection_of(st: &AppState, code: StockCode) -> history::Collection {
-    match st.etf.pdf_dir() {
+async fn collection_of<H: EtfHost>(st: &H, code: StockCode) -> history::Collection {
+    match st.etf().pdf_dir() {
         Some(dir) => history::read_collection(dir, code).await,
         None => history::Collection::new(),
     }
@@ -414,13 +452,13 @@ fn day_in(query: &HashMap<String, String>, name: &str) -> Result<domain::KstDate
     text.parse::<KstDate>().map(|date| date.0).map_err(ApiFailure::bad_request)
 }
 
-async fn history(State(st): State<Arc<AppState>>, Path(code): Path<String>) -> Result<Json<EtfHistory>, ApiFailure> {
+async fn history<H: EtfHost>(State(st): State<Arc<H>>, Path(code): Path<String>) -> Result<Json<EtfHistory>, ApiFailure> {
     let code = listed_fund(&st, &code)?;
     let collection = collection_of(&st, code).await;
     Ok(Json(EtfHistory { code: code.as_str().into(), first_collected_on: collection.keys().next().map(|day| KstDate(*day)), pairs: history::pairs(&collection) }))
 }
 
-async fn changes(State(st): State<Arc<AppState>>, Path(code): Path<String>, Query(query): Query<HashMap<String, String>>) -> Result<Json<EtfChanges>, ApiFailure> {
+async fn changes<H: EtfHost>(State(st): State<Arc<H>>, Path(code): Path<String>, Query(query): Query<HashMap<String, String>>) -> Result<Json<EtfChanges>, ApiFailure> {
     let code = listed_fund(&st, &code)?;
     let (before, after) = (day_in(&query, "before")?, day_in(&query, "after")?);
     if before >= after {
@@ -430,8 +468,8 @@ async fn changes(State(st): State<Arc<AppState>>, Path(code): Path<String>, Quer
     history::changes(code, &collection, before, after).map(Json).ok_or_else(|| ApiFailure::new(api::ApiErrorCode::NotFound, format!("{}의 {before}·{after} 수집본이 없습니다", code.as_str())))
 }
 
-async fn accumulation(
-    State(st): State<Arc<AppState>>,
+async fn accumulation<H: EtfHost>(
+    State(st): State<Arc<H>>,
     Extension(ma_cache): Extension<Arc<MaCache>>,
     Extension(acc_cache): Extension<Arc<accumulation::AccumulationCache>>,
     Query(query): Query<HashMap<String, String>>,
@@ -442,8 +480,8 @@ async fn accumulation(
     Ok(Json(acc_cache.get(&st, &ma_cache, window, style, direction).await))
 }
 
-async fn flows(
-    State(st): State<Arc<AppState>>,
+async fn flows<H: EtfHost>(
+    State(st): State<Arc<H>>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<EtfFlowRanking>, ApiFailure> {
     let window = shares::parse_window(&query)?;
@@ -451,19 +489,19 @@ async fn flows(
     let scope = shares::parse_scope(&query)?;
     let sort = shares::parse_sort(&query)?;
     let limit = shares::parse_limit(&query)?;
-    let catalog = st.etf.catalog();
-    Ok(Json(st.etf.shares().flows(&catalog, window, direction, scope, sort, limit)))
+    let catalog = st.etf().catalog();
+    Ok(Json(st.etf().shares().flows(&catalog, window, direction, scope, sort, limit)))
 }
 
-async fn fund_shares(
-    State(st): State<Arc<AppState>>,
+async fn fund_shares<H: EtfHost>(
+    State(st): State<Arc<H>>,
     Path(code): Path<String>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<EtfSharesSeries>, ApiFailure> {
     let stock = code_in(&code)?;
     let days = shares::parse_days(&query)?;
-    let catalog = st.etf.catalog();
-    st.etf
+    let catalog = st.etf().catalog();
+    st.etf()
         .shares()
         .series(&catalog, stock, days)
         .map(Json)

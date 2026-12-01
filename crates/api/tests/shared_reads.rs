@@ -23,10 +23,10 @@ async fn shared_reads_answer_only_a_signed_in_session_and_keep_the_legacy_error_
     let dir = tempfile::Builder::new().prefix("api-shared-reads").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     let header = Header::new(DataKind::Symbols, KstDate::parse_yyyymmdd(DAY).unwrap(), 1, 1, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
     write_snapshot_at(data_path(dir.path(), DataKind::Symbols, DAY, "json"), header, SymbolsBody { rows: vec![listed("005930", "삼성전자")] }).unwrap();
-    let config = ReadsConfig { shared_dir: dir.path().to_owned(), poll: Duration::from_secs(1), financial_db: None };
-    let reads = Reads::new(&config, server::clock::Clock::frozen(KstTime::from_kst_civil(KstDate::parse_yyyymmdd(DAY).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap())));
+    let config = ReadsConfig { shared_dir: dir.path().to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: None, snapshot_stale_limit: Duration::from_secs(120), etf: None };
+    let reads = Reads::new(&config, server::clock::Clock::frozen(KstTime::from_kst_civil(KstDate::parse_yyyymmdd(DAY).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
     reads.refresh(dir.path()).await;
-    let harness = Harness::start_with(Options { reads: Some(reads.router()), ..Options::default() }).await;
+    let harness = Harness::start_with(Options { reads: Some(reads), ..Options::default() }).await;
 
     let mut stranger = harness.browser();
     let refused = stranger.get(&format!("{}/api/symbols/005930", harness.base)).await;
@@ -46,4 +46,26 @@ async fn shared_reads_answer_only_a_signed_in_session_and_keep_the_legacy_error_
     assert_eq!(wrong_method["error"]["code"], "method_not_allowed");
     assert_eq!(alice.get(&format!("{}/api/screener/status", harness.base)).await.status(), 404);
     assert_eq!(alice.get(&format!("{}/v1/session", harness.base)).await.status(), 200);
+}
+
+#[tokio::test]
+async fn the_heatmap_board_reads_each_accounts_own_theme_document() {
+    let dir = tempfile::Builder::new().prefix("api-heatmap").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let header = Header::new(DataKind::Symbols, KstDate::parse_yyyymmdd(DAY).unwrap(), 1, 1, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
+    write_snapshot_at(data_path(dir.path(), DataKind::Symbols, DAY, "json"), header, SymbolsBody { rows: vec![listed("005930", "삼성전자")] }).unwrap();
+    let config = ReadsConfig { shared_dir: dir.path().to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: None, snapshot_stale_limit: Duration::from_secs(120), etf: None };
+    let reads = Reads::new(&config, server::clock::Clock::frozen(KstTime::from_kst_civil(KstDate::parse_yyyymmdd(DAY).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
+    reads.refresh(dir.path()).await;
+    let harness = Harness::start_with(Options { reads: Some(reads), ..Options::default() }).await;
+
+    let mut alice = harness.login("google", "alice").await;
+    let themes = serde_json::json!({"readVersion": 0, "body": {"revision": 1, "themes": [{"id": "t1", "name": "반도체", "symbols": ["005930"]}]}});
+    let saved = alice.send(reqwest::Method::PUT, "/v1/documents/heatmap_themes/main", &themes.to_string()).await;
+    assert_eq!(saved.status(), 200);
+    let board: serde_json::Value = alice.get(&format!("{}/api/heatmap/board", harness.base)).await.json().await.unwrap();
+    assert_eq!(board["themes"][0]["name"], "반도체", "{board}");
+
+    let mut bob = harness.login("naver", "bob").await;
+    let board: serde_json::Value = bob.get(&format!("{}/api/heatmap/board", harness.base)).await.json().await.unwrap();
+    assert_eq!(board["themes"], serde_json::json!([]), "다른 계정의 테마는 보이지 않는다: {board}");
 }

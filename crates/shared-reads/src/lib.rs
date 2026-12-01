@@ -1,27 +1,73 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::future::Future;
+use std::pin::Pin;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
+use axum::Extension;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, post};
-use server::api::RankingRequest;
+use contract::ticket::AccountId;
+use server::api::{HeatmapThemes, RankingRequest, Revision, Screen};
 use server::clock::Clock;
 use server::financials::Financials;
 use server::shared_data::{Loaded, SharedData, SharedDataSettings, SymbolsBody};
-use server::shared_reads::{self as reads, ReadFailure};
+use server::screener::Screener;
+use server::shared_reads::{self as reads, CatalogStore, EtfBook, EtfHost, ReadFailure, ScreenerStore};
 use server::symbols::{Directory, SymbolDirectory};
 
 pub const RANKING_BODY_LIMIT: usize = 4 * 1024;
+pub const SCREEN_BODY_LIMIT: usize = 64 * 1024;
+pub const ETF_RELOAD: Duration = Duration::from_secs(30 * 60);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadsConfig {
     pub shared_dir: PathBuf,
     pub poll: Duration,
     pub financial_db: Option<PathBuf>,
+    pub screener_db: Option<PathBuf>,
+    pub snapshot_stale_limit: Duration,
+    pub etf: Option<EtfFolders>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EtfFolders {
+    pub pdf_dir: PathBuf,
+    pub shares_dir: PathBuf,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReadAccount(pub AccountId);
+
+pub type DocumentFuture<'a> = Pin<Box<dyn Future<Output = Result<Option<serde_json::Value>, String>> + Send + 'a>>;
+
+pub trait AccountDocuments: Send + Sync + 'static {
+    fn heatmap_themes(&self, account: AccountId) -> DocumentFuture<'_>;
+}
+
+pub struct EtfReads {
+    etf: EtfBook,
+    screener: Arc<Screener>,
+    symbols: Arc<SymbolDirectory>,
+    folders: EtfFolders,
+}
+
+impl EtfHost for EtfReads {
+    fn etf(&self) -> &EtfBook {
+        &self.etf
+    }
+
+    fn etf_screener(&self) -> &Arc<Screener> {
+        &self.screener
+    }
+
+    fn etf_symbols(&self) -> &SymbolDirectory {
+        &self.symbols
+    }
 }
 
 pub struct Reads {
@@ -29,20 +75,64 @@ pub struct Reads {
     symbols: Arc<SymbolDirectory>,
     loaded_symbols: Mutex<Option<Arc<Loaded<SymbolsBody>>>>,
     financials: Option<Arc<Financials>>,
+    catalog: CatalogStore,
+    screener: Option<Arc<Screener>>,
+    etf: Option<Arc<EtfReads>>,
     clock: Clock,
 }
 
+#[derive(Debug)]
+pub struct ReadsError(pub String);
+
+impl std::fmt::Display for ReadsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 impl Reads {
-    pub fn new(config: &ReadsConfig, clock: Clock) -> Arc<Reads> {
+    pub fn new(config: &ReadsConfig, clock: Clock) -> Result<Arc<Reads>, ReadsError> {
         let shared = SharedData::new();
         shared.enable(config.shared_dir.clone());
+        shared.limit_snapshot_age(config.snapshot_stale_limit);
+        let symbols = Arc::new(SymbolDirectory::default());
         let financials = config.financial_db.as_deref().map(|path| Financials::read_only(path, clock.clone()));
-        Arc::new(Reads { shared, symbols: Arc::new(SymbolDirectory::default()), loaded_symbols: Mutex::new(None), financials, clock })
+        let catalog = CatalogStore::default();
+        catalog.read_shared(shared.clone());
+        let screener = match &config.screener_db {
+            None => None,
+            Some(path) => {
+                let store = ScreenerStore::open(path).map_err(|error| ReadsError(format!("스크리너 저장소를 열 수 없습니다({}): {error}", path.display())))?;
+                let screener = reads::shared_screener(store, symbols.clone(), clock.clone());
+                screener.read_shared_snapshots(shared.clone(), config.snapshot_stale_limit);
+                screener.read_daily_micro(config.shared_dir.clone());
+                Some(screener)
+            }
+        };
+        let etf = match (&config.etf, &screener) {
+            (Some(folders), Some(screener)) => Some(Arc::new(EtfReads { etf: EtfBook::default(), screener: screener.clone(), symbols: symbols.clone(), folders: folders.clone() })),
+            (Some(_), None) => return Err(ReadsError("ETF 읽기는 스크리너 저장소가 있어야 합니다".into())),
+            (None, _) => None,
+        };
+        Ok(Arc::new(Reads { shared, symbols, loaded_symbols: Mutex::new(None), financials, catalog, screener, etf, clock }))
     }
 
     pub fn start(self: &Arc<Self>, config: &ReadsConfig) -> tokio::task::JoinHandle<()> {
         let settings = SharedDataSettings { dir: config.shared_dir.clone(), poll: config.poll };
         let reads = self.clone();
+        if let Some(screener) = &self.screener {
+            screener.warm_memory();
+        }
+        if let Some(etf) = self.etf.clone() {
+            tokio::spawn(async move {
+                let mut tick = tokio::time::interval(ETF_RELOAD);
+                tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                loop {
+                    tick.tick().await;
+                    etf.etf.read_folders(Some(&etf.folders.pdf_dir), Some(&etf.folders.shares_dir)).await;
+                }
+            });
+        }
         tokio::spawn(async move {
             let mut tick = tokio::time::interval(settings.poll);
             tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -56,6 +146,12 @@ impl Reads {
     pub async fn refresh(&self, dir: &std::path::Path) {
         self.shared.poll_reads(dir).await;
         self.sync_symbols();
+    }
+
+    pub async fn reload_etf(&self) {
+        if let Some(etf) = &self.etf {
+            etf.etf.read_folders(Some(&etf.folders.pdf_dir), Some(&etf.folders.shares_dir)).await;
+        }
     }
 
     fn sync_symbols(&self) {
@@ -78,7 +174,7 @@ impl Reads {
         self.symbols.updates().borrow().clone().ok_or_else(|| reads::not_prepared("수집기가 아직 종목 사전을 만들지 않았습니다"))
     }
 
-    pub fn router(self: &Arc<Self>) -> Router {
+    pub fn router(self: &Arc<Self>, documents: Option<Arc<dyn AccountDocuments>>) -> Router {
         let mut router = Router::new()
             .route("/api/symbols", get(search))
             .route("/api/symbols/{code}", get(symbol))
@@ -91,6 +187,25 @@ impl Reads {
             .route("/api/market-overview/themes", get(|State(r): State<Arc<Reads>>| async move { reads::overview_themes(&r.shared, r.clock.now()) }))
             .route("/api/market-overview/vi", get(vi))
             .with_state(self.clone());
+        if let Some(screener) = &self.screener {
+            router = router.merge(
+                Router::new()
+                    .route("/api/screener/status", get(|State(screener): State<Arc<Screener>>| async move { screener.shared_status().await.map(Json) }))
+                    .route("/api/screener/run", post(run_screen).layer(DefaultBodyLimit::disable()))
+                    .with_state(screener.clone()),
+            );
+        }
+        if let Some(etf) = &self.etf {
+            router = router.merge(reads::etf_routes::<EtfReads>().with_state(etf.clone()));
+        }
+        if let Some(documents) = documents {
+            router = router.merge(
+                Router::new()
+                    .route("/api/heatmap/board", get(heatmap_board))
+                    .route("/api/heatmap/flow", get(heatmap_flow))
+                    .with_state(HeatmapState { reads: self.clone(), documents }),
+            );
+        }
         if let Some(financials) = &self.financials {
             router = router.merge(server::financials::routes_with(financials.clone(), self.symbols.clone(), || reads::not_prepared("수집기가 아직 종목 사전을 만들지 않았습니다")));
         }
@@ -142,3 +257,62 @@ async fn vi(State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>
         Err(failure) => failure.into_response(),
     }
 }
+
+async fn run_screen(State(screener): State<Arc<Screener>>, body: Body) -> Response {
+    let body = match to_bytes(body, SCREEN_BODY_LIMIT).await {
+        Ok(body) => body,
+        Err(_) => return reads::too_large(SCREEN_BODY_LIMIT).into_response(),
+    };
+    let screen: Screen = match serde_json::from_slice(&body) {
+        Ok(screen) => screen,
+        Err(error) => return reads::invalid(format!("조건식 본문을 읽지 못했습니다: {error}")).into_response(),
+    };
+    match screener.run_shared(&screen).await {
+        Ok(result) => Json(result).into_response(),
+        Err(failure) => failure.into_response(),
+    }
+}
+
+#[derive(Clone)]
+struct HeatmapState {
+    reads: Arc<Reads>,
+    documents: Arc<dyn AccountDocuments>,
+}
+
+async fn themes_of(state: &HeatmapState, account: AccountId) -> Result<HeatmapThemes, ReadFailure> {
+    let empty = || HeatmapThemes { themes: Vec::new(), revision: Revision(0) };
+    match state.documents.heatmap_themes(account).await {
+        Ok(None) => Ok(empty()),
+        Ok(Some(body)) => serde_json::from_value(body).map_err(|error| reads::invalid(format!("저장된 히트맵 테마를 읽지 못했습니다: {error}"))),
+        Err(error) => {
+            tracing::warn!(%error, "히트맵 테마 문서를 읽지 못했습니다");
+            Err(reads::not_prepared("히트맵 테마 문서를 읽지 못했습니다"))
+        }
+    }
+}
+
+async fn heatmap_board(State(state): State<HeatmapState>, Extension(account): Extension<ReadAccount>, Query(q): Query<HashMap<String, String>>) -> Response {
+    let themes = match themes_of(&state, account.0).await {
+        Ok(themes) => themes,
+        Err(failure) => return failure.into_response(),
+    };
+    let directory = state.reads.symbols.updates().borrow().clone();
+    match reads::heatmap_board(&state.reads.shared, &state.reads.catalog, directory, &q, themes) {
+        Ok(board) => Json(board).into_response(),
+        Err(failure) => failure.into_response(),
+    }
+}
+
+async fn heatmap_flow(State(state): State<HeatmapState>, Extension(account): Extension<ReadAccount>, Query(q): Query<HashMap<String, String>>) -> Response {
+    let themes = match themes_of(&state, account.0).await {
+        Ok(themes) => themes,
+        Err(failure) => return failure.into_response(),
+    };
+    let allowed: HashSet<_> = themes.themes.iter().flat_map(|theme| &theme.symbols).filter_map(|code| reads::parse_symbol(&code.0).ok()).collect();
+    let directory = state.reads.symbols.updates().borrow().clone();
+    match reads::heatmap_flow(&state.reads.shared, state.reads.clock.now(), directory.as_deref(), &q, &allowed) {
+        Ok(series) => Json(series).into_response(),
+        Err(failure) => failure.into_response(),
+    }
+}
+

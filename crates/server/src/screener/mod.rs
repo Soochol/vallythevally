@@ -997,6 +997,17 @@ async fn run_screen(State(st): State<Arc<AppState>>, public: Option<Extension<Pu
     Ok(Json(st.screener.run_screen(runnable, screen_key(&screen), public.is_some()).await?))
 }
 
+impl Screener {
+    pub async fn run_shared(self: &Arc<Self>, screen: &Screen) -> Result<ScreenerResult, ApiFailure> {
+        let runnable = parse_stored_screen(screen)?;
+        self.run_screen(runnable, screen_key(screen), true).await
+    }
+
+    pub async fn shared_status(&self) -> Result<ScreenerStatus, ApiFailure> {
+        Ok(self.status_for(true).await?)
+    }
+}
+
 impl From<Invalid> for ApiFailure {
     fn from(invalid: Invalid) -> Self {
         ApiFailure::bad_request(invalid.to_string())

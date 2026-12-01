@@ -79,16 +79,20 @@ async fn feeds_of(st: &AppState, symbols: &[Symbol], requested: Venue) -> Result
         Venue::Nxt => Some(symbol_list(st).await?),
         _ => None,
     };
-    Ok(symbols
+    Ok(feeds_in(directory.as_deref(), symbols, requested))
+}
+
+fn feeds_in(directory: Option<&crate::symbols::Directory>, symbols: &[Symbol], requested: Venue) -> Vec<Feed> {
+    symbols
         .iter()
         .map(|symbol| {
             let venue = match symbol {
-                Symbol::Stock(_) => Some(effective_venue(requested, directory.as_deref().and_then(|d| d.get(*symbol)).is_some_and(|info| info.nxt_enabled))),
+                Symbol::Stock(_) => Some(effective_venue(requested, directory.and_then(|d| d.get(*symbol)).is_some_and(|info| info.nxt_enabled))),
                 Symbol::Index(_) => None,
             };
             Feed::new(*symbol, venue).expect("주식에는 거래소를, 지수에는 주지 않는다")
         })
-        .collect())
+        .collect()
 }
 
 struct Outcomes {
@@ -119,13 +123,17 @@ fn sorted_outcomes(symbols: &[Symbol], outcomes: Vec<Result<Arc<series::SymbolDa
 }
 
 fn series_of(st: &AppState, sorted: Outcomes, over_limit: Vec<Symbol>, not_in_themes: Vec<Symbol>) -> Result<HeatmapFlowSeries, ApiFailure> {
+    series_at(st.clock.now(), sorted, over_limit, not_in_themes)
+}
+
+fn series_at(now: domain::KstTime, sorted: Outcomes, over_limit: Vec<Symbol>, not_in_themes: Vec<Symbol>) -> Result<HeatmapFlowSeries, ApiFailure> {
     let Outcomes { days, used, missing, not_collected, first_error } = sorted;
     if let Some(e) = first_error.filter(|_| days.is_empty()) {
-        return Err(Lookup::Bars.failure(e, st.clock.now()));
+        return Err(Lookup::Bars.failure(e, now));
     }
     let as_of = days.iter().filter_map(|day| day.as_of()).max().map(UnixSeconds);
     Ok(HeatmapFlowSeries {
-        date: KstDate(st.clock.now().kst_date()),
+        date: KstDate(now.kst_date()),
         bucket_minutes: BUCKET_MINUTES,
         points: group_cells(days.iter().map(Arc::as_ref)).into_iter().map(|c| HeatmapFlowPoint { t: UnixSeconds(c.t), rate: c.rate }).collect(),
         used,
@@ -162,13 +170,25 @@ pub async fn flow_within(st: &AppState, q: &HashMap<String, String>, allowed: &H
     if !st.shared_data.is_enabled() {
         return Err(ApiFailure::new(crate::api::ApiErrorCode::NotPrepared, "공용 자료 폴더가 없어 흐름을 만들 수 없습니다"));
     }
+    parse_symbols(q)?;
+    let directory = match venue_param(q)? {
+        Some(Venue::Nxt) => Some(symbol_list(st).await?),
+        _ => None,
+    };
+    flow_from(&st.shared_data, st.clock.now(), directory.as_deref(), q, allowed)
+}
+
+pub fn flow_from(data: &crate::shared_data::SharedData, now: domain::KstTime, directory: Option<&crate::symbols::Directory>, q: &HashMap<String, String>, allowed: &HashSet<Symbol>) -> Result<HeatmapFlowSeries, ApiFailure> {
     let requested_symbols = parse_symbols(q)?;
     let requested = venue_param(q)?.unwrap_or(Venue::Combined);
+    if requested == Venue::Nxt && directory.is_none() {
+        return Err(ApiFailure::new(crate::api::ApiErrorCode::NotPrepared, "수집기가 아직 종목 사전을 만들지 않았습니다"));
+    }
     let (mut symbols, not_in_themes): (Vec<Symbol>, Vec<Symbol>) = requested_symbols.into_iter().partition(|symbol| allowed.contains(symbol));
     let over_limit = symbols.split_off(symbols.len().min(MAX_SYMBOLS));
-    let feeds = feeds_of(st, &symbols, requested).await?;
-    let outcomes: Vec<_> = feeds.iter().map(|feed| shared::day(st, *feed)).collect();
-    series_of(st, sorted_outcomes(&symbols, outcomes), over_limit, not_in_themes)
+    let feeds = feeds_in(directory, &symbols, requested);
+    let outcomes: Vec<_> = feeds.iter().map(|feed| shared::day_in(data, now, *feed)).collect();
+    series_at(now, sorted_outcomes(&symbols, outcomes), over_limit, not_in_themes)
 }
 
 #[cfg(test)]

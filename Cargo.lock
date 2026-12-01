@@ -3330,6 +3330,7 @@ name = "shared-reads"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "contract",
  "domain",
  "serde_json",
  "server",
