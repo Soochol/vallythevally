@@ -69,11 +69,16 @@ export function snapshotVisualThemes(
   }));
 }
 
+export interface LiveMemberQuote {
+  readonly price: number;
+  readonly changeRate: number;
+}
+
 export function projectBoardThemes(
   board: HeatmapBoard,
   themes: readonly HeatmapTheme[],
   order: HeatmapThemeOrder,
-  liveRateOf?: (code: SymbolCode) => number | null,
+  liveQuoteOf?: (code: SymbolCode) => LiveMemberQuote | null,
   extraNames?: ReadonlyMap<SymbolCode, string>,
 ): HeatmapBoard {
   const knownMembers = new Map<SymbolCode, HeatmapBoardMember>();
@@ -91,9 +96,9 @@ export function projectBoardThemes(
         members.push(existing);
         continue;
       }
-      const liveRate = liveRateOf?.(code) ?? null;
-      if (liveRate !== null) {
-        members.push({ symbol: code, name: extraNames?.get(code) ?? code, changeRate: liveRate });
+      const live = liveQuoteOf?.(code) ?? null;
+      if (live !== null) {
+        members.push({ symbol: code, name: extraNames?.get(code) ?? code, price: live.price, changeRate: live.changeRate });
       } else {
         missing.push(code);
       }

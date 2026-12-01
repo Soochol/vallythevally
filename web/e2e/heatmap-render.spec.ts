@@ -42,7 +42,7 @@ function seedWideBoard(scenario: Scenario, table: HeatmapTable): string[] {
     asked.push(request.url());
     const memberOf = (code: string) => {
       const row = table[code];
-      return row ? { symbol: code, name: STOCK_NAMES[CODES.indexOf(code)] ?? HEATMAP_NAMES[code] ?? code, changeRate: row.rate, tradedMillionWon: row.traded } : null;
+      return row ? { symbol: code, name: STOCK_NAMES[CODES.indexOf(code)] ?? HEATMAP_NAMES[code] ?? code, price: heatmapQuote(code, row).price, changeRate: row.rate, tradedMillionWon: row.traded } : null;
     };
     return { body: boardOf(scenario.documents.heatmapThemes(), memberOf, "rate", QUOTED_AT) };
   });

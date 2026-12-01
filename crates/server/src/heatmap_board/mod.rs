@@ -1,5 +1,5 @@
 mod board;
-mod shared;
+pub(crate) mod shared;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -74,11 +74,11 @@ impl QuoteCache {
         QuoteCache { entries: GenerationScoped::new(generation) }
     }
 
-    fn ticket(&self) -> GenerationTicket {
+    pub(crate) fn ticket(&self) -> GenerationTicket {
         self.entries.ticket()
     }
 
-    fn fresh(&self, wanted: &[Symbol], venue: Venue, now: KstTime) -> (HashMap<Symbol, Quote>, Vec<Symbol>) {
+    pub(crate) fn fresh(&self, wanted: &[Symbol], venue: Venue, now: KstTime) -> (HashMap<Symbol, Quote>, Vec<Symbol>) {
         self.entries.read(|entries| {
             entries.retain(|_, e| e.fetched_at.kst_date() == now.kst_date());
             let mut hits = HashMap::new();
@@ -95,7 +95,7 @@ impl QuoteCache {
         })
     }
 
-    fn keep(&self, started: GenerationTicket, venue: Venue, now: KstTime, quotes: &[Quote]) {
+    pub(crate) fn keep(&self, started: GenerationTicket, venue: Venue, now: KstTime, quotes: &[Quote]) {
         self.entries.keep(started, |entries| {
             for quote in quotes {
                 if let Ok(symbol) = Symbol::parse(&quote.symbol.0) {

@@ -5,7 +5,7 @@ import { arrange, boardRows, tileWeights } from "./arrange";
 
 const code = (c: string) => c as SymbolCode;
 const NAMES: Record<string, string> = { A: "가", B: "나", C: "다" };
-const quote = (symbol: string, changeRate: number, tradedMillionWon?: number): HeatmapBoardMember => ({ symbol: code(symbol), name: NAMES[symbol] ?? symbol, changeRate, ...(tradedMillionWon === undefined ? {} : { tradedMillionWon }) });
+const quote = (symbol: string, changeRate: number, tradedMillionWon?: number): HeatmapBoardMember => ({ symbol: code(symbol), name: NAMES[symbol] ?? symbol, price: 1_000 + changeRate, changeRate, ...(tradedMillionWon === undefined ? {} : { tradedMillionWon }) });
 const names = new Map(Object.entries(NAMES).map(([c, name]) => [code(c), name] as const));
 const rows = (members: HeatmapBoardMember[]) => {
   const quoted = new Set(members.map((m) => m.symbol));
@@ -62,4 +62,9 @@ test("등락률순 묶음 배치는 길쭉한 칸을 줄인다", () => {
   const stretched = [...placed.rects.values()].filter((r) => Math.max(r.w / r.h, r.h / r.w) > 4);
   expect(placed.rects.size).toBe(24);
   expect(stretched.length).toBeLessThanOrEqual(2);
+});
+
+test("보드 행은 멤버의 현재가를 옮기고 빠진 종목은 현재가가 없다", () => {
+  const data = rows([quote("A", 1, 30), quote("C", -2)]);
+  expect(data.map((row) => [row.code, row.price])).toEqual([["A", 1_001], ["C", 998], ["B", null]]);
 });

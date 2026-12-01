@@ -6,9 +6,9 @@ import { dimmedCodesForTheme, filterThemeRows, matchesSearchRow, normalizeSearch
 const code = (value: string) => value as SymbolCode;
 
 const ROWS: readonly SnapshotRow[] = [
-  { code: code("005930"), name: "삼성전자", changeRate: 2.0, tradedMillionWon: 300_000 },
-  { code: code("000660"), name: "SK하이닉스", changeRate: -1.0, tradedMillionWon: 200_000 },
-  { code: code("035420"), name: "NAVER", changeRate: 0.5, tradedMillionWon: 100_000 },
+  { code: code("005930"), name: "삼성전자", price: 10_000, changeRate: 2.0, tradedMillionWon: 300_000 },
+  { code: code("000660"), name: "SK하이닉스", price: 10_000, changeRate: -1.0, tradedMillionWon: 200_000 },
+  { code: code("035420"), name: "NAVER", price: 10_000, changeRate: 0.5, tradedMillionWon: 100_000 },
 ];
 
 test("검색어 정규화는 앞뒤 공백을 빼고 소문자로 바꾼다", () => {

@@ -33,8 +33,8 @@ test("겹치는 종목은 한 번만 세고 missing은 제외하며 요약 없�
       name: "반도체",
       summary: { weightedRate: 2.5, tradedMillionWon: 500_000, rising: 1, flat: 1, falling: 0, leader: code("005930") },
       members: [
-        { symbol: code("005930"), name: "삼성전자", changeRate: 3.0, tradedMillionWon: 300_000 },
-        { symbol: code("000660"), name: "SK하이닉스", changeRate: 0, tradedMillionWon: 200_000 },
+        { symbol: code("005930"), name: "삼성전자", price: 10_000, changeRate: 3.0, tradedMillionWon: 300_000 },
+        { symbol: code("000660"), name: "SK하이닉스", price: 10_000, changeRate: 0, tradedMillionWon: 200_000 },
       ],
       missing: [code("999991")],
     },
@@ -43,8 +43,8 @@ test("겹치는 종목은 한 번만 세고 missing은 제외하며 요약 없�
       name: "2차전지",
       summary: { weightedRate: -1.8, tradedMillionWon: 400_000, rising: 1, flat: 0, falling: 1, leader: code("005930") },
       members: [
-        { symbol: code("005930"), name: "삼성전자", changeRate: 3.0, tradedMillionWon: 300_000 },
-        { symbol: code("086520"), name: "에코프로", changeRate: -4.2, tradedMillionWon: 100_000 },
+        { symbol: code("005930"), name: "삼성전자", price: 10_000, changeRate: 3.0, tradedMillionWon: 300_000 },
+        { symbol: code("086520"), name: "에코프로", price: 10_000, changeRate: -4.2, tradedMillionWon: 100_000 },
       ],
       missing: [],
     },
@@ -80,7 +80,7 @@ test("요약이 있는 테마가 하나뿐이면 weakest는 null이다", () => {
       id: "only",
       name: "단독",
       summary: { weightedRate: 1.2, tradedMillionWon: 100_000, rising: 1, flat: 0, falling: 0, leader: code("005930") },
-      members: [{ symbol: code("005930"), name: "삼성전자", changeRate: 1.2, tradedMillionWon: 100_000 }],
+      members: [{ symbol: code("005930"), name: "삼성전자", price: 10_000, changeRate: 1.2, tradedMillionWon: 100_000 }],
       missing: [],
     },
   ]);

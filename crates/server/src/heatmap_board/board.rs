@@ -35,6 +35,7 @@ impl HeatmapThemeOrder {
 pub struct HeatmapBoardMember {
     pub symbol: SymbolCode,
     pub name: String,
+    pub price: f64,
     pub change_rate: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(type = "number", optional)]
@@ -70,7 +71,7 @@ pub fn board_theme(theme: &HeatmapTheme, quotes: &HashMap<SymbolCode, Quote>, na
     let mut missing = Vec::new();
     for code in &theme.symbols {
         match quotes.get(code) {
-            Some(quote) => members.push(HeatmapBoardMember { symbol: code.clone(), name: name_of(code), change_rate: quote.change_rate, traded_million_won: quote.traded_million_won }),
+            Some(quote) => members.push(HeatmapBoardMember { symbol: code.clone(), name: name_of(code), price: quote.price, change_rate: quote.change_rate, traded_million_won: quote.traded_million_won }),
             None => missing.push(code.clone()),
         }
     }
@@ -126,7 +127,7 @@ mod tests {
     }
 
     fn quote(c: &str, rate: f64, traded: Option<u64>) -> (SymbolCode, Quote) {
-        (code(c), Quote { symbol: code(c), price: 1.0, change: 0.0, change_rate: rate, volume: 1, t: UnixSeconds(1), source: QuoteSource::Polled, venue: None, traded_million_won: traded })
+        (code(c), Quote { symbol: code(c), price: 1_000.0 + rate, change: 0.0, change_rate: rate, volume: 1, t: UnixSeconds(1), source: QuoteSource::Polled, venue: None, traded_million_won: traded })
     }
 
     fn theme(id: &str, symbols: &[&str]) -> HeatmapTheme {
@@ -148,6 +149,7 @@ mod tests {
         assert_eq!(summary.leader, code("B"));
         assert_eq!(board.members.iter().map(|m| m.symbol.0.as_str()).collect::<Vec<_>>(), ["A", "B", "C", "D"], "테마 안 순서 그대로");
         assert_eq!(board.members[0].name, "이름 A");
+        assert_eq!(board.members.iter().map(|m| m.price).collect::<Vec<_>>(), [1_001.0, 1_009.0, 999.0, 1_000.0], "현재가는 시세의 price 그대로");
         assert_eq!(board.missing, vec![code("Z")]);
     }
 

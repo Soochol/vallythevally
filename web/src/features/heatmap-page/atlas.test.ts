@@ -6,7 +6,7 @@ import { arrangeAtlas, ATLAS_HEAD_HEIGHT, type AtlasThemeInput } from "./atlas";
 const code = (value: string) => value as SymbolCode;
 
 function row(id: string, rate: number | null, traded: number | null): SnapshotRow {
-  return { code: code(id), name: `종목${id}`, changeRate: rate, tradedMillionWon: traded };
+  return { code: code(id), name: `종목${id}`, price: 10_000, changeRate: rate, tradedMillionWon: traded };
 }
 
 function theme(id: string, count: number, tradedEach: number | null): AtlasThemeInput {

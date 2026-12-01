@@ -11,13 +11,14 @@ export const tradedText = (millionWon: number) => formatWonAmount(millionWon * M
 export interface SnapshotRow {
   code: SymbolCode;
   name: string;
+  price: number | null;
   changeRate: number | null;
   tradedMillionWon: number | null;
 }
 
 export function boardRows(theme: HeatmapBoardTheme, names: ReadonlyMap<SymbolCode, string>): SnapshotRow[] {
-  const quoted = theme.members.map((member) => ({ code: member.symbol, name: member.name, changeRate: member.changeRate, tradedMillionWon: member.tradedMillionWon ?? null }));
-  const unquoted = theme.missing.map((code) => ({ code, name: names.get(code) ?? code, changeRate: null, tradedMillionWon: null }));
+  const quoted = theme.members.map((member) => ({ code: member.symbol, name: member.name, price: member.price, changeRate: member.changeRate, tradedMillionWon: member.tradedMillionWon ?? null }));
+  const unquoted = theme.missing.map((code) => ({ code, name: names.get(code) ?? code, price: null, changeRate: null, tradedMillionWon: null }));
   return [...quoted, ...unquoted];
 }
 

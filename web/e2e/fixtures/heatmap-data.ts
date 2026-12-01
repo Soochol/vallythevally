@@ -50,7 +50,7 @@ export function seedHeatmapThemes(scenario: Scenario, table: HeatmapTable, theme
     asked.push(source === "kiwoom" ? `kiwoom:${order}` : order);
     const memberOf = (code: string) => {
       const row = table[code];
-      return row ? { symbol: code, name: HEATMAP_NAMES[code] ?? code, changeRate: row.rate, tradedMillionWon: row.traded } : null;
+      return row ? { symbol: code, name: HEATMAP_NAMES[code] ?? code, price: heatmapQuote(code, row).price, changeRate: row.rate, tradedMillionWon: row.traded } : null;
     };
     return { body: source === "kiwoom" ? kiwoomBoardOf(scenario.kiwoomCatalog, memberOf, order, QUOTED_AT) : boardOf(scenario.documents.heatmapThemes(), memberOf, order, QUOTED_AT) };
   });

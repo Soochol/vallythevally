@@ -189,6 +189,7 @@ interface CardProps {
 function TileCard({ row, rect, mapWidth, mapHeight, cardOrigin, themeName, themeTraded }: CardProps) {
   const subscribe = useMemo(() => (listener: () => void) => quoteBook.subscribe(row.code, listener), [row.code]);
   const quote = useSyncExternalStore(subscribe, () => quoteBook.get(row.code)).quote;
+  const price = quote?.price ?? row.price;
   const rate = quote?.changeRate ?? row.changeRate;
   const expected = quote?.source === "expected";
   const traded = row.tradedMillionWon === null ? "–" : tradedText(row.tradedMillionWon);
@@ -213,7 +214,7 @@ function TileCard({ row, rect, mapWidth, mapHeight, cardOrigin, themeName, theme
       <dl>
         <dt>현재가</dt>
         <dd>
-          {quote ? formatPrice(quote.price, false) : "–"}
+          {price === null ? "–" : formatPrice(price, false)}
           {expected && <span aria-hidden="true">*</span>}
         </dd>
         <dt>등락률</dt>
@@ -246,6 +247,7 @@ function TileSheet({ row, themeName, themeTraded, onSend, onAddToWatchlist, onRe
   const titleId = useId();
   const subscribe = useMemo(() => (listener: () => void) => quoteBook.subscribe(row.code, listener), [row.code]);
   const quote = useSyncExternalStore(subscribe, () => quoteBook.get(row.code)).quote;
+  const price = quote?.price ?? row.price;
   const rate = quote?.changeRate ?? row.changeRate;
   const expected = quote?.source === "expected";
   const side = rate === null ? "none" : rateSide(rate);
@@ -268,7 +270,7 @@ function TileSheet({ row, themeName, themeTraded, onSend, onAddToWatchlist, onRe
           <div>
             <dt>현재가</dt>
             <dd>
-              {quote ? formatPrice(quote.price, false) : "–"}
+              {price === null ? "–" : formatPrice(price, false)}
               {expected && <span aria-hidden="true">*</span>}
             </dd>
           </div>

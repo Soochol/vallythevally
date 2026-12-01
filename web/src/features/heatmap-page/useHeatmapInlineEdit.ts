@@ -23,7 +23,7 @@ import { quoteBook } from "../../stores/realtime";
 import { type ToastUndo, useSelectionStore } from "../../stores/selection";
 import { useWatchlistStore } from "../../stores/watchlist";
 import type { HeatmapSettings } from "./settings";
-import { createSerialQueue, projectBoardThemes, snapshotVisualThemes, themesFromBoard } from "./themeInlineEdit";
+import { createSerialQueue, projectBoardThemes, snapshotVisualThemes, themesFromBoard, type LiveMemberQuote } from "./themeInlineEdit";
 
 export type SaveIndicatorState = "idle" | "saving" | "saved" | "error";
 
@@ -102,13 +102,16 @@ export function useHeatmapInlineEdit(
     if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
   }, []);
 
-  const liveRateOf = useCallback((code: SymbolCode) => quoteBook.get(code).quote?.changeRate ?? null, []);
+  const liveQuoteOf = useCallback((code: SymbolCode): LiveMemberQuote | null => {
+    const quote = quoteBook.get(code).quote;
+    return quote ? { price: quote.price, changeRate: quote.changeRate } : null;
+  }, []);
 
   const displayBoard = useMemo(() => {
     if (!boardData) return undefined;
     if (optimisticThemes === null) return boardData;
-    return projectBoardThemes(boardData, optimisticThemes, settings.order, liveRateOf, extraNames);
-  }, [boardData, optimisticThemes, settings.order, liveRateOf, extraNames]);
+    return projectBoardThemes(boardData, optimisticThemes, settings.order, liveQuoteOf, extraNames);
+  }, [boardData, optimisticThemes, settings.order, liveQuoteOf, extraNames]);
 
   const currentThemes = useCallback((): HeatmapTheme[] => {
     if (optimisticRef.current !== null) return optimisticRef.current;

@@ -27,10 +27,13 @@ struct Row {
     traded: u64,
 }
 
+type OnAsk = Box<dyn FnMut() + Send>;
+
 #[derive(Clone, Default)]
 struct Market10095 {
     rows: Arc<Mutex<HashMap<String, Row>>>,
     asked: Arc<Mutex<Vec<Vec<String>>>>,
+    on_ask: Arc<Mutex<Option<OnAsk>>>,
 }
 
 impl Market10095 {
@@ -57,6 +60,9 @@ impl Transport for Market10095 {
         let body: Value = serde_json::from_str(req.body.expose()).unwrap();
         let codes: Vec<String> = body["stk_cd"].as_str().unwrap().split('|').map(|c| c.split('_').next().unwrap().to_owned()).collect();
         self.asked.lock().unwrap().push(codes.clone());
+        if let Some(on_ask) = self.on_ask.lock().unwrap().as_mut() {
+            on_ask();
+        }
         let rows = self.rows.lock().unwrap();
         let infr: Vec<Value> = codes
             .iter()
@@ -78,6 +84,7 @@ impl Transport for Market10095 {
 }
 
 struct Harness {
+    state: Arc<server::http::AppState>,
     app: Router,
     clock: Clock,
     market: Market10095,
@@ -113,7 +120,7 @@ impl Harness {
             std::fs::write(catalog_dir.join(format!("{}.json", catalog["date"].as_str().unwrap())), catalog.to_string()).unwrap();
         }
         state.kiwoom_catalog.open(catalog_dir);
-        Harness { app: router(state), clock, market, _tmp: tmp }
+        Harness { app: router(state.clone()), state, clock, market, _tmp: tmp }
     }
 
     async fn send(&self, method: &str, uri: &str, body: Option<Value>) -> (u16, Value) {
@@ -127,6 +134,12 @@ impl Harness {
     async fn themes(&self, themes: Value, revision: i64) {
         let (status, body) = self.send("PUT", "/api/heatmap/themes", Some(json!({"themes": themes, "revision": revision}))).await;
         assert_eq!(status, 200, "{body}");
+    }
+
+    async fn quotes(&self, symbols: &str) -> Value {
+        let (status, body) = self.send("GET", &format!("/api/quotes?symbols={symbols}"), None).await;
+        assert_eq!(status, 200, "{body}");
+        body
     }
 
     async fn board(&self, query: &str) -> Value {
@@ -171,9 +184,9 @@ async fn the_board_carries_each_themes_members_and_a_traded_weighted_summary() {
     assert_eq!(
         chip["members"],
         json!([
-            {"symbol": "005930", "name": "삼성전자", "changeRate": 2.0, "tradedMillionWon": 5_000},
-            {"symbol": "000660", "name": "SK하이닉스", "changeRate": 9.0, "tradedMillionWon": 50},
-            {"symbol": "042700", "name": "한미반도체", "changeRate": -1.0, "tradedMillionWon": 30},
+            {"symbol": "005930", "name": "삼성전자", "price": 51_000.0, "changeRate": 2.0, "tradedMillionWon": 5_000},
+            {"symbol": "000660", "name": "SK하이닉스", "price": 109_000.0, "changeRate": 9.0, "tradedMillionWon": 50},
+            {"symbol": "042700", "name": "한미반도체", "price": 99_000.0, "changeRate": -1.0, "tradedMillionWon": 30},
         ])
     );
     assert_eq!(chip["missing"], json!(["999990"]));
@@ -250,4 +263,45 @@ async fn the_kiwoom_source_without_stored_members_is_empty_and_a_bad_source_is_r
     assert_eq!((board["themes"].clone(), board["catalog"]["state"].clone(), board["catalog"]["date"].clone()), (json!([]), json!("empty"), Value::Null));
     let (status, body) = h.send("GET", "/api/heatmap/board?source=naver", None).await;
     assert_eq!((status, &body["error"]["code"]), (400, &json!("bad_request")), "{body}");
+}
+
+fn symbols_of(quotes: &Value) -> Vec<&str> {
+    quotes.as_array().unwrap().iter().map(|q| q["symbol"].as_str().unwrap()).collect()
+}
+
+#[tokio::test]
+async fn quotes_reuse_what_the_board_just_fetched_until_it_is_no_longer_fresh() {
+    let h = Harness::start(market(), &LISTED).await;
+    h.themes(json!([{"id": "CHIP", "name": "반도체", "symbols": ["005930", "000660"]}]), 1).await;
+    h.board("").await;
+    assert_eq!(h.market.asked().len(), 1);
+
+    let quotes = h.quotes("000660,042700,005930").await;
+    assert_eq!(symbols_of(&quotes), ["000660", "042700", "005930"], "요청 순서");
+    assert_eq!(quotes[0]["price"], 109_000.0);
+    assert_eq!(h.market.asked()[1], vec!["042700"], "보드가 받은 두 종목은 다시 묻지 않는다");
+
+    h.clock.jump(FRESH_SECS - 1);
+    h.board("").await;
+    assert_eq!(h.market.asked().len(), 2, "현재가 요청이 받은 값도 보드가 쓴다");
+
+    h.clock.jump(2);
+    h.quotes("005930").await;
+    assert_eq!(h.market.asked()[2], vec!["005930"], "신선한 시간이 지나면 다시 묻는다");
+}
+
+#[tokio::test]
+async fn quotes_answered_after_the_source_generation_changed_are_not_kept() {
+    let h = Harness::start(market(), &LISTED).await;
+    let generation = h.state.generation.clone();
+    *h.market.on_ask.lock().unwrap() = Some(Box::new(move || {
+        generation.advance();
+    }));
+    let first = h.quotes("005930").await;
+    assert_eq!(symbols_of(&first), ["005930"], "답은 그대로 돌려준다");
+    *h.market.on_ask.lock().unwrap() = None;
+    h.quotes("005930").await;
+    assert_eq!(h.market.asked().len(), 2, "세대가 바뀐 뒤 온 값은 캐시에 남지 않는다");
+    h.quotes("005930").await;
+    assert_eq!(h.market.asked().len(), 2);
 }
