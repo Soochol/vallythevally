@@ -54,6 +54,25 @@ impl PrivateFile {
         Ok(Some(text))
     }
 
+    pub fn open_read_only(&self) -> Result<Option<(std::fs::File, std::fs::Metadata)>, FileError> {
+        let file = match std::fs::File::open(&self.path) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(self.error(e)),
+        };
+        let dir = self.dir();
+        let dir_mode = std::fs::metadata(dir).map_err(|e| self.error(e))?.permissions().mode() & 0o777;
+        if dir_mode & 0o077 != 0 {
+            return Err(self.error(format_args!("디렉터리 권한이 {dir_mode:o}라 다른 사용자가 읽을 수 있어 쓰지 않습니다. chmod 700 {}", dir.display())));
+        }
+        let metadata = file.metadata().map_err(|e| self.error(e))?;
+        let mode = metadata.permissions().mode() & 0o777;
+        if mode & 0o077 != 0 {
+            return Err(self.error(format_args!("권한이 {mode:o}라 다른 사용자가 읽을 수 있어 쓰지 않습니다. chmod 600 {}", self.path.display())));
+        }
+        Ok(Some((file, metadata)))
+    }
+
     fn private_dir(&self) -> Result<(), FileError> {
         let dir = self.dir();
         std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir).map_err(|e| self.error(e))?;

@@ -12,6 +12,7 @@ pub mod private_file;
 pub mod rest;
 pub mod stream;
 pub mod token_file;
+pub mod token_watch;
 pub mod transport;
 pub mod vi;
 pub mod wire;
