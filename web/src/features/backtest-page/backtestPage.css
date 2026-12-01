@@ -772,3 +772,88 @@
 .bt-drawer-actions [data-armed] {
   color: var(--danger);
 }
+
+.bt-pin-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--size-8);
+}
+
+.bt-pin-row > .bt-kpis {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.bt-compare {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-6);
+}
+
+.bt-compare-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-8);
+}
+
+.bt-compare-scroll {
+  overflow-x: auto;
+}
+
+.bt-compare-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-xs);
+}
+
+.bt-compare-table th,
+.bt-compare-table td {
+  padding: var(--size-4) var(--size-6);
+  border-bottom: 1px solid var(--line-subtle);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.bt-compare-table th:first-child {
+  text-align: left;
+}
+
+.bt-compare-table th[scope="col"] {
+  color: var(--text-3);
+  font-weight: 500;
+}
+
+.bt-compare-table td[data-verdict="better"] {
+  color: var(--up);
+}
+
+.bt-compare-table td[data-verdict="worse"] {
+  color: var(--down);
+}
+
+.bt-equity-pin {
+  fill: none;
+  stroke: var(--text-3);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 3;
+}
+
+.bt-legend {
+  display: flex;
+  gap: var(--size-8);
+}
+
+.bt-legend [data-line]::before {
+  content: "";
+  display: inline-block;
+  width: 14px;
+  margin-right: var(--size-4);
+  vertical-align: middle;
+  border-top: 2px solid var(--accent);
+}
+
+.bt-legend [data-line="a"]::before {
+  border-top: 2px dashed var(--text-3);
+}

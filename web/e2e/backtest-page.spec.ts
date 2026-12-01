@@ -462,7 +462,7 @@ test("Ctrl+S로 지금 코드와 마지막 실행 요약을 저장하고, 고치
 test("불러오기 목록은 오류 표시와 실행 요약을 보이고, 열기·복제·두 번 눌러 지우기를 하며 연 전략은 되돌릴 수 있다", async ({ page, scenario }) => {
   serveBacktest(scenario);
   const { store } = serveStrategies(scenario);
-  store.set("A", { id: "A", name: "골든크로스", source: 'strategy("골든크로스")\nbuy(when=cross_up(sma(close, 5), sma(close, 20)))\n', lastRun: { cagr: 12.34, maxDrawdown: -20.5, sharpe: 1.2, trades: 1234, generation: 3, ranAt: 1_794_100_000 }, revision: 5, updatedAt: 1_794_100_000 });
+  store.set("A", { id: "A", name: "골든크로스", source: 'strategy("골든크로스")\nbuy(when=cross_up(sma(close, 5), sma(close, 20)))\n', lastRun: { cagr: 0.1234, maxDrawdown: 0.205, sharpe: 1.2, trades: 1234, generation: 3, ranAt: 1_794_100_000 }, revision: 5, updatedAt: 1_794_100_000 });
   store.set("B", { id: "B", name: "작성 중", source: "buy(when=smaa(close, 5) > close)\n", lastRun: null, revision: 6, updatedAt: 1_794_100_100 });
   await page.goto("/backtest");
   const before = await code(page).inputValue();
@@ -499,4 +499,61 @@ test("더 새 판이 이미 저장돼 있으면 저장을 거절한 이유를 �
   await drawer(page).getByRole("button", { name: "저장", exact: true }).click();
   await expect(drawer(page).getByRole("alert")).toHaveText("더 새 편집(revision 99)이 이미 저장돼 있습니다");
   await expect(drawer(page).getByLabel("저장 상태")).toHaveText(/저장하지 않은 전략$/);
+});
+
+const compareRow = (page: Page, key: string) => page.getByRole("table", { name: "A 대 B 지표" }).locator(`tr[data-metric="${key}"] td`);
+
+test("지금 결과를 A로 고정하면 코드를 고친 B와 지표 차이 표와 겹친 곡선을 보이고 고정을 풀 수 있다", async ({ page, scenario }) => {
+  const seen = serveBacktest(scenario);
+  await page.goto("/backtest");
+  await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
+  const before = { total: await kpi(page, "total").locator("dd").innerText(), trades: await kpi(page, "trades").locator("dd").innerText() };
+  await page.getByRole("button", { name: "A로 고정" }).click();
+  const panel = page.getByRole("region", { name: "A 대 B" });
+  await expect(panel.getByRole("columnheader")).toHaveText(["지표", "A 60일 신고가 돌파", "B 지금", "B − A"]);
+  await expect(compareRow(page, "total")).toHaveText([before.total, before.total, "±0.0%p"]);
+  await code(page).fill((await code(page).inputValue()).replace("stop_loss(8)", "stop_loss(12)"));
+  await expect.poll(() => seen.at(-1)).toContain("stop_loss(12)");
+  await expect(kpi(page, "total").locator("dd")).not.toHaveText(before.total);
+  const after = { total: await kpi(page, "total").locator("dd").innerText(), trades: await kpi(page, "trades").locator("dd").innerText() };
+  await expect(compareRow(page, "total").nth(0)).toHaveText(before.total);
+  await expect(compareRow(page, "total").nth(1)).toHaveText(after.total);
+  const pct = (text: string) => Number(text.replace("%", ""));
+  const delta = pct(after.total) - pct(before.total);
+  await expect(compareRow(page, "total").nth(2)).toHaveText(`${delta > 0 ? "+" : "−"}${Math.abs(delta).toFixed(1)}%p`);
+  await expect(compareRow(page, "total").nth(2)).toHaveAttribute("data-verdict", delta > 0 ? "better" : "worse");
+  await expect(compareRow(page, "trades").nth(0)).toHaveText(before.trades);
+  await expect(page.getByLabel("곡선 범례")).toHaveText("B 지금A 60일 신고가 돌파");
+  await expect(page.getByRole("img", { name: "수익곡선" })).toHaveAttribute("data-pinned", /^[1-9]\d*$/);
+  await expect(page.locator(".bt-equity-pin")).not.toHaveCount(0);
+  await panel.getByRole("button", { name: "고정 풀기" }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.locator(".bt-equity-pin")).toHaveCount(0);
+});
+
+test("저장한 전략을 서랍에서 A로 고정하면 그 코드를 따로 돌려 비교하고 지금 실행은 그대로 둔다", async ({ page, scenario }) => {
+  const runs: BacktestRequest[] = [];
+  scenario.on("/api/backtest/run", (request: Request) => {
+    const body = request.postDataJSON() as BacktestRequest;
+    runs.push(body);
+    return { body: answer(body.source) };
+  });
+  const { store } = serveStrategies(scenario);
+  const saved = 'strategy("골든크로스")\nbuy(when=cross_up(sma(close, 5), sma(close, 20)))\n';
+  store.set("A", { id: "A", name: "골든크로스", source: saved, lastRun: null, revision: 5, updatedAt: 1_794_100_000 });
+  store.set("B", { id: "B", name: "작성 중", source: "buy(when=smaa(close, 5) > close)\n", lastRun: null, revision: 6, updatedAt: 1_794_100_100 });
+  await page.goto("/backtest");
+  await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
+  const current = await code(page).inputValue();
+  const mine = runs.at(-1)!.session;
+  await drawer(page).getByRole("button", { name: "불러오기" }).click();
+  await expect(savedList(page).getByRole("button", { name: "작성 중 A로 고정" })).toBeDisabled();
+  await savedList(page).getByRole("button", { name: "골든크로스 A로 고정" }).click();
+  await expect(drawer(page).getByRole("status")).toHaveText("「골든크로스」을 A로 고정했습니다");
+  const pinRun = runs.find((r) => r.source === saved)!;
+  expect(pinRun.session).not.toBe(mine);
+  await expect(page.getByRole("region", { name: "A 대 B" }).getByRole("columnheader").nth(1)).toHaveText("A 골든크로스");
+  const pinned = answer(saved) as Extract<BacktestResponse, { kind: "done" }>;
+  await expect(compareRow(page, "total").nth(0)).toHaveText(`${(pinned.result.metrics.totalReturn * 100).toFixed(1)}%`);
+  await expect(code(page)).toHaveValue(current);
 });

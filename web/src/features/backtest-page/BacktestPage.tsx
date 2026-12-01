@@ -11,6 +11,8 @@ import { claimIncoming } from "./fromScreen";
 import { readDraft, writeDraft } from "./draft";
 import { SpeechPanel } from "./SpeechPanel";
 import { StrategyDrawer } from "./StrategyDrawer";
+import { alignEquity, metricRows, type Pinned } from "./compare";
+import { nameOf } from "./drawer";
 import { useBacktestRun } from "./useBacktestRun";
 import "./backtestPage.css";
 
@@ -296,31 +298,65 @@ const CHART_W = 1000;
 const EQUITY_H = 220;
 const DRAWDOWN_H = 90;
 
-function EquityChart({ result }: { result: BacktestResult }) {
+function polyline(values: Array<number | null>, x: (i: number) => number, y: (v: number) => number): string[] {
+  const runs: string[] = [];
+  let current: string[] = [];
+  values.forEach((v, i) => {
+    if (v === null) {
+      if (current.length > 1) runs.push(current.join(" "));
+      current = [];
+      return;
+    }
+    current.push(`${x(i).toFixed(1)},${y(v).toFixed(1)}`);
+  });
+  if (current.length > 1) runs.push(current.join(" "));
+  return runs;
+}
+
+function EquityChart({ result, pinned }: { result: BacktestResult; pinned: Pinned | null }) {
   const points = result.equity;
   if (points.length < 2) return <p className="bt-muted">수익곡선을 그릴 봉이 모자랍니다.</p>;
   const start = result.metrics.startEquity;
-  const values = points.map((p) => (p.equity / start) * 100);
-  const lo = Math.min(...values, 100);
-  const hi = Math.max(...values, 100);
+  const aligned = pinned ? alignEquity(pinned.result, result) : null;
+  const values = aligned ? aligned.b : points.map((p) => (p.equity / start) * 100);
+  const pinValues = aligned ? aligned.a : [];
+  const known = [...values, ...pinValues].filter((v): v is number => v !== null);
+  const lo = Math.min(...known, 100);
+  const hi = Math.max(...known, 100);
   const span = hi - lo || 1;
-  const x = (i: number) => (i / (points.length - 1)) * CHART_W;
+  const count = values.length;
+  const x = (i: number) => (i / Math.max(count - 1, 1)) * CHART_W;
   const y = (v: number) => EQUITY_H - ((v - lo) / span) * EQUITY_H;
-  const line = values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  const lines = polyline(values, x, y);
+  const pinLines = polyline(pinValues, x, y);
+  const dx = (i: number) => (i / (points.length - 1)) * CHART_W;
   const deepest = Math.max(...points.map((p) => p.drawdown), 0.0001);
-  const dd = points.map((p, i) => `${x(i).toFixed(1)},${((p.drawdown / deepest) * DRAWDOWN_H).toFixed(1)}`).join(" ");
+  const dd = points.map((p, i) => `${dx(i).toFixed(1)},${((p.drawdown / deepest) * DRAWDOWN_H).toFixed(1)}`).join(" ");
   const base = y(100);
+  const first = aligned ? aligned.dates[0] : points[0]!.date;
+  const last = aligned ? aligned.dates[aligned.dates.length - 1] : points[points.length - 1]!.date;
   return (
     <figure className="bt-chart">
       <figcaption className="bt-chart-caption">
         <span>수익곡선 (시작 = 100)</span>
+        {pinned && (
+          <span className="bt-legend" aria-label="곡선 범례">
+            <span data-line="b">B 지금</span>
+            <span data-line="a">A {pinned.name}</span>
+          </span>
+        )}
         <span className="bt-num">
-          {points[0]!.date} ~ {points[points.length - 1]!.date}
+          {first} ~ {last}
         </span>
       </figcaption>
-      <svg className="bt-equity" viewBox={`0 0 ${CHART_W} ${EQUITY_H}`} preserveAspectRatio="none" role="img" aria-label="수익곡선" data-points={points.length}>
+      <svg className="bt-equity" viewBox={`0 0 ${CHART_W} ${EQUITY_H}`} preserveAspectRatio="none" role="img" aria-label="수익곡선" data-points={points.length} data-pinned={pinned ? pinValues.filter((v) => v !== null).length : undefined}>
         <line x1="0" x2={CHART_W} y1={base} y2={base} className="bt-baseline" />
-        <polyline points={line} className="bt-equity-line" vectorEffect="non-scaling-stroke" />
+        {pinLines.map((line, i) => (
+          <polyline key={`a${i}`} points={line} className="bt-equity-pin" vectorEffect="non-scaling-stroke" />
+        ))}
+        {lines.map((line, i) => (
+          <polyline key={`b${i}`} points={line} className="bt-equity-line" vectorEffect="non-scaling-stroke" />
+        ))}
       </svg>
       <figcaption className="bt-chart-caption">
         <span>낙폭 (MDD {percent(-result.metrics.maxDrawdown)})</span>
@@ -329,6 +365,44 @@ function EquityChart({ result }: { result: BacktestResult }) {
         <polygon points={`0,0 ${dd} ${CHART_W},0`} className="bt-drawdown-area" />
       </svg>
     </figure>
+  );
+}
+
+function ComparePanel({ pinned, result, onUnpin }: { pinned: Pinned; result: BacktestResult; onUnpin: () => void }) {
+  const rows = metricRows(pinned.result.metrics, result.metrics);
+  return (
+    <section className="bt-compare" aria-label="A 대 B">
+      <div className="bt-compare-head">
+        <h2 className="bt-section-title">A 대 B</h2>
+        <button type="button" className="bt-tool" onClick={onUnpin}>
+          고정 풀기
+        </button>
+      </div>
+      <div className="bt-compare-scroll">
+        <table className="bt-compare-table" aria-label="A 대 B 지표">
+          <thead>
+            <tr>
+              <th scope="col">지표</th>
+              <th scope="col">A {pinned.name}</th>
+              <th scope="col">B 지금</th>
+              <th scope="col">B − A</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.key} data-metric={row.key}>
+                <th scope="row">{row.label}</th>
+                <td className="bt-num">{row.a}</td>
+                <td className="bt-num">{row.b}</td>
+                <td className="bt-num" data-verdict={row.verdict ?? undefined}>
+                  {row.diff}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
 
@@ -387,6 +461,8 @@ export function BacktestPage() {
   const stale = run.phase === "invalid" && run.result !== null;
   const { selected, select } = useTradeSelection(run.result);
   const noParams = useMemo(() => [], []);
+  const [pinned, setPinned] = useState<Pinned | null>(null);
+  const pinnable = run.result !== null && run.resultSource === source;
   return (
     <PageFrame title="백테스트" fullWidth>
       <div className="bt-shell">
@@ -397,7 +473,7 @@ export function BacktestPage() {
                 조건식 「{incoming.name}」에서 열었습니다.{incoming.unsupported.length > 0 ? ` 옮기지 못한 것: ${incoming.unsupported.join(" / ")}` : ""}
               </p>
             )}
-            <StrategyDrawer source={source} result={run.resultSource === source ? run.result : null} onOpen={replace} />
+            <StrategyDrawer source={source} result={run.resultSource === source ? run.result : null} onOpen={replace} onPin={(name, result) => setPinned({ name, result })} />
             <SpeechPanel source={source} canUndo={history.length > 0} onApply={replace} onUndo={undo} />
             <CodeEditor
               source={source}
@@ -427,8 +503,14 @@ export function BacktestPage() {
             <Status phase={run.phase} result={run.result} cached={run.cached} failure={run.failure} />
             {run.result && (
               <div className="bt-result" data-stale={stale ? "" : undefined}>
-                <Kpis result={run.result} />
-                <EquityChart result={run.result} />
+                <div className="bt-pin-row">
+                  <Kpis result={run.result} />
+                  <button type="button" className="bt-tool" disabled={!pinnable} onClick={() => run.result && setPinned({ name: nameOf(source), result: run.result })} title="지금 결과를 A로 고정하고 이후 편집과 비교">
+                    A로 고정
+                  </button>
+                </div>
+                {pinned && <ComparePanel pinned={pinned} result={run.result} onUnpin={() => setPinned(null)} />}
+                <EquityChart result={run.result} pinned={pinned} />
                 <MonthlyTable months={run.result.monthly} />
                 <TradesTable result={run.result} selected={selected} onSelect={select} />
                 {selected && run.resultSource !== null && <TracePanel source={run.resultSource} params={noParams} trade={selected} trades={run.result.trades} />}
