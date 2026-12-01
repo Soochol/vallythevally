@@ -10,21 +10,27 @@ const WIDTH: Record<WatchVariant, Record<WatchColumn, number>> = {
 const PADDING_X = 24;
 const NAME_MIN = 96;
 const NAME_MAX = 220;
+const BASE_ROW_FONT_PX = 13;
+
+const scaled = (px: number, rowFontPx: number) => Math.ceil((px * rowFontPx) / BASE_ROW_FONT_PX);
+const columnWidth = (variant: WatchVariant, column: WatchColumn, rowFontPx: number) =>
+  variant === "desktop" ? scaled(WIDTH.desktop[column], rowFontPx) : WIDTH.phone[column];
 
 const KEEP_ORDER: readonly WatchColumn[] = ["price", "changeRate", "tradedValue", "program", "whale", "change", "volume"];
 
-export const columnTemplate = (variant: WatchVariant, columns: readonly WatchColumn[]) =>
-  [variant === "desktop" ? `minmax(${NAME_MIN}px, ${NAME_MAX}px)` : "minmax(0,1fr)", ...columns.map((c) => `${WIDTH[variant][c]}px`)].join(" ");
+export const columnTemplate = (variant: WatchVariant, columns: readonly WatchColumn[], rowFontPx: number) =>
+  [variant === "desktop" ? `minmax(${scaled(NAME_MIN, rowFontPx)}px, ${scaled(NAME_MAX, rowFontPx)}px)` : "minmax(0,1fr)", ...columns.map((c) => `${columnWidth(variant, c, rowFontPx)}px`)].join(" ");
 
-export const fittedWidth = (columns: readonly WatchColumn[]) => PADDING_X + NAME_MIN + columns.reduce((w, c) => w + LIST_COLUMN_GAP + WIDTH.desktop[c], 0);
+export const fittedWidth = (columns: readonly WatchColumn[], rowFontPx: number) =>
+  PADDING_X + scaled(NAME_MIN, rowFontPx) + columns.reduce((w, c) => w + LIST_COLUMN_GAP + columnWidth("desktop", c, rowFontPx), 0);
 
-export function fitColumns(columns: readonly WatchColumn[], width: number): readonly WatchColumn[] {
+export const fitColumnsAt = (rowFontPx: number) => (columns: readonly WatchColumn[], width: number): readonly WatchColumn[] => {
   const dropOrder = [...columns].sort((a, b) => KEEP_ORDER.indexOf(b) - KEEP_ORDER.indexOf(a));
   const dropped = new Set<WatchColumn>();
   for (const column of dropOrder) {
     if (dropped.size === columns.length - 1) break;
-    if (fittedWidth(columns.filter((c) => !dropped.has(c))) <= width) break;
+    if (fittedWidth(columns.filter((c) => !dropped.has(c)), rowFontPx) <= width) break;
     dropped.add(column);
   }
   return dropped.size === 0 ? columns : columns.filter((c) => !dropped.has(c));
-}
+};

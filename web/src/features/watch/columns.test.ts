@@ -1,26 +1,41 @@
 import { expect, test } from "vitest";
 import { WATCH_COLUMNS } from "../../lib/watchlist";
-import { fitColumns, fittedWidth } from "./columns";
+import { columnTemplate, fitColumnsAt, fittedWidth } from "./columns";
+
+const fitColumns = fitColumnsAt(13);
 
 test("창 폭에 들어갈 때까지 우선순위가 낮은 열부터 빼고 마지막 한 열은 언제나 남긴다", () => {
   const four = ["price", "change", "changeRate", "volume"] as const;
-  expect(fitColumns(four, fittedWidth(four))).toBe(four);
-  expect(fitColumns(four, fittedWidth(four) - 1)).toEqual(["price", "change", "changeRate"]);
-  expect(fitColumns(four, fittedWidth(["price", "change", "changeRate"]) - 1)).toEqual(["price", "changeRate"]);
-  expect(fitColumns(four, fittedWidth(["price", "changeRate"]) - 1)).toEqual(["price"]);
+  expect(fitColumns(four, fittedWidth(four, 13))).toBe(four);
+  expect(fitColumns(four, fittedWidth(four, 13) - 1)).toEqual(["price", "change", "changeRate"]);
+  expect(fitColumns(four, fittedWidth(["price", "change", "changeRate"], 13) - 1)).toEqual(["price", "changeRate"]);
+  expect(fitColumns(four, fittedWidth(["price", "changeRate"], 13) - 1)).toEqual(["price"]);
   expect(fitColumns(WATCH_COLUMNS, 0)).toEqual(["price"]);
   expect(fitColumns(["change", "volume"], 0)).toEqual(["change"]);
   expect(fitColumns([], 0)).toEqual([]);
 });
 
 test("고른 열의 순서는 지키고 빠지는 열만 우선순위로 정한다", () => {
-  expect(fitColumns(["tradedValue", "price", "volume"], fittedWidth(["tradedValue", "price"]))).toEqual(["tradedValue", "price"]);
-  expect(fitColumns(["change", "changeRate", "volume"], fittedWidth(["change", "changeRate"]))).toEqual(["change", "changeRate"]);
+  expect(fitColumns(["tradedValue", "price", "volume"], fittedWidth(["tradedValue", "price"], 13))).toEqual(["tradedValue", "price"]);
+  expect(fitColumns(["change", "changeRate", "volume"], fittedWidth(["change", "changeRate"], 13))).toEqual(["change", "changeRate"]);
 });
 
 test("창 폭에 따라 수급·거래대금 열도 우선순위로 빠진다", () => {
   const flow = ["price", "changeRate", "program", "whale"] as const;
-  expect(fitColumns(flow, fittedWidth(flow))).toBe(flow);
-  expect(fitColumns(flow, fittedWidth(flow) - 1)).toEqual(["price", "changeRate", "program"]);
-  expect(fitColumns(flow, fittedWidth(["price", "changeRate"]) - 1)).toEqual(["price"]);
+  expect(fitColumns(flow, fittedWidth(flow, 13))).toBe(flow);
+  expect(fitColumns(flow, fittedWidth(flow, 13) - 1)).toEqual(["price", "changeRate", "program"]);
+  expect(fitColumns(flow, fittedWidth(["price", "changeRate"], 13) - 1)).toEqual(["price"]);
+});
+
+test("열 폭은 행 글자에 맞춰 늘고 줄어 14px 글자에서는 13px 폭에 들던 열이 빠진다", () => {
+  const flow = ["price", "changeRate", "tradedValue", "program"] as const;
+  expect(fittedWidth(flow, 13)).toBe(24 + 96 + 4 * 8 + 76 + 64 + 62 + 64);
+  expect(fittedWidth(flow, 14)).toBe(24 + 104 + 4 * 8 + 82 + 69 + 67 + 69);
+  expect(fittedWidth(flow, 11)).toBe(24 + 82 + 4 * 8 + 65 + 55 + 53 + 55);
+  expect(fitColumnsAt(13)(flow, fittedWidth(flow, 13))).toBe(flow);
+  expect(fitColumnsAt(14)(flow, fittedWidth(flow, 13))).toEqual(["price", "changeRate", "tradedValue"]);
+  expect(fitColumnsAt(11)(flow, fittedWidth(flow, 11))).toBe(flow);
+  expect(columnTemplate("desktop", ["price", "changeRate"], 14)).toBe("minmax(104px, 237px) 82px 69px");
+  expect(columnTemplate("desktop", ["price", "changeRate"], 13)).toBe("minmax(96px, 220px) 76px 64px");
+  expect(columnTemplate("phone", ["price", "changeRate"], 11)).toBe("minmax(0,1fr) 76px 64px");
 });

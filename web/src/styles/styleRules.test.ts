@@ -185,6 +185,15 @@ describe("창 행 글자 크기 토큰 규칙", () => {
     }])).toEqual([]);
   });
 
+  it("좁은 10호가 잔량과 호가 미니 그리드 글자도 밀도 행 토큰만 쓴다", () => {
+    expect(findWindowRowFontSizeViolations([{ path: "/src/a.css", text: "@container book (width < 272px) { .bk .mw-head { gap: 0; } .bk .mw-qty-value { font-size: var(--fs-xs); } } .tm-book { font-size: var(--fs-xs); } .tm-qty { font-size: var(--fs-s); }" }])).toEqual([
+      { path: "/src/a.css", rule: "창 행 글자 크기 토큰", detail: ".bk .mw-qty-value: var(--fs-xs)" },
+      { path: "/src/a.css", rule: "창 행 글자 크기 토큰", detail: ".tm-book: var(--fs-xs)" },
+      { path: "/src/a.css", rule: "창 행 글자 크기 토큰", detail: ".tm-qty: var(--fs-s)" },
+    ]);
+    expect(findWindowRowFontSizeViolations([{ path: "/src/a.css", text: "@container book (width < 272px) { .bk .mw-qty-value { font-size: var(--mw-card-fs); } } .tm-book { font-size: var(--fs-row-sub); } .tm-qty { font-size: var(--fs-row-sub); }" }])).toEqual([]);
+  });
+
   it("지금 저장소의 창 행 선택자는 허용 행 토큰만 쓴다", () => {
     expect(findWindowRowFontSizeViolations(sources)).toEqual([]);
   });
