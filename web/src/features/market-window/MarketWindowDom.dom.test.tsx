@@ -243,6 +243,8 @@ test("10호가창과 호가주문창은 종목을 바꿨다 돌아와도 VI 예�
 });
 
 test("10호가창과 호가주문창은 하단 상태바에서 실시간 끊김·구독 거절을 같은 구조로 보이고 구분선 설정을 공유한다", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.setSystemTime(Date.parse("2026-11-09T10:00:00+09:00"));
   const env = setupOrderEnv();
   const { client, unmount } = renderWithProviders(
     <>
