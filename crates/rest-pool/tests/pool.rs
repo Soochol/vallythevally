@@ -9,7 +9,7 @@ use rest_pool::{Health, LaneId, LaneSpec, PoolError, PoolSettings, RestPool};
 use server::clock::{Clock, kst};
 use server::instance::InstanceLock;
 use server::kiwoom::api::StockQuotes;
-use server::kiwoom::rest::{ContKey, KiwoomError, Priority};
+use server::kiwoom::rest::{ContKey, KiwoomError, MergeScope, Priority};
 use server::kiwoom::token_file::{Saved, SavedToken, TokenFile, credential_id};
 use server::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
 use tokio::time::{Instant, sleep};
@@ -150,14 +150,14 @@ fn request_for(code: usize) -> StockQuotes {
 }
 
 async fn quote(pool: &RestPool) -> Result<LaneId, PoolError> {
-    pool.call(&request(), Priority::Screen).await.map(|page| page.lane)
+    pool.call(&request(), Priority::Screen, MergeScope::default()).await.map(|page| page.lane)
 }
 
 fn spawn_calls(pool: &Arc<RestPool>, count: usize) -> Vec<tokio::task::JoinHandle<Result<LaneId, PoolError>>> {
     (0..count)
         .map(|index| {
             let pool = pool.clone();
-            tokio::spawn(async move { pool.call(&request_for(100 + index), Priority::Screen).await.map(|page| page.lane) })
+            tokio::spawn(async move { pool.call(&request_for(100 + index), Priority::Screen, MergeScope::default()).await.map(|page| page.lane) })
         })
         .collect()
 }
@@ -291,11 +291,11 @@ async fn a_continuation_stays_on_the_lane_that_gave_its_key_and_is_lost_when_tha
     for lane in 0..3 {
         harness.kiwoom.reply(&token_of(lane), Reply::Continues);
     }
-    let first = harness.pool.call(&request(), Priority::Screen).await.unwrap();
+    let first = harness.pool.call(&request(), Priority::Screen, MergeScope::default()).await.unwrap();
     let next = first.value.next.clone().expect("연속조회 키");
     let lane_token = harness.kiwoom.sent()[0].token.clone();
     for _ in 0..3 {
-        let page = harness.pool.call_on(first.lane, &request(), &next, Priority::ScreenBulk).await.unwrap();
+        let page = harness.pool.call_on(first.lane, &request(), &next, Priority::ScreenBulk, MergeScope::default()).await.unwrap();
         assert_eq!(page.lane, first.lane);
     }
     let continued = &harness.kiwoom.sent()[1..];
@@ -304,7 +304,7 @@ async fn a_continuation_stays_on_the_lane_that_gave_its_key_and_is_lost_when_tha
     let lane = (0..3).find(|lane| token_of(*lane) == lane_token).unwrap();
     std::fs::remove_file(lane_folder(harness.root.path(), lane).join("token.json")).unwrap();
     harness.pool.refresh_tokens();
-    let lost = harness.pool.call_on(first.lane, &request(), &ContKey::new("next-1"), Priority::ScreenBulk).await;
+    let lost = harness.pool.call_on(first.lane, &request(), &ContKey::new("next-1"), Priority::ScreenBulk, MergeScope::default()).await;
     assert!(matches!(lost, Err(PoolError::LaneLost)), "{lost:?}");
 }
 

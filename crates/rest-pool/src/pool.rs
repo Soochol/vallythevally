@@ -92,6 +92,16 @@ impl RestPool {
         self.lanes.iter().zip(&lanes.states).map(|(lane, state)| LaneReport { name: lane.name.clone(), health: state.breaker.health(), in_flight: state.in_flight }).collect()
     }
 
+    pub fn outage(&self) -> Option<PoolError> {
+        let now = self.clock.now();
+        let serving = self.lock().states.iter().any(|state| match state.breaker.health() {
+            Health::Open | Health::Probing => true,
+            Health::Cooling { until } => until <= now,
+            Health::NoToken | Health::Halted => false,
+        });
+        (!serving).then_some(PoolError::Unavailable)
+    }
+
     pub fn refresh_tokens(&self) {
         let now = self.clock.now();
         for (index, lane) in self.lanes.iter().enumerate() {
@@ -147,9 +157,9 @@ impl RestPool {
         Some(Reservation { pool: self, index: lane.0 })
     }
 
-    async fn send<R: MarketRequest>(&self, reservation: Reservation<'_>, req: &R, cont: Option<&ContKey>, priority: Priority) -> Sent<Page<R::Response>> {
+    async fn send<R: MarketRequest>(&self, reservation: Reservation<'_>, req: &R, cont: Option<&ContKey>, priority: Priority, scope: MergeScope) -> Sent<Page<R::Response>> {
         let lane = &self.lanes[reservation.index];
-        let result = lane.rest.call(req, cont, priority, MergeScope::default()).await;
+        let result = lane.rest.call(req, cont, priority, scope).await;
         let outcome = Outcome::of(result.as_ref().map(|_| ()));
         self.lock().states[reservation.index].breaker.record(outcome, self.clock.now());
         let id = LaneId(reservation.index);
@@ -161,24 +171,24 @@ impl RestPool {
         }
     }
 
-    pub async fn call<R: MarketRequest>(&self, req: &R, priority: Priority) -> Result<Pooled<Page<R::Response>>, PoolError> {
+    pub async fn call<R: MarketRequest>(&self, req: &R, priority: Priority, scope: MergeScope) -> Result<Pooled<Page<R::Response>>, PoolError> {
         let first = self.reserve(None)?;
         let tried = first.index;
-        let trouble = match self.send(first, req, None, priority).await {
+        let trouble = match self.send(first, req, None, priority, scope).await {
             Sent::Answered(page) => return Ok(page),
             Sent::Refused(error) => return Err(PoolError::Kiwoom(error)),
             Sent::LaneTrouble(error) => error,
         };
         let Ok(second) = self.reserve(Some(tried)) else { return Err(PoolError::Kiwoom(trouble)) };
-        match self.send(second, req, None, priority).await {
+        match self.send(second, req, None, priority, scope).await {
             Sent::Answered(page) => Ok(page),
             Sent::Refused(error) | Sent::LaneTrouble(error) => Err(PoolError::Kiwoom(error)),
         }
     }
 
-    pub async fn call_on<R: MarketRequest>(&self, lane: LaneId, req: &R, cont: &ContKey, priority: Priority) -> Result<Pooled<Page<R::Response>>, PoolError> {
+    pub async fn call_on<R: MarketRequest>(&self, lane: LaneId, req: &R, cont: &ContKey, priority: Priority, scope: MergeScope) -> Result<Pooled<Page<R::Response>>, PoolError> {
         let reservation = self.reserve_lane(lane).ok_or(PoolError::LaneLost)?;
-        match self.send(reservation, req, Some(cont), priority).await {
+        match self.send(reservation, req, Some(cont), priority, scope).await {
             Sent::Answered(page) => Ok(page),
             Sent::Refused(error) => Err(PoolError::Kiwoom(error)),
             Sent::LaneTrouble(_) => Err(PoolError::LaneLost),

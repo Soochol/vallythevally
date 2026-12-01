@@ -474,7 +474,7 @@ fn quote_row_code(stk_cd: &str) -> Result<(StockCode, Venue), WireError> {
 
 pub use crate::market_source::DaySummary as DaySummaryRow;
 
-pub fn parse_day_summary(body: StockQuotesResponse, code: StockCode, venue: Venue) -> DaySummaryRow {
+pub fn parse_day_summary(body: &StockQuotesResponse, code: StockCode, venue: Venue) -> DaySummaryRow {
     let present = |s: &str| unsigned(s).ok().filter(|n| *n > 0);
     body.atn_stk_infr
         .iter()
@@ -3176,7 +3176,7 @@ mod tests {
     fn day_summary_reads_open_high_low_volume_and_traded_value_in_won_and_nulls_zero_or_empty() {
         let body: StockQuotesResponse = serde_json::from_str(&fixture("ka10095_synthetic")).unwrap();
         let code = StockCode::parse("005930").unwrap();
-        let row = parse_day_summary(body, code, Venue::Combined);
+        let row = parse_day_summary(&body, code, Venue::Combined);
         let at = KstTime::from_kst_civil(KstDate::parse_yyyymmdd("20261106").unwrap(), TimeOfDay::hms(19, 59, 59).unwrap());
         assert_eq!(
             row,
@@ -3187,10 +3187,10 @@ mod tests {
             stk_cd: "005930".into(), cur_prc: "51000".into(), base_pric: "51000".into(), trde_qty: "0".into(), trde_prica: "0".into(),
             open_pric: "0".into(), high_pric: "".into(), low_pric: "0".into(), dt: "20261106".into(), cntr_tm: "".into(), ..QuoteRow::default()
         };
-        let row = parse_day_summary(StockQuotesResponse { atn_stk_infr: vec![pre_market] }, code, Venue::Krx);
+        let row = parse_day_summary(&StockQuotesResponse { atn_stk_infr: vec![pre_market] }, code, Venue::Krx);
         assert_eq!(row, DaySummaryRow { price_won: Some(51_000), base_won: Some(51_000), ..DaySummaryRow::default() }, "0이나 빈 값은 None이다");
         let body: StockQuotesResponse = serde_json::from_str(&fixture("ka10095_synthetic")).unwrap();
-        assert_eq!(parse_day_summary(body, code, Venue::Nxt), DaySummaryRow::default(), "다른 거래소의 행은 읽지 않는다");
+        assert_eq!(parse_day_summary(&body, code, Venue::Nxt), DaySummaryRow::default(), "다른 거래소의 행은 읽지 않는다");
     }
 
     #[test]
