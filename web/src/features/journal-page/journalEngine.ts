@@ -10,7 +10,6 @@ import {
   type JournalFill,
   type JournalFilterKey,
   type JournalFilters,
-  type JournalMetric,
   type JournalNote,
   type JournalPeriod,
   type JournalPeriodGrain,
@@ -769,12 +768,6 @@ export function aggregateSummary(trades: readonly JournalTrade[], afterCost: boo
     swingCount,
     mdd,
   };
-}
-
-export function metricValueOf(pnlSum: number, buySum: number, count: number, metric: JournalMetric): number {
-  if (metric === "pnl") return pnlSum;
-  if (metric === "ret") return buySum > 0 ? (pnlSum / buySum) * 100 : 0;
-  return count;
 }
 
 const ALLOWED_PERIOD_GRAINS: Record<JournalPeriodType, readonly JournalPeriodGrain[]> = {

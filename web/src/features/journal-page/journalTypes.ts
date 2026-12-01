@@ -2,7 +2,6 @@ import type { Period } from "../../api/generated/Period";
 import type { Venue } from "../../api/generated/Venue";
 
 export type JournalPeriodType = "day" | "week" | "month" | "year" | "all";
-export type JournalMetric = "pnl" | "ret" | "n";
 export type JournalView = "flow" | "cal" | "table";
 export type JournalPeriodGrain = "day" | "week" | "month" | "year";
 export type PeriodRowFlag = "live" | "partial";

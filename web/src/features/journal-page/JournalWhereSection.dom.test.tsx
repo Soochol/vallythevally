@@ -24,7 +24,6 @@ beforeEach(() => {
   useJournalStore.setState({
     filters: EMPTY_FILTERS,
     afterCost: true,
-    metric: "pnl",
     notes: {},
   });
 });
@@ -47,7 +46,7 @@ describe("JournalWhereSection", () => {
     expect(screen.getByTestId("journal-where-style-auto-note")).toBeTruthy();
     expect(screen.getByTestId("journal-chart-mirror")).toBeTruthy();
     expect(screen.getByTestId("journal-where-tags-card")).toBeTruthy();
-    expect(screen.getByTestId("journal-where-symbols-card")).toBeTruthy();
+    expect(screen.queryByTestId("journal-where-symbols-card")).toBeNull();
 
     expect(screen.queryByRole("button", { name: /시계/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /누적/ })).toBeNull();
