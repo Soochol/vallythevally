@@ -2,9 +2,15 @@ import { useEffect, useRef } from "react";
 import { useLocation } from "react-router";
 import { useBookReplayAvailable } from "../../api/bookReplay";
 import { isTypingTarget } from "../../lib/typingTarget";
+import { activeWatchWindow } from "../../stores/activeWindow";
 import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { type ActiveTickReplayState, exitActiveReplay, useTickReplayStore } from "../../stores/tickReplay";
+import {
+  type ActiveTickReplayState,
+  exitActiveReplay,
+  playbackModeFromPrefs,
+  useTickReplayStore,
+} from "../../stores/tickReplay";
 import { useBookReplayPref, useVenue } from "../../stores/ui";
 import { REPLAY_REASON } from "../book-replay/replay";
 import { ownsChartKeyboard } from "../overlay/topLayer";
@@ -16,9 +22,9 @@ import { useExploreReplayTarget } from "./useExploreReplayTarget";
 
 const OPEN_OVERLAY_SELECTOR = '[role="menu"], [role="dialog"], [role="alertdialog"]';
 const SPACE_INTERACTIVE_SELECTOR =
-  'button, a, [role="button"], [role="tab"], [role="switch"], [role="radio"], [role="checkbox"], [role="slider"]';
+  'button, a, [role="button"], [role="tab"], [role="switch"], [role="radio"], [role="checkbox"], [role="slider"], [role="combobox"], [role="option"], [role="menuitem"], [role="menuitemradio"], [role="treeitem"]';
 const ARROW_INTERACTIVE_SELECTOR =
-  '[role="tab"], [role="switch"], [role="radio"], [role="checkbox"], [role="slider"]';
+  '[role="tab"], [role="switch"], [role="radio"], [role="checkbox"], [role="slider"], [role="combobox"], [role="listbox"], [role="option"], [role="spinbutton"], [role="menuitem"], [role="menuitemradio"], [role="treeitem"], [role="separator"]';
 
 function hasOpenOverlay(): boolean {
   return document.querySelector(OPEN_OVERLAY_SELECTOR) !== null;
@@ -40,6 +46,26 @@ function isBlockedReplayKeyEvent(event: KeyboardEvent): boolean {
     || ownsChartKeyboard(event)
     || hasOpenOverlay()
   );
+}
+
+function isModeToggleKey(event: KeyboardEvent): boolean {
+  if (event.shiftKey) return false;
+  return event.code === "KeyM" || event.key === "m" || event.key === "M";
+}
+
+function handleSharedReplayPrefKey(event: KeyboardEvent): boolean {
+  if (isModeToggleKey(event)) {
+    event.preventDefault();
+    useTickReplayStore.getState().togglePlaybackKind();
+    return true;
+  }
+  if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+    if (activeWatchWindow() !== null || isInteractiveTarget(event.target, ARROW_INTERACTIVE_SELECTOR)) return true;
+    event.preventDefault();
+    useTickReplayStore.getState().stepPlaybackSpeed(event.key === "ArrowUp" ? 1 : -1);
+    return true;
+  }
+  return false;
 }
 
 function ActiveTickReplayHost({ active }: { readonly active: ActiveTickReplayState }) {
@@ -99,6 +125,7 @@ function ActiveTickReplayHost({ active }: { readonly active: ActiveTickReplaySta
       initialSec: target.start.kind === "atSec" ? target.start.sec : undefined,
       snapToFirstTick: target.start.kind === "dayStart",
     });
+    engine.setMode(playbackModeFromPrefs(useTickReplayStore.getState().playbackPrefs));
     const sessionEndLimitMs = Math.max(data.session.sessionStartSec * 1_000, data.session.sessionEndSec * 1_000 - 100);
     if (target.autoPlay && engine.getFrame().cursorMs < sessionEndLimitMs) {
       engine.setPlaying(true);
@@ -145,6 +172,7 @@ function ActiveTickReplayHost({ active }: { readonly active: ActiveTickReplaySta
         exitActiveReplay();
         return;
       }
+      if (handleSharedReplayPrefKey(event)) return;
       const engine = current.engine;
       if (!engine) return;
       if (event.key === " ") {
@@ -163,8 +191,8 @@ function ActiveTickReplayHost({ active }: { readonly active: ActiveTickReplaySta
         else engine.stepTick(1);
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
   }, [onWorkspace, runId]);
 
   return null;
@@ -183,6 +211,7 @@ function ExploreReplayHost() {
     if (!onWorkspace) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (isBlockedReplayKeyEvent(event)) return;
+      if (handleSharedReplayPrefKey(event)) return;
       if (event.key === " ") {
         if (isInteractiveTarget(event.target, SPACE_INTERACTIVE_SELECTOR) || !canStartRef.current) return;
         event.preventDefault();
@@ -192,8 +221,8 @@ function ExploreReplayHost() {
         exitActiveReplay();
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
   }, [onWorkspace]);
 
   return null;

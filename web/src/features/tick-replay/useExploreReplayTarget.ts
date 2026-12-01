@@ -7,12 +7,13 @@ import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useTickReplayStore } from "../../stores/tickReplay";
 import { kstDateOf } from "../book-replay/replay";
-import { formatReplayHM } from "../replay-core/replayModel";
+import { formatShortDay } from "../replay-core/replayModel";
 import { secondOfDay } from "../trades/tape";
 
 export interface ExploreReplayTarget {
   readonly symbolName: string | null;
-  readonly barTimeText: string | null;
+  readonly barSec: number | null;
+  readonly dateText: string | null;
   readonly canStartTick: boolean;
   readonly startDisabledReason: string;
   readonly statusNote: string | undefined;
@@ -71,14 +72,16 @@ export function useExploreReplayTarget(enabled: boolean): ExploreReplayTarget {
   }, [canStartTick, sourcePoint, targetChart, targetDate]);
 
   const symbolName = symbol !== null ? (symbolInfo?.name ?? symbol) : null;
-  const barTimeText = sourcePoint !== null ? formatReplayHM(secondOfDay(sourcePoint.bar.start)) : null;
+  const barSec = sourcePoint !== null ? secondOfDay(sourcePoint.bar.start) : null;
+  const dateText = targetDate !== null ? formatShortDay(targetDate) : null;
   const statusNote = sourcePoint !== null && targetChart !== null && stockSymbol !== null && !daysQuery.isPending && !hasCollectedDay
     ? "수집 없음"
     : undefined;
 
   return {
     symbolName,
-    barTimeText,
+    barSec,
+    dateText,
     canStartTick,
     startDisabledReason,
     statusNote,

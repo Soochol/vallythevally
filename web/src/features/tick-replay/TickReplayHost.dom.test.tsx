@@ -3,14 +3,18 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { windowId } from "../../layout/kinds";
+import { registerWatchWindow, resetActiveWindow, touchWindow } from "../../stores/activeWindow";
 import { useBookReplayStore } from "../../stores/bookReplay";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { useTickReplayStore } from "../../stores/tickReplay";
+import {
+  DEFAULT_PLAYBACK_PREFS,
+  useTickReplayStore,
+} from "../../stores/tickReplay";
 import { useUiStore } from "../../stores/ui";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
-import type { ReplayEngine } from "../replay-core/replayEngine";
+import type { PlaybackMode, ReplayEngine } from "../replay-core/replayEngine";
 import type { ReplaySession } from "../replay-core/replayModel";
 import { TickReplayHost } from "./TickReplayHost";
 
@@ -22,11 +26,13 @@ function makeFakeEngine() {
   const togglePlay = vi.fn();
   const stepTick = vi.fn<(delta: number) => void>();
   const stepSec = vi.fn<(delta: number) => void>();
+  const setMode = vi.fn<(mode: PlaybackMode) => void>();
   const dispose = vi.fn();
   const engine = {
     togglePlay,
     stepTick,
     stepSec,
+    setMode,
     dispose,
     getControlState: () => ({
       playing: false,
@@ -36,7 +42,7 @@ function makeFakeEngine() {
       loadedSpanCount: 1,
     }),
   } as unknown as ReplayEngine;
-  return { engine, togglePlay, stepTick, stepSec, dispose };
+  return { engine, togglePlay, stepTick, stepSec, setMode, dispose };
 }
 
 function stubReplayApis() {
@@ -118,14 +124,18 @@ function startActiveReplayWithFakeEngine(cellId = windowId("cell-0")) {
 resetDomAfterEach();
 
 beforeEach(() => {
+  resetActiveWindow();
   useTickReplayStore.getState().stop();
+  useTickReplayStore.setState({ playbackPrefs: DEFAULT_PLAYBACK_PREFS });
   useBookReplayStore.getState().clear();
   useUiStore.getState().setBookReplay(false);
   useSelectionStore.setState({ dialog: null });
 });
 
 afterEach(() => {
+  resetActiveWindow();
   useTickReplayStore.getState().stop();
+  useTickReplayStore.setState({ playbackPrefs: DEFAULT_PLAYBACK_PREFS });
   useBookReplayStore.getState().clear();
   useUiStore.getState().setBookReplay(false);
 });
@@ -291,5 +301,132 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
 
     view.unmount();
     view.client.clear();
+  });
+
+  test("M과 위·아래 화살표는 탐색·틱 복기 모두에서 방식과 배속을 바꾸고 window 버블 단축키보다 먼저 처리된다", async () => {
+    stubReplayApis();
+    const chart = prepareWorkspaceLayout();
+    const windowMHandler = vi.fn((event: KeyboardEvent) => {
+      if (!event.defaultPrevented && event.code === "KeyM") {
+        useLayoutStore.getState().setPeriod(chart.id, "M");
+      }
+    });
+    window.addEventListener("keydown", windowMHandler);
+
+    try {
+      useUiStore.getState().setBookReplay(true);
+      const exploreView = renderWithProviders(
+        <>
+          <TickReplayHost />
+          <div role="toolbar" data-testid="explore-toolbar" tabIndex={-1} />
+          <div role="slider" aria-valuenow={0} tabIndex={0} data-testid="explore-slider" />
+        </>,
+      );
+
+      await waitFor(() => {
+        const queries = exploreView.client.getQueryCache().getAll();
+        expect(queries.some((q) => q.state.status === "success" && JSON.stringify(q.queryKey).includes("access"))).toBe(true);
+      });
+
+      const exploreBar = screen.getByTestId("explore-toolbar");
+      expect(fireEvent.keyDown(exploreBar, { key: "ArrowUp" })).toBe(false);
+      expect(useTickReplayStore.getState().playbackPrefs.timeSpeed).toBe(2);
+      expect(fireEvent.keyDown(exploreBar, { key: "ArrowDown" })).toBe(false);
+      expect(useTickReplayStore.getState().playbackPrefs.timeSpeed).toBe(1);
+      expect(fireEvent.keyDown(screen.getByTestId("explore-slider"), { key: "ArrowUp" })).toBe(true);
+      expect(useTickReplayStore.getState().playbackPrefs.timeSpeed).toBe(1);
+
+      expect(fireEvent.keyDown(exploreBar, { key: "m", code: "KeyM" })).toBe(false);
+      expect(useTickReplayStore.getState().playbackPrefs.kind).toBe("tick");
+      expect(chartWindows(useLayoutStore.getState().layout)[0]?.period).toBe("1m");
+
+      exploreView.unmount();
+      exploreView.client.clear();
+
+      useTickReplayStore.setState({ playbackPrefs: DEFAULT_PLAYBACK_PREFS });
+      const fake = startActiveReplayWithFakeEngine(chart.id);
+      const tickView = renderWithProviders(
+        <>
+          <TickReplayHost />
+          <div role="toolbar" data-testid="tick-toolbar" tabIndex={-1} />
+        </>,
+      );
+
+      const tickBar = screen.getByTestId("tick-toolbar");
+      expect(fireEvent.keyDown(tickBar, { key: "m", code: "KeyM" })).toBe(false);
+      expect(fake.setMode).toHaveBeenLastCalledWith({ kind: "tick", rateHz: 5, filter: "all" });
+      expect(chartWindows(useLayoutStore.getState().layout)[0]?.period).toBe("1m");
+
+      expect(fireEvent.keyDown(tickBar, { key: "ArrowUp" })).toBe(false);
+      expect(fake.setMode).toHaveBeenLastCalledWith({ kind: "tick", rateHz: 15, filter: "all" });
+      expect(fireEvent.keyDown(tickBar, { key: "ArrowDown" })).toBe(false);
+      expect(fake.setMode).toHaveBeenLastCalledWith({ kind: "tick", rateHz: 5, filter: "all" });
+
+      tickView.unmount();
+      tickView.client.clear();
+    } finally {
+      window.removeEventListener("keydown", windowMHandler);
+    }
+  });
+
+  test("관심종목 활성 창, 표준 ARIA 위젯, Shift+KeyM에서는 복기 단축키가 가로채지 않는다", () => {
+    stubReplayApis();
+    const chart = prepareWorkspaceLayout();
+    const fake = startActiveReplayWithFakeEngine(chart.id);
+    const watchId = windowId("watch-0");
+    const unregisterWatch = registerWatchWindow(watchId);
+
+    const view = renderWithProviders(
+      <>
+        <TickReplayHost />
+        <div role="toolbar" data-testid="tick-toolbar" tabIndex={-1} />
+        <div role="combobox" tabIndex={0} data-testid="aria-combobox" />
+        <div role="listbox" tabIndex={0} data-testid="aria-listbox" />
+        <div role="option" tabIndex={0} data-testid="aria-option" />
+        <div role="spinbutton" tabIndex={0} data-testid="aria-spinbutton" />
+        <div role="menuitem" tabIndex={0} data-testid="aria-menuitem" />
+        <div role="menuitemradio" tabIndex={0} data-testid="aria-menuitemradio" />
+        <div role="treeitem" tabIndex={0} data-testid="aria-treeitem" />
+        <div role="separator" tabIndex={0} data-testid="aria-separator" />
+      </>,
+    );
+
+    try {
+      const tickBar = screen.getByTestId("tick-toolbar");
+      expect(fireEvent.keyDown(tickBar, { key: "M", code: "KeyM", shiftKey: true })).toBe(true);
+      expect(useTickReplayStore.getState().playbackPrefs.kind).toBe("time");
+      expect(fake.setMode).not.toHaveBeenCalled();
+
+      touchWindow(watchId);
+      expect(fireEvent.keyDown(tickBar, { key: "ArrowDown" })).toBe(true);
+      expect(fireEvent.keyDown(tickBar, { key: "ArrowUp" })).toBe(true);
+      expect(useTickReplayStore.getState().playbackPrefs.timeSpeed).toBe(1);
+      expect(fake.setMode).not.toHaveBeenCalled();
+      resetActiveWindow();
+
+      for (const id of [
+        "aria-combobox",
+        "aria-listbox",
+        "aria-option",
+        "aria-spinbutton",
+        "aria-menuitem",
+        "aria-menuitemradio",
+        "aria-treeitem",
+        "aria-separator",
+      ]) {
+        const el = screen.getByTestId(id);
+        expect(fireEvent.keyDown(el, { key: "ArrowDown" }), `${id} ArrowDown`).toBe(true);
+        expect(fireEvent.keyDown(el, { key: "ArrowUp" }), `${id} ArrowUp`).toBe(true);
+      }
+      for (const id of ["aria-combobox", "aria-option", "aria-menuitem", "aria-menuitemradio", "aria-treeitem"]) {
+        expect(fireEvent.keyDown(screen.getByTestId(id), { key: " " }), `${id} Space`).toBe(true);
+      }
+      expect(fake.setMode).not.toHaveBeenCalled();
+      expect(fake.togglePlay).not.toHaveBeenCalled();
+    } finally {
+      unregisterWatch();
+      view.unmount();
+      view.client.clear();
+    }
   });
 });
