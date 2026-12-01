@@ -477,3 +477,48 @@ async fn kis_buying_power_and_fills_send_their_trs_and_read_the_rows() {
     let today = kst_day_text(NOW_MS);
     assert_eq!((query(1, "INQR_STRT_DT"), query(1, "INQR_END_DT")), (today.clone(), today));
 }
+
+#[tokio::test(start_paused = true)]
+async fn kiwoom_fill_times_fall_back_and_unmatched_margin_rates_leave_the_margin_columns_empty() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let a = tenant(1, CELL);
+    desk.connect(&a, vec![key(Broker::Kiwoom, "kw")]).await;
+    desk.kiwoom.queue("kt00011", (200, Some("Y".to_owned()), ok(serde_json::json!({ "aplc_rt": "45.00", "min_ord_alow_amt": "100", "min_ord_alowq": "1", "entr": "100", "uncla": "0" }))));
+    let GatewayReply::BuyingPower { power } = desk.call(&a, GatewayCall::BuyingPower { target: kiwoom_target(ACCOUNT), symbol: symbol("005930"), price: 100 }).await.unwrap() else { panic!() };
+    assert_eq!((power.margin_won, power.margin_quantity, power.applied_rate_centi), (None, None, Some(4500)));
+    assert_eq!(desk.kiwoom.sent("kt00011").len(), 1);
+
+    let row = |no: &str, cnfm: &str, ord: &str, venue: &str| serde_json::json!({ "ord_no": no, "stk_cd": "005930", "io_tp_nm": "현금매도", "cntr_qty": "1", "cntr_uv": "70000", "cnfm_tm": cnfm, "ord_tm": ord, "dmst_stex_tp": venue });
+    desk.kiwoom.queue("kt00007", (200, None, ok(serde_json::json!({ "acnt_ord_cntr_prps_dtl": [row("0000301", "0915301234", "", "SOR"), row("0000302", "9", "10:01:02", "통합"), row("0000303", "", "110000", "2")] }))));
+    let GatewayReply::Fills { items } = desk.call(&a, GatewayCall::Fills { target: kiwoom_target(ACCOUNT) }).await.unwrap() else { panic!() };
+    let at = |hhmmss: &str| clock_ms_on_day_of(hhmmss, NOW_MS).unwrap();
+    assert_eq!(items.iter().map(|fill| (fill.filled_at_ms, fill.venue, fill.side)).collect::<Vec<_>>(), vec![
+        (at("091530"), contract::gateway::OrderVenue::Sor, OrderSide::Sell),
+        (at("100102"), contract::gateway::OrderVenue::Sor, OrderSide::Sell),
+        (at("110000"), contract::gateway::OrderVenue::Nxt, OrderSide::Sell),
+    ]);
+    desk.kiwoom.queue("kt00007", (200, None, ok(serde_json::json!({ "acnt_ord_cntr_prps_dtl": [row("0000304", "091530", "", "?")] }))));
+    assert_eq!(desk.call(&a, GatewayCall::Fills { target: kiwoom_target(ACCOUNT) }).await.unwrap_err().code, GatewayErrorCode::BrokerUnavailable);
+}
+
+#[tokio::test(start_paused = true)]
+async fn kis_fills_follow_continuation_and_buying_power_reads_one_page() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let a = tenant(1, CELL);
+    desk.connect(&a, vec![key(Broker::Kis, "ks")]).await;
+    let ok = |body: serde_json::Value| { let mut body = body; body["rt_cd"] = "0".into(); body["msg_cd"] = "KIOK0000".into(); body.to_string() };
+    let row = |no: &str, venue: &str| serde_json::json!({ "odno": no, "pdno": "005930", "sll_buy_dvsn_cd": "02", "tot_ccld_qty": "1", "avg_prvs": "70000.0", "ord_tmd": "093000", "excg_id_dvsn_Cd": venue });
+    desk.kis.queued.lock().unwrap().extend([
+        (200, Some("M".to_owned()), ok(serde_json::json!({ "output": { "ord_psbl_cash": "1", "nrcvb_buy_amt": "1", "nrcvb_buy_qty": "0", "max_buy_amt": "1", "max_buy_qty": "0" } }))),
+        (200, Some("M".to_owned()), ok(serde_json::json!({ "output1": [row("0000401", "KRX")], "ctx_area_fk100": "FK1", "ctx_area_nk100": "NK1" }))),
+        (200, Some("D".to_owned()), ok(serde_json::json!({ "output1": [row("0000402", "")], "ctx_area_fk100": "FK2", "ctx_area_nk100": "NK2" }))),
+    ]);
+    desk.call(&a, GatewayCall::BuyingPower { target: kis_target("12345678-01"), symbol: symbol("005930"), price: 70_000 }).await.unwrap();
+    let GatewayReply::Fills { items } = desk.call(&a, GatewayCall::Fills { target: kis_target("12345678-01") }).await.unwrap() else { panic!() };
+    assert_eq!(items.iter().map(|fill| (fill.order_no.as_str().to_owned(), fill.venue)).collect::<Vec<_>>(), vec![("0000401".to_owned(), contract::gateway::OrderVenue::Krx), ("0000402".to_owned(), contract::gateway::OrderVenue::Sor)]);
+    let sent: Vec<KisSent> = desk.kis.sent.lock().unwrap().iter().filter(|sent| sent.path != KIS_TOKEN_PATH).cloned().collect();
+    let header = |index: usize| sent[index].headers.get("tr_id").cloned().unwrap_or_default();
+    assert_eq!(sent.iter().enumerate().map(|(index, _)| header(index)).collect::<Vec<_>>(), vec!["TTTC8908R", "TTTC0081R", "TTTC0081R"]);
+    let query = |index: usize, name: &str| sent[index].query.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()).unwrap_or_default();
+    assert_eq!((query(2, "CTX_AREA_FK100"), query(2, "CTX_AREA_NK100")), ("FK1".to_owned(), "NK1".to_owned()));
+}

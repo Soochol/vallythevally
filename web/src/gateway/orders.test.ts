@@ -174,6 +174,12 @@ describe("게이트웨이 주문 어댑터", () => {
     expect(calls).toHaveLength(1);
   });
 
+  test("체결·주문 가능 금액 자리에 다른 답이 오면 내부 오류로 알린다", async () => {
+    const { orders } = harness(() => ok({ type: "done" }));
+    await expect(orders.executions(KIWOOM_REF)).rejects.toMatchObject({ code: "internal" });
+    await expect(orders.orderable(KIWOOM_REF, "005930", "buy", 71000)).rejects.toMatchObject({ code: "internal" });
+  });
+
   test("주문 켜기는 계좌 끝자리가 맞을 때만 서명해 보낸다", async () => {
     const { orders, calls } = harness(() => ok(ACCOUNTS));
     await expect(orders.switchOrders({ enabled: true, confirmAccountTail: "00", keyId: KIS_REF })).rejects.toBeInstanceOf(ApiRequestError);

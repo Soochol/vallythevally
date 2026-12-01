@@ -532,7 +532,8 @@ fn fill_venue(labels: &[&str]) -> Result<OrderVenue, Unreadable> {
 }
 
 fn clock_ms_any(text: &str, now_ms: i64) -> Result<i64, Unreadable> {
-    clock_ms_on_day_of(&text.trim().replace(':', ""), now_ms)
+    let digits: String = text.trim().chars().filter(|c| *c != ':').collect();
+    clock_ms_on_day_of(digits.get(..6).unwrap_or(&digits), now_ms)
 }
 
 pub fn kiwoom_fills_body(today: &str) -> String {
@@ -574,14 +575,14 @@ pub fn kiwoom_fills(pages: &[KiwoomFillsPage], now_ms: i64) -> Result<Vec<Fill>,
         if quantity == 0 {
             continue;
         }
-        let time = if row.cnfm_tm.trim().is_empty() { &row.ord_tm } else { &row.cnfm_tm };
+        let filled_at_ms = clock_ms_any(&row.cnfm_tm, now_ms).or_else(|_| clock_ms_any(&row.ord_tm, now_ms))?;
         fills.push(Fill {
             order_no: order_no(&row.ord_no)?,
             symbol: stock_code(&row.stk_cd)?,
             side: side_from_labels(&[&row.io_tp_nm, &row.trde_tp])?,
             quantity,
             price: won(&row.cntr_uv)?,
-            filled_at_ms: clock_ms_any(time, now_ms)?,
+            filled_at_ms,
             venue: fill_venue(&[&row.dmst_stex_tp])?,
         });
     }
@@ -630,7 +631,7 @@ pub fn kis_fills(pages: &[KisFillsPage], now_ms: i64) -> Result<Vec<Fill>, Unrea
             quantity,
             price: won(&row.avg_prvs)?,
             filled_at_ms: clock_ms_any(&row.ord_tmd, now_ms)?,
-            venue: fill_venue(&[&row.excg_id_dvsn_cd]).unwrap_or(OrderVenue::Krx),
+            venue: fill_venue(&[&row.excg_id_dvsn_cd]).unwrap_or(OrderVenue::Sor),
         });
     }
     Ok(fills)
