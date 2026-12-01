@@ -92,6 +92,19 @@ test("보드에 없던 종목은 실시간 시세의 현재가와 등락률로 �
   expect(projected.themes[0]!.missing).toEqual([code("999999")]);
 });
 
+test("보드에 없던 종목은 실시간 시세의 거래대금도 실어 테마 합계와 가중 평균에 넣는다", () => {
+  const live = new Map([[code("777777"), { price: 12_340, changeRate: 2.5, tradedMillionWon: 100_000 }]]);
+  const projected = projectBoardThemes(
+    SAMPLE_BOARD,
+    [{ id: "t-a", name: "반도체", symbols: [code("005930"), code("777777")] }],
+    "custom",
+    (symbol) => live.get(symbol) ?? null,
+  );
+  expect(projected.themes[0]!.members[1]).toEqual({ symbol: code("777777"), name: "777777", price: 12_340, changeRate: 2.5, tradedMillionWon: 100_000 });
+  expect(projected.themes[0]!.summary?.tradedMillionWon).toBe(400_000);
+  expect(projected.themes[0]!.summary?.weightedRate).toBeCloseTo(1.375, 4);
+});
+
 test("현재 화면 정렬 상태를 스냅샷해 내 순서 전환 시 종목 순서를 보존한다", () => {
   const snapped = snapshotVisualThemes(SAMPLE_BOARD.themes, "rate", new Map());
   expect(snapped[0]!.symbols).toEqual([code("000660"), code("005930")]);

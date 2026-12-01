@@ -243,3 +243,35 @@ test("줄이 넘쳐 스크롤이 생긴 목록에서 열 머리 칸과 첫 줄 �
     expect(Math.abs(alignment.headCells[i]! - alignment.rowCells[i]!)).toBeLessThanOrEqual(1);
   }
 });
+
+test("처음 아래로 스크롤해도 범위 밖이던 줄의 가격·등락률이 비어 있지 않다", async ({ page, scenario }) => {
+  const many = Array.from({ length: 120 }, (_, i) => String(930_000 + i));
+  const priceOf = (code: string) => 10_000 + Number(code.slice(-3)) * 10;
+  const current = scenario.documents.watchlists();
+  scenario.documents.saveWatchlists({
+    lists: current.lists.map((list, i) => (i === 0 ? { ...list, symbols: many } : list)),
+    revision: current.revision + 1,
+  });
+  scenario.on((url) => /^\/api\/symbols\/\d{6}$/.test(url.pathname), (request) => {
+    const code = new URL(request.url()).pathname.split("/").pop()!;
+    return { body: { code, name: `종목${code}`, kind: "common", market: "kospi", nxtEnabled: false } };
+  });
+  const asked = new Set<string>();
+  scenario.on((url) => url.pathname === "/api/quotes", (request) => {
+    const codes = new URL(request.url()).searchParams.get("symbols")!.split(",");
+    for (const code of codes) asked.add(code);
+    return { body: codes.map((code) => quote(code, priceOf(code))) };
+  });
+
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(row(page, many[0]!)).toBeVisible();
+  await pollSaved(() => many.every((code) => asked.has(code))).toBe(true);
+  scenario.hold((url) => url.pathname === "/api/quotes");
+
+  const last = many[many.length - 1]!;
+  await panel(page).locator(".overflow-y-auto").evaluate((scroller) => { scroller.scrollTop = scroller.scrollHeight; });
+  await expect(row(page, last)).toBeVisible();
+  await expect(row(page, last).locator('[data-cell="price"]')).toHaveText(priceOf(last).toLocaleString("ko-KR"));
+  await expect(row(page, last).locator('[data-cell="changeRate"]')).not.toHaveText("—");
+});

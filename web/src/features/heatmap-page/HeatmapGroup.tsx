@@ -1,10 +1,10 @@
 import { memo, useMemo } from "react";
 import type { HeatmapThemeSummary } from "../../api/generated/HeatmapThemeSummary";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { formatPercent } from "../../lib/format";
+import { formatKrwCompact, formatPercent } from "../../lib/format";
 import { rateSide } from "../../lib/heat/colors";
 import { ExpandIcon } from "../icons";
-import { arrange, boardRows, tradedText } from "./arrange";
+import { arrange, boardRows } from "./arrange";
 import type { HeatmapSection } from "./HeatmapPage";
 import { dimmedCodesForTheme } from "./search";
 import type { HeatmapSettings } from "./settings";
@@ -47,7 +47,7 @@ function Breadth({ summary }: { summary: HeatmapThemeSummary }) {
 export function SummaryLine({ summary, names }: { summary: HeatmapThemeSummary; names: ReadonlyMap<SymbolCode, string> }) {
   return (
     <p className="hm-summary" aria-label="테마 요약">
-      <span>거래대금 <b>{tradedText(summary.tradedMillionWon)}</b></span>
+      <span>거래대금 <b>{formatKrwCompact(summary.tradedMillionWon, "full")}</b></span>
       <Breadth summary={summary} />
       <span className="hm-leader">대장주 <b>{names.get(summary.leader) ?? summary.leader}</b></span>
     </p>

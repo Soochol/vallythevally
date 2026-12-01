@@ -301,6 +301,7 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
   useLayoutEffect(() => syncWatchActiveRows(activeRow, sender, activePreview, selection), [activeRow, sender, activePreview, selection]);
   const template = useMemo(() => ({ gridTemplateColumns: columnTemplate(variant, columns) }), [variant, columns]);
   const sections = useMemo(() => watchSections(list), [list]);
+  const primedSymbols = useMemo(() => sections.flatMap((section) => section.symbols), [sections]);
   const grouped = list.groups.length > 0;
 
   const density = useDensity();
@@ -364,6 +365,7 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
   const needsMicro = columns.some(isMicroWatchColumn);
 
   useWatchKeys({ enabled: variant === "desktop" && sender !== null && onScreen, sender, list, collapsed, scroller, preview, selection, revealOffscreen });
+  useEffect(() => (onScreen ? quoteBook.prime(primedSymbols) : undefined), [onScreen, primedSymbols]);
   useEffect(() => (onScreen ? quoteBook.lease(leasedSymbols) : undefined), [onScreen, leasedSymbols]);
   useEffect(() => (onScreen && needsMicro ? watchMicroBook.lease(leasedSymbols) : undefined), [onScreen, needsMicro, leasedSymbols]);
 

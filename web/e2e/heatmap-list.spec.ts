@@ -31,7 +31,7 @@ test("리스트 탭은 미니 일봉 캔들 없이 24px 행과 등락 강도 헤
     "005930": { rate: 4.2, traded: 300_000 },
     "000660": { rate: 3.1, traded: 200_000 },
     "028260": { rate: -0.1, traded: 250_000 },
-    "086520": { rate: -0.2, traded: 150_000 },
+    "086520": { rate: -0.2, traded: 80 },
   };
   seedHeatmapThemes(scenario, rows);
   await page.goto("/heatmap");
@@ -40,6 +40,7 @@ test("리스트 탭은 미니 일봉 캔들 없이 24px 행과 등락 강도 헤
   await expect(row(page, "005930")).toContainText("삼성전자");
   await expect(row(page, "005930")).toContainText("+4.20%");
   await expect(row(page, "005930")).toContainText("3,000억");
+  await expect(row(page, "086520")).toContainText("8,000만");
   await expect(main(page).locator(".hm-candle-svg")).toHaveCount(0);
   const rowBox = (await row(page, "005930").boundingBox())!;
   expect(rowBox.height).toBeLessThanOrEqual(25);

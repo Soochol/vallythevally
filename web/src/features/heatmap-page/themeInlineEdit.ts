@@ -72,6 +72,7 @@ export function snapshotVisualThemes(
 export interface LiveMemberQuote {
   readonly price: number;
   readonly changeRate: number;
+  readonly tradedMillionWon?: number;
 }
 
 export function projectBoardThemes(
@@ -98,7 +99,7 @@ export function projectBoardThemes(
       }
       const live = liveQuoteOf?.(code) ?? null;
       if (live !== null) {
-        members.push({ symbol: code, name: extraNames?.get(code) ?? code, price: live.price, changeRate: live.changeRate });
+        members.push({ symbol: code, name: extraNames?.get(code) ?? code, price: live.price, changeRate: live.changeRate, ...(live.tradedMillionWon === undefined ? {} : { tradedMillionWon: live.tradedMillionWon }) });
       } else {
         missing.push(code);
       }

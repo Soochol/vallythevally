@@ -7,13 +7,14 @@ import { DialogFrame } from "../dialog/DialogParts";
 import { CloseIcon, PlusIcon, SearchIcon, SlidersIcon } from "../icons";
 import { Popover } from "../overlay/Popover";
 import { Segmented } from "../ui/Segmented";
+import type { TradedState } from "./arrange";
 import { HEATMAP_VIEWS, MAP_LABEL, MAP_LAYOUTS, ORDER_LABEL, SIZE_LABEL, SIZE_MODES, SORT_LABEL, SORT_MODES, THEME_ORDERS, VIEW_LABEL, type HeatmapSettings } from "./settings";
 
 interface Props {
   settings: HeatmapSettings;
   onChange(next: HeatmapSettings): void;
   zoomed: boolean;
-  tradedKnown: boolean;
+  tradedState: TradedState;
   themeCount: number;
   query: string;
   searchMatchCount: number | null;
@@ -279,7 +280,7 @@ function ViewControls({
   );
 }
 
-export function HeatmapToolbar({ settings, onChange, zoomed, tradedKnown, themeCount, query, searchMatchCount, onQueryChange, onCreateTheme, onImportWatchlist }: Props) {
+export function HeatmapToolbar({ settings, onChange, zoomed, tradedState, themeCount, query, searchMatchCount, onQueryChange, onCreateTheme, onImportWatchlist }: Props) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsTitleId = useId();
@@ -287,7 +288,7 @@ export function HeatmapToolbar({ settings, onChange, zoomed, tradedKnown, themeC
   const isBoard = settings.view === "board" || zoomed;
   const isAtlas = settings.view === "board" && settings.map === "all" && !zoomed;
   const orderDisabled = zoomed || isAtlas;
-  const noTradedNote = !tradedKnown && settings.size === "traded" ? "거래대금을 받지 못해 같은 크기로 보입니다" : undefined;
+  const noTradedNote = tradedState === "notYet" && settings.size === "traded" ? "장 시작 전이라 거래대금이 아직 없어 같은 크기로 보입니다" : undefined;
   const orderDisabledReason = zoomed
     ? "확대 화면에서는 테마 순서를 바꿀 수 없습니다"
     : isAtlas

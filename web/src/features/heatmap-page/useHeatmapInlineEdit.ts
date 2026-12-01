@@ -104,7 +104,7 @@ export function useHeatmapInlineEdit(
 
   const liveQuoteOf = useCallback((code: SymbolCode): LiveMemberQuote | null => {
     const quote = quoteBook.get(code).quote;
-    return quote ? { price: quote.price, changeRate: quote.changeRate } : null;
+    return quote ? { price: quote.price, changeRate: quote.changeRate, tradedMillionWon: quote.tradedMillionWon } : null;
   }, []);
 
   const displayBoard = useMemo(() => {
