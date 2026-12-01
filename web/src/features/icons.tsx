@@ -417,3 +417,9 @@ export const TargetIcon = ({ size = 14 }: P) => (
     <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
   </Icon>
 );
+export const CalendarIcon = ({ size = 14 }: P) => (
+  <Icon size={size}>
+    <rect x="3" y="5" width="18" height="16" rx="2" />
+    <path d="M16 3v4M8 3v4M3 10h18" />
+  </Icon>
+);

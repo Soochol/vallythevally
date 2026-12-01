@@ -1,39 +1,96 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { jumpBadgeExtraCount, jumpBadgeLabel, jumpBadgeTooltipLines } from "../../chart/jumpBadge";
+import { jumpBadgeExtraCount, jumpBadgeLabel, jumpBadgeShortDate, jumpBadgeTooltipLines } from "../../chart/jumpBadge";
+import { isIntraday } from "../../chart/time";
 import type { WindowId } from "../../layout/kinds";
-import { useJumpBadge } from "../../stores/jumpBadge";
-import { controllerFor } from "../grid/controllers";
+import { keyTitle } from "../../lib/hotkeys";
+import { useJumpBadge, useJumpBadgeStore, useJumpCalendarOpen } from "../../stores/jumpBadge";
+import { useLayoutStore } from "../../stores/layout";
+import { useActionKeys } from "../../stores/ui";
+import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from "../icons";
+import { exitCellJumpMode, jumpCellToDate, stepCellJumpDate } from "../jump/jumpDateAction";
 import { Popover } from "../overlay/Popover";
+import { JumpCalendar } from "./JumpCalendar";
 
 export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; variant?: "dock" | "window" | "phone" }) {
   const state = useJumpBadge(cellId);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
+  const calOpen = useJumpCalendarOpen(cellId);
+  const toggleCalendar = useJumpBadgeStore((s) => s.toggleCalendar);
+  const closeCalendar = useJumpBadgeStore((s) => s.closeCalendar);
+  const actionKeys = useActionKeys();
+  const period = useLayoutStore((s) => {
+    const w = s.layout.windows.find((win) => win.id === cellId);
+    return w?.kind === "chart" ? w.period : null;
+  });
+
+  const pillRef = useRef<HTMLDivElement>(null);
+  const dateBtnRef = useRef<HTMLButtonElement>(null);
+  const liveCalBtnRef = useRef<HTMLButtonElement>(null);
+  const fallbackAnchorRef = useRef<HTMLSpanElement>(null);
+  const [tooltipOpen, setTooltipOpen] = useState(false);
   const tooltipId = useId();
 
   useEffect(() => {
-    if (state === null) setOpen(false);
-  }, [state]);
+    if (state === null || calOpen) setTooltipOpen(false);
+  }, [state, calOpen]);
 
-  if (state === null) return null;
+  if (state === null) {
+    if (variant !== "phone" && period !== null && isIntraday(period)) {
+      const triggerClass = variant === "dock" ? "dock-chart-settings phone:hidden" : "window-action window-chart-settings phone:hidden";
+      return (
+        <>
+          <button
+            ref={liveCalBtnRef}
+            type="button"
+            className={triggerClass}
+            data-chart-control=""
+            data-jump-cal-trigger={cellId}
+            aria-label="과거 날짜 선택"
+            aria-haspopup="dialog"
+            aria-expanded={calOpen}
+            title={keyTitle("과거 날짜 선택", actionKeys, "jumpCalendar")}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={() => toggleCalendar(cellId)}
+          >
+            <CalendarIcon size={13} />
+          </button>
+          {calOpen && (
+            <JumpCalendar
+              anchor={liveCalBtnRef}
+              selectedDate={null}
+              onSelect={(date) => void jumpCellToDate(cellId, date)}
+              onClose={closeCalendar}
+            />
+          )}
+        </>
+      );
+    }
+    if (!calOpen) return null;
+    return (
+      <>
+        <span ref={fallbackAnchorRef} className="chart-jump-anchor" />
+        <JumpCalendar
+          anchor={fallbackAnchorRef}
+          selectedDate={null}
+          onSelect={(date) => void jumpCellToDate(cellId, date)}
+          onClose={closeCalendar}
+        />
+      </>
+    );
+  }
 
   const extraCount = jumpBadgeExtraCount(state);
   const lines = jumpBadgeTooltipLines(state);
   const label = jumpBadgeLabel(state);
   const hasUnadjusted = state.unadjustedDays.length > 0;
-  const className = variant === "phone" ? "ui-chip chart-jump-chip chart-jump-chip-phone" : "ui-chip chart-jump-chip phone:hidden";
-
-  const exit = () => {
-    setOpen(false);
-    controllerFor(cellId)?.endJumpMode();
-  };
+  const viewingShort = state.viewingDate && state.viewingDate !== state.date ? jumpBadgeShortDate(state.viewingDate) : null;
+  const pillClassName = variant === "phone" ? "chart-jump-chip chart-jump-chip-phone" : "chart-jump-chip phone:hidden";
 
   return (
     <>
-      <button
-        ref={buttonRef}
-        type="button"
-        className={className}
+      <div
+        ref={pillRef}
+        role="group"
+        className={pillClassName}
         data-size="xs"
         data-tone="warning"
         data-chart-control=""
@@ -41,30 +98,76 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
         data-receiving={state.receiving ? "" : undefined}
         data-compare-hidden={state.compareHidden ? "" : undefined}
         data-unadjusted={hasUnadjusted ? "" : undefined}
-        aria-label={`과거 보기 ${state.date} · 실시간으로 복귀`}
-        aria-describedby={open ? tooltipId : undefined}
+        aria-label={`과거 보기 ${state.date}`}
         onPointerDown={(event) => event.stopPropagation()}
-        onPointerEnter={() => setOpen(true)}
-        onPointerLeave={() => setOpen(false)}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
-        onClick={exit}
+        onPointerEnter={() => { if (!calOpen) setTooltipOpen(true); }}
+        onPointerLeave={() => setTooltipOpen(false)}
       >
-        <span aria-hidden="true" className="chart-jump-chip-dot" />
-        <span className="chart-jump-chip-label">{label}</span>
-        {extraCount > 0 && <span aria-hidden="true" className="chart-jump-chip-extra">+{extraCount}</span>}
-        <span aria-hidden="true" className="chart-jump-chip-close">×</span>
-      </button>
-      {open && (
+        <button
+          type="button"
+          className="chart-jump-pill-btn chart-jump-pill-step"
+          data-jump-prev=""
+          aria-label="전 거래일"
+          title={keyTitle("전 거래일", actionKeys, "jumpPrevDay")}
+          onClick={() => void stepCellJumpDate(cellId, -1)}
+        >
+          <ChevronLeftIcon size={12} />
+        </button>
+        <span aria-hidden="true" className="chart-jump-pill-sep" />
+        <button
+          ref={dateBtnRef}
+          type="button"
+          className="chart-jump-pill-btn chart-jump-pill-date"
+          data-jump-date=""
+          aria-label={`과거 보기 ${state.date} · 날짜 선택`}
+          aria-haspopup="dialog"
+          aria-expanded={calOpen}
+          aria-describedby={tooltipOpen && !calOpen ? tooltipId : undefined}
+          title={keyTitle("날짜 선택", actionKeys, "jumpCalendar")}
+          onFocus={() => { if (!calOpen) setTooltipOpen(true); }}
+          onBlur={() => setTooltipOpen(false)}
+          onClick={() => { setTooltipOpen(false); toggleCalendar(cellId); }}
+        >
+          <span aria-hidden="true" className="chart-jump-chip-dot" />
+          <CalendarIcon size={11} />
+          <span className="chart-jump-chip-label">{label}</span>
+          {viewingShort && <span className="chart-jump-pill-viewing" data-jump-viewing="">· {viewingShort}</span>}
+          {extraCount > 0 && <span aria-hidden="true" className="chart-jump-chip-extra">+{extraCount}</span>}
+        </button>
+        <span aria-hidden="true" className="chart-jump-pill-sep" />
+        <button
+          type="button"
+          className="chart-jump-pill-btn chart-jump-pill-step"
+          data-jump-next=""
+          aria-label="다음 거래일"
+          title={keyTitle("다음 거래일", actionKeys, "jumpNextDay")}
+          onClick={() => void stepCellJumpDate(cellId, 1)}
+        >
+          <ChevronRightIcon size={12} />
+        </button>
+        <span aria-hidden="true" className="chart-jump-pill-sep" />
+        <button
+          type="button"
+          className="chart-jump-pill-btn chart-jump-pill-live"
+          data-jump-live=""
+          aria-label="실시간으로 복귀"
+          title={keyTitle("실시간으로 복귀", actionKeys, "jumpLive")}
+          onClick={() => { setTooltipOpen(false); exitCellJumpMode(cellId); }}
+        >
+          <span aria-hidden="true" className="chart-jump-live-dot" />
+          <span>실시간</span>
+        </button>
+      </div>
+      {tooltipOpen && !calOpen && (
         <Popover
-          anchor={buttonRef}
+          anchor={pillRef}
           placement="bottom"
           role="tooltip"
           id={tooltipId}
           focus={false}
           dismiss={false}
           restoreFocus={false}
-          onClose={() => setOpen(false)}
+          onClose={() => setTooltipOpen(false)}
           className="ui-tooltip chart-jump-tooltip"
         >
           <div className="chart-jump-tooltip-head">
@@ -76,8 +179,16 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
               <li key={line.text} data-tone={line.tone}>{line.text}</li>
             ))}
           </ul>
-          <div className="chart-jump-tooltip-foot">클릭하여 오늘(실시간)으로 복귀</div>
+          <div className="chart-jump-tooltip-foot">날짜 클릭: 달력 선택 · 실시간 클릭: 오늘로 복귀</div>
         </Popover>
+      )}
+      {calOpen && (
+        <JumpCalendar
+          anchor={dateBtnRef}
+          selectedDate={state.date}
+          onSelect={(date) => void jumpCellToDate(cellId, date)}
+          onClose={closeCalendar}
+        />
       )}
     </>
   );

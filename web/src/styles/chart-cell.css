@@ -152,14 +152,92 @@
 .chart-extreme>span { position:absolute; left:0; top:0; padding:var(--size-2) var(--size-6); border:var(--size-1) solid var(--line); border-radius:var(--r-s); background:color-mix(in srgb, var(--chart-bg) 88%, transparent); color:var(--text); font-size:var(--fs-xs); white-space:nowrap; font-variant-numeric:tabular-nums; transition:transform var(--dur-fast) var(--ease); }
 .chart-extreme b { font-weight:600; }
 .chart-jump-chip {
+  display: inline-flex;
   flex: none;
+  align-items: stretch;
   align-self: center;
-  padding-right: var(--size-3);
+  height: var(--size-22);
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  border: var(--size-1) solid color-mix(in srgb, var(--warning) 44%, transparent);
+  border-radius: var(--r-pill);
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.chart-jump-chip:focus-visible {
+.chart-jump-chip-phone {
+  height: var(--size-24);
+}
+.chart-jump-pill-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: inherit;
+  white-space: nowrap;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.chart-jump-pill-btn:hover {
+  background: color-mix(in srgb, var(--warning) 18%, transparent);
+}
+.chart-jump-pill-btn:focus-visible {
   outline: none;
   box-shadow: inset 0 0 0 var(--size-2) var(--accent);
+}
+.chart-jump-pill-step {
+  width: var(--size-20);
+  padding: 0;
+}
+.chart-jump-pill-date {
+  gap: var(--size-4);
+  padding: 0 var(--size-6);
+}
+.chart-jump-pill-date[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--warning) 22%, transparent);
+}
+.chart-jump-pill-viewing {
+  color: var(--text-2);
+  font-weight: 500;
+}
+.chart-jump-pill-sep {
+  flex: none;
+  width: var(--size-1);
+  background: color-mix(in srgb, var(--warning) 30%, transparent);
+}
+.chart-jump-pill-live {
+  gap: var(--size-4);
+  padding: 0 var(--size-6);
+  background: var(--success-soft);
+  color: var(--success);
+  font-weight: 600;
+}
+.chart-jump-pill-live:hover {
+  background: color-mix(in srgb, var(--success) 24%, transparent);
+  color: var(--success);
+}
+.chart-jump-live-dot {
+  flex: none;
+  width: var(--size-5);
+  height: var(--size-5);
+  border-radius: var(--r-round);
+  background: var(--success);
+}
+.chart-jump-anchor {
+  display: inline-block;
+  flex: none;
+  width: 0;
+  height: var(--size-22);
+  align-self: center;
+}
+[data-jump-cal-trigger][aria-expanded="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .chart-jump-chip-dot {
   flex: none;
@@ -189,24 +267,126 @@
   font-weight: 700;
   line-height: 1;
 }
-.chart-jump-chip-close {
+.chart-jump-cal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-8);
+  width: var(--size-240);
+  padding: var(--size-10);
+  font-variant-numeric: tabular-nums;
+}
+.chart-jump-cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-6);
+}
+.chart-jump-cal-title {
+  color: var(--text);
+  font-size: var(--fs-s);
+  font-weight: 700;
+}
+.chart-jump-cal-nav {
   display: grid;
   place-items: center;
-  flex: none;
-  width: var(--size-16);
-  height: var(--size-16);
-  border-radius: var(--r-pill);
-  color: var(--text-3);
-  font-size: var(--fs-s);
-  line-height: 1;
+  width: var(--size-24);
+  height: var(--size-24);
+  border-radius: var(--r-s);
+  color: var(--text-2);
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
-.chart-jump-chip:hover .chart-jump-chip-close {
+.chart-jump-cal-nav:hover:not(:disabled) {
+  background: var(--hover);
   color: var(--text);
 }
-.chart-jump-chip-phone {
-  height: var(--size-24);
-  padding: 0 var(--size-4) 0 var(--size-8);
+.chart-jump-cal-nav:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 var(--size-2) var(--accent);
+}
+.chart-jump-cal-nav:disabled {
+  color: var(--text-3);
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.chart-jump-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--size-2);
+}
+.chart-jump-cal-dow {
+  display: grid;
+  place-items: center;
+  height: var(--size-20);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+.chart-jump-cal-day {
+  display: grid;
+  place-items: center;
+  height: var(--size-26);
+  border-radius: var(--r-s);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.chart-jump-cal-day:hover:not(:disabled) {
+  background: var(--hover);
+}
+.chart-jump-cal-day:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 var(--size-2) var(--accent);
+}
+.chart-jump-cal-day:disabled {
+  color: var(--text-3);
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.chart-jump-cal-day[data-today] {
+  outline: var(--size-1) solid var(--success);
+  outline-offset: calc(-1 * var(--size-1));
+  color: var(--success);
+  font-weight: 700;
+}
+.chart-jump-cal-day[data-selected] {
+  background: var(--warning);
+  color: var(--on-data);
+  font-weight: 700;
+}
+.chart-jump-cal-day[data-selected]:hover {
+  background: var(--warning);
+}
+.chart-jump-cal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-6);
+  padding-top: var(--size-6);
+  border-top: var(--size-1) solid var(--line-subtle);
+}
+.chart-jump-cal-note {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.chart-jump-cal-today {
+  height: var(--size-22);
+  padding: 0 var(--size-8);
+  border: var(--size-1) solid color-mix(in srgb, var(--success) 44%, transparent);
+  border-radius: var(--r-pill);
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+.chart-jump-cal-today:hover {
+  background: color-mix(in srgb, var(--success) 24%, transparent);
+}
+.chart-jump-cal-today:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 var(--size-2) var(--accent);
 }
 .chart-jump-tooltip {
   display: flex;

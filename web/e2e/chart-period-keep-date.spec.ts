@@ -381,3 +381,40 @@ test("토글 켜짐에서 5분→15분→30분을 빠르게 연속 전환해도 
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expect.poll(async () => (await viewOf(page, 1)).edgeT).toBe(expected30mT);
 });
+
+test("토글 꺼짐이어도 과거 날짜로 스크롤한 5분봉을 1분·15분으로 바꾸면 날짜를 유지하고 바로가기 모드에 든다", async ({ page, scenario }) => {
+  seed(scenario, [{ id: "cell-0", symbol: SYMBOL, period: "5m" }], false);
+  await ready(page);
+
+  const page5m = scenario.market.page({ symbol: SYMBOL, period: "5m" });
+  const all5m = page5m.current ? [...page5m.bars, page5m.current] : page5m.bars;
+  const pastIdx = all5m.findLastIndex((b) => formatBarTime(b.t, "D") < "2026-11-09");
+  expect(pastIdx).toBeGreaterThanOrEqual(SHOW);
+  const pastDate = formatBarTime(all5m[pastIdx]!.t, "D");
+  await scrollTo(page, 1, all5m.length - 1 - pastIdx);
+  const scrolled5mT = (await viewOf(page, 1)).edgeT!;
+  expect(formatBarTime(scrolled5mT, "D")).toBe(pastDate);
+  const scrolledInterval = barInterval(scrolled5mT, "5m");
+
+  await cell(page, 1).focus();
+  await page.keyboard.press("1");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /1분$/);
+  await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
+  await expect(badge(page, 1)).toContainText(`과거 ${shortDate(pastDate)}`);
+  await expect(chartOf(cell(page, 1))).toHaveAttribute("data-last-bar-t", String(lastBarOfDate(scenario, pastDate, "1m")));
+  await expect.poll(async () => (await viewOf(page, 1)).edgeT).toBeLessThan(scrolledInterval.end);
+  expect((await viewOf(page, 1)).edgeT!).toBeGreaterThanOrEqual(scrolledInterval.start);
+
+  await page.keyboard.press("Shift+Digit1");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /15분$/);
+  await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
+  await expect(badge(page, 1)).toContainText(`과거 ${shortDate(pastDate)}`);
+  await expect(chartOf(cell(page, 1))).toHaveAttribute("data-last-bar-t", String(lastBarOfDate(scenario, pastDate, "15m")));
+
+  await page.keyboard.press("d");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /일$/);
+  await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
+  await expect(badge(page, 1)).toBeHidden();
+  const latestDaily = scenario.market.page({ symbol: SYMBOL, period: "D" }).current!.t;
+  await expect.poll(async () => (await viewOf(page, 1)).edgeT).toBe(latestDaily);
+});
