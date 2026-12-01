@@ -282,6 +282,7 @@ const WINDOW_ROW_SELECTORS = new Set([
   ".wh-table tbody tr",
   ".mw-lr",
   ".bk .mw-qty-value",
+  ".od .mw-qty-value",
   ".tm-book",
   ".tm-qty",
   ".hm-list-name",

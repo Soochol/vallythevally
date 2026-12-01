@@ -24,7 +24,7 @@ export const WINDOW_KINDS = Object.freeze({
   book: { name: "10호가", minSize: { w: 280, h: 300 }, maxCount: MAX_WINDOWS, link: "follows", home: "side" },
   program: { name: "프로그램 체결", minSize: { w: 260, h: 240 }, maxCount: MAX_WINDOWS, link: "follows", home: "side" },
   brokers: { name: "거래원 입체분석", minSize: { w: 360, h: 300 }, maxCount: MAX_WINDOWS, link: "follows", home: "wide" },
-  order: { name: "호가주문", minSize: { w: 420, h: 520 }, maxCount: MAX_WINDOWS, link: "follows", home: "side" },
+  order: { name: "호가주문", minSize: { w: 280, h: 360 }, maxCount: MAX_WINDOWS, link: "follows", home: "side" },
   ranking: { name: "순위", minSize: { w: 320, h: 240 }, maxCount: MAX_WINDOWS, link: "sends", home: "side" },
   premarket: { name: "장전 동시호가", minSize: { w: 420, h: 320 }, maxCount: MAX_WINDOWS, link: "follows", home: "wide" },
   scanner: { name: "실시간 스캐너", minSize: { w: 300, h: 240 }, maxCount: MAX_WINDOWS, link: "sends", home: "side" },
@@ -74,9 +74,9 @@ const LADDER_DENSITY_MIN_SIZES: Readonly<Record<LadderKind, DensityMinSizes>> = 
     max: WINDOW_KINDS.book.minSize,
   }),
   order: Object.freeze({
-    micro: Object.freeze({ w: 332, h: 320 }),
-    ultra: Object.freeze({ w: 340, h: 360 }),
-    compact: Object.freeze({ w: 380, h: 440 }),
+    micro: Object.freeze({ w: 280, h: 320 }),
+    ultra: WINDOW_KINDS.order.minSize,
+    compact: WINDOW_KINDS.order.minSize,
     normal: WINDOW_KINDS.order.minSize,
     spacious: WINDOW_KINDS.order.minSize,
     relaxed: WINDOW_KINDS.order.minSize,
@@ -96,7 +96,7 @@ const withoutRateTable = (table: DensityMinSizes): DensityMinSizes => Object.fre
 
 const LADDER_RATE_HIDDEN_MIN_SIZES: Readonly<Record<LadderKind, DensityMinSizes>> = Object.freeze({
   book: withoutRateTable(LADDER_DENSITY_MIN_SIZES.book),
-  order: withoutRateTable(LADDER_DENSITY_MIN_SIZES.order),
+  order: LADDER_DENSITY_MIN_SIZES.order,
 });
 
 export const contentMinSize = (kind: WindowKind, rateHidden = false, ladderDensity: Density = "normal"): WindowKindSpec["minSize"] => {

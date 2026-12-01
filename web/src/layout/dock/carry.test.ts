@@ -15,16 +15,16 @@ const placed = (root: DockNode): DockPlacement => ({ root, floats: [] });
 const tabsOf = (dock: DockPlacement) => listGroups(dock.root).map((node) => node.tabs);
 
 const windows = [ref("c", "chart"), ref("b", "brokers"), ref("w", "watchlist"), ref("o", "order")];
-const narrow: DockSpace = { area: { w: 1000, h: 800 }, gap: 6, windows };
+const narrow: DockSpace = { area: { w: 900, h: 800 }, gap: 6, windows };
 const inner = row(0.45, group("g2", ["b", "w"]), group("g3", ["o"]));
 const three = placed(row(0.35, group("g1", ["c"]), inner));
 const folded = drawDock(three, narrow).dock;
 
 test("접혀 그려진 경계를 옮기면 저장 배치에는 그 경계의 비율만 옮겨지고 접힌 묶음은 남는다", () => {
   expect(tabsOf(folded)).toEqual([["c"], ["b", "w", "o"]]);
-  const moved = moveDivider(folded, [], 0.3, narrow).dock;
+  const moved = moveDivider(folded, [], 0.32, narrow).dock;
   const carried = carryRatios(three, folded, moved);
-  expect(carried.root).toEqual(row(0.3, group("g1", ["c"]), inner));
+  expect(carried.root).toEqual(row(0.32, group("g1", ["c"]), inner));
 });
 
 test("비율이 눌려 그려진 경계는 다른 경계를 옮겨도 저장 비율을 지킨다", () => {
@@ -82,7 +82,7 @@ test("접힌 묶음에서 띄운 창은 저장 배치에서만 빠지고 접힌 
 
 const lone = placed(row(0.35, group("g1", ["c"]), row(0.45, group("g2", ["b"]), group("g3", ["o"]))));
 const loneWindows = [ref("c", "chart"), ref("b", "brokers"), ref("o", "order")];
-const loneSpace: DockSpace = { area: { w: 1000, h: 800 }, gap: 6, windows: loneWindows };
+const loneSpace: DockSpace = { area: { w: 900, h: 800 }, gap: 6, windows: loneWindows };
 const loneFolded = drawDock(lone, loneSpace).dock;
 const homeOf = (dock: DockPlacement, tab: string) => listGroups(dock.root).find((node) => node.tabs.includes(windowId(tab)));
 

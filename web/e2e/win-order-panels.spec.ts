@@ -6,7 +6,7 @@ import type { TradingHolding } from "../src/api/generated/TradingHolding";
 import { DEFAULT_ORDER_SETTINGS } from "../src/features/order/orderSettings";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, windowTabs } from "./harness";
-import { accountData, ACCOUNT, askAtLastSnapshot, SETTINGS, BASE, CODE, cellAt, center, chipAt, commandOf, dragChip, INFO_PAGE_1, INFO_PAGE_2, infoCard, infoLabels, infoTab, infoValues, KIS_ACCOUNT, kisAccount, nxtTraded, openOrder, openOrderWindow, ordersOn, otherAccount, pickLadderSpacing, pinQuote, FUNDAMENTAL_FIGURES, SECOND_ACCOUNT, status, tradingApi, win, writesTo } from "./order-window";
+import { type Api, accountData, ACCOUNT, askAtLastSnapshot, SETTINGS, BASE, CODE, cellAt, center, chipAt, commandOf, dragChip, INFO_PAGE_1, INFO_PAGE_2, infoCard, infoLabels, infoTab, infoValues, KIS_ACCOUNT, kisAccount, nxtTraded, openOrder, openOrderWindow, ordersOn, otherAccount, pickLadderSpacing, pinQuote, FUNDAMENTAL_FIGURES, SECOND_ACCOUNT, status, tradingApi, win, writesTo } from "./order-window";
 
 const HOLDING: TradingHolding = { code: CODE, name: "삼성전자", quantity: 120, sellableQuantity: 100, averagePrice: 70_040, currentPrice: BASE, evaluationProfit: -4_800, profitRateCenti: -57 };
 const FILL: TradingExecution = { orderNo: "0000010", code: CODE, name: "삼성전자", side: "buy", quantity: 5, price: 70_000, time: "093015", venue: "krx" };
@@ -340,7 +340,7 @@ async function overlappingChildren(row: Locator): Promise<string[]> {
   });
 }
 
-async function openNarrowest(page: Page, scenario: Scenario): Promise<void> {
+async function openNarrowest(page: Page, scenario: Scenario, rate = false): Promise<Api> {
   const LARGE = 1_234_567;
   ordersOn(scenario);
   const api = tradingApi(scenario, [openOrder("0000001", "buy", 69_900, 10)]);
@@ -361,7 +361,7 @@ async function openNarrowest(page: Page, scenario: Scenario): Promise<void> {
   ];
   const canvas = { rects: { "cell-0": { x: 0.8, y: 0, w: 0.2, h: 0.2 }, order: { x: 0.01, y: 0.01, w: 0.1, h: 0.95 }, book: { x: 0.45, y: 0.01, w: 0.1, h: 0.95 } }, order: ["cell-0", "order", "book"] };
   scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
-  scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas", orderSettings: { ...DEFAULT_ORDER_SETTINGS, ladderDensity: "normal", rate: false } });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas", orderSettings: { ...DEFAULT_ORDER_SETTINGS, ladderDensity: "normal", rate } });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(page.getByTestId("ladder-strength")).toHaveCount(2);
@@ -369,15 +369,36 @@ async function openNarrowest(page: Page, scenario: Scenario): Promise<void> {
   await expect(page.getByTestId("summary-buyable")).toContainText("500,000,000원");
   lastTrade(scenario, 70_000, 1, 123_456);
   for (const strength of await page.getByTestId("ladder-strength").all()) await expect(strength).toContainText("101.50%");
+  return api;
 }
 
-test("등락률을 끈 호가주문 창을 최소 폭 372px로 줄여도 글자가 잘리거나 겹치지 않고 금액 프리셋이 한 줄이다", async ({ page, scenario }) => {
+test("등락률을 끈 호가주문 창을 최소 폭 280px로 줄여도 7자리 잔량·글자가 잘리거나 겹치지 않고 금액 프리셋이 한 줄이다", async ({ page, scenario }) => {
   await openNarrowest(page, scenario);
   const quantityRow = page.getByTestId("order-quantity-row");
-  expect((await page.locator('[data-canvas-window="order"]').boundingBox())!.width).toBeCloseTo(372, 0);
-  expect(new Set(await quantityRow.locator(".od-presets, .od-qty-input, .od-preset-mode").evaluateAll((parts) => parts.map((part) => Math.round(part.getBoundingClientRect().top)))).size).toBe(1);
+  expect((await page.locator('[data-canvas-window="order"]').boundingBox())!.width).toBeCloseTo(280, 0);
+  expect(new Set(await quantityRow.locator(".od-presets, .od-qty-input, .od-preset-cycle").evaluateAll((parts) => parts.map((part) => Math.round(part.getBoundingClientRect().top)))).size).toBe(1);
   expect(await cutTexts(win(page))).toEqual([]);
   for (const row of [quantityRow, page.getByTestId("order-summary"), page.locator(".od-account-bar")]) expect(await overlappingChildren(row)).toEqual([]);
+});
+
+test("등락률을 켠 280px 호가주문 창은 좁은 폭에서 등락률을 스스로 숨겨 7자리 잔량을 다 보이고 매도·매수 주문 칸·수량이 색을 지킨 채 보이며 더블클릭으로 주문한다", async ({ page, scenario }) => {
+  const api = await openNarrowest(page, scenario, true);
+  const order = win(page);
+  expect((await page.locator('[data-canvas-window="order"]').boundingBox())!.width).toBeCloseTo(280, 0);
+  await expect(order.locator(".mw-px small").first()).toBeHidden();
+  expect(await cutTexts(order)).toEqual([]);
+  await expect(page.getByTestId("order-quantity-row").locator(".od-qty-input")).toBeVisible();
+  const sell = cellAt(page, "sell", 70_100);
+  const buy = cellAt(page, "buy", 69_800);
+  for (const target of [sell, buy]) {
+    await expect(target).toBeVisible();
+    expect((await target.boundingBox())!.width).toBeGreaterThanOrEqual(34);
+  }
+  const tint = (target: typeof sell) => target.evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(await tint(sell)).not.toBe(await tint(buy));
+  await sell.dblclick();
+  await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
+  expect(writesTo(api, "place")[0]!.body).toMatchObject({ code: CODE, side: "sell", price: 70_100 });
 });
 
 test("등락률을 끈 10호가 창을 최소 폭 232px로 줄여도 잔량·체결·총잔량 글자가 잘리지 않는다", async ({ page, scenario }) => {
@@ -387,7 +408,7 @@ test("등락률을 끈 10호가 창을 최소 폭 232px로 줄여도 잔량·체
   expect(await cutTexts(book)).toEqual([]);
 });
 
-test("초촘촘 호가주문 창은 340×394와 등락률 숨김 292×394까지 줄어들고 좁은 폭에서도 정보 카드·체결강도와 프리셋이 잘리지 않는다", async ({ page, scenario }) => {
+test("호가주문 창은 호가 간격·등락률 설정과 무관하게 280×394까지 줄어들고 좁은 폭에서도 정보 카드·체결강도와 프리셋이 잘리지 않는다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario, [openOrder("0000001", "buy", 69_900, 10)]);
   api.holdings = [HOLDING];
@@ -418,13 +439,13 @@ test("초촘촘 호가주문 창은 340×394와 등락률 숨김 292×394까지 
     const box = (await orderFrame.boundingBox())!;
     return { w: Math.round(box.width), h: Math.round(box.height) };
   };
-  await expect.poll(frameSize).toEqual({ w: 420, h: 554 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 394 });
 
   await openSettings(page);
   await pickLadderSpacing(page.getByTestId("order-settings"), "ultra");
   await page.keyboard.press("Escape");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "ultra");
-  await expect.poll(frameSize).toEqual({ w: 340, h: 394 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 394 });
 
   const assertCompactLayout = async (label: string) => {
     const ladderBox = (await page.getByTestId("price-ladder").boundingBox())!;
@@ -460,7 +481,7 @@ test("초촘촘 호가주문 창은 340×394와 등락률 숨김 292×394까지 
     expect(presetFit, label).toEqual({ noHorizontalOverflow: true, count: 4, inside: true });
   };
 
-  await assertCompactLayout("ultra 340px rate on");
+  await assertCompactLayout("ultra 280px rate on");
 
   const cycle = page.locator(".od-preset-cycle");
   await expect(cycle).toBeVisible();
@@ -475,13 +496,14 @@ test("초촘촘 호가주문 창은 340×394와 등락률 숨김 292×394까지 
   await openSettings(page);
   await page.getByRole("checkbox", { name: "등락률 표시" }).uncheck();
   await page.keyboard.press("Escape");
-  await expect.poll(frameSize).toEqual({ w: 292, h: 394 });
-  await assertCompactLayout("ultra 292px rate off");
+  await expect.poll(frameSize).toEqual({ w: 280, h: 394 });
+  await assertCompactLayout("ultra 280px rate off");
 
   await openSettings(page);
   await page.getByRole("checkbox", { name: "등락률 표시" }).check();
   await page.keyboard.press("Escape");
-  await expect.poll(frameSize).toEqual({ w: 340, h: 394 });
+  await expect.poll(frameSize).toEqual({ w: 328, h: 394 });
+  await assertCompactLayout("ultra 328px rate on");
   await orderFrame.evaluate((element) => { element.style.width = "420px"; });
   await expect.poll(async () => Math.round((await orderFrame.boundingBox())!.width)).toBe(420);
   await assertCompactLayout("ultra 420px rate on");
