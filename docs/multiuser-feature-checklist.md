@@ -62,7 +62,7 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 | 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
 |---|---|---|---|
 | 실시간 체결 테이프 | `/api/ws` `subscribe_feed` trades | HUB 체결 채널 | 연결됨 |
-| 당일 체결 초기값 | `GET /api/symbols/{code}/trades` | SR `trades`(운영자 키, 캐시 없음) | 부분 (서버만, 웹 공개 모드는 창 잠금) |
+| 당일 체결 초기값 | `GET /api/symbols/{code}/trades` | SR `trades`(운영자 키, 한 요청 3쪽 상한, 같은 질의 5초 캐시) | 부분 (서버만, 웹 공개 모드는 창 잠금) |
 | 더 오래된 체결 | `GET /api/symbols/{code}/trades/older` | 없음 | 빈 칸 |
 | 체결음 | 클라이언트(`onFeedTap`) | HUB 체결을 그대로 탐 | 연결됨 |
 | 체결 매트릭스 | `GET /api/symbols?q=`, ws trades | SR 검색 + HUB 체결 | 연결됨 (확인 필요: 종목 수 상한 200) |

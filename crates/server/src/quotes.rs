@@ -89,7 +89,7 @@ pub async fn quotes_preferring_shared(reads: &crate::http::SourceReads<'_>, book
             }
             Err(e) => {
                 let failure = Lookup::Quotes.failure(e, now);
-                if found.is_empty() || !failure.kiwoom_absent() {
+                if found.is_empty() || (!failure.kiwoom_absent() && !reads.collected_directory_only) {
                     return Err(failure);
                 }
             }

@@ -59,7 +59,7 @@ fn is_kiwoom_code(code: ApiErrorCode) -> bool {
     matches!(code, ApiErrorCode::KiwoomUnavailable | ApiErrorCode::KiwoomAuthFailed | ApiErrorCode::AccountServerUnavailable)
 }
 
-pub(super) async fn shape(response: Response, now: i64) -> Response {
+pub(crate) async fn shape(response: Response, now: i64) -> Response {
     let status = response.status();
     if !(status.is_client_error() || status.is_server_error()) {
         return response;

@@ -453,6 +453,9 @@ pub(crate) async fn day_summary_from(reads: &SourceReads<'_>, code: &str, q: &Ha
     };
     let venue = venue_param(q)?.unwrap_or(Venue::Combined);
     let failure = |e: BarError| Lookup::Quotes.failure(e, reads.clock.now());
+    if reads.collected_directory_only && reads.directory().await?.get(Symbol::Stock(stock)).is_none() {
+        return Err(ApiFailure::new(api::ApiErrorCode::UnknownSymbol, format!("없는 종목입니다: {code}")));
+    }
     let nxt_enabled = match venue {
         Venue::Nxt => reads.ready_directory(failure).await?.get(Symbol::Stock(stock)).is_some_and(|info| info.nxt_enabled),
         _ => false,
@@ -581,6 +584,11 @@ pub(crate) async fn quotes_from(reads: &SourceReads<'_>, book: &crate::quotes::Q
         }
     }
     let failure = |e: BarError| Lookup::Quotes.failure(e, reads.clock.now());
+    if reads.collected_directory_only {
+        let listed = reads.directory().await?;
+        symbols.retain(|symbol| matches!(symbol, Symbol::Index(_)) || listed.get(*symbol).is_some());
+        return crate::quotes::quotes_preferring_shared(reads, book, Some(&listed), &symbols, venue).await;
+    }
     let directory = match venue {
         Venue::Nxt if symbols.iter().any(|s| matches!(s, Symbol::Stock(_))) => {
             let loaded = reads.symbols.updates().borrow().clone();

@@ -331,6 +331,7 @@ struct FakeBroker {
     calls: std::sync::Mutex<Vec<(domain::Period, String, Option<String>)>>,
     rows: Vec<(domain::Period, KstTime, u64)>,
     page_size: usize,
+    auth_broken: std::sync::atomic::AtomicBool,
 }
 
 impl FakeBroker {
@@ -339,7 +340,7 @@ impl FakeBroker {
     }
 
     fn paged(rows: Vec<(domain::Period, KstTime, u64)>, page_size: usize) -> Arc<FakeBroker> {
-        Arc::new(FakeBroker { calls: std::sync::Mutex::new(Vec::new()), rows, page_size })
+        Arc::new(FakeBroker { calls: std::sync::Mutex::new(Vec::new()), rows, page_size, auth_broken: std::sync::atomic::AtomicBool::new(false) })
     }
 
     fn calls(&self) -> Vec<(domain::Period, String, Option<String>)> {
@@ -409,6 +410,16 @@ impl server::market_source::MarketSource for FakeBroker {
 
     fn day_summary(&self, code: domain::StockCode, venue: domain::Venue, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::market_source::DaySummary, server::market_source::SourceError>> {
         self.calls.lock().unwrap().push((domain::Period::Day, format!("day-summary {} {venue:?}", code.as_str()), None));
+        if self.auth_broken.load(std::sync::atomic::Ordering::SeqCst) {
+            let failure = server::market_source::SourceFailure {
+                code: server::api::ApiErrorCode::KiwoomAuthFailed,
+                reason: server::api::ApiErrorReason::NotConnected,
+                message: "운영자 앱키 설정 진단: 토큰 발급 거절".to_owned(),
+                retry_at: None,
+                manual_action_required: true,
+            };
+            return Box::pin(async move { Err(server::market_source::SourceError::Failed(failure)) });
+        }
         Box::pin(async { Ok(server::market_source::DaySummary { price_won: Some(71000), base_won: Some(70000), open_won: Some(70500), high_won: Some(71500), low_won: Some(70100), volume: Some(1234), trade_value_won: Some(87_000_000), at: None }) })
     }
 
@@ -767,4 +778,55 @@ async fn pro_card_builds_session_dna_from_shared_samples_and_needs_no_broker() {
     assert_eq!(status, 200, "{next_day}");
     assert_eq!((next_day["sessionDna"]["status"].as_str(), next_day["sessionDna"]["value"]["snapshotDay"].as_str()), (Some("ok"), Some("2026-11-09")), "{next_day}");
     assert_eq!(files_under(h.shared()), inputs, "공용 읽기는 스냅샷을 디스크에 쓰지 않는다");
+}
+
+#[tokio::test]
+async fn shared_trades_refuse_bad_paging_and_ignore_unknown_parameters_for_the_cache() {
+    let broker = FakeBroker::with(Vec::new());
+    let h = with_broker(broker.clone());
+    write_symbols(h.shared());
+    h.refresh().await;
+    for pages in ["abc", "-1", "999", "0"] {
+        assert_eq!(h.get(&format!("/api/symbols/005930/trades?pages={pages}")).await.1["error"]["code"], "bad_request", "{pages}");
+    }
+    assert!(broker.calls().is_empty(), "{:?}", broker.calls());
+    let tape = h.get("/api/symbols/005930/trades?nonce=1").await.1;
+    let calls = broker.calls().len();
+    for nonce in 2..6 {
+        assert_eq!(h.get(&format!("/api/symbols/005930/trades?nonce={nonce}&pages=30")).await.1, tape);
+    }
+    assert_eq!(broker.calls().len(), calls);
+}
+
+#[tokio::test]
+async fn shared_quotes_and_day_summary_skip_unlisted_symbols_and_wait_for_no_dictionary() {
+    let broker = FakeBroker::with(Vec::new());
+    let h = with_broker(broker.clone());
+    h.refresh().await;
+    let started = std::time::Instant::now();
+    assert!(not_prepared(&h.get("/api/quotes?symbols=005930,IDX:001").await));
+    assert!(not_prepared(&h.get("/api/symbols/005930/day-summary").await));
+    assert!(started.elapsed() < Duration::from_secs(5));
+    write_symbols(h.shared());
+    h.refresh().await;
+    assert_eq!(h.get("/api/symbols/999999/day-summary").await.1["error"]["code"], "unknown_symbol");
+    let (status, quotes) = h.get("/api/quotes?symbols=999999,005930").await;
+    assert_eq!(status, 200, "{quotes}");
+    assert_eq!(quotes.as_array().unwrap().iter().map(|quote| quote["symbol"].as_str().unwrap().to_owned()).collect::<Vec<_>>(), vec!["005930".to_owned()]);
+    assert_eq!(broker.calls().into_iter().map(|(_, what, _)| what).collect::<Vec<_>>(), vec!["quotes 005930".to_owned()]);
+}
+
+#[tokio::test]
+async fn operator_key_failures_reach_users_without_operator_details() {
+    let broker = FakeBroker::with(Vec::new());
+    broker.auth_broken.store(true, std::sync::atomic::Ordering::SeqCst);
+    let h = with_broker(broker);
+    write_symbols(h.shared());
+    h.refresh().await;
+    let (status, body) = h.get("/api/symbols/005930/day-summary").await;
+    assert_eq!(status, 503, "{body}");
+    assert_eq!(body["error"]["code"], "kiwoom_auth_failed");
+    assert_eq!(body["error"]["manualActionRequired"], false);
+    assert_eq!(body["error"]["reason"], Value::Null);
+    assert!(!body["error"]["message"].as_str().unwrap().contains("앱키"), "{body}");
 }

@@ -310,8 +310,9 @@ pub use crate::bars::BarService;
 
 pub const SHARED_TRADE_PAGES: usize = 3;
 pub const SHARED_TRADE_FRESH_SECS: i64 = 5;
+pub const MAX_SHARED_TRADE_TAPES: usize = 512;
 
-type TradeTapeKey = (String, Vec<(String, String)>);
+type TradeTapeKey = (String, crate::intraday_feed::TradesQuery);
 
 pub struct MarketReads {
     trade_tapes: std::sync::Mutex<HashMap<TradeTapeKey, (domain::KstTime, crate::api::TradeTape)>>,
@@ -380,21 +381,20 @@ impl MarketReads {
     }
 
     pub async fn trades(&self, code: &str, query: &HashMap<String, String>) -> Result<Json<crate::api::TradeTape>, ApiFailure> {
-        let mut capped = query.clone();
-        let pages = capped.get("pages").and_then(|raw| raw.parse::<usize>().ok()).map_or(SHARED_TRADE_PAGES, |pages| pages.min(SHARED_TRADE_PAGES));
-        capped.insert("pages".to_owned(), pages.to_string());
-        let mut key: Vec<(String, String)> = capped.iter().map(|(name, value)| (name.clone(), value.clone())).collect();
-        key.sort();
-        let key = (code.to_owned(), key);
+        let mut parsed = crate::intraday_feed::parse_trades_query(query)?;
+        parsed.pages = parsed.pages.min(SHARED_TRADE_PAGES);
+        let key = (code.to_owned(), parsed);
         let now = self.clock.now();
         let fresh = |at: domain::KstTime| now.unix() - at.unix() < SHARED_TRADE_FRESH_SECS;
         if let Some((_, tape)) = self.trade_tapes.lock().unwrap_or_else(|e| e.into_inner()).get(&key).filter(|(at, _)| fresh(*at)) {
             return Ok(Json(tape.clone()));
         }
-        let tape = crate::intraday_feed::trades_from(&self.reads(), code, &capped).await?;
+        let tape = crate::intraday_feed::trades_with(&self.reads(), code, parsed).await?;
         let mut tapes = self.trade_tapes.lock().unwrap_or_else(|e| e.into_inner());
         tapes.retain(|_, (at, _)| fresh(*at));
-        tapes.insert(key, (now, tape.clone()));
+        if tapes.len() < MAX_SHARED_TRADE_TAPES {
+            tapes.insert(key, (now, tape.clone()));
+        }
         Ok(Json(tape))
     }
 
@@ -405,8 +405,16 @@ impl MarketReads {
 
     pub async fn theme_members(&self, code: &str, query: &HashMap<String, String>) -> Result<Json<crate::kiwoom_themes::KiwoomThemeMembers>, ApiFailure> {
         let rest = self.rest.as_ref().ok_or_else(|| not_prepared("키움 테마는 운영자 키움 키가 있어야 받습니다"))?;
+        let listed = crate::kiwoom_themes::theme_list(rest, &self.themes, self.clock.now(), query).await?;
+        if !listed.themes.iter().any(|theme| theme.code == code.trim()) {
+            return Err(ApiFailure::new(crate::api::ApiErrorCode::NotFound, format!("지금 테마 목록에 없는 테마입니다: {code}")));
+        }
         crate::kiwoom_themes::theme_members(rest, &self.themes, self.clock.now(), code, query).await.map(Json)
     }
+}
+
+pub async fn shape_operator_errors(response: axum::response::Response, now: i64) -> axum::response::Response {
+    crate::public::errors::shape(response, now).await
 }
 
 pub fn operator_kiwoom(app_key: String, app_secret: String, clock: crate::clock::Clock) -> Result<KiwoomRest, String> {

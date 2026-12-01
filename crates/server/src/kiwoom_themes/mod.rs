@@ -162,10 +162,14 @@ fn fresh<T>(map: &Fresh<T>, key: &(String, u8, Venue), now: KstTime) -> Option<A
     map.get(key).filter(|(at, _)| at.kst_date() == now.kst_date() && now.unix() - at.unix() < FRESH_SECS).map(|(_, value)| value.clone())
 }
 
+pub const MAX_CACHED_THEMES: usize = 512;
+
 fn keep<T>(map: &Fresh<T>, key: (String, u8, Venue), now: KstTime, value: Arc<T>) {
     let mut map = map.lock().expect("키움 테마 캐시 잠금");
-    map.retain(|_, (at, _)| at.kst_date() == now.kst_date());
-    map.insert(key, (now, value));
+    map.retain(|_, (at, _)| at.kst_date() == now.kst_date() && now.unix() - at.unix() < FRESH_SECS);
+    if map.len() < MAX_CACHED_THEMES || map.contains_key(&key) {
+        map.insert(key, (now, value));
+    }
 }
 
 fn log_walk(api_id: &str, pages: usize, rows: usize, skipped: u32, complete: bool, unknown: &BTreeSet<String>) {
@@ -267,4 +271,21 @@ pub async fn theme_members(rest: &KiwoomRest, cache: &ThemeCache, now: KstTime, 
     });
     keep(&cache.members, key, now, value.clone());
     Ok((*value).clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_cache_drops_stale_entries_and_stops_growing_at_its_cap() {
+        let cache: Fresh<u8> = Mutex::default();
+        let start = KstTime::from_kst_civil(domain::KstDate::new(2026, 11, 9).unwrap(), domain::TimeOfDay::hms(10, 0, 0).unwrap());
+        for n in 0..MAX_CACHED_THEMES + 10 {
+            keep(&cache, (n.to_string(), 1, Venue::Combined), start, Arc::new(0));
+        }
+        assert_eq!(cache.lock().unwrap().len(), MAX_CACHED_THEMES);
+        keep(&cache, ("later".to_owned(), 1, Venue::Combined), start.plus_secs(FRESH_SECS), Arc::new(0));
+        assert_eq!(cache.lock().unwrap().keys().map(|key| key.0.as_str()).collect::<Vec<_>>(), vec!["later"]);
+    }
 }

@@ -228,14 +228,31 @@ async fn trades(State(st): State<Arc<AppState>>, Path(code): Path<String>, Query
     trades_from(&SourceReads::of(&st), &code, &q).await.map(Json)
 }
 
-pub(crate) async fn trades_from(reads: &SourceReads<'_>, code: &str, q: &HashMap<String, String>) -> Result<api::TradeTape, ApiFailure> {
-    let requested = venue_param(q)?.unwrap_or(Venue::Combined);
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct TradesQuery {
+    pub(crate) venue: Venue,
+    pub(crate) limit: usize,
+    pub(crate) pages: usize,
+    pub(crate) min_amount: u64,
+}
+
+pub(crate) fn parse_trades_query(q: &HashMap<String, String>) -> Result<TradesQuery, ApiFailure> {
+    let venue = venue_param(q)?.unwrap_or(Venue::Combined);
     let limit = match q.get("limit") {
         None => DEFAULT_TRADE_LIMIT,
         Some(s) => s.parse::<usize>().ok().filter(|n| (1..=MAX_TRADE_LIMIT).contains(n)).ok_or_else(|| ApiFailure::bad_request(format!("limit은 1~{MAX_TRADE_LIMIT}입니다: {s}")))?,
     };
-    let max_pages = pages_param(q)?.unwrap_or(MAX_PAGES);
+    let pages = pages_param(q)?.unwrap_or(MAX_PAGES);
     let min_amount = min_amount_param(q)?;
+    Ok(TradesQuery { venue, limit, pages, min_amount })
+}
+
+pub(crate) async fn trades_from(reads: &SourceReads<'_>, code: &str, q: &HashMap<String, String>) -> Result<api::TradeTape, ApiFailure> {
+    trades_with(reads, code, parse_trades_query(q)?).await
+}
+
+pub(crate) async fn trades_with(reads: &SourceReads<'_>, code: &str, query: TradesQuery) -> Result<api::TradeTape, ApiFailure> {
+    let TradesQuery { venue: requested, limit, pages: max_pages, min_amount } = query;
     let stock = listed_stock_in(reads, code).await?;
     let nxt_enabled = reads.directory().await?.get(Symbol::Stock(stock)).is_some_and(|info| info.nxt_enabled);
     let venue = effective_venue(requested, nxt_enabled);

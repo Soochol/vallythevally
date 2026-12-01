@@ -1,5 +1,5 @@
 
-mod errors;
+pub(crate) mod errors;
 mod gate;
 mod limits;
 mod origin;
