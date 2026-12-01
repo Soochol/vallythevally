@@ -16,6 +16,7 @@ const KIND_NAMES: Record<DocumentKind, string> = {
   layout: "레이아웃",
   drawing: "드로잉",
   heatmap_themes: "히트맵 테마",
+  strategy: "백테스트 전략",
 };
 
 export const setupChangedText = (kinds: readonly DocumentKind[]): string => `${SETUP_CHANGED_TEXT}: ${kinds.map((kind) => KIND_NAMES[kind]).join(", ")}`;

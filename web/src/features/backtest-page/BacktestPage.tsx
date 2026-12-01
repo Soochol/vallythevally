@@ -10,6 +10,7 @@ import { MonthlyTable, TracePanel, TradesTable, useTradeSelection } from "./Back
 import { claimIncoming } from "./fromScreen";
 import { readDraft, writeDraft } from "./draft";
 import { SpeechPanel } from "./SpeechPanel";
+import { StrategyDrawer } from "./StrategyDrawer";
 import { useBacktestRun } from "./useBacktestRun";
 import "./backtestPage.css";
 
@@ -396,6 +397,7 @@ export function BacktestPage() {
                 조건식 「{incoming.name}」에서 열었습니다.{incoming.unsupported.length > 0 ? ` 옮기지 못한 것: ${incoming.unsupported.join(" / ")}` : ""}
               </p>
             )}
+            <StrategyDrawer source={source} result={run.resultSource === source ? run.result : null} onOpen={replace} />
             <SpeechPanel source={source} canUndo={history.length > 0} onApply={replace} onUndo={undo} />
             <CodeEditor
               source={source}

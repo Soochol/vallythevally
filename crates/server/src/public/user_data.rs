@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use setup::{DocumentKind, HEATMAP_THEMES_LIMIT, JSON_LIMIT, LAYOUT_LIMIT, SCREENS_LIMIT, SINGLETON_ID, WATCHLISTS_LIMIT};
+use setup::{DocumentKind, HEATMAP_THEMES_LIMIT, JSON_LIMIT, LAYOUT_LIMIT, SCREENS_LIMIT, SINGLETON_ID, STRATEGY_LIMIT, WATCHLISTS_LIMIT};
 
 use super::limits::locked;
 use super::usage::Bundle;
@@ -25,6 +25,7 @@ use crate::heatmap_flow::HeatmapFlowSeries;
 use crate::drawing_api::{Drawing, DrawingInput, DrawingScope};
 use crate::http::ApiFailure;
 use crate::setup_documents::{check_drawing, check_heatmap_themes, check_layout_input, check_nxt_traded, check_screens, check_watchlists};
+use crate::strategies::{Strategy, StrategyInput, StrategySummary, check_strategy};
 use crate::user_routes::{parse_symbol, read_json};
 use crate::userdata;
 
@@ -72,6 +73,8 @@ pub(super) fn routes() -> Router<Arc<Runtime>> {
         .route("/api/layouts/{id}", get(get_layout).put(put_layout).delete(delete_layout))
         .route("/api/drawings", get(list_drawings))
         .route("/api/drawings/{id}", axum::routing::put(put_drawing).delete(delete_drawing))
+        .route("/api/strategies", get(list_strategies))
+        .route("/api/strategies/{id}", get(get_strategy).put(put_strategy).delete(delete_strategy))
 }
 
 fn database_failure(e: sqlx::Error) -> ApiFailure {
@@ -300,3 +303,32 @@ async fn delete_drawing(State(runtime): State<Arc<Runtime>>, Extension(who): Ext
     runtime.accounts.setup_remove(&who.account_id, DocumentKind::Drawing, &id, floor).await.map_err(database_failure)?;
     Ok(StatusCode::NO_CONTENT)
 }
+
+async fn list_strategies(State(runtime): State<Arc<Runtime>>, Extension(who): Extension<Principal>) -> Result<Json<Vec<StrategySummary>>, ApiFailure> {
+    let documents = runtime.accounts.setup_strategies(&who.account_id).await.map_err(database_failure)?;
+    let mut strategies: Vec<Strategy> = documents.iter().map(typed).collect::<Result<_, _>>()?;
+    strategies.sort_by(|a, b| b.updated_at.0.cmp(&a.updated_at.0).then_with(|| a.id.cmp(&b.id)));
+    Ok(Json(strategies.iter().map(Strategy::summary).collect()))
+}
+
+async fn get_strategy(State(runtime): State<Arc<Runtime>>, Extension(who): Extension<Principal>, Path(id): Path<String>) -> Result<Json<Strategy>, ApiFailure> {
+    match live_document(&runtime, &who.account_id, DocumentKind::Strategy, &id).await? {
+        Some(document) => Ok(Json(typed(&document)?)),
+        None => Err(crate::strategies::not_found(&id)),
+    }
+}
+
+async fn put_strategy(State(runtime): State<Arc<Runtime>>, Extension(who): Extension<Principal>, Path(id): Path<String>, body: Body) -> Result<Json<Strategy>, ApiFailure> {
+    let input: StrategyInput = read_json(body, STRATEGY_LIMIT, "전략 본문").await?;
+    check_strategy(&id, &input)?;
+    let strategy = input.saved_at(UnixSeconds(runtime.state.clock.now().unix()));
+    save(&runtime, &who.account_id, &document_of(DocumentKind::Strategy, &strategy.id, strategy.revision.0, &strategy)).await?;
+    Ok(Json(strategy))
+}
+
+async fn delete_strategy(State(runtime): State<Arc<Runtime>>, Extension(who): Extension<Principal>, Path(id): Path<String>) -> Result<StatusCode, ApiFailure> {
+    let floor = runtime.state.clock.now().unix() * 1000;
+    runtime.accounts.setup_remove(&who.account_id, DocumentKind::Strategy, &id, floor).await.map_err(database_failure)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+

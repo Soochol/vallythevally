@@ -390,3 +390,113 @@ test("0층이 다 읽은 말은 AI에게 보내지 않고, AI 한도에 걸리�
   await expect(code(page)).toHaveValue(edited);
   expect(asked.map((a) => a.sentence)).toEqual(["보름달이 뜨면 사줘", "보름달이 뜨면 사줘"]);
 });
+
+interface StoredStrategy {
+  id: string;
+  name: string;
+  source: string;
+  lastRun: unknown;
+  revision: number;
+  updatedAt: number;
+}
+
+function serveStrategies(scenario: Scenario) {
+  const store = new Map<string, StoredStrategy>();
+  const puts: StoredStrategy[] = [];
+  let clock = 1_794_152_000;
+  scenario.on((url) => url.pathname === "/api/strategies" || url.pathname.startsWith("/api/strategies/"), (request: Request) => {
+    const path = new URL(request.url()).pathname;
+    if (path === "/api/strategies") {
+      const summaries = [...store.values()].sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id)).map(({ source, ...rest }) => ({ ...rest, compiles: !source.includes("smaa") }));
+      return { body: summaries };
+    }
+    const id = decodeURIComponent(path.slice("/api/strategies/".length));
+    const method = request.method();
+    if (method === "GET") {
+      const found = store.get(id);
+      return found ? { body: found } : { status: 404, body: { error: { code: "not_found", message: "전략이 없습니다" } } };
+    }
+    if (method === "DELETE") {
+      store.delete(id);
+      return { status: 204 };
+    }
+    const input = request.postDataJSON() as Omit<StoredStrategy, "updatedAt">;
+    const stored = store.get(id);
+    if (stored && input.revision <= stored.revision) return { status: 409, body: { error: { code: "stale_revision", message: `더 새 편집(revision ${stored.revision})이 이미 저장돼 있습니다` } } };
+    clock += 60;
+    const saved = { ...input, updatedAt: clock };
+    store.set(id, saved);
+    puts.push(saved);
+    return { body: saved };
+  });
+  return { store, puts };
+}
+
+const drawer = (page: Page) => page.getByRole("region", { name: "전략 서랍" });
+const savedList = (page: Page) => page.getByRole("region", { name: "저장한 전략" });
+
+test("Ctrl+S로 지금 코드와 마지막 실행 요약을 저장하고, 고치면 저장하지 않은 변경을 알리며 다시 저장하면 같은 전략의 새 판이 된다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  const { puts } = serveStrategies(scenario);
+  await page.goto("/backtest");
+  await expect(drawer(page).getByLabel("저장 상태")).toHaveText("60일 신고가 돌파 · 저장하지 않은 전략");
+  await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
+  await code(page).click();
+  await page.keyboard.press("Control+s");
+  await expect(drawer(page).getByRole("status")).toHaveText("「60일 신고가 돌파」을 저장했습니다");
+  await expect(drawer(page).getByLabel("저장 상태")).toHaveText("60일 신고가 돌파 · 저장됨");
+  expect(puts).toHaveLength(1);
+  expect(puts[0]).toMatchObject({ name: "60일 신고가 돌파", source: await code(page).inputValue() });
+  expect(puts[0]!.lastRun).toMatchObject({ trades: expect.any(Number), generation: expect.any(Number) });
+  await code(page).fill((await code(page).inputValue()).replace("stop_loss(8)", "stop_loss(9)"));
+  await expect(drawer(page).getByLabel("저장 상태")).toHaveText("60일 신고가 돌파 · 저장하지 않은 변경 있음");
+  await drawer(page).getByRole("button", { name: "저장", exact: true }).click();
+  await expect(drawer(page).getByLabel("저장 상태")).toHaveText("60일 신고가 돌파 · 저장됨");
+  expect(puts.map((p) => p.id)).toEqual([puts[0]!.id, puts[0]!.id]);
+  expect(puts[1]!.revision).toBeGreaterThan(puts[0]!.revision);
+  expect(puts[1]!.source).toContain("stop_loss(9)");
+  await page.reload();
+  await expect(drawer(page).getByLabel("저장 상태")).toHaveText("60일 신고가 돌파 · 저장됨");
+});
+
+test("불러오기 목록은 오류 표시와 실행 요약을 보이고, 열기·복제·두 번 눌러 지우기를 하며 연 전략은 되돌릴 수 있다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  const { store } = serveStrategies(scenario);
+  store.set("A", { id: "A", name: "골든크로스", source: 'strategy("골든크로스")\nbuy(when=cross_up(sma(close, 5), sma(close, 20)))\n', lastRun: { cagr: 12.34, maxDrawdown: -20.5, sharpe: 1.2, trades: 1234, generation: 3, ranAt: 1_794_100_000 }, revision: 5, updatedAt: 1_794_100_000 });
+  store.set("B", { id: "B", name: "작성 중", source: "buy(when=smaa(close, 5) > close)\n", lastRun: null, revision: 6, updatedAt: 1_794_100_100 });
+  await page.goto("/backtest");
+  const before = await code(page).inputValue();
+  await drawer(page).getByRole("button", { name: "불러오기" }).click();
+  await expect(savedList(page).locator("li")).toHaveCount(2);
+  await expect(savedList(page).locator("li").nth(0)).toContainText("작성 중오류 있음실행 기록 없음");
+  await expect(savedList(page).locator('li[data-id="A"]')).toContainText("연 12.3% · 낙폭 -20.5% · 거래 1,234건");
+  await savedList(page).getByRole("button", { name: "골든크로스 복제" }).click();
+  await expect(savedList(page).locator("li")).toHaveCount(3);
+  await expect(savedList(page).locator("li").nth(0)).toContainText("골든크로스 사본");
+  await expect.poll(() => [...store.values()].filter((s) => s.name === "골든크로스 사본").map((s) => s.source)).toEqual([store.get("A")!.source]);
+  await savedList(page).getByRole("button", { name: "골든크로스 열기" }).click();
+  await expect(code(page)).toHaveValue(store.get("A")!.source);
+  await expect(drawer(page).getByLabel("저장 상태")).toHaveText("골든크로스 · 저장됨");
+  await expect(savedList(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "되돌리기" }).click();
+  await expect(code(page)).toHaveValue(before);
+  await drawer(page).getByRole("button", { name: "불러오기" }).click();
+  await savedList(page).getByRole("button", { name: "작성 중 지우기" }).click();
+  await expect(savedList(page).locator("li")).toHaveCount(3);
+  await savedList(page).getByRole("button", { name: "작성 중 정말 지우기" }).click();
+  await expect(savedList(page).locator("li")).toHaveCount(2);
+  expect(store.has("B")).toBe(false);
+  await savedList(page).getByRole("button", { name: "골든크로스 지우기" }).click();
+  await savedList(page).getByRole("button", { name: "골든크로스 정말 지우기" }).click();
+  await expect(drawer(page).getByLabel("저장 상태")).toHaveText(/ · 저장하지 않은 전략$/);
+});
+
+test("더 새 판이 이미 저장돼 있으면 저장을 거절한 이유를 알린다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  serveStrategies(scenario);
+  scenario.on((url, request) => url.pathname.startsWith("/api/strategies/") && request.method() === "PUT", () => ({ status: 409, body: { error: { code: "stale_revision", message: "더 새 편집(revision 99)이 이미 저장돼 있습니다" } } }));
+  await page.goto("/backtest");
+  await drawer(page).getByRole("button", { name: "저장", exact: true }).click();
+  await expect(drawer(page).getByRole("alert")).toHaveText("더 새 편집(revision 99)이 이미 저장돼 있습니다");
+  await expect(drawer(page).getByLabel("저장 상태")).toHaveText(/저장하지 않은 전략$/);
+});

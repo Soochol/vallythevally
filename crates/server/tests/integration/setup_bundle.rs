@@ -73,6 +73,11 @@ impl Machine {
         for summary in list.as_array().unwrap() {
             layouts.push(self.get(&format!("/api/layouts/{}", summary["id"].as_str().unwrap())).await.1);
         }
+        let (_, strategy_list) = self.get("/api/strategies").await;
+        let mut strategies = vec![strategy_list.clone()];
+        for summary in strategy_list.as_array().unwrap() {
+            strategies.push(self.get(&format!("/api/strategies/{}", summary["id"].as_str().unwrap())).await.1);
+        }
         let mut drawings = Vec::new();
         for symbol in SYMBOLS {
             drawings.push(self.get(&format!("/api/drawings?symbol={symbol}")).await.1);
@@ -85,6 +90,7 @@ impl Machine {
             "layouts": layouts,
             "drawings": drawings,
             "heatmapThemes": self.get("/api/heatmap/themes").await.1,
+            "strategies": strategies,
         })
     }
 }
@@ -131,6 +137,9 @@ async fn fill(machine: &Machine) {
         {"id": "T2", "name": "AI 반도체", "symbols": ["005930", "000660"]},
     ], "revision": 1_794_152_040_009_i64})).await;
     machine.saved("/api/drawings/D3", &drawing("D3", "005930", json!({"kind": "cell", "layoutId": LAYOUT_TWO, "windowId": "cell-1"}), 1_794_152_040_008_i64)).await;
+    let run = json!({"cagr": 12.5, "maxDrawdown": -18.25, "sharpe": 1.1, "trades": 42, "generation": 7, "ranAt": 1_794_152_000});
+    machine.saved("/api/strategies/ST1", &json!({"id": "ST1", "name": "60일 신고가", "source": "strategy(\"60일 신고가\")\nbuy(when=close > shift(highest(high, 60), 1))\nstop_loss(8)\n", "lastRun": run, "revision": 1_794_152_040_010_i64})).await;
+    machine.saved("/api/strategies/ST2", &json!({"id": "ST2", "name": "작성 중", "source": "buy(when=smaa(close, 5) > close)\n", "lastRun": null, "revision": 1_794_152_040_011_i64})).await;
 }
 
 fn documents_of(bundle: &Value, kind: &str) -> Vec<Value> {
@@ -155,12 +164,15 @@ async fn an_exported_setup_imports_into_an_empty_database_with_every_response_eq
     let parsed: Bundle = serde_json::from_value(bundle.clone()).unwrap();
     parsed.check().unwrap();
     let counts: Vec<_> = DocumentKind::ALL.iter().map(|kind| documents_of(&bundle, kind.wire_name()).len()).collect();
-    assert_eq!(counts, [1, 1, 1, 3, 3, 1], "관심종목·조건식·화면 상태 하나씩, 기본 레이아웃과 둘, 드로잉 셋(모든 종목), 테마 하나");
+    assert_eq!(counts, [1, 1, 1, 3, 3, 1, 2], "관심종목·조건식·화면 상태 하나씩, 기본 레이아웃과 둘, 드로잉 셋(모든 종목), 테마 하나, 전략 둘");
+    let strategy = &documents_of(&bundle, "strategy")[0];
+    assert_eq!(strategy["body"].as_object().unwrap().keys().collect::<Vec<_>>(), ["id", "lastRun", "name", "source", "updatedAt"], "전략 본문은 이름·코드·마지막 실행 요약뿐이다");
+    assert_eq!(want["strategies"][0].as_array().unwrap().iter().map(|s| (s["id"].clone(), s["compiles"].clone())).collect::<Vec<_>>(), [(json!("ST1"), json!(true)), (json!("ST2"), json!(false))], "오류가 있는 코드도 저장하고 목록이 표시한다");
     let ui_state = &documents_of(&bundle, "ui_state")[0];
     assert!(ui_state["body"].get("revision").is_none() && ui_state["revision"] == 1_794_152_040_005_i64, "{ui_state}");
 
     let (status, answer) = into.import(&bundle).await;
-    assert_eq!((status, &answer["documents"]), (200, &json!(10)), "{answer}");
+    assert_eq!((status, &answer["documents"]), (200, &json!(12)), "{answer}");
     let got = into.snapshot().await;
     assert_eq!(got, want);
     assert_eq!(got["drawings"][0][0]["panel"], json!({"indicator": "rsi", "scale": "bound_0_100", "indicatorId": "rsi-1"}));
@@ -369,7 +381,7 @@ async fn the_bundle_never_carries_kiwoom_keys_tokens_the_registered_ip_or_the_op
         assert!(!text.contains(secret), "묶음에 {secret}이 있다");
     }
     let kinds: std::collections::BTreeSet<&str> = bundle["documents"].as_array().unwrap().iter().map(|d| d["kind"].as_str().unwrap()).collect();
-    assert_eq!(kinds, ["drawing", "heatmap_themes", "layout", "screens", "ui_state", "watchlists"].into());
+    assert_eq!(kinds, ["drawing", "heatmap_themes", "layout", "screens", "strategy", "ui_state", "watchlists"].into());
     let logs = machine.server.stop().await;
     assert!(!logs.contains(APP_SECRET) && !logs.contains(DART_KEY), "로그에 비밀값이 있다");
 }

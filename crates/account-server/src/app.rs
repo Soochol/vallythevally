@@ -136,6 +136,10 @@ impl Accounts {
         self.0.store.layout_name_taken(account_id, name, except_id).await
     }
 
+    pub async fn setup_strategies(&self, account_id: &str) -> Result<Vec<SetupDocument>, sqlx::Error> {
+        self.0.store.strategies(account_id).await
+    }
+
     pub async fn setup_drawings_of(&self, account_id: &str, symbol: &str) -> Result<Vec<SetupDocument>, sqlx::Error> {
         self.0.store.drawings_of(account_id, symbol).await
     }

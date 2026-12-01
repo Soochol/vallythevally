@@ -685,3 +685,90 @@
   color: var(--danger);
   text-decoration: line-through;
 }
+
+.bt-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-6);
+}
+
+.bt-drawer-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-6);
+}
+
+.bt-drawer-state {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--fs-s);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bt-drawer-state[data-saved] {
+  color: var(--text-2);
+}
+
+.bt-drawer-note {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-s);
+}
+
+.bt-drawer-list ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bt-drawer-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-6);
+  padding: var(--size-6) var(--size-8);
+  border-radius: var(--r-m);
+  background: var(--surface);
+}
+
+.bt-drawer-list li[aria-current] {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.bt-drawer-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--size-6);
+  min-width: 0;
+}
+
+.bt-drawer-meta,
+.bt-drawer-empty {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-s);
+}
+
+.bt-drawer-error {
+  color: var(--danger);
+  font-size: var(--fs-s);
+  font-weight: 600;
+}
+
+.bt-drawer-actions {
+  display: flex;
+  gap: var(--size-4);
+}
+
+.bt-drawer-actions [data-armed] {
+  color: var(--danger);
+}

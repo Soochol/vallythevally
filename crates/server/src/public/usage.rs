@@ -44,7 +44,7 @@ impl Bundle {
     }
 }
 
-const USER_DATA_PATHS: &[&str] = &["/api/watchlists", "/api/screens", "/api/heatmap/themes", "/api/ui-state", "/api/layouts", "/api/drawings"];
+const USER_DATA_PATHS: &[&str] = &["/api/watchlists", "/api/screens", "/api/heatmap/themes", "/api/ui-state", "/api/layouts", "/api/drawings", "/api/strategies"];
 
 fn is_user_data_path(path: &str) -> bool {
     USER_DATA_PATHS.iter().any(|prefix| path == *prefix || path.strip_prefix(prefix).is_some_and(|rest| rest.starts_with('/')))

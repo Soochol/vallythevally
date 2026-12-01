@@ -168,6 +168,7 @@ pub(crate) async fn unack_all(conn: &mut SqliteConnection) -> Result<(), sqlx::E
 pub(crate) async fn raise_revisions(conn: &mut SqliteConnection, floor: i64) -> Result<(), sqlx::Error> {
     sqlx::query("UPDATE layouts SET revision = MAX(revision, ?)").bind(floor).execute(&mut *conn).await?;
     sqlx::query("UPDATE drawings SET revision = MAX(revision, ?)").bind(floor).execute(&mut *conn).await?;
+    sqlx::query("UPDATE strategies SET revision = MAX(revision, ?)").bind(floor).execute(&mut *conn).await?;
     sqlx::query("UPDATE screens SET revision = MAX(revision, ?)").bind(floor).execute(&mut *conn).await?;
     sqlx::query("UPDATE ui_state SET revision = MAX(revision, ?)").bind(floor).execute(&mut *conn).await?;
     sqlx::query("UPDATE watchlist_revision SET revision = MAX(revision, ?)").bind(floor).execute(&mut *conn).await?;

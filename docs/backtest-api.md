@@ -110,6 +110,35 @@
 | `VALLY_LLM_MAX_OUTPUT` | 4,000 | 회당 출력 토큰 상한(`max_tokens`) |
 | `VALLY_LLM_MIN_INTERVAL_SECS` | 5 | 같은 계정의 요청 간격 하한(초) |
 
+## 전략 저장 `/api/strategies`
+
+셋업 문서 종류 `strategy`([ADR 0062](adr/0062-strategy-is-python-subset-code-stored-as-a-setup-document.md))다. 운영자 리스너는 사용자 자료 DB의 `strategies` 표에, 공개 리스너는 계정 서버의 셋업 문서에 둔다. 경로와 본문은 둘이 같다.
+
+- `GET /api/strategies`: `StrategySummary[]`. 최근 저장 순이다. 코드 글자는 싣지 않고, 저장한 코드가 컴파일 검사를 통과하는지(`compiles`)를 싣는다.
+- `GET /api/strategies/{id}`: `Strategy { id, name, source, lastRun, revision, updatedAt }`. 없으면 404 `not_found`.
+- `PUT /api/strategies/{id}`: 본문 `StrategyInput { id, name, source, lastRun, revision }`. 없으면 만들고 있으면 바꾼다.
+  - id는 영문자·숫자·`-`·`_` 1~64바이트다. 이름은 앞뒤 공백 없이 1~40자, 코드는 64KB까지다. 본문은 `2 * JSON_LIMIT + 16KB`까지다.
+  - 컴파일 오류가 있는 코드도 저장한다(작성 중일 수 있다).
+  - `revision`이 저장된 값 이하면 409 `stale_revision`이다. 지운 문서는 지운 시각(밀리초)보다 작은 revision으로 되살리지 못한다.
+- `DELETE /api/strategies/{id}`: 204. 동기화에는 삭제 표시로 간다.
+- `lastRun`은 마지막 실행의 요약이다(`cagr`, `maxDrawdown`, `sharpe`, `trades`, `generation`, `ranAt`). 수익곡선, 거래 내역, 대화는 넣지 않는다.
+- 셋업 묶음 내보내기·가져오기와 계정 동기화에 함께 실린다.
+
+### 배포 순서
+
+`DocumentKind`는 닫혀 있어서 옛 계정 서버는 `strategy` 문서를 모르는 종류로 거절한다. 계정 서버(마이그레이션 `0007_strategy_documents`)를 먼저 배포하고, 그 뒤에 커넥터·서버를 배포한다. 거꾸로 배포하면 그동안 전략 문서가 동기화에서 거절돼 쌓였다가 계정 서버가 바뀐 뒤 다시 올라간다.
+
+### 화면
+
+`/backtest`의 "전략 서랍"이다.
+
+- **저장**(Ctrl+S): 코드의 `strategy("…")` 이름으로 저장한다. 연 전략이면 같은 id의 새 판으로, 아니면 새 id로 저장한다. 지금 코드의 결과가 있으면 `lastRun`을 붙인다.
+- **불러오기**: 목록을 보인다. 오류가 있는 코드는 "오류 있음"으로 표시한다.
+  - 열기: 코드를 바꾼다. 되돌리기로 돌아간다.
+  - 복제: 새 id로 "사본"을 만든다.
+  - 지우기: 두 번 눌러야 지운다.
+- **저장 상태**: 연 전략의 id·판과 저장한 글자는 브라우저에 기억한다. 그래서 다시 열어도 "저장됨"과 "저장하지 않은 변경 있음"을 가른다.
+
 ## 오류
 
 | 상황 | 상태 | `error.code` |

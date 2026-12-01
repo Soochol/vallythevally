@@ -10,6 +10,8 @@ const DRAWINGS_OF_SYMBOL: &str = "SELECT kind, id, revision, deleted, body FROM 
      WHERE account_id = ? AND kind = 'drawing' AND deleted = 0 AND json_extract(body, '$.symbol') = ?
      ORDER BY json_extract(body, '$.z'), id";
 
+const STRATEGIES: &str = "SELECT kind, id, revision, deleted, body FROM setup_documents WHERE account_id = ? AND kind = 'strategy' AND deleted = 0 ORDER BY born, id";
+
 const LAYOUT_NAME_TAKEN: &str = "SELECT 1 FROM setup_documents WHERE account_id = ? AND kind = 'layout' AND deleted = 0 AND json_extract(body, '$.name') = ? AND id <> ? LIMIT 1";
 
 #[derive(Serialize, Deserialize)]
@@ -267,6 +269,11 @@ impl Store {
         .bind(symbol)
         .fetch_all(&self.pool)
         .await?;
+        rows.iter().map(document_from).collect()
+    }
+
+    pub async fn strategies(&self, account_id: &str) -> Result<Vec<SetupDocument>, sqlx::Error> {
+        let rows = sqlx::query(STRATEGIES).bind(account_id).fetch_all(&self.pool).await?;
         rows.iter().map(document_from).collect()
     }
 
