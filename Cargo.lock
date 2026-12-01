@@ -535,6 +535,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "broker-gw"
+version = "0.1.0"
+dependencies = [
+ "contract",
+ "ring",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "zeroize",
+]
+
+[[package]]
 name = "brotli"
 version = "9.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

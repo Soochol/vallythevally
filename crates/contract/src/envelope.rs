@@ -187,6 +187,11 @@ impl BrokerKeyFingerprint {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TokenProof([u8; 32]);
+
+base64url_bytes!(TokenProof, 32, "proof");
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VaultReturnKey([u8; HPKE_ENC_BYTES]);
 
 base64url_bytes!(VaultReturnKey, 65, "tokenReturnKey");
@@ -220,6 +225,8 @@ pub struct BrokerToken {
     pub approval_key: Option<SecretText>,
     #[ts(type = "number")]
     pub expires_at: i64,
+    #[ts(type = "string")]
+    pub proof: TokenProof,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,5 +1,5 @@
 use contract::device::{DeviceKeyBinding, DeviceKeyFingerprint, DevicePublicKey, DeviceSignature, SignatureAgeError, check_signed_at};
-use contract::envelope::{BrokerKey, BrokerKeyFingerprint, BrokerToken, EnvelopeError, EnvelopeNonce, KeyBundle, KeyBundleError, RecipientKeyId, SealPurpose, SealedEnvelope, VaultReturnKey, ENVELOPE_MAX_LIFETIME_SECS};
+use contract::envelope::{BrokerKey, BrokerKeyFingerprint, BrokerToken, EnvelopeError, EnvelopeNonce, KeyBundle, KeyBundleError, RecipientKeyId, SealPurpose, SealedEnvelope, TokenProof, VaultReturnKey, ENVELOPE_MAX_LIFETIME_SECS};
 use contract::feed::*;
 use contract::gateway::*;
 use contract::secret::SecretText;
@@ -408,7 +408,7 @@ fn key(app_key: &str) -> BrokerKey {
 fn key_bundles_round_trip_and_validate() {
     let first = key("synthetic-app-key-1");
     let bundle = KeyBundle {
-        tokens: vec![BrokerToken { broker: Broker::Kiwoom, key_fingerprint: first.fingerprint(), access_token: SecretText::new("synthetic-token".to_owned()), approval_key: None, expires_at: NOW + 3600 }],
+        tokens: vec![BrokerToken { broker: Broker::Kiwoom, key_fingerprint: first.fingerprint(), access_token: SecretText::new("synthetic-token".to_owned()), approval_key: None, expires_at: NOW + 3600, proof: TokenProof::from_bytes([6; 32]) }],
         keys: vec![first, key("synthetic-app-key-2")],
         token_return_key: VaultReturnKey::from_bytes([4; 65]),
     };
