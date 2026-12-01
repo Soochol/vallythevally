@@ -971,3 +971,46 @@
 .bt-series-badge[data-kind="missing"] {
   border-color: var(--down);
 }
+
+.bt-minute {
+  display: grid;
+  gap: var(--size-4);
+  padding: var(--size-6) 0;
+  border-top: 1px solid var(--line-subtle);
+}
+
+.bt-minute-codes {
+  display: grid;
+  gap: var(--size-4);
+  font-size: var(--fs-s);
+  color: var(--text-2);
+}
+
+.bt-minute-codes input {
+  min-width: 0;
+  font: inherit;
+}
+
+.bt-minute-progress {
+  display: grid;
+  gap: var(--size-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bt-minute-row {
+  display: grid;
+  grid-template-columns: 7ch minmax(60px, 1fr) auto;
+  gap: var(--size-6);
+  align-items: center;
+  font-size: var(--fs-xs);
+}
+
+.bt-minute-row progress {
+  width: 100%;
+}
+
+.bt-minute-row[data-state="failed"] {
+  color: var(--down);
+}

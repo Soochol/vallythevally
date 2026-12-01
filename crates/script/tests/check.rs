@@ -190,7 +190,6 @@ fn params_record_their_variable_and_default_position() {
 #[test]
 fn strategy_functions_check_their_arguments() {
     has("strategy(\"a\", period=\"2D\")\nbuy(when=close > open)", Category::Invalid, "`period`는");
-    has("strategy(\"a\", period=\"60m\")\nbuy(when=close > open)", Category::NotYet, "분봉 실행");
     has("strategy(\"a\", start=\"2020-02-30\")\nbuy(when=close > open)", Category::Invalid, "YYYY-MM-DD");
     has("strategy(\"a\", start=\"2020-01-01\", end=\"2019-01-01\")\nbuy(when=close > open)", Category::Invalid, "보다 뒤여야");
     has("buy(when=close > open)\nstrategy(\"a\")", Category::Invalid, "다른 전략 함수보다 앞에");
@@ -239,4 +238,20 @@ fn position_functions_check_their_arguments() {
     has("buy(when=close > open)\nrebalance(every=\"monthly\")\n", Category::Invalid, "`rebalance`에 `hold` 인수가 없습니다");
     has("buy(when=close > open)\nadd_position(when=close > open, max_adds=0)\n", Category::Invalid, "`add_position`의 `max_adds`은 1 이상 100 이하의 정수여야 합니다");
     has("buy(when=close > open)\nadd_position(when=close > open)\nadd_position(when=close < open)\n", Category::Invalid, "`add_position`은 한 번만 쓸 수 있습니다");
+}
+
+#[test]
+fn minute_strategies_compile_and_name_what_they_cannot_use_yet() {
+    for code in ["1m", "3m", "5m", "10m", "15m", "30m", "60m"] {
+        let program = script::compile(&format!("strategy(\"a\", period=\"{code}\")\nbuy(when=close > open)\n")).unwrap_or_else(|e| panic!("{code}: {e:?}"));
+        let Some(script::program::Action::Strategy { period, .. }) = program.actions.first().map(|a| &a.action) else { panic!("strategy가 첫 줄") };
+        assert_eq!((period.code(), period.is_minute()), (code, true));
+    }
+    let minute = |body: &str| format!("strategy(\"a\", period=\"60m\")\n{body}");
+    has(&minute("buy(when=tf(\"1D\", close) > open)"), Category::NotYet, "분봉 전략(`60m`)의 `tf`");
+    has(&minute("universe(markets=\"kospi\")\nbuy(when=close > open)"), Category::NotYet, "`universe`는 쓸 수 없습니다");
+    has(&minute("buy(when=rank_top(close, 3))"), Category::NotYet, "`rank_top`");
+    has(&minute("buy(when=kospi > 1)"), Category::NotYet, "시장 계열");
+    has(&minute("buy(when=close > open)\nrebalance(every=\"monthly\", hold=close > 0)"), Category::NotYet, "`rebalance`");
+    has("strategy(\"a\", period=\"2m\")\nbuy(when=close > open)", Category::Invalid, "분봉 `\"1m\"`");
 }

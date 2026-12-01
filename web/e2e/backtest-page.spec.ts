@@ -643,3 +643,50 @@ test("결과의 계열 배지를 상태 줄 아래에 종류와 설명으로 보
   await expect(badges).toHaveText(["근사 market_cap", "범위 program_net"]);
   await expect(badges.nth(1)).toHaveAttribute("title", /수집을 시작한 2025-06-02부터/);
 });
+
+function minuteBars(code: string, request: Request) {
+  const url = new URL(request.url());
+  const now = Math.floor(Date.now() / 1000);
+  const start = now - 40 * 86_400;
+  const t0 = start - (start % 86_400) - 9 * 3600 + 9 * 3600;
+  const bars = Array.from({ length: 40 * 7 }, (_, i) => {
+    const day = Math.floor(i / 7);
+    const t = t0 + day * 86_400 + (i % 7) * 3600;
+    const base = code === "005930" ? 70_000 : 150_000;
+    const c = Math.round(base * (1 + 0.03 * Math.sin(i / 6)));
+    return { t, o: c - 100, h: c + 200, l: c - 200, c, v: 10_000 };
+  });
+  return { symbol: code, venue: url.searchParams.get("venue"), period: url.searchParams.get("period"), bars, current: null, nextBefore: null, seq: null };
+}
+
+test("분봉 전략은 종목·기간 한도를 이유와 함께 막고, 분봉을 받아 브라우저에서 돌린다", async ({ page, scenario }) => {
+  const runs = serveBacktest(scenario);
+  const asked: string[] = [];
+  scenario.on((url) => url.pathname === "/api/bars" && (url.searchParams.get("period") ?? "").endsWith("m"), (request: Request) => {
+    const symbol = new URL(request.url()).searchParams.get("symbol")!;
+    asked.push(`${symbol} ${new URL(request.url()).searchParams.get("period")}`);
+    return { body: minuteBars(symbol, request) };
+  });
+  await page.goto("/backtest");
+  await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
+  const before = runs.length;
+  await code(page).fill('strategy("분 돌파", period="60m", capital=10000000)\nbuy(when=cross_up(sma(close, 5), sma(close, 20)), max_positions=2)\nsell(when=cross_down(sma(close, 5), sma(close, 20)))\nfills(volume_share=100, price_limits=False)\n');
+  const panel = page.getByRole("region", { name: "분봉 받기" });
+  await expect(panel).toBeVisible();
+  const codes = panel.getByRole("textbox", { name: "종목코드(쉼표나 빈칸으로 구분)" });
+  await codes.fill(Array.from({ length: 21 }, (_, i) => String(100_000 + i)).join(","));
+  await expect(panel.getByRole("alert", { name: "분봉 받기를 막은 이유" })).toHaveText("종목은 20개까지입니다. 지금 21개입니다.");
+  await expect(panel.getByRole("button", { name: "분봉 받기" })).toBeDisabled();
+  await codes.fill("005930, 000660");
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+  await expect(panel.getByLabel("분봉 받기 범위")).toContainText("2종목 · 예상 조회 약 4번(종목당 2번)");
+  await panel.getByRole("button", { name: "분봉 받기" }).click();
+  const rows = panel.getByRole("list", { name: "종목별 진행률" }).getByRole("listitem");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText("005930");
+  await expect(rows.nth(1)).toContainText("다 받음 · 1쪽 · 280봉");
+  await expect(page.getByRole("status").filter({ hasText: "60m" })).toContainText("2종목 · 60m");
+  await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
+  expect(asked).toEqual(["005930 60m", "000660 60m"]);
+  expect(runs.length).toBe(before);
+});

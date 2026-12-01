@@ -292,7 +292,7 @@ pub async fn sweep(State(st): State<Arc<AppState>>, public: Option<Extension<Pub
     };
     let program = script::compile(&request.source).map_err(|d| ApiFailure::bad_request(d.first().map_or_else(|| "코드에 오류가 있습니다".to_string(), |d| d.to_string())))?;
     let (x, y, cells) = cells(&program, request.x, request.y).map_err(ApiFailure::bad_request)?;
-    Strategy::with_params(program.clone(), &[]).map_err(|e| ApiFailure::bad_request(e.to_string()))?;
+    crate::backtest_run::refuse_minute(&Strategy::with_params(program.clone(), &[]).map_err(|e| ApiFailure::bad_request(e.to_string()))?)?;
     let edition = st.screener.current_edition().await?;
     let cancel = st.backtest.claim_sweep(&owner);
     let (send, receive) = tokio::sync::mpsc::channel::<SweepEvent>(64);

@@ -18,7 +18,7 @@ fn category(d: &Diagnostic) -> &'static str {
     }
 }
 
-fn diagnostics(list: &[Diagnostic]) -> Value {
+pub(crate) fn diagnostics(list: &[Diagnostic]) -> Value {
     Value::Array(list.iter().map(|d| json!({"line": d.span.start.line, "col": d.span.start.col, "endLine": d.span.end.line, "endCol": d.span.end.col, "category": category(d), "message": d.message})).collect())
 }
 
@@ -26,10 +26,32 @@ pub fn analyze(source: &str) -> Value {
     match script::compile(source) {
         Ok(program) => {
             let lines: Vec<Value> = summary::summarize(&program).into_iter().map(|l| json!({"line": l.line, "text": l.text})).collect();
-            json!({"ok": true, "diagnostics": [], "summary": lines})
+            json!({"ok": true, "diagnostics": [], "summary": lines, "strategy": strategy_of(&program), "source": source_of(&program)})
         }
         Err(errors) => json!({"ok": false, "diagnostics": diagnostics(&errors), "summary": null}),
     }
+}
+
+fn span_of(span: script::Span) -> Value {
+    json!({"line": span.start.line, "col": span.start.col, "endLine": span.end.line, "endCol": span.end.col})
+}
+
+fn source_of(program: &script::Program) -> Value {
+    let params: Vec<Value> = program
+        .params
+        .iter()
+        .map(|p| json!({"id": p.id.0, "name": p.name, "label": p.label, "value": p.default, "low": p.low, "high": p.high, "step": p.step, "at": span_of(p.default_span)}))
+        .collect();
+    json!({"params": params, "strategy": program.strategy_span.map(span_of), "period": program.period_span.map(span_of)})
+}
+
+fn strategy_of(program: &script::Program) -> Value {
+    let found = program.actions.iter().find_map(|a| match &a.action {
+        script::program::Action::Strategy { period, start, end, .. } => Some((period.code(), start.clone(), end.clone())),
+        _ => None,
+    });
+    let (period, start, end) = found.unwrap_or(("1D", None, None));
+    json!({"period": period, "minute": period.ends_with('m'), "start": start, "end": end})
 }
 
 pub fn format(source: &str) -> Value {

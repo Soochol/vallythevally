@@ -1,0 +1,172 @@
+use backtest::{Date, ExitReason, Market, Stock, Strategy};
+use serde_json::{Value, json};
+
+pub const EQUITY_POINTS: usize = 2_000;
+pub const TRADES_SHOWN: usize = 500;
+
+pub struct Columns<'a> {
+    pub codes: &'a [String],
+    pub offsets: &'a [u32],
+    pub t: &'a [f64],
+    pub open: &'a [f64],
+    pub high: &'a [f64],
+    pub low: &'a [f64],
+    pub close: &'a [f64],
+    pub volume: &'a [f64],
+}
+
+struct Owned {
+    code: String,
+    days: Vec<u32>,
+    open: Vec<f64>,
+    high: Vec<f64>,
+    low: Vec<f64>,
+    close: Vec<f64>,
+    volume: Vec<f64>,
+    value: Vec<f64>,
+}
+
+impl Owned {
+    fn stock(&self) -> Stock<'_> {
+        Stock { code: &self.code, days: &self.days, open: &self.open, high: &self.high, low: &self.low, close: &self.close, volume: &self.volume, value: &self.value, market: None }
+    }
+}
+
+fn failure(message: impl Into<String>) -> Value {
+    json!({"kind": "failed", "message": message.into()})
+}
+
+pub fn run(source: &str, params: &[(u16, f64)], columns: &Columns) -> Value {
+    let program = match script::compile(source) {
+        Ok(program) => program,
+        Err(list) => return json!({"kind": "invalid", "diagnostics": crate::service::diagnostics(&list)}),
+    };
+    let overrides: Vec<(script::graph::ParamId, f64)> = params.iter().map(|&(id, value)| (script::graph::ParamId(id), value)).collect();
+    let strategy = match Strategy::with_params(program, &overrides) {
+        Ok(strategy) => strategy,
+        Err(e) => return failure(e.to_string()),
+    };
+    let stocks = match owned(columns) {
+        Ok(stocks) => stocks,
+        Err(message) => return failure(message),
+    };
+    let mut calendar: Vec<Date> = stocks.iter().flat_map(|(_, times)| times.iter().copied()).collect();
+    calendar.sort_unstable();
+    calendar.dedup();
+    let mut owned_stocks = Vec::with_capacity(stocks.len());
+    for (mut stock, times) in stocks {
+        stock.days = times.iter().map(|t| calendar.binary_search(t).expect("달력은 모든 봉 시각을 담는다") as u32).collect();
+        owned_stocks.push(stock);
+    }
+    let mut markets = Vec::with_capacity(owned_stocks.len());
+    for stock in &owned_stocks {
+        match strategy.signals(&stock.stock()) {
+            Ok(signals) => markets.push(Market { bars: stock.stock(), signals }),
+            Err(e) => return failure(format!("{}: {e}", stock.code)),
+        }
+    }
+    let count = markets.len() as u32;
+    match backtest::simulate_with_ghost(strategy.rules(), &calendar, markets, &|| false) {
+        Ok((report, ghost)) => json!({"kind": "done", "result": result_of(&strategy, &report, &ghost, count)}),
+        Err(e) => failure(e.to_string()),
+    }
+}
+
+fn owned(c: &Columns) -> Result<Vec<(Owned, Vec<Date>)>, String> {
+    let total = c.t.len();
+    for (name, column) in [("open", c.open), ("high", c.high), ("low", c.low), ("close", c.close), ("volume", c.volume)] {
+        if column.len() != total {
+            return Err(format!("봉 열 `{name}`의 길이가 {}인데 {total}이어야 합니다.", column.len()));
+        }
+    }
+    if c.offsets.len() != c.codes.len() + 1 || c.offsets.first() != Some(&0) || c.offsets.last().map(|&o| o as usize) != Some(total) || c.offsets.windows(2).any(|w| w[1] < w[0]) {
+        return Err("종목 구간 표가 봉 수와 맞지 않습니다.".into());
+    }
+    let mut stocks = Vec::with_capacity(c.codes.len());
+    for (k, code) in c.codes.iter().enumerate() {
+        let range = c.offsets[k] as usize..c.offsets[k + 1] as usize;
+        let times: Vec<Date> = c.t[range.clone()].iter().map(|&t| Date::from_unix_kst(t as i64).ok_or_else(|| format!("{code}: 봉 시각이 틀렸습니다: {t}"))).collect::<Result<_, _>>()?;
+        if times.windows(2).any(|w| w[1] <= w[0]) {
+            return Err(format!("{code}: 봉 시각이 오름차순이 아닙니다."));
+        }
+        let take = |column: &[f64]| column[range.clone()].to_vec();
+        let close = take(c.close);
+        let volume = take(c.volume);
+        let value = close.iter().zip(&volume).map(|(c, v)| c * v).collect();
+        stocks.push((Owned { code: code.clone(), days: Vec::new(), open: take(c.open), high: take(c.high), low: take(c.low), close, volume, value }, times));
+    }
+    Ok(stocks)
+}
+
+fn reason(reason: &Option<ExitReason>) -> (Value, Value) {
+    match reason {
+        None => (Value::Null, Value::Null),
+        Some(ExitReason::Signal(label)) => (json!("signal"), json!(label)),
+        Some(ExitReason::StopLoss) => (json!("stop_loss"), Value::Null),
+        Some(ExitReason::TakeProfit) => (json!("take_profit"), Value::Null),
+        Some(ExitReason::TrailingStop) => (json!("trailing_stop"), Value::Null),
+        Some(ExitReason::TimeStop) => (json!("time_stop"), Value::Null),
+        Some(ExitReason::Rebalance) => (json!("rebalance"), Value::Null),
+    }
+}
+
+pub fn thin(dates: &[Date], equity: &[f64], drawdown: &[f64]) -> Vec<Value> {
+    let len = equity.len();
+    let point = |i: usize| json!({"date": dates[i].to_string(), "equity": equity[i], "drawdown": drawdown[i]});
+    if len <= EQUITY_POINTS {
+        return (0..len).map(point).collect();
+    }
+    let deepest = (0..len).max_by(|&a, &b| drawdown[a].total_cmp(&drawdown[b])).unwrap_or(0);
+    let stride = len.div_ceil(EQUITY_POINTS - 2);
+    let mut picked: Vec<usize> = (0..len).step_by(stride).collect();
+    picked.push(len - 1);
+    picked.push(deepest);
+    picked.sort_unstable();
+    picked.dedup();
+    picked.into_iter().map(point).collect()
+}
+
+fn result_of(strategy: &Strategy, report: &backtest::Report, ghost: &backtest::Simulation, stocks: u32) -> Value {
+    let rules = strategy.rules();
+    let simulation = &report.simulation;
+    let m = &report.metrics;
+    let trades: Vec<Value> = simulation
+        .trades
+        .iter()
+        .rev()
+        .take(TRADES_SHOWN)
+        .map(|t| {
+            let (reason, label) = reason(&t.reason);
+            json!({
+                "code": t.code, "name": "", "entryDate": t.entry_date.to_string(), "entryPrice": t.entry_price, "quantity": t.quantity,
+                "exitDate": t.exit_date.map(|d| d.to_string()), "exitPrice": t.exit_price,
+                "profit": t.is_closed().then(|| t.profit()), "returnPct": t.is_closed().then(|| t.return_pct()),
+                "reason": reason, "label": label, "barsHeld": t.bars_held as u32,
+            })
+        })
+        .collect();
+    let ghost_drawdown = vec![0.0; ghost.equity.len()];
+    json!({
+        "generation": 0,
+        "name": rules.name,
+        "period": rules.period.code(),
+        "firstDay": simulation.dates.first().map(|d| d.to_string()),
+        "lastDay": simulation.dates.last().map(|d| d.to_string()),
+        "stocks": stocks,
+        "survivorsOnly": false,
+        "delisted": 0,
+        "badges": [],
+        "params": strategy.param_values(),
+        "metrics": {
+            "startEquity": m.start_equity, "endEquity": m.end_equity, "totalReturn": m.total_return, "cagr": m.cagr, "maxDrawdown": m.max_drawdown,
+            "sharpe": m.sharpe, "sortino": m.sortino, "trades": m.trades as u32, "openTrades": m.open_trades as u32, "winRate": m.win_rate,
+            "payoffRatio": m.payoff_ratio, "profitFactor": m.profit_factor, "averageBarsHeld": m.average_bars_held,
+        },
+        "equity": thin(&simulation.dates, &simulation.equity, &report.drawdown),
+        "ghost": thin(&ghost.dates, &ghost.equity, &ghost_drawdown),
+        "monthly": report.monthly.iter().map(|r| json!({"year": r.year, "month": r.month, "value": r.value})).collect::<Vec<_>>(),
+        "trades": trades,
+        "tradeCount": simulation.trades.len() as u32,
+        "elapsedMs": 0,
+    })
+}

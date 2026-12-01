@@ -5,7 +5,7 @@ use crate::builtins::{self, ArgKind, Returns, SeriesField, Signature, StrategyFu
 use crate::diagnostic::{Blocked, Category, Diagnostics, Pos, Span};
 use crate::graph::{Bounds, ExprId, Frame, Graph, GraphFull, Node, ParamId, Ty, number_text};
 use crate::limits;
-use crate::program::{Action, ActionAt, Every, MINUTE_PERIODS, Param, Period, Program, Sizing};
+use crate::program::{Action, ActionAt, Every, Param, Period, Program, Sizing};
 
 #[derive(Debug)]
 struct Fail;
@@ -127,6 +127,7 @@ pub(crate) fn check(source: &str, module: &Module, diagnostics: Diagnostics) -> 
         }
         checker.top_statement(stmt);
     }
+    checker.check_minute_strategy();
     checker.check_tf_periods();
     if !checker.buy_written {
         let origin = Span::new(Pos::origin(), Pos::origin());
@@ -1165,6 +1166,43 @@ impl<'m> Checker<'m> {
         self.add(Node::Tf(period, inner), ty, span).map(Value::Expr)
     }
 
+    fn check_minute_strategy(&mut self) {
+        let Some((period, span)) = self.actions.iter().find_map(|a| match &a.action {
+            Action::Strategy { period, .. } if period.is_minute() => Some((*period, self.period_span.unwrap_or(a.span))),
+            _ => None,
+        }) else {
+            return;
+        };
+        let code = period.code();
+        let tf_spans: Vec<Span> = std::mem::take(&mut self.tf_calls).into_iter().map(|(_, at)| at).collect();
+        for at in tf_spans {
+            self.report(at, Category::NotYet, format!("분봉 전략(`{code}`)의 `tf`는 아직 지원하지 않는 기능입니다."));
+        }
+        let mut blocked: Vec<(Span, String)> = Vec::new();
+        for a in &self.actions {
+            match &a.action {
+                Action::Universe { .. } => blocked.push((a.span, format!("분봉 전략(`{code}`)은 고른 종목으로만 돌아 `universe`는 쓸 수 없습니다."))),
+                Action::Rebalance { .. } => blocked.push((a.span, format!("분봉 전략(`{code}`)의 `rebalance`는 아직 지원하지 않는 기능입니다."))),
+                action => {
+                    if action.exprs().into_iter().any(|id| self.graph.depends_on_cross(id)) {
+                        blocked.push((a.span, format!("분봉 전략(`{code}`)의 `rank_top`·`rank_pct`는 아직 지원하지 않는 기능입니다.")));
+                    }
+                }
+            }
+        }
+        for i in 0..self.graph.len() {
+            if let Node::Series(field) = self.graph.node(self.graph.id_at(i))
+                && field.is_market()
+            {
+                blocked.push((span, format!("분봉 전략(`{code}`)에서는 `{}` 같은 시장 계열을 쓸 수 없습니다. 일봉 이상에서만 계산합니다.", field.name())));
+                break;
+            }
+        }
+        for (at, message) in blocked {
+            self.report(at, Category::NotYet, message);
+        }
+    }
+
     fn check_tf_periods(&mut self) {
         let base = self.actions.iter().find_map(|a| if let Action::Strategy { period, .. } = &a.action { Some(*period) } else { None }).unwrap_or(Period::Day);
         let rank = |p: Period| Period::ALL.iter().position(|q| *q == p).unwrap_or(0);
@@ -1528,10 +1566,9 @@ impl<'m> Checker<'m> {
                 let period_span = given_period.unwrap_or(span);
                 let period = match self.text_arg(f, "period", period_slot)? {
                     None => Period::Day,
-                    Some(code) => match Period::ALL.into_iter().find(|p| p.code() == code) {
+                    Some(code) => match Period::ALL.into_iter().chain(Period::MINUTES).find(|p| p.code() == code) {
                         Some(p) => p,
-                        None if MINUTE_PERIODS.contains(&code.as_str()) => return self.fail(period_span, Category::NotYet, format!("분봉 실행(`{code}`)은 아직 지원하지 않는 기능입니다.")),
-                        None => return self.fail(period_span, Category::Invalid, format!("`period`는 `\"1D\"`, `\"1W\"`, `\"1M\"`, `\"1Q\"`, `\"1Y\"` 가운데 하나여야 합니다: `\"{code}\"`")),
+                        None => return self.fail(period_span, Category::Invalid, format!("`period`는 `\"1D\"`, `\"1W\"`, `\"1M\"`, `\"1Q\"`, `\"1Y\"`나 분봉 `\"1m\"`·`\"3m\"`·`\"5m\"`·`\"10m\"`·`\"15m\"`·`\"30m\"`·`\"60m\"` 가운데 하나여야 합니다: `\"{code}\"`")),
                     },
                 };
                 let start_span = start_slot.as_ref().map_or(span, |s| s.1);
