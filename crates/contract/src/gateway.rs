@@ -221,7 +221,53 @@ pub enum GatewayCall {
     OrderSwitch { switch: SignedOrderSwitch },
     Lease { until: LeaseUntil },
     Accounts,
+    BuyingPower { target: BrokerAccountRef, symbol: SymbolCode, price: u32 },
+    Fills { target: BrokerAccountRef },
     Detach,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct BuyingPower {
+    #[ts(type = "number")]
+    pub cash_won: u64,
+    #[ts(type = "number")]
+    pub cash_quantity: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub margin_won: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub margin_quantity: Option<u64>,
+    #[ts(type = "number")]
+    pub deposit_won: u64,
+    #[ts(type = "number")]
+    pub unpaid_won: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub stock_rate_centi: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub account_rate_centi: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub applied_rate_centi: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct Fill {
+    pub order_no: OrderNo,
+    pub symbol: SymbolCode,
+    pub side: OrderSide,
+    #[ts(type = "number")]
+    pub quantity: u64,
+    pub price: u32,
+    #[ts(type = "number")]
+    pub filled_at_ms: i64,
+    pub venue: OrderVenue,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -295,6 +341,8 @@ pub enum GatewayReply {
     OrderSwitch { enabled: bool },
     Lease { until: LeaseUntil },
     Accounts { items: Vec<GatewayAccount>, order_switch: bool },
+    BuyingPower { power: BuyingPower },
+    Fills { items: Vec<Fill> },
     Done,
 }
 

@@ -152,6 +152,28 @@ describe("게이트웨이 주문 어댑터", () => {
     expect([balance.totalPurchase, balance.totalEvaluation, balance.totalProfit]).toEqual([700000, 970000, 70000]);
   });
 
+  test("당일 체결은 종목명·시각·거래소를 기존 체결 창의 모양으로 옮긴다", async () => {
+    const filledAtMs = 1_764_460_800_000 + 30 * 60_000;
+    const { orders, calls } = harness(() =>
+      ok({ type: "fills", items: [{ orderNo: "0000101", symbol: "005930", side: "buy", quantity: 3, price: 71000, filledAtMs, venue: "sor" }] }),
+    );
+    const executions = await orders.executions(KIS_REF);
+    expect(calls).toEqual([{ type: "fills", target: { broker: "kis", brokerAccount: "12345678-01" } }]);
+    expect(executions.accountRef).toBe(KIS_REF);
+    expect(executions.executions).toEqual([{ orderNo: "0000101", code: "005930", name: "삼성전자", side: "buy", quantity: 3, price: 71000, time: "09:30:00", venue: "combined" }]);
+  });
+
+  test("주문 가능 금액은 현금 기준으로 답하고 증거금 칸과 비율은 참고로 싣는다", async () => {
+    const { orders, calls } = harness(() =>
+      ok({ type: "buying_power", power: { cashWon: 1_000_000, cashQuantity: 14, marginWon: 3_000_000, marginQuantity: 42, depositWon: 1_500_000, unpaidWon: 0, appliedRateCenti: 3000 } }),
+    );
+    const orderable = await orders.orderable(KIWOOM_REF, "005930", "buy", 71000);
+    expect(calls).toEqual([{ type: "buying_power", target: { broker: "kiwoom", brokerAccount: "1234567890" }, symbol: "005930", price: 71000 }]);
+    expect(orderable).toMatchObject({ accountRef: KIWOOM_REF, amount: 1_000_000, quantity: 14, policy: "cash_only", marginAmount: 3_000_000, marginQuantity: 42, deposit: 1_500_000, stockRate: null, appliedRate: 30 });
+    await expect(orders.orderable(KIWOOM_REF, "005930", "buy", 0)).rejects.toBeInstanceOf(ApiRequestError);
+    expect(calls).toHaveLength(1);
+  });
+
   test("주문 켜기는 계좌 끝자리가 맞을 때만 서명해 보낸다", async () => {
     const { orders, calls } = harness(() => ok(ACCOUNTS));
     await expect(orders.switchOrders({ enabled: true, confirmAccountTail: "00", keyId: KIS_REF })).rejects.toBeInstanceOf(ApiRequestError);

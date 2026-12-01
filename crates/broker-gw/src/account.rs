@@ -1,5 +1,5 @@
 use contract::SymbolCode;
-use contract::gateway::{AccountBalance, BrokerAccountNo, Holding, OpenOrder, OrderNo, OrderPrice, OrderSide};
+use contract::gateway::{AccountBalance, BrokerAccountNo, BuyingPower, Fill, Holding, OpenOrder, OrderNo, OrderPrice, OrderSide, OrderVenue};
 use serde::Deserialize;
 
 pub const KIWOOM_BALANCE_BODY: &str = r#"{"qry_tp":"2","dmst_stex_tp":"KRX"}"#;
@@ -392,4 +392,250 @@ impl KisOrderAck {
     pub fn order_no(&self) -> Result<OrderNo, Unreadable> {
         order_no(&self.output.odno)
     }
+}
+
+fn non_negative(text: &str) -> Result<u64, Unreadable> {
+    integer(text).map(|value| u64::try_from(value).unwrap_or(0))
+}
+
+fn percent_centi(text: &str) -> Option<u32> {
+    let text = text.trim();
+    let end = text.find(|c: char| !(c.is_ascii_digit() || c == '.')).unwrap_or(text.len());
+    let value = text[..end].parse::<f64>().ok().filter(|value| value.is_finite() && *value >= 0.0)?;
+    u32::try_from((value * 100.0).round() as i64).ok()
+}
+
+pub fn kiwoom_buying_power_body(symbol: &SymbolCode, price: u32) -> String {
+    serde_json::json!({"stk_cd": symbol.as_str(), "uv": price.to_string()}).to_string()
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct KiwoomBuyingPage {
+    #[serde(default)]
+    stk_profa_rt: String,
+    #[serde(default)]
+    profa_rt: String,
+    #[serde(default)]
+    aplc_rt: String,
+    #[serde(default)]
+    min_ord_alow_amt: String,
+    #[serde(default)]
+    min_ord_alowq: String,
+    #[serde(default)]
+    profa_20ord_alow_amt: String,
+    #[serde(default)]
+    profa_20ord_alowq: String,
+    #[serde(default)]
+    profa_30ord_alow_amt: String,
+    #[serde(default)]
+    profa_30ord_alowq: String,
+    #[serde(default)]
+    profa_40ord_alow_amt: String,
+    #[serde(default)]
+    profa_40ord_alowq: String,
+    #[serde(default)]
+    profa_50ord_alow_amt: String,
+    #[serde(default)]
+    profa_50ord_alowq: String,
+    #[serde(default)]
+    profa_60ord_alow_amt: String,
+    #[serde(default)]
+    profa_60ord_alowq: String,
+    #[serde(default)]
+    profa_100ord_alow_amt: String,
+    #[serde(default)]
+    profa_100ord_alowq: String,
+    #[serde(default)]
+    entr: String,
+    #[serde(default)]
+    uncla: String,
+}
+
+impl KiwoomBuyingPage {
+    fn margin_columns(&self, applied_centi: u32) -> Option<(&str, &str)> {
+        Some(match applied_centi {
+            2000 => (&self.profa_20ord_alow_amt, &self.profa_20ord_alowq),
+            3000 => (&self.profa_30ord_alow_amt, &self.profa_30ord_alowq),
+            4000 => (&self.profa_40ord_alow_amt, &self.profa_40ord_alowq),
+            5000 => (&self.profa_50ord_alow_amt, &self.profa_50ord_alowq),
+            6000 => (&self.profa_60ord_alow_amt, &self.profa_60ord_alowq),
+            10000 => (&self.profa_100ord_alow_amt, &self.profa_100ord_alowq),
+            _ => return None,
+        })
+    }
+}
+
+pub fn kiwoom_buying_power(page: &KiwoomBuyingPage) -> Result<BuyingPower, Unreadable> {
+    let applied_rate_centi = percent_centi(&page.aplc_rt);
+    let margin = applied_rate_centi.and_then(|rate| page.margin_columns(rate)).and_then(|(amount, quantity)| Some((non_negative(amount).ok()?, non_negative(quantity).ok()?)));
+    Ok(BuyingPower {
+        cash_won: non_negative(&page.min_ord_alow_amt)?,
+        cash_quantity: non_negative(&page.min_ord_alowq)?,
+        margin_won: margin.map(|(amount, _)| amount),
+        margin_quantity: margin.map(|(_, quantity)| quantity),
+        deposit_won: non_negative(&page.entr)?,
+        unpaid_won: non_negative(&page.uncla)?,
+        stock_rate_centi: percent_centi(&page.stk_profa_rt),
+        account_rate_centi: percent_centi(&page.profa_rt),
+        applied_rate_centi,
+    })
+}
+
+pub const KIS_BUYABLE_ORDER_KIND: &str = "01";
+
+#[derive(Debug, Deserialize, Default)]
+pub struct KisBuyingPage {
+    #[serde(default)]
+    output: KisBuyingOutput,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct KisBuyingOutput {
+    #[serde(default)]
+    ord_psbl_cash: String,
+    #[serde(default)]
+    nrcvb_buy_amt: String,
+    #[serde(default)]
+    nrcvb_buy_qty: String,
+    #[serde(default)]
+    max_buy_amt: String,
+    #[serde(default)]
+    max_buy_qty: String,
+}
+
+pub fn kis_buying_power(page: &KisBuyingPage) -> Result<BuyingPower, Unreadable> {
+    let output = &page.output;
+    let margin = non_negative(&output.max_buy_amt).ok().zip(non_negative(&output.max_buy_qty).ok());
+    Ok(BuyingPower {
+        cash_won: non_negative(&output.nrcvb_buy_amt)?,
+        cash_quantity: non_negative(&output.nrcvb_buy_qty)?,
+        margin_won: margin.map(|(amount, _)| amount),
+        margin_quantity: margin.map(|(_, quantity)| quantity),
+        deposit_won: non_negative(&output.ord_psbl_cash)?,
+        unpaid_won: 0,
+        stock_rate_centi: None,
+        account_rate_centi: None,
+        applied_rate_centi: None,
+    })
+}
+
+fn fill_venue(labels: &[&str]) -> Result<OrderVenue, Unreadable> {
+    for label in labels.iter().map(|label| label.trim()) {
+        match label {
+            "0" | "통합" | "SOR" => return Ok(OrderVenue::Sor),
+            "1" | "KRX" => return Ok(OrderVenue::Krx),
+            "2" | "NXT" => return Ok(OrderVenue::Nxt),
+            _ => {}
+        }
+    }
+    Err(Unreadable("거래소구분"))
+}
+
+fn clock_ms_any(text: &str, now_ms: i64) -> Result<i64, Unreadable> {
+    clock_ms_on_day_of(&text.trim().replace(':', ""), now_ms)
+}
+
+pub fn kiwoom_fills_body(today: &str) -> String {
+    serde_json::json!({"ord_dt": today, "qry_tp": "4", "stk_bond_tp": "1", "sell_tp": "0", "stk_cd": "", "fr_ord_no": "", "dmst_stex_tp": "%"}).to_string()
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct KiwoomFillsPage {
+    #[serde(default)]
+    acnt_ord_cntr_prps_dtl: Vec<KiwoomFillRow>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct KiwoomFillRow {
+    #[serde(default)]
+    ord_no: String,
+    #[serde(default)]
+    stk_cd: String,
+    #[serde(default)]
+    trde_tp: String,
+    #[serde(default)]
+    io_tp_nm: String,
+    #[serde(default)]
+    cntr_qty: String,
+    #[serde(default)]
+    cntr_uv: String,
+    #[serde(default)]
+    ord_tm: String,
+    #[serde(default)]
+    cnfm_tm: String,
+    #[serde(default)]
+    dmst_stex_tp: String,
+}
+
+pub fn kiwoom_fills(pages: &[KiwoomFillsPage], now_ms: i64) -> Result<Vec<Fill>, Unreadable> {
+    let mut fills = Vec::new();
+    for row in pages.iter().flat_map(|page| &page.acnt_ord_cntr_prps_dtl) {
+        let quantity = unsigned(&row.cntr_qty)?;
+        if quantity == 0 {
+            continue;
+        }
+        let time = if row.cnfm_tm.trim().is_empty() { &row.ord_tm } else { &row.cnfm_tm };
+        fills.push(Fill {
+            order_no: order_no(&row.ord_no)?,
+            symbol: stock_code(&row.stk_cd)?,
+            side: side_from_labels(&[&row.io_tp_nm, &row.trde_tp])?,
+            quantity,
+            price: won(&row.cntr_uv)?,
+            filled_at_ms: clock_ms_any(time, now_ms)?,
+            venue: fill_venue(&[&row.dmst_stex_tp])?,
+        });
+    }
+    Ok(fills)
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct KisFillsPage {
+    #[serde(default)]
+    output1: Vec<KisFillRow>,
+    #[serde(default)]
+    pub ctx_area_fk100: String,
+    #[serde(default)]
+    pub ctx_area_nk100: String,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct KisFillRow {
+    #[serde(default)]
+    odno: String,
+    #[serde(default)]
+    pdno: String,
+    #[serde(default)]
+    sll_buy_dvsn_cd: String,
+    #[serde(default)]
+    tot_ccld_qty: String,
+    #[serde(default)]
+    avg_prvs: String,
+    #[serde(default)]
+    ord_tmd: String,
+    #[serde(default, rename = "excg_id_dvsn_Cd", alias = "excg_id_dvsn_cd")]
+    excg_id_dvsn_cd: String,
+}
+
+pub fn kis_fills(pages: &[KisFillsPage], now_ms: i64) -> Result<Vec<Fill>, Unreadable> {
+    let mut fills = Vec::new();
+    for row in pages.iter().flat_map(|page| &page.output1) {
+        let quantity = unsigned(&row.tot_ccld_qty)?;
+        if quantity == 0 {
+            continue;
+        }
+        fills.push(Fill {
+            order_no: order_no(&row.odno)?,
+            symbol: stock_code(&row.pdno)?,
+            side: kis_side(&row.sll_buy_dvsn_cd)?,
+            quantity,
+            price: won(&row.avg_prvs)?,
+            filled_at_ms: clock_ms_any(&row.ord_tmd, now_ms)?,
+            venue: fill_venue(&[&row.excg_id_dvsn_cd]).unwrap_or(OrderVenue::Krx),
+        });
+    }
+    Ok(fills)
+}
+
+pub fn kst_day_text(now_ms: i64) -> String {
+    domain::KstTime::from_unix(now_ms.div_euclid(1000)).kst_date().yyyymmdd()
 }
