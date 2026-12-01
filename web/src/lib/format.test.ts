@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { direction, formatChange, formatDecimal, formatEokAmount, formatPercent, formatPrice, formatVolume, formatWonAmount } from "./format";
+import { direction, formatChange, formatDecimal, formatEokAmount, formatKrwCompact, formatPercent, formatPrice, formatVolume } from "./format";
 
 describe("formatPrice", () => {
   test.each([
@@ -52,15 +52,38 @@ test("direction", () => {
   expect([direction(3), direction(-1), direction(0)]).toEqual(["up", "down", "flat"]);
 });
 
-describe("formatWonAmount", () => {
+describe("formatKrwCompact", () => {
   test.each([
-    [1_130_670_300_000_000, "1,130.67조"],
-    [1e12, "1.00조"],
-    [234_500_000_000, "2,345억"],
-    [100_000_000, "1억"],
-    [9_500, "9,500원"],
-  ])("%d → %s", (won, want) => {
-    expect(formatWonAmount(won)).toBe(want);
+    [0, "0", "0"],
+    [0.004, "0", "0"],
+    [1, "100만", "100만"],
+    [80, "8,000만", "8,000만"],
+    [99, "9,900만", "9,900만"],
+    [99.995, "1.0억", "1.0억"],
+    [100, "1.0억", "1.0억"],
+    [149, "1.5억", "1.5억"],
+    [540, "5.4억", "5.4억"],
+    [996, "10억", "10억"],
+    [1_200, "12억", "12억"],
+    [8_000, "80억", "80억"],
+    [9_950, "100억", "100억"],
+    [80_000, "800억", "800억"],
+    [123_400, "1,234억", "1,234억"],
+    [999_940, "9,999억", "9,999억"],
+    [999_960, "1조", "1.0조"],
+    [1_234_000, "1조 2,340억", "1.2조"],
+    [9_960_000, "9조 9,600억", "10조"],
+    [12_000_000, "12조", "12조"],
+    [1_130_670_000, "1,130조 6,700억", "1,131조"],
+  ])("%d백만원 → full %s · short %s", (millionWon, full, short) => {
+    expect(formatKrwCompact(millionWon, "full")).toBe(full);
+    expect(formatKrwCompact(millionWon, "short")).toBe(short);
+  });
+
+  test("음수는 U+2212 부호를 붙인다", () => {
+    expect(formatKrwCompact(-540, "short")).toBe("−5.4억");
+    expect(formatKrwCompact(-1_234_000, "full")).toBe("−1조 2,340억");
+    expect(formatKrwCompact(-0.001, "full")).toBe("0");
   });
 });
 

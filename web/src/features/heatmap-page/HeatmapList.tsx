@@ -2,7 +2,7 @@ import { type DragEvent, memo, type RefObject, useCallback, useEffect, useMemo, 
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { useSymbolSearch } from "../../api/queries";
-import { formatPercent, formatPrice } from "../../lib/format";
+import { formatKrwCompact, formatPercent, formatPrice } from "../../lib/format";
 import { rateSide } from "../../lib/heat/colors";
 import { MAX_THEME_SYMBOLS } from "../../lib/heatmapThemes";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
@@ -12,7 +12,7 @@ import { ChevronIcon, CloseIcon, ExpandIcon, GripIcon, MoreIcon, PenIcon, PlusIc
 import { Menu, type MenuItem } from "../menu/Menu";
 import { EmptyState } from "../overlay/State";
 import { useSendSymbol } from "../pages/sendSymbol";
-import { boardRows, sortRows, tradedText, type SnapshotRow } from "./arrange";
+import { boardRows, sortRows, type SnapshotRow } from "./arrange";
 import { BreadthBar } from "./HeatmapGroup";
 import type { HeatmapSection } from "./HeatmapPage";
 import { filterThemeRows, normalizeSearchQuery } from "./search";
@@ -92,7 +92,7 @@ export const ListRow = memo(function ListRow({
   const [dragging, setDragging] = useState(false);
   const rateText = rate === null ? "–" : formatPercent(rate);
   const priceText = price === null ? "–" : formatPrice(price, false);
-  const traded = row.tradedMillionWon === null ? "–" : tradedText(row.tradedMillionWon);
+  const traded = row.tradedMillionWon === null ? "–" : formatKrwCompact(row.tradedMillionWon, "short");
   const side = rate === null ? "none" : rateSide(rate);
 
   return (
@@ -588,7 +588,7 @@ const ListGroup = memo(function ListGroup({
           {summary && !renaming && (
             <span className="hm-list-head-meta">
               <BreadthBar summary={summary} />
-              <span className="hm-list-head-traded">{tradedText(summary.tradedMillionWon)}</span>
+              <span className="hm-list-head-traded">{formatKrwCompact(summary.tradedMillionWon, "short")}</span>
             </span>
           )}
           <div className="hm-list-head-actions">

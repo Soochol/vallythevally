@@ -42,18 +42,40 @@ export function formatVolume(v: number): string {
   return int.format(v);
 }
 
-export function formatWonAmount(won: number): string {
-  if (won >= 1e12) return two.format(won / 1e12) + "조";
-  if (won >= 1e8) return int.format(Math.round(won / 1e8)) + "억";
-  return int.format(won) + "원";
-}
-
 export function formatDecimal(x: number): string {
   const rounded = Math.round(x * 100) / 100;
   return (rounded < 0 ? MINUS : "") + two.format(Math.abs(rounded));
 }
 
 const one = new Intl.NumberFormat("ko-KR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+export type KrwCompactMode = "full" | "short";
+
+const MAN_PER_MILLION_WON = 100;
+const MAN_PER_EOK = 10_000;
+const EOK_PER_JO = 10_000;
+
+export function formatKrwCompact(millionWon: number, mode: KrwCompactMode): string {
+  const man = Math.round(Math.abs(millionWon) * MAN_PER_MILLION_WON);
+  if (man === 0) return "0";
+  return (millionWon < 0 ? MINUS : "") + unsignedKrwCompact(man, mode);
+}
+
+function unsignedKrwCompact(man: number, mode: KrwCompactMode): string {
+  if (man < MAN_PER_EOK) return `${int.format(man)}만`;
+  const tenthsOfEok = Math.round((man * 10) / MAN_PER_EOK);
+  if (tenthsOfEok < 100) return `${one.format(tenthsOfEok / 10)}억`;
+  const eok = Math.round(man / MAN_PER_EOK);
+  if (eok < EOK_PER_JO) return `${int.format(eok)}억`;
+  if (mode === "full") {
+    const jo = Math.floor(eok / EOK_PER_JO);
+    const restEok = eok % EOK_PER_JO;
+    return restEok === 0 ? `${int.format(jo)}조` : `${int.format(jo)}조 ${int.format(restEok)}억`;
+  }
+  const tenthsOfJo = Math.round((eok * 10) / EOK_PER_JO);
+  if (tenthsOfJo < 100) return `${one.format(tenthsOfJo / 10)}조`;
+  return `${int.format(Math.round(eok / EOK_PER_JO))}조`;
+}
 
 export function formatMillionWonCompact(millionWon: number): string {
   const absVal = Math.abs(millionWon);
