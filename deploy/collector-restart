@@ -25,11 +25,27 @@ install_verdict_minutes=30
 alert_on_failure=no
 daemon_unit_promoted=no
 
-check_window() {
-    judge="$collector"
+judge_binary() {
     pending_judge="$(readlink -f "$collector" || echo "$collector").next"
-    [ -x "$pending_judge" ] && judge="$pending_judge"
-    "$judge" restart-window --data "${data_dir:-$HOME/vally-data/hoga}" --finalize-allowance-minutes "$allowance" $schedule_args
+    if [ -x "$pending_judge" ]; then
+        printf '%s\n' "$pending_judge"
+    else
+        printf '%s\n' "$collector"
+    fi
+}
+
+check_window() {
+    "$(judge_binary)" restart-window --data "${data_dir:-$HOME/vally-data/hoga}" --finalize-allowance-minutes "$allowance" $schedule_args
+}
+
+check_shared() {
+    shared_keys="${VALLY_KEYS:-$HOME/.config/vally/collector-keys.json}"
+    shared_assignment="${VALLY_SHARED_CONFIG:-$HOME/.config/vally/collector-shared.json}"
+    shared_state="${VALLY_STATE:-$HOME/.local/state/vallythevally/collector}"
+    if ! shared_verdict="$("$(judge_binary)" shared-check --keys "$shared_keys" --shared-config "$shared_assignment" --state "$shared_state" 2>&1)"; then
+        printf '%s\n' "vally-deploy collector-restart: 경고: $shared_verdict" >&2
+    fi
+    return 0
 }
 
 resolve_link() {
@@ -214,7 +230,7 @@ check_stable_seconds() {
 
 case "${1:-}" in
     --validate) check_stable_seconds && check_lock_seconds || exit 2; exit 0 ;;
-    --check) check_window; exit 0 ;;
+    --check) check_window; check_shared; exit 0 ;;
     --promote) check_lock_seconds || exit 2; promote_pending; exit 0 ;;
     --retry-reload) check_lock_seconds || exit 2; retry_reload; exit 0 ;;
     --before-start) check_lock_seconds || exit 2; before_start; exit 0 ;;

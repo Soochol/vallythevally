@@ -36,11 +36,17 @@ impl Sandbox {
     }
 
     fn run_at(&self, date: &str, hour: u32, minute: u32) -> Output {
+        self.run_with(date, hour, minute, &[])
+    }
+
+    fn run_with(&self, date: &str, hour: u32, minute: u32, arguments: &[&str]) -> Output {
         let now = KstTime::from_kst_civil(KstDate::parse_yyyymmdd(date).unwrap(), TimeOfDay::hms(hour, minute, 0).unwrap()).unix();
         let wrapper = self.folder.path().join("stubs/collector");
-        write_executable(&wrapper, &format!("exec '{}' \"$@\" --now {now}\n", env!("CARGO_BIN_EXE_collector")));
+        let binary = env!("CARGO_BIN_EXE_collector");
+        write_executable(&wrapper, &format!("case \"$1\" in restart-window) exec '{binary}' \"$@\" --now {now} ;; *) exec '{binary}' \"$@\" ;; esac\n"));
         let path = format!("{}:{}", self.folder.path().join("stubs").display(), std::env::var("PATH").unwrap());
         Command::new(SCRIPT)
+            .args(arguments)
             .env("PATH", path)
             .env("HOME", self.folder.path())
             .env("VALLY_COLLECTOR_BIN", &wrapper)
@@ -50,6 +56,45 @@ impl Sandbox {
             .output()
             .unwrap()
     }
+}
+
+fn write_rest_keys(home: &Path) {
+    let config = home.join(".config/vally");
+    std::fs::create_dir_all(&config).unwrap();
+    let entry = |name: &str, role: &str| {
+        let app_key = format!("FAKE-APPKEY-{name}");
+        let secret = config.join(format!("{name}.env"));
+        std::fs::write(&secret, format!("VALLY_COLLECTOR_APP_KEY={app_key}\nVALLY_COLLECTOR_APP_SECRET=FAKE-SECRET-VALUE-7777\n")).unwrap();
+        std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(0o600)).unwrap();
+        serde_json::json!({"name": name, "active": true, "role": role, "broker": "kiwoom", "app_key_hash": server::kiwoom::token_file::credential_id(&app_key), "secret_file": secret})
+    };
+    let keys = serde_json::json!({"version": 2, "keys": [entry("collect-01", "collect"), entry("spare-01", "spare"), entry("rest-01", "rest")]});
+    std::fs::write(config.join("collector-keys.json"), keys.to_string()).unwrap();
+}
+
+#[test]
+fn the_check_keeps_its_verdict_and_warns_on_stderr_while_shared_jobs_are_off() {
+    let sandbox = Sandbox::new();
+    write_rest_keys(sandbox.folder.path());
+    let missing = sandbox.run_with("20261124", 23, 0, &["--check"]);
+    assert!(missing.status.success(), "{}", String::from_utf8_lossy(&missing.stderr));
+    let stdout = String::from_utf8_lossy(&missing.stdout);
+    let stderr = String::from_utf8_lossy(&missing.stderr);
+    assert!(stdout.starts_with("now\t") && !stdout.contains("공용"), "판정 출력은 그대로다: {stdout}");
+    assert!(stderr.contains("경고") && stderr.contains("no_file") && stderr.contains("collector-shared.json"), "{stderr}");
+    assert!(sandbox.calls().is_empty(), "검사는 아무것도 재시작하지 않는다: {:?}", sandbox.calls());
+
+    let assignment = sandbox.folder.path().join(".config/vally/collector-shared.json");
+    std::fs::write(&assignment, serde_json::json!({"version": 1, "jobs": {"probe": {"keys": ["rest-01"], "options": {"calls_per_tr": 2}}}}).to_string()).unwrap();
+    let on = sandbox.run_with("20261124", 23, 0, &["--check"]);
+    assert!(on.status.success());
+    assert!(String::from_utf8_lossy(&on.stdout).starts_with("now\t"));
+    assert!(on.stderr.is_empty(), "{}", String::from_utf8_lossy(&on.stderr));
+
+    std::fs::write(&assignment, serde_json::json!({"version": 1, "jobs": {"probe": {"keys": ["collect-01"]}}}).to_string()).unwrap();
+    let wrong = sandbox.run_with("20261124", 23, 0, &["--check"]);
+    assert!(wrong.status.success());
+    assert!(String::from_utf8_lossy(&wrong.stderr).contains("unusable"), "{}", String::from_utf8_lossy(&wrong.stderr));
 }
 
 fn script_path() -> PathBuf {

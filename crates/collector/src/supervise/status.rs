@@ -1,12 +1,12 @@
 use serde::{Deserialize, Serialize};
 use server::collector::wire::{
     CollectorAlert, CollectorKey, CollectorKeyRole, CollectorKeyState, CollectorKeyUsage, CollectorObservationDay, CollectorPhase, CollectorRenamedStock,
-    CollectorRest, CollectorStatus, CollectorStock, CollectorToday, CollectorTrUsage, CollectorUniverseChanges, CollectorVerdict,
+    CollectorRest, CollectorSharedJobs, CollectorSharedJobsOff, CollectorStatus, CollectorStock, CollectorToday, CollectorTrUsage, CollectorUniverseChanges, CollectorVerdict,
 };
 
 use crate::keys::KeyRole;
 use crate::protocol::KeyName;
-use crate::shared::TrMinute;
+use crate::shared::{SharedJobsOff, SharedJobsState, TrMinute};
 use crate::universe::Diff;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -129,6 +129,7 @@ pub enum AlertKind {
     IndexMismatch,
     StageFailed,
     SharedJobMoved,
+    SharedJobsOff,
 }
 
 impl AlertKind {
@@ -145,6 +146,7 @@ impl AlertKind {
             AlertKind::IndexMismatch => "지수 대조 불일치",
             AlertKind::StageFailed => "단계 실패",
             AlertKind::SharedJobMoved => "공용 자료 일 이동",
+            AlertKind::SharedJobsOff => "공용 자료 일 꺼짐",
         }
     }
 
@@ -165,6 +167,7 @@ impl AlertKind {
             AlertKind::IndexMismatch => "index_mismatch",
             AlertKind::StageFailed => "stage_failed",
             AlertKind::SharedJobMoved => "shared_job_moved",
+            AlertKind::SharedJobsOff => "shared_jobs_off",
         }
     }
 }
@@ -199,6 +202,8 @@ pub struct DaemonStatus {
     pub universe_changes: Option<Diff>,
     pub observation_day: Option<ObservationDay>,
     pub alerts: Vec<Alert>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_jobs: Option<SharedJobsState>,
 }
 
 impl DaemonStatus {
@@ -223,7 +228,22 @@ impl DaemonStatus {
             universe_changes: self.universe_changes.as_ref().map(diff_to_wire),
             observation_day: self.observation_day.as_ref().map(ObservationDay::to_wire),
             alerts: self.alerts.iter().map(Alert::to_wire).collect(),
+            shared_jobs: self.shared_jobs.map(shared_jobs_to_wire),
         }
+    }
+}
+
+fn shared_jobs_to_wire(state: SharedJobsState) -> CollectorSharedJobs {
+    match state {
+        SharedJobsState::On { jobs } => CollectorSharedJobs::On { jobs: usize_to_u32(jobs) },
+        SharedJobsState::Off { reason } => CollectorSharedJobs::Off {
+            reason: match reason {
+                SharedJobsOff::NoFile => CollectorSharedJobsOff::NoFile,
+                SharedJobsOff::Unusable => CollectorSharedJobsOff::Unusable,
+                SharedJobsOff::NoRestKeys => CollectorSharedJobsOff::NoRestKeys,
+                SharedJobsOff::NoJobs => CollectorSharedJobsOff::NoJobs,
+            },
+        },
     }
 }
 

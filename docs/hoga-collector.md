@@ -720,7 +720,7 @@ SIGTERM·SIGINT나 종료 시각(`end_at`, 기본 20:05 KST, 계획 파일의 �
 
 ### 데몬이 하는 일
 
-- 07:35 계획 때 키 배정표를 다시 읽는다([형식](collector-shared-data.md#키-배정표)). `--shared-config` 파일이 없으면 이 절의 모든 일이 꺼져 있다.
+- 뜰 때와 07:35 계획 때 키 배정표를 읽는다([형식](collector-shared-data.md#키-배정표)). 배정표가 없거나 쓸 수 없으면 이 절의 모든 일이 꺼져 있고, 상태 API `shared_jobs`가 그 이유를 보인다. `--shared-config`로 준 파일이 없거나, 읽지 못하거나, 활성 `rest` 키가 없으면 로그·상태 API·텔레그램으로 경고한다.
 - 07:55 자식 띄우기 때 배정표에 든 `rest` 키마다 `collector shared --child --key <이름> --broker <kiwoom|kis> --data <폴더> --shared <폴더> [--total-per-second N]` 하나를 띄운다. 환경변수는 `collect` 자식과 같게 비우고 일부만 넘긴다. 수집 계획과 `collect` 자식에는 `rest` 키가 들지 않는다. 같은 `Settings`(`heartbeat_timeout`, `restart_delays`, `restart_limit`, `shutdown_grace`, 종료 시각)를 쓴다. 자식에는 `PR_SET_PDEATHSIG`를 건다.
 - 토큰은 데몬이 발급한다. 키움 키는 `KeyTokens`(키 잠금과 토큰 파일), 한투 키는 `server::kis::KisAuth`와 키별 토큰 파일(`Daemon::with_shared_jobs`로 한투 transport를 준다)이다. `hello`가 오면 `token`을 stdin으로 보내고 그 뒤에 `assign`을 보낸다. 자식은 키·시크릿을 알지 못하고 발급하지도 않는다. 토큰이 무효가 되면(`token_invalid`, 만료 가까움) 데몬이 다시 발급해 새 `token`을 보낸다.
 - 자식이 하트비트를 잃거나 끝나면 `collect` 자식과 같은 간격과 한도로 다시 띄운다. 한도를 넘거나 키가 막히면(8050 등) 그 키를 멈춤으로 하고 그 키가 맡던 일을 배정표에서 같은 일의 남은 키들에 다시 나눠 `assign`을 새로 보낸다. 사건 기록에 `key_stopped`와 `shared_job_moved`를 남기고 상태 API에 `shared_job_moved` 경보를 낸다.

@@ -14,7 +14,8 @@ use crate::collect::child::is_loopback_ws;
 use crate::collect::config::{Variables, default_state_folder, process_variables};
 use crate::collect::start::{KIWOOM_BASE_URL, forward_termination_signals, init_logging};
 use crate::finalize::RetentionSettings;
-use crate::keys::KeyList;
+use crate::keys::{KeyList, KeyRole};
+use crate::shared::{AssignmentPath, AssignmentStore, SharedJobsState};
 
 mod api;
 mod child_slot;
@@ -190,6 +191,57 @@ fn default_shared_config_path(variables: &Variables) -> Result<PathBuf, String> 
     }
 }
 
+fn shared_config_path(arguments: &Arguments, process: &Variables) -> Result<AssignmentPath, String> {
+    match arguments.value("shared-config") {
+        Some(path) => Ok(AssignmentPath::Given(PathBuf::from(path))),
+        None => default_shared_config_path(process).map(AssignmentPath::Default),
+    }
+}
+
+const SHARED_CHECK_SPEC: ArgSpec = ArgSpec { value_options: &["keys", "state", "shared-config"], flag_options: &[] };
+
+pub fn run_shared_check(raw_arguments: &[String]) -> ExitCode {
+    let arguments = match Arguments::parse(raw_arguments, &SHARED_CHECK_SPEC) {
+        Ok(arguments) => arguments,
+        Err(error) => return usage_error(error),
+    };
+    let Some(keys_path) = arguments.value("keys").map(PathBuf::from) else {
+        return usage_error("--keys <키 목록 설정 파일>이 필요합니다");
+    };
+    let process = process_variables();
+    let state_folder = match arguments.value("state") {
+        Some(folder) => PathBuf::from(folder),
+        None => match default_state_folder(&process) {
+            Ok(folder) => folder,
+            Err(error) => return usage_error(error),
+        },
+    };
+    let shared_config = match shared_config_path(&arguments, &process) {
+        Ok(path) => path,
+        Err(message) => return usage_error(message),
+    };
+    let keys = match KeyList::load(&keys_path, &state_folder, &process) {
+        Ok(keys) => keys,
+        Err(error) => return usage_error(format_args!("키 목록을 읽지 못해 공용 자료 일을 판정하지 못했습니다: {error}")),
+    };
+    let rest_keys: Vec<_> = keys.active.into_iter().filter(|key| key.identity.role == KeyRole::Rest).collect();
+    let check = AssignmentStore::check_only(shared_config, &rest_keys);
+    match (check.state, check.warning) {
+        (SharedJobsState::On { jobs }, _) => {
+            println!("공용 자료 일 켜짐: 일 {jobs}개");
+            ExitCode::SUCCESS
+        }
+        (SharedJobsState::Off { reason }, None) => {
+            println!("공용 자료 일 꺼짐({}): 켜려면 docs/collector-shared-data.md의 키 배정표를 둡니다", reason.wire_name());
+            ExitCode::SUCCESS
+        }
+        (SharedJobsState::Off { reason }, Some(warning)) => {
+            println!("공용 자료 일 꺼짐({}): {warning}", reason.wire_name());
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn load_telegram(arguments: &Arguments, process: &Variables) -> Result<Option<Telegram>, String> {
     let default = || process.get("HOME").filter(|home| !home.is_empty()).map(|home| default_telegram_path(std::path::Path::new(home)));
     let Some(path) = arguments.value("telegram").map(PathBuf::from).or_else(default) else { return Ok(None) };
@@ -223,12 +275,9 @@ fn run_daemon(arguments: &Arguments, keys_path: &std::path::Path) -> ExitCode {
         Ok(keys) => keys,
         Err(error) => return usage_error(error),
     };
-    let shared_config = match arguments.value("shared-config") {
-        Some(path) => PathBuf::from(path),
-        None => match default_shared_config_path(&process) {
-            Ok(path) => path,
-            Err(message) => return usage_error(message),
-        },
+    let shared_config = match shared_config_path(arguments, &process) {
+        Ok(path) => path,
+        Err(message) => return usage_error(message),
     };
     let shared_dir = arguments.value("shared").map_or_else(|| data_dir.join("shared"), PathBuf::from);
     let holiday_key_path = match arguments.value("holiday-key") {

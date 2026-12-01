@@ -6,6 +6,7 @@ use tokio::sync::watch;
 
 use crate::supervise::journal::kst_stamp;
 use crate::supervise::telegram::{AlertTelegram, market_observation, market_phase};
+use crate::shared::{SharedJobsCheck, SharedJobsState};
 use crate::supervise::shared::SharedReport;
 use crate::supervise::status::{Alert, AlertKind, DaemonStatus, DayPhase, ObservationDay};
 use crate::universe::Diff;
@@ -23,6 +24,8 @@ pub(super) struct Reporter {
     own_alerts: Vec<Alert>,
     supervised: Option<DaemonStatus>,
     shared: SharedReport,
+    shared_jobs: Option<SharedJobsState>,
+    shared_jobs_warning: Option<Alert>,
     announced_shared: Vec<Alert>,
     telegram: Option<AlertTelegram>,
     announced_supervised: Vec<Alert>,
@@ -32,7 +35,7 @@ pub(super) struct Reporter {
 impl Reporter {
     pub(super) fn new(clock: Clock, data_dir: PathBuf, date: u32) -> Reporter {
         let sender = watch::channel(DaemonStatus { date, phase: DayPhase::OffHours, ..DaemonStatus::default() }).0;
-        Reporter { sender, clock, data_dir, date, phase: DayPhase::OffHours, universe_changes: None, observation_day: None, own_alerts: Vec::new(), supervised: None, shared: SharedReport::default(), announced_shared: Vec::new(), telegram: None, announced_supervised: Vec::new(), notes_flushed: false }
+        Reporter { sender, clock, data_dir, date, phase: DayPhase::OffHours, universe_changes: None, observation_day: None, own_alerts: Vec::new(), supervised: None, shared: SharedReport::default(), shared_jobs: None, shared_jobs_warning: None, announced_shared: Vec::new(), telegram: None, announced_supervised: Vec::new(), notes_flushed: false }
     }
 
     pub(super) fn use_telegram(&mut self, telegram: Option<AlertTelegram>) {
@@ -150,6 +153,21 @@ impl Reporter {
         self.publish();
     }
 
+    pub(super) fn shared_jobs(&mut self, check: SharedJobsCheck) {
+        self.shared_jobs = Some(check.state);
+        self.shared_jobs_warning = check.warning.map(|message| {
+            tracing::warn!(%message, "공용 자료 일 꺼짐");
+            Alert { at: kst_stamp(self.clock.now()), kind: AlertKind::SharedJobsOff, message }
+        });
+        if let Some(telegram) = &self.telegram {
+            match &self.shared_jobs_warning {
+                Some(warning) => telegram.alert(self.market_context(), warning),
+                None => telegram.resolve_shared_jobs(self.market_context()),
+            }
+        }
+        self.publish();
+    }
+
     pub(super) fn alert(&mut self, kind: AlertKind, message: String) {
         tracing::warn!(?kind, %message, "데몬 경보");
         let alert = Alert { at: kst_stamp(self.clock.now()), kind, message };
@@ -168,6 +186,7 @@ impl Reporter {
         let mut keys = keys;
         keys.extend(self.shared.keys.iter().cloned());
         let mut alerts = self.own_alerts.clone();
+        alerts.extend(self.shared_jobs_warning.iter().cloned());
         alerts.extend(supervised_alerts);
         alerts.extend(self.shared.alerts.iter().cloned());
         alerts.sort_by(|first, second| first.at.cmp(&second.at));
@@ -181,6 +200,7 @@ impl Reporter {
             universe_changes: self.universe_changes.clone(),
             observation_day: self.observation_day.clone(),
             alerts,
+            shared_jobs: self.shared_jobs,
         };
         self.sender.send_if_modified(|current| {
             let changed = *current != status;

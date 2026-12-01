@@ -35,7 +35,18 @@
 
 ## 키 배정표
 
-데몬이 어느 `rest` 키가 어느 일을 받을지 정하는 설정 파일이다(`collector supervise --shared-config <경로>`, 기본 `~/.config/vally/collector-shared.json`). 데몬은 매일 07:35 계획 때 다시 읽는다. 읽지 못하거나 검사에 걸리면 직전에 읽은 배정(직전 사본은 `<--data>/plan/shared-assignment.last.json`)을 쓰고 상태 API에 `stage_failed` 경보를 낸다. 직전 배정도 없으면 공용 자료 일을 돌리지 않고 경보한다. 파일이 없으면 경보 없이 공용 자료 일을 돌리지 않는다(이 기능을 쓰지 않는 지금 동작). 바뀐 배정은 다음 관측일 자식부터 쓴다. 장중에는 읽지 않는다.
+데몬이 어느 `rest` 키가 어느 일을 받을지 정하는 설정 파일이다(`collector supervise --shared-config <경로>`, 기본 `~/.config/vally/collector-shared.json`). 데몬은 뜰 때와 매일 07:35 계획 때 읽는다. 읽지 못하거나 검사에 걸리면 직전에 읽은 배정(직전 사본은 `<--data>/plan/shared-assignment.last.json`)을 쓰고 상태 API에 `stage_failed` 경보를 낸다. 바뀐 배정은 다음 관측일 자식부터 쓴다. 장중에는 읽지 않는다.
+
+공용 자료 일이 꺼져 있으면 상태 API의 `shared_jobs`가 `{"state": "off", "reason": …}`로 그 이유를 보인다([상태 API](collector-status-api.md)). 아래 셋은 설정을 빠뜨린 것이므로 경고한다. 데몬 로그에 한 줄, 꺼져 있는 동안 상태 API `alerts`에 `shared_jobs_off` 한 줄을 남기고, 텔레그램은 처음 꺼질 때 한 번 보낸다. 날이 바뀌거나 데몬이 다시 떠도 같은 경고를 다시 보내지 않는다. 다시 켜지면 복구 알림을 한 번 보낸다.
+
+| `reason` | 뜻 | 경고 |
+|---|---|---|
+| `no_file` | 파일이 없다 | `--shared-config`로 경로를 준 때만. systemd 유닛(`vally-collector.service`)은 늘 준다. 기본 경로를 쓰는 손 실행은 지금처럼 조용히 끈다 |
+| `unusable` | 읽지 못했거나 검사에 걸렸고 직전 배정도 없다 | 늘 |
+| `no_rest_keys` | 파일은 있으나 키 목록에 활성 `rest` 키가 없어 배정할 수 없다(키 목록 형식 버전 1에는 `rest` 키가 없다) | 늘 |
+| `no_jobs` | 파일의 `jobs`가 비어 있다. 일부러 끈 것으로 본다 | 없음 |
+
+배포 검사도 같은 판정을 쓴다. `collector shared-check --keys <키 목록> [--shared-config <경로>] [--state <폴더>]`가 배정표와 키 목록을 읽고 켜졌으면 `공용 자료 일 켜짐: 일 N개`, 꺼졌으면 `공용 자료 일 꺼짐(<reason>): …` 한 줄을 낸다. 경고할 때만 종료 코드 1이고, 직전 사본은 읽지도 쓰지도 않는다. `collector-restart --check`(설치 단계가 부르는 판정)는 판정 줄 뒤에 이것을 불러 경고를 stderr에 한 줄로 남긴다. 판정 결과와 종료 코드는 바꾸지 않는다. 실시간 수집의 배포를 공용 자료 설정 때문에 막지 않기 위해서다. 경로는 유닛과 같은 `VALLY_KEYS`·`VALLY_SHARED_CONFIG`·`VALLY_STATE`(기본 `~/.config/vally/collector-keys.json`, `~/.config/vally/collector-shared.json`, `~/.local/state/vallythevally/collector`)다.
 
 ```json
 {"version": 1,

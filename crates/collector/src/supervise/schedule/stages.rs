@@ -159,11 +159,11 @@ impl Daemon {
     pub(super) fn reload_shared_assignment(&mut self) {
         let Some(shared) = &mut self.shared else { return };
         let outcome = shared.store.reload(&self.rest_keys);
-        match outcome {
-            Reload::NoFile | Reload::Loaded => {}
-            Reload::KeptPrevious(error) => self.reporter.alert(AlertKind::StageFailed, format!("키 배정표를 읽지 못해 전날 배정을 씁니다: {error}")),
-            Reload::Unusable(error) => self.reporter.alert(AlertKind::StageFailed, format!("키 배정표를 읽지 못해 공용 자료 일을 돌리지 않습니다: {error}")),
+        let check = shared.store.check(&outcome, &self.rest_keys);
+        if let Reload::KeptPrevious(error) = outcome {
+            self.reporter.alert(AlertKind::StageFailed, format!("키 배정표를 읽지 못해 전날 배정을 씁니다: {error}"));
         }
+        self.reporter.shared_jobs(check);
     }
 
     fn start_shared(&mut self, day: &DayRun, settings: &Settings) -> Option<SharedSupervisor> {

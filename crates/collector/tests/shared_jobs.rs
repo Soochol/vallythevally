@@ -11,7 +11,7 @@ use collector::keys::{ActiveKey, KeyIdentity, KeyList, KeyRole, KeysError};
 use collector::protocol::{Command, Event, KeyName};
 use collector::shared::child::{SharedParts, run_shared};
 use collector::shared::{
-    AssignedJob, Assignment, AssignmentError, AssignmentStore, JobCall, JobFuture, JobLoop, JobName, JobWindow, LimitEvidence, LoopStats, Market, Reload, SharedJob, Slice, UsageLog, UsageMinute,
+    AssignedJob, Assignment, AssignmentError, AssignmentPath, AssignmentStore, SharedJobsCheck, SharedJobsOff, SharedJobsState, JobCall, JobFuture, JobLoop, JobName, JobWindow, LimitEvidence, LoopStats, Market, Reload, SharedJob, Slice, UsageLog, UsageMinute,
     judge_limit, usage_path,
 };
 use collector::supervise::{
@@ -257,7 +257,7 @@ fn reloading_follows_the_file_and_falls_back_to_the_previous_assignment_with_the
     let keys = rest_keys(folder.path());
     let path = folder.path().join("collector-shared.json");
     let data = folder.path().join("data");
-    let mut store = AssignmentStore::new(path.clone(), &data);
+    let mut store = AssignmentStore::new(AssignmentPath::Given(path.clone()), &data);
     assert_eq!(store.reload(&keys), Reload::NoFile, "파일이 없으면 공용 자료 일을 돌리지 않는다");
     assert!(store.current().is_none());
 
@@ -278,7 +278,7 @@ fn reloading_follows_the_file_and_falls_back_to_the_previous_assignment_with_the
     std::fs::write(&path, assignment_text(json!({"probe": {"keys": ["collect-01"], "period_secs": 5}}))).unwrap();
     assert!(matches!(store.reload(&keys), Reload::KeptPrevious(AssignmentError::NotRestKey { .. })), "검사에 걸린 파일도 읽지 못한 것과 같다");
 
-    let mut restarted = AssignmentStore::new(path.clone(), &data);
+    let mut restarted = AssignmentStore::new(AssignmentPath::Given(path.clone()), &data);
     let Reload::KeptPrevious(_) = restarted.reload(&keys) else { panic!("데몬이 다시 떠도 직전에 쓴 배정을 쓴다") };
     assert_eq!(restarted.current().unwrap().jobs_of(&BTreeSet::new())[&name_of("rest-02")][0].period_secs, 45);
 
@@ -287,7 +287,7 @@ fn reloading_follows_the_file_and_falls_back_to_the_previous_assignment_with_the
     assert!(store.current().is_none());
 
     let empty = tempfile::tempdir().unwrap();
-    let mut fresh = AssignmentStore::new(path.clone(), empty.path());
+    let mut fresh = AssignmentStore::new(AssignmentPath::Given(path.clone()), empty.path());
     std::fs::write(&path, "{ 깨진 파일").unwrap();
     assert!(matches!(fresh.reload(&keys), Reload::Unusable(_)), "전날 배정도 없으면 일을 돌리지 않는다");
 }
@@ -1107,6 +1107,10 @@ fn universe_file(date: u32) -> String {
 }
 
 fn start_day(with_shared: bool, prepare: impl FnOnce(&Path, &Path)) -> DayHarness {
+    start_day_with(with_shared.then_some(AssignmentPath::Given), prepare)
+}
+
+fn start_day_with(shared_path: Option<fn(PathBuf) -> AssignmentPath>, prepare: impl FnOnce(&Path, &Path)) -> DayHarness {
     let folder = tempfile::tempdir().unwrap();
     let data = folder.path().join("data");
     std::fs::create_dir_all(data.join("universe")).unwrap();
@@ -1125,7 +1129,10 @@ fn start_day(with_shared: bool, prepare: impl FnOnce(&Path, &Path)) -> DayHarnes
         DaemonInjected { launcher: launcher.clone(), transport: kiwoom, holidays: Arc::new(NoHolidays), finalizer: Arc::new(NoFinalize), clock: clock.clone() },
     )
     .unwrap_or_else(|error| panic!("시작하지 못했다: {error}"));
-    let daemon = if with_shared { daemon.with_shared_jobs(SharedJobs { assignment_path: config, kis_transport: None }) } else { daemon };
+    let daemon = match shared_path {
+        Some(path_of) => daemon.with_shared_jobs(SharedJobs { assignment_path: path_of(config), kis_transport: None }),
+        None => daemon,
+    };
     let status = daemon.status();
     let (stop, shutdown) = watch::channel(false);
     let done = tokio::spawn(daemon.run(shutdown));
@@ -1180,17 +1187,19 @@ async fn an_unreadable_assignment_with_no_previous_one_runs_no_shared_job_and_al
     let day = start_day(true, |config, _| std::fs::write(config, "{ 깨진 파일").unwrap());
     day.until(at(7, 58, 0)).await;
     assert!(day.launcher.shared_keys().is_empty());
-    assert!(day.status_now().alerts.iter().any(|alert| alert.kind == AlertKind::StageFailed && alert.message.contains("공용 자료 일을 돌리지 않습니다")));
+    assert!(day.status_now().alerts.iter().any(|alert| alert.kind == AlertKind::SharedJobsOff && alert.message.contains("공용 자료 일을 돌리지 않습니다")));
+    assert_eq!(day.status_now().shared_jobs, Some(SharedJobsState::Off { reason: SharedJobsOff::Unusable }));
     assert_eq!(day.launcher.collect.lock().unwrap().len(), 3, "수집은 그대로 돈다");
     day.finish().await;
 }
 
 #[tokio::test(start_paused = true)]
-async fn without_an_assignment_file_no_shared_child_starts_and_nothing_is_alerted() {
-    let day = start_day(true, |_, _| {});
+async fn without_an_assignment_file_at_the_default_path_no_shared_child_starts_and_nothing_is_alerted() {
+    let day = start_day_with(Some(AssignmentPath::Default), |_, _| {});
     day.until(at(7, 58, 0)).await;
     assert!(day.launcher.shared_keys().is_empty());
-    assert!(day.status_now().alerts.iter().all(|alert| alert.kind != AlertKind::StageFailed), "{:?}", day.status_now().alerts);
+    assert!(day.status_now().alerts.iter().all(|alert| !matches!(alert.kind, AlertKind::StageFailed | AlertKind::SharedJobsOff)), "{:?}", day.status_now().alerts);
+    assert_eq!(day.status_now().shared_jobs, Some(SharedJobsState::Off { reason: SharedJobsOff::NoFile }));
     assert_eq!(day.launcher.collect.lock().unwrap().len(), 3);
     day.finish().await;
 
@@ -1198,6 +1207,49 @@ async fn without_an_assignment_file_no_shared_child_starts_and_nothing_is_alerte
     off.until(at(7, 58, 0)).await;
     assert!(off.launcher.shared_keys().is_empty(), "배정표 설정을 켜지 않으면 파일이 있어도 돌리지 않는다");
     off.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_given_assignment_path_without_the_file_warns_at_start_and_turns_on_when_the_file_arrives_before_the_plan() {
+    let day = start_day(true, |_, _| {});
+    day.until(at(7, 1, 0)).await;
+    let status = day.status_now();
+    assert_eq!(status.shared_jobs, Some(SharedJobsState::Off { reason: SharedJobsOff::NoFile }));
+    let warning = status.alerts.iter().find(|alert| alert.kind == AlertKind::SharedJobsOff).expect("시작하자마자 경고한다");
+    assert!(warning.message.contains("collector-shared.json") && warning.message.contains("시장 개요"), "{}", warning.message);
+    write_assignment(&day.shared_config(), "rest-01", 30);
+    day.until(at(7, 58, 0)).await;
+    assert_eq!(day.status_now().shared_jobs, Some(SharedJobsState::On { jobs: 1 }));
+    assert_eq!(day.launcher.shared_keys(), ["rest-01"]);
+    day.finish().await;
+}
+
+#[test]
+fn checking_only_tells_why_shared_jobs_are_off_and_warns_unless_the_default_path_is_simply_absent() {
+    let folder = tempfile::tempdir().unwrap();
+    let keys = rest_keys(folder.path());
+    let path = folder.path().join("collector-shared.json");
+    let given = || AssignmentPath::Given(path.clone());
+    let check = AssignmentStore::check_only(given(), &keys);
+    assert_eq!(check.state, SharedJobsState::Off { reason: SharedJobsOff::NoFile });
+    assert!(check.warning.unwrap().contains("collector-shared.json"));
+    let check = AssignmentStore::check_only(AssignmentPath::Default(path.clone()), &keys);
+    assert_eq!((check.state, check.warning), (SharedJobsState::Off { reason: SharedJobsOff::NoFile }, None));
+
+    std::fs::write(&path, assignment_text(Value::Null)).unwrap();
+    assert_eq!(AssignmentStore::check_only(given(), &keys), SharedJobsCheck { state: SharedJobsState::On { jobs: 1 }, warning: None });
+    let check = AssignmentStore::check_only(given(), &[]);
+    assert_eq!(check.state, SharedJobsState::Off { reason: SharedJobsOff::NoRestKeys });
+    assert!(check.warning.unwrap().contains("rest 역할 키가 없어"));
+
+    std::fs::write(&path, "{ 깨진 파일").unwrap();
+    let check = AssignmentStore::check_only(given(), &keys);
+    assert_eq!(check.state, SharedJobsState::Off { reason: SharedJobsOff::Unusable });
+    assert!(check.warning.is_some());
+
+    std::fs::write(&path, json!({"version": 1, "jobs": {}}).to_string()).unwrap();
+    assert_eq!(AssignmentStore::check_only(given(), &keys), SharedJobsCheck { state: SharedJobsState::Off { reason: SharedJobsOff::NoJobs }, warning: None });
+    assert!(!folder.path().join("plan").exists(), "검사만 할 때는 직전 배정표 사본을 쓰지 않는다");
 }
 
 #[test]
