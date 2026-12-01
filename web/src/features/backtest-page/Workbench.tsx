@@ -1,7 +1,7 @@
 import { useRef, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import type { BacktestMetrics } from "../../api/generated/BacktestMetrics";
 import { metricSheet } from "./compare";
-import { clampSplit, SPLIT_STEP, type Check, type Mode, type NarrowView } from "./workbench";
+import { clampSplit, SPLIT_PERCENT, SPLIT_STEP, type Check, type Mode, type NarrowView } from "./workbench";
 
 interface TabBarProps<T extends string> {
   label: string;
@@ -9,18 +9,30 @@ interface TabBarProps<T extends string> {
   tabs: ReadonlyArray<{ id: T; label: ReactNode }>;
   active: T;
   onPick: (id: T) => void;
-  className?: string;
 }
 
-export const tabId = (prefix: string, id: string) => `${prefix}-tab-${id}`;
-export const panelId = (prefix: string, id: string) => `${prefix}-panel-${id}`;
+const tabId = (prefix: string, id: string) => `${prefix}-tab-${id}`;
+const panelId = (prefix: string, id: string) => `${prefix}-panel-${id}`;
 
-export function TabBar<T extends string>({ label, idPrefix, tabs, active, onPick, className }: TabBarProps<T>) {
+function nextTab(key: string, at: number, count: number): number | null {
+  switch (key) {
+    case "Home":
+      return 0;
+    case "End":
+      return count - 1;
+    case "ArrowRight":
+      return (at + 1) % count;
+    case "ArrowLeft":
+      return (at - 1 + count) % count;
+    default:
+      return null;
+  }
+}
+
+export function TabBar<T extends string>({ label, idPrefix, tabs, active, onPick }: TabBarProps<T>) {
   const refs = useRef(new Map<T, HTMLButtonElement>());
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
-    const steps: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1 };
-    const at = tabs.findIndex((tab) => tab.id === active);
-    const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : steps[event.key] === undefined ? null : (at + steps[event.key]! + tabs.length) % tabs.length;
+    const next = nextTab(event.key, tabs.findIndex((tab) => tab.id === active), tabs.length);
     if (next === null) return;
     event.preventDefault();
     const id = tabs[next]!.id;
@@ -28,7 +40,7 @@ export function TabBar<T extends string>({ label, idPrefix, tabs, active, onPick
     refs.current.get(id)?.focus();
   };
   return (
-    <div role="tablist" aria-label={label} className={`bt-tabs ${className ?? ""}`} onKeyDown={move}>
+    <div role="tablist" aria-label={label} className="bt-tabs" onKeyDown={move}>
       {tabs.map((tab) => (
         <button
           key={tab.id}
@@ -96,8 +108,8 @@ export function Splitter({ split, container, onSplit }: { split: number; contain
       role="separator"
       aria-orientation="vertical"
       aria-label="코드와 결과 경계"
-      aria-valuemin={25}
-      aria-valuemax={70}
+      aria-valuemin={SPLIT_PERCENT.min}
+      aria-valuemax={SPLIT_PERCENT.max}
       aria-valuenow={Math.round(split * 100)}
       tabIndex={0}
       onPointerDown={(event) => {
@@ -111,10 +123,9 @@ export function Splitter({ split, container, onSplit }: { split: number; contain
         if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
       }}
       onKeyDown={(event) => {
-        const step = event.key === "ArrowLeft" ? -SPLIT_STEP : event.key === "ArrowRight" ? SPLIT_STEP : 0;
-        if (step === 0) return;
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
         event.preventDefault();
-        onSplit(clampSplit(split + step));
+        onSplit(clampSplit(split + (event.key === "ArrowLeft" ? -SPLIT_STEP : SPLIT_STEP)));
       }}
     />
   );

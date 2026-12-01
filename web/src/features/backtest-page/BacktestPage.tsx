@@ -20,7 +20,7 @@ import { MinutePanel } from "./minute/MinutePanel";
 import { kstToday, parseCodes, planMinute } from "./minute/limits";
 import { useMinuteRun } from "./minute/useMinuteRun";
 import { CheckList, MetricSheet, ModeSwitch, Splitter, TabBar, TabPanel, ViewSwitch } from "./Workbench";
-import { checksOf, isModeToggle, PARAMS_IN_STRIP, WIDE_MIN, readLayout, resultTabs, editorTabAfter, writeLayout, type EditorTab, type Layout, type NarrowView, type ResultTab } from "./workbench";
+import { BADGE_LABEL, checksOf, illusionGap, isModeToggle, PARAMS_IN_STRIP, WIDE_MIN, readLayout, resultTabs, editorTabAfter, writeLayout, type EditorTab, type Layout, type NarrowView, type ResultTab } from "./workbench";
 import "./backtestPage.css";
 
 const percent = (value: number | null | undefined, digits = 1) => (value === null || value === undefined || !Number.isFinite(value) ? "—" : `${(value * 100).toFixed(digits)}%`);
@@ -353,9 +353,7 @@ function EquityChart({ result, pinned }: { result: BacktestResult; pinned: Pinne
   const lines = polyline(values, x, yy);
   const pinLines = polyline(pinValues, x, yy);
   const ghostLines = polyline(ghostValues, x, yy);
-  const ghostEnd = ghostKnown.at(-1);
-  const realEnd = values.filter((v): v is number => v !== null).at(-1);
-  const illusion = ghostEnd !== undefined && realEnd !== undefined ? ghostEnd - realEnd : null;
+  const illusion = illusionGap(result);
   const dx = (i: number) => (i / (points.length - 1)) * CHART_W;
   const deepest = Math.max(...points.map((p) => p.drawdown), 0.0001);
   const dd = points.map((p, i) => `${dx(i).toFixed(1)},${((p.drawdown / deepest) * DRAWDOWN_H).toFixed(1)}`).join(" ");
@@ -440,7 +438,6 @@ function ComparePanel({ pinned, result, onUnpin }: { pinned: Pinned; result: Bac
   );
 }
 
-const BADGE_LABEL: Record<BacktestResult["badges"][number]["kind"], string> = { approximate: "근사", range: "범위", missing: "자료 없음" };
 
 function Status({ phase, result, cached, failure }: { phase: string; result: BacktestResult | null; cached: boolean; failure: string | null }) {
   if (phase === "failed" && failure) return <p className="bt-banner bt-banner-danger" role="alert">{failure}</p>;
@@ -643,7 +640,7 @@ export function BacktestPage() {
                     코드에 오류가 있어 마지막으로 통과한 결과를 보여 주는 중입니다
                   </p>
                 )}
-                <TabBar label="결과 보기" idPrefix="bt-result" className="bt-result-tabs" tabs={resultTabs(minute)} active={resultTab} onPick={setResultTab} />
+                <TabBar label="결과 보기" idPrefix="bt-result" tabs={resultTabs(minute)} active={resultTab} onPick={setResultTab} />
                 <div className="bt-result" data-stale={stale ? "" : undefined}>
                   <TabPanel idPrefix="bt-result" id="overview" active={resultTab === "overview"}>
                     {result ? (

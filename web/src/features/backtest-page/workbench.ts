@@ -10,9 +10,10 @@ export interface Layout {
   split: number;
 }
 
-export const SPLIT_MIN = 0.25;
-export const SPLIT_MAX = 0.7;
+const SPLIT_MIN = 0.25;
+const SPLIT_MAX = 0.7;
 export const SPLIT_STEP = 0.02;
+export const SPLIT_PERCENT = { min: Math.round(SPLIT_MIN * 100), max: Math.round(SPLIT_MAX * 100) };
 export const DEFAULT_LAYOUT: Layout = { mode: "write", split: 0.44 };
 export const PARAMS_IN_STRIP = 4;
 
@@ -73,9 +74,9 @@ export interface Check {
   text: string;
 }
 
-const BADGE_LABEL: Record<BacktestResult["badges"][number]["kind"], string> = { approximate: "근사", range: "범위", missing: "자료 없음" };
+export const BADGE_LABEL: Record<BacktestResult["badges"][number]["kind"], string> = { approximate: "근사", range: "범위", missing: "자료 없음" };
 
-export const FEW_TRADES = 30;
+const FEW_TRADES = 30;
 
 export function illusionGap(result: BacktestResult): number | null {
   const ghostEnd = result.ghost.at(-1);
