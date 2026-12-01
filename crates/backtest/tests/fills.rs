@@ -165,3 +165,28 @@ fn a_sale_pays_the_statutory_tax_unless_costs_names_a_tax() {
     assert!((received(2024, "costs(commission=0, slippage=0, tax=0.5)\n") - quantity * 110.0 * (1.0 - 0.005)).abs() < 1e-6, "tax=를 쓰면 그 값으로 덮어쓴다");
     assert!((received(2024, "costs(commission=0, slippage=0, tax=0)\n") - quantity * 110.0).abs() < 1e-6);
 }
+
+#[test]
+fn a_kst_bar_time_becomes_a_date_with_its_minute_and_shows_the_time() {
+    let at = |text: &str| Date::from_unix_kst(text.parse::<i64>().unwrap()).unwrap();
+    let nine = at("1704153600");
+    assert_eq!((nine.to_string(), nine.minute_of_day()), ("2024-01-02 09:00".to_string(), 540));
+    assert_eq!(nine.day_only().to_string(), "2024-01-02");
+    assert_eq!(Date::from_unix_kst(1_704_121_200).unwrap().to_string(), "2024-01-02", "KST 자정은 시각을 붙이지 않는다");
+    assert!(nine > nine.day_only() && nine.day_only() == Date::from_ymd(2024, 1, 2).unwrap());
+}
+
+#[test]
+fn an_intraday_calendar_runs_through_the_end_day_and_trades_at_the_next_bars_open() {
+    let base = 1_704_153_600i64;
+    let times: Vec<Date> = [0, 3600, 7200, 86_400, 86_400 + 3600, 2 * 86_400].iter().map(|s| Date::from_unix_kst(base + s).unwrap()).collect();
+    let rows = [flat(100.0), flat(101.0), flat(102.0), flat(103.0), flat(104.0), flat(105.0)];
+    let program = script::compile("strategy(\"t\", period=\"60m\", end=\"2024-01-03\", capital=100000)\nbuy(when=close == 101, max_positions=1)\nsell(when=close == 103)\ncosts(commission=0, slippage=0, tax=0)\nfills(volume_share=100, price_limits=False)\n").unwrap();
+    let strategy = Strategy::new(program).unwrap();
+    let stock = Owned::new("A", &rows);
+    let report = backtest::run(&strategy, &times, &[stock.stock()]).unwrap();
+    let trade = &report.simulation.trades[0];
+    assert_eq!((trade.entry_date.to_string(), trade.entry_price), ("2024-01-02 11:00".to_string(), 102.0), "신호 다음 봉(11:00) 시가");
+    assert_eq!((trade.exit_date.map(|d| d.to_string()), trade.exit_price), (Some("2024-01-03 10:00".to_string()), Some(104.0)));
+    assert_eq!(report.simulation.dates.last().unwrap().to_string(), "2024-01-03 10:00", "end 날의 장중 봉까지 돌고 그다음 날은 뺀다");
+}

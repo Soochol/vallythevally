@@ -25,6 +25,13 @@ pub struct Param {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Period {
+    Minute1,
+    Minute3,
+    Minute5,
+    Minute10,
+    Minute15,
+    Minute30,
+    Minute60,
     Day,
     Week,
     Month,
@@ -34,9 +41,17 @@ pub enum Period {
 
 impl Period {
     pub const ALL: [Period; 5] = [Period::Day, Period::Week, Period::Month, Period::Quarter, Period::Year];
+    pub const MINUTES: [Period; 7] = [Period::Minute1, Period::Minute3, Period::Minute5, Period::Minute10, Period::Minute15, Period::Minute30, Period::Minute60];
 
     pub fn code(self) -> &'static str {
         match self {
+            Period::Minute1 => "1m",
+            Period::Minute3 => "3m",
+            Period::Minute5 => "5m",
+            Period::Minute10 => "10m",
+            Period::Minute15 => "15m",
+            Period::Minute30 => "30m",
+            Period::Minute60 => "60m",
             Period::Day => "1D",
             Period::Week => "1W",
             Period::Month => "1M",
@@ -44,9 +59,24 @@ impl Period {
             Period::Year => "1Y",
         }
     }
-}
 
-pub const MINUTE_PERIODS: [&str; 5] = ["1m", "5m", "15m", "30m", "60m"];
+    pub fn minutes(self) -> Option<u32> {
+        Some(match self {
+            Period::Minute1 => 1,
+            Period::Minute3 => 3,
+            Period::Minute5 => 5,
+            Period::Minute10 => 10,
+            Period::Minute15 => 15,
+            Period::Minute30 => 30,
+            Period::Minute60 => 60,
+            _ => return None,
+        })
+    }
+
+    pub fn is_minute(self) -> bool {
+        self.minutes().is_some()
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Sizing {

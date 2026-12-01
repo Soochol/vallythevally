@@ -112,6 +112,7 @@ impl Rules {
             Period::Month => 12.0,
             Period::Quarter => 4.0,
             Period::Year => 1.0,
+            minute => 252.0 * (390.0 / f64::from(minute.minutes().unwrap_or(1))).ceil(),
         }
     }
 }

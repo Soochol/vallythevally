@@ -269,7 +269,7 @@ fn entry_buckets<B: PriceBars>(markets: &[Market<B>], first: usize, last: usize,
 
 pub(crate) fn simulate<B: PriceBars>(rules: &Rules, calendar: &[Date], markets: &[Market<B>], should_stop: &dyn Fn() -> bool) -> Option<Simulation> {
     let first = rules.start.map_or(0, |start| calendar.partition_point(|d| *d < start));
-    let last = rules.end.map_or(calendar.len(), |end| calendar.partition_point(|d| *d <= end)).max(first);
+    let last = rules.end.map_or(calendar.len(), |end| calendar.partition_point(|d| d.day_only() <= end)).max(first);
     let fills = rules.fills;
     let buckets = entry_buckets(markets, first, last, fills.halted);
     let tradable = |s: usize, i: usize| !fills.halted || markets[s].bars.volume(i) > 0.0;

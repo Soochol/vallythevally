@@ -18,7 +18,7 @@ fn category(d: &Diagnostic) -> &'static str {
     }
 }
 
-fn diagnostics(list: &[Diagnostic]) -> Value {
+pub(crate) fn diagnostics(list: &[Diagnostic]) -> Value {
     Value::Array(list.iter().map(|d| json!({"line": d.span.start.line, "col": d.span.start.col, "endLine": d.span.end.line, "endCol": d.span.end.col, "category": category(d), "message": d.message})).collect())
 }
 

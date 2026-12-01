@@ -1,3 +1,4 @@
+pub mod run;
 pub mod service;
 
 use wasm_bindgen::prelude::*;
@@ -8,6 +9,7 @@ export type ScriptDiagnostic = { line: number; col: number; endLine: number; end
 export type ScriptSummaryLine = { line: number; text: string };
 export type ScriptAnalysis = { ok: true; diagnostics: []; summary: ScriptSummaryLine[] } | { ok: false; diagnostics: ScriptDiagnostic[]; summary: null };
 export type ScriptFormat = { ok: true; text: string } | { ok: false; diagnostics: ScriptDiagnostic[] };
+export type MinuteRun = { kind: "done"; result: unknown } | { kind: "invalid"; diagnostics: ScriptDiagnostic[] } | { kind: "failed"; message: string };
 export type ScriptEntry = { name: string; kind: "series" | "function" | "strategy" | "keyword" | "user_function" | "user_variable"; signature: string; doc: string };
 "#;
 
@@ -33,4 +35,11 @@ pub fn complete(source: &str, prefix: &str) -> JsValue {
 #[wasm_bindgen(unchecked_return_type = "ScriptEntry | null")]
 pub fn describe(source: &str, name: &str) -> JsValue {
     value(service::describe(source, name))
+}
+
+#[allow(clippy::too_many_arguments)]
+#[wasm_bindgen(js_name = runBacktest, unchecked_return_type = "MinuteRun")]
+pub fn run_backtest(source: &str, param_ids: &[u16], param_values: &[f64], codes: Vec<String>, offsets: &[u32], t: &[f64], open: &[f64], high: &[f64], low: &[f64], close: &[f64], volume: &[f64]) -> JsValue {
+    let params: Vec<(u16, f64)> = param_ids.iter().copied().zip(param_values.iter().copied()).collect();
+    value(run::run(source, &params, &run::Columns { codes: &codes, offsets, t, open, high, low, close, volume }))
 }
