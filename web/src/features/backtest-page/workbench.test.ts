@@ -68,5 +68,7 @@ test("지표 전체 표는 수익·위험·포지션·체결·운용으로 묶�
   const groups = metricGroups(METRICS);
   expect(groups.map((group) => group.label)).toEqual(["수익", "위험 · 무위험 수익률 0%", "거래 · 포지션 기준", "체결 기준", "운용"]);
   const rows = Object.fromEntries(groups.flatMap((group) => group.rows).map((row) => [row.key, row.value]));
+  const calm = Object.fromEntries(metricGroups({ ...METRICS, maxDrawdown: 0, longestDrawdownBars: 0 }).flatMap((group) => group.rows).map((row) => [row.key, row.value]));
+  expect(calm.recovery).toBe("낙폭 없음");
   expect(rows).toMatchObject({ end: "1,200원", underwater: "40봉", recovery: "회복 못 함", volatility: "18.0%", sortino: "—", expectancy: "1,235원", worst: "-12.0%", losingStreak: "5", fills: "100", fillWin: "50.0%", held: "5.3봉", exposure: "42.0%", turnover: "3.3회", monthWin: "55.0%" });
 });

@@ -615,12 +615,14 @@ export function BacktestPage() {
                 {result && (
                   <div className="bt-pin-row" data-stale={stale ? "" : undefined}>
                     <Kpis result={result} />
-                    <button type="button" className="bt-tool" aria-controls="bt-result-panel-analysis" onClick={() => setResultTab("analysis")}>
-                      지표 더 보기
-                    </button>
-                    <button type="button" className="bt-tool" disabled={!pinnable} onClick={() => setPinned({ name: nameOf(source), result })} title="지금 결과를 A로 고정하고 이후 편집과 비교">
-                      A로 고정
-                    </button>
+                    <div className="bt-pin-actions">
+                      <button type="button" className="bt-tool" aria-controls="bt-result-panel-analysis" onClick={() => setResultTab("analysis")}>
+                        지표 더 보기
+                      </button>
+                      <button type="button" className="bt-tool" disabled={!pinnable} onClick={() => setPinned({ name: nameOf(source), result })} title="지금 결과를 A로 고정하고 이후 편집과 비교">
+                        A로 고정
+                      </button>
+                    </div>
                   </div>
                 )}
                 <ParamStrip located={run.located} current={current} onSet={(id, value) => run.located && edit(setParamValue(run.located, id, value))} />

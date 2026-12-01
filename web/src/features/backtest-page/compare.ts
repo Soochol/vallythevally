@@ -31,7 +31,7 @@ interface Metric {
   kpiLabel?: string;
   kind: Kind;
   digits?: number;
-  missing?: string;
+  missing?: (m: BacktestMetrics) => string;
   better: "higher" | "lower" | null;
   read: (m: BacktestMetrics) => number | null;
 }
@@ -44,7 +44,7 @@ const CATALOG = {
   end: { label: "끝 자산", kind: "won", better: "higher", read: (m) => m.endEquity },
   mdd: { label: "MDD", kind: "percent", better: "lower", read: (m) => m.maxDrawdown },
   underwater: { label: "최장 낙폭 기간", kind: "bars", better: "lower", read: (m) => m.longestDrawdownBars },
-  recovery: { label: "MDD 회복 기간", kind: "bars", missing: "회복 못 함", better: "lower", read: (m) => m.recoveryBars },
+  recovery: { label: "MDD 회복 기간", kind: "bars", missing: (m) => (m.maxDrawdown > 0 ? "회복 못 함" : "낙폭 없음"), better: "lower", read: (m) => m.recoveryBars },
   volatility: { label: "연 변동성", kind: "percent", better: "lower", read: (m) => m.volatility },
   sharpe: { label: "샤프", kpiLabel: "샤프 · 무위험 0%", kind: "ratio", better: "higher", read: (m) => m.sharpe },
   sortino: { label: "소르티노", kind: "ratio", better: "higher", read: (m) => m.sortino },
@@ -98,9 +98,10 @@ const finite = (v: number | null): v is number => v !== null && Number.isFinite(
 
 const signedOf = (key: MetricKey, v: number) => (key === "mdd" ? -v : v);
 
-function shown(key: MetricKey, v: number | null, digits = 1): string {
-  const { kind, missing } = metricOf(key);
-  if (!finite(v)) return missing ?? "—";
+function shown(key: MetricKey, m: BacktestMetrics, digits = 1): string {
+  const { kind, missing, read } = metricOf(key);
+  const v = read(m);
+  if (!finite(v)) return missing?.(m) ?? "—";
   if (kind === "percent") return `${(signedOf(key, v) * 100).toFixed(digits)}%`;
   if (kind === "ratio") return v.toFixed(2);
   if (kind === "won") return `${Math.round(v).toLocaleString("ko-KR")}원`;
@@ -140,7 +141,7 @@ export function kpis(m: BacktestMetrics): Kpi[] {
   return KPI_KEYS.map((key) => {
     const metric = metricOf(key);
     const value = metric.read(m);
-    return { key, label: metric.kpiLabel ?? metric.label, text: shown(key, value, metric.digits), value, dir: directionOf(key, value) };
+    return { key, label: metric.kpiLabel ?? metric.label, text: shown(key, m, metric.digits), value, dir: directionOf(key, value) };
   });
 }
 
@@ -151,7 +152,7 @@ export function metricRows(a: BacktestMetrics, b: BacktestMetrics): Row[] {
     const y = metric.read(b);
     const delta = finite(x) && finite(y) ? y - x : 0;
     const verdict = metric.better === null || delta === 0 || Math.abs(delta) < 1e-12 ? null : (metric.better === "higher") === delta > 0 ? "better" : "worse";
-    return { key, label: metric.label, a: shown(key, x), b: shown(key, y), diff: difference(metric.kind, key, x, y), verdict };
+    return { key, label: metric.label, a: shown(key, a), b: shown(key, b), diff: difference(metric.kind, key, x, y), verdict };
   });
 }
 
@@ -171,6 +172,6 @@ export function metricGroups(m: BacktestMetrics): SheetGroup[] {
   return GROUPS.map((group) => ({
     key: group.key,
     label: group.label,
-    rows: group.keys.map((key) => ({ key, label: metricOf(key).label, value: shown(key, metricOf(key).read(m)) })),
+    rows: group.keys.map((key) => ({ key, label: metricOf(key).label, value: shown(key, m) })),
   }));
 }
