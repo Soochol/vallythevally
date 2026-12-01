@@ -208,6 +208,13 @@ impl Trading {
         record.account_ref.ok_or(TradingError::Off)
     }
 
+    fn ensure_current_account(&self, account_ref: &str) -> Result<(), TradingError> {
+        if Self::account_ref_of_record(self.enabled_record()?)? != account_ref {
+            return Err(TradingError::AccountChanged);
+        }
+        Ok(())
+    }
+
     pub async fn place(self: &Arc<Self>, input: api::OrderPlaceInput) -> Result<api::OrderCommand, TradingError> {
         self.place_with_detail(input).await.map(|placed| placed.command)
     }
@@ -276,7 +283,12 @@ impl Trading {
         }
         let turn = self.turn_of(&account_ref);
         let _turn = turn.lock().await;
-        let (_, entries) = self.open_entries(Priority::Order).await?;
+        self.ensure_current_account(&account_ref)?;
+        let (open_account_ref, entries) = self.open_entries(Priority::Order).await?;
+        if open_account_ref != account_ref {
+            return Err(TradingError::AccountChanged);
+        }
+        self.ensure_current_account(&account_ref)?;
         let listed: HashMap<String, OpenEntry> = entries.into_iter().filter(|e| e.order.code == code.as_str() && e.order.side == input.side && e.order.price == input.price && e.order.open_quantity > 0).map(|e| (e.order.order_no.clone(), e)).collect();
         let mut targets: Vec<String> = listed.keys().cloned().collect();
         targets.sort();
@@ -334,8 +346,16 @@ impl Trading {
         let account_ref = Self::account_ref_of_record(self.enabled_record()?)?;
         let turn = self.turn_of(&account_ref);
         let _turn = turn.lock().await;
-        let (_, entries) = self.open_entries(Priority::Order).await?;
+        self.ensure_current_account(&account_ref)?;
+        let (open_account_ref, entries) = self.open_entries(Priority::Order).await?;
+        if open_account_ref != account_ref {
+            return Err(TradingError::AccountChanged);
+        }
         let executions = self.executions_at(Priority::Order).await?;
+        if executions.account_ref != account_ref {
+            return Err(TradingError::AccountChanged);
+        }
+        self.ensure_current_account(&account_ref)?;
         let cleared = self.journal.mark_reconciled(&account_ref, self.clock.now().unix()).await?;
         tracing::info!(cleared, "미체결과 당일 체결을 다시 조회해 결과 불명 명령을 대조했습니다");
         self.notify(account_ref.clone());
@@ -360,6 +380,10 @@ impl Trading {
         };
         let turn = self.turn_of(&command.account_ref);
         let _turn = turn.lock().await;
+        let (latest, market_closed) = self.journal.get_detail(&command.command_id).await?.ok_or(TradingError::CommandNotFound)?;
+        if latest.state != OrderCommandState::Prepared {
+            return Ok(PlacedOrder { command: latest, market_closed });
+        }
         let done = self.execute(&command.command_id, &command.account_ref, work).await;
         self.notify(command.account_ref.clone());
         done
