@@ -162,7 +162,7 @@ impl Reporter {
         if let Some(telegram) = &self.telegram {
             match &self.shared_jobs_warning {
                 Some(warning) => telegram.alert(self.market_context(), warning),
-                None => telegram.resolve_shared_jobs(self.market_context()),
+                None => telegram.clear_shared_jobs(self.market_context(), matches!(check.state, SharedJobsState::On { .. })),
             }
         }
         self.publish();

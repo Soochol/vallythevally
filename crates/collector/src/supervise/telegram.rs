@@ -366,11 +366,16 @@ impl AlertTelegram {
         }
     }
 
-    pub(super) fn resolve_shared_jobs(&self, ctx: MarketContext) {
+    pub(super) fn clear_shared_jobs(&self, ctx: MarketContext, turned_on: bool) {
         let fp = Fingerprint::new(AlertSource::Supervise, AlertCode::StageDegraded, SHARED_JOBS_TARGET);
-        if self.pipeline.has_active(&fp) {
+        if !self.pipeline.has_active(&fp) {
+            return;
+        }
+        if turned_on {
             let resolved = AlertEvent::resolved(AlertSource::Supervise, AlertCode::StageDegraded, SHARED_JOBS_TARGET, "공용 자료 일 다시 켜짐", "키 배정표를 읽어 공용 자료 일을 돌립니다");
             self.pipeline.emit(resolved, ctx);
+        } else {
+            self.pipeline.retire_silently(&fp);
         }
     }
 
@@ -696,12 +701,20 @@ mod tests {
         assert_eq!(messages.len(), 1, "{messages:?}");
         assert!(messages[0].html.contains("공용 자료 일 꺼짐") && messages[0].html.contains("collector-shared.json"), "{}", messages[0].html);
 
-        notifier.resolve_shared_jobs(next_day);
-        notifier.resolve_shared_jobs(next_day);
+        notifier.clear_shared_jobs(next_day, true);
+        notifier.clear_shared_jobs(next_day, true);
         tokio::time::sleep(Duration::from_millis(50)).await;
         let messages = sink.messages();
         assert_eq!(messages.len(), 2, "{messages:?}");
         assert!(messages[1].html.contains("다시 켜짐"), "{}", messages[1].html);
+
+        notifier.alert(next_day, &off);
+        notifier.clear_shared_jobs(next_day, false);
+        notifier.alert(next_day, &off);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let messages = sink.messages();
+        assert_eq!(messages.len(), 4, "일부러 끄면 복구 알림 없이 정리하고, 다시 빠뜨리면 다시 알린다: {messages:?}");
+        assert!(messages[2].html.contains("공용 자료 일 꺼짐") && messages[3].html.contains("공용 자료 일 꺼짐"));
     }
 
     #[tokio::test(start_paused = true)]
