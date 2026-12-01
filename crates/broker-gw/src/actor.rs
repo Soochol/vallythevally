@@ -1,6 +1,6 @@
 use contract::Broker;
 use contract::envelope::BrokerKeyFingerprint;
-use contract::gateway::LeaseUntil;
+use contract::gateway::{BrokerAccountNo, BrokerAccountRef, LeaseUntil};
 use contract::secret::SecretText;
 use contract::ticket::AccountId;
 
@@ -36,6 +36,30 @@ pub(crate) struct KeySlot {
     pub digest: KeyDigest,
     pub credential: Credential,
     pub limits: RateWindows,
+    pub verified_account: Option<BrokerAccountNo>,
+}
+
+pub(crate) fn same_account(a: &BrokerAccountNo, b: &BrokerAccountNo) -> bool {
+    a.as_str().replace('-', "") == b.as_str().replace('-', "")
+}
+
+#[derive(Clone)]
+pub(crate) enum CallCredential {
+    Kiwoom { access_token: SecretText },
+    Kis { app_key: SecretText, app_secret: SecretText, access_token: SecretText },
+}
+
+#[derive(Clone)]
+pub(crate) struct Route {
+    pub fingerprint: BrokerKeyFingerprint,
+    pub credential: CallCredential,
+    pub verified: Option<BrokerAccountNo>,
+}
+
+impl std::fmt::Debug for Route {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Route").field("fingerprint", &self.fingerprint).finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +70,7 @@ pub enum Presence {
 
 #[derive(Debug)]
 pub struct Actor {
+    watches: std::collections::HashMap<BrokerAccountRef, crate::watch::WatchTask>,
     account: AccountId,
     owner: u64,
     keys: Vec<KeySlot>,
@@ -56,7 +81,7 @@ pub struct Actor {
 
 impl Actor {
     pub(crate) fn new(account: AccountId, owner: u64, keys: Vec<KeySlot>, now_ms: i64) -> Actor {
-        Actor { account, owner, keys, presence: Presence::Detached { since_ms: now_ms }, lease: LeaseUntil::GracePeriod, order_switch: false }
+        Actor { watches: std::collections::HashMap::new(), account, owner, keys, presence: Presence::Detached { since_ms: now_ms }, lease: LeaseUntil::GracePeriod, order_switch: false }
     }
 
     pub(crate) fn owner(&self) -> u64 {
@@ -118,6 +143,48 @@ impl Actor {
 
     pub fn limits_mut(&mut self, fingerprint: &BrokerKeyFingerprint) -> Option<&mut RateWindows> {
         self.keys.iter_mut().find(|slot| slot.fingerprint == *fingerprint).map(|slot| &mut slot.limits)
+    }
+
+    pub(crate) fn routes(&self, target: &BrokerAccountRef) -> Vec<Route> {
+        let route = |slot: &KeySlot| Route {
+            fingerprint: slot.fingerprint,
+            credential: match &slot.credential {
+                Credential::Kiwoom { access_token, .. } => CallCredential::Kiwoom { access_token: access_token.clone() },
+                Credential::Kis { app_key, app_secret, access_token, .. } => CallCredential::Kis { app_key: app_key.clone(), app_secret: app_secret.clone(), access_token: access_token.clone() },
+            },
+            verified: slot.verified_account.clone(),
+        };
+        let candidates = self.keys.iter().filter(|slot| slot.broker == target.broker);
+        let verified = candidates.clone().filter(|slot| slot.verified_account.as_ref().is_some_and(|account| same_account(account, &target.broker_account))).map(route);
+        let unverified = candidates.filter(|slot| slot.verified_account.is_none()).map(route);
+        verified.chain(unverified).collect()
+    }
+
+    pub(crate) fn watching(&mut self, target: &BrokerAccountRef) -> bool {
+        self.watches.retain(|_, task| !task.finished());
+        self.watches.contains_key(target)
+    }
+
+    pub(crate) fn add_watch(&mut self, target: BrokerAccountRef, task: crate::watch::WatchTask) {
+        self.watches.insert(target, task);
+    }
+
+    pub(crate) fn remove_watch(&mut self, target: &BrokerAccountRef) -> bool {
+        self.watches.remove(target).is_some()
+    }
+
+    pub fn watch_count(&self) -> usize {
+        self.watches.len()
+    }
+
+    pub(crate) fn verify(&mut self, fingerprint: &BrokerKeyFingerprint, account: BrokerAccountNo) {
+        if let Some(slot) = self.keys.iter_mut().find(|slot| slot.fingerprint == *fingerprint) {
+            slot.verified_account = Some(account);
+        }
+    }
+
+    pub fn verified_account(&self, fingerprint: &BrokerKeyFingerprint) -> Option<&BrokerAccountNo> {
+        self.keys.iter().find(|slot| slot.fingerprint == *fingerprint).and_then(|slot| slot.verified_account.as_ref())
     }
 
     pub(crate) fn lease_keys(&self) -> impl Iterator<Item = LeaseKey> + '_ {

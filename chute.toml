@@ -106,7 +106,7 @@ paths = ["crates/feed-hub/", "crates/contract/", "Cargo.toml", "Cargo.lock", "sc
 name = "broker-gw-test"
 run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo test -p broker-gw"
 failed = 'test (\S+) \.\.\. FAILED'
-paths = ["crates/broker-gw/", "crates/contract/", "web/src/api/generated/contract/", "web/src/vault/hpke.fixture.json", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
+paths = ["crates/broker-gw/", "crates/contract/", "crates/server/", "crates/domain/", "web/src/api/generated/contract/", "web/src/vault/hpke.fixture.json", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
 
 [[verify]]
 name = "server-test"

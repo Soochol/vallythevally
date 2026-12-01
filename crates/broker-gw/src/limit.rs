@@ -3,6 +3,8 @@ use std::collections::{HashMap, VecDeque};
 pub const SEND_WINDOW_MS: i64 = 1_000;
 pub const WINDOW_MARGIN_MS: i64 = 50;
 pub const REAL_SENDS_PER_WINDOW: u32 = 5;
+pub const KIS_SENDS_PER_WINDOW: u32 = 15;
+pub const KIS_WINDOW: &str = "kis";
 pub const SCREEN_RESERVED_SLOTS: u32 = 2;
 pub const SCREEN_ACTIVITY_SPAN_MS: i64 = 10_000;
 pub const ORDER_WRITE_TRS: [&str; 4] = ["kt10000", "kt10001", "kt10002", "kt10003"];

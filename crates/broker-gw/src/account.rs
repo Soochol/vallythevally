@@ -1,0 +1,311 @@
+use contract::SymbolCode;
+use contract::gateway::{AccountBalance, BrokerAccountNo, Holding, OpenOrder, OrderNo, OrderPrice, OrderSide};
+use serde::Deserialize;
+
+pub const KIWOOM_BALANCE_BODY: &str = r#"{"qry_tp":"2","dmst_stex_tp":"KRX"}"#;
+pub const KIWOOM_OPEN_ORDERS_BODY: &str = r#"{"all_stk_tp":"0","trde_tp":"0","stk_cd":"","stex_tp":"0"}"#;
+pub const KIWOOM_ACCOUNT_NUMBER_BODY: &str = "{}";
+const KST_OFFSET_MS: i64 = 9 * 3_600_000;
+const DAY_MS: i64 = 86_400_000;
+const KIS_MARKET_ORDER: &str = "01";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unreadable(pub &'static str);
+
+fn integer(text: &str) -> Result<i64, Unreadable> {
+    text.trim().parse::<i64>().map_err(|_| Unreadable("숫자가 아닌 값"))
+}
+
+fn unsigned(text: &str) -> Result<u64, Unreadable> {
+    u64::try_from(integer(text)?).map_err(|_| Unreadable("음수 수량·금액"))
+}
+
+fn won(text: &str) -> Result<u32, Unreadable> {
+    let whole = text.trim().split_once('.').map_or(text.trim(), |(whole, _)| whole);
+    u32::try_from(integer(whole)?.unsigned_abs()).map_err(|_| Unreadable("가격이 너무 큼"))
+}
+
+fn small(value: u64) -> Result<u32, Unreadable> {
+    u32::try_from(value).map_err(|_| Unreadable("수량이 너무 큼"))
+}
+
+fn stock_code(text: &str) -> Result<SymbolCode, Unreadable> {
+    let text = text.trim();
+    let bare = if text.len() == 7 && matches!(text.as_bytes()[0], b'A' | b'J' | b'Q') { &text[1..] } else { text };
+    SymbolCode::parse(bare).map_err(|_| Unreadable("종목코드"))
+}
+
+fn order_no(text: &str) -> Result<OrderNo, Unreadable> {
+    let text = text.trim();
+    let digits = !text.is_empty() && text.len() <= 10 && text.bytes().all(|b| b.is_ascii_digit());
+    if digits { OrderNo::parse(text).map_err(|_| Unreadable("주문번호")) } else { Err(Unreadable("주문번호")) }
+}
+
+fn side_from_labels(labels: &[&str]) -> Result<OrderSide, Unreadable> {
+    let joined = labels.concat();
+    if joined.contains("매도") {
+        Ok(OrderSide::Sell)
+    } else if joined.contains("매수") {
+        Ok(OrderSide::Buy)
+    } else {
+        Err(Unreadable("매매구분"))
+    }
+}
+
+fn kis_side(code: &str) -> Result<OrderSide, Unreadable> {
+    match code.trim() {
+        "01" => Ok(OrderSide::Sell),
+        "02" => Ok(OrderSide::Buy),
+        _ => Err(Unreadable("매도매수구분")),
+    }
+}
+
+pub fn clock_ms_on_day_of(hhmmss: &str, now_ms: i64) -> Result<i64, Unreadable> {
+    let text = hhmmss.trim();
+    if text.len() != 6 || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(Unreadable("주문 시각"));
+    }
+    let part = |range: std::ops::Range<usize>| text[range].parse::<i64>().unwrap_or(0);
+    let (hour, minute, second) = (part(0..2), part(2..4), part(4..6));
+    if hour > 23 || minute > 59 || second > 59 {
+        return Err(Unreadable("주문 시각"));
+    }
+    let day_start = (now_ms + KST_OFFSET_MS).div_euclid(DAY_MS) * DAY_MS - KST_OFFSET_MS;
+    Ok(day_start + ((hour * 60 + minute) * 60 + second) * 1000)
+}
+
+fn holding(symbol: &str, quantity: &str, sellable: &str, average: &str, current: &str, profit: &str, credit: bool) -> Result<Option<Holding>, Unreadable> {
+    let quantity = unsigned(quantity)?;
+    if quantity == 0 {
+        return Ok(None);
+    }
+    let sellable_quantity = unsigned(sellable)?;
+    if sellable_quantity > quantity {
+        return Err(Unreadable("매매가능수량이 보유수량보다 큼"));
+    }
+    let current_price = won(current)?;
+    let evaluation_won = i64::from(current_price).checked_mul(i64::try_from(quantity).map_err(|_| Unreadable("수량이 너무 큼"))?).ok_or(Unreadable("평가금액이 너무 큼"))?;
+    Ok(Some(Holding { symbol: stock_code(symbol)?, quantity, sellable_quantity, average_price: won(average)?, current_price, evaluation_won, profit_won: integer(profit)?, credit }))
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct KiwoomAccountNumber {
+    #[serde(rename = "acctNo", default)]
+    account: Option<String>,
+}
+
+impl KiwoomAccountNumber {
+    pub fn account(&self) -> Result<BrokerAccountNo, Unreadable> {
+        let digits: String = self.account.as_deref().unwrap_or_default().trim().chars().filter(|c| *c != '-').collect();
+        BrokerAccountNo::parse(&digits).map_err(|_| Unreadable("계좌번호"))
+    }
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct KiwoomBalancePage {
+    #[serde(default)]
+    tot_pur_amt: String,
+    #[serde(default)]
+    tot_evlt_amt: String,
+    #[serde(default)]
+    tot_evlt_pl: String,
+    #[serde(default)]
+    acnt_evlt_remn_indv_tot: Vec<KiwoomBalanceRow>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct KiwoomBalanceRow {
+    #[serde(default)]
+    stk_cd: String,
+    #[serde(default)]
+    evltv_prft: String,
+    #[serde(default)]
+    pur_pric: String,
+    #[serde(default)]
+    rmnd_qty: String,
+    #[serde(default)]
+    trde_able_qty: String,
+    #[serde(default)]
+    cur_prc: String,
+    #[serde(default)]
+    crd_tp: String,
+}
+
+pub fn kiwoom_balance(pages: &[KiwoomBalancePage]) -> Result<AccountBalance, Unreadable> {
+    let first = pages.first().ok_or(Unreadable("빈 응답"))?;
+    Ok(AccountBalance { purchase_won: integer(&first.tot_pur_amt)?, evaluation_won: integer(&first.tot_evlt_amt)?, profit_won: integer(&first.tot_evlt_pl)? })
+}
+
+pub fn kiwoom_holdings(pages: &[KiwoomBalancePage]) -> Result<Vec<Holding>, Unreadable> {
+    let mut out = Vec::new();
+    for row in pages.iter().flat_map(|page| &page.acnt_evlt_remn_indv_tot) {
+        let credit = !matches!(row.crd_tp.trim(), "" | "0" | "00");
+        let found = holding(&row.stk_cd, &row.rmnd_qty, &row.trde_able_qty, &row.pur_pric, &row.cur_prc, &row.evltv_prft, credit);
+        if let Some(found) = if credit { found.ok().flatten() } else { found? } {
+            out.push(found);
+        }
+    }
+    Ok(out)
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct KiwoomOpenOrdersPage {
+    #[serde(default)]
+    oso: Vec<KiwoomOpenOrderRow>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct KiwoomOpenOrderRow {
+    #[serde(default)]
+    acnt_no: Option<String>,
+    #[serde(default)]
+    ord_no: String,
+    #[serde(default)]
+    stk_cd: String,
+    #[serde(default)]
+    ord_qty: String,
+    #[serde(default)]
+    ord_pric: String,
+    #[serde(default)]
+    oso_qty: String,
+    #[serde(default)]
+    io_tp_nm: String,
+    #[serde(default)]
+    trde_tp: String,
+    #[serde(default)]
+    tm: String,
+}
+
+pub fn kiwoom_open_orders(pages: &[KiwoomOpenOrdersPage], account: &BrokerAccountNo, now_ms: i64) -> Result<Vec<OpenOrder>, Unreadable> {
+    let mut out = Vec::new();
+    for row in pages.iter().flat_map(|page| &page.oso) {
+        if let Some(text) = row.acnt_no.as_deref().map(str::trim).filter(|text| !text.is_empty())
+            && text.replace('-', "") != account.as_str().replace('-', "")
+        {
+            return Err(Unreadable("다른 계좌의 미체결"));
+        }
+        let (quantity, remaining) = (unsigned(&row.ord_qty)?, unsigned(&row.oso_qty)?);
+        if remaining > quantity {
+            return Err(Unreadable("미체결수량이 주문수량보다 큼"));
+        }
+        let limit = won(&row.ord_pric)?;
+        let market = row.trde_tp.contains("시장가") || limit == 0;
+        let price = if market { OrderPrice::Market } else { OrderPrice::Limit { price: limit } };
+        out.push(OpenOrder { order_no: order_no(&row.ord_no)?, symbol: stock_code(&row.stk_cd)?, side: side_from_labels(&[&row.io_tp_nm, &row.trde_tp])?, price, quantity: small(quantity)?, remaining_quantity: small(remaining)?, placed_at_ms: clock_ms_on_day_of(&row.tm, now_ms)? });
+    }
+    Ok(out)
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct KisBalancePage {
+    #[serde(default)]
+    output1: Vec<KisBalanceRow>,
+    #[serde(default)]
+    output2: Vec<KisBalanceSummary>,
+    #[serde(default)]
+    pub ctx_area_fk100: String,
+    #[serde(default)]
+    pub ctx_area_nk100: String,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct KisBalanceRow {
+    #[serde(default)]
+    pdno: String,
+    #[serde(default)]
+    hldg_qty: String,
+    #[serde(default)]
+    ord_psbl_qty: String,
+    #[serde(default)]
+    pchs_avg_pric: String,
+    #[serde(default)]
+    prpr: String,
+    #[serde(default)]
+    evlu_pfls_amt: String,
+    #[serde(default)]
+    loan_amt: String,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct KisBalanceSummary {
+    #[serde(default)]
+    pchs_amt_smtl_amt: String,
+    #[serde(default)]
+    evlu_amt_smtl_amt: String,
+    #[serde(default)]
+    evlu_pfls_smtl_amt: String,
+}
+
+pub fn kis_balance(pages: &[KisBalancePage]) -> Result<AccountBalance, Unreadable> {
+    let summary = pages.first().and_then(|page| page.output2.first()).ok_or(Unreadable("빈 응답"))?;
+    Ok(AccountBalance { purchase_won: integer(&summary.pchs_amt_smtl_amt)?, evaluation_won: integer(&summary.evlu_amt_smtl_amt)?, profit_won: integer(&summary.evlu_pfls_smtl_amt)? })
+}
+
+pub fn kis_holdings(pages: &[KisBalancePage]) -> Result<Vec<Holding>, Unreadable> {
+    let mut out = Vec::new();
+    for row in pages.iter().flat_map(|page| &page.output1) {
+        let credit = !row.loan_amt.trim().is_empty() && integer(&row.loan_amt)? != 0;
+        let found = holding(&row.pdno, &row.hldg_qty, &row.ord_psbl_qty, &row.pchs_avg_pric, &row.prpr, &row.evlu_pfls_amt, credit);
+        if let Some(found) = if credit { found.ok().flatten() } else { found? } {
+            out.push(found);
+        }
+    }
+    Ok(out)
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct KisOpenOrdersPage {
+    #[serde(default)]
+    output: Vec<KisOpenOrderRow>,
+    #[serde(default)]
+    pub ctx_area_fk100: String,
+    #[serde(default)]
+    pub ctx_area_nk100: String,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct KisOpenOrderRow {
+    #[serde(default)]
+    odno: String,
+    #[serde(default)]
+    pdno: String,
+    #[serde(default)]
+    ord_qty: String,
+    #[serde(default)]
+    ord_unpr: String,
+    #[serde(default)]
+    ord_tmd: String,
+    #[serde(default)]
+    psbl_qty: String,
+    #[serde(default)]
+    sll_buy_dvsn_cd: String,
+    #[serde(default)]
+    ord_dvsn_cd: String,
+}
+
+pub fn kis_open_orders(pages: &[KisOpenOrdersPage], now_ms: i64) -> Result<Vec<OpenOrder>, Unreadable> {
+    let mut out = Vec::new();
+    for row in pages.iter().flat_map(|page| &page.output) {
+        let (quantity, remaining) = (unsigned(&row.ord_qty)?, unsigned(&row.psbl_qty)?);
+        if remaining > quantity {
+            return Err(Unreadable("가능수량이 주문수량보다 큼"));
+        }
+        let limit = won(&row.ord_unpr)?;
+        let price = if row.ord_dvsn_cd.trim() == KIS_MARKET_ORDER || limit == 0 { OrderPrice::Market } else { OrderPrice::Limit { price: limit } };
+        out.push(OpenOrder { order_no: order_no(&row.odno)?, symbol: stock_code(&row.pdno)?, side: kis_side(&row.sll_buy_dvsn_cd)?, price, quantity: small(quantity)?, remaining_quantity: small(remaining)?, placed_at_ms: clock_ms_on_day_of(&row.ord_tmd, now_ms)? });
+    }
+    Ok(out)
+}
+
+pub struct KisAccountParts {
+    pub cano: String,
+    pub product: String,
+}
+
+pub fn kis_account_parts(account: &BrokerAccountNo) -> Result<KisAccountParts, Unreadable> {
+    let digits: String = account.as_str().chars().filter(|c| *c != '-').collect();
+    if digits.len() != 10 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(Unreadable("한투 계좌번호는 숫자 10자리다"));
+    }
+    Ok(KisAccountParts { cano: digits[..8].to_owned(), product: digits[8..].to_owned() })
+}

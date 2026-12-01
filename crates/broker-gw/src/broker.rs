@@ -29,3 +29,15 @@ impl BrokerFailure {
 pub trait BrokerPort: Send + Sync {
     fn issue_token(&self, key: &BrokerKey) -> impl Future<Output = Result<IssuedToken, BrokerFailure>> + Send;
 }
+
+pub trait AccountPort: Send + Sync {
+    fn kiwoom_call(&self, tr: server::trading::TradingApiId, token: &SecretText, body: &str, next: Option<&str>) -> impl Future<Output = Result<crate::live::Page, crate::live::CallFailure>> + Send {
+        let _ = (tr, token, body, next);
+        async { Err(crate::live::CallFailure::Refused(GatewayErrorCode::Unsupported)) }
+    }
+
+    fn kis_call(&self, api: server::trading::KisTradingApiId, credentials: crate::live::KisCredentials<'_>, query: Vec<(&'static str, String)>, next_page: bool) -> impl Future<Output = Result<crate::live::Page, crate::live::CallFailure>> + Send {
+        let _ = (api, credentials, query, next_page);
+        async { Err(crate::live::CallFailure::Refused(GatewayErrorCode::Unsupported)) }
+    }
+}

@@ -88,6 +88,7 @@ pub struct Cell<L: LeaseTable> {
     actors: HashMap<AccountId, Actor>,
     pending: HashMap<AccountId, Pending>,
     owners: HashMap<LeaseKey, Owner>,
+    events: HashMap<AccountId, tokio::sync::broadcast::Sender<contract::gateway::GatewayEvent>>,
     next_id: u64,
 }
 
@@ -99,7 +100,7 @@ impl<L: LeaseTable> std::fmt::Debug for Cell<L> {
 
 impl<L: LeaseTable> Cell<L> {
     pub fn new(config: CellConfig, leases: L, secret: GatewaySecret) -> Cell<L> {
-        Cell { config, leases, secret: Arc::new(secret), actors: HashMap::new(), pending: HashMap::new(), owners: HashMap::new(), next_id: 1 }
+        Cell { config, leases, secret: Arc::new(secret), actors: HashMap::new(), pending: HashMap::new(), owners: HashMap::new(), events: HashMap::new(), next_id: 1 }
     }
 
     pub fn config(&self) -> CellConfig {
@@ -229,7 +230,17 @@ impl<L: LeaseTable> Cell<L> {
         Ok(reply)
     }
 
+    pub fn subscribe(&mut self, ctx: &TenantCtx) -> Option<tokio::sync::broadcast::Receiver<contract::gateway::GatewayEvent>> {
+        self.actor(ctx)?;
+        Some(self.events_of(ctx.account()).subscribe())
+    }
+
+    pub(crate) fn events_of(&mut self, account: AccountId) -> tokio::sync::broadcast::Sender<contract::gateway::GatewayEvent> {
+        self.events.entry(account).or_insert_with(|| tokio::sync::broadcast::channel(crate::watch::EVENT_BUFFER).0).clone()
+    }
+
     fn remove(&mut self, account: AccountId) -> bool {
+        self.events.remove(&account);
         let Some(actor) = self.actors.remove(&account) else { return false };
         let leases: Vec<LeaseKey> = actor.lease_keys().collect();
         self.release_owned(Owner { account, id: actor.owner() }, &leases);
@@ -311,7 +322,11 @@ fn slot(key: BrokerKey, fingerprint: BrokerKeyFingerprint, digest: KeyDigest, to
         Broker::Kiwoom => Credential::Kiwoom { access_token, expires_at },
         Broker::Kis => Credential::Kis { app_key, app_secret, access_token, approval_key, expires_at },
     };
-    KeySlot { broker, fingerprint, lease: LeaseKey::of(&fingerprint), digest, credential, limits: RateWindows::default() }
+    let limits = match broker {
+        Broker::Kiwoom => RateWindows::default(),
+        Broker::Kis => RateWindows::new(crate::limit::KIS_SENDS_PER_WINDOW),
+    };
+    KeySlot { broker, fingerprint, lease: LeaseKey::of(&fingerprint), digest, credential, limits, verified_account: None }
 }
 
 struct PendingGuard<'a, L: LeaseTable> {
