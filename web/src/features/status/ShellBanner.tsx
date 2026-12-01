@@ -5,6 +5,7 @@ import { Popover } from "../overlay/Popover";
 import { WarningIcon } from "../icons";
 import { openSystemSettings } from "../system-settings/open";
 import { useConnectionView } from "./ConnectionIndicator";
+import { useConnectKiwoom } from "./useConnectKiwoom";
 import { retryAll, saveFailureText, useSaveView } from "./SaveStatus";
 
 type BannerTone = "warning" | "danger";
@@ -26,6 +27,7 @@ function useBanner(): Banner | null {
   const stopped = useKiwoomStore((s) => s.stopped);
   const publicMode = usePublicMode();
   const connection = useConnectionView();
+  const { restart } = useConnectKiwoom();
   const { indicator, offline } = useSaveView();
   if (offline) {
     return { id: "offline", tone: "warning", text: "서버에 닿지 못해 기본 화면으로 열었습니다. 바꾼 것은 저장되지 않습니다", detail: offline, action: { label: "다시 불러오기", run: () => location.reload() } };
@@ -34,7 +36,7 @@ function useBanner(): Banner | null {
     return { id: "stopped", tone: "danger", text: "키움 조회가 멈췄습니다. 시스템 설정에서 확인하세요", detail: stopped, action: { label: "시스템 설정 열기", run: () => openSystemSettings("kiwoom") } };
   }
   if (!publicMode && connection.tone === "red") {
-    return { id: "connection", tone: "danger", text: connection.text, detail: null, action: null };
+    return { id: "connection", tone: "danger", text: connection.text, detail: null, action: connection.action?.kind === "restart" ? { label: connection.action.label, run: restart } : null };
   }
   const failure = saveFailureText(indicator);
   if (failure) {

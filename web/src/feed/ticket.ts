@@ -1,4 +1,5 @@
 import type { ApiErrorBody } from "../api/generated/contract/ApiErrorBody";
+import type { Audience } from "../api/generated/contract/Audience";
 import type { DeviceKeyBinding } from "../api/generated/contract/DeviceKeyBinding";
 import type { TicketGrant } from "../api/generated/contract/TicketGrant";
 import type { TicketRequest } from "../api/generated/contract/TicketRequest";
@@ -44,19 +45,23 @@ export async function bindDeviceKey(signer: DeviceSigner, fetcher: typeof fetch,
   if (!response.ok) throw new TicketError(response.status, await errorCode(response));
 }
 
-export async function fetchRtTicket(signer: DeviceSigner, fetcher: typeof fetch = fetch, now: () => number = Date.now): Promise<string> {
+export async function fetchTicket(signer: DeviceSigner, audience: Audience, fetcher: typeof fetch = fetch, now: () => number = Date.now): Promise<TicketGrant> {
   let lastSignedAt = 0;
   for (let attempt = 0; attempt < 3; attempt++) {
     const signedAtMs = Math.max(now(), lastSignedAt + 1);
     lastSignedAt = signedAtMs;
-    const request: TicketRequest = { audience: "rt", signedAtMs, signature: base64url(await signer.sign(`tikk-ticket-request-v1\nrt\n${signedAtMs}`)) };
+    const request: TicketRequest = { audience, signedAtMs, signature: base64url(await signer.sign(`tikk-ticket-request-v1\n${audience}\n${signedAtMs}`)) };
     const response = await postJson(fetcher, "/v1/tickets", request);
-    if (response.ok) return ((await response.json()) as TicketGrant).ticket;
+    if (response.ok) return (await response.json()) as TicketGrant;
     const code = await errorCode(response);
     if (code === "device_key_required") await bindDeviceKey(signer, fetcher, now);
     else if (code !== "replayed_signature") throw new TicketError(response.status, code);
   }
   throw new TicketError(409, "ticket_retries_exhausted");
+}
+
+export async function fetchRtTicket(signer: DeviceSigner, fetcher: typeof fetch = fetch, now: () => number = Date.now): Promise<string> {
+  return (await fetchTicket(signer, "rt", fetcher, now)).ticket;
 }
 
 const DB_NAME = "tikk-device";

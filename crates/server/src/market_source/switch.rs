@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::sync::watch;
 
 use super::active::{ActiveSource, ActiveStream, AttachedStream};
+use super::stream::MarketStream;
 use super::{MarketFeatures, MarketSource, Priority, SourceGeneration};
 use crate::api::Broker;
 use crate::bars::BarService;
@@ -85,6 +86,10 @@ pub struct SourceSwitch {
 }
 
 impl SourceSwitch {
+    pub fn restart_realtime(&self) {
+        self.parts.active_stream.restart();
+    }
+
     pub fn new(parts: SwitchParts) -> SourceSwitch {
         let state = MarketSourceState { broker: Broker::Kiwoom, key_id: None, alias: None, link_state: parts.kiwoom_link.state(), features: parts.kiwoom_source.features(), switches: 0 };
         SourceSwitch { current: tokio::sync::Mutex::new(Supplier::Kiwoom), parts, state: watch::channel(state).0, switches: AtomicU64::new(0), source_link: std::sync::Mutex::new(None) }

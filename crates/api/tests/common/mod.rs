@@ -44,6 +44,8 @@ pub struct Harness {
     pub store_url: Option<String>,
 }
 
+pub const VAULT_ORIGIN: &str = "https://vault.tikk.test";
+
 pub struct Options {
     pub cells: CellPlan,
     pub max_accounts: u32,
@@ -88,6 +90,7 @@ impl Harness {
             cells: options.cells,
             max_accounts: options.max_accounts,
             pending_login_limit: 100,
+            vault_origin: Some(VAULT_ORIGIN.to_owned()),
         };
         let clock = Arc::new(ManualClock::new(START_SECS * 1000));
         let signer = TicketSigner::from_seed(&TICKET_SEED).unwrap();
@@ -171,6 +174,14 @@ impl Browser {
             }
             self.set_cookies.push(line);
         }
+    }
+
+    pub async fn get_from(&mut self, url: &str, origin: &str) -> reqwest::Response {
+        let mut request = self.http.get(url).header("origin", origin);
+        if !self.cookies.is_empty() {
+            request = request.header("cookie", self.cookie_line());
+        }
+        request.send().await.unwrap()
     }
 
     pub async fn get(&mut self, url: &str) -> reqwest::Response {

@@ -7,7 +7,7 @@ use crate::store::{AccountSlot, CellSlot, DeviceBind, NewPendingLogin, PendingLo
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, RawQuery, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, COOKIE, LOCATION, ORIGIN, RETRY_AFTER, SET_COOKIE};
-use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
@@ -129,6 +129,20 @@ impl AppState {
         Ok(provider)
     }
 
+    pub(crate) fn vault_cors(&self, headers: &HeaderMap, mut response: Response) -> Response {
+        let Some(vault) = self.config.vault_origin.as_deref() else { return response };
+        if headers.get(ORIGIN).and_then(|value| value.to_str().ok()) != Some(vault) {
+            return response;
+        }
+        if let Ok(origin) = HeaderValue::from_str(vault) {
+            let out = response.headers_mut();
+            out.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+            out.insert(header::ACCESS_CONTROL_ALLOW_CREDENTIALS, HeaderValue::from_static("true"));
+            out.insert(header::VARY, HeaderValue::from_static("Origin"));
+        }
+        response
+    }
+
     pub(crate) fn require_same_origin_json(&self, headers: &HeaderMap) -> Result<(), ApiError> {
         let same_origin = headers.get(ORIGIN).and_then(|value| value.to_str().ok()) == Some(self.config.public_url.origin());
         if !same_origin {
@@ -242,12 +256,15 @@ async fn callback(State(state): Shared, Path(provider): Path<String>, RawQuery(r
 }
 
 fn view(record: &SessionRecord) -> SessionView {
-    SessionView { provider: record.provider, created_at: record.created_at, device_key_bound: record.device_key.is_some() }
+    SessionView { account: record.account, provider: record.provider, created_at: record.created_at, device_key_bound: record.device_key.is_some() }
 }
 
-async fn current_session(State(state): Shared, headers: HeaderMap) -> Result<Json<SessionView>, ApiError> {
-    let (_, record) = state.session(&headers).await?;
-    Ok(Json(view(&record)))
+async fn current_session(State(state): Shared, headers: HeaderMap) -> Response {
+    let response = match state.session(&headers).await {
+        Ok((_, record)) => Json(view(&record)).into_response(),
+        Err(error) => error.into_response(),
+    };
+    state.vault_cors(&headers, response)
 }
 
 fn clearing(state: &AppState) -> Response {

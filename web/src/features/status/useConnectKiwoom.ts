@@ -1,4 +1,4 @@
-import { connectKiwoom, connectKiwoomKey, loadKiwoomLink } from "../../api/system";
+import { connectKiwoom, connectKiwoomKey, loadKiwoomLink, restartRealtime } from "../../api/system";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useCommand } from "../system-settings/useCommand";
 
@@ -14,5 +14,10 @@ async function connectMarketSource(): Promise<void> {
 
 export function useConnectKiwoom() {
   const command = useCommand();
-  return { busy: command.busy, error: command.error, connect: () => void command.run(connectMarketSource) };
+  return {
+    busy: command.busy,
+    error: command.error,
+    connect: () => void command.run(connectMarketSource),
+    restart: () => void command.run(restartRealtime),
+  };
 }

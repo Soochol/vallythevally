@@ -473,6 +473,7 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
         tracing::info!(path = %shared_dir.display(), "수집 호가 공용 폴더를 보조 읽기로 연결했습니다");
     }
     if let Some(telegram) = accumulate_telegram {
+        tokio::spawn(crate::market::realtime_alert::notify_halts(state.hub.watch_realtime(), Arc::new(crate::alert::TelegramSink::from_arc(telegram.clone())), clock.clone()));
         state.accumulate.set_alert_sink(Some(Arc::new(crate::alert::TelegramSink::from_arc(telegram))));
     }
     state.accumulate.spawn_scheduler();

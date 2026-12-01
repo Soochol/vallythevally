@@ -5,7 +5,7 @@ import type { Connection } from "../../api/socket";
 import { formatKstClock, isMarketOpen } from "../../chart/time";
 import { BROKERS } from "../system-settings/brokers";
 import { linkDotTone } from "../system-settings/linkDot";
-import { actionView, connectingText, disconnectedText, type LinkActionView, linkAction } from "./linkAction";
+import { actionView, connectingText, disconnectedText, type LinkActionView, linkAction, RESTART_REALTIME } from "./linkAction";
 
 export type ConnectionTone = "gray" | "mint" | "amber" | "red";
 
@@ -79,7 +79,7 @@ export function connectionView(c: Connection, now: UnixSeconds, link: KiwoomLink
     case "notConnected":
       return { tone: "gray", pulse: false, action: null, text: `${name}에 연결하지 않았습니다` };
     case "halted":
-      return { tone: "red", pulse: false, action: null, text: "실시간 멈춤: 서버를 다시 켜야 합니다" };
+      return { tone: "red", pulse: false, action: RESTART_REALTIME, text: "실시간 멈춤: 실시간 다시 연결을 누르세요" };
     case "reconnecting":
       return { tone: "amber", pulse: false, action: null, text: `${name}에 다시 연결하는 중 (${formatKstClock(since)}부터)` };
     case "live":

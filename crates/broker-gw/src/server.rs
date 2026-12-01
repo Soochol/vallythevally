@@ -1,0 +1,248 @@
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::Router;
+use axum::body::Bytes;
+use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{DefaultBodyLimit, Query, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use contract::envelope::GatewayKeyCertificate;
+use contract::gateway::{ConnectRejected, GatewayErrorCode, GatewayRequest, GatewayServerMessage, KeysAccepted};
+use contract::ticket::{TicketId, TicketPublicKey};
+use serde::Deserialize;
+
+use crate::broker::BrokerPort;
+use crate::cell::{Cell, ConnectError, connect};
+use crate::envelope::{EnvelopeRejection, GatewayKey, OnceSet, ReplayGuard, open_keys, seal_tokens};
+use crate::lease::LeaseTable;
+use crate::tenant::TenantCtx;
+
+pub const MAX_ENVELOPE_BODY_BYTES: usize = 32 * 1024;
+pub const MAX_REQUEST_TEXT_BYTES: usize = 16 * 1024;
+pub const NOT_CONNECTED_CLOSE: u16 = 4404;
+pub const BAD_REQUEST_CLOSE: u16 = 1008;
+pub const TICK_INTERVAL: Duration = Duration::from_secs(1);
+
+pub trait Now: Send + Sync + 'static {
+    fn now_ms(&self) -> i64;
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SystemNow;
+
+impl Now for SystemNow {
+    fn now_ms(&self) -> i64 {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct GatewayConfig {
+    pub app_origin: String,
+    pub vault_origin: String,
+    pub ticket_key: TicketPublicKey,
+    pub certificate: GatewayKeyCertificate,
+}
+
+pub struct Gateway<L: LeaseTable, B: BrokerPort, N: Now> {
+    pub cell: Arc<Mutex<Cell<L>>>,
+    broker: B,
+    key: GatewayKey,
+    replay: ReplayGuard,
+    tickets: OnceSet<TicketId>,
+    config: GatewayConfig,
+    now: N,
+}
+
+impl<L: LeaseTable, B: BrokerPort, N: Now> Gateway<L, B, N> {
+    pub fn new(cell: Cell<L>, broker: B, key: GatewayKey, config: GatewayConfig, now: N) -> Gateway<L, B, N> {
+        Gateway { cell: Arc::new(Mutex::new(cell)), broker, key, replay: ReplayGuard::default(), tickets: OnceSet::default(), config, now }
+    }
+
+    fn now_secs(&self) -> i64 {
+        self.now.now_ms().div_euclid(1000)
+    }
+
+    fn tenant(&self, ticket: &str) -> Option<TenantCtx> {
+        let cell = self.cell.lock().expect("셀 잠금").config().id;
+        let now = self.now_secs();
+        let ctx = TenantCtx::from_ticket(&self.config.ticket_key, ticket, cell, now).ok()?;
+        self.tickets.admit(ctx.ticket_id(), ctx.ticket_expires_at(), now).then_some(ctx)
+    }
+
+    pub fn tick(&self) -> usize {
+        self.cell.lock().expect("셀 잠금").tick(self.now.now_ms()).len()
+    }
+}
+
+pub fn spawn_ticker<L: LeaseTable + 'static, B: BrokerPort + 'static, N: Now>(gateway: Arc<Gateway<L, B, N>>) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(TICK_INTERVAL);
+        loop {
+            interval.tick().await;
+            let ended = gateway.tick();
+            if ended > 0 {
+                tracing::info!(ended, "유예가 끝난 테넌트 Actor를 지웠다");
+            }
+        }
+    })
+}
+
+fn origin_is(headers: &HeaderMap, expected: &str) -> bool {
+    headers.get(header::ORIGIN).and_then(|value| value.to_str().ok()) == Some(expected)
+}
+
+fn rejected(status: StatusCode, code: GatewayErrorCode) -> (StatusCode, axum::Json<ConnectRejected>) {
+    (status, axum::Json(ConnectRejected { code }))
+}
+
+fn with_vault_cors(mut response: Response, vault_origin: &str) -> Response {
+    if let Ok(origin) = HeaderValue::from_str(vault_origin) {
+        let headers = response.headers_mut();
+        headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+        headers.insert(header::VARY, HeaderValue::from_static("Origin"));
+    }
+    response
+}
+
+async fn certificate<L: LeaseTable + 'static, B: BrokerPort + 'static, N: Now>(State(gateway): State<Arc<Gateway<L, B, N>>>) -> Response {
+    with_vault_cors(axum::Json(gateway.config.certificate).into_response(), &gateway.config.vault_origin)
+}
+
+async fn preflight<L: LeaseTable + 'static, B: BrokerPort + 'static, N: Now>(State(gateway): State<Arc<Gateway<L, B, N>>>, headers: HeaderMap) -> Response {
+    if !origin_is(&headers, &gateway.config.vault_origin) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let mut response = StatusCode::NO_CONTENT.into_response();
+    let out = response.headers_mut();
+    out.insert(header::ACCESS_CONTROL_ALLOW_METHODS, HeaderValue::from_static("POST"));
+    out.insert(header::ACCESS_CONTROL_ALLOW_HEADERS, HeaderValue::from_static("authorization, content-type"));
+    out.insert(header::ACCESS_CONTROL_MAX_AGE, HeaderValue::from_static("600"));
+    with_vault_cors(response, &gateway.config.vault_origin)
+}
+
+fn connect_status(error: ConnectError) -> (StatusCode, GatewayErrorCode) {
+    match error {
+        ConnectError::KeyInUse => (StatusCode::CONFLICT, GatewayErrorCode::KeyInUse),
+        ConnectError::Busy => (StatusCode::TOO_MANY_REQUESTS, GatewayErrorCode::RateLimited),
+        ConnectError::Revoked => (StatusCode::CONFLICT, GatewayErrorCode::NotConnected),
+        ConnectError::CellFull => (StatusCode::SERVICE_UNAVAILABLE, GatewayErrorCode::CellFull),
+        ConnectError::InvalidKeys => (StatusCode::BAD_REQUEST, GatewayErrorCode::InvalidKeys),
+        ConnectError::WrongCell => (StatusCode::FORBIDDEN, GatewayErrorCode::Unknown),
+        ConnectError::Broker(code) => (StatusCode::BAD_GATEWAY, code),
+    }
+}
+
+async fn accept_keys<L: LeaseTable + 'static, B: BrokerPort + 'static, N: Now>(State(gateway): State<Arc<Gateway<L, B, N>>>, headers: HeaderMap, body: Bytes) -> Response {
+    let vault_origin = gateway.config.vault_origin.clone();
+    let response = accept_keys_inner(&gateway, &headers, &body).await;
+    with_vault_cors(response, &vault_origin)
+}
+
+async fn accept_keys_inner<L: LeaseTable + 'static, B: BrokerPort + 'static, N: Now>(gateway: &Gateway<L, B, N>, headers: &HeaderMap, body: &[u8]) -> Response {
+    if !origin_is(headers, &gateway.config.vault_origin) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let octets = headers.get(header::CONTENT_TYPE).and_then(|value| value.to_str().ok()).is_some_and(|value| value.eq_ignore_ascii_case("application/octet-stream"));
+    if !octets {
+        return StatusCode::UNSUPPORTED_MEDIA_TYPE.into_response();
+    }
+    let ticket = headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()).and_then(|value| value.strip_prefix("Bearer "));
+    let Some(ctx) = ticket.and_then(|ticket| gateway.tenant(ticket)) else {
+        return rejected(StatusCode::UNAUTHORIZED, GatewayErrorCode::BadSignature).into_response();
+    };
+    let now_secs = gateway.now_secs();
+    let opened = open_keys(&gateway.key, &gateway.replay, body, &ctx, now_secs);
+    let bundle = match opened {
+        Ok(bundle) => bundle,
+        Err(rejection) => {
+            tracing::warn!(?rejection, "키 봉투를 받지 않았다");
+            let code = if rejection == EnvelopeRejection::InvalidKeys { GatewayErrorCode::InvalidKeys } else { GatewayErrorCode::EnvelopeRejected };
+            return rejected(StatusCode::BAD_REQUEST, code).into_response();
+        }
+    };
+    let return_key = bundle.token_return_key;
+    match connect(&gateway.cell, &gateway.broker, &ctx, bundle, gateway.now.now_ms()).await {
+        Ok(connected) => {
+            let sealed_tokens = (!connected.token_return.tokens.is_empty()).then(|| seal_tokens(&connected.token_return, &return_key, &ctx, now_secs).and_then(|sealed| sealed.to_base64url().ok())).flatten();
+            if sealed_tokens.is_none() && !connected.token_return.tokens.is_empty() {
+                tracing::warn!("새 토큰을 금고로 봉하지 못했다");
+            }
+            (StatusCode::OK, axum::Json(KeysAccepted { reply: connected.reply, sealed_tokens })).into_response()
+        }
+        Err(error) => {
+            let (status, code) = connect_status(error);
+            tracing::info!(?code, "키 연결을 거절했다");
+            rejected(status, code).into_response()
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct TicketQuery {
+    ticket: String,
+}
+
+async fn account_socket<L: LeaseTable + 'static, B: BrokerPort + 'static, N: Now>(State(gateway): State<Arc<Gateway<L, B, N>>>, headers: HeaderMap, query: Result<Query<TicketQuery>, axum::extract::rejection::QueryRejection>, upgrade: WebSocketUpgrade) -> Response {
+    if !origin_is(&headers, &gateway.config.app_origin) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Some(ctx) = query.ok().and_then(|Query(query)| gateway.tenant(&query.ticket)) else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    upgrade.max_message_size(MAX_REQUEST_TEXT_BYTES).on_upgrade(move |socket| serve_account(gateway, ctx, socket))
+}
+
+fn text<T: serde::Serialize>(value: &T) -> Message {
+    Message::Text(serde_json::to_string(value).expect("게이트웨이 메시지는 늘 JSON이 된다").into())
+}
+
+async fn close(socket: &mut WebSocket, code: u16, reason: &'static str) {
+    let _ = socket.send(Message::Close(Some(CloseFrame { code, reason: reason.into() }))).await;
+}
+
+async fn serve_account<L: LeaseTable + 'static, B: BrokerPort + 'static, N: Now>(gateway: Arc<Gateway<L, B, N>>, ctx: TenantCtx, mut socket: WebSocket) {
+    let attached = gateway.cell.lock().expect("셀 잠금").attach(&ctx);
+    let Some(reply) = attached else {
+        let _ = socket.send(text(&ConnectRejected { code: GatewayErrorCode::NotConnected })).await;
+        close(&mut socket, NOT_CONNECTED_CLOSE, "not_connected").await;
+        return;
+    };
+    if socket.send(text(&reply)).await.is_err() {
+        gateway.cell.lock().expect("셀 잠금").detach(&ctx, gateway.now.now_ms());
+        return;
+    }
+    while let Some(Ok(message)) = socket.recv().await {
+        match message {
+            Message::Text(body) => {
+                let Ok(request) = serde_json::from_str::<GatewayRequest>(&body) else {
+                    close(&mut socket, BAD_REQUEST_CLOSE, "bad_request").await;
+                    break;
+                };
+                let response = gateway.cell.lock().expect("셀 잠금").handle(&ctx, request);
+                let ended = matches!(response.outcome, contract::gateway::GatewayOutcome::Ok { reply: contract::gateway::GatewayReply::Done });
+                if socket.send(text(&GatewayServerMessage::Response(response))).await.is_err() || ended {
+                    break;
+                }
+            }
+            Message::Binary(_) => {
+                close(&mut socket, BAD_REQUEST_CLOSE, "bad_request").await;
+                break;
+            }
+            Message::Close(_) => break,
+            Message::Ping(_) | Message::Pong(_) => {}
+        }
+    }
+    gateway.cell.lock().expect("셀 잠금").detach(&ctx, gateway.now.now_ms());
+}
+
+pub fn router<L: LeaseTable + 'static, B: BrokerPort + 'static, N: Now>(gateway: Arc<Gateway<L, B, N>>) -> Router {
+    Router::new()
+        .route("/v1/gateway-key", get(certificate::<L, B, N>))
+        .route("/v1/keys", post(accept_keys::<L, B, N>).options(preflight::<L, B, N>))
+        .route("/v1/gateway", get(account_socket::<L, B, N>))
+        .layer(DefaultBodyLimit::max(MAX_ENVELOPE_BODY_BYTES))
+        .with_state(gateway)
+}

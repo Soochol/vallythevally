@@ -1,5 +1,5 @@
 use contract::device::{DeviceKeyBinding, DeviceKeyFingerprint, DevicePublicKey, DeviceSignature, SignatureAgeError, check_signed_at};
-use contract::envelope::{BrokerKey, BrokerKeyFingerprint, BrokerToken, EnvelopeError, EnvelopeNonce, KeyBundle, KeyBundleError, RecipientKeyId, SealPurpose, SealedEnvelope, TokenProof, VaultReturnKey, ENVELOPE_MAX_LIFETIME_SECS};
+use contract::envelope::{BrokerKey, BrokerKeyFingerprint, BrokerToken, EnvelopeError, EnvelopeNonce, KeyBundle, KeyBundleError, RecipientKeyId, SealPurpose, SealedEnvelope, TokenProof, VaultReturnKey, ENVELOPE_MAX_LIFETIME_SECS, GatewayKeyCertificate, GatewayPublicKey, RootPublicKey, RootSignature};
 use contract::feed::*;
 use contract::gateway::*;
 use contract::secret::SecretText;
@@ -517,4 +517,24 @@ fn audit_chains_reveal_edits_removals_and_reordering() {
     renumbered[0] = AuditRecord { seq: 1, ..AuditRecord::seal(AuditHash::GENESIS, &wrong) };
     assert_eq!(verify_chain(AuditHash::GENESIS, 0, &renumbered), Err(ChainBreak::Entry { index: 0 }));
     assert_eq!(verify_chain(AuditHash::from_bytes([1; 32]), 0, &records), Err(ChainBreak::Link { index: 0 }));
+}
+
+#[test]
+fn gateway_key_certificates_verify_only_under_the_root_key_and_before_expiry() {
+    let rng = SystemRandom::new();
+    let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
+    let root = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng).unwrap();
+    let root_public = RootPublicKey::from_bytes(root.public_key().as_ref().try_into().unwrap());
+    let public_key = GatewayPublicKey::from_bytes([4; 65]);
+    let recipient = RecipientKeyId(7);
+    let signature = root.sign(&rng, &GatewayKeyCertificate::signing_input(recipient, &public_key, NOW + 600)).unwrap();
+    let certificate = GatewayKeyCertificate { recipient, public_key, not_after: NOW + 600, signature: RootSignature::from_bytes(signature.as_ref().try_into().unwrap()) };
+    assert!(certificate.verify(&root_public, NOW));
+    assert!(!certificate.verify(&root_public, NOW + 600));
+    assert!(!GatewayKeyCertificate { recipient: RecipientKeyId(8), ..certificate }.verify(&root_public, NOW));
+    assert!(!GatewayKeyCertificate { public_key: GatewayPublicKey::from_bytes([5; 65]), ..certificate }.verify(&root_public, NOW));
+    let other = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap().as_ref(), &rng).unwrap();
+    assert!(!certificate.verify(&RootPublicKey::from_bytes(other.public_key().as_ref().try_into().unwrap()), NOW));
+    let json = serde_json::to_string(&certificate).unwrap();
+    assert_eq!(serde_json::from_str::<GatewayKeyCertificate>(&json).unwrap(), certificate);
 }

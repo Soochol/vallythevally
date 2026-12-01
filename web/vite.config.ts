@@ -10,6 +10,7 @@ export default defineConfig(({ mode }) => {
   const backend = env.VITE_API_TARGET || "http://127.0.0.1:8080";
   return {
     plugins: [react(), tailwindcss(), useFakeApi ? fakeApi(env.VITE_FAKE_SCREENER) : null],
+    build: { rollupOptions: { input: { main: "index.html", vault: "vault.html" } } },
     server: {
       host: "127.0.0.1",
       proxy: useFakeApi

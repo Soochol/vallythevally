@@ -34,9 +34,17 @@ test.each<[string, Connection, number, Omit<ReturnType<typeof connectionView>, "
     { tone: "amber", pulse: false, text: "키움에 다시 연결하는 중 (14:02부터)" },
   ],
   ["연결 안 함은 회색", open({ realtime: "notConnected" }), MON_1000, { tone: "gray", pulse: false, text: "키움에 연결하지 않았습니다" }],
-  ["halted", open({ realtime: "halted", backfilling: true }), MON_1000, { tone: "red", pulse: false, text: "실시간 멈춤: 서버를 다시 켜야 합니다" }],
 ])("%s", (_name, c, now, expected) => {
   expect(connectionView(c, now)).toEqual({ ...expected, action: null });
+});
+
+test("실시간이 멈추면 서버를 다시 켜지 않고 다시 연결하는 단추를 준다", () => {
+  expect(connectionView(open({ realtime: "halted", backfilling: true }), MON_1000)).toEqual({
+    tone: "red",
+    pulse: false,
+    text: "실시간 멈춤: 실시간 다시 연결을 누르세요",
+    action: { kind: "restart", label: "실시간 다시 연결", enabled: true },
+  });
 });
 
 const link = (patch: Partial<KiwoomLinkStatus>): KiwoomLinkStatus => ({

@@ -750,6 +750,23 @@ async fn a_rejected_registration_is_reported_and_the_session_stays_open() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_restart_asked_after_in_use_elsewhere_connects_once_more() {
+    let home = Home::new();
+    let connector = ScriptedConnector::default();
+    let mut peer = connector.queue_connection();
+    let mut second = connector.queue_connection();
+    let (stream, mut events, _transport) = stream_for(&home, &connector);
+    stream.set_desired(desired(&[subscription("H0STCNT0", "005930")]));
+    peer.heard().await;
+    peer.say(&fixture("in_use_elsewhere.json"));
+    assert_eq!(next_event(&mut events).await, StreamEvent::InUseElsewhere);
+    stream.restart_handle().request();
+    second.heard().await;
+    assert_eq!(connector.attempts(), 2);
+    assert_eq!(stream.status(), StreamStatus::Open);
+}
+
+#[tokio::test(start_paused = true)]
 async fn an_in_use_elsewhere_answer_closes_the_session_and_it_never_connects_again() {
     let home = Home::new();
     let connector = ScriptedConnector::default();

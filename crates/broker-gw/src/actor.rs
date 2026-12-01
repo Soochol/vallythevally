@@ -55,8 +55,8 @@ pub struct Actor {
 }
 
 impl Actor {
-    pub(crate) fn new(account: AccountId, owner: u64, keys: Vec<KeySlot>) -> Actor {
-        Actor { account, owner, keys, presence: Presence::Attached { connections: 1 }, lease: LeaseUntil::GracePeriod, order_switch: false }
+    pub(crate) fn new(account: AccountId, owner: u64, keys: Vec<KeySlot>, now_ms: i64) -> Actor {
+        Actor { account, owner, keys, presence: Presence::Detached { since_ms: now_ms }, lease: LeaseUntil::GracePeriod, order_switch: false }
     }
 
     pub(crate) fn owner(&self) -> u64 {
@@ -126,6 +126,11 @@ impl Actor {
 
     pub(crate) fn same_keys(&self, digests: &[KeyDigest]) -> bool {
         self.keys.len() == digests.len() && self.keys.iter().all(|slot| digests.contains(&slot.digest))
+    }
+
+    pub(crate) fn inherit(&mut self, previous: &Actor) {
+        self.presence = previous.presence;
+        self.lease = previous.lease;
     }
 
     pub(crate) fn set_lease(&mut self, until: LeaseUntil) {

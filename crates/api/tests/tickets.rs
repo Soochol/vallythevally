@@ -224,3 +224,32 @@ async fn sessions_expire_after_idle_time() {
     harness.clock.advance_ms(30 * 24 * 60 * 60 * 1000);
     assert_eq!(session(&mut browser).await.status(), 401);
 }
+
+#[tokio::test]
+async fn the_vault_origin_reads_the_session_account_with_credentials_and_other_origins_do_not() {
+    let harness = Harness::start().await;
+    let mut browser = harness.login("google", "vault-subject").await;
+    let own: SessionView = session(&mut browser).await.json().await.unwrap();
+    let url = format!("{}/v1/session", harness.base);
+    let from_vault = browser.get_from(&url, common::VAULT_ORIGIN).await;
+    assert_eq!(from_vault.headers()["access-control-allow-origin"], common::VAULT_ORIGIN);
+    assert_eq!(from_vault.headers()["access-control-allow-credentials"], "true");
+    let view: SessionView = from_vault.json().await.unwrap();
+    assert_eq!(view.account, own.account);
+    let elsewhere = browser.get_from(&url, "https://evil.example").await;
+    assert!(elsewhere.headers().get("access-control-allow-origin").is_none());
+    let signed_out = harness.browser().get_from(&url, common::VAULT_ORIGIN).await;
+    assert_eq!(signed_out.headers()["access-control-allow-origin"], common::VAULT_ORIGIN);
+    assert_eq!(error_code(signed_out).await, (401, "unauthorized".to_owned()));
+    let other: SessionView = session(&mut harness.login("google", "someone-else").await).await.json().await.unwrap();
+    assert_ne!(other.account, own.account);
+}
+
+#[test]
+fn the_vault_origin_setting_takes_only_a_bare_https_origin() {
+    assert_eq!(api::config::parse_vault_origin("https://vault.tikk.trading").unwrap(), "https://vault.tikk.trading");
+    assert_eq!(api::config::parse_vault_origin("http://127.0.0.1:9").unwrap(), "http://127.0.0.1:9");
+    for bad in ["https://vault.tikk.trading/", "https://vault.tikk.trading/x", "http://vault.tikk.trading", "vault"] {
+        assert!(api::config::parse_vault_origin(bad).is_err(), "{bad}");
+    }
+}

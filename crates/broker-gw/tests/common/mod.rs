@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use broker_gw::{BrokerFailure, BrokerPort, Cell, CellConfig, GatewaySecret, IssuedToken, MemoryLeases, TenantCtx};
@@ -25,7 +25,10 @@ pub fn signer() -> TicketSigner {
 }
 
 pub fn ticket(audience: Audience, cell: Option<CellId>, account: u8, issued_at: i64) -> String {
-    let claims = TicketClaims::new(audience, cell, AccountId::from_bytes([account; 16]), DeviceKeyFingerprint::from_bytes([account; 32]), TicketId::from_bytes([9; 16]), issued_at).unwrap();
+    static NEXT_TICKET: AtomicU64 = AtomicU64::new(1);
+    let mut id = [9u8; 16];
+    id[..8].copy_from_slice(&NEXT_TICKET.fetch_add(1, Ordering::SeqCst).to_le_bytes());
+    let claims = TicketClaims::new(audience, cell, AccountId::from_bytes([account; 16]), DeviceKeyFingerprint::from_bytes([account; 32]), TicketId::from_bytes(id), issued_at).unwrap();
     signer().sign(&claims)
 }
 
@@ -86,3 +89,38 @@ pub fn error_code(response: &GatewayResponse) -> Option<GatewayErrorCode> {
     }
 }
 
+
+pub mod sealing {
+    use broker_gw::TenantCtx;
+    use contract::envelope::{EnvelopeNonce, GatewayPublicKey, HPKE_ENC_BYTES, KeyBundle, RecipientKeyId, SealPurpose, SealedEnvelope, TokenReturn, VaultReturnKey};
+    use hpke::aead::AesGcm256;
+    use hpke::kdf::HkdfSha256;
+    use hpke::kem::DhP256HkdfSha256;
+    use hpke::{Deserializable, Kem, OpModeR, OpModeS, Serializable};
+
+    pub fn seal_keys(bundle: &KeyBundle, to: &GatewayPublicKey, recipient: RecipientKeyId, ctx: &TenantCtx, expires_at: i64, nonce: [u8; 16]) -> SealedEnvelope {
+        let public = <DhP256HkdfSha256 as Kem>::PublicKey::from_bytes(to.as_bytes()).unwrap();
+        let mut envelope = SealedEnvelope { purpose: SealPurpose::KeysToGateway, recipient, expires_at, nonce: EnvelopeNonce::from_bytes(nonce), enc: [0; HPKE_ENC_BYTES], ciphertext: Vec::new() };
+        let aad = envelope.aad(ctx.account(), ctx.device_key());
+        let plaintext = serde_json::to_vec(bundle).unwrap();
+        let (encapped, ciphertext) = hpke::single_shot_seal::<AesGcm256, HkdfSha256, DhP256HkdfSha256>(&OpModeS::Base, &public, SealPurpose::KeysToGateway.hpke_info(), &plaintext, &aad).unwrap();
+        envelope.enc.copy_from_slice(&encapped.to_bytes());
+        envelope.ciphertext = ciphertext;
+        envelope
+    }
+
+    pub fn vault_return_key(seed: &[u8; 32]) -> VaultReturnKey {
+        let (_, public) = DhP256HkdfSha256::derive_keypair(seed);
+        let mut bytes = [0u8; HPKE_ENC_BYTES];
+        bytes.copy_from_slice(&public.to_bytes());
+        VaultReturnKey::from_bytes(bytes)
+    }
+
+    pub fn open_tokens(seed: &[u8; 32], envelope: &SealedEnvelope, ctx: &TenantCtx) -> Option<TokenReturn> {
+        let (private, _) = DhP256HkdfSha256::derive_keypair(seed);
+        let encapped = <DhP256HkdfSha256 as Kem>::EncappedKey::from_bytes(&envelope.enc).ok()?;
+        let aad = envelope.aad(ctx.account(), ctx.device_key());
+        let plaintext = hpke::single_shot_open::<AesGcm256, HkdfSha256, DhP256HkdfSha256>(&OpModeR::Base, &private, &encapped, SealPurpose::TokensToVault.hpke_info(), &envelope.ciphertext, &aad).ok()?;
+        serde_json::from_slice(&plaintext).ok()
+    }
+}

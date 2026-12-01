@@ -1,0 +1,80 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { browserDeviceSigner, fetchTicket, TicketError } from "../feed/ticket";
+import type { VaultFailure, VaultStatus } from "../vault/protocol";
+import { VaultClient } from "./client";
+import type { VaultLocation } from "./config";
+
+const BROKER_LABEL = { kiwoom: "키움", kis: "한국투자" } as const;
+
+const FAILURE_TEXT: Record<VaultFailure | "ticket", string> = {
+  no_keys: "금고에 저장된 키가 없습니다. 먼저 키를 저장하세요.",
+  bad_ticket: "입장권을 읽지 못했습니다. 다시 시도하세요.",
+  not_signed_in: "금고가 로그인 상태를 확인하지 못해 키를 보내지 않았습니다.",
+  account_mismatch: "로그인한 계정과 다른 계정으로 온 요청이라 금고가 키를 보내지 않았습니다.",
+  gateway_key_untrusted: "게이트웨이 키를 확인하지 못해 키를 보내지 않았습니다.",
+  gateway_unreachable: "게이트웨이에 닿지 못했습니다.",
+  key_in_use: "이 키는 다른 곳에서 쓰고 있습니다.",
+  rejected: "게이트웨이가 키를 받지 않았습니다.",
+  unsupported: "이 금고에서는 지원하지 않는 동작입니다.",
+  unknown_command: "금고가 모르는 명령입니다.",
+  ticket: "로그인 상태를 확인하지 못했습니다.",
+};
+
+function statusText(status: VaultStatus | null): string {
+  if (!status) return "금고를 여는 중";
+  if (status.connected) return `연결됨 · ${status.brokers.map((broker) => BROKER_LABEL[broker]).join(", ")}`;
+  return status.keys > 0 ? `저장된 키 ${status.keys}개 · 연결 안 됨` : "저장된 키 없음";
+}
+
+export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const client = useMemo(() => new VaultClient(() => frame.current?.contentWindow ?? null, vault.origin), [vault.origin]);
+  const signer = useMemo(() => browserDeviceSigner(), []);
+  const [status, setStatus] = useState<VaultStatus | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => client.receive(event);
+    window.addEventListener("message", onMessage);
+    const stop = client.onReady(setStatus);
+    return () => {
+      window.removeEventListener("message", onMessage);
+      stop();
+    };
+  }, [client]);
+
+  const connect = async () => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      const grant = await fetchTicket(signer, "gw");
+      const reply = await client.request({ type: "connect", ticket: grant.ticket });
+      setStatus(reply.status);
+      if (reply.type === "failed") setProblem(FAILURE_TEXT[reply.code]);
+    } catch (error) {
+      setProblem(error instanceof TicketError ? FAILURE_TEXT.ticket : FAILURE_TEXT.gateway_unreachable);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-3" data-testid="key-connect">
+      <iframe ref={frame} title="증권사 키 금고" src={vault.url} referrerPolicy="no-referrer" className="h-80 w-full rounded-m border border-line bg-surface" />
+      <div className="flex items-center gap-3">
+        <button type="button" className="btn-primary" disabled={busy || status === null} onClick={() => void connect()}>
+          게이트웨이에 연결
+        </button>
+        <span role="status" className="text-m text-text-3" data-testid="key-connect-status">
+          {statusText(status)}
+        </span>
+      </div>
+      {problem ? (
+        <p role="alert" className="text-m text-danger">
+          {problem}
+        </p>
+      ) : null}
+    </div>
+  );
+}

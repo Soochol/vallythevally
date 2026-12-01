@@ -12,8 +12,10 @@ export interface LinkAction {
   retryAt: UnixSeconds | null;
 }
 
+export const RESTART_REALTIME: LinkActionView = { kind: "restart", label: "실시간 다시 연결", enabled: true };
+
 export interface LinkActionView {
-  kind: LinkActionKind;
+  kind: LinkActionKind | "restart";
   label: string;
   enabled: boolean;
 }

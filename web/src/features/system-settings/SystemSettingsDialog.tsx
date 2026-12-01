@@ -13,12 +13,16 @@ import { BellIcon, ChartIcon, ChevronIcon, CloseIcon, CogIcon, DatabaseIcon, Inf
 import { GeneralMenuContent } from "./GeneralMenuContent";
 import { HotkeysMenuContent } from "./HotkeysMenuContent";
 import { cancelHotkeyRecording } from "./hotkeyRecording";
+import { KeyConnectPanel } from "../../vault-client/KeyConnectPanel";
+import { readVaultLocation } from "../../vault-client/config";
 import { KiwoomMenuContent } from "./KiwoomMenuContent";
 import { KEY_LIST_REFRESH_MS, menuDotTone } from "./kiwoomKeys";
 import { groupedMenus, menuAfterKey, type SystemMenuId, visibleMenus } from "./menus";
 import { focusTarget, navigate, openNavigation } from "./navigation";
 import { ReadOnlyMenuContent } from "./ReadOnlyMenuContent";
 import "./system-settings.css";
+
+const vault = readVaultLocation();
 
 const MENU_ICON: Record<SystemMenuId, ReactNode> = {
   kiwoom: <WalletIcon />,
@@ -116,7 +120,7 @@ function SystemSettingsBody({ menu }: { menu: SystemMenuId | null }) {
               <button type="button" className="icon-btn flex-none phone:!h-11 phone:!w-11" aria-label="닫기" onClick={close}><CloseIcon /></button>
             </header>
             <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5 pt-4 phone:px-4">
-              {current.id === "kiwoom" ? <KiwoomMenuContent /> : current.id === "collector" ? <CollectorBoard /> : current.id === "account" ? <AccountMenuContent /> : current.id === "hotkeys" ? <HotkeysMenuContent /> : current.id === "general" ? <GeneralMenuContent /> : current.id === "data" || current.id === "about" ? <ReadOnlyMenuContent menu={current.id} /> : null}
+              {current.id === "kiwoom" ? (vault ? <KeyConnectPanel vault={vault} /> : <KiwoomMenuContent />) : current.id === "collector" ? <CollectorBoard /> : current.id === "account" ? <AccountMenuContent /> : current.id === "hotkeys" ? <HotkeysMenuContent /> : current.id === "general" ? <GeneralMenuContent /> : current.id === "data" || current.id === "about" ? <ReadOnlyMenuContent menu={current.id} /> : null}
             </div>
           </section>
         )}

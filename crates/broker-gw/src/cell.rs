@@ -137,10 +137,7 @@ impl<L: LeaseTable> Cell<L> {
             return Err(ConnectError::Busy);
         }
         match self.actors.get_mut(&account) {
-            Some(actor) if actor.same_keys(digests) => {
-                actor.attach();
-                return Ok(Reservation::Reattached(reply_of(actor)));
-            }
+            Some(actor) if actor.same_keys(digests) => return Ok(Reservation::Reattached(reply_of(actor))),
             Some(_) => {}
             None => {
                 if self.actors.len() + self.pending.len() >= self.config.capacity {
@@ -210,7 +207,7 @@ impl<L: LeaseTable> Cell<L> {
         true
     }
 
-    fn install(&mut self, account: AccountId, id: u64, slots: Vec<KeySlot>) -> Result<ConnectReply, ConnectError> {
+    fn install(&mut self, account: AccountId, id: u64, slots: Vec<KeySlot>, now_ms: i64) -> Result<ConnectReply, ConnectError> {
         if self.pending.get(&account).is_none_or(|pending| pending.id != id) {
             return Err(ConnectError::Revoked);
         }
@@ -220,11 +217,12 @@ impl<L: LeaseTable> Cell<L> {
         if !self.claim(owner, &leases) {
             return Err(ConnectError::KeyInUse);
         }
+        let mut actor = Actor::new(account, id, slots, now_ms);
         if let Some(old) = self.actors.remove(&account) {
+            actor.inherit(&old);
             let old_leases: Vec<LeaseKey> = old.lease_keys().collect();
             self.release_owned(Owner { account, id: old.owner() }, &old_leases);
         }
-        let actor = Actor::new(account, id, slots);
         let reply = reply_of(&actor);
         self.actors.insert(account, actor);
         tracing::info!(cell = self.config.id.0, actors = self.actors.len(), "테넌트 Actor가 생겼다");
@@ -238,6 +236,12 @@ impl<L: LeaseTable> Cell<L> {
         drop(actor);
         tracing::info!(cell = self.config.id.0, actors = self.actors.len(), "테넌트 Actor가 사라졌다");
         true
+    }
+
+    pub fn attach(&mut self, ctx: &TenantCtx) -> Option<ConnectReply> {
+        let actor = self.actor_mut(ctx)?;
+        actor.attach();
+        Some(reply_of(actor))
     }
 
     pub fn detach(&mut self, ctx: &TenantCtx, now_ms: i64) {
@@ -365,7 +369,7 @@ pub async fn connect<L: LeaseTable, B: BrokerPort>(cell: &Mutex<Cell<L>>, broker
     }
     let issued = returned.len();
     guard.armed = false;
-    let installed = cell.lock().expect("셀 잠금").install(account, guard.id, slots);
+    let installed = cell.lock().expect("셀 잠금").install(account, guard.id, slots, now_ms);
     let reply = installed?;
     Ok(Connected { reply, token_return: TokenReturn { tokens: returned }, issued })
 }
