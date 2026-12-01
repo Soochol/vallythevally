@@ -9,6 +9,7 @@ import { isIntraday } from "./time";
 export type FetchJump = (q: JumpQuery, signal: AbortSignal) => Promise<JumpBarsPage>;
 
 export type JumpEntry = "entered" | "empty" | "failed" | "cancelled";
+export type JumpExit = "ended" | "failed" | "cancelled";
 
 export interface JumpModeView {
   date: KstDate;
@@ -41,6 +42,7 @@ export class JumpableFeed {
   private key: SeriesKey | null = null;
   private active: Mode | null = null;
   private entering: Entering | null = null;
+  private exiting: { settle(exit: JumpExit): void } | null = null;
 
   constructor(
     fetchPage: FetchPage,
@@ -48,7 +50,7 @@ export class JumpableFeed {
     private readonly listener: JumpableListener,
     socket?: Pick<MarketSocketLike, "subscribe">,
   ) {
-    this.normal = new BarFeed(fetchPage, listener, socket);
+    this.normal = new BarFeed(fetchPage, this.normalListener(), socket);
   }
 
   get mode(): JumpModeView | null {
@@ -72,6 +74,7 @@ export class JumpableFeed {
     const keepDate = options?.date ?? (this.active && keepsJumpMode(prevKey, key) ? this.active.date : null);
     this.key = key;
     this.dropEntering("cancelled", false);
+    this.settleExiting("cancelled");
     if (keepDate !== null) {
       this.reopenMode(key, keepDate);
       return;
@@ -89,6 +92,7 @@ export class JumpableFeed {
       this.active.feed.reload();
       return;
     }
+    this.settleExiting("cancelled");
     this.normal.reload();
   }
 
@@ -118,16 +122,22 @@ export class JumpableFeed {
     });
   }
 
-  endMode(): void {
+  endMode(): Promise<JumpExit> {
     this.dropEntering("cancelled");
-    if (!this.active || !this.key) return;
+    if (!this.active || !this.key) return Promise.resolve("ended");
+    this.settleExiting("cancelled");
     this.dropActive();
-    this.normal.open(this.key);
-    this.listener.modeChanged();
+    const key = this.key;
+    return new Promise<JumpExit>((settle) => {
+      this.exiting = { settle };
+      this.normal.open(key);
+      this.listener.modeChanged();
+    });
   }
 
   dispose(): void {
     this.dropEntering("cancelled", false);
+    this.settleExiting("cancelled");
     this.dropActive();
     this.normal.dispose();
     this.key = null;
@@ -152,12 +162,51 @@ export class JumpableFeed {
 
   private reopenMode(key: SeriesKey, date: KstDate): void {
     this.dropActive();
+    this.settleExiting("cancelled");
     this.normal.dispose();
     const unadjusted = new Set<KstDate>();
     const feed: BarFeed = this.createJumpBarFeed(date, unadjusted, this.jumpListener(() => null, () => (this.active?.feed === feed ? this.active : null)));
     this.active = { date, feed, unadjusted, loading: true };
     this.listener.modeChanged();
     feed.open(key);
+  }
+
+  private settleExiting(exit: JumpExit): void {
+    const exiting = this.exiting;
+    if (!exiting) return;
+    this.exiting = null;
+    exiting.settle(exit);
+  }
+
+  private normalListener(): FeedListener {
+    return {
+      reset: (history) => {
+        this.listener.reset(history);
+        this.settleExiting("ended");
+      },
+      prepended: (history, added) => {
+        this.listener.prepended(history, added);
+      },
+      failed: (error) => {
+        this.listener.failed(error);
+        this.settleExiting("failed");
+      },
+      olderFailed: (error) => {
+        this.listener.olderFailed(error);
+      },
+      olderLoading: () => {
+        this.listener.olderLoading?.();
+      },
+      live: (history, bar) => {
+        this.listener.live(history, bar);
+      },
+      confirmed: (history, bar) => {
+        this.listener.confirmed(history, bar);
+      },
+      subError: (code) => {
+        this.listener.subError(code);
+      },
+    };
   }
 
   private dropEntering(entry: JumpEntry, notify = true): void {
@@ -196,6 +245,7 @@ export class JumpableFeed {
         const previous = this.active;
         this.active = waiting;
         previous?.feed.dispose();
+        this.settleExiting("cancelled");
         this.normal.dispose();
         this.listener.jumpEntered(history);
         this.listener.modeChanged();

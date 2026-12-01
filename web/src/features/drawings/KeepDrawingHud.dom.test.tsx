@@ -1,13 +1,23 @@
 // @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { DrawingSurface } from "../../chart/drawings/DrawingSurface";
+import { drawingSync } from "../../chart/drawings/sync";
+import { hlineDefaults } from "../../chart/drawings/tools/hline";
+import type { DrawingBody } from "../../chart/drawings/types";
+import type { ChartHost } from "../../chart/extensions";
+import { DEFAULT_CHART_SETTINGS } from "../../chart/settings";
 import { windowId } from "../../layout/kinds";
+import { DESKTOP_QUERY } from "../../lib/media";
+import { layoutReceipt } from "../../persist/layoutReceipt";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { cellDrawing, useDrawingSession } from "../../stores/drawingSession";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
-import { KeepDrawingHud } from "./DrawingOverlay";
+import { DrawingOverlay, KeepDrawingHud } from "./DrawingOverlay";
+import { switchEditorKind } from "./liveEditor";
 
 const CELL_ID = windowId("chart-1");
 
@@ -122,5 +132,214 @@ describe("KeepDrawingHud", () => {
     expect(useDrawingSession.getState().tool).toBeNull();
     expect(useUiStore.getState().prefs.drawing.keepDrawing).toBe(false);
     expect(screen.queryByTestId("keep-drawing-hud")).toBeNull();
+  });
+});
+
+describe("DrawingOverlay 에디터 해제 회귀", () => {
+  let desktopMatches = true;
+  const mediaListeners = new Set<(event: MediaQueryListEvent) => void>();
+  let surface: DrawingSurface | null = null;
+  let hostWrap: HTMLDivElement | null = null;
+
+  function setDesktop(next: boolean) {
+    desktopMatches = next;
+    const event = { matches: next, media: DESKTOP_QUERY } as MediaQueryListEvent;
+    for (const listener of [...mediaListeners]) listener(event);
+  }
+
+  function makeDrawing(id = "d-1"): DrawingBody {
+    const defaults = hlineDefaults();
+    return {
+      id,
+      symbol: "005930",
+      tool: "hline",
+      points: [{ t: 1_762_646_400, price: 70_000 }],
+      text: "메모",
+      style: { ...defaults, line: { ...defaults.line, color: "$draw", width: 2 } },
+      locked: false,
+      hidden: false,
+      periods: null,
+      z: 1,
+      group: null,
+      scope: { kind: "symbol" },
+      revision: 1,
+    };
+  }
+
+  function mountOverlay(initial = makeDrawing()) {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient.setQueryData(["book-replay", "access"], { available: false });
+    queryClient.setQueryData(["drawings", initial.symbol], [initial]);
+
+    hostWrap = document.createElement("div");
+    hostWrap.tabIndex = -1;
+    const el = document.createElement("div");
+    mockBox(el, { left: 0, top: 0, width: 600, height: 400 });
+    hostWrap.append(el);
+    document.body.append(hostWrap);
+
+    const series = {
+      attachPrimitive: () => {},
+      detachPrimitive: () => {},
+      priceToCoordinate: () => 100,
+      coordinateToPrice: () => 70_000,
+      priceScale: () => ({ applyOptions: () => {} }),
+    };
+    const host: ChartHost = {
+      el,
+      chart: {
+        panes: () => [{ getHeight: () => 400 }],
+        options: () => ({ handleScroll: true, handleScale: true }),
+        applyOptions: () => {},
+        timeScale: () => ({
+          width: () => 600,
+          height: () => 24,
+          options: () => ({ barSpacing: 8 }),
+          logicalToCoordinate: () => 100,
+          coordinateToLogical: () => 0,
+          timeToCoordinate: () => 100,
+          coordinateToTime: () => null,
+          timeToIndex: () => 0,
+        }),
+      } as unknown as ChartHost["chart"],
+      series: () => series as unknown as ReturnType<ChartHost["series"]>,
+      bars: () => [{ t: 1_762_646_400, o: 70_000, h: 71_000, l: 69_000, c: 70_500, v: 100 }],
+      view: () => ({ symbol: "005930", venue: null, period: "D", settings: DEFAULT_CHART_SETTINGS, info: undefined }),
+      fineBars: { subscribe: () => () => {}, demand: () => {}, barsIn: () => ({ kind: "empty" }) } as unknown as ChartHost["fineBars"],
+      drawingTargets: () => [{
+        key: "price",
+        indicator: null,
+        scale: null,
+        paneIndex: 0,
+        series: series as unknown as ReturnType<ChartHost["series"]>,
+        bounds: { top: 0, height: 400 },
+        state: "shown",
+        format: (v: number) => String(v),
+        magnet: () => [],
+        label: "가격",
+      }],
+      onDrawingTargets: () => () => {},
+    };
+
+    surface = new DrawingSurface(host, CELL_ID, drawingSync(queryClient, layoutReceipt));
+    useUiStore.getState().setDrawingPrefs({ keepDrawing: false, hideAll: false });
+    useDrawingSession.setState({ tool: null, mode: null, pinnedTool: null, clip: null, cells: {} });
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <DrawingOverlay cellId={CELL_ID} />
+      </QueryClientProvider>,
+    );
+    return { surface, hostWrap, queryClient, drawing: initial, ...view };
+  }
+
+  beforeEach(() => {
+    desktopMatches = true;
+    mediaListeners.clear();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => ({
+      font: "",
+      measureText: (text: string) => ({ width: text.length * 7 }),
+    }) as unknown as CanvasRenderingContext2D);
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      get matches() {
+        return query === DESKTOP_QUERY ? desktopMatches : false;
+      },
+      media: query,
+      onchange: null,
+      addEventListener: (_type: string, listener: EventListenerOrEventListenerObject) => {
+        if (query === DESKTOP_QUERY && typeof listener === "function") {
+          mediaListeners.add(listener as (event: MediaQueryListEvent) => void);
+        }
+      },
+      removeEventListener: (_type: string, listener: EventListenerOrEventListenerObject) => {
+        if (typeof listener === "function") {
+          mediaListeners.delete(listener as (event: MediaQueryListEvent) => void);
+        }
+      },
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    }));
+  });
+
+  afterEach(() => {
+    surface?.dispose();
+    surface = null;
+    hostWrap?.remove();
+    hostWrap = null;
+    vi.unstubAllGlobals();
+  });
+
+  test("DrawingSurface.reset은 열린 editor를 해제해 이후 단축키 입력을 잠그지 않는다", () => {
+    const h = mountOverlay();
+    act(() => {
+      h.surface.openEditor(h.drawing.id, "settings");
+    });
+    expect(cellDrawing(useDrawingSession.getState(), CELL_ID).editor?.kind).toBe("settings");
+
+    act(() => {
+      useDrawingSession.getState().select(CELL_ID, []);
+      h.surface.reset();
+    });
+    expect(cellDrawing(useDrawingSession.getState(), CELL_ID).editor).toBeNull();
+
+    h.hostWrap.focus();
+    fireEvent.keyDown(h.hostWrap, { code: "KeyT", key: "t" });
+    expect(useDrawingSession.getState().tool).toBe("trendline");
+  });
+
+  test("hideAll, hiddenIds, !desktop 전환 시 열린 editor를 해제하고 text와 settings 전환은 유지한다", () => {
+    const h = mountOverlay();
+
+    act(() => {
+      h.surface.openEditor(h.drawing.id, "text");
+    });
+    expect(cellDrawing(useDrawingSession.getState(), CELL_ID).editor?.kind).toBe("text");
+
+    act(() => {
+      switchEditorKind(CELL_ID, "settings");
+    });
+    expect(cellDrawing(useDrawingSession.getState(), CELL_ID).editor?.kind).toBe("settings");
+
+    act(() => {
+      switchEditorKind(CELL_ID, "text");
+    });
+    expect(cellDrawing(useDrawingSession.getState(), CELL_ID).editor?.kind).toBe("text");
+
+    act(() => {
+      switchEditorKind(CELL_ID, "settings");
+    });
+    act(() => {
+      useUiStore.getState().setDrawingPrefs({ hideAll: true });
+    });
+    expect(cellDrawing(useDrawingSession.getState(), CELL_ID).editor).toBeNull();
+
+    act(() => {
+      useUiStore.getState().setDrawingPrefs({ hideAll: false });
+      h.surface.openEditor(h.drawing.id, "settings");
+    });
+    expect(cellDrawing(useDrawingSession.getState(), CELL_ID).editor?.kind).toBe("settings");
+
+    act(() => {
+      useDrawingSession.getState().patchCell(CELL_ID, { hiddenIds: [h.drawing.id] });
+    });
+    expect(cellDrawing(useDrawingSession.getState(), CELL_ID).editor).toBeNull();
+
+    act(() => {
+      useDrawingSession.getState().patchCell(CELL_ID, { hiddenIds: [] });
+      h.surface.openEditor(h.drawing.id, "settings");
+    });
+    expect(cellDrawing(useDrawingSession.getState(), CELL_ID).editor?.kind).toBe("settings");
+
+    act(() => {
+      setDesktop(false);
+    });
+    expect(cellDrawing(useDrawingSession.getState(), CELL_ID).editor).toBeNull();
+
+    act(() => {
+      setDesktop(true);
+    });
+    h.hostWrap.focus();
+    fireEvent.keyDown(h.hostWrap, { code: "KeyT", key: "t" });
+    expect(useDrawingSession.getState().tool).toBe("trendline");
   });
 });

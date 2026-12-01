@@ -341,3 +341,190 @@ describe("ChartController 주기 전환 날짜 유지 회귀", () => {
     h.controller.dispose();
   });
 });
+
+describe("ChartController 바로가기 점프 제어 흐름 회귀", () => {
+  const jumpPage = (period: Period, date: string, bars: Bar[], nextBefore: number | null = null): JumpBarsPage => ({
+    symbol: "005930",
+    venue: "combined",
+    period,
+    date,
+    bars,
+    nextBefore,
+    unadjustedDays: [],
+  });
+
+  test("mode 진입 첫 페이지에 목표 시각이 없으면 이전 페이지를 기다린 뒤 위치를 맞추고 moved를 반환한다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    h.controller.apply(h.view("1m"));
+    h.normal.shift()!.resolve(pageOf("1m", [bar(kst("2026-11-09T14:58:00")), bar(kst("2026-11-09T14:59:00"))]));
+    await flush();
+
+    const targetTime = kst("2026-11-05T09:30:00");
+    let settled: string | null = null;
+    const promise = h.controller.jumpTo({
+      date: "2026-11-05",
+      interval: barInterval(targetTime, "5m"),
+    }).then((outcome) => {
+      settled = outcome;
+      return outcome;
+    });
+
+    expect(h.jumps).toHaveLength(1);
+    expect(h.jumps[0]!.q).toMatchObject({ period: "1m", date: "2026-11-05" });
+    expect(h.jumps[0]!.q.before).toBeUndefined();
+    const page1 = [bar(kst("2026-11-05T13:00:00")), bar(kst("2026-11-05T13:01:00"))];
+    h.jumps.shift()!.resolve(jumpPage("1m", "2026-11-05", page1, page1[0]!.t));
+    await flush();
+
+    expect(settled).toBeNull();
+    expect(h.jumps).toHaveLength(1);
+    expect(h.jumps[0]!.q).toMatchObject({ period: "1m", date: "2026-11-05", before: page1[0]!.t });
+
+    const page2 = [bar(kst("2026-11-05T09:29:00")), bar(kst("2026-11-05T09:30:00")), bar(kst("2026-11-05T09:34:00")), bar(kst("2026-11-05T09:35:00"))];
+    h.jumps.shift()!.resolve(jumpPage("1m", "2026-11-05", page2, null));
+    await flush();
+
+    expect(await promise).toBe("moved");
+    expect(h.statuses.at(-1)?.kind).toBe("ready");
+    expect(fakeRange).not.toBeNull();
+    expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-11-05T09:34:00")));
+    h.controller.dispose();
+  });
+
+  test("같은 기준일 바로가기 모드에서 더 이른 시각으로 점프하면 기존 모드에서 과거 페이지를 이어 받아 이동한다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    h.controller.apply(h.view("1m"));
+    h.normal.shift()!.resolve(pageOf("1m", [bar(kst("2026-11-09T14:58:00")), bar(kst("2026-11-09T14:59:00"))]));
+    await flush();
+
+    const firstJump = h.controller.jumpTo({
+      date: "2026-11-05",
+      interval: barInterval(kst("2026-11-05T14:00:00"), "5m"),
+    });
+    const afternoon = [bar(kst("2026-11-05T13:00:00")), bar(kst("2026-11-05T14:04:00")), bar(kst("2026-11-05T15:00:00"))];
+    h.jumps.shift()!.resolve(jumpPage("1m", "2026-11-05", afternoon, afternoon[0]!.t));
+    expect(await firstJump).toBe("moved");
+
+    const earlierJump = h.controller.jumpTo({
+      date: "2026-11-05",
+      interval: barInterval(kst("2026-11-05T09:30:00"), "5m"),
+    });
+    await flush();
+
+    expect(h.jumps).toHaveLength(1);
+    expect(h.jumps[0]!.q).toMatchObject({ period: "1m", date: "2026-11-05", before: afternoon[0]!.t });
+    const morning = [bar(kst("2026-11-05T09:30:00")), bar(kst("2026-11-05T09:34:00")), bar(kst("2026-11-05T09:35:00"))];
+    h.jumps.shift()!.resolve(jumpPage("1m", "2026-11-05", morning, null));
+    await flush();
+
+    expect(await earlierJump).toBe("moved");
+    expect(fakeRange).not.toBeNull();
+    expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-11-05T09:34:00")));
+    h.controller.dispose();
+  });
+
+  test("과거 바로가기 모드에서 오늘 시각으로 점프하면 endMode 완료와 과거 이어 받기 뒤 목표 시각에 맞춘다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    h.controller.apply(h.view("1m"));
+    h.normal.shift()!.resolve(pageOf("1m", [bar(kst("2026-11-09T14:58:00")), bar(kst("2026-11-09T14:59:00"))]));
+    await flush();
+
+    const enterPast = h.controller.jumpTo({
+      date: "2026-11-05",
+      interval: barInterval(kst("2026-11-05T14:00:00"), "5m"),
+    });
+    h.jumps.shift()!.resolve(jumpPage("1m", "2026-11-05", [bar(kst("2026-11-05T14:00:00")), bar(kst("2026-11-05T14:04:00"))], null));
+    expect(await enterPast).toBe("moved");
+
+    let settled: string | null = null;
+    const toTodayMorning = h.controller.jumpTo({
+      date: "2026-11-09",
+      interval: barInterval(kst("2026-11-09T09:30:00"), "5m"),
+    }).then((outcome) => {
+      settled = outcome;
+      return outcome;
+    });
+    await flush();
+
+    expect(settled).toBeNull();
+    expect(h.normal).toHaveLength(1);
+    expect(h.normal[0]!.q.before).toBeUndefined();
+
+    const todayPage1 = [bar(kst("2026-11-09T13:00:00")), bar(kst("2026-11-09T15:00:00"))];
+    h.normal.shift()!.resolve(pageOf("1m", todayPage1, todayPage1[0]!.t));
+    await flush();
+
+    expect(settled).toBeNull();
+    expect(h.normal).toHaveLength(1);
+    expect(h.normal[0]!.q.before).toBe(todayPage1[0]!.t);
+
+    const todayPage2 = [bar(kst("2026-11-09T09:29:00")), bar(kst("2026-11-09T09:34:00")), bar(kst("2026-11-09T09:35:00"))];
+    h.normal.shift()!.resolve(pageOf("1m", todayPage2, null));
+    await flush();
+
+    expect(await toTodayMorning).toBe("moved");
+    expect(h.statuses.at(-1)?.kind).toBe("ready");
+    expect(h.controller.jumpBadgeState()).toBeNull();
+    expect(fakeRange).not.toBeNull();
+    expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-11-09T09:34:00")));
+    h.controller.dispose();
+  });
+
+  test("과거 바로가기 모드에서 오늘로 점프할 때 일반 페이지 요청이 실패하면 failed를 반환한다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    h.controller.apply(h.view("1m"));
+    h.normal.shift()!.resolve(pageOf("1m", [bar(kst("2026-11-09T14:58:00"))]));
+    await flush();
+
+    const enterPast = h.controller.jumpTo({
+      date: "2026-11-05",
+      interval: barInterval(kst("2026-11-05T14:00:00"), "5m"),
+    });
+    h.jumps.shift()!.resolve(jumpPage("1m", "2026-11-05", [bar(kst("2026-11-05T14:04:00"))], null));
+    expect(await enterPast).toBe("moved");
+
+    const toToday = h.controller.jumpTo({
+      date: "2026-11-09",
+      interval: barInterval(kst("2026-11-09T14:00:00"), "5m"),
+    });
+    await flush();
+    h.normal.shift()!.reject(new Error("network"));
+    expect(await toToday).toBe("failed");
+    expect(h.statuses.at(-1)?.kind).toBe("error");
+    h.controller.dispose();
+  });
+
+  test("regularHoursOnly에서 mode 진입 첫 페이지가 장외 봉뿐이어도 이전 페이지를 이어 받아 위치를 맞춘다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    h.controller.apply(h.view("1m", {}, { regularHoursOnly: true }));
+    h.normal.shift()!.resolve(pageOf("1m", [bar(kst("2026-11-09T14:58:00"))]));
+    await flush();
+
+    const promise = h.controller.jumpTo({
+      date: "2026-11-05",
+      interval: barInterval(kst("2026-11-05T09:30:00"), "5m"),
+    });
+    h.jumps.shift()!.resolve(jumpPage("1m", "2026-11-05", [bar(kst("2026-11-05T15:40:00"))], kst("2026-11-05T15:40:00")));
+    await flush();
+
+    expect(h.jumps).toHaveLength(1);
+    h.jumps.shift()!.resolve(jumpPage("1m", "2026-11-05", [bar(kst("2026-11-05T14:00:00"))], kst("2026-11-05T14:00:00")));
+    await flush();
+
+    expect(h.statuses.at(-1)?.kind).toBe("loading");
+    expect(h.jumps).toHaveLength(1);
+    h.jumps.shift()!.resolve(jumpPage("1m", "2026-11-05", [bar(kst("2026-11-05T09:30:00")), bar(kst("2026-11-05T09:34:00"))], null));
+    await flush();
+
+    expect(await promise).toBe("moved");
+    expect(h.statuses.at(-1)?.kind).toBe("ready");
+    expect(fakeRange).not.toBeNull();
+    expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-11-05T09:34:00")));
+    h.controller.dispose();
+  });
+});
