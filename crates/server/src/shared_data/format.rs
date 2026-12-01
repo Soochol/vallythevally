@@ -23,10 +23,11 @@ pub enum DataKind {
     Rankings,
     QuoteMinutes,
     TradeMinute,
+    Symbols,
 }
 
 impl DataKind {
-    pub const ALL: [DataKind; 12] = [
+    pub const ALL: [DataKind; 13] = [
         DataKind::Probe,
         DataKind::KiwoomThemes,
         DataKind::IntradayThemes,
@@ -39,6 +40,7 @@ impl DataKind {
         DataKind::Rankings,
         DataKind::QuoteMinutes,
         DataKind::TradeMinute,
+        DataKind::Symbols,
     ];
 
     pub fn folder(self) -> &'static str {
@@ -55,6 +57,7 @@ impl DataKind {
             DataKind::Minute => "minute",
             DataKind::QuoteMinutes => "quote-minutes",
             DataKind::TradeMinute => "trade-minute",
+            DataKind::Symbols => "symbols",
         }
     }
 }

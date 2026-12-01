@@ -32,12 +32,12 @@ pub struct CardEnv<'a> {
 pub type StreakFilter<'a> = Result<&'a (dyn Fn(&StreakRow) -> bool + Sync), ApiErrorBody>;
 
 pub struct Params {
-    market: Market,
-    period: MarketOverviewPeriod,
+    pub(crate) market: Market,
+    pub(crate) period: MarketOverviewPeriod,
 }
 
 impl Params {
-    fn parse(query: &HashMap<String, String>) -> Result<Params, ApiFailure> {
+    pub(crate) fn parse(query: &HashMap<String, String>) -> Result<Params, ApiFailure> {
         let market = match query.get("market").map(String::as_str) {
             Some("kospi") => Market::Kospi,
             Some("kosdaq") => Market::Kosdaq,

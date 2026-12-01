@@ -8,6 +8,6 @@ mod secrets;
 pub mod settings;
 pub mod store;
 
-pub use app::router;
+pub use app::{router, router_with_reads};
 pub use error::ApiError;
 pub use secrets::Secret;

@@ -78,21 +78,25 @@ fn unsupported_by_source(feature: &str, now: domain::KstTime) -> crate::api::Api
     Lookup::MarketOverview.failure(BarError::Source(refusal), now).into_body()
 }
 
+pub(crate) fn shared_themes(shared: &crate::shared_data::SharedData, now: domain::KstTime) -> Result<Json<MarketOverviewThemesCard>, ApiFailure> {
+    let expected_day = observation_day(now).yyyymmdd();
+    let board = shared.intraday_themes.current().filter(|loaded| loaded.header.observation_date == expected_day);
+    let Some(loaded) = board else {
+        return Err(ApiFailure::new(ApiErrorCode::NotPrepared, "수집기가 아직 장중 테마 목록을 만들지 않았습니다"));
+    };
+    let source = broker_of_part(&loaded.header).map_or(Broker::Kiwoom, to_api_broker);
+    Ok(Json(MarketOverviewThemesCard {
+        phase: phase(now),
+        received_at: Some(UnixSeconds(loaded.header.as_of)),
+        source,
+        themes: MarketOverviewPart::Ok { value: loaded.body.themes.clone() },
+    }))
+}
+
 pub async fn themes(State(st): State<Arc<AppState>>) -> Result<Json<MarketOverviewThemesCard>, ApiFailure> {
     let now = st.clock.now();
     if st.shared_data.is_enabled() {
-        let expected_day = observation_day(now).yyyymmdd();
-        let board = st.shared_data.intraday_themes.current().filter(|loaded| loaded.header.observation_date == expected_day);
-        let Some(loaded) = board else {
-            return Err(ApiFailure::new(ApiErrorCode::NotPrepared, "수집기가 아직 장중 테마 목록을 만들지 않았습니다"));
-        };
-        let source = broker_of_part(&loaded.header).map_or(Broker::Kiwoom, to_api_broker);
-        return Ok(Json(MarketOverviewThemesCard {
-            phase: phase(now),
-            received_at: Some(UnixSeconds(loaded.header.as_of)),
-            source,
-            themes: MarketOverviewPart::Ok { value: loaded.body.themes.clone() },
-        }));
+        return shared_themes(&st.shared_data, now);
     }
     if overview_source(&st).broker == Broker::Kis {
         return Ok(Json(MarketOverviewThemesCard {
@@ -119,6 +123,17 @@ pub async fn themes(State(st): State<Arc<AppState>>) -> Result<Json<MarketOvervi
     }
 }
 
+pub(crate) fn shared_vi(shared: &crate::shared_data::SharedData, directory: Option<&Directory>, scope: MarketOverviewScope, now: domain::KstTime) -> Result<Json<MarketOverviewViCard>, ApiFailure> {
+    let expected_day = observation_day(now).yyyymmdd();
+    let board = shared.vi_events.current().filter(|loaded| loaded.header.observation_date == expected_day);
+    let Some(loaded) = board else {
+        return Err(ApiFailure::new(ApiErrorCode::NotPrepared, "수집기가 아직 VI 발동 목록을 만들지 않았습니다"));
+    };
+    let source = broker_of_part(&loaded.header).map_or(Broker::Kiwoom, to_api_broker);
+    let events = loaded.body.events.iter().map(|row| row_to_dto(row, directory)).filter(|event| matches_scope(event.market, scope)).collect();
+    Ok(Json(MarketOverviewViCard { scope, phase: phase(now), received_at: Some(UnixSeconds(loaded.header.as_of)), source, events: MarketOverviewPart::Ok { value: events } }))
+}
+
 pub async fn vi(
     State(st): State<Arc<AppState>>,
     Query(query): Query<HashMap<String, String>>,
@@ -127,26 +142,7 @@ pub async fn vi(
     let now = st.clock.now();
     let directory = st.symbols.updates().borrow().clone();
     if st.shared_data.is_enabled() {
-        let expected_day = observation_day(now).yyyymmdd();
-        let board = st.shared_data.vi_events.current().filter(|loaded| loaded.header.observation_date == expected_day);
-        let Some(loaded) = board else {
-            return Err(ApiFailure::new(ApiErrorCode::NotPrepared, "수집기가 아직 VI 발동 목록을 만들지 않았습니다"));
-        };
-        let source = broker_of_part(&loaded.header).map_or(Broker::Kiwoom, to_api_broker);
-        let events = loaded
-            .body
-            .events
-            .iter()
-            .map(|row| row_to_dto(row, directory.as_deref()))
-            .filter(|event| matches_scope(event.market, scope))
-            .collect();
-        return Ok(Json(MarketOverviewViCard {
-            scope,
-            phase: phase(now),
-            received_at: Some(UnixSeconds(loaded.header.as_of)),
-            source,
-            events: MarketOverviewPart::Ok { value: events },
-        }));
+        return shared_vi(&st.shared_data, directory.as_deref(), scope, now);
     }
     if overview_source(&st).broker == Broker::Kis {
         return Ok(Json(MarketOverviewViCard {
