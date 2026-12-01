@@ -10,16 +10,21 @@ import {
   type JournalFill,
   type JournalFilterKey,
   type JournalFilters,
-  type JournalGrain,
   type JournalMetric,
   type JournalNote,
   type JournalPeriod,
+  type JournalPeriodGrain,
+  type JournalPeriodType,
   type JournalSort,
   type JournalSummary,
   type JournalSymbolGroup,
   type JournalTf,
   type JournalTrade,
+  type PeriodRowFlag,
+  type PeriodSortKey,
+  type PeriodTableRow,
   type StoredDayExecutions,
+  type SymbolTableRow,
 } from "./journalTypes";
 
 export const MINUS = "−";
@@ -744,48 +749,279 @@ export function metricValueOf(pnlSum: number, buySum: number, count: number, met
   return count;
 }
 
-export interface TableGroupRow {
-  readonly key: string;
-  readonly anchorDay: string;
-  readonly label: string;
-  readonly summary: JournalSummary;
+const ALLOWED_PERIOD_GRAINS: Record<JournalPeriodType, readonly JournalPeriodGrain[]> = {
+  day: ["day"],
+  week: ["day"],
+  month: ["day", "week"],
+  year: ["day", "week", "month"],
+  all: ["day", "week", "month", "year"],
+};
+
+const NEXT_DRILL_GRAIN: Record<JournalPeriodGrain, JournalPeriodGrain | null> = {
+  year: "month",
+  month: "week",
+  week: "day",
+  day: null,
+};
+
+export function allowedPeriodGrains(periodType: JournalPeriodType): readonly JournalPeriodGrain[] {
+  return ALLOWED_PERIOD_GRAINS[periodType];
 }
 
-export function buildTableGroups(
-  trades: readonly JournalTrade[],
-  grain: JournalGrain,
-  afterCost: boolean,
-): readonly TableGroupRow[] {
-  const map = new Map<string, { key: string; anchorDay: string; label: string; list: JournalTrade[] }>();
-  for (const t of trades) {
-    let key: string;
-    let label: string;
-    if (grain === "day") {
-      key = t.exitDay;
-      const [, m, d] = t.exitDay.split("-").map(Number);
-      label = `${m}월 ${d}일 ${DOW_KO[dayOfWeek(t.exitDay)]}`;
-    } else if (grain === "month") {
-      key = t.exitDay.slice(0, 7);
-      const [y, m] = key.split("-").map(Number);
-      label = `${y}년 ${m}월`;
-    } else if (grain === "year") {
-      key = t.exitDay.slice(0, 4);
-      label = `${key}년`;
-    } else {
-      key = t.code;
-      label = t.name;
+export function defaultPeriodGrain(periodType: JournalPeriodType): JournalPeriodGrain {
+  return periodType === "year" || periodType === "all" ? "month" : "day";
+}
+
+export function nextDrillGrain(grain: JournalPeriodGrain): JournalPeriodGrain | null {
+  return NEXT_DRILL_GRAIN[grain];
+}
+
+export function isWeekday(day: string): boolean {
+  const dow = dayOfWeek(day);
+  return dow >= 1 && dow <= 5;
+}
+
+export function mondayOf(day: string): string {
+  const dow = dayOfWeek(day);
+  return shiftIsoDay(day, dow === 0 ? -6 : 1 - dow);
+}
+
+export function weekNameOf(mondayDay: string): string {
+  const [, m, d] = mondayDay.split("-").map(Number);
+  return `${m ?? 1}월 ${Math.floor(((d ?? 1) - 1) / 7) + 1}주`;
+}
+
+function firstWeekdayAtOrAfter(day: string): string {
+  let cur = day;
+  while (!isWeekday(cur)) cur = shiftIsoDay(cur, 1);
+  return cur;
+}
+
+function bucketStartOf(grain: JournalPeriodGrain, day: string): string {
+  switch (grain) {
+    case "day":
+      return day;
+    case "week":
+      return mondayOf(day);
+    case "month":
+      return `${day.slice(0, 7)}-01`;
+    case "year":
+      return `${day.slice(0, 4)}-01-01`;
+    default: {
+      const _exhaustive: never = grain;
+      return _exhaustive;
     }
-    const existing = map.get(key);
-    if (existing !== undefined) existing.list.push(t);
-    else map.set(key, { key, anchorDay: t.exitDay, label, list: [t] });
   }
-  const rows: TableGroupRow[] = [...map.values()].map((g) => ({
-    key: g.key,
-    anchorDay: g.anchorDay,
-    label: g.label,
+}
+
+function bucketKeyOf(grain: JournalPeriodGrain, startDay: string): string {
+  switch (grain) {
+    case "day":
+    case "week":
+      return startDay;
+    case "month":
+      return startDay.slice(0, 7);
+    case "year":
+      return startDay.slice(0, 4);
+    default: {
+      const _exhaustive: never = grain;
+      return _exhaustive;
+    }
+  }
+}
+
+function bucketEndOf(grain: JournalPeriodGrain, startDay: string): string {
+  switch (grain) {
+    case "day":
+      return startDay;
+    case "week":
+      return shiftIsoDay(startDay, 4);
+    case "month": {
+      const y = Number(startDay.slice(0, 4));
+      const m = Number(startDay.slice(5, 7));
+      return formatUtcMsToDay(Date.UTC(y, m, 0));
+    }
+    case "year":
+      return `${startDay.slice(0, 4)}-12-31`;
+    default: {
+      const _exhaustive: never = grain;
+      return _exhaustive;
+    }
+  }
+}
+
+function nextBucketStart(grain: JournalPeriodGrain, startDay: string): string {
+  switch (grain) {
+    case "day": {
+      let next = shiftIsoDay(startDay, 1);
+      while (!isWeekday(next)) next = shiftIsoDay(next, 1);
+      return next;
+    }
+    case "week":
+      return shiftIsoDay(startDay, 7);
+    case "month": {
+      const y = Number(startDay.slice(0, 4));
+      const m = Number(startDay.slice(5, 7));
+      return formatUtcMsToDay(Date.UTC(y, m, 1));
+    }
+    case "year":
+      return `${Number(startDay.slice(0, 4)) + 1}-01-01`;
+    default: {
+      const _exhaustive: never = grain;
+      return _exhaustive;
+    }
+  }
+}
+
+function bucketLabelOf(grain: JournalPeriodGrain, startDay: string, multiYear: boolean): string {
+  const [y, m, d] = startDay.split("-").map(Number);
+  switch (grain) {
+    case "day":
+      return `${multiYear ? `${y}.` : ""}${m ?? 1}월 ${d ?? 1}일 ${DOW_KO[dayOfWeek(startDay)]}`;
+    case "week":
+      return `${multiYear ? `${y}년 ` : ""}${weekNameOf(startDay)} · ${dayShortLabel(startDay)}–${dayShortLabel(shiftIsoDay(startDay, 4))}`;
+    case "month":
+      return `${y}년 ${m ?? 1}월`;
+    case "year":
+      return `${y}년`;
+    default: {
+      const _exhaustive: never = grain;
+      return _exhaustive;
+    }
+  }
+}
+
+export function buildPeriodSparkline(
+  trades: readonly JournalTrade[],
+  periodType: JournalPeriodType,
+  afterCost: boolean,
+): readonly number[] {
+  if (trades.length === 0) return [];
+  if (periodType === "day") {
+    const ordered = trades.slice().sort((a, b) => a.exitOrd - b.exitOrd);
+    let cum = 0;
+    return [0, ...ordered.map((t) => (cum += tradePnl(t, afterCost)))];
+  }
+  const byDay = new Map<string, number>();
+  for (const t of trades) {
+    byDay.set(t.exitDay, (byDay.get(t.exitDay) ?? 0) + tradePnl(t, afterCost));
+  }
+  const days = [...byDay.keys()].sort();
+  let cum = 0;
+  return [0, ...days.map((d) => (cum += byDay.get(d)!))];
+}
+
+const PERIOD_SORT_ACCESSOR: Record<PeriodSortKey, (row: PeriodTableRow) => number | string> = {
+  time: (r) => r.startDay,
+  n: (r) => r.summary.count,
+  win: (r) => (r.summary.count > 0 ? r.summary.winRate : -1),
+  buy: (r) => r.summary.buyAmt,
+  sell: (r) => r.summary.sellAmt,
+  cost: (r) => r.summary.cost,
+  pnl: (r) => r.summary.net,
+  ret: (r) => (r.summary.buyAmt > 0 ? r.summary.retPct : -Infinity),
+  cum: (r) => r.cumPnl,
+  rr: (r) => (r.summary.count > 0 ? r.summary.rr : -1),
+  avg: (r) => (r.summary.wins > 0 ? r.summary.avgWin : -Infinity),
+  mdd: (r) => r.summary.mdd,
+};
+
+export interface BuildPeriodPnlRowsInput {
+  readonly trades: readonly JournalTrade[];
+  readonly periodType: JournalPeriodType;
+  readonly grain: JournalPeriodGrain;
+  readonly range: readonly [string, string];
+  readonly today: string;
+  readonly afterCost: boolean;
+  readonly showEmpty: boolean;
+  readonly sortKey: PeriodSortKey;
+  readonly sortDir: 1 | -1;
+}
+
+export function buildPeriodPnlRows({
+  trades,
+  periodType,
+  grain,
+  range,
+  today,
+  afterCost,
+  showEmpty,
+  sortKey,
+  sortDir,
+}: BuildPeriodPnlRowsInput): readonly PeriodTableRow[] {
+  const byStart = new Map<string, JournalTrade[]>();
+  for (const t of trades) {
+    const startDay = bucketStartOf(grain, t.exitDay);
+    const list = byStart.get(startDay);
+    if (list !== undefined) list.push(t);
+    else byStart.set(startDay, [t]);
+  }
+
+  const effectiveEnd = range[1] > today ? today : range[1];
+  if (showEmpty && range[0] <= effectiveEnd) {
+    const firstValidDay = grain === "day" || grain === "week" ? firstWeekdayAtOrAfter(range[0]) : range[0];
+    if (firstValidDay <= effectiveEnd) {
+      let cur = bucketStartOf(grain, firstValidDay);
+      while (cur <= effectiveEnd) {
+        if (!byStart.has(cur)) byStart.set(cur, []);
+        cur = nextBucketStart(grain, cur);
+      }
+    }
+  }
+
+  const startDays = [...byStart.keys()].sort();
+  const multiYear = range[0].slice(0, 4) !== range[1].slice(0, 4);
+  let cumPnl = 0;
+
+  const rows: PeriodTableRow[] = startDays.map((startDay) => {
+    const list = byStart.get(startDay)!;
+    const summary = aggregateSummary(list, afterCost);
+    cumPnl += summary.net;
+    const endDay = bucketEndOf(grain, startDay);
+    const isLive = grain !== "day" && startDay <= today && endDay >= today;
+    const isPartial = grain === "week" && periodType !== "all" && (startDay < range[0] || endDay > range[1]);
+    const flag: PeriodRowFlag | null = isLive ? "live" : isPartial ? "partial" : null;
+    const spark = buildPeriodSparkline(list, grain, afterCost);
+    return {
+      key: bucketKeyOf(grain, startDay),
+      startDay,
+      endDay,
+      anchorDay: startDay,
+      label: bucketLabelOf(grain, startDay, multiYear),
+      summary,
+      cumPnl,
+      spark,
+      flag,
+    };
+  });
+
+  const accessor = PERIOD_SORT_ACCESSOR[sortKey];
+  rows.sort((a, b) => {
+    const va = accessor(a);
+    const vb = accessor(b);
+    const primary = va < vb ? -1 : va > vb ? 1 : 0;
+    return primary * sortDir || a.startDay.localeCompare(b.startDay) * sortDir;
+  });
+
+  return rows;
+}
+
+export function buildSymbolTableRows(
+  trades: readonly JournalTrade[],
+  afterCost: boolean,
+): readonly SymbolTableRow[] {
+  const byCode = new Map<string, { name: string; list: JournalTrade[] }>();
+  for (const t of trades) {
+    const existing = byCode.get(t.code);
+    if (existing !== undefined) existing.list.push(t);
+    else byCode.set(t.code, { name: t.name, list: [t] });
+  }
+  const rows: SymbolTableRow[] = [...byCode.entries()].map(([code, g]) => ({
+    code,
+    name: g.name,
     summary: aggregateSummary(g.list, afterCost),
   }));
-  rows.sort((a, b) => (grain === "sym" ? b.summary.net - a.summary.net : b.key.localeCompare(a.key)));
+  rows.sort((a, b) => b.summary.net - a.summary.net || a.code.localeCompare(b.code));
   return rows;
 }
 

@@ -3,12 +3,14 @@ import { useNavigate } from "react-router";
 import { Select } from "../menu/Select";
 import { ownsChartKeyboard } from "../overlay/topLayer";
 import { JOURNAL_ANALYTICS_PATH } from "../page-rail/pages";
+import { Badge } from "../ui/Badge";
 import { Segmented } from "../ui/Segmented";
 import { JournalCandleChart } from "./JournalCandleChart";
 import {
   activeFilterTokens,
   autoTfForTrades,
   buildDaySymbolGroups,
+  buildPeriodSparkline,
   clamp,
   DOW_KO,
   dayOfWeek,
@@ -36,10 +38,12 @@ import {
   type JournalTrade,
 } from "./journalTypes";
 import { JournalWhereSection } from "./JournalWhereSection";
+import { PeriodSparkline } from "./PeriodPnlSection";
 
 interface Props {
   readonly allTrades: readonly JournalTrade[];
   readonly periodTrades: readonly JournalTrade[];
+  readonly filteredTrades: readonly JournalTrade[];
   readonly visibleList: readonly JournalTrade[];
   readonly summary: JournalSummary;
   readonly range: readonly [string, string];
@@ -58,6 +62,7 @@ type ResolvedSelection =
 export function JournalStudioView({
   allTrades,
   periodTrades,
+  filteredTrades,
   visibleList,
   summary,
   range,
@@ -254,7 +259,12 @@ export function JournalStudioView({
 
   const selectedNote = selectedTrade ? resolveNote(selectedTrade, notes) : null;
   const sumTone = toneClass(summary.net);
+  const retTone = toneClass(summary.retPct);
   const isAtToday = isPeriodAtToday(period, range, today);
+  const sparkValues = useMemo(
+    () => buildPeriodSparkline(filteredTrades, period.type, afterCost),
+    [filteredTrades, period.type, afterCost],
+  );
 
   const triggerFlash = () => {
     setSavedFlash(true);
@@ -396,6 +406,58 @@ export function JournalStudioView({
       </header>
 
       <div className="jrn-studio-page">
+        <section className="jrn-band" aria-label="기간 손익 요약" data-testid="journal-summary-band">
+          <div className="jrn-band-cell jrn-band-primary">
+            <div className="jrn-band-k">
+              <span>{`${formatPeriodLabel(period, range)} 실현손익`}</span>
+              <span className="jrn-mute">{`· ${afterCost ? "세후" : "세전"}`}</span>
+              {period.type === "all" && (
+                <Badge tone="neutral" size="xs" className="jrn-all-note-badge">
+                  최근 365일 + 저장분
+                </Badge>
+              )}
+            </div>
+            <div className="jrn-band-big" data-testid="journal-summary-net">
+              <span className={sumTone ? `jrn-${sumTone}` : ""}>{`${formatWon(summary.net)}원`}</span>
+              <small className={retTone ? `jrn-${retTone}` : ""}>
+                {summary.buyAmt > 0 ? formatPct(summary.retPct) : "0.00%"}
+              </small>
+            </div>
+          </div>
+          <div className="jrn-band-cell" data-testid="journal-summary-volume">
+            <div className="jrn-band-k">매수 · 매도</div>
+            <div className="jrn-band-v">
+              {`${formatCompactWon(summary.buyAmt, false)} · ${formatCompactWon(summary.sellAmt, false)}`}
+            </div>
+            <div className="jrn-band-s">
+              {`비용 ${formatCompactWon(summary.cost, false)} ${afterCost ? "반영" : "제외"}`}
+            </div>
+          </div>
+          <div className="jrn-band-cell" data-testid="journal-summary-trades">
+            <div className="jrn-band-k">거래 · 승률</div>
+            <div className="jrn-band-v">
+              {`${summary.count}건 · ${summary.count > 0 ? `${summary.winRate.toFixed(0)}%` : "—"}`}
+            </div>
+            <div className="jrn-band-s">
+              {`${summary.wins}승 ${summary.losses}패 · 스윙 ${summary.swingCount}`}
+            </div>
+          </div>
+          <div className="jrn-band-cell jrn-band-spark" data-testid="journal-summary-spark">
+            <div className="jrn-band-k jrn-band-spark-head">
+              <span>기간 누적</span>
+              <button
+                type="button"
+                className="jrn-txt-btn jrn-band-link"
+                data-testid="journal-band-analytics"
+                onClick={() => void navigate(JOURNAL_ANALYTICS_PATH)}
+              >
+                기간별 표 ↗
+              </button>
+            </div>
+            <PeriodSparkline values={sparkValues} width={160} height={36} className="jrn-band-spark-svg" />
+          </div>
+        </section>
+
         <section className="jrn-studio" aria-label="타점 복기 스튜디오">
           <aside className="jrn-list-col">
             <div className="jrn-list-top">

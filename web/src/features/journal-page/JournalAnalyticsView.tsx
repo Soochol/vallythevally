@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { ownsChartKeyboard } from "../overlay/topLayer";
+import { Badge } from "../ui/Badge";
 import { Segmented } from "../ui/Segmented";
 import { Switch } from "../ui/Switch";
 import {
   activeFilterTokens,
   buildCalendarWeeks,
-  buildTableGroups,
+  buildSymbolTableRows,
   clamp,
   DOW_KO,
   dayOfWeek,
@@ -24,7 +25,8 @@ import {
   tradePnl,
 } from "./journalEngine";
 import { useJournalStore } from "./journalStore";
-import type { JournalSummary, JournalTrade } from "./journalTypes";
+import type { JournalPeriod, JournalSummary, JournalTrade } from "./journalTypes";
+import { PeriodPnlSection } from "./PeriodPnlSection";
 
 interface Props {
   readonly allTrades: readonly JournalTrade[];
@@ -70,7 +72,6 @@ export function JournalAnalyticsView({
   const afterCost = useJournalStore((s) => s.afterCost);
   const filters = useJournalStore((s) => s.filters);
   const view = useJournalStore((s) => s.view);
-  const grain = useJournalStore((s) => s.grain);
   const demoMode = useJournalStore((s) => s.demoMode);
 
   const setPeriodType = useJournalStore((s) => s.setPeriodType);
@@ -81,7 +82,6 @@ export function JournalAnalyticsView({
   const setFilter = useJournalStore((s) => s.setFilter);
   const clearFilter = useJournalStore((s) => s.clearFilter);
   const setView = useJournalStore((s) => s.setView);
-  const setGrain = useJournalStore((s) => s.setGrain);
   const selectTrade = useJournalStore((s) => s.selectTrade);
   const setDemoMode = useJournalStore((s) => s.setDemoMode);
 
@@ -279,24 +279,26 @@ export function JournalAnalyticsView({
     return [...map.values()];
   }, [period.type, range, filteredTrades, afterCost]);
 
-  const tableRows = useMemo(() => buildTableGroups(filteredTrades, grain, afterCost), [filteredTrades, grain, afterCost]);
+  const symbolRows = useMemo(
+    () => buildSymbolTableRows(filteredTrades, afterCost),
+    [filteredTrades, afterCost],
+  );
+
+  const jumpToPeriod = (nextPeriod: JournalPeriod) => {
+    setPeriod(nextPeriod);
+    void navigate("/journal");
+  };
 
   const jumpToDay = (day: string) => {
-    setPeriod({ type: "day", anchor: day });
-    void navigate("/journal");
+    jumpToPeriod({ type: "day", anchor: day });
   };
 
   const jumpToMonth = (firstDay: string) => {
-    setPeriod({ type: "month", anchor: firstDay });
-    void navigate("/journal");
+    jumpToPeriod({ type: "month", anchor: firstDay });
   };
 
-  const jumpToTableRow = (rowKey: string, anchorDay: string) => {
-    if (grain === "sym") {
-      setFilter("sym", rowKey);
-    } else {
-      setPeriod({ type: grain, anchor: anchorDay });
-    }
+  const jumpToSymbol = (code: string) => {
+    setFilter("sym", code);
     void navigate("/journal");
   };
 
@@ -312,7 +314,7 @@ export function JournalAnalyticsView({
         ? period.type === "year" || period.type === "all"
           ? `${yearMonths.filter((m) => m.count > 0 && m.pnl > 0).length}승월 · ${yearMonths.filter((m) => m.count > 0 && m.pnl < 0).length}패월`
           : `${calendarMonth.year}년 ${calendarMonth.month}월 · ${calendarMonth.winDays}승일 · ${calendarMonth.lossDays}패일`
-        : `${tableRows.length}개 항목`;
+        : `${symbolRows.length}개 종목`;
 
   return (
     <div className="jrn-shell" data-testid="journal-analytics-view">
@@ -422,6 +424,11 @@ export function JournalAnalyticsView({
             <div className="jrn-h-kicker">
               <span>{`${formatPeriodLabel(period, range)} 실현손익`}</span>
               <span className="jrn-mute">· FIFO</span>
+              {period.type === "all" && (
+                <Badge tone="neutral" size="xs" className="jrn-all-note-badge">
+                  최근 365일 + 저장분
+                </Badge>
+              )}
             </div>
             <div className="jrn-h-scope">
               {summary.count !== periodTrades.length ? `조건 적용 ${summary.count}건 · 기간 전체 ${periodTrades.length}건` : ""}
@@ -491,27 +498,12 @@ export function JournalAnalyticsView({
                 options={[
                   { value: "flow", label: "흐름" },
                   { value: "cal", label: "달력" },
-                  { value: "table", label: "표" },
+                  { value: "table", label: "종목별 표" },
                 ]}
                 onChange={setView}
               />
               <div className="jrn-tl-right">
                 <span>{tlMetaText}</span>
-                {view === "table" && (
-                  <Segmented
-                    label="표 묶음 단위"
-                    mode="pressed"
-                    size="sm"
-                    value={grain}
-                    options={[
-                      { value: "day", label: "일별" },
-                      { value: "month", label: "월별" },
-                      { value: "year", label: "연별" },
-                      { value: "sym", label: "종목별" },
-                    ]}
-                    onChange={setGrain}
-                  />
-                )}
               </div>
             </div>
 
@@ -737,14 +729,14 @@ export function JournalAnalyticsView({
               )}
 
               {view === "table" && (
-                tableRows.length === 0 ? (
+                symbolRows.length === 0 ? (
                   <div className="jrn-tl-empty">이 조건에 해당하는 청산 거래가 없습니다</div>
                 ) : (
                   <div className="jrn-tbl">
                     <table>
                       <thead>
                         <tr>
-                          <th>{grain === "sym" ? "종목" : "기간"}</th>
+                          <th>종목</th>
                           <th>거래</th>
                           <th>승률</th>
                           <th>매입</th>
@@ -756,20 +748,20 @@ export function JournalAnalyticsView({
                         </tr>
                       </thead>
                       <tbody>
-                        {tableRows.map((row) => {
+                        {symbolRows.map((row) => {
                           const pTone = toneClass(row.summary.net);
                           const rTone = toneClass(row.summary.retPct);
                           return (
                             <tr
-                              key={row.key}
+                              key={row.code}
                               tabIndex={0}
-                              data-testid={`analytics-table-row-${row.key}`}
-                              onClick={() => jumpToTableRow(row.key, row.anchorDay)}
+                              data-testid={`analytics-table-row-${row.code}`}
+                              onClick={() => jumpToSymbol(row.code)}
                               onKeyDown={(e) => {
-                                if (e.key === "Enter") jumpToTableRow(row.key, row.anchorDay);
+                                if (e.key === "Enter") jumpToSymbol(row.code);
                               }}
                             >
-                              <td>{row.label}</td>
+                              <td>{row.name}</td>
                               <td>{`${row.summary.count}건`}</td>
                               <td className="jrn-sub">{row.summary.count > 0 ? `${row.summary.winRate.toFixed(0)}%` : "—"}</td>
                               <td className="jrn-sub">{formatWon(row.summary.buyAmt, false)}</td>
@@ -803,10 +795,19 @@ export function JournalAnalyticsView({
               )}
             </div>
             <div className="jrn-tl-hint">
-              날짜 · 월 · 표의 행 또는 종목을 클릭하면 해당 기간/종목이 유지된 채 매매복기(/journal)로 바로 이동합니다
+              날짜 · 월 · 종목 행을 클릭하면 해당 기간/종목이 유지된 채 매매복기(/journal)로 바로 이동합니다
             </div>
           </div>
         </section>
+
+        <PeriodPnlSection
+          allTrades={allTrades}
+          filteredTrades={filteredTrades}
+          summary={summary}
+          range={range}
+          today={today}
+          onJumpToPeriod={jumpToPeriod}
+        />
       </div>
     </div>
   );
