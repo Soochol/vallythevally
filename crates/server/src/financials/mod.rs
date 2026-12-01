@@ -21,7 +21,7 @@ use model::{Collection, Dividend, Failure, Interrupt, Security, Statement, State
 use company_records::{AttemptKind, CompanyRecord, ReadContext, ReadResolution, ReadSnapshot, receipt_is_current};
 use store::Store;
 
-pub use routes::routes;
+pub use routes::{routes, routes_with};
 pub use schedule::symbol_listings;
 pub use writer::{WriterError, acquire_writer_lock, writer_lock_path};
 use writer::WriterSeat;

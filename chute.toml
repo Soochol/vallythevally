@@ -18,7 +18,7 @@ paths = ["scripts/themes.py", "scripts/test-themes.py"]
 
 [[verify]]
 name = "clippy"
-run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo clippy -p server -p hoga-format -p collector -p account-server -p setup -p contract -p api -p script -p backtest -p script-wasm -p feed-ingest -p feed-hub -p broker-gw --all-targets -- -D warnings"
+run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo clippy -p server -p hoga-format -p collector -p account-server -p setup -p contract -p api -p script -p backtest -p script-wasm -p feed-ingest -p feed-hub -p broker-gw -p shared-reads --all-targets -- -D warnings"
 paths = ["crates/", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
 
 [[verify]]
@@ -88,7 +88,7 @@ paths = ["crates/contract/", "web/src/api/generated/contract/", "web/src/feed/fr
 name = "api-test"
 run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo test -p api"
 failed = 'test (\S+) \.\.\. FAILED'
-paths = ["crates/api/", "crates/contract/", "crates/account-server/", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
+paths = ["crates/api/", "crates/contract/", "crates/account-server/", "crates/shared-reads/", "crates/server/", "crates/domain/", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
 
 [[verify]]
 name = "feed-ingest-test"
@@ -107,6 +107,12 @@ name = "broker-gw-test"
 run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo test -p broker-gw"
 failed = 'test (\S+) \.\.\. FAILED'
 paths = ["crates/broker-gw/", "crates/contract/", "crates/server/", "crates/domain/", "web/src/api/generated/contract/", "web/src/vault/hpke.fixture.json", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
+
+[[verify]]
+name = "shared-reads-test"
+run = "env VALLY_COMPILE_LANE=gate python3 scripts/dev.py cargo test -p shared-reads"
+failed = 'test (\S+) \.\.\. FAILED'
+paths = ["crates/shared-reads/", "crates/server/", "crates/domain/", "Cargo.toml", "Cargo.lock", "scripts/dev.py", "scripts/evidence.py", "scripts/duckdb-prebuilt.json", ".cargo/"]
 
 [[verify]]
 name = "server-test"

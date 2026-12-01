@@ -347,6 +347,7 @@ impl BacktestService {
         let source = source_of(&program);
         let overrides: Vec<(ParamId, f64)> = request.params.iter().map(|p| (ParamId(p.id), p.value)).collect();
         let strategy = Strategy::with_params(program, &overrides).map_err(|e| ApiFailure::bad_request(e.to_string()))?;
+        refuse_minute(&strategy)?;
         let key = (fingerprint(&strategy), edition.generation());
         if let Some(result) = self.cached(&key) {
             return Ok(BacktestResponse::Done { result, cached: true, source });
@@ -402,14 +403,23 @@ pub(crate) fn diagnostic(d: &script::diagnostic::Diagnostic) -> BacktestDiagnost
     BacktestDiagnostic { line: d.span.start.line, col: d.span.start.col, end_line: d.span.end.line, end_col: d.span.end.col, category, message: d.message.clone() }
 }
 
-pub(crate) fn domain_period(period: script::program::Period) -> Period {
-    match period {
+pub(crate) fn domain_period(period: script::program::Period) -> Option<Period> {
+    Some(match period {
         script::program::Period::Day => Period::Day,
         script::program::Period::Week => Period::Week,
         script::program::Period::Month => Period::Month,
         script::program::Period::Quarter => Period::Quarter,
         script::program::Period::Year => Period::Year,
+        _ => return None,
+    })
+}
+
+pub(crate) fn refuse_minute(strategy: &Strategy) -> Result<(), ApiFailure> {
+    let period = strategy.rules().period;
+    if period.is_minute() {
+        return Err(ApiFailure::bad_request(format!("분봉 전략(\"{}\")은 서버가 아니라 브라우저 실행기에서 돕니다. 분봉 받기로 종목을 골라 실행하세요.", period.code())));
     }
+    Ok(())
 }
 
 pub(crate) fn date_of(day: KstDate) -> backtest::Date {
@@ -472,8 +482,9 @@ pub(crate) struct Columns {
 }
 
 pub(crate) fn columns(bars: &PeriodBars, range: std::ops::Range<usize>) -> Columns {
+    let price = |field: BarField| range.clone().map(|at| self::price(bars, field, at)).collect::<Vec<f64>>();
     let take = |field: BarField, scale: f64| range.clone().map(|at| bars.column(field).at(at) as f64 * scale).collect::<Vec<f64>>();
-    Columns { open: take(BarField::Open, 0.01), high: take(BarField::High, 0.01), low: take(BarField::Low, 0.01), close: take(BarField::Close, 0.01), volume: take(BarField::Volume, 1.0), value: take(BarField::TradedValue, 1_000_000.0) }
+    Columns { open: price(BarField::Open), high: price(BarField::High), low: price(BarField::Low), close: price(BarField::Close), volume: take(BarField::Volume, 1.0), value: take(BarField::TradedValue, 1_000_000.0) }
 }
 
 pub fn compute(edition: &Edition, strategy: &Strategy, should_stop: &(dyn Fn() -> Option<Stop> + Sync)) -> Result<BacktestResult, Stop> {
@@ -655,8 +666,9 @@ pub struct BacktestTrace {
 pub const TRACE_BARS: usize = 5_000;
 
 pub fn trace(edition: &Edition, strategy: &Strategy, code: &str) -> Result<BacktestTrace, ApiFailure> {
+    refuse_minute(strategy)?;
     let rules = strategy.rules();
-    let period = domain_period(rules.period);
+    let Some(period) = domain_period(rules.period) else { return Err(ApiFailure::bad_request("이 주기는 서버에서 돌리지 않습니다")) };
     let stock_code = domain::StockCode::parse(code).map_err(|_| ApiFailure::bad_request(format!("종목코드 형식이 아닙니다: {code}")))?;
     let Some(position) = edition.stock_position(&stock_code) else { return Err(ApiFailure::new(api::ApiErrorCode::NotFound, format!("메모리 판에 없는 종목입니다: {code}"))) };
     let Some(prepared) = crate::backtest_input::prepare(edition, strategy) else { return Err(ApiFailure::bad_request("이 주기는 서버에서 돌리지 않습니다")) };
@@ -935,6 +947,48 @@ pub(crate) mod tests {
         let plain = compute(&edition, &strategy_of("buy(when=close > 0)\n"), &|| None).unwrap();
         assert!(plain.badges.is_empty());
         assert_eq!(plain.first_day.as_deref(), Some(days[0].to_string().as_str()));
+    }
+
+    #[test]
+    fn the_browser_runner_gives_the_server_core_result_on_the_same_bars() {
+        let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 300);
+        let (_dir, store) = market(12, &days);
+        let edition = edition(&store);
+        let source = "strategy(\"시험\", capital=100000000)\nn = param(5, 2, 20)\nbuy(when=cross_up(sma(close, n), sma(close, 20)), rank=roc(close, 20), max_positions=5)\nsell(when=cross_down(sma(close, n), sma(close, 20)))\nstop_loss(8)\ntake_profit(15, portion=0.5)\ncosts(commission=0.015, slippage=0.1)\n";
+        let strategy = strategy_of(source);
+        let server = serde_json::to_value(compute(&edition, &strategy, &|| None).unwrap()).unwrap();
+        let prepared = crate::backtest_input::prepare(&edition, &strategy).unwrap();
+        let (mut codes, mut offsets, mut t) = (Vec::new(), vec![0u32], Vec::new());
+        let (mut open, mut high, mut low, mut close, mut volume) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        for &s in &prepared.stocks {
+            let data = prepared.data(s);
+            let c = &data.columns;
+            codes.push(prepared.codes[s].clone());
+            let last = edition.cell_last_days(domain::Period::Day);
+            t.extend(prepared.days(s).iter().map(|&cell| (last[cell as usize].days_since_epoch() * 86_400 - 9 * 3_600) as f64));
+            open.extend(&c.open);
+            high.extend(&c.high);
+            low.extend(&c.low);
+            close.extend(&c.close);
+            volume.extend(&c.volume);
+            offsets.push(t.len() as u32);
+        }
+        let columns = script_wasm::run::Columns { codes: &codes, offsets: &offsets, t: &t, open: &open, high: &high, low: &low, close: &close, volume: &volume };
+        let browser = script_wasm::run::run(source, &[], &columns);
+        assert_eq!(browser["kind"], "done", "{browser}");
+        let browser = &browser["result"];
+        assert!(server["tradeCount"].as_u64().unwrap() > 5, "비교할 거래가 충분해야 한다");
+        for key in ["name", "period", "firstDay", "lastDay", "stocks", "params", "metrics", "equity", "ghost", "monthly", "tradeCount"] {
+            assert_eq!(browser[key], server[key], "{key}");
+        }
+        let without_name = |trades: &serde_json::Value| -> Vec<serde_json::Value> {
+            trades.as_array().unwrap().iter().map(|t| {
+                let mut t = t.clone();
+                t.as_object_mut().unwrap().remove("name");
+                t
+            }).collect()
+        };
+        assert_eq!(without_name(&browser["trades"]), without_name(&server["trades"]));
     }
 
     #[tokio::test]

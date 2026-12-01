@@ -50,11 +50,12 @@ pub const INTERNAL_TOKEN: &str = "synthetic-internal-token-0123456789abcdef";
 pub struct Options {
     pub cells: CellPlan,
     pub max_accounts: u32,
+    pub reads: Option<axum::Router>,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { cells: CellPlan::new(2, 250).unwrap(), max_accounts: 100 }
+        Options { cells: CellPlan::new(2, 250).unwrap(), max_accounts: 100, reads: None }
     }
 }
 
@@ -98,7 +99,7 @@ impl Harness {
         let signer = TicketSigner::from_seed(&TICKET_SEED).unwrap();
         let ticket_key = signer.public_key();
         let (store, store_url) = fresh_store_with_url().await;
-        let app = api::router(config.clone(), store.clone(), signer, clock.clone());
+        let app = api::router_with_reads(config.clone(), store.clone(), signer, clock.clone(), options.reads);
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         Harness { clock, idp, base, ticket_key, config, store, store_url }
     }

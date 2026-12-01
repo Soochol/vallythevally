@@ -21,10 +21,11 @@ pub enum DocumentKind {
     Layouts,
     Drawings,
     Settings,
+    HeatmapThemes,
 }
 
 impl DocumentKind {
-    pub const ALL: [DocumentKind; 5] = [DocumentKind::Watchlists, DocumentKind::Screens, DocumentKind::Layouts, DocumentKind::Drawings, DocumentKind::Settings];
+    pub const ALL: [DocumentKind; 6] = [DocumentKind::Watchlists, DocumentKind::Screens, DocumentKind::Layouts, DocumentKind::Drawings, DocumentKind::Settings, DocumentKind::HeatmapThemes];
 
     pub const fn wire_name(self) -> &'static str {
         match self {
@@ -33,6 +34,7 @@ impl DocumentKind {
             DocumentKind::Layouts => "layouts",
             DocumentKind::Drawings => "drawings",
             DocumentKind::Settings => "settings",
+            DocumentKind::HeatmapThemes => "heatmap_themes",
         }
     }
 
@@ -47,12 +49,13 @@ impl DocumentKind {
             DocumentKind::Layouts => 640 * 1024,
             DocumentKind::Drawings => 1024 * 1024,
             DocumentKind::Settings => 64 * 1024,
+            DocumentKind::HeatmapThemes => 160 * 1024,
         }
     }
 
     pub fn accepts_id(self, id: &str) -> bool {
         match self {
-            DocumentKind::Watchlists | DocumentKind::Screens | DocumentKind::Settings => id == SINGLETON_DOCUMENT_ID,
+            DocumentKind::Watchlists | DocumentKind::Screens | DocumentKind::Settings | DocumentKind::HeatmapThemes => id == SINGLETON_DOCUMENT_ID,
             DocumentKind::Layouts => DOCUMENT_ID_BYTES.contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'),
             DocumentKind::Drawings => SymbolCode::parse(id).is_ok(),
         }

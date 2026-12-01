@@ -29,13 +29,14 @@ function newSession(): string {
   }
 }
 
-export function useBacktestRun(source: string): RunState & { adopt: (located: Located) => void } {
+export function useBacktestRun(source: string, enabled = true): RunState & { adopt: (located: Located) => void } {
   const session = useMemo(newSession, []);
   const [state, setState] = useState<RunState>(INITIAL);
   const sequence = useRef(0);
 
   useEffect(() => {
     const ticket = ++sequence.current;
+    if (!enabled) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       setState((s) => ({ ...s, phase: "running" }));
@@ -58,7 +59,7 @@ export function useBacktestRun(source: string): RunState & { adopt: (located: Lo
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [source, session]);
+  }, [source, session, enabled]);
 
   const adopt = (located: Located) => setState((s) => ({ ...s, located }));
   return { ...state, adopt };

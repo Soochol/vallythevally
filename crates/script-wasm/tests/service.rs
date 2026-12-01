@@ -93,3 +93,13 @@ fn a_deep_expression_summarizes_without_overflowing() {
     let analysis = service::analyze(&source);
     assert!(analysis["ok"] == json!(false) || analysis["summary"][0]["text"].as_str().unwrap().contains('…'));
 }
+
+#[test]
+fn the_analysis_names_the_strategy_period_range_and_where_each_param_default_is() {
+    let analysis = service::analyze("strategy(\"분\", period=\"60m\", start=\"2026-01-05\")\nn = param(5, 2, 20)\nbuy(when=close > sma(close, n))\n");
+    assert_eq!(analysis["strategy"], json!({"period": "60m", "minute": true, "start": "2026-01-05", "end": null}));
+    assert_eq!(analysis["source"]["params"][0]["at"], json!({"line": 2, "col": 11, "endLine": 2, "endCol": 12}));
+    assert_eq!(analysis["source"]["period"]["line"], 1);
+    let daily = service::analyze("buy(when=close > open)\n");
+    assert_eq!(daily["strategy"], json!({"period": "1D", "minute": false, "start": null, "end": null}));
+}

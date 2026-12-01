@@ -7,6 +7,7 @@ mod rankings;
 mod overview;
 mod snapshot;
 mod symbol_flow;
+mod symbols;
 mod themes;
 mod trade_minute;
 mod vi;
@@ -35,6 +36,7 @@ pub use symbol_flow::{
     FLOW_FORMAT_VERSION, FlowBlock, FlowCursor, FlowDescription, FlowLinkEvent, FlowLinkLine, FlowRow, FlowWriter, SYMBOL_FLOW_FOLDER, complete_jsonl_prefix, flow_folder, flow_links_path, flow_path,
     read_flow_links,
 };
+pub use symbols::{ListedRow, SymbolsBody, directory_of};
 pub use themes::{IntradayThemesBody, ThemeEntry, ThemesBody};
 pub use trade_minute::{TradeMinuteLine, read_trade_minute_file, trade_minute_path};
 pub use vi::{ViEventRow, ViEventsBody};
@@ -167,6 +169,7 @@ pub struct SharedData {
     pub snapshot_krx: Board<SnapshotBody>,
     pub snapshot_combined: Board<SnapshotBody>,
     pub snapshot_nxt: Board<SnapshotBody>,
+    pub symbols: Board<SymbolsBody>,
     pub minutes: MinuteBook,
     dir: OnceLock<PathBuf>,
     snapshot_stale_limit: OnceLock<Duration>,
@@ -182,6 +185,7 @@ impl SharedData {
             snapshot_krx: Board::new(DataKind::SnapshotKrx),
             snapshot_combined: Board::new(DataKind::SnapshotCombined),
             snapshot_nxt: Board::new(DataKind::SnapshotNxt),
+            symbols: Board::new(DataKind::Symbols),
             rankings: RankingsBoard::new(),
             kiwoom_themes: Board::new(DataKind::KiwoomThemes),
             intraday_themes: Board::new(DataKind::IntradayThemes),
@@ -208,6 +212,7 @@ impl SharedData {
         }
         match kind {
             DataKind::Probe => self.probe.current().is_some(),
+            DataKind::Symbols => self.symbols.current().is_some(),
             DataKind::KiwoomThemes => self.kiwoom_themes.current().is_some(),
             DataKind::IntradayThemes => self.intraday_themes.current().is_some(),
             DataKind::ViEvents => self.vi_events.current().is_some(),
@@ -300,8 +305,25 @@ impl SharedData {
             data.intraday_themes.poll(&dir);
             data.vi_events.poll(&dir);
             data.market_overview.poll(&dir);
+            data.symbols.poll(&dir);
             data.market_samples.poll(&dir);
             data.minutes.poll(&dir);
+        })
+        .await
+        {
+            tracing::error!(error = %e, "공용 자료 읽기 작업이 멈췄습니다");
+        }
+    }
+
+    pub async fn poll_reads(self: &Arc<Self>, dir: &std::path::Path) {
+        let data = self.clone();
+        let dir = dir.to_owned();
+        if let Err(e) = tokio::task::spawn_blocking(move || {
+            data.rankings.poll(&dir);
+            data.intraday_themes.poll(&dir);
+            data.vi_events.poll(&dir);
+            data.market_overview.poll(&dir);
+            data.symbols.poll(&dir);
         })
         .await
         {
@@ -323,6 +345,7 @@ impl SharedData {
             DataKind::Minute => self.minutes.errors(),
             DataKind::QuoteMinutes => 0,
             DataKind::TradeMinute => 0,
+            DataKind::Symbols => self.symbols.errors(),
         }
     }
 
@@ -340,6 +363,7 @@ impl SharedData {
             DataKind::Minute => None,
             DataKind::QuoteMinutes => None,
             DataKind::TradeMinute => None,
+            DataKind::Symbols => self.symbols.age_secs(now),
         }
     }
 }

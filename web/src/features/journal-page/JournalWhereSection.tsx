@@ -1,28 +1,45 @@
-import { useMemo, useState } from "react";
+import { type MouseEvent, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Segmented } from "../ui/Segmented";
 import {
   formatCompactWon,
   formatPct,
   matchTradeFilter,
   metricValueOf,
   resolveNote,
-  retBucketOf,
-  slotIdxOf,
   toneClass,
   tradePnl,
-  tradeRetPct,
 } from "./journalEngine";
 import { useJournalStore } from "./journalStore";
+import { DEFAULT_TAGS, type JournalFilterKey, type JournalTrade } from "./journalTypes";
 import {
-  DEFAULT_TAGS,
-  HOLD_LABELS,
-  PAIRS,
-  RET_FULL,
-  RET_LABELS,
-  SESSIONS,
-  STYLE_LABELS,
-  type JournalFilterKey,
-  type JournalTrade,
-} from "./journalTypes";
+  HoldMirrorChart,
+  HoldScatterChart,
+  StyleQuadChart,
+  StyleStripChart,
+} from "./JournalWhereStyleHoldCharts";
+import {
+  TimeMatrixChart,
+  TimeRibbonChart,
+  WhereTooltip,
+  type WhereTooltipState,
+} from "./JournalWhereTimeCharts";
+import {
+  aggregateWhere,
+  buildHoldConclusion,
+  buildStyleConclusion,
+  buildTimeConclusion,
+  formatProfitRatio,
+  formatWhereWon,
+  formatWinRate,
+  resolveDefaultStyleTab,
+  STYLE_QUAD_MIN_TRADES,
+  WHERE_STYLES,
+  type WhereConclusionSegment,
+  type WhereHoldTab,
+  type WhereStyleTab,
+  type WhereTimeTab,
+  type WhereTooltipContent,
+} from "./journalWhereModel";
 
 interface Props {
   readonly periodTrades: readonly JournalTrade[];
@@ -79,17 +96,68 @@ function DivergingRow({ label, sub, val, maxAbs, mainText, secText, isCount, act
   );
 }
 
+function ConclusionText({
+  segments,
+  testId,
+}: {
+  readonly segments: readonly WhereConclusionSegment[];
+  readonly testId: string;
+}) {
+  return (
+    <p className="jrn-v2-conclusion" data-testid={testId}>
+      {segments.map((seg, idx) => {
+        if (seg.emphasis === "up") return <b key={idx} className="jrn-up">{seg.text}</b>;
+        if (seg.emphasis === "dn") return <b key={idx} className="jrn-dn">{seg.text}</b>;
+        if (seg.emphasis === "strong") return <b key={idx}>{seg.text}</b>;
+        return <span key={idx}>{seg.text}</span>;
+      })}
+    </p>
+  );
+}
+
+function usePlotWidth(ref: RefObject<HTMLDivElement | null>, minWidth = 660): number {
+  const [width, setWidth] = useState(minWidth);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (el === null) return;
+    const sync = () => {
+      const next = Math.max(minWidth, Math.floor(el.clientWidth));
+      setWidth((prev) => (prev === next ? prev : next));
+    };
+    sync();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref, minWidth]);
+
+  return width;
+}
+
 export function JournalWhereSection({ periodTrades, filteredListCount, onScrollTop }: Props) {
   const filters = useJournalStore((s) => s.filters);
   const afterCost = useJournalStore((s) => s.afterCost);
   const metric = useJournalStore((s) => s.metric);
-  const distMode = useJournalStore((s) => s.distMode);
   const notes = useJournalStore((s) => s.notes);
   const setMetric = useJournalStore((s) => s.setMetric);
-  const setDistMode = useJournalStore((s) => s.setDistMode);
   const toggleFilter = useJournalStore((s) => s.toggleFilter);
 
-  const [hoveredRetIdx, setHoveredRetIdx] = useState<number | null>(null);
+  const [timeTab, setTimeTab] = useState<WhereTimeTab>("ribbon");
+  const [holdTab, setHoldTab] = useState<WhereHoldTab>("mirror");
+  const [styleTabOverride, setStyleTabOverride] = useState<{
+    readonly small: boolean;
+    readonly tab: WhereStyleTab;
+  } | null>(null);
+  const [tip, setTip] = useState<WhereTooltipState | null>(null);
+
+  const timePlotRef = useRef<HTMLDivElement | null>(null);
+  const stylePlotRef = useRef<HTMLDivElement | null>(null);
+  const holdPlotRef = useRef<HTMLDivElement | null>(null);
+
+  const timeWidth = usePlotWidth(timePlotRef, 660);
+  const styleWidth = usePlotWidth(stylePlotRef, 660);
+  const holdWidth = usePlotWidth(holdPlotRef, 660);
 
   const isCount = metric === "n";
   const hasAnyFilter = Object.values(filters).some((v) => v !== null);
@@ -99,100 +167,54 @@ export function JournalWhereSection({ periodTrades, filteredListCount, onScrollT
   const fmtSec = (n: number, p: number, b: number) =>
     n === 0 ? "" : metric === "pnl" ? formatPct(b > 0 ? (p / b) * 100 : 0) : formatCompactWon(p);
 
-  const tradesExcept = (except: JournalFilterKey) =>
-    periodTrades.filter((t) => matchTradeFilter(t, filters, notes, afterCost, except));
+  const tradesExcept = useCallback(
+    (except: JournalFilterKey) =>
+      periodTrades.filter((t) => matchTradeFilter(t, filters, notes, afterCost, except)),
+    [periodTrades, filters, notes, afterCost],
+  );
 
-  const sessionCounts = useMemo(() => {
-    const counts = SESSIONS.map((s, idx) => ({ ...s, idx, buys: 0, sells: 0 }));
-    for (const t of tradesExcept("slot")) {
-      for (const f of t.buys) counts[slotIdxOf(f.minutes, t.venue)]!.buys += 1;
-      for (const f of t.sells) counts[slotIdxOf(f.minutes, t.venue)]!.sells += 1;
-    }
-    const maxCnt = Math.max(3, ...counts.map((c) => Math.max(c.buys, c.sells)));
-    return { counts, maxCnt };
-  }, [periodTrades, filters, notes, afterCost]);
+  const timeTrades = useMemo(
+    () => tradesExcept(timeTab === "ribbon" ? "slot" : "matrixCell"),
+    [tradesExcept, timeTab],
+  );
+  const styleTrades = useMemo(() => tradesExcept("style"), [tradesExcept]);
+  const holdTrades = useMemo(() => tradesExcept("hold"), [tradesExcept]);
 
-  const pairRows = useMemo(() => {
-    const groups = PAIRS.map((p, idx) => ({ ...p, idx, n: 0, w: 0, p: 0, b: 0 }));
-    for (const t of tradesExcept("pair")) {
-      const g = groups[t.pairIdx]!;
-      const tp = tradePnl(t, afterCost);
-      g.n += 1;
-      g.p += tp;
-      g.b += t.buyAmt;
-      if (tp > 0) g.w += 1;
-    }
-    const visible = groups.filter((g) => g.n > 0 || filters.pair === g.idx);
-    const maxAbs = Math.max(1e-6, ...visible.map((g) => Math.abs(metricValueOf(g.p, g.b, g.n, metric))));
-    return { visible, maxAbs };
-  }, [periodTrades, filters, notes, afterCost, metric]);
+  const isSmallStyleSample = styleTrades.length < STYLE_QUAD_MIN_TRADES;
 
-  const holdStats = useMemo(() => {
-    const groups = HOLD_LABELS.map((label, idx) => ({ label, idx, n: 0, w: 0, p: 0, b: 0 }));
-    let winM = 0;
-    let winN = 0;
-    let lossM = 0;
-    let lossN = 0;
-    let swD = 0;
-    let swN = 0;
-    for (const t of tradesExcept("hold")) {
-      const g = groups[t.holdBucket]!;
-      const tp = tradePnl(t, afterCost);
-      g.n += 1;
-      g.p += tp;
-      g.b += t.buyAmt;
-      if (tp > 0) g.w += 1;
-      if (t.swing) {
-        swD += t.holdDays;
-        swN += 1;
-      } else if (tp > 0) {
-        winM += t.holdMin;
-        winN += 1;
-      } else if (tp < 0) {
-        lossM += t.holdMin;
-        lossN += 1;
-      }
-    }
-    const maxAbs = Math.max(1e-6, ...groups.map((g) => Math.abs(metricValueOf(g.p, g.b, g.n, metric))));
-    return {
-      groups,
-      maxAbs,
-      avgWinMin: winN > 0 ? Math.round(winM / winN) : null,
-      avgLossMin: lossN > 0 ? Math.round(lossM / lossN) : null,
-      avgSwingDays: swN > 0 ? (swD / swN).toFixed(1) : null,
-    };
-  }, [periodTrades, filters, notes, afterCost, metric]);
+  useEffect(() => {
+    setStyleTabOverride(null);
+  }, [isSmallStyleSample]);
 
-  const retBuckets = useMemo(() => {
-    const groups = RET_LABELS.map((label, idx) => ({ label, idx, n: 0, p: 0, b: 0 }));
-    for (const t of tradesExcept("ret")) {
-      const g = groups[retBucketOf(tradeRetPct(t, afterCost))]!;
-      g.n += 1;
-      g.p += tradePnl(t, afterCost);
-      g.b += t.buyAmt;
-    }
-    const vals = groups.map((g) => metricValueOf(g.p, g.b, g.n, metric));
-    const mp = Math.max(0, ...vals);
-    const mn = Math.max(0, ...vals.map((v) => -v));
-    const H = 136;
-    const sc = mp + mn > 0 ? H / (mp + mn) : 0;
-    const base = mp + mn > 0 ? mp * sc : H;
-    return { groups, vals, sc, base };
-  }, [periodTrades, filters, notes, afterCost, metric]);
+  const activeStyleTab: WhereStyleTab =
+    styleTabOverride !== null && styleTabOverride.small === isSmallStyleSample
+      ? styleTabOverride.tab
+      : resolveDefaultStyleTab(styleTrades.length);
 
-  const styleRows = useMemo(() => {
-    const groups = STYLE_LABELS.map((label, idx) => ({ label, idx, n: 0, w: 0, p: 0, b: 0 }));
-    for (const t of tradesExcept("style")) {
-      const g = groups[t.styleIdx]!;
-      const tp = tradePnl(t, afterCost);
-      g.n += 1;
-      g.p += tp;
-      g.b += t.buyAmt;
-      if (tp > 0) g.w += 1;
-    }
-    const maxAbs = Math.max(1e-6, ...groups.map((g) => Math.abs(metricValueOf(g.p, g.b, g.n, metric))));
-    return { groups, maxAbs };
-  }, [periodTrades, filters, notes, afterCost, metric]);
+  const timeConclusion = useMemo(
+    () => buildTimeConclusion(timeTrades, afterCost),
+    [timeTrades, afterCost],
+  );
+  const styleConclusion = useMemo(
+    () => buildStyleConclusion(styleTrades, afterCost),
+    [styleTrades, afterCost],
+  );
+  const holdConclusion = useMemo(
+    () => buildHoldConclusion(holdTrades, afterCost),
+    [holdTrades, afterCost],
+  );
+
+  const styleCardStats = useMemo(
+    () =>
+      WHERE_STYLES.map((style) => ({
+        style,
+        agg: aggregateWhere(
+          styleTrades.filter((t) => t.styleIdx === style.idx),
+          afterCost,
+        ),
+      })),
+    [styleTrades, afterCost],
+  );
 
   const tagStats = useMemo(() => {
     const map = new Map<string, { tag: string; n: number; p: number }>(
@@ -210,7 +232,7 @@ export function JournalWhereSection({ periodTrades, filteredListCount, onScrollT
     return [...map.values()]
       .filter((x) => x.n > 0 || filters.tag === x.tag)
       .sort((a, b) => b.n - a.n);
-  }, [periodTrades, filters, notes, afterCost]);
+  }, [tradesExcept, afterCost, notes, filters.tag]);
 
   const symRows = useMemo(() => {
     const map = new Map<string, { code: string; name: string; n: number; w: number; p: number; b: number }>();
@@ -228,13 +250,30 @@ export function JournalWhereSection({ periodTrades, filteredListCount, onScrollT
     );
     const maxAbs = Math.max(1e-6, ...list.map((g) => Math.abs(metricValueOf(g.p, g.b, g.n, metric))));
     return { list, maxAbs };
-  }, [periodTrades, filters, notes, afterCost, metric]);
+  }, [tradesExcept, afterCost, metric]);
 
-  const activeRetIdx = hoveredRetIdx ?? filters.ret;
-  const retReadout =
-    activeRetIdx !== null && retBuckets.groups[activeRetIdx]
-      ? `${RET_FULL[activeRetIdx]} · ${retBuckets.groups[activeRetIdx]!.n}건 · ${formatCompactWon(retBuckets.groups[activeRetIdx]!.p)}`
-      : "";
+  const handleHover = useCallback((content: WhereTooltipContent, e: MouseEvent<SVGElement>) => {
+    setTip({ content, clientX: e.clientX, clientY: e.clientY });
+  }, []);
+
+  const handleLeave = useCallback(() => {
+    setTip(null);
+  }, []);
+
+  const handleTimeTabChange = (next: WhereTimeTab) => {
+    setTip(null);
+    setTimeTab(next);
+  };
+
+  const handleStyleTabChange = (next: WhereStyleTab) => {
+    setTip(null);
+    setStyleTabOverride({ small: isSmallStyleSample, tab: next });
+  };
+
+  const handleHoldTabChange = (next: WhereHoldTab) => {
+    setTip(null);
+    setHoldTab(next);
+  };
 
   return (
     <section className="jrn-where" data-testid="journal-where-section" aria-label="매매 패턴 및 조건 분해">
@@ -251,216 +290,342 @@ export function JournalWhereSection({ periodTrades, filteredListCount, onScrollT
             {`↑ ${filteredListCount}건 보기`}
           </button>
         )}
-        <div className="jrn-seg" role="group" aria-label="비교 기준">
-          <button type="button" aria-pressed={metric === "pnl"} onClick={() => setMetric("pnl")}>손익</button>
-          <button type="button" aria-pressed={metric === "ret"} onClick={() => setMetric("ret")}>수익률</button>
-          <button type="button" aria-pressed={metric === "n"} onClick={() => setMetric("n")}>건수</button>
-        </div>
       </div>
 
-      <div className="jrn-an-row-1">
-        <div>
-          <div className="jrn-fc-head">
-            <span className="jrn-fc-title">시간대별 매수 · 매도 체결 횟수</span>
-            <div className="jrn-fc-meta">
-              <span><i className="jrn-lg-dot jrn-bg-up" />매수</span>
-              <span><i className="jrn-lg-dot jrn-bg-dn" />매도</span>
+      <div className="jrn-v2-stack">
+        <article className="jrn-v2-card" data-testid="journal-where-time-card">
+          <div className="jrn-v2-card-hd">
+            <div className="jrn-v2-card-title-col">
+              <span className="jrn-v2-kicker">01 · 매매시간</span>
+              <h3>언제 벌고 잃나</h3>
+              <ConclusionText segments={timeConclusion} testId="journal-where-time-conclusion" />
             </div>
+            <Segmented
+              label="매매시간 차트"
+              mode="pressed"
+              size="sm"
+              value={timeTab}
+              options={[
+                { value: "ribbon", label: "손익 리본" },
+                { value: "matrix", label: "진입→청산 흐름" },
+              ]}
+              onChange={handleTimeTabChange}
+            />
           </div>
-          <div className={`jrn-bs-grid${filters.slot !== null ? " jrn-has-sel" : ""}`} data-testid="journal-session-grid">
-            {sessionCounts.counts.map((s) => {
-              const bh = s.buys > 0 ? Math.max(6, Math.round((s.buys / sessionCounts.maxCnt) * 114)) : 0;
-              const sh = s.sells > 0 ? Math.max(6, Math.round((s.sells / sessionCounts.maxCnt) * 114)) : 0;
-              return (
-                <button
-                  key={s.key}
-                  type="button"
-                  className="jrn-bs-col"
-                  aria-pressed={filters.slot === s.idx}
-                  aria-label={`${s.label} 매수 ${s.buys}회 매도 ${s.sells}회`}
-                  onClick={() => toggleFilter("slot", s.idx)}
-                >
-                  <div className="jrn-bs-bars">
-                    <div className="jrn-bs-pair">
-                      {s.buys > 0 && (
-                        <>
-                          <span className="jrn-bs-num jrn-up">{s.buys}</span>
-                          <span className="jrn-bs-bar jrn-bg-up" style={{ height: `${bh}px` }} />
-                        </>
-                      )}
-                    </div>
-                    <div className="jrn-bs-pair">
-                      {s.sells > 0 && (
-                        <>
-                          <span className="jrn-bs-num jrn-dn">{s.sells}</span>
-                          <span className="jrn-bs-bar jrn-bg-dn" style={{ height: `${sh}px` }} />
-                        </>
-                      )}
-                    </div>
-                  </div>
-                  <span className="jrn-bs-t">{s.short}</span>
-                  <span className="jrn-bs-v">
-                    <span className="jrn-up">{s.buys}</span>/<span className="jrn-dn">{s.sells}</span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
 
-        <div>
-          <div className="jrn-fc-head">
-            <span className="jrn-fc-title">진입 → 청산 시간대</span>
-          </div>
-          <div className={`jrn-div-list${filters.pair !== null ? " jrn-has-sel" : ""}`} data-testid="journal-pair-list">
-            {pairRows.visible.length === 0 ? (
-              <span className="jrn-mute">거래 없음</span>
-            ) : (
-              pairRows.visible.map((g) => (
-                <DivergingRow
-                  key={g.key}
-                  label={g.label}
-                  sub={`${g.n}건 · 승률 ${g.n > 0 ? Math.round((g.w / g.n) * 100) : 0}%`}
-                  val={metricValueOf(g.p, g.b, g.n, metric)}
-                  maxAbs={pairRows.maxAbs}
-                  mainText={fmtMain(g.n, g.p, g.b)}
-                  secText={fmtSec(g.n, g.p, g.b)}
-                  isCount={isCount}
-                  active={filters.pair === g.idx}
-                  testId={`journal-pair-${g.key}`}
-                  onClick={() => toggleFilter("pair", g.idx)}
+          <div className="jrn-v2-card-body">
+            <div className="jrn-v2-ctitle">
+              <b>{timeTab === "ribbon" ? "손익 리본 + 체결 스트립" : "진입 → 청산 매트릭스"}</b>
+              <span>
+                {timeTab === "ribbon"
+                  ? "진입 시각순 누적 손익과 시간대별 매수·매도 체결"
+                  : "칸 숫자는 거래 수, 색은 순손익"}
+              </span>
+            </div>
+
+            <div ref={timePlotRef} className="jrn-v2-plot">
+              {timeTrades.length === 0 ? (
+                <div className="jrn-v2-empty">표시할 거래가 없습니다</div>
+              ) : timeTab === "ribbon" ? (
+                <TimeRibbonChart
+                  trades={timeTrades}
+                  afterCost={afterCost}
+                  width={timeWidth}
+                  activeSlot={filters.slot}
+                  onToggleSlot={(slot) => toggleFilter("slot", slot)}
+                  onHover={handleHover}
+                  onLeave={handleLeave}
                 />
-              ))
-            )}
-          </div>
-        </div>
-      </div>
-
-      <div className="jrn-an-row-2">
-        <div>
-          <div className="jrn-fc-head">
-            <div className="jrn-seg jrn-seg-quiet" role="group" aria-label="구간 분해 전환">
-              <button type="button" aria-pressed={distMode === "hold"} onClick={() => setDistMode("hold")}>보유 기간</button>
-              <button type="button" aria-pressed={distMode === "ret"} onClick={() => setDistMode("ret")}>수익률 구간</button>
-            </div>
-          </div>
-
-          {distMode === "hold" ? (
-            <>
-              <div className="jrn-fact-strip">
-                <div>
-                  <span>당일 수익 평균</span>
-                  <b className="jrn-up">{holdStats.avgWinMin !== null ? `${holdStats.avgWinMin}분` : "—"}</b>
-                </div>
-                <div>
-                  <span>당일 손실 평균</span>
-                  <b className="jrn-dn">{holdStats.avgLossMin !== null ? `${holdStats.avgLossMin}분` : "—"}</b>
-                </div>
-                <div>
-                  <span>스윙 평균</span>
-                  <b>{holdStats.avgSwingDays !== null ? `${holdStats.avgSwingDays}거래일` : "—"}</b>
-                </div>
-              </div>
-              <div className={`jrn-div-list${filters.hold !== null ? " jrn-has-sel" : ""}`}>
-                {holdStats.groups.map((g) => (
-                  <DivergingRow
-                    key={g.label}
-                    label={g.label}
-                    sub={`${g.n}건`}
-                    val={metricValueOf(g.p, g.b, g.n, metric)}
-                    maxAbs={holdStats.maxAbs}
-                    mainText={fmtMain(g.n, g.p, g.b)}
-                    secText={fmtSec(g.n, g.p, g.b)}
-                    isCount={isCount}
-                    active={filters.hold === g.idx}
-                    onClick={() => toggleFilter("hold", g.idx)}
-                  />
-                ))}
-              </div>
-            </>
-          ) : (
-            <>
-              <div
-                className={`jrn-vb${filters.ret !== null ? " jrn-has-sel" : ""}`}
-                style={{ ["--jrn-base" as string]: `${retBuckets.base.toFixed(1)}px` }}
-              >
-                {retBuckets.groups.map((g, i) => {
-                  const v = retBuckets.vals[i]!;
-                  const h = v !== 0 ? Math.max(3, Math.abs(v) * retBuckets.sc) : 0;
-                  const tone = isCount ? "jrn-mute" : toneClass(v) ? `jrn-${toneClass(v)}` : "";
-                  return (
-                    <button
-                      key={g.idx}
-                      type="button"
-                      className={`jrn-vb-col ${tone}`}
-                      aria-pressed={filters.ret === i}
-                      aria-label={`${RET_FULL[i]} ${g.n}건`}
-                      onMouseEnter={() => setHoveredRetIdx(i)}
-                      onMouseLeave={() => setHoveredRetIdx(null)}
-                      onClick={() => toggleFilter("ret", i)}
-                    >
-                      <i style={{ top: `${(v >= 0 ? retBuckets.base - h : retBuckets.base).toFixed(1)}px`, height: `${h.toFixed(1)}px` }} />
-                      <span>{g.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="jrn-vb-readout">{retReadout}</div>
-            </>
-          )}
-        </div>
-
-        <div>
-          <div className="jrn-fc-head">
-            <span className="jrn-fc-title">진입 방식</span>
-          </div>
-          <div className={`jrn-div-list${filters.style !== null ? " jrn-has-sel" : ""}`}>
-            {styleRows.groups.map((g) => (
-              <DivergingRow
-                key={g.label}
-                label={g.label}
-                sub={`${g.n}건 · ${g.w}승 ${g.n - g.w}패`}
-                val={metricValueOf(g.p, g.b, g.n, metric)}
-                maxAbs={styleRows.maxAbs}
-                mainText={fmtMain(g.n, g.p, g.b)}
-                secText={fmtSec(g.n, g.p, g.b)}
-                isCount={isCount}
-                active={filters.style === g.idx}
-                onClick={() => toggleFilter("style", g.idx)}
-              />
-            ))}
-          </div>
-
-          <div className="jrn-tag-cloud-wrap">
-            <div className="jrn-fc-head">
-              <span className="jrn-fc-title">복기 태그</span>
-            </div>
-            <div className={`jrn-tag-cloud${filters.tag !== null ? " jrn-has-sel" : ""}`}>
-              {tagStats.length === 0 ? (
-                <span className="jrn-mute">태그 없음</span>
               ) : (
-                tagStats.map((x) => (
-                  <button
-                    key={x.tag}
-                    type="button"
-                    className="ui-chip jrn-tag-chip"
-                    aria-pressed={filters.tag === x.tag}
-                    onClick={() => toggleFilter("tag", x.tag)}
-                  >
-                    <span className={`jrn-tag-dot${x.p > 0 ? " jrn-bg-up" : x.p < 0 ? " jrn-bg-dn" : ""}`} />
-                    <span>{`#${x.tag}`}</span>
-                    <em>{`${x.n} · ${formatCompactWon(x.p)}`}</em>
-                  </button>
-                ))
+                <TimeMatrixChart
+                  trades={timeTrades}
+                  afterCost={afterCost}
+                  width={timeWidth}
+                  activeMatrixCell={filters.matrixCell}
+                  onToggleMatrixCell={(key) => toggleFilter("matrixCell", key)}
+                  onHover={handleHover}
+                  onLeave={handleLeave}
+                />
+              )}
+            </div>
+
+            <div className="jrn-v2-legend">
+              <span><i className="jrn-v2-lg-dot jrn-bg-up" />수익</span>
+              <span><i className="jrn-v2-lg-dot jrn-bg-dn" />손실</span>
+              {timeTab === "ribbon" ? (
+                <>
+                  <span><i className="jrn-v2-lg-tk" />체결 1건</span>
+                  <span className="jrn-mute">가로축은 세션 단위 균등 폭(장초반 30분·동시호가를 넓게 표시)</span>
+                </>
+              ) : (
+                <>
+                  <span className="jrn-mute">색이 진할수록 금액이 큼</span>
+                  <span className="jrn-mute">옅은 칸은 일어날 수 없는 조합(청산이 진입보다 앞)</span>
+                </>
               )}
             </div>
           </div>
-        </div>
+        </article>
 
-        <div>
+        <article className="jrn-v2-card" data-testid="journal-where-style-card">
+          <div className="jrn-v2-card-hd">
+            <div className="jrn-v2-card-title-col">
+              <div className="jrn-v2-kicker-row">
+                <span className="jrn-v2-kicker">02 · 진입방식</span>
+                {isSmallStyleSample && styleTrades.length > 0 && (
+                  <span className="jrn-v2-thin-pill" data-testid="journal-where-style-auto-note">
+                    {`표본 ${STYLE_QUAD_MIN_TRADES}건 미만 · 분포 스트립 기본 표시`}
+                  </span>
+                )}
+              </div>
+              <h3>어떤 방식으로 벌고 잃나</h3>
+              <ConclusionText segments={styleConclusion} testId="journal-where-style-conclusion" />
+            </div>
+            <Segmented
+              label="진입방식 차트"
+              mode="pressed"
+              size="sm"
+              value={activeStyleTab}
+              options={[
+                { value: "quad", label: "기대값 지도" },
+                { value: "strip", label: "분포 스트립" },
+              ]}
+              onChange={handleStyleTabChange}
+            />
+          </div>
+
+          <div className="jrn-v2-card-body">
+            <div className="jrn-v2-ctitle">
+              <b>{activeStyleTab === "quad" ? "기대값 지도" : "거래별 수익률 분포"}</b>
+              <span>
+                {activeStyleTab === "quad"
+                  ? "승률 × 손익비, 원 크기는 거래 수"
+                  : "점 하나가 거래 한 건"}
+              </span>
+            </div>
+
+            <div ref={stylePlotRef} className="jrn-v2-plot">
+              {styleTrades.length === 0 ? (
+                <div className="jrn-v2-empty">표시할 거래가 없습니다</div>
+              ) : activeStyleTab === "quad" ? (
+                <StyleQuadChart
+                  trades={styleTrades}
+                  afterCost={afterCost}
+                  width={styleWidth}
+                  activeStyle={filters.style}
+                  onToggleStyle={(styleIdx) => toggleFilter("style", styleIdx)}
+                  onHover={handleHover}
+                  onLeave={handleLeave}
+                />
+              ) : (
+                <StyleStripChart
+                  trades={styleTrades}
+                  afterCost={afterCost}
+                  width={styleWidth}
+                  activeStyle={filters.style}
+                  onToggleStyle={(styleIdx) => toggleFilter("style", styleIdx)}
+                  onHover={handleHover}
+                  onLeave={handleLeave}
+                />
+              )}
+            </div>
+
+            <div className="jrn-v2-legend">
+              {activeStyleTab === "quad" ? (
+                WHERE_STYLES.map((s) => (
+                  <span key={s.idx}>
+                    <i className={`jrn-v2-lg-dot jrn-v2-bg-s${s.idx}`} />
+                    {s.name}
+                    {" "}
+                    <span className="jrn-mute">{s.sub}</span>
+                  </span>
+                ))
+              ) : (
+                <>
+                  <span><i className="jrn-v2-lg-dot jrn-bg-up" />수익</span>
+                  <span><i className="jrn-v2-lg-dot jrn-bg-dn" />손실</span>
+                  <span><i className="jrn-v2-lg-tk jrn-v2-lg-tk-ink" />평균 수익 · 평균 손실</span>
+                </>
+              )}
+            </div>
+
+            <div
+              className={`jrn-v2-stats${filters.style !== null ? " jrn-has-sel" : ""}`}
+              data-testid="journal-where-style-cards"
+            >
+              {styleCardStats.map(({ style, agg }) => {
+                const freqPct = styleTrades.length > 0 ? (agg.n / styleTrades.length) * 100 : 0;
+                const netTone = toneClass(agg.net);
+                return (
+                  <button
+                    key={style.idx}
+                    type="button"
+                    className="jrn-v2-stat"
+                    aria-pressed={filters.style === style.idx}
+                    data-testid={`journal-style-card-${style.idx}`}
+                    onClick={() => toggleFilter("style", style.idx)}
+                  >
+                    <div className="jrn-v2-stat-head">
+                      <i className={`jrn-v2-lg-dot jrn-v2-bg-s${style.idx}`} />
+                      <b>{style.name}</b>
+                      <span>{style.sub}</span>
+                    </div>
+                    {agg.n > 0 ? (
+                      <>
+                        <div className={`jrn-v2-stat-tot${netTone ? ` jrn-${netTone}` : ""}`}>
+                          {formatWhereWon(agg.net)}
+                        </div>
+                        <div className="jrn-v2-freq" aria-hidden="true">
+                          <span className={`jrn-v2-bg-s${style.idx}`} style={{ width: `${freqPct.toFixed(1)}%` }} />
+                        </div>
+                        <dl className="jrn-v2-stat-dl">
+                          <dt>빈도</dt>
+                          <dd>{`${agg.n}건 · ${Math.round(freqPct)}%`}</dd>
+                          <dt>승률</dt>
+                          <dd>{formatWinRate(agg.wr)}</dd>
+                          <dt>평균 수익</dt>
+                          <dd className={agg.aw !== null ? "jrn-up" : "jrn-mute"}>{formatWhereWon(agg.aw)}</dd>
+                          <dt>평균 손실</dt>
+                          <dd className={agg.al !== null ? "jrn-dn" : "jrn-mute"}>{formatWhereWon(agg.al)}</dd>
+                          <dt>손익비</dt>
+                          <dd>{formatProfitRatio(agg.pf)}</dd>
+                        </dl>
+                      </>
+                    ) : (
+                      <>
+                        <div className="jrn-v2-stat-tot jrn-mute">—</div>
+                        <dl className="jrn-v2-stat-dl">
+                          <dt>빈도</dt>
+                          <dd>0건</dd>
+                        </dl>
+                      </>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </article>
+
+        <article className="jrn-v2-card" data-testid="journal-where-hold-card">
+          <div className="jrn-v2-card-hd">
+            <div className="jrn-v2-card-title-col">
+              <span className="jrn-v2-kicker">03 · 보유기간</span>
+              <h3>얼마나 들고 있을 때 벌고 잃나</h3>
+              <ConclusionText segments={holdConclusion} testId="journal-where-hold-conclusion" />
+            </div>
+            <Segmented
+              label="보유기간 차트"
+              mode="pressed"
+              size="sm"
+              value={holdTab}
+              options={[
+                { value: "mirror", label: "미러 분포" },
+                { value: "scatter", label: "보유 × 수익률" },
+              ]}
+              onChange={handleHoldTabChange}
+            />
+          </div>
+
+          <div className="jrn-v2-card-body">
+            <div className="jrn-v2-ctitle">
+              <b>{holdTab === "mirror" ? "미러 분포 + 보유시간 비교" : "보유시간 × 수익률 산점도"}</b>
+              <span>
+                {holdTab === "mirror"
+                  ? "위는 번 돈, 아래는 잃은 돈, 하단 띠는 수익·손실 보유시간 중앙값"
+                  : "점 하나가 거래 한 건"}
+              </span>
+            </div>
+
+            <div ref={holdPlotRef} className="jrn-v2-plot">
+              {holdTrades.length === 0 ? (
+                <div className="jrn-v2-empty">표시할 거래가 없습니다</div>
+              ) : holdTab === "mirror" ? (
+                <HoldMirrorChart
+                  trades={holdTrades}
+                  afterCost={afterCost}
+                  width={holdWidth}
+                  activeHold={filters.hold}
+                  onToggleHold={(holdIdx) => toggleFilter("hold", holdIdx)}
+                  onHover={handleHover}
+                  onLeave={handleLeave}
+                />
+              ) : (
+                <HoldScatterChart
+                  trades={holdTrades}
+                  afterCost={afterCost}
+                  width={holdWidth}
+                  activeHold={filters.hold}
+                  onToggleHold={(holdIdx) => toggleFilter("hold", holdIdx)}
+                  onHover={handleHover}
+                  onLeave={handleLeave}
+                />
+              )}
+            </div>
+
+            <div className="jrn-v2-legend">
+              <span><i className="jrn-v2-lg-dot jrn-bg-up" />수익</span>
+              <span><i className="jrn-v2-lg-dot jrn-bg-dn" />손실</span>
+              {holdTab === "mirror" ? (
+                <span>
+                  <i className="jrn-v2-lg-tk jrn-bg-up" />
+                  <i className="jrn-v2-lg-tk jrn-bg-dn jrn-v2-lg-tk-pair" />
+                  거래 1건의 보유시간
+                </span>
+              ) : (
+                <>
+                  <span><i className="jrn-v2-lg-ln" />구간 중앙값</span>
+                  <span><i className="jrn-v2-lg-bar" />가운데 절반이 들어가는 범위</span>
+                </>
+              )}
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <div className="jrn-where-tail">
+        <article className="jrn-v2-card jrn-v2-tail-card" data-testid="journal-where-tags-card">
+          <div className="jrn-fc-head">
+            <span className="jrn-fc-title">복기 태그</span>
+          </div>
+          <div className={`jrn-tag-cloud${filters.tag !== null ? " jrn-has-sel" : ""}`}>
+            {tagStats.length === 0 ? (
+              <span className="jrn-mute">태그 없음</span>
+            ) : (
+              tagStats.map((x) => (
+                <button
+                  key={x.tag}
+                  type="button"
+                  className="ui-chip jrn-tag-chip"
+                  aria-pressed={filters.tag === x.tag}
+                  onClick={() => toggleFilter("tag", x.tag)}
+                >
+                  <span className={`jrn-tag-dot${x.p > 0 ? " jrn-bg-up" : x.p < 0 ? " jrn-bg-dn" : ""}`} />
+                  <span>{`#${x.tag}`}</span>
+                  <em>{`${x.n} · ${formatCompactWon(x.p)}`}</em>
+                </button>
+              ))
+            )}
+          </div>
+        </article>
+
+        <article className="jrn-v2-card jrn-v2-tail-card" data-testid="journal-where-symbols-card">
           <div className="jrn-fc-head">
             <span className="jrn-fc-title">종목별 실현손익</span>
             <span className="jrn-fc-meta">{`${symRows.list.length}개 종목`}</span>
+            <span className="jrn-grow" />
+            <Segmented
+              label="비교 기준"
+              mode="pressed"
+              size="xs"
+              value={metric}
+              options={[
+                { value: "pnl", label: "손익" },
+                { value: "ret", label: "수익률" },
+                { value: "n", label: "건수" },
+              ]}
+              onChange={setMetric}
+            />
           </div>
           <div className={`jrn-div-list jrn-div-scroll${filters.sym !== null ? " jrn-has-sel" : ""}`}>
             {symRows.list.length === 0 ? (
@@ -482,8 +647,10 @@ export function JournalWhereSection({ periodTrades, filteredListCount, onScrollT
               ))
             )}
           </div>
-        </div>
+        </article>
       </div>
+
+      <WhereTooltip tip={tip} />
     </section>
   );
 }

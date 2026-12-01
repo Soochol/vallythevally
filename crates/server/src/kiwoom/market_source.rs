@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use domain::{Feed, KstDate, Listing, Period, SeriesKey, StockCode, Venue, classify};
+use domain::{Feed, KstDate, Period, SeriesKey, StockCode, Venue};
 use futures::future::BoxFuture;
 
 use super::api::{
@@ -8,7 +8,7 @@ use super::api::{
     StockProgramTrades, StockQuotes, StockTrades, WeeklyChart, YearlyChart,
 };
 use super::rest::{ContKey, KiwoomError, KiwoomRest};
-use super::wire::{self, ChartBody, ChartRows, StockBasicInfoResponse, parse_chart, parse_day_summary, parse_quotes};
+use super::wire::{ChartBody, ChartRows, StockBasicInfoResponse, parse_chart, parse_day_summary, parse_quotes};
 use crate::api;
 use crate::market_source::{
     ChartPage, Cursor, DaySummary, MarketFeatures, MarketSource, MergeScope, OrderBookSnapshot, Priority, QuoteRow, SourceError, SourceFailure, StockFundamentals, TapePage,
@@ -73,22 +73,7 @@ pub async fn fetch_listing_rows(rest: &KiwoomRest, priority: Priority) -> Result
 
 /// ka10099를 `mrkt_tp=0`, `10`으로 불러 목록을 만든다.
 async fn fetch_directory(rest: &KiwoomRest, priority: Priority) -> Result<Directory, KiwoomError> {
-    let mut stocks = Vec::new();
-    let mut screener_listing = Vec::new();
-    let mut unknown = Vec::new();
-    for row in &fetch_listing_rows(rest, priority).await?.rows {
-        match classify(row) {
-            Listing::Include(info) => {
-                screener_listing.extend(wire::screener_listing(row, &info));
-                stocks.push(info);
-            }
-            Listing::Unknown(why) => unknown.push(why),
-        }
-    }
-    if !unknown.is_empty() {
-        tracing::warn!(count = unknown.len(), first = %unknown[0], "종목 목록에 표에 없는 행이 있어 넣지 않았습니다");
-    }
-    let dir = Directory::build(stocks).with_screener_listing(screener_listing);
+    let dir = crate::shared_data::directory_of(&fetch_listing_rows(rest, priority).await?.rows);
     tracing::info!(count = dir.len(), "종목 목록을 받았습니다");
     Ok(dir)
 }

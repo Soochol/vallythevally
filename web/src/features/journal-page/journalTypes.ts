@@ -4,7 +4,10 @@ import type { Venue } from "../../api/generated/Venue";
 export type JournalPeriodType = "day" | "week" | "month" | "year" | "all";
 export type JournalMetric = "pnl" | "ret" | "n";
 export type JournalView = "flow" | "cal" | "table";
-export type JournalGrain = "day" | "month" | "year" | "sym";
+export type JournalPeriodGrain = "day" | "week" | "month" | "year";
+export type PeriodRowFlag = "live" | "partial";
+export type PeriodOptionalColumn = "cost" | "cum" | "rr" | "avg" | "mdd";
+export type PeriodSortKey = "time" | "n" | "win" | "buy" | "sell" | "cost" | "pnl" | "ret" | "cum" | "rr" | "avg" | "mdd";
 export type JournalDistMode = "hold" | "ret";
 export type JournalSort = "time" | "pnl" | "ret";
 export type JournalQuickFilter = "all" | "intraday" | "swing" | "scaled";
@@ -23,9 +26,35 @@ export interface JournalPeriod {
   readonly anchor: string;
 }
 
+export interface PeriodDrillEntry {
+  readonly period: JournalPeriod;
+  readonly grain: JournalPeriodGrain;
+}
+
+export interface PeriodTableRow {
+  readonly key: string;
+  readonly startDay: string;
+  readonly endDay: string;
+  readonly anchorDay: string;
+  readonly label: string;
+  readonly summary: JournalSummary;
+  readonly cumPnl: number;
+  readonly spark: readonly number[];
+  readonly flag: PeriodRowFlag | null;
+}
+
+export interface SymbolTableRow {
+  readonly code: string;
+  readonly name: string;
+  readonly summary: JournalSummary;
+}
+
+export const DEFAULT_PERIOD_OPTIONAL_COLS: readonly PeriodOptionalColumn[] = ["cost", "cum"];
+
 export interface JournalFilters {
   readonly slot: number | null;
   readonly pair: number | null;
+  readonly matrixCell: string | null;
   readonly hold: number | null;
   readonly ret: number | null;
   readonly style: number | null;
@@ -219,6 +248,7 @@ export const DEFAULT_TAGS = ["원칙준수", "돌파매매", "눌림목", "스�
 export const EMPTY_FILTERS: JournalFilters = {
   slot: null,
   pair: null,
+  matrixCell: null,
   hold: null,
   ret: null,
   style: null,

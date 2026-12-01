@@ -5,25 +5,18 @@ use super::samples::Sample;
 use super::session::observation_day;
 use crate::api::{ApiErrorCode, Broker, Market};
 use crate::http::{ApiFailure, AppState, SourcePolicy};
-use crate::shared_data::{DataKind, MarketCards, broker_of_part, to_api_broker};
+use crate::shared_data::{DataKind, MarketCards, SharedData, broker_of_part, to_api_broker};
 
-pub(super) fn answer<T: Clone>(
-    st: &AppState,
-    policy: SourcePolicy,
-    market: Market,
-    card: &str,
-    pick: impl FnOnce(&MarketCards) -> Option<&T>,
-) -> Option<Result<Json<T>, ApiFailure>> {
-    let found = st
-        .shared_data
-        .is_ready(DataKind::MarketOverview)
-        .then(|| st.shared_data.market_overview.current())
-        .flatten()
-        .and_then(|board| pick(board.body.market(market)).cloned());
-    match (policy, found) {
-        (_, Some(value)) => Some(Ok(Json(value))),
-        (SourcePolicy::Public, None) => Some(Err(ApiFailure::new(ApiErrorCode::NotPrepared, format!("수집기가 아직 {card}을(를) 만들지 않았습니다")))),
-        (SourcePolicy::Operator, None) => None,
+pub(crate) fn card<T: Clone>(shared: &SharedData, market: Market, card: &str, pick: impl FnOnce(&MarketCards) -> Option<&T>) -> Result<Json<T>, ApiFailure> {
+    let board = shared.is_ready(DataKind::MarketOverview).then(|| shared.market_overview.current()).flatten();
+    let found = board.as_ref().and_then(|board| pick(board.body.market(market))).cloned();
+    found.map(Json).ok_or_else(|| ApiFailure::new(ApiErrorCode::NotPrepared, format!("수집기가 아직 {card}을(를) 만들지 않았습니다")))
+}
+
+pub(super) fn answer<T: Clone>(st: &AppState, policy: SourcePolicy, market: Market, label: &str, pick: impl FnOnce(&MarketCards) -> Option<&T>) -> Option<Result<Json<T>, ApiFailure>> {
+    match (policy, card(&st.shared_data, market, label, pick)) {
+        (SourcePolicy::Operator, Err(_)) => None,
+        (_, answered) => Some(answered),
     }
 }
 

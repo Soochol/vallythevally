@@ -343,8 +343,8 @@ pub(crate) async fn feature_symbol_list(st: &AppState) -> Result<Arc<crate::symb
     }
 }
 
-pub(crate) async fn search(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<Vec<api::SymbolInfo>>, ApiFailure> {
-    let filter = SearchFilter {
+pub fn search_filter(q: &HashMap<String, String>) -> Result<SearchFilter, ApiFailure> {
+    Ok(SearchFilter {
         market: match q.get("market").map(String::as_str) {
             None => None,
             Some("kospi") => Some(domain::Market::Kospi),
@@ -363,21 +363,35 @@ pub(crate) async fn search(State(st): State<Arc<AppState>>, Query(q): Query<Hash
             Some("mutualFund") => Some(domain::SymbolKind::MutualFund),
             Some(_) => return Err(ApiFailure::bad_request("kind는 index, common, preferred, etf, reit, etn, infrastructure 또는 mutualFund여야 합니다")),
         },
-    };
+    })
+}
+
+pub fn search_in(dir: &crate::symbols::Directory, query: &str, filter: SearchFilter) -> Vec<api::SymbolInfo> {
+    dir.search(query, filter).iter().map(api::SymbolInfo::from).collect()
+}
+
+pub fn parse_symbol(code: &str) -> Result<Symbol, ApiFailure> {
+    Symbol::parse(code).map_err(|e| ApiFailure::bad_request(e.to_string()))
+}
+
+pub fn symbol_in(dir: &crate::symbols::Directory, symbol: Symbol, code: &str) -> Result<api::SymbolInfo, ApiFailure> {
+    dir.get(symbol).map(api::SymbolInfo::from).ok_or_else(|| ApiFailure::new(api::ApiErrorCode::UnknownSymbol, format!("없는 종목입니다: {code}")))
+}
+
+pub(crate) async fn search(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<Vec<api::SymbolInfo>>, ApiFailure> {
+    let filter = search_filter(&q)?;
     let query = q.get("q").map_or("", String::as_str);
     if crate::symbols::normalize(query).is_empty() {
         return Ok(Json(Vec::new()));
     }
     let dir = symbol_list(&st).await?;
-    Ok(Json(dir.search(query, filter).iter().map(api::SymbolInfo::from).collect()))
+    Ok(Json(search_in(&dir, query, filter)))
 }
 
 pub(crate) async fn symbol(State(st): State<Arc<AppState>>, Path(code): Path<String>) -> Result<Json<api::SymbolInfo>, ApiFailure> {
-    let symbol = Symbol::parse(&code).map_err(|e| ApiFailure::bad_request(e.to_string()))?;
+    let symbol = parse_symbol(&code)?;
     let dir = symbol_list(&st).await?;
-    dir.get(symbol)
-        .map(|i| Json(api::SymbolInfo::from(i)))
-        .ok_or_else(|| ApiFailure::new(api::ApiErrorCode::UnknownSymbol, format!("없는 종목입니다: {code}")))
+    symbol_in(&dir, symbol, &code).map(Json)
 }
 
 async fn fundamentals(State(st): State<Arc<AppState>>, Path(code): Path<String>) -> Result<Json<api::Fundamentals>, ApiFailure> {
@@ -1229,6 +1243,14 @@ mod tests {
         let (s, v) = json(&f.app, "/api/symbols/000660").await;
         assert_eq!((s, v["error"]["code"].as_str()), (StatusCode::NOT_FOUND, Some("unknown_symbol")));
         assert_eq!(json(&f.app, "/api/symbols/bad").await.0, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_malformed_code_is_refused_before_waiting_for_the_symbol_list() {
+        let f = fixture(false, false).await;
+        let started = tokio::time::Instant::now();
+        assert_eq!(json(&f.app, "/api/symbols/bad").await.0, StatusCode::BAD_REQUEST);
+        assert!(started.elapsed() < std::time::Duration::from_secs(1), "{:?}", started.elapsed());
     }
 
     #[tokio::test(start_paused = true)]
