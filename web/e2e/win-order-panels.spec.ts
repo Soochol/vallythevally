@@ -437,6 +437,36 @@ test("최대 여유 간격 호가주문 창은 280·300·320px에서도 8자리 
   }
 });
 
+test("높이 440px 아래 호가주문 창은 빈 상태 줄과 보유 요약을 접고 펼침 단추로 요약을 다시 보이며 주문 결과가 오면 상태 줄이 돌아온다", async ({ page, scenario }) => {
+  const api = await openNarrowest(page, scenario, { rate: true });
+  const frame = page.locator('[data-canvas-window="order"]');
+  const summary = page.getByTestId("order-summary");
+  const toggle = page.getByTestId("order-summary-toggle");
+  const slotHeight = () => page.getByTestId("order-status-slot").evaluate((slot) => Math.round(slot.getBoundingClientRect().height));
+  await expect(summary).toBeVisible();
+  await expect(toggle).toBeHidden();
+  expect(await slotHeight()).toBe(24);
+
+  await frame.evaluate((element) => { (element as HTMLElement).style.height = "394px"; });
+  await expect(summary).toBeHidden();
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect.poll(slotHeight).toBe(0);
+  expect(await cutTexts(win(page))).toEqual([]);
+
+  await toggle.click();
+  await expect(summary).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(toggle).toHaveAccessibleName("보유 요약 접기");
+  await toggle.click();
+  await expect(summary).toBeHidden();
+
+  await cellAt(page, "sell", 70_100).dblclick();
+  await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
+  await expect(page.getByTestId("order-status")).toBeVisible();
+  expect(await slotHeight()).toBe(24);
+});
+
 test("등락률을 끈 10호가 창을 최소 폭 232px로 줄여도 잔량·체결·총잔량 글자가 잘리지 않는다", async ({ page, scenario }) => {
   await openNarrowest(page, scenario);
   const book = page.getByTestId("book-window");
@@ -742,7 +772,7 @@ test("주문 입력은 한 줄로 사다리 위에, 총잔량 띠와 그 위 접
   ordersOn(scenario);
   tradingApi(scenario);
   await openOrderWindow(page, scenario);
-  await win(page).evaluate((element) => { element.style.flex = "none"; element.style.width = "421px"; });
+  await win(page).evaluate((element) => { element.style.width = "421px"; });
   const ladder = page.getByTestId("order-ladder");
   const ladderTop = await topOf(ladder);
   const ladderBottom = ladderTop + (await ladder.boundingBox())!.height;
@@ -769,7 +799,7 @@ test("기본 프리셋은 같은 줄에 100만·500만·1000만·5000만이다",
   ordersOn(scenario);
   tradingApi(scenario);
   await openOrderWindow(page, scenario);
-  await win(page).evaluate((element) => { element.style.flex = "none"; element.style.width = "421px"; });
+  await win(page).evaluate((element) => { element.style.width = "421px"; });
   const presets = page.getByRole("group", { name: "금액 프리셋" }).getByRole("button");
   await expect(presets).toHaveText(["100만", "500만", "1,000만", "5,000만"]);
   const input = Math.round(await topOf(page.getByRole("textbox", { name: "수량" })));
@@ -780,7 +810,7 @@ test("금액 프리셋 4개는 모두 5,000만이 들어가는 최소 48px이고
   ordersOn(scenario);
   tradingApi(scenario);
   await openOrderWindow(page, scenario);
-  await win(page).evaluate((element) => { element.style.flex = "none"; element.style.width = "421px"; });
+  await win(page).evaluate((element) => { element.style.width = "421px"; });
   const row = page.getByTestId("order-quantity-row");
   const presets = row.getByRole("group", { name: "금액 프리셋" }).getByRole("button");
   const sizes = () => presets.evaluateAll((buttons) => buttons.map((button) => { const box = button.getBoundingClientRect(); return { width: Math.round(box.width * 2) / 2, height: Math.round(box.height), cut: button.scrollWidth > button.clientWidth }; }));
@@ -829,7 +859,7 @@ test("폭 420px에서 6·7자리 수량이 잘리지 않고 창이 넓으면 수
   tradingApi(scenario);
   await openOrderWindow(page, scenario);
   const field = quantityField(page);
-  await win(page).evaluate((element) => { element.style.flex = "none"; element.style.width = "420px"; });
+  await win(page).evaluate((element) => { element.style.width = "420px"; });
   const width = (await field.boundingBox())!.width;
   expect(width).toBeGreaterThanOrEqual(60);
   expect(width).toBeLessThanOrEqual(84);
@@ -985,7 +1015,7 @@ test("470px 호가주문창에서 수량은 쉼표 숫자 그대로 끝까지 �
   ordersOn(scenario);
   tradingApi(scenario);
   await openOrderWindow(page, scenario);
-  await win(page).evaluate((element) => { element.style.flex = "none"; element.style.width = "470px"; });
+  await win(page).evaluate((element) => { element.style.width = "470px"; });
   OVERLAP_TRADES.forEach(([price, qty], index) => lastTrade(scenario, price, index + 1, qty));
   await expect(page.getByTestId("ladder-trade")).toHaveCount(OVERLAP_TRADES.length);
   const parts = await readTradeParts(page);
@@ -1011,7 +1041,7 @@ test("421px 호가주문창에서는 체결 상자가 가격을 빼고 수량만
   ordersOn(scenario);
   tradingApi(scenario);
   await openOrderWindow(page, scenario);
-  await win(page).evaluate((element) => { element.style.flex = "none"; element.style.width = "421px"; });
+  await win(page).evaluate((element) => { element.style.width = "421px"; });
   OVERLAP_TRADES.forEach(([price, qty], index) => lastTrade(scenario, price, index + 1, qty));
   await expect(page.getByTestId("ladder-trade")).toHaveCount(OVERLAP_TRADES.length);
   await expect(page.locator(".mw-trade-price").first()).toBeHidden();
@@ -1059,7 +1089,7 @@ test("체결 상자 아래 10행에서도 매도 주문 칸 더블클릭은 주�
   ordersOn(scenario);
   const api = tradingApi(scenario);
   await openOrderWindow(page, scenario);
-  await win(page).evaluate((element) => { element.style.flex = "none"; element.style.width = "421px"; });
+  await win(page).evaluate((element) => { element.style.width = "421px"; });
   lastTrade(scenario, 70_000, 1, 3);
   await expect(page.getByTestId("ladder-trade")).toHaveCount(1);
   const lowest = ladderRows(page).nth(19).locator('[data-order-cell][data-side="sell"]');
@@ -1073,7 +1103,7 @@ test("호가주문창이 넓으면 가격과 수량이 겹치지 않고 둘 다 
   ordersOn(scenario);
   tradingApi(scenario);
   await openOrderWindow(page, scenario);
-  await win(page).evaluate((element) => { element.style.flex = "none"; element.style.width = "900px"; });
+  await win(page).evaluate((element) => { element.style.width = "900px"; });
   lastTrade(scenario, 70_000, 1, 999_999);
   lastTrade(scenario, 70_100, 2, 12_345);
   await expect(page.getByTestId("ladder-trade")).toHaveCount(2);

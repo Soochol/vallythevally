@@ -1109,7 +1109,6 @@ test("창 폭이 372px로 줄어들어도 주문 경로 글자가 숨지 않는�
 
   await win(page).evaluate((element) => {
     const target = element as HTMLElement;
-    target.style.flex = "none";
     target.style.width = "372px";
   });
 

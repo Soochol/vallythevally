@@ -1,4 +1,4 @@
-.od { container:od / inline-size; display:flex; flex:1; flex-direction:column; min-height:0; overflow:hidden; }
+.od { container:od / size; display:flex; flex:1; flex-direction:column; min-height:0; overflow:hidden; }
 .od-gate { display:flex; align-items:center; gap:var(--s3); padding:var(--s3) var(--s4); border-bottom:var(--size-1) solid var(--line); background:var(--warning-soft); color:var(--text); font-size:var(--fs-xs); }
 .od-gate span { flex:1; }
 .od-colhead.od-replay-banner { display:flex; align-items:center; gap:var(--s2); padding:0 var(--s3); border-bottom-color:color-mix(in srgb, var(--warning) 35%, transparent); background:var(--warning-soft); color:var(--text); }
@@ -146,6 +146,11 @@
   .od-qty-input { min-width:var(--size-42); max-width:var(--size-54); }
   .od-footer .mw-strip-ratio-btn { display:none; }
 }
+@container od (height < 440px) {
+  .od > .mw-status-slot:empty { height:0; }
+  .od:not([data-summary-open]) > .od-summary { display:none; }
+  .od .od-summary-toggle { display:inline-flex; }
+}
 @container od (width < 300px) {
   .od > * { --od-cell-w:var(--size-32); }
   .od :is(.mw-lr, .od-colhead, .mw-box-layer, .od-footer) { padding-inline:var(--size-2); }
@@ -252,6 +257,9 @@ button.od-cellbtn:not(:disabled) small span { text-decoration:underline dotted; 
 .od-profit-value > span, .od-profit-value::after { grid-area:1 / 1; min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .od-profit-value::after { content:attr(data-alt) / ""; visibility:hidden; pointer-events:none; }
 
+.od-summary-toggle { display:none; flex:none; align-items:center; justify-content:center; width:var(--ctl-xs); height:var(--ctl-xs); padding:0; border-radius:var(--r-s); color:var(--text-2); transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.od-summary-toggle:hover { background:var(--hover); color:var(--text); }
+.od-summary-toggle[aria-expanded=true] svg { transform:rotate(180deg); }
 .od-settings { position:relative; flex:none; display:inline-flex; align-items:center; padding-left:var(--size-4); border-left:var(--size-1) solid var(--line); }
 .od-gear { display:inline-flex; align-items:center; gap:var(--size-2); height:var(--ctl-xs); padding:0 var(--size-4); border-radius:var(--r-s); color:var(--text-2); transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .od-gear-route { font-size:var(--fs-xs); font-weight:600; }

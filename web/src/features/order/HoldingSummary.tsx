@@ -8,6 +8,7 @@ import { buyableName, POLICY_LABEL } from "./funds";
 import { ALL_SELLING_TEXT, costTitle, type ProfitUnit, profitDisplay, remainingToSell, sellableFill } from "./holdingSummary";
 
 interface Props {
+  readonly id: string;
   readonly account: string | null;
   readonly holding: TradingHolding | null;
   readonly orderable: TradingOrderable | null;
@@ -18,7 +19,7 @@ interface Props {
   readonly onFill: (input: string) => void;
 }
 
-export const HoldingSummary = memo(function HoldingSummary({ account, holding, orderable, buyableProblem, sellOrdered, unit, onUnit, onFill }: Props) {
+export const HoldingSummary = memo(function HoldingSummary({ id, account, holding, orderable, buyableProblem, sellOrdered, unit, onUnit, onFill }: Props) {
   const fill = sellableFill(holding, sellOrdered);
   const allSelling = holding !== null && sellOrdered > 0 && fill === null;
   const [funds, setFunds] = useState(false);
@@ -27,7 +28,7 @@ export const HoldingSummary = memo(function HoldingSummary({ account, holding, o
   const tone = holding === null ? undefined : holding.evaluationProfit > 0 ? "up" : holding.evaluationProfit < 0 ? "down" : undefined;
   const profit = profitDisplay(holding, unit);
   return (
-    <div className="od-summary" data-testid="order-summary">
+    <div id={id} className="od-summary" data-testid="order-summary">
       <div className="od-summary-holding">
         <button type="button" className="od-kv od-held" data-testid="summary-quantity" disabled={fill === null} title={allSelling ? ALL_SELLING_TEXT : costTitle(holding)} onClick={() => fill && onFill(fill)}>
           <span className="od-kv-label">보유</span>
