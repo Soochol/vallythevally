@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { type Connection, MarketSocket, sameOriginWsUrl } from "../api/socket";
-import { fetchQuotes } from "../api/userData";
+import { fetchQuotePages } from "../api/userData";
 import { receiveCollectorDaemon } from "../features/collector-board/alerts";
 import { readFeedHubUrl } from "../feed/config";
 import { hubBarRoute, hubFeedRoute } from "../feed/legacy";
@@ -23,7 +23,7 @@ if (feedHubUrl) {
   marketSocket.routeBars(hubBarRoute(hubFeed));
 }
 
-export const quoteBook = new QuoteBook({ socket: marketSocket, fetchQuotes });
+export const quoteBook = new QuoteBook({ socket: marketSocket, fetchQuotePages });
 export const viBook = new ViBook(marketSocket);
 export const viExpectedStore = new ViExpectedStore(marketSocket, viBook);
 export const whaleBook = new WhaleBook(marketSocket);

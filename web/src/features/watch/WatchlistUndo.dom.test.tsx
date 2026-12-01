@@ -21,7 +21,8 @@ let putMode: "ok" | "fail" | "conflict";
 beforeEach(() => {
   server = { revision: 100, lists: [{ id: "source", name: "기본", symbols: ["005930", "086520", "005935"], groups: [] }] };
   putMode = "ok";
-  vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (_input, init) => {
+  vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (input, init) => {
+    if (String(input).startsWith("/api/quotes")) return Response.json([]);
     if (init?.method === "PUT") {
       if (putMode === "fail") {
         return Response.json({ error: { code: "internal", message: "저장 실패" } }, { status: 500 });

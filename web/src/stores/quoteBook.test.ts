@@ -46,10 +46,14 @@ function setup() {
         return () => {};
       },
     },
-    fetchQuotes: (symbols, venue) =>
-      new Promise((resolve, reject) => {
-        fetches.push({ symbols: [...symbols], venue, resolve, reject });
-      }),
+    fetchQuotePages: (symbols, venue) => [
+      {
+        symbols,
+        quotes: new Promise((resolve, reject) => {
+          fetches.push({ symbols: [...symbols], venue, resolve, reject });
+        }),
+      },
+    ],
   });
   const price = (code: SymbolCode) => book.get(code).quote?.price;
   const realtime = (...quotes: Quote[]) => emit({ type: "quotes", venue: "combined", quotes });

@@ -33,7 +33,7 @@ test("예상 시세는 앞 줄의 거래량을 지운다고 보지 않는다", a
         return () => {};
       },
     },
-    fetchQuotes: () => new Promise(() => {}),
+    fetchQuotePages: (symbols) => [{ symbols, quotes: new Promise(() => {}) }],
   });
   book.lease([CODE]);
   await vi.advanceTimersByTimeAsync(0);

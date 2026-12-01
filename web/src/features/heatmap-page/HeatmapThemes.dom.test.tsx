@@ -53,6 +53,7 @@ function setupHeatmap(initial: HeatmapThemes = INITIAL_THEMES, options: { reject
   const puts: HeatmapThemes[] = [];
   const api = stubFetch(({ method, pathname, url, json }) => {
     if (pathname === "/api/heatmap/board") return { body: boardFrom(doc) };
+    if (pathname === "/api/quotes") return { body: [] };
     if (pathname === "/api/heatmap/themes") {
       if (method === "PUT") {
         const body = json() as HeatmapThemes;

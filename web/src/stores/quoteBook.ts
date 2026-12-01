@@ -2,6 +2,7 @@ import type { Quote } from "../api/generated/Quote";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { Venue } from "../api/generated/Venue";
 import { retryDelay, shouldRetry } from "../api/retry";
+import type { QuotePage } from "../api/userData";
 import type { Connection, MarketSocketLike, QuoteEvent } from "../api/socket";
 import { isIndexCode } from "../lib/symbol";
 
@@ -23,7 +24,7 @@ interface Lease {
   readonly front: boolean;
 }
 
-type FetchQuotes = (symbols: readonly SymbolCode[], venue: Venue) => Promise<Quote[]>;
+type FetchQuotePages = (symbols: readonly SymbolCode[], venue: Venue) => readonly QuotePage[];
 
 const isLiveConnection = (connection: Connection): boolean =>
   connection.socket === "open" && connection.status.realtime === "live";
@@ -77,7 +78,7 @@ export class QuoteBook {
   private scheduled = false;
   private live = true;
 
-  constructor(private readonly deps: { socket: Pick<MarketSocketLike, "setWatch" | "onQuotes"> & Partial<Pick<MarketSocketLike, "watch">>; fetchQuotes: FetchQuotes }) {
+  constructor(private readonly deps: { socket: Pick<MarketSocketLike, "setWatch" | "onQuotes"> & Partial<Pick<MarketSocketLike, "watch">>; fetchQuotePages: FetchQuotePages }) {
     deps.socket.onQuotes((e) => this.onEvent(e));
     deps.socket.watch?.((c) => this.onConnection(c));
   }
@@ -99,7 +100,7 @@ export class QuoteBook {
     if (this.watched.length === 0) return;
     this.deps.socket.setWatch(this.watched, venue);
     for (const code of this.watched) if (this.serverLimited.has(code)) this.setLimited(code, true);
-    void this.load(this.watched, 0, false);
+    this.load(this.watched, 0, false);
   }
 
   get(code: SymbolCode): WatchQuote {
@@ -167,44 +168,55 @@ export class QuoteBook {
     this.deps.socket.setWatch(next, this.venue);
     const added = next.filter((c) => !before.has(c));
     for (const code of added) this.setLimited(code, this.serverLimited.has(code));
-    if (added.length > 0) void this.load(added, 0, true);
-    if (newlyFrontStale.length > 0) this.refresh(newlyFrontStale);
+    const refreshed = new Set(newlyFrontStale);
+    for (const code of refreshed) this.entries.set(code, ++this.lastEntry);
+    const asked = next.filter((c) => !before.has(c) || refreshed.has(c));
+    if (asked.length > 0) this.load(asked, 0, true);
   }
 
   private refresh(symbols: readonly SymbolCode[]): void {
     for (const code of symbols) this.entries.set(code, ++this.lastEntry);
-    void this.load(symbols, 0, true);
+    this.load(symbols, 0, true);
   }
 
-  private async load(symbols: readonly SymbolCode[], failures: number, acceptStale: boolean): Promise<void> {
-    const venue = this.venue;
-    const asked = new Map(symbols.map((c) => [c, this.entries.get(c)] as const));
+  private load(symbols: readonly SymbolCode[], failures: number, acceptStale: boolean): void {
+    for (const page of this.deps.fetchQuotePages(symbols, this.venue)) void this.loadPage(page, failures, acceptStale);
+  }
+
+  private async loadPage(page: QuotePage, failures: number, acceptStale: boolean): Promise<void> {
+    const asked = new Map(page.symbols.map((c) => [c, this.entries.get(c)] as const));
     const sameEntry = (c: SymbolCode) => asked.has(c) && asked.get(c) === this.entries.get(c);
-    const needsQuote = (c: SymbolCode) => {
-      const row = this.get(c);
-      return row.quote === undefined || (acceptStale && row.stale);
-    };
-    const needsBackfill = (c: SymbolCode) => {
-      const q = this.get(c).quote;
-      if (q === undefined) return false;
-      if (q.source === "expected" && q.volume === 0) return true;
-      return q.tradedMillionWon === undefined && !isIndexCode(c);
-    };
     let quotes: Quote[];
     try {
-      quotes = await this.deps.fetchQuotes(symbols, venue);
+      quotes = await page.quotes;
     } catch (e) {
       if (!shouldRetry(failures, e)) return;
       setTimeout(() => {
-        const missing = symbols.filter((c) => sameEntry(c) && (needsQuote(c) || needsBackfill(c)));
-        if (missing.length > 0) void this.load(missing, failures + 1, acceptStale);
+        const missing = page.symbols.filter((c) => sameEntry(c) && (this.needsQuote(c, acceptStale) || this.needsBackfill(c)));
+        if (missing.length > 0) this.load(missing, failures + 1, acceptStale);
       }, retryDelay(failures, e));
       return;
     }
+    this.applyPolled(quotes, sameEntry, acceptStale);
+  }
+
+  private needsQuote(code: SymbolCode, acceptStale: boolean): boolean {
+    const row = this.get(code);
+    return row.quote === undefined || (acceptStale && row.stale);
+  }
+
+  private needsBackfill(code: SymbolCode): boolean {
+    const q = this.get(code).quote;
+    if (q === undefined) return false;
+    if (q.source === "expected" && q.volume === 0) return true;
+    return q.tradedMillionWon === undefined && !isIndexCode(code);
+  }
+
+  private applyPolled(quotes: readonly Quote[], sameEntry: (code: SymbolCode) => boolean, acceptStale: boolean): void {
     for (const q of quotes) {
       if (!sameEntry(q.symbol)) continue;
       const row = this.get(q.symbol);
-      if (needsQuote(q.symbol)) {
+      if (this.needsQuote(q.symbol, acceptStale)) {
         this.put(q.symbol, { quote: q, limited: row.limited, stale: !this.live || row.limited });
       } else if (row.quote !== undefined) {
         const merged = backfillFromPolled(row.quote, q);
