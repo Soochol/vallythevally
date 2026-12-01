@@ -47,7 +47,7 @@ interface Props {
   readonly onScrollTop: () => void;
 }
 
-function ConclusionText({
+export function ConclusionText({
   segments,
   testId,
 }: {

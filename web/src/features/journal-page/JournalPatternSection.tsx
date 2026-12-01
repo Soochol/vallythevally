@@ -24,8 +24,8 @@ import {
 } from "./journalPatternModel";
 import { useJournalStore } from "./journalStore";
 import type { JournalTrade } from "./journalTypes";
-import { aggregateWhere, formatWhereWon, formatWinRate, type WhereConclusionSegment } from "./journalWhereModel";
-import { usePlotWidth } from "./JournalWhereSection";
+import { aggregateWhere, formatWhereWon, formatWinRate } from "./journalWhereModel";
+import { ConclusionText, usePlotWidth } from "./JournalWhereSection";
 
 export type PatternStatus = "loading" | "error" | "ready" | "demo";
 
@@ -46,19 +46,6 @@ interface Props {
 const STRIP_MIN_WIDTH = 280;
 const STRIP_HEIGHT = 64;
 const STRIP_PAD = 22;
-
-function Conclusion({ segments, testId }: { readonly segments: readonly WhereConclusionSegment[]; readonly testId: string }) {
-  return (
-    <p className="jrn-v2-conclusion" data-testid={testId}>
-      {segments.map((seg, idx) => {
-        if (seg.emphasis === "up") return <b key={idx} className="jrn-up">{seg.text}</b>;
-        if (seg.emphasis === "dn") return <b key={idx} className="jrn-dn">{seg.text}</b>;
-        if (seg.emphasis === "strong") return <b key={idx}>{seg.text}</b>;
-        return <span key={idx}>{seg.text}</span>;
-      })}
-    </p>
-  );
-}
 
 function coverageText(axis: PatternAxis, coverage: AxisCoverage): string {
   const parts = [`측정 ${coverage.measured} / ${coverage.total}건`];
@@ -314,7 +301,7 @@ export function JournalPatternSection({ periodTrades, pattern, filteredListCount
                   <div className="jrn-v2-card-title-col">
                     <span className="jrn-v2-kicker">{`${axis.no} · ${axis.name}`}</span>
                     <h3>{axis.question}</h3>
-                    <Conclusion segments={buildAxisConclusion(axisTables)} testId={`journal-pattern-conclusion-${axis.id}`} />
+                    <ConclusionText segments={buildAxisConclusion(axisTables)} testId={`journal-pattern-conclusion-${axis.id}`} />
                   </div>
                   <div className="jrn-pt-cov" data-testid={`journal-pattern-coverage-${axis.id}`}>
                     <span className="jrn-pt-cov-bar" aria-hidden="true">
