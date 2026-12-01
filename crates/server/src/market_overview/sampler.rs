@@ -37,10 +37,6 @@ fn is_close_checkpoint(time: TimeOfDay) -> bool {
 }
 
 pub fn start(state: Arc<AppState>, dir: PathBuf) -> tokio::task::JoinHandle<()> {
-    if state.shared_data.is_enabled() {
-        tracing::info!("장중 표본은 수집 데몬이 공용 자료 폴더에 쌓으므로 서버 샘플러를 돌리지 않습니다");
-        return tokio::spawn(run_snapshot_saver(state));
-    }
     tokio::spawn(async move {
         tokio::join!(run(state.clone(), dir), run_snapshot_saver(state));
     })
@@ -73,6 +69,9 @@ async fn run(st: Arc<AppState>, dir: PathBuf) {
         st.clock.sleep_until(KstTime::from_unix(minute_floor(st.clock.now()).unix() + SAMPLE_INTERVAL_SECS)).await;
         let now = st.clock.now();
         st.market_overview.samples.roll_over(now).await;
+        if st.shared_data.market_samples_ready_for(observation_day(now)) {
+            continue;
+        }
         let mark = minute_floor(now);
         if is_sampling_minute(mark) && overview_source(&st).source.is_open() {
             tokio::join!(

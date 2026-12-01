@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::api::{HeatmapTheme, HeatmapThemes, KstDate, Quote, Revision, SymbolCode, UnixSeconds};
-use crate::http::{ApiFailure, AppState, Lookup, symbol_list, venue_param};
+use crate::http::{ApiFailure, AppState, Lookup, SourcePolicy, symbol_list, venue_param};
 use crate::market_source::{GenerationScoped, GenerationTicket, SourceGeneration};
 use crate::userdata;
 pub use board::{HeatmapBoardMember, HeatmapBoardTheme, HeatmapThemeOrder, HeatmapThemeSummary, board_theme, in_order};
@@ -130,14 +130,17 @@ fn board_params(q: &HashMap<String, String>) -> Result<BoardParams, ApiFailure> 
     Ok(BoardParams { venue, order, source })
 }
 
-async fn board(State(st): State<Arc<AppState>>, Extension(cache): Extension<Arc<QuoteCache>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<HeatmapBoard>, ApiFailure> {
+async fn board(State(st): State<Arc<AppState>>, policy: SourcePolicy, Extension(cache): Extension<Arc<QuoteCache>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<HeatmapBoard>, ApiFailure> {
+    if policy.is_public() && !st.shared_data.is_enabled() {
+        return Err(ApiFailure::new(crate::api::ApiErrorCode::NotPrepared, "공용 자료 폴더가 없어 보드를 만들 수 없습니다"));
+    }
     let params = board_params(&q)?;
     let mine = match params.source {
         HeatmapSource::Mine => userdata::get_heatmap_themes(&st.db).await?,
         HeatmapSource::Kiwoom => HeatmapThemes { themes: Vec::new(), revision: Revision(0) },
     };
     let wanted = wanted_by(&st, params.source, mine).await?;
-    let (quotes, as_of) = if st.shared_data.is_enabled() {
+    let (quotes, as_of) = if policy.is_public() || st.shared_data.snapshot_ready(params.venue) {
         let shared = shared::quotes(&st.shared_data, &wanted.symbols, params.venue, wanted.directory.as_deref());
         (shared.quotes, shared.as_of)
     } else {
@@ -149,10 +152,10 @@ async fn board(State(st): State<Arc<AppState>>, Extension(cache): Extension<Arc<
 }
 
 pub async fn board_within(st: &AppState, q: &HashMap<String, String>, mine: HeatmapThemes) -> Result<HeatmapBoard, ApiFailure> {
-    let params = board_params(q)?;
     if !st.shared_data.is_enabled() {
         return Err(ApiFailure::new(crate::api::ApiErrorCode::NotPrepared, "공용 자료 폴더가 없어 보드를 만들 수 없습니다"));
     }
+    let params = board_params(q)?;
     let wanted = wanted_by(st, params.source, mine).await?;
     let shared = shared::quotes(&st.shared_data, &wanted.symbols, params.venue, wanted.directory.as_deref());
     Ok(board_of(&params, wanted, shared.quotes, shared.as_of))

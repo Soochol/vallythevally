@@ -66,7 +66,7 @@ pub async fn quotes(source: &dyn MarketSource, bars: &BarService, directory: Opt
 
 pub async fn quotes_preferring_shared(st: &AppState, directory: Option<&Directory>, symbols: &[Symbol], requested: Venue) -> Result<Vec<api::Quote>, ApiFailure> {
     let now = st.clock.now();
-    let mut found = if st.shared_data.is_enabled() {
+    let mut found = if st.shared_data.any_snapshot_ready() {
         crate::heatmap_board::shared::current_stock_quotes(&st.shared_data, symbols, requested, directory, now, st.shared_data.snapshot_stale_limit())
     } else {
         HashMap::new()

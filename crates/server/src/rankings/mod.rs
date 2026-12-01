@@ -5,7 +5,6 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use axum::Router;
-use axum::Extension;
 use axum::body::Body;
 use axum::extract::State;
 use axum::response::Json;
@@ -14,10 +13,10 @@ use domain::{KstTime, StockCode, Symbol, SymbolKind};
 
 use crate::api::{self, RankingFigures, RankingPages, RankingRow, SymbolCode, UnixSeconds};
 use crate::bars::BarError;
-use crate::http::{ApiFailure, AppState, Lookup, feature_symbol_list};
+use crate::http::{ApiFailure, AppState, Lookup, SourcePolicy, feature_symbol_list};
 use crate::market_source::Priority;
 use crate::market_source::rankings::{RankingKind, Unsupported, condition_key, excludes_of};
-use crate::shared_data::{ConditionState, to_api_broker};
+use crate::shared_data::{ConditionState, DataKind, to_api_broker};
 use crate::symbols::Directory;
 use crate::user_routes::read_json;
 
@@ -33,10 +32,10 @@ pub fn routes() -> Router<Arc<AppState>> {
     Router::new().route("/api/rankings", post(rankings))
 }
 
-async fn rankings(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, body: Body) -> Result<Json<api::RankingPage>, ApiFailure> {
+async fn rankings(State(st): State<Arc<AppState>>, policy: SourcePolicy, body: Body) -> Result<Json<api::RankingPage>, ApiFailure> {
     let request: api::RankingRequest = read_json(body, REQUEST_LIMIT, "순위 요청 본문").await?;
     let excludes = excludes_of(&request.ranking);
-    if st.shared_data.is_enabled() && let Some(page) = from_shared(&st, &request, excludes, public.is_some()).await? {
+    if let Some(page) = from_shared(&st, policy, &request, excludes).await? {
         return Ok(Json(page));
     }
     let priority = match request.trigger {
@@ -49,11 +48,14 @@ async fn rankings(State(st): State<Arc<AppState>>, public: Option<Extension<Publ
     present(raw_rows(&served), served.pages.len(), served.end, served.limited, served.fetched_at, picked.broker, excludes, &directory).map(Json).map_err(|e| Lookup::Rankings.failure(e, st.clock.now()))
 }
 
-async fn from_shared(st: &AppState, request: &api::RankingRequest, excludes: api::Excludes, public: bool) -> Result<Option<api::RankingPage>, ApiFailure> {
-    let not_prepared = || match public {
-        true => Err(ApiFailure::new(api::ApiErrorCode::NotPrepared, "수집기가 미리 만들지 않은 순위 조건입니다")),
-        false => Ok(None),
+async fn from_shared(st: &AppState, policy: SourcePolicy, request: &api::RankingRequest, excludes: api::Excludes) -> Result<Option<api::RankingPage>, ApiFailure> {
+    let not_prepared = || match policy {
+        SourcePolicy::Public => Err(ApiFailure::new(api::ApiErrorCode::NotPrepared, "수집기가 미리 만들지 않은 순위 조건입니다")),
+        SourcePolicy::Operator => Ok(None),
     };
+    if !st.shared_data.is_ready(DataKind::Rankings) {
+        return not_prepared();
+    }
     let wanted = u8::from(request.pages);
     let merged = st.shared_data.rankings.current();
     let Some(condition) = merged.as_ref().and_then(|merged| merged.find(&request.ranking, wanted)) else { return not_prepared() };

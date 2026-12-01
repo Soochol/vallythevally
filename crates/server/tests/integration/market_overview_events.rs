@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::{Router, body::Body, http::Request};
+use axum::{Extension, Router, body::Body, http::Request};
 use common::Server;
 use common::support::ScriptedTransport;
 use common::support::kis_server::{KisPeer, archive, master_line};
@@ -17,7 +17,7 @@ use server::api::{Market as ApiMarket, ViDirection};
 use server::app::{ApplicationInputs, application};
 use server::clock::Clock;
 use server::config::Secret;
-use server::http::{AppState, router};
+use server::http::{AppState, PublicRoute, router};
 use server::kis::api::KisApiId;
 use server::kis::feed::KisFeedParts;
 use server::kis::master::{MasterDownload, MasterError, MasterMarket};
@@ -95,7 +95,7 @@ impl Harness {
             state.shared_data.enable(shared.clone());
         }
         let operator = router(state.clone());
-        let public = server::market_overview::routes().with_state(state.clone());
+        let public = server::market_overview::routes().layer(Extension(PublicRoute)).with_state(state.clone());
         Harness { fake, rest, state, operator, public, shared, _tmp: tmp }
     }
 
@@ -234,20 +234,54 @@ async fn shared_mode_serves_themes_and_vi_from_boards_with_zero_broker_calls() {
     assert_eq!(h.kiwoom_calls(), Vec::<String>::new());
 }
 
+fn script_live_events(fake: &ScriptedTransport) {
+    fake.respond_with(
+        "ka90001",
+        200,
+        json!({
+            "return_code": 0,
+            "thema_grp": [
+                {"thema_grp_cd": "501", "thema_nm": "방산", "stk_num": "5", "flu_sig": "2", "flu_rt": "+4.20", "rising_stk_num": "5", "fall_stk_num": "0", "dt_prft_rt": "+4.20", "main_stk": "한화에어로스페이스"}
+            ]
+        }),
+    );
+    fake.respond_with(
+        "ka10054",
+        200,
+        json!({
+            "return_code": 0,
+            "motn_stk": [
+                {"stk_cd": "005930", "motn_pric": "75000", "trde_cntr_proc_time": "101000", "virelis_time": "000000", "static_stdpc": "68000", "static_dispty_rt": "+10.29", "dynm_dispty_rt": "0.00"}
+            ]
+        }),
+    );
+}
+
 #[tokio::test]
-async fn shared_mode_returns_not_prepared_when_boards_are_empty() {
+async fn shared_mode_returns_not_prepared_on_public_and_falls_back_on_operator_when_boards_are_empty() {
     let h = Harness::start(true, true).await;
     h.poll().await;
 
-    let (status, themes) = h.get(&h.operator, "/api/market-overview/themes").await;
+    let (status, themes) = h.get(&h.public, "/api/market-overview/themes").await;
     assert_eq!(status, 404, "{themes}");
     assert_eq!(themes["error"]["code"], "not_prepared");
 
-    let (status, vi) = h.get(&h.operator, "/api/market-overview/vi?scope=all").await;
+    let (status, vi) = h.get(&h.public, "/api/market-overview/vi?scope=all").await;
     assert_eq!(status, 404, "{vi}");
     assert_eq!(vi["error"]["code"], "not_prepared");
-
     assert_eq!(h.kiwoom_calls(), Vec::<String>::new());
+
+    script_live_events(&h.fake);
+    let (status, themes) = h.get(&h.operator, "/api/market-overview/themes").await;
+    assert_eq!(status, 200, "{themes}");
+    assert_eq!(themes["themes"]["status"], "ok");
+    assert_eq!(themes["themes"]["value"][0]["name"], "방산");
+
+    let (status, vi) = h.get(&h.operator, "/api/market-overview/vi?scope=all").await;
+    assert_eq!(status, 200, "{vi}");
+    assert_eq!(vi["events"]["status"], "ok");
+    assert_eq!(vi["events"]["value"][0]["code"], "005930");
+    assert_eq!(h.kiwoom_calls(), vec!["ka90001", "ka10054"]);
 }
 
 #[tokio::test]
@@ -311,7 +345,7 @@ async fn direct_mode_fetches_live_kiwoom_themes_and_vi_and_handles_disconnect() 
 }
 
 #[tokio::test]
-async fn shared_mode_rejects_stale_previous_day_themes_and_vi_boards() {
+async fn shared_mode_rejects_stale_previous_day_themes_and_vi_boards_on_public_and_falls_back_on_operator() {
     let next_day = KstDate::new(2026, 11, 24).unwrap();
     let now = KstTime::from_kst_civil(next_day, TimeOfDay::hms(10, 30, 0).unwrap());
     let h = Harness::start_at(now, true, true).await;
@@ -319,13 +353,22 @@ async fn shared_mode_rejects_stale_previous_day_themes_and_vi_boards() {
     write_vi_board(&h.shared);
     h.poll().await;
 
-    let (themes_status, themes_body) = h.get(&h.operator, "/api/market-overview/themes").await;
-    let (vi_status, vi_body) = h.get(&h.operator, "/api/market-overview/vi?scope=all").await;
+    let (themes_status, themes_body) = h.get(&h.public, "/api/market-overview/themes").await;
+    let (vi_status, vi_body) = h.get(&h.public, "/api/market-overview/vi?scope=all").await;
     assert_eq!(themes_status, 404);
     assert_eq!(themes_body["error"]["code"], "not_prepared");
     assert_eq!(vi_status, 404);
     assert_eq!(vi_body["error"]["code"], "not_prepared");
     assert_eq!(h.kiwoom_calls(), Vec::<String>::new());
+
+    script_live_events(&h.fake);
+    let (themes_status, themes_body) = h.get(&h.operator, "/api/market-overview/themes").await;
+    let (vi_status, vi_body) = h.get(&h.operator, "/api/market-overview/vi?scope=all").await;
+    assert_eq!(themes_status, 200, "{themes_body}");
+    assert_eq!(themes_body["themes"]["value"][0]["name"], "방산");
+    assert_eq!(vi_status, 200, "{vi_body}");
+    assert_eq!(vi_body["events"]["value"][0]["code"], "005930");
+    assert_eq!(h.kiwoom_calls(), vec!["ka90001", "ka10054"]);
 }
 
 #[tokio::test]

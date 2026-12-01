@@ -15,7 +15,7 @@ use server::config::Config;
 use server::http::AppState;
 use server::kiwoom::rest::Access;
 use server::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
-use server::shared_data::{Broker, DataKind, FeedWriter, Header, MinuteBar, MinuteInstrument, MinuteVenue, SnapshotBody, SnapshotRow, SourceKey, minute_path, write_snapshot};
+use server::shared_data::{Broker, DataKind, FeedWriter, Header, MinuteBar, MinuteInstrument, MinuteVenue, SAMPLES_FOLDER, SnapshotBody, SnapshotRow, SourceKey, minute_path, write_snapshot};
 use server::symbols::Directory;
 use tower::ServiceExt;
 
@@ -412,6 +412,11 @@ impl Site {
         let dir = self.shared_dir();
         write_board(&dir, board);
         write_minutes(&dir, minute_codes);
+        let samples_dir = dir.join(SAMPLES_FOLDER);
+        std::fs::create_dir_all(&samples_dir).unwrap();
+        let at = collection_unix(10, 0);
+        let sample = json!({"at": at, "received_at": at + 1, "market": "kospi", "value": {"kind": "investors", "individual_eok": 1, "foreign_eok": 2, "institution_eok": 3}});
+        std::fs::write(samples_dir.join("20261119.jsonl"), format!("{sample}\n")).unwrap();
         self.state.shared_data.poll_once(&dir).await;
     }
 

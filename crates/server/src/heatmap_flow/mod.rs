@@ -14,8 +14,9 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::api::{KstDate, SymbolCode, UnixSeconds};
-use crate::http::{ApiFailure, AppState, Lookup, symbol_list, venue_param};
+use crate::http::{ApiFailure, AppState, Lookup, SourcePolicy, symbol_list, venue_param};
 use crate::quotes::effective_venue;
+use crate::shared_data::DataKind;
 pub use cache::{DayError, FRESH_SECS, FlowCache};
 pub use series::{BUCKET_MINUTES, Cell, CollectedCell, SymbolDay, Weighting, group_cells};
 
@@ -138,23 +139,41 @@ fn series_of(st: &AppState, sorted: Outcomes, over_limit: Vec<Symbol>, not_in_th
     })
 }
 
-async fn flow(State(st): State<Arc<AppState>>, Extension(cache): Extension<Arc<FlowCache>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<HeatmapFlowSeries>, ApiFailure> {
+async fn resolve_outcomes(st: &AppState, policy: SourcePolicy, cache: Option<&FlowCache>, feeds: &[Feed]) -> Vec<Result<Arc<series::SymbolDay>, DayError>> {
+    let mut outcomes: Vec<Result<Arc<series::SymbolDay>, DayError>> = feeds
+        .iter()
+        .map(|feed| {
+            let shared_ready = st.shared_data.is_ready(DataKind::Minute) && st.shared_data.snapshot_ready_for_feed(*feed);
+            if policy.is_public() || shared_ready {
+                shared::day(st, *feed)
+            } else {
+                Err(DayError::NotCollected)
+            }
+        })
+        .collect();
+    if policy.allows_live_fallback()
+        && let Some(cache) = cache
+    {
+        let uncollected: Vec<usize> = (0..outcomes.len()).filter(|i| matches!(outcomes[*i], Err(DayError::NotCollected))).collect();
+        if !uncollected.is_empty() {
+            let filled = futures::future::join_all(uncollected.iter().map(|i| cache.day(&st.bars, &st.clock, feeds[*i]))).await;
+            for (i, outcome) in uncollected.into_iter().zip(filled) {
+                outcomes[i] = outcome.map_err(DayError::Bars);
+            }
+        }
+    }
+    outcomes
+}
+
+async fn flow(State(st): State<Arc<AppState>>, policy: SourcePolicy, Extension(cache): Extension<Arc<FlowCache>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<HeatmapFlowSeries>, ApiFailure> {
+    if policy.is_public() && !st.shared_data.is_enabled() {
+        return Err(ApiFailure::new(crate::api::ApiErrorCode::NotPrepared, "공용 자료 폴더가 없어 흐름을 만들 수 없습니다"));
+    }
     let mut symbols = parse_symbols(&q)?;
     let requested = venue_param(&q)?.unwrap_or(Venue::Combined);
     let over_limit = symbols.split_off(symbols.len().min(MAX_SYMBOLS));
     let feeds = feeds_of(&st, &symbols, requested).await?;
-    let outcomes = if st.shared_data.is_enabled() {
-        let mut outcomes: Vec<_> = feeds.iter().map(|feed| shared::day(&st, *feed)).collect();
-        let uncollected: Vec<usize> = (0..outcomes.len()).filter(|i| matches!(outcomes[*i], Err(DayError::NotCollected))).collect();
-        let filled = futures::future::join_all(uncollected.iter().map(|i| cache.day(&st.bars, &st.clock, feeds[*i]))).await;
-        for (i, outcome) in uncollected.into_iter().zip(filled) {
-            outcomes[i] = outcome.map_err(DayError::Bars);
-        }
-        outcomes
-    } else {
-        let outcomes = futures::future::join_all(feeds.iter().map(|feed| cache.day(&st.bars, &st.clock, *feed))).await;
-        outcomes.into_iter().map(|outcome| outcome.map_err(DayError::Bars)).collect()
-    };
+    let outcomes = resolve_outcomes(&st, policy, Some(&cache), &feeds).await;
     Ok(Json(series_of(&st, sorted_outcomes(&symbols, outcomes), over_limit, Vec::new())?))
 }
 
@@ -167,7 +186,7 @@ pub async fn flow_within(st: &AppState, q: &HashMap<String, String>, allowed: &H
     let (mut symbols, not_in_themes): (Vec<Symbol>, Vec<Symbol>) = requested_symbols.into_iter().partition(|symbol| allowed.contains(symbol));
     let over_limit = symbols.split_off(symbols.len().min(MAX_SYMBOLS));
     let feeds = feeds_of(st, &symbols, requested).await?;
-    let outcomes: Vec<_> = feeds.iter().map(|feed| shared::day(st, *feed)).collect();
+    let outcomes = resolve_outcomes(st, SourcePolicy::Public, None, &feeds).await;
     series_of(st, sorted_outcomes(&symbols, outcomes), over_limit, not_in_themes)
 }
 

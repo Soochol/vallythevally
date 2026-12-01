@@ -63,7 +63,7 @@ impl Harness {
             state.shared_data.enable(shared.clone());
         }
         let operator = router(state.clone());
-        let public = server::rankings::routes().layer(Extension(PublicRoute)).merge(server::market_overview::routes()).with_state(state.clone());
+        let public = server::rankings::routes().merge(server::market_overview::routes()).layer(Extension(PublicRoute)).with_state(state.clone());
         Harness { fake, state, operator, public, shared, clock, tmp }
     }
 
@@ -245,16 +245,17 @@ async fn a_failed_condition_keeps_answering_with_its_previous_value_and_without_
 }
 
 #[tokio::test]
-async fn without_the_variable_both_listeners_call_kiwoom_as_before() {
+async fn without_the_variable_the_operator_listener_calls_kiwoom_while_public_stays_not_prepared() {
     let h = Harness::start(false).await;
     write_rankings(&h.shared, vec![entry(&trade_amount(KEEP_ALL), ConditionState::Ready, Some(received(vec![2], false, RECEIVED_AT)))]);
     h.poll().await;
+    let (status, body) = h.rank(&h.public, trade_amount(KEEP_ALL), 1).await;
+    assert_eq!((status, body["error"]["code"].as_str()), (404, Some("not_prepared")), "{body}");
+    assert_eq!(h.kiwoom_calls(), Vec::<String>::new());
     script_trade_amount(&h.fake);
-    for app in [&h.operator, &h.public] {
-        let (status, page) = h.rank(app, trade_amount(KEEP_ALL), 1).await;
-        assert_eq!((status, codes_of(&page)), (200, vec!["005930"]), "{page}");
-    }
-    assert!(!h.kiwoom_calls().is_empty());
+    let (status, page) = h.rank(&h.operator, trade_amount(KEEP_ALL), 1).await;
+    assert_eq!((status, codes_of(&page)), (200, vec!["005930"]), "{page}");
+    assert_eq!(h.kiwoom_calls(), vec!["ka10032".to_owned()]);
 }
 
 fn context(market: &str) -> Value {
@@ -342,13 +343,54 @@ async fn a_failed_part_inside_a_card_fails_only_that_part_and_a_card_the_daemon_
     assert_eq!(h.kiwoom_calls(), Vec::<String>::new());
 }
 
+fn script_market_index(fake: &ScriptedTransport) {
+    fake.respond_with(
+        "ka20003",
+        200,
+        json!({
+            "all_inds_idex": [
+                {
+                    "stk_cd": "001",
+                    "stk_nm": "종합(KOSPI)",
+                    "cur_prc": "2650.00",
+                    "flu_rt": "+1.25",
+                    "rising": "450",
+                    "stdns": "50",
+                    "fall": "300",
+                    "upl": "3",
+                    "lst": "1",
+                    "trde_prica": "950000"
+                }
+            ],
+            "return_code": 0,
+            "return_msg": "정상적으로 처리되었습니다"
+        }),
+    );
+}
+
 #[tokio::test]
-async fn before_the_daemon_wrote_the_overview_every_card_is_not_prepared_without_calling_kiwoom() {
+async fn before_the_daemon_wrote_the_overview_public_is_not_prepared_and_operator_falls_back_to_kiwoom() {
     let h = Harness::start(true).await;
     h.poll().await;
-    let (status, body) = h.get(&h.operator, "/api/market-overview/index?market=kospi").await;
-    assert_eq!((status, body["error"]["code"].as_str()), (404, Some("not_prepared")), "{body}");
+    for path in [
+        "/api/market-overview/index?market=kospi",
+        "/api/market-overview/sectors?market=kospi",
+        "/api/market-overview/flow?market=kospi&period=20",
+        "/api/market-overview/turnover?market=kospi&period=20",
+        "/api/market-overview/streaks?market=kospi",
+    ] {
+        let (status, body) = h.get(&h.public, path).await;
+        assert_eq!((status, body["error"]["code"].as_str()), (404, Some("not_prepared")), "{path}: {body}");
+    }
     assert_eq!(h.kiwoom_calls(), Vec::<String>::new());
+
+    script_market_index(&h.fake);
+    let (status, body) = h.get(&h.operator, "/api/market-overview/index?market=kospi").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["index"]["status"], "ok", "{body}");
+    assert_eq!(body["index"]["value"]["level"], 2650.0);
+    assert_eq!(body["index"]["value"]["changeRate"], 1.25);
+    assert_eq!(h.kiwoom_calls(), vec!["ka20003".to_owned()]);
 }
 
 fn sample_line(at: KstTime, market: &str, value: Value) -> String {
@@ -405,10 +447,23 @@ async fn a_sample_file_of_another_day_gives_no_points() {
     assert_eq!((status, flow["points"].clone()), (200, json!([])), "{flow}");
 }
 
-async fn requests_after_a_sampling_minute(shared_dir: bool) -> usize {
+async fn requests_after_a_sampling_minute(shared_dir: bool, with_todays_shared_samples: bool) -> (usize, Harness) {
     let h = Harness::start(shared_dir).await;
+    if with_todays_shared_samples {
+        write_samples(&h.shared, DAY, &[sample_line(monday(9, 1), "kospi", json!({"kind": "investors", "individual_eok": 1, "foreign_eok": 2, "institution_eok": 3}))], None);
+        h.poll().await;
+    }
     tokio::time::pause();
-    h.fake.respond_with("ka10051", 200, json!({"return_code": 0, "return_msg": "ok"}));
+    h.fake.respond_with(
+        "ka10051",
+        200,
+        json!({
+            "inds_netprps": [{"inds_cd": "001_AL", "inds_nm": "종합(KOSPI)", "cur_prc": "+265000", "flu_rt": "125", "ind_netprps": "+10", "frgnr_netprps": "+20", "orgn_netprps": "-30"}],
+            "return_code": 0,
+            "return_msg": "ok"
+        }),
+    );
+    h.fake.respond_with("ka90005", 200, json!({"prm_trde_trnsn": [], "return_code": 0, "return_msg": "ok"}));
     let samples = h.tmp.path().join("own-samples");
     let sampler = server::market_overview::start(h.state.clone(), samples);
     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -417,15 +472,32 @@ async fn requests_after_a_sampling_minute(shared_dir: bool) -> usize {
         tokio::time::sleep(Duration::from_millis(400)).await;
     }
     sampler.abort();
-    h.fake.requests()
+    let count = h.fake.requests();
+    (count, h)
 }
 
 #[tokio::test]
-async fn the_server_sampler_does_not_run_when_the_shared_folder_is_set() {
-    assert_eq!(requests_after_a_sampling_minute(true).await, 0);
+async fn the_server_sampler_skips_when_shared_market_samples_for_today_are_ready() {
+    let (requests, _) = requests_after_a_sampling_minute(true, true).await;
+    assert_eq!(requests, 0);
+}
+
+#[tokio::test]
+async fn the_server_sampler_falls_back_when_shared_dir_is_set_without_todays_samples() {
+    let (requests, h) = requests_after_a_sampling_minute(true, false).await;
+    assert!(requests > 0);
+    let (status, pub_flow) = h.get(&h.public, "/api/market-overview/flow/intraday?market=kospi").await;
+    assert_eq!(status, 200, "{pub_flow}");
+    assert_eq!(pub_flow["points"], json!([]), "{pub_flow}");
+    let (status, op_flow) = h.get(&h.operator, "/api/market-overview/flow/intraday?market=kospi").await;
+    assert_eq!(status, 200, "{op_flow}");
+    assert_eq!(op_flow["points"].as_array().unwrap().len(), 1, "{op_flow}");
+    assert_eq!(op_flow["points"][0]["individualEok"], 10);
+    assert!(op_flow.get("snapshotDay").is_none(), "{op_flow}");
 }
 
 #[tokio::test]
 async fn the_server_sampler_runs_as_before_without_the_variable() {
-    assert!(requests_after_a_sampling_minute(false).await > 0);
+    let (requests, _) = requests_after_a_sampling_minute(false, false).await;
+    assert!(requests > 0);
 }

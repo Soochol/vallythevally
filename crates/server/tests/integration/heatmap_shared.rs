@@ -538,3 +538,38 @@ async fn without_kiwoom_nxt_quotes_still_come_from_the_boards_with_the_loaded_sy
     let quotes = h.ok("/api/quotes?symbols=005930,042700&venue=nxt").await;
     assert_eq!(prices(&quotes), priced(&[("005930", 51_500.0, "nxt"), ("042700", 98_000.0, "combined")]));
 }
+
+#[tokio::test]
+async fn operator_board_falls_back_to_kiwoom_when_shared_dir_has_no_snapshots_while_public_stays_empty_without_kiwoom() {
+    let h = Harness::start(true).await;
+    h.themes(chip_theme()).await;
+    h.poll().await;
+
+    let mine = HeatmapThemes { themes: vec![HeatmapTheme { id: "CHIP".into(), name: "반도체".into(), symbols: ["005930", "000660"].map(|c| SymbolCode(c.into())).to_vec() }], revision: Revision(0) };
+    let Ok(public_board) = board_within(&h.state, &query(&[("venue", "krx")]), mine).await else { panic!("공개 보드가 실패했다") };
+    assert!(public_board.themes[0].members.is_empty());
+    assert_eq!(public_board.as_of, None);
+    assert_eq!(h.kiwoom.total(), 0);
+
+    let operator_board = h.ok("/api/heatmap/board?venue=krx").await;
+    assert_eq!(operator_board["themes"][0]["members"].as_array().unwrap().len(), 4, "{operator_board}");
+    assert_eq!(operator_board["themes"][0]["members"][0]["price"], 77_000.0);
+    assert!(!h.kiwoom.calls_of("ka10095").is_empty());
+}
+
+#[tokio::test]
+async fn operator_flow_falls_back_to_kiwoom_when_minutes_exist_without_snapshots_while_public_calls_nothing() {
+    let h = Harness::start(true).await;
+    write_two_key_minutes(&h.shared);
+    h.poll().await;
+
+    let allowed: HashSet<Symbol> = [Symbol::parse("005930").unwrap()].into();
+    let result = flow_within(&h.state, &query(&[("symbols", "005930"), ("venue", "krx")]), &allowed).await;
+    assert!(result.is_err());
+    assert_eq!(h.kiwoom.total(), 0);
+
+    let flow = h.ok("/api/heatmap/flow?symbols=005930&venue=krx").await;
+    assert_eq!(flow["used"], json!(["005930"]), "{flow}");
+    assert_eq!(flow["missing"], json!([]), "{flow}");
+    assert_eq!(h.kiwoom.calls_of("ka10080"), ["005930"]);
+}

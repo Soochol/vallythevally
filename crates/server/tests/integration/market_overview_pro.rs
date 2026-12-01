@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use axum::{Router, body::Body, http::Request};
+use axum::{Extension, Router, body::Body, http::Request};
 use domain::{KstDate, KstTime, Ohlcv, Price, StockCode, Symbol, SymbolInfo, SymbolKind, TimeOfDay, Volume};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -19,7 +19,7 @@ use server::clock::Clock;
 use server::config::Secret;
 use server::financials::model::{Collection, Company, Security};
 use server::financials::store::{SecurityDisclosures, Store as FinancialStore};
-use server::http::{AppState, router};
+use server::http::{AppState, PublicRoute, router};
 use server::kiwoom::auth::KiwoomAuth;
 use server::kiwoom::rest::{Access, KiwoomRest};
 use server::kiwoom::stream::KiwoomStream;
@@ -190,6 +190,7 @@ struct Harness {
     fake: ScriptedTransport,
     state: Arc<AppState>,
     app: Router,
+    operator: Router,
     shared: PathBuf,
     financial_db: PathBuf,
     _tmp: tempfile::TempDir,
@@ -247,8 +248,9 @@ impl Harness {
         let shared = tmp.path().join("shared");
         state.shared_data.enable(shared.clone());
         let financial_db = tmp.path().join("financials.sqlite");
-        let app = router(state.clone());
-        Harness { fake, state, app, shared, financial_db, _tmp: tmp }
+        let operator = router(state.clone());
+        let app = server::market_overview::routes().layer(Extension(PublicRoute)).with_state(state.clone());
+        Harness { fake, state, app, operator, shared, financial_db, _tmp: tmp }
     }
 
     async fn poll(&self) {
@@ -257,6 +259,13 @@ impl Harness {
 
     async fn get(&self, path: &str) -> (u16, Value) {
         let response = self.app.clone().oneshot(Request::get(path).body(Body::empty()).unwrap()).await.unwrap();
+        let status = response.status().as_u16();
+        let body = serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
+        (status, body)
+    }
+
+    async fn get_operator(&self, path: &str) -> (u16, Value) {
+        let response = self.operator.clone().oneshot(Request::get(path).body(Body::empty()).unwrap()).await.unwrap();
         let status = response.status().as_u16();
         let body = serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
         (status, body)
@@ -749,6 +758,11 @@ async fn pro_endpoint_serves_all_four_blocks_scopes_properly_and_makes_zero_brok
     assert_eq!(loopback_json["scope"], "kospi");
     assert_eq!(loopback_json["disclosures"]["value"]["totalMatched"], 2);
     server.abort();
+
+    let (op_status, op_body) = h.get_operator("/api/market-overview/pro?scope=all").await;
+    assert_eq!(op_status, 200, "{op_body}");
+    assert_eq!(op_body["brokerBook"]["status"], "ok");
+    assert_eq!(op_body["sessionDna"]["status"], "ok");
 
     assert_eq!(h.broker_calls(), 0);
 }
@@ -1497,4 +1511,29 @@ async fn disclosure_cache_skips_reload_on_unrelated_wal_writes_and_refreshes_on_
     let (status, refreshed) = h.get("/api/market-overview/pro?scope=all").await;
     assert_eq!(status, 200, "{refreshed}");
     assert_eq!(refreshed["disclosures"]["value"]["totalMatched"], 2);
+}
+
+#[tokio::test]
+async fn operator_falls_back_to_live_broker_book_when_shared_dir_has_no_rankings_while_public_makes_zero_calls() {
+    let today = day(2026, 11, 9);
+    let listed = vec![
+        listing("005930", "삼성전자", Market::Kospi, 2_000_000, vec![]),
+        listing("247540", "에코프로비엠", Market::Kosdaq, 1_000_000, vec![]),
+    ];
+    let h = Harness::start(at(today, 11, 0, 0), listed, vec![]).await;
+    h.fake.respond_with("ka10020", 200, support::fixture("rank_ka10020"));
+    h.fake.respond_with("ka10065", 200, support::fixture("rank_ka10065"));
+    h.fake.respond_with("ka90003", 200, support::fixture("rank_ka90003"));
+    h.fake.respond_with("ka10095", 200, json!({"atn_stk_infr": [], "return_code": 0, "return_msg": "정상"}));
+
+    let (pub_status, pub_body) = h.get("/api/market-overview/pro?scope=all").await;
+    assert_eq!(pub_status, 200, "{pub_body}");
+    assert_eq!(pub_body["brokerBook"]["status"], "failed", "{pub_body}");
+    assert_eq!(h.broker_calls(), 0);
+
+    let (op_status, op_body) = h.get_operator("/api/market-overview/pro?scope=all").await;
+    assert_eq!(op_status, 200, "{op_body}");
+    assert_eq!(op_body["brokerBook"]["status"], "ok", "{op_body}");
+    assert!(op_body["brokerBook"]["value"]["totalBidRemaining"].as_i64().unwrap() > 0);
+    assert!(h.broker_calls() > 0);
 }

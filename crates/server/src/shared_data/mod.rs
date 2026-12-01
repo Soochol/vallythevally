@@ -39,7 +39,23 @@ pub use themes::{IntradayThemesBody, ThemeEntry, ThemesBody};
 pub use trade_minute::{TradeMinuteLine, read_trade_minute_file, trade_minute_path};
 pub use vi::{ViEventRow, ViEventsBody};
 
-use domain::{KstTime, Venue};
+use domain::{Feed as DomainFeed, KstDate, KstTime, Venue};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourcePolicy {
+    Public,
+    Operator,
+}
+
+impl SourcePolicy {
+    pub fn is_public(self) -> bool {
+        matches!(self, SourcePolicy::Public)
+    }
+
+    pub fn allows_live_fallback(self) -> bool {
+        matches!(self, SourcePolicy::Operator)
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SharedDataSettings {
@@ -186,6 +202,48 @@ impl SharedData {
         self.dir.get().is_some()
     }
 
+    pub fn is_ready(&self, kind: DataKind) -> bool {
+        if !self.is_enabled() {
+            return false;
+        }
+        match kind {
+            DataKind::Probe => self.probe.current().is_some(),
+            DataKind::KiwoomThemes => self.kiwoom_themes.current().is_some(),
+            DataKind::IntradayThemes => self.intraday_themes.current().is_some(),
+            DataKind::ViEvents => self.vi_events.current().is_some(),
+            DataKind::MarketOverview => self.market_overview.current().is_some(),
+            DataKind::SnapshotKrx => self.snapshot_krx.current().is_some(),
+            DataKind::SnapshotCombined => self.snapshot_combined.current().is_some(),
+            DataKind::SnapshotNxt => self.snapshot_nxt.current().is_some(),
+            DataKind::Minute => self.minutes.day().is_some(),
+            DataKind::Rankings => self.rankings.current().is_some(),
+            DataKind::QuoteMinutes | DataKind::TradeMinute => false,
+        }
+    }
+
+    pub fn snapshot_ready(&self, venue: Venue) -> bool {
+        self.is_ready(snapshot_kind(venue))
+    }
+
+    pub fn any_snapshot_ready(&self) -> bool {
+        Venue::ALL.into_iter().any(|venue| self.snapshot_ready(venue))
+    }
+
+    pub fn snapshot_ready_for_feed(&self, feed: DomainFeed) -> bool {
+        match feed {
+            DomainFeed::Stock(_, venue) => self.snapshot_ready(venue),
+            DomainFeed::Index(_) => self.any_snapshot_ready(),
+        }
+    }
+
+    pub fn market_samples_ready_for(&self, day: KstDate) -> bool {
+        self.is_enabled() && self.market_samples.current().is_some_and(|loaded| loaded.day == day)
+    }
+
+    pub fn any_market_samples_ready(&self) -> bool {
+        self.is_enabled() && self.market_samples.current().is_some()
+    }
+
     pub fn limit_snapshot_age(&self, limit: Duration) {
         let _ = self.snapshot_stale_limit.set(limit);
     }
@@ -320,5 +378,22 @@ mod collector_paths_tests {
         slot.configure(CollectorPaths::hoga_only(PathBuf::from("/data/hoga")));
         assert_eq!(slot.hoga_dir(), Some(Path::new("/data/hoga")));
         assert_eq!(slot.shared_dir(), Some(Path::new("/data/hoga/shared")));
+    }
+
+    #[tokio::test]
+    async fn passive_poll_without_enable_never_reports_kind_ready() {
+        let tmp = tempfile::tempdir().unwrap();
+        let day = KstDate::new(2026, 11, 9).unwrap();
+        let header = Header::new(DataKind::MarketOverview, day, 1_792_000_000, 1_792_000_000, Vec::new());
+        write_snapshot(tmp.path(), header, OverviewBody::default()).unwrap();
+        let data = SharedData::new();
+        data.poll_once(tmp.path()).await;
+        assert!(!data.is_enabled());
+        assert!(!data.is_ready(DataKind::MarketOverview));
+        data.enable(tmp.path().to_path_buf());
+        assert!(data.is_ready(DataKind::MarketOverview));
+        assert!(!data.is_ready(DataKind::SnapshotKrx));
+        assert!(!data.snapshot_ready(Venue::Krx));
+        assert!(!data.market_samples_ready_for(day));
     }
 }

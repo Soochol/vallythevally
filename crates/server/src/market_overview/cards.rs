@@ -16,7 +16,7 @@ use super::{IndexQuoteSnapshot, MarketOverview};
 use crate::api::{self, ApiErrorBody, Broker, Market};
 use crate::bars::BarError;
 use crate::clock::Clock;
-use crate::http::{ApiFailure, AppState, Lookup, feature_symbol_list};
+use crate::http::{ApiFailure, AppState, Lookup, SourcePolicy, feature_symbol_list};
 use crate::market_source::{IndexLevel, MarketIndexSnapshot, OverviewSource, Priority, SectorFlow, SourceError, StreakColumn, StreakRow, StreakSide, TradingDay};
 
 const DEFAULT_PERIOD: MarketOverviewPeriod = MarketOverviewPeriod::Days20;
@@ -95,9 +95,9 @@ fn env_of<'a>(st: &'a AppState, picked: &'a crate::market_source::route::Picked<
     CardEnv { source: picked.source.as_ref(), broker: picked.broker, clock: &st.clock, priority: Priority::Screen, book: &st.market_overview }
 }
 
-pub async fn index(State(st): State<Arc<AppState>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewIndexCard>, ApiFailure> {
+pub async fn index(State(st): State<Arc<AppState>>, policy: SourcePolicy, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewIndexCard>, ApiFailure> {
     let params = Params::parse(&query)?;
-    if let Some(shared) = shared::answer(&st, params.market, "지수 칸", |cards| cards.index.as_ref()) {
+    if let Some(shared) = shared::answer(&st, policy, params.market, "지수 칸", |cards| cards.index.as_ref()) {
         return shared;
     }
     let picked = overview_source(&st);
@@ -138,9 +138,9 @@ fn index_dto(snapshot: MarketIndexSnapshot) -> MarketOverviewIndex {
     }
 }
 
-pub async fn sectors(State(st): State<Arc<AppState>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewSectorsCard>, ApiFailure> {
+pub async fn sectors(State(st): State<Arc<AppState>>, policy: SourcePolicy, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewSectorsCard>, ApiFailure> {
     let params = Params::parse(&query)?;
-    if let Some(shared) = shared::answer(&st, params.market, "업종 칸", |cards| cards.sectors.as_ref()) {
+    if let Some(shared) = shared::answer(&st, policy, params.market, "업종 칸", |cards| cards.sectors.as_ref()) {
         return shared;
     }
     let picked = overview_source(&st);
@@ -172,9 +172,9 @@ async fn trading_days(env: &CardEnv<'_>, market: Market, period: MarketOverviewP
     Ok(days)
 }
 
-pub async fn turnover(State(st): State<Arc<AppState>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewTurnoverCard>, ApiFailure> {
+pub async fn turnover(State(st): State<Arc<AppState>>, policy: SourcePolicy, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewTurnoverCard>, ApiFailure> {
     let params = Params::parse(&query)?;
-    if let Some(shared) = shared::answer(&st, params.market, "거래대금 칸", |cards| cards.turnover.iter().find(|card| card.period == params.period)) {
+    if let Some(shared) = shared::answer(&st, policy, params.market, "거래대금 칸", |cards| cards.turnover.iter().find(|card| card.period == params.period)) {
         return shared;
     }
     let picked = overview_source(&st);
@@ -187,9 +187,9 @@ pub async fn turnover_card(env: &CardEnv<'_>, market: Market, period: MarketOver
     MarketOverviewTurnoverCard { context: answers.context(env.clock, market), period, days }
 }
 
-pub async fn flow(State(st): State<Arc<AppState>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewFlowCard>, ApiFailure> {
+pub async fn flow(State(st): State<Arc<AppState>>, policy: SourcePolicy, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewFlowCard>, ApiFailure> {
     let params = Params::parse(&query)?;
-    if let Some(shared) = shared::answer(&st, params.market, "수급 칸", |cards| cards.flow.iter().find(|card| card.period == params.period)) {
+    if let Some(shared) = shared::answer(&st, policy, params.market, "수급 칸", |cards| cards.flow.iter().find(|card| card.period == params.period)) {
         return shared;
     }
     let picked = overview_source(&st);
@@ -247,10 +247,7 @@ pub(crate) async fn capture_intraday_flow_snapshots(st: &AppState, now: KstTime,
     let today = observation_day(now);
     let market_phase = phase(now);
     for market in [Market::Kospi, Market::Kosdaq] {
-        let samples = match st.shared_data.is_enabled() {
-            true => shared::samples(st, now, market),
-            false => st.market_overview.samples.samples(now, market),
-        };
+        let (samples, _) = shared::samples_with_broker(st, SourcePolicy::Operator, now, market);
         if samples.is_empty() {
             continue;
         }
@@ -267,15 +264,12 @@ pub(crate) async fn capture_intraday_flow_snapshots(st: &AppState, now: KstTime,
     }
 }
 
-pub async fn intraday_flow(State(st): State<Arc<AppState>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewIntradayFlow>, ApiFailure> {
+pub async fn intraday_flow(State(st): State<Arc<AppState>>, policy: SourcePolicy, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewIntradayFlow>, ApiFailure> {
     let params = Params::parse(&query)?;
     let now = st.clock.now();
     let today = observation_day(now);
     let market_phase = phase(now);
-    let (samples, source) = match st.shared_data.is_enabled() {
-        true => (shared::samples(&st, now, params.market), shared::broker(&st)),
-        false => (st.market_overview.samples.samples(now, params.market), overview_source(&st).broker),
-    };
+    let (samples, source) = shared::samples_with_broker(&st, policy, now, params.market);
     let points = build_intraday_points(&samples);
     let scope_key = SnapshotScope::from_market(params.market);
     if !points.is_empty() {
@@ -304,9 +298,9 @@ pub async fn intraday_flow(State(st): State<Arc<AppState>>, Query(query): Query<
 
 const MILLION_WON_PER_EOK: f64 = 100.0;
 
-pub async fn streaks(State(st): State<Arc<AppState>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewStreaksCard>, ApiFailure> {
+pub async fn streaks(State(st): State<Arc<AppState>>, policy: SourcePolicy, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewStreaksCard>, ApiFailure> {
     let params = Params::parse(&query)?;
-    if let Some(shared) = shared::answer(&st, params.market, "연속 매매 칸", |cards| cards.streaks.as_ref()) {
+    if let Some(shared) = shared::answer(&st, policy, params.market, "연속 매매 칸", |cards| cards.streaks.as_ref()) {
         return shared;
     }
     let picked = overview_source(&st);
