@@ -7,4 +7,4 @@ import type { SourceState } from "./SourceState";
 import type { SymbolCode } from "./SymbolCode";
 import type { SymbolId } from "./SymbolId";
 
-export type FeedServerMessage = { "type": "subscribed", channel: FeedChannel, venue: FeedVenue, symbol: SymbolCode, symbolId: SymbolId, } | { "type": "rejected", channel: FeedChannel, venue: FeedVenue, symbol: SymbolCode, reason: FeedRejectReason, } | { "type": "source", symbolId: SymbolId, venue: FeedVenue, state: SourceState, } | { "type": "closing", reason: FeedCloseReason, };
+export type FeedServerMessage = { "type": "subscribed", channel: FeedChannel, venue: FeedVenue, symbol: SymbolCode, symbolId: SymbolId, epoch: number, } | { "type": "rejected", channel: FeedChannel, venue: FeedVenue, symbol: SymbolCode, reason: FeedRejectReason, } | { "type": "source", symbolId: SymbolId, channel: FeedChannel, venue: FeedVenue, state: SourceState, } | { "type": "closing", reason: FeedCloseReason, };

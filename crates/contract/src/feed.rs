@@ -67,7 +67,7 @@ impl FeedVenue {
 #[ts(export, export_to = "contract/")]
 pub struct SymbolId(pub u32);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, PartialOrd, Ord, Serialize, Deserialize, TS)]
 #[serde(transparent)]
 #[ts(export, export_to = "contract/", type = "number")]
 pub struct Sequence(pub u64);
@@ -388,6 +388,9 @@ pub enum FeedClientMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         resume_after: Option<Sequence>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional, type = "number")]
+        resume_epoch: Option<u64>,
     },
     Unsubscribe {
         channel: FeedChannel,
@@ -430,6 +433,8 @@ pub enum FeedServerMessage {
         venue: FeedVenue,
         symbol: SymbolCode,
         symbol_id: SymbolId,
+        #[ts(type = "number")]
+        epoch: u64,
     },
     Rejected {
         channel: FeedChannel,
@@ -439,6 +444,7 @@ pub enum FeedServerMessage {
     },
     Source {
         symbol_id: SymbolId,
+        channel: FeedChannel,
         venue: FeedVenue,
         state: SourceState,
     },
