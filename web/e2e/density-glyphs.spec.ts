@@ -1,0 +1,53 @@
+import type { Page } from "@playwright/test";
+import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
+import { densityStep, type Density } from "../src/persist/density";
+import { cell, DEFAULT_LAYOUT_ID, expect, test } from "./harness";
+import { BASE, CODE, snapshot } from "./order-window";
+
+test.use({ viewport: { width: 1440, height: 900 } });
+
+const dialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
+const watchHeadTemplate = (page: Page) =>
+  page.getByRole("complementary", { name: "관심종목" }).locator('[aria-hidden="true"][style*="grid-template-columns"]').first().evaluate((el) => (el as HTMLElement).style.gridTemplateColumns);
+
+async function pickDensity(page: Page, target: Density) {
+  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  await dialog(page).getByRole("tab", { name: /^일반/ }).click();
+  await dialog(page).getByRole("slider", { name: "목록 밀도", exact: true }).fill(String(densityStep(target)));
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+}
+
+test("관심종목 열 폭은 목록 밀도의 행 글자가 13px보다 크면 늘고 작아도 줄지 않는다", async ({ page, scenario }) => {
+  scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "all", name: "기본", symbols: ["005930", "000660"] }] });
+  const ui = scenario.documents.uiState();
+  scenario.documents.saveUiState({ ...ui, watchColumns: ["price", "changeRate"], revision: ui.revision + 1 });
+  await page.goto("/?symbol=005930");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  await expect.poll(() => watchHeadTemplate(page)).toBe("minmax(96px, 220px) 76px 64px");
+
+  await pickDensity(page, "max");
+  await expect.poll(() => watchHeadTemplate(page)).toBe("minmax(104px, 237px) 82px 69px");
+
+  await pickDensity(page, "micro");
+  await expect.poll(() => watchHeadTemplate(page)).toBe("minmax(96px, 220px) 76px 64px");
+});
+
+test("호가 미니 그리드 호가 글자는 목록 밀도의 보조 행 글자를 따른다", async ({ page, scenario }) => {
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [...layout.windows, { id: "tape_matrix", link: null, kind: "tape_matrix" }];
+  scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: snapshot(BASE) });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await page.locator('[role=tab][data-window-id="tape_matrix"]').click();
+  const card = page.getByTestId(`tape-card-${CODE}`);
+  const fonts = () => card.locator(".tm-lvl").first().evaluate((row) => [row.querySelector(".tm-px"), row.querySelector(".tm-qty")].map((el) => parseFloat(getComputedStyle(el!).fontSize)));
+
+  await expect.poll(fonts).toEqual([11, 11]);
+  await pickDensity(page, "max");
+  await expect.poll(fonts).toEqual([12, 12]);
+  await pickDensity(page, "micro");
+  await expect.poll(fonts).toEqual([11, 11]);
+});
