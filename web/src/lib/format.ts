@@ -54,6 +54,7 @@ export type KrwCompactMode = "full" | "short";
 const MAN_PER_MILLION_WON = 100;
 const MAN_PER_EOK = 10_000;
 const EOK_PER_JO = 10_000;
+const MAN_PER_JO = MAN_PER_EOK * EOK_PER_JO;
 
 export function formatKrwCompact(millionWon: number, mode: KrwCompactMode): string {
   const man = Math.round(Math.abs(millionWon) * MAN_PER_MILLION_WON);
@@ -72,9 +73,9 @@ function unsignedKrwCompact(man: number, mode: KrwCompactMode): string {
     const restEok = eok % EOK_PER_JO;
     return restEok === 0 ? `${int.format(jo)}조` : `${int.format(jo)}조 ${int.format(restEok)}억`;
   }
-  const tenthsOfJo = Math.round((eok * 10) / EOK_PER_JO);
+  const tenthsOfJo = Math.round((man * 10) / MAN_PER_JO);
   if (tenthsOfJo < 100) return `${one.format(tenthsOfJo / 10)}조`;
-  return `${int.format(Math.round(eok / EOK_PER_JO))}조`;
+  return `${int.format(Math.round(man / MAN_PER_JO))}조`;
 }
 
 export function formatMillionWonCompact(millionWon: number): string {
