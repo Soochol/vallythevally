@@ -147,7 +147,18 @@ impl BindAddr {
 
 pub const REGISTERED_IP_FILE_NAME: &str = "kiwoom-ip.json";
 
+pub const ANTHROPIC_KEY: &str = "ANTHROPIC_API_KEY";
+
 const KNOWN_KEYS: &[&str] = &[
+    "VALLY_LLM_MODEL",
+    "VALLY_LLM_BASE_URL",
+    "VALLY_LLM_FALLBACKS",
+    "VALLY_LLM_DAY_CALLS",
+    "VALLY_LLM_MONTH_CALLS",
+    "VALLY_LLM_DAY_TOKENS",
+    "VALLY_LLM_MONTH_TOKENS",
+    "VALLY_LLM_MAX_OUTPUT",
+    "VALLY_LLM_MIN_INTERVAL_SECS",
     "VALLY_ENV_FILE",
     "VALLY_KIWOOM_ENV",
     "VALLY_KIWOOM_MOCK_APP_KEY",
@@ -244,6 +255,7 @@ pub struct Config {
     pub shared_data: Option<crate::shared_data::SharedDataSettings>,
     pub hoga_data_dir: Option<PathBuf>,
     pub hoga_archive_dir: Option<PathBuf>,
+    pub assist: crate::script_assist::AssistSettings,
 }
 
 fn hoga_data_dir(vars: &BTreeMap<String, String>) -> Result<Option<PathBuf>, ConfigError> {
@@ -315,7 +327,7 @@ pub type ConfigWarnings = Vec<String>;
 
 impl Config {
     pub fn from_env() -> Result<(Config, ConfigWarnings), ConfigError> {
-        let process: BTreeMap<String, String> = std::env::vars().filter(|(k, _)| k.starts_with("VALLY_") || k == "OPENDART_API_KEY").collect();
+        let process: BTreeMap<String, String> = std::env::vars().filter(|(k, _)| k.starts_with("VALLY_") || k == "OPENDART_API_KEY" || k == ANTHROPIC_KEY).collect();
         let file = match process.get("VALLY_ENV_FILE") {
             Some(path) => read_env_file(Path::new(path))?,
             None => BTreeMap::new(),
@@ -416,6 +428,7 @@ impl Config {
         let krx_api_key = present("VALLY_KRX_API_KEY").map(Secret::new);
         let krx_base_url = public_or_loopback("VALLY_KRX_BASE_URL", url("VALLY_KRX_BASE_URL"), "https://data-dbg.krx.co.kr")?;
         let etf_shares_backfill_days = etf_shares_backfill_days(&vars)?;
+        let assist = assist_settings(&vars, clock_start.is_some())?;
         let kis_master_base_url = public_or_loopback("VALLY_KIS_MASTER_BASE_URL", url("VALLY_KIS_MASTER_BASE_URL"), KIS_MASTER_BASE_URL)?;
         let public_ip_url = public_or_loopback("VALLY_PUBLIC_IP_URL", url("VALLY_PUBLIC_IP_URL"), "https://api.ipify.org")?;
         let account_server_url = url("VALLY_ACCOUNT_SERVER_URL").map(|value| AccountServerUrl::parse(&value).map_err(|e| ConfigError(format!("VALLY_ACCOUNT_SERVER_URL: {e}")))).transpose()?;
@@ -511,6 +524,7 @@ impl Config {
             kiwoom_themes_dir: vars.get("VALLY_KIWOOM_THEMES_DIR").map(PathBuf::from).unwrap_or_else(|| db_path.with_file_name("kiwoom-themes")),
             db_path,
             log_filter: vars.get("VALLY_LOG").cloned().unwrap_or_else(|| "info".to_owned()),
+            assist,
         };
         let mut config = config;
         config.kis_token_path = match vars.get("VALLY_KIS_TOKEN_PATH") {
@@ -560,6 +574,40 @@ fn under_mock(path: PathBuf) -> PathBuf {
         (Some(dir), Some(name)) => dir.join("mock").join(name),
         _ => path,
     }
+}
+
+fn assist_settings(vars: &BTreeMap<String, String>, fake_clock: bool) -> Result<crate::script_assist::AssistSettings, ConfigError> {
+    use crate::script_assist::{AssistSettings, DEFAULT_LIMITS, DEFAULT_MAX_OUTPUT, DEFAULT_MIN_INTERVAL_SECS, DEFAULT_MODEL, OFFICIAL_BASE_URL};
+    let given = |key: &str| vars.get(key).map(|v| v.trim()).filter(|v| !v.is_empty());
+    let count = |key: &str, default: u32, lowest: u32| -> Result<u32, ConfigError> {
+        match given(key) {
+            None => Ok(default),
+            Some(text) => text.replace('_', "").parse::<u32>().ok().filter(|v| *v >= lowest).ok_or_else(|| ConfigError(format!("{key}는 {lowest} 이상의 정수입니다: {text}"))),
+        }
+    };
+    let base_url = public_or_loopback("VALLY_LLM_BASE_URL", given("VALLY_LLM_BASE_URL").map(|v| v.trim_end_matches('/').to_owned()), OFFICIAL_BASE_URL)?;
+    let key = given(ANTHROPIC_KEY).map(|v| Secret::new(v.to_owned()));
+    if fake_clock && key.is_some() && base_url == OFFICIAL_BASE_URL {
+        return Err(ConfigError("VALLY_CLOCK_START는 실제 AI 서버와 함께 쓸 수 없습니다. ANTHROPIC_API_KEY를 비우거나 VALLY_LLM_BASE_URL에 루프백 가짜 서버를 적습니다".into()));
+    }
+    let fallbacks = match given("VALLY_LLM_FALLBACKS") {
+        None | Some("default") => true,
+        Some("off") => false,
+        Some(other) => return Err(ConfigError(format!("VALLY_LLM_FALLBACKS는 default나 off입니다: {other}"))),
+    };
+    let model = given("VALLY_LLM_MODEL").unwrap_or(DEFAULT_MODEL).to_owned();
+    if !model.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.' || b == b'_') {
+        return Err(ConfigError(format!("VALLY_LLM_MODEL은 모델 ID입니다: {model}")));
+    }
+    let limits = crate::script_assist::usage::AssistLimits {
+        day_calls: count("VALLY_LLM_DAY_CALLS", DEFAULT_LIMITS.day_calls, 0)?,
+        month_calls: count("VALLY_LLM_MONTH_CALLS", DEFAULT_LIMITS.month_calls, 0)?,
+        day_tokens: count("VALLY_LLM_DAY_TOKENS", DEFAULT_LIMITS.day_tokens, 0)?,
+        month_tokens: count("VALLY_LLM_MONTH_TOKENS", DEFAULT_LIMITS.month_tokens, 0)?,
+    };
+    let max_output = count("VALLY_LLM_MAX_OUTPUT", DEFAULT_MAX_OUTPUT, 1)?;
+    let min_interval_secs = i64::from(count("VALLY_LLM_MIN_INTERVAL_SECS", u32::try_from(DEFAULT_MIN_INTERVAL_SECS).unwrap_or(5), 0)?);
+    Ok(AssistSettings { key, model, base_url, fallbacks, limits, max_output, min_interval_secs })
 }
 
 fn public_or_loopback(key: &str, value: Option<String>, official: &str) -> Result<String, ConfigError> {
@@ -722,6 +770,41 @@ mod tests {
 
     fn account() -> Result<PathBuf, ConfigError> {
         Ok(PathBuf::from("/nonexistent/account.json"))
+    }
+
+    #[test]
+    fn ai_settings_default_to_the_approved_model_and_limits_and_keep_the_operator_key_out_of_debug_output() {
+        let file = vars(&[("VALLY_DB_PATH", "isolated/user.db")]);
+        let (config, warnings) = Config::from_vars(file.clone(), vars(&REAL), lock, token, key, account).unwrap();
+        assert!(warnings.is_empty());
+        let assist = &config.assist;
+        assert!(assist.key.is_none());
+        assert_eq!((assist.model.as_str(), assist.base_url.as_str(), assist.fallbacks, assist.max_output, assist.min_interval_secs), ("claude-sonnet-5-5", "https://api.anthropic.com", true, 4_000, 5));
+        assert_eq!(assist.limits, crate::script_assist::usage::AssistLimits { day_calls: 30, month_calls: 300, day_tokens: 300_000, month_tokens: 3_000_000 });
+        let mut process = vars(&REAL);
+        process.extend(vars(&[("ANTHROPIC_API_KEY", "FAKE-anthropic-cfg"), ("VALLY_LLM_MODEL", "claude-haiku-5-5"), ("VALLY_LLM_DAY_CALLS", "10"), ("VALLY_LLM_MONTH_TOKENS", "1_000_000"), ("VALLY_LLM_FALLBACKS", "off")]));
+        let (config, warnings) = Config::from_vars(file.clone(), process, lock, token, key, account).unwrap();
+        assert!(warnings.is_empty());
+        assert_eq!((config.assist.model.as_str(), config.assist.limits.day_calls, config.assist.limits.month_tokens, config.assist.fallbacks), ("claude-haiku-5-5", 10, 1_000_000, false));
+        assert_eq!(config.assist.key.as_ref().map(|k| k.expose().as_str()), Some("FAKE-anthropic-cfg"));
+        assert!(!format!("{config:?}").contains("FAKE-anthropic-cfg"));
+        for (name, value) in [("VALLY_LLM_BASE_URL", "https://example.com"), ("VALLY_LLM_DAY_CALLS", "-1"), ("VALLY_LLM_MAX_OUTPUT", "0"), ("VALLY_LLM_FALLBACKS", "maybe"), ("VALLY_LLM_MODEL", "a b")] {
+            let mut process = vars(&REAL);
+            process.insert(name.into(), value.into());
+            assert!(Config::from_vars(file.clone(), process, lock, token, key, account).is_err(), "{name}={value}");
+        }
+    }
+
+    #[test]
+    fn a_fake_clock_never_runs_against_the_real_ai_server() {
+        let loopback = [("VALLY_KIWOOM_BASE_URL", "http://127.0.0.1:1"), ("VALLY_KIWOOM_WS_URL", "ws://127.0.0.1:1"), ("VALLY_CLOCK_START", "20261109090000"), ("ANTHROPIC_API_KEY", "FAKE-anthropic-cfg")];
+        let file = vars(&[("VALLY_DB_PATH", "isolated/user.db")]);
+        let refused = Config::from_vars(file.clone(), vars(&loopback), lock, token, key, account).unwrap_err();
+        assert!(refused.0.contains("VALLY_CLOCK_START는 실제 AI 서버와 함께 쓸 수 없습니다"), "{refused}");
+        let mut process = vars(&loopback);
+        process.insert("VALLY_LLM_BASE_URL".into(), "http://127.0.0.1:9/".into());
+        let (config, _) = Config::from_vars(file, process, lock, token, key, account).unwrap();
+        assert_eq!(config.assist.base_url, "http://127.0.0.1:9");
     }
 
     #[test]

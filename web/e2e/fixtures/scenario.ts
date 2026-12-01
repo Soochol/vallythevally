@@ -361,6 +361,7 @@ export class Scenario {
       };
       return { body: source === "kiwoom" ? kiwoomBoardOf(this.kiwoomCatalog, memberOf, order, null) : boardOf(this.documents.heatmapThemes(), memberOf, order, null) };
     }
+    if (path === "/api/script/assist" && method === "GET") return { body: { enabled: false, usage: { spent: { dayCalls: 0, monthCalls: 0, dayTokens: 0, monthTokens: 0 }, limits: { dayCalls: 30, monthCalls: 300, dayTokens: 300_000, monthTokens: 3_000_000 } } } };
     if (path === "/api/screens") {
       if (method === "GET") return { body: this.documents.screens() };
       if (method === "PUT") { const value: Screens = request.postDataJSON(); return value.revision <= this.documents.screens().revision ? stale() : { body: this.documents.saveScreens(value) }; }

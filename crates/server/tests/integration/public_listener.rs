@@ -862,6 +862,39 @@ async fn a_backtest_runs_only_for_a_signed_in_account_and_repeats_from_the_cache
     assert_eq!(site.fake.requests(), requests_before, "백테스트는 키움을 부르지 않는다");
 }
 
+async fn start_fake_ai() -> String {
+    async fn messages(axum::Json(body): axum::Json<serde_json::Value>) -> axum::Json<serde_json::Value> {
+        assert_eq!(body["messages"].as_array().map(Vec::len), Some(1));
+        let source = "strategy(\"AI 전략\")\nbuy(when=close > sma(close, 20))\n";
+        axum::Json(json!({"content": [{"type": "text", "text": json!({"source": source}).to_string()}], "stop_reason": "end_turn", "usage": {"input_tokens": 100, "output_tokens": 20}}))
+    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, axum::Router::new().route("/v1/messages", axum::routing::post(messages))).await.unwrap() });
+    base
+}
+
+#[tokio::test]
+async fn the_ai_proxy_answers_only_signed_in_accounts_and_counts_usage_per_account() {
+    let work = Work::new();
+    let idp = start_idp().await;
+    let ai = start_fake_ai().await;
+    let site = Spec::new(&work, &idp).env(&[("ANTHROPIC_API_KEY", "FAKE-anthropic-public"), ("VALLY_LLM_BASE_URL", ai.as_str()), ("VALLY_LLM_MIN_INTERVAL_SECS", "0")]).start().await;
+    let ask = json!({"source": "buy(when=close > open)\n", "sentence": "20일선 위에서만 사줘", "mode": "edit"});
+    assert_eq!(site.get_anonymous("/api/script/assist").await.json()["error"]["code"], "signed_out");
+    let anonymous = Reply::of(site.http.post(format!("{}/api/script/assist", site.public)).header("origin", &site.public).header("content-type", "application/json").body(ask.to_string()).send().await.unwrap()).await;
+    assert_eq!((anonymous.status, anonymous.json()["error"]["code"].clone()), (401, json!("signed_out")));
+    let alice = site.login("alice").await;
+    let status = site.get(&alice, "/api/script/assist").await;
+    assert_eq!((status.status, status.json()["enabled"].clone(), status.json()["usage"]["spent"]["dayCalls"].clone(), status.json()["usage"]["limits"]["dayCalls"].clone()), (200, json!(true), json!(0), json!(30)), "{}", head(&status.text()));
+    let answered = site.post(&alice, "/api/script/assist", &ask).await;
+    assert_eq!((answered.status, answered.json()["kind"].clone()), (200, json!("done")), "{}", head(&answered.text()));
+    assert_eq!(answered.json()["usage"]["spent"], json!({"dayCalls": 1, "monthCalls": 1, "dayTokens": 120, "monthTokens": 120}));
+    assert!(!answered.text().contains("FAKE-anthropic-public"));
+    let bob = site.login("bob").await;
+    assert_eq!(site.get(&bob, "/api/script/assist").await.json()["usage"]["spent"]["dayCalls"], 0, "사용량은 계정마다 따로 센다");
+}
+
 #[tokio::test]
 async fn a_blocked_accounts_session_is_signed_out_too() {
     let work = Work::new();

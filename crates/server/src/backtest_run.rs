@@ -333,7 +333,7 @@ fn fingerprint(strategy: &Strategy) -> [u8; 32] {
     Sha256::digest(strategy.canonical().as_bytes()).into()
 }
 
-fn diagnostic(d: &script::diagnostic::Diagnostic) -> BacktestDiagnostic {
+pub(crate) fn diagnostic(d: &script::diagnostic::Diagnostic) -> BacktestDiagnostic {
     use script::Category as C;
     let category = match d.category {
         C::Blocked(_) => BacktestDiagnosticCategory::Blocked,

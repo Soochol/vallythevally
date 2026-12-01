@@ -197,6 +197,7 @@ pub fn application_with_source(inputs: ApplicationInputs, startup: impl Into<Sys
         hub,
         screener,
         backtest: Arc::new(crate::backtest_run::BacktestService::default()),
+        assist: Default::default(),
         link,
         keys,
         system,
@@ -448,6 +449,7 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
         system = system.with_kis(factory);
     }
     let state = application_with_system(ApplicationInputs { rest: rest.clone(), clock: clock.clone(), symbols: symbols.clone(), db, screener_store, stream, static_dir: config.static_dir.clone(), screener_update_on_connect: config.screener_update_on_start }, system);
+    state.assist.install(crate::script_assist::AssistService::new(config.assist.clone()));
     state.system.bound(bound_addr);
     state.market_control.sync().await;
     tokio::spawn(daily_maintenance(state.clone()));
