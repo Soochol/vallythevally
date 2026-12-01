@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { HeatmapBoardMember } from "../../api/generated/HeatmapBoardMember";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { arrange, boardRows, tileWeights } from "./arrange";
+import { arrange, boardRows, tileWeights, tradedState } from "./arrange";
 
 const code = (c: string) => c as SymbolCode;
 const NAMES: Record<string, string> = { A: "가", B: "나", C: "다" };
@@ -32,6 +32,13 @@ test("크기 기준이 거래대금이면 넓이가 거래대금 비율이고 �
 test("거래대금이 하나도 없으면 같은 크기이고 빠진 종목은 가장 작은 칸이다", () => {
   expect(tileWeights(rows([quote("A", 1), quote("B", 2)]), "traded")).toEqual([1, 1, 1]);
   expect(tileWeights(rows([quote("A", 1, 50), quote("C", 2, 20)]), "traded")).toEqual([50, 20, 20]);
+});
+
+test("거래대금 상태는 시세가 없으면 noQuotes, 시세는 있는데 거래대금이 모두 0이면 notYet, 하나라도 있으면 known이다", () => {
+  expect(tradedState([])).toBe("noQuotes");
+  expect(tradedState(rows([]))).toBe("noQuotes");
+  expect(tradedState(rows([quote("A", 0, 0), quote("B", 0, 0)]))).toBe("notYet");
+  expect(tradedState(rows([quote("A", 0, 0), quote("B", 1, 30)]))).toBe("known");
 });
 
 test("자리는 스냅샷으로만 정해져 실시간 등락률이 바뀌어도 그대로다", () => {

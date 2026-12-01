@@ -16,7 +16,7 @@ import { ErrorState } from "../overlay/State";
 import { ownsChartKeyboard } from "../overlay/topLayer";
 import { PageFrame } from "../pages/PageFrame";
 import { Notice } from "../ui/Notice";
-import { boardRows, hasTradedValue } from "./arrange";
+import { boardRows, tradedState } from "./arrange";
 import { HeatmapAtlas } from "./HeatmapAtlas";
 import { FirstUseEmpty } from "./HeatmapEmpty";
 import { HeatmapGroup } from "./HeatmapGroup";
@@ -185,7 +185,7 @@ export function HeatmapPage() {
     return () => observer.disconnect();
   }, [settings.zoom]);
 
-  const tradedKnown = useMemo(() => hasTradedValue(sections.flatMap((section) => boardRows(section.theme, nameOf))), [sections, nameOf]);
+  const traded = useMemo(() => tradedState(sections.flatMap((section) => boardRows(section.theme, nameOf))), [sections, nameOf]);
   const needle = normalizeSearchQuery(query);
   const searchMatchCount = useMemo(() => {
     if (!needle) return null;
@@ -267,7 +267,7 @@ export function HeatmapPage() {
           settings={settings}
           onChange={change}
           zoomed={zoomedSection !== null}
-          tradedKnown={!settled || tradedKnown}
+          tradedState={settled ? traded : "known"}
           themeCount={sections.length}
           query={query}
           searchMatchCount={searchMatchCount}

@@ -37,6 +37,13 @@ export function hasTradedValue(rows: readonly SnapshotRow[]): boolean {
   return rows.some((row) => row.tradedMillionWon !== null && row.tradedMillionWon > 0);
 }
 
+export type TradedState = "known" | "notYet" | "noQuotes";
+
+export function tradedState(rows: readonly SnapshotRow[]): TradedState {
+  if (rows.every((row) => row.price === null)) return "noQuotes";
+  return hasTradedValue(rows) ? "known" : "notYet";
+}
+
 export function tileWeights(rows: readonly SnapshotRow[], size: SizeMode): number[] {
   if (size === "equal" || !hasTradedValue(rows)) return rows.map(() => 1);
   const known = rows.flatMap((row) => (row.tradedMillionWon !== null && row.tradedMillionWon > 0 ? [row.tradedMillionWon] : []));

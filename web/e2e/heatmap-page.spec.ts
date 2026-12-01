@@ -156,6 +156,28 @@ test("시세를 받지 못한 종목은 빈 칸으로 남고 요약에서 뺐다
   await expect(group(page, "반도체").getByLabel("테마 요약")).toContainText("상승 1 · 보합 0 · 하락 0");
 });
 
+test("장 시작 전이라 거래대금이 모두 0이면 그 이유로 같은 크기라고 알리고 시세가 아예 없으면 거래대금 안내를 띄우지 않는다", async ({ page, scenario }) => {
+  const preOpen: HeatmapTable = Object.fromEntries(Object.entries(table()).map(([code, row]) => [code, { ...row, traded: 0 }]));
+  seedHeatmapThemes(scenario, preOpen);
+  await page.goto("/heatmap?view=board&map=themes");
+  const note = main(page).locator(".hm-toolbar-note");
+  await expect(note).toHaveText("장 시작 전이라 거래대금이 아직 없어 같은 크기로 보입니다");
+  await expect(main(page).getByText("거래대금을 받지 못해 같은 크기로 보입니다")).toHaveCount(0);
+  const sizes = await main(page).locator(".hm-tile").evaluateAll((tiles) => tiles.map((el) => Math.round(el.getBoundingClientRect().width * el.getBoundingClientRect().height)));
+  expect(new Set(sizes.slice(0, 2)).size).toBe(1);
+
+  await page.goto("/heatmap?view=board&map=themes&size=equal");
+  await expect(note).toHaveCount(0);
+});
+
+test("시세가 하나도 없으면 거래대금 안내 없이 빈 칸만 보인다", async ({ page, scenario }) => {
+  seedHeatmapThemes(scenario, {});
+  await page.goto("/heatmap?view=board&map=themes");
+  await expect(tile(page, "005930")).toHaveAttribute("data-side", "none");
+  await expect(group(page, "반도체").getByRole("note")).toContainText("시세를 받지 못해 요약에서 뺀 종목");
+  await expect(main(page).locator(".hm-toolbar-note")).toHaveCount(0);
+});
+
 test("테마가 없으면 테마를 만들라고 안내한다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table(), { revision: 100, themes: [] });
   await page.goto("/heatmap");
