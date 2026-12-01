@@ -262,22 +262,24 @@ export function HeatmapPage() {
           onZoom={openZoom}
         />
       )}
-      {!noThemes && (
-        <HeatmapToolbar
-          settings={settings}
-          onChange={change}
-          zoomed={zoomedSection !== null}
-          tradedState={settled ? traded : "known"}
-          themeCount={sections.length}
-          query={query}
-          searchMatchCount={searchMatchCount}
-          onQueryChange={setQuery}
-          onCreateTheme={actions.create}
-          onImportWatchlist={actions.importFromWatchlist}
-        />
-      )}
-      {settled && failed && <Notice tone="warning" action={{ label: "다시 시도", onClick: retry }}>{cause} · 마지막으로 받은 보드를 흐리게 보이고 있습니다. 자동으로 다시 받습니다.</Notice>}
-      <div ref={bodyRef} className="hm-body" data-stale={settled && failed ? "" : undefined}>{body}</div>
+      <div className="hm-pinned-scope" data-zoomed={zoomedSection !== null ? "" : undefined}>
+        {!noThemes && (
+          <HeatmapToolbar
+            settings={settings}
+            onChange={change}
+            zoomed={zoomedSection !== null}
+            tradedState={settled ? traded : "known"}
+            themeCount={sections.length}
+            query={query}
+            searchMatchCount={searchMatchCount}
+            onQueryChange={setQuery}
+            onCreateTheme={actions.create}
+            onImportWatchlist={actions.importFromWatchlist}
+          />
+        )}
+        {settled && failed && <Notice tone="warning" action={{ label: "다시 시도", onClick: retry }}>{cause} · 마지막으로 받은 보드를 흐리게 보이고 있습니다. 자동으로 다시 받습니다.</Notice>}
+        <div ref={bodyRef} className="hm-body" data-stale={settled && failed ? "" : undefined}>{body}</div>
+      </div>
     </PageFrame>
   );
 }
