@@ -32,12 +32,24 @@ impl Credential {
 #[derive(Debug)]
 pub(crate) struct KeySlot {
     pub broker: Broker,
+    pub label: String,
     pub fingerprint: BrokerKeyFingerprint,
     pub lease: LeaseKey,
     pub digest: KeyDigest,
     pub credential: Credential,
     pub limits: RateWindows,
     pub verified_account: Option<BrokerAccountNo>,
+}
+
+fn route_of(slot: &KeySlot) -> Route {
+    Route {
+        fingerprint: slot.fingerprint,
+        credential: match &slot.credential {
+            Credential::Kiwoom { access_token, .. } => CallCredential::Kiwoom { access_token: access_token.clone() },
+            Credential::Kis { app_key, app_secret, access_token, hts_id, .. } => CallCredential::Kis { app_key: app_key.clone(), app_secret: app_secret.clone(), access_token: access_token.clone(), hts_id: hts_id.clone() },
+        },
+        verified: slot.verified_account.clone(),
+    }
 }
 
 pub(crate) fn same_account(a: &BrokerAccountNo, b: &BrokerAccountNo) -> bool {
@@ -146,15 +158,12 @@ impl Actor {
         self.keys.iter_mut().find(|slot| slot.fingerprint == *fingerprint).map(|slot| &mut slot.limits)
     }
 
+    pub(crate) fn key_routes(&self) -> Vec<(Broker, String, Route)> {
+        self.keys.iter().map(|slot| (slot.broker, slot.label.clone(), route_of(slot))).collect()
+    }
+
     pub(crate) fn routes(&self, target: &BrokerAccountRef) -> Vec<Route> {
-        let route = |slot: &KeySlot| Route {
-            fingerprint: slot.fingerprint,
-            credential: match &slot.credential {
-                Credential::Kiwoom { access_token, .. } => CallCredential::Kiwoom { access_token: access_token.clone() },
-                Credential::Kis { app_key, app_secret, access_token, hts_id, .. } => CallCredential::Kis { app_key: app_key.clone(), app_secret: app_secret.clone(), access_token: access_token.clone(), hts_id: hts_id.clone() },
-            },
-            verified: slot.verified_account.clone(),
-        };
+        let route = route_of;
         let candidates = self.keys.iter().filter(|slot| slot.broker == target.broker);
         let verified = candidates.clone().filter(|slot| slot.verified_account.as_ref().is_some_and(|account| same_account(account, &target.broker_account))).map(route);
         let unverified = candidates.filter(|slot| slot.verified_account.is_none()).map(route);

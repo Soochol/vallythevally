@@ -1,0 +1,74 @@
+import { fetchSymbolInfo } from "../api/queries";
+import { browserPageLife } from "../feed/client";
+import { browserDeviceSigner, fetchTicket } from "../feed/ticket";
+import { GatewayClient, type GatewayWorkerLink } from "./client";
+import { readGatewaySocketUrl } from "./config";
+import { GatewayHub } from "./hub";
+import { GatewayOrders } from "./orders";
+import { type GatewayTabMessage, type GatewayWorkerMessage, TAB_HEARTBEAT_MS } from "./protocol";
+import { browserGatewayDeps } from "./socket";
+
+export interface GatewayRuntime {
+  readonly client: GatewayClient;
+  readonly orders: GatewayOrders;
+}
+
+function portLink(port: MessagePort): GatewayWorkerLink {
+  return {
+    post: (message) => port.postMessage(message),
+    listen: (handler) => {
+      port.onmessage = (event: MessageEvent<GatewayWorkerMessage>) => handler(event.data);
+      port.start();
+    },
+  };
+}
+
+function sharedWorkerLink(): GatewayWorkerLink {
+  const worker = new SharedWorker(new URL("./worker.ts", import.meta.url), { type: "module", name: "tikk-gateway" });
+  return portLink(worker.port);
+}
+
+function inPageLink(): GatewayWorkerLink {
+  const hub = new GatewayHub(browserGatewayDeps());
+  setInterval(() => hub.sweep(), TAB_HEARTBEAT_MS);
+  const channel = new MessageChannel();
+  const tab = { post: (message: GatewayWorkerMessage) => channel.port2.postMessage(message) };
+  channel.port2.onmessage = (event: MessageEvent<GatewayTabMessage>) => hub.receive(tab, event.data);
+  channel.port2.start();
+  return portLink(channel.port1);
+}
+
+function cachedNames(): (code: string) => Promise<string> {
+  const names = new Map<string, Promise<string>>();
+  return (code) => {
+    let name = names.get(code);
+    if (!name) {
+      name = fetchSymbolInfo(code).then(
+        (info) => info.name,
+        () => {
+          names.delete(code);
+          return code;
+        },
+      );
+      names.set(code, name);
+    }
+    return name;
+  };
+}
+
+export function startGateway(url: string): GatewayRuntime {
+  const signer = browserDeviceSigner();
+  const link = typeof SharedWorker === "function" ? sharedWorkerLink() : inPageLink();
+  const client = new GatewayClient(link, async () => ({ url, ticket: (await fetchTicket(signer, "gw")).ticket }), browserPageLife());
+  return { client, orders: new GatewayOrders({ gateway: client, signer, now: () => Date.now(), nameOf: cachedNames() }) };
+}
+
+let runtime: GatewayRuntime | null | undefined;
+
+export function gatewayRuntime(): GatewayRuntime | null {
+  if (runtime === undefined) {
+    const url = readGatewaySocketUrl();
+    runtime = url ? startGateway(url) : null;
+  }
+  return runtime;
+}

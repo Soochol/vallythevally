@@ -127,6 +127,9 @@ describe("HTS ID", () => {
     expect(validHtsId("kis", "")).toBe(true);
     expect(validHtsId("kiwoom", "")).toBe(true);
     for (const [broker, value] of [["kiwoom", "trader01"], ["kis", "has space"], ["kis", "a".repeat(17)], ["kis", "한글"]] as const) expect(validHtsId(broker, value)).toBe(false);
+    const { validAccountNo } = await import("./store");
+    for (const value of ["", "12345678-01", "1234567801"]) expect(validAccountNo("kis", value)).toBe(true);
+    for (const [broker, value] of [["kiwoom", "1234567801"], ["kis", "123"], ["kis", "1234-567801"], ["kis", "12345678901"]] as const) expect(validAccountNo(broker, value)).toBe(false);
     const kis: StoredKey = { broker: "kis", label: "한투", appKey: "SYNTH-APPKEY-2", appSecret: "SYNTH-SECRET-2", htsId: "trader01" };
     const env = await setup([kis]);
     await connectKeys(env.config, env.keyring, fixture.ticket, env.fetcher, () => NOW);

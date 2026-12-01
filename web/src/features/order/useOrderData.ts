@@ -17,6 +17,7 @@ import { fetchCommands, fetchExecutions, fetchOpenOrders, fetchOrderable } from 
 import { holdingOf } from "./holdingSummary";
 import type { AccountBalanceState } from "./useAccountBalance";
 import { ORDER_QUERY_KEY } from "./useOrderWrites";
+import { useGatewayAccountUpdates } from "../../gateway/useAccountUpdates";
 
 const POLL_MS = 5000;
 const NO_ACCOUNT = "none";
@@ -99,6 +100,9 @@ export function useOrderData(
 ): OrderBoardData {
   const client = useQueryClient();
   const scope = account ?? NO_ACCOUNT;
+  useGatewayAccountUpdates(open ? account : null, () => {
+    void client.invalidateQueries({ queryKey: [...ORDER_QUERY_KEY, scope] });
+  });
   const openOrders = useQuery({ queryKey: [...ORDER_QUERY_KEY, scope, "open"], queryFn: ({ signal }) => fetchOpenOrders(account, signal), enabled: open, refetchInterval: POLL_MS, staleTime: 0, retry: false });
   const commands = useQuery({ queryKey: [...ORDER_QUERY_KEY, scope, "commands"], queryFn: ({ signal }) => fetchCommands(account, signal), enabled: open, refetchInterval: POLL_MS, staleTime: 0, retry: false });
   const executions = useQuery({

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { browserDeviceSigner, fetchTicket, TicketError } from "../feed/ticket";
+import { gatewayRuntime } from "../gateway/start";
 import type { VaultFailure, VaultStatus } from "../vault/protocol";
 import { VaultClient } from "./client";
 import type { VaultLocation } from "./config";
@@ -52,6 +53,7 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
       const reply = await client.request({ type: "connect", ticket: grant.ticket });
       setStatus(reply.status);
       if (reply.type === "failed") setProblem(FAILURE_TEXT[reply.code]);
+      else gatewayRuntime()?.client.retry();
     } catch (error) {
       setProblem(error instanceof TicketError ? FAILURE_TEXT.ticket : FAILURE_TEXT.gateway_unreachable);
     } finally {

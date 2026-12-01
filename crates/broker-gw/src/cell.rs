@@ -313,6 +313,7 @@ impl<L: LeaseTable> Cell<L> {
                 actor.set_lease(until);
                 GatewayReply::Lease { until }
             }
+            GatewayCall::Accounts => return failure(id, GatewayErrorCode::Unsupported),
             GatewayCall::Detach => {
                 self.remove(ctx.account());
                 GatewayReply::Done
@@ -335,7 +336,7 @@ fn reusable_token(secret: &GatewaySecret, account: AccountId, tokens: &mut Vec<B
 }
 
 fn slot(key: BrokerKey, fingerprint: BrokerKeyFingerprint, digest: KeyDigest, token: BrokerToken) -> KeySlot {
-    let BrokerKey { broker, app_key, app_secret, hts_id, .. } = key;
+    let BrokerKey { broker, label, app_key, app_secret, hts_id, account_no } = key;
     let BrokerToken { access_token, approval_key, expires_at, .. } = token;
     let credential = match broker {
         Broker::Kiwoom => Credential::Kiwoom { access_token, expires_at },
@@ -345,7 +346,8 @@ fn slot(key: BrokerKey, fingerprint: BrokerKeyFingerprint, digest: KeyDigest, to
         Broker::Kiwoom => RateWindows::default(),
         Broker::Kis => RateWindows::new(crate::limit::KIS_SENDS_PER_WINDOW),
     };
-    KeySlot { broker, fingerprint, lease: LeaseKey::of(&fingerprint), digest, credential, limits, verified_account: None }
+    let verified_account = if broker == Broker::Kis { account_no } else { None };
+    KeySlot { broker, label, fingerprint, lease: LeaseKey::of(&fingerprint), digest, credential, limits, verified_account }
 }
 
 struct PendingGuard<'a, L: LeaseTable> {

@@ -2,4 +2,4 @@
 import type { Broker } from "./Broker";
 import type { SecretText } from "./SecretText";
 
-export type BrokerKey = { broker: Broker, label: string, appKey: SecretText, appSecret: SecretText, htsId?: string, };
+export type BrokerKey = { broker: Broker, label: string, appKey: SecretText, appSecret: SecretText, htsId?: string, accountNo?: string, };
