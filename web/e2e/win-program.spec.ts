@@ -129,6 +129,33 @@ test("작업 영역으로 돌아오면 당일 프로그램 체결을 다시 받�
   await expect(page.getByTestId("program-net-qty")).toHaveText("+18");
 });
 
+test("돌아왔다가 재조회 응답 전에 다시 떠나면 숨은 동안 온 응답이 다음 복귀 화면을 비우지 않는다", async ({ page, scenario }) => {
+  linkStock(scenario, "005930", [point("09:00:00", 10)]);
+  await openProgramWindow(page);
+  await emitLive(scenario, (sub) => ({ type: "feed_program", sub, row: liveRow("09:01:00", 12, 2, 100) }));
+  await expect(rowsOf(page)).toHaveCount(2);
+  const heatmap = page.getByRole("navigation").getByRole("link", { name: "히트맵" });
+  const workspace = page.getByRole("navigation").getByRole("link", { name: "작업 영역" });
+
+  await heatmap.click();
+  await expect(page.getByTestId("program-net-qty")).toBeHidden();
+  const first = scenario.hold((url) => url.pathname === "/api/symbols/005930/program-trades");
+  await workspace.click();
+  await first.received;
+  await heatmap.click();
+  await expect(page.getByTestId("program-net-qty")).toBeHidden();
+  first.reply({ body: { symbol: "005930", points: [point("09:00:00", 10)], skippedRows: 0 } });
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+
+  const second = scenario.hold((url) => url.pathname === "/api/symbols/005930/program-trades");
+  await workspace.click();
+  await second.received;
+  await expect(page.getByTestId("program-net-qty")).toBeVisible();
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  expect(await rowsOf(page).count()).toBe(2);
+  await expect(page.getByTestId("program-net-qty")).toHaveText("+12");
+});
+
 test("프로그램매매 자료가 없는 종목은 빈 상태를 보인다", async ({ page, scenario }) => {
   linkStock(scenario, "0000D0", []);
   await openProgramWindow(page);

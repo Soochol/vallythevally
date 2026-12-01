@@ -230,6 +230,7 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
         if (resumeRun.current === run) showFreshLive();
       });
     }
+    if (!liveActive) resumeRun.current += 1;
     prevLiveActive.current = liveActive;
   }, [liveActive, history.refetch, showFreshLive]);
   const feedStatus = { connected, rejected, downSince };
