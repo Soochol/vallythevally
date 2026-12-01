@@ -69,6 +69,8 @@ pub enum Builtin {
     Log,
     Sqrt,
     Round,
+    RankTop,
+    RankPct,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,7 +137,7 @@ const fn sig(builtin: Builtin, params: &'static [ParamSpec], returns: Returns) -
     Signature { builtin, params, returns }
 }
 
-const SIGNATURES: [Signature; 40] = [
+const SIGNATURES: [Signature; 42] = [
     sig(Builtin::Sma, X_N, Returns::Series),
     sig(Builtin::Ema, X_N, Returns::Series),
     sig(Builtin::Wma, X_N, Returns::Series),
@@ -176,6 +178,8 @@ const SIGNATURES: [Signature; 40] = [
     sig(Builtin::Log, X, Returns::Elementwise),
     sig(Builtin::Sqrt, X, Returns::Elementwise),
     sig(Builtin::Round, ROUND, Returns::Elementwise),
+    sig(Builtin::RankTop, X_N, Returns::Condition),
+    sig(Builtin::RankPct, X, Returns::Series),
 ];
 
 impl Builtin {
@@ -221,7 +225,17 @@ impl Builtin {
             Builtin::Log => "log",
             Builtin::Sqrt => "sqrt",
             Builtin::Round => "round",
+            Builtin::RankTop => "rank_top",
+            Builtin::RankPct => "rank_pct",
         }
+    }
+
+    pub fn is_cross_sectional(self) -> bool {
+        matches!(self, Builtin::RankTop | Builtin::RankPct)
+    }
+
+    pub fn reads_bars(self) -> bool {
+        matches!(self, Builtin::StochK | Builtin::StochD | Builtin::TrueRange | Builtin::Atr | Builtin::IchimokuConversion | Builtin::IchimokuBase | Builtin::IchimokuSpanA | Builtin::IchimokuSpanB)
     }
 
     pub fn all() -> impl Iterator<Item = Builtin> {
@@ -241,8 +255,10 @@ pub(crate) const BLOCKED_CALLS: [&str; 13] = ["open", "eval", "exec", "compile",
 
 pub(crate) const NOT_YET_SERIES: [&str; 6] = ["kospi", "kosdaq", "program_net", "whale_net", "vi_count", "market_cap"];
 
-pub(crate) const NOT_YET_FUNCTIONS: [&str; 31] = [
-    "tf", "rank_top", "rank_pct", "add_position", "size_risk", "size_volatility", "universe", "rebalance", "fills", "obv", "mfi", "vwap_n", "cci", "williams_r", "adx", "di_plus", "di_minus", "keltner_upper", "keltner_mid", "keltner_lower", "donchian_upper", "donchian_mid", "donchian_lower", "gap_up", "gap_down", "body", "upper_wick", "lower_wick", "zscore", "correlation", "beta",
+pub(crate) const TF: &str = "tf";
+
+pub(crate) const NOT_YET_FUNCTIONS: [&str; 27] = [
+    "add_position", "size_risk", "size_volatility", "rebalance", "fills", "obv", "mfi", "vwap_n", "cci", "williams_r", "adx", "di_plus", "di_minus", "keltner_upper", "keltner_mid", "keltner_lower", "donchian_upper", "donchian_mid", "donchian_lower", "gap_up", "gap_down", "body", "upper_wick", "lower_wick", "zscore", "correlation", "beta",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -256,10 +272,15 @@ pub enum StrategyFunction {
     TimeStop,
     Costs,
     Plot,
+    Universe,
 }
 
+pub const UNIVERSE_MARKETS: [&str; 2] = ["kospi", "kosdaq"];
+pub const UNIVERSE_KINDS: [&str; 7] = ["etf", "etn", "spac", "reit", "preferred", "infrastructure", "mutual_fund"];
+pub const STATUS_KINDS: [&str; 7] = ["managed", "investment_caution_alert", "investment_warning", "investment_danger", "investment_caution", "short_term_overheated", "trading_halted"];
+
 impl StrategyFunction {
-    pub const ALL: [StrategyFunction; 9] = [
+    pub const ALL: [StrategyFunction; 10] = [
         StrategyFunction::Strategy,
         StrategyFunction::Buy,
         StrategyFunction::Sell,
@@ -269,6 +290,7 @@ impl StrategyFunction {
         StrategyFunction::TimeStop,
         StrategyFunction::Costs,
         StrategyFunction::Plot,
+        StrategyFunction::Universe,
     ];
 
     pub fn name(self) -> &'static str {
@@ -282,6 +304,7 @@ impl StrategyFunction {
             StrategyFunction::TimeStop => "time_stop",
             StrategyFunction::Costs => "costs",
             StrategyFunction::Plot => "plot",
+            StrategyFunction::Universe => "universe",
         }
     }
 
@@ -299,6 +322,7 @@ impl StrategyFunction {
             StrategyFunction::TimeStop => &["bars"],
             StrategyFunction::Costs => &["commission", "slippage", "tax"],
             StrategyFunction::Plot => &["x", "label"],
+            StrategyFunction::Universe => &["markets", "exclude", "where"],
         }
     }
 
@@ -306,7 +330,7 @@ impl StrategyFunction {
         match self {
             StrategyFunction::Strategy | StrategyFunction::StopLoss | StrategyFunction::TakeProfit | StrategyFunction::TrailingStop | StrategyFunction::TimeStop => 1,
             StrategyFunction::Plot => 2,
-            StrategyFunction::Buy | StrategyFunction::Sell | StrategyFunction::Costs => 0,
+            StrategyFunction::Buy | StrategyFunction::Sell | StrategyFunction::Costs | StrategyFunction::Universe => 0,
         }
     }
 

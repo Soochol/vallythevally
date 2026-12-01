@@ -65,6 +65,7 @@ pub enum Action {
     TimeStop { bars: ExprId },
     Costs { commission: ExprId, slippage: ExprId, tax: ExprId },
     Plot { value: ExprId, label: String },
+    Universe { markets: Vec<String>, exclude: Vec<String>, filter: Option<ExprId> },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -90,11 +91,19 @@ impl Action {
             Action::TimeStop { bars } => vec![*bars],
             Action::Costs { commission, slippage, tax } => vec![*commission, *slippage, *tax],
             Action::Plot { value, .. } => vec![*value],
+            Action::Universe { filter, .. } => filter.iter().copied().collect(),
         }
     }
 }
 
 impl Program {
+    pub fn universe(&self) -> Option<(&[String], &[String], Option<ExprId>)> {
+        self.actions.iter().find_map(|a| match &a.action {
+            Action::Universe { markets, exclude, filter } => Some((markets.as_slice(), exclude.as_slice(), *filter)),
+            _ => None,
+        })
+    }
+
     pub fn buy(&self) -> Option<&Action> {
         self.actions.iter().map(|a| &a.action).find(|a| matches!(a, Action::Buy { .. }))
     }

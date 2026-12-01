@@ -1,3 +1,4 @@
+pub mod cross;
 pub mod input;
 pub mod metrics;
 pub mod sim;
@@ -8,7 +9,7 @@ use std::fmt;
 pub use input::{Date, InputError, PriceBars, Stock};
 pub use metrics::{Metrics, MonthlyReturn};
 pub use sim::{ExitReason, Market, Simulation, Trade};
-pub use strategy::{Costs, Rules, Signals, Size, Strategy, StrategyError};
+pub use strategy::{Costs, CrossValues, FrameInput, Rules, Signals, Size, Strategy, StrategyError, Universe};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Report {

@@ -3,7 +3,7 @@ use std::fmt;
 
 use script::exec::{Bars, Column, Evaluation, ExecError};
 use script::graph::{ExprId, ParamId};
-use script::plan::Plan;
+use script::plan::{CrossKind, CrossNode, Plan};
 use script::program::{Action, Period, Program, Sizing};
 
 use crate::input::{Date, Stock};
@@ -39,6 +39,31 @@ pub struct Rules {
     pub trailing_stop: Option<f64>,
     pub time_stop: Option<usize>,
     pub costs: Costs,
+    pub universe: Option<Universe>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Universe {
+    pub markets: Vec<String>,
+    pub exclude: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct FrameInput<'a> {
+    pub period: Period,
+    pub open: &'a [f64],
+    pub high: &'a [f64],
+    pub low: &'a [f64],
+    pub close: &'a [f64],
+    pub volume: &'a [f64],
+    pub value: &'a [f64],
+    pub visible: &'a [Option<u32>],
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CrossValues {
+    pub values: Vec<Vec<f64>>,
+    pub eligible: Option<Vec<bool>>,
 }
 
 impl Rules {
@@ -99,14 +124,18 @@ pub struct Strategy {
     entry: ExprId,
     rank: Option<ExprId>,
     exits: Vec<(ExprId, Option<String>)>,
+    filter: Option<ExprId>,
+    cross: Vec<CrossNode>,
 }
 
-fn evaluation<'p, 'b>(program: &'p Program, plan: &'p Plan, bars: Bars<'b>, params: &[(ParamId, f64)]) -> Result<Evaluation<'p, 'b>, ExecError> {
+fn prepared<'p, 'b>(program: &'p Program, plan: &'p Plan, bars: Bars<'b>, frames: &[FrameInput<'b>], params: &[(ParamId, f64)]) -> Result<Evaluation<'p, 'b>, ExecError> {
     let mut evaluation = Evaluation::new(program, plan, bars);
+    for frame in frames {
+        evaluation.add_frame(frame.period, Bars::new(frame.open, frame.high, frame.low, frame.close, frame.volume, frame.value)?, frame.visible)?;
+    }
     for &(id, value) in params {
         evaluation.set_param(id, value)?;
     }
-    evaluation.run()?;
     Ok(evaluation)
 }
 
@@ -119,7 +148,8 @@ impl Strategy {
         let plan = Plan::new(&program);
         let empty: [f64; 0] = [];
         let bars = Bars::new(&empty, &empty, &empty, &empty, &empty, &empty)?;
-        let scalars = evaluation(&program, &plan, bars, params)?;
+        let mut scalars = prepared(&program, &plan, bars, &[], params)?;
+        scalars.run_scalars()?;
         let number = |id: ExprId| match scalars.column(id) {
             Some(Column::Number(v)) => *v,
             _ => f64::NAN,
@@ -137,7 +167,9 @@ impl Strategy {
             trailing_stop: None,
             time_stop: None,
             costs: Costs { commission: 0.015 / 100.0, slippage: 0.1 / 100.0, tax: 0.0 },
+            universe: None,
         };
+        let mut filter = None;
         let mut entry = None;
         let mut rank = None;
         let mut exits = Vec::new();
@@ -188,6 +220,10 @@ impl Strategy {
                     rules.costs = Costs { commission: number(*commission) / 100.0, slippage: number(*slippage) / 100.0, tax: number(*tax) / 100.0 };
                 }
                 Action::Plot { .. } => {}
+                Action::Universe { markets, exclude, filter: condition } => {
+                    rules.universe = Some(Universe { markets: markets.clone(), exclude: exclude.clone() });
+                    filter = *condition;
+                }
             }
         }
         if !(rules.capital.is_finite() && rules.capital > 0.0) {
@@ -195,7 +231,8 @@ impl Strategy {
         }
         let entry = entry.ok_or(StrategyError::NoBuy)?;
         drop(scalars);
-        Ok(Strategy { program, plan, params: params.to_vec(), rules, entry, rank, exits })
+        let cross = plan.cross_nodes(&program);
+        Ok(Strategy { program, plan, params: params.to_vec(), rules, entry, rank, exits, filter, cross })
     }
 
     pub fn canonical(&self) -> String {
@@ -209,7 +246,7 @@ impl Strategy {
             described
         };
         let exits: Vec<(String, Option<&String>)> = self.exits.iter().map(|(id, label)| (text(*id), label.as_ref())).collect();
-        format!("{:?}|{}|{:?}|{:?}", self.rules, text(self.entry), self.rank.map(text), exits)
+        format!("{:?}|{}|{:?}|{:?}|{:?}", self.rules, text(self.entry), self.rank.map(text), exits, self.filter.map(text))
     }
 
     pub fn param_values(&self) -> Vec<f64> {
@@ -224,18 +261,82 @@ impl Strategy {
         &self.program
     }
 
+    pub fn periods(&self) -> Vec<Period> {
+        self.program.graph.periods()
+    }
+
+    pub fn has_cross(&self) -> bool {
+        !self.cross.is_empty()
+    }
+
+    pub fn cross_nodes(&self) -> &[CrossNode] {
+        &self.cross
+    }
+
+    pub fn cross_n(&self) -> Vec<Option<usize>> {
+        let empty: [f64; 0] = [];
+        let Ok(bars) = Bars::new(&empty, &empty, &empty, &empty, &empty, &empty) else { return Vec::new() };
+        let Ok(mut scalars) = prepared(&self.program, &self.plan, bars, &[], &self.params) else { return Vec::new() };
+        if scalars.run_scalars().is_err() {
+            return Vec::new();
+        }
+        self.cross
+            .iter()
+            .map(|node| match node.kind {
+                CrossKind::Top { n } => match scalars.column(n) {
+                    Some(Column::Number(v)) if v.is_finite() && *v >= 1.0 => Some(*v as usize),
+                    _ => None,
+                },
+                CrossKind::Pct => None,
+            })
+            .collect()
+    }
+
     pub fn signals(&self, stock: &Stock) -> Result<Signals, StrategyError> {
+        self.signals_in(stock, &[], &[])
+    }
+
+    pub fn signals_in(&self, stock: &Stock, frames: &[FrameInput], provided: &[Column]) -> Result<Signals, StrategyError> {
         let bars = Bars::new(stock.open, stock.high, stock.low, stock.close, stock.volume, stock.value)?;
-        let mut evaluation = evaluation(&self.program, &self.plan, bars, &self.params)?;
+        let mut evaluation = prepared(&self.program, &self.plan, bars, frames, &self.params)?;
+        for (node, column) in self.cross.iter().zip(provided) {
+            evaluation.provide(node.id, column.clone());
+        }
+        evaluation.run()?;
         Ok(self.extract(&mut evaluation, stock.close.len(), true))
     }
 
-    pub fn sweep_signals(&self, stock: &Stock, cells: &[Vec<(ParamId, f64)>]) -> Vec<Result<Signals, StrategyError>> {
+    pub fn cross_values(&self, stock: &Stock, frames: &[FrameInput]) -> Result<CrossValues, StrategyError> {
+        let bars = Bars::new(stock.open, stock.high, stock.low, stock.close, stock.volume, stock.value)?;
+        let mut evaluation = prepared(&self.program, &self.plan, bars, frames, &self.params)?;
+        evaluation.run_before_cross()?;
+        let len = stock.close.len();
+        let values = self
+            .cross
+            .iter()
+            .map(|node| match evaluation.column(node.x) {
+                Some(Column::Series(v)) => v.clone(),
+                Some(Column::Number(v)) => vec![*v; len],
+                _ => vec![f64::NAN; len],
+            })
+            .collect();
+        let eligible = self.filter.map(|id| match evaluation.column(id) {
+            Some(Column::Condition(v)) => v.clone(),
+            Some(Column::Bool(b)) => vec![*b; len],
+            _ => vec![false; len],
+        });
+        Ok(CrossValues { values, eligible })
+    }
+
+    pub fn sweep_signals(&self, stock: &Stock, frames: &[FrameInput], cells: &[Vec<(ParamId, f64)>]) -> Vec<Result<Signals, StrategyError>> {
         let bars = match Bars::new(stock.open, stock.high, stock.low, stock.close, stock.volume, stock.value) {
             Ok(bars) => bars,
             Err(e) => return cells.iter().map(|_| Err(StrategyError::Exec(e.clone()))).collect(),
         };
-        let mut evaluation = Evaluation::new(&self.program, &self.plan, bars);
+        let mut evaluation = match prepared(&self.program, &self.plan, bars, frames, &[]) {
+            Ok(evaluation) => evaluation,
+            Err(e) => return cells.iter().map(|_| Err(StrategyError::Exec(e.clone()))).collect(),
+        };
         let base = self.param_values();
         cells
             .iter()
@@ -252,6 +353,11 @@ impl Strategy {
     }
 
     fn extract(&self, evaluation: &mut Evaluation, len: usize, consume: bool) -> Signals {
+        let allowed: Option<Vec<bool>> = self.filter.and_then(|id| match evaluation.column(id) {
+            Some(Column::Condition(v)) => Some(v.clone()),
+            Some(Column::Bool(b)) => Some(vec![*b; len]),
+            _ => None,
+        });
         let mut remaining: HashMap<ExprId, usize> = HashMap::new();
         for id in std::iter::once(self.entry).chain(self.exits.iter().map(|(id, _)| *id)) {
             *remaining.entry(id).or_default() += 1;
@@ -271,7 +377,10 @@ impl Strategy {
                 _ => vec![false; len],
             }
         };
-        let entry = truth(self.entry);
+        let mut entry = truth(self.entry);
+        if let Some(allowed) = &allowed {
+            entry.iter_mut().zip(allowed).for_each(|(e, a)| *e &= *a);
+        }
         let exits = self.exits.iter().map(|(id, label)| Exit { when: truth(*id), label: label.clone() }).collect();
         let rank = self.rank.map(|id| match evaluation.column(id) {
             Some(Column::Series(v)) => v.clone(),

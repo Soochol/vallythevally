@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use crate::ast::{BinaryOp, CompareOp};
 use crate::builtins::{Builtin, SeriesField};
+use crate::program::Period;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ExprId(u32);
@@ -68,6 +69,25 @@ pub enum Node {
     Not(ExprId),
     Select { test: ExprId, then: ExprId, otherwise: ExprId },
     Call(Builtin, Vec<ExprId>),
+    SeriesIn(SeriesField, Period),
+    Tf(Period, ExprId),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Frame {
+    Free,
+    Base,
+    Higher(Period),
+}
+
+impl Frame {
+    fn join(self, other: Frame) -> Option<Frame> {
+        match (self, other) {
+            (Frame::Free, x) | (x, Frame::Free) => Some(x),
+            (a, b) if a == b => Some(a),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -83,6 +103,7 @@ pub struct Graph {
     types: Vec<Ty>,
     sizes: Vec<u64>,
     consts: Vec<Option<[f64; 3]>>,
+    frames: Vec<Frame>,
     index: HashMap<Node, ExprId>,
     series_count: usize,
 }
@@ -123,8 +144,52 @@ impl Graph {
         self.series_count
     }
 
+    pub fn frame(&self, id: ExprId) -> Frame {
+        self.frames[id.index()]
+    }
+
+    pub fn frame_of(&self, node: &Node) -> Option<Frame> {
+        match node {
+            Node::Number(_) | Node::Bool(_) | Node::Param(_) => Some(Frame::Free),
+            Node::Series(_) | Node::Tf(..) => Some(Frame::Base),
+            Node::SeriesIn(_, period) => Some(Frame::Higher(*period)),
+            other => self.each_child(other).try_fold(Frame::Free, |acc, child| acc.join(self.frames[child.index()])),
+        }
+    }
+
+    pub fn periods(&self) -> Vec<Period> {
+        let mut periods: Vec<Period> = self.nodes.iter().filter_map(|n| if let Node::SeriesIn(_, p) = n { Some(*p) } else { None }).collect();
+        periods.sort_by_key(|p| Period::ALL.iter().position(|q| q == p));
+        periods.dedup();
+        periods
+    }
+
     pub fn constant(&self, id: ExprId) -> Option<f64> {
         self.consts[id.index()].map(|c| c[0])
+    }
+
+    pub fn depends_on_param(&self, id: ExprId) -> bool {
+        self.reaches(id, |node| matches!(node, Node::Param(_)))
+    }
+
+    pub fn depends_on_cross(&self, id: ExprId) -> bool {
+        self.reaches(id, |node| matches!(node, Node::Call(builtin, _) if builtin.is_cross_sectional()))
+    }
+
+    fn reaches(&self, id: ExprId, hit: impl Fn(&Node) -> bool) -> bool {
+        let mut stack = vec![id];
+        let mut seen = std::collections::HashSet::new();
+        while let Some(at) = stack.pop() {
+            if !seen.insert(at) {
+                continue;
+            }
+            let node = self.node(at);
+            if hit(node) {
+                return true;
+            }
+            stack.extend(self.each_child(node));
+        }
+        false
     }
 
     pub(crate) fn constant_bounds(&self, id: ExprId) -> Option<[f64; 3]> {
@@ -217,12 +282,14 @@ impl Graph {
             return Err(GraphFull::Series);
         }
         let size = self.each_child(&node).map(|c| self.sizes[c.index()]).fold(1u64, u64::saturating_add);
+        let frame = self.frame_of(&node).unwrap_or(Frame::Base);
         let id = ExprId(self.nodes.len() as u32);
         self.index.insert(node.clone(), id);
         self.nodes.push(node);
         self.types.push(ty);
         self.sizes.push(size);
         self.consts.push(consts);
+        self.frames.push(frame);
         if ty.is_series() {
             self.series_count += 1;
         }
@@ -231,8 +298,8 @@ impl Graph {
 
     fn each_child<'n>(&self, node: &'n Node) -> impl Iterator<Item = ExprId> + 'n {
         let (pair, rest): ([Option<ExprId>; 3], &'n [ExprId]) = match node {
-            Node::Number(_) | Node::Bool(_) | Node::Series(_) | Node::Param(_) => ([None; 3], &[]),
-            Node::Neg(a) | Node::Not(a) => ([Some(*a), None, None], &[]),
+            Node::Number(_) | Node::Bool(_) | Node::Series(_) | Node::Param(_) | Node::SeriesIn(..) => ([None; 3], &[]),
+            Node::Neg(a) | Node::Not(a) | Node::Tf(_, a) => ([Some(*a), None, None], &[]),
             Node::Arith(_, a, b) | Node::Compare(_, a, b) | Node::And(a, b) | Node::Or(a, b) => ([Some(*a), Some(*b), None], &[]),
             Node::Select { test, then, otherwise } => ([Some(*test), Some(*then), Some(*otherwise)], &[]),
             Node::Call(_, args) => ([None; 3], args.as_slice()),
@@ -242,8 +309,8 @@ impl Graph {
 
     pub fn children(&self, node: &Node) -> Vec<ExprId> {
         match node {
-            Node::Number(_) | Node::Bool(_) | Node::Series(_) | Node::Param(_) => Vec::new(),
-            Node::Neg(a) | Node::Not(a) => vec![*a],
+            Node::Number(_) | Node::Bool(_) | Node::Series(_) | Node::Param(_) | Node::SeriesIn(..) => Vec::new(),
+            Node::Neg(a) | Node::Not(a) | Node::Tf(_, a) => vec![*a],
             Node::Arith(_, a, b) | Node::Compare(_, a, b) | Node::And(a, b) | Node::Or(a, b) => vec![*a, *b],
             Node::Select { test, then, otherwise } => vec![*test, *then, *otherwise],
             Node::Call(_, args) => args.clone(),
@@ -261,6 +328,12 @@ impl Graph {
             Node::Number(bits) => out.push_str(&number_text(f64::from_bits(*bits))),
             Node::Bool(b) => out.push_str(if *b { "True" } else { "False" }),
             Node::Series(field) => out.push_str(field.name()),
+            Node::SeriesIn(field, period) => out.push_str(&format!("{}@{}", field.name(), period.code())),
+            Node::Tf(period, inner) => {
+                out.push_str(&format!("tf(\"{}\", ", period.code()));
+                self.write(*inner, out);
+                out.push(')');
+            }
             Node::Param(p) => out.push_str(&format!("param#{}", p.0)),
             Node::Neg(a) => {
                 out.push_str("(-");

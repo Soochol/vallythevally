@@ -10,3 +10,4 @@ pub const DEF_DEPTH: usize = 16;
 pub const LENGTH_MAX: f64 = 5_000.0;
 pub const PLOTS: usize = 16;
 pub const MAX_POSITIONS: f64 = 1_000.0;
+pub const FOR_UNROLLED: usize = 256;

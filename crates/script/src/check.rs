@@ -1,9 +1,9 @@
 use std::collections::{HashMap, HashSet};
 
-use crate::ast::{Arg, BinaryOp, CompareOp, Def, Expr, ExprKind, Ident, LogicOp, Module, Stmt, StmtKind, UnaryOp};
+use crate::ast::{Arg, BinaryOp, Branch, CompareOp, Def, Expr, ExprKind, Ident, LogicOp, Module, Stmt, StmtKind, UnaryOp};
 use crate::builtins::{self, ArgKind, Returns, SeriesField, Signature, StrategyFunction};
 use crate::diagnostic::{Blocked, Category, Diagnostics, Pos, Span};
-use crate::graph::{Bounds, ExprId, Graph, GraphFull, Node, ParamId, Ty, number_text};
+use crate::graph::{Bounds, ExprId, Frame, Graph, GraphFull, Node, ParamId, Ty, number_text};
 use crate::limits;
 use crate::program::{Action, ActionAt, MINUTE_PERIODS, Param, Period, Program, Sizing};
 
@@ -31,6 +31,20 @@ struct DefInfo<'m> {
 struct Locals {
     values: HashMap<String, Value>,
     assigned: HashSet<String>,
+}
+
+enum Env<'f> {
+    Global,
+    Local(&'f mut Locals),
+}
+
+impl Env<'_> {
+    fn locals(&self) -> Option<&Locals> {
+        match self {
+            Env::Global => None,
+            Env::Local(frame) => Some(frame),
+        }
+    }
 }
 
 struct Evaluated {
@@ -74,7 +88,11 @@ struct Checker<'m> {
     strategy_span: Option<Span>,
     period_span: Option<Span>,
     globals_version: u64,
-    expansions: HashMap<(usize, Vec<Value>, u64), Value>,
+    expansions: HashMap<(usize, Vec<Value>, u64, Option<Period>), Value>,
+    unrolled: usize,
+    conditional: usize,
+    frame: Option<Period>,
+    tf_calls: Vec<(Period, Span)>,
 }
 
 pub(crate) fn check(source: &str, module: &Module, diagnostics: Diagnostics) -> Result<Program, Diagnostics> {
@@ -97,6 +115,10 @@ pub(crate) fn check(source: &str, module: &Module, diagnostics: Diagnostics) -> 
         period_span: None,
         globals_version: 0,
         expansions: HashMap::new(),
+        unrolled: 0,
+        conditional: 0,
+        frame: None,
+        tf_calls: Vec::new(),
     };
     checker.find_recursion(module);
     for stmt in &module.body {
@@ -105,11 +127,16 @@ pub(crate) fn check(source: &str, module: &Module, diagnostics: Diagnostics) -> 
         }
         checker.top_statement(stmt);
     }
+    checker.check_tf_periods();
     if !checker.buy_written {
         let origin = Span::new(Pos::origin(), Pos::origin());
         checker.diagnostics.report(origin, Category::Invalid, "`buy(when=…)`가 없습니다. 언제 살지 정해야 백테스트를 돌릴 수 있습니다.");
     }
     if checker.diagnostics.is_empty() { Ok(Program { graph: checker.graph, params: checker.params, actions: checker.actions, strategy_span: checker.strategy_span, period_span: checker.period_span }) } else { Err(checker.diagnostics) }
+}
+
+fn is_strategy_call(expr: &Expr) -> bool {
+    matches!(&expr.kind, ExprKind::Call { callee, .. } if matches!(&callee.kind, ExprKind::Name(name) if StrategyFunction::from_name(name).is_some()))
 }
 
 fn has_batchim(word: &str) -> bool {
@@ -169,6 +196,7 @@ fn reserved(name: &str) -> bool {
         || StrategyFunction::from_name(name).is_some()
         || name == builtins::PARAM
         || name == builtins::SIZE_EQUAL
+        || name == builtins::TF
         || builtins::NOT_YET_SERIES.contains(&name)
         || builtins::NOT_YET_FUNCTIONS.contains(&name)
         || builtins::BLOCKED_CALLS.contains(&name)
@@ -246,13 +274,32 @@ fn collect_stmt_calls(stmts: &[Stmt], out: &mut Vec<(String, Span)>) {
 }
 
 fn assigned_names(def: &Def) -> HashSet<String> {
-    def.body
-        .iter()
-        .filter_map(|s| match &s.kind {
-            StmtKind::Assign { target, .. } => Some(target.name.clone()),
-            _ => None,
-        })
-        .collect()
+    let mut names = HashSet::new();
+    assigned_in(&def.body, &mut names);
+    names
+}
+
+fn assigned_in(stmts: &[Stmt], out: &mut HashSet<String>) {
+    for stmt in stmts {
+        match &stmt.kind {
+            StmtKind::Assign { target, .. } => {
+                out.insert(target.name.clone());
+            }
+            StmtKind::For { var, body, .. } => {
+                out.insert(var.name.clone());
+                assigned_in(body, out);
+            }
+            StmtKind::If { branches, otherwise } => {
+                for branch in branches {
+                    assigned_in(&branch.body, out);
+                }
+                if let Some(body) = otherwise {
+                    assigned_in(body, out);
+                }
+            }
+            StmtKind::Expr(_) | StmtKind::Def(_) | StmtKind::Return(_) => {}
+        }
+    }
 }
 
 impl<'m> Checker<'m> {
@@ -275,6 +322,9 @@ impl<'m> Checker<'m> {
     }
 
     fn add(&mut self, node: Node, ty: Ty, span: Span) -> Check<ExprId> {
+        if self.graph.frame_of(&node).is_none() {
+            return self.fail(span, Category::Invalid, "봉 주기가 다른 계열을 한 식에 섞을 수 없습니다. 상위 봉의 값은 `tf(주기, 식)`으로 내려 받아 쓰세요.");
+        }
         match self.graph.add(node, ty) {
             Ok(id) => Ok(id),
             Err(full) => self.graph_full(full, span),
@@ -370,27 +420,209 @@ impl<'m> Checker<'m> {
     }
 
     fn top_statement(&mut self, stmt: &'m Stmt) {
+        self.statement(stmt, &mut Env::Global, false);
+    }
+
+    fn env_values(&self, env: &Env) -> HashMap<String, Value> {
+        match env {
+            Env::Global => self.globals.clone(),
+            Env::Local(frame) => frame.values.clone(),
+        }
+    }
+
+    fn env_set(&mut self, env: &mut Env, name: String, value: Value) {
+        match env {
+            Env::Global => {
+                self.globals.insert(name, value);
+                self.globals_version += 1;
+            }
+            Env::Local(frame) => {
+                frame.values.insert(name, value);
+            }
+        }
+    }
+
+    fn env_restore(&mut self, env: &mut Env, values: HashMap<String, Value>) {
+        match env {
+            Env::Global => {
+                self.globals = values;
+                self.globals_version += 1;
+            }
+            Env::Local(frame) => frame.values = values,
+        }
+    }
+
+    fn statement(&mut self, stmt: &'m Stmt, env: &mut Env, nested: bool) {
         match &stmt.kind {
             StmtKind::Assign { target, value } => {
-                let target_ok = self.check_target(target).is_ok();
-                self.assign_target = Some((target.name.clone(), value.span));
-                let result = self.eval(value, None);
+                let global = matches!(env, Env::Global);
+                let target_ok = !global || self.check_target(target).is_ok();
+                if global {
+                    self.assign_target = Some((target.name.clone(), value.span));
+                }
+                let result = self.eval(value, env.locals());
                 self.assign_target = None;
                 if target_ok {
-                    let bound = match result {
-                        Ok(v) => v,
-                        Err(Fail) => Value::Poison,
-                    };
-                    self.globals.insert(target.name.clone(), bound);
-                    self.globals_version += 1;
+                    let bound = result.unwrap_or(Value::Poison);
+                    self.env_set(env, target.name.clone(), bound);
                 }
             }
-            StmtKind::Expr(expr) => self.expression_statement(expr),
-            StmtKind::Def(def) => self.def_statement(def),
-            StmtKind::Return(_) => self.report(stmt.span, Category::Syntax, "함수 밖에서 `return`을 쓸 수 없습니다."),
-            StmtKind::For { .. } => self.report(stmt.span, Category::NotYet, "`for` 문장은 아직 지원하지 않는 기능입니다."),
-            StmtKind::If { .. } => self.report(stmt.span, Category::NotYet, "`if` 문장은 아직 지원하지 않는 기능입니다. 식 안에서는 `a if 조건 else b`를 쓰세요."),
+            StmtKind::Expr(expr) if matches!(env, Env::Global) => {
+                if self.conditional > 0 && is_strategy_call(expr) {
+                    self.report(expr.span, Category::Invalid, "`param`에 따라 갈리는 `if` 안에서는 전략 함수를 부를 수 없습니다. 값만 갈래마다 정하고 전략 함수는 `if` 밖에서 부르세요.");
+                    return;
+                }
+                self.expression_statement(expr);
+            }
+            StmtKind::Def(def) if !nested => self.def_statement(def),
+            StmtKind::Def(_) => self.report(stmt.span, Category::OutsideSubset, "`for`·`if` 안에서 함수를 만드는 문법은 전략 코드에서 쓰지 않습니다. 함수는 맨 바깥에서 만드세요."),
+            StmtKind::Return(_) if matches!(env, Env::Global) => self.report(stmt.span, Category::Syntax, "함수 밖에서 `return`을 쓸 수 없습니다."),
+            StmtKind::For { var, iter, body } => self.for_statement(var, iter, body, env),
+            StmtKind::If { branches, otherwise } => self.if_statement(stmt.span, branches, otherwise.as_deref(), env),
+            StmtKind::Expr(_) | StmtKind::Return(_) => {}
         }
+    }
+
+    fn range_values(&mut self, iter: &Expr, locals: Option<&Locals>) -> Check<Vec<f64>> {
+        let ExprKind::Call { callee, args } = &iter.kind else {
+            return self.fail(iter.span, Category::OutsideSubset, "`for`는 `range(상수)`만 돕니다. 리스트나 계열을 도는 문법은 전략 코드에서 쓰지 않습니다.");
+        };
+        if !matches!(&callee.kind, ExprKind::Name(name) if name == "range") {
+            return self.fail(iter.span, Category::OutsideSubset, "`for`는 `range(상수)`만 돕니다. 리스트나 계열을 도는 문법은 전략 코드에서 쓰지 않습니다.");
+        }
+        if args.is_empty() || args.len() > 3 || args.iter().any(|a| a.name.is_some()) {
+            return self.fail(iter.span, Category::Invalid, "`range`는 위치 인수 1~3개(`range(끝)`, `range(시작, 끝)`, `range(시작, 끝, 간격)`)를 받습니다.");
+        }
+        let mut numbers = Vec::with_capacity(args.len());
+        for arg in args {
+            let id = self.eval_expr(&arg.value, locals)?;
+            if self.graph.ty(id) != Ty::Number || self.graph.depends_on_param(id) {
+                return self.fail(arg.value.span, Category::Invalid, "`range`의 인수는 `param`이 아닌 상수여야 합니다. 반복 횟수는 컴파일 때 정해집니다.");
+            }
+            match self.graph.constant(id) {
+                Some(v) if v.fract() == 0.0 && v.is_finite() => numbers.push(v),
+                _ => return self.fail(arg.value.span, Category::Invalid, "`range`의 인수는 정수여야 합니다."),
+            }
+        }
+        let (start, stop, step) = match numbers.as_slice() {
+            [stop] => (0.0, *stop, 1.0),
+            [start, stop] => (*start, *stop, 1.0),
+            [start, stop, step] => (*start, *stop, *step),
+            _ => unreachable!("인수 수를 위에서 막았다"),
+        };
+        if step == 0.0 {
+            return self.fail(iter.span, Category::Invalid, "`range`의 간격은 0일 수 없습니다.");
+        }
+        let count = if step > 0.0 { ((stop - start) / step).ceil().max(0.0) } else { ((start - stop) / -step).ceil().max(0.0) };
+        if self.unrolled as f64 + count > limits::FOR_UNROLLED as f64 {
+            return self.fail(iter.span, Category::Limit, format!("한도를 넘었습니다: `for` 펼친 횟수 합 {} / {}", grouped((self.unrolled as f64 + count) as u64), limits::FOR_UNROLLED));
+        }
+        self.unrolled += count as usize;
+        Ok((0..count as usize).map(|k| start + step * k as f64).collect())
+    }
+
+    fn for_statement(&mut self, var: &Ident, iter: &Expr, body: &'m [Stmt], env: &mut Env) {
+        if self.check_target(var).is_err() {
+            return;
+        }
+        let Ok(values) = self.range_values(iter, env.locals()) else { return };
+        for value in values {
+            let Ok(id) = self.number(value, var.span) else { return };
+            self.env_set(env, var.name.clone(), Value::Expr(id));
+            let before = self.diagnostics.len();
+            for stmt in body {
+                self.statement(stmt, env, true);
+            }
+            if self.diagnostics.len() > before {
+                return;
+            }
+        }
+    }
+
+    fn if_statement(&mut self, span: Span, branches: &'m [Branch], otherwise: Option<&'m [Stmt]>, env: &mut Env) {
+        let mut tests = Vec::with_capacity(branches.len());
+        for branch in branches {
+            let Ok(id) = self.eval_expr(&branch.test, env.locals()) else { return };
+            if self.graph.ty(id) != Ty::Bool {
+                let ty = self.graph.ty(id);
+                let text = self.snippet(branch.test.span);
+                let hint = if ty.is_series() { " 봉마다 달라지는 조건은 `a if 조건 else b` 식으로 쓰세요." } else { "" };
+                self.report(branch.test.span, Category::Invalid, format!("`if` 문장의 조건은 숫자·`param`으로 정해지는 참거짓이어야 하는데 {}(`{text}`)입니다.{hint}", ty.korean()));
+                return;
+            }
+            tests.push(id);
+        }
+        if !tests.iter().any(|&id| self.graph.depends_on_param(id)) {
+            let chosen = tests.iter().position(|&id| self.graph.constant(id).is_some_and(|v| v != 0.0));
+            let body: &'m [Stmt] = match chosen {
+                Some(at) => &branches[at].body,
+                None => otherwise.unwrap_or(&[]),
+            };
+            for stmt in body {
+                self.statement(stmt, env, true);
+            }
+            return;
+        }
+        self.conditional += 1;
+        let base = self.env_values(env);
+        let mut outcomes = Vec::with_capacity(branches.len());
+        for branch in branches {
+            self.env_restore(env, base.clone());
+            for stmt in &branch.body {
+                self.statement(stmt, env, true);
+            }
+            outcomes.push(self.env_values(env));
+        }
+        self.env_restore(env, base.clone());
+        for stmt in otherwise.unwrap_or(&[]) {
+            self.statement(stmt, env, true);
+        }
+        let mut merged = self.env_values(env);
+        for (test, outcome) in tests.iter().zip(outcomes).rev() {
+            merged = self.merge_branch(span, *test, outcome, merged);
+        }
+        self.env_restore(env, merged);
+        self.conditional -= 1;
+    }
+
+    fn merge_branch(&mut self, span: Span, test: ExprId, then: HashMap<String, Value>, otherwise: HashMap<String, Value>) -> HashMap<String, Value> {
+        let mut names: Vec<&String> = then.keys().chain(otherwise.keys()).collect();
+        names.sort();
+        names.dedup();
+        let mut merged = HashMap::with_capacity(names.len());
+        for name in names {
+            let value = match (then.get(name), otherwise.get(name)) {
+                (Some(a), Some(b)) if a == b => a.clone(),
+                (Some(Value::Poison), _) | (_, Some(Value::Poison)) => Value::Poison,
+                (Some(Value::Expr(a)), Some(Value::Expr(b))) => match self.select(test, *a, *b, span) {
+                    Ok(id) => Value::Expr(id),
+                    Err(Fail) => Value::Poison,
+                },
+                (Some(_), Some(_)) => {
+                    self.report(span, Category::Invalid, format!("{} `if`의 갈래마다 다른 종류의 값이라 합칠 수 없습니다.", topic(name)));
+                    Value::Poison
+                }
+                _ => {
+                    self.report(span, Category::Invalid, format!("{} `param`에 따라 갈리는 `if`의 일부 갈래에서만 대입됩니다. 모든 갈래에서 대입하거나 `if` 앞에서 먼저 대입하세요.", topic(name)));
+                    Value::Poison
+                }
+            };
+            merged.insert(name.clone(), value);
+        }
+        merged
+    }
+
+    fn select(&mut self, test: ExprId, then: ExprId, otherwise: ExprId, span: Span) -> Check<ExprId> {
+        let (ct, tt, ot) = (self.graph.ty(test), self.graph.ty(then), self.graph.ty(otherwise));
+        let series = ct.is_series() || tt.is_series() || ot.is_series();
+        let ty = if tt.is_numeric() && ot.is_numeric() {
+            Ty::numeric_of(series)
+        } else if tt.is_boolean() && ot.is_boolean() {
+            Ty::boolean_of(series)
+        } else {
+            return self.fail(span, Category::Invalid, format!("조건식의 두 값은 형이 같아야 하는데 {}와 {}입니다.", tt.korean(), ot.korean()));
+        };
+        self.add(Node::Select { test, then, otherwise }, ty, span)
     }
 
     fn expression_statement(&mut self, expr: &Expr) {
@@ -461,13 +693,10 @@ impl<'m> Checker<'m> {
                     usable = false;
                     self.report(stmt.span, Category::OutsideSubset, "함수 안에 함수를 만드는 문법은 전략 코드에서 쓰지 않습니다.");
                 }
-                StmtKind::For { .. } => {
-                    usable = false;
-                    self.report(stmt.span, Category::NotYet, "`for` 문장은 아직 지원하지 않는 기능입니다.");
-                }
-                StmtKind::If { .. } => {
-                    usable = false;
-                    self.report(stmt.span, Category::NotYet, "`if` 문장은 아직 지원하지 않는 기능입니다. 식 안에서는 `a if 조건 else b`를 쓰세요.");
+                StmtKind::For { .. } | StmtKind::If { .. } => {
+                    if !self.nested_def_block(std::slice::from_ref(stmt)) {
+                        usable = false;
+                    }
                 }
             }
         }
@@ -497,6 +726,40 @@ impl<'m> Checker<'m> {
             self.globals.insert(name.name.clone(), Value::Function(index));
             self.globals_version += 1;
         }
+    }
+
+    fn nested_def_block(&mut self, stmts: &[Stmt]) -> bool {
+        let mut usable = true;
+        for stmt in stmts {
+            match &stmt.kind {
+                StmtKind::Assign { target, .. } => usable &= self.check_target(target).is_ok(),
+                StmtKind::For { var, body, .. } => {
+                    usable &= self.check_target(var).is_ok();
+                    usable &= self.nested_def_block(body);
+                }
+                StmtKind::If { branches, otherwise } => {
+                    for branch in branches {
+                        usable &= self.nested_def_block(&branch.body);
+                    }
+                    if let Some(body) = otherwise {
+                        usable &= self.nested_def_block(body);
+                    }
+                }
+                StmtKind::Return(_) => {
+                    usable = false;
+                    self.report(stmt.span, Category::Invalid, "`return`은 함수 끝에 하나만 씁니다. `for`·`if` 안에서는 값을 변수에 대입하세요.");
+                }
+                StmtKind::Expr(_) => {
+                    usable = false;
+                    self.report(stmt.span, Category::Invalid, "결과를 쓰지 않는 식입니다. 변수에 대입하거나 `return`으로 돌려주세요.");
+                }
+                StmtKind::Def(_) => {
+                    usable = false;
+                    self.report(stmt.span, Category::OutsideSubset, "함수 안에 함수를 만드는 문법은 전략 코드에서 쓰지 않습니다.");
+                }
+            }
+        }
+        usable
     }
 
     fn lookup(&mut self, name: &str, span: Span, locals: Option<&Locals>) -> Check<Option<Value>> {
@@ -541,7 +804,11 @@ impl<'m> Checker<'m> {
             return Ok(value);
         }
         if let Some(field) = SeriesField::from_name(name) {
-            return self.add(Node::Series(field), Ty::Series, span).map(Value::Expr);
+            let node = match self.frame {
+                Some(period) => Node::SeriesIn(field, period),
+                None => Node::Series(field),
+            };
+            return self.add(node, Ty::Series, span).map(Value::Expr);
         }
         if builtins::NOT_YET_SERIES.contains(&name) {
             return self.fail(span, Category::NotYet, format!("계열 {} 아직 지원하지 않는 기능입니다.", topic(name)));
@@ -639,17 +906,8 @@ impl<'m> Checker<'m> {
             ExprKind::Conditional { then, test, otherwise } => {
                 let (t, c, o) = (self.eval_expr(then, locals), self.eval_expr(test, locals), self.eval_expr(otherwise, locals));
                 let (t, c, o) = (t?, c?, o?);
-                let ct = self.expect_boolean(c, test.span, "조건식의 조건")?;
-                let (tt, ot) = (self.graph.ty(t), self.graph.ty(o));
-                let series = ct.is_series() || tt.is_series() || ot.is_series();
-                let ty = if tt.is_numeric() && ot.is_numeric() {
-                    Ty::numeric_of(series)
-                } else if tt.is_boolean() && ot.is_boolean() {
-                    Ty::boolean_of(series)
-                } else {
-                    return self.fail(span, Category::Invalid, format!("조건식의 두 값은 형이 같아야 하는데 {}와 {}입니다.", tt.korean(), ot.korean()));
-                };
-                self.add(Node::Select { test: c, then: t, otherwise: o }, ty, span).map(Value::Expr)
+                self.expect_boolean(c, test.span, "조건식의 조건")?;
+                self.select(c, t, o, span).map(Value::Expr)
             }
             ExprKind::Attribute { name, .. } => {
                 if name.name == "shift" {
@@ -801,6 +1059,9 @@ impl<'m> Checker<'m> {
                 if name == builtins::PARAM {
                     return self.param_call(args, span, locals);
                 }
+                if name == builtins::TF {
+                    return self.tf_call(args, span, locals);
+                }
                 if name == builtins::SIZE_EQUAL {
                     let evaluated = self.evaluate_args(args, locals);
                     self.bind(name, &[], 0, evaluated, span)?;
@@ -827,6 +1088,67 @@ impl<'m> Checker<'m> {
             _ => {
                 let _ = self.eval(callee, locals);
                 self.fail(callee.span, Category::Invalid, "부를 수 없는 식입니다.")
+            }
+        }
+    }
+
+    fn tf_call(&mut self, args: &[Arg], span: Span, locals: Option<&Locals>) -> Check<Value> {
+        if self.frame.is_some() {
+            return self.fail(span, Category::Invalid, "`tf` 안에 `tf`를 다시 쓸 수 없습니다.");
+        }
+        let names = ["period", "x"];
+        let mut slots: [Option<&Arg>; 2] = [None, None];
+        let mut position = 0;
+        for arg in args {
+            let at = match &arg.name {
+                None => {
+                    position += 1;
+                    position - 1
+                }
+                Some(name) => match names.iter().position(|n| *n == name.name) {
+                    Some(at) => at,
+                    None => return self.fail(name.span, Category::Invalid, format!("`tf`에는 `{}`라는 인수가 없습니다. 받는 인수: `period`, `x`", name.name)),
+                },
+            };
+            if at >= 2 {
+                return self.fail(span, Category::Invalid, format!("`tf`는 인수 2개를 받는데 {}개가 왔습니다.", args.len()));
+            }
+            if slots[at].replace(arg).is_some() {
+                return self.fail(arg.value.span, Category::Invalid, format!("`{}` 인수를 두 번 줬습니다.", names[at]));
+            }
+        }
+        let (Some(period_arg), Some(x_arg)) = (slots[0], slots[1]) else {
+            return self.fail(span, Category::Invalid, "`tf`는 `tf(\"1W\", 식)`처럼 봉 주기와 식을 받습니다.");
+        };
+        let code = match self.eval(&period_arg.value, locals)? {
+            Value::Text(code) => code,
+            _ => return self.fail(period_arg.value.span, Category::Invalid, "`tf`의 봉 주기는 `\"1W\"` 같은 문자열이어야 합니다."),
+        };
+        let Some(period) = Period::ALL.into_iter().find(|p| p.code() == code) else {
+            return self.fail(period_arg.value.span, Category::Invalid, format!("`tf`의 봉 주기는 \"1W\"·\"1M\"·\"1Q\"·\"1Y\" 가운데 하나입니다: \"{code}\""));
+        };
+        self.frame = Some(period);
+        let inner = self.eval_expr(&x_arg.value, locals);
+        self.frame = None;
+        let inner = inner?;
+        match self.graph.frame(inner) {
+            Frame::Free => return Ok(Value::Expr(inner)),
+            Frame::Base => {
+                return self.fail(x_arg.value.span, Category::Invalid, "`tf` 안의 식은 그 주기의 봉으로 계산합니다. 바깥에서 만든 계열 변수는 쓸 수 없으니 `tf(\"1W\", sma(close, 20))`처럼 안에서 계열을 직접 쓰세요.");
+            }
+            Frame::Higher(_) => {}
+        }
+        self.tf_calls.push((period, span));
+        let ty = self.graph.ty(inner);
+        self.add(Node::Tf(period, inner), ty, span).map(Value::Expr)
+    }
+
+    fn check_tf_periods(&mut self) {
+        let base = self.actions.iter().find_map(|a| if let Action::Strategy { period, .. } = &a.action { Some(*period) } else { None }).unwrap_or(Period::Day);
+        let rank = |p: Period| Period::ALL.iter().position(|q| *q == p).unwrap_or(0);
+        for (period, span) in std::mem::take(&mut self.tf_calls) {
+            if rank(period) <= rank(base) {
+                self.report(span, Category::Invalid, format!("`tf`의 봉 주기 \"{}\"는 전략 봉 주기 \"{}\"보다 길어야 합니다.", period.code(), base.code()));
             }
         }
     }
@@ -921,6 +1243,23 @@ impl<'m> Checker<'m> {
         }
         if failed {
             return Err(Fail);
+        }
+        if signature.builtin.is_cross_sectional() {
+            let name = signature.builtin.name();
+            if self.frame.is_some() {
+                return self.fail(span, Category::Invalid, format!("`tf` 안에서는 {} 쓸 수 없습니다. 횡단면 순위는 전략 봉 주기에서만 냅니다.", object(name)));
+            }
+            if self.graph.depends_on_cross(ids[0]) {
+                return self.fail(span, Category::Invalid, format!("{}의 대상 안에 다른 횡단면 순위를 쓸 수 없습니다.", format_args!("`{name}`")));
+            }
+            if !self.graph.ty(ids[0]).is_series() {
+                return self.fail(span, Category::Invalid, format!("{}의 대상은 종목마다 다른 숫자 계열이어야 합니다.", format_args!("`{name}`")));
+            }
+        }
+        if let Some(period) = self.frame
+            && signature.builtin.reads_bars()
+        {
+            ids.push(self.add(Node::SeriesIn(SeriesField::Close, period), Ty::Series, span)?);
         }
         let ty = match signature.returns {
             Returns::Series => Ty::Series,
@@ -1068,7 +1407,7 @@ impl<'m> Checker<'m> {
         if failed {
             return Err(Fail);
         }
-        let key = (index, key_values, self.globals_version);
+        let key = (index, key_values, self.globals_version, self.frame);
         if let Some(done) = self.expansions.get(&key) {
             return match done {
                 Value::Poison => Err(Fail),
@@ -1080,15 +1419,11 @@ impl<'m> Checker<'m> {
         let mut result = Err(Fail);
         for stmt in &def.body {
             match &stmt.kind {
-                StmtKind::Assign { target, value } => {
-                    let bound = self.eval(value, Some(&frame)).unwrap_or(Value::Poison);
-                    frame.values.insert(target.name.clone(), bound);
-                }
                 StmtKind::Return(value) => {
                     result = self.eval(value, Some(&frame));
                     break;
                 }
-                _ => {}
+                _ => self.statement(stmt, &mut Env::Local(&mut frame), true),
             }
         }
         self.expand_depth -= 1;
@@ -1255,6 +1590,48 @@ impl<'m> Checker<'m> {
                 let slippage = self.numeric_arg("`costs`의 `slippage`", slippage_slot, 0.1, Range::closed(0.0, 100.0), span);
                 let tax = self.numeric_arg("`costs`의 `tax`", tax_slot, 0.0, Range::closed(0.0, 100.0), span);
                 Ok(Action::Costs { commission: commission?, slippage: slippage?, tax: tax? })
+            }
+            StrategyFunction::Universe => {
+                let (markets_slot, exclude_slot, where_slot) = (next(), next(), next());
+                let markets_span = markets_slot.as_ref().map_or(span, |s| s.1);
+                let exclude_span = exclude_slot.as_ref().map_or(span, |s| s.1);
+                let markets_text = self.text_arg(f, "markets", markets_slot)?.unwrap_or_else(|| "kospi+kosdaq".into());
+                let exclude_text = self.text_arg(f, "exclude", exclude_slot)?.unwrap_or_else(|| "etf,spac".into());
+                let mut markets = Vec::new();
+                for part in markets_text.split('+').map(str::trim).filter(|p| !p.is_empty()) {
+                    if !builtins::UNIVERSE_MARKETS.contains(&part) {
+                        return self.fail(markets_span, Category::Invalid, format!("`universe`의 `markets`는 \"kospi\", \"kosdaq\"을 `+`로 잇습니다: \"{part}\""));
+                    }
+                    if !markets.iter().any(|m| m == part) {
+                        markets.push(part.to_string());
+                    }
+                }
+                if markets.is_empty() {
+                    return self.fail(markets_span, Category::Invalid, "`universe`의 `markets`가 비었습니다. \"kospi+kosdaq\"처럼 씁니다.");
+                }
+                let mut exclude = Vec::new();
+                for part in exclude_text.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+                    if builtins::STATUS_KINDS.contains(&part) {
+                        return self.fail(exclude_span, Category::Blocked(Blocked::Lookahead), format!("미래참조입니다. `{part}`는 오늘 지정된 상태라 과거 날짜의 종목을 거르는 데 쓸 수 없습니다. 종목 종류(etf, etn, spac, reit, preferred, infrastructure, mutual_fund)만 거릅니다."));
+                    }
+                    if !builtins::UNIVERSE_KINDS.contains(&part) {
+                        return self.fail(exclude_span, Category::Invalid, format!("`universe`의 `exclude`는 etf, etn, spac, reit, preferred, infrastructure, mutual_fund를 쉼표로 잇습니다: \"{part}\""));
+                    }
+                    if !exclude.iter().any(|k| k == part) {
+                        exclude.push(part.to_string());
+                    }
+                }
+                let filter = match where_slot {
+                    None => None,
+                    Some(slot) => {
+                        let id = self.condition(f, "where", slot.clone())?;
+                        if self.graph.depends_on_cross(id) {
+                            return self.fail(slot.1, Category::Invalid, "`universe`의 `where`에는 횡단면 순위를 쓸 수 없습니다. 순위가 대상 종목을 정하는 이 조건에 달리기 때문입니다.");
+                        }
+                        Some(id)
+                    }
+                };
+                Ok(Action::Universe { markets, exclude, filter })
             }
             StrategyFunction::Plot => {
                 let (x_slot, label_slot) = (next(), next());
