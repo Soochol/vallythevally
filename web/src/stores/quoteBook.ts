@@ -185,11 +185,14 @@ export class QuoteBook {
         if (!sameVenue()) return;
         const primed = new Set(union(this.primes));
         const missing = page.symbols.filter((c) => primed.has(c) && this.needsPrime(c));
+        const retried = new Set(missing);
+        for (const code of page.symbols) if (!retried.has(code)) asked.delete(code);
         if (missing.length > 0) this.loadPrimed(missing, failures + 1);
       }, retryDelay(failures, e));
       return;
     }
     if (!sameVenue()) return;
+    for (const code of page.symbols) if (this.entries.has(code)) asked.delete(code);
     for (const q of quotes) {
       if (this.needsPrime(q.symbol)) this.put(q.symbol, { quote: q, limited: false, stale: true });
     }

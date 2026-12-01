@@ -738,6 +738,42 @@ describe("QuoteBook", () => {
       expect(fetches.map((f) => f.symbols)).toEqual([["000660"], ["000660"], ["000660"], ["005930"]]);
     });
 
+    test("재시도를 기다리는 동안 prime이 풀렸다가 다시 잡히면 비어 있는 종목을 다시 묻는다", async () => {
+      const { book, fetches, price } = setup();
+      const release = book.prime(["000660"]);
+      await settle();
+      fetches[0]!.reject(new ApiRequestError("network", "서버에 연결하지 못했습니다"));
+      release();
+      await vi.advanceTimersByTimeAsync(1_000);
+      book.prime(["000660"]);
+      await settle();
+      expect(fetches).toHaveLength(2);
+      fetches[1]!.resolve([quote("000660", 180_000, "polled")]);
+      await settle();
+      expect(price("000660")).toBe(180_000);
+    });
+
+    test("lease 중이라 버린 prime 응답의 종목은 lease 응답 전에 범위를 벗어나면 다시 prime한다", async () => {
+      const { book, fetches, price } = setup();
+      book.prime(["005930", "000660", "035420"]);
+      let release = book.lease(["005930"]);
+      await settle();
+      release();
+      release = book.lease(["000660"]);
+      await settle();
+      fetches[1]!.resolve([quote("000660", 180_000, "polled"), quote("035420", 200_000, "polled")]);
+      await settle();
+      release();
+      book.lease(["035420"]);
+      await settle();
+      fetches[2]!.resolve([quote("000660", 181_000, "polled")]);
+      await settle();
+      expect(fetches.map((f) => f.symbols).at(-1)).toEqual(["000660"]);
+      fetches.at(-1)!.resolve([quote("000660", 182_000, "polled")]);
+      await settle();
+      expect(price("000660")).toBe(182_000);
+    });
+
     test("풀린 prime은 다음 거래소 변경에서 다시 부르지 않는다", async () => {
       const { book, fetches } = setup();
       const release = book.prime(["000660"]);
