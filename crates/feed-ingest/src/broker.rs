@@ -5,11 +5,12 @@ use contract::{Broker, SymbolCode};
 use contract::feed::{BookLevel, BookState, ExpectedFill, FeedChannel, FeedVenue, MinuteBar, MinuteBars, PrintVenue, TradePrint, TradeSide};
 use contract::ingest::{DemandKey, MarketData};
 use domain::{KstTime, Period, Price, Symbol, TimeOfDay, Venue, Volume};
-use server::market_source::stream::{self, DesiredFeeds, Exchange, MarketStream, StreamEvent, StreamKind};
+use server::market_source::stream::{self, BookSnapshot, DesiredFeeds, Exchange, MarketStream, StreamEvent, StreamKind};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::engine::{BlockReason, KeySession, SessionEvent};
+use crate::expected::{ExpectedCarry, NxtListing};
 use crate::pool::KeyName;
 
 fn domain_venue(venue: FeedVenue) -> Venue {
@@ -72,6 +73,19 @@ fn levels(levels: &[Option<stream::BookLevel>]) -> Vec<BookLevel> {
     levels.iter().flatten().map(|level| BookLevel { price: won(level.price), quantity: level.qty.0 }).collect()
 }
 
+fn book_data(book: &BookSnapshot, received_at: KstTime) -> Option<MarketData> {
+    let symbol = code(book.symbol)?;
+    let state = BookState {
+        at_ms: at_ms(received_at, book.hhmmss),
+        asks: levels(&book.asks),
+        bids: levels(&book.bids),
+        total_ask_quantity: book.total_ask_qty.0,
+        total_bid_quantity: book.total_bid_qty.0,
+        expected: book.expected.map(|expected| ExpectedFill { price: won(expected.price), quantity: expected.qty.0 }),
+    };
+    Some(MarketData::Book { symbol, venue: feed_venue(book.venue), state })
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct BarWants(Arc<Mutex<WantedBars>>);
 
@@ -112,6 +126,7 @@ struct BarCursor {
 pub struct Normalizer {
     wants: BarWants,
     bars: HashMap<(SymbolCode, FeedVenue), BarCursor>,
+    carry: ExpectedCarry,
 }
 
 fn add_print(bar: &mut MinuteBar, print: TradePrint) {
@@ -122,8 +137,8 @@ fn add_print(bar: &mut MinuteBar, print: TradePrint) {
 }
 
 impl Normalizer {
-    pub fn new(wants: BarWants) -> Normalizer {
-        Normalizer { wants, bars: HashMap::new() }
+    pub fn new(wants: BarWants, listing: NxtListing) -> Normalizer {
+        Normalizer { wants, bars: HashMap::new(), carry: ExpectedCarry::new(listing) }
     }
 
     fn bar(&mut self, symbol: &SymbolCode, venue: FeedVenue, at: KstTime, print: TradePrint) -> Option<MarketData> {
@@ -173,6 +188,9 @@ impl Normalizer {
                     None => (None, PrintVenue::Unknown),
                 };
                 let print = TradePrint { at_ms: at_ms(received_at, tick.hhmmss), price: won(tick.price), quantity: shares(tick.qty), side, venue: print_venue };
+                if let Symbol::Stock(stock) = tick.symbol {
+                    self.carry.on_tick(stock, tick.exchange, KstTime::from_kst_civil(received_at.kst_date(), tick.hhmmss));
+                }
                 let mut out = Vec::new();
                 for venue in std::iter::once(FeedVenue::Combined).chain(exchange) {
                     out.push(SessionEvent::Data(MarketData::Trades { symbol: symbol.clone(), venue, prints: vec![print] }));
@@ -183,16 +201,13 @@ impl Normalizer {
                 out
             }
             StreamEvent::Book { book, received_at } => {
-                let Some(symbol) = code(book.symbol) else { return Vec::new() };
-                let state = BookState {
-                    at_ms: at_ms(received_at, book.hhmmss),
-                    asks: levels(&book.asks),
-                    bids: levels(&book.bids),
-                    total_ask_quantity: book.total_ask_qty.0,
-                    total_bid_quantity: book.total_bid_qty.0,
-                    expected: book.expected.map(|expected| ExpectedFill { price: won(expected.price), quantity: expected.qty.0 }),
-                };
-                vec![SessionEvent::Data(MarketData::Book { symbol, venue: feed_venue(book.venue), state })]
+                let resolved = self.carry.on_book(&book, received_at);
+                book_data(&resolved, received_at).map(SessionEvent::Data).into_iter().collect()
+            }
+            StreamEvent::Expected { quote, received_at } => self.carry.on_expected(&quote, received_at).iter().filter_map(|(book, at)| book_data(book, *at)).map(SessionEvent::Data).collect(),
+            StreamEvent::Vi { signal, received_at } => {
+                self.carry.on_vi(&signal, received_at);
+                Vec::new()
             }
             StreamEvent::Live { .. } => {
                 self.bars.clear();
@@ -229,9 +244,9 @@ impl<S: MarketStream> KeySession for StreamSession<S> {
     }
 }
 
-pub fn forward(name: KeyName, mut stream_events: mpsc::Receiver<StreamEvent>, events: mpsc::Sender<(KeyName, SessionEvent)>, wants: BarWants) -> JoinHandle<()> {
+pub fn forward(name: KeyName, mut stream_events: mpsc::Receiver<StreamEvent>, events: mpsc::Sender<(KeyName, SessionEvent)>, wants: BarWants, listing: NxtListing) -> JoinHandle<()> {
     tokio::spawn(async move {
-        let mut normalizer = Normalizer::new(wants);
+        let mut normalizer = Normalizer::new(wants, listing);
         while let Some(event) = stream_events.recv().await {
             for normalized in normalizer.push(event) {
                 if events.send((name.clone(), normalized)).await.is_err() {

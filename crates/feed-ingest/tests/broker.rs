@@ -6,6 +6,7 @@ use contract::feed::{BookLevel, BookState, ExpectedFill, FeedChannel, FeedVenue,
 use contract::ingest::{DemandKey, HubDemand, HubId, IngestEvent, MarketData};
 use domain::{KstDate, KstTime, Price, Symbol, TimeOfDay, Venue, Volume};
 use feed_ingest::broker::{BarWants, Normalizer, StreamSession, desired_feeds, forward, serves};
+use feed_ingest::expected::NxtListing;
 use feed_ingest::{BlockReason, IngestCommand, IngestConfig, KeyName, KeyRole, KeySession, KeySpec, SessionEvent, SessionFactory, spawn};
 use server::kiwoom::stream::KiwoomSeats;
 use server::market_source::stream::{self, BookSnapshot, DesiredFeeds, Exchange, ExpectedTrade, MarketStream, RealTick, SeatRules, StreamEvent, StreamKind};
@@ -72,7 +73,7 @@ fn ticks_are_parsed_once_into_combined_and_exchange_prints_that_name_their_venue
 fn wanting(keys: &[(&str, FeedVenue)]) -> (BarWants, Normalizer) {
     let wants = BarWants::default();
     wants.replace(&keys.iter().map(|(symbol, venue)| DemandKey { symbol: code(symbol), channel: FeedChannel::Bars, venue: *venue }).collect());
-    (wants.clone(), Normalizer::new(wants))
+    (wants.clone(), Normalizer::new(wants, NxtListing::default()))
 }
 
 fn bar_of(events: &[SessionEvent], venue: FeedVenue) -> MinuteBars {
@@ -209,7 +210,7 @@ impl SessionFactory for BrokerFactory {
         let desired = watch::channel(DesiredFeeds::new()).0;
         self.lanes.lock().unwrap().push((key.name.clone(), stream_tx, desired.subscribe()));
         let wants = BarWants::default();
-        forward(key.name.clone(), stream_rx, events, wants.clone());
+        forward(key.name.clone(), stream_rx, events, wants.clone(), NxtListing::default());
         Box::new(StreamSession::new(Recording { desired }, wants))
     }
 
@@ -276,8 +277,107 @@ fn brokers_serve_only_what_they_can_deliver() {
 async fn a_stream_that_ends_silently_is_treated_as_disconnected() {
     let (stream_tx, stream_rx) = mpsc::channel(4);
     let (events, mut received) = mpsc::channel(4);
-    let task = forward(KeyName("live".into()), stream_rx, events, BarWants::default());
+    let task = forward(KeyName("live".into()), stream_rx, events, BarWants::default(), NxtListing::default());
     drop(stream_tx);
     task.await.unwrap();
     assert_eq!(received.recv().await, Some((KeyName("live".into()), SessionEvent::Blocked(BlockReason::Disconnected))));
+}
+
+fn kst(h: u32, m: u32, sec: u32) -> KstTime {
+    KstTime::from_kst_civil(KstDate::new(2026, 11, 30).unwrap(), TimeOfDay::hms(h, m, sec).unwrap())
+}
+
+fn won_price(won: u64) -> Price {
+    Price::from_centi(won * 100).unwrap()
+}
+
+fn plain_book(venue: Venue, (h, m, sec): (u32, u32, u32), expected: Option<(u64, u64)>) -> StreamEvent {
+    let mut asks = [None; stream::BOOK_DEPTH];
+    asks[0] = Some(stream::BookLevel { price: won_price(71_600), qty: Volume(10) });
+    StreamEvent::Book {
+        book: Box::new(BookSnapshot {
+            symbol: Symbol::parse("005930").unwrap(),
+            venue,
+            hhmmss: TimeOfDay::hms(h, m, sec).unwrap(),
+            asks,
+            bids: [None; stream::BOOK_DEPTH],
+            total_ask_qty: Volume(10),
+            total_bid_qty: Volume(0),
+            expected: expected.map(|(won, qty)| ExpectedTrade { price: won_price(won), qty: Volume(qty) }),
+        }),
+        received_at: kst(h, m, sec),
+    }
+}
+
+fn expected_quote((h, m, sec): (u32, u32, u32), won: u64, qty: u64) -> StreamEvent {
+    StreamEvent::Expected {
+        quote: stream::ExpectedQuote { symbol: Symbol::parse("005930").unwrap(), hhmmss: TimeOfDay::hms(h, m, sec).unwrap(), price: won_price(won), change_centi: 0, expected_qty: Volume(qty) },
+        received_at: kst(h, m, sec),
+    }
+}
+
+fn books(events: &[SessionEvent]) -> Vec<(FeedVenue, i64, Option<ExpectedFill>)> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            SessionEvent::Data(MarketData::Book { venue, state, .. }) => Some((*venue, state.at_ms, state.expected)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn ms(h: u32, m: u32, sec: u32) -> i64 {
+    kst(h, m, sec).unix() * 1000
+}
+
+#[test]
+fn an_auction_expected_fill_refreshes_the_last_book_and_carries_into_later_books_until_the_auction_ends() {
+    let mut normalizer = Normalizer::default();
+    assert_eq!(books(&normalizer.push(plain_book(Venue::Krx, (8, 55, 0), None))), vec![(FeedVenue::Krx, ms(8, 55, 0), None)]);
+    let fill = Some(ExpectedFill { price: 71_500, quantity: 40 });
+    assert_eq!(books(&normalizer.push(expected_quote((8, 55, 5), 71_500, 40))), vec![(FeedVenue::Krx, ms(8, 55, 5), fill)], "책이 있는 칸만 다시 보낸다");
+    assert_eq!(books(&normalizer.push(plain_book(Venue::Krx, (8, 55, 10), None))), vec![(FeedVenue::Krx, ms(8, 55, 10), fill)]);
+    assert_eq!(books(&normalizer.push(plain_book(Venue::Combined, (8, 55, 11), None))), vec![(FeedVenue::Combined, ms(8, 55, 11), fill)], "NXT가 아니면 통합 칸도 같은 예상 체결을 쓴다");
+    assert_eq!(books(&normalizer.push(plain_book(Venue::Krx, (9, 0, 5), None))), vec![(FeedVenue::Krx, ms(9, 0, 5), None)], "동시호가가 끝나면 잇지 않는다");
+    assert_eq!(books(&normalizer.push(plain_book(Venue::Nxt, (8, 55, 20), None))), vec![(FeedVenue::Nxt, ms(8, 55, 20), None)]);
+}
+
+#[test]
+fn during_a_vi_the_book_expected_fill_carries_until_the_vi_is_released() {
+    let mut normalizer = Normalizer::default();
+    let alert = |released: Option<TimeOfDay>| server::market_source::vi::ViAlert {
+        code: domain::StockCode::parse("005930").unwrap(),
+        market: server::market_source::vi::ViMarket::Krx,
+        direction: None,
+        trigger_price: None,
+        static_base: None,
+        triggered: TimeOfDay::hms(10, 0, 0).unwrap(),
+        released,
+    };
+    assert!(normalizer.push(StreamEvent::Vi { signal: server::market_source::vi::ViSignal::Alert(alert(None)), received_at: kst(10, 0, 1) }).is_empty());
+    let fill = Some(ExpectedFill { price: 72_000, quantity: 7 });
+    assert_eq!(books(&normalizer.push(plain_book(Venue::Krx, (10, 0, 2), Some((72_000, 7))))), vec![(FeedVenue::Krx, ms(10, 0, 2), fill)]);
+    assert_eq!(books(&normalizer.push(plain_book(Venue::Krx, (10, 0, 3), None))), vec![(FeedVenue::Krx, ms(10, 0, 3), fill)]);
+    normalizer.push(StreamEvent::Vi { signal: server::market_source::vi::ViSignal::Alert(alert(TimeOfDay::hms(10, 2, 0))), received_at: kst(10, 2, 0) });
+    assert_eq!(books(&normalizer.push(plain_book(Venue::Krx, (10, 2, 1), None))), vec![(FeedVenue::Krx, ms(10, 2, 1), None)]);
+}
+
+#[test]
+fn outside_an_auction_or_vi_a_book_expected_fill_is_not_carried() {
+    let mut normalizer = Normalizer::default();
+    normalizer.push(plain_book(Venue::Krx, (10, 0, 2), Some((72_000, 7))));
+    assert_eq!(books(&normalizer.push(plain_book(Venue::Krx, (10, 0, 3), None))), vec![(FeedVenue::Krx, ms(10, 0, 3), None)]);
+    assert!(books(&normalizer.push(expected_quote((10, 0, 4), 72_000, 7))).iter().all(|(venue, _, _)| *venue == FeedVenue::Krx));
+}
+
+#[test]
+fn an_nxt_listed_symbol_sends_the_after_market_expected_fill_to_its_nxt_book() {
+    let listing = NxtListing::default();
+    listing.replace([domain::StockCode::parse("005930").unwrap()]);
+    let mut normalizer = Normalizer::new(BarWants::default(), listing);
+    normalizer.push(plain_book(Venue::Nxt, (15, 32, 0), None));
+    normalizer.push(plain_book(Venue::Krx, (15, 32, 0), None));
+    let fill = Some(ExpectedFill { price: 70_900, quantity: 3 });
+    assert_eq!(books(&normalizer.push(expected_quote((15, 32, 5), 70_900, 3))), vec![(FeedVenue::Nxt, ms(15, 32, 5), fill)]);
+    assert_eq!(books(&normalizer.push(plain_book(Venue::Nxt, (15, 32, 9), None))), vec![(FeedVenue::Nxt, ms(15, 32, 9), fill)]);
 }
