@@ -72,6 +72,7 @@ impl GatewaySecret {
         input.push(key.broker.wire());
         push_text(&mut input, key.app_key.expose());
         push_text(&mut input, key.app_secret.expose());
+        push_text(&mut input, key.hts_id.as_deref().unwrap_or(""));
         KeyDigest(self.mac(input))
     }
 }

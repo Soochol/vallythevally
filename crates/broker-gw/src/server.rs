@@ -18,6 +18,7 @@ use crate::cell::{Cell, ConnectError, connect};
 use crate::envelope::{EnvelopeRejection, GatewayKey, OnceSet, ReplayGuard, open_keys, seal_tokens};
 use crate::lease::LeaseTable;
 use crate::tenant::TenantCtx;
+use crate::audit::{AuditSink, NoAudit};
 use crate::watch::{AccountSocket, NoAccountSocket};
 
 pub const MAX_ENVELOPE_BODY_BYTES: usize = 32 * 1024;
@@ -55,17 +56,23 @@ pub struct Gateway<L: LeaseTable, B: BrokerPort, N: Now> {
     replay: ReplayGuard,
     tickets: OnceSet<TicketId>,
     socket: Arc<dyn AccountSocket>,
+    audit: Arc<dyn AuditSink>,
     config: GatewayConfig,
     now: N,
 }
 
 impl<L: LeaseTable, B: BrokerPort, N: Now> Gateway<L, B, N> {
     pub fn new(cell: Cell<L>, broker: B, key: GatewayKey, config: GatewayConfig, now: N) -> Gateway<L, B, N> {
-        Gateway { cell: Arc::new(Mutex::new(cell)), broker, key, replay: ReplayGuard::default(), tickets: OnceSet::default(), socket: Arc::new(NoAccountSocket), config, now }
+        Gateway { cell: Arc::new(Mutex::new(cell)), broker, key, replay: ReplayGuard::default(), tickets: OnceSet::default(), socket: Arc::new(NoAccountSocket), audit: Arc::new(NoAudit), config, now }
     }
 
     pub fn with_account_socket(mut self, socket: Arc<dyn AccountSocket>) -> Gateway<L, B, N> {
         self.socket = socket;
+        self
+    }
+
+    pub fn with_audit(mut self, audit: Arc<dyn AuditSink>) -> Gateway<L, B, N> {
+        self.audit = audit;
         self
     }
 
@@ -234,7 +241,7 @@ async fn serve_account<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 's
             while let Some(request) = pending.recv().await {
                 let detaching = matches!(request.call, GatewayCall::Detach);
                 let now = || gateway.now.now_ms();
-                let response = crate::desk::handle(&gateway.cell, &gateway.broker, &gateway.socket, &ctx, request, &now).await;
+                let response = crate::desk::handle(&gateway.cell, &gateway.broker, &gateway.socket, gateway.audit.as_ref(), &ctx, request, &now).await;
                 if answered.send((response, detaching)).await.is_err() {
                     break;
                 }

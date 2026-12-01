@@ -9,7 +9,7 @@ use crate::device::DeviceKeyFingerprint;
 use crate::envelope::BrokerKeyFingerprint;
 use crate::gateway::{GatewayErrorCode, IdempotencyKey, OrderCommand, OrderNo};
 use crate::session::LoginProvider;
-use crate::ticket::Audience;
+use crate::ticket::{AccountId, Audience};
 use crate::wire::base64url_bytes;
 
 pub const MAX_AUDIT_PAGE: usize = 500;
@@ -52,6 +52,23 @@ pub enum OrderAuditResult {
     Accepted { order_no: OrderNo },
     Duplicate,
     Refused { code: GatewayErrorCode },
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GatewayAuditRecord {
+    pub account: AccountId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_key: Option<DeviceKeyFingerprint>,
+    pub at_ms: i64,
+    pub event: AuditEvent,
+}
+
+impl GatewayAuditRecord {
+    pub fn from_gateway(&self) -> bool {
+        matches!(self.event, AuditEvent::BrokerConnected { .. } | AuditEvent::BrokerDisconnected { .. } | AuditEvent::OrderSwitch { .. } | AuditEvent::OrderIntent { .. } | AuditEvent::OrderResult { .. })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

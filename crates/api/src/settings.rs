@@ -92,6 +92,7 @@ impl Settings {
             cells,
             max_accounts: number("TIKK_API_MAX_ACCOUNTS", DEFAULT_MAX_ACCOUNTS)?,
             pending_login_limit: number("TIKK_API_PENDING_LOGIN_LIMIT", DEFAULT_PENDING_LOGIN_LIMIT)?,
+            internal_token: std::env::var("TIKK_API_INTERNAL_TOKEN").ok().filter(|value| !value.is_empty()).map(|value| crate::config::parse_internal_token(&value)).transpose()?,
             vault_origin: std::env::var("TIKK_API_VAULT_ORIGIN").ok().filter(|value| !value.is_empty()).map(|value| crate::config::parse_vault_origin(&value)).transpose()?,
         };
         Ok(Self { bind, store, ticket_seed, config })

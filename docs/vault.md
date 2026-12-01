@@ -5,7 +5,7 @@
 ## 흐름
 
 1. 앱 화면은 문서에 `<meta name="tikk-vault" content="https://vault.tikk.trading/vault.html">`가 있을 때만 시스템 설정의 "증권사 · 계좌" 자리에 금고 iframe과 "게이트웨이에 연결" 단추를 보인다. 없으면 지금 화면 그대로다.
-2. 사용자는 iframe 안(금고 출처)에서 증권사, 키 이름, 앱키, 시크릿을 넣는다. 금고는 `extractable: false` AES-GCM-256 키로 감싸 금고 출처의 IndexedDB(`tikk-vault`)에 둔다.
+2. 사용자는 iframe 안(금고 출처)에서 증권사, 키 이름, 앱키, 시크릿을 넣는다. 한국투자 키는 체결통보용 HTS ID(영문·숫자 16자 이하)를 선택으로 넣는다. 금고는 `extractable: false` AES-GCM-256 키로 감싸 금고 출처의 IndexedDB(`tikk-vault`)에 둔다.
 3. "연결"을 누르면 앱 화면이 기기 서명으로 `gw` 입장권을 받아 금고에 `connect` 명령으로 넘긴다. 입장권은 60초짜리이고 비밀값이 아니다.
 4. 금고는 다음 순서로 키를 보낸다.
    1. 같은 사이트의 `api`에 사용자 쿠키로 `GET {앱 출처}/v1/session`을 묻는다. 세션 계정이 입장권의 계정과 다르면 키를 보내지 않는다(`account_mismatch`). 로그인 상태를 모르면 보내지 않는다(`not_signed_in`). 앱 출처의 스크립트가 공격자 계정의 입장권을 넘겨 사용자의 키를 공격자 Actor로 보내는 길을 막는다. `api`는 `TIKK_API_VAULT_ORIGIN`으로 정한 금고 출처에만 이 응답의 자격 증명 CORS를 연다.

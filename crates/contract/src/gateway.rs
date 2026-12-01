@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::device::DeviceSignature;
+use crate::device::{DevicePublicKey, DeviceSignature};
 use crate::{Broker, DecodeError, SymbolCode};
 
 pub const IDEMPOTENCY_KEY_BYTES: std::ops::RangeInclusive<usize> = 16..=64;
@@ -165,6 +165,8 @@ impl OrderCommand {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export, export_to = "contract/")]
 pub struct SignedOrder {
+    #[ts(type = "string")]
+    pub device_key: DevicePublicKey,
     pub command: OrderCommand,
     pub idempotency_key: IdempotencyKey,
     #[ts(type = "number")]
@@ -183,6 +185,8 @@ impl SignedOrder {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export, export_to = "contract/")]
 pub struct SignedOrderSwitch {
+    #[ts(type = "string")]
+    pub device_key: DevicePublicKey,
     pub enabled: bool,
     #[ts(type = "number")]
     pub signed_at_ms: i64,

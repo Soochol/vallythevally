@@ -1,8 +1,6 @@
 # 게이트웨이 셀(broker-gw)
 
-그린필드 멀티유저 구조([ADR 0060](adr/0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md))의 계좌·주문 평면이다. 코드는 `crates/broker-gw`, 계약 타입은 `crates/contract/src/gateway.rs`와 `envelope.rs`다. 셀, `TenantCtx`, **테넌트 Actor**의 수명, **키 임대**, TR별 한도 창, 키 봉투 입구가 들어 있다. 금고 쪽은 [금고 출처](vault.md)다. 다음 PR이 이렇게 채운다.
-
-- PR 12: 주문
+그린필드 멀티유저 구조([ADR 0060](adr/0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md))의 계좌·주문 평면이다. 코드는 `crates/broker-gw`, 계약 타입은 `crates/contract/src/gateway.rs`와 `envelope.rs`다. 셀, `TenantCtx`, **테넌트 Actor**의 수명, **키 임대**, TR별 한도 창, 키 봉투 입구가 들어 있다. 금고 쪽은 [금고 출처](vault.md)다. 웹 쪽 계좌 WSS와 기존 계좌·주문 창 연결은 PR 12 뒤 별도 PR이다.
 
 ## 입구(`server.rs`)
 
@@ -111,7 +109,44 @@
 - 감시는 Actor에 묶인다. `unwatch_account`, Actor 교체·만료·회수 때 작업을 끝낸다. 같은 계좌를 두 번 감시해도 연결은 하나다. 로그인이 막혀 끝난 감시는 다음 `watch_account`가 새로 시작한다. 감시를 시작하기 직전에 그 키가 아직 Actor에 있는지 다시 본다.
 - 연결 10초(`CONNECT_TIMEOUT`), 무응답 90초(`IDLE_TIMEOUT`)가 지나면 끊고 다시 붙는다.
 - 계좌 WSS 연결마다 요청은 별도 작업에서 차례로 처리하므로, 느린 조회가 그 연결의 이벤트 전달을 막지 않는다. Actor가 끝나면(다른 탭의 `detach`, 회수, 만료) 남은 연결은 `ConnectRejected{not_connected}` 뒤 `4404`로 닫힌다.
-- 한투 체결통보(`H0STCNI0`)는 구독 키로 HTS ID가 필요하다. 지금 키 묶음에 그 칸이 없어 `unsupported`로 답한다.
+- 한투는 체결통보 `H0STCNI0`을 그 키의 HTS ID(`BrokerKey.htsId`, 금고에서 넣는 선택 칸)로 구독한다. 순서는 다음과 같다.
+  1. 접속키(`/oauth2/Approval`)를 발급받는다.
+  2. 한투 웹소켓에 구독 요청을 보낸다.
+  3. 응답의 `key`·`iv`로 AES-256-CBC 복호기를 만든다.
+  4. `1|H0STCNI0|건수|암호문` 프레임을 풀어 그 계좌의 통보만 `OrderChanged`로 보낸다.
+
+  통보의 계좌 칸이 8자리면 계좌번호 앞 8자리(CANO)와 견준다. 그래서 같은 CANO의 다른 상품 계좌 통보가 섞일 수 있다(같은 테넌트 안). 통보의 계좌 칸 형식은 실측하지 않았다. 복호와 통보 읽기는 서버의 `kis::notice`(`NoticeCipher`, `read_notices`)를 쓴다. HTS ID가 없으면 `invalid_keys`, 등록이 인증 문제로 거절되면(`OPSP8996` 포함) 멈춘다.
+
+## 주문(`order.rs`)
+
+계좌 WSS의 `order`와 `order_switch` 요청이다.
+
+- **기기 서명**:
+  - 서명 주문과 스위치 요청에는 기기 공개키(`deviceKey`)가 실린다. 게이트웨이는 그 키의 SHA-256 지문이 입장권에 실린 기기 키 지문과 같은지 먼저 본다. 게이트웨이는 지문만 알고 공개키는 모르기 때문이다.
+  - 그다음 서명 시각이 30초 안인지 보고(`stale_signature`), 서명을 검증한다(`bad_signature`).
+  - 여기서 걸리면 증권사로 한 번도 나가지 않고 감사 기록도 남지 않는다.
+- **주문 스위치**:
+  - Actor마다 기본은 꺼짐이다. 키 묶음이 바뀌어 Actor가 바뀌어도 꺼진 채로 시작한다.
+  - 스위치 서명 시각은 직전 것보다 늦어야 한다. 같은 서명을 다시 보내면 `stale_signature`다.
+  - 켜기는 감사 기록이 남아야 켜지고, 끄기는 감사 기록이 실패해도 끈다. 꺼져 있으면 새 주문은 `order_switch_off`이고 증권사로 0회 나간다.
+- **멱등 키**: 셀이 계정마다 주문 장부를 둔다. 장부에는 멱등 키 → 주문 내용과 결과(최근 10,000개), 마지막 스위치 서명 시각이 있다.
+  - 장부는 Actor와 따로 살아서, Actor가 바뀌거나 사라져도 남는다. 계정에 Actor가 없고 24시간 쓰이지 않은 장부만 지운다. 그래서 다시 연결한 뒤에도 같은 키는 다시 나가지 않고, 옛 스위치 서명도 다시 통하지 않는다.
+  - 같은 키에 같은 주문이면 증권사로 다시 보내지 않고 처음 결과를 `duplicate: true`로 돌려준다.
+  - 같은 키로 진행 중이면 그 결과를 기다린다. 같은 키에 다른 주문이면 `idempotency_conflict`다.
+- **감사**:
+  - 보내기 전에 `OrderIntent`를 `api`의 감사 로그에 남긴다. 남기지 못하면 보내지 않고(`broker_unavailable`) 그 키를 다시 쓸 수 있게 둔다.
+  - 보낸 뒤 `OrderResult`(`accepted`, `refused`, `unknown`, 중복이면 `duplicate`)를 남긴다.
+  - 기록은 `AuditSink`로 보낸다. 운영은 `HttpAudit`(`POST {api}/internal/v1/audit`, `TIKK_API_INTERNAL_TOKEN` Bearer)다. `api`는 게이트웨이가 남기는 사건(증권사 연결·해제, 주문 스위치, 주문 의도·결과)만 받는다.
+- **보내기**: 주문 우선순위로 한도 창을 지난다. 키움 주문 쓰기 네 TR은 한 창이고, 한투는 키 창 하나다.
+  - 키움: 매수 `kt10000`, 매도 `kt10001`, 정정 `kt10002`, 취소 `kt10003`.
+  - 한투: 현금 매수 `TTTC0012U`, 현금 매도 `TTTC0011U`, 정정·취소 `TTTC0013U`.
+  - 정정·취소는 미체결 조회(`ka10075`, `TTTC0084R`)로 원주문을 찾아 키움은 원주문의 거래소, 한투는 지점번호(`KRX_FWDG_ORD_ORGNO`)와 거래소를 싣는다. 취소 수량이 없으면 남은 수량 전부다. 원주문이 없으면 `business_rejected`, 시장가 정정은 `unsupported`이고, 둘 다 증권사로 보내지 않는다.
+- **다시 보내기**(ADR 0029의 "한 번만 보낸다"와 ADR 0035의 예외):
+  - 한도 초과 응답이면 창이 빌 때 같은 본문을 최대 두 번 더 보낸다(`ORDER_RATE_LIMIT_RESENDS`).
+  - 전송 실패나 시간 초과처럼 결과를 모르면 다시 보내지 않고 `unknown`과 `manualActionRequired: true`로 답한다. 증권사 응답이 5xx이거나 읽을 수 없는 것(키움 `Transient`·`Protocol`·`Unknown`, 한투 `Unknown`)도 같다. 같은 키로 다시 와도 다시 보내지 않는다.
+  - 계좌 WSS가 끊겨 요청 작업이 중간에 멈추면 결과를 가린다. 보내기 전이면 장부에서 지워 그 키를 다시 쓸 수 있게 하고, 보내기 시작한 뒤면 `unknown`으로 닫는다.
+- **한투 키 고르기**: 키가 여럿이면 그 계좌로 조회에 성공해 확인된 키에만 주문과 체결통보 구독을 보낸다. 한투 키가 하나면 그 키로 보낸다.
+- **운영 연결**: `Gateway`의 기본 감사 저장소는 `NoAudit`(늘 실패)이다. 그래서 바이너리가 `with_audit(HttpAudit)`를 연결하기 전에는 스위치를 켤 수 없다(PR 15).
 
 ## 디스크와 로그
 

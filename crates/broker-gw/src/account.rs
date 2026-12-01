@@ -174,6 +174,12 @@ struct KiwoomOpenOrderRow {
     trde_tp: String,
     #[serde(default)]
     tm: String,
+    #[serde(default)]
+    stex_tp: String,
+    #[serde(default)]
+    stex_tp_txt: String,
+    #[serde(default)]
+    sor_yn: String,
 }
 
 pub fn kiwoom_open_orders(pages: &[KiwoomOpenOrdersPage], account: &BrokerAccountNo, now_ms: i64) -> Result<Vec<OpenOrder>, Unreadable> {
@@ -281,6 +287,10 @@ struct KisOpenOrderRow {
     sll_buy_dvsn_cd: String,
     #[serde(default)]
     ord_dvsn_cd: String,
+    #[serde(default)]
+    ord_gno_brno: String,
+    #[serde(default)]
+    excg_id_dvsn_cd: String,
 }
 
 pub fn kis_open_orders(pages: &[KisOpenOrdersPage], now_ms: i64) -> Result<Vec<OpenOrder>, Unreadable> {
@@ -308,4 +318,78 @@ pub fn kis_account_parts(account: &BrokerAccountNo) -> Result<KisAccountParts, U
         return Err(Unreadable("한투 계좌번호는 숫자 10자리다"));
     }
     Ok(KisAccountParts { cano: digits[..8].to_owned(), product: digits[8..].to_owned() })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrderOrigin {
+    pub order_no: OrderNo,
+    pub symbol: SymbolCode,
+    pub remaining: u32,
+    pub route: &'static str,
+    pub branch: Option<String>,
+}
+
+fn kiwoom_route(row: &KiwoomOpenOrderRow) -> Result<&'static str, Unreadable> {
+    if row.sor_yn.trim() == "Y" {
+        return Ok("SOR");
+    }
+    for label in [row.stex_tp.trim(), row.stex_tp_txt.trim()] {
+        match label {
+            "0" | "통합" | "SOR" => return Ok("SOR"),
+            "1" | "KRX" => return Ok("KRX"),
+            "2" | "NXT" => return Ok("NXT"),
+            _ => {}
+        }
+    }
+    Err(Unreadable("거래소구분"))
+}
+
+pub fn kiwoom_order_origins(pages: &[KiwoomOpenOrdersPage]) -> Result<Vec<OrderOrigin>, Unreadable> {
+    pages.iter().flat_map(|page| &page.oso).map(|row| Ok(OrderOrigin { order_no: order_no(&row.ord_no)?, symbol: stock_code(&row.stk_cd)?, remaining: small(unsigned(&row.oso_qty)?)?, route: kiwoom_route(row)?, branch: None })).collect()
+}
+
+pub fn kis_order_origins(pages: &[KisOpenOrdersPage]) -> Result<Vec<OrderOrigin>, Unreadable> {
+    pages
+        .iter()
+        .flat_map(|page| &page.output)
+        .map(|row| {
+            let route = match row.excg_id_dvsn_cd.trim() {
+                "NXT" => "NXT",
+                "SOR" => "SOR",
+                _ => "KRX",
+            };
+            let branch = Some(row.ord_gno_brno.trim().to_owned()).filter(|branch| !branch.is_empty()).ok_or(Unreadable("주문 지점"))?;
+            Ok(OrderOrigin { order_no: order_no(&row.odno)?, symbol: stock_code(&row.pdno)?, remaining: small(unsigned(&row.psbl_qty)?)?, route, branch: Some(branch) })
+        })
+        .collect()
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct KiwoomOrderAck {
+    #[serde(default)]
+    ord_no: String,
+}
+
+impl KiwoomOrderAck {
+    pub fn order_no(&self) -> Result<OrderNo, Unreadable> {
+        order_no(&self.ord_no)
+    }
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct KisOrderAck {
+    #[serde(default)]
+    output: KisOrderOutput,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct KisOrderOutput {
+    #[serde(default, rename = "ODNO", alias = "odno")]
+    odno: String,
+}
+
+impl KisOrderAck {
+    pub fn order_no(&self) -> Result<OrderNo, Unreadable> {
+        order_no(&self.output.odno)
+    }
 }
