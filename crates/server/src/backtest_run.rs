@@ -755,7 +755,7 @@ pub struct BacktestFromScreen {
 }
 
 pub fn routes() -> Router<Arc<AppState>> {
-    Router::new().route("/api/backtest/run", post(run)).route("/api/backtest/trace", post(run_trace)).route("/api/backtest/from-screen", post(from_screen)).route("/api/backtest/sweep", post(crate::backtest_sweep::sweep))
+    Router::new().route("/api/backtest/run", post(run)).route("/api/backtest/trace", post(run_trace)).route("/api/backtest/from-screen", post(from_screen)).route("/api/backtest/sweep", post(crate::backtest_sweep::sweep)).route("/api/backtest/vi", axum::routing::get(crate::backtest_vi::vi))
 }
 
 async fn from_screen(body: Body) -> Result<Json<BacktestFromScreen>, ApiFailure> {
@@ -973,7 +973,7 @@ pub(crate) mod tests {
             volume.extend(&c.volume);
             offsets.push(t.len() as u32);
         }
-        let columns = script_wasm::run::Columns { codes: &codes, offsets: &offsets, t: &t, open: &open, high: &high, low: &low, close: &close, volume: &volume };
+        let columns = script_wasm::run::Columns { codes: &codes, offsets: &offsets, t: &t, open: &open, high: &high, low: &low, close: &close, volume: &volume, vi_offsets: &[], vi: &[] };
         let browser = script_wasm::run::run(source, &[], &columns);
         assert_eq!(browser["kind"], "done", "{browser}");
         let browser = &browser["result"];

@@ -667,6 +667,10 @@ test("분봉 전략은 종목·기간 한도를 이유와 함께 막고, 분봉�
     asked.push(`${symbol} ${new URL(request.url()).searchParams.get("period")}`);
     return { body: minuteBars(symbol, request) };
   });
+  scenario.on("/api/backtest/vi", (request: Request) => {
+    const code = new URL(request.url()).searchParams.get("code")!;
+    return { body: { code, covered: code === "005930" ? ["2026-11-20", "2026-11-23"] : [], days: [] } };
+  });
   await page.goto("/backtest");
   await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
   const before = runs.length;
@@ -684,7 +688,9 @@ test("분봉 전략은 종목·기간 한도를 이유와 함께 막고, 분봉�
   const rows = panel.getByRole("list", { name: "종목별 진행률" }).getByRole("listitem");
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText("005930");
-  await expect(rows.nth(1)).toContainText("다 받음 · 1쪽 · 280봉");
+  await expect(rows.nth(0)).toContainText("다 받음 · 1쪽 · 280봉 · VI 기록 2일");
+  await expect(rows.nth(1)).toContainText("다 받음 · 1쪽 · 280봉 · VI 기록 0일");
+  await expect(panel.getByLabel("분봉 체결 규칙")).toContainText("VI 단일가 구간 봉에서는 체결하지 않고");
   await expect(page.getByRole("status").filter({ hasText: "60m" })).toContainText("2종목 · 60m");
   await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
   expect(asked).toEqual(["005930 60m", "000660 60m"]);

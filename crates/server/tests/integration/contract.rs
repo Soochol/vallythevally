@@ -488,6 +488,8 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<BacktestEquityPoint>(),
         generated::<BacktestBadge>(),
         generated::<BacktestBadgeKind>(),
+        generated::<server::backtest_vi::BacktestVi>(),
+        generated::<server::backtest_vi::BacktestViDay>(),
         generated::<BacktestExitReason>(),
         generated::<BacktestMetrics>(),
         generated::<BacktestMonth>(),
