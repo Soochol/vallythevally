@@ -336,14 +336,29 @@ pub struct SourceReads<'a> {
     pub source: &'a dyn MarketSource,
     pub symbols: &'a SymbolDirectory,
     pub clock: &'a Clock,
+    pub collected_directory_only: bool,
 }
 
 impl<'a> SourceReads<'a> {
     pub(crate) fn of(st: &'a AppState) -> SourceReads<'a> {
-        SourceReads { source: st.source.as_ref(), symbols: &st.symbols, clock: &st.clock }
+        SourceReads { source: st.source.as_ref(), symbols: &st.symbols, clock: &st.clock, collected_directory_only: false }
+    }
+
+    fn collected_directory(&self) -> Result<Arc<crate::symbols::Directory>, ApiFailure> {
+        self.symbols.updates().borrow().clone().ok_or_else(|| ApiFailure::new(api::ApiErrorCode::NotPrepared, "수집기가 아직 종목 사전을 만들지 않았습니다"))
+    }
+
+    pub(crate) async fn ready_directory(&self, failure: impl Fn(BarError) -> ApiFailure) -> Result<Arc<crate::symbols::Directory>, ApiFailure> {
+        if self.collected_directory_only {
+            return self.collected_directory();
+        }
+        self.symbols.ready(self.source).await.map_err(|e| failure(e.into()))
     }
 
     pub(crate) async fn directory(&self) -> Result<Arc<crate::symbols::Directory>, ApiFailure> {
+        if self.collected_directory_only {
+            return self.collected_directory();
+        }
         self.symbols.ready(self.source).await.map_err(|e| match e {
             NotReady::Source(e) => Lookup::Symbols.failure(e.into(), self.clock.now()),
             NotReady::Timeout => ApiFailure::list_not_ready(self.clock.now()),
@@ -439,7 +454,7 @@ pub(crate) async fn day_summary_from(reads: &SourceReads<'_>, code: &str, q: &Ha
     let venue = venue_param(q)?.unwrap_or(Venue::Combined);
     let failure = |e: BarError| Lookup::Quotes.failure(e, reads.clock.now());
     let nxt_enabled = match venue {
-        Venue::Nxt => reads.symbols.ready(reads.source).await.map_err(|e| failure(e.into()))?.get(Symbol::Stock(stock)).is_some_and(|info| info.nxt_enabled),
+        Venue::Nxt => reads.ready_directory(failure).await?.get(Symbol::Stock(stock)).is_some_and(|info| info.nxt_enabled),
         _ => false,
     };
     crate::quotes::day_summary(reads.source, stock, venue, nxt_enabled).await.map_err(failure)
@@ -571,7 +586,7 @@ pub(crate) async fn quotes_from(reads: &SourceReads<'_>, book: &crate::quotes::Q
             let loaded = reads.symbols.updates().borrow().clone();
             match loaded {
                 Some(directory) => Some(directory),
-                None => Some(reads.symbols.ready(reads.source).await.map_err(|e| failure(e.into()))?),
+                None => Some(reads.ready_directory(failure).await?),
             }
         }
         _ => None,

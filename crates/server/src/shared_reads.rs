@@ -308,7 +308,13 @@ impl crate::market_source::MarketSource for CollectedFirst {
 
 pub use crate::bars::BarService;
 
+pub const SHARED_TRADE_PAGES: usize = 3;
+pub const SHARED_TRADE_FRESH_SECS: i64 = 5;
+
+type TradeTapeKey = (String, Vec<(String, String)>);
+
 pub struct MarketReads {
+    trade_tapes: std::sync::Mutex<HashMap<TradeTapeKey, (domain::KstTime, crate::api::TradeTape)>>,
     source: std::sync::Arc<dyn crate::market_source::MarketSource>,
     rest: Option<crate::kiwoom::rest::KiwoomRest>,
     bars: std::sync::Arc<BarService>,
@@ -335,7 +341,7 @@ impl MarketReads {
         let collected_first: std::sync::Arc<dyn crate::market_source::MarketSource> = std::sync::Arc::new(CollectedFirst::new(source.clone(), shared.clone(), clock.clone()));
         let bars = std::sync::Arc::new(BarService::new(collected_first, symbols.clone(), clock.clone()));
         let quotes = crate::heatmap_board::QuoteCache::with_generation(crate::market_source::SourceGeneration::default());
-        MarketReads { source, rest, bars, quotes, themes: crate::kiwoom_themes::ThemeCache::default(), shared, symbols, clock }
+        MarketReads { trade_tapes: std::sync::Mutex::new(HashMap::new()), source, rest, bars, quotes, themes: crate::kiwoom_themes::ThemeCache::default(), shared, symbols, clock }
     }
 
     pub fn bars(&self) -> std::sync::Arc<BarService> {
@@ -343,7 +349,7 @@ impl MarketReads {
     }
 
     fn reads(&self) -> crate::http::SourceReads<'_> {
-        crate::http::SourceReads { source: self.source.as_ref(), symbols: &self.symbols, clock: &self.clock }
+        crate::http::SourceReads { source: self.source.as_ref(), symbols: &self.symbols, clock: &self.clock, collected_directory_only: true }
     }
 
     pub async fn bars_page(&self, query: &HashMap<String, String>) -> Result<Json<crate::api::BarsPage>, ApiFailure> {
@@ -374,7 +380,22 @@ impl MarketReads {
     }
 
     pub async fn trades(&self, code: &str, query: &HashMap<String, String>) -> Result<Json<crate::api::TradeTape>, ApiFailure> {
-        crate::intraday_feed::trades_from(&self.reads(), code, query).await.map(Json)
+        let mut capped = query.clone();
+        let pages = capped.get("pages").and_then(|raw| raw.parse::<usize>().ok()).map_or(SHARED_TRADE_PAGES, |pages| pages.min(SHARED_TRADE_PAGES));
+        capped.insert("pages".to_owned(), pages.to_string());
+        let mut key: Vec<(String, String)> = capped.iter().map(|(name, value)| (name.clone(), value.clone())).collect();
+        key.sort();
+        let key = (code.to_owned(), key);
+        let now = self.clock.now();
+        let fresh = |at: domain::KstTime| now.unix() - at.unix() < SHARED_TRADE_FRESH_SECS;
+        if let Some((_, tape)) = self.trade_tapes.lock().unwrap_or_else(|e| e.into_inner()).get(&key).filter(|(at, _)| fresh(*at)) {
+            return Ok(Json(tape.clone()));
+        }
+        let tape = crate::intraday_feed::trades_from(&self.reads(), code, &capped).await?;
+        let mut tapes = self.trade_tapes.lock().unwrap_or_else(|e| e.into_inner());
+        tapes.retain(|_, (at, _)| fresh(*at));
+        tapes.insert(key, (now, tape.clone()));
+        Ok(Json(tape))
     }
 
     pub async fn theme_list(&self, query: &HashMap<String, String>) -> Result<Json<crate::kiwoom_themes::KiwoomThemeList>, ApiFailure> {

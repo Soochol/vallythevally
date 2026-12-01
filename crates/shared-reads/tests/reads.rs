@@ -380,12 +380,31 @@ impl server::market_source::MarketSource for FakeBroker {
         refused()
     }
 
-    fn fundamentals(&self, _: domain::StockCode, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Option<server::market_source::StockFundamentals>, server::market_source::SourceError>> {
-        refused()
+    fn fundamentals(&self, code: domain::StockCode, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Option<server::market_source::StockFundamentals>, server::market_source::SourceError>> {
+        self.calls.lock().unwrap().push((domain::Period::Day, format!("fundamentals {}", code.as_str()), None));
+        let fundamentals = server::market_source::StockFundamentals {
+            market_cap_won: Some(400_000_000_000_000),
+            listed_shares: Some(5_969_782_550),
+            per: None,
+            pbr: None,
+            roe_pct: None,
+            eps_won: None,
+            bps_won: None,
+            foreign_exhaustion_pct: None,
+            credit_rate: None,
+            high_250_won: None,
+            low_250_won: None,
+            upper_limit_won: Some(91_000),
+            lower_limit_won: Some(49_000),
+        };
+        Box::pin(async move { Ok(Some(fundamentals)) })
     }
 
-    fn quotes(&self, _: Vec<(domain::StockCode, domain::Venue)>, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Vec<server::market_source::QuoteRow>, server::market_source::SourceError>> {
-        refused()
+    fn quotes(&self, rows: Vec<(domain::StockCode, domain::Venue)>, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Vec<server::market_source::QuoteRow>, server::market_source::SourceError>> {
+        self.calls.lock().unwrap().push((domain::Period::Day, format!("quotes {}", rows.iter().map(|(code, _)| code.as_str().to_owned()).collect::<Vec<_>>().join(",")), None));
+        let at = clock().now();
+        let quotes = rows.into_iter().map(|(code, venue)| server::market_source::QuoteRow { code, venue, price_centi: 9_900_000, base_centi: 10_000_000, volume: domain::Volume(3), traded_million_won: None, at }).collect();
+        Box::pin(async move { Ok(quotes) })
     }
 
     fn day_summary(&self, code: domain::StockCode, venue: domain::Venue, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::market_source::DaySummary, server::market_source::SourceError>> {
@@ -412,8 +431,11 @@ impl server::market_source::MarketSource for FakeBroker {
         Box::pin(async { Ok(server::market_source::OrderBookSnapshot { asks: Vec::new(), bids: Vec::new(), total_ask_quantity: 11, total_bid_quantity: 22, after_hours_ask_quantity: None, after_hours_bid_quantity: None, book_time: Some("100000".into()), expected: None }) })
     }
 
-    fn trades_page(&self, _: domain::StockCode, _: domain::Venue, _: Option<server::market_source::Cursor>, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::market_source::TapePage<server::api::TradePrint>, server::market_source::SourceError>> {
-        refused()
+    fn trades_page(&self, code: domain::StockCode, _: domain::Venue, cursor: Option<server::market_source::Cursor>, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::market_source::TapePage<server::api::TradePrint>, server::market_source::SourceError>> {
+        let page: u32 = cursor.as_ref().map_or(0, |cursor| cursor.as_str().parse().unwrap());
+        self.calls.lock().unwrap().push((domain::Period::Day, format!("trades {} {page}", code.as_str()), None));
+        let row = server::api::TradePrint { time: format!("09:{:02}:00", 59 - page), price: 71_000, quantity: 5, exchange: None };
+        Box::pin(async move { Ok(server::market_source::TapePage { rows: vec![row], skipped: 0, next: Some(server::market_source::Cursor::new((page + 1).to_string())) }) })
     }
 
     fn program_trades_page(&self, _: domain::StockCode, _: KstDate, _: Option<server::market_source::Cursor>, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::market_source::TapePage<server::api::ProgramTradePoint>, server::market_source::SourceError>> {
@@ -565,7 +587,40 @@ async fn symbol_reads_go_to_the_operator_source_and_quotes_prefer_the_snapshot()
     assert_eq!(broker.calls().into_iter().map(|(_, what, _)| what).collect::<Vec<_>>(), vec!["day-summary 005930 Combined".to_owned(), "order-book 005930 Krx".to_owned()]);
     assert_eq!(h.get("/api/symbols/999999/order-book").await.1["error"]["code"], "unknown_symbol");
     assert_eq!(h.get("/api/symbols/0001/fundamentals").await.1["error"]["code"], "bad_request");
-    assert_eq!(h.get("/api/symbols/005930/trades").await.1["error"]["code"], "unknown_symbol");
+    let (status, fundamentals) = h.get("/api/symbols/005930/fundamentals").await;
+    assert_eq!(status, 200, "{fundamentals}");
+    assert_eq!(fundamentals["upperLimit"], 91000);
+    let (status, quotes) = h.get("/api/quotes?symbols=005930,000660").await;
+    assert_eq!(status, 200, "{quotes}");
+    assert_eq!(quotes.as_array().unwrap().iter().map(|quote| quote["symbol"].as_str().unwrap().to_owned()).collect::<Vec<_>>(), vec!["005930".to_owned(), "000660".to_owned()]);
+    assert!(broker.calls().iter().any(|(_, what, _)| what == "quotes 000660"), "{:?}", broker.calls());
+}
+
+#[tokio::test]
+async fn shared_trades_walk_at_most_a_few_pages_and_repeat_from_a_short_cache() {
+    let broker = FakeBroker::with(Vec::new());
+    let h = with_broker(broker.clone());
+    write_symbols(h.shared());
+    h.refresh().await;
+    let trade_calls = |broker: &FakeBroker| broker.calls().into_iter().filter(|(_, what, _)| what.starts_with("trades")).count();
+    let (status, tape) = h.get("/api/symbols/005930/trades?pages=30").await;
+    assert_eq!(status, 200, "{tape}");
+    assert_eq!(tape["trades"].as_array().map(Vec::len), Some(server::shared_reads::SHARED_TRADE_PAGES));
+    assert_eq!(trade_calls(&broker), server::shared_reads::SHARED_TRADE_PAGES);
+    assert_eq!(h.get("/api/symbols/005930/trades?pages=30").await.1, tape);
+    assert_eq!(trade_calls(&broker), server::shared_reads::SHARED_TRADE_PAGES);
+    assert_eq!(h.get("/api/symbols/005930/trades?pages=1").await.1["trades"].as_array().map(Vec::len), Some(1));
+}
+
+#[tokio::test]
+async fn symbol_reads_answer_not_prepared_at_once_before_the_collector_dictionary() {
+    let h = with_broker(FakeBroker::with(Vec::new()));
+    h.refresh().await;
+    let started = std::time::Instant::now();
+    for path in ["/api/symbols/005930/order-book", "/api/symbols/005930/trades", "/api/symbols/005930/fundamentals"] {
+        assert!(not_prepared(&h.get(path).await), "{path}");
+    }
+    assert!(started.elapsed() < Duration::from_secs(5));
 }
 
 #[tokio::test]
@@ -575,12 +630,17 @@ async fn kiwoom_themes_need_the_operator_kiwoom_key_and_quote_minutes_read_the_s
     h.refresh().await;
     assert!(not_prepared(&h.get("/api/kiwoom-themes").await));
     assert!(not_prepared(&h.get("/api/kiwoom-themes/100").await));
+    server::shared_data::write_closed_quotes(&server::shared_data::closed_day_dir(h.shared(), "20261106"), "20261106", "005930", &server::shared_data::ClosedQuotes { minutes: Vec::new(), gaps: Vec::new() }).unwrap();
     let (status, totals) = h.get("/api/symbols/005930/quote-totals?period=1m&from=2026-11-09&to=2026-11-09").await;
     assert_eq!(status, 200, "{totals}");
     assert_eq!(totals["available"], true);
     let (status, depth) = h.get("/api/symbols/005930/quote-depth?period=1m&from=2026-11-09&to=2026-11-09").await;
     assert_eq!(status, 200, "{depth}");
     assert_eq!(depth["points"], json!([]));
+    assert_eq!(totals["days"][0]["state"], "none", "{totals}");
+    let (status, closed) = h.get("/api/symbols/005930/quote-totals?period=1m&from=2026-11-06&to=2026-11-06").await;
+    assert_eq!(status, 200, "{closed}");
+    assert_eq!(closed["days"][0]["state"], "closed", "{closed}");
 }
 
 const ONE_DAY_SECS: i64 = 24 * 60 * 60;
