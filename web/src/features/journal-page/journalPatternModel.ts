@@ -145,7 +145,7 @@ export function buildPatternReadings(trades: readonly JournalTrade[], contexts: 
   for (const trade of trades) {
     const first = trade.buys[0];
     const context = first === undefined ? undefined : byEntry.get(entryKeyOf(first.day, first.orderNo, trade.code));
-    if (context !== undefined) readings.set(trade.id, { bins: classifyEntry(context), context });
+    if (context !== undefined && context.price === first?.price) readings.set(trade.id, { bins: classifyEntry(context), context });
   }
   return readings;
 }
@@ -224,9 +224,9 @@ export function summarizePatterns(tables: readonly PatternConditionTable[]): Pat
 }
 
 export function buildAxisConclusion(tables: readonly PatternConditionTable[]): readonly WhereConclusionSegment[] {
-  const first = tables[0];
+  const first = tables.find((table) => table.measured > 0);
   const sampled = tables.flatMap((table) => table.rows).filter((row) => row.agg.n >= PATTERN_MIN_TRADES);
-  if (first === undefined || first.measured === 0) return [{ text: "잰 매매가 없습니다." }];
+  if (first === undefined) return [{ text: "잰 매매가 없습니다." }];
   const often = first.rows.reduce((a, b) => (b.agg.n > a.agg.n ? b : a));
   const segments: WhereConclusionSegment[] = [
     { text: `가장 자주 산 자리는 ${first.condition.name} ` },

@@ -1,4 +1,4 @@
-import { expect, test, type Scenario } from "./harness";
+import { expect, fixedWait, test, type Scenario } from "./harness";
 import { expectInputsReadable, expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
 
 interface HistoryDayFixture {
@@ -918,6 +918,44 @@ test("내 매매패턴 분석은 화면에 들어올 때 진입 자리를 받아
   await expect(page.getByTestId("journal-pattern-jump-top")).toContainText("2건");
 
   await page.keyboard.press("Escape");
+  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 8건");
+});
+
+test("기간을 바꾸면 새 기간의 체결 이력이 온 뒤에 진입 자리를 한 번만 요청한다", async ({ page, scenario }) => {
+  seedJournalHistory(scenario, RICH_DAYS);
+  seedEntryContexts(scenario, RICH_ENTRIES);
+  await page.goto("/journal");
+  await page.getByTestId("journal-pattern-section").scrollIntoViewIfNeeded();
+  await expect(page.getByTestId("journal-pattern-axis-daily")).toBeVisible();
+  const before = contextRequests(scenario);
+
+  await page.getByRole("button", { name: "이전 기간" }).first().click();
+  await expect(page.getByTestId("journal-pattern-coverage-daily")).toContainText("측정 0 / 0건");
+  await expect.poll(() => contextRequests(scenario)).toBe(before + 1);
+  await fixedWait(page, 1_000, "기간을 바꾼 뒤 같은 범위로 진입 자리를 다시 묻지 않음을 본다");
+  expect(contextRequests(scenario)).toBe(before + 1);
+});
+
+test("구간으로 거른 뒤 진입 자리를 다시 받지 못하면 그 거르기를 풀어 목록을 비우지 않는다", async ({ page, scenario }) => {
+  seedJournalHistory(scenario, RICH_DAYS);
+  let served = 0;
+  scenario.on(
+    (url) => url.pathname === "/api/trading/executions/context",
+    (request) => {
+      served += 1;
+      if (served > 1) return { status: 500, body: { error: { code: "internal", message: "진입 자리를 계산하지 못했습니다", reason: null, retryAt: null, manualActionRequired: false } } };
+      const url = new URL(request.url());
+      return { body: { accountRef: "acc-1", from: url.searchParams.get("from") ?? "2026-11-27", to: url.searchParams.get("to") ?? "2026-11-27", items: RICH_ENTRIES.map(entryContext) } };
+    },
+  );
+  await page.goto("/journal");
+  await page.getByTestId("journal-pattern-section").scrollIntoViewIfNeeded();
+  await page.getByTestId("journal-pattern-row-board-1").click();
+  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 2건");
+
+  await page.getByRole("button", { name: "년", exact: true }).first().click();
+  await expect(page.getByTestId("journal-pattern-state")).toContainText("진입 자리를 불러오지 못했습니다");
+  await expect(page.getByTestId("journal-token-pattern")).toHaveCount(0);
   await expect(page.getByTestId("journal-list-count")).toHaveText("거래 8건");
 });
 

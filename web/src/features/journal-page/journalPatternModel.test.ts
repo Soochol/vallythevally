@@ -81,6 +81,7 @@ describe("classifyEntry", () => {
     expect(classifyEntry(context({ price: 9_700, daily: { dayOpen: 9_650, ma5: 9_750 } })).get("maPos")).toBe("20일선 지지");
     expect(classifyEntry(context({ price: 9_500, daily: { dayOpen: 9_500, ma5: 9_550 } })).get("maPos")).toBe("20일선 아래");
     expect(classifyEntry(context({ price: 9_800, daily: { dayOpen: 9_900, ma5: 9_850 } })).get("maPos")).toBe("5·20일선 사이");
+    expect(PATTERN_CONDITIONS.find((c) => c.id === "maPos")!.rule).toContain("위면 5·20일선 사이");
   });
 
   it("매물대는 전일 종가와 그날 시가로 상단 돌파와 하단 지지를 가른다", () => {
@@ -157,6 +158,14 @@ describe("집계와 거르기", () => {
     expect(parsePatternFilter("board|나스닥")).toBeNull();
   });
 
+  it("한 주문이 두 매매로 나뉘면 진입가가 같은 매매에만 진입 자리를 붙인다", () => {
+    const trades = buildRoundTrips([
+      { day: "2026-11-25", executions: [fill("A", "005930", "buy", 10_000, "09:00:00"), fill("S1", "005930", "sell", 10_100, "09:01:00"), fill("A", "005930", "buy", 10_900, "09:02:00"), fill("S2", "005930", "sell", 10_800, "09:03:00")] },
+    ]);
+    const readings = buildPatternReadings(trades, [context({ orderNo: "A", code: "005930", price: 10_000 })]);
+    expect(trades.map((t) => [t.buys[0]!.price, readings.get(t.id)?.context.price])).toEqual([[10_000, 10_000], [10_900, undefined]]);
+  });
+
   it("구간 표는 잰 매매로만 비중을 나누고 자료 없는 매매를 따로 센다", () => {
     const trades = roundTrips(10, 2);
     const contexts = trades.slice(0, 8).map((trade, i) => context({ orderNo: trade.buys[0]!.orderNo, code: trade.code, size: { market: i < 6 ? "kospi" : "kosdaq" } }));
@@ -186,5 +195,13 @@ describe("집계와 거르기", () => {
     expect(text).toContain("가장 자주 산 자리는 시가총액 중대형 1~10조(20건 · 100%).");
     expect(text).toContain("가장 많이 번 자리는 시장 구분 코스피");
     expect(text).toContain("가장 많이 잃은 자리는 시장 구분 코스닥");
+  });
+
+  it("축의 첫 조건을 잴 수 없어도 잰 조건으로 결론을 쓴다", () => {
+    const trades = roundTrips(1, 1);
+    const young = context({ orderNo: trades[0]!.buys[0]!.orderNo, code: trades[0]!.code, daily: { state: "insufficient_history", ma120: null, vah: null, val: null } });
+    const index = patternIndexOf(buildPatternReadings(trades, [young]));
+    const daily = PATTERN_CONDITIONS.filter((c) => c.axis === "daily").map((c) => conditionTable(c, trades, index, true));
+    expect(buildAxisConclusion(daily).map((seg) => seg.text).join("")).toContain("가장 자주 산 자리는 이평선 자리 5일선 위 추세(1건 · 100%).");
   });
 });

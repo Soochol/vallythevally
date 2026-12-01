@@ -48,6 +48,7 @@ export function JournalPage() {
   const demoMode = useJournalStore((s) => s.demoMode);
   const notes = useJournalStore((s) => s.notes);
   const syncInitialAnchor = useJournalStore((s) => s.syncInitialAnchor);
+  const clearFilter = useJournalStore((s) => s.clearFilter);
   const patternRequested = useJournalStore((s) => s.patternRequested);
 
   const fallbackToday = useMemo(() => todayKstIso(), []);
@@ -148,7 +149,7 @@ export function JournalPage() {
     [allTrades, range],
   );
 
-  const contextsQuery = useEntryContexts(accountRef, historyRange, historyUpdatedAt, historyEnabled && patternRequested && pendingFromServer === 0);
+  const contextsQuery = useEntryContexts(accountRef, historyRange, historyUpdatedAt, historyEnabled && patternRequested && historyData !== undefined && !historyFetching && pendingFromServer === 0);
   const patternReadings = useMemo(
     () => buildPatternReadings(allTrades, demoMode ? [] : (contextsQuery.data?.items ?? [])),
     [allTrades, demoMode, contextsQuery.data?.items],
@@ -172,6 +173,11 @@ export function JournalPage() {
       : contextsQuery.data === undefined
         ? "loading"
         : "ready";
+
+  const patternUnavailable = patternStatus === "error" || patternStatus === "demo";
+  useEffect(() => {
+    if (patternUnavailable && filters.pattern !== null) clearFilter("pattern");
+  }, [patternUnavailable, filters.pattern, clearFilter]);
 
   const visibleList = useMemo(
     () =>
