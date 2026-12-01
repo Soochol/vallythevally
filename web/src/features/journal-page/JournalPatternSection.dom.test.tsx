@@ -31,10 +31,11 @@ function contextOf(orderNo: string, code: string, price: number, market: "kospi"
     price,
     daily: { state: "symbol_not_collected", dayOpen: null, prevOpen: null, prevClose: null, recentCloses: [], ma5: null, ma20: null, ma60: null, ma120: null, prevMa20: null, prevMa60: null, prevMa120: null, vah: null, poc: null, val: null, high52w: null, low52w: null, high60d: null, low60d: null, low5d: null },
     size: { state: "measured", marketCapWon: 5e12, capBasis: "current_shares", avgValueWon20d: 2e10, market },
-    volume: { state: "measured", prevVolume: 1, avgVolume20d: 1, intradayState: "out_of_retention", source: null, volumeToEntry: null, prevVolumeToSameTime: null },
+    volume: { state: "measured", prevVolume: 1, avgVolume20d: 1, intradayState: "out_of_retention", source: null, volumeToEntry: null, prevVolumeToSameTime: null, rankState: "before_collection", valueRankToEntry: null, rankedStocks: null },
     market: { state: "measured", indexCode: "001", indexPrevClose: 100, indexMa20: 90, indexMa5: 101, indexMa5Prev: 100, intradayState: "out_of_retention", source: null, indexChangePctAtEntry: null },
     intraday: { state: "out_of_retention", source: null, highToEntry: null, lowToEntry: null, vwapToEntry: null, valueWonToEntry: null },
     flow: { state: "before_collection", source: null, programNetWonToEntry: null, programNetWonLast10m: null, programNetWonPrev30m: null, programNetWonDay: null, valueWonDay: null },
+    book: { state: "symbol_not_collected", askTotal: null, bidTotal: null, asks: [], bids: [], snapshotAgeMs: null },
   };
 }
 
@@ -56,6 +57,7 @@ describe("JournalPatternSection", () => {
     expect(screen.getByTestId("journal-pattern-axis-daily").textContent).toContain("이 기간에 잰 매매가 없습니다");
     expect(screen.getByTestId("journal-pattern-coverage-intra").textContent).toContain("분봉 보관 기간 밖 2건");
     expect(screen.getByTestId("journal-pattern-coverage-flow").textContent).toContain("수집 전 2건");
+    expect(screen.getByTestId("journal-pattern-coverage-book").textContent).toContain("수집 대상 아님 2건");
     fireEvent.click(screen.getByTestId("journal-pattern-row-board-1"));
     expect(useJournalStore.getState().filters.pattern).toBe("board|코스닥");
     expect(screen.getByTestId("journal-pattern-hint").textContent).toContain("시장 구분 코스닥 · 1매매");

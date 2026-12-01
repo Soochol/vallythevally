@@ -4,15 +4,16 @@ use domain::{IndexCode, KstDate, Period, StockCode};
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
 
-use super::entry_intraday::{IntradayFeed, Minute, Series, entry_minute, index_change_pct, program_at, up_to_entry, volume_before};
+use super::entry_intraday::{BookRead, IntradayFeed, Minute, Series, entry_minute, index_change_pct, program_at, up_to_entry, value_rank, volume_before};
 use super::forensics::parse_fill_time;
 use super::history::StoredExecutions;
 use super::journal::JournalError;
-use crate::api::{self, BarField, EntryContext, EntryContextState, EntryContexts, EntryDaily, EntryFlow, EntryIntraday, EntryMarket, EntrySize, EntrySource, EntryVolume, Market, MarketCapBasis, OrderSide, TradingExecutionDay, Venue};
+use crate::api::{self, BarField, EntryContext, EntryContextState, EntryBook, EntryContexts, EntryDaily, EntryFlow, EntryIntraday, EntryMarket, EntrySize, EntrySource, EntryVolume, Market, MarketCapBasis, OrderSide, TradingExecutionDay, Venue};
+use crate::clock::kst;
 use crate::db::AppDb;
 use crate::screener::memory::{Bar, Edition, PeriodBars};
 
-pub const RULE_VERSION: i64 = 2;
+pub const RULE_VERSION: i64 = 3;
 pub const BROKER_SERIES_PER_REQUEST: usize = 8;
 const BROKER_MINUTE_DAYS: i64 = 365;
 const HISTORY_BARS: usize = 300;
@@ -77,6 +78,11 @@ pub struct Measured {
     pub market: EntryMarket,
     pub intraday: EntryIntraday,
     pub flow: EntryFlow,
+    pub book: EntryBook,
+}
+
+fn unfilled_book(state: EntryContextState) -> EntryBook {
+    EntryBook { state, ask_total: None, bid_total: None, asks: Vec::new(), bids: Vec::new(), snapshot_age_ms: None }
 }
 
 fn unfilled_intraday(state: EntryContextState) -> EntryIntraday {
@@ -94,10 +100,11 @@ impl Measured {
             entry_price: entry.price,
             daily: daily_of(not_collected, &[], None, entry.day),
             size: EntrySize { state: not_collected, market_cap_won: None, cap_basis: MarketCapBasis::CurrentShares, avg_value_won20d: None, market: None },
-            volume: EntryVolume { state: not_collected, prev_volume: None, avg_volume20d: None, intraday_state: not_collected, source: None, volume_to_entry: None, prev_volume_to_same_time: None },
+            volume: EntryVolume { state: not_collected, prev_volume: None, avg_volume20d: None, intraday_state: not_collected, source: None, volume_to_entry: None, prev_volume_to_same_time: None, rank_state: not_collected, value_rank_to_entry: None, ranked_stocks: None },
             market: uncollected_market(),
             intraday: unfilled_intraday(not_collected),
             flow: unfilled_flow(not_collected),
+            book: unfilled_book(not_collected),
         }
     }
 }
@@ -320,10 +327,14 @@ pub fn measure(edition: &Edition, entry: &Entry) -> Measured {
             source: None,
             volume_to_entry: None,
             prev_volume_to_same_time: None,
+            rank_state: EntryContextState::Pending,
+            value_rank_to_entry: None,
+            ranked_stocks: None,
         },
         market: market.map_or_else(uncollected_market, |market| market_of(edition, market, cutoff)),
         intraday: unfilled_intraday(EntryContextState::Pending),
         flow: unfilled_flow(EntryContextState::Pending),
+        book: unfilled_book(EntryContextState::Pending),
     }
 }
 
@@ -422,6 +433,7 @@ impl Fill {
 }
 
 struct DayMinutes {
+    values: Option<HashMap<StockCode, Vec<(u16, f64)>>>,
     on_day: HashMap<Series, Vec<Minute>>,
     on_prev: HashMap<Series, Vec<Minute>>,
     fills: HashMap<Series, Fill>,
@@ -448,10 +460,11 @@ fn daily_flow(edition: &Edition, code: StockCode, day: KstDate) -> Option<(f64, 
 }
 
 async fn gather_day(feed: &dyn IntradayFeed, day: KstDate, prev: Option<KstDate>, wanted: &HashSet<Series>, today: KstDate, budget: &mut usize) -> Result<DayMinutes, String> {
-    let mut on_day = feed.collected_minutes(day, wanted).await?;
+    let collected = feed.collected_minutes(day, wanted, true).await?;
+    let (mut on_day, values) = (collected.series, collected.values);
     let stocks: HashSet<Series> = wanted.iter().copied().filter(|s| matches!(s, Series::Stock(_))).collect();
     let mut on_prev = match prev {
-        Some(prev) => feed.collected_minutes(prev, &stocks).await?,
+        Some(prev) => feed.collected_minutes(prev, &stocks, false).await?.series,
         None => HashMap::new(),
     };
     let mut fills = HashMap::new();
@@ -498,7 +511,7 @@ async fn gather_day(feed: &dyn IntradayFeed, day: KstDate, prev: Option<KstDate>
         };
         fills.insert(series, fill);
     }
-    Ok(DayMinutes { on_day, on_prev, fills, retry })
+    Ok(DayMinutes { values, on_day, on_prev, fills, retry })
 }
 
 async fn fill_entry(feed: &dyn IntradayFeed, edition: &Edition, entry: &Entry, measured: &mut Measured, minutes: &DayMinutes) -> Result<bool, String> {
@@ -525,6 +538,17 @@ async fn fill_entry(feed: &dyn IntradayFeed, edition: &Edition, entry: &Entry, m
         if measured.volume.prev_volume_to_same_time.is_none() {
             measured.volume.intraday_state = EntryContextState::InsufficientHistory;
         }
+    }
+    match minutes.values.as_ref() {
+        Some(values) => match value_rank(values, code, minute) {
+            Some(rank) => {
+                measured.volume.rank_state = EntryContextState::Measured;
+                measured.volume.value_rank_to_entry = Some(rank.rank);
+                measured.volume.ranked_stocks = Some(rank.ranked);
+            }
+            None => measured.volume.rank_state = if values.contains_key(&code) { EntryContextState::InsufficientHistory } else { EntryContextState::SymbolNotCollected },
+        },
+        None => measured.volume.rank_state = EntryContextState::BeforeCollection,
     }
     let index_fill = index_of(measured.size.market).map(|index| (Series::Index(index), minutes.fills.get(&Series::Index(index)).copied().unwrap_or(Fill::Failed)));
     let mut transient = fill.transient() || minutes.retry.contains(&stock);
@@ -560,6 +584,40 @@ async fn fill_entry(feed: &dyn IntradayFeed, edition: &Edition, entry: &Entry, m
     Ok(transient)
 }
 
+fn book_of(read: BookRead, before_ms: i64) -> EntryBook {
+    match read {
+        BookRead::Found(line) => EntryBook {
+            state: EntryContextState::Measured,
+            ask_total: Some(line.ask_total),
+            bid_total: Some(line.bid_total),
+            asks: line.asks,
+            bids: line.bids,
+            snapshot_age_ms: Some(before_ms - line.recv_ms),
+        },
+        BookRead::NoLineBefore => unfilled_book(EntryContextState::InsufficientHistory),
+        BookRead::SymbolNotCollected => unfilled_book(EntryContextState::SymbolNotCollected),
+        BookRead::DayNotCollected => unfilled_book(EntryContextState::BeforeCollection),
+    }
+}
+
+async fn fill_books(feed: &dyn IntradayFeed, day: KstDate, entries: &[Entry], fresh: &mut [(usize, Measured, bool)], slots: &[usize]) -> Result<(), String> {
+    let day_start_ms = kst(day, 0, 0, 0).unix() * 1000;
+    let mut asked: Vec<(usize, StockCode, i64)> = Vec::new();
+    for &slot in slots {
+        let entry = &entries[fresh[slot].0];
+        match StockCode::parse(&entry.code).ok().zip(parse_fill_time(&entry.time)) {
+            Some((code, tod)) => asked.push((slot, code, day_start_ms + i64::from(tod.secs()) * 1000)),
+            None => fresh[slot].1.book = unfilled_book(EntryContextState::InsufficientHistory),
+        }
+    }
+    let wanted: Vec<(StockCode, i64)> = asked.iter().map(|&(_, code, before)| (code, before)).collect();
+    let reads = feed.books(day, &wanted).await?;
+    for ((slot, _, before), read) in asked.into_iter().zip(reads) {
+        fresh[slot].1.book = book_of(read, before);
+    }
+    Ok(())
+}
+
 async fn fill_intraday(feed: &dyn IntradayFeed, edition: &Edition, entries: &[Entry], fresh: &mut [(usize, Measured, bool)], today: KstDate) -> Result<u32, JournalError> {
     let mut by_day: BTreeMap<KstDate, Vec<usize>> = BTreeMap::new();
     for (slot, (at, measured, _)) in fresh.iter().enumerate() {
@@ -584,10 +642,11 @@ async fn fill_intraday(feed: &dyn IntradayFeed, edition: &Edition, entries: &[En
         if minutes.fills.values().any(|fill| *fill == Fill::Pending) {
             pending_days += 1;
         }
-        for slot in slots {
+        for &slot in &slots {
             let (at, measured, transient) = &mut fresh[slot];
             *transient = fill_entry(feed, edition, &entries[*at], measured, &minutes).await.map_err(JournalError)?;
         }
+        fill_books(feed, day, entries, fresh, &slots).await.map_err(JournalError)?;
     }
     Ok(pending_days)
 }
@@ -622,7 +681,7 @@ pub async fn entry_contexts(store: &EntryContextStore, edition: &Edition, feed: 
         .into_iter()
         .zip(measured)
         .filter_map(|(entry, m)| m.map(|m| (entry, m)))
-        .map(|(entry, Measured { daily, size, volume, market, intraday, flow, .. })| EntryContext {
+        .map(|(entry, Measured { daily, size, volume, market, intraday, flow, book, .. })| EntryContext {
             day: api::KstDate(entry.day),
             order_no: entry.order_no,
             code: entry.code,
@@ -635,6 +694,7 @@ pub async fn entry_contexts(store: &EntryContextStore, edition: &Edition, feed: 
             market,
             intraday,
             flow,
+            book,
         })
         .collect();
     Ok(EntryContexts { account_ref, from: api::KstDate(from), to: api::KstDate(to), items, pending_days })

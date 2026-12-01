@@ -1,6 +1,6 @@
-export type PatternAxisId = "daily" | "intra" | "flow" | "size" | "volume" | "market";
+export type PatternAxisId = "daily" | "intra" | "flow" | "book" | "size" | "volume" | "market";
 
-export type PatternConditionId = "align" | "maPos" | "vp" | "high" | "pat" | "pos" | "vwap" | "chg" | "prog" | "accel" | "cap" | "tv" | "board" | "rvol" | "pvol" | "idx" | "itrend";
+export type PatternConditionId = "align" | "maPos" | "vp" | "high" | "pat" | "pos" | "vwap" | "chg" | "prog" | "accel" | "tot" | "near" | "wall" | "cap" | "tv" | "board" | "rvol" | "pvol" | "trank" | "idx" | "itrend";
 
 export interface PatternCondition {
   readonly id: PatternConditionId;
@@ -21,6 +21,7 @@ export const PATTERN_AXES: readonly PatternAxis[] = [
   { id: "daily", no: "04", name: "일봉 구조", question: "어떤 일봉 자리에서 벌고 잃나" },
   { id: "intra", no: "05", name: "당일 분차트 위치", question: "당일 어느 위치에서 살 때 벌고 잃나" },
   { id: "flow", no: "06", name: "당일 수급", question: "수급이 어떨 때 벌고 잃나" },
+  { id: "book", no: "07", name: "진입 순간 호가창", question: "호가창이 어떨 때 벌고 잃나" },
   { id: "size", no: "08", name: "종목 체급", question: "어떤 체급의 종목에서 벌고 잃나" },
   { id: "volume", no: "09", name: "거래량 열기", question: "거래량이 얼마나 붙었을 때 벌고 잃나" },
   { id: "market", no: "10", name: "시장 국면", question: "시장이 어떨 때 벌고 잃나" },
@@ -98,6 +99,27 @@ export const PATTERN_CONDITIONS: readonly PatternCondition[] = [
     rule: "진입 직전 10분의 분당 프로그램 순매수를 그 앞 30분 분당 평균과 견줌. 1.5배 넘게 늘면 가속, 플러스였다가 마이너스로 바뀌면 매도 전환. 수집한 프로그램 자료가 있는 매매만 잼.",
   },
   {
+    id: "tot",
+    axis: "book",
+    name: "총잔량 비",
+    bins: ["매도잔량 우위", "균형", "매수잔량 우위"],
+    rule: "체결 초 직전에 받은 10호가의 총매도잔량 ÷ 총매수잔량. 1.3 이상 매도잔량 우위, 0.77 이하 매수잔량 우위, 그 사이 균형.",
+  },
+  {
+    id: "near",
+    axis: "book",
+    name: "1~3호가 잔량 비",
+    bins: ["매도 우위", "균형", "매수 우위"],
+    rule: "매도 1~3호가 잔량 합 ÷ 매수 1~3호가 잔량 합. 문턱은 총잔량 비와 같음.",
+  },
+  {
+    id: "wall",
+    axis: "book",
+    name: "벽 대응",
+    bins: ["매도벽 돌파", "매수벽 받치기", "벽 없음"],
+    rule: "1~3호가 안에 그쪽 10호가 잔량 중앙값의 3배 넘는 잔량이 있으면 벽. 매도벽이 있고 체결가가 직전 매도 1호가 이상이면(매도호가를 받아 샀으면) 매도벽 돌파, 아니고 매수벽이 있으면 매수벽 받치기, 나머지는 벽 없음.",
+  },
+  {
     id: "cap",
     axis: "size",
     name: "시가총액",
@@ -131,6 +153,13 @@ export const PATTERN_CONDITIONS: readonly PatternCondition[] = [
     name: "전일 거래량",
     bins: ["폭증 3배 이상", "증가 1.5~3배", "평소 수준", "급감 0.5배 미만"],
     rule: "전일 거래량 ÷ 그 앞 20관측일 평균 거래량. 0.5~1.5배는 평소 수준.",
+  },
+  {
+    id: "trank",
+    axis: "volume",
+    name: "당일 거래대금 순위",
+    bins: ["상위 20위 안", "21~100위", "101~300위", "300위 밖"],
+    rule: "09:00부터 진입 직전 분까지 누적 거래대금으로 매긴 수집 전 종목 순위. 그때까지 거래가 없던 종목은 순위에서 뺌. 수집 1분봉이 있는 날만 잼.",
   },
   {
     id: "idx",

@@ -28,6 +28,10 @@ const TRILLION = 1e12;
 const STRONG_INFLOW = 5;
 const INFLOW = 1;
 const ACCELERATION = 1.5;
+const SELL_HEAVY = 1.3;
+const BUY_HEAVY = 0.77;
+const NEAR_LEVELS = 3;
+const WALL_MULTIPLE = 3;
 const LAST_WINDOW_MINUTES = 10;
 const PREVIOUS_WINDOW_MINUTES = 30;
 const HUNDRED_MILLION = 1e8;
@@ -125,6 +129,12 @@ export interface EntryReadings {
   readonly volumeRatio: number | null;
   readonly prevVolumeRatio: number | null;
   readonly indexChange: number | null;
+  readonly totalRatio: number | null;
+  readonly nearRatio: number | null;
+}
+
+function quantity(levels: readonly (readonly [number, number])[], count: number): number {
+  return levels.slice(0, count).reduce((sum, [, qty]) => sum + qty, 0);
 }
 
 const PRECISION = 1e9;
@@ -156,7 +166,41 @@ export function readEntry(ctx: EntryContext): EntryReadings {
     volumeRatio: ctx.volume.intradayState === "measured" ? ratio(ctx.volume.volumeToEntry, ctx.volume.prevVolumeToSameTime) : null,
     prevVolumeRatio: ctx.volume.state === "measured" ? ratio(ctx.volume.prevVolume, ctx.volume.avgVolume20d) : null,
     indexChange: ctx.market.intradayState === "measured" ? ctx.market.indexChangePctAtEntry : null,
+    totalRatio: ctx.book.state === "measured" ? ratio(ctx.book.askTotal, ctx.book.bidTotal) : null,
+    nearRatio: ctx.book.state === "measured" ? ratio(quantity(ctx.book.asks, NEAR_LEVELS), quantity(ctx.book.bids, NEAR_LEVELS)) : null,
   };
+}
+
+function balanceBin(value: number | null, bins: readonly [string, string, string]): string | null {
+  if (value === null) return null;
+  if (value >= SELL_HEAVY) return bins[0];
+  return value <= BUY_HEAVY ? bins[2] : bins[1];
+}
+
+function medianQuantity(levels: readonly (readonly [number, number])[]): number {
+  const sorted = levels.map(([, qty]) => qty).sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? (sorted[mid] ?? 0) : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
+}
+
+function hasWall(levels: readonly (readonly [number, number])[]): boolean {
+  const median = medianQuantity(levels);
+  return median > 0 && levels.slice(0, NEAR_LEVELS).some(([, qty]) => qty > median * WALL_MULTIPLE);
+}
+
+function wallBin(ctx: EntryContext): string | null {
+  if (ctx.book.state !== "measured" || ctx.book.asks.length === 0 || ctx.book.bids.length === 0) return null;
+  const bestAsk = ctx.book.asks[0]?.[0] ?? Number.POSITIVE_INFINITY;
+  if (hasWall(ctx.book.asks) && ctx.price >= bestAsk) return "매도벽 돌파";
+  return hasWall(ctx.book.bids) ? "매수벽 받치기" : "벽 없음";
+}
+
+function rankBin(ctx: EntryContext): string | null {
+  const rank = ctx.volume.rankState === "measured" ? ctx.volume.valueRankToEntry : null;
+  if (rank === null) return null;
+  if (rank <= 20) return "상위 20위 안";
+  if (rank <= 100) return "21~100위";
+  return rank <= 300 ? "101~300위" : "300위 밖";
 }
 
 function positionBin(position: number | null): string | null {
@@ -236,6 +280,9 @@ export function classifyEntry(ctx: EntryContext): PatternBins {
   put("chg", changeBin(read.change));
   put("prog", programBin(read.programShare));
   put("accel", accelerationBin(ctx));
+  put("tot", balanceBin(read.totalRatio, ["매도잔량 우위", "균형", "매수잔량 우위"]));
+  put("near", balanceBin(read.nearRatio, ["매도 우위", "균형", "매수 우위"]));
+  put("wall", wallBin(ctx));
   if (ctx.size.state !== "symbol_not_collected") {
     put("cap", capBin(ctx.size.marketCapWon));
     put("tv", valueBin(ctx.size.avgValueWon20d));
@@ -243,6 +290,7 @@ export function classifyEntry(ctx: EntryContext): PatternBins {
   }
   put("rvol", volumeBin(read.volumeRatio));
   put("pvol", prevVolumeBin(read.prevVolumeRatio));
+  put("trank", rankBin(ctx));
   put("idx", indexChangeBin(read.indexChange));
   if (usable(ctx.market.state)) put("itrend", indexTrend(ctx));
   return bins;
@@ -359,7 +407,7 @@ export function buildAxisConclusion(tables: readonly PatternConditionTable[]): r
   return segments;
 }
 
-export type CoverageNote = "young" | "held" | "broker" | "daily" | "retention" | "before" | "pending";
+export type CoverageNote = "young" | "held" | "broker" | "daily" | "retention" | "before" | "notCollected" | "pending";
 
 export interface AxisCoverage {
   readonly total: number;
@@ -376,6 +424,8 @@ function axisStatus(axis: PatternAxisId, ctx: EntryContext): { readonly state: E
       return { state: ctx.intraday.state, source: ctx.intraday.source };
     case "flow":
       return { state: ctx.flow.state, source: ctx.flow.source };
+    case "book":
+      return { state: ctx.book.state, source: null };
     case "size":
       return { state: ctx.size.state, source: null };
     case "volume":
@@ -390,6 +440,7 @@ const STATE_NOTES: Partial<Record<EntryContextState, CoverageNote>> = {
   price_basis_mismatch: "held",
   out_of_retention: "retention",
   before_collection: "before",
+  symbol_not_collected: "notCollected",
   pending: "pending",
 };
 
@@ -451,6 +502,13 @@ export const PATTERN_STRIPS: Readonly<Record<PatternAxisId, PatternStripSpec>> =
     ticks: [-10, -5, 0, 5, 10, 15],
     log: false,
     valueOf: (ctx) => readEntry(ctx).programShare,
+  },
+  book: {
+    name: "총매도잔량 ÷ 총매수잔량",
+    unit: "배",
+    ticks: [0.25, 0.5, 1, 2, 4],
+    log: true,
+    valueOf: (ctx) => readEntry(ctx).totalRatio,
   },
   size: {
     name: "시가총액",

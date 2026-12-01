@@ -22,6 +22,7 @@ function context(overrides: {
   readonly volume?: Partial<EntryContext["volume"]>;
   readonly intraday?: Partial<EntryContext["intraday"]>;
   readonly flow?: Partial<EntryContext["flow"]>;
+  readonly book?: Partial<EntryContext["book"]>;
   readonly day?: string;
   readonly orderNo?: string;
   readonly code?: string;
@@ -57,10 +58,11 @@ function context(overrides: {
       ...overrides.daily,
     },
     size: { state: "measured", marketCapWon: 2e12, capBasis: "current_shares", avgValueWon20d: 5e10, market: "kospi", ...overrides.size },
-    volume: { state: "measured", prevVolume: 1_000, avgVolume20d: 900, intradayState: "pending", source: null, volumeToEntry: null, prevVolumeToSameTime: null, ...overrides.volume },
+    volume: { state: "measured", prevVolume: 1_000, avgVolume20d: 900, intradayState: "pending", source: null, volumeToEntry: null, prevVolumeToSameTime: null, rankState: "pending", valueRankToEntry: null, rankedStocks: null, ...overrides.volume },
     market: { state: "measured", indexCode: "001", indexPrevClose: 2_600, indexMa20: 2_550, indexMa5: 2_590, indexMa5Prev: 2_580, intradayState: "pending", source: null, indexChangePctAtEntry: null, ...overrides.market },
     intraday: { state: "pending", source: null, highToEntry: null, lowToEntry: null, vwapToEntry: null, valueWonToEntry: null, ...overrides.intraday },
     flow: { state: "pending", source: null, programNetWonToEntry: null, programNetWonLast10m: null, programNetWonPrev30m: null, programNetWonDay: null, valueWonDay: null, ...overrides.flow },
+    book: { state: "pending", askTotal: null, bidTotal: null, asks: [], bids: [], snapshotAgeMs: null, ...overrides.book },
   };
 }
 
@@ -111,6 +113,25 @@ describe("classifyEntry", () => {
     const trades = roundTrips(1, 1);
     const ctx = context({ orderNo: trades[0]!.buys[0]!.orderNo, code: trades[0]!.code, volume: { intradayState: "insufficient_history", source: "broker_minute", volumeToEntry: 500, prevVolumeToSameTime: null } });
     expect(axisCoverage("volume", trades, buildPatternReadings(trades, [ctx])).notes).toEqual({ young: 1 });
+  });
+
+  it("호가창은 잔량 비와 1~3호가 벽으로 나눈다", () => {
+    const level = (price: number, qty: number): [number, number] => [price, qty];
+    const asks = [level(10_010, 5_000), level(10_020, 100), level(10_030, 100), level(10_040, 100), level(10_050, 100), level(10_060, 100), level(10_070, 100), level(10_080, 100), level(10_090, 100), level(10_100, 100)];
+    const bids = [level(10_000, 100), level(9_990, 100), level(9_980, 100), level(9_970, 100), level(9_960, 100), level(9_950, 100), level(9_940, 100), level(9_930, 100), level(9_920, 100), level(9_910, 100)];
+    const taker = classifyEntry(context({ price: 10_010, book: { state: "measured", askTotal: 5_900, bidTotal: 1_000, asks, bids, snapshotAgeMs: 500 } }));
+    expect([taker.get("tot"), taker.get("near"), taker.get("wall")]).toEqual(["매도잔량 우위", "매도 우위", "매도벽 돌파"]);
+    const resting = classifyEntry(context({ price: 10_000, book: { state: "measured", askTotal: 1_000, bidTotal: 1_200, asks: bids.map(([p, q]) => [p + 10, q]), bids: [level(10_000, 400), ...bids.slice(1)], snapshotAgeMs: 500 } }));
+    expect([resting.get("tot"), resting.get("near"), resting.get("wall")]).toEqual(["균형", "매수 우위", "매수벽 받치기"]);
+    const passive = classifyEntry(context({ price: 10_000, book: { state: "measured", askTotal: 770, bidTotal: 1_000, asks, bids, snapshotAgeMs: 500 } }));
+    expect([passive.get("tot"), passive.get("wall")]).toEqual(["매수잔량 우위", "벽 없음"]);
+    expect(classifyEntry(context({ book: { state: "before_collection" } })).has("tot")).toBe(false);
+  });
+
+  it("당일 거래대금 순위는 잰 날만 네 구간으로 나눈다", () => {
+    const rankOf = (rank: number) => classifyEntry(context({ volume: { rankState: "measured", valueRankToEntry: rank, rankedStocks: 2_000 } })).get("trank");
+    expect([rankOf(20), rankOf(21), rankOf(100), rankOf(300), rankOf(301)]).toEqual(["상위 20위 안", "21~100위", "21~100위", "101~300위", "300위 밖"]);
+    expect(classifyEntry(context({ volume: { rankState: "before_collection", valueRankToEntry: 3 } })).has("trank")).toBe(false);
   });
 
   it("일 단위 수급은 강도만 재고 진입 직전 수급은 재지 않는다", () => {
