@@ -1,6 +1,6 @@
 # 공용 읽기(shared-reads)
 
-그린필드 멀티유저 구조([ADR 0060](adr/0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md))에서 `tikk.trading`의 `api`가 로그인한 사용자에게 공용 자료를 내주는 길이다. 공용 자료는 수집 데몬이 만들고 서버는 읽기만 한다([ADR 0043](adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md)). 공용 읽기는 사용자 키를 쓰지 않는다. 증권사를 부르는 곳은 운영자 REST 키를 줬을 때의 봉 경로(`/api/bars`, `/api/bars/jump`) 하나뿐이다(Q71).
+그린필드 멀티유저 구조([ADR 0060](adr/0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md))에서 `tikk.trading`의 `api`가 로그인한 사용자에게 공용 자료를 내주는 길이다. 공용 자료는 수집 데몬이 만들고 서버는 읽기만 한다([ADR 0043](adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md)). 공용 읽기는 사용자 키를 쓰지 않는다. 증권사를 부르는 곳은 운영자 REST 키를 줬을 때의 시세 경로(`MarketReads`: 봉, 시세, 일 요약, 펀더멘털, 호가, 체결, 키움 테마)뿐이다(Q71).
 
 ## 구조
 
@@ -30,6 +30,11 @@
   - 수집 분봉 하나라도 봉 불변식(저가 ≤ 시가·종가 ≤ 고가, 양수 가격)을 어기면 그날 분봉 전체를 키움에서 받는다.
   - 종목 사전은 수집기 사전을 쓴다. 사전을 받으려고 키움을 부르지 않는다.
   - 07:45에 캐시를 비우고, 1분마다 10분 넘게 안 쓴 시리즈를 내린다. 실시간 구독이 없어 붙잡아 둔 시리즈는 없다.
+- **운영자 키 시세 경로**(`server::shared_reads::MarketReads`)는 기존 서버 핸들러에서 공급원·종목 사전·시계만 받는 함수(`SourceReads`)로 뗀 것을 그대로 부른다. 그래서 응답이 같다.
+  - `/api/quotes`는 공용 시세 스냅샷을 먼저 쓰고, 스냅샷에 없거나 오래된 종목만 운영자 키(ka10095)로 받는다. 받은 값은 짧게 캐시한다(`QuoteCache`).
+  - 일 요약(ka10095), 펀더멘털(ka10001), 호가(ka10004), 체결(ka10003)은 운영자 키로 바로 받는다. 펀더멘털은 기존 서버처럼 주문 가격 범위를 기억하지 않는다(주문은 게이트웨이 몫).
+  - 키움 테마(ka90001, ka90002)는 운영자 키움 REST로 받아 45초 캐시한다. 운영자 키 대신 합성 공급원을 넣은 시험에서는 `not_prepared`다.
+- **분 호가**(`quote-totals`, `quote-depth`)는 운영자 키 없이 공용 자료 폴더의 분 호가 파일(`quote-minutes`)만 읽는다. 보관소(`VALLY_HOGA_ARCHIVE_DIR`)는 아직 붙이지 않아, 공용 폴더에 남은 날만 답한다.
 - **종목 사전**은 수집기의 공용 자료 `symbols`([종목 사전](collector-shared-data.md#종목-사전-symbols))로 만든다. 판이 바뀌면 사전을 바꾼다. 파일이 아직 없으면 사전이 필요한 경로는 `404 not_prepared`다.
 
 ## `api`에 붙이기
@@ -58,10 +63,15 @@
 | `GET /api/symbols/{code}/financials`, `GET /api/symbols/{code}/financial-source` | 재무 저장소(켰을 때만) |
 | `GET /api/screener/status`, `POST /api/screener/run` | 스크리너 저장소와 시세 스냅샷(켰을 때만). 본문 상한 64 KiB |
 | `GET /api/heatmap/board`, `GET /api/heatmap/flow` | 계정의 `heatmap_themes` 문서, 시세 스냅샷, 1분봉 |
+| `GET /api/quotes`, `GET /api/symbols/{code}/{day-summary,fundamentals,order-book,trades}`, `GET /api/kiwoom-themes`, `GET /api/kiwoom-themes/{code}` | 운영자 키움 REST(시세는 공용 스냅샷 먼저). 운영자 키를 줬을 때만 |
+| `GET /api/symbols/{code}/quote-totals`, `quote-depth` | 공용 자료의 분 호가 파일 |
 | `GET /api/bars`, `GET /api/bars/jump` | 오늘 분봉은 수집기 1분봉, 나머지는 운영자 키움 REST와 메모리 캐시(운영자 키를 줬을 때만). 질의와 응답은 기존 서버와 같고 `seq`는 언제나 `null`이다 |
 | `GET /api/etf/funds…`, `/api/etf/stocks/{code}`, `/api/etf/accumulation`, `/api/etf/flows` | ETF 장부(켰을 때만) |
 
 ## 아직 없는 것
+
+- 체결(`/trades`)은 요청마다 운영자 키로 여러 쪽(ka10003)을 받는다. 기존 서버처럼 캐시가 없어서, 공개 모드에서 체결 창을 열기 전에 계정별 한도나 짧은 캐시가 필요하다. 지금 웹은 공개 모드에서 차트·호가·체결 창을 잠가 두어 이 경로를 부르지 않는다.
+- `/trades/older`, 미시 지표 시계열, 거래원, 프로그램 매매, 신규 호가벽, 미시 이벤트, 시초 전, 호가 복기, `/api/watch/micro`는 수집 저장소(`Collected`: 호가 자료 폴더의 parquet, 보관소)를 읽어야 해서 다음 조각(14e-2)에서 붙인다. 투자자 순매수(ka10059)는 운영자 개요 공급원이 필요하다.
 
 - 봉 경로에서 운영자 키가 한도에 걸리거나 실패할 때 사용자 키(게이트웨이 `bars` 호출)로 다시 읽는 단계는 없다. 게이트웨이 추가 호출 조각(14h)에서 붙인다. 여러 운영자 키를 묶는 조회 풀(`PooledSource`)은 `MarketSource` 자리에 따로 꽂는다.
 - 수집기가 장 시작 뒤 하루 중간에 다시 시작해 1분봉 파일에 빈 분이 생기면, 오늘 분봉에도 그만큼 빈 분이 생긴다. 거래가 없던 분과 구별하지 못한다. 수집기가 빈 구간을 알려 주는 표시가 생기면 그 구간만 키움으로 메운다.
@@ -78,6 +88,7 @@
 
 - `crates/shared-reads/tests/reads.rs`: 합성 공용 자료로 경로마다 답과 `not_prepared`를 본다.
 - `crates/shared-reads/tests/reads.rs`의 봉 시험: 합성 공급원으로 오늘 분봉은 수집 파일에서 답하고 과거만 공급원에 가는지, 긴 분봉 합치기, 깨진 수집 분봉이나 장 시작 뒤에 시작한 수집 분봉이면 공급원으로 넘어가는지, 공급원 쪽이 오늘 봉만 담았을 때 연속조회를 따라가는지, 일봉·다른 거래소·바로가기가 공급원에서 오는지 본다.
+- `crates/shared-reads/tests/reads.rs`의 시세 시험: 시세는 스냅샷이 있으면 공급원을 부르지 않는지, 일 요약·호가가 공급원에서 오는지, 없는 종목·지수 거절, 키움 테마는 운영자 키움 REST가 없으면 `not_prepared`인지, 분 호가가 공용 폴더에서 답하는지 본다.
 - `crates/api/tests/shared_reads.rs`: 세션이 없으면 `401`, 있으면 공용 읽기가 답한다.
 - `crates/api/tests/settings.rs`: 운영자 키는 짝으로, 공용 자료 폴더와 함께만 받는다.
 - `crates/collector/tests/shared_symbols.rs`: 종목 사전 일이 07:30 뒤 한 번 받고, 실패하면 5분 뒤 다시 받는다.

@@ -329,10 +329,26 @@ where
 }
 
 pub(crate) async fn symbol_list(st: &AppState) -> Result<Arc<crate::symbols::Directory>, ApiFailure> {
-    st.symbols.ready(st.source.as_ref()).await.map_err(|e| match e {
-        NotReady::Source(e) => Lookup::Symbols.failure(e.into(), st.clock.now()),
-        NotReady::Timeout => ApiFailure::list_not_ready(st.clock.now()),
-    })
+    SourceReads::of(st).directory().await
+}
+
+pub struct SourceReads<'a> {
+    pub source: &'a dyn MarketSource,
+    pub symbols: &'a SymbolDirectory,
+    pub clock: &'a Clock,
+}
+
+impl<'a> SourceReads<'a> {
+    pub(crate) fn of(st: &'a AppState) -> SourceReads<'a> {
+        SourceReads { source: st.source.as_ref(), symbols: &st.symbols, clock: &st.clock }
+    }
+
+    pub(crate) async fn directory(&self) -> Result<Arc<crate::symbols::Directory>, ApiFailure> {
+        self.symbols.ready(self.source).await.map_err(|e| match e {
+            NotReady::Source(e) => Lookup::Symbols.failure(e.into(), self.clock.now()),
+            NotReady::Timeout => ApiFailure::list_not_ready(self.clock.now()),
+        })
+    }
 }
 
 pub(crate) async fn feature_symbol_list(st: &AppState) -> Result<Arc<crate::symbols::Directory>, ApiFailure> {
@@ -395,28 +411,38 @@ pub(crate) async fn symbol(State(st): State<Arc<AppState>>, Path(code): Path<Str
 }
 
 async fn fundamentals(State(st): State<Arc<AppState>>, Path(code): Path<String>) -> Result<Json<api::Fundamentals>, ApiFailure> {
-    let Symbol::Stock(stock) = Symbol::parse(&code).map_err(|e| ApiFailure::bad_request(e.to_string()))? else {
-        return Err(ApiFailure::bad_request("지수에는 종목 기본 정보가 없습니다"));
-    };
-    if symbol_list(&st).await?.get(Symbol::Stock(stock)).is_none() {
-        return Err(ApiFailure::new(api::ApiErrorCode::UnknownSymbol, format!("없는 종목입니다: {code}")));
+    let fundamentals = fundamentals_from(&SourceReads::of(&st), &code).await?;
+    if let Ok(Symbol::Stock(stock)) = Symbol::parse(&code) {
+        st.accounts.remember_price_band(stock, fundamentals.upper_limit, fundamentals.lower_limit);
     }
-    let fundamentals = crate::fundamentals::fundamentals(st.source.as_ref(), stock).await.map_err(|e| Lookup::Fundamentals.failure(e, st.clock.now()))?;
-    st.accounts.remember_price_band(stock, fundamentals.upper_limit, fundamentals.lower_limit);
     Ok(Json(fundamentals))
 }
 
+pub(crate) async fn fundamentals_from(reads: &SourceReads<'_>, code: &str) -> Result<api::Fundamentals, ApiFailure> {
+    let Symbol::Stock(stock) = Symbol::parse(code).map_err(|e| ApiFailure::bad_request(e.to_string()))? else {
+        return Err(ApiFailure::bad_request("지수에는 종목 기본 정보가 없습니다"));
+    };
+    if reads.directory().await?.get(Symbol::Stock(stock)).is_none() {
+        return Err(ApiFailure::new(api::ApiErrorCode::UnknownSymbol, format!("없는 종목입니다: {code}")));
+    }
+    crate::fundamentals::fundamentals(reads.source, stock).await.map_err(|e| Lookup::Fundamentals.failure(e, reads.clock.now()))
+}
+
 async fn day_summary(State(st): State<Arc<AppState>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::SymbolDaySummary>, ApiFailure> {
-    let Symbol::Stock(stock) = Symbol::parse(&code).map_err(|e| ApiFailure::bad_request(e.to_string()))? else {
+    day_summary_from(&SourceReads::of(&st), &code, &q).await.map(Json)
+}
+
+pub(crate) async fn day_summary_from(reads: &SourceReads<'_>, code: &str, q: &HashMap<String, String>) -> Result<api::SymbolDaySummary, ApiFailure> {
+    let Symbol::Stock(stock) = Symbol::parse(code).map_err(|e| ApiFailure::bad_request(e.to_string()))? else {
         return Err(ApiFailure::bad_request("지수에는 종목 당일 요약이 없습니다"));
     };
-    let venue = venue_param(&q)?.unwrap_or(Venue::Combined);
-    let failure = |e: BarError| Lookup::Quotes.failure(e, st.clock.now());
+    let venue = venue_param(q)?.unwrap_or(Venue::Combined);
+    let failure = |e: BarError| Lookup::Quotes.failure(e, reads.clock.now());
     let nxt_enabled = match venue {
-        Venue::Nxt => st.symbols.ready(st.source.as_ref()).await.map_err(|e| failure(e.into()))?.get(Symbol::Stock(stock)).is_some_and(|info| info.nxt_enabled),
+        Venue::Nxt => reads.symbols.ready(reads.source).await.map_err(|e| failure(e.into()))?.get(Symbol::Stock(stock)).is_some_and(|info| info.nxt_enabled),
         _ => false,
     };
-    Ok(Json(crate::quotes::day_summary(st.source.as_ref(), stock, venue, nxt_enabled).await.map_err(failure)?))
+    crate::quotes::day_summary(reads.source, stock, venue, nxt_enabled).await.map_err(failure)
 }
 
 pub(crate) struct BarsQuery {
@@ -519,10 +545,15 @@ pub(crate) fn venue_param(q: &HashMap<String, String>) -> Result<Option<Venue>, 
 }
 
 async fn quotes(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<Vec<api::Quote>>, ApiFailure> {
-    let venue = venue_param(&q)?.unwrap_or(Venue::Combined);
+    let book = crate::quotes::QuoteBook { shared: &st.shared_data, bars: &st.bars, cache: &st.heatmap_quotes };
+    quotes_from(&SourceReads::of(&st), &book, &q).await.map(Json)
+}
+
+pub(crate) async fn quotes_from(reads: &SourceReads<'_>, book: &crate::quotes::QuoteBook<'_>, q: &HashMap<String, String>) -> Result<Vec<api::Quote>, ApiFailure> {
+    let venue = venue_param(q)?.unwrap_or(Venue::Combined);
     let raw = q.get("symbols").map_or("", String::as_str);
     if raw.is_empty() {
-        return Ok(Json(Vec::new()));
+        return Ok(Vec::new());
     }
     if raw.split(',').count() > MAX_QUOTE_SYMBOLS {
         return Err(ApiFailure::bad_request(format!("종목은 한 번에 {MAX_QUOTE_SYMBOLS}개까지입니다")));
@@ -534,18 +565,18 @@ async fn quotes(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String,
             symbols.push(s);
         }
     }
-    let failure = |e: BarError| Lookup::Quotes.failure(e, st.clock.now());
+    let failure = |e: BarError| Lookup::Quotes.failure(e, reads.clock.now());
     let directory = match venue {
         Venue::Nxt if symbols.iter().any(|s| matches!(s, Symbol::Stock(_))) => {
-            let loaded = st.symbols.updates().borrow().clone();
+            let loaded = reads.symbols.updates().borrow().clone();
             match loaded {
                 Some(directory) => Some(directory),
-                None => Some(st.symbols.ready(st.source.as_ref()).await.map_err(|e| failure(e.into()))?),
+                None => Some(reads.symbols.ready(reads.source).await.map_err(|e| failure(e.into()))?),
             }
         }
         _ => None,
     };
-    Ok(Json(crate::quotes::quotes_preferring_shared(&st, directory.as_deref(), &symbols, venue).await?))
+    crate::quotes::quotes_preferring_shared(reads, book, directory.as_deref(), &symbols, venue).await
 }
 
 async fn method_not_allowed(method: Method, uri: Uri) -> ApiFailure {

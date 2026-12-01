@@ -8,7 +8,7 @@ use domain::{Feed, IndexCode, KstTime, Period, Price, SESSION_CLOSE, SESSION_OPE
 
 use crate::api;
 use crate::bars::{BarError, BarService};
-use crate::http::{ApiFailure, AppState, Lookup};
+use crate::http::{ApiFailure, Lookup};
 use crate::market::venue_volume::DayVolumes;
 use crate::market_source::stream::Exchange;
 use crate::market_source::{MarketFeature, MarketSource, Priority, SourceError};
@@ -64,21 +64,27 @@ pub async fn quotes(source: &dyn MarketSource, bars: &BarService, directory: Opt
     Ok(symbols.iter().filter_map(|s| by_symbol.remove(s)).collect())
 }
 
-pub async fn quotes_preferring_shared(st: &AppState, directory: Option<&Directory>, symbols: &[Symbol], requested: Venue) -> Result<Vec<api::Quote>, ApiFailure> {
-    let now = st.clock.now();
-    let mut found = if st.shared_data.any_snapshot_ready() {
-        crate::heatmap_board::shared::current_stock_quotes(&st.shared_data, symbols, requested, directory, now, st.shared_data.snapshot_stale_limit())
+pub struct QuoteBook<'a> {
+    pub shared: &'a crate::shared_data::SharedData,
+    pub bars: &'a BarService,
+    pub cache: &'a crate::heatmap_board::QuoteCache,
+}
+
+pub async fn quotes_preferring_shared(reads: &crate::http::SourceReads<'_>, book: &QuoteBook<'_>, directory: Option<&Directory>, symbols: &[Symbol], requested: Venue) -> Result<Vec<api::Quote>, ApiFailure> {
+    let now = reads.clock.now();
+    let mut found = if book.shared.any_snapshot_ready() {
+        crate::heatmap_board::shared::current_stock_quotes(book.shared, symbols, requested, directory, now, book.shared.snapshot_stale_limit())
     } else {
         HashMap::new()
     };
     let unfound: Vec<Symbol> = symbols.iter().filter(|s| !found.contains_key(s)).copied().collect();
-    let started = st.heatmap_quotes.ticket();
-    let (cached, asked) = st.heatmap_quotes.fresh(&unfound, requested, now);
+    let started = book.cache.ticket();
+    let (cached, asked) = book.cache.fresh(&unfound, requested, now);
     found.extend(cached);
     if !asked.is_empty() {
-        match quotes(st.source.as_ref(), &st.bars, directory, &asked, requested).await {
+        match quotes(reads.source, book.bars, directory, &asked, requested).await {
             Ok(fetched) => {
-                st.heatmap_quotes.keep(started, requested, now, &fetched);
+                book.cache.keep(started, requested, now, &fetched);
                 found.extend(fetched.into_iter().filter_map(|quote| Symbol::parse(&quote.symbol.0).ok().map(|symbol| (symbol, quote))));
             }
             Err(e) => {

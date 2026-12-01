@@ -17,8 +17,7 @@ use server::clock::Clock;
 use server::financials::Financials;
 use server::shared_data::{Loaded, SharedData, SharedDataSettings, SymbolsBody};
 use server::screener::Screener;
-use server::market_source::MarketSource;
-use server::shared_reads::{self as reads, BarService, CatalogStore, EtfBook, EtfHost, ReadFailure, ScreenerStore};
+use server::shared_reads::{self as reads, CatalogStore, EtfBook, EtfHost, MarketReads, OperatorMarket, ReadFailure, ScreenerStore};
 use server::symbols::{Directory, SymbolDirectory};
 
 pub const RANKING_BODY_LIMIT: usize = 4 * 1024;
@@ -80,7 +79,9 @@ pub struct Reads {
     catalog: CatalogStore,
     screener: Option<Arc<Screener>>,
     etf: Option<Arc<EtfReads>>,
-    bars: Option<Arc<BarService>>,
+    market: Option<Arc<MarketReads>>,
+    shared_dir: PathBuf,
+    quote_minutes: server::quote_minutes::QuoteCache,
     clock: Clock,
 }
 
@@ -98,7 +99,7 @@ impl Reads {
         Reads::with_market(config, clock, None)
     }
 
-    pub fn with_market(config: &ReadsConfig, clock: Clock, market: Option<Arc<dyn MarketSource>>) -> Result<Arc<Reads>, ReadsError> {
+    pub fn with_market(config: &ReadsConfig, clock: Clock, market: Option<OperatorMarket>) -> Result<Arc<Reads>, ReadsError> {
         let shared = SharedData::new();
         shared.enable(config.shared_dir.clone());
         shared.limit_snapshot_age(config.snapshot_stale_limit);
@@ -128,8 +129,8 @@ impl Reads {
             (Some(folders), Some(screener)) => Some(Arc::new(EtfReads { etf: EtfBook::default(), screener: screener.clone(), symbols: symbols.clone(), folders: folders.clone() })),
             _ => None,
         };
-        let bars = market.map(|market| reads::shared_bars(market, shared.clone(), symbols.clone(), clock.clone()));
-        Ok(Arc::new(Reads { shared, symbols, loaded_symbols: Mutex::new(None), financials, catalog, screener, etf, bars, clock }))
+        let market = market.map(|market| Arc::new(MarketReads::new(market, shared.clone(), symbols.clone(), clock.clone())));
+        Ok(Arc::new(Reads { shared, symbols, loaded_symbols: Mutex::new(None), financials, catalog, screener, etf, market, shared_dir: config.shared_dir.clone(), quote_minutes: server::quote_minutes::QuoteCache::default(), clock }))
     }
 
     pub fn start(self: &Arc<Self>, config: &ReadsConfig) -> tokio::task::JoinHandle<()> {
@@ -161,8 +162,8 @@ impl Reads {
                 }
             });
         }
-        if let Some(bars) = self.bars.clone() {
-            tokio::spawn(reads::keep_bars_fresh(bars, self.clock.clone()));
+        if let Some(market) = &self.market {
+            tokio::spawn(reads::keep_bars_fresh(market.bars(), self.clock.clone()));
         }
         if let Some(etf) = self.etf.clone() {
             tokio::spawn(async move {
@@ -211,6 +212,10 @@ impl Reads {
         &self.shared
     }
 
+    fn quote_sources(&self) -> server::quote_minutes::QuoteSources<'_> {
+        server::quote_minutes::QuoteSources { symbols: &self.symbols, shared_dir: Some(&self.shared_dir), archive_dir: None, clock: &self.clock }
+    }
+
     fn directory(&self) -> Result<Arc<Directory>, ReadFailure> {
         self.symbols.updates().borrow().clone().ok_or_else(|| reads::not_prepared("수집기가 아직 종목 사전을 만들지 않았습니다"))
     }
@@ -227,6 +232,8 @@ impl Reads {
             .route("/api/market-overview/streaks", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_streaks(&r.shared, &q) }))
             .route("/api/market-overview/themes", get(|State(r): State<Arc<Reads>>| async move { reads::overview_themes(&r.shared, r.clock.now()) }))
             .route("/api/market-overview/vi", get(vi))
+            .route("/api/symbols/{code}/quote-totals", get(|State(r): State<Arc<Reads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { server::quote_minutes::totals_from(&r.quote_sources(), &r.quote_minutes, &code, &q).await.map(Json) }))
+            .route("/api/symbols/{code}/quote-depth", get(|State(r): State<Arc<Reads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { server::quote_minutes::depth_from(&r.quote_sources(), &r.quote_minutes, &code, &q).await.map(Json) }))
             .with_state(self.clone());
         if let Some(screener) = &self.screener {
             router = router.merge(
@@ -236,12 +243,19 @@ impl Reads {
                     .with_state(screener.clone()),
             );
         }
-        if let Some(bars) = &self.bars {
+        if let Some(market) = &self.market {
             router = router.merge(
                 Router::new()
-                    .route("/api/bars", get(|State(r): State<BarReads>, Query(q): Query<HashMap<String, String>>| async move { reads::bars_page(&r.bars, &r.clock, &q).await }))
-                    .route("/api/bars/jump", get(|State(r): State<BarReads>, Query(q): Query<HashMap<String, String>>| async move { reads::jump_bars_page(&r.bars, &r.clock, &q).await }))
-                    .with_state(BarReads { bars: bars.clone(), clock: self.clock.clone() }),
+                    .route("/api/bars", get(|State(m): State<Arc<MarketReads>>, Query(q): Query<HashMap<String, String>>| async move { m.bars_page(&q).await }))
+                    .route("/api/bars/jump", get(|State(m): State<Arc<MarketReads>>, Query(q): Query<HashMap<String, String>>| async move { m.jump_bars_page(&q).await }))
+                    .route("/api/quotes", get(|State(m): State<Arc<MarketReads>>, Query(q): Query<HashMap<String, String>>| async move { m.quotes(&q).await }))
+                    .route("/api/symbols/{code}/day-summary", get(|State(m): State<Arc<MarketReads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { m.day_summary(&code, &q).await }))
+                    .route("/api/symbols/{code}/fundamentals", get(|State(m): State<Arc<MarketReads>>, Path(code): Path<String>| async move { m.fundamentals(&code).await }))
+                    .route("/api/symbols/{code}/order-book", get(|State(m): State<Arc<MarketReads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { m.order_book(&code, &q).await }))
+                    .route("/api/symbols/{code}/trades", get(|State(m): State<Arc<MarketReads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { m.trades(&code, &q).await }))
+                    .route("/api/kiwoom-themes", get(|State(m): State<Arc<MarketReads>>, Query(q): Query<HashMap<String, String>>| async move { m.theme_list(&q).await }))
+                    .route("/api/kiwoom-themes/{code}", get(|State(m): State<Arc<MarketReads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { m.theme_members(&code, &q).await }))
+                    .with_state(market.clone()),
             );
         }
         if let Some(etf) = &self.etf {
@@ -260,12 +274,6 @@ impl Reads {
         }
         router
     }
-}
-
-#[derive(Clone)]
-struct BarReads {
-    bars: Arc<BarService>,
-    clock: Clock,
 }
 
 async fn search(State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<Vec<server::api::SymbolInfo>>, ReadFailure> {

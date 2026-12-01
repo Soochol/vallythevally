@@ -159,11 +159,24 @@ fn parse_source(q: &HashMap<String, String>) -> Result<QuoteDepthSource, ApiFail
     }
 }
 
-fn resolve_venue(st: &AppState, code: StockCode, requested: Venue) -> Venue {
+pub struct QuoteSources<'a> {
+    pub symbols: &'a crate::symbols::SymbolDirectory,
+    pub shared_dir: Option<&'a std::path::Path>,
+    pub archive_dir: Option<&'a std::path::Path>,
+    pub clock: &'a crate::clock::Clock,
+}
+
+impl<'a> QuoteSources<'a> {
+    fn of(st: &'a AppState) -> QuoteSources<'a> {
+        QuoteSources { symbols: &st.symbols, shared_dir: st.collector_paths.shared_dir(), archive_dir: st.collector_paths.archive_dir(), clock: &st.clock }
+    }
+}
+
+fn resolve_venue(sources: &QuoteSources<'_>, code: StockCode, requested: Venue) -> Venue {
     if requested != Venue::Nxt {
         return requested;
     }
-    let Some(directory) = st.symbols.updates().borrow().clone() else {
+    let Some(directory) = sources.symbols.updates().borrow().clone() else {
         return requested;
     };
     let nxt_enabled = directory.get(Symbol::Stock(code)).is_some_and(|info| info.nxt_enabled);
@@ -190,16 +203,16 @@ struct PreparedDays {
     inputs: Vec<(domain::KstDate, Arc<QuoteDay>)>,
 }
 
-async fn load_days(st: &AppState, cache: &QuoteCache, params: &CommonParams) -> Result<PreparedDays, ApiFailure> {
-    let venue = resolve_venue(st, params.code, params.requested_venue);
-    let shared_dir = st.collector_paths.shared_dir();
-    let archive_dir = st.collector_paths.archive_dir();
+async fn load_days(sources: &QuoteSources<'_>, cache: &QuoteCache, params: &CommonParams) -> Result<PreparedDays, ApiFailure> {
+    let venue = resolve_venue(sources, params.code, params.requested_venue);
+    let shared_dir = sources.shared_dir;
+    let archive_dir = sources.archive_dir;
     if shared_dir.is_none() && archive_dir.is_none() {
         let days = params.dates.iter().map(|&date| QuoteDayInfo { date: KstDate(date), state: QuoteDayState::None }).collect();
         return Ok(PreparedDays { available: false, venue, days, inputs: Vec::new() });
     }
     let loaded = cache
-        .load_range_with_archive(shared_dir, archive_dir, params.code.as_str(), &params.dates, &st.clock)
+        .load_range_with_archive(shared_dir, archive_dir, params.code.as_str(), &params.dates, sources.clock)
         .await
         .map_err(|e| internal_error("분 호가를 읽지 못했습니다", e))?;
     let mut days = Vec::with_capacity(loaded.len());
@@ -219,9 +232,13 @@ async fn totals(
     Path(code): Path<String>,
     Query(q): Query<HashMap<String, String>>,
 ) -> Result<Json<QuoteTotalsPage>, ApiFailure> {
-    let params = parse_common(&code, &q)?;
-    let PreparedDays { available, venue, days, inputs } = load_days(&st, &cache, &params).await?;
-    let now = st.clock.now();
+    totals_from(&QuoteSources::of(&st), &cache, &code, &q).await.map(Json)
+}
+
+pub async fn totals_from(sources: &QuoteSources<'_>, cache: &QuoteCache, code: &str, q: &HashMap<String, String>) -> Result<QuoteTotalsPage, ApiFailure> {
+    let params = parse_common(code, q)?;
+    let PreparedDays { available, venue, days, inputs } = load_days(sources, cache, &params).await?;
+    let now = sources.clock.now();
     let mv = minute_venue(venue);
     let period = params.period;
     let after = params.after;
@@ -238,7 +255,7 @@ async fn totals(
         .await
         .map_err(|e| internal_error("분 호가 집계 작업이 멈췄습니다", e))?
     };
-    Ok(Json(QuoteTotalsPage { available, venue: venue.into(), days, points }))
+    Ok(QuoteTotalsPage { available, venue: venue.into(), days, points })
 }
 
 async fn depth(
@@ -247,10 +264,14 @@ async fn depth(
     Path(code): Path<String>,
     Query(q): Query<HashMap<String, String>>,
 ) -> Result<Json<QuoteDepthPage>, ApiFailure> {
-    let params = parse_common(&code, &q)?;
-    let source = parse_source(&q)?;
-    let PreparedDays { available, venue, days, inputs } = load_days(&st, &cache, &params).await?;
-    let now = st.clock.now();
+    depth_from(&QuoteSources::of(&st), &cache, &code, &q).await.map(Json)
+}
+
+pub async fn depth_from(sources: &QuoteSources<'_>, cache: &QuoteCache, code: &str, q: &HashMap<String, String>) -> Result<QuoteDepthPage, ApiFailure> {
+    let params = parse_common(code, q)?;
+    let source = parse_source(q)?;
+    let PreparedDays { available, venue, days, inputs } = load_days(sources, cache, &params).await?;
+    let now = sources.clock.now();
     let mv = minute_venue(venue);
     let period = params.period;
     let after = params.after;
@@ -267,5 +288,5 @@ async fn depth(
         .await
         .map_err(|e| internal_error("분 호가 집계 작업이 멈췄습니다", e))?
     };
-    Ok(Json(QuoteDepthPage { available, venue: venue.into(), source, days, points }))
+    Ok(QuoteDepthPage { available, venue: venue.into(), source, days, points })
 }
