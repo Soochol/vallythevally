@@ -407,7 +407,7 @@ export class ChartController {
         prepended: (h, added) => this.onPrepended(h, added),
         failed: (e) => this.onFailed(e),
         olderFailed: (e) => {
-          if (this.settlingKeep) return;
+          if (this.settlingKeep || this.enteringJump !== null) return;
           if (this.ready === null) {
             if (this.extendingJump && this.bars.length > 0) return;
             this.onFailed(e, false);
@@ -522,7 +522,7 @@ export class ChartController {
         const prevEnteringJump = this.enteringJump;
         const wasSettlingKeep = this.settlingKeep;
         const wasExtendingJump = this.extendingJump;
-        const wasReturningToLive = this.returningToLive;
+        const wasReturningToLive = this.returningToLive || this.exitingJump !== null;
         this.jumpToken++;
         this.enteringJump = null;
         this.exitingJump = null;

@@ -926,4 +926,95 @@ describe("ChartController 바로가기 점프 제어 흐름 회귀", () => {
     expect(h.controller.jumpBadgeState()?.date).toBe("2026-11-04");
     h.controller.dispose();
   });
+
+  test("분기봉 visibleBars가 null이어도 stepJumpDate로 앞뒤 분기를 연달아 이동하고 최신 봉에서 live로 복귀한다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    const quarters = [
+      bar(kst("2026-01-01T00:00:00")),
+      bar(kst("2026-04-01T00:00:00")),
+      bar(kst("2026-07-01T00:00:00")),
+      bar(kst("2026-10-01T00:00:00")),
+    ];
+    h.controller.apply(h.view("Q", {}, { visibleBars: null }));
+    h.normal.shift()!.resolve(pageOf("Q", quarters));
+    await flush();
+
+    expect(await h.controller.stepJumpDate(-1)).toEqual({ date: "2026-07-01", outcome: "moved" });
+    expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-07-01T00:00:00")));
+
+    expect(await h.controller.stepJumpDate(-1)).toEqual({ date: "2026-04-01", outcome: "moved" });
+    expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-04-01T00:00:00")));
+
+    expect(await h.controller.stepJumpDate(1)).toEqual({ date: "2026-07-01", outcome: "moved" });
+    expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-07-01T00:00:00")));
+
+    expect(await h.controller.stepJumpDate(1)).toEqual({ date: "2026-11-09", outcome: "live" });
+    expect(fakeRange!.to).toBeGreaterThanOrEqual(quarters.length - 1);
+    h.controller.dispose();
+  });
+
+  test("regularHoursOnly에서 앞 기준일의 늦은 olderFailed가 새 기준일 진입 중 error 상태를 방출하지 않는다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    h.controller.apply(h.view("5m", {}, { regularHoursOnly: true }));
+    h.normal.shift()!.resolve(pageOf("5m", [bar(kst("2026-11-09T14:55:00"))]));
+    await flush();
+
+    const first = h.controller.jumpToDate("2026-11-05");
+    const afterHours = bar(kst("2026-11-05T15:40:00"));
+    h.jumps.shift()!.resolve(jumpPage("5m", "2026-11-05", [afterHours], afterHours.t));
+    await flush();
+
+    expect(h.jumps).toHaveLength(1);
+    const staleOlder = h.jumps.shift()!;
+
+    const second = h.controller.jumpToDate("2026-11-04");
+    expect(h.jumps).toHaveLength(1);
+    const enteringNext = h.jumps.shift()!;
+
+    const statusCountBeforeStale = h.statuses.length;
+    staleOlder.reject(new Error("network"));
+    await flush();
+    expect(await first).toBe("cancelled");
+    expect(h.statuses.slice(statusCountBeforeStale).some((status) => status.kind === "error")).toBe(false);
+
+    enteringNext.resolve(jumpPage("5m", "2026-11-04", [bar(kst("2026-11-04T15:25:00"))], null));
+    expect(await second).toBe("moved");
+    expect(h.statuses.at(-1)?.kind).toBe("ready");
+    expect(h.controller.jumpBadgeState()?.date).toBe("2026-11-04");
+    h.controller.dispose();
+  });
+
+  test("과거 보기에서 오늘로 jumpTo 복귀가 진행 중일 때 분봉 주기를 바꾸면 새 주기가 실시간으로 열리고 jump를 요청하지 않는다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    h.controller.apply(h.view("5m"));
+    h.normal.shift()!.resolve(pageOf("5m", [bar(kst("2026-11-09T14:55:00"))]));
+    await flush();
+
+    const entered = h.controller.jumpToDate("2026-11-05");
+    const past5m = [bar(kst("2026-11-04T10:00:00")), bar(kst("2026-11-05T15:25:00"))];
+    h.jumps.shift()!.resolve(jumpPage("5m", "2026-11-05", past5m, null));
+    expect(await entered).toBe("moved");
+    fakeRange = { from: 0, to: 0 };
+
+    const exiting = h.controller.jumpTo({
+      date: "2026-11-09",
+      interval: barInterval(kst("2026-11-09T14:00:00"), "5m"),
+    });
+    expect(h.normal).toHaveLength(1);
+    expect(h.normal[0]!.q.period).toBe("5m");
+    expect(h.jumps).toHaveLength(0);
+
+    h.controller.apply(h.view("1m"));
+    expect(await exiting).toBe("cancelled");
+    expect(h.jumps).toHaveLength(0);
+    expect(h.normal.map((pending) => pending.q.period)).toEqual(["5m", "1m"]);
+    h.normal[1]!.resolve(pageOf("1m", [bar(kst("2026-11-09T14:59:00"))]));
+    await flush();
+    expect(h.controller.jumpBadgeState()).toBeNull();
+    expect(h.statuses.at(-1)?.kind).toBe("ready");
+    h.controller.dispose();
+  });
 });

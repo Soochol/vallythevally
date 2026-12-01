@@ -19,10 +19,11 @@ interface Seeded {
   symbol: string;
   period: Period;
   compare?: string[];
+  visibleBars?: number | null;
 }
 
-function settings(compare: string[] = []) {
-  return { v: 2, style: "candle", scale: "normal", indicators: [], compare, panels: [], visibleBars: SHOW };
+function settings(compare: string[] = [], visibleBars: number | null = SHOW) {
+  return { v: 2, style: "candle", scale: "normal", indicators: [], compare, panels: [], visibleBars };
 }
 
 function seed(scenario: Scenario, shown: Seeded[], hidden: Seeded[] = []) {
@@ -32,7 +33,7 @@ function seed(scenario: Scenario, shown: Seeded[], hidden: Seeded[] = []) {
   const root = groups.length === 1 ? groups[0] : { kind: "split", dir: "row", ratio: 0.5, first: groups[0], second: stack(groups.slice(1)) };
   scenario.documents.saveLayout({
     ...layout,
-    windows: [...shown, ...hidden].map((w): LayoutWindow => ({ id: w.id, link: null, kind: "chart", symbol: w.symbol, venue: "combined", period: w.period, chartSettings: settings(w.compare) })),
+    windows: [...shown, ...hidden].map((w): LayoutWindow => ({ id: w.id, link: null, kind: "chart", symbol: w.symbol, venue: "combined", period: w.period, chartSettings: settings(w.compare, w.visibleBars) })),
     placement: { v: 1, dock: { root, floats: [] }, canvas: null },
     revision: layout.revision + 1,
   });
@@ -1370,4 +1371,53 @@ test("2분할 도킹에서 비활성 칸의 달력 버튼을 눌러 날짜를 �
   await expect(badge(page, 2)).toContainText("과거 11-05");
   await expect(badge(page, 1)).toBeHidden();
   await expect(chartOf(cell(page, 2))).toHaveAttribute("data-last-bar-t", String(lastBarOfDate(scenario, "2026-11-05", "1m")));
+});
+
+test("2분할 도킹에서 비활성 칸의 달력 버튼을 키보드 Enter로 활성화해도 그 칸이 선택되어 이어지는 Alt+←도 그 칸을 이동한다", async ({ page, scenario }) => {
+  seed(scenario, [
+    { id: "cell-0", symbol: SYMBOL, period: "5m" },
+    { id: "cell-1", symbol: SYMBOL, period: "1m" },
+  ]);
+  await ready(page, 2);
+
+  await cell(page, 1).focus();
+  await calTrigger(page, 2).focus();
+  await page.keyboard.press("Enter");
+  const cal = jumpCalendar(page);
+  await expect(cal).toBeVisible();
+  await cal.locator('[data-date="2026-11-06"]').focus();
+  await page.keyboard.press("Enter");
+  await expect(cal).toBeHidden();
+  await expect(badge(page, 2)).toContainText("과거 11-06");
+  await expect(badge(page, 1)).toBeHidden();
+
+  await page.keyboard.press("Alt+ArrowLeft");
+  await expect(badge(page, 2)).toContainText("과거 11-05");
+  await expect(badge(page, 1)).toBeHidden();
+  await expect(chartOf(cell(page, 2))).toHaveAttribute("data-last-bar-t", String(lastBarOfDate(scenario, "2026-11-05", "1m")));
+});
+
+test("분기봉 기본 전체 보기 차트에서 Alt+←와 Alt+→로 앞뒤 분기를 이동하고 최신 분기에 닿으면 실시간 복귀 안내를 보인다", async ({ page, scenario }) => {
+  seed(scenario, [{ id: "cell-0", symbol: SYMBOL, period: "Q", visibleBars: null }]);
+  await ready(page, 1);
+  const quarters = scenario.market.page({ symbol: SYMBOL, period: "Q" });
+  const allQuarters = quarters.current ? [...quarters.bars, quarters.current] : quarters.bars;
+  const latestQuarterT = allQuarters.at(-1)!.t;
+  const prevQuarterT = allQuarters.at(-2)!.t;
+  const olderQuarterT = allQuarters.at(-3)!.t;
+
+  await cell(page, 1).focus();
+  await page.keyboard.press("Alt+ArrowLeft");
+  await expect.poll(async () => (await viewOf(page, 1)).edgeT).toBe(prevQuarterT);
+
+  await page.keyboard.press("Alt+ArrowLeft");
+  await expect.poll(async () => (await viewOf(page, 1)).edgeT).toBe(olderQuarterT);
+
+  await page.keyboard.press("Alt+ArrowRight");
+  await expect.poll(async () => (await viewOf(page, 1)).edgeT).toBe(prevQuarterT);
+
+  await page.keyboard.press("Alt+ArrowRight");
+  await expect.poll(async () => (await viewOf(page, 1)).edgeT).toBe(latestQuarterT);
+  await expect(page.locator(".ui-toast")).toContainText("오늘이라 실시간으로 돌아왔습니다");
+  expect(jumpCalls(scenario)).toEqual([]);
 });

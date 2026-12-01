@@ -35,6 +35,8 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
     if (state === null || calOpen) setTooltipOpen(false);
   }, [state, calOpen]);
 
+  const activateCell = () => useSelectionStore.getState().setActiveCell(cellId);
+
   const renderCalendar = (anchor: RefObject<HTMLElement | null>, selectedDate: KstDate | null) =>
     calOpen ? (
       <JumpCalendar
@@ -62,9 +64,12 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
             title={keyTitle("과거 날짜 선택", actionKeys, "jumpCalendar")}
             onPointerDown={(event) => {
               event.stopPropagation();
-              useSelectionStore.getState().setActiveCell(cellId);
+              activateCell();
             }}
-            onClick={() => toggleCalendar(cellId)}
+            onClick={() => {
+              activateCell();
+              toggleCalendar(cellId);
+            }}
           >
             <CalendarIcon size={13} />
           </button>
@@ -104,7 +109,7 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
         aria-label={`과거 보기 ${state.date}`}
         onPointerDown={(event) => {
           event.stopPropagation();
-          useSelectionStore.getState().setActiveCell(cellId);
+          activateCell();
         }}
         onPointerEnter={() => { if (!calOpen) setTooltipOpen(true); }}
         onPointerLeave={() => setTooltipOpen(false)}
@@ -115,7 +120,7 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
           data-jump-prev=""
           aria-label="전 거래일"
           title={keyTitle("전 거래일", actionKeys, "jumpPrevDay")}
-          onClick={() => void stepCellJumpDate(cellId, -1)}
+          onClick={() => { activateCell(); void stepCellJumpDate(cellId, -1); }}
         >
           <ChevronLeftIcon size={12} />
         </button>
@@ -132,7 +137,7 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
           title={keyTitle("날짜 선택", actionKeys, "jumpCalendar")}
           onFocus={() => { if (!calOpen) setTooltipOpen(true); }}
           onBlur={() => setTooltipOpen(false)}
-          onClick={() => { setTooltipOpen(false); toggleCalendar(cellId); }}
+          onClick={() => { activateCell(); setTooltipOpen(false); toggleCalendar(cellId); }}
         >
           <span aria-hidden="true" className="chart-jump-chip-dot" />
           <CalendarIcon size={11} />
@@ -147,7 +152,7 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
           data-jump-next=""
           aria-label="다음 거래일"
           title={keyTitle("다음 거래일", actionKeys, "jumpNextDay")}
-          onClick={() => void stepCellJumpDate(cellId, 1)}
+          onClick={() => { activateCell(); void stepCellJumpDate(cellId, 1); }}
         >
           <ChevronRightIcon size={12} />
         </button>
@@ -158,7 +163,7 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
           data-jump-live=""
           aria-label="실시간으로 복귀"
           title={keyTitle("실시간으로 복귀", actionKeys, "jumpLive")}
-          onClick={() => { setTooltipOpen(false); exitCellJumpMode(cellId); }}
+          onClick={() => { activateCell(); setTooltipOpen(false); exitCellJumpMode(cellId); }}
         >
           <span aria-hidden="true" className="chart-jump-live-dot" />
           <span>실시간</span>
