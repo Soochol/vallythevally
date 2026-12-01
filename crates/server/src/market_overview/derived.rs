@@ -11,13 +11,13 @@ use super::session::{board_matches_day, is_weekend_observation, observation_day,
 use super::snapshot_store::{PersistParams, SnapshotMetric, SnapshotScope, load_snapshot, persist_snapshot};
 use super::{IndexQuoteSnapshot, overview_source};
 use crate::api::{self, ApiErrorCode, ExcludeKind, Market, SymbolCode, UnixSeconds};
-use crate::http::{ApiFailure, AppState};
+use crate::http::{ApiFailure, AppState, SourcePolicy};
 use crate::kiwoom::api::StockQuotes;
 use crate::kiwoom::rest::{Access, MergeScope};
 use crate::market_source::Priority;
 use crate::screener::Screener;
 use crate::screener::store::ListedMeta;
-use crate::shared_data::{Loaded, MinuteBook, SnapshotBody, SnapshotRow};
+use crate::shared_data::{DataKind, Loaded, MinuteBook, SnapshotBody, SnapshotRow};
 use crate::symbols::Directory;
 
 const MILLION_WON_PER_EOK: f64 = 100.0;
@@ -894,12 +894,15 @@ pub(crate) fn minute_venue_share(
     (krx_eok + nxt_eok > 0.0).then(|| (day, venue_share_from_eok(krx_eok, nxt_eok)))
 }
 
-async fn resolve_live_index_snapshot(st: &AppState, market: Market, now: KstTime, priority: Priority) -> Option<IndexQuoteSnapshot> {
+async fn resolve_live_index_snapshot(st: &AppState, policy: SourcePolicy, market: Market, now: KstTime, priority: Priority) -> Option<IndexQuoteSnapshot> {
+    if !policy.allows_live_fallback() {
+        return None;
+    }
     let picked = overview_source(st);
     if let Some(cached) = st.market_overview.cached_index_quote(now, picked.broker, market) {
         return Some(cached);
     }
-    if st.shared_data.is_enabled() || !picked.source.is_open() {
+    if !picked.source.is_open() {
         return None;
     }
     let started = st.market_overview.ticket();
@@ -923,11 +926,12 @@ fn parse_kiwoom_million_won(raw: &str) -> Option<u64> {
 
 async fn fetch_live_nxt_trade_values(
     st: &AppState,
+    policy: SourcePolicy,
     directory: Option<&Directory>,
     now: KstTime,
     priority: Priority,
 ) -> Option<(KstTime, Arc<HashMap<StockCode, u64>>)> {
-    if st.shared_data.is_enabled() {
+    if !policy.allows_live_fallback() {
         return None;
     }
     let generation = st.market_overview.ticket();
@@ -985,27 +989,28 @@ async fn fetch_live_nxt_trade_values(
 
 async fn live_venue_share(
     st: &AppState,
+    policy: SourcePolicy,
     catalog: &StockCatalog,
     directory: Option<&Directory>,
     scope: MarketOverviewScope,
     now: KstTime,
     priority: Priority,
 ) -> Option<(i64, MarketOverviewVenueShare)> {
-    if st.shared_data.is_enabled() {
+    if !policy.allows_live_fallback() {
         return None;
     }
     let krx_eok = match scope {
         MarketOverviewScope::All => {
             let (kospi, kosdaq) = tokio::join!(
-                resolve_live_index_snapshot(st, Market::Kospi, now, priority),
-                resolve_live_index_snapshot(st, Market::Kosdaq, now, priority),
+                resolve_live_index_snapshot(st, policy, Market::Kospi, now, priority),
+                resolve_live_index_snapshot(st, policy, Market::Kosdaq, now, priority),
             );
             kospi?.trade_value_eok + kosdaq?.trade_value_eok
         }
-        MarketOverviewScope::Kospi => resolve_live_index_snapshot(st, Market::Kospi, now, priority).await?.trade_value_eok,
-        MarketOverviewScope::Kosdaq => resolve_live_index_snapshot(st, Market::Kosdaq, now, priority).await?.trade_value_eok,
+        MarketOverviewScope::Kospi => resolve_live_index_snapshot(st, policy, Market::Kospi, now, priority).await?.trade_value_eok,
+        MarketOverviewScope::Kosdaq => resolve_live_index_snapshot(st, policy, Market::Kosdaq, now, priority).await?.trade_value_eok,
     };
-    let (fetched_at, nxt_by_code) = fetch_live_nxt_trade_values(st, directory, now, priority).await?;
+    let (fetched_at, nxt_by_code) = fetch_live_nxt_trade_values(st, policy, directory, now, priority).await?;
     let nxt_million: u128 = nxt_by_code
         .iter()
         .filter(|(code, _)| scope == MarketOverviewScope::All || catalog.matches_venue_scope(**code, scope))
@@ -1022,21 +1027,26 @@ pub(crate) async fn capture_derived_snapshots(st: &AppState, now: KstTime, force
     let today = observation_day(now);
     let expected_day = today.yyyymmdd();
     let weekend = is_weekend_observation(now);
-    let shared_enabled = st.shared_data.is_enabled();
-    let combined = shared_enabled
+    let combined = st
+        .shared_data
+        .is_ready(DataKind::SnapshotCombined)
         .then(|| st.shared_data.snapshot_combined.current())
         .flatten()
         .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
-    let krx = shared_enabled
+    let krx = st
+        .shared_data
+        .is_ready(DataKind::SnapshotKrx)
         .then(|| st.shared_data.snapshot_krx.current())
         .flatten()
         .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
-    let nxt = shared_enabled
+    let nxt = st
+        .shared_data
+        .is_ready(DataKind::SnapshotNxt)
         .then(|| st.shared_data.snapshot_nxt.current())
         .flatten()
         .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
     let venue_day = matching_venue_day(krx.as_deref(), nxt.as_deref());
-    let has_minutes = shared_enabled
+    let has_minutes = st.shared_data.is_ready(DataKind::Minute)
         && st.shared_data.minutes.day().is_some_and(|day| board_matches_day(&day.yyyymmdd(), &expected_day, weekend));
     let store_snapshot = st.market_overview.derived_ma_cache.snapshot(&st.screener).await;
     if combined.is_none() && venue_day.is_none() && !has_minutes && store_snapshot.closes.is_empty() {
@@ -1052,7 +1062,9 @@ pub(crate) async fn capture_derived_snapshots(st: &AppState, now: KstTime, force
     } else {
         &store_snapshot.catalog
     };
-    let overview_board = shared_enabled
+    let overview_board = st
+        .shared_data
+        .is_ready(DataKind::MarketOverview)
         .then(|| st.shared_data.market_overview.current())
         .flatten()
         .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
@@ -1164,6 +1176,7 @@ pub(crate) async fn capture_derived_snapshots(st: &AppState, now: KstTime, force
 
 pub async fn derived(
     State(st): State<Arc<AppState>>,
+    policy: SourcePolicy,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<MarketOverviewDerivedCard>, ApiFailure> {
     let scope = parse_scope(&query)?;
@@ -1183,21 +1196,28 @@ pub async fn derived(
     let today = observation_day(now);
     let expected_day = today.yyyymmdd();
     let weekend = is_weekend_observation(now);
-    let shared_enabled = st.shared_data.is_enabled();
-    let combined = shared_enabled
+    let combined = st
+        .shared_data
+        .is_ready(DataKind::SnapshotCombined)
         .then(|| st.shared_data.snapshot_combined.current())
         .flatten()
         .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
-    let krx = shared_enabled
+    let krx = st
+        .shared_data
+        .is_ready(DataKind::SnapshotKrx)
         .then(|| st.shared_data.snapshot_krx.current())
         .flatten()
         .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
-    let nxt = shared_enabled
+    let nxt = st
+        .shared_data
+        .is_ready(DataKind::SnapshotNxt)
         .then(|| st.shared_data.snapshot_nxt.current())
         .flatten()
         .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
     let attribution_market = attribution_market_for(scope);
-    let mut overview_index = shared_enabled
+    let mut overview_index = st
+        .shared_data
+        .is_ready(DataKind::MarketOverview)
         .then(|| st.shared_data.market_overview.current())
         .flatten()
         .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend))
@@ -1209,7 +1229,7 @@ pub async fn derived(
             }
         });
     if resolve_index_quote(attribution_market, combined.as_deref(), krx.as_deref(), overview_index).is_none() {
-        overview_index = resolve_live_index_snapshot(&st, attribution_market, now, Priority::Screen)
+        overview_index = resolve_live_index_snapshot(&st, policy, attribution_market, now, Priority::Screen)
             .await
             .map(|quote| (quote.level, quote.change_rate));
     }
@@ -1229,14 +1249,16 @@ pub async fn derived(
     if matches!(&card.venue_share, MarketOverviewPart::Failed { error } if error.code == ApiErrorCode::NotPrepared)
         && (scope == MarketOverviewScope::All || !catalog.is_empty())
     {
-        let minute_share = shared_enabled
+        let minute_share = st
+            .shared_data
+            .is_ready(DataKind::Minute)
             .then(|| minute_venue_share(&st.shared_data.minutes, catalog, scope))
             .flatten()
             .filter(|(day, _)| board_matches_day(&day.yyyymmdd(), &expected_day, weekend));
         if let Some((minute_day, share)) = minute_share {
             card.venue_share = MarketOverviewPart::Ok { value: share };
             venue_source_day_override = Some(minute_day);
-        } else if let Some((fetched_at, share)) = live_venue_share(&st, catalog, directory.as_deref(), scope, now, Priority::Screen).await {
+        } else if let Some((fetched_at, share)) = live_venue_share(&st, policy, catalog, directory.as_deref(), scope, now, Priority::Screen).await {
             card.venue_share = MarketOverviewPart::Ok { value: share };
             card.received_at = max_unix(card.received_at, Some(UnixSeconds(fetched_at)));
             venue_source_day_override = Some(today);

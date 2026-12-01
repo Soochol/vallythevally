@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use axum::{Router, body::Body, http::Request};
+use axum::{Extension, Router, body::Body, http::Request};
 use domain::{KstDate, KstTime, Ohlcv, Price, StockCode, Symbol, SymbolInfo, SymbolKind, TimeOfDay, Volume};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -14,7 +14,7 @@ use server::api::{ExcludeKind, Market};
 use server::app::{ApplicationInputs, application};
 use server::clock::Clock;
 use server::config::Secret;
-use server::http::{AppState, router};
+use server::http::{AppState, PublicRoute, router};
 use server::kiwoom::auth::KiwoomAuth;
 use server::kiwoom::rest::{Access, KiwoomRest};
 use server::kiwoom::stream::KiwoomStream;
@@ -79,6 +79,7 @@ struct Harness {
     fake: ScriptedTransport,
     state: Arc<AppState>,
     app: Router,
+    operator: Router,
     shared: PathBuf,
     store_path: PathBuf,
     _tmp: tempfile::TempDir,
@@ -145,8 +146,9 @@ impl Harness {
         rest.set_access(Access::Open);
         let shared = tmp.path().join("shared");
         state.shared_data.enable(shared.clone());
-        let app = router(state.clone());
-        Harness { fake, state, app, shared, store_path, _tmp: tmp }
+        let operator = router(state.clone());
+        let app = server::market_overview::routes().layer(Extension(PublicRoute)).with_state(state.clone());
+        Harness { fake, state, app, operator, shared, store_path, _tmp: tmp }
     }
 
     async fn poll(&self) {
@@ -155,6 +157,13 @@ impl Harness {
 
     async fn get(&self, path: &str) -> (u16, Value) {
         let response = self.app.clone().oneshot(Request::get(path).body(Body::empty()).unwrap()).await.unwrap();
+        let status = response.status().as_u16();
+        let body = serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
+        (status, body)
+    }
+
+    async fn get_operator(&self, path: &str) -> (u16, Value) {
+        let response = self.operator.clone().oneshot(Request::get(path).body(Body::empty()).unwrap()).await.unwrap();
         let status = response.status().as_u16();
         let body = serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
         (status, body)
@@ -405,6 +414,11 @@ async fn derived_endpoint_serves_all_four_parts_scopes_properly_and_makes_zero_b
     assert!((kosdaq["maThrust"]["value"]["above20Pct"].as_f64().unwrap() - 100.0).abs() < 1e-9);
     assert!((kosdaq["venueShare"]["value"]["krxTradeValueEok"].as_f64().unwrap() - 20.0).abs() < 1e-9);
     assert!((kosdaq["venueShare"]["value"]["nxtTradeValueEok"].as_f64().unwrap() - 5.0).abs() < 1e-9);
+
+    let (op_status, op_all) = h.get_operator("/api/market-overview/derived?scope=all").await;
+    assert_eq!(op_status, 200, "{op_all}");
+    assert_eq!(op_all["venueShare"]["status"], "ok");
+    assert_eq!(op_all["attribution"]["status"], "ok");
 
     let (bad_status, bad_body) = h.get("/api/market-overview/derived?scope=unknown").await;
     assert_eq!((bad_status, bad_body["error"]["code"].as_str()), (400, Some("bad_request")));
@@ -1187,4 +1201,82 @@ fn derive_market_snapshot_rejects_mismatched_krx_and_nxt_observation_days() {
             panic!("expected NotPrepared for mismatched venue days, got {value:?}");
         }
     }
+}
+
+#[tokio::test]
+async fn operator_falls_back_to_live_kiwoom_when_shared_dir_has_no_snapshots_while_public_makes_zero_calls() {
+    let bar_last = day(2026, 11, 6);
+    let today = day(2026, 11, 9);
+    let days = trading_days_ending(bar_last, 20);
+    let listed = vec![
+        listing("005930", "삼성전자", Market::Kospi, 2_000_000, vec![]),
+        listing("247540", "에코프로비엠", Market::Kosdaq, 1_000_000, vec![]),
+    ];
+    let mut up = vec![100u64; 20];
+    up[19] = 110;
+    let mut down = vec![100u64; 20];
+    down[19] = 95;
+
+    let h = Harness::start(at(today, 10, 15, 0), listed, vec![bar_series("005930", &days, &up), bar_series("247540", &days, &down)]).await;
+    h.fake.respond_with(
+        "ka20003",
+        200,
+        json!({
+            "all_inds_idex": [
+                {
+                    "stk_cd": "001",
+                    "stk_nm": "종합(KOSPI)",
+                    "cur_prc": "2650.00",
+                    "flu_rt": "+1.20",
+                    "rising": "400",
+                    "stdns": "50",
+                    "fall": "350",
+                    "upl": "2",
+                    "lst": "1",
+                    "trde_prica": "700000"
+                },
+                {
+                    "stk_cd": "101",
+                    "stk_nm": "종합(KOSDAQ)",
+                    "cur_prc": "850.00",
+                    "flu_rt": "+0.80",
+                    "rising": "400",
+                    "stdns": "50",
+                    "fall": "350",
+                    "upl": "2",
+                    "lst": "1",
+                    "trde_prica": "300000"
+                }
+            ],
+            "return_code": 0,
+            "return_msg": "정상"
+        }),
+    );
+    h.fake.respond_with(
+        "ka10095",
+        200,
+        json!({
+            "atn_stk_infr": [
+                {"stk_cd": "005930_NX", "dt": "20261109", "cntr_tm": "101500", "cur_prc": "110", "base_pric": "100", "open_pric": "100", "high_pric": "110", "low_pric": "100", "trde_qty": "1000", "trde_prica": "200000"},
+                {"stk_cd": "247540_NX", "dt": "20261109", "cntr_tm": "101500", "cur_prc": "95", "base_pric": "100", "open_pric": "100", "high_pric": "100", "low_pric": "95", "trde_qty": "500", "trde_prica": "50000"}
+            ],
+            "return_code": 0,
+            "return_msg": "정상"
+        }),
+    );
+
+    let (pub_status, pub_body) = h.get("/api/market-overview/derived?scope=all").await;
+    assert_eq!(pub_status, 200, "{pub_body}");
+    assert_eq!(pub_body["venueShare"]["status"], "failed", "{pub_body}");
+    assert_eq!(pub_body["attribution"]["status"], "failed", "{pub_body}");
+    assert_eq!(h.broker_calls(), 0);
+
+    let (op_status, op_body) = h.get_operator("/api/market-overview/derived?scope=all").await;
+    assert_eq!(op_status, 200, "{op_body}");
+    assert_eq!(op_body["attribution"]["status"], "ok", "{op_body}");
+    assert_eq!(op_body["attribution"]["value"]["topPositive"][0]["code"], "005930");
+    assert_eq!(op_body["venueShare"]["status"], "ok", "{op_body}");
+    assert!((op_body["venueShare"]["value"]["krxTradeValueEok"].as_f64().unwrap() - 10_000.0).abs() < 1e-9);
+    assert!((op_body["venueShare"]["value"]["nxtTradeValueEok"].as_f64().unwrap() - 2_500.0).abs() < 1e-9);
+    assert!(h.broker_calls() > 0);
 }

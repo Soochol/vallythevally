@@ -18,8 +18,8 @@ use server::http::AppState;
 use server::kiwoom::rest::Access;
 use server::market_source::rankings::condition_key;
 use server::shared_data::{
-    Broker, ConditionEntry, ConditionState, DataKind, FeedWriter, Header, IndexRow, MinuteBar, MinuteInstrument, MinuteVenue, OverviewBody, RankingsPartBody, ReceivedRanking, SAMPLES_FOLDER, SharedRankingRow, SnapshotBody,
-    SnapshotRow, SourceKey, data_path, minute_path, part_path, write_snapshot, write_snapshot_at,
+    Broker, ConditionEntry, ConditionState, DataKind, FeedWriter, Header, IndexRow, IntradayThemesBody, MinuteBar, MinuteInstrument, MinuteVenue, OverviewBody, RankingsPartBody, ReceivedRanking, SAMPLES_FOLDER, SharedRankingRow, SnapshotBody,
+    SnapshotRow, SourceKey, ViEventsBody, data_path, minute_path, part_path, write_snapshot, write_snapshot_at,
 };
 use server::symbols::Directory;
 use support::{APP_KEY, APP_SECRET, ScriptedTransport};
@@ -418,6 +418,17 @@ fn write_samples(dir: &Path, at: i64) {
     std::fs::write(folder.join(format!("{DAY}.jsonl")), format!("{line}\n")).unwrap();
 }
 
+fn write_events(dir: &Path, as_of: i64) {
+    let day = KstDate::new(2026, 11, 6).unwrap();
+    write_snapshot(
+        dir,
+        Header::new(DataKind::IntradayThemes, day, as_of, as_of, sources()),
+        IntradayThemesBody { themes: Vec::new(), pages: 1, complete: true, skipped: 0 },
+    )
+    .unwrap();
+    write_snapshot(dir, Header::new(DataKind::ViEvents, day, as_of, as_of, sources()), ViEventsBody { events: Vec::new() }).unwrap();
+}
+
 fn write_every_board(dir: &Path) {
     let as_of = friday(20, 29, 30);
     write_boards(dir, as_of);
@@ -425,6 +436,7 @@ fn write_every_board(dir: &Path) {
     write_rankings(dir, as_of);
     write_overview(dir, as_of);
     write_samples(dir, as_of);
+    write_events(dir, as_of);
 }
 
 fn ranking_request(pages: u8) -> Value {
@@ -468,6 +480,10 @@ async fn every_public_shared_route(site: &Site, who: &Session) -> Vec<(String, u
         "/api/market-overview/flow/intraday?market=kospi",
         "/api/market-overview/turnover?market=kosdaq&period=5",
         "/api/market-overview/streaks?market=kospi",
+        "/api/market-overview/derived?scope=all",
+        "/api/market-overview/pro?scope=all",
+        "/api/market-overview/themes",
+        "/api/market-overview/vi?scope=all",
     ] {
         let reply = site.get(who, path).await;
         note(&format!("GET {path}"), reply);
@@ -507,6 +523,10 @@ async fn every_shared_public_route_answers_many_accounts_without_one_kiwoom_tran
             "GET /api/market-overview/flow/intraday?market=kospi",
             "GET /api/market-overview/turnover?market=kosdaq&period=5",
             "GET /api/market-overview/streaks?market=kospi",
+            "GET /api/market-overview/derived?scope=all",
+            "GET /api/market-overview/pro?scope=all",
+            "GET /api/market-overview/themes",
+            "GET /api/market-overview/vi?scope=all",
             "POST /api/screener/run",
             "POST /api/rankings pages=1",
             "POST /api/rankings pages=5",
@@ -818,4 +838,139 @@ async fn a_public_screener_run_skips_refill_listing_when_listing_is_lost() {
     let run = site.send_json(&who, reqwest::Method::POST, "/api/screener/run", &new_high_screen()).await;
     assert_eq!(run.status, 503, "{}", run.text());
     assert_eq!(fake.requests(), before);
+}
+
+#[tokio::test]
+async fn when_shared_folder_is_empty_public_listener_never_calls_kiwoom_while_operator_listener_falls_back() {
+    let fake = ScriptedTransport::new();
+    fake.respond_with(
+        "ka20003",
+        200,
+        json!({
+            "all_inds_idex": [
+                {
+                    "stk_cd": "001",
+                    "stk_nm": "종합(KOSPI)",
+                    "cur_prc": "2650.00",
+                    "flu_rt": "+1.20",
+                    "rising": "400",
+                    "stdns": "50",
+                    "fall": "350",
+                    "upl": "2",
+                    "lst": "1",
+                    "trde_prica": "700000"
+                },
+                {
+                    "stk_cd": "101",
+                    "stk_nm": "종합(KOSDAQ)",
+                    "cur_prc": "850.00",
+                    "flu_rt": "+0.80",
+                    "rising": "400",
+                    "stdns": "50",
+                    "fall": "350",
+                    "upl": "2",
+                    "lst": "1",
+                    "trde_prica": "300000"
+                }
+            ],
+            "return_code": 0,
+            "return_msg": "정상"
+        }),
+    );
+    fake.respond_with(
+        "ka90001",
+        200,
+        json!({
+            "return_code": 0,
+            "thema_grp": [
+                {"thema_grp_cd": "501", "thema_nm": "방산", "stk_num": "5", "flu_sig": "2", "flu_rt": "+4.20", "rising_stk_num": "5", "fall_stk_num": "0", "dt_prft_rt": "+4.20", "main_stk": "한화에어로스페이스"}
+            ]
+        }),
+    );
+    fake.respond_with(
+        "ka10054",
+        200,
+        json!({
+            "return_code": 0,
+            "motn_stk": [
+                {"stk_cd": "005930", "motn_pric": "75000", "trde_cntr_proc_time": "101000", "virelis_time": "000000", "static_stdpc": "68000", "static_dispty_rt": "+10.29", "dynm_dispty_rt": "0.00"}
+            ]
+        }),
+    );
+    fake.respond_with(
+        "ka10032",
+        200,
+        json!({
+            "_headers": {"cont-yn": "N", "next-key": ""},
+            "trde_prica_upper": [{"stk_cd": "005930", "stk_nm": "삼성전자", "now_rank": "1", "pred_rank": "1", "cur_prc": "75000", "flu_rt": "1.5", "now_trde_qty": "100", "trde_prica": "750"}],
+            "return_code": 0,
+            "return_msg": "정상"
+        }),
+    );
+    fake.respond_with(
+        "ka10095",
+        200,
+        json!({
+            "atn_stk_infr": [
+                {"stk_cd": "005930", "stk_nm": "삼성전자", "cur_prc": "75000", "base_pric": "70000", "pred_pre": "5000", "pred_pre_sig": "2", "flu_rt": "7.14", "trde_qty": "100", "trde_prica": "900", "open_pric": "71000", "high_pric": "76000", "low_pric": "70500", "close_pric": "75000", "cntr_tm": "100000", "dt": "20261106", "upl_pric": "91000", "lst_pric": "49000"}
+            ],
+            "return_code": 0,
+            "return_msg": "정상"
+        }),
+    );
+
+    let site = Site::start_frozen(fake.clone()).await;
+    site.load_symbols();
+    site.poll().await;
+    let who = site.login("alice").await;
+    let before = transport_calls(&site);
+
+    let themes_put = site.send_json(&who, reqwest::Method::PUT, "/api/heatmap/themes", &themes_body()).await;
+    assert_eq!(themes_put.status, 200, "{}", themes_put.text());
+
+    for path in [
+        "/api/market-overview/index?market=kospi",
+        "/api/market-overview/sectors?market=kospi",
+        "/api/market-overview/flow?market=kospi&period=20",
+        "/api/market-overview/turnover?market=kospi&period=20",
+        "/api/market-overview/streaks?market=kospi",
+        "/api/market-overview/themes",
+        "/api/market-overview/vi?scope=all",
+    ] {
+        let reply = site.get(&who, path).await;
+        assert_eq!(reply.status, 404, "{path}: {}", reply.text());
+    }
+    let derived = site.get(&who, "/api/market-overview/derived?scope=all").await;
+    assert_eq!(derived.status, 200, "{}", derived.text());
+    assert_eq!(derived.json()["venueShare"]["status"], "failed");
+    let pro = site.get(&who, "/api/market-overview/pro?scope=all").await;
+    assert_eq!(pro.status, 200, "{}", pro.text());
+    assert_eq!(pro.json()["brokerBook"]["status"], "failed");
+    let intraday = site.get(&who, "/api/market-overview/flow/intraday?market=kospi").await;
+    assert_eq!(intraday.status, 200, "{}", intraday.text());
+    assert_eq!(intraday.json()["points"], json!([]));
+    let board = site.get(&who, "/api/heatmap/board?venue=krx").await;
+    assert_eq!(board.status, 200, "{}", board.text());
+    assert!(board.json()["themes"][0]["members"].as_array().unwrap().is_empty());
+    let flow = site.get(&who, "/api/heatmap/flow?symbols=005930&venue=krx").await;
+    assert_eq!(flow.status, 200, "{}", flow.text());
+    assert_eq!(flow.json()["notCollected"], json!(["005930"]));
+    let rank = site.send_json(&who, reqwest::Method::POST, "/api/rankings", &ranking_request(1)).await;
+    assert_eq!(rank.status, 404, "{}", rank.text());
+    assert_eq!(transport_calls(&site), before, "공용 자료가 비어도 공개 리스너는 키움 transport를 절대 호출하지 않는다");
+
+    let op_index = site.operator_get("/api/market-overview/index?market=kospi").await;
+    assert_eq!(op_index.status, 200, "{}", op_index.text());
+    assert_eq!(op_index.json()["index"]["status"], "ok");
+    assert_eq!(op_index.json()["index"]["value"]["level"], 2650.0);
+
+    let op_themes = site.operator_get("/api/market-overview/themes").await;
+    assert_eq!(op_themes.status, 200, "{}", op_themes.text());
+    assert_eq!(op_themes.json()["themes"]["status"], "ok");
+
+    let op_vi = site.operator_get("/api/market-overview/vi?scope=all").await;
+    assert_eq!(op_vi.status, 200, "{}", op_vi.text());
+    assert_eq!(op_vi.json()["events"]["status"], "ok");
+
+    assert!(transport_calls(&site) > before, "운영자 리스너는 공용 자료가 비어 있으면 자기 키로 폴백한다");
 }

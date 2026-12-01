@@ -68,6 +68,16 @@ pub(crate) fn current_stock_quotes(data: &SharedData, wanted: &[Symbol], request
     wanted.iter().filter_map(|symbol| stock_of(&rows, *symbol, requested, directory).map(|(quote, _)| (*symbol, quote))).collect()
 }
 
+pub(super) fn snapshot_ready_for(data: &SharedData, symbol: Symbol, requested: Venue, directory: Option<&Directory>) -> bool {
+    match symbol {
+        Symbol::Stock(_) => {
+            let nxt_enabled = directory.and_then(|d| d.get(symbol)).is_some_and(|info| info.nxt_enabled);
+            data.snapshot_ready(effective_venue(requested, nxt_enabled))
+        }
+        Symbol::Index(_) => data.any_snapshot_ready(),
+    }
+}
+
 pub(super) struct SharedQuotes {
     pub quotes: HashMap<Symbol, Quote>,
     pub as_of: Option<UnixSeconds>,

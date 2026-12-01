@@ -312,6 +312,22 @@ impl Lookup {
 #[derive(Clone, Copy)]
 pub struct PublicRoute;
 
+pub use crate::shared_data::SourcePolicy;
+
+impl<S> axum::extract::FromRequestParts<S> for SourcePolicy
+where
+    S: Send + Sync,
+{
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(parts: &mut axum::http::request::Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        Ok(match parts.extensions.get::<PublicRoute>() {
+            Some(_) => SourcePolicy::Public,
+            None => SourcePolicy::Operator,
+        })
+    }
+}
+
 pub(crate) async fn symbol_list(st: &AppState) -> Result<Arc<crate::symbols::Directory>, ApiFailure> {
     st.symbols.ready(st.source.as_ref()).await.map_err(|e| match e {
         NotReady::Source(e) => Lookup::Symbols.failure(e.into(), st.clock.now()),
