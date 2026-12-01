@@ -7,7 +7,7 @@ import type { SymbolDaySummary } from "../src/api/generated/SymbolDaySummary";
 import type { TradePrint } from "../src/api/generated/TradePrint";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, test, windowTabs, pollSaved } from "./harness";
 import { daySummaryOf } from "./fixtures/scenario";
-import { center, feedSubscriptions, FUNDAMENTAL_FIGURES, INFO_PAGE_1, INFO_PAGE_2, INFO_PAGE_2_VALUES, infoCard, infoLabels, infoTab, infoValues, nxtTraded, pinQuote, requestedVenues, venueScene } from "./order-window";
+import { center, feedSubscriptions, FUNDAMENTAL_FIGURES, INFO_PAGE_1, INFO_PAGE_2, INFO_PAGE_2_VALUES, infoCard, infoLabels, infoTab, infoValues, nxtTraded, pickLadderSpacing, pinQuote, requestedVenues, venueScene } from "./order-window";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const CODE = "005930";
@@ -1288,21 +1288,21 @@ test.describe("10호가 창 높이 축소", () => {
     const pop = page.getByTestId("book-settings");
     await expect(pop).toBeVisible();
     const density = pop.getByRole("group", { name: "호가 간격" });
-    await expect(density.getByRole("button", { name: "시스템 따름", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(density.getByRole("button", { name: "목록 밀도 따름", exact: true })).toHaveAttribute("aria-pressed", "true");
 
-    await density.getByRole("button", { name: "여유", exact: true }).click();
+    await pickLadderSpacing(pop, "spacious");
     await expect(book(page)).toHaveAttribute("data-ladder-density", "spacious");
     await expect.poll(rowHeight).toBe(30);
     await expect.poll(cardHeight).toBe(300);
     await pollSaved(() => scenario.documents.uiState()["orderSettings"]).toMatchObject({ ladderDensity: "spacious" });
 
-    await density.getByRole("button", { name: "촘촘", exact: true }).click();
+    await pickLadderSpacing(pop, "compact");
     await expect(book(page)).toHaveAttribute("data-ladder-density", "compact");
     await expect.poll(rowHeight).toBe(20);
     await expect.poll(cardHeight).toBe(200);
     await pollSaved(() => scenario.documents.uiState()["orderSettings"]).toMatchObject({ ladderDensity: "compact" });
 
-    await density.getByRole("button", { name: "초촘촘", exact: true }).click();
+    await pickLadderSpacing(pop, "ultra");
     await expect(book(page)).toHaveAttribute("data-ladder-density", "ultra");
     await expect.poll(rowHeight).toBe(16);
     await expect.poll(cardHeight).toBe(160);
@@ -1338,12 +1338,12 @@ test.describe("10호가 창 높이 축소", () => {
 
     await setBookGroupHeight(page, 560);
     await page.getByTestId("book-settings-button").click();
-    await density.getByRole("button", { name: "보통", exact: true }).click();
+    await pickLadderSpacing(pop, "normal");
     await expect.poll(rowHeight).toBe(24);
     await expect.poll(async () => (await ladderFit(page)).total).toBeLessThan(FULL_LADDER_ROWS);
     expect((await ladderFit(page)).outside).toBe(0);
 
-    await density.getByRole("button", { name: "촘촘", exact: true }).click();
+    await pickLadderSpacing(pop, "compact");
     await expect.poll(rowHeight).toBe(20);
     await expect.poll(async () => (await ladderFit(page)).total).toBe(FULL_LADDER_ROWS);
     await expect.poll(async () => (await ladderFit(page)).outside).toBe(0);
@@ -1352,7 +1352,7 @@ test.describe("10호가 창 높이 축소", () => {
     await expect.poll(async () => (await ladderFit(page)).total).toBeLessThan(FULL_LADDER_ROWS);
     await expect.poll(async () => (await ladderFit(page)).outside).toBe(0);
 
-    await density.getByRole("button", { name: "초촘촘", exact: true }).click();
+    await pickLadderSpacing(pop, "ultra");
     await expect.poll(rowHeight).toBe(16);
     await expect.poll(async () => (await ladderFit(page)).total).toBe(FULL_LADDER_ROWS);
     await expect.poll(async () => (await ladderFit(page)).outside).toBe(0);

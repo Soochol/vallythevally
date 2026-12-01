@@ -6,7 +6,7 @@ import type { TradingHolding } from "../src/api/generated/TradingHolding";
 import { DEFAULT_ORDER_SETTINGS } from "../src/features/order/orderSettings";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, windowTabs } from "./harness";
-import { accountData, ACCOUNT, askAtLastSnapshot, SETTINGS, BASE, CODE, cellAt, center, chipAt, commandOf, dragChip, INFO_PAGE_1, INFO_PAGE_2, infoCard, infoLabels, infoTab, infoValues, KIS_ACCOUNT, kisAccount, nxtTraded, openOrder, openOrderWindow, ordersOn, otherAccount, pinQuote, FUNDAMENTAL_FIGURES, SECOND_ACCOUNT, status, tradingApi, win, writesTo } from "./order-window";
+import { accountData, ACCOUNT, askAtLastSnapshot, SETTINGS, BASE, CODE, cellAt, center, chipAt, commandOf, dragChip, INFO_PAGE_1, INFO_PAGE_2, infoCard, infoLabels, infoTab, infoValues, KIS_ACCOUNT, kisAccount, nxtTraded, openOrder, openOrderWindow, ordersOn, otherAccount, pickLadderSpacing, pinQuote, FUNDAMENTAL_FIGURES, SECOND_ACCOUNT, status, tradingApi, win, writesTo } from "./order-window";
 
 const HOLDING: TradingHolding = { code: CODE, name: "삼성전자", quantity: 120, sellableQuantity: 100, averagePrice: 70_040, currentPrice: BASE, evaluationProfit: -4_800, profitRateCenti: -57 };
 const FILL: TradingExecution = { orderNo: "0000010", code: CODE, name: "삼성전자", side: "buy", quantity: 5, price: 70_000, time: "093015", venue: "krx" };
@@ -243,16 +243,16 @@ test("호가주문 설정에서 호가 간격을 바꾸면 행 높이·카드·�
   await expect.poll(cardHeight).toBe(200);
 
   await openSettings(page);
-  const density = page.getByTestId("order-settings").getByRole("group", { name: "호가 간격" });
-  await expect(density.getByRole("button", { name: "시스템 따름", exact: true })).toHaveAttribute("aria-pressed", "true");
+  const pop = page.getByTestId("order-settings");
+  await expect(pop.getByRole("group", { name: "호가 간격" }).getByRole("button", { name: "목록 밀도 따름", exact: true })).toHaveAttribute("aria-pressed", "true");
 
-  await density.getByRole("button", { name: "촘촘", exact: true }).click();
+  await pickLadderSpacing(pop, "compact");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "compact");
   await expect.poll(rowHeight).toBe(20);
   await expect.poll(cardHeight).toBe(200);
   await pollSaved(() => scenario.documents.uiState()["orderSettings"]).toMatchObject({ ladderDensity: "compact" });
 
-  await density.getByRole("button", { name: "여유", exact: true }).click();
+  await pickLadderSpacing(pop, "spacious");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "spacious");
   await expect.poll(rowHeight).toBe(30);
   await expect.poll(cardHeight).toBe(300);
@@ -268,7 +268,7 @@ test("호가주문 설정에서 호가 간격을 바꾸면 행 높이·카드·�
   await expect(page.getByTestId("order-explorer")).toHaveAttribute("aria-pressed", "false");
 
   await openSettings(page);
-  await density.getByRole("button", { name: "초촘촘", exact: true }).click();
+  await pickLadderSpacing(pop, "ultra");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "ultra");
   await expect.poll(rowHeight).toBe(16);
   await expect.poll(cardHeight).toBe(160);
@@ -421,7 +421,7 @@ test("초촘촘 호가주문 창은 340×394와 등락률 숨김 292×394까지 
   await expect.poll(frameSize).toEqual({ w: 420, h: 554 });
 
   await openSettings(page);
-  await page.getByTestId("order-settings").getByRole("group", { name: "호가 간격" }).getByRole("button", { name: "초촘촘", exact: true }).click();
+  await pickLadderSpacing(page.getByTestId("order-settings"), "ultra");
   await page.keyboard.press("Escape");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "ultra");
   await expect.poll(frameSize).toEqual({ w: 340, h: 394 });

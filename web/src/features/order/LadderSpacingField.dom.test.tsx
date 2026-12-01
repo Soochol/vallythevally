@@ -11,24 +11,16 @@ beforeEach(() => {
   applyDensity("compact");
 });
 
-test("호가 간격은 다섯 선택지를 보이고 시스템 따름일 때 전역 7단계 밀도에 맞춘 안내를 aria-describedby로 잇는다", () => {
+test("목록 밀도 따름이면 단계 슬라이더 없이 전역 7단계 밀도에 맞춘 안내를 aria-describedby로 잇고 따로 고정을 누르면 지금 값으로 고정한다", () => {
   const onChange = vi.fn();
   const { container } = render(<LadderSpacingField value="auto" onChange={onChange} />);
 
   const group = container.querySelector<HTMLElement>('[role="group"][aria-label="호가 간격"]')!;
-  const buttons = group.querySelectorAll("button");
-  expect([...buttons].map((button) => button.getAttribute("aria-label"))).toEqual(["시스템 따름", "초촘촘", "촘촘", "보통", "여유"]);
-  expect([...buttons].slice(1).map((button) => button.querySelector(".ui-seg-sub")?.textContent)).toEqual([
-    "16px · 12",
-    "20px · 13",
-    "24px · 13",
-    "30px · 14",
-  ]);
-  expect(screen.getByRole("button", { name: "시스템 따름" }).getAttribute("aria-pressed")).toBe("true");
+  expect([...group.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["목록 밀도 따름", "따로 고정"]);
+  expect(screen.getByRole("button", { name: "목록 밀도 따름" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.queryByRole("slider")).toBeNull();
 
-  const describedBy = group.getAttribute("aria-describedby");
-  expect(describedBy).toBeTruthy();
-  const note = document.getElementById(describedBy!);
+  const note = document.getElementById(group.getAttribute("aria-describedby")!);
   expect(note?.textContent).toBe("목록 밀도(촘촘)를 따라 20px 줄 · 글자 13px입니다");
 
   act(() => applyDensity("micro"));
@@ -49,15 +41,31 @@ test("호가 간격은 다섯 선택지를 보이고 시스템 따름일 때 전
   act(() => applyDensity("max"));
   expect(note?.textContent).toBe("목록 밀도(최대 여유)를 따라 34px 줄 · 글자 14px입니다");
 
-  fireEvent.click(screen.getByRole("button", { name: "초촘촘" }));
-  expect(onChange).toHaveBeenCalledWith("ultra");
+  fireEvent.click(screen.getByRole("button", { name: "따로 고정" }));
+  expect(onChange).toHaveBeenCalledWith("max");
 });
 
-test("호가 간격을 직접 고르면 목록 밀도와 무관한 줄 높이를 안내한다", () => {
+test("따로 고정이면 전역과 같은 7단계 슬라이더로 고르고 목록 밀도와 무관한 줄 높이를 안내하며 따름을 누르면 auto로 돌아간다", () => {
   applyDensity("spacious");
-  const { container } = render(<LadderSpacingField value="ultra" onChange={() => {}} />);
+  const onChange = vi.fn();
+  const { container } = render(<LadderSpacingField value="ultra" onChange={onChange} />);
+
+  expect(screen.getByRole("button", { name: "따로 고정" }).getAttribute("aria-pressed")).toBe("true");
+  const slider = screen.getByRole<HTMLInputElement>("slider", { name: "호가 간격 단계" });
+  expect([slider.min, slider.max, slider.step, slider.value]).toEqual(["1", "7", "1", "2"]);
+  expect(slider.getAttribute("aria-valuetext")).toBe("초촘촘 · 16px 줄 · 글자 12px");
 
   const group = container.querySelector<HTMLElement>('[role="group"][aria-label="호가 간격"]')!;
   const note = document.getElementById(group.getAttribute("aria-describedby")!);
-  expect(note?.textContent).toBe("목록 밀도와 무관하게 16px 줄 · 글자 12px입니다");
+  expect(note?.textContent).toBe("초촘촘 고정 · 목록 밀도와 무관하게 16px 줄 · 글자 12px입니다");
+
+  fireEvent.change(slider, { target: { value: "1" } });
+  expect(onChange).toHaveBeenLastCalledWith("micro");
+  fireEvent.change(slider, { target: { value: "6" } });
+  expect(onChange).toHaveBeenLastCalledWith("relaxed");
+  fireEvent.change(slider, { target: { value: "7" } });
+  expect(onChange).toHaveBeenLastCalledWith("max");
+
+  fireEvent.click(screen.getByRole("button", { name: "목록 밀도 따름" }));
+  expect(onChange).toHaveBeenLastCalledWith("auto");
 });

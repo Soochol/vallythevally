@@ -10,6 +10,8 @@ import type { TradingExecution } from "../src/api/generated/TradingExecution";
 import type { TradingOrderable } from "../src/api/generated/TradingOrderable";
 import type { TradingHolding } from "../src/api/generated/TradingHolding";
 import type { Venue } from "../src/api/generated/Venue";
+import type { LadderSpacing } from "../src/features/order/orderSettings";
+import { densityStep } from "../src/persist/density";
 import { daySummaryOf } from "./fixtures/scenario";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, windowTabs } from "./harness";
 
@@ -59,6 +61,14 @@ export interface Api {
 export const HELD: TradingHolding = { code: CODE, name: "삼성전자", quantity: 100_000, sellableQuantity: 100_000, averagePrice: 70_040, currentPrice: BASE, evaluationProfit: 0, profitRateCenti: 0 };
 
 export const win = (page: Page) => page.getByTestId("order-window");
+
+export async function pickLadderSpacing(scope: Locator, spacing: LadderSpacing): Promise<void> {
+  const group = scope.getByRole("group", { name: "호가 간격", exact: true });
+  if (spacing === "auto") return group.getByRole("button", { name: "목록 밀도 따름", exact: true }).click();
+  const fixed = group.getByRole("button", { name: "따로 고정", exact: true });
+  if ((await fixed.getAttribute("aria-pressed")) !== "true") await fixed.click();
+  await scope.getByRole("slider", { name: "호가 간격 단계", exact: true }).fill(String(densityStep(spacing)));
+}
 export const status = (page: Page) => page.getByTestId("order-status");
 export const cellAt = (page: Page, side: OrderSide, price: number): Locator => page.locator(`[data-order-cell][data-side="${side}"][data-price="${price}"]`);
 export const chipAt = (page: Page, side: OrderSide, price: number): Locator => cellAt(page, side, price).getByTestId("order-chip");

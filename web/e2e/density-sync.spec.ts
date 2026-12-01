@@ -91,7 +91,7 @@ test.describe("밀도 표시는 실제 줄 높이를 따른다", () => {
     await expect(root(page)).toHaveAttribute("data-density", "normal");
   });
 
-  test("다른 탭에서 밀도를 바꾸면 이 탭의 설정·체결 창·시스템 따름 호가창이 함께 바뀐다", async ({ scenario, page }) => {
+  test("다른 탭에서 밀도를 바꾸면 이 탭의 설정·체결 창·목록 밀도를 따르는 호가창이 함께 바뀐다", async ({ scenario, page }) => {
     seedWithBookAndTrades(scenario);
     await open(page);
     await expect(root(page)).toHaveAttribute("data-density", "compact");
