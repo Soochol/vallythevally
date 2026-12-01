@@ -1,9 +1,9 @@
 import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
-import { DEFAULT_ORDER_SETTINGS } from "../src/features/order/orderSettings";
+import { DEFAULT_ORDER_SETTINGS, ORDER_SETTINGS_VERSION } from "../src/features/order/orderSettings";
 import { densityStep, type Density } from "../src/persist/density";
 import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
-import { BASE, CODE, FUNDAMENTAL_FIGURES, SETTINGS, askAtLastSnapshot, cellAt, openOrderWindow, ordersOn, pinQuote, tradingApi, win, writesTo } from "./order-window";
+import { BASE, CODE, FUNDAMENTAL_FIGURES, SETTINGS, askAtLastSnapshot, cellAt, openOrderWindow, ordersOn, pickLadderSpacing, pinQuote, tradingApi, win, writesTo } from "./order-window";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -20,7 +20,7 @@ async function pickGlobalDensity(page: Page, target: Density) {
   await expect(dialog(page)).toHaveCount(0);
 }
 
-test("시스템 따름 호가주문창은 전역 7단계 목록 밀도와 1:1 연동하고 각 밀도에서 클릭이 맞는 가격에 닿는다", async ({ page, scenario }) => {
+test("목록 밀도를 따르는 호가주문창은 전역 7단계 목록 밀도와 1:1 연동하고 각 밀도에서 클릭이 맞는 가격에 닿는다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario);
   await openOrderWindow(page, scenario);
@@ -71,7 +71,7 @@ test("시스템 따름 호가주문창은 전역 7단계 목록 밀도와 1:1 �
   expect(writesTo(api, "place").at(-1)?.body).toMatchObject({ side: "buy", price: BASE - 300, quantity: 5 });
 });
 
-test("호가 간격을 직접 고르면 목록 밀도를 바꿔도 유지되고 저장된 normal 값도 그대로 지킨다", async ({ page, scenario }) => {
+test("호가 간격을 따로 고정하면 목록 밀도를 바꿔도 유지되고 판 번호가 있는 보통 값도 그대로 지킨다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario);
   scenario.documents.saveUiState({
@@ -91,23 +91,61 @@ test("호가 간격을 직접 고르면 목록 밀도를 바꿔도 유지되고 
 
   await page.getByTestId("order-settings-button").click();
   const pop = page.getByTestId("order-settings");
-  await pop.getByRole("button", { name: "시스템 따름", exact: true }).click();
+  await pickLadderSpacing(pop, "auto");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "micro");
   await expect.poll(() => rowHeight(page)).toBe(14);
   await expect.poll(() => rowFontSize(page)).toBe(11);
-  await pop.getByRole("button", { name: "여유", exact: true }).click();
-  await expect(win(page)).toHaveAttribute("data-ladder-density", "spacious");
-  await expect.poll(() => rowHeight(page)).toBe(30);
+  await pickLadderSpacing(pop, "relaxed");
+  await expect(win(page)).toHaveAttribute("data-ladder-density", "relaxed");
+  await expect.poll(() => rowHeight(page)).toBe(32);
   await expect.poll(() => rowFontSize(page)).toBe(14);
+  await pollSaved(() => scenario.documents.uiState()["orderSettings"]).toMatchObject({ version: ORDER_SETTINGS_VERSION, ladderDensity: "relaxed" });
   await page.keyboard.press("Escape");
 
   await pickGlobalDensity(page, "max");
-  await expect(win(page)).toHaveAttribute("data-ladder-density", "spacious");
-  await expect.poll(() => rowHeight(page)).toBe(30);
+  await expect(win(page)).toHaveAttribute("data-ladder-density", "relaxed");
+  await expect.poll(() => rowHeight(page)).toBe(32);
   await expect.poll(() => rowFontSize(page)).toBe(14);
 });
 
-test("시스템 따름 호가주문창은 자유 배치에서 전역 목록 밀도가 바뀔 때 푼 값의 최소 크기를 따른다", async ({ page, scenario }) => {
+test("판 번호 없이 저장된 옛 처음 값 보통은 한 번 목록 밀도 따름으로 읽고 시스템 설정에서 고정하면 판 번호와 함께 저장한다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario);
+  scenario.documents.saveUiState({
+    ...scenario.documents.uiState(),
+    orderSettings: { amountPresets: [100, 500, 1_000, 5_000], ladderDensity: "normal", rate: true },
+  });
+  await openOrderWindow(page, scenario);
+
+  await expect(win(page)).toHaveAttribute("data-ladder-density", "compact");
+  await expect.poll(() => rowHeight(page)).toBe(20);
+
+  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  await dialog(page).getByRole("tab", { name: /^일반/ }).click();
+  const ladder = dialog(page).getByTestId("density-ladder");
+  await expect(ladder.getByRole("button", { name: "목록 밀도 따름", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(ladder).toContainText("목록 밀도(촘촘)를 따라 20px 줄 · 글자 13px입니다");
+  await expect(dialog(page).getByTestId("density-readout")).toContainText("목록 28px · 체결 21px · 글자 13px");
+
+  await dialog(page).getByRole("slider", { name: "목록 밀도", exact: true }).fill(String(densityStep("micro")));
+  await expect(win(page)).toHaveAttribute("data-ladder-density", "micro");
+  await expect.poll(() => rowHeight(page)).toBe(14);
+  await expect(ladder).toContainText("목록 밀도(최대 밀집)를 따라 14px 줄 · 글자 11px입니다");
+
+  await pickLadderSpacing(ladder, "normal");
+  await expect(win(page)).toHaveAttribute("data-ladder-density", "normal");
+  await expect.poll(() => rowHeight(page)).toBe(24);
+  await expect(ladder).toContainText("보통 고정 · 목록 밀도와 무관하게 24px 줄 · 글자 13px입니다");
+  await expect(dialog(page).getByTestId("density-preview").locator('[data-preview-kind="ladder"]')).toHaveAttribute("data-ladder-density", "normal");
+  await pollSaved(() => scenario.documents.uiState()["orderSettings"]).toMatchObject({ version: ORDER_SETTINGS_VERSION, ladderDensity: "normal" });
+  await page.keyboard.press("Escape");
+
+  await page.reload();
+  await expect(win(page)).toHaveAttribute("data-ladder-density", "normal");
+  await expect.poll(() => rowHeight(page)).toBe(24);
+});
+
+test("목록 밀도를 따르는 호가주문창은 자유 배치에서 전역 목록 밀도가 바뀔 때 푼 값의 최소 크기를 따른다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario);
   pinQuote(scenario, CODE, BASE);

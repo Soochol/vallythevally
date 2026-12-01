@@ -1,8 +1,9 @@
 import { useId } from "react";
-import { densityLabel, densitySpec } from "../../persist/density";
+import { densityLabel, densitySpec, type Density } from "../../persist/density";
 import { useDensity } from "../../stores/ui";
-import { Segmented, type SegmentOption } from "../market-window/parts";
-import { LADDER_DENSITY_LABEL, LADDER_SPACINGS, resolveLadderDensity, type LadderSpacing } from "./orderSettings";
+import { Segmented } from "../market-window/parts";
+import { DensitySlider } from "../ui/DensitySlider";
+import { LADDER_DENSITY_LABEL, LADDER_SPACING_MODES, ladderSpacingMode, resolveLadderDensity, type LadderSpacing } from "./orderSettings";
 
 interface Props {
   readonly value: LadderSpacing;
@@ -10,37 +11,41 @@ interface Props {
   readonly onChange: (value: LadderSpacing) => void;
 }
 
-const LADDER_SPACING_OPTIONS: readonly SegmentOption<LadderSpacing>[] = LADDER_SPACINGS.map((option) => {
-  if (option.value === "auto") return { value: option.value, label: option.label, ariaLabel: option.label };
-  const spec = densitySpec(option.value);
-  return {
-    value: option.value,
-    label: option.label,
-    detail: `${spec.ladderRowPx}px · ${spec.rowFontPx}`,
-    ariaLabel: option.label,
-  };
-});
+const ladderMetrics = (density: Density): string => {
+  const spec = densitySpec(density);
+  return `${spec.ladderRowPx}px 줄 · 글자 ${spec.rowFontPx}px`;
+};
+
+const ladderSpacingNote = (value: LadderSpacing, listDensity: Density): string =>
+  value === "auto"
+    ? `목록 밀도(${densityLabel(listDensity)})를 따라 ${ladderMetrics(listDensity)}입니다`
+    : `${densityLabel(value)} 고정 · 목록 밀도와 무관하게 ${ladderMetrics(value)}입니다`;
 
 export function LadderSpacingField({ value, title, onChange }: Props) {
   const noteId = useId();
-  const density = useDensity();
-  const resolved = resolveLadderDensity(value, density);
-  const spec = densitySpec(resolved);
-  const note = value === "auto"
-    ? `목록 밀도(${densityLabel(density)})를 따라 ${spec.ladderRowPx}px 줄 · 글자 ${spec.rowFontPx}px입니다`
-    : `목록 밀도와 무관하게 ${spec.ladderRowPx}px 줄 · 글자 ${spec.rowFontPx}px입니다`;
+  const listDensity = useDensity();
+  const resolved = resolveLadderDensity(value, listDensity);
+  const note = ladderSpacingNote(value, listDensity);
 
   return (
-    <fieldset title={title}>
+    <fieldset title={title} className="od-spacing">
       <legend>{LADDER_DENSITY_LABEL}</legend>
       <Segmented
         label={LADDER_DENSITY_LABEL}
-        options={LADDER_SPACING_OPTIONS}
-        value={value}
+        options={LADDER_SPACING_MODES}
+        value={ladderSpacingMode(value)}
         className="od-spacing-seg"
         describedBy={noteId}
-        onChange={onChange}
+        onChange={(mode) => onChange(mode === "auto" ? "auto" : resolved)}
       />
+      {value !== "auto" && (
+        <DensitySlider
+          label={`${LADDER_DENSITY_LABEL} 단계`}
+          value={value}
+          valueText={`${densityLabel(value)} · ${ladderMetrics(value)}`}
+          onChange={onChange}
+        />
+      )}
       <p id={noteId} className="od-settings-note">{note}</p>
     </fieldset>
   );

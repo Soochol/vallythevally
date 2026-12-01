@@ -75,7 +75,7 @@ export const tapeRowHeightPx = (density: Density): number => TAPE_ROW_HEIGHT_BY_
 
 export const densityLabel = (density: Density): string => DENSITY_SPEC_BY_VALUE[density].label;
 
-const isDensity = (raw: unknown): raw is Density =>
+export const isDensity = (raw: unknown): raw is Density =>
   typeof raw === "string" && Object.hasOwn(DENSITY_SPEC_BY_VALUE, raw);
 
 export const parseDensity = (raw: unknown): Density => {

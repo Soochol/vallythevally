@@ -188,17 +188,19 @@ test("10호가창과 호가주문창 설정에서 호가 간격 밀도를 바꾸
 
   fireEvent.click(screen.getByTestId("book-settings-button"));
   const bookPop = await screen.findByTestId("book-settings");
-  fireEvent.click(within(bookPop).getByRole("button", { name: "초촘촘" }));
+  fireEvent.click(within(bookPop).getByRole("button", { name: "따로 고정" }));
+  fireEvent.change(within(bookPop).getByRole("slider", { name: "호가 간격 단계" }), { target: { value: "2" } });
   expect(screen.getByTestId("book-window").getAttribute("data-ladder-density")).toBe("ultra");
   expect(screen.getByTestId("order-window").getAttribute("data-ladder-density")).toBe("ultra");
-  fireEvent.click(within(bookPop).getByRole("button", { name: "촘촘" }));
+  fireEvent.change(within(bookPop).getByRole("slider", { name: "호가 간격 단계" }), { target: { value: "3" } });
   expect(screen.getByTestId("book-window").getAttribute("data-ladder-density")).toBe("compact");
   expect(screen.getByTestId("order-window").getAttribute("data-ladder-density")).toBe("compact");
   fireEvent.keyDown(window, { key: "Escape" });
 
   fireEvent.click(screen.getByTestId("order-settings-button"));
   const orderPop = await screen.findByTestId("order-settings");
-  fireEvent.click(within(orderPop).getByRole("button", { name: "여유" }));
+  expect(within(orderPop).getByRole("button", { name: "따로 고정" }).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.change(within(orderPop).getByRole("slider", { name: "호가 간격 단계" }), { target: { value: "5" } });
   expect(screen.getByTestId("book-window").getAttribute("data-ladder-density")).toBe("spacious");
   expect(screen.getByTestId("order-window").getAttribute("data-ladder-density")).toBe("spacious");
   client.clear();
