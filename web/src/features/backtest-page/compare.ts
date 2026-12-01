@@ -83,3 +83,20 @@ export function metricRows(a: BacktestMetrics, b: BacktestMetrics): Row[] {
     return { key: metric.key, label: metric.label, a: shown(metric.kind, metric.key, x), b: shown(metric.kind, metric.key, y), diff: difference(metric.kind, metric.key, x, y), verdict };
   });
 }
+
+export interface SheetRow {
+  key: string;
+  label: string;
+  value: string;
+}
+
+export function metricSheet(m: BacktestMetrics): SheetRow[] {
+  const rows = METRICS.map((metric) => ({ key: metric.key, label: metric.key === "sharpe" ? "샤프(무위험 0%)" : metric.label, value: shown(metric.kind, metric.key, metric.read(m)) }));
+  return [
+    ...rows,
+    { key: "open", label: "미청산", value: m.openTrades.toLocaleString("ko-KR") },
+    { key: "held", label: "평균 보유", value: finite(m.averageBarsHeld) ? `${m.averageBarsHeld.toFixed(1)}봉` : "—" },
+    { key: "start", label: "시작 자산", value: Math.round(m.startEquity).toLocaleString("ko-KR") },
+    { key: "end", label: "끝 자산", value: Math.round(m.endEquity).toLocaleString("ko-KR") },
+  ];
+}
