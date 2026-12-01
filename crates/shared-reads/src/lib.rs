@@ -17,7 +17,8 @@ use server::clock::Clock;
 use server::financials::Financials;
 use server::shared_data::{Loaded, SharedData, SharedDataSettings, SymbolsBody};
 use server::screener::Screener;
-use server::shared_reads::{self as reads, CatalogStore, EtfBook, EtfHost, ReadFailure, ScreenerStore};
+use server::market_source::MarketSource;
+use server::shared_reads::{self as reads, BarService, CatalogStore, EtfBook, EtfHost, ReadFailure, ScreenerStore};
 use server::symbols::{Directory, SymbolDirectory};
 
 pub const RANKING_BODY_LIMIT: usize = 4 * 1024;
@@ -79,6 +80,7 @@ pub struct Reads {
     catalog: CatalogStore,
     screener: Option<Arc<Screener>>,
     etf: Option<Arc<EtfReads>>,
+    bars: Option<Arc<BarService>>,
     clock: Clock,
 }
 
@@ -93,6 +95,10 @@ impl std::fmt::Display for ReadsError {
 
 impl Reads {
     pub fn new(config: &ReadsConfig, clock: Clock) -> Result<Arc<Reads>, ReadsError> {
+        Reads::with_market(config, clock, None)
+    }
+
+    pub fn with_market(config: &ReadsConfig, clock: Clock, market: Option<Arc<dyn MarketSource>>) -> Result<Arc<Reads>, ReadsError> {
         let shared = SharedData::new();
         shared.enable(config.shared_dir.clone());
         shared.limit_snapshot_age(config.snapshot_stale_limit);
@@ -122,7 +128,8 @@ impl Reads {
             (Some(folders), Some(screener)) => Some(Arc::new(EtfReads { etf: EtfBook::default(), screener: screener.clone(), symbols: symbols.clone(), folders: folders.clone() })),
             _ => None,
         };
-        Ok(Arc::new(Reads { shared, symbols, loaded_symbols: Mutex::new(None), financials, catalog, screener, etf, clock }))
+        let bars = market.map(|market| reads::shared_bars(market, shared.clone(), symbols.clone(), clock.clone()));
+        Ok(Arc::new(Reads { shared, symbols, loaded_symbols: Mutex::new(None), financials, catalog, screener, etf, bars, clock }))
     }
 
     pub fn start(self: &Arc<Self>, config: &ReadsConfig) -> tokio::task::JoinHandle<()> {
@@ -153,6 +160,9 @@ impl Reads {
                     }
                 }
             });
+        }
+        if let Some(bars) = self.bars.clone() {
+            tokio::spawn(reads::keep_bars_fresh(bars, self.clock.clone()));
         }
         if let Some(etf) = self.etf.clone() {
             tokio::spawn(async move {
@@ -226,6 +236,14 @@ impl Reads {
                     .with_state(screener.clone()),
             );
         }
+        if let Some(bars) = &self.bars {
+            router = router.merge(
+                Router::new()
+                    .route("/api/bars", get(|State(r): State<BarReads>, Query(q): Query<HashMap<String, String>>| async move { reads::bars_page(&r.bars, &r.clock, &q).await }))
+                    .route("/api/bars/jump", get(|State(r): State<BarReads>, Query(q): Query<HashMap<String, String>>| async move { reads::jump_bars_page(&r.bars, &r.clock, &q).await }))
+                    .with_state(BarReads { bars: bars.clone(), clock: self.clock.clone() }),
+            );
+        }
         if let Some(etf) = &self.etf {
             router = router.merge(reads::etf_routes::<EtfReads>().with_state(etf.clone()));
         }
@@ -242,6 +260,12 @@ impl Reads {
         }
         router
     }
+}
+
+#[derive(Clone)]
+struct BarReads {
+    bars: Arc<BarService>,
+    clock: Clock,
 }
 
 async fn search(State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<Vec<server::api::SymbolInfo>>, ReadFailure> {

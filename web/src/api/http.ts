@@ -1,5 +1,6 @@
 import { useKiwoomStore } from "../stores/kiwoom";
 import { isMockEnvironment } from "../stores/kiwoomLink";
+import { DocumentAdapter } from "../public-mode/documents";
 import { isPublicMode } from "../public-mode/serverMode";
 import { RetryHold } from "../public-mode/retryHold";
 import { reportSignedOut } from "../public-mode/signedOut";
@@ -170,6 +171,8 @@ export async function sendNoContent(method: "POST" | "DELETE", path: string, jso
   await request(path, { method, body: json, signal: opts.signal, headers: { "Content-Type": "application/json", ...opts.headers } });
 }
 
+const documentAdapter = new DocumentAdapter((url, init) => fetch(url, init));
+
 const retryHold = new RetryHold<ApiRequestError>(() => serverNow(useServerClock.getState().serverTimeOrigin));
 
 async function request(path: string, init: RequestInit): Promise<Response> {
@@ -178,7 +181,10 @@ async function request(path: string, init: RequestInit): Promise<Response> {
   if (held) throw held;
   let res: Response;
   try {
-    res = await fetch(path, { ...init, headers: { Accept: "application/json", ...init.headers } });
+    const method = init.method ?? "GET";
+    res = isPublicMode() && documentAdapter.handles(method, path)
+      ? await documentAdapter.handle(path, init)
+      : await fetch(path, { ...init, headers: { Accept: "application/json", ...init.headers } });
   } catch (e) {
     if (init.signal?.aborted) throw e;
     throw new ApiRequestError("network", "서버에 연결하지 못했습니다");

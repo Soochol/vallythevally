@@ -45,7 +45,7 @@ use crate::system_routes::{SystemStartup, SystemState};
 use crate::kiwoom::key_file::{FileBases, KeyFile, KeyPaths, KisStartup, market_lane_key, startup_keys_with_kis};
 use crate::kiwoom::keys::{KeyRing, KeySetup, KisFactory, Lane, LaneFactory};
 
-const DAILY_RESET_AT: TimeOfDay = match TimeOfDay::hms(7, 45, 0) {
+pub(crate) const DAILY_RESET_AT: TimeOfDay = match TimeOfDay::hms(7, 45, 0) {
     Some(t) => t,
     None => unreachable!(),
 };

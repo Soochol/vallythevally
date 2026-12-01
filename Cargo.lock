@@ -3334,6 +3334,7 @@ dependencies = [
  "axum",
  "contract",
  "domain",
+ "futures",
  "serde_json",
  "server",
  "tempfile",

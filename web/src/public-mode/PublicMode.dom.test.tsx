@@ -118,7 +118,7 @@ test("공개 모드에서 401 signed_out 응답은 세션을 로그아웃 상태
         body: { error: { code: "kiwoom_unavailable", message: "잠시 뒤 다시 시도하세요", reason: "rate_limited", retryAt: futureRetryAt, manualActionRequired: false } },
       };
     }
-    if (pathname === "/api/watchlists") {
+    if (pathname === "/api/rankings-signed-out") {
       return { status: 401, body: { error: { code: "signed_out", message: "로그아웃됨", reason: null, retryAt: null, manualActionRequired: false } } };
     }
     return { body: {} };
@@ -128,7 +128,7 @@ test("공개 모드에서 401 signed_out 응답은 세션을 로그아웃 상태
   await expect(getJson("/api/rankings?hold=public-mode-test")).rejects.toMatchObject({ retryAt: futureRetryAt });
   expect(attempts).toBe(1);
 
-  await expect(getJson("/api/watchlists")).rejects.toMatchObject({ code: "signed_out" });
+  await expect(getJson("/api/rankings-signed-out")).rejects.toMatchObject({ code: "signed_out" });
   expect(useAccountStore.getState().status).toEqual({ state: "signed_out" });
-  expect(api.callsTo("GET", "/api/watchlists")).toHaveLength(1);
+  expect(api.callsTo("GET", "/api/rankings-signed-out")).toHaveLength(1);
 });
