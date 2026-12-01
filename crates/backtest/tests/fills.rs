@@ -30,7 +30,7 @@ impl Owned {
     }
 
     fn stock(&self) -> Stock<'_> {
-        Stock { code: &self.code, days: &self.days, open: &self.open, high: &self.high, low: &self.low, close: &self.close, volume: &self.volume, value: &self.value, market: None }
+        Stock { code: &self.code, days: &self.days, open: &self.open, high: &self.high, low: &self.low, close: &self.close, volume: &self.volume, value: &self.value, market: None, blocked: None }
     }
 }
 
@@ -189,4 +189,45 @@ fn an_intraday_calendar_runs_through_the_end_day_and_trades_at_the_next_bars_ope
     assert_eq!((trade.entry_date.to_string(), trade.entry_price), ("2024-01-02 11:00".to_string(), 102.0), "신호 다음 봉(11:00) 시가");
     assert_eq!((trade.exit_date.map(|d| d.to_string()), trade.exit_price), (Some("2024-01-03 10:00".to_string()), Some(104.0)));
     assert_eq!(report.simulation.dates.last().unwrap().to_string(), "2024-01-03 10:00", "end 날의 장중 봉까지 돌고 그다음 날은 뺀다");
+}
+
+fn minute_times(day: i64, minutes: &[i64]) -> Vec<Date> {
+    minutes.iter().map(|m| Date::from_unix_kst(1_704_121_200 + day * 86_400 + m * 60).unwrap()).collect()
+}
+
+fn minute_run(times: &[Date], rows: &[(f64, f64, f64, f64)], blocked: Option<&[bool]>, body: &str) -> Report {
+    let program = script::compile(&format!("strategy(\"t\", period=\"1m\", capital=100000)\n{body}costs(commission=0, slippage=0, tax=0)\nfills(volume_share=100, price_limits=False)\n")).unwrap();
+    let strategy = Strategy::new(program).unwrap();
+    let stock = Owned::new("A", rows);
+    let mut view = stock.stock();
+    view.blocked = blocked;
+    backtest::run(&strategy, times, &[view]).unwrap()
+}
+
+#[test]
+fn minute_orders_wait_out_the_closing_auction_and_the_hours_outside_the_session() {
+    let times = minute_times(0, &[9 * 60 - 10, 9 * 60, 15 * 60 + 19, 15 * 60 + 21, 15 * 60 + 30, 15 * 60 + 40]);
+    let rows = [flat(90.0), flat(100.0), flat(101.0), flat(102.0), flat(103.0), flat(104.0)];
+    let early = minute_run(&times, &rows, None, "buy(when=close == 90, max_positions=1)\n");
+    assert_eq!((early.simulation.trades[0].entry_date.to_string(), early.simulation.trades[0].entry_price), ("2024-01-02 09:00".to_string(), 100.0), "장 전 08:50 봉의 신호는 09:00 봉 시가(시가 단일가)에 산다");
+    let late = minute_run(&times, &rows, None, "buy(when=close == 101, max_positions=1)\n");
+    assert_eq!((late.simulation.trades[0].entry_date.to_string(), late.simulation.trades[0].entry_price), ("2024-01-02 15:30".to_string(), 103.0), "15:19 신호는 마감 동시호가(15:21) 봉에서 체결하지 않고 15:30 종가 단일가에 산다");
+    let exit = minute_run(&times, &rows, None, "buy(when=close == 100, max_positions=1)\nsell(when=close == 102)\n");
+    let trade = &exit.simulation.trades[0];
+    assert_eq!((trade.exit_date.map(|d| d.to_string()), trade.exit_price), (Some("2024-01-02 15:30".to_string()), Some(103.0)), "마감 동시호가 봉의 매도 신호는 15:30 종가 단일가에 판다");
+}
+
+#[test]
+fn no_fill_happens_on_a_bar_inside_a_vi_single_price_auction() {
+    let times = minute_times(0, &[600, 601, 602, 603, 604]);
+    let rows = [flat(100.0), flat(101.0), (110.0, 112.0, 80.0, 111.0), (111.0, 112.0, 110.0, 111.0), flat(112.0)];
+    let vi = [false, false, true, false, false];
+    let report = minute_run(&times, &rows, Some(&vi), "buy(when=close == 101, max_positions=1)\n");
+    let trade = &report.simulation.trades[0];
+    assert_eq!((trade.entry_date.to_string(), trade.entry_price), ("2024-01-02 10:03".to_string(), 111.0), "VI 봉(10:02)에서 사지 않고 해제 뒤 첫 봉 시가에 산다");
+    let stopped = minute_run(&times, &rows, Some(&vi), "buy(when=close == 100, max_positions=1)\nstop_loss(5)\n");
+    let trade = &stopped.simulation.trades[0];
+    assert_eq!((trade.entry_date.to_string(), trade.exit_date), ("2024-01-02 10:01".to_string(), None), "VI 봉의 저가 80에 손절가 95.95가 닿아도 그 봉에서는 팔지 않는다");
+    let free = minute_run(&times, &rows, None, "buy(when=close == 100, max_positions=1)\nstop_loss(5)\n");
+    assert_eq!(free.simulation.trades[0].exit_date.map(|d| d.to_string()), Some("2024-01-02 10:02".to_string()), "VI 구간을 모르면 그 봉 저가로 손절한다");
 }

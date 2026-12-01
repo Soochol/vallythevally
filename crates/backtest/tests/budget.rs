@@ -65,7 +65,7 @@ fn the_whole_market_over_ten_years_runs_within_the_budget() {
         .enumerate()
         .map(|(i, code)| {
             let c = &pool[i % pool.len()];
-            Stock { code, days: &c.days, open: &c.open, high: &c.high, low: &c.low, close: &c.close, volume: &c.volume, value: &c.value, market: None }
+            Stock { code, days: &c.days, open: &c.open, high: &c.high, low: &c.low, close: &c.close, volume: &c.volume, value: &c.value, market: None, blocked: None }
         })
         .collect();
     let started = Instant::now();

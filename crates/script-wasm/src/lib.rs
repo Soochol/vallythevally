@@ -42,7 +42,7 @@ pub fn describe(source: &str, name: &str) -> JsValue {
 
 #[allow(clippy::too_many_arguments)]
 #[wasm_bindgen(js_name = runBacktest, unchecked_return_type = "MinuteRun")]
-pub fn run_backtest(source: &str, param_ids: &[u16], param_values: &[f64], codes: Vec<String>, offsets: &[u32], t: &[f64], open: &[f64], high: &[f64], low: &[f64], close: &[f64], volume: &[f64]) -> JsValue {
+pub fn run_backtest(source: &str, param_ids: &[u16], param_values: &[f64], codes: Vec<String>, offsets: &[u32], t: &[f64], open: &[f64], high: &[f64], low: &[f64], close: &[f64], volume: &[f64], vi_offsets: &[u32], vi: &[f64]) -> JsValue {
     let params: Vec<(u16, f64)> = param_ids.iter().copied().zip(param_values.iter().copied()).collect();
-    value(run::run(source, &params, &run::Columns { codes: &codes, offsets, t, open, high, low, close, volume }))
+    value(run::run(source, &params, &run::Columns { codes: &codes, offsets, t, open, high, low, close, volume, vi_offsets, vi }))
 }

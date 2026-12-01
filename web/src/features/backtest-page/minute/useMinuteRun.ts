@@ -3,7 +3,7 @@ import type { BacktestDiagnostic } from "../../../api/generated/BacktestDiagnost
 import type { BacktestResult } from "../../../api/generated/BacktestResult";
 import type { MinutePeriod } from "../../../lib/symbol";
 import { EDIT_DEBOUNCE_MS } from "../useBacktestRun";
-import { apiPages, fetchMinute, type PageSource, type StockProgress } from "./fetch";
+import { apiPages, apiVi, fetchMinute, type PageSource, type StockProgress, type ViSource } from "./fetch";
 import type { MinutePlan } from "./limits";
 import type { MinuteBars } from "./protocol";
 import { browserMinuteRunner, type MinuteRunner } from "./runner";
@@ -28,7 +28,7 @@ export const planKey = (plan: Pick<MinutePlan, "period" | "codes" | "range">) =>
 
 const IDLE: MinuteState = { loading: false, progress: [], loaded: null, phase: "idle", result: null, resultSource: null, diagnostics: [], failure: null };
 
-export function useMinuteRun(source: string, plan: MinutePlan | null, pages: PageSource = apiPages, makeRunner: () => MinuteRunner = browserMinuteRunner) {
+export function useMinuteRun(source: string, plan: MinutePlan | null, pages: PageSource = apiPages, makeRunner: () => MinuteRunner = browserMinuteRunner, vi: ViSource = apiVi) {
   const [state, setState] = useState<MinuteState>(IDLE);
   const runner = useMemo(makeRunner, [makeRunner]);
   const fetching = useRef<AbortController | null>(null);
@@ -65,7 +65,7 @@ export function useMinuteRun(source: string, plan: MinutePlan | null, pages: Pag
     const waiting: StockProgress[] = plan.codes.map((code) => ({ code, pages: 0, bars: 0, oldest: null, state: "waiting" }));
     setState((s) => ({ ...s, loading: true, progress: waiting, failure: null }));
     const report = (p: StockProgress) => setState((s) => ({ ...s, progress: s.progress.map((q) => (q.code === p.code ? p : q)) }));
-    fetchMinute(plan.codes, plan.period as MinutePeriod, plan.range, pages, controller.signal, report).then(
+    fetchMinute(plan.codes, plan.period as MinutePeriod, plan.range, pages, controller.signal, report, vi).then(
       (loaded) => {
         if (controller.signal.aborted) return;
         const usable = loaded.filter((b) => b.t.length > 0);
