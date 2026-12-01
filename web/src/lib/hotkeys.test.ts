@@ -75,12 +75,15 @@ describe("기본 키는 지금의 단축키와 같다", () => {
     expect(global(key("KeyS", { altKey: true, ctrlKey: true }))).toBeNull();
   });
 
-  test("I·L·Alt+,·Alt+G", () => {
+  test("I·L·Alt+,·Alt+G·과거 날짜 이동 단축키", () => {
     expect(global(key("KeyI"), "phone")).toEqual({ kind: "indicators" });
     expect(global(key("KeyL"))).toEqual({ kind: "toggleLog" });
     expect(global(key("Comma", { altKey: true }))).toEqual({ kind: "systemSettings" });
     expect(global(key("KeyG", { altKey: true }), "phone")).toEqual({ kind: "jump" });
-    expect(global(key("KeyG", { altKey: true, shiftKey: true }))).toBeNull();
+    expect(global(key("KeyG", { altKey: true, shiftKey: true }))).toEqual({ kind: "jumpCalendar" });
+    expect(global(key("ArrowLeft", { altKey: true }))).toEqual({ kind: "jumpDayStep", dir: -1 });
+    expect(global(key("ArrowRight", { altKey: true }))).toEqual({ kind: "jumpDayStep", dir: 1 });
+    expect(global(key("End", { altKey: true }))).toEqual({ kind: "jumpLive" });
   });
 
   test("드로잉 도구 키는 지금의 표 그대로다", () => {
@@ -180,10 +183,12 @@ describe("키 더하기", () => {
   });
 
   test("바꿀 수 없는 키는 더하지 않는다", () => {
-    for (const k of ["Ctrl+KeyW", "Escape", "Shift+ShiftLeft", "ControlLeft", "Ctrl+Shift+KeyZ", "ArrowLeft", "Alt+ArrowLeft", "F5", "Tab", "Ctrl+KeyC", "not a key"]) {
+    for (const k of ["Ctrl+KeyW", "Escape", "Shift+ShiftLeft", "ControlLeft", "Ctrl+Shift+KeyZ", "ArrowLeft", "Shift+ArrowLeft", "F5", "Tab", "Ctrl+KeyC", "not a key"]) {
       expect(addKey({}, periodActionId("10m"), k).kind, k).toBe("locked");
     }
     expect(addKey({}, periodActionId("10m"), "Ctrl+Shift+KeyW").kind).toBe("added");
+    expect(addKey({}, periodActionId("10m"), "Alt+ArrowUp").kind).toBe("added");
+    expect(addKey({}, periodActionId("10m"), "Alt+ArrowLeft")).toMatchObject({ kind: "taken", by: { id: "jumpPrevDay" } });
   });
 
   test("차트의 고정 분기가 먼저 가로채는 키도 더하지 않는다", () => {

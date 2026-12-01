@@ -202,6 +202,7 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
   const panelDropActive = dragPayload !== null && dragTarget?.surface === "panel" && dragTarget.windowId === shown.id;
   const move = (event: KeyboardEvent<HTMLButtonElement>, from: WindowId) => {
     if (interaction.keyTab(event, from)) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const step = TAB_KEYS[event.key];
     if (!step) return;
     event.preventDefault();

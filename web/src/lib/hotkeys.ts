@@ -12,7 +12,10 @@ export type HotkeyAction =
   | { kind: "showWatchlist" }
   | { kind: "systemSettings" }
   | { kind: "snapshot"; mode: "download" | "copy" }
-  | { kind: "jump" };
+  | { kind: "jump" }
+  | { kind: "jumpDayStep"; dir: -1 | 1 }
+  | { kind: "jumpCalendar" }
+  | { kind: "jumpLive" };
 
 export type DrawingHotkey = { kind: "select" } | { kind: "magnet" } | { kind: "magnetStrength" } | { kind: "keepDrawing" } | { kind: "hideAll" } | { kind: "tool"; tool: DrawingTool };
 
@@ -93,6 +96,10 @@ export const HOTKEY_ACTIONS: readonly HotkeyActionDef[] = [
   action("showWatchlist", "관심종목 창 보이기", "general", ["Alt+KeyW"], { kind: "showWatchlist" }, true),
   action("systemSettings", "시스템 설정", "general", ["Alt+Comma"], { kind: "systemSettings" }),
   action("jump", "바로가기", "chart", ["Alt+KeyG"], { kind: "jump" }),
+  action("jumpPrevDay", "전 거래일", "chart", ["Alt+ArrowLeft"], { kind: "jumpDayStep", dir: -1 }),
+  action("jumpNextDay", "다음 거래일", "chart", ["Alt+ArrowRight"], { kind: "jumpDayStep", dir: 1 }),
+  action("jumpCalendar", "과거 날짜 달력", "chart", ["Alt+Shift+KeyG"], { kind: "jumpCalendar" }),
+  action("jumpLive", "실시간으로 복귀", "chart", ["Alt+End"], { kind: "jumpLive" }),
   action("snapshotDownload", "차트 이미지 내려받기", "chart", ["Alt+KeyS"], { kind: "snapshot", mode: "download" }),
   action("snapshotCopy", "차트 이미지 복사", "chart", ["Alt+Shift+KeyS"], { kind: "snapshot", mode: "copy" }, true),
   action("select", "선택 도구", "drawing", ["KeyV"], { kind: "select" }, true),
@@ -138,12 +145,14 @@ export function parseKey(key: unknown): KeyCombo | null {
   return isKnownCode(code) && keyStringOf(combo) === key ? combo : null;
 }
 
-const LOCKED_CODES: ReadonlySet<string> = new Set(["Escape", "Tab", "Enter", "NumpadEnter", "Delete", "Backspace", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "F5", ...MODIFIER_CODES]);
+const LOCKED_CODES: ReadonlySet<string> = new Set(["Escape", "Tab", "Enter", "NumpadEnter", "Delete", "Backspace", "F5", ...MODIFIER_CODES]);
+const ARROW_CODES: ReadonlySet<string> = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 const CHART_CTRL_CODES: ReadonlySet<string> = new Set(["KeyC", "KeyV", "KeyZ", "KeyY"]);
 const BROWSER_CTRL_CODES: ReadonlySet<string> = new Set(["KeyW", "KeyT", "KeyN", "KeyR", "KeyL"]);
 
 export function isLockedKey({ code, ctrl, alt, shift }: KeyCombo): boolean {
   if (LOCKED_CODES.has(code)) return true;
+  if (ARROW_CODES.has(code)) return !alt && !ctrl;
   if (ctrl) return CHART_CTRL_CODES.has(code) || (!alt && !shift && BROWSER_CTRL_CODES.has(code));
   return shift && !alt && code === "Slash";
 }

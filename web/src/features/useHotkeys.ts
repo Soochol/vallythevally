@@ -6,8 +6,10 @@ import { DESKTOP_QUERY } from "../lib/media";
 import { openIndicatorAdd } from "./indicator-command/open";
 import { PERIODS } from "../lib/symbol";
 import { chartWindows, useLayoutStore } from "../stores/layout";
+import { useJumpBadgeStore } from "../stores/jumpBadge";
 import { useSelectionStore } from "../stores/selection";
 import { pressScale } from "./indicator-dialog/compareForm";
+import { exitCellJumpMode, stepCellJumpDate } from "./jump/jumpDateAction";
 import { jumpToBar } from "./jump/jumpToBar";
 import { saveSnapshot } from "./snapshot/saveSnapshot";
 import { openSystemSettings } from "./system-settings/open";
@@ -63,6 +65,12 @@ export function useHotkeys(enabled: boolean) {
           return saveSnapshot(cellId, action.mode);
         case "jump":
           return void jumpToBar(cellId);
+        case "jumpDayStep":
+          return void stepCellJumpDate(cellId, action.dir);
+        case "jumpCalendar":
+          return useJumpBadgeStore.getState().toggleCalendar(cellId);
+        case "jumpLive":
+          return exitCellJumpMode(cellId);
         case "toggleLog": {
           const next = pressScale(cell.chartSettings, "log");
           return next && layout.setScale(cellId, next);

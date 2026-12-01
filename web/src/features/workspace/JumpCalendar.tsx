@@ -1,0 +1,103 @@
+import { type RefObject, useState } from "react";
+import type { KstDate } from "../../api/generated/KstDate";
+import type { UnixSeconds } from "../../api/generated/UnixSeconds";
+import { kstDateOf } from "../../chart/barJump";
+import { calendarMonthGrid, canStepNextMonth, parseKstDate, shiftCalendarMonth } from "../../chart/jumpDate";
+import { ChevronLeftIcon, ChevronRightIcon } from "../icons";
+import { Popover } from "../overlay/Popover";
+
+const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"] as const;
+
+const nowSeconds = (): UnixSeconds => Math.floor(Date.now() / 1000);
+
+function initialMonth(selectedDate: KstDate | null, today: KstDate): { readonly year: number; readonly month: number } {
+  const parts = parseKstDate(selectedDate ?? today) ?? parseKstDate(today);
+  return parts ? { year: parts.year, month: parts.month } : { year: 2026, month: 1 };
+}
+
+export function JumpCalendar({
+  anchor,
+  selectedDate,
+  onSelect,
+  onClose,
+}: {
+  anchor: RefObject<HTMLElement | null>;
+  selectedDate: KstDate | null;
+  onSelect(date: KstDate): void;
+  onClose(): void;
+}) {
+  const today = kstDateOf(nowSeconds());
+  const [cursor, setCursor] = useState(() => initialMonth(selectedDate, today));
+  const grid = calendarMonthGrid(cursor.year, cursor.month, today, selectedDate);
+  const canNext = canStepNextMonth(cursor.year, cursor.month, today);
+
+  return (
+    <Popover
+      anchor={anchor}
+      placement="bottom"
+      role="dialog"
+      aria-label="과거 날짜 선택"
+      blockChartKeys
+      onClose={onClose}
+      className="chart-jump-cal"
+      onPointerDown={(event) => event.stopPropagation()}
+    >
+      <div className="chart-jump-cal-head">
+        <button
+          type="button"
+          className="chart-jump-cal-nav"
+          aria-label="이전 달"
+          onClick={() => setCursor((current) => shiftCalendarMonth(current.year, current.month, -1))}
+        >
+          <ChevronLeftIcon size={12} />
+        </button>
+        <span className="chart-jump-cal-title">{`${cursor.year}년 ${cursor.month}월`}</span>
+        <button
+          type="button"
+          className="chart-jump-cal-nav"
+          aria-label="다음 달"
+          disabled={!canNext}
+          onClick={() => setCursor((current) => shiftCalendarMonth(current.year, current.month, 1))}
+        >
+          <ChevronRightIcon size={12} />
+        </button>
+      </div>
+      <div className="chart-jump-cal-grid">
+        {WEEKDAYS.map((weekday) => (
+          <span key={weekday} className="chart-jump-cal-dow">{weekday}</span>
+        ))}
+        {grid.cells.map((cell, index) => (
+          cell === null ? (
+            <span key={`empty-${index}`} aria-hidden="true" />
+          ) : (
+            <button
+              key={cell.date}
+              type="button"
+              className="chart-jump-cal-day"
+              disabled={cell.disabled}
+              data-date={cell.date}
+              data-selected={cell.isSelected ? "" : undefined}
+              data-today={cell.isToday ? "" : undefined}
+              aria-pressed={cell.isSelected || undefined}
+              title={cell.reason === "weekend" ? "주말" : cell.reason === "future" ? "미래" : cell.isToday ? "오늘 (실시간)" : cell.date}
+              onClick={() => onSelect(cell.date)}
+            >
+              {cell.day}
+            </button>
+          )
+        ))}
+      </div>
+      <div className="chart-jump-cal-foot">
+        <span className="chart-jump-cal-note">주말·미래 선택 불가</span>
+        <button
+          type="button"
+          className="chart-jump-cal-today"
+          data-jump-cal-today=""
+          onClick={() => onSelect(today)}
+        >
+          오늘(실시간)
+        </button>
+      </div>
+    </Popover>
+  );
+}

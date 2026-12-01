@@ -156,7 +156,7 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
         <SettingSwitch
           label="주기를 바꿔도 보던 날짜 유지"
           scope="모든 차트"
-          detail="과거 봉을 보다가 봉 주기를 바꾸면 화면 오른쪽 끝 봉의 날짜·시각으로 옮김 · 최신 봉을 보고 있으면 계속 따라감 · 분봉은 최근 1년까지"
+          detail="분봉끼리 바꿀 때는 항상 보던 날짜·시각을 유지 · 켜면 일·주·월·분기·연봉 전환에도 화면 오른쪽 끝 날짜를 유지 · 분봉은 최근 1년까지"
           checked={keepDateOnPeriodChange}
           onChange={setKeepDateOnPeriodChange}
         />

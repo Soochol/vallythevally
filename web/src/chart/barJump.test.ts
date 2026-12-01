@@ -148,6 +148,16 @@ describe("길 고르기", () => {
   test("일·주·월봉 대상은 이어 받기", () => {
     for (const period of ["D", "W", "M"] as const) expect(jumpRoute({ ...base, period, date: "2026-01-02" })).toBe("extend");
   });
+
+  test("forceMode가 켜진 분봉 과거 날짜는 이미 가졌어도 바로가기 모드로 진입한다", () => {
+    expect(jumpRoute({ ...base, period: "5m", date: "2026-11-18", held: true, modeDate: null, forceMode: true })).toBe("mode");
+    expect(jumpRoute({ ...base, period: "5m", date: "2026-11-18", held: true, modeDate: "2026-11-17", forceMode: true })).toBe("mode");
+    expect(jumpRoute({ ...base, period: "5m", date: "2026-11-18", held: true, modeDate: "2026-11-18", forceMode: true })).toBe("view");
+    expect(jumpRoute({ ...base, period: "5m", date: "2026-11-18", held: false, modeDate: "2026-11-18", forceMode: true })).toBe("extend");
+    expect(jumpRoute({ ...base, period: "5m", date: "2026-11-19", held: true, modeDate: null, forceMode: true })).toBe("view");
+    expect(jumpRoute({ ...base, period: "D", date: "2026-11-18", held: true, modeDate: null, forceMode: true })).toBe("view");
+    expect(jumpRoute({ ...base, period: "D", date: "2026-11-18", held: false, modeDate: null, forceMode: true })).toBe("extend");
+  });
 });
 
 describe("오른쪽 끝 봉", () => {

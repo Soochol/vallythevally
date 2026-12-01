@@ -68,7 +68,11 @@ export function periodKeepAnchor(bars: readonly Bar[], edge: UnixSeconds | null,
 
 export type JumpRoute = "view" | "mode" | "extend";
 
-export function jumpRoute(input: { period: Period; date: KstDate; today: KstDate; held: boolean; modeDate?: KstDate | null }): JumpRoute {
+export function jumpRoute(input: { period: Period; date: KstDate; today: KstDate; held: boolean; modeDate?: KstDate | null; forceMode?: boolean }): JumpRoute {
+  if (input.forceMode && isIntraday(input.period) && input.date < input.today) {
+    if (input.modeDate === input.date) return input.held ? "view" : "extend";
+    return "mode";
+  }
   if (input.held || input.date >= input.today) return "view";
   if (input.modeDate === input.date) return "extend";
   return isIntraday(input.period) ? "mode" : "extend";

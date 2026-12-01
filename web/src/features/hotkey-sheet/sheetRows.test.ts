@@ -8,6 +8,8 @@ test("묶음은 찾기·이동, 차트, 창 배치, 드로잉 순서이고 키�
   const names = sections.flatMap((section) => section.rows.map((row) => row.name));
   expect(names).toContain("종목 검색");
   expect(names).toContain("배치 되돌리기");
+  const findIds = sections.find((section) => section.group === "find")?.rows.map((row) => row.id) ?? [];
+  expect(findIds).toEqual(expect.arrayContaining(["jump", "jumpPrevDay", "jumpNextDay", "jumpCalendar", "jumpLive"]));
   expect(sections.flatMap((section) => section.rows).every((row) => row.labels.length > 0)).toBe(true);
 });
 

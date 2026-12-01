@@ -52,7 +52,8 @@ import type { DrawingTarget } from "./drawings/panelTarget";
 import { extremeChange, type ExtremeTag, ExtremeTags } from "./extremeTags";
 import { FineBars } from "./fineBars";
 import { jumpBadgeEqual, type JumpBadgeState } from "./jumpBadge";
-import { type FetchJump, JumpableFeed, keepsJumpMode } from "./jumpFeed";
+import { dayInterval, stepTradingWeekday } from "./jumpDate";
+import { type FetchJump, JumpableFeed } from "./jumpFeed";
 import { type Extreme, findExtremes } from "./extremes";
 import { type OpenPort, openIndicatorPort } from "./indicators/client";
 import { isForeignBrokerFlow, isProgramFlow, isTapeVelocity, isTickCvd } from "./indicators/kinds";
@@ -126,6 +127,7 @@ const PRICE_MODE: Record<PriceScale, PriceScaleMode> = {
 export interface JumpRequest {
   date: KstDate;
   interval: BarInterval;
+  forceMode?: boolean;
 }
 
 export interface ChartTickReplayConfig {
@@ -225,8 +227,9 @@ export class ChartController {
   private lastJumpBadge: JumpBadgeState | null = null;
   private jumpToken = 0;
   private jumpInterval: BarInterval | null = null;
-  private enteringJump: { date: KstDate; interval: BarInterval } | null = null;
+  private enteringJump: { date: KstDate; interval: BarInterval; forceMode: boolean } | null = null;
   private exitingJump: number | null = null;
+  private returningToLive = false;
   private extendingJump = false;
   private pendingKeep: PeriodKeepAnchor | null = null;
   private settlingKeep = false;
@@ -404,7 +407,7 @@ export class ChartController {
         prepended: (h, added) => this.onPrepended(h, added),
         failed: (e) => this.onFailed(e),
         olderFailed: (e) => {
-          if (this.settlingKeep) return;
+          if (this.settlingKeep || this.enteringJump !== null) return;
           if (this.ready === null) {
             if (this.extendingJump && this.bars.length > 0) return;
             this.onFailed(e, false);
@@ -457,6 +460,7 @@ export class ChartController {
       const before = left === null ? -1 : barIndexAtOrAfter(this.bars, left);
       if (r && before >= 0 && before < LOAD_OLDER_WITHIN && (this.tickReplay === null || this.tickReplayCanLoadPrior())) this.feed.needOlder();
       this.updateIntradayEnd();
+      if (this.feed.activeDate !== null) this.renderBadge();
       this.compare.coverFrom(this.leftT());
       if (this.view?.settings.compare.length) this.renderLegend();
       this.scheduleFrame();
@@ -515,25 +519,39 @@ export class ChartController {
       if (!preserveTickReplay) {
         const prevPendingKeep = this.pendingKeep;
         const prevJumpInterval = this.jumpInterval;
+        const prevEnteringJump = this.enteringJump;
         const wasSettlingKeep = this.settlingKeep;
+        const wasExtendingJump = this.extendingJump;
+        const wasReturningToLive = this.returningToLive || this.exitingJump !== null;
         this.jumpToken++;
         this.enteringJump = null;
         this.exitingJump = null;
+        this.returningToLive = false;
         this.extendingJump = false;
         this.pendingKeep = null;
         this.settlingKeep = false;
         const periodOnly = prev !== null && prev.symbol === next.symbol && prev.venue === next.venue && prev.period !== next.period;
         const wasInJumpMode = this.feed.activeDate !== null;
-        const keepsJump = periodOnly && wasInJumpMode && keepsJumpMode({ symbol: prev.symbol, venue: prev.venue, period: prev.period }, { symbol: next.symbol, venue: next.venue, period: next.period });
-        const keepEnabled = periodOnly && Boolean(next.keepDateOnPeriodChange);
+        const intradayPair = periodOnly && isIntraday(prev.period) && isIntraday(next.period);
+        const pendingDirectEnter = !wasReturningToLive && intradayPair && prevEnteringJump !== null && prevEnteringJump.forceMode ? prevEnteringJump : null;
+        const keepsJump = wasInJumpMode && intradayPair && !wasReturningToLive;
+        const keepEnabled = periodOnly && !wasReturningToLive && (Boolean(next.keepDateOnPeriodChange) || intradayPair);
         const liveAtEnd = (!wasInJumpMode && !wasArchiveTickReplay) || keepsJump;
-        const preservedKeep = periodOnly && keepEnabled && (this.bars.length === 0 || wasSettlingKeep)
-          ? prevPendingKeep ?? (prevJumpInterval !== null ? { date: kstDateOf(prevJumpInterval.end - 1), interval: prevJumpInterval } : null)
-          : null;
-        const keep = preservedKeep ?? ((keepEnabled || keepsJump) ? periodKeepAnchor(this.bars, this.rightEdgeT(prev.period), prev.period, liveAtEnd) : null);
-        const directJumpDate = keepEnabled && keep !== null && isIntraday(next.period) && keep.date < kstDateOf(nowSeconds()) ? keep.date : undefined;
+        const preservedKeep = pendingDirectEnter !== null
+          ? { date: pendingDirectEnter.date, interval: pendingDirectEnter.interval }
+          : periodOnly && keepEnabled && (this.bars.length === 0 || wasSettlingKeep || wasExtendingJump)
+            ? prevPendingKeep ?? (prevJumpInterval !== null ? { date: kstDateOf(prevJumpInterval.end - 1), interval: prevJumpInterval } : null)
+            : null;
+        const keep = wasReturningToLive
+          ? null
+          : preservedKeep ?? (keepEnabled ? periodKeepAnchor(this.bars, this.rightEdgeT(prev.period), prev.period, liveAtEnd) : null);
+        const directJumpDate = pendingDirectEnter !== null
+          ? pendingDirectEnter.date
+          : !keepsJump && keepEnabled && keep !== null && isIntraday(next.period) && keep.date < kstDateOf(nowSeconds())
+            ? keep.date
+            : undefined;
         this.jumpInterval = keep?.interval ?? null;
-        this.pendingKeep = keepEnabled ? keep : null;
+        this.pendingKeep = keepsJump || !keepEnabled ? null : keep;
         if (prev && prev.symbol !== next.symbol) this.resetAxisFloors();
         if (prev && isIndexCode(prev.symbol) !== isIndex) {
           this.main.api.applyOptions({ priceFormat: priceFormat(isIndex, this.priceAxisGeometry()) });
@@ -666,6 +684,7 @@ export class ChartController {
     this.jumpToken++;
     this.enteringJump = null;
     this.exitingJump = null;
+    this.returningToLive = false;
     this.extendingJump = false;
     this.pendingKeep = null;
     this.settlingKeep = false;
@@ -900,6 +919,7 @@ export class ChartController {
 
   dispose(): void {
     this.disposed = true;
+    this.returningToLive = false;
     this.detachTickReplayState();
     this.narrowMedia.removeEventListener("change", this.onNarrowChange);
     this.initialRange.forget();
@@ -1316,10 +1336,22 @@ export class ChartController {
     this.jumpToken++;
     this.enteringJump = null;
     this.exitingJump = null;
+    this.returningToLive = true;
     this.pendingKeep = null;
     this.settlingKeep = false;
     this.extendingJump = false;
     void this.feed.endMode();
+  }
+
+  returnToLive(): void {
+    if (this.feed.mode !== null) {
+      this.endJumpMode();
+      return;
+    }
+    if (!this.settlingKeep && this.bars.length > 0) {
+      this.pendingEnd = null;
+      this.fitInitialRange();
+    }
   }
 
   jumpBadgeState(): JumpBadgeState | null {
@@ -1554,6 +1586,7 @@ export class ChartController {
   }
 
   private onReset(raw: History): void {
+    this.returningToLive = false;
     this.rawHistory = raw;
     if (this.tickReplay !== null) {
       if (this.tickReplay.priorBars.length === 0 && this.view !== null && isMinutePeriod(this.view.period)) {
@@ -1632,6 +1665,8 @@ export class ChartController {
     this.settlingKeep = false;
     this.extendingJump = false;
     this.exitingJump = null;
+    this.enteringJump = null;
+    this.returningToLive = false;
     const token = ++this.jumpToken;
     this.feed.cancelEntering();
     this.renderBadge();
@@ -1648,6 +1683,95 @@ export class ChartController {
       }
     }
     return outcome;
+  }
+
+  async jumpToDate(date: KstDate): Promise<JumpOutcome | "live"> {
+    const view = this.view;
+    if (!view || this.disposed) return "cancelled";
+    const today = kstDateOf(nowSeconds());
+    if (date >= today) {
+      if (this.feed.mode !== null) this.endJumpMode();
+      else if (this.bars.length > 0) this.fitInitialRange();
+      return "live";
+    }
+    return this.jumpTo({ date, interval: dayInterval(date), forceMode: isIntraday(view.period) });
+  }
+
+  async stepJumpDate(dir: -1 | 1): Promise<{ readonly date: KstDate; readonly outcome: JumpOutcome | "live" | "noop" }> {
+    const today = kstDateOf(nowSeconds());
+    const view = this.view;
+    if (!view || this.disposed) return { date: today, outcome: "cancelled" };
+    const mode = this.feed.mode;
+    if (mode === null) {
+      if (!isIntraday(view.period)) {
+        const rightBar = barAtRightEdge(this.bars, this.rightEdgeT());
+        const idx = rightBar ? barIndexAt(this.bars, rightBar.t) : -1;
+        if (dir > 0) {
+          if (idx === -1 || idx >= this.bars.length - 1) return { date: today, outcome: "noop" };
+          if (idx + 1 >= this.bars.length - 1) {
+            this.pendingEnd = null;
+            this.fitInitialRange();
+            return { date: today, outcome: "live" };
+          }
+          const nextBar = this.bars[idx + 1]!;
+          this.fitEndingAt(nextBar.t);
+          return { date: kstDateOf(nextBar.t), outcome: "moved" };
+        }
+        if (idx > 0) {
+          const prevBar = this.bars[idx - 1]!;
+          this.fitEndingAt(prevBar.t);
+          return { date: kstDateOf(prevBar.t), outcome: "moved" };
+        }
+        if (idx === 0) {
+          const firstT = this.bars[0]!.t;
+          this.pendingKeep = null;
+          this.settlingKeep = false;
+          const token = ++this.jumpToken;
+          const reached = await this.extendToReach((bars) => bars.length > 0 && bars[0]!.t < firstT, token);
+          if (this.disposed || token !== this.jumpToken || reached === "stale") {
+            return { date: kstDateOf(firstT), outcome: "cancelled" };
+          }
+          const newIdx = barIndexAt(this.bars, firstT);
+          if (newIdx > 0) {
+            const prevBar = this.bars[newIdx - 1]!;
+            this.fitEndingAt(prevBar.t);
+            return { date: kstDateOf(prevBar.t), outcome: "moved" };
+          }
+          return { date: kstDateOf(firstT), outcome: reached === "failed" ? "failed" : "empty" };
+        }
+        return { date: today, outcome: "empty" };
+      }
+      const rightBar = barAtRightEdge(this.bars, this.rightEdgeT());
+      const lastBar = this.bars.at(-1);
+      const atLiveEnd = rightBar === null || lastBar === undefined || rightBar.t >= lastBar.t;
+      if (dir > 0) {
+        if (atLiveEnd) return { date: today, outcome: "noop" };
+        const target = stepTradingWeekday(kstDateOf(rightBar.t), 1);
+        if (target >= today) {
+          this.pendingEnd = null;
+          this.fitInitialRange();
+          return { date: today, outcome: "live" };
+        }
+        return { date: target, outcome: await this.jumpToDate(target) };
+      }
+      const base = atLiveEnd ? today : kstDateOf(rightBar.t);
+      const target = stepTradingWeekday(base, -1);
+      return { date: target, outcome: await this.jumpToDate(target) };
+    }
+    const modeDate = mode.date;
+    if (dir > 0) {
+      const target = stepTradingWeekday(modeDate, 1);
+      if (target >= today) {
+        this.endJumpMode();
+        return { date: today, outcome: "live" };
+      }
+      return { date: target, outcome: await this.jumpToDate(target) };
+    }
+    const lastBar = this.bars.at(-1);
+    const lastDate = lastBar ? kstDateOf(lastBar.t) : null;
+    const base = !mode.entering && this.feed.activeDate === modeDate && lastDate !== null && lastDate < modeDate ? lastDate : modeDate;
+    const target = stepTradingWeekday(base, -1);
+    return { date: target, outcome: await this.jumpToDate(target) };
   }
 
   private olderUntilCapped(reaches: (bars: readonly Bar[]) => boolean) {
@@ -1682,9 +1806,9 @@ export class ChartController {
     const today = kstDateOf(nowSeconds());
     const modeDate = this.feed.activeDate;
     const held = jumpHeld({ bars: this.bars, interval: request.interval, date: request.date, modeDate });
-    const route = jumpRoute({ period: view.period, date: request.date, today, held, modeDate });
+    const route = jumpRoute({ period: view.period, date: request.date, today, held, modeDate, forceMode: request.forceMode });
     if (route === "mode") {
-      const pending = { date: request.date, interval: request.interval };
+      const pending = { date: request.date, interval: request.interval, forceMode: Boolean(request.forceMode) };
       this.enteringJump = pending;
       const entry = await this.feed.enterMode(request.date);
       if (entry !== "entered") {
@@ -1748,6 +1872,7 @@ export class ChartController {
     const notice = periodKeepNotice(outcome, keep.date, this.period());
     if (notice) this.onNotice?.(notice);
     if (this.feed.activeDate !== null) {
+      this.returningToLive = true;
       this.ready = null;
       this.onStatus({ kind: "loading" });
       void this.feed.endMode();
@@ -1791,6 +1916,7 @@ export class ChartController {
   }
 
   private onJumpEntered(raw: History): void {
+    this.returningToLive = false;
     this.rawHistory = raw;
     if (this.tickReplay !== null) {
       if (this.enteringJump !== null && this.enteringJump.date === this.feed.activeDate && this.feed.mode?.entering !== true) {
@@ -1854,6 +1980,7 @@ export class ChartController {
         this.onStatus(this.ready);
         if (end) this.fitEndingAt(bars[end.index]!.t);
         else this.fitInitialRange();
+        if (this.feed.activeDate !== null) this.renderBadge();
       }
     } else if (this.regularFilterActive() && h.nextBefore !== null) {
       this.pendingKeep = pendingKeep;
@@ -1973,10 +2100,14 @@ export class ChartController {
   private renderBadge(): void {
     const mode = this.feed.mode;
     const view = this.view;
+    const rightBar = mode !== null && !mode.entering && this.feed.activeDate !== null && this.bars.length > 0
+      ? barAtRightEdge(this.bars, this.rightEdgeT())
+      : null;
     const next: JumpBadgeState | null =
       mode !== null && view !== null
         ? {
             date: mode.date,
+            viewingDate: rightBar ? kstDateOf(rightBar.t) : null,
             receiving: mode.entering || this.extendingJump || this.ready?.olderLoading === true,
             unadjustedDays: mode.unadjustedDays,
             compareHidden: this.feed.activeDate !== null && compareEntries(view).length > 0,
@@ -2004,6 +2135,7 @@ export class ChartController {
       narrow: this.narrow,
       rightOffset: shown === -1 ? this.rightOffset() : 0,
     });
+    if (this.feed.activeDate !== null) this.renderBadge();
   }
 
   private onPrepended(raw: History, added: number): void {
@@ -2030,6 +2162,7 @@ export class ChartController {
     this.history = h;
     const bars = displayBars(h);
     if (wasLoadingEmpty) {
+      if (this.enteringJump !== null) return;
       if (this.extendingJump) {
         if (bars.length > 0) {
           this.withDataGuard(() => {
@@ -2117,6 +2250,7 @@ export class ChartController {
   }
 
   private onFailed(error: ApiRequestError, clearRaw = true): void {
+    this.returningToLive = false;
     if (this.tickReplay !== null) return;
     if (this.pendingKeep !== null && this.feed.activeDate !== null) {
       this.fallbackPendingKeep(this.pendingKeep, "failed");

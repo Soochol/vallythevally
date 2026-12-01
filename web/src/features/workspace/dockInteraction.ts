@@ -180,9 +180,10 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
   const keyTab = (event: KeyboardEvent<HTMLButtonElement>, window: WindowId): boolean => {
     if ((event.shiftKey && event.key === "F10") || event.key === "ContextMenu") { event.preventDefault(); const box = event.currentTarget.getBoundingClientRect(); openMenu(window, box.left, box.bottom); return true; }
     if (event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
-      event.preventDefault();
       const group = groupOfWindow(dock.root, window);
-      if (group) execute({ kind: "tab", window, group: group.id, at: Math.max(0, Math.min(group.tabs.length - 1, group.tabs.indexOf(window) + (event.key === "ArrowLeft" ? -1 : 1))) });
+      if (!group || group.tabs.length <= 1) return false;
+      event.preventDefault();
+      execute({ kind: "tab", window, group: group.id, at: Math.max(0, Math.min(group.tabs.length - 1, group.tabs.indexOf(window) + (event.key === "ArrowLeft" ? -1 : 1))) });
       return true;
     }
     return false;
