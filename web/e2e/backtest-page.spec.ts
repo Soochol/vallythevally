@@ -557,3 +557,58 @@ test("저장한 전략을 서랍에서 A로 고정하면 그 코드를 따로 �
   await expect(compareRow(page, "total").nth(0)).toHaveText(`${(pinned.result.metrics.totalReturn * 100).toFixed(1)}%`);
   await expect(code(page)).toHaveValue(current);
 });
+
+function sweepReply(lines: unknown[]): { body: Uint8Array; headers: Record<string, string> } {
+  return { body: new TextEncoder().encode(lines.map((line) => JSON.stringify(line)).join("\n") + "\n"), headers: { "content-type": "application/x-ndjson" } };
+}
+
+const sweepMetrics = (cagr: number) => ({ startEquity: 1e8, endEquity: 1e8 * (1 + cagr), totalReturn: cagr * 2, cagr, maxDrawdown: 0.2 - cagr / 2, sharpe: cagr * 10, sortino: null, trades: 10, openTrades: 0, winRate: 0.5, payoffRatio: 1, profitFactor: 1.2, averageBarsHeld: 4 });
+const sweepGrid = (page: Page) => page.getByRole("region", { name: "감도 지도" });
+
+test("감도 지도는 두 param 축의 칸을 흘려 받아 칠하고 고원·봉우리를 말하며, 칸을 누르면 코드의 두 param 값이 바뀐다", async ({ page, scenario }) => {
+  const seen = serveBacktest(scenario);
+  const asked: Array<{ x: number; y: number | null; source: string }> = [];
+  const xs = [50, 60, 70];
+  const ys = [1.5, 2, 2.5];
+  const cagr = [[0.02, 0.03, 0.02], [0.03, 0.25, 0.03], [0.02, 0.03, 0.04]];
+  scenario.on("/api/backtest/sweep", (request: Request) => {
+    asked.push(request.postDataJSON() as { x: number; y: number | null; source: string });
+    const cells = [];
+    for (const y of [0, 2, 1]) for (const x of [0, 2, 1]) cells.push({ kind: "cell", x, y, metrics: sweepMetrics(cagr[y]![x]!), error: null });
+    return sweepReply([{ kind: "started", x: { id: 0, label: "신고가 봉 수", values: xs }, y: { id: 1, label: "거래대금 배수", values: ys }, cells: 9, generation: 1 }, ...cells, { kind: "done", cells: 9, elapsedMs: 1234 }]);
+  });
+  await page.goto("/backtest");
+  await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
+  const panel = sweepGrid(page);
+  await expect(panel.getByLabel("가로 축")).toHaveValue("0");
+  await expect(panel.getByLabel("세로 축")).toHaveValue("1");
+  await panel.getByRole("button", { name: "스윕 실행" }).click();
+  await expect(panel.getByRole("status", { name: "스윕 상태" })).toHaveText("9칸을 1.2초에 계산했습니다");
+  expect(asked).toEqual([expect.objectContaining({ x: 0, y: 1, source: await code(page).inputValue() })]);
+  await expect(panel.getByRole("progressbar", { name: "스윕 진행" })).toHaveText("9/9칸");
+  const table = panel.getByRole("table", { name: "거래대금 배수 × 신고가 봉 수 감도" });
+  await expect(table.locator("tbody tr")).toHaveCount(3);
+  await expect(table.getByRole("button", { name: "신고가 봉 수 60, 거래대금 배수 2: 25.0%" })).toBeVisible();
+  await expect(table.locator("td[data-best]")).toHaveText("25.0%");
+  await expect(panel.getByLabel("감도 판정")).toHaveText("봉우리: 가장 좋은 칸(신고가 봉 수 60 · 거래대금 배수 2)만 두드러지고 둘레는 떨어집니다. 이 값에 맞춘 과최적화일 수 있습니다.");
+  await panel.getByLabel("지표").selectOption("sharpe");
+  await expect(table.locator("td[data-best]")).toHaveText("2.50");
+  await table.getByRole("button", { name: "신고가 봉 수 70, 거래대금 배수 2.5: 0.40" }).click();
+  await expect(code(page)).toHaveValue(/n = param\(70, 10, 180, step=5, label="신고가 봉 수"\)\nmult = param\(2\.5, 1\.0, 5\.0, step=0\.5, label="거래대금 배수"\)/);
+  await expect.poll(() => seen.at(-1)).toContain("param(2.5, 1.0, 5.0");
+  await expect(page.getByRole("slider", { name: "신고가 봉 수" })).toHaveValue("70");
+  await expect(page.getByRole("slider", { name: "거래대금 배수" })).toHaveValue("2.5");
+});
+
+test("스윕 중에 취소하면 요청을 끊고 계산한 칸까지만 알린다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  const held = scenario.hold("/api/backtest/sweep");
+  await page.goto("/backtest");
+  await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
+  const panel = sweepGrid(page);
+  await panel.getByRole("button", { name: "스윕 실행" }).click();
+  await held.received;
+  await panel.getByRole("button", { name: "취소" }).click();
+  await expect(panel.getByRole("status", { name: "스윕 상태" })).toHaveText("취소했습니다. 0칸까지 계산했습니다");
+  await expect(panel.getByRole("button", { name: "스윕 실행" })).toBeEnabled();
+});

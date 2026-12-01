@@ -162,6 +162,10 @@ export async function sendJson<T>(method: "PUT" | "POST" | "DELETE", path: strin
   return (await res.json()) as T;
 }
 
+export function postStream(path: string, json: string, opts: SendOptions = {}): Promise<Response> {
+  return request(path, { method: "POST", body: json, signal: opts.signal, headers: { "Content-Type": "application/json", ...opts.headers } });
+}
+
 export async function sendNoContent(method: "POST" | "DELETE", path: string, json: string, opts: SendOptions = {}): Promise<void> {
   await request(path, { method, body: json, signal: opts.signal, headers: { "Content-Type": "application/json", ...opts.headers } });
 }
