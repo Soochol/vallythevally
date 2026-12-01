@@ -125,7 +125,7 @@ test("/journal에서 타점 복기 스튜디오와 어디서 벌고 잃었나가
   await expect(page.getByTestId("journal-chart-strip")).toBeVisible();
   await expect(page.getByTestId("journal-chart-mirror")).toBeVisible();
   await expect(page.getByTestId("journal-where-tags-card")).toBeVisible();
-  await expect(page.getByTestId("journal-where-symbols-card")).toBeVisible();
+  await expect(page.getByTestId("journal-where-symbols-card")).toHaveCount(0);
 
   await page.getByTestId("journal-ribbon-slot-1").hover();
   await expect(page.getByTestId("journal-where-tooltip")).toContainText("장초반");
