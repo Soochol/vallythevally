@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import type { StrategySummary } from "../../api/generated/StrategySummary";
 import { ApiRequestError } from "../../api/http";
+import { runBacktest } from "../../api/backtest";
 import { deleteStrategy, fetchStrategies, fetchStrategy, saveStrategy } from "../../api/strategies";
 import { copyName, nameOf, newId, nextRevision, readOpened, runOf, writeOpened, type Opened } from "./drawer";
 
@@ -9,18 +10,20 @@ interface Props {
   source: string;
   result: BacktestResult | null;
   onOpen: (source: string) => void;
+  onPin: (name: string, result: BacktestResult) => void;
 }
 
 const reasonOf = (error: unknown, fallback: string) => (error instanceof ApiRequestError ? error.message : fallback);
 
-const percent = (value: number | null) => (value === null ? "—" : `${value.toFixed(1)}%`);
+const percent = (value: number | null) => (value === null || !Number.isFinite(value) ? "—" : `${(value * 100).toFixed(1)}%`);
 
 function savedLabel(summary: StrategySummary): string {
   const run = summary.lastRun;
-  return run ? `연 ${percent(run.cagr)} · 낙폭 ${percent(run.maxDrawdown)} · 거래 ${run.trades.toLocaleString("ko-KR")}건` : "실행 기록 없음";
+  return run ? `연 ${percent(run.cagr)} · 낙폭 ${percent(-run.maxDrawdown)} · 거래 ${run.trades.toLocaleString("ko-KR")}건` : "실행 기록 없음";
 }
 
-export function StrategyDrawer({ source, result, onOpen }: Props) {
+export function StrategyDrawer({ source, result, onOpen, onPin }: Props) {
+  const [pinSession] = useState(newId);
   const [opened, setOpened] = useState<Opened | null>(readOpened);
   const [list, setList] = useState<StrategySummary[] | null>(null);
   const [listing, setListing] = useState(false);
@@ -90,6 +93,21 @@ export function StrategyDrawer({ source, result, onOpen }: Props) {
       setNote({ tone: "error", text: reasonOf(error, "복제하지 못했습니다") });
     }
   };
+  const pin = async (summary: StrategySummary) => {
+    setNote({ tone: "ok", text: `「${summary.name}」을 돌려 A로 고정하는 중…` });
+    try {
+      const strategy = await fetchStrategy(summary.id);
+      const response = await runBacktest({ source: strategy.source, params: [], session: pinSession }, new AbortController().signal);
+      if (response.kind === "invalid") {
+        setNote({ tone: "error", text: `「${strategy.name}」 코드에 오류가 있어 A로 고정하지 못했습니다` });
+        return;
+      }
+      onPin(strategy.name, response.result);
+      setNote({ tone: "ok", text: `「${strategy.name}」을 A로 고정했습니다` });
+    } catch (error: unknown) {
+      setNote({ tone: "error", text: reasonOf(error, "A로 고정하지 못했습니다") });
+    }
+  };
   const remove = async (summary: StrategySummary) => {
     if (armed !== summary.id) {
       setArmed(summary.id);
@@ -142,6 +160,9 @@ export function StrategyDrawer({ source, result, onOpen }: Props) {
                   <div className="bt-drawer-actions">
                     <button type="button" className="bt-tool" onClick={() => void open(summary.id)} aria-label={`${summary.name} 열기`}>
                       열기
+                    </button>
+                    <button type="button" className="bt-tool" disabled={!summary.compiles} onClick={() => void pin(summary)} aria-label={`${summary.name} A로 고정`}>
+                      A
                     </button>
                     <button type="button" className="bt-tool" onClick={() => void duplicate(summary.id)} aria-label={`${summary.name} 복제`}>
                       복제
