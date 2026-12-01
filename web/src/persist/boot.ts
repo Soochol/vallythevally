@@ -48,7 +48,7 @@ export async function boot() {
     });
     if (suspended) return;
     useLayoutStore.getState().load(restored.layout);
-    useSelectionStore.setState({ activeCell: chartWindows(restored.layout)[0]!.id });
+    useSelectionStore.setState({ activeCell: chartWindows(restored.layout)[0]!.id, hoveredCell: null });
     useUiStore.getState().load(restored.ui.prefs, restored.ui.extra);
     useWatchlistStore.getState().load(restored.watchlists);
     for (const target of SAVE_TARGETS) clearUnsaved(target, restored.serverRevisions[target], target === "layout" ? layoutPath(restored.layout.id) : undefined);

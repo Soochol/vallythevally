@@ -12,7 +12,7 @@ let stop = () => {};
 beforeEach(() => {
   useLayoutStore.getState().load(DEFAULT_LAYOUT);
   useUiStore.getState().load(DEFAULT_UI_PREFS, {});
-  useSelectionStore.setState({ activeCell: CELL });
+  useSelectionStore.setState({ activeCell: CELL, hoveredCell: null });
   stop = followLastMinute();
 });
 
@@ -47,4 +47,31 @@ test("분봉 칸을 활성 칸으로 고르거나 분봉 칸이 활성인 레이
   expect(lastMinute()).toBe("15m");
   useLayoutStore.getState().load({ ...DEFAULT_LAYOUT, windows: [{ ...chartWindows(DEFAULT_LAYOUT)[0]!, period: "1m" }, ...others] });
   expect(lastMinute()).toBe("1m");
+});
+
+test("분봉 칸을 호버만 할 때는 마지막 분봉과 ui revision을 건드리지 않고 호버 칸의 주기를 분봉으로 바꿀 때만 갱신한다", () => {
+  const [first, ...others] = DEFAULT_LAYOUT.windows;
+  const second = windowId("cell-1");
+  useLayoutStore.getState().load({
+    ...DEFAULT_LAYOUT,
+    windows: [first!, { ...chartWindows(DEFAULT_LAYOUT)[0]!, id: second, period: "15m" }, ...others],
+  });
+  const revisionBefore = useUiStore.getState().revision;
+
+  useSelectionStore.getState().setHoveredCell(second);
+  expect(lastMinute()).toBe("3m");
+  expect(useUiStore.getState().revision).toBe(revisionBefore);
+
+  useLayoutStore.getState().setSymbol(CELL, { code: "005930" });
+  expect(lastMinute()).toBe("3m");
+  expect(useUiStore.getState().revision).toBe(revisionBefore);
+
+  useLayoutStore.getState().setPeriod(second, "10m");
+  expect(lastMinute()).toBe("10m");
+  expect(useUiStore.getState().revision).toBe(revisionBefore + 1);
+
+  const revisionAfterMinute = useUiStore.getState().revision;
+  useLayoutStore.getState().setPeriod(second, "D");
+  expect(lastMinute()).toBe("10m");
+  expect(useUiStore.getState().revision).toBe(revisionAfterMinute);
 });

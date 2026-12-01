@@ -1,15 +1,20 @@
 import { beforeEach, expect, test } from "vitest";
-import type { WindowId } from "../layout/kinds";
-import { chartWindows, DEFAULT_LAYOUT } from "./layout";
-import { useSelectionStore } from "./selection";
+import { windowId } from "../layout/kinds";
+import { resetActiveWindow, touchWindow } from "./activeWindow";
+import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "./layout";
+import { periodTargetCellId, periodTargetChart, useSelectionStore } from "./selection";
 
 const CELL_1 = chartWindows(DEFAULT_LAYOUT)[0]!.id;
-const CELL_2 = "cell-2" as WindowId;
+const CELL_2 = windowId("cell-2");
+const WATCHLIST = windowId("watchlist");
 const DUMMY_ANCHOR = {} as HTMLElement;
 
 beforeEach(() => {
+  resetActiveWindow();
+  useLayoutStore.getState().load(DEFAULT_LAYOUT);
   useSelectionStore.setState({
     activeCell: CELL_1,
+    hoveredCell: null,
     dialog: null,
     chartPop: null,
     chartRightPanels: {},
@@ -109,4 +114,106 @@ test("범례로 연 우측 패널은 entry=legend와 returnFocus를 유지하고
     entry: "panel",
     returnFocus: null,
   });
+});
+
+function loadTwoCharts() {
+  const [first, ...others] = DEFAULT_LAYOUT.windows;
+  const secondChart = { ...chartWindows(DEFAULT_LAYOUT)[0]!, id: CELL_2, period: "15m" as const };
+  useLayoutStore.getState().load({
+    ...DEFAULT_LAYOUT,
+    windows: [first!, secondChart, ...others],
+  });
+}
+
+test("setHoveredCell과 clearHoveredCell은 활성 칸이 아닌 호버 칸만 추적하고 periodTarget은 호버 칸을 우선한다", () => {
+  loadTwoCharts();
+  const store = useSelectionStore.getState();
+
+  expect(periodTargetCellId(useLayoutStore.getState().layout, useSelectionStore.getState())).toBe(CELL_1);
+
+  store.setHoveredCell(CELL_1);
+  expect(useSelectionStore.getState().hoveredCell).toBeNull();
+
+  store.setHoveredCell(CELL_2);
+  expect(useSelectionStore.getState().hoveredCell).toBe(CELL_2);
+  expect(periodTargetCellId(useLayoutStore.getState().layout, useSelectionStore.getState())).toBe(CELL_2);
+  expect(periodTargetChart(useLayoutStore.getState().layout, useSelectionStore.getState()).period).toBe("15m");
+
+  store.clearHoveredCell(CELL_1);
+  expect(useSelectionStore.getState().hoveredCell).toBe(CELL_2);
+
+  store.setHoveredCell(CELL_1);
+  expect(useSelectionStore.getState().hoveredCell).toBeNull();
+  expect(periodTargetCellId(useLayoutStore.getState().layout, useSelectionStore.getState())).toBe(CELL_1);
+
+  store.setHoveredCell(CELL_2);
+  store.clearHoveredCell(CELL_2);
+  expect(useSelectionStore.getState().hoveredCell).toBeNull();
+});
+
+test("setActiveCell은 같은 활성 칸을 다시 누를 때를 포함해 hoveredCell을 비운다", () => {
+  loadTwoCharts();
+  const store = useSelectionStore.getState();
+
+  store.setHoveredCell(CELL_2);
+  expect(useSelectionStore.getState().hoveredCell).toBe(CELL_2);
+
+  store.setActiveCell(CELL_1);
+  expect(useSelectionStore.getState().activeCell).toBe(CELL_1);
+  expect(useSelectionStore.getState().hoveredCell).toBeNull();
+
+  store.setHoveredCell(CELL_2);
+  store.setActiveCell(CELL_2);
+  expect(useSelectionStore.getState().activeCell).toBe(CELL_2);
+  expect(useSelectionStore.getState().hoveredCell).toBeNull();
+});
+
+test("팝오버·우측 패널 열기는 활성 칸을 옮기며 hoveredCell을 비운다", () => {
+  loadTwoCharts();
+  const store = useSelectionStore.getState();
+
+  store.setHoveredCell(CELL_2);
+  store.openChartPop({ kind: "settings", cellId: CELL_1, anchor: DUMMY_ANCHOR });
+  expect(useSelectionStore.getState().hoveredCell).toBeNull();
+
+  store.setHoveredCell(CELL_2);
+  store.toggleChartRightPanel(CELL_1, "indicators");
+  expect(useSelectionStore.getState().hoveredCell).toBeNull();
+
+  store.setHoveredCell(CELL_2);
+  store.toggleChartRightPanel(CELL_1, "indicators");
+  expect(useSelectionStore.getState().hoveredCell).toBeNull();
+
+  store.setHoveredCell(CELL_2);
+  store.openChartRightPanel(CELL_1, "settings");
+  expect(useSelectionStore.getState().hoveredCell).toBeNull();
+
+  store.setHoveredCell(CELL_2);
+  store.openChartRightPanelDetail(CELL_1, { kind: "rsi", indicatorId: "rsi-1", field: null });
+  expect(useSelectionStore.getState().hoveredCell).toBeNull();
+
+  store.setHoveredCell(CELL_2);
+  store.closeChartRightPanel(CELL_1);
+  expect(useSelectionStore.getState().hoveredCell).toBeNull();
+});
+
+test("비차트 창이나 다른 차트를 터치하거나 호버된 차트가 닫히면 hoveredCell을 비우고 활성 칸으로 폴백한다", () => {
+  loadTwoCharts();
+  const store = useSelectionStore.getState();
+
+  store.setHoveredCell(CELL_2);
+  touchWindow(CELL_2);
+  expect(useSelectionStore.getState().hoveredCell).toBe(CELL_2);
+
+  touchWindow(WATCHLIST);
+  expect(useSelectionStore.getState().hoveredCell).toBeNull();
+
+  store.setHoveredCell(CELL_2);
+  touchWindow(CELL_1);
+  expect(useSelectionStore.getState().hoveredCell).toBeNull();
+
+  store.setHoveredCell(CELL_2);
+  expect(useLayoutStore.getState().closeWindow(CELL_2)).toBe(true);
+  expect(useSelectionStore.getState().hoveredCell).toBeNull();
+  expect(periodTargetCellId(useLayoutStore.getState().layout, { activeCell: CELL_1, hoveredCell: CELL_2 })).toBe(CELL_1);
 });

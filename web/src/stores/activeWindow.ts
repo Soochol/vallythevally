@@ -20,11 +20,14 @@ function isWindowHostElement(target: EventTarget | null): target is EventTarget 
 export function windowIdFromTarget(target: EventTarget | null): WindowId | null {
   if (!isWindowHostElement(target)) return null;
   if (target.closest(".dock-tab-close") !== null) return null;
-  const host = target.closest("[data-window-id], [data-canvas-window], [data-dock-float]")
-    ?? target.closest(".dock-tab-group[data-selected]")?.querySelector("[data-window-id]")
-    ?? null;
+  const direct = target.closest("[data-window-id], [data-canvas-window], [data-dock-float]");
+  const tabGroup = direct ? null : target.closest(".dock-tab-group");
+  const host = direct
+    ?? (tabGroup
+      ? (tabGroup.dataset.selected !== undefined ? tabGroup.querySelector("[data-window-id]") : null)
+      : target.closest("[data-dock-window]"));
   if (!host) return null;
-  const id = host.dataset.windowId ?? host.dataset.canvasWindow ?? host.dataset.dockFloat;
+  const id = host.dataset.windowId ?? host.dataset.canvasWindow ?? host.dataset.dockFloat ?? host.dataset.dockWindow;
   return id ? windowId(id) : null;
 }
 

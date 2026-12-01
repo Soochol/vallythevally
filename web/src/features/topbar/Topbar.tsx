@@ -5,7 +5,7 @@ import { keyCapsLabel, keyTitle, periodActionId, searchTitle } from "../../lib/h
 import { useSymbolInfo } from "../../api/queries";
 import { PERIOD_LABEL, PERIODS, symbolSub } from "../../lib/symbol";
 import { useCell, useLayoutStore } from "../../stores/layout";
-import { useSelectionStore } from "../../stores/selection";
+import { usePeriodTargetCellId, useSelectionStore } from "../../stores/selection";
 import { useActionKeys } from "../../stores/ui";
 import { toggleChartSettings, toggleIndicatorAdd } from "../indicator-command/open";
 import { PlusIcon, SearchIcon, SlidersIcon } from "../icons";
@@ -18,9 +18,11 @@ import { TopbarClock } from "./TopbarClock";
 
 export function Topbar() {
   const cellId = useSelectionStore((s) => s.activeCell);
+  const periodCellId = usePeriodTargetCellId();
   const openSearch = useSelectionStore((s) => s.openSearch);
   const chartPop = useSelectionStore((s) => s.chartPop);
   const cell = useCell(cellId);
+  const periodCell = useCell(periodCellId);
   const info = useSymbolInfo(cell.symbol).data;
   const name = info?.name ?? cell.symbol;
   const { setPeriod } = useLayoutStore.getState();
@@ -41,10 +43,10 @@ export function Topbar() {
       <span className="tb-sep" />
       <div className="topbar-zone" data-zone="cell">
         <div role="group" aria-label="봉 주기" className="ui-seg">
-          <MinuteMenu value={cell.period} onChange={(period) => setPeriod(cellId, period)} />
+          <MinuteMenu value={periodCell.period} onChange={(period) => setPeriod(periodCellId, period)} />
           {PERIODS.filter((p) => !p.endsWith("m")).map((p) => (
-            <button key={p} type="button" className="ui-seg-item" aria-pressed={cell.period === p}
-              title={keyTitle(PERIOD_LABEL[p], keys, periodActionId(p))} onClick={() => setPeriod(cellId, p)}>{PERIOD_LABEL[p]}</button>
+            <button key={p} type="button" className="ui-seg-item" aria-pressed={periodCell.period === p}
+              title={keyTitle(PERIOD_LABEL[p], keys, periodActionId(p))} onClick={() => setPeriod(periodCellId, p)}>{PERIOD_LABEL[p]}</button>
           ))}
         </div>
         <div role="group" aria-label="차트 개별 설정" className="topbar-settings-pill" data-open={openHere === "add" || openHere === "settings" || undefined}>
