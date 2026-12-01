@@ -2,13 +2,13 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 use contract::{Broker, SymbolCode};
-use contract::feed::{BookLevel, BookState, FeedChannel, FeedVenue, SourceState, TradePrint, TradeSide};
+use contract::feed::{BookLevel, BookState, ExpectedFill, FeedChannel, FeedVenue, MinuteBar, MinuteBars, PrintVenue, SourceState, TradePrint, TradeSide};
 use contract::ingest::{DemandKey, HubDemand, HubId, IngestEvent, MarketData};
 use domain::{KstDate, KstTime, Price, Symbol, TimeOfDay, Venue, Volume};
-use feed_ingest::broker::{StreamSession, desired_feeds, forward, normalize, serves};
+use feed_ingest::broker::{BarWants, Normalizer, StreamSession, desired_feeds, forward, serves};
 use feed_ingest::{BlockReason, IngestCommand, IngestConfig, KeyName, KeyRole, KeySession, KeySpec, SessionEvent, SessionFactory, spawn};
 use server::kiwoom::stream::KiwoomSeats;
-use server::market_source::stream::{self, BookSnapshot, DesiredFeeds, Exchange, MarketStream, RealTick, SeatRules, StreamEvent, StreamKind};
+use server::market_source::stream::{self, BookSnapshot, DesiredFeeds, Exchange, ExpectedTrade, MarketStream, RealTick, SeatRules, StreamEvent, StreamKind};
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Duration, sleep};
 
@@ -17,12 +17,16 @@ fn received_at() -> KstTime {
 }
 
 fn tick(code: &str, won: u64, exchange: Option<Exchange>) -> StreamEvent {
+    tick_at(code, won, 12, (9, 30, 1), exchange)
+}
+
+fn tick_at(code: &str, won: u64, qty: u64, (h, m, sec): (u32, u32, u32), exchange: Option<Exchange>) -> StreamEvent {
     StreamEvent::Tick {
         tick: RealTick {
             symbol: Symbol::parse(code).unwrap(),
-            hhmmss: TimeOfDay::hms(9, 30, 1).unwrap(),
+            hhmmss: TimeOfDay::hms(h, m, sec).unwrap(),
             price: Price::from_centi(won * 100).unwrap(),
-            qty: Volume(12),
+            qty: Volume(qty),
             exchange,
             day: None,
             strength_centi: None,
@@ -46,20 +50,80 @@ fn at_ms() -> i64 {
 }
 
 #[test]
-fn ticks_are_parsed_once_into_combined_and_exchange_prints() {
-    let print = TradePrint { at_ms: at_ms(), price: 71_500, quantity: 12, side: TradeSide::Sell };
+fn ticks_are_parsed_once_into_combined_and_exchange_prints_that_name_their_venue() {
+    let print = TradePrint { at_ms: at_ms(), price: 71_500, quantity: 12, side: TradeSide::Sell, venue: PrintVenue::Nxt };
+    let minute = at_ms() - 1_000;
+    let bars = MinuteBars { covered_from_ms: at_ms() + 1, bars: vec![MinuteBar { start_ms: minute, open: 71_500, high: 71_500, low: 71_500, close: 71_500, volume: 12 }] };
     assert_eq!(
-        normalize(tick("005930", 71_500, Some(Exchange::Nxt))),
+        wanting(&[("005930", FeedVenue::Combined), ("005930", FeedVenue::Nxt)]).1.push(tick("005930", 71_500, Some(Exchange::Nxt))),
         vec![
             SessionEvent::Data(MarketData::Trades { symbol: code("005930"), venue: FeedVenue::Combined, prints: vec![print] }),
+            SessionEvent::Data(MarketData::Bars { symbol: code("005930"), venue: FeedVenue::Combined, bars: bars.clone() }),
             SessionEvent::Data(MarketData::Trades { symbol: code("005930"), venue: FeedVenue::Nxt, prints: vec![print] }),
+            SessionEvent::Data(MarketData::Bars { symbol: code("005930"), venue: FeedVenue::Nxt, bars }),
         ]
     );
-    assert_eq!(normalize(tick("005930", 71_500, None)).len(), 1);
+    let unknown = wanting(&[("005930", FeedVenue::Combined)]).1.push(tick("005930", 71_500, None));
+    assert_eq!(unknown.len(), 2);
+    assert_eq!(Normalizer::default().push(tick("005930", 71_500, None)).len(), 1, "분봉 수요가 없으면 분봉을 만들지 않는다");
+    assert!(matches!(&unknown[0], SessionEvent::Data(MarketData::Trades { prints, .. }) if prints[0].venue == PrintVenue::Unknown));
+}
+
+fn wanting(keys: &[(&str, FeedVenue)]) -> (BarWants, Normalizer) {
+    let wants = BarWants::default();
+    wants.replace(&keys.iter().map(|(symbol, venue)| DemandKey { symbol: code(symbol), channel: FeedChannel::Bars, venue: *venue }).collect());
+    (wants.clone(), Normalizer::new(wants))
+}
+
+fn bar_of(events: &[SessionEvent], venue: FeedVenue) -> MinuteBars {
+    events.iter().find_map(|event| match event {
+        SessionEvent::Data(MarketData::Bars { venue: seen, bars, .. }) if *seen == venue => Some(bars.clone()),
+        _ => None,
+    }).unwrap()
 }
 
 #[test]
-fn books_keep_their_venue_and_drop_empty_levels() {
+fn ticks_build_minute_bars_and_coverage_restarts_after_a_reconnect() {
+    let (_wants, mut normalizer) = wanting(&[("005930", FeedVenue::Combined)]);
+    let ms = |h: u32, m: u32, sec: u32| KstTime::from_kst_civil(KstDate::new(2026, 11, 30).unwrap(), TimeOfDay::hms(h, m, sec).unwrap()).unix() * 1000;
+    let first = bar_of(&normalizer.push(tick_at("005930", 71_500, 10, (9, 30, 5), None)), FeedVenue::Combined);
+    assert_eq!(first.covered_from_ms, ms(9, 30, 5) + 1);
+    let same = bar_of(&normalizer.push(tick_at("005930", 71_500, 10, (9, 30, 5), None)), FeedVenue::Combined);
+    assert_eq!(same.bars, vec![MinuteBar { start_ms: ms(9, 30, 0), open: 71_500, high: 71_500, low: 71_500, close: 71_500, volume: 20 }]);
+    normalizer.push(tick_at("005930", 71_900, 1, (9, 30, 30), None));
+    let low = bar_of(&normalizer.push(tick_at("005930", 71_200, 2, (9, 30, 59), None)), FeedVenue::Combined);
+    assert_eq!(low.bars, vec![MinuteBar { start_ms: ms(9, 30, 0), open: 71_500, high: 71_900, low: 71_200, close: 71_200, volume: 23 }]);
+    let next = bar_of(&normalizer.push(tick_at("005930", 71_300, 4, (9, 31, 0), None)), FeedVenue::Combined);
+    assert_eq!((next.covered_from_ms, next.bars), (ms(9, 30, 5) + 1, vec![MinuteBar { start_ms: ms(9, 31, 0), open: 71_300, high: 71_300, low: 71_300, close: 71_300, volume: 4 }]));
+    let late = bar_of(&normalizer.push(tick_at("005930", 70_000, 4, (9, 30, 59), None)), FeedVenue::Combined);
+    assert_eq!(late.bars, vec![MinuteBar { start_ms: ms(9, 30, 0), open: 71_500, high: 71_900, low: 70_000, close: 70_000, volume: 27 }], "늦게 온 체결은 직전 분봉에 더한다");
+    assert!(normalizer.push(tick_at("005930", 70_000, 4, (9, 29, 50), None)).iter().all(|event| !matches!(event, SessionEvent::Data(MarketData::Bars { .. }))));
+    normalizer.push(StreamEvent::Live { since: received_at() });
+    let resumed = bar_of(&normalizer.push(tick_at("005930", 71_400, 1, (9, 33, 7), None)), FeedVenue::Combined);
+    assert_eq!(resumed.covered_from_ms, ms(9, 33, 7) + 1);
+}
+
+#[test]
+fn coverage_starts_when_bar_demand_starts_and_close_grace_ticks_join_the_last_minute() {
+    let (wants, mut normalizer) = wanting(&[]);
+    let ms = |h: u32, m: u32, sec: u32| KstTime::from_kst_civil(KstDate::new(2026, 11, 30).unwrap(), TimeOfDay::hms(h, m, sec).unwrap()).unix() * 1000;
+    normalizer.push(tick_at("005930", 71_500, 1, (9, 0, 0), None));
+    let bars = DemandKey { symbol: code("005930"), channel: FeedChannel::Bars, venue: FeedVenue::Combined };
+    wants.replace(&BTreeSet::from([bars.clone()]));
+    let wanted = bar_of(&normalizer.push(tick_at("005930", 71_500, 1, (10, 31, 30), None)), FeedVenue::Combined);
+    assert_eq!(wanted.covered_from_ms, ms(10, 31, 30) + 1);
+    wants.replace(&BTreeSet::new());
+    normalizer.push(tick_at("005930", 71_500, 1, (10, 40, 0), None));
+    wants.replace(&BTreeSet::from([bars]));
+    let again = bar_of(&normalizer.push(tick_at("005930", 71_500, 1, (19, 59, 30), None)), FeedVenue::Combined);
+    assert_eq!(again.covered_from_ms, ms(19, 59, 30) + 1, "수요가 빠졌다 돌아오면 받기 시작 시각을 새로 잡는다");
+    let grace = bar_of(&normalizer.push(tick_at("005930", 71_600, 3, (20, 0, 5), None)), FeedVenue::Combined);
+    assert_eq!(grace.bars[0].start_ms, ms(19, 59, 0));
+    assert_eq!(grace.bars[0].volume, 4);
+}
+
+#[test]
+fn books_keep_their_venue_expected_fill_and_drop_empty_levels() {
     let level = |won: u64, qty: u64| Some(stream::BookLevel { price: Price::from_centi(won * 100).unwrap(), qty: Volume(qty) });
     let mut asks = [None; stream::BOOK_DEPTH];
     asks[0] = level(71_600, 300);
@@ -74,7 +138,7 @@ fn books_keep_their_venue_and_drop_empty_levels() {
         bids,
         total_ask_qty: Volume(500),
         total_bid_qty: Volume(100),
-        expected: None,
+        expected: Some(ExpectedTrade { price: Price::from_centi(7_155_000).unwrap(), qty: Volume(321) }),
     };
     let state = BookState {
         at_ms: at_ms(),
@@ -82,19 +146,21 @@ fn books_keep_their_venue_and_drop_empty_levels() {
         bids: vec![BookLevel { price: 71_500, quantity: 100 }],
         total_ask_quantity: 500,
         total_bid_quantity: 100,
+        expected: Some(ExpectedFill { price: 71_550, quantity: 321 }),
     };
     assert_eq!(
-        normalize(StreamEvent::Book { book: Box::new(book), received_at: received_at() }),
+        Normalizer::default().push(StreamEvent::Book { book: Box::new(book), received_at: received_at() }),
         vec![SessionEvent::Data(MarketData::Book { symbol: code("005930"), venue: FeedVenue::Krx, state })]
     );
 }
 
 #[test]
 fn session_state_maps_to_live_and_block_reasons() {
-    assert_eq!(normalize(StreamEvent::Live { since: received_at() }), vec![SessionEvent::Live]);
-    assert_eq!(normalize(StreamEvent::Down { at: received_at() }), vec![SessionEvent::Blocked(BlockReason::Disconnected)]);
-    assert_eq!(normalize(StreamEvent::Halted), vec![SessionEvent::Blocked(BlockReason::AuthBlocked)]);
-    assert_eq!(normalize(StreamEvent::Idle), vec![]);
+    let mut normalizer = Normalizer::default();
+    assert_eq!(normalizer.push(StreamEvent::Live { since: received_at() }), vec![SessionEvent::Live]);
+    assert_eq!(normalizer.push(StreamEvent::Down { at: received_at() }), vec![SessionEvent::Blocked(BlockReason::Disconnected)]);
+    assert_eq!(normalizer.push(StreamEvent::Halted), vec![SessionEvent::Blocked(BlockReason::AuthBlocked)]);
+    assert_eq!(normalizer.push(StreamEvent::Idle), vec![]);
 }
 
 #[test]
@@ -142,8 +208,9 @@ impl SessionFactory for BrokerFactory {
         let (stream_tx, stream_rx) = mpsc::channel(64);
         let desired = watch::channel(DesiredFeeds::new()).0;
         self.lanes.lock().unwrap().push((key.name.clone(), stream_tx, desired.subscribe()));
-        forward(key.name.clone(), stream_rx, events);
-        Box::new(StreamSession(Recording { desired }))
+        let wants = BarWants::default();
+        forward(key.name.clone(), stream_rx, events, wants.clone());
+        Box::new(StreamSession::new(Recording { desired }, wants))
     }
 
     fn serves(&self, key: &KeySpec, demand: &DemandKey) -> bool {
@@ -198,6 +265,9 @@ fn brokers_serve_only_what_they_can_deliver() {
     assert!(serves(Broker::Kis, &demand("005930", FeedChannel::Trades, FeedVenue::Combined)));
     assert!(serves(Broker::Kis, &demand("005930", FeedChannel::Book, FeedVenue::Nxt)));
     assert!(!serves(Broker::Kiwoom, &demand("005930", FeedChannel::Quote, FeedVenue::Combined)));
+    assert!(serves(Broker::Kis, &demand("005930", FeedChannel::Bars, FeedVenue::Combined)));
+    assert!(!serves(Broker::Kis, &demand("005930", FeedChannel::Bars, FeedVenue::Krx)));
+    assert!(serves(Broker::Kiwoom, &demand("005930", FeedChannel::Bars, FeedVenue::Nxt)));
     assert!(!serves(Broker::Kiwoom, &demand("IDX:001", FeedChannel::Trades, FeedVenue::Combined)), "지수 가격은 계약 단위(원)에 담기지 않는다");
     assert!(!serves(Broker::Kiwoom, &demand("ABCDEFG", FeedChannel::Trades, FeedVenue::Combined)));
 }
@@ -206,7 +276,7 @@ fn brokers_serve_only_what_they_can_deliver() {
 async fn a_stream_that_ends_silently_is_treated_as_disconnected() {
     let (stream_tx, stream_rx) = mpsc::channel(4);
     let (events, mut received) = mpsc::channel(4);
-    let task = forward(KeyName("live".into()), stream_rx, events);
+    let task = forward(KeyName("live".into()), stream_rx, events, BarWants::default());
     drop(stream_tx);
     task.await.unwrap();
     assert_eq!(received.recv().await, Some((KeyName("live".into()), SessionEvent::Blocked(BlockReason::Disconnected))));

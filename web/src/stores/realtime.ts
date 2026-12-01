@@ -3,7 +3,7 @@ import { type Connection, MarketSocket, sameOriginWsUrl } from "../api/socket";
 import { fetchQuotes } from "../api/userData";
 import { receiveCollectorDaemon } from "../features/collector-board/alerts";
 import { readFeedHubUrl } from "../feed/config";
-import { hubFeedRoute } from "../feed/legacy";
+import { hubBarRoute, hubFeedRoute } from "../feed/legacy";
 import { startHubFeed } from "../feed/start";
 import { receiveAccountPush } from "./account";
 import { receiveKiwoomLinkPush, receiveMarketSourcePush } from "./kiwoomLink";
@@ -17,7 +17,11 @@ import { WhaleBook } from "./whaleBook";
 export const marketSocket = new MarketSocket({ url: () => sameOriginWsUrl(location), onKiwoomLink: receiveKiwoomLinkPush, onMarketSource: receiveMarketSourcePush, onAccount: receiveAccountPush, onSetupChanged: receiveSetupChanged, onCollectorDaemon: receiveCollectorDaemon });
 
 const feedHubUrl = readFeedHubUrl();
-if (feedHubUrl) marketSocket.routeFeeds(hubFeedRoute(startHubFeed(feedHubUrl)));
+if (feedHubUrl) {
+  const hubFeed = startHubFeed(feedHubUrl);
+  marketSocket.routeFeeds(hubFeedRoute(hubFeed));
+  marketSocket.routeBars(hubBarRoute(hubFeed));
+}
 
 export const quoteBook = new QuoteBook({ socket: marketSocket, fetchQuotes });
 export const viBook = new ViBook(marketSocket);

@@ -1,7 +1,7 @@
 [
   {
     "name": "trades-delta-combined",
-    "hex": "01020100070000002a0000000000000003007b5e56eea1010000d41101000300000001965e56eea1010000701101000c00000002fbffffffffffffffffffffff0000000000",
+    "hex": "02020100070000002a0000000000000003007b5e56eea1010000d4110100030000000101965e56eea1010000701101000c0000000202fbffffffffffffffffffffff000000000000",
     "frame": {
       "kind": "delta",
       "venue": "combined",
@@ -14,19 +14,22 @@
             "atMs": 1795000000123,
             "price": 70100,
             "quantity": 3,
-            "side": "buy"
+            "side": "buy",
+            "venue": "krx"
           },
           {
             "atMs": 1795000000150,
             "price": 70000,
             "quantity": 12,
-            "side": "sell"
+            "side": "sell",
+            "venue": "nxt"
           },
           {
             "atMs": -5,
             "price": 4294967295,
             "quantity": 0,
-            "side": "unknown"
+            "side": "unknown",
+            "venue": "unknown"
           }
         ]
       }
@@ -34,7 +37,7 @@
   },
   {
     "name": "trades-snapshot-nxt",
-    "hex": "01010102ffffffff01000000000000000000",
+    "hex": "02010102ffffffff01000000000000000000",
     "frame": {
       "kind": "snapshot",
       "venue": "nxt",
@@ -48,7 +51,7 @@
   },
   {
     "name": "book-delta-krx",
-    "hex": "0102020103000000ffffffffffff1f00c85e56eea101000015cd5b070000000000000000000000000201d4110100f40100000000000038120100ffffffffffff1f00701101000100000000000000",
+    "hex": "0202020103000000ffffffffffff1f00c85e56eea101000015cd5b070000000000000000000000000201d4110100f40100000000000038120100ffffffffffff1f0070110100010000000000000000000000000000000000000000",
     "frame": {
       "kind": "delta",
       "venue": "krx",
@@ -75,14 +78,15 @@
             }
           ],
           "totalAskQuantity": 123456789,
-          "totalBidQuantity": 0
+          "totalBidQuantity": 0,
+          "expected": null
         }
       }
     }
   },
   {
     "name": "book-snapshot-combined",
-    "hex": "010102000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "hex": "02010200000000000000000000000000000000000000000000000000000000000000000000000000000001a2110100e110000000000000",
     "frame": {
       "kind": "snapshot",
       "venue": "combined",
@@ -95,14 +99,18 @@
           "asks": [],
           "bids": [],
           "totalAskQuantity": 0,
-          "totalBidQuantity": 0
+          "totalBidQuantity": 0,
+          "expected": {
+            "price": 70050,
+            "quantity": 4321
+          }
         }
       }
     }
   },
   {
     "name": "quote-snapshot-combined",
-    "hex": "010103000c0000004d000000000000002c5f56eea10100005a0a0000280a0000320a0000640a00001e0a00004e696b3000000000007cfc95f4010000",
+    "hex": "020103000c0000004d000000000000002c5f56eea10100005a0a0000280a0000320a0000640a00001e0a00004e696b3000000000007cfc95f4010000",
     "frame": {
       "kind": "snapshot",
       "venue": "combined",
@@ -119,6 +127,66 @@
           "low": 2590,
           "volume": 812345678,
           "tradedWon": 2150000000000
+        }
+      }
+    }
+  },
+  {
+    "name": "bars-snapshot-combined",
+    "hex": "02010400070000002b00000000000000887156eea101000002c0c155eea1010000701101009c1201000c110100d4110100b00400000000000020ac56eea1010000d4110100d411010070110100701101000700000000000000",
+    "frame": {
+      "kind": "snapshot",
+      "venue": "combined",
+      "symbol": 7,
+      "sequence": 43,
+      "body": {
+        "channel": "bars",
+        "data": {
+          "coveredFromMs": 1795000005000,
+          "bars": [
+            {
+              "startMs": 1794999960000,
+              "open": 70000,
+              "high": 70300,
+              "low": 69900,
+              "close": 70100,
+              "volume": 1200
+            },
+            {
+              "startMs": 1795000020000,
+              "open": 70100,
+              "high": 70100,
+              "low": 70000,
+              "close": 70000,
+              "volume": 7
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "bars-delta-krx",
+    "hex": "02020401070000002c00000000000000887156eea10100000120ac56eea1010000d41101003812010070110100381201000900000000000000",
+    "frame": {
+      "kind": "delta",
+      "venue": "krx",
+      "symbol": 7,
+      "sequence": 44,
+      "body": {
+        "channel": "bars",
+        "data": {
+          "coveredFromMs": 1795000005000,
+          "bars": [
+            {
+              "startMs": 1795000020000,
+              "open": 70100,
+              "high": 70200,
+              "low": 70000,
+              "close": 70200,
+              "volume": 9
+            }
+          ]
         }
       }
     }

@@ -1,7 +1,8 @@
 import type { FeedBody } from "../api/generated/contract/FeedBody";
 import type { FeedClientMessage } from "../api/generated/contract/FeedClientMessage";
 import type { FeedServerMessage } from "../api/generated/contract/FeedServerMessage";
-import { decodeFeedFrame } from "./frame";
+import type { MinuteBars } from "../api/generated/contract/MinuteBars";
+import { decodeFeedFrame, MAX_MINUTE_BARS } from "./frame";
 import { type HubEvent, RECENT_PRINTS, RECONNECT_DELAYS_MS, type StreamId, type StreamRef, TAB_SILENCE_MS, type TabMessage, TICKET_WAIT_MS, type TicketReply, type WorkerMessage, streamId } from "./protocol";
 
 export interface TabPort {
@@ -55,9 +56,19 @@ type Link =
 
 const wireKey = (channel: string, venue: string, symbolId: number) => `${channel}|${venue}|#${symbolId}`;
 
+function nextBars(cache: MinuteBars, delta: MinuteBars): MinuteBars {
+  const kept = cache.coveredFromMs === delta.coveredFromMs ? cache.bars : [];
+  const byStart = new Map(kept.map((bar) => [bar.startMs, bar] as const));
+  for (const bar of delta.bars) byStart.set(bar.startMs, bar);
+  const bars = [...byStart.values()].sort((a, b) => a.startMs - b.startMs).slice(-MAX_MINUTE_BARS);
+  return { coveredFromMs: delta.coveredFromMs, bars };
+}
+
 function nextCache(cache: FeedBody | null, frame: { kind: string; body: FeedBody }): FeedBody {
-  if (frame.kind === "snapshot" || frame.body.channel !== "trades" || cache?.channel !== "trades") return frame.body;
-  return { channel: "trades", data: [...cache.data, ...frame.body.data].slice(-RECENT_PRINTS) };
+  if (frame.kind === "snapshot") return frame.body;
+  if (frame.body.channel === "trades" && cache?.channel === "trades") return { channel: "trades", data: [...cache.data, ...frame.body.data].slice(-RECENT_PRINTS) };
+  if (frame.body.channel === "bars" && cache?.channel === "bars") return { channel: "bars", data: nextBars(cache.data, frame.body.data) };
+  return frame.body;
 }
 
 export class FeedHub {

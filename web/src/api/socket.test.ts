@@ -338,4 +338,26 @@ describe("MarketSocket", () => {
     expect(stopped).toBe(1);
     expect(last().sent).toEqual([{ type: "subscribe_feed", sub: "s2", symbol: "005930", kind: "program", venue: null }]);
   });
+
+  test("봉 경로를 꽂으면 그 경로가 맡는 차트 구독은 기존 소켓으로 보내지 않는다", () => {
+    const { socket, last } = setup();
+    socket.start();
+    last().receive(hello());
+    const routed: string[] = [];
+    let stopped = 0;
+    socket.routeBars({
+      handles: (key) => key.period === "1m",
+      subscribe: (key, sub) => {
+        routed.push(`${key.symbol}|${key.period}|${sub}`);
+        return () => stopped++;
+      },
+    });
+    const off = socket.subscribe({ symbol: "005930", venue: "krx", period: "1m" }, () => {});
+    socket.subscribe({ symbol: "005930", venue: "krx", period: "D" }, () => {});
+    off();
+    off();
+    expect(routed).toEqual(["005930|1m|s1"]);
+    expect(stopped).toBe(1);
+    expect(last().sent).toEqual([{ type: "subscribe", sub: "s2", symbol: "005930", venue: "krx", period: "D" }]);
+  });
 });

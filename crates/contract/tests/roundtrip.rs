@@ -20,9 +20,9 @@ fn frames() -> Vec<FeedFrame> {
             symbol: SymbolId(7),
             sequence: Sequence(u64::MAX - 1),
             body: FeedBody::Trades(vec![
-                TradePrint { at_ms: 1_764_460_800_123, price: 71_500, quantity: 12, side: TradeSide::Buy },
-                TradePrint { at_ms: 1_764_460_800_124, price: 71_400, quantity: u32::MAX, side: TradeSide::Sell },
-                TradePrint { at_ms: -1, price: 0, quantity: 0, side: TradeSide::Unknown },
+                TradePrint { at_ms: 1_764_460_800_123, price: 71_500, quantity: 12, side: TradeSide::Buy, venue: PrintVenue::Krx },
+                TradePrint { at_ms: 1_764_460_800_124, price: 71_400, quantity: u32::MAX, side: TradeSide::Sell, venue: PrintVenue::Nxt },
+                TradePrint { at_ms: -1, price: 0, quantity: 0, side: TradeSide::Unknown, venue: PrintVenue::Unknown },
             ]),
         },
         FeedFrame { kind: FrameKind::Snapshot, venue: FeedVenue::Combined, symbol: SymbolId(0), sequence: Sequence(0), body: FeedBody::Trades(vec![]) },
@@ -37,6 +37,7 @@ fn frames() -> Vec<FeedFrame> {
                 bids: vec![BookLevel { price: 71_500, quantity: u64::MAX }],
                 total_ask_quantity: 123_456,
                 total_bid_quantity: 654_321,
+                expected: Some(ExpectedFill { price: 71_550, quantity: 9_876 }),
             }),
         },
         FeedFrame {
@@ -53,6 +54,16 @@ fn frames() -> Vec<FeedFrame> {
                 low: 69_900,
                 volume: 12_345_678,
                 traded_won: 880_000_000_000,
+            }),
+        },
+        FeedFrame {
+            kind: FrameKind::Snapshot,
+            venue: FeedVenue::Combined,
+            symbol: SymbolId(5),
+            sequence: Sequence(11),
+            body: FeedBody::Bars(MinuteBars {
+                covered_from_ms: 1_764_460_830_000,
+                bars: (0..MAX_MINUTE_BARS as i64).map(|i| MinuteBar { start_ms: 1_764_460_800_000 + i * MINUTE_MS, open: 71_000, high: 72_000, low: 70_000, close: 71_500, volume: u64::MAX - i as u64 }).collect(),
             }),
         },
     ]
@@ -72,7 +83,7 @@ fn feed_frames_round_trip_and_report_their_exact_length() {
 #[test]
 fn feed_frame_layout_is_little_endian_with_a_sixteen_byte_header() {
     let frame = FeedFrame { kind: FrameKind::Delta, venue: FeedVenue::Krx, symbol: SymbolId(0x0102_0304), sequence: Sequence(5), body: FeedBody::Trades(vec![]) };
-    assert_eq!(frame.to_bytes().unwrap(), vec![1, 2, 1, 1, 4, 3, 2, 1, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(frame.to_bytes().unwrap(), vec![2, 2, 1, 1, 4, 3, 2, 1, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 }
 
 #[test]
@@ -112,14 +123,27 @@ fn feed_limits_hold_on_both_sides() {
         venue: FeedVenue::Krx,
         symbol: SymbolId(1),
         sequence: Sequence(1),
-        body: FeedBody::Book(BookState { at_ms: 0, asks: vec![BookLevel { price: 1, quantity: 1 }; 11], bids: vec![], total_ask_quantity: 0, total_bid_quantity: 0 }),
+        body: FeedBody::Book(BookState { at_ms: 0, asks: vec![BookLevel { price: 1, quantity: 1 }; 11], bids: vec![], total_ask_quantity: 0, total_bid_quantity: 0, expected: None }),
     };
     assert_eq!(too_deep.to_bytes(), Err(EncodeError::TooMany { field: "asks", count: 11, max: MAX_BOOK_LEVELS }));
     let mut bytes = frames()[2].to_bytes().unwrap();
     bytes[FEED_HEADER_BYTES + 24] = 11;
     assert_eq!(FeedFrame::decode(&bytes), Err(DecodeError::TooMany { field: "asks", count: 11, max: MAX_BOOK_LEVELS }));
-    let too_many = FeedFrame { body: FeedBody::Trades(vec![TradePrint { at_ms: 0, price: 1, quantity: 1, side: TradeSide::Buy }; MAX_TRADES_PER_FRAME + 1]), ..frames()[0].clone() };
+    let too_many = FeedFrame { body: FeedBody::Trades(vec![TradePrint { at_ms: 0, price: 1, quantity: 1, side: TradeSide::Buy, venue: PrintVenue::Unknown }; MAX_TRADES_PER_FRAME + 1]), ..frames()[0].clone() };
     assert!(matches!(too_many.to_bytes(), Err(EncodeError::TooMany { field: "trades", .. })));
+    let FeedBody::Bars(bars) = frames()[4].body.clone() else { panic!() };
+    let too_many_bars = FeedFrame { body: FeedBody::Bars(MinuteBars { bars: [bars.bars.clone(), vec![bars.bars[0]]].concat(), ..bars }), ..frames()[4].clone() };
+    assert!(matches!(too_many_bars.to_bytes(), Err(EncodeError::TooMany { field: "bars", .. })));
+    let mut bytes = frames()[4].to_bytes().unwrap();
+    bytes[FEED_HEADER_BYTES + 8] = MAX_MINUTE_BARS as u8 + 1;
+    assert_eq!(FeedFrame::decode(&bytes), Err(DecodeError::TooMany { field: "bars", count: MAX_MINUTE_BARS + 1, max: MAX_MINUTE_BARS }));
+    let mut bytes = frames()[2].to_bytes().unwrap();
+    let flag = bytes.len() - 13;
+    bytes[flag] = 2;
+    assert_eq!(FeedFrame::decode(&bytes), Err(DecodeError::UnknownTag { field: "expected", value: 2 }));
+    let mut bytes = frames()[0].to_bytes().unwrap();
+    bytes[FEED_HEADER_BYTES + 2 + 17] = 3;
+    assert_eq!(FeedFrame::decode(&bytes), Err(DecodeError::UnknownTag { field: "printVenue", value: 3 }));
 }
 
 #[test]

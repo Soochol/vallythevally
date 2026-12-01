@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use contract::SymbolCode;
-use contract::feed::{BookLevel, BookState, FeedChannel, FeedClientMessage, FeedVenue, TradePrint, TradeSide};
+use contract::feed::{BookLevel, BookState, FeedChannel, FeedClientMessage, FeedVenue, TradePrint, TradeSide, PrintVenue};
 use contract::ingest::{IngestEvent, MarketData};
 use feed_hub::{ConnId, Hub, HubConfig, Outbox};
 
@@ -20,9 +20,9 @@ fn code(n: u32) -> SymbolCode {
 }
 
 fn tick(n: u32, flush: u32) -> [IngestEvent; 2] {
-    let print = TradePrint { at_ms: i64::from(flush), price: 10_000 + flush, quantity: 3, side: TradeSide::Buy };
+    let print = TradePrint { at_ms: i64::from(flush), price: 10_000 + flush, quantity: 3, side: TradeSide::Buy, venue: PrintVenue::Unknown };
     let levels = (0..10).map(|level| BookLevel { price: 10_000 + level, quantity: 100 }).collect::<Vec<_>>();
-    let book = BookState { at_ms: i64::from(flush), asks: levels.clone(), bids: levels, total_ask_quantity: 1_000, total_bid_quantity: 1_000 };
+    let book = BookState { at_ms: i64::from(flush), asks: levels.clone(), bids: levels, total_ask_quantity: 1_000, total_bid_quantity: 1_000, expected: None };
     [
         IngestEvent::Data { data: MarketData::Trades { symbol: code(n), venue: FeedVenue::Combined, prints: vec![print] } },
         IngestEvent::Data { data: MarketData::Book { symbol: code(n), venue: FeedVenue::Combined, state: book } },

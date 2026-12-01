@@ -25,7 +25,7 @@ describe("허브 이진 프레임", () => {
     const bytes = unhex(cases[0]!.hex);
     expect(() => decodeFeedFrame(bytes.subarray(0, bytes.length - 1))).toThrow(FrameDecodeError);
     expect(() => decodeFeedFrame(Uint8Array.from([...bytes, 0]))).toThrow(FrameDecodeError);
-    for (const [at, value] of [[0, 2], [1, 3], [2, 4], [3, 3]] as const) {
+    for (const [at, value] of [[0, 1], [0, 3], [1, 3], [2, 5], [3, 3]] as const) {
       const bad = Uint8Array.from(bytes);
       bad[at] = value;
       expect(() => decodeFeedFrame(bad)).toThrow(FrameDecodeError);

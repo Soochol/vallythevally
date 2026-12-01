@@ -1,7 +1,7 @@
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 
 use axum::body::Bytes;
-use contract::feed::{BookState, FeedBody, FeedFrame, FrameKind, MAX_TRADES_PER_FRAME, QuoteState, Sequence, StreamKey, TradePrint};
+use contract::feed::{BookState, FeedBody, FeedChannel, FeedFrame, FrameKind, MAX_MINUTE_BARS, MAX_TRADES_PER_FRAME, MinuteBar, MinuteBars, QuoteState, Sequence, StreamKey, TradePrint};
 use contract::ingest::MarketData;
 
 #[derive(Debug, Default)]
@@ -16,6 +16,9 @@ pub struct Stream {
     quote: Option<QuoteState>,
     pending_trades: Vec<TradePrint>,
     pending_state: bool,
+    bars: BTreeMap<i64, MinuteBar>,
+    covered_from_ms: Option<i64>,
+    pending_bars: BTreeMap<i64, MinuteBar>,
 }
 
 fn encode(key: StreamKey, kind: FrameKind, sequence: Sequence, body: FeedBody) -> Bytes {
@@ -64,6 +67,20 @@ impl Stream {
                 self.quote = Some(state);
                 self.pending_state = true;
             }
+            MarketData::Bars { bars, .. } => {
+                if self.covered_from_ms != Some(bars.covered_from_ms) {
+                    self.covered_from_ms = Some(bars.covered_from_ms);
+                    self.bars.retain(|start, _| *start >= bars.covered_from_ms);
+                    self.pending_bars.clear();
+                }
+                for bar in bars.bars {
+                    self.bars.insert(bar.start_ms, bar);
+                    self.pending_bars.insert(bar.start_ms, bar);
+                }
+                while self.bars.len() > MAX_MINUTE_BARS {
+                    self.bars.pop_first();
+                }
+            }
         }
     }
 
@@ -88,6 +105,13 @@ impl Stream {
                 self.recent.pop_front();
             }
         }
+        if !self.pending_bars.is_empty() {
+            let changed: Vec<MinuteBar> = std::mem::take(&mut self.pending_bars).into_values().collect();
+            let covered_from_ms = self.covered_from_ms.unwrap_or_default();
+            for chunk in changed.chunks(MAX_MINUTE_BARS) {
+                self.push_frame(key, FeedBody::Bars(MinuteBars { covered_from_ms, bars: chunk.to_vec() }), ring_frames);
+            }
+        }
         if std::mem::take(&mut self.pending_state) {
             let body = match (self.book.clone(), self.quote) {
                 (Some(book), _) => FeedBody::Book(book),
@@ -103,10 +127,11 @@ impl Stream {
         if !self.has_data() {
             return None;
         }
-        let body = match (&self.book, self.quote) {
-            (Some(book), _) => FeedBody::Book(book.clone()),
-            (None, Some(quote)) => FeedBody::Quote(quote),
-            (None, None) => FeedBody::Trades(self.recent.iter().rev().take(MAX_TRADES_PER_FRAME).rev().copied().collect()),
+        let body = match key.channel {
+            FeedChannel::Book => FeedBody::Book(self.book.clone()?),
+            FeedChannel::Quote => FeedBody::Quote(self.quote?),
+            FeedChannel::Bars => FeedBody::Bars(MinuteBars { covered_from_ms: self.covered_from_ms?, bars: self.bars.values().copied().collect() }),
+            FeedChannel::Trades => FeedBody::Trades(self.recent.iter().rev().take(MAX_TRADES_PER_FRAME).rev().copied().collect()),
         };
         Some(encode(key, FrameKind::Snapshot, self.seq, body))
     }
