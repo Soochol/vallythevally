@@ -244,9 +244,9 @@ SELECT recv_ms,
     f51, f71, f52, f72, f53, f73, f54, f74, f55, f75,
     f56, f76, f57, f77, f58, f78, f59, f79, f60, f80,
     f121, f125
-FROM read_parquet($1)
+FROM read_parquet($1, file_row_number = true)
 WHERE symbol = $2 AND recv_ms >= $3 AND recv_ms < $4
-ORDER BY recv_ms DESC
+ORDER BY recv_ms DESC, file_row_number DESC
 LIMIT 1
 ";
 

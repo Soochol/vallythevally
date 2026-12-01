@@ -126,6 +126,10 @@ describe("classifyEntry", () => {
     const passive = classifyEntry(context({ price: 10_000, book: { state: "measured", askTotal: 770, bidTotal: 1_000, asks, bids, snapshotAgeMs: 500 } }));
     expect([passive.get("tot"), passive.get("wall")]).toEqual(["매수잔량 우위", "벽 없음"]);
     expect(classifyEntry(context({ book: { state: "before_collection" } })).has("tot")).toBe(false);
+    const upperLimit = classifyEntry(context({ price: 10_000, book: { state: "measured", askTotal: 0, bidTotal: 1_900, asks: [], bids: [level(10_000, 1_000), ...bids.slice(1)], snapshotAgeMs: 0 } }));
+    expect(upperLimit.get("wall")).toBe("매수벽 받치기");
+    const thin = classifyEntry(context({ price: 10_010, book: { state: "measured", askTotal: 500, bidTotal: 1_000, asks: [level(10_010, 500), ...asks.slice(1).map(([p]) => level(p, 0))], bids, snapshotAgeMs: 0 } }));
+    expect(thin.get("wall")).toBe("매도벽 돌파");
   });
 
   it("당일 거래대금 순위는 잰 날만 네 구간으로 나눈다", () => {

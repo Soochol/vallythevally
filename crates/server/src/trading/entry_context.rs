@@ -16,6 +16,7 @@ use crate::screener::memory::{Bar, Edition, PeriodBars};
 pub const RULE_VERSION: i64 = 3;
 pub const BROKER_SERIES_PER_REQUEST: usize = 8;
 const BROKER_MINUTE_DAYS: i64 = 365;
+const COLLECTION_SETTLE_DAYS: i64 = 2;
 const HISTORY_BARS: usize = 300;
 const LONG_MA_BARS: usize = 120;
 const PROFILE_BARS: usize = 120;
@@ -600,7 +601,8 @@ fn book_of(read: BookRead, before_ms: i64) -> EntryBook {
     }
 }
 
-async fn fill_books(feed: &dyn IntradayFeed, day: KstDate, entries: &[Entry], fresh: &mut [(usize, Measured, bool)], slots: &[usize]) -> Result<(), String> {
+async fn fill_books(feed: &dyn IntradayFeed, day: KstDate, today: KstDate, entries: &[Entry], fresh: &mut [(usize, Measured, bool)], slots: &[usize]) -> Result<(), String> {
+    let settling = day >= today.add_days(-COLLECTION_SETTLE_DAYS);
     let day_start_ms = kst(day, 0, 0, 0).unix() * 1000;
     let mut asked: Vec<(usize, StockCode, i64)> = Vec::new();
     for &slot in slots {
@@ -613,7 +615,10 @@ async fn fill_books(feed: &dyn IntradayFeed, day: KstDate, entries: &[Entry], fr
     let wanted: Vec<(StockCode, i64)> = asked.iter().map(|&(_, code, before)| (code, before)).collect();
     let reads = feed.books(day, &wanted).await?;
     for ((slot, _, before), read) in asked.into_iter().zip(reads) {
-        fresh[slot].1.book = book_of(read, before);
+        let (_, measured, transient) = &mut fresh[slot];
+        measured.book = book_of(read, before);
+        let unsettled = |state: EntryContextState| settling && state == EntryContextState::BeforeCollection;
+        *transient |= unsettled(measured.book.state) || unsettled(measured.volume.rank_state);
     }
     Ok(())
 }
@@ -646,7 +651,7 @@ async fn fill_intraday(feed: &dyn IntradayFeed, edition: &Edition, entries: &[En
             let (at, measured, transient) = &mut fresh[slot];
             *transient = fill_entry(feed, edition, &entries[*at], measured, &minutes).await.map_err(JournalError)?;
         }
-        fill_books(feed, day, entries, fresh, &slots).await.map_err(JournalError)?;
+        fill_books(feed, day, today, entries, fresh, &slots).await.map_err(JournalError)?;
     }
     Ok(pending_days)
 }

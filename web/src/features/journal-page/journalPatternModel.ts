@@ -185,11 +185,11 @@ function medianQuantity(levels: readonly (readonly [number, number])[]): number 
 
 function hasWall(levels: readonly (readonly [number, number])[]): boolean {
   const median = medianQuantity(levels);
-  return median > 0 && levels.slice(0, NEAR_LEVELS).some(([, qty]) => qty > median * WALL_MULTIPLE);
+  return levels.slice(0, NEAR_LEVELS).some(([, qty]) => qty > median * WALL_MULTIPLE);
 }
 
 function wallBin(ctx: EntryContext): string | null {
-  if (ctx.book.state !== "measured" || ctx.book.asks.length === 0 || ctx.book.bids.length === 0) return null;
+  if (ctx.book.state !== "measured") return null;
   const bestAsk = ctx.book.asks[0]?.[0] ?? Number.POSITIVE_INFINITY;
   if (hasWall(ctx.book.asks) && ctx.price >= bestAsk) return "매도벽 돌파";
   return hasWall(ctx.book.bids) ? "매수벽 받치기" : "벽 없음";

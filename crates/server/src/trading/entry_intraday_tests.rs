@@ -303,7 +303,7 @@ fn the_book_is_the_last_collected_line_received_before_the_fill_second() {
     };
     let path = folder.join("0D").join(crate::collected_store::bucket_file_name("005930_AL", index.buckets));
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    let selects = [book(at(9, 0, 10), 71_000, 10), book(at(9, 0, 50), 71_100, 20), book(at(9, 2, 30), 71_300, 40)];
+    let selects = [book(at(9, 0, 10), 70_000, 10), book(at(9, 0, 10), 71_000, 10), book(at(9, 0, 50), 71_100, 20), book(at(9, 2, 30), 71_300, 40)];
     duckdb::Connection::open_in_memory().unwrap().execute_batch(&format!("SET threads = 1; COPY ({}) TO '{}' (FORMAT parquet)", selects.join(" UNION ALL "), path.display())).unwrap();
 
     let samsung = StockCode::parse("005930").unwrap();
@@ -311,6 +311,7 @@ fn the_book_is_the_last_collected_line_received_before_the_fill_second() {
     let reads = read_books(&store, dir.path(), day, &wanted).unwrap();
     let BookRead::Found(BookLine { recv_ms, asks, bids, ask_total, bid_total }) = &reads[0] else { panic!("{:?}", reads[0]) };
     assert_eq!(*recv_ms, at(9, 0, 10), "체결 초에 받은 호가는 체결 직전이 아니다");
+    assert_eq!(asks[0][0], 71_000, "같은 시각에 받은 줄이 여럿이면 파일에 나중에 쓰인 줄이다");
     assert_eq!((asks[0], bids[0], asks.len(), bids.len()), ([71_000, 10], [70_900, 20], 10, 10));
     assert_eq!((*ask_total, *bid_total), (100, 200));
     assert!(matches!(&reads[1], BookRead::Found(line) if line.recv_ms == at(9, 2, 30)));
@@ -337,4 +338,23 @@ async fn the_book_and_value_rank_land_on_each_entry() {
     let (_dir2, _db2, store2) = fresh_store().await;
     let bare = entry_contexts(&store2, &edition, &NoMinutes, executions(day, 11_500), day.add_days(3)).await.unwrap();
     assert_eq!((bare.items[0].book.state, bare.items[0].volume.rank_state), (EntryContextState::BeforeCollection, EntryContextState::BeforeCollection));
+}
+
+#[tokio::test]
+async fn a_recent_day_whose_book_is_not_in_the_store_yet_is_asked_again() {
+    let (_edir, edition, days) = rising_edition(151);
+    let day = days[150];
+    let (_dir, db, store) = fresh_store().await;
+    entry_contexts(&store, &edition, &NoMinutes, executions(day, 11_500), day.add_days(1)).await.unwrap();
+    assert!(stored_rows(&db).await.is_empty(), "수집 정리가 끝나지 않았을 수 있는 최근 날은 저장하지 않는다");
+    let code = StockCode::parse("300000").unwrap();
+    let line = BookLine { recv_ms: crate::clock::kst(day, 9, 29, 0).unix() * 1000, asks: vec![[11_510, 1]], bids: vec![[11_500, 1]], ask_total: 1, bid_total: 1 };
+    let mut later = FakeFeed { books: HashMap::from([(code, BookRead::Found(line))]), ..FakeFeed::default() };
+    later.values.insert(day, HashMap::from([(code, vec![(540, 1e9)])]));
+    let again = entry_contexts(&store, &edition, &later, executions(day, 11_500), day.add_days(1)).await.unwrap();
+    assert_eq!((again.items[0].book.state, again.items[0].volume.rank_state), (EntryContextState::Measured, EntryContextState::Measured));
+
+    let (_dir2, db2, store2) = fresh_store().await;
+    entry_contexts(&store2, &edition, &NoMinutes, executions(day, 11_500), day.add_days(10)).await.unwrap();
+    assert_eq!(stored_rows(&db2).await.len(), 1, "수집 전 날이 오래됐으면 수집 전으로 저장한다");
 }
