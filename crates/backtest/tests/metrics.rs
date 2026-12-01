@@ -1,0 +1,87 @@
+use backtest::metrics::{closed_positions, metrics, underwater};
+use backtest::sim::{ExitReason, Simulation, Trade};
+use backtest::Date;
+
+fn day(m: u32, d: u32) -> Date {
+    Date::from_ymd(2024, m, d).unwrap()
+}
+
+fn trade(code: &str, entry: Date, exit: Option<Date>, paid: f64, received: f64) -> Trade {
+    Trade { code: code.to_string(), entry_date: entry, entry_price: 100.0, quantity: 10, paid, exit_date: exit, exit_price: exit.map(|_| 100.0), received, reason: exit.map(|_| ExitReason::TakeProfit), bars_held: 1 }
+}
+
+fn simulation(equity: &[f64], cash: &[f64], trades: Vec<Trade>) -> Simulation {
+    let dates = (0..equity.len() as u32).map(|i| if i < 3 { day(1, 2 + i) } else { day(2, i) }).collect();
+    Simulation { dates, equity: equity.to_vec(), cash: cash.to_vec(), holdings: vec![0; equity.len()], trades }
+}
+
+fn close(a: Option<f64>, b: f64) -> bool {
+    a.is_some_and(|a| (a - b).abs() < 1e-9)
+}
+
+#[test]
+fn partial_take_profits_of_one_entry_count_as_one_position_and_open_positions_are_left_out() {
+    let trades = vec![
+        trade("A", day(1, 2), Some(day(1, 10)), 500.0, 450.0),
+        trade("A", day(1, 2), Some(day(1, 5)), 500.0, 600.0),
+        trade("B", day(1, 3), Some(day(1, 4)), 1_000.0, 900.0),
+        trade("C", day(1, 3), Some(day(1, 6)), 100.0, 120.0),
+        trade("C", day(1, 3), None, 100.0, 0.0),
+    ];
+    let positions = closed_positions(&trades);
+    assert_eq!(positions.len(), 2);
+    assert_eq!((positions[0].entry_date, positions[0].exit_date, positions[0].paid, positions[0].received), (day(1, 3), day(1, 4), 1_000.0, 900.0));
+    assert_eq!((positions[1].exit_date, positions[1].paid, positions[1].received), (day(1, 10), 1_000.0, 1_050.0));
+}
+
+#[test]
+fn position_statistics_follow_the_hand_calculation() {
+    let trades = vec![
+        trade("A", day(1, 2), Some(day(1, 3)), 1_000.0, 900.0),
+        trade("B", day(1, 2), Some(day(1, 4)), 1_000.0, 800.0),
+        trade("C", day(1, 3), Some(day(2, 3)), 1_000.0, 1_300.0),
+        trade("C", day(1, 3), Some(day(2, 4)), 1_000.0, 1_100.0),
+    ];
+    let m = metrics(&simulation(&[10_000.0, 9_500.0, 9_000.0, 9_900.0, 10_500.0], &[10_000.0, 8_000.0, 9_000.0, 9_900.0, 10_500.0], trades), 10_000.0, 252.0);
+    assert_eq!(m.trades, 4);
+    assert!(close(m.win_rate, 0.5));
+    assert_eq!(m.positions, 3);
+    assert!(close(m.position_win_rate, 1.0 / 3.0));
+    assert!(close(m.expectancy, (-100.0 - 200.0 + 400.0) / 3.0));
+    let returns = [-0.1, -0.2, 0.2];
+    let mean = returns.iter().sum::<f64>() / 3.0;
+    assert!(close(m.average_return, mean));
+    let std = (returns.iter().map(|r| (r - mean).powi(2)).sum::<f64>() / 2.0).sqrt();
+    assert!(close(m.sqn, 3f64.sqrt() * mean / std));
+    assert!(close(m.average_win, 400.0));
+    assert!(close(m.average_loss, 150.0));
+    assert!(close(m.best_trade, 0.2));
+    assert!(close(m.worst_trade, -0.2));
+    assert_eq!(m.max_consecutive_losses, 2);
+    assert!(close(m.exposure, (0.0 + 1_500.0 / 9_500.0) / 5.0));
+    assert!(close(m.monthly_win_rate, 0.5));
+}
+
+#[test]
+fn calmar_volatility_and_turnover_come_from_the_equity_curve() {
+    let equity = [10_000.0, 11_000.0, 9_900.0, 12_000.0, 12_100.0];
+    let trades = vec![trade("A", day(1, 2), Some(day(1, 3)), 3_000.0, 3_100.0), trade("B", day(1, 3), None, 2_000.0, 0.0)];
+    let m = metrics(&simulation(&equity, &equity, trades), 10_000.0, 252.0);
+    let years = (day(2, 4).ordinal() - day(1, 2).ordinal()) as f64 / 365.25;
+    assert!(close(m.calmar, m.cagr.unwrap() / 0.1));
+    let returns = [0.0, 0.1, -0.1, 12_000.0 / 9_900.0 - 1.0, 12_100.0 / 12_000.0 - 1.0];
+    let mean = returns.iter().sum::<f64>() / 5.0;
+    let std = (returns.iter().map(|r| (r - mean).powi(2)).sum::<f64>() / 4.0).sqrt();
+    assert!(close(m.volatility, std * 252f64.sqrt()));
+    let average = equity.iter().sum::<f64>() / 5.0;
+    assert!(close(m.turnover, 5_000.0 / average / years));
+}
+
+#[test]
+fn underwater_measures_the_longest_spell_below_the_peak_and_the_recovery_from_the_deepest_trough() {
+    let shape = underwater(&[100.0, 90.0, 95.0, 101.0, 99.0, 98.0, 97.0, 96.0]);
+    assert_eq!(shape.longest, 4);
+    assert_eq!(shape.recovery, Some(2));
+    assert_eq!(underwater(&[100.0, 80.0, 90.0]).recovery, None);
+    assert_eq!(underwater(&[100.0, 110.0]).recovery, None);
+}
