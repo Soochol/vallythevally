@@ -337,7 +337,7 @@ test("바로가기 모드의 칩은 차트 창 머리에 고정되고 캔버스�
     expect(Math.abs(hoveredBox.y - badgeBoxBefore.y)).toBeLessThanOrEqual(0.5);
   }
 
-  await badge.click();
+  await badge.locator("[data-jump-live]").click();
   await expect(badge).toBeHidden();
 });
 

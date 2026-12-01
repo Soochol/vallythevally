@@ -797,6 +797,10 @@
   --mk-bar-bg: var(--glass-solid);
 }
 
+[data-style="glass"] .hm-toolbar {
+  --hm-bar-bg: var(--glass-solid);
+}
+
 [data-style="glass"] .etf-scope-bar {
   padding: var(--size-8) var(--size-12);
 }

@@ -33,7 +33,7 @@ export function initialRangeOf(input: FitInput, startIndex: number, endIndex: nu
   const whole = input.visibleBars === null && (input.period === "Y" || input.period === "Q");
   const show = input.visibleBars ?? (input.narrow ? NARROW_BARS : DESKTOP_BARS);
   return whole
-    ? { from: startIndex - 0.5, to: endIndex + 0.5 + Math.min(2, input.bars.length * 0.05) }
+    ? { from: startIndex - 0.5, to: input.rightOffset === 0 ? endIndex : endIndex + 0.5 + Math.min(2, input.bars.length * 0.05) }
     : { from: endIndex + 1 - show, to: endIndex + (input.rightOffset ?? RIGHT_OFFSET) };
 }
 

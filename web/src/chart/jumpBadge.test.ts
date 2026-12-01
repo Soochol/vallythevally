@@ -12,6 +12,7 @@ import {
 
 const baseState: JumpBadgeState = {
   date: "2026-10-28",
+  viewingDate: "2026-10-28",
   receiving: false,
   unadjustedDays: [],
   compareHidden: false,
@@ -33,6 +34,7 @@ describe("jumpBadge", () => {
 
     const full: JumpBadgeState = {
       date: "2026-10-28",
+      viewingDate: "2026-10-22",
       receiving: true,
       unadjustedDays: ["2026-10-20", "2026-10-21"],
       compareHidden: true,
@@ -41,6 +43,7 @@ describe("jumpBadge", () => {
     expect(jumpBadgeNotes(full)).toEqual(["실시간 멈춤", "받는 중", "비교 숨김"]);
     expect(jumpBadgeTooltipLines(full)).toEqual([
       { text: "실시간 멈춤 · 오늘 기준 수정주가" },
+      { text: "화면 오른쪽 끝 · 2026-10-22" },
       { text: "과거 분봉 받는 중" },
       { text: "비교 종목 숨김" },
       { text: `${UNADJUSTED_NOTE} (2026-10-20, 2026-10-21)`, tone: "warning" },
@@ -53,6 +56,8 @@ describe("jumpBadge", () => {
     expect(jumpBadgeEqual(null, baseState)).toBe(false);
     expect(jumpBadgeEqual(baseState, { ...baseState })).toBe(true);
     expect(jumpBadgeEqual(baseState, { ...baseState, date: "2026-10-27" })).toBe(false);
+    expect(jumpBadgeEqual(baseState, { ...baseState, viewingDate: "2026-10-27" })).toBe(false);
+    expect(jumpBadgeEqual(baseState, { ...baseState, viewingDate: null })).toBe(false);
     expect(jumpBadgeEqual(baseState, { ...baseState, receiving: true })).toBe(false);
     expect(jumpBadgeEqual(baseState, { ...baseState, compareHidden: true })).toBe(false);
     expect(

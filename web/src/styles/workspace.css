@@ -1,8 +1,8 @@
 .workspace { position:relative; flex:1; min-width:0; min-height:0; margin:var(--island-gap); overflow:hidden; }
-.dock-group { position:absolute; box-sizing:border-box; display:flex; flex-direction:column; min-width:0; min-height:0; overflow:hidden; contain:layout paint; border:var(--size-1) solid var(--line); border-radius:var(--r-l); background:var(--bg); transition:border-color var(--dur) var(--ease); --strip-bg:var(--bg); --strip-cover:var(--bg); }
+.dock-group { container-type:inline-size; position:absolute; box-sizing:border-box; display:flex; flex-direction:column; min-width:0; min-height:0; overflow:hidden; contain:layout paint; border:var(--size-1) solid var(--line); border-radius:var(--r-l); background:var(--bg); transition:border-color var(--dur) var(--ease); --strip-bg:var(--bg); --strip-cover:var(--bg); }
 .dock-group[data-kind=chart] { background:var(--chart-bg); --strip-bg:var(--chart-bg); --strip-cover:var(--chart-bg); }
 .dock-group[data-active-cell] { border-color:var(--line-strong); }
-.dock-tabs { display:flex; flex:none; align-items:stretch; gap:var(--size-6); height:var(--size-34); padding:0 var(--size-8); border-bottom:var(--size-1) solid var(--line); }
+.dock-tabs { container-type:inline-size; display:flex; flex:none; align-items:stretch; gap:var(--size-6); height:var(--size-34); padding:0 var(--size-8); border-bottom:var(--size-1) solid var(--line); }
 .dock-tabs-lead { display:flex; flex:0 1 auto; align-items:stretch; gap:var(--size-4); min-width:0; margin-right:auto; }
 .dock-tab-actions { display:flex; flex:none; align-items:center; gap:var(--size-2); }
 .dock-tab-actions:empty { display:none; }
@@ -152,13 +152,13 @@ html.dock-dragging[data-dock-cursor="nesw-resize"], html.dock-dragging[data-dock
 .canvas-workspace { position:absolute; inset:0; display:flex; flex-direction:column; }
 .canvas-stage { position:relative; flex:1; min-width:0; min-height:0; overflow:hidden; isolation:isolate; }
 .window-frame { --frame-ring:var(--line-strong); --strip-bg:var(--surface); --strip-cover:var(--surface); box-sizing:border-box; position:absolute; display:flex; flex-direction:column; overflow:visible; isolation:isolate; border:var(--size-1) solid var(--frame-ring); border-radius:var(--r-l); background:var(--surface); }
-.window-surface { position:relative; display:flex; flex:1; flex-direction:column; min-width:0; min-height:0; overflow:hidden; contain:layout paint; border-radius:inherit; }
+.window-surface { container-type:inline-size; position:relative; display:flex; flex:1; flex-direction:column; min-width:0; min-height:0; overflow:hidden; contain:layout paint; border-radius:inherit; }
 .window-frame[data-active-cell] { --frame-ring:var(--accent); }
 .canvas-stage:not([data-canvas-dragging]) .window-frame[data-front] { box-shadow:var(--shadow-s); }
-.window-head { height:var(--size-34); min-height:var(--size-34); display:flex; align-items:center; gap:var(--s3); padding:0 var(--s3) 0 var(--s4); border-bottom:var(--size-1) solid var(--line); background:var(--strip-bg, var(--surface)); cursor:grab; user-select:none; touch-action:none; outline-offset:calc(-1 * var(--size-2)); }
+.window-head { container-type:inline-size; height:var(--size-34); min-height:var(--size-34); display:flex; align-items:center; gap:var(--s3); padding:0 var(--s3) 0 var(--s4); border-bottom:var(--size-1) solid var(--line); background:var(--strip-bg, var(--surface)); cursor:grab; user-select:none; touch-action:none; outline-offset:calc(-1 * var(--size-2)); }
 .window-head:focus-visible { outline:var(--size-2) solid var(--accent); }
 .window-title { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--fs-s); }
-.window-actions { display:flex; align-items:center; margin-left:auto; gap:var(--s1); }
+.window-actions { display:flex; flex:none; align-items:center; margin-left:auto; gap:var(--s1); }
 .window-action { position:relative; display:grid; place-items:center; width:var(--size-24); height:var(--size-24); border-radius:var(--r-s); color:var(--text-2); transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .window-action:hover:not(:disabled) { background:var(--hover); color:var(--text); }
 .window-action[aria-pressed=true] { background:var(--accent-soft); color:var(--accent); }

@@ -1253,7 +1253,7 @@ export class DrawingSurface implements ChartExtension {
     else if (ctrl && (e.code === "KeyZ" || e.code === "KeyY")) {
       const redo = e.code === "KeyY" || e.shiftKey;
       if (!undoChartSettings({ kind: "chart", cellId: this.cellId }, redo)) this.sync.undo(this.cellId, redo);
-    } else if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.code) && selected.length) {
+    } else if (!e.altKey && !ctrl && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.code) && selected.length) {
       const grouped = new Map<TargetKey, { binding: TargetBinding; ids: string[] }>();
       for (const drawing of this.selected()) {
         const binding = this.bindingFor(drawing);

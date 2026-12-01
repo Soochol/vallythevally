@@ -20,7 +20,14 @@ export interface SheetSection {
 }
 
 const GROUP_OF: Readonly<Record<HotkeyGroup, SheetGroupId>> = { general: "find", period: "chart", chart: "chart", drawing: "drawing", tool: "drawing" };
-const GROUP_OVERRIDES: Readonly<Record<string, SheetGroupId>> = { showWatchlist: "layout", jump: "find" };
+const GROUP_OVERRIDES: Readonly<Record<string, SheetGroupId>> = {
+  showWatchlist: "layout",
+  jump: "find",
+  jumpPrevDay: "find",
+  jumpNextDay: "find",
+  jumpCalendar: "find",
+  jumpLive: "find",
+};
 
 const FIXED_ROWS: readonly { group: SheetGroupId; row: SheetRow }[] = [
   { group: "find", row: { id: "hotkey-sheet", name: "단축키 판 열기", labels: ["?"], changeable: false } },

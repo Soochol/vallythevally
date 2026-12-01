@@ -23,6 +23,7 @@ const DISK_CRIT_RECOVER_PCT: f64 = 85.0;
 const DISK_CRIT_RECOVER_FREE_BYTES: u64 = 70 * GIB;
 const CHILD_RESTART_WARN_THRESHOLD: u32 = 3;
 const CRASH_MARKER_FILE: &str = "last-crash-unix";
+const SHARED_JOBS_TARGET: &str = "shared_jobs";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DiskLevel {
@@ -264,6 +265,9 @@ pub fn classify_alert(date: u32, alert: &Alert) -> AlertEvent {
                 .with_impact(impact)
                 .with_action(action)
         }
+        AlertKind::SharedJobsOff => AlertEvent::active(AlertSource::Supervise, AlertCode::StageDegraded, SHARED_JOBS_TARGET, "공용 자료 일 꺼짐", message)
+            .with_impact("시장 개요·스냅샷·순위 등 공용 자료가 만들어지지 않아 공개 화면이 비고, 공용 폴더를 읽는 서버도 그 칸을 채우지 못합니다")
+            .with_action("~/.config/vally/collector-shared.json 과 collector-keys.json의 rest 역할 키 확인 (docs/collector-shared-data.md)"),
         AlertKind::Excluded | AlertKind::PlanNote => {
             AlertEvent::active(AlertSource::Supervise, AlertCode::MorningBrief, format!("note:{date}"), alert.kind.label(), message)
         }
@@ -362,6 +366,19 @@ impl AlertTelegram {
         }
     }
 
+    pub(super) fn clear_shared_jobs(&self, ctx: MarketContext, turned_on: bool) {
+        let fp = Fingerprint::new(AlertSource::Supervise, AlertCode::StageDegraded, SHARED_JOBS_TARGET);
+        if !self.pipeline.has_active(&fp) {
+            return;
+        }
+        if turned_on {
+            let resolved = AlertEvent::resolved(AlertSource::Supervise, AlertCode::StageDegraded, SHARED_JOBS_TARGET, "공용 자료 일 다시 켜짐", "키 배정표를 읽어 공용 자료 일을 돌립니다");
+            self.pipeline.emit(resolved, ctx);
+        } else {
+            self.pipeline.retire_silently(&fp);
+        }
+    }
+
     pub(super) fn retire_previous_day_incidents(&self, current_date: u32, data_dir: &Path) {
         let coverage = read_coverage(data_dir);
         let completed_dates: std::collections::BTreeSet<u32> = coverage
@@ -376,6 +393,7 @@ impl AlertTelegram {
             }
             match fp.code {
                 AlertCode::DiskWarning | AlertCode::DiskCritical | AlertCode::KeyAuthHalted => {}
+                AlertCode::StageDegraded if fp.target == SHARED_JOBS_TARGET => {}
                 AlertCode::FinalizeFailed => {
                     if let Some(day_str) = fp.target.strip_prefix("finalize:")
                         && let Ok(day_num) = day_str.parse::<u32>()
@@ -663,6 +681,40 @@ mod tests {
         assert_eq!(evaluate_disk_level(&fs(60), DiskLevel::Critical), DiskLevel::Critical);
         assert_eq!(evaluate_disk_level(&fs(80), DiskLevel::Critical), DiskLevel::Warning);
         assert_eq!(evaluate_disk_level(&fs(150), DiskLevel::Critical), DiskLevel::Normal);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn shared_jobs_off_is_sent_once_across_days_and_resolved_once_when_it_turns_on() {
+        let folder = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let sink = Arc::new(MemorySink::new());
+        let clock = Clock::fake(kst(KstDate::new(2026, 11, 26).unwrap(), 9, 0, 0));
+        let notifier = AlertTelegram::spawn_with_sink(sink.clone(), folder.path(), clock.clone());
+        let off = alert(AlertKind::SharedJobsOff, "키 배정표 /home/u/.config/vally/collector-shared.json가 없어 공용 자료 일(시장 개요·스냅샷·순위 등)을 돌리지 않습니다");
+        notifier.alert(live_ctx(), &off);
+        notifier.alert(live_ctx(), &off);
+        notifier.retire_previous_day_incidents(DATE + 1, data.path());
+        let next_day = MarketContext::new(DATE + 1, MarketPhase::Collecting, MarketObservation::Observed);
+        notifier.alert(next_day, &off);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let messages = sink.messages();
+        assert_eq!(messages.len(), 1, "{messages:?}");
+        assert!(messages[0].html.contains("공용 자료 일 꺼짐") && messages[0].html.contains("collector-shared.json"), "{}", messages[0].html);
+
+        notifier.clear_shared_jobs(next_day, true);
+        notifier.clear_shared_jobs(next_day, true);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let messages = sink.messages();
+        assert_eq!(messages.len(), 2, "{messages:?}");
+        assert!(messages[1].html.contains("다시 켜짐"), "{}", messages[1].html);
+
+        notifier.alert(next_day, &off);
+        notifier.clear_shared_jobs(next_day, false);
+        notifier.alert(next_day, &off);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let messages = sink.messages();
+        assert_eq!(messages.len(), 4, "일부러 끄면 복구 알림 없이 정리하고, 다시 빠뜨리면 다시 알린다: {messages:?}");
+        assert!(messages[2].html.contains("공용 자료 일 꺼짐") && messages[3].html.contains("공용 자료 일 꺼짐"));
     }
 
     #[tokio::test(start_paused = true)]
