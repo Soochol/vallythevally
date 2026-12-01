@@ -168,7 +168,7 @@ impl MarketStream for KiwoomStream {
 }
 
 const EVENT_BUFFER: usize = 4096;
-const BACKOFF: [Duration; 5] = [Duration::from_secs(1), Duration::from_secs(2), Duration::from_secs(5), Duration::from_secs(10), Duration::from_secs(30)];
+const BACKOFF: [Duration; 5] = [Duration::from_secs(1), Duration::from_secs(2), Duration::from_secs(4), Duration::from_secs(8), Duration::from_secs(10)];
 const DROP_WARN_EVERY: Duration = Duration::from_secs(60);
 const STABLE: Duration = Duration::from_secs(60);
 const RATE_LIMIT_PAUSE: Duration = Duration::from_secs(1);
@@ -297,6 +297,10 @@ enum End {
 impl End {
     fn is_control_failure(&self) -> bool {
         matches!(self, End::ControlTimeout(_) | End::ControlRejected(..))
+    }
+
+    fn spends_control_rebuild(&self) -> bool {
+        matches!(self, End::ControlRejected(..))
     }
 }
 
@@ -457,7 +461,7 @@ impl Session {
     }
 
     fn next_after_close(&mut self, end: End, attempt: u32) -> SessionState {
-        if !end.is_control_failure() {
+        if !end.spends_control_rebuild() {
             return self.retry_later(attempt);
         }
         match self.rebuild {
@@ -1517,7 +1521,7 @@ pub(crate) mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_stable_session_gets_its_control_rebuild_back() {
         let peer = Peer::new(|conn, trnm, nth| match (conn, trnm, nth) {
-            (0, "REG", _) | (1 | 2, "REG", 2) => Reply::Silent,
+            (0, "REG", _) | (1 | 2, "REG", 2) => Reply::Code(105118),
             _ => Reply::Ok,
         });
         let timings = Timings { control: Duration::from_millis(200), live_resets_backoff_after: Duration::from_millis(300), ..fast() };
@@ -1533,6 +1537,41 @@ pub(crate) mod tests {
         assert!(matches!(next(&mut events).await, StreamEvent::Down { .. }));
         assert_eq!(next(&mut events).await, StreamEvent::Halted);
         assert_eq!(peer.logins(), 3);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn registrations_that_time_out_twice_within_a_minute_reconnect_instead_of_halting() {
+        let peer = Peer::new(|_, trnm, nth| if (trnm, nth) == ("REG", 2) { Reply::Silent } else { Reply::Ok });
+        let timings = Timings { control: Duration::from_millis(200), ..fast() };
+        let (stream, mut events, _) = peer.start(timings, &[samsung()]);
+        assert!(matches!(next(&mut events).await, StreamEvent::Live { .. }));
+        stream.set_desired(trades_only([samsung(), kospi()].into()));
+        assert!(matches!(next(&mut events).await, StreamEvent::Down { .. }));
+        assert!(matches!(next(&mut events).await, StreamEvent::Live { .. }));
+        stream.set_desired(trades_only([samsung()].into()));
+        until("REMOVE가 받아들여졌다", || peer.controls(1).contains(&"REMOVE".to_owned())).await;
+        stream.set_desired(trades_only([samsung(), kospi()].into()));
+        assert!(matches!(next(&mut events).await, StreamEvent::Down { .. }));
+        assert!(matches!(next(&mut events).await, StreamEvent::Live { .. }));
+        assert_eq!(peer.logins(), 3);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_first_registration_that_never_answers_keeps_backing_off_up_to_ten_seconds() {
+        let peer = Peer::new(|_, trnm, _| if trnm == "REG" { Reply::Silent } else { Reply::Ok });
+        let timings = Timings { control: Duration::from_millis(500), backoff: Timings::default().backoff, ..fast() };
+        let (_stream, mut events, _) = peer.start(timings, &[samsung()]);
+        let gave_up_at = Instant::now() + Duration::from_secs(60);
+        while peer.logins() < 7 && Instant::now() < gave_up_at {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert_eq!(peer.logins(), 7, "무응답 REG가 이어져도 멈추지 않고 다시 접속한다");
+        let logins: Vec<Instant> = (0..7).map(|conn| peer.sent_at(conn, "LOGIN")[0]).collect();
+        let waits: Vec<Duration> = logins.windows(2).map(|pair| pair[1] - pair[0] - timings.control).collect();
+        assert_eq!(waits, [1, 2, 4, 8, 10, 10].map(Duration::from_secs));
+        while let Ok(event) = events.try_recv() {
+            assert_ne!(event, StreamEvent::Halted);
+        }
     }
 
     #[tokio::test(start_paused = true)]
