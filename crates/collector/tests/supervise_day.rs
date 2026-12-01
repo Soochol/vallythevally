@@ -723,6 +723,17 @@ async fn a_holiday_still_reissues_every_token_at_the_close_time() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_day_whose_journal_cannot_open_still_reissues_every_token() {
+    let harness = Harness::start_with(Config { holidays: Holidays::Listed(vec![(20261118, "임시공휴일")]), ..Config::default() }, |data| {
+        std::fs::create_dir_all(journal_path(data, DATE)).unwrap();
+    });
+    harness.until(at(20, 7, 0)).await;
+    assert_reissued_once_each_from(&harness, at(20, 5, 0));
+    assert!(harness.status_now().alerts.iter().any(|alert| alert.message.contains("사건 기록 파일")), "{:?}", harness.status_now().alerts);
+    harness.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_weekend_day_still_reissues_every_token_at_the_close_time() {
     let saturday = KstDate::new(2026, 11, 21).unwrap();
     let harness = Harness::start(Config { start: kst(saturday, 7, 0, 0), seed_history: false, ..Config::default() });

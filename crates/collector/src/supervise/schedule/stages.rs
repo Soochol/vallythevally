@@ -18,7 +18,7 @@ use crate::shared::Reload;
 use crate::plan::{PlanFile, PlanInput, build_plan, plan_path, write_plan};
 use crate::raw_write::raw_day_dir;
 use crate::supervise::daemon::{Injected, Inputs, Supervisor, load_plan};
-use crate::supervise::journal::{JournalEvent, has_event, journal_path};
+use crate::supervise::journal::{Journal, JournalEvent, has_event, journal_path};
 use crate::supervise::shared::{SharedInjected, SharedInputs, SharedSupervisor};
 use crate::supervise::settings::{MarketOpenCheck, Settings};
 use crate::supervise::status::{AlertKind, DayPhase, ObservationDay, ObservationVerdict};
@@ -318,7 +318,7 @@ impl Daemon {
         self.after_close_rest(day, shutdown).await?;
         let turnover = self.after_close_turnover(day, shutdown).await;
         self.soft("거래대금", turnover)?;
-        self.reissue_tokens(day, shutdown).await
+        self.reissue_tokens(day.times.close, Some(&mut day.journal), shutdown).await
     }
 
     async fn after_close_rest(&mut self, day: &mut DayRun, shutdown: &mut watch::Receiver<bool>) -> Result<(), DayEnd> {
@@ -392,12 +392,12 @@ impl Daemon {
         Ok(())
     }
 
-    pub(super) async fn daily_reissue(&mut self, day: &mut DayRun, shutdown: &mut watch::Receiver<bool>) -> Result<(), DayEnd> {
-        self.wait(shutdown, day.times.close).await?;
-        self.reissue_tokens(day, shutdown).await
+    pub(super) async fn daily_reissue(&mut self, close: KstTime, journal: Option<&mut Journal>, shutdown: &mut watch::Receiver<bool>) -> Result<(), DayEnd> {
+        self.wait(shutdown, close).await?;
+        self.reissue_tokens(close, journal, shutdown).await
     }
 
-    async fn reissue_tokens(&mut self, day: &mut DayRun, shutdown: &mut watch::Receiver<bool>) -> Result<(), DayEnd> {
+    async fn reissue_tokens(&mut self, close: KstTime, mut journal: Option<&mut Journal>, shutdown: &mut watch::Receiver<bool>) -> Result<(), DayEnd> {
         let start = self.clock.now();
         let mut order: Vec<usize> = (0..self.keys.len()).collect();
         order.sort_by(|first, second| self.keys[*first].identity.name.cmp(&self.keys[*second].identity.name));
@@ -405,7 +405,7 @@ impl Daemon {
         for index in order {
             let at = start.plus_secs(slot * self.schedule.reissue_spacing.as_secs() as i64);
             let name = self.keys[index].identity.name.clone();
-            let reissued = match self.reissue_key(day, index, at, shutdown).await {
+            let reissued = match self.reissue_key(close, journal.as_deref_mut(), index, at, shutdown).await {
                 Ok(Reissue::AlreadyCurrent) => continue,
                 Ok(Reissue::Issued) => Ok(()),
                 Err(halt) => Err(halt),
@@ -416,11 +416,11 @@ impl Daemon {
         Ok(())
     }
 
-    async fn reissue_key(&self, day: &mut DayRun, index: usize, at: KstTime, shutdown: &mut watch::Receiver<bool>) -> StageResult<Reissue> {
+    async fn reissue_key(&self, close: KstTime, journal: Option<&mut Journal>, index: usize, at: KstTime, shutdown: &mut watch::Receiver<bool>) -> StageResult<Reissue> {
         let key = &self.keys[index];
         let tokens = crate::supervise::tokens::KeyTokens::open(key, self.transport.clone(), self.clock.clone())
             .map_err(|error| Halt::Failed(format!("잠금을 잡지 못했습니다: {error}")))?;
-        if tokens.issued_since(day.times.close) {
+        if tokens.issued_since(close) {
             return Ok(Reissue::AlreadyCurrent);
         }
         let clock = self.clock.clone();
@@ -428,7 +428,9 @@ impl Daemon {
         tokens.mark_current_stale();
         for _ in 0..3 {
             if let Some(generation) = self.issue_with_retry(&tokens, shutdown).await? {
-                day.journal.append(self.clock.now(), &JournalEvent::TokenIssued { key: key.identity.name.clone(), generation });
+                if let Some(journal) = journal {
+                    journal.append(self.clock.now(), &JournalEvent::TokenIssued { key: key.identity.name.clone(), generation });
+                }
                 return Ok(Reissue::Issued);
             }
         }

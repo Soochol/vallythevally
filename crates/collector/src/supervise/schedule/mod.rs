@@ -223,20 +223,22 @@ impl Daemon {
     async fn run_day(&mut self, today: KstDate, shutdown: &mut watch::Receiver<bool>) -> Result<(), Halt> {
         let date = date_number(today);
         self.reporter.begin_day(date);
-        let journal = match Journal::open(journal_path(&self.data_dir, date)) {
-            Ok(journal) => journal,
+        let times = self.schedule.times_of(today);
+        let mut journal = match Journal::open(journal_path(&self.data_dir, date)) {
+            Ok(journal) => {
+                let mut day = DayRun { day: today, date, times, journal, calendar: None, judgment: None, open_minute: None };
+                if let Err(DayEnd::Stopped) = self.stages(&mut day, shutdown).await {
+                    return Err(Halt::Stopped);
+                }
+                Some(day.journal)
+            }
             Err(error) => {
-                self.reporter.alert(AlertKind::StageFailed, format!("사건 기록 파일을 열 수 없어 {date}일을 건너뜁니다: {error}"));
-                self.end_day();
-                return Ok(());
+                self.reporter.alert(AlertKind::StageFailed, format!("사건 기록 파일을 열 수 없어 {date}일 일정은 건너뛰고 20:05 토큰 재발급만 합니다: {error}"));
+                None
             }
         };
-        let mut day = DayRun { day: today, date, times: self.schedule.times_of(today), journal, calendar: None, judgment: None, open_minute: None };
-        if let Err(DayEnd::Stopped) = self.stages(&mut day, shutdown).await {
-            return Err(Halt::Stopped);
-        }
         self.end_day();
-        match self.daily_reissue(&mut day, shutdown).await {
+        match self.daily_reissue(times.close, journal.as_mut(), shutdown).await {
             Err(DayEnd::Stopped) => Err(Halt::Stopped),
             Ok(()) | Err(DayEnd::Done) => Ok(()),
         }
