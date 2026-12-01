@@ -17,7 +17,7 @@ import type { OrdersStatus } from "./generated/OrdersStatus";
 import type { OrdersSwitchInput } from "./generated/OrdersSwitchInput";
 import type { PublicIpCheck } from "./generated/PublicIpCheck";
 import type { RegisteredIpInput } from "./generated/RegisteredIpInput";
-import { getJson, putJson, sendJson } from "./http";
+import { getJson, putJson, sendJson, sendNoContent } from "./http";
 
 export async function loadKiwoomLink(signal?: AbortSignal): Promise<void> {
   if (isPublicMode()) return;
@@ -65,6 +65,7 @@ export const saveKiwoomKey = (input: KiwoomKeyInput) => applyLink(() => putJson<
 export const deleteKiwoomKey = () => applyLink(() => sendJson<KiwoomLinkStatus>("DELETE", `${KIWOOM}/key`, "{}"));
 export const connectKiwoom = (input: KiwoomConnectInput) => applyLink(() => post(`${KIWOOM}/connect`, input));
 export const disconnectKiwoom = () => applyLink(() => post(`${KIWOOM}/disconnect`));
+export const restartRealtime = () => sendNoContent("POST", "/api/system/realtime/restart", "{}");
 export const recheckKiwoomTokenFile = () => applyLink(() => post(`${KIWOOM}/recheck-token-file`));
 export async function saveRegisteredIp(input: RegisteredIpInput): Promise<void> {
   const { registeredIp } = await putJson<KiwoomLinkStatus>(`${KIWOOM}/registered-ip`, input);

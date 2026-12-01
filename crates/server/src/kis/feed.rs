@@ -292,6 +292,12 @@ impl MarketStream for KisFeed {
             session.stream.set_venue(venue);
         }
     }
+
+    fn restart(&self) {
+        if let Some(session) = self.session.lock().expect("세션 잠금").as_ref() {
+            session.stream.restart();
+        }
+    }
 }
 
 struct KisDuty {

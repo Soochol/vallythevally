@@ -11,6 +11,7 @@ use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use super::auth::{AuthError, KisAuth};
 use super::notice::NoticeCipher;
 use super::error::{Category, Failure, judge_control};
+use crate::market_source::stream::Restart;
 
 pub const KIS_REALTIME_LIMIT: usize = 40;
 const EVENT_BUFFER: usize = 4096;
@@ -159,6 +160,7 @@ impl Control {
 pub struct KisStream {
     desired: watch::Sender<BTreeSet<Subscription>>,
     status: watch::Receiver<StreamStatus>,
+    restart: Restart,
 }
 
 impl KisStream {
@@ -166,8 +168,13 @@ impl KisStream {
         let (desired_tx, desired_rx) = watch::channel(BTreeSet::new());
         let (status_tx, status_rx) = watch::channel(StreamStatus::Connecting);
         let (events_tx, events_rx) = mpsc::channel(EVENT_BUFFER);
-        tokio::spawn(Session { connector, auth, desired: desired_rx, status: status_tx, events: events_tx }.run());
-        (KisStream { desired: desired_tx, status: status_rx }, events_rx)
+        let (restart, restart_requests) = Restart::new();
+        tokio::spawn(Session { connector, auth, desired: desired_rx, status: status_tx, events: events_tx, restart: restart_requests }.run());
+        (KisStream { desired: desired_tx, status: status_rx, restart }, events_rx)
+    }
+
+    pub fn restart_handle(&self) -> Restart {
+        self.restart.clone()
     }
 
     pub fn set_desired(&self, desired: BTreeSet<Subscription>) {
@@ -189,6 +196,7 @@ struct Session {
     desired: watch::Receiver<BTreeSet<Subscription>>,
     status: watch::Sender<StreamStatus>,
     events: mpsc::Sender<StreamEvent>,
+    restart: watch::Receiver<u64>,
 }
 
 enum Ended {
@@ -214,12 +222,17 @@ impl Session {
                 Ended::Gone => return,
                 Ended::Halted => {
                     self.status.send_replace(StreamStatus::Halted);
-                    return;
+                    if !self.until_restart_requested().await {
+                        return;
+                    }
+                    failures = 0;
                 }
                 Ended::InUseElsewhere => {
                     self.status.send_replace(StreamStatus::InUseElsewhere);
-                    let _ = self.events.send(StreamEvent::InUseElsewhere).await;
-                    return;
+                    if self.events.send(StreamEvent::InUseElsewhere).await.is_err() || !self.until_restart_requested().await {
+                        return;
+                    }
+                    failures = 0;
                 }
                 Ended::Lost { was_open, end } => {
                     self.status.send_replace(StreamStatus::Disconnected(end));
@@ -234,6 +247,18 @@ impl Session {
                 }
             }
         }
+    }
+
+    async fn until_restart_requested(&mut self) -> bool {
+        self.restart.borrow_and_update();
+        let asked = tokio::select! {
+            asked = self.restart.changed() => asked.is_ok(),
+            () = self.events.closed() => false,
+        };
+        if asked {
+            tracing::info!("요청을 받아 한투 실시간을 다시 연결합니다");
+        }
+        asked
     }
 
     async fn serve(&mut self) -> Ended {

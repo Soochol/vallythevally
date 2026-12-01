@@ -222,6 +222,7 @@ pub fn routes(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/api/system/kiwoom/ip-check", post(ip_check))
         .route("/api/system/kiwoom/registered-ip", put(put_registered_ip))
         .route("/api/system/kiwoom/recheck-token-file", post(recheck_token_file))
+        .route("/api/system/realtime/restart", post(restart_realtime))
         .route("/api/system/settings", get(get_settings))
         .layer(middleware::from_fn_with_state(state, crate::write_guard::guard_writes))
 }
@@ -430,6 +431,11 @@ async fn connect(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<Kiw
 async fn disconnect(State(st): State<Arc<AppState>>) -> Json<KiwoomLinkStatus> {
     st.link.disconnect_by_user();
     Json(kiwoom_status(&st))
+}
+
+async fn restart_realtime(State(st): State<Arc<AppState>>) -> axum::http::StatusCode {
+    st.market_control.restart_realtime();
+    axum::http::StatusCode::NO_CONTENT
 }
 
 async fn recheck_token_file(State(st): State<Arc<AppState>>) -> Json<KiwoomLinkStatus> {

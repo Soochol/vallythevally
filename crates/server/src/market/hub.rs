@@ -54,9 +54,14 @@ pub struct HubSnapshot {
 pub struct HubHandle {
     tx: mpsc::UnboundedSender<HubInput>,
     next_conn: Arc<AtomicU64>,
+    realtime: watch::Receiver<RealtimeState>,
 }
 
 impl HubHandle {
+    pub fn watch_realtime(&self) -> watch::Receiver<RealtimeState> {
+        self.realtime.clone()
+    }
+
     /// 연결을 등록한다. 허브가 `hello`를 그 연결의 outbox에 넣는다.
     pub fn connect(&self, outbox: Arc<Outbox>) -> ConnId {
         let conn = ConnId(self.next_conn.fetch_add(1, Ordering::SeqCst));
@@ -316,6 +321,7 @@ pub struct MarketHub {
     realtime: RealtimeState,
     realtime_since: KstTime,
     sent_status: Option<ConnectionStatus>,
+    realtime_watch: watch::Sender<RealtimeState>,
     closing: Vec<ConnId>,
     counters: Counters,
     ticks: u64,
@@ -327,6 +333,7 @@ impl MarketHub {
         let (tx, rx) = mpsc::unbounded_channel();
         let now = clock.now();
         let manager = SubscriptionManager::new(stream.seat_rules());
+        let (realtime_watch, realtime) = watch::channel(RealtimeState::Reconnecting);
         let hub = MarketHub {
             directory: bars.directory_updates(),
             bars,
@@ -357,12 +364,13 @@ impl MarketHub {
             realtime: RealtimeState::Reconnecting,
             realtime_since: now,
             sent_status: None,
+            realtime_watch,
             closing: Vec::new(),
             counters: Counters::default(),
             ticks: 0,
         };
         tokio::spawn(hub.run(rx, events));
-        HubHandle { tx, next_conn: Arc::new(AtomicU64::new(1)) }
+        HubHandle { tx, next_conn: Arc::new(AtomicU64::new(1)), realtime }
     }
 
     async fn run(mut self, mut inputs: mpsc::UnboundedReceiver<HubInput>, mut events: mpsc::Receiver<StreamEvent>) {
@@ -1563,6 +1571,7 @@ impl MarketHub {
 
     fn publish_status(&mut self) {
         let status = self.status();
+        self.realtime_watch.send_if_modified(|current| std::mem::replace(current, status.realtime) != status.realtime);
         if self.sent_status == Some(status) {
             return;
         }

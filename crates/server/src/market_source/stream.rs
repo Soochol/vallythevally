@@ -177,6 +177,20 @@ pub trait SeatRules: Send + Sync + 'static {
     }
 }
 
+#[derive(Clone)]
+pub struct Restart(Arc<watch::Sender<u64>>);
+
+impl Restart {
+    pub fn new() -> (Restart, watch::Receiver<u64>) {
+        let (sender, receiver) = watch::channel(0);
+        (Restart(Arc::new(sender)), receiver)
+    }
+
+    pub fn request(&self) {
+        self.0.send_modify(|asked| *asked += 1);
+    }
+}
+
 pub trait MarketStream: Send + Sync + 'static {
     fn seat_rules(&self) -> Arc<dyn SeatRules>;
     fn set_desired(&self, desired: DesiredFeeds);
@@ -186,4 +200,5 @@ pub trait MarketStream: Send + Sync + 'static {
         None
     }
     fn forget_vi_history(&self) {}
+    fn restart(&self) {}
 }

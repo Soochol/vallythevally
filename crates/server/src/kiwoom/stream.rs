@@ -3,7 +3,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
 
-use domain::{IndexCode, KstTime, Symbol, TimeOfDay, Volume};
+use domain::{IndexCode, KstDate, KstTime, Symbol, TimeOfDay, Volume};
 use futures::{FutureExt, Sink, SinkExt, Stream, StreamExt, future::BoxFuture};
 use tokio::sync::{broadcast, mpsc, watch};
 use tokio::time::{Instant, sleep_until, timeout};
@@ -18,7 +18,7 @@ use super::wire::{self, RealItem, RealType, Registrations, WsControl, WsFrame};
 use crate::api::KiwoomEnvironment;
 use crate::clock::Clock;
 pub use crate::market_source::stream::StreamEvent;
-use crate::market_source::stream::{DayTotals, DesiredFeeds, MarketStream, RealTick, SeatRules, StreamKind};
+use crate::market_source::stream::{DayTotals, DesiredFeeds, MarketStream, RealTick, Restart, SeatRules, StreamKind};
 use crate::market_source::vi::{ViHistory, ViSignal};
 
 pub const KIWOOM_REALTIME_LIMIT: usize = 200;
@@ -80,6 +80,7 @@ pub struct KiwoomStream {
     desired: watch::Sender<DesiredFeeds>,
     account: AccountFeed,
     vi_backfill: Option<ViBackfill>,
+    restart: Restart,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,6 +104,8 @@ impl KiwoomStream {
 
     fn spawn_connector(connector: Box<dyn Connector>, rest: KiwoomRest, clock: Clock, timings: Timings, lane: StreamLane) -> (KiwoomStream, mpsc::Receiver<StreamEvent>) {
         let (stream, desired) = KiwoomStream::detached();
+        let (restart, restart_requests) = Restart::new();
+        let stream = KiwoomStream { restart, ..stream };
         let stream = match lane {
             StreamLane::Market => stream.with_vi_backfill(rest.clone(), clock.clone()),
             StreamLane::AccountOnly => stream,
@@ -112,7 +115,7 @@ impl KiwoomStream {
         let access = rest.watch_access();
         let account = stream.account.clone();
         let account_wanted = account.wanted.subscribe();
-        let session = Session { connector, rest, clock, timings, desired, access, events, account, account_wanted, account_registered: false, account_refused: None, registers_vi, budget: TokenBudget::Fresh, rebuild: ControlBudget::Fresh, dropped: Dropped::default() };
+        let session = Session { connector, rest, clock, timings, desired, access, events, account, account_wanted, account_registered: false, account_refused: None, registers_vi, budget: TokenBudget::Fresh, rebuild: ControlBudget::Fresh, dropped: Dropped::default(), restart: restart_requests, auto_retries: AutoRetries::default() };
         tokio::spawn(session.run());
         (stream, rx)
     }
@@ -120,7 +123,7 @@ impl KiwoomStream {
     /// 세션 없이 손잡이만 만든다. 시험이 원하는 집합을 읽는다.
     pub fn detached() -> (KiwoomStream, watch::Receiver<DesiredFeeds>) {
         let (desired, rx) = watch::channel(DesiredFeeds::new());
-        (KiwoomStream { desired, account: AccountFeed::new(), vi_backfill: None }, rx)
+        (KiwoomStream { desired, account: AccountFeed::new(), vi_backfill: None, restart: Restart::new().0 }, rx)
     }
 
     pub(crate) fn with_vi_backfill(self, rest: KiwoomRest, clock: Clock) -> KiwoomStream {
@@ -165,6 +168,10 @@ impl MarketStream for KiwoomStream {
             backfill.forget();
         }
     }
+
+    fn restart(&self) {
+        self.restart.request();
+    }
 }
 
 const EVENT_BUFFER: usize = 4096;
@@ -177,6 +184,8 @@ const REG_SPACING: Duration = Duration::from_millis(200);
 const REG_BATCH: usize = 50;
 const DRAIN_AT_DEADLINE: usize = 1024;
 const OPENING_COALESCE: Duration = Duration::from_secs(1);
+const HALT_RETRY_AFTER: Duration = Duration::from_secs(600);
+const HALT_RETRIES_PER_DAY: u8 = 3;
 const OPENING_FROM: TimeOfDay = TimeOfDay::hms(8, 59, 30).expect("올바른 시각");
 const OPENING_UNTIL: TimeOfDay = TimeOfDay::hms(9, 1, 0).expect("올바른 시각");
 
@@ -186,6 +195,7 @@ pub(crate) struct Timings {
     pub control: Duration,
     pub control_cap: Duration,
     pub reg_spacing: Duration,
+    pub halt_retry_after: Duration,
     /// 아무 메시지도 없으면 연결이 죽었다고 보는 시간. 키움은 10초마다 PING을 보낸다(kiwoom.md §8).
     pub silence: Duration,
     /// n번째 다시 연결 전에 쉬는 시간. 끝 값을 계속 쓴다.
@@ -197,7 +207,7 @@ pub(crate) struct Timings {
 
 impl Default for Timings {
     fn default() -> Timings {
-        Timings { control: Duration::from_secs(5), control_cap: CONTROL_CAP, silence: Duration::from_secs(30), backoff: BACKOFF, live_resets_backoff_after: STABLE, rate_limit_pause: RATE_LIMIT_PAUSE, reg_spacing: REG_SPACING }
+        Timings { control: Duration::from_secs(5), control_cap: CONTROL_CAP, silence: Duration::from_secs(30), backoff: BACKOFF, live_resets_backoff_after: STABLE, rate_limit_pause: RATE_LIMIT_PAUSE, reg_spacing: REG_SPACING, halt_retry_after: HALT_RETRY_AFTER }
     }
 }
 
@@ -212,7 +222,32 @@ enum SessionState {
     Connecting { attempt: u32 },
     LoggingIn { conn: Conn, attempt: u32 },
     Live { conn: Conn, since: KstTime, accepted: Registrations, attempt: u32 },
-    Halted,
+    Halted(HaltCause),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HaltCause {
+    ControlRejected,
+    Authentication,
+}
+
+#[derive(Default)]
+struct AutoRetries {
+    day: Option<KstDate>,
+    used: u8,
+}
+
+impl AutoRetries {
+    fn left_on(&self, day: KstDate) -> bool {
+        self.day != Some(day) || self.used < HALT_RETRIES_PER_DAY
+    }
+
+    fn spend_on(&mut self, day: KstDate) {
+        if self.day != Some(day) {
+            *self = AutoRetries { day: Some(day), used: 0 };
+        }
+        self.used += 1;
+    }
 }
 
 impl SessionState {
@@ -222,7 +257,7 @@ impl SessionState {
             SessionState::Connecting { .. } => "Connecting",
             SessionState::LoggingIn { .. } => "LoggingIn",
             SessionState::Live { .. } => "Live",
-            SessionState::Halted => "Halted",
+            SessionState::Halted(_) => "Halted",
         }
     }
 }
@@ -386,6 +421,8 @@ struct Session {
     budget: TokenBudget,
     rebuild: ControlBudget,
     dropped: Dropped,
+    restart: watch::Receiver<u64>,
+    auto_retries: AutoRetries,
 }
 
 trait SessionSocket: Sink<Message, Error = WsError> + Stream<Item = Result<Message, WsError>> + Unpin + Send {}
@@ -460,15 +497,30 @@ impl Session {
                     };
                     self.next_after_close(end, attempt)
                 }
-                SessionState::Halted => {
-                    tracing::error!("키움 WebSocket을 멈췄습니다. 연결을 끊고 다시 연결해야 다시 접속합니다. 조회(REST)는 그대로 씁니다");
+                SessionState::Halted(cause) => {
+                    let today = self.clock.now().kst_date();
+                    let retry_after = (cause == HaltCause::ControlRejected && self.auto_retries.left_on(today)).then_some(self.timings.halt_retry_after);
+                    tracing::error!(?cause, retry_after_secs = retry_after.map(|wait| wait.as_secs()), "키움 WebSocket을 멈췄습니다. 실시간 다시 연결을 누르면 다시 접속합니다. 조회(REST)는 그대로 씁니다");
                     if self.events.send(StreamEvent::Halted).await.is_err() {
                         return;
                     }
+                    self.restart.borrow_and_update();
                     tokio::select! {
                         closed = self.access.wait_for(|access| *access != Access::Open) => if closed.is_err() { return },
+                        asked = self.restart.changed() => {
+                            if asked.is_err() {
+                                return;
+                            }
+                            tracing::info!("요청을 받아 키움 실시간을 다시 연결합니다");
+                        }
+                        () = tokio::time::sleep(retry_after.unwrap_or_default()), if retry_after.is_some() => {
+                            self.auto_retries.spend_on(today);
+                            tracing::warn!(used = self.auto_retries.used, per_day = HALT_RETRIES_PER_DAY, "멈춘 키움 실시간을 스스로 다시 연결합니다");
+                        }
                         () = self.events.closed() => return,
                     }
+                    self.budget = TokenBudget::Fresh;
+                    self.rebuild = ControlBudget::Fresh;
                     SessionState::Disconnected { retry_at: Instant::now(), attempt: 0 }
                 }
             };
@@ -512,7 +564,7 @@ impl Session {
             }
             ControlBudget::Rebuilt => {
                 tracing::error!(%end, budget = ?ControlBudget::Rebuilt, "다시 구성한 세션에서도 제어가 실패했습니다. 실시간만 멈춥니다");
-                SessionState::Halted
+                SessionState::Halted(HaltCause::ControlRejected)
             }
         }
     }
@@ -527,7 +579,7 @@ impl Session {
             return Some(SessionState::Disconnected { retry_at: Instant::now(), attempt });
         }
         if self.rest.halted().is_some() {
-            return Some(SessionState::Halted);
+            return Some(SessionState::Halted(HaltCause::Authentication));
         }
         if self.rest.auth().current(self.clock.now()).is_some() {
             return Some(SessionState::Connecting { attempt });
@@ -536,7 +588,7 @@ impl Session {
             Ok(_) => SessionState::Connecting { attempt },
             Err(e) if self.rest.halted().is_some() || e.manual_action_required() => {
                 tracing::error!(error = %e, "WebSocket에 쓸 토큰을 받지 못했습니다");
-                SessionState::Halted
+                SessionState::Halted(HaltCause::Authentication)
             }
             Err(e) => {
                 tracing::warn!(error = %e, "WebSocket에 쓸 토큰을 받지 못했습니다");
@@ -593,14 +645,14 @@ impl Session {
                 conn.close().await;
                 self.budget = TokenBudget::Reissued;
                 if self.rest.auth().invalidate(generation).is_err() {
-                    return Some(SessionState::Halted);
+                    return Some(SessionState::Halted(HaltCause::Authentication));
                 }
                 return Some(SessionState::Disconnected { retry_at: Instant::now(), attempt });
             }
             Err(End::ControlRejected(_, rejection)) => {
                 tracing::error!(?rejection, "LOGIN이 거절됐습니다");
                 conn.close().await;
-                return Some(SessionState::Halted);
+                return Some(SessionState::Halted(HaltCause::Authentication));
             }
             Err(end) => {
                 tracing::warn!(%end, "LOGIN을 마치지 못했습니다");
@@ -969,7 +1021,7 @@ pub(crate) mod tests {
     }
 
     fn fast() -> Timings {
-        Timings { control: Duration::from_millis(500), control_cap: Duration::from_secs(2), silence: Duration::from_secs(30), backoff: [Duration::from_millis(50); 5], live_resets_backoff_after: Duration::from_secs(60), rate_limit_pause: Duration::from_millis(300), reg_spacing: Duration::ZERO }
+        Timings { control: Duration::from_millis(500), control_cap: Duration::from_secs(2), silence: Duration::from_secs(30), backoff: [Duration::from_millis(50); 5], live_resets_backoff_after: Duration::from_secs(60), rate_limit_pause: Duration::from_millis(300), reg_spacing: Duration::ZERO, halt_retry_after: HALT_RETRY_AFTER }
     }
 
     fn clock() -> Clock {
@@ -1753,6 +1805,65 @@ pub(crate) mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn a_halted_stream_reconnects_when_asked_without_waiting_for_the_automatic_retry() {
+        let peer = Peer::new(|_, trnm, _| if trnm == "REG" { Reply::Code(105118) } else { Reply::Ok });
+        let (stream, mut events, _) = peer.start(fast(), &[samsung()]);
+        assert_eq!(next(&mut events).await, StreamEvent::Halted);
+        assert_eq!(peer.logins(), 2);
+        let asked = Instant::now();
+        stream.restart();
+        assert_eq!(next(&mut events).await, StreamEvent::Halted);
+        assert_eq!(peer.logins(), 4, "다시 구성 예산도 처음으로 돌아간다");
+        assert!(asked.elapsed() < fast().halt_retry_after);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_restart_asked_while_running_does_not_restart_a_later_halt() {
+        let peer = Peer::new(|conn, trnm, nth| if trnm == "REG" && (conn, nth) != (0, 1) { Reply::Code(105118) } else { Reply::Ok });
+        let timings = Timings { halt_retry_after: Duration::from_secs(60), ..fast() };
+        let (stream, mut events, _) = peer.start(timings, &[samsung()]);
+        assert!(matches!(next(&mut events).await, StreamEvent::Live { .. }));
+        stream.restart();
+        stream.set_desired(trades_only([samsung(), kospi()].into()));
+        assert!(matches!(next(&mut events).await, StreamEvent::Down { .. }));
+        assert_eq!(next(&mut events).await, StreamEvent::Halted);
+        let logins = peer.logins();
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        assert_eq!(peer.logins(), logins);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stream_halted_by_rejections_retries_by_itself_three_times_a_day() {
+        let peer = Peer::new(|_, trnm, _| if trnm == "REG" { Reply::Code(105118) } else { Reply::Ok });
+        let timings = Timings { halt_retry_after: Duration::from_secs(60), ..fast() };
+        let (_stream, mut events, _) = peer.start(timings, &[samsung()]);
+        let mut halts = Vec::new();
+        for _ in 0..4 {
+            assert_eq!(next(&mut events).await, StreamEvent::Halted);
+            halts.push(Instant::now());
+        }
+        assert!(halts.windows(2).all(|pair| pair[1] - pair[0] >= timings.halt_retry_after && pair[1] - pair[0] < timings.halt_retry_after + Duration::from_secs(1)));
+        assert_eq!(peer.logins(), 8);
+        tokio::time::sleep(Duration::from_secs(3600)).await;
+        assert_eq!(peer.logins(), 8, "하루 3번을 넘기면 스스로 다시 연결하지 않는다");
+        assert!(events.try_recv().is_err());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stream_halted_by_authentication_does_not_retry_by_itself() {
+        let peer = Peer::new(|_, trnm, _| if trnm == "LOGIN" { Reply::Code(3) } else { Reply::Ok });
+        let clock = clock();
+        let (rest, _) = rest(&clock);
+        holding_unrecorded(&rest, &clock);
+        let timings = Timings { halt_retry_after: Duration::from_secs(60), ..fast() };
+        let (_stream, mut events) = peer.start_rest(rest, clock, timings, &[samsung()]);
+        assert_eq!(next(&mut events).await, StreamEvent::Halted);
+        let logins = peer.logins();
+        tokio::time::sleep(Duration::from_secs(600)).await;
+        assert_eq!(peer.logins(), logins);
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn full_limit_removes_before_registering() {
         let peer = Peer::ok();
         let stock = |n: u32| Symbol::Stock(StockCode::parse(&format!("{n:06}")).unwrap());
@@ -1933,7 +2044,7 @@ pub(crate) mod tests {
         let clock = clock();
         let (rest, _) = rest(&clock);
         let access = rest.watch_access();
-        let session = Session { connector: Box::new(peer.clone()), rest, clock, timings: Timings { reg_spacing: Duration::ZERO, ..Timings::default() }, desired, access, events: events_tx, account: stream.account_feed(), account_wanted: stream.account_feed().wanted.subscribe(), account_registered: false, account_refused: None, registers_vi: false, budget: TokenBudget::Fresh, rebuild: ControlBudget::Fresh, dropped: Dropped::default() };
+        let session = Session { connector: Box::new(peer.clone()), rest, clock, timings: Timings { reg_spacing: Duration::ZERO, ..Timings::default() }, desired, access, events: events_tx, account: stream.account_feed(), account_wanted: stream.account_feed().wanted.subscribe(), account_registered: false, account_refused: None, registers_vi: false, budget: TokenBudget::Fresh, rebuild: ControlBudget::Fresh, dropped: Dropped::default(), restart: Restart::new().1, auto_retries: AutoRetries::default() };
         let sender = session.events.clone();
         stream.set_desired(trades_only([samsung()].into()));
         tokio::spawn(session.run());

@@ -9,7 +9,7 @@ use super::notice::{KisNotices, NoticeClaim};
 use super::stream::{Connector, KIS_REALTIME_LIMIT, KisStream, RealFrame, StreamEvent as SessionEvent, StreamStatus, Subscription};
 use crate::clock::Clock;
 use crate::market_source::stream::{
-    BOOK_DEPTH, BookLevel, BookSnapshot, BrokerEntry, BrokerSnapshot, DayTotals, DesiredFeeds, Exchange, ExpectedTrade, MarketStream, RealProgramTrade, RealTick, SeatRules, StreamEvent, StreamKind,
+    BOOK_DEPTH, BookLevel, BookSnapshot, BrokerEntry, BrokerSnapshot, DayTotals, DesiredFeeds, Exchange, ExpectedTrade, MarketStream, RealProgramTrade, RealTick, Restart, SeatRules, StreamEvent, StreamKind,
     TradeSide,
 };
 use crate::market_source::vi::{ViReading, ViSignal, ViTurn};
@@ -59,6 +59,7 @@ pub struct KisMarketStream {
     venue: watch::Sender<Venue>,
     status: watch::Receiver<StreamStatus>,
     seats: Arc<KisSeats>,
+    restart: Restart,
     _claim: Option<NoticeClaim>,
 }
 
@@ -74,6 +75,7 @@ impl KisMarketStream {
         let (venue, venue_rx) = watch::channel(Venue::Combined);
         let (out, out_rx) = mpsc::channel(OUT_BUFFER);
         let status = session.watch_status();
+        let restart = session.restart_handle();
         let bridge = Bridge {
             status: session.watch_status(),
             session,
@@ -94,7 +96,7 @@ impl KisMarketStream {
             vi: ViReadings::default(),
         };
         tokio::spawn(bridge.run());
-        (KisMarketStream { desired, venue, status, seats, _claim: claim }, out_rx)
+        (KisMarketStream { desired, venue, status, seats, restart, _claim: claim }, out_rx)
     }
 
     pub fn status(&self) -> StreamStatus {
@@ -128,6 +130,10 @@ impl MarketStream for KisMarketStream {
 
     fn set_venue(&self, venue: Venue) {
         self.venue.send_if_modified(|current| std::mem::replace(current, venue) != venue);
+    }
+
+    fn restart(&self) {
+        self.restart.request();
     }
 }
 
@@ -433,7 +439,10 @@ impl Bridge {
                 self.open = true;
                 self.send(StreamEvent::Live { since: self.clock.now() }).await
             }
-            StreamStatus::Halted => self.send(StreamEvent::Halted).await,
+            StreamStatus::Halted => {
+                self.open = false;
+                self.send(StreamEvent::Halted).await
+            }
             _ => true,
         }
     }
