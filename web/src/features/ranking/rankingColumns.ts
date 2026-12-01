@@ -1,6 +1,7 @@
 import type { Ranking } from "../../api/generated/Ranking";
 import type { RankingFigures } from "../../api/generated/RankingFigures";
 import type { RankingRow } from "../../api/generated/RankingRow";
+import { fitByPriority } from "../list/fitByPriority";
 import { LIST_COLUMN_GAP, LIST_PRICE_WIDTH, LIST_RATE_WIDTH } from "../list/listRow";
 import {
   type Cell,
@@ -148,13 +149,6 @@ export const rankingFixedWidth = PADDING_X + RANK_WIDTH + LIST_COLUMN_GAP;
 const widthOf = (columns: readonly Column[]) => columns.reduce((sum, c) => sum + LIST_COLUMN_GAP + c.width, 0);
 
 export function fitRankingColumns(kind: Ranking["kind"], columns: readonly Column[], width: number): readonly Column[] {
-  const ordered = keepOrder(kind, columns);
-  const kept: Column[] = [];
-  for (const column of ordered) {
-    const room = width - rankingFixedWidth - widthOf(kept) - LIST_COLUMN_GAP - column.width;
-    const floor = kept.length === 0 ? NAME_FLOOR : NAME_MIN;
-    if (room < floor) break;
-    kept.push(column);
-  }
-  return columns.filter((column) => kept.includes(column));
+  const nameRoom = (kept: readonly Column[]) => width - rankingFixedWidth - widthOf(kept);
+  return fitByPriority(columns, { keepOrder: keepOrder(kind, columns), fits: (kept) => nameRoom(kept) >= (kept.length === 1 ? NAME_FLOOR : NAME_MIN) });
 }

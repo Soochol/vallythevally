@@ -1,4 +1,5 @@
 import type { WatchColumn } from "../../lib/watchlist";
+import { fitByPriority } from "../list/fitByPriority";
 import { LIST_COLUMN_GAP, LIST_PRICE_WIDTH, LIST_RATE_WIDTH } from "../list/listRow";
 
 export type WatchVariant = "desktop" | "phone";
@@ -24,13 +25,5 @@ export const columnTemplate = (variant: WatchVariant, columns: readonly WatchCol
 export const fittedWidth = (columns: readonly WatchColumn[], rowFontPx: number) =>
   PADDING_X + scaled(NAME_MIN, rowFontPx) + columns.reduce((w, c) => w + LIST_COLUMN_GAP + columnWidth("desktop", c, rowFontPx), 0);
 
-export const fitColumnsAt = (rowFontPx: number) => (columns: readonly WatchColumn[], width: number): readonly WatchColumn[] => {
-  const dropOrder = [...columns].sort((a, b) => KEEP_ORDER.indexOf(b) - KEEP_ORDER.indexOf(a));
-  const dropped = new Set<WatchColumn>();
-  for (const column of dropOrder) {
-    if (dropped.size === columns.length - 1) break;
-    if (fittedWidth(columns.filter((c) => !dropped.has(c)), rowFontPx) <= width) break;
-    dropped.add(column);
-  }
-  return dropped.size === 0 ? columns : columns.filter((c) => !dropped.has(c));
-};
+export const fitColumnsAt = (rowFontPx: number) => (columns: readonly WatchColumn[], width: number): readonly WatchColumn[] =>
+  fitByPriority(columns, { keepOrder: KEEP_ORDER, fits: (kept) => fittedWidth(kept, rowFontPx) <= width, minKept: 1 });

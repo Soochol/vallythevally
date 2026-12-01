@@ -10,6 +10,7 @@ import {
 import { useUiStore } from "../../stores/ui";
 import { useWatchMicroState } from "../../stores/watchMicro";
 import { ArrowIcon, CheckIcon, SlidersIcon } from "../icons";
+import { NarrowHiddenTag } from "../list/NarrowHidden";
 import { Popover } from "../overlay/Popover";
 
 const sameColumns = (a: readonly WatchColumn[], b: readonly WatchColumn[]) =>
@@ -119,11 +120,7 @@ export function WatchColumnPicker({ hidden }: { hidden: readonly WatchColumn[] }
                     <span className={checked ? "font-[500] text-text" : "text-text-2"}>
                       {WATCH_COLUMN_LABEL[column]}
                     </span>
-                    {isHidden && (
-                      <span className="rounded-s bg-warning-soft px-1 text-xs text-warning">
-                        숨김
-                      </span>
-                    )}
+                    {isHidden && <NarrowHiddenTag />}
                   </button>
                   {checked && (
                     <span className="flex flex-none items-center gap-0.5">

@@ -312,6 +312,54 @@ export function findWindowRowFontSizeViolations(files: readonly SourceFile[]): R
   return violations;
 }
 
+const CONTAINER_QUERY = /@container\s+([\w-]+)\s*([^{]*)\{/g;
+const RANGE_FEATURE = /\(\s*(width|height)\s*(<=|>=|<|>)\s*([\d.]+)(px|[a-z%]+)\s*\)/g;
+const MIN_MAX_FEATURE = /\(\s*(min|max)-(width|height)\s*:\s*([\d.]+)(px|[a-z%]+)\s*\)/g;
+
+type QueryAxis = "width" | "height";
+interface ContainerCondition { readonly axis: QueryAxis; readonly op: "<" | "<=" | ">" | ">="; readonly value: number; readonly unit: string; readonly text: string }
+interface ContainerQuery { readonly path: string; readonly name: string; readonly conditions: readonly ContainerCondition[] }
+
+function containerQueries(files: readonly SourceFile[]): ContainerQuery[] {
+  const queries: ContainerQuery[] = [];
+  for (const file of files) {
+    if (!isStyleSheet(file.path)) continue;
+    for (const [, name, prelude] of file.text.replace(BLOCK_COMMENT, "").matchAll(CONTAINER_QUERY)) {
+      const conditions: ContainerCondition[] = [
+        ...[...prelude!.matchAll(RANGE_FEATURE)].map(([text, axis, op, value, unit]) => ({ axis: axis as QueryAxis, op: op as ContainerCondition["op"], value: Number(value), unit: unit!, text: text! })),
+        ...[...prelude!.matchAll(MIN_MAX_FEATURE)].map(([text, bound, axis, value, unit]) => ({ axis: axis as QueryAxis, op: bound === "max" ? "<=" as const : ">=" as const, value: Number(value), unit: unit!, text: text! })),
+      ];
+      queries.push({ path: file.path, name: name!, conditions });
+    }
+  }
+  return queries;
+}
+
+export interface WindowSteps { readonly width: readonly number[]; readonly height: readonly number[] }
+
+export function findWindowStepViolations(files: readonly SourceFile[], container: string, steps: WindowSteps): RuleViolation[] {
+  return containerQueries(files)
+    .filter((query) => query.name === container)
+    .flatMap((query) => query.conditions
+      .filter((condition) => condition.unit !== "px" || !steps[condition.axis].includes(condition.value))
+      .map((condition) => ({ path: query.path, rule: "창 폭·높이 단계 토큰", detail: `${container} ${condition.text}` })));
+}
+
+export interface ContainerMinSize { readonly w: number; readonly h: number }
+
+export function findUnreachableContainerQueries(files: readonly SourceFile[], minSizes: ReadonlyMap<string, ContainerMinSize>): RuleViolation[] {
+  return containerQueries(files).flatMap((query) => {
+    const min = minSizes.get(query.name);
+    if (!min) return [];
+    return query.conditions.flatMap((condition) => {
+      if (condition.unit !== "px" || condition.op === ">" || condition.op === ">=") return [];
+      const floor = condition.axis === "width" ? min.w : min.h;
+      const reachable = condition.op === "<" ? floor < condition.value : floor <= condition.value;
+      return reachable ? [] : [{ path: query.path, rule: "최소 크기에서 닿지 않는 창 규칙", detail: `${query.name} ${condition.text} · 최소 ${floor}px` }];
+    });
+  });
+}
+
 export const FORBIDDEN_SEGMENT_CLASSES: readonly string[] = ["wh-seg", "rk-kind", "od-tab"];
 const FORBIDDEN_SEGMENT_PATTERN = new RegExp(`(?:^|[^\\w-])\\.(${FORBIDDEN_SEGMENT_CLASSES.join("|")})(?![\\w-])`, "g");
 

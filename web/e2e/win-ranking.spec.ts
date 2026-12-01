@@ -535,7 +535,7 @@ test("줄은 32px 한 줄이고 종목코드 글자가 없으며 754px 높이 �
   for (const code of ["005930", "000660"]) {
     expect((await rowOf(page, code).boundingBox())!.height).toBe(32);
     expect(await rowOf(page, code).innerText()).not.toMatch(/\d{6}/);
-    await expect(rowOf(page, code).locator(".rk-name b")).toHaveAttribute("title", /^.+ \d{6}$/);
+    await expect(rowOf(page, code).locator(".rk-name b")).toHaveAttribute("title", /^[^\n]+ \d{6}(?:\n|$)/);
   }
   await expect.poll(() => visibleRows(page)).toBeGreaterThanOrEqual(17);
 });
