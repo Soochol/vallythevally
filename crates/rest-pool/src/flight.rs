@@ -51,24 +51,26 @@ where
         F: FnOnce() -> Fut,
         Fut: Future<Output = V> + Send + 'static,
     {
-        let mut landed = {
+        let (mut landed, leading) = {
             let mut running = self.running.lock().expect("합류 표 잠금");
             match running.get(&key) {
-                Some(joined) => joined.clone(),
+                Some(joined) => (joined.clone(), None),
                 None => {
                     let (result, landed) = watch::channel(None);
                     running.insert(key.clone(), landed.clone());
-                    let landing = Landing { running: self.running.clone(), key: Some(key) };
-                    let flight = start();
-                    tokio::spawn(async move {
-                        let value = flight.await;
-                        drop(landing);
-                        result.send_replace(Some(value));
-                    });
-                    landed
+                    (landed, Some(result))
                 }
             }
         };
+        if let Some(result) = leading {
+            let landing = Landing { running: self.running.clone(), key: Some(key) };
+            let flight = start();
+            tokio::spawn(async move {
+                let value = flight.await;
+                drop(landing);
+                result.send_replace(Some(value));
+            });
+        }
         let value = landed.wait_for(Option::is_some).await.map_err(|_| FlightAborted)?;
         Ok(value.clone().expect("Some을 기다렸다"))
     }
@@ -132,6 +134,22 @@ mod tests {
         assert_eq!(flights.run(1, || async { 1 }).await, Ok(1));
         assert_eq!(flights.run(1, || async { 2 }).await, Ok(2), "실패든 성공이든 끝난 결과는 붙잡아 두지 않는다");
         assert_eq!(flights.run(2, || async { 3 }).await, Ok(3));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_start_that_panics_before_its_future_exists_releases_the_key() {
+        let flights = Arc::new(SingleFlight::<u32, u32>::new());
+        let starter = flights.clone();
+        let panicked = tokio::spawn(async move {
+            starter
+                .run(1, || -> std::future::Ready<u32> { panic!("합성 시작 실패") })
+                .await
+        })
+        .await;
+        assert!(panicked.is_err());
+        assert_eq!(flights.in_flight(), 0);
+        let next = tokio::time::timeout(Duration::from_secs(1), flights.run(1, || async { 5 })).await;
+        assert_eq!(next, Ok(Ok(5)));
     }
 
     #[tokio::test(start_paused = true)]

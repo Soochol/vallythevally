@@ -307,3 +307,28 @@ async fn a_continuation_stays_on_the_lane_that_gave_its_key_and_is_lost_when_tha
     let lost = harness.pool.call_on(first.lane, &request(), &ContKey::new("next-1"), Priority::ScreenBulk).await;
     assert!(matches!(lost, Err(PoolError::LaneLost)), "{lost:?}");
 }
+
+#[tokio::test(start_paused = true)]
+async fn two_rejected_tokens_in_a_row_close_the_lane_until_a_good_token_and_do_not_halt_it() {
+    let harness = Harness::opened(2, Duration::from_secs(2), PoolSettings::default());
+    harness.kiwoom.reply(&token_of(0), Reply::TokenInvalid);
+    harness.kiwoom.reply("FAKE-TOKEN-lane-0-second", Reply::TokenInvalid);
+    let call = {
+        let pool = harness.pool.clone();
+        tokio::spawn(async move { quote(&pool).await })
+    };
+    sleep(Duration::from_millis(1000)).await;
+    write_token(harness.root.path(), 0, "FAKE-TOKEN-lane-0-second");
+    harness.pool.refresh_tokens();
+    call.await.unwrap().expect("다른 차선이 답한다");
+    assert_eq!(harness.health(0), Health::NoToken);
+
+    write_token(harness.root.path(), 0, "FAKE-TOKEN-lane-0-good");
+    harness.pool.refresh_tokens();
+    assert_eq!(harness.health(0), Health::Open);
+    let before = harness.kiwoom.sent().len();
+    for _ in 0..4 {
+        harness.call().await.unwrap();
+    }
+    assert!(harness.kiwoom.sent()[before..].iter().any(|sent| sent.token == "FAKE-TOKEN-lane-0-good"), "새 토큰으로 그 차선이 다시 답한다");
+}

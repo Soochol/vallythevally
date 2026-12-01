@@ -30,16 +30,16 @@ pub(crate) enum Outcome {
 }
 
 impl Outcome {
-    pub(crate) fn of(result: Result<(), &KiwoomError>, lane_halted: bool) -> Outcome {
+    pub(crate) fn of(result: Result<(), &KiwoomError>) -> Outcome {
         let Err(error) = result else { return Outcome::Answered };
-        if lane_halted {
-            return Outcome::Halted;
-        }
         match error {
             KiwoomError::NotConnected | KiwoomError::TokenFile(_) => Outcome::TokenLost,
             KiwoomError::Gated { until, .. } => Outcome::Gated { until: *until },
-            KiwoomError::Stopped(failure) if failure.category() == Category::AuthBlocked => Outcome::Halted,
-            KiwoomError::Stopped(_) => Outcome::PathStopped,
+            KiwoomError::Stopped(failure) => match failure.category() {
+                Category::AuthBlocked => Outcome::Halted,
+                Category::TokenInvalid => Outcome::TokenLost,
+                _ => Outcome::PathStopped,
+            },
             KiwoomError::Failed(failure) => match failure.category() {
                 Category::RateLimit => Outcome::RateLimited,
                 Category::Transient | Category::AuthIndeterminate => Outcome::Transient,
@@ -94,8 +94,10 @@ impl Breaker {
     }
 
     pub(crate) fn record(&mut self, outcome: Outcome, now: KstTime) {
-        if self.health == Health::Halted {
-            return;
+        match (self.health, outcome) {
+            (Health::Halted, _) => return,
+            (Health::NoToken, outcome) if outcome != Outcome::Halted => return,
+            _ => {}
         }
         let cool = |from: KstTime| Health::Cooling { until: from.plus_secs(COOL_DOWN_SECS) };
         match outcome {
@@ -204,6 +206,19 @@ mod tests {
         breaker.record(Outcome::Answered, at(1));
         assert_eq!(breaker.health(), Health::Halted);
         assert!(!breaker.admits(at(10_000), 0));
+    }
+
+    #[test]
+    fn a_late_answer_from_a_request_sent_before_the_token_vanished_keeps_the_lane_closed() {
+        let mut breaker = open();
+        breaker.token_present(false);
+        for outcome in [Outcome::Answered, Outcome::Gated { until: at(5) }, Outcome::Transient, Outcome::Transient, Outcome::Transient] {
+            breaker.record(outcome, at(1));
+        }
+        assert_eq!(breaker.health(), Health::NoToken);
+        assert!(!breaker.admits(at(1_000), 0));
+        breaker.record(Outcome::Halted, at(2));
+        assert_eq!(breaker.health(), Health::Halted);
     }
 
     #[test]

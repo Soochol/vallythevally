@@ -4,9 +4,9 @@ use std::sync::{Arc, Mutex};
 use domain::KstTime;
 use server::api::KiwoomEnvironment;
 use server::clock::Clock;
-use server::kiwoom::auth::KiwoomAuth;
+use server::kiwoom::auth::{AuthError, KiwoomAuth, TokenGen};
 use server::kiwoom::rest::KiwoomRest;
-use server::kiwoom::token_watch::{TokenChange, TokenFileWatch};
+use server::kiwoom::token_watch::{FileToken, TokenChange, TokenFileWatch};
 use server::kiwoom::transport::Transport;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,7 +42,7 @@ impl Lane {
         let polled = source.watch.poll();
         let present = match polled {
             Ok(TokenChange::Unchanged) => return None,
-            Ok(TokenChange::Replaced(Some(token))) if token.usable_at(now) => match token.adopt(self.rest.auth(), now) {
+            Ok(TokenChange::Replaced(Some(token))) if token.usable_at(now) => match self.adopt(&token, now) {
                 Ok(_) => true,
                 Err(error) => {
                     tracing::warn!(lane = %self.name, ?error, "토큰 파일의 토큰을 쓰지 못해 차선을 닫습니다");
@@ -65,6 +65,11 @@ impl Lane {
             self.forget_token(now);
         }
         Some(present)
+    }
+
+    fn adopt(&self, token: &FileToken, now: KstTime) -> Result<TokenGen, AuthError> {
+        self.rest.auth().release_key_rejection();
+        token.adopt(self.rest.auth(), now)
     }
 
     fn forget_token(&self, now: KstTime) {

@@ -150,7 +150,7 @@ impl RestPool {
     async fn send<R: MarketRequest>(&self, reservation: Reservation<'_>, req: &R, cont: Option<&ContKey>, priority: Priority) -> Sent<Page<R::Response>> {
         let lane = &self.lanes[reservation.index];
         let result = lane.rest.call(req, cont, priority, MergeScope::default()).await;
-        let outcome = Outcome::of(result.as_ref().map(|_| ()), lane.rest.halted().is_some());
+        let outcome = Outcome::of(result.as_ref().map(|_| ()));
         self.lock().states[reservation.index].breaker.record(outcome, self.clock.now());
         let id = LaneId(reservation.index);
         drop(reservation);
