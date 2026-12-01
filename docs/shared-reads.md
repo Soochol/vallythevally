@@ -6,6 +6,7 @@
 
 - **크레이트 `crates/shared-reads`**: HTTP 핸들러와 자기 상태(`Reads`)를 가진다. 상태는 공용 자료 판(`SharedData`), 종목 사전(`SymbolDirectory`), 읽기 전용 재무 저장소(`Financials`)뿐이다. 기존 서버의 `AppState`를 쓰지 않는다.
 - **공용 자료만 읽는 계산**은 서버 크레이트의 `server::shared_reads`에 둔다. 순위(`find_ranking`, `SharedRanking::present`), 시장 개요 칸(`overview_*`), 종목 검색·조회(`search_in`, `symbol_in`)다. 기존 서버의 운영자·공개 리스너 핸들러도 공용 자료 모드에서 같은 함수를 부른다. 그래서 두 길의 응답이 같다. 형식 타입이 서버 크레이트(`server::shared_data`)에 있고 수집기도 그 타입으로 쓰기 때문이다.
+- **읽는 판**은 이 경로들이 쓰는 것뿐이다(순위, 장중 테마, VI 발동, 시장 개요, 종목 사전). 시세 스냅샷·1분봉·장중 표본은 읽지 않는다(`SharedData::poll_reads`).
 - **종목 사전**은 수집기의 공용 자료 `symbols`([종목 사전](collector-shared-data.md#종목-사전-symbols))로 만든다. 판이 바뀌면 사전을 바꾼다. 파일이 아직 없으면 사전이 필요한 경로는 `404 not_prepared`다.
 
 ## `api`에 붙이기
@@ -14,7 +15,10 @@
 - `TIKK_API_SHARED_POLL_MILLIS`: 폴링 간격. 기본 1000, 1 이상.
 - `TIKK_API_FINANCIAL_DB`(절대 경로, 선택): 재무 읽기 경로를 켠다. `TIKK_API_SHARED_DIR` 없이 주면 설정 오류다.
 - 모든 경로는 `api` 세션이 있어야 한다. 세션이 없으면 `api`의 `401`이다.
-- 응답과 오류 모양은 기존 서버와 같다(`{"error": {"code", ...}}`). 웹 창은 지금의 상대 경로(`/api/...`)를 그대로 쓴다.
+- 응답과 오류 모양은 기존 서버와 같다(`{"error": {"code", ...}}`). 본문이 넘치면 `413 payload_too_large`, 없는 요청 방식은 `405 method_not_allowed`다. 응답에는 `Cache-Control: no-store`가 붙는다. 웹 창은 지금의 상대 경로(`/api/...`)를 그대로 쓴다.
+- 종목 코드가 형식에 맞지 않으면 사전을 기다리지 않고 바로 `400`이다(기존 서버도 같다).
+- 재무 경로는 종목 사전이 아직 없으면 `404 not_prepared`다(기존 서버는 `kiwoom_unavailable`).
+- `api`가 `server` 크레이트(`default-features = false`)에 의존하므로, 수집기처럼 실행 때 `libduckdb.so`가 있어야 한다. 배포 절차(PR 15)에 넣는다.
 
 ## 경로
 

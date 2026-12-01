@@ -8,10 +8,18 @@ use crate::{api::{ApiErrorCode, FinancialPeriod, FinancialsPage}, http::ApiFailu
 use super::{Financials, company_records::ReadSnapshot, response::FinancialSourceResponse};
 
 #[derive(Clone)]
-struct RouteState { service: Arc<Financials>, symbols: Arc<SymbolDirectory> }
+struct RouteState { service: Arc<Financials>, symbols: Arc<SymbolDirectory>, missing_directory: fn() -> ApiFailure }
+
+fn directory_loading() -> ApiFailure {
+    ApiFailure::new(ApiErrorCode::KiwoomUnavailable, "종목 목록을 아직 받지 못했습니다")
+}
 
 pub fn routes(service: Arc<Financials>, symbols: Arc<SymbolDirectory>) -> Router {
-    Router::new().route("/api/symbols/{code}/financial-source", get(open)).route("/api/symbols/{code}/financials", get(indicators)).method_not_allowed_fallback(|| async { ApiFailure::new(ApiErrorCode::MethodNotAllowed, "지원하지 않는 요청 방식입니다") }).with_state(RouteState { service, symbols })
+    routes_with(service, symbols, directory_loading)
+}
+
+pub fn routes_with(service: Arc<Financials>, symbols: Arc<SymbolDirectory>, missing_directory: fn() -> ApiFailure) -> Router {
+    Router::new().route("/api/symbols/{code}/financial-source", get(open)).route("/api/symbols/{code}/financials", get(indicators)).method_not_allowed_fallback(|| async { ApiFailure::new(ApiErrorCode::MethodNotAllowed, "지원하지 않는 요청 방식입니다") }).with_state(RouteState { service, symbols, missing_directory })
 }
 
 async fn open(State(state): State<RouteState>, Path(code): Path<String>) -> Result<Json<FinancialSourceResponse>, ApiFailure> {
@@ -20,7 +28,7 @@ async fn open(State(state): State<RouteState>, Path(code): Path<String>) -> Resu
 
 async fn snapshot(state: RouteState, code: String) -> Result<ReadSnapshot, ApiFailure> {
     let symbol = Symbol::parse(&code).map_err(|_| ApiFailure::bad_request("종목코드를 확인하세요"))?;
-    let directory = state.symbols.updates().borrow().clone().ok_or_else(|| ApiFailure::new(ApiErrorCode::KiwoomUnavailable, "종목 목록을 아직 받지 못했습니다"))?;
+    let directory = state.symbols.updates().borrow().clone().ok_or_else(state.missing_directory)?;
     let info = directory.get(symbol).ok_or_else(|| ApiFailure::new(ApiErrorCode::UnknownSymbol, "없는 종목입니다"))?;
     if !matches!(info.kind, SymbolKind::Common | SymbolKind::Preferred) {
         return Ok(ReadSnapshot::unsupported_product());

@@ -13,6 +13,11 @@ fn listed(code: &str, name: &str) -> ListedRow {
     ListedRow { code: code.into(), name: name.into(), market_code: "0".into(), company_class_name: String::new(), nxt_enable: "Y".into(), reg_day: "19750611".into(), audit_info: "정상".into(), list_count: "1000".into() }
 }
 
+async fn found_headers_no_store(browser: &mut common::Browser, base: &str) -> Option<String> {
+    let response = browser.get(&format!("{base}/api/symbols/005930")).await;
+    response.headers().get("cache-control").and_then(|value| value.to_str().ok()).map(str::to_owned)
+}
+
 #[tokio::test]
 async fn shared_reads_answer_only_a_signed_in_session_and_keep_the_legacy_error_shape() {
     let dir = tempfile::Builder::new().prefix("api-shared-reads").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
@@ -34,6 +39,11 @@ async fn shared_reads_answer_only_a_signed_in_session_and_keep_the_legacy_error_
     assert_eq!(body["name"], "삼성전자");
     let unknown: serde_json::Value = alice.get(&format!("{}/api/symbols/999999", harness.base)).await.json().await.unwrap();
     assert_eq!(unknown["error"]["code"], "unknown_symbol");
+    assert_eq!(found_headers_no_store(&mut alice, &harness.base).await, Some("no-store".to_owned()));
+    let wrong_method = alice.get(&format!("{}/api/rankings", harness.base)).await;
+    assert_eq!(wrong_method.status(), 405);
+    let wrong_method: serde_json::Value = wrong_method.json().await.unwrap();
+    assert_eq!(wrong_method["error"]["code"], "method_not_allowed");
     assert_eq!(alice.get(&format!("{}/api/screener/status", harness.base)).await.status(), 404);
     assert_eq!(alice.get(&format!("{}/v1/session", harness.base)).await.status(), 200);
 }

@@ -256,6 +256,22 @@ impl SharedData {
         }
     }
 
+    pub async fn poll_reads(self: &Arc<Self>, dir: &std::path::Path) {
+        let data = self.clone();
+        let dir = dir.to_owned();
+        if let Err(e) = tokio::task::spawn_blocking(move || {
+            data.rankings.poll(&dir);
+            data.intraday_themes.poll(&dir);
+            data.vi_events.poll(&dir);
+            data.market_overview.poll(&dir);
+            data.symbols.poll(&dir);
+        })
+        .await
+        {
+            tracing::error!(error = %e, "공용 자료 읽기 작업이 멈췄습니다");
+        }
+    }
+
     pub fn error_count(&self, kind: DataKind) -> u64 {
         match kind {
             DataKind::Probe => self.probe.errors() + self.probe_feed.errors(),

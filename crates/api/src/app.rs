@@ -70,7 +70,7 @@ pub fn router_with_reads(config: ApiConfig, store: Store, signer: TicketSigner, 
         .layer(axum::middleware::map_response(no_store))
         .with_state(state);
     match signed_in_reads {
-        Some(reads) => reads.merge(app),
+        Some(reads) => reads.method_not_allowed_fallback(|| async { server::shared_reads::method_not_allowed() }).layer(axum::middleware::map_response(no_store)).merge(app),
         None => app,
     }
 }

@@ -92,6 +92,7 @@ async fn symbols_come_from_the_collector_dictionary_and_are_not_prepared_before_
     let h = Harness::start();
     h.refresh().await;
     assert!(not_prepared(&h.get("/api/symbols/005930").await));
+    assert_eq!(h.get("/api/symbols/bad").await.1["error"]["code"], "bad_request");
     assert!(not_prepared(&h.get("/api/symbols?q=%EC%82%BC%EC%84%B1").await));
     write_symbols(h.shared());
     h.refresh().await;
@@ -136,7 +137,8 @@ async fn a_prepared_ranking_is_answered_from_the_board_and_anything_else_is_not_
     let gainers = Ranking::Gainers { market: RankingMarket::All, venue: Venue::Combined, include_limit: true, min_trade_amount: server::api::MinTradeAmount::Any, excludes: KEEP_ALL, exclude_managed: false };
     assert!(not_prepared(&h.rank(gainers, 1).await));
     let oversized = Request::post("/api/rankings").header("content-type", "application/json").body(Body::from(" ".repeat(shared_reads::RANKING_BODY_LIMIT + 1))).unwrap();
-    assert_eq!(h.send(oversized).await.0, 413);
+    let (status, body) = h.send(oversized).await;
+    assert_eq!((status, body["error"]["code"].as_str()), (413, Some("payload_too_large")), "{body}");
     assert_eq!(h.send(Request::post("/api/rankings").body(Body::from("{")).unwrap()).await.0, 400);
 }
 
@@ -177,3 +179,26 @@ async fn only_the_shared_read_routes_exist() {
         assert_eq!(h.get(path).await.0, 404, "{path}");
     }
 }
+
+#[tokio::test]
+async fn financial_reads_are_not_prepared_until_the_symbol_dictionary_arrives() {
+    let dir = tempfile::Builder::new().prefix("shared-reads").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let config = ReadsConfig { shared_dir: dir.path().to_owned(), poll: Duration::from_secs(1), financial_db: Some(dir.path().join("financials.db")) };
+    let reads = Reads::new(&config, Clock::frozen(KstTime::from_kst_civil(KstDate::parse_yyyymmdd(DAY).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap())));
+    reads.refresh(dir.path()).await;
+    let h = Harness { app: reads.router(), reads, dir };
+    assert!(not_prepared(&h.get("/api/symbols/005930/financials?period=Y").await));
+    assert!(not_prepared(&h.get("/api/symbols/005930/financial-source").await));
+}
+
+#[tokio::test]
+async fn only_the_kinds_it_serves_are_read_into_memory() {
+    let h = Harness::start();
+    let snapshot: server::shared_data::SnapshotBody = serde_json::from_value(json!({"closing": false, "requested": 0, "missing": 0, "stocks": [], "indices": []})).unwrap();
+    write_snapshot_at(data_path(h.shared(), DataKind::SnapshotCombined, DAY, "json"), header(DataKind::SnapshotCombined), snapshot).unwrap();
+    write_symbols(h.shared());
+    h.refresh().await;
+    assert!(h.reads.shared().snapshot_combined.current().is_none());
+    assert!(h.reads.shared().symbols.current().is_some());
+}
+

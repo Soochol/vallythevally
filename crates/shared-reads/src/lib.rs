@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::Router;
-use axum::body::Bytes;
+use axum::body::{Body, to_bytes};
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, post};
@@ -54,7 +54,7 @@ impl Reads {
     }
 
     pub async fn refresh(&self, dir: &std::path::Path) {
-        self.shared.poll_once(dir).await;
+        self.shared.poll_reads(dir).await;
         self.sync_symbols();
     }
 
@@ -70,6 +70,10 @@ impl Reads {
         *loaded = Some(current);
     }
 
+    pub fn shared(&self) -> &SharedData {
+        &self.shared
+    }
+
     fn directory(&self) -> Result<Arc<Directory>, ReadFailure> {
         self.symbols.updates().borrow().clone().ok_or_else(|| reads::not_prepared("수집기가 아직 종목 사전을 만들지 않았습니다"))
     }
@@ -78,7 +82,7 @@ impl Reads {
         let mut router = Router::new()
             .route("/api/symbols", get(search))
             .route("/api/symbols/{code}", get(symbol))
-            .route("/api/rankings", post(rankings).layer(DefaultBodyLimit::max(RANKING_BODY_LIMIT)))
+            .route("/api/rankings", post(rankings).layer(DefaultBodyLimit::disable()))
             .route("/api/market-overview/index", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_index(&r.shared, &q) }))
             .route("/api/market-overview/sectors", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_sectors(&r.shared, &q) }))
             .route("/api/market-overview/flow", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_flow(&r.shared, &q) }))
@@ -88,7 +92,7 @@ impl Reads {
             .route("/api/market-overview/vi", get(vi))
             .with_state(self.clone());
         if let Some(financials) = &self.financials {
-            router = router.merge(server::financials::routes(financials.clone(), self.symbols.clone()));
+            router = router.merge(server::financials::routes_with(financials.clone(), self.symbols.clone(), || reads::not_prepared("수집기가 아직 종목 사전을 만들지 않았습니다")));
         }
         router
     }
@@ -105,11 +109,16 @@ async fn search(State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, Str
 }
 
 async fn symbol(State(r): State<Arc<Reads>>, Path(code): Path<String>) -> Result<Json<server::api::SymbolInfo>, ReadFailure> {
+    let symbol = reads::parse_symbol(&code)?;
     let directory: Arc<Directory> = r.directory()?;
-    reads::symbol_in(directory.as_ref(), &code).map(Json)
+    reads::symbol_in(directory.as_ref(), symbol, &code).map(Json)
 }
 
-async fn rankings(State(r): State<Arc<Reads>>, body: Bytes) -> Response {
+async fn rankings(State(r): State<Arc<Reads>>, body: Body) -> Response {
+    let body = match to_bytes(body, RANKING_BODY_LIMIT).await {
+        Ok(body) => body,
+        Err(_) => return reads::too_large(RANKING_BODY_LIMIT).into_response(),
+    };
     let request: RankingRequest = match serde_json::from_slice(&body) {
         Ok(request) => request,
         Err(error) => return reads::invalid(format!("순위 요청 본문을 읽지 못했습니다: {error}")).into_response(),

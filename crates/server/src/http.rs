@@ -354,8 +354,11 @@ pub fn search_in(dir: &crate::symbols::Directory, query: &str, filter: SearchFil
     dir.search(query, filter).iter().map(api::SymbolInfo::from).collect()
 }
 
-pub fn symbol_in(dir: &crate::symbols::Directory, code: &str) -> Result<api::SymbolInfo, ApiFailure> {
-    let symbol = Symbol::parse(code).map_err(|e| ApiFailure::bad_request(e.to_string()))?;
+pub fn parse_symbol(code: &str) -> Result<Symbol, ApiFailure> {
+    Symbol::parse(code).map_err(|e| ApiFailure::bad_request(e.to_string()))
+}
+
+pub fn symbol_in(dir: &crate::symbols::Directory, symbol: Symbol, code: &str) -> Result<api::SymbolInfo, ApiFailure> {
     dir.get(symbol).map(api::SymbolInfo::from).ok_or_else(|| ApiFailure::new(api::ApiErrorCode::UnknownSymbol, format!("없는 종목입니다: {code}")))
 }
 
@@ -370,8 +373,9 @@ pub(crate) async fn search(State(st): State<Arc<AppState>>, Query(q): Query<Hash
 }
 
 pub(crate) async fn symbol(State(st): State<Arc<AppState>>, Path(code): Path<String>) -> Result<Json<api::SymbolInfo>, ApiFailure> {
+    let symbol = parse_symbol(&code)?;
     let dir = symbol_list(&st).await?;
-    symbol_in(&dir, &code).map(Json)
+    symbol_in(&dir, symbol, &code).map(Json)
 }
 
 async fn fundamentals(State(st): State<Arc<AppState>>, Path(code): Path<String>) -> Result<Json<api::Fundamentals>, ApiFailure> {
@@ -1223,6 +1227,14 @@ mod tests {
         let (s, v) = json(&f.app, "/api/symbols/000660").await;
         assert_eq!((s, v["error"]["code"].as_str()), (StatusCode::NOT_FOUND, Some("unknown_symbol")));
         assert_eq!(json(&f.app, "/api/symbols/bad").await.0, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_malformed_code_is_refused_before_waiting_for_the_symbol_list() {
+        let f = fixture(false, false).await;
+        let started = tokio::time::Instant::now();
+        assert_eq!(json(&f.app, "/api/symbols/bad").await.0, StatusCode::BAD_REQUEST);
+        assert!(started.elapsed() < std::time::Duration::from_secs(1), "{:?}", started.elapsed());
     }
 
     #[tokio::test(start_paused = true)]

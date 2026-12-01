@@ -3,12 +3,23 @@ use std::sync::Mutex;
 use domain::{KstTime, TimeOfDay};
 use serde_json::Value;
 use server::kiwoom::rest::Priority;
-use server::shared_data::{Broker, DataKind, Header, SNAPSHOT_EXTENSION, SourceKey, SymbolsBody, data_path, write_snapshot};
+use server::shared_data::{Board, Broker, DataKind, Header, SNAPSHOT_EXTENSION, SourceKey, SymbolsBody, data_path, write_snapshot};
 use server::symbols::fetch_listing_rows;
 
 use super::job::{JobCall, JobError, JobFuture, JobWindow, Market, SharedJob};
 
 const RETRY_SECS: i64 = 300;
+const MAX_SHRINK_PERCENT: usize = 3;
+
+fn shrank_too_much(previous_count: usize, count: usize) -> bool {
+    previous_count.saturating_sub(count) * 100 > previous_count * MAX_SHRINK_PERCENT
+}
+
+fn previous_count(shared_dir: &std::path::Path) -> Option<usize> {
+    let board = Board::<SymbolsBody>::new(DataKind::Symbols);
+    board.poll(shared_dir);
+    board.current().map(|loaded| loaded.body.rows.len())
+}
 const LISTING_AT: TimeOfDay = match TimeOfDay::hms(7, 30, 0) {
     Some(time) => time,
     None => unreachable!(),
@@ -63,12 +74,17 @@ impl SharedJob for SymbolsJob {
             if self.waiting_for_retry(now) {
                 return Ok(());
             }
+            let refuse = |reason: String| {
+                self.retry_after(Some(KstTime::from_unix(now.unix() + RETRY_SECS)));
+                Err(JobError(reason))
+            };
             let pages = match fetch_listing_rows(rest, Priority::Background).await {
-                Ok(pages) if !pages.rows.is_empty() => pages,
-                Ok(_) => {
-                    self.retry_after(Some(KstTime::from_unix(now.unix() + RETRY_SECS)));
-                    return Err(JobError("키움 종목 목록이 비어 있습니다".to_owned()));
-                }
+                Ok(pages) if pages.rows.is_empty() => return refuse("키움 종목 목록이 비어 있습니다".to_owned()),
+                Ok(pages) if pages.stopped_at_page_limit_with_pages_left => return refuse(format!("키움 종목 목록이 쪽 한도에서 잘렸습니다({}행)", pages.rows.len())),
+                Ok(pages) => match previous_count(call.shared_dir) {
+                    Some(previous) if shrank_too_much(previous, pages.rows.len()) => return refuse(format!("키움 종목 목록이 이전 {previous}행에서 {}행으로 크게 줄었습니다", pages.rows.len())),
+                    _ => pages,
+                },
                 Err(error) => {
                     self.retry_after(Some(KstTime::from_unix(now.unix() + RETRY_SECS)));
                     return Err(JobError(format!("키움 종목 목록을 받지 못했습니다: {error}")));

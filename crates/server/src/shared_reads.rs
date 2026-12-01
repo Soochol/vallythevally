@@ -9,7 +9,7 @@ use crate::market_overview::{MarketOverviewFlowCard, MarketOverviewIndexCard, Ma
 use crate::shared_data::SharedData;
 use crate::symbols::Directory;
 
-pub use crate::http::{ApiFailure as ReadFailure, search_filter, search_in, symbol_in};
+pub use crate::http::{ApiFailure as ReadFailure, parse_symbol, search_filter, search_in, symbol_in};
 pub use crate::rankings::{SharedRanking, find_shared as find_ranking};
 
 pub fn overview_index(shared: &SharedData, query: &HashMap<String, String>) -> Result<Json<MarketOverviewIndexCard>, ApiFailure> {
@@ -47,6 +47,14 @@ pub fn overview_vi(shared: &SharedData, directory: Option<&Directory>, query: &H
 
 pub fn not_prepared(message: impl Into<String>) -> ApiFailure {
     ApiFailure::new(crate::api::ApiErrorCode::NotPrepared, message)
+}
+
+pub fn method_not_allowed() -> ApiFailure {
+    ApiFailure::new(crate::api::ApiErrorCode::MethodNotAllowed, "지원하지 않는 요청 방식입니다")
+}
+
+pub fn too_large(limit: usize) -> ApiFailure {
+    ApiFailure::new(crate::api::ApiErrorCode::PayloadTooLarge, format!("요청 본문이 {limit}바이트를 넘습니다"))
 }
 
 pub fn invalid(message: impl Into<String>) -> ApiFailure {
