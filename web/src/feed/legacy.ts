@@ -8,7 +8,7 @@ import type { BookState } from "../api/generated/contract/BookState";
 import type { FeedRejectReason } from "../api/generated/contract/FeedRejectReason";
 import type { TradePrint } from "../api/generated/contract/TradePrint";
 import type { SubErrorCode } from "../api/generated/SubErrorCode";
-import type { SeriesKey } from "../api/bars";
+import { fetchBarsPage, type SeriesKey } from "../api/bars";
 import type { FeedEvent, FeedRequest, SubEvent } from "../api/socket";
 import type { HubFeed } from "./client";
 import type { HubEvent, StreamRef } from "./protocol";
@@ -201,25 +201,194 @@ export class HubBarEvents {
   }
 }
 
+export type DayPeriod = "D" | "W" | "M" | "Q" | "Y";
+
+const DAY_PERIODS: ReadonlySet<Period> = new Set<Period>(["D", "W", "M", "Q", "Y"]);
+
+export const isDayPeriod = (period: Period): period is DayPeriod => DAY_PERIODS.has(period);
+
+const KST_OFFSET_MS = 9 * 3_600_000;
+const DAY_MS = 86_400_000;
+
+const kstDayIndex = (atMs: number): number => Math.floor((atMs + KST_OFFSET_MS) / DAY_MS);
+
+export function periodStartMs(period: DayPeriod, atMs: number): number {
+  const day = kstDayIndex(atMs);
+  const civil = new Date(day * DAY_MS);
+  const year = civil.getUTCFullYear();
+  const month = civil.getUTCMonth();
+  const startDay = (() => {
+    switch (period) {
+      case "D":
+        return day;
+      case "W":
+        return day - ((day + 3) % 7);
+      case "M":
+        return Date.UTC(year, month, 1) / DAY_MS;
+      case "Q":
+        return Date.UTC(year, month - (month % 3), 1) / DAY_MS;
+      case "Y":
+        return Date.UTC(year, 0, 1) / DAY_MS;
+    }
+  })();
+  return startDay * DAY_MS - KST_OFFSET_MS;
+}
+
+export type FetchSeed = (key: SeriesKey) => Promise<Bar | null>;
+
+export const fetchCurrentBar: FetchSeed = async (key) => (await fetchBarsPage({ ...key, limit: 1 })).current;
+
+const SEED_RETRY_MS = 30_000;
+
+interface Seed {
+  readonly anchorMs: number;
+  readonly bar: Bar | null;
+}
+
+function joined(period: DayPeriod, seed: Seed, minutes: readonly MinuteBar[]): Bar | null {
+  const inside = [...minutes].sort((a, b) => a.startMs - b.startMs);
+  const first = inside[0];
+  const last = inside.at(-1);
+  const base = seed.bar;
+  if (!base && (!first || !last)) return null;
+  const highs = inside.map((bar) => bar.high);
+  const lows = inside.map((bar) => bar.low);
+  return {
+    t: seconds(periodStartMs(period, seed.anchorMs)),
+    o: base?.o ?? first!.open,
+    h: Math.max(...(base ? [base.h] : []), ...highs),
+    l: Math.min(...(base ? [base.l] : []), ...lows),
+    c: last?.close ?? base!.c,
+    v: (base?.v ?? 0) + inside.reduce((sum, bar) => sum + bar.volume, 0),
+  };
+}
+
+const sameBar = (a: Bar | null, b: Bar | null): boolean => a === b || (a !== null && b !== null && a.t === b.t && a.o === b.o && a.h === b.h && a.l === b.l && a.c === b.c && a.v === b.v);
+
+export class HubPeriodEvents {
+  private seed: Seed | null = null;
+  private fetching = false;
+  private retryAtMs = 0;
+  private subscribed = false;
+  private closed = false;
+  private sent: Bar | null = null;
+  private store: MinuteStore | null = null;
+  private readonly minutes = new Map<number, MinuteBar>();
+
+  constructor(
+    private readonly sub: string,
+    private readonly key: SeriesKey & { period: DayPeriod },
+    private readonly deliver: (event: SubEvent) => void,
+    private readonly fetchSeed: FetchSeed,
+    private readonly now: () => number,
+  ) {}
+
+  rejected(reason: FeedRejectReason): void {
+    this.deliver({ type: "sub_error", sub: this.sub, code: rejectCode(reason) });
+  }
+
+  close(): void {
+    this.closed = true;
+  }
+
+  update(store: MinuteStore, change: MinuteChange): void {
+    this.store = store;
+    if (change === "restart") this.restart();
+    const seed = this.seed;
+    if (seed === null) return this.requestSeed();
+    if (store.coveredFromMs === null) return;
+    if (store.coveredFromMs > seed.anchorMs) {
+      this.restart();
+      return this.requestSeed();
+    }
+    const anchorMinute = seed.anchorMs - (seed.anchorMs % 60_000);
+    for (const bar of store.minutes.values()) if (bar.startMs >= anchorMinute) this.minutes.set(bar.startMs, bar);
+    this.rollDays();
+    const bar = joined(this.key.period, this.seed!, [...this.minutes.values()]);
+    if (!this.subscribed) {
+      this.subscribed = true;
+      this.sent = bar;
+      this.deliver({ type: "subscribed", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, current: bar });
+      return;
+    }
+    if (bar && !sameBar(bar, this.sent)) {
+      this.sent = bar;
+      this.deliver({ type: "bar", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, bar });
+    }
+  }
+
+  private rollDays(): void {
+    let seed = this.seed!;
+    for (;;) {
+      const seedDay = kstDayIndex(seed.anchorMs);
+      const later = [...this.minutes.keys()].filter((start) => kstDayIndex(start) > seedDay);
+      if (later.length === 0) break;
+      const nextDayMs = (seedDay + 1) * DAY_MS - KST_OFFSET_MS;
+      const finished = joined(this.key.period, seed, [...this.minutes.values()].filter((bar) => bar.startMs < nextDayMs));
+      for (const start of [...this.minutes.keys()]) if (start < nextDayMs) this.minutes.delete(start);
+      const samePeriod = periodStartMs(this.key.period, nextDayMs) === periodStartMs(this.key.period, seed.anchorMs);
+      if (!samePeriod && finished) {
+        this.deliver({ type: "confirmed", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, bar: finished });
+        this.sent = null;
+      }
+      seed = { anchorMs: nextDayMs, bar: samePeriod ? finished : null };
+    }
+    this.seed = seed;
+  }
+
+  private restart(): void {
+    if (this.subscribed) this.deliver({ type: "resync" });
+    this.subscribed = false;
+    this.seed = null;
+    this.sent = null;
+    this.minutes.clear();
+  }
+
+  private requestSeed(): void {
+    const startedAtMs = this.now();
+    if (this.fetching || this.closed || startedAtMs < this.retryAtMs) return;
+    this.fetching = true;
+    this.fetchSeed(this.key).then(
+      (bar) => {
+        this.fetching = false;
+        if (this.closed) return;
+        const fresh = bar !== null && bar.t * 1000 === periodStartMs(this.key.period, startedAtMs);
+        this.seed = { anchorMs: startedAtMs, bar: fresh ? bar : null };
+        if (this.store) this.update(this.store, "data");
+      },
+      () => {
+        this.fetching = false;
+        this.retryAtMs = startedAtMs + SEED_RETRY_MS;
+      },
+    );
+  }
+}
+
+interface BarView {
+  update(store: MinuteStore, change: MinuteChange): void;
+  rejected(reason: FeedRejectReason): void;
+  close?(): void;
+}
+
 interface SharedMinutes {
   readonly store: MinuteStore;
-  readonly views: Set<HubBarEvents>;
+  readonly views: Set<BarView>;
   readonly stop: () => void;
 }
 
-export function hubBarRoute(feed: HubFeed): BarRoute {
+export function hubBarRoute(feed: HubFeed, fetchSeed: FetchSeed = fetchCurrentBar, now: () => number = Date.now): BarRoute {
   const shared = new Map<string, SharedMinutes>();
   return {
-    handles: (key) => key.venue === "combined" && periodMinutes(key.period) !== null,
+    handles: (key) => key.venue === "combined" && (periodMinutes(key.period) !== null || isDayPeriod(key.period)),
     subscribe: (key, sub, handler) => {
       const minutes = periodMinutes(key.period);
-      if (minutes === null || key.venue !== "combined") throw new Error(`시세 허브는 ${key.venue ?? "지수"} ${key.period} 봉을 싣지 않는다`);
+      if ((minutes === null && !isDayPeriod(key.period)) || key.venue !== "combined") throw new Error(`시세 허브는 ${key.venue ?? "지수"} ${key.period} 봉을 싣지 않는다`);
       const ref: StreamRef = { channel: "bars", venue: key.venue, symbol: key.symbol };
       const id = `${ref.venue}|${ref.symbol}`;
       let entry = shared.get(id);
       if (!entry) {
         const store = new MinuteStore();
-        const views = new Set<HubBarEvents>();
+        const views = new Set<BarView>();
         const stop = feed.subscribe(ref, (event) => {
           if (event.type === "rejected") for (const view of [...views]) view.rejected(event.reason);
           if (event.type !== "frame" || event.frame.body.channel !== "bars") return;
@@ -229,11 +398,13 @@ export function hubBarRoute(feed: HubFeed): BarRoute {
         entry = { store, views, stop };
         shared.set(id, entry);
       }
-      const view = new HubBarEvents(sub, minutes, handler);
+      const period = key.period;
+      const view: BarView = isDayPeriod(period) ? new HubPeriodEvents(sub, { ...key, period }, handler, fetchSeed, now) : new HubBarEvents(sub, minutes ?? 1, handler);
       entry.views.add(view);
       view.update(entry.store, "data");
       const owner = entry;
       return () => {
+        view.close?.();
         if (!owner.views.delete(view) || owner.views.size > 0) return;
         owner.stop();
         shared.delete(id);

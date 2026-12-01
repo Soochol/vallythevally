@@ -132,3 +132,33 @@ test("분 차트의 봉 갱신은 허브 분봉으로 받고 기존 소켓에는
   await expect(chart).toHaveAttribute("data-bar-count", String(history.length + 2));
   expect(scenario.live.subscriptions().filter((s) => s.symbol === CODE && s.period === "5m")).toEqual([]);
 });
+
+test.describe("일봉 이상", () => {
+  test.use({ clockStart: "20261109093200" });
+
+  test("일 차트의 봉 갱신은 REST 진행 중 봉에 허브 분봉을 더해 받고 기존 소켓에는 봉 구독을 보내지 않는다", async ({ page, scenario, hub }) => {
+    const BARS: StreamRef = { channel: "bars", venue: "combined", symbol: CODE };
+    const day = (date: string) => Date.parse(`${date}T00:00:00+09:00`) / 1000;
+    const history = ["2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06"].map((date) => ({ t: day(date), o: 70_000, h: 70_500, l: 69_500, c: 70_000, v: 1_000 }));
+    const current = { t: day("2026-11-09"), o: 70_000, h: 70_300, l: 69_800, c: 70_100, v: 500 };
+    scenario.reply((url) => url.pathname === "/api/bars" && url.searchParams.get("period") === "D", { body: { symbol: CODE, venue: "combined", period: "D", bars: history, current, nextBefore: null, seq: null } });
+    const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+    const windows: LayoutWindow[] = [{ id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS }, ...layout.windows.filter((w) => w.kind !== "chart")];
+    scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+    await page.clock.install({ time: scenario.now });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    const chart = cell(page).locator("[data-bar-count]");
+    await expect(chart).toHaveAttribute("data-bar-count", String(history.length + 1));
+    await expect.poll(() => subscribes(hub, BARS).length).toBe(1);
+    await expect.poll(() => scenario.requests.map((request) => new URL(request.url())).filter((url) => url.pathname === "/api/bars" && url.searchParams.get("limit") === "1").length).toBe(1);
+
+    const minute = (clock: string, open: number, close: number, volume: number) => ({ startMs: at(clock), open, high: Math.max(open, close), low: Math.min(open, close), close, volume });
+    hub.push(BARS, { channel: "bars", data: { coveredFromMs: at("09:29:30"), bars: [minute("09:31:00", 70_100, 70_200, 3), minute("09:32:00", 70_200, 70_900, 4)] } });
+    await expect(chart).toHaveAttribute("data-last-close", "70900");
+    await expect(chart).toHaveAttribute("data-last-bar-t", String(current.t));
+    await expect(chart).toHaveAttribute("data-bar-count", String(history.length + 1));
+    expect(scenario.live.subscriptions().filter((s) => s.symbol === CODE && s.period === "D")).toEqual([]);
+  });
+});
