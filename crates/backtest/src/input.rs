@@ -95,6 +95,9 @@ pub trait PriceBars {
     fn low(&self, i: usize) -> f64;
     fn close(&self, i: usize) -> f64;
     fn volume(&self, i: usize) -> f64;
+    fn sale_taxed(&self) -> bool {
+        true
+    }
 }
 
 impl PriceBars for Stock<'_> {

@@ -238,7 +238,10 @@ pub fn summarize(program: &Program) -> Vec<SummaryLine> {
             Action::TimeStop { bars } => format!("시간 청산: 진입 뒤 {}봉이 지나면 판다.", value(*bars)),
             Action::Costs { commission, slippage, tax } => {
                 costs_written = true;
-                format!("비용: 수수료 {}%, 슬리피지 {}%, 거래세 {}%.", value(*commission), value(*slippage), value(*tax))
+                match tax {
+                    Some(tax) => format!("비용: 수수료 {}%, 슬리피지 {}%, 거래세 {}%.", value(*commission), value(*slippage), value(*tax)),
+                    None => format!("비용: 수수료 {}%, 슬리피지 {}%, 거래세는 매도일의 법정 세율.", value(*commission), value(*slippage)),
+                }
             }
             Action::Plot { value: shown, label } => format!("표시: {}을 「{label}」로 그린다.", phrases.phrase(*shown)),
             Action::Fills { volume_share, price_limits, halted } => {

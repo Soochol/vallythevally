@@ -1616,8 +1616,11 @@ impl<'m> Checker<'m> {
                 let (commission_slot, slippage_slot, tax_slot) = (next(), next(), next());
                 let commission = self.numeric_arg("`costs`의 `commission`", commission_slot, 0.015, Range::closed(0.0, 100.0), span);
                 let slippage = self.numeric_arg("`costs`의 `slippage`", slippage_slot, 0.1, Range::closed(0.0, 100.0), span);
-                let tax = self.numeric_arg("`costs`의 `tax`", tax_slot, 0.0, Range::closed(0.0, 100.0), span);
-                Ok(Action::Costs { commission: commission?, slippage: slippage?, tax: tax? })
+                let tax = match tax_slot {
+                    None => None,
+                    slot => Some(self.numeric_arg("`costs`의 `tax`", slot, 0.0, Range::closed(0.0, 100.0), span)?),
+                };
+                Ok(Action::Costs { commission: commission?, slippage: slippage?, tax })
             }
             StrategyFunction::Universe => {
                 let (markets_slot, exclude_slot, where_slot) = (next(), next(), next());

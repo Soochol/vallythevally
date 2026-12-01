@@ -92,7 +92,7 @@ pub const ENTRIES: &[Entry] = &[
     entry("take_profit", T, "take_profit(pct, portion=1.0)", "평균 단가보다 pct% 오르면 봉 안에서 남은 수량의 portion만큼 판다. 여러 번 써서 나눠 팔 수 있다."),
     entry("trailing_stop", T, "trailing_stop(pct)", "보유 뒤 최고가보다 pct% 내리면 판다."),
     entry("time_stop", T, "time_stop(bars)", "진입 봉을 1봉으로 세어 bars봉이 지나면 다음 봉 시가에 판다."),
-    entry("costs", T, "costs(commission=0.015, slippage=0.1, tax=0)", "수수료·슬리피지·매도 거래세(%)."),
+    entry("costs", T, "costs(commission=0.015, slippage=0.1, tax=0.2)", "수수료·슬리피지·매도 거래세(%). tax를 빼면 매도일의 법정 세율(ETF·ETN은 0)을 쓴다."),
     entry("universe", T, "universe(markets=\"kospi+kosdaq\", exclude=\"etf,spac\", where=)", "대상 종목. 시장과 종목 종류로 거르고, where가 참인 봉에서만 사고 순위에 넣는다. 관리종목 같은 상태 제외는 미래참조라 쓸 수 없다."),
     entry("add_position", T, "add_position(when=, size=0.5, max_adds=1)", "보유 중 when이 참인 봉 종가에 신호, 다음 봉 시가에 첫 진입 수량 × size를 더 산다. 평균 단가를 다시 계산한다."),
     entry("rebalance", T, "rebalance(every=\"monthly\", hold=)", "주기(weekly·monthly·quarterly) 마지막 봉에 hold가 거짓인 보유를 다음 봉 시가에 판다. 새 진입도 주기 첫 봉에만 한다."),

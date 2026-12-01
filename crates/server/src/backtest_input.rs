@@ -15,6 +15,7 @@ pub(crate) struct Prepared<'e> {
     pub(crate) calendar: Vec<backtest::Date>,
     pub(crate) codes: Vec<String>,
     pub(crate) stocks: Vec<usize>,
+    pub(crate) sale_taxed: Vec<bool>,
     base_last: Vec<KstDate>,
     higher: Vec<Higher<'e>>,
 }
@@ -78,7 +79,9 @@ pub(crate) fn prepare<'e>(edition: &'e Edition, strategy: &Strategy) -> Option<P
         let domain = domain_period(period);
         higher.push(Higher { period, bars: edition.period_bars(domain)?, last: edition.cell_last_days(domain) });
     }
-    Some(Prepared { bars, calendar, codes, stocks, base_last, higher })
+    let exempt = (1u16 << ExcludeKind::Etf as u16) | (1u16 << ExcludeKind::Etn as u16);
+    let sale_taxed = (0..codes.len()).map(|s| edition.stock_kind(s).is_none_or(|(_, kinds)| kinds & exempt == 0)).collect();
+    Some(Prepared { bars, calendar, codes, stocks, sale_taxed, base_last, higher })
 }
 
 pub(crate) fn visible(base_cells: &[u32], base_last: &[KstDate], higher_cells: &[u32], higher_last: &[KstDate]) -> Vec<Option<u32>> {

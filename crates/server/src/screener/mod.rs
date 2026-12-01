@@ -743,7 +743,7 @@ impl Screener {
         let result = slot
             .get_or_try_init(|| async {
                 judged_here = true;
-                let batch = shared.batch(&snapshot, edition.stocks.iter().map(|stock| stock.code), basis, now.kst_date());
+                let batch = shared.batch(&snapshot, edition.stocks.iter().filter(|stock| stock.delisted_on.is_none()).map(|stock| stock.code), basis, now.kst_date());
                 self.judge(Judging { screen, edition: edition.clone(), batch, calendar, need_day, now, basis, from_shared_data_only }).await.map(Arc::new)
             })
             .await?;

@@ -146,3 +146,22 @@ fn the_illusion_curve_ignores_costs_and_fill_constraints() {
     assert_eq!(ghost.trades[0].entry_price, 131.3, "비용·슬리피지도 없다");
     assert!(ghost.equity.last().unwrap() > report.simulation.equity.last().unwrap());
 }
+
+#[test]
+fn the_statutory_sale_tax_follows_the_sale_date() {
+    let rate = |y, m, d| backtest::tax::statutory_sale_tax(Date::from_ymd(y, m, d).unwrap());
+    assert_eq!([rate(2019, 5, 31), rate(2019, 6, 3), rate(2021, 1, 4), rate(2023, 1, 2), rate(2024, 1, 2), rate(2025, 1, 2), rate(2026, 1, 2)], [0.0030, 0.0025, 0.0023, 0.0020, 0.0018, 0.0015, 0.0020]);
+    assert_eq!(rate(2022, 12, 31), 0.0023);
+}
+
+#[test]
+fn a_sale_pays_the_statutory_tax_unless_costs_names_a_tax() {
+    let rows = [flat(100.0), flat(100.0), flat(110.0), flat(110.0)];
+    let source = |costs: &str| format!("strategy(\"t\", capital=100000)\nbuy(when=close == 100, max_positions=1)\nsell(when=close == 110)\nfills(volume_share=100, price_limits=False)\n{costs}");
+    let received = |year, costs: &str| run_in(year, &source(costs), &[Owned::new("A", &rows)]).simulation.trades[0].received;
+    let quantity = 1000.0;
+    assert!((received(2024, "costs(commission=0, slippage=0)\n") - quantity * 110.0 * (1.0 - 0.0018)).abs() < 1e-6, "2024년 매도는 0.18%");
+    assert!((received(2026, "costs(commission=0, slippage=0)\n") - quantity * 110.0 * (1.0 - 0.0020)).abs() < 1e-6, "2026년 매도는 0.20%");
+    assert!((received(2024, "costs(commission=0, slippage=0, tax=0.5)\n") - quantity * 110.0 * (1.0 - 0.005)).abs() < 1e-6, "tax=를 쓰면 그 값으로 덮어쓴다");
+    assert!((received(2024, "costs(commission=0, slippage=0, tax=0)\n") - quantity * 110.0).abs() < 1e-6);
+}

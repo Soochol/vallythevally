@@ -4,4 +4,4 @@ import type { BacktestMetrics } from "./BacktestMetrics";
 import type { BacktestMonth } from "./BacktestMonth";
 import type { BacktestTrade } from "./BacktestTrade";
 
-export type BacktestResult = { generation: number, name: string, period: string, firstDay: string | null, lastDay: string | null, stocks: number, survivorsOnly: boolean, params: Array<number>, metrics: BacktestMetrics, equity: Array<BacktestEquityPoint>, ghost: Array<BacktestEquityPoint>, monthly: Array<BacktestMonth>, trades: Array<BacktestTrade>, tradeCount: number, elapsedMs: number, };
+export type BacktestResult = { generation: number, name: string, period: string, firstDay: string | null, lastDay: string | null, stocks: number, survivorsOnly: boolean, delisted: number, params: Array<number>, metrics: BacktestMetrics, equity: Array<BacktestEquityPoint>, ghost: Array<BacktestEquityPoint>, monthly: Array<BacktestMonth>, trades: Array<BacktestTrade>, tradeCount: number, elapsedMs: number, };

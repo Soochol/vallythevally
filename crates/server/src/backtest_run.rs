@@ -140,6 +140,7 @@ pub struct BacktestResult {
     pub last_day: Option<String>,
     pub stocks: u32,
     pub survivors_only: bool,
+    pub delisted: u32,
     pub params: Vec<f64>,
     pub metrics: BacktestMetrics,
     pub equity: Vec<BacktestEquityPoint>,
@@ -368,6 +369,7 @@ pub(crate) struct EditionBars<'e> {
     pub(crate) days: &'e [u32],
     pub(crate) bars: &'e PeriodBars,
     pub(crate) start: usize,
+    pub(crate) taxed: bool,
 }
 
 fn price(bars: &PeriodBars, field: BarField, at: usize) -> f64 {
@@ -402,6 +404,10 @@ impl PriceBars for EditionBars<'_> {
     fn volume(&self, i: usize) -> f64 {
         self.bars.column(BarField::Volume).at(self.start + i) as f64
     }
+
+    fn sale_taxed(&self) -> bool {
+        self.taxed
+    }
 }
 
 pub(crate) struct Columns {
@@ -433,10 +439,12 @@ pub fn compute(edition: &Edition, strategy: &Strategy, should_stop: &(dyn Fn() -
     })?;
     let (bars, codes, calendar) = (prepared.bars, &prepared.codes, &prepared.calendar);
     let mut markets = Vec::with_capacity(signals.len());
+    let mut used = Vec::with_capacity(signals.len());
     for (s, outcome) in signals {
         let Ok(signals) = outcome else { continue };
+        used.push(s);
         let range = bars.range(s);
-        markets.push(Market { bars: EditionBars { code: &codes[s], days: bars.cells(range.clone()), bars, start: range.start }, signals });
+        markets.push(Market { bars: EditionBars { code: &codes[s], days: bars.cells(range.clone()), bars, start: range.start, taxed: prepared.sale_taxed[s] }, signals });
     }
     let stock_count = markets.len() as u32;
     let stop_reason = Mutex::new(None);
@@ -455,6 +463,7 @@ pub fn compute(edition: &Edition, strategy: &Strategy, should_stop: &(dyn Fn() -
     let mut result = result_of(edition.generation(), strategy, report, stock_count, &names, started.elapsed());
     let ghost_drawdown = vec![0.0; ghost.equity.len()];
     result.ghost = thin(&ghost.dates, &ghost.equity, &ghost_drawdown);
+    result.delisted = edition.delisted_count(&used);
     Ok(result)
 }
 
@@ -501,6 +510,7 @@ fn result_of(generation: u64, strategy: &Strategy, report: backtest::Report, sto
         last_day: simulation.dates.last().map(|d| d.to_string()),
         stocks,
         survivors_only: true,
+        delisted: 0,
         params: strategy.param_values(),
         metrics: metrics_of(m),
         equity: thin(&simulation.dates, &simulation.equity, &report.drawdown),
@@ -770,6 +780,40 @@ pub(crate) mod tests {
             BacktestResponse::Done { result, cached, .. } => (result, cached),
             BacktestResponse::Invalid { diagnostics } => panic!("컴파일 오류: {diagnostics:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn a_stock_dropped_from_the_listing_still_trades_in_the_backtest() {
+        let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 300);
+        let (_dir, store) = market(12, &days);
+        let kept: Vec<ScreenerListing> = (0..11).map(|i| {
+            let code = StockCode::parse(&format!("{:06}", 300_000 + i)).unwrap();
+            ScreenerListing { code, name: format!("가상{}", code.as_str()), listed_on: Some(days[0]), excludable_as: vec![], market: Board::Kospi, listed_shares: NonZeroU64::new(1_000_000) }
+        }).collect();
+        store.replace_listing(&kept).unwrap();
+        let edition = edition(&store);
+        assert_eq!(edition.stock_codes().count(), 12, "빠진 종목도 판에 오른다");
+        let gone = edition.stock_position(&StockCode::parse("300011").unwrap()).unwrap();
+        assert_eq!(edition.delisted_count(&[gone]), 1);
+        assert!(!edition.period_bars(domain::Period::Day).unwrap().range(gone).is_empty(), "빠진 종목의 일봉이 판에 있다");
+        let (result, _) = done(BacktestService::default().run(edition.clone(), request(SOURCE), "a").await.unwrap());
+        assert_eq!((result.stocks, result.delisted), (12, 1));
+    }
+
+    #[test]
+    fn etf_and_etn_sales_are_free_of_the_statutory_tax() {
+        let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 30);
+        let (_dir, store) = market(3, &days);
+        let listing: Vec<ScreenerListing> = (0..3).map(|i| {
+            let code = StockCode::parse(&format!("{:06}", 300_000 + i)).unwrap();
+            let excludable_as = match i { 0 => vec![crate::api::ExcludeKind::Etf], 1 => vec![crate::api::ExcludeKind::Etn], _ => vec![] };
+            ScreenerListing { code, name: format!("가상{i}"), listed_on: Some(days[0]), excludable_as, market: Board::Kospi, listed_shares: NonZeroU64::new(1_000_000) }
+        }).collect();
+        store.replace_listing(&listing).unwrap();
+        let edition = edition(&store);
+        let strategy = backtest::Strategy::new(script::compile("buy(when=close > 0)\n").unwrap()).unwrap();
+        let prepared = crate::backtest_input::prepare(&edition, &strategy).unwrap();
+        assert_eq!(prepared.sale_taxed, [false, false, true]);
     }
 
     #[tokio::test]

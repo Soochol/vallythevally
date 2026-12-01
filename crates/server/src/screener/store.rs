@@ -14,7 +14,14 @@ use crate::api::{ExcludeKind, Market};
 use crate::kiwoom::wire::{MillionWon, ScreenerListing};
 use crate::shared_data::daily_micro_dir;
 
-const SCHEMA_VERSION: i32 = 8;
+const SCHEMA_VERSION: i32 = 9;
+const BEFORE_LISTING_HISTORY: i32 = 8;
+const LISTING_HISTORY: &str = "CREATE TABLE listing_history (code VARCHAR PRIMARY KEY, name VARCHAR NOT NULL, listed_on DATE, excludable_as USMALLINT NOT NULL, market VARCHAR NOT NULL, delisted_on DATE);";
+const RECORD_LISTING_HISTORY: &str = "
+UPDATE listing_history SET delisted_on = coalesce((SELECT max(day) FROM daily WHERE daily.code = listing_history.code), (SELECT last_day FROM store_meta))
+WHERE delisted_on IS NULL AND code NOT IN (SELECT code FROM listed);
+INSERT OR REPLACE INTO listing_history SELECT code, name, listed_on, excludable_as, market, NULL FROM listed;
+";
 const BEFORE_REFETCH_METADATA: i32 = 7;
 const BEFORE_DAILY_MICRO: i32 = 6;
 const BEFORE_REFETCH_CHECKS: i32 = 5;
@@ -36,6 +43,9 @@ CREATE TABLE history (code VARCHAR PRIMARY KEY, complete BOOLEAN NOT NULL, refet
 CREATE TABLE daily (code VARCHAR NOT NULL, day DATE NOT NULL, open UBIGINT NOT NULL, high UBIGINT NOT NULL, low UBIGINT NOT NULL, close UBIGINT NOT NULL, volume UBIGINT NOT NULL, traded_million_won UBIGINT NOT NULL);
 CREATE TABLE calendar (day DATE PRIMARY KEY);
 ";
+
+pub(super) const BOARD: &str = "SELECT code, name, listed_on, excludable_as, market, listed_shares, NULL::DATE AS delisted_on FROM listed
+UNION ALL SELECT code, name, listed_on, excludable_as, market, NULL::UBIGINT, delisted_on FROM listing_history WHERE delisted_on IS NOT NULL AND code NOT IN (SELECT code FROM listed)";
 
 pub(super) const LISTING_LOST: &str = "NOT EXISTS (SELECT 1 FROM listed) AND EXISTS (SELECT 1 FROM daily)";
 
@@ -196,6 +206,10 @@ impl Store {
         let conn = connect(path)?;
         let conn = match stored_version(&conn)? {
             Some(SCHEMA_VERSION) => conn,
+            Some(BEFORE_LISTING_HISTORY) => {
+                tracing::info!(path = %path.display(), from = BEFORE_LISTING_HISTORY, to = SCHEMA_VERSION, "스크리너 저장소를 올립니다. 상장 이력 표를 만들어 지금 종목 목록으로 채웁니다. 상장폐지 종목은 지금부터 보존합니다");
+                add_listing_history(conn)?
+            }
             Some(BEFORE_REFETCH_METADATA) => add_refetch_metadata(conn)?,
             Some(BEFORE_DAILY_MICRO) => add_daily_micro(conn)?,
             Some(BEFORE_REFETCH_CHECKS) => add_refetch_checks(conn)?,
@@ -262,6 +276,7 @@ impl Store {
         let tx = conn.transaction()?;
         tx.execute("DELETE FROM listed", [])?;
         append_listing(&tx, listing)?;
+        tx.execute_batch(RECORD_LISTING_HISTORY)?;
         tx.execute("DELETE FROM refetch_checks WHERE code NOT IN (SELECT code FROM listed)", [])?;
         tx.execute("DELETE FROM refetch_mismatches WHERE code NOT IN (SELECT code FROM listed)", [])?;
         tx.commit()?;
@@ -282,6 +297,7 @@ impl Store {
             (true, true) => Listed::Lost,
             (true, false) => {
                 append_listing(&tx, listing)?;
+                tx.execute_batch(RECORD_LISTING_HISTORY)?;
                 Listed::Filled
             }
         };
@@ -904,6 +920,7 @@ fn create(mut conn: Connection) -> Result<Connection, StoreError> {
     tx.execute_batch(SCHEMA)?;
     tx.execute_batch(DAILY_MICRO)?;
     tx.execute_batch(LISTED)?;
+    tx.execute_batch(LISTING_HISTORY)?;
     tx.execute("INSERT INTO store_meta VALUES (?, NULL, false)", params![SCHEMA_VERSION])?;
     tx.commit()?;
     Ok(conn)
@@ -916,9 +933,24 @@ fn rebuild_listed(mut conn: Connection) -> Result<Connection, StoreError> {
     tx.execute_batch(DAILY_MICRO)?;
     tx.execute_batch("DROP TABLE listed")?;
     tx.execute_batch(LISTED)?;
+    start_listing_history(&tx)?;
     tx.execute("UPDATE store_meta SET schema_version = ?", params![SCHEMA_VERSION])?;
     tx.commit()?;
     Ok(conn)
+}
+
+fn add_listing_history(mut conn: Connection) -> Result<Connection, StoreError> {
+    let tx = conn.transaction()?;
+    start_listing_history(&tx)?;
+    tx.execute("UPDATE store_meta SET schema_version = ?", params![SCHEMA_VERSION])?;
+    tx.commit()?;
+    Ok(conn)
+}
+
+fn start_listing_history(tx: &Transaction) -> Result<(), StoreError> {
+    tx.execute_batch(LISTING_HISTORY)?;
+    tx.execute_batch("INSERT INTO listing_history SELECT DISTINCT ON (code) code, name, listed_on, excludable_as, market, NULL FROM listed")?;
+    Ok(())
 }
 
 fn add_refetch_checks(mut conn: Connection) -> Result<Connection, StoreError> {
@@ -926,6 +958,7 @@ fn add_refetch_checks(mut conn: Connection) -> Result<Connection, StoreError> {
     tx.execute_batch(REFETCH_CHECKS)?;
     tx.execute_batch(REFETCH_MISMATCHES)?;
     tx.execute_batch(DAILY_MICRO)?;
+    start_listing_history(&tx)?;
     tx.execute("UPDATE store_meta SET schema_version = ?", params![SCHEMA_VERSION])?;
     tx.commit()?;
     Ok(conn)
@@ -935,6 +968,7 @@ fn add_daily_micro(mut conn: Connection) -> Result<Connection, StoreError> {
     let tx = conn.transaction()?;
     tx.execute_batch(DAILY_MICRO)?;
     upgrade_refetch_metadata_in_tx(&tx)?;
+    start_listing_history(&tx)?;
     tx.execute("UPDATE store_meta SET schema_version = ?", params![SCHEMA_VERSION])?;
     tx.commit()?;
     Ok(conn)
@@ -943,6 +977,7 @@ fn add_daily_micro(mut conn: Connection) -> Result<Connection, StoreError> {
 fn add_refetch_metadata(mut conn: Connection) -> Result<Connection, StoreError> {
     let tx = conn.transaction()?;
     upgrade_refetch_metadata_in_tx(&tx)?;
+    start_listing_history(&tx)?;
     tx.execute("UPDATE store_meta SET schema_version = ?", params![SCHEMA_VERSION])?;
     tx.commit()?;
     Ok(conn)
@@ -1148,7 +1183,7 @@ mod refetch_migration_tests {
         store.set_last_day(day).unwrap();
         store.mark_refetch().unwrap();
         store.end_full_refetch().unwrap();
-        store.conn().execute_batch("DROP TABLE daily_micro; DROP TABLE daily_micro_files; DROP TABLE refetch_mismatches; DROP TABLE refetch_checks; UPDATE store_meta SET schema_version = 5").unwrap();
+        store.conn().execute_batch("DROP TABLE daily_micro; DROP TABLE daily_micro_files; DROP TABLE refetch_mismatches; DROP TABLE refetch_checks; DROP TABLE listing_history; UPDATE store_meta SET schema_version = 5").unwrap();
         drop(store);
         let upgraded = Store::open(&path).unwrap();
         assert_eq!(upgraded.bars_from(code, day).unwrap(), [bar]);
@@ -1156,7 +1191,7 @@ mod refetch_migration_tests {
         assert_eq!(upgraded.summary().unwrap().unconfirmed, 1);
         assert_eq!(upgraded.backfill_queue(day).unwrap(), [code]);
         let version: i32 = upgraded.conn().query_row("SELECT schema_version FROM store_meta", [], |row| row.get(0)).unwrap();
-        assert_eq!(version, 8);
+        assert_eq!(version, 9);
     }
 
     #[test]
@@ -1172,13 +1207,13 @@ mod refetch_migration_tests {
         store.write(&[Write::Replace { code, bars: vec![bar] }]).unwrap();
         store.extend_calendar(&[day]).unwrap();
         store.set_last_day(day).unwrap();
-        store.conn().execute_batch("DROP TABLE daily_micro; DROP TABLE daily_micro_files; DROP TABLE refetch_mismatches; DROP TABLE refetch_checks; CREATE TABLE refetch_checks (code VARCHAR PRIMARY KEY); UPDATE store_meta SET schema_version = 6").unwrap();
+        store.conn().execute_batch("DROP TABLE daily_micro; DROP TABLE daily_micro_files; DROP TABLE refetch_mismatches; DROP TABLE refetch_checks; CREATE TABLE refetch_checks (code VARCHAR PRIMARY KEY); DROP TABLE listing_history; UPDATE store_meta SET schema_version = 6").unwrap();
         drop(store);
         let upgraded = Store::open(&path).unwrap();
         assert_eq!(upgraded.bars_from(code, day).unwrap(), [bar]);
         assert_eq!(upgraded.ingest_daily_micro(dir.path()).unwrap(), 0);
         let version: i32 = upgraded.conn().query_row("SELECT schema_version FROM store_meta", [], |row| row.get(0)).unwrap();
-        assert_eq!(version, 8);
+        assert_eq!(version, 9);
     }
 
     #[test]
@@ -1201,6 +1236,7 @@ mod refetch_migration_tests {
              CREATE TABLE refetch_checks (code VARCHAR PRIMARY KEY);
              INSERT INTO refetch_checks VALUES ('300000');
              UPDATE history SET refetch = true WHERE code = '300000';
+             DROP TABLE listing_history;
              UPDATE store_meta SET schema_version = 7",
         ).unwrap();
         drop(store);
@@ -1215,7 +1251,54 @@ mod refetch_migration_tests {
         assert_eq!(summary.pending_codes, [code]);
         assert!(summary.persistent_mismatches.is_empty());
         let version: i32 = upgraded.conn().query_row("SELECT schema_version FROM store_meta", [], |row| row.get(0)).unwrap();
-        assert_eq!(version, 8);
+        assert_eq!(version, 9);
+    }
+
+    fn listing_of(code: StockCode, name: &str, day: KstDate) -> ScreenerListing {
+        ScreenerListing { code, name: name.into(), listed_on: Some(day), excludable_as: vec![], market: Market::Kosdaq, listed_shares: NonZeroU64::new(1) }
+    }
+
+    fn history(store: &Store) -> Vec<(String, String, Option<i32>)> {
+        let conn = store.conn();
+        let mut stmt = conn.prepare("SELECT code, name, delisted_on FROM listing_history ORDER BY code").unwrap();
+        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))).unwrap().map(Result::unwrap).collect()
+    }
+
+    #[test]
+    fn schema_eight_upgrade_seeds_the_listing_history_from_the_listed_table() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("screener.duckdb");
+        let store = Store::open(&path).unwrap();
+        let day = KstDate::new(2026, 11, 6).unwrap();
+        let (a, b) = (StockCode::parse("300000").unwrap(), StockCode::parse("300010").unwrap());
+        store.replace_listing(&[listing_of(a, "가", day), listing_of(b, "나", day)]).unwrap();
+        store.conn().execute_batch("DROP TABLE listing_history; UPDATE store_meta SET schema_version = 8").unwrap();
+        drop(store);
+        let upgraded = Store::open(&path).unwrap();
+        assert_eq!(history(&upgraded), [("300000".into(), "가".into(), None), ("300010".into(), "나".into(), None)]);
+        let version: i32 = upgraded.conn().query_row("SELECT schema_version FROM store_meta", [], |row| row.get(0)).unwrap();
+        assert_eq!(version, 9);
+    }
+
+    #[test]
+    fn a_stock_dropped_from_the_listing_stays_in_the_history_until_it_returns() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("screener.duckdb")).unwrap();
+        let (first, last) = (KstDate::new(2026, 11, 5).unwrap(), KstDate::new(2026, 11, 6).unwrap());
+        let (a, b) = (StockCode::parse("300000").unwrap(), StockCode::parse("300010").unwrap());
+        store.replace_listing(&[listing_of(a, "가", first), listing_of(b, "나", first)]).unwrap();
+        let price = Price::from_centi(10000).unwrap();
+        let bar = |day| DayBar { day, ohlcv: Ohlcv::try_new(price, price, price, price, Volume(1000)).unwrap(), traded: MillionWon(1) };
+        store.write(&[Write::Replace { code: a, bars: vec![bar(first), bar(last)] }, Write::Replace { code: b, bars: vec![bar(first)] }]).unwrap();
+        store.set_last_day(last).unwrap();
+        store.replace_listing(&[listing_of(a, "가", first)]).unwrap();
+        let delisted_on = Some(first.days_since_epoch() as i32);
+        assert_eq!(history(&store), [("300000".into(), "가".into(), None), ("300010".into(), "나".into(), delisted_on)], "빠진 날은 그 종목의 마지막 일봉 날");
+        assert_eq!(store.bars_from(b, first).unwrap(), [bar(first)], "일봉도 남는다");
+        store.replace_listing(&[listing_of(a, "가", first)]).unwrap();
+        assert_eq!(history(&store)[1].2, delisted_on, "다시 갱신해도 처음 빠진 날을 지킨다");
+        store.replace_listing(&[listing_of(a, "가", first), listing_of(b, "나2", first)]).unwrap();
+        assert_eq!(history(&store)[1], ("300010".into(), "나2".into(), None), "다시 상장되면 이력이 지금 목록을 따른다");
     }
 }
 

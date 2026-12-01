@@ -9,7 +9,7 @@ use duckdb::arrow::datatypes::{ArrowPrimitiveType, Date32Type, UInt32Type, UInt6
 use duckdb::params;
 
 use super::engine::Cells;
-use super::store::{LISTING_LOST, RefetchMismatchRecord, Store, StoreError, date_of, date_value, load_mismatches, market_of, stock_code};
+use super::store::{BOARD, LISTING_LOST, RefetchMismatchRecord, Store, StoreError, date_of, date_value, load_mismatches, market_of, stock_code};
 use crate::api::{BarField, Market, ScreenPeriod};
 
 const BAR_COLUMNS: usize = 6;
@@ -243,6 +243,7 @@ pub(super) struct StoredStock {
     pub(super) on_last_day: bool,
     pub(super) last_close: Option<u64>,
     pub(super) last_traded_close: Option<u64>,
+    pub(super) delisted_on: Option<KstDate>,
 }
 
 pub struct Edition {
@@ -324,8 +325,8 @@ impl Edition {
 
     fn load_stocks(tx: &duckdb::Transaction) -> Result<Vec<StoredStock>, StoreError> {
         let mut stmt = tx.prepare(
-            "SELECT listed.code, listed.name, listed.listed_on, listed.excludable_as, listed.market, listed.listed_shares, coalesce(history.complete, false), coalesce(history.refetch, false)
-             FROM listed LEFT JOIN history USING (code) ORDER BY listed.code",
+        &format!("SELECT board.code, board.name, board.listed_on, board.excludable_as, board.market, board.listed_shares, coalesce(history.complete, false), coalesce(history.refetch, false), board.delisted_on
+             FROM ({BOARD}) AS board LEFT JOIN history USING (code) ORDER BY board.code"),
         )?;
         let rows = stmt.query_map([], |row| {
             Ok((
@@ -337,10 +338,11 @@ impl Edition {
                 row.get::<_, Option<u64>>(5)?,
                 row.get::<_, bool>(6)?,
                 row.get::<_, bool>(7)?,
+                row.get::<_, Option<i32>>(8)?,
             ))
         })?;
         rows.map(|row| {
-            let (code, name, listed_on, excludable_as, market, listed_shares, complete, refetch) = row?;
+            let (code, name, listed_on, excludable_as, market, listed_shares, complete, refetch, delisted_on) = row?;
             Ok(StoredStock {
                 code: stock_code(&code)?,
                 name,
@@ -354,6 +356,7 @@ impl Edition {
                 on_last_day: false,
                 last_close: None,
                 last_traded_close: None,
+                delisted_on: delisted_on.map(date_of),
             })
         })
         .collect()
@@ -369,9 +372,11 @@ impl Edition {
         let rows: u64 = tx.query_row("SELECT count(*) FROM daily WHERE day <= ?", params![date_value(last_day)], |row| row.get(0))?;
         day.bars.cells.reserve(rows as usize);
         let mut stmt = tx.prepare(
-            "SELECT s.idx, d.day, d.open, d.high, d.low, d.close, d.volume, d.traded_million_won
-             FROM daily AS d JOIN (SELECT code, (row_number() OVER (ORDER BY code) - 1)::UINTEGER AS idx FROM listed) AS s USING (code)
-             WHERE d.day <= ? ORDER BY s.idx, d.day",
+            &format!(
+                "SELECT s.idx, d.day, d.open, d.high, d.low, d.close, d.volume, d.traded_million_won
+             FROM daily AS d JOIN (SELECT code, (row_number() OVER (ORDER BY code) - 1)::UINTEGER AS idx FROM ({BOARD})) AS s USING (code)
+             WHERE d.day <= ? ORDER BY s.idx, d.day"
+            ),
         )?;
         let mut finished = 0;
         let mut walk: Option<Walk> = None;
@@ -479,6 +484,10 @@ impl Edition {
 
     pub(crate) fn stock_names(&self) -> impl Iterator<Item = (&str, &str)> {
         self.stocks.iter().map(|s| (s.code.as_str(), s.name.as_str()))
+    }
+
+    pub(crate) fn delisted_count(&self, stocks: &[usize]) -> u32 {
+        stocks.iter().filter(|&&s| self.stocks.get(s).is_some_and(|stock| stock.delisted_on.is_some())).count() as u32
     }
 
     pub(crate) fn stock_kind(&self, stock: usize) -> Option<(Market, u16)> {
