@@ -3,6 +3,7 @@ import { stepPeriodAnchor, todayKstIso } from "./journalEngine";
 import { loadJournalNotes, saveJournalNotes } from "./journalNotes";
 import {
   EMPTY_FILTERS,
+  JOURNAL_TFS,
   type JournalDistMode,
   type JournalFilterKey,
   type JournalFilters,
@@ -16,6 +17,28 @@ import {
   type JournalSort,
   type JournalTf,
 } from "./journalTypes";
+
+export const JOURNAL_TF_STORAGE_KEY = "vally.journal.tf.v1";
+
+export function parseJournalTf(raw: unknown): JournalTf | null {
+  if (typeof raw !== "string") return null;
+  return JOURNAL_TFS.find((entry) => entry.tf === raw)?.tf ?? null;
+}
+
+export function loadJournalTf(): JournalTf | null {
+  try {
+    return parseJournalTf(globalThis.localStorage?.getItem(JOURNAL_TF_STORAGE_KEY) ?? null);
+  } catch {
+    return null;
+  }
+}
+
+export function saveJournalTf(tf: JournalTf | null): void {
+  try {
+    if (tf === null) globalThis.localStorage?.removeItem(JOURNAL_TF_STORAGE_KEY);
+    else globalThis.localStorage?.setItem(JOURNAL_TF_STORAGE_KEY, tf);
+  } catch {}
+}
 
 interface JournalStoreState {
   period: JournalPeriod;
@@ -73,7 +96,7 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
   sortDir: -1,
   quick: "all",
   selection: null,
-  tf: null,
+  tf: loadJournalTf(),
   demoMode: false,
   notes: loadJournalNotes(),
 
@@ -135,10 +158,13 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
   setSort: (sort) =>
     set((s) => (s.sort === sort ? { sortDir: s.sortDir === -1 ? 1 : -1 } : { sort, sortDir: -1 })),
   setQuick: (quick) => set({ quick }),
-  selectTrade: (id) => set({ selection: id === null ? null : { kind: "trade", id }, tf: null }),
-  selectGroup: (key) => set({ selection: { kind: "group", key }, tf: null }),
-  setTf: (tf) => set({ tf }),
-  setDemoMode: (demoMode) => set({ demoMode, selection: null, tf: null }),
+  selectTrade: (id) => set({ selection: id === null ? null : { kind: "trade", id } }),
+  selectGroup: (key) => set({ selection: { kind: "group", key } }),
+  setTf: (tf) => {
+    saveJournalTf(tf);
+    set({ tf });
+  },
+  setDemoMode: (demoMode) => set({ demoMode, selection: null }),
 
   saveMemo: (tradeId, memo, fallbackTags) =>
     set((s) => {
