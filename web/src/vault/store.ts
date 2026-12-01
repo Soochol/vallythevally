@@ -11,6 +11,13 @@ export interface StoredKey {
   readonly label: string;
   readonly appKey: string;
   readonly appSecret: string;
+  readonly htsId?: string;
+}
+
+export const HTS_ID_MAX = 16;
+
+export function validHtsId(broker: VaultBroker, htsId: string): boolean {
+  return htsId === "" || (broker === "kis" && htsId.length <= HTS_ID_MAX && /^[A-Za-z0-9]+$/.test(htsId));
 }
 
 export interface StoredToken {

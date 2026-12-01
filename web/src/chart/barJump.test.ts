@@ -140,6 +140,11 @@ describe("길 고르기", () => {
     expect(jumpRoute({ ...base, period: "60m", date: "2026-01-02" })).toBe("mode");
   });
 
+  test("이미 같은 날짜의 바로가기 모드이고 더 이른 시각을 아직 받지 않았으면 이어 받기다", () => {
+    expect(jumpRoute({ ...base, period: "1m", date: "2026-11-09", modeDate: "2026-11-09" })).toBe("extend");
+    expect(jumpRoute({ ...base, period: "1m", date: "2026-11-08", modeDate: "2026-11-09" })).toBe("mode");
+  });
+
   test("일·주·월봉 대상은 이어 받기", () => {
     for (const period of ["D", "W", "M"] as const) expect(jumpRoute({ ...base, period, date: "2026-01-02" })).toBe("extend");
   });
@@ -190,10 +195,14 @@ describe("이미 가졌는지", () => {
     expect(jumpHeld({ bars: [bar(kst("2026-11-10T10:00:00"))], interval, date: "2026-11-09", modeDate: null })).toBe(false);
   });
 
-  test("모드 중에는 같은 기준일일 때만 가졌다. 더 이르거나 늦은 날짜는 새 기준일이다", () => {
+  test("모드 중에는 같은 기준일이고 구간 끝 앞의 봉을 가졌을 때만 참이다", () => {
     expect(jumpHeld({ bars, interval, date: "2026-11-09", modeDate: "2026-11-09" })).toBe(true);
     expect(jumpHeld({ bars, interval, date: "2026-11-06", modeDate: "2026-11-09" })).toBe(false);
     expect(jumpHeld({ bars, interval, date: "2026-11-12", modeDate: "2026-11-09" })).toBe(false);
+    const afternoon = [bar(kst("2026-11-09T13:00:00")), bar(kst("2026-11-09T14:00:00"))];
+    const morning = barInterval(kst("2026-11-09T09:30:00"), "5m");
+    expect(jumpHeld({ bars: afternoon, interval: morning, date: "2026-11-09", modeDate: "2026-11-09" })).toBe(false);
+    expect(jumpHeld({ bars: [bar(kst("2026-11-09T09:30:00")), ...afternoon], interval: morning, date: "2026-11-09", modeDate: "2026-11-09" })).toBe(true);
   });
 });
 

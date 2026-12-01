@@ -15,14 +15,15 @@ use crate::lease::LeaseTable;
 use crate::limit::{KIS_WINDOW, Priority};
 use crate::live::{CallFailure, KisCredentials, Page};
 use crate::tenant::TenantCtx;
-use crate::watch::{AccountSocket, spawn_kiwoom_watch};
+use crate::audit::AuditSink;
+use crate::watch::{AccountSocket, spawn_kis_watch, spawn_kiwoom_watch};
 
 pub const MAX_WINDOW_WAIT_MS: i64 = 3_000;
 pub const MAX_RATE_LIMITED: u8 = 3;
 pub const MAX_PAGES: usize = 20;
 
 const KIS_BALANCE_QUERY: [(&str, &str); 7] = [("AFHR_FLPR_YN", "N"), ("OFL_YN", ""), ("INQR_DVSN", "02"), ("UNPR_DVSN", "01"), ("FUND_STTL_ICLD_YN", "N"), ("FNCG_AMT_AUTO_RDPT_YN", "N"), ("PRCS_DVSN", "00")];
-const KIS_OPEN_ORDERS_QUERY: [(&str, &str); 2] = [("INQR_DVSN_1", "0"), ("INQR_DVSN_2", "0")];
+pub(crate) const KIS_OPEN_ORDERS_QUERY: [(&str, &str); 2] = [("INQR_DVSN_1", "0"), ("INQR_DVSN_2", "0")];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Query {
@@ -31,29 +32,29 @@ enum Query {
     OpenOrders,
 }
 
-fn error(code: GatewayErrorCode) -> GatewayError {
+pub(crate) fn error(code: GatewayErrorCode) -> GatewayError {
     GatewayError { code, retry_at_ms: None, manual_action_required: matches!(code, GatewayErrorCode::TokenInvalid | GatewayErrorCode::AuthBlocked) }
 }
 
-fn unreadable(reason: Unreadable) -> GatewayError {
+pub(crate) fn unreadable(reason: Unreadable) -> GatewayError {
     tracing::warn!(reason = reason.0, "증권사 응답을 읽지 못했다");
     error(GatewayErrorCode::BrokerUnavailable)
 }
 
-struct Call<'a, L: LeaseTable> {
-    cell: &'a Mutex<Cell<L>>,
-    ctx: &'a TenantCtx,
-    now: &'a (dyn Fn() -> i64 + Send + Sync),
+pub(crate) struct Call<'a, L: LeaseTable> {
+    pub cell: &'a Mutex<Cell<L>>,
+    pub ctx: &'a TenantCtx,
+    pub now: &'a (dyn Fn() -> i64 + Send + Sync),
 }
 
 impl<L: LeaseTable> Call<'_, L> {
-    async fn admit(&self, fingerprint: &BrokerKeyFingerprint, window: &str) -> Result<(), GatewayError> {
+    pub(crate) async fn admit(&self, fingerprint: &BrokerKeyFingerprint, window: &str, priority: Priority) -> Result<(), GatewayError> {
         loop {
             let now = (self.now)();
             let ready = {
                 let mut cell = self.cell.lock().expect("셀 잠금");
                 let limits = cell.actor_mut(self.ctx).and_then(|actor| actor.limits_mut(fingerprint)).ok_or_else(|| error(GatewayErrorCode::NotConnected))?;
-                limits.try_send(window, Priority::Screen, now)
+                limits.try_send(window, priority, now)
             };
             match ready {
                 Ok(()) => return Ok(()),
@@ -63,7 +64,7 @@ impl<L: LeaseTable> Call<'_, L> {
         }
     }
 
-    fn held(&self, fingerprint: &BrokerKeyFingerprint, window: &str, allowance: Option<u32>) {
+    pub(crate) fn held(&self, fingerprint: &BrokerKeyFingerprint, window: &str, allowance: Option<u32>) {
         let now = (self.now)();
         let mut cell = self.cell.lock().expect("셀 잠금");
         if let Some(limits) = cell.actor_mut(self.ctx).and_then(|actor| actor.limits_mut(fingerprint)) {
@@ -81,7 +82,7 @@ impl<L: LeaseTable> Call<'_, L> {
     {
         let mut limited = 0u8;
         loop {
-            self.admit(fingerprint, window).await?;
+            self.admit(fingerprint, window, Priority::Screen).await?;
             match send().await {
                 Ok(page) => return Ok(page),
                 Err(CallFailure::RateLimited { allowance }) => {
@@ -93,12 +94,13 @@ impl<L: LeaseTable> Call<'_, L> {
                     }
                 }
                 Err(CallFailure::Refused(code)) => return Err(error(code)),
+                Err(CallFailure::Lost) => return Err(error(GatewayErrorCode::BrokerUnavailable)),
             }
         }
     }
 }
 
-async fn kiwoom_pages<L: LeaseTable, P: AccountPort, T: DeserializeOwned>(call: &Call<'_, L>, port: &P, route: &Route, tr: TradingApiId, body: &str) -> Result<Vec<T>, GatewayError> {
+pub(crate) async fn kiwoom_pages<L: LeaseTable, P: AccountPort, T: DeserializeOwned>(call: &Call<'_, L>, port: &P, route: &Route, tr: TradingApiId, body: &str) -> Result<Vec<T>, GatewayError> {
     let CallCredential::Kiwoom { access_token } = &route.credential else { return Err(error(GatewayErrorCode::Unknown)) };
     let mut pages = Vec::new();
     let mut next: Option<String> = None;
@@ -115,7 +117,7 @@ async fn kiwoom_pages<L: LeaseTable, P: AccountPort, T: DeserializeOwned>(call: 
     Err(unreadable(Unreadable("연속조회 페이지 수 초과")))
 }
 
-trait KisPaged: DeserializeOwned {
+pub(crate) trait KisPaged: DeserializeOwned {
     fn continuation(&self) -> (String, String);
 }
 
@@ -131,8 +133,8 @@ impl KisPaged for KisOpenOrdersPage {
     }
 }
 
-async fn kis_pages<L: LeaseTable, P: AccountPort, T: KisPaged>(call: &Call<'_, L>, port: &P, route: &Route, api: KisTradingApiId, target: &BrokerAccountRef, fixed: &[(&'static str, &'static str)]) -> Result<Vec<T>, GatewayError> {
-    let CallCredential::Kis { app_key, app_secret, access_token } = &route.credential else { return Err(error(GatewayErrorCode::Unknown)) };
+pub(crate) async fn kis_pages<L: LeaseTable, P: AccountPort, T: KisPaged>(call: &Call<'_, L>, port: &P, route: &Route, api: KisTradingApiId, target: &BrokerAccountRef, fixed: &[(&'static str, &'static str)]) -> Result<Vec<T>, GatewayError> {
+    let CallCredential::Kis { app_key, app_secret, access_token, .. } = &route.credential else { return Err(error(GatewayErrorCode::Unknown)) };
     let parts = account::kis_account_parts(&target.broker_account).map_err(|_| error(GatewayErrorCode::UnknownBrokerAccount))?;
     let credentials = KisCredentials { app_key, app_secret, access_token };
     let mut pages: Vec<T> = Vec::new();
@@ -157,7 +159,7 @@ async fn kis_pages<L: LeaseTable, P: AccountPort, T: KisPaged>(call: &Call<'_, L
     Err(unreadable(Unreadable("연속조회 페이지 수 초과")))
 }
 
-async fn kiwoom_serves<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, route: &Route, target: &BrokerAccountRef) -> Result<bool, GatewayError> {
+pub(crate) async fn kiwoom_serves<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, route: &Route, target: &BrokerAccountRef) -> Result<bool, GatewayError> {
     if route.verified.is_some() {
         return Ok(true);
     }
@@ -221,9 +223,36 @@ async fn account_query<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: 
     Err(last.unwrap_or_else(|| error(GatewayErrorCode::UnknownBrokerAccount)))
 }
 
+async fn watch_kis<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, socket: &Arc<dyn AccountSocket>, target: &BrokerAccountRef) -> Result<GatewayReply, GatewayError> {
+    let routes = call.cell.lock().expect("셀 잠금").actor(call.ctx).map(|actor| actor.routes(target)).ok_or_else(|| error(GatewayErrorCode::NotConnected))?;
+    let single = routes.len() == 1;
+    let Some((route, hts_id)) = routes.iter().filter(|route| route.verified.is_some() || single).find_map(|route| match &route.credential {
+        CallCredential::Kis { hts_id: Some(hts_id), .. } => Some((route, hts_id.clone())),
+        _ => None,
+    }) else {
+        return Err(error(GatewayErrorCode::InvalidKeys));
+    };
+    let CallCredential::Kis { app_key, app_secret, .. } = &route.credential else { return Err(error(GatewayErrorCode::Unknown)) };
+    if call.cell.lock().expect("셀 잠금").actor_mut(call.ctx).is_some_and(|actor| actor.watching(target)) {
+        return Ok(GatewayReply::Done);
+    }
+    let approval = port.kis_approval(app_key, app_secret).await.map_err(|failure| error(failure.code()))?;
+    let mut cell = call.cell.lock().expect("셀 잠금");
+    let current = cell.actor(call.ctx).is_some_and(|actor| actor.kis_credentials(&route.fingerprint).is_some_and(|(key, _, _)| key.expose() == app_key.expose()));
+    if !current {
+        return Err(error(GatewayErrorCode::NotConnected));
+    }
+    let events = cell.events_of(call.ctx.account());
+    let actor = cell.actor_mut(call.ctx).ok_or_else(|| error(GatewayErrorCode::NotConnected))?;
+    if !actor.watching(target) {
+        actor.add_watch(target.clone(), spawn_kis_watch(socket.clone(), approval, hts_id, target.clone(), events));
+    }
+    Ok(GatewayReply::Done)
+}
+
 async fn watch<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, socket: &Arc<dyn AccountSocket>, target: &BrokerAccountRef) -> Result<GatewayReply, GatewayError> {
     if target.broker == Broker::Kis {
-        return Err(error(GatewayErrorCode::Unsupported));
+        return watch_kis(call, port, socket, target).await;
     }
     let routes = call.cell.lock().expect("셀 잠금").actor(call.ctx).map(|actor| actor.routes(target)).ok_or_else(|| error(GatewayErrorCode::NotConnected))?;
     let mut last = None;
@@ -252,10 +281,16 @@ async fn watch<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, sock
     Err(last.unwrap_or_else(|| error(GatewayErrorCode::UnknownBrokerAccount)))
 }
 
-pub async fn handle<L: LeaseTable, P: AccountPort>(cell: &Mutex<Cell<L>>, port: &P, socket: &Arc<dyn AccountSocket>, ctx: &TenantCtx, request: GatewayRequest, now: &(dyn Fn() -> i64 + Send + Sync)) -> GatewayResponse {
+pub async fn handle<L: LeaseTable, P: AccountPort>(cell: &Mutex<Cell<L>>, port: &P, socket: &Arc<dyn AccountSocket>, audit: &dyn AuditSink, ctx: &TenantCtx, request: GatewayRequest, now: &(dyn Fn() -> i64 + Send + Sync)) -> GatewayResponse {
     let id = request.id;
     let call = Call { cell, ctx, now };
+    let outcome = |result: Result<GatewayReply, GatewayError>| match result {
+        Ok(reply) => GatewayOutcome::Ok { reply },
+        Err(error) => GatewayOutcome::Err { error },
+    };
     match &request.call {
+        GatewayCall::Order { order } => return GatewayResponse { id, outcome: outcome(crate::order::place(&call, port, audit, order).await) },
+        GatewayCall::OrderSwitch { switch } => return GatewayResponse { id, outcome: outcome(crate::order::switch(&call, audit, switch).await) },
         GatewayCall::WatchAccount { target } => {
             let outcome = match watch(&call, port, socket, target).await {
                 Ok(reply) => GatewayOutcome::Ok { reply },

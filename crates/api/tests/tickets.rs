@@ -253,3 +253,29 @@ fn the_vault_origin_setting_takes_only_a_bare_https_origin() {
         assert!(api::config::parse_vault_origin(bad).is_err(), "{bad}");
     }
 }
+
+async fn post_internal(harness: &Harness, token: &str, body: &str) -> u16 {
+    reqwest::Client::new().post(format!("{}/internal/v1/audit", harness.base)).header("authorization", format!("Bearer {token}")).header("content-type", "application/json").body(body.to_owned()).send().await.unwrap().status().as_u16()
+}
+
+#[tokio::test]
+async fn the_gateway_appends_order_audit_entries_with_the_internal_token_only() {
+    let harness = Harness::start().await;
+    let mut browser = harness.login("google", "audited").await;
+    let view: SessionView = session(&mut browser).await.json().await.unwrap();
+    let record = |event: serde_json::Value| serde_json::json!({ "account": view.account, "atMs": 1_000, "event": event }).to_string();
+    let switch = record(serde_json::json!({ "type": "order_switch", "enabled": true }));
+    assert_eq!(post_internal(&harness, "wrong-token-wrong-token-wrong-token-x", &switch).await, 401);
+    assert_eq!(post_internal(&harness, "", &switch).await, 401);
+    assert_eq!(post_internal(&harness, common::INTERNAL_TOKEN, &record(serde_json::json!({ "type": "logout" }))).await, 400);
+    assert_eq!(post_internal(&harness, common::INTERNAL_TOKEN, &switch).await, 204);
+    let page: contract::audit::AuditPage = browser.get(&format!("{}/v1/audit", harness.base)).await.json().await.unwrap();
+    assert!(page.records.iter().any(|record| serde_json::from_str::<contract::audit::AuditEntry>(&record.entry).is_ok_and(|entry| entry.event == contract::audit::AuditEvent::OrderSwitch { enabled: true })), "{page:?}");
+}
+
+#[test]
+fn the_internal_token_setting_needs_32_plain_characters() {
+    assert!(api::config::parse_internal_token("short").is_err());
+    assert!(api::config::parse_internal_token("has space has space has space has space").is_err());
+    assert!(api::config::parse_internal_token("synthetic-internal-token-0123456789abcdef").is_ok());
+}

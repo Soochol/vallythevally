@@ -1,148 +1,18 @@
 mod common;
 
-use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use broker_gw::*;
 use common::scripted::*;
+use common::synthetic::*;
 use common::*;
 use contract::Broker;
-use contract::envelope::BrokerKey;
-use contract::gateway::{AccountBalance, AccountUpdate, BrokerAccountNo, BrokerAccountRef, BrokerSessionState, GatewayCall, GatewayErrorCode, GatewayEvent, GatewayOutcome, GatewayReply, GatewayRequest, Holding, OpenOrder, OrderNo, OrderPrice, OrderSide, RequestId};
-use contract::SymbolCode;
-use futures_util::future::BoxFuture;
-use server::kis::transport::{HttpRequest as KisRequest, HttpResponse as KisResponse, Transport as KisTransport};
-use server::kiwoom::transport::{HttpRequest as KiwoomRequest, HttpResponse as KiwoomResponse, Transport as KiwoomTransport, TransportError};
+use contract::gateway::{AccountBalance, AccountUpdate, BrokerSessionState, GatewayCall, GatewayErrorCode, GatewayEvent, GatewayReply, Holding, OpenOrder, OrderNo, OrderPrice, OrderSide};
 use tokio::time::Instant;
 
 const RATE_LIMITED: &str = include_str!("../../server/tests/fixtures/kiwoom/err_1700.json");
 const TOKEN_INVALID: &str = include_str!("../../server/tests/fixtures/kiwoom/err_8005.json");
 const ACCOUNT: &str = "1234567890";
-
-#[derive(Debug, Clone)]
-struct KiwoomSent {
-    api: String,
-    token: Option<String>,
-    cont: Option<String>,
-    body: String,
-    at: Instant,
-}
-
-type Reply = (u16, Option<String>, String);
-
-#[derive(Default)]
-struct SyntheticKiwoom {
-    sent: Mutex<Vec<KiwoomSent>>,
-    queued: Mutex<HashMap<String, VecDeque<Reply>>>,
-}
-
-fn ok(body: serde_json::Value) -> String {
-    let mut body = body;
-    body["return_code"] = 0.into();
-    body["return_msg"] = "정상적으로 처리되었습니다".into();
-    body.to_string()
-}
-
-impl SyntheticKiwoom {
-    fn queue(&self, api: &str, reply: Reply) {
-        self.queued.lock().unwrap().entry(api.to_owned()).or_default().push_back(reply);
-    }
-
-    fn sent(&self, api: &str) -> Vec<KiwoomSent> {
-        self.sent.lock().unwrap().iter().filter(|sent| sent.api == api).cloned().collect()
-    }
-
-    fn default_reply(api: &str) -> Reply {
-        match api {
-            "au10001" => (200, None, ok(serde_json::json!({ "token": "SYNTH-KIWOOM-TOKEN", "expires_dt": "20991231235959", "token_type": "bearer" }))),
-            "ka00001" => (200, None, ok(serde_json::json!({ "acctNo": ACCOUNT }))),
-            "kt00018" => (200, None, ok(serde_json::json!({ "tot_pur_amt": "000000001000000", "tot_evlt_amt": "000000001200000", "tot_evlt_pl": "000000000200000", "acnt_evlt_remn_indv_tot": [] }))),
-            "ka10075" => (200, None, ok(serde_json::json!({ "oso": [] }))),
-            _ => (500, None, "{}".to_owned()),
-        }
-    }
-}
-
-impl KiwoomTransport for SyntheticKiwoom {
-    fn send(&self, req: KiwoomRequest) -> BoxFuture<'static, Result<KiwoomResponse, TransportError>> {
-        let api = req.api_id.as_str().to_owned();
-        self.sent.lock().unwrap().push(KiwoomSent { api: api.clone(), token: req.token.as_ref().map(|t| t.expose().clone()), cont: req.cont.as_ref().map(|c| c.as_str().to_owned()), body: req.body.expose().clone(), at: Instant::now() });
-        let (status, next_key, body) = self.queued.lock().unwrap().get_mut(&api).and_then(VecDeque::pop_front).unwrap_or_else(|| Self::default_reply(&api));
-        Box::pin(async move { Ok(KiwoomResponse { status, next_key, body }) })
-    }
-}
-
-#[derive(Debug, Clone)]
-struct KisSent {
-    path: String,
-    headers: HashMap<String, String>,
-    query: Vec<(String, String)>,
-}
-
-#[derive(Default)]
-struct SyntheticKis {
-    sent: Mutex<Vec<KisSent>>,
-    queued: Mutex<VecDeque<(u16, Option<String>, String)>>,
-}
-
-impl KisTransport for SyntheticKis {
-    fn send(&self, req: KisRequest) -> BoxFuture<'static, Result<KisResponse, TransportError>> {
-        let headers = req.headers.iter().map(|(name, value)| ((*name).to_owned(), value.expose().clone())).collect();
-        self.sent.lock().unwrap().push(KisSent { path: req.path.to_owned(), headers, query: req.query.iter().map(|(k, v)| ((*k).to_owned(), v.clone())).collect() });
-        let reply = if req.path == KIS_TOKEN_PATH {
-            (200, None, serde_json::json!({ "access_token": "SYNTH-KIS-TOKEN", "access_token_token_expired": "2099-12-31 23:59:59", "token_type": "Bearer", "expires_in": 86400 }).to_string())
-        } else {
-            self.queued.lock().unwrap().pop_front().unwrap_or((500, None, "{}".to_owned()))
-        };
-        Box::pin(async move { Ok(KisResponse { status: reply.0, tr_cont: reply.1, body: reply.2 }) })
-    }
-}
-
-struct Desk {
-    cell: Mutex<Cell<MemoryLeases>>,
-    kiwoom: Arc<SyntheticKiwoom>,
-    kis: Arc<SyntheticKis>,
-    transports: Transports,
-    socket: Arc<dyn AccountSocket>,
-    start: Instant,
-}
-
-impl Desk {
-    fn new(socket: Arc<dyn AccountSocket>) -> Desk {
-        let kiwoom = Arc::new(SyntheticKiwoom::default());
-        let kis = Arc::new(SyntheticKis::default());
-        let transports = Transports { kiwoom: kiwoom.clone(), kis: kis.clone() };
-        Desk { cell: cell_with(MemoryLeases::default(), CELL), kiwoom, kis, transports, socket, start: Instant::now() }
-    }
-
-    fn now(&self) -> i64 {
-        NOW_MS + i64::try_from(self.start.elapsed().as_millis()).unwrap()
-    }
-
-    async fn connect(&self, ctx: &TenantCtx, keys: Vec<BrokerKey>) {
-        connect(&self.cell, &self.transports, ctx, bundle(keys), self.now()).await.unwrap();
-    }
-
-    async fn call(&self, ctx: &TenantCtx, call: GatewayCall) -> Result<GatewayReply, contract::gateway::GatewayError> {
-        let now = || self.now();
-        match handle(&self.cell, &self.transports, &self.socket, ctx, GatewayRequest { id: RequestId(1), call }, &now).await.outcome {
-            GatewayOutcome::Ok { reply } => Ok(reply),
-            GatewayOutcome::Err { error } => Err(error),
-        }
-    }
-}
-
-fn kiwoom_target(account: &str) -> BrokerAccountRef {
-    BrokerAccountRef { broker: Broker::Kiwoom, broker_account: BrokerAccountNo::parse(account).unwrap() }
-}
-
-fn kis_target(account: &str) -> BrokerAccountRef {
-    BrokerAccountRef { broker: Broker::Kis, broker_account: BrokerAccountNo::parse(account).unwrap() }
-}
-
-fn symbol(code: &str) -> SymbolCode {
-    SymbolCode::parse(code).unwrap()
-}
 
 #[tokio::test(start_paused = true)]
 async fn kiwoom_balance_holdings_and_open_orders_come_from_the_account_trs_with_the_issued_token() {
@@ -394,11 +264,11 @@ async fn a_refused_realtime_login_stops_with_auth_blocked_and_revoking_ends_the_
 }
 
 #[tokio::test(start_paused = true)]
-async fn kis_account_realtime_is_not_built_yet() {
+async fn kis_account_realtime_needs_an_hts_id() {
     let desk = Desk::new(Arc::new(NoAccountSocket));
     let a = tenant(1, CELL);
     desk.connect(&a, vec![key(Broker::Kis, "ks")]).await;
-    assert_eq!(desk.call(&a, GatewayCall::WatchAccount { target: kis_target(ACCOUNT) }).await.unwrap_err().code, GatewayErrorCode::Unsupported);
+    assert_eq!(desk.call(&a, GatewayCall::WatchAccount { target: kis_target(ACCOUNT) }).await.unwrap_err().code, GatewayErrorCode::InvalidKeys);
 }
 
 #[tokio::test(start_paused = true)]
@@ -448,4 +318,60 @@ async fn a_silent_account_socket_is_replaced_after_the_idle_timeout() {
     tokio::time::sleep(IDLE_TIMEOUT).await;
     assert_eq!(next_event(&mut events).await, GatewayEvent::Session { broker: Broker::Kiwoom, state: BrokerSessionState::Reconnecting });
     assert!(second.sent.recv().await.unwrap().contains("LOGIN"));
+}
+
+fn sealed_notice(key: &str, iv: &str, account: &str, order: &str, quantity: &str) -> String {
+    use base64::Engine;
+    use cbc::cipher::block_padding::Pkcs7;
+    use cbc::cipher::{BlockEncryptMut, KeyIvInit};
+    let mut fields = vec![String::new(); 20];
+    fields[1] = account.to_owned();
+    fields[2] = order.to_owned();
+    fields[9] = quantity.to_owned();
+    fields[13] = "2".to_owned();
+    let encrypted = cbc::Encryptor::<aes::Aes256>::new_from_slices(key.as_bytes(), iv.as_bytes()).unwrap().encrypt_padded_vec_mut::<Pkcs7>(fields.join("^").as_bytes());
+    format!("1|H0STCNI0|001|{}", base64::engine::general_purpose::STANDARD.encode(encrypted))
+}
+
+#[tokio::test(start_paused = true)]
+async fn kis_fill_notices_are_decrypted_and_forwarded_for_the_watched_account() {
+    let socket = Arc::new(ScriptedSocket::default());
+    let desk = Desk::new(Arc::new(SharedSocket(socket.clone())));
+    let a = tenant(1, CELL);
+    let with_hts = contract::envelope::BrokerKey { hts_id: Some("trader01".to_owned()), ..key(Broker::Kis, "ks") };
+    desk.connect(&a, vec![with_hts]).await;
+    let mut events = desk.cell.lock().unwrap().subscribe(&a).unwrap();
+    let mut peer = socket.prepare();
+    let target = kis_target("1234567801");
+    assert_eq!(desk.call(&a, GatewayCall::WatchAccount { target: target.clone() }).await.unwrap(), GatewayReply::Done);
+    let approval = desk.kis.sent.lock().unwrap().iter().filter(|sent| sent.path == KIS_APPROVAL_PATH).cloned().collect::<Vec<_>>();
+    assert_eq!(serde_json::from_str::<serde_json::Value>(approval[0].body.as_deref().unwrap()).unwrap(), serde_json::json!({ "grant_type": "client_credentials", "appkey": "SYNTH-APPKEY-ks", "secretkey": "SYNTH-SECRET-ks" }));
+
+    let control: serde_json::Value = serde_json::from_str(&peer.sent.recv().await.unwrap()).unwrap();
+    assert_eq!(control["header"]["approval_key"], "SYNTH-KIS-APPROVAL");
+    assert_eq!(control["body"]["input"], serde_json::json!({ "tr_id": "H0STCNI0", "tr_key": "trader01" }));
+    let (key_text, iv_text) = ("0123456789abcdef0123456789abcdef", "fedcba9876543210");
+    peer.push.send(serde_json::json!({ "header": { "tr_id": "H0STCNI0", "tr_key": "trader01", "encrypt": "N" }, "body": { "rt_cd": "0", "msg_cd": "OPSP0000", "msg1": "SUBSCRIBE SUCCESS", "output": { "iv": iv_text, "key": key_text } } }).to_string()).unwrap();
+    assert_eq!(next_event(&mut events).await, GatewayEvent::Session { broker: Broker::Kis, state: BrokerSessionState::Connected });
+
+    peer.push.send(sealed_notice(key_text, iv_text, "9999999901", "0000001", "5")).unwrap();
+    peer.push.send(sealed_notice(key_text, iv_text, "12345678", "0000700", "2")).unwrap();
+    let ping = serde_json::json!({ "header": { "tr_id": "PINGPONG", "datetime": "20261201100000" } }).to_string();
+    peer.push.send(ping.clone()).unwrap();
+    assert_eq!(next_event(&mut events).await, GatewayEvent::Account { target, update: AccountUpdate::OrderChanged { order_no: Some(OrderNo::parse("0000700").unwrap()), filled_quantity: Some(2) } });
+    assert_eq!(peer.sent.recv().await.unwrap(), ping);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_kis_registration_stops_the_watch() {
+    let socket = Arc::new(ScriptedSocket::default());
+    let desk = Desk::new(Arc::new(SharedSocket(socket.clone())));
+    let a = tenant(1, CELL);
+    desk.connect(&a, vec![contract::envelope::BrokerKey { hts_id: Some("trader01".to_owned()), ..key(Broker::Kis, "ks") }]).await;
+    let mut events = desk.cell.lock().unwrap().subscribe(&a).unwrap();
+    let mut peer = socket.prepare();
+    desk.call(&a, GatewayCall::WatchAccount { target: kis_target("1234567801") }).await.unwrap();
+    peer.sent.recv().await.unwrap();
+    peer.push.send(serde_json::json!({ "header": { "tr_id": "H0STCNI0" }, "body": { "rt_cd": "1", "msg_cd": "OPSP8996", "msg1": "ALREADY IN USE appkey" } }).to_string()).unwrap();
+    assert_eq!(next_event(&mut events).await, GatewayEvent::Session { broker: Broker::Kis, state: BrokerSessionState::AuthBlocked });
 }

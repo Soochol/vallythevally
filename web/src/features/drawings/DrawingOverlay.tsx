@@ -31,10 +31,28 @@ import type { WindowId } from "../../layout/kinds";
 export function DrawingOverlay({ cellId }: { cellId: WindowId }) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const cell = useDrawingSession((s) => cellDrawing(s, cellId)); const sync = drawingSync(useQueryClient(), layoutReceipt); useDrawingVersion(sync);
+  const hideAll = useUiStore((s) => s.prefs.drawing.hideAll);
   const root = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState(false);
   const surface = surfaceFor(cellId);
+  useDrawingTargets(surface);
   const view = surface?.host.view() ?? null;
+  const visibleSelected = surface
+    ? surface.selected().filter((d) => !cell.hiddenIds.includes(d.id) && surface.resolveDrawing(d).kind === "shown")
+    : [];
+  const editorHidden = cell.editor !== null && (
+    !desktop ||
+    !surface ||
+    hideAll ||
+    (cell.editor.kind === "settings"
+      ? cell.selected.length === 0 || visibleSelected.length === 0
+      : cell.hiddenIds.includes(cell.editor.original.id)
+        || !surface.sync.drawings(cell.editor.original.symbol).some((d) => d.id === cell.editor!.original.id)
+        || surface.resolveDrawing(cell.editor.draft).kind !== "shown")
+  );
+  useEffect(() => {
+    if (editorHidden) keepDrawingEditor(cellId, false);
+  }, [cellId, editorHidden, cell.editor]);
   const isMinuteStock = view !== null && isMinutePeriod(view.period) && !isIndexCode(view.symbol);
   const access = useBookReplayAccess();
   const available = bookReplayAvailable(access);
@@ -57,7 +75,7 @@ export function DrawingOverlay({ cellId }: { cellId: WindowId }) {
     {cell.popup && <Menu label="드로잉 메뉴" root={root} items={drawingMenu(surface, cell.popup.id === null, cell.popup.fromChart ? { x: cell.popup.x, y: cell.popup.y } : null, more, () => setMore((open) => !open), tickReplayMenu)}
       className="fixed max-h-[min(600px,85vh)] overflow-y-auto text-s" style={{ left: cell.popup.x, top: cell.popup.y, minWidth: 220 }}
       onClose={(restore) => { setMore(false); useDrawingSession.getState().patchCell(cellId, { popup: null }); if (restore) surface.focus(); }} />}
-    {cell.editor?.kind === "text" && <DrawingTextEditor cellId={cellId} editor={cell.editor} />}
+    {cell.editor?.kind === "text" && !editorHidden && <DrawingTextEditor cellId={cellId} editor={cell.editor} />}
   </div>;
 }
 

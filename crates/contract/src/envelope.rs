@@ -21,6 +21,7 @@ pub const ENVELOPE_MAX_CIPHERTEXT_BYTES: usize = 16 * 1024;
 pub const ENVELOPE_HEADER_BYTES: usize = 1 + 1 + 2 + 2 + 2 + 4 + 8 + 16 + HPKE_ENC_BYTES + 4;
 pub const MAX_BROKER_KEYS: usize = 10;
 pub const BROKER_KEY_LABEL_MAX_CHARS: usize = 20;
+pub const HTS_ID_MAX_CHARS: usize = 16;
 const AAD_CONTEXT: &[u8] = b"tikk-envelope-aad-v1\0";
 const BROKER_KEY_CONTEXT: &[u8] = b"tikk-broker-key-v1\0";
 
@@ -262,6 +263,9 @@ pub struct BrokerKey {
     pub label: String,
     pub app_key: SecretText,
     pub app_secret: SecretText,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub hts_id: Option<String>,
 }
 
 impl BrokerKey {
@@ -295,6 +299,7 @@ pub enum KeyBundleError {
     EmptySecret,
     DuplicateKey,
     TokenWithoutKey,
+    BadHtsId,
 }
 
 impl fmt::Display for KeyBundleError {
@@ -306,6 +311,7 @@ impl fmt::Display for KeyBundleError {
             KeyBundleError::EmptySecret => "앱키나 시크릿이 비었다",
             KeyBundleError::DuplicateKey => "같은 앱키가 두 번 있다",
             KeyBundleError::TokenWithoutKey => "토큰의 키가 묶음에 없다",
+            KeyBundleError::BadHtsId => "HTS ID는 한투 키에만, 영숫자 1~16자다",
         };
         f.write_str(text)
     }
@@ -339,6 +345,12 @@ impl KeyBundle {
             }
             if key.app_key.is_empty() || key.app_secret.is_empty() {
                 return Err(KeyBundleError::EmptySecret);
+            }
+            if let Some(hts_id) = &key.hts_id {
+                let shaped = (1..=HTS_ID_MAX_CHARS).contains(&hts_id.len()) && hts_id.bytes().all(|b| b.is_ascii_alphanumeric());
+                if key.broker != Broker::Kis || !shaped {
+                    return Err(KeyBundleError::BadHtsId);
+                }
             }
             if !seen.insert(key.fingerprint()) {
                 return Err(KeyBundleError::DuplicateKey);

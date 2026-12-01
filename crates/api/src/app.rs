@@ -57,6 +57,7 @@ pub fn router(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<
         .route("/v1/tickets", post(issue_ticket))
         .route("/v1/ticket-key", get(ticket_key))
         .route("/v1/audit", get(audit))
+        .route("/internal/v1/audit", post(gateway_audit))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .merge(crate::documents::routes())
         .fallback(|| async { ApiError::not_found() })
@@ -289,6 +290,24 @@ async fn delete_account(State(state): Shared, headers: HeaderMap) -> Result<Resp
     state.store.delete_account(record.account).await?;
     tracing::info!(account = %record.account.to_base64url(), "계정 삭제");
     Ok(clearing(&state))
+}
+
+fn same_secret(given: &[u8], expected: &[u8]) -> bool {
+    given.len() == expected.len() && given.iter().zip(expected).fold(0u8, |diff, (a, b)| diff | (a ^ b)) == 0
+}
+
+async fn gateway_audit(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<StatusCode, ApiError> {
+    let Some(expected) = state.config.internal_token.as_ref() else { return Err(ApiError::not_found()) };
+    let given = headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()).and_then(|value| value.strip_prefix("Bearer ")).unwrap_or("");
+    if !same_secret(given.as_bytes(), expected.expose().as_bytes()) {
+        return Err(ApiError::unauthorized());
+    }
+    let record: contract::audit::GatewayAuditRecord = parse_body(&body)?;
+    if !record.from_gateway() {
+        return Err(ApiError::invalid_request("게이트웨이가 남기는 감사 사건이 아닙니다"));
+    }
+    state.store.append_audit(record.account, record.at_ms, record.device_key, record.event).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub(crate) fn parse_body<T: serde::de::DeserializeOwned>(body: &Bytes) -> Result<T, ApiError> {

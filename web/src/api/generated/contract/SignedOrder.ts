@@ -2,4 +2,4 @@
 import type { IdempotencyKey } from "./IdempotencyKey";
 import type { OrderCommand } from "./OrderCommand";
 
-export type SignedOrder = { command: OrderCommand, idempotencyKey: IdempotencyKey, signedAtMs: number, signature: string, };
+export type SignedOrder = { deviceKey: string, command: OrderCommand, idempotencyKey: IdempotencyKey, signedAtMs: number, signature: string, };

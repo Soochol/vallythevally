@@ -11,8 +11,9 @@ use crate::proof::KeyDigest;
 #[derive(Debug)]
 pub(crate) enum Credential {
     Kiwoom { access_token: SecretText, expires_at: i64 },
-    Kis { app_key: SecretText, app_secret: SecretText, access_token: SecretText, approval_key: Option<SecretText>, expires_at: i64 },
+    Kis { app_key: SecretText, app_secret: SecretText, access_token: SecretText, approval_key: Option<SecretText>, expires_at: i64, hts_id: Option<String> },
 }
+
 
 impl Credential {
     fn access_token(&self) -> &SecretText {
@@ -46,7 +47,7 @@ pub(crate) fn same_account(a: &BrokerAccountNo, b: &BrokerAccountNo) -> bool {
 #[derive(Clone)]
 pub(crate) enum CallCredential {
     Kiwoom { access_token: SecretText },
-    Kis { app_key: SecretText, app_secret: SecretText, access_token: SecretText },
+    Kis { app_key: SecretText, app_secret: SecretText, access_token: SecretText, hts_id: Option<String> },
 }
 
 #[derive(Clone)]
@@ -150,7 +151,7 @@ impl Actor {
             fingerprint: slot.fingerprint,
             credential: match &slot.credential {
                 Credential::Kiwoom { access_token, .. } => CallCredential::Kiwoom { access_token: access_token.clone() },
-                Credential::Kis { app_key, app_secret, access_token, .. } => CallCredential::Kis { app_key: app_key.clone(), app_secret: app_secret.clone(), access_token: access_token.clone() },
+                Credential::Kis { app_key, app_secret, access_token, hts_id, .. } => CallCredential::Kis { app_key: app_key.clone(), app_secret: app_secret.clone(), access_token: access_token.clone(), hts_id: hts_id.clone() },
             },
             verified: slot.verified_account.clone(),
         };
@@ -198,6 +199,10 @@ impl Actor {
     pub(crate) fn inherit(&mut self, previous: &Actor) {
         self.presence = previous.presence;
         self.lease = previous.lease;
+    }
+
+    pub(crate) fn set_order_switch(&mut self, enabled: bool) {
+        self.order_switch = enabled;
     }
 
     pub(crate) fn set_lease(&mut self, until: LeaseUntil) {

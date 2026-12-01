@@ -128,6 +128,16 @@ pub struct ApiConfig {
     pub max_accounts: u32,
     pub pending_login_limit: u32,
     pub vault_origin: Option<String>,
+    pub internal_token: Option<Secret>,
+}
+
+pub const INTERNAL_TOKEN_MIN_CHARS: usize = 32;
+
+pub fn parse_internal_token(value: &str) -> Result<Secret, ConfigError> {
+    if value.len() < INTERNAL_TOKEN_MIN_CHARS || !value.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err(ConfigError(format!("내부 토큰은 공백 없는 {INTERNAL_TOKEN_MIN_CHARS}자 이상이어야 합니다")));
+    }
+    Ok(Secret::new(value))
 }
 
 pub fn parse_vault_origin(value: &str) -> Result<String, ConfigError> {

@@ -18,6 +18,7 @@ use server::trading::{KisTradingApiId, TradingApiId};
 use crate::broker::{AccountPort, BrokerFailure, BrokerPort, IssuedToken};
 
 pub const KIS_TOKEN_PATH: &str = "/oauth2/tokenP";
+pub const KIS_APPROVAL_PATH: &str = "/oauth2/Approval";
 const KIS_CUSTOMER_TYPE: &str = "P";
 const KIS_MORE_PAGES: [&str; 2] = ["F", "M"];
 
@@ -31,6 +32,7 @@ pub struct Transports {
 pub enum CallFailure {
     RateLimited { allowance: Option<u32> },
     Refused(GatewayErrorCode),
+    Lost,
 }
 
 impl CallFailure {
@@ -38,6 +40,7 @@ impl CallFailure {
         match self {
             CallFailure::RateLimited { .. } => GatewayErrorCode::RateLimited,
             CallFailure::Refused(code) => code,
+            CallFailure::Lost => GatewayErrorCode::BrokerUnavailable,
         }
     }
 }
@@ -131,15 +134,16 @@ impl Transports {
     pub async fn send_kiwoom(&self, tr: TradingApiId, token: &SecretText, body: &str, next: Option<&str>) -> Result<Page, CallFailure> {
         let endpoint = Endpoint::Trading(tr);
         let request = KiwoomRequest { api_id: endpoint, token: Some(Secret::new(token.expose().to_owned())), cont: next.map(ContKey::new), body: Secret::new(body.to_owned()) };
-        let response = self.kiwoom.send(request).await.map_err(|_| CallFailure::Refused(GatewayErrorCode::BrokerUnavailable))?;
+        let response = self.kiwoom.send(request).await.map_err(|_| CallFailure::Lost)?;
         match judge(endpoint, response.status, &response.body) {
             Ok(_) => Ok(Page { body: response.body, next: response.next_key.filter(|key| !key.is_empty()) }),
             Err(failure) if failure.category() == KiwoomCategory::RateLimit => Err(CallFailure::RateLimited { allowance: failure.rate_allowance() }),
+            Err(failure) if matches!(failure.category(), KiwoomCategory::Transient | KiwoomCategory::Protocol | KiwoomCategory::Unknown) => Err(CallFailure::Lost),
             Err(failure) => Err(CallFailure::Refused(kiwoom_code(failure.category()))),
         }
     }
 
-    pub async fn send_kis(&self, api: KisTradingApiId, credentials: KisCredentials<'_>, query: Vec<(&'static str, String)>, next_page: bool) -> Result<Page, CallFailure> {
+    pub async fn send_kis(&self, api: KisTradingApiId, credentials: KisCredentials<'_>, query: Vec<(&'static str, String)>, next_page: bool, body: Option<String>) -> Result<Page, CallFailure> {
         let headers = vec![
             ("appkey", Secret::new(credentials.app_key.expose().to_owned())),
             ("appsecret", Secret::new(credentials.app_secret.expose().to_owned())),
@@ -148,14 +152,16 @@ impl Transports {
             ("custtype", Secret::new(KIS_CUSTOMER_TYPE.to_owned())),
             ("tr_cont", Secret::new(if next_page { "N" } else { "" }.to_owned())),
         ];
-        let request = KisRequest { method: Method::Get, path: api.path(), headers, query, body: None };
-        let response = self.kis.send(request).await.map_err(|_| CallFailure::Refused(GatewayErrorCode::BrokerUnavailable))?;
+        let method = if body.is_some() { Method::Post } else { Method::Get };
+        let request = KisRequest { method, path: api.path(), headers, query, body: body.map(Secret::new) };
+        let response = self.kis.send(request).await.map_err(|_| CallFailure::Lost)?;
         match judge_market(response.status, &response.body) {
             None => {
                 let more = response.tr_cont.as_deref().is_some_and(|flag| KIS_MORE_PAGES.contains(&flag));
                 Ok(Page { body: response.body, next: more.then(String::new) })
             }
             Some(failure) if failure.category() == KisCategory::RateLimited => Err(CallFailure::RateLimited { allowance: None }),
+            Some(failure) if failure.category() == KisCategory::Unknown => Err(CallFailure::Lost),
             Some(failure) => Err(CallFailure::Refused(kis_code(failure.category()))),
         }
     }
@@ -183,6 +189,28 @@ impl AccountPort for Transports {
     }
 
     async fn kis_call(&self, api: KisTradingApiId, credentials: KisCredentials<'_>, query: Vec<(&'static str, String)>, next_page: bool) -> Result<Page, CallFailure> {
-        self.send_kis(api, credentials, query, next_page).await
+        self.send_kis(api, credentials, query, next_page, None).await
+    }
+
+    async fn kis_write(&self, api: KisTradingApiId, credentials: KisCredentials<'_>, body: String) -> Result<Page, CallFailure> {
+        self.send_kis(api, credentials, Vec::new(), false, Some(body)).await
+    }
+
+    async fn kis_approval(&self, app_key: &SecretText, app_secret: &SecretText) -> Result<SecretText, CallFailure> {
+        let body = serde_json::json!({ "grant_type": "client_credentials", "appkey": app_key.expose(), "secretkey": app_secret.expose() }).to_string();
+        let request = KisRequest { method: Method::Post, path: KIS_APPROVAL_PATH, headers: Vec::new(), query: Vec::new(), body: Some(Secret::new(body)) };
+        let response = self.kis.send(request).await.map_err(|_| CallFailure::Lost)?;
+        if let Some(failure) = judge_issue(response.status, &response.body) {
+            return Err(CallFailure::Refused(kis_code(failure.category())));
+        }
+        #[derive(Deserialize)]
+        struct Approval {
+            approval_key: String,
+        }
+        let parsed: Approval = serde_json::from_str(&response.body).map_err(|_| CallFailure::Lost)?;
+        if parsed.approval_key.is_empty() {
+            return Err(CallFailure::Lost);
+        }
+        Ok(SecretText::new(parsed.approval_key))
     }
 }

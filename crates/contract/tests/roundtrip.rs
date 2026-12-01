@@ -238,6 +238,7 @@ impl TestDevice {
 
 fn place_order() -> SignedOrder {
     SignedOrder {
+        device_key: DevicePublicKey::parse(&[4; 65]).unwrap(),
         command: OrderCommand::Place {
             target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: BrokerAccountNo::parse("1234567890").unwrap() },
             symbol: symbol("005930"),
@@ -401,7 +402,7 @@ fn envelopes_expire_and_cannot_be_dated_far_ahead() {
 }
 
 fn key(app_key: &str) -> BrokerKey {
-    BrokerKey { broker: Broker::Kiwoom, label: "주계좌".to_owned(), app_key: SecretText::new(app_key.to_owned()), app_secret: SecretText::new("synthetic-secret".to_owned()) }
+    BrokerKey { broker: Broker::Kiwoom, label: "주계좌".to_owned(), app_key: SecretText::new(app_key.to_owned()), app_secret: SecretText::new("synthetic-secret".to_owned()), hts_id: None }
 }
 
 #[test]
@@ -537,4 +538,19 @@ fn gateway_key_certificates_verify_only_under_the_root_key_and_before_expiry() {
     assert!(!certificate.verify(&RootPublicKey::from_bytes(other.public_key().as_ref().try_into().unwrap()), NOW));
     let json = serde_json::to_string(&certificate).unwrap();
     assert_eq!(serde_json::from_str::<GatewayKeyCertificate>(&json).unwrap(), certificate);
+}
+
+#[test]
+fn an_hts_id_belongs_only_to_a_kis_key_and_is_short_alphanumeric() {
+    let kis = |hts_id: Option<&str>| BrokerKey { broker: Broker::Kis, label: "한투".to_owned(), app_key: SecretText::new("synthetic-kis".to_owned()), app_secret: SecretText::new("synthetic-secret".to_owned()), hts_id: hts_id.map(str::to_owned) };
+    let bundle = |key: BrokerKey| KeyBundle { keys: vec![key], tokens: Vec::new(), token_return_key: VaultReturnKey::from_bytes([4; 65]) };
+    assert_eq!(bundle(kis(Some("trader01"))).validate(), Ok(()));
+    assert_eq!(bundle(kis(None)).validate(), Ok(()));
+    for bad in ["", "has space", "abcdefghijklmnopq", "한글"] {
+        assert_eq!(bundle(kis(Some(bad))).validate(), Err(KeyBundleError::BadHtsId), "{bad}");
+    }
+    assert_eq!(bundle(BrokerKey { hts_id: Some("trader01".to_owned()), ..key("synthetic-app-key-1") }).validate(), Err(KeyBundleError::BadHtsId));
+    let text = serde_json::to_string(&kis(Some("trader01"))).unwrap();
+    assert!(text.contains(r#""htsId":"trader01""#));
+    assert!(!serde_json::to_string(&kis(None)).unwrap().contains("htsId"));
 }

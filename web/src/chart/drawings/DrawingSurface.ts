@@ -291,7 +291,6 @@ export class DrawingSurface implements ChartExtension {
   }
 
   dispose() {
-    if (this.cell().editor !== null) keepDrawingEditor(this.cellId, false);
     this.reset();
     this.cleanup.forEach((f) => f());
     this.detachPanes();
@@ -309,7 +308,14 @@ export class DrawingSurface implements ChartExtension {
   }
 
   focus() { this.host.el.parentElement?.focus({ preventScroll: true }); }
-  reset() { this.state = IDLE; this.pressKey = null; this.snapState = null; this.release(); this.refresh(); }
+  reset() {
+    if (this.cell().editor !== null) keepDrawingEditor(this.cellId, false);
+    this.state = IDLE;
+    this.pressKey = null;
+    this.snapState = null;
+    this.release();
+    this.refresh();
+  }
 
   refresh() {
     if (this.raf !== null) return;
