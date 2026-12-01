@@ -1,3 +1,4 @@
+import type { FeedRoute } from "../feed/legacy";
 import type { SeriesKey } from "./bars";
 import type { AccountStatus } from "./generated/AccountStatus";
 import type { ClientMessage } from "./generated/ClientMessage";
@@ -118,6 +119,8 @@ export class MarketSocket implements MarketSocketLike {
   private readonly accumulateHandlers = new Set<(event: AccumulateSocketEvent) => void>();
   private readonly feedTaps = new Set<(request: FeedRequest, event: FeedEvent, sub: string) => void>();
   private readonly tradingAccountHandlers = new Set<(change: TradingAccountChange) => void>();
+  private feedRoute: FeedRoute | null = null;
+  private readonly routedFeeds = new Set<string>();
 
   constructor(private readonly opts: { url: () => string; connect?: Connect; onKiwoomLink?: (status: KiwoomLinkStatus) => void; onMarketSource?: (status: MarketSourceStatus) => void; onAccount?: (status: AccountStatus) => void; onSetupChanged?: (kinds: readonly DocumentKind[]) => void; onCollectorDaemon?: (judgment: DaemonJudgment, at: UnixSeconds) => void }) {}
 
@@ -146,8 +149,22 @@ export class MarketSocket implements MarketSocketLike {
     };
   }
 
+  routeFeeds(route: FeedRoute | null): void {
+    this.feedRoute = route;
+  }
+
   subscribeFeed(request: FeedRequest, handler: (m: FeedEvent) => void): () => void {
     const sub = `s${this.nextSub++}`;
+    if (this.feedRoute?.handles(request)) {
+      this.routedFeeds.add(sub);
+      const stop = this.feedRoute.subscribe(request, sub, (m) => {
+        handler(m);
+        if (m.type !== "resync") for (const tap of this.feedTaps) tap(request, m, sub);
+      });
+      return () => {
+        if (this.routedFeeds.delete(sub)) stop();
+      };
+    }
     this.feeds.set(sub, { request, handler });
     if (this.connection.socket === "open") this.sendSubscribeFeed(sub, request);
     return () => {
@@ -197,7 +214,7 @@ export class MarketSocket implements MarketSocketLike {
   }
 
   hasFeedSub(sub: string): boolean {
-    return this.feeds.has(sub);
+    return this.feeds.has(sub) || this.routedFeeds.has(sub);
   }
 
   watchTradingAccount(handler: (change: TradingAccountChange) => void): () => void {

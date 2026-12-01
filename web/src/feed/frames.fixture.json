@@ -1,0 +1,126 @@
+[
+  {
+    "name": "trades-delta-combined",
+    "hex": "01020100070000002a0000000000000003007b5e56eea1010000d41101000300000001965e56eea1010000701101000c00000002fbffffffffffffffffffffff0000000000",
+    "frame": {
+      "kind": "delta",
+      "venue": "combined",
+      "symbol": 7,
+      "sequence": 42,
+      "body": {
+        "channel": "trades",
+        "data": [
+          {
+            "atMs": 1795000000123,
+            "price": 70100,
+            "quantity": 3,
+            "side": "buy"
+          },
+          {
+            "atMs": 1795000000150,
+            "price": 70000,
+            "quantity": 12,
+            "side": "sell"
+          },
+          {
+            "atMs": -5,
+            "price": 4294967295,
+            "quantity": 0,
+            "side": "unknown"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "trades-snapshot-nxt",
+    "hex": "01010102ffffffff01000000000000000000",
+    "frame": {
+      "kind": "snapshot",
+      "venue": "nxt",
+      "symbol": 4294967295,
+      "sequence": 1,
+      "body": {
+        "channel": "trades",
+        "data": []
+      }
+    }
+  },
+  {
+    "name": "book-delta-krx",
+    "hex": "0102020103000000ffffffffffff1f00c85e56eea101000015cd5b070000000000000000000000000201d4110100f40100000000000038120100ffffffffffff1f00701101000100000000000000",
+    "frame": {
+      "kind": "delta",
+      "venue": "krx",
+      "symbol": 3,
+      "sequence": 9007199254740991,
+      "body": {
+        "channel": "book",
+        "data": {
+          "atMs": 1795000000200,
+          "asks": [
+            {
+              "price": 70100,
+              "quantity": 500
+            },
+            {
+              "price": 70200,
+              "quantity": 9007199254740991
+            }
+          ],
+          "bids": [
+            {
+              "price": 70000,
+              "quantity": 1
+            }
+          ],
+          "totalAskQuantity": 123456789,
+          "totalBidQuantity": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "book-snapshot-combined",
+    "hex": "010102000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "frame": {
+      "kind": "snapshot",
+      "venue": "combined",
+      "symbol": 0,
+      "sequence": 0,
+      "body": {
+        "channel": "book",
+        "data": {
+          "atMs": 0,
+          "asks": [],
+          "bids": [],
+          "totalAskQuantity": 0,
+          "totalBidQuantity": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "quote-snapshot-combined",
+    "hex": "010103000c0000004d000000000000002c5f56eea10100005a0a0000280a0000320a0000640a00001e0a00004e696b3000000000007cfc95f4010000",
+    "frame": {
+      "kind": "snapshot",
+      "venue": "combined",
+      "symbol": 12,
+      "sequence": 77,
+      "body": {
+        "channel": "quote",
+        "data": {
+          "atMs": 1795000000300,
+          "price": 2650,
+          "previousClose": 2600,
+          "open": 2610,
+          "high": 2660,
+          "low": 2590,
+          "volume": 812345678,
+          "tradedWon": 2150000000000
+        }
+      }
+    }
+  }
+]

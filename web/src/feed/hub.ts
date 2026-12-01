@@ -1,0 +1,314 @@
+import type { FeedBody } from "../api/generated/contract/FeedBody";
+import type { FeedClientMessage } from "../api/generated/contract/FeedClientMessage";
+import type { FeedServerMessage } from "../api/generated/contract/FeedServerMessage";
+import { decodeFeedFrame } from "./frame";
+import { type HubEvent, RECENT_PRINTS, RECONNECT_DELAYS_MS, type StreamId, type StreamRef, TAB_SILENCE_MS, type TabMessage, TICKET_WAIT_MS, type TicketReply, type WorkerMessage, streamId } from "./protocol";
+
+export interface TabPort {
+  post(message: WorkerMessage): void;
+}
+
+export interface HubSocket {
+  send(text: string): void;
+  close(): void;
+}
+
+export interface HubSocketEvents {
+  open(): void;
+  text(text: string): void;
+  binary(data: ArrayBuffer): void;
+  close(): void;
+}
+
+export interface HubDeps {
+  connect(url: string, on: HubSocketEvents): HubSocket;
+  now(): number;
+  later(run: () => void, ms: number): () => void;
+}
+
+interface Tab {
+  visible: boolean;
+  wants: Map<StreamId, StreamRef>;
+  seenAt: number;
+}
+
+interface Cursor {
+  readonly epoch: number;
+  readonly sequence: number;
+}
+
+interface Upstream {
+  readonly ref: StreamRef;
+  watchers: number;
+  sent: boolean;
+  epoch: number | null;
+  cursor: Cursor | null;
+  cache: FeedBody | null;
+  symbolId: number | null;
+}
+
+type Link =
+  | { readonly kind: "idle" }
+  | { readonly kind: "waiting_ticket"; readonly from: TabPort; readonly cancel: () => void }
+  | { readonly kind: "backoff"; readonly cancel: () => void }
+  | { readonly kind: "socket"; readonly socket: HubSocket; open: boolean };
+
+const wireKey = (channel: string, venue: string, symbolId: number) => `${channel}|${venue}|#${symbolId}`;
+
+function nextCache(cache: FeedBody | null, frame: { kind: string; body: FeedBody }): FeedBody {
+  if (frame.kind === "snapshot" || frame.body.channel !== "trades" || cache?.channel !== "trades") return frame.body;
+  return { channel: "trades", data: [...cache.data, ...frame.body.data].slice(-RECENT_PRINTS) };
+}
+
+export class FeedHub {
+  private readonly tabs = new Map<TabPort, Tab>();
+  private readonly streams = new Map<StreamId, Upstream>();
+  private readonly bySymbolId = new Map<string, StreamId>();
+  private link: Link = { kind: "idle" };
+  private attempt = 0;
+
+  constructor(private readonly deps: HubDeps) {}
+
+  receive(port: TabPort, message: TabMessage): void {
+    switch (message.type) {
+      case "state":
+        return this.applyState(port, message.visible, message.wants);
+      case "ticket":
+        return this.onTicket(port, message.grant);
+      case "bye":
+        return this.detach(port);
+    }
+  }
+
+  sweep(): void {
+    const cutoff = this.deps.now() - TAB_SILENCE_MS;
+    for (const [port, tab] of [...this.tabs]) if (tab.seenAt < cutoff) this.detach(port);
+  }
+
+  tabCount(): number {
+    return this.tabs.size;
+  }
+
+  upstreamCount(): number {
+    let count = 0;
+    for (const stream of this.streams.values()) if (stream.watchers > 0) count++;
+    return count;
+  }
+
+  private applyState(port: TabPort, visible: boolean, wants: readonly StreamRef[]): void {
+    const tab = this.tabs.get(port) ?? { visible: false, wants: new Map<StreamId, StreamRef>(), seenAt: 0 };
+    this.tabs.set(port, tab);
+    tab.seenAt = this.deps.now();
+    const next = new Map(wants.map((ref) => [streamId(ref), ref] as const));
+    const before = tab.visible ? tab.wants : new Map<StreamId, StreamRef>();
+    const after = visible ? next : new Map<StreamId, StreamRef>();
+    tab.visible = visible;
+    tab.wants = next;
+    for (const [id, ref] of after) if (!before.has(id)) this.watch(port, id, ref);
+    for (const id of before.keys()) if (!after.has(id)) this.unwatch(id, next.has(id));
+    port.post({ type: "socket", open: this.link.kind === "socket" && this.link.open });
+  }
+
+  private detach(port: TabPort): void {
+    const tab = this.tabs.get(port);
+    if (!tab) return;
+    this.tabs.delete(port);
+    if (tab.visible) for (const id of tab.wants.keys()) this.unwatch(id, true);
+    if (this.link.kind === "waiting_ticket" && this.link.from === port) {
+      this.link.cancel();
+      this.link = { kind: "idle" };
+      this.ensureLink();
+    }
+  }
+
+  private watch(port: TabPort, id: StreamId, ref: StreamRef): void {
+    const stream = this.streams.get(id) ?? { ref, watchers: 0, sent: false, epoch: null, cursor: null, cache: null, symbolId: null };
+    this.streams.set(id, stream);
+    stream.watchers++;
+    if (stream.watchers === 1) {
+      if (this.link.kind === "socket" && this.link.open) this.subscribe(stream);
+      else this.ensureLink();
+      return;
+    }
+    if (stream.epoch !== null) port.post({ type: "event", event: { type: "subscribed", stream: ref } });
+    if (stream.cache && stream.cursor && stream.symbolId !== null) {
+      const frame = { kind: "snapshot" as const, venue: ref.venue, symbol: stream.symbolId, sequence: stream.cursor.sequence, body: stream.cache };
+      port.post({ type: "event", event: { type: "frame", stream: ref, frame } });
+    }
+  }
+
+  private unwatch(id: StreamId, keepCursor: boolean): void {
+    const stream = this.streams.get(id);
+    if (!stream) return;
+    stream.watchers = Math.max(0, stream.watchers - 1);
+    if (stream.watchers > 0) return;
+    if (!keepCursor) stream.cursor = null;
+    if (stream.sent && this.link.kind === "socket" && this.link.open) this.send({ type: "unsubscribe", channel: stream.ref.channel, venue: stream.ref.venue, symbol: stream.ref.symbol });
+    stream.sent = false;
+    stream.cache = null;
+    if (stream.cursor === null) this.streams.delete(id);
+  }
+
+  private subscribe(stream: Upstream): void {
+    stream.sent = true;
+    const resume = stream.cursor ? { resumeAfter: stream.cursor.sequence, resumeEpoch: stream.cursor.epoch } : {};
+    this.send({ type: "subscribe", channel: stream.ref.channel, venue: stream.ref.venue, symbol: stream.ref.symbol, ...resume });
+  }
+
+  private send(message: FeedClientMessage): void {
+    if (this.link.kind === "socket" && this.link.open) this.link.socket.send(JSON.stringify(message));
+  }
+
+  private wanted(): boolean {
+    return this.upstreamCount() > 0;
+  }
+
+  private ticketSource(): TabPort | null {
+    let fallback: TabPort | null = null;
+    for (const [port, tab] of this.tabs) {
+      if (tab.visible) return port;
+      fallback ??= port;
+    }
+    return fallback;
+  }
+
+  private ensureLink(): void {
+    if (this.link.kind !== "idle" || !this.wanted()) return;
+    const from = this.ticketSource();
+    if (!from) return;
+    const cancel = this.deps.later(() => {
+      if (this.link.kind === "waiting_ticket" && this.link.from === from) this.retry();
+    }, TICKET_WAIT_MS);
+    this.link = { kind: "waiting_ticket", from, cancel };
+    from.post({ type: "need_ticket" });
+  }
+
+  private onTicket(port: TabPort, grant: TicketReply | null): void {
+    if (this.link.kind !== "waiting_ticket" || this.link.from !== port) return;
+    this.link.cancel();
+    if (!grant || !this.wanted()) {
+      if (grant) this.link = { kind: "idle" };
+      else this.retry();
+      return;
+    }
+    const url = `${grant.url}${grant.url.includes("?") ? "&" : "?"}ticket=${encodeURIComponent(grant.ticket)}`;
+    const holder: { socket: HubSocket | null } = { socket: null };
+    const mine = () => this.link.kind === "socket" && this.link.socket === holder.socket;
+    holder.socket = this.deps.connect(url, {
+      open: () => {
+        if (mine()) this.onOpen();
+      },
+      text: (text) => {
+        if (mine()) this.onText(text);
+      },
+      binary: (data) => {
+        if (mine()) this.onBinary(data);
+      },
+      close: () => {
+        if (mine()) this.onClose();
+      },
+    });
+    this.link = { kind: "socket", socket: holder.socket, open: false };
+  }
+
+  private retry(): void {
+    if (this.link.kind === "socket") this.link.socket.close();
+    if (this.link.kind === "waiting_ticket" || this.link.kind === "backoff") this.link.cancel();
+    this.link = { kind: "idle" };
+    if (!this.wanted()) return;
+    const delay = RECONNECT_DELAYS_MS[Math.min(this.attempt, RECONNECT_DELAYS_MS.length - 1)]!;
+    this.attempt++;
+    const cancel = this.deps.later(() => {
+      if (this.link.kind !== "backoff") return;
+      this.link = { kind: "idle" };
+      this.ensureLink();
+    }, delay);
+    this.link = { kind: "backoff", cancel };
+  }
+
+  private onOpen(): void {
+    if (this.link.kind !== "socket") return;
+    this.link.open = true;
+    this.attempt = 0;
+    this.broadcast({ type: "socket", open: true });
+    for (const stream of this.streams.values()) if (stream.watchers > 0) this.subscribe(stream);
+  }
+
+  private onClose(): void {
+    const atMs = this.deps.now();
+    this.bySymbolId.clear();
+    for (const [id, stream] of [...this.streams]) {
+      const wasLive = stream.sent && stream.epoch !== null;
+      stream.sent = false;
+      stream.epoch = null;
+      stream.symbolId = null;
+      if (wasLive && stream.watchers > 0) this.emit(stream.ref, { type: "link", stream: stream.ref, live: false, atMs });
+      if (stream.watchers === 0) this.streams.delete(id);
+    }
+    this.link = { kind: "idle" };
+    this.broadcast({ type: "socket", open: false });
+    this.retry();
+  }
+
+  private onText(text: string): void {
+    let message: FeedServerMessage;
+    try {
+      message = JSON.parse(text) as FeedServerMessage;
+    } catch {
+      return;
+    }
+    switch (message.type) {
+      case "subscribed": {
+        const stream = this.streams.get(streamId(message));
+        if (!stream || !stream.sent) return;
+        if (stream.cursor && stream.cursor.epoch !== message.epoch) stream.cursor = null;
+        stream.epoch = message.epoch;
+        stream.symbolId = message.symbolId;
+        this.bySymbolId.set(wireKey(message.channel, message.venue, message.symbolId), streamId(message));
+        this.emit(stream.ref, { type: "subscribed", stream: stream.ref });
+        return;
+      }
+      case "rejected": {
+        const stream = this.streams.get(streamId(message));
+        if (!stream || !stream.sent) return;
+        stream.sent = false;
+        this.emit(stream.ref, { type: "rejected", stream: stream.ref, reason: message.reason });
+        return;
+      }
+      case "source": {
+        const id = this.bySymbolId.get(wireKey(message.channel, message.venue, message.symbolId));
+        const stream = id === undefined ? undefined : this.streams.get(id);
+        if (stream?.sent) this.emit(stream.ref, { type: "link", stream: stream.ref, live: message.state === "restored", atMs: this.deps.now() });
+        return;
+      }
+      case "closing":
+        return;
+    }
+  }
+
+  private onBinary(data: ArrayBuffer): void {
+    let frame;
+    try {
+      frame = decodeFeedFrame(data);
+    } catch {
+      return;
+    }
+    const id = this.bySymbolId.get(wireKey(frame.body.channel, frame.venue, frame.symbol));
+    const stream = id === undefined ? undefined : this.streams.get(id);
+    if (!stream || !stream.sent || stream.epoch === null) return;
+    const stale = frame.kind === "delta" && stream.cursor !== null && stream.cursor.epoch === stream.epoch && frame.sequence <= stream.cursor.sequence;
+    if (stale) return;
+    stream.cursor = { epoch: stream.epoch, sequence: frame.sequence };
+    stream.cache = nextCache(stream.cache, frame);
+    this.emit(stream.ref, { type: "frame", stream: stream.ref, frame });
+  }
+
+  private emit(ref: StreamRef, event: HubEvent): void {
+    const id = streamId(ref);
+    for (const [port, tab] of this.tabs) if (tab.visible && tab.wants.has(id)) port.post({ type: "event", event });
+  }
+
+  private broadcast(message: WorkerMessage): void {
+    for (const port of this.tabs.keys()) port.post(message);
+  }
+}

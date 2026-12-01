@@ -1,0 +1,42 @@
+import type { FeedChannel } from "../api/generated/contract/FeedChannel";
+import type { FeedFrame } from "../api/generated/contract/FeedFrame";
+import type { FeedRejectReason } from "../api/generated/contract/FeedRejectReason";
+import type { FeedVenue } from "../api/generated/contract/FeedVenue";
+import type { SymbolCode } from "../api/generated/contract/SymbolCode";
+
+export interface StreamRef {
+  readonly channel: FeedChannel;
+  readonly venue: FeedVenue;
+  readonly symbol: SymbolCode;
+}
+
+export type StreamId = string;
+
+export const streamId = (stream: StreamRef): StreamId => `${stream.channel}|${stream.venue}|${stream.symbol}`;
+
+export type HubEvent =
+  | { readonly type: "subscribed"; readonly stream: StreamRef }
+  | { readonly type: "frame"; readonly stream: StreamRef; readonly frame: FeedFrame }
+  | { readonly type: "rejected"; readonly stream: StreamRef; readonly reason: FeedRejectReason }
+  | { readonly type: "link"; readonly stream: StreamRef; readonly live: boolean; readonly atMs: number };
+
+export type TabMessage =
+  | { readonly type: "state"; readonly visible: boolean; readonly wants: readonly StreamRef[] }
+  | { readonly type: "ticket"; readonly grant: TicketReply | null }
+  | { readonly type: "bye" };
+
+export interface TicketReply {
+  readonly url: string;
+  readonly ticket: string;
+}
+
+export type WorkerMessage =
+  | { readonly type: "event"; readonly event: HubEvent }
+  | { readonly type: "need_ticket" }
+  | { readonly type: "socket"; readonly open: boolean };
+
+export const TAB_HEARTBEAT_MS = 10_000;
+export const TAB_SILENCE_MS = 35_000;
+export const RECONNECT_DELAYS_MS = [1_000, 2_000, 5_000, 10_000] as const;
+export const TICKET_WAIT_MS = 10_000;
+export const RECENT_PRINTS = 500;

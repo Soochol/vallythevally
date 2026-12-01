@@ -3,6 +3,6 @@ mod outbox;
 mod server;
 mod stream;
 
-pub use hub::{ConnId, Hub, HubConfig};
+pub use hub::{ConnId, Hub, HubConfig, MAX_EPOCH};
 pub use outbox::{Outbound, Outbox};
 pub use server::{BATCH_INTERVAL, HubCommand, HubHandle, Now, SystemNow, router, spawn_hub};
