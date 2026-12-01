@@ -320,3 +320,112 @@ test("다시 보내기를 연속 2회 클릭해도 같은 commandId로 한 번�
   unmount();
   client.clear();
 });
+
+test("주문 조회·잔고·쓰기에서 409 account_changed/orders_off가 오면 주문 상태를 다시 조회해 안내 배너를 보이고 폴링을 멈춘다", async () => {
+  const env = setupOrderEnv();
+  const { client, unmount } = renderWithProviders(<OrderWindow id={windowId("order")} />);
+  await waitFor(() => expect(screen.getByTestId("order-window").hasAttribute("data-writable")).toBe(true));
+  expect(env.api.callsTo("GET", "/api/system/orders")).toHaveLength(1);
+
+  env.ordersStatus = {
+    state: "account_changed",
+    accountRef: null,
+    accountTail: null,
+    message: "확인한 계좌와 지금 계좌가 다릅니다",
+    accounts: [{ keyId: "k1", broker: "kiwoom", alias: "주계좌", market: true, state: "account_changed", accountRef: null, accountTail: null }],
+  };
+  env.customOpenOrdersHandler = () => ({
+    status: 409,
+    body: { error: { code: "conflict", message: "확인한 계좌와 지금 계좌가 다릅니다", reason: "account_changed", retryAt: null, manualActionRequired: false } },
+  });
+
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ["order"] });
+  });
+
+  await waitFor(() => expect(env.api.callsTo("GET", "/api/system/orders")).toHaveLength(2));
+  await waitFor(() => expect(screen.getByTestId("order-gate").textContent).toContain("확인한 계좌와 지금 계좌가 다릅니다"));
+  expect(screen.getByTestId("order-window").hasAttribute("data-writable")).toBe(false);
+  expect(screen.queryByTestId("order-status")).toBeNull();
+
+  unmount();
+  client.clear();
+});
+
+test("주문 쓰기 409 orders_off 및 200 거절 account_changed와 잔고 409 orders_off 모두 주문 상태를 무효화한다", async () => {
+  const env = setupOrderEnv();
+  const { client, unmount } = renderWithProviders(<OrderWindow id={windowId("order")} />);
+  await waitFor(() => expect(screen.getByTestId("order-window").hasAttribute("data-writable")).toBe(true));
+
+  env.ordersStatus = {
+    state: "off",
+    accountRef: null,
+    accountTail: null,
+    message: "주문 사용이 꺼져 있습니다",
+    accounts: [{ keyId: "k1", broker: "kiwoom", alias: "주계좌", market: true, state: "off", accountRef: null, accountTail: null }],
+  };
+  env.customPlaceHandler = () => ({
+    status: 409,
+    body: { error: { code: "conflict", message: "주문 사용이 꺼져 있습니다", reason: "orders_off", retryAt: null, manualActionRequired: false } },
+  });
+
+  fireEvent.dblClick(document.querySelector(`[data-order-cell][data-side="buy"][data-price="${BASE}"]`)!);
+  await waitFor(() => expect(env.api.callsTo("GET", "/api/system/orders")).toHaveLength(2));
+  await waitFor(() => expect(screen.getByTestId("order-gate").textContent).toContain("주문 사용이 꺼져 있습니다"));
+
+  env.ordersStatus = {
+    state: "on",
+    accountRef: ACCOUNT,
+    accountTail: "12",
+    message: "주문 사용이 켜져 있습니다",
+    accounts: [{ keyId: "k1", broker: "kiwoom", alias: "주계좌", market: true, state: "on", accountRef: ACCOUNT, accountTail: "12" }],
+  };
+  env.customPlaceHandler = null;
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ["system", "orders"] });
+  });
+  await waitFor(() => expect(screen.getByTestId("order-window").hasAttribute("data-writable")).toBe(true));
+
+  env.ordersStatus = {
+    state: "account_changed",
+    accountRef: null,
+    accountTail: null,
+    message: "주문을 켠 뒤 계좌가 바뀌었습니다",
+    accounts: [{ keyId: "k1", broker: "kiwoom", alias: "주계좌", market: true, state: "account_changed", accountRef: null, accountTail: null }],
+  };
+  env.placeReply = { state: "rejected", reason: "account_changed", orderNo: null };
+  fireEvent.dblClick(document.querySelector(`[data-order-cell][data-side="buy"][data-price="${BASE}"]`)!);
+  await waitFor(() => expect(screen.getByTestId("order-gate").textContent).toContain("주문을 켠 뒤 계좌가 바뀌었습니다"));
+
+  env.ordersStatus = {
+    state: "on",
+    accountRef: ACCOUNT,
+    accountTail: "12",
+    message: "주문 사용이 켜져 있습니다",
+    accounts: [{ keyId: "k1", broker: "kiwoom", alias: "주계좌", market: true, state: "on", accountRef: ACCOUNT, accountTail: "12" }],
+  };
+  env.placeReply = null;
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ["system", "orders"] });
+  });
+  await waitFor(() => expect(screen.getByTestId("order-window").hasAttribute("data-writable")).toBe(true));
+
+  env.ordersStatus = {
+    state: "off",
+    accountRef: null,
+    accountTail: null,
+    message: "잔고 조회 시 주문 꺼짐",
+    accounts: [{ keyId: "k1", broker: "kiwoom", alias: "주계좌", market: true, state: "off", accountRef: null, accountTail: null }],
+  };
+  env.customBalanceHandler = () => ({
+    status: 409,
+    body: { error: { code: "conflict", message: "잔고 조회 시 주문 꺼짐", reason: "orders_off", retryAt: null, manualActionRequired: false } },
+  });
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ["order", ACCOUNT, "balance"] });
+  });
+  await waitFor(() => expect(screen.getByTestId("order-gate").textContent).toContain("잔고 조회 시 주문 꺼짐"));
+
+  unmount();
+  client.clear();
+});

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { basePrice, buildDefaultLadder, buildLadder, buildLadderRows, defaultLadderPrices, gridPrices, isSinglePriceBook, LADDER_ROWS, ratioSplit, trimSinglePriceLevels, withVisibleRepeats, type BookLevel } from "./ladder";
+import { basePrice, buildDefaultLadder, buildLadder, buildLadderRows, defaultLadderPrices, gridPrices, isSinglePriceBook, LADDER_ROWS, maxBookQuantity, ratioSplit, trimSinglePriceLevels, withVisibleRepeats, type BookLevel } from "./ladder";
 import { expectedInfoItems, infoCardRows, placeInfoItems, quoteInfoItems } from "./quoteInfo";
 
 const NO_BOUNDS = { lower: null, upper: null };
@@ -356,6 +356,23 @@ test("잔량이 0인 빈 단이 함께 와도 실제 잔량이 있는 3단 이�
   const rows = auction({ asks, bids, lastPrice: 70_000, previousClose: 70_000, bounds: NO_BOUNDS });
   expect(prices(rows).slice(7, 13)).toEqual([70_300, 70_200, 70_100, 70_000, 69_900, 69_800]);
   expect(rows.filter((row) => row.price !== null)).toHaveLength(6);
+});
+
+test("12만 행이 넘는 고가 ETF 전체 호가도 스택 오버플로 없이 생성하고 가시 구간 슬라이스의 막대 비율이 전체 기준과 같다", () => {
+  const fullPrices = Array.from({ length: 120_001 }, (_, i) => 1_300_000 - i * 5);
+  const quotes = {
+    asks: [level(1_000_005, 250), level(1_000_010, 1_000)],
+    bids: [level(1_000_000, 500)],
+    lastPrice: 1_000_000,
+    previousClose: 1_000_000,
+  };
+  const full = buildLadderRows(fullPrices, quotes);
+  expect(full).toHaveLength(120_001);
+  expect(full[60_000]!.bidRatio).toBeCloseTo(0.5);
+  const slicePrices = [1_000_005, 1_000_000];
+  const visible = buildLadderRows(slicePrices, quotes, false, maxBookQuantity(quotes));
+  expect(visible[0]!.askRatio).toBeCloseTo(0.25);
+  expect(visible[1]!.bidRatio).toBeCloseTo(0.5);
 });
 
 test("단일가 호가 절삭은 매도 최우선 3단과 매수 최우선 3단만 남긴다", () => {

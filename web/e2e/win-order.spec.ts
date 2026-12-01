@@ -1178,3 +1178,41 @@ test("비시세 키움 계좌는 시세 키가 아니라 자기 키의 연결 �
   await cellAt(page, "buy", 70_000).dblclick();
   expect(writesTo(api, "place")).toHaveLength(1);
 });
+
+test("주문 중 409 account_changed가 오면 주문 상태를 다시 읽어 안내 배너를 보이고 설정창도 바뀐 상태를 보인다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario);
+  await openOrderWindow(page, scenario);
+  await expect(page.getByTestId("order-gate")).toHaveCount(0);
+  await expect(win(page)).toHaveAttribute("data-writable", "");
+
+  const changedMessage = "확인한 계좌와 지금 계좌가 다릅니다. 시스템 설정에서 주문 사용을 다시 켜 확인하세요";
+  scenario.live.orders = {
+    state: "account_changed",
+    accountRef: null,
+    accountTail: null,
+    message: changedMessage,
+    accounts: [{ keyId: "k1", broker: "kiwoom", alias: "키 1", market: true, state: "account_changed", accountRef: null, accountTail: null }],
+  };
+  await page.route("**/api/trading/commands/place", (route) =>
+    route.fulfill({
+      status: 409,
+      contentType: "application/json",
+      body: JSON.stringify({ error: { code: "conflict", message: changedMessage, reason: "account_changed", retryAt: null, manualActionRequired: false } }),
+    }),
+  );
+
+  await cellAt(page, "buy", 70_000).dblclick();
+  const gate = page.getByTestId("order-gate");
+  await expect(gate).toContainText(changedMessage);
+  await expect(win(page)).not.toHaveAttribute("data-writable", "");
+
+  await gate.getByRole("button", { name: "시스템 설정 열기" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  const accounts = dialog.getByRole("region", { name: "계좌 목록" });
+  await accounts.getByRole("button", { name: /키 1/ }).click();
+  const rowOrders = accounts.getByTestId("key-orders");
+  await expect(rowOrders.getByRole("switch", { name: "주문 사용" })).toHaveAttribute("aria-checked", "false");
+  await expect(rowOrders.getByRole("button", { name: "주문 끄기" })).toBeVisible();
+});

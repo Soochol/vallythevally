@@ -1,6 +1,7 @@
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
+import { invalidateOrdersOnStaleError } from "../../api/system";
 import { EXECUTION_FORENSICS_QUERY_KEY, TRADING_EXECUTION_HISTORY_QUERY_KEY } from "../../api/trading";
 import { marketSocket, quoteBook } from "../../stores/realtime";
 import { fetchBalance } from "./orderApi";
@@ -88,7 +89,11 @@ export function useAccountBalance(account: string | null, enabled: boolean): Acc
   const client = useQueryClient();
   const balance = useQuery({
     queryKey: balanceQueryKey(account),
-    queryFn: ({ signal }) => fetchBalance(account, signal),
+    queryFn: ({ signal }) =>
+      fetchBalance(account, signal).catch((error: unknown) => {
+        invalidateOrdersOnStaleError(client, error);
+        throw error;
+      }),
     enabled,
     refetchInterval: BALANCE_POLL_MS,
     refetchOnMount: "always",

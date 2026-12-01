@@ -140,6 +140,12 @@ describe("평단가 점", () => {
     expect(averageRowPrice([70_200, 70_100, 70_000], 80_000)).toBeNull();
     expect(averageRowPrice([70_100], null)).toBeNull();
   });
+
+  it("고가 ETF 전체 호가처럼 13만 행을 넘겨도 스택 오버플로 없이 가장 가까운 가격을 찾는다", () => {
+    const prices = Array.from({ length: 130_001 }, (_, i) => 1_350_000 - i * 5);
+    expect(averageRowPrice(prices, 1_000_002)).toBe(1_000_000);
+    expect(averageRowPrice(prices, 1_400_000)).toBeNull();
+  });
 });
 
 describe("ETF·ETN 장 시간", () => {

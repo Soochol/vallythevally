@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { memo, useEffect, useState } from "react";
-import { KIWOOM_KEYS_QUERY_KEY, useKiwoomKeys, useOrdersStatus, useSystemSettings } from "../../api/system";
+import { KIWOOM_KEYS_QUERY_KEY, ORDERS_QUERY_KEY, useKiwoomKeys, useOrdersStatus, useSystemSettings } from "../../api/system";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { Notice } from "../ui/Notice";
@@ -24,6 +24,7 @@ export const KiwoomAccountList = memo(function KiwoomAccountList({ onOpenIpHelp 
 
   useEffect(() => {
     void queryClient.invalidateQueries({ queryKey: KIWOOM_KEYS_QUERY_KEY });
+    void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
   }, [status, queryClient]);
 
   if (!list) return (
