@@ -1,7 +1,12 @@
+import type { Page } from "@playwright/test";
+import type { Bar } from "../src/api/generated/Bar";
+import type { BarsPage } from "../src/api/generated/BarsPage";
 import type { ForeignBrokerSeriesPage } from "../src/api/generated/ForeignBrokerSeriesPage";
 import type { Layout } from "../src/api/generated/Layout";
 import type { TapeVelocityPage } from "../src/api/generated/TapeVelocityPage";
+import { installChartProbe } from "./chart-probe";
 import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, withFirstChart, type Scenario } from "./harness";
+import { detailRegion } from "./indicator-ui";
 
 test.use({ clockStart: "20261109100030" });
 
@@ -172,4 +177,181 @@ test("체결강도·속도와 외국계 추정 순매수는 수집 폴더 미설
 
   await expect(page.locator("[data-indicator-row]").filter({ hasText: "체결강도 & 체결속도" })).toContainText("주식·ETF 분봉 전용");
   await expect(page.locator("[data-indicator-row]").filter({ hasText: "외국계 추정 순매수" })).toContainText("주식·ETF 분봉 전용");
+});
+
+function buildTwoSessionBars(): Bar[] {
+  const day1Start = Math.floor(Date.parse("2026-11-06T09:00:00+09:00") / 1000);
+  const day2Start = Math.floor(Date.parse("2026-11-09T09:00:00+09:00") / 1000);
+  const out: Bar[] = [];
+  for (let i = 0; i < 30; i++) {
+    const bull = i % 2 === 0;
+    const base = i < 10 ? 59_400 + i * 80 : i < 20 ? 60_000 : 60_800 + (i - 20) * 60;
+    const v = i >= 10 && i < 20 ? 4_000 : 400;
+    out.push({
+      t: day1Start + i * 60,
+      o: bull ? base - 100 : base + 100,
+      h: base + 150,
+      l: base - 150,
+      c: bull ? base + 120 : base - 120,
+      v,
+    });
+  }
+  for (let i = 0; i < 30; i++) {
+    const bull = i % 2 === 0;
+    const base = i < 10 ? 89_400 + i * 80 : i < 20 ? 90_000 : 90_800 + (i - 20) * 60;
+    const v = i >= 10 && i < 20 ? 5_000 : 400;
+    out.push({
+      t: day2Start + i * 60,
+      o: bull ? base - 100 : base + 100,
+      h: base + 150,
+      l: base - 150,
+      c: bull ? base + 120 : base - 120,
+      v,
+    });
+  }
+  return out;
+}
+
+async function paneHistogramSignature(page: Page, startRatio: number, endRatio: number): Promise<string> {
+  return page.evaluate(async ({ startRatio, endRatio }) => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    const paneEl = window.chartProbe.chart.panes()[0]?.getHTMLElement();
+    if (!paneEl) return "";
+    const canvases = [...paneEl.querySelectorAll("canvas")].filter((c) => c.width > 100 && c.height > 40);
+    if (canvases.length === 0) return "";
+    const width = Math.max(...canvases.map((c) => c.width));
+    const height = Math.max(...canvases.map((c) => c.height));
+    const startX = Math.floor(width * startRatio);
+    const endX = Math.ceil(width * endRatio);
+    const sliceW = Math.max(1, endX - startX);
+    const offscreen = document.createElement("canvas");
+    offscreen.width = sliceW;
+    offscreen.height = height;
+    const ctx = offscreen.getContext("2d");
+    if (!ctx) return "";
+    for (const c of canvases) {
+      ctx.drawImage(c, startX, 0, sliceW, height, 0, 0, sliceW, height);
+    }
+    return offscreen.toDataURL();
+  }, { startRatio, endRatio });
+}
+
+async function rightEdgeHistogramSignature(page: Page): Promise<string> {
+  return paneHistogramSignature(page, 0.72, 1);
+}
+
+test("매물대는 가시 구간 변경에 따라 VRVP POC·VAH·VAL이 갱신되고 Delta 분리·세션 모드·일봉 폴백이 정상 동작한다", async ({ page, scenario }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const intradayBars = buildTwoSessionBars();
+
+  scenario.on(
+    (url, request) =>
+      request.method() === "GET"
+      && url.pathname === "/api/bars"
+      && url.searchParams.get("period") === "1m",
+    (request) => {
+      const url = new URL(request.url());
+      const hasBefore = url.searchParams.has("before");
+      const body: BarsPage = {
+        symbol: "005930",
+        venue: "combined",
+        period: "1m",
+        bars: hasBefore ? [] : intradayBars,
+        current: null,
+        nextBefore: null,
+        seq: null,
+      };
+      return { body };
+    },
+  );
+
+  seedProIndicators(
+    scenario,
+    [
+      {
+        id: "vp1",
+        spec: { kind: "volumeProfile", mode: "vrvp", bins: 32, showDelta: true, valueAreaPct: 70 },
+        panel: "price",
+        visible: true,
+        style: { colors: ["ind-2"], width: 1 },
+      },
+    ],
+    [],
+  );
+
+  await page.addInitScript(installChartProbe);
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect.poll(() => page.evaluate(() => Boolean(window.chartProbe))).toBe(true);
+  await page.mouse.move(2, 2);
+
+  const vpRow = page.locator('[data-indicator-row="vp1"]');
+  await expect(vpRow).toContainText("매물대 (VRVP 32단)");
+  await expect(vpRow).toContainText(/POC \d/);
+  await expect(vpRow).toContainText(/VAH \d/);
+  await expect(vpRow).toContainText(/VAL \d/);
+
+  await page.evaluate(() => window.chartProbe.chart.timeScale().setVisibleLogicalRange({ from: 0, to: 29 }));
+  await expect(vpRow).toContainText(/POC (59|60),\d{3}/);
+  const day1Text = await vpRow.innerText();
+
+  await page.evaluate(() => window.chartProbe.chart.timeScale().setVisibleLogicalRange({ from: 30, to: 59 }));
+  await expect(vpRow).toContainText(/POC (89|90),\d{3}/);
+  const day2Text = await vpRow.innerText();
+  expect(day2Text).not.toBe(day1Text);
+
+  const deltaOnPixels = await rightEdgeHistogramSignature(page);
+  expect(deltaOnPixels.length).toBeGreaterThan(100);
+
+  await vpRow.getByRole("button", { name: /설정 열기/ }).click();
+  const detail = detailRegion(page, /설정$/);
+  await expect(detail).toBeVisible();
+  const deltaSwitch = detail.getByRole("switch", { name: "매수/매도 Delta 분리", exact: true });
+  await expect(deltaSwitch).toHaveAttribute("aria-checked", "true");
+  await deltaSwitch.click();
+  await expect(deltaSwitch).toHaveAttribute("aria-checked", "false");
+
+  await expect.poll(() => rightEdgeHistogramSignature(page)).not.toBe(deltaOnPixels);
+
+  await detail.getByRole("button", { name: "당일 세션", exact: true }).click();
+  await expect(vpRow).toContainText("매물대 (세션 32단)");
+  await expect(vpRow).toContainText(/POC (89|90),\d{3}/);
+
+  await page.evaluate(() => window.chartProbe.chart.timeScale().setVisibleLogicalRange({ from: 42, to: 59 }));
+  const sessionOffLeftSingle = await paneHistogramSignature(page, 0, 0.45);
+  await deltaSwitch.click();
+  await expect(deltaSwitch).toHaveAttribute("aria-checked", "true");
+  await expect.poll(() => paneHistogramSignature(page, 0, 0.45)).not.toBe(sessionOffLeftSingle);
+
+  await page.evaluate(() => window.chartProbe.chart.timeScale().setVisibleLogicalRange({ from: 0, to: 29 }));
+  await expect(vpRow).toContainText(/POC (59|60),\d{3}/);
+  await expect(vpRow).toContainText(/VAH \d/);
+  await expect(vpRow).toContainText(/VAL \d/);
+
+  const periods = page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("group", { name: "봉 주기" });
+  await periods.getByRole("button", { name: "일", exact: true }).click();
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  await page.getByRole("button", { name: /^지표/ }).first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("option", { name: "매물대 (Volume Profile)", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await page.mouse.move(2, 2);
+
+  const dailyVpRow = page.locator("[data-indicator-row]").filter({ hasText: "매물대" });
+  await expect(dailyVpRow).toContainText(/POC \d/);
+  await expect(dailyVpRow).toContainText(/VAH \d/);
+  await expect(dailyVpRow).toContainText(/VAL \d/);
+
+  await dailyVpRow.getByRole("button", { name: /설정 열기/ }).click();
+  const dailyDetail = detailRegion(page, /설정$/);
+  await expect(dailyDetail).toBeVisible();
+  await dailyDetail.getByRole("button", { name: "당일 세션", exact: true }).click();
+  await expect(dailyVpRow).toContainText("매물대 (세션 32단)");
+  await expect(dailyVpRow).toContainText(/POC \d/);
+  await expect(dailyVpRow).toContainText(/VAH \d/);
+  await expect(dailyVpRow).toContainText(/VAL \d/);
+
+  expect(errors).toEqual([]);
 });

@@ -74,6 +74,11 @@ function visibleResolvedColors(config: IndicatorConfig, tokens: ThemeTokens): Re
       bid: resolvePartColor(config, "bid", tokens),
     };
   }
+  if (config.spec.kind === "volumeProfile") {
+    return {
+      vpPoc: resolvePartColor(config, "vpPoc", tokens),
+    };
+  }
   if (isQuoteTotals(config.spec) || (isFinancial(config.spec) && isFinancialBar(config.spec.kind))) {
     return {};
   }
