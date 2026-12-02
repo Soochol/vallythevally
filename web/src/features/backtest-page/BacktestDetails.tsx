@@ -56,7 +56,6 @@ export function TradesTable({ result, listed, counts, view, onView, selected, on
   }
   const body = useRef<HTMLTableSectionElement>(null);
   const inView = counts.reduce((sum, c) => sum + c.count, 0).toLocaleString("ko-KR");
-  if (result.trades.length === 0) return <p className="bt-muted">거래가 없습니다.</p>;
   const pages = Math.max(1, Math.ceil(listed.length / TRADES_PER_PAGE));
   const shown = listed.slice(page * TRADES_PER_PAGE, (page + 1) * TRADES_PER_PAGE);
   const move = (from: number, by: number) => {
@@ -80,6 +79,7 @@ export function TradesTable({ result, listed, counts, view, onView, selected, on
     window.addEventListener("keydown", listen, true);
     return () => window.removeEventListener("keydown", listen, true);
   }, []);
+  if (result.trades.length === 0) return <p className="bt-muted">거래가 없습니다.</p>;
   const loaded = result.tradeCount > result.trades.length ? `불러온 최근 ${result.trades.length.toLocaleString("ko-KR")}건 가운데 ` : "";
   return (
     <section className="bt-section" aria-label="거래 내역">

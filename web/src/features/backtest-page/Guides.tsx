@@ -23,7 +23,7 @@ const PREVIEW_SESSION = "template-gallery";
 
 const freshFor = (id: string, generation: number | null) => {
   const preview = settled.get(id);
-  return preview !== undefined && (generation === null || preview.generation === generation) ? preview : undefined;
+  return preview !== undefined && (generation === null || preview.generation >= generation) ? preview : undefined;
 };
 
 function usePreviews(busy: boolean, generation: number | null): ReadonlySet<string> {

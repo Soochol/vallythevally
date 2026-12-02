@@ -462,7 +462,7 @@ export function BacktestPage() {
   const [pinned, setPinned] = useState<Pinned | null>(null);
   const [focus, setFocus] = useState<Focus>(ALL);
   const pinnable = run.result !== null && run.resultSource === source;
-  const [layout, setLayout] = useState<Layout>(readLayout);
+  const [layout, setLayout] = useState<Layout>(() => (readGuideDone() ? readLayout() : { ...readLayout(), mode: "write" }));
   const [guideStep, setGuideStep] = useState<number | null>(() => (readGuideDone() ? null : 0));
   const [view, setView] = useState<NarrowView>(() => (readGuideDone() ? "result" : "code"));
   const [resultTab, setResultTab] = useState<ResultTab>("overview");
@@ -704,7 +704,7 @@ export function BacktestPage() {
       {dialog === "templates" && (
         <TemplateGallery
           busy={drawerRunning || (!minute && (run.phase === "running" || (run.phase === "done" && run.resultSource !== source) || run.phase === "idle"))}
-          generation={run.result?.generation ?? null}
+          generation={minute ? null : (run.result?.generation ?? null)}
           onPick={(template) => {
             replace(template.source);
             setDialog(null);

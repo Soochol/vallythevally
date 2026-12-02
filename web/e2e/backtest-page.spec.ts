@@ -194,6 +194,7 @@ test("넓은 화면에서는 코드와 결과가 나란히 놓인다", async ({ 
 
 test("작업대는 KPI·파라미터 띠를 결과 탭 위에 붙박이로 두고, 분석 모드는 코드 열을 접으며 Ctrl+\\로 돌아오고 배치를 기억한다", async ({ page, scenario }) => {
   serveBacktest(scenario);
+  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/backtest");
   await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
@@ -1207,6 +1208,7 @@ test("J로 화면 아래 거래까지 내려가면 고른 줄이 보이게 스�
   await page.getByRole("group", { name: "화면 모드" }).getByRole("button", { name: "분석" }).click();
   await resultTab(page, "거래").click();
   const rows = page.getByRole("region", { name: "거래 내역" }).locator("tbody tr");
+  await expect(rows).toHaveCount(50);
   await page.locator(".bt-result-pane").click({ position: { x: 4, y: 4 } });
   for (let i = 0; i < 30; i++) await page.keyboard.press("j");
   await expect(rows.nth(29)).toHaveAttribute("aria-selected", "true");
@@ -1245,4 +1247,14 @@ test("코드를 고친 직후 갤러리를 열면 편집기 계산이 끝난 뒤
   await expect(page.getByRole("dialog", { name: "템플릿" }).locator(".bt-template-spark")).toHaveCount(10);
   expect(seen[runs]).toContain("edited = 1");
   expect(seen.slice(runs + 1).every((source) => !source.includes("edited = 1"))).toBe(true);
+});
+
+test("분석 모드를 기억한 채 처음 안내가 뜨면 작성 모드로 열어 짚는 코드가 보인다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.layout", JSON.stringify({ mode: "analyze", split: 0.44 })));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/backtest");
+  await expect(page.getByRole("complementary", { name: "처음 안내" })).toContainText("1 / 3");
+  await expect(page.locator(".bt-bench")).toHaveAttribute("data-mode", "write");
+  await expect(code(page)).toBeVisible();
 });
