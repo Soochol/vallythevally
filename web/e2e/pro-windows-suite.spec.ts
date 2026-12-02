@@ -73,7 +73,11 @@ test("신규 창 3종(스캐너·테마·미니그리드)을 창 더하기에서
 
   await page.getByLabel("종목코드 추가").fill("042700");
   await page.getByRole("button", { name: "추가", exact: true }).click();
-  await expect(page.getByTestId("tape-card-042700")).toBeVisible();
+  const tapeCard = page.getByTestId("tape-card-042700");
+  await expect(tapeCard).toBeVisible();
+  const cardBorderBefore = await tapeCard.evaluate((el) => getComputedStyle(el).borderColor);
+  await tapeCard.hover();
+  await expect(tapeCard).toHaveCSS("border-color", cardBorderBefore);
 
   const beforeInvalidCount = await page.locator('[data-testid^="tape-card-"]').count();
   await page.getByLabel("종목코드 추가").fill("999999");

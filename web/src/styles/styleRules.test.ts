@@ -292,10 +292,6 @@ const KIND_CONTAINERS: Readonly<Record<string, WindowKind>> = {
   screener: "screener",
 };
 const KIND_MIN_SIZES = new Map(Object.entries(KIND_CONTAINERS).map(([name, kind]) => [name, contentMinSize(kind)]));
-const UNREACHABLE_BEFORE_NARROW_LADDERS = [
-  "book (width < 272px) · 최소 280px",
-  "book (width < 220px) · 최소 280px",
-];
 
 describe("창 폭·높이 단계 규칙", () => {
   it("win 컨테이너 질의는 W·H 단계 px만 쓴다", () => {
@@ -331,8 +327,8 @@ describe("창 폭·높이 단계 규칙", () => {
     expect(findWindowStepViolations([{ path: "/src/a.css", text: "@container od (width < 410px), win (width < 320px) { .a { gap:0; } }" }], WINDOW_CONTAINER, WINDOW_STEPS).map((violation) => violation.detail)).toEqual(["win (width < 320px)"]);
   });
 
-  it("기본 설정의 최소 크기에서 닿지 않는 창 규칙은 좁은 10호가 배치 전까지의 10호가 목록뿐이다", () => {
-    expect(findUnreachableContainerQueries(sources, KIND_MIN_SIZES).map((violation) => violation.detail).sort()).toEqual([...UNREACHABLE_BEFORE_NARROW_LADDERS].sort());
+  it("기본 설정의 최소 크기에서 닿지 않는 창 규칙이 없다", () => {
+    expect(findUnreachableContainerQueries(sources, KIND_MIN_SIZES)).toEqual([]);
   });
 
   it("W·H 단계는 넓은 단계부터 좁아지고 W0 경계는 300px이다", () => {
