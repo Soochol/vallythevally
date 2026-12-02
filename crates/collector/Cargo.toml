@@ -20,6 +20,7 @@ hoga-format = { path = "../hoga-format" }
 server = { path = "../server", default-features = false }
 domain = { path = "../domain" }
 rest-pool = { path = "../rest-pool" }
+shared-reads = { path = "../shared-reads" }
 axum = "0.8"
 brotli = "9"
 futures = "0.3"

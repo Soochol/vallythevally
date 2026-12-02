@@ -5,7 +5,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use domain::KstDate;
-use rest_pool::{Health, LaneSpec, PoolSettings, RestPool};
+use rest_pool::{Health, LaneSpec, PoolSettings, PooledSource, RestPool};
+use server::instance::InstanceLock;
+use server::market_overview::KiwoomOverview;
+use server::shared_reads::OperatorMarket;
+use shared_reads::{Reads, ReadsConfig};
 use server::clock::Clock;
 use server::shared_data::Broker;
 use server::kiwoom::transport::{ReqwestTransport, Transport};
@@ -20,11 +24,53 @@ use crate::collect::link::{Commands, Events, Incoming};
 use crate::collect::start::{forward_termination_signals, init_logging};
 use crate::protocol::{Command, Event, HEARTBEAT_EVERY, KeyName, LaneHealth, LaneLine, QueryLane};
 use crate::shared::{AssignedJob, JobLoop, JobName, LoopStats, Market, Slice};
-use crate::supervise::rest_base_url;
+use crate::supervise::{StatusSocket, rest_base_url};
 
 pub const QUERY_POOL_NAME: &str = "query-pool";
 const TOKEN_FILE_POLL: Duration = Duration::from_secs(1);
 const STATS_EVERY: Duration = Duration::from_secs(60);
+const SHARED_POLL: Duration = Duration::from_secs(1);
+const SNAPSHOT_STALE_LIMIT: Duration = Duration::from_secs(120);
+
+#[derive(Debug, Clone)]
+pub struct Answer {
+    pub socket: PathBuf,
+    pub hoga_dir: Option<PathBuf>,
+}
+
+struct Answering {
+    tasks: Vec<JoinHandle<()>>,
+    socket: PathBuf,
+    _lock: InstanceLock,
+}
+
+impl Answering {
+    fn start(answer: &Answer, pool: &Arc<RestPool>, shared_dir: &Path, clock: &Clock) -> Result<Answering, String> {
+        let config = ReadsConfig { shared_dir: shared_dir.to_owned(), poll: SHARED_POLL, financial_db: None, screener_db: None, snapshot_stale_limit: SNAPSHOT_STALE_LIMIT, etf: None, hoga_dir: answer.hoga_dir.clone(), archive_dir: None };
+        let market = OperatorMarket::Sources { market: Arc::new(PooledSource::new(pool.clone())), overview: Arc::new(KiwoomOverview::new(pool.clone())) };
+        let reads = Reads::with_market(&config, clock.clone(), Some(market)).map_err(|error| error.to_string())?;
+        let socket = StatusSocket::bind(&answer.socket).map_err(|error| format!("조회 소켓 {}을 열지 못했습니다: {error}", answer.socket.display()))?;
+        let (listener, socket, lock) = socket.into_parts();
+        let refresh = reads.start(&config);
+        let router = reads.router(None);
+        let server = tokio::spawn(async move {
+            if let Err(error) = axum::serve(listener, router).await {
+                tracing::error!(%error, "조회 소켓 서빙이 멈췄습니다");
+            }
+        });
+        tracing::info!(socket = %socket.display(), "조회 소켓에서 답합니다");
+        Ok(Answering { tasks: vec![refresh, server], socket, _lock: lock })
+    }
+}
+
+impl Drop for Answering {
+    fn drop(&mut self) {
+        for task in &self.tasks {
+            task.abort();
+        }
+        let _ = std::fs::remove_file(&self.socket);
+    }
+}
 
 pub fn pool_name() -> KeyName {
     KeyName::parse(QUERY_POOL_NAME).expect("조회 풀 이름은 키 이름 규칙을 지킨다")
@@ -35,6 +81,7 @@ pub struct QueryParts {
     pub clock: Clock,
     pub settings: PoolSettings,
     pub shared_dir: PathBuf,
+    pub answer: Option<Answer>,
     pub commands: Commands,
     pub events: Events,
     pub shutdown: watch::Receiver<bool>,
@@ -44,18 +91,26 @@ struct Serving {
     lanes: Vec<QueryLane>,
     pool: Arc<RestPool>,
     follower: JoinHandle<()>,
+    _answering: Option<Answering>,
 }
 
 impl Serving {
-    fn start(lanes: Vec<QueryLane>, transport: Arc<dyn Transport>, clock: Clock, settings: PoolSettings) -> Serving {
+    fn start(lanes: Vec<QueryLane>, transport: Arc<dyn Transport>, clock: Clock, settings: PoolSettings, answer: Option<&Answer>, shared_dir: &Path) -> Serving {
         let specs = lanes.iter().map(|lane| LaneSpec { name: lane.name.as_str().to_owned(), token_path: lane.token_path.clone(), credential: lane.credential.clone() }).collect();
-        let pool = Arc::new(RestPool::new(specs, transport, clock, settings));
+        let pool = Arc::new(RestPool::new(specs, transport, clock.clone(), settings));
         pool.refresh_tokens();
         let follower = tokio::spawn({
             let pool = pool.clone();
             async move { pool.follow_token_files(TOKEN_FILE_POLL).await }
         });
-        Serving { lanes, pool, follower }
+        let answering = answer.and_then(|answer| match Answering::start(answer, &pool, shared_dir, &clock) {
+            Ok(answering) => Some(answering),
+            Err(error) => {
+                tracing::error!(%error, "조회 소켓 없이 공용 일만 돌립니다");
+                None
+            }
+        });
+        Serving { lanes, pool, follower, _answering: answering }
     }
 
     fn lines(&self) -> Vec<LaneLine> {
@@ -133,7 +188,7 @@ fn lanes_event(serving: Option<&Serving>) -> Event {
 }
 
 pub async fn run_query(parts: QueryParts) {
-    let QueryParts { transport, clock, settings, shared_dir, mut commands, events, mut shutdown } = parts;
+    let QueryParts { transport, clock, settings, shared_dir, answer, mut commands, events, mut shutdown } = parts;
     events.emit(Event::Hello { key: pool_name(), pid: std::process::id() });
     let mut heartbeat = interval_at(Instant::now() + HEARTBEAT_EVERY, HEARTBEAT_EVERY);
     let mut stats_tick = interval_at(Instant::now() + STATS_EVERY, STATS_EVERY);
@@ -150,7 +205,8 @@ pub async fn run_query(parts: QueryParts) {
                 Some(Err(error)) => tracing::warn!(%error, "읽을 수 없는 명령을 건너뜁니다"),
                 Some(Ok(Command::Lanes { lanes })) => {
                     if serving.as_ref().is_none_or(|serving| serving.lanes != lanes) {
-                        let started = Serving::start(lanes, transport.clone(), clock.clone(), settings);
+                        drop(serving.take());
+                        let started = Serving::start(lanes, transport.clone(), clock.clone(), settings, answer.as_ref(), &shared_dir);
                         if let Some(jobs) = jobs.as_mut() {
                             jobs.start(&started.pool, &shared_dir, &clock);
                         }
@@ -179,7 +235,7 @@ pub async fn run_query(parts: QueryParts) {
     }
 }
 
-const SPEC: ArgSpec = ArgSpec { value_options: &["shared"], flag_options: &["child"] };
+const SPEC: ArgSpec = ArgSpec { value_options: &["shared", "socket"], flag_options: &["child"] };
 
 fn fail(message: impl std::fmt::Display) -> ExitCode {
     eprintln!("query: {message}");
@@ -195,6 +251,7 @@ pub fn run(raw_arguments: &[String]) -> ExitCode {
         return fail("query는 --child로만 뜹니다. 데몬이 띄웁니다");
     }
     let shared_dir = arguments.value("shared").map_or_else(|| arguments.data_dir().join("shared"), PathBuf::from);
+    let answer = arguments.value("socket").map(|socket| Answer { socket: PathBuf::from(socket), hoga_dir: Some(arguments.data_dir()) });
     init_logging();
     match die_with_parent() {
         Ok(ParentWatch::Armed) => {}
@@ -227,7 +284,7 @@ pub fn run(raw_arguments: &[String]) -> ExitCode {
     let (stop, shutdown) = watch::channel(false);
     runtime.block_on(async {
         tokio::spawn(forward_termination_signals(stop));
-        run_query(QueryParts { transport: Arc::new(transport), clock: Clock::system(), settings: PoolSettings::default(), shared_dir, commands, events: events.clone(), shutdown }).await;
+        run_query(QueryParts { transport: Arc::new(transport), clock: Clock::system(), settings: PoolSettings::default(), shared_dir, answer, commands, events: events.clone(), shutdown }).await;
     });
     drop(events);
     runtime.shutdown_background();
@@ -284,7 +341,7 @@ mod tests {
         let (command_sink, commands) = mpsc::unbounded_channel();
         let (stop, shutdown) = watch::channel(false);
         let clock = Clock::fake(server::clock::kst(domain::KstDate::new(2026, 12, 2).unwrap(), 10, 0, 0));
-        let child = tokio::spawn(run_query(QueryParts { transport: Arc::new(NoKiwoom), clock, settings: PoolSettings::default(), shared_dir: PathBuf::from("/nonexistent-shared"), commands, events: Events::to(event_sink), shutdown }));
+        let child = tokio::spawn(run_query(QueryParts { transport: Arc::new(NoKiwoom), clock, settings: PoolSettings::default(), shared_dir: PathBuf::from("/nonexistent-shared"), answer: None, commands, events: Events::to(event_sink), shutdown }));
         tokio::time::sleep(Duration::from_millis(10)).await;
         assert!(matches!(event_source.try_recv().unwrap(), Event::Hello { key, .. } if key == pool_name()));
         command_sink.send(Ok(Command::Lanes { lanes: vec![first.clone(), second.clone()] })).unwrap();
@@ -319,7 +376,7 @@ mod tests {
         let (command_sink, commands) = mpsc::unbounded_channel();
         let (stop, shutdown) = watch::channel(false);
         let clock = Clock::fake(server::clock::kst(domain::KstDate::new(2026, 12, 2).unwrap(), 10, 0, 0));
-        let parts = QueryParts { transport: transport.clone(), clock, settings: PoolSettings::default(), shared_dir: shared_dir.clone(), commands, events: Events::to(event_sink), shutdown };
+        let parts = QueryParts { transport: transport.clone(), clock, settings: PoolSettings::default(), shared_dir: shared_dir.clone(), answer: None, commands, events: Events::to(event_sink), shutdown };
         let child = tokio::spawn(run_query(parts));
         let probe = AssignedJob { job: JobName::Probe, slice_index: 0, slice_count: 1, period_secs: 30, options: serde_json::json!({"calls_per_tr": 1}), peers: vec![Broker::Kiwoom] };
         command_sink.send(Ok(Command::Assign { date: 20261202, jobs: vec![probe] })).unwrap();
@@ -342,12 +399,77 @@ mod tests {
         child.await.unwrap();
     }
 
+    struct Charts(std::sync::Mutex<Vec<String>>);
+
+    impl Transport for Charts {
+        fn send(&self, request: HttpRequest) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
+            self.0.lock().unwrap().push(request.api_id.as_str().to_owned());
+            let path = format!("{}/../server/tests/fixtures/kiwoom/ka10081_005930_AL.json", env!("CARGO_MANIFEST_DIR"));
+            let mut body: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+            let fields = body.as_object_mut().unwrap();
+            fields.remove("_headers");
+            fields.remove("_source");
+            Box::pin(async move {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                Ok(HttpResponse { status: 200, next_key: None, body: body.to_string() })
+            })
+        }
+    }
+
+    fn write_symbols(shared_dir: &Path) {
+        use server::shared_data::{DataKind, Header, ListedRow, SourceKey, SymbolsBody, data_path, write_snapshot_at};
+        let row = ListedRow { code: "005930".into(), name: "삼성전자".into(), market_code: "0".into(), company_class_name: String::new(), nxt_enable: "Y".into(), reg_day: "19750611".into(), audit_info: "정상".into(), list_count: "1000".into() };
+        let day = domain::KstDate::new(2026, 11, 9).unwrap();
+        let header = Header::new(DataKind::Symbols, day, 1_794_000_000, 1_794_000_000, vec![SourceKey { key_name: "query-pool".into(), broker: Broker::Kiwoom }]);
+        write_snapshot_at(data_path(shared_dir, DataKind::Symbols, "20261109", "json"), header, SymbolsBody { rows: vec![row] }).unwrap();
+    }
+
+    async fn get(socket: &Path, target: &str) -> u16 {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut stream = tokio::net::UnixStream::connect(socket).await.unwrap();
+        stream.write_all(format!("GET {target} HTTP/1.1\r\nHost: query\r\nConnection: close\r\n\r\n").as_bytes()).await.unwrap();
+        let mut reply = String::new();
+        stream.read_to_string(&mut reply).await.unwrap();
+        reply.split_whitespace().nth(1).and_then(|code| code.parse().ok()).unwrap_or(0)
+    }
+
+    #[tokio::test]
+    async fn a_hundred_requests_for_one_series_over_the_socket_reach_kiwoom_once() {
+        let root = tempfile::Builder::new().prefix("vq").tempdir_in("/tmp").unwrap();
+        let only = lane(root.path(), "collect-01");
+        write_token(&only);
+        let shared_dir = root.path().join("shared");
+        write_symbols(&shared_dir);
+        let socket = root.path().join("run").join("query.sock");
+        let transport = Arc::new(Charts(std::sync::Mutex::default()));
+        let (event_sink, _events) = std::sync::mpsc::channel();
+        let (command_sink, commands) = mpsc::unbounded_channel();
+        let (stop, shutdown) = watch::channel(false);
+        let clock = Clock::fake(server::clock::kst(domain::KstDate::new(2026, 11, 9).unwrap(), 10, 0, 0));
+        let answer = Answer { socket: socket.clone(), hoga_dir: None };
+        let parts = QueryParts { transport: transport.clone(), clock, settings: PoolSettings::default(), shared_dir, answer: Some(answer), commands, events: Events::to(event_sink), shutdown };
+        let child = tokio::spawn(run_query(parts));
+        command_sink.send(Ok(Command::Lanes { lanes: vec![only] })).unwrap();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let asks: Vec<_> = (0..100).map(|_| {
+            let socket = socket.clone();
+            tokio::spawn(async move { get(&socket, "/api/bars?symbol=005930&period=D&limit=20").await })
+        }).collect();
+        for ask in asks {
+            assert_eq!(ask.await.unwrap(), 200);
+        }
+        assert_eq!(*transport.0.lock().unwrap(), ["ka10081"], "같은 시리즈 100건이 키움 조회 한 번을 같이 쓴다");
+        stop.send(true).unwrap();
+        child.await.unwrap();
+        assert!(!socket.exists(), "자식이 끝나면 소켓 파일을 지운다");
+    }
+
     #[tokio::test(start_paused = true)]
     async fn the_child_reports_no_lanes_until_the_daemon_hands_them_over_and_ignores_other_commands() {
         let (event_sink, event_source) = std::sync::mpsc::channel();
         let (command_sink, commands) = mpsc::unbounded_channel();
         let (_stop, shutdown) = watch::channel(false);
-        let child = tokio::spawn(run_query(QueryParts { transport: Arc::new(NoKiwoom), clock: Clock::system(), settings: PoolSettings::default(), shared_dir: PathBuf::from("/nonexistent-shared"), commands, events: Events::to(event_sink), shutdown }));
+        let child = tokio::spawn(run_query(QueryParts { transport: Arc::new(NoKiwoom), clock: Clock::system(), settings: PoolSettings::default(), shared_dir: PathBuf::from("/nonexistent-shared"), answer: None, commands, events: Events::to(event_sink), shutdown }));
         command_sink.send(Ok(Command::Assign { date: 20261202, jobs: Vec::new() })).unwrap();
         tokio::time::sleep(HEARTBEAT_EVERY + Duration::from_millis(10)).await;
         let events: Vec<Event> = event_source.try_iter().collect();
