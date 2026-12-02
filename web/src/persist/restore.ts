@@ -17,7 +17,7 @@ import { isStockCode } from "../lib/symbol";
 import { parseWatchlists } from "../lib/watchlist";
 import type { SaveTarget } from "../stores/persist";
 import type { Unsaved } from "./saver";
-import { parseUiState, type UiExtra, type UiPrefs } from "./uiState";
+import { DEFAULT_CROSSHAIR_SYNC, parseUiState, type UiExtra, type UiPrefs } from "./uiState";
 import { unsavedValue } from "./unsaved";
 
 export interface RestoreSources {
@@ -107,7 +107,8 @@ export async function restore(src: RestoreSources): Promise<Restored> {
   const [rawUi, serverWatch] = await Promise.all([src.uiState(), src.watchlists()]);
   const serverUi = revisionOf(rawUi);
   const localUi = newer(src.unsaved("ui"), UI_STATE_PATH, serverUi);
-  const ui = parseUiState(localUi?.value ?? rawUi);
+  const rawUiSource = localUi?.value ?? rawUi;
+  const ui = parseUiState(rawUiSource);
   const localWatch = newer(src.unsaved("watchlist"), WATCHLISTS_PATH, serverWatch.revision);
   const localLists = localWatch ? parseWatchlists(localWatch.value.lists) : null;
 
@@ -116,14 +117,27 @@ export async function restore(src: RestoreSources): Promise<Restored> {
     layout: DEFAULT_LAYOUT, dirty: true, serverCharts: [], revision: 0, serverRevision: 0,
   };
   const { layout } = restored;
+  const hasStoredCrosshair = isFields(rawUiSource) && rawUiSource.crosshairSync !== undefined;
+  const layoutCrosshair = {
+    enabled: layout.sync.crosshair,
+    scope: layout.sync.crosshairScope ?? DEFAULT_CROSSHAIR_SYNC.scope,
+  };
+  const migratedCrosshair =
+    !hasStoredCrosshair
+    && (layoutCrosshair.enabled !== DEFAULT_CROSSHAIR_SYNC.enabled || layoutCrosshair.scope !== DEFAULT_CROSSHAIR_SYNC.scope);
   const lastLayoutFixed = ui.prefs.lastLayoutId !== layout.id;
+  const nextPrefs: UiPrefs = {
+    ...ui.prefs,
+    ...(lastLayoutFixed ? { lastLayoutId: layout.id } : {}),
+    ...(migratedCrosshair ? { crosshairSync: layoutCrosshair } : {}),
+  };
   const serverRevisions = { layout: stored?.revision ?? 0, ui: serverUi, watchlist: serverWatch.revision };
   return {
     layout,
     layoutDirty: restored.dirty,
     serverCharts: restored.serverCharts,
-    ui: lastLayoutFixed ? { ...ui, prefs: { ...ui.prefs, lastLayoutId: layout.id } } : ui,
-    uiDirty: lastLayoutFixed || localUi !== null,
+    ui: lastLayoutFixed || migratedCrosshair ? { ...ui, prefs: nextPrefs } : ui,
+    uiDirty: lastLayoutFixed || migratedCrosshair || localUi !== null,
     watchlists: localLists ?? serverWatch.lists,
     watchlistDirty: localLists !== null,
     serverRevisions,

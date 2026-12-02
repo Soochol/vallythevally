@@ -124,6 +124,18 @@ test("십자선 연동 범위가 없는 옛 미저장 본문은 서버 레이아
   const draft = { id: "L1", name: "L1", sync: { crosshair: false, scroll: true }, windows: [{ id: "cell-0", link: null, kind: "chart", symbol: "000660", venue: "combined", period: "W", chartSettings: {} }], placement: {} };
   const r = await restore(sources({ layouts: [{ ...layout("L1"), sync: { ...SYNC, crosshairScope: "symbol" } }], unsaved: { layout: unsaved("/api/layouts/L1", 11, draft) } }));
   expect(r.layout.sync).toEqual({ crosshair: false, scroll: true, crosshairScope: "symbol" });
+  expect(r.ui.prefs.crosshairSync).toEqual({ enabled: false, scope: "symbol" });
+  expect(r.uiDirty).toBe(true);
+});
+
+test("UiState에 전역 crosshairSync가 이미 있으면 레이아웃 sync보다 전역 설정을 우선한다", async () => {
+  const base = sources({ layouts: [{ ...layout("L1", cell({})), sync: { crosshair: false, scroll: true, crosshairScope: "symbol" } }] });
+  const r = await restore({
+    ...base,
+    uiState: async () => ({ lastLayoutId: "L1", theme: "dark", crosshairSync: { enabled: true, scope: "link" }, revision: 20 }),
+  });
+  expect(r.ui.prefs.crosshairSync).toEqual({ enabled: true, scope: "link" });
+  expect(r.uiDirty).toBe(false);
 });
 
 test("옛 미저장 본문의 개체 목록 창은 그 창만 빼고 열고 다시 저장한다", async () => {

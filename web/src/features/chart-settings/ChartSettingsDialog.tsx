@@ -1,9 +1,10 @@
 import { type KeyboardEvent, type ReactNode, useId, useState } from "react";
+import type { CrosshairScope } from "../../api/generated/CrosshairScope";
 import { CHART_STYLE_LABEL, type ChartSettings, type ChartStyle, clampVisibleBars, DEFAULT_CHART_SETTINGS, type ExtremeBasis, PERIOD_PROFILE_LABEL, periodProfileOf, type PriceScale, shownScale, VISIBLE_BARS_MAX, VISIBLE_BARS_MIN } from "../../chart/settings";
 import { useSymbolInfo } from "../../api/queries";
 import { PERIOD_LABEL } from "../../lib/symbol";
 import { useCell, useLayoutStore } from "../../stores/layout";
-import { useKeepDateOnPeriodChange, useUiStore } from "../../stores/ui";
+import { useCrosshairSync, useKeepDateOnPeriodChange, useUiStore } from "../../stores/ui";
 import { AXIS_LOCKED, LOG_LOCKED, pressScale, stepIndex } from "../indicator-dialog/compareForm";
 import { CloseIcon } from "../icons";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
@@ -24,6 +25,11 @@ const EXTREME_BASES = [
   { value: "extreme", label: "고가·저가 대비", title: "화면 오른쪽 끝 봉 종가가 최고가보다 몇 % 내렸고 최저가보다 몇 % 올랐는지" },
 ] as const satisfies readonly SegmentedOption<ExtremeBasis>[];
 const BAR_PRESET_OPTIONS = BAR_PRESETS.map((bars): SegmentedOption<string> => ({ value: String(bars), label: bars ?? "자동", title: bars === null ? "기본 봉 수 (데스크톱 130, 휴대폰 90, 분기봉·연봉은 전체)" : undefined }));
+const CROSSHAIR_SCOPES = [
+  { value: "all", label: "모든 차트" },
+  { value: "symbol", label: "같은 종목" },
+  { value: "link", label: "같은 연동 색" },
+] as const satisfies readonly SegmentedOption<CrosshairScope>[];
 
 function isSectionModified(sectionId: ChartSettingsSectionId, settings: ChartSettings): boolean {
   if (sectionId === "bars") {
@@ -63,7 +69,8 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
   const profileLabel = PERIOD_PROFILE_LABEL[periodProfileOf(cell.period)];
   const { setChartSettings, setVisibleBars, setShowExtremes, setShowLegend, setShowOhlcChange, setExtremeBasis, setShowDaySeparators, setShowHorzGrid, setShowVertGrid, setRegularHoursOnly, setCandlesOnTop, setScalePriceOnly, setStyle, setScale } = useLayoutStore.getState();
   const keepDateOnPeriodChange = useKeepDateOnPeriodChange();
-  const setKeepDateOnPeriodChange = useUiStore.getState().setKeepDateOnPeriodChange;
+  const crosshairSync = useCrosshairSync();
+  const { setKeepDateOnPeriodChange, setCrosshairSync } = useUiStore.getState();
   const [activeSection, setActiveSection] = useState<ChartSettingsSectionId>("bars");
   const [draft, setDraft] = useState<string | null>(null);
   const id = useId();
@@ -160,6 +167,24 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
           checked={keepDateOnPeriodChange}
           onChange={setKeepDateOnPeriodChange}
         />
+        <div className="cs-divider" />
+        <SettingSwitch
+          label="십자선 연동"
+          scope="모든 차트"
+          detail="레이아웃·주기와 무관하게 시간·날짜 기준으로 다른 차트에 십자선을 함께 표시"
+          checked={crosshairSync.enabled}
+          onChange={(enabled) => setCrosshairSync({ ...crosshairSync, enabled })}
+        />
+        <div className="cs-row cs-wrap">
+          <span className="cs-name">연동 범위</span>
+          <Segmented
+            mode="pressed"
+            label="십자선 연동 범위"
+            options={CROSSHAIR_SCOPES.map((option): SegmentedOption<CrosshairScope> => ({ ...option, disabled: !crosshairSync.enabled }))}
+            value={crosshairSync.scope}
+            onChange={(scope) => setCrosshairSync({ ...crosshairSync, scope })}
+          />
+        </div>
       </div>
     );
   };

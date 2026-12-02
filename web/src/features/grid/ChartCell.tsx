@@ -24,7 +24,7 @@ import { useTickReplayStore } from "../../stores/tickReplay";
 import { openIndicatorBubble } from "../indicator-command/open";
 import { removeIndicatorWithUndo } from "../indicator-inspector/removalUndo";
 import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme } from "../../persist/theme";
-import { useKeepDateOnPeriodChange, useVenue } from "../../stores/ui";
+import { useKeepDateOnPeriodChange, useUiStore, useVenue } from "../../stores/ui";
 import { matchesSnapTarget, useChartPointerStore } from "../../stores/chartPointer";
 import { replayPointScheduler } from "../book-replay/pointScheduler";
 import { useBookReplayEnabled } from "../book-replay/useBookReplay";
@@ -74,7 +74,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   const cell = useCell(cellId);
   const layoutId = useLayoutStore((s) => s.layout.id);
   const layoutSession = useLayoutStore((s) => s.session);
-  const crosshairScope = useLayoutStore((s) => s.layout.sync.crosshair ? s.layout.sync.crosshairScope : null);
+  const crosshairScope = useUiStore((s) => (s.prefs.crosshairSync.enabled ? s.prefs.crosshairSync.scope : null));
   const { settings: chartSettings, preview } = useShownSettings(cellId, cell.chartSettings);
   const info = useSymbolInfo(cell.symbol).data;
   const appVenue = useVenue();
