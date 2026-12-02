@@ -42,3 +42,11 @@ test("표시 자리수에서 같아지는 작은 변화에는 KPI 변화 표시�
   const changes = kpiChanges(METRICS, { ...METRICS, totalReturn: METRICS.totalReturn + 0.00001, sharpe: (METRICS.sharpe ?? 0) + 0.001 });
   expect(changes.size).toBe(0);
 });
+
+test("KPI 변화는 표시 자리수로 반올림한 값끼리 비교해, 승률처럼 정수로 보이는 값이 그대로면 붙이지 않고 경계를 넘으면 보이는 차이를 쓴다", () => {
+  const win = (v: number, total: number, sharpe: number) => ({ ...METRICS, positionWinRate: v, totalReturn: total, sharpe });
+  expect(kpiChanges(win(0.5, 0.1, 1), win(0.502, 0.1, 1)).size).toBe(0);
+  const crossed = kpiChanges(win(0.5, 0.2004, 1.004), win(0.5, 0.2006, 1.006));
+  expect(crossed.get("total")?.text).toBe("▲ +0.1%p");
+  expect(crossed.get("sharpe")?.text).toBe("▲ +0.01");
+});

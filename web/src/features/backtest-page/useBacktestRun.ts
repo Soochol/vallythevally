@@ -62,6 +62,7 @@ export function useBacktestRun(source: string, enabled = true, auto = true): Bac
     const controller = new AbortController();
     current.current = controller;
     const timer = window.setTimeout(() => {
+      if (!autoRef.current && !now) return;
       setState((s) => ({ ...s, phase: "running" }));
       setCancelledFor(null);
       setStartedAt(performance.now());
@@ -81,6 +82,7 @@ export function useBacktestRun(source: string, enabled = true, auto = true): Bac
         });
     }, now ? 0 : EDIT_DEBOUNCE_MS);
     return () => {
+      setCancelledFor(null);
       window.clearTimeout(timer);
       controller.abort();
       setState((s) => (s.phase === "running" ? { ...s, phase: s.result ? "done" : "idle" } : s));

@@ -984,6 +984,19 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_missing_index_close_right_where_the_regime_window_begins_is_filled_from_an_even_earlier_close() {
+        let days = open_days(KstDate::new(2020, 1, 2).unwrap(), 400);
+        let (_dir, store) = market(2, &days);
+        let kospi: Vec<(KstDate, u64)> = days.iter().enumerate().filter(|(i, _)| !(170..=185).contains(i)).map(|(i, &d)| (d, 250_000 + i as u64 * 100)).collect();
+        store.write_index_days("001", &kospi).unwrap();
+        let edition = edition(&store);
+        let source = format!("strategy(\"t\", start=\"{}\")\nbuy(when=close > open)\nsell(when=close < open)\n", days[300]);
+        let result = compute(&edition, &strategy_of(&source), &|| None).unwrap();
+        assert!(!result.columns.regime.is_empty());
+        assert!(result.columns.regime.iter().all(|&r| r == 1), "창 시작 자리의 결측은 그 전 종가로 채운다: {:?}", result.columns.regime);
+    }
+
+    #[test]
     fn badges_tell_approximate_missing_and_narrowed_series_and_collected_series_narrow_the_run() {
         let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 120);
         let (dir, store) = market(3, &days);

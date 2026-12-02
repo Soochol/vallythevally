@@ -125,24 +125,6 @@ export const PERIODS: ReadonlyArray<{ code: PeriodCode; label: string }> = [
   { code: "1Y", label: "년" },
 ];
 
-export function setPeriod(located: Located, code: PeriodCode): Located {
-  const literal = `"${code}"`;
-  if (located.period) {
-    return applyEdit(located, located.period, literal, (range) => ({ start: range.start, end: range.start + literal.length }));
-  }
-  if (located.strategy) {
-    const close = located.strategy.end - 1;
-    const inserted = `, period=${literal}`;
-    const next = applyEdit(located, { start: close, end: close }, inserted);
-    const start = close + ", period=".length;
-    return { ...next, period: { start, end: start + literal.length }, strategy: { start: located.strategy.start, end: located.strategy.end + inserted.length } };
-  }
-  const line = `strategy("내 전략", period=${literal})\n`;
-  const next = applyEdit(located, { start: 0, end: 0 }, line);
-  const start = line.indexOf(literal);
-  return { ...next, strategy: { start: 0, end: line.length - 1 }, period: { start, end: start + literal.length } };
-}
-
 export function periodIn(located: Located | null): PeriodCode | null {
   if (!located?.period) return located?.strategy ? "1D" : null;
   const text = located.source.slice(located.period.start + 1, located.period.end - 1);
@@ -166,13 +148,23 @@ interface Call {
 const OPENERS = "([{";
 const CLOSERS = ")]}";
 
+function stringEnd(source: string, at: number): number {
+  const quote = source[at]!;
+  const triple = source.startsWith(quote.repeat(3), at);
+  const closing = triple ? quote.repeat(3) : quote;
+  for (let i = at + closing.length; i < source.length; i++) {
+    if (source[i] === "\\") i++;
+    else if (source.startsWith(closing, i)) return i + closing.length;
+  }
+  return source.length;
+}
+
 function scanCall(source: string, from: number, to: number): Call | null {
   const open = source.indexOf("(", from);
   if (open < 0 || open >= to) return null;
   const args: CallArg[] = [];
   const commas: number[] = [];
   let depth = 1;
-  let quote: string | null = null;
   let start = -1;
   let end = -1;
   const finish = () => {
@@ -184,12 +176,6 @@ function scanCall(source: string, from: number, to: number): Call | null {
   };
   for (let i = open + 1; i < source.length; i++) {
     const ch = source[i]!;
-    if (quote) {
-      if (ch === "\\") i++;
-      else if (ch === quote) quote = null;
-      end = i + 1;
-      continue;
-    }
     if (ch === "#") {
       const stop = source.indexOf("\n", i);
       i = stop < 0 ? source.length : stop - 1;
@@ -201,15 +187,20 @@ function scanCall(source: string, from: number, to: number): Call | null {
       commas.push(i);
       continue;
     }
+    if (start < 0) start = i;
+    if (ch === '"' || ch === "'") {
+      i = stringEnd(source, i) - 1;
+      end = i + 1;
+      continue;
+    }
     if (CLOSERS.includes(ch)) {
       depth -= 1;
       if (depth === 0) {
+        if (start === i) start = -1;
         finish();
         return { open, close: i, args, commas };
       }
     } else if (OPENERS.includes(ch)) depth += 1;
-    else if (ch === '"' || ch === "'") quote = ch;
-    if (start < 0) start = i;
     end = i + 1;
   }
   return null;
@@ -219,7 +210,13 @@ function strategyCall(located: Located): Call | null {
   return located.strategy ? scanCall(located.source, located.strategy.start, located.strategy.end) : null;
 }
 
-const literalOf = (text: string) => (/^(["'])(.*)\1$/s.exec(text.trim())?.[2] ?? null);
+function literalOf(text: string): string | null {
+  const trimmed = text.trim();
+  const quote = trimmed[0];
+  if (quote !== '"' && quote !== "'") return null;
+  const fence = trimmed.startsWith(quote.repeat(3)) && trimmed.length >= 6 ? quote.repeat(3) : quote;
+  return trimmed.length >= fence.length * 2 && trimmed.endsWith(fence) ? trimmed.slice(fence.length, -fence.length) : null;
+}
 
 export function startIn(located: Located | null): string | null {
   if (!located) return null;
@@ -230,43 +227,79 @@ export function startIn(located: Located | null): string | null {
 
 const lineStartOf = (source: string, at: number) => source.lastIndexOf("\n", at - 1) + 1;
 
+const lineEndOf = (source: string, at: number) => {
+  const end = source.indexOf("\n", at);
+  return end < 0 ? source.length : end;
+};
+
+const blank = (text: string) => text.trim() === "";
+
+function replaceIn(located: Located, edit: Range, text: string): Located {
+  const delta = text.length - (edit.end - edit.start);
+  const next = applyEdit(located, edit, text);
+  return { ...next, period: located.period && located.period.end <= edit.start ? located.period : next.period, strategy: located.strategy ? { start: located.strategy.start, end: located.strategy.end + delta } : null };
+}
+
+function appendArg(located: Located, call: Call, arg: string): { next: Located; at: number } {
+  const { source } = located;
+  const last = call.args.at(-1);
+  if (!last) return { next: replaceIn(located, { start: call.open + 1, end: call.open + 1 }, arg), at: call.open + 1 };
+  const trailing = call.commas.find((c) => c >= last.end);
+  if (trailing === undefined) return { next: replaceIn(located, { start: last.end, end: last.end }, `, ${arg}`), at: last.end + 2 };
+  if (!source.slice(trailing + 1, call.close).includes("\n")) return { next: replaceIn(located, { start: trailing + 1, end: trailing + 1 }, ` ${arg},`), at: trailing + 2 };
+  const indent = /^[ \t]*/.exec(source.slice(lineStartOf(source, last.start)))![0];
+  const at = lineEndOf(source, trailing);
+  return { next: replaceIn(located, { start: at, end: at }, `\n${indent}${arg},`), at: at + 1 + indent.length };
+}
+
+function removeArg(located: Located, call: Call, arg: CallArg): Located {
+  const { source } = located;
+  const after = call.commas.find((c) => c >= arg.end);
+  const ownLine = blank(source.slice(lineStartOf(source, arg.start), arg.start));
+  if (after !== undefined) {
+    const rest = source.slice(after + 1, lineEndOf(source, after));
+    if (ownLine && blank(rest)) return replaceIn(located, { start: lineStartOf(source, arg.start), end: Math.min(source.length, lineEndOf(source, after) + 1) }, "");
+    const gap = /^[ \t]*/.exec(source.slice(after + 1))![0].length;
+    return replaceIn(located, { start: arg.start, end: after + 1 + gap }, "");
+  }
+  const before = [...call.commas].reverse().find((c) => c < arg.start);
+  if (before === undefined) return replaceIn(located, { start: arg.start, end: arg.end }, "");
+  const between = source.slice(before + 1, arg.start);
+  if (!between.includes("\n") && !between.includes("#")) return replaceIn(located, { start: before, end: arg.end }, "");
+  const tail = source.slice(arg.end, lineEndOf(source, arg.end));
+  const argGone = ownLine && blank(tail) ? replaceIn(located, { start: lineStartOf(source, arg.start), end: Math.min(source.length, lineEndOf(source, arg.end) + 1) }, "") : replaceIn(located, { start: arg.start, end: arg.end }, "");
+  return replaceIn(argGone, { start: before, end: before + 1 }, "");
+}
+
+export function setPeriod(located: Located, code: PeriodCode): Located {
+  const literal = `"${code}"`;
+  if (located.period) {
+    return applyEdit(located, located.period, literal, (range) => ({ start: range.start, end: range.start + literal.length }));
+  }
+  const call = strategyCall(located);
+  if (call) {
+    const arg = `period=${literal}`;
+    const { next, at } = appendArg(located, call, arg);
+    const start = at + "period=".length;
+    return { ...next, period: { start, end: start + literal.length } };
+  }
+  const line = `strategy("내 전략", period=${literal})\n`;
+  const next = applyEdit(located, { start: 0, end: 0 }, line);
+  const start = line.indexOf(literal);
+  return { ...next, strategy: { start: 0, end: line.length - 1 }, period: { start, end: start + literal.length } };
+}
+
 export function setStart(located: Located, date: string | null): Located {
   const call = strategyCall(located);
-  const shift = (next: Located, edit: Range, text: string): Located => {
-    const delta = text.length - (edit.end - edit.start);
-    return { ...next, period: located.period && located.period.end <= edit.start ? located.period : next.period, strategy: located.strategy ? { start: located.strategy.start, end: located.strategy.end + delta } : null };
-  };
-  const apply = (edit: Range, text: string) => shift(applyEdit(located, edit, text), edit, text);
   if (!call) {
     if (date === null) return located;
     const line = `strategy("내 전략", start="${date}")\n`;
     const next = applyEdit(located, { start: 0, end: 0 }, line);
     return { ...next, strategy: { start: 0, end: line.length - 1 } };
   }
-  const index = call.args.findIndex((a) => a.name === "start");
-  const literal = `"${date}"`;
-  if (index >= 0) {
-    const arg = call.args[index]!;
-    if (date !== null) return apply({ start: arg.valueStart, end: arg.end }, literal);
-    const after = call.commas.find((c) => c >= arg.end);
-    if (after !== undefined) {
-      const ownLine = located.source.slice(lineStartOf(located.source, arg.start), arg.start).trim() === "";
-      const rest = located.source.slice(after + 1, located.source.indexOf("\n", after + 1) < 0 ? located.source.length : located.source.indexOf("\n", after + 1));
-      if (ownLine && rest.trim() === "") return apply({ start: lineStartOf(located.source, arg.start), end: after + 1 + rest.length + 1 }, "");
-      const gap = /^[ \t]*/.exec(located.source.slice(after + 1))![0].length;
-      return apply({ start: arg.start, end: after + 1 + gap }, "");
-    }
-    const before = [...call.commas].reverse().find((c) => c < arg.start);
-    return before === undefined ? apply({ start: arg.start, end: arg.end }, "") : apply({ start: before, end: arg.end }, "");
-  }
-  if (date === null) return located;
-  const last = call.args.at(-1);
-  if (!last) return apply({ start: call.open + 1, end: call.open + 1 }, `start=${literal}`);
-  const trailing = call.commas.find((c) => c >= last.end);
-  if (trailing === undefined) return apply({ start: last.end, end: last.end }, `, start=${literal}`);
-  const multiline = located.source.slice(trailing + 1, call.close).includes("\n");
-  const indent = /^[ \t]*/.exec(located.source.slice(lineStartOf(located.source, last.start)))![0];
-  return apply({ start: trailing + 1, end: trailing + 1 }, multiline ? `\n${indent}start=${literal},` : ` start=${literal},`);
+  const arg = call.args.find((a) => a.name === "start");
+  if (arg) return date === null ? removeArg(located, call, arg) : replaceIn(located, { start: arg.valueStart, end: arg.end }, `"${date}"`);
+  return date === null ? located : appendArg(located, call, `start="${date}"`).next;
 }
 
 export const SPANS: ReadonlyArray<{ years: number | null; label: string }> = [

@@ -265,12 +265,10 @@ function ParamNumber({ name, value, low, high, step, disabled, onCommit }: { nam
   );
 }
 
-function ParamStrip({ located, current, onSet }: { located: Located | null; current: boolean; onSet: (id: number, value: number) => void }) {
+function ParamStrip({ located, startedFrom, current, onSet }: { located: Located | null; startedFrom: Located | null; current: boolean; onSet: (id: number, value: number) => void }) {
   const [open, setOpen] = useState(false);
-  const [defaults, setDefaults] = useState<ReadonlyMap<string, number>>(new Map());
   const keyOf = (param: Located["params"][number]) => `${param.id}|${param.name ?? ""}|${param.low}|${param.high}`;
-  const unseen = located?.params.filter((param) => !defaults.has(keyOf(param))) ?? [];
-  if (unseen.length > 0) setDefaults(new Map([...defaults, ...unseen.map((param) => [keyOf(param), param.value] as const)]));
+  const defaults = new Map(startedFrom?.params.map((param) => [keyOf(param), param.value] as const));
   if (!located || located.params.length === 0) return <p className="bt-muted bt-params-empty">숫자를 param(기본값, 최소, 최대)로 쓰면 조절기가 생깁니다.</p>;
   const hidden = located.params.length - PARAMS_IN_STRIP;
   const shown = open ? located.params : located.params.slice(0, PARAMS_IN_STRIP);
@@ -578,12 +576,9 @@ export function BacktestPage() {
     return name && service ? service.describe(source, name) : null;
   }, [completion, source, caret, service]);
   const current = run.located !== null && run.located.source === source;
-  const [kpiBase, setKpiBase] = useState<BacktestMetrics | null>(null);
-  const [tuning, setTuning] = useState(0);
-  const forgetTuning = () => {
-    setKpiBase(null);
-    setTuning((n) => n + 1);
-  };
+  const [tunedFrom, setTunedFrom] = useState<{ metrics: BacktestMetrics | null; located: Located } | null>(null);
+  const kpiBase = tunedFrom?.metrics ?? null;
+  const forgetTuning = () => setTunedFrom(null);
   const [pickNote, setPickNote] = useState<{ result: BacktestResult; text: string } | null>(null);
   const pickFromChart = (shown: BacktestResult, index: number) => {
     const { code, entryDate } = tradeAt(shown.columns, index);
@@ -595,7 +590,7 @@ export function BacktestPage() {
     }
     setPickNote(null);
     if (!inMonth(trade, monthOf(focus))) setFocus(ALL);
-    tradeRevealer.current?.();
+    setTradeView((view) => (view.reason === null ? view : { ...view, reason: null }));
     select(trade);
     setResultTab("trades");
   };
@@ -605,7 +600,7 @@ export function BacktestPage() {
     setSource(next.source);
   };
   const tune = (next: Located) => {
-    setKpiBase(kpiBase ?? run.result?.metrics ?? null);
+    if (!tunedFrom && run.located) setTunedFrom({ metrics: run.result?.metrics ?? null, located: run.located });
     run.adopt(next);
     setSource(next.source);
   };
@@ -649,7 +644,7 @@ export function BacktestPage() {
   const [dialog, setDialog] = useState<"templates" | "trust" | "keys" | null>(null);
   const saver = useRef<(() => void) | null>(null);
   const tradeStepper = useRef<((by: 1 | -1) => void) | null>(null);
-  const tradeRevealer = useRef<(() => void) | null>(null);
+  const [tradeView, setTradeView] = useState<TradeView>(DEFAULT_VIEW);
   const goGuide = (step: number) => {
     setGuideStep(step);
     if (GUIDE_STEPS[step]?.target === "code") {
@@ -741,7 +736,7 @@ export function BacktestPage() {
                   setAuto(next);
                   if (next && server.pending && server.phase !== "running") server.runNow();
                 }} onRun={server.runNow} onCancel={server.cancel} />
-              <Status phase={run.phase} result={run.result} failure={run.failure} />
+              <Status phase={run.phase} result={run.result} failure={minute || !server.pending ? run.failure : null} />
             </div>
             {checks && <TrustButton checks={checks} onOpen={() => setDialog("trust")} />}
             <button type="button" className="bt-tool" aria-label="단축키" title="단축키 (?)" onClick={() => setDialog("keys")}>
@@ -807,7 +802,7 @@ export function BacktestPage() {
                   </div>
                 )}
                 {result?.benchmark && <Versus benchmark={result.benchmark} stale={stale} />}
-                <ParamStrip key={tuning} located={run.located} current={current} onSet={(id, value) => run.located && tune(setParamValue(run.located, id, value))} />
+                <ParamStrip located={run.located} startedFrom={tunedFrom?.located ?? null} current={current} onSet={(id, value) => run.located && tune(setParamValue(run.located, id, value))} />
               </div>
               <div className="bt-result-body">
                 {stale && (
@@ -829,7 +824,7 @@ export function BacktestPage() {
                     )}
                   </TabPanel>
                   <TabPanel idPrefix="bt-result" id="trades" active={resultTab === "trades"} className="bt-trades-split">
-                    {result ? <TradesTab result={result} minute={minute} source={run.resultSource} selected={selected} onSelect={select} month={monthOf(focus)} onClearMonth={() => setFocus(ALL)} stepper={tradeStepper} revealer={tradeRevealer} /> : <Waiting minute={minute} />}
+                    {result ? <TradesTab result={result} minute={minute} source={run.resultSource} selected={selected} onSelect={select} month={monthOf(focus)} onClearMonth={() => setFocus(ALL)} stepper={tradeStepper} view={tradeView} onView={setTradeView} /> : <Waiting minute={minute} />}
                   </TabPanel>
                   <TabPanel idPrefix="bt-result" id="analysis" active={resultTab === "analysis"}>
                     {result ? (
@@ -884,7 +879,7 @@ export function BacktestPage() {
       </div>
       {dialog === "templates" && (
         <TemplateGallery
-          busy={drawerRunning || (!minute && (server.phase === "running" || (auto && server.pending)))}
+          busy={drawerRunning || (!minute && (server.phase === "running" || (auto && server.pending && !server.cancelled)))}
           generation={minute ? null : (run.result?.generation ?? null)}
           onPick={(template) => {
             replace(template.source);
@@ -915,22 +910,15 @@ function Waiting({ minute }: { minute: boolean }) {
   return <p className="bt-muted">{minute ? "분봉 전략은 자료 탭에서 분봉을 받으면 돌아갑니다." : "결과가 나오면 여기에 보입니다."}</p>;
 }
 
-function TradesTab({ result, minute, source, selected, onSelect, month, onClearMonth, stepper, revealer }: { result: BacktestResult; minute: boolean; source: string | null; selected: BacktestTrade | null; onSelect: (trade: BacktestTrade) => void; month: string | null; onClearMonth: () => void; stepper: RefObject<((by: 1 | -1) => void) | null>; revealer: RefObject<(() => void) | null> }) {
+function TradesTab({ result, minute, source, selected, onSelect, month, onClearMonth, stepper, view: chosen, onView }: { result: BacktestResult; minute: boolean; source: string | null; selected: BacktestTrade | null; onSelect: (trade: BacktestTrade) => void; month: string | null; onClearMonth: () => void; stepper: RefObject<((by: 1 | -1) => void) | null>; view: TradeView; onView: (view: TradeView) => void }) {
   const noParams = useMemo(() => [], []);
-  const [view, setView] = useState<TradeView>(DEFAULT_VIEW);
-  useEffect(() => {
-    revealer.current = () => setView((now) => (now.reason === null ? now : { ...now, reason: null }));
-    return () => {
-      revealer.current = null;
-    };
-  });
   const counts = useMemo(() => reasonCounts(result.trades.filter((t) => inMonth(t, month))), [result.trades, month]);
-  if (view.reason !== null && !counts.some((c) => c.key === view.reason)) setView({ ...view, reason: null });
+  const view = chosen.reason !== null && !counts.some((c) => c.key === chosen.reason) ? { ...chosen, reason: null } : chosen;
   const listed = useMemo(() => viewTrades(result.trades, month, view), [result.trades, month, view]);
   const shown = selected && listed.some((t) => tradeKey(t) === tradeKey(selected)) ? selected : null;
   return (
     <>
-      <TradesTable result={result} listed={listed} counts={counts} view={view} onView={setView} selected={shown} onSelect={onSelect} month={month} onClearMonth={onClearMonth} stepper={stepper} />
+      <TradesTable result={result} listed={listed} counts={counts} view={view} onView={onView} selected={shown} onSelect={onSelect} month={month} onClearMonth={onClearMonth} stepper={stepper} />
       {!minute && (shown && source !== null ? <TracePanel source={source} params={noParams} trade={shown} trades={result.trades} /> : <p className="bt-muted bt-trace-empty">거래 줄을 고르면 이 자리에 타점 차트가 나옵니다.</p>)}
     </>
   );

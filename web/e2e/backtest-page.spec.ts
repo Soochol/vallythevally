@@ -1614,3 +1614,82 @@ test("코드·진입일만 같고 수익률·사유·보유가 다른 점을 누
   await expect(page.getByRole("tabpanel", { name: "분석" }).getByRole("status").filter({ hasText: "최근 120건 밖" })).toBeVisible();
   await expect(resultTab(page, "분석")).toHaveAttribute("aria-selected", "true");
 });
+
+test("자동 실행에서 느린 계산을 취소한 뒤 템플릿 갤러리를 열면 미리 보기가 멈추지 않는다", async ({ page, scenario }) => {
+  const held: Array<() => void> = [];
+  scenario.on("/api/backtest/run", async (request: Request) => {
+    const body = request.postDataJSON() as BacktestRequest;
+    if (body.source.includes("slow = 1")) await new Promise<void>((resolve) => held.push(resolve));
+    return { body: answer(body.source) };
+  });
+  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
+  await page.goto("/backtest");
+  const run = page.getByRole("group", { name: "실행" });
+  const pill = run.getByRole("status");
+  await expect(pill).toHaveText("완료 · 412ms");
+  await code(page).fill(`${await code(page).inputValue()}\nslow = 1\n`);
+  await expect(pill).toHaveAttribute("data-state", "running");
+  await run.getByRole("button", { name: "취소" }).click();
+  await expect(pill).toHaveText("취소함 · Ctrl+Enter로 다시");
+  await page.getByRole("button", { name: "템플릿", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "템플릿" }).locator(".bt-template-spark")).toHaveCount(10);
+  for (const release of held) release();
+});
+
+test("수동 실행이 서버 오류로 실패한 뒤 코드를 고치면 빨간 오류 안내가 사라진다", async ({ page, scenario }) => {
+  scenario.on("/api/backtest/run", (request: Request) => {
+    const body = request.postDataJSON() as BacktestRequest;
+    if (body.source.includes("boom = 1")) return { status: 500, body: { error: { code: "internal", message: "계산 서버 오류", reason: null, retryAt: null, manualActionRequired: false } } };
+    return { body: answer(body.source) };
+  });
+  await page.addInitScript(() => {
+    window.localStorage.setItem("vally.backtest.guide", "done");
+    window.localStorage.setItem("vally.backtest.run", "manual");
+  });
+  await page.goto("/backtest");
+  const run = page.getByRole("group", { name: "실행" });
+  const good = await code(page).inputValue();
+  await code(page).fill(`${good}boom = 1\n`);
+  await run.getByRole("button", { name: "계산" }).click();
+  await expect(page.locator(".bt-banner-danger")).toBeVisible();
+  await code(page).fill(`${good}calm = 1\n`);
+  await expect(run.getByRole("status")).toHaveText("고친 코드 계산 전");
+  await expect(page.locator(".bt-banner-danger")).toHaveCount(0);
+});
+
+test("응답 전에 코드에서 param 기본값을 고쳐도 두 번 누르기는 고친 값으로 돌아가고, 펼친 조절기는 타자 중에 접히지 않는다", async ({ page, scenario }) => {
+  const held: Array<() => void> = [];
+  scenario.on("/api/backtest/run", async (request: Request) => {
+    const body = request.postDataJSON() as BacktestRequest;
+    if (body.source.includes("param(120, 10, 180") && !holding) {
+      holding = true;
+      await new Promise<void>((resolve) => held.push(resolve));
+    }
+    return { body: answer(body.source) };
+  });
+  let holding = false;
+  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
+  await page.goto("/backtest");
+  const slider = page.getByRole("slider", { name: "신고가 봉 수" });
+  await expect(slider).toHaveValue("60");
+  await code(page).fill((await code(page).inputValue()).replace("param(60, 10, 180", "param(120, 10, 180"));
+  await expect.poll(() => held.length).toBe(1);
+  held.shift()!();
+  await expect(slider).toHaveValue("120");
+  await expect(slider).toBeEnabled();
+  await slider.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(code(page)).toHaveValue(/param\(125, 10, 180/);
+  await expect(slider).toBeEnabled();
+  await slider.dblclick();
+  await expect(code(page)).toHaveValue(/param\(120, 10, 180/);
+  const extra = ["a", "b", "c", "d"].map((name, i) => `${name} = param(${i + 1}, 0, 10, label="추가 ${name}")`).join("\n");
+  await code(page).fill(`${await code(page).inputValue()}\n${extra}\n`);
+  const more = page.getByRole("group", { name: "파라미터" }).getByRole("button", { name: /개 더/ });
+  await more.click();
+  const fold = page.getByRole("group", { name: "파라미터" }).getByRole("button", { name: "접기" });
+  await expect(fold).toHaveAttribute("aria-expanded", "true");
+  await code(page).press("End");
+  await code(page).type("# x");
+  await expect(fold).toHaveAttribute("aria-expanded", "true");
+});

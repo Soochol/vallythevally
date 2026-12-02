@@ -42,9 +42,8 @@ pub(crate) fn regimes_of(prepared: &Prepared, rules: &backtest::Rules, simulatio
     let Some(first) = simulation.dates.first() else { return Vec::new() };
     let window = backtest::metrics::regime_window(rules.periods_per_year());
     let start = prepared.calendar.partition_point(|d| d < first);
-    let warm = start.saturating_sub(window);
-    let closes = prepared.index_closes(index_code(rules.benchmark_index()), warm..start + simulation.dates.len());
-    backtest::metrics::regimes(&closes, window).split_off(start - warm)
+    let closes = prepared.index_closes(index_code(rules.benchmark_index()), 0..start + simulation.dates.len());
+    backtest::metrics::regimes(&closes, window).split_off(start)
 }
 
 pub(crate) fn benchmark_of(rules: &backtest::Rules, simulation: &backtest::Simulation, picked: &[usize], closes: &[f64]) -> Option<BacktestBenchmark> {
