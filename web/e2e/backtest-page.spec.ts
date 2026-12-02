@@ -1693,3 +1693,61 @@ test("응답 전에 코드에서 param 기본값을 고쳐도 두 번 누르기�
   await code(page).type("# x");
   await expect(fold).toHaveAttribute("aria-expanded", "true");
 });
+
+test("분봉을 받기 전에 조절기를 건드려도, 받은 뒤 조절하면 KPI 변화 표시가 나온다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  scenario.on((url) => url.pathname === "/api/bars" && (url.searchParams.get("period") ?? "").endsWith("m"), (request: Request) => {
+    const symbol = new URL(request.url()).searchParams.get("symbol")!;
+    return { body: minuteBars(symbol, request) };
+  });
+  scenario.on("/api/backtest/vi", (request: Request) => ({ body: { code: new URL(request.url()).searchParams.get("code")!, covered: [], days: [] } }));
+  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
+  await page.goto("/backtest");
+  await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
+  await code(page).fill('strategy("분 돌파", period="60m", capital=10000000)\nn = param(5, 2, 15, label="짧은 선")\nbuy(when=cross_up(sma(close, n), sma(close, 20)), max_positions=2)\nsell(when=cross_down(sma(close, n), sma(close, 20)))\nfills(volume_share=100, price_limits=False)\n');
+  const slider = page.getByRole("slider", { name: "짧은 선" });
+  await expect(slider).toBeEnabled();
+  await slider.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(code(page)).toHaveValue(/param\(6, 2, 15/);
+  await resultTab(page, "자료").click();
+  const panel = page.getByRole("region", { name: "분봉 받기" });
+  await panel.getByRole("textbox", { name: "종목코드(쉼표나 빈칸으로 구분)" }).fill("005930, 000660");
+  await panel.getByRole("button", { name: "분봉 받기" }).click();
+  await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
+  const before = await kpi(page, "total").getAttribute("data-value");
+  await slider.focus();
+  for (const _ of [1, 2, 3, 4, 5, 6]) await page.keyboard.press("ArrowRight");
+  await expect(code(page)).toHaveValue(/param\(12, 2, 15/);
+  await expect(kpi(page, "total")).not.toHaveAttribute("data-value", before!);
+  await expect(page.locator(".bt-kpi-change").first()).toBeVisible();
+});
+
+test("서버 오류로 끝난 코드를 다시 계산하다 취소하면 알약이 취소함을 보인다", async ({ page, scenario }) => {
+  let calls = 0;
+  const held: Array<() => void> = [];
+  scenario.on("/api/backtest/run", async (request: Request) => {
+    const body = request.postDataJSON() as BacktestRequest;
+    if (body.source.includes("boom = 1")) {
+      calls += 1;
+      if (calls === 1) return { status: 500, body: { error: { code: "internal", message: "계산 서버 오류", reason: null, retryAt: null, manualActionRequired: false } } };
+      await new Promise<void>((resolve) => held.push(resolve));
+    }
+    return { body: answer(body.source) };
+  });
+  await page.addInitScript(() => {
+    window.localStorage.setItem("vally.backtest.guide", "done");
+    window.localStorage.setItem("vally.backtest.run", "manual");
+  });
+  await page.goto("/backtest");
+  const run = page.getByRole("group", { name: "실행" });
+  const pill = run.getByRole("status");
+  await code(page).fill(`${await code(page).inputValue()}boom = 1\n`);
+  await run.getByRole("button", { name: "계산" }).click();
+  await expect(pill).toHaveAttribute("data-state", "failed");
+  await run.getByRole("button", { name: "계산" }).click();
+  await expect(pill).toHaveAttribute("data-state", "running");
+  await run.getByRole("button", { name: "취소" }).click();
+  await expect(pill).toHaveText("취소함 · Ctrl+Enter로 다시");
+  for (const release of held) release();
+});

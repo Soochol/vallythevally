@@ -50,3 +50,9 @@ test("KPI 변화는 표시 자리수로 반올림한 값끼리 비교해, 승률
   expect(crossed.get("total")?.text).toBe("▲ +0.1%p");
   expect(crossed.get("sharpe")?.text).toBe("▲ +0.01");
 });
+
+test("KPI 변화 판단은 화면 글자와 같은 toFixed 반올림을 써서 음수 경계와 부동소수 경계에서도 표시와 맞는다", () => {
+  const at = (sharpe: number, total: number) => ({ ...METRICS, sharpe, totalReturn: total });
+  expect(kpiChanges(at(-0.125, 0.0115), at(-0.126, 0.0114)).size).toBe(0);
+  expect(kpiChanges(at(-0.125, 0.1), at(-0.124, 0.1)).get("sharpe")?.text).toBe("▲ +0.01");
+});

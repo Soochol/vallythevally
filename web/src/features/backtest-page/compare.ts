@@ -123,7 +123,7 @@ function shown(key: MetricKey, m: BacktestMetrics, digits = 1): string {
 }
 
 function atShownPrecision(kind: Kind, v: number, digits = 1): number {
-  const at = (places: number, scale = 1) => Math.round(v * scale * 10 ** places) / (scale * 10 ** places);
+  const at = (places: number, scale = 1) => Number((v * scale).toFixed(places)) / scale;
   if (kind === "percent") return at(digits, 100);
   if (kind === "ratio") return at(2);
   if (kind === "won") return Math.round(v);

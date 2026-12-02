@@ -438,7 +438,7 @@ function RunPill({ run, auto, minute, onAuto, onRun, onCancel }: { run: RunView;
     return () => window.clearInterval(timer);
   }, [run.phase]);
   const elapsed = run.phase === "running" && run.startedAt !== null ? Math.max(0, now - run.startedAt) : 0;
-  const state = run.phase === "running" ? "running" : run.pending ? (run.cancelled ? "cancelled" : auto ? "waiting" : "manual") : run.phase === "invalid" ? "invalid" : run.phase === "failed" ? "failed" : run.result ? (run.cached ? "cached" : "done") : "idle";
+  const state = run.phase === "running" ? "running" : run.cancelled ? "cancelled" : run.pending ? (auto ? "waiting" : "manual") : run.phase === "invalid" ? "invalid" : run.phase === "failed" ? "failed" : run.result ? (run.cached ? "cached" : "done") : "idle";
   const text = {
     running: "계산 중",
     invalid: "코드 오류",
@@ -600,7 +600,8 @@ export function BacktestPage() {
     setSource(next.source);
   };
   const tune = (next: Located) => {
-    if (!tunedFrom && run.located) setTunedFrom({ metrics: run.result?.metrics ?? null, located: run.located });
+    const settled = run.result !== null && run.resultSource === source && run.located?.source === source;
+    if (!tunedFrom && settled) setTunedFrom({ metrics: run.result!.metrics, located: run.located! });
     run.adopt(next);
     setSource(next.source);
   };
@@ -913,7 +914,7 @@ function Waiting({ minute }: { minute: boolean }) {
 function TradesTab({ result, minute, source, selected, onSelect, month, onClearMonth, stepper, view: chosen, onView }: { result: BacktestResult; minute: boolean; source: string | null; selected: BacktestTrade | null; onSelect: (trade: BacktestTrade) => void; month: string | null; onClearMonth: () => void; stepper: RefObject<((by: 1 | -1) => void) | null>; view: TradeView; onView: (view: TradeView) => void }) {
   const noParams = useMemo(() => [], []);
   const counts = useMemo(() => reasonCounts(result.trades.filter((t) => inMonth(t, month))), [result.trades, month]);
-  const view = chosen.reason !== null && !counts.some((c) => c.key === chosen.reason) ? { ...chosen, reason: null } : chosen;
+  const view = useMemo(() => (chosen.reason !== null && !counts.some((c) => c.key === chosen.reason) ? { ...chosen, reason: null } : chosen), [chosen, counts]);
   const listed = useMemo(() => viewTrades(result.trades, month, view), [result.trades, month, view]);
   const shown = selected && listed.some((t) => tradeKey(t) === tradeKey(selected)) ? selected : null;
   return (
