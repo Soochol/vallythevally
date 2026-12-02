@@ -1,0 +1,207 @@
+use std::fmt::Write as _;
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+use crate::device::{DeviceKeyFingerprint, DevicePublicKey, DeviceSignature};
+use crate::gateway::BrokerAccountRef;
+use crate::{DecodeError, SymbolCode};
+
+pub const ACCUMULATE_RULE_ID_BYTES: std::ops::RangeInclusive<usize> = 8..=40;
+pub const MIN_ACCUMULATE_AMOUNT_WON: u64 = 1_000;
+pub const MAX_ACCUMULATE_AMOUNT_WON: u64 = 100_000_000;
+pub const MAX_ACCUMULATE_SHARES: u32 = 100_000;
+pub const ACCUMULATE_FIRST_MINUTE: u16 = 9 * 60 + 5;
+pub const ACCUMULATE_LAST_MINUTE: u16 = 15 * 60 + 15;
+pub const MAX_ACCUMULATE_RULE_LIFETIME_MS: i64 = 366 * 24 * 60 * 60 * 1000;
+pub const MAX_MONTH_DAY: u8 = 28;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(try_from = "String", into = "String")]
+#[ts(export, export_to = "contract/", type = "string")]
+pub struct AccumulateRuleId(String);
+
+impl AccumulateRuleId {
+    pub fn parse(text: &str) -> Result<AccumulateRuleId, DecodeError> {
+        let valid = ACCUMULATE_RULE_ID_BYTES.contains(&text.len()) && text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+        if valid { Ok(AccumulateRuleId(text.to_owned())) } else { Err(DecodeError::BadText { field: "ruleId" }) }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for AccumulateRuleId {
+    type Error = DecodeError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        AccumulateRuleId::parse(&value)
+    }
+}
+
+impl From<AccumulateRuleId> for String {
+    fn from(value: AccumulateRuleId) -> Self {
+        value.0
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", tag = "kind", deny_unknown_fields)]
+#[ts(export, export_to = "contract/")]
+pub enum AccumulateBasis {
+    Amount {
+        #[ts(type = "number")]
+        won: u64,
+    },
+    Quantity { shares: u32 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", tag = "kind", deny_unknown_fields)]
+#[ts(export, export_to = "contract/")]
+pub enum AccumulateCycle {
+    Daily,
+    Weekly { weekdays: u8 },
+    Monthly { day: Option<u8> },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "contract/")]
+pub enum AccumulateOrderKind {
+    Market,
+    LimitCurrent,
+    BestLimit,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "contract/")]
+pub struct AccumulateRule {
+    pub id: AccumulateRuleId,
+    pub target: BrokerAccountRef,
+    pub symbol: SymbolCode,
+    pub basis: AccumulateBasis,
+    pub cycle: AccumulateCycle,
+    pub at_minute: u16,
+    pub order_kind: AccumulateOrderKind,
+    #[ts(type = "number | null")]
+    pub price_cap_won: Option<u64>,
+    #[ts(type = "number")]
+    pub expires_at_ms: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccumulateRuleError {
+    AmountOutOfRange,
+    QuantityOutOfRange,
+    NoWeekday,
+    BadMonthDay,
+    MinuteOutOfRange,
+    ZeroPriceCap,
+    BadExpiry,
+    WrongId,
+    UnknownDeviceKey,
+    BadSignature,
+}
+
+impl AccumulateRuleError {
+    pub fn message(self) -> &'static str {
+        match self {
+            AccumulateRuleError::AmountOutOfRange => "회당 금액은 1,000원 이상 1억 원 이하입니다",
+            AccumulateRuleError::QuantityOutOfRange => "회당 수량은 1주 이상 100,000주 이하입니다",
+            AccumulateRuleError::NoWeekday => "매주 실행은 요일을 하나 이상 골라야 합니다",
+            AccumulateRuleError::BadMonthDay => "매월 실행일은 1~28일 또는 말일입니다",
+            AccumulateRuleError::MinuteOutOfRange => "실행 시각은 09:05~15:15입니다",
+            AccumulateRuleError::ZeroPriceCap => "상한가는 0보다 커야 합니다",
+            AccumulateRuleError::BadExpiry => "만료는 서명 뒤 366일 안이어야 합니다",
+            AccumulateRuleError::WrongId => "규칙 id가 문서 id와 다릅니다",
+            AccumulateRuleError::UnknownDeviceKey => "이 계정에 등록되지 않은 기기 키로 서명했습니다",
+            AccumulateRuleError::BadSignature => "규칙 서명이 맞지 않습니다",
+        }
+    }
+}
+
+const WEEKDAY_BITS: u8 = 0b0001_1111;
+
+impl AccumulateRule {
+    pub fn check(&self, signed_at_ms: i64) -> Result<(), AccumulateRuleError> {
+        match self.basis {
+            AccumulateBasis::Amount { won } if !(MIN_ACCUMULATE_AMOUNT_WON..=MAX_ACCUMULATE_AMOUNT_WON).contains(&won) => return Err(AccumulateRuleError::AmountOutOfRange),
+            AccumulateBasis::Quantity { shares } if !(1..=MAX_ACCUMULATE_SHARES).contains(&shares) => return Err(AccumulateRuleError::QuantityOutOfRange),
+            _ => {}
+        }
+        match self.cycle {
+            AccumulateCycle::Weekly { weekdays } if weekdays == 0 || weekdays & !WEEKDAY_BITS != 0 => return Err(AccumulateRuleError::NoWeekday),
+            AccumulateCycle::Monthly { day: Some(day) } if !(1..=MAX_MONTH_DAY).contains(&day) => return Err(AccumulateRuleError::BadMonthDay),
+            _ => {}
+        }
+        if !(ACCUMULATE_FIRST_MINUTE..=ACCUMULATE_LAST_MINUTE).contains(&self.at_minute) {
+            return Err(AccumulateRuleError::MinuteOutOfRange);
+        }
+        if self.price_cap_won == Some(0) {
+            return Err(AccumulateRuleError::ZeroPriceCap);
+        }
+        if self.expires_at_ms <= signed_at_ms || self.expires_at_ms - signed_at_ms > MAX_ACCUMULATE_RULE_LIFETIME_MS {
+            return Err(AccumulateRuleError::BadExpiry);
+        }
+        Ok(())
+    }
+
+    pub fn signing_input(&self, signed_at_ms: i64) -> String {
+        let mut out = format!("tikk-accumulate-rule-v1\n{}\n{}\n{}\n{}\n", self.id.as_str(), self.target.broker.label(), self.target.broker_account.as_str(), self.symbol.as_str());
+        let _ = match self.basis {
+            AccumulateBasis::Amount { won } => writeln!(out, "amount\n{won}"),
+            AccumulateBasis::Quantity { shares } => writeln!(out, "quantity\n{shares}"),
+        };
+        let _ = match self.cycle {
+            AccumulateCycle::Daily => writeln!(out, "daily"),
+            AccumulateCycle::Weekly { weekdays } => writeln!(out, "weekly\n{weekdays}"),
+            AccumulateCycle::Monthly { day: Some(day) } => writeln!(out, "monthly\n{day}"),
+            AccumulateCycle::Monthly { day: None } => writeln!(out, "monthly\nlast"),
+        };
+        let order_kind = match self.order_kind {
+            AccumulateOrderKind::Market => "market",
+            AccumulateOrderKind::LimitCurrent => "limit_current",
+            AccumulateOrderKind::BestLimit => "best_limit",
+        };
+        let cap = self.price_cap_won.map_or_else(|| "none".to_owned(), |cap| cap.to_string());
+        let _ = write!(out, "{}\n{order_kind}\n{cap}\n{}\n{signed_at_ms}", self.at_minute, self.expires_at_ms);
+        out
+    }
+
+    pub fn active_at(&self, now_ms: i64) -> bool {
+        now_ms < self.expires_at_ms
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "contract/")]
+pub struct SignedAccumulateRule {
+    pub rule: AccumulateRule,
+    #[ts(type = "string")]
+    pub device_key: DeviceKeyFingerprint,
+    #[ts(type = "number")]
+    pub signed_at_ms: i64,
+    #[ts(type = "string")]
+    pub signature: DeviceSignature,
+}
+
+impl SignedAccumulateRule {
+    pub fn signing_input(&self) -> String {
+        self.rule.signing_input(self.signed_at_ms)
+    }
+
+    pub fn verify(&self, key: &DevicePublicKey) -> Result<(), AccumulateRuleError> {
+        self.rule.check(self.signed_at_ms)?;
+        if key.fingerprint() != self.device_key {
+            return Err(AccumulateRuleError::UnknownDeviceKey);
+        }
+        if !key.verify(self.signing_input().as_bytes(), &self.signature) {
+            return Err(AccumulateRuleError::BadSignature);
+        }
+        Ok(())
+    }
+}

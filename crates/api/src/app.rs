@@ -352,7 +352,11 @@ async fn bind_device_key(State(state): Shared, headers: HeaderMap, body: Bytes) 
     let binding: DeviceKeyBinding = parse_body(&body)?;
     check_signed_at(binding.signed_at_ms, state.clock.now_ms()).map_err(|_| ApiError::stale_signature())?;
     let key = binding.verified_key().ok_or_else(ApiError::bad_signature)?;
-    match state.store.bind_device_key(&token, key).await? {
+    let bound = state.store.bind_device_key(&token, key).await?;
+    if matches!(bound, DeviceBind::Bound | DeviceBind::AlreadyBound) {
+        state.store.register_device_key(record.account, key, state.clock.now_ms()).await?;
+    }
+    match bound {
         DeviceBind::Bound => {
             state.store.append_audit(record.account, state.clock.now_ms(), Some(key.fingerprint()), AuditEvent::DeviceKeyBound).await?;
             Ok(Json(SessionView { device_key_bound: true, ..view(&record) }))

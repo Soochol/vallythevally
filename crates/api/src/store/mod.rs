@@ -168,6 +168,14 @@ impl Store {
         dispatch!(self.bind_device_key(session, key))
     }
 
+    pub async fn register_device_key(&self, account: AccountId, key: DevicePublicKey, at_ms: i64) -> Result<(), sqlx::Error> {
+        dispatch!(self.register_device_key(account, key, at_ms))
+    }
+
+    pub async fn device_key(&self, account: AccountId, fingerprint: DeviceKeyFingerprint) -> Result<Option<DevicePublicKey>, sqlx::Error> {
+        dispatch!(self.device_key(account, fingerprint))
+    }
+
     pub async fn advance_ticket_mark(&self, session: &str, signed_at_ms: i64) -> Result<bool, sqlx::Error> {
         dispatch!(self.advance_ticket_mark(session, signed_at_ms))
     }

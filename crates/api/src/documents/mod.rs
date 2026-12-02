@@ -12,6 +12,7 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
+use contract::accumulate::{AccumulateRuleError, SignedAccumulateRule};
 use contract::documents::{DocumentChange, DocumentChanges, DocumentConflict, DocumentDelete, DocumentKind, DocumentWrite, DrawingPatch, MAX_CHANGES_PAGE, StoredDocument};
 use contract::ticket::AccountId;
 use futures_util::Stream;
@@ -63,6 +64,9 @@ async fn mutate(state: &AppState, headers: &HeaderMap, kind: &str, id: &str, mut
     let kind = key_of(kind, id)?;
     let (_, session) = state.session(headers).await?;
     let mutation = mutation()?;
+    if let (DocumentKind::AccumulateRules, Mutation::Put { body, .. }) = (kind, &mutation) {
+        verified_rule(state, session.account, id, body).await?;
+    }
     Ok(match state.store.mutate_document(session.account, kind, id, mutation, state.clock.now_ms()).await? {
         DocumentOutcome::Written(document) => Json(document).into_response(),
         DocumentOutcome::Conflict(latest) => (StatusCode::CONFLICT, Json(DocumentConflict { code: "version_conflict".to_owned(), latest })).into_response(),
@@ -94,6 +98,16 @@ async fn patch(State(state): Shared, Path((kind, id)): Path<(String, String)>, h
         Ok(Mutation::Patch { base_version: request.base_version, ops: request.ops })
     })
     .await
+}
+
+async fn verified_rule(state: &AppState, account: AccountId, id: &str, body: &serde_json::Value) -> Result<(), ApiError> {
+    let signed: SignedAccumulateRule = serde_json::from_value(body.clone()).map_err(|_| ApiError::invalid_request("모으기 규칙 형식이 맞지 않습니다"))?;
+    let refuse = |error: AccumulateRuleError| ApiError::invalid_request(error.message());
+    if signed.rule.id.as_str() != id {
+        return Err(refuse(AccumulateRuleError::WrongId));
+    }
+    let key = state.store.device_key(account, signed.device_key).await?.ok_or_else(|| refuse(AccumulateRuleError::UnknownDeviceKey))?;
+    signed.verify(&key).map_err(refuse)
 }
 
 #[derive(Deserialize)]

@@ -251,6 +251,26 @@ impl PgStore {
         })
     }
 
+    pub async fn register_device_key(&self, account: AccountId, key: DevicePublicKey, at_ms: i64) -> Result<(), sqlx::Error> {
+        sqlx::query("INSERT INTO device_keys (account_id, fingerprint, public_key, registered_at_ms) VALUES ($1, $2, $3, $4) ON CONFLICT (account_id, fingerprint) DO NOTHING")
+            .bind(account.as_bytes().as_slice())
+            .bind(key.fingerprint().as_bytes().as_slice())
+            .bind(key.as_bytes().as_slice())
+            .bind(at_ms)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn device_key(&self, account: AccountId, fingerprint: DeviceKeyFingerprint) -> Result<Option<DevicePublicKey>, sqlx::Error> {
+        let stored: Option<Vec<u8>> = sqlx::query_scalar("SELECT public_key FROM device_keys WHERE account_id = $1 AND fingerprint = $2")
+            .bind(account.as_bytes().as_slice())
+            .bind(fingerprint.as_bytes().as_slice())
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(stored.and_then(|bytes| DevicePublicKey::parse(&bytes)))
+    }
+
     pub async fn advance_ticket_mark(&self, session: &str, signed_at_ms: i64) -> Result<bool, sqlx::Error> {
         let advanced = sqlx::query("UPDATE sessions SET last_ticket_signed_at_ms = $1 WHERE token_hash = $2 AND last_ticket_signed_at_ms < $1")
             .bind(signed_at_ms)

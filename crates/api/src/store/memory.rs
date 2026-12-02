@@ -50,6 +50,7 @@ struct Tables {
     cells: HashMap<AccountId, CellId>,
     documents: HashMap<(AccountId, DocumentKind, String), DocumentRecord>,
     audit: HashMap<AccountId, Vec<AuditRecord>>,
+    device_keys: HashMap<(AccountId, DeviceKeyFingerprint), DevicePublicKey>,
 }
 
 #[derive(Clone)]
@@ -153,6 +154,17 @@ impl MemoryStore {
         }
     }
 
+    pub fn register_device_key(&self, account: AccountId, key: DevicePublicKey, _at_ms: i64) {
+        let mut tables = self.tables();
+        if tables.accounts.contains_key(&account) {
+            tables.device_keys.entry((account, key.fingerprint())).or_insert(key);
+        }
+    }
+
+    pub fn device_key(&self, account: AccountId, fingerprint: DeviceKeyFingerprint) -> Option<DevicePublicKey> {
+        self.tables().device_keys.get(&(account, fingerprint)).copied()
+    }
+
     pub fn advance_ticket_mark(&self, session: &str, signed_at_ms: i64) -> bool {
         let mut tables = self.tables();
         match tables.sessions.get_mut(&sha256(session)) {
@@ -176,6 +188,7 @@ impl MemoryStore {
         tables.cells.remove(&account);
         tables.documents.retain(|(owner, _, _), _| *owner != account);
         tables.audit.remove(&account);
+        tables.device_keys.retain(|(owner, _), _| *owner != account);
     }
 
     pub fn assign_cell(&self, account: AccountId, plan: CellPlan) -> CellSlot {

@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import type { BrokerAccountRef } from "../api/generated/contract/BrokerAccountRef";
 import type { DeviceSigner } from "../feed/ticket";
-import { orderSigningInput, signOrder, switchSigningInput, validIdempotencyKey } from "./signing";
+import type { AccumulateRule } from "../api/generated/contract/AccumulateRule";
+import { accumulateRuleSigningInput, deviceKeyFingerprint, orderSigningInput, signAccumulateRule, signOrder, switchSigningInput, validIdempotencyKey } from "./signing";
 
 const KIWOOM: BrokerAccountRef = { broker: "kiwoom", brokerAccount: "1234567890" };
 const KEY = "cmd-0000000000000001";
@@ -50,5 +51,26 @@ describe("주문 서명 입력", () => {
     expect(validIdempotencyKey("short")).toBe(false);
     expect(validIdempotencyKey("has space in it!!")).toBe(false);
     await expect(signOrder(signer, command, "short", 1)).rejects.toThrow();
+  });
+});
+
+describe("모으기 규칙 서명 입력", () => {
+  const rule: AccumulateRule = { id: "rule-0001", target: KIWOOM, symbol: "005930", basis: { kind: "amount", won: 100000 }, cycle: { kind: "weekly", weekdays: 21 }, atMinute: 570, orderKind: "limit_current", priceCapWon: 80000, expiresAtMs: 2000 };
+
+  test("Rust contract의 AccumulateRule::signing_input과 같은 글자다", () => {
+    expect(accumulateRuleSigningInput(rule, 1000)).toBe("tikk-accumulate-rule-v1\nrule-0001\nkiwoom\n1234567890\n005930\namount\n100000\nweekly\n21\n570\nlimit_current\n80000\n2000\n1000");
+    expect(accumulateRuleSigningInput({ ...rule, basis: { kind: "quantity", shares: 3 }, cycle: { kind: "monthly", day: null }, priceCapWon: null }, 1000)).toBe(
+      "tikk-accumulate-rule-v1\nrule-0001\nkiwoom\n1234567890\n005930\nquantity\n3\nmonthly\nlast\n570\nlimit_current\nnone\n2000\n1000",
+    );
+  });
+
+  test("서명된 규칙은 기기 키 지문과 함께 오고 기기 공개키로 검증된다", async () => {
+    const signer = await webSigner();
+    const signed = await signAccumulateRule(signer, rule, 1000);
+    const publicKey = new Uint8Array(await crypto.subtle.exportKey("raw", signer.pair.publicKey));
+    expect(signed.deviceKey).toBe(await deviceKeyFingerprint(publicKey));
+    expect(fromBase64url(signed.deviceKey)).toHaveLength(32);
+    const ok = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, signer.pair.publicKey, fromBase64url(signed.signature), new TextEncoder().encode(accumulateRuleSigningInput(rule, 1000)));
+    expect(ok).toBe(true);
   });
 });

@@ -613,3 +613,60 @@ fn heatmap_themes_is_a_singleton_document_that_holds_the_largest_theme_set() {
     assert!(!kind.accepts_id("other"));
     assert!(kind.body_limit() >= setup::HEATMAP_THEMES_LIMIT, "{} < {}", kind.body_limit(), setup::HEATMAP_THEMES_LIMIT);
 }
+
+fn accumulate_rule(id: &str) -> contract::accumulate::AccumulateRule {
+    use contract::accumulate::{AccumulateBasis, AccumulateCycle, AccumulateOrderKind, AccumulateRule, AccumulateRuleId};
+    AccumulateRule {
+        id: AccumulateRuleId::parse(id).unwrap(),
+        target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: BrokerAccountNo::parse("1234567890").unwrap() },
+        symbol: SymbolCode::parse("005930").unwrap(),
+        basis: AccumulateBasis::Amount { won: 100_000 },
+        cycle: AccumulateCycle::Weekly { weekdays: 0b10101 },
+        at_minute: 9 * 60 + 30,
+        order_kind: AccumulateOrderKind::LimitCurrent,
+        price_cap_won: Some(80_000),
+        expires_at_ms: 2_000,
+    }
+}
+
+#[test]
+fn an_accumulate_rule_signs_every_field_that_bounds_its_orders_and_checks_its_limits() {
+    use contract::accumulate::{AccumulateBasis, AccumulateCycle, AccumulateRuleError, MAX_ACCUMULATE_RULE_LIFETIME_MS, SignedAccumulateRule};
+    let rule = accumulate_rule("rule-0001");
+    assert_eq!(rule.signing_input(1_000), "tikk-accumulate-rule-v1\nrule-0001\nkiwoom\n1234567890\n005930\namount\n100000\nweekly\n21\n570\nlimit_current\n80000\n2000\n1000");
+    let monthly = contract::accumulate::AccumulateRule { basis: AccumulateBasis::Quantity { shares: 3 }, cycle: AccumulateCycle::Monthly { day: None }, price_cap_won: None, ..rule.clone() };
+    assert_eq!(monthly.signing_input(1_000), "tikk-accumulate-rule-v1\nrule-0001\nkiwoom\n1234567890\n005930\nquantity\n3\nmonthly\nlast\n570\nlimit_current\nnone\n2000\n1000");
+    assert_eq!(rule.check(1_000), Ok(()));
+    let broken = [
+        (contract::accumulate::AccumulateRule { basis: AccumulateBasis::Amount { won: 999 }, ..rule.clone() }, AccumulateRuleError::AmountOutOfRange),
+        (contract::accumulate::AccumulateRule { basis: AccumulateBasis::Quantity { shares: 0 }, ..rule.clone() }, AccumulateRuleError::QuantityOutOfRange),
+        (contract::accumulate::AccumulateRule { cycle: AccumulateCycle::Weekly { weekdays: 0 }, ..rule.clone() }, AccumulateRuleError::NoWeekday),
+        (contract::accumulate::AccumulateRule { cycle: AccumulateCycle::Weekly { weekdays: 0b10_0000 }, ..rule.clone() }, AccumulateRuleError::NoWeekday),
+        (contract::accumulate::AccumulateRule { cycle: AccumulateCycle::Monthly { day: Some(29) }, ..rule.clone() }, AccumulateRuleError::BadMonthDay),
+        (contract::accumulate::AccumulateRule { at_minute: 9 * 60, ..rule.clone() }, AccumulateRuleError::MinuteOutOfRange),
+        (contract::accumulate::AccumulateRule { price_cap_won: Some(0), ..rule.clone() }, AccumulateRuleError::ZeroPriceCap),
+        (contract::accumulate::AccumulateRule { expires_at_ms: 1_000, ..rule.clone() }, AccumulateRuleError::BadExpiry),
+        (contract::accumulate::AccumulateRule { expires_at_ms: 1_001 + MAX_ACCUMULATE_RULE_LIFETIME_MS, ..rule.clone() }, AccumulateRuleError::BadExpiry),
+    ];
+    for (rule, error) in broken {
+        assert_eq!(rule.check(1_000), Err(error), "{rule:?}");
+    }
+
+    let device = TestDevice::new();
+    let signed = SignedAccumulateRule { device_key: device.public_key().fingerprint(), signed_at_ms: 1_000, signature: device.sign(&rule.signing_input(1_000)), rule: rule.clone() };
+    assert_eq!(signed.verify(&device.public_key()), Ok(()));
+    assert_eq!(serde_json::from_value::<SignedAccumulateRule>(serde_json::to_value(&signed).unwrap()).unwrap(), signed);
+    let raised = SignedAccumulateRule { rule: contract::accumulate::AccumulateRule { basis: AccumulateBasis::Amount { won: 1_000_000 }, ..rule.clone() }, ..signed.clone() };
+    assert_eq!(raised.verify(&device.public_key()), Err(AccumulateRuleError::BadSignature));
+    assert_eq!(signed.verify(&TestDevice::new().public_key()), Err(AccumulateRuleError::UnknownDeviceKey));
+    assert!(rule.active_at(1_999) && !rule.active_at(2_000));
+}
+
+#[test]
+fn accumulate_rules_are_documents_keyed_by_rule_id() {
+    use contract::documents::DocumentKind;
+    let kind = DocumentKind::AccumulateRules;
+    assert_eq!(DocumentKind::parse("accumulate_rules"), Some(kind));
+    assert!(kind.accepts_id("rule-0001") && !kind.accepts_id("main") && !kind.accepts_id("bad id!"));
+    assert!(kind.body_limit() >= 2 * 1024);
+}
