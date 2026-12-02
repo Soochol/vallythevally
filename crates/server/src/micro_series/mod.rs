@@ -1693,12 +1693,16 @@ async fn program_series_daily<H: CollectedHost>(
     let now = st.clock().now();
     let today = now.kst_date();
     let overview = st.overview_source();
+    if st.source_budget().asks_only_listed() && st.listing().is_none_or(|directory| directory.get(Symbol::Stock(stock)).is_none()) {
+        return Err(ApiFailure::new(ApiErrorCode::UnknownSymbol, format!("없는 종목입니다: {}", stock.as_str())));
+    }
     if overview.source.is_open() && overview.source.features().contains(OverviewFeature::StockProgramDaily) {
         let req_to = to_date.unwrap_or(today);
         let req_from = from_date.unwrap_or_else(|| {
             let lookback = req_to.add_days(-DEFAULT_DAILY_LOOKBACK_DAYS);
             period.bucket(KstTime::from_kst_civil(lookback, TimeOfDay::MIDNIGHT)).start().kst_date()
         });
+        let req_from = st.source_budget().earliest_history(req_to).map_or(req_from, |earliest| req_from.max(earliest));
         let mut by_day: BTreeMap<KstDate, DailyProgramInput> = BTreeMap::new();
         if let Some(range) = DayRange::new(req_from, req_to) {
             let snapshot = st.daily_program().snapshot(stock, range, today, now);

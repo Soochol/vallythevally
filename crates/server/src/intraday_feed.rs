@@ -388,6 +388,12 @@ async fn program_trades_in<H: CollectedHost>(st: &H, Path(code): Path<String>, Q
             return Ok(Json(api::ProgramTradeTimeline { symbol: symbol_code(stock), points, skipped_rows: 0, date: None, truncated: None }));
         }
         if let Some(cached) = st.program_trades().get(stock, today, now) {
+            if cached.points.is_empty()
+                && let Some((resolved_date, points)) = collected_program_fallback(st, stock, today, &today_str, now).await
+            {
+                let date = (resolved_date != today_str).then_some(resolved_date);
+                return Ok(Json(api::ProgramTradeTimeline { symbol: symbol_code(stock), points, skipped_rows: 0, date, truncated: None }));
+            }
             return Ok(Json(api::ProgramTradeTimeline {
                 symbol: symbol_code(stock),
                 points: cached.points,
@@ -444,6 +450,9 @@ async fn program_trades_in<H: CollectedHost>(st: &H, Path(code): Path<String>, Q
             date: None,
             truncated: walk.truncated.then_some(true),
         }));
+    }
+    if use_cache && st.source_budget().caches_empty_program_days() {
+        st.program_trades().insert(cache_ticket, stock, CachedProgramTrades { date: today, fetched_at: now, points: Vec::new(), skipped_rows: walk.skipped_rows, truncated: false }, st.clock().now());
     }
     if let Some((resolved_date, fallback_points)) = collected_program_fallback(st, stock, today, &today_str, now).await {
         let date = (resolved_date != today_str).then_some(resolved_date);

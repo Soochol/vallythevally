@@ -332,6 +332,7 @@ struct FakeBroker {
     rows: Vec<(domain::Period, KstTime, u64)>,
     page_size: usize,
     auth_broken: std::sync::atomic::AtomicBool,
+    program_empty: std::sync::atomic::AtomicBool,
 }
 
 impl FakeBroker {
@@ -340,7 +341,7 @@ impl FakeBroker {
     }
 
     fn paged(rows: Vec<(domain::Period, KstTime, u64)>, page_size: usize) -> Arc<FakeBroker> {
-        Arc::new(FakeBroker { calls: std::sync::Mutex::new(Vec::new()), rows, page_size, auth_broken: std::sync::atomic::AtomicBool::new(false) })
+        Arc::new(FakeBroker { calls: std::sync::Mutex::new(Vec::new()), rows, page_size, auth_broken: std::sync::atomic::AtomicBool::new(false), program_empty: std::sync::atomic::AtomicBool::new(false) })
     }
 
     fn calls(&self) -> Vec<(domain::Period, String, Option<String>)> {
@@ -471,6 +472,9 @@ impl server::market_source::MarketSource for FakeBroker {
                 manual_action_required: true,
             };
             return Box::pin(async move { Err(server::market_source::SourceError::Failed(failure)) });
+        }
+        if self.program_empty.load(std::sync::atomic::Ordering::SeqCst) {
+            return Box::pin(async { Ok(server::market_source::TapePage { rows: Vec::new(), skipped: 0, next: None }) });
         }
         let point = server::api::ProgramTradePoint { time: format!("09:{:02}:00", 59 - page), price: Some(71_000), buy_quantity: 3, sell_quantity: 1, net_quantity: 2, buy_amount: 300, sell_amount: 100, net_amount: 200 };
         Box::pin(async move { Ok(server::market_source::TapePage { rows: vec![point], skipped: 0, next: Some(server::market_source::Cursor::new((page + 1).to_string())) }) })
@@ -943,4 +947,21 @@ async fn operator_key_failures_on_collected_routes_reach_users_without_operator_
     assert_eq!(body["error"]["code"], "kiwoom_unavailable");
     assert_eq!(body["error"]["message"], server::http::SHARED_SOURCE_FAILURE);
     assert_eq!(body["error"]["manualActionRequired"], false);
+}
+
+#[tokio::test]
+async fn an_empty_program_day_is_cached_and_unlisted_daily_program_series_never_reach_the_operator_key() {
+    let broker = FakeBroker::with(Vec::new());
+    broker.program_empty.store(true, std::sync::atomic::Ordering::SeqCst);
+    let h = with_broker(broker.clone());
+    write_symbols(h.shared());
+    h.refresh().await;
+    for _ in 0..3 {
+        let (status, program) = h.get("/api/symbols/005930/program-trades").await;
+        assert_eq!((status, program["points"].clone()), (200, json!([])), "{program}");
+    }
+    let (status, series) = h.get("/api/symbols/999999/program-series?period=D").await;
+    assert_eq!((status, series["error"]["code"].as_str()), (404, Some("unknown_symbol")), "{series}");
+    let calls: Vec<String> = broker.calls().into_iter().map(|(_, what, _)| what).collect();
+    assert_eq!(calls, vec!["program 005930 0"]);
 }

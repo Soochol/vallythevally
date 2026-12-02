@@ -53,6 +53,9 @@ async fn history_query<H: CollectedHost>(st: &H, code: &str, q: &HashMap<String,
     };
     let (from, to) = (day("from")?, day("to")?);
     let range = DayRange::new(from, to).ok_or_else(|| ApiFailure::bad_request(format!("from({from})이 to({to})보다 늦습니다")))?;
+    if st.source_budget().earliest_history(to).is_some_and(|earliest| from < earliest) {
+        return Err(ApiFailure::bad_request(format!("기간은 {}일까지입니다: {from}~{to}", crate::collected::SHARED_HISTORY_DAYS)));
+    }
     let directory = match st.listing() {
         Some(directory) => directory,
         None => st.source_reads().directory().await?,

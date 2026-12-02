@@ -19,6 +19,7 @@ use crate::symbols::Directory;
 use super::Collected;
 
 pub const SHARED_SOURCE_PAGES: usize = 3;
+pub const SHARED_HISTORY_DAYS: i64 = 366;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceBudget {
@@ -40,6 +41,21 @@ impl SourceBudget {
 
     pub fn walks_past_days(self) -> bool {
         self == SourceBudget::Owner
+    }
+
+    pub fn earliest_history(self, to: domain::KstDate) -> Option<domain::KstDate> {
+        match self {
+            SourceBudget::Owner => None,
+            SourceBudget::Shared => Some(to.add_days(-SHARED_HISTORY_DAYS)),
+        }
+    }
+
+    pub fn asks_only_listed(self) -> bool {
+        self == SourceBudget::Shared
+    }
+
+    pub fn caches_empty_program_days(self) -> bool {
+        self == SourceBudget::Shared
     }
 }
 
@@ -129,5 +145,20 @@ impl CollectedHost for AppState {
 
     fn screener(&self) -> Option<&Screener> {
         Some(&self.screener)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_shared_budget_caps_pages_and_history_while_the_owner_keeps_them() {
+        let to = domain::KstDate::new(2026, 11, 9).unwrap();
+        assert_eq!((SourceBudget::Owner.pages(30), SourceBudget::Shared.pages(30), SourceBudget::Shared.pages(2)), (30, SHARED_SOURCE_PAGES, 2));
+        assert_eq!(SourceBudget::Owner.earliest_history(to), None);
+        assert_eq!(SourceBudget::Shared.earliest_history(to), Some(to.add_days(-SHARED_HISTORY_DAYS)));
+        assert!(SourceBudget::Owner.takes_custom_pages() && SourceBudget::Owner.walks_past_days() && !SourceBudget::Owner.caches_empty_program_days());
+        assert!(!SourceBudget::Shared.takes_custom_pages() && !SourceBudget::Shared.walks_past_days() && SourceBudget::Shared.caches_empty_program_days());
     }
 }
