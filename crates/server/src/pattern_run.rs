@@ -42,6 +42,7 @@ const SEARCH_MAX_THREADS: usize = 8;
 const THREE_YEARS_BARS: usize = 750;
 const ONE_YEAR_BARS: usize = 250;
 const SIX_MONTHS_BARS: usize = 125;
+const MAX_IDLE_LANES: usize = 256;
 const OPERATOR_LANE: &str = "operator";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -495,7 +496,11 @@ impl PatternService {
     }
 
     fn lane(&self, owner: &str) -> Arc<Lane> {
-        locked(&self.lanes)
+        let mut lanes = locked(&self.lanes);
+        if lanes.len() >= MAX_IDLE_LANES {
+            lanes.retain(|key, lane| key == owner || Arc::strong_count(lane) > 1);
+        }
+        lanes
             .entry(owner.to_string())
             .or_insert_with(|| Arc::new(Lane { gate: tokio::sync::Mutex::new(()), current: Mutex::new(None) }))
             .clone()
@@ -557,13 +562,13 @@ impl PatternService {
         if let Some(previous) = locked(&lane.current).replace(cancel.clone()) {
             previous.store(true, Ordering::SeqCst);
         }
+        let _lane_guard = LaneGuard { lane: lane.clone(), cancel: cancel.clone() };
         let _cancel_on_drop = CancelOnDrop(cancel.clone());
         let _turn = lane.gate.lock().await;
         if cancel.load(Ordering::SeqCst) {
             return Err(stopped(Stop::Cancelled, self.time_limit));
         }
         if let Some(hit) = self.cached(&key) {
-            Self::clear_lane_current(&lane, &cancel);
             return Ok(hit.to_response(true));
         }
 
@@ -573,13 +578,11 @@ impl PatternService {
             .await
             .map_err(|_| ApiFailure::new(api::ApiErrorCode::Internal, "유사 패턴 실행 자리를 얻지 못했습니다"))?;
         if cancel.load(Ordering::SeqCst) {
-            Self::clear_lane_current(&lane, &cancel);
             return Err(stopped(Stop::Cancelled, self.time_limit));
         }
 
         let index = self.ensure_index(&edition).await?;
         if cancel.load(Ordering::SeqCst) {
-            Self::clear_lane_current(&lane, &cancel);
             return Err(stopped(Stop::Cancelled, self.time_limit));
         }
 
@@ -599,13 +602,23 @@ impl PatternService {
         .await
         .map_err(|e| ApiFailure::new(api::ApiErrorCode::Internal, format!("유사 패턴 검색 작업이 끝나지 못했습니다: {e}")))?;
 
-        Self::clear_lane_current(&lane, &cancel);
         let result = Arc::new(outcome.map_err(|err| match err {
             ComputeError::Stopped(stop) => stopped(stop, self.time_limit),
             ComputeError::Api(failure) => failure,
         })?);
         self.remember(key, result.clone());
         Ok(result.to_response(false))
+    }
+}
+
+struct LaneGuard {
+    lane: Arc<Lane>,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Drop for LaneGuard {
+    fn drop(&mut self) {
+        PatternService::clear_lane_current(&self.lane, &self.cancel);
     }
 }
 
@@ -964,7 +977,7 @@ impl StockBarIndicators {
             high.push(col_high.at(at) as f64 / 100.0);
             low.push(col_low.at(at) as f64 / 100.0);
             close.push(col_close.at(at) as f64 / 100.0);
-            let vol = col_volume.at(at) as u64;
+            let vol = u64::try_from(col_volume.at(at)).unwrap_or(u64::MAX);
             volume_u64.push(vol);
             volume_f64.push(vol as f64);
         }
@@ -1066,7 +1079,7 @@ fn resolve_reference(
                 (Some(idx), Some(start_date), Some(end_bar)) => index
                     .stock(idx)
                     .and_then(|s| find_bar_by_date(s.cells(), calendar, start_date))
-                    .filter(|&sb| sb <= end_bar)
+                    .filter(|&sb| sb <= end_bar && end_bar - sb + 1 == bars.len())
                     .map(|sb| (sb, end_bar)),
                 _ => None,
             };

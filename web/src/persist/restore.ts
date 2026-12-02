@@ -65,7 +65,13 @@ const PINNABLE_KINDS: readonly WindowKind[] = ["trades", "book", "program", "bro
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const isSimilarLastRef = (v: unknown): boolean =>
-  isFields(v) && isStockCode(v.code) && typeof v.start === "string" && ISO_DATE.test(v.start) && typeof v.end === "string" && ISO_DATE.test(v.end);
+  isFields(v)
+  && isStockCode(v.code)
+  && typeof v.start === "string"
+  && ISO_DATE.test(v.start)
+  && typeof v.end === "string"
+  && ISO_DATE.test(v.end)
+  && v.start <= v.end;
 
 function isDraftWindow(w: unknown): w is LayoutWindow {
   if (!isFields(w) || typeof w.id !== "string" || !WINDOW_ID.test(w.id) || !DRAFT_LINKS.includes(w.link) || !isWindowKind(w.kind)) return false;
