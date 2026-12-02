@@ -44,6 +44,13 @@
   - 시세와 일 요약은 수집기 사전에 없는 종목을 운영자 키로 묻지 않는다. 시세는 그런 종목을 빼고 답하고, 일 요약은 `404 unknown_symbol`이다. 시세에서 운영자 키 조회가 실패해도 스냅샷에서 얻은 값이 있으면 그것만 답한다.
   - 운영자 키 경로의 오류는 `MarketReads::shown`에서 `ApiFailure::for_shared_users`로 다듬는다. 운영자 키 읽기(`OperatorReads`)는 `shown`을 거쳐야만 부를 수 있고 결과 오류 타입이 `SharedFailure`라, 새 읽기를 더해도 다듬기를 빠뜨릴 수 없다. 5xx 오류(키움 인증·연결, 프로토콜 중단 같은 내부 오류 포함)는 모두 `503 kiwoom_unavailable`, 고정 문구, 1~5초 뒤의 `retryAt`이 되고 사유는 목록 준비·요청 한도만 남긴다. 4xx는 그대로 두되 `manualActionRequired`는 언제나 `false`다. 그래서 운영자 설정 진단과 정지 배너가 사용자에게 가지 않는다.
   - 테마 종목 목록은 테마 코드·기간·거래소 형식을 먼저 검사해 틀리면 키움을 부르지 않고 `400`이다.
+- **수집 저장소 읽기**(`server::shared_reads::CollectedReads`)는 기존 서버 핸들러를 그대로 쓴다. 핸들러는 `CollectedHost` 트레이트에 대한 제네릭이고(`routes_for`), 기존 서버는 `AppState`, 공용 읽기는 `CollectedReads`로 같은 함수를 부른다. 그래서 질의 검사와 응답이 같다.
+  - 대상: 거래원(`brokers`, `brokers/days`), 이전 체결(`trades/older`), 프로그램매매 당일(`program-trades`), 미시 지표(`tick-cvd`, `program-series`, `tape-velocity`, `foreign-broker-series`, `volume-profile`), 신규 호가벽(`fresh-walls`), 미시 이벤트(`micro-events`), 시초 전(`premarket/*`), 호가 복기(`book-replay/*`), 관심종목 미시 열(`/api/watch/micro`), 투자자별 자료(`investor-net-shares`, `foreign-holdings`).
+  - 읽는 곳은 호가 자료 폴더(`TIKK_API_HOGA_DIR`: 마감한 날의 parquet 저장소), 보관소(`TIKK_API_HOGA_ARCHIVE_DIR`), 공용 자료 폴더(오늘의 종목별 흐름 `symbol-flow`)다. 호가 자료 폴더와 보관소가 없어도 오늘 흐름은 공용 폴더에서 읽는다. 호가 복기는 둘 다 없으면 기존 서버처럼 `404 not_found`, `access`는 `available: false`다.
+  - 운영자 키가 있으면 수집 자료에 없는 부분(이전 체결 API, 프로그램매매 ka90008, 일별 프로그램)을 그 키로 받는다. 키가 없으면 증권사를 부르지 않는 공급원(`NoBroker`)을 써서 수집 자료만 답한다. 프로그램매매는 수집 자료도 없으면 `400`(공급원 미지원)이다. 투자자별 자료(ka10059·외국인 보유)는 운영자 개요 공급원이 있어야 해서 키가 없으면 경로가 없다.
+  - 운영자 키 비용은 `SourceBudget::Shared`로 묶는다. 이전 체결 API는 한 요청 3쪽(`SHARED_SOURCE_PAGES`, 기존 30쪽), 프로그램매매는 `pages`를 검사만 하고 무시해 기본 3쪽과 당일 캐시를 쓴다. 당일 자료가 비어도 직전 거래일을 키움으로 거슬러 받지 않는다(기존 서버는 최대 5일).
+  - 오류는 운영자 키 경로와 같은 경계를 지난다. 핸들러 반환 타입이 `H::Failure`이고 `ApiFailure`에서 그 타입으로 가는 길은 `CollectedHost::fail`뿐이라 가리기를 빠뜨릴 수 없다. 공용 쪽 `fail`은 `for_shared_users`다. 수집 파일을 읽지 못한 `500`도 `503 kiwoom_unavailable`과 고정 문구로 나간다.
+  - 수집 저장소 캐시(`CollectedStore`)와 서비스(호가 복기, 호가벽, 미시 이벤트, 시초 전)는 `api` 프로세스 안에 따로 둔다. 기존 서버와 파일만 같이 읽는다.
 - **분 호가**(`quote-totals`, `quote-depth`)는 운영자 키 없이 공용 자료 폴더의 분 호가 파일(`quote-minutes`)만 읽는다. 보관소(`VALLY_HOGA_ARCHIVE_DIR`)는 아직 붙이지 않아, 공용 폴더에 남은 날만 답한다.
 - **종목 사전**은 수집기의 공용 자료 `symbols`([종목 사전](collector-shared-data.md#종목-사전-symbols))로 만든다. 판이 바뀌면 사전을 바꾼다. 파일이 아직 없으면 사전이 필요한 경로는 `404 not_prepared`다.
 
@@ -54,6 +61,8 @@
 - `TIKK_API_FINANCIAL_DB`(절대 경로, 선택): 재무 읽기 경로를 켠다.
 - `TIKK_API_SCREENER_DB`(절대 경로, 선택): 기존 서버의 `VALLY_SCREENER_COPY_PATH` 사본 경로다. 운영 저장소(`VALLY_SCREENER_DB_PATH`)를 주면 안 된다. 스크리너 실행·상태를 켠다. `TIKK_API_SCREENER_SNAPSHOT_STALE_SECS`(기본 120, 1 이상)는 장중 스냅샷 나이 한도다.
 - `TIKK_API_ETF_PDF_DIR`·`TIKK_API_ETF_SHARES_DIR`(절대 경로, 함께, 선택): ETF 읽기를 켠다. 스크리너 저장소가 있어야 한다(이동평균 캐시).
+- `TIKK_API_HOGA_DIR`(절대 경로, 선택): 기존 서버의 `VALLY_HOGA_DATA_DIR`. 수집 저장소 읽기가 마감한 날 자료를 읽는다. 읽기 전용으로 붙인다.
+- `TIKK_API_HOGA_ARCHIVE_DIR`(절대 경로, 선택): 기존 서버의 `VALLY_HOGA_ARCHIVE_DIR`(보관소).
 - `TIKK_API_KIWOOM_APP_KEY`·`TIKK_API_KIWOOM_APP_SECRET`(함께, 선택): 운영자 키움 REST 키. 봉 경로를 켠다. 값은 env 파일(권한 600)로 준다. 접속처는 실제 키움(`https://api.kiwoom.com`)으로 고정이다.
 - 위 선택값을 `TIKK_API_SHARED_DIR` 없이 주면 설정 오류다.
 - 모든 경로는 `api` 세션이 있어야 한다. 세션이 없으면 `api`의 `401`이다.
@@ -81,13 +90,17 @@
 | `GET /api/quotes`, `GET /api/symbols/{code}/{day-summary,fundamentals,order-book,trades}`, `GET /api/kiwoom-themes`, `GET /api/kiwoom-themes/{code}` | 운영자 키움 REST(시세는 공용 스냅샷 먼저). 운영자 키를 줬을 때만 |
 | `GET /api/symbols/{code}/quote-totals`, `quote-depth` | 공용 자료의 분 호가 파일 |
 | `GET /api/bars`, `GET /api/bars/jump` | 오늘 분봉은 수집기 1분봉, 나머지는 운영자 키움 REST와 메모리 캐시(운영자 키를 줬을 때만). 질의와 응답은 기존 서버와 같고 `seq`는 언제나 `null`이다 |
+| `GET /api/symbols/{code}/{brokers,brokers/days,trades/older,program-trades,tick-cvd,program-series,tape-velocity,foreign-broker-series,volume-profile,fresh-walls,micro-events}`, `premarket/{days,compare}`, `book-replay/{days,meta,span,trades,program}`, `book-replay` | 호가 자료 폴더·보관소·공용 폴더의 수집 자료. 이전 체결·프로그램매매·일별 프로그램은 운영자 키(있을 때) |
+| `GET /api/book-replay/{access,catalog}`, `GET /api/premarket/snapshot`, `GET /api/watch/micro` | 같은 수집 자료 |
+| `GET /api/symbols/{code}/{investor-net-shares,foreign-holdings}` | 운영자 키움 REST(운영자 키를 줬을 때만) |
 | `GET /api/etf/funds…`, `/api/etf/stocks/{code}`, `/api/etf/accumulation`, `/api/etf/flows` | ETF 장부(켰을 때만) |
 
 ## 아직 없는 것
 
-- 운영자 키 경로에는 계정별 요청 한도가 아직 없다(Q57, PR 15). 체결 쪽 수 상한과 5초 캐시만 있고, 같은 요청이 동시에 오면 합치지 않는다. 지금 웹은 공개 모드에서 차트·호가·체결 창을 잠가 두어 이 경로를 부르지 않는다.
+- 운영자 키 경로에는 계정별 요청 한도가 아직 없다(Q57, PR 15). 체결·이전 체결·프로그램매매 쪽 수 상한과 캐시만 있고, 같은 요청이 동시에 오면 합치지 않는다. 투자자별 자료는 캐시가 없다. 지금 웹은 공개 모드에서 차트·호가·체결·프로그램·거래원·시초 전 창을 잠가 두어 이 경로를 부르지 않는다(Q80으로 열기로 함, 웹은 다음 조각).
 - `/api/quotes`는 운영자 키가 없으면 경로가 없다(스냅샷만으로 답할 수 있어도).
-- `/trades/older`, 미시 지표 시계열, 거래원, 프로그램 매매, 신규 호가벽, 미시 이벤트, 시초 전, 호가 복기, `/api/watch/micro`는 수집 저장소(`Collected`: 호가 자료 폴더의 parquet, 보관소)를 읽어야 해서 다음 조각(14e-2)에서 붙인다. 투자자 순매수(ka10059)는 운영자 개요 공급원이 필요하다.
+- 분 호가(`quote-totals`, `quote-depth`)는 아직 보관소를 읽지 않는다.
+- 호가 자료 폴더와 보관소는 `api`가 같은 PC에서 읽기 전용으로 붙인다고 본다. 다른 PC에서 돌면 복제가 필요하다(PR 15 배포).
 
 - 봉 경로에서 운영자 키가 한도에 걸리거나 실패할 때 사용자 키(게이트웨이 `bars` 호출)로 다시 읽는 단계는 없다. 게이트웨이 추가 호출 조각(14h)에서 붙인다. 여러 운영자 키를 묶는 조회 풀(`PooledSource`)은 `MarketSource` 자리에 따로 꽂는다.
 - 수집기가 장 시작 뒤 하루 중간에 다시 시작해 1분봉 파일에 빈 분이 생기면, 오늘 분봉에도 그만큼 빈 분이 생긴다. 거래가 없던 분과 구별하지 못한다. 수집기가 빈 구간을 알려 주는 표시가 생기면 그 구간만 키움으로 메운다.
