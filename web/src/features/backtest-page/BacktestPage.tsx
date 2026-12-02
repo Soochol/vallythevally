@@ -13,7 +13,9 @@ import { readDraft, writeDraft } from "./draft";
 import { SpeechPanel } from "./SpeechPanel";
 import { StrategyDrawer } from "./StrategyDrawer";
 import { SweepPanel } from "./SweepPanel";
-import { alignEquity, kpis, metricRows, type Pinned } from "./compare";
+import { alignEquity, indexedByDate, kpis, metricRows, type Pinned } from "./compare";
+import { versus } from "./benchmark";
+import type { BacktestBenchmark } from "../../api/generated/BacktestBenchmark";
 import { nameOf } from "./drawer";
 import { useBacktestRun } from "./useBacktestRun";
 import { MinutePanel } from "./minute/MinutePanel";
@@ -298,6 +300,21 @@ function Kpis({ result }: { result: BacktestResult }) {
   );
 }
 
+function Versus({ benchmark, stale }: { benchmark: BacktestBenchmark; stale: boolean }) {
+  return (
+    <dl className="bt-versus" aria-label="벤치마크 대비" data-stale={stale ? "" : undefined}>
+      {versus(benchmark).map((item) => (
+        <div key={item.key} data-versus={item.key}>
+          <dt>{item.label}</dt>
+          <dd className="bt-num" data-dir={item.dir}>
+            {item.text}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 const CHART_W = 1000;
 const EQUITY_H = 220;
 const DRAWDOWN_H = 90;
@@ -317,6 +334,12 @@ function polyline(values: Array<number | null>, x: (i: number) => number, y: (v:
   return runs;
 }
 
+function onDates(dates: string[], curve: ReadonlyArray<{ date: string; equity: number }>, start: number): { values: Array<number | null>; known: number[] } {
+  const byDate = indexedByDate(curve, start);
+  const values = dates.map((d) => byDate.get(d) ?? null);
+  return { values, known: values.filter((v): v is number => v !== null) };
+}
+
 function EquityChart({ result, pinned }: { result: BacktestResult; pinned: Pinned | null }) {
   const points = result.equity;
   if (points.length < 2) return <p className="bt-muted">수익곡선을 그릴 봉이 모자랍니다.</p>;
@@ -325,22 +348,20 @@ function EquityChart({ result, pinned }: { result: BacktestResult; pinned: Pinne
   const values = aligned ? aligned.b : points.map((p) => (p.equity / start) * 100);
   const pinValues = aligned ? aligned.a : [];
   const known = [...values, ...pinValues].filter((v): v is number => v !== null);
-  const lo = Math.min(...known, 100);
-  const hi = Math.max(...known, 100);
-  const span = hi - lo || 1;
   const count = values.length;
   const x = (i: number) => (i / Math.max(count - 1, 1)) * CHART_W;
-  const ghostByDate = new Map(result.ghost.map((p) => [p.date, (p.equity / start) * 100]));
   const dates = aligned ? aligned.dates : points.map((p) => p.date);
-  const ghostValues = dates.map((d) => ghostByDate.get(d) ?? null);
-  const ghostKnown = ghostValues.filter((v): v is number => v !== null);
-  const lowest = Math.min(lo, ...ghostKnown);
-  const highest = Math.max(hi, ...ghostKnown);
-  const fullSpan = highest - lowest || span;
+  const benchmark = result.benchmark;
+  const ghost = onDates(dates, result.ghost, start);
+  const bench = onDates(dates, benchmark?.equity ?? [], start);
+  const lowest = Math.min(100, ...known, ...ghost.known, ...bench.known);
+  const highest = Math.max(100, ...known, ...ghost.known, ...bench.known);
+  const fullSpan = highest - lowest || 1;
   const yy = (v: number) => EQUITY_H - ((v - lowest) / fullSpan) * EQUITY_H;
   const lines = polyline(values, x, yy);
   const pinLines = polyline(pinValues, x, yy);
-  const ghostLines = polyline(ghostValues, x, yy);
+  const ghostLines = polyline(ghost.values, x, yy);
+  const benchLines = polyline(bench.values, x, yy);
   const illusion = illusionGap(result);
   const dx = (i: number) => (i / (points.length - 1)) * CHART_W;
   const deepest = Math.max(...points.map((p) => p.drawdown), 0.0001);
@@ -356,6 +377,7 @@ function EquityChart({ result, pinned }: { result: BacktestResult; pinned: Pinne
           <span data-line="b">{pinned ? "B 지금" : "수익곡선"}</span>
           {pinned && <span data-line="a">A {pinned.name}</span>}
           {ghostLines.length > 0 && <span data-line="ghost">환상 곡선</span>}
+          {benchmark && benchLines.length > 0 && <span data-line="bench">{benchmark.name}</span>}
         </span>
         <span className="bt-num">
           {first} ~ {last}
@@ -365,6 +387,9 @@ function EquityChart({ result, pinned }: { result: BacktestResult; pinned: Pinne
         <line x1="0" x2={CHART_W} y1={base} y2={base} className="bt-baseline" />
         {ghostLines.map((line, i) => (
           <polyline key={`g${i}`} points={line} className="bt-equity-ghost" vectorEffect="non-scaling-stroke" />
+        ))}
+        {benchLines.map((line, i) => (
+          <polyline key={`bench${i}`} points={line} className="bt-equity-bench" vectorEffect="non-scaling-stroke" />
         ))}
         {pinLines.map((line, i) => (
           <polyline key={`a${i}`} points={line} className="bt-equity-pin" vectorEffect="non-scaling-stroke" />
@@ -625,6 +650,7 @@ export function BacktestPage() {
                     </div>
                   </div>
                 )}
+                {result?.benchmark && <Versus benchmark={result.benchmark} stale={stale} />}
                 <ParamStrip located={run.located} current={current} onSet={(id, value) => run.located && edit(setParamValue(run.located, id, value))} />
               </div>
               <div className="bt-result-body">
@@ -650,7 +676,7 @@ export function BacktestPage() {
                     {result ? <TradesTab result={result} minute={minute} source={run.resultSource} selected={selected} onSelect={select} /> : <Waiting minute={minute} />}
                   </TabPanel>
                   <TabPanel idPrefix="bt-result" id="analysis" active={resultTab === "analysis"}>
-                    {result ? <MetricSheet metrics={result.metrics} /> : <Waiting minute={minute} />}
+                    {result ? <MetricSheet metrics={result.metrics} benchmark={result.benchmark} /> : <Waiting minute={minute} />}
                   </TabPanel>
                   <TabPanel idPrefix="bt-result" id="tuning" active={resultTab === "tuning"}>
                     {plan && (

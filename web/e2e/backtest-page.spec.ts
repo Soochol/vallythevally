@@ -88,6 +88,7 @@ function answer(source: string): BacktestResponse {
     trades: tradesOf(120),
     tradeCount: 324,
     elapsedMs: 412,
+    benchmark: { index: "kospi", name: "코스피", fromDay: equity[0]!.date, equity: equity.map((p, i) => ({ date: p.date, equity: 1e8 * (1 + (0.05 * i) / 119), drawdown: 0 })), totalReturn: 0.05, cagr: 0.025, excessReturn: total - 0.05, alpha: 0.031, beta: 0.82, correlation: 0.6, trackingError: 0.14, informationRatio: 0.35, upCapture: 0.9, downCapture: 0.7 },
   };
   return { kind: "done", result, cached: false, source: { params, strategy: strategy ? spanAt(source, strategy.index, strategy.index + strategy[0].length) : null, period: period ? spanAt(source, period.index + "period=".length, period.index + period[0].length) : null } };
 }
@@ -276,7 +277,7 @@ test("KPI 띠는 승률·거래 수를 포지션 기준으로 보이고, 지표 
   await page.getByRole("button", { name: "지표 더 보기" }).click();
   await expect(resultTab(page, "분석")).toHaveAttribute("aria-selected", "true");
   const sheet = page.getByRole("region", { name: "지표 전체" });
-  await expect(sheet.locator("[data-group] h3")).toHaveText(["수익", "위험 · 무위험 수익률 0%", "거래 · 포지션 기준", "체결 기준", "운용"]);
+  await expect(sheet.locator("[data-group] h3")).toHaveText(["수익", "위험 · 무위험 수익률 0%", "거래 · 포지션 기준", "체결 기준", "운용", "벤치마크 · 코스피"]);
   const risk = sheet.getByRole("region", { name: "위험 · 무위험 수익률 0%" });
   await expect(risk.locator('[data-metric="sharpe"]')).toHaveText("샤프1.10");
   await expect(risk.locator('[data-metric="recovery"]')).toHaveText("MDD 회복 기간21봉");
@@ -285,6 +286,18 @@ test("KPI 띠는 승률·거래 수를 포지션 기준으로 보이고, 지표 
   await expect(fills.locator('[data-metric="fills"]')).toHaveText("체결 수321");
   await expect(fills.locator('[data-metric="fillWin"]')).toHaveText("체결 승률48.0%");
   await expect(sheet.getByRole("region", { name: "운용" }).locator('[data-metric="turnover"]')).toHaveText("회전율(연)5.5회");
+});
+
+test("결과에 실린 벤치마크를 수익곡선에 겹치고 KPI 띠 아래에 대비를, 지표 전체에 벤치마크 묶음을 보인다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  await page.goto("/backtest");
+  await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
+  await expect(page.locator(".bt-equity-bench")).not.toHaveCount(0);
+  await expect(page.getByLabel("벤치마크 대비").locator("div")).toHaveText(["코스피5.0%", /^초과[+−]\d+\.\d%p$/, "알파3.1%", "베타0.82"]);
+  await page.getByRole("button", { name: "지표 더 보기" }).click();
+  const group = page.getByRole("region", { name: "벤치마크 · 코스피" });
+  await expect(group.locator('[data-metric="beta"]')).toHaveText("베타0.82");
+  await expect(group.locator('[data-metric="downCapture"]')).toHaveText("하락장 포착률70.0%");
 });
 
 test("읽은 대로 요약이 코드 문장을 따라 바뀐다", async ({ page, scenario }) => {
@@ -633,7 +646,7 @@ test("지금 결과를 A로 고정하면 코드를 고친 B와 지표 차이 표
   await expect(compareRow(page, "total").nth(2)).toHaveText(`${delta > 0 ? "+" : "−"}${Math.abs(delta).toFixed(1)}%p`);
   await expect(compareRow(page, "total").nth(2)).toHaveAttribute("data-verdict", delta > 0 ? "better" : "worse");
   await expect(compareRow(page, "trades").nth(0)).toHaveText(before.trades);
-  await expect(page.getByLabel("곡선 범례")).toHaveText("B 지금A 60일 신고가 돌파환상 곡선");
+  await expect(page.getByLabel("곡선 범례")).toHaveText("B 지금A 60일 신고가 돌파환상 곡선코스피");
   await expect(page.getByRole("img", { name: "수익곡선" })).toHaveAttribute("data-pinned", /^[1-9]\d*$/);
   await expect(page.locator(".bt-equity-pin")).not.toHaveCount(0);
   await panel.getByRole("button", { name: "고정 풀기" }).click();
@@ -729,7 +742,7 @@ test("수익곡선에 비용·체결 제약을 끈 환상 곡선을 겹치고 �
   serveBacktest(scenario);
   await page.goto("/backtest");
   await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
-  await expect(page.getByLabel("곡선 범례")).toHaveText("수익곡선환상 곡선");
+  await expect(page.getByLabel("곡선 범례")).toHaveText("수익곡선환상 곡선코스피");
   await expect(page.locator(".bt-equity-ghost")).not.toHaveCount(0);
   await expect(page.getByLabel("환상 곡선과의 차이")).toHaveText(/^비용·체결 제약을 끈 환상 곡선보다 \d+\.\d%p 낮습니다$/);
 });

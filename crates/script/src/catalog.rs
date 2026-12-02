@@ -91,7 +91,7 @@ pub const ENTRIES: &[Entry] = &[
     entry("round", F, "round(x, d=0)", "소수 d자리 반올림."),
     entry("param", T, "param(default, lo, hi, step=, label=)", "조절기와 스윕 축이 되는 숫자. 조절기를 움직이면 코드의 기본값 글자가 바뀐다."),
     entry("size_equal", T, "size_equal()", "자산 ÷ max_positions 만큼 산다."),
-    entry("strategy", T, "strategy(name, period=\"1D\", start=, end=, capital=1e8)", "이름, 봉 주기(1D·1W·1M·1Q·1Y), 기간(YYYY-MM-DD), 시작 자산."),
+    entry("strategy", T, "strategy(name, period=\"1D\", start=, end=, capital=1e8, benchmark=)", "이름, 봉 주기(1D·1W·1M·1Q·1Y), 기간(YYYY-MM-DD), 시작 자산, 비교할 지수(\"kospi\"·\"kosdaq\", 안 쓰면 universe 시장)."),
     entry("buy", T, "buy(when=, rank=, max_positions=10, size=size_equal())", "when이 참인 봉 종가에 신호, 다음 봉 시가에 산다. 후보가 많으면 rank 큰 순."),
     entry("sell", T, "sell(when=, label=)", "when이 참인 봉 종가에 신호, 다음 봉 시가에 판다."),
     entry("stop_loss", T, "stop_loss(pct)", "평균 단가보다 pct% 내리면 봉 안에서 판다. 시가가 이미 넘었으면 시가."),

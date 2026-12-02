@@ -188,5 +188,6 @@ fn result_of(strategy: &Strategy, report: &backtest::Report, ghost: &backtest::S
         "trades": trades,
         "tradeCount": simulation.trades.len() as u32,
         "elapsedMs": 0,
+        "benchmark": null,
     })
 }

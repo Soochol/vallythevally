@@ -30,6 +30,6 @@ describe("분봉 실행기 WASM", () => {
     expect(run.kind).toBe("done");
     const result = (run as { result: Record<string, unknown> }).result;
     expect(result).toMatchObject({ period: "60m", stocks: 2, firstDay: "2024-01-02 09:00", survivorsOnly: false, badges: [] });
-    expect(Object.keys(result).sort()).toEqual(["badges", "delisted", "elapsedMs", "equity", "firstDay", "generation", "ghost", "lastDay", "metrics", "monthly", "name", "params", "period", "stocks", "survivorsOnly", "tradeCount", "trades"].sort());
+    expect(Object.keys(result).sort()).toEqual(["badges", "benchmark", "delisted", "elapsedMs", "equity", "firstDay", "generation", "ghost", "lastDay", "metrics", "monthly", "name", "params", "period", "stocks", "survivorsOnly", "tradeCount", "trades"].sort());
   });
 });

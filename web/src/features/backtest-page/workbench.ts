@@ -105,5 +105,7 @@ export function checksOf(result: BacktestResult): Check[] {
       : { key: "trades", tone: "ok", title: "거래 수", text: `닫힌 거래 ${count}건으로 지표를 냈습니다.` };
   const gap = illusionGap(result);
   const illusion: Check[] = gap === null ? [] : [{ key: "illusion", tone: "info", title: "환상 차이", text: gap >= 0 ? `비용·체결 제약이 수익의 ${gap.toFixed(1)}%p를 가져갑니다.` : `비용·체결 제약을 끈 곡선보다 ${Math.abs(gap).toFixed(1)}%p 높습니다.` }];
-  return [survivors, ...badges, trades, ...illusion];
+  const benchmark = result.benchmark;
+  const coverage: Check[] = benchmark && result.firstDay !== null && benchmark.fromDay > result.firstDay ? [{ key: "benchmark", tone: "info", title: `벤치마크 ${benchmark.name}`, text: `${benchmark.name} 종가는 ${benchmark.fromDay}부터 있어 그 전은 시작값으로 두고 비교했습니다.` }] : [];
+  return [survivors, ...badges, trades, ...illusion, ...coverage];
 }

@@ -181,7 +181,7 @@ pub fn underwater(depth: &[f64]) -> Underwater {
     Underwater { longest, recovery }
 }
 
-fn years(dates: &[Date]) -> Option<f64> {
+pub fn years(dates: &[Date]) -> Option<f64> {
     match (dates.first(), dates.last()) {
         (Some(first), Some(last)) if last.ordinal() > first.ordinal() => Some((last.ordinal() - first.ordinal()) as f64 / 365.25),
         _ => None,

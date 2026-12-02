@@ -1,3 +1,4 @@
+pub mod benchmark;
 pub mod cross;
 pub mod input;
 pub mod metrics;
@@ -8,6 +9,7 @@ pub mod tax;
 use std::fmt;
 
 pub use input::{Date, InputError, PriceBars, Stock};
+pub use benchmark::{BenchmarkMetrics, BenchmarkReport};
 pub use metrics::{Metrics, MonthlyReturn};
 pub use sim::{ExitReason, Market, Simulation, Trade};
 pub use strategy::{AddRule, Costs, Fills, CrossValues, FrameInput, Rules, Signals, Size, Strategy, StrategyError, TakeLevel, Universe};

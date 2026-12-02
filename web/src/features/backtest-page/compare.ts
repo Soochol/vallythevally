@@ -12,14 +12,13 @@ export interface Aligned {
   b: Array<number | null>;
 }
 
-function indexed(result: BacktestResult): Map<string, number> {
-  const start = result.metrics.startEquity;
-  return new Map(result.equity.map((p) => [p.date, (p.equity / start) * 100]));
+export function indexedByDate(curve: ReadonlyArray<{ date: string; equity: number }>, start: number): Map<string, number> {
+  return new Map(curve.map((p) => [p.date, (p.equity / start) * 100]));
 }
 
 export function alignEquity(a: BacktestResult, b: BacktestResult): Aligned {
-  const left = indexed(a);
-  const right = indexed(b);
+  const left = indexedByDate(a.equity, a.metrics.startEquity);
+  const right = indexedByDate(b.equity, b.metrics.startEquity);
   const dates = [...new Set([...left.keys(), ...right.keys()])].sort();
   return { dates, a: dates.map((d) => left.get(d) ?? null), b: dates.map((d) => right.get(d) ?? null) };
 }
@@ -96,26 +95,37 @@ export interface Row {
 
 const finite = (v: number | null): v is number => v !== null && Number.isFinite(v);
 
+const signed = (v: number, text: string) => `${v > 0 ? "+" : v < 0 ? "−" : "±"}${text}`;
+
+export const formatPercent = (v: number | null, digits = 1) => (finite(v) ? `${(v * 100).toFixed(digits)}%` : "—");
+
+export const formatRatio = (v: number | null) => (finite(v) ? v.toFixed(2) : "—");
+
+export const formatPoints = (v: number) => signed(v, `${Math.abs(v * 100).toFixed(1)}%p`);
+
+export function direction(v: number | null): "up" | "down" | undefined {
+  if (!finite(v) || v === 0) return undefined;
+  return v > 0 ? "up" : "down";
+}
+
 const signedOf = (key: MetricKey, v: number) => (key === "mdd" ? -v : v);
 
 function shown(key: MetricKey, m: BacktestMetrics, digits = 1): string {
   const { kind, missing, read } = metricOf(key);
   const v = read(m);
   if (!finite(v)) return missing?.(m) ?? "—";
-  if (kind === "percent") return `${(signedOf(key, v) * 100).toFixed(digits)}%`;
-  if (kind === "ratio") return v.toFixed(2);
+  if (kind === "percent") return formatPercent(signedOf(key, v), digits);
+  if (kind === "ratio") return formatRatio(v);
   if (kind === "won") return `${Math.round(v).toLocaleString("ko-KR")}원`;
   if (kind === "bars") return `${Number.isInteger(v) ? v.toLocaleString("ko-KR") : v.toFixed(1)}봉`;
   if (kind === "times") return `${v.toFixed(1)}회`;
   return v.toLocaleString("ko-KR");
 }
 
-const signed = (v: number, text: string) => `${v > 0 ? "+" : v < 0 ? "−" : "±"}${text}`;
-
 function difference(kind: Kind, key: MetricKey, a: number | null, b: number | null): string {
   if (!finite(a) || !finite(b)) return "—";
   const d = key === "mdd" ? a - b : b - a;
-  if (kind === "percent") return signed(d, `${Math.abs(d * 100).toFixed(1)}%p`);
+  if (kind === "percent") return formatPoints(d);
   if (kind === "ratio") return signed(d, Math.abs(d).toFixed(2));
   if (kind === "won") return signed(d, `${Math.round(Math.abs(d)).toLocaleString("ko-KR")}원`);
   if (kind === "times") return signed(d, `${Math.abs(d).toFixed(1)}회`);
@@ -133,8 +143,7 @@ export interface Kpi {
 const DIRECTED: ReadonlySet<MetricKey> = new Set(["total", "cagr", "mdd"]);
 
 function directionOf(key: MetricKey, value: number | null): Kpi["dir"] {
-  if (!DIRECTED.has(key) || !finite(value) || value === 0) return undefined;
-  return signedOf(key, value) > 0 ? "up" : "down";
+  return DIRECTED.has(key) && finite(value) ? direction(signedOf(key, value)) : undefined;
 }
 
 export function kpis(m: BacktestMetrics): Kpi[] {
@@ -157,12 +166,12 @@ export function metricRows(a: BacktestMetrics, b: BacktestMetrics): Row[] {
 }
 
 interface SheetRow {
-  key: MetricKey;
+  key: string;
   label: string;
   value: string;
 }
 
-interface SheetGroup {
+export interface SheetGroup {
   key: string;
   label: string;
   rows: SheetRow[];

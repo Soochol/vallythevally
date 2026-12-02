@@ -5,7 +5,7 @@ use crate::builtins::{self, ArgKind, Returns, SeriesField, Signature, StrategyFu
 use crate::diagnostic::{Blocked, Category, Diagnostics, Pos, Span};
 use crate::graph::{Bounds, ExprId, Frame, Graph, GraphFull, Node, ParamId, Ty, number_text};
 use crate::limits;
-use crate::program::{Action, ActionAt, Every, Param, Period, Program, Sizing};
+use crate::program::{Action, ActionAt, Benchmark, Every, Param, Period, Program, Sizing};
 
 #[derive(Debug)]
 struct Fail;
@@ -1557,7 +1557,7 @@ impl<'m> Checker<'m> {
         let f = function;
         match function {
             StrategyFunction::Strategy => {
-                let (name_slot, period_slot, start_slot, end_slot, capital_slot) = (next(), next(), next(), next(), next());
+                let (name_slot, period_slot, start_slot, end_slot, capital_slot, benchmark_slot) = (next(), next(), next(), next(), next(), next());
                 let name = match self.text_arg(f, "name", name_slot)? {
                     Some(n) => n,
                     None => return self.fail(span, Category::Invalid, "`strategy`에 `name` 인수가 없습니다. `strategy(\"전략 이름\")`처럼 씁니다."),
@@ -1588,9 +1588,17 @@ impl<'m> Checker<'m> {
                     return self.fail(end_span, Category::Invalid, format!("`end`({e})는 `start`({s})보다 뒤여야 합니다."));
                 }
                 let capital = self.numeric_arg("`strategy`의 `capital`", capital_slot, 1e8, Range::open_low(0.0, 1e15), span)?;
+                let benchmark_span = benchmark_slot.as_ref().map_or(span, |s| s.1);
+                let benchmark = match self.text_arg(f, "benchmark", benchmark_slot)? {
+                    None => None,
+                    Some(code) => match Benchmark::ALL.into_iter().find(|b| b.code() == code) {
+                        Some(b) => Some(b),
+                        None => return self.fail(benchmark_span, Category::Invalid, format!("`benchmark`는 `\"kospi\"`나 `\"kosdaq\"`입니다: `\"{code}\"`")),
+                    },
+                };
                 self.strategy_span = Some(span);
                 self.period_span = given_period;
-                Ok(Action::Strategy { name, period, start, end, capital })
+                Ok(Action::Strategy { name, period, start, end, capital, benchmark })
             }
             StrategyFunction::Buy => {
                 let (when_slot, rank_slot, max_slot, size_slot) = (next(), next(), next(), next());

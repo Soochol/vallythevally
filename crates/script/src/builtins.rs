@@ -359,7 +359,7 @@ impl StrategyFunction {
 
     pub(crate) fn params(self) -> &'static [&'static str] {
         match self {
-            StrategyFunction::Strategy => &["name", "period", "start", "end", "capital"],
+            StrategyFunction::Strategy => &["name", "period", "start", "end", "capital", "benchmark"],
             StrategyFunction::Buy => &["when", "rank", "max_positions", "size"],
             StrategyFunction::Sell => &["when", "label"],
             StrategyFunction::StopLoss | StrategyFunction::TrailingStop => &["pct"],

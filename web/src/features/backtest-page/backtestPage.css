@@ -1396,3 +1396,49 @@
 .bt-pin-row[data-stale] {
   opacity: 0.6;
 }
+
+.bt-equity-bench {
+  fill: none;
+  stroke: var(--series-4);
+  stroke-width: 1.25;
+  stroke-dasharray: 6 3;
+}
+
+.bt-legend [data-line="bench"]::before {
+  border-top: 2px dashed var(--series-4);
+}
+
+.bt-versus {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-2) var(--size-12);
+  margin: 0;
+  font-size: var(--fs-s);
+}
+
+.bt-versus div {
+  display: flex;
+  gap: var(--size-4);
+}
+
+.bt-versus dt {
+  color: var(--text-3);
+}
+
+.bt-versus dd {
+  margin: 0;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.bt-versus dd[data-dir="up"] {
+  color: var(--up);
+}
+
+.bt-versus dd[data-dir="down"] {
+  color: var(--down);
+}
+
+.bt-versus[data-stale] {
+  opacity: 0.6;
+}
