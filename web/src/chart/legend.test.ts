@@ -226,7 +226,7 @@ test("범례 머리줄의 정규장 배지는 setHead의 regularHoursOnly에 따
   legend.dispose();
 });
 
-test("setTopRowMaxRight는 showLegend 여부에 따라 윗줄에만 maxWidth를 걸고 해제한다", () => {
+test("setTopRowMaxRight는 showLegend 여부와 무관하게 머리줄에 maxWidth를 걸고 범례를 꺼도 종목명·주기는 유지한다", () => {
   vi.stubGlobal("document", {
     createElement: (tag: string) => new FakeEl(tag),
     createTextNode: (text: string) => new FakeText(text),
@@ -245,29 +245,38 @@ test("setTopRowMaxRight는 showLegend 여부에 따라 윗줄에만 maxWidth를 
     applyTier: () => {},
   });
   const head = (legend.root as unknown as FakeEl).children[0]!;
-  const ohlcLine = (legend.body as unknown as FakeEl).children[0]!;
+  const sub = head.children.find((child) => "legendSub" in child.dataset)!;
+  const period = head.children.find((child) => "legendPeriod" in child.dataset)!;
+  const priceRow = head.children.find((child) => "priceRow" in child.dataset)!;
+
+  legend.setHead({ name: "삼성전자", sub: "005930", period: "일" });
+  legend.show({ bar: bar({}), prev: null, isCurrent: false, isIndex: false, period: "D", stalledAt: null });
 
   legend.setTopRowMaxRight(320.8);
   expect(head.style.maxWidth).toBe("300px");
-  expect(ohlcLine.style.maxWidth ?? "").toBe("");
 
   legend.setLeftAxisWidth(60);
   expect(head.style.maxWidth).toBe("244px");
 
   legend.setDisplay({ showLegend: false, showOhlcChange: false });
-  expect(head.style.maxWidth).toBe("");
-  expect(ohlcLine.style.maxWidth).toBe("244px");
+  expect(head.hidden).toBe(false);
+  expect(period.hidden).toBe(false);
+  expect(sub.hidden).toBe(true);
+  expect(priceRow.hidden).toBe(true);
+  expect((legend.body as unknown as FakeEl).hidden).toBe(true);
+  expect(head.style.maxWidth).toBe("244px");
 
   legend.setDisplay({ showLegend: true, showOhlcChange: false });
+  expect(sub.hidden).toBe(false);
+  expect(priceRow.hidden).toBe(false);
+  expect((legend.body as unknown as FakeEl).hidden).toBe(false);
   expect(head.style.maxWidth).toBe("244px");
-  expect(ohlcLine.style.maxWidth).toBe("");
 
   legend.setTopRowMaxRight(40);
   expect(head.style.maxWidth).toBe("48px");
 
   legend.setTopRowMaxRight(null);
   expect(head.style.maxWidth).toBe("");
-  expect(ohlcLine.style.maxWidth).toBe("");
   legend.dispose();
 });
 

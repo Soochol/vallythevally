@@ -573,7 +573,7 @@
   :is([data-legend-tier=compact],[data-legend-tier=minimal]) .chart-legend [data-price-row]>span.self-center { line-height:var(--size-14); }
   :is([data-legend-tier=compact],[data-legend-tier=minimal]) .chart-legend [data-ohlc] { font-size:var(--fs-xs); line-height:var(--size-14); }
   [data-legend-tier=minimal] .chart-legend:not([data-pointed],[data-bare]) [data-ohlc-line] { display:none; }
-  [data-legend-tier=minimal] .chart-legend>[data-legend-head]>:is([data-legend-sub],[data-legend-period]) { display:none; }
+  [data-legend-tier=minimal] .chart-legend:not([data-bare])>[data-legend-head]>:is([data-legend-sub],[data-legend-period]) { display:none; }
   [data-legend-tier=minimal] .chart-legend [data-price-row]>span:nth-child(2) { display:none !important; }
   [data-legend-tier=compact] .chart-legend [data-indicator-row] { position:relative; min-height:var(--size-18); }
 }

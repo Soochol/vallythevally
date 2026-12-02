@@ -16,11 +16,6 @@ const OHLC = "flex flex-wrap gap-x-3 whitespace-nowrap text-s phone:gap-x-1.5";
 const VENUE_AND_OHLC = "flex min-w-0 items-baseline gap-x-2 gap-y-1 [&>:empty]:hidden";
 const OHLC_ALONE = { line: `w-max ${OHLC_LINE}`, group: VENUE_AND_OHLC, values: OHLC };
 const OHLC_ALONE_WITH_CHANGE = { ...OHLC_ALONE, line: `w-fit max-w-full ${OHLC_LINE}` };
-const OHLC_WITH_VENUE_AND_NOTICE = {
-  line: `w-fit max-w-full flex-wrap gap-x-2 gap-y-1 ${OHLC_LINE}`,
-  group: `flex-wrap ${VENUE_AND_OHLC}`,
-  values: `grow basis-0 ${OHLC}`,
-};
 const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-text-2" } as const;
 const STATUS_PILL = "self-center rounded-s border px-1.5 text-xs";
 const NEUTRAL_PILL = `${STATUS_PILL} border-line text-text-2`;
@@ -96,8 +91,8 @@ function priceFields() {
   return { row, fields };
 }
 
-function ohlcClasses({ showLegend, showOhlcChange }: LegendDisplay) {
-  return !showLegend ? OHLC_WITH_VENUE_AND_NOTICE : showOhlcChange ? OHLC_ALONE_WITH_CHANGE : OHLC_ALONE;
+function ohlcClasses({ showOhlcChange }: LegendDisplay) {
+  return showOhlcChange ? OHLC_ALONE_WITH_CHANGE : OHLC_ALONE;
 }
 
 interface OhlcCellEls {
@@ -341,13 +336,7 @@ export class Legend {
   private applyTopRowBudget(): void {
     const legendLeft = this.leftAxisWidth > 0 ? this.leftAxisWidth + 16 : 20;
     const budget = this.topRowMaxRight === null ? "" : `${Math.max(48, this.topRowMaxRight - legendLeft)}px`;
-    if (this.display.showLegend) {
-      if (this.head.style.maxWidth !== budget) this.head.style.maxWidth = budget;
-      if (this.ohlcLine.style.maxWidth !== "") this.ohlcLine.style.maxWidth = "";
-    } else {
-      if (this.head.style.maxWidth !== "") this.head.style.maxWidth = "";
-      if (this.ohlcLine.style.maxWidth !== budget) this.ohlcLine.style.maxWidth = budget;
-    }
+    if (this.head.style.maxWidth !== budget) this.head.style.maxWidth = budget;
   }
 
   setHead(h: { name: string; sub: string; period: string; regularHoursOnly?: boolean }): void {
@@ -376,15 +365,14 @@ export class Legend {
     this.fit("content");
     if (!moved) return;
     this.root.toggleAttribute("data-bare", !display.showLegend);
-    this.head.hidden = !display.showLegend;
+    this.sub.hidden = !display.showLegend;
+    const priceHidden = !display.showLegend || this.lastShownBar === null;
+    this.lastPriceHidden = priceHidden;
+    this.price.row.hidden = priceHidden;
     this.body.hidden = !display.showLegend;
     if (display.showLegend) {
-      this.period.before(this.venueAnchor);
-      this.head.append(this.notice);
       this.mountPriceRow();
     } else {
-      this.ohlc.before(this.venueAnchor);
-      this.ohlcLine.append(this.notice);
       this.head.after(this.ohlcLine);
     }
     this.applyTopRowBudget();
@@ -420,15 +408,16 @@ export class Legend {
       this.root.toggleAttribute("data-pointed", pointed);
     }
     const empty = v === null;
-    if (this.lastPriceHidden !== empty) {
-      this.lastPriceHidden = empty;
-      this.price.row.hidden = empty;
+    const priceHidden = empty || !this.display.showLegend;
+    if (this.lastPriceHidden !== priceHidden) {
+      this.lastPriceHidden = priceHidden;
+      this.price.row.hidden = priceHidden;
     }
     if (this.lastOhlcHidden !== empty) {
       this.lastOhlcHidden = empty;
       this.ohlc.hidden = empty;
     }
-    const lineHidden = empty && this.display.showLegend;
+    const lineHidden = empty;
     if (this.lastOhlcLineHidden !== lineHidden) {
       this.lastOhlcLineHidden = lineHidden;
       this.ohlcLine.hidden = lineHidden;
@@ -669,12 +658,11 @@ export class Legend {
     const classes = ohlcClasses(this.display);
     const line = el("div", classes.line);
     line.dataset.ohlcLine = "";
-    if (!this.display.showLegend && this.ohlcLine.style.maxWidth) line.style.maxWidth = this.ohlcLine.style.maxWidth;
     const group = el("div", classes.group);
     const ohlc = el("div", classes.values);
     ohlc.dataset.ohlc = "";
     ohlc.hidden = !this.layout.present;
-    line.hidden = !this.layout.present && this.display.showLegend;
+    line.hidden = !this.layout.present;
     for (const { label, values } of this.layout.cells) {
       const alternatives = values.values;
       const root = el("span", "");
@@ -683,10 +671,8 @@ export class Legend {
       ohlc.append(root);
       fields.push({ element: slot, alternatives });
     }
-    if (!this.display.showLegend) group.append(this.venueAnchor.cloneNode(true));
     group.append(ohlc);
     line.append(group);
-    if (!this.display.showLegend) line.append(this.notice.cloneNode(true));
     if (this.display.showLegend) {
       head.append(price.row);
       body.append(line);

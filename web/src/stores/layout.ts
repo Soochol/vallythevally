@@ -148,7 +148,6 @@ export type EditableLayout = { id: string; name: string; sync: LayoutSync; windo
 
 export function windowName(windows: readonly WindowIdentity[], window: WindowIdentity): string {
   const { name } = WINDOW_KINDS[window.kind];
-  if (window.kind === "chart") return name;
   const sameKind = windows.filter((w) => w.kind === window.kind);
   return sameKind.length > 1 ? `${name} ${sameKind.findIndex((w) => w.id === window.id) + 1}` : name;
 }

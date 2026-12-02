@@ -593,10 +593,11 @@ test("복제는 차트와 지표와 없는 창과 떠 있는 창에서는 아무
   expect(state().duplicateWindow(windowId("watchlist"))).toBeNull();
 });
 
-test("같은 종류가 둘 이상인 창 이름에만 창 목록 순서의 번호가 붙고 차트 이름은 그대로다", () => {
+test("같은 종류가 둘 이상인 창 이름에는 차트를 포함해 창 목록 순서의 번호가 붙는다", () => {
   const refs = (...ids: [string, WindowKind][]) => ids.map(([id, kind]) => ({ id: windowId(id), kind }));
   const windows = refs(["cell-0", "chart"], ["cell-1", "chart"], ["trades-2", "trades"], ["book", "book"], ["trades", "trades"]);
-  expect(windows.map((w) => windowName(windows, w))).toEqual(["차트", "차트", "체결 1", "10호가", "체결 2"]);
+  expect(windows.map((w) => windowName(windows, w))).toEqual(["차트 1", "차트 2", "체결 1", "10호가", "체결 2"]);
+  expect(windowName(windows.slice(0, 1), windows[0]!)).toBe("차트");
   expect(windowName(windows.slice(0, 4), windows[2]!)).toBe("체결");
 });
 

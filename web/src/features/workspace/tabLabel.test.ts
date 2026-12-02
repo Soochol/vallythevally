@@ -5,6 +5,7 @@ import type { WindowState } from "../../stores/layout";
 import { windowTabLabel } from "./tabLabel";
 
 const chartId = "cell-0" as WindowId;
+const chart2Id = "cell-1" as WindowId;
 const watchId = "watchlist" as WindowId;
 const trades1Id = "trades-1" as WindowId;
 const trades2Id = "trades-2" as WindowId;
@@ -17,9 +18,14 @@ const WINDOWS: readonly WindowState[] = [
   { id: trades2Id, kind: "trades", link: "b" },
 ];
 
-test("windowTabLabel은 DOM 없이 스토어와 종목 이름 조회로 탭 라벨을 만든다", () => {
-  expect(windowTabLabel(WINDOWS, chartId, (code) => (code === "005930" ? "삼성전자" : undefined))).toBe("삼성전자 5분");
-  expect(windowTabLabel(WINDOWS, chartId)).toBe("005930 5분");
+test("windowTabLabel은 차트도 다른 창과 같은 창 이름 규칙으로 라벨을 만든다", () => {
+  expect(windowTabLabel(WINDOWS, chartId)).toBe("차트");
+  const twoCharts: readonly WindowState[] = [
+    ...WINDOWS,
+    { id: chart2Id, kind: "chart", link: "a", symbol: "000660", period: "D", chartSettings: DEFAULT_CHART_SETTINGS },
+  ];
+  expect(windowTabLabel(twoCharts, chartId)).toBe("차트 1");
+  expect(windowTabLabel(twoCharts, chart2Id)).toBe("차트 2");
   expect(windowTabLabel(WINDOWS, watchId)).toBe("관심종목");
   expect(windowTabLabel(WINDOWS, trades1Id)).toBe("체결 1");
   expect(windowTabLabel(WINDOWS, trades2Id)).toBe("체결 2");
