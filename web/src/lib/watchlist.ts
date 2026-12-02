@@ -102,6 +102,28 @@ export function putSymbol(list: Watchlist, code: SymbolCode, groupId: string | n
   };
 }
 
+export function putSymbols(list: Watchlist, codes: readonly SymbolCode[], groupId: string | null): { list: Watchlist; added: number } {
+  if (groupId === null) {
+    const nextSymbols = addSymbols(list.symbols, codes);
+    const added = nextSymbols.length - list.symbols.length;
+    return added === 0 ? { list, added: 0 } : { list: { ...list, symbols: [...nextSymbols] }, added };
+  }
+  const group = list.groups.find((g) => g.id === groupId);
+  if (!group) return { list, added: 0 };
+  const nextGroupSymbols = addSymbols(group.symbols, codes);
+  const added = nextGroupSymbols.length - group.symbols.length;
+  if (added === 0) return { list, added: 0 };
+  const nextSymbols = addSymbols(list.symbols, nextGroupSymbols);
+  return {
+    list: {
+      ...list,
+      symbols: nextSymbols === list.symbols ? list.symbols : [...nextSymbols],
+      groups: list.groups.map((g) => (g === group ? { ...g, symbols: [...nextGroupSymbols] } : g)),
+    },
+    added,
+  };
+}
+
 export function removeSymbol(list: Watchlist, code: SymbolCode): Watchlist {
   if (!list.symbols.includes(code)) return list;
   return { ...list, symbols: list.symbols.filter((c) => c !== code), groups: [...withoutCode(list.groups, code)] };
@@ -146,6 +168,20 @@ export function createGroup(list: Watchlist, id: string, name: string, codes: re
   if (list.groups.length >= MAX_WATCH_GROUPS || list.groups.some((g) => g.id === id || g.name === name)) return list;
   const members = [...new Set(codes)].filter((c) => list.symbols.includes(c));
   return { ...list, groups: [...list.groups, { id, name, symbols: members }] };
+}
+
+export function createGroupWithSymbols(list: Watchlist, id: string, name: string, codes: readonly SymbolCode[]): { list: Watchlist; created: boolean } {
+  if (list.groups.length >= MAX_WATCH_GROUPS || list.groups.some((g) => g.id === id || g.name === name)) return { list, created: false };
+  const members = [...new Set(codes)];
+  const nextSymbols = addSymbols(list.symbols, members);
+  return {
+    list: {
+      ...list,
+      symbols: nextSymbols === list.symbols ? list.symbols : [...nextSymbols],
+      groups: [...list.groups, { id, name, symbols: members }],
+    },
+    created: true,
+  };
 }
 
 export function renameGroup(list: Watchlist, id: string, name: string): Watchlist {

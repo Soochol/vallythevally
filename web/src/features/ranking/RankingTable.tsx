@@ -119,6 +119,7 @@ export function RankingTable({ ranking, rows, cursor, watched, onChoose, onOpenI
       </table>
       {menu && menuRow && <RankingRowMenu row={menuRow} menu={menu} root={table} onOpen={() => onOpenInCell(menuRow)}
         onWatchlists={() => setMenu({ ...menu, kind: "watchlists" })}
+        onBack={() => setMenu({ ...menu, kind: "actions" })}
         onClose={() => setMenu((current) => current === menu ? null : current)} />}
     </div>
   );

@@ -12,6 +12,7 @@ import {
   rowExists,
   type WatchRowRef,
   createGroup,
+  createGroupWithSymbols,
   DEFAULT_WATCHLISTS,
   deleteGroup,
   duplicateWatchlist,
@@ -22,6 +23,7 @@ import {
   moveSymbolBy,
   type PutOutcome,
   putSymbol,
+  putSymbols,
   removeSymbol,
   renameGroup,
   sameWatchlist,
@@ -53,6 +55,8 @@ interface WatchlistState {
   addAll(list: string, codes: readonly SymbolCode[]): void;
   remove(list: string, code: SymbolCode): void;
   put(list: string, code: SymbolCode, groupId: string | null): { outcome: PutOutcome; undo: WatchlistRemoval | null };
+  putAll(list: string, codes: readonly SymbolCode[], groupId: string | null): { added: number; undo: WatchlistRemoval | null };
+  createGroupWithSymbols(list: string, id: string, name: string, codes: readonly SymbolCode[]): { created: boolean; undo: WatchlistRemoval | null };
   removeFromListWithUndo(list: string, code: SymbolCode): WatchlistRemoval | null;
   removeRowWithUndo(list: string, row: WatchRowRef): WatchlistRemoval | null;
   move(list: string, row: WatchRowRef, to: number): void;
@@ -133,6 +137,16 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
       const source = get().lists.find((l) => l.id === list);
       const { outcome } = source ? putSymbol(source, code, groupId) : { outcome: "missing" as const };
       return { outcome, undo: outcome === "added" || outcome === "joined" ? editWithUndo(list, (l) => putSymbol(l, code, groupId).list) : null };
+    },
+    putAll: (list, codes, groupId) => {
+      const source = get().lists.find((l) => l.id === list);
+      const { added } = source ? putSymbols(source, codes, groupId) : { added: 0 };
+      return { added, undo: added > 0 ? editWithUndo(list, (l) => putSymbols(l, codes, groupId).list) : null };
+    },
+    createGroupWithSymbols: (list, id, name, codes) => {
+      const source = get().lists.find((l) => l.id === list);
+      const { created } = source ? createGroupWithSymbols(source, id, name, codes) : { created: false };
+      return { created, undo: created ? editWithUndo(list, (l) => createGroupWithSymbols(l, id, name, codes).list) : null };
     },
     removeFromListWithUndo: (list, code) => editWithUndo(list, (l) => removeSymbol(l, code)),
     removeRowWithUndo: (list, row) => editWithUndo(list, (l) => removeRow(l, row)),

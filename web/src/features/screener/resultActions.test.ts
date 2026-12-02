@@ -6,7 +6,7 @@ import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layou
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
-import { addResultToWatchlist, dropPendingOpen, openResult, openResultInCell, pendingResultCode, sendToNewWatchlist, sendToWatchlist } from "./resultActions";
+import { addResultToWatchlist, dropPendingOpen, openResult, openResultInCell, pendingResultCode, sendToNewWatchGroup, sendToNewWatchlist, sendToWatchlist, sendToWatchlistGroup } from "./resultActions";
 
 const client = () => new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
 const symbol = (code: string): SymbolInfo => ({ code, name: code, market: "kospi", kind: "common", nxtEnabled: true });
@@ -125,4 +125,25 @@ test("한 종목 넣기는 이름을 알리고 이미 든 목록은 바꾸지 �
   addResultToWatchlist(FIRST_WATCHLIST_ID, "000660", "SK하이닉스");
   expect(useWatchlistStore.getState().revision).toBe(revision);
   expect(useSelectionStore.getState().toast?.text).toBe("기본에 이미 있습니다: SK하이닉스");
+});
+
+test("그룹으로 일괄 보내기와 새 그룹 보내기는 중복을 건너뛰고 되돌리기를 제공한다", () => {
+  useWatchlistStore.getState().load([{
+    id: FIRST_WATCHLIST_ID,
+    name: "기본",
+    symbols: ["005930"],
+    groups: [{ id: "g1", name: "반도체", symbols: ["005930"] }],
+  }]);
+  sendToWatchlistGroup(FIRST_WATCHLIST_ID, "g1", ["005930", "000660", "035420"]);
+  expect(useWatchlistStore.getState().lists[0]?.groups[0]?.symbols).toEqual(["005930", "000660", "035420"]);
+  expect(useSelectionStore.getState().toast?.text).toBe("반도체에 2종목을 넣었습니다 (이미 있던 1종목은 건너뜀)");
+  expect(useSelectionStore.getState().toast?.undo).toBeDefined();
+
+  sendToWatchlistGroup(FIRST_WATCHLIST_ID, "g1", ["005930", "000660"]);
+  expect(useSelectionStore.getState().toast?.text).toBe("반도체에 이미 모두 있습니다");
+
+  sendToNewWatchGroup(FIRST_WATCHLIST_ID, "주도주", ["005930", "051910"]);
+  expect(useWatchlistStore.getState().lists[0]?.groups[1]).toMatchObject({ name: "주도주", symbols: ["005930", "051910"] });
+  expect(useWatchlistStore.getState().lists[0]?.symbols).toContain("051910");
+  expect(useSelectionStore.getState().toast?.text).toBe("'주도주' 그룹을 만들고 2종목을 넣었습니다");
 });

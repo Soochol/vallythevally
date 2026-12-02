@@ -2,11 +2,12 @@ import type { RefObject } from "react";
 import type { ScreenerRow } from "../../api/generated/ScreenerRow";
 import { useCell } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
+import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { PlusIcon } from "../icons";
 import { addRowToCompare, symbolRowMenuItems } from "../list/symbolRowMenu";
 import { Menu, type MenuItem } from "../menu/Menu";
-import { addResultToWatchlist } from "./resultActions";
+import { symbolMembershipHint, WatchGroupPickerMenu } from "../watch/WatchGroupPickerMenu";
 
 export interface ResultMenuState {
   code: ScreenerRow["symbol"];
@@ -22,29 +23,37 @@ interface Props {
   root: RefObject<HTMLElement | null>;
   onOpen(): void;
   onWatchlists(): void;
+  onBack(): void;
   onClose(): void;
 }
 
-export function ResultRowMenu({ row, menu, root, onOpen, onWatchlists, onClose }: Props) {
-  const cellId = useSelectionStore((s) => s.activeCell);
+export function ResultRowMenu({ row, menu, root, onOpen, onWatchlists, onBack, onClose }: Props) {
+  const cellId = useSelectionStore.getState().activeCell;
   const cell = useCell(cellId);
   const lists = useWatchlistStore((s) => s.lists);
+  const activeListId = useUiStore((s) => s.prefs.activeWatchlistId);
+  if (menu.kind === "watchlists") {
+    return (
+      <WatchGroupPickerMenu
+        key="watchlists"
+        code={row.symbol}
+        name={row.name}
+        label={`${row.name} 관심종목에 넣기`}
+        root={root}
+        style={{ left: menu.x, top: menu.y }}
+        onBack={onBack}
+        onClose={onClose}
+      />
+    );
+  }
   const common = symbolRowMenuItems({ name: row.name, code: row.symbol, onOpen, onCompare: () => addRowToCompare(cellId, cell, row.symbol, row.name) });
-  const items: MenuItem[] = menu.kind === "actions"
-    ? [
-      common.heading,
-      common.open,
-      common.compare,
-      { kind: "separator" },
-      { kind: "action", label: "관심종목에 넣기", icon: <PlusIcon />, onSelect: onWatchlists },
-      common.copyCode,
-    ]
-    : [
-      { kind: "heading", label: "관심종목에 넣기" },
-      ...lists.map((list): MenuItem => {
-        const held = list.symbols.includes(row.symbol);
-        return { kind: "action", label: list.name, disabled: held, hint: held ? "이미 있음" : undefined, onSelect: () => addResultToWatchlist(list.id, row.symbol, row.name) };
-      }),
-    ];
-  return <Menu key={menu.kind} label={`${row.name} ${menu.kind === "actions" ? "행 동작" : "관심종목에 넣기"}`} root={root} style={{ left: menu.x, top: menu.y }} className="max-h-[60vh] overflow-auto" items={items} onClose={onClose} />;
+  const items: MenuItem[] = [
+    common.heading,
+    common.open,
+    common.compare,
+    { kind: "separator" },
+    { kind: "action", label: "관심종목에 넣기", icon: <PlusIcon />, hint: symbolMembershipHint(lists, activeListId, row.symbol), keepOpen: true, onSelect: onWatchlists },
+    common.copyCode,
+  ];
+  return <Menu key="actions" label={`${row.name} 행 동작`} root={root} style={{ left: menu.x, top: menu.y }} className="max-h-[60vh] overflow-auto" items={items} onClose={onClose} />;
 }

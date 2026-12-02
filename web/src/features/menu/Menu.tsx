@@ -7,7 +7,7 @@ import { Kbd } from "../ui/Kbd";
 export type MenuItem =
   | { kind: "radio"; label: string; value?: string; icon?: ReactNode; hint?: string; shortcut?: string; disabled?: boolean; checked: boolean; onSelect(): void }
   | { kind: "check"; label: string; value?: string; icon?: ReactNode; hint?: string; shortcut?: string; disabled?: boolean; checked: boolean; onSelect(): void }
-  | { kind: "action"; label: string; icon?: ReactNode; hint?: string; shortcut?: string; disabled?: boolean; disabledReason?: string; danger?: boolean; onSelect(): void }
+  | { kind: "action"; label: string; icon?: ReactNode; hint?: string; shortcut?: string; disabled?: boolean; disabledReason?: string; danger?: boolean; keepOpen?: boolean; onSelect(): void }
   | { kind: "heading"; label: string }
   | { kind: "group"; label: string; labelShown: boolean; items: readonly Focusable[] }
   | { kind: "separator" };
@@ -33,10 +33,11 @@ interface Props {
   placement?: Placement;
   style?: React.CSSProperties;
   filter?: MenuFilter;
+  header?: ReactNode;
   children?: ReactNode;
 }
 
-export function Menu({ id, label, items, onClose, root, className, placement, style, filter, children }: Props) {
+export function Menu({ id, label, items, onClose, root, className, placement, style, filter, header, children }: Props) {
   const point = typeof style?.left === "number" && typeof style?.top === "number" ? { x: style.left, y: style.top } : undefined;
   const trigger = useRef<HTMLElement | null>(point ? null : root.current?.tagName === "BUTTON" ? root.current : root.current?.querySelector<HTMLElement>("[aria-expanded=true]") ?? root.current?.querySelector<HTMLElement>("button") ?? null);
   const focusTarget = useRef<HTMLElement | null>(point
@@ -88,6 +89,7 @@ export function Menu({ id, label, items, onClose, root, className, placement, st
       style={{ minWidth: style?.minWidth }}
       className={`flex min-w-[120px] flex-col whitespace-nowrap p-1 ${className ?? ""}`}
     >
+      {header}
       {filter && <MenuFilterInput filter={filter} />}
       {items.map((item, i) => {
         if (item.kind === "separator") return <div key={i} role="separator" className="my-1 border-t border-line" />;
@@ -150,7 +152,7 @@ function MenuButton({ item, onClose, register }: { item: Focusable; onClose: Pro
       className={`group flex min-h-8 shrink-0 items-center gap-2 rounded-m px-2 text-left hover:bg-[var(--hover)] focus-visible:bg-[var(--hover)] disabled:hover:bg-transparent aria-checked:text-accent phone:min-h-11 ${item.kind === "action" && item.danger ? "text-danger" : ""}`}
       onClick={() => {
         item.onSelect();
-        if (item.kind !== "check") onClose(true);
+        if (item.kind !== "check" && !(item.kind === "action" && item.keepOpen)) onClose(true);
       }}
     >
       <span className="grid w-4 place-items-center">{item.kind === "action" ? item.icon : item.checked && <CheckIcon />}</span>

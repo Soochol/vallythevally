@@ -455,6 +455,10 @@ export const ResultTable = memo(function ResultTable({ screen, asOf, rows, selec
       if (menu.restoreFocus) table.current?.querySelector<HTMLButtonElement>(`tr[data-code="${menu.code}"] button`)?.focus();
       setMenu({ ...menu, kind: "watchlists" });
     }}
+    onBack={() => {
+      if (menu.restoreFocus) table.current?.querySelector<HTMLButtonElement>(`tr[data-code="${menu.code}"] button`)?.focus();
+      setMenu({ ...menu, kind: "actions" });
+    }}
     onClose={() => setMenu((current) => current === menu ? null : current)} />}
   </>;
 });

@@ -13,8 +13,9 @@ import { ArrowIcon, CloseIcon, CopyIcon, GripIcon, ListIcon, MoreIcon, PlusIcon 
 import { addRowToCompare, symbolRowMenuItems } from "../list/symbolRowMenu";
 import { LIST_ROW_HEIGHT, SymbolName, listRowFill } from "../list/listRow";
 import { Menu, type MenuItem } from "../menu/Menu";
-import { type GroupNaming, setCollapsed, startGroup } from "./groupActions";
+import { type GroupNaming, setCollapsed } from "./groupActions";
 import { QuoteCells, quoteCellIds } from "./QuoteCells";
+import { WatchGroupPickerMenu } from "./WatchGroupPickerMenu";
 import { WatchViBadge } from "./WatchViBadge";
 import { removalUndo } from "./removalUndo";
 import type { WatchVariant } from "./columns";
@@ -200,9 +201,9 @@ function WatchRowFrame({ list, code, groupId, index, last, columns, template, va
         { kind: "action", label: "위로 옮기기", icon: <ArrowIcon dir="up" />, disabled: index === 0, onSelect: () => move(-1) } satisfies MenuItem,
         { kind: "action", label: "아래로 옮기기", icon: <ArrowIcon dir="down" />, disabled: last, onSelect: () => move(1) } satisfies MenuItem,
       ] : []),
-      { kind: "action", label: "그룹에 추가", icon: <PlusIcon />, onSelect: () => { button.current?.focus(); setMenu((current) => current && { ...current, kind: "addGroup" }); } },
-      { kind: "action", label: "그룹으로 옮기기", icon: <ListIcon />, onSelect: () => { button.current?.focus(); setMenu((current) => current && { ...current, kind: "group" }); } },
-      { kind: "action", label: "다른 목록에 복사", icon: <CopyIcon />, disabled: others.length === 0, onSelect: () => { button.current?.focus(); setMenu((current) => current && { ...current, kind: "transfer" }); } },
+      { kind: "action", label: "그룹에 추가", icon: <PlusIcon />, keepOpen: true, onSelect: () => { button.current?.focus(); setMenu((current) => current && { ...current, kind: "addGroup" }); } },
+      { kind: "action", label: "그룹으로 옮기기", icon: <ListIcon />, keepOpen: true, onSelect: () => { button.current?.focus(); setMenu((current) => current && { ...current, kind: "group" }); } },
+      { kind: "action", label: "다른 목록에 복사", icon: <CopyIcon />, disabled: others.length === 0, keepOpen: true, onSelect: () => { button.current?.focus(); setMenu((current) => current && { ...current, kind: "transfer" }); } },
       common.copyCode,
       { kind: "separator" },
       ...(row.groupId !== null ? [{ kind: "action", label: "이 그룹에서 빼기", icon: <CloseIcon />, hint: "Del", onSelect: () => remove() } satisfies MenuItem] : []),
@@ -374,42 +375,53 @@ function WatchRowFrame({ list, code, groupId, index, last, columns, template, va
           </button>
         </div>
       )}
-      {menu && (
+      {menu && (menu.kind === "addGroup" ? (
+        <WatchGroupPickerMenu
+          key="addGroup"
+          code={code}
+          name={name}
+          label={`${name} 그룹에 추가`}
+          initialListId={list.id}
+          root={root}
+          style={{ left: menu.x, top: menu.y }}
+          onBack={() => setMenu((current) => current && { ...current, kind: "actions" })}
+          onClose={() => setMenu((current) => current === menu ? null : current)}
+        />
+      ) : (
         <Menu
           key={menu.kind}
           label={`${name} ${MENU_LABEL[menu.kind]}`}
           root={root}
           style={{ left: menu.x, top: menu.y }}
           className="overflow-auto"
-          items={menu.kind === "actions" ? actionItems(menuOthers) : (menu.kind === "group" || menu.kind === "addGroup") ? groupItems(list, row, onNaming, onMoved, menu.kind === "addGroup") : transferItems(list, row, name, menuOthers)}
+          items={menu.kind === "actions" ? actionItems(menuOthers) : menu.kind === "group" ? groupItems(list, row, onNaming, onMoved) : transferItems(list, row, name, menuOthers)}
           onClose={() => setMenu((current) => current === menu ? null : current)}
         />
-      )}
+      ))}
     </li>
   );
 }
 
 export const WatchRow = memo(WatchRowFrame);
 
-const MENU_LABEL = { actions: "행 동작", addGroup: "그룹에 추가", group: "그룹으로 옮기기", transfer: "다른 목록으로" } as const;
+const MENU_LABEL = { actions: "행 동작", group: "그룹으로 옮기기", transfer: "다른 목록으로" } as const;
 
-function groupItems(list: Watchlist, row: WatchRowRef, onNaming: GroupNaming["onNaming"], onMoved: RowProps["onMoved"], additive = false): MenuItem[] {
+function groupItems(list: Watchlist, row: WatchRowRef, onNaming: GroupNaming["onNaming"], onMoved: RowProps["onMoved"]): MenuItem[] {
   const assign = (group: string) => {
     const store = useWatchlistStore.getState();
-    store.dropRow(list.id, row, { groupId: group, before: null }, additive ? "copy" : "move-merging");
+    store.dropRow(list.id, row, { groupId: group, before: null }, "move-merging");
     setCollapsed(group, false);
     onMoved({ code: row.code, groupId: group });
   };
   return [
-    { kind: "heading", label: additive ? "그룹에 추가" : "그룹으로 옮기기" },
-    ...list.groups.map((g): MenuItem => (additive ? { kind: "action", label: g.name, disabled: g.symbols.includes(row.code), hint: g.symbols.includes(row.code) ? "이미 있음" : undefined, onSelect: () => assign(g.id) } : { kind: "radio", label: g.name, value: g.id, checked: g.id === row.groupId, onSelect: () => assign(g.id) })),
-    ...(!additive && row.groupId !== null ? [{ kind: "action", label: "이 그룹에서 빼기", onSelect: () => {
+    { kind: "heading", label: "그룹으로 옮기기" },
+    ...list.groups.map((g): MenuItem => ({ kind: "radio", label: g.name, value: g.id, checked: g.id === row.groupId, onSelect: () => assign(g.id) })),
+    ...(row.groupId !== null ? [{ kind: "action", label: "이 그룹에서 빼기", onSelect: () => {
       const undo = removalUndo(useWatchlistStore.getState().removeRowWithUndo(list.id, row));
       if (undo) useSelectionStore.getState().showToast("그룹에서 뺐습니다", undo);
     } } satisfies MenuItem] : []),
     { kind: "separator" },
     { kind: "action", label: "새 그룹…", icon: <PlusIcon />, disabled: list.groups.length >= MAX_WATCH_GROUPS, onSelect: () => {
-      if (additive) return startGroup(list, onNaming, [row.code]);
       const id = crypto.randomUUID();
       useWatchlistStore.getState().moveToNewGroup(list.id, row, id, nextGroupName(list));
       onNaming(id);

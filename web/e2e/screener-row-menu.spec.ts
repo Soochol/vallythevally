@@ -23,8 +23,8 @@ test.beforeEach(async ({ scenario, screener, page }) => {
   });
   scenario.documents.saveScreens({ revision: 1, screens: [{ id: "all", name: "모든 종목", markets: [], exclude: [], conditions: [] }] });
   scenario.documents.saveWatchlists({ revision: 100, lists: [
-    { id: "base", name: "기본", symbols: [first!.symbol] },
-    { id: "chips", name: "반도체", symbols: [] },
+    { id: "base", name: "기본", symbols: [first!.symbol], groups: [{ id: "g1", name: "선도", symbols: [first!.symbol] }, { id: "g2", name: "관찰", symbols: [] }] },
+    { id: "chips", name: "반도체", symbols: [], groups: [{ id: "c1", name: "핵심", symbols: [] }] },
   ] });
   screener.showResult(result);
   await page.goto("/");
@@ -37,7 +37,7 @@ test.beforeEach(async ({ scenario, screener, page }) => {
 
 const openMenu = (page: Page, code: string) => rowOf(page, code).getByRole("button").click({ button: "right" });
 
-test("우클릭은 머리와 네 항목의 메뉴를 열고 칸의 종목을 바꾸지 않으며, 이 칸에 열기는 활성 칸의 종목을 바꾸고, 관심종목에 넣기는 목록 메뉴로 바뀌고 이미 든 목록은 누를 수 없다", async ({ scenario, page }) => {
+test("우클릭은 머리와 네 항목의 메뉴를 열고 칸의 종목을 바꾸지 않으며, 이 칸에 열기는 활성 칸의 종목을 바꾸고, 관심종목에 넣기는 그룹 체크리스트 피커로 바뀐다", async ({ scenario, page }) => {
   const label = await cell(page).getAttribute("aria-label");
   await openMenu(page, second!.symbol);
   await expect(menu(page)).toBeVisible();
@@ -58,12 +58,24 @@ test("우클릭은 머리와 네 항목의 메뉴를 열고 칸의 종목을 바
   await menu(page).getByRole("menuitem", { name: /^관심종목에 넣기/ }).click();
   await expect(menu(page)).toHaveCount(0);
   await expect(listMenu(page)).toBeVisible();
-  const held = listMenu(page).getByRole("menuitem", { name: /^기본/ });
-  await expect(held).toBeDisabled();
-  await expect(held).toContainText("이미 있음");
-  await listMenu(page).getByRole("menuitem", { name: /^반도체/ }).click();
-  await expect(toast(page)).toContainText(`반도체에 넣었습니다: ${first!.name}`);
-  await pollSaved(() => scenario.documents.watchlists().lists[1]!.symbols).toEqual([first!.symbol]);
+  await expect(listMenu(page).getByRole("menuitemcheckbox", { name: /^선도/ })).toHaveAttribute("aria-checked", "true");
+  await expect(listMenu(page).getByRole("menuitemcheckbox", { name: /^그룹 없음/ })).toBeDisabled();
+  await listMenu(page).getByRole("menuitemcheckbox", { name: /^관찰/ }).click();
+  await expect(listMenu(page)).toBeVisible();
+  await expect(toast(page)).toContainText(`${first!.name} · 관찰에 넣었습니다`);
+  await pollSaved(() => scenario.documents.watchlists().lists[0]!.groups.map((g) => [g.name, g.symbols])).toEqual([
+    ["선도", [first!.symbol]],
+    ["관찰", [first!.symbol]],
+  ]);
+  await listMenu(page).getByRole("tab", { name: /^반도체/ }).click();
+  await listMenu(page).getByRole("menuitemcheckbox", { name: /^핵심/ }).click();
+  await expect(toast(page)).toContainText(`${first!.name} · 핵심에 넣었습니다`);
+  await pollSaved(() => scenario.documents.watchlists().lists[1]!).toMatchObject({
+    symbols: [first!.symbol],
+    groups: [{ name: "핵심", symbols: [first!.symbol] }],
+  });
+  await page.keyboard.press("Escape");
+  await expect(listMenu(page)).toHaveCount(0);
 });
 
 test("비교에 추가는 활성 칸에 비교 종목을 넣고 알리며 이미 있으면 거절한다", async ({ scenario, page }) => {
@@ -217,4 +229,25 @@ test("결과 행은 왼쪽 세로바가 없고 마우스 이동·클릭 시 키 
   await page.keyboard.press("Escape");
   await expect(menu(page)).toHaveCount(0);
   await expect(row1.getByRole("button")).not.toBeFocused();
+});
+
+test("스크리너 메뉴의 그룹 선택해 보내기는 기존 그룹과 새 그룹으로 결과를 한 번에 보낸다", async ({ scenario, page }) => {
+  const allCodes = result.rows.map((r) => r.symbol);
+  await panel(page).getByRole("button", { name: "스크리너 메뉴" }).click();
+  await page.getByRole("menu", { name: "스크리너 메뉴" }).getByRole("menuitem", { name: /^그룹 선택해 보내기/ }).click();
+  const bulk = page.getByRole("menu", { name: "결과를 관심종목 그룹으로 보내기" });
+  await bulk.getByRole("menuitem", { name: /^선도/ }).click();
+  await expect(toast(page)).toContainText(`선도에 ${allCodes.length - 1}종목을 넣었습니다 (이미 있던 1종목은 건너뜀)`);
+  await pollSaved(() => scenario.documents.watchlists().lists[0]!.groups[0]!.symbols).toEqual(allCodes);
+
+  await panel(page).getByRole("button", { name: "스크리너 메뉴" }).click();
+  await page.getByRole("menu", { name: "스크리너 메뉴" }).getByRole("menuitem", { name: /^그룹 선택해 보내기/ }).click();
+  await bulk.getByRole("tab", { name: /^반도체/ }).click();
+  await bulk.getByRole("textbox", { name: "보낼 그룹 찾기" }).fill("돌파");
+  await bulk.getByRole("menuitem", { name: "'돌파' 새 그룹 만들고 보내기" }).click();
+  await expect(toast(page)).toContainText(`'돌파' 그룹을 만들고 ${allCodes.length}종목을 넣었습니다`);
+  await pollSaved(() => scenario.documents.watchlists().lists[1]!.groups.map((g) => [g.name, g.symbols])).toEqual([
+    ["핵심", []],
+    ["돌파", allCodes],
+  ]);
 });

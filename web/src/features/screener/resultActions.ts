@@ -6,6 +6,8 @@ import { type SymbolTarget, useLayoutStore, watchedSymbol } from "../../stores/l
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
+import { setCollapsed } from "../watch/groupActions";
+import { removalUndo } from "../watch/removalUndo";
 import type { WindowId } from "../../layout/kinds";
 
 interface ResultOpen {
@@ -73,6 +75,36 @@ export function sendToNewWatchlist(name: string, codes: readonly SymbolCode[]) {
   useWatchlistStore.getState().create(id, name);
   useUiStore.getState().setActiveWatchlist(id);
   sendToWatchlist(id, codes);
+}
+
+export function sendToWatchlistGroup(listId: string, groupId: string | null, codes: readonly SymbolCode[]) {
+  const store = useWatchlistStore.getState();
+  const list = store.lists.find((candidate) => candidate.id === listId);
+  if (!list) return;
+  const targetName = groupId === null ? list.name : list.groups.find((g) => g.id === groupId)?.name;
+  if (!targetName) return;
+  const { added, undo } = store.putAll(listId, codes, groupId);
+  const skipped = codes.length - added;
+  if (added === 0) return toast(`${targetName}에 이미 모두 있습니다`);
+  if (groupId !== null) setCollapsed(groupId, false);
+  useSelectionStore.getState().showToast(
+    `${targetName}에 ${added.toLocaleString("ko-KR")}종목을 넣었습니다${skipped > 0 ? ` (이미 있던 ${skipped.toLocaleString("ko-KR")}종목은 건너뜀)` : ""}`,
+    removalUndo(undo) ?? undefined,
+  );
+}
+
+export function sendToNewWatchGroup(listId: string, name: string, codes: readonly SymbolCode[]) {
+  const store = useWatchlistStore.getState();
+  const list = store.lists.find((candidate) => candidate.id === listId);
+  if (!list) return;
+  const id = crypto.randomUUID();
+  const { created, undo } = store.createGroupWithSymbols(listId, id, name, codes);
+  if (!created) return;
+  setCollapsed(id, false);
+  useSelectionStore.getState().showToast(
+    `'${name}' 그룹을 만들고 ${codes.length.toLocaleString("ko-KR")}종목을 넣었습니다`,
+    removalUndo(undo) ?? undefined,
+  );
 }
 
 export function addResultToWatchlist(listId: string, code: SymbolCode, name: string) {
