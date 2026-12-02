@@ -267,8 +267,71 @@
 
 .bt-trades-split:not([hidden]) {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: var(--size-12);
   align-items: start;
+}
+
+.bt-trades-split > .bt-trace {
+  order: -1;
+}
+
+@container bt-result (min-width: 48rem) {
+  .bt-trades-split:not([hidden]) {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  }
+
+  .bt-trades-split > .bt-trace,
+  .bt-trades-split > .bt-trace-empty {
+    position: sticky;
+    top: 0;
+    order: 0;
+  }
+}
+
+.bt-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-4);
+}
+
+.bt-chip {
+  padding: var(--size-2) var(--size-8);
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+
+.bt-chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.bt-sort {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.bt-trace-summary {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+
+.bt-trace-summary [data-dir="up"] {
+  color: var(--up);
+}
+
+.bt-trace-summary [data-dir="down"] {
+  color: var(--down);
 }
 
 .bt-trace-empty {
@@ -594,6 +657,7 @@
   flex-direction: column;
   gap: var(--size-12);
   min-width: 0;
+  container: bt-result / inline-size;
 }
 
 .bt-result[data-stale] {

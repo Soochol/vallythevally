@@ -8,7 +8,8 @@ import { highlightLine, locate, periodIn, PERIODS, setParamValue, setPeriod, typ
 import { accept, caretPosition, nameAt, prefixAt } from "./completion";
 import { useLanguageService, type LanguageService } from "./languageService";
 import { TracePanel, TradesTable, useTradeSelection } from "./BacktestDetails";
-import { ALL, curvesOf, focusFits, inMonth, monthOf, type Focus } from "./curves";
+import { ALL, curvesOf, focusFits, monthOf, type Focus } from "./curves";
+import { DEFAULT_VIEW, tradeKey, viewTrades, type TradeView } from "./trades";
 import { EquityChart } from "./EquityChart";
 import { MonthlyHeatmap } from "./MonthlyHeatmap";
 import { claimIncoming } from "./fromScreen";
@@ -635,10 +636,12 @@ function Waiting({ minute }: { minute: boolean }) {
 
 function TradesTab({ result, minute, source, selected, onSelect, month, onClearMonth }: { result: BacktestResult; minute: boolean; source: string | null; selected: BacktestTrade | null; onSelect: (trade: BacktestTrade) => void; month: string | null; onClearMonth: () => void }) {
   const noParams = useMemo(() => [], []);
-  const shown = selected && inMonth(selected, month) ? selected : null;
+  const [view, setView] = useState<TradeView>(DEFAULT_VIEW);
+  const listed = useMemo(() => viewTrades(result.trades, month, view), [result.trades, month, view]);
+  const shown = selected && listed.some((t) => tradeKey(t) === tradeKey(selected)) ? selected : null;
   return (
     <>
-      <TradesTable result={result} selected={shown} onSelect={onSelect} month={month} onClearMonth={onClearMonth} />
+      <TradesTable result={result} listed={listed} view={view} onView={setView} selected={shown} onSelect={onSelect} month={month} onClearMonth={onClearMonth} />
       {!minute && (shown && source !== null ? <TracePanel source={source} params={noParams} trade={shown} trades={result.trades} /> : <p className="bt-muted bt-trace-empty">거래 줄을 고르면 이 자리에 타점 차트가 나옵니다.</p>)}
     </>
   );
