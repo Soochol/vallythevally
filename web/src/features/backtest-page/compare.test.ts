@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { BacktestMetrics } from "../../api/generated/BacktestMetrics";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
-import { alignEquity, metricRows } from "./compare";
+import { alignEquity, kpiChanges, metricRows } from "./compare";
 
 const METRICS: BacktestMetrics = { startEquity: 1_000, endEquity: 1_200, totalReturn: 0.2, cagr: 0.1, maxDrawdown: 0.2, sharpe: 1, sortino: 1.5, trades: 100, openTrades: 0, winRate: 0.5, payoffRatio: 1.2, profitFactor: 1.3, averageBarsHeld: 5, calmar: 0.5, volatility: 0.2, exposure: 0.6, turnover: 4, positions: 90, positionWinRate: 0.45, expectancy: 2, averageReturn: 0.01, sqn: 1.1, averageWin: 10, averageLoss: 6, bestTrade: 0.3, worstTrade: -0.1, maxConsecutiveLosses: 4, longestDrawdownBars: 30, recoveryBars: 12, monthlyWinRate: 0.6 };
 
@@ -27,4 +27,13 @@ test("지표 차이 표는 A·B 값과 B − A를 보이고 MDD는 작을수록,
   expect(by.trades).toMatchObject({ a: "90", b: "1,340", diff: "+1,250", verdict: null });
   expect(by.expectancy).toMatchObject({ a: "2원", b: "2원", diff: "±0원", verdict: null });
   expect(rows.map((row) => row.label)).toEqual(["총수익률", "CAGR", "MDD", "샤프", "소르티노", "Calmar", "연 변동성", "승률", "손익비", "수익 팩터", "기대값", "거래 수"]);
+});
+
+test("조절기로 바뀐 KPI는 화면에 보이는 값 기준 화살표와 좋아졌는지를 낸다", () => {
+  const before = { ...METRICS };
+  const after = { ...METRICS, totalReturn: 0.25, maxDrawdown: 0.22 };
+  const changes = kpiChanges(before, after);
+  expect(changes.get("total")).toEqual({ text: "▲ +5.0%p", verdict: "better" });
+  expect(changes.get("mdd")).toEqual({ text: "▼ −2.0%p", verdict: "worse" });
+  expect(changes.has("sharpe")).toBe(false);
 });

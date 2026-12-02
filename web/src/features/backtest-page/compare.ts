@@ -154,6 +154,25 @@ export function kpis(m: BacktestMetrics): Kpi[] {
   });
 }
 
+export interface KpiChange {
+  text: string;
+  verdict: "better" | "worse" | null;
+}
+
+export function kpiChanges(before: BacktestMetrics, after: BacktestMetrics): Map<MetricKey, KpiChange> {
+  const changes = new Map<MetricKey, KpiChange>();
+  for (const key of KPI_KEYS) {
+    const metric = metricOf(key);
+    const x = metric.read(before);
+    const y = metric.read(after);
+    if (!finite(x) || !finite(y) || Math.abs(y - x) < 1e-12) continue;
+    const verdict = metric.better === null ? null : (metric.better === "higher") === y > x ? "better" : "worse";
+    const shownRise = key === "mdd" ? y < x : y > x;
+    changes.set(key, { text: `${shownRise ? "▲" : "▼"} ${difference(metric.kind, key, x, y)}`, verdict });
+  }
+  return changes;
+}
+
 export function metricRows(a: BacktestMetrics, b: BacktestMetrics): Row[] {
   return COMPARED.map((key) => {
     const metric = metricOf(key);

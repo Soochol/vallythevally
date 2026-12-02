@@ -148,3 +148,50 @@ export function periodIn(located: Located | null): PeriodCode | null {
   const text = located.source.slice(located.period.start + 1, located.period.end - 1);
   return PERIODS.some((p) => p.code === text) ? (text as PeriodCode) : null;
 }
+
+const START_ARG = /(,\s*)?\bstart\s*=\s*"([^"]*)"(\s*,\s*)?/;
+
+function startArg(located: Located): { match: RegExpExecArray; at: number } | null {
+  if (!located.strategy) return null;
+  const inside = located.source.slice(located.strategy.start, located.strategy.end);
+  const match = START_ARG.exec(inside);
+  return match ? { match, at: located.strategy.start + match.index } : null;
+}
+
+export function startIn(located: Located | null): string | null {
+  return located ? (startArg(located)?.match[2] ?? null) : null;
+}
+
+export function setStart(located: Located, date: string | null): Located {
+  const found = startArg(located);
+  const resize = (next: Located, delta: number): Located => (located.strategy ? { ...next, strategy: { start: located.strategy.start, end: located.strategy.end + delta } } : next);
+  if (found) {
+    const [whole, before = "", , after = ""] = found.match;
+    const text = date === null ? (before && after ? ", " : "") : `${before}start="${date}"${after}`;
+    const next = applyEdit(located, { start: found.at, end: found.at + whole.length }, text);
+    return resize(next, text.length - whole.length);
+  }
+  if (date === null) return located;
+  if (!located.strategy) {
+    const line = `strategy("내 전략", start="${date}")\n`;
+    const next = applyEdit(located, { start: 0, end: 0 }, line);
+    return { ...next, strategy: { start: 0, end: line.length - 1 } };
+  }
+  const close = located.strategy.end - 1;
+  const inserted = `, start="${date}"`;
+  return { ...resize(applyEdit(located, { start: close, end: close }, inserted), inserted.length), period: located.period };
+}
+
+export const SPANS: ReadonlyArray<{ years: number | null; label: string }> = [
+  { years: null, label: "전체" },
+  { years: 10, label: "10년" },
+  { years: 5, label: "5년" },
+  { years: 3, label: "3년" },
+  { years: 1, label: "1년" },
+];
+
+export function startFor(years: number | null, today: string): string | null {
+  if (years === null) return null;
+  const monthDay = today.slice(4, 10) === "-02-29" ? "-02-28" : today.slice(4, 10);
+  return `${Number(today.slice(0, 4)) - years}${monthDay}`;
+}

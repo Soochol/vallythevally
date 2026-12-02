@@ -30,21 +30,37 @@ function newSession(): string {
   }
 }
 
-export function useBacktestRun(source: string, enabled = true): RunState & { adopt: (located: Located) => void; runNow: () => void; pending: boolean } {
+export interface BacktestRun extends RunState {
+  adopt: (located: Located) => void;
+  runNow: () => void;
+  cancel: () => void;
+  pending: boolean;
+  cancelled: boolean;
+  startedAt: number | null;
+}
+
+export function useBacktestRun(source: string, enabled = true, auto = true): BacktestRun {
   const session = useMemo(newSession, []);
   const [state, setState] = useState<RunState>(INITIAL);
   const [nudge, setNudge] = useState(0);
   const sequence = useRef(0);
   const nudged = useRef(0);
+  const current = useRef<AbortController | null>(null);
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [cancelled, setCancelled] = useState(false);
 
   useEffect(() => {
     const ticket = ++sequence.current;
     if (!enabled) return;
-    const controller = new AbortController();
     const now = nudge !== nudged.current;
     nudged.current = nudge;
+    if (!auto && !now) return;
+    const controller = new AbortController();
+    current.current = controller;
     const timer = window.setTimeout(() => {
       setState((s) => ({ ...s, phase: "running" }));
+      setCancelled(false);
+      setStartedAt(performance.now());
       runBacktest({ source, params: [], session }, controller.signal)
         .then((response) => {
           if (ticket !== sequence.current) return;
@@ -64,9 +80,15 @@ export function useBacktestRun(source: string, enabled = true): RunState & { ado
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [source, session, enabled, nudge]);
+  }, [source, session, enabled, nudge, auto]);
 
   const adopt = (located: Located) => setState((s) => ({ ...s, located }));
   const runNow = () => setNudge((n) => n + 1);
-  return { ...state, adopt, runNow, pending: enabled && (state.phase === "running" || state.settledFor !== source) };
+  const cancel = () => {
+    sequence.current += 1;
+    current.current?.abort();
+    setCancelled(true);
+    setState((s) => (s.phase === "running" ? { ...s, phase: s.result ? "done" : "idle" } : s));
+  };
+  return { ...state, adopt, runNow, cancel, startedAt, cancelled, pending: enabled && (state.phase === "running" || state.settledFor !== source) };
 }

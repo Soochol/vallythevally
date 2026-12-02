@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { highlightLine, locate, offsetAt, periodIn, setParamValue, setPeriod } from "./codeText";
+import { highlightLine, locate, offsetAt, periodIn, setParamValue, setPeriod, setStart, startFor, startIn } from "./codeText";
 
 const SOURCE = `strategy("가나", period="1D")
 n = param(20, 5, 60, step=5, label="길이")
@@ -60,5 +60,22 @@ describe("코드 글자", () => {
     expect([kind("buy"), kind("rsi"), kind("14"), kind("and"), kind("x")]).toEqual(["strategy", "builtin", "number", "keyword", "plain"]);
     expect(tokens.at(-1)).toEqual({ kind: "comment", text: '# 메모 "x"' });
     expect(highlightLine('label="5일선"').map((t) => t.kind)).toEqual(["plain", "plain", "string"]);
+  });
+
+  it("시작일은 있으면 바꾸고, 없으면 strategy 끝에 넣고, 전체로 두면 다른 인자를 남긴 채 지운다", () => {
+    const from = setStart(located(), "2020-01-02");
+    expect(from.source.split("\n")[0]).toBe('strategy("가나", period="1D", start="2020-01-02")');
+    expect(startIn(from)).toBe("2020-01-02");
+    expect(setPeriod(from, "1W").source.split("\n")[0]).toBe('strategy("가나", period="1W", start="2020-01-02")');
+    const moved = setStart(from, "2023-05-01");
+    expect(moved.source.split("\n")[0]).toBe('strategy("가나", period="1D", start="2023-05-01")');
+    const whole = setStart(moved, null);
+    expect(whole.source).toBe(SOURCE);
+    expect(startIn(whole)).toBeNull();
+    const middle = setStart(locate('strategy("x", start="2020-01-02", capital=1000)\nbuy(when=close > open)\n', { params: [], strategy: { line: 1, col: 1, endLine: 1, endCol: 48 }, period: null }), null);
+    expect(middle.source.split("\n")[0]).toBe('strategy("x", capital=1000)');
+    expect(startFor(5, "2026-12-02")).toBe("2021-12-02");
+    expect(startFor(3, "2028-02-29")).toBe("2025-02-28");
+    expect(startFor(null, "2026-12-02")).toBeNull();
   });
 });
