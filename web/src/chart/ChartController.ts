@@ -244,6 +244,7 @@ export class ChartController {
   private hoverIndex: number | null = null;
   private pendingBase: "full" | number | null = "full";
   private readonly pendingLegendSources = new Set<"indicators" | "compare">(["indicators", "compare"]);
+  private readonly viewportListeners = new Set<() => void>();
   private legendLeftT: UnixSeconds | null = null;
   private ready: ReadyStatus | null = null;
   private settingData = false;
@@ -463,9 +464,13 @@ export class ChartController {
       if (this.feed.activeDate !== null) this.renderBadge();
       this.compare.coverFrom(this.leftT());
       if (this.view?.settings.compare.length) this.renderLegend();
+      this.notifyViewport();
       this.scheduleFrame();
     });
-    this.chart.timeScale().subscribeSizeChange(() => this.scheduleFrame());
+    this.chart.timeScale().subscribeSizeChange(() => {
+      this.notifyViewport();
+      this.scheduleFrame();
+    });
     // 캔버스 글자는 글꼴을 다 받은 뒤 다시 그려야 Pretendard로 보인다.
     void document.fonts?.ready.then(() => {
       if (!this.disposed) {
@@ -975,6 +980,65 @@ export class ChartController {
     for (const listener of this.drawingTargetListeners) listener();
   }
 
+  private notifyViewport(): void {
+    for (const listener of this.viewportListeners) listener();
+  }
+
+  subscribeViewport(listener: () => void): () => void {
+    this.viewportListeners.add(listener);
+    return () => {
+      this.viewportListeners.delete(listener);
+    };
+  }
+
+  barsSnapshot(): readonly Bar[] {
+    return this.bars;
+  }
+
+  hasOlderBars(): boolean {
+    return this.history?.nextBefore !== null && this.history?.nextBefore !== undefined;
+  }
+
+  pricePaneBounds(): { readonly top: number; readonly height: number } {
+    return this.paneBounds()[0] ?? { top: 0, height: this.el.clientHeight };
+  }
+
+  logicalIndexAtX(localX: number): number | null {
+    if (this.bars.length === 0) return null;
+    const logical = this.chart.timeScale().coordinateToLogical(localX);
+    if (logical === null || !Number.isFinite(logical)) return null;
+    return Math.max(0, Math.min(this.bars.length - 1, Math.round(logical)));
+  }
+
+  xForLogicalIndex(index: number): number | null {
+    const coord = this.chart.timeScale().logicalToCoordinate(index as unknown as Parameters<ReturnType<IChartApi["timeScale"]>["logicalToCoordinate"]>[0]);
+    return coord !== null && Number.isFinite(coord) ? coord : null;
+  }
+
+  barSpacing(): number {
+    const spacing = this.chart.timeScale().options().barSpacing;
+    return Number.isFinite(spacing) && spacing > 0 ? spacing : 8;
+  }
+
+  focusDateRange(startDate: KstDate, endDate: KstDate, rightPadBars: number): boolean {
+    if (this.bars.length === 0) return false;
+    let startIdx = -1;
+    let endIdx = -1;
+    for (let i = 0; i < this.bars.length; i += 1) {
+      const d = kstDateOf(this.bars[i]!.t);
+      if (startIdx === -1 && d >= startDate) startIdx = i;
+      if (d <= endDate) endIdx = i;
+    }
+    if (endIdx < 0) return false;
+    const clampedStart = startIdx >= 0 && startIdx <= endIdx ? startIdx : Math.max(0, endIdx - 4);
+    const span = Math.max(55, (endIdx - clampedStart + 1) + rightPadBars + 32);
+    const to = endIdx + rightPadBars + 2;
+    const from = to - span;
+    this.chart.timeScale().setVisibleLogicalRange({ from, to });
+    this.notifyViewport();
+    return true;
+  }
+
   private priceDrawingTarget(bounds?: PaneBounds): DrawingTarget {
     return {
       key: "price",
@@ -1208,6 +1272,7 @@ export class ChartController {
     setMainData(this.main, bars);
     this.compare.realign(bars);
     this.exposeBarsToE2e();
+    this.notifyViewport();
   }
 
   private exposeBarsToE2e(): void {

@@ -842,7 +842,159 @@
   .sim-btn-ghost,
   .sim-btn-subtle,
   .sim-btn-primary,
-  .sim-row {
+  .sim-row,
+  .sim-onboarding-anim {
     transition: none;
+    animation: none;
+  }
+}
+
+.sim-head-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  margin-right: var(--s1);
+}
+
+.sim-head-btn {
+  display: inline-flex;
+  align-items: center;
+  height: var(--ctl-xs);
+  padding: 0 var(--s2);
+  border-radius: var(--r-s);
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sim-head-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.sim-head-btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.sim-chart-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-chart-panel);
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.sim-chart-overlay-selecting {
+  cursor: crosshair;
+}
+
+.sim-sel-box {
+  position: absolute;
+  border: 1.5px solid var(--accent);
+  background: var(--accent-soft);
+  border-radius: var(--r-s);
+  pointer-events: auto;
+  cursor: grab;
+  user-select: none;
+}
+
+.sim-sel-box:active {
+  cursor: grabbing;
+}
+
+.sim-sel-box-clamped {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.sim-sel-tag {
+  position: absolute;
+  top: var(--s2);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px var(--s2);
+  border-radius: var(--r-pill);
+  background: var(--glass-solid);
+  border: 1px solid var(--line-strong);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: var(--shadow-s);
+}
+
+.sim-sel-tag-clamped {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.sim-sel-handle {
+  position: absolute;
+  top: 50%;
+  width: 8px;
+  height: 28px;
+  transform: translateY(-50%);
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  border: 1px solid var(--accent-ink);
+  cursor: ew-resize;
+  pointer-events: auto;
+  box-shadow: var(--shadow-s);
+}
+
+.sim-sel-handle-left {
+  left: -5px;
+}
+
+.sim-sel-handle-right {
+  right: -5px;
+}
+
+.sim-onboarding-pill {
+  position: absolute;
+  left: 50%;
+  bottom: var(--s5);
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r-pill);
+  background: var(--glass);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--line-strong);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+  box-shadow: var(--shadow-s);
+  pointer-events: none;
+}
+
+.sim-onboarding-anim {
+  width: 14px;
+  height: 10px;
+  border: 1px solid var(--accent);
+  border-radius: var(--r-s);
+  background: var(--accent-soft);
+  animation: sim-fill-pulse 1.8s var(--ease) infinite;
+}
+
+@keyframes sim-fill-pulse {
+  0%, 100% {
+    transform: scaleX(0.4);
+    opacity: 0.6;
+  }
+  50% {
+    transform: scaleX(1);
+    opacity: 1;
   }
 }

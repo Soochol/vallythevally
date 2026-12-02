@@ -7,6 +7,7 @@ import { useCell } from "../../stores/layout";
 import { isChartSettingsModified } from "../chart-settings/ChartSettingsDialog";
 import { MoreIcon } from "../icons";
 import { Popover } from "../overlay/Popover";
+import { SimilarChartHeadTools } from "../similar/SimilarChartHeadTools";
 import { CellJumpCalendar, ChartJumpChip } from "./ChartJumpChip";
 import { ChartSettingsButton } from "./ChartSettingsButton";
 
@@ -40,6 +41,7 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
   if (!folded && open) setOpen(false);
   const tools = (
     <>
+      <SimilarChartHeadTools cellId={cellId} variant={variant} />
       <ChartJumpChip cellId={cellId} variant={variant} />
       <ChartSettingsButton cellId={cellId} variant={variant} />
     </>
