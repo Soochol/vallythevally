@@ -15,7 +15,9 @@ import type { SimilarWindowFilters } from "../api/generated/SimilarWindowFilters
 import { ApiRequestError } from "../api/http";
 import { searchSimilarPatterns } from "../api/similarPatterns";
 import { caseKeyOf, DEFAULT_SIMILAR_FILTERS, type CaseKey } from "../features/similar/explain";
+import { isSimilarWindowFilters } from "../features/similar/similarShape";
 import type { WindowId } from "../layout/kinds";
+import { isRecord } from "../lib/shape";
 import { useLayoutStore } from "./layout";
 
 export type SimilarSort = "score" | "recent";
@@ -187,25 +189,67 @@ interface PersistedMirror {
   }>;
 }
 
-function hydrateFromSessionStorage(): Record<WindowId, SimilarWindowEntry> {
-  if (typeof window === "undefined") return {};
+function cancelInFlight(winId: WindowId): number {
+  controllers.get(winId)?.abort();
+  controllers.delete(winId);
+  const next = (requestSeq.get(winId) ?? 0) + 1;
+  requestSeq.set(winId, next);
+  return next;
+}
+
+function isValidSearchSession(v: unknown): v is SearchSession {
+  if (!isRecord(v)) return false;
+  if (typeof v.id !== "string" || !isRecord(v.reference)) return false;
+  if (!isRecord(v.reference.frame) || !Array.isArray(v.reference.features) || !Array.isArray(v.reference.bars)) return false;
+  if (typeof v.reference.barCount !== "number" || !Number.isFinite(v.reference.barCount)) return false;
+  if (!isSimilarWindowFilters(v.filters)) return false;
+  if (!Array.isArray(v.matches) || !Array.isArray(v.bookmarks) || !Array.isArray(v.savedExtras)) return false;
+  if (!isRecord(v.extraMeta) || !isRecord(v.scanned)) return false;
+  if (v.sort !== "score" && v.sort !== "recent") return false;
+  if (typeof v.starredOnly !== "boolean" || typeof v.scrollTop !== "number") return false;
+  return true;
+}
+
+function isValidSimilarNav(v: unknown): v is SimilarNav {
+  if (!isRecord(v) || typeof v.kind !== "string") return false;
+  if (v.kind === "ref") return true;
+  if (v.kind === "case") return typeof v.key === "string" && typeof v.cellId === "string";
+  if (v.kind === "free") return typeof v.cellId === "string" && (v.resume === null || (isRecord(v.resume) && (v.resume.kind === "ref" || (v.resume.kind === "case" && typeof v.resume.key === "string"))));
+  return false;
+}
+
+export function parsePersistedMirror(raw: string | null): Record<WindowId, SimilarWindowEntry> {
+  if (!raw) return {};
   try {
-    const raw = window.sessionStorage.getItem(SESSION_STORAGE_KEY);
-    if (!raw) return {};
     const parsed = JSON.parse(raw) as Partial<PersistedMirror>;
-    if (!parsed || typeof parsed !== "object" || !parsed.windows || typeof parsed.windows !== "object") return {};
+    if (!parsed || typeof parsed !== "object" || !isRecord(parsed.windows)) return {};
     const result: Record<WindowId, SimilarWindowEntry> = {};
     for (const [id, entry] of Object.entries(parsed.windows)) {
-      if (!entry || typeof entry !== "object") continue;
+      if (!isRecord(entry)) continue;
+      const session = isValidSearchSession(entry.session) ? entry.session : null;
+      const history = Array.isArray(entry.history)
+        ? entry.history.filter(isValidSearchSession).slice(0, MAX_HISTORY)
+        : [];
+      const nav = isValidSimilarNav(entry.nav) ? entry.nav : { kind: "ref" as const };
+      if (session === null && history.length === 0) continue;
       result[id as WindowId] = {
-        session: entry.session ?? null,
-        history: Array.isArray(entry.history) ? entry.history.slice(0, MAX_HISTORY) : [],
-        nav: entry.nav && typeof entry.nav === "object" ? entry.nav : { kind: "ref" },
+        session,
+        history,
+        nav: session ? nav : { kind: "ref" as const },
         status: "idle",
         error: null,
       };
     }
     return result;
+  } catch {
+    return {};
+  }
+}
+
+function hydrateFromSessionStorage(): Record<WindowId, SimilarWindowEntry> {
+  if (typeof window === "undefined") return {};
+  try {
+    return parsePersistedMirror(window.sessionStorage.getItem(SESSION_STORAGE_KEY));
   } catch {
     return {};
   }
@@ -319,11 +363,9 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
     filters: SimilarWindowFilters,
     onResult: (prev: SimilarWindowEntry, res: Awaited<ReturnType<typeof searchSimilarPatterns>>) => { session: SearchSession; history: readonly SearchSession[] },
   ): Promise<SearchSession | null> => {
-    controllers.get(winId)?.abort();
+    const seq = cancelInFlight(winId);
     const controller = new AbortController();
     controllers.set(winId, controller);
-    const seq = (requestSeq.get(winId) ?? 0) + 1;
-    requestSeq.set(winId, seq);
 
     commit(winId, (prev) => ({ ...prev, status: "loading", error: null }));
 
@@ -332,7 +374,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
         { ref: referenceInput, filters, session: winId },
         controller.signal,
       );
-      if (requestSeq.get(winId) !== seq) return null;
+      if (controller.signal.aborted || requestSeq.get(winId) !== seq) return null;
       let created: SearchSession | null = null;
       commit(winId, (prev) => {
         const { session, history } = onResult(prev, res);
@@ -353,7 +395,10 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
       return created;
     } catch (err) {
       if (controller.signal.aborted || requestSeq.get(winId) !== seq) return null;
-      if (err instanceof ApiRequestError && err.code === "conflict") return null;
+      if (err instanceof ApiRequestError && err.code === "conflict") {
+        commit(winId, (prev) => ({ ...prev, status: "idle" }));
+        return null;
+      }
       const message = err instanceof Error ? err.message : "유사 패턴을 찾지 못했습니다";
       commit(winId, (prev) => ({ ...prev, status: "error", error: message }));
       return null;
@@ -437,15 +482,27 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
         const bookmarkSet = new Set<CaseKey>(bookmarks);
         const extraMeta: Record<CaseKey, SavedExtraMeta> = {};
         const savedExtras: PatternMatchItem[] = [];
-        for (const item of opts.savedSnapshot ?? []) {
-          const key = caseKeyOf(item.code, item.end);
-          if (bookmarkSet.has(key) && !newKeys.has(key)) {
-            savedExtras.push(snapshotItemToMatch(item));
-            extraMeta[key] = { lastBarLabel: item.lastBarLabel, miniBars: item.miniBars };
+        if (opts.savedSnapshot) {
+          for (const item of opts.savedSnapshot) {
+            const key = caseKeyOf(item.code, item.end);
+            if (bookmarkSet.has(key) && !newKeys.has(key)) {
+              savedExtras.push(snapshotItemToMatch(item));
+              extraMeta[key] = { lastBarLabel: item.lastBarLabel, miniBars: item.miniBars };
+            }
+          }
+        } else if (refine && prior) {
+          for (const item of prior.savedExtras) {
+            const key = caseKeyOf(item.code, item.end);
+            if (bookmarkSet.has(key) && !newKeys.has(key)) {
+              savedExtras.push(item);
+              const meta = prior.extraMeta[key];
+              if (meta) extraMeta[key] = meta;
+            }
           }
         }
         const libId = opts.libId !== undefined ? opts.libId : refine && prior ? prior.libId : null;
         const libName = opts.libName !== undefined ? opts.libName : refine && prior ? prior.libName : null;
+        const newAfterDay = opts.newAfterDay !== undefined ? opts.newAfterDay : refine && prior ? prior.newAfterDay : null;
         const session: SearchSession = {
           id: refine && prior ? prior.id : nextSessionId(),
           reference,
@@ -466,7 +523,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
           libName,
           dirty: refine && prior ? prior.libId !== null : false,
           snapshotOf: null,
-          newAfterDay: opts.newAfterDay ?? null,
+          newAfterDay,
           savedExtras,
           extraMeta,
         };
@@ -475,8 +532,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
     },
 
     loadSavedPattern: (winId, pattern) => {
-      controllers.get(winId)?.abort();
-      requestSeq.set(winId, (requestSeq.get(winId) ?? 0) + 1);
+      cancelInFlight(winId);
       const extraMeta: Record<CaseKey, SavedExtraMeta> = {};
       const matches: PatternMatchItem[] = pattern.snapshot.map((item) => {
         const key = caseKeyOf(item.code, item.end);
@@ -553,6 +609,17 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
       const session = entry.session;
       if (!session) return null;
       const nextFilters: SimilarWindowFilters = { ...session.filters, ...patch };
+      commit(winId, (prev) => {
+        if (!prev.session) return prev;
+        return {
+          ...prev,
+          session: {
+            ...prev.session,
+            filters: nextFilters,
+            dirty: prev.session.libId !== null ? true : prev.session.dirty,
+          },
+        };
+      });
       const ref = session.reference;
       if (session.libId !== null || !ref.code || !ref.start || !ref.end) {
         return get().searchByFeatures(
@@ -642,6 +709,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
 
     swapWithPreviousHistory: (winId) => {
       let restored: SearchSession | null = null;
+      cancelInFlight(winId);
       commit(winId, (prev) => {
         if (prev.history.length === 0) return prev;
         const [first, ...rest] = prev.history;
@@ -662,6 +730,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
 
     restoreHistoryAt: (winId, index) => {
       let restored: SearchSession | null = null;
+      cancelInFlight(winId);
       commit(winId, (prev) => {
         const picked = prev.history[index];
         if (!picked) return prev;
@@ -736,8 +805,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
     },
 
     clearWindow: (winId) => {
-      controllers.get(winId)?.abort();
-      controllers.delete(winId);
+      cancelInFlight(winId);
       set((s) => {
         if (!(winId in s.windows)) return s;
         const windows = { ...s.windows };

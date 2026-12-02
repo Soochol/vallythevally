@@ -26,8 +26,9 @@ interface SimilarMatchListProps {
 }
 
 function ScoreGauge({ score }: { score: number }) {
-  const rounded = Math.round(score);
-  const clamped = Math.max(50, Math.min(100, score));
+  const safe = Number.isFinite(score) ? score : 0;
+  const rounded = Math.round(safe);
+  const clamped = Math.max(50, Math.min(100, safe));
   const ratio = (clamped - 50) / 50;
   const r = 15;
   const circ = 2 * Math.PI * r;

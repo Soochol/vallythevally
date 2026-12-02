@@ -108,4 +108,17 @@ describe("similar explain", () => {
     expect(mini).toHaveLength(sampleRef.bars.length);
     expect(mini[sampleRef.coreStartIndex]?.o).toBe(0);
   });
+
+  it("guards NaN, Infinity, and out-of-bounds coreStartIndex cleanly", () => {
+    expect(describeFlow(sampleRef.bars, -1)).not.toBe("");
+    expect(describeFlow(sampleRef.bars, Number.NaN)).not.toBe("");
+    expect(describeBar(makeBar({ open: 10_000, close: 15_000, high: 15_000, low: 10_000, ma20: 5_000, atr20: Number.POSITIVE_INFINITY }), null)).not.toContain("도지");
+    const nanMatch: PatternMatchItem = {
+      ...sampleMatch,
+      dirMismatches: 1,
+      bars: [],
+      components: { body: Number.NaN, tail: 89, gap: 76, maPosition: null, volume: null },
+    };
+    expect(buildOneLineReason(sampleRef, nanMatch, DEFAULT_SIMILAR_FILTERS)).toBe("꼬리 길이 89% 일치 · 둘 다 정배열");
+  });
 });

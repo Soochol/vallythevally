@@ -112,7 +112,7 @@
   --cmp-1: #965300; --cmp-2: #9E2B6B; --cmp-3: #0F6C80;
   --link-a: #4338B0; --link-b: #0A6D80; --link-c: #B82975;
   --link-d: #A84E0E; --link-e: #576321; --link-f: #8C4A47; --link-g: #0B7062; --link-h: #6E5B3A; --link-i: #335E75; --link-j: #85385A;
-  --draw: #330000; --case: var(--link-d); --case-soft: color-mix(in srgb, var(--link-d) 12%, transparent); --cloud-up: rgba(182, 30, 49, 0.10); --cloud-down: rgba(20, 83, 189, 0.10);
+  --draw: #330000; --case: #8C3C00; --case-soft: color-mix(in srgb, #8C3C00 12%, transparent); --cloud-up: rgba(182, 30, 49, 0.10); --cloud-down: rgba(20, 83, 189, 0.10);
   --shadow: 0 0 0 1px rgba(20, 20, 18, 0.16), 0 18px 44px rgba(20, 20, 18, 0.14); --scrim: rgba(20, 20, 18, 0.38);
   --shadow-s: 0 0 0 1px rgba(20, 20, 18, 0.14), 0 4px 12px rgba(20, 20, 18, 0.10); --scrim-nested: rgba(20, 20, 18, 0.25);
   --glass: rgba(244, 242, 237, 0.88); --glass-solid: #ECEAE3; --glass-blur: blur(16px);

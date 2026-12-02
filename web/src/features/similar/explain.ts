@@ -118,10 +118,18 @@ function maEventForBar(bar: PatternBar, atr: number): string | null {
   return null;
 }
 
+export function clampCoreIndex(raw: number, length: number): number {
+  if (length <= 0 || !Number.isFinite(raw)) return 0;
+  return Math.max(0, Math.min(length - 1, Math.trunc(raw)));
+}
+
 export function describeBar(bar: PatternBar, prevClose: number | null): string {
-  const atr = bar.atr20 && bar.atr20 > 0 ? bar.atr20 : Math.max(bar.high - bar.low, Math.abs(bar.close) * 0.015, 1);
+  const validAtr = bar.atr20 !== null && Number.isFinite(bar.atr20) && bar.atr20 > 0 ? bar.atr20 : null;
+  const rawSpan = Number.isFinite(bar.high - bar.low) ? Math.abs(bar.high - bar.low) : 0;
+  const fallbackClose = Number.isFinite(bar.close) ? Math.abs(bar.close) * 0.015 : 1;
+  const atr = validAtr ?? Math.max(rawSpan, fallbackClose, 1);
   const parts: string[] = [];
-  if (prevClose !== null) {
+  if (prevClose !== null && Number.isFinite(prevClose) && Number.isFinite(bar.open)) {
     const gap = (bar.open - prevClose) / atr;
     if (gap >= 0.45) parts.push("갭상승");
     else if (gap <= -0.45) parts.push("갭하락");
@@ -130,7 +138,7 @@ export function describeBar(bar: PatternBar, prevClose: number | null): string {
   if (maEvent !== null) parts.push(maEvent);
 
   const body = bar.close - bar.open;
-  const bodyRatio = Math.abs(body) / atr;
+  const bodyRatio = Number.isFinite(body) ? Math.abs(body) / atr : 0;
   if (bodyRatio < 0.12) {
     parts.push("도지");
     return parts.join(" ");
@@ -146,12 +154,13 @@ export function stripSizeModifier(phrase: string): string {
 }
 
 export function describeFlow(bars: readonly PatternBar[], coreStartIndex: number): string {
-  const core = bars.slice(coreStartIndex);
-  if (core.length === 0) return "";
-  const tailCount = Math.min(3, core.length);
-  const startOffset = coreStartIndex + core.length - tailCount;
+  if (bars.length === 0) return "";
+  const start = clampCoreIndex(coreStartIndex, bars.length);
+  const coreLen = bars.length - start;
+  const tailCount = Math.min(3, coreLen);
+  const startOffset = start + coreLen - tailCount;
   const phrases: string[] = [];
-  for (let i = startOffset; i < coreStartIndex + core.length; i += 1) {
+  for (let i = startOffset; i < bars.length; i += 1) {
     const bar = bars[i];
     if (!bar) continue;
     const prev = i > 0 ? bars[i - 1] ?? null : null;
@@ -196,11 +205,14 @@ export function buildOneLineReason(
       ["꼬리 길이", match.components.tail],
       ["시가 갭", match.components.gap],
     ];
-    let best = candidates[0]!;
-    for (const item of candidates) {
-      if (item[1] > best[1]) best = item;
+    const valid = candidates.filter((item) => Number.isFinite(item[1]));
+    if (valid.length > 0) {
+      let best = valid[0]!;
+      for (const item of valid) {
+        if (item[1] > best[1]) best = item;
+      }
+      pieces.push(`${best[0]} ${Math.round(best[1])}% 일치`);
     }
-    pieces.push(`${best[0]} ${Math.round(best[1])}% 일치`);
   }
 
   if (match.dirMismatches === 0 && ref.features.length > 0) {
@@ -275,11 +287,15 @@ export function relaxationActions(filters: SimilarWindowFilters): RelaxationOpti
 
 export function toMiniBars(bars: readonly PatternBar[], coreStartIndex: number): SavedMiniBar[] {
   if (bars.length === 0) return [];
-  const anchorBar = bars[coreStartIndex] ?? bars[0]!;
-  const anchor = anchorBar.open;
-  const atrSum = bars.reduce((acc, b) => acc + (b.atr20 && b.atr20 > 0 ? b.atr20 : Math.max(b.high - b.low, 1)), 0);
+  const start = clampCoreIndex(coreStartIndex, bars.length);
+  const anchorBar = bars[start]!;
+  const anchor = Number.isFinite(anchorBar.open) ? anchorBar.open : 0;
+  const atrSum = bars.reduce((acc, b) => {
+    const v = b.atr20 !== null && Number.isFinite(b.atr20) && b.atr20 > 0 ? b.atr20 : Math.max(Math.abs(b.high - b.low), 1);
+    return acc + (Number.isFinite(v) ? v : 1);
+  }, 0);
   const atr = atrSum / bars.length || 1;
-  const round2 = (v: number) => Math.round(v * 100) / 100;
+  const round2 = (v: number) => (Number.isFinite(v) ? Math.round(v * 100) / 100 : 0);
   return bars.map((b) => ({
     o: round2((b.open - anchor) / atr),
     h: round2((b.high - anchor) / atr),

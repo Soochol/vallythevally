@@ -1,5 +1,6 @@
 import type { PatternBar } from "../../api/generated/PatternBar";
 import type { SavedMiniBar } from "../../api/generated/SavedMiniBar";
+import { clampCoreIndex } from "./explain";
 
 interface CandlePoint {
   readonly o: number;
@@ -15,23 +16,34 @@ export interface EqualAtrScale {
   readonly max: number;
 }
 
+function finiteOrNull(v: number | null): number | null {
+  return v !== null && Number.isFinite(v) ? v : null;
+}
+
 function normalizeBars(bars: readonly PatternBar[], coreStartIndex: number): CandlePoint[] {
-  if (bars.length === 0) return [];
-  const anchor = (bars[coreStartIndex] ?? bars[0]!).open;
-  const atrSum = bars.reduce((acc, b) => acc + (b.atr20 && b.atr20 > 0 ? b.atr20 : Math.max(b.high - b.low, 1)), 0);
-  const atr = atrSum / bars.length || 1;
-  return bars.map((b) => ({
+  const valid = bars.filter((b) => Number.isFinite(b.open) && Number.isFinite(b.high) && Number.isFinite(b.low) && Number.isFinite(b.close));
+  if (valid.length === 0) return [];
+  const start = clampCoreIndex(coreStartIndex, valid.length);
+  const anchor = valid[start]!.open;
+  const atrSum = valid.reduce((acc, b) => {
+    const a = b.atr20 !== null && Number.isFinite(b.atr20) && b.atr20 > 0 ? b.atr20 : Math.max(Math.abs(b.high - b.low), 1);
+    return acc + (Number.isFinite(a) ? a : 1);
+  }, 0);
+  const atr = atrSum / valid.length || 1;
+  return valid.map((b) => ({
     o: (b.open - anchor) / atr,
     h: (b.high - anchor) / atr,
     l: (b.low - anchor) / atr,
     c: (b.close - anchor) / atr,
-    ma5: b.ma5 !== null ? (b.ma5 - anchor) / atr : null,
-    ma20: b.ma20 !== null ? (b.ma20 - anchor) / atr : null,
+    ma5: finiteOrNull(b.ma5) !== null ? (b.ma5! - anchor) / atr : null,
+    ma20: finiteOrNull(b.ma20) !== null ? (b.ma20! - anchor) / atr : null,
   }));
 }
 
 function fromMiniBars(bars: readonly SavedMiniBar[]): CandlePoint[] {
-  return bars.map((b) => ({ o: b.o, h: b.h, l: b.l, c: b.c, ma5: null, ma20: null }));
+  return bars
+    .filter((b) => Number.isFinite(b.o) && Number.isFinite(b.h) && Number.isFinite(b.l) && Number.isFinite(b.c))
+    .map((b) => ({ o: b.o, h: b.h, l: b.l, c: b.c, ma5: null, ma20: null }));
 }
 
 export function computeSharedAtrScale(
@@ -51,6 +63,7 @@ export function computeSharedAtrScale(
     min = Math.min(min, p.l, p.ma5 ?? p.l, p.ma20 ?? p.l);
     max = Math.max(max, p.h, p.ma5 ?? p.h, p.ma20 ?? p.h);
   }
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return { min: -1, max: 1 };
   const pad = Math.max((max - min) * 0.12, 0.25);
   return { min: min - pad, max: max + pad };
 }
@@ -109,7 +122,7 @@ export function MiniCandles({
   const yOf = (v: number) => padY + ((max - v) / range) * innerH;
   const xOf = (i: number) => padX + (i + 0.5) * step;
 
-  const clampedCore = Math.max(0, Math.min(points.length - 1, coreStartIndex));
+  const clampedCore = clampCoreIndex(coreStartIndex, points.length);
   const bandX = padX + clampedCore * step;
   const bandW = innerW - clampedCore * step;
   const bandFill = variant === "case" ? "var(--case-soft)" : "var(--accent-soft)";

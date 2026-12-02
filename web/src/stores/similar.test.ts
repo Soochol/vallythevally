@@ -2,10 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PatternBar } from "../api/generated/PatternBar";
 import type { PatternMatchItem } from "../api/generated/PatternMatchItem";
 import type { PatternSimilarResponse } from "../api/generated/PatternSimilarResponse";
+import { ApiRequestError } from "../api/http";
 import * as api from "../api/similarPatterns";
+import { DEFAULT_SIMILAR_FILTERS } from "../features/similar/explain";
 import { windowId } from "../layout/kinds";
 import { DEFAULT_LAYOUT, useLayoutStore } from "./layout";
-import { useSimilarStore, visibleMatchesOf } from "./similar";
+import { parsePersistedMirror, useSimilarStore, visibleMatchesOf } from "./similar";
 
 const bar: PatternBar = {
   date: "2026-10-05",
@@ -130,5 +132,45 @@ describe("similar store", () => {
       resume: { kind: "case", key: "000660@2024-07-31" },
       cellId: chart,
     });
+  });
+
+  it("handles conflict reset, history cancellation, clearWindow race, sequential filter patches, corrupt mirror, and idempotent layout persistence", async () => {
+    const spy = vi.spyOn(api, "searchSimilarPatterns");
+    spy.mockRejectedValueOnce(new ApiRequestError("conflict", "취소됨"));
+    await useSimilarStore.getState().searchByBars(win, { code: "005930", start: "2026-10-01", end: "2026-10-05" });
+    expect(useSimilarStore.getState().windows[win]!.status).toBe("idle");
+
+    spy.mockResolvedValueOnce(makeResponse("005930", "2026-10-05", [makeMatch("000660", "SK하이닉스", "2024-07-31", 86)]));
+    await useSimilarStore.getState().searchByBars(win, { code: "005930", start: "2026-10-01", end: "2026-10-05" });
+    const revAfterFirst = useLayoutStore.getState().revision;
+    useLayoutStore.getState().setWindowSimilar(win, {
+      lastRef: { code: "005930", start: "2026-10-01", end: "2026-10-05" },
+      filters: DEFAULT_SIMILAR_FILTERS,
+    });
+    expect(useLayoutStore.getState().revision).toBe(revAfterFirst);
+
+    let resolveFirst!: (v: PatternSimilarResponse) => void;
+    let resolveSecond!: (v: PatternSimilarResponse) => void;
+    spy.mockImplementationOnce(() => new Promise((r) => { resolveFirst = r; }));
+    spy.mockImplementationOnce(() => new Promise((r) => { resolveSecond = r; }));
+
+    const p1 = useSimilarStore.getState().updateFilters(win, { dtw: true });
+    const p2 = useSimilarStore.getState().updateFilters(win, { align: false });
+    expect(spy.mock.calls.at(-1)?.[0].filters).toMatchObject({ dtw: true, align: false });
+    resolveFirst(makeResponse("005930", "2026-10-05", []));
+    resolveSecond(makeResponse("005930", "2026-10-05", []));
+    await Promise.all([p1, p2]);
+    expect(useSimilarStore.getState().windows[win]!.session!.filters).toMatchObject({ dtw: true, align: false });
+
+    let resolveLate!: (v: PatternSimilarResponse) => void;
+    spy.mockImplementationOnce(() => new Promise((r) => { resolveLate = r; }));
+    const late = useSimilarStore.getState().searchByBars(win, { code: "000660", start: "2026-10-01", end: "2026-10-05" });
+    useSimilarStore.getState().clearWindow(win);
+    resolveLate(makeResponse("000660", "2026-10-05", []));
+    await late;
+    expect(useSimilarStore.getState().windows[win]).toBeUndefined();
+
+    const parsed = parsePersistedMirror(JSON.stringify({ windows: { [win]: { session: { id: "corrupt" }, history: [null], nav: { kind: "ref" } } } }));
+    expect(parsed[win]).toBeUndefined();
   });
 });
