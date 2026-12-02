@@ -219,13 +219,11 @@ impl Daemon {
             tracing::warn!(%error, shared_dir = %self.shared_dir.display(), "시작 시 끊긴 분 호가 교체를 복구하지 못했습니다");
         }
         let (query_stop, query_shutdown) = watch::channel(false);
-        let query = self.query_pool.then(|| self.query_lanes()).filter(|lanes| {
-            if lanes.is_empty() {
-                tracing::warn!("조회 풀을 켰지만 키움 수집 키가 없어 띄우지 않습니다");
-            }
-            !lanes.is_empty()
-        });
-        let query = query.map(|lanes| QuerySlot::new(lanes, self.launcher.clone(), &self.supervisor));
+        let lanes = if self.query_pool { self.query_lanes() } else { Vec::new() };
+        if self.query_pool && lanes.is_empty() {
+            tracing::warn!("조회 풀을 켰지만 키움 수집 키가 없어 띄우지 않습니다");
+        }
+        let query = (!lanes.is_empty()).then(|| QuerySlot::new(lanes, self.launcher.clone(), &self.supervisor));
         let query_report = query.as_ref().map(QuerySlot::report);
         let query_task = query.map(|query| tokio::spawn(query.run(query_shutdown)));
         let (api_stop, api_shutdown) = watch::channel(false);
