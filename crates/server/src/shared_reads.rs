@@ -183,6 +183,24 @@ impl CollectedFirst {
         CollectedFirst { inner, shared, clock }
     }
 
+    fn snapshot_summary(&self, code: domain::StockCode, venue: domain::Venue) -> Option<crate::market_source::DaySummary> {
+        let loaded = self.shared.snapshot(venue).current()?;
+        if !crate::heatmap_board::shared::current_enough(&loaded, venue, self.clock.now(), self.shared.snapshot_stale_limit()) {
+            return None;
+        }
+        let row = loaded.body.stocks.iter().find(|row| row.code == code.as_str())?;
+        Some(crate::market_source::DaySummary {
+            price_won: Some(row.current_won),
+            base_won: Some(row.base_won),
+            open_won: Some(row.open_won),
+            high_won: Some(row.high_won),
+            low_won: Some(row.low_won),
+            volume: Some(row.volume),
+            trade_value_won: row.traded_million_won.checked_mul(1_000_000),
+            at: row.traded_at.map(domain::KstTime::from_unix),
+        })
+    }
+
     fn collected_today(&self, key: domain::SeriesKey, base: domain::KstDate) -> Option<Vec<crate::market_source::PeriodBar>> {
         key.period.minutes()?;
         let (domain::Feed::Stock(code, venue), true) = (key.feed, base == self.clock.now().kst_date()) else { return None };
@@ -271,6 +289,9 @@ impl crate::market_source::MarketSource for CollectedFirst {
     }
 
     fn day_summary(&self, code: domain::StockCode, venue: domain::Venue, priority: crate::market_source::Priority) -> futures::future::BoxFuture<'_, Result<crate::market_source::DaySummary, crate::market_source::SourceError>> {
+        if let Some(summary) = self.snapshot_summary(code, venue) {
+            return Box::pin(async move { Ok(summary) });
+        }
         self.inner.day_summary(code, venue, priority)
     }
 
@@ -403,7 +424,8 @@ impl OperatorReads {
     }
 
     pub async fn day_summary(&self, code: &str, query: &HashMap<String, String>) -> Result<crate::api::SymbolDaySummary, ApiFailure> {
-        crate::http::day_summary_from(&self.reads(), code, query).await
+        let collected_first = crate::http::SourceReads { source: self.bars.source().as_ref(), ..self.reads() };
+        crate::http::day_summary_from(&collected_first, code, query).await
     }
 
     pub async fn fundamentals(&self, code: &str) -> Result<crate::api::Fundamentals, ApiFailure> {

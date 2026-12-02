@@ -56,7 +56,7 @@ fn stock_of(rows: &StockRows<'_>, symbol: Symbol, requested: Venue, directory: O
     Some((stock_quote(symbol, venue, row, *as_of), *as_of))
 }
 
-fn current_enough(loaded: &Loaded<SnapshotBody>, venue: Venue, now: KstTime, stale_limit: Duration) -> bool {
+pub(crate) fn current_enough(loaded: &Loaded<SnapshotBody>, venue: Venue, now: KstTime, stale_limit: Duration) -> bool {
     let as_of = loaded.header.as_of;
     let within_limit = now.unix() - as_of <= stale_limit.as_secs() as i64;
     KstTime::from_unix(as_of).kst_date() == now.kst_date() && (within_limit || !exchange_trades_at(venue, now.kst_time_of_day()))

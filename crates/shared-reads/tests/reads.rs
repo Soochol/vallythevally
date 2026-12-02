@@ -622,7 +622,7 @@ async fn symbol_reads_go_to_the_operator_source_and_quotes_prefer_the_snapshot()
     let (status, book) = h.get("/api/symbols/005930/order-book?venue=krx").await;
     assert_eq!(status, 200, "{book}");
     assert_eq!((book["totalAskQuantity"].as_u64(), book["totalBidQuantity"].as_u64()), (Some(11), Some(22)));
-    assert_eq!(broker.calls().into_iter().map(|(_, what, _)| what).collect::<Vec<_>>(), vec!["day-summary 005930 Combined".to_owned(), "order-book 005930 Krx".to_owned()]);
+    assert_eq!(broker.calls().into_iter().map(|(_, what, _)| what).collect::<Vec<_>>(), vec!["order-book 005930 Krx".to_owned()], "당일 요약도 오늘 스냅샷이 있으면 키움에 묻지 않는다");
     assert_eq!(h.get("/api/symbols/999999/order-book").await.1["error"]["code"], "unknown_symbol");
     assert_eq!(h.get("/api/symbols/0001/fundamentals").await.1["error"]["code"], "bad_request");
     let (status, fundamentals) = h.get("/api/symbols/005930/fundamentals").await;
@@ -1241,4 +1241,18 @@ async fn without_the_query_pool_market_reads_are_unavailable_for_a_moment() {
     let (status, failure) = h.get("/api/bars?symbol=005930&period=D").await;
     assert_eq!((status, failure["error"]["code"].as_str(), failure["error"]["reason"].as_str()), (503, Some("kiwoom_unavailable"), Some("kiwoom_unreachable")));
     assert!(failure["error"]["retryAt"].as_i64().is_some());
+}
+
+#[tokio::test]
+async fn a_day_summary_comes_from_a_fresh_snapshot_and_falls_back_to_the_broker_when_the_snapshot_is_stale() {
+    let broker = FakeBroker::with(Vec::new());
+    let h = with_broker(broker.clone());
+    write_symbols(h.shared());
+    let stale_at = clock().now().unix() - 600;
+    let body = server::shared_data::SnapshotBody { closing: false, requested: 1, missing: 0, stocks: vec![snapshot_row("005930", 71000, 70000)], indices: Vec::new() };
+    let stale = Header::new(DataKind::SnapshotCombined, KstDate::parse_yyyymmdd(DAY).unwrap(), stale_at, stale_at, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
+    write_snapshot_at(data_path(h.shared(), DataKind::SnapshotCombined, DAY, "json"), stale, body).unwrap();
+    h.refresh().await;
+    assert_eq!(h.get("/api/symbols/005930/day-summary").await.0, 200);
+    assert_eq!(broker.calls().into_iter().map(|(_, what, _)| what).collect::<Vec<_>>(), vec!["day-summary 005930 Combined".to_owned()], "장중 10분 묵은 스냅샷은 쓰지 않는다");
 }
