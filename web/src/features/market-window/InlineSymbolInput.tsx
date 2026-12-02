@@ -1,12 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type FocusEvent, Fragment, type KeyboardEvent, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { LinkColor } from "../../api/generated/LinkColor";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
-import { getJson } from "../../api/http";
-import { type SearchResult, symbolInfoQuery, useSymbolInfos, useSymbolSearch } from "../../api/queries";
+import { type SearchResult, symbolInfoQuery, symbolSearchQuery, useSymbolInfos, useSymbolSearch } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
-import { isIndexCode, isStockCode, KIND_LABEL, MARKET_LABEL } from "../../lib/symbol";
+import { isEtfOrEtn, isIndexCode, isStockCode, KIND_LABEL, MARKET_LABEL } from "../../lib/symbol";
 import { touchWindow } from "../../stores/activeWindow";
 import { isFollowsWindow, isWindowLocked, linkLabel, useLayoutStore, type WindowState } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
@@ -62,7 +62,7 @@ function resolveScopeBanner(
 }
 
 function metaOf(info: SymbolInfo): string {
-  return info.kind === "index" ? KIND_LABEL.index : MARKET_LABEL[info.market];
+  return info.kind === "index" || isEtfOrEtn(info.kind) ? KIND_LABEL[info.kind] : MARKET_LABEL[info.market];
 }
 
 function Highlighted({ text, query }: { readonly text: string; readonly query: string }) {
@@ -113,6 +113,7 @@ export function InlineSymbolInput({
 
   const query = untouched ? "" : normalizeQuery(input);
   const search = useSymbolSearch(editing ? query : "");
+  const searchFailed = search.isError && query !== "" && !resolving;
 
   const scope = useMemo(
     () => resolveScopeBanner(windows, lockedWindows, windowId),
@@ -135,6 +136,10 @@ export function InlineSymbolInput({
   const activeIndex = list.selectable && list.rows.length > 0 ? Math.min(active, list.rows.length - 1) : -1;
   const selected: SearchRow | undefined = activeIndex >= 0 ? list.rows[activeIndex] : undefined;
 
+  useEffect(() => () => {
+    requestId.current += 1;
+  }, []);
+
   useLayoutEffect(() => {
     if (!editing) return;
     const node = inputRef.current;
@@ -154,6 +159,14 @@ export function InlineSymbolInput({
 
   const displayText = code !== null ? (name ?? code) : placeholder;
 
+  const focusTrigger = () => {
+    const selector = `[data-inline-symbol-trigger="${windowId}"]`;
+    queueMicrotask(() => {
+      const target = triggerRef.current?.isConnected ? triggerRef.current : document.querySelector<HTMLElement>(selector);
+      target?.focus();
+    });
+  };
+
   const startEdit = () => {
     touchWindow(windowId);
     requestId.current += 1;
@@ -171,9 +184,7 @@ export function InlineSymbolInput({
     setEditing(false);
     setResolving(false);
     setErrorText(null);
-    if (restoreTriggerFocus) {
-      queueMicrotask(() => triggerRef.current?.focus());
-    }
+    if (restoreTriggerFocus) focusTrigger();
   };
 
   const commit = (info: SymbolInfo) => {
@@ -190,7 +201,7 @@ export function InlineSymbolInput({
   };
 
   const handleEnter = async () => {
-    if (untouched && !navigated) {
+    if ((untouched || query === "") && !navigated) {
       closeEdit(true);
       return;
     }
@@ -207,20 +218,16 @@ export function InlineSymbolInput({
     setErrorText(null);
     try {
       if (isStockCode(query)) {
-        const info = await queryClient.fetchQuery(symbolInfoQuery(query));
-        if (requestId.current !== token) return;
-        commit(info);
-        return;
+        try {
+          const info = await queryClient.fetchQuery(symbolInfoQuery(query));
+          if (requestId.current !== token) return;
+          commit(info);
+          return;
+        } catch {
+          if (requestId.current !== token) return;
+        }
       }
-      const fetched = await queryClient.fetchQuery({
-        queryKey: ["symbols", query, undefined, undefined],
-        queryFn: async ({ signal }): Promise<SearchResult> => ({
-          q: query,
-          filters: {},
-          rows: await getJson<SymbolInfo[]>(`/api/symbols?q=${encodeURIComponent(query)}`, signal),
-        }),
-        staleTime: 60_000,
-      });
+      const fetched = await queryClient.fetchQuery(symbolSearchQuery(query));
       if (requestId.current !== token) return;
       const eligible = fetched.rows.find((info) => isEligibleSymbol(info, allowIndex));
       if (eligible) {
@@ -276,9 +283,11 @@ export function InlineSymbolInput({
         type="button"
         className={className ? `inline-sym-trigger ${className}` : "inline-sym-trigger"}
         data-testid={testId}
-        data-inline-symbol-trigger=""
+        data-inline-symbol-trigger={windowId}
+        data-chart-control=""
         title={displayText ? `${displayText} · 눌러서 종목 변경` : "종목 입력"}
         onPointerDown={(event) => event.stopPropagation()}
+        onContextMenu={(event) => event.stopPropagation()}
         onClick={(event) => {
           event.stopPropagation();
           startEdit();
@@ -289,12 +298,103 @@ export function InlineSymbolInput({
     );
   }
 
+  const dropdown = (
+    <Popover
+      solid
+      panelRef={panelRef}
+      anchor={anchorRef}
+      isInside={(target) => anchorRef.current?.contains(target) === true}
+      focus={false}
+      restoreFocus={false}
+      placement="bottom"
+      onClose={(reason) => closeEdit(reason === "escape")}
+      onMouseDown={(event) => event.preventDefault()}
+      onPointerDown={(event) => event.stopPropagation()}
+      onContextMenu={(event) => event.stopPropagation()}
+      onFocus={(event) => {
+        if (event.target === panelRef.current) inputRef.current?.focus();
+      }}
+      className="inline-sym-pop"
+      data-chart-control=""
+      data-testid="inline-symbol-popover"
+    >
+      <div
+        className="inline-sym-scope"
+        data-tone={scope.tone}
+        data-link={scope.link ?? undefined}
+        data-testid="inline-symbol-scope"
+      >
+        {scope.tone === "link" && scope.link !== null && (
+          <span className="inline-sym-dot" data-link={scope.link} aria-hidden="true" />
+        )}
+        <span>{scope.text}</span>
+      </div>
+      {errorText !== null && (
+        <div className="inline-sym-error" role="alert" data-testid="inline-symbol-error">
+          {errorText}
+        </div>
+      )}
+      <div id={listboxId} role="listbox" aria-label="종목 목록" className="inline-sym-list">
+        {searchFailed ? (
+          <div className="inline-sym-empty" role="alert">종목 검색에 실패했습니다</div>
+        ) : resolving || (!list.selectable && list.rows.length === 0) ? (
+          <div className="inline-sym-empty">종목 찾는 중…</div>
+        ) : list.rows.length === 0 ? (
+          <div className="inline-sym-empty">
+            {query === "" ? "관심종목이나 최근 본 종목이 없습니다" : "일치하는 종목이 없습니다"}
+          </div>
+        ) : (
+          list.rows.map((row, index) => {
+            const showGroup = index === 0 || list.rows[index - 1]!.group !== row.group;
+            return (
+              <Fragment key={`${row.group}-${row.info.code}`}>
+                {showGroup && <div className="inline-sym-group">{GROUP_LABEL[row.group]}</div>}
+                <button
+                  id={optionId(index)}
+                  type="button"
+                  role="option"
+                  aria-selected={index === activeIndex}
+                  aria-disabled={!list.selectable ? "true" : undefined}
+                  className="inline-sym-row"
+                  data-active={index === activeIndex ? "" : undefined}
+                  data-stale={!list.selectable ? "" : undefined}
+                  data-code={row.info.code}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onMouseEnter={() => {
+                    if (!list.selectable) return;
+                    setActive(index);
+                    setNavigated(true);
+                  }}
+                  onClick={() => {
+                    if (!list.selectable) return;
+                    commit(row.info);
+                  }}
+                >
+                  <span className="inline-sym-row-name">
+                    <Highlighted text={row.info.name} query={query} />
+                  </span>
+                  <span className="inline-sym-row-code">
+                    <Highlighted text={row.info.code} query={query} />
+                  </span>
+                  <span className="inline-sym-row-meta">{metaOf(row.info)}</span>
+                </button>
+              </Fragment>
+            );
+          })
+        )}
+      </div>
+    </Popover>
+  );
+
   return (
     <span
       ref={anchorRef}
       className={className ? `inline-sym-wrap ${className}` : "inline-sym-wrap"}
       data-chart-escape-owner=""
+      data-chart-control=""
+      data-inline-symbol-editing=""
       onPointerDown={(event) => event.stopPropagation()}
+      onContextMenu={(event) => event.stopPropagation()}
     >
       <input
         ref={inputRef}
@@ -310,6 +410,8 @@ export function InlineSymbolInput({
         value={input}
         placeholder="종목명·코드"
         onChange={(event) => {
+          requestId.current += 1;
+          setResolving(false);
           setInput(event.target.value);
           setUntouched(false);
           setNavigated(false);
@@ -318,73 +420,7 @@ export function InlineSymbolInput({
         onKeyDown={onKeyDown}
         onBlur={onBlur}
       />
-      <Popover
-        solid
-        panelRef={panelRef}
-        anchor={anchorRef}
-        isInside={(target) => anchorRef.current?.contains(target) === true}
-        focus={false}
-        restoreFocus={false}
-        placement="bottom"
-        onClose={(reason) => closeEdit(reason === "escape")}
-        className="inline-sym-pop"
-        data-testid="inline-symbol-popover"
-      >
-        <div
-          className="inline-sym-scope"
-          data-tone={scope.tone}
-          data-link={scope.link ?? undefined}
-          data-testid="inline-symbol-scope"
-        >
-          {scope.tone === "link" && scope.link !== null && (
-            <span className="inline-sym-dot" data-link={scope.link} aria-hidden="true" />
-          )}
-          <span>{scope.text}</span>
-        </div>
-        {errorText !== null && (
-          <div className="inline-sym-error" role="alert" data-testid="inline-symbol-error">
-            {errorText}
-          </div>
-        )}
-        <div id={listboxId} role="listbox" aria-label="종목 목록" className="inline-sym-list">
-          {resolving || (!list.selectable && list.rows.length === 0) ? (
-            <div className="inline-sym-empty">종목 찾는 중…</div>
-          ) : list.rows.length === 0 ? (
-            <div className="inline-sym-empty">
-              {query === "" ? "관심종목이나 최근 본 종목이 없습니다" : "일치하는 종목이 없습니다"}
-            </div>
-          ) : (
-            list.rows.map((row, index) => {
-              const showGroup = index === 0 || list.rows[index - 1]!.group !== row.group;
-              return (
-                <Fragment key={`${row.group}-${row.info.code}`}>
-                  {showGroup && <div className="inline-sym-group">{GROUP_LABEL[row.group]}</div>}
-                  <button
-                    id={optionId(index)}
-                    type="button"
-                    role="option"
-                    aria-selected={index === activeIndex}
-                    className="inline-sym-row"
-                    data-active={index === activeIndex ? "" : undefined}
-                    data-code={row.info.code}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onMouseEnter={() => setActive(index)}
-                    onClick={() => commit(row.info)}
-                  >
-                    <span className="inline-sym-row-name">
-                      <Highlighted text={row.info.name} query={query} />
-                    </span>
-                    <span className="inline-sym-row-code">
-                      <Highlighted text={row.info.code} query={query} />
-                    </span>
-                    <span className="inline-sym-row-meta">{metaOf(row.info)}</span>
-                  </button>
-                </Fragment>
-              );
-            })
-          )}
-        </div>
-      </Popover>
+      {createPortal(dropdown, document.body)}
     </span>
   );
 }

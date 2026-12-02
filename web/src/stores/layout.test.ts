@@ -358,22 +358,12 @@ test("사라진 묶음에는 창이나 기록을 더하지 않는다", () => {
   expect(state().steps).toHaveLength(0);
 });
 
-test("십자선 연동은 scroll과 배치 기록을 지키고 바뀔 때만 저장 순서를 올린다", () => {
-  state().setDock(fittedDock(state().layout));
-  const { windows, placement, sync } = state().layout;
-  const steps = state().steps;
-  const revision = state().revision;
-  state().setCrosshairSync(false);
-  expect(state().layout.sync).toEqual({ crosshair: false, scroll: sync.scroll, crosshairScope: sync.crosshairScope });
-  expect(state().layout.windows).toBe(windows);
-  expect(state().layout.placement).toBe(placement);
-  expect(state().steps).toBe(steps);
-  expect(state().revision).toBe(revision + 1);
-  state().setCrosshairSync(false);
-  expect(state().revision).toBe(revision + 1);
-  state().setCrosshairSync(true);
-  expect(state().layout.sync.crosshair).toBe(true);
-  expect(state().revision).toBe(revision + 2);
+test("settlePlacement(dirty: false)는 배치를 메모리에 반영하되 revision을 올리지 않는다", () => {
+  const beforeRevision = state().revision;
+  const settled = { ...state().layout.placement, dock: fittedDock(state().layout) };
+  state().settlePlacement(settled, { dirty: false });
+  expect(state().layout.placement).toEqual(settled);
+  expect(state().revision).toBe(beforeRevision);
 });
 
 
@@ -702,30 +692,6 @@ test("새 차트는 활성 창의 연동 색을 상속해 그 그룹의 현재 �
 
   const explicitChart = state().addChart(windowId("a1"), room, undefined, { link: null })!;
   expect(chartWindow(state().layout, explicitChart)).toMatchObject({ id: explicitChart, link: null, symbol: "005930" });
-});
-
-test("십자선 연동 범위를 고르면 켜지고 범위가 정해지며, 끄면 범위는 남고, 같은 값은 저장 순서를 올리지 않는다", () => {
-  state().setDock(fittedDock(state().layout));
-  const { windows, placement, sync } = state().layout;
-  const steps = state().steps;
-  const revision = state().revision;
-  state().setCrosshairSync(false);
-  state().setCrosshairScope("symbol");
-  expect(state().layout.sync).toEqual({ crosshair: true, scroll: sync.scroll, crosshairScope: "symbol" });
-  expect(state().revision).toBe(revision + 2);
-  state().setCrosshairScope("symbol");
-  expect(state().revision).toBe(revision + 2);
-  state().setCrosshairSync(false);
-  expect(state().layout.sync).toEqual({ crosshair: false, scroll: sync.scroll, crosshairScope: "symbol" });
-  expect(state().revision).toBe(revision + 3);
-  state().setCrosshairScope("symbol");
-  expect(state().layout.sync).toEqual({ crosshair: true, scroll: sync.scroll, crosshairScope: "symbol" });
-  expect(state().revision).toBe(revision + 4);
-  state().setCrosshairScope("link");
-  expect(state().layout.sync.crosshairScope).toBe("link");
-  expect(state().layout.windows).toBe(windows);
-  expect(state().layout.placement).toBe(placement);
-  expect(state().steps).toBe(steps);
 });
 
 test("배치를 두 번 바꾸고 되돌리기 두 번, 다시 하기 두 번이면 그때마다 창 목록·배치·dockOrigins가 같다", () => {
@@ -1541,7 +1507,12 @@ test("commitInlineSymbol은 연동·고정·미연동과 지수 차단 규칙을
   expect(unlinkedOrderResult.changed).toEqual([windowId("order")]);
   const unlinkedOrder = state().layout.windows.find((w) => w.id === "order")!;
   expect(unlinkedOrder.kind === "order" ? unlinkedOrder.symbol : undefined).toBe("035420");
+  expect(isWindowLocked(unlinkedOrder, state().lockedWindows)).toBe(false);
   expect(chartWindow(state().layout, windowId("a1")).symbol).toBe("000660");
+  const droppedOnUnlinked = state().dropSymbolOnWindow(windowId("order"), kakao);
+  expect(droppedOnUnlinked.notice).toBeNull();
+  const droppedOrder = state().layout.windows.find((w) => w.id === "order")!;
+  expect(droppedOrder.kind === "order" ? droppedOrder.symbol : undefined).toBe("035720");
 
   const blockedIndex = state().commitInlineSymbol(windowId("book"), kospi);
   expect(blockedIndex.changed).toEqual([]);

@@ -25,14 +25,12 @@ export interface SearchResult {
   rows: SymbolInfo[];
 }
 
-/** `GET /api/symbols?q=`. 정규화한 입력을 받는다. 빈 입력이면 서버를 부르지 않는다(D5). */
-export function useSymbolSearch(normalized: string, filters: SymbolSearchFilters = {}) {
-  const q = useDebounced(normalized, SEARCH_DEBOUNCE_MS);
+export function symbolSearchQuery(q: string, filters: SymbolSearchFilters = {}) {
   const params = new URLSearchParams(filters);
   const suffix = params.size ? `&${params}` : "";
-  return useQuery({
-    queryKey: ["symbols", q, filters.market, filters.kind],
-    queryFn: async ({ signal }): Promise<SearchResult> => ({
+  return {
+    queryKey: ["symbols", q, filters.market, filters.kind] as const,
+    queryFn: async ({ signal }: { signal: AbortSignal }): Promise<SearchResult> => ({
       q,
       filters,
       rows: await getJson<SymbolInfo[]>(`/api/symbols?q=${encodeURIComponent(q)}${suffix}`, signal),
@@ -40,7 +38,13 @@ export function useSymbolSearch(normalized: string, filters: SymbolSearchFilters
     enabled: q !== "",
     placeholderData: keepPreviousData,
     staleTime: 60_000,
-  });
+  };
+}
+
+/** `GET /api/symbols?q=`. 정규화한 입력을 받는다. 빈 입력이면 서버를 부르지 않는다(D5). */
+export function useSymbolSearch(normalized: string, filters: SymbolSearchFilters = {}) {
+  const q = useDebounced(normalized, SEARCH_DEBOUNCE_MS);
+  return useQuery(symbolSearchQuery(q, filters));
 }
 
 /** `GET /api/symbols/:code`. 없으면 unknown_symbol. */

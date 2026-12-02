@@ -121,7 +121,7 @@ export function Workspace() {
     const state = useLayoutStore.getState();
     state.setWorkspaceArea(area);
     state.setCanvasArea(mode === "canvas" ? canvasArea : null);
-    if (settledPlacement) state.settlePlacement(settledPlacement);
+    if (settledPlacement) state.settlePlacement(settledPlacement, { dirty: false });
   }, [mode, canvasArea, area, settledPlacement]);
   useLayoutEffect(() => () => {
     const state = useLayoutStore.getState();

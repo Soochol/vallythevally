@@ -319,6 +319,7 @@ button.mw-card-row:focus-visible { outline:var(--size-1) solid var(--accent); ou
 .inline-sym-list { display:flex; flex-direction:column; max-height:var(--size-280); overflow-y:auto; padding:var(--s2) 0; }
 .inline-sym-group { padding:var(--s2) var(--s3) var(--size-2); color:var(--text-3); font-size:var(--fs-xs); font-weight:600; }
 .inline-sym-row { display:grid; grid-template-columns:minmax(0, 1fr) auto auto; align-items:center; gap:var(--s2); width:100%; padding:var(--s2) var(--s3); border:0; background:transparent; color:var(--text); font-size:var(--fs-s); text-align:left; cursor:pointer; }
+.inline-sym-row[data-stale] { opacity:.5; cursor:default; }
 .inline-sym-row:hover, .inline-sym-row[data-active] { background:var(--hover); }
 .inline-sym-row-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
 .inline-sym-row-code { color:var(--text-3); font-size:var(--fs-xs); font-variant-numeric:tabular-nums; }

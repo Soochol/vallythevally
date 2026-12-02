@@ -249,6 +249,10 @@ test("범례 숨김 차트, 종목 고정 창, 미연동 시세 창, 장전 미�
   await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", "035720");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
 
+  await page.getByTestId("book-window").getByTestId("market-symbol-name").click();
+  await expect(page.getByTestId("inline-symbol-scope")).toHaveText("미연동 · 이 창만 변경");
+  await page.keyboard.press("Escape");
+
   const pmTrigger = page.getByTestId("premarket-symbol-name");
   await expect(pmTrigger).toHaveText("종목 미선택");
   await pmTrigger.click();
@@ -257,4 +261,48 @@ test("범례 숨김 차트, 종목 고정 창, 미연동 시세 창, 장전 미�
   await pmInput.press("Enter");
   await expect(page.getByTestId("premarket-window")).toHaveAttribute("data-symbol", "005930");
   await expect(pmTrigger).toHaveText("삼성전자");
+});
+
+test("드로잉 도구 활성·좁은 차트 폭·지수/미연동 시세·주문 창에서도 인라인 종목 입력이 간섭이나 잘림 없이 동작한다", async ({ page, scenario }) => {
+  seedWindows(
+    scenario,
+    [
+      { id: "cell-0", link: "a", kind: "chart", symbol: "IDX:001", venue: "combined", period: "D", chartSettings: SETTINGS },
+      { id: "book", link: "a", kind: "book" },
+      { id: "order", link: "b", kind: "order", venue: "combined" },
+    ],
+    {
+      "cell-0": { x: 0.0, y: 0.0, w: 0.16, h: 0.49 },
+      book: { x: 0.25, y: 0.0, w: 0.35, h: 0.49 },
+      order: { x: 0.62, y: 0.0, w: 0.35, h: 0.49 },
+    },
+  );
+
+  await page.goto("/");
+  await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
+
+  await page.getByRole("navigation", { name: "드로잉 도구" }).getByRole("button", { name: "추세선", exact: true }).click();
+  const chartTrigger = cell(page, 1).locator("[data-inline-symbol-trigger]");
+  await chartTrigger.click();
+  const chartInput = page.getByTestId("inline-symbol-input");
+  await expect(chartInput).toBeFocused();
+  const inputBox = (await chartInput.boundingBox())!;
+  expect(inputBox.width).toBeGreaterThanOrEqual(115);
+
+  await chartInput.click({ button: "right" });
+  await expect(page.getByRole("menu", { name: "드로잉 메뉴" })).toHaveCount(0);
+  await page.getByTestId("inline-symbol-popover").getByRole("option", { name: /삼성전자/ }).click();
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 /);
+  await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", "005930");
+
+  await cell(page, 1).locator("[data-inline-symbol-trigger]").click();
+  await page.getByTestId("inline-symbol-input").fill("IDX:001");
+  await page.keyboard.press("Escape");
+
+  const orderEmptyTrigger = canvasWindow(page, "order").getByTestId("order-symbol-name");
+  await expect(orderEmptyTrigger).toHaveText("종목 미선택");
+  await orderEmptyTrigger.click();
+  await page.getByTestId("order-symbol-name-input").fill("000660");
+  await page.getByTestId("order-symbol-name-input").press("Enter");
+  await expect(canvasWindow(page, "order").getByTestId("order-symbol-name")).toHaveText("SK하이닉스");
 });

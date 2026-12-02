@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { ServerMessage } from "../src/api/generated/ServerMessage";
-import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
+import { activateWindowById, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const addButton = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" });
@@ -66,7 +66,7 @@ test("좁은 폭 340px와 400px에서도 고래 체결 종목 이름 칸이 64px
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
 
   await page.goto("/");
-  await page.locator('[role=tab][data-window-id="whale"]').click();
+  await activateWindowById(page, "whale");
   const win = page.getByTestId("whale-window");
   await expect(win).toBeVisible();
 

@@ -122,9 +122,7 @@ export async function restore(src: RestoreSources): Promise<Restored> {
     enabled: layout.sync.crosshair,
     scope: layout.sync.crosshairScope ?? DEFAULT_CROSSHAIR_SYNC.scope,
   };
-  const migratedCrosshair =
-    !hasStoredCrosshair
-    && (layoutCrosshair.enabled !== DEFAULT_CROSSHAIR_SYNC.enabled || layoutCrosshair.scope !== DEFAULT_CROSSHAIR_SYNC.scope);
+  const migratedCrosshair = !hasStoredCrosshair;
   const lastLayoutFixed = ui.prefs.lastLayoutId !== layout.id;
   const nextPrefs: UiPrefs = {
     ...ui.prefs,

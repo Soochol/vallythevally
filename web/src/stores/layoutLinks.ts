@@ -44,7 +44,7 @@ export const isPinnableWindow = (w: WindowState): w is PinnableWindowState | Bro
 export const isFollowsWindow = (w: WindowState): boolean => WINDOW_KINDS[w.kind].link === "follows";
 
 export function isWindowLocked(w: WindowState, lockedWindows: readonly WindowId[]): boolean {
-  return isFollowsWindow(w) && (lockedWindows.includes(w.id) || (isPinnableWindow(w) && w.symbol !== undefined));
+  return isFollowsWindow(w) && (lockedWindows.includes(w.id) || (w.link !== null && isPinnableWindow(w) && w.symbol !== undefined));
 }
 
 export function watchedSymbol(

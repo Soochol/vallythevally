@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { type Scenario, expect, test } from "./harness";
+import { type Scenario, activateWindowById, canvasWindow, expect, test } from "./harness";
 import { ACCOUNT, BASE, cellAt, center, chipAt, commandOf, dragChip, openOrder, openOrderWindow, ordersOn, status, tradingApi, writesTo } from "./order-window";
 
 const holdWrite = (scenario: Scenario, name: string) => scenario.hold((url) => url.pathname === `/api/trading/commands/${name}`);
@@ -265,27 +265,25 @@ test("같은 종목 호가주문창 둘에서 한 창의 신규가 응답 없음
   ordersOn(scenario);
   tradingApi(scenario);
   await openOrderWindow(page, scenario);
-  const orderTab = (id: string) => page.locator(`[role=tab][data-window-id="${id}"]`);
-  await orderTab("order").click({ button: "right" });
-  await page.getByRole("menu", { name: "창 배치" }).getByRole("menuitem", { name: "복제" }).click();
-  await expect(orderTab("order-2")).toHaveAttribute("aria-selected", "true");
-  await orderTab("order").click();
+  await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" }).click();
+  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^호가주문/ }).click();
+  await expect(canvasWindow(page, "order-2")).toBeVisible();
+  await activateWindowById(page, "order");
   const noReply = holdWrite(scenario, "place");
-  await cellAt(page, "buy", BASE).dblclick();
+  await canvasWindow(page, "order").locator(`[data-order-cell][data-side="buy"][data-price="${BASE}"]`).dblclick();
   await noReply.received;
   noReply.reply(noAnswer);
   await expect.poll(() => placeIds(scenario).length).toBe(1);
-  await expect(status(page)).toContainText("다시 보내면 같은 명령으로 보냅니다");
+  await expect(canvasWindow(page, "order").getByTestId("order-status")).toContainText("다시 보내면 같은 명령으로 보냅니다");
 
-  await orderTab("order-2").click();
-  await expect(orderTab("order-2")).toHaveAttribute("aria-selected", "true");
-  await cellAt(page, "buy", BASE).dblclick();
+  await activateWindowById(page, "order-2");
+  await canvasWindow(page, "order-2").locator(`[data-order-cell][data-side="buy"][data-price="${BASE}"]`).dblclick();
   await expect.poll(() => placeIds(scenario).length).toBe(2);
   const [inFirst, inSecond] = placeIds(scenario);
   expect(inSecond).not.toBe(inFirst);
 
-  await orderTab("order").click();
-  await cellAt(page, "buy", BASE).dblclick();
+  await activateWindowById(page, "order");
+  await canvasWindow(page, "order").locator(`[data-order-cell][data-side="buy"][data-price="${BASE}"]`).dblclick();
   await expect.poll(() => placeIds(scenario).length).toBe(3);
   expect(placeIds(scenario)[2]).toBe(inFirst);
 });

@@ -1,7 +1,6 @@
 import { create } from "zustand";
 import type { LayoutSync } from "../api/generated/LayoutSync";
 import type { LayoutWindow } from "../api/generated/LayoutWindow";
-import type { CrosshairScope } from "../api/generated/CrosshairScope";
 import type { LinkColor } from "../api/generated/LinkColor";
 import type { Period } from "../api/generated/Period";
 import type { Ranking } from "../api/generated/Ranking";
@@ -223,13 +222,11 @@ interface LayoutState {
   setWorkspaceArea(area: Size | null): void;
   canvasArea: Area | null;
   setCanvasArea(area: Area | null): void;
-  settlePlacement(placement: Placement): void;
+  settlePlacement(placement: Placement, options?: { dirty?: boolean }): void;
   reshapePlacements(reshape: (arrangement: Arrangement) => Placement): void;
   commitCanvas(edit: { session: number; expected: CanvasPlacement; next: CanvasPlacement }): boolean;
   load(layout: EditableLayout): void;
   rename(name: string): void;
-  setCrosshairSync(enabled: boolean): void;
-  setCrosshairScope(scope: CrosshairScope): void;
   arrange(next: Arrangement): void;
   undoArrangement(): void;
   redoArrangement(): void;
@@ -391,6 +388,8 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     });
   const patchCell = (cellId: WindowId, f: (c: ChartWindowState) => ChartWindowState) =>
     patchWindows((w) => (isChartWindow(w) && w.id === cellId ? f(w) : w));
+  const setPinnableSymbol = (id: WindowId, code: SymbolCode | null) =>
+    patchWindows((w) => (w.id === id && isPinnableWindow(w) ? withOptional(w, "symbol", code) : w));
   const openIn = (charts: readonly ChartWindowState[], target: SymbolTarget): SymbolChange => {
     const ids = new Set<WindowId>(charts.map((c) => c.id));
     const changed = charts.filter((c) => c.symbol !== target.code).map((c) => c.id);
@@ -432,7 +431,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     setWorkspaceArea: (workspaceArea) => set({ workspaceArea }),
     canvasArea: null,
     setCanvasArea: (canvasArea) => set({ canvasArea }),
-    settlePlacement: (placement) => set((s) => {
+    settlePlacement: (placement, options) => set((s) => {
       if (placement === s.layout.placement) return s;
       const initializedDock = s.layout.placement.dock === null && placement.dock !== null;
       const initializedCanvas = s.layout.placement.canvas === null && placement.canvas !== null;
@@ -449,7 +448,8 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       });
       const steps = initializedDock || initializedCanvas ? s.steps.map(fill) : s.steps;
       const redos = initializedDock || initializedCanvas ? s.redos.map(fill) : s.redos;
-      return { dockOrigins: reconcileOrigins(s.layout.placement.dock, placement.dock, s.dockOrigins), layout: { ...s.layout, placement }, steps, redos, revision: s.revision + 1 };
+      const dirty = options?.dirty !== false;
+      return { dockOrigins: reconcileOrigins(s.layout.placement.dock, placement.dock, s.dockOrigins), layout: { ...s.layout, placement }, steps, redos, ...(dirty ? { revision: s.revision + 1 } : {}) };
     }),
     reshapePlacements: (reshape) => set((s) => {
       const placement = reshape(s.layout);
@@ -475,11 +475,10 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     },
     load: (rawLayout) => set((s) => {
       const layout = hydrateBrokerBoardScopes(rawLayout);
-      return { layout, dockOrigins: readDockOrigins(layout), lastUsedLink: null, groupSymbols: seedGroupSymbols(layout), lockedWindows: [], steps: [], redos: [], session: s.session + 1 };
+      const lockedWindows = layout.windows.filter((w) => isPinnableWindow(w) && w.symbol !== undefined).map((w) => w.id);
+      return { layout, dockOrigins: readDockOrigins(layout), lastUsedLink: null, groupSymbols: seedGroupSymbols(layout), lockedWindows, steps: [], redos: [], session: s.session + 1 };
     }),
     rename: (name) => set((s) => s.layout.name === name ? s : { layout: { ...s.layout, name }, revision: s.revision + 1 }),
-    setCrosshairSync: (enabled) => set((s) => s.layout.sync.crosshair === enabled ? s : { layout: { ...s.layout, sync: { ...s.layout.sync, crosshair: enabled } }, revision: s.revision + 1 }),
-    setCrosshairScope: (scope) => set((s) => s.layout.sync.crosshair && s.layout.sync.crosshairScope === scope ? s : { layout: { ...s.layout, sync: { ...s.layout.sync, crosshair: true, crosshairScope: scope } }, revision: s.revision + 1 }),
     arrange,
     undoArrangement: () => {
       const step = get().steps.at(-1);
@@ -631,9 +630,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         set((s) => ({ lockedWindows: s.lockedWindows.filter((w) => w !== id) }));
         if (win.link !== null) {
           const prevPinned = isPinnableWindow(win) ? win.symbol : undefined;
-          if (prevPinned !== undefined) {
-            patchWindows((w) => (w.id === id && isPinnableWindow(w) ? withOptional(w, "symbol", null) : w));
-          }
+          if (prevPinned !== undefined) setPinnableSymbol(id, null);
           const routed = get().sendSymbolToLink(win.link, id, target);
           if (prevPinned !== undefined && prevPinned !== target.code && !routed.changed.includes(id)) {
             return { changed: [...routed.changed, id], notice: routed.notice };
@@ -650,7 +647,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       if (isPinnableWindow(win)) {
         if (isIndexCode(target.code)) return { changed: [], notice: null };
         if (win.symbol === target.code) return { changed: [], notice: null };
-        patchWindows((w) => (w.id === id && isPinnableWindow(w) ? withOptional(w, "symbol", target.code) : w));
+        setPinnableSymbol(id, target.code);
         return { changed: [id], notice: null };
       }
       return { changed: [], notice: null };
@@ -703,7 +700,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         if (isChartWindow(win)) return openIn([win], target);
         if (isPinnableWindow(win)) {
           if (win.symbol === target.code) return { changed: [], notice: null };
-          patchWindows((w) => (w.id === id && isPinnableWindow(w) ? withOptional(w, "symbol", target.code) : w));
+          setPinnableSymbol(id, target.code);
           return { changed: [id], notice: null };
         }
         return { changed: [], notice: null };
@@ -717,7 +714,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       if (isWindowLocked(win, lockedWindows)) {
         set((s) => ({ lockedWindows: s.lockedWindows.filter((w) => w !== id) }));
         if (isPinnableWindow(win) && win.symbol !== undefined) {
-          patchWindows((w) => (w.id === id && isPinnableWindow(w) ? withOptional(w, "symbol", null) : w));
+          setPinnableSymbol(id, null);
         } else if (isChartWindow(win) && win.link !== null) {
           const groupCode = groupSymbols[win.link] ?? chartWindows(layout).find((c) => c.id !== id && c.link === win.link)?.symbol;
           if (groupCode) openIn([win], { code: groupCode });
@@ -727,9 +724,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       set((s) => ({ lockedWindows: s.lockedWindows.includes(id) ? s.lockedWindows : [...s.lockedWindows, id] }));
       if (isPinnableWindow(win)) {
         const current = linkedWindowSymbol(layout, id, activeCell, groupSymbols);
-        if (current !== null && !isIndexCode(current)) {
-          patchWindows((w) => (w.id === id && isPinnableWindow(w) ? withOptional(w, "symbol", current) : w));
-        }
+        if (current !== null && !isIndexCode(current)) setPinnableSymbol(id, current);
       }
     },
     setLink: (id, link, activeCell) => {
@@ -771,8 +766,15 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     setBrokersView: (id, view) => patchWindows((w) => (w.id === id && w.kind === "brokers" ? withOptional(w, "view", view === "board" ? null : view) : w)),
     setBrokersCards: (id, cards) => patchWindows((w) => (w.id === id && w.kind === "brokers" ? withOptional(w, "cards", cards === "both" ? null : cards) : w)),
     setBrokersBoardScope: (id, scope) => patchWindows((w) => (w.id === id && w.kind === "brokers" ? withOptional(w, "boardScope", scope === "top" ? null : scope) : w)),
-    pinSymbol: (id, code) =>
-      patchWindows((w) => (w.id === id && isPinnableWindow(w) && (code === null || !isIndexCode(code)) ? withOptional(w, "symbol", code) : w)),
+    pinSymbol: (id, code) => {
+      const win = get().layout.windows.find((w) => w.id === id);
+      if (!win || !isPinnableWindow(win) || (code !== null && isIndexCode(code))) return;
+      setPinnableSymbol(id, code);
+      set((s) => {
+        if (code === null) return s.lockedWindows.includes(id) ? { lockedWindows: s.lockedWindows.filter((w) => w !== id) } : s;
+        return s.lockedWindows.includes(id) ? s : { lockedWindows: [...s.lockedWindows, id] };
+      });
+    },
     setPeriod: (cellId, period) => patchCell(cellId, (c) => switchCellPeriod(c, period, useUiStore.getState().prefs.chartPeriodTemplates)),
     setStyle: (cellId, style) => patchSetting(cellId, "style", style),
     setScale: (cellId, scale) => patchSetting(cellId, "scale", scale),

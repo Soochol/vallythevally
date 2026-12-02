@@ -63,6 +63,7 @@ class FakeEl {
   hidden = false;
   readonly style: Record<string, string> = {};
   readonly dataset: Record<string, string> = {};
+  readonly toggled = new Set<string>();
   readonly nodes: (FakeEl | FakeText)[] = [];
   parentElement: FakeEl | null = null;
   private text = "";
@@ -128,7 +129,12 @@ class FakeEl {
     this.parentElement = null;
   }
   setAttribute() {}
-  toggleAttribute() { return true; }
+  toggleAttribute(name: string, force?: boolean) {
+    const on = force ?? !this.toggled.has(name);
+    if (on) this.toggled.add(name);
+    else this.toggled.delete(name);
+    return on;
+  }
   closest() { return null; }
 }
 
@@ -329,5 +335,10 @@ test("refreshPresentation은 압축 단계가 넘쳐 최소 단계로 내려갈 
 
   expect(projectedTiers).toEqual(["compact", "minimal"]);
   expect(applied).toEqual(["minimal"]);
+  expect(legend.symbolAnchor.dataset.chartControl).toBe("");
+
+  legend.setDisplay({ showLegend: false, showOhlcChange: false });
+  const projection = (legend as unknown as { projection(): { root: RectFakeEl } }).projection();
+  expect(projection.root.toggled.has("data-bare")).toBe(true);
   legend.dispose();
 });

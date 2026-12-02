@@ -504,6 +504,8 @@
   .chart-jump-chip-dot { animation:none; }
 }
 .chart-legend :is([data-indicator-row] button[data-indicator-command],[data-compare-row]>button) { width:var(--size-24); height:var(--size-24); }
+.chart-legend>[data-legend-head]:has([data-inline-symbol-editing])>[role=heading] { flex:1 0 auto; overflow:visible; }
+.chart-legend>[data-legend-head]:has([data-inline-symbol-editing])>:not([role=heading]) { display:none; }
 [data-indicator-row][data-indicator-editing=true] { box-shadow:inset 0 0 0 var(--size-1) var(--accent); border-radius:var(--r-s); }
 [data-indicator-fold-box][data-folded]>:last-child { display:none; }
 [data-indicator-fold-box][data-folded][data-open]>:last-child {

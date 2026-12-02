@@ -1,7 +1,7 @@
 import type { Locator } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { DENSITY_STORAGE_KEY } from "../src/persist/density";
-import { DEFAULT_LAYOUT_ID, expect, test } from "./harness";
+import { activateWindowById, DEFAULT_LAYOUT_ID, expect, test } from "./harness";
 
 test("신규 창 3종(스캐너·테마·미니그리드)을 창 더하기에서 열고 미니그리드 열·종목을 편집한다", async ({ page, scenario }) => {
   scenario.on("/api/rankings", () => ({
@@ -194,21 +194,21 @@ test("순위·스캐너·테마·고래·미니그리드 창의 머리·열 머�
 
   await page.goto("/");
 
-  await page.locator('[role=tab][data-window-id="ranking"]').click();
+  await activateWindowById(page, "ranking");
   expect((await measure(page.getByTestId("ranking-window").locator(".rk-row").first())).height).toBe(32);
   expect((await measure(page.getByTestId("ranking-window").locator(".rk-table thead th").first())).height).toBe(24);
   expect(await measure(page.getByTestId("ranking-row").first().locator("td").first())).toEqual({ height: 32, fontSize: 13 });
 
-  await page.locator('[role=tab][data-window-id="scanner"]').click();
+  await activateWindowById(page, "scanner");
   expect((await measure(page.getByTestId("scanner-window").locator(".scn-head"))).height).toBe(32);
   expect((await measure(page.getByTestId("scanner-window").locator(".scn-colhead"))).height).toBe(24);
   expect(await measure(page.getByTestId("scanner-row-005930"))).toEqual({ height: 24, fontSize: 13 });
 
-  await page.locator('[role=tab][data-window-id="themes"]').click();
+  await activateWindowById(page, "themes");
   expect((await measure(page.getByTestId("themes-window").locator(".thm-head"))).height).toBe(32);
   expect(await measure(page.getByTestId("theme-row-100"))).toEqual({ height: 32, fontSize: 13 });
 
-  await page.locator('[role=tab][data-window-id="whale"]').click();
+  await activateWindowById(page, "whale");
   scenario.live.emit({
     type: "whale_snapshot",
     events: [{ id: 1, at: 1_764_200_000, symbol: "005930", side: "buy", price: 70_000, quantity: 3_000, amountWon: 210_000_000 }],
@@ -219,7 +219,7 @@ test("순위·스캐너·테마·고래·미니그리드 창의 머리·열 머�
   expect((await measure(page.getByTestId("whale-window").locator(".wh-table thead th").first())).height).toBe(24);
   expect(await measure(page.getByTestId("whale-stream-table").locator("tbody tr").first())).toEqual({ height: 24, fontSize: 13 });
 
-  await page.locator('[role=tab][data-window-id="tape_matrix"]').click();
+  await activateWindowById(page, "tape_matrix");
   expect((await measure(page.getByTestId("tape-matrix-window").locator(".tm-head"))).height).toBe(32);
 });
 
@@ -281,7 +281,7 @@ test("스캐너는 근거 있는 신호·300px 머리 무넘침·미상장 알�
 
   await page.clock.install({ time: scenario.now });
   await page.goto("/");
-  await page.locator('[role=tab][data-window-id="scanner"]').click();
+  await activateWindowById(page, "scanner");
 
   const samsung = page.getByTestId("scanner-row-005930");
   await expect(samsung).toBeVisible();
@@ -358,7 +358,7 @@ test("테마 리더보드는 갱신 실패 유지·주도 표지·누락 안내�
 
   await page.clock.install({ time: scenario.now });
   await page.goto("/");
-  await page.locator('[role=tab][data-window-id="themes"]').click();
+  await activateWindowById(page, "themes");
 
   const win = page.getByTestId("themes-window");
   const row = win.getByTestId("theme-row-319");

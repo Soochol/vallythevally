@@ -313,7 +313,7 @@ test("300px 우측 패널과 팝오버에서 총잔량 표시 단위 4모드가 
   await page.keyboard.press("Escape");
   await expect(rightPanel).toHaveCount(0);
 
-  const gear = page.locator("[data-dock-group]").first().getByRole("button", { name: "차트 설정 패널", exact: true });
+  const gear = page.locator("[data-canvas-window]").first().getByRole("button", { name: "차트 설정 패널", exact: true });
   await gear.click();
   await expect(rightPanel).toBeVisible();
   const panelBox = await rightPanel.boundingBox();

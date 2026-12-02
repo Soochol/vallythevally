@@ -16,7 +16,7 @@ import { useViSession } from "../../stores/viSession";
 import { useBookReplayOrderLock } from "../book-replay/useBookReplay";
 import { basePrice, buildLadderRows, defaultLadderPrices, type LadderPrices, type LadderRow } from "../market-window/ladder";
 import { infoSlot, replayTradeSlot, tradeSlot } from "../market-window/LadderSlots";
-import { UnlinkedEmptyState, useLinkedSymbol } from "../market-window/MarketWindowGate";
+import { GateSymbolHead, UnlinkedEmptyState, useLinkedSymbol } from "../market-window/MarketWindowGate";
 import { LadderFooter, TotalFigure } from "../market-window/parts";
 import { expectedItemsOnPage, placeInfoItems } from "../market-window/quoteInfo";
 import { type InfoPager, useInfoPager, useLadderMarket } from "../market-window/useLadderMarket";
@@ -398,7 +398,23 @@ function OrderStockWindow({ id, code, infoPager }: { id: WindowId; code: SymbolC
 export function OrderWindow({ id }: { id: WindowId }) {
   const code = useLinkedSymbol(id);
   const infoPager = useInfoPager();
-  if (code === null) return <UnlinkedEmptyState id={id} />;
-  if (isIndexCode(code)) return <EmptyState title="이 창은 주식만 보입니다" />;
+  if (code === null) {
+    return (
+      <div className="mw-frame">
+        <GateSymbolHead id={id} testId="order-symbol-name" />
+        <UnlinkedEmptyState id={id} />
+      </div>
+    );
+  }
+  if (isIndexCode(code)) {
+    return (
+      <div className="mw-frame">
+        <GateSymbolHead id={id} testId="order-symbol-name" />
+        <div className="mw-gate">
+          <EmptyState title="이 창은 주식만 보입니다" />
+        </div>
+      </div>
+    );
+  }
   return <OrderStockWindow id={id} code={code} infoPager={infoPager} />;
 }

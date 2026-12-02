@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { densityFromStep, densityStep, type Density } from "../src/persist/density";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, windowTabs } from "./harness";
+import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, test } from "./harness";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -95,7 +95,7 @@ test.describe("밀도 표시는 실제 줄 높이를 따른다", () => {
     seedWithBookAndTrades(scenario);
     await open(page);
     await expect(root(page)).toHaveAttribute("data-density", "compact");
-    await windowTabs(page).getByRole("tab", { name: /^10호가/ }).click();
+    await activateWindow(page, "10호가");
     await expect(page.getByTestId("book-window")).toHaveAttribute("data-ladder-density", "compact");
 
     const other = await page.context().newPage();
@@ -109,7 +109,7 @@ test.describe("밀도 표시는 실제 줄 높이를 따른다", () => {
     await expect(page.getByTestId("book-window")).toHaveAttribute("data-ladder-density", "max");
     await expect.poll(() => page.getByTestId("book-window").locator(".mw-lr").first().evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(34);
 
-    await windowTabs(page).getByRole("tab", { name: /^체결/ }).click();
+    await activateWindow(page, "체결");
     await expect(page.getByTestId("trade-row").first()).toBeVisible();
     await expect.poll(() => page.getByTestId("trade-row").first().evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(32);
 

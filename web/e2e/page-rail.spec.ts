@@ -109,15 +109,10 @@ test("다른 페이지에서 누른 키는 숨은 작업 영역에 닿지 않는
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  const groups = page.locator("[data-dock-group]");
-  await expect(groups).toHaveCount(2);
-  const last = groups.last();
-  const row = (await last.locator(".dock-tabs").boundingBox())!;
-  const add = (await last.locator(".dock-add").boundingBox())!;
-  const actions = last.locator(".dock-tab-actions");
-  const rightEdge = (await actions.isVisible()) ? (await actions.boundingBox())!.x : row.x + row.width - 8;
-  await last.locator(".dock-tabs").dblclick({ position: { x: (add.x + add.width + rightEdge) / 2 - row.x, y: row.height / 2 } });
-  await expect(groups).toHaveCount(1);
+  const maxButton = page.locator('[data-canvas-window="watchlist"]').getByRole("button", { name: "관심종목 크게 보기", exact: true });
+  await maxButton.click();
+  const restoreButton = page.locator('[data-canvas-window="watchlist"]').getByRole("button", { name: "관심종목 원래 크기로", exact: true });
+  await expect(restoreButton).toHaveAttribute("aria-pressed", "true");
   await railLink(page, "시장 종합").click();
   await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
@@ -125,7 +120,7 @@ test("다른 페이지에서 누른 키는 숨은 작업 영역에 닿지 않는
   await page.keyboard.press("Escape");
   await railLink(page, "작업 영역").click();
   await expect(workspace(page)).toBeVisible();
-  await expect(groups).toHaveCount(1);
+  await expect(restoreButton).toHaveAttribute("aria-pressed", "true");
 });
 
 test("tikk 로고를 누르면 랜딩으로 가고, 로그인 상태 랜딩에 작업 영역 열기와 바로가기 6개가 있다", async ({ page, scenario }) => {

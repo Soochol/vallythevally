@@ -93,7 +93,7 @@ test("기존 도킹 레이아웃과 도킹 설정을 열면 캔버스로 자동 
   expect(Math.abs(chartBox.width / area.width - 0.65)).toBeLessThan(0.03);
   expect(watchBox.x).toBeGreaterThan(chartBox.x + chartBox.width);
 
-  await pollSaved(() => saved(scenario).canvas).not.toBeNull();
+  expect(saved(scenario).canvas).toBeNull();
   expect(saved(scenario).dock).toEqual(dock);
 
   await arrange(page).click();
@@ -124,8 +124,7 @@ test("두 차트의 저장되지 않은 기본 배치는 캔버스로 열려 세
   await expect(header(page, "cell-1").locator(".window-title")).toHaveText("차트 2");
   const before = await Promise.all([boxOf(frame(page, "cell-0")), boxOf(frame(page, "cell-1"))]);
   expect(before[0]!.y).toBeLessThan(before[1]!.y);
-  await pollSaved(() => saved(scenario).canvas).not.toBeNull();
-  await pollSaved(() => saved(scenario).dock).not.toBeNull();
+  expect(saved(scenario)).toEqual({ v: 1, dock: null, canvas: null });
   await page.reload();
   await expect(frame(page, "cell-1")).toBeVisible();
   await expect(header(page, "cell-0").locator(".window-title")).toHaveText("차트 1");

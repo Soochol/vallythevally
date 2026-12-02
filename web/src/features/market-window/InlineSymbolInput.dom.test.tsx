@@ -16,8 +16,9 @@ import { InlineSymbolInput } from "./InlineSymbolInput";
 const SAMSUNG: SymbolInfo = { code: "005930", name: "삼성전자", market: "kospi", kind: "common", nxtEnabled: true };
 const HYNIX: SymbolInfo = { code: "000660", name: "SK하이닉스", market: "kospi", kind: "common", nxtEnabled: true };
 const NAVER: SymbolInfo = { code: "035420", name: "NAVER", market: "kospi", kind: "common", nxtEnabled: false };
+const KODEX: SymbolInfo = { code: "069500", name: "KODEX 200", market: "kospi", kind: "etf", nxtEnabled: false };
 const KOSPI: SymbolInfo = { code: "IDX:001", name: "코스피", market: "kospi", kind: "index", nxtEnabled: false };
-const CATALOG: readonly SymbolInfo[] = [SAMSUNG, HYNIX, NAVER, KOSPI];
+const CATALOG: readonly SymbolInfo[] = [SAMSUNG, HYNIX, NAVER, KODEX, KOSPI];
 
 function createClient() {
   const client = new QueryClient({
@@ -29,15 +30,19 @@ function createClient() {
   return client;
 }
 
-function mockSymbolFetch() {
+function mockSymbolFetch(override?: (url: URL) => Promise<Response> | Response | null) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
       const url = new URL(String(input), "http://localhost");
+      const custom = override ? await override(url) : null;
+      if (custom) return custom;
       if (url.pathname === "/api/symbols") {
         const q = (url.searchParams.get("q") ?? "").toUpperCase();
         const rows = CATALOG.filter(
-          (info) => info.code.toUpperCase().includes(q) || info.name.toUpperCase().includes(q),
+          (info) =>
+            info.code.toUpperCase().includes(q)
+            || info.name.replace(/\s+/g, "").toUpperCase().includes(q),
         );
         return new Response(JSON.stringify(rows), { status: 200, headers: { "Content-Type": "application/json" } });
       }
@@ -56,7 +61,7 @@ function mockSymbolFetch() {
 }
 
 function seedLayout() {
-  useUiStore.getState().load({ ...DEFAULT_UI_PREFS, recentSymbols: ["035420"] }, {});
+  useUiStore.getState().load({ ...DEFAULT_UI_PREFS, recentSymbols: ["035420", "069500"] }, {});
   useWatchlistStore.getState().load([
     { id: "w1", name: "관심종목", symbols: ["005930", "000660", "IDX:001"], groups: [] },
   ]);
@@ -84,9 +89,9 @@ afterEach(() => {
 });
 
 describe("InlineSymbolInput", () => {
-  it("클릭 시 전체 선택 입력으로 전환하고 연동 그룹 배너와 관심·최근 종목을 보이며 선택 확정 시 그룹을 함께 이동한다", () => {
+  it("클릭 시 전체 선택 입력으로 전환하고 팝오버를 body 포털과 data-chart-control로 띄우며 ETF 라벨과 그룹 이동을 처리한다", () => {
     const client = createClient();
-    render(
+    const { container } = render(
       <QueryClientProvider client={client}>
         <InlineSymbolInput windowId={windowId("book")} code="005930" name="삼성전자" testId="market-symbol-name" />
       </QueryClientProvider>,
@@ -94,6 +99,7 @@ describe("InlineSymbolInput", () => {
 
     const trigger = screen.getByTestId("market-symbol-name");
     expect(trigger.textContent).toBe("삼성전자");
+    expect(trigger.hasAttribute("data-chart-control")).toBe(true);
     fireEvent.click(trigger);
 
     const input = screen.getByTestId("market-symbol-name-input") as HTMLInputElement;
@@ -102,8 +108,12 @@ describe("InlineSymbolInput", () => {
     expect(input.selectionStart).toBe(0);
     expect(input.selectionEnd).toBe("삼성전자".length);
 
+    const popover = screen.getByTestId("inline-symbol-popover");
+    expect(popover.hasAttribute("data-chart-control")).toBe(true);
+    expect(container.contains(popover)).toBe(false);
     expect(screen.getByTestId("inline-symbol-scope").textContent).toBe("A그룹 · 3개 창 함께 이동");
     expect(screen.queryByRole("option", { name: /IDX:001/ })).toBeNull();
+    expect(screen.getByRole("option", { name: /KODEX 200.*ETF/ })).toBeTruthy();
 
     const hynixOption = screen.getByRole("option", { name: /SK하이닉스/ });
     fireEvent.mouseDown(hynixOption);
@@ -116,7 +126,37 @@ describe("InlineSymbolInput", () => {
     expect(useUiStore.getState().prefs.recentSymbols[0]).toBe("000660");
   });
 
-  it("6자리 코드 입력 직후 Enter를 누르면 디바운스를 기다리지 않고 즉시 조회해 확정한다", async () => {
+  it("6자리 코드 및 6자 영숫자 종목명(KODEX 2) 빠른 Enter는 코드 404 시 검색 API로 폴백해 확정한다", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <InlineSymbolInput windowId={windowId("cell-0")} code="005930" name="삼성전자" allowIndex testId="chart-sym" />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId("chart-sym"));
+    const input = screen.getByTestId("chart-sym-input");
+    fireEvent.change(input, { target: { value: "KODEX 2" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    await waitFor(() => {
+      expect(chartWindow(useLayoutStore.getState().layout, windowId("cell-0")).symbol).toBe("069500");
+    });
+    expect(client.getQueryData(["symbol", "069500"])).toEqual(KODEX);
+  });
+
+  it("빠른 Enter 조회 도중 다시 입력하면 이전 지연 응답을 무시한다", async () => {
+    let resolveSlow: ((response: Response) => void) | null = null;
+    mockSymbolFetch((url) => {
+      if (url.pathname === "/api/symbols/000660") {
+        return new Promise<Response>((resolve) => {
+          resolveSlow = resolve;
+        });
+      }
+      return null;
+    });
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false, gcTime: Infinity } },
     });
@@ -130,11 +170,64 @@ describe("InlineSymbolInput", () => {
     const input = screen.getByTestId("chart-sym-input");
     fireEvent.change(input, { target: { value: "000660" } });
     fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(resolveSlow).not.toBeNull());
 
-    await waitFor(() => {
-      expect(chartWindow(useLayoutStore.getState().layout, windowId("cell-0")).symbol).toBe("000660");
+    fireEvent.change(input, { target: { value: "035420" } });
+    await act(async () => {
+      resolveSlow!(new Response(JSON.stringify(HYNIX), { status: 200, headers: { "Content-Type": "application/json" } }));
+      await Promise.resolve();
     });
-    expect(client.getQueryData(["symbol", "000660"])).toEqual(HYNIX);
+    expect(chartWindow(useLayoutStore.getState().layout, windowId("cell-0")).symbol).toBe("005930");
+    expect(screen.getByTestId("chart-sym-input")).toBeTruthy();
+  });
+
+  it("입력을 비우고 Enter를 누르면 취소되고, 마우스 호버 뒤 Enter는 호버한 항목을 확정한다", () => {
+    const client = createClient();
+    render(
+      <QueryClientProvider client={client}>
+        <InlineSymbolInput windowId={windowId("cell-0")} code="005930" name="삼성전자" allowIndex testId="chart-sym" />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId("chart-sym"));
+    const input = screen.getByTestId("chart-sym-input");
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.queryByTestId("chart-sym-input")).toBeNull();
+    expect(chartWindow(useLayoutStore.getState().layout, windowId("cell-0")).symbol).toBe("005930");
+
+    fireEvent.click(screen.getByTestId("chart-sym"));
+    const input2 = screen.getByTestId("chart-sym-input");
+    fireEvent.mouseEnter(screen.getByRole("option", { name: /NAVER/ }));
+    fireEvent.keyDown(input2, { key: "Enter" });
+    expect(chartWindow(useLayoutStore.getState().layout, windowId("cell-0")).symbol).toBe("035420");
+  });
+
+  it("팝오버 비행 영역 클릭 시 입력 포커스를 유지하고, 검색 오류와 stale 행 클릭을 안전하게 막는다", async () => {
+    mockSymbolFetch((url) => {
+      if (url.pathname === "/api/symbols" && url.searchParams.get("q") === "실패") {
+        return new Response(JSON.stringify({ message: "boom" }), { status: 500, headers: { "Content-Type": "application/json" } });
+      }
+      return null;
+    });
+    const client = createClient();
+    render(
+      <QueryClientProvider client={client}>
+        <InlineSymbolInput windowId={windowId("cell-0")} code="005930" name="삼성전자" allowIndex testId="chart-sym" />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId("chart-sym"));
+    const input = screen.getByTestId("chart-sym-input");
+    const scope = screen.getByTestId("inline-symbol-scope");
+    fireEvent.mouseDown(scope);
+    fireEvent.focus(screen.getByTestId("inline-symbol-popover"));
+    expect(document.activeElement).toBe(input);
+
+    fireEvent.change(input, { target: { value: "실패" } });
+    await waitFor(() => {
+      expect(screen.getByText("종목 검색에 실패했습니다")).toBeTruthy();
+    });
   });
 
   it("Esc와 한글 조합 중 Enter는 잘못 확정하지 않고 취소·유지한다", () => {
@@ -178,11 +271,28 @@ describe("InlineSymbolInput", () => {
     expect(state.groupSymbols.a).toBe("005930");
   });
 
-  it("미연동 주문 창은 미연동 배너를 보이고 활성 차트를 건드리지 않은 채 독립 종목만 바꾼다", () => {
+  it("미연동 주문 창은 1회 변경 뒤에도 2회차에 미연동 배너를 유지하고 key 리마운트 뒤 포커스를 복구한다", async () => {
     const client = createClient();
+    function RemountingHost() {
+      const symbol = useLayoutStore((s) => {
+        const win = s.layout.windows.find((w) => w.id === "order");
+        return (win && win.kind === "order" ? win.symbol : undefined) ?? "005930";
+      });
+      const info = CATALOG.find((item) => item.code === symbol) ?? SAMSUNG;
+      return (
+        <InlineSymbolInput
+          key={symbol}
+          windowId={windowId("order")}
+          code={symbol}
+          name={info.name}
+          testId="order-symbol-name"
+        />
+      );
+    }
+
     render(
       <QueryClientProvider client={client}>
-        <InlineSymbolInput windowId={windowId("order")} code="005930" name="삼성전자" testId="order-symbol-name" />
+        <RemountingHost />
       </QueryClientProvider>,
     );
 
@@ -190,10 +300,14 @@ describe("InlineSymbolInput", () => {
     expect(screen.getByTestId("inline-symbol-scope").textContent).toBe("미연동 · 이 창만 변경");
 
     fireEvent.click(screen.getByRole("option", { name: /NAVER/ }));
-    const state = useLayoutStore.getState();
-    const orderWin = state.layout.windows.find((w) => w.id === "order")!;
-    expect(orderWin.kind === "order" ? orderWin.symbol : undefined).toBe("035420");
-    expect(chartWindow(state.layout, windowId("cell-0")).symbol).toBe("005930");
+    await waitFor(() => {
+      expect(screen.getByTestId("order-symbol-name").textContent).toBe("NAVER");
+      expect(document.activeElement).toBe(screen.getByTestId("order-symbol-name"));
+    });
+    expect(chartWindow(useLayoutStore.getState().layout, windowId("cell-0")).symbol).toBe("005930");
+
+    fireEvent.click(screen.getByTestId("order-symbol-name"));
+    expect(screen.getByTestId("inline-symbol-scope").textContent).toBe("미연동 · 이 창만 변경");
   });
 
   it("포커스가 바깥으로 빠지면 변경 없이 닫힌다", () => {

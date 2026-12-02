@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, windowTabs, pollSaved } from "./harness";
+import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, pollSaved, windowHeader, windowHeaderById } from "./harness";
 import { drawingDock, expandDock } from "./drawing-probe";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
@@ -13,8 +13,8 @@ const KINDS = [
 
 const addButton = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" });
 const kindItem = (page: Page, name: string) => page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: new RegExp(`^${name}`) });
-const tabOf = (page: Page, id: string) => windowTabs(page).locator(`[role=tab][data-window-id="${id}"]`);
-const dotOf = (page: Page, id: string) => windowTabs(page).locator(`.dock-tab-group:has([role=tab][data-window-id="${id}"]) .link-dot`);
+const headOf = (page: Page, id: string) => windowHeaderById(page, id);
+const dotOf = (page: Page, id: string) => headOf(page, id).locator(".link-dot");
 const READY_BODIES: Readonly<Record<string, string>> = { program: "program-window", brokers: "brokers-window", trades: "trades-window", book: "book-window" };
 const preparing = (page: Page) => page.getByTestId("market-window-preparing");
 const body = (page: Page, kind: string) => page.getByTestId(READY_BODIES[kind] ?? "market-window-preparing");
@@ -56,7 +56,7 @@ for (const { kind, name } of KINDS) {
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
     await addWindow(page, name);
-    await expect(tabOf(page, kind)).toHaveAccessibleName(new RegExp(`^${name}`));
+    await expect(headOf(page, kind)).toContainText(new RegExp(`^.*${name}`));
     if (!(kind in READY_BODIES)) await expect(preparing(page)).toContainText(`${name} 준비 중`);
     if (kind === "brokers") await expect(body(page, kind)).toContainText("삼성전자");
     await expect(body(page, kind)).toHaveAttribute("data-symbol", "005930");
@@ -73,9 +73,9 @@ for (const { kind, name } of KINDS) {
     await addButton(page).click();
     await expect(kindItem(page, name)).toContainText("1개 열림");
     await kindItem(page, name).click();
-    await expect(windowTabs(page).getByRole("tab", { name: new RegExp(`^${name} 1`) })).toHaveCount(1);
-    await expect(windowTabs(page).getByRole("tab", { name: new RegExp(`^${name} 2`) })).toHaveCount(1);
-    await expect(windowTabs(page).getByRole("tab", { name: new RegExp(`^${name}( \\d|$)`) })).toHaveCount(2);
+    await expect(windowHeader(page, `${name} 1`)).toHaveCount(1);
+    await expect(windowHeader(page, `${name} 2`)).toHaveCount(1);
+    await expect(page.locator("[data-window-header] .window-title").filter({ hasText: new RegExp(`^${name}( \\d)?$`) })).toHaveCount(2);
     await expect(dotOf(page, `${kind}-2`)).toHaveAccessibleName("연동 색: B");
     await pollSaved(() => savedWindows(scenario).filter((w) => w.kind === kind).map((w) => [w.id, w.link])).toEqual([[kind, "b"], [`${kind}-2`, "b"]]);
   });
@@ -89,7 +89,7 @@ test("순위 창은 창 더하기에서 열리고 고른 순위와 연동 색 �
   await addButton(page).click();
   await expect(kindItem(page, "순위")).toBeVisible();
   await kindItem(page, "순위").click();
-  await expect(tabOf(page, "ranking")).toHaveAccessibleName(/^순위/);
+  await expect(headOf(page, "ranking").locator(".window-title")).toHaveText("순위");
   await expect(page.getByTestId("ranking-window")).toBeVisible();
   await expect(page.getByTestId("ranking-window")).toContainText("거래대금");
   await expect(dotOf(page, "ranking")).toHaveAccessibleName("연동 색: A");
@@ -103,14 +103,14 @@ test("순위 창은 창 더하기에서 열리고 고른 순위와 연동 색 �
   await addButton(page).click();
   await expect(kindItem(page, "순위")).toContainText("1개 열림");
   await kindItem(page, "순위").click();
-  await expect(windowTabs(page).getByRole("tab", { name: /^순위 1/ })).toHaveCount(1);
-  await expect(windowTabs(page).getByRole("tab", { name: /^순위 2/ })).toHaveCount(1);
+  await expect(windowHeader(page, "순위 1")).toHaveCount(1);
+  await expect(windowHeader(page, "순위 2")).toHaveCount(1);
   await expect(dotOf(page, "ranking-2")).toHaveAccessibleName("연동 색: B");
   await pollSaved(() => savedWindows(scenario).filter((w) => w.kind === "ranking").map((w) => [w.id, w.link, "ranking" in w ? w.ranking : null])).toEqual([["ranking", "b", defaultRanking], ["ranking-2", "b", defaultRanking]]);
 
   await page.reload();
-  await expect(tabOf(page, "ranking")).toHaveCount(1);
-  await expect(tabOf(page, "ranking-2")).toHaveCount(1);
+  await expect(headOf(page, "ranking")).toHaveCount(1);
+  await expect(headOf(page, "ranking-2")).toHaveCount(1);
 });
 
 test("지수 종목을 따르는 시세 창은 주식만 보인다고 알린다", async ({ page, scenario }) => {
@@ -133,12 +133,12 @@ test("새 창은 활성 창의 연동 색을 상속하고 무그룹 활성 창�
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  await tabOf(page, "cell-1").click();
+  await headOf(page, "cell-1").locator(".window-title").click();
   await addWindow(page, "10호가");
   await expect(dotOf(page, "book")).toHaveAccessibleName("연동 색: B");
   await expect(body(page, "book")).toHaveAttribute("data-symbol", "000660");
 
-  await tabOf(page, "watchlist").click();
+  await headOf(page, "watchlist").locator(".window-title").click();
   await addWindow(page, "체결");
   await expect(dotOf(page, "trades")).toHaveAccessibleName("연동 색: B");
   await expect(body(page, "trades")).toHaveAttribute("data-symbol", "000660");
@@ -156,22 +156,17 @@ test("새 종류 넷을 레이아웃에 저장하면 다시 열어도 그대로 
   for (const { name } of KINDS) await addWindow(page, name);
   await pollSaved(() => savedWindows(scenario).map((w) => w.kind).sort()).toEqual(["brokers", "book", "chart", "chart", "program", "screener", "trades", "watchlist"].sort());
   await page.reload();
-  for (const { kind } of KINDS) await expect(tabOf(page, kind)).toHaveCount(1);
+  for (const { kind } of KINDS) await expect(headOf(page, kind)).toHaveCount(1);
 });
 
-for (const mode of ["dock", "canvas"] as const) {
-  test(`${mode}: 개체 목록은 창 더하기 메뉴와 드로잉 도구 막대 어디에도 없고 캔버스 하단 막대도 없다`, async ({ page, scenario }) => {
-    scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: mode });
-    await page.goto("/");
-    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-    await addButton(page).click();
-    await expect(kindItem(page, "관심종목")).toBeVisible();
-    await expect(kindItem(page, "개체 목록")).toHaveCount(0);
-    await page.keyboard.press("Escape");
-    await expandDock(page);
-    await expect(drawingDock(page).getByRole("button", { name: "개체 목록 열기" })).toHaveCount(0);
-    if (mode === "canvas") {
-      await expect(page.getByRole("navigation", { name: "창 종류" })).toHaveCount(0);
-    }
-  });
-}
+test("개체 목록은 창 더하기 메뉴와 드로잉 도구 막대 어디에도 없고 캔버스 하단 막대도 없다", async ({ page }) => {
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await addButton(page).click();
+  await expect(kindItem(page, "관심종목")).toBeVisible();
+  await expect(kindItem(page, "개체 목록")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expandDock(page);
+  await expect(drawingDock(page).getByRole("button", { name: "개체 목록 열기" })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "창 종류" })).toHaveCount(0);
+});

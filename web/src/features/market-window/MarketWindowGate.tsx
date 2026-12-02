@@ -11,6 +11,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { EmptyState } from "../overlay/State";
 import { openSystemSettings } from "../system-settings/open";
 import { useTickReplayMatch } from "../tick-replay/scope";
+import { InlineSymbolInput } from "./InlineSymbolInput";
 
 export function useLinkedSymbol(id: WindowId): SymbolCode | null {
   const activeCell = useSelectionStore((s) => s.activeCell);
@@ -72,14 +73,45 @@ export function UnlinkedEmptyState({ id }: { id: WindowId }) {
   );
 }
 
+export function GateSymbolHead({ id, testId = "market-symbol-name" }: { id: WindowId; testId?: string }) {
+  return (
+    <div className="mw-head">
+      <InlineSymbolInput
+        windowId={id}
+        code={null}
+        name={null}
+        placeholder="종목 미선택"
+        className="mw-head-name"
+        testId={testId}
+      />
+    </div>
+  );
+}
+
 export function MarketWindowGate({ id, children }: { id: WindowId; children(code: SymbolCode): ReactNode }) {
   const code = useLinkedSymbol(id);
   const link = useKiwoomLinkStore((s) => s.status);
   const pastReplay = usePastReplayActive(code, id);
   const everConnected = useRef(false);
   if (link?.state === "connected") everConnected.current = true;
-  if (code === null) return <UnlinkedEmptyState id={id} />;
-  if (isIndexCode(code)) return <EmptyState title="이 창은 주식만 보입니다" />;
+  if (code === null) {
+    return (
+      <div className="mw-frame">
+        <GateSymbolHead id={id} />
+        <UnlinkedEmptyState id={id} />
+      </div>
+    );
+  }
+  if (isIndexCode(code)) {
+    return (
+      <div className="mw-frame">
+        <GateSymbolHead id={id} />
+        <div className="mw-gate">
+          <EmptyState title="이 창은 주식만 보입니다" />
+        </div>
+      </div>
+    );
+  }
   const blocked =
     link !== null
     && !pastReplay

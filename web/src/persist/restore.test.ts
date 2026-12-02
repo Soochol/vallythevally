@@ -40,7 +40,7 @@ function sources(
 ): RestoreSources {
   const layouts = opts.layouts ?? [layout("L1", cell({}))];
   return {
-    uiState: async () => ({ lastLayoutId: opts.lastLayoutId === undefined ? "L1" : opts.lastLayoutId, theme: "light", extraKey: 1, revision: 20 }),
+    uiState: async () => ({ lastLayoutId: opts.lastLayoutId === undefined ? "L1" : opts.lastLayoutId, theme: "light", crosshairSync: { enabled: true, scope: "all" }, extraKey: 1, revision: 20 }),
     layouts: async () => layouts.map(({ id, name, updatedAt }) => ({ id, name, updatedAt })),
     layout: async (id) => {
       const l = layouts.find((x) => x.id === id);
@@ -122,7 +122,11 @@ test.each([
 
 test("십자선 연동 범위가 없는 옛 미저장 본문은 서버 레이아웃의 범위를 이어받는다", async () => {
   const draft = { id: "L1", name: "L1", sync: { crosshair: false, scroll: true }, windows: [{ id: "cell-0", link: null, kind: "chart", symbol: "000660", venue: "combined", period: "W", chartSettings: {} }], placement: {} };
-  const r = await restore(sources({ layouts: [{ ...layout("L1"), sync: { ...SYNC, crosshairScope: "symbol" } }], unsaved: { layout: unsaved("/api/layouts/L1", 11, draft) } }));
+  const base = sources({ layouts: [{ ...layout("L1"), sync: { ...SYNC, crosshairScope: "symbol" } }], unsaved: { layout: unsaved("/api/layouts/L1", 11, draft) } });
+  const r = await restore({
+    ...base,
+    uiState: async () => ({ lastLayoutId: "L1", theme: "light", extraKey: 1, revision: 20 }),
+  });
   expect(r.layout.sync).toEqual({ crosshair: false, scroll: true, crosshairScope: "symbol" });
   expect(r.ui.prefs.crosshairSync).toEqual({ enabled: false, scope: "symbol" });
   expect(r.uiDirty).toBe(true);
@@ -402,4 +406,14 @@ test("similar 창의 미저장 초안에 달력에 없는 날짜나 잘못된 fi
     expect(rejected.layoutDirty).toBe(false);
     expect(rejected.layout.windows.some((w) => w.kind === "similar")).toBe(false);
   }
+});
+
+test("UiState에 crosshairSync가 없으면 활성 레이아웃이 기본값이어도 1회 마이그레이션해 uiDirty로 저장한다", async () => {
+  const base = sources({ layouts: [layout("L1", cell({}))] });
+  const r = await restore({
+    ...base,
+    uiState: async () => ({ lastLayoutId: "L1", theme: "dark", revision: 20 }),
+  });
+  expect(r.ui.prefs.crosshairSync).toEqual({ enabled: true, scope: "all" });
+  expect(r.uiDirty).toBe(true);
 });
