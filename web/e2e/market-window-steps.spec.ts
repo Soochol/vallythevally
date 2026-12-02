@@ -3,7 +3,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { OrderBook } from "../src/api/generated/OrderBook";
 import type { ProgramTradePoint } from "../src/api/generated/ProgramTradePoint";
 import type { TradePrint } from "../src/api/generated/TradePrint";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test } from "./harness";
+import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
 import { DEFAULT_ORDER_SETTINGS, type OrderSettings } from "../src/features/order/orderSettings";
 import { FUNDAMENTAL_FIGURES, pinQuote } from "./order-window";
 
@@ -32,10 +32,10 @@ const snapshot: OrderBook = {
 
 type Rects = Record<string, { x: number; y: number; w: number; h: number }>;
 
-function seed(scenario: Scenario, rects: Rects, ladderDensity: OrderSettings["ladderDensity"] = "normal") {
+function seed(scenario: Scenario, rects: Rects, ladderDensity: OrderSettings["ladderDensity"] = "normal", period: "D" | "5m" = "D") {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
-    { id: "cell-0", link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS },
+    { id: "cell-0", link: "a", kind: "chart", symbol: CODE, venue: "combined", period, chartSettings: SETTINGS },
     { id: "book", link: "a", kind: "book" },
     { id: "trades", link: "a", kind: "trades" },
     { id: "program", link: "a", kind: "program" },
@@ -141,7 +141,27 @@ for (const density of ["max", "micro"] as const) {
     await expect(book.locator(".mw-qty-value").first()).toHaveText(/^12,345,6\d\d$/);
     await expect.poll(async () => Math.round((await frame(page, "book").boundingBox())!.width)).toBe(220);
     expect(await clippedTexts(book)).toEqual([]);
+    expect(await book.locator(".mw-px").first().evaluate((el) => getComputedStyle(el).paddingLeft)).toBe("1px");
     await shot(page, info, "book", `book-220-${density}`);
+  });
+}
+
+for (const density of ["normal", "spacious", "relaxed", "max"] as const) {
+  test(`${density} 호가 간격의 최소 높이 10호가는 상태 줄에 끊김 글이 올라와도 총잔량 띠가 잘리지 않는다`, async ({ page, scenario }) => {
+    seed(scenario, { ...SPREAD, book: { x: 0.31, y: 0, w: 0.01, h: 0.01 } }, density);
+    await page.goto("/");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    const book = frame(page, "book").getByTestId("book-window");
+    await expect(book.locator(".mw-qty-value").first()).toHaveText(/\d/);
+    await expect.poll(() => hostSize(page, "book")).toEqual({ w: 218, h: 198 });
+    await pollSaved(() => scenario.live.messages.some((m) => m.type === "subscribe_feed" && m.kind === "book")).toBe(true);
+    for (const m of scenario.live.messages) if (m.type === "subscribe_feed" && m.kind === "book") scenario.live.emit({ type: "feed_link", sub: m.sub, live: false, at: 1 });
+    await expect(book.getByTestId("feed-down")).toBeVisible();
+    await expect(book.getByTestId("book-status-slot")).toHaveJSProperty("offsetHeight", 24);
+    const host = (await frame(page, "book").locator(".dock-window-host").boundingBox())!;
+    const totals = (await book.getByTestId("book-totals").boundingBox())!;
+    expect(totals.y + totals.height).toBeLessThanOrEqual(host.y + host.height + 0.5);
+    expect(await shown(book.locator(".mw-lr"))).toBeGreaterThanOrEqual(2);
   });
 }
 
@@ -169,76 +189,116 @@ test("체결은 W0에서 시각을 MM:SS로 줄이고 전체 시각은 풍선말
   await expect(program.locator(".pg-th .pg-price")).toBeHidden();
   await expect(row.locator(".pg-price")).toBeHidden();
   await expect(row).toHaveAttribute("title", /현재가 1,234,000/);
+  const rowBox = (await row.boundingBox())!;
+  const changeBox = (await row.getByTestId("program-change").boundingBox())!;
+  expect(changeBox.x + changeBox.width).toBeGreaterThan(rowBox.x + rowBox.width - 16);
+  expect(changeBox.width).toBeGreaterThan(rowBox.width / 2);
   expect(await clippedTexts(program)).toEqual([]);
   await shot(page, info, "program", "program-W1");
 });
 
-test("차트 창 머리는 W1에서 날짜 칩과 설정을 ⋯ 하나로 접고 펼친 조작이 그대로 동작하며 바깥 누름·Esc로 닫힌다", async ({ page, scenario }, info) => {
-  seed(scenario, SPREAD);
+test("분봉 차트 창 머리는 W1에서 날짜 선택과 설정을 ⋯ 하나로 접고 펼친 판이 설정 패널 위에 떠 그대로 동작하며 바깥 누름·Esc로 닫힌다", async ({ page, scenario }, info) => {
+  seed(scenario, SPREAD, "normal", "5m");
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const head = frame(page, "cell-0").locator(".window-head");
   const more = head.getByTestId("chart-head-more");
-  const tools = head.getByTestId("chart-head-tools");
-  const settings = head.getByRole("button", { name: "차트 설정 패널" });
-  await expect(more).toBeHidden();
-  await expect(tools).toBeVisible();
+  const tools = page.getByTestId("chart-head-tools");
+  const settings = page.getByRole("button", { name: "차트 설정 패널" });
+  const rightPanel = page.locator('[data-chart-right-panel="cell-0"]');
+  await expect(more).toHaveCount(0);
+  await expect(settings).toBeVisible();
 
-  await resize(page, "cell-0", { w: 350 });
+  await resize(page, "cell-0", { w: 362 });
+  await expect(head.getByRole("button", { name: "과거 날짜 선택" })).toBeVisible();
+  await expect(more).toHaveCount(0);
+  await resize(page, "cell-0", { w: 361 });
   await expect(more).toBeVisible();
-  await expect(tools).toBeHidden();
+  await expect(tools).toHaveCount(0);
+  await expect(head.getByRole("button", { name: "과거 날짜 선택" })).toHaveCount(0);
   await expect(head.locator(".window-title")).toBeVisible();
+
+  await resize(page, "cell-0", { w: 340 });
   await more.click();
   await expect(more).toHaveAttribute("aria-expanded", "true");
   await expect(tools).toBeVisible();
-  const headBox = (await head.boundingBox())!;
+  await expect(tools.getByRole("button", { name: "과거 날짜 선택" })).toBeVisible();
+  const moreBox = (await more.boundingBox())!;
   const toolsBox = (await tools.boundingBox())!;
-  expect(toolsBox.y).toBeGreaterThanOrEqual(headBox.y + headBox.height - 1);
-  expect(toolsBox.x).toBeGreaterThanOrEqual(headBox.x - 1);
-  await info.attach("chart-head-open", { body: await page.screenshot(), contentType: "image/png" });
+  expect(toolsBox.y).toBeGreaterThanOrEqual(moreBox.y + moreBox.height - 1);
   const before = (await frame(page, "cell-0").boundingBox())!;
   await page.mouse.move(toolsBox.x + 2, toolsBox.y + 2);
   await page.mouse.down();
   await page.mouse.move(toolsBox.x + 82, toolsBox.y + 82, { steps: 5 });
   await page.mouse.up();
   expect(await frame(page, "cell-0").boundingBox()).toEqual(before);
+
   await settings.click();
   await expect(settings).toHaveAttribute("aria-pressed", "true");
+  await expect(rightPanel).toBeVisible();
   await expect(tools).toBeVisible();
-  await settings.focus();
+  const settingsBox = (await settings.boundingBox())!;
+  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("[data-testid=chart-head-tools]") !== null, { x: settingsBox.x + settingsBox.width / 2, y: settingsBox.y + settingsBox.height / 2 })).toBe(true);
+  await info.attach("chart-head-open", { body: await page.screenshot(), contentType: "image/png" });
+
+  await tools.getByRole("button", { name: "과거 날짜 선택" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(settings).toBeFocused();
   await page.keyboard.press("Escape");
-  await expect(tools).toBeHidden();
+  await expect(tools).toHaveCount(0);
   await expect(more).toBeFocused();
+  await expect(rightPanel).toBeVisible();
 
   await more.click();
   await expect(tools).toBeVisible();
   await page.mouse.click(5, 890);
-  await expect(tools).toBeHidden();
+  await expect(tools).toHaveCount(0);
 
-  await resize(page, "cell-0", { w: 420 });
-  await expect(more).toBeHidden();
+  await more.click();
   await expect(tools).toBeVisible();
+  await resize(page, "cell-0", { w: 420 });
+  await expect(more).toHaveCount(0);
+  await expect(settings).toBeVisible();
+  await resize(page, "cell-0", { w: 340 });
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await expect(tools).toHaveCount(0);
 });
 
-test("접힌 분봉 차트 머리에서도 과거 날짜 단축키가 달력을 연다", async ({ page, scenario }) => {
+test("일봉 차트 창은 좁아도 설정 단추 하나라 접지 않는다", async ({ page, scenario }) => {
   seed(scenario, SPREAD);
-  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-  scenario.documents.saveLayout({ ...layout, windows: layout.windows.map((window) => (window.kind === "chart" ? { ...window, period: "5m" } : window)), revision: layout.revision + 1 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const head = frame(page, "cell-0").locator(".window-head");
-  await resize(page, "cell-0", { w: 340 });
-  await expect(head.getByTestId("chart-head-more")).toBeVisible();
-  await expect(head.getByTestId("chart-head-tools")).toBeHidden();
-  await cell(page).click();
-  await page.keyboard.press("Alt+Shift+KeyG");
-  await expect(page.getByRole("dialog", { name: "과거 날짜 선택", exact: true })).toBeVisible();
-  await expect(head.getByTestId("chart-head-more")).toHaveAttribute("aria-expanded", "true");
+  await resize(page, "cell-0", { w: 300 });
+  await expect(head.getByRole("button", { name: "차트 설정 패널" })).toBeVisible();
+  await expect(head.getByTestId("chart-head-more")).toHaveCount(0);
 });
 
-test("도킹 탭 줄도 차트 묶음이 W1보다 좁으면 날짜 칩과 설정을 ⋯로 접는다", async ({ page, scenario }) => {
+test("접힌 분봉 차트 머리에서도 과거 날짜 단축키가 ⋯ 아래에 달력을 연다", async ({ page, scenario }) => {
+  seed(scenario, SPREAD, "normal", "5m");
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  const head = frame(page, "cell-0").locator(".window-head");
+  const more = head.getByTestId("chart-head-more");
+  await resize(page, "cell-0", { w: 340 });
+  await expect(more).toBeVisible();
+  await cell(page).click();
+  await page.keyboard.press("Alt+Shift+KeyG");
+  const calendar = page.getByRole("dialog", { name: "과거 날짜 선택", exact: true });
+  await expect(calendar).toBeVisible();
+  const moreBox = (await more.boundingBox())!;
+  const calendarBox = (await calendar.boundingBox())!;
+  expect(calendarBox.y).toBeGreaterThanOrEqual(moreBox.y + moreBox.height - 1);
+  expect(calendarBox.x).toBeLessThanOrEqual(moreBox.x + moreBox.width);
+  expect(calendarBox.x + calendarBox.width).toBeGreaterThanOrEqual(moreBox.x);
+  await page.keyboard.press("Escape");
+  await expect(calendar).toHaveCount(0);
+  await expect(more).toBeFocused();
+});
+
+test("도킹 탭 줄도 분봉 차트 묶음이 W1보다 좁으면 날짜 선택과 설정을 ⋯로 접는다", async ({ page, scenario }) => {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-  scenario.documents.saveLayout({ ...layout, windows: [{ id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS }], placement: {}, revision: layout.revision + 1 });
+  scenario.documents.saveLayout({ ...layout, windows: [{ id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "5m", chartSettings: SETTINGS }], placement: {}, revision: layout.revision + 1 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const group = page.locator("[data-dock-group]").first();

@@ -1,5 +1,6 @@
 import type { LayoutWindow } from "../api/generated/LayoutWindow";
 import type { Density } from "../persist/density";
+import { WINDOW_WIDTH_STEPS } from "./windowSteps";
 
 export const WINDOW_HEAD_HEIGHT = 34;
 export const WINDOW_BORDER_X = 2;
@@ -51,7 +52,6 @@ export interface WindowIdentity {
 }
 
 export interface WindowRef extends WindowIdentity {
-  rateHidden: boolean;
   ladderDensity?: Density;
 }
 
@@ -62,6 +62,17 @@ export type LadderKind = "book" | "order";
 export const BOOK_RATE_SHOWN_FROM = 320;
 
 export const isLadderKind = (kind: WindowKind): kind is LadderKind => kind === "book" || kind === "order";
+
+const RATE_SHOWN_FROM: Readonly<Record<LadderKind, number>> = Object.freeze({ book: BOOK_RATE_SHOWN_FROM + WINDOW_BORDER_X, order: WINDOW_WIDTH_STEPS.W2 + WINDOW_BORDER_X });
+
+export function rateWidthChange(kinds: readonly WindowKind[], width: number, show: boolean): number {
+  const ladders = kinds.filter(isLadderKind);
+  if (ladders.length === 0) return 0;
+  const change = show ? LADDER_RATE_WIDTH : -LADDER_RATE_WIDTH;
+  const shownFrom = Math.min(...ladders.map((kind) => RATE_SHOWN_FROM[kind]));
+  const rateShownAfter = show ? width + change >= shownFrom : width >= shownFrom;
+  return rateShownAfter ? change : 0;
+}
 
 type DensityMinSizes = Readonly<Record<Density, WindowKindSpec["minSize"]>>;
 

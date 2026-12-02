@@ -13,11 +13,15 @@ import { exitCellJumpMode, jumpCellToDate, stepCellJumpDate } from "../jump/jump
 import { Popover } from "../overlay/Popover";
 import { JumpCalendar } from "./JumpCalendar";
 
+export function CellJumpCalendar({ cellId, anchor, selectedDate }: { cellId: WindowId; anchor: RefObject<HTMLElement | null>; selectedDate: KstDate | null }) {
+  const closeCalendar = useJumpBadgeStore((s) => s.closeCalendar);
+  return <JumpCalendar anchor={anchor} selectedDate={selectedDate} onSelect={(date) => void jumpCellToDate(cellId, date)} onClose={closeCalendar} />;
+}
+
 export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; variant?: "dock" | "window" | "phone" }) {
   const state = useJumpBadge(cellId);
   const calOpen = useJumpCalendarOpen(cellId);
   const toggleCalendar = useJumpBadgeStore((s) => s.toggleCalendar);
-  const closeCalendar = useJumpBadgeStore((s) => s.closeCalendar);
   const actionKeys = useActionKeys();
   const period = useLayoutStore((s) => {
     const w = s.layout.windows.find((win) => win.id === cellId);
@@ -38,14 +42,7 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
   const activateCell = () => useSelectionStore.getState().setActiveCell(cellId);
 
   const renderCalendar = (anchor: RefObject<HTMLElement | null>, selectedDate: KstDate | null) =>
-    calOpen ? (
-      <JumpCalendar
-        anchor={anchor}
-        selectedDate={selectedDate}
-        onSelect={(date) => void jumpCellToDate(cellId, date)}
-        onClose={closeCalendar}
-      />
-    ) : null;
+    calOpen ? <CellJumpCalendar cellId={cellId} anchor={anchor} selectedDate={selectedDate} /> : null;
 
   if (state === null) {
     if (variant !== "phone" && period !== null && isIntraday(period)) {

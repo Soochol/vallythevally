@@ -175,10 +175,6 @@ export const useTheme = (): Theme => useUiStore((s) => s.prefs.theme);
 
 export const useOrderSettings = (): OrderSettings => useUiStore((s) => s.prefs.orderSettings);
 
-export const useLadderRateShown = (): boolean => useUiStore((s) => s.prefs.orderSettings.rate);
-
-export const ladderRateHidden = (): boolean => !useUiStore.getState().prefs.orderSettings.rate;
-
 export const useDensity = (): Density =>
   useSyncExternalStore(subscribeDensity, () => appliedDensity(), () => DEFAULT_DENSITY);
 

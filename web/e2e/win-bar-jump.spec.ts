@@ -1271,7 +1271,7 @@ test("280px 최소 도킹 그룹에서 비교·미반영 표식이 있는 15분 
 
   const dockGroup = page.locator('[data-dock-group="g2"]');
   const dockGroupBox = (await dockGroup.boundingBox())!;
-  const dockSettingsBox = (await dockGroup.locator(".dock-chart-settings[data-chart-panel-toggle]").boundingBox())!;
+  const dockSettingsBox = (await dockGroup.locator(".dock-chart-settings").boundingBox())!;
   const dockChipBox = (await badge(page, 2).boundingBox())!;
   expect(dockGroupBox.width).toBeLessThanOrEqual(285);
   expect(dockSettingsBox.x + dockSettingsBox.width).toBeLessThanOrEqual(dockGroupBox.x + dockGroupBox.width + 0.5);

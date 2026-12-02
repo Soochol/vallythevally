@@ -1,6 +1,5 @@
 import type { Density } from "../../persist/density";
 import type { WindowId, WindowKind, WindowRef } from "../kinds";
-import { rateWidthChange } from "../ladderRateWidth";
 import type { CanvasPlacement, Rect } from "../placement";
 import { clamp, keepHeadInArea, minWindowSize, toPx, toRatio, WINDOW_GAP, type Area, type Size } from "./geometry";
 
@@ -27,15 +26,10 @@ export const DEFAULT_WINDOW_SIZE: Readonly<Record<WindowKind, Size>> = Object.fr
 
 const sameSpot = (a: Rect, b: Rect): boolean => Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1;
 
-const defaultWidth = (kind: WindowKind, rateHidden: boolean): number => {
-  const { w } = DEFAULT_WINDOW_SIZE[kind];
-  return rateHidden ? w + rateWidthChange([kind], w, false) : w;
-};
-
-export function placeNewWindow(kind: WindowKind, others: readonly Rect[], area: Area, rateHidden = false, density: Density = "normal"): Rect {
+export function placeNewWindow(kind: WindowKind, others: readonly Rect[], area: Area, density: Density = "normal"): Rect {
   const min = minWindowSize(kind, density);
   const wanted = DEFAULT_WINDOW_SIZE[kind];
-  const w = Math.max(min.w, Math.min(defaultWidth(kind, rateHidden), area.w));
+  const w = Math.max(min.w, Math.min(wanted.w, area.w));
   const h = Math.max(min.h, Math.min(wanted.h, area.h));
   let rect = keepHeadInArea({ x: (area.w - w) / 2, y: (area.h - h) / 2, w, h }, area);
   for (let step = 0; step < others.length && others.some((other) => sameSpot(other, rect)); step++) {
@@ -124,11 +118,11 @@ export function fitCanvas(placement: CanvasPlacement | null, windows: readonly W
     else changed = true;
   }
   const order = [...new Set(placement.order)].filter((id) => rects.has(id));
-  for (const { id, kind, rateHidden, ladderDensity } of windows) {
+  for (const { id, kind, ladderDensity } of windows) {
     if (order.includes(id)) continue;
     if (!rects.has(id)) {
       const others = [...rects.values()].map((rect) => toPx(rect, area));
-      rects.set(id, toRatio(placeNewWindow(kind, others, area, rateHidden, ladderDensity), area));
+      rects.set(id, toRatio(placeNewWindow(kind, others, area, ladderDensity), area));
       changed = true;
     }
     order.push(id);

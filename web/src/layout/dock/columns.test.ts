@@ -7,21 +7,20 @@ import { drawDock, layoutDock } from "./geometry";
 const AREA = { w: 1606, h: 1500 };
 const GAP = 6;
 const kinds: Record<string, WindowKind> = { chart: "chart", chart2: "chart", order: "order", book: "book", watch: "watchlist", ranking: "ranking" };
-const refs = (rateHidden: boolean): WindowRef[] => Object.entries(kinds).map(([id, kind]) => ({ id: windowId(id), kind, rateHidden: rateHidden && (kind === "order" || kind === "book") }));
+const refs: WindowRef[] = Object.entries(kinds).map(([id, kind]) => ({ id: windowId(id), kind }));
 const group = (...tabs: string[]): DockNode => ({ kind: "group", id: tabs.join("+"), tabs: tabs.map(windowId), active: windowId(tabs[0]!) });
 const row = (ratio: number, first: DockNode, second: DockNode): DockNode => ({ kind: "split", dir: "row", ratio, first, second });
 const column = (ratio: number, first: DockNode, second: DockNode): DockNode => ({ kind: "split", dir: "column", ratio, first, second });
 const dockOf = (root: DockNode): DockPlacement => ({ root, floats: [] });
-const widths = (dock: DockPlacement, rateHidden = false) => Object.fromEntries(layoutDock(drawDock(dock, { area: AREA, gap: GAP, windows: refs(rateHidden) }).dock.root, AREA, GAP).groups.map(({ group: { id }, rect }) => [id, rect.w]));
+const widths = (dock: DockPlacement) => Object.fromEntries(layoutDock(drawDock(dock, { area: AREA, gap: GAP, windows: refs }).dock.root, AREA, GAP).groups.map(({ group: { id }, rect }) => [id, rect.w]));
 const shift = (dock: DockPlacement, show: boolean): DockPlacement =>
   shiftColumns(dock, {
     changeFor: (tabs) => (tabs.some((tab) => tab === "order" || tab === "book") ? (show ? 48 : -48) : 0),
-    before: { area: AREA, gap: GAP, windows: refs(show) },
-    after: { area: AREA, gap: GAP, windows: refs(!show) },
+    space: { area: AREA, gap: GAP, windows: refs },
   });
-const changes = (before: DockPlacement, after: DockPlacement, rateHidden: boolean) => {
+const changes = (before: DockPlacement, after: DockPlacement) => {
   const from = widths(before);
-  return Object.fromEntries(Object.entries(widths(after, rateHidden)).map(([id, w]) => [id, w - from[id]!]));
+  return Object.fromEntries(Object.entries(widths(after)).map(([id, w]) => [id, w - from[id]!]));
 };
 
 const cases: readonly [string, DockNode, Record<string, number>][] = [
@@ -41,8 +40,8 @@ for (const [name, root, wanted] of cases) {
   test(`${name}: 끄면 정한 만큼 옮기고 켜면 처음 폭이다`, () => {
     const start = dockOf(root);
     const off = shift(start, false);
-    expect(changes(start, off, true)).toEqual(wanted);
-    expect(changes(start, shift(off, true), false)).toEqual(Object.fromEntries(Object.keys(wanted).map((id) => [id, 0])));
+    expect(changes(start, off)).toEqual(wanted);
+    expect(changes(start, shift(off, true))).toEqual(Object.fromEntries(Object.keys(wanted).map((id) => [id, 0])));
   });
 }
 
@@ -56,7 +55,7 @@ test("열 번 끄고 켜도 폭이 새지 않는다", () => {
 test("함께 있는 다른 창의 최소 폭에서 멈춘다", () => {
   const start = dockOf(row(0.78, group("chart"), group("book", "ranking")));
   expect(widths(start)["book+ranking"]).toBeLessThan(368);
-  expect(widths(shift(start, false), true)["book+ranking"]).toBe(320);
+  expect(widths(shift(start, false))["book+ranking"]).toBe(320);
 });
 
 test("사다리 창이 없으면 같은 배치를 돌려준다", () => {

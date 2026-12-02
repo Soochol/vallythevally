@@ -124,12 +124,12 @@ html.dock-resizing-junction, html.dock-resizing-junction * { cursor:move !import
 .dock-window-host { container:win / size; display:flex; flex:1; flex-direction:column; min-width:0; min-height:0; }
 .dock-add { display:grid; flex:none; place-items:center; align-self:center; width:var(--size-26); height:var(--size-26); border-radius:var(--r-m); color:var(--text-3); transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .dock-add:hover, .dock-add:focus-visible { background:var(--hover); color:var(--text); }
-.dock-chart-settings { position:relative; display:grid; flex:none; place-items:center; align-self:center; width:var(--size-26); height:var(--size-26); border-radius:var(--r-m); color:var(--text-3); transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
-.dock-chart-settings:hover, .dock-chart-settings:focus-visible { background:var(--hover); color:var(--text); }
+.dock-chart-settings, .dock-head-more { position:relative; display:grid; flex:none; place-items:center; align-self:center; width:var(--size-26); height:var(--size-26); border-radius:var(--r-m); color:var(--text-3); transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.dock-chart-settings:hover, .dock-chart-settings:focus-visible, .dock-head-more:hover, .dock-head-more:focus-visible, .dock-head-more[aria-expanded=true] { background:var(--hover); color:var(--text); }
 .dock-chart-settings[aria-pressed=true] { background:var(--accent-soft); color:var(--accent); }
-.dock-chart-settings:focus-visible { outline:none; box-shadow:inset 0 0 0 var(--size-2) var(--accent); }
+.dock-chart-settings:focus-visible, .dock-head-more:focus-visible { outline:none; box-shadow:inset 0 0 0 var(--size-2) var(--accent); }
 .dock-chart-settings-dot { position:absolute; top:var(--size-3); right:var(--size-3); width:var(--size-5); height:var(--size-5); border-radius:var(--r-round); background:var(--accent); opacity:0; pointer-events:none; transition:opacity var(--dur-fast) var(--ease); }
-:is(.dock-chart-settings, .window-chart-settings)[data-modified=true] .dock-chart-settings-dot { opacity:1; }
+:is(.dock-chart-settings, .window-chart-settings, .head-more)[data-modified=true] .dock-chart-settings-dot { opacity:1; }
 .dock-input-shield { position:fixed; inset:0; z-index:100; cursor:grabbing; }
 .dock-drop-preview { position:absolute; z-index:101; display:grid; place-items:start center; padding:var(--size-12); border:var(--size-2) solid var(--accent); border-radius:var(--r-l); background:color-mix(in srgb,var(--accent) 18%,transparent); pointer-events:none; }
 .dock-drop-level { position:absolute; z-index:100; border:var(--size-2) dashed var(--line-strong); border-radius:var(--r-l); pointer-events:none; }
@@ -163,14 +163,8 @@ html.dock-dragging[data-dock-cursor="nesw-resize"], html.dock-dragging[data-dock
 .window-action:hover:not(:disabled) { background:var(--hover); color:var(--text); }
 .window-action[aria-pressed=true] { background:var(--accent-soft); color:var(--accent); }
 .window-action:disabled { opacity:.35; cursor:not-allowed; }
-.head-tools, .head-tools-list { display:flex; flex:none; align-items:center; gap:inherit; }
-.head-tools { position:relative; }
-.head-more { display:none; }
-@container (width < 360px) {
-  .head-tools:not(:has([data-jump-chip])) .head-more { display:grid; }
-  .head-tools:not([data-open], :has([data-jump-chip])) .head-tools-list { display:none; }
-  .head-tools[data-open]:not(:has([data-jump-chip])) .head-tools-list { position:absolute; z-index:6; top:calc(100% + var(--size-6)); right:0; gap:var(--size-4); padding:var(--size-4); border:var(--size-1) solid var(--line-strong); border-radius:var(--r-m); background:var(--raised); box-shadow:var(--shadow-s); }
-}
+.head-tools { display:flex; flex:none; align-items:center; gap:inherit; }
+.head-tools-list { display:flex; align-items:center; gap:var(--size-4); padding:var(--size-4); }
 .window-panel { position:relative; display:flex; flex:1; flex-direction:column; min-width:0; min-height:0; background:transparent; }
 .window-resize { position:absolute; z-index:50; touch-action:none; }
 .window-resize-n,.window-resize-s { left:var(--size-12); height:var(--size-6); cursor:ns-resize; }

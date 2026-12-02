@@ -1,45 +1,60 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { type RefObject, useId, useLayoutEffect, useRef, useState } from "react";
+import { isIntraday } from "../../chart/time";
 import type { WindowId } from "../../layout/kinds";
-import { useJumpCalendarOpen } from "../../stores/jumpBadge";
+import { WINDOW_WIDTH_STEPS } from "../../layout/windowSteps";
+import { useJumpBadge, useJumpCalendarOpen } from "../../stores/jumpBadge";
+import { useCell } from "../../stores/layout";
+import { isChartSettingsModified } from "../chart-settings/ChartSettingsDialog";
 import { MoreIcon } from "../icons";
-import { ChartJumpChip } from "./ChartJumpChip";
+import { Popover } from "../overlay/Popover";
+import { CellJumpCalendar, ChartJumpChip } from "./ChartJumpChip";
 import { ChartSettingsButton } from "./ChartSettingsButton";
 
+const WINDOW_BOX = ".window-surface, .dock-group";
+
+function useNarrowWindow(probe: RefObject<HTMLElement | null>): boolean {
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    const box = probe.current?.closest<HTMLElement>(WINDOW_BOX);
+    if (!box) return;
+    const read = () => setNarrow(box.clientWidth < WINDOW_WIDTH_STEPS.W2);
+    read();
+    const observer = new ResizeObserver(read);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [probe]);
+  return narrow;
+}
+
 export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant: "dock" | "window" }) {
-  const [open, setOpen] = useState(false);
-  const calendarOpen = useJumpCalendarOpen(cellId);
   const root = useRef<HTMLSpanElement>(null);
   const more = useRef<HTMLButtonElement>(null);
   const listId = useId();
-  useEffect(() => {
-    if (!open) return;
-    const closeOutside = (event: PointerEvent) => {
-      const target = event.target;
-      if (!(target instanceof Element) || root.current?.contains(target) || target.closest("[popover]")) return;
-      setOpen(false);
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      if (root.current?.contains(document.activeElement)) more.current?.focus();
-      setOpen(false);
-    };
-    document.addEventListener("pointerdown", closeOutside, true);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.removeEventListener("pointerdown", closeOutside, true);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [open]);
-  const shown = open || calendarOpen;
+  const cell = useCell(cellId);
+  const pastView = useJumpBadge(cellId) !== null;
+  const calendarOpen = useJumpCalendarOpen(cellId);
+  const narrow = useNarrowWindow(root);
+  const [open, setOpen] = useState(false);
+  const folded = narrow && !pastView && isIntraday(cell.period);
+  if (!folded && open) setOpen(false);
+  const tools = (
+    <>
+      <ChartJumpChip cellId={cellId} variant={variant} />
+      <ChartSettingsButton cellId={cellId} variant={variant} />
+    </>
+  );
+  if (!folded) return <span ref={root} className="head-tools">{tools}</span>;
   return (
-    <span ref={root} className="head-tools" data-open={shown ? "" : undefined}>
-      <button ref={more} type="button" className={variant === "dock" ? "dock-chart-settings head-more phone:hidden" : "window-action head-more phone:hidden"} data-testid="chart-head-more" aria-label="차트 도구" title="창이 좁아 접은 차트 도구" aria-expanded={shown} aria-controls={listId} onPointerDown={(event) => event.stopPropagation()} onClick={() => setOpen(!shown)}>
+    <span ref={root} className="head-tools">
+      <button ref={more} type="button" className={variant === "dock" ? "dock-head-more head-more phone:hidden" : "window-action head-more phone:hidden"} data-testid="chart-head-more" data-modified={isChartSettingsModified(cell.chartSettings) ? "true" : undefined} aria-label="차트 도구" title="창이 좁아 접은 차트 도구" aria-haspopup="true" aria-expanded={open} aria-controls={open ? listId : undefined} onPointerDown={(event) => event.stopPropagation()} onClick={() => setOpen(!open)}>
         <MoreIcon size={14} />
+        <span aria-hidden="true" className="dock-chart-settings-dot" />
       </button>
-      <span id={listId} className="head-tools-list" data-testid="chart-head-tools" onPointerDown={(event) => event.stopPropagation()}>
-        <ChartJumpChip cellId={cellId} variant={variant} />
-        <ChartSettingsButton cellId={cellId} variant={variant} />
-      </span>
+      {open ? (
+        <Popover id={listId} anchor={more} placement="bottom" role="group" aria-label="차트 도구" className="head-tools-list" data-testid="chart-head-tools" onPointerDown={(event) => event.stopPropagation()} onClose={() => setOpen(false)}>
+          {tools}
+        </Popover>
+      ) : calendarOpen && <CellJumpCalendar cellId={cellId} anchor={more} selectedDate={null} />}
     </span>
   );
 }

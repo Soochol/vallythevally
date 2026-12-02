@@ -4,13 +4,11 @@ import { carryRatios } from "./dock/carry";
 import { shiftColumns, splitShape } from "./dock/columns";
 import { fitDock, type WindowList } from "./dock/fit";
 import { floatRects } from "./dock/floats";
-import { isLadderKind, type WindowId, type WindowRef } from "./kinds";
-import { rateWidthChange } from "./ladderRateWidth";
+import { isLadderKind, rateWidthChange, type WindowId, type WindowRef } from "./kinds";
 import type { LayoutMode, PlacementRoom } from "./modes";
 import type { CanvasPlacement, DockPlacement, Placement, Rect } from "./placement";
 
-export type LadderWindows = { hidden: WindowList; shown: WindowList };
-export type LadderRateChange = { show: boolean; windows: LadderWindows; mode: LayoutMode; room: PlacementRoom };
+export type LadderRateChange = { show: boolean; windows: WindowList; mode: LayoutMode; room: PlacementRoom };
 export type DockMemory = ReadonlyMap<string, DockPlacement>;
 export type ShiftedPlacement = { placement: Placement; remembered: readonly [string, DockPlacement] | null };
 
@@ -22,8 +20,8 @@ function widened(stored: Rect, drawn: Rect, window: WindowRef, change: number, a
 }
 
 function shiftCanvas(canvas: CanvasPlacement, { show, windows, room }: LadderRateChange): CanvasPlacement {
-  const drawn = rectsForArea(canvas, show ? windows.hidden : windows.shown, room.canvas);
-  const moved = ladderWindows(show ? windows.shown : windows.hidden).flatMap((window): [WindowId, Rect][] => {
+  const drawn = rectsForArea(canvas, windows, room.canvas);
+  const moved = ladderWindows(windows).flatMap((window): [WindowId, Rect][] => {
     const stored = canvas.rects[window.id];
     const box = drawn[window.id];
     const change = box ? rateWidthChange([window.kind], box.w, show) : 0;
@@ -34,9 +32,9 @@ function shiftCanvas(canvas: CanvasPlacement, { show, windows, room }: LadderRat
 
 function shiftFloats(dock: DockPlacement, { show, windows, room }: LadderRateChange): DockPlacement["floats"] {
   const area = workArea(room.dock.area.w, room.dock.area.h);
-  const ladders = new Map(ladderWindows(show ? windows.shown : windows.hidden).map((window) => [window.id, window]));
+  const ladders = new Map(ladderWindows(windows).map((window) => [window.id, window]));
   if (!area || !dock.floats.some(({ window }) => ladders.has(window))) return dock.floats;
-  const drawn = floatRects(dock, show ? windows.hidden : windows.shown, area);
+  const drawn = floatRects(dock, windows, area);
   return dock.floats.map((float) => {
     const window = ladders.get(float.window);
     const box = drawn[float.window];
@@ -48,21 +46,20 @@ function shiftFloats(dock: DockPlacement, { show, windows, room }: LadderRateCha
 function shiftDock(dock: DockPlacement, change: LadderRateChange, memory: DockMemory): DockPlacement {
   const { show, windows, room } = change;
   const remembered = memory.get(splitShape(dock.root));
-  const kindOf = new Map(windows.shown.map(({ id, kind }) => [id, kind]));
+  const kindOf = new Map(windows.map(({ id, kind }) => [id, kind]));
   const columns = remembered
     ? carryRatios(dock, dock, remembered)
     : shiftColumns(dock, {
         changeFor: (tabs, width) => rateWidthChange(tabs.flatMap((tab) => kindOf.get(tab) ?? []), width, show),
-        before: { ...room.dock, windows: show ? windows.hidden : windows.shown },
-        after: { ...room.dock, windows: show ? windows.shown : windows.hidden },
+        space: { ...room.dock, windows },
       });
   const floats = shiftFloats(dock, change);
   return columns === dock && floats === dock.floats ? dock : { root: columns.root, floats };
 }
 
 export function shiftForLadderRate(placement: Placement, change: LadderRateChange, memory: DockMemory): ShiftedPlacement {
-  if (ladderWindows(change.windows.shown).length === 0) return { placement, remembered: null };
-  const before = placement.dock || change.mode === "dock" ? fitDock(placement.dock, change.windows.shown) : null;
+  if (ladderWindows(change.windows).length === 0) return { placement, remembered: null };
+  const before = placement.dock || change.mode === "dock" ? fitDock(placement.dock, change.windows) : null;
   const after = before && shiftDock(before, change, memory);
   const dock = after === before ? placement.dock : after;
   const canvas = placement.canvas && shiftCanvas(placement.canvas, change);
