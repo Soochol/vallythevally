@@ -274,7 +274,11 @@ impl BarService {
     }
 
     fn latest_is_fresh(&self, slot: &Slot, s: &Series) -> bool {
-        self.latest_reuse_secs > 0 && !s.bars.is_empty() && self.clock.now().unix().saturating_sub(slot.latest_at.load(Ordering::SeqCst)) < self.latest_reuse_secs
+        let now = self.clock.now();
+        self.latest_reuse_secs > 0
+            && !s.bars.is_empty()
+            && s.current.is_none_or(|current| !current.bucket.is_confirmed_at(now))
+            && now.unix().saturating_sub(slot.latest_at.load(Ordering::SeqCst)) < self.latest_reuse_secs
     }
 
     pub fn source(&self) -> &Arc<dyn MarketSource> {
@@ -972,6 +976,17 @@ mod tests {
         reusing.clock.jump(1);
         reusing.bars.page(k, None, 10).await.unwrap();
         assert_eq!(reusing.chart_calls().len(), 2, "3초가 지나면 다시 받는다");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_current_bar_that_closes_inside_the_reuse_window_is_fetched_again() {
+        let reusing = harness_reusing(kst(date(2026, 11, 6), 20, 0, 8), Duration::ZERO, Charts::default(), Duration::from_secs(3));
+        let k = key(SAMSUNG, Period::M1);
+        let first = reusing.bars.page(k, None, 10).await.unwrap();
+        assert!(first.current.is_some(), "장중 분봉은 진행 중 봉이 있다");
+        reusing.clock.jump(2);
+        reusing.bars.page(k, None, 10).await.unwrap();
+        assert_eq!(reusing.chart_calls().len(), 2, "그 사이 진행 중 봉이 끝났으면 메모리로 답하지 않는다");
     }
 
     #[tokio::test(start_paused = true)]
