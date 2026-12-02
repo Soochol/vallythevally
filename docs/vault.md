@@ -42,7 +42,7 @@
   { "appOrigin": "https://tikk.trading", "gatewayUrl": "https://gw.tikk.trading", "rootPublicKey": "<65바이트 P-256 공개키 base64url>" }
   ```
 
-- 금고 응답 헤더(호스팅에서 건다, PR 15):
+- 금고 응답 헤더. 값은 `web/src/vault/headers.ts`의 `vaultContentSecurityPolicy`가 정하고, 운영 원본(`deploy/multiuser/Caddyfile`)과 e2e가 같은 값을 쓴다(`src/vault/headers.test.ts`가 대조한다):
 
   ```text
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://tikk.trading https://gw.tikk.trading; frame-ancestors https://tikk.trading; base-uri 'none'; form-action 'none'

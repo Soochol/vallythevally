@@ -40,7 +40,18 @@
 - seccomp: `SystemCallFilter=@system-service`에서 `@privileged @resources @mount @debug @cpu-emulation @obsolete`를 뺀다. 셀은 `MemoryDenyWriteExecute`도 건다.
 - `systemd-analyze verify`로 두 유닛을 확인했다(실행 파일이 아직 없다는 경고만 남는다).
 
+## 원본 서버
+
+`deploy/multiuser/Caddyfile`이 세 호스트의 TLS와 헤더를 맡는다. 이 PC에는 Caddy가 없어 문법 검사(`caddy validate`)는 아직 돌리지 않았다. 헤더 값은 `web/src/vault/headers.test.ts`가 `headers.ts`와 대조한다.
+
+- `tikk.trading`: 정적 번들(`/opt/tikk/web`)과 `api`(`/v1/*`, `/api/*`). `/internal/*`과 `/vault.html`은 404다. 앱 CSP는 ADR 0060대로 `rt.`·`gw.`·금고 출처만 연다.
+- `vault.tikk.trading`: `vault.html`·`/assets/*`·`vault-config.json`(`/etc/tikk/vault`)만 내준다. 금고 CSP와 `Origin-Agent-Cluster: ?1`은 금고 문서에 건다.
+- `gw.tikk.trading`: 셀 하나(`127.0.0.1:8791`)로 넘긴다. `/internal/*`은 404다. `api`는 루프백으로 셀의 내부 경로를 부른다.
+- `api`의 공용 읽기에는 계정별 한도가 있다([`shared-reads.md`](shared-reads.md)).
+
 ## 아직 정하지 않은 것
+
+- 셀이 여럿일 때 브라우저가 입장권의 셀로 가는 길: 지금 웹은 게이트웨이 주소 하나만 안다. 셀별 호스트 이름(`gw-<셀>.`)과 입장권 응답의 주소 중 하나를 골라야 한다. 그때까지 `TIKK_API_GW_CELLS=1`로 띄운다.
 
 - 셀 사이 키 임대 표: 셀마다 `MemoryLeases`다. `api`가 계정을 한 셀에 묶으므로 같은 계정의 키는 한 셀에 모이지만, 다른 계정이 같은 앱키를 넣으면 두 셀이 동시에 쥘 수 있다.
 - 공개 호스트 이름의 TLS 종료·L4 부하분산·고정 IP·Cloudflare 규칙은 운영 점검표에 이어 적는다.

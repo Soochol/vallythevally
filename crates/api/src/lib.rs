@@ -3,6 +3,7 @@ pub mod accumulate;
 pub mod clock;
 pub mod config;
 pub mod documents;
+pub mod read_limit;
 mod error;
 mod idp;
 mod secrets;

@@ -5,6 +5,7 @@ import type { BrowserContext, Route } from "@playwright/test";
 import { buffer, concat, fromBase64url, i64le, toBase64url, utf8 } from "../../src/vault/bytes";
 import { certificateSigningInput } from "../../src/vault/certificate";
 import { decodeEnvelope, encodeEnvelope, envelopeAad, HPKE_INFO, ticketParty } from "../../src/vault/envelope";
+import { vaultContentSecurityPolicy } from "../../src/vault/headers";
 import { open, seal } from "../../src/vault/hpke";
 
 export const VAULT_ORIGIN = "https://vault.tikk.test";
@@ -86,7 +87,7 @@ export class SyntheticGateway {
     }
     const file = path.resolve(STATIC, `.${url.pathname}`);
     if (!file.startsWith(`${STATIC}${path.sep}`) || !(url.pathname === "/vault.html" || url.pathname.startsWith("/assets/"))) return route.fulfill({ status: 404 });
-    const csp = `default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' ${this.appOrigin} ${GATEWAY_ORIGIN}; frame-ancestors ${this.appOrigin}; base-uri 'none'; form-action 'none'`;
+    const csp = vaultContentSecurityPolicy(this.appOrigin, GATEWAY_ORIGIN);
     const headers: Record<string, string> = url.pathname === "/vault.html" ? { "content-security-policy": csp, "origin-agent-cluster": "?1" } : {};
     return route.fulfill({ status: 200, body: await readFile(file), contentType: TYPES[path.extname(file)] ?? "application/octet-stream", headers });
   }

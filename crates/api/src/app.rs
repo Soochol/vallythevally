@@ -33,6 +33,7 @@ pub(crate) struct AppState {
     session_cookie_name: &'static str,
     login_cookie_prefix: &'static str,
     pub(crate) gateway: Option<Arc<dyn crate::accumulate::AccumulateGateway>>,
+    read_limits: crate::read_limit::ReadLimits,
 }
 
 impl AppState {
@@ -74,6 +75,7 @@ pub fn router_with_gateway(config: ApiConfig, store: Store, signer: TicketSigner
         session_cookie_name: if secure { "__Host-tikk_session" } else { "tikk_session" },
         login_cookie_prefix: if secure { "__Host-tikk_login_" } else { "tikk_login_" },
         gateway,
+        read_limits: crate::read_limit::ReadLimits::default(),
     });
     let signed_in_reads = reads.map(|reads| reads.route_layer(axum::middleware::from_fn_with_state(state.clone(), signed_in)));
     let app = Router::new()
@@ -104,11 +106,39 @@ async fn signed_in(State(state): Shared, request: axum::extract::Request, next: 
     let mut request = request;
     match state.session(request.headers()).await {
         Ok((_, record)) => {
+            let class = crate::read_limit::ReadClass::of(request.uri().path());
+            let now_ms = state.clock.now_ms();
+            if let Err(retry_at_ms) = state.read_limits.admit(record.account, class, now_ms) {
+                return read_limited(class, now_ms, retry_at_ms);
+            }
             request.extensions_mut().insert(shared_reads::ReadAccount(record.account));
             next.run(request).await
         }
         Err(error) => error.into_response(),
     }
+}
+
+fn read_limited(class: crate::read_limit::ReadClass, now_ms: i64, retry_at_ms: i64) -> Response {
+    let retry_at = (retry_at_ms + 999).div_euclid(1000);
+    let message = match class {
+        crate::read_limit::ReadClass::Operator => "시세 조회가 너무 잦습니다. 잠시 뒤 다시 묻습니다",
+        crate::read_limit::ReadClass::Shared => "공용 자료 조회가 너무 잦습니다. 잠시 뒤 다시 묻습니다",
+    };
+    let body = server::api::ApiError {
+        error: server::api::ApiErrorBody {
+            code: server::api::ApiErrorCode::KiwoomUnavailable,
+            message: message.to_owned(),
+            reason: Some(server::api::ApiErrorReason::RateLimited),
+            retry_at: Some(server::api::UnixSeconds(retry_at)),
+            manual_action_required: false,
+        },
+    };
+    let mut response = (StatusCode::TOO_MANY_REQUESTS, Json(body)).into_response();
+    let wait = (retry_at - now_ms.div_euclid(1000)).max(1);
+    if let Ok(value) = HeaderValue::from_str(&wait.to_string()) {
+        response.headers_mut().insert(RETRY_AFTER, value);
+    }
+    response
 }
 
 async fn no_store(response: Response) -> Response {
