@@ -71,7 +71,7 @@ impl<P: KiwoomPages + 'static> RankingSource for KiwoomRankings<P> {
 }
 
 fn key_was_refused(error: &SourceError) -> bool {
-    matches!(error, SourceError::Failed(failure) if matches!(failure.reason, api::ApiErrorReason::InvalidRequest | api::ApiErrorReason::UnknownFailure))
+    matches!(error, SourceError::Failed(failure) if failure.retry_at.is_none() && !failure.manual_action_required && matches!(failure.reason, api::ApiErrorReason::InvalidRequest | api::ApiErrorReason::UnknownFailure))
 }
 
 enum KiwoomFailure {
@@ -479,5 +479,26 @@ async fn fill_quotes<P: KiwoomPages>(rest: &P, rows: &mut [RankedRow], demand: &
             row.price = Some(*price);
             row.change_rate = Some(*rate);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use domain::KstTime;
+
+    use super::*;
+    use crate::market_source::SourceFailure;
+
+    fn failure(reason: api::ApiErrorReason, retry_at: Option<KstTime>, manual_action_required: bool) -> SourceError {
+        SourceError::Failed(SourceFailure { code: api::ApiErrorCode::KiwoomUnavailable, reason, message: String::new(), retry_at, manual_action_required })
+    }
+
+    #[test]
+    fn only_a_plain_refusal_counts_as_a_refused_cursor_and_not_a_closed_gate_or_a_stopped_path() {
+        assert!(key_was_refused(&failure(api::ApiErrorReason::InvalidRequest, None, false)));
+        assert!(key_was_refused(&failure(api::ApiErrorReason::UnknownFailure, None, false)));
+        assert!(!key_was_refused(&failure(api::ApiErrorReason::UnknownFailure, Some(KstTime::from_unix(1_800_000_000)), false)), "관문이 닫혀 있으면 1쪽부터 다시 받아도 같은 답이다");
+        assert!(!key_was_refused(&failure(api::ApiErrorReason::InvalidRequest, None, true)), "경로가 멈췄으면 사람이 고쳐야 한다");
+        assert!(!key_was_refused(&failure(api::ApiErrorReason::RateLimited, None, false)));
     }
 }
