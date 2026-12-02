@@ -381,20 +381,39 @@ fn spawn_shared(pool: &Arc<RestPool>, code: usize) -> tokio::task::JoinHandle<Re
 }
 
 #[tokio::test(start_paused = true)]
-async fn shared_work_gets_its_guaranteed_share_even_when_screen_requests_fill_every_lane() {
+async fn shared_work_gets_its_guaranteed_share_even_when_screen_requests_fill_every_lane_and_the_rest_waits() {
     let harness = Harness::opened(2, Duration::from_secs(5), PoolSettings { max_in_flight_per_lane: 1, ..PoolSettings::default() });
     let screens = spawn_calls(&harness.pool, 2);
     sleep(Duration::from_millis(10)).await;
     assert_eq!(harness.call().await, Err(PoolError::Busy), "화면 요청은 차선 한도까지만 받는다");
     let guaranteed = spawn_shared(&harness.pool, 300);
+    let waiting = spawn_shared(&harness.pool, 301);
     sleep(Duration::from_millis(10)).await;
-    assert_eq!(harness.kiwoom.sent().len(), 3, "보장된 공용 몫은 꽉 찬 차선에도 들어간다");
-    let beyond = harness.pool.call(&request_for(301), Priority::Background, MergeScope::default()).await.map(|page| page.lane);
-    assert_eq!(beyond, Err(PoolError::Busy), "보장을 넘는 공용 요청은 빈 칸만 쓴다");
+    assert_eq!(harness.kiwoom.sent().len(), 3, "보장 몫 한 칸은 꽉 찬 차선에도 들어가고, 넘는 공용 요청은 실패하지 않고 기다린다");
+    assert!(!waiting.is_finished());
+    guaranteed.await.unwrap().unwrap();
+    waiting.await.unwrap().expect("앞의 공용 요청이 끝나면 나간다");
+    assert_eq!(harness.kiwoom.sent().len(), 4);
     for call in join_all(screens).await {
         call.unwrap().unwrap();
     }
-    guaranteed.await.unwrap().unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn many_shared_requests_never_crowd_out_screen_requests_and_all_finish() {
+    let harness = Harness::opened(1, Duration::from_secs(5), PoolSettings::default());
+    let shared: Vec<_> = (0..37).map(|index| spawn_shared(&harness.pool, 400 + index)).collect();
+    sleep(Duration::from_millis(10)).await;
+    assert_eq!(harness.kiwoom.sent().len(), 2, "공용 요청은 보장 몫(8칸의 15% 올림)만큼만 동시에 나간다");
+    let screen = spawn_calls(&harness.pool, 1);
+    sleep(Duration::from_millis(10)).await;
+    assert_eq!(harness.kiwoom.sent().len(), 3, "공용 요청이 줄을 서 있어도 화면 요청은 빈 칸으로 바로 나간다");
+    for call in join_all(screen).await {
+        call.unwrap().unwrap();
+    }
+    for call in join_all(shared).await {
+        call.unwrap().expect("스냅샷 한 판만큼의 공용 요청이 모두 끝난다");
+    }
 }
 
 #[tokio::test(start_paused = true)]

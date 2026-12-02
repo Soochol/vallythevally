@@ -142,6 +142,14 @@ impl QuerySlot {
                     self.publish(QueryState::Serving, lanes);
                 }
             }
+            ChildMessage::Event(Event::JobStats { jobs }) => {
+                for stat in jobs {
+                    match &stat.last_error {
+                        Some(error) => tracing::warn!(job = ?stat.job, runs = stat.runs, overruns = stat.overruns, %error, "조회 풀의 공용 일이 실패했습니다"),
+                        None => tracing::info!(job = ?stat.job, runs = stat.runs, overruns = stat.overruns, "조회 풀의 공용 일"),
+                    }
+                }
+            }
             ChildMessage::Event(_) => {}
             ChildMessage::BadLine(error) => {
                 tracing::warn!(%error, "조회 풀 자식이 읽을 수 없는 줄을 보내 다시 띄웁니다");

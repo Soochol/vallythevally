@@ -6,7 +6,7 @@ use server::clock::Clock;
 use server::kiwoom::api::MarketRequest;
 use server::kiwoom::rest::{ContKey, KiwoomError, MergeScope, Page, Priority};
 use server::kiwoom::transport::Transport;
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 
 use crate::breaker::{Admission, Breaker, Health, Outcome};
 use crate::lane::{Lane, LaneId, LaneSpec};
@@ -27,7 +27,7 @@ impl Default for PoolSettings {
 impl PoolSettings {
     fn shared_guarantee(&self, lanes: usize) -> usize {
         let capacity = lanes * self.max_in_flight_per_lane.max(1);
-        (capacity * self.shared_percent.min(100) as usize).div_ceil(100)
+        (capacity * self.shared_percent.min(100) as usize).div_ceil(100).max(1)
     }
 }
 
@@ -96,6 +96,7 @@ pub struct RestPool {
     clock: Clock,
     max_in_flight: usize,
     shared_guarantee: usize,
+    freed: Notify,
     halted: watch::Sender<bool>,
 }
 
@@ -103,16 +104,20 @@ pub struct RestPool {
 enum Share {
     Screen,
     Shared,
-    Guaranteed,
 }
 
 impl Share {
     fn sent_at(self, asked: Priority) -> Priority {
         match self {
-            Share::Guaranteed => Priority::ScreenBulk,
-            Share::Screen | Share::Shared => asked,
+            Share::Shared => Priority::ScreenBulk,
+            Share::Screen => asked,
         }
     }
+}
+
+enum Refusal {
+    Pool(PoolError),
+    SharedFull,
 }
 
 struct Reservation<'a> {
@@ -125,9 +130,11 @@ impl Drop for Reservation<'_> {
     fn drop(&mut self) {
         let mut lanes = self.pool.lock();
         lanes.states[self.index].in_flight -= 1;
-        if self.share != Share::Screen {
+        if self.share == Share::Shared {
             lanes.shared_in_flight -= 1;
         }
+        drop(lanes);
+        self.pool.freed.notify_waiters();
     }
 }
 
@@ -143,7 +150,7 @@ impl RestPool {
         let lanes: Vec<Lane> = specs.into_iter().map(|spec| Lane::new(spec, transport.clone(), clock.clone(), settings.total_per_second)).collect();
         let states = lanes.iter().map(|_| LaneState { in_flight: 0, breaker: Breaker::new() }).collect();
         let shared_guarantee = settings.shared_guarantee(lanes.len());
-        RestPool { lanes, shared: Mutex::new(Lanes { states, cursor: 0, shared_in_flight: 0 }), clock, max_in_flight: settings.max_in_flight_per_lane.max(1), shared_guarantee, halted: watch::channel(false).0 }
+        RestPool { lanes, shared: Mutex::new(Lanes { states, cursor: 0, shared_in_flight: 0 }), clock, max_in_flight: settings.max_in_flight_per_lane.max(1), shared_guarantee, freed: Notify::new(), halted: watch::channel(false).0 }
     }
 
     fn lock(&self) -> MutexGuard<'_, Lanes> {
@@ -200,26 +207,37 @@ impl RestPool {
         }
     }
 
-    fn share_of(&self, lanes: &Lanes, priority: Priority) -> Share {
+    fn share_of(&self, lanes: &Lanes, priority: Priority) -> Result<Share, Refusal> {
         match priority {
-            Priority::Background if lanes.shared_in_flight < self.shared_guarantee => Share::Guaranteed,
-            Priority::Background => Share::Shared,
-            _ => Share::Screen,
+            Priority::Background if lanes.shared_in_flight < self.shared_guarantee => Ok(Share::Shared),
+            Priority::Background => Err(Refusal::SharedFull),
+            _ => Ok(Share::Screen),
         }
     }
 
     fn admit(lanes: &mut Lanes, index: usize, share: Share) {
         lanes.states[index].in_flight += 1;
-        if share != Share::Screen {
+        if share == Share::Shared {
             lanes.shared_in_flight += 1;
         }
     }
 
-    fn reserve(&self, skip: Option<usize>, priority: Priority) -> Result<Reservation<'_>, PoolError> {
+    async fn when_free<'s>(&'s self, mut try_reserve: impl FnMut() -> Result<Reservation<'s>, Refusal>) -> Result<Reservation<'s>, PoolError> {
+        loop {
+            let freed = self.freed.notified();
+            match try_reserve() {
+                Ok(reservation) => return Ok(reservation),
+                Err(Refusal::Pool(error)) => return Err(error),
+                Err(Refusal::SharedFull) => freed.await,
+            }
+        }
+    }
+
+    fn reserve(&self, skip: Option<usize>, priority: Priority) -> Result<Reservation<'_>, Refusal> {
         let now = self.clock.now();
         let mut lanes = self.lock();
-        let share = self.share_of(&lanes, priority);
-        let max_in_flight = if share == Share::Guaranteed { usize::MAX } else { self.max_in_flight };
+        let share = self.share_of(&lanes, priority)?;
+        let max_in_flight = if share == Share::Shared { usize::MAX } else { self.max_in_flight };
         let count = lanes.states.len();
         let mut admissions = Vec::with_capacity(count);
         let mut chosen: Option<usize> = None;
@@ -236,24 +254,25 @@ impl RestPool {
             admissions.push(admission);
         }
         let Some(index) = chosen else {
-            return Err(refusal(&admissions));
+            return Err(Refusal::Pool(refusal(&admissions)));
         };
         lanes.cursor = (index + 1) % count;
         Self::admit(&mut lanes, index, share);
         Ok(Reservation { pool: self, index, share })
     }
 
-    fn reserve_lane(&self, lane: LaneId, priority: Priority) -> Result<Reservation<'_>, PoolError> {
+    fn reserve_lane(&self, lane: LaneId, priority: Priority) -> Result<Reservation<'_>, Refusal> {
         let now = self.clock.now();
         let mut lanes = self.lock();
-        let share = self.share_of(&lanes, priority);
-        let state = lanes.states.get(lane.0).ok_or(PoolError::LaneLost)?;
-        match state.breaker.admission(now, state.in_flight, usize::MAX) {
+        let state = lanes.states.get(lane.0).ok_or(Refusal::Pool(PoolError::LaneLost))?;
+        let admission = state.breaker.admission(now, state.in_flight, usize::MAX);
+        let share = self.share_of(&lanes, priority)?;
+        match admission {
             Admission::Room => {
                 Self::admit(&mut lanes, lane.0, share);
                 Ok(Reservation { pool: self, index: lane.0, share })
             }
-            closed => Err(continuation_refusal(closed)),
+            closed => Err(Refusal::Pool(continuation_refusal(closed))),
         }
     }
 
@@ -274,7 +293,7 @@ impl RestPool {
     }
 
     pub async fn call<R: MarketRequest>(&self, req: &R, priority: Priority, scope: MergeScope) -> Result<Pooled<Page<R::Response>>, PoolError> {
-        let first = self.reserve(None, priority)?;
+        let first = self.when_free(|| self.reserve(None, priority)).await?;
         let tried = first.index;
         let shared = match self.send(first, req, None, priority, scope).await {
             Sent::Answered(page) => return Ok(page),
@@ -282,7 +301,7 @@ impl RestPool {
             Sent::LaneClosed(_) => None,
             Sent::Failed(error, _) => Some(error),
         };
-        let Ok(second) = self.reserve(Some(tried), priority) else { return Err(self.unresolved(shared)) };
+        let Ok(second) = self.when_free(|| self.reserve(Some(tried), priority)).await else { return Err(self.unresolved(shared)) };
         match self.send(second, req, None, priority, scope).await {
             Sent::Answered(page) => Ok(page),
             Sent::Refused(error) => Err(PoolError::Kiwoom(error)),
@@ -292,7 +311,7 @@ impl RestPool {
     }
 
     pub async fn call_on<R: MarketRequest>(&self, lane: LaneId, req: &R, cont: &ContKey, priority: Priority, scope: MergeScope) -> Result<Pooled<Page<R::Response>>, PoolError> {
-        let reservation = self.reserve_lane(lane, priority)?;
+        let reservation = self.when_free(|| self.reserve_lane(lane, priority)).await?;
         match self.send(reservation, req, Some(cont), priority, scope).await {
             Sent::Answered(page) => Ok(page),
             Sent::Refused(error) => Err(PoolError::Kiwoom(error)),
@@ -311,13 +330,12 @@ mod tests {
         let settings = PoolSettings::default();
         assert_eq!(settings.shared_guarantee(10), 12, "10차선 × 8칸의 15%");
         assert_eq!(settings.shared_guarantee(1), 2);
-        assert_eq!(PoolSettings { shared_percent: 0, ..settings }.shared_guarantee(10), 0);
+        assert_eq!(PoolSettings { shared_percent: 0, ..settings }.shared_guarantee(10), 1, "공용 요청이 끝없이 기다리지 않게 적어도 한 칸");
     }
 
     #[test]
-    fn only_guaranteed_shared_work_rides_at_screen_bulk_priority() {
-        assert_eq!(Share::Guaranteed.sent_at(Priority::Background), Priority::ScreenBulk);
-        assert_eq!(Share::Shared.sent_at(Priority::Background), Priority::Background);
+    fn shared_work_rides_at_screen_bulk_priority() {
+        assert_eq!(Share::Shared.sent_at(Priority::Background), Priority::ScreenBulk);
         assert_eq!(Share::Screen.sent_at(Priority::Screen), Priority::Screen);
     }
 }

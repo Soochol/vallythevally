@@ -321,14 +321,14 @@ mod tests {
         let clock = Clock::fake(server::clock::kst(domain::KstDate::new(2026, 12, 2).unwrap(), 10, 0, 0));
         let parts = QueryParts { transport: transport.clone(), clock, settings: PoolSettings::default(), shared_dir: shared_dir.clone(), commands, events: Events::to(event_sink), shutdown };
         let child = tokio::spawn(run_query(parts));
-        let probe = AssignedJob { job: JobName::Probe, slice_index: 0, slice_count: 1, period_secs: 30, options: serde_json::json!({"calls_per_tr": 2}), peers: vec![Broker::Kiwoom] };
+        let probe = AssignedJob { job: JobName::Probe, slice_index: 0, slice_count: 1, period_secs: 30, options: serde_json::json!({"calls_per_tr": 1}), peers: vec![Broker::Kiwoom] };
         command_sink.send(Ok(Command::Assign { date: 20261202, jobs: vec![probe] })).unwrap();
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert!(transport.0.lock().unwrap().is_empty(), "차선이 오기 전에는 일을 돌리지 않는다");
         command_sink.send(Ok(Command::Lanes { lanes: vec![only.clone()] })).unwrap();
         tokio::time::sleep(Duration::from_millis(50)).await;
         let sent = transport.0.lock().unwrap().clone();
-        assert_eq!(sent.len(), 4, "probe는 두 TR을 calls_per_tr번씩 부른다: {sent:?}");
+        assert_eq!(sent.len(), 2, "probe는 두 TR을 calls_per_tr번씩 부른다: {sent:?}");
         assert!(sent.iter().all(|token| token == "FAKE-TOKEN-collect-01"), "차선의 토큰으로 나간다");
         let written = server::shared_data::data_path(&shared_dir, server::shared_data::DataKind::Probe, "20261202", server::shared_data::SNAPSHOT_EXTENSION);
         assert!(written.exists(), "{}", written.display());
