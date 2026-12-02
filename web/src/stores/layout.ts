@@ -5,6 +5,8 @@ import type { CrosshairScope } from "../api/generated/CrosshairScope";
 import type { LinkColor } from "../api/generated/LinkColor";
 import type { Period } from "../api/generated/Period";
 import type { Ranking } from "../api/generated/Ranking";
+import type { SimilarLastRef } from "../api/generated/SimilarLastRef";
+import type { SimilarWindowFilters } from "../api/generated/SimilarWindowFilters";
 import type { Venue } from "../api/generated/Venue";
 import type { IndicatorSpec, Placement as IndicatorPlacement } from "../chart/indicators/kinds";
 import type { SymbolInfo } from "../api/generated/SymbolInfo";
@@ -39,7 +41,7 @@ import type { Size } from "../layout/dock/geometry";
 import { placeBeside } from "../layout/dock/split";
 import { findGroup, groupOfWindow, putTab, selectTab } from "../layout/dock/tree";
 import { defaultRanking } from "../layout/ranking";
-import { isLadderKind, MAX_WINDOWS, windowId, WINDOW_KINDS, type WindowId, type WindowIdentity, type WindowRef } from "../layout/kinds";
+import { canCreateWindow, isLadderKind, MAX_WINDOWS, windowId, WINDOW_KINDS, type WindowId, type WindowIdentity, type WindowRef } from "../layout/kinds";
 import type { CanvasPlacement, DockPlacement, Placement } from "../layout/placement";
 import { isIndexCode } from "../lib/symbol";
 import type { BrokerBoardScope, BrokerCards, BrokerView } from "../features/brokers/prefs";
@@ -123,7 +125,8 @@ export type PinnableWindowState = { id: WindowId; link: LinkColor | null; kind: 
 export type BrokersWindowState = { id: WindowId; link: LinkColor | null; kind: "brokers"; symbol?: SymbolCode; view?: BrokerView; cards?: BrokerCards; boardScope?: BrokerBoardScope };
 export type OrderWindowState = { id: WindowId; link: LinkColor | null; kind: "order"; venue: Venue; symbol?: SymbolCode };
 export type RankingWindowState = { id: WindowId; link: LinkColor | null; kind: "ranking"; ranking: Ranking };
-export type OtherWindowState = { id: WindowId; link: LinkColor | null; kind: "indicators" | "scanner" | "themes" | "tape_matrix" | "whale" } | WatchlistWindowState | ScreenerWindowState | PinnableWindowState | BrokersWindowState | OrderWindowState | RankingWindowState;
+export type SimilarWindowState = { id: WindowId; link: LinkColor | null; kind: "similar"; lastRef?: SimilarLastRef; filters?: SimilarWindowFilters };
+export type OtherWindowState = { id: WindowId; link: LinkColor | null; kind: "indicators" | "scanner" | "themes" | "tape_matrix" | "whale" } | WatchlistWindowState | ScreenerWindowState | PinnableWindowState | BrokersWindowState | OrderWindowState | RankingWindowState | SimilarWindowState;
 
 export const DEFAULT_ORDER_VENUE: Venue = "krx";
 
@@ -528,7 +531,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     openWindow: (kind, targetGroup, options) => {
       const { layout, lastUsedLink, groupSymbols } = get();
       const { windows, placement } = layout;
-      if (windows.length >= MAX_WINDOWS || windows.filter((w) => w.kind === kind).length >= WINDOW_KINDS[kind].maxCount) return null;
+      if (!canCreateWindow(kind) || windows.length >= MAX_WINDOWS || windows.filter((w) => w.kind === kind).length >= WINDOW_KINDS[kind].maxCount) return null;
       const canvasArea = get().canvasArea;
       const useCanvas = canvasActive() && canvasArea !== null;
       const dock = useCanvas ? null : fittedDock(layout);
@@ -548,7 +551,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     duplicateWindow: (window) => {
       const { layout } = get();
       const source = layout.windows.find((w) => w.id === window);
-      if (!source || source.kind === "chart" || canvasActive() || layout.windows.length >= MAX_WINDOWS) return null;
+      if (!source || source.kind === "chart" || !canCreateWindow(source.kind) || canvasActive() || layout.windows.length >= MAX_WINDOWS) return null;
       if (layout.windows.filter((w) => w.kind === source.kind).length >= WINDOW_KINDS[source.kind].maxCount) return null;
       const dock = fittedDock(layout);
       const group = groupOfWindow(dock.root, window);

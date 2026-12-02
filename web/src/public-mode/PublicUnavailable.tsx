@@ -1,4 +1,4 @@
-import type { WindowKind } from "../layout/kinds";
+import { canCreateWindow, type WindowKind } from "../layout/kinds";
 import { EmptyState } from "../features/overlay/State";
 import { usePublicMode } from "./serverMode";
 
@@ -7,7 +7,7 @@ export const PUBLIC_UNAVAILABLE_TITLE = "주문·계좌 연결은 준비 중입�
 export const PUBLIC_UNAVAILABLE_KINDS: ReadonlySet<WindowKind> = new Set<WindowKind>(["order"]);
 
 export function isPublicUnavailable(kind: WindowKind, publicMode: boolean): boolean {
-  return publicMode && PUBLIC_UNAVAILABLE_KINDS.has(kind);
+  return publicMode && (PUBLIC_UNAVAILABLE_KINDS.has(kind) || !canCreateWindow(kind));
 }
 
 export function useIsPublicUnavailable(kind: WindowKind): boolean {

@@ -2486,6 +2486,10 @@ dependencies = [
 [[package]]
 name = "pattern"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "ts-rs",
+]
 
 [[package]]
 name = "percent-encoding"
@@ -3251,6 +3255,7 @@ dependencies = [
  "http-body-util",
  "indicators",
  "openssl",
+ "pattern",
  "reqwest",
  "roxmltree",
  "scraper",

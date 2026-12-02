@@ -7,10 +7,12 @@ use domain::{KstDate, Period, StockCode};
 use duckdb::arrow::array::{AsArray, RecordBatch};
 use duckdb::arrow::datatypes::{ArrowPrimitiveType, Date32Type, UInt32Type, UInt64Type};
 use duckdb::params;
+use pattern::PatternIndex;
 
 use super::engine::Cells;
 use super::store::{BOARD, LISTING_LOST, RefetchMismatchRecord, Store, StoreError, date_of, date_value, load_mismatches, market_of, stock_code};
 use crate::api::{BarField, Market, ScreenPeriod};
+use crate::compute_gate::DetachedOnce;
 
 const BAR_COLUMNS: usize = 6;
 
@@ -265,6 +267,7 @@ pub struct Edition {
     index_closes: HashMap<(String, KstDate), f64>,
     micro: Vec<MicroDays>,
     micro_since: Option<KstDate>,
+    pattern_index: DetachedOnce<PatternIndex>,
 }
 
 type MicroDays = Vec<(KstDate, [f64; 3])>;
@@ -327,7 +330,7 @@ impl Edition {
         let [day, week, month, quarter, year] = bars;
         let index_closes = Self::load_index_closes(&tx)?;
         let (micro, micro_since) = Self::load_micro(&tx, &index, stocks.len(), last_day)?;
-        Ok(Edition { generation, last_day, listing_lost, full_refetch, pending_refetch, persistent_mismatches, mismatch_index, calendar_days, stocks, index, day, week, month, quarter, year, index_closes, micro, micro_since })
+        Ok(Edition { generation, last_day, listing_lost, full_refetch, pending_refetch, persistent_mismatches, mismatch_index, calendar_days, stocks, index, day, week, month, quarter, year, index_closes, micro, micro_since, pattern_index: DetachedOnce::default() })
     }
 
     fn load_index_closes(tx: &duckdb::Transaction) -> Result<HashMap<(String, KstDate), f64>, StoreError> {
@@ -518,6 +521,14 @@ impl Edition {
         &self.calendar_days
     }
 
+    pub(crate) fn stock_count(&self) -> usize {
+        self.stocks.len()
+    }
+
+    pub(crate) fn stock_info(&self, stock: usize) -> Option<(&StockCode, &str, Market)> {
+        self.stocks.get(stock).map(|s| (&s.code, s.name.as_str(), s.market))
+    }
+
     pub(crate) fn stock_position(&self, code: &StockCode) -> Option<usize> {
         self.index.get(code).copied()
     }
@@ -564,6 +575,10 @@ impl Edition {
 
     pub(super) fn persistent_mismatch(&self, code: &StockCode) -> Option<&RefetchMismatchRecord> {
         self.mismatch_index.get(code).map(|&idx| &self.persistent_mismatches[idx])
+    }
+
+    pub(crate) fn pattern_index_cell(&self) -> &DetachedOnce<PatternIndex> {
+        &self.pattern_index
     }
 }
 

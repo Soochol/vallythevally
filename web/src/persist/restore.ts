@@ -10,6 +10,7 @@ import { MAX_WINDOWS, windowId, WINDOW_KINDS, type WindowKind } from "../layout/
 import { parsePlacement } from "../layout/placement";
 import { isBrokerBoardScope, isBrokerCards, isBrokerView, type BrokerBoardScope } from "../features/brokers/prefs";
 import { isRanking } from "../features/ranking/rankingShape";
+import { isSimilarLastRef, isSimilarWindowFilters } from "../features/similar/similarShape";
 import { alignLinks, DEFAULT_LAYOUT, type EditableLayout, type WindowState } from "../stores/layout";
 import { layoutPath, UI_STATE_PATH, WATCHLISTS_PATH } from "../api/userData";
 import { isStockCode } from "../lib/symbol";
@@ -74,6 +75,9 @@ function isDraftWindow(w: unknown): w is LayoutWindow {
       && (absent(w.cards) || isBrokerCards(w.cards))
       && (absent(w.boardScope) || isBrokerBoardScope(w.boardScope))
     );
+  }
+  if (w.kind === "similar") {
+    return (absent(w.lastRef) || isSimilarLastRef(w.lastRef)) && (absent(w.filters) || isSimilarWindowFilters(w.filters));
   }
   if (w.kind === "ranking") return isRanking(w.ranking);
   if (w.kind === "order") return w.venue === "combined" || w.venue === "krx" || w.venue === "nxt";
@@ -199,6 +203,13 @@ function restoreWindow(raw: LayoutWindow): WindowState {
     }
     case "ranking":
       return { ...base, kind: raw.kind, ranking: raw.ranking };
+    case "similar":
+      return {
+        ...base,
+        kind: raw.kind,
+        ...(raw.lastRef ? { lastRef: raw.lastRef } : {}),
+        ...(raw.filters ? { filters: raw.filters } : {}),
+      };
     case "indicators":
     case "scanner":
     case "themes":

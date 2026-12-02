@@ -423,3 +423,10 @@ export const CalendarIcon = ({ size = 14 }: P) => (
     <path d="M16 3v4M8 3v4M3 10h18" />
   </Icon>
 );
+export const SimilarIcon = ({ size }: P) => (
+  <Icon size={size}>
+    <path d="M3 10.5 6 7l3 2.5L12 5" />
+    <path d="M12 18.5 15 15l3 2.5L21 13" />
+    <path d="M3 17.5h6M15 6.5h6" />
+  </Icon>
+);

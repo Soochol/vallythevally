@@ -3,7 +3,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { DEFAULT_ORDER_SETTINGS } from "../src/features/order/orderSettings";
 import { countOverlaps } from "../src/layout/canvas/geometry";
 import { listGroups } from "../src/layout/dock/tree";
-import { WINDOW_HEAD_HEIGHT, WINDOW_KIND_LIST, WINDOW_KINDS, type WindowKind } from "../src/layout/kinds";
+import { CREATABLE_WINDOW_KINDS, WINDOW_HEAD_HEIGHT, WINDOW_KINDS, type WindowKind } from "../src/layout/kinds";
 import { parsePlacement, type DockNode } from "../src/layout/placement";
 import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, type Scenario } from "./harness";
 
@@ -150,14 +150,14 @@ test("빈 레이아웃에 창 열 가지를 차례로 더해도 어느 묶음도
   }
   seed(scenario, [CHART], null);
   await open(page);
-  for (const kind of WINDOW_KIND_LIST) {
+  for (const kind of CREATABLE_WINDOW_KINDS) {
     await addButton(page).click();
     await kindItem(page, WINDOW_KINDS[kind].name).click();
     await expect(page.getByRole("menu", { name: "창 더하기" })).toHaveCount(0);
     const low = (await groupSizes(page)).filter((size) => size.h < WINDOW_KINDS[size.kind as WindowKind].minSize.h + WINDOW_HEAD_HEIGHT);
     expect({ kind, low }).toEqual({ kind, low: [] });
   }
-  await expect(groups(page).locator(".dock-tab-scroll [role=tab]")).toHaveCount(1 + WINDOW_KIND_LIST.length);
+  await expect(groups(page).locator(".dock-tab-scroll [role=tab]")).toHaveCount(1 + CREATABLE_WINDOW_KINDS.length);
 });
 
 test("창 더하기로 연 호가주문 창은 1440×900에서 높이 520px 이상을 받는다", async ({ page }) => {

@@ -244,36 +244,53 @@ pub(crate) fn check_layout(path_id: &str, input: &LayoutInput) -> Result<Vec<Sym
     Ok(nxt)
 }
 
+fn check_pinned_symbol(window_id: &str, symbol: &Option<api::SymbolCode>) -> Result<(), Refusal> {
+    if let Some(symbol) = symbol.as_ref().filter(|s| domain::StockCode::parse(&s.0).is_err()) {
+        return Err(invalid(format!("창 {window_id}의 고정 종목은 주식 코드여야 합니다: {}", symbol.0)));
+    }
+    Ok(())
+}
+
+fn check_id_len(window_id: &str, label: &str, value: Option<&str>, max_bytes: usize) -> Result<(), Refusal> {
+    if let Some(id) = value.filter(|v| v.is_empty() || v.len() > max_bytes) {
+        return Err(invalid(format!("창 {window_id}의 {label}는 1~{max_bytes}바이트여야 합니다: {id}")));
+    }
+    Ok(())
+}
+
+fn check_similar_ref(window_id: &str, last_ref: &Option<api::SimilarLastRef>) -> Result<(), Refusal> {
+    let Some(last) = last_ref else {
+        return Ok(());
+    };
+    if domain::StockCode::parse(&last.code.0).is_err() {
+        return Err(invalid(format!("창 {window_id}의 기준 종목은 주식 코드여야 합니다: {}", last.code.0)));
+    }
+    if last.start > last.end {
+        return Err(invalid(format!("창 {window_id}의 기준 시작일({})이 종료일({})보다 늦습니다", last.start.0, last.end.0)));
+    }
+    Ok(())
+}
+
 fn check_window_state(w: &api::LayoutWindow) -> Result<(), Refusal> {
-    let (symbol, list, screen) = match &w.content {
+    let id = w.id.as_str();
+    match &w.content {
         WindowContent::Trades { symbol }
         | WindowContent::Book { symbol }
         | WindowContent::Program { symbol }
         | WindowContent::Brokers { symbol, .. }
         | WindowContent::Order { symbol, .. }
-        | WindowContent::PreMarket { symbol } => {
-            (symbol.as_ref(), None, None)
-        }
-        WindowContent::Watchlist { list } => (None, list.as_deref(), None),
-        WindowContent::Screener { screen } => (None, None, screen.as_deref()),
+        | WindowContent::PreMarket { symbol } => check_pinned_symbol(id, symbol),
+        WindowContent::Watchlist { list } => check_id_len(id, "관심종목 목록 id", list.as_deref(), MAX_WATCHLIST_ID_BYTES),
+        WindowContent::Screener { screen } => check_id_len(id, "조건식 id", screen.as_deref(), MAX_SCREEN_ID_BYTES),
+        WindowContent::Similar { last_ref, .. } => check_similar_ref(id, last_ref),
         WindowContent::Chart { .. }
         | WindowContent::Indicators
         | WindowContent::Ranking { .. }
         | WindowContent::Scanner
         | WindowContent::Themes
         | WindowContent::TapeMatrix
-        | WindowContent::Whale => return Ok(()),
-    };
-    if let Some(symbol) = symbol.filter(|s| domain::StockCode::parse(&s.0).is_err()) {
-        return Err(invalid(format!("창 {}의 고정 종목은 주식 코드여야 합니다: {}", w.id.as_str(), symbol.0)));
+        | WindowContent::Whale => Ok(()),
     }
-    if let Some(list) = list.filter(|l| l.is_empty() || l.len() > MAX_WATCHLIST_ID_BYTES) {
-        return Err(invalid(format!("창 {}의 관심종목 목록 id는 1~{MAX_WATCHLIST_ID_BYTES}바이트여야 합니다: {list}", w.id.as_str())));
-    }
-    if let Some(screen) = screen.filter(|s| s.is_empty() || s.len() > MAX_SCREEN_ID_BYTES) {
-        return Err(invalid(format!("창 {}의 조건식 id는 1~{MAX_SCREEN_ID_BYTES}바이트여야 합니다: {screen}", w.id.as_str())));
-    }
-    Ok(())
 }
 
 const GROUP_CHARS: std::ops::RangeInclusive<usize> = 1..=100;
@@ -346,5 +363,50 @@ mod tests {
         assert_eq!(as_http(&too_large), (StatusCode::PAYLOAD_TOO_LARGE, too_large.reason()));
         let invalid = invalid("레이아웃 이름이 비어 있습니다");
         assert_eq!(as_http(&invalid), (StatusCode::BAD_REQUEST, invalid.reason()));
+    }
+
+    #[test]
+    fn similar_window_validates_last_ref_code_and_dates() {
+        let base_chart = api::LayoutWindow {
+            id: api::WindowId::try_from("c1".to_string()).unwrap(),
+            link: Some(api::LinkColor::A),
+            content: WindowContent::Chart {
+                feed: api::ChartFeed(Feed::Stock(domain::StockCode::parse("005930").unwrap(), Venue::Krx)),
+                period: api::Period::Day,
+                chart_settings: serde_json::json!({}),
+            },
+        };
+        let make_layout = |content: WindowContent| LayoutInput {
+            id: "L1".into(),
+            name: "유사".into(),
+            sync: serde_json::from_value(serde_json::json!({})).unwrap(),
+            windows: vec![
+                base_chart.clone(),
+                api::LayoutWindow {
+                    id: api::WindowId::try_from("sim1".to_string()).unwrap(),
+                    link: Some(api::LinkColor::A),
+                    content,
+                },
+            ],
+            placement: serde_json::Map::new(),
+            revision: api::Revision(1),
+        };
+
+        let d = |s: &str| s.parse::<api::KstDate>().unwrap();
+        assert!(check_layout("L1", &make_layout(WindowContent::Similar { last_ref: None, filters: None })).is_ok());
+        assert!(check_layout("L1", &make_layout(WindowContent::Similar {
+            last_ref: Some(api::SimilarLastRef { code: api::SymbolCode("005930".into()), start: d("2024-03-04"), end: d("2024-03-08") }),
+            filters: Some(api::SimilarWindowFilters::default()),
+        })).is_ok());
+        assert!(check_layout("L1", &make_layout(WindowContent::Similar {
+            last_ref: Some(api::SimilarLastRef { code: api::SymbolCode("IDX:001".into()), start: d("2024-03-04"), end: d("2024-03-08") }),
+            filters: None,
+        })).is_err());
+        assert!(serde_json::from_value::<api::SimilarLastRef>(serde_json::json!({ "code": "005930", "start": "2024-02-30", "end": "2024-03-08" })).is_err());
+        assert!(serde_json::from_value::<api::SimilarLastRef>(serde_json::json!({ "code": "005930", "start": "20240304", "end": "2024-03-08" })).is_err());
+        assert!(check_layout("L1", &make_layout(WindowContent::Similar {
+            last_ref: Some(api::SimilarLastRef { code: api::SymbolCode("005930".into()), start: d("2024-03-10"), end: d("2024-03-08") }),
+            filters: None,
+        })).is_err());
     }
 }

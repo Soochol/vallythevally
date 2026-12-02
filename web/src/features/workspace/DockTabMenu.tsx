@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { LAST_DOCKED_NOTICE } from "../../layout/dock/floats";
 import type { Edge } from "../../layout/dock/geometry";
 import { groupOfWindow, listGroups } from "../../layout/dock/tree";
-import { allowsMany, MAX_WINDOWS } from "../../layout/kinds";
+import { allowsMany, canCreateWindow, MAX_WINDOWS } from "../../layout/kinds";
 import type { DockPlacement } from "../../layout/placement";
 import { chartNumber, chartWindows, useLayoutStore, windowName } from "../../stores/layout";
 import { touchWindow } from "../../stores/activeWindow";
@@ -37,7 +37,7 @@ export function DockTabMenu({ interaction, dock, root, maximized, onToggleMaximi
   const edges: Edge[] = ["left", "right", "top", "bottom"];
   const items: MenuItem[] = edges.map((edge) => action(EDGE_LABEL[edge], { kind: "group-edge", window: window.id, group: source.id, edge }));
   items.unshift({ kind: "action", label: maximized === source.id ? "원래 크기로" : "크게 보기", shortcut: maximized === source.id ? "Esc" : "더블클릭", onSelect: () => { acted.current = true; onToggleMaximize(source.id); focusTab(window.id); } }, { kind: "action", label: "띄우기", disabled: !interaction.canDetach(window.id), disabledReason: !interaction.canDetach(window.id) ? LAST_DOCKED_NOTICE : undefined, onSelect: () => { acted.current = true; interaction.detach(window.id); } }, { kind: "separator" });
-  if (window.kind !== "chart" && allowsMany(window.kind)) {
+  if (window.kind !== "chart" && allowsMany(window.kind) && canCreateWindow(window.kind)) {
     const full = layout.windows.length >= MAX_WINDOWS;
     items.push({ kind: "separator" }, { kind: "action", label: "복제", disabled: full, disabledReason: full ? WINDOW_LIMIT_REASON : undefined, onSelect: () => {
       acted.current = true;
