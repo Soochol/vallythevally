@@ -218,11 +218,17 @@ impl RestPool {
         }
     }
 
-    fn share_of(&self, lanes: &Lanes, priority: Priority) -> Result<Share, Refusal> {
+    fn share_of(priority: Priority) -> Share {
         match priority {
-            Priority::Background if lanes.shared_in_flight < self.shared_guarantee => Ok(Share::Shared),
-            Priority::Background => Err(Refusal::SharedFull),
-            _ => Ok(Share::Screen),
+            Priority::Background => Share::Shared,
+            _ => Share::Screen,
+        }
+    }
+
+    fn within_guarantee(&self, lanes: &Lanes, share: Share) -> Result<(), Refusal> {
+        match share {
+            Share::Shared if lanes.shared_in_flight >= self.shared_guarantee => Err(Refusal::SharedFull),
+            _ => Ok(()),
         }
     }
 
@@ -250,7 +256,7 @@ impl RestPool {
     fn reserve(&self, skip: Option<usize>, priority: Priority) -> Result<Reservation<'_>, Refusal> {
         let now = self.clock.now();
         let mut lanes = self.lock();
-        let share = self.share_of(&lanes, priority)?;
+        let share = Self::share_of(priority);
         let count = lanes.states.len();
         let mut admissions = Vec::with_capacity(count);
         let mut chosen: Option<usize> = None;
@@ -269,6 +275,7 @@ impl RestPool {
         let Some(index) = chosen else {
             return Err(Refusal::Pool(refusal(&admissions)));
         };
+        self.within_guarantee(&lanes, share)?;
         lanes.cursor = (index + 1) % count;
         Self::admit(&mut lanes, index, share);
         Ok(Reservation { pool: self, index, share })
@@ -280,7 +287,8 @@ impl RestPool {
         let state = lanes.states.get(lane.0).ok_or(Refusal::Pool(PoolError::LaneLost))?;
         match state.breaker.admission(now, state.in_flight, usize::MAX) {
             Admission::Room => {
-                let share = self.share_of(&lanes, priority)?;
+                let share = Self::share_of(priority);
+                self.within_guarantee(&lanes, share)?;
                 Self::admit(&mut lanes, lane.0, share);
                 Ok(Reservation { pool: self, index: lane.0, share })
             }

@@ -325,7 +325,7 @@ impl BarService {
                 }
             }
             Some(before) => {
-                if s.current.is_some_and(|c| c.bucket.start() < before && c.bucket.is_confirmed_at(self.clock.now())) {
+                if s.unconfirmed_from.is_some_and(|bucket| bucket.start() < before && bucket.is_confirmed_at(self.clock.now())) {
                     self.refresh_latest_unless_shared(&slot, seen_latest, key, &mut s, prio).await?;
                 }
                 let mut guard = ExtendGuard::new();
@@ -396,6 +396,9 @@ impl BarService {
         }
         if s.current.is_some_and(|c| c.bucket.start() <= bar.bucket.start()) {
             s.current = None;
+        }
+        if s.unconfirmed_from.is_some_and(|bucket| bucket.start() <= bar.bucket.start()) {
+            s.unconfirmed_from = None;
         }
         s.bars.push(bar);
         Appended::Appended
@@ -1004,6 +1007,17 @@ mod tests {
         let again = reusing.bars.page(k, None, 10).await.unwrap();
         assert_eq!(reusing.chart_calls().len(), 2, "진행 중 봉은 그대로여도 유예 중이던 봉이 확정되면 다시 받는다");
         assert_eq!(again.bars.last().unwrap().bucket.start(), kst(date(2026, 11, 6), 19, 58, 0));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_older_page_refetches_the_latest_once_a_bar_held_back_in_its_grace_window_confirms() {
+        let h = harness(kst(date(2026, 11, 6), 19, 59, 1), Duration::ZERO, Charts::default());
+        let k = key(SAMSUNG, Period::M1);
+        h.bars.page(k, None, 10).await.unwrap();
+        h.clock.jump(1);
+        let older = h.bars.page(k, Some(kst(date(2026, 11, 6), 19, 59, 0)), 10).await.unwrap();
+        assert_eq!(h.chart_calls().len(), 2, "유예 중이던 봉이 확정되면 그 앞 쪽을 묻는 요청도 최신 쪽을 다시 받는다");
+        assert_eq!(older.bars.last().unwrap().bucket.start(), kst(date(2026, 11, 6), 19, 58, 0));
     }
 
     #[tokio::test(start_paused = true)]

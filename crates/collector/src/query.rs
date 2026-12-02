@@ -41,8 +41,8 @@ pub struct Answer {
 }
 
 struct Prepared {
-    tasks: Vec<JoinHandle<()>>,
-    router: Router,
+    reads: Arc<Reads>,
+    config: ReadsConfig,
 }
 
 impl Prepared {
@@ -51,7 +51,11 @@ impl Prepared {
         let market = OperatorMarket::Sources { market: Arc::new(PooledSource::new(pool.clone())), overview: Arc::new(KiwoomOverview::new(pool.clone())), themes: Some(Arc::new(pool.clone())) };
         let reads = Reads::with_market(&config, clock.clone(), Some(market)).map_err(|error| error.to_string())?;
         reads.refresh(shared_dir).await;
-        Ok(Prepared { tasks: reads.start(&config), router: reads.router(None) })
+        Ok(Prepared { reads, config })
+    }
+
+    fn start(self) -> (Vec<JoinHandle<()>>, Router) {
+        (self.reads.start(&self.config), self.reads.router(None))
     }
 }
 
@@ -67,7 +71,8 @@ impl Answering {
     fn open(answer: &Answer, prepared: Prepared) -> Result<Answering, String> {
         let socket = StatusSocket::bind(&answer.socket).map_err(|error| format!("조회 소켓 {}을 열지 못했습니다: {error}", answer.socket.display()))?;
         let (listener, socket, lock) = socket.into_parts();
-        let current = Arc::new(RwLock::new(prepared.router));
+        let (tasks, router) = prepared.start();
+        let current = Arc::new(RwLock::new(router));
         let dispatch = Router::new().fallback({
             let current = current.clone();
             move |request: axum::extract::Request| {
@@ -81,12 +86,13 @@ impl Answering {
             }
         });
         tracing::info!(socket = %socket.display(), "조회 소켓에서 답합니다");
-        Ok(Answering { socket, current, tasks: prepared.tasks, server, _lock: lock })
+        Ok(Answering { socket, current, tasks, server, _lock: lock })
     }
 
     fn replace(&mut self, prepared: Prepared) {
-        *self.current.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = prepared.router;
-        for task in std::mem::replace(&mut self.tasks, prepared.tasks) {
+        let (tasks, router) = prepared.start();
+        *self.current.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = router;
+        for task in std::mem::replace(&mut self.tasks, tasks) {
             task.abort();
         }
     }
@@ -487,6 +493,7 @@ mod tests {
     }
 
     struct Started {
+        transport: Arc<Charts>,
         socket: PathBuf,
         commands: mpsc::UnboundedSender<crate::collect::link::Incoming>,
         stop: watch::Sender<bool>,
@@ -501,8 +508,9 @@ mod tests {
         let (stop, shutdown) = watch::channel(false);
         let clock = Clock::fake(server::clock::kst(domain::KstDate::new(2026, 11, 9).unwrap(), 10, 0, 0));
         let answer = Answer { socket: socket.clone(), hoga_dir: None };
-        let parts = QueryParts { transport: Arc::new(Charts(std::sync::Mutex::default())), clock, settings: PoolSettings::default(), shared_dir, answer: Some(answer), commands: incoming, events: Events::to(event_sink), shutdown };
-        Started { socket, commands, stop, child: tokio::spawn(run_query(parts)) }
+        let transport = Arc::new(Charts(std::sync::Mutex::default()));
+        let parts = QueryParts { transport: transport.clone(), clock, settings: PoolSettings::default(), shared_dir, answer: Some(answer), commands: incoming, events: Events::to(event_sink), shutdown };
+        Started { transport, socket, commands, stop, child: tokio::spawn(run_query(parts)) }
     }
 
     async fn until_bound(socket: &Path) {
@@ -546,6 +554,13 @@ mod tests {
         started.commands.send(Ok(Command::Lanes { lanes: vec![only] })).unwrap();
         let ended = tokio::time::timeout(Duration::from_secs(10), started.child).await.expect("소켓을 못 열면 자식이 끝난다").unwrap();
         assert!(ended.is_err_and(|reason| reason.contains("조회 소켓")));
+        for _ in 0..100 {
+            if Arc::strong_count(&started.transport) == 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(Arc::strong_count(&started.transport), 1, "읽기 작업도 차선의 대기열 작업도 남지 않는다");
     }
 
     #[tokio::test(start_paused = true)]

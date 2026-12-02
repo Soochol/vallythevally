@@ -534,8 +534,9 @@ impl CollectedReads {
             .merge(crate::premarket::routes_for())
     }
 
-    pub fn routes_beside_the_query_pool(&self) -> axum::Router<std::sync::Arc<CollectedReads>> {
-        self.file_routes().merge(crate::micro_series::routes_without_program_series_for())
+    pub fn routes_beside_the_query_pool(&self) -> crate::micro_series::SplitRoutes<CollectedReads> {
+        let split = crate::micro_series::routes_split_for();
+        crate::micro_series::SplitRoutes { others: self.file_routes().merge(split.others), program_series: split.program_series }
     }
 }
 

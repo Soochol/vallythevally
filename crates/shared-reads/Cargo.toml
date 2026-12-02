@@ -14,13 +14,13 @@ tracing = "0.1"
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
+tower = { version = "0.5", features = ["util"] }
 
 [dev-dependencies]
 domain = { path = "../domain" }
 duckdb = { version = "~1.20000.1", default-features = false }
 futures = "0.3"
 tempfile = "3"
-tower = { version = "0.5", features = ["util"] }
 
 [lints]
 workspace = true

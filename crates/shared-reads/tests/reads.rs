@@ -1189,12 +1189,53 @@ fn fake_query() -> FakeQuery {
             let cached = [(axum::http::header::CACHE_CONTROL, "max-age=3")];
             match uri.path() {
                 "/api/symbols/999999/trades" => (axum::http::StatusCode::NOT_FOUND, cached, axum::Json(json!({"error": {"code": "unknown_symbol"}}))),
+                "/api/symbols/005930/program-series" if target.ends_with("period=W") => (axum::http::StatusCode::OK, cached, axum::Json(json!({"state": "ready", "echo": target}))),
                 _ => (axum::http::StatusCode::OK, cached, axum::Json(json!({"echo": target}))),
             }
         }
     });
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     FakeQuery { _dir: dir, socket, asked }
+}
+
+fn answering_once_per_connection(socket: &Path) -> Arc<std::sync::atomic::AtomicUsize> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::UnixListener::bind(socket).unwrap();
+    let answered = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = answered.clone();
+    tokio::spawn(async move {
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            let mut chunk = [0u8; 1024];
+            while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+                let read = stream.read(&mut chunk).await.unwrap();
+                if read == 0 {
+                    break;
+                }
+                request.extend_from_slice(&chunk[..read]);
+            }
+            stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: x-internal-hop\r\nX-Internal-Hop: 1\r\n\r\n{}").await.unwrap();
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            drop(stream);
+        }
+    });
+    answered
+}
+
+#[tokio::test]
+async fn a_kept_connection_the_pool_closed_is_replaced_and_headers_named_by_connection_are_dropped() {
+    let dir = tempfile::Builder::new().prefix("sq").tempdir_in("/tmp").unwrap();
+    let socket = dir.path().join("query.sock");
+    let answered = answering_once_per_connection(&socket);
+    let h = with_query(&socket, 100, 100);
+    for period in ["D", "W", "M"] {
+        let response = h.app.clone().oneshot(Request::get(format!("/api/bars?symbol=005930&period={period}")).body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(response.status(), 200, "조회 풀이 닫은 연결은 새 연결로 다시 묻는다: {period}");
+        assert!(response.headers().get("x-internal-hop").is_none(), "Connection에 적힌 머리글은 전하지 않는다");
+        assert!(response.headers().get(axum::http::header::CONNECTION).is_none());
+    }
+    assert_eq!(answered.load(std::sync::atomic::Ordering::SeqCst), 3);
 }
 
 fn with_query(socket: &Path, per_second: u32, burst: u32) -> Harness {
@@ -1252,6 +1293,26 @@ async fn an_account_asking_too_often_is_told_to_wait_and_nothing_reaches_the_poo
     assert_eq!(query.asked.lock().unwrap().len(), 2);
     clock.jump(1);
     assert_eq!(h.get("/api/bars?symbol=005930&period=M").await.0, 200, "주입한 시계로 1초에 한 번씩 다시 채워진다");
+}
+
+#[tokio::test]
+async fn program_series_asks_the_query_pool_only_for_daily_rows_and_otherwise_answers_from_local_files() {
+    let query = fake_query();
+    let h = with_query(&query.socket, 100, 100);
+    let (status, intraday) = h.get("/api/symbols/005930/program-series?period=1m").await;
+    assert_eq!((status, intraday["state"].as_str()), (200, Some("not_collected")), "장중 분 단위는 이 서버의 수집 파일로 답한다");
+    assert!(query.asked.lock().unwrap().is_empty());
+    let (status, daily) = h.get("/api/symbols/005930/program-series?period=D").await;
+    assert_eq!(query.asked.lock().unwrap().as_slice(), ["/api/symbols/005930/program-series?period=D"]);
+    assert_eq!((status, daily["state"].as_str(), daily.get("echo")), (200, Some("not_collected"), None), "조회 풀이 키움 일별 자료를 주지 못하면 이 서버의 일별 폴백으로 답한다");
+    let (status, weekly) = h.get("/api/symbols/005930/program-series?period=W").await;
+    assert_eq!((status, weekly["echo"].as_str()), (200, Some("/api/symbols/005930/program-series?period=W")), "조회 풀이 키움 자료로 답하면 그대로 전한다");
+
+    let dir = tempfile::Builder::new().prefix("sq").tempdir_in("/tmp").unwrap();
+    let away = with_query(&dir.path().join("missing.sock"), 100, 100);
+    for period in ["1m", "D"] {
+        assert_eq!(away.get(&format!("/api/symbols/005930/program-series?period={period}")).await.0, 200, "조회 풀이 없어도 이 서버가 답한다: {period}");
+    }
 }
 
 #[tokio::test]

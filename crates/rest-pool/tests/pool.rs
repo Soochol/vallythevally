@@ -579,6 +579,20 @@ async fn a_continuation_on_a_lane_without_a_token_is_lost_at_once_even_when_the_
 }
 
 #[tokio::test(start_paused = true)]
+async fn shared_work_on_a_pool_without_tokens_fails_at_once_even_when_the_shared_share_is_full() {
+    let harness = Harness::opened(1, Duration::from_secs(5), PoolSettings::default());
+    let filling: Vec<_> = (0..2).map(|index| spawn_shared(&harness.pool, 800 + index)).collect();
+    sleep(Duration::from_millis(10)).await;
+    remove_token(harness.root.path(), 0);
+    harness.pool.refresh_tokens();
+    let refused = tokio::time::timeout(Duration::from_secs(1), harness.pool.call(&request(), Priority::Background, MergeScope::default())).await.expect("공용 몫이 비기를 기다리지 않는다");
+    assert_eq!(refused.map(|page| page.lane), Err(PoolError::NoToken));
+    for call in join_all(filling).await {
+        let _ = call.unwrap();
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn two_rejected_tokens_in_a_row_close_the_lane_until_a_good_token_and_do_not_halt_it() {
     let harness = Harness::opened(2, Duration::from_secs(2), PoolSettings::default());
     harness.kiwoom.reply(&token_of(0), Reply::TokenInvalid);

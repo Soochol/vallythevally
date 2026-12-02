@@ -28,7 +28,7 @@ pub const COPY_WATCH: Duration = Duration::from_secs(60);
 mod query;
 
 pub use query::{QUERY_PATHS, QuerySettings};
-use query::QueryForward;
+use query::{ProgramSplit, QueryForward};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadsConfig {
@@ -293,19 +293,21 @@ impl Reads {
             .route("/api/market-overview/derived", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_derived(r.as_ref(), &q).await }))
             .route("/api/market-overview/pro", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_pro(r.as_ref(), &q).await }))
             .route("/api/market-overview/flow/intraday", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_intraday_flow(r.as_ref(), &q).await }))
-            .with_state(self.clone())
-            .merge(match self.query {
-                Some(_) => self.collected.routes_beside_the_query_pool(),
-                None => self.collected.routes(),
-            }
-            .with_state(self.collected.clone()));
+            .with_state(self.clone());
         match &self.query {
             Some(query) => {
+                let beside = self.collected.routes_beside_the_query_pool();
                 let forwarded = QUERY_PATHS.iter().fold(Router::new(), |routes, path| routes.route(path, get(forward_query)));
-                router = router.merge(forwarded.with_state(query.clone()));
+                let program = Arc::new(ProgramSplit { query: query.clone(), local: beside.program_series.with_state(self.collected.clone()) });
+                router = router
+                    .merge(beside.others.with_state(self.collected.clone()))
+                    .merge(forwarded.with_state(query.clone()))
+                    .merge(Router::new().route("/api/symbols/{code}/program-series", get(program_series_split)).with_state(program));
             }
             None => {
-                router = router.merge(Router::new().route("/api/quotes", get(|State(m): State<Arc<MarketReads>>, Query(q): Query<HashMap<String, String>>| async move { m.shown(|reads| reads.quotes(&q)).await })).with_state(self.quotes.clone()));
+                router = router
+                    .merge(self.collected.routes().with_state(self.collected.clone()))
+                    .merge(Router::new().route("/api/quotes", get(|State(m): State<Arc<MarketReads>>, Query(q): Query<HashMap<String, String>>| async move { m.shown(|reads| reads.quotes(&q)).await })).with_state(self.quotes.clone()));
             }
         }
         if let Some(screener) = &self.screener {
@@ -350,6 +352,10 @@ impl Reads {
 
 async fn forward_query(State(query): State<Arc<QueryForward>>, account: Option<Extension<ReadAccount>>, uri: axum::http::Uri) -> Response {
     query.answer(account.map(|Extension(account)| account.0), &uri).await
+}
+
+async fn program_series_split(State(split): State<Arc<ProgramSplit>>, account: Option<Extension<ReadAccount>>, Query(q): Query<HashMap<String, String>>, request: axum::extract::Request) -> Response {
+    split.answer(account.map(|Extension(account)| account.0), &q, request).await
 }
 
 async fn search(State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<Vec<server::api::SymbolInfo>>, ReadFailure> {

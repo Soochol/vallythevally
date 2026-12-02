@@ -976,31 +976,33 @@ pub fn routes() -> Router<Arc<AppState>> {
 }
 
 pub fn routes_for<H: CollectedHost>() -> Router<Arc<H>> {
-    routes_with::<H>(ProgramSeries::Served)
+    routes_except_program_series::<H>().route("/api/symbols/{code}/program-series", get(program_series::<H>)).layer(Extension(Arc::new(MicroSeriesCache::new())))
 }
 
-pub fn routes_without_program_series_for<H: CollectedHost>() -> Router<Arc<H>> {
-    routes_with::<H>(ProgramSeries::Elsewhere)
+pub struct SplitRoutes<H> {
+    pub others: Router<Arc<H>>,
+    pub program_series: Router<Arc<H>>,
 }
 
-enum ProgramSeries {
-    Served,
-    Elsewhere,
-}
-
-fn routes_with<H: CollectedHost>(program_series_here: ProgramSeries) -> Router<Arc<H>> {
+pub fn routes_split_for<H: CollectedHost>() -> SplitRoutes<H> {
     let cache = Arc::new(MicroSeriesCache::new());
-    let routes = Router::new()
+    SplitRoutes {
+        others: routes_except_program_series::<H>().layer(Extension(cache.clone())),
+        program_series: Router::new().route("/api/symbols/{code}/program-series", get(program_series::<H>)).layer(Extension(cache)),
+    }
+}
+
+pub fn asks_for_daily_program(q: &HashMap<String, String>) -> bool {
+    q.get("period").and_then(|raw| Period::parse(raw).ok()).is_some_and(|period| period_seconds(period).is_none())
+}
+
+fn routes_except_program_series<H: CollectedHost>() -> Router<Arc<H>> {
+    Router::new()
         .route("/api/symbols/{code}/tick-cvd", get(tick_cvd::<H>))
         .route("/api/symbols/{code}/volume-profile", get(volume_profile::<H>))
         .route("/api/symbols/{code}/tape-velocity", get(tape_velocity::<H>))
         .route("/api/symbols/{code}/foreign-broker-series", get(foreign_broker_series::<H>))
-        .route("/api/watch/micro", get(watch_micro::<H>));
-    let routes = match program_series_here {
-        ProgramSeries::Served => routes.route("/api/symbols/{code}/program-series", get(program_series::<H>)),
-        ProgramSeries::Elsewhere => routes,
-    };
-    routes.layer(Extension(cache))
+        .route("/api/watch/micro", get(watch_micro::<H>))
 }
 
 struct MicroQuery {

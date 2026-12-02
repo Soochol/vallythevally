@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::header::{CONNECTION, HOST, RETRY_AFTER, TRANSFER_ENCODING};
-use axum::http::{HeaderName, HeaderValue, Request, StatusCode, Uri};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Request, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use contract::ticket::AccountId;
 use http_body_util::BodyExt;
@@ -14,8 +14,9 @@ use hyper_util::rt::TokioIo;
 use server::api::{ApiError, ApiErrorBody, ApiErrorCode, ApiErrorReason, UnixSeconds};
 use server::clock::Clock;
 use tokio::net::UnixStream;
+use tower::ServiceExt;
 
-pub const QUERY_PATHS: [&str; 14] = [
+pub const QUERY_PATHS: [&str; 13] = [
     "/api/bars",
     "/api/bars/jump",
     "/api/quotes",
@@ -25,7 +26,6 @@ pub const QUERY_PATHS: [&str; 14] = [
     "/api/symbols/{code}/trades",
     "/api/symbols/{code}/trades/older",
     "/api/symbols/{code}/program-trades",
-    "/api/symbols/{code}/program-series",
     "/api/symbols/{code}/foreign-holdings",
     "/api/symbols/{code}/investor-net-shares",
     "/api/kiwoom-themes",
@@ -54,6 +54,10 @@ pub(crate) struct QueryForward {
     buckets: Mutex<HashMap<Option<AccountId>, Bucket>>,
     idle: Mutex<Vec<SendRequest<Body>>>,
     clock: Clock,
+}
+
+fn connection_options(headers: &HeaderMap) -> Vec<String> {
+    headers.get_all(CONNECTION).iter().filter_map(|value| value.to_str().ok()).flat_map(|value| value.split(',')).map(|option| option.trim().to_ascii_lowercase()).filter(|option| !option.is_empty()).collect()
 }
 
 impl QueryForward {
@@ -96,14 +100,16 @@ impl QueryForward {
         }
     }
 
-    async fn connection(&self) -> Result<SendRequest<Body>, String> {
+    async fn idle_connection(&self) -> Option<SendRequest<Body>> {
         loop {
-            let idle = self.idle.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).pop();
-            let Some(mut sender) = idle else { break };
+            let mut sender = self.idle.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).pop()?;
             if sender.ready().await.is_ok() {
-                return Ok(sender);
+                return Some(sender);
             }
         }
+    }
+
+    async fn new_connection(&self) -> Result<SendRequest<Body>, String> {
         let stream = UnixStream::connect(&self.settings.socket).await.map_err(|error| error.to_string())?;
         let (sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream)).await.map_err(|error| error.to_string())?;
         tokio::spawn(connection);
@@ -118,14 +124,25 @@ impl QueryForward {
     }
 
     async fn forward(&self, uri: &Uri) -> Result<Response, String> {
-        let mut sender = self.connection().await?;
+        if let Some(sender) = self.idle_connection().await
+            && let Ok(response) = self.ask(sender, uri).await
+        {
+            return Ok(response);
+        }
+        self.ask(self.new_connection().await?, uri).await
+    }
+
+    async fn ask(&self, mut sender: SendRequest<Body>, uri: &Uri) -> Result<Response, String> {
         let target = uri.path_and_query().map_or("/", |path| path.as_str());
         let request = Request::get(target).header(HOST, "query-pool").body(Body::empty()).map_err(|error| error.to_string())?;
         let answered = sender.send_request(request).await.map_err(|error| error.to_string())?;
         let (mut parts, body) = answered.into_parts();
         let bytes = body.collect().await.map_err(|error| error.to_string())?.to_bytes();
-        self.keep(sender);
-        for hop in &HOP_BY_HOP {
+        let listed = connection_options(&parts.headers);
+        if !listed.iter().any(|option| option == "close") {
+            self.keep(sender);
+        }
+        for hop in HOP_BY_HOP.iter().cloned().chain(listed.iter().filter_map(|option| HeaderName::from_bytes(option.as_bytes()).ok())) {
             parts.headers.remove(hop);
         }
         parts.headers.remove(axum::http::header::CONTENT_LENGTH);
@@ -145,4 +162,34 @@ impl QueryForward {
         }
         response
     }
+}
+
+pub(crate) struct ProgramSplit {
+    pub(crate) query: Arc<QueryForward>,
+    pub(crate) local: axum::Router,
+}
+
+impl ProgramSplit {
+    pub(crate) async fn answer(&self, account: Option<AccountId>, q: &HashMap<String, String>, mut request: Request<Body>) -> Response {
+        if server::micro_series::asks_for_daily_program(q)
+            && let Some(answered) = answered_by_kiwoom(self.query.answer(account, request.uri()).await).await
+        {
+            return answered;
+        }
+        request.extensions_mut().clear();
+        self.local.clone().oneshot(request).await.unwrap_or_else(|never| match never {})
+    }
+}
+
+async fn answered_by_kiwoom(response: Response) -> Option<Response> {
+    if response.status().is_server_error() {
+        return None;
+    }
+    if !response.status().is_success() {
+        return Some(response);
+    }
+    let (parts, body) = response.into_parts();
+    let bytes = axum::body::to_bytes(body, usize::MAX).await.ok()?;
+    let ready = serde_json::from_slice::<serde_json::Value>(&bytes).is_ok_and(|page| page["state"] == "ready");
+    ready.then(|| Response::from_parts(parts, Body::from(bytes)))
 }
