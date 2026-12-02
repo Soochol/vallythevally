@@ -16,10 +16,12 @@ use crate::screener::Screener;
 use crate::shared_data::{CollectorPaths, SharedData};
 use crate::symbols::Directory;
 
-use super::Collected;
+use crate::collected::Collected;
 
 pub const SHARED_SOURCE_PAGES: usize = 3;
 pub const SHARED_HISTORY_DAYS: i64 = 366;
+pub const SHARED_COLLECTED_DAYS: i64 = 10;
+pub const SHARED_WATCH_SYMBOLS: usize = 40;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceBudget {
@@ -43,41 +45,60 @@ impl SourceBudget {
         self == SourceBudget::Owner
     }
 
-    pub fn earliest_history(self, to: domain::KstDate) -> Option<domain::KstDate> {
+    pub fn earliest_history(self, today: domain::KstDate) -> Option<domain::KstDate> {
         match self {
             SourceBudget::Owner => None,
-            SourceBudget::Shared => Some(to.add_days(-SHARED_HISTORY_DAYS)),
+            SourceBudget::Shared => Some(today.add_days(-SHARED_HISTORY_DAYS)),
         }
-    }
-
-    pub fn asks_only_listed(self) -> bool {
-        self == SourceBudget::Shared
     }
 
     pub fn caches_empty_program_days(self) -> bool {
         self == SourceBudget::Shared
     }
+
+    pub fn collected_days(self, wanted: i64) -> i64 {
+        match self {
+            SourceBudget::Owner => wanted,
+            SourceBudget::Shared => wanted.min(SHARED_COLLECTED_DAYS),
+        }
+    }
+
+    pub fn watch_symbols(self, wanted: usize) -> usize {
+        match self {
+            SourceBudget::Owner => wanted,
+            SourceBudget::Shared => wanted.min(SHARED_WATCH_SYMBOLS),
+        }
+    }
 }
 
-pub trait CollectedHost: Send + Sync + 'static {
+#[derive(Clone, Copy)]
+pub struct CollectedServices<'a> {
+    pub collected: &'a Arc<Collected>,
+    pub book_replay: &'a Arc<BookReplay>,
+    pub shared_data: &'a Arc<SharedData>,
+    pub fresh_walls: &'a Arc<FreshWallService>,
+    pub micro_events: &'a Arc<MicroEventService>,
+    pub premarket: &'a Arc<PreMarketService>,
+    pub program_trades: &'a ProgramTradeCache,
+    pub daily_program: &'a DailyProgramCache,
+}
+
+pub trait CollectedHost: Send + Sync + Sized + 'static {
     type Failure: IntoResponse + Send + 'static;
 
     fn fail(&self, failure: ApiFailure) -> Self::Failure;
     fn clock(&self) -> &Clock;
     fn collector_paths(&self) -> CollectorPaths;
-    fn collected(&self) -> &Arc<Collected>;
-    fn book_replay(&self) -> &Arc<BookReplay>;
-    fn shared_data(&self) -> &Arc<SharedData>;
-    fn fresh_walls(&self) -> &Arc<FreshWallService>;
-    fn micro_events(&self) -> &Arc<MicroEventService>;
-    fn premarket(&self) -> &Arc<PreMarketService>;
+    fn services(&self) -> CollectedServices<'_>;
     fn listing(&self) -> Option<Arc<Directory>>;
     fn source_reads(&self) -> SourceReads<'_>;
     fn source_budget(&self) -> SourceBudget;
-    fn program_trades(&self) -> &ProgramTradeCache;
-    fn daily_program(&self) -> &DailyProgramCache;
-    fn overview_source(&self) -> Picked<dyn OverviewSource>;
+    fn overview_source(&self) -> Option<Picked<dyn OverviewSource>>;
     fn screener(&self) -> Option<&Screener>;
+
+    fn answer<T>(&self, work: impl Future<Output = Result<T, ApiFailure>> + Send) -> impl Future<Output = Result<T, Self::Failure>> + Send {
+        async move { work.await.map_err(|failure| self.fail(failure)) }
+    }
 }
 
 impl CollectedHost for AppState {
@@ -95,28 +116,17 @@ impl CollectedHost for AppState {
         self.collector_paths.snapshot()
     }
 
-    fn collected(&self) -> &Arc<Collected> {
-        &self.collected
-    }
-
-    fn book_replay(&self) -> &Arc<BookReplay> {
-        &self.book_replay
-    }
-
-    fn shared_data(&self) -> &Arc<SharedData> {
-        &self.shared_data
-    }
-
-    fn fresh_walls(&self) -> &Arc<FreshWallService> {
-        &self.fresh_walls
-    }
-
-    fn micro_events(&self) -> &Arc<MicroEventService> {
-        &self.micro_events
-    }
-
-    fn premarket(&self) -> &Arc<PreMarketService> {
-        &self.premarket
+    fn services(&self) -> CollectedServices<'_> {
+        CollectedServices {
+            collected: &self.collected,
+            book_replay: &self.book_replay,
+            shared_data: &self.shared_data,
+            fresh_walls: &self.fresh_walls,
+            micro_events: &self.micro_events,
+            premarket: &self.premarket,
+            program_trades: &self.program_trades,
+            daily_program: &self.daily_program,
+        }
     }
 
     fn listing(&self) -> Option<Arc<Directory>> {
@@ -131,16 +141,8 @@ impl CollectedHost for AppState {
         SourceBudget::Owner
     }
 
-    fn program_trades(&self) -> &ProgramTradeCache {
-        &self.program_trades
-    }
-
-    fn daily_program(&self) -> &DailyProgramCache {
-        &self.daily_program
-    }
-
-    fn overview_source(&self) -> Picked<dyn OverviewSource> {
-        crate::market_overview::overview_source(self)
+    fn overview_source(&self) -> Option<Picked<dyn OverviewSource>> {
+        Some(crate::market_overview::overview_source(self))
     }
 
     fn screener(&self) -> Option<&Screener> {
@@ -154,10 +156,12 @@ mod tests {
 
     #[test]
     fn the_shared_budget_caps_pages_and_history_while_the_owner_keeps_them() {
-        let to = domain::KstDate::new(2026, 11, 9).unwrap();
+        let today = domain::KstDate::new(2026, 11, 9).unwrap();
         assert_eq!((SourceBudget::Owner.pages(30), SourceBudget::Shared.pages(30), SourceBudget::Shared.pages(2)), (30, SHARED_SOURCE_PAGES, 2));
-        assert_eq!(SourceBudget::Owner.earliest_history(to), None);
-        assert_eq!(SourceBudget::Shared.earliest_history(to), Some(to.add_days(-SHARED_HISTORY_DAYS)));
+        assert_eq!(SourceBudget::Owner.earliest_history(today), None);
+        assert_eq!(SourceBudget::Shared.earliest_history(today), Some(today.add_days(-SHARED_HISTORY_DAYS)));
+        assert_eq!((SourceBudget::Owner.collected_days(31), SourceBudget::Shared.collected_days(31), SourceBudget::Shared.collected_days(3)), (31, SHARED_COLLECTED_DAYS, 3));
+        assert_eq!((SourceBudget::Owner.watch_symbols(200), SourceBudget::Shared.watch_symbols(200)), (200, SHARED_WATCH_SYMBOLS));
         assert!(SourceBudget::Owner.takes_custom_pages() && SourceBudget::Owner.walks_past_days() && !SourceBudget::Owner.caches_empty_program_days());
         assert!(!SourceBudget::Shared.takes_custom_pages() && !SourceBudget::Shared.walks_past_days() && SourceBudget::Shared.caches_empty_program_days());
     }

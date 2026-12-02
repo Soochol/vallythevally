@@ -30,3 +30,17 @@ fn the_operator_kiwoom_key_comes_as_a_pair_with_the_shared_folder() {
     assert!(refusal(&[shared, ("TIKK_API_KIWOOM_APP_SECRET", "hidden")]).contains("TIKK_API_KIWOOM_APP_KEY"));
     assert!(refusal(&[("TIKK_API_KIWOOM_APP_KEY", "app"), ("TIKK_API_KIWOOM_APP_SECRET", "hidden")]).contains("TIKK_API_SHARED_DIR"));
 }
+
+#[test]
+fn the_hoga_folders_are_absolute_and_come_with_the_shared_folder() {
+    let shared = ("TIKK_API_SHARED_DIR", "/srv/shared");
+    let settings = Settings::from_values(&values(&[shared, ("TIKK_API_HOGA_DIR", "/srv/hoga"), ("TIKK_API_HOGA_ARCHIVE_DIR", "/srv/parquet")])).unwrap();
+    let reads = settings.shared_reads.expect("공용 읽기");
+    assert_eq!((reads.hoga_dir.as_deref(), reads.archive_dir.as_deref()), (Some(std::path::Path::new("/srv/hoga")), Some(std::path::Path::new("/srv/parquet"))));
+    let bare = Settings::from_values(&values(&[shared])).unwrap().shared_reads.expect("공용 읽기");
+    assert_eq!((bare.hoga_dir, bare.archive_dir), (None, None));
+    for name in ["TIKK_API_HOGA_DIR", "TIKK_API_HOGA_ARCHIVE_DIR"] {
+        assert!(refusal(&[shared, (name, "relative/hoga")]).contains("절대 경로"), "{name}");
+        assert!(refusal(&[(name, "/srv/hoga")]).contains("TIKK_API_SHARED_DIR"), "{name}");
+    }
+}

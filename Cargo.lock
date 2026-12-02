@@ -3351,6 +3351,7 @@ dependencies = [
  "axum",
  "contract",
  "domain",
+ "duckdb",
  "futures",
  "serde_json",
  "server",

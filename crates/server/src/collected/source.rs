@@ -208,7 +208,7 @@ impl Collected {
         self.read_archive_broker_day(&archive_dir, stock, date, date_str, after, primary.coverage).await
     }
 
-    pub(super) async fn broker_day_or_latest(
+    pub(crate) async fn broker_day_or_latest(
         self: &Arc<Self>,
         paths: CollectorPaths,
         stock: StockCode,

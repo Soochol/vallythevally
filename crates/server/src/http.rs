@@ -87,7 +87,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(crate::investors::routes())
         .merge(crate::intraday_feed::routes())
         .merge(crate::book_replay::routes())
-        .merge(crate::collected::routes())
+        .merge(crate::brokers::routes())
         .merge(crate::micro_events::routes())
         .merge(crate::fresh_walls::routes())
         .merge(crate::micro_series::routes())

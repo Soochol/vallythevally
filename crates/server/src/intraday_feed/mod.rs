@@ -1,6 +1,5 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use axum::Router;
 use axum::extract::{Path, Query, State};
@@ -8,95 +7,29 @@ use axum::response::Json;
 use axum::routing::get;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use domain::{KstDate, KstTime, StockCode, Symbol, Venue, Weekday};
+use domain::{StockCode, Symbol, Venue};
 use serde::{Deserialize, Serialize};
 
 use crate::api;
 use crate::bars::BarError;
 use crate::collected::TradeWindowQuery;
-use crate::collected::kind::CollectedProgramRow;
-use crate::collected::CollectedHost;
+use crate::collected_host::CollectedHost;
 use crate::http::{ApiFailure, AppState, Lookup, SourceReads, venue_param};
-use crate::market_source::{Cursor, GenerationScoped, GenerationTicket, MarketFeature, MarketSource, Priority, SourceError, SourceGeneration};
+use crate::market_source::{Cursor, MarketFeature, MarketSource, Priority, SourceError};
 use crate::quotes::{effective_book_venue, effective_venue};
+
+mod program;
+
+pub use program::{DEFAULT_PROGRAM_LIMIT, DEFAULT_PROGRAM_MAX_PAGES, PROGRAM_CACHE_TTL_SECS, ProgramTradeCache};
 
 pub const DEFAULT_TRADE_LIMIT: usize = 200;
 pub const DEFAULT_OLDER_TRADE_LIMIT: usize = 300;
 pub const MAX_TRADE_LIMIT: usize = 500;
-pub const DEFAULT_PROGRAM_LIMIT: usize = 300;
-pub const DEFAULT_PROGRAM_MAX_PAGES: usize = 3;
-pub const PROGRAM_CACHE_TTL_SECS: i64 = 15;
 const MAX_PAGES: usize = 30;
 const MAX_OLDER_API_PAGES: usize = MAX_PAGES;
 const MAX_BOUNDARY_SECOND_ROWS: usize = 2_000;
 const MAX_OLDER_CURSOR_LEN: usize = 4_096;
-const MAX_PAST_PROGRAM_DAYS: usize = 5;
 const MAX_SECOND_OF_DAY: u32 = 86_399;
-
-#[derive(Clone)]
-struct CachedProgramTrades {
-    date: KstDate,
-    fetched_at: KstTime,
-    points: Vec<api::ProgramTradePoint>,
-    skipped_rows: u32,
-    truncated: bool,
-}
-
-impl CachedProgramTrades {
-    fn is_fresh(&self, today: KstDate, now: KstTime) -> bool {
-        self.date == today && now.unix() >= self.fetched_at.unix() && now.unix() - self.fetched_at.unix() < PROGRAM_CACHE_TTL_SECS
-    }
-}
-
-#[derive(Clone, Copy)]
-struct CacheTicket {
-    generation: GenerationTicket,
-    epoch: u64,
-}
-
-pub struct ProgramTradeCache {
-    entries: GenerationScoped<HashMap<StockCode, CachedProgramTrades>>,
-    epoch: AtomicU64,
-}
-
-impl ProgramTradeCache {
-    pub fn with_generation(generation: SourceGeneration) -> Self {
-        Self { entries: GenerationScoped::new(generation), epoch: AtomicU64::new(0) }
-    }
-
-    pub fn clear(&self) {
-        self.epoch.fetch_add(1, Ordering::SeqCst);
-        self.entries.read(HashMap::clear);
-    }
-
-    fn ticket(&self) -> CacheTicket {
-        CacheTicket { generation: self.entries.ticket(), epoch: self.epoch.load(Ordering::SeqCst) }
-    }
-
-    fn get(&self, stock: StockCode, today: KstDate, now: KstTime) -> Option<CachedProgramTrades> {
-        self.entries.read(|entries| {
-            let entry = entries.get(&stock)?;
-            entry.is_fresh(today, now).then(|| entry.clone())
-        })
-    }
-
-    fn insert(&self, started: CacheTicket, stock: StockCode, entry: CachedProgramTrades, now: KstTime) {
-        let today = now.kst_date();
-        self.entries.keep(started.generation, |entries| {
-            if self.epoch.load(Ordering::SeqCst) != started.epoch {
-                return;
-            }
-            entries.retain(|_, existing| existing.is_fresh(today, now));
-            if !entry.is_fresh(today, now) {
-                return;
-            }
-            if entries.get(&stock).is_some_and(|existing| existing.fetched_at.unix() > entry.fetched_at.unix()) {
-                return;
-            }
-            entries.insert(stock, entry);
-        });
-    }
-}
 
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
@@ -108,7 +41,7 @@ pub fn routes() -> Router<Arc<AppState>> {
 pub fn routes_for<H: CollectedHost>() -> Router<Arc<H>> {
     Router::new()
         .route("/api/symbols/{code}/trades/older", get(trades_older::<H>))
-        .route("/api/symbols/{code}/program-trades", get(program_trades::<H>))
+        .route("/api/symbols/{code}/program-trades", get(program::program_trades::<H>))
 }
 
 fn parse_stock(code: &str) -> Result<StockCode, ApiFailure> {
@@ -292,316 +225,72 @@ fn is_not_connected(err: &SourceError) -> bool {
 }
 
 async fn trades_older<H: CollectedHost>(State(st): State<Arc<H>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::TradeTapeOlder>, H::Failure> {
-    trades_older_in(st.as_ref(), Path(code), Query(q)).await.map_err(|failure| st.fail(failure))
-}
-
-async fn trades_older_in<H: CollectedHost>(st: &H, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::TradeTapeOlder>, ApiFailure> {
-    let stock = parse_stock(&code)?;
-    let until_sec = until_sec_param(&q)?;
-    let requested = venue_param(&q)?.unwrap_or(Venue::Combined);
-    let venue = resolve_trade_venue(st, stock, requested);
-    let min_won = min_won_param(&q)?;
-    let limit = older_trade_limit_param(&q)?;
-    let cursor = cursor_param(&q)?;
-    let now = st.clock().now();
-    let today = now.kst_date();
-    let slice = st
-        .collected()
-        .ticks_window_at(
-            st.collector_paths(),
-            TradeWindowQuery {
-                stock,
-                date: today,
-                date_str: today.yyyymmdd(),
-                until_sec,
-                venue,
-                min_won,
-                limit,
-                whole_seconds: true,
-                now,
-            },
-        )
-        .await
-        .map_err(|detail| {
-            tracing::warn!(code = stock.as_str(), detail = %detail, "과거 체결 자료를 읽지 못했습니다");
-            ApiFailure::new(api::ApiErrorCode::Internal, "과거 체결 자료를 읽지 못했습니다")
-        })?;
-    if slice.coverage == api::BookReplayCoverage::Collected {
-        return Ok(Json(api::TradeTapeOlder {
-            symbol: symbol_code(stock),
-            venue: slice.venue_override.unwrap_or_else(|| venue.into()),
-            coverage: slice.coverage,
-            trades: slice.trades.into_iter().map(trade_print_from_replay).collect(),
-            next_until_sec: slice.next_until_sec,
-            gaps: slice.gaps,
-            next_cursor: None,
-            source: Some(api::TradeTapeOlderSource::Collected),
-        }));
-    }
-    if st.source_reads().source.requires(MarketFeature::Trades).is_err() || st.source_reads().source.outage().as_ref().is_some_and(is_not_connected) {
-        return Ok(Json(empty_uncollected_older(stock, venue.into(), slice.coverage)));
-    }
-    let listed = listed_stock(st, &code).await?;
-    let nxt_enabled = st.source_reads().directory().await?.get(Symbol::Stock(listed)).is_some_and(|info| info.nxt_enabled);
-    let api_venue = effective_venue(requested, nxt_enabled);
-    match walk_older_trades_api(st.source_reads().source, listed, api_venue, until_sec, min_won, limit, cursor, st.source_budget().pages(MAX_OLDER_API_PAGES)).await {
-        Ok(walk) => Ok(Json(api::TradeTapeOlder {
-            symbol: symbol_code(listed),
-            venue: api_venue.into(),
-            coverage: slice.coverage,
-            trades: walk.trades,
-            next_until_sec: walk.next_until_sec,
-            gaps: Vec::new(),
-            next_cursor: walk.next_cursor,
-            source: Some(api::TradeTapeOlderSource::Api),
-        })),
-        Err(err) if is_not_connected(&err) => Ok(Json(empty_uncollected_older(listed, api_venue.into(), slice.coverage))),
-        Err(err) => Err(Lookup::Trades.failure(err.into(), st.clock().now())),
-    }
-}
-
-async fn program_trades<H: CollectedHost>(State(st): State<Arc<H>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::ProgramTradeTimeline>, H::Failure> {
-    program_trades_in(st.as_ref(), Path(code), Query(q)).await.map_err(|failure| st.fail(failure))
-}
-
-async fn program_trades_in<H: CollectedHost>(st: &H, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::ProgramTradeTimeline>, ApiFailure> {
-    let Symbol::Stock(stock) = Symbol::parse(&code).map_err(|e| ApiFailure::bad_request(e.to_string()))? else {
-        return Err(ApiFailure::bad_request("지수에는 호가·체결·프로그램매매 자료가 없습니다"));
-    };
-    let custom_pages = pages_param(&q)?.filter(|_| st.source_budget().takes_custom_pages());
-    let max_pages = custom_pages.unwrap_or(DEFAULT_PROGRAM_MAX_PAGES);
-    let target_rows = custom_pages.is_none().then_some(DEFAULT_PROGRAM_LIMIT + 1);
-    let use_cache = custom_pages.is_none();
-    let now = st.clock().now();
-    let today = now.kst_date();
-    let today_str = today.yyyymmdd();
-    if let Err(err) = listed_stock(st, &code).await {
-        let listed = st.listing().as_ref().is_none_or(|dir| dir.get(Symbol::Stock(stock)).is_some());
-        if listed && let Some((resolved_date, points)) = collected_program_fallback(st, stock, today, &today_str, now).await {
-            let date = (resolved_date != today_str).then_some(resolved_date);
-            return Ok(Json(api::ProgramTradeTimeline { symbol: symbol_code(stock), points, skipped_rows: 0, date, truncated: None }));
-        }
-        return Err(err);
-    }
-    if use_cache {
-        if let Some(points) = collected_today_program(st, stock, today, &today_str, now).await {
-            return Ok(Json(api::ProgramTradeTimeline { symbol: symbol_code(stock), points, skipped_rows: 0, date: None, truncated: None }));
-        }
-        if let Some(cached) = st.program_trades().get(stock, today, now) {
-            if cached.points.is_empty()
-                && let Some((resolved_date, points)) = collected_program_fallback(st, stock, today, &today_str, now).await
-            {
-                let date = (resolved_date != today_str).then_some(resolved_date);
-                return Ok(Json(api::ProgramTradeTimeline { symbol: symbol_code(stock), points, skipped_rows: 0, date, truncated: None }));
-            }
-            return Ok(Json(api::ProgramTradeTimeline {
+    st.answer(async {
+        let st = st.as_ref();
+        let stock = parse_stock(&code)?;
+        let until_sec = until_sec_param(&q)?;
+        let requested = venue_param(&q)?.unwrap_or(Venue::Combined);
+        let venue = resolve_trade_venue(st, stock, requested);
+        let min_won = min_won_param(&q)?;
+        let limit = older_trade_limit_param(&q)?;
+        let cursor = cursor_param(&q)?;
+        let now = st.clock().now();
+        let today = now.kst_date();
+        let slice = st.services()
+            .collected
+            .ticks_window_at(
+                st.collector_paths(),
+                TradeWindowQuery {
+                    stock,
+                    date: today,
+                    date_str: today.yyyymmdd(),
+                    until_sec,
+                    venue,
+                    min_won,
+                    limit,
+                    whole_seconds: true,
+                    now,
+                },
+            )
+            .await
+            .map_err(|detail| {
+                tracing::warn!(code = stock.as_str(), detail = %detail, "과거 체결 자료를 읽지 못했습니다");
+                ApiFailure::new(api::ApiErrorCode::Internal, "과거 체결 자료를 읽지 못했습니다")
+            })?;
+        if slice.coverage == api::BookReplayCoverage::Collected {
+            return Ok(Json(api::TradeTapeOlder {
                 symbol: symbol_code(stock),
-                points: cached.points,
-                skipped_rows: cached.skipped_rows,
-                date: None,
-                truncated: cached.truncated.then_some(true),
+                venue: slice.venue_override.unwrap_or_else(|| venue.into()),
+                coverage: slice.coverage,
+                trades: slice.trades.into_iter().map(trade_print_from_replay).collect(),
+                next_until_sec: slice.next_until_sec,
+                gaps: slice.gaps,
+                next_cursor: None,
+                source: Some(api::TradeTapeOlderSource::Collected),
             }));
         }
-    }
-    let cache_ticket = st.program_trades().ticket();
-    if let Err(source_error) = require(st, Lookup::ProgramTrades, MarketFeature::ProgramTrades) {
-        if let Some((resolved_date, points)) = collected_program_fallback(st, stock, today, &today_str, now).await {
-            let date = (resolved_date != today_str).then_some(resolved_date);
-            return Ok(Json(api::ProgramTradeTimeline { symbol: symbol_code(stock), points, skipped_rows: 0, date, truncated: None }));
+        if st.source_reads().source.requires(MarketFeature::Trades).is_err() || st.source_reads().source.outage().as_ref().is_some_and(is_not_connected) {
+            return Ok(Json(empty_uncollected_older(stock, venue.into(), slice.coverage)));
         }
-        return Err(source_error);
-    }
-    let walk = match walk_program_trades(st.source_reads().source, stock, today, max_pages, target_rows).await {
-        Ok(result) => result,
-        Err(SourceError::Failed(failure)) if failure.reason == api::ApiErrorReason::NotConnected => {
-            if let Some((resolved_date, fallback_points)) = collected_program_fallback(st, stock, today, &today_str, now).await {
-                let date = (resolved_date != today_str).then_some(resolved_date);
-                return Ok(Json(api::ProgramTradeTimeline {
-                    symbol: symbol_code(stock),
-                    points: fallback_points,
-                    skipped_rows: 0,
-                    date,
-                    truncated: None,
-                }));
-            }
-            return Err(Lookup::ProgramTrades.failure(SourceError::Failed(failure).into(), st.clock().now()));
+        let listed = listed_stock(st, &code).await?;
+        let nxt_enabled = st.source_reads().directory().await?.get(Symbol::Stock(listed)).is_some_and(|info| info.nxt_enabled);
+        let api_venue = effective_venue(requested, nxt_enabled);
+        match walk_older_trades_api(st.source_reads().source, listed, api_venue, until_sec, min_won, limit, cursor, st.source_budget().pages(MAX_OLDER_API_PAGES)).await {
+            Ok(walk) => Ok(Json(api::TradeTapeOlder {
+                symbol: symbol_code(listed),
+                venue: api_venue.into(),
+                coverage: slice.coverage,
+                trades: walk.trades,
+                next_until_sec: walk.next_until_sec,
+                gaps: Vec::new(),
+                next_cursor: walk.next_cursor,
+                source: Some(api::TradeTapeOlderSource::Api),
+            })),
+            Err(err) if is_not_connected(&err) => Ok(Json(empty_uncollected_older(listed, api_venue.into(), slice.coverage))),
+            Err(err) => Err(Lookup::Trades.failure(err.into(), st.clock().now())),
         }
-        Err(err) => return Err(Lookup::ProgramTrades.failure(err.into(), st.clock().now())),
-    };
-    if !walk.points.is_empty() {
-        if use_cache {
-            st.program_trades().insert(
-                cache_ticket,
-                stock,
-                CachedProgramTrades {
-                    date: today,
-                    fetched_at: now,
-                    points: walk.points.clone(),
-                    skipped_rows: walk.skipped_rows,
-                    truncated: walk.truncated,
-                },
-                st.clock().now(),
-            );
-        }
-        return Ok(Json(api::ProgramTradeTimeline {
-            symbol: symbol_code(stock),
-            points: walk.points,
-            skipped_rows: walk.skipped_rows,
-            date: None,
-            truncated: walk.truncated.then_some(true),
-        }));
-    }
-    if use_cache && st.source_budget().caches_empty_program_days() {
-        st.program_trades().insert(cache_ticket, stock, CachedProgramTrades { date: today, fetched_at: now, points: Vec::new(), skipped_rows: walk.skipped_rows, truncated: false }, st.clock().now());
-    }
-    if let Some((resolved_date, fallback_points)) = collected_program_fallback(st, stock, today, &today_str, now).await {
-        let date = (resolved_date != today_str).then_some(resolved_date);
-        return Ok(Json(api::ProgramTradeTimeline {
-            symbol: symbol_code(stock),
-            points: fallback_points,
-            skipped_rows: walk.skipped_rows,
-            date,
-            truncated: None,
-        }));
-    }
-    if st.source_budget().walks_past_days()
-        && st.source_reads().source.supports_past_program_trades()
-        && let Some((resolved_date, fallback_walk)) = past_program_trades_fallback(st.source_reads().source, stock, today, max_pages, target_rows).await
-    {
-        return Ok(Json(api::ProgramTradeTimeline {
-            symbol: symbol_code(stock),
-            points: fallback_walk.points,
-            skipped_rows: fallback_walk.skipped_rows,
-            date: Some(resolved_date),
-            truncated: fallback_walk.truncated.then_some(true),
-        }));
-    }
-    Ok(Json(api::ProgramTradeTimeline {
-        symbol: symbol_code(stock),
-        points: walk.points,
-        skipped_rows: walk.skipped_rows,
-        date: None,
-        truncated: None,
-    }))
-}
-
-struct ProgramWalk {
-    points: Vec<api::ProgramTradePoint>,
-    skipped_rows: u32,
-    truncated: bool,
-}
-
-async fn walk_program_trades(
-    source: &dyn MarketSource,
-    stock: StockCode,
-    date: KstDate,
-    max_pages: usize,
-    target_rows: Option<usize>,
-) -> Result<ProgramWalk, SourceError> {
-    let (mut points, mut skipped_rows, mut truncated) = (Vec::new(), 0, false);
-    let mut seen_keys = HashSet::new();
-    let mut cont: Option<Cursor> = None;
-    for page_index in 0..max_pages {
-        let priority = if cont.is_none() { Priority::Screen } else { Priority::ScreenBulk };
-        let page = source.program_trades_page(stock, date, cont.clone(), priority).await?;
-        points.extend(page.rows);
-        skipped_rows += page.skipped;
-        let has_more = page.next.is_some();
-        if target_rows.is_some_and(|limit| points.len() >= limit) {
-            truncated = has_more;
-            break;
-        }
-        match page.next {
-            Some(_) if page_index + 1 == max_pages => {
-                truncated = true;
-                break;
-            }
-            Some(next) if seen_keys.insert(next.clone()) => cont = Some(next),
-            Some(_) => {
-                truncated = true;
-                tracing::warn!(feature = MarketFeature::ProgramTrades.label(), code = stock.as_str(), "연속조회 키가 되풀이돼 여기서 멈춥니다");
-                break;
-            }
-            None => break,
-        }
-    }
-    Ok(ProgramWalk { points, skipped_rows, truncated })
-}
-
-async fn past_program_trades_fallback(
-    source: &dyn MarketSource,
-    stock: StockCode,
-    today: KstDate,
-    max_pages: usize,
-    target_rows: Option<usize>,
-) -> Option<(String, ProgramWalk)> {
-    let mut candidate = today;
-    let mut checked = 0usize;
-    while checked < MAX_PAST_PROGRAM_DAYS {
-        candidate = candidate.add_days(-1);
-        if matches!(candidate.weekday(), Weekday::Sat | Weekday::Sun) {
-            continue;
-        }
-        checked += 1;
-        match walk_program_trades(source, stock, candidate, max_pages, target_rows).await {
-            Ok(walk) if !walk.points.is_empty() => return Some((candidate.yyyymmdd(), walk)),
-            Ok(_) => {}
-            Err(reason) => {
-                tracing::warn!(
-                    code = stock.as_str(),
-                    date = %candidate.yyyymmdd(),
-                    reason = %reason,
-                    "직전 거래일 프로그램매매 REST 폴백을 읽지 못했습니다"
-                );
-                break;
-            }
-        }
-    }
-    None
-}
-
-async fn collected_today_program<H: CollectedHost>(
-    st: &H,
-    stock: StockCode,
-    today: KstDate,
-    today_str: &str,
-    now: KstTime,
-) -> Option<Vec<api::ProgramTradePoint>> {
-    let paths = st.collector_paths();
-    match st.collected().program_day(paths, stock, today, today_str, None, now).await {
-        Ok(slice)
-            if !slice.snapshots.is_empty()
-                && (slice.source == api::BrokerDaySource::Store || (slice.source == api::BrokerDaySource::Flow && slice.live)) =>
-        {
-            Some(slice.snapshots.into_iter().map(collected_program_point).collect())
-        }
-        Ok(_) => None,
-        Err(reason) => {
-            tracing::warn!(code = stock.as_str(), reason = %reason, "당일 수집 프로그램매매를 읽지 못했습니다");
-            None
-        }
-    }
-}
-
-async fn collected_program_fallback<H: CollectedHost>(
-    st: &H,
-    stock: StockCode,
-    today: KstDate,
-    today_str: &str,
-    now: KstTime,
-) -> Option<(String, Vec<api::ProgramTradePoint>)> {
-    let paths = st.collector_paths();
-    match st.collected().program_day_or_latest(paths, stock, today, today_str, now).await {
-        Ok((resolved_date, slice)) if slice.source != api::BrokerDaySource::None && !slice.snapshots.is_empty() => {
-            let points = slice.snapshots.into_iter().map(collected_program_point).collect();
-            Some((resolved_date, points))
-        }
-        Ok(_) => None,
-        Err(reason) => {
-            tracing::warn!(code = stock.as_str(), reason = %reason, "수집 프로그램매매 폴백을 읽지 못했습니다");
-            None
-        }
-    }
+    })
+    .await
 }
 
 fn format_hms(secs: u32) -> String {
@@ -622,19 +311,6 @@ fn trade_print_from_replay(row: api::BookReplayTradeRow) -> api::TradePrint {
         price: row.price,
         quantity,
         exchange: row.venue,
-    }
-}
-
-fn collected_program_point(row: CollectedProgramRow) -> api::ProgramTradePoint {
-    api::ProgramTradePoint {
-        time: format_hms(row.hhmmss.secs()),
-        price: row.price_won,
-        buy_quantity: row.buy_qty,
-        sell_quantity: row.sell_qty,
-        net_quantity: row.net_buy_qty,
-        buy_amount: (row.buy_amount_million_won as i64).saturating_mul(1_000_000),
-        sell_amount: (row.sell_amount_million_won as i64).saturating_mul(1_000_000),
-        net_amount: row.net_buy_amount_million_won.saturating_mul(1_000_000),
     }
 }
 
@@ -970,57 +646,4 @@ async fn walk_older_pages(
         }
     }
     Ok(OlderApiWalk { trades, next_until_sec: None, next_cursor: None })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::clock::kst;
-
-    fn sample_entry(date: KstDate, fetched_at: KstTime, net_quantity: i64) -> CachedProgramTrades {
-        CachedProgramTrades {
-            date,
-            fetched_at,
-            points: vec![api::ProgramTradePoint {
-                time: "09:01:00".to_owned(),
-                price: Some(70_000),
-                buy_quantity: 30,
-                sell_quantity: 10,
-                net_quantity,
-                buy_amount: 2_000_000,
-                sell_amount: 1_000_000,
-                net_amount: 1_000_000,
-            }],
-            skipped_rows: 0,
-            truncated: false,
-        }
-    }
-
-    #[test]
-    fn slow_insert_keeps_newer_other_stock_skips_stale_entry_and_never_overwrites_newer_same_stock() {
-        let generation = SourceGeneration::default();
-        let cache = ProgramTradeCache::with_generation(generation);
-        let day = KstDate::new(2026, 11, 9).unwrap();
-        let at = |secs: u32| kst(day, 9, 0, secs);
-        let samsung = StockCode::parse("005930").unwrap();
-        let sk = StockCode::parse("000660").unwrap();
-
-        let slow_ticket = cache.ticket();
-        let fast_ticket = cache.ticket();
-        cache.insert(fast_ticket, sk, sample_entry(day, at(2), 55), at(2));
-        cache.insert(slow_ticket, samsung, sample_entry(day, at(0), 10), at(3));
-
-        assert_eq!(cache.get(sk, day, at(4)).map(|e| e.points[0].net_quantity), Some(55));
-        assert_eq!(cache.get(samsung, day, at(4)).map(|e| e.points[0].net_quantity), Some(10));
-
-        let older_ticket = cache.ticket();
-        let newer_ticket = cache.ticket();
-        cache.insert(newer_ticket, samsung, sample_entry(day, at(6), 88), at(6));
-        cache.insert(older_ticket, samsung, sample_entry(day, at(5), 11), at(7));
-        assert_eq!(cache.get(samsung, day, at(8)).map(|e| e.points[0].net_quantity), Some(88));
-
-        let expired_ticket = cache.ticket();
-        cache.insert(expired_ticket, sk, sample_entry(day, at(0), 99), at(20));
-        assert!(cache.get(sk, day, at(20)).is_none());
-    }
 }
