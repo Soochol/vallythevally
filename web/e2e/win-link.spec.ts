@@ -21,7 +21,7 @@ function linkedCharts(scenario: Scenario, secondVenue: Venue = "combined") {
 }
 
 const tabOf = (page: Page, id: string) => windowTabs(page).locator(`[role=tab][data-window-id="${id}"]`);
-const dotOf = (page: Page, id: string) => windowTabs(page).locator(`[role=tab][data-window-id="${id}"] + .link-dot`);
+const dotOf = (page: Page, id: string) => windowTabs(page).locator(`.dock-tab-group:has([role=tab][data-window-id="${id}"]) .link-dot`);
 const row = (page: Page, code: string) => page.getByRole("complementary", { name: "관심종목" }).locator(`li[data-code="${code}"] [data-main]`);
 const toast = (page: Page, text: string) => page.getByRole("status").filter({ hasText: text });
 async function boxOf(locator: Locator) {
@@ -443,4 +443,30 @@ test("지수 차트가 활성일 때 연동 끔 호가주문을 빈 색으로 �
   await expect(page.getByTestId("unlinked-empty-state")).toBeVisible();
   await expect(page.getByText("이 창은 주식만 보입니다")).toHaveCount(0);
   await expect(page.getByTestId("unlinked-empty-state").getByRole("button", { name: "종목 검색" })).toBeVisible();
+});
+
+test("연동 색 점은 도킹 탭과 창 머리(캔버스·띄운 창)에서 창 이름보다 왼쪽에 놓인다", async ({ page, scenario }) => {
+  linkedCharts(scenario);
+  await ready(page);
+  for (const id of ["cell-0", "watchlist"]) {
+    const dot = await boxOf(dotOf(page, id));
+    const tab = await boxOf(tabOf(page, id));
+    expect(dot.x + dot.width).toBeLessThanOrEqual(tab.x);
+  }
+  await tabOf(page, "screener").press("Shift+F10");
+  await page.getByRole("menuitem", { name: "띄우기", exact: true }).click();
+  const floatHead = page.locator('[data-dock-float="screener"] [data-window-header="screener"]');
+  const floatDot = await boxOf(floatHead.locator(".link-dot"));
+  const floatTitle = await boxOf(floatHead.locator(".window-title"));
+  expect(floatDot.x + floatDot.width).toBeLessThanOrEqual(floatTitle.x);
+
+  await page.getByRole("button", { name: "배치", exact: true }).click();
+  await page.getByRole("group", { name: "창 배치 방식" }).getByRole("button", { name: "캔버스", exact: true }).click();
+  await page.keyboard.press("Escape");
+  for (const id of ["cell-0", "watchlist"]) {
+    const canvasHead = page.locator(`[data-window-header="${id}"]`);
+    const dot = await boxOf(canvasHead.locator(".link-dot"));
+    const title = await boxOf(canvasHead.locator(".window-title"));
+    expect(dot.x + dot.width).toBeLessThanOrEqual(title.x);
+  }
 });
