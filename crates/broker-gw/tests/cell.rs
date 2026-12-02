@@ -339,6 +339,7 @@ fn the_gateway_source_has_no_file_writes() {
         include_str!("../src/live.rs"),
         include_str!("../src/watch.rs"),
         include_str!("../src/tenant.rs"),
+        include_str!("../src/settings.rs"),
     ];
     for source in sources {
         for banned in ["std::fs", "fs::", "File::", "OpenOptions", "tempfile", "std::env", "println!", "eprintln!", "dbg!"] {

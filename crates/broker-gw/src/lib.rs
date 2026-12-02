@@ -13,6 +13,7 @@ mod live;
 mod order;
 mod proof;
 mod server;
+pub mod settings;
 mod tenant;
 mod watch;
 

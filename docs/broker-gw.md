@@ -55,7 +55,7 @@
 - 키움은 토큰 발급 뒤 앱키와 시크릿을 버리고 접근토큰과 만료 시각만 둔다.
 - 한투는 REST가 호출마다 `appkey`·`appsecret` 헤더를 요구하므로(`crates/server/src/kis/auth.rs`) 앱키·시크릿·토큰·접속키를 메모리에 둔다.
 - 새로 발급한 토큰은 `Connected::token_return`으로 돌려준다. PR 10이 금고 공개키로 봉해 브라우저에 되돌린다.
-- 돌려주는 토큰에는 게이트웨이 증명(`BrokerToken.proof`)이 붙는다. `HMAC-SHA256(게이트웨이 비밀값, 계정 ‖ 증권사 ‖ 키 지문 ‖ 만료 ‖ 토큰 ‖ 접속키)`이다. 다시 붙을 때 증명이 틀리거나 다른 계정의 토큰이면 믿지 않고 발급받는다. 앱키만 아는 사람이 지어낸 토큰으로 남의 키 임대를 오래 잡지 못하게 하려는 것이다. 게이트웨이 비밀값은 모든 셀이 같은 값을 메모리에 둔다(배포는 PR 15).
+- 돌려주는 토큰에는 게이트웨이 증명(`BrokerToken.proof`)이 붙는다. `HMAC-SHA256(게이트웨이 비밀값, 계정 ‖ 증권사 ‖ 키 지문 ‖ 만료 ‖ 토큰 ‖ 접속키)`이다. 다시 붙을 때 증명이 틀리거나 다른 계정의 토큰이면 믿지 않고 발급받는다. 앱키만 아는 사람이 지어낸 토큰으로 남의 키 임대를 오래 잡지 못하게 하려는 것이다. 게이트웨이 비밀값은 모든 셀이 같은 값(`TIKK_GW_PROOF_SEED`)을 메모리에 둔다. 배포는 [`multiuser-deploy.md`](multiuser-deploy.md)를 따른다.
 
 ## 키 임대
 
@@ -155,7 +155,7 @@
   - 전송 실패나 시간 초과처럼 결과를 모르면 다시 보내지 않고 `unknown`과 `manualActionRequired: true`로 답한다. 증권사 응답이 5xx이거나 읽을 수 없는 것(키움 `Transient`·`Protocol`·`Unknown`, 한투 `Unknown`)도 같다. 같은 키로 다시 와도 다시 보내지 않는다.
   - 계좌 WSS가 끊겨 요청 작업이 중간에 멈추면 결과를 가린다. 보내기 전이면 장부에서 지워 그 키를 다시 쓸 수 있게 하고, 보내기 시작한 뒤면 `unknown`으로 닫는다.
 - **한투 키 고르기**: 키가 여럿이면 그 계좌로 조회에 성공해 확인된 키에만 주문과 체결통보 구독을 보낸다. 한투 키가 하나면 그 키로 보낸다.
-- **운영 연결**: `Gateway`의 기본 감사 저장소는 `NoAudit`(늘 실패)이다. 그래서 바이너리가 `with_audit(HttpAudit)`를 연결하기 전에는 스위치를 켤 수 없다(PR 15).
+- **운영 연결**: `Gateway`의 기본 감사 저장소는 `NoAudit`(늘 실패)이다. 실행 파일(`src/main.rs`)은 늘 `with_audit(HttpAudit)`를 연결하고, `TIKK_GW_API_URL`·`TIKK_GW_INTERNAL_TOKEN`이 없으면 뜨지 않는다.
 
 ## 모으기 임대 실행(`accumulate.rs`)
 
@@ -199,6 +199,6 @@
 
 ## 디스크와 로그
 
-- 크레이트 소스에 파일·환경 변수·표준 출력 쓰기가 없다(시험이 소스를 검사한다).
+- 라이브러리 소스에 파일·환경 변수·표준 출력 쓰기가 없다(시험이 소스를 검사한다). 예외는 실행 파일 `src/main.rs`뿐이다. 600 권한 env 파일 하나를 읽고, 키 도구(`new-seed`·`new-root`·`root-public`·`certify`)의 결과를 표준 출력에 쓴다. 셀을 띄운 뒤에는 쓰지 않는다.
 - 로그에는 셀 번호, Actor 수, 증권사, 오류 범주만 남긴다. 시험이 합성 앱키·시크릿·토큰 문자열이 로그와 `Debug` 출력에 0회 나오는지 본다.
-- 프로세스 제약(읽기 전용 루트, `PR_SET_DUMPABLE 0`, `RLIMIT_CORE 0`, seccomp, 셀마다 다른 OS 사용자)은 실행 파일을 만드는 PR 15에서 건다. 작업 공간이 `unsafe_code = "forbid"`라 `prctl`을 부르는 의존성을 그때 정한다.
+- 프로세스 제약은 systemd 유닛(`deploy/multiuser/tikk-gw@.service`)이 건다. 셀마다 `DynamicUser`로 OS 사용자가 다르고, `ProtectSystem=strict`(읽기 전용 루트), `LimitCORE=0`, `SystemCallFilter=@system-service`에서 `@debug`·`@privileged` 등을 뺀 seccomp, `ProtectProc=invisible`, `NoNewPrivileges`, `MemoryDenyWriteExecute`다. `PR_SET_DUMPABLE 0`은 따로 부르지 않는다. 셀 사용자의 다른 프로세스가 없어 같은 uid의 ptrace·`/proc/<pid>/mem` 접근이 생기지 않고 코어도 0이라서다(root는 어느 쪽이든 막지 못한다). 그래서 작업 공간의 `unsafe_code = "forbid"`를 그대로 둔다.
