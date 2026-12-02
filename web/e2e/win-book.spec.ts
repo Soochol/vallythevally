@@ -640,7 +640,7 @@ test("10호가창의 좁은 상자에서도 수량은 7자리까지 끝까지 �
 
 const bookGroup = (page: Page) => page.locator("[data-dock-group]").filter({ has: book(page) });
 
-test("10호가창을 최소 폭 280px까지 줄여도 7자리 가격 옆 7자리 수량이 스크롤바와 6px 떨어져 끝까지 보인다", async ({ page, scenario }) => {
+test("10호가 묶음을 최소 폭 280px까지 줄이면 W0이라 사다리 체결 칸을 숨기고 체결 칸이 보이는 가장 좁은 300px에서는 7자리 가격 옆 7자리 수량이 스크롤바와 6px 떨어져 끝까지 보인다", async ({ page, scenario }) => {
   await open(page, scenario, 70000);
   const handle = (await page.getByRole("separator", { name: "좌우 창 경계" }).first().boundingBox())!;
   const at = { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 };
@@ -651,6 +651,9 @@ test("10호가창을 최소 폭 280px까지 줄여도 7자리 가격 옆 7자리
   await page.mouse.up();
   await page.keyboard.up("Alt");
   await expect.poll(async () => (await bookGroup(page).boundingBox())!.width).toBe(280);
+  await expect(book(page).locator(".mw-box-layer")).toBeHidden();
+  await bookGroup(page).evaluate((element) => { element.style.width = "302px"; });
+  await expect(book(page).locator(".mw-box-layer")).toBeVisible();
   const trades: [number, number][] = [[70_000, 7], [70_100, 600], [1_234_000, 999_999], [9_999_000, 9_999_999], [70_700, 4_444_444]];
   for (const [index, [price, qty]] of trades.entries()) await emitTrade(scenario, index + 1, price, qty);
   await expect(page.getByTestId("ladder-trade")).toHaveCount(trades.length);
@@ -1260,7 +1263,7 @@ test.describe("10호가 창 높이 축소", () => {
     await setBookGroupHeight(page, FULL_LADDER_ROWS * LADDER_ROW_HEIGHT - 3 * LADDER_ROW_HEIGHT);
     await expect.poll(async () => (await ladderFit(page)).total).toBeLessThan(FULL_LADDER_ROWS);
     const shownPerSide: number[] = [];
-    for (const height of [420, 360, 300]) {
+    for (const height of [460, 360, 260]) {
       await setBookGroupHeight(page, height);
       await expect.poll(async () => (await ladderFit(page)).asks, { message: `${height}px` }).toBe(expectedRowsPerSide(await ladderHeight(page)));
       const fit = await ladderFit(page);
@@ -1368,7 +1371,7 @@ test.describe("10호가 창 높이 축소", () => {
     await expect.poll(cardHeight).toBe(160);
   });
 
-  test("초촘촘 10호가 창은 자유 배치에서 240×238까지 줄어들고 사다리 행이 밖으로 넘치지 않는다", async ({ page, scenario }) => {
+  test("초촘촘 10호가 창은 자유 배치에서 220×234까지 줄어들고 사다리 행이 밖으로 넘치지 않는다", async ({ page, scenario }) => {
     const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
     const windows: LayoutWindow[] = [
       { id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS },
@@ -1390,14 +1393,14 @@ test.describe("10호가 창 높이 축소", () => {
     await expect.poll(async () => {
       const box = (await bookFrame.boundingBox())!;
       return { w: Math.round(box.width), h: Math.round(box.height) };
-    }).toEqual({ w: 240, h: 238 });
+    }).toEqual({ w: 220, h: 234 });
     await expect.poll(async () => (await ladderFit(page)).outside).toBe(0);
     const fit = await ladderFit(page);
     expect(fit.total).toBeGreaterThanOrEqual(4);
     expect(fit.asks).toBe(fit.bids);
   });
 
-  test("272px보다 좁은 10호가의 잔량 글자는 고정 11px 대신 호가 간격의 보조 글자를 따르고 8자리 잔량도 잘리지 않는다", async ({ page, scenario }) => {
+  test("최소 폭 220px의 10호가 잔량 글자는 고정 11px 대신 호가 간격의 보조 글자를 따르고 최대 밀집에서도 8자리 잔량이 잘리지 않는다", async ({ page, scenario }) => {
     const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
     const windows: LayoutWindow[] = [
       { id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS },
@@ -1416,7 +1419,7 @@ test.describe("10호가 창 높이 축소", () => {
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect(book(page)).toHaveAttribute("data-ladder-density", "max");
 
-    await expect.poll(async () => Math.round((await book(page).boundingBox())!.width)).toBeLessThan(272);
+    await expect.poll(async () => Math.round((await page.locator('[data-canvas-window="book"]').boundingBox())!.width)).toBe(220);
     const qtyFont = () => ladderRows(page).locator(".mw-qty-value").first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
     const priceFont = () => ladderRows(page).first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
     await expect.poll(qtyFont).toBe(12);

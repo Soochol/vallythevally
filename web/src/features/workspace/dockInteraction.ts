@@ -10,7 +10,7 @@ import type { DockPlacement, Rect } from "../../layout/placement";
 import { useLayoutStore, windowName, type WindowState } from "../../stores/layout";
 import { touchWindow } from "../../stores/activeWindow";
 import { useSelectionStore } from "../../stores/selection";
-import { ladderDensity, ladderRateHidden, useUiStore } from "../../stores/ui";
+import { ladderDensity, useUiStore } from "../../stores/ui";
 import { commandAt, evaluateView, type DockCommand, type DockPlan } from "./dockCommands";
 import { closeWindow } from "./manage";
 import { focusWithoutActivation, isProgrammaticFocus } from "./focus";
@@ -95,7 +95,7 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
       const boxes = floatRects(start.dock, room.windows, start.area);
       const others = start.dock.floats.filter((float) => float.window !== start.window.id).map((float) => boxes[float.window]!);
       const offset = { x: point.x - start.point.x, y: point.y - start.point.y };
-      const result = start.operation.kind === "float-move" ? { ...moveRect(start.operation.rect, offset, others, start.area), atMinimum: false } : resizeRect(start.operation.rect, start.operation.handle, offset, minWindowSize(start.window.kind, ladderRateHidden(), ladderDensity()), others, start.area);
+      const result = start.operation.kind === "float-move" ? { ...moveRect(start.operation.rect, offset, others, start.area), atMinimum: false } : resizeRect(start.operation.rect, start.operation.handle, offset, minWindowSize(start.window.kind, ladderDensity()), others, start.area);
       const next = moveFloat(frontFloat(start.dock, start.window.id), start.window.id, toRatio(result.rect, start.area));
       moved = { ...idle, draft: next, next: carryMove(start.saved, start.dock, next, start.window.id), guides: result.guides, atMinimum: result.atMinimum };
       if (shift || start.operation.kind === "float-resize") return moved;
