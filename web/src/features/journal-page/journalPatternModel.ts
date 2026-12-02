@@ -184,13 +184,13 @@ function tenLevelMedian(levels: readonly (readonly [number, number])[]): number 
   return medianOf([...quantities, ...Array<number>(BOOK_LEVELS - quantities.length).fill(0)]) ?? 0;
 }
 
-export function wallFloor(levels: readonly (readonly [number, number])[]): number {
-  return tenLevelMedian(levels) * WALL_MULTIPLE;
+export function wallLevels(levels: readonly (readonly [number, number])[]): ReadonlySet<number> {
+  const floor = tenLevelMedian(levels) * WALL_MULTIPLE;
+  return new Set(levels.slice(0, NEAR_LEVELS).flatMap(([, qty], at) => (qty > floor ? [at] : [])));
 }
 
 function hasWall(levels: readonly (readonly [number, number])[]): boolean {
-  const floor = wallFloor(levels);
-  return levels.slice(0, NEAR_LEVELS).some(([, qty]) => qty > floor);
+  return wallLevels(levels).size > 0;
 }
 
 function wallBin(ctx: EntryContext): string | null {

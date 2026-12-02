@@ -199,7 +199,8 @@ export function patternFilterKey(condition: PatternConditionId, bin: string): st
 }
 
 export function patternPairKey(first: readonly [PatternConditionId, string], second: readonly [PatternConditionId, string]): string {
-  return `${patternFilterKey(...first)}${TERM_JOINER}${patternFilterKey(...second)}`;
+  const [a, b] = first[0] <= second[0] ? [first, second] : [second, first];
+  return `${patternFilterKey(...a)}${TERM_JOINER}${patternFilterKey(...b)}`;
 }
 
 function parseTerm(key: string): PatternTerm | null {

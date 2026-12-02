@@ -2,7 +2,7 @@ import { useRef, type ReactNode } from "react";
 import type { EntryContext } from "../../api/generated/EntryContext";
 import { clamp, formatPct, formatWon, toneClass, tradePnl, tradeRetPct } from "./journalEngine";
 import { PATTERN_AXES, PATTERN_CONDITIONS, patternFilterKey, type PatternAxisId } from "./journalPatternConditions";
-import { entryAxisNote, readEntry, wallFloor, type PatternReading } from "./journalPatternModel";
+import { entryAxisNote, readEntry, wallLevels, type PatternReading } from "./journalPatternModel";
 import { NOTE_LABELS, type PatternStatus } from "./JournalPatternSection";
 import type { JournalTrade } from "./journalTypes";
 import { formatWhereWon } from "./journalWhereModel";
@@ -46,8 +46,10 @@ function PriceLine({ markers, band, testId, label }: { readonly markers: readonl
   const values = [...markers.map((m) => m.value), ...(band ?? [])];
   const lo = Math.min(...values);
   const hi = Math.max(...values);
-  const span = hi > lo ? hi - lo : Math.max(1, hi * 0.01);
-  const x = (v: number) => LINE_PAD + ((clamp(v, lo - span * 0.04, hi + span * 0.04) - (lo - span * 0.04)) / (span * 1.08)) * (width - LINE_PAD * 2);
+  const pad = hi > lo ? (hi - lo) * 0.04 : Math.max(1, hi * 0.01);
+  const from = lo - pad;
+  const to = hi + pad;
+  const x = (v: number) => LINE_PAD + ((clamp(v, from, to) - from) / (to - from)) * (width - LINE_PAD * 2);
   const sorted = [...markers].sort((a, b) => a.value - b.value);
   return (
     <div ref={ref} className="jrn-ec-line">
@@ -74,13 +76,13 @@ function PriceLine({ markers, band, testId, label }: { readonly markers: readonl
 
 function BookLadder({ ctx }: { readonly ctx: EntryContext }) {
   const { asks, bids, askTotal, bidTotal } = ctx.book;
-  const askFloor = wallFloor(asks);
-  const bidFloor = wallFloor(bids);
+  const askWalls = wallLevels(asks);
+  const bidWalls = wallLevels(bids);
   const shown = [...asks.slice(0, BOOK_ROWS), ...bids.slice(0, BOOK_ROWS)];
   const widest = Math.max(1, ...shown.map(([, qty]) => qty));
-  const row = (side: "ask" | "bid", [price, qty]: readonly [number, number], floor: number) => (
+  const row = (side: "ask" | "bid", [price, qty]: readonly [number, number], wall: boolean) => (
     <div key={`${side}-${price}`} className={`jrn-ec-book-row jrn-ec-${side}`}>
-      <span className={`jrn-ec-qty${qty > floor ? " jrn-ec-wall" : ""}`}>
+      <span className={`jrn-ec-qty${wall ? " jrn-ec-wall" : ""}`} data-wall={wall ? "true" : undefined}>
         <i style={{ width: `${(qty / widest) * 100}%` }} />
         <b>{qty.toLocaleString("ko-KR")}</b>
       </span>
@@ -89,8 +91,11 @@ function BookLadder({ ctx }: { readonly ctx: EntryContext }) {
   );
   return (
     <div className="jrn-ec-book" data-testid="journal-entry-book">
-      {asks.slice(0, BOOK_ROWS).reverse().map((level) => row("ask", level, askFloor))}
-      {bids.slice(0, BOOK_ROWS).map((level) => row("bid", level, bidFloor))}
+      {asks
+        .slice(0, BOOK_ROWS)
+        .map((level, at) => row("ask", level, askWalls.has(at)))
+        .reverse()}
+      {bids.slice(0, BOOK_ROWS).map((level, at) => row("bid", level, bidWalls.has(at)))}
       <div className="jrn-ec-book-foot">
         <span>{`총매도 ${(askTotal ?? 0).toLocaleString("ko-KR")}`}</span>
         <span>{`총매수 ${(bidTotal ?? 0).toLocaleString("ko-KR")}`}</span>

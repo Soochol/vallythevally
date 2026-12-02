@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EntryContext } from "../../api/generated/EntryContext";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { buildRoundTrips } from "./journalEngine";
-import { buildPatternReadings, patternIndexOf } from "./journalPatternModel";
+import { buildPatternReadings, classifyEntry, patternIndexOf } from "./journalPatternModel";
 import { JournalEntryCard } from "./JournalEntryCard";
 import { JournalPatternSection, type JournalPatternData } from "./JournalPatternSection";
 import { useJournalStore } from "./journalStore";
@@ -78,6 +78,10 @@ describe("JournalPatternSection", () => {
     expect(screen.getByTestId("journal-pattern-cross-0-1").textContent).toContain("1건");
     fireEvent.change(screen.getByTestId("journal-pattern-cross-rows"), { target: { value: "cap" } });
     expect((screen.getByTestId("journal-pattern-cross-cols") as HTMLSelectElement).value).toBe("board");
+    const pressed = screen.getByTestId("journal-pattern-cross-1-1");
+    expect(pressed.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(pressed);
+    expect(useJournalStore.getState().filters.pattern).toBeNull();
   });
 
   it("매매 상세의 진입 자리 카드는 축마다 구간 이름표를 달고, 이름표를 누르면 같은 자리로 거른다", () => {
@@ -97,6 +101,18 @@ describe("JournalPatternSection", () => {
     expect(onToggle).toHaveBeenCalledWith("board|코스닥");
     rerender(<JournalEntryCard trade={trade} reading={undefined} status="ready" requested afterCost activeKey={null} onRequest={vi.fn()} onRetry={vi.fn()} onToggle={onToggle} />);
     expect(screen.getByTestId("journal-entry-state").textContent).toContain("맞는 진입 자리가 없습니다");
+  });
+
+  it("진입 자리 카드의 호가 벽 표시는 벽 대응 판정과 같은 1~3호가만 본다", () => {
+    const pattern = data("ready");
+    const trade = TRADES[0]!;
+    const base = pattern.readings.get(trade.id)!;
+    const levels = (start: number, step: number): [number, number][] => Array.from({ length: 10 }, (_, k) => [start + step * k, k === 4 ? 1_000 : 100]);
+    const context = { ...base.context, book: { state: "measured" as const, askTotal: 1_900, bidTotal: 1_900, asks: levels(70_100, 100), bids: levels(70_000, -100), snapshotAgeMs: 500 } };
+    const reading = { context, bins: classifyEntry(context) };
+    expect(reading.bins.get("wall")).toBe("벽 없음");
+    render(<JournalEntryCard trade={trade} reading={reading} status="ready" requested afterCost activeKey={null} onRequest={vi.fn()} onRetry={vi.fn()} onToggle={vi.fn()} />);
+    expect(screen.getByTestId("journal-entry-book").querySelectorAll("[data-wall]")).toHaveLength(0);
   });
 
   it("데모·불러오는 중에는 표 대신 상태를 적는다", () => {

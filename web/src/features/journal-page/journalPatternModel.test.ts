@@ -263,6 +263,7 @@ describe("집계와 거르기", () => {
     expect(text).toContain(`표본 ${PATTERN_MIN_TRADES}건 이상인 조합이 아직 없습니다.`);
 
     const key = patternPairKey(["board", "코스닥"], ["cap", "대형 10조 이상"]);
+    expect(patternPairKey(["cap", "대형 10조 이상"], ["board", "코스닥"])).toBe(key);
     const kept = trades.filter((t) => matchTradeFilter(t, { ...EMPTY_FILTERS, pattern: key }, {}, false, index));
     expect(kept).toHaveLength(4);
     expect(activeFilterTokens({ ...EMPTY_FILTERS, pattern: key }, new Map())).toEqual([{ key: "pattern", label: "시장 구분 코스닥 × 시가총액 대형 10조 이상" }]);
