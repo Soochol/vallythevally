@@ -142,7 +142,7 @@ fn close_on(daily: &[ConfirmedBar], day: KstDate) -> Option<Price> {
 
 impl Jump {
     async fn extend_minutes(&mut self, bars: &BarService, key: SeriesKey, base: KstDate, prio: Priority) -> Result<(), BarError> {
-        for page in older_pages(bars, key, base, &self.minutes, prio).await? {
+        for page in older_pages(bars, key, base, &mut self.minutes, prio).await? {
             let rows = self.adjust(bars, key, base, page.rows, prio).await?;
             self.minutes.absorb(rows, page.next);
         }
@@ -150,7 +150,7 @@ impl Jump {
     }
 
     async fn extend_daily(&mut self, bars: &BarService, daily_key: SeriesKey, base: KstDate, prio: Priority) -> Result<(), BarError> {
-        for page in older_pages(bars, daily_key, base, &self.daily, prio).await? {
+        for page in older_pages(bars, daily_key, base, &mut self.daily, prio).await? {
             self.daily.absorb(page.rows, page.next);
         }
         Ok(())
@@ -196,7 +196,7 @@ impl Jump {
     }
 }
 
-async fn older_pages(bars: &BarService, key: SeriesKey, base: KstDate, column: &Column, prio: Priority) -> Result<Vec<Page>, BarError> {
+async fn older_pages(bars: &BarService, key: SeriesKey, base: KstDate, column: &mut Column, prio: Priority) -> Result<Vec<Page>, BarError> {
     let now = bars.now();
     if let Some(c) = column.cont.clone().filter(|c| now.unix() - c.received_at.unix() < CONT_FRESH_SECS)
         && let Some(fetched) = unless_cursor_lost(key, bars.fetch_direct(key, c.base, Some(&c.key), prio).await)?
@@ -215,6 +215,7 @@ async fn older_pages(bars: &BarService, key: SeriesKey, base: KstDate, column: &
         }
         tracing::info!(symbol = %key.feed.symbol().as_wire(), venue = ?key.feed.venue(), period = key.period.as_wire(), cont_age_secs = now.unix() - c.received_at.unix(), "연속조회 키가 기대한 위치를 주지 않아 다시 따라갑니다");
     }
+    column.cont = None;
     let target = column.bars.first().map(|b| b.bucket.start());
     let mut pages = Vec::new();
     let mut cont: Option<Cont> = None;

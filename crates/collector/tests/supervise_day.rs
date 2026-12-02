@@ -1403,6 +1403,8 @@ async fn the_query_pool_runs_from_the_start_with_the_collecting_keys_and_shows_i
     assert_eq!(reply["status"]["query_pool"]["state"], "serving");
     let shown: Vec<(&str, &str)> = reply["status"]["query_pool"]["lanes"].as_array().unwrap().iter().map(|lane| (lane["name"].as_str().unwrap(), lane["health"]["state"].as_str().unwrap())).collect();
     assert_eq!(shown, [("collect-01", "no_token"), ("collect-02", "no_token")]);
+    let watched = harness.status_now().query_pool.expect("데몬 상태 채널에도 조회 풀이 실린다");
+    assert_eq!(watched.lanes.iter().map(|lane| lane.name.as_str()).collect::<Vec<_>>(), ["collect-01", "collect-02"]);
     assert!(harness.launcher.spawned.lock().unwrap().iter().all(|child| child.key.as_str() == "query-pool"), "장 밖이라 수집 자식은 아직 뜨지 않았다");
     let recorder = harness.recorder.clone();
     harness.finish().await;
@@ -1417,6 +1419,7 @@ async fn without_the_flag_the_daemon_launches_no_query_pool_and_the_status_has_n
     let mut client = Client::connect(&harness.socket()).await;
     let reply = client.status().await;
     assert!(reply["status"].get("query_pool").is_none(), "{reply}");
+    assert_eq!(harness.status_now().query_pool, None);
     harness.finish().await;
 }
 

@@ -18,7 +18,6 @@ use tokio::time::{Instant, Interval, interval_at, sleep_until, timeout, timeout_
 
 use super::files::{read_coverage, read_disk};
 use super::journal::kst_stamp;
-use super::query::QueryReport;
 use super::status::{DaemonStatus, DayPhase};
 use super::wire::{ErrorCode, MAX_REQUEST_BYTES, Reply, ReplyBody, RequestKind, parse_request};
 
@@ -133,7 +132,6 @@ impl<T: Send + Sync + 'static> CachedView<T> {
 
 pub struct StatusApi {
     pub status: watch::Receiver<DaemonStatus>,
-    pub query_pool: Option<watch::Receiver<QueryReport>>,
     pub data_dir: PathBuf,
     pub clock: Clock,
     pub watch_every: Duration,
@@ -152,9 +150,7 @@ impl Shared {
     }
 
     fn status_reply(&self) -> Reply {
-        let mut status = self.api.status.borrow().clone();
-        status.query_pool = self.api.query_pool.as_ref().map(|report| report.borrow().clone());
-        Reply::new(ReplyBody::Status { sent_at: self.sent_at(), status: Box::new(status) })
+        Reply::new(ReplyBody::Status { sent_at: self.sent_at(), status: Box::new(self.api.status.borrow().clone()) })
     }
 
     async fn answer(&self, kind: RequestKind) -> Reply {

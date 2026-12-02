@@ -7,6 +7,7 @@ use tokio::sync::watch;
 use crate::supervise::journal::kst_stamp;
 use crate::supervise::telegram::{AlertTelegram, market_observation, market_phase};
 use crate::shared::{SharedJobsCheck, SharedJobsState};
+use crate::supervise::query::QueryReport;
 use crate::supervise::shared::SharedReport;
 use crate::supervise::status::{Alert, AlertKind, DaemonStatus, DayPhase, ObservationDay};
 use crate::universe::Diff;
@@ -63,6 +64,19 @@ impl Reporter {
 
     pub(super) fn subscribe(&self) -> watch::Receiver<DaemonStatus> {
         self.sender.subscribe()
+    }
+
+    pub(super) fn follow_query_pool(&self, mut report: watch::Receiver<QueryReport>) -> tokio::task::JoinHandle<()> {
+        let sender = self.sender.clone();
+        tokio::spawn(async move {
+            loop {
+                let latest = Some(report.borrow_and_update().clone());
+                sender.send_if_modified(|status| std::mem::replace(&mut status.query_pool, latest.clone()) != latest);
+                if report.changed().await.is_err() {
+                    return;
+                }
+            }
+        })
     }
 
     pub(super) fn begin_day(&mut self, date: u32) {
@@ -214,6 +228,7 @@ impl Reporter {
             query_pool: None,
         };
         self.sender.send_if_modified(|current| {
+            let status = DaemonStatus { query_pool: current.query_pool.clone(), ..status };
             let changed = *current != status;
             if changed {
                 *current = status;

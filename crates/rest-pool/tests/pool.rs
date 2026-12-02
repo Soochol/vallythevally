@@ -457,11 +457,11 @@ async fn a_continuation_on_a_cooling_lane_waits_for_it_instead_of_losing_the_cur
     let lane_token = harness.kiwoom.sent()[0].token.clone();
     harness.kiwoom.reply(&lane_token, Reply::ServerError);
     let failed = harness.pool.call_on(first.lane, &request(), &next, Priority::ScreenBulk, MergeScope::default()).await;
-    assert!(matches!(failed, Err(PoolError::Kiwoom(_)) | Err(PoolError::Cooling { .. })), "일시 오류는 커서를 잃지 않는다: {failed:?}");
     let until = match harness.pool.report()[(0..2).find(|lane| token_of(*lane) == lane_token).unwrap()].health {
         Health::Cooling { until } => until,
         health => panic!("식는 중이어야 한다: {health:?}"),
     };
+    assert_eq!(failed.map(|page| page.lane), Err(PoolError::Cooling { until }), "차선을 식게 만든 그 호출도 재개 시각과 함께 답한다");
     let cooling = harness.pool.call_on(first.lane, &request(), &next, Priority::ScreenBulk, MergeScope::default()).await;
     assert_eq!(cooling.map(|page| page.lane), Err(PoolError::Cooling { until }), "식는 동안은 그 시각과 함께 답한다");
 }

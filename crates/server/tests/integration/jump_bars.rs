@@ -224,6 +224,22 @@ async fn a_remembered_continuation_the_source_rejects_is_followed_again_from_the
     assert_eq!(third.next_before, None);
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_rejected_continuation_is_not_asked_again_when_the_refollow_fails() {
+    let chart = jumping_chart()
+        .reply(MINUTE_API, "20260716", Some("base-p2"), minute_body(&[("20260619100000", 268_000, 269_000, 267_000, 268_500, 7)]), None)
+        .reject_once(MINUTE_API, "20260716", Some("base-p2"));
+    let h = harness(&chart);
+    let first = h.bars.jump_page(minute_key(), day(2026, 7, 16), None, 100).await.unwrap();
+    let second = h.bars.jump_page(minute_key(), day(2026, 7, 16), first.next_before, 100).await.unwrap();
+    let failing = chart.clone().reject_once(MINUTE_API, "20260716", None);
+    assert!(h.bars.jump_page(minute_key(), day(2026, 7, 16), second.next_before, 100).await.is_err());
+    let asked_before_retry = failing.sent(MINUTE_API).len();
+    h.bars.jump_page(minute_key(), day(2026, 7, 16), second.next_before, 100).await.unwrap();
+    let base = || "20260716".to_owned();
+    assert_eq!(failing.sent(MINUTE_API)[asked_before_retry], (base(), None), "버린 연속조회 키를 다시 쓰지 않고 기준일부터 따라간다");
+}
+
 fn two_day_chart(base_daily: Value, today_daily: Value) -> Chart {
     Chart::default()
         .reply(

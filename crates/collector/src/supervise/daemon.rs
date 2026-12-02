@@ -360,7 +360,7 @@ impl Supervisor {
         self.publish_status();
         let (api_stop, api_shutdown) = watch::channel(false);
         let api = self.status_socket.take().map(|socket| {
-            let api = StatusApi { status: self.status.subscribe(), query_pool: None, data_dir: self.data_dir.clone(), clock: self.clock.clone(), watch_every: self.settings.watch_every };
+            let api = StatusApi { status: self.status.subscribe(), data_dir: self.data_dir.clone(), clock: self.clock.clone(), watch_every: self.settings.watch_every };
             tokio::spawn(serve(socket, api, api_shutdown))
         });
         loop {

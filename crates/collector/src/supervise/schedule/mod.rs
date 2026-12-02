@@ -224,11 +224,11 @@ impl Daemon {
             tracing::warn!("조회 풀을 켰지만 키움 수집 키가 없어 띄우지 않습니다");
         }
         let query = (!lanes.is_empty()).then(|| QuerySlot::new(lanes, self.launcher.clone(), &self.supervisor));
-        let query_report = query.as_ref().map(QuerySlot::report);
+        let query_status = query.as_ref().map(|query| self.reporter.follow_query_pool(query.report()));
         let query_task = query.map(|query| tokio::spawn(query.run(query_shutdown)));
         let (api_stop, api_shutdown) = watch::channel(false);
         let api = self.socket.take().map(|socket| {
-            let api = StatusApi { status: self.reporter.subscribe(), query_pool: query_report, data_dir: self.data_dir.clone(), clock: self.clock.clone(), watch_every: self.supervisor.watch_every };
+            let api = StatusApi { status: self.reporter.subscribe(), data_dir: self.data_dir.clone(), clock: self.clock.clone(), watch_every: self.supervisor.watch_every };
             tokio::spawn(serve(socket, api, api_shutdown))
         });
         loop {
@@ -244,6 +244,9 @@ impl Daemon {
         let _ = query_stop.send(true);
         if let Some(query) = query_task {
             let _ = query.await;
+        }
+        if let Some(query_status) = query_status {
+            let _ = query_status.await;
         }
         let _ = api_stop.send(true);
         if let Some(api) = api {

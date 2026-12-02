@@ -4,11 +4,10 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
-use super::child_slot::{ChildSlot, GoneOutcome, SlotTimer, SupervisedSlot, shut_down_slots, sleep_until_option};
+use super::child_slot::{ChildSlot, SlotTimer, shut_down_slot, sleep_until_option};
 use super::process::{ChildMessage, Launcher};
 use super::settings::Settings;
-use crate::protocol::{Command, Event, KeyName, LaneLine, QueryLane};
-use crate::query::pool_name;
+use crate::protocol::{Command, Event, LaneLine, QueryLane};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -38,29 +37,9 @@ pub struct QueryReport {
     pub lanes: Vec<LaneLine>,
 }
 
-struct PoolChild {
-    slot: ChildSlot<String>,
-}
-
-impl SupervisedSlot for PoolChild {
-    type Stop = String;
-
-    fn name(&self) -> KeyName {
-        pool_name()
-    }
-
-    fn slot(&self) -> &ChildSlot<String> {
-        &self.slot
-    }
-
-    fn slot_mut(&mut self) -> &mut ChildSlot<String> {
-        &mut self.slot
-    }
-}
-
 pub(super) struct QuerySlot {
     lanes: Vec<QueryLane>,
-    child: PoolChild,
+    child: ChildSlot<()>,
     launcher: Arc<dyn Launcher>,
     settings: Settings,
     report: watch::Sender<QueryReport>,
@@ -71,15 +50,7 @@ pub(super) struct QuerySlot {
 impl QuerySlot {
     pub(super) fn new(lanes: Vec<QueryLane>, launcher: Arc<dyn Launcher>, settings: &Settings) -> QuerySlot {
         let (inbox, inbox_source) = mpsc::unbounded_channel();
-        QuerySlot {
-            lanes,
-            child: PoolChild { slot: ChildSlot::new(Instant::now()) },
-            launcher,
-            settings: Settings { restart_limit: u32::MAX, ..settings.clone() },
-            report: watch::channel(QueryReport::default()).0,
-            inbox,
-            inbox_source,
-        }
+        QuerySlot { lanes, child: ChildSlot::new(Instant::now()), launcher, settings: settings.clone(), report: watch::channel(QueryReport::default()).0, inbox, inbox_source }
     }
 
     pub(super) fn report(&self) -> watch::Receiver<QueryReport> {
@@ -87,13 +58,13 @@ impl QuerySlot {
     }
 
     fn publish(&self, state: QueryState, lanes: Vec<LaneLine>) {
-        let report = QueryReport { state, restarts: self.child.slot.restarts(), lanes };
+        let report = QueryReport { state, restarts: self.child.restarts(), lanes };
         self.report.send_if_modified(|current| std::mem::replace(current, report.clone()) != report);
     }
 
     pub(super) async fn run(mut self, mut shutdown: watch::Receiver<bool>) {
         loop {
-            let deadline = self.child.slot.next_deadline(self.settings.heartbeat_timeout);
+            let deadline = self.child.next_deadline(self.settings.heartbeat_timeout);
             tokio::select! {
                 biased;
                 _ = shutdown.wait_for(|stop| *stop) => break,
@@ -101,15 +72,14 @@ impl QuerySlot {
                 () = sleep_until_option(deadline) => self.on_timer(),
             }
         }
-        shut_down_slots(
-            std::slice::from_mut(&mut self.child),
+        shut_down_slot(
+            &mut self.child,
             &mut self.inbox_source,
             |(incarnation, message)| match message {
-                ChildMessage::Exited(code) => Some((0, incarnation, code)),
+                ChildMessage::Exited(code) => Some((incarnation, code)),
                 _ => None,
             },
             self.settings.shutdown_grace,
-            |_, code| tracing::info!(?code, "조회 풀 자식이 끝났습니다"),
             "조회 풀 자식이 끝나지 않아 기다리기를 그만둡니다",
         )
         .await;
@@ -118,62 +88,63 @@ impl QuerySlot {
 
     fn on_timer(&mut self) {
         let now = Instant::now();
-        match self.child.slot.poll_timer(now, self.settings.heartbeat_timeout) {
+        match self.child.poll_timer(now, self.settings.heartbeat_timeout) {
             SlotTimer::Launch => match self.launcher.launch_query() {
                 Ok(spawned) => {
-                    self.child.slot.attach_spawned(spawned, now, &self.inbox, |incarnation, message| (incarnation, message));
+                    self.child.attach_spawned(spawned, now, &self.inbox, |incarnation, message| (incarnation, message));
                     self.publish(QueryState::Starting, Vec::new());
                 }
                 Err(error) => {
                     tracing::error!(%error, "조회 풀 자식을 띄우지 못했습니다");
-                    self.gone(None, now);
+                    self.restart_later(now);
                 }
             },
             SlotTimer::HeartbeatLost(silent) => {
-                tracing::warn!(silent_secs = silent.as_secs(), "조회 풀 자식의 소식이 끊겨 다시 띄웁니다");
-                self.child.slot.retire(None, now, self.settings.shutdown_grace);
+                tracing::warn!(silent_secs = silent.as_secs(), "조회 풀 자식의 차선 보고가 끊겨 다시 띄웁니다");
+                self.retire(now);
             }
             SlotTimer::Killed | SlotTimer::Nothing => {}
         }
     }
 
     fn on_message(&mut self, incarnation: u64, message: ChildMessage) {
-        if !self.child.slot.matches_incarnation(incarnation) {
+        if !self.child.matches_incarnation(incarnation) {
             return;
         }
         let now = Instant::now();
         match message {
             ChildMessage::Event(Event::Hello { .. }) => {
-                self.child.slot.mark_hello(now);
-                self.child.slot.send_if_ready(&Command::Lanes { lanes: self.lanes.clone() });
+                self.child.mark_hello(now);
+                self.child.send_if_ready(&Command::Lanes { lanes: self.lanes.clone() });
             }
             ChildMessage::Event(Event::Lanes { lanes }) => {
-                self.child.slot.touch(now);
-                if self.child.slot.is_ready() {
+                if self.child.is_ready() {
+                    self.child.touch(now);
                     self.publish(QueryState::Serving, lanes);
                 }
             }
-            ChildMessage::Event(_) => self.child.slot.touch(now),
-            ChildMessage::BadLine(error) => tracing::warn!(%error, "조회 풀 자식이 읽을 수 없는 줄을 보냈습니다"),
+            ChildMessage::Event(_) => {}
+            ChildMessage::BadLine(error) => {
+                tracing::warn!(%error, "조회 풀 자식이 읽을 수 없는 줄을 보내 다시 띄웁니다");
+                self.retire(now);
+            }
             ChildMessage::Exited(code) => {
-                let stop = self.child.slot.take_exit().flatten();
+                self.child.take_exit();
                 tracing::warn!(?code, "조회 풀 자식이 끝났습니다");
-                self.gone(stop, now);
+                self.restart_later(now);
             }
         }
     }
 
-    fn gone(&mut self, stop: Option<String>, now: Instant) {
-        match self.child.slot.on_gone(stop, now, &self.settings, "조회 풀 자식을 다시 띄우는 횟수가 한도에 닿았습니다".to_owned()) {
-            GoneOutcome::Stop(reason) => {
-                tracing::error!(%reason, "조회 풀 자식을 멈춥니다");
-                self.publish(QueryState::Stopped, Vec::new());
-            }
-            GoneOutcome::Backoff { restart, delay } => {
-                tracing::info!(restart, delay_ms = delay.as_millis() as u64, "조회 풀 자식을 잠시 뒤 다시 띄웁니다");
-                self.publish(QueryState::Restarting, Vec::new());
-            }
-        }
+    fn retire(&mut self, now: Instant) {
+        self.child.retire(None, now, self.settings.shutdown_grace);
+        self.publish(QueryState::Restarting, Vec::new());
+    }
+
+    fn restart_later(&mut self, now: Instant) {
+        let (restart, delay) = self.child.back_off(now, &self.settings);
+        tracing::info!(restart, delay_ms = delay.as_millis() as u64, "조회 풀 자식을 잠시 뒤 다시 띄웁니다");
+        self.publish(QueryState::Restarting, Vec::new());
     }
 }
 
@@ -185,7 +156,8 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::protocol::LaneHealth;
+    use crate::protocol::{KeyName, LaneHealth, ProtocolError, SessionState};
+    use crate::query::pool_name;
     use crate::supervise::process::{ChildProcess, Spawned};
 
     #[derive(Default)]
@@ -300,6 +272,38 @@ mod tests {
         first.send(ChildMessage::Event(Event::Lanes { lanes: vec![line("collect-01", LaneHealth::Open)] })).unwrap();
         harness.settle().await;
         assert_eq!(*harness.report.borrow(), QueryReport { state: QueryState::Starting, restarts: 1, lanes: Vec::new() }, "끝난 자식의 늦은 소식은 버린다");
+    }
+
+    async fn serving(harness: &Harness) -> mpsc::UnboundedSender<ChildMessage> {
+        harness.settle().await;
+        let child = harness.child(0);
+        child.send(ChildMessage::Event(Event::Hello { key: pool_name(), pid: 7 })).unwrap();
+        child.send(ChildMessage::Event(Event::Lanes { lanes: vec![line("collect-01", LaneHealth::Open)] })).unwrap();
+        harness.settle().await;
+        assert_eq!(harness.report.borrow().state, QueryState::Serving);
+        child
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_child_that_stops_reporting_lanes_shows_restarting_at_once_even_while_it_sends_other_events() {
+        let harness = Harness::start();
+        let child = serving(&harness).await;
+        for _ in 0..4 {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            child.send(ChildMessage::Event(Event::Heartbeat { frames: 0, bytes: 0, state: SessionState::Live })).unwrap();
+        }
+        harness.settle().await;
+        assert_eq!(*harness.report.borrow(), QueryReport { state: QueryState::Restarting, restarts: 0, lanes: Vec::new() }, "차선 보고만 하트비트로 친다");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_child_that_sends_an_unreadable_line_is_retired_and_its_lanes_are_dropped() {
+        let harness = Harness::start();
+        let child = serving(&harness).await;
+        child.send(ChildMessage::BadLine(ProtocolError::NotJson)).unwrap();
+        child.send(ChildMessage::Event(Event::Lanes { lanes: vec![line("collect-01", LaneHealth::Open)] })).unwrap();
+        harness.settle().await;
+        assert_eq!(*harness.report.borrow(), QueryReport { state: QueryState::Restarting, restarts: 0, lanes: Vec::new() });
     }
 
     #[tokio::test(start_paused = true)]
