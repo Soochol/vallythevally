@@ -162,6 +162,7 @@ html.dock-dragging[data-dock-cursor="nesw-resize"], html.dock-dragging[data-dock
 .window-action { position:relative; display:grid; place-items:center; width:var(--size-24); height:var(--size-24); border-radius:var(--r-s); color:var(--text-2); transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .window-action:hover:not(:disabled) { background:var(--hover); color:var(--text); }
 .window-action[aria-pressed=true] { background:var(--accent-soft); color:var(--accent); }
+.window-action.head-more[aria-expanded=true] { background:var(--hover); color:var(--text); }
 .window-action:disabled { opacity:.35; cursor:not-allowed; }
 .head-tools { display:flex; flex:none; align-items:center; gap:inherit; }
 .head-tools-list { display:flex; align-items:center; gap:var(--size-4); padding:var(--size-4); }

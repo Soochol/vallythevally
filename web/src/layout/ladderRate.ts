@@ -4,13 +4,29 @@ import { carryRatios } from "./dock/carry";
 import { shiftColumns, splitShape } from "./dock/columns";
 import { fitDock, type WindowList } from "./dock/fit";
 import { floatRects } from "./dock/floats";
-import { isLadderKind, rateWidthChange, type WindowId, type WindowRef } from "./kinds";
+import { isLadderKind, type LadderKind, WINDOW_BORDER_X, type WindowId, type WindowKind, type WindowRef } from "./kinds";
 import type { LayoutMode, PlacementRoom } from "./modes";
 import type { CanvasPlacement, DockPlacement, Placement, Rect } from "./placement";
+import { WINDOW_WIDTH_STEPS } from "./windowSteps";
 
 export type LadderRateChange = { show: boolean; windows: WindowList; mode: LayoutMode; room: PlacementRoom };
 export type DockMemory = ReadonlyMap<string, DockPlacement>;
 export type ShiftedPlacement = { placement: Placement; remembered: readonly [string, DockPlacement] | null };
+
+const LADDER_RATE_WIDTH = 48;
+
+const BOOK_RATE_SHOWN_FROM = 320;
+
+const RATE_SHOWN_FROM: Readonly<Record<LadderKind, number>> = Object.freeze({ book: BOOK_RATE_SHOWN_FROM + WINDOW_BORDER_X, order: WINDOW_WIDTH_STEPS.W2 + WINDOW_BORDER_X });
+
+function rateWidthChange(kinds: readonly WindowKind[], width: number, show: boolean): number {
+  const ladders = kinds.filter(isLadderKind);
+  if (ladders.length === 0) return 0;
+  const change = show ? LADDER_RATE_WIDTH : -LADDER_RATE_WIDTH;
+  const shownFrom = Math.min(...ladders.map((kind) => RATE_SHOWN_FROM[kind]));
+  const rateShownAfter = show ? width + change >= shownFrom : width >= shownFrom;
+  return rateShownAfter ? change : 0;
+}
 
 const ladderWindows = (windows: readonly WindowRef[]): readonly WindowRef[] => windows.filter(({ kind }) => isLadderKind(kind));
 

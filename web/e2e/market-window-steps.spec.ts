@@ -197,7 +197,7 @@ test("체결은 W0에서 시각을 MM:SS로 줄이고 전체 시각은 풍선말
   await shot(page, info, "program", "program-W1");
 });
 
-test("분봉 차트 창 머리는 W1에서 날짜 선택과 설정을 ⋯ 하나로 접고 펼친 판이 설정 패널 위에 떠 그대로 동작하며 바깥 누름·Esc로 닫힌다", async ({ page, scenario }, info) => {
+test("분봉 차트 창 머리는 W2보다 좁으면 날짜 선택과 설정을 ⋯ 하나로 접고 펼친 판이 설정 패널 위에 떠 그대로 동작하며 바깥 누름·Esc로 닫힌다", async ({ page, scenario }, info) => {
   seed(scenario, SPREAD, "normal", "5m");
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -232,6 +232,12 @@ test("분봉 차트 창 머리는 W1에서 날짜 선택과 설정을 ⋯ 하나
   await page.mouse.move(toolsBox.x + 82, toolsBox.y + 82, { steps: 5 });
   await page.mouse.up();
   expect(await frame(page, "cell-0").boundingBox()).toEqual(before);
+  await page.mouse.dblclick(toolsBox.x + 2, toolsBox.y + 2);
+  expect(await frame(page, "cell-0").boundingBox()).toEqual(before);
+  await expect(tools).toBeVisible();
+  await page.mouse.move(5, 890);
+  const background = (locator: Locator) => locator.evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(await background(more)).not.toBe(await background(head.getByRole("button", { name: /닫기$/ })));
 
   await settings.click();
   await expect(settings).toHaveAttribute("aria-pressed", "true");
@@ -291,12 +297,21 @@ test("접힌 분봉 차트 머리에서도 과거 날짜 단축키가 ⋯ 아래
   expect(calendarBox.y).toBeGreaterThanOrEqual(moreBox.y + moreBox.height - 1);
   expect(calendarBox.x).toBeLessThanOrEqual(moreBox.x + moreBox.width);
   expect(calendarBox.x + calendarBox.width).toBeGreaterThanOrEqual(moreBox.x);
+  await expect(more).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Escape");
   await expect(calendar).toHaveCount(0);
   await expect(more).toBeFocused();
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+
+  await page.keyboard.press("Alt+Shift+KeyG");
+  await expect(calendar).toBeVisible();
+  await more.click();
+  await expect(calendar).toHaveCount(0);
+  await expect(page.getByTestId("chart-head-tools")).toHaveCount(0);
+  await expect(more).toHaveAttribute("aria-expanded", "false");
 });
 
-test("도킹 탭 줄도 분봉 차트 묶음이 W1보다 좁으면 날짜 선택과 설정을 ⋯로 접는다", async ({ page, scenario }) => {
+test("도킹 탭 줄도 분봉 차트 묶음이 W2보다 좁으면 날짜 선택과 설정을 ⋯로 접는다", async ({ page, scenario }) => {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   scenario.documents.saveLayout({ ...layout, windows: [{ id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "5m", chartSettings: SETTINGS }], placement: {}, revision: layout.revision + 1 });
   await page.goto("/");

@@ -2,7 +2,7 @@ import { type RefObject, useId, useLayoutEffect, useRef, useState } from "react"
 import { isIntraday } from "../../chart/time";
 import type { WindowId } from "../../layout/kinds";
 import { WINDOW_WIDTH_STEPS } from "../../layout/windowSteps";
-import { useJumpBadge, useJumpCalendarOpen } from "../../stores/jumpBadge";
+import { useJumpBadge, useJumpBadgeStore, useJumpCalendarOpen } from "../../stores/jumpBadge";
 import { useCell } from "../../stores/layout";
 import { isChartSettingsModified } from "../chart-settings/ChartSettingsDialog";
 import { MoreIcon } from "../icons";
@@ -33,6 +33,7 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
   const cell = useCell(cellId);
   const pastView = useJumpBadge(cellId) !== null;
   const calendarOpen = useJumpCalendarOpen(cellId);
+  const closeCalendar = useJumpBadgeStore((s) => s.closeCalendar);
   const narrow = useNarrowWindow(root);
   const [open, setOpen] = useState(false);
   const folded = narrow && !pastView && isIntraday(cell.period);
@@ -46,12 +47,12 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
   if (!folded) return <span ref={root} className="head-tools">{tools}</span>;
   return (
     <span ref={root} className="head-tools">
-      <button ref={more} type="button" className={variant === "dock" ? "dock-head-more head-more phone:hidden" : "window-action head-more phone:hidden"} data-testid="chart-head-more" data-modified={isChartSettingsModified(cell.chartSettings) ? "true" : undefined} aria-label="차트 도구" title="창이 좁아 접은 차트 도구" aria-haspopup="true" aria-expanded={open} aria-controls={open ? listId : undefined} onPointerDown={(event) => event.stopPropagation()} onClick={() => setOpen(!open)}>
+      <button ref={more} type="button" className={variant === "dock" ? "dock-head-more head-more phone:hidden" : "window-action head-more phone:hidden"} data-testid="chart-head-more" data-modified={isChartSettingsModified(cell.chartSettings) ? "true" : undefined} aria-label="차트 도구" title="창이 좁아 접은 차트 도구" aria-haspopup="true" aria-expanded={open || calendarOpen} aria-controls={open ? listId : undefined} onPointerDown={(event) => event.stopPropagation()} onClick={() => (calendarOpen && !open ? closeCalendar() : setOpen(!open))}>
         <MoreIcon size={14} />
         <span aria-hidden="true" className="dock-chart-settings-dot" />
       </button>
       {open ? (
-        <Popover id={listId} anchor={more} placement="bottom" role="group" aria-label="차트 도구" className="head-tools-list" data-testid="chart-head-tools" onPointerDown={(event) => event.stopPropagation()} onClose={() => setOpen(false)}>
+        <Popover id={listId} anchor={more} placement="bottom" role="group" aria-label="차트 도구" className="head-tools-list" data-testid="chart-head-tools" onPointerDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()} onClose={() => setOpen(false)}>
           {tools}
         </Popover>
       ) : calendarOpen && <CellJumpCalendar cellId={cellId} anchor={more} selectedDate={null} />}
