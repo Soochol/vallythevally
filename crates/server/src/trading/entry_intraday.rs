@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{BufRead, BufReader};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use domain::{Feed, IndexCode, KstDate, KstTime, Period, SeriesKey, StockCode, Venue};
@@ -354,60 +354,107 @@ fn read_bucket_books(conn: &duckdb::Connection, path: &Path, day_start_ms: i64, 
     Ok(found)
 }
 
-fn interrupted(coverage: &StockCoverage, day_start_ms: i64, line: &BookLine, before_ms: i64) -> bool {
-    before_ms > day_start_ms + i64::from(coverage.end_minute_exclusive) * 60_000 || coverage.gaps.iter().any(|&(from, to)| from < before_ms && to > line.recv_ms)
+fn interrupted(coverage: &StockCoverage, day_start_ms: i64, since_ms: i64, before_ms: i64) -> bool {
+    before_ms > day_start_ms + i64::from(coverage.end_minute_exclusive) * 60_000 || coverage.gaps.iter().any(|&(from, to)| from < before_ms && to > since_ms)
 }
 
-pub fn read_books(store: &CollectedStore, hoga: &Path, day: KstDate, wanted: &[(StockCode, i64)]) -> Vec<BookRead> {
+struct BookAsk {
+    slot: usize,
+    symbol: String,
+    before_ms: i64,
+    coverage: StockCoverage,
+}
+
+pub struct BookPlan {
+    day: KstDate,
+    day_start_ms: i64,
+    reads: Vec<BookRead>,
+    by_file: BTreeMap<PathBuf, Vec<BookAsk>>,
+}
+
+impl BookPlan {
+    pub fn needs_query(&self) -> bool {
+        !self.by_file.is_empty()
+    }
+
+    fn unseen(&self, ask: &BookAsk) -> BookRead {
+        if interrupted(&ask.coverage, self.day_start_ms, self.day_start_ms, ask.before_ms) { BookRead::CollectionGap } else { BookRead::NoLineBefore }
+    }
+
+    pub fn read(mut self) -> Vec<BookRead> {
+        if !self.needs_query() {
+            return self.reads;
+        }
+        let conn = match crate::collected_store::open_connection() {
+            Ok(conn) => conn,
+            Err(reason) => {
+                tracing::warn!(%reason, day = %self.day, "호가 조회 연결을 열지 못해 진입 호가를 비웁니다");
+                for ask in self.by_file.values().flatten() {
+                    self.reads[ask.slot] = BookRead::Unreadable;
+                }
+                return self.reads;
+            }
+        };
+        for (path, group) in std::mem::take(&mut self.by_file) {
+            let wanted: Vec<(usize, String, i64)> = group.iter().map(|ask| (ask.slot, ask.symbol.clone(), ask.before_ms)).collect();
+            match read_bucket_books(&conn, &path, self.day_start_ms, &wanted) {
+                Ok(mut found) => {
+                    for ask in &group {
+                        self.reads[ask.slot] = match found.remove(&ask.slot) {
+                            Some(line) if interrupted(&ask.coverage, self.day_start_ms, line.recv_ms, ask.before_ms) => BookRead::CollectionGap,
+                            Some(line) => BookRead::Found(line),
+                            None => self.unseen(ask),
+                        };
+                    }
+                }
+                Err(reason) => {
+                    tracing::warn!(%reason, day = %self.day, "진입 호가를 읽지 못했습니다");
+                    for ask in &group {
+                        self.reads[ask.slot] = BookRead::Unreadable;
+                    }
+                }
+            }
+        }
+        self.reads
+    }
+}
+
+pub fn plan_books(store: &CollectedStore, hoga: &Path, day: KstDate, wanted: &[(StockCode, i64)]) -> BookPlan {
     let date = day.yyyymmdd();
+    let day_start_ms = kst(day, 0, 0, 0).unix() * 1000;
+    let mut plan = BookPlan { day, day_start_ms, reads: vec![BookRead::SymbolNotCollected; wanted.len()], by_file: BTreeMap::new() };
+    if wanted.is_empty() {
+        return plan;
+    }
     let index = match store.load_day_index(hoga, &date) {
         Ok((_, DayIndexState::Ready(index))) => index,
-        Ok(_) => return vec![BookRead::DayNotCollected; wanted.len()],
+        Ok(_) => {
+            plan.reads = vec![BookRead::DayNotCollected; wanted.len()];
+            return plan;
+        }
         Err(reason) => {
             tracing::warn!(%reason, %day, "수집 저장소의 날짜 목록을 읽지 못해 진입 호가를 비웁니다");
-            return vec![BookRead::Unreadable; wanted.len()];
+            plan.reads = vec![BookRead::Unreadable; wanted.len()];
+            return plan;
         }
     };
-    let day_dir = hoga.join("store").join(&date);
-    let day_start_ms = kst(day, 0, 0, 0).unix() * 1000;
-    let mut reads = vec![BookRead::SymbolNotCollected; wanted.len()];
-    let mut by_file: BTreeMap<String, Vec<(usize, String, i64)>> = BTreeMap::new();
-    for (k, &(code, before_ms)) in wanted.iter().enumerate() {
-        if index.stocks.contains_key(code.as_str()) {
-            let symbol = format!("{}_AL", code.as_str());
-            by_file.entry(crate::collected_store::bucket_file_name(&symbol, index.buckets)).or_default().push((k, symbol, before_ms));
-        }
-    }
-    let conn = match crate::collected_store::open_connection() {
-        Ok(conn) => conn,
-        Err(reason) => {
-            tracing::warn!(%reason, %day, "호가 조회 연결을 열지 못해 진입 호가를 비웁니다");
-            return vec![BookRead::Unreadable; wanted.len()];
-        }
-    };
-    for (file, group) in by_file {
-        let path = day_dir.join("0D").join(file);
-        match crate::collected_store::file_exists(&path).and_then(|exists| if exists { read_bucket_books(&conn, &path, day_start_ms, &group).map(Some) } else { Ok(None) }) {
-            Ok(None) => {}
-            Ok(Some(mut found)) => {
-                for (k, _, before_ms) in &group {
-                    let coverage = &index.stocks[wanted[*k].0.as_str()];
-                    reads[*k] = match found.remove(k) {
-                        Some(line) if interrupted(coverage, day_start_ms, &line, *before_ms) => BookRead::CollectionGap,
-                        Some(line) => BookRead::Found(line),
-                        None => BookRead::NoLineBefore,
-                    };
-                }
-            }
+    let book_dir = hoga.join("store").join(&date).join("0D");
+    let mut files: HashMap<String, Result<bool, String>> = HashMap::new();
+    for (slot, &(code, before_ms)) in wanted.iter().enumerate() {
+        let Some(coverage) = index.stocks.get(code.as_str()) else { continue };
+        let symbol = format!("{}_AL", code.as_str());
+        let file = crate::collected_store::bucket_file_name(&symbol, index.buckets);
+        let ask = BookAsk { slot, symbol, before_ms, coverage: coverage.clone() };
+        match files.entry(file.clone()).or_insert_with(|| crate::collected_store::file_exists(&book_dir.join(&file))) {
+            Ok(true) => plan.by_file.entry(book_dir.join(file)).or_default().push(ask),
+            Ok(false) => plan.reads[slot] = plan.unseen(&ask),
             Err(reason) => {
-                tracing::warn!(%reason, %day, "진입 호가를 읽지 못했습니다");
-                for (k, _, _) in &group {
-                    reads[*k] = BookRead::Unreadable;
-                }
+                tracing::warn!(%reason, %day, "진입 호가 파일을 확인하지 못했습니다");
+                plan.reads[slot] = BookRead::Unreadable;
             }
         }
     }
-    reads
+    plan
 }
 
 pub struct LiveIntradayFeed {
@@ -434,9 +481,17 @@ impl IntradayFeed for LiveIntradayFeed {
         let wanted = wanted.to_vec();
         async move {
             let Some(hoga) = hoga else { return Ok(vec![BookRead::DayNotCollected; wanted.len()]) };
+            if wanted.is_empty() {
+                return Ok(Vec::new());
+            }
+            let planner = store.clone();
+            let plan = tokio::task::spawn_blocking(move || plan_books(&planner, &hoga, day, &wanted)).await.map_err(|e| format!("호가 읽기 준비가 멈췄습니다: {e}"))?;
+            if !plan.needs_query() {
+                return Ok(plan.read());
+            }
             let permit = store.acquire_permit().await.map_err(|e| format!("호가 조회 허가를 얻지 못했습니다: {e}"))?;
             tokio::task::spawn_blocking(move || {
-                let reads = read_books(&store, &hoga, day, &wanted);
+                let reads = plan.read();
                 drop(permit);
                 reads
             })

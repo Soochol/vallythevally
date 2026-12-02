@@ -7,7 +7,7 @@ use futures::future::BoxFuture;
 
 use super::entry_context::{BROKER_SERIES_PER_REQUEST, entry_contexts};
 use super::entry_context_tests::{executions, fill, fresh_store, rising, rising_edition, screener, stored_rows, weekdays_ending};
-use super::entry_intraday::{BookLine, BookRead, CollectedDay, DayValues, IntradayFeed, Minute, MinuteRead, ProgramPoint, Series, index_change_pct, program_at, read_books, read_minute_day, up_to_entry, volume_before};
+use super::entry_intraday::{BookLine, BookRead, CollectedDay, DayValues, IntradayFeed, Minute, MinuteRead, ProgramPoint, Series, index_change_pct, plan_books, program_at, read_minute_day, up_to_entry, volume_before};
 use super::history::StoredExecutions;
 use crate::api::{self, EntryContextState, EntrySource, OrderSide, TradingExecutionDay};
 use crate::screener::memory::Edition;
@@ -320,7 +320,7 @@ fn the_book_is_the_last_collected_line_received_before_the_fill_second() {
 
     let samsung = StockCode::parse("005930").unwrap();
     let wanted = [(samsung, at(9, 0, 50)), (samsung, at(9, 3, 0)), (samsung, at(8, 59, 0)), (StockCode::parse("000660").unwrap(), at(9, 3, 0)), (samsung, at(9, 2, 10)), (samsung, at(9, 20, 0))];
-    let reads = read_books(&store, dir.path(), day, &wanted);
+    let reads = plan_books(&store, dir.path(), day, &wanted).read();
     let BookRead::Found(BookLine { recv_ms, asks, bids, ask_total, bid_total }) = &reads[0] else { panic!("{:?}", reads[0]) };
     assert_eq!(*recv_ms, at(9, 0, 10), "체결 초에 받은 호가는 체결 직전이 아니다");
     assert_eq!(asks[0][0], 71_000, "같은 시각에 받은 줄이 여럿이면 파일에 나중에 쓰인 줄이다");
@@ -331,11 +331,35 @@ fn the_book_is_the_last_collected_line_received_before_the_fill_second() {
     assert_eq!(reads[3], BookRead::SymbolNotCollected);
     assert_eq!(reads[4], BookRead::CollectionGap, "직전 호가와 체결 사이에 수집이 끊겼으면 그 호가를 쓰지 않는다");
     assert_eq!(reads[5], BookRead::CollectionGap, "수집이 끝난 뒤의 체결도 쓰지 않는다");
-    assert_eq!(read_books(&store, dir.path(), day.add_days(1), &wanted[..1]), vec![BookRead::DayNotCollected]);
+    assert_eq!(plan_books(&store, dir.path(), day.add_days(1), &wanted[..1]).read(), vec![BookRead::DayNotCollected]);
     let broken = dir.path().join("store").join("20261124");
     std::fs::create_dir_all(&broken).unwrap();
     std::fs::write(broken.join("complete.json"), "{not json").unwrap();
-    assert_eq!(read_books(&store, dir.path(), day.add_days(1), &wanted[..1]), vec![BookRead::Unreadable], "날짜 하나가 깨져도 오류로 전체를 멈추지 않는다");
+    assert_eq!(plan_books(&store, dir.path(), day.add_days(1), &wanted[..1]).read(), vec![BookRead::Unreadable], "날짜 하나가 깨져도 오류로 전체를 멈추지 않는다");
+}
+
+#[test]
+fn a_collected_stock_without_a_book_line_is_a_gap_only_when_collection_broke_before_the_fill() {
+    let dir = tempfile::tempdir().unwrap();
+    let day = KstDate::new(2026, 11, 25).unwrap();
+    let at = |h: u32, m: u32| crate::clock::kst(day, h, m, 0).unix() * 1000;
+    let folder = dir.path().join("store").join("20261125");
+    std::fs::create_dir_all(&folder).unwrap();
+    let stock_json = |code: &str, key: &str, gaps: serde_json::Value| serde_json::json!({"code": code, "key": key, "registered": true, "received": true, "gaps": gaps, "handoff": null});
+    let stocks = [
+        stock_json("005930", "collect-01", serde_json::json!([{"from_ms": at(9, 1), "to_ms": at(9, 2)}])),
+        stock_json("000660", "collect-01", serde_json::json!([])),
+        stock_json("035720", "collect-02", serde_json::json!([])),
+    ];
+    let complete = serde_json::json!({"format_version": 1, "raw_files": {"collect-01/1530-000.jsonl.zst": 10}, "stocks": stocks});
+    std::fs::write(folder.join("complete.json"), complete.to_string()).unwrap();
+    let store = crate::collected_store::CollectedStore::new();
+    let code = |c: &str| StockCode::parse(c).unwrap();
+    let wanted = [(code("005930"), at(9, 5)), (code("000660"), at(9, 5)), (code("035720"), at(9, 5)), (code("068270"), at(9, 5))];
+    let plan = plan_books(&store, dir.path(), day, &wanted);
+    assert!(!plan.needs_query(), "호가 파일이 하나도 없으면 조회 허가도 연결도 쓰지 않는다");
+    assert_eq!(plan.read(), vec![BookRead::CollectionGap, BookRead::NoLineBefore, BookRead::CollectionGap, BookRead::SymbolNotCollected]);
+    assert!(!plan_books(&store, dir.path(), day, &[]).needs_query());
 }
 
 #[tokio::test]
@@ -386,6 +410,36 @@ async fn an_unreadable_book_day_is_not_kept() {
     let (_dir, db, store) = fresh_store().await;
     let result = entry_contexts(&store, &edition, &feed, executions(day, 11_500), day.add_days(10)).await.unwrap();
     assert_eq!(result.items[0].book.state, EntryContextState::BeforeCollection);
+    assert!(stored_rows(&db).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_book_reply_shorter_than_the_question_is_not_kept() {
+    struct ShortBooks;
+    impl IntradayFeed for ShortBooks {
+        fn collected_minutes<'a>(&'a self, day: KstDate, wanted: &'a HashSet<Series>, read: MinuteRead) -> BoxFuture<'a, Result<CollectedDay, String>> {
+            NoMinutes.collected_minutes(day, wanted, read)
+        }
+
+        fn books<'a>(&'a self, _day: KstDate, _wanted: &'a [(StockCode, i64)]) -> BoxFuture<'a, Result<Vec<BookRead>, String>> {
+            async { Ok(Vec::new()) }.boxed()
+        }
+
+        fn broker_minutes(&self, series: Series, day: KstDate, from: KstDate) -> BoxFuture<'_, Result<BTreeMap<KstDate, Vec<Minute>>, String>> {
+            NoMinutes.broker_minutes(series, day, from)
+        }
+
+        fn program(&self, code: StockCode, day: KstDate) -> BoxFuture<'_, Result<Option<Vec<ProgramPoint>>, String>> {
+            NoMinutes.program(code, day)
+        }
+    }
+    let (_edir, edition, days) = rising_edition(151);
+    let day = days[150];
+    let (_dir, db, store) = fresh_store().await;
+    let result = entry_contexts(&store, &edition, &ShortBooks, executions(day, 11_500), day.add_days(10)).await.unwrap();
+    let item = &result.items[0];
+    assert_eq!(item.book.state, EntryContextState::BeforeCollection);
+    assert_ne!(item.intraday.state, EntryContextState::InsufficientHistory, "호가 답이 모자란 것을 시각을 못 읽은 진입으로 다루지 않는다");
     assert!(stored_rows(&db).await.is_empty());
 }
 

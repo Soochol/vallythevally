@@ -520,8 +520,16 @@ struct EntryBookRead {
     before_ms: i64,
 }
 
+fn entry_instant(entry: &Entry) -> Option<(StockCode, u32)> {
+    StockCode::parse(&entry.code).ok().zip(parse_fill_time(&entry.time).map(|tod| tod.secs()))
+}
+
+fn entry_before_ms(day: KstDate, secs: u32) -> i64 {
+    kst(day, 0, 0, 0).unix() * 1000 + i64::from(secs) * 1000
+}
+
 async fn fill_entry(feed: &dyn IntradayFeed, edition: &Edition, entry: &Entry, measured: &mut Measured, minutes: &DayMinutes, book: Option<EntryBookRead>, settling: bool) -> Result<bool, String> {
-    let Some((code, secs, book)) = StockCode::parse(&entry.code).ok().zip(parse_fill_time(&entry.time).map(|tod| tod.secs())).zip(book).map(|((code, secs), book)| (code, secs, book)) else {
+    let Some((code, secs)) = entry_instant(entry) else {
         let missing = EntryContextState::InsufficientHistory;
         measured.intraday = unfilled_intraday(missing);
         measured.flow = unfilled_flow(missing);
@@ -559,6 +567,7 @@ async fn fill_entry(feed: &dyn IntradayFeed, edition: &Edition, entry: &Entry, m
         },
         None => EntryContextState::BeforeCollection,
     };
+    let book = book.unwrap_or(EntryBookRead { read: BookRead::Unreadable, before_ms: entry_before_ms(entry.day, secs) });
     let book_unreadable = book.read == BookRead::Unreadable;
     measured.book = book_of(book.read, book.before_ms);
     let unsettled = |state: EntryContextState| settling && state == EntryContextState::BeforeCollection;
@@ -614,17 +623,16 @@ fn book_of(read: BookRead, before_ms: i64) -> EntryBook {
 }
 
 async fn read_day_books(feed: &dyn IntradayFeed, day: KstDate, entries: &[Entry], fresh: &[(usize, Measured, bool)], slots: &[usize]) -> Result<HashMap<usize, EntryBookRead>, String> {
-    let day_start_ms = kst(day, 0, 0, 0).unix() * 1000;
-    let asked: Vec<(usize, StockCode, i64)> = slots
-        .iter()
-        .filter_map(|&slot| {
-            let entry = &entries[fresh[slot].0];
-            let (code, tod) = StockCode::parse(&entry.code).ok().zip(parse_fill_time(&entry.time))?;
-            Some((slot, code, day_start_ms + i64::from(tod.secs()) * 1000))
-        })
-        .collect();
+    let asked: Vec<(usize, StockCode, i64)> = slots.iter().filter_map(|&slot| entry_instant(&entries[fresh[slot].0]).map(|(code, secs)| (slot, code, entry_before_ms(day, secs)))).collect();
+    if asked.is_empty() {
+        return Ok(HashMap::new());
+    }
     let wanted: Vec<(StockCode, i64)> = asked.iter().map(|&(_, code, before)| (code, before)).collect();
     let reads = feed.books(day, &wanted).await?;
+    if reads.len() != asked.len() {
+        tracing::warn!(%day, asked = asked.len(), read = reads.len(), "진입 호가 읽기 결과 수가 요청과 달라 그날 호가를 비웁니다");
+        return Ok(HashMap::new());
+    }
     Ok(asked.into_iter().zip(reads).map(|((slot, _, before_ms), read)| (slot, EntryBookRead { read, before_ms })).collect())
 }
 
