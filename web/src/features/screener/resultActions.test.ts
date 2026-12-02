@@ -67,11 +67,11 @@ test("연동 색이 켜진 스크리너 창은 그 색의 차트로 결과를 �
   const query = client();
   query.setQueryData(["symbol", "000660"], symbol("000660"));
   const screener = useLayoutStore.getState().layout.windows.find((w) => w.kind === "screener")!.id;
-  useLayoutStore.getState().setLink(screener, "a");
+  useLayoutStore.getState().setLink(screener, "a", CELL);
   await openResult(query, "000660", screener);
   expect(cell().symbol).toBe("005930");
   expect(useSelectionStore.getState().toast).toBeNull();
-  useLayoutStore.getState().setLink(CELL, "a");
+  useLayoutStore.getState().setLink(CELL, "a", CELL);
   await openResult(query, "000660", screener);
   expect(cell()).toMatchObject({ symbol: "000660", period: "W" });
 });
@@ -91,7 +91,7 @@ test("차트 없는 연동 색에서 종목 정보를 기다리는 동안 다른
   vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((done) => { resolve = done; })));
   const screener = useLayoutStore.getState().layout.windows.find((w) => w.kind === "screener")!.id;
   useLayoutStore.getState().openWindow("program", undefined, { link: "c" });
-  useLayoutStore.getState().setLink(screener, "c");
+  useLayoutStore.getState().setLink(screener, "c", CELL);
   useLayoutStore.getState().sendSymbol(screener, CELL, { code: "005930" });
   expect(useLayoutStore.getState().groupSymbols.c).toBe("005930");
 

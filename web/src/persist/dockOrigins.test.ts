@@ -83,7 +83,7 @@ test("설정·종목·연동·이름 변경과 모드 왕복 뒤에도 최신 �
   state().setPeriod(chart, "W");
   state().setStyle(chart, "line");
   state().setSymbol(chart, { code: "005930" });
-  state().setLink(id, "b");
+  state().setLink(id, "b", chart);
   useUiStore.getState().setLayoutMode("canvas");
   useUiStore.getState().setLayoutMode("dock");
   const snapshot = structuredClone(state().layout);
