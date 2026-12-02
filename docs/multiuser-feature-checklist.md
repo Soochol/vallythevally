@@ -55,7 +55,7 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 | 종목 일 요약·시세 정보 | `GET /api/symbols/{code}/day-summary` | SR `day-summary`(운영자 키) | 연결됨 (웹 공개 모드는 REST 주기 조회) |
 | 펀더멘털(시세 정보 창) | `GET /api/symbols/{code}/fundamentals` | SR `fundamentals`(운영자 키) | 연결됨 (웹 공개 모드는 REST 주기 조회) |
 | VI 상태·VI 예상가 | ws `vi_snapshot`·`vi_update`·`vi_expected_snapshot` | SR `/api/market-overview/vi`(카드만, 오늘 관측일) | 부분 (종목별 실시간 VI 없음) |
-| 종목 정보·시세 REST | `GET /api/quotes?symbols=` | SR `/api/quotes`(공용 스냅샷 먼저, 없으면 운영자 키) | 부분 (서버만, 웹 공개 모드는 시세 요청을 하지 않음) |
+| 종목 정보·시세 REST | `GET /api/quotes?symbols=` | SR `/api/quotes`(공용 스냅샷 먼저, 운영자 키 있으면 나머지를 키움, 없으면 스냅샷만) | 연결됨 |
 
 ## 4. 체결(`features/trades`, `tape-matrix`, `whale`)
 
@@ -84,7 +84,7 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 | 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
 |---|---|---|---|
 | 관심종목 목록 저장 | `GET/PUT /api/watchlists` | DOC `watchlists` | 연결됨 (공개 모드 웹 어댑터, 문서가 비면 빈 "기본" 목록) |
-| 관심종목 실시간 시세 | ws `watch`, `quotes`, `watch_limited` | 없음(허브에 시세 채널 프레임 형식은 있으나 웹 라우팅 없음, 확인 필요) | 빈 칸 |
+| 관심종목 실시간 시세 | ws `watch`, `quotes`, `watch_limited` | 웹 공개 모드는 SR `/api/quotes` 5초 주기 조회(`restWatchRoute`), 허브 시세 채널 라우팅은 없음 | 부분 (REST 주기 조회) |
 | 관심종목 프로그램·고래 열 | `GET /api/watch/micro` | SR `watch/micro`(수집 저장소) | 연결됨 (웹 공개 모드에서 엶) |
 | 종목 검색 | `GET /api/symbols?q=` | SR `/api/symbols` | 연결됨 |
 | 종목 정보 | `GET /api/symbols/{code}` | SR `/api/symbols/{code}` | 연결됨 |

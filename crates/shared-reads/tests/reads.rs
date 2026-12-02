@@ -211,7 +211,7 @@ async fn market_overview_cards_come_from_the_board_and_a_missing_card_is_not_pre
 #[tokio::test]
 async fn only_the_shared_read_routes_exist() {
     let h = Harness::start();
-    for path in ["/api/symbols/005930/fundamentals", "/api/symbols/005930/financials", "/api/screener/status", "/api/etf/funds", "/api/heatmap/board", "/api/bars?symbol=005930&period=1m", "/api/bars/jump?symbol=005930&period=D&date=20261105", "/api/quotes?symbols=005930", "/api/symbols/005930/order-book", "/api/symbols/005930/trades", "/api/kiwoom-themes"] {
+    for path in ["/api/symbols/005930/fundamentals", "/api/symbols/005930/financials", "/api/screener/status", "/api/etf/funds", "/api/heatmap/board", "/api/bars?symbol=005930&period=1m", "/api/bars/jump?symbol=005930&period=D&date=20261105", "/api/symbols/005930/order-book", "/api/symbols/005930/trades", "/api/kiwoom-themes"] {
         assert_eq!(h.get(path).await.0, 404, "{path}");
     }
 }
@@ -1152,4 +1152,19 @@ async fn keyless_users_read_the_hoga_store_and_the_hoga_archive() {
     assert_eq!((status, archived["venueScope"].as_str()), (200, Some("krx_archive")), "{archived}");
     assert_eq!(archived["snapshots"][0]["buys"][0]["qty"], 420);
     assert_eq!(h.get("/api/book-replay/access").await.1["available"], true);
+}
+
+#[tokio::test]
+async fn keyless_users_get_watchlist_quotes_from_the_shared_snapshot_only() {
+    let h = Harness::start();
+    write_symbols(h.shared());
+    let now = clock().now().unix();
+    let body = server::shared_data::SnapshotBody { closing: false, requested: 1, missing: 0, stocks: vec![snapshot_row("005930", 71000, 70000)], indices: Vec::new() };
+    let fresh = Header::new(DataKind::SnapshotCombined, KstDate::parse_yyyymmdd(DAY).unwrap(), now, now, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
+    write_snapshot_at(data_path(h.shared(), DataKind::SnapshotCombined, DAY, "json"), fresh, body).unwrap();
+    h.refresh().await;
+    let (status, quotes) = h.get("/api/quotes?symbols=005930,000660").await;
+    assert_eq!(status, 200, "{quotes}");
+    assert_eq!(quotes.as_array().unwrap().iter().map(|quote| (quote["symbol"].as_str().unwrap().to_owned(), quote["price"].as_f64())).collect::<Vec<_>>(), vec![("005930".to_owned(), Some(71000.0))]);
+    assert_eq!(h.get("/api/quotes?symbols=000660").await, (200, json!([])));
 }

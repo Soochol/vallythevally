@@ -29,11 +29,8 @@ test("합친 현재가 조회는 페이지 결과를 요청 순서대로 이어 
   expect((await fetchQuotes(symbols, "combined")).map((q) => q.symbol)).toEqual(symbols);
 });
 
-test("공개 모드에서는 현재가 페이지가 없고 서버에 묻지 않는다", async () => {
-  const fetchMock = vi.fn();
-  vi.stubGlobal("fetch", fetchMock);
+test("공개 모드에서도 현재가를 공개 리스너의 /api/quotes에 묻는다", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(JSON.stringify(askedSymbols(url).map(quoteOf)), { status: 200 })));
   useServerModeStore.setState({ kind: "public" });
-  expect(fetchQuotePages(codes(3), "krx")).toEqual([]);
-  expect(await fetchQuotes(codes(3), "krx")).toEqual([]);
-  expect(fetchMock).not.toHaveBeenCalled();
+  expect((await fetchQuotes(codes(3), "krx")).map((q) => q.symbol)).toEqual(codes(3));
 });

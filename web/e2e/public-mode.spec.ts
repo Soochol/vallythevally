@@ -12,7 +12,7 @@ const landing = (page: Page) => page.getByTestId("landing");
 const pathOf = (request: { url(): string }) => new URL(request.url()).pathname;
 
 function listenerOnlyForbidden(scenario: Scenario) {
-  const forbidden = scenario.requests.map(pathOf).filter((p) => p === "/api/quotes" || p.startsWith("/api/system/") || p.startsWith("/api/account") || p.startsWith("/api/trading/") || p.startsWith("/api/accumulate"));
+  const forbidden = scenario.requests.map(pathOf).filter((p) => p.startsWith("/api/system/") || p.startsWith("/api/account") || p.startsWith("/api/trading/") || p.startsWith("/api/accumulate"));
   expect(forbidden).toEqual([]);
   expect(scenario.live.opened).toBe(0);
 }
@@ -132,5 +132,19 @@ test("차트·호가·체결 창은 /api/ws 없이 REST를 되풀이해 읽고 �
   await expect(page.getByTestId("trade-row")).toHaveCount(2);
   await expect(page.getByTestId("book-window")).toContainText("70,500");
   expect(scenario.requests.map(pathOf).filter((p) => p === "/api/symbols/005930/trades").length).toBeGreaterThan(1);
+  listenerOnlyForbidden(scenario);
+});
+
+test("관심종목 현재가는 /api/ws 없이 /api/quotes를 되풀이해 읽어 바뀐다", async ({ page, scenario }) => {
+  scenario.publicMode.enable(SESSION);
+  scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: ["005930"] }] });
+  let price = 50_000;
+  scenario.on((url) => url.pathname === "/api/quotes", () => ({ body: [{ symbol: "005930", price, change: price - 51_000, changeRate: ((price - 51_000) / 51_000) * 100, volume: 1_300_000, t: 1794186000, source: "realtime", venue: "combined" }] }));
+  await page.goto("/");
+  const row = page.getByRole("complementary", { name: "관심종목" }).locator('li[data-code="005930"]');
+  await expect(row).toContainText("50,000");
+  price = 51_500;
+  await expect(row).toContainText("51,500");
+  expect(scenario.requests.map(pathOf).filter((p) => p === "/api/quotes").length).toBeGreaterThan(1);
   listenerOnlyForbidden(scenario);
 });

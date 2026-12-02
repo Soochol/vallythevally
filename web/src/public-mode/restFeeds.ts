@@ -7,7 +7,11 @@ import type { SubErrorCode } from "../api/generated/SubErrorCode";
 import type { TradeTape } from "../api/generated/TradeTape";
 import type { SeriesKey } from "../api/bars";
 import { ApiRequestError, getJson } from "../api/http";
-import type { FeedEvent, FeedRequest, SubEvent } from "../api/socket";
+import type { FeedEvent, FeedRequest, QuoteEvent, SubEvent, WatchRoute } from "../api/socket";
+import type { Quote } from "../api/generated/Quote";
+import type { SymbolCode } from "../api/generated/SymbolCode";
+import type { Venue } from "../api/generated/Venue";
+import { QUOTES_MAX_SYMBOLS } from "../api/userData";
 import { tradeHistoryPath } from "../features/trades/useTradeTape";
 import { isDayPeriod, UNSEQUENCED_HUB_BAR, type BarRoute, type FeedRoute } from "../feed/legacy";
 import { kstDayStart, kstIsoDate } from "../lib/kst";
@@ -21,6 +25,7 @@ export const PUBLIC_TRADES_POLL_MS = 3_000;
 const PUBLIC_BOOK_POLL_MS = 5_000;
 const PUBLIC_PROGRAM_POLL_MS = 10_000;
 const PUBLIC_BROKERS_POLL_MS = 5_000;
+export const PUBLIC_QUOTES_POLL_MS = 5_000;
 
 export interface PollDeps {
   readonly set: (run: () => void, delayMs: number) => unknown;
@@ -273,5 +278,30 @@ export function feedRouteWithFallback(first: FeedRoute | null, fallback: FeedRou
   return {
     handles: () => true,
     subscribe: (request, sub, handler) => (first?.handles(request) ? first : fallback).subscribe(request, sub, handler),
+  };
+}
+
+export function restWatchRoute(deps: PollDeps = browserPollDeps): WatchRoute {
+  let stops: (() => void)[] = [];
+  let watched = "";
+  return {
+    watch: (symbols, venue, emit) => {
+      const key = `${venue}|${symbols.join(",")}`;
+      if (key === watched) return;
+      watched = key;
+      for (const stop of stops) stop();
+      stops = [];
+      for (let at = 0; at < symbols.length; at += QUOTES_MAX_SYMBOLS) stops.push(startRestPoll(deps, quotesSpec(symbols.slice(at, at + QUOTES_MAX_SYMBOLS), venue, emit)));
+    },
+  };
+}
+
+function quotesSpec(symbols: readonly SymbolCode[], venue: Venue, emit: (event: QuoteEvent) => void): PollSpec<Quote[]> {
+  const path = `/api/quotes?symbols=${symbols.map(encodeURIComponent).join(",")}&venue=${venue}`;
+  return {
+    path: () => path,
+    intervalMs: PUBLIC_QUOTES_POLL_MS,
+    receive: (quotes) => emit({ type: "quotes", venue, quotes }),
+    stop: () => {},
   };
 }

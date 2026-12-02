@@ -82,6 +82,7 @@ pub struct Reads {
     screener: Option<Arc<Screener>>,
     etf: Option<Arc<EtfReads>>,
     market: Option<Arc<MarketReads>>,
+    quotes: Arc<MarketReads>,
     collected: Arc<CollectedReads>,
     shared_dir: PathBuf,
     quote_minutes: server::quote_minutes::QuoteCache,
@@ -169,11 +170,12 @@ impl Reads {
             _ => None,
         };
         let market = market.map(|market| Arc::new(MarketReads::new(market, shared.clone(), symbols.clone(), clock.clone())));
+        let quotes = market.clone().unwrap_or_else(|| Arc::new(MarketReads::new(OperatorMarket::SnapshotOnly, shared.clone(), symbols.clone(), clock.clone())));
         let paths = CollectorPaths::new(config.hoga_dir.clone(), Some(config.shared_dir.clone())).with_archive(config.archive_dir.clone());
         let collected = Arc::new(CollectedReads::new(paths, market.as_deref(), shared.clone(), symbols.clone(), screener.clone(), clock.clone()));
         let overview = MarketOverview::default();
         overview.set_financial_db_path(config.financial_db.clone());
-        Ok(Arc::new(Reads { shared, symbols, loaded_symbols: Mutex::new(None), financials, catalog, screener, etf, market, collected, shared_dir: config.shared_dir.clone(), quote_minutes: server::quote_minutes::QuoteCache::default(), clock, overview, overview_snapshots: MemorySnapshots::default() }))
+        Ok(Arc::new(Reads { shared, symbols, loaded_symbols: Mutex::new(None), financials, catalog, screener, etf, market, quotes, collected, shared_dir: config.shared_dir.clone(), quote_minutes: server::quote_minutes::QuoteCache::default(), clock, overview, overview_snapshots: MemorySnapshots::default() }))
     }
 
     pub fn start(self: &Arc<Self>, config: &ReadsConfig) -> tokio::task::JoinHandle<()> {
@@ -281,7 +283,8 @@ impl Reads {
             .route("/api/market-overview/pro", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_pro(r.as_ref(), &q).await }))
             .route("/api/market-overview/flow/intraday", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_intraday_flow(r.as_ref(), &q).await }))
             .with_state(self.clone())
-            .merge(self.collected.routes().with_state(self.collected.clone()));
+            .merge(self.collected.routes().with_state(self.collected.clone()))
+            .merge(Router::new().route("/api/quotes", get(|State(m): State<Arc<MarketReads>>, Query(q): Query<HashMap<String, String>>| async move { m.shown(|reads| reads.quotes(&q)).await })).with_state(self.quotes.clone()));
         if let Some(screener) = &self.screener {
             router = router.merge(
                 Router::new()
@@ -295,7 +298,6 @@ impl Reads {
                 Router::new()
                     .route("/api/bars", get(|State(m): State<Arc<MarketReads>>, Query(q): Query<HashMap<String, String>>| async move { m.shown(|reads| reads.bars_page(&q)).await }))
                     .route("/api/bars/jump", get(|State(m): State<Arc<MarketReads>>, Query(q): Query<HashMap<String, String>>| async move { m.shown(|reads| reads.jump_bars_page(&q)).await }))
-                    .route("/api/quotes", get(|State(m): State<Arc<MarketReads>>, Query(q): Query<HashMap<String, String>>| async move { m.shown(|reads| reads.quotes(&q)).await }))
                     .route("/api/symbols/{code}/day-summary", get(|State(m): State<Arc<MarketReads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { m.shown(|reads| reads.day_summary(&code, &q)).await }))
                     .route("/api/symbols/{code}/fundamentals", get(|State(m): State<Arc<MarketReads>>, Path(code): Path<String>| async move { m.shown(|reads| reads.fundamentals(&code)).await }))
                     .route("/api/symbols/{code}/order-book", get(|State(m): State<Arc<MarketReads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { m.shown(|reads| reads.order_book(&code, &q)).await }))
