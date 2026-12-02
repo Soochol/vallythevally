@@ -3,7 +3,7 @@ import { windowId, type WindowId } from "../layout/kinds";
 type TouchListener = (id: WindowId) => void;
 
 let lastClicked: WindowId | null = null;
-const mountedWatchWindows = new Set<WindowId>();
+const mountedListWindows = new Set<WindowId>();
 const touchListeners = new Set<TouchListener>();
 
 interface WindowHostElement {
@@ -56,18 +56,18 @@ export function clearActiveWindow() {
   lastClicked = null;
 }
 
-export function registerWatchWindow(id: WindowId): () => void {
-  mountedWatchWindows.add(id);
+export function registerListWindow(id: WindowId): () => void {
+  mountedListWindows.add(id);
   return () => {
-    mountedWatchWindows.delete(id);
+    mountedListWindows.delete(id);
   };
 }
 
-export function activeWatchWindow(): WindowId | null {
-  return lastClicked !== null && mountedWatchWindows.has(lastClicked) ? lastClicked : null;
+export function activeListWindow(): WindowId | null {
+  return lastClicked !== null && mountedListWindows.has(lastClicked) ? lastClicked : null;
 }
 
 export function resetActiveWindow() {
   lastClicked = null;
-  mountedWatchWindows.clear();
+  mountedListWindows.clear();
 }

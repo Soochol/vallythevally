@@ -4,6 +4,7 @@ import { type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import {
+  rowExists,
   rowKey,
   type WatchRowRef,
   isMicroWatchColumn,
@@ -12,6 +13,7 @@ import {
   MAX_WATCHLISTS,
   nameProblem,
   nextListName,
+  ungrouped,
   WATCH_COLUMN_LABEL,
   WATCH_COLUMNS,
   type WatchColumn,
@@ -34,7 +36,7 @@ import { columnTemplate, fitColumnsAt, type WatchVariant } from "./columns";
 import { GroupHead, UngroupedHead } from "./GroupHead";
 import { type GroupNaming, startGroup } from "./groupActions";
 import { WatchColumnPicker } from "./WatchColumnPicker";
-import { WatchRow } from "./WatchRow";
+import { WatchRow, WatchRowMenu, type WatchRowMenuState } from "./WatchRow";
 import { type NewGroupSlotOver, type NewGroupSlotProps, useWatchDrag } from "./useWatchDrag";
 import { createActiveRowStore, createRowPreviewStore, createRowSelectionStore, syncWatchActiveRows, useWatchKeys, watchActiveTarget } from "./watchKeys";
 import {
@@ -281,6 +283,42 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
   const localScroller = useRef<HTMLDivElement>(null);
   const scroller = scrollerRef ?? localScroller;
   const [focusRow, setFocusRow] = useState<WatchRowRef | null>(null);
+  const [menu, setMenu] = useState<WatchRowMenuState | null>(null);
+  const menuFocusRef = useRef<HTMLElement | null>(null);
+  const pendingMenuCloseRef = useRef<WatchRowRef | null>(null);
+  useEffect(() => {
+    if (menu && menu.kind !== "addGroup" && !rowExists(list, menu.row)) setMenu(null);
+  }, [list, menu]);
+  useEffect(() => {
+    if (menu !== null || pendingMenuCloseRef.current === null) return;
+    const closingRow = pendingMenuCloseRef.current;
+    pendingMenuCloseRef.current = null;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body && active !== scroller.current) return;
+    const isExpandedRow = (row: WatchRowRef) => rowExists(list, row) && (row.groupId === null || !collapsed.includes(row.groupId));
+    if (isExpandedRow(closingRow)) {
+      setFocusRow(closingRow);
+      return;
+    }
+    const visibleGroup = list.groups.find((g) => !collapsed.includes(g.id) && g.symbols.includes(closingRow.code));
+    if (visibleGroup) {
+      setFocusRow({ code: closingRow.code, groupId: visibleGroup.id });
+    } else if (ungrouped(list).includes(closingRow.code)) {
+      setFocusRow({ code: closingRow.code, groupId: null });
+    } else {
+      const first = scroller.current?.querySelector<HTMLElement>("[data-main]");
+      (first ?? scroller.current)?.focus({ preventScroll: true });
+    }
+  }, [menu, list, collapsed, scroller]);
+  const openRowMenu = useCallback((row: WatchRowRef, name: string, x: number, y: number, trigger: HTMLElement | null) => {
+    pendingMenuCloseRef.current = null;
+    menuFocusRef.current = trigger;
+    setMenu({ row, name, kind: "actions", x, y });
+  }, []);
+  const closeRowMenu = useCallback((restoreFocus: boolean) => {
+    pendingMenuCloseRef.current = restoreFocus && menu ? menu.row : null;
+    setMenu(null);
+  }, [menu]);
   const preview = useMemo(() => createRowPreviewStore(), []);
   const selection = useMemo(() => createRowSelectionStore(), []);
   const activePreview = variant === "desktop" ? preview : null;
@@ -410,7 +448,6 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
           code={code}
           groupId={sectionId}
           index={i}
-          last={i === section.symbols.length - 1}
           columns={columns}
           template={template}
           variant={variant}
@@ -418,12 +455,13 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
           activeRow={activeRow}
           selection={selection}
           editing={editing}
+          menuOpen={menu !== null && menu.row.code === code && menu.row.groupId === sectionId}
           swipeOpen={swipedRow === key}
           onSwipeOpen={setSwipedRow}
           dropBefore={drag.isRowDropBefore(sectionId, code)}
           dragging={drag.dragged !== null && drag.dragged.code === code && drag.dragged.groupId === sectionId}
           onMoved={setFocusRow}
-          onNaming={onNaming}
+          onOpenMenu={openRowMenu}
           drag={drag.rowDrag}
         />
       );
@@ -464,6 +502,7 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
         )}
         <div
           ref={scroller}
+          tabIndex={-1}
           role={grouped ? "group" : undefined}
           aria-label={grouped ? list.name : undefined}
           className={scrollClass}
@@ -512,6 +551,29 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
           {drag.newGroupSlot && <NewGroupSlot {...drag.newGroupSlot} />}
         </div>
       </div>
+      {menu && (
+        <WatchRowMenu
+          list={list}
+          menu={menu}
+          variant={variant}
+          sender={sender}
+          selection={selection}
+          root={scroller}
+          focusTarget={menuFocusRef}
+          onMoved={setFocusRow}
+          onNaming={onNaming}
+          onChangeKind={(kind) => setMenu((current) => {
+            if (!current) return null;
+            if (kind === "actions" && !rowExists(list, current.row)) {
+              const fallbackGroup = list.groups.find((g) => g.symbols.includes(current.row.code));
+              const nextRow: WatchRowRef = { code: current.row.code, groupId: fallbackGroup ? fallbackGroup.id : null };
+              return rowExists(list, nextRow) ? { ...current, row: nextRow, kind } : null;
+            }
+            return { ...current, kind };
+          })}
+          onClose={closeRowMenu}
+        />
+      )}
     </>
   );
 }

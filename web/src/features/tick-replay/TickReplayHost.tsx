@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { useLocation } from "react-router";
 import { useBookReplayAvailable } from "../../api/bookReplay";
 import { isTypingTarget } from "../../lib/typingTarget";
-import { activeWatchWindow } from "../../stores/activeWindow";
+import { activeListWindow } from "../../stores/activeWindow";
 import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import {
@@ -60,7 +60,7 @@ function handleSharedReplayPrefKey(event: KeyboardEvent): boolean {
     return true;
   }
   if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-    if (activeWatchWindow() !== null || isInteractiveTarget(event.target, ARROW_INTERACTIVE_SELECTOR)) return true;
+    if (activeListWindow() !== null || isInteractiveTarget(event.target, ARROW_INTERACTIVE_SELECTOR)) return true;
     event.preventDefault();
     useTickReplayStore.getState().stepPlaybackSpeed(event.key === "ArrowUp" ? 1 : -1);
     return true;

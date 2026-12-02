@@ -1,0 +1,153 @@
+import type { LinkColor } from "../api/generated/LinkColor";
+import type { SymbolCode } from "../api/generated/SymbolCode";
+import { LINK_COLORS } from "../api/linkColors";
+import { WINDOW_KINDS, type WindowId, type WindowKind } from "../layout/kinds";
+import { isIndexCode } from "../lib/symbol";
+import { readGroupSymbols, type GroupSymbols } from "../persist/groupSymbols";
+import { activeWindowId } from "./activeWindow";
+import type {
+  BrokersWindowState,
+  ChartWindowState,
+  EditableLayout,
+  OrderWindowState,
+  PinnableWindowState,
+  WindowState,
+} from "./layout";
+
+export const DEFAULT_LINK_COLOR: LinkColor = "a";
+
+const PINNABLE: ReadonlySet<WindowKind> = new Set<WindowKind>(["trades", "book", "program", "brokers", "order", "premarket"]);
+
+export const isChartWindow = (w: WindowState): w is ChartWindowState => w.kind === "chart";
+
+export const chartWindows = (layout: EditableLayout): ChartWindowState[] => layout.windows.filter(isChartWindow);
+
+export const chartWindow = (layout: EditableLayout, id: WindowId): ChartWindowState =>
+  chartWindows(layout).find((w) => w.id === id) ?? chartWindows(layout)[0]!;
+
+export const chartNumber = (layout: EditableLayout, id: WindowId): number => chartWindows(layout).findIndex((w) => w.id === id) + 1;
+
+export function chartWithSymbol(chart: ChartWindowState, symbol: SymbolCode): ChartWindowState {
+  return chart.symbol === symbol ? chart : { ...chart, symbol };
+}
+
+export const linkLabel = (link: LinkColor): string => link.toUpperCase();
+
+export const linkedWindowCount = (windows: readonly WindowState[], link: LinkColor, except: WindowId): number =>
+  windows.filter((w) => w.link === link && w.id !== except).length;
+
+const senderLink = (layout: EditableLayout, sender: WindowId | null): LinkColor | null =>
+  sender === null ? null : (layout.windows.find((w) => w.id === sender)?.link ?? null);
+
+export const isPinnableWindow = (w: WindowState): w is PinnableWindowState | BrokersWindowState | OrderWindowState => PINNABLE.has(w.kind);
+
+export const isFollowsWindow = (w: WindowState): boolean => WINDOW_KINDS[w.kind].link === "follows";
+
+export function isWindowLocked(w: WindowState, lockedWindows: readonly WindowId[]): boolean {
+  return isFollowsWindow(w) && (lockedWindows.includes(w.id) || (isPinnableWindow(w) && w.symbol !== undefined));
+}
+
+export function watchedSymbol(
+  layout: EditableLayout,
+  sender: WindowId | null,
+  activeCell: WindowId,
+  groupSymbols: GroupSymbols,
+): SymbolCode | null {
+  const link = senderLink(layout, sender);
+  if (link === null) return chartWindow(layout, activeCell).symbol;
+  return groupSymbols[link] ?? chartWindows(layout).find((w) => w.link === link)?.symbol ?? null;
+}
+
+export function linkedWindowSymbol(
+  layout: EditableLayout,
+  id: WindowId,
+  activeCell: WindowId,
+  groupSymbols: GroupSymbols,
+): SymbolCode | null {
+  const window = layout.windows.find((w) => w.id === id);
+  if (window && isChartWindow(window)) return window.symbol;
+  return (window && isPinnableWindow(window) ? window.symbol : undefined) ?? watchedSymbol(layout, id, activeCell, groupSymbols);
+}
+
+export function groupSymbolForLink(
+  layout: EditableLayout,
+  link: LinkColor,
+  groupSymbols: GroupSymbols,
+): SymbolCode | null {
+  if (!layout.windows.some((w) => w.link === link && isFollowsWindow(w))) return null;
+  const stored = groupSymbols[link];
+  if (stored !== undefined) return stored;
+  return chartWindows(layout).find((c) => c.link === link)?.symbol ?? null;
+}
+
+export function seedSymbolForWindow(
+  layout: EditableLayout,
+  id: WindowId,
+  activeCell: WindowId,
+  groupSymbols: GroupSymbols,
+): SymbolCode | null {
+  const window = layout.windows.find((w) => w.id === id);
+  if (!window || !isFollowsWindow(window)) return null;
+  const current = linkedWindowSymbol(layout, id, activeCell, groupSymbols);
+  if (current === null) return null;
+  if (isPinnableWindow(window) && isIndexCode(current)) return null;
+  return current;
+}
+
+export function seedGroupSymbols(layout: EditableLayout): GroupSymbols {
+  const symbols: GroupSymbols = readGroupSymbols(layout);
+  for (const chart of chartWindows(layout)) {
+    if (chart.link !== null) symbols[chart.link] ??= chart.symbol;
+  }
+  return symbols;
+}
+
+export function alignLinks(windows: WindowState[]): WindowState[] {
+  const leaders = new Map<LinkColor, ChartWindowState>();
+  const aligned = windows.map((w) => {
+    if (!isChartWindow(w) || w.link === null) return w;
+    const leader = leaders.get(w.link);
+    if (!leader) leaders.set(w.link, w);
+    return leader ? chartWithSymbol(w, leader.symbol) : w;
+  });
+  return aligned.every((w, i) => w === windows[i]) ? windows : aligned;
+}
+
+export function pruneGroupSymbols(
+  windows: readonly WindowState[],
+  groupSymbols: GroupSymbols,
+): GroupSymbols {
+  const liveLinks = new Set<LinkColor>();
+  for (const w of windows) {
+    if (w.link !== null && isFollowsWindow(w)) liveLinks.add(w.link);
+  }
+  let pruned = false;
+  const next: GroupSymbols = {};
+  for (const link of LINK_COLORS) {
+    const code = groupSymbols[link];
+    if (code === undefined) continue;
+    if (liveLinks.has(link)) next[link] = code;
+    else pruned = true;
+  }
+  return pruned ? next : groupSymbols;
+}
+
+export function resolveNewWindowLink(
+  layout: EditableLayout,
+  kind: WindowKind,
+  lastUsedLink: LinkColor | null,
+  groupSymbols: GroupSymbols,
+  fallbackActiveId: WindowId | null,
+  explicitLink?: LinkColor | null,
+): LinkColor | null {
+  if (WINDOW_KINDS[kind].link === "none") return null;
+  if (explicitLink !== undefined) return explicitLink;
+  const currentId = activeWindowId();
+  const active = (currentId !== null ? layout.windows.find((w) => w.id === currentId) : undefined)
+    ?? (fallbackActiveId !== null ? layout.windows.find((w) => w.id === fallbackActiveId) : undefined);
+  const candidate = active?.link ?? lastUsedLink ?? DEFAULT_LINK_COLOR;
+  if (kind !== "chart" && WINDOW_KINDS[kind].link === "follows" && groupSymbolForLink(layout, candidate, groupSymbols) === null) {
+    return null;
+  }
+  return candidate;
+}

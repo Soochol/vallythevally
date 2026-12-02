@@ -128,11 +128,11 @@ test("여러 차트가 함께 바뀌어도 알림을 돌려주지 않고, 이미
 
 test("차트의 색을 이미 쓰는 색으로 바꾸면 그 색의 종목을 따르고, 쓰는 차트가 없는 색이면 종목을 그대로 둔다", () => {
   linked();
-  state().setLink(windowId("off"), "a");
+  state().setLink(windowId("off"), "a", firstChart().id);
   expect(state().layout.windows.find((w) => w.id === "off")).toMatchObject({ link: "a", symbol: "005930", period: "D" });
-  state().setLink(windowId("b1"), "c");
+  state().setLink(windowId("b1"), "c", firstChart().id);
   expect(state().layout.windows.find((w) => w.id === "b1")).toMatchObject({ link: "c", symbol: "035420", period: "5m" });
-  state().setLink(windowId("b1"), "a");
+  state().setLink(windowId("b1"), "a", firstChart().id);
   expect(shown().b1).toEqual(["005930", "5m"]);
   expect(state().revision).toBe(3);
 });
@@ -141,8 +141,8 @@ test("같은 연동 색을 쓰는 다른 창만 센다. 연동 색은 지표 창
   const windows = [{ id: windowId("x"), link: "a" }, { id: windowId("y"), link: "a" }, { id: windowId("z"), link: "b" }, { id: windowId("w"), link: null }, { id: windowId("v"), link: "j" }] as WindowState[];
   expect([linkedWindowCount(windows, "a", windowId("x")), linkedWindowCount(windows, "b", windowId("x")), linkedWindowCount(windows, "c", windowId("x")), linkedWindowCount(windows, "j", windowId("x"))]).toEqual([1, 1, 0, 1]);
   linked({ id: windowId("indicators"), link: null, kind: "indicators" });
-  state().setLink(windowId("indicators"), "a");
-  state().setLink(windowId("watchlist"), "b");
+  state().setLink(windowId("indicators"), "a", firstChart().id);
+  state().setLink(windowId("watchlist"), "b", firstChart().id);
   expect(state().layout.windows.filter((w) => w.kind !== "chart").map((w) => [w.id, w.link])).toEqual([
     ["watchlist", "b"], ["screener", null], ["indicators", null],
   ]);
@@ -151,14 +151,14 @@ test("같은 연동 색을 쓰는 다른 창만 센다. 연동 색은 지표 창
 
 test("색 A인 보내는 창이 종목을 보내면 A인 차트만 바뀌고, A인 차트가 없으면 아무것도 바꾸지 않고 알림도 없다", () => {
   linked();
-  state().setLink(windowId("watchlist"), "a");
+  state().setLink(windowId("watchlist"), "a", firstChart().id);
   const revision = state().revision;
   expect(state().sendSymbol(windowId("watchlist"), windowId("off"), SK)).toEqual({ changed: ["a1", "a2"], notice: null });
   expect(shown()).toMatchObject({ a1: ["000660", "D"], a2: ["000660", "W"], off: ["000660", "D"], b1: ["035420", "5m"] });
   expect(state().sendSymbol(windowId("watchlist"), windowId("off"), SAMSUNG).changed).toEqual(["a1", "a2"]);
   expect(shown().off).toEqual(["000660", "D"]);
 
-  state().setLink(windowId("screener"), "c");
+  state().setLink(windowId("screener"), "c", firstChart().id);
   const before = state().layout;
   const after = state().revision;
   expect(state().sendSymbol(windowId("screener"), windowId("off"), SK)).toEqual({ changed: [], notice: null });
@@ -203,15 +203,15 @@ test("보내는 창이 보고 있는 종목은 자기 색의 차트 종목이고
   const layout = () => state().layout;
   expect(watchedSymbol(layout(), windowId("watchlist"), windowId("b1"), state().groupSymbols)).toBe("035420");
   expect(watchedSymbol(layout(), null, windowId("off"), state().groupSymbols)).toBe("000660");
-  state().setLink(windowId("watchlist"), "a");
+  state().setLink(windowId("watchlist"), "a", firstChart().id);
   expect(watchedSymbol(layout(), windowId("watchlist"), windowId("b1"), state().groupSymbols)).toBe("005930");
-  state().setLink(windowId("watchlist"), "c");
+  state().setLink(windowId("watchlist"), "c", firstChart().id);
   expect(watchedSymbol(layout(), windowId("watchlist"), windowId("b1"), state().groupSymbols)).toBeNull();
 });
 
 test("색을 맞추면 앞선 차트의 종목을 따른다", () => {
   linked();
-  state().setLink(windowId("off"), "a");
+  state().setLink(windowId("off"), "a", firstChart().id);
   expect(shown().off).toEqual(["005930", "D"]);
 });
 
@@ -323,7 +323,7 @@ test("닫은 연동 차트를 되돌리면 지금 같은 색 차트의 종목을
   const closed = chartWindows(state().layout).find((w) => w.id === "a2")!;
   expect(state().closeWindow(windowId("a2"))).toBe(true);
   state().setSymbol(windowId("a1"), SK);
-  state().setLink(windowId("off"), "b");
+  state().setLink(windowId("off"), "b", firstChart().id);
   state().undoArrangement();
   expect(shown().a2).toEqual(["000660", "W"]);
   expect(chartWindows(state().layout).find((w) => w.id === "a2")!.chartSettings).toBe(closed.chartSettings);
@@ -490,7 +490,7 @@ test("창 보이기는 같은 종류가 여럿이면 창 목록 순서의 첫 �
 
 test("복제는 연동 색을 옮긴 새 창을 같은 묶음의 그 탭 바로 오른쪽에 놓고 고른다", () => {
   state().openWindow("order");
-  state().setLink(windowId("order"), "a");
+  state().setLink(windowId("order"), "a", firstChart().id);
   const group = () => groupOfWindow(state().layout.placement.dock!.root, windowId("order"))!;
   state().openWindow("trades", group().id);
   expect(group().tabs.slice(-2)).toEqual(["order", "trades"]);
@@ -512,7 +512,7 @@ test("새 순위 창은 앱 전체 거래소와 거래대금·시장 전체·ETF
     const expected = { kind: "tradeAmount", market: "all", venue: "nxt", excludes: { etfEtn: true, preferred: false }, excludeManaged: false };
     expect(state().layout.windows.find((w) => w.id === id)).toEqual({ id: "ranking", link: "a", kind: "ranking", ranking: expected });
     expect(state().openWindow("ranking")).toBe("ranking-2");
-    state().setLink(windowId("ranking"), "b");
+    state().setLink(windowId("ranking"), "b", firstChart().id);
     const copy = state().duplicateWindow(windowId("ranking"));
     expect(copy).toBe("ranking-3");
     expect(state().layout.windows.find((w) => w.id === copy)).toEqual({ id: "ranking-3", link: "b", kind: "ranking", ranking: expected });
@@ -625,7 +625,7 @@ test("시세 창이 보이는 종목은 고정 종목이 연동 색과 활성 �
   const layout = () => state().layout;
   const shownIn = (id: string, active: string) => linkedWindowSymbol(layout(), windowId(id), windowId(active), state().groupSymbols);
   expect([shownIn("trades", "off"), shownIn("trades", "b1")]).toEqual(["000660", "035420"]);
-  state().setLink(windowId("book"), "a");
+  state().setLink(windowId("book"), "a", firstChart().id);
   expect(shownIn("book", "b1")).toBe(watchedSymbol(layout(), windowId("book"), windowId("b1"), state().groupSymbols));
   state().pinSymbol(windowId("trades"), "005930");
   state().pinSymbol(windowId("book"), "005930");
@@ -640,9 +640,9 @@ test("고정된 창에 연동 색을 고르면 고정이 풀리고 그 색을 �
   linked();
   state().openWindow("trades", undefined, { link: null });
   state().pinSymbol(windowId("trades"), "005930");
-  state().setLink(windowId("trades"), null);
+  state().setLink(windowId("trades"), null, firstChart().id);
   expect(state().layout.windows.find((w) => w.id === "trades")).toMatchObject({ symbol: "005930" });
-  state().setLink(windowId("trades"), "b");
+  state().setLink(windowId("trades"), "b", firstChart().id);
   const trades = state().layout.windows.find((w) => w.id === "trades")!;
   expect(trades).toEqual({ id: "trades", link: "b", kind: "trades" });
   expect(linkedWindowSymbol(state().layout, windowId("trades"), windowId("off"), state().groupSymbols)).toBe("035420");
@@ -670,8 +670,8 @@ test("새 창은 활성 창의 연동 색을 상속하고, 활성 창이 무그�
   expect(state().layout.windows.find((w) => w.id === tradesId)?.link).toBe("b");
   expect(linkedWindowSymbol(state().layout, tradesId, windowId("a1"), state().groupSymbols)).toBe("035420");
 
-  state().setLink(tradesId, "c");
-  state().setLink(tradesId, null);
+  state().setLink(tradesId, "c", firstChart().id);
+  state().setLink(tradesId, null, firstChart().id);
   touchWindow(tradesId);
   const orderId = state().openWindow("order")!;
   expect(state().layout.windows.find((w) => w.id === orderId)?.link).toBeNull();
@@ -894,7 +894,7 @@ test("종목 원천이 없는 그룹에서는 새 추종 창에 고아 연동 �
   expect(state().layout.windows.find((w) => w.id === tradesId)?.link).toBeNull();
   expect(linkedWindowSymbol(state().layout, tradesId, firstChart().id, state().groupSymbols)).toBe("005930");
 
-  state().setLink(tradesId, "c");
+  state().setLink(tradesId, "c", firstChart().id);
   state().sendSymbolToLink("c", firstChart().id, SK);
   touchWindow(tradesId);
   const bookId = state().openWindow("book")!;
@@ -910,7 +910,7 @@ test("연동 그룹의 마지막 추종 창이 해제되거나 닫히면 남은 
       { id: windowId("watchlist"), link: null, kind: "watchlist" },
     ],
   });
-  state().setLink(windowId("cell-0"), null);
+  state().setLink(windowId("cell-0"), null, windowId("cell-0"));
   state().setSymbol(windowId("cell-0"), SK);
   const afterUnlink = state().openWindow("program")!;
   expect(state().layout.windows.find((w) => w.id === afterUnlink)?.link).toBeNull();
@@ -986,7 +986,7 @@ test("되돌리기·다시 하기는 라이브 차트 그룹이나 비운 그룹
     ],
   });
   expect(state().closeWindow(windowId("cell-0"))).toBe(true);
-  state().setLink(windowId("cell-1"), "a");
+  state().setLink(windowId("cell-1"), "a", windowId("cell-1"));
   state().undoArrangement();
   touchWindow(windowId("cell-1"));
   const afterRelinkUndo = state().openWindow("program")!;
@@ -999,7 +999,7 @@ test("되돌리기·다시 하기는 라이브 차트 그룹이나 비운 그룹
   const tradesId = state().openWindow("trades", undefined, { link: "c" })!;
   state().sendSymbolToLink("c", windowId("cell-0"), SK);
   expect(state().closeWindow(tradesId)).toBe(true);
-  state().setLink(windowId("cell-0"), "c");
+  state().setLink(windowId("cell-0"), "c", windowId("cell-0"));
   state().undoArrangement();
   expect(linkedWindowSymbol(state().layout, tradesId, windowId("cell-0"), state().groupSymbols)).toBe("005930");
 
@@ -1010,7 +1010,7 @@ test("되돌리기·다시 하기는 라이브 차트 그룹이나 비운 그룹
   const redoTrades = state().openWindow("trades", undefined, { link: "c" })!;
   state().sendSymbolToLink("c", windowId("cell-0"), SK);
   state().undoArrangement();
-  state().setLink(windowId("cell-0"), "c");
+  state().setLink(windowId("cell-0"), "c", windowId("cell-0"));
   state().redoArrangement();
   expect(linkedWindowSymbol(state().layout, redoTrades, windowId("cell-0"), state().groupSymbols)).toBe("005930");
 
@@ -1019,9 +1019,9 @@ test("되돌리기·다시 하기는 라이브 차트 그룹이나 비운 그룹
     windows: [chart("cell-0", "a", "000660", "D")],
   });
   state().openWindow("indicators");
-  state().setLink(windowId("cell-0"), null);
+  state().setLink(windowId("cell-0"), null, windowId("cell-0"));
   state().setSymbol(windowId("cell-0"), SAMSUNG);
-  state().setLink(windowId("cell-0"), "a");
+  state().setLink(windowId("cell-0"), "a", windowId("cell-0"));
   state().undoArrangement();
   touchWindow(windowId("cell-0"));
   const afterUnrelatedUndo = state().openWindow("program")!;
@@ -1032,17 +1032,23 @@ test("되돌리기·다시 하기는 라이브 차트 그룹이나 비운 그룹
     windows: [
       chart("cell-0", null, "005930", "D"),
       { id: windowId("book"), link: null, kind: "book" },
+      { id: windowId("orphan"), link: "d", kind: "trades" },
     ],
   });
   const chartlessTrades = state().openWindow("trades", undefined, { link: "c" })!;
   state().sendSymbolToLink("c", windowId("cell-0"), SK);
   state().openWindow("indicators");
-  state().setLink(chartlessTrades, null);
-  state().setLink(windowId("book"), "c");
+  state().setLink(chartlessTrades, null, windowId("cell-0"));
+  state().setLink(windowId("book"), "c", windowId("cell-0"));
   state().undoArrangement();
+  expect(state().groupSymbols.c).toBe("005930");
+  expect(linkedWindowSymbol(state().layout, windowId("book"), windowId("cell-0"), state().groupSymbols)).toBe("005930");
+
+  state().setLink(windowId("book"), null, windowId("cell-0"));
+  state().setLink(windowId("orphan"), "c", windowId("cell-0"));
   expect(state().groupSymbols.c).toBeUndefined();
-  expect(linkedWindowSymbol(state().layout, windowId("book"), windowId("cell-0"), state().groupSymbols)).toBeNull();
-  touchWindow(windowId("book"));
+  expect(linkedWindowSymbol(state().layout, windowId("orphan"), windowId("cell-0"), state().groupSymbols)).toBeNull();
+  touchWindow(windowId("orphan"));
   const afterEmptyUndo = state().openWindow("program")!;
   expect(state().layout.windows.find((w) => w.id === afterEmptyUndo)?.link).toBeNull();
 });
@@ -1107,8 +1113,8 @@ test("차트 복원·잠금 차트 복원·재연동 시 groupSymbols가 손실�
       chart("cell-1", "a", "000660", "D"),
     ],
   });
-  state().setLink(windowId("cell-1"), null);
-  state().setLink(windowId("cell-1"), "a");
+  state().setLink(windowId("cell-1"), null, windowId("cell-0"));
+  state().setLink(windowId("cell-1"), "a", windowId("cell-0"));
   touchWindow(windowId("cell-1"));
   const relinkedProgram = state().openWindow("program")!;
   expect(state().closeWindow(windowId("cell-1"))).toBe(true);
@@ -1121,7 +1127,7 @@ test("차트 복원·잠금 차트 복원·재연동 시 groupSymbols가 손실�
       chart("cell-1", "a", "000660", "D"),
     ],
   });
-  state().setLink(windowId("cell-1"), null);
+  state().setLink(windowId("cell-1"), null, windowId("cell-0"));
   const added = state().addChart(windowId("cell-1"), room)!;
   touchWindow(added);
   const addedProgram = state().openWindow("program")!;

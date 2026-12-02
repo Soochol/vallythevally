@@ -10,9 +10,7 @@ export function LinkDot({ window, selected }: { window: WindowState; selected: b
   const [open, setOpen] = useState(false);
   const lockedWindows = useLayoutStore((s) => s.lockedWindows);
   const activeCell = useSelectionStore((s) => s.activeCell);
-  const code = useLayoutStore((s) =>
-    window.kind === "chart" ? window.symbol : linkedWindowSymbol(s.layout, window.id, activeCell, s.groupSymbols),
-  );
+  const code = useLayoutStore((s) => linkedWindowSymbol(s.layout, window.id, activeCell, s.groupSymbols));
   const name = useSymbolInfo(code ?? "005930").data?.name ?? code ?? "";
   if (WINDOW_KINDS[window.kind].link === "none") return null;
   const value = window.link === null ? "끔" : linkLabel(window.link);

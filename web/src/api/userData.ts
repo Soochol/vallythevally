@@ -6,7 +6,6 @@ import type { SymbolDaySummary } from "./generated/SymbolDaySummary";
 import type { UnixSeconds } from "./generated/UnixSeconds";
 import type { Venue } from "./generated/Venue";
 import type { Watchlists } from "./generated/Watchlists";
-import { isPublicMode } from "../public-mode/serverMode";
 import { fetchBarsPage } from "./bars";
 import { getJson } from "./http";
 
@@ -27,7 +26,6 @@ export interface QuotePage {
 }
 
 export function fetchQuotePages(symbols: readonly SymbolCode[], venue: Venue, signal?: AbortSignal): QuotePage[] {
-  if (isPublicMode()) return [];
   const pages: QuotePage[] = [];
   for (let i = 0; i < symbols.length; i += QUOTES_MAX_SYMBOLS) {
     const chunk = symbols.slice(i, i + QUOTES_MAX_SYMBOLS);

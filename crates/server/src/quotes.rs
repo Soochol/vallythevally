@@ -68,6 +68,7 @@ pub async fn quotes(source: &dyn MarketSource, bars: &BarService, directory: Opt
 pub enum PartialQuotes {
     WhenSourceAbsent,
     WhenAnyFound,
+    SnapshotOnly,
 }
 
 pub struct QuoteBook<'a> {
@@ -89,6 +90,9 @@ pub async fn quotes_preferring_shared(reads: &crate::http::SourceReads<'_>, book
     let (cached, asked) = book.cache.fresh(&unfound, requested, now);
     found.extend(cached);
     if !asked.is_empty() {
+        if book.partial == PartialQuotes::SnapshotOnly {
+            return Ok(symbols.iter().filter_map(|s| found.remove(s)).collect());
+        }
         match quotes(reads.source, book.bars, directory, &asked, requested).await {
             Ok(fetched) => {
                 book.cache.keep(started, requested, now, &fetched);
@@ -98,7 +102,7 @@ pub async fn quotes_preferring_shared(reads: &crate::http::SourceReads<'_>, book
                 let failure = Lookup::Quotes.failure(e, now);
                 let keep_found = match book.partial {
                     PartialQuotes::WhenSourceAbsent => failure.kiwoom_absent(),
-                    PartialQuotes::WhenAnyFound => true,
+                    PartialQuotes::WhenAnyFound | PartialQuotes::SnapshotOnly => true,
                 };
                 if found.is_empty() || !keep_found {
                     return Err(failure);
