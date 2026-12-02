@@ -22,6 +22,7 @@ const layoutMenu = (page: Page) => page.getByRole("menu", { name: "레이아웃"
 const arrangeButton = (page: Page) => topbar(page).getByRole("button", { name: "배치", exact: true });
 const arrangeMenu = (page: Page) => page.getByRole("menu", { name: "배치", exact: true });
 const tab = (page: Page, id: string) => page.locator(`[role=tab][data-window-id="${id}"]`);
+const tabDot = (page: Page, id: string) => page.locator(`.dock-tab-group:has([role=tab][data-window-id="${id}"]) .link-dot`);
 const head = (page: Page, id: string) => page.locator(`[data-window-header="${id}"]`);
 const frame = (page: Page, id: string) => page.locator(`[data-canvas-window="${id}"], [data-dock-float="${id}"]`);
 const group = (page: Page, id: string) => page.locator("[data-dock-group]").filter({ has: tab(page, id) });
@@ -103,7 +104,7 @@ async function atSizes(page: Page, testInfo: TestInfo, name: string) {
 }
 
 async function linked(page: Page, id: string) {
-  const actual = await head(page, id).count() ? head(page, id).getByRole("button", { name: /^연동 색:/ }) : tab(page, id).locator("+ .link-dot");
+  const actual = await head(page, id).count() ? head(page, id).getByRole("button", { name: /^연동 색:/ }) : tabDot(page, id);
   await expect(actual).toHaveAccessibleName("연동 색: 끔");
   await chooseLink(page, actual, "A");
   await expect(actual).toHaveAccessibleName("연동 색: A");
@@ -161,9 +162,9 @@ test("하루의 창 편집을 두 방식과 이름 저장·다시 열기·새로
   expect((await boxOf(group(page, second.id))).y).toBeGreaterThan((await boxOf(group(page, "cell-0"))).y);
   await linked(page, "watchlist");
   await linked(page, "cell-0");
-  await expect(tab(page, first.id).locator("+ .link-dot")).toHaveAccessibleName("연동 색: A");
-  await chooseLink(page, tab(page, second.id).locator("+ .link-dot"), "끔");
-  await expect(tab(page, second.id).locator("+ .link-dot")).toHaveAccessibleName("연동 색: 끔");
+  await expect(tabDot(page, first.id)).toHaveAccessibleName("연동 색: A");
+  await chooseLink(page, tabDot(page, second.id), "끔");
+  await expect(tabDot(page, second.id)).toHaveAccessibleName("연동 색: 끔");
   await page.getByRole("complementary", { name: "관심종목" }).locator('li[data-code="035420"] [data-main]').click();
   await expect(cell(page)).toHaveAttribute("aria-label", /NAVER/);
   await expect(cell(page, 2)).toHaveAttribute("aria-label", /NAVER/);
