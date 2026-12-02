@@ -254,6 +254,7 @@ function ParamNumber({ name, value, low, high, step, disabled, onCommit }: { nam
         if (event.key === "Enter") {
           event.preventDefault();
           commit(draft);
+          setDraft(null);
         } else if (event.key === "Escape") setDraft(formatNumber(value));
       }}
     />
@@ -545,6 +546,7 @@ export function BacktestPage() {
     const previous = history.at(-1);
     if (previous === undefined) return;
     setHistory((h) => h.slice(0, -1));
+    setKpiBase(null);
     setSource(previous);
   };
   const service = useLanguageService();

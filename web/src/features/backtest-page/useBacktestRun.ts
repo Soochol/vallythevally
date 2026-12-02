@@ -79,6 +79,7 @@ export function useBacktestRun(source: string, enabled = true, auto = true): Bac
     return () => {
       window.clearTimeout(timer);
       controller.abort();
+      setState((s) => (s.phase === "running" ? { ...s, phase: s.result ? "done" : "idle" } : s));
     };
   }, [source, session, enabled, nudge, auto]);
 

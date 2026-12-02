@@ -1365,3 +1365,45 @@ test("조절기는 값을 직접 쳐서 넣고 두 번 누르면 처음 값으�
   await code(page).fill(`${await code(page).inputValue()}\ntyped = 1\n`);
   await expect(kpi(page, "total").locator(".bt-kpi-change")).toHaveCount(0);
 });
+
+test("계산 중에 코드를 고치거나 수동으로 바꾸면 알약이 계산 중에 머물지 않고, 수동이면 계산 단추가 돌아온다", async ({ page, scenario }) => {
+  const held: Array<() => void> = [];
+  scenario.on("/api/backtest/run", async (request: Request) => {
+    const body = request.postDataJSON() as BacktestRequest;
+    if (body.source.includes("slow = 1")) await new Promise<void>((resolve) => held.push(resolve));
+    return { body: answer(body.source) };
+  });
+  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
+  await page.goto("/backtest");
+  const run = page.getByRole("group", { name: "실행" });
+  const pill = run.getByRole("status");
+  await expect(pill).toHaveText("완료 · 412ms");
+  await code(page).fill(`${await code(page).inputValue()}\nslow = 1\n`);
+  await expect(pill).toHaveAttribute("data-state", "running");
+  await run.getByRole("button", { name: "수동" }).click();
+  await expect(pill).toHaveText("고친 코드 계산 전");
+  await run.getByRole("button", { name: "계산" }).click();
+  await expect(pill).toHaveAttribute("data-state", "running");
+  await code(page).press("End");
+  await code(page).type("x");
+  await expect(pill).toHaveText("고친 코드 계산 전");
+  await expect(run.getByRole("button", { name: "계산" })).toBeVisible();
+  for (const release of held) release();
+});
+
+test("값 칸에 범위 밖 값을 넣고 Enter를 누르면 칸도 잘린 값을 보이고, 되돌리기는 KPI 변화 표시를 지운다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
+  await page.goto("/backtest");
+  await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
+  await code(page).fill(`${await code(page).inputValue()}zz=1\n`);
+  await code(page).press("Control+Shift+KeyF");
+  await expect(code(page)).toHaveValue(/zz = 1\n$/);
+  const field = page.getByRole("spinbutton", { name: "신고가 봉 수 값" });
+  await field.fill("999");
+  await field.press("Enter");
+  await expect(field).toHaveValue("180");
+  await expect(kpi(page, "total").locator(".bt-kpi-change")).toHaveCount(1);
+  await page.getByRole("button", { name: "되돌리기" }).click();
+  await expect(kpi(page, "total").locator(".bt-kpi-change")).toHaveCount(0);
+});

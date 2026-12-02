@@ -151,9 +151,30 @@ export function periodIn(located: Located | null): PeriodCode | null {
 
 const START_ARG = /(,\s*)?\bstart\s*=\s*"([^"]*)"(\s*,\s*)?/;
 
+function withoutComments(text: string): string {
+  let quote: string | null = null;
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (quote) {
+      if (ch === quote) quote = null;
+      out += ch;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+      out += ch;
+    } else if (ch === "#") {
+      const end = text.indexOf("\n", i);
+      const stop = end < 0 ? text.length : end;
+      out += " ".repeat(stop - i);
+      i = stop - 1;
+    } else out += ch;
+  }
+  return out;
+}
+
 function startArg(located: Located): { match: RegExpExecArray; at: number } | null {
   if (!located.strategy) return null;
-  const inside = located.source.slice(located.strategy.start, located.strategy.end);
+  const inside = withoutComments(located.source.slice(located.strategy.start, located.strategy.end));
   const match = START_ARG.exec(inside);
   return match ? { match, at: located.strategy.start + match.index } : null;
 }
@@ -178,8 +199,17 @@ export function setStart(located: Located, date: string | null): Located {
     return { ...next, strategy: { start: 0, end: line.length - 1 } };
   }
   const close = located.strategy.end - 1;
+  const head = withoutComments(located.source.slice(located.strategy.start, close)).trimEnd();
+  if (head.endsWith(",")) {
+    const comma = located.strategy.start + head.length - 1;
+    const lineStart = located.source.lastIndexOf("\n", comma) + 1;
+    const indent = /^[ \t]*/.exec(located.source.slice(lineStart))![0];
+    const trailing = located.source.slice(comma + 1, close).includes("\n") ? `\n${indent}start="${date}",` : ` start="${date}",`;
+    return { ...resize(applyEdit(located, { start: comma + 1, end: comma + 1 }, trailing), trailing.length), period: located.period };
+  }
   const inserted = `, start="${date}"`;
-  return { ...resize(applyEdit(located, { start: close, end: close }, inserted), inserted.length), period: located.period };
+  const at = located.strategy.start + head.length;
+  return { ...resize(applyEdit(located, { start: at, end: at }, inserted), inserted.length), period: located.period };
 }
 
 export const SPANS: ReadonlyArray<{ years: number | null; label: string }> = [

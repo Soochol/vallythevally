@@ -78,4 +78,15 @@ describe("코드 글자", () => {
     expect(startFor(3, "2028-02-29")).toBe("2025-02-28");
     expect(startFor(null, "2026-12-02")).toBeNull();
   });
+
+  it("여러 줄에 끝 쉼표가 있는 strategy에는 쉼표 뒤 다음 줄에 넣고, 주석 속 start는 없는 것으로 본다", () => {
+    const multi = 'strategy(\n    "x",\n    period="1W",\n)\nbuy(when=close > open)\n';
+    const at = (text: string) => locate(text, { params: [], strategy: { line: 1, col: 1, endLine: 4, endCol: 2 }, period: null });
+    expect(setStart(at(multi), "2021-12-02").source).toBe('strategy(\n    "x",\n    period="1W",\n    start="2021-12-02",\n)\nbuy(when=close > open)\n');
+    const commented = 'strategy(\n    "x",\n    # start="2015-01-01",\n)\nbuy(when=close > open)\n';
+    expect(startIn(at(commented))).toBeNull();
+    expect(setStart(at(commented), "2021-12-02").source).toBe('strategy(\n    "x",\n    start="2021-12-02",\n    # start="2015-01-01",\n)\nbuy(when=close > open)\n');
+    const oneLine = locate('strategy("x", )\nbuy(when=close > open)\n', { params: [], strategy: { line: 1, col: 1, endLine: 1, endCol: 16 }, period: null });
+    expect(setStart(oneLine, "2021-12-02").source.split("\n")[0]).toBe('strategy("x", start="2021-12-02", )');
+  });
 });
