@@ -62,10 +62,6 @@ impl Outcome {
     pub(crate) fn worth_another_lane(self) -> bool {
         !matches!(self, Outcome::Answered | Outcome::RequestFault)
     }
-
-    pub(crate) fn speaks_only_for_its_lane(self) -> bool {
-        matches!(self, Outcome::TokenLost | Outcome::Halted)
-    }
 }
 
 #[derive(Debug)]

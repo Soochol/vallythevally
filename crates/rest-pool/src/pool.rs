@@ -95,7 +95,8 @@ impl Drop for Reservation<'_> {
 enum Sent<T> {
     Answered(Pooled<T>),
     Refused(KiwoomError),
-    LaneTrouble(KiwoomError, Outcome),
+    LaneClosed,
+    Failed(KiwoomError),
 }
 
 impl RestPool {
@@ -124,8 +125,8 @@ impl RestPool {
         }
     }
 
-    fn unresolved(&self, error: KiwoomError, outcome: Outcome) -> PoolError {
-        self.outage().unwrap_or(if outcome.speaks_only_for_its_lane() { PoolError::Busy } else { PoolError::Kiwoom(error) })
+    fn unresolved(&self, shared: Option<KiwoomError>) -> PoolError {
+        self.outage().unwrap_or_else(|| shared.map_or(PoolError::Busy, PoolError::Kiwoom))
     }
 
     pub async fn until_halted(&self) {
@@ -205,7 +206,8 @@ impl RestPool {
         drop(reservation);
         match result {
             Ok(value) => Sent::Answered(Pooled { lane: id, value }),
-            Err(error) if outcome.worth_another_lane() => Sent::LaneTrouble(error, outcome),
+            Err(_) if matches!(outcome, Outcome::TokenLost | Outcome::Halted | Outcome::Gated { .. }) => Sent::LaneClosed,
+            Err(error) if outcome.worth_another_lane() => Sent::Failed(error),
             Err(error) => Sent::Refused(error),
         }
     }
@@ -213,16 +215,18 @@ impl RestPool {
     pub async fn call<R: MarketRequest>(&self, req: &R, priority: Priority, scope: MergeScope) -> Result<Pooled<Page<R::Response>>, PoolError> {
         let first = self.reserve(None)?;
         let tried = first.index;
-        let (error, outcome) = match self.send(first, req, None, priority, scope).await {
+        let shared = match self.send(first, req, None, priority, scope).await {
             Sent::Answered(page) => return Ok(page),
             Sent::Refused(error) => return Err(PoolError::Kiwoom(error)),
-            Sent::LaneTrouble(error, outcome) => (error, outcome),
+            Sent::LaneClosed => None,
+            Sent::Failed(error) => Some(error),
         };
-        let Ok(second) = self.reserve(Some(tried)) else { return Err(self.unresolved(error, outcome)) };
+        let Ok(second) = self.reserve(Some(tried)) else { return Err(self.unresolved(shared)) };
         match self.send(second, req, None, priority, scope).await {
             Sent::Answered(page) => Ok(page),
             Sent::Refused(error) => Err(PoolError::Kiwoom(error)),
-            Sent::LaneTrouble(error, outcome) => Err(self.unresolved(error, outcome)),
+            Sent::LaneClosed => Err(self.unresolved(shared)),
+            Sent::Failed(error) => Err(self.unresolved(Some(error))),
         }
     }
 
@@ -231,7 +235,7 @@ impl RestPool {
         match self.send(reservation, req, Some(cont), priority, scope).await {
             Sent::Answered(page) => Ok(page),
             Sent::Refused(error) => Err(PoolError::Kiwoom(error)),
-            Sent::LaneTrouble(..) => Err(PoolError::LaneLost),
+            Sent::LaneClosed | Sent::Failed(_) => Err(PoolError::LaneLost),
         }
     }
 }

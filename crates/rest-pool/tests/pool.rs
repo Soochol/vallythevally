@@ -356,6 +356,26 @@ async fn a_path_stopped_on_every_lane_is_reported_as_stopped_not_busy() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn two_gated_lanes_next_to_an_open_one_answer_busy_not_their_retry_time() {
+    let harness = Harness::opened(3, QUICK, PoolSettings::default());
+    for lane in 0..2 {
+        harness.kiwoom.reply(&token_of(lane), Reply::ServerError);
+    }
+    assert_eq!(harness.call().await, Err(PoolError::Busy));
+    assert_eq!(harness.pool.outage(), None);
+    harness.call().await.expect("남은 차선이 답한다");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_path_stop_on_the_first_lane_outlives_a_lost_token_on_the_retry_lane() {
+    let harness = Harness::opened(2, QUICK, PoolSettings::default());
+    harness.kiwoom.reply(&token_of(0), Reply::Malformed);
+    harness.kiwoom.reply(&token_of(1), Reply::TokenInvalid);
+    let error = harness.call().await.unwrap_err();
+    assert!(matches!(error, PoolError::Kiwoom(KiwoomError::Stopped(_))), "{error:?}");
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_probing_lane_with_its_probe_in_flight_is_busy_and_not_an_outage() {
     let harness = Harness::opened(1, Duration::from_secs(2), PoolSettings::default());
     harness.kiwoom.reply(&token_of(0), Reply::ServerError);
