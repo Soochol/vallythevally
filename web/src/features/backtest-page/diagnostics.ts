@@ -137,7 +137,9 @@ export function yearByRegime(columns: BacktestTradeColumns): Grid {
 }
 
 export function tradeAt(columns: BacktestTradeColumns, index: number): { code: string; entryDate: string } {
-  const day = columns.entryDay[index]!;
-  const text = String(day);
-  return { code: columns.codes[columns.code[index]!]!, entryDate: `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)}` };
+  const text = String(columns.entryDay[index]!);
+  const minute = columns.entryMinute[index] ?? 0;
+  const day = `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)}`;
+  const time = minute > 0 ? ` ${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}` : "";
+  return { code: columns.codes[columns.code[index]!]!, entryDate: `${day}${time}` };
 }

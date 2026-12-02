@@ -46,6 +46,7 @@ function columnsOf(trades: BacktestTrade[]): BacktestResult["columns"] {
     codes,
     code: closed.map((t) => codes.indexOf(t.code)),
     entryDay: closed.map((t) => Number(t.entryDate.replaceAll("-", ""))),
+    entryMinute: closed.map(() => 0),
     stopLossPct: 8,
     takeProfitPct: 20,
     closed: closed.length,
@@ -1463,4 +1464,55 @@ test("분석 탭의 거래 진단은 MFE/MAE 산점도·문장·수익률 분포
   const selected = page.getByRole("region", { name: "거래 내역" }).locator('tbody tr[aria-selected="true"]');
   await expect(selected).toHaveAttribute("data-code", columns.codes[columns.code[index]!]!);
   await expect(page.getByRole("region", { name: "타점 차트" }).locator(".bt-trace-summary")).toContainText(`${columns.returnPct[index]!.toFixed(2)}%`);
+});
+
+const withOutsider = (columns: BacktestResult["columns"]): BacktestResult["columns"] => ({
+  ...columns,
+  codes: [...columns.codes, "035720"],
+  code: columns.code.map((c, i) => (i === 0 ? columns.codes.length : c)),
+  returnPct: columns.returnPct.map((r, i) => (i === 0 ? 30 : r)),
+  maePct: columns.maePct.map((m, i) => (i === 0 ? -20 : m)),
+});
+
+test("거래 탭에 사유 거르기나 달 거르기가 켜져 있어도 산점도 점을 누르면 그 거래를 보이고, 표 밖 거래 안내는 새 결과에서 사라진다", async ({ page, scenario }) => {
+  scenario.on("/api/backtest/trace", (request: Request) => ({ body: traceOf((request.postDataJSON() as BacktestTraceRequest).code) }));
+  scenario.on("/api/backtest/run", (request: Request) => {
+    const body = request.postDataJSON() as BacktestRequest;
+    const done = answer(body.source);
+    if (done.kind !== "done" || !body.source.includes("outside = 1")) return { body: done };
+    return { body: { ...done, result: { ...done.result, columns: withOutsider(done.result.columns) } } };
+  });
+  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto("/backtest");
+  await resultTab(page, "거래").click();
+  await page.getByRole("group", { name: "청산 사유로 거르기" }).getByRole("button", { name: /^손절/ }).click();
+  await resultTab(page, "분석").click();
+  const diag = page.getByRole("region", { name: "거래 진단" });
+  const scatter = diag.getByRole("img", { name: /MFE\/MAE 산점도/ });
+  const columns = columnsOf(tradesOf(120));
+  const clickDot = async (columns: BacktestResult["columns"], index: number) => {
+    const xLo = Math.min(-1, ...columns.maePct, -8 * 1.1);
+    const yLo = Math.min(-1, ...columns.returnPct);
+    const yHi = Math.max(1, ...columns.returnPct);
+    const box = (await scatter.boundingBox())!;
+    const px = 36 + ((columns.maePct[index]! - xLo) / (0 - xLo)) * (640 - 54);
+    const py = 320 - 36 - ((columns.returnPct[index]! - yLo) / (yHi - yLo)) * (320 - 54);
+    await page.mouse.click(box.x + (px / 640) * box.width, box.y + (py / 320) * box.height);
+  };
+  const best = columns.returnPct.indexOf(Math.max(...columns.returnPct));
+  await clickDot(columns, best);
+  await expect(resultTab(page, "거래")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("region", { name: "거래 내역" }).locator('tbody tr[aria-selected="true"]')).toHaveCount(1);
+  await expect(page.getByRole("region", { name: "타점 차트" })).toBeVisible();
+
+  const before = await kpi(page, "total").getAttribute("data-value");
+  await code(page).fill(`${await code(page).inputValue()}\noutside = 1\n`);
+  await expect.poll(() => kpi(page, "total").getAttribute("data-value")).not.toBe(before);
+  await resultTab(page, "분석").click();
+  await clickDot(withOutsider(columns), 0);
+  const note = page.getByRole("tabpanel", { name: "분석" }).getByRole("status").filter({ hasText: "최근 120건 밖" });
+  await expect(note).toContainText("035720");
+  await code(page).fill((await code(page).inputValue()).replace("\noutside = 1\n", "\nother = 1\n"));
+  await expect(note).toHaveCount(0);
 });

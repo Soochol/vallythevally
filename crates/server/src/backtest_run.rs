@@ -512,7 +512,7 @@ pub fn compute(edition: &Edition, strategy: &Strategy, should_stop: &(dyn Fn() -
     let ghost_points = points_at(&picked, &ghost.dates, &ghost.equity, None);
     let closes = crate::backtest_benchmark::index_closes_of(&prepared, rules, &report.simulation);
     let benchmark = crate::backtest_benchmark::benchmark_of(rules, &report.simulation, &picked, &closes);
-    let regimes = backtest::metrics::regimes(&closes, backtest::metrics::REGIME_WINDOW);
+    let regimes = backtest::metrics::regimes(&closes, backtest::metrics::regime_window(rules.periods_per_year()));
     let mut result = result_of(edition.generation(), strategy, report, Curves { picked, ghost: ghost_points, benchmark, regimes }, stock_count, &names, started.elapsed());
     result.delisted = edition.delisted_count(&used);
     result.badges = badges_of(edition, &series_used);

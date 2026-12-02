@@ -122,3 +122,13 @@ fn the_regime_is_above_or_below_the_moving_average_once_the_window_is_full_and_c
     assert_eq!(backtest::metrics::regimes(&index, 3), vec![0, 0, 1, 1, -1, 1]);
     assert_eq!(backtest::metrics::regimes(&[f64::NAN, f64::NAN], 1), vec![0, 0]);
 }
+
+#[test]
+fn a_flat_index_is_neither_above_nor_below_its_mean_and_the_window_follows_the_bar_size() {
+    for level in [0.1, 2735.47, 1000.3] {
+        assert!(backtest::metrics::regimes(&vec![level; 400], 120).iter().all(|&r| r == 0), "{level}");
+    }
+    assert_eq!(backtest::metrics::regime_window(252.0), 120);
+    assert_eq!(backtest::metrics::regime_window(52.0), 25);
+    assert_eq!(backtest::metrics::regime_window(1.0), 2);
+}

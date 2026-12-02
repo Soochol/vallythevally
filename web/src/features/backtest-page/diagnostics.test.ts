@@ -15,6 +15,7 @@ const COLUMNS: BacktestTradeColumns = {
   codes: ["005930", "000660"],
   code: [0, 1, 0, 1, 0],
   entryDay: [20230105, 20230210, 20240301, 20240401, 20240502],
+  entryMinute: [0, 0, 0, 0, 601],
   stopLossPct: 8,
   takeProfitPct: null,
   closed: 5,
@@ -23,6 +24,7 @@ const COLUMNS: BacktestTradeColumns = {
 test("산점도 점은 MAE·수익률·청산 사유를 담는다", () => {
   expect(dotsOf(COLUMNS)[1]).toEqual({ index: 1, mae: -8, ret: -8, mfe: 1, bars: 4, reason: "stop_loss" });
   expect(tradeAt(COLUMNS, 3)).toEqual({ code: "000660", entryDate: "2024-04-01" });
+  expect(tradeAt(COLUMNS, 4)).toEqual({ code: "005930", entryDate: "2024-05-02 10:01" });
 });
 
 test("손절선 가까이 밀렸다가 수익으로 끝난 거래와 번 것을 크게 돌려준 거래를 문장으로 센다", () => {

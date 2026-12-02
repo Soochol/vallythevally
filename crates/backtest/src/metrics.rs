@@ -294,7 +294,11 @@ pub fn monthly(dates: &[Date], equity: &[f64], capital: f64) -> Vec<MonthlyRetur
     out
 }
 
-pub const REGIME_WINDOW: usize = 120;
+pub const REGIME_DAYS: f64 = 120.0;
+
+pub fn regime_window(periods_per_year: f64) -> usize {
+    ((REGIME_DAYS * periods_per_year / 252.0).round() as usize).max(2)
+}
 
 pub fn regimes(index: &[f64], window: usize) -> Vec<i8> {
     let mut last = f64::NAN;
@@ -325,12 +329,12 @@ pub fn regimes(index: &[f64], window: usize) -> Vec<i8> {
                 return 0;
             }
             let average = sum / count as f64;
-            if v > average {
-                1
-            } else if v < average {
-                -1
-            } else {
+            if (v - average).abs() <= average.abs() * 1e-9 {
                 0
+            } else if v > average {
+                1
+            } else {
+                -1
             }
         })
         .collect()
@@ -351,6 +355,7 @@ pub struct TradeColumns {
     pub codes: Vec<String>,
     pub code: Vec<u32>,
     pub entry_day: Vec<u32>,
+    pub entry_minute: Vec<u16>,
     pub closed: usize,
 }
 
@@ -370,6 +375,7 @@ pub fn trade_columns(simulation: &Simulation, regimes: &[i8]) -> TradeColumns {
         });
         columns.code.push(code);
         columns.entry_day.push(trade.entry_date.year() * 10_000 + trade.entry_date.month() * 100 + trade.entry_date.day());
+        columns.entry_minute.push(trade.entry_date.minute_of_day());
         let entry = simulation.dates.partition_point(|d| *d < trade.entry_date);
         columns.return_pct.push(hundredths(trade.return_pct()));
         columns.profit.push(trade.profit().round());

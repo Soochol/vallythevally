@@ -577,17 +577,20 @@ export function BacktestPage() {
   }, [completion, source, caret, service]);
   const current = run.located !== null && run.located.source === source;
   const [kpiBase, setKpiBase] = useState<BacktestMetrics | null>(null);
-  const [pickNote, setPickNote] = useState<string | null>(null);
+  const [pickNote, setPickNote] = useState<{ result: BacktestResult; text: string } | null>(null);
+  const [reveal, setReveal] = useState(0);
   const pickFromChart = (shown: BacktestResult, index: number) => {
     const { code, entryDate } = tradeAt(shown.columns, index);
     const wanted = shown.columns.returnPct[index]!;
-    const candidates = shown.trades.filter((t) => t.code === code && t.entryDate.slice(0, 10) === entryDate && t.returnPct !== null);
+    const candidates = shown.trades.filter((t) => t.code === code && t.entryDate === entryDate && t.returnPct !== null);
     const trade = candidates.sort((a, b) => Math.abs(a.returnPct! - wanted) - Math.abs(b.returnPct! - wanted))[0];
     if (!trade) {
-      setPickNote(`${code} ${entryDate} 거래는 거래 표에 실은 최근 ${shown.trades.length.toLocaleString("ko-KR")}건 밖이라 타점을 열 수 없습니다.`);
+      setPickNote({ result: shown, text: `${code} ${entryDate} 거래는 거래 표에 실은 최근 ${shown.trades.length.toLocaleString("ko-KR")}건 밖이라 타점을 열 수 없습니다.` });
       return;
     }
     setPickNote(null);
+    if (!inMonth(trade, monthOf(focus))) setFocus(ALL);
+    setReveal((n) => n + 1);
     select(trade);
     setResultTab("trades");
   };
@@ -817,15 +820,15 @@ export function BacktestPage() {
                     )}
                   </TabPanel>
                   <TabPanel idPrefix="bt-result" id="trades" active={resultTab === "trades"} className="bt-trades-split">
-                    {result ? <TradesTab result={result} minute={minute} source={run.resultSource} selected={selected} onSelect={select} month={monthOf(focus)} onClearMonth={() => setFocus(ALL)} stepper={tradeStepper} /> : <Waiting minute={minute} />}
+                    {result ? <TradesTab result={result} minute={minute} source={run.resultSource} selected={selected} onSelect={select} month={monthOf(focus)} onClearMonth={() => setFocus(ALL)} stepper={tradeStepper} reveal={reveal} /> : <Waiting minute={minute} />}
                   </TabPanel>
                   <TabPanel idPrefix="bt-result" id="analysis" active={resultTab === "analysis"}>
                     {result ? (
                       <>
                         <TradeDiagnostics columns={result.columns} onPick={(index) => pickFromChart(result, index)} />
-                        {pickNote && (
+                        {pickNote?.result === result && (
                           <p className="bt-banner bt-banner-info" role="status">
-                            {pickNote}
+                            {pickNote.text}
                           </p>
                         )}
                         <MetricSheet metrics={result.metrics} benchmark={result.benchmark} />
@@ -903,9 +906,14 @@ function Waiting({ minute }: { minute: boolean }) {
   return <p className="bt-muted">{minute ? "분봉 전략은 자료 탭에서 분봉을 받으면 돌아갑니다." : "결과가 나오면 여기에 보입니다."}</p>;
 }
 
-function TradesTab({ result, minute, source, selected, onSelect, month, onClearMonth, stepper }: { result: BacktestResult; minute: boolean; source: string | null; selected: BacktestTrade | null; onSelect: (trade: BacktestTrade) => void; month: string | null; onClearMonth: () => void; stepper: RefObject<((by: 1 | -1) => void) | null> }) {
+function TradesTab({ result, minute, source, selected, onSelect, month, onClearMonth, stepper, reveal }: { result: BacktestResult; minute: boolean; source: string | null; selected: BacktestTrade | null; onSelect: (trade: BacktestTrade) => void; month: string | null; onClearMonth: () => void; stepper: RefObject<((by: 1 | -1) => void) | null>; reveal: number }) {
   const noParams = useMemo(() => [], []);
   const [view, setView] = useState<TradeView>(DEFAULT_VIEW);
+  const [revealed, setRevealed] = useState(reveal);
+  if (revealed !== reveal) {
+    setRevealed(reveal);
+    if (view.reason !== null) setView({ ...view, reason: null });
+  }
   const counts = useMemo(() => reasonCounts(result.trades.filter((t) => inMonth(t, month))), [result.trades, month]);
   if (view.reason !== null && !counts.some((c) => c.key === view.reason)) setView({ ...view, reason: null });
   const listed = useMemo(() => viewTrades(result.trades, month, view), [result.trades, month, view]);

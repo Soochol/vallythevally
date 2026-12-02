@@ -136,7 +136,7 @@ fn columns_of(rules: &backtest::Rules, simulation: &backtest::Simulation) -> Val
     json!({
         "reasons": REASON_NAMES, "returnPct": c.return_pct, "profit": c.profit, "barsHeld": c.bars_held,
         "mfePct": c.mfe_pct, "maePct": c.mae_pct, "reason": c.reason, "entryYear": c.entry_year, "regime": c.regime,
-        "codes": c.codes, "code": c.code, "entryDay": c.entry_day,
+        "codes": c.codes, "code": c.code, "entryDay": c.entry_day, "entryMinute": c.entry_minute,
         "stopLossPct": rules.stop_loss.map(|f| f * 100.0), "takeProfitPct": rules.take_profit.first().map(|level| level.pct * 100.0),
         "closed": c.closed as u32,
     })
