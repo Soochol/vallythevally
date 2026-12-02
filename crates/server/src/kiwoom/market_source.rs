@@ -1,3 +1,4 @@
+use std::future::Future;
 use std::sync::Arc;
 
 use domain::{Feed, KstDate, Period, SeriesKey, StockCode, Venue};
@@ -8,7 +9,7 @@ use super::api::{
     StockProgramTrades, StockQuotes, StockTrades, WeeklyChart, YearlyChart,
 };
 use super::rest::{ContKey, KiwoomError, KiwoomRest};
-use super::wire::{ChartBody, ChartRows, StockBasicInfoResponse, parse_chart, parse_day_summary, parse_quotes};
+use super::wire::{ChartBody, ChartRows, StockBasicInfoResponse, StockQuotesResponse, parse_chart, parse_day_summary, parse_quotes};
 use crate::api;
 use crate::market_source::{
     ChartPage, Cursor, DaySummary, MarketFeatures, MarketSource, MergeScope, OrderBookSnapshot, Priority, QuoteRow, SourceError, SourceFailure, StockFundamentals, TapePage,
@@ -48,32 +49,59 @@ fn cont_key_of(cursor: Option<Cursor>) -> Option<ContKey> {
     cursor.map(|c| ContKey::new(c.as_str()))
 }
 
+pub struct Paged<T> {
+    pub body: T,
+    pub next: Option<Cursor>,
+}
+
+pub trait KiwoomPages: Send + Sync {
+    type Error: Send + Into<SourceError>;
+
+    fn page<'a, R>(&'a self, req: &'a R, cursor: Option<Cursor>, priority: Priority, scope: MergeScope) -> impl Future<Output = Result<Paged<R::Response>, Self::Error>> + Send + 'a
+    where
+        R: MarketRequest,
+        R::Response: Send;
+}
+
+impl KiwoomPages for KiwoomRest {
+    type Error = KiwoomError;
+
+    async fn page<'a, R>(&'a self, req: &'a R, cursor: Option<Cursor>, priority: Priority, scope: MergeScope) -> Result<Paged<R::Response>, KiwoomError>
+    where
+        R: MarketRequest,
+        R::Response: Send,
+    {
+        let page = self.call(req, cont_key_of(cursor).as_ref(), priority, scope).await?;
+        Ok(Paged { body: page.body, next: page.next.map(cursor_of) })
+    }
+}
+
 pub struct ListingPages {
     pub rows: Vec<domain::ListingRow>,
     pub stopped_at_page_limit_with_pages_left: bool,
 }
 
-pub async fn fetch_listing_rows(rest: &KiwoomRest, priority: Priority) -> Result<ListingPages, KiwoomError> {
+pub async fn fetch_listing_rows<P: KiwoomPages>(pages: &P, priority: Priority) -> Result<ListingPages, P::Error> {
     let mut rows = Vec::new();
     let mut stopped_at_page_limit_with_pages_left = false;
     for req in [StockList::EXCHANGE, StockList::KOSDAQ] {
-        let mut cont = None;
+        let mut cursor = None;
         for _ in 0..MAX_LIST_PAGES {
-            let page = rest.call(&req, cont.as_ref(), priority, MergeScope::default()).await?;
+            let page = pages.page(&req, cursor, priority, MergeScope::default()).await?;
             rows.extend(page.body.list);
-            cont = page.next;
-            if cont.is_none() {
+            cursor = page.next;
+            if cursor.is_none() {
                 break;
             }
         }
-        stopped_at_page_limit_with_pages_left |= cont.is_some();
+        stopped_at_page_limit_with_pages_left |= cursor.is_some();
     }
     Ok(ListingPages { rows, stopped_at_page_limit_with_pages_left })
 }
 
 /// ka10099를 `mrkt_tp=0`, `10`으로 불러 목록을 만든다.
-async fn fetch_directory(rest: &KiwoomRest, priority: Priority) -> Result<Directory, KiwoomError> {
-    let dir = crate::shared_data::directory_of(&fetch_listing_rows(rest, priority).await?.rows);
+async fn fetch_directory<P: KiwoomPages>(pages: &P, priority: Priority) -> Result<Directory, P::Error> {
+    let dir = crate::shared_data::directory_of(&fetch_listing_rows(pages, priority).await?.rows);
     tracing::info!(count = dir.len(), "종목 목록을 받았습니다");
     Ok(dir)
 }
@@ -84,14 +112,15 @@ pub async fn refresh_symbols(symbols: &SymbolDirectory, rest: &KiwoomRest, prior
     Ok(())
 }
 
-async fn chart<R>(rest: &KiwoomRest, req: &R, cursor: Option<Cursor>, period: Period, priority: Priority, scope: MergeScope) -> Result<ChartPage, SourceError>
+async fn chart<P, R>(pages: &P, req: &R, cursor: Option<Cursor>, period: Period, priority: Priority, scope: MergeScope) -> Result<ChartPage, SourceError>
 where
+    P: KiwoomPages,
     R: MarketRequest,
-    R::Response: ChartBody,
+    R::Response: ChartBody + Send,
 {
-    let page = rest.call(req, cont_key_of(cursor).as_ref(), priority, scope).await?;
+    let page = pages.page(req, cursor, priority, scope).await.map_err(Into::into)?;
     match parse_chart(page.body, period) {
-        Ok(ChartRows::Rows(bars)) => Ok(ChartPage { bars, next: page.next.map(cursor_of) }),
+        Ok(ChartRows::Rows(bars)) => Ok(ChartPage { bars, next: page.next }),
         Ok(ChartRows::UnknownSymbol) => Err(SourceError::UnknownSymbol),
         Err(e) => {
             tracing::error!(api_id = R::API_ID.as_str(), error = %e, "키움 봉 응답을 읽지 못했습니다");
@@ -100,122 +129,181 @@ where
     }
 }
 
-impl MarketSource for KiwoomRest {
+async fn directory<P: KiwoomPages>(pages: &P, priority: Priority) -> Result<Directory, SourceError>
+{
+    fetch_directory(pages, priority).await.map_err(Into::into)
+}
+
+async fn fundamentals<P: KiwoomPages>(pages: &P, code: StockCode, priority: Priority) -> Result<Option<StockFundamentals>, SourceError>
+{
+    let page = pages.page(&StockBasicInfo::new(code), None, priority, MergeScope::default()).await.map_err(Into::into)?;
+    Ok(match page.body {
+        StockBasicInfoResponse::UnknownSymbol => None,
+        StockBasicInfoResponse::Found { fundamentals, .. } => Some(*fundamentals),
+    })
+}
+
+fn quote_rows(body: StockQuotesResponse) -> impl Iterator<Item = QuoteRow> {
+    parse_quotes(body).into_iter().map(|q| QuoteRow {
+        code: q.code,
+        venue: q.venue,
+        price_centi: q.price_centi,
+        base_centi: q.base_centi,
+        volume: q.volume,
+        traded_million_won: q.traded.map(|t| t.0),
+        at: q.at,
+    })
+}
+
+async fn quotes<P: KiwoomPages>(pages: &P, rows: Vec<(StockCode, Venue)>, priority: Priority) -> Result<Vec<QuoteRow>, SourceError>
+{
+    let mut out = Vec::new();
+    for chunk in rows.chunks(StockQuotes::MAX) {
+        let req = StockQuotes::of_venues(chunk).expect("chunks는 1~MAX개다");
+        let page = pages.page(&req, None, priority, MergeScope::default()).await.map_err(Into::into)?;
+        out.extend(quote_rows(page.body));
+    }
+    Ok(out)
+}
+
+async fn day_summary<P: KiwoomPages>(pages: &P, code: StockCode, venue: Venue, priority: Priority) -> Result<DaySummary, SourceError>
+{
+    let req = StockQuotes::of_venues(&[(code, venue)]).expect("종목 하나다");
+    let page = pages.page(&req, None, priority, MergeScope::default()).await.map_err(Into::into)?;
+    Ok(parse_day_summary(&page.body, code, venue))
+}
+
+async fn chart_page<P: KiwoomPages>(pages: &P, key: SeriesKey, base: KstDate, cursor: Option<Cursor>, priority: Priority, scope: MergeScope) -> Result<ChartPage, SourceError>
+{
+    const MINUTE: &str = "달력 봉이 아니면 분봉이다";
+    let p = key.period;
+    match key.feed {
+        Feed::Stock(c, v) => match p {
+            Period::Day => chart(pages, &DailyChart::new(c, v, base), cursor, p, priority, scope).await,
+            Period::Week => chart(pages, &WeeklyChart::new(c, v, base), cursor, p, priority, scope).await,
+            Period::Month => chart(pages, &MonthlyChart::new(c, v, base), cursor, p, priority, scope).await,
+            Period::Year => chart(pages, &YearlyChart::new(c, v, base), cursor, p, priority, scope).await,
+            _ => chart(pages, &MinuteChart::new(c, v, p, base).expect(MINUTE), cursor, p, priority, scope).await,
+        },
+        Feed::Index(c) => match p {
+            Period::Day => chart(pages, &IndexDailyChart::new(c, base), cursor, p, priority, scope).await,
+            Period::Week => chart(pages, &IndexWeeklyChart::new(c, base), cursor, p, priority, scope).await,
+            Period::Month => chart(pages, &IndexMonthlyChart::new(c, base), cursor, p, priority, scope).await,
+            Period::Year => chart(pages, &IndexYearlyChart::new(c, base), cursor, p, priority, scope).await,
+            _ => chart(pages, &IndexMinuteChart::new(c, p, base).expect(MINUTE), cursor, p, priority, scope).await,
+        },
+    }
+}
+
+async fn order_book<P: KiwoomPages>(pages: &P, code: StockCode, venue: Venue, priority: Priority) -> Result<OrderBookSnapshot, SourceError>
+{
+    let book = pages.page(&StockOrderBook::new(code, venue), None, priority, MergeScope::default()).await.map_err(Into::into)?.body;
+    Ok(OrderBookSnapshot {
+        asks: book.asks,
+        bids: book.bids,
+        total_ask_quantity: book.total_ask_quantity,
+        total_bid_quantity: book.total_bid_quantity,
+        after_hours_ask_quantity: book.after_hours_ask_quantity,
+        after_hours_bid_quantity: book.after_hours_bid_quantity,
+        book_time: book.book_time,
+        expected: book.expected,
+    })
+}
+
+async fn trades_page<P: KiwoomPages>(pages: &P, code: StockCode, venue: Venue, cursor: Option<Cursor>, priority: Priority) -> Result<TapePage<api::TradePrint>, SourceError>
+{
+    let page = pages.page(&StockTrades::new(code, venue), cursor, priority, MergeScope::default()).await.map_err(Into::into)?;
+    let parsed = page.body.trades();
+    Ok(TapePage { rows: parsed.rows, skipped: parsed.skipped, next: page.next })
+}
+
+async fn program_trades_page<P: KiwoomPages>(pages: &P, code: StockCode, today: KstDate, cursor: Option<Cursor>, priority: Priority) -> Result<TapePage<api::ProgramTradePoint>, SourceError>
+{
+    let page = pages.page(&StockProgramTrades::new(code, today), cursor, priority, MergeScope::default()).await.map_err(Into::into)?;
+    let parsed = page.body.points();
+    Ok(TapePage { rows: parsed.rows, skipped: parsed.skipped, next: page.next })
+}
+
+pub trait KiwoomSource: KiwoomPages + Sized + 'static {
+    fn kiwoom_outage(&self) -> Option<SourceError>;
+    fn kiwoom_list_outage(&self) -> Option<SourceError>;
+    fn until_kiwoom_outage(&self) -> BoxFuture<'_, SourceError>;
+    fn until_kiwoom_list_outage(&self) -> BoxFuture<'_, SourceError>;
+
+    fn kiwoom_day_summary(&self, code: StockCode, venue: Venue, priority: Priority) -> BoxFuture<'_, Result<DaySummary, SourceError>> {
+        Box::pin(day_summary(self, code, venue, priority))
+    }
+}
+
+impl KiwoomSource for KiwoomRest {
+    fn kiwoom_outage(&self) -> Option<SourceError> {
+        self.blocked().as_ref().map(SourceError::from)
+    }
+
+    fn kiwoom_list_outage(&self) -> Option<SourceError> {
+        self.stopped(super::api::ApiId::Ka10099).as_ref().map(SourceError::from)
+    }
+
+    fn until_kiwoom_outage(&self) -> BoxFuture<'_, SourceError> {
+        Box::pin(async move { self.until_halted().await.into() })
+    }
+
+    fn until_kiwoom_list_outage(&self) -> BoxFuture<'_, SourceError> {
+        Box::pin(async move { self.until_stopped(super::api::ApiId::Ka10099).await.into() })
+    }
+}
+
+impl<S: KiwoomSource> MarketSource for S {
     fn features(&self) -> MarketFeatures {
         MarketFeatures::ALL
     }
 
     fn outage(&self) -> Option<SourceError> {
-        self.blocked().as_ref().map(SourceError::from)
+        self.kiwoom_outage()
     }
 
     fn list_outage(&self) -> Option<SourceError> {
-        self.stopped(super::api::ApiId::Ka10099).as_ref().map(SourceError::from)
+        self.kiwoom_list_outage()
     }
 
     fn until_outage(&self) -> BoxFuture<'_, SourceError> {
-        Box::pin(async move { self.until_halted().await.into() })
+        self.until_kiwoom_outage()
     }
 
     fn until_list_outage(&self) -> BoxFuture<'_, SourceError> {
-        Box::pin(async move { self.until_stopped(super::api::ApiId::Ka10099).await.into() })
+        self.until_kiwoom_list_outage()
     }
 
     fn directory(&self, priority: Priority) -> BoxFuture<'_, Result<Directory, SourceError>> {
-        Box::pin(async move { Ok(fetch_directory(self, priority).await?) })
+        Box::pin(directory(self, priority))
     }
 
     fn fundamentals(&self, code: StockCode, priority: Priority) -> BoxFuture<'_, Result<Option<StockFundamentals>, SourceError>> {
-        Box::pin(async move {
-            let page = self.call(&StockBasicInfo::new(code), None, priority, MergeScope::default()).await?;
-            Ok(match page.body {
-                StockBasicInfoResponse::UnknownSymbol => None,
-                StockBasicInfoResponse::Found { fundamentals, .. } => Some(*fundamentals),
-            })
-        })
+        Box::pin(fundamentals(self, code, priority))
     }
 
     fn quotes(&self, rows: Vec<(StockCode, Venue)>, priority: Priority) -> BoxFuture<'_, Result<Vec<QuoteRow>, SourceError>> {
-        Box::pin(async move {
-            let mut out = Vec::new();
-            for chunk in rows.chunks(StockQuotes::MAX) {
-                let req = StockQuotes::of_venues(chunk).expect("chunks는 1~MAX개다");
-                let page = self.call(&req, None, priority, MergeScope::default()).await?;
-                out.extend(parse_quotes(page.body).into_iter().map(|q| QuoteRow {
-                    code: q.code,
-                    venue: q.venue,
-                    price_centi: q.price_centi,
-                    base_centi: q.base_centi,
-                    volume: q.volume,
-                    traded_million_won: q.traded.map(|t| t.0),
-                    at: q.at,
-                }));
-            }
-            Ok(out)
-        })
+        Box::pin(quotes(self, rows, priority))
     }
 
     fn day_summary(&self, code: StockCode, venue: Venue, priority: Priority) -> BoxFuture<'_, Result<DaySummary, SourceError>> {
-        Box::pin(async move {
-            let req = StockQuotes::of_venues(&[(code, venue)]).expect("종목 하나다");
-            let page = self.call(&req, None, priority, MergeScope::default()).await?;
-            Ok(parse_day_summary(page.body, code, venue))
-        })
+        self.kiwoom_day_summary(code, venue, priority)
     }
 
     fn chart_page(&self, key: SeriesKey, base: KstDate, cursor: Option<Cursor>, priority: Priority, scope: MergeScope) -> BoxFuture<'_, Result<ChartPage, SourceError>> {
-        Box::pin(async move {
-            const MINUTE: &str = "달력 봉이 아니면 분봉이다";
-            let p = key.period;
-            match key.feed {
-                Feed::Stock(c, v) => match p {
-                    Period::Day => chart(self, &DailyChart::new(c, v, base), cursor, p, priority, scope).await,
-                    Period::Week => chart(self, &WeeklyChart::new(c, v, base), cursor, p, priority, scope).await,
-                    Period::Month => chart(self, &MonthlyChart::new(c, v, base), cursor, p, priority, scope).await,
-                    Period::Year => chart(self, &YearlyChart::new(c, v, base), cursor, p, priority, scope).await,
-                    _ => chart(self, &MinuteChart::new(c, v, p, base).expect(MINUTE), cursor, p, priority, scope).await,
-                },
-                Feed::Index(c) => match p {
-                    Period::Day => chart(self, &IndexDailyChart::new(c, base), cursor, p, priority, scope).await,
-                    Period::Week => chart(self, &IndexWeeklyChart::new(c, base), cursor, p, priority, scope).await,
-                    Period::Month => chart(self, &IndexMonthlyChart::new(c, base), cursor, p, priority, scope).await,
-                    Period::Year => chart(self, &IndexYearlyChart::new(c, base), cursor, p, priority, scope).await,
-                    _ => chart(self, &IndexMinuteChart::new(c, p, base).expect(MINUTE), cursor, p, priority, scope).await,
-                },
-            }
-        })
+        Box::pin(chart_page(self, key, base, cursor, priority, scope))
     }
 
     fn order_book(&self, code: StockCode, venue: Venue, priority: Priority) -> BoxFuture<'_, Result<OrderBookSnapshot, SourceError>> {
-        Box::pin(async move {
-            let book = self.call(&StockOrderBook::new(code, venue), None, priority, MergeScope::default()).await?.body;
-            Ok(OrderBookSnapshot {
-                asks: book.asks,
-                bids: book.bids,
-                total_ask_quantity: book.total_ask_quantity,
-                total_bid_quantity: book.total_bid_quantity,
-                after_hours_ask_quantity: book.after_hours_ask_quantity,
-                after_hours_bid_quantity: book.after_hours_bid_quantity,
-                book_time: book.book_time,
-                expected: book.expected,
-            })
-        })
+        Box::pin(order_book(self, code, venue, priority))
     }
 
     fn trades_page(&self, code: StockCode, venue: Venue, cursor: Option<Cursor>, priority: Priority) -> BoxFuture<'_, Result<TapePage<api::TradePrint>, SourceError>> {
-        Box::pin(async move {
-            let page = self.call(&StockTrades::new(code, venue), cont_key_of(cursor).as_ref(), priority, MergeScope::default()).await?;
-            let parsed = page.body.trades();
-            Ok(TapePage { rows: parsed.rows, skipped: parsed.skipped, next: page.next.map(cursor_of) })
-        })
+        Box::pin(trades_page(self, code, venue, cursor, priority))
     }
 
     fn program_trades_page(&self, code: StockCode, today: KstDate, cursor: Option<Cursor>, priority: Priority) -> BoxFuture<'_, Result<TapePage<api::ProgramTradePoint>, SourceError>> {
-        Box::pin(async move {
-            let page = self.call(&StockProgramTrades::new(code, today), cont_key_of(cursor).as_ref(), priority, MergeScope::default()).await?;
-            let parsed = page.body.points();
-            Ok(TapePage { rows: parsed.rows, skipped: parsed.skipped, next: page.next.map(cursor_of) })
-        })
+        Box::pin(program_trades_page(self, code, today, cursor, priority))
     }
 
     fn supports_past_program_trades(&self) -> bool {
