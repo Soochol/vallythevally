@@ -447,6 +447,26 @@ async fn a_continuation_stays_on_the_lane_that_gave_its_key_and_is_lost_when_tha
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_continuation_on_a_cooling_lane_waits_for_it_instead_of_losing_the_cursor() {
+    let harness = Harness::opened(2, QUICK, PoolSettings::default());
+    for lane in 0..2 {
+        harness.kiwoom.reply(&token_of(lane), Reply::Continues);
+    }
+    let first = harness.pool.call(&request(), Priority::Screen, MergeScope::default()).await.unwrap();
+    let next = first.value.next.clone().expect("연속조회 키");
+    let lane_token = harness.kiwoom.sent()[0].token.clone();
+    harness.kiwoom.reply(&lane_token, Reply::ServerError);
+    let failed = harness.pool.call_on(first.lane, &request(), &next, Priority::ScreenBulk, MergeScope::default()).await;
+    assert!(matches!(failed, Err(PoolError::Kiwoom(_)) | Err(PoolError::Cooling { .. })), "일시 오류는 커서를 잃지 않는다: {failed:?}");
+    let until = match harness.pool.report()[(0..2).find(|lane| token_of(*lane) == lane_token).unwrap()].health {
+        Health::Cooling { until } => until,
+        health => panic!("식는 중이어야 한다: {health:?}"),
+    };
+    let cooling = harness.pool.call_on(first.lane, &request(), &next, Priority::ScreenBulk, MergeScope::default()).await;
+    assert_eq!(cooling.map(|page| page.lane), Err(PoolError::Cooling { until }), "식는 동안은 그 시각과 함께 답한다");
+}
+
+#[tokio::test(start_paused = true)]
 async fn two_rejected_tokens_in_a_row_close_the_lane_until_a_good_token_and_do_not_halt_it() {
     let harness = Harness::opened(2, Duration::from_secs(2), PoolSettings::default());
     harness.kiwoom.reply(&token_of(0), Reply::TokenInvalid);

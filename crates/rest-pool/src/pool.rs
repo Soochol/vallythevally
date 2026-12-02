@@ -56,6 +56,14 @@ fn refusal(admissions: &[Admission]) -> PoolError {
     PoolError::NoToken
 }
 
+fn continuation_refusal(admission: Admission) -> PoolError {
+    match admission {
+        Admission::Room | Admission::Full => PoolError::Busy,
+        Admission::Cooling { until } => PoolError::Cooling { until },
+        Admission::NoToken | Admission::Halted => PoolError::LaneLost,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LaneReport {
     pub name: String,
@@ -185,15 +193,27 @@ impl RestPool {
         Ok(Reservation { pool: self, index })
     }
 
-    fn reserve_lane(&self, lane: LaneId) -> Option<Reservation<'_>> {
+    fn reserve_lane(&self, lane: LaneId) -> Result<Reservation<'_>, PoolError> {
         let now = self.clock.now();
         let mut lanes = self.lock();
-        let state = lanes.states.get_mut(lane.0)?;
-        if state.breaker.admission(now, state.in_flight, usize::MAX) != Admission::Room {
-            return None;
+        let state = lanes.states.get_mut(lane.0).ok_or(PoolError::LaneLost)?;
+        match state.breaker.admission(now, state.in_flight, usize::MAX) {
+            Admission::Room => {
+                state.in_flight += 1;
+                Ok(Reservation { pool: self, index: lane.0 })
+            }
+            closed => Err(continuation_refusal(closed)),
         }
-        state.in_flight += 1;
-        Some(Reservation { pool: self, index: lane.0 })
+    }
+
+    fn continuation_trouble(&self, lane: LaneId) -> PoolError {
+        let now = self.clock.now();
+        let lanes = self.lock();
+        let admission = lanes.states[lane.0].breaker.admission(now, 0, usize::MAX);
+        match admission {
+            Admission::Room => PoolError::Busy,
+            closed => continuation_refusal(closed),
+        }
     }
 
     async fn send<R: MarketRequest>(&self, reservation: Reservation<'_>, req: &R, cont: Option<&ContKey>, priority: Priority, scope: MergeScope) -> Sent<Page<R::Response>> {
@@ -231,11 +251,11 @@ impl RestPool {
     }
 
     pub async fn call_on<R: MarketRequest>(&self, lane: LaneId, req: &R, cont: &ContKey, priority: Priority, scope: MergeScope) -> Result<Pooled<Page<R::Response>>, PoolError> {
-        let reservation = self.reserve_lane(lane).ok_or(PoolError::LaneLost)?;
+        let reservation = self.reserve_lane(lane)?;
         match self.send(reservation, req, Some(cont), priority, scope).await {
             Sent::Answered(page) => Ok(page),
-            Sent::Refused(error) => Err(PoolError::Kiwoom(error)),
-            Sent::LaneClosed | Sent::Failed(_) => Err(PoolError::LaneLost),
+            Sent::Refused(error) | Sent::Failed(error) => Err(PoolError::Kiwoom(error)),
+            Sent::LaneClosed => Err(self.continuation_trouble(lane)),
         }
     }
 }
