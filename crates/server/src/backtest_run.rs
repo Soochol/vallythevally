@@ -7,6 +7,7 @@ use axum::body::Body;
 use axum::extract::State;
 use axum::routing::post;
 use axum::{Extension, Json, Router};
+use backtest::metrics::thinned;
 use backtest::{BacktestError, Market, PriceBars, Strategy};
 use domain::{KstDate, Period};
 use script::graph::ParamId;
@@ -24,7 +25,6 @@ pub const BODY_LIMIT: usize = 2 * setup::JSON_LIMIT + 16 * 1024;
 pub const CONCURRENT_RUNS: usize = 2;
 pub const TIME_LIMIT: Duration = Duration::from_secs(10);
 pub const CACHED_RESULTS: usize = 64;
-pub const EQUITY_POINTS: usize = 2_000;
 pub const TRADES_SHOWN: usize = 500;
 pub(crate) const OPERATOR_LANE: &str = "operator";
 
@@ -652,21 +652,6 @@ pub(crate) fn metrics_of(m: &backtest::Metrics) -> BacktestMetrics {
     }
 }
 
-pub(crate) fn thinned(drawdown: &[f64]) -> Vec<usize> {
-    let len = drawdown.len();
-    if len <= EQUITY_POINTS {
-        return (0..len).collect();
-    }
-    let deepest = (0..len).max_by(|&a, &b| drawdown[a].total_cmp(&drawdown[b])).unwrap_or(0);
-    let stride = len.div_ceil(EQUITY_POINTS - 2);
-    let mut picked: Vec<usize> = (0..len).step_by(stride).collect();
-    picked.push(len - 1);
-    picked.push(deepest);
-    picked.sort_unstable();
-    picked.dedup();
-    picked
-}
-
 pub(crate) fn points_at(picked: &[usize], dates: &[backtest::Date], equity: &[f64], drawdown: &[f64]) -> Vec<BacktestEquityPoint> {
     picked.iter().map(|&i| BacktestEquityPoint { date: dates[i].to_string(), equity: equity[i], drawdown: drawdown[i] }).collect()
 }
@@ -850,6 +835,7 @@ pub(crate) mod tests {
     use domain::{Ohlcv, Price, StockCode, Volume, Weekday};
 
     use super::*;
+    use backtest::metrics::EQUITY_POINTS;
     use crate::api::Market as Board;
     use crate::kiwoom::wire::{MillionWon, ScreenerListing};
     use crate::screener::store::{DayBar, Store, Write};

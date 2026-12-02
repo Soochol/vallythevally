@@ -1,0 +1,122 @@
+import { expect, test } from "vitest";
+import type { BacktestResult } from "../../api/generated/BacktestResult";
+import type { BacktestTrade } from "../../api/generated/BacktestTrade";
+import { curvesOf, dateTicks, episodes, episodeText, heatOf, heightOf, inMonth, monthRange, niceTicks, rebased, spanOf, valueScale } from "./curves";
+
+const point = (date: string, equity: number, drawdown = 0) => ({ date, equity, drawdown });
+
+function result(overrides: Partial<BacktestResult> = {}): BacktestResult {
+  const base = { startEquity: 1_000 } as BacktestResult["metrics"];
+  return {
+    generation: 1,
+    name: "",
+    period: "1D",
+    firstDay: null,
+    lastDay: null,
+    stocks: 1,
+    survivorsOnly: false,
+    delisted: 0,
+    badges: [],
+    params: [],
+    metrics: base,
+    equity: [point("2024-01-02", 1_000), point("2024-01-03", 1_250), point("2024-01-04", 990, 0.1)],
+    ghost: [],
+    monthly: [],
+    trades: [],
+    tradeCount: 0,
+    elapsedMs: 0,
+    benchmark: null,
+    ...overrides,
+  };
+}
+
+test("곡선은 시작 자산 = 100으로 맞추고, 자료가 없는 환상·벤치마크 곡선은 범례에서 뺀다", () => {
+  const alone = curvesOf(result(), null);
+  expect(alone.lines.map((line) => [line.key, line.label])).toEqual([["b", "수익곡선"]]);
+  expect(alone.lines[0]!.values).toEqual([100, 125, 99]);
+  expect(alone.drawdown).toEqual([0, 0, 0.1]);
+  const pinned = curvesOf(result({ ghost: [point("2024-01-03", 1_200)] }), { name: "기준", result: result({ equity: [point("2024-01-01", 1_000), point("2024-01-03", 1_000)] }) });
+  expect(pinned.dates).toEqual(["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04"]);
+  expect(pinned.lines.map((line) => [line.key, line.label, line.values])).toEqual([
+    ["b", "B 지금", [null, 100, 125, 99]],
+    ["a", "A 기준", [100, null, 100, null]],
+    ["ghost", "환상 곡선", [null, null, 120, null]],
+  ]);
+  expect(pinned.drawdown).toEqual([null, 0, 0, 0.1]);
+});
+
+test("보이는 구간은 날짜로 기억해 결과가 바뀌어도 같은 날을 가리키고, 달 칸은 앞달 마지막 봉부터 그 달 끝까지다", () => {
+  const dates = ["2024-01-30", "2024-01-31", "2024-02-01", "2024-02-02", "2024-03-04"];
+  expect(spanOf(dates, null)).toEqual({ from: 0, to: 4 });
+  expect(spanOf(dates, { from: "2024-01-31", to: "2024-02-03" })).toEqual({ from: 1, to: 3 });
+  expect(spanOf(dates, { from: "2024-05-01", to: "2024-06-01" })).toEqual({ from: 0, to: 4 });
+  expect(monthRange(dates, "2024-02")).toEqual({ from: "2024-01-31", to: "2024-02-02" });
+  expect(monthRange(dates, "2024-01")).toEqual({ from: "2024-01-30", to: "2024-01-31" });
+  expect(monthRange(dates, "2024-07")).toBeNull();
+});
+
+test("보이는 구간의 첫 값을 100으로 다시 맞추고 값 축은 100을 늘 담는다", () => {
+  expect(rebased([null, 50, 100, null, 75], { from: 1, to: 4 })).toEqual([100, 200, null, 150]);
+  expect(rebased([null, null], { from: 0, to: 1 })).toEqual([null, null]);
+  const linear = valueScale([[120, 140]], false);
+  expect(linear.lo).toBeLessThan(100);
+  expect(heightOf(linear, linear.hi)).toBe(0);
+  expect(heightOf(linear, linear.lo)).toBe(1);
+  const log = valueScale([[50, 200]], true);
+  expect(heightOf(log, 100)).toBeCloseTo(Math.log(log.hi / 100) / Math.log(log.hi / 50));
+  expect(niceTicks(93, 141, 5)).toEqual([100, 110, 120, 130, 140]);
+  expect(niceTicks(0, 18.2, 3)).toEqual([0, 5, 10, 15]);
+});
+
+test("날짜 눈금은 연·분기·월·일 경계 가운데 여섯 개 이하로 들어가는 가장 굵은 단위를 쓴다", () => {
+  const years = ["2019-12-30", "2020-06-01", "2021-01-04", "2022-01-03", "2023-01-02"];
+  expect(dateTicks(years, { from: 0, to: 4 }, 6)).toEqual([
+    { at: 1, label: "2020" },
+    { at: 2, label: "2021" },
+    { at: 3, label: "2022" },
+    { at: 4, label: "2023" },
+  ]);
+  const days = ["2024-03-04", "2024-03-05", "2024-03-06"];
+  expect(dateTicks(days, { from: 0, to: 2 }, 6)).toEqual([
+    { at: 1, label: "03-05" },
+    { at: 2, label: "03-06" },
+  ]);
+  const minutes = ["2024-03-04 09:00", "2024-03-04 09:01", "2024-03-04 09:02", "2024-03-04 09:03"];
+  expect(dateTicks(minutes, { from: 0, to: 3 }, 2).map((tick) => tick.label)).toEqual(["03-04 09:01", "03-04 09:02"]);
+});
+
+test("깊은 낙폭은 고점에서 회복까지를 한 번으로 세고 깊은 순으로 번호를 붙인다", () => {
+  const dates = ["2024-01-01", "2024-01-11", "2024-01-21", "2024-02-01", "2024-02-11", "2024-03-01", "2024-03-11"];
+  const drawdown = [0, 0.05, 0.12, 0, 0.03, 0.2, 0.15];
+  const found = episodes(dates, drawdown, { from: 0, to: 6 }, 5);
+  expect(found.map((e) => [e.rank, e.start, e.trough, e.end, e.depth, e.days, e.recovered])).toEqual([
+    [1, 3, 5, 6, 0.2, 39, false],
+    [2, 0, 2, 3, 0.12, 31, true],
+  ]);
+  expect(episodeText(found[0]!)).toBe("−20.0% · 39일 · 회복 전");
+  expect(episodeText(found[1]!)).toBe("−12.0% · 31일");
+  expect(episodes(dates, drawdown, { from: 1, to: 3 }, 5).map((e) => [e.start, e.end])).toEqual([[1, 3]]);
+  expect(episodes(dates, drawdown, { from: 0, to: 6 }, 1)).toHaveLength(1);
+});
+
+test("월별 히트맵은 해마다 연간 복리와 달마다 평균을 낸다", () => {
+  const heat = heatOf([
+    { year: 2023, month: 1, value: 0.1 },
+    { year: 2023, month: 2, value: -0.1 },
+    { year: 2024, month: 1, value: 0.2 },
+  ]);
+  expect(heat.rows.map((row) => row.year)).toEqual([2024, 2023]);
+  expect(heat.rows[1]!.total).toBeCloseTo(1.1 * 0.9 - 1);
+  expect(heat.rows[0]!.cells.slice(0, 3)).toEqual([0.2, null, null]);
+  expect(heat.averages[0]).toBeCloseTo(0.15);
+  expect(heat.averages[1]).toBeCloseTo(-0.1);
+  expect(heat.averages[2]).toBeNull();
+});
+
+test("달로 거른 거래는 그 달에 진입했거나 청산한 거래다", () => {
+  const trade = (entryDate: string, exitDate: string | null) => ({ entryDate, exitDate }) as BacktestTrade;
+  expect(inMonth(trade("2024-02-27", "2024-03-02"), "2024-03")).toBe(true);
+  expect(inMonth(trade("2024-03-02", null), "2024-03")).toBe(true);
+  expect(inMonth(trade("2024-01-02", "2024-02-02"), "2024-03")).toBe(false);
+  expect(inMonth(trade("2024-01-02", null), null)).toBe(true);
+});

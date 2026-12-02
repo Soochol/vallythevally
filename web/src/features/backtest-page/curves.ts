@@ -1,0 +1,263 @@
+import type { BacktestMonth } from "../../api/generated/BacktestMonth";
+import type { BacktestResult } from "../../api/generated/BacktestResult";
+import type { BacktestTrade } from "../../api/generated/BacktestTrade";
+import { alignEquity, indexedByDate, type Pinned } from "./compare";
+
+export type LineKey = "b" | "a" | "ghost" | "bench";
+
+export interface Line {
+  key: LineKey;
+  label: string;
+  values: Array<number | null>;
+}
+
+export interface Curves {
+  dates: string[];
+  drawdown: Array<number | null>;
+  lines: Line[];
+}
+
+export interface Range {
+  from: string;
+  to: string;
+}
+
+export interface Span {
+  from: number;
+  to: number;
+}
+
+export interface Focus {
+  range: Range | null;
+  month: string | null;
+}
+
+export const NO_FOCUS: Focus = { range: null, month: null };
+
+export function curvesOf(result: BacktestResult, pinned: Pinned | null): Curves {
+  const start = result.metrics.startEquity;
+  const aligned = pinned ? alignEquity(pinned.result, result) : null;
+  const dates = aligned ? aligned.dates : result.equity.map((p) => p.date);
+  const onDates = (curve: ReadonlyArray<{ date: string; equity: number }>) => {
+    const byDate = indexedByDate(curve, start);
+    return dates.map((d) => byDate.get(d) ?? null);
+  };
+  const depth = new Map(result.equity.map((p) => [p.date, p.drawdown]));
+  const lines: Line[] = [
+    {
+      key: "b",
+      label: pinned ? "B 지금" : "수익곡선",
+      values: aligned ? aligned.b : result.equity.map((p) => (p.equity / start) * 100),
+    },
+  ];
+  if (pinned && aligned) lines.push({ key: "a", label: `A ${pinned.name}`, values: aligned.a });
+  lines.push({
+    key: "ghost",
+    label: "환상 곡선",
+    values: onDates(result.ghost),
+  });
+  if (result.benchmark)
+    lines.push({
+      key: "bench",
+      label: result.benchmark.name,
+      values: onDates(result.benchmark.equity),
+    });
+  return {
+    dates,
+    drawdown: dates.map((d) => depth.get(d) ?? null),
+    lines: lines.filter((line) => line.values.some((v) => v !== null)),
+  };
+}
+
+export function spanOf(dates: string[], range: Range | null): Span {
+  const whole = { from: 0, to: dates.length - 1 };
+  if (!range) return whole;
+  const from = dates.findIndex((d) => d >= range.from);
+  let to = from;
+  while (to + 1 < dates.length && dates[to + 1]! <= range.to) to++;
+  return from < 0 || to - from < 1 ? whole : { from, to };
+}
+
+export function rangeOf(dates: string[], a: number, b: number): Range | null {
+  const [from, to] = a < b ? [a, b] : [b, a];
+  return to - from < 1 ? null : { from: dates[from]!, to: dates[to]! };
+}
+
+export function monthRange(dates: string[], month: string): Range | null {
+  const first = dates.findIndex((d) => d.startsWith(month));
+  if (first < 0) return null;
+  let last = first;
+  while (last + 1 < dates.length && dates[last + 1]!.startsWith(month)) last++;
+  return rangeOf(dates, Math.max(0, first - 1), last);
+}
+
+export function rebased(values: Array<number | null>, span: Span): Array<number | null> {
+  const window = values.slice(span.from, span.to + 1);
+  const base = window.find((v) => v !== null);
+  return base === undefined || base === null ? window.map(() => null) : window.map((v) => (v === null ? null : (v / base) * 100));
+}
+
+export function niceTicks(lo: number, hi: number, count: number): number[] {
+  const step0 = (hi - lo || Math.abs(hi) || 1) / count;
+  const magnitude = 10 ** Math.floor(Math.log10(step0));
+  const fraction = step0 / magnitude;
+  const step = (fraction < 1.5 ? 1 : fraction < 3 ? 2 : fraction < 7 ? 5 : 10) * magnitude;
+  const ticks: number[] = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-9; v += step) ticks.push(Number(v.toPrecision(12)));
+  return ticks;
+}
+
+export interface Scale {
+  lo: number;
+  hi: number;
+  log: boolean;
+}
+
+export function valueScale(series: ReadonlyArray<Array<number | null>>, log: boolean): Scale {
+  let lo = 100;
+  let hi = 100;
+  for (const values of series) {
+    for (const v of values) {
+      if (v === null || (log && v <= 0)) continue;
+      lo = Math.min(lo, v);
+      hi = Math.max(hi, v);
+    }
+  }
+  const pad = (hi - lo) * 0.04 || 1;
+  return { lo: log ? lo : lo - pad, hi: hi + pad, log };
+}
+
+export function heightOf(scale: Scale, v: number): number {
+  const f = (x: number) => (scale.log ? Math.log(Math.max(x, Number.MIN_VALUE)) : x);
+  return (f(scale.hi) - f(v)) / (f(scale.hi) - f(scale.lo) || 1);
+}
+
+export interface DateTick {
+  at: number;
+  label: string;
+}
+
+const UNITS: ReadonlyArray<{
+  key: (d: string) => string;
+  label: (d: string) => string;
+}> = [
+  { key: (d) => d.slice(0, 4), label: (d) => d.slice(0, 4) },
+  {
+    key: (d) => `${d.slice(0, 4)}Q${Math.floor((Number(d.slice(5, 7)) - 1) / 3)}`,
+    label: (d) => d.slice(2, 7),
+  },
+  { key: (d) => d.slice(0, 7), label: (d) => d.slice(2, 7) },
+  { key: (d) => d.slice(0, 10), label: (d) => d.slice(5, 10) },
+];
+
+export function dateTicks(dates: string[], span: Span, most: number): DateTick[] {
+  for (const unit of UNITS) {
+    const ticks: DateTick[] = [];
+    for (let i = span.from + 1; i <= span.to; i++) {
+      if (unit.key(dates[i]!) !== unit.key(dates[i - 1]!)) ticks.push({ at: i, label: unit.label(dates[i]!) });
+    }
+    if (ticks.length >= 2 && ticks.length <= most) return ticks;
+    if (ticks.length > most) {
+      const every = Math.ceil(ticks.length / most);
+      return ticks.filter((_, k) => k % every === 0);
+    }
+  }
+  const count = Math.min(most, span.to - span.from);
+  return Array.from({ length: count }, (_, k) => span.from + Math.round(((k + 1) * (span.to - span.from)) / (count + 1))).map((at) => ({ at, label: dates[at]!.slice(5) }));
+}
+
+export interface Episode {
+  rank: number;
+  start: number;
+  trough: number;
+  end: number;
+  depth: number;
+  days: number;
+  recovered: boolean;
+}
+
+const DAY_MS = 86_400_000;
+
+export function daysBetween(a: string, b: string): number {
+  const at = (d: string) => Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10)));
+  return Math.round((at(b) - at(a)) / DAY_MS);
+}
+
+export function episodes(dates: string[], drawdown: Array<number | null>, span: Span, count: number): Episode[] {
+  const found: Array<Omit<Episode, "rank">> = [];
+  let start = -1;
+  let trough = -1;
+  let deepest = 0;
+  for (let i = span.from; i <= span.to; i++) {
+    const depth = drawdown[i];
+    if (depth === null || depth === undefined) continue;
+    if (depth > 0 && start < 0) [start, trough, deepest] = [Math.max(span.from, i - 1), i, depth];
+    else if (depth > deepest && start >= 0) [trough, deepest] = [i, depth];
+    else if (depth === 0 && start >= 0) {
+      found.push({
+        start,
+        trough,
+        end: i,
+        depth: deepest,
+        days: daysBetween(dates[start]!, dates[i]!),
+        recovered: true,
+      });
+      [start, deepest] = [-1, 0];
+    }
+  }
+  if (start >= 0)
+    found.push({
+      start,
+      trough,
+      end: span.to,
+      depth: deepest,
+      days: daysBetween(dates[start]!, dates[span.to]!),
+      recovered: false,
+    });
+  return found
+    .sort((x, y) => y.depth - x.depth)
+    .slice(0, count)
+    .map((episode, k) => ({ ...episode, rank: k + 1 }));
+}
+
+export function episodeText(episode: Episode): string {
+  return `−${(episode.depth * 100).toFixed(1)}% · ${episode.days.toLocaleString("ko-KR")}일${episode.recovered ? "" : " · 회복 전"}`;
+}
+
+export interface HeatRow {
+  year: number;
+  cells: Array<number | null>;
+  total: number;
+}
+
+export interface Heat {
+  rows: HeatRow[];
+  averages: Array<number | null>;
+}
+
+export function heatOf(months: BacktestMonth[]): Heat {
+  const byYear = new Map<number, Array<number | null>>();
+  for (const m of months) {
+    const cells = byYear.get(m.year) ?? Array<number | null>(12).fill(null);
+    cells[m.month - 1] = m.value;
+    byYear.set(m.year, cells);
+  }
+  const rows = [...byYear.entries()]
+    .sort((a, b) => b[0] - a[0])
+    .map(([year, cells]) => ({
+      year,
+      cells,
+      total: cells.reduce<number>((acc, v) => acc * (1 + (v ?? 0)), 1) - 1,
+    }));
+  const averages = Array.from({ length: 12 }, (_, k) => {
+    const seen = rows.map((row) => row.cells[k]).filter((v): v is number => v !== null && v !== undefined);
+    return seen.length === 0 ? null : seen.reduce((a, b) => a + b, 0) / seen.length;
+  });
+  return { rows, averages };
+}
+
+export const monthKey = (year: number, month: number) => `${year}-${String(month).padStart(2, "0")}`;
+
+export function inMonth(trade: BacktestTrade, month: string | null): boolean {
+  return month === null || trade.entryDate.startsWith(month) || (trade.exitDate?.startsWith(month) ?? false);
+}

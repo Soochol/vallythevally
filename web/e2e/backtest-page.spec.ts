@@ -818,3 +818,56 @@ test("분봉 전략은 종목·기간 한도를 이유와 함께 막고, 분봉�
   expect(asked).toEqual(["005930 60m", "000660 60m"]);
   expect(runs.length).toBe(before);
 });
+
+test("개요는 수익곡선과 Underwater가 십자선을 나누고 로그·곡선 끄기·끌어 고르기를 하며, 월 칸은 수익곡선을 그 달로 좁히고 거래를 거른다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  await page.goto("/backtest");
+  const chart = page.getByRole("img", { name: "수익곡선" });
+  await expect(chart).toHaveAttribute("data-from", "2025-01-01");
+  const plot = page.getByRole("group", { name: /^곡선 읽기/ });
+  await plot.focus();
+  await page.keyboard.press("ArrowRight");
+  const readout = plot.getByRole("status");
+  await expect(readout).toContainText("2025-01-01");
+  await expect(readout).toContainText("수익곡선 100.0");
+  await expect(readout).toContainText("낙폭");
+  await expect(plot.locator(".bt-crosshair")).toHaveCount(2);
+  await page.keyboard.press("Escape");
+  await expect(readout).toHaveCount(0);
+
+  await page.getByLabel("곡선 범례").getByRole("checkbox", { name: "코스피" }).uncheck();
+  await expect(page.locator(".bt-equity-bench")).toHaveCount(0);
+  await expect(page.getByLabel("곡선 범례")).toHaveText("수익곡선환상 곡선코스피");
+  await page.getByRole("button", { name: "로그", exact: true }).click();
+  await expect(chart).toHaveAttribute("data-scale", "log");
+
+  const box = (await chart.boundingBox())!;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + box.width * 0.25, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.5, y, { steps: 5 });
+  await page.mouse.up();
+  await expect(chart).toHaveAttribute("data-from", /^2025-0[34]-/);
+  await expect(chart).toHaveAttribute("data-to", /^2025-0[67]-/);
+  await page.getByRole("button", { name: "전체 보기" }).click();
+  await expect(chart).toHaveAttribute("data-from", "2025-01-01");
+  await expect(page.getByRole("list", { name: "깊은 낙폭" }).getByRole("listitem").first()).toContainText(/^1−2\.0% · \d+일 · 회복 전/);
+
+  const months = page.getByRole("region", { name: "월별 수익률" });
+  await expect(months.locator("tfoot th")).toHaveText("평균");
+  const march = months.getByRole("button", { name: /^2025-03 / });
+  await march.click();
+  await expect(march).toHaveAttribute("aria-pressed", "true");
+  await expect(chart).toHaveAttribute("data-from", "2025-02-10");
+  await expect(chart).toHaveAttribute("data-to", "2025-03-10");
+  await expect(page.getByRole("figure", { name: "수익곡선과 낙폭" })).toContainText("2025-03만 보는 중");
+  await resultTab(page, "거래").click();
+  const trades = page.getByRole("region", { name: "거래 내역" });
+  await expect(trades).toContainText("2025-03에 진입하거나 청산한 거래 14건");
+  await expect(trades.locator("tbody tr")).toHaveCount(14);
+  await trades.getByRole("button", { name: "2025-03 거르기 풀기" }).click();
+  await expect(trades.locator("tbody tr")).toHaveCount(50);
+  await resultTab(page, "개요").click();
+  await expect(chart).toHaveAttribute("data-from", "2025-01-01");
+  await expect(march).toHaveAttribute("aria-pressed", "false");
+});
