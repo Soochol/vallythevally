@@ -285,6 +285,18 @@ async fn when_every_lane_cools_the_pool_says_so_with_the_earliest_retry_time_and
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_lane_losing_its_token_while_the_other_lane_cools_reports_the_pool_cooling_not_no_token() {
+    let harness = Harness::opened(2, QUICK, PoolSettings::default());
+    harness.kiwoom.reply(&token_of(0), Reply::ServerError);
+    harness.call().await.unwrap();
+    harness.kiwoom.reply(&token_of(1), Reply::TokenInvalid);
+    let error = harness.call().await.unwrap_err();
+    let outage = harness.pool.outage();
+    assert!(matches!(outage, Some(PoolError::Cooling { .. })), "{outage:?}");
+    assert_eq!(Some(error), outage, "요청이 받은 오류와 풀 상태가 같다");
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_probing_lane_with_its_probe_in_flight_is_busy_and_not_an_outage() {
     let harness = Harness::opened(1, Duration::from_secs(2), PoolSettings::default());
     harness.kiwoom.reply(&token_of(0), Reply::ServerError);

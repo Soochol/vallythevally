@@ -214,7 +214,7 @@ impl RestPool {
             Sent::Refused(error) => return Err(PoolError::Kiwoom(error)),
             Sent::LaneTrouble(error) => error,
         };
-        let Ok(second) = self.reserve(Some(tried)) else { return Err(PoolError::Kiwoom(trouble)) };
+        let Ok(second) = self.reserve(Some(tried)) else { return Err(self.outage().unwrap_or(PoolError::Kiwoom(trouble))) };
         match self.send(second, req, None, priority, scope).await {
             Sent::Answered(page) => Ok(page),
             Sent::Refused(error) | Sent::LaneTrouble(error) => Err(PoolError::Kiwoom(error)),

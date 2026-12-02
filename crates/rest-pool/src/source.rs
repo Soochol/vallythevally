@@ -156,7 +156,7 @@ impl PooledSource {
                 if batches.open.as_ref().is_some_and(|batch| batch.id == id) { batches.open.take() } else { None }
             };
             if let Some(batch) = due {
-                send_batch(pool, batch).await;
+                tokio::spawn(send_batch(pool, batch));
             }
         })
         .abort_handle()
@@ -252,6 +252,47 @@ mod tests {
         assert_eq!(batch.priority, Priority::Screen, "더 급한 요청이 들어오면 묶음이 그 단계로 오른다");
         let rows: Vec<_> = batch.rows.iter().map(|(row, replies)| (*row, replies.len())).collect();
         assert_eq!(rows, [(row("005930"), 2), (row("000660"), 1), ((StockCode::parse("005930").unwrap(), Venue::Krx), 1)]);
+    }
+
+    struct Answering;
+
+    impl server::kiwoom::transport::Transport for Answering {
+        fn send(&self, _: server::kiwoom::transport::HttpRequest) -> BoxFuture<'static, Result<server::kiwoom::transport::HttpResponse, server::kiwoom::transport::TransportError>> {
+            Box::pin(async {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                Ok(server::kiwoom::transport::HttpResponse { status: 200, next_key: None, body: r#"{"return_code":0,"return_msg":"정상","atn_stk_infr":[]}"#.to_owned() })
+            })
+        }
+    }
+
+    fn one_lane_source(root: &std::path::Path) -> PooledSource {
+        let path = root.join("lane").join("token.json");
+        let lock = server::instance::InstanceLock::acquire(&path.with_file_name("collector.lock")).unwrap();
+        let credential = server::kiwoom::token_file::credential_id("FAKE-APPKEY-unit");
+        let token = server::kiwoom::token_file::SavedToken { value: "FAKE-TOKEN-unit".to_owned(), expires_dt: "20991231000000".to_owned(), issued_at: 1 };
+        let saved = server::kiwoom::token_file::Saved { credential: Some(credential.clone()), token: Some(token), last_request_at: 1, ..Default::default() };
+        server::kiwoom::token_file::TokenFile::new(path.clone(), &lock).save(&saved).unwrap();
+        let clock = server::clock::Clock::fake(server::clock::kst(domain::KstDate::new(2026, 12, 2).unwrap(), 10, 0, 0));
+        let spec = crate::LaneSpec { name: "collect-01".to_owned(), token_path: path, credential };
+        let pool = Arc::new(RestPool::new(vec![spec], Arc::new(Answering), clock, crate::PoolSettings::default()));
+        pool.refresh_tokens();
+        PooledSource::new(pool)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn aborting_a_timer_that_already_sent_its_batch_does_not_drop_the_answers() {
+        let root = tempfile::tempdir().unwrap();
+        let source = one_lane_source(root.path());
+        let (reply, answer) = oneshot::channel();
+        let mut batch = Batch { id: 1, priority: Priority::Screen, rows: Vec::new(), timer: None };
+        batch.join(row("005930"), Priority::Screen, reply);
+        source.lock().open = Some(batch);
+        let timer = source.close_later(1);
+        tokio::time::sleep(QUOTE_BATCH_WINDOW * 2).await;
+        assert!(source.lock().open.is_none(), "창이 지나 타이머가 묶음을 꺼내 보냈다");
+        timer.abort();
+        let answered = tokio::time::timeout(Duration::from_secs(1), answer).await.expect("답이 온다");
+        assert!(matches!(answered, Ok(Ok(_))), "{answered:?}");
     }
 
     #[test]
