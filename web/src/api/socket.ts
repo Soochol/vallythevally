@@ -142,6 +142,11 @@ export class MarketSocket implements MarketSocketLike {
     this.setConnection({ socket: "closed" });
   }
 
+  serveWithoutSocket(since: UnixSeconds): void {
+    this.stop();
+    this.setConnection({ socket: "open", status: { realtime: "live", since, backfilling: false } });
+  }
+
   subscribe(key: SeriesKey, handler: (m: SubEvent) => void): () => void {
     const sub = `s${this.nextSub++}`;
     if (this.barRoute?.handles(key)) {

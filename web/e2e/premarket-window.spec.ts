@@ -216,7 +216,7 @@ test("장전 동시호가 창이 과거 2중 범위 밴드, 오늘 돌파 강조
   await expect(page.getByTestId("premarket-window")).toBeVisible();
 });
 
-test("공개 모드에서는 장전 동시호가 창이 준비 중 상태를 보이고 사전 API를 호출하지 않는다", async ({ page, scenario }) => {
+test("공개 모드에서도 장전 동시호가 창이 열려 공개 리스너의 시초 전 자료를 읽는다", async ({ page, scenario }) => {
   scenario.publicMode.enable({ provider: "google", createdAt: Date.parse("2026-11-09T09:30:00+09:00") / 1000 });
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
@@ -228,12 +228,9 @@ test("공개 모드에서는 장전 동시호가 창이 준비 중 상태를 보
 
   await page.goto("/");
   await tabOf(page, "premarket").click();
-  await expect(page.getByTestId("public-unavailable").filter({ visible: true }).first()).toBeVisible();
-  await expect(page.getByRole("alert")).toHaveCount(0);
-  const premarketCalls = scenario.requests
-    .map((r) => new URL(r.url()).pathname)
-    .filter((p) => p.includes("/premarket"));
-  expect(premarketCalls).toEqual([]);
+  await expect(page.getByTestId("premarket-window")).toBeVisible();
+  await expect(page.getByTestId("public-unavailable")).toHaveCount(0);
+  await pollSaved(() => scenario.requests.map((r) => new URL(r.url()).pathname).filter((p) => p.includes("/premarket"))).toContain("/api/symbols/005930/premarket/days");
 });
 
 test("기본 지수 레이아웃에서 장전 동시호가 창을 열어도 빈 종목 정보 요청을 보내지 않는다", async ({ page, scenario }) => {

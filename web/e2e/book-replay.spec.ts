@@ -460,13 +460,12 @@ test("오늘 마감 봉이 미수집이고 응답이 20초 넘었으면 곧바�
   await expect(bookWindow(page).getByTestId("price-ladder")).toContainText("71,900");
 });
 
-test("공개 모드에서는 book-replay 경로를 호출하지 않고 스위치가 보이지 않는다", async ({ page, scenario }) => {
+test("공개 모드에서도 공개 리스너에 복기 권한을 묻고 권한이 없으면 스위치가 보이지 않는다", async ({ page, scenario }) => {
   scenario.publicMode.enable({ provider: "google", createdAt: Math.floor(scenario.now / 1000) });
   await page.goto("/");
   await expect(page.getByRole("toolbar", { name: "차트 도구 막대" })).toBeVisible();
+  await pollSaved(() => scenario.requests.map((request) => new URL(request.url()).pathname)).toContain("/api/book-replay/access");
   await expect(replayToggle(page)).toHaveCount(0);
-  const replayCalls = scenario.requests.filter((request) => new URL(request.url()).pathname.includes("book-replay"));
-  expect(replayCalls).toHaveLength(0);
 });
 
 test("재조회가 실패해도 이미 받은 수집 호가는 유지되고 20초 뒤 다시 시도한다", async ({ page, scenario }) => {
