@@ -44,7 +44,7 @@ pub(crate) fn benchmark_of(prepared: &Prepared, rules: &backtest::Rules, simulat
         index: index.code().to_string(),
         name: index.korean().to_string(),
         from_day: simulation.dates[m.covered_from].to_string(),
-        equity: points_at(picked, &simulation.dates, &report.equity, &drawdown),
+        equity: points_at(picked, &simulation.dates, &report.equity, Some(&drawdown)),
         total_return: m.total_return,
         cagr: m.cagr,
         excess_return: m.excess_return,
