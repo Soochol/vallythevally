@@ -58,10 +58,12 @@ test("보이는 구간은 날짜로 기억해 결과가 바뀌어도 같은 날�
   expect(rangeOf(dates, 2, 2)).toBeNull();
 });
 
-test("일봉에서 고른 구간은 분봉에서 그 마지막 날 전체를 담는다", () => {
+test("일봉에서 고른 구간은 분봉에서 그 마지막 날 전체를 담고, 분봉에서 고른 구간은 일봉에서 첫날과 끝날을 담는다", () => {
   const minutes = ["2025-03-28 15:20", "2025-03-31 09:00", "2025-03-31 15:20", "2025-04-01 09:00"];
   expect(narrowedSpan(minutes, { kind: "range", from: "2025-03-28", to: "2025-03-31" })).toEqual({ from: 0, to: 2 });
   expect(narrowedSpan(minutes, { kind: "month", month: "2025-03" })).toEqual({ from: 0, to: 2 });
+  const daily = ["2025-03-27", "2025-03-28", "2025-03-31", "2025-04-01"];
+  expect(narrowedSpan(daily, { kind: "range", from: "2025-03-28 15:20", to: "2025-03-31 09:00" })).toEqual({ from: 1, to: 2 });
 });
 
 test("결과가 바뀌면 그 결과에 없는 달이나 겹치지 않는 구간은 맞지 않는다", () => {

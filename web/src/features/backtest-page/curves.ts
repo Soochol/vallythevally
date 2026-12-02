@@ -63,12 +63,25 @@ export function curvesOf(result: BacktestResult, pinned: Pinned | null): Curves 
   };
 }
 
-const atMost = (date: string, bound: string) => date.slice(0, bound.length) <= bound;
+const commonPrefix = (date: string, bound: string): [string, string] => {
+  const length = Math.min(date.length, bound.length);
+  return [date.slice(0, length), bound.slice(0, length)];
+};
+
+const atLeast = (date: string, bound: string) => {
+  const [d, b] = commonPrefix(date, bound);
+  return d >= b;
+};
+
+const atMost = (date: string, bound: string) => {
+  const [d, b] = commonPrefix(date, bound);
+  return d <= b;
+};
 
 const spanWithin = (from: number, to: number): Span | null => (from < 0 || to - from < 1 ? null : { from, to });
 
 function rangeSpan(dates: string[], from: string, to: string): Span | null {
-  const first = dates.findIndex((d) => d >= from);
+  const first = dates.findIndex((d) => atLeast(d, from));
   let last = first;
   while (first >= 0 && last + 1 < dates.length && atMost(dates[last + 1]!, to)) last++;
   return spanWithin(first, last);
