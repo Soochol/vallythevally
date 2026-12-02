@@ -34,8 +34,8 @@ test("최소 크기는 등락률 켜짐과 상관없이 호가 간격만 따르�
   expect(minWindowSize("book")).toEqual({ w: 220, h: 234 });
 });
 
-test("새로 여는 창의 기본 폭은 끈 동안 호가주문 392px, 10호가 272px이다", () => {
-  expect(["order", "book", "watchlist"].map((kind) => placeNewWindow(kind as WindowKind, [], area, true).w)).toEqual([392, 272, 320]);
+test("새로 여는 창의 기본 폭은 끈 동안 등락률 경계를 넘는 호가주문만 392px로 줄고 10호가는 320px 그대로다", () => {
+  expect(["order", "book", "watchlist"].map((kind) => placeNewWindow(kind as WindowKind, [], area, true).w)).toEqual([392, 320, 320]);
   expect(["order", "book"].map((kind) => placeNewWindow(kind as WindowKind, [], area).w)).toEqual([440, 320]);
 });
 

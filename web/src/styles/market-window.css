@@ -192,7 +192,6 @@ button.mw-card-row:focus-visible { outline:var(--size-1) solid var(--accent); ou
   .mw-lhead.od-xhead .od-xbar-qty { display:none; }
 }
 @container win (height < 360px) {
-  .bk > .mw-lhead:not(.od-xhead) { display:none; }
   .bk > .mw-status-slot:empty { height:0; }
 }
 @container (width < 100px) { .bk .mw-strength-name { display:none; } }

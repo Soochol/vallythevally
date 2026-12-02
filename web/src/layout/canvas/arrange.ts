@@ -1,5 +1,6 @@
 import type { Density } from "../../persist/density";
-import { isLadderKind, LADDER_RATE_WIDTH, type WindowId, type WindowKind, type WindowRef } from "../kinds";
+import type { WindowId, WindowKind, WindowRef } from "../kinds";
+import { rateWidthChange } from "../ladderRateWidth";
 import type { CanvasPlacement, Rect } from "../placement";
 import { clamp, keepHeadInArea, minWindowSize, toPx, toRatio, WINDOW_GAP, type Area, type Size } from "./geometry";
 
@@ -26,7 +27,10 @@ export const DEFAULT_WINDOW_SIZE: Readonly<Record<WindowKind, Size>> = Object.fr
 
 const sameSpot = (a: Rect, b: Rect): boolean => Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1;
 
-const defaultWidth = (kind: WindowKind, rateHidden: boolean): number => DEFAULT_WINDOW_SIZE[kind].w - (rateHidden && isLadderKind(kind) ? LADDER_RATE_WIDTH : 0);
+const defaultWidth = (kind: WindowKind, rateHidden: boolean): number => {
+  const { w } = DEFAULT_WINDOW_SIZE[kind];
+  return rateHidden ? w + rateWidthChange([kind], w, false) : w;
+};
 
 export function placeNewWindow(kind: WindowKind, others: readonly Rect[], area: Area, rateHidden = false, density: Density = "normal"): Rect {
   const min = minWindowSize(kind, density);

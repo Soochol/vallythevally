@@ -86,7 +86,7 @@ const clippedTexts = (root: Locator) => root.evaluate((rootEl) => {
   return cut;
 });
 
-test("10호가는 최소 220×200까지 줄어들고 W0에서 세 열만 남기며 낮은 높이에서 열 머리와 빈 상태 줄을 접어 단을 늘린다", async ({ page, scenario }, info) => {
+test("10호가는 최소 220×200까지 줄어들고 W0에서 세 열만 남기며 낮은 높이에서 빈 상태 줄을 접어 단을 늘리고 열 머리는 예상체결 머리와 같은 자리로 남긴다", async ({ page, scenario }, info) => {
   seed(scenario, { ...SPREAD, book: { x: 0.31, y: 0, w: 0.01, h: 0.01 } });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -97,7 +97,7 @@ test("10호가는 최소 220×200까지 줄어들고 W0에서 세 열만 남기�
   expect(await shown(book.locator(".mw-box-layer"))).toBe(0);
   expect(await shown(book.locator(".mw-info-layer"))).toBe(0);
   expect(await shown(book.locator(".mw-strip-name"))).toBe(0);
-  await expect(book.getByTestId("book-column-head")).toBeHidden();
+  await expect(book.getByTestId("book-column-head")).toBeVisible();
   await expect(book.getByTestId("book-status-slot")).toHaveJSProperty("offsetHeight", 0);
   expect(await shown(book.locator(".mw-lr[data-side=ask]:not([data-empty])"))).toBeGreaterThanOrEqual(2);
   expect(await clippedTexts(book)).toEqual([]);
@@ -123,12 +123,12 @@ test("10호가는 최소 220×200까지 줄어들고 W0에서 세 열만 남기�
   const ladderRows = book.locator(".mw-lr");
   await resize(page, "book", { h: 397 });
   await expect.poll(() => hostSize(page, "book").then((size) => size.h)).toBe(361);
+  await expect(book.getByTestId("book-status-slot")).toHaveJSProperty("offsetHeight", 24);
+  await resize(page, "book", { h: 386 });
+  await expect.poll(() => hostSize(page, "book").then((size) => size.h)).toBe(350);
+  await expect(book.getByTestId("book-status-slot")).toHaveJSProperty("offsetHeight", 0);
   await expect(book.getByTestId("book-column-head")).toBeVisible();
   await expect.poll(() => shown(ladderRows)).toBe(10);
-  await resize(page, "book", { h: 394 });
-  await expect.poll(() => hostSize(page, "book").then((size) => size.h)).toBe(358);
-  await expect(book.getByTestId("book-column-head")).toBeHidden();
-  await expect.poll(() => shown(ladderRows)).toBe(12);
 });
 
 for (const density of ["max", "micro"] as const) {
