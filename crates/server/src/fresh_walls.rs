@@ -12,6 +12,7 @@ use crate::api;
 use crate::clock::kst;
 use crate::collected::Collected;
 use crate::collected_store::{CollectedStore, DayIndexState, StampLru, bucket_file_name, file_exists, open_connection, read_stamp};
+use crate::collected_host::CollectedHost;
 use crate::http::{ApiFailure, AppState};
 use crate::micro_events::{StoredBook, StoredTrade, crossed_gap, normalize_gaps, query_books, query_trades};
 use crate::shared_data::{CollectorPaths, FlowRow};
@@ -332,7 +333,11 @@ fn format_yyyymmdd(date: KstDate) -> String {
 }
 
 pub fn routes() -> Router<Arc<AppState>> {
-    Router::new().route("/api/symbols/{code}/fresh-walls", get(symbol_fresh_walls))
+    routes_for()
+}
+
+pub fn routes_for<H: CollectedHost>() -> Router<Arc<H>> {
+    Router::new().route("/api/symbols/{code}/fresh-walls", get(symbol_fresh_walls::<H>))
 }
 
 fn parse_window_ms(raw: Option<&str>) -> Result<i64, ApiFailure> {
@@ -345,42 +350,42 @@ fn parse_window_ms(raw: Option<&str>) -> Result<i64, ApiFailure> {
     }
 }
 
-async fn symbol_fresh_walls(
-    State(st): State<Arc<AppState>>,
-    AxumPath(code): AxumPath<String>,
-    Query(q): Query<HashMap<String, String>>,
-) -> Result<Json<api::FreshWallsPage>, ApiFailure> {
-    let stock = match Symbol::parse(&code).map_err(|e| ApiFailure::bad_request(e.to_string()))? {
-        Symbol::Stock(stock) => stock,
-        Symbol::Index(_) => return Err(ApiFailure::bad_request("지수에는 호가 벽 자료가 없습니다")),
-    };
-    let window_ms = parse_window_ms(q.get("window").map(String::as_str))?;
-    let now = st.clock.now();
-    let (date, date_str) = match q.get("date").map(String::as_str).filter(|s| !s.is_empty()) {
-        Some(raw) => {
-            let parsed = KstDate::parse_yyyymmdd(raw).ok_or_else(|| ApiFailure::bad_request(format!("date는 YYYYMMDD 형식입니다: {raw}")))?;
-            (parsed, raw.to_owned())
-        }
-        None => {
-            let today = now.kst_date();
-            (today, format_yyyymmdd(today))
-        }
-    };
-    let day = st
-        .fresh_walls
-        .day_walls(&st.collected, st.collector_paths.snapshot(), stock, date, window_ms, now)
-        .await
-        .map_err(|detail| {
-            tracing::error!(reason = %detail, "호가 벽 자료를 읽지 못했습니다");
-            ApiFailure::new(api::ApiErrorCode::Internal, "호가 벽 자료를 읽지 못했습니다")
-        })?;
-    Ok(Json(api::FreshWallsPage {
-        symbol: api::SymbolCode(Symbol::Stock(stock).as_wire()),
-        date: date_str,
-        source: day.source,
-        window_ms: day.window_ms,
-        walls: day.spans.into_iter().map(Into::into).collect(),
-    }))
+async fn symbol_fresh_walls<H: CollectedHost>(State(st): State<Arc<H>>, AxumPath(code): AxumPath<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::FreshWallsPage>, H::Failure> {
+    st.answer(async {
+        let st = st.as_ref();
+        let stock = match Symbol::parse(&code).map_err(|e| ApiFailure::bad_request(e.to_string()))? {
+            Symbol::Stock(stock) => stock,
+            Symbol::Index(_) => return Err(ApiFailure::bad_request("지수에는 호가 벽 자료가 없습니다")),
+        };
+        let window_ms = parse_window_ms(q.get("window").map(String::as_str))?;
+        let now = st.clock().now();
+        let (date, date_str) = match q.get("date").map(String::as_str).filter(|s| !s.is_empty()) {
+            Some(raw) => {
+                let parsed = KstDate::parse_yyyymmdd(raw).ok_or_else(|| ApiFailure::bad_request(format!("date는 YYYYMMDD 형식입니다: {raw}")))?;
+                (parsed, raw.to_owned())
+            }
+            None => {
+                let today = now.kst_date();
+                (today, format_yyyymmdd(today))
+            }
+        };
+        let day = st.services()
+            .fresh_walls
+            .day_walls(st.services().collected, st.collector_paths(), stock, date, window_ms, now)
+            .await
+            .map_err(|detail| {
+                tracing::error!(reason = %detail, "호가 벽 자료를 읽지 못했습니다");
+                ApiFailure::new(api::ApiErrorCode::Internal, "호가 벽 자료를 읽지 못했습니다")
+            })?;
+        Ok(Json(api::FreshWallsPage {
+            symbol: api::SymbolCode(Symbol::Stock(stock).as_wire()),
+            date: date_str,
+            source: day.source,
+            window_ms: day.window_ms,
+            walls: day.spans.into_iter().map(Into::into).collect(),
+        }))
+    })
+    .await
 }
 
 #[cfg(test)]
