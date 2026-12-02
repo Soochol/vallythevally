@@ -1,15 +1,19 @@
 import { describe, expect, it } from "vitest";
 import type { EntryContext } from "../../api/generated/EntryContext";
 import { activeFilterTokens, buildRoundTrips, matchTradeFilter } from "./journalEngine";
-import { PATTERN_CONDITIONS, parsePatternFilter, patternFilterKey } from "./journalPatternConditions";
+import { PATTERN_CONDITIONS, parsePatternFilter, patternFilterKey, patternPairKey } from "./journalPatternConditions";
 import {
   PATTERN_MIN_TRADES,
   axisCoverage,
   buildAxisConclusion,
+  buildCrossConclusion,
   buildPatternReadings,
   classifyEntry,
   conditionTable,
+  crossTable,
+  entryAxisNote,
   patternIndexOf,
+  readEntry,
   summarizePatterns,
 } from "./journalPatternModel";
 import { EMPTY_FILTERS, type StoredExecutionRecord } from "./journalTypes";
@@ -199,7 +203,12 @@ describe("classifyEntry", () => {
 
   it("수정주가가 어긋난 일봉 축과 값이 빈 조건은 재지 않는다", () => {
     const held = classifyEntry(context({ daily: { state: "price_basis_mismatch" } }));
-    expect(["align", "maPos", "vp", "high", "pat"].some((id) => held.has(id as never))).toBe(false);
+    expect(["align", "maPos", "vp", "high", "pat", "vwap"].some((id) => held.has(id as never))).toBe(false);
+    const heldRead = readEntry(context({ daily: { state: "price_basis_mismatch", dayOpen: 5_000, prevClose: 5_000 }, intraday: { state: "out_of_retention", lowToEntry: null, highToEntry: null } }));
+    expect(heldRead.dayOpen).toBeNull();
+    expect(heldRead.prevClose).toBeNull();
+    expect(heldRead.change).toBeNull();
+    expect(heldRead.lowSeen).toBe(10_000);
     expect(held.get("cap")).toBe("중대형 1~10조");
     const young = classifyEntry(context({ daily: { state: "insufficient_history", ma120: null, vah: null, val: null } }));
     expect(young.has("align")).toBe(false);
@@ -238,6 +247,41 @@ describe("집계와 거르기", () => {
     expect(trades.filter((t) => matchTradeFilter(t, { ...EMPTY_FILTERS, pattern: key }, {}, true, new Map()))).toEqual([]);
     expect(activeFilterTokens({ ...EMPTY_FILTERS, pattern: key }, new Map())).toEqual([{ key: "pattern", label: "시장 구분 코스닥" }]);
     expect(parsePatternFilter("board|나스닥")).toBeNull();
+  });
+
+  it("두 조건을 겹친 칸은 실제로 함께 잰 매매만 세고, 칸 거르기는 두 구간을 모두 맞춘다", () => {
+    const trades = roundTrips(20, 2);
+    const contexts = trades.slice(0, 18).map((trade, i) =>
+      context({ orderNo: trade.buys[0]!.orderNo, code: trade.code, size: { market: i % 2 === 0 ? "kospi" : "kosdaq", marketCapWon: i < 9 ? 2e13 : 5e11 } }),
+    );
+    const index = patternIndexOf(buildPatternReadings(trades, contexts));
+    const board = PATTERN_CONDITIONS.find((c) => c.id === "board")!;
+    const cap = PATTERN_CONDITIONS.find((c) => c.id === "cap")!;
+    const cross = crossTable(board, cap, trades, index, false);
+    expect(cross.measured).toBe(18);
+    const counts = cross.cells.map((line) => line.map((cell) => cell.agg.n));
+    expect(counts).toEqual([
+      cap.bins.map((bin) => (bin === "대형 10조 이상" ? 5 : bin === "중소형 3천억~1조" ? 4 : 0)),
+      cap.bins.map((bin) => (bin === "대형 10조 이상" ? 4 : bin === "중소형 3천억~1조" ? 5 : 0)),
+    ]);
+    const text = buildCrossConclusion(cross).map((seg) => seg.text).join("");
+    expect(text).toContain("실제로 가장 자주 한 조합은 코스피 × 대형 10조 이상(5건");
+    expect(text).toContain(`표본 ${PATTERN_MIN_TRADES}건 이상인 조합이 아직 없습니다.`);
+
+    const key = patternPairKey(["board", "코스닥"], ["cap", "대형 10조 이상"]);
+    expect(patternPairKey(["cap", "대형 10조 이상"], ["board", "코스닥"])).toBe(key);
+    const kept = trades.filter((t) => matchTradeFilter(t, { ...EMPTY_FILTERS, pattern: key }, {}, false, index));
+    expect(kept).toHaveLength(4);
+    expect(activeFilterTokens({ ...EMPTY_FILTERS, pattern: key }, new Map())).toEqual([{ key: "pattern", label: "시장 구분 코스닥 × 시가총액 대형 10조 이상" }]);
+    expect(parsePatternFilter("board|코스닥&board|코스피")).toBeNull();
+    expect(parsePatternFilter(`${key}&tv|1,000억 이상`)).toBeNull();
+  });
+
+  it("매매 한 건의 축이 왜 비었는지 상태로 알려 준다", () => {
+    const ctx = context({ book: { state: "collection_gap" }, intraday: { state: "measured", source: "broker_minute" } });
+    expect(entryAxisNote("book", ctx)).toBe("gap");
+    expect(entryAxisNote("intra", ctx)).toBe("broker");
+    expect(entryAxisNote("size", ctx)).toBeNull();
   });
 
   it("한 주문이 두 매매로 나뉘면 진입가가 같은 매매에만 진입 자리를 붙인다", () => {

@@ -1,34 +1,44 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { clamp, matchTradeFilter, toneClass, tradePnl } from "./journalEngine";
 import {
   PATTERN_AXES,
   PATTERN_CONDITIONS,
-  matchesPattern,
+  matchesTerms,
   parsePatternFilter,
+  patternCondition,
   patternFilterKey,
+  patternFilterLabel,
+  patternPairKey,
   type PatternAxis,
+  type PatternCondition,
+  type PatternConditionId,
   type PatternIndex,
+  type PatternTerm,
 } from "./journalPatternConditions";
 import {
+  NOTE_LABELS,
   PATTERN_MIN_TRADES,
   PATTERN_STRIPS,
   axisCoverage,
   buildAxisConclusion,
+  buildCrossConclusion,
   conditionTable,
+  crossTable,
   stripPoints,
   summarizePatterns,
   type AxisCoverage,
   type CoverageNote,
   type PatternBinRow,
   type PatternConditionTable,
+  type PatternCross,
   type PatternReading,
+  type PatternStatus,
 } from "./journalPatternModel";
 import { useJournalStore } from "./journalStore";
 import type { JournalTrade } from "./journalTypes";
 import { aggregateWhere, formatWhereWon, formatWinRate } from "./journalWhereModel";
-import { ConclusionText, usePlotWidth } from "./JournalWhereSection";
-
-export type PatternStatus = "loading" | "error" | "ready" | "demo";
+import { ConclusionText } from "./JournalWhereSection";
+import { usePlotWidth } from "./usePlotWidth";
 
 export interface JournalPatternData {
   readonly readings: ReadonlyMap<string, PatternReading>;
@@ -47,18 +57,6 @@ interface Props {
 const STRIP_MIN_WIDTH = 280;
 const STRIP_HEIGHT = 64;
 const STRIP_PAD = 22;
-
-const NOTE_LABELS: Readonly<Record<CoverageNote, string>> = {
-  broker: "증권사 분봉으로 채움",
-  daily: "일 단위로 대신",
-  young: "상장 초기·자료 부족",
-  held: "수정주가 불일치로 보류",
-  retention: "분봉 보관 기간 밖",
-  before: "수집 전",
-  gap: "수집 끊김",
-  notCollected: "수집 대상 아님",
-  pending: "계산 대기",
-};
 
 function coverageText(axis: PatternAxis, coverage: AxisCoverage): string {
   const parts = [`측정 ${coverage.measured} / ${coverage.total}건`];
@@ -183,6 +181,122 @@ function Strip({ axis, trades, readings, afterCost }: { readonly axis: PatternAx
   );
 }
 
+const DEFAULT_CROSS: readonly [PatternConditionId, PatternConditionId] = ["maPos", "prog"];
+
+function ConditionPicker({ label, value, onPick }: { readonly label: string; readonly value: PatternConditionId; readonly onPick: (id: PatternConditionId) => void }) {
+  return (
+    <label>
+      {label}
+      <select
+        value={value}
+        aria-label={`${label} 조건`}
+        data-testid={`journal-pattern-cross-${label === "세로" ? "rows" : "cols"}`}
+        onChange={(e) => onPick(e.target.value as PatternConditionId)}
+      >
+        {PATTERN_AXES.map((axis) => (
+          <optgroup key={axis.id} label={`${axis.no} ${axis.name}`}>
+            {PATTERN_CONDITIONS.filter((condition) => condition.axis === axis.id).map((condition) => (
+              <option key={condition.id} value={condition.id}>
+                {condition.name}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function crossPressed(active: readonly PatternTerm[] | null, rows: PatternCondition, cols: PatternCondition, row: string, col: string): boolean {
+  return active !== null && active.length === 2 && active.some((t) => t.condition.id === rows.id && t.bin === row) && active.some((t) => t.condition.id === cols.id && t.bin === col);
+}
+
+function CrossCard({
+  cross,
+  active,
+  onPick,
+  onToggle,
+}: {
+  readonly cross: PatternCross;
+  readonly active: readonly PatternTerm[] | null;
+  readonly onPick: (at: 0 | 1, id: PatternConditionId) => void;
+  readonly onToggle: (key: string) => void;
+}) {
+  const { rows, cols } = cross;
+  const widest = Math.max(1, ...cross.cells.flat().map((cell) => Math.abs(cell.agg.net)));
+  return (
+    <article className="jrn-v2-card" data-testid="journal-pattern-cross">
+      <div className="jrn-v2-card-hd">
+        <div className="jrn-v2-card-title-col">
+          <span className="jrn-v2-kicker">11 · 두 조건 겹쳐 보기</span>
+          <h3>어떤 조합에서 벌고 잃나</h3>
+          <ConclusionText segments={buildCrossConclusion(cross)} testId="journal-pattern-conclusion-cross" />
+        </div>
+        <div className="jrn-pt-mx-ctl">
+          <ConditionPicker label="세로" value={rows.id} onPick={(id) => onPick(0, id)} />
+          <span aria-hidden="true">×</span>
+          <ConditionPicker label="가로" value={cols.id} onPick={(id) => onPick(1, id)} />
+        </div>
+      </div>
+      <div className="jrn-v2-card-body">
+        <div className="jrn-pt-mx-wrap">
+          <table className="jrn-pt-mx">
+            <thead>
+              <tr>
+                <th />
+                {cols.bins.map((col) => (
+                  <th key={col} scope="col">
+                    {col}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {cross.cells.map((line, r) => (
+                <tr key={rows.bins[r]}>
+                  <th scope="row">{rows.bins[r]}</th>
+                  {line.map((cell, c) => {
+                    if (cell.agg.n === 0) return <td key={cell.col} className="jrn-pt-mx-zero" data-testid={`journal-pattern-cross-${r}-${c}`} />;
+                    const tone = toneClass(cell.agg.net);
+                    const strength = Math.round(8 + (Math.abs(cell.agg.net) / widest) * 46);
+                    const few = cell.agg.n < PATTERN_MIN_TRADES;
+                    return (
+                      <td key={cell.col}>
+                        <button
+                          type="button"
+                          aria-pressed={crossPressed(active, rows, cols, cell.row, cell.col)}
+                          data-testid={`journal-pattern-cross-${r}-${c}`}
+                          style={tone ? { background: `color-mix(in srgb, var(--${tone === "up" ? "up" : "down"}) ${strength}%, transparent)` } : undefined}
+                          title={`${cell.row} × ${cell.col} · ${cell.agg.n}건 · 승률 ${formatWinRate(cell.agg.wr)} · ${formatWhereWon(cell.agg.net)}${few ? " · 표본이 적어 승률은 참고만" : ""}`}
+                          onClick={() => onToggle(patternPairKey([rows.id, cell.row], [cols.id, cell.col]))}
+                        >
+                          <b>{`${cell.agg.n}건`}</b>
+                          <small className={few ? "jrn-pt-few" : undefined}>{`${formatWinRate(cell.agg.wr)} · ${formatWhereWon(cell.agg.net)}`}</small>
+                        </button>
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="jrn-pt-mx-lg">
+          <span>
+            <i className="jrn-bg-up" />번 조합
+          </span>
+          <span>
+            <i className="jrn-bg-dn" />잃은 조합
+          </span>
+          <span>색이 진할수록 금액이 큼</span>
+          <span>빗금 = 한 번도 하지 않은 조합</span>
+          <span data-testid="journal-pattern-cross-measured">{`칸을 누르면 그 조합의 매매만 남깁니다 · 함께 측정된 ${cross.measured}매매`}</span>
+        </div>
+      </div>
+    </article>
+  );
+}
+
 export function JournalPatternSection({ periodTrades, pattern, filteredListCount, onScrollTop }: Props) {
   const filters = useJournalStore((s) => s.filters);
   const afterCost = useJournalStore((s) => s.afterCost);
@@ -208,22 +322,37 @@ export function JournalPatternSection({ periodTrades, pattern, filteredListCount
   }, [requestPatterns]);
 
   const activeKey = filters.pattern;
-  const active = activeKey === null ? null : parsePatternFilter(activeKey);
+  const active = useMemo(() => (activeKey === null ? null : parsePatternFilter(activeKey)), [activeKey]);
   const { index, readings } = pattern;
+  const [crossIds, setCrossIds] = useState<readonly [PatternConditionId, PatternConditionId]>(DEFAULT_CROSS);
 
   const base = useMemo(
     () => periodTrades.filter((t) => matchTradeFilter(t, filters, notes, afterCost, index, "pattern")),
     [periodTrades, filters, notes, afterCost, index],
   );
   const narrowed = useMemo(
-    () => (activeKey === null ? base : base.filter((t) => matchesPattern(t.id, activeKey, index))),
-    [base, activeKey, index],
+    () => (active === null ? base : base.filter((t) => matchesTerms(t.id, active, index))),
+    [base, active, index],
+  );
+  const without = useCallback(
+    (ids: readonly PatternConditionId[]) => {
+      const kept = (active ?? []).filter((term) => !ids.includes(term.condition.id));
+      if (active === null || kept.length === active.length) return narrowed;
+      return kept.length === 0 ? base : base.filter((t) => matchesTerms(t.id, kept, index));
+    },
+    [active, base, narrowed, index],
   );
 
   const tables = useMemo(
-    () => PATTERN_CONDITIONS.map((condition) => conditionTable(condition, active?.condition.id === condition.id ? base : narrowed, index, afterCost)),
-    [base, narrowed, active?.condition.id, index, afterCost],
+    () => PATTERN_CONDITIONS.map((condition) => conditionTable(condition, without([condition.id]), index, afterCost)),
+    [without, index, afterCost],
   );
+  const cross = useMemo(() => {
+    const [rowId, colId] = crossIds;
+    const rows = patternCondition(rowId);
+    const cols = patternCondition(colId);
+    return rows === undefined || cols === undefined ? null : crossTable(rows, cols, without(crossIds), index, afterCost);
+  }, [crossIds, without, index, afterCost]);
   const summary = useMemo(() => summarizePatterns(tables), [tables]);
   const overall = useMemo(() => aggregateWhere(narrowed, afterCost), [narrowed, afterCost]);
   const toggle = (key: string) => toggleFilter("pattern", key);
@@ -243,7 +372,7 @@ export function JournalPatternSection({ periodTrades, pattern, filteredListCount
       <p className="jrn-pt-hint" data-testid="journal-pattern-hint">
         {active === null
           ? "구간 줄을 누르면 그 매매만 남기고 이 섹션과 위쪽 매매 목록·세 관점 차트가 함께 걸러집니다."
-          : `거르는 중 · ${active.condition.name} ${active.bin} · ${narrowed.length}매매`}
+          : `거르는 중 · ${patternFilterLabel(active)} · ${narrowed.length}매매`}
       </p>
 
       {pattern.status === "demo" ? (
@@ -342,6 +471,21 @@ export function JournalPatternSection({ periodTrades, pattern, filteredListCount
               </article>
             );
           })}
+          {cross !== null && (
+            <CrossCard
+              cross={cross}
+              active={active}
+              onPick={(at, id) =>
+                setCrossIds((ids) => {
+                  const next: [PatternConditionId, PatternConditionId] = [ids[0], ids[1]];
+                  if (next[1 - at] === id) next[1 - at] = next[at]!;
+                  next[at] = id;
+                  return next;
+                })
+              }
+              onToggle={toggle}
+            />
+          )}
         </div>
       )}
     </section>

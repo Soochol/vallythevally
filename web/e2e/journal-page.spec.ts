@@ -1,5 +1,7 @@
+import type { Locator } from "@playwright/test";
 import { expect, fixedWait, test, type Scenario } from "./harness";
-import { expectInputsReadable, expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
+import { expectInputsReadable, expectNoHorizontalScroll, expectTouchTargets, PHONE, PHONE_LANDSCAPE } from "./phone";
+import { PATTERN_AXES } from "../src/features/journal-page/journalPatternConditions";
 
 interface HistoryDayFixture {
   readonly day: string;
@@ -901,6 +903,8 @@ function seedEntryContexts(scenario: Scenario, entries: readonly EntryFixture[])
   );
 }
 
+const PATTERN_AXIS_COUNT = PATTERN_AXES.length;
+
 const contextRequests = (scenario: Scenario) => scenario.requests.filter((r) => new URL(r.url()).pathname === "/api/trading/executions/context").length;
 
 test("내 매매패턴 분석은 화면에 들어올 때 진입 자리를 받아 축 카드를 그리고, 구간 줄로 위쪽 목록까지 거른다", async ({ page, scenario }) => {
@@ -928,6 +932,36 @@ test("내 매매패턴 분석은 화면에 들어올 때 진입 자리를 받아
 
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("journal-list-count")).toHaveText("거래 8건");
+});
+
+test("두 조건 겹쳐 보기 칸과 매매 상세의 진입 자리 이름표가 위쪽 목록까지 거른다", async ({ page, scenario }) => {
+  seedJournalHistory(scenario, RICH_DAYS);
+  seedEntryContexts(scenario, RICH_ENTRIES);
+  await page.goto("/journal");
+  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 8건");
+
+  await page.getByTestId("journal-trade-row-000660").click();
+  await expect(page.getByTestId("journal-entry-request")).toBeVisible();
+  expect(contextRequests(scenario)).toBe(0);
+  await page.getByTestId("journal-entry-request").click();
+  await expect(page.getByTestId("journal-entry-axis-book")).toContainText("총잔량 비 (매도÷매수)3.0배");
+  await expect(page.getByTestId("journal-entry-book")).toBeVisible();
+  await expect(page.getByTestId("journal-entry-daily")).toBeVisible();
+  await page.getByTestId("journal-entry-tag-board").click();
+  await expect(page.getByTestId("journal-token-pattern")).toContainText("시장 구분 코스피");
+  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 6건");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 8건");
+
+  const cross = page.getByTestId("journal-pattern-cross");
+  await cross.scrollIntoViewIfNeeded();
+  await page.getByTestId("journal-pattern-cross-rows").selectOption("board");
+  await page.getByTestId("journal-pattern-cross-cols").selectOption("tot");
+  await expect(page.getByTestId("journal-pattern-cross-measured")).toContainText("함께 측정된 8매매");
+  await page.getByTestId("journal-pattern-cross-1-0").click();
+  await expect(page.getByTestId("journal-token-pattern")).toContainText("시장 구분 코스닥 × 총잔량 비 매도잔량 우위");
+  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 2건");
+  await expect(page.getByTestId("journal-pattern-cross-1-0")).toHaveAttribute("aria-pressed", "true");
 });
 
 test("기간을 바꾸면 새 기간의 체결 이력이 온 뒤에 진입 자리를 한 번만 요청한다", async ({ page, scenario }) => {
@@ -1005,16 +1039,32 @@ test("진입 자리를 받지 못하면 섹션에 다시 시도를 띄운다", a
   await expect(page.getByTestId("journal-list-count")).toHaveText("거래 2건");
 });
 
-test.describe("휴대폰 매매패턴 분석", () => {
-  test.use(PHONE);
+for (const [name, device] of [["390×844", PHONE], ["844×390 가로", PHONE_LANDSCAPE]] as const) {
+  test.describe(`휴대폰 ${name} 매매패턴 분석`, () => {
+    test.use(device);
 
-  test("390×844에서 축 카드와 구간 표가 터치 대상과 넘침 기준을 지킨다", async ({ page, scenario }) => {
-    seedJournalHistory(scenario, RICH_DAYS);
-    seedEntryContexts(scenario, RICH_ENTRIES);
-    await page.goto("/journal");
-    await page.getByTestId("journal-pattern-section").scrollIntoViewIfNeeded();
-    await expect(page.getByTestId("journal-pattern-axis-market")).toBeVisible();
-    await expectTouchTargets(page);
-    await expectNoHorizontalScroll(page);
+    test(`${name}에서 축 카드·구간 표·겹쳐 보기·진입 자리 카드가 터치 대상·넘침·입력 글자 기준을 지킨다`, async ({ page, scenario }) => {
+      seedJournalHistory(scenario, RICH_DAYS);
+      seedEntryContexts(scenario, RICH_ENTRIES);
+      const expectPhoneRulesAt = async (target: Locator) => {
+        await target.scrollIntoViewIfNeeded();
+        await expect(target).toBeInViewport();
+        await expectTouchTargets(page);
+        await expectNoHorizontalScroll(page);
+        await expectInputsReadable(page);
+      };
+      await page.goto("/journal");
+      await page.getByTestId("journal-pattern-section").scrollIntoViewIfNeeded();
+      const axisCards = page.locator("[data-testid^='journal-pattern-axis-']");
+      await expect(axisCards).toHaveCount(PATTERN_AXIS_COUNT);
+      for (let k = 0; k < PATTERN_AXIS_COUNT; k += 1) await expectPhoneRulesAt(axisCards.nth(k).getByRole("button").first());
+      await expectPhoneRulesAt(page.getByTestId("journal-pattern-cross-rows"));
+      await expectPhoneRulesAt(page.getByTestId("journal-pattern-cross-0-0"));
+      await page.getByTestId("journal-trade-row-000660").click();
+      const entryAxes = page.locator("[data-testid^='journal-entry-axis-']");
+      await expect(entryAxes).toHaveCount(PATTERN_AXIS_COUNT);
+      for (let k = 0; k < PATTERN_AXIS_COUNT; k += 1) await expectPhoneRulesAt(entryAxes.nth(k));
+      await expectPhoneRulesAt(page.getByTestId("journal-entry-book"));
+    });
   });
-});
+}

@@ -6,6 +6,7 @@ import { JOURNAL_ANALYTICS_PATH } from "../page-rail/pages";
 import { Badge } from "../ui/Badge";
 import { Segmented } from "../ui/Segmented";
 import { JournalCandleChart } from "./JournalCandleChart";
+import { JournalEntryCard } from "./JournalEntryCard";
 import {
   activeFilterTokens,
   autoTfForTrades,
@@ -106,6 +107,9 @@ export function JournalStudioView({
   const setDemoMode = useJournalStore((s) => s.setDemoMode);
   const saveMemo = useJournalStore((s) => s.saveMemo);
   const toggleTradeTag = useJournalStore((s) => s.toggleTradeTag);
+  const toggleFilter = useJournalStore((s) => s.toggleFilter);
+  const patternRequested = useJournalStore((s) => s.patternRequested);
+  const requestPatterns = useJournalStore((s) => s.requestPatterns);
 
   const [highlightFill, setHighlightFill] = useState<JournalFill | null>(null);
   const [resetTick, setResetTick] = useState(0);
@@ -851,6 +855,20 @@ export function JournalStudioView({
             )}
           </section>
         </section>
+
+        {selectedTrade !== null && (
+          <JournalEntryCard
+            trade={selectedTrade}
+            reading={pattern.readings.get(selectedTrade.id)}
+            status={pattern.status}
+            requested={patternRequested}
+            afterCost={afterCost}
+            activeKey={filters.pattern}
+            onRequest={requestPatterns}
+            onRetry={pattern.retry}
+            onToggle={(key) => toggleFilter("pattern", key)}
+          />
+        )}
 
         <JournalWhereSection
           periodTrades={periodTrades}

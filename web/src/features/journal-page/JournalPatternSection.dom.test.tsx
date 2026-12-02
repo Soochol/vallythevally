@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EntryContext } from "../../api/generated/EntryContext";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { buildRoundTrips } from "./journalEngine";
-import { buildPatternReadings, patternIndexOf } from "./journalPatternModel";
+import { buildPatternReadings, classifyEntry, patternIndexOf } from "./journalPatternModel";
+import { JournalEntryCard } from "./JournalEntryCard";
 import { JournalPatternSection, type JournalPatternData } from "./JournalPatternSection";
 import { useJournalStore } from "./journalStore";
 import { EMPTY_FILTERS } from "./journalTypes";
@@ -62,6 +63,86 @@ describe("JournalPatternSection", () => {
     expect(useJournalStore.getState().filters.pattern).toBe("board|코스닥");
     expect(screen.getByTestId("journal-pattern-hint").textContent).toContain("시장 구분 코스닥 · 1매매");
     expect(screen.getByTestId("journal-pattern-row-board-0").textContent).toContain("1");
+  });
+
+  it("두 조건 겹쳐 보기의 칸을 누르면 두 구간을 함께 걸고, 고른 조건이 겹치면 서로 바꾼다", () => {
+    render(<JournalPatternSection periodTrades={TRADES} pattern={data("ready")} filteredListCount={2} onScrollTop={vi.fn()} />);
+    fireEvent.change(screen.getByTestId("journal-pattern-cross-rows"), { target: { value: "board" } });
+    fireEvent.change(screen.getByTestId("journal-pattern-cross-cols"), { target: { value: "cap" } });
+    expect(screen.getByTestId("journal-pattern-cross-measured").textContent).toContain("함께 측정된 2매매");
+    expect(screen.getByTestId("journal-pattern-cross-0-0").tagName).toBe("TD");
+    fireEvent.click(screen.getByTestId("journal-pattern-cross-1-1"));
+    expect(useJournalStore.getState().filters.pattern).toBe("board|코스닥&cap|중대형 1~10조");
+    expect(screen.getByTestId("journal-pattern-hint").textContent).toContain("시장 구분 코스닥 × 시가총액 중대형 1~10조 · 1매매");
+    expect(screen.getByTestId("journal-pattern-cross-1-1").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("journal-pattern-cross-0-1").textContent).toContain("1건");
+    fireEvent.change(screen.getByTestId("journal-pattern-cross-rows"), { target: { value: "cap" } });
+    expect((screen.getByTestId("journal-pattern-cross-cols") as HTMLSelectElement).value).toBe("board");
+    const pressed = screen.getByTestId("journal-pattern-cross-1-1");
+    expect(pressed.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(pressed);
+    expect(useJournalStore.getState().filters.pattern).toBeNull();
+  });
+
+  it("매매 상세의 진입 자리 카드는 축마다 구간 이름표를 달고, 이름표를 누르면 같은 자리로 거른다", () => {
+    const pattern = data("ready");
+    const trade = TRADES[1]!;
+    const onToggle = vi.fn();
+    const { rerender } = render(
+      <JournalEntryCard trade={trade} reading={pattern.readings.get(trade.id)} status="ready" requested={false} afterCost activeKey={null} onRequest={vi.fn()} onRetry={vi.fn()} onToggle={onToggle} />,
+    );
+    expect(screen.getByTestId("journal-entry-request")).toBeTruthy();
+    rerender(<JournalEntryCard trade={trade} reading={pattern.readings.get(trade.id)} status="ready" requested afterCost activeKey="board|코스닥" onRequest={vi.fn()} onRetry={vi.fn()} onToggle={onToggle} />);
+    expect(screen.getByTestId("journal-entry-axis-book").textContent).toContain("수집 대상 아님 · 이 매매는 이 축의 집계에서 뺐습니다");
+    expect(screen.getByTestId("journal-entry-axis-intra").textContent).toContain("당일 고저 대비 위치 자료 없음");
+    const tag = screen.getByTestId("journal-entry-tag-board");
+    expect(tag.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(tag);
+    expect(onToggle).toHaveBeenCalledWith("board|코스닥");
+    rerender(<JournalEntryCard trade={trade} reading={undefined} status="ready" requested afterCost activeKey={null} onRequest={vi.fn()} onRetry={vi.fn()} onToggle={onToggle} />);
+    expect(screen.getByTestId("journal-entry-state").textContent).toContain("맞는 진입 자리가 없습니다");
+  });
+
+  it("진입 자리 카드의 호가 벽 표시는 벽 대응 판정과 같은 1~3호가만 본다", () => {
+    const pattern = data("ready");
+    const trade = TRADES[0]!;
+    const base = pattern.readings.get(trade.id)!;
+    const levels = (start: number, step: number): [number, number][] => Array.from({ length: 10 }, (_, k) => [start + step * k, k === 4 ? 1_000 : 100]);
+    const context = { ...base.context, book: { state: "measured" as const, askTotal: 1_900, bidTotal: 1_900, asks: levels(70_100, 100), bids: levels(70_000, -100), snapshotAgeMs: 500 } };
+    const reading = { context, bins: classifyEntry(context) };
+    expect(reading.bins.get("wall")).toBe("벽 없음");
+    render(<JournalEntryCard trade={trade} reading={reading} status="ready" requested afterCost activeKey={null} onRequest={vi.fn()} onRetry={vi.fn()} onToggle={vi.fn()} />);
+    expect(screen.getByTestId("journal-entry-book").querySelectorAll("[data-wall]")).toHaveLength(0);
+  });
+
+  it("진입 자리 카드는 원 단위를 한 번만 붙이고, 수정주가가 어긋난 날의 시가·전일 종가는 분차트 가격선에 올리지 않는다", () => {
+    const pattern = data("ready");
+    const trade = TRADES[0]!;
+    const base = pattern.readings.get(trade.id)!.context;
+    const context: EntryContext = {
+      ...base,
+      daily: { ...base.daily, state: "price_basis_mismatch", dayOpen: 35_000, prevClose: 34_500 },
+      intraday: { state: "measured", source: "collected", highToEntry: 71_000, lowToEntry: 69_000, vwapToEntry: 70_000, valueWonToEntry: 30_000_000 },
+      flow: { state: "measured", source: "collected", programNetWonToEntry: 5_000, programNetWonLast10m: -250_000_000, programNetWonPrev30m: 0, programNetWonDay: null, valueWonDay: null },
+    };
+    const reading = { context, bins: classifyEntry(context) };
+    render(<JournalEntryCard trade={trade} reading={reading} status="ready" requested afterCost activeKey={null} onRequest={vi.fn()} onRetry={vi.fn()} onToggle={vi.fn()} />);
+    const intra = screen.getByTestId("journal-entry-intra");
+    expect(intra.textContent).toContain("VWAP");
+    expect(intra.textContent).not.toContain("시가");
+    expect(intra.textContent).not.toContain("전일 종가");
+    const card = screen.getByTestId("journal-entry-card");
+    expect(card.textContent).toContain("+5,000원");
+    expect(card.textContent).not.toContain("원원");
+    expect(card.textContent).toContain("3,000만");
+    expect(card.textContent).toContain("−2.50억");
+    cleanup();
+    const edge: EntryContext = { ...context, intraday: { ...context.intraday, valueWonToEntry: 150_000_000 }, flow: { ...context.flow, programNetWonToEntry: 99_999_999.6 } };
+    render(<JournalEntryCard trade={trade} reading={{ context: edge, bins: classifyEntry(edge) }} status="ready" requested afterCost activeKey={null} onRequest={vi.fn()} onRetry={vi.fn()} onToggle={vi.fn()} />);
+    expect(screen.getByTestId("journal-entry-card").textContent).toContain("1.50억");
+    expect(screen.getByTestId("journal-entry-card").textContent).toContain("+1.00억");
+    expect(screen.getByTestId("journal-entry-card").textContent).not.toContain("10,000만");
+    expect(reading.bins.has("vwap")).toBe(false);
   });
 
   it("데모·불러오는 중에는 표 대신 상태를 적는다", () => {

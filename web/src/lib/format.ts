@@ -102,7 +102,7 @@ export function formatEokAmount(won: number, options?: { readonly signed?: boole
   const absVal = Math.abs(rounded);
   if (absVal >= 1e12) {
     const jo = absVal / 1e12;
-    return `${prefix}${jo >= 100 ? int.format(Math.round(jo)) : two.format(jo)}조`;
+    return `${prefix}${Math.round(jo * 100) >= 10_000 ? int.format(Math.round(jo)) : two.format(jo)}조`;
   }
   if (absVal >= 1e8) {
     const eok = absVal / 1e8;

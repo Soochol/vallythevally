@@ -122,6 +122,8 @@ function indexTrend(ctx: EntryContext): string | null {
 }
 
 export interface EntryReadings {
+  readonly dayOpen: number | null;
+  readonly prevClose: number | null;
   readonly lowSeen: number;
   readonly position: number | null;
   readonly change: number | null;
@@ -152,6 +154,9 @@ export function readEntry(ctx: EntryContext): EntryReadings {
   const intraday = ctx.intraday.state === "measured" ? ctx.intraday : null;
   const high = intraday?.highToEntry ?? null;
   const low = intraday?.lowToEntry ?? null;
+  const sameBasis = usable(ctx.daily.state);
+  const dayOpen = sameBasis ? ctx.daily.dayOpen : null;
+  const prevClose = sameBasis && ctx.daily.prevClose !== null && ctx.daily.prevClose > 0 ? ctx.daily.prevClose : null;
   const programShare =
     ctx.flow.state === "measured"
       ? ratio(ctx.flow.programNetWonToEntry, intraday?.valueWonToEntry ?? null)
@@ -159,9 +164,11 @@ export function readEntry(ctx: EntryContext): EntryReadings {
         ? ratio(ctx.flow.programNetWonDay, ctx.flow.valueWonDay)
         : null;
   return {
-    lowSeen: low ?? Math.min(p, ctx.daily.dayOpen ?? p),
+    dayOpen,
+    prevClose,
+    lowSeen: low ?? Math.min(p, dayOpen ?? p),
     position: high !== null && low !== null ? (high > low ? ((p - low) / (high - low)) * 100 : 50) : null,
-    change: usable(ctx.daily.state) && ctx.daily.prevClose !== null && ctx.daily.prevClose > 0 ? steady(((p - ctx.daily.prevClose) / ctx.daily.prevClose) * 100) : null,
+    change: prevClose === null ? null : steady(((p - prevClose) / prevClose) * 100),
     programShare: programShare === null ? null : steady(programShare * 100),
     volumeRatio: ctx.volume.intradayState === "measured" ? ratio(ctx.volume.volumeToEntry, ctx.volume.prevVolumeToSameTime) : null,
     prevVolumeRatio: ctx.volume.state === "measured" ? ratio(ctx.volume.prevVolume, ctx.volume.avgVolume20d) : null,
@@ -184,9 +191,13 @@ function tenLevelMedian(levels: readonly (readonly [number, number])[]): number 
   return medianOf([...quantities, ...Array<number>(BOOK_LEVELS - quantities.length).fill(0)]) ?? 0;
 }
 
+export function wallLevels(levels: readonly (readonly [number, number])[]): ReadonlySet<number> {
+  const floor = tenLevelMedian(levels) * WALL_MULTIPLE;
+  return new Set(levels.slice(0, NEAR_LEVELS).flatMap(([, qty], at) => (qty > floor ? [at] : [])));
+}
+
 function hasWall(levels: readonly (readonly [number, number])[]): boolean {
-  const median = tenLevelMedian(levels);
-  return levels.slice(0, NEAR_LEVELS).some(([, qty]) => qty > median * WALL_MULTIPLE);
+  return wallLevels(levels).size > 0;
 }
 
 function wallBin(ctx: EntryContext): string | null {
@@ -209,8 +220,7 @@ function positionBin(position: number | null): string | null {
   return ["저점권 0–20", "20–40", "중단 40–60", "60–80", "고점권 80–100"][Math.min(4, Math.max(0, Math.floor(position / 20)))] ?? null;
 }
 
-function vwapBin(ctx: EntryContext): string | null {
-  const open = ctx.daily.dayOpen;
+function vwapBin(ctx: EntryContext, open: number | null): string | null {
   const vwap = ctx.intraday.state === "measured" ? ctx.intraday.vwapToEntry : null;
   if (open === null || vwap === null) return null;
   return `시가${ctx.price >= open ? "↑" : "↓"} · VWAP${ctx.price >= vwap ? "↑" : "↓"}`;
@@ -277,7 +287,7 @@ export function classifyEntry(ctx: EntryContext): PatternBins {
     put("pat", candlePattern(ctx));
   }
   put("pos", positionBin(read.position));
-  put("vwap", vwapBin(ctx));
+  put("vwap", vwapBin(ctx, read.dayOpen));
   put("chg", changeBin(read.change));
   put("prog", programBin(read.programShare));
   put("accel", accelerationBin(ctx));
@@ -408,7 +418,74 @@ export function buildAxisConclusion(tables: readonly PatternConditionTable[]): r
   return segments;
 }
 
+export interface PatternCrossCell {
+  readonly row: string;
+  readonly col: string;
+  readonly agg: WhereAgg;
+}
+
+export interface PatternCross {
+  readonly rows: PatternCondition;
+  readonly cols: PatternCondition;
+  readonly cells: readonly (readonly PatternCrossCell[])[];
+  readonly measured: number;
+}
+
+export function crossTable(rows: PatternCondition, cols: PatternCondition, trades: readonly JournalTrade[], index: PatternIndex, afterCost: boolean): PatternCross {
+  const groups = new Map<string, JournalTrade[]>();
+  let measured = 0;
+  for (const trade of trades) {
+    const bins = index.get(trade.id);
+    const row = bins?.get(rows.id);
+    const col = bins?.get(cols.id);
+    if (row === undefined || col === undefined) continue;
+    measured += 1;
+    const key = `${row}\n${col}`;
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, [trade]);
+    else group.push(trade);
+  }
+  return {
+    rows,
+    cols,
+    measured,
+    cells: rows.bins.map((row) => cols.bins.map((col) => ({ row, col, agg: aggregateWhere(groups.get(`${row}\n${col}`) ?? [], afterCost) }))),
+  };
+}
+
+export function buildCrossConclusion(cross: PatternCross): readonly WhereConclusionSegment[] {
+  const filled = cross.cells.flat().filter((cell) => cell.agg.n > 0);
+  if (filled.length === 0) return [{ text: "두 조건이 함께 측정된 매매가 없습니다." }];
+  const often = filled.reduce((a, b) => (b.agg.n > a.agg.n ? b : a));
+  const segments: WhereConclusionSegment[] = [
+    { text: "실제로 가장 자주 한 조합은 " },
+    { text: `${often.row} × ${often.col}`, emphasis: "strong" },
+    { text: `(${often.agg.n}건 · 승률 ${formatWinRate(often.agg.wr)}).` },
+  ];
+  const sampled = filled.filter((cell) => cell.agg.n >= PATTERN_MIN_TRADES);
+  if (sampled.length === 0) return [...segments, { text: ` 표본 ${PATTERN_MIN_TRADES}건 이상인 조합이 아직 없습니다.` }];
+  const best = sampled.reduce((a, b) => (b.agg.net > a.agg.net ? b : a));
+  const worst = sampled.reduce((a, b) => (b.agg.net < a.agg.net ? b : a));
+  if (best.agg.net > 0) segments.push({ text: " 가장 많이 번 조합은 " }, { text: `${best.row} × ${best.col} ${formatWhereWon(best.agg.net)}`, emphasis: "up" }, { text: "." });
+  if (worst.agg.net < 0) segments.push({ text: " 가장 많이 잃은 조합은 " }, { text: `${worst.row} × ${worst.col} ${formatWhereWon(worst.agg.net)}`, emphasis: "dn" }, { text: "." });
+  return segments;
+}
+
 export type CoverageNote = "young" | "held" | "broker" | "daily" | "retention" | "before" | "gap" | "notCollected" | "pending";
+
+export const NOTE_LABELS: Readonly<Record<CoverageNote, string>> = {
+  broker: "증권사 분봉으로 채움",
+  daily: "일 단위로 대신",
+  young: "상장 초기·자료 부족",
+  held: "수정주가 불일치로 보류",
+  retention: "분봉 보관 기간 밖",
+  before: "수집 전",
+  gap: "수집 끊김",
+  notCollected: "수집 대상 아님",
+  pending: "계산 대기",
+};
+
+export type PatternStatus = "loading" | "error" | "ready" | "demo";
 
 export interface AxisCoverage {
   readonly total: number;
@@ -451,6 +528,11 @@ const SOURCE_NOTES: Partial<Record<EntrySource, CoverageNote>> = {
   daily: "daily",
 };
 
+export function entryAxisNote(axis: PatternAxisId, ctx: EntryContext): CoverageNote | null {
+  const status = axisStatus(axis, ctx);
+  return status.states.map((state) => STATE_NOTES[state]).find((found) => found !== undefined) ?? (status.source !== null ? (SOURCE_NOTES[status.source] ?? null) : null);
+}
+
 export function axisCoverage(axis: PatternAxisId, trades: readonly JournalTrade[], readings: ReadonlyMap<string, PatternReading>): AxisCoverage {
   const conditions = PATTERN_CONDITIONS.filter((condition) => condition.axis === axis);
   let measured = 0;
@@ -463,9 +545,8 @@ export function axisCoverage(axis: PatternAxisId, trades: readonly JournalTrade[
       continue;
     }
     if (conditions.some((condition) => reading.bins.has(condition.id))) measured += 1;
-    const status = axisStatus(axis, reading.context);
-    const note = status.states.map((state) => STATE_NOTES[state]).find((found) => found !== undefined) ?? (status.source !== null ? SOURCE_NOTES[status.source] : undefined);
-    if (note !== undefined) notes[note] = (notes[note] ?? 0) + 1;
+    const note = entryAxisNote(axis, reading.context);
+    if (note !== null) notes[note] = (notes[note] ?? 0) + 1;
   }
   return { total: trades.length, measured, unmatched, notes };
 }

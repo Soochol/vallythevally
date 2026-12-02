@@ -20,10 +20,9 @@ import {
   todayKstIso,
 } from "./journalEngine";
 import { combineDayExecutionsWithForensics, normalizeDayString } from "./journalNotes";
-import { buildPatternReadings, patternIndexOf } from "./journalPatternModel";
+import { buildPatternReadings, patternIndexOf, type PatternStatus } from "./journalPatternModel";
 import { useJournalStore } from "./journalStore";
 import { JournalStudioView } from "./JournalStudioView";
-import type { PatternStatus } from "./JournalPatternSection";
 import "./journalPage.css";
 
 interface AccumulatedHistory {
