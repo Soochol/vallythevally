@@ -133,8 +133,12 @@ describe("모으기 임대 봉투", () => {
 });
 
 describe("금고 메시지", () => {
-  test("명령은 연결·해제·잠금·상태·임대 다섯이고, 키나 토큰을 평문으로 돌려주는 명령은 없다", () => {
-    expect([...VAULT_COMMANDS].sort()).toEqual(["connect", "disconnect", "lease", "lock", "status"]);
+  test("명령은 연결·해제·잠금·상태·임대와 동기화 봉하기·풀기이고, 키나 토큰을 평문으로 돌려주는 명령은 없다", () => {
+    expect([...VAULT_COMMANDS].sort()).toEqual(["connect", "disconnect", "lease", "lock", "status", "sync_open", "sync_seal"]);
+    expect(parseCommand({ type: "sync_seal", id: 6, version: 2 })).toEqual({ type: "sync_seal", id: 6, version: 2 });
+    expect(parseCommand({ type: "sync_seal", id: 7, version: 0 })).toEqual({ type: "unknown", id: 7 });
+    expect(parseCommand({ type: "sync_seal", id: 8, version: 1, password: "x" })).toEqual({ type: "sync_seal", id: 8, version: 1 });
+    expect(parseCommand({ type: "sync_open", id: 9, blob: { format: 1, version: 1, kdf: { kind: "pbkdf2_sha256", iterations: 600000 }, salt: "s", iv: "i", ciphertext: "c".repeat(12 * 1024 + 1) } })).toEqual({ type: "unknown", id: 9 });
     expect(parseCommand({ type: "lease", id: 4, ticket: "t", expiresAt: 5, orderAllowed: true })).toEqual({ type: "lease", id: 4, ticket: "t", expiresAt: 5, orderAllowed: true });
     expect(parseCommand({ type: "lease", id: 5, ticket: "t", expiresAt: 1.5, orderAllowed: true })).toEqual({ type: "unknown", id: 5 });
     for (const type of ["export", "keys", "tokens", "get", "read", "dump"]) expect(parseCommand({ type, id: 1 })).toEqual({ type: "unknown", id: 1 });

@@ -48,7 +48,7 @@ function isStoredToken(value: unknown): value is StoredToken {
   return (token.broker === "kiwoom" || token.broker === "kis") && typeof token.keyFingerprint === "string" && typeof token.accessToken === "string" && token.accessToken.length > 0 && typeof token.proof === "string" && Number.isSafeInteger(token.expiresAt) && (token.approvalKey === undefined || typeof token.approvalKey === "string");
 }
 
-async function sessionAccount(config: VaultConfig, fetcher: typeof fetch): Promise<string | null> {
+export async function sessionAccount(config: VaultConfig, fetcher: typeof fetch): Promise<string | null> {
   try {
     const response = await fetcher(`${config.appOrigin}/v1/session`, { credentials: "include", headers: { Accept: "application/json" } });
     if (!response.ok) return null;

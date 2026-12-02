@@ -64,11 +64,16 @@
 
 서명 시각은 30초 안이고 세션마다 늘어나야 한다(입장권 요청과 같은 표시를 쓴다). 본문은 16KB까지다.
 
+- 금고 명령 `sync_seal { version }`·`sync_open { blob }`. 금고가 자기 창에서 비밀번호를 받는다(켤 때 경고 세 줄, 10자 이상·흔한 비밀번호·계정 ID 거절, 다섯 단어 문장 권하기). 봉하면 `sync_sealed { blob }`로 암호문만 앱에 준다. 풀 때 틀린 비밀번호는 GCM 인증 실패로 금고 안에서 끝나고 앱은 서버에 다시 묻지 않는다.
+- 암호화: 지금은 PBKDF2-SHA256 600,000회(WebCrypto)로 AES-256-GCM 키를 만든다. AAD는 `tikk-vault-sync-v1`, 계정 ID, 형식, KDF, 판 번호다. Argon2id는 아직 번들에 없다(`src/vault/sync.ts`의 `derive`가 `argon2id` 묶음은 풀지 않는다).
+- 앱 화면 `VaultSyncControls`가 서명해 올리고 받는다(`src/vault-client/sync.ts`). 판 번호는 기기 localStorage에 둔다. 감사 기록에서 이 기기가 아닌 지문의 `downloaded`가 보이면 "다른 기기가 내려받았다"고 알린다.
+
 ## 시험
 
 | 단정 | 시험 |
 |---|---|
 | 앱 출처 스크립트가 금고 입력 값·IndexedDB를 읽지 못함 | `e2e/vault.spec.ts` "앱 화면의 스크립트는…"(`SecurityError`, 앱 출처 DB 목록에 `tikk-vault` 없음) |
+| 금고 동기화: 평문 키·비밀번호가 요청에 0회, 틀린 비밀번호는 서버 요청 0회 | `e2e/vault.spec.ts` "금고 동기화는…", `src/vault/sync.test.ts`, `crates/api/tests/vault_blob.rs` |
 | 금고 명령에 키·토큰 반환 없음 | 같은 e2e와 `src/vault/connect.test.ts` "금고 메시지" |
 | 네트워크 기록의 봉투 본문에 평문 키 없음 | `e2e/vault.spec.ts` 첫 시험(모든 요청 본문 검사), `src/vault/hpke.test.ts` |
 | 재전송·만료·다른 계정 AAD 거절 | `crates/broker-gw/tests/envelope.rs`, `tests/server.rs` |

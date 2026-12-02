@@ -41,6 +41,8 @@ export class SyntheticGateway {
   ticketAccount = 1;
   readonly sessionOrigins: (string | undefined)[] = [];
   readonly leases: { body: Buffer; envelope: string; bundle: unknown }[] = [];
+  readonly blobRequests: { method: string; body: string }[] = [];
+  blob: { blob: { version: number }; updatedAtMs: number } | null = null;
   private lastGwTicket = "";
   private leaseExpiresAtMs: number | null = null;
   private boundKey: string | null = null;
@@ -77,6 +79,8 @@ export class SyntheticGateway {
     await context.route(/\/v1\/(device-key|tickets)$/, (route) => gateway.serveTickets(route));
     await context.route(`${appOrigin}/v1/session`, (route) => gateway.serveSession(route));
     await context.route(`${appOrigin}/v1/accumulate/lease`, (route) => gateway.serveLease(route));
+    await context.route(`${appOrigin}/v1/vault-blob`, (route) => gateway.serveVaultBlob(route));
+    await context.route(`${appOrigin}/v1/audit`, (route) => gateway.serveAudit(route));
     return gateway;
   }
 
@@ -122,6 +126,30 @@ export class SyntheticGateway {
     const sealed = await seal(fromBase64url(bundle.tokenReturnKey), HPKE_INFO.tokens_to_vault, envelopeAad(head, party), utf8(JSON.stringify({ tokens })));
     const brokers = [...new Set(bundle.keys.map((key) => key.broker))];
     return json(route, 200, { reply: { brokers, orderSwitch: false, lease: "grace_period" }, sealedTokens: toBase64url(encodeEnvelope({ ...head, ...sealed })) }, cors);
+  }
+
+  otherDeviceDownloadAtMs: number | null = null;
+
+  private async serveAudit(route: Route): Promise<void> {
+    const entries = this.otherDeviceDownloadAtMs === null ? [] : [{ seq: 1, atMs: this.otherDeviceDownloadAtMs, deviceKey: "OTHER-DEVICE-FINGERPRINT", event: { type: "vault_sync", action: "downloaded" } }];
+    const records = entries.map((entry) => ({ seq: entry.seq, prevHash: "", hash: "", entry: JSON.stringify(entry) }));
+    return json(route, 200, { records, cursor: 0, more: false, headSeq: records.length, headHash: "" });
+  }
+
+  private async serveVaultBlob(route: Route): Promise<void> {
+    const request = route.request();
+    const body = request.postData() ?? "";
+    this.blobRequests.push({ method: request.method(), body });
+    const current = this.blob?.blob.version ?? 0;
+    if (request.method() === "GET") return this.blob === null ? json(route, 404, { code: "not_found", message: "" }) : json(route, 200, this.blob);
+    const sent = JSON.parse(body) as { readVersion: number; blob?: { version: number } };
+    if (sent.readVersion !== current) return json(route, 409, { code: "version_conflict", latest: this.blob });
+    if (request.method() === "DELETE") {
+      this.blob = null;
+      return route.fulfill({ status: 204 });
+    }
+    this.blob = { blob: sent.blob!, updatedAtMs: Date.now() };
+    return json(route, 200, this.blob);
   }
 
   private async serveLease(route: Route): Promise<void> {

@@ -163,3 +163,16 @@ impl VaultBlobDelete {
 pub fn vault_blob_read_signing_input(signed_at_ms: i64) -> String {
     format!("{SIGNING_CONTEXT}\nget\n{signed_at_ms}")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_put_signing_input_matches_the_web_vector() {
+        let blob = VaultBlob { format: 1, version: 2, kdf: VaultKdf::Pbkdf2Sha256 { iterations: 600_000 }, salt: "AAAAAAAAAAAAAAAAAAAAAA".into(), iv: "AAAAAAAAAAAAAAAA".into(), ciphertext: "eA".into() };
+        assert_eq!(VaultBlobPut::signing_input(1, &blob, 7), "tikk-vault-blob-v1\nput\n1\n2\n1\npbkdf2-sha256:i=600000\nAAAAAAAAAAAAAAAAAAAAAA\nAAAAAAAAAAAAAAAA\ntu14E33USzgoR6LsqWvoz6XG1eoW2hCHXGU81diGeOE\n7");
+        assert_eq!(VaultBlobDelete::signing_input(3, 9), "tikk-vault-blob-v1\ndelete\n3\n9");
+        assert_eq!(vault_blob_read_signing_input(5), "tikk-vault-blob-v1\nget\n5");
+    }
+}

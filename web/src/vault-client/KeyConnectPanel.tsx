@@ -7,6 +7,7 @@ import type { VaultFailure, VaultStatus } from "../vault/protocol";
 import { VaultClient } from "./client";
 import { GatewayOrderSwitch } from "./GatewayOrderSwitch";
 import { LEASE_QUERY_KEY, LeaseControls } from "./LeaseControls";
+import { VaultSyncControls } from "./VaultSyncControls";
 import { endLease } from "../public-mode/accumulate";
 
 export async function endActorAndLease(): Promise<void> {
@@ -17,7 +18,11 @@ import type { VaultLocation } from "./config";
 
 const BROKER_LABEL = { kiwoom: "키움", kis: "한국투자" } as const;
 
-const FAILURE_TEXT: Record<VaultFailure | "ticket", string> = {
+export const FAILURE_TEXT: Record<VaultFailure | "ticket", string> = {
+  cancelled: "금고에서 취소했습니다.",
+  wrong_password: "동기화 비밀번호가 맞지 않습니다. 서버에는 아무것도 보내지 않았습니다.",
+  weak_kdf: "보안 하한보다 약하게 암호화된 묶음이라 풀지 않았습니다.",
+  bad_blob: "서버의 금고 묶음을 읽지 못했습니다.",
   bad_lease: "임대 기간이 맞지 않습니다.",
   no_keys: "금고에 저장된 키가 없습니다. 먼저 키를 저장하세요.",
   bad_ticket: "입장권을 읽지 못했습니다. 다시 시도하세요.",
@@ -99,6 +104,7 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
       ) : null}
       {gatewayRuntime() ? <GatewayOrderSwitch /> : null}
       <LeaseControls client={client} signer={signer} ready={status !== null} />
+      <VaultSyncControls client={client} signer={signer} ready={status !== null} />
     </div>
   );
 }

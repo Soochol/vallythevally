@@ -5,7 +5,7 @@
 ## 정한 것
 
 - 비밀번호는 금고 iframe 안에서만 받는다. 금고가 비밀번호로 키를 유도해 증권사 키 목록(앱키, 시크릿, 이름, 증권사)을 AES-256-GCM으로 봉한다. 토큰과 계좌 비밀번호는 넣지 않는다.
-- 묶음은 `VaultBlob { format, version, kdf, salt, iv, ciphertext }`다(`crates/contract/src/vault_blob.rs`). KDF 하한은 Argon2id 64MiB·반복 3, PBKDF2-SHA256 600,000회다. `api`도 하한 아래 묶음은 받지 않는다.
+- 묶음은 `VaultBlob { format, version, kdf, salt, iv, ciphertext }`다(`crates/contract/src/vault_blob.rs`). KDF 하한은 Argon2id 64MiB·반복 3, PBKDF2-SHA256 600,000회다. `api`도 하한 아래 묶음은 받지 않는다. 지금 금고는 PBKDF2-SHA256 600,000회(WebCrypto)만 쓴다. Argon2id는 해시를 고정한 WASM을 번들에 넣어야 하는데 저장소에 그 구현이 아직 없다. 넣으면 금고 CSP에 `'wasm-unsafe-eval'`이 붙는다.
 - 금고는 앱 출처의 세션 쿠키를 쓸 수 없으므로 암호문만 앱 화면에 넘긴다. 앱이 세션과 기기 서명을 붙여 `api`의 `GET`·`PUT`·`DELETE /v1/vault-blob`을 부른다. 요청 타입에 비밀번호나 그 파생값 칸이 없다.
 - `PUT`은 읽은 판 번호를 싣고, 묶음 판 번호는 그보다 1 커야 한다. 다르면 `409`와 최신 묶음이다. `vault_blobs`는 계정 ID가 기본 키라 계정당 한 행이고, 이력 표를 두지 않는다. 계정을 지우면 함께 지운다.
 - `GET`은 계정마다 한 시간에 20번이다. 켜기·끄기·올리기·내려받기는 기기 키 지문과 함께 감사 로그에 남는다. 다른 기기는 자기 지문이 아닌 내려받기 기록으로 새 기기를 알아챈다.

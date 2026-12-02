@@ -1,0 +1,95 @@
+import type { VaultBlob } from "../api/generated/contract/VaultBlob";
+import type { VaultBlobConflict } from "../api/generated/contract/VaultBlobConflict";
+import type { VaultBlobView } from "../api/generated/contract/VaultBlobView";
+import { base64url, bindDeviceKey, type DeviceSigner } from "../feed/ticket";
+import { kdfText } from "../vault/sync";
+
+const CONTEXT = "tikk-vault-blob-v1";
+const PATH = "/v1/vault-blob";
+const VERSION_KEY = "tikk.vault-sync.version";
+
+export type BlobWrite = { readonly ok: true; readonly view: VaultBlobView | null } | { readonly ok: false; readonly latest: VaultBlobView | null };
+
+export class VaultSyncError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string | null,
+  ) {
+    super(`금고 동기화 요청이 ${status}${code ? ` ${code}` : ""}로 끝났습니다`);
+  }
+}
+
+async function digest(text: string): Promise<string> {
+  return base64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))));
+}
+
+export async function putSigningInput(readVersion: number, blob: VaultBlob, signedAtMs: number): Promise<string> {
+  return `${CONTEXT}\nput\n${readVersion}\n${blob.version}\n${blob.format}\n${kdfText(blob.kdf)}\n${blob.salt}\n${blob.iv}\n${await digest(blob.ciphertext)}\n${signedAtMs}`;
+}
+
+export const deleteSigningInput = (readVersion: number, signedAtMs: number): string => `${CONTEXT}\ndelete\n${readVersion}\n${signedAtMs}`;
+
+export const readSigningInput = (signedAtMs: number): string => `${CONTEXT}\nget\n${signedAtMs}`;
+
+async function code(response: Response): Promise<string | null> {
+  try {
+    const body = (await response.clone().json()) as { code?: unknown };
+    return typeof body.code === "string" ? body.code : null;
+  } catch {
+    return null;
+  }
+}
+
+async function signedSend(signer: DeviceSigner, send: (signedAtMs: number) => Promise<Response>, fetcher: typeof fetch, now: () => number): Promise<Response> {
+  let last = 0;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const signedAtMs = Math.max(now(), last + 1);
+    last = signedAtMs;
+    const response = await send(signedAtMs);
+    const failure = response.ok ? null : await code(response);
+    if (failure === "device_key_required") await bindDeviceKey(signer, fetcher, now);
+    else if (failure !== "replayed_signature") return response;
+  }
+  throw new VaultSyncError(409, "replayed_signature");
+}
+
+const json = { "Content-Type": "application/json" };
+
+export async function fetchBlob(signer: DeviceSigner, fetcher: typeof fetch = fetch, now: () => number = Date.now): Promise<VaultBlobView | null> {
+  const response = await signedSend(signer, async (signedAtMs) => fetcher(PATH, { credentials: "include", headers: { "x-tikk-signed-at": String(signedAtMs), "x-tikk-signature": base64url(await signer.sign(readSigningInput(signedAtMs))) } }), fetcher, now);
+  if (response.status === 404) return null;
+  if (!response.ok) throw new VaultSyncError(response.status, await code(response));
+  return (await response.json()) as VaultBlobView;
+}
+
+export async function putBlob(signer: DeviceSigner, readVersion: number, blob: VaultBlob, fetcher: typeof fetch = fetch, now: () => number = Date.now): Promise<BlobWrite> {
+  const response = await signedSend(signer, async (signedAtMs) => fetcher(PATH, { method: "PUT", credentials: "include", headers: json, body: JSON.stringify({ readVersion, blob, signedAtMs, signature: base64url(await signer.sign(await putSigningInput(readVersion, blob, signedAtMs))) }) }), fetcher, now);
+  if (response.status === 409) return { ok: false, latest: ((await response.json()) as VaultBlobConflict).latest };
+  if (!response.ok) throw new VaultSyncError(response.status, await code(response));
+  return { ok: true, view: (await response.json()) as VaultBlobView };
+}
+
+export async function deleteBlob(signer: DeviceSigner, readVersion: number, fetcher: typeof fetch = fetch, now: () => number = Date.now): Promise<BlobWrite> {
+  const response = await signedSend(signer, async (signedAtMs) => fetcher(PATH, { method: "DELETE", credentials: "include", headers: json, body: JSON.stringify({ readVersion, signedAtMs, signature: base64url(await signer.sign(deleteSigningInput(readVersion, signedAtMs))) }) }), fetcher, now);
+  if (response.status === 409) return { ok: false, latest: ((await response.json()) as VaultBlobConflict).latest };
+  if (!response.ok) throw new VaultSyncError(response.status, await code(response));
+  return { ok: true, view: null };
+}
+
+export function rememberedVersion(): number | null {
+  try {
+    const value = Number(localStorage.getItem(VERSION_KEY));
+    return Number.isSafeInteger(value) && value > 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export function rememberVersion(version: number | null): void {
+  try {
+    if (version === null) localStorage.removeItem(VERSION_KEY);
+    else localStorage.setItem(VERSION_KEY, String(version));
+  } catch {
+    return;
+  }
+}
