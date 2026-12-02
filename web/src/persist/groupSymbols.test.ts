@@ -102,13 +102,13 @@ test("스토어 변경은 차트 없는 연동 종목을 자동 저장·정리�
   expect(state().groupSymbols.c).toBe("000660");
   expect(readGroupSymbols(state().layout)).toEqual({ c: "000660" });
 
-  state().setLink(windowId("cell-0"), "c");
+  state().setLink(windowId("cell-0"), "c", windowId("cell-0"));
   expect(memory.has(groupSymbolsKey("layout-a"))).toBe(false);
   expect(state().groupSymbols.c).toBe("000660");
   expect(watchedSymbol(state().layout, windowId("screener"), windowId("cell-0"), state().groupSymbols)).toBe("000660");
   expect(linkedWindowSymbol(state().layout, windowId("program"), windowId("cell-0"), state().groupSymbols)).toBe("000660");
 
-  state().setLink(windowId("program"), "f");
+  state().setLink(windowId("program"), "f", windowId("cell-0"));
   expect(state().groupSymbols.f).toBe("000660");
   expect(readGroupSymbols(state().layout)).toEqual({ f: "000660" });
 });

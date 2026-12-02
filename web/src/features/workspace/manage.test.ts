@@ -28,7 +28,7 @@ test("차트 창을 더하면 활성 칸의 내용과 상속한 연동 색을 �
   const added = chartWindows(layout()).at(-1)!;
   expect(active()).toBe(added.id);
   expect(added).toEqual({ ...chartWindows(layout())[0]!, id: added.id, link: "a" });
-  useLayoutStore.getState().setLink(added.id, "b");
+  useLayoutStore.getState().setLink(added.id, "b", added.id);
   touchWindow(added.id);
   addWindow("chart", room);
   const third = chartWindows(layout()).at(-1)!;

@@ -401,6 +401,11 @@ test("연동 종목이 비어 있는 호가주문 창에서 활성 차트 종목
   const emptyOrder = page.getByTestId("unlinked-empty-state");
   await expect(emptyOrder).toBeVisible();
   await expect(emptyOrder.getByText("D 색에 연결된 종목이 없습니다.")).toBeVisible();
+
+  await dotOf(page, "order").click();
+  await expect(swatchNote(page)).toHaveText("D · 이 창만 사용 · 종목 없음");
+  await page.keyboard.press("Escape");
+
   await emptyOrder.getByRole("button", { name: "활성 차트 종목 가져오기 (삼성전자)" }).click();
   await expect(page.getByTestId("order-window")).toHaveAttribute("data-symbol", "005930");
 
@@ -414,4 +419,28 @@ test("연동 종목이 비어 있는 호가주문 창에서 활성 차트 종목
   await expect(kakao).toHaveAttribute("aria-disabled", "false");
   await kakao.click();
   await expect(page.getByTestId("trades-window")).toHaveAttribute("data-symbol", "035720");
+});
+
+test("지수 차트가 활성일 때 연동 끔 호가주문을 빈 색으로 바꿔도 지수를 시드하지 않고 빈 복구 화면을 보인다", async ({ page, scenario }) => {
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [
+    chart("cell-0", null, "IDX:001", "D"),
+    { id: "order", link: null, kind: "order", venue: "combined" },
+  ];
+  scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+  await page.goto("/");
+  await drawn(cell(page, 1), /^칸 1: 코스피 일$/);
+
+  await tabOf(page, "order").click();
+  await expect(page.getByText("이 창은 주식만 보입니다")).toBeVisible();
+
+  const orderDot = dotOf(page, "order");
+  await orderDot.click();
+  await swatchNamed(page, "B · 없음").hover();
+  await expect(swatchNote(page)).toHaveText("B · 아직 이 색을 쓰는 창이 없습니다");
+  await swatchNamed(page, "B · 없음").click();
+
+  await expect(page.getByTestId("unlinked-empty-state")).toBeVisible();
+  await expect(page.getByText("이 창은 주식만 보입니다")).toHaveCount(0);
+  await expect(page.getByTestId("unlinked-empty-state").getByRole("button", { name: "종목 검색" })).toBeVisible();
 });

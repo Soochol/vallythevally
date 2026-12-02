@@ -54,11 +54,16 @@ export function UnlinkedEmptyState({ id }: { id: WindowId }) {
   return (
     <div className="mw-gate" data-testid="unlinked-empty-state">
       <EmptyState title="연동된 종목이 없습니다" action="종목 검색" onAction={openSearch}>
-        <div className="flex flex-col items-center gap-2">
+        <div className="mw-unlinked-body">
           {winLink !== null && <p>{linkLabel(winLink)} 색에 연결된 종목이 없습니다.</p>}
           {canPullActive && (
-            <button type="button" className="btn" onClick={pullActive}>
-              활성 차트 종목 가져오기 ({activeName})
+            <button
+              type="button"
+              className="btn mw-unlinked-pull"
+              title={`활성 차트 종목 가져오기 (${activeName})`}
+              onClick={pullActive}
+            >
+              <span className="mw-unlinked-pull-label">활성 차트 종목 가져오기 ({activeName})</span>
             </button>
           )}
         </div>

@@ -9,8 +9,8 @@ import {
   isFollowsWindow,
   isWindowLocked,
   linkedWindowCount,
-  linkedWindowSymbol,
   linkLabel,
+  seedSymbolForWindow,
   useLayoutStore,
   type WindowState,
 } from "../../stores/layout";
@@ -29,8 +29,8 @@ interface SwatchDescriptionContext {
   readonly link: LinkColor | null;
   readonly count: number;
   readonly locked: boolean;
-  readonly targetSymbolName: string | null;
-  readonly currentSymbolName: string | null;
+  readonly groupSymbolName: string | null;
+  readonly seedSymbolName: string | null;
 }
 
 export function describeLinkSwatch({
@@ -38,8 +38,8 @@ export function describeLinkSwatch({
   link,
   count,
   locked,
-  targetSymbolName,
-  currentSymbolName,
+  groupSymbolName,
+  seedSymbolName,
 }: SwatchDescriptionContext): string {
   if (link === null) {
     if (isChartWindow(window)) return "끔 · 이 창만 따로 봅니다";
@@ -47,14 +47,17 @@ export function describeLinkSwatch({
     return locked ? "끔 · 고정된 종목을 유지합니다" : "끔 · 활성 차트 종목을 따릅니다";
   }
   const label = linkLabel(link);
-  if (targetSymbolName !== null) {
-    return `${label} · ${targetSymbolName} · 창 ${count}개`;
+  if (groupSymbolName !== null) {
+    return count === 0 ? `${label} · ${groupSymbolName} · 이 창만 사용` : `${label} · ${groupSymbolName} · 창 ${count}개`;
   }
-  if (isFollowsWindow(window) && currentSymbolName !== null) {
-    if (link === window.link) {
-      return count === 0 ? `${label} · ${currentSymbolName} · 이 창만 사용` : `${label} · ${currentSymbolName} · 창 ${count}개`;
+  if (link === window.link) {
+    if (isFollowsWindow(window)) {
+      return count === 0 ? `${label} · 이 창만 사용 · 종목 없음` : `${label} · 창 ${count}개 · 종목 없음`;
     }
-    return count === 0 ? `${label} · 비어 있음 · ${currentSymbolName} 유지` : `${label} · 창 ${count}개 · ${currentSymbolName} 유지`;
+    return count === 0 ? `${label} · 이 창만 사용` : `${label} · 창 ${count}개 · 종목 없음`;
+  }
+  if (seedSymbolName !== null) {
+    return count === 0 ? `${label} · 비어 있음 · ${seedSymbolName} 유지` : `${label} · 창 ${count}개 · ${seedSymbolName} 유지`;
   }
   return count === 0 ? `${label} · 아직 이 색을 쓰는 창이 없습니다` : `${label} · 창 ${count}개와 종목을 맞춥니다`;
 }
@@ -72,21 +75,21 @@ export function LinkSwatchMenu({ window, dot, onClose }: { window: WindowState; 
   const described = pointed === undefined ? focused : pointed;
   const canLock = isFollowsWindow(window);
   const locked = isWindowLocked(window, lockedWindows);
-  const currentCode = canLock
-    ? (isChartWindow(window) ? window.symbol : linkedWindowSymbol(layout, window.id, activeCell, groupSymbols))
+  const groupCode = described === null ? null : groupSymbolForLink(layout, described, groupSymbols);
+  const seedCode = described !== null && described !== window.link && groupCode === null
+    ? seedSymbolForWindow(layout, window.id, activeCell, groupSymbols)
     : null;
-  const targetCode = described === null ? null : groupSymbolForLink(layout, described, groupSymbols, window.id);
-  const targetInfo = useSymbolInfo(targetCode);
-  const currentInfo = useSymbolInfo(currentCode);
-  const targetSymbolName = targetCode === null ? null : (targetInfo.data?.name ?? targetCode);
-  const currentSymbolName = currentCode === null ? null : (currentInfo.data?.name ?? currentCode);
+  const groupInfo = useSymbolInfo(groupCode);
+  const seedInfo = useSymbolInfo(seedCode);
+  const groupSymbolName = groupCode === null ? null : (groupInfo.data?.name ?? groupCode);
+  const seedSymbolName = seedCode === null ? null : (seedInfo.data?.name ?? seedCode);
   const note = describeLinkSwatch({
     window,
     link: described,
     count: countOf(described),
     locked,
-    targetSymbolName,
-    currentSymbolName,
+    groupSymbolName,
+    seedSymbolName,
   });
 
   const onKeyDown = (event: KeyboardEvent) => {
