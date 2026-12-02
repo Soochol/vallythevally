@@ -157,8 +157,8 @@ impl Settings {
                             None
                         }
                         Some(socket) => {
-                            if get("TIKK_API_KIWOOM_APP_KEY").is_some() {
-                                return Err(ConfigError("TIKK_API_QUERY_SOCKET과 운영자 키(TIKK_API_KIWOOM_APP_KEY)는 함께 쓰지 않습니다. 시세는 조회 풀이 맡습니다".into()));
+                            if let Some(operator) = ["TIKK_API_KIWOOM_APP_KEY", "TIKK_API_KIWOOM_APP_SECRET"].into_iter().find(|name| get(name).is_some()) {
+                                return Err(ConfigError(format!("TIKK_API_QUERY_SOCKET과 운영자 키({operator})는 함께 쓰지 않습니다. 시세는 조회 풀이 맡습니다")));
                             }
                             let per_second = number("TIKK_API_QUERY_PER_SECOND", DEFAULT_QUERY_PER_SECOND)?;
                             let burst = number("TIKK_API_QUERY_BURST", DEFAULT_QUERY_BURST)?;

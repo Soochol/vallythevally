@@ -65,9 +65,9 @@
 - `TIKK_API_HOGA_DIR`(절대 경로, 선택): 기존 서버의 `VALLY_HOGA_DATA_DIR`. 수집 저장소 읽기가 마감한 날 자료를 읽는다. 읽기 전용으로 붙인다.
 - `TIKK_API_HOGA_ARCHIVE_DIR`(절대 경로, 선택): 기존 서버의 `VALLY_HOGA_ARCHIVE_DIR`(보관소).
 - `TIKK_API_KIWOOM_APP_KEY`·`TIKK_API_KIWOOM_APP_SECRET`(함께, 선택): 운영자 키움 REST 키. 봉 경로를 켠다. 값은 env 파일(권한 600)로 준다. 접속처는 실제 키움(`https://api.kiwoom.com`)으로 고정이다.
-- `TIKK_API_QUERY_SOCKET`(절대 경로, 선택): 수집 데몬 조회 풀(`collector supervise --query-pool`)의 소켓(`<상태 소켓 폴더>/query.sock`). 주면 봉·바로가기·현재가·당일 요약·기본정보·호가·체결·이전 체결·프로그램매매·투자자별·외국인 보유·키움 테마 경로(`shared_reads::QUERY_PATHS`)를 그 소켓에 그대로 묻고 상태와 본문을 돌려준다. 수집 키 10개의 REST 차선이 답하고, 같은 시리즈를 동시에 묻는 요청은 조회 풀 안에서 합친다. 운영자 키(`TIKK_API_KIWOOM_APP_KEY`)와 함께 주면 설정 오류다. 소켓이 없거나 30초 안에 답하지 않으면 `503 kiwoom_unavailable`(`kiwoom_unreachable`, 3초 뒤 `retryAt`)이다.
+- `TIKK_API_QUERY_SOCKET`(절대 경로, 선택): 수집 데몬 조회 풀(`collector supervise --query-pool`)의 소켓(`<상태 소켓 폴더>/query.sock`). 주면 봉·바로가기·현재가·당일 요약·기본정보·호가·체결·이전 체결·프로그램매매·일별 프로그램(`program-series`)·투자자별·외국인 보유·키움 테마 경로(`shared_reads::QUERY_PATHS`)를 그 소켓에 그대로 묻고 상태·머리글·본문을 돌려준다. 소켓 연결은 다시 쓴다(쉬는 연결 16개까지). 수집 키 10개의 REST 차선이 답하고, 같은 시리즈를 동시에 묻는 요청은 조회 풀 안에서 합친다. 운영자 키(`TIKK_API_KIWOOM_APP_KEY`)와 함께 주면 설정 오류다. 소켓이 없거나 30초 안에 답하지 않으면 `503 kiwoom_unavailable`(`kiwoom_unreachable`, 3초 뒤 `retryAt`)이다.
 - 당일 요약(`day-summary`)은 오늘 신선한 공용 스냅샷(`snapshot-*`, 장중 나이 한도 `TIKK_API_SCREENER_SNAPSHOT_STALE_SECS`)에 그 종목이 있으면 키움에 묻지 않고 스냅샷으로 답한다. 현재가(`/api/quotes`)는 전부터 그렇다.
-- `TIKK_API_QUERY_PER_SECOND`(기본 5)·`TIKK_API_QUERY_BURST`(기본 20): 위 경로의 계정별 요청 한도(토큰 버킷). 넘치면 조회 풀에 묻지 않고 `429 kiwoom_unavailable`(`rate_limited`, `Retry-After`와 `retryAt`)이다. `TIKK_API_QUERY_SOCKET` 없이 주면 설정 오류다.
+- `TIKK_API_QUERY_PER_SECOND`(기본 5)·`TIKK_API_QUERY_BURST`(기본 20): 위 경로의 계정별 요청 한도(토큰 버킷). 넘치면 조회 풀에 묻지 않고 `429 kiwoom_unavailable`(`rate_limited`, `Retry-After`와 `retryAt`)이다. 버킷은 주입한 시계로 1초마다 채운다. 계정이 붙지 않은 호출은 한 버킷을 같이 쓴다. `TIKK_API_QUERY_SOCKET` 없이 주면 설정 오류다.
 - 위 선택값을 `TIKK_API_SHARED_DIR` 없이 주면 설정 오류다.
 - 모든 경로는 `api` 세션이 있어야 한다. 세션이 없으면 `api`의 `401`이다.
 - 응답과 오류 모양은 기존 서버와 같다(`{"error": {"code", ...}}`). 본문이 넘치면 `413 payload_too_large`, 없는 요청 방식은 `405 method_not_allowed`다. 응답에는 `Cache-Control: no-store`가 붙는다. 웹 창은 지금의 상대 경로(`/api/...`)를 그대로 쓴다.

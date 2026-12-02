@@ -1268,6 +1268,17 @@ async fn the_days_pool_jobs_go_to_the_query_pool_child_at_launch_and_rest_jobs_s
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_day_whose_assignment_has_no_pool_jobs_hands_the_query_pool_an_empty_one_so_yesterdays_jobs_stop() {
+    let day = start_day_full(Some(AssignmentPath::Given), true, |config, _| write_assignment(config, "rest-01", 30));
+    day.until(at(7, 58, 0)).await;
+    let query = day.launcher.query.lock().unwrap()[0].clone();
+    let assigned = query.assigned();
+    assert_eq!(assigned.iter().map(|(date, jobs)| (*date, jobs.len())).collect::<Vec<_>>(), [(DATE, 0)], "{assigned:?}");
+    assert!(day.status_now().alerts.iter().all(|alert| !alert.message.contains("--query-pool")));
+    day.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn pool_jobs_without_the_query_pool_are_not_run_and_alert() {
     let day = start_day_full(Some(AssignmentPath::Given), false, |config, _| write_pool_assignment(config));
     day.until(at(7, 58, 0)).await;

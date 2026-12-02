@@ -1186,9 +1186,10 @@ fn fake_query() -> FakeQuery {
         async move {
             let target = uri.path_and_query().map(|path| path.as_str().to_owned()).unwrap_or_default();
             seen.lock().unwrap().push(target.clone());
+            let cached = [(axum::http::header::CACHE_CONTROL, "max-age=3")];
             match uri.path() {
-                "/api/symbols/999999/trades" => (axum::http::StatusCode::NOT_FOUND, axum::Json(json!({"error": {"code": "unknown_symbol"}}))),
-                _ => (axum::http::StatusCode::OK, axum::Json(json!({"echo": target}))),
+                "/api/symbols/999999/trades" => (axum::http::StatusCode::NOT_FOUND, cached, axum::Json(json!({"error": {"code": "unknown_symbol"}}))),
+                _ => (axum::http::StatusCode::OK, cached, axum::Json(json!({"echo": target}))),
             }
         }
     });
@@ -1207,31 +1208,50 @@ async fn market_reads_go_to_the_query_pool_socket_with_their_status_and_body() {
     let h = with_query(&query.socket, 100, 100);
     let (status, page) = h.get("/api/bars?symbol=005930&period=D&limit=20").await;
     assert_eq!((status, page["echo"].as_str()), (200, Some("/api/bars?symbol=005930&period=D&limit=20")));
+    let answered = h.app.clone().oneshot(Request::get("/api/bars?symbol=005930&period=W").body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(answered.headers().get(axum::http::header::CACHE_CONTROL).and_then(|value| value.to_str().ok()), Some("max-age=3"), "조회 풀이 붙인 머리글도 그대로 전한다");
     assert_eq!(h.get("/api/quotes?codes=005930").await.0, 200, "현재가도 조회 풀이 답한다");
     assert_eq!(h.get("/api/symbols/005930/fundamentals").await.0, 200);
     let (status, failure) = h.get("/api/symbols/999999/trades").await;
     assert_eq!((status, failure["error"]["code"].as_str()), (404, Some("unknown_symbol")), "조회 풀의 오류도 그대로 전한다");
-    for path in ["/api/symbols/005930/program-trades", "/api/symbols/005930/trades/older?until=0930", "/api/symbols/005930/investor-net-shares", "/api/symbols/005930/foreign-holdings"] {
+    for path in ["/api/symbols/005930/program-trades", "/api/symbols/005930/trades/older?until=0930", "/api/symbols/005930/investor-net-shares", "/api/symbols/005930/foreign-holdings", "/api/symbols/005930/program-series?period=D"] {
         assert_eq!(h.get(path).await.0, 200, "운영자 키 대신 조회 풀이 답한다: {path}");
     }
-    assert_eq!(query.asked.lock().unwrap().len(), 8);
+    assert_eq!(query.asked.lock().unwrap().len(), 10);
     assert!(not_prepared(&h.get("/api/symbols/005930").await), "종목 사전은 공용 자료에서 읽는다");
-    assert_eq!(query.asked.lock().unwrap().len(), 8);
+    assert_eq!(query.asked.lock().unwrap().len(), 10);
+}
+
+#[tokio::test]
+async fn a_caller_without_an_account_is_forwarded_under_one_shared_limit() {
+    let query = fake_query();
+    let dir = work_dir();
+    let settings = shared_reads::QuerySettings { socket: query.socket.clone(), per_second: 1, burst: 1 };
+    let reads = Reads::new(&ReadsConfig { query: Some(settings), ..config(dir.path()) }, clock()).unwrap();
+    let app = reads.router(None);
+    let ask = |path: &'static str| app.clone().oneshot(Request::get(path).body(Body::empty()).unwrap());
+    assert_eq!(ask("/api/bars?symbol=005930&period=D").await.unwrap().status(), 200);
+    assert_eq!(ask("/api/bars?symbol=005930&period=W").await.unwrap().status(), 429);
+    assert_eq!(query.asked.lock().unwrap().len(), 1);
 }
 
 #[tokio::test]
 async fn an_account_asking_too_often_is_told_to_wait_and_nothing_reaches_the_pool() {
     let query = fake_query();
-    let h = with_query(&query.socket, 1, 2);
+    let dir = work_dir();
+    let clock = clock();
+    let settings = shared_reads::QuerySettings { socket: query.socket.clone(), per_second: 1, burst: 2 };
+    let reads = Reads::new(&ReadsConfig { query: Some(settings), ..config(dir.path()) }, clock.clone()).unwrap();
+    let h = Harness { app: reads.router(None).layer(axum::Extension(ReadAccount(ALICE))), reads, dir };
     assert_eq!(h.get("/api/bars?symbol=005930&period=D").await.0, 200);
     assert_eq!(h.get("/api/bars?symbol=005930&period=W").await.0, 200);
     let (status, refused) = h.get("/api/bars?symbol=005930&period=M").await;
     assert_eq!(status, 429);
     assert_eq!((refused["error"]["code"].as_str(), refused["error"]["reason"].as_str()), (Some("kiwoom_unavailable"), Some("rate_limited")));
-    assert!(refused["error"]["retryAt"].as_i64().is_some());
+    assert_eq!(refused["error"]["retryAt"].as_i64(), Some(clock.now().unix() + 1));
     assert_eq!(query.asked.lock().unwrap().len(), 2);
-    tokio::time::sleep(Duration::from_millis(1100)).await;
-    assert_eq!(h.get("/api/bars?symbol=005930&period=M").await.0, 200, "1초에 한 번씩 다시 채워진다");
+    clock.jump(1);
+    assert_eq!(h.get("/api/bars?symbol=005930&period=M").await.0, 200, "주입한 시계로 1초에 한 번씩 다시 채워진다");
 }
 
 #[tokio::test]

@@ -976,15 +976,31 @@ pub fn routes() -> Router<Arc<AppState>> {
 }
 
 pub fn routes_for<H: CollectedHost>() -> Router<Arc<H>> {
+    routes_with::<H>(ProgramSeries::Served)
+}
+
+pub fn routes_without_program_series_for<H: CollectedHost>() -> Router<Arc<H>> {
+    routes_with::<H>(ProgramSeries::Elsewhere)
+}
+
+enum ProgramSeries {
+    Served,
+    Elsewhere,
+}
+
+fn routes_with<H: CollectedHost>(program_series_here: ProgramSeries) -> Router<Arc<H>> {
     let cache = Arc::new(MicroSeriesCache::new());
-    Router::new()
+    let routes = Router::new()
         .route("/api/symbols/{code}/tick-cvd", get(tick_cvd::<H>))
-        .route("/api/symbols/{code}/program-series", get(program_series::<H>))
         .route("/api/symbols/{code}/volume-profile", get(volume_profile::<H>))
         .route("/api/symbols/{code}/tape-velocity", get(tape_velocity::<H>))
         .route("/api/symbols/{code}/foreign-broker-series", get(foreign_broker_series::<H>))
-        .route("/api/watch/micro", get(watch_micro::<H>))
-        .layer(Extension(cache))
+        .route("/api/watch/micro", get(watch_micro::<H>));
+    let routes = match program_series_here {
+        ProgramSeries::Served => routes.route("/api/symbols/{code}/program-series", get(program_series::<H>)),
+        ProgramSeries::Elsewhere => routes,
+    };
+    routes.layer(Extension(cache))
 }
 
 struct MicroQuery {

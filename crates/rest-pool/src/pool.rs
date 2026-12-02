@@ -81,7 +81,17 @@ pub struct LaneReport {
 
 struct LaneState {
     in_flight: usize,
+    shared_in_flight: usize,
     breaker: Breaker,
+}
+
+impl LaneState {
+    fn admission(&self, now: KstTime, share: Share, max_in_flight: usize) -> Admission {
+        match (share, self.breaker.admission(now, self.in_flight, usize::MAX)) {
+            (Share::Screen, Admission::Room) if self.in_flight - self.shared_in_flight >= max_in_flight => Admission::Full,
+            (_, admission) => admission,
+        }
+    }
 }
 
 struct Lanes {
@@ -131,6 +141,7 @@ impl Drop for Reservation<'_> {
         let mut lanes = self.pool.lock();
         lanes.states[self.index].in_flight -= 1;
         if self.share == Share::Shared {
+            lanes.states[self.index].shared_in_flight -= 1;
             lanes.shared_in_flight -= 1;
         }
         drop(lanes);
@@ -148,7 +159,7 @@ enum Sent<T> {
 impl RestPool {
     pub fn new(specs: Vec<LaneSpec>, transport: Arc<dyn Transport>, clock: Clock, settings: PoolSettings) -> RestPool {
         let lanes: Vec<Lane> = specs.into_iter().map(|spec| Lane::new(spec, transport.clone(), clock.clone(), settings.total_per_second)).collect();
-        let states = lanes.iter().map(|_| LaneState { in_flight: 0, breaker: Breaker::new() }).collect();
+        let states = lanes.iter().map(|_| LaneState { in_flight: 0, shared_in_flight: 0, breaker: Breaker::new() }).collect();
         let shared_guarantee = settings.shared_guarantee(lanes.len());
         RestPool { lanes, shared: Mutex::new(Lanes { states, cursor: 0, shared_in_flight: 0 }), clock, max_in_flight: settings.max_in_flight_per_lane.max(1), shared_guarantee, freed: Notify::new(), halted: watch::channel(false).0 }
     }
@@ -218,6 +229,7 @@ impl RestPool {
     fn admit(lanes: &mut Lanes, index: usize, share: Share) {
         lanes.states[index].in_flight += 1;
         if share == Share::Shared {
+            lanes.states[index].shared_in_flight += 1;
             lanes.shared_in_flight += 1;
         }
     }
@@ -225,6 +237,8 @@ impl RestPool {
     async fn when_free<'s>(&'s self, mut try_reserve: impl FnMut() -> Result<Reservation<'s>, Refusal>) -> Result<Reservation<'s>, PoolError> {
         loop {
             let freed = self.freed.notified();
+            tokio::pin!(freed);
+            freed.as_mut().enable();
             match try_reserve() {
                 Ok(reservation) => return Ok(reservation),
                 Err(Refusal::Pool(error)) => return Err(error),
@@ -237,7 +251,6 @@ impl RestPool {
         let now = self.clock.now();
         let mut lanes = self.lock();
         let share = self.share_of(&lanes, priority)?;
-        let max_in_flight = if share == Share::Shared { usize::MAX } else { self.max_in_flight };
         let count = lanes.states.len();
         let mut admissions = Vec::with_capacity(count);
         let mut chosen: Option<usize> = None;
@@ -247,7 +260,7 @@ impl RestPool {
                 continue;
             }
             let state = &lanes.states[index];
-            let admission = state.breaker.admission(now, state.in_flight, max_in_flight);
+            let admission = state.admission(now, share, self.max_in_flight);
             if admission == Admission::Room && chosen.is_none_or(|best| state.in_flight < lanes.states[best].in_flight) {
                 chosen = Some(index);
             }
@@ -265,10 +278,9 @@ impl RestPool {
         let now = self.clock.now();
         let mut lanes = self.lock();
         let state = lanes.states.get(lane.0).ok_or(Refusal::Pool(PoolError::LaneLost))?;
-        let admission = state.breaker.admission(now, state.in_flight, usize::MAX);
-        let share = self.share_of(&lanes, priority)?;
-        match admission {
+        match state.breaker.admission(now, state.in_flight, usize::MAX) {
             Admission::Room => {
+                let share = self.share_of(&lanes, priority)?;
                 Self::admit(&mut lanes, lane.0, share);
                 Ok(Reservation { pool: self, index: lane.0, share })
             }

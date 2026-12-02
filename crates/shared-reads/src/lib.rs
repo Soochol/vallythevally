@@ -295,7 +295,7 @@ impl Reads {
             .route("/api/market-overview/flow/intraday", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_intraday_flow(r.as_ref(), &q).await }))
             .with_state(self.clone())
             .merge(match self.query {
-                Some(_) => self.collected.file_routes(),
+                Some(_) => self.collected.routes_beside_the_query_pool(),
                 None => self.collected.routes(),
             }
             .with_state(self.collected.clone()));
@@ -348,8 +348,8 @@ impl Reads {
     }
 }
 
-async fn forward_query(State(query): State<Arc<QueryForward>>, Extension(account): Extension<ReadAccount>, uri: axum::http::Uri) -> Response {
-    query.answer(&account.0, &uri).await
+async fn forward_query(State(query): State<Arc<QueryForward>>, account: Option<Extension<ReadAccount>>, uri: axum::http::Uri) -> Response {
+    query.answer(account.map(|Extension(account)| account.0), &uri).await
 }
 
 async fn search(State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<Vec<server::api::SymbolInfo>>, ReadFailure> {

@@ -127,6 +127,7 @@ struct Series {
     cont: Option<Cont>,
     /// 마지막 최신 페이지 조회가 준 진행 중 구간 봉. 캐시 구간에는 넣지 않는다.
     current: Option<PeriodBar>,
+    unconfirmed_from: Option<Bucket>,
 }
 
 #[derive(Clone)]
@@ -277,7 +278,7 @@ impl BarService {
         let now = self.clock.now();
         self.latest_reuse_secs > 0
             && !s.bars.is_empty()
-            && s.current.is_none_or(|current| !current.bucket.is_confirmed_at(now))
+            && s.unconfirmed_from.is_none_or(|bucket| !bucket.is_confirmed_at(now))
             && now.unix().saturating_sub(slot.latest_at.load(Ordering::SeqCst)) < self.latest_reuse_secs
     }
 
@@ -462,6 +463,7 @@ impl BarService {
                     reached_origin: false,
                     cont: None,
                     current: None,
+                    unconfirmed_from: None,
                 }),
             })
         });
@@ -477,8 +479,10 @@ impl BarService {
     async fn refresh_latest(&self, key: SeriesKey, s: &mut Series, prio: Priority) -> Result<(), BarError> {
         let today = s.today;
         let page = self.fetch(key, today, None, prio).await?;
-        let (confirmed, current) = split_current(&page.rows, self.clock.now());
+        let now = self.clock.now();
+        let (confirmed, current) = split_current(&page.rows, now);
         s.current = current;
+        s.unconfirmed_from = page.rows.iter().filter(|row| !row.bucket.is_confirmed_at(now)).map(|row| row.bucket).min_by_key(|bucket| bucket.start());
         let connects = match (confirmed.first(), s.bars.last()) {
             (Some(oldest_new), Some(newest_old)) => oldest_new.bucket.start() <= newest_old.bucket.start(),
             _ => false,
@@ -987,6 +991,19 @@ mod tests {
         reusing.clock.jump(2);
         reusing.bars.page(k, None, 10).await.unwrap();
         assert_eq!(reusing.chart_calls().len(), 2, "그 사이 진행 중 봉이 끝났으면 메모리로 답하지 않는다");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_bar_held_back_in_its_grace_window_is_fetched_once_it_confirms_inside_the_reuse_window() {
+        let reusing = harness_reusing(kst(date(2026, 11, 6), 19, 59, 1), Duration::ZERO, Charts::default(), Duration::from_secs(3));
+        let k = key(SAMSUNG, Period::M1);
+        let first = reusing.bars.page(k, None, 10).await.unwrap();
+        assert_eq!(first.bars.last().unwrap().bucket.start(), kst(date(2026, 11, 6), 19, 57, 0), "19:58 봉은 2초 유예 동안 확정 봉에서 빠진다");
+        assert_eq!(first.current.unwrap().bucket.start(), kst(date(2026, 11, 6), 19, 59, 0));
+        reusing.clock.jump(1);
+        let again = reusing.bars.page(k, None, 10).await.unwrap();
+        assert_eq!(reusing.chart_calls().len(), 2, "진행 중 봉은 그대로여도 유예 중이던 봉이 확정되면 다시 받는다");
+        assert_eq!(again.bars.last().unwrap().bucket.start(), kst(date(2026, 11, 6), 19, 58, 0));
     }
 
     #[tokio::test(start_paused = true)]

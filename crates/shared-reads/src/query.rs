@@ -4,18 +4,18 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use axum::body::Body;
-use axum::http::header::{CONTENT_TYPE, RETRY_AFTER};
-use axum::http::{HeaderValue, Request, StatusCode, Uri};
+use axum::http::header::{CONNECTION, HOST, RETRY_AFTER, TRANSFER_ENCODING};
+use axum::http::{HeaderName, HeaderValue, Request, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use contract::ticket::AccountId;
 use http_body_util::BodyExt;
+use hyper::client::conn::http1::SendRequest;
 use hyper_util::rt::TokioIo;
 use server::api::{ApiError, ApiErrorBody, ApiErrorCode, ApiErrorReason, UnixSeconds};
 use server::clock::Clock;
 use tokio::net::UnixStream;
-use tokio::time::Instant;
 
-pub const QUERY_PATHS: [&str; 13] = [
+pub const QUERY_PATHS: [&str; 14] = [
     "/api/bars",
     "/api/bars/jump",
     "/api/quotes",
@@ -25,6 +25,7 @@ pub const QUERY_PATHS: [&str; 13] = [
     "/api/symbols/{code}/trades",
     "/api/symbols/{code}/trades/older",
     "/api/symbols/{code}/program-trades",
+    "/api/symbols/{code}/program-series",
     "/api/symbols/{code}/foreign-holdings",
     "/api/symbols/{code}/investor-net-shares",
     "/api/kiwoom-themes",
@@ -32,6 +33,9 @@ pub const QUERY_PATHS: [&str; 13] = [
 ];
 const ANSWER_LIMIT: Duration = Duration::from_secs(30);
 const RETRY_AFTER_SECS: i64 = 3;
+const REFILL_SECS: i64 = 1;
+const IDLE_CONNECTIONS: usize = 16;
+const HOP_BY_HOP: [HeaderName; 3] = [CONNECTION, TRANSFER_ENCODING, HeaderName::from_static("keep-alive")];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuerySettings {
@@ -41,40 +45,43 @@ pub struct QuerySettings {
 }
 
 struct Bucket {
-    tokens: f64,
-    at: Instant,
+    tokens: u32,
+    at_unix: i64,
 }
 
 pub(crate) struct QueryForward {
     settings: QuerySettings,
-    buckets: Mutex<HashMap<AccountId, Bucket>>,
+    buckets: Mutex<HashMap<Option<AccountId>, Bucket>>,
+    idle: Mutex<Vec<SendRequest<Body>>>,
     clock: Clock,
 }
 
 impl QueryForward {
     pub(crate) fn new(settings: QuerySettings, clock: Clock) -> QueryForward {
-        QueryForward { settings, buckets: Mutex::default(), clock }
+        QueryForward { settings, buckets: Mutex::default(), idle: Mutex::default(), clock }
     }
 
-    fn admit(&self, account: &AccountId) -> Result<(), Duration> {
-        let now = Instant::now();
-        let rate = f64::from(self.settings.per_second.max(1));
-        let burst = f64::from(self.settings.burst.max(1));
+    fn admit(&self, account: Option<AccountId>) -> bool {
+        let now = self.clock.now().unix();
+        let rate = self.settings.per_second.max(1);
+        let burst = self.settings.burst.max(1);
+        let refilled_after = i64::from(burst.div_ceil(rate)).max(1);
         let mut buckets = self.buckets.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        buckets.retain(|_, bucket| now.duration_since(bucket.at) < Duration::from_secs_f64(burst / rate).max(Duration::from_secs(1)));
-        let bucket = buckets.entry(*account).or_insert(Bucket { tokens: burst, at: now });
-        bucket.tokens = (bucket.tokens + now.duration_since(bucket.at).as_secs_f64() * rate).min(burst);
-        bucket.at = now;
-        if bucket.tokens >= 1.0 {
-            bucket.tokens -= 1.0;
-            return Ok(());
+        buckets.retain(|_, bucket| now - bucket.at_unix < refilled_after);
+        let bucket = buckets.entry(account).or_insert(Bucket { tokens: burst, at_unix: now });
+        let elapsed = u32::try_from((now - bucket.at_unix).max(0)).unwrap_or(u32::MAX);
+        bucket.tokens = bucket.tokens.saturating_add(elapsed.saturating_mul(rate)).min(burst);
+        bucket.at_unix = now;
+        let admitted = bucket.tokens >= 1;
+        if admitted {
+            bucket.tokens -= 1;
         }
-        Err(Duration::from_secs_f64((1.0 - bucket.tokens) / rate))
+        admitted
     }
 
-    pub(crate) async fn answer(&self, account: &AccountId, uri: &Uri) -> Response {
-        if let Err(wait) = self.admit(account) {
-            return self.refusal(StatusCode::TOO_MANY_REQUESTS, ApiErrorCode::KiwoomUnavailable, ApiErrorReason::RateLimited, "조회가 너무 잦습니다. 잠시 뒤 다시 시도하세요", wait.as_secs().max(1) as i64);
+    pub(crate) async fn answer(&self, account: Option<AccountId>, uri: &Uri) -> Response {
+        if !self.admit(account) {
+            return self.refusal(StatusCode::TOO_MANY_REQUESTS, ApiErrorCode::KiwoomUnavailable, ApiErrorReason::RateLimited, "조회가 너무 잦습니다. 잠시 뒤 다시 시도하세요", REFILL_SECS);
         }
         match tokio::time::timeout(ANSWER_LIMIT, self.forward(uri)).await {
             Ok(Ok(response)) => response,
@@ -89,21 +96,40 @@ impl QueryForward {
         }
     }
 
-    async fn forward(&self, uri: &Uri) -> Result<Response, String> {
-        let stream = UnixStream::connect(&self.settings.socket).await.map_err(|error| error.to_string())?;
-        let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream)).await.map_err(|error| error.to_string())?;
-        tokio::spawn(connection);
-        let target = uri.path_and_query().map_or("/", |path| path.as_str());
-        let request = Request::get(target).header(axum::http::header::HOST, "query-pool").body(Body::empty()).map_err(|error| error.to_string())?;
-        let answered = sender.send_request(request).await.map_err(|error| error.to_string())?;
-        let (parts, body) = answered.into_parts();
-        let bytes = body.collect().await.map_err(|error| error.to_string())?.to_bytes();
-        let mut response = Response::new(Body::from(bytes));
-        *response.status_mut() = parts.status;
-        if let Some(kind) = parts.headers.get(CONTENT_TYPE) {
-            response.headers_mut().insert(CONTENT_TYPE, kind.clone());
+    async fn connection(&self) -> Result<SendRequest<Body>, String> {
+        loop {
+            let idle = self.idle.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).pop();
+            let Some(mut sender) = idle else { break };
+            if sender.ready().await.is_ok() {
+                return Ok(sender);
+            }
         }
-        Ok(response)
+        let stream = UnixStream::connect(&self.settings.socket).await.map_err(|error| error.to_string())?;
+        let (sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream)).await.map_err(|error| error.to_string())?;
+        tokio::spawn(connection);
+        Ok(sender)
+    }
+
+    fn keep(&self, sender: SendRequest<Body>) {
+        let mut idle = self.idle.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !sender.is_closed() && idle.len() < IDLE_CONNECTIONS {
+            idle.push(sender);
+        }
+    }
+
+    async fn forward(&self, uri: &Uri) -> Result<Response, String> {
+        let mut sender = self.connection().await?;
+        let target = uri.path_and_query().map_or("/", |path| path.as_str());
+        let request = Request::get(target).header(HOST, "query-pool").body(Body::empty()).map_err(|error| error.to_string())?;
+        let answered = sender.send_request(request).await.map_err(|error| error.to_string())?;
+        let (mut parts, body) = answered.into_parts();
+        let bytes = body.collect().await.map_err(|error| error.to_string())?.to_bytes();
+        self.keep(sender);
+        for hop in &HOP_BY_HOP {
+            parts.headers.remove(hop);
+        }
+        parts.headers.remove(axum::http::header::CONTENT_LENGTH);
+        Ok(Response::from_parts(parts, Body::from(bytes)))
     }
 
     fn unavailable(&self) -> Response {
