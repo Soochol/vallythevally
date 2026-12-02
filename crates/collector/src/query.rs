@@ -46,7 +46,7 @@ struct Answering {
 
 impl Answering {
     fn start(answer: &Answer, pool: &Arc<RestPool>, shared_dir: &Path, clock: &Clock) -> Result<Answering, String> {
-        let config = ReadsConfig { shared_dir: shared_dir.to_owned(), poll: SHARED_POLL, financial_db: None, screener_db: None, snapshot_stale_limit: SNAPSHOT_STALE_LIMIT, etf: None, hoga_dir: answer.hoga_dir.clone(), archive_dir: None };
+        let config = ReadsConfig { shared_dir: shared_dir.to_owned(), poll: SHARED_POLL, financial_db: None, screener_db: None, snapshot_stale_limit: SNAPSHOT_STALE_LIMIT, etf: None, hoga_dir: answer.hoga_dir.clone(), archive_dir: None, query: None };
         let market = OperatorMarket::Sources { market: Arc::new(PooledSource::new(pool.clone())), overview: Arc::new(KiwoomOverview::new(pool.clone())) };
         let reads = Reads::with_market(&config, clock.clone(), Some(market)).map_err(|error| error.to_string())?;
         let socket = StatusSocket::bind(&answer.socket).map_err(|error| format!("조회 소켓 {}을 열지 못했습니다: {error}", answer.socket.display()))?;

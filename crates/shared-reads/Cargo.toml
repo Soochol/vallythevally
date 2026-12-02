@@ -8,9 +8,12 @@ publish.workspace = true
 axum = "0.8"
 contract = { path = "../contract" }
 server = { path = "../server", default-features = false }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "net"] }
 serde_json = "1"
 tracing = "0.1"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
 
 [dev-dependencies]
 domain = { path = "../domain" }
