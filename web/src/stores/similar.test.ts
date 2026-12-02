@@ -5,6 +5,7 @@ import type { PatternSimilarResponse } from "../api/generated/PatternSimilarResp
 import { ApiRequestError } from "../api/http";
 import * as api from "../api/similarPatterns";
 import { DEFAULT_SIMILAR_FILTERS } from "../features/similar/explain";
+import { buildSimilarPatternInput } from "../features/similar/libraryStore";
 import { windowId } from "../layout/kinds";
 import { DEFAULT_LAYOUT, useLayoutStore } from "./layout";
 import { parsePersistedMirror, useSimilarStore, visibleMatchesOf } from "./similar";
@@ -172,5 +173,154 @@ describe("similar store", () => {
 
     const parsed = parsePersistedMirror(JSON.stringify({ windows: { [win]: { session: { id: "corrupt" }, history: [null], nav: { kind: "ref" } } } }));
     expect(parsed[win]).toBeUndefined();
+  });
+
+  it("isolates sessions per layout id and clears state when a similar window is removed from layout", async () => {
+    const sessionMap = new Map<string, string>();
+    const fakeSessionStorage: Storage = {
+      get length() { return sessionMap.size; },
+      clear: () => sessionMap.clear(),
+      getItem: (k) => sessionMap.get(k) ?? null,
+      key: (i) => [...sessionMap.keys()][i] ?? null,
+      removeItem: (k) => { sessionMap.delete(k); },
+      setItem: (k, v) => { sessionMap.set(k, v); },
+    };
+    const origWindow = globalThis.window;
+    Object.defineProperty(globalThis, "window", {
+      value: {
+        sessionStorage: fakeSessionStorage,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      },
+      configurable: true,
+    });
+    try {
+      const spy = vi.spyOn(api, "searchSimilarPatterns");
+      spy.mockResolvedValueOnce(
+        makeResponse("005930", "2026-10-05", [makeMatch("000660", "SK하이닉스", "2024-07-31", 86)]),
+      );
+      const layoutA = {
+        ...structuredClone(DEFAULT_LAYOUT),
+        id: "lay-a",
+        windows: [...structuredClone(DEFAULT_LAYOUT).windows, { id: win, link: "a" as const, kind: "similar" as const }],
+      };
+      const layoutB = {
+        ...structuredClone(DEFAULT_LAYOUT),
+        id: "lay-b",
+        windows: [...structuredClone(DEFAULT_LAYOUT).windows, { id: win, link: "a" as const, kind: "similar" as const }],
+      };
+      useLayoutStore.setState({ layout: layoutA });
+      useSimilarStore.getState().switchLayout("lay-a");
+
+      await useSimilarStore.getState().searchByBars(win, { code: "005930", start: "2026-10-01", end: "2026-10-05" });
+      expect(useSimilarStore.getState().windows[win]?.session?.reference.code).toBe("005930");
+
+      useLayoutStore.setState({ layout: layoutB });
+      useSimilarStore.getState().switchLayout("lay-b");
+      expect(useSimilarStore.getState().windows[win]).toBeUndefined();
+
+      useLayoutStore.setState({ layout: layoutA });
+      useSimilarStore.getState().switchLayout("lay-a");
+      expect(useSimilarStore.getState().windows[win]?.session?.reference.code).toBe("005930");
+
+      useLayoutStore.setState({
+        layout: { ...layoutA, windows: layoutA.windows.filter((w) => w.id !== win) },
+      });
+      expect(useSimilarStore.getState().windows[win]).toBeUndefined();
+    } finally {
+      Object.defineProperty(globalThis, "window", { value: origWindow, configurable: true });
+    }
+  });
+
+  it("rolls back optimistic filters on conflict or error, preserves savedExtras on filter updates, validates markSaved sessionId, clears stale market, and hands off cell nav between similar windows", async () => {
+    const win2 = windowId("sim-2");
+    const base = structuredClone(DEFAULT_LAYOUT);
+    useLayoutStore.setState({
+      layout: {
+        ...base,
+        windows: [
+          ...base.windows,
+          { id: win, link: "a", kind: "similar" },
+          { id: win2, link: "a", kind: "similar" },
+        ],
+      },
+    });
+    const spy = vi.spyOn(api, "searchSimilarPatterns");
+    spy.mockResolvedValueOnce(
+      makeResponse("005930", "2026-10-05", [makeMatch("000660", "SK하이닉스", "2024-07-31", 86)]),
+    );
+    await useSimilarStore.getState().searchByBars(win, { code: "005930", start: "2026-10-01", end: "2026-10-05" });
+    const session1 = useSimilarStore.getState().windows[win]!.session!;
+    useSimilarStore.setState((s) => ({
+      windows: {
+        ...s.windows,
+        [win]: {
+          ...s.windows[win]!,
+          session: { ...session1, market: "kospi" },
+        },
+      },
+    }));
+
+    useSimilarStore.getState().markSaved(win, "other-session-id", "pat-wrong", "잘못된 세션", "2026-10-05");
+    expect(useSimilarStore.getState().windows[win]!.session!.libId).toBeNull();
+    useSimilarStore.getState().markSaved(win, session1.id, "pat-right", "저장됨", "2026-10-05");
+    expect(useSimilarStore.getState().windows[win]!.session!.libId).toBe("pat-right");
+
+    spy.mockRejectedValueOnce(new ApiRequestError("conflict", "취소됨"));
+    await useSimilarStore.getState().updateFilters(win, { dtw: true });
+    expect(useSimilarStore.getState().windows[win]!.session!.filters.dtw).toBe(false);
+    expect(useSimilarStore.getState().windows[win]!.session!.dirty).toBe(false);
+
+    spy.mockRejectedValueOnce(new Error("네트워크 오류"));
+    await useSimilarStore.getState().updateFilters(win, { pos: true });
+    expect(useSimilarStore.getState().windows[win]!.session!.filters.pos).toBe(false);
+    expect(useSimilarStore.getState().windows[win]!.session!.dirty).toBe(false);
+
+    spy.mockResolvedValueOnce(
+      makeResponse("000660", "2026-10-10", [makeMatch("035420", "NAVER", "2026-08-27", 80)]),
+    );
+    await useSimilarStore.getState().searchByBars(win, { code: "000660", start: "2026-10-06", end: "2026-10-10" });
+    expect(useSimilarStore.getState().windows[win]!.session!.market).toBeNull();
+
+    useSimilarStore.getState().selectCase(win, "035420@2026-08-27", chart);
+    spy.mockResolvedValueOnce(
+      makeResponse("005930", "2026-10-05", [makeMatch("000660", "SK하이닉스", "2024-07-31", 86)]),
+    );
+    await useSimilarStore.getState().searchByBars(win2, { code: "005930", start: "2026-10-01", end: "2026-10-05" });
+    useSimilarStore.getState().selectCase(win2, "000660@2024-07-31", chart);
+    expect(useSimilarStore.getState().windows[win]!.nav).toEqual({
+      kind: "free",
+      resume: { kind: "case", key: "035420@2026-08-27" },
+      cellId: chart,
+    });
+    expect(useSimilarStore.getState().windows[win2]!.nav).toEqual({
+      kind: "case",
+      key: "000660@2024-07-31",
+      cellId: chart,
+    });
+
+    const snapSession = {
+      ...useSimilarStore.getState().windows[win2]!.session!,
+      matches: [makeMatch("999999", "보존종목", "2026-08-01", 91)],
+      bookmarks: ["999999@2026-08-01" as const],
+    };
+    const savedDoc = {
+      ...buildSimilarPatternInput(snapSession, {
+        id: "pat-snap",
+        name: "스냅샷 패턴",
+        memo: "",
+        tags: [],
+        revision: 1,
+      }),
+      updatedAt: 1000,
+    };
+    useSimilarStore.getState().loadSavedPattern(win, savedDoc);
+    spy.mockResolvedValueOnce(
+      makeResponse("005930", "2026-10-05", [makeMatch("000660", "SK하이닉스", "2024-07-31", 86)]),
+    );
+    await useSimilarStore.getState().updateFilters(win, { dtw: true });
+    const updated = useSimilarStore.getState().windows[win]!.session!;
+    expect(updated.savedExtras.map((m) => `${m.code}@${m.end}`)).toContain("999999@2026-08-01");
+    expect(updated.savedExtras.find((m) => m.code === "999999")?.score).toBe(91);
   });
 });

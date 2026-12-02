@@ -10,6 +10,7 @@ import {
   DEFAULT_SIMILAR_FILTERS,
   describeBar,
   describeFlow,
+  filtersSummaryText,
   formatCompactRange,
   formatDateRange,
   relaxationActions,
@@ -93,11 +94,24 @@ describe("similar explain", () => {
     ]);
   });
 
-  it("counts non-default detail filters and proposes relaxation actions", () => {
+  it("counts non-default detail filters and proposes relaxation actions including slope60 and barPosition", () => {
     expect(countNonDefaultDetailFilters(DEFAULT_SIMILAR_FILTERS)).toBe(0);
-    expect(countNonDefaultDetailFilters({ ...DEFAULT_SIMILAR_FILTERS, vol: "spike", scope: "self" })).toBe(2);
+    expect(
+      countNonDefaultDetailFilters({ ...DEFAULT_SIMILAR_FILTERS, vol: "spike", scope: "self", slope60: true, barPosition: true }),
+    ).toBe(4);
     const relax = relaxationActions({ ...DEFAULT_SIMILAR_FILTERS, scope: "self" });
     expect(relax.map((r) => r.label)).toEqual(["봉 방향 80% 이상으로", "이평 배열 조건 끄기", "시간 신축 켜기", "전 종목으로"]);
+    const relax60 = relaxationActions({
+      ...DEFAULT_SIMILAR_FILTERS,
+      dir: "any",
+      align: false,
+      dtw: true,
+      slope60: true,
+      barPosition: true,
+    });
+    expect(relax60.map((r) => r.id)).toEqual(["slope60-off", "barpos-off"]);
+    expect(filtersSummaryText({ ...DEFAULT_SIMILAR_FILTERS, slope60: true, barPosition: true })).toContain("60선기울기");
+    expect(filtersSummaryText({ ...DEFAULT_SIMILAR_FILTERS, slope60: true, barPosition: true })).toContain("끝봉위치");
   });
 
   it("formats dates, alignment labels, and compact ATR mini bars", () => {

@@ -282,6 +282,12 @@ export function relaxationActions(filters: SimilarWindowFilters): RelaxationOpti
   if (filters.slope !== "off") {
     actions.push({ id: "slope-off", label: "20선 기울기 끄기", patch: { slope: "off" } });
   }
+  if (filters.slope60) {
+    actions.push({ id: "slope60-off", label: "60선 기울기 끄기", patch: { slope60: false } });
+  }
+  if (filters.barPosition) {
+    actions.push({ id: "barpos-off", label: "끝 봉 위치 끄기", patch: { barPosition: false } });
+  }
   return actions.slice(0, 4);
 }
 
@@ -358,6 +364,8 @@ export function filtersSummaryText(filters: SimilarWindowFilters): string {
   if (filters.dtw) parts.push("DTW");
   if (filters.vol !== "off") parts.push(filters.vol === "spike" ? "거래량급증" : "거래량");
   if (filters.slope === "same") parts.push("20선기울기");
+  if (filters.slope60) parts.push("60선기울기");
+  if (filters.barPosition) parts.push("끝봉위치");
   if (filters.dir === "all") parts.push("방향일치");
   return parts.length > 0 ? parts.join("·") : "자유";
 }

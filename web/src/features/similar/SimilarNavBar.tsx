@@ -7,6 +7,7 @@ import { useUiStore } from "../../stores/ui";
 import { formatCompactRange } from "./explain";
 import { findMatchByKey, navigateStepCase, navigateToRef, resumeFromFree } from "./navigate";
 import "./similar.css";
+import "./similarChart.css";
 
 interface ActiveBarTarget {
   readonly winId: WindowId;

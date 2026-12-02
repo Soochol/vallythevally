@@ -15,6 +15,7 @@ import {
 import { MiniCandles } from "./MiniCandles";
 import { navigateToCase, navigateToRef } from "./navigate";
 import "./similar.css";
+import "./similarLibrary.css";
 
 interface SimilarLibraryPopoverProps {
   open: boolean;

@@ -3,7 +3,6 @@ import { isSingleton, MAX_WINDOWS, type WindowId, type WindowKind } from "../../
 import { touchWindow } from "../../stores/activeWindow";
 import { chartWindows, fittedDock, type DockRoom, useLayoutStore } from "../../stores/layout";
 import { type ToastUndo, useSelectionStore } from "../../stores/selection";
-import { useSimilarStore } from "../../stores/similar";
 import { currentDockGap } from "./size";
 import { focusAfterClose } from "./focus";
 
@@ -52,12 +51,10 @@ export function latestArrangementUndo(): ToastUndo {
 
 export function closeWindow(id: WindowId, name: string): boolean {
   const state = useLayoutStore.getState();
-  const closing = state.layout.windows.find((w) => w.id === id);
   const selection = useSelectionStore.getState();
   const focusedHeader = globalThis.document?.activeElement?.closest<HTMLElement>("[data-window-header]")?.dataset.windowHeader === id;
   const replacement = selection.activeCell === id ? chartWindows(state.layout).find((window) => window.id !== id)?.id : undefined;
   if (!state.closeWindow(id, replacement)) return false;
-  if (closing?.kind === "similar") useSimilarStore.getState().clearWindow(id);
   if (replacement) selection.setActiveCell(replacement);
   if (focusedHeader) requestAnimationFrame(() => {
     if (useLayoutStore.getState().session !== state.session) return;

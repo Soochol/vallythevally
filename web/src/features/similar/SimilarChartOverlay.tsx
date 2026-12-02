@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
-import type { Bar } from "../../api/generated/Bar";
 import type { KstDate } from "../../api/generated/KstDate";
-import type { ChartController } from "../../chart/ChartController";
+import type { ChartController, ChartViewportSnapshot } from "../../chart/ChartController";
 import type { WindowId } from "../../layout/kinds";
 import { kstIsoDate } from "../../lib/kst";
 import { isIndexCode } from "../../lib/symbol";
@@ -9,6 +8,7 @@ import { cellDrawing, useDrawingSession } from "../../stores/drawingSession";
 import { useCell, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useSimilarStore, visibleMatchesOf, type SimilarWindowEntry } from "../../stores/similar";
+import { findDateIndices, isPointInsidePlot, logicalIndexAtX, xForLogicalIndex } from "./chartBridge";
 import { useSimilarWindowForCell } from "./linkedSimilar";
 import { AFTER_FLOW_BARS, applyPendingFocus, findMatchByKey } from "./navigate";
 import {
@@ -21,7 +21,7 @@ import {
   shiftIndexRange,
   type ClampState,
 } from "./rangeSelect";
-import "./similar.css";
+import "./similarChart.css";
 
 const ONBOARDING_KEY = "vally:similar:onboardingDismissed:v1";
 const EXCLUDED_TARGET_SELECTOR =
@@ -52,18 +52,6 @@ interface DraftSelection {
   readonly clamped: ClampState;
 }
 
-function findDateIndices(bars: readonly Bar[], startDate: KstDate, endDate: KstDate): { startIdx: number; endIdx: number } | null {
-  let startIdx = -1;
-  let endIdx = -1;
-  for (let i = 0; i < bars.length; i += 1) {
-    const d = kstIsoDate(bars[i]!.t) as KstDate;
-    if (startIdx === -1 && d >= startDate) startIdx = i;
-    if (d <= endDate) endIdx = i;
-  }
-  if (startIdx < 0 || endIdx < startIdx) return null;
-  return { startIdx, endIdx };
-}
-
 interface BoxGeometry {
   readonly left: number;
   readonly width: number;
@@ -71,14 +59,13 @@ interface BoxGeometry {
   readonly height: number;
 }
 
-function computeBox(controller: ChartController, startIdx: number, endIdx: number): BoxGeometry | null {
-  const x1 = controller.xForLogicalIndex(startIdx);
-  const x2 = controller.xForLogicalIndex(endIdx);
+function computeBox(snapshot: ChartViewportSnapshot, startIdx: number, endIdx: number): BoxGeometry | null {
+  const x1 = xForLogicalIndex(snapshot, startIdx);
+  const x2 = xForLogicalIndex(snapshot, endIdx);
   if (x1 === null || x2 === null) return null;
-  const plot = controller.pricePlotRect();
+  const plot = snapshot.plotRect;
   if (plot.width <= 0 || plot.height <= 0) return null;
-  const spacing = controller.barSpacing();
-  const half = Math.max(3, spacing * 0.45);
+  const half = Math.max(3, snapshot.barSpacing * 0.45);
   const rawLeft = Math.min(x1, x2) - half - plot.left;
   const rawRight = Math.max(x1, x2) + half - plot.left;
   const left = Math.max(0, rawLeft);
@@ -97,39 +84,22 @@ function isDrawingBusy(cellId: WindowId): boolean {
   return state.tool !== null || state.mode !== null || cellDrawing(state, cellId).editor !== null;
 }
 
-function isPointInsidePlot(
-  controller: ChartController,
-  localX: number,
-  localY: number,
-): boolean {
-  const plot = controller.pricePlotRect();
-  return (
-    plot.width > 0 &&
-    plot.height > 0 &&
-    localX >= plot.left &&
-    localX <= plot.left + plot.width &&
-    localY >= plot.top &&
-    localY <= plot.top + plot.height
-  );
-}
-
 function computeAfterFlowBox(
-  controller: ChartController,
+  snapshot: ChartViewportSnapshot,
   afterStartIdx: number,
   afterEndIdx: number,
   caseRightEdge: number | null,
 ): BoxGeometry | null {
-  const xEnd = controller.xForLogicalIndex(afterEndIdx);
+  const xEnd = xForLogicalIndex(snapshot, afterEndIdx);
   if (xEnd === null) return null;
-  const plot = controller.pricePlotRect();
+  const plot = snapshot.plotRect;
   if (plot.width <= 0 || plot.height <= 0) return null;
-  const spacing = controller.barSpacing();
-  const half = Math.max(3, spacing * 0.45);
+  const half = Math.max(3, snapshot.barSpacing * 0.45);
   let rawLeft: number;
   if (caseRightEdge !== null) {
     rawLeft = caseRightEdge;
   } else {
-    const xStart = controller.xForLogicalIndex(afterStartIdx);
+    const xStart = xForLogicalIndex(snapshot, afterStartIdx);
     rawLeft = xStart !== null ? xStart - half - plot.left : 0;
   }
   const left = Math.max(0, rawLeft);
@@ -257,13 +227,15 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
     const currentCell = layout.windows.find((w) => w.id === cellId && w.kind === "chart");
     if (!currentCell || currentCell.kind !== "chart" || currentCell.symbol !== expectedSymbol || currentCell.period !== "D") return;
 
-    const bars = ctl.barsSnapshot();
+    const snap = ctl.viewportSnapshot();
+    if (!snap) return;
+    const bars = snap.bars;
     const count = endIdx - startIdx + 1;
     if (count < MIN_SELECT_BARS) {
       useSelectionStore.getState().showToast("구간은 3~15봉으로 골라 주세요");
       return;
     }
-    if (isEarlyListingIndex(endIdx, ctl.hasOlderBars(), ctl.activeVenue())) {
+    if (isEarlyListingIndex(endIdx, snap.hasOlderBars, snap.venue)) {
       useSelectionStore.getState().showToast("상장 초기 구간은 이평선이 아직 없어 고를 수 없어요");
       return;
     }
@@ -354,12 +326,13 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
       if (target?.closest(EXCLUDED_TARGET_SELECTOR)) return;
 
       const ctl = controllerRef.current;
-      if (!ctl) return;
+      const startSnap = ctl?.viewportSnapshot();
+      if (!ctl || !startSnap) return;
 
       const rect = host.getBoundingClientRect();
       const localX = e.clientX - rect.left;
       const localY = e.clientY - rect.top;
-      if (!isPointInsidePlot(ctl, localX, localY)) return;
+      if (!isPointInsidePlot(startSnap, localX, localY)) return;
 
       if (cell.period !== "D") {
         e.preventDefault();
@@ -374,7 +347,7 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
         return;
       }
 
-      const anchorIdx = ctl.logicalIndexAtX(localX);
+      const anchorIdx = logicalIndexAtX(startSnap, localX);
       if (anchorIdx === null) return;
 
       e.preventDefault();
@@ -390,10 +363,11 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
         (ev) => {
           if (!dragging && Math.abs(ev.clientX - startX) < DRAG_THRESHOLD_PX) return;
           dragging = true;
-          const bars = ctl.barsSnapshot();
-          const curIdx = ctl.logicalIndexAtX(ev.clientX - rect.left);
+          const curSnap = ctl.viewportSnapshot();
+          if (!curSnap) return;
+          const curIdx = logicalIndexAtX(curSnap, ev.clientX - rect.left);
           if (curIdx === null) return;
-          const next = clampDragRange(anchorIdx, curIdx, bars.length);
+          const next = clampDragRange(anchorIdx, curIdx, curSnap.bars.length);
           latest = { mode: "new", startIdx: next.start, endIdx: next.end, clamped: next.clamped };
           setDraft(latest);
         },
@@ -415,24 +389,25 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
   if (!hasOverlayWork) return null;
 
   const ctl = controllerRef.current;
-  const bars = ctl ? ctl.barsSnapshot() : [];
-  const plot = ctl ? ctl.pricePlotRect() : null;
+  const snap = ctl ? ctl.viewportSnapshot() : null;
+  const bars = snap ? snap.bars : [];
+  const plot = snap ? snap.plotRect : null;
 
   const activeCaseOverlay = (() => {
-    if (!ctl || !caseEntry?.session || caseEntry.nav.kind !== "case" || cell.period !== "D") return null;
+    if (!snap || !caseEntry?.session || caseEntry.nav.kind !== "case" || cell.period !== "D") return null;
     const caseKey = caseEntry.nav.key;
     const { rows } = visibleMatchesOf(caseEntry.session);
     const rowIdx = rows.findIndex((r) => r.key === caseKey);
     const match = rowIdx >= 0 ? rows[rowIdx]!.match : findMatchByKey(caseEntry.session, caseKey);
     if (!match || match.code !== cell.symbol) return null;
-    const indices = findDateIndices(bars, match.start, match.end);
+    const indices = findDateIndices(bars, match.start, match.end, snap.hasOlderBars);
     if (!indices) return null;
-    const caseBox = computeBox(ctl, indices.startIdx, indices.endIdx);
+    const caseBox = computeBox(snap, indices.startIdx, indices.endIdx);
     const afterStart = indices.endIdx + 1;
     const afterEnd = Math.min(bars.length - 1, indices.endIdx + AFTER_FLOW_BARS);
     const afterBox =
       afterStart <= afterEnd
-        ? computeAfterFlowBox(ctl, afterStart, afterEnd, caseBox ? caseBox.left + caseBox.width : null)
+        ? computeAfterFlowBox(snap, afterStart, afterEnd, caseBox ? caseBox.left + caseBox.width : null)
         : null;
     if (!caseBox && !afterBox) return null;
     const posText = rowIdx >= 0 ? `사례 ${rowIdx + 1}/${rows.length}` : "사례";
@@ -441,11 +416,11 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
   })();
 
   const activeRefRange = (() => {
-    if (!ctl || !simWin || !simEntry?.session || simEntry.nav.kind !== "ref") return null;
+    if (!snap || !simWin || !simEntry?.session || simEntry.nav.kind !== "ref") return null;
     if (cell.period !== "D" || simEntry.session.reference.code !== cell.symbol) return null;
     const { start, end } = simEntry.session.reference;
     if (!start || !end) return null;
-    return findDateIndices(bars, start, end);
+    return findDateIndices(bars, start, end, snap.hasOlderBars);
   })();
 
   const startBoxEdit = (
@@ -454,23 +429,25 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
     originStart: number,
     originEnd: number,
   ) => {
-    if (!simWin || e.button !== 0 || !ctl || !hostRef.current || isDrawingBusy(cellId)) return;
+    if (!simWin || e.button !== 0 || !ctl || !snap || !hostRef.current || isDrawingBusy(cellId)) return;
     e.preventDefault();
     e.stopPropagation();
     dismissOnboarding();
     const simWinId = simWin.id;
     const expectedSymbol = cell.symbol;
     const rect = hostRef.current.getBoundingClientRect();
-    const anchorLogical = ctl.logicalIndexAtX(e.clientX - rect.left) ?? originStart;
+    const anchorLogical = logicalIndexAtX(snap, e.clientX - rect.left) ?? originStart;
     let latest: DraftSelection = { mode, startIdx: originStart, endIdx: originEnd, clamped: null };
     setDraft(latest);
 
     attachWindowDrag(
       e.pointerId,
       (ev) => {
-        const curIdx = ctl.logicalIndexAtX(ev.clientX - rect.left);
+        const curSnap = ctl.viewportSnapshot();
+        if (!curSnap) return;
+        const curIdx = logicalIndexAtX(curSnap, ev.clientX - rect.left);
         if (curIdx === null) return;
-        const barCount = ctl.barsSnapshot().length;
+        const barCount = curSnap.bars.length;
         if (mode === "move") {
           const shifted = shiftIndexRange(originStart, originEnd, curIdx - anchorLogical, barCount);
           latest = { mode, startIdx: shifted.start, endIdx: shifted.end, clamped: null };
@@ -496,7 +473,7 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
       ? { startIdx: activeRefRange.startIdx, endIdx: activeRefRange.endIdx, clamped: null as ClampState, isDraft: false }
       : null;
 
-  const box = shownRange && ctl ? computeBox(ctl, shownRange.startIdx, shownRange.endIdx) : null;
+  const box = shownRange && snap ? computeBox(snap, shownRange.startIdx, shownRange.endIdx) : null;
   const tagText = (() => {
     if (!shownRange) return "";
     const sBar = bars[shownRange.startIdx];
@@ -524,6 +501,7 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
       className="sim-chart-overlay"
       data-testid="similar-chart-overlay"
       data-select-mode={selectMode ? "true" : "false"}
+      data-drawing-busy={drawingBusy ? "true" : undefined}
     >
       {plot && plot.width > 0 && plot.height > 0 && (
         <div

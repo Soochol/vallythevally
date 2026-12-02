@@ -313,7 +313,7 @@ impl Store {
                 return Ok(Removal::LastLayout);
             }
         }
-        let revision = (stored.get::<i64, _>("revision") + 1).max(floor_revision);
+        let revision = stored.get::<i64, _>("revision").saturating_add(1).max(floor_revision);
         let counters = sqlx::query("SELECT seq, bytes FROM setup_accounts WHERE account_id = ?").bind(account_id).fetch_one(&mut *transaction).await?;
         let seq = counters.get::<i64, _>("seq") + 1;
         let bytes = counters.get::<i64, _>("bytes") - stored.get::<i64, _>("size");

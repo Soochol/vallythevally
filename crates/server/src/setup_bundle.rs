@@ -87,7 +87,10 @@ impl Setup {
         documents.extend(self.layouts.iter().map(|layout| live(DocumentKind::Layout, &layout.id, layout.revision, json_of(layout))));
         documents.extend(self.drawings.iter().map(|drawing| live(DocumentKind::Drawing, &drawing.id, drawing.revision, json_of(drawing))));
         documents.extend(self.strategies.iter().map(|strategy| live(DocumentKind::Strategy, &strategy.id, strategy.revision, json_of(strategy))));
-        documents.extend(self.similar_patterns.iter().map(|pattern| live(DocumentKind::SimilarPattern, &pattern.id, pattern.revision, json_of(pattern))));
+        documents.extend(self.similar_patterns.iter().map(|pattern| {
+            let body = similar_patterns::serialize_without_revision(pattern).expect("유사 패턴은 언제나 직렬화된다");
+            Document { kind: DocumentKind::SimilarPattern, id: pattern.id.clone(), revision: pattern.revision.0, deleted: false, body: Some(body) }
+        }));
         Bundle { version: FORMAT_VERSION, documents }
     }
 }
@@ -450,13 +453,6 @@ async fn apply_in(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>, document: &
         Some(Parsed::HeatmapThemes(themes)) => userdata::store_heatmap_themes(tx, &themes).await?,
         Some(Parsed::Strategy(strategy)) => strategies::store_strategy(tx, &strategy.input(), strategy.updated_at).await?,
         Some(Parsed::SimilarPattern(pattern)) => {
-            let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM similar_patterns WHERE id = ?").bind(&pattern.id).fetch_optional(&mut **tx).await?;
-            if exists.is_none() {
-                let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM similar_patterns").fetch_one(&mut **tx).await?;
-                if count >= MAX_SIMILAR_PATTERNS as i64 {
-                    return refuse(limit_reached_message());
-                }
-            }
             similar_patterns::store_similar_pattern(tx, &pattern.input(), pattern.updated_at).await?;
         }
         Some(Parsed::Layout(layout, _)) => match userdata::store_layout(tx, &layout_input(&layout), layout.updated_at).await {

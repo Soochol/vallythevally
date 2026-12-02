@@ -5,8 +5,8 @@ import {
   type DeepPartial,
   type IChartApi,
   type IRange,
+  type ITimeScaleApi,
   LineStyle,
-  type Logical,
   MismatchDirection,
   PriceScaleMode,
   type TickMarkType,
@@ -193,6 +193,23 @@ export interface ControllerDeps {
   onCorner?: (corner: { width: number; height: number }) => void;
   onJumpBadge?: (state: JumpBadgeState | null) => void;
   onNotice?: (message: string) => void;
+}
+
+export interface ChartViewportSnapshot {
+  readonly bars: readonly Bar[];
+  readonly hasOlderBars: boolean;
+  readonly venue: ShownVenue | null;
+  readonly symbol: SymbolCode | null;
+  readonly period: Period | null;
+  readonly ready: boolean;
+  readonly plotRect: {
+    readonly left: number;
+    readonly top: number;
+    readonly width: number;
+    readonly height: number;
+  };
+  readonly barSpacing: number;
+  readonly timeScale: ITimeScaleApi<Time>;
 }
 
 /** 칸 하나의 차트 엔진 래퍼(frontend.md §5.4). React 밖의 명령형 객체다. */
@@ -995,82 +1012,38 @@ export class ChartController {
     };
   }
 
-  barsSnapshot(): readonly Bar[] {
-    return this.bars;
-  }
-
-  hasOlderBars(): boolean {
-    return this.history?.nextBefore !== null && this.history?.nextBefore !== undefined;
-  }
-
-  activeVenue(): ShownVenue | null {
-    return this.view?.venue ?? null;
-  }
-
-  activeSymbol(): SymbolCode | null {
-    return this.view?.symbol ?? null;
-  }
-
-  activePeriod(): Period | null {
-    return this.view?.period ?? null;
-  }
-
-  isReady(): boolean {
-    return !this.disposed && this.ready !== null;
-  }
-
-  pricePaneBounds(): { readonly top: number; readonly height: number } {
-    return this.paneBounds()[0] ?? { top: 0, height: this.el.clientHeight };
-  }
-
-  pricePlotRect(): { readonly left: number; readonly top: number; readonly width: number; readonly height: number } {
-    const pane = this.pricePaneBounds();
-    const left = this.plotLeftOffset();
-    const width = Math.max(0, this.chart.timeScale().width());
-    return { left, top: pane.top, width, height: pane.height };
-  }
-
-  logicalIndexAtX(localX: number): number | null {
-    if (this.disposed || this.bars.length === 0) return null;
-    const plotX = localX - this.plotLeftOffset();
-    const logical = this.chart.timeScale().coordinateToLogical(plotX);
-    if (logical === null || !Number.isFinite(logical)) return null;
-    return Math.max(0, Math.min(this.bars.length - 1, Math.round(logical)));
-  }
-
-  xForLogicalIndex(index: number): number | null {
+  viewportSnapshot(): ChartViewportSnapshot | null {
     if (this.disposed) return null;
-    const coord = this.chart.timeScale().logicalToCoordinate(index as Logical);
-    return coord !== null && Number.isFinite(coord) ? coord + this.plotLeftOffset() : null;
+    const pane = this.paneBounds()[0] ?? { top: 0, height: this.el.clientHeight };
+    const timeScale = this.chart.timeScale();
+    const spacing = timeScale.options().barSpacing;
+    return {
+      bars: this.bars,
+      hasOlderBars: this.history?.nextBefore !== null && this.history?.nextBefore !== undefined,
+      venue: this.view?.venue ?? null,
+      symbol: this.view?.symbol ?? null,
+      period: this.view?.period ?? null,
+      ready: this.ready !== null,
+      plotRect: {
+        left: this.plotLeftOffset(),
+        top: pane.top,
+        width: Math.max(0, timeScale.width()),
+        height: pane.height,
+      },
+      barSpacing: Number.isFinite(spacing) && spacing > 0 ? spacing : 8,
+      timeScale,
+    };
   }
 
-  barSpacing(): number {
-    if (this.disposed) return 8;
-    const spacing = this.chart.timeScale().options().barSpacing;
-    return Number.isFinite(spacing) && spacing > 0 ? spacing : 8;
-  }
-
-  focusDateRange(startDate: KstDate, endDate: KstDate, rightPadBars: number): boolean {
-    if (this.disposed || this.bars.length === 0 || startDate > endDate) return false;
-    let startIdx = -1;
-    let endIdx = -1;
-    for (let i = 0; i < this.bars.length; i += 1) {
-      const d = kstDateOf(this.bars[i]!.t);
-      if (startIdx === -1 && d >= startDate) startIdx = i;
-      if (d <= endDate) endIdx = i;
-    }
-    if (startIdx < 0 || endIdx < startIdx) return false;
+  focusVisibleRange(from: number, to: number): void {
+    if (this.disposed) return;
     this.jumpToken += 1;
     this.pendingKeep = null;
     this.settlingKeep = false;
     this.extendingJump = false;
     this.initialRange.release();
-    const span = Math.max(55, (endIdx - startIdx + 1) + rightPadBars + 32);
-    const to = endIdx + rightPadBars + 2;
-    const from = to - span;
     this.chart.timeScale().setVisibleLogicalRange({ from, to });
     this.notifyViewport();
-    return true;
   }
 
   private priceDrawingTarget(bounds?: PaneBounds): DrawingTarget {

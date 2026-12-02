@@ -1,15 +1,22 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { PatternBar } from "../../api/generated/PatternBar";
+import type { SimilarPattern } from "../../api/generated/SimilarPattern";
+import { ApiRequestError } from "../../api/http";
+import * as api from "../../api/similarPatterns";
+import { useAccountStore } from "../../stores/account";
+import { useSelectionStore } from "../../stores/selection";
 import type { SearchSession } from "../../stores/similar";
 import { DEFAULT_SIMILAR_FILTERS } from "./explain";
 import {
   buildSimilarPatternInput,
+  LOCAL_LIBRARY_KEY,
   nextPatternRevision,
   normalizeTags,
   similarPatternToSummary,
   sortLibraryEntries,
   suggestTagsForSession,
   trimClamped,
+  useSimilarLibraryStore,
   type LibraryPatternEntry,
 } from "./libraryStore";
 
@@ -169,5 +176,126 @@ describe("similar libraryStore helpers", () => {
     expect(input.snapshot).toHaveLength(30);
     expect(input.snapshot.some((s) => s.code === "999999")).toBe(true);
     expect(input.revision).toBeGreaterThan(100);
+  });
+
+  it("slices by Unicode code points without splitting emoji surrogate pairs and strips NUL bytes", () => {
+    const emoji41 = "😀".repeat(41);
+    const clamped = trimClamped(emoji41, 40);
+    expect(Array.from(clamped)).toHaveLength(40);
+    expect(clamped).toBe("😀".repeat(40));
+    expect(trimClamped("삼성\u0000전자", 40)).toBe("삼성전자");
+  });
+
+  it("retries delete-undo restore with bumped revision on 409 stale_revision and prevents stale refresh from overwriting mutations", async () => {
+    vi.restoreAllMocks();
+    useAccountStore.setState({ status: { state: "signed_in", user: { id: "u1", email: "a@b.c", name: "u" } } as never });
+    const session = makeSession();
+    const doc1: SimilarPattern = {
+      ...buildSimilarPatternInput(session, { id: "pat-undo", name: "복구 테스트", memo: "", tags: [], revision: 10 }),
+      updatedAt: 1000,
+    };
+    const entry1: LibraryPatternEntry = {
+      id: doc1.id,
+      source: "account",
+      summary: similarPatternToSummary(doc1),
+      full: doc1,
+    };
+    useSimilarLibraryStore.setState({ accountItems: [entry1], localItems: [], loaded: true, loading: false, error: null });
+
+    let capturedUndo: (() => void) | null = null;
+    vi.spyOn(useSelectionStore.getState(), "showToast").mockImplementation((_msg, opts) => {
+      if (opts && "undo" in opts && opts.undo) {
+        capturedUndo = () => opts.undo!.run();
+      }
+    });
+    vi.spyOn(api, "deleteSimilarPattern").mockResolvedValueOnce(undefined);
+    const saveSpy = vi.spyOn(api, "saveSimilarPattern");
+    saveSpy.mockRejectedValueOnce(new ApiRequestError("stale_revision", "revision 9999999999999"));
+    saveSpy.mockImplementationOnce(async (input) => ({ ...input, updatedAt: 2000 }));
+
+    const deleted = await useSimilarLibraryStore.getState().deleteWithUndo("pat-undo", "account");
+    expect(deleted).toBe(true);
+    expect(useSimilarLibraryStore.getState().accountItems).toHaveLength(0);
+    expect(capturedUndo).not.toBeNull();
+    capturedUndo!();
+    await vi.waitFor(() => {
+      expect(useSimilarLibraryStore.getState().accountItems.map((e) => e.id)).toEqual(["pat-undo"]);
+    });
+    expect(saveSpy).toHaveBeenCalledTimes(2);
+    expect(saveSpy.mock.calls[1]?.[0].revision).toBe(10000000000000);
+
+    let resolveFetch!: (rows: ReturnType<typeof similarPatternToSummary>[]) => void;
+    vi.spyOn(api, "fetchSimilarPatterns").mockImplementationOnce(
+      () => new Promise((r) => { resolveFetch = r; }),
+    );
+    const refreshPromise = useSimilarLibraryStore.getState().refresh();
+    saveSpy.mockImplementationOnce(async (input) => ({ ...input, updatedAt: 3000 }));
+    const saved = await useSimilarLibraryStore.getState().saveFromSession(session, {
+      mode: "new",
+      target: "account",
+      name: "새 패턴",
+      memo: "",
+      tags: [],
+    });
+    resolveFetch([similarPatternToSummary(doc1)]);
+    await refreshPromise;
+    expect(useSimilarLibraryStore.getState().accountItems.map((e) => e.id)).toContain(saved.id);
+  });
+
+  it("keeps localItems truthful and shows warning toast if localStorage write fails during migration", async () => {
+    vi.restoreAllMocks();
+    useAccountStore.setState({ status: { state: "signed_in", user: { id: "u1", email: "a@b.c", name: "u" } } as never });
+    const baseSession = makeSession();
+    const validSession: SearchSession = {
+      ...baseSession,
+      reference: {
+        ...baseSession.reference,
+        barCount: 3,
+        features: [
+          baseSession.reference.features[0]!,
+          baseSession.reference.features[0]!,
+          baseSession.reference.features[0]!,
+        ],
+        bars: [bar, bar, bar],
+      },
+    };
+    const localDoc: SimilarPattern = {
+      ...buildSimilarPatternInput(validSession, { id: "loc-1", name: "로컬 패턴", memo: "", tags: [], revision: 1 }),
+      updatedAt: 1000,
+    };
+    const key = LOCAL_LIBRARY_KEY;
+    const storageMap = new Map<string, string>([[key, JSON.stringify([localDoc])]]);
+    const fakeStorage: Storage = {
+      get length() { return storageMap.size; },
+      clear: () => storageMap.clear(),
+      getItem: (k) => storageMap.get(k) ?? null,
+      key: (i) => [...storageMap.keys()][i] ?? null,
+      removeItem: (k) => { storageMap.delete(k); },
+      setItem: (k) => {
+        if (k === key) throw new Error("quota exceeded");
+      },
+    };
+    const origWindow = globalThis.window;
+    Object.defineProperty(globalThis, "window", {
+      value: { localStorage: fakeStorage },
+      configurable: true,
+    });
+    try {
+      useSimilarLibraryStore.setState({
+        accountItems: [],
+        localItems: [{ id: localDoc.id, source: "local", summary: similarPatternToSummary(localDoc), full: localDoc }],
+        loaded: true,
+        loading: false,
+        error: null,
+      });
+      vi.spyOn(api, "saveSimilarPattern").mockImplementationOnce(async (input) => ({ ...input, updatedAt: 2000 }));
+      const toastSpy = vi.spyOn(useSelectionStore.getState(), "showToast").mockImplementation(() => {});
+      const result = await useSimilarLibraryStore.getState().migrateLocalToAccount();
+      expect(result).toEqual({ migrated: 1, failed: 0 });
+      expect(useSimilarLibraryStore.getState().localItems.map((e) => e.id)).toEqual(["loc-1"]);
+      expect(toastSpy).toHaveBeenCalledWith(expect.stringContaining("임시 목록"), expect.objectContaining({ tone: "warning" }));
+    } finally {
+      Object.defineProperty(globalThis, "window", { value: origWindow, configurable: true });
+    }
   });
 });

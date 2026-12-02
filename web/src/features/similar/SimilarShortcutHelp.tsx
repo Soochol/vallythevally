@@ -2,6 +2,7 @@ import { useId } from "react";
 import { DialogFrame } from "../dialog/DialogParts";
 import { CloseIcon } from "../icons";
 import "./similar.css";
+import "./similarLibrary.css";
 
 interface SimilarShortcutHelpProps {
   open: boolean;

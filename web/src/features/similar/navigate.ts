@@ -6,7 +6,9 @@ import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useSimilarStore, visibleMatchesOf, type SearchSession } from "../../stores/similar";
 import { controllerFor } from "../grid/controllers";
+import { focusControllerDateRange } from "./chartBridge";
 import { caseKeyOf, type CaseKey } from "./explain";
+import { findTargetChartForSimilar } from "./linkedSimilar";
 
 export const AFTER_FLOW_BARS = 10;
 const REF_RIGHT_PAD_BARS = 6;
@@ -45,45 +47,19 @@ export function findMatchByKey(session: SearchSession, key: CaseKey): PatternMat
   return null;
 }
 
-export function findTargetChartForSimilar(winId: WindowId, explicitCellId?: WindowId): WindowId | null {
-  const layout = useLayoutStore.getState().layout;
-  const charts = chartWindows(layout);
-  if (charts.length === 0) return null;
-  if (explicitCellId && charts.some((c) => c.id === explicitCellId)) {
-    return explicitCellId;
-  }
-  const simWin = layout.windows.find((w) => w.id === winId);
-  if (simWin && simWin.link !== null) {
-    const linked = charts.find((c) => c.link === simWin.link);
-    if (linked) return linked.id;
-  }
-  const entry = useSimilarStore.getState().windows[winId];
-  if (entry) {
-    const nav = entry.nav;
-    if (nav.kind === "case" && charts.some((c) => c.id === nav.cellId)) {
-      return nav.cellId;
-    }
-    if (nav.kind === "free" && !nav.dismissed && charts.some((c) => c.id === nav.cellId)) {
-      return nav.cellId;
-    }
-  }
-  const activeCell = useSelectionStore.getState().activeCell;
-  const active = charts.find((c) => c.id === activeCell);
-  return active?.id ?? charts[0]?.id ?? null;
-}
-
 export function applyPendingFocus(cellId: WindowId): boolean {
   if (applyingFocusCells.has(cellId)) return false;
   const pending = pendingFocusByCell.get(cellId);
   if (!pending) return false;
   const ctl = controllerFor(cellId);
-  if (!ctl || !ctl.isReady()) return false;
-  if (ctl.activeSymbol() !== pending.code || ctl.activePeriod() !== "D") return false;
-  if (ctl.barsSnapshot().length === 0) return false;
+  const snap = ctl?.viewportSnapshot();
+  if (!ctl || !snap || !snap.ready) return false;
+  if (snap.symbol !== pending.code || snap.period !== "D") return false;
+  if (snap.bars.length === 0) return false;
 
   applyingFocusCells.add(cellId);
   try {
-    const focused = ctl.focusDateRange(pending.start, pending.end, pending.rightPadBars);
+    const focused = focusControllerDateRange(ctl, pending.start, pending.end, pending.rightPadBars);
     if (focused) {
       if (pendingFocusByCell.get(cellId)?.seq === pending.seq) {
         pendingFocusByCell.delete(cellId);
@@ -98,10 +74,11 @@ export function applyPendingFocus(cellId: WindowId): boolean {
         const current = pendingFocusByCell.get(cellId);
         if (!current || current.seq !== targetSeq) return;
         const latestCtl = controllerFor(cellId);
-        if (latestCtl && latestCtl.activeSymbol() === current.code && latestCtl.activePeriod() === "D") {
+        const latestSnap = latestCtl?.viewportSnapshot();
+        if (latestCtl && latestSnap && latestSnap.symbol === current.code && latestSnap.period === "D") {
           applyingFocusCells.add(cellId);
           try {
-            latestCtl.focusDateRange(current.start, current.end, current.rightPadBars);
+            focusControllerDateRange(latestCtl, current.start, current.end, current.rightPadBars);
           } finally {
             applyingFocusCells.delete(cellId);
           }
@@ -185,7 +162,7 @@ export function navigateToCase(winId: WindowId, key: CaseKey, explicitCellId?: W
   if (!entry?.session) return false;
   const match = findMatchByKey(entry.session, key);
   if (!match) return false;
-  const cellId = findTargetChartForSimilar(winId, explicitCellId);
+  const cellId = findTargetChartForSimilar(winId, explicitCellId)?.id ?? null;
   if (!cellId) {
     useSimilarStore.getState().selectCase(winId, key);
     return true;
@@ -216,12 +193,13 @@ export function navigateStepCase(winId: WindowId, delta: -1 | 1, explicitCellId?
 export function navigateToRef(winId: WindowId, explicitCellId?: WindowId): boolean {
   const entry = useSimilarStore.getState().windows[winId];
   if (!entry?.session) return false;
-  const cellId = findTargetChartForSimilar(winId, explicitCellId);
+  const cellId = findTargetChartForSimilar(winId, explicitCellId)?.id ?? null;
   const { code, start, end } = entry.session.reference;
   if (cellId && code && start && end) {
     if (!jumpChartToRange(cellId, code, start, end, REF_RIGHT_PAD_BARS)) {
       return false;
     }
+    useSimilarStore.getState().markCellFree(cellId, undefined, winId);
   }
   useSimilarStore.getState().selectCase(winId, null);
   return true;
@@ -249,7 +227,7 @@ export function restoreHydratedCaseNav(winId: WindowId): boolean {
   const charts = chartWindows(useLayoutStore.getState().layout);
   const cellId = charts.some((c) => c.id === nav.cellId)
     ? nav.cellId
-    : findTargetChartForSimilar(winId);
+    : (findTargetChartForSimilar(winId)?.id ?? null);
   if (!cellId) return false;
   return jumpChartToRange(cellId, match.code, match.start, match.end, AFTER_FLOW_BARS);
 }

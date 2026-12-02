@@ -53,8 +53,21 @@ export function nextPatternRevision(stored: number): number {
 }
 
 export function trimClamped(raw: string, maxLen: number): string {
-  return raw.trim().slice(0, maxLen).trim();
+  const sanitized = raw.replace(/\0/g, "").trim();
+  return Array.from(sanitized).slice(0, maxLen).join("").trim();
 }
+
+function parseStaleRevisionFromMessage(message: string): number | null {
+  const match = /revision\s+(\d+)/.exec(message);
+  if (!match) return null;
+  const parsed = Number(match[1]);
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
+}
+
+let refreshSeq = 0;
+let libraryMutationSeq = 0;
+let refreshController: AbortController | null = null;
+const MIGRATE_CONCURRENCY = 4;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -362,14 +375,25 @@ export const useSimilarLibraryStore = create<SimilarLibraryState>((set, get) => 
   error: null,
 
   refresh: async () => {
+    const seq = ++refreshSeq;
+    const mutationAtStart = libraryMutationSeq;
+    refreshController?.abort();
+    const controller = new AbortController();
+    refreshController = controller;
     const localEntries = localToEntries(readLocalPatterns());
     set({ localItems: localEntries, loading: true, error: null });
     if (!canSyncSimilarAccount()) {
-      set({ accountItems: [], loading: false, loaded: true });
+      if (seq === refreshSeq) {
+        set({ accountItems: [], loading: false, loaded: true });
+      }
       return;
     }
     try {
-      const summaries = await fetchSimilarPatterns();
+      const summaries = await fetchSimilarPatterns(controller.signal);
+      if (controller.signal.aborted || seq !== refreshSeq || mutationAtStart !== libraryMutationSeq) {
+        if (seq === refreshSeq) set({ loading: false });
+        return;
+      }
       const prevFullById = new Map<string, SimilarPattern>();
       for (const item of get().accountItems) {
         if (item.full) prevFullById.set(item.id, item.full);
@@ -381,12 +405,15 @@ export const useSimilarLibraryStore = create<SimilarLibraryState>((set, get) => 
       });
       set({ accountItems, loading: false, loaded: true, error: null });
     } catch (err) {
+      if (controller.signal.aborted || seq !== refreshSeq) return;
       if (err instanceof ApiRequestError && (err.code === "signed_out" || err.code === "forbidden")) {
         set({ accountItems: [], loading: false, loaded: true, error: null });
         return;
       }
       const msg = err instanceof Error ? err.message : "저장된 패턴을 불러오지 못했습니다";
       set({ loading: false, loaded: true, error: msg });
+    } finally {
+      if (refreshController === controller) refreshController = null;
     }
   },
 
@@ -471,6 +498,7 @@ export const useSimilarLibraryStore = create<SimilarLibraryState>((set, get) => 
       }
       throw err;
     }
+    libraryMutationSeq += 1;
     const entry: LibraryPatternEntry = {
       id: saved.id,
       source: "account",
@@ -508,10 +536,12 @@ export const useSimilarLibraryStore = create<SimilarLibraryState>((set, get) => 
         writeLocalPatterns(nextDocs);
         set({ localItems: localToEntries(nextDocs) });
       } else {
+        libraryMutationSeq += 1;
         set((s) => ({ accountItems: s.accountItems.filter((item) => item.id !== id) }));
         try {
           await deleteSimilarPattern(id);
         } catch (err) {
+          libraryMutationSeq += 1;
           set((s) => ({
             accountItems: [entry, ...s.accountItems.filter((item) => item.id !== id)],
           }));
@@ -521,6 +551,7 @@ export const useSimilarLibraryStore = create<SimilarLibraryState>((set, get) => 
         }
       }
 
+      const deletedAtMs = Date.now();
       useSimilarStore.getState().detachDeletedLibraryPattern(id);
 
       if (backup) {
@@ -559,7 +590,7 @@ export const useSimilarLibraryStore = create<SimilarLibraryState>((set, get) => 
               }
               return;
             }
-            const restoreInput: SimilarPatternInput = {
+            const makeRestoreInput = (rev: number): SimilarPatternInput => ({
               id: captured.id,
               name: captured.name,
               memo: captured.memo,
@@ -569,10 +600,27 @@ export const useSimilarLibraryStore = create<SimilarLibraryState>((set, get) => 
               bookmarks: captured.bookmarks,
               snapshot: captured.snapshot,
               savedLastDay: captured.savedLastDay,
-              revision: nextPatternRevision(captured.revision),
+              revision: rev,
+            });
+            const initialRev = Math.max(nextPatternRevision(captured.revision), deletedAtMs + 1000);
+            const runRestore = async () => {
+              try {
+                return await saveSimilarPattern(makeRestoreInput(initialRev));
+              } catch (err) {
+                if (err instanceof ApiRequestError && err.code === "stale_revision") {
+                  const serverRev = parseStaleRevisionFromMessage(err.message);
+                  const retryRev = Math.max(
+                    initialRev + 1000,
+                    serverRev !== null ? serverRev + 1 : nextPatternRevision(initialRev),
+                  );
+                  return await saveSimilarPattern(makeRestoreInput(retryRev));
+                }
+                throw err;
+              }
             };
-            void saveSimilarPattern(restoreInput)
+            void runRestore()
               .then((saved) => {
+                libraryMutationSeq += 1;
                 const restoredEntry: LibraryPatternEntry = {
                   id: saved.id,
                   source: "account",
@@ -609,52 +657,71 @@ export const useSimilarLibraryStore = create<SimilarLibraryState>((set, get) => 
     let migrated = 0;
     let failed = 0;
     const migratedIds = new Set<string>();
-    const existingIds = new Set(get().accountItems.map((item) => item.id));
+    const claimedIds = new Set(get().accountItems.map((item) => item.id));
+    let cursor = 0;
+
+    const uploadOne = async (doc: SimilarPattern) => {
+      const targetId = claimedIds.has(doc.id) ? generatePatternId() : doc.id;
+      claimedIds.add(targetId);
+      const makeInput = (id: string, rev: number): SimilarPatternInput => ({
+        id,
+        name: trimClamped(doc.name, MAX_PATTERN_NAME),
+        memo: trimClamped(doc.memo, MAX_PATTERN_MEMO),
+        tags: normalizeTags(doc.tags),
+        ref: doc.ref,
+        filters: doc.filters,
+        bookmarks: doc.bookmarks.slice(0, MAX_PATTERN_BOOKMARKS),
+        snapshot: doc.snapshot.slice(0, MAX_SNAPSHOT_ITEMS),
+        savedLastDay: doc.savedLastDay,
+        revision: rev,
+      });
+      try {
+        await saveSimilarPattern(makeInput(targetId, nextPatternRevision(0)));
+        libraryMutationSeq += 1;
+        migratedIds.add(doc.id);
+        migrated += 1;
+      } catch (err) {
+        if (err instanceof ApiRequestError && err.code === "stale_revision") {
+          const freshId = generatePatternId();
+          claimedIds.add(freshId);
+          try {
+            await saveSimilarPattern(makeInput(freshId, nextPatternRevision(0)));
+            libraryMutationSeq += 1;
+            migratedIds.add(doc.id);
+            migrated += 1;
+            return;
+          } catch {
+            failed += 1;
+            return;
+          }
+        }
+        failed += 1;
+      }
+    };
 
     try {
-      for (const doc of locals) {
-        const targetId = existingIds.has(doc.id) ? generatePatternId() : doc.id;
-        const makeInput = (id: string): SimilarPatternInput => ({
-          id,
-          name: trimClamped(doc.name, MAX_PATTERN_NAME),
-          memo: trimClamped(doc.memo, MAX_PATTERN_MEMO),
-          tags: normalizeTags(doc.tags),
-          ref: doc.ref,
-          filters: doc.filters,
-          bookmarks: doc.bookmarks.slice(0, MAX_PATTERN_BOOKMARKS),
-          snapshot: doc.snapshot.slice(0, MAX_SNAPSHOT_ITEMS),
-          savedLastDay: doc.savedLastDay,
-          revision: nextPatternRevision(0),
-        });
-        try {
-          await saveSimilarPattern(makeInput(targetId));
-          existingIds.add(targetId);
-          migratedIds.add(doc.id);
-          migrated += 1;
-        } catch (err) {
-          if (err instanceof ApiRequestError && err.code === "stale_revision") {
-            const freshId = generatePatternId();
-            try {
-              await saveSimilarPattern(makeInput(freshId));
-              existingIds.add(freshId);
-              migratedIds.add(doc.id);
-              migrated += 1;
-              continue;
-            } catch {
-              failed += 1;
-              continue;
-            }
+      const workerCount = Math.min(MIGRATE_CONCURRENCY, locals.length);
+      await Promise.all(
+        Array.from({ length: workerCount }, async () => {
+          while (cursor < locals.length) {
+            const idx = cursor;
+            cursor += 1;
+            const doc = locals[idx];
+            if (doc) await uploadOne(doc);
           }
-          failed += 1;
-        }
-      }
+        }),
+      );
 
       const latestLocals = readLocalPatterns().filter((doc) => !migratedIds.has(doc.id));
       try {
         writeLocalPatterns(latestLocals);
         set({ localItems: localToEntries(latestLocals) });
       } catch {
-        set({ localItems: localToEntries(latestLocals) });
+        set({ localItems: localToEntries(readLocalPatterns()) });
+        useSelectionStore.getState().showToast(
+          "계정으로 옮겼지만 브라우저 임시 목록을 비우지 못했습니다",
+          { tone: "warning" },
+        );
       }
       await get().refresh();
       return { migrated, failed };

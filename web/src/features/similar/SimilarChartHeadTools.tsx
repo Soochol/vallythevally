@@ -2,7 +2,7 @@ import type { WindowId } from "../../layout/kinds";
 import { useSimilarStore } from "../../stores/similar";
 import { useSimilarWindowForCell } from "./linkedSimilar";
 import { runRecentFiveSearch } from "./SimilarWindow";
-import "./similar.css";
+import "./similarChart.css";
 
 interface SimilarChartHeadToolsProps {
   cellId: WindowId;

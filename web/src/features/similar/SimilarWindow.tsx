@@ -3,13 +3,14 @@ import { fetchBarsPage } from "../../api/bars";
 import type { KstDate } from "../../api/generated/KstDate";
 import type { WindowId } from "../../layout/kinds";
 import { kstIsoDate } from "../../lib/kst";
-import { chartWindows, useLayoutStore, type ChartWindowState } from "../../stores/layout";
+import { useLayoutStore } from "../../stores/layout";
 import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";
 import { useSetupChangeStore } from "../../stores/setupChange";
 import { useSimilarEntry, useSimilarStore, visibleMatchesOf, type VisibleMatchRow } from "../../stores/similar";
 import { DEFAULT_SIMILAR_FILTERS } from "./explain";
 import { buildSavedSnapshotFromSession, useSimilarLibraryStore } from "./libraryStore";
+import { findTargetChartForSimilar } from "./linkedSimilar";
 import { navigateStepCase, navigateToCase, navigateToRef, restoreHydratedCaseNav } from "./navigate";
 import { SimilarFilters } from "./SimilarFilters";
 import { SimilarLibraryPopover } from "./SimilarLibraryPopover";
@@ -21,25 +22,8 @@ import "./similar.css";
 
 const RECENT_BAR_COUNT = 5;
 
-export function findLinkedChart(winId: WindowId): ChartWindowState | null {
-  const layout = useLayoutStore.getState().layout;
-  const activeCell = useSelectionStore.getState().activeCell;
-  const selfWin = layout.windows.find((w) => w.id === winId);
-  const charts = chartWindows(layout);
-  if (charts.length === 0) return null;
-  if (selfWin && selfWin.link !== null) {
-    const linked = charts.find((c) => c.link === selfWin.link);
-    if (linked) return linked;
-  }
-  const active = charts.find((c) => c.id === activeCell);
-  return active ?? charts[0] ?? null;
-}
-
 export async function runRecentFiveSearch(winId: WindowId, preferredCellId?: WindowId): Promise<void> {
-  const layout = useLayoutStore.getState().layout;
-  const chart =
-    (preferredCellId ? chartWindows(layout).find((c) => c.id === preferredCellId) : undefined) ??
-    findLinkedChart(winId);
+  const chart = findTargetChartForSimilar(winId, preferredCellId);
   if (!chart) {
     useSelectionStore.getState().showToast("연동된 차트 창이 없습니다");
     return;
@@ -90,30 +74,57 @@ export function SimilarWindow({ id }: { id: WindowId }) {
   const [libraryOpen, setLibraryOpen] = useState(false);
   const libraryTriggerRef = useRef<HTMLButtonElement>(null);
 
+  const layoutId = useLayoutStore((s) => s.layout.id);
   const restoredRefKey = useRef<string | null>(null);
-  const restoredNavRef = useRef<boolean>(false);
+  const restoreRetriesRef = useRef<number>(0);
+  const restoredNavRef = useRef<string | null>(null);
 
   useEffect(() => {
     void refreshLibrary();
   }, [refreshLibrary, accountState, syncState, setupHasSimilarChange]);
 
   useEffect(() => {
-    if (restoredNavRef.current) return;
+    if (restoredNavRef.current === layoutId) return;
     if (entry.session && entry.nav.kind === "case") {
-      restoredNavRef.current = true;
+      restoredNavRef.current = layoutId;
       restoreHydratedCaseNav(id);
     }
-  }, [entry.session, entry.nav.kind, id]);
+  }, [entry.session, entry.nav.kind, id, layoutId]);
 
   useEffect(() => {
     if (entry.session || entry.status === "loading") return;
     const lastRef = win?.lastRef;
     if (!lastRef) return;
-    const key = `${lastRef.code}@${lastRef.start}:${lastRef.end}`;
+    const key = `${layoutId}:${lastRef.code}@${lastRef.start}:${lastRef.end}`;
     if (restoredRefKey.current === key) return;
     restoredRefKey.current = key;
-    void searchByBars(id, lastRef, { filters: win?.filters ?? DEFAULT_SIMILAR_FILTERS });
-  }, [entry.session, entry.status, id, searchByBars, win?.filters, win?.lastRef]);
+    restoreRetriesRef.current = 0;
+
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const filters = win?.filters ?? DEFAULT_SIMILAR_FILTERS;
+
+    const attempt = async () => {
+      const result = await searchByBars(id, lastRef, { filters });
+      if (cancelled || result !== null) return;
+      const latest = useSimilarStore.getState().windows[id];
+      if (latest?.session || latest?.status === "error" || latest?.status === "loading") return;
+      if (restoreRetriesRef.current >= 2) {
+        restoredRefKey.current = null;
+        return;
+      }
+      restoreRetriesRef.current += 1;
+      timer = setTimeout(() => {
+        if (!cancelled) void attempt();
+      }, 250 * restoreRetriesRef.current);
+    };
+
+    void attempt();
+    return () => {
+      cancelled = true;
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [entry.session, entry.status, id, layoutId, searchByBars, win?.filters, win?.lastRef]);
 
   const view = useMemo(
     () => (entry.session ? visibleMatchesOf(entry.session) : { rows: [] as VisibleMatchRow[], cursorIndex: -1 }),

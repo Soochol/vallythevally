@@ -280,9 +280,9 @@ fn check_reference(reference: &SavedPatternRef) -> Result<(), Refusal> {
         return Err(invalid(format!("기준 종목코드 형식이 아닙니다: {code}")));
     }
     if let Some(name) = &reference.name
-        && name.chars().count() > MAX_SIMILAR_PATTERN_LABEL_CHARS
+        && (name.contains('\0') || name.chars().count() > MAX_SIMILAR_PATTERN_LABEL_CHARS)
     {
-        return Err(invalid(format!("종목 이름은 {MAX_SIMILAR_PATTERN_LABEL_CHARS}자 이하여야 합니다")));
+        return Err(invalid(format!("종목 이름은 NUL 문자 없이 {MAX_SIMILAR_PATTERN_LABEL_CHARS}자 이하여야 합니다")));
     }
     if let (Some(start), Some(end)) = (reference.start, reference.end)
         && start.0 > end.0
@@ -330,8 +330,8 @@ fn check_snapshot(snapshot: &[SavedPatternSnapshotItem]) -> Result<(), Refusal> 
         if StockCode::parse(&item.code).is_err() {
             return Err(invalid(format!("사례 종목코드 형식이 아닙니다: {}", item.code)));
         }
-        if item.name.chars().count() > MAX_SIMILAR_PATTERN_LABEL_CHARS {
-            return Err(invalid(format!("사례 종목 이름은 {MAX_SIMILAR_PATTERN_LABEL_CHARS}자 이하여야 합니다")));
+        if item.name.contains('\0') || item.name.chars().count() > MAX_SIMILAR_PATTERN_LABEL_CHARS {
+            return Err(invalid(format!("사례 종목 이름은 NUL 문자 없이 {MAX_SIMILAR_PATTERN_LABEL_CHARS}자 이하여야 합니다")));
         }
         if item.start.0 > item.end.0 {
             return Err(invalid(format!("사례 시작일({})이 종료일({})보다 늦습니다", item.start.0, item.end.0)));
@@ -348,9 +348,9 @@ fn check_snapshot(snapshot: &[SavedPatternSnapshotItem]) -> Result<(), Refusal> 
             check_score(v, "거래량")?;
         }
         if let Some(label) = &item.last_bar_label
-            && label.chars().count() > MAX_SIMILAR_PATTERN_LABEL_CHARS
+            && (label.contains('\0') || label.chars().count() > MAX_SIMILAR_PATTERN_LABEL_CHARS)
         {
-            return Err(invalid(format!("마지막 봉 설명은 {MAX_SIMILAR_PATTERN_LABEL_CHARS}자 이하여야 합니다")));
+            return Err(invalid(format!("마지막 봉 설명은 NUL 문자 없이 {MAX_SIMILAR_PATTERN_LABEL_CHARS}자 이하여야 합니다")));
         }
         if item.mini_bars.len() > MAX_SIMILAR_PATTERN_PREVIEW_BARS {
             return Err(invalid(format!("사례 미니 봉은 최대 {MAX_SIMILAR_PATTERN_PREVIEW_BARS}개까지 보관할 수 있습니다")));
@@ -370,6 +370,15 @@ fn check_snapshot(snapshot: &[SavedPatternSnapshotItem]) -> Result<(), Refusal> 
     Ok(())
 }
 
+pub(crate) fn serialize_without_revision(value: &impl Serialize) -> Result<serde_json::Value, serde_json::Error> {
+    let raw = serde_json::to_string(value)?;
+    let mut parsed: serde_json::Value = serde_json::from_str(&raw)?;
+    if let serde_json::Value::Object(fields) = &mut parsed {
+        fields.remove("revision");
+    }
+    Ok(parsed)
+}
+
 pub(crate) fn check_similar_pattern(path_id: &str, input: &SimilarPatternInput) -> Result<(), Refusal> {
     if !DocumentKind::SimilarPattern.accepts_id(path_id) {
         return Err(invalid(format!("패턴 id는 영문자·숫자·`-`·`_`로 1~64바이트여야 합니다: {path_id}")));
@@ -381,11 +390,11 @@ pub(crate) fn check_similar_pattern(path_id: &str, input: &SimilarPatternInput) 
         return Err(invalid(format!("revision은 0 이상이어야 합니다: {}", input.revision.0)));
     }
     let name = input.name.trim();
-    if name.is_empty() || name != input.name || name.chars().count() > MAX_SIMILAR_PATTERN_NAME_CHARS {
-        return Err(invalid(format!("패턴 이름은 앞뒤 공백 없이 1~{MAX_SIMILAR_PATTERN_NAME_CHARS}자여야 합니다: {:?}", input.name)));
+    if name.is_empty() || name != input.name || name.contains('\0') || name.chars().count() > MAX_SIMILAR_PATTERN_NAME_CHARS {
+        return Err(invalid(format!("패턴 이름은 앞뒤 공백·NUL 문자 없이 1~{MAX_SIMILAR_PATTERN_NAME_CHARS}자여야 합니다: {:?}", input.name)));
     }
-    if input.memo.chars().count() > MAX_SIMILAR_PATTERN_MEMO_CHARS {
-        return Err(invalid(format!("메모는 {MAX_SIMILAR_PATTERN_MEMO_CHARS}자 이하여야 합니다")));
+    if input.memo.contains('\0') || input.memo.chars().count() > MAX_SIMILAR_PATTERN_MEMO_CHARS {
+        return Err(invalid(format!("메모는 NUL 문자 없이 {MAX_SIMILAR_PATTERN_MEMO_CHARS}자 이하여야 합니다")));
     }
     if input.tags.len() > MAX_SIMILAR_PATTERN_TAGS {
         return Err(invalid(format!("태그는 최대 {MAX_SIMILAR_PATTERN_TAGS}개까지 넣을 수 있습니다")));
@@ -393,8 +402,8 @@ pub(crate) fn check_similar_pattern(path_id: &str, input: &SimilarPatternInput) 
     let mut seen_tags = HashSet::with_capacity(input.tags.len());
     for raw in &input.tags {
         let tag = raw.trim();
-        if tag.is_empty() || tag != raw || tag.chars().count() > MAX_SIMILAR_PATTERN_TAG_CHARS {
-            return Err(invalid(format!("태그는 앞뒤 공백 없이 1~{MAX_SIMILAR_PATTERN_TAG_CHARS}자여야 합니다: {raw:?}")));
+        if tag.is_empty() || tag != raw || tag.contains('\0') || tag.chars().count() > MAX_SIMILAR_PATTERN_TAG_CHARS {
+            return Err(invalid(format!("태그는 앞뒤 공백·NUL 문자 없이 1~{MAX_SIMILAR_PATTERN_TAG_CHARS}자여야 합니다: {raw:?}")));
         }
         if !seen_tags.insert(tag) {
             return Err(invalid(format!("같은 태그가 중복되었습니다: {tag:?}")));
@@ -403,10 +412,7 @@ pub(crate) fn check_similar_pattern(path_id: &str, input: &SimilarPatternInput) 
     check_reference(&input.reference)?;
     check_bookmarks(&input.bookmarks)?;
     check_snapshot(&input.snapshot)?;
-    let mut value = serde_json::to_value(input).map_err(|e| invalid(format!("유사 패턴 본문을 직렬화할 수 없습니다: {e}")))?;
-    if let serde_json::Value::Object(fields) = &mut value {
-        fields.remove("revision");
-    }
+    let value = serialize_without_revision(input).map_err(|e| invalid(format!("유사 패턴 본문을 직렬화할 수 없습니다: {e}")))?;
     if value.to_string().len() > SIMILAR_PATTERN_LIMIT {
         return Err(Refusal::TooLarge { what: "유사 패턴 본문", limit: SIMILAR_PATTERN_LIMIT });
     }
@@ -634,11 +640,18 @@ mod tests {
         assert_eq!(check_similar_pattern("P1", &sample_input("P1", 1)), Ok(()));
         assert!(check_similar_pattern("P2", &sample_input("P1", 1)).is_err());
         assert!(check_similar_pattern("a b", &sample_input("a b", 1)).is_err());
-        for bad_name in ["", " 앞공백", &"가".repeat(MAX_SIMILAR_PATTERN_NAME_CHARS + 1)] {
+        for bad_name in ["", " 앞공백", "a\0b", &"가".repeat(MAX_SIMILAR_PATTERN_NAME_CHARS + 1)] {
             let mut input = sample_input("P1", 1);
             input.name = bad_name.into();
             assert!(check_similar_pattern("P1", &input).is_err(), "{bad_name:?}");
         }
+        let mut nul_memo = sample_input("P1", 1);
+        nul_memo.memo = "정상\0메모".into();
+        assert!(check_similar_pattern("P1", &nul_memo).is_err());
+
+        let mut nul_tag = sample_input("P1", 1);
+        nul_tag.tags = vec!["정\0배열".into()];
+        assert!(check_similar_pattern("P1", &nul_tag).is_err());
         let mut bad_memo = sample_input("P1", 1);
         bad_memo.memo = "가".repeat(MAX_SIMILAR_PATTERN_MEMO_CHARS + 1);
         assert!(check_similar_pattern("P1", &bad_memo).is_err());
@@ -680,7 +693,33 @@ mod tests {
                 copy
             })
             .collect();
-        assert_eq!(check_similar_pattern("P1", &full_snapshot), Ok(()));
+        let mut near_limit = full_snapshot.clone();
+        near_limit.reference.features = (0..MAX_WINDOW_BARS)
+            .map(|_| PatternBarFeature {
+                body: 0.1_f32,
+                upper_tail: 0.2_f32,
+                lower_tail: 0.3_f32,
+                gap: 0.1_f32,
+                vol_ratio: 0.2_f32,
+                ma5_dist: 0.3_f32,
+                ma20_dist: 0.7_f32,
+                dir: CandleDirection::Up,
+            })
+            .collect();
+        near_limit.reference.bar_count = MAX_WINDOW_BARS as u32;
+        near_limit.reference.bars = vec![near_limit.reference.bars[0].clone(); MAX_SIMILAR_PATTERN_PREVIEW_BARS];
+        near_limit.reference.core_start_index = 0;
+        let wire_len = serde_json::to_string(&near_limit).unwrap().len();
+        assert!(wire_len < SIMILAR_PATTERN_LIMIT);
+        assert_eq!(check_similar_pattern("P1", &near_limit), Ok(()));
+    }
+
+    #[tokio::test]
+    async fn deleting_max_revision_pattern_does_not_overflow() {
+        let (_dir, db) = db().await;
+        upsert_similar_pattern(&db, sample_input("MAX-REV", i64::MAX), UnixSeconds(100)).await.unwrap();
+        delete_similar_pattern_by_id(&db, "MAX-REV", UnixSeconds(200)).await.unwrap();
+        assert_eq!(get_similar_pattern(&db, "MAX-REV").await.unwrap(), None);
     }
 
     #[tokio::test]

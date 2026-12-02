@@ -25,7 +25,7 @@ use crate::heatmap_flow::HeatmapFlowSeries;
 use crate::drawing_api::{Drawing, DrawingInput, DrawingScope};
 use crate::http::ApiFailure;
 use crate::setup_documents::{check_drawing, check_heatmap_themes, check_layout_input, check_nxt_traded, check_screens, check_watchlists};
-use crate::similar_patterns::{SimilarPattern, SimilarPatternInput, SimilarPatternSummary, check_similar_pattern};
+use crate::similar_patterns::{SimilarPattern, SimilarPatternInput, SimilarPatternSummary, check_similar_pattern, serialize_without_revision};
 use crate::strategies::{Strategy, StrategyInput, StrategySummary, check_strategy};
 use crate::user_routes::{parse_symbol, read_json};
 use crate::userdata;
@@ -353,7 +353,8 @@ async fn put_similar_pattern(State(runtime): State<Arc<Runtime>>, Extension(who)
     let input: SimilarPatternInput = read_json(body, SIMILAR_PATTERN_LIMIT, "유사 패턴 본문").await?;
     check_similar_pattern(&id, &input)?;
     let pattern = input.saved_at(UnixSeconds(runtime.state.clock.now().unix()));
-    save(&runtime, &who.account_id, &document_of(DocumentKind::SimilarPattern, &pattern.id, pattern.revision.0, &pattern)).await?;
+    let body_value = serialize_without_revision(&pattern).expect("유사 패턴은 언제나 직렬화된다");
+    save(&runtime, &who.account_id, &SetupDocument::live(DocumentKind::SimilarPattern, &pattern.id, pattern.revision.0, &body_value)).await?;
     Ok(Json(pattern))
 }
 

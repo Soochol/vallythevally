@@ -45,7 +45,7 @@ pub(crate) async fn saved(conn: &mut SqliteConnection, kind: DocumentKind, id: &
 
 pub(crate) async fn deleted(conn: &mut SqliteConnection, kind: DocumentKind, id: &str, floor: i64) -> Result<i64, sqlx::Error> {
     let known: Option<i64> = sqlx::query_scalar("SELECT revision FROM sync_documents WHERE kind = ? AND id = ?").bind(kind.wire_name()).bind(id).fetch_optional(&mut *conn).await?;
-    let revision = known.map_or(floor, |known| (known + 1).max(floor));
+    let revision = known.map_or(floor, |known| known.saturating_add(1).max(floor));
     sqlx::query(
         "INSERT INTO sync_documents (kind, id, revision, deleted) VALUES (?, ?, ?, 1)
          ON CONFLICT (kind, id) DO UPDATE SET revision = excluded.revision, deleted = 1",

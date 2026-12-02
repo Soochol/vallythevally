@@ -29,6 +29,11 @@ const SLOPE_OPTIONS: readonly SegOption<SimilarSlopeFilter>[] = [
   { value: "same", label: "같은 방향" },
 ];
 
+const MATCH_TOGGLE_OPTIONS: readonly SegOption<"off" | "same">[] = [
+  { value: "off", label: "무시" },
+  { value: "same", label: "같게" },
+];
+
 const DIR_OPTIONS: readonly SegOption<SimilarDirectionFilter>[] = [
   { value: "all", label: "모두 같게" },
   { value: "most", label: "80% 이상" },
@@ -154,6 +159,22 @@ export function SimilarFilters({ filters, disabled, onChange }: SimilarFiltersPr
         <div className="sim-detail-panel" data-testid="similar-detail-panel">
           <SegRow label="거래량" value={filters.vol} options={VOL_OPTIONS} disabled={disabled} testIdPrefix="similar-vol" onSelect={(vol) => onChange({ vol })} />
           <SegRow label="20선 기울기" value={filters.slope} options={SLOPE_OPTIONS} disabled={disabled} testIdPrefix="similar-slope" onSelect={(slope) => onChange({ slope })} />
+          <SegRow
+            label="60선 기울기"
+            value={filters.slope60 ? "same" : "off"}
+            options={SLOPE_OPTIONS}
+            disabled={disabled}
+            testIdPrefix="similar-slope60"
+            onSelect={(next) => onChange({ slope60: next === "same" })}
+          />
+          <SegRow
+            label="끝 봉 위치"
+            value={filters.barPosition ? "same" : "off"}
+            options={MATCH_TOGGLE_OPTIONS}
+            disabled={disabled}
+            testIdPrefix="similar-barpos"
+            onSelect={(next) => onChange({ barPosition: next === "same" })}
+          />
           <SegRow label="봉 방향" value={filters.dir} options={DIR_OPTIONS} disabled={disabled} testIdPrefix="similar-dir" onSelect={(dir) => onChange({ dir })} />
           <SegRow label="기간" value={filters.period} options={PERIOD_OPTIONS} disabled={disabled} testIdPrefix="similar-period" onSelect={(period) => onChange({ period })} />
           <SegRow label="범위" value={filters.scope} options={SCOPE_OPTIONS} disabled={disabled} testIdPrefix="similar-scope" onSelect={(scope) => onChange({ scope })} />

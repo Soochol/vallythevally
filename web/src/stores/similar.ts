@@ -15,10 +15,20 @@ import type { SimilarWindowFilters } from "../api/generated/SimilarWindowFilters
 import { ApiRequestError } from "../api/http";
 import { searchSimilarPatterns } from "../api/similarPatterns";
 import { caseKeyOf, DEFAULT_SIMILAR_FILTERS, type CaseKey } from "../features/similar/explain";
-import { isSimilarWindowFilters } from "../features/similar/similarShape";
 import type { WindowId } from "../layout/kinds";
-import { isRecord } from "../lib/shape";
 import { useLayoutStore } from "./layout";
+import {
+  clearSimilarMirror,
+  flushPendingMirror,
+  hydrateFromSessionStorage,
+  MAX_SIMILAR_HISTORY,
+  parsePersistedMirror,
+  scheduleMirrorWrite,
+  snapshotItemsFromSession,
+  snapshotItemToMatch,
+} from "./similarMirror";
+
+export { clearSimilarMirror, parsePersistedMirror, snapshotItemToMatch };
 
 export type SimilarSort = "score" | "recent";
 
@@ -83,9 +93,7 @@ export interface VisibleMatchRow {
   readonly extraMeta: SavedExtraMeta | null;
 }
 
-const SESSION_STORAGE_KEY = "vally:similar:v1";
-const MAX_HISTORY = 5;
-const MIRROR_DEBOUNCE_MS = 200;
+const MAX_HISTORY = MAX_SIMILAR_HISTORY;
 
 export const EMPTY_SIMILAR_ENTRY: SimilarWindowEntry = Object.freeze({
   session: null,
@@ -97,8 +105,13 @@ export const EMPTY_SIMILAR_ENTRY: SimilarWindowEntry = Object.freeze({
 
 const controllers = new Map<WindowId, AbortController>();
 const requestSeq = new Map<WindowId, number>();
-let mirrorTimer: ReturnType<typeof setTimeout> | null = null;
+const filterRollbackBaseline = new Map<WindowId, { readonly sessionId: string; readonly filters: SimilarWindowFilters; readonly dirty: boolean }>();
 let sessionCounter = 0;
+let activeMirrorLayoutId: string = useLayoutStore.getState().layout.id;
+
+function scheduleActiveMirror(windows: Record<WindowId, SimilarWindowEntry>): void {
+  scheduleMirrorWrite(activeMirrorLayoutId, windows);
+}
 
 function nextSessionId(): string {
   sessionCounter += 1;
@@ -113,22 +126,6 @@ function pushHistory(history: readonly SearchSession[], prev: SearchSession | nu
   if (!prev) return [...history];
   const deduped = history.filter((item) => !sameRefIdentity(item.reference, prev.reference));
   return [prev, ...deduped].slice(0, MAX_HISTORY);
-}
-
-export function snapshotItemToMatch(item: SavedPatternSnapshotItem): PatternMatchItem {
-  return {
-    code: item.code,
-    name: item.name,
-    start: item.start,
-    end: item.end,
-    score: item.score,
-    components: item.components,
-    dtwShift: item.dtwShift,
-    dirMismatches: item.dirMismatches,
-    frame: item.frame,
-    bars: [],
-    coreStartIndex: item.coreStartIndex,
-  };
 }
 
 export function visibleMatchesOf(session: SearchSession): { rows: VisibleMatchRow[]; cursorIndex: number } {
@@ -181,128 +178,12 @@ export function visibleMatchesOf(session: SearchSession): { rows: VisibleMatchRo
   return { rows, cursorIndex };
 }
 
-interface PersistedMirror {
-  windows: Record<string, {
-    session: SearchSession | null;
-    history: readonly SearchSession[];
-    nav: SimilarNav;
-  }>;
-}
-
 function cancelInFlight(winId: WindowId): number {
   controllers.get(winId)?.abort();
   controllers.delete(winId);
   const next = (requestSeq.get(winId) ?? 0) + 1;
   requestSeq.set(winId, next);
   return next;
-}
-
-function isValidSearchSession(v: unknown): v is SearchSession {
-  if (!isRecord(v)) return false;
-  if (typeof v.id !== "string" || !isRecord(v.reference)) return false;
-  if (!isRecord(v.reference.frame) || !Array.isArray(v.reference.features) || !Array.isArray(v.reference.bars)) return false;
-  if (typeof v.reference.barCount !== "number" || !Number.isFinite(v.reference.barCount)) return false;
-  if (!isSimilarWindowFilters(v.filters)) return false;
-  if (!Array.isArray(v.matches) || !Array.isArray(v.bookmarks) || !Array.isArray(v.savedExtras)) return false;
-  if (!isRecord(v.extraMeta) || !isRecord(v.scanned)) return false;
-  if (v.sort !== "score" && v.sort !== "recent") return false;
-  if (typeof v.starredOnly !== "boolean" || typeof v.scrollTop !== "number") return false;
-  return true;
-}
-
-function isValidSimilarNav(v: unknown): v is SimilarNav {
-  if (!isRecord(v) || typeof v.kind !== "string") return false;
-  if (v.kind === "ref") return true;
-  if (v.kind === "case") return typeof v.key === "string" && typeof v.cellId === "string";
-  if (v.kind === "free") return typeof v.cellId === "string" && (v.resume === null || (isRecord(v.resume) && (v.resume.kind === "ref" || (v.resume.kind === "case" && typeof v.resume.key === "string"))));
-  return false;
-}
-
-export function parsePersistedMirror(raw: string | null): Record<WindowId, SimilarWindowEntry> {
-  if (!raw) return {};
-  try {
-    const parsed = JSON.parse(raw) as Partial<PersistedMirror>;
-    if (!parsed || typeof parsed !== "object" || !isRecord(parsed.windows)) return {};
-    const result: Record<WindowId, SimilarWindowEntry> = {};
-    for (const [id, entry] of Object.entries(parsed.windows)) {
-      if (!isRecord(entry)) continue;
-      const session = isValidSearchSession(entry.session) ? entry.session : null;
-      const history = Array.isArray(entry.history)
-        ? entry.history.filter(isValidSearchSession).slice(0, MAX_HISTORY)
-        : [];
-      const nav = isValidSimilarNav(entry.nav) ? entry.nav : { kind: "ref" as const };
-      if (session === null && history.length === 0) continue;
-      result[id as WindowId] = {
-        session,
-        history,
-        nav: session ? nav : { kind: "ref" as const },
-        status: "idle",
-        error: null,
-      };
-    }
-    return result;
-  } catch {
-    return {};
-  }
-}
-
-function hydrateFromSessionStorage(): Record<WindowId, SimilarWindowEntry> {
-  if (typeof window === "undefined") return {};
-  try {
-    return parsePersistedMirror(window.sessionStorage.getItem(SESSION_STORAGE_KEY));
-  } catch {
-    return {};
-  }
-}
-
-let pendingMirrorWindows: Record<WindowId, SimilarWindowEntry> | null = null;
-let flushListenerBound = false;
-
-function writeMirrorNow(windows: Record<WindowId, SimilarWindowEntry>): void {
-  if (typeof window === "undefined") return;
-  try {
-    const payload: PersistedMirror = {
-      windows: Object.fromEntries(
-        Object.entries(windows).map(([id, entry]) => [
-          id,
-          {
-            session: entry.session,
-            history: entry.history,
-            nav: entry.nav,
-          },
-        ]),
-      ),
-    };
-    window.sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(payload));
-  } catch {
-    return;
-  }
-}
-
-function flushPendingMirror(): void {
-  if (mirrorTimer !== null) {
-    clearTimeout(mirrorTimer);
-    mirrorTimer = null;
-  }
-  if (pendingMirrorWindows !== null) {
-    const snapshot = pendingMirrorWindows;
-    pendingMirrorWindows = null;
-    writeMirrorNow(snapshot);
-  }
-}
-
-function scheduleMirrorWrite(windows: Record<WindowId, SimilarWindowEntry>): void {
-  if (typeof window === "undefined") return;
-  if (!flushListenerBound) {
-    flushListenerBound = true;
-    window.addEventListener("pagehide", flushPendingMirror);
-    window.addEventListener("beforeunload", flushPendingMirror);
-  }
-  pendingMirrorWindows = windows;
-  if (mirrorTimer !== null) clearTimeout(mirrorTimer);
-  mirrorTimer = setTimeout(() => {
-    flushPendingMirror();
-  }, MIRROR_DEBOUNCE_MS);
 }
 
 export interface SearchBarsOptions {
@@ -341,7 +222,7 @@ interface SimilarStoreState {
     opts?: SearchFeaturesOptions,
   ): Promise<SearchSession | null>;
   loadSavedPattern(winId: WindowId, pattern: SimilarPattern): SearchSession;
-  markSaved(winId: WindowId, libId: string, libName: string, savedLastDay: KstDate | null, savedAt?: number): void;
+  markSaved(winId: WindowId, expectedSessionId: string, libId: string, libName: string, savedLastDay: KstDate | null, savedAt?: number): void;
   detachDeletedLibraryPattern(libId: string): void;
   updateFilters(winId: WindowId, patch: Partial<SimilarWindowFilters>): Promise<SearchSession | null>;
   selectCase(winId: WindowId, key: CaseKey | null, cellId?: WindowId): void;
@@ -353,19 +234,27 @@ interface SimilarStoreState {
   swapWithPreviousHistory(winId: WindowId): SearchSession | null;
   restoreHistoryAt(winId: WindowId, index: number): SearchSession | null;
   setNav(winId: WindowId, nav: SimilarNav): void;
-  markCellFree(cellId: WindowId, prevSymbol?: string): void;
+  markCellFree(cellId: WindowId, prevSymbol?: string, exceptWinId?: WindowId): void;
   dismissFreeBar(winId: WindowId): void;
   setSelectMode(cellId: WindowId, active: boolean): void;
   toggleSelectMode(cellId: WindowId): boolean;
   clearWindow(winId: WindowId): void;
+  switchLayout(layoutId: string): void;
+  reconcileWithLayout(): void;
 }
 
 function entryOf(windows: Record<WindowId, SimilarWindowEntry>, winId: WindowId): SimilarWindowEntry {
   return windows[winId] ?? EMPTY_SIMILAR_ENTRY;
 }
 
-function persistLayoutWindowState(winId: WindowId, ref: SimilarLastRef | null, filters: SimilarWindowFilters): void {
+function persistLayoutWindowState(
+  winId: WindowId,
+  expectedLayoutId: string,
+  ref: SimilarLastRef | null,
+  filters: SimilarWindowFilters,
+): void {
   const layoutState = useLayoutStore.getState();
+  if (layoutState.layout.id !== expectedLayoutId) return;
   const win = layoutState.layout.windows.find((w) => w.id === winId);
   if (!win || win.kind !== "similar") return;
   layoutState.setWindowSimilar(winId, { ...(ref ? { lastRef: ref } : {}), filters });
@@ -396,7 +285,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
       const next = updater(prev);
       if (next === prev) return s;
       const windows = { ...s.windows, [winId]: next };
-      scheduleMirrorWrite(windows);
+      scheduleActiveMirror(windows);
       return { windows };
     });
   };
@@ -410,18 +299,41 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
       res: Awaited<ReturnType<typeof searchSimilarPatterns>>,
     ) => { session: SearchSession; history: readonly SearchSession[]; nav?: SimilarNav },
   ): Promise<SearchSession | null> => {
+    const startedLayoutId = useLayoutStore.getState().layout.id;
     const seq = cancelInFlight(winId);
     const controller = new AbortController();
     controllers.set(winId, controller);
 
     commit(winId, (prev) => ({ ...prev, status: "loading", error: null }));
 
+    const rollbackOptimisticFilters = (prev: SimilarWindowEntry): SimilarWindowEntry => {
+      const baseline = filterRollbackBaseline.get(winId);
+      if (!baseline) return prev;
+      filterRollbackBaseline.delete(winId);
+      if (!prev.session || prev.session.id !== baseline.sessionId) return prev;
+      return {
+        ...prev,
+        session: {
+          ...prev.session,
+          filters: baseline.filters,
+          dirty: baseline.dirty,
+        },
+      };
+    };
+
     try {
       const res = await searchSimilarPatterns(
         { ref: referenceInput, filters, session: winId },
         controller.signal,
       );
-      if (controller.signal.aborted || requestSeq.get(winId) !== seq) return null;
+      if (
+        controller.signal.aborted ||
+        requestSeq.get(winId) !== seq ||
+        useLayoutStore.getState().layout.id !== startedLayoutId
+      ) {
+        return null;
+      }
+      filterRollbackBaseline.delete(winId);
       let created: SearchSession | null = null;
       commit(winId, (prev) => {
         const { session, history, nav } = onResult(prev, res);
@@ -438,16 +350,22 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
         res.reference.code && res.reference.start && res.reference.end
           ? { code: res.reference.code, start: res.reference.start, end: res.reference.end }
           : null;
-      persistLayoutWindowState(winId, lastRef, filters);
+      persistLayoutWindowState(winId, startedLayoutId, lastRef, filters);
       return created;
     } catch (err) {
-      if (controller.signal.aborted || requestSeq.get(winId) !== seq) return null;
+      if (
+        controller.signal.aborted ||
+        requestSeq.get(winId) !== seq ||
+        useLayoutStore.getState().layout.id !== startedLayoutId
+      ) {
+        return null;
+      }
       if (err instanceof ApiRequestError && err.code === "conflict") {
-        commit(winId, (prev) => ({ ...prev, status: "idle" }));
+        commit(winId, (prev) => ({ ...rollbackOptimisticFilters(prev), status: "idle" }));
         return null;
       }
       const message = err instanceof Error ? err.message : "유사 패턴을 찾지 못했습니다";
-      commit(winId, (prev) => ({ ...prev, status: "error", error: message }));
+      commit(winId, (prev) => ({ ...rollbackOptimisticFilters(prev), status: "error", error: message }));
       return null;
     } finally {
       if (controllers.get(winId) === controller) controllers.delete(winId);
@@ -455,7 +373,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
   };
 
   return {
-    windows: hydrateFromSessionStorage(),
+    windows: hydrateFromSessionStorage(activeMirrorLayoutId),
     selectModeByCell: {},
 
     searchByBars: async (winId, ref, opts = {}) => {
@@ -474,7 +392,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
           const session: SearchSession = {
             id: refine && prior ? prior.id : nextSessionId(),
             reference: res.reference,
-            market: prior?.market ?? null,
+            market: refine && prior && prior.reference.code === res.reference.code ? prior.market : null,
             filters,
             matches: res.matches,
             scanned: res.scanned,
@@ -635,13 +553,13 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
         pattern.ref.code && pattern.ref.start && pattern.ref.end
           ? { code: pattern.ref.code, start: pattern.ref.start, end: pattern.ref.end }
           : null;
-      persistLayoutWindowState(winId, lastRef, pattern.filters);
+      persistLayoutWindowState(winId, useLayoutStore.getState().layout.id, lastRef, pattern.filters);
       return session;
     },
 
-    markSaved: (winId, libId, libName, savedLastDay, savedAt) => {
+    markSaved: (winId, expectedSessionId, libId, libName, savedLastDay, savedAt) => {
       commit(winId, (prev) => {
-        if (!prev.session) return prev;
+        if (!prev.session || prev.session.id !== expectedSessionId) return prev;
         const nextSnapshotOf = prev.session.snapshotOf
           ? {
               id: libId,
@@ -682,7 +600,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
           changed = true;
         }
         if (!changed) return s;
-        scheduleMirrorWrite(nextWindows);
+        scheduleActiveMirror(nextWindows);
         return { windows: nextWindows };
       });
     },
@@ -691,6 +609,14 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
       const entry = entryOf(get().windows, winId);
       const session = entry.session;
       if (!session) return null;
+      const existingBaseline = filterRollbackBaseline.get(winId);
+      if (!existingBaseline || existingBaseline.sessionId !== session.id) {
+        filterRollbackBaseline.set(winId, {
+          sessionId: session.id,
+          filters: session.filters,
+          dirty: session.dirty,
+        });
+      }
       const nextFilters: SimilarWindowFilters = { ...session.filters, ...patch };
       commit(winId, (prev) => {
         if (!prev.session) return prev;
@@ -704,7 +630,11 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
         };
       });
       const ref = session.reference;
-      if (session.libId !== null || !ref.code || !ref.start || !ref.end) {
+      if (session.libId !== null || session.snapshotOf !== null || !ref.code || !ref.start || !ref.end) {
+        const preservedSnapshot =
+          session.snapshotOf !== null || session.savedExtras.length > 0 || session.bookmarks.length > 0
+            ? snapshotItemsFromSession(session)
+            : undefined;
         return get().searchByFeatures(
           winId,
           {
@@ -718,21 +648,43 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
             previewBars: ref.bars,
             coreStartIndex: ref.coreStartIndex,
           },
-          { filters: nextFilters, refine: true },
+          {
+            filters: nextFilters,
+            refine: true,
+            savedBookmarks: session.bookmarks,
+            savedSnapshot: preservedSnapshot,
+          },
         );
       }
       return get().searchByBars(winId, { code: ref.code, start: ref.start, end: ref.end }, { filters: nextFilters, refine: true, keepBookmarks: true });
     },
 
     selectCase: (winId, key, cellId) => {
-      commit(winId, (prev) => {
-        if (!prev.session) return prev;
+      set((s) => {
+        const prev = entryOf(s.windows, winId);
+        if (!prev.session) return s;
         const nav: SimilarNav = key === null ? { kind: "ref" } : cellId ? { kind: "case", key, cellId } : prev.nav;
-        return {
-          ...prev,
-          session: { ...prev.session, cursorKey: key },
-          nav,
+        const nextWindows: Record<WindowId, SimilarWindowEntry> = {
+          ...s.windows,
+          [winId]: {
+            ...prev,
+            session: { ...prev.session, cursorKey: key },
+            nav,
+          },
         };
+        if (cellId) {
+          for (const [otherId, otherEntry] of Object.entries(s.windows) as [WindowId, SimilarWindowEntry][]) {
+            if (otherId === winId || !otherEntry.session) continue;
+            if (otherEntry.nav.kind === "case" && otherEntry.nav.cellId === cellId) {
+              nextWindows[otherId] = {
+                ...otherEntry,
+                nav: { kind: "free", resume: { kind: "case", key: otherEntry.nav.key }, cellId },
+              };
+            }
+          }
+        }
+        scheduleActiveMirror(nextWindows);
+        return { windows: nextWindows };
       });
     },
 
@@ -839,12 +791,12 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
       commit(winId, (prev) => ({ ...prev, nav }));
     },
 
-    markCellFree: (cellId, prevSymbol) => {
+    markCellFree: (cellId, prevSymbol, exceptWinId) => {
       set((s) => {
         let changed = false;
         const nextWindows: Record<WindowId, SimilarWindowEntry> = { ...s.windows };
         for (const [id, entry] of Object.entries(s.windows) as [WindowId, SimilarWindowEntry][]) {
-          if (!entry.session) continue;
+          if (id === exceptWinId || !entry.session) continue;
           if (entry.nav.kind === "case" && entry.nav.cellId === cellId) {
             nextWindows[id] = {
               ...entry,
@@ -872,7 +824,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
           }
         }
         if (!changed) return s;
-        scheduleMirrorWrite(nextWindows);
+        scheduleActiveMirror(nextWindows);
         return { windows: nextWindows };
       });
     },
@@ -899,12 +851,13 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
 
     clearWindow: (winId) => {
       cancelInFlight(winId);
+      filterRollbackBaseline.delete(winId);
       set((s) => {
         const hadWindow = winId in s.windows;
         const windows = hadWindow ? { ...s.windows } : s.windows;
         if (hadWindow) {
           delete windows[winId];
-          scheduleMirrorWrite(windows);
+          scheduleActiveMirror(windows);
         }
         const layout = useLayoutStore.getState().layout;
         const remainingSimilars = layout.windows.filter((w) => w.kind === "similar" && w.id !== winId);
@@ -928,7 +881,77 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
         };
       });
     },
+
+    switchLayout: (layoutId) => {
+      flushPendingMirror();
+      for (const id of [...controllers.keys()]) {
+        cancelInFlight(id);
+      }
+      for (const id of Object.keys(get().windows) as WindowId[]) {
+        cancelInFlight(id);
+      }
+      filterRollbackBaseline.clear();
+      activeMirrorLayoutId = layoutId;
+      const hydrated = hydrateFromSessionStorage(layoutId);
+      const validIds = new Set(
+        useLayoutStore.getState().layout.windows.filter((w) => w.kind === "similar").map((w) => w.id),
+      );
+      const filtered: Record<WindowId, SimilarWindowEntry> = {};
+      for (const [id, entry] of Object.entries(hydrated) as [WindowId, SimilarWindowEntry][]) {
+        if (validIds.size === 0 || validIds.has(id)) {
+          filtered[id] = entry;
+        }
+      }
+      set({ windows: filtered, selectModeByCell: {} });
+    },
+
+    reconcileWithLayout: () => {
+      const layout = useLayoutStore.getState().layout;
+      const liveSimilars = layout.windows.filter((w) => w.kind === "similar");
+      set((s) => {
+        let selectChanged = false;
+        const nextSelect: Record<WindowId, boolean> = { ...s.selectModeByCell };
+        for (const [cellId, active] of Object.entries(nextSelect) as [WindowId, boolean][]) {
+          if (!active) continue;
+          const chart = layout.windows.find((w) => w.id === cellId && w.kind === "chart");
+          const hasLink =
+            chart !== undefined &&
+            liveSimilars.some((sim) => (chart.link !== null && sim.link === chart.link) || sim.link === null);
+          if (!hasLink) {
+            nextSelect[cellId] = false;
+            selectChanged = true;
+          }
+        }
+        if (!selectChanged) return s;
+        return { selectModeByCell: nextSelect };
+      });
+    },
   };
+});
+
+let lastObservedLayoutId = useLayoutStore.getState().layout.id;
+let lastObservedSimilarIds = new Set(
+  useLayoutStore.getState().layout.windows.filter((w) => w.kind === "similar").map((w) => w.id),
+);
+useLayoutStore.subscribe((state) => {
+  if (state.layout.id !== lastObservedLayoutId) {
+    lastObservedLayoutId = state.layout.id;
+    lastObservedSimilarIds = new Set(
+      state.layout.windows.filter((w) => w.kind === "similar").map((w) => w.id),
+    );
+    useSimilarStore.getState().switchLayout(state.layout.id);
+    return;
+  }
+  const nextSimilarIds = new Set(
+    state.layout.windows.filter((w) => w.kind === "similar").map((w) => w.id),
+  );
+  for (const prevId of lastObservedSimilarIds) {
+    if (!nextSimilarIds.has(prevId)) {
+      useSimilarStore.getState().clearWindow(prevId);
+    }
+  }
+  lastObservedSimilarIds = nextSimilarIds;
+  useSimilarStore.getState().reconcileWithLayout();
 });
 
 export function useSimilarEntry(winId: WindowId): SimilarWindowEntry {

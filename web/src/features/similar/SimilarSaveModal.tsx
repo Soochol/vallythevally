@@ -19,6 +19,7 @@ import {
 } from "./libraryStore";
 import { MiniCandles } from "./MiniCandles";
 import "./similar.css";
+import "./similarLibrary.css";
 
 interface SimilarSaveModalProps {
   open: boolean;
@@ -146,7 +147,7 @@ export function SimilarSaveModal({ open, winId, session, onClose }: SimilarSaveM
         tags: finalTags,
         target,
       });
-      useSimilarStore.getState().markSaved(winId, saved.id, saved.name, saved.savedLastDay, saved.updatedAt);
+      useSimilarStore.getState().markSaved(winId, session.id, saved.id, saved.name, saved.savedLastDay, saved.updatedAt);
       const where = target === "account" ? "계정 동기화" : "이 브라우저 저장";
       useSelectionStore.getState().showToast(`‘${saved.name}’ 저장했어요 · ${where}`);
       onClose();
