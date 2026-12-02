@@ -317,7 +317,7 @@ type TradeTapeKey = (String, crate::intraday_feed::TradesQuery);
 pub struct OperatorReads {
     trade_tapes: std::sync::Mutex<HashMap<TradeTapeKey, (domain::KstTime, crate::api::TradeTape)>>,
     source: std::sync::Arc<dyn crate::market_source::MarketSource>,
-    rest: Option<crate::kiwoom::rest::KiwoomRest>,
+    themes_from: Option<std::sync::Arc<dyn crate::kiwoom_themes::ThemePages>>,
     overview: Option<std::sync::Arc<dyn crate::market_source::OverviewSource>>,
     partial_quotes: crate::quotes::PartialQuotes,
     bars: std::sync::Arc<BarService>,
@@ -337,29 +337,29 @@ pub struct MarketReads {
 pub enum OperatorMarket {
     Kiwoom(KiwoomRest),
     Source(std::sync::Arc<dyn crate::market_source::MarketSource>),
-    Sources { market: std::sync::Arc<dyn crate::market_source::MarketSource>, overview: std::sync::Arc<dyn crate::market_source::OverviewSource> },
+    Sources { market: std::sync::Arc<dyn crate::market_source::MarketSource>, overview: std::sync::Arc<dyn crate::market_source::OverviewSource>, themes: Option<std::sync::Arc<dyn crate::kiwoom_themes::ThemePages>> },
     SnapshotOnly,
 }
 
 impl MarketReads {
-    pub fn new(market: OperatorMarket, shared: std::sync::Arc<SharedData>, symbols: std::sync::Arc<crate::symbols::SymbolDirectory>, clock: crate::clock::Clock) -> MarketReads {
+    pub fn new(market: OperatorMarket, shared: std::sync::Arc<SharedData>, symbols: std::sync::Arc<crate::symbols::SymbolDirectory>, clock: crate::clock::Clock, latest_reuse: std::time::Duration) -> MarketReads {
         let partial_quotes = match market {
             OperatorMarket::SnapshotOnly => crate::quotes::PartialQuotes::SnapshotOnly,
             _ => crate::quotes::PartialQuotes::WhenAnyFound,
         };
-        let (source, rest, overview): (std::sync::Arc<dyn crate::market_source::MarketSource>, _, _) = match market {
+        let (source, themes_from, overview): (std::sync::Arc<dyn crate::market_source::MarketSource>, Option<std::sync::Arc<dyn crate::kiwoom_themes::ThemePages>>, _) = match market {
             OperatorMarket::Kiwoom(rest) => {
                 let overview: std::sync::Arc<dyn crate::market_source::OverviewSource> = std::sync::Arc::new(crate::market_overview::KiwoomOverview::new(crate::market_source::KiwoomHandle::connected(rest.clone())));
-                (rest.clone().into(), Some(rest), Some(overview))
+                (rest.clone().into(), Some(std::sync::Arc::new(rest)), Some(overview))
             }
             OperatorMarket::Source(source) => (source, None, None),
-            OperatorMarket::Sources { market, overview } => (market, None, Some(overview)),
+            OperatorMarket::Sources { market, overview, themes } => (market, themes, Some(overview)),
             OperatorMarket::SnapshotOnly => (std::sync::Arc::new(NoBroker) as std::sync::Arc<dyn crate::market_source::MarketSource>, None, None),
         };
         let collected_first: std::sync::Arc<dyn crate::market_source::MarketSource> = std::sync::Arc::new(CollectedFirst::new(source.clone(), shared.clone(), clock.clone()));
-        let bars = std::sync::Arc::new(BarService::new(collected_first, symbols.clone(), clock.clone()));
+        let bars = std::sync::Arc::new(BarService::new(collected_first, symbols.clone(), clock.clone()).reusing_latest_for(latest_reuse));
         let quotes = crate::heatmap_board::QuoteCache::with_generation(crate::market_source::SourceGeneration::default());
-        MarketReads { operator: OperatorReads { trade_tapes: std::sync::Mutex::new(HashMap::new()), source, rest, overview, partial_quotes, bars, quotes, themes: crate::kiwoom_themes::ThemeCache::default(), shared, symbols, clock } }
+        MarketReads { operator: OperatorReads { trade_tapes: std::sync::Mutex::new(HashMap::new()), source, themes_from, overview, partial_quotes, bars, quotes, themes: crate::kiwoom_themes::ThemeCache::default(), shared, symbols, clock } }
     }
 
     pub fn bars(&self) -> std::sync::Arc<BarService> {
@@ -433,18 +433,18 @@ impl OperatorReads {
     }
 
     pub async fn theme_list(&self, query: &HashMap<String, String>) -> Result<crate::kiwoom_themes::KiwoomThemeList, ApiFailure> {
-        let rest = self.rest.as_ref().ok_or_else(|| not_prepared("키움 테마는 운영자 키움 키가 있어야 받습니다"))?;
-        crate::kiwoom_themes::theme_list(rest, &self.themes, self.clock.now(), crate::kiwoom_themes::parse_list_query(query)?).await
+        let pages = self.themes_from.as_ref().ok_or_else(|| not_prepared("키움 테마는 운영자 키움 키가 있어야 받습니다"))?;
+        pages.list(&self.themes, self.clock.now(), crate::kiwoom_themes::parse_list_query(query)?).await
     }
 
     pub async fn theme_members(&self, code: &str, query: &HashMap<String, String>) -> Result<crate::kiwoom_themes::KiwoomThemeMembers, ApiFailure> {
         let members = crate::kiwoom_themes::parse_members_query(code, query)?;
-        let rest = self.rest.as_ref().ok_or_else(|| not_prepared("키움 테마는 운영자 키움 키가 있어야 받습니다"))?;
-        let listed = crate::kiwoom_themes::theme_list(rest, &self.themes, self.clock.now(), members.list()).await?;
+        let pages = self.themes_from.as_ref().ok_or_else(|| not_prepared("키움 테마는 운영자 키움 키가 있어야 받습니다"))?;
+        let listed = pages.list(&self.themes, self.clock.now(), members.list()).await?;
         if !listed.themes.iter().any(|theme| theme.code == members.code()) {
             return Err(ApiFailure::new(crate::api::ApiErrorCode::NotFound, format!("지금 테마 목록에 없는 테마입니다: {code}")));
         }
-        crate::kiwoom_themes::theme_members(rest, &self.themes, self.clock.now(), &members).await
+        pages.members(&self.themes, self.clock.now(), &members).await
     }
 }
 

@@ -41,6 +41,7 @@ pub struct ReadsConfig {
     pub hoga_dir: Option<PathBuf>,
     pub archive_dir: Option<PathBuf>,
     pub query: Option<QuerySettings>,
+    pub latest_reuse: Duration,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -176,9 +177,9 @@ impl Reads {
             (Some(folders), Some(screener)) => Some(Arc::new(EtfReads { etf: EtfBook::default(), screener: screener.clone(), symbols: symbols.clone(), folders: folders.clone() })),
             _ => None,
         };
-        let market = market.map(|market| Arc::new(MarketReads::new(market, shared.clone(), symbols.clone(), clock.clone())));
+        let market = market.map(|market| Arc::new(MarketReads::new(market, shared.clone(), symbols.clone(), clock.clone(), config.latest_reuse)));
         let query = config.query.clone().map(|settings| Arc::new(QueryForward::new(settings, clock.clone())));
-        let quotes = market.clone().unwrap_or_else(|| Arc::new(MarketReads::new(OperatorMarket::SnapshotOnly, shared.clone(), symbols.clone(), clock.clone())));
+        let quotes = market.clone().unwrap_or_else(|| Arc::new(MarketReads::new(OperatorMarket::SnapshotOnly, shared.clone(), symbols.clone(), clock.clone(), config.latest_reuse)));
         let paths = CollectorPaths::new(config.hoga_dir.clone(), Some(config.shared_dir.clone())).with_archive(config.archive_dir.clone());
         let collected = Arc::new(CollectedReads::new(paths, market.as_deref(), shared.clone(), symbols.clone(), screener.clone(), clock.clone()));
         let overview = MarketOverview::default();

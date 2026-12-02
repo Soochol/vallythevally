@@ -168,6 +168,7 @@ impl Settings {
                             Some(shared_reads::QuerySettings { socket: absolute("TIKK_API_QUERY_SOCKET", socket)?, per_second, burst })
                         }
                     },
+                    latest_reuse: std::time::Duration::ZERO,
                 })
             }
         };

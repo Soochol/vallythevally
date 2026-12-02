@@ -16,7 +16,8 @@ use crate::bars::BarError;
 use crate::http::{ApiFailure, AppState, Lookup, venue_param};
 use crate::kiwoom::api::{MarketRequest, THEME_PERIOD_DAYS, ThemeGroups, ThemeMembers};
 use crate::kiwoom::market_source::KiwoomPages;
-use crate::kiwoom::rest::{KiwoomRest, MergeScope, Priority};
+use crate::kiwoom::rest::{MergeScope, Priority};
+use futures::future::BoxFuture;
 use crate::market_source::{Cursor, SourceError};
 use crate::kiwoom::wire::{LimitMove, ThemeGroupsResponse, ThemeMembersResponse};
 
@@ -247,7 +248,22 @@ pub fn parse_members_query(code: &str, q: &HashMap<String, String>) -> Result<Th
     Ok(ThemeMembersQuery { list, code: code.trim().to_owned(), request })
 }
 
-pub async fn theme_list(rest: &KiwoomRest, cache: &ThemeCache, now: KstTime, query: ThemeListQuery) -> Result<KiwoomThemeList, ApiFailure> {
+pub trait ThemePages: Send + Sync {
+    fn list<'a>(&'a self, cache: &'a ThemeCache, now: KstTime, query: ThemeListQuery) -> BoxFuture<'a, Result<KiwoomThemeList, ApiFailure>>;
+    fn members<'a>(&'a self, cache: &'a ThemeCache, now: KstTime, query: &'a ThemeMembersQuery) -> BoxFuture<'a, Result<KiwoomThemeMembers, ApiFailure>>;
+}
+
+impl<P: KiwoomPages + 'static> ThemePages for P {
+    fn list<'a>(&'a self, cache: &'a ThemeCache, now: KstTime, query: ThemeListQuery) -> BoxFuture<'a, Result<KiwoomThemeList, ApiFailure>> {
+        Box::pin(theme_list(self, cache, now, query))
+    }
+
+    fn members<'a>(&'a self, cache: &'a ThemeCache, now: KstTime, query: &'a ThemeMembersQuery) -> BoxFuture<'a, Result<KiwoomThemeMembers, ApiFailure>> {
+        Box::pin(theme_members(self, cache, now, query))
+    }
+}
+
+pub async fn theme_list<P: KiwoomPages>(rest: &P, cache: &ThemeCache, now: KstTime, query: ThemeListQuery) -> Result<KiwoomThemeList, ApiFailure> {
     let ThemeListQuery { days, venue } = query;
     let key = (String::new(), days, venue);
     if let Some(hit) = fresh(&cache.lists, &key, now) {
@@ -262,7 +278,7 @@ async fn members(State(st): State<Arc<AppState>>, Extension(cache): Extension<Ar
     theme_members(&st.rest, &cache, st.clock.now(), &parse_members_query(&code, &q)?).await.map(Json)
 }
 
-pub async fn theme_members(rest: &KiwoomRest, cache: &ThemeCache, now: KstTime, query: &ThemeMembersQuery) -> Result<KiwoomThemeMembers, ApiFailure> {
+pub async fn theme_members<P: KiwoomPages>(rest: &P, cache: &ThemeCache, now: KstTime, query: &ThemeMembersQuery) -> Result<KiwoomThemeMembers, ApiFailure> {
     let ThemeListQuery { days, venue } = query.list;
     let code = query.code.clone();
     let key = (code.clone(), days, venue);

@@ -31,6 +31,7 @@ const TOKEN_FILE_POLL: Duration = Duration::from_secs(1);
 const STATS_EVERY: Duration = Duration::from_secs(60);
 const SHARED_POLL: Duration = Duration::from_secs(1);
 const SNAPSHOT_STALE_LIMIT: Duration = Duration::from_secs(120);
+const LATEST_REUSE: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone)]
 pub struct Answer {
@@ -46,8 +47,8 @@ struct Answering {
 
 impl Answering {
     fn start(answer: &Answer, pool: &Arc<RestPool>, shared_dir: &Path, clock: &Clock) -> Result<Answering, String> {
-        let config = ReadsConfig { shared_dir: shared_dir.to_owned(), poll: SHARED_POLL, financial_db: None, screener_db: None, snapshot_stale_limit: SNAPSHOT_STALE_LIMIT, etf: None, hoga_dir: answer.hoga_dir.clone(), archive_dir: None, query: None };
-        let market = OperatorMarket::Sources { market: Arc::new(PooledSource::new(pool.clone())), overview: Arc::new(KiwoomOverview::new(pool.clone())) };
+        let config = ReadsConfig { shared_dir: shared_dir.to_owned(), poll: SHARED_POLL, financial_db: None, screener_db: None, snapshot_stale_limit: SNAPSHOT_STALE_LIMIT, etf: None, hoga_dir: answer.hoga_dir.clone(), archive_dir: None, query: None, latest_reuse: LATEST_REUSE };
+        let market = OperatorMarket::Sources { market: Arc::new(PooledSource::new(pool.clone())), overview: Arc::new(KiwoomOverview::new(pool.clone())), themes: Some(Arc::new(pool.clone())) };
         let reads = Reads::with_market(&config, clock.clone(), Some(market)).map_err(|error| error.to_string())?;
         let socket = StatusSocket::bind(&answer.socket).map_err(|error| format!("조회 소켓 {}을 열지 못했습니다: {error}", answer.socket.display()))?;
         let (listener, socket, lock) = socket.into_parts();
@@ -405,7 +406,8 @@ mod tests {
     impl Transport for Charts {
         fn send(&self, request: HttpRequest) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
             self.0.lock().unwrap().push(request.api_id.as_str().to_owned());
-            let path = format!("{}/../server/tests/fixtures/kiwoom/ka10081_005930_AL.json", env!("CARGO_MANIFEST_DIR"));
+            let fixture = if request.api_id.as_str() == "ka90001" { "ka90001_synthetic" } else { "ka10081_005930_AL" };
+            let path = format!("{}/../server/tests/fixtures/kiwoom/{fixture}.json", env!("CARGO_MANIFEST_DIR"));
             let mut body: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
             let fields = body.as_object_mut().unwrap();
             fields.remove("_headers");
@@ -460,6 +462,8 @@ mod tests {
             assert_eq!(ask.await.unwrap(), 200);
         }
         assert_eq!(*transport.0.lock().unwrap(), ["ka10081"], "같은 시리즈 100건이 키움 조회 한 번을 같이 쓴다");
+        assert_eq!(get(&socket, "/api/kiwoom-themes?days=1").await, 200, "키움 테마도 풀이 답한다");
+        assert_eq!(transport.0.lock().unwrap().last().map(String::as_str), Some("ka90001"));
         stop.send(true).unwrap();
         child.await.unwrap();
         assert!(!socket.exists(), "자식이 끝나면 소켓 파일을 지운다");

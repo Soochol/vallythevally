@@ -28,7 +28,7 @@ struct Harness {
 }
 
 fn config(dir: &Path) -> ReadsConfig {
-    ReadsConfig { shared_dir: dir.to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: None, snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None, query: None }
+    ReadsConfig { shared_dir: dir.to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: None, snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None, query: None, latest_reuse: Duration::ZERO }
 }
 
 fn clock() -> Clock {
@@ -1043,7 +1043,7 @@ impl server::market_source::OverviewSource for FakeOverview {
 
 fn with_overview(overview: Arc<FakeOverview>) -> Harness {
     let dir = work_dir();
-    let market = server::shared_reads::OperatorMarket::Sources { market: FakeBroker::with(Vec::new()), overview };
+    let market = server::shared_reads::OperatorMarket::Sources { market: FakeBroker::with(Vec::new()), overview, themes: None };
     let reads = Reads::with_market(&config(dir.path()), clock(), Some(market)).unwrap();
     let app = reads.router(None);
     Harness { reads, app, dir }
