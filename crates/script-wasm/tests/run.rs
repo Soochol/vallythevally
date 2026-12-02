@@ -55,3 +55,18 @@ fn a_bar_overlapping_a_vi_interval_takes_no_fill() {
     let crooked = run(source, &[], &Columns { codes: &codes, offsets: &[0, 5], t: &t, open: &close, high: &close, low: &close, close: &close, volume: &close, vi_offsets: &[0, 3], vi: &[1.0, 2.0, 3.0] });
     assert_eq!(crooked["kind"], "failed");
 }
+
+#[test]
+fn a_long_ghost_curve_is_thinned_on_the_same_bars_as_the_equity_curve() {
+    let codes = vec!["000010".to_string()];
+    let t: Vec<f64> = (0..4_500).map(|i| BASE + f64::from(i) * 60.0).collect();
+    let close: Vec<f64> = (0..4_500).map(|i| 100.0 + f64::from(i % 37) - f64::from(i % 11)).collect();
+    let offsets = [0, 4_500];
+    let source = "strategy(\"분\", period=\"1m\", capital=1000000)\nbuy(when=close > shift(close, 1), max_positions=1)\nsell(when=close < shift(close, 1))\n";
+    let out = run(source, &[], &columns(&codes, &offsets, &t, &close));
+    assert_eq!(out["kind"], "done", "{out}");
+    let dates = |key: &str| out["result"][key].as_array().unwrap().iter().map(|p| p["date"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let equity = dates("equity");
+    assert!(equity.len() <= 2_000, "{}", equity.len());
+    assert_eq!(dates("ghost"), equity);
+}

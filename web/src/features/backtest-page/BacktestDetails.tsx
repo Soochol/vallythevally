@@ -1,86 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { fetchBacktestTrace } from "../../api/backtest";
-import type { BacktestMonth } from "../../api/generated/BacktestMonth";
 import type { BacktestParamValue } from "../../api/generated/BacktestParamValue";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import type { BacktestTrace } from "../../api/generated/BacktestTrace";
 import type { BacktestTrade } from "../../api/generated/BacktestTrade";
 import { ApiRequestError } from "../../api/http";
 import { useLinkSymbol, useSendSymbol } from "../pages/sendSymbol";
+import { inMonth } from "./curves";
 import { TraceChart } from "./TraceChart";
 
 export const TRADES_PER_PAGE = 50;
-
-const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
-
-const pct = (value: number | null | undefined, digits = 1) => (value === null || value === undefined || !Number.isFinite(value) ? "—" : `${(value * 100).toFixed(digits)}%`);
-
-function level(value: number): number {
-  const size = Math.abs(value);
-  if (size < 0.005) return 0;
-  if (size < 0.02) return 1;
-  if (size < 0.05) return 2;
-  if (size < 0.1) return 3;
-  return 4;
-}
-
-function MonthCell({ value }: { value: number | undefined }) {
-  if (value === undefined) return <td className="bt-month" data-empty="" />;
-  return (
-    <td className="bt-month bt-num" data-dir={value > 0 ? "up" : value < 0 ? "down" : undefined} data-level={level(value)} data-value={value}>
-      {pct(value)}
-    </td>
-  );
-}
-
-export function MonthlyTable({ months }: { months: BacktestMonth[] }) {
-  const years = useMemo(() => {
-    const byYear = new Map<number, Map<number, number>>();
-    for (const m of months) {
-      const row = byYear.get(m.year) ?? new Map<number, number>();
-      row.set(m.month, m.value);
-      byYear.set(m.year, row);
-    }
-    return [...byYear.entries()].sort((a, b) => b[0] - a[0]);
-  }, [months]);
-  if (years.length === 0) return null;
-  return (
-    <section className="bt-section" aria-label="월별 수익률">
-      <h2 className="bt-section-title">월별 수익률</h2>
-      <div className="bt-scroll">
-        <table className="bt-months">
-          <thead>
-            <tr>
-              <th scope="col">년</th>
-              {MONTHS.map((m) => (
-                <th key={m} scope="col">
-                  {m}월
-                </th>
-              ))}
-              <th scope="col">연간</th>
-            </tr>
-          </thead>
-          <tbody>
-            {years.map(([year, row]) => {
-              const total = [...row.values()].reduce((acc, v) => acc * (1 + v), 1) - 1;
-              return (
-                <tr key={year} data-year={year}>
-                  <th scope="row" className="bt-num">
-                    {year}
-                  </th>
-                  {MONTHS.map((m) => (
-                    <MonthCell key={m} value={row.get(m)} />
-                  ))}
-                  <MonthCell value={total} />
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  );
-}
 
 const REASON: Record<NonNullable<BacktestTrade["reason"]>, string> = {
   signal: "신호",
@@ -95,17 +24,29 @@ const price = (value: number | null) => (value === null ? "—" : Math.round(val
 
 const tradeKey = (t: BacktestTrade) => `${t.code}|${t.entryDate}`;
 
-export function TradesTable({ result, selected, onSelect }: { result: BacktestResult; selected: BacktestTrade | null; onSelect: (trade: BacktestTrade) => void }) {
+export function TradesTable({ result, selected, onSelect, month, onClearMonth }: { result: BacktestResult; selected: BacktestTrade | null; onSelect: (trade: BacktestTrade) => void; month: string | null; onClearMonth: () => void }) {
   const [page, setPage] = useState(0);
-  const pages = Math.max(1, Math.ceil(result.trades.length / TRADES_PER_PAGE));
-  useEffect(() => setPage(0), [result]);
-  const shown = result.trades.slice(page * TRADES_PER_PAGE, (page + 1) * TRADES_PER_PAGE);
+  const listed = useMemo(() => result.trades.filter((t) => inMonth(t, month)), [result.trades, month]);
+  const pages = Math.max(1, Math.ceil(listed.length / TRADES_PER_PAGE));
+  useEffect(() => setPage(0), [result, month]);
+  const shown = listed.slice(page * TRADES_PER_PAGE, (page + 1) * TRADES_PER_PAGE);
   if (result.trades.length === 0) return <p className="bt-muted">거래가 없습니다.</p>;
   return (
     <section className="bt-section" aria-label="거래 내역">
       <h2 className="bt-section-title">
         거래 내역 <span className="bt-muted bt-num">{result.tradeCount > result.trades.length ? `최근 ${result.trades.length.toLocaleString("ko-KR")}건 / 전체 ${result.tradeCount.toLocaleString("ko-KR")}건` : `${result.tradeCount.toLocaleString("ko-KR")}건`}</span>
       </h2>
+      {month !== null && (
+        <p className="bt-filter-row">
+          <span className="bt-num">
+            {result.tradeCount > result.trades.length ? `불러온 최근 ${result.trades.length.toLocaleString("ko-KR")}건 가운데 ` : ""}
+            {month}에 진입하거나 청산한 거래 {listed.length.toLocaleString("ko-KR")}건
+          </span>
+          <button type="button" className="bt-tool" onClick={onClearMonth}>
+            {month} 거르기 풀기
+          </button>
+        </p>
+      )}
       <div className="bt-scroll">
         <table className="bt-trades">
           <thead>

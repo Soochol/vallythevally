@@ -7,13 +7,16 @@ import type { ScriptAnalysis, ScriptEntry } from "../../wasm/script/script";
 import { highlightLine, locate, periodIn, PERIODS, setParamValue, setPeriod, type Located, type PeriodCode } from "./codeText";
 import { accept, caretPosition, nameAt, prefixAt } from "./completion";
 import { useLanguageService, type LanguageService } from "./languageService";
-import { MonthlyTable, TracePanel, TradesTable, useTradeSelection } from "./BacktestDetails";
+import { TracePanel, TradesTable, useTradeSelection } from "./BacktestDetails";
+import { ALL, curvesOf, focusFits, inMonth, monthOf, type Focus } from "./curves";
+import { EquityChart } from "./EquityChart";
+import { MonthlyHeatmap } from "./MonthlyHeatmap";
 import { claimIncoming } from "./fromScreen";
 import { readDraft, writeDraft } from "./draft";
 import { SpeechPanel } from "./SpeechPanel";
 import { StrategyDrawer } from "./StrategyDrawer";
 import { SweepPanel } from "./SweepPanel";
-import { alignEquity, indexedByDate, kpis, metricRows, type Pinned } from "./compare";
+import { kpis, metricRows, type Pinned } from "./compare";
 import { versus } from "./benchmark";
 import type { BacktestBenchmark } from "../../api/generated/BacktestBenchmark";
 import { nameOf } from "./drawer";
@@ -22,10 +25,9 @@ import { MinutePanel } from "./minute/MinutePanel";
 import { kstToday, parseCodes, planMinute } from "./minute/limits";
 import { useMinuteRun } from "./minute/useMinuteRun";
 import { CheckList, MetricSheet, ModeSwitch, Splitter, TabBar, TabPanel, ViewSwitch } from "./Workbench";
-import { BADGE_LABEL, checksOf, illusionGap, isModeToggle, PARAMS_IN_STRIP, WIDE_MIN, readLayout, resultTabs, editorTabAfter, writeLayout, type EditorTab, type Layout, type NarrowView, type ResultTab } from "./workbench";
+import { BADGE_LABEL, checksOf, isModeToggle, PARAMS_IN_STRIP, WIDE_MIN, readLayout, resultTabs, editorTabAfter, writeLayout, type EditorTab, type Layout, type NarrowView, type ResultTab } from "./workbench";
 import "./backtestPage.css";
 
-const percent = (value: number | null | undefined, digits = 1) => (value === null || value === undefined || !Number.isFinite(value) ? "—" : `${(value * 100).toFixed(digits)}%`);
 
 const CATEGORY_LABEL: Record<BacktestDiagnostic["category"], string> = {
   blocked: "막힘",
@@ -315,104 +317,6 @@ function Versus({ benchmark, stale }: { benchmark: BacktestBenchmark; stale: boo
   );
 }
 
-const CHART_W = 1000;
-const EQUITY_H = 220;
-const DRAWDOWN_H = 90;
-
-function polyline(values: Array<number | null>, x: (i: number) => number, y: (v: number) => number): string[] {
-  const runs: string[] = [];
-  let current: string[] = [];
-  values.forEach((v, i) => {
-    if (v === null) {
-      if (current.length > 1) runs.push(current.join(" "));
-      current = [];
-      return;
-    }
-    current.push(`${x(i).toFixed(1)},${y(v).toFixed(1)}`);
-  });
-  if (current.length > 1) runs.push(current.join(" "));
-  return runs;
-}
-
-function onDates(dates: string[], curve: ReadonlyArray<{ date: string; equity: number }>, start: number): { values: Array<number | null>; known: number[] } {
-  const byDate = indexedByDate(curve, start);
-  const values = dates.map((d) => byDate.get(d) ?? null);
-  return { values, known: values.filter((v): v is number => v !== null) };
-}
-
-function EquityChart({ result, pinned }: { result: BacktestResult; pinned: Pinned | null }) {
-  const points = result.equity;
-  if (points.length < 2) return <p className="bt-muted">수익곡선을 그릴 봉이 모자랍니다.</p>;
-  const start = result.metrics.startEquity;
-  const aligned = pinned ? alignEquity(pinned.result, result) : null;
-  const values = aligned ? aligned.b : points.map((p) => (p.equity / start) * 100);
-  const pinValues = aligned ? aligned.a : [];
-  const known = [...values, ...pinValues].filter((v): v is number => v !== null);
-  const count = values.length;
-  const x = (i: number) => (i / Math.max(count - 1, 1)) * CHART_W;
-  const dates = aligned ? aligned.dates : points.map((p) => p.date);
-  const benchmark = result.benchmark;
-  const ghost = onDates(dates, result.ghost, start);
-  const bench = onDates(dates, benchmark?.equity ?? [], start);
-  const lowest = Math.min(100, ...known, ...ghost.known, ...bench.known);
-  const highest = Math.max(100, ...known, ...ghost.known, ...bench.known);
-  const fullSpan = highest - lowest || 1;
-  const yy = (v: number) => EQUITY_H - ((v - lowest) / fullSpan) * EQUITY_H;
-  const lines = polyline(values, x, yy);
-  const pinLines = polyline(pinValues, x, yy);
-  const ghostLines = polyline(ghost.values, x, yy);
-  const benchLines = polyline(bench.values, x, yy);
-  const illusion = illusionGap(result);
-  const dx = (i: number) => (i / (points.length - 1)) * CHART_W;
-  const deepest = Math.max(...points.map((p) => p.drawdown), 0.0001);
-  const dd = points.map((p, i) => `${dx(i).toFixed(1)},${((p.drawdown / deepest) * DRAWDOWN_H).toFixed(1)}`).join(" ");
-  const base = yy(100);
-  const first = aligned ? aligned.dates[0] : points[0]!.date;
-  const last = aligned ? aligned.dates[aligned.dates.length - 1] : points[points.length - 1]!.date;
-  return (
-    <figure className="bt-chart">
-      <figcaption className="bt-chart-caption">
-        <span>수익곡선 (시작 = 100)</span>
-        <span className="bt-legend" aria-label="곡선 범례">
-          <span data-line="b">{pinned ? "B 지금" : "수익곡선"}</span>
-          {pinned && <span data-line="a">A {pinned.name}</span>}
-          {ghostLines.length > 0 && <span data-line="ghost">환상 곡선</span>}
-          {benchmark && benchLines.length > 0 && <span data-line="bench">{benchmark.name}</span>}
-        </span>
-        <span className="bt-num">
-          {first} ~ {last}
-        </span>
-      </figcaption>
-      <svg className="bt-equity" viewBox={`0 0 ${CHART_W} ${EQUITY_H}`} preserveAspectRatio="none" role="img" aria-label="수익곡선" data-points={points.length} data-pinned={pinned ? pinValues.filter((v) => v !== null).length : undefined}>
-        <line x1="0" x2={CHART_W} y1={base} y2={base} className="bt-baseline" />
-        {ghostLines.map((line, i) => (
-          <polyline key={`g${i}`} points={line} className="bt-equity-ghost" vectorEffect="non-scaling-stroke" />
-        ))}
-        {benchLines.map((line, i) => (
-          <polyline key={`bench${i}`} points={line} className="bt-equity-bench" vectorEffect="non-scaling-stroke" />
-        ))}
-        {pinLines.map((line, i) => (
-          <polyline key={`a${i}`} points={line} className="bt-equity-pin" vectorEffect="non-scaling-stroke" />
-        ))}
-        {lines.map((line, i) => (
-          <polyline key={`b${i}`} points={line} className="bt-equity-line" vectorEffect="non-scaling-stroke" />
-        ))}
-      </svg>
-      {illusion !== null && (
-        <p className="bt-muted bt-num" aria-label="환상 곡선과의 차이">
-          비용·체결 제약을 끈 환상 곡선보다 {Math.abs(illusion).toFixed(1)}%p {illusion >= 0 ? "낮습니다" : "높습니다"}
-        </p>
-      )}
-      <figcaption className="bt-chart-caption">
-        <span>낙폭 (MDD {percent(-result.metrics.maxDrawdown)})</span>
-      </figcaption>
-      <svg className="bt-drawdown" viewBox={`0 0 ${CHART_W} ${DRAWDOWN_H}`} preserveAspectRatio="none" role="img" aria-label="낙폭">
-        <polygon points={`0,0 ${dd} ${CHART_W},0`} className="bt-drawdown-area" />
-      </svg>
-    </figure>
-  );
-}
-
 function ComparePanel({ pinned, result, onUnpin }: { pinned: Pinned; result: BacktestResult; onUnpin: () => void }) {
   const rows = metricRows(pinned.result.metrics, result.metrics);
   return (
@@ -550,6 +454,7 @@ export function BacktestPage() {
   const stale = run.phase === "invalid" && run.result !== null;
   const { selected, select } = useTradeSelection(run.result);
   const [pinned, setPinned] = useState<Pinned | null>(null);
+  const [focus, setFocus] = useState<Focus>(ALL);
   const pinnable = run.result !== null && run.resultSource === source;
   const [layout, setLayout] = useState<Layout>(readLayout);
   const [view, setView] = useState<NarrowView>("result");
@@ -587,6 +492,12 @@ export function BacktestPage() {
     { id: "help", label: "도움" },
   ];
   const result = run.result;
+  const curves = useMemo(() => (result ? curvesOf(result, pinned) : null), [result, pinned]);
+  const [fittedFor, setFittedFor] = useState({ result, pinned });
+  if (fittedFor.result !== result || fittedFor.pinned !== pinned) {
+    setFittedFor({ result, pinned });
+    if (result && curves && !focusFits(focus, curves.dates, result.monthly)) setFocus(ALL);
+  }
   return (
     <PageFrame title="백테스트" fullWidth>
       <div className="bt-shell" ref={shell}>
@@ -662,18 +573,18 @@ export function BacktestPage() {
                 <TabBar label="결과 보기" idPrefix="bt-result" tabs={resultTabs(minute)} active={resultTab} onPick={setResultTab} />
                 <div className="bt-result" data-stale={stale ? "" : undefined}>
                   <TabPanel idPrefix="bt-result" id="overview" active={resultTab === "overview"}>
-                    {result ? (
+                    {result && curves ? (
                       <>
                         {pinned && <ComparePanel pinned={pinned} result={result} onUnpin={() => setPinned(null)} />}
-                        <EquityChart result={result} pinned={pinned} />
-                        <MonthlyTable months={result.monthly} />
+                        <EquityChart curves={curves} focus={focus} onFocus={setFocus} />
+                        <MonthlyHeatmap months={result.monthly} dates={curves.dates} focus={focus} onFocus={setFocus} />
                       </>
                     ) : (
                       <Waiting minute={minute} />
                     )}
                   </TabPanel>
                   <TabPanel idPrefix="bt-result" id="trades" active={resultTab === "trades"} className="bt-trades-split">
-                    {result ? <TradesTab result={result} minute={minute} source={run.resultSource} selected={selected} onSelect={select} /> : <Waiting minute={minute} />}
+                    {result ? <TradesTab result={result} minute={minute} source={run.resultSource} selected={selected} onSelect={select} month={monthOf(focus)} onClearMonth={() => setFocus(ALL)} /> : <Waiting minute={minute} />}
                   </TabPanel>
                   <TabPanel idPrefix="bt-result" id="analysis" active={resultTab === "analysis"}>
                     {result ? <MetricSheet metrics={result.metrics} benchmark={result.benchmark} /> : <Waiting minute={minute} />}
@@ -722,12 +633,13 @@ function Waiting({ minute }: { minute: boolean }) {
   return <p className="bt-muted">{minute ? "분봉 전략은 자료 탭에서 분봉을 받으면 돌아갑니다." : "결과가 나오면 여기에 보입니다."}</p>;
 }
 
-function TradesTab({ result, minute, source, selected, onSelect }: { result: BacktestResult; minute: boolean; source: string | null; selected: BacktestTrade | null; onSelect: (trade: BacktestTrade) => void }) {
+function TradesTab({ result, minute, source, selected, onSelect, month, onClearMonth }: { result: BacktestResult; minute: boolean; source: string | null; selected: BacktestTrade | null; onSelect: (trade: BacktestTrade) => void; month: string | null; onClearMonth: () => void }) {
   const noParams = useMemo(() => [], []);
+  const shown = selected && inMonth(selected, month) ? selected : null;
   return (
     <>
-      <TradesTable result={result} selected={selected} onSelect={onSelect} />
-      {!minute && (selected && source !== null ? <TracePanel source={source} params={noParams} trade={selected} trades={result.trades} /> : <p className="bt-muted bt-trace-empty">거래 줄을 고르면 이 자리에 타점 차트가 나옵니다.</p>)}
+      <TradesTable result={result} selected={shown} onSelect={onSelect} month={month} onClearMonth={onClearMonth} />
+      {!minute && (shown && source !== null ? <TracePanel source={source} params={noParams} trade={shown} trades={result.trades} /> : <p className="bt-muted bt-trace-empty">거래 줄을 고르면 이 자리에 타점 차트가 나옵니다.</p>)}
     </>
   );
 }
