@@ -1256,3 +1256,21 @@ async fn a_day_summary_comes_from_a_fresh_snapshot_and_falls_back_to_the_broker_
     assert_eq!(h.get("/api/symbols/005930/day-summary").await.0, 200);
     assert_eq!(broker.calls().into_iter().map(|(_, what, _)| what).collect::<Vec<_>>(), vec!["day-summary 005930 Combined".to_owned()], "장중 10분 묵은 스냅샷은 쓰지 않는다");
 }
+
+#[tokio::test]
+async fn a_snapshot_day_summary_leaves_untraded_fields_empty_like_kiwoom() {
+    let broker = FakeBroker::with(Vec::new());
+    let h = with_broker(broker.clone());
+    write_symbols(h.shared());
+    let now = clock().now().unix();
+    let row = server::shared_data::SnapshotRow { code: "005930".into(), day: DAY.into(), current_won: 70000, base_won: 70000, open_won: 0, high_won: 0, low_won: 0, volume: 0, traded_million_won: 0, traded_at: None };
+    let body = server::shared_data::SnapshotBody { closing: false, requested: 1, missing: 0, stocks: vec![row], indices: Vec::new() };
+    let fresh = Header::new(DataKind::SnapshotCombined, KstDate::parse_yyyymmdd(DAY).unwrap(), now, now, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
+    write_snapshot_at(data_path(h.shared(), DataKind::SnapshotCombined, DAY, "json"), fresh, body).unwrap();
+    h.refresh().await;
+    let (status, summary) = h.get("/api/symbols/005930/day-summary").await;
+    assert_eq!(status, 200, "{summary}");
+    assert_eq!(summary["price"], 70000.0);
+    assert!(summary["open"].is_null() && summary["high"].is_null() && summary["low"].is_null(), "체결 전 0은 비운다: {summary}");
+    assert!(broker.calls().is_empty());
+}

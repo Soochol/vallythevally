@@ -185,18 +185,23 @@ impl CollectedFirst {
 
     fn snapshot_summary(&self, code: domain::StockCode, venue: domain::Venue) -> Option<crate::market_source::DaySummary> {
         let loaded = self.shared.snapshot(venue).current()?;
-        if !crate::heatmap_board::shared::current_enough(&loaded, venue, self.clock.now(), self.shared.snapshot_stale_limit()) {
+        let now = self.clock.now();
+        let as_of = loaded.header.as_of;
+        let same_day = domain::KstTime::from_unix(as_of).kst_date() == now.kst_date();
+        let recent = now.unix().saturating_sub(as_of) <= i64::try_from(self.shared.snapshot_stale_limit().as_secs()).unwrap_or(i64::MAX);
+        if !same_day || !(loaded.body.closing || recent) {
             return None;
         }
         let row = loaded.body.stocks.iter().find(|row| row.code == code.as_str())?;
+        let positive = |value: u64| (value > 0).then_some(value);
         Some(crate::market_source::DaySummary {
-            price_won: Some(row.current_won),
-            base_won: Some(row.base_won),
-            open_won: Some(row.open_won),
-            high_won: Some(row.high_won),
-            low_won: Some(row.low_won),
-            volume: Some(row.volume),
-            trade_value_won: row.traded_million_won.checked_mul(1_000_000),
+            price_won: positive(row.current_won),
+            base_won: positive(row.base_won),
+            open_won: positive(row.open_won),
+            high_won: positive(row.high_won),
+            low_won: positive(row.low_won),
+            volume: positive(row.volume),
+            trade_value_won: positive(row.traded_million_won).and_then(|million| million.checked_mul(1_000_000)),
             at: row.traded_at.map(domain::KstTime::from_unix),
         })
     }
