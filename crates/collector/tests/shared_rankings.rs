@@ -399,3 +399,66 @@ async fn a_restarted_job_does_not_carry_over_a_value_that_walked_fewer_pages_tha
     assert!(matches!(found.state, ConditionState::Failed { .. }), "{:?}", found.state);
     assert!(found.last.is_none(), "1쪽 값은 5쪽 조건의 이전 값으로 나가지 않는다");
 }
+
+fn with_excludes(ranking: &Ranking) -> Ranking {
+    match *ranking {
+        Ranking::TradeAmount { market, venue, exclude_managed, .. } => Ranking::TradeAmount { market, venue, excludes: Excludes { etf_etn: true, preferred: true }, exclude_managed },
+        other => other,
+    }
+}
+
+struct LaneKiwoom {
+    inner: Arc<FakeKiwoom>,
+    continued: Mutex<Vec<(String, String)>>,
+}
+
+impl Transport for LaneKiwoom {
+    fn send(&self, request: HttpRequest) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
+        if let Some(cont) = &request.cont {
+            let token = request.token.as_ref().map(|token| token.expose().clone()).unwrap_or_default();
+            self.continued.lock().unwrap().push((cont.as_str().to_owned(), token));
+        }
+        self.inner.send(request)
+    }
+}
+
+fn pool_of(folder: &Path, transport: Arc<LaneKiwoom>, clock: &Clock) -> Arc<rest_pool::RestPool> {
+    let specs = ["collect-01", "collect-02"]
+        .into_iter()
+        .map(|name| {
+            let path = folder.join("keys").join(name).join("token.json");
+            let lock = server::instance::InstanceLock::acquire(&path.with_file_name("collector.lock")).unwrap();
+            let credential = server::kiwoom::token_file::credential_id(&format!("FAKE-APPKEY-{name}"));
+            let token = server::kiwoom::token_file::SavedToken { value: format!("FAKE-TOKEN-{name}"), expires_dt: "20991231000000".to_owned(), issued_at: 1 };
+            let saved = server::kiwoom::token_file::Saved { credential: Some(credential.clone()), token: Some(token), last_request_at: 1, ..Default::default() };
+            server::kiwoom::token_file::TokenFile::new(path.clone(), &lock).save(&saved).unwrap();
+            rest_pool::LaneSpec { name: name.to_owned(), token_path: path, credential }
+        })
+        .collect();
+    let pool = Arc::new(rest_pool::RestPool::new(specs, transport, clock.clone(), rest_pool::PoolSettings::default()));
+    pool.refresh_tokens();
+    pool
+}
+
+#[tokio::test(start_paused = true)]
+async fn on_the_query_pool_every_condition_is_walked_through_its_pages_using_both_lanes() {
+    let folder = tempfile::tempdir().unwrap();
+    let clock = Clock::fake(ten_o_clock());
+    let transport = Arc::new(LaneKiwoom { inner: FakeKiwoom::new(usize::MAX), continued: Mutex::default() });
+    let pool = pool_of(folder.path(), transport.clone(), &clock);
+    let shared = folder.path().join("shared");
+    let (stats, job_loop) = (LoopStats::default(), loop_of(Value::Null, Slice::WHOLE, &[Broker::Kiwoom]));
+    run_for(&job_loop, Market::Pool(&pool), "query-pool", &shared, &clock, &stats, 60).await;
+    assert!(stats.runs() >= 1, "{:?}", stats.last_error());
+    assert_eq!(stats.last_error(), None);
+    let merged = merged_of(&shared);
+    let defaults = default_rankings();
+    assert_eq!(merged.len(), defaults.len());
+    let continued = transport.continued.lock().unwrap().clone();
+    assert!(!continued.is_empty());
+    assert!(continued.iter().any(|(_, token)| token == "FAKE-TOKEN-collect-01") && continued.iter().any(|(_, token)| token == "FAKE-TOKEN-collect-02"), "두 차선을 다 쓴다");
+    for ranking in &defaults {
+        let found = merged.find(ranking, PAGES as u8).or_else(|| merged.find(&with_excludes(ranking), PAGES as u8)).unwrap_or_else(|| panic!("{}", condition_key(ranking)));
+        assert_eq!(found.last.as_ref().map(|last| last.pages), Some(PAGES as u8), "조건마다 정한 쪽 수만큼 이어 받는다");
+    }
+}

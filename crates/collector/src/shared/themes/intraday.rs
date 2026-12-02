@@ -39,10 +39,6 @@ impl SharedJob for IntradayThemesJob {
         }
     }
 
-    fn runs_in_pool(&self) -> bool {
-        true
-    }
-
     fn run<'a>(&'a self, call: JobCall<'a>) -> JobFuture<'a> {
         Box::pin(async move {
             let Some(kiwoom) = call.market.kiwoom() else {

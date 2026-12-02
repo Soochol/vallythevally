@@ -8,9 +8,10 @@ use super::api::{
     DailyChart, IndexDailyChart, IndexMinuteChart, IndexMonthlyChart, IndexWeeklyChart, IndexYearlyChart, MarketRequest, MinuteChart, MonthlyChart, StockBasicInfo, StockList, StockOrderBook,
     StockProgramTrades, StockQuotes, StockTrades, WeeklyChart, YearlyChart,
 };
-use super::rest::{ContKey, KiwoomError, KiwoomRest};
+use super::rest::{Access, ContKey, KiwoomError, KiwoomRest};
 use super::wire::{ChartBody, ChartRows, StockBasicInfoResponse, StockQuotesResponse, parse_chart, parse_day_summary, parse_quotes};
 use crate::api;
+use crate::market_source::KiwoomHandle;
 use crate::market_source::{
     ChartPage, Cursor, DaySummary, MarketFeatures, MarketSource, MergeScope, OrderBookSnapshot, Priority, QuoteRow, SourceError, SourceFailure, StockFundamentals, TapePage,
 };
@@ -62,6 +63,8 @@ pub trait KiwoomPages: Send + Sync {
     where
         R: MarketRequest,
         R::Response: Send;
+
+    fn accepts_requests(&self) -> bool;
 }
 
 impl KiwoomPages for KiwoomRest {
@@ -74,6 +77,42 @@ impl KiwoomPages for KiwoomRest {
     {
         let page = self.call(req, cont_key_of(cursor).as_ref(), priority, scope).await?;
         Ok(Paged { body: page.body, next: page.next.map(cursor_of), continues_without_cursor: page.continues_without_key })
+    }
+
+    fn accepts_requests(&self) -> bool {
+        self.access() == Access::Open
+    }
+}
+
+impl<P: KiwoomPages> KiwoomPages for Arc<P> {
+    type Error = P::Error;
+
+    async fn page<'a, R>(&'a self, req: &'a R, cursor: Option<Cursor>, priority: Priority, scope: MergeScope) -> Result<Paged<R::Response>, P::Error>
+    where
+        R: MarketRequest,
+        R::Response: Send,
+    {
+        self.as_ref().page(req, cursor, priority, scope).await
+    }
+
+    fn accepts_requests(&self) -> bool {
+        self.as_ref().accepts_requests()
+    }
+}
+
+impl KiwoomPages for KiwoomHandle {
+    type Error = KiwoomError;
+
+    async fn page<'a, R>(&'a self, req: &'a R, cursor: Option<Cursor>, priority: Priority, scope: MergeScope) -> Result<Paged<R::Response>, KiwoomError>
+    where
+        R: MarketRequest,
+        R::Response: Send,
+    {
+        self.rest()?.page(req, cursor, priority, scope).await
+    }
+
+    fn accepts_requests(&self) -> bool {
+        self.rest().is_ok_and(|rest| rest.accepts_requests())
     }
 }
 

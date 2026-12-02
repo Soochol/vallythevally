@@ -250,7 +250,8 @@ fn a_job_can_target_the_query_pool_as_one_whole_slice_but_not_mixed_with_rest_ke
     assert!(only_pool.keys_in_use().is_empty());
 
     assert!(matches!(parse(&json!({"version": 1, "jobs": {"probe": {"keys": ["pool", "rest-01"]}}}).to_string(), &keys), Err(AssignmentError::PoolMixed(_))));
-    assert!(matches!(parse(&json!({"version": 1, "jobs": {"rankings": {"keys": ["pool"]}}}).to_string(), &keys), Err(AssignmentError::NotForPool(_))), "순위는 아직 조회 풀에서 돌지 않는다");
+    let rankings = parse(&json!({"version": 1, "jobs": {"rankings": {"keys": ["pool"]}}}).to_string(), &keys).unwrap();
+    assert_eq!(rankings.pool_jobs()[0].job, JobName::Rankings, "순위·개요·키움 테마도 조회 풀에서 돈다");
 }
 
 #[test]

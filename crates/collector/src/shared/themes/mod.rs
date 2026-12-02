@@ -10,7 +10,7 @@ use serde_json::Value;
 use server::kiwoom_themes::{CATALOG_AT, StoredCatalog, StoredTheme, collect};
 use server::shared_data::{Board, Broker, DataKind, Header, SNAPSHOT_EXTENSION, SourceKey, ThemeEntry, ThemesBody, data_path, write_snapshot};
 
-use super::job::{JobCall, JobError, JobFuture, JobWindow, Market, SharedJob};
+use super::job::{JobCall, JobError, JobFuture, JobWindow, SharedJob};
 
 const RETRY_SECS: i64 = 300;
 const END_OF_WINDOW: TimeOfDay = match TimeOfDay::hms(23, 59, 59) {
@@ -63,7 +63,7 @@ impl SharedJob for KiwoomThemesJob {
 
     fn run<'a>(&'a self, call: JobCall<'a>) -> JobFuture<'a> {
         Box::pin(async move {
-            let Market::Kiwoom(rest) = call.market else { return Err(JobError("kiwoom_themes는 키움 키만 받습니다".to_owned())) };
+            let Some(kiwoom) = call.market.kiwoom() else { return Err(JobError("kiwoom_themes는 키움 키만 받습니다".to_owned())) };
             if !call.slice.owns(0) {
                 return Ok(());
             }
@@ -76,7 +76,7 @@ impl SharedJob for KiwoomThemesJob {
                 return Ok(());
             }
             let previous = newest_catalog(call.shared_dir);
-            let catalog = match collect(rest, now, previous.as_ref()).await {
+            let catalog = match collect(&kiwoom, now, previous.as_ref()).await {
                 Ok(catalog) => catalog,
                 Err(reason) => {
                     self.retry_after(Some(KstTime::from_unix(now.unix() + RETRY_SECS)));

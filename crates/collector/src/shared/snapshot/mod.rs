@@ -159,10 +159,6 @@ impl SharedJob for SnapshotJob {
         options_of(options).map(|_| ())
     }
 
-    fn runs_in_pool(&self) -> bool {
-        true
-    }
-
     fn run<'a>(&'a self, call: JobCall<'a>) -> JobFuture<'a> {
         Box::pin(async move {
             let Some(kiwoom) = call.market.kiwoom() else { return Err(JobError("snapshot은 키움 키만 받습니다".to_owned())) };

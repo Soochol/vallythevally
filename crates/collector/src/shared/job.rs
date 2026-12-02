@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::sync::Arc;
 
 use domain::{KstDate, TimeOfDay};
 use futures::future::BoxFuture;
@@ -49,7 +50,7 @@ impl Slice {
 
 pub enum Market<'a> {
     Kiwoom(&'a KiwoomRest),
-    Pool(&'a RestPool),
+    Pool(&'a Arc<RestPool>),
     Kis(Option<&'a KisRest>),
 }
 
@@ -57,7 +58,7 @@ impl<'a> Market<'a> {
     pub fn kiwoom(&self) -> Option<KiwoomLink<'a>> {
         match self {
             Market::Kiwoom(rest) => Some(KiwoomLink::Rest(rest)),
-            Market::Pool(pool) => Some(KiwoomLink::Pool(pool)),
+            Market::Pool(pool) => Some(KiwoomLink::Pool(Arc::as_ref(*pool))),
             Market::Kis(_) => None,
         }
     }
@@ -80,6 +81,13 @@ impl KiwoomPages for KiwoomLink<'_> {
         match self {
             KiwoomLink::Rest(rest) => rest.page(req, cursor, priority, scope).await.map_err(SourceError::from),
             KiwoomLink::Pool(pool) => pool.page(req, cursor, priority, scope).await.map_err(SourceError::from),
+        }
+    }
+
+    fn accepts_requests(&self) -> bool {
+        match self {
+            KiwoomLink::Rest(rest) => rest.accepts_requests(),
+            KiwoomLink::Pool(pool) => pool.accepts_requests(),
         }
     }
 }
@@ -113,8 +121,5 @@ pub trait SharedJob: Send + Sync {
         DEFAULT_PERIOD_SECS
     }
     fn check_options(&self, options: &Value) -> Result<(), String>;
-    fn runs_in_pool(&self) -> bool {
-        false
-    }
     fn run<'a>(&'a self, call: JobCall<'a>) -> JobFuture<'a>;
 }

@@ -105,7 +105,7 @@ impl std::fmt::Display for AssignmentError {
             AssignmentError::BadOptions { job, detail } => write!(formatter, "일 {job:?}의 options가 틀렸습니다: {detail}"),
             AssignmentError::BadTotalPerSecond(key) => write!(formatter, "키 {key}의 total_per_second는 1 이상이어야 합니다"),
             AssignmentError::PoolMixed(job) => write!(formatter, "일 {job:?}의 keys에 \"{POOL_TARGET}\"와 rest 키를 함께 적을 수 없습니다"),
-            AssignmentError::NotForPool(job) => write!(formatter, "일 {job:?}은 아직 조회 풀에서 돌지 않습니다. rest 키를 적으세요"),
+            AssignmentError::NotForPool(job) => write!(formatter, "일 {job:?}은 키움을 받지 않아 조회 풀에서 돌 수 없습니다. rest 키를 적으세요"),
         }
     }
 }
@@ -149,7 +149,7 @@ impl Assignment {
                 if entry.keys.len() > 1 {
                     return Err(AssignmentError::PoolMixed(job));
                 }
-                if !shared_job.runs_in_pool() {
+                if !shared_job.brokers().contains(&Broker::Kiwoom) {
                     return Err(AssignmentError::NotForPool(job));
                 }
                 pool_jobs.insert(job, PoolPlan { period: Duration::from_secs(period_secs), options: entry.options });
