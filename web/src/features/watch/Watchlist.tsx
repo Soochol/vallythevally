@@ -473,7 +473,7 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
       : undefined;
   const hasUngroupedSection = grouped && sections.some((section) => section.group === null && section.symbols.length > 0);
   const listDropActive = drag.isListDropActive(hasUngroupedSection);
-  const scrollClass = "relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]";
+  const scrollClass = "relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden outline-none [scrollbar-gutter:stable]";
   const putSymbols = () => useSelectionStore.getState().openSearch("watch", { listId: list.id, groupId: putGroupIn(list) });
 
   return (

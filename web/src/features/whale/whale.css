@@ -148,13 +148,10 @@
   cursor: pointer;
 }
 
-.wh-table tbody tr:hover {
-  background: var(--hover);
-}
-
+.wh-table tbody tr:hover,
 .wh-table tbody tr:focus-visible {
-  outline: var(--size-2) solid var(--accent);
-  outline-offset: calc(-1 * var(--size-2));
+  background: var(--hover);
+  outline: none;
 }
 
 .wh-table tbody tr[data-selected] {

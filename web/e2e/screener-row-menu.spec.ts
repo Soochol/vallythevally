@@ -202,8 +202,10 @@ test("결과 행은 왼쪽 세로바가 없고 마우스 이동·클릭 시 키 
   await expect(row2).toHaveAttribute("aria-selected", "true");
   await expect(row2.getByRole("button")).toBeFocused();
   const row2KeyStyle = await readRowStyle(row2);
+  expect(row2KeyStyle.bg).not.toBe("rgba(0, 0, 0, 0)");
   expect(row2KeyStyle.focusVisible).toBe(true);
-  expect(row2KeyStyle.boxShadow).toContain(shadows.focusRing);
+  expect(row2KeyStyle.boxShadow).toContain(shadows.divider);
+  expect(row2KeyStyle.boxShadow).not.toContain(shadows.focusRing);
   expect(row2KeyStyle.boxShadow).not.toContain(shadows.leftBar);
   expect(row2KeyStyle.buttonOutline).toBe("none");
 
