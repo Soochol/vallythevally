@@ -39,6 +39,7 @@ export function TradesTable({ result, selected, onSelect, month, onClearMonth }:
       {month !== null && (
         <p className="bt-filter-row">
           <span className="bt-num">
+            {result.tradeCount > result.trades.length ? `불러온 최근 ${result.trades.length.toLocaleString("ko-KR")}건 가운데 ` : ""}
             {month}에 진입하거나 청산한 거래 {listed.length.toLocaleString("ko-KR")}건
           </span>
           <button type="button" className="bt-tool" onClick={onClearMonth}>

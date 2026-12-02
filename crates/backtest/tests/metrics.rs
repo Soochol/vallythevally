@@ -1,4 +1,4 @@
-use backtest::metrics::{closed_positions, drawdown, metrics, monthly, underwater, Metrics};
+use backtest::metrics::{closed_positions, drawdown, metrics, monthly, thinned, underwater, Metrics, EQUITY_POINTS};
 use backtest::sim::{ExitReason, Simulation, Trade};
 use backtest::Date;
 
@@ -99,4 +99,19 @@ fn a_flat_curve_has_zero_volatility_and_no_sharpe() {
     assert_eq!(m.sharpe, None);
     assert_eq!(m.recovery_bars, None);
     assert_eq!(m.positions, 0);
+}
+
+#[test]
+fn a_thinned_curve_keeps_every_month_end_so_a_month_reads_the_same_as_the_monthly_table() {
+    let dates: Vec<Date> = (0..4_000i64).map(|i| Date::from_unix_kst(1_420_156_800 + i * 86_400).unwrap()).collect();
+    let equity: Vec<f64> = (0..4_000).map(|i| 1_000.0 + f64::from(i % 97) * 3.0 - f64::from(i % 13) * 7.0).collect();
+    let depth = drawdown(&equity);
+    let picked = thinned(&dates, &depth);
+    assert!(picked.len() <= EQUITY_POINTS, "{}", picked.len());
+    let deepest = (0..depth.len()).max_by(|&a, &b| depth[a].total_cmp(&depth[b])).unwrap();
+    assert!(picked.contains(&deepest));
+    let ends: Vec<usize> = (0..dates.len()).filter(|&i| dates.get(i + 1).is_none_or(|next| next.month() != dates[i].month())).collect();
+    assert_eq!(ends.len(), monthly(&dates, &equity, 1_000.0).len());
+    assert!(ends.iter().all(|end| picked.contains(end)));
+    assert_eq!(thinned(&dates[..10], &depth[..10]), (0..10).collect::<Vec<_>>());
 }

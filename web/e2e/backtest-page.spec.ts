@@ -853,6 +853,10 @@ test("개요는 수익곡선과 Underwater가 십자선을 나누고 로그·곡
   await expect(chart).toHaveAttribute("data-from", "2025-01-01");
   await expect(page.getByRole("list", { name: "깊은 낙폭" }).getByRole("listitem").first()).toContainText(/^1−2\.0% · \d+일 · 회복 전/);
 
+  await resultTab(page, "거래").click();
+  await page.getByRole("region", { name: "거래 내역" }).locator("tbody tr").first().click();
+  await expect(page.getByRole("region", { name: "타점 차트" })).toBeVisible();
+  await resultTab(page, "개요").click();
   const months = page.getByRole("region", { name: "월별 수익률" });
   await expect(months.locator("tfoot th")).toHaveText("평균");
   const march = months.getByRole("button", { name: /^2025-03 / });
@@ -863,11 +867,33 @@ test("개요는 수익곡선과 Underwater가 십자선을 나누고 로그·곡
   await expect(page.getByRole("figure", { name: "수익곡선과 낙폭" })).toContainText("2025-03만 보는 중");
   await resultTab(page, "거래").click();
   const trades = page.getByRole("region", { name: "거래 내역" });
-  await expect(trades).toContainText("2025-03에 진입하거나 청산한 거래 14건");
+  await expect(trades).toContainText("불러온 최근 120건 가운데 2025-03에 진입하거나 청산한 거래 14건");
   await expect(trades.locator("tbody tr")).toHaveCount(14);
+  await expect(trades.locator('tbody tr[aria-selected="true"]')).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "타점 차트" })).toHaveCount(0);
   await trades.getByRole("button", { name: "2025-03 거르기 풀기" }).click();
   await expect(trades.locator("tbody tr")).toHaveCount(50);
+  await expect(page.getByRole("region", { name: "타점 차트" })).toBeVisible();
   await resultTab(page, "개요").click();
   await expect(chart).toHaveAttribute("data-from", "2025-01-01");
   await expect(march).toHaveAttribute("aria-pressed", "false");
+});
+
+test("고른 달이 새 결과에 없으면 달 거르기와 구간 좁히기를 풀어 새 결과를 거르지 않는다", async ({ page, scenario }) => {
+  scenario.on("/api/backtest/run", (request: Request) => {
+    const body = request.postDataJSON() as BacktestRequest;
+    const done = answer(body.source);
+    if (done.kind !== "done" || !body.source.includes("later")) return { body: done };
+    return { body: { ...done, result: { ...done.result, monthly: done.result.monthly.map((m) => ({ ...m, year: m.year + 2 })) } } };
+  });
+  await page.goto("/backtest");
+  const chart = page.getByRole("img", { name: "수익곡선" });
+  await page.getByRole("region", { name: "월별 수익률" }).getByRole("button", { name: /^2025-03 / }).click();
+  await expect(chart).toHaveAttribute("data-from", "2025-02-10");
+  await code(page).fill(`${await code(page).inputValue()}\nlater = 1\n`);
+  await expect(page.getByRole("region", { name: "월별 수익률" }).locator('tr[data-year="2027"]')).toHaveCount(1);
+  await expect(chart).toHaveAttribute("data-from", "2025-01-01");
+  await expect(page.getByRole("button", { name: "전체 보기" })).toHaveCount(0);
+  await resultTab(page, "거래").click();
+  await expect(page.getByRole("region", { name: "거래 내역" }).locator("tbody tr")).toHaveCount(50);
 });

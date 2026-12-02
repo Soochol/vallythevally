@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import type { BacktestTrade } from "../../api/generated/BacktestTrade";
-import { curvesOf, dateTicks, episodes, episodeText, heatOf, heightOf, inMonth, monthRange, niceTicks, rebased, spanOf, valueScale } from "./curves";
+import { curvesOf, dateTicks, episodes, episodeText, heatOf, heightOf, inMonth, lengthBetween, monthRange, niceTicks, rebased, spanOf, valueScale, valueTicks } from "./curves";
 
 const point = (date: string, equity: number, drawdown = 0) => ({ date, equity, drawdown });
 
@@ -66,6 +66,9 @@ test("보이는 구간의 첫 값을 100으로 다시 맞추고 값 축은 100�
   expect(heightOf(log, 100)).toBeCloseTo(Math.log(log.hi / 100) / Math.log(log.hi / 50));
   expect(niceTicks(93, 141, 5)).toEqual([100, 110, 120, 130, 140]);
   expect(niceTicks(0, 18.2, 3)).toEqual([0, 5, 10, 15]);
+  expect(valueTicks(valueScale([[100, 10_000]], true), 5)).toEqual([100, 200, 500, 1_000, 2_000, 5_000, 10_000]);
+  expect(valueTicks(valueScale([[100, 1e6]], true), 5)).toEqual([100, 1_000, 10_000, 100_000, 1_000_000]);
+  expect(valueTicks(valueScale([[120, 140]], true), 5)).toEqual([100, 110, 120, 130, 140]);
 });
 
 test("날짜 눈금은 연·분기·월·일 경계 가운데 여섯 개 이하로 들어가는 가장 굵은 단위를 쓴다", () => {
@@ -89,14 +92,17 @@ test("깊은 낙폭은 고점에서 회복까지를 한 번으로 세고 깊은 
   const dates = ["2024-01-01", "2024-01-11", "2024-01-21", "2024-02-01", "2024-02-11", "2024-03-01", "2024-03-11"];
   const drawdown = [0, 0.05, 0.12, 0, 0.03, 0.2, 0.15];
   const found = episodes(dates, drawdown, { from: 0, to: 6 }, 5);
-  expect(found.map((e) => [e.rank, e.start, e.trough, e.end, e.depth, e.days, e.recovered])).toEqual([
-    [1, 3, 5, 6, 0.2, 39, false],
-    [2, 0, 2, 3, 0.12, 31, true],
+  expect(found.map((e) => [e.rank, e.start, e.trough, e.end, e.depth, e.length, e.recovered])).toEqual([
+    [1, 3, 5, 6, 0.2, "39일", false],
+    [2, 0, 2, 3, 0.12, "31일", true],
   ]);
   expect(episodeText(found[0]!)).toBe("−20.0% · 39일 · 회복 전");
   expect(episodeText(found[1]!)).toBe("−12.0% · 31일");
   expect(episodes(dates, drawdown, { from: 1, to: 3 }, 5).map((e) => [e.start, e.end])).toEqual([[1, 3]]);
   expect(episodes(dates, drawdown, { from: 0, to: 6 }, 1)).toHaveLength(1);
+  expect(lengthBetween("2024-03-04 09:01", "2024-03-04 15:20")).toBe("6시간 19분");
+  expect(lengthBetween("2024-03-04 09:01", "2024-03-04 09:40")).toBe("39분");
+  expect(lengthBetween("2024-03-04 15:00", "2024-03-06 09:10")).toBe("2일");
 });
 
 test("월별 히트맵은 해마다 연간 복리와 달마다 평균을 낸다", () => {

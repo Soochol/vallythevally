@@ -2,7 +2,7 @@ import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from
 import type { BacktestMonth } from "../../api/generated/BacktestMonth";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import { formatPercent, type Pinned } from "./compare";
-import { curvesOf, dateTicks, episodes, episodeText, heatOf, heightOf, monthKey, monthRange, niceTicks, rangeOf, rebased, spanOf, valueScale, type Episode, type Focus, type LineKey, type Span } from "./curves";
+import { curvesOf, dateTicks, episodes, episodeText, heatOf, heightOf, monthKey, monthRange, niceTicks, rangeOf, valueTicks, rebased, spanOf, valueScale, type Episode, type Focus, type LineKey, type Span } from "./curves";
 import { illusionGap } from "./workbench";
 
 const W = 1000;
@@ -18,21 +18,27 @@ const LINE_CLASS: Record<LineKey, string> = {
 };
 const DRAW_ORDER: LineKey[] = ["ghost", "bench", "a", "b"];
 
-function runs(values: Array<number | null>, y: (v: number) => number): string[] {
+type Run = Array<[string, string]>;
+
+function runsOf(values: Array<number | null>, y: (v: number) => number): Run[] {
   const x = (i: number) => ((i / Math.max(values.length - 1, 1)) * W).toFixed(1);
-  const out: string[] = [];
-  let current: string[] = [];
+  const out: Run[] = [];
+  let current: Run = [];
   values.forEach((v, i) => {
     if (v === null) {
-      if (current.length > 1) out.push(current.join(" "));
+      if (current.length > 1) out.push(current);
       current = [];
       return;
     }
-    current.push(`${x(i)},${y(v).toFixed(1)}`);
+    current.push([x(i), y(v).toFixed(1)]);
   });
-  if (current.length > 1) out.push(current.join(" "));
+  if (current.length > 1) out.push(current);
   return out;
 }
+
+const pointsOf = (run: Run) => run.map(([x, y]) => `${x},${y}`).join(" ");
+
+const areaOf = (run: Run) => `${run[0]![0]},0 ${pointsOf(run)} ${run.at(-1)![0]},0`;
 
 const share = (at: number, span: Span) => (span.to === span.from ? 0 : (at - span.from) / (span.to - span.from));
 const percentOf = (fraction: number) => `${(fraction * 100).toFixed(3)}%`;
@@ -55,25 +61,19 @@ export function EquityChart({ result, pinned, focus, onFocus }: OverviewProps) {
   const { from, to } = spanOf(curves.dates, focus.range);
   const span = { from, to };
   const drawn = useMemo(() => {
-    const span = { from, to };
-    const series = curves.lines.filter((line) => !hidden.has(line.key)).map((line) => ({ line, values: rebased(line.values, span) }));
+    const series = curves.lines.filter((line) => !hidden.has(line.key)).map((line) => ({ line, values: rebased(line.values, { from, to }) }));
     const scale = valueScale(
       series.map((s) => s.values),
       log,
     );
     const y = (v: number) => heightOf(scale, v) * EQUITY_H;
-    const depth = curves.drawdown.slice(span.from, span.to + 1);
+    const depth = curves.drawdown.slice(from, to + 1);
     const deepest = Math.max(0.01, ...depth.map((d) => d ?? 0));
     const dy = (d: number) => (d / deepest) * UNDERWATER_H;
-    const water = runs(depth, dy).map((line) => {
-      const first = line.slice(0, line.indexOf(","));
-      const last = line.slice(line.lastIndexOf(" ") + 1, line.lastIndexOf(","));
-      return `${first},0 ${line} ${last},0`;
-    });
+    const water = runsOf(depth, dy).map(areaOf);
     return {
-      series: series.map((s) => ({ ...s, runs: runs(s.values, y) })),
-      ticks: niceTicks(scale.lo, scale.hi, 5)
-        .filter((t) => t > 0 && t >= scale.lo && t <= scale.hi)
+      series: series.map((s) => ({ ...s, runs: runsOf(s.values, y).map(pointsOf) })),
+      ticks: valueTicks(scale, 5)
         .map((t) => ({ value: t, at: heightOf(scale, t) })),
       base: heightOf(scale, 100),
       water,
@@ -81,12 +81,12 @@ export function EquityChart({ result, pinned, focus, onFocus }: OverviewProps) {
         .filter((t) => t <= deepest * 100)
         .map((t) => ({ value: t, at: t / 100 / deepest })),
       deepest,
-      episodes: episodes(curves.dates, curves.drawdown, span, DEEPEST_SHOWN),
-      dateTicks: dateTicks(curves.dates, span, 6),
+      episodes: episodes(curves.dates, curves.drawdown, { from, to }, DEEPEST_SHOWN),
+      dateTicks: dateTicks(curves.dates, { from, to }, 6),
     };
   }, [curves, from, to, hidden, log]);
   if (curves.dates.length < 2) return <p className="bt-muted">수익곡선을 그릴 봉이 모자랍니다.</p>;
-  const zoomed = span.from > 0 || span.to < curves.dates.length - 1;
+  const narrowed = focus.month !== null || span.from > 0 || span.to < curves.dates.length - 1;
   const indexAt = (clientX: number) => {
     const box = plot.current?.getBoundingClientRect();
     if (!box || box.width <= 0) return span.from;
@@ -112,15 +112,15 @@ export function EquityChart({ result, pinned, focus, onFocus }: OverviewProps) {
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Escape") {
-      if (hover === null && zoomed) onFocus({ range: null, month: null });
+      if (hover === null && narrowed) onFocus({ range: null, month: null });
       setHover(null);
       return;
     }
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     event.preventDefault();
     const step = event.shiftKey ? Math.max(1, Math.round((span.to - span.from) / 20)) : 1;
-    const from = hover ?? (event.key === "ArrowLeft" ? span.to + 1 : span.from - 1);
-    setHover(Math.min(span.to, Math.max(span.from, from + (event.key === "ArrowLeft" ? -step : step))));
+    const start = hover ?? (event.key === "ArrowLeft" ? span.to + 1 : span.from - 1);
+    setHover(Math.min(span.to, Math.max(span.from, start + (event.key === "ArrowLeft" ? -step : step))));
   };
   const at = hover !== null && hover >= span.from && hover <= span.to ? hover : null;
   const atX = at === null ? null : share(at, span);
@@ -175,7 +175,7 @@ export function EquityChart({ result, pinned, focus, onFocus }: OverviewProps) {
           )}
         </span>
         <span className="bt-chart-tools">
-          {zoomed && (
+          {narrowed && (
             <>
               <span className="bt-num" data-range="">
                 {focus.month ? `${focus.month}만 보는 중` : `${curves.dates[span.from]} ~ ${curves.dates[span.to]}`}
@@ -185,7 +185,7 @@ export function EquityChart({ result, pinned, focus, onFocus }: OverviewProps) {
               </button>
             </>
           )}
-          {!zoomed && (
+          {!narrowed && (
             <span className="bt-num">
               {curves.dates[0]} ~ {curves.dates.at(-1)}
             </span>

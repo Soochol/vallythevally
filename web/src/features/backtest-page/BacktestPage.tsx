@@ -9,7 +9,7 @@ import { accept, caretPosition, nameAt, prefixAt } from "./completion";
 import { useLanguageService, type LanguageService } from "./languageService";
 import { TracePanel, TradesTable, useTradeSelection } from "./BacktestDetails";
 import { EquityChart, MonthlyHeatmap } from "./Overview";
-import { NO_FOCUS, type Focus } from "./curves";
+import { inMonth, monthKey, NO_FOCUS, type Focus } from "./curves";
 import { claimIncoming } from "./fromScreen";
 import { readDraft, writeDraft } from "./draft";
 import { SpeechPanel } from "./SpeechPanel";
@@ -491,6 +491,7 @@ export function BacktestPage() {
     { id: "help", label: "도움" },
   ];
   const result = run.result;
+  const shownFocus = result && focus.month !== null && !result.monthly.some((m) => monthKey(m.year, m.month) === focus.month) ? NO_FOCUS : focus;
   return (
     <PageFrame title="백테스트" fullWidth>
       <div className="bt-shell" ref={shell}>
@@ -569,15 +570,15 @@ export function BacktestPage() {
                     {result ? (
                       <>
                         {pinned && <ComparePanel pinned={pinned} result={result} onUnpin={() => setPinned(null)} />}
-                        <EquityChart result={result} pinned={pinned} focus={focus} onFocus={setFocus} />
-                        <MonthlyHeatmap months={result.monthly} dates={result.equity.map((p) => p.date)} focus={focus} onFocus={setFocus} />
+                        <EquityChart result={result} pinned={pinned} focus={shownFocus} onFocus={setFocus} />
+                        <MonthlyHeatmap months={result.monthly} dates={result.equity.map((p) => p.date)} focus={shownFocus} onFocus={setFocus} />
                       </>
                     ) : (
                       <Waiting minute={minute} />
                     )}
                   </TabPanel>
                   <TabPanel idPrefix="bt-result" id="trades" active={resultTab === "trades"} className="bt-trades-split">
-                    {result ? <TradesTab result={result} minute={minute} source={run.resultSource} selected={selected} onSelect={select} month={focus.month} onClearMonth={() => setFocus(NO_FOCUS)} /> : <Waiting minute={minute} />}
+                    {result ? <TradesTab result={result} minute={minute} source={run.resultSource} selected={selected} onSelect={select} month={shownFocus.month} onClearMonth={() => setFocus(NO_FOCUS)} /> : <Waiting minute={minute} />}
                   </TabPanel>
                   <TabPanel idPrefix="bt-result" id="analysis" active={resultTab === "analysis"}>
                     {result ? <MetricSheet metrics={result.metrics} benchmark={result.benchmark} /> : <Waiting minute={minute} />}
@@ -628,10 +629,11 @@ function Waiting({ minute }: { minute: boolean }) {
 
 function TradesTab({ result, minute, source, selected, onSelect, month, onClearMonth }: { result: BacktestResult; minute: boolean; source: string | null; selected: BacktestTrade | null; onSelect: (trade: BacktestTrade) => void; month: string | null; onClearMonth: () => void }) {
   const noParams = useMemo(() => [], []);
+  const shown = selected && inMonth(selected, month) ? selected : null;
   return (
     <>
-      <TradesTable result={result} selected={selected} onSelect={onSelect} month={month} onClearMonth={onClearMonth} />
-      {!minute && (selected && source !== null ? <TracePanel source={source} params={noParams} trade={selected} trades={result.trades} /> : <p className="bt-muted bt-trace-empty">거래 줄을 고르면 이 자리에 타점 차트가 나옵니다.</p>)}
+      <TradesTable result={result} selected={shown} onSelect={onSelect} month={month} onClearMonth={onClearMonth} />
+      {!minute && (shown && source !== null ? <TracePanel source={source} params={noParams} trade={shown} trades={result.trades} /> : <p className="bt-muted bt-trace-empty">거래 줄을 고르면 이 자리에 타점 차트가 나옵니다.</p>)}
     </>
   );
 }

@@ -544,7 +544,7 @@ pub fn compute(edition: &Edition, strategy: &Strategy, should_stop: &(dyn Fn() -
         Err(BacktestError::Stopped) => return Err(locked(&stop_reason).unwrap_or(Stop::Cancelled)),
         Err(_) => return Err(Stop::Cancelled),
     };
-    let picked = thinned(&report.drawdown);
+    let picked = thinned(&report.simulation.dates, &report.drawdown);
     let flat = vec![0.0; ghost.equity.len()];
     let ghost_points = if ghost.dates == report.simulation.dates { points_at(&picked, &ghost.dates, &ghost.equity, &flat) } else { thin(&ghost.dates, &ghost.equity, &flat) };
     let benchmark = crate::backtest_benchmark::benchmark_of(&prepared, rules, &report.simulation, &picked);
@@ -657,7 +657,7 @@ pub(crate) fn points_at(picked: &[usize], dates: &[backtest::Date], equity: &[f6
 }
 
 pub fn thin(dates: &[backtest::Date], equity: &[f64], drawdown: &[f64]) -> Vec<BacktestEquityPoint> {
-    points_at(&thinned(drawdown), dates, equity, drawdown)
+    points_at(&thinned(dates, drawdown), dates, equity, drawdown)
 }
 
 #[derive(Debug, Clone, Deserialize, TS)]

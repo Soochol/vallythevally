@@ -107,6 +107,15 @@ export function niceTicks(lo: number, hi: number, count: number): number[] {
   return ticks;
 }
 
+export function valueTicks(scale: Scale, count: number): number[] {
+  const inside = (v: number) => v > 0 && v >= scale.lo && v <= scale.hi;
+  if (!scale.log || scale.lo <= 0 || scale.hi / scale.lo < 4) return niceTicks(scale.lo, scale.hi, count).filter(inside);
+  const decades: number[] = [];
+  for (let k = Math.floor(Math.log10(scale.lo)); k <= Math.ceil(Math.log10(scale.hi)); k++) decades.push(10 ** k);
+  const fine = decades.flatMap((d) => [d, 2 * d, 5 * d]).filter(inside);
+  return fine.length <= count * 2 ? fine : decades.filter(inside);
+}
+
 export interface Scale {
   lo: number;
   hi: number;
@@ -172,15 +181,21 @@ export interface Episode {
   trough: number;
   end: number;
   depth: number;
-  days: number;
+  length: string;
   recovered: boolean;
 }
 
 const DAY_MS = 86_400_000;
+const MINUTE_MS = 60_000;
 
-export function daysBetween(a: string, b: string): number {
-  const at = (d: string) => Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10)));
-  return Math.round((at(b) - at(a)) / DAY_MS);
+const instantOf = (d: string) => Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10)), Number(d.slice(11, 13) || 0), Number(d.slice(14, 16) || 0));
+
+export function lengthBetween(a: string, b: string): string {
+  const days = Math.round((instantOf(b.slice(0, 10)) - instantOf(a.slice(0, 10))) / DAY_MS);
+  if (days > 0 || a.length <= 10) return `${days.toLocaleString("ko-KR")}일`;
+  const minutes = Math.round((instantOf(b) - instantOf(a)) / MINUTE_MS);
+  const hours = Math.floor(minutes / 60);
+  return hours > 0 ? `${hours}시간 ${minutes % 60}분` : `${minutes}분`;
 }
 
 export function episodes(dates: string[], drawdown: Array<number | null>, span: Span, count: number): Episode[] {
@@ -199,7 +214,7 @@ export function episodes(dates: string[], drawdown: Array<number | null>, span: 
         trough,
         end: i,
         depth: deepest,
-        days: daysBetween(dates[start]!, dates[i]!),
+        length: lengthBetween(dates[start]!, dates[i]!),
         recovered: true,
       });
       [start, deepest] = [-1, 0];
@@ -211,7 +226,7 @@ export function episodes(dates: string[], drawdown: Array<number | null>, span: 
       trough,
       end: span.to,
       depth: deepest,
-      days: daysBetween(dates[start]!, dates[span.to]!),
+      length: lengthBetween(dates[start]!, dates[span.to]!),
       recovered: false,
     });
   return found
@@ -221,7 +236,7 @@ export function episodes(dates: string[], drawdown: Array<number | null>, span: 
 }
 
 export function episodeText(episode: Episode): string {
-  return `−${(episode.depth * 100).toFixed(1)}% · ${episode.days.toLocaleString("ko-KR")}일${episode.recovered ? "" : " · 회복 전"}`;
+  return `−${(episode.depth * 100).toFixed(1)}% · ${episode.length}${episode.recovered ? "" : " · 회복 전"}`;
 }
 
 export interface HeatRow {

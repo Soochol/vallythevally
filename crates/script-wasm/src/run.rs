@@ -148,9 +148,9 @@ fn result_of(strategy: &Strategy, report: &backtest::Report, ghost: &backtest::S
             })
         })
         .collect();
-    let picked = thinned(&report.drawdown);
+    let picked = thinned(&simulation.dates, &report.drawdown);
     let flat = vec![0.0; ghost.equity.len()];
-    let ghost_picked = if ghost.dates == simulation.dates { picked.clone() } else { thinned(&flat) };
+    let ghost_picked = if ghost.dates == simulation.dates { picked.clone() } else { thinned(&ghost.dates, &flat) };
     json!({
         "generation": 0,
         "name": rules.name,
