@@ -8,18 +8,19 @@ import type { TradeTape } from "../api/generated/TradeTape";
 import type { SeriesKey } from "../api/bars";
 import { ApiRequestError, getJson } from "../api/http";
 import type { FeedEvent, FeedRequest, SubEvent } from "../api/socket";
-import { kstDayStart, kstIsoDate } from "../chart/time";
+import { tradeHistoryPath } from "../features/trades/useTradeTape";
 import { isDayPeriod, UNSEQUENCED_HUB_BAR, type BarRoute, type FeedRoute } from "../feed/legacy";
+import { kstDayStart, kstIsoDate } from "../lib/kst";
 import { serverNow, useServerClock } from "../stores/serverClock";
-import { bookOf, brokersAfter, freshPrints, programRowsAfter, tradesOf, type PrintMark, type ProgramMark } from "./restFrames";
+import { afterHoursOf, bookOf, inTimeOrder, nextProgramRows, nextTrades, tradesOf, type ProgramCursor, type TradeCursor } from "./restFrames";
 
 export const PUBLIC_MINUTE_BAR_POLL_MS = 5_000;
 export const PUBLIC_DAY_BAR_POLL_MS = 30_000;
 export const PUBLIC_RETRY_MS = 15_000;
-export const PUBLIC_BOOK_POLL_MS = 5_000;
 export const PUBLIC_TRADES_POLL_MS = 3_000;
-export const PUBLIC_PROGRAM_POLL_MS = 10_000;
-export const PUBLIC_BROKERS_POLL_MS = 5_000;
+const PUBLIC_BOOK_POLL_MS = 5_000;
+const PUBLIC_PROGRAM_POLL_MS = 10_000;
+const PUBLIC_BROKERS_POLL_MS = 5_000;
 
 export interface PollDeps {
   readonly set: (run: () => void, delayMs: number) => unknown;
@@ -29,7 +30,7 @@ export interface PollDeps {
   readonly getJson: <T>(path: string, signal: AbortSignal) => Promise<T>;
 }
 
-export const browserPollDeps: PollDeps = {
+const browserPollDeps: PollDeps = {
   set: (run, delayMs) => setTimeout(run, delayMs),
   clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
   hidden: () => document.visibilityState === "hidden",
@@ -37,267 +38,202 @@ export const browserPollDeps: PollDeps = {
   getJson: (path, signal) => getJson(path, signal),
 };
 
-export function terminalError(error: unknown): SubErrorCode | null {
+interface PollSpec<T> {
+  readonly path: () => string;
+  readonly intervalMs: number;
+  readonly receive: (reply: T) => void;
+  readonly stop: (code: SubErrorCode) => void;
+  readonly link?: (live: boolean, at: number) => void;
+}
+
+function terminalError(error: unknown): SubErrorCode | null {
   if (!(error instanceof ApiRequestError)) return null;
   if (error.code === "unknown_symbol") return "unknown_symbol";
   if (error.code === "bad_request" || error.code === "not_found") return "bad_request";
   return null;
 }
 
-abstract class RestPoll<T> {
-  private closed = false;
-  private attempted = false;
-  private down = false;
-  private timer: unknown = null;
-  private abort: AbortController | null = null;
+const nowSeconds = (deps: PollDeps): number => Math.floor(deps.nowMs() / 1000);
 
-  constructor(protected readonly deps: PollDeps) {}
-
-  start(): void {
-    void this.poll();
-  }
-
-  close(): void {
-    this.closed = true;
-    this.abort?.abort();
-    if (this.timer !== null) this.deps.clear(this.timer);
-    this.timer = null;
-  }
-
-  protected nowSeconds(): number {
-    return Math.floor(this.deps.nowMs() / 1000);
-  }
-
-  protected abstract intervalMs(): number;
-  protected abstract path(): string;
-  protected abstract receive(reply: T): void;
-  protected abstract stopWith(code: SubErrorCode): void;
-  protected abstract linkChanged(live: boolean, at: number): void;
-
-  private async poll(): Promise<void> {
-    this.timer = null;
-    if (this.closed) return;
-    if (this.attempted && this.deps.hidden()) return this.schedule(this.intervalMs());
-    this.attempted = true;
-    const abort = new AbortController();
-    this.abort = abort;
-    let delayMs = this.intervalMs();
+function startRestPoll<T>(deps: PollDeps, spec: PollSpec<T>): () => void {
+  let closed = false;
+  let attempted = false;
+  let down = false;
+  let timer: unknown = null;
+  let abort: AbortController | null = null;
+  const schedule = (delayMs: number) => {
+    if (!closed) timer = deps.set(() => void poll(), delayMs);
+  };
+  const poll = async (): Promise<void> => {
+    timer = null;
+    if (closed) return;
+    if (attempted && deps.hidden()) return schedule(spec.intervalMs);
+    attempted = true;
+    abort = new AbortController();
+    let delayMs = spec.intervalMs;
     try {
-      const reply = await this.deps.getJson<T>(this.path(), abort.signal);
-      if (this.closed) return;
-      if (this.down) {
-        this.down = false;
-        this.linkChanged(true, this.nowSeconds());
+      const reply = await deps.getJson<T>(spec.path(), abort.signal);
+      if (closed) return;
+      if (down) {
+        down = false;
+        spec.link?.(true, nowSeconds(deps));
       }
-      this.receive(reply);
+      spec.receive(reply);
     } catch (error) {
-      if (this.closed) return;
+      if (closed) return;
       const terminal = terminalError(error);
       if (terminal !== null) {
-        this.closed = true;
-        return this.stopWith(terminal);
+        closed = true;
+        return spec.stop(terminal);
       }
-      if (!this.down) {
-        this.down = true;
-        this.linkChanged(false, this.nowSeconds());
+      if (!down) {
+        down = true;
+        spec.link?.(false, nowSeconds(deps));
       }
       delayMs = PUBLIC_RETRY_MS;
     }
-    this.abort = null;
-    this.schedule(delayMs);
-  }
-
-  private schedule(delayMs: number): void {
-    if (!this.closed) this.timer = this.deps.set(() => void this.poll(), delayMs);
-  }
+    abort = null;
+    schedule(delayMs);
+  };
+  void poll();
+  return () => {
+    closed = true;
+    abort?.abort();
+    if (timer !== null) deps.clear(timer);
+    timer = null;
+  };
 }
 
 const sameBar = (a: Bar | null, b: Bar | null): boolean => a === b || (a !== null && b !== null && a.t === b.t && a.o === b.o && a.h === b.h && a.l === b.l && a.c === b.c && a.v === b.v);
 
-export const barPollMs = (key: SeriesKey): number => (isDayPeriod(key.period) ? PUBLIC_DAY_BAR_POLL_MS : PUBLIC_MINUTE_BAR_POLL_MS);
-
-export class RestBarEvents extends RestPoll<BarsPage> {
-  private subscribed = false;
-  private sent: Bar | null = null;
-
-  constructor(
-    private readonly sub: string,
-    private readonly key: SeriesKey,
-    private readonly deliver: (event: SubEvent) => void,
-    deps: PollDeps,
-  ) {
-    super(deps);
-  }
-
-  protected intervalMs(): number {
-    return barPollMs(this.key);
-  }
-
-  protected path(): string {
-    const params = new URLSearchParams({ symbol: this.key.symbol, period: this.key.period, limit: "2" });
-    if (this.key.venue !== null) params.set("venue", this.key.venue);
-    return `/api/bars?${params}`;
-  }
-
-  protected stopWith(code: SubErrorCode): void {
-    this.deliver({ type: "sub_error", sub: this.sub, code });
-  }
-
-  protected linkChanged(): void {}
-
-  protected receive(page: BarsPage): void {
-    const current = page.current;
-    if (!this.subscribed) {
-      this.subscribed = true;
-      this.sent = current;
-      this.deliver({ type: "subscribed", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, current });
-      return;
-    }
-    const previous = this.sent;
-    if (previous !== null && (current === null || current.t > previous.t)) {
-      const closed = page.bars.filter((bar) => bar.t >= previous.t && (current === null || bar.t < current.t));
-      if (closed[0]?.t === previous.t) {
-        for (const bar of closed) this.deliver({ type: "confirmed", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, bar });
-        this.sent = null;
-      } else if (current !== null) {
-        this.deliver({ type: "reload", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, reason: "gap_filled", from: previous.t });
-        this.sent = null;
+function barSpec(sub: string, key: SeriesKey, deliver: (event: SubEvent) => void): PollSpec<BarsPage> {
+  let subscribed = false;
+  let sent: Bar | null = null;
+  const params = new URLSearchParams({ symbol: key.symbol, period: key.period, limit: "2" });
+  if (key.venue !== null) params.set("venue", key.venue);
+  const path = `/api/bars?${params}`;
+  return {
+    path: () => path,
+    intervalMs: isDayPeriod(key.period) ? PUBLIC_DAY_BAR_POLL_MS : PUBLIC_MINUTE_BAR_POLL_MS,
+    stop: (code) => deliver({ type: "sub_error", sub, code }),
+    receive: (page) => {
+      const current = page.current;
+      if (!subscribed) {
+        subscribed = true;
+        sent = current;
+        deliver({ type: "subscribed", sub, seq: UNSEQUENCED_HUB_BAR, current });
+        return;
       }
-    }
-    if (current === null || sameBar(current, this.sent)) return;
-    this.sent = current;
-    this.deliver({ type: "bar", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, bar: current });
-  }
+      const previous = sent;
+      const closed = previous === null ? [] : page.bars.filter((bar) => bar.t >= previous.t && (current === null || bar.t < current.t));
+      if (previous !== null && closed.length > 0) {
+        if (closed[0]!.t === previous.t) for (const bar of closed) deliver({ type: "confirmed", sub, seq: UNSEQUENCED_HUB_BAR, bar });
+        else deliver({ type: "reload", sub, seq: UNSEQUENCED_HUB_BAR, reason: "gap_filled", from: previous.t });
+        sent = null;
+      } else if (previous !== null && current !== null && current.t > previous.t) {
+        deliver({ type: "reload", sub, seq: UNSEQUENCED_HUB_BAR, reason: "gap_filled", from: previous.t });
+        sent = null;
+      }
+      if (current === null || sameBar(current, sent)) return;
+      sent = current;
+      deliver({ type: "bar", sub, seq: UNSEQUENCED_HUB_BAR, bar: current });
+    },
+  };
 }
 
 export function restBarRoute(deps: PollDeps = browserPollDeps): BarRoute {
   return {
     handles: () => true,
-    subscribe: (key, sub, handler) => {
-      const events = new RestBarEvents(sub, key, handler, deps);
-      events.start();
-      return () => events.close();
-    },
+    subscribe: (key, sub, handler) => startRestPoll(deps, barSpec(sub, key, handler)),
   };
 }
 
-abstract class FeedPoll<T> extends RestPoll<T> {
-  constructor(
-    protected readonly sub: string,
-    protected readonly request: FeedRequest,
-    protected readonly deliver: (event: FeedEvent) => void,
-    deps: PollDeps,
-  ) {
-    super(deps);
-  }
+type FeedStart = (deps: PollDeps) => () => void;
 
-  protected stopWith(code: SubErrorCode): void {
-    this.deliver({ type: "sub_error", sub: this.sub, code });
-  }
-
-  protected linkChanged(live: boolean, at: number): void {
-    this.deliver({ type: "feed_link", sub: this.sub, live, at });
-  }
-
-  protected symbolPath(rest: string): string {
-    return `/api/symbols/${encodeURIComponent(this.request.symbol)}/${rest}`;
-  }
-
-  protected dayStart(): number {
-    return kstDayStart(this.nowSeconds());
-  }
+interface FeedContext {
+  readonly sub: string;
+  readonly request: FeedRequest;
+  readonly deliver: (event: FeedEvent) => void;
 }
 
-class TradesPoll extends FeedPoll<TradeTape> {
-  private mark: PrintMark | null = null;
-  private delivered = false;
-
-  protected intervalMs(): number {
-    return PUBLIC_TRADES_POLL_MS;
-  }
-
-  protected path(): string {
-    return this.symbolPath(`trades?venue=${this.request.venue ?? "combined"}&pages=1`);
-  }
-
-  protected receive(tape: TradeTape): void {
-    const day = this.dayStart();
-    if (this.mark === null || this.mark.day !== day) {
-      this.mark = freshPrints(tape.trades, null, day, false).mark;
-      this.delivered = false;
-      return;
-    }
-    const { fresh, mark } = freshPrints(tape.trades, this.mark, day, !this.delivered);
-    this.mark = mark;
-    if (fresh.length === 0) return;
-    this.delivered = true;
-    this.deliver({ type: "feed_trades", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, trades: tradesOf(fresh, day, this.request.venue ?? "combined") });
-  }
+function feedSpec<T>(context: FeedContext, intervalMs: number, path: (deps: PollDeps) => string, receive: (reply: T, deps: PollDeps) => void): FeedStart {
+  const { sub, deliver } = context;
+  return (deps) =>
+    startRestPoll<T>(deps, {
+      path: () => path(deps),
+      intervalMs,
+      receive: (reply) => receive(reply, deps),
+      stop: (code) => deliver({ type: "sub_error", sub, code }),
+      link: (live, at) => deliver({ type: "feed_link", sub, live, at }),
+    });
 }
 
-class BookPoll extends FeedPoll<OrderBook> {
-  protected intervalMs(): number {
-    return PUBLIC_BOOK_POLL_MS;
-  }
+const symbolPath = (request: FeedRequest, rest: string): string => `/api/symbols/${encodeURIComponent(request.symbol)}/${rest}`;
 
-  protected path(): string {
-    return this.symbolPath(`order-book?venue=${this.request.venue ?? "combined"}`);
-  }
+const dayStartOf = (deps: PollDeps): number => kstDayStart(nowSeconds(deps));
 
-  protected receive(book: OrderBook): void {
-    this.deliver({ type: "feed_book", sub: this.sub, book: bookOf(book, this.dayStart(), this.nowSeconds()) });
-  }
+function tradesStart(context: FeedContext): FeedStart {
+  const venue = context.request.venue ?? "combined";
+  let cursor: TradeCursor | null = null;
+  return feedSpec<TradeTape>(context, PUBLIC_TRADES_POLL_MS, () => tradeHistoryPath(context.request.symbol, venue, 1), (tape, deps) => {
+    const day = dayStartOf(deps);
+    const next = nextTrades(tape.trades, cursor, day);
+    cursor = next.cursor;
+    if (next.fresh.length > 0) context.deliver({ type: "feed_trades", sub: context.sub, seq: UNSEQUENCED_HUB_BAR, trades: tradesOf(next.fresh, day, venue) });
+  });
 }
 
-class ProgramPoll extends FeedPoll<ProgramTradeTimeline> {
-  private mark: ProgramMark | null = null;
-
-  protected intervalMs(): number {
-    return PUBLIC_PROGRAM_POLL_MS;
-  }
-
-  protected path(): string {
-    return this.symbolPath("program-trades");
-  }
-
-  protected receive(timeline: ProgramTradeTimeline): void {
-    if (timeline.date != null) return;
-    const day = this.dayStart();
-    const { rows, mark } = programRowsAfter(timeline.points, this.mark?.day === day ? this.mark : null, day);
-    this.mark = mark;
-    for (const row of rows) this.deliver({ type: "feed_program", sub: this.sub, row });
-  }
+function bookStart(context: FeedContext): FeedStart {
+  const venue = context.request.venue ?? "combined";
+  return feedSpec<OrderBook>(context, PUBLIC_BOOK_POLL_MS, () => symbolPath(context.request, `order-book?venue=${venue}`), (book, deps) => {
+    const day = dayStartOf(deps);
+    context.deliver({ type: "feed_book", sub: context.sub, book: bookOf(book, day, nowSeconds(deps)) });
+    const totals = afterHoursOf(book, day, nowSeconds(deps));
+    if (totals !== null) context.deliver({ type: "feed_after_hours", sub: context.sub, totals });
+  });
 }
 
-class BrokersPoll extends FeedPoll<BrokerDay> {
-  private lastT: number | null = null;
-
-  protected intervalMs(): number {
-    return PUBLIC_BROKERS_POLL_MS;
-  }
-
-  protected path(): string {
-    return this.symbolPath(`brokers?date=${kstIsoDate(this.nowSeconds()).replaceAll("-", "")}`);
-  }
-
-  protected receive(day: BrokerDay): void {
-    const latest = brokersAfter(day.snapshots, this.lastT);
-    if (latest === null) return;
-    this.lastT = latest.t;
-    this.deliver({ type: "feed_brokers", sub: this.sub, brokers: latest });
-  }
+function programStart(context: FeedContext): FeedStart {
+  let cursor: ProgramCursor | null = null;
+  return feedSpec<ProgramTradeTimeline>(context, PUBLIC_PROGRAM_POLL_MS, () => symbolPath(context.request, "program-trades"), (timeline, deps) => {
+    const next = nextProgramRows(timeline.points, timeline.date == null, cursor, dayStartOf(deps));
+    cursor = next.cursor;
+    for (const row of next.rows) context.deliver({ type: "feed_program", sub: context.sub, row });
+  });
 }
 
-function feedPoll(sub: string, request: FeedRequest, deliver: (event: FeedEvent) => void, deps: PollDeps): RestPoll<unknown> | null {
-  switch (request.kind) {
+function brokersStart(context: FeedContext): FeedStart {
+  let after: string | null = null;
+  let date: string | null = null;
+  return feedSpec<BrokerDay>(
+    context,
+    PUBLIC_BROKERS_POLL_MS,
+    (deps) => {
+      const today = kstIsoDate(nowSeconds(deps)).replaceAll("-", "");
+      if (today !== date) after = null;
+      date = today;
+      const params = new URLSearchParams({ date: today });
+      if (after) params.set("after", after);
+      return symbolPath(context.request, `brokers?${params}`);
+    },
+    (day) => {
+      if (day.reset && after !== null) context.deliver({ type: "resync" });
+      after = day.cursor;
+      for (const brokers of inTimeOrder(day.snapshots)) context.deliver({ type: "feed_brokers", sub: context.sub, brokers });
+    },
+  );
+}
+
+function feedStart(context: FeedContext): FeedStart | null {
+  switch (context.request.kind) {
     case "trades":
-      return new TradesPoll(sub, request, deliver, deps) as RestPoll<unknown>;
+      return tradesStart(context);
     case "book":
-      return new BookPoll(sub, request, deliver, deps) as RestPoll<unknown>;
+      return bookStart(context);
     case "program":
-      return new ProgramPoll(sub, request, deliver, deps) as RestPoll<unknown>;
+      return programStart(context);
     case "brokers":
-      return new BrokersPoll(sub, request, deliver, deps) as RestPoll<unknown>;
+      return brokersStart(context);
     case "micro":
       return null;
   }
@@ -308,18 +244,19 @@ export function restFeedRoute(deps: PollDeps = browserPollDeps): FeedRoute {
     handles: () => true,
     subscribe: (request, sub, handler) => {
       let open = true;
+      let stop: (() => void) | null = null;
       const deliver = (event: FeedEvent) => {
         if (open) handler(event);
       };
-      const poll = feedPoll(sub, request, deliver, deps);
+      const start = feedStart({ sub, request, deliver });
       queueMicrotask(() => {
         if (!open) return;
         deliver({ type: "feed_subscribed", sub, kind: request.kind });
-        poll?.start();
+        stop = start?.(deps) ?? null;
       });
       return () => {
         open = false;
-        poll?.close();
+        stop?.();
       };
     },
   };

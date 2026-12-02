@@ -1,6 +1,7 @@
 import { TickMarkType, type UTCTimestamp } from "lightweight-charts";
 import type { Period } from "../api/generated/Period";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
+import { kstDay } from "../lib/kst";
 
 // 계약의 t는 진짜 Unix 초다. Lightweight Charts는 UTC로 표시하므로 KST 벽시계로 보이게 9시간을 더한다.
 // 이 변환은 이 파일에만 둔다(frontend.md §5.4).
@@ -39,11 +40,7 @@ export function isIntraday(period: Period): boolean {
 const DAY_SECONDS = 86400;
 const REGULAR_START_SECONDS = 9 * 3600;
 const REGULAR_END_SECONDS = 15 * 3600 + 30 * 60;
-export const kstDay = (t: UnixSeconds) => Math.floor((t + KST_OFFSET) / DAY_SECONDS);
-
-export const kstDayStart = (t: UnixSeconds): UnixSeconds => kstDay(t) * DAY_SECONDS - KST_OFFSET;
-
-export const kstIsoDate = (t: UnixSeconds): string => new Date((kstDay(t) * DAY_SECONDS) * 1000).toISOString().slice(0, 10);
+export { kstDay };
 
 export function isRegularHours(t: UnixSeconds): boolean {
   const tod = ((t + KST_OFFSET) % DAY_SECONDS + DAY_SECONDS) % DAY_SECONDS;

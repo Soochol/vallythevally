@@ -1,4 +1,4 @@
-import { kstIsoDate } from "../chart/time";
+import { kstIsoDate } from "../lib/kst";
 import { serverNow, useServerClock } from "../stores/serverClock";
 import { isPublicMode } from "./serverMode";
 
