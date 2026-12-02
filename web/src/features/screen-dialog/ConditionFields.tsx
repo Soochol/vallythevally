@@ -13,7 +13,7 @@ import type { PriceField } from "../../api/generated/PriceField";
 import type { ScreenPeriod } from "../../api/generated/ScreenPeriod";
 import type { Side } from "../../api/generated/Side";
 import type { SurgeField } from "../../api/generated/SurgeField";
-import { BAND_LABEL, DIRECTION_LABEL, EXTREME_LABEL, FIELD_LABEL, KIND_LABEL, MA_METHOD_LABEL, MA_ORDER_LABEL, NEW_HIGH_NAME, PERIOD_NAME, SIDE_LABEL, UNIT, VALUE_UNIT } from "../../lib/screener";
+import { BAND_LABEL, DIRECTION_LABEL, EXTREME_LABEL, FIELD_LABEL, KIND_LABEL, MA_METHOD_LABEL, MA_ORDER_LABEL, NEW_HIGH_NAME, PERIOD_NAME, PREV_BAR_COMPARE, SIDE_LABEL, UNIT, VALUE_UNIT } from "../../lib/screener";
 import { addMaLine, removeMaLine, MAX_MA_LINES, MIN_MA_LINES, type CloseOrMa, type ConditionDraft, type ConditionErrors, type FieldKey, type KindChoice } from "./screenForm";
 
 export interface LineUi {
@@ -102,6 +102,7 @@ const KIND_FIELD_NAME: { [K in KindChoice]?: Partial<Record<FieldKey, string>> }
   volume_high: { n: `${NEW_HIGH_NAME.volume} 기간` },
   traded_value_high: { n: `${NEW_HIGH_NAME.traded_value} 기간` },
   surge: { n: "평균 기간" },
+  volume_percent: { minPct: "거래량 %" },
   ma_position: { length: "이평 기간" },
   ma_cross: { fast: "짧은 이평", slow: "긴 이평" },
   rsi: { length: "RSI 기간" },
@@ -125,6 +126,7 @@ const INDICATOR_PRESETS: { [K in KindChoice]?: Partial<Record<FieldKey, readonly
   bollinger: { length: ["10", "20", "40"], k: ["1.5", "2", "2.5", "3"] },
   ichimoku: { conversion: ["9"], base: ["26"], spanB: ["52"], displacement: ["26"] },
   surge: { times: ["2", "3", "5", "10"] },
+  volume_percent: { minPct: ["150", "200", "300", "500", "1000"] },
   near_extreme: { withinPct: ["1", "3", "5", "10"] },
   change: { minPct: ["-5", "0", "3", "5", "10"], maxPct: ["-5", "0", "3", "5", "10"] },
   program_net_buy: { days: ["1", "3", "5", "10", "20"], minMillionWon: ["100", "500", "1000", "5000"], maxMillionWon: ["-1000", "-100", "0", "1000"] },
@@ -265,6 +267,14 @@ export function KindFields({ ui, line, onChange }: KindProps) {
           <Word>{number("n", line.n, (n) => onChange({ ...line, n }))}{unit}</Word>
           <span>평균의</span>
           <Word>{number("times", line.times, (times) => onChange({ ...line, times }))}배</Word>
+          <span>이상인</span>
+        </>
+      );
+    case "volume_percent":
+      return (
+        <>
+          <span>{PREV_BAR_COMPARE[line.period]} 거래량</span>
+          <Word>{number("minPct", line.minPct, (minPct) => onChange({ ...line, minPct }))}%</Word>
           <span>이상인</span>
         </>
       );

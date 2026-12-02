@@ -539,6 +539,7 @@ for (const width of [320, 360]) {
         ["volume_high"],
         ["traded_value_high"],
         ["surge"],
+        ["volume_percent"],
         ["ma_position"],
         ["ma_alignment", [], 1],
         ["ma_cross", [["짧은 선", "ma"]]],
