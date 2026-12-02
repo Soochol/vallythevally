@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{BufRead, BufReader};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use domain::{Feed, IndexCode, KstDate, KstTime, Period, SeriesKey, StockCode, Venue};
 use futures::FutureExt;
@@ -9,7 +9,7 @@ use futures::future::BoxFuture;
 
 use crate::clock::kst;
 use crate::collected::Collected;
-use crate::collected_store::{CollectedStore, DayIndexState};
+use crate::collected_store::{CollectedStore, DayIndexState, StockCoverage};
 use crate::market_source::{MarketSource, MergeScope, Priority};
 use crate::shared_data::{CollectorPaths, DataKind, MinuteBar, MinuteInstrument, MinuteVenue};
 
@@ -42,10 +42,71 @@ pub enum Series {
     Index(IndexCode),
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Default)]
 pub struct CollectedDay {
     pub series: HashMap<Series, Vec<Minute>>,
-    pub values: Option<HashMap<StockCode, Vec<(u16, f64)>>>,
+    pub values: Option<DayValues>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MinuteRead {
+    SeriesOnly,
+    WithValues,
+}
+
+#[derive(Debug, Default)]
+pub struct DayValues {
+    cumulative: HashMap<StockCode, Vec<(u16, f64)>>,
+    ranked: Mutex<HashMap<u16, Arc<Vec<f64>>>>,
+}
+
+pub struct ValueRank {
+    pub rank: u32,
+    pub ranked: u32,
+}
+
+impl DayValues {
+    pub fn from_minutes(minutes: HashMap<StockCode, BTreeMap<u16, f64>>) -> DayValues {
+        let cumulative = minutes
+            .into_iter()
+            .map(|(code, by_minute)| {
+                let mut total = 0.0;
+                let points = by_minute.into_iter().filter(|(m, _)| *m >= SESSION_OPEN_MINUTE).map(|(m, v)| {
+                    total += v;
+                    (m, total)
+                });
+                (code, points.collect())
+            })
+            .collect();
+        DayValues { cumulative, ranked: Mutex::default() }
+    }
+
+    fn before(points: &[(u16, f64)], minute: u16) -> f64 {
+        points.partition_point(|(m, _)| *m < minute).checked_sub(1).map_or(0.0, |k| points[k].1)
+    }
+
+    pub fn has(&self, code: StockCode) -> bool {
+        self.cumulative.contains_key(&code)
+    }
+
+    pub fn rank(&self, code: StockCode, minute: u16) -> Option<ValueRank> {
+        let own = Self::before(self.cumulative.get(&code)?, minute);
+        if own <= 0.0 {
+            return None;
+        }
+        let sorted = self
+            .ranked
+            .lock()
+            .expect("거래대금 순위 잠금")
+            .entry(minute)
+            .or_insert_with(|| {
+                let mut values: Vec<f64> = self.cumulative.values().map(|points| Self::before(points, minute)).filter(|v| *v > 0.0).collect();
+                values.sort_by(|a, b| b.total_cmp(a));
+                Arc::new(values)
+            })
+            .clone();
+        Some(ValueRank { rank: sorted.partition_point(|v| *v > own) as u32 + 1, ranked: sorted.len() as u32 })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,35 +124,15 @@ pub enum BookRead {
     NoLineBefore,
     SymbolNotCollected,
     DayNotCollected,
+    CollectionGap,
+    Unreadable,
 }
 
 pub trait IntradayFeed: Send + Sync {
-    fn collected_minutes<'a>(&'a self, day: KstDate, wanted: &'a HashSet<Series>, with_values: bool) -> BoxFuture<'a, Result<CollectedDay, String>>;
+    fn collected_minutes<'a>(&'a self, day: KstDate, wanted: &'a HashSet<Series>, read: MinuteRead) -> BoxFuture<'a, Result<CollectedDay, String>>;
     fn broker_minutes(&self, series: Series, day: KstDate, from: KstDate) -> BoxFuture<'_, Result<BTreeMap<KstDate, Vec<Minute>>, String>>;
     fn program(&self, code: StockCode, day: KstDate) -> BoxFuture<'_, Result<Option<Vec<ProgramPoint>>, String>>;
     fn books<'a>(&'a self, day: KstDate, wanted: &'a [(StockCode, i64)]) -> BoxFuture<'a, Result<Vec<BookRead>, String>>;
-}
-
-pub struct ValueRank {
-    pub rank: u32,
-    pub ranked: u32,
-}
-
-pub fn value_rank(values: &HashMap<StockCode, Vec<(u16, f64)>>, code: StockCode, entry_minute: u16) -> Option<ValueRank> {
-    let traded = |minutes: &[(u16, f64)]| minutes.iter().filter(|(m, _)| *m >= SESSION_OPEN_MINUTE && *m < entry_minute).map(|(_, v)| v).sum::<f64>();
-    let own = traded(values.get(&code)?);
-    let mut ranked = 0u32;
-    let mut ahead = 0u32;
-    for minutes in values.values() {
-        let value = traded(minutes);
-        if value > 0.0 {
-            ranked += 1;
-            if value > own {
-                ahead += 1;
-            }
-        }
-    }
-    (own > 0.0).then_some(ValueRank { rank: ahead + 1, ranked })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -172,13 +213,32 @@ fn quoted_symbol(line: &str) -> Option<&str> {
     Some(&line[start..start + len])
 }
 
-pub fn read_minute_day(shared: &Path, day: KstDate, wanted: &HashSet<Series>, with_values: bool) -> Result<CollectedDay, String> {
+#[derive(serde::Deserialize)]
+struct ValueLine<'a> {
+    #[serde(borrow)]
+    symbol: &'a str,
+    instrument: MinuteInstrument,
+    venue: Option<MinuteVenue>,
+    minute: u16,
+    value: i64,
+}
+
+fn value_of(line: &str) -> Option<(StockCode, u16, f64)> {
+    let parsed: ValueLine<'_> = serde_json::from_str(line).ok()?;
+    if parsed.instrument != MinuteInstrument::Stock || parsed.venue != Some(MinuteVenue::Combined) || parsed.minute < SESSION_OPEN_MINUTE {
+        return None;
+    }
+    Some((StockCode::parse(parsed.symbol).ok()?, parsed.minute, parsed.value as f64))
+}
+
+pub fn read_minute_day(shared: &Path, day: KstDate, wanted: &HashSet<Series>, read: MinuteRead) -> Result<CollectedDay, String> {
     let folder = shared.join(DataKind::Minute.folder()).join(day.yyyymmdd());
     let entries = match std::fs::read_dir(&folder) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(CollectedDay::default()),
         Err(e) => return Err(format!("분봉 폴더를 읽지 못했습니다({}): {e}", folder.display())),
     };
+    let with_values = read == MinuteRead::WithValues;
     let symbols: HashSet<String> = wanted
         .iter()
         .map(|s| match s {
@@ -196,18 +256,15 @@ pub fn read_minute_day(shared: &Path, day: KstDate, wanted: &HashSet<Series>, wi
         let mut file_values: HashMap<(StockCode, u16), f64> = HashMap::new();
         for line in BufReader::new(file).lines() {
             let line = line.map_err(|e| format!("분봉 파일을 읽지 못했습니다({}): {e}", path.display()))?;
-            let symbol_wanted = quoted_symbol(&line).is_some_and(|symbol| symbols.contains(symbol));
-            if !(symbol_wanted || (with_values && line.contains(COMBINED_VENUE))) {
+            if with_values && line.contains(COMBINED_VENUE) && let Some((code, minute, value)) = value_of(&line) {
+                file_values.insert((code, minute), value);
+            }
+            if !quoted_symbol(&line).is_some_and(|symbol| symbols.contains(symbol)) {
                 continue;
             }
             let Ok(bar) = serde_json::from_str::<MinuteBar>(&line) else { continue };
-            let Some(series) = series_of(&bar) else { continue };
-            if let (true, Series::Stock(code)) = (with_values, series) {
-                file_values.insert((code, bar.minute), bar.value as f64);
-            }
-            if wanted.contains(&series) {
-                latest.entry(series).or_default().insert(bar.minute, bar);
-            }
+            let Some(series) = series_of(&bar).filter(|s| wanted.contains(s)) else { continue };
+            latest.entry(series).or_default().insert(bar.minute, bar);
         }
         for ((code, minute), value) in file_values {
             *values.entry(code).or_default().entry(minute).or_default() += value;
@@ -233,22 +290,36 @@ pub fn read_minute_day(shared: &Path, day: KstDate, wanted: &HashSet<Series>, wi
             .into_iter()
             .map(|(series, bars)| (series, bars.into_values().map(|b| Minute { minute: b.minute, high: b.high, low: b.low, close: b.close, volume: b.volume as f64, value: b.value as f64 }).collect()))
             .collect(),
-        values: with_values.then(|| values.into_iter().map(|(code, minutes)| (code, minutes.into_iter().collect())).collect()),
+        values: (!values.is_empty()).then(|| DayValues::from_minutes(values)),
     })
 }
 
-const BOOK_BEFORE_QUERY: &str = "
-SELECT recv_ms,
-    f41, f61, f42, f62, f43, f63, f44, f64, f45, f65,
-    f46, f66, f47, f67, f48, f68, f49, f69, f50, f70,
-    f51, f71, f52, f72, f53, f73, f54, f74, f55, f75,
-    f56, f76, f57, f77, f58, f78, f59, f79, f60, f80,
-    f121, f125
-FROM read_parquet($1, file_row_number = true)
-WHERE symbol = $2 AND recv_ms >= $3 AND recv_ms < $4
-ORDER BY recv_ms DESC, file_row_number DESC
-LIMIT 1
-";
+const BOOK_COLUMNS: &str = "
+    b.f41, b.f61, b.f42, b.f62, b.f43, b.f63, b.f44, b.f64, b.f45, b.f65,
+    b.f46, b.f66, b.f47, b.f67, b.f48, b.f68, b.f49, b.f69, b.f50, b.f70,
+    b.f51, b.f71, b.f52, b.f72, b.f53, b.f73, b.f54, b.f74, b.f55, b.f75,
+    b.f56, b.f76, b.f57, b.f77, b.f58, b.f78, b.f59, b.f79, b.f60, b.f80,
+    b.f121, b.f125";
+
+fn books_before_query(wanted: &[(usize, String, i64)]) -> String {
+    let rows: Vec<String> = wanted.iter().map(|(k, symbol, before)| format!("({k}, '{symbol}', {before}::BIGINT)")).collect();
+    let symbols: Vec<String> = wanted.iter().map(|(_, symbol, _)| format!("'{symbol}'")).collect();
+    format!(
+        "WITH wanted(k, symbol, before_ms) AS (VALUES {}),
+        books AS (
+            SELECT * FROM (
+                SELECT *, row_number() OVER (PARTITION BY symbol, recv_ms ORDER BY file_row_number DESC) AS dup
+                FROM read_parquet($1, file_row_number = true)
+                WHERE symbol IN ({}) AND recv_ms >= $2 AND recv_ms < $3
+                  AND (coalesce(f41, 0) <> 0 OR coalesce(f51, 0) <> 0)
+            ) WHERE dup = 1
+        )
+        SELECT w.k, b.recv_ms, {BOOK_COLUMNS}
+        FROM wanted w ASOF LEFT JOIN books b ON w.symbol = b.symbol AND w.before_ms > b.recv_ms",
+        rows.join(", "),
+        symbols.join(", ")
+    )
+}
 
 fn level(row: &duckdb::Row<'_>, at: usize) -> duckdb::Result<Option<[u64; 2]>> {
     let price = row.get::<_, Option<i64>>(at)?.unwrap_or(0).unsigned_abs();
@@ -256,47 +327,87 @@ fn level(row: &duckdb::Row<'_>, at: usize) -> duckdb::Result<Option<[u64; 2]>> {
     Ok((price > 0).then_some([price, qty]))
 }
 
-fn read_book_before(conn: &duckdb::Connection, path: &Path, code: StockCode, day_start_ms: i64, before_ms: i64) -> Result<Option<BookLine>, String> {
-    let path_text = crate::collected_store::path_str(path)?;
-    let symbol = format!("{}_AL", code.as_str());
-    let mut stmt = conn.prepare(BOOK_BEFORE_QUERY).map_err(|e| format!("호가 조회 준비 실패({path_text}): {e}"))?;
-    let mut rows = stmt.query(duckdb::params![path_text, symbol, day_start_ms, before_ms]).map_err(|e| format!("호가 조회 실패({path_text}): {e}"))?;
-    let Some(row) = rows.next().map_err(|e| format!("호가 행 읽기 실패({path_text}): {e}"))? else { return Ok(None) };
-    let read = || -> duckdb::Result<BookLine> {
-        let mut asks = Vec::with_capacity(10);
-        let mut bids = Vec::with_capacity(10);
-        for k in 0..10 {
-            asks.extend(level(row, 1 + k * 2)?);
-            bids.extend(level(row, 21 + k * 2)?);
-        }
-        let total = |at: usize| row.get::<_, Option<i64>>(at).map(|v| v.unwrap_or(0).max(0).unsigned_abs());
-        Ok(BookLine { recv_ms: row.get(0)?, asks, bids, ask_total: total(41)?, bid_total: total(42)? })
-    };
-    read().map(Some).map_err(|e| format!("호가 행 읽기 실패({path_text}): {e}"))
+fn book_line(row: &duckdb::Row<'_>) -> duckdb::Result<Option<BookLine>> {
+    let Some(recv_ms) = row.get::<_, Option<i64>>(1)? else { return Ok(None) };
+    let mut asks = Vec::with_capacity(10);
+    let mut bids = Vec::with_capacity(10);
+    for k in 0..10 {
+        asks.extend(level(row, 2 + k * 2)?);
+        bids.extend(level(row, 22 + k * 2)?);
+    }
+    let total = |at: usize| row.get::<_, Option<i64>>(at).map(|v| v.unwrap_or(0).max(0).unsigned_abs());
+    Ok(Some(BookLine { recv_ms, asks, bids, ask_total: total(42)?, bid_total: total(43)? }))
 }
 
-pub fn read_books(store: &CollectedStore, hoga: &Path, day: KstDate, wanted: &[(StockCode, i64)]) -> Result<Vec<BookRead>, String> {
+fn read_bucket_books(conn: &duckdb::Connection, path: &Path, day_start_ms: i64, wanted: &[(usize, String, i64)]) -> Result<HashMap<usize, BookLine>, String> {
+    let path_text = crate::collected_store::path_str(path)?;
+    let until = wanted.iter().map(|(_, _, before)| *before).max().unwrap_or(day_start_ms);
+    let mut stmt = conn.prepare(&books_before_query(wanted)).map_err(|e| format!("호가 조회 준비 실패({path_text}): {e}"))?;
+    let mut rows = stmt.query(duckdb::params![path_text, day_start_ms, until]).map_err(|e| format!("호가 조회 실패({path_text}): {e}"))?;
+    let mut found = HashMap::new();
+    while let Some(row) = rows.next().map_err(|e| format!("호가 행 읽기 실패({path_text}): {e}"))? {
+        let k: i64 = row.get(0).map_err(|e| format!("호가 행 읽기 실패({path_text}): {e}"))?;
+        if let Some(line) = book_line(row).map_err(|e| format!("호가 행 읽기 실패({path_text}): {e}"))? {
+            found.insert(k as usize, line);
+        }
+    }
+    Ok(found)
+}
+
+fn interrupted(coverage: &StockCoverage, day_start_ms: i64, line: &BookLine, before_ms: i64) -> bool {
+    before_ms > day_start_ms + i64::from(coverage.end_minute_exclusive) * 60_000 || coverage.gaps.iter().any(|&(from, to)| from < before_ms && to > line.recv_ms)
+}
+
+pub fn read_books(store: &CollectedStore, hoga: &Path, day: KstDate, wanted: &[(StockCode, i64)]) -> Vec<BookRead> {
     let date = day.yyyymmdd();
-    let (_, state) = store.load_day_index(hoga, &date)?;
-    let DayIndexState::Ready(index) = state else {
-        return Ok(vec![BookRead::DayNotCollected; wanted.len()]);
+    let index = match store.load_day_index(hoga, &date) {
+        Ok((_, DayIndexState::Ready(index))) => index,
+        Ok(_) => return vec![BookRead::DayNotCollected; wanted.len()],
+        Err(reason) => {
+            tracing::warn!(%reason, %day, "수집 저장소의 날짜 목록을 읽지 못해 진입 호가를 비웁니다");
+            return vec![BookRead::Unreadable; wanted.len()];
+        }
     };
     let day_dir = hoga.join("store").join(&date);
     let day_start_ms = kst(day, 0, 0, 0).unix() * 1000;
-    let conn = crate::collected_store::open_connection()?;
-    wanted
-        .iter()
-        .map(|&(code, before_ms)| {
-            if !index.stocks.contains_key(code.as_str()) {
-                return Ok(BookRead::SymbolNotCollected);
+    let mut reads = vec![BookRead::SymbolNotCollected; wanted.len()];
+    let mut by_file: BTreeMap<String, Vec<(usize, String, i64)>> = BTreeMap::new();
+    for (k, &(code, before_ms)) in wanted.iter().enumerate() {
+        if index.stocks.contains_key(code.as_str()) {
+            let symbol = format!("{}_AL", code.as_str());
+            by_file.entry(crate::collected_store::bucket_file_name(&symbol, index.buckets)).or_default().push((k, symbol, before_ms));
+        }
+    }
+    let conn = match crate::collected_store::open_connection() {
+        Ok(conn) => conn,
+        Err(reason) => {
+            tracing::warn!(%reason, %day, "호가 조회 연결을 열지 못해 진입 호가를 비웁니다");
+            return vec![BookRead::Unreadable; wanted.len()];
+        }
+    };
+    for (file, group) in by_file {
+        let path = day_dir.join("0D").join(file);
+        match crate::collected_store::file_exists(&path).and_then(|exists| if exists { read_bucket_books(&conn, &path, day_start_ms, &group).map(Some) } else { Ok(None) }) {
+            Ok(None) => {}
+            Ok(Some(mut found)) => {
+                for (k, _, before_ms) in &group {
+                    let coverage = &index.stocks[wanted[*k].0.as_str()];
+                    reads[*k] = match found.remove(k) {
+                        Some(line) if interrupted(coverage, day_start_ms, &line, *before_ms) => BookRead::CollectionGap,
+                        Some(line) => BookRead::Found(line),
+                        None => BookRead::NoLineBefore,
+                    };
+                }
             }
-            let path = day_dir.join("0D").join(crate::collected_store::bucket_file_name(&format!("{}_AL", code.as_str()), index.buckets));
-            if !crate::collected_store::file_exists(&path)? {
-                return Ok(BookRead::SymbolNotCollected);
+            Err(reason) => {
+                tracing::warn!(%reason, %day, "진입 호가를 읽지 못했습니다");
+                for (k, _, _) in &group {
+                    reads[*k] = BookRead::Unreadable;
+                }
             }
-            Ok(read_book_before(&conn, &path, code, day_start_ms, before_ms)?.map_or(BookRead::NoLineBefore, BookRead::Found))
-        })
-        .collect()
+        }
+    }
+    reads
 }
 
 pub struct LiveIntradayFeed {
@@ -307,12 +418,12 @@ pub struct LiveIntradayFeed {
 }
 
 impl IntradayFeed for LiveIntradayFeed {
-    fn collected_minutes<'a>(&'a self, day: KstDate, wanted: &'a HashSet<Series>, with_values: bool) -> BoxFuture<'a, Result<CollectedDay, String>> {
+    fn collected_minutes<'a>(&'a self, day: KstDate, wanted: &'a HashSet<Series>, read: MinuteRead) -> BoxFuture<'a, Result<CollectedDay, String>> {
         let shared = self.paths.shared_dir().map(Path::to_path_buf);
         let wanted = wanted.clone();
         async move {
             let Some(shared) = shared else { return Ok(CollectedDay::default()) };
-            tokio::task::spawn_blocking(move || read_minute_day(&shared, day, &wanted, with_values)).await.map_err(|e| format!("분봉 읽기 작업이 멈췄습니다: {e}"))?
+            tokio::task::spawn_blocking(move || read_minute_day(&shared, day, &wanted, read)).await.map_err(|e| format!("분봉 읽기 작업이 멈췄습니다: {e}"))?
         }
         .boxed()
     }
@@ -323,7 +434,14 @@ impl IntradayFeed for LiveIntradayFeed {
         let wanted = wanted.to_vec();
         async move {
             let Some(hoga) = hoga else { return Ok(vec![BookRead::DayNotCollected; wanted.len()]) };
-            tokio::task::spawn_blocking(move || read_books(&store, &hoga, day, &wanted)).await.map_err(|e| format!("호가 읽기 작업이 멈췄습니다: {e}"))?
+            let permit = store.acquire_permit().await.map_err(|e| format!("호가 조회 허가를 얻지 못했습니다: {e}"))?;
+            tokio::task::spawn_blocking(move || {
+                let reads = read_books(&store, &hoga, day, &wanted);
+                drop(permit);
+                reads
+            })
+            .await
+            .map_err(|e| format!("호가 읽기 작업이 멈췄습니다: {e}"))
         }
         .boxed()
     }

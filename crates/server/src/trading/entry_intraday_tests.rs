@@ -7,7 +7,7 @@ use futures::future::BoxFuture;
 
 use super::entry_context::{BROKER_SERIES_PER_REQUEST, entry_contexts};
 use super::entry_context_tests::{executions, fill, fresh_store, rising, rising_edition, screener, stored_rows, weekdays_ending};
-use super::entry_intraday::{BookLine, BookRead, CollectedDay, IntradayFeed, Minute, ProgramPoint, Series, index_change_pct, program_at, read_books, read_minute_day, up_to_entry, value_rank, volume_before};
+use super::entry_intraday::{BookLine, BookRead, CollectedDay, DayValues, IntradayFeed, Minute, MinuteRead, ProgramPoint, Series, index_change_pct, program_at, read_books, read_minute_day, up_to_entry, volume_before};
 use super::history::StoredExecutions;
 use crate::api::{self, EntryContextState, EntrySource, OrderSide, TradingExecutionDay};
 use crate::screener::memory::Edition;
@@ -15,7 +15,7 @@ use crate::screener::memory::Edition;
 pub(super) struct NoMinutes;
 
 impl IntradayFeed for NoMinutes {
-    fn collected_minutes<'a>(&'a self, _day: KstDate, _wanted: &'a HashSet<Series>, _with_values: bool) -> BoxFuture<'a, Result<CollectedDay, String>> {
+    fn collected_minutes<'a>(&'a self, _day: KstDate, _wanted: &'a HashSet<Series>, _read: MinuteRead) -> BoxFuture<'a, Result<CollectedDay, String>> {
         async { Ok(CollectedDay::default()) }.boxed()
     }
 
@@ -50,9 +50,9 @@ impl FakeFeed {
 }
 
 impl IntradayFeed for FakeFeed {
-    fn collected_minutes<'a>(&'a self, day: KstDate, wanted: &'a HashSet<Series>, with_values: bool) -> BoxFuture<'a, Result<CollectedDay, String>> {
+    fn collected_minutes<'a>(&'a self, day: KstDate, wanted: &'a HashSet<Series>, read: MinuteRead) -> BoxFuture<'a, Result<CollectedDay, String>> {
         let series = wanted.iter().filter_map(|s| self.collected.get(&(day, *s)).map(|m| (*s, m.clone()))).collect();
-        let values = self.values.get(&day).cloned().filter(|_| with_values);
+        let values = self.values.get(&day).filter(|_| read == MinuteRead::WithValues).map(day_values);
         async move { Ok(CollectedDay { series, values }) }.boxed()
     }
 
@@ -74,6 +74,10 @@ impl IntradayFeed for FakeFeed {
         let points = self.program.get(&day).cloned();
         async move { Ok(points) }.boxed()
     }
+}
+
+fn day_values(minutes: &HashMap<StockCode, Vec<(u16, f64)>>) -> DayValues {
+    DayValues::from_minutes(minutes.iter().map(|(code, points)| (*code, points.iter().copied().collect())).collect())
 }
 
 fn session(base: f64, count: u16, volume: f64) -> Vec<Minute> {
@@ -123,17 +127,22 @@ fn the_collected_minute_feed_keeps_combined_stock_and_index_bars_and_merges_spli
     std::fs::write(folder.join("k2.jsonl"), [header.to_owned(), line("300000", "stock", Some("combined"), 540, 102.0, 2), line("300000", "stock", Some("combined"), 541, 103.0, 4)].join("\n")).unwrap();
     let stock = Series::Stock(StockCode::parse("300000").unwrap());
     let index = Series::Index(IndexCode::KOSPI);
-    let day_read = read_minute_day(dir.path(), day, &HashSet::from([stock, index]), true).unwrap();
+    let day_read = read_minute_day(dir.path(), day, &HashSet::from([stock, index]), MinuteRead::WithValues).unwrap();
     let read = &day_read.series;
     let bars = &read[&stock];
     assert_eq!(bars.iter().map(|m| (m.minute, m.volume)).collect::<Vec<_>>(), vec![(540, 10.0), (541, 4.0)], "같은 파일의 뒤 줄이 앞 줄을 대신하고, 파일 사이 같은 분은 합친다");
     assert_eq!(read[&index][0].close, 2_500.0);
     assert_eq!(read.len(), 2);
     let values = day_read.values.unwrap();
-    assert_eq!(values[&StockCode::parse("300000").unwrap()], vec![(540, 1_012.0), (541, 412.0)], "전 종목 거래대금은 통합 거래소만 센다");
-    assert_eq!(values[&StockCode::parse("999999").unwrap()], vec![(540, 25.0)]);
-    assert_eq!(values.len(), 2);
-    assert_eq!(read_minute_day(dir.path(), day.add_days(1), &HashSet::from([stock]), false).unwrap(), CollectedDay::default());
+    let rank = values.rank(StockCode::parse("999999").unwrap(), 542).unwrap();
+    assert_eq!((rank.rank, rank.ranked), (2, 2), "전 종목 거래대금은 통합 거래소만 같은 파일 뒤 줄로, 파일 사이는 더해 센다(300000은 1,012 + 412)");
+    let absent = read_minute_day(dir.path(), day.add_days(1), &HashSet::from([stock]), MinuteRead::WithValues).unwrap();
+    assert!(absent.series.is_empty() && absent.values.is_none());
+    let empty_folder = dir.path().join("minute").join("20261106");
+    std::fs::create_dir_all(&empty_folder).unwrap();
+    std::fs::write(empty_folder.join("k1.jsonl"), [header.to_owned(), line("001", "index", None, 540, 2_500.0, 0)].join("\n")).unwrap();
+    let index_only = read_minute_day(dir.path(), KstDate::new(2026, 11, 6).unwrap(), &HashSet::from([index]), MinuteRead::WithValues).unwrap();
+    assert!(index_only.values.is_none(), "종목 분봉이 하나도 없는 날은 순위를 수집 전으로 둔다");
 }
 
 fn stock() -> Series {
@@ -264,16 +273,18 @@ async fn collected_entry_day_minutes_count_even_without_the_previous_day_file() 
 #[test]
 fn the_value_rank_counts_stocks_that_traded_more_before_the_entry_minute() {
     let code = |c: &str| StockCode::parse(c).unwrap();
-    let values = HashMap::from([
+    let values = day_values(&HashMap::from([
         (code("300000"), vec![(530, 9e12), (540, 50.0), (545, 1e9)]),
         (code("300001"), vec![(540, 80.0)]),
         (code("300002"), vec![(541, 40.0)]),
         (code("300003"), vec![(545, 99.0)]),
-    ]);
-    let rank = value_rank(&values, code("300000"), 543).unwrap();
+    ]));
+    let rank = values.rank(code("300000"), 543).unwrap();
     assert_eq!((rank.rank, rank.ranked), (2, 3), "09:00 앞 분과 진입 분 뒤는 세지 않고, 그때까지 거래가 없던 종목은 순위에서 뺀다");
-    assert!(value_rank(&values, code("300003"), 543).is_none());
-    assert!(value_rank(&values, code("399999"), 543).is_none());
+    assert_eq!(values.rank(code("300002"), 543).map(|r| r.rank), Some(3), "같은 분의 순위표를 다시 쓴다");
+    assert!(values.rank(code("300003"), 543).is_none());
+    assert!(values.rank(code("399999"), 543).is_none());
+    assert!(values.has(code("300003")) && !values.has(code("399999")));
 }
 
 #[test]
@@ -283,7 +294,7 @@ fn the_book_is_the_last_collected_line_received_before_the_fill_second() {
     let at = |h: u32, m: u32, sec: u32| crate::clock::kst(day, h, m, sec).unix() * 1000;
     let folder = dir.path().join("store").join("20261123");
     std::fs::create_dir_all(&folder).unwrap();
-    let stock_json = |code: &str, registered: bool| serde_json::json!({"code": code, "planned": true, "key": "collect-01", "excluded": !registered, "suspended": false, "registered": registered, "received": registered, "messages": 5, "gaps": [], "handoff": null});
+    let stock_json = |code: &str, registered: bool| serde_json::json!({"code": code, "planned": true, "key": "collect-01", "excluded": !registered, "suspended": false, "registered": registered, "received": registered, "messages": 5, "gaps": [{"from_ms": at(9, 1, 0), "to_ms": at(9, 2, 0)}], "handoff": null});
     let complete = serde_json::json!({"format_version": 1, "date": 20_261_123, "verify": {"passed": true}, "plan": null, "raw_files": {"collect-01/0900-000.jsonl.zst": 10}, "stocks": [stock_json("005930", true), stock_json("000660", false)]});
     std::fs::write(folder.join("complete.json"), complete.to_string()).unwrap();
     let store = crate::collected_store::CollectedStore::new();
@@ -303,21 +314,28 @@ fn the_book_is_the_last_collected_line_received_before_the_fill_second() {
     };
     let path = folder.join("0D").join(crate::collected_store::bucket_file_name("005930_AL", index.buckets));
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    let selects = [book(at(9, 0, 10), 70_000, 10), book(at(9, 0, 10), 71_000, 10), book(at(9, 0, 50), 71_100, 20), book(at(9, 2, 30), 71_300, 40)];
+    let empty = format!("SELECT '005930_AL' AS symbol, {}::BIGINT AS recv_ms, {}, 0::BIGINT AS f121, 0::BIGINT AS f125", at(9, 2, 40), (41..=80).map(|f| format!("0::BIGINT AS f{f}")).collect::<Vec<_>>().join(", "));
+    let selects = [book(at(9, 0, 10), 70_000, 10), book(at(9, 0, 10), 71_000, 10), book(at(9, 0, 50), 71_100, 20), book(at(9, 2, 30), 71_300, 40), empty];
     duckdb::Connection::open_in_memory().unwrap().execute_batch(&format!("SET threads = 1; COPY ({}) TO '{}' (FORMAT parquet)", selects.join(" UNION ALL "), path.display())).unwrap();
 
     let samsung = StockCode::parse("005930").unwrap();
-    let wanted = [(samsung, at(9, 0, 50)), (samsung, at(9, 3, 0)), (samsung, at(8, 59, 0)), (StockCode::parse("000660").unwrap(), at(9, 3, 0))];
-    let reads = read_books(&store, dir.path(), day, &wanted).unwrap();
+    let wanted = [(samsung, at(9, 0, 50)), (samsung, at(9, 3, 0)), (samsung, at(8, 59, 0)), (StockCode::parse("000660").unwrap(), at(9, 3, 0)), (samsung, at(9, 2, 10)), (samsung, at(9, 20, 0))];
+    let reads = read_books(&store, dir.path(), day, &wanted);
     let BookRead::Found(BookLine { recv_ms, asks, bids, ask_total, bid_total }) = &reads[0] else { panic!("{:?}", reads[0]) };
     assert_eq!(*recv_ms, at(9, 0, 10), "체결 초에 받은 호가는 체결 직전이 아니다");
     assert_eq!(asks[0][0], 71_000, "같은 시각에 받은 줄이 여럿이면 파일에 나중에 쓰인 줄이다");
     assert_eq!((asks[0], bids[0], asks.len(), bids.len()), ([71_000, 10], [70_900, 20], 10, 10));
     assert_eq!((*ask_total, *bid_total), (100, 200));
-    assert!(matches!(&reads[1], BookRead::Found(line) if line.recv_ms == at(9, 2, 30)));
+    assert!(matches!(&reads[1], BookRead::Found(line) if line.recv_ms == at(9, 2, 30)), "가격이 빈 호가 줄은 건너뛴다: {:?}", reads[1]);
     assert_eq!(reads[2], BookRead::NoLineBefore);
     assert_eq!(reads[3], BookRead::SymbolNotCollected);
-    assert_eq!(read_books(&store, dir.path(), day.add_days(1), &wanted[..1]).unwrap(), vec![BookRead::DayNotCollected]);
+    assert_eq!(reads[4], BookRead::CollectionGap, "직전 호가와 체결 사이에 수집이 끊겼으면 그 호가를 쓰지 않는다");
+    assert_eq!(reads[5], BookRead::CollectionGap, "수집이 끝난 뒤의 체결도 쓰지 않는다");
+    assert_eq!(read_books(&store, dir.path(), day.add_days(1), &wanted[..1]), vec![BookRead::DayNotCollected]);
+    let broken = dir.path().join("store").join("20261124");
+    std::fs::create_dir_all(&broken).unwrap();
+    std::fs::write(broken.join("complete.json"), "{not json").unwrap();
+    assert_eq!(read_books(&store, dir.path(), day.add_days(1), &wanted[..1]), vec![BookRead::Unreadable], "날짜 하나가 깨져도 오류로 전체를 멈추지 않는다");
 }
 
 #[tokio::test]
@@ -357,4 +375,30 @@ async fn a_recent_day_whose_book_is_not_in_the_store_yet_is_asked_again() {
     let (_dir2, db2, store2) = fresh_store().await;
     entry_contexts(&store2, &edition, &NoMinutes, executions(day, 11_500), day.add_days(10)).await.unwrap();
     assert_eq!(stored_rows(&db2).await.len(), 1, "수집 전 날이 오래됐으면 수집 전으로 저장한다");
+}
+
+#[tokio::test]
+async fn an_unreadable_book_day_is_not_kept() {
+    let (_edir, edition, days) = rising_edition(151);
+    let day = days[150];
+    let code = StockCode::parse("300000").unwrap();
+    let feed = FakeFeed { books: HashMap::from([(code, BookRead::Unreadable)]), ..FakeFeed::default() };
+    let (_dir, db, store) = fresh_store().await;
+    let result = entry_contexts(&store, &edition, &feed, executions(day, 11_500), day.add_days(10)).await.unwrap();
+    assert_eq!(result.items[0].book.state, EntryContextState::BeforeCollection);
+    assert!(stored_rows(&db).await.is_empty());
+}
+
+#[tokio::test]
+async fn an_entry_with_an_unreadable_time_marks_every_intraday_axis_and_is_kept_once() {
+    let (_edir, edition, days) = rising_edition(151);
+    let day = days[150];
+    let (_dir, db, store) = fresh_store().await;
+    let mut odd = executions(day, 11_500);
+    odd.days[0].executions[0].time = "?".into();
+    let result = entry_contexts(&store, &edition, &NoMinutes, odd, day.add_days(10)).await.unwrap();
+    let item = &result.items[0];
+    let states = [item.intraday.state, item.flow.state, item.book.state, item.volume.intraday_state, item.volume.rank_state, item.market.intraday_state];
+    assert_eq!(states, [EntryContextState::InsufficientHistory; 6], "모든 분 단위 축을 잴 수 없음으로 두고 계산 대기로 남기지 않는다");
+    assert_eq!(stored_rows(&db).await.len(), 1);
 }

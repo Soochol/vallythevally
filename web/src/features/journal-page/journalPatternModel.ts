@@ -10,7 +10,7 @@ import {
   type PatternIndex,
 } from "./journalPatternConditions";
 import type { JournalTrade } from "./journalTypes";
-import { aggregateWhere, formatWhereWon, formatWinRate, type WhereAgg, type WhereConclusionSegment } from "./journalWhereModel";
+import { aggregateWhere, formatWhereWon, formatWinRate, medianOf, type WhereAgg, type WhereConclusionSegment } from "./journalWhereModel";
 
 export const PATTERN_MIN_TRADES = 8;
 const SUMMARY_ROWS = 5;
@@ -177,19 +177,20 @@ function balanceBin(value: number | null, bins: readonly [string, string, string
   return value <= BUY_HEAVY ? bins[2] : bins[1];
 }
 
-function medianQuantity(levels: readonly (readonly [number, number])[]): number {
-  const sorted = levels.map(([, qty]) => qty).sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1 ? (sorted[mid] ?? 0) : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
+const BOOK_LEVELS = 10;
+
+function tenLevelMedian(levels: readonly (readonly [number, number])[]): number {
+  const quantities = levels.slice(0, BOOK_LEVELS).map(([, qty]) => qty);
+  return medianOf([...quantities, ...Array<number>(BOOK_LEVELS - quantities.length).fill(0)]) ?? 0;
 }
 
 function hasWall(levels: readonly (readonly [number, number])[]): boolean {
-  const median = medianQuantity(levels);
+  const median = tenLevelMedian(levels);
   return levels.slice(0, NEAR_LEVELS).some(([, qty]) => qty > median * WALL_MULTIPLE);
 }
 
 function wallBin(ctx: EntryContext): string | null {
-  if (ctx.book.state !== "measured") return null;
+  if (ctx.book.state !== "measured" || (ctx.book.asks.length === 0 && ctx.book.bids.length === 0)) return null;
   const bestAsk = ctx.book.asks[0]?.[0] ?? Number.POSITIVE_INFINITY;
   if (hasWall(ctx.book.asks) && ctx.price >= bestAsk) return "매도벽 돌파";
   return hasWall(ctx.book.bids) ? "매수벽 받치기" : "벽 없음";
@@ -407,7 +408,7 @@ export function buildAxisConclusion(tables: readonly PatternConditionTable[]): r
   return segments;
 }
 
-export type CoverageNote = "young" | "held" | "broker" | "daily" | "retention" | "before" | "notCollected" | "pending";
+export type CoverageNote = "young" | "held" | "broker" | "daily" | "retention" | "before" | "gap" | "notCollected" | "pending";
 
 export interface AxisCoverage {
   readonly total: number;
@@ -416,22 +417,22 @@ export interface AxisCoverage {
   readonly notes: Readonly<Partial<Record<CoverageNote, number>>>;
 }
 
-function axisStatus(axis: PatternAxisId, ctx: EntryContext): { readonly state: EntryContextState; readonly source: EntrySource | null } {
+function axisStatus(axis: PatternAxisId, ctx: EntryContext): { readonly states: readonly EntryContextState[]; readonly source: EntrySource | null } {
   switch (axis) {
     case "daily":
-      return { state: ctx.daily.state, source: null };
+      return { states: [ctx.daily.state], source: null };
     case "intra":
-      return { state: ctx.intraday.state, source: ctx.intraday.source };
+      return { states: [ctx.intraday.state], source: ctx.intraday.source };
     case "flow":
-      return { state: ctx.flow.state, source: ctx.flow.source };
+      return { states: [ctx.flow.state], source: ctx.flow.source };
     case "book":
-      return { state: ctx.book.state, source: null };
+      return { states: [ctx.book.state], source: null };
     case "size":
-      return { state: ctx.size.state, source: null };
+      return { states: [ctx.size.state], source: null };
     case "volume":
-      return { state: ctx.volume.intradayState, source: ctx.volume.source };
+      return { states: [ctx.volume.intradayState, ctx.volume.rankState], source: ctx.volume.source };
     case "market":
-      return { state: ctx.market.intradayState, source: ctx.market.source };
+      return { states: [ctx.market.intradayState], source: ctx.market.source };
   }
 }
 
@@ -440,6 +441,7 @@ const STATE_NOTES: Partial<Record<EntryContextState, CoverageNote>> = {
   price_basis_mismatch: "held",
   out_of_retention: "retention",
   before_collection: "before",
+  collection_gap: "gap",
   symbol_not_collected: "notCollected",
   pending: "pending",
 };
@@ -462,7 +464,7 @@ export function axisCoverage(axis: PatternAxisId, trades: readonly JournalTrade[
     }
     if (conditions.some((condition) => reading.bins.has(condition.id))) measured += 1;
     const status = axisStatus(axis, reading.context);
-    const note = STATE_NOTES[status.state] ?? (status.source !== null ? SOURCE_NOTES[status.source] : undefined);
+    const note = status.states.map((state) => STATE_NOTES[state]).find((found) => found !== undefined) ?? (status.source !== null ? SOURCE_NOTES[status.source] : undefined);
     if (note !== undefined) notes[note] = (notes[note] ?? 0) + 1;
   }
   return { total: trades.length, measured, unmatched, notes };

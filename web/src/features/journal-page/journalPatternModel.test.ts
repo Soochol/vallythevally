@@ -109,6 +109,12 @@ describe("classifyEntry", () => {
     expect(flat.get("prog")).toBe("중립");
   });
 
+  it("거래량 축은 분봉을 채웠어도 순위를 못 잰 이유를 센다", () => {
+    const trades = roundTrips(1, 1);
+    const ctx = context({ orderNo: trades[0]!.buys[0]!.orderNo, code: trades[0]!.code, volume: { intradayState: "measured", source: "broker_minute", volumeToEntry: 500, prevVolumeToSameTime: 100, rankState: "before_collection" } });
+    expect(axisCoverage("volume", trades, buildPatternReadings(trades, [ctx])).notes).toEqual({ before: 1 });
+  });
+
   it("못 잰 이유가 있으면 채운 출처보다 그 이유로 센다", () => {
     const trades = roundTrips(1, 1);
     const ctx = context({ orderNo: trades[0]!.buys[0]!.orderNo, code: trades[0]!.code, volume: { intradayState: "insufficient_history", source: "broker_minute", volumeToEntry: 500, prevVolumeToSameTime: null } });
@@ -130,6 +136,9 @@ describe("classifyEntry", () => {
     expect(upperLimit.get("wall")).toBe("매수벽 받치기");
     const thin = classifyEntry(context({ price: 10_010, book: { state: "measured", askTotal: 500, bidTotal: 1_000, asks: [level(10_010, 500), ...asks.slice(1).map(([p]) => level(p, 0))], bids, snapshotAgeMs: 0 } }));
     expect(thin.get("wall")).toBe("매도벽 돌파");
+    const oneLevel = classifyEntry(context({ price: 10_010, book: { state: "measured", askTotal: 500, bidTotal: 1_000, asks: [level(10_010, 500)], bids, snapshotAgeMs: 0 } }));
+    expect(oneLevel.get("wall"), "서버가 뺀 빈 호가는 잔량 0으로 10호가 중앙값을 낸다").toBe("매도벽 돌파");
+    expect(classifyEntry(context({ book: { state: "measured", askTotal: 0, bidTotal: 0, asks: [], bids: [], snapshotAgeMs: 0 } })).has("wall")).toBe(false);
   });
 
   it("당일 거래대금 순위는 잰 날만 네 구간으로 나눈다", () => {

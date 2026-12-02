@@ -3324,6 +3324,7 @@ pub enum EntryContextState {
     PriceBasisMismatch,
     SymbolNotCollected,
     BeforeCollection,
+    CollectionGap,
     OutOfRetention,
     Pending,
 }
