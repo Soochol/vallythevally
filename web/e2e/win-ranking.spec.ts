@@ -174,7 +174,7 @@ test("줄을 누르거나 방향키·Home·End를 누르면 같은 연동 색의
   await page.keyboard.press("ArrowDown");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
 
-  await windowTabs(page).locator('[role=tab][data-window-id="ranking"] + .link-dot').click();
+  await windowTabs(page).locator('.dock-tab-group:has([role=tab][data-window-id="ranking"]) .link-dot').click();
   await page.getByRole("menuitemradio", { name: /^B/ }).click();
   await rowOf(page, "000270").click();
   await expect(rowOf(page, "000270")).toHaveAttribute("aria-current", "true");

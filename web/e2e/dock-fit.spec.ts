@@ -107,7 +107,7 @@ test("세 묶음을 다 담을 수 없으면 호가주문을 탭으로 접고 �
 
   await tabOf(page, "order").click();
   await expect(groupHolding(page, "order")).toHaveAttribute("data-kind", "order");
-  await page.locator('[role=tab][data-window-id="brokers"] + .link-dot').click();
+  await page.locator('.dock-tab-group:has([role=tab][data-window-id="brokers"]) .link-dot').click();
   await page.getByRole("menu", { name: "연동 색" }).getByRole("menuitemradio", { name: /^B/ }).click();
   await pollSaved(() => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.find((window) => window.id === "brokers")?.link).toBe("b");
   expect(layoutPuts(scenario).length).toBeGreaterThan(0);
@@ -275,7 +275,7 @@ test("저장 묶음에 혼자인 탭은 접힌 묶음 안에서 순서를 바꿀
   await tabOf(page, "brokers").focus();
   await page.keyboard.press("Alt+ArrowRight");
   await expect(tabOf(page, "brokers")).toBeFocused();
-  await page.locator('[role=tab][data-window-id="brokers"] + .link-dot').click();
+  await page.locator('.dock-tab-group:has([role=tab][data-window-id="brokers"]) .link-dot').click();
   await page.getByRole("menu", { name: "연동 색" }).getByRole("menuitemradio", { name: /^B/ }).click();
   await pollSaved(() => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.find((window) => window.id === "brokers")?.link).toBe("b");
   expect(layoutPuts(scenario).length).toBeGreaterThan(0);
