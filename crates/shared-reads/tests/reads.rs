@@ -439,6 +439,16 @@ impl server::market_source::MarketSource for FakeBroker {
 
     fn order_book(&self, code: domain::StockCode, venue: domain::Venue, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::market_source::OrderBookSnapshot, server::market_source::SourceError>> {
         self.calls.lock().unwrap().push((domain::Period::Day, format!("order-book {} {venue:?}", code.as_str()), None));
+        if self.auth_broken.load(std::sync::atomic::Ordering::SeqCst) {
+            let failure = server::market_source::SourceFailure {
+                code: server::api::ApiErrorCode::Internal,
+                reason: server::api::ApiErrorReason::NotConnected,
+                message: "운영자 진단: 키움 프로토콜이 멈춰 수동 조치가 필요합니다".to_owned(),
+                retry_at: None,
+                manual_action_required: true,
+            };
+            return Box::pin(async move { Err(server::market_source::SourceError::Failed(failure)) });
+        }
         Box::pin(async { Ok(server::market_source::OrderBookSnapshot { asks: Vec::new(), bids: Vec::new(), total_ask_quantity: 11, total_bid_quantity: 22, after_hours_ask_quantity: None, after_hours_bid_quantity: None, book_time: Some("100000".into()), expected: None }) })
     }
 
@@ -640,6 +650,9 @@ async fn kiwoom_themes_need_the_operator_kiwoom_key_and_quote_minutes_read_the_s
     write_symbols(h.shared());
     h.refresh().await;
     assert!(not_prepared(&h.get("/api/kiwoom-themes").await));
+    for bad in ["bad!!", "1234567", "100?days=999"] {
+        assert_eq!(h.get(&format!("/api/kiwoom-themes/{bad}")).await.1["error"]["code"], "bad_request", "{bad}");
+    }
     assert!(not_prepared(&h.get("/api/kiwoom-themes/100").await));
     server::shared_data::write_closed_quotes(&server::shared_data::closed_day_dir(h.shared(), "20261106"), "20261106", "005930", &server::shared_data::ClosedQuotes { minutes: Vec::new(), gaps: Vec::new() }).unwrap();
     let (status, totals) = h.get("/api/symbols/005930/quote-totals?period=1m&from=2026-11-09&to=2026-11-09").await;
@@ -823,10 +836,15 @@ async fn operator_key_failures_reach_users_without_operator_details() {
     let h = with_broker(broker);
     write_symbols(h.shared());
     h.refresh().await;
-    let (status, body) = h.get("/api/symbols/005930/day-summary").await;
-    assert_eq!(status, 503, "{body}");
-    assert_eq!(body["error"]["code"], "kiwoom_auth_failed");
-    assert_eq!(body["error"]["manualActionRequired"], false);
-    assert_eq!(body["error"]["reason"], Value::Null);
-    assert!(!body["error"]["message"].as_str().unwrap().contains("앱키"), "{body}");
+    for path in ["/api/symbols/005930/day-summary", "/api/symbols/005930/order-book"] {
+        let (status, body) = h.get(path).await;
+        assert_eq!(status, 503, "{path}: {body}");
+        assert_eq!(body["error"]["code"], "kiwoom_unavailable", "{path}");
+        assert_eq!(body["error"]["manualActionRequired"], false, "{path}");
+        assert_eq!(body["error"]["reason"], Value::Null, "{path}");
+        assert_eq!(body["error"]["message"], server::http::SHARED_SOURCE_FAILURE, "{path}");
+        assert!(body["error"]["retryAt"].as_i64().is_some(), "{path}");
+    }
+    let (status, unknown) = h.get("/api/symbols/999999/order-book").await;
+    assert_eq!((status, unknown["error"]["code"].as_str(), unknown["error"]["manualActionRequired"].as_bool()), (404, Some("unknown_symbol"), Some(false)));
 }

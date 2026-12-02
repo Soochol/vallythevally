@@ -296,8 +296,7 @@ impl Reads {
                     .route("/api/symbols/{code}/trades", get(|State(m): State<Arc<MarketReads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { m.trades(&code, &q).await }))
                     .route("/api/kiwoom-themes", get(|State(m): State<Arc<MarketReads>>, Query(q): Query<HashMap<String, String>>| async move { m.theme_list(&q).await }))
                     .route("/api/kiwoom-themes/{code}", get(|State(m): State<Arc<MarketReads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { m.theme_members(&code, &q).await }))
-                    .with_state(market.clone())
-                    .layer(axum::middleware::from_fn_with_state(self.clock.clone(), operator_errors)),
+                    .with_state(market.clone()),
             );
         }
         if let Some(etf) = &self.etf {
@@ -316,11 +315,6 @@ impl Reads {
         }
         router
     }
-}
-
-async fn operator_errors(State(clock): State<Clock>, request: axum::extract::Request, next: axum::middleware::Next) -> Response {
-    let response = next.run(request).await;
-    reads::shape_operator_errors(response, clock.now().unix()).await
 }
 
 async fn search(State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<Vec<server::api::SymbolInfo>>, ReadFailure> {

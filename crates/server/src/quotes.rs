@@ -64,10 +64,17 @@ pub async fn quotes(source: &dyn MarketSource, bars: &BarService, directory: Opt
     Ok(symbols.iter().filter_map(|s| by_symbol.remove(s)).collect())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PartialQuotes {
+    WhenSourceAbsent,
+    WhenAnyFound,
+}
+
 pub struct QuoteBook<'a> {
     pub shared: &'a crate::shared_data::SharedData,
     pub bars: &'a BarService,
     pub cache: &'a crate::heatmap_board::QuoteCache,
+    pub partial: PartialQuotes,
 }
 
 pub async fn quotes_preferring_shared(reads: &crate::http::SourceReads<'_>, book: &QuoteBook<'_>, directory: Option<&Directory>, symbols: &[Symbol], requested: Venue) -> Result<Vec<api::Quote>, ApiFailure> {
@@ -89,7 +96,11 @@ pub async fn quotes_preferring_shared(reads: &crate::http::SourceReads<'_>, book
             }
             Err(e) => {
                 let failure = Lookup::Quotes.failure(e, now);
-                if found.is_empty() || (!failure.kiwoom_absent() && !reads.collected_directory_only) {
+                let keep_found = match book.partial {
+                    PartialQuotes::WhenSourceAbsent => failure.kiwoom_absent(),
+                    PartialQuotes::WhenAnyFound => true,
+                };
+                if found.is_empty() || !keep_found {
                     return Err(failure);
                 }
             }

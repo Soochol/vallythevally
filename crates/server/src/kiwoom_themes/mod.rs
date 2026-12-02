@@ -226,6 +226,12 @@ async fn members(State(st): State<Arc<AppState>>, Extension(cache): Extension<Ar
     theme_members(&st.rest, &cache, st.clock.now(), &code, &q).await.map(Json)
 }
 
+pub fn check_members_query(code: &str, q: &HashMap<String, String>) -> Result<(), ApiFailure> {
+    let days = period_param(q)?;
+    let venue = venue_param(q)?.unwrap_or(Venue::Combined);
+    ThemeMembers::new(code, days, venue).map(|_| ()).ok_or_else(|| ApiFailure::bad_request(format!("테마코드는 영문·숫자 1~6자여야 합니다: {code}")))
+}
+
 pub async fn theme_members(rest: &KiwoomRest, cache: &ThemeCache, now: KstTime, code: &str, q: &HashMap<String, String>) -> Result<KiwoomThemeMembers, ApiFailure> {
     let days = period_param(q)?;
     let venue = venue_param(q)?.unwrap_or(Venue::Combined);
