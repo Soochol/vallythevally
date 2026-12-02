@@ -1,8 +1,7 @@
 import { type KeyboardEvent, type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { Popover } from "../overlay/Popover";
-import type { Screen } from "../../api/generated/Screen";
-import { conditionSentence, EXCLUDE_LABEL, excludedInOrder, MARKET_LABEL, marketsInOrder, NO_CONDITIONS_SENTENCE, SCREENER_QUICK_PRESETS, type ScreenerQuickPreset } from "../../lib/screener";
+import { SCREENER_QUICK_PRESETS, type ScreenerQuickPreset } from "../../lib/screener";
 import type { MenuItem } from "../menu/Menu";
 import { ChevronIcon, CloseIcon, PenIcon, PlayIcon, SpinnerIcon, Icon, DRAWING_ICONS, PlusIcon, CopyIcon } from "../icons";
 import { ChangedBadge } from "./ChangedBadge";
@@ -56,9 +55,8 @@ export function SentenceEditor({ screenEditing, chosen, entries, blocked, menu, 
     { kind: "action", label: "지우기", icon: <Icon path={DRAWING_ICONS.trash} size={14} />, danger: true, onSelect: () => void removeChosen(screenEditing, chosen) },
   ];
   const invalid = !checked.ok;
-  const summary = screenSummary(chosen.screen);
   return <section ref={section} aria-label="조건식 편집" className="flex-none border-b border-line">
-    <div ref={head} data-chart-control title={summary.full} className="flex h-[var(--win-head-h)] items-center gap-1 pl-2 pr-1.5 phone:h-[52px]">
+    <div ref={head} data-chart-control className="flex h-[var(--win-head-h)] items-center gap-1 pl-2 pr-1.5 phone:h-[52px]">
       <fieldset disabled={busy} className="contents">
         <ScreenerMenu label="조건식 고르기" items={entries.map((entry) => ({ kind: "radio", label: entry.title, checked: entry.source.id === chosen.source.id, onSelect: () => choose(entry.source.id) }))}><span className="truncate text-b font-[700]">{chosen.title}</span><ChevronIcon /></ScreenerMenu>
         {chosen.dirty && <ChangedBadge />}
@@ -69,7 +67,6 @@ export function SentenceEditor({ screenEditing, chosen, entries, blocked, menu, 
       <RunButton running={running} disabled={blocked || running || busy || invalid} title={blocked ? BLOCKED_HINT : undefined} onRun={onRun} />
       {menu(screenItems)}
     </div>
-    <p data-screen-summary title={summary.full} className="screener-summary mx-2.5 mb-1.5 truncate rounded-s border border-line-subtle bg-[color-mix(in_srgb,var(--raised)_35%,transparent)] px-2 py-0.5 text-xs text-text-2">{summary.line}</p>
     {rename !== null && <Popover anchor={head} focusTarget={renameOpener} role="dialog" aria-label="조건식 이름 바꾸기" onClose={() => setRename(null)} className="p-3">
       <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); change((d) => ({ ...d, name: rename })); setRename(null); }}>
         <label className="text-s">조건식 이름<input autoFocus aria-label="조건식 이름" value={rename} onChange={(e) => setRename(e.target.value)} className="ui-field mt-1 w-full px-2" /></label>
@@ -82,15 +79,6 @@ export function SentenceEditor({ screenEditing, chosen, entries, blocked, menu, 
     {!editing && alerts.map((message) => <p key={message} role="alert" className="px-3 pb-2 text-xs text-danger">{message}</p>)}
     {editing && <EditorWindow draft={draft} section={section} opener={opener} flagged={flagged} nameError={nameError} canSave={canSave} busy={busy} running={running} blocked={blocked} alerts={alerts} onChange={change} onClose={() => onEditingChange(false)} onSave={save} onRun={onRun} />}
   </section>;
-}
-
-function screenSummary(screen: Screen): { line: string; full: string } {
-  const markets = marketsInOrder(screen.markets).map((market) => MARKET_LABEL[market]).join("·");
-  const excluded = excludedInOrder(screen.exclude).map((kind) => EXCLUDE_LABEL[kind]).join("·");
-  const scope = [markets || "두 시장", excluded && `${excluded} 제외`].filter(Boolean).join(" · ");
-  const sentences = screen.conditions.map(conditionSentence);
-  if (sentences.length === 0) return { line: `${scope} · ${NO_CONDITIONS_SENTENCE}`, full: `${scope}\n${NO_CONDITIONS_SENTENCE}` };
-  return { line: `${scope} · 조건 ${sentences.length}개: ${sentences.join(", ")}`, full: [scope, ...sentences.map((sentence, index) => `${index + 1}. ${sentence}`)].join("\n") };
 }
 
 function RunButton({ running, disabled, title = "실행 (Ctrl+Enter)", onRun }: { running: boolean; disabled: boolean; title?: string; onRun(): void }) {
