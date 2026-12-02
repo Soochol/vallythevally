@@ -264,5 +264,26 @@ describe("useTickReplayStore", () => {
       speed: 2,
       skipIdleMs: null,
     });
+
+    const callsBeforeNoopTime = setModeSpy.mock.calls.length;
+    useTickReplayStore.getState().setTimeSpeed(2);
+    expect(setModeSpy).toHaveBeenCalledTimes(callsBeforeNoopTime);
+    useTickReplayStore.getState().setTimeSpeed(10);
+    expect(setModeSpy).toHaveBeenLastCalledWith({
+      kind: "time",
+      speed: 10,
+      skipIdleMs: null,
+    });
+
+    useTickReplayStore.getState().setPlaybackKind("tick");
+    const callsBeforeNoopRate = setModeSpy.mock.calls.length;
+    useTickReplayStore.getState().setTickRate(15);
+    expect(setModeSpy).toHaveBeenCalledTimes(callsBeforeNoopRate);
+    useTickReplayStore.getState().setTickRate(30);
+    expect(setModeSpy).toHaveBeenLastCalledWith({
+      kind: "tick",
+      rateHz: 30,
+      filter: "book",
+    });
   });
 });

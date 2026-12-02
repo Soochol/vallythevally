@@ -15,11 +15,16 @@ import {
   syncPrefsFromMode,
   useTickReplayStore,
 } from "../../stores/tickReplay";
-import { CloseIcon, PauseIcon, PlayIcon, StepNextIcon, StepPrevIcon, TargetIcon } from "../icons";
+import { ChevronIcon, CloseIcon, PauseIcon, PlayIcon, StepNextIcon, StepPrevIcon, TargetIcon } from "../icons";
+import { Popover } from "../overlay/Popover";
 import {
   type PlaybackMode,
   type ReplayEngineFrame,
+  TICK_REPLAY_RATES,
   type TickEventFilter,
+  type TickReplayRate,
+  WORKSPACE_TIME_SPEEDS,
+  type WorkspaceTimeSpeed,
 } from "../replay-core/replayEngine";
 import {
   formatReplayClock,
@@ -59,6 +64,7 @@ export interface TickReplayScrubberBinding {
 
 export interface ReplayDesktopBarProps {
   readonly state: ReplayBarState;
+  readonly open?: boolean;
   readonly onSwitchToExplore: () => void;
   readonly onExit: () => void;
 }
@@ -128,6 +134,10 @@ export function speedChipLabel(mode: PlaybackMode): string {
   return mode.kind === "time" ? `${mode.speed}x` : `${mode.rateHz}틱/s`;
 }
 
+export function hasActiveReplayOption(prefs: ReplayPlaybackPrefs): boolean {
+  return prefs.kind === "time" ? prefs.skipIdleMs !== null : prefs.tickFilter !== "all";
+}
+
 export function parseJumpClockSec(raw: string): number | null {
   const match = raw.trim().match(/^(\d{1,2}):?(\d{2})(?::?(\d{2}))?$/);
   if (!match) return null;
@@ -141,7 +151,7 @@ export function parseJumpClockSec(raw: string): number | null {
 function scrubOverlayFor(state: ReplayBarState, ended: boolean): ScrubOverlaySpec | null {
   if (state.mode === "explore") {
     if (state.target.symbolName === null) {
-      return { testId: "explore-replay-guide", text: "차트에서 시점 가리키기" };
+      return { testId: "explore-replay-guide", text: "차트 시점 가리키기" };
     }
     if (!state.target.canStartTick) {
       return {
@@ -149,7 +159,7 @@ function scrubOverlayFor(state: ReplayBarState, ended: boolean): ScrubOverlaySpe
         text: state.target.statusNote ?? state.target.startDisabledReason,
       };
     }
-    return { testId: "explore-replay-ready", text: "Space · 여기서 틱 재생" };
+    return { testId: "explore-replay-ready", text: "Space · 틱 재생" };
   }
   return tickScrubOverlayFor(state.active, ended);
 }
@@ -166,7 +176,7 @@ function tickScrubOverlayFor(active: ActiveTickReplayState, ended: boolean): Scr
     return { testId: "tick-replay-error", text: load.message, tone: "error" };
   }
   if (ended) {
-    return { testId: "tick-replay-ended", text: "끝 · Space로 처음부터" };
+    return { testId: "tick-replay-ended", text: "끝 · Space 처음부터" };
   }
   return null;
 }
@@ -336,8 +346,12 @@ function usePlaybackControls(active: ActiveTickReplayState | null) {
     useTickReplayStore.getState().setPlaybackKind(kind);
   };
 
-  const toggleKind = () => {
-    useTickReplayStore.getState().togglePlaybackKind();
+  const setTimeSpeed = (speed: WorkspaceTimeSpeed) => {
+    useTickReplayStore.getState().setTimeSpeed(speed);
+  };
+
+  const setTickRate = (rateHz: TickReplayRate) => {
+    useTickReplayStore.getState().setTickRate(rateHz);
   };
 
   const stepSpeed = (delta: -1 | 1) => {
@@ -358,7 +372,8 @@ function usePlaybackControls(active: ActiveTickReplayState | null) {
     canStepDown: canStepPlaybackSpeed(effectivePrefs, -1),
     canStepUp: canStepPlaybackSpeed(effectivePrefs, 1),
     setKind,
-    toggleKind,
+    setTimeSpeed,
+    setTickRate,
     stepSpeed,
     setFilter,
     toggleSkip,
@@ -464,8 +479,230 @@ function ReplayExtraControl({
   );
 }
 
+function ReplaySpeedTrigger({
+  triggerRef,
+  mode,
+  hasActiveOption,
+  open,
+  onToggle,
+  onStep,
+}: {
+  readonly triggerRef: RefObject<HTMLButtonElement | null>;
+  readonly mode: PlaybackMode;
+  readonly hasActiveOption: boolean;
+  readonly open: boolean;
+  readonly onToggle: () => void;
+  readonly onStep: (delta: -1 | 1) => void;
+}) {
+  const onStepRef = useRef(onStep);
+  onStepRef.current = onStep;
+
+  useEffect(() => {
+    const el = triggerRef.current;
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => {
+      if (event.deltaY === 0) return;
+      event.preventDefault();
+      onStepRef.current(event.deltaY > 0 ? -1 : 1);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [triggerRef]);
+
+  const label = speedChipLabel(mode);
+
+  return (
+    <button
+      ref={triggerRef}
+      type="button"
+      className="replay-speed-trigger"
+      data-testid="tick-replay-speed-trigger"
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      aria-label={`재생 설정 (${label})`}
+      title="클릭: 재생 설정 · 휠: 배속 조절"
+      onClick={onToggle}
+    >
+      <output data-testid="tick-replay-speed-value">{label}</output>
+      {hasActiveOption && (
+        <span className="replay-opt-dot" data-testid="tick-replay-option-dot" aria-hidden="true" />
+      )}
+      <ChevronIcon size={11} />
+    </button>
+  );
+}
+
+function ReplaySettingsPopover({
+  anchor,
+  prefs,
+  canStepTick,
+  onSetKind,
+  onSetTimeSpeed,
+  onSetTickRate,
+  onToggleSkip,
+  onSetFilter,
+  onStepTick,
+  onClose,
+}: {
+  readonly anchor: RefObject<HTMLButtonElement | null>;
+  readonly prefs: ReplayPlaybackPrefs;
+  readonly canStepTick: boolean;
+  readonly onSetKind: (kind: PlaybackMode["kind"]) => void;
+  readonly onSetTimeSpeed: (speed: WorkspaceTimeSpeed) => void;
+  readonly onSetTickRate: (rateHz: TickReplayRate) => void;
+  readonly onToggleSkip: () => void;
+  readonly onSetFilter: (filter: TickEventFilter) => void;
+  readonly onStepTick: (delta: -1 | 1) => void;
+  readonly onClose: () => void;
+}) {
+  return (
+    <Popover
+      anchor={anchor}
+      placement="bottom"
+      solid
+      role="dialog"
+      aria-label="재생 설정"
+      data-testid="tick-replay-settings-popover"
+      className="topbar-popover replay-settings-popover"
+      onClose={onClose}
+    >
+      <div className="replay-pop-sec">
+        <div className="replay-pop-head">
+          <span>재생 방식</span>
+          <kbd>M</kbd>
+        </div>
+        <div
+          className="replay-pop-seg"
+          role="group"
+          aria-label="재생 방식"
+          data-testid="tick-replay-mode-switch"
+        >
+          <button
+            type="button"
+            aria-pressed={prefs.kind === "time"}
+            onClick={() => onSetKind("time")}
+          >
+            시간 기준
+          </button>
+          <button
+            type="button"
+            aria-pressed={prefs.kind === "tick"}
+            onClick={() => onSetKind("tick")}
+          >
+            틱 기준
+          </button>
+        </div>
+      </div>
+
+      <div className="replay-pop-sec">
+        <div className="replay-pop-head">
+          <span>{prefs.kind === "time" ? "시간 배속" : "초당 틱 속도"}</span>
+          <span><kbd>↑</kbd><kbd>↓</kbd> / 휠</span>
+        </div>
+        <div className="replay-pop-grid">
+          {prefs.kind === "time"
+            ? WORKSPACE_TIME_SPEEDS.map((speed) => (
+              <button
+                key={speed}
+                type="button"
+                className="replay-pop-chip"
+                aria-pressed={prefs.timeSpeed === speed}
+                onClick={() => onSetTimeSpeed(speed)}
+              >
+                {`${speed}x`}
+              </button>
+            ))
+            : TICK_REPLAY_RATES.map((rate) => (
+              <button
+                key={rate}
+                type="button"
+                className="replay-pop-chip"
+                aria-pressed={prefs.tickRateHz === rate}
+                onClick={() => onSetTickRate(rate)}
+              >
+                {`${rate}틱/s`}
+              </button>
+            ))}
+        </div>
+      </div>
+
+      {prefs.kind === "time" ? (
+        <div className="replay-pop-sec">
+          <div className="replay-pop-head">
+            <span>시간 옵션</span>
+          </div>
+          <button
+            type="button"
+            className="replay-pop-toggle"
+            data-testid="tick-replay-skip-idle"
+            aria-pressed={prefs.skipIdleMs !== null}
+            onClick={onToggleSkip}
+          >
+            <span>빈 구간 건너뛰기 (2초+)</span>
+            <span>{prefs.skipIdleMs !== null ? "켬" : "끔"}</span>
+          </button>
+        </div>
+      ) : (
+        <div className="replay-pop-sec">
+          <div className="replay-pop-head">
+            <span>틱 이벤트 필터</span>
+          </div>
+          <div
+            className="replay-pop-seg"
+            role="group"
+            aria-label="틱 필터"
+            data-testid="tick-replay-filter"
+          >
+            {TICK_FILTER_OPTIONS.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                aria-pressed={prefs.tickFilter === option.value}
+                onClick={() => onSetFilter(option.value)}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="replay-pop-sec">
+        <div className="replay-pop-head">
+          <span>틱 한 칸 이동</span>
+          <span><kbd>←</kbd><kbd>→</kbd></span>
+        </div>
+        <div className="replay-pop-seg">
+          <button
+            type="button"
+            data-testid="tick-replay-pop-step-prev"
+            disabled={!canStepTick}
+            onClick={() => onStepTick(-1)}
+          >
+            ‹ 이전 틱
+          </button>
+          <button
+            type="button"
+            data-testid="tick-replay-pop-step-next"
+            disabled={!canStepTick}
+            onClick={() => onStepTick(1)}
+          >
+            다음 틱 ›
+          </button>
+        </div>
+      </div>
+
+      <div className="replay-pop-keys">
+        <span><kbd>Space</kbd> 재생/멈춤</span>
+        <span><kbd>Esc</kbd> 팝오버 닫기</span>
+      </div>
+    </Popover>
+  );
+}
+
 export function ReplayDesktopBar({
   state,
+  open = true,
   onSwitchToExplore,
   onExit,
 }: ReplayDesktopBarProps) {
@@ -475,11 +712,17 @@ export function ReplayDesktopBar({
   const controls = usePlaybackControls(active);
   const [editingClock, setEditingClock] = useState(false);
   const [jumpInput, setJumpInput] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const jumpInputRef = useRef<HTMLInputElement>(null);
+  const speedTriggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (engine === null) setEditingClock(false);
   }, [engine]);
+
+  useEffect(() => {
+    if (!open) setSettingsOpen(false);
+  }, [open]);
 
   useEffect(() => {
     if (!editingClock) return;
@@ -624,9 +867,6 @@ export function ReplayDesktopBar({
             />
           )}
         </div>
-        <span className="replay-edge replay-w-xl" data-testid="tick-replay-start-edge">
-          {formatReplayHM(scrubber.startSec)}
-        </span>
         <div
           ref={scrubber.scrubberRef}
           className="replay-scrub"
@@ -657,66 +897,42 @@ export function ReplayDesktopBar({
             </span>
           )}
         </div>
-        <span className="replay-edge replay-w-xl" data-testid="tick-replay-end-edge">
-          {formatReplayHM(scrubber.endSec)}
-        </span>
       </div>
-      <div className="replay-zone-set">
-        <div
-          className="replay-seg replay-seg-soft replay-mode-seg"
-          role="group"
-          aria-label="재생 방식"
-          data-testid="tick-replay-mode-switch"
-        >
-          <button
-            type="button"
-            aria-pressed={controls.prefs.kind === "time"}
-            onClick={() => controls.setKind("time")}
-          >
-            시간
-          </button>
-          <button
-            type="button"
-            aria-pressed={controls.prefs.kind === "tick"}
-            onClick={() => controls.setKind("tick")}
-          >
-            틱
-          </button>
-        </div>
-        <button
-          type="button"
-          className="replay-btn replay-mode-toggle"
-          data-testid="tick-replay-mode-toggle"
-          aria-label="재생 방식 전환"
-          title="시간↔틱 (M)"
-          onClick={controls.toggleKind}
-        >
-          {controls.prefs.kind === "time" ? "시" : "틱"}
-        </button>
-        <ReplaySpeedStepper
-          mode={controls.mode}
-          canStepDown={controls.canStepDown}
-          canStepUp={controls.canStepUp}
-          onStep={controls.stepSpeed}
-        />
-        <div className="replay-extra">
-          <ReplayExtraControl
-            prefs={controls.prefs}
-            onSetFilter={controls.setFilter}
-            onToggleSkip={controls.toggleSkip}
-          />
-        </div>
-      </div>
+      <ReplaySpeedTrigger
+        triggerRef={speedTriggerRef}
+        mode={controls.mode}
+        hasActiveOption={hasActiveReplayOption(controls.prefs)}
+        open={settingsOpen && open}
+        onToggle={() => setSettingsOpen((prev) => !prev)}
+        onStep={controls.stepSpeed}
+      />
       <button
         type="button"
         className="replay-btn replay-btn-icon replay-exit"
         data-testid={isTick ? "tick-replay-exit" : "explore-replay-exit"}
         aria-label="실시간 복귀"
         title="실시간 복귀 (Esc)"
-        onClick={onExit}
+        onClick={() => {
+          setSettingsOpen(false);
+          onExit();
+        }}
       >
         <CloseIcon size={13} />
       </button>
+      {settingsOpen && open && (
+        <ReplaySettingsPopover
+          anchor={speedTriggerRef}
+          prefs={controls.prefs}
+          canStepTick={engine !== null}
+          onSetKind={controls.setKind}
+          onSetTimeSpeed={controls.setTimeSpeed}
+          onSetTickRate={controls.setTickRate}
+          onToggleSkip={controls.toggleSkip}
+          onSetFilter={controls.setFilter}
+          onStepTick={(delta) => engine?.stepTick(delta)}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
     </>
   );
 }

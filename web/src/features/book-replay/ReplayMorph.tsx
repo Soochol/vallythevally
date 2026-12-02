@@ -96,6 +96,7 @@ export function ReplayMorph({ mode: modeProp }: ReplayMorphProps) {
         <div className="replay-layer">
           <ReplayDesktopBar
             state={barState}
+            open={expanded}
             onSwitchToExplore={() => useTickReplayStore.getState().returnToExplore()}
             onExit={exitActiveReplay}
           />

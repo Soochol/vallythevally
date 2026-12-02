@@ -186,7 +186,12 @@
 }
 
 :is([data-style="bento"], [data-style="carbon"]) .desktop-topbar .replay-layer {
-  padding-left: var(--size-10);
+  padding-inline: var(--size-6) var(--size-5);
+}
+
+:is([data-style="bento"], [data-style="carbon"]) .desktop-topbar .replay-btn,
+:is([data-style="bento"], [data-style="carbon"]) .desktop-topbar .replay-speed-trigger {
+  border-radius: var(--r-pill);
 }
 
 :is([data-style="bento"], [data-style="carbon"]) .od-preset[data-picked] {
@@ -643,7 +648,12 @@
 }
 
 [data-style="glass"] .desktop-topbar .replay-layer {
-  padding-left: var(--size-10);
+  padding-inline: var(--size-6) var(--size-5);
+}
+
+[data-style="glass"] .desktop-topbar .replay-btn,
+[data-style="glass"] .desktop-topbar .replay-speed-trigger {
+  border-radius: var(--r-pill);
 }
 
 [data-style="glass"] .od-preset[data-picked] {

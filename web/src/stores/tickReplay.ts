@@ -130,6 +130,8 @@ interface TickReplayStore {
   setControl(runId: number, control: ReplayEngineControlState): void;
   setPlaybackKind(kind: PlaybackMode["kind"]): void;
   togglePlaybackKind(): void;
+  setTimeSpeed(speed: WorkspaceTimeSpeed): void;
+  setTickRate(rateHz: TickReplayRate): void;
   stepPlaybackSpeed(delta: -1 | 1): void;
   setTickFilter(filter: TickEventFilter): void;
   toggleSkipIdle(): void;
@@ -275,6 +277,16 @@ export const useTickReplayStore = create<TickReplayStore>()((set, get) => {
     togglePlaybackKind: () => {
       const prefs = get().playbackPrefs;
       applyPrefs({ ...prefs, kind: prefs.kind === "time" ? "tick" : "time" });
+    },
+    setTimeSpeed: (speed) => {
+      const prefs = get().playbackPrefs;
+      if (prefs.timeSpeed === speed) return;
+      applyPrefs({ ...prefs, timeSpeed: speed });
+    },
+    setTickRate: (rateHz) => {
+      const prefs = get().playbackPrefs;
+      if (prefs.tickRateHz === rateHz) return;
+      applyPrefs({ ...prefs, tickRateHz: rateHz });
     },
     stepPlaybackSpeed: (delta) => {
       applyPrefs(stepPlaybackSpeed(get().playbackPrefs, delta));
