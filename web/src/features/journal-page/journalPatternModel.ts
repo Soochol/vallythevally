@@ -184,9 +184,13 @@ function tenLevelMedian(levels: readonly (readonly [number, number])[]): number 
   return medianOf([...quantities, ...Array<number>(BOOK_LEVELS - quantities.length).fill(0)]) ?? 0;
 }
 
+export function wallFloor(levels: readonly (readonly [number, number])[]): number {
+  return tenLevelMedian(levels) * WALL_MULTIPLE;
+}
+
 function hasWall(levels: readonly (readonly [number, number])[]): boolean {
-  const median = tenLevelMedian(levels);
-  return levels.slice(0, NEAR_LEVELS).some(([, qty]) => qty > median * WALL_MULTIPLE);
+  const floor = wallFloor(levels);
+  return levels.slice(0, NEAR_LEVELS).some(([, qty]) => qty > floor);
 }
 
 function wallBin(ctx: EntryContext): string | null {
@@ -408,6 +412,59 @@ export function buildAxisConclusion(tables: readonly PatternConditionTable[]): r
   return segments;
 }
 
+export interface PatternCrossCell {
+  readonly row: string;
+  readonly col: string;
+  readonly agg: WhereAgg;
+}
+
+export interface PatternCross {
+  readonly rows: PatternCondition;
+  readonly cols: PatternCondition;
+  readonly cells: readonly (readonly PatternCrossCell[])[];
+  readonly measured: number;
+}
+
+export function crossTable(rows: PatternCondition, cols: PatternCondition, trades: readonly JournalTrade[], index: PatternIndex, afterCost: boolean): PatternCross {
+  const groups = new Map<string, JournalTrade[]>();
+  let measured = 0;
+  for (const trade of trades) {
+    const bins = index.get(trade.id);
+    const row = bins?.get(rows.id);
+    const col = bins?.get(cols.id);
+    if (row === undefined || col === undefined) continue;
+    measured += 1;
+    const key = `${row}\n${col}`;
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, [trade]);
+    else group.push(trade);
+  }
+  return {
+    rows,
+    cols,
+    measured,
+    cells: rows.bins.map((row) => cols.bins.map((col) => ({ row, col, agg: aggregateWhere(groups.get(`${row}\n${col}`) ?? [], afterCost) }))),
+  };
+}
+
+export function buildCrossConclusion(cross: PatternCross): readonly WhereConclusionSegment[] {
+  const filled = cross.cells.flat().filter((cell) => cell.agg.n > 0);
+  if (filled.length === 0) return [{ text: "두 조건이 함께 측정된 매매가 없습니다." }];
+  const often = filled.reduce((a, b) => (b.agg.n > a.agg.n ? b : a));
+  const segments: WhereConclusionSegment[] = [
+    { text: "실제로 가장 자주 한 조합은 " },
+    { text: `${often.row} × ${often.col}`, emphasis: "strong" },
+    { text: `(${often.agg.n}건 · 승률 ${formatWinRate(often.agg.wr)}).` },
+  ];
+  const sampled = filled.filter((cell) => cell.agg.n >= PATTERN_MIN_TRADES);
+  if (sampled.length === 0) return [...segments, { text: ` 표본 ${PATTERN_MIN_TRADES}건 이상인 조합이 아직 없습니다.` }];
+  const best = sampled.reduce((a, b) => (b.agg.net > a.agg.net ? b : a));
+  const worst = sampled.reduce((a, b) => (b.agg.net < a.agg.net ? b : a));
+  if (best.agg.net > 0) segments.push({ text: " 가장 많이 번 조합은 " }, { text: `${best.row} × ${best.col} ${formatWhereWon(best.agg.net)}`, emphasis: "up" }, { text: "." });
+  if (worst.agg.net < 0) segments.push({ text: " 가장 많이 잃은 조합은 " }, { text: `${worst.row} × ${worst.col} ${formatWhereWon(worst.agg.net)}`, emphasis: "dn" }, { text: "." });
+  return segments;
+}
+
 export type CoverageNote = "young" | "held" | "broker" | "daily" | "retention" | "before" | "gap" | "notCollected" | "pending";
 
 export interface AxisCoverage {
@@ -451,6 +508,11 @@ const SOURCE_NOTES: Partial<Record<EntrySource, CoverageNote>> = {
   daily: "daily",
 };
 
+export function entryAxisNote(axis: PatternAxisId, ctx: EntryContext): CoverageNote | null {
+  const status = axisStatus(axis, ctx);
+  return status.states.map((state) => STATE_NOTES[state]).find((found) => found !== undefined) ?? (status.source !== null ? (SOURCE_NOTES[status.source] ?? null) : null);
+}
+
 export function axisCoverage(axis: PatternAxisId, trades: readonly JournalTrade[], readings: ReadonlyMap<string, PatternReading>): AxisCoverage {
   const conditions = PATTERN_CONDITIONS.filter((condition) => condition.axis === axis);
   let measured = 0;
@@ -463,9 +525,8 @@ export function axisCoverage(axis: PatternAxisId, trades: readonly JournalTrade[
       continue;
     }
     if (conditions.some((condition) => reading.bins.has(condition.id))) measured += 1;
-    const status = axisStatus(axis, reading.context);
-    const note = status.states.map((state) => STATE_NOTES[state]).find((found) => found !== undefined) ?? (status.source !== null ? SOURCE_NOTES[status.source] : undefined);
-    if (note !== undefined) notes[note] = (notes[note] ?? 0) + 1;
+    const note = entryAxisNote(axis, reading.context);
+    if (note !== null) notes[note] = (notes[note] ?? 0) + 1;
   }
   return { total: trades.length, measured, unmatched, notes };
 }

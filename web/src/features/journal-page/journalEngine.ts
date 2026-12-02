@@ -1,5 +1,5 @@
 import type { Venue } from "../../api/generated/Venue";
-import { matchesPattern, parsePatternFilter, type PatternIndex } from "./journalPatternConditions";
+import { matchesPattern, parsePatternFilter, patternFilterLabel, type PatternIndex } from "./journalPatternConditions";
 import {
   HOLD_LABELS,
   PAIRS,
@@ -711,8 +711,8 @@ export function activeFilterTokens(
   if (filters.tag !== null) out.push({ key: "tag", label: `#${filters.tag}` });
   if (filters.sym !== null) out.push({ key: "sym", label: symbolNames.get(filters.sym) ?? filters.sym });
   if (filters.pattern !== null) {
-    const pattern = parsePatternFilter(filters.pattern);
-    if (pattern !== null) out.push({ key: "pattern", label: `${pattern.condition.name} ${pattern.bin}` });
+    const terms = parsePatternFilter(filters.pattern);
+    if (terms !== null) out.push({ key: "pattern", label: patternFilterLabel(terms) });
   }
   return out;
 }

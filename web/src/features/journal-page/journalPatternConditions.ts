@@ -187,16 +187,22 @@ export type PatternBins = ReadonlyMap<PatternConditionId, string>;
 
 export type PatternIndex = ReadonlyMap<string, PatternBins>;
 
-export interface PatternFilter {
+export interface PatternTerm {
   readonly condition: PatternCondition;
   readonly bin: string;
 }
+
+const TERM_JOINER = "&";
 
 export function patternFilterKey(condition: PatternConditionId, bin: string): string {
   return `${condition}|${bin}`;
 }
 
-export function parsePatternFilter(key: string): PatternFilter | null {
+export function patternPairKey(first: readonly [PatternConditionId, string], second: readonly [PatternConditionId, string]): string {
+  return `${patternFilterKey(...first)}${TERM_JOINER}${patternFilterKey(...second)}`;
+}
+
+function parseTerm(key: string): PatternTerm | null {
   const at = key.indexOf("|");
   if (at < 0) return null;
   const condition = patternCondition(key.slice(0, at));
@@ -204,7 +210,25 @@ export function parsePatternFilter(key: string): PatternFilter | null {
   return condition !== undefined && condition.bins.includes(bin) ? { condition, bin } : null;
 }
 
+export function parsePatternFilter(key: string): readonly PatternTerm[] | null {
+  const parts = key.split(TERM_JOINER);
+  if (parts.length > 2) return null;
+  const terms = parts.map(parseTerm);
+  if (terms.some((term) => term === null)) return null;
+  const valid = terms as PatternTerm[];
+  return new Set(valid.map((term) => term.condition.id)).size === valid.length ? valid : null;
+}
+
+export function patternFilterLabel(terms: readonly PatternTerm[]): string {
+  return terms.map((term) => `${term.condition.name} ${term.bin}`).join(" × ");
+}
+
+export function matchesTerms(tradeId: string, terms: readonly PatternTerm[], index: PatternIndex): boolean {
+  const bins = index.get(tradeId);
+  return bins !== undefined && terms.every((term) => bins.get(term.condition.id) === term.bin);
+}
+
 export function matchesPattern(tradeId: string, key: string, index: PatternIndex): boolean {
-  const filter = parsePatternFilter(key);
-  return filter !== null && index.get(tradeId)?.get(filter.condition.id) === filter.bin;
+  const terms = parsePatternFilter(key);
+  return terms !== null && matchesTerms(tradeId, terms, index);
 }

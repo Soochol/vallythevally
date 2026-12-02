@@ -5,6 +5,7 @@ import type { EntryContext } from "../../api/generated/EntryContext";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { buildRoundTrips } from "./journalEngine";
 import { buildPatternReadings, patternIndexOf } from "./journalPatternModel";
+import { JournalEntryCard } from "./JournalEntryCard";
 import { JournalPatternSection, type JournalPatternData } from "./JournalPatternSection";
 import { useJournalStore } from "./journalStore";
 import { EMPTY_FILTERS } from "./journalTypes";
@@ -62,6 +63,40 @@ describe("JournalPatternSection", () => {
     expect(useJournalStore.getState().filters.pattern).toBe("board|코스닥");
     expect(screen.getByTestId("journal-pattern-hint").textContent).toContain("시장 구분 코스닥 · 1매매");
     expect(screen.getByTestId("journal-pattern-row-board-0").textContent).toContain("1");
+  });
+
+  it("두 조건 겹쳐 보기의 칸을 누르면 두 구간을 함께 걸고, 고른 조건이 겹치면 서로 바꾼다", () => {
+    render(<JournalPatternSection periodTrades={TRADES} pattern={data("ready")} filteredListCount={2} onScrollTop={vi.fn()} />);
+    fireEvent.change(screen.getByTestId("journal-pattern-cross-rows"), { target: { value: "board" } });
+    fireEvent.change(screen.getByTestId("journal-pattern-cross-cols"), { target: { value: "cap" } });
+    expect(screen.getByTestId("journal-pattern-cross-measured").textContent).toContain("함께 측정된 2매매");
+    expect(screen.getByTestId("journal-pattern-cross-0-0").tagName).toBe("TD");
+    fireEvent.click(screen.getByTestId("journal-pattern-cross-1-1"));
+    expect(useJournalStore.getState().filters.pattern).toBe("board|코스닥&cap|중대형 1~10조");
+    expect(screen.getByTestId("journal-pattern-hint").textContent).toContain("시장 구분 코스닥 × 시가총액 중대형 1~10조 · 1매매");
+    expect(screen.getByTestId("journal-pattern-cross-1-1").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("journal-pattern-cross-0-1").textContent).toContain("1건");
+    fireEvent.change(screen.getByTestId("journal-pattern-cross-rows"), { target: { value: "cap" } });
+    expect((screen.getByTestId("journal-pattern-cross-cols") as HTMLSelectElement).value).toBe("board");
+  });
+
+  it("매매 상세의 진입 자리 카드는 축마다 구간 이름표를 달고, 이름표를 누르면 같은 자리로 거른다", () => {
+    const pattern = data("ready");
+    const trade = TRADES[1]!;
+    const onToggle = vi.fn();
+    const { rerender } = render(
+      <JournalEntryCard trade={trade} reading={pattern.readings.get(trade.id)} status="ready" requested={false} afterCost activeKey={null} onRequest={vi.fn()} onRetry={vi.fn()} onToggle={onToggle} />,
+    );
+    expect(screen.getByTestId("journal-entry-request")).toBeTruthy();
+    rerender(<JournalEntryCard trade={trade} reading={pattern.readings.get(trade.id)} status="ready" requested afterCost activeKey="board|코스닥" onRequest={vi.fn()} onRetry={vi.fn()} onToggle={onToggle} />);
+    expect(screen.getByTestId("journal-entry-axis-book").textContent).toContain("수집 대상 아님 · 이 매매는 이 축의 집계에서 뺐습니다");
+    expect(screen.getByTestId("journal-entry-axis-intra").textContent).toContain("당일 고저 대비 위치 자료 없음");
+    const tag = screen.getByTestId("journal-entry-tag-board");
+    expect(tag.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(tag);
+    expect(onToggle).toHaveBeenCalledWith("board|코스닥");
+    rerender(<JournalEntryCard trade={trade} reading={undefined} status="ready" requested afterCost activeKey={null} onRequest={vi.fn()} onRetry={vi.fn()} onToggle={onToggle} />);
+    expect(screen.getByTestId("journal-entry-state").textContent).toContain("맞는 진입 자리가 없습니다");
   });
 
   it("데모·불러오는 중에는 표 대신 상태를 적는다", () => {

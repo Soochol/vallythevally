@@ -930,6 +930,36 @@ test("내 매매패턴 분석은 화면에 들어올 때 진입 자리를 받아
   await expect(page.getByTestId("journal-list-count")).toHaveText("거래 8건");
 });
 
+test("두 조건 겹쳐 보기 칸과 매매 상세의 진입 자리 이름표가 위쪽 목록까지 거른다", async ({ page, scenario }) => {
+  seedJournalHistory(scenario, RICH_DAYS);
+  seedEntryContexts(scenario, RICH_ENTRIES);
+  await page.goto("/journal");
+  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 8건");
+
+  await page.getByTestId("journal-trade-row-000660").click();
+  await expect(page.getByTestId("journal-entry-request")).toBeVisible();
+  expect(contextRequests(scenario)).toBe(0);
+  await page.getByTestId("journal-entry-request").click();
+  await expect(page.getByTestId("journal-entry-axis-book")).toContainText("총잔량 비 (매도÷매수)3.0배");
+  await expect(page.getByTestId("journal-entry-book")).toBeVisible();
+  await expect(page.getByTestId("journal-entry-daily")).toBeVisible();
+  await page.getByTestId("journal-entry-tag-board").click();
+  await expect(page.getByTestId("journal-token-pattern")).toContainText("시장 구분 코스피");
+  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 6건");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 8건");
+
+  const cross = page.getByTestId("journal-pattern-cross");
+  await cross.scrollIntoViewIfNeeded();
+  await page.getByTestId("journal-pattern-cross-rows").selectOption("board");
+  await page.getByTestId("journal-pattern-cross-cols").selectOption("tot");
+  await expect(page.getByTestId("journal-pattern-cross-measured")).toContainText("함께 측정된 8매매");
+  await page.getByTestId("journal-pattern-cross-1-0").click();
+  await expect(page.getByTestId("journal-token-pattern")).toContainText("시장 구분 코스닥 × 총잔량 비 매도잔량 우위");
+  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 2건");
+  await expect(page.getByTestId("journal-pattern-cross-1-0")).toHaveAttribute("aria-pressed", "true");
+});
+
 test("기간을 바꾸면 새 기간의 체결 이력이 온 뒤에 진입 자리를 한 번만 요청한다", async ({ page, scenario }) => {
   seedJournalHistory(scenario, RICH_DAYS);
   seedEntryContexts(scenario, RICH_ENTRIES);
@@ -1014,6 +1044,10 @@ test.describe("휴대폰 매매패턴 분석", () => {
     await page.goto("/journal");
     await page.getByTestId("journal-pattern-section").scrollIntoViewIfNeeded();
     await expect(page.getByTestId("journal-pattern-axis-market")).toBeVisible();
+    await page.getByTestId("journal-pattern-cross").scrollIntoViewIfNeeded();
+    await expect(page.getByTestId("journal-pattern-cross-0-0")).toBeVisible();
+    await page.getByTestId("journal-trade-row-000660").click();
+    await expect(page.getByTestId("journal-entry-axis-book")).toBeVisible();
     await expectTouchTargets(page);
     await expectNoHorizontalScroll(page);
   });
