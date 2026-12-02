@@ -5,25 +5,25 @@ import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { symbolInfoQuery } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
-import { isTypingTarget } from "../../lib/typingTarget";
 import { rowKey, type WatchRowRef, watchSections } from "../../lib/watchlist";
-import { activeWatchWindow, registerWatchWindow } from "../../stores/activeWindow";
-import { useAccountStore } from "../../stores/account";
-import { type EditableLayout, useLayoutStore, watchedSymbol } from "../../stores/layout";
+import { activeListWindow, registerListWindow } from "../../stores/activeWindow";
+import { useLayoutStore, watchedSymbol } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { ownsChartKeyboard } from "../overlay/topLayer";
-import { useWizardStore, wizardVisible } from "../setup-wizard/wizardOpen";
+import {
+  createRowPreviewStore,
+  isListKeyBlocked,
+  isUnlinkedSender,
+  LIST_REPEAT_COMMIT_MS,
+  type ListKeyEvent,
+  revealElementInScroller,
+  type RowPreviewStore,
+} from "../list/listKeys";
 
-export const WATCH_REPEAT_COMMIT_MS = 150;
+export const WATCH_REPEAT_COMMIT_MS = LIST_REPEAT_COMMIT_MS;
 
-export type WatchKeyEvent = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "isComposing" | "defaultPrevented" | "repeat" | "target" | "preventDefault">;
+export type WatchKeyEvent = ListKeyEvent;
 
-export interface RowPreviewStore {
-  get(): string | null;
-  set(key: string | null): void;
-  subscribe(key: string, listener: () => void): () => void;
-  subscribeAny(listener: () => void): () => void;
-}
+export { createRowPreviewStore, type RowPreviewStore };
 
 export type ActiveWatchTarget =
   | { readonly kind: "none" }
@@ -94,9 +94,6 @@ export function createActiveRowStore(initial: ActiveWatchTarget = { kind: "none"
   };
 }
 
-const isUnlinkedSender = (layout: EditableLayout, sender: WindowId | null): boolean =>
-  sender !== null && layout.windows.find((w) => w.id === sender)?.link === null;
-
 export function watchActiveTarget(sender: WindowId | null, previewKey: string | null, selectedKey: string | null): ActiveWatchTarget {
   if (previewKey !== null) return { kind: "row", key: previewKey };
   const layoutState = useLayoutStore.getState();
@@ -124,51 +121,6 @@ export function syncWatchActiveRows(
     stopSelection();
     stopPreview?.();
     stopRowSelection();
-  };
-}
-
-export function createRowPreviewStore(): RowPreviewStore {
-  let current: string | null = null;
-  const listeners = new Map<string, Set<() => void>>();
-  const anyListeners = new Set<() => void>();
-  const notifyKey = (key: string) => {
-    const bucket = listeners.get(key);
-    if (bucket) for (const listener of bucket) listener();
-  };
-  const notifyAll = () => {
-    for (const bucket of listeners.values()) for (const listener of bucket) listener();
-  };
-  return {
-    get: () => current,
-    set: (next) => {
-      if (next === current) return;
-      const previous = current;
-      current = next;
-      if (previous === null || next === null) notifyAll();
-      else {
-        notifyKey(previous);
-        notifyKey(next);
-      }
-      for (const listener of anyListeners) listener();
-    },
-    subscribe: (key, listener) => {
-      let bucket = listeners.get(key);
-      if (!bucket) {
-        bucket = new Set();
-        listeners.set(key, bucket);
-      }
-      bucket.add(listener);
-      return () => {
-        bucket.delete(listener);
-        if (bucket.size === 0) listeners.delete(key);
-      };
-    },
-    subscribeAny: (listener) => {
-      anyListeners.add(listener);
-      return () => {
-        anyListeners.delete(listener);
-      };
-    },
   };
 }
 
@@ -268,11 +220,8 @@ export function resolveWatchRow(
 }
 
 export function watchKeyStep(event: WatchKeyEvent): -1 | 1 | null {
-  if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return null;
   if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return null;
-  if (wizardVisible(useAccountStore.getState().status, useWizardStore.getState().open)) return null;
-  if (useSelectionStore.getState().dialog !== null || ownsChartKeyboard(event) || isTypingTarget(event.target)) return null;
-  if (event.target instanceof Element && event.target.closest("[role=dialog], [role=alertdialog], [role=menu]") !== null) return null;
+  if (isListKeyBlocked(event)) return null;
   return event.key === "ArrowDown" ? 1 : -1;
 }
 
@@ -296,10 +245,7 @@ function focusAndRevealRow(scroller: HTMLElement | null, key: string, revealOffs
     return;
   }
   button.focus({ preventScroll: true });
-  const room = scroller.getBoundingClientRect();
-  const at = line.getBoundingClientRect();
-  if (at.bottom > room.bottom) scroller.scrollTop += at.bottom - room.bottom;
-  else if (at.top < room.top) scroller.scrollTop -= room.top - at.top;
+  revealElementInScroller(scroller, line);
 }
 
 interface UseWatchKeysOptions {
@@ -320,7 +266,7 @@ export function useWatchKeys({ enabled, sender, list, collapsed, scroller, previ
 
   useEffect(() => {
     if (!enabled || sender === null) return;
-    const unregister = registerWatchWindow(sender);
+    const unregister = registerListWindow(sender);
     let pending: WatchRowRef | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -360,7 +306,7 @@ export function useWatchKeys({ enabled, sender, list, collapsed, scroller, previ
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (activeWatchWindow() !== sender) return;
+      if (activeListWindow() !== sender) return;
       if (scroller.current?.closest("[inert]") != null) return;
       const step = watchKeyStep(event);
       if (step === null) return;

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { windowId } from "../layout/kinds";
-import { activeWatchWindow, activeWindowId, clearActiveWindow, onWindowTouch, registerWatchWindow, resetActiveWindow, touchWindow, touchWindowFromTarget, windowIdFromTarget } from "./activeWindow";
+import { activeListWindow, activeWindowId, clearActiveWindow, onWindowTouch, registerListWindow, resetActiveWindow, touchWindow, touchWindowFromTarget, windowIdFromTarget } from "./activeWindow";
 
 class FakeElement extends EventTarget {
   readonly dataset: Record<string, string | undefined>;
@@ -80,48 +80,56 @@ test("도킹 패널·도킹 탭·캔버스 창·떠 있는 창에서 창 id를 �
   expect(windowIdFromTarget(null)).toBeNull();
 });
 
-test("마지막으로 누른 창이 열린 관심종목일 때만 그 창 id를 돌려준다", () => {
-  const stopFirst = registerWatchWindow(windowId("watchlist"));
-  const stopSecond = registerWatchWindow(windowId("watchlist-2"));
-  expect(activeWatchWindow()).toBeNull();
+test("마지막으로 누른 창이 등록된 목록 창(관심종목·순위)일 때만 그 창 id를 돌려준다", () => {
+  const stopFirst = registerListWindow(windowId("watchlist"));
+  const stopSecond = registerListWindow(windowId("watchlist-2"));
+  const stopRanking = registerListWindow(windowId("ranking"));
+  expect(activeListWindow()).toBeNull();
 
   touchWindow(windowId("watchlist"));
-  expect(activeWatchWindow()).toBe(windowId("watchlist"));
+  expect(activeListWindow()).toBe(windowId("watchlist"));
 
   touchWindowFromTarget(new FakeElement());
-  expect(activeWatchWindow()).toBe(windowId("watchlist"));
+  expect(activeListWindow()).toBe(windowId("watchlist"));
 
   touchWindow(windowId("watchlist-2"));
-  expect(activeWatchWindow()).toBe(windowId("watchlist-2"));
+  expect(activeListWindow()).toBe(windowId("watchlist-2"));
+
+  touchWindow(windowId("ranking"));
+  expect(activeListWindow()).toBe(windowId("ranking"));
 
   touchWindow(windowId("cell-0"));
-  expect(activeWatchWindow()).toBeNull();
+  expect(activeListWindow()).toBeNull();
 
   touchWindow(windowId("watchlist"));
   stopFirst();
-  expect(activeWatchWindow()).toBeNull();
+  expect(activeListWindow()).toBeNull();
+
+  touchWindow(windowId("ranking"));
+  stopRanking();
+  expect(activeListWindow()).toBeNull();
 
   stopSecond();
 });
 
-test("마지막으로 누른 창 id를 추적하고 구독자에게 알리며 clearActiveWindow는 관심종목 등록을 유지한다", () => {
+test("마지막으로 누른 창 id를 추적하고 구독자에게 알리며 clearActiveWindow는 목록 창 등록을 유지한다", () => {
   const seen: string[] = [];
   const stopListen = onWindowTouch((id) => seen.push(id));
-  const stopWatch = registerWatchWindow(windowId("watchlist"));
+  const stopWatch = registerListWindow(windowId("watchlist"));
 
   expect(activeWindowId()).toBeNull();
   touchWindow(windowId("cell-0"));
   expect(activeWindowId()).toBe(windowId("cell-0"));
   touchWindow(windowId("watchlist"));
   expect(activeWindowId()).toBe(windowId("watchlist"));
-  expect(activeWatchWindow()).toBe(windowId("watchlist"));
+  expect(activeListWindow()).toBe(windowId("watchlist"));
   expect(seen).toEqual(["cell-0", "watchlist"]);
 
   clearActiveWindow();
   expect(activeWindowId()).toBeNull();
-  expect(activeWatchWindow()).toBeNull();
+  expect(activeListWindow()).toBeNull();
   touchWindow(windowId("watchlist"));
-  expect(activeWatchWindow()).toBe(windowId("watchlist"));
+  expect(activeListWindow()).toBe(windowId("watchlist"));
 
   stopListen();
   stopWatch();

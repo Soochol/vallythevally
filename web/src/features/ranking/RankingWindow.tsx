@@ -1,20 +1,30 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Ranking } from "../../api/generated/Ranking";
 import type { RankingRow } from "../../api/generated/RankingRow";
-import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WindowId } from "../../layout/kinds";
+import { touchWindow } from "../../stores/activeWindow";
 import { useFeedLink, useMarketSource } from "../../stores/kiwoomLink";
-import { useLayoutStore, watchedSymbol } from "../../stores/layout";
+import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
+import { createRowPreviewStore } from "../list/listKeys";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { LiveStatus } from "../ui/LiveStatus";
-import { dropPendingOpen, openResult, openResultInCell } from "../screener/resultActions";
 import { adaptRanking, brokerShortName, FEED_UNAVAILABLE_TEXT, feedMarkOf, rankingKindOn } from "../status/marketFeed";
 import { openSystemSettings } from "../system-settings/open";
+import { useWindowVisible } from "../workspace/windowVisibility";
 import { RankingHead } from "./RankingConditions";
 import { RankingTable } from "./RankingTable";
 import { choiceLabel, KIWOOM_TR, VENUE_LABEL } from "./rankingChoices";
+import {
+  commitRankingRow,
+  createActiveRankingRowStore,
+  createLocalRankingSelectionStore,
+  openRankingRowInCell,
+  rankingActiveCode,
+  syncRankingActiveRows,
+  useRankingKeys,
+} from "./rankingKeys";
 import { FeedConnectGate } from "../market-window/MarketWindowGate";
 import { useDocumentVisible, useRankingFeed } from "./useRankingFeed";
 import "./ranking.css";
@@ -22,16 +32,13 @@ import "./ranking.css";
 export const NOT_PREPARED_NOTICE = "미리 만든 조건만 볼 수 있습니다";
 export const UNLISTED_NOTICE = "차트로 열 수 없는 종목입니다";
 
+const EMPTY_ROWS: readonly RankingRow[] = [];
+
 function useWindowRanking(id: WindowId): Ranking | null {
   return useLayoutStore((s) => {
     const window = s.layout.windows.find((w) => w.id === id);
     return window?.kind === "ranking" ? window.ranking : null;
   });
-}
-
-function useWatched(id: WindowId): SymbolCode | null {
-  const activeCell = useSelectionStore((s) => s.activeCell);
-  return useLayoutStore((s) => watchedSymbol(s.layout, id, activeCell, s.groupSymbols));
 }
 
 export function RankingWindow({ id }: { id: WindowId }) {
@@ -46,16 +53,31 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
   const connected = link === null || link.state === "connected";
   const source = useMarketSource();
   const kindOn = rankingKindOn(source, ranking.kind);
-  const watched = useWatched(id);
-  const [cursor, setCursor] = useState<SymbolCode | null>(null);
+  const windowVisible = useWindowVisible();
   const [stopped, setStopped] = useState(false);
   const visible = useDocumentVisible();
   const scroller = useRef<HTMLDivElement>(null);
+  const preview = useMemo(() => createRowPreviewStore(), []);
+  const selection = useMemo(() => createLocalRankingSelectionStore(), []);
+  const activeRow = useMemo(() => createActiveRankingRowStore(rankingActiveCode(id, preview.get(), selection.get())), []);
+  useLayoutEffect(() => syncRankingActiveRows(activeRow, id, preview, selection), [activeRow, id, preview, selection]);
+  const resetKey = useMemo(() => JSON.stringify(ranking), [ranking]);
   const feed = useRankingFeed(ranking, connected && kindOn, !stopped, () => {
-    setCursor(null);
+    preview.set(null);
+    selection.set(null);
     if (scroller.current) scroller.current.scrollTop = 0;
   });
-  useEffect(() => dropPendingOpen, []);
+  const rows = feed.page?.rows ?? EMPTY_ROWS;
+  useRankingKeys({
+    enabled: windowVisible,
+    sender: id,
+    rows,
+    scroller,
+    preview,
+    selection,
+    resetKey,
+    unlistedNotice: UNLISTED_NOTICE,
+  });
   const change = (next: Ranking) => useLayoutStore.getState().setWindowRanking(id, next);
   useEffect(() => {
     if (!kindOn) return;
@@ -64,20 +86,16 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
     useLayoutStore.getState().setWindowRanking(id, adapted.ranking);
     useSelectionStore.getState().showToast(`한투로 받을 때는 고를 수 없는 값이라 ${adapted.changes.join(", ")}`);
   }, [source, ranking, kindOn, id]);
-  const choose = (row: RankingRow) => {
-    setCursor(row.code);
-    if (row.listed) void openResult(queryClient, row.code, id);
-    else useSelectionStore.getState().showToast(UNLISTED_NOTICE);
-  };
-  const openInCell = (row: RankingRow) => {
-    setCursor(row.code);
-    if (row.listed) void openResultInCell(queryClient, row.code, id);
-    else useSelectionStore.getState().showToast(UNLISTED_NOTICE);
-  };
+  const choose = useCallback((row: RankingRow) => {
+    commitRankingRow(queryClient, id, row, selection, UNLISTED_NOTICE);
+  }, [queryClient, id, selection]);
+  const openInCell = useCallback((row: RankingRow) => {
+    openRankingRowInCell(queryClient, id, row, selection, UNLISTED_NOTICE);
+  }, [queryClient, id, selection]);
   const { page } = feed;
   const mark = page === null ? null : feedMarkOf(source, page.source);
   return (
-    <div className="rk-window" data-testid="ranking-window" data-ranking={ranking.kind}>
+    <div className="rk-window" data-testid="ranking-window" data-ranking={ranking.kind} onFocusCapture={() => touchWindow(id)}>
       <RankingHead
         ranking={ranking}
         onChange={change}
@@ -114,7 +132,7 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
         ) : page.rows.length === 0 ? (
           <EmptyState title="순위가 비어 있습니다" />
         ) : (
-          <RankingTable ranking={ranking} rows={page.rows} cursor={cursor} watched={watched} onChoose={choose} onOpenInCell={openInCell} onCursor={setCursor} onNearEnd={feed.more} scroller={scroller} />
+          <RankingTable ranking={ranking} rows={page.rows} activeRow={activeRow} onChoose={choose} onOpenInCell={openInCell} onNearEnd={feed.more} scroller={scroller} />
         )}
       </div>
       {connected && kindOn && page !== null && (

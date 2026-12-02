@@ -136,12 +136,13 @@ test("분류와 순위를 고르면 그 순위의 조건만 보이고 고른 순
   expect(savedRanking(scenario)).toEqual(expected);
 });
 
-test("줄을 누르면 같은 연동 색의 차트가 그 종목으로 바뀌고 ↑↓·Enter로도 되며 연동 차트가 없으면 바꾸지 않는다", async ({ page, scenario }) => {
+test("줄을 누르거나 방향키·Home·End를 누르면 같은 연동 색의 차트가 즉시 바뀌고 연동 차트가 없으면 바꾸지 않는다", async ({ page, scenario }) => {
   serveRankings(scenario);
   openLayout(scenario, "a");
   await open(page);
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 /);
   await expect(rowOf(page, "005930")).toHaveAttribute("aria-current", "true");
+  await expect(rowOf(page, "005930")).toHaveAttribute("data-active", "true");
 
   await rowOf(page, "035420").click();
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: NAVER /);
@@ -149,28 +150,39 @@ test("줄을 누르면 같은 연동 색의 차트가 그 종목으로 바뀌고
   await expect(rowOf(page, "005930")).not.toHaveAttribute("aria-current", "true");
 
   await page.keyboard.press("ArrowDown");
-  await expect(rowOf(page, "051910")).toHaveAttribute("aria-selected", "true");
-  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: NAVER /);
-  await page.keyboard.press("Enter");
+  await expect(rowOf(page, "051910")).toHaveAttribute("aria-current", "true");
+  await expect(rowOf(page, "051910")).toHaveAttribute("data-active", "true");
+  await expect(rowOf(page, "051910")).toBeFocused();
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: LG화학 /);
+
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("ArrowUp");
-  await page.keyboard.press("Enter");
+  await expect(rowOf(page, "000660")).toHaveAttribute("aria-current", "true");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
+
   await page.keyboard.press("Home");
-  await expect(rowOf(page, "005930")).toHaveAttribute("aria-selected", "true");
-  const lastCode = await rows(page).last().getAttribute("data-code");
+  await expect(rowOf(page, "005930")).toHaveAttribute("aria-current", "true");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 /);
+
+  const lastCode = (await rows(page).last().getAttribute("data-code"))!;
   await page.keyboard.press("End");
-  await expect(rowOf(page, lastCode!)).toHaveAttribute("aria-selected", "true");
+  await expect(rowOf(page, lastCode)).toHaveAttribute("aria-current", "true");
+  await expect(rowOf(page, lastCode)).toHaveAttribute("data-active", "true");
+  await expect(rowOf(page, lastCode)).toBeFocused();
+
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowDown");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
 
   await windowTabs(page).locator('[role=tab][data-window-id="ranking"] + .link-dot').click();
   await page.getByRole("menuitemradio", { name: /^B/ }).click();
   await rowOf(page, "000270").click();
+  await expect(rowOf(page, "000270")).toHaveAttribute("aria-current", "true");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
   await expect(toast(page, "연동")).toHaveCount(0);
 });
 
-test("목록에 없는 종목 줄은 흐리게 보이고 누르거나 Enter를 눌러도 차트를 바꾸지 않고 알린다", async ({ page, scenario }) => {
+test("목록에 없는 종목 줄은 흐리게 보이고 방향키·클릭·Enter로도 차트를 바꾸지 않고 알린다", async ({ page, scenario }) => {
   serveRankings(scenario, { rows: () => [tradeAmountRow(0), tradeAmountRow(1, 0, false), tradeAmountRow(2)] });
   openLayout(scenario, "a");
   await open(page);
@@ -181,14 +193,18 @@ test("목록에 없는 종목 줄은 흐리게 보이고 누르거나 Enter를 �
 
   await scroller(page).focus();
   await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("ArrowDown");
-  await expect(rowOf(page, UNLISTED_CODE)).toHaveAttribute("aria-selected", "true");
+  await expect(rowOf(page, UNLISTED_CODE)).toHaveAttribute("aria-current", "true");
+  await expect(rowOf(page, UNLISTED_CODE)).toHaveAttribute("data-active", "true");
+  await expect(rowOf(page, UNLISTED_CODE)).toBeFocused();
+  await expect(toast(page, "차트로 열 수 없는 종목입니다")).toBeVisible();
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 /);
+
   await page.keyboard.press("Enter");
   await expect(toast(page, "차트로 열 수 없는 종목입니다")).toBeVisible();
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 /);
 
   await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("Enter");
+  await expect(rowOf(page, "035420")).toHaveAttribute("aria-current", "true");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: NAVER /);
   await rowOf(page, UNLISTED_CODE).click();
   await expect(toast(page, "차트로 열 수 없는 종목입니다")).toBeVisible();
@@ -265,9 +281,10 @@ test("10초가 지나면 같은 pages로 갱신 요청이 나가고 응답이 �
   await toBottom(scroller(page));
   await expect(rows(page)).toHaveCount(200);
   await scroller(page).focus();
-  await scroller(page).evaluate((el) => { el.scrollTop = 1000; });
   await page.keyboard.press("ArrowDown");
-  const cursor = (await page.locator("[data-testid=ranking-row][aria-selected=true]").getAttribute("data-code"))!;
+  await expect(rowOf(page, "000660")).toHaveAttribute("aria-current", "true");
+  await scroller(page).evaluate((el) => { el.scrollTop = 1000; });
+  const activeCode = (await page.locator("[data-testid=ranking-row][aria-current=true]").getAttribute("data-code"))!;
   const firstAmount = await amountOf(page, "005930").innerText();
   await pause();
   const before = await scroller(page).evaluate((el) => el.scrollTop);
@@ -282,7 +299,7 @@ test("10초가 지나면 같은 pages로 갱신 요청이 나가고 응답이 �
   await expect(amountOf(page, "005930")).not.toHaveText(firstAmount);
   await expect(rows(page)).toHaveCount(200);
   expect(Math.abs((await scroller(page).evaluate((el) => el.scrollTop)) - before)).toBeLessThan(2);
-  await expect(rowOf(page, cursor)).toHaveAttribute("aria-selected", "true");
+  await expect(rowOf(page, activeCode)).toHaveAttribute("aria-current", "true");
 });
 
 test("멈추기를 누르면 10초가 지나도 갱신 요청이 없고 다시 누르면 갱신된다", async ({ page, scenario }) => {
@@ -581,4 +598,254 @@ test("10초 갱신 응답에서 값의 자릿수가 바뀌어도 열의 x 좌표
   await page.clock.runFor(10_000);
   await expect.poll(() => rowOf(page, "005930").locator('td[data-col="volume"]').innerText()).not.toBe(volume);
   expect(await columns()).toEqual(before);
+});
+
+test("순위 머리나 탭을 누른 뒤 방향키는 관심종목과 같은 활성 줄 표시로 종목을 바꾸고 양 끝과 목록 밖 종목 규칙을 따른다", async ({ page, scenario }) => {
+  serveRankings(scenario, { rows: () => rankingRows(4) });
+  openLayout(scenario, "a");
+  await open(page);
+  await expect(rows(page)).toHaveCount(4);
+
+  await page.getByRole("tab", { name: "거래대금", exact: true }).click();
+  await page.keyboard.press("ArrowDown");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
+  await expect(rowOf(page, "000660")).toHaveAttribute("aria-current", "true");
+  await expect(rowOf(page, "000660")).toHaveAttribute("data-active", "true");
+  await expect(rowOf(page, "000660")).toBeFocused();
+  await expect(rowOf(page, "000660")).toHaveCSS("outline-style", "none");
+  const activeStyle = await rowOf(page, "000660").evaluate((el) => ({
+    bg: getComputedStyle(el).backgroundColor,
+    beforeContent: getComputedStyle(el, "::before").content,
+    borderLeftWidth: getComputedStyle(el).borderLeftWidth,
+  }));
+  expect(activeStyle.bg).not.toBe("rgba(0, 0, 0, 0)");
+  expect(activeStyle.beforeContent).toBe("none");
+  expect(activeStyle.borderLeftWidth).toBe("0px");
+
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: LG화학 /);
+  await expect(rowOf(page, "051910")).toHaveAttribute("aria-current", "true");
+
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowUp");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 /);
+  await expect(rowOf(page, "005930")).toHaveAttribute("aria-current", "true");
+
+  await page.goto("/?symbol=086520");
+  await expect(page.getByTestId("ranking-window")).toBeVisible();
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 에코프로 /);
+  await windowTab(page, "순위").click();
+  await page.keyboard.press("ArrowDown");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 /);
+  await expect(rowOf(page, "005930")).toHaveAttribute("aria-current", "true");
+
+  await page.goto("/?symbol=086520");
+  await expect(page.getByTestId("ranking-window")).toBeVisible();
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 에코프로 /);
+  await windowTab(page, "순위").click();
+  await page.keyboard.press("ArrowUp");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: LG화학 /);
+  await expect(rowOf(page, "051910")).toHaveAttribute("aria-current", "true");
+});
+
+test("방향키로 아래위로 이동하면 화면 밖 줄이 스크롤되고 위로 올라갈 때 고정 열 머리 아래로 드러난다", async ({ page, scenario }) => {
+  serveRankings(scenario, { rows: () => rankingRows(40) });
+  openLayout(scenario, "a");
+  await open(page);
+  await shapeWindow(page, { height: 280 });
+  await expect(rows(page)).toHaveCount(40);
+
+  const measureActive = () => scroller(page).evaluate((el) => {
+    const active = el.querySelector<HTMLElement>("[data-testid=ranking-row][aria-current=true]")!;
+    const room = el.getBoundingClientRect();
+    const head = el.querySelector<HTMLElement>("thead")!.getBoundingClientRect();
+    const at = active.getBoundingClientRect();
+    return {
+      code: active.dataset.code,
+      scrollTop: el.scrollTop,
+      top: at.top,
+      bottom: at.bottom,
+      headBottom: head.bottom,
+      roomBottom: room.bottom,
+    };
+  });
+
+  await windowTab(page, "순위").click();
+  for (let i = 0; i < 10; i++) await page.keyboard.press("ArrowDown");
+  const down = await measureActive();
+  expect(down.code).toBe("100010");
+  expect(down.scrollTop).toBeGreaterThan(0);
+  expect(down.bottom).toBeLessThanOrEqual(down.roomBottom + 0.5);
+  expect(down.top).toBeGreaterThanOrEqual(down.headBottom - 0.5);
+
+  await page.keyboard.press("End");
+  const atEnd = await measureActive();
+  expect(atEnd.code).toBe("100039");
+  expect(atEnd.scrollTop).toBeGreaterThan(0);
+  expect(atEnd.bottom).toBeLessThanOrEqual(atEnd.roomBottom + 0.5);
+
+  for (let i = 0; i < 10; i++) await page.keyboard.press("ArrowUp");
+  const up = await measureActive();
+  expect(up.code).toBe("100029");
+  expect(up.scrollTop).toBeGreaterThan(0);
+  expect(up.top).toBeGreaterThanOrEqual(up.headBottom - 0.5);
+  expect(up.bottom).toBeLessThanOrEqual(up.roomBottom + 0.5);
+});
+
+test("방향키를 누르고 있는 동안 줄 표시만 따라가고 떼거나 0.15초 멈추면 그 종목으로 바꾼다", async ({ page, scenario }) => {
+  const barSymbols: (string | null)[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/bars") barSymbols.push(url.searchParams.get("symbol"));
+  });
+  serveRankings(scenario, { rows: () => rankingRows(5) });
+  openLayout(scenario, "a");
+  await page.clock.install();
+  await open(page);
+  await expect(rows(page)).toHaveCount(5);
+
+  await page.getByRole("tab", { name: "거래대금", exact: true }).click();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+
+  await page.keyboard.down("ArrowDown");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
+  await page.keyboard.down("ArrowDown");
+  await page.keyboard.down("ArrowDown");
+  await expect(rowOf(page, "051910")).toHaveAttribute("aria-current", "true");
+  await expect(page.locator("[data-testid=ranking-row][aria-current=true]")).toHaveCount(1);
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
+  await page.keyboard.up("ArrowDown");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: LG화학 /);
+  await page.clock.resume();
+  await expect.poll(() => barSymbols).toContain("051910");
+  expect(barSymbols).not.toContain("035420");
+
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await page.keyboard.down("ArrowUp");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: NAVER /);
+  await page.keyboard.down("ArrowUp");
+  await expect(rowOf(page, "000660")).toHaveAttribute("aria-current", "true");
+  await page.clock.runFor(140);
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: NAVER /);
+  await page.clock.runFor(20);
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
+  await page.keyboard.up("ArrowUp");
+});
+
+test("미연결 순위 창에서는 방향키가 차트를 바꾸지 않고 선택 줄과 초점을 옮기며 반복 뗌 뒤에도 유지된다", async ({ page, scenario }) => {
+  serveRankings(scenario, { rows: () => rankingRows(4) });
+  openLayout(scenario, null);
+  await page.clock.install();
+  await open(page);
+  await expect(rows(page)).toHaveCount(4);
+
+  await page.getByRole("tab", { name: "거래대금", exact: true }).click();
+  await page.keyboard.press("ArrowDown");
+  await expect(rowOf(page, "005930")).toHaveAttribute("aria-current", "true");
+  await expect(rowOf(page, "005930")).toHaveAttribute("data-active", "true");
+  await expect(rowOf(page, "005930")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(rowOf(page, "000660")).toHaveAttribute("aria-current", "true");
+  await expect(rowOf(page, "000660")).toBeFocused();
+  await expect(rowOf(page, "005930")).not.toHaveAttribute("aria-current", "true");
+
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await page.keyboard.down("ArrowDown");
+  await expect(rowOf(page, "035420")).toHaveAttribute("aria-current", "true");
+  await page.keyboard.down("ArrowDown");
+  await expect(rowOf(page, "051910")).toHaveAttribute("aria-current", "true");
+  await page.keyboard.up("ArrowDown");
+  await expect(rowOf(page, "051910")).toHaveAttribute("aria-current", "true");
+  await expect(rowOf(page, "051910")).toBeFocused();
+  await page.clock.resume();
+  await page.keyboard.press("ArrowUp");
+  await expect(rowOf(page, "035420")).toHaveAttribute("aria-current", "true");
+  await expect(rowOf(page, "035420")).toBeFocused();
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 /);
+});
+
+test("다른 창이나 관심종목으로 옮기면 방향키 소유권이 전환되고 조건 팝오버·행 메뉴에서는 순위 줄이 바뀌지 않는다", async ({ page, scenario }) => {
+  serveRankings(scenario, { rows: () => rankingRows(4) });
+  scenario.documents.saveWatchlists({
+    revision: 100,
+    lists: [{ id: "L", name: "기본", symbols: ["005930", "086520", "005935"], groups: [] }],
+  });
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const chart: LayoutWindow = { id: "cell-0", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS };
+  const watch: LayoutWindow = { id: "watchlist", link: "a", kind: "watchlist", list: "L" };
+  const rankingWin: LayoutWindow = { id: "ranking", link: "a", kind: "ranking", ranking: TRADE_AMOUNT };
+  scenario.documents.saveLayout({
+    ...layout,
+    revision: layout.revision + 1,
+    windows: [chart, watch, rankingWin],
+    placement: {
+      v: 1,
+      canvas: null,
+      dock: {
+        floats: [],
+        root: {
+          kind: "split",
+          dir: "row",
+          ratio: 0.4,
+          first: { kind: "group", id: "g1", tabs: ["cell-0"], active: "cell-0" },
+          second: {
+            kind: "split",
+            dir: "row",
+            ratio: 0.5,
+            first: { kind: "group", id: "g2", tabs: ["watchlist"], active: "watchlist" },
+            second: { kind: "group", id: "g3", tabs: ["ranking"], active: "ranking" },
+          },
+        },
+      },
+    },
+  });
+
+  await open(page);
+  await expect(rows(page)).toHaveCount(4);
+  const watchPanel = page.getByRole("complementary", { name: "관심종목" });
+  await expect(watchPanel.locator('li[data-code="086520"]')).toContainText("에코프로");
+
+  await page.getByRole("tab", { name: "거래대금", exact: true }).click();
+  await page.keyboard.press("ArrowDown");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
+
+  await cell(page, 1).click();
+  await page.keyboard.press("ArrowDown");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
+
+  await windowTab(page, "순위").click();
+  await page.keyboard.press("ArrowDown");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: NAVER /);
+
+  await watchPanel.getByText("3종목", { exact: true }).click();
+  await page.keyboard.press("ArrowDown");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 /);
+  await page.keyboard.press("ArrowDown");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 에코프로 /);
+
+  await windowTab(page, "순위").click();
+  await page.keyboard.press("ArrowDown");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 /);
+  await page.keyboard.press("ArrowDown");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
+
+  await openConditions(page);
+  await expect(conditions(page)).toBeVisible();
+  await conditions(page).getByText("거래소", { exact: true }).click();
+  await page.keyboard.press("ArrowDown");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
+  await expect(rowOf(page, "000660")).toHaveAttribute("aria-current", "true");
+  await closeConditions(page);
+  await expect(conditions(page)).toHaveCount(0);
+
+  await rowOf(page, "000660").click({ button: "right" });
+  await expect(page.getByRole("menu", { name: "SK하이닉스 행 동작" })).toBeVisible();
+  await page.keyboard.press("ArrowDown");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
+  await expect(rowOf(page, "000660")).toHaveAttribute("aria-current", "true");
+  await page.keyboard.press("Escape");
 });
