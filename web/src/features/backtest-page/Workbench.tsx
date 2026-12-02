@@ -167,6 +167,12 @@ export function CheckList({ checks }: { checks: Check[] }) {
             <span className="bt-check-tone">{TONE_LABEL[check.tone]}</span>
             <b>{check.title}</b>
             <span>{check.text}</span>
+            {check.lean && (
+              <span className="bt-check-lean">
+                결과가 기우는 쪽: <b>{check.lean}</b>
+              </span>
+            )}
+            {check.remedy && <span className="bt-check-remedy">줄이려면: {check.remedy}</span>}
           </li>
         ))}
       </ul>

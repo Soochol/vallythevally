@@ -1014,3 +1014,90 @@ test("거래 탭은 표와 타점 차트를 나란히 두고, 사유 칩으로 �
   await expect(trades.locator("tbody tr")).toHaveCount(14);
 
 });
+
+test("처음 들어오면 세 단계 안내가 코드·조절기·결과 탭을 차례로 짚고, 닫으면 다시 안 뜨며 ?에서 다시 연다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  await page.goto("/backtest");
+  const guide = page.getByRole("complementary", { name: "처음 안내" });
+  const bench = page.locator(".bt-bench");
+  await expect(guide).toContainText("1 / 3코드가 원본입니다");
+  await expect(bench).toHaveAttribute("data-guide", "code");
+  await guide.getByRole("button", { name: "다음" }).click();
+  await expect(bench).toHaveAttribute("data-guide", "params");
+  await guide.getByRole("button", { name: "다음" }).click();
+  await expect(guide).toContainText("결과는 다섯 탭에 나뉩니다");
+  await guide.getByRole("button", { name: "시작하기" }).click();
+  await expect(guide).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("img", { name: "수익곡선" })).toBeVisible();
+  await expect(guide).toHaveCount(0);
+  await page.locator("body").press("?");
+  const sheet = page.getByRole("dialog", { name: "백테스트 단축키" });
+  await expect(sheet.getByRole("list", { name: "백테스트 단축키" })).toContainText("지금 바로 계산");
+  await sheet.getByRole("button", { name: "처음 안내 다시 보기" }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(guide).toContainText("1 / 3");
+});
+
+test("템플릿 갤러리는 여섯 갈래 열두 전략을 미리 돌린 곡선과 함께 보이고, 고르면 코드를 바꾸며 되돌릴 수 있다", async ({ page, scenario }) => {
+  const seen = serveBacktest(scenario);
+  await page.goto("/backtest");
+  const before = await code(page).inputValue();
+  await page.getByRole("button", { name: "템플릿", exact: true }).click();
+  const gallery = page.getByRole("dialog", { name: "템플릿" });
+  await expect(gallery.getByRole("region")).toHaveCount(6);
+  await expect(gallery.getByRole("button", { name: /템플릿 쓰기$/ })).toHaveCount(12);
+  await expect(gallery.locator(".bt-template-spark")).toHaveCount(10);
+  await expect(gallery.locator('[data-template="minute-range"]')).toContainText("분봉은 고른 뒤 자료 탭에서");
+  expect(seen.filter((source) => source.includes('strategy("이동평균 골든크로스"'))).toHaveLength(1);
+  await gallery.getByRole("button", { name: "이동평균 골든크로스 템플릿 쓰기" }).click();
+  await expect(gallery).toHaveCount(0);
+  await expect(code(page)).toHaveValue(/^strategy\("이동평균 골든크로스"/);
+  await page.getByRole("button", { name: "되돌리기" }).click();
+  await expect(code(page)).toHaveValue(before);
+});
+
+test("신뢰도 단추는 주의 수로 등급을 보이고, 열면 항목마다 무엇이·어느 쪽으로 기우나·어떻게 줄이나를 문장으로 보인다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  await page.goto("/backtest");
+  const trust = page.getByRole("button", { name: /^신뢰도/ });
+  await expect(trust).toHaveText("신뢰도 주의");
+  await expect(trust).toHaveAttribute("data-grade", "주의");
+  await trust.click();
+  const panel = page.getByRole("dialog", { name: /이 결과를 얼마나 믿을 수 있나/ });
+  const survivors = panel.locator('li[data-check="survivors"]');
+  await expect(survivors).toContainText("결과가 기우는 쪽: 실제보다 좋게");
+  await expect(survivors).toContainText("줄이려면: 최근 구간으로");
+  await expect(panel.locator('li[data-check="badge-market_cap"]')).toContainText("불확실");
+});
+
+test("단축키로 결과 탭·지금 계산·말로 쓰기·A로 고정·서식 맞추기·J/K 거래 옮기기를 한다", async ({ page, scenario }) => {
+  const seen = serveBacktest(scenario);
+  await page.goto("/backtest");
+  await page.getByRole("complementary", { name: "처음 안내" }).getByRole("button", { name: "닫기" }).click();
+  await expect(page.getByRole("img", { name: "수익곡선" })).toBeVisible();
+  const body = page.locator("body");
+  await body.press("Alt+Digit3");
+  await expect(resultTab(page, "분석")).toHaveAttribute("aria-selected", "true");
+  const runs = seen.length;
+  await body.press("Control+Enter");
+  await expect.poll(() => seen.length).toBe(runs + 1);
+  await body.press("Control+Shift+KeyA");
+  await body.press("Alt+Digit1");
+  await expect(resultTab(page, "개요")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("region", { name: "A 대 B" })).toBeVisible();
+  await body.press("Control+KeyK");
+  await expect(page.getByRole("textbox", { name: "말로 쓰기" })).toBeFocused();
+  await code(page).fill("x=sma( close,20 )\nbuy( when = close>x , max_positions=5 )\n");
+  await code(page).press("Control+Shift+KeyF");
+  await expect(code(page)).toHaveValue("x = sma(close, 20)\nbuy(when=close > x, max_positions=5)\n");
+  await body.press("Alt+Digit2");
+  const trades = page.getByRole("region", { name: "거래 내역" });
+  await page.locator(".bt-result-pane").click({ position: { x: 4, y: 4 } });
+  await page.keyboard.press("j");
+  await expect(trades.locator("tbody tr").first()).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("j");
+  await expect(trades.locator("tbody tr").nth(1)).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("k");
+  await expect(trades.locator("tbody tr").first()).toHaveAttribute("aria-selected", "true");
+});

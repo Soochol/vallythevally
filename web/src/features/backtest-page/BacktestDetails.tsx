@@ -7,7 +7,7 @@ import type { BacktestTrade } from "../../api/generated/BacktestTrade";
 import { ApiRequestError } from "../../api/http";
 import { useLinkSymbol, useSendSymbol } from "../pages/sendSymbol";
 import { direction } from "./compare";
-import { pageOf, reasonText, sortedBy, tradeKey, type ReasonKey, type SortKey, type TradeView } from "./trades";
+import { pageOf, reasonText, sortedBy, tradeKey, type ReasonCount, type SortKey, type TradeView } from "./trades";
 import { TraceChart } from "./TraceChart";
 
 export const TRADES_PER_PAGE = 50;
@@ -28,7 +28,7 @@ const COLUMNS: Array<{ label: string; sort?: SortKey }> = [
 interface TradesTableProps {
   result: BacktestResult;
   listed: BacktestTrade[];
-  counts: Array<{ key: ReasonKey; label: string; count: number }>;
+  counts: ReasonCount[];
   view: TradeView;
   onView: (view: TradeView) => void;
   selected: BacktestTrade | null;
@@ -44,18 +44,22 @@ export function TradesTable({ result, listed, counts, view, onView, selected, on
     setPagedFor(listed);
     setPage(pageOf(listed, selected, TRADES_PER_PAGE) ?? 0);
   }
+  const selectedKey = selected ? tradeKey(selected) : null;
+  const [followed, setFollowed] = useState(selectedKey);
+  if (followed !== selectedKey) {
+    setFollowed(selectedKey);
+    const at = pageOf(listed, selected, TRADES_PER_PAGE);
+    if (at !== null) setPage(at);
+  }
   const body = useRef<HTMLTableSectionElement>(null);
   const inView = counts.reduce((sum, c) => sum + c.count, 0).toLocaleString("ko-KR");
   if (result.trades.length === 0) return <p className="bt-muted">거래가 없습니다.</p>;
   const pages = Math.max(1, Math.ceil(listed.length / TRADES_PER_PAGE));
   const shown = listed.slice(page * TRADES_PER_PAGE, (page + 1) * TRADES_PER_PAGE);
-  const selectedKey = selected ? tradeKey(selected) : null;
   const step = (trade: BacktestTrade, by: number) => {
-    const at = listed.findIndex((t) => tradeKey(t) === tradeKey(trade)) + by;
-    const next = listed[at];
+    const next = listed[listed.findIndex((t) => tradeKey(t) === tradeKey(trade)) + by];
     if (!next) return;
     onSelect(next);
-    setPage(Math.floor(at / TRADES_PER_PAGE));
     requestAnimationFrame(() => body.current?.querySelector<HTMLElement>('tr[aria-selected="true"]')?.focus());
   };
   const loaded = result.tradeCount > result.trades.length ? `불러온 최근 ${result.trades.length.toLocaleString("ko-KR")}건 가운데 ` : "";

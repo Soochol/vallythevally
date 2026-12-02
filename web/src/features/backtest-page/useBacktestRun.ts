@@ -29,15 +29,19 @@ function newSession(): string {
   }
 }
 
-export function useBacktestRun(source: string, enabled = true): RunState & { adopt: (located: Located) => void } {
+export function useBacktestRun(source: string, enabled = true): RunState & { adopt: (located: Located) => void; runNow: () => void } {
   const session = useMemo(newSession, []);
   const [state, setState] = useState<RunState>(INITIAL);
+  const [nudge, setNudge] = useState(0);
   const sequence = useRef(0);
+  const nudged = useRef(0);
 
   useEffect(() => {
     const ticket = ++sequence.current;
     if (!enabled) return;
     const controller = new AbortController();
+    const now = nudge !== nudged.current;
+    nudged.current = nudge;
     const timer = window.setTimeout(() => {
       setState((s) => ({ ...s, phase: "running" }));
       runBacktest({ source, params: [], session }, controller.signal)
@@ -54,13 +58,14 @@ export function useBacktestRun(source: string, enabled = true): RunState & { ado
           const message = error instanceof ApiRequestError ? error.message : "백테스트를 실행하지 못했습니다";
           setState((s) => ({ ...s, phase: "failed", failure: message }));
         });
-    }, EDIT_DEBOUNCE_MS);
+    }, now ? 0 : EDIT_DEBOUNCE_MS);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [source, session, enabled]);
+  }, [source, session, enabled, nudge]);
 
   const adopt = (located: Located) => setState((s) => ({ ...s, located }));
-  return { ...state, adopt };
+  const runNow = () => setNudge((n) => n + 1);
+  return { ...state, adopt, runNow };
 }

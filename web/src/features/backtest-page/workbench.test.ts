@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import { kpis, metricGroups } from "./compare";
-import { checksOf, clampSplit, DEFAULT_LAYOUT, editorTabAfter, isModeToggle, parseLayout, resultTabs } from "./workbench";
+import { checksOf, clampSplit, DEFAULT_LAYOUT, editorTabAfter, parseLayout, resultTabs, trustGrade } from "./workbench";
 
 const METRICS: BacktestResult["metrics"] = { startEquity: 1_000, endEquity: 1_200, totalReturn: 0.2, cagr: 0.1, maxDrawdown: 0.2, sharpe: 1, sortino: null, trades: 100, openTrades: 2, winRate: 0.5, payoffRatio: 1.2, profitFactor: 1.3, averageBarsHeld: 5.25, calmar: 0.5, volatility: 0.18, exposure: 0.42, turnover: 3.25, positions: 80, positionWinRate: 0.4, expectancy: 1_234.6, averageReturn: 0.012, sqn: 1.5, averageWin: 9_000, averageLoss: 4_000, bestTrade: 0.35, worstTrade: -0.12, maxConsecutiveLosses: 5, longestDrawdownBars: 40, recoveryBars: null, monthlyWinRate: 0.55 };
 
@@ -32,13 +32,6 @@ test("오류가 새로 생기면 읽은 대로 대신 오류 탭을 앞에 두�
   expect(editorTabAfter("help", true, false)).toBe("help");
 });
 
-test("Ctrl+\\만 작성/분석 모드를 바꾼다", () => {
-  expect(isModeToggle({ key: "\\", ctrlKey: true, metaKey: false, altKey: false })).toBe(true);
-  expect(isModeToggle({ key: "\\", ctrlKey: false, metaKey: true, altKey: false })).toBe(true);
-  expect(isModeToggle({ key: "\\", ctrlKey: true, metaKey: false, altKey: true })).toBe(false);
-  expect(isModeToggle({ key: "\\", ctrlKey: false, metaKey: false, altKey: false })).toBe(false);
-});
-
 test("신뢰도 점검은 생존 편향·계열 배지·거래 수·환상 차이를 문장으로 낸다", () => {
   const checks = checksOf(result({ survivorsOnly: true, delisted: 3, badges: [{ kind: "approximate", series: "market_cap", message: "근사값입니다." }], metrics: { ...METRICS, trades: 12 } }));
   expect(checks.map((check) => [check.key, check.tone])).toEqual([["survivors", "caution"], ["badge-market_cap", "info"], ["trades", "caution"], ["illusion", "info"]]);
@@ -46,10 +39,15 @@ test("신뢰도 점검은 생존 편향·계열 배지·거래 수·환상 차�
   expect(checks[1]!.title).toBe("근사 market_cap");
   expect(checks[2]!.text).toBe("닫힌 거래가 12건뿐이라 지표가 우연일 수 있습니다.");
   expect(checks[3]!.text).toBe("비용·체결 제약이 수익의 5.0%p를 가져갑니다.");
+  expect(checks.map((check) => check.lean)).toEqual(["실제보다 좋게", "불확실", "우연에 흔들림", "비용만큼 낮게"]);
+  expect(checks.every((check) => check.remedy)).toBe(true);
+  expect(trustGrade(checks)).toBe("약함");
+  expect(trustGrade(checks.slice(1))).toBe("주의");
+  expect(trustGrade(checksOf(result({ ghost: [] })))).toBe("좋음");
   expect(checksOf(result({ ghost: [] })).map((check) => [check.key, check.tone])).toEqual([["survivors", "ok"], ["trades", "ok"]]);
   const benchmark = { index: "kospi", name: "코스피", fromDay: "2024-01-03", equity: [], totalReturn: 0, cagr: null, excessReturn: 0, alpha: null, beta: null, correlation: null, trackingError: null, informationRatio: null, upCapture: null, downCapture: null };
   const late = checksOf(result({ ghost: [], firstDay: "2024-01-02", benchmark }));
-  expect(late.at(-1)).toEqual({ key: "benchmark", tone: "info", title: "벤치마크 코스피", text: "코스피 종가는 2024-01-03부터 있어 그 전은 시작값으로 두고 비교했습니다." });
+  expect(late.at(-1)).toEqual({ key: "benchmark", tone: "info", title: "벤치마크 코스피", text: "코스피 종가는 2024-01-03부터 있어 그 전은 시작값으로 두고 비교했습니다.", lean: "앞 구간 비교가 약함", remedy: 'strategy(start="2024-01-03")로 시작하면 처음부터 지수와 비교합니다.' });
   expect(checksOf(result({ ghost: [], firstDay: "2024-01-03", benchmark })).map((check) => check.key)).toEqual(["survivors", "trades"]);
 });
 
