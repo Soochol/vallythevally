@@ -68,5 +68,5 @@ export function useBacktestRun(source: string, enabled = true): RunState & { ado
 
   const adopt = (located: Located) => setState((s) => ({ ...s, located }));
   const runNow = () => setNudge((n) => n + 1);
-  return { ...state, adopt, runNow, pending: enabled && state.settledFor !== source };
+  return { ...state, adopt, runNow, pending: enabled && (state.phase === "running" || state.settledFor !== source) };
 }

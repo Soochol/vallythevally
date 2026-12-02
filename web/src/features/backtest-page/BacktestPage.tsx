@@ -445,7 +445,8 @@ export function BacktestPage() {
   const { selected, select } = useTradeSelection(run.result);
   const [pinned, setPinned] = useState<Pinned | null>(null);
   const [focus, setFocus] = useState<Focus>(ALL);
-  const pinnable = run.result !== null && run.resultSource === source;
+  const [drawerRunning, setDrawerRunning] = useState(false);
+  const pinnable = run.result !== null && run.resultSource === source && !drawerRunning;
   const [layout, setLayout] = useState<Layout>(() => (readGuideDone() ? readLayout() : { ...readLayout(), mode: "write" }));
   const [guideStep, setGuideStep] = useState<number | null>(() => (readGuideDone() ? null : 0));
   const [view, setView] = useState<NarrowView>(() => (readGuideDone() ? "result" : "code"));
@@ -477,7 +478,6 @@ export function BacktestPage() {
     if (target?.isConnected && document.activeElement === document.body) target.focus();
   }, [layout.mode]);
   const [dialog, setDialog] = useState<"templates" | "trust" | "keys" | null>(null);
-  const [drawerRunning, setDrawerRunning] = useState(false);
   const saver = useRef<(() => void) | null>(null);
   const tradeStepper = useRef<((by: 1 | -1) => void) | null>(null);
   const goGuide = (step: number) => {
