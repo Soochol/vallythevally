@@ -56,7 +56,7 @@ export const DEFAULT_UI_PREFS: UiPrefs = {
   drawing: DEFAULT_DRAWING_PREFS,
   lastMinute: "3m",
   collapsedWatchGroups: [],
-  layoutMode: "dock",
+  layoutMode: "canvas",
   venue: "combined",
   orderSettings: DEFAULT_ORDER_SETTINGS,
   orderEntries: NO_ORDER_ENTRIES,
@@ -87,6 +87,7 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
     return fallback;
   };
   pick("theme", theme, (x): x is Theme => x === "dark" || x === "light", DEFAULT_UI_PREFS.theme);
+  pick("layoutMode", layoutMode, (x): x is LayoutMode => x === "dock" || x === "canvas", DEFAULT_UI_PREFS.layoutMode, true);
   const parsedHotkeys = parseHotkeys(hotkeys);
   if (!parsedHotkeys.clean) bad.push("hotkeys");
   const parsedChartPeriodTemplates = parseChartPeriodTemplates(chartPeriodTemplates);
@@ -98,7 +99,7 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
     activeWatchlistId: pick("activeWatchlistId", activeWatchlistId, (x): x is string | null => x === null || typeof x === "string", null, true),
     watchColumns: pick("watchColumns", watchColumns, isColumns, DEFAULT_WATCH_COLUMNS, true),
     drawing: parseDrawingPrefs(drawing),
-    layoutMode: pick("layoutMode", layoutMode, (x): x is LayoutMode => x === "dock" || x === "canvas", "dock", true),
+    layoutMode: "canvas",
     venue: pick("venue", venue, (x): x is Venue => typeof x === "string" && isVenue(x), DEFAULT_UI_PREFS.venue, true),
     orderSettings: parseOrderSettings(orderSettings),
     orderEntries: parseOrderEntries(orderEntries),

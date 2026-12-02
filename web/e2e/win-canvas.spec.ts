@@ -38,16 +38,6 @@ async function screenshot(page: Page, name: string) {
   await page.screenshot({ path: path.join(SCREENS, `win-canvas-${name}.png`) });
 }
 
-async function mode(page: Page, next: "도킹" | "캔버스", keyboard = false) {
-  await page.getByRole("button", { name: "배치", exact: true }).click();
-  const button = page.getByRole("group", { name: "창 배치 방식" }).getByRole("button", { name: next, exact: true });
-  await expect(button).toBeVisible();
-  if (keyboard) { await page.keyboard.press("End"); await page.keyboard.press("Tab"); if (next === "캔버스") await page.keyboard.press("Tab"); await expect(button).toBeFocused(); await page.keyboard.press("Enter"); }
-  else await button.click();
-  await expect(button).toHaveAttribute("aria-pressed", "true");
-  await page.keyboard.press("Escape");
-}
-
 async function drag(page: Page, target: Locator, dx: number, dy: number, drop = true) {
   const box = await boxOf(target);
   const x = box.x + Math.min(60, box.width / 2), y = box.y + box.height / 2;
@@ -72,63 +62,70 @@ function seedCanvas(scenario: Scenario) {
 
 test.beforeEach(async ({ page }) => { await page.setViewportSize({ width: 1440, height: 900 }); });
 
-test("실제 도킹 자리를 보존해 전환하고 차트 인스턴스와 두 배치를 새로고침 뒤에도 유지한다", async ({ page, scenario }) => {
+test("기존 도킹 레이아웃과 도킹 설정을 열면 캔버스로 자동 변환하고 도킹 배치를 보존하며 메뉴에서 도킹 UI를 숨긴다", async ({ page, scenario }) => {
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const dock = {
+    root: {
+      kind: "split" as const,
+      dir: "row" as const,
+      ratio: 0.65,
+      first: { kind: "group" as const, id: "g1", tabs: ["cell-0"], active: "cell-0" },
+      second: { kind: "group" as const, id: "g2", tabs: ["watchlist", "screener"], active: "watchlist" },
+    },
+    floats: [],
+  };
+  scenario.documents.saveLayout({ ...layout, placement: { v: 1, dock, canvas: null }, revision: layout.revision + 1 });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "dock" });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  const dockBoxes = await page.locator("[data-dock-group]").all();
-  const before = await Promise.all(dockBoxes.map(boxOf));
-  const dock = saved(scenario).dock;
-  await chartOf(cell(page)).evaluate((el) => el.setAttribute("data-retained-probe", "same-chart"));
-  const barsRequests = () => scenario.requests.filter((request) => new URL(request.url()).pathname === "/api/bars").length;
-  const requests = barsRequests();
-  await mode(page, "캔버스", true);
   await expect(frame(page, "cell-0")).toBeVisible();
+  await expect(frame(page, "watchlist")).toBeVisible();
+  await expect(page.locator("[data-dock-group]")).toHaveCount(0);
   await screenshot(page, "initial");
-  for (const [i, id] of ["cell-0", "watchlist"].entries()) {
-    const after = await boxOf(frame(page, id));
-    for (const axis of ["x", "y", "width", "height"] as const) expect(Math.abs(after[axis] - before[i]![axis])).toBeLessThanOrEqual(1);
-  }
-  await expect(chartOf(cell(page))).toHaveAttribute("data-retained-probe", "same-chart");
-  expect(barsRequests()).toBe(requests);
-  await expect(page.getByRole("navigation", { name: "창 종류" })).toHaveCount(0);
+
   const workspace = await boxOf(page.getByRole("main", { name: "작업 영역" }));
   const area = await boxOf(stage(page));
   expect(Math.abs(area.y - workspace.y)).toBeLessThanOrEqual(1);
   expect(Math.abs(area.y + area.height - (workspace.y + workspace.height))).toBeLessThanOrEqual(1);
-  await pollSaved(() => scenario.documents.uiPrefs().layoutMode).toBe("canvas");
+  const chartBox = await boxOf(frame(page, "cell-0"));
+  const watchBox = await boxOf(frame(page, "watchlist"));
+  expect(Math.abs(chartBox.width / area.width - 0.65)).toBeLessThan(0.03);
+  expect(watchBox.x).toBeGreaterThan(chartBox.x + chartBox.width);
+
+  await pollSaved(() => saved(scenario).canvas).not.toBeNull();
+  expect(saved(scenario).dock).toEqual(dock);
+
+  await arrange(page).click();
+  await expect(page.getByRole("menuitem", { name: /^가지런히/ })).toBeVisible();
+  await expect(page.getByRole("group", { name: "창 배치 방식" })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "크기 모두 고르게" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
   await drag(page, header(page, "cell-0"), 100, 50);
   await drag(page, frame(page, "cell-0").locator('[data-resize-handle="ne"]'), -80, 40);
   const moved = await boxOf(frame(page, "cell-0"));
   const rectOf = () => saved(scenario).canvas?.rects[windowId("cell-0")];
   await pollSaved(() => { const rect = rectOf(); return rect ? Math.max(Math.abs(rect.w - moved.width / area.width), Math.abs(rect.h - moved.height / area.height)) : Infinity; }).toBeLessThan(.01);
-  const canvas = saved(scenario).canvas;
-  await mode(page, "도킹");
-  await expect(page.locator("[data-dock-group]")).toHaveCount(2);
-  if (dock) expect(saved(scenario).dock).toEqual(dock);
-  expect(await Promise.all((await page.locator("[data-dock-group]").all()).map(boxOf))).toEqual(before);
-  await expect(chartOf(cell(page))).toHaveAttribute("data-retained-probe", "same-chart");
-  await mode(page, "캔버스");
-  expect(await boxOf(frame(page, "cell-0"))).toEqual(moved);
-  expect(saved(scenario).canvas).toEqual(canvas);
+  expect(saved(scenario).dock).toEqual(dock);
   await page.reload();
   await expect(frame(page, "cell-0")).toBeVisible();
   expect(await boxOf(frame(page, "cell-0"))).toEqual(moved);
 });
 
-test("두 차트의 저장되지 않은 기본 도킹은 첫 캔버스 왕복 뒤에도 같은 순서와 자리다", async ({ page, scenario }) => {
+test("두 차트의 저장되지 않은 기본 배치는 캔버스로 열려 세로 순서와 자리를 새로고침 뒤에도 유지한다", async ({ page, scenario }) => {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const first = layout.windows.find((window) => window.kind === "chart")!;
   scenario.documents.saveLayout({ ...layout, windows: [first, { ...first, id: "cell-1" }, ...layout.windows.filter((window) => window.kind !== "chart")], placement: { v: 1, dock: null, canvas: null }, revision: layout.revision + 1 });
   await page.goto("/");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
-  const before = await Promise.all([boxOf(cell(page)), boxOf(cell(page, 2))]);
-  expect(before[0]!.y).toBeLessThan(before[1]!.y);
-  expect(saved(scenario)).toEqual({ v: 1, dock: null, canvas: null });
-  await mode(page, "캔버스");
   await expect(frame(page, "cell-1")).toBeVisible();
+  const before = await Promise.all([boxOf(frame(page, "cell-0")), boxOf(frame(page, "cell-1"))]);
+  expect(before[0]!.y).toBeLessThan(before[1]!.y);
+  await pollSaved(() => saved(scenario).canvas).not.toBeNull();
   await pollSaved(() => saved(scenario).dock).not.toBeNull();
-  await mode(page, "도킹");
-  expect(await Promise.all([boxOf(cell(page)), boxOf(cell(page, 2))])).toEqual(before);
+  await page.reload();
+  await expect(frame(page, "cell-1")).toBeVisible();
+  expect(await Promise.all([boxOf(frame(page, "cell-0")), boxOf(frame(page, "cell-1"))])).toEqual(before);
 });
 
 test("포털 안의 차트와 관심종목 내용을 실제로 누르면 그 창이 앞으로 온다", async ({ page, scenario }) => {
@@ -320,8 +317,10 @@ test("위 막대는 가운데에 차트를 더하고 새 창을 앞으로 올리
   await expect(topAdded).toHaveAttribute("data-active-cell", "");
   const closeId = await topAdded.getAttribute("data-canvas-window");
   await topAdded.getByRole("button", { name: "차트 닫기" }).click();
-  await mode(page, "도킹");
-  await expect(page.locator(`[data-window-id="${closeId}"]`)).toHaveCount(0);
+  await expect(page.locator(`[data-canvas-window="${closeId}"]`)).toHaveCount(0);
+  await pollSaved(() => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.some((window) => window.id === closeId)).toBe(false);
+  await page.reload();
+  await expect(page.locator(`[data-canvas-window="${closeId}"]`)).toHaveCount(0);
   await expect(cell(page, 3)).toHaveAttribute("aria-busy", "false");
 });
 
@@ -419,21 +418,17 @@ test("캔버스 설정이어도 휴대폰은 기존 화면을 유지한다", asy
   expect(scenario.documents.uiPrefs().layoutMode).toBe("canvas");
 });
 
-test("도킹 설정으로 캔버스만 저장된 레이아웃을 열면 앞 차트부터 첫 도킹 배치를 만들어 저장한다", async ({ page, scenario }) => {
+test("옛 도킹 설정이 남아 있어도 캔버스 배치가 저장된 레이아웃은 캔버스 그대로 연다", async ({ page, scenario }) => {
   seedCanvas(scenario);
   const ui = { ...scenario.documents.uiState(), layoutMode: "dock" };
   scenario.documents.saveUiState(ui);
   const before = saved(scenario).canvas;
   await page.goto("/");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
-  const groups = page.locator("[data-dock-group]");
-  await expect(groups).toHaveCount(3);
-  await expect(groups.nth(0).getByRole("tab", { name: /^SK하이닉스/ })).toHaveCount(1);
-  await expect(groups.nth(1).getByRole("tab", { name: /^삼성전자/ })).toHaveCount(1);
-  await pollSaved(() => saved(scenario).dock).not.toBeNull();
+  await expect(page.locator("[data-dock-group]")).toHaveCount(0);
+  await expect(frame(page, "cell-0")).toBeVisible();
+  await expect(frame(page, "cell-1")).toBeVisible();
   expect(saved(scenario).canvas).toEqual(before);
-  await page.reload();
-  await expect(groups.nth(0).getByRole("tab", { name: /^SK하이닉스/ })).toHaveCount(1);
 });
 
 test("포인터 취소·캡처 상실·초점 상실·작업 영역 변경은 임시 배치를 버리고 입력막을 치운다", async ({ page, scenario }) => {

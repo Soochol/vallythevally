@@ -13,7 +13,7 @@ test("옛 라이트 설정은 다크로 옮기고 다른 설정과 모르는 키
     drawing: DEFAULT_UI_PREFS.drawing,
     lastMinute: "10m",
     collapsedWatchGroups: ["G1"],
-    layoutMode: "dock",
+    layoutMode: "canvas",
     venue: "krx",
     phone: { symbol: "000660" },
   };
@@ -27,7 +27,7 @@ test("옛 라이트 설정은 다크로 옮기고 다른 설정과 모르는 키
     drawing: DEFAULT_UI_PREFS.drawing,
     lastMinute: "10m",
     collapsedWatchGroups: ["G1"],
-    layoutMode: "dock",
+    layoutMode: "canvas",
     venue: "krx",
     orderSettings: DEFAULT_UI_PREFS.orderSettings,
     orderEntries: {},
@@ -41,7 +41,7 @@ test("옛 라이트 설정은 다크로 옮기고 다른 설정과 모르는 키
     keepDateOnPeriodChange: false,
   });
   expect(extra).toEqual({ phone: { symbol: "000660" } });
-  expect(toUiState(prefs, extra)).toEqual({ ...raw, theme: "dark", orderSettings: DEFAULT_UI_PREFS.orderSettings, orderEntries: {}, hotkeys: {}, pageLink: "a", bookReplay: false, brokers: DEFAULT_UI_PREFS.brokers, chartPeriodTemplates: {}, tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight, tradesMinAmount: "all", keepDateOnPeriodChange: false });
+  expect(toUiState(prefs, extra)).toEqual({ ...raw, theme: "dark", layoutMode: "canvas", orderSettings: DEFAULT_UI_PREFS.orderSettings, orderEntries: {}, hotkeys: {}, pageLink: "a", bookReplay: false, brokers: DEFAULT_UI_PREFS.brokers, chartPeriodTemplates: {}, tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight, tradesMinAmount: "all", keepDateOnPeriodChange: false });
 });
 
 test("마이그레이션이 넣은 처음 값(접힘·최근 종목 없음)은 경고 없이 기본값을 채운다", () => {
@@ -133,12 +133,14 @@ test("고정 드로잉 도구는 도구 이름만 중복 없이 읽고 새로고
 });
 
 
-test("창 배치 방식은 없거나 틀리면 도킹이고 캔버스 설정은 왕복한다", () => {
+test("창 배치 방식은 없거나 도킹이거나 틀리면 캔버스이고 캔버스 설정은 왕복한다", () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   const { layoutMode: _mode, ...older } = DEFAULT_UI_PREFS;
-  expect(parseUiState(older).prefs.layoutMode).toBe("dock");
+  expect(parseUiState(older).prefs.layoutMode).toBe("canvas");
+  expect(parseUiState({ ...older, layoutMode: "dock" }).prefs.layoutMode).toBe("canvas");
   expect(warn).not.toHaveBeenCalled();
-  expect(parseUiState({ ...older, layoutMode: "free" }).prefs.layoutMode).toBe("dock");
+  expect(parseUiState({ ...older, layoutMode: "free" }).prefs.layoutMode).toBe("canvas");
+  expect(warn).toHaveBeenCalledOnce();
   const state = parseUiState({ ...older, layoutMode: "canvas" });
   expect(state.extra).not.toHaveProperty("layoutMode");
   expect(parseUiState(toUiState(state.prefs, state.extra)).prefs.layoutMode).toBe("canvas");
