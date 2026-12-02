@@ -431,6 +431,7 @@ for (const ladderDensity of ["micro", "ultra", "max"] as const) test(`${ladderDe
     await expect.poll(async () => Math.round((await frame.boundingBox())!.width)).toBe(width);
     expect(await cutTexts(win(page)), `${width}`).toEqual([]);
     expect(await overlappingTexts(page.getByTestId("order-summary")), `${width}`).toEqual([]);
+    expect(await win(page).locator(".mw-qty-value").first().evaluate((value) => getComputedStyle(value).paddingLeft), `${width}`).toBe("0px");
     await expect(page.getByTestId("summary-quantity"), `${width}`).toContainText("1,234,567");
     for (const total of await win(page).locator(".od-total").all()) {
       expect(await total.evaluate((button) => button.scrollWidth <= button.clientWidth), `${width}`).toBe(true);
@@ -438,12 +439,12 @@ for (const ladderDensity of ["micro", "ultra", "max"] as const) test(`${ladderDe
   }
 });
 
-test("합계 줄은 320–359px에서 양쪽 여러 건 미체결 단추와 8자리 총잔량이 함께 있어도 단추가 창 안에 다 보인다", async ({ page, scenario }) => {
-  const sells = [70_100, 70_200, 70_300].map((price, index) => openOrder(`000010${index}`, "sell", price, 1_234));
-  const buys = [69_900, 69_800, 69_700].map((price, index) => openOrder(`000020${index}`, "buy", price, 1_234));
+test("합계 줄은 320–400px에서 양쪽 여러 건 큰 미체결 단추와 8자리 총잔량이 함께 있어도 단추가 줄지 않고 창 안에 다 보인다", async ({ page, scenario }) => {
+  const sells = [70_100, 70_200, 70_300].map((price, index) => openOrder(`000010${index}`, "sell", price, 4_115_226));
+  const buys = [69_900, 69_800, 69_700].map((price, index) => openOrder(`000020${index}`, "buy", price, 4_115_226));
   await openNarrowest(page, scenario, { rate: true, openOrders: [...sells, ...buys] });
   const frame = page.locator('[data-canvas-window="order"]');
-  for (const width of [320, 330, 340, 359]) {
+  for (const width of [320, 340, 359, 361, 362, 380, 392, 396, 400]) {
     await frame.evaluate((element, w) => { (element as HTMLElement).style.width = `${w}px`; }, width);
     await expect.poll(async () => Math.round((await frame.boundingBox())!.width)).toBe(width);
     const fit = await win(page).evaluate((order) => {
@@ -453,15 +454,16 @@ test("합계 줄은 320–359px에서 양쪽 여러 건 미체결 단추와 8자
         return { text: button.textContent, inside: box.left >= edge.left - 1 && box.right <= edge.right + 1, whole: button.scrollWidth <= button.clientWidth };
       });
     });
-    expect(fit, `${width}`).toEqual([{ text: "3,702 (3)", inside: true, whole: true }, { text: "3,702 (3)", inside: true, whole: true }]);
+    expect(fit, `${width}`).toEqual([{ text: "1,234.6만 (3)", inside: true, whole: true }, { text: "1,234.6만 (3)", inside: true, whole: true }]);
+    expect(await cutTexts(win(page).locator(".od-footer")), `${width}`).toEqual([]);
   }
 });
 
-test("체결 상자 가격은 창 폭을 줄여 갈 때 한 번 숨으면 다시 나타나지 않는다", async ({ page, scenario }) => {
+test("등락률을 켠 체결 상자 가격은 창 폭을 480px에서 줄여 갈 때 한 번 숨으면 다시 나타나지 않는다", async ({ page, scenario }) => {
   await openNarrowest(page, scenario, { rate: true });
   const frame = page.locator('[data-canvas-window="order"]');
   const shown: boolean[] = [];
-  for (const width of [340, 320, 310, 304, 302, 300, 299, 296, 290, 285, 284, 282, 280]) {
+  for (let width = 480; width >= 280; width -= 2) {
     await frame.evaluate((element, w) => { (element as HTMLElement).style.width = `${w}px`; }, width);
     await expect.poll(async () => Math.round((await frame.boundingBox())!.width)).toBe(width);
     shown.push(await win(page).locator(".mw-trade-price").first().isVisible());
