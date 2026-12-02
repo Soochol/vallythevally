@@ -188,6 +188,11 @@ impl PatternRef {
     pub fn location(&self) -> Option<ReferenceLocation> {
         self.location
     }
+
+    pub fn with_location(mut self, location: Option<ReferenceLocation>) -> Self {
+        self.location = location;
+        self
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

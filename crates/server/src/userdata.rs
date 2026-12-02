@@ -1647,8 +1647,8 @@ mod tests {
                 content: WindowContent::Similar {
                     last_ref: Some(crate::api::SimilarLastRef {
                         code: SymbolCode("005930".into()),
-                        start: "2024-03-04".into(),
-                        end: "2024-03-11".into(),
+                        start: "2024-03-04".parse().unwrap(),
+                        end: "2024-03-11".parse().unwrap(),
                     }),
                     filters: Some(filters),
                 },

@@ -7,7 +7,8 @@ use script::exec::{Column, MarketColumns};
 use script::plan::CrossKind;
 
 use crate::api::{ExcludeKind, Market};
-use crate::backtest_run::{Columns, Stop, columns, date_of, domain_period};
+use crate::backtest_run::{Columns, columns, date_of, domain_period};
+use crate::compute_gate::Stop;
 use crate::screener::memory::{Edition, PeriodBars};
 
 pub(crate) struct Prepared<'e> {

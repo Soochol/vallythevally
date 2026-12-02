@@ -14,7 +14,6 @@ export interface WindowKindSpec {
   readonly maxCount: number;
   readonly link: LinkRole;
   readonly home: HomeSpot;
-  readonly creatable?: boolean;
 }
 
 export const WINDOW_KINDS = Object.freeze({
@@ -33,15 +32,15 @@ export const WINDOW_KINDS = Object.freeze({
   themes: { name: "테마 리더보드", minSize: { w: 300, h: 240 }, maxCount: MAX_WINDOWS, link: "sends", home: "side" },
   tape_matrix: { name: "호가 미니 그리드", minSize: { w: 360, h: 260 }, maxCount: MAX_WINDOWS, link: "sends", home: "wide" },
   whale: { name: "고래 체결", minSize: { w: 340, h: 240 }, maxCount: MAX_WINDOWS, link: "sends", home: "side" },
-  similar: { name: "유사 패턴", minSize: { w: 300, h: 260 }, maxCount: MAX_WINDOWS, link: "sends", home: "side", creatable: false },
+  similar: { name: "유사 패턴", minSize: { w: 300, h: 260 }, maxCount: MAX_WINDOWS, link: "sends", home: "side" },
 } as const satisfies Record<LayoutWindow["kind"], WindowKindSpec>);
 
 export type WindowKind = keyof typeof WINDOW_KINDS;
 
 export const WINDOW_KIND_LIST: readonly WindowKind[] = Object.freeze(Object.keys(WINDOW_KINDS) as WindowKind[]);
-export const CREATABLE_WINDOW_KINDS: readonly WindowKind[] = Object.freeze(
-  WINDOW_KIND_LIST.filter((kind) => (WINDOW_KINDS[kind] as WindowKindSpec).creatable !== false),
-);
+const UNCREATABLE_WINDOW_KINDS: ReadonlySet<WindowKind> = new Set<WindowKind>(["similar"]);
+export const canCreateWindow = (kind: WindowKind): boolean => !UNCREATABLE_WINDOW_KINDS.has(kind);
+export const CREATABLE_WINDOW_KINDS: readonly WindowKind[] = Object.freeze(WINDOW_KIND_LIST.filter(canCreateWindow));
 
 export const allowsMany = (kind: WindowKind): boolean => WINDOW_KINDS[kind].maxCount > 1;
 export const isSingleton = (kind: WindowKind): boolean => WINDOW_KINDS[kind].maxCount === 1;

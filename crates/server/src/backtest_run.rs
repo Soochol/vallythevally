@@ -17,9 +17,7 @@ use ts_rs::TS;
 
 use crate::api::{self, BarField};
 use crate::backtest_benchmark::BacktestBenchmark;
-pub(crate) use crate::compute_gate::{CancelOnDrop, OPERATOR_LANE, locked};
-pub use crate::compute_gate::Stop;
-use crate::compute_gate::{LruCache, MAX_IDLE_LANES, OwnerLanes, resolve_owner};
+use crate::compute_gate::{LruCache, MAX_IDLE_LANES, OwnerLanes, Stop, locked, resolve_owner};
 use crate::http::{ApiFailure, AppState, PublicRoute};
 use crate::screener::memory::{Edition, PeriodBars};
 use crate::user_routes::read_json;

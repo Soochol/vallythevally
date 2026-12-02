@@ -1,5 +1,5 @@
 use std::num::NonZeroU64;
-use std::sync::Barrier;
+use std::sync::{Barrier, Mutex};
 
 use axum::http::{Request, StatusCode};
 use domain::{KstDate, Ohlcv, Price, StockCode, Volume};
@@ -8,10 +8,11 @@ use tower::ServiceExt;
 
 use super::*;
 use crate::api::{
-    Market as Board, SimilarDirectionFilter, SimilarPeriodFilter, SimilarScopeFilter,
-    SimilarSlopeFilter, SimilarVolumeFilter, SimilarWindowFilters,
+    KstDate as WireDate, Market as Board, SimilarDirectionFilter, SimilarPeriodFilter,
+    SimilarScopeFilter, SimilarSlopeFilter, SimilarVolumeFilter, SimilarWindowFilters,
 };
 use crate::backtest_run::tests::{market, open_days};
+use crate::compute_gate::locked;
 use crate::kiwoom::wire::{MillionWon, ScreenerListing};
 use crate::screener::store::{DayBar, Store, Write};
 
@@ -23,8 +24,8 @@ fn bars_request(code: &str, start: KstDate, end: KstDate) -> PatternSimilarReque
     PatternSimilarRequest {
         reference: PatternReferenceInput::Bars {
             code: code.to_string(),
-            start: start.to_string(),
-            end: end.to_string(),
+            start: WireDate(start),
+            end: WireDate(end),
         },
         filters: Some(SimilarWindowFilters::default()),
         until_date: None,
@@ -107,15 +108,15 @@ async fn bars_reference_returns_enriched_matches_and_context_bars() {
     let resp = service.search(edition.clone(), req, "op").await.unwrap();
     assert!(!resp.cached);
     assert_eq!(resp.generation, edition.generation());
-    assert_eq!(resp.last_day.as_deref(), Some(days[139].to_string().as_str()));
+    assert_eq!(resp.last_day, Some(WireDate(days[139])));
     assert_eq!(resp.reference.code.as_deref(), Some("300000"));
     assert_eq!(resp.reference.name.as_deref(), Some("가상300000"));
     assert_eq!(resp.reference.bar_count, 5);
     assert_eq!(resp.reference.features.len(), 5);
     assert_eq!(resp.reference.core_start_index, CONTEXT_BARS as u32);
     assert_eq!(resp.reference.bars.len(), 5 + CONTEXT_BARS);
-    assert_eq!(resp.reference.bars[CONTEXT_BARS].date, days[100].to_string());
-    assert_eq!(resp.reference.bars.last().unwrap().date, days[104].to_string());
+    assert_eq!(resp.reference.bars[CONTEXT_BARS].date, WireDate(days[100]));
+    assert_eq!(resp.reference.bars.last().unwrap().date, WireDate(days[104]));
     assert!(resp.reference.bars.last().unwrap().ma5.is_some());
     assert!(resp.reference.bars.last().unwrap().ma20.is_some());
     assert!(resp.reference.bars.last().unwrap().ma60.is_some());
@@ -151,8 +152,8 @@ async fn features_reference_supports_existing_self_exclusion_and_missing_stock()
         reference: PatternReferenceInput::Features {
             code: Some("300000".into()),
             name: Some("저장종목".into()),
-            start: Some(days[100].to_string()),
-            end: Some(days[104].to_string()),
+            start: Some(WireDate(days[100])),
+            end: Some(WireDate(days[104])),
             market: None,
             exclude_self: Some(true),
             bars: seed.reference.features.clone(),
@@ -171,14 +172,14 @@ async fn features_reference_supports_existing_self_exclusion_and_missing_stock()
     };
     let excluded = service.search(edition.clone(), excluded_req, "op").await.unwrap();
     assert_eq!(excluded.reference.bars.len(), 5 + CONTEXT_BARS);
-    assert!(excluded.matches.iter().all(|m| !(m.code == "300000" && m.end == days[104].to_string())));
+    assert!(excluded.matches.iter().all(|m| !(m.code == "300000" && m.end == WireDate(days[104]))));
 
     let included_req = PatternSimilarRequest {
         reference: PatternReferenceInput::Features {
             code: Some("300000".into()),
             name: None,
-            start: Some(days[100].to_string()),
-            end: Some(days[104].to_string()),
+            start: Some(WireDate(days[100])),
+            end: Some(WireDate(days[104])),
             market: None,
             exclude_self: Some(false),
             bars: seed.reference.features.clone(),
@@ -196,14 +197,14 @@ async fn features_reference_supports_existing_self_exclusion_and_missing_stock()
         session: None,
     };
     let included = service.search(edition.clone(), included_req, "op").await.unwrap();
-    assert!(included.matches.iter().any(|m| m.code == "300000" && m.end == days[104].to_string() && m.score >= 99.9));
+    assert!(included.matches.iter().any(|m| m.code == "300000" && m.end == WireDate(days[104]) && m.score >= 99.9));
 
     let missing_stock_req = PatternSimilarRequest {
         reference: PatternReferenceInput::Features {
             code: Some("999999".into()),
             name: Some("상장폐지종목".into()),
-            start: Some(days[100].to_string()),
-            end: Some(days[104].to_string()),
+            start: Some(WireDate(days[100])),
+            end: Some(WireDate(days[104])),
             market: Some(Board::Kospi),
             exclude_self: Some(true),
             bars: seed.reference.features.clone(),
@@ -262,7 +263,7 @@ async fn until_date_and_period_and_scope_filters_bound_results() {
     let service = PatternService::default();
 
     let mut early = bars_request("300000", days[280], days[284]);
-    early.until_date = Some("2020-01-01".into());
+    early.until_date = Some(WireDate(KstDate::new(2020, 1, 1).unwrap()));
     filters_mut(&mut early).align = false;
     filters_mut(&mut early).dir = SimilarDirectionFilter::Any;
     let early_resp = service.search(edition.clone(), early, "op").await.unwrap();
@@ -271,19 +272,19 @@ async fn until_date_and_period_and_scope_filters_bound_results() {
 
     let cutoff = days[200];
     let mut bounded = bars_request("300000", days[280], days[284]);
-    bounded.until_date = Some(cutoff.to_string());
+    bounded.until_date = Some(WireDate(cutoff));
     filters_mut(&mut bounded).align = false;
     filters_mut(&mut bounded).dir = SimilarDirectionFilter::Any;
     let bounded_resp = service.search(edition.clone(), bounded, "op").await.unwrap();
     assert!(!bounded_resp.matches.is_empty());
-    assert!(bounded_resp.matches.iter().all(|m| m.end <= cutoff.to_string()));
+    assert!(bounded_resp.matches.iter().all(|m| m.end <= WireDate(cutoff)));
 
     let mut short_period = bars_request("300000", days[280], days[284]);
     filters_mut(&mut short_period).align = false;
     filters_mut(&mut short_period).dir = SimilarDirectionFilter::Any;
     filters_mut(&mut short_period).period = SimilarPeriodFilter::SixMonths;
     let short_resp = service.search(edition.clone(), short_period, "op").await.unwrap();
-    let min_six_months = days[319 - SIX_MONTHS_BARS].to_string();
+    let min_six_months = WireDate(days[319 - SIX_MONTHS_BARS]);
     assert!(short_resp.matches.iter().all(|m| m.end >= min_six_months));
 
     let mut all_period = bars_request("300000", days[280], days[284]);
@@ -410,11 +411,11 @@ async fn cache_ignores_session_and_invalidates_on_new_generation() {
     let third = service.search(after.clone(), req_a, "session:tab-a").await.unwrap();
     assert!(!third.cached);
     assert_eq!(third.generation, after.generation());
-    assert_eq!(third.last_day.as_deref(), after.last_day().map(|d| d.to_string()).as_deref());
+    assert_eq!(third.last_day, after.last_day().map(WireDate));
 }
 
 #[tokio::test]
-async fn stale_generation_never_evicts_newer_index_and_queued_request_switches_to_latest() {
+async fn each_edition_owns_its_single_pattern_index_and_queued_request_switches_to_latest() {
     let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 140);
     let (_dir, store) = market(6, &days);
     let older = load_edition(&store);
@@ -427,12 +428,11 @@ async fn stale_generation_never_evicts_newer_index_and_queued_request_switches_t
     filters_mut(&mut req).dir = SimilarDirectionFilter::Any;
 
     let current = Arc::new(Mutex::new(older.clone()));
-    let warm_req = req.clone();
     let held = service.permits.acquire().await.unwrap();
     let queued = tokio::spawn({
         let service = service.clone();
         let current = current.clone();
-        let mut q_req = warm_req.clone();
+        let mut q_req = req.clone();
         q_req.max_results = Some(10);
         async move {
             service
@@ -444,7 +444,7 @@ async fn stale_generation_never_evicts_newer_index_and_queued_request_switches_t
         }
     });
 
-    while service.cached_index_generation() != Some(older.generation()) {
+    while older.pattern_index_ready().is_none() {
         tokio::task::yield_now().await;
     }
     *locked(&current) = newer.clone();
@@ -452,11 +452,15 @@ async fn stale_generation_never_evicts_newer_index_and_queued_request_switches_t
 
     let queued_resp = queued.await.unwrap().unwrap();
     assert_eq!(queued_resp.generation, newer.generation());
-    assert_eq!(service.cached_index_generation(), Some(newer.generation()));
+    let newer_index = newer.pattern_index_ready().unwrap();
+    let older_index = older.pattern_index_ready().unwrap();
+    assert_eq!(service.index_build_count(), 2);
 
     let stale_resp = service.search(older.clone(), req, "stale").await.unwrap();
     assert_eq!(stale_resp.generation, older.generation());
-    assert_eq!(service.cached_index_generation(), Some(newer.generation()));
+    assert!(Arc::ptr_eq(&older.pattern_index_ready().unwrap(), &older_index));
+    assert!(Arc::ptr_eq(&newer.pattern_index_ready().unwrap(), &newer_index));
+    assert_eq!(service.index_build_count(), 2);
 }
 
 #[tokio::test]
@@ -512,7 +516,7 @@ async fn dropped_cold_caller_keeps_single_detached_index_build_for_followers() {
     let resp = second.await.unwrap().unwrap();
     assert_eq!(resp.generation, edition.generation());
     assert_eq!(service.index_build_count(), 1);
-    assert_eq!(service.cached_index_generation(), Some(edition.generation()));
+    assert!(edition.pattern_index_ready().is_some());
 }
 
 #[tokio::test]
@@ -641,9 +645,10 @@ async fn validation_and_not_found_errors_return_expected_codes() {
     bad_score.min_score = Some(120.0);
     assert_eq!(service.search(edition.clone(), bad_score, "op").await.unwrap_err().into_body().code, api::ApiErrorCode::BadRequest);
 
-    let mut bad_until = bars_request("300000", days[100], days[104]);
-    bad_until.until_date = Some("2024-02-30".into());
-    assert_eq!(service.search(edition.clone(), bad_until, "op").await.unwrap_err().into_body().code, api::ApiErrorCode::BadRequest);
+    assert!(serde_json::from_value::<PatternSimilarRequest>(serde_json::json!({
+        "ref": { "kind": "bars", "code": "300000", "start": days[100].to_string(), "end": days[104].to_string() },
+        "untilDate": "2024-02-30"
+    })).is_err());
 
     let mut bad_max = bars_request("300000", days[100], days[104]);
     bad_max.max_results = Some(51);

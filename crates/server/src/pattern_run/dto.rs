@@ -12,7 +12,7 @@ pub use pattern::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::api::{self, SimilarWindowFilters};
+use crate::api::{self, KstDate, SimilarWindowFilters};
 
 #[derive(Debug, Clone, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -20,8 +20,8 @@ use crate::api::{self, SimilarWindowFilters};
 pub enum PatternReferenceInput {
     Bars {
         code: String,
-        start: String,
-        end: String,
+        start: KstDate,
+        end: KstDate,
     },
     Features {
         #[serde(default)]
@@ -32,10 +32,10 @@ pub enum PatternReferenceInput {
         name: Option<String>,
         #[serde(default)]
         #[ts(optional)]
-        start: Option<String>,
+        start: Option<KstDate>,
         #[serde(default)]
         #[ts(optional)]
-        end: Option<String>,
+        end: Option<KstDate>,
         #[serde(default)]
         #[ts(optional)]
         market: Option<api::Market>,
@@ -58,7 +58,7 @@ pub struct PatternSimilarRequest {
     pub filters: Option<SimilarWindowFilters>,
     #[serde(default)]
     #[ts(optional)]
-    pub until_date: Option<String>,
+    pub until_date: Option<KstDate>,
     #[serde(default)]
     #[ts(optional)]
     pub min_score: Option<f32>,
@@ -74,7 +74,7 @@ pub struct PatternSimilarRequest {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct PatternBar {
-    pub date: String,
+    pub date: KstDate,
     pub open: f64,
     pub high: f64,
     pub low: f64,
@@ -94,8 +94,8 @@ pub struct PatternBar {
 pub struct PatternReferenceSummary {
     pub code: Option<String>,
     pub name: Option<String>,
-    pub start: Option<String>,
-    pub end: Option<String>,
+    pub start: Option<KstDate>,
+    pub end: Option<KstDate>,
     pub bar_count: u32,
     pub frame: PatternTrendFrame,
     pub features: Vec<PatternBarFeature>,
@@ -121,8 +121,8 @@ pub struct PatternSearchStats {
 pub struct PatternMatchItem {
     pub code: String,
     pub name: String,
-    pub start: String,
-    pub end: String,
+    pub start: KstDate,
+    pub end: KstDate,
     pub score: f32,
     pub components: PatternComponentScores,
     pub dtw_shift: u8,
@@ -138,7 +138,7 @@ pub struct PatternMatchItem {
 pub struct PatternSimilarResponse {
     #[ts(type = "number")]
     pub generation: u64,
-    pub last_day: Option<String>,
+    pub last_day: Option<KstDate>,
     pub reference: Arc<PatternReferenceSummary>,
     pub scanned: PatternSearchStats,
     pub matches: Arc<Vec<PatternMatchItem>>,
@@ -148,7 +148,7 @@ pub struct PatternSimilarResponse {
 
 pub(super) struct PatternSimilarResult {
     pub generation: u64,
-    pub last_day: Option<String>,
+    pub last_day: Option<KstDate>,
     pub reference: Arc<PatternReferenceSummary>,
     pub scanned: PatternSearchStats,
     pub matches: Arc<Vec<PatternMatchItem>>,
@@ -159,7 +159,7 @@ impl PatternSimilarResult {
     pub(super) fn to_response(&self, cached: bool) -> PatternSimilarResponse {
         PatternSimilarResponse {
             generation: self.generation,
-            last_day: self.last_day.clone(),
+            last_day: self.last_day,
             reference: self.reference.clone(),
             scanned: self.scanned,
             matches: self.matches.clone(),

@@ -32,8 +32,8 @@ struct ResolvedReference {
     bar_range: Option<(usize, usize)>,
     code: Option<String>,
     name: Option<String>,
-    start: Option<String>,
-    end: Option<String>,
+    start: Option<api::KstDate>,
+    end: Option<api::KstDate>,
 }
 
 fn find_bar_by_date(cells: &[u32], calendar: &[KstDate], target: KstDate) -> Option<usize> {
@@ -73,11 +73,11 @@ fn resolve_reference(
                 bar_range: Some((start_bar, end_bar)),
                 code: Some(code.as_str().to_string()),
                 name: Some(stock_name.to_string()),
-                start: Some(start.to_string()),
-                end: Some(end.to_string()),
+                start: Some(api::KstDate(*start)),
+                end: Some(api::KstDate(*end)),
             })
         }
-        ParsedReference::Features { code, name, start, end, market, exclude_self, bars, frame } => {
+        ParsedReference::Features { code, name, start, end, market, exclude_self, pattern_ref } => {
             let stock_index = code.and_then(|c| edition.stock_position(&c));
             let stock_info = stock_index.and_then(|idx| edition.stock_info(idx));
             let resolved_market = stock_info.map(|(_, _, m)| m).or(*market);
@@ -91,26 +91,24 @@ fn resolve_reference(
             } else {
                 None
             };
-            let raw_bars: Vec<_> = bars.iter().map(|b| b.0).collect();
-            let pattern_ref = PatternRef::from_features(raw_bars, *frame, location)
-                .map_err(|e| ApiFailure::bad_request(e.to_string()))?;
+            let resolved_ref = pattern_ref.0.clone().with_location(location);
             let bar_range = match (stock_index, *start, resolved_end_bar) {
                 (Some(idx), Some(start_date), Some(end_bar)) => index
                     .stock(idx)
                     .and_then(|s| find_bar_by_date(s.cells(), calendar, start_date))
-                    .filter(|&sb| sb <= end_bar && end_bar - sb + 1 == bars.len())
+                    .filter(|&sb| sb <= end_bar && end_bar - sb + 1 == resolved_ref.len())
                     .map(|sb| (sb, end_bar)),
                 _ => None,
             };
             Ok(ResolvedReference {
-                pattern_ref,
+                pattern_ref: resolved_ref,
                 stock_index,
                 market: resolved_market,
                 bar_range,
                 code: code.map(|c| c.as_str().to_string()),
                 name: name.clone().or_else(|| stock_info.map(|(_, n, _)| n.to_string())),
-                start: start.map(|d| d.to_string()),
-                end: end.map(|d| d.to_string()),
+                start: start.map(api::KstDate),
+                end: end.map(api::KstDate),
             })
         }
     }
@@ -171,6 +169,32 @@ fn build_search_filters(
     }
 }
 
+fn empty_result(
+    edition: &Edition,
+    last_day: Option<api::KstDate>,
+    reference: Arc<PatternReferenceSummary>,
+    started: Instant,
+) -> PatternSimilarResult {
+    PatternSimilarResult {
+        generation: edition.generation(),
+        last_day,
+        reference,
+        scanned: PatternSearchStats { total: 0, passed_frame: 0, above_min_score: 0 },
+        matches: Arc::new(Vec::new()),
+        elapsed_ms: started.elapsed().as_millis().min(u128::from(u32::MAX)) as u32,
+    }
+}
+
+fn resolve_until_cell(calendar: &[KstDate], until_date: Option<KstDate>) -> Option<usize> {
+    if calendar.is_empty() {
+        return None;
+    }
+    match until_date {
+        Some(until) => calendar.partition_point(|&d| d <= until).checked_sub(1),
+        None => Some(calendar.len() - 1),
+    }
+}
+
 pub(super) fn compute(
     edition: &Edition,
     index: &PatternIndex,
@@ -216,34 +240,9 @@ pub(super) fn compute(
         core_start_index: ref_core_start_index,
     });
 
-    let last_day = edition.last_day().map(|d| d.to_string());
-    if calendar.is_empty() {
-        return Ok(PatternSimilarResult {
-            generation: edition.generation(),
-            last_day,
-            reference: reference_summary,
-            scanned: PatternSearchStats { total: 0, passed_frame: 0, above_min_score: 0 },
-            matches: Arc::new(Vec::new()),
-            elapsed_ms: started.elapsed().as_millis().min(u128::from(u32::MAX)) as u32,
-        });
-    }
-
-    let until_cell = match parsed.until_date {
-        Some(until) => {
-            let count = calendar.partition_point(|&d| d <= until);
-            if count == 0 {
-                return Ok(PatternSimilarResult {
-                    generation: edition.generation(),
-                    last_day,
-                    reference: reference_summary,
-                    scanned: PatternSearchStats { total: 0, passed_frame: 0, above_min_score: 0 },
-                    matches: Arc::new(Vec::new()),
-                    elapsed_ms: started.elapsed().as_millis().min(u128::from(u32::MAX)) as u32,
-                });
-            }
-            count - 1
-        }
-        None => calendar.len() - 1,
+    let last_day = edition.last_day().map(api::KstDate);
+    let Some(until_cell) = resolve_until_cell(calendar, parsed.until_date) else {
+        return Ok(empty_result(edition, last_day, reference_summary, started));
     };
 
     let min_cell = match parsed.filters.period {
@@ -288,8 +287,8 @@ pub(super) fn compute(
         let Some(series) = index.stock(item.stock_index) else {
             continue;
         };
-        let start_date = calendar[series.cells()[item.start_bar] as usize].to_string();
-        let end_date = calendar[item.end_cell as usize].to_string();
+        let start_date = api::KstDate(calendar[series.cells()[item.start_bar] as usize]);
+        let end_date = api::KstDate(calendar[item.end_cell as usize]);
         if !stock_indicators.contains_key(&item.stock_index)
             && let Some(ind) = StockBarIndicators::compute(daily, item.stock_index)
         {

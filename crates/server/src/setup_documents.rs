@@ -244,16 +244,6 @@ pub(crate) fn check_layout(path_id: &str, input: &LayoutInput) -> Result<Vec<Sym
     Ok(nxt)
 }
 
-pub(crate) fn parse_iso_date(text: &str) -> Option<domain::KstDate> {
-    let b = text.as_bytes();
-    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
-        return None;
-    }
-    let ymd = [b[0], b[1], b[2], b[3], b[5], b[6], b[8], b[9]];
-    let digits = std::str::from_utf8(&ymd).ok()?;
-    domain::KstDate::parse_yyyymmdd(digits)
-}
-
 fn check_pinned_symbol(window_id: &str, symbol: &Option<api::SymbolCode>) -> Result<(), Refusal> {
     if let Some(symbol) = symbol.as_ref().filter(|s| domain::StockCode::parse(&s.0).is_err()) {
         return Err(invalid(format!("창 {window_id}의 고정 종목은 주식 코드여야 합니다: {}", symbol.0)));
@@ -275,14 +265,8 @@ fn check_similar_ref(window_id: &str, last_ref: &Option<api::SimilarLastRef>) ->
     if domain::StockCode::parse(&last.code.0).is_err() {
         return Err(invalid(format!("창 {window_id}의 기준 종목은 주식 코드여야 합니다: {}", last.code.0)));
     }
-    let Some(start) = parse_iso_date(&last.start) else {
-        return Err(invalid(format!("창 {window_id}의 기준 시작일은 YYYY-MM-DD 형식이어야 합니다: {}", last.start)));
-    };
-    let Some(end) = parse_iso_date(&last.end) else {
-        return Err(invalid(format!("창 {window_id}의 기준 종료일은 YYYY-MM-DD 형식이어야 합니다: {}", last.end)));
-    };
-    if start > end {
-        return Err(invalid(format!("창 {window_id}의 기준 시작일({})이 종료일({})보다 늦습니다", last.start, last.end)));
+    if last.start > last.end {
+        return Err(invalid(format!("창 {window_id}의 기준 시작일({})이 종료일({})보다 늦습니다", last.start.0, last.end.0)));
     }
     Ok(())
 }
@@ -408,25 +392,20 @@ mod tests {
             revision: api::Revision(1),
         };
 
+        let d = |s: &str| s.parse::<api::KstDate>().unwrap();
         assert!(check_layout("L1", &make_layout(WindowContent::Similar { last_ref: None, filters: None })).is_ok());
         assert!(check_layout("L1", &make_layout(WindowContent::Similar {
-            last_ref: Some(api::SimilarLastRef { code: api::SymbolCode("005930".into()), start: "2024-03-04".into(), end: "2024-03-08".into() }),
+            last_ref: Some(api::SimilarLastRef { code: api::SymbolCode("005930".into()), start: d("2024-03-04"), end: d("2024-03-08") }),
             filters: Some(api::SimilarWindowFilters::default()),
         })).is_ok());
         assert!(check_layout("L1", &make_layout(WindowContent::Similar {
-            last_ref: Some(api::SimilarLastRef { code: api::SymbolCode("IDX:001".into()), start: "2024-03-04".into(), end: "2024-03-08".into() }),
+            last_ref: Some(api::SimilarLastRef { code: api::SymbolCode("IDX:001".into()), start: d("2024-03-04"), end: d("2024-03-08") }),
             filters: None,
         })).is_err());
+        assert!(serde_json::from_value::<api::SimilarLastRef>(serde_json::json!({ "code": "005930", "start": "2024-02-30", "end": "2024-03-08" })).is_err());
+        assert!(serde_json::from_value::<api::SimilarLastRef>(serde_json::json!({ "code": "005930", "start": "20240304", "end": "2024-03-08" })).is_err());
         assert!(check_layout("L1", &make_layout(WindowContent::Similar {
-            last_ref: Some(api::SimilarLastRef { code: api::SymbolCode("005930".into()), start: "2024-02-30".into(), end: "2024-03-08".into() }),
-            filters: None,
-        })).is_err());
-        assert!(check_layout("L1", &make_layout(WindowContent::Similar {
-            last_ref: Some(api::SimilarLastRef { code: api::SymbolCode("005930".into()), start: "20240304".into(), end: "2024-03-08".into() }),
-            filters: None,
-        })).is_err());
-        assert!(check_layout("L1", &make_layout(WindowContent::Similar {
-            last_ref: Some(api::SimilarLastRef { code: api::SymbolCode("005930".into()), start: "2024-03-10".into(), end: "2024-03-08".into() }),
+            last_ref: Some(api::SimilarLastRef { code: api::SymbolCode("005930".into()), start: d("2024-03-10"), end: d("2024-03-08") }),
             filters: None,
         })).is_err());
     }

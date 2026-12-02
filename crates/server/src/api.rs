@@ -2462,8 +2462,8 @@ pub enum SimilarScopeFilter {
 #[ts(export)]
 pub struct SimilarLastRef {
     pub code: SymbolCode,
-    pub start: String,
-    pub end: String,
+    pub start: KstDate,
+    pub end: KstDate,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -2643,7 +2643,7 @@ pub struct LayoutInput {
 #[ts(export, type = r#"{ lastLayoutId: string | null; theme: "dark" | "light"; revision: number; [k: string]: unknown }"#)]
 pub struct UiState(pub serde_json::Map<String, serde_json::Value>);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, TS)]
 #[ts(export, type = "string")]
 pub struct KstDate(pub domain::KstDate);
 

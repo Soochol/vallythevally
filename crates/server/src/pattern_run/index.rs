@@ -145,7 +145,7 @@ impl StockBarIndicators {
         let mut bars = Vec::with_capacity(end_bar - slice_start + 1);
         for i in slice_start..=end_bar {
             bars.push(PatternBar {
-                date: calendar[self.cells[i] as usize].to_string(),
+                date: crate::api::KstDate(calendar[self.cells[i] as usize]),
                 open: self.columns.open[i],
                 high: self.columns.high[i],
                 low: self.columns.low[i],

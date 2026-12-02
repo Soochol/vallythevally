@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
-import { CREATABLE_WINDOW_KINDS, WINDOW_KINDS } from "../../layout/kinds";
-import { isPublicUnavailable } from "../../public-mode/PublicUnavailable";
+import { canCreateWindow, CREATABLE_WINDOW_KINDS, WINDOW_KINDS, windowId } from "../../layout/kinds";
+import { isPublicUnavailable, PUBLIC_UNAVAILABLE_KINDS } from "../../public-mode/PublicUnavailable";
+import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { isSymbolDropKind } from "../../stores/symbolDrag";
 import { isSimilarLastRef, isSimilarWindowFilters } from "./similarShape";
 
@@ -26,9 +27,20 @@ test("similarShape은 실존 날짜와 전체 필터 필드를 검증한다", ()
   expect(isSimilarWindowFilters({ ...VALID_FILTERS, vol: "invalid" })).toBe(false);
 });
 
-test("자리표시자 similar 창은 창 더하기·종목 드롭·공개 모드에 노출되지 않는다", () => {
+test("자리표시자 similar 창은 생성·복제·종목 드롭·공개 모드에 열리지 않는다", () => {
   expect(WINDOW_KINDS.similar.link).toBe("sends");
+  expect(canCreateWindow("similar")).toBe(false);
   expect(CREATABLE_WINDOW_KINDS).not.toContain("similar");
   expect(isSymbolDropKind("similar")).toBe(false);
+  expect(PUBLIC_UNAVAILABLE_KINDS.has("similar")).toBe(false);
   expect(isPublicUnavailable("similar", true)).toBe(true);
+
+  const simId = windowId("sim-restored");
+  const base = structuredClone(DEFAULT_LAYOUT);
+  useLayoutStore.setState({
+    layout: { ...base, windows: [...base.windows, { id: simId, link: null, kind: "similar" }] },
+    canvasArea: null,
+  });
+  expect(useLayoutStore.getState().openWindow("similar")).toBeNull();
+  expect(useLayoutStore.getState().duplicateWindow(simId)).toBeNull();
 });

@@ -1,14 +1,13 @@
 use std::hash::{Hash, Hasher};
 
 use domain::{KstDate, StockCode};
-use pattern::{BarFeatures, PatternRef, TrendFrame};
+use pattern::{BarFeatures, PatternRef};
 use sha2::{Digest, Sha256};
 
 use super::dto::{PatternReferenceInput, PatternSimilarRequest};
 use super::{DEFAULT_MAX_RESULTS, DEFAULT_MIN_SCORE, MAX_RESULTS_LIMIT};
 use crate::api::{self, SimilarWindowFilters};
 use crate::http::ApiFailure;
-use crate::setup_documents::parse_iso_date;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct CanonicalF32(u32);
@@ -19,20 +18,28 @@ impl CanonicalF32 {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct HashableBarFeatures(pub(super) BarFeatures);
+fn hash_bar_features<H: Hasher>(bar: &BarFeatures, state: &mut H) {
+    let BarFeatures { body, upper_tail, lower_tail, gap, vol_ratio, ma5_dist, ma20_dist, dir } = *bar;
+    CanonicalF32::from_f32(body).hash(state);
+    CanonicalF32::from_f32(upper_tail).hash(state);
+    CanonicalF32::from_f32(lower_tail).hash(state);
+    CanonicalF32::from_f32(gap).hash(state);
+    CanonicalF32::from_f32(vol_ratio).hash(state);
+    CanonicalF32::from_f32(ma5_dist).hash(state);
+    CanonicalF32::from_f32(ma20_dist).hash(state);
+    dir.hash(state);
+}
 
-impl Hash for HashableBarFeatures {
+pub(super) struct HashablePatternRef(pub(super) PatternRef);
+
+impl Hash for HashablePatternRef {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        let BarFeatures { body, upper_tail, lower_tail, gap, vol_ratio, ma5_dist, ma20_dist, dir } = self.0;
-        CanonicalF32::from_f32(body).hash(state);
-        CanonicalF32::from_f32(upper_tail).hash(state);
-        CanonicalF32::from_f32(lower_tail).hash(state);
-        CanonicalF32::from_f32(gap).hash(state);
-        CanonicalF32::from_f32(vol_ratio).hash(state);
-        CanonicalF32::from_f32(ma5_dist).hash(state);
-        CanonicalF32::from_f32(ma20_dist).hash(state);
-        dir.hash(state);
+        let bars = self.0.bars();
+        bars.len().hash(state);
+        for bar in bars {
+            hash_bar_features(bar, state);
+        }
+        self.0.frame().hash(state);
     }
 }
 
@@ -50,8 +57,7 @@ pub(super) enum ParsedReference {
         end: Option<KstDate>,
         market: Option<api::Market>,
         exclude_self: bool,
-        bars: Vec<HashableBarFeatures>,
-        frame: TrendFrame,
+        pattern_ref: HashablePatternRef,
     },
 }
 
@@ -70,11 +76,6 @@ impl ParsedRequest {
     }
 }
 
-fn require_iso_date(text: &str, label: &str) -> Result<KstDate, ApiFailure> {
-    parse_iso_date(text)
-        .ok_or_else(|| ApiFailure::bad_request(format!("{label}은 올바른 YYYY-MM-DD 날짜여야 합니다: {text}")))
-}
-
 pub(super) fn parse_request(request: PatternSimilarRequest) -> Result<ParsedRequest, ApiFailure> {
     let min_score = request.min_score.unwrap_or(DEFAULT_MIN_SCORE);
     if !min_score.is_finite() || !(0.0..=100.0).contains(&min_score) {
@@ -84,22 +85,16 @@ pub(super) fn parse_request(request: PatternSimilarRequest) -> Result<ParsedRequ
     if !(1..=MAX_RESULTS_LIMIT).contains(&max_results) {
         return Err(ApiFailure::bad_request(format!("maxResults는 1 이상 {MAX_RESULTS_LIMIT} 이하여야 합니다")));
     }
-    let until_date = request
-        .until_date
-        .as_deref()
-        .map(|raw| require_iso_date(raw, "untilDate"))
-        .transpose()?;
+    let until_date = request.until_date.map(|d| d.0);
 
     let reference = match request.reference {
         PatternReferenceInput::Bars { code, start, end } => {
             let code = StockCode::parse(&code)
                 .map_err(|_| ApiFailure::bad_request(format!("종목코드 형식이 아닙니다: {code}")))?;
-            let start = require_iso_date(&start, "기준 시작일")?;
-            let end = require_iso_date(&end, "기준 종료일")?;
-            if start > end {
-                return Err(ApiFailure::bad_request(format!("기준 시작일({start})이 종료일({end})보다 늦습니다")));
+            if start.0 > end.0 {
+                return Err(ApiFailure::bad_request(format!("기준 시작일({})이 종료일({})보다 늦습니다", start.0, end.0)));
             }
-            ParsedReference::Bars { code, start, end }
+            ParsedReference::Bars { code, start: start.0, end: end.0 }
         }
         PatternReferenceInput::Features { code, name, start, end, market, exclude_self, bars, frame } => {
             let code = code
@@ -109,14 +104,14 @@ pub(super) fn parse_request(request: PatternSimilarRequest) -> Result<ParsedRequ
                         .map_err(|_| ApiFailure::bad_request(format!("종목코드 형식이 아닙니다: {raw}")))
                 })
                 .transpose()?;
-            let start = start.as_deref().map(|raw| require_iso_date(raw, "기준 시작일")).transpose()?;
-            let end = end.as_deref().map(|raw| require_iso_date(raw, "기준 종료일")).transpose()?;
+            let start = start.map(|d| d.0);
+            let end = end.map(|d| d.0);
             if let (Some(s), Some(e)) = (start, end)
                 && s > e
             {
                 return Err(ApiFailure::bad_request(format!("기준 시작일({s})이 종료일({e})보다 늦습니다")));
             }
-            PatternRef::from_features(bars.clone(), frame, None)
+            let validated = PatternRef::from_features(bars, frame, None)
                 .map_err(|e| ApiFailure::bad_request(e.to_string()))?;
             ParsedReference::Features {
                 code,
@@ -125,8 +120,7 @@ pub(super) fn parse_request(request: PatternSimilarRequest) -> Result<ParsedRequ
                 end,
                 market,
                 exclude_self: exclude_self.unwrap_or(true),
-                bars: bars.into_iter().map(HashableBarFeatures).collect(),
-                frame,
+                pattern_ref: HashablePatternRef(validated),
             }
         }
     };
