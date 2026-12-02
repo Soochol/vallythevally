@@ -47,7 +47,7 @@ async fn signed(state: &AppState, token: &str, record: &SessionRecord, signed_at
     if !device_key.verify(message.as_bytes(), signature) {
         return Err(ApiError::bad_signature());
     }
-    if !state.store.advance_ticket_mark(token, signed_at_ms).await? {
+    if !state.store.advance_mark(token, crate::store::SignatureMark::Vault, signed_at_ms).await? {
         return Err(ApiError::replayed_signature());
     }
     Ok(device_key)
@@ -64,10 +64,10 @@ async fn read(State(state): Shared, headers: HeaderMap) -> Result<Response, ApiE
     let signature = header(VAULT_BLOB_SIGNATURE_HEADER).and_then(|text| DeviceSignature::from_base64url(text).ok()).ok_or_else(ApiError::bad_signature)?;
     let device_key = signed(&state, &token, &record, signed_at_ms, &signature, &vault_blob_read_signing_input(signed_at_ms)).await?;
     let now_ms = state.clock.now_ms();
+    let Some(view) = state.store.vault_blob(record.account).await? else { return Err(ApiError::not_found()) };
     if !state.vault_reads.admit(record.account, now_ms) {
         return Err(ApiError::vault_reads_exhausted());
     }
-    let Some(view) = state.store.vault_blob(record.account).await? else { return Err(ApiError::not_found()) };
     state.store.append_audit(record.account, now_ms, Some(device_key.fingerprint()), AuditEvent::VaultSync { action: VaultSyncAction::Downloaded }).await?;
     Ok(Json(view).into_response())
 }

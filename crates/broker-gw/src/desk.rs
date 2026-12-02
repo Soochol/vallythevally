@@ -80,11 +80,16 @@ async fn bars<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, symbo
     let CallCredential::Kiwoom { access_token } = &route.credential else { return Err(error(GatewayErrorCode::Unsupported)) };
     let page = call.send_at(&route.fingerprint, tr.as_str(), Priority::Background, || port.kiwoom_chart(tr, access_token, &body, cursor)).await?;
     let rows = chart_rows(tr, &page.body, period).map_err(unreadable)?;
-    let (bars, unknown_symbol) = match rows {
-        server::kiwoom::wire::ChartRows::UnknownSymbol => (Vec::new(), true),
-        server::kiwoom::wire::ChartRows::Rows(rows) => (rows.into_iter().map(|bar| contract::gateway::GatewayBar { t: bar.bucket.start().unix(), open_centi: bar.ohlcv.open().centi(), high_centi: bar.ohlcv.high().centi(), low_centi: bar.ohlcv.low().centi(), close_centi: bar.ohlcv.close().centi(), volume: bar.ohlcv.volume().0 }).collect(), false),
+    let now = domain::KstTime::from_unix((call.now)().div_euclid(1000));
+    let gateway_bar = |bar: &server::kiwoom::wire::KiwoomBar| contract::gateway::GatewayBar { t: bar.bucket.start().unix(), open_centi: bar.ohlcv.open().centi(), high_centi: bar.ohlcv.high().centi(), low_centi: bar.ohlcv.low().centi(), close_centi: bar.ohlcv.close().centi(), volume: bar.ohlcv.volume().0 };
+    let (bars, current, unknown_symbol) = match rows {
+        server::kiwoom::wire::ChartRows::UnknownSymbol => (Vec::new(), None, true),
+        server::kiwoom::wire::ChartRows::Rows(rows) => {
+            let (confirmed, open): (Vec<_>, Vec<_>) = rows.iter().partition(|bar| bar.bucket.is_confirmed_at(now));
+            (confirmed.into_iter().map(gateway_bar).collect(), cursor.is_none().then(|| open.last().map(|bar| gateway_bar(bar))).flatten(), false)
+        }
     };
-    Ok(GatewayReply::Bars { bars, next: page.next, unknown_symbol })
+    Ok(GatewayReply::Bars { bars, current, next: page.next, unknown_symbol })
 }
 
 fn fill_range(from: &str, to: &str, now_ms: i64) -> Option<(domain::KstDate, domain::KstDate)> {
@@ -298,7 +303,15 @@ async fn kiwoom_query<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &
             let mut day = from;
             while day <= to {
                 if !matches!(day.weekday(), domain::Weekday::Sat | domain::Weekday::Sun) {
-                    let pages = kiwoom_pages::<L, P, account::KiwoomFillsPage>(call, port, route, TradingApiId::Kt00007, &account::kiwoom_fills_body(&day.yyyymmdd())).await?;
+                    let pages = match kiwoom_pages::<L, P, account::KiwoomFillsPage>(call, port, route, TradingApiId::Kt00007, &account::kiwoom_fills_body(&day.yyyymmdd())).await {
+                        Ok(pages) => pages,
+                        Err(failure) if failure.code == GatewayErrorCode::BusinessRejected => {
+                            tracing::info!(day = %day.yyyymmdd(), "증권사가 이 날의 체결 조회를 거절해 그날을 건너뛴다");
+                            day = day.add_days(1);
+                            continue;
+                        }
+                        Err(failure) => return Err(failure),
+                    };
                     let items = account::kiwoom_fills(&pages, account::kst_noon_ms(day)).map_err(unreadable)?;
                     if !items.is_empty() {
                         days.push(contract::gateway::FillDay { day: day.yyyymmdd(), items });
@@ -324,9 +337,10 @@ async fn kis_query<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, 
             kis_first::<L, P, account::KisBuyingPage>(call, port, route, KisTradingApiId::Buyable, target, &fixed).await.and_then(|page| account::kis_buying_power(&page).map(|power| GatewayReply::BuyingPower { power }).map_err(unreadable))
         }
         Query::FillsRange { from, to } => {
+            let only_day = (from == to).then_some(from);
             let (from, to) = (from.yyyymmdd(), to.yyyymmdd());
             let fixed = [("INQR_STRT_DT", from.as_str()), ("INQR_END_DT", to.as_str()), ("SLL_BUY_DVSN_CD", "00"), ("PDNO", ""), ("CCLD_DVSN", "01"), ("INQR_DVSN", "00"), ("INQR_DVSN_3", "00"), ("ORD_GNO_BRNO", ""), ("ODNO", ""), ("INQR_DVSN_1", ""), ("EXCG_ID_DVSN_CD", "ALL")];
-            kis_pages::<L, P, account::KisFillsPage>(call, port, route, KisTradingApiId::DailyFills, target, &fixed).await.and_then(|pages| account::kis_fill_days(&pages).map(|days| GatewayReply::FillsRange { days }).map_err(unreadable))
+            kis_pages::<L, P, account::KisFillsPage>(call, port, route, KisTradingApiId::DailyFills, target, &fixed).await.and_then(|pages| account::kis_fill_days(&pages, only_day).map(|days| GatewayReply::FillsRange { days }).map_err(unreadable))
         }
         Query::Fills => {
             let today = account::kst_day_text(now);

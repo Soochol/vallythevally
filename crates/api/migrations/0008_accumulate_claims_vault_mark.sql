@@ -6,3 +6,5 @@ CREATE TABLE accumulate_claims (
     claimed_at_ms BIGINT NOT NULL,
     PRIMARY KEY (account_id, rule_id, run_date)
 );
+
+ALTER TABLE sessions ADD COLUMN last_vault_signed_at_ms BIGINT NOT NULL DEFAULT -9223372036854775808;

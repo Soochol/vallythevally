@@ -1,4 +1,4 @@
-use super::{StoredLease, VaultBlobWrite, audit_page_of, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use super::{SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide};
 use crate::secrets::{Secret, random_bytes, sha256};
@@ -39,6 +39,7 @@ struct SessionRow {
     last_used_at: i64,
     device_key: Option<DevicePublicKey>,
     last_ticket_signed_at_ms: i64,
+    last_vault_signed_at_ms: i64,
     last_refusal_audit_ms: i64,
 }
 
@@ -126,7 +127,7 @@ impl MemoryStore {
     }
 
     pub fn insert_session(&self, session: &str, account: AccountId, now: i64) {
-        let row = SessionRow { account, created_at: now, last_used_at: now, device_key: None, last_ticket_signed_at_ms: i64::MIN, last_refusal_audit_ms: i64::MIN };
+        let row = SessionRow { account, created_at: now, last_used_at: now, device_key: None, last_ticket_signed_at_ms: i64::MIN, last_vault_signed_at_ms: i64::MIN, last_refusal_audit_ms: i64::MIN };
         self.tables().sessions.insert(sha256(session), row);
     }
 
@@ -260,15 +261,18 @@ impl MemoryStore {
         documents
     }
 
-    pub fn advance_ticket_mark(&self, session: &str, signed_at_ms: i64) -> bool {
+    pub fn advance_mark(&self, session: &str, mark: SignatureMark, signed_at_ms: i64) -> bool {
         let mut tables = self.tables();
-        match tables.sessions.get_mut(&sha256(session)) {
-            Some(row) if row.last_ticket_signed_at_ms < signed_at_ms => {
-                row.last_ticket_signed_at_ms = signed_at_ms;
-                true
-            }
-            _ => false,
+        let Some(row) = tables.sessions.get_mut(&sha256(session)) else { return false };
+        let last = match mark {
+            SignatureMark::Ticket => &mut row.last_ticket_signed_at_ms,
+            SignatureMark::Vault => &mut row.last_vault_signed_at_ms,
+        };
+        if *last >= signed_at_ms {
+            return false;
         }
+        *last = signed_at_ms;
+        true
     }
 
     pub fn revoke_session(&self, session: &str) {

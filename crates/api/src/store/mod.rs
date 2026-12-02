@@ -55,6 +55,12 @@ pub struct SessionRecord {
     pub device_key: Option<DevicePublicKey>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignatureMark {
+    Ticket,
+    Vault,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VaultBlobWrite {
     Written,
@@ -244,8 +250,8 @@ impl Store {
         dispatch!(self.documents_of_kind(kind))
     }
 
-    pub async fn advance_ticket_mark(&self, session: &str, signed_at_ms: i64) -> Result<bool, sqlx::Error> {
-        dispatch!(self.advance_ticket_mark(session, signed_at_ms))
+    pub async fn advance_mark(&self, session: &str, mark: SignatureMark, signed_at_ms: i64) -> Result<bool, sqlx::Error> {
+        dispatch!(self.advance_mark(session, mark, signed_at_ms))
     }
 
     pub async fn revoke_session(&self, session: &str) -> Result<(), sqlx::Error> {

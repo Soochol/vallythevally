@@ -143,3 +143,21 @@ fn request_types_have_no_password_or_verifier_field() {
     names(&delete, &mut fields);
     assert!(fields.iter().all(|name| !["password", "passphrase", "verifier", "hash", "key"].iter().any(|banned| name.contains(banned))), "{fields:?}");
 }
+
+#[tokio::test]
+async fn vault_signatures_do_not_collide_with_ticket_signatures_and_missing_blobs_do_not_use_the_download_budget() {
+    let harness = Harness::start().await;
+    let mut alice = Signed::new(&harness, "google", "alice").await;
+    let now = harness.now_ms();
+    let ticket = alice.device.ticket_request(contract::ticket::Audience::Rt, now);
+    assert_eq!(alice.browser.post("/v1/tickets", &ticket).await.status(), 200);
+    for index in 0..=VAULT_BLOB_READS_PER_HOUR {
+        assert_eq!(alice.get(now + index as i64).await.status(), 404, "없는 묶음 확인은 한도를 쓰지 않는다");
+    }
+    assert_eq!(alice.put(now + 100, 0, blob(1, "eA")).await.status(), 200);
+    assert_eq!(alice.get(now + 101).await.status(), 200);
+    let mut bob = Signed::new(&harness, "naver", "bob").await;
+    let same = harness.now_ms() + 500;
+    assert_eq!(bob.browser.post("/v1/tickets", &bob.device.ticket_request(contract::ticket::Audience::Rt, same)).await.status(), 200);
+    assert_eq!(bob.put(same, 0, blob(1, "eA")).await.status(), 200, "같은 시각의 입장권 서명과 부딪히지 않는다");
+}

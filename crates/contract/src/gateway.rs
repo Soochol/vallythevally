@@ -385,7 +385,7 @@ pub enum GatewayReply {
     BuyingPower { power: BuyingPower },
     Fills { items: Vec<Fill> },
     FillsRange { days: Vec<FillDay> },
-    Bars { bars: Vec<GatewayBar>, next: Option<String>, unknown_symbol: bool },
+    Bars { bars: Vec<GatewayBar>, current: Option<GatewayBar>, next: Option<String>, unknown_symbol: bool },
     Done,
 }
 

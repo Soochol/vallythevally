@@ -428,7 +428,7 @@ async fn issue_ticket(State(state): Shared, headers: HeaderMap, body: Bytes) -> 
         }
         return Err(ApiError::bad_signature());
     }
-    if !state.store.advance_ticket_mark(&token, request.signed_at_ms).await? {
+    if !state.store.advance_mark(&token, crate::store::SignatureMark::Ticket, request.signed_at_ms).await? {
         return Err(ApiError::replayed_signature());
     }
     let cell = match request.audience {

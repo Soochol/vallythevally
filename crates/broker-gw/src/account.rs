@@ -572,11 +572,18 @@ pub fn kst_noon_ms(day: domain::KstDate) -> i64 {
     domain::KstTime::from_kst_civil(day, domain::TimeOfDay::hms(12, 0, 0).expect("정오")).unix() * 1000
 }
 
-pub fn kis_fill_days(pages: &[KisFillsPage]) -> Result<Vec<contract::gateway::FillDay>, Unreadable> {
+pub fn kis_fill_days(pages: &[KisFillsPage], only_day: Option<domain::KstDate>) -> Result<Vec<contract::gateway::FillDay>, Unreadable> {
     let mut days: std::collections::BTreeMap<String, Vec<KisFillsPage>> = std::collections::BTreeMap::new();
     for page in pages {
         for row in &page.output1 {
-            let day = domain::KstDate::parse_yyyymmdd(row.ord_dt.trim()).ok_or(Unreadable("주문 날짜"))?;
+            if unsigned(&row.tot_ccld_qty)? == 0 {
+                continue;
+            }
+            let day = match (domain::KstDate::parse_yyyymmdd(row.ord_dt.trim()), only_day) {
+                (Some(day), _) => day,
+                (None, Some(day)) if row.ord_dt.trim().is_empty() => day,
+                _ => return Err(Unreadable("주문 날짜")),
+            };
             days.entry(day.yyyymmdd()).or_default().push(KisFillsPage { output1: vec![row.clone()], ctx_area_fk100: String::new(), ctx_area_nk100: String::new() });
         }
     }
