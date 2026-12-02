@@ -360,7 +360,7 @@ impl Supervisor {
         self.publish_status();
         let (api_stop, api_shutdown) = watch::channel(false);
         let api = self.status_socket.take().map(|socket| {
-            let api = StatusApi { status: self.status.subscribe(), data_dir: self.data_dir.clone(), clock: self.clock.clone(), watch_every: self.settings.watch_every };
+            let api = StatusApi { status: self.status.subscribe(), query_pool: None, data_dir: self.data_dir.clone(), clock: self.clock.clone(), watch_every: self.settings.watch_every };
             tokio::spawn(serve(socket, api, api_shutdown))
         });
         loop {
@@ -772,7 +772,7 @@ impl Supervisor {
                 self.keys[index].sent_generation = None;
                 self.acquire_token(index);
             }
-            Event::Usage { .. } | Event::JobStats { .. } => {}
+            Event::Usage { .. } | Event::JobStats { .. } | Event::Lanes { .. } => {}
             Event::Halted { reason, action } => {
                 tracing::error!(%key, %reason, %action, "자식이 멈췄다고 알렸습니다");
                 let stop = StopReason::ChildHalted(reason);

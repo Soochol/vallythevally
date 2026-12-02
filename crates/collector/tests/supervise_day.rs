@@ -9,7 +9,7 @@ use collector::finalize::RetentionSettings;
 use collector::calendar::{HolidayRequest, HolidayTransport, TransportError as HolidayError};
 use collector::keys::{ActiveKey, KeyIdentity, KeyRole};
 use collector::plan::{InputSummary, KeyShare, MARKET_TYPES, PlanFile, read_plan, write_plan};
-use collector::protocol::{Command, Event, KeyName, SessionState};
+use collector::protocol::{Command, Event, KeyName, LaneHealth, LaneLine, QueryLane, SessionState};
 use collector::supervise::{
     AlertTelegram, ChildMessage, ChildProcess, Daemon, DaemonInjected, DaemonInputs, DaemonStartError, DaemonStatus, DayPhase, FinalizeRunner, Injected, Inputs, Launcher, ScheduleSettings,
     Settings, SocketSetting, Spawned, Supervisor, journal_path, schedule_from_arguments,
@@ -220,6 +220,9 @@ struct FakeHandle {
 impl ChildProcess for FakeHandle {
     fn send(&mut self, command: &Command) {
         self.child.commands.lock().unwrap().push(command.clone());
+        if let Command::Lanes { lanes } = command {
+            self.child.emit(Event::Lanes { lanes: lanes.iter().map(|lane| LaneLine { name: lane.name.clone(), health: LaneHealth::NoToken, in_flight: 0 }).collect() });
+        }
         if *command == Command::Shutdown {
             self.recorder.note(format!("shutdown:{}", self.child.key));
             self.child.exit(0);
@@ -252,6 +255,16 @@ impl FakeLauncher {
 }
 
 impl Launcher for FakeLauncher {
+    fn launch_query(&self) -> io::Result<Spawned> {
+        let key = KeyName::parse("query-pool").unwrap();
+        self.recorder.note(format!("launch:{key}"));
+        let (events, messages) = mpsc::unbounded_channel();
+        let child = Arc::new(FakeChild { key: key.clone(), commands: Mutex::default(), alive: AtomicBool::new(true), events });
+        self.spawned.lock().unwrap().push(child.clone());
+        child.emit(Event::Hello { key, pid: 900 });
+        Ok(Spawned { pid: Some(900), process: Box::new(FakeHandle { child, recorder: self.recorder.clone() }), messages })
+    }
+
     fn launch(&self, key: &KeyName) -> io::Result<Spawned> {
         self.recorder.note(format!("launch:{key}"));
         let (events, messages) = mpsc::unbounded_channel();
@@ -366,6 +379,7 @@ struct Config {
     seed_today_raw: bool,
     schedule: ScheduleSettings,
     telegram: Option<AlertTelegram>,
+    query_pool: bool,
 }
 
 impl Default for Config {
@@ -384,6 +398,7 @@ impl Default for Config {
             seed_today_raw: true,
             schedule: ScheduleSettings::default(),
             telegram: None,
+            query_pool: false,
         }
     }
 }
@@ -490,7 +505,8 @@ impl Harness {
             DaemonInjected { launcher: launcher.clone(), transport: kiwoom.clone(), holidays: holidays.clone(), finalizer: finalizer.clone(), clock: clock.clone() },
         )
         .unwrap_or_else(|error| panic!("시작하지 못했다: {error}"))
-        .with_telegram(config.telegram);
+        .with_telegram(config.telegram)
+        .with_query_pool(config.query_pool);
         let status = daemon.status();
         let (stop, shutdown) = watch::channel(false);
         let done = tokio::spawn(daemon.run(shutdown));
@@ -1368,6 +1384,39 @@ async fn the_status_reply_carries_the_alerts_of_the_daemon_and_the_supervisor_ol
     assert_eq!(kinds, ["observation_unknown", "market_open_missing"]);
     let times: Vec<&str> = reply["status"]["alerts"].as_array().unwrap().iter().map(|alert| alert["at"].as_str().unwrap()).collect();
     assert!(times.windows(2).all(|pair| pair[0] <= pair[1]), "{times:?}");
+    harness.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_query_pool_runs_from_the_start_with_the_collecting_keys_and_shows_its_lanes_in_the_status() {
+    let harness = Harness::start(Config { socket: true, start: at(3, 0, 0), query_pool: true, ..Config::default() });
+    harness.until(at(3, 0, 1)).await;
+    let child = harness.launcher.child("query-pool");
+    let lanes: Vec<QueryLane> = child.commands.lock().unwrap().iter().find_map(|command| if let Command::Lanes { lanes } = command { Some(lanes.clone()) } else { None }).expect("차선을 받았다");
+    let expected: Vec<QueryLane> = ["collect-01", "collect-02"]
+        .into_iter()
+        .map(|name| QueryLane { name: KeyName::parse(name).unwrap(), token_path: harness.folder.path().join("keys").join(name).join("token.json"), credential: credential_id(&app_key_of(name)) })
+        .collect();
+    assert_eq!(lanes, expected, "예비 키는 넣지 않고 앱키 대신 그 해시만 넘긴다");
+    let mut client = Client::connect(&harness.socket()).await;
+    let reply = client.status().await;
+    assert_eq!(reply["status"]["query_pool"]["state"], "serving");
+    let shown: Vec<(&str, &str)> = reply["status"]["query_pool"]["lanes"].as_array().unwrap().iter().map(|lane| (lane["name"].as_str().unwrap(), lane["health"]["state"].as_str().unwrap())).collect();
+    assert_eq!(shown, [("collect-01", "no_token"), ("collect-02", "no_token")]);
+    assert!(harness.launcher.spawned.lock().unwrap().iter().all(|child| child.key.as_str() == "query-pool"), "장 밖이라 수집 자식은 아직 뜨지 않았다");
+    let recorder = harness.recorder.clone();
+    harness.finish().await;
+    assert!(recorder.notes.lock().unwrap().iter().any(|(_, note)| note == "shutdown:query-pool"), "데몬이 끝날 때 조회 풀도 끝낸다");
+}
+
+#[tokio::test(start_paused = true)]
+async fn without_the_flag_the_daemon_launches_no_query_pool_and_the_status_has_none() {
+    let harness = Harness::start(Config { socket: true, start: at(3, 0, 0), ..Config::default() });
+    harness.until(at(3, 0, 1)).await;
+    assert_eq!(harness.launcher.launched(), 0);
+    let mut client = Client::connect(&harness.socket()).await;
+    let reply = client.status().await;
+    assert!(reply["status"].get("query_pool").is_none(), "{reply}");
     harness.finish().await;
 }
 

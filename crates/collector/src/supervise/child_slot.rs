@@ -323,6 +323,7 @@ mod tests {
                 Command::Register(_) => "register".to_owned(),
                 Command::Unregister(_) => "unregister".to_owned(),
                 Command::Assign { .. } => "assign".to_owned(),
+                Command::Lanes { .. } => "lanes".to_owned(),
             };
             self.0.lock().unwrap().sent.push(label);
         }

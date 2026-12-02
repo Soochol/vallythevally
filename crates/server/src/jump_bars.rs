@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use domain::{ConfirmedBar, Feed, KstDate, KstTime, Ohlcv, Period, Price, SeriesKey, TimeOfDay};
 
-use crate::bars::{BarError, BarService, CONT_FRESH_SECS, Cont, ExtendGuard, IDLE_EVICT_SECS, MAX_LIMIT, PageProgress, PageStep, merge, window};
+use crate::bars::{BarError, BarService, CONT_FRESH_SECS, Cont, ExtendGuard, IDLE_EVICT_SECS, MAX_LIMIT, PageProgress, PageStep, merge, unless_cursor_lost, window};
 use crate::market_source::Priority;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -198,8 +198,10 @@ impl Jump {
 
 async fn older_pages(bars: &BarService, key: SeriesKey, base: KstDate, column: &Column, prio: Priority) -> Result<Vec<Page>, BarError> {
     let now = bars.now();
-    if let Some(c) = column.cont.clone().filter(|c| now.unix() - c.received_at.unix() < CONT_FRESH_SECS) {
-        let mut page = confirmed_page(bars.fetch_direct(key, c.base, Some(&c.key), prio).await?);
+    if let Some(c) = column.cont.clone().filter(|c| now.unix() - c.received_at.unix() < CONT_FRESH_SECS)
+        && let Some(fetched) = unless_cursor_lost(key, bars.fetch_direct(key, c.base, Some(&c.key), prio).await)?
+    {
+        let mut page = confirmed_page(fetched);
         if page.rows.is_empty() {
             page.next = None;
             return Ok(vec![page]);

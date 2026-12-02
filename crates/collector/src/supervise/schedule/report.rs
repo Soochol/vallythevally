@@ -211,6 +211,7 @@ impl Reporter {
             observation_day: self.observation_day.clone(),
             alerts,
             shared_jobs: self.shared_jobs,
+            query_pool: None,
         };
         self.sender.send_if_modified(|current| {
             let changed = *current != status;

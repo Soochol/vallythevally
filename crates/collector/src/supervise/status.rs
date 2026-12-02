@@ -1,11 +1,12 @@
 use serde::{Deserialize, Serialize};
 use server::collector::wire::{
-    CollectorAlert, CollectorKey, CollectorKeyRole, CollectorKeyState, CollectorKeyUsage, CollectorObservationDay, CollectorPhase, CollectorRenamedStock,
-    CollectorRest, CollectorSharedJobs, CollectorSharedJobsOff, CollectorStatus, CollectorStock, CollectorToday, CollectorTrUsage, CollectorUniverseChanges, CollectorVerdict,
+    CollectorAlert, CollectorKey, CollectorKeyRole, CollectorKeyState, CollectorKeyUsage, CollectorLane, CollectorLaneHealth, CollectorObservationDay, CollectorPhase,
+    CollectorQueryPool, CollectorQueryState, CollectorRenamedStock, CollectorRest, CollectorSharedJobs, CollectorSharedJobsOff, CollectorStatus, CollectorStock, CollectorToday, CollectorTrUsage, CollectorUniverseChanges, CollectorVerdict,
 };
 
+use super::query::{QueryReport, QueryState};
 use crate::keys::KeyRole;
-use crate::protocol::KeyName;
+use crate::protocol::{KeyName, LaneHealth};
 use crate::shared::{SharedJobsOff, SharedJobsState, TrMinute};
 use crate::universe::Diff;
 
@@ -204,6 +205,8 @@ pub struct DaemonStatus {
     pub alerts: Vec<Alert>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared_jobs: Option<SharedJobsState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query_pool: Option<QueryReport>,
 }
 
 impl DaemonStatus {
@@ -229,7 +232,35 @@ impl DaemonStatus {
             observation_day: self.observation_day.as_ref().map(ObservationDay::to_wire),
             alerts: self.alerts.iter().map(Alert::to_wire).collect(),
             shared_jobs: self.shared_jobs.map(shared_jobs_to_wire),
+            query_pool: self.query_pool.as_ref().map(query_pool_to_wire),
         }
+    }
+}
+
+fn query_pool_to_wire(report: &QueryReport) -> CollectorQueryPool {
+    CollectorQueryPool {
+        state: match report.state {
+            QueryState::Starting => CollectorQueryState::Starting,
+            QueryState::Serving => CollectorQueryState::Serving,
+            QueryState::Restarting => CollectorQueryState::Restarting,
+            QueryState::Stopped => CollectorQueryState::Stopped,
+        },
+        restarts: report.restarts,
+        lanes: report
+            .lanes
+            .iter()
+            .map(|lane| CollectorLane {
+                name: lane.name.as_str().to_owned(),
+                health: match lane.health {
+                    LaneHealth::Open => CollectorLaneHealth::Open,
+                    LaneHealth::Cooling { until } => CollectorLaneHealth::Cooling { until },
+                    LaneHealth::Probing => CollectorLaneHealth::Probing,
+                    LaneHealth::NoToken => CollectorLaneHealth::NoToken,
+                    LaneHealth::Halted => CollectorLaneHealth::Halted,
+                },
+                in_flight: lane.in_flight,
+            })
+            .collect(),
     }
 }
 

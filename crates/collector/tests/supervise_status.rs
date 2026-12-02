@@ -958,18 +958,19 @@ fn collector_wire_replies_decode_losslessly_into_server_wire_types() {
     use collector::shared::TrMinute;
     use collector::supervise::{
         Alert, AlertKind, CoverageDay, CoverageState, DaemonStatus, DayBytes, DiskUsage, ErrorCode, Filesystem, KeyStatus, KeyUsage,
-        ObservationDay, ObservationVerdict, ReplyBody, RestProgress, Today,
+        ObservationDay, ObservationVerdict, QueryReport, QueryState, ReplyBody, RestProgress, Today,
     };
+    use collector::protocol::{LaneHealth, LaneLine};
     use collector::shared::{SharedJobsOff, SharedJobsState};
     use collector::universe::{Diff, Named, Renamed};
     use server::collector::wire::{
-        CollectorDayState, CollectorKeyRole, CollectorKeyState, CollectorKeyUsage, CollectorPhase, CollectorSharedJobs, CollectorSharedJobsOff, CollectorTrUsage, CollectorVerdict,
+        CollectorDayState, CollectorKeyRole, CollectorKeyState, CollectorKeyUsage, CollectorLane, CollectorLaneHealth, CollectorPhase, CollectorQueryPool, CollectorQueryState, CollectorSharedJobs, CollectorSharedJobsOff, CollectorTrUsage, CollectorVerdict,
         Line as ServerLine, Reply as ServerReply,
     };
 
     let status_reply = Reply::new(ReplyBody::Status {
         sent_at: "2026-11-18T09:05:00+09:00".to_owned(),
-        status: DaemonStatus {
+        status: Box::new(DaemonStatus {
             date: DATE,
             phase: DayPhase::Collecting,
             today: Today {
@@ -1046,7 +1047,15 @@ fn collector_wire_replies_decode_losslessly_into_server_wire_types() {
                 message: "공용 작업을 rest-01로 옮겼습니다".to_owned(),
             }],
             shared_jobs: Some(SharedJobsState::Off { reason: SharedJobsOff::NoFile }),
-        },
+            query_pool: Some(QueryReport {
+                state: QueryState::Serving,
+                restarts: 1,
+                lanes: vec![
+                    LaneLine { name: KeyName::parse("collect-01").unwrap(), health: LaneHealth::Open, in_flight: 2 },
+                    LaneLine { name: KeyName::parse("collect-02").unwrap(), health: LaneHealth::Cooling { until: 1_794_874_000 }, in_flight: 0 },
+                ],
+            }),
+        }),
     });
     let ServerLine::Reply(ServerReply::Status(decoded_status)) = ServerLine::parse(status_reply.to_line().as_bytes()) else {
         panic!("status 응답 해석 실패");
@@ -1080,6 +1089,17 @@ fn collector_wire_replies_decode_losslessly_into_server_wire_types() {
     assert_eq!(decoded_status.status.alerts[0].kind, "shared_job_moved");
     assert_eq!(decoded_status.status.shared_jobs, Some(CollectorSharedJobs::Off { reason: CollectorSharedJobsOff::NoFile }));
     assert!(status_reply.to_line().contains(r#""shared_jobs":{"state":"off","reason":"no_file"}"#), "{}", status_reply.to_line());
+    assert_eq!(
+        decoded_status.status.query_pool,
+        Some(CollectorQueryPool {
+            state: CollectorQueryState::Serving,
+            restarts: 1,
+            lanes: vec![
+                CollectorLane { name: "collect-01".to_owned(), health: CollectorLaneHealth::Open, in_flight: 2 },
+                CollectorLane { name: "collect-02".to_owned(), health: CollectorLaneHealth::Cooling { until: 1_794_874_000 }, in_flight: 0 },
+            ],
+        })
+    );
 
     let heartbeat = Reply::new(ReplyBody::Heartbeat {
         sent_at: "2026-11-18T09:05:05+09:00".to_owned(),

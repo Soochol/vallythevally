@@ -31,12 +31,18 @@ type Answer = (Value, Option<String>);
 #[derive(Clone, Default)]
 struct Chart {
     replies: Arc<Mutex<HashMap<(String, Request), Answer>>>,
+    rejected_once: Arc<Mutex<Vec<(String, Request)>>>,
     sent: Arc<Mutex<Vec<(String, Request)>>>,
 }
 
 impl Chart {
     fn reply(self, api: &str, base: &str, cont: Option<&str>, body: Value, next: Option<&str>) -> Self {
         self.replies.lock().unwrap().insert((api.into(), (base.into(), cont.map(Into::into))), (body, next.map(Into::into)));
+        self
+    }
+
+    fn reject_once(self, api: &str, base: &str, cont: Option<&str>) -> Self {
+        self.rejected_once.lock().unwrap().push((api.into(), (base.into(), cont.map(Into::into))));
         self
     }
 
@@ -59,6 +65,13 @@ impl Transport for Chart {
         let cont = req.cont.as_ref().map(|c| c.as_str().to_owned());
         let api = req.api_id.as_str().to_owned();
         self.sent.lock().unwrap().push((api.clone(), (base.clone(), cont.clone())));
+        let asked = (api.clone(), (base.clone(), cont.clone()));
+        let mut rejected_once = self.rejected_once.lock().unwrap();
+        if let Some(position) = rejected_once.iter().position(|rejected| *rejected == asked) {
+            rejected_once.remove(position);
+            return reply(json!({"return_code": 2, "return_msg": "입력 값 오류[1511:필수 입력 값에 값이 존재하지 않습니다]"}).to_string(), None);
+        }
+        drop(rejected_once);
         let Some((body, next)) = self.replies.lock().unwrap().get(&(api.clone(), (base.clone(), cont.clone()))).cloned() else {
             panic!("정하지 않은 조회: {api} base_dt={base} cont={cont:?}");
         };
@@ -183,6 +196,32 @@ async fn the_next_page_continues_the_same_base_date_and_ends_when_kiwoom_ends() 
     assert!(start_of(&third.bars[0]) < start_of(&third.bars[1]) && third.bars.windows(2).all(|w| start_of(&w[0]) < start_of(&w[1])));
     assert!(third.unadjusted_days.is_empty(), "{:?}", third.unadjusted_days);
     assert_eq!(chart.sent(DAILY_API).len(), 2, "일봉은 오늘 기준 한 번, 기준일 기준 한 번이면 된다");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_remembered_continuation_the_source_rejects_is_followed_again_from_the_base_date() {
+    let chart = jumping_chart()
+        .reply(
+            MINUTE_API,
+            "20260716",
+            Some("base-p2"),
+            minute_body(&[("20260622100000", 270_000, 271_000, 269_000, 270_500, 5), ("20260622090000", 269_000, 270_000, 268_000, 270_000, 6), ("20260619100000", 268_000, 269_000, 267_000, 268_500, 7)]),
+            None,
+        )
+        .reject_once(MINUTE_API, "20260716", Some("base-p2"));
+    let h = harness(&chart);
+
+    let first = h.bars.jump_page(minute_key(), day(2026, 7, 16), None, 100).await.unwrap();
+    let second = h.bars.jump_page(minute_key(), day(2026, 7, 16), first.next_before, 100).await.unwrap();
+    let third = h.bars.jump_page(minute_key(), day(2026, 7, 16), second.next_before, 100).await.unwrap();
+    let base = || "20260716".to_owned();
+    assert_eq!(
+        chart.sent(MINUTE_API),
+        vec![(base(), None), (base(), Some("base-p2".into())), (base(), None), (base(), Some("base-p2".into()))],
+        "이을 수 없는 연속조회 키는 버리고 기준일부터 다시 따라간다"
+    );
+    assert_eq!(third.bars.len(), 1 + 3);
+    assert_eq!(third.next_before, None);
 }
 
 fn two_day_chart(base_daily: Value, today_daily: Value) -> Chart {

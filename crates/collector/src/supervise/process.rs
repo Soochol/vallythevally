@@ -45,6 +45,10 @@ pub trait Launcher: Send + Sync + 'static {
     fn launch_shared(&self, _key: &KeyName, _launch: &SharedLaunch) -> io::Result<Spawned> {
         Err(io::Error::new(io::ErrorKind::Unsupported, "이 띄우개는 공용 자료 자식을 띄우지 않습니다"))
     }
+
+    fn launch_query(&self) -> io::Result<Spawned> {
+        Err(io::Error::new(io::ErrorKind::Unsupported, "이 띄우개는 조회 풀 자식을 띄우지 않습니다"))
+    }
 }
 
 pub struct TokioLauncher {
@@ -106,6 +110,12 @@ impl Launcher for TokioLauncher {
             command.arg("--total-per-second").arg(total.to_string());
         }
         self.spawn(key, command)
+    }
+
+    fn launch_query(&self) -> io::Result<Spawned> {
+        let mut command = OsCommand::new(&self.executable);
+        command.args(["query", "--child", "--data"]).arg(&self.data_dir);
+        self.spawn(&crate::query::pool_name(), command)
     }
 }
 
