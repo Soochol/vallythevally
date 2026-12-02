@@ -255,3 +255,17 @@ fn minute_strategies_compile_and_name_what_they_cannot_use_yet() {
     has(&minute("buy(when=close > open)\nrebalance(every=\"monthly\", hold=close > 0)"), Category::NotYet, "`rebalance`");
     has("strategy(\"a\", period=\"2m\")\nbuy(when=close > open)", Category::Invalid, "분봉 `\"1m\"`");
 }
+
+#[test]
+fn strategy_takes_a_kospi_or_kosdaq_benchmark_and_reads_it_back() {
+    let program = compiled("strategy(\"비교\", benchmark=\"kosdaq\")\nbuy(when=close > open)\n");
+    let Action::Strategy { benchmark, .. } = &program.actions[0].action else { panic!("strategy가 첫 줄") };
+    assert_eq!(*benchmark, Some(script::program::Benchmark::Kosdaq));
+    assert_eq!(script::summary::summarize(&program)[0].text, "「비교」 일봉 전략, 시작 자산 1억 원, 코스닥과 비교.");
+    let plain = compiled("strategy(\"비교\")\nbuy(when=close > open)\n");
+    let Action::Strategy { benchmark, .. } = &plain.actions[0].action else { panic!("strategy가 첫 줄") };
+    assert_eq!(*benchmark, None);
+    let error = only("strategy(\"비교\", benchmark=\"sp500\")\nbuy(when=close > open)\n");
+    assert_eq!(error.message, "`benchmark`는 `\"kospi\"`나 `\"kosdaq\"`입니다: `\"sp500\"`");
+    assert_eq!((error.span.start.line, error.span.start.col), (1, 26));
+}

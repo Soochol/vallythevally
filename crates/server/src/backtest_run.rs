@@ -150,6 +150,27 @@ pub struct BacktestResult {
     pub trades: Vec<BacktestTrade>,
     pub trade_count: u32,
     pub elapsed_ms: u32,
+    pub benchmark: Option<BacktestBenchmark>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BacktestBenchmark {
+    pub index: String,
+    pub name: String,
+    pub from_day: String,
+    pub equity: Vec<BacktestEquityPoint>,
+    pub total_return: f64,
+    pub cagr: Option<f64>,
+    pub excess_return: f64,
+    pub alpha: Option<f64>,
+    pub beta: Option<f64>,
+    pub correlation: Option<f64>,
+    pub tracking_error: Option<f64>,
+    pub information_ratio: Option<f64>,
+    pub up_capture: Option<f64>,
+    pub down_capture: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
@@ -542,7 +563,9 @@ pub fn compute(edition: &Edition, strategy: &Strategy, should_stop: &(dyn Fn() -
         Err(BacktestError::Stopped) => return Err(locked(&stop_reason).unwrap_or(Stop::Cancelled)),
         Err(_) => return Err(Stop::Cancelled),
     };
+    let benchmark = benchmark_of(&prepared, rules, &report.simulation);
     let mut result = result_of(edition.generation(), strategy, report, stock_count, &names, started.elapsed());
+    result.benchmark = benchmark;
     let ghost_drawdown = vec![0.0; ghost.equity.len()];
     result.ghost = thin(&ghost.dates, &ghost.equity, &ghost_drawdown);
     result.delisted = edition.delisted_count(&used);
@@ -603,7 +626,39 @@ fn result_of(generation: u64, strategy: &Strategy, report: backtest::Report, sto
         trades: shown,
         trade_count: trades.len() as u32,
         elapsed_ms: elapsed.as_millis().min(u128::from(u32::MAX)) as u32,
+        benchmark: None,
     }
+}
+
+fn benchmark_of(prepared: &crate::backtest_input::Prepared, rules: &backtest::Rules, simulation: &backtest::Simulation) -> Option<BacktestBenchmark> {
+    let first = *simulation.dates.first()?;
+    let index = rules.benchmark_index();
+    let code = match index {
+        script::program::Benchmark::Kospi => "001",
+        script::program::Benchmark::Kosdaq => "101",
+    };
+    let start = prepared.calendar.partition_point(|d| *d < first);
+    let closes = prepared.index_closes(code);
+    let closes = closes.get(start..start + simulation.dates.len())?;
+    let report = backtest::benchmark::benchmark(&simulation.equity, closes, rules.capital, backtest::metrics::years(&simulation.dates), rules.periods_per_year())?;
+    let drawdown = backtest::metrics::drawdown(&report.equity);
+    let m = report.metrics;
+    Some(BacktestBenchmark {
+        index: index.code().to_string(),
+        name: index.korean().to_string(),
+        from_day: simulation.dates[m.covered_from].to_string(),
+        equity: thin(&simulation.dates, &report.equity, &drawdown),
+        total_return: m.total_return,
+        cagr: m.cagr,
+        excess_return: m.excess_return,
+        alpha: m.alpha,
+        beta: m.beta,
+        correlation: m.correlation,
+        tracking_error: m.tracking_error,
+        information_ratio: m.information_ratio,
+        up_capture: m.up_capture,
+        down_capture: m.down_capture,
+    })
 }
 
 pub(crate) fn metrics_of(m: &backtest::Metrics) -> BacktestMetrics {
@@ -966,6 +1021,25 @@ pub(crate) mod tests {
         assert_eq!(week.program_net[week_of(days[3])], 100.0, "1/2~1/5 주에는 1/5 한 행");
         assert_eq!(week_of(days[4]), week_of(days[8]));
         assert_eq!(week.program_net[week_of(days[8])], 150.0, "1/8~1/12 주는 200 + (-50)");
+    }
+
+    #[test]
+    fn the_result_carries_the_chosen_index_as_a_benchmark_curve_from_its_first_stored_day() {
+        let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 60);
+        let (_dir, store) = market(3, &days);
+        let kospi: Vec<(KstDate, u64)> = days.iter().enumerate().skip(5).map(|(i, &d)| (d, 250_000 + i as u64 * 1_000)).collect();
+        store.write_index_days("001", &kospi).unwrap();
+        let edition = edition(&store);
+        let result = compute(&edition, &strategy_of("strategy(\"비교\", capital=1000000)\nbuy(when=close > open)\n"), &|| None).unwrap();
+        let benchmark = result.benchmark.expect("코스피 종가가 있으면 벤치마크를 싣는다");
+        assert_eq!((benchmark.index.as_str(), benchmark.name.as_str(), benchmark.from_day.as_str()), ("kospi", "코스피", days[5].to_string().as_str()));
+        assert_eq!(benchmark.equity.len(), result.equity.len());
+        assert_eq!(benchmark.equity[0].equity, 1_000_000.0);
+        let last = 2_500.0 + 59.0 * 10.0;
+        assert!((benchmark.total_return - (last / 2_550.0 - 1.0)).abs() < 1e-12);
+        assert!((benchmark.excess_return - (result.metrics.total_return - benchmark.total_return)).abs() < 1e-12);
+        let kosdaq = compute(&edition, &strategy_of("universe(markets=\"kosdaq\")\nbuy(when=close > open)\n"), &|| None).unwrap();
+        assert!(kosdaq.benchmark.is_none(), "코스닥 종가가 없으면 싣지 않는다");
     }
 
     #[test]

@@ -158,6 +158,10 @@ pub(crate) fn visible(base_cells: &[u32], base_last: &[KstDate], higher_cells: &
 }
 
 impl Prepared<'_> {
+    pub(crate) fn index_closes(&self, index_code: &str) -> Vec<f64> {
+        self.base_last.iter().map(|&day| self.edition.index_close(index_code, day).unwrap_or(f64::NAN)).collect()
+    }
+
     pub(crate) fn days(&self, stock: usize) -> &[u32] {
         self.bars.cells(self.bars.range(stock))
     }

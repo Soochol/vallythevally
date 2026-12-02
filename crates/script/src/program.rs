@@ -105,9 +105,33 @@ impl Every {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Benchmark {
+    Kospi,
+    Kosdaq,
+}
+
+impl Benchmark {
+    pub const ALL: [Benchmark; 2] = [Benchmark::Kospi, Benchmark::Kosdaq];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Benchmark::Kospi => "kospi",
+            Benchmark::Kosdaq => "kosdaq",
+        }
+    }
+
+    pub fn korean(self) -> &'static str {
+        match self {
+            Benchmark::Kospi => "코스피",
+            Benchmark::Kosdaq => "코스닥",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
-    Strategy { name: String, period: Period, start: Option<String>, end: Option<String>, capital: ExprId },
+    Strategy { name: String, period: Period, start: Option<String>, end: Option<String>, capital: ExprId, benchmark: Option<Benchmark> },
     Buy { when: ExprId, rank: Option<ExprId>, max_positions: ExprId, size: Sizing },
     Sell { when: ExprId, label: Option<String> },
     StopLoss { pct: ExprId },

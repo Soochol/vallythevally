@@ -6,7 +6,7 @@ import { checksOf, clampSplit, DEFAULT_LAYOUT, editorTabAfter, isModeToggle, par
 const METRICS: BacktestResult["metrics"] = { startEquity: 1_000, endEquity: 1_200, totalReturn: 0.2, cagr: 0.1, maxDrawdown: 0.2, sharpe: 1, sortino: null, trades: 100, openTrades: 2, winRate: 0.5, payoffRatio: 1.2, profitFactor: 1.3, averageBarsHeld: 5.25, calmar: 0.5, volatility: 0.18, exposure: 0.42, turnover: 3.25, positions: 80, positionWinRate: 0.4, expectancy: 1_234.6, averageReturn: 0.012, sqn: 1.5, averageWin: 9_000, averageLoss: 4_000, bestTrade: 0.35, worstTrade: -0.12, maxConsecutiveLosses: 5, longestDrawdownBars: 40, recoveryBars: null, monthlyWinRate: 0.55 };
 
 function result(overrides: Partial<BacktestResult> = {}): BacktestResult {
-  return { generation: 1, name: "", period: "1D", firstDay: null, lastDay: null, stocks: 1, survivorsOnly: false, delisted: 0, badges: [], params: [], metrics: METRICS, equity: [{ date: "2024-01-02", equity: 1_000, drawdown: 0 }, { date: "2024-01-03", equity: 1_200, drawdown: 0 }], ghost: [{ date: "2024-01-02", equity: 1_000, drawdown: 0 }, { date: "2024-01-03", equity: 1_250, drawdown: 0 }], monthly: [], trades: [], tradeCount: 0, elapsedMs: 0, ...overrides };
+  return { generation: 1, name: "", period: "1D", firstDay: null, lastDay: null, stocks: 1, survivorsOnly: false, delisted: 0, badges: [], params: [], metrics: METRICS, equity: [{ date: "2024-01-02", equity: 1_000, drawdown: 0 }, { date: "2024-01-03", equity: 1_200, drawdown: 0 }], ghost: [{ date: "2024-01-02", equity: 1_000, drawdown: 0 }, { date: "2024-01-03", equity: 1_250, drawdown: 0 }], monthly: [], trades: [], tradeCount: 0, elapsedMs: 0, benchmark: null, ...overrides };
 }
 
 test("저장된 배치는 모드와 코드 열 비율을 되살리고 깨진 값은 기본값·범위 안으로 돌린다", () => {
@@ -47,6 +47,10 @@ test("신뢰도 점검은 생존 편향·계열 배지·거래 수·환상 차�
   expect(checks[2]!.text).toBe("닫힌 거래가 12건뿐이라 지표가 우연일 수 있습니다.");
   expect(checks[3]!.text).toBe("비용·체결 제약이 수익의 5.0%p를 가져갑니다.");
   expect(checksOf(result({ ghost: [] })).map((check) => [check.key, check.tone])).toEqual([["survivors", "ok"], ["trades", "ok"]]);
+  const benchmark = { index: "kospi", name: "코스피", fromDay: "2024-01-03", equity: [], totalReturn: 0, cagr: null, excessReturn: 0, alpha: null, beta: null, correlation: null, trackingError: null, informationRatio: null, upCapture: null, downCapture: null };
+  const late = checksOf(result({ ghost: [], firstDay: "2024-01-02", benchmark }));
+  expect(late.at(-1)).toEqual({ key: "benchmark", tone: "info", title: "벤치마크 코스피", text: "코스피 종가는 2024-01-03부터 있어 그 전은 시작값으로 두고 비교했습니다." });
+  expect(checksOf(result({ ghost: [], firstDay: "2024-01-03", benchmark })).map((check) => check.key)).toEqual(["survivors", "trades"]);
 });
 
 test("KPI 띠는 8칸이고 승률·거래 수는 포지션 기준, 샤프는 무위험 0%를 밝힌다", () => {

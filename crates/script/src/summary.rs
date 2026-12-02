@@ -1,7 +1,7 @@
 use crate::ast::{BinaryOp, CompareOp};
 use crate::builtins::{Builtin, SeriesField};
 use crate::graph::{ExprId, Graph, Node, number_text};
-use crate::program::{Action, Period, Program, Sizing};
+use crate::program::{Action, Benchmark, Period, Program, Sizing};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SummaryLine {
@@ -218,7 +218,7 @@ pub fn summarize(program: &Program) -> Vec<SummaryLine> {
     for at in &program.actions {
         let line = at.span.start.line;
         let text = match &at.action {
-            Action::Strategy { name, period, start, end, capital } => {
+            Action::Strategy { name, period, start, end, capital, benchmark } => {
                 let range = match (start, end) {
                     (Some(s), Some(e)) => format!(", {s} ~ {e}"),
                     (Some(s), None) => format!(", {s}부터"),
@@ -226,7 +226,12 @@ pub fn summarize(program: &Program) -> Vec<SummaryLine> {
                     (None, None) => String::new(),
                 };
                 let capital = phrases.graph.constant(*capital).map_or_else(|| "?".into(), won);
-                format!("「{name}」 {} 전략{range}, 시작 자산 {capital}.", period_name(*period))
+                let compared = match benchmark {
+                    None => "",
+                    Some(Benchmark::Kospi) => ", 코스피와 비교",
+                    Some(Benchmark::Kosdaq) => ", 코스닥과 비교",
+                };
+                format!("「{name}」 {} 전략{range}, 시작 자산 {capital}{compared}.", period_name(*period))
             }
             Action::Buy { when, rank, max_positions, size } => {
                 let size = match size {

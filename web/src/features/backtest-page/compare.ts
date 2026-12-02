@@ -157,12 +157,12 @@ export function metricRows(a: BacktestMetrics, b: BacktestMetrics): Row[] {
 }
 
 interface SheetRow {
-  key: MetricKey;
+  key: string;
   label: string;
   value: string;
 }
 
-interface SheetGroup {
+export interface SheetGroup {
   key: string;
   label: string;
   rows: SheetRow[];

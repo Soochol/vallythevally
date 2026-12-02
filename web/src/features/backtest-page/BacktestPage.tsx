@@ -14,6 +14,8 @@ import { SpeechPanel } from "./SpeechPanel";
 import { StrategyDrawer } from "./StrategyDrawer";
 import { SweepPanel } from "./SweepPanel";
 import { alignEquity, kpis, metricRows, type Pinned } from "./compare";
+import { versus } from "./benchmark";
+import type { BacktestBenchmark } from "../../api/generated/BacktestBenchmark";
 import { nameOf } from "./drawer";
 import { useBacktestRun } from "./useBacktestRun";
 import { MinutePanel } from "./minute/MinutePanel";
@@ -298,6 +300,21 @@ function Kpis({ result }: { result: BacktestResult }) {
   );
 }
 
+function Versus({ benchmark, stale }: { benchmark: BacktestBenchmark; stale: boolean }) {
+  return (
+    <dl className="bt-versus" aria-label="벤치마크 대비" data-stale={stale ? "" : undefined}>
+      {versus(benchmark).map((item) => (
+        <div key={item.key} data-versus={item.key}>
+          <dt>{item.label}</dt>
+          <dd className="bt-num" data-dir={item.dir}>
+            {item.text}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 const CHART_W = 1000;
 const EQUITY_H = 220;
 const DRAWDOWN_H = 90;
@@ -334,13 +351,17 @@ function EquityChart({ result, pinned }: { result: BacktestResult; pinned: Pinne
   const dates = aligned ? aligned.dates : points.map((p) => p.date);
   const ghostValues = dates.map((d) => ghostByDate.get(d) ?? null);
   const ghostKnown = ghostValues.filter((v): v is number => v !== null);
-  const lowest = Math.min(lo, ...ghostKnown);
-  const highest = Math.max(hi, ...ghostKnown);
+  const benchByDate = new Map((result.benchmark?.equity ?? []).map((p) => [p.date, (p.equity / start) * 100]));
+  const benchValues = dates.map((d) => benchByDate.get(d) ?? null);
+  const benchKnown = benchValues.filter((v): v is number => v !== null);
+  const lowest = Math.min(lo, ...ghostKnown, ...benchKnown);
+  const highest = Math.max(hi, ...ghostKnown, ...benchKnown);
   const fullSpan = highest - lowest || span;
   const yy = (v: number) => EQUITY_H - ((v - lowest) / fullSpan) * EQUITY_H;
   const lines = polyline(values, x, yy);
   const pinLines = polyline(pinValues, x, yy);
   const ghostLines = polyline(ghostValues, x, yy);
+  const benchLines = polyline(benchValues, x, yy);
   const illusion = illusionGap(result);
   const dx = (i: number) => (i / (points.length - 1)) * CHART_W;
   const deepest = Math.max(...points.map((p) => p.drawdown), 0.0001);
@@ -356,6 +377,7 @@ function EquityChart({ result, pinned }: { result: BacktestResult; pinned: Pinne
           <span data-line="b">{pinned ? "B 지금" : "수익곡선"}</span>
           {pinned && <span data-line="a">A {pinned.name}</span>}
           {ghostLines.length > 0 && <span data-line="ghost">환상 곡선</span>}
+          {benchLines.length > 0 && result.benchmark && <span data-line="bench">{result.benchmark.name}</span>}
         </span>
         <span className="bt-num">
           {first} ~ {last}
@@ -365,6 +387,9 @@ function EquityChart({ result, pinned }: { result: BacktestResult; pinned: Pinne
         <line x1="0" x2={CHART_W} y1={base} y2={base} className="bt-baseline" />
         {ghostLines.map((line, i) => (
           <polyline key={`g${i}`} points={line} className="bt-equity-ghost" vectorEffect="non-scaling-stroke" />
+        ))}
+        {benchLines.map((line, i) => (
+          <polyline key={`m${i}`} points={line} className="bt-equity-bench" vectorEffect="non-scaling-stroke" />
         ))}
         {pinLines.map((line, i) => (
           <polyline key={`a${i}`} points={line} className="bt-equity-pin" vectorEffect="non-scaling-stroke" />
@@ -625,6 +650,7 @@ export function BacktestPage() {
                     </div>
                   </div>
                 )}
+                {result?.benchmark && <Versus benchmark={result.benchmark} stale={stale} />}
                 <ParamStrip located={run.located} current={current} onSet={(id, value) => run.located && edit(setParamValue(run.located, id, value))} />
               </div>
               <div className="bt-result-body">
@@ -650,7 +676,7 @@ export function BacktestPage() {
                     {result ? <TradesTab result={result} minute={minute} source={run.resultSource} selected={selected} onSelect={select} /> : <Waiting minute={minute} />}
                   </TabPanel>
                   <TabPanel idPrefix="bt-result" id="analysis" active={resultTab === "analysis"}>
-                    {result ? <MetricSheet metrics={result.metrics} /> : <Waiting minute={minute} />}
+                    {result ? <MetricSheet result={result} /> : <Waiting minute={minute} />}
                   </TabPanel>
                   <TabPanel idPrefix="bt-result" id="tuning" active={resultTab === "tuning"}>
                     {plan && (

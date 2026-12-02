@@ -183,7 +183,7 @@ plot(sma(close, 60), "60일선")
 
 | 함수 | 뜻 | 횟수 | PR |
 |---|---|---|---|
-| `strategy(name, period="1D", start=, end=, capital=1e8)` | 이름, 봉 주기, 기간(`"YYYY-MM-DD"`, `end`는 그날 장중 봉까지), 시작 자산. 봉 주기는 `"1D"`·`"1W"`·`"1M"`·`"1Q"`·`"1Y"`와 분봉 `"1m"`·`"3m"`·`"5m"`·`"10m"`·`"15m"`·`"30m"`·`"60m"`(PR 17). 분봉 전략은 서버가 아니라 브라우저 실행기가 고른 종목의 분봉으로 돌리며, 아직 `tf`·`rank_top`·`rank_pct`·`universe`·`rebalance`·시장 계열을 쓸 수 없다 | 한 번, 맨 앞 | 3 |
+| `strategy(name, period="1D", start=, end=, capital=1e8, benchmark=)` | 이름, 봉 주기, 기간(`"YYYY-MM-DD"`, `end`는 그날 장중 봉까지), 시작 자산, 비교할 지수. `benchmark`는 `"kospi"`나 `"kosdaq"`이고, 안 쓰면 `universe(markets="kosdaq")`일 때 코스닥, 그 밖에는 코스피와 비교한다. 분봉 전략은 아직 벤치마크를 내지 않는다. 봉 주기는 `"1D"`·`"1W"`·`"1M"`·`"1Q"`·`"1Y"`와 분봉 `"1m"`·`"3m"`·`"5m"`·`"10m"`·`"15m"`·`"30m"`·`"60m"`(PR 17). 분봉 전략은 서버가 아니라 브라우저 실행기가 고른 종목의 분봉으로 돌리며, 아직 `tf`·`rank_top`·`rank_pct`·`universe`·`rebalance`·시장 계열을 쓸 수 없다 | 한 번, 맨 앞 | 3 |
 | `buy(when=, rank=, max_positions=10, size=size_equal())` | 진입. `when`이 참인 봉 종가에 신호, 다음 봉 시가에 체결. 빈자리보다 후보가 많으면 `rank` 큰 순, 같으면 종목코드 순 | 한 번 | 3 |
 | `sell(when=, label=)` | 조건 청산. 다음 봉 시가 | 여러 번 | 3 |
 | `stop_loss(pct)` | 평균 단가 대비 `pct`% 하락에 봉 안 청산 | 한 번 | 3 |

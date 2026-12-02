@@ -35,6 +35,7 @@
 | `trades` | `BacktestTrade[]`: 최근 거래 500건(늦은 진입 순). `code`, `name`, `entryDate`, `entryPrice`, `quantity`, `exitDate`, `exitPrice`, `profit`, `returnPct`, `reason`(`signal`·`stop_loss`·`take_profit`·`trailing_stop`·`time_stop`, 미청산이면 `null`), `label`(`sell(label=)`), `barsHeld` |
 | `tradeCount` | 전체 거래 수 |
 | `elapsedMs` | 계산에 걸린 시간 |
+| `benchmark` | `BacktestBenchmark` 또는 `null`(지수 종가가 하나도 없거나 분봉 전략). `index`(`"kospi"`·`"kosdaq"`), `name`, `fromDay`(종가가 처음 있는 날, 그 전은 시작값으로 둔다), `equity`(수익곡선과 같은 날짜에 시작 자산으로 맞춘 지수 곡선), `totalReturn`, `cagr`, `excessReturn`(전략 총수익률 − 지수 총수익률), `alpha`(연, 무위험 0), `beta`, `correlation`, `trackingError`(연), `informationRatio`(연), `upCapture`·`downCapture`(지수가 오른·내린 봉의 전략 수익률 합 ÷ 지수 수익률 합). 봉 수익률은 두 봉 모두 지수 종가가 있는 곳만 쓴다 |
 
 ## 실행
 
