@@ -4,8 +4,13 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
+use domain::KstTime;
+
 use super::api::SOCKET_FILE_NAME;
+use super::journal::kst_stamp;
+use super::query::QueryReport;
 use super::status::{DaemonStatus, ObservationVerdict};
+use crate::protocol::LaneHealth;
 use super::wire::{API_VERSION, MAX_REPLY_BYTES, Reply, ReplyBody, Request, RequestKind};
 use crate::args::{ArgSpec, Arguments};
 use crate::collect::config::{Variables, default_state_folder, process_variables};
@@ -155,10 +160,32 @@ pub fn render(sent_at: &str, status: &DaemonStatus) -> String {
         })
         .collect();
     text += &table(&["키", "해시", "역할", "상태", "종목", "초당", "REST", "등록실패", "재시작"], &keys);
+    if let Some(pool) = &status.query_pool {
+        text += &render_query_pool(pool);
+    }
     if !status.alerts.is_empty() {
         text += "\n경보\n";
         let alerts: Vec<Vec<String>> = status.alerts.iter().map(|alert| vec![alert.at.clone(), alert.message.clone()]).collect();
         text += &table(&["시각", "내용"], &alerts);
+    }
+    text
+}
+
+fn lane_health_label(health: LaneHealth) -> String {
+    match health {
+        LaneHealth::Open => "열림".to_owned(),
+        LaneHealth::Cooling { until } => format!("쉼(~{})", kst_stamp(KstTime::from_unix(until))),
+        LaneHealth::Probing => "확인 중".to_owned(),
+        LaneHealth::NoToken => "토큰 없음".to_owned(),
+        LaneHealth::Halted => "정지".to_owned(),
+    }
+}
+
+fn render_query_pool(pool: &QueryReport) -> String {
+    let mut text = format!("\n조회 풀 · {} · 재시작 {}\n", pool.state.label(), pool.restarts);
+    let lanes: Vec<Vec<String>> = pool.lanes.iter().map(|lane| vec![lane.name.to_string(), lane_health_label(lane.health), lane.in_flight.to_string()]).collect();
+    if !lanes.is_empty() {
+        text += &table(&["차선", "상태", "진행 중"], &lanes);
     }
     text
 }
@@ -197,5 +224,28 @@ mod tests {
         let key_line = text.lines().find(|line| line.starts_with("collect-01")).unwrap();
         assert!(key_line.contains("1a2b3c4d") && key_line.contains("받는 중") && key_line.contains("10.0"), "{key_line}");
         assert!(text.contains("경보") && text.contains("인계했습니다"), "{text}");
+        assert!(!text.contains("조회 풀"), "조회 풀이 꺼져 있으면 보이지 않는다: {text}");
+    }
+
+    #[test]
+    fn the_table_lists_query_pool_lanes_with_their_health() {
+        use crate::protocol::LaneLine;
+        use crate::supervise::query::QueryState;
+        let lane = |name: &str, health, in_flight| LaneLine { name: KeyName::parse(name).unwrap(), health, in_flight };
+        let status = DaemonStatus {
+            date: 20261202,
+            query_pool: Some(QueryReport {
+                state: QueryState::Serving,
+                restarts: 2,
+                lanes: vec![lane("collect-01", LaneHealth::Open, 3), lane("collect-02", LaneHealth::Cooling { until: 1_796_173_200 }, 0), lane("collect-03", LaneHealth::NoToken, 0)],
+            }),
+            ..DaemonStatus::default()
+        };
+        let text = render("2026-12-02T10:00:00+09:00", &status);
+        assert!(text.contains("조회 풀 · 받는 중 · 재시작 2"), "{text}");
+        let line = |name: &str| text.lines().find(|line| line.starts_with(name)).unwrap().to_owned();
+        assert!(line("collect-01").contains("열림") && line("collect-01").contains('3'), "{text}");
+        assert!(line("collect-02").contains("쉼(~2026-12-02T10:00:00+09:00)"), "{text}");
+        assert!(line("collect-03").contains("토큰 없음"), "{text}");
     }
 }

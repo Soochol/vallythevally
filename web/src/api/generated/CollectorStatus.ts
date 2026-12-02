@@ -3,8 +3,9 @@ import type { CollectorAlert } from "./CollectorAlert";
 import type { CollectorKey } from "./CollectorKey";
 import type { CollectorObservationDay } from "./CollectorObservationDay";
 import type { CollectorPhase } from "./CollectorPhase";
+import type { CollectorQueryPool } from "./CollectorQueryPool";
 import type { CollectorSharedJobs } from "./CollectorSharedJobs";
 import type { CollectorToday } from "./CollectorToday";
 import type { CollectorUniverseChanges } from "./CollectorUniverseChanges";
 
-export type CollectorStatus = { date: number, phase: CollectorPhase, today: CollectorToday, keys: Array<CollectorKey>, universe_changes: CollectorUniverseChanges | null, observation_day: CollectorObservationDay | null, alerts: Array<CollectorAlert>, shared_jobs?: CollectorSharedJobs, };
+export type CollectorStatus = { date: number, phase: CollectorPhase, today: CollectorToday, keys: Array<CollectorKey>, universe_changes: CollectorUniverseChanges | null, observation_day: CollectorObservationDay | null, alerts: Array<CollectorAlert>, shared_jobs?: CollectorSharedJobs, query_pool?: CollectorQueryPool, };

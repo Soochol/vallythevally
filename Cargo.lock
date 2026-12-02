@@ -755,6 +755,7 @@ dependencies = [
  "http-body-util",
  "parquet",
  "reqwest",
+ "rest-pool",
  "rustix",
  "serde",
  "serde_json",

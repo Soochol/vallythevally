@@ -11,6 +11,7 @@ pub mod parse;
 pub mod plan;
 pub mod probe_tr;
 pub mod protocol;
+pub mod query;
 pub mod quotes;
 pub mod raw_read;
 pub mod raw_write;

@@ -144,7 +144,7 @@ pub async fn run_shared(parts: SharedParts) {
                         running.tasks.push(tokio::spawn(JobTask { assigned: job, day, broker, rest: rest.clone(), kis_rest: kis_rest.clone(), key: key.clone(), shared_dir: shared_dir.clone(), clock: clock.clone(), stats }.run()));
                     }
                 }
-                Some(Ok(Command::Register(_) | Command::Unregister(_))) => tracing::warn!(%key, "공용 자료 자식은 등록 명령을 받지 않습니다"),
+                Some(Ok(Command::Register(_) | Command::Unregister(_) | Command::Lanes { .. })) => tracing::warn!(%key, "공용 자료 자식은 등록·차선 명령을 받지 않습니다"),
             },
             _ = heartbeat.tick() => {
                 let halted = match broker {

@@ -13,7 +13,7 @@ use domain::{BarSource, Bucket, ConfirmedBar, Feed, KstDate, KstTime, Ohlcv, Per
 
 use crate::clock::Clock;
 use crate::jump_bars::{JumpPage, JumpTable};
-use crate::api::ApiErrorCode;
+use crate::api::{ApiErrorCode, ApiErrorReason};
 use crate::kiwoom::rest::KiwoomError;
 use crate::market_source::{Cursor, MarketFeature, MarketSource, MergeScope, PeriodBar, Priority, SourceError, SourceFailure};
 use crate::symbols::{Directory, NotReady, SymbolDirectory};
@@ -61,6 +61,16 @@ impl From<SourceError> for BarError {
             SourceError::Failed(failure) if failure.code == ApiErrorCode::UnknownSymbol => BarError::UnknownSymbol,
             SourceError::Failed(failure) => BarError::Source(failure),
         }
+    }
+}
+
+pub(crate) fn unless_cursor_lost(key: SeriesKey, fetched: Result<Fetched, BarError>) -> Result<Option<Fetched>, BarError> {
+    match fetched {
+        Err(BarError::Source(failure)) if failure.reason == ApiErrorReason::InvalidRequest => {
+            tracing::info!(symbol = %key.feed.symbol().as_wire(), venue = ?key.feed.venue(), period = key.period.as_wire(), "기억한 연속조회 키를 이을 수 없어 처음부터 다시 따라갑니다");
+            Ok(None)
+        }
+        other => other.map(Some),
     }
 }
 
@@ -472,8 +482,9 @@ impl BarService {
     /// 가장 이른 봉보다 과거를 적어도 한 페이지 더 받는다(§6.3 과거로 늘리기).
     async fn extend_older(&self, key: SeriesKey, s: &mut Series, prio: Priority) -> Result<(), BarError> {
         let now = self.clock.now();
-        if let Some(c) = s.cont.clone().filter(|c| now.unix() - c.received_at.unix() < CONT_FRESH_SECS) {
-            let page = self.fetch(key, c.base, Some(&c), prio).await?;
+        if let Some(c) = s.cont.clone().filter(|c| now.unix() - c.received_at.unix() < CONT_FRESH_SECS)
+            && let Some(page) = unless_cursor_lost(key, self.fetch(key, c.base, Some(&c), prio).await)?
+        {
             if page.rows.is_empty() {
                 tracing::warn!(symbol = %key.feed.symbol().as_wire(), venue = ?key.feed.venue(), period = key.period.as_wire(), "연속조회가 빈 페이지를 반환해 과거 조회를 마칩니다");
                 s.reached_origin = true;
@@ -505,6 +516,7 @@ impl BarService {
             (Feed::Index(_), Some(oldest)) if key.period.is_intraday() => oldest.bucket.start().kst_date(),
             _ => s.today,
         };
+        s.cont = None;
         self.follow_from(key, s, start, prio).await
     }
 
@@ -798,19 +810,24 @@ mod tests {
         day: FakeChart,
         week: FakeChart,
         month: FakeChart,
+        rejected_once: Option<&'static str>,
     }
 
     impl Default for Charts {
         fn default() -> Self {
-            Charts { minute: FakeChart::minutes(3000), day: FakeChart::daily(2000), week: FakeChart::weekly(1000), month: FakeChart::monthly(800) }
+            Charts { minute: FakeChart::minutes(3000), day: FakeChart::daily(2000), week: FakeChart::weekly(1000), month: FakeChart::monthly(800), rejected_once: None }
         }
     }
 
     fn harness(now: KstTime, latency: Duration, charts: Charts) -> Harness {
         let tokens = AtomicUsize::new(0);
+        let rejected = std::sync::atomic::AtomicBool::new(false);
         let fake = Arc::new(FakeTransport::new(latency, move |s| {
             if s.api_id == ApiId::Au10001 {
                 return token(tokens.fetch_add(1, Ordering::SeqCst) + 1);
+            }
+            if charts.rejected_once.is_some() && s.cont.as_deref() == charts.rejected_once && !rejected.swap(true, Ordering::SeqCst) {
+                return ok(json!({"return_code": 2, "return_msg": "입력 값 오류[1511:필수 입력 값에 값이 존재하지 않습니다]"}), None);
             }
             if s.body.contains(EMPTY_ROW) {
                 return ok(json!({array_of(s.api_id.market().unwrap()): [{"dt": "", "cntr_tm": "", "cur_prc": ""}], "return_code": 0}), None);
@@ -906,6 +923,17 @@ mod tests {
         assert_eq!(calls[1].cont.as_deref(), Some("P600"), "기억한 연속조회 키로 이어 받는다");
         let all = [older.bars.clone(), latest.bars.clone()].concat();
         assert_contiguous_asc(&all);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_remembered_continuation_the_source_rejects_is_dropped_and_followed_again_from_today() {
+        let h = harness(monday_night(), Duration::ZERO, Charts { rejected_once: Some("P600"), ..Charts::default() });
+        let k = key(SAMSUNG, Period::Day);
+        let latest = h.bars.page(k, None, 600).await.unwrap();
+        let older = h.bars.page(k, latest.next_before, 100).await.unwrap();
+        assert_eq!(older.bars.len(), 100);
+        let conts: Vec<_> = h.chart_calls().iter().map(|s| s.cont.clone()).collect();
+        assert_eq!(conts, [None, Some("P600".to_string()), None, Some("P600".to_string())]);
     }
 
     #[tokio::test(start_paused = true)]

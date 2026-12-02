@@ -517,7 +517,7 @@ impl SharedSupervisor {
                     self.stop_key(index, reason);
                 }
             }
-            Event::Registered { .. } | Event::Unregistered { .. } | Event::Live | Event::Down { .. } | Event::MarketOpen { .. } => {}
+            Event::Registered { .. } | Event::Unregistered { .. } | Event::Live | Event::Down { .. } | Event::MarketOpen { .. } | Event::Lanes { .. } => {}
         }
     }
 

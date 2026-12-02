@@ -56,6 +56,14 @@ fn refusal(admissions: &[Admission]) -> PoolError {
     PoolError::NoToken
 }
 
+fn continuation_refusal(admission: Admission) -> PoolError {
+    match admission {
+        Admission::Room | Admission::Full => PoolError::Busy,
+        Admission::Cooling { until } => PoolError::Cooling { until },
+        Admission::NoToken | Admission::Halted => PoolError::LaneLost,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LaneReport {
     pub name: String,
@@ -95,8 +103,8 @@ impl Drop for Reservation<'_> {
 enum Sent<T> {
     Answered(Pooled<T>),
     Refused(KiwoomError),
-    LaneClosed,
-    Failed(KiwoomError),
+    LaneClosed(Admission),
+    Failed(KiwoomError, Admission),
 }
 
 impl RestPool {
@@ -134,18 +142,19 @@ impl RestPool {
         let _ = halted.wait_for(|halted| *halted).await;
     }
 
-    fn update_breaker(&self, index: usize, change: impl FnOnce(&mut Breaker)) {
+    fn update_breaker(&self, index: usize, now: KstTime, change: impl FnOnce(&mut Breaker)) -> Admission {
         let mut lanes = self.lock();
         change(&mut lanes.states[index].breaker);
-        let all_halted = !lanes.states.is_empty() && lanes.states.iter().all(|state| state.breaker.health_at(self.clock.now()) == Health::Halted);
+        let all_halted = !lanes.states.is_empty() && lanes.states.iter().all(|state| state.breaker.health_at(now) == Health::Halted);
         self.halted.send_if_modified(|halted| std::mem::replace(halted, all_halted) != all_halted);
+        lanes.states[index].breaker.admission(now, 0, usize::MAX)
     }
 
     pub fn refresh_tokens(&self) {
         let now = self.clock.now();
         for (index, lane) in self.lanes.iter().enumerate() {
             if let Some(present) = lane.refresh(now) {
-                self.update_breaker(index, |breaker| breaker.token_present(present));
+                self.update_breaker(index, now, |breaker| breaker.token_present(present));
             }
         }
     }
@@ -185,15 +194,17 @@ impl RestPool {
         Ok(Reservation { pool: self, index })
     }
 
-    fn reserve_lane(&self, lane: LaneId) -> Option<Reservation<'_>> {
+    fn reserve_lane(&self, lane: LaneId) -> Result<Reservation<'_>, PoolError> {
         let now = self.clock.now();
         let mut lanes = self.lock();
-        let state = lanes.states.get_mut(lane.0)?;
-        if state.breaker.admission(now, state.in_flight, usize::MAX) != Admission::Room {
-            return None;
+        let state = lanes.states.get_mut(lane.0).ok_or(PoolError::LaneLost)?;
+        match state.breaker.admission(now, state.in_flight, usize::MAX) {
+            Admission::Room => {
+                state.in_flight += 1;
+                Ok(Reservation { pool: self, index: lane.0 })
+            }
+            closed => Err(continuation_refusal(closed)),
         }
-        state.in_flight += 1;
-        Some(Reservation { pool: self, index: lane.0 })
     }
 
     async fn send<R: MarketRequest>(&self, reservation: Reservation<'_>, req: &R, cont: Option<&ContKey>, priority: Priority, scope: MergeScope) -> Sent<Page<R::Response>> {
@@ -201,13 +212,13 @@ impl RestPool {
         let result = lane.rest.call(req, cont, priority, scope).await;
         let outcome = Outcome::of(result.as_ref().map(|_| ()));
         let now = self.clock.now();
-        self.update_breaker(reservation.index, |breaker| breaker.record(outcome, now));
+        let after = self.update_breaker(reservation.index, now, |breaker| breaker.record(outcome, now));
         let id = LaneId(reservation.index);
         drop(reservation);
         match result {
             Ok(value) => Sent::Answered(Pooled { lane: id, value }),
-            Err(_) if matches!(outcome, Outcome::TokenLost | Outcome::Halted | Outcome::Gated { .. }) => Sent::LaneClosed,
-            Err(error) if outcome.worth_another_lane() => Sent::Failed(error),
+            Err(_) if matches!(outcome, Outcome::TokenLost | Outcome::Halted | Outcome::Gated { .. }) => Sent::LaneClosed(after),
+            Err(error) if outcome.worth_another_lane() => Sent::Failed(error, after),
             Err(error) => Sent::Refused(error),
         }
     }
@@ -218,24 +229,25 @@ impl RestPool {
         let shared = match self.send(first, req, None, priority, scope).await {
             Sent::Answered(page) => return Ok(page),
             Sent::Refused(error) => return Err(PoolError::Kiwoom(error)),
-            Sent::LaneClosed => None,
-            Sent::Failed(error) => Some(error),
+            Sent::LaneClosed(_) => None,
+            Sent::Failed(error, _) => Some(error),
         };
         let Ok(second) = self.reserve(Some(tried)) else { return Err(self.unresolved(shared)) };
         match self.send(second, req, None, priority, scope).await {
             Sent::Answered(page) => Ok(page),
             Sent::Refused(error) => Err(PoolError::Kiwoom(error)),
-            Sent::LaneClosed => Err(self.unresolved(shared)),
-            Sent::Failed(error) => Err(self.unresolved(Some(error))),
+            Sent::LaneClosed(_) => Err(self.unresolved(shared)),
+            Sent::Failed(error, _) => Err(self.unresolved(Some(error))),
         }
     }
 
     pub async fn call_on<R: MarketRequest>(&self, lane: LaneId, req: &R, cont: &ContKey, priority: Priority, scope: MergeScope) -> Result<Pooled<Page<R::Response>>, PoolError> {
-        let reservation = self.reserve_lane(lane).ok_or(PoolError::LaneLost)?;
+        let reservation = self.reserve_lane(lane)?;
         match self.send(reservation, req, Some(cont), priority, scope).await {
             Sent::Answered(page) => Ok(page),
             Sent::Refused(error) => Err(PoolError::Kiwoom(error)),
-            Sent::LaneClosed | Sent::Failed(_) => Err(PoolError::LaneLost),
+            Sent::Failed(error, Admission::Room | Admission::Full) => Err(PoolError::Kiwoom(error)),
+            Sent::Failed(_, closed) | Sent::LaneClosed(closed) => Err(continuation_refusal(closed)),
         }
     }
 }

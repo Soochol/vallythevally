@@ -65,6 +65,7 @@
 | `observation_day` | 그날 관측일 판단과 근거. 판단 전(07:20 전)에는 `null` |
 | `alerts` | 경보 목록. 오래된 것이 앞이고 최대 200개다. 넘치면 오래된 것부터 버린다. 계획의 알림이 200개를 넘어도 같다 |
 | `shared_jobs` | 공용 자료 일(시장 개요·스냅샷·순위 등 REST 공용 자료)이 켜졌는지. 아래 설명. 키 배정표 설정이 없는 데몬(`--date` 한 날 실행 등)은 이 칸이 없다 |
+| `query_pool` | 조회 풀 자식과 차선 상태. 아래 설명. `--query-pool`을 주지 않은 데몬은 이 칸이 없다 |
 
 `today`(종목 수 단위, 예외는 `register_failed_batches`):
 
@@ -97,6 +98,8 @@
 `observation_day`는 `{verdict, reasons}`다. `verdict`는 `observed`, `not_observed`, `unknown`이고 `reasons`는 사람이 읽는 근거 문장 배열이다.
 
 `shared_jobs`는 `{"state": "on", "jobs": <일 수>}`나 `{"state": "off", "reason": <이유>}`다. 데몬이 뜰 때와 매일 계획 시각(07:35)에 키 배정표를 다시 읽고 정한다. `reason`은 `no_file`(키 배정표 파일이 없음), `unusable`(읽지 못하거나 검사에 걸렸고 직전 배정도 없음), `no_rest_keys`(배정표는 있으나 활성 `rest` 역할 키가 없음), `no_jobs`(배정표의 `jobs`가 비어 있음)다. 직전 배정으로 버티는 동안은 `on`이다. 꺼진 이유가 `no_file`(`--shared-config`를 준 경우), `unusable`, `no_rest_keys`이면 꺼져 있는 동안 `alerts`에 `shared_jobs_off` 한 줄이 남는다([공용 자료](collector-shared-data.md#키-배정표)). 예시는 `reply-status-filled.json`
+
+`query_pool`은 `{state, restarts, lanes}`다. `state`는 `starting`(띄웠고 차선 보고 전), `serving`(차선을 보고함), `restarting`(끝나서 다시 띄울 때를 기다림), `stopped`(데몬이 끝냄)다. `restarts`는 데몬이 뜬 뒤 자식을 다시 띄운 수다. `lanes[]`는 `{name, health, in_flight}`이고 `health`는 `{"state": "open"}`(받음), `{"state": "cooling", "until": <Unix 초>}`(회로 차단으로 그때까지 쉼), `{"state": "probing"}`(쉰 뒤 한 건으로 확인 중), `{"state": "no_token"}`(쓸 토큰 파일이 없음), `{"state": "halted"}`(8050 등으로 멈춤, 사람이 고쳐야 함) 가운데 하나다. `in_flight`는 그 차선에 나가 있는 조회 수다.
 
 `alerts[]`는 `{at, kind, message}`다. `at`은 KST 시각이다. `kind`는 `excluded`(제외 발생), `plan_note`(계획의 알림), `handoff`(인계), `handoff_skipped`(인계하지 못함), `key_stopped`(키 멈춤), `register_failed`(등록 실패), `market_open_missing`(관측일인데 `0s`가 정한 시각까지 오지 않음), `observation_unknown`(관측일인지 알 수 없어 관측일로 보고 돌림), `index_mismatch`(코스피 지수 일봉과 관측일 판단이 어긋남), `stage_failed`(하루 단계 하나가 실패함: 종목 목록, 계획, 마감 뒤 처리, 정리, 키 배정표 읽기 등), `shared_job_moved`(공용 자료 일을 멈춘 키에서 다른 키로 옮김), `shared_jobs_off`(공용 자료 일이 꺼짐. 위 `shared_jobs`)이다. 읽는 쪽은 모르는 `phase`와 `kind`를 그대로 보여 준다. 새 값은 형식 버전을 올리지 않는다.
 

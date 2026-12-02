@@ -194,12 +194,17 @@ impl<S> ChildSlot<S> {
                 GoneOutcome::Stop(restart_limit_stop)
             }
             None => {
-                let delay = settings.restart_delay(self.restarts);
-                self.restarts += 1;
-                self.phase = ChildPhase::Backoff { until: now + delay };
-                GoneOutcome::Backoff { restart: self.restarts, delay }
+                let (restart, delay) = self.back_off(now, settings);
+                GoneOutcome::Backoff { restart, delay }
             }
         }
+    }
+
+    pub(super) fn back_off(&mut self, now: Instant, settings: &Settings) -> (u32, Duration) {
+        let delay = settings.restart_delay(self.restarts);
+        self.restarts += 1;
+        self.phase = ChildPhase::Backoff { until: now + delay };
+        (self.restarts, delay)
     }
 
     pub(super) fn stop(&mut self) {
@@ -265,29 +270,51 @@ pub(super) async fn shut_down_slots<K: SupervisedSlot, M>(
     mut on_exit: impl FnMut(KeyName, Option<i32>),
     timeout_message: &str,
 ) {
-    for item in slots.iter_mut() {
-        item.slot_mut().send_shutdown();
+    let names: Vec<KeyName> = slots.iter().map(SupervisedSlot::name).collect();
+    let mut children: Vec<&mut ChildSlot<K::Stop>> = slots.iter_mut().map(SupervisedSlot::slot_mut).collect();
+    drain_slots(&mut children, inbox, extract_exit, grace, |index, code| on_exit(names[index].clone(), code), timeout_message).await;
+}
+
+pub(super) async fn shut_down_slot<S, M>(
+    slot: &mut ChildSlot<S>,
+    inbox: &mut mpsc::UnboundedReceiver<M>,
+    extract_exit: impl Fn(M) -> Option<(u64, Option<i32>)>,
+    grace: Duration,
+    timeout_message: &str,
+) {
+    drain_slots(&mut [slot], inbox, |message| extract_exit(message).map(|(incarnation, code)| (0, incarnation, code)), grace, |_, _| {}, timeout_message).await;
+}
+
+async fn drain_slots<S, M>(
+    slots: &mut [&mut ChildSlot<S>],
+    inbox: &mut mpsc::UnboundedReceiver<M>,
+    extract_exit: impl Fn(M) -> Option<(usize, u64, Option<i32>)>,
+    grace: Duration,
+    mut on_exit: impl FnMut(usize, Option<i32>),
+    timeout_message: &str,
+) {
+    for slot in slots.iter_mut() {
+        slot.send_shutdown();
     }
     let mut stage = 0;
     let mut deadline = Instant::now() + grace;
-    while slots.iter().any(|item| item.slot().is_running()) {
+    while slots.iter().any(|slot| slot.is_running()) {
         tokio::select! {
             Some(inbound) = inbox.recv() => {
                 if let Some((index, incarnation, code)) = extract_exit(inbound)
-                    && slots[index].slot().matches_incarnation(incarnation)
+                    && slots[index].matches_incarnation(incarnation)
                 {
-                    let key = slots[index].name();
-                    slots[index].slot_mut().stop();
-                    on_exit(key, code);
+                    slots[index].stop();
+                    on_exit(index, code);
                 }
             }
             () = sleep_until(deadline) => {
                 stage += 1;
                 deadline = Instant::now() + grace;
-                for item in slots.iter_mut() {
+                for slot in slots.iter_mut() {
                     match stage {
-                        1 => item.slot_mut().terminate_running(),
-                        2 => item.slot_mut().kill_running(),
+                        1 => slot.terminate_running(),
+                        2 => slot.kill_running(),
                         _ => {}
                     }
                 }
@@ -323,6 +350,7 @@ mod tests {
                 Command::Register(_) => "register".to_owned(),
                 Command::Unregister(_) => "unregister".to_owned(),
                 Command::Assign { .. } => "assign".to_owned(),
+                Command::Lanes { .. } => "lanes".to_owned(),
             };
             self.0.lock().unwrap().sent.push(label);
         }
