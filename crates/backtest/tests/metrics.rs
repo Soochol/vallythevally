@@ -7,7 +7,7 @@ fn day(m: u32, d: u32) -> Date {
 }
 
 fn trade(code: &str, entry: Date, exit: Option<Date>, paid: f64, received: f64) -> Trade {
-    Trade { code: code.to_string(), entry_date: entry, entry_price: 100.0, quantity: 10, paid, exit_date: exit, exit_price: exit.map(|_| 100.0), received, reason: exit.map(|_| ExitReason::TakeProfit), bars_held: 1 }
+    Trade { code: code.to_string(), entry_date: entry, entry_price: 100.0, quantity: 10, paid, exit_date: exit, exit_price: exit.map(|_| 100.0), received, reason: exit.map(|_| ExitReason::TakeProfit), bars_held: 1, max_favorable: 0.0, max_adverse: 0.0 }
 }
 
 fn simulation(equity: &[f64], cash: &[f64], trades: Vec<Trade>) -> Simulation {
@@ -114,4 +114,11 @@ fn a_thinned_curve_keeps_every_month_end_so_a_month_reads_the_same_as_the_monthl
     assert_eq!(ends.len(), monthly(&dates, &equity, 1_000.0).len());
     assert!(ends.iter().all(|end| picked.contains(end)));
     assert_eq!(thinned(&dates[..10], &depth[..10]), (0..10).collect::<Vec<_>>());
+}
+
+#[test]
+fn the_regime_is_above_or_below_the_moving_average_once_the_window_is_full_and_carries_over_missing_closes() {
+    let index = [10.0, 11.0, 12.0, f64::NAN, 9.0, 13.0];
+    assert_eq!(backtest::metrics::regimes(&index, 3), vec![0, 0, 1, 1, -1, 1]);
+    assert_eq!(backtest::metrics::regimes(&[f64::NAN, f64::NAN], 1), vec![0, 0]);
 }

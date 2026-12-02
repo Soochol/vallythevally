@@ -13,6 +13,8 @@ import { ALL, curvesOf, focusFits, inMonth, monthOf, type Focus } from "./curves
 import { DEFAULT_VIEW, reasonCounts, tradeKey, viewTrades, type TradeView } from "./trades";
 import { EquityChart } from "./EquityChart";
 import { MonthlyHeatmap } from "./MonthlyHeatmap";
+import { TradeDiagnostics } from "./TradeDiagnostics";
+import { tradeAt } from "./diagnostics";
 import { claimIncoming } from "./fromScreen";
 import { readDraft, writeDraft } from "./draft";
 import { SpeechPanel } from "./SpeechPanel";
@@ -575,6 +577,20 @@ export function BacktestPage() {
   }, [completion, source, caret, service]);
   const current = run.located !== null && run.located.source === source;
   const [kpiBase, setKpiBase] = useState<BacktestMetrics | null>(null);
+  const [pickNote, setPickNote] = useState<string | null>(null);
+  const pickFromChart = (shown: BacktestResult, index: number) => {
+    const { code, entryDate } = tradeAt(shown.columns, index);
+    const wanted = shown.columns.returnPct[index]!;
+    const candidates = shown.trades.filter((t) => t.code === code && t.entryDate.slice(0, 10) === entryDate && t.returnPct !== null);
+    const trade = candidates.sort((a, b) => Math.abs(a.returnPct! - wanted) - Math.abs(b.returnPct! - wanted))[0];
+    if (!trade) {
+      setPickNote(`${code} ${entryDate} 거래는 거래 표에 실은 최근 ${shown.trades.length.toLocaleString("ko-KR")}건 밖이라 타점을 열 수 없습니다.`);
+      return;
+    }
+    setPickNote(null);
+    select(trade);
+    setResultTab("trades");
+  };
   const edit = (next: Located) => {
     setKpiBase(null);
     run.adopt(next);
@@ -804,7 +820,19 @@ export function BacktestPage() {
                     {result ? <TradesTab result={result} minute={minute} source={run.resultSource} selected={selected} onSelect={select} month={monthOf(focus)} onClearMonth={() => setFocus(ALL)} stepper={tradeStepper} /> : <Waiting minute={minute} />}
                   </TabPanel>
                   <TabPanel idPrefix="bt-result" id="analysis" active={resultTab === "analysis"}>
-                    {result ? <MetricSheet metrics={result.metrics} benchmark={result.benchmark} /> : <Waiting minute={minute} />}
+                    {result ? (
+                      <>
+                        <TradeDiagnostics columns={result.columns} onPick={(index) => pickFromChart(result, index)} />
+                        {pickNote && (
+                          <p className="bt-banner bt-banner-info" role="status">
+                            {pickNote}
+                          </p>
+                        )}
+                        <MetricSheet metrics={result.metrics} benchmark={result.benchmark} />
+                      </>
+                    ) : (
+                      <Waiting minute={minute} />
+                    )}
                   </TabPanel>
                   <TabPanel idPrefix="bt-result" id="tuning" active={resultTab === "tuning"}>
                     {plan && (

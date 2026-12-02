@@ -24,8 +24,32 @@ function tradesOf(count: number): BacktestTrade[] {
     const entry = 300 - i * 2;
     const closed = i > 0;
     const ret = closed ? Math.round(Math.sin(i) * 800) / 100 : null;
-    return { code, name: NAMES[code]!, entryDate: dayOf(entry), entryPrice: 70_000 + i * 10, quantity: 100, exitDate: closed ? dayOf(entry + 1) : null, exitPrice: closed ? 70_000 * (1 + ret! / 100) : null, profit: closed ? 7_000 * ret! : null, returnPct: ret, reason: closed ? (i % 3 === 0 ? "stop_loss" : "signal") : null, label: closed && i % 3 !== 0 ? "5일선 이탈" : null, barsHeld: 1 };
+    return { code, name: NAMES[code]!, entryDate: dayOf(entry), entryPrice: 70_000 + i * 10, quantity: 100, exitDate: closed ? dayOf(entry + 1) : null, exitPrice: closed ? 70_000 * (1 + ret! / 100) : null, profit: closed ? 7_000 * ret! : null, returnPct: ret, reason: closed ? (i % 3 === 0 ? "stop_loss" : "signal") : null, label: closed && i % 3 !== 0 ? "5일선 이탈" : null, barsHeld: 1 + (i % 7), mfePct: closed ? Math.max(0, ret!) + 2 : 0, maePct: closed ? Math.min(0, ret!) - 1 : 0 };
   });
+}
+
+const REASON_CODES: Record<string, number> = { signal: 0, stop_loss: 1 };
+
+function columnsOf(trades: BacktestTrade[]): BacktestResult["columns"] {
+  const closed = trades.filter((t) => t.exitDate !== null).reverse();
+  const codes = [...new Set(closed.map((t) => t.code))];
+  return {
+    reasons: ["signal", "stop_loss", "take_profit", "trailing_stop", "time_stop", "rebalance"],
+    returnPct: closed.map((t) => t.returnPct!),
+    profit: closed.map((t) => t.profit!),
+    barsHeld: closed.map((t) => t.barsHeld),
+    mfePct: closed.map((t) => t.mfePct),
+    maePct: closed.map((t) => t.maePct),
+    reason: closed.map((t) => REASON_CODES[t.reason!]!),
+    entryYear: closed.map((t) => Number(t.entryDate.slice(0, 4))),
+    regime: closed.map((_, i) => (i % 3 === 0 ? -1 : 1)),
+    codes,
+    code: closed.map((t) => codes.indexOf(t.code)),
+    entryDay: closed.map((t) => Number(t.entryDate.replaceAll("-", ""))),
+    stopLossPct: 8,
+    takeProfitPct: 20,
+    closed: closed.length,
+  };
 }
 
 function traceOf(code: string): BacktestTrace {
@@ -86,6 +110,7 @@ function answer(source: string): BacktestResponse {
     ghost: equity.map((p, i) => ({ date: p.date, equity: p.equity * (1 + 0.0005 * i), drawdown: 0 })),
     monthly: Array.from({ length: 14 }, (_, i) => ({ year: 2025 + Math.floor(i / 12), month: (i % 12) + 1, value: Math.round(Math.sin(i + total * 10) * 600) / 10_000 })),
     trades: tradesOf(120),
+    columns: columnsOf(tradesOf(120)),
     tradeCount: 324,
     elapsedMs: 412,
     benchmark: { index: "kospi", name: "코스피", fromDay: equity[0]!.date, equity: equity.map((p, i) => ({ date: p.date, equity: 1e8 * (1 + (0.05 * i) / 119), drawdown: 0 })), totalReturn: 0.05, cagr: 0.025, excessReturn: total - 0.05, alpha: 0.031, beta: 0.82, correlation: 0.6, trackingError: 0.14, informationRatio: 0.35, upCapture: 0.9, downCapture: 0.7 },
@@ -1406,4 +1431,36 @@ test("값 칸에 범위 밖 값을 넣고 Enter를 누르면 칸도 잘린 값�
   await expect(kpi(page, "total").locator(".bt-kpi-change")).toHaveCount(1);
   await page.getByRole("button", { name: "되돌리기" }).click();
   await expect(kpi(page, "total").locator(".bt-kpi-change")).toHaveCount(0);
+});
+
+test("분석 탭의 거래 진단은 MFE/MAE 산점도·문장·수익률 분포·2D 기여도를 보이고, 점을 누르면 거래 탭에서 그 거래의 타점을 연다", async ({ page, scenario }) => {
+  const traced: string[] = [];
+  serveBacktest(scenario, traced);
+  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto("/backtest");
+  await resultTab(page, "분석").click();
+  const diag = page.getByRole("region", { name: "거래 진단" });
+  const scatter = diag.getByRole("img", { name: /MFE\/MAE 산점도/ });
+  const columns = columnsOf(tradesOf(120));
+  await expect(scatter).toHaveAttribute("data-points", String(columns.closed));
+  await expect(diag.locator('[data-finding="stop"]')).toContainText("손절선(−8.0%)의 80% 넘게 밀렸다가 수익으로 끝난 거래");
+  await expect(diag.locator('[data-finding="giveback"]')).toContainText("절반 넘게 돌려준 거래");
+  await expect(diag.getByRole("img", { name: "수익률 분포" })).toBeVisible();
+  await expect(diag.locator('[data-say="top"]')).toContainText("수익 상위 5%(5건)를 빼면 총손익");
+  await expect(diag.getByRole("table", { name: "보유 기간 × 청산 사유" }).locator("thead th")).toHaveText(["보유", "신호", "손절"]);
+  await expect(diag.getByRole("table", { name: "연도 × 장세" }).locator("thead th")).toHaveText(["연도", "지수 120일선 위", "지수 120일선 아래"]);
+
+  const index = columns.returnPct.indexOf(Math.max(...columns.returnPct));
+  const xLo = Math.min(-1, ...columns.maePct, -8 * 1.1);
+  const yLo = Math.min(-1, ...columns.returnPct);
+  const yHi = Math.max(1, ...columns.returnPct);
+  const box = (await scatter.boundingBox())!;
+  const px = 36 + ((columns.maePct[index]! - xLo) / (0 - xLo)) * (640 - 54);
+  const py = 320 - 36 - ((columns.returnPct[index]! - yLo) / (yHi - yLo)) * (320 - 54);
+  await page.mouse.click(box.x + (px / 640) * box.width, box.y + (py / 320) * box.height);
+  await expect(resultTab(page, "거래")).toHaveAttribute("aria-selected", "true");
+  const selected = page.getByRole("region", { name: "거래 내역" }).locator('tbody tr[aria-selected="true"]');
+  await expect(selected).toHaveAttribute("data-code", columns.codes[columns.code[index]!]!);
+  await expect(page.getByRole("region", { name: "타점 차트" }).locator(".bt-trace-summary")).toContainText(`${columns.returnPct[index]!.toFixed(2)}%`);
 });

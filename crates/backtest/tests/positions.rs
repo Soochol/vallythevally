@@ -153,3 +153,31 @@ fn rebalancing_trades_only_on_the_first_day_of_each_period() {
     assert_eq!((trades[0].exit_date, trades[0].reason.clone()), (Some(calendar[60]), Some(ExitReason::Rebalance)), "2월 10일에 hold가 거짓이 돼도 3월 1일에 판다");
     assert_eq!((trades[1].code.as_str(), trades[1].entry_date), ("B", calendar[60]));
 }
+
+#[test]
+fn a_trade_records_its_best_and_worst_excursion_from_the_entry_price() {
+    let rows = [flat(100.0), flat(100.0), (100.0, 112.0, 95.0, 104.0), (104.0, 108.0, 90.0, 92.0), (92.0, 93.0, 84.0, 85.0)];
+    let report = run(&format!("strategy(\"t\", capital=10000)\nbuy(when=close == 100, max_positions=1, size=1)\nstop_loss(15)\n{FREE}"), &[Owned::new("A", &rows)]);
+    let trade = &report.simulation.trades[0];
+    assert!(trade.is_closed(), "{trade:?}");
+    assert!((trade.max_favorable - 0.12).abs() < 1e-9, "보유 중 최고가 112 → +12%: {trade:?}");
+    assert!((trade.max_adverse - -0.15).abs() < 1e-9, "손절가 85까지 내려간 것이 최저 → −15%: {trade:?}");
+    let open = run(&format!("strategy(\"t\", capital=10000)\nbuy(when=close == 100, max_positions=1, size=1)\n{FREE}"), &[Owned::new("A", &rows[..4])]);
+    let held = &open.simulation.trades[0];
+    assert!(!held.is_closed());
+    assert!((held.max_favorable - 0.12).abs() < 1e-9 && (held.max_adverse - -0.10).abs() < 1e-9, "{held:?}");
+}
+
+#[test]
+fn trade_columns_list_closed_trades_with_rounded_returns_excursions_reason_codes_and_entry_regime() {
+    let rows = [flat(100.0), flat(100.0), (100.0, 112.0, 95.0, 104.0), (104.0, 108.0, 90.0, 92.0), (92.0, 93.0, 84.0, 85.0), flat(100.0), flat(100.0)];
+    let report = run(&format!("strategy(\"t\", capital=10000)\nbuy(when=close == 100, max_positions=1, size=1)\nstop_loss(15)\n{FREE}"), &[Owned::new("A", &rows)]);
+    let regimes = vec![1i8; report.simulation.dates.len()];
+    let columns = backtest::metrics::trade_columns(&report.simulation, &regimes);
+    let closed = report.simulation.trades.iter().filter(|t| t.is_closed()).count();
+    assert_eq!((columns.closed, columns.return_pct.len()), (closed, closed));
+    assert_eq!(columns.return_pct[0], -15.0);
+    assert_eq!((columns.mfe_pct[0], columns.mae_pct[0]), (12.0, -15.0));
+    assert_eq!(columns.reason[0], ExitReason::StopLoss.code());
+    assert_eq!((columns.entry_year[0], columns.regime[0]), (report.simulation.trades[0].entry_date.year() as u16, 1));
+}

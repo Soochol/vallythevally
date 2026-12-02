@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use crate::input::Date;
-use crate::sim::{Simulation, Trade};
+use crate::sim::{ExitReason, Simulation, Trade};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Metrics {
@@ -292,4 +292,93 @@ pub fn monthly(dates: &[Date], equity: &[f64], capital: f64) -> Vec<MonthlyRetur
         }
     }
     out
+}
+
+pub const REGIME_WINDOW: usize = 120;
+
+pub fn regimes(index: &[f64], window: usize) -> Vec<i8> {
+    let mut last = f64::NAN;
+    let filled: Vec<f64> = index
+        .iter()
+        .map(|&v| {
+            if v.is_finite() && v > 0.0 {
+                last = v;
+            }
+            last
+        })
+        .collect();
+    let mut sum = 0.0;
+    let mut count = 0usize;
+    filled
+        .iter()
+        .enumerate()
+        .map(|(i, &v)| {
+            if v.is_finite() {
+                sum += v;
+                count += 1;
+            }
+            if i >= window && filled[i - window].is_finite() {
+                sum -= filled[i - window];
+                count -= 1;
+            }
+            if !v.is_finite() || count < window {
+                return 0;
+            }
+            let average = sum / count as f64;
+            if v > average {
+                1
+            } else if v < average {
+                -1
+            } else {
+                0
+            }
+        })
+        .collect()
+}
+
+pub const TRADE_COLUMNS: usize = 50_000;
+
+#[derive(Debug, Clone, Default)]
+pub struct TradeColumns {
+    pub return_pct: Vec<f64>,
+    pub profit: Vec<f64>,
+    pub bars_held: Vec<u32>,
+    pub mfe_pct: Vec<f64>,
+    pub mae_pct: Vec<f64>,
+    pub reason: Vec<u8>,
+    pub entry_year: Vec<u16>,
+    pub regime: Vec<i8>,
+    pub codes: Vec<String>,
+    pub code: Vec<u32>,
+    pub entry_day: Vec<u32>,
+    pub closed: usize,
+}
+
+pub fn hundredths(value: f64) -> f64 {
+    (value * 100.0).round() / 100.0
+}
+
+pub fn trade_columns(simulation: &Simulation, regimes: &[i8]) -> TradeColumns {
+    let closed: Vec<&Trade> = simulation.trades.iter().filter(|t| t.is_closed()).collect();
+    let kept = &closed[closed.len().saturating_sub(TRADE_COLUMNS)..];
+    let mut columns = TradeColumns { closed: closed.len(), ..TradeColumns::default() };
+    let mut seen: HashMap<&str, u32> = HashMap::new();
+    for trade in kept {
+        let code = *seen.entry(trade.code.as_str()).or_insert_with(|| {
+            columns.codes.push(trade.code.clone());
+            columns.codes.len() as u32 - 1
+        });
+        columns.code.push(code);
+        columns.entry_day.push(trade.entry_date.year() * 10_000 + trade.entry_date.month() * 100 + trade.entry_date.day());
+        let entry = simulation.dates.partition_point(|d| *d < trade.entry_date);
+        columns.return_pct.push(hundredths(trade.return_pct()));
+        columns.profit.push(trade.profit().round());
+        columns.bars_held.push(trade.bars_held as u32);
+        columns.mfe_pct.push(hundredths(trade.max_favorable * 100.0));
+        columns.mae_pct.push(hundredths(trade.max_adverse * 100.0));
+        columns.reason.push(trade.reason.as_ref().map_or(0, ExitReason::code));
+        columns.entry_year.push(trade.entry_date.year() as u16);
+        columns.regime.push(regimes.get(entry).copied().unwrap_or(0));
+    }
+    columns
 }

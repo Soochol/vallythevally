@@ -129,6 +129,19 @@ fn points_at(picked: &[usize], dates: &[Date], equity: &[f64], drawdown: Option<
     picked.iter().map(|&i| json!({"date": dates[i].to_string(), "equity": equity[i], "drawdown": drawdown.map_or(0.0, |d| d[i])})).collect()
 }
 
+const REASON_NAMES: [&str; backtest::ExitReason::KINDS] = ["signal", "stop_loss", "take_profit", "trailing_stop", "time_stop", "rebalance"];
+
+fn columns_of(rules: &backtest::Rules, simulation: &backtest::Simulation) -> Value {
+    let c = backtest::metrics::trade_columns(simulation, &[]);
+    json!({
+        "reasons": REASON_NAMES, "returnPct": c.return_pct, "profit": c.profit, "barsHeld": c.bars_held,
+        "mfePct": c.mfe_pct, "maePct": c.mae_pct, "reason": c.reason, "entryYear": c.entry_year, "regime": c.regime,
+        "codes": c.codes, "code": c.code, "entryDay": c.entry_day,
+        "stopLossPct": rules.stop_loss.map(|f| f * 100.0), "takeProfitPct": rules.take_profit.first().map(|level| level.pct * 100.0),
+        "closed": c.closed as u32,
+    })
+}
+
 fn result_of(strategy: &Strategy, report: &backtest::Report, ghost: &backtest::Simulation, stocks: u32) -> Value {
     let rules = strategy.rules();
     let simulation = &report.simulation;
@@ -145,6 +158,7 @@ fn result_of(strategy: &Strategy, report: &backtest::Report, ghost: &backtest::S
                 "exitDate": t.exit_date.map(|d| d.to_string()), "exitPrice": t.exit_price,
                 "profit": t.is_closed().then(|| t.profit()), "returnPct": t.is_closed().then(|| t.return_pct()),
                 "reason": reason, "label": label, "barsHeld": t.bars_held as u32,
+                "mfePct": backtest::metrics::hundredths(t.max_favorable * 100.0), "maePct": backtest::metrics::hundredths(t.max_adverse * 100.0),
             })
         })
         .collect();
@@ -177,5 +191,6 @@ fn result_of(strategy: &Strategy, report: &backtest::Report, ghost: &backtest::S
         "tradeCount": simulation.trades.len() as u32,
         "elapsedMs": 0,
         "benchmark": null,
+        "columns": columns_of(rules, simulation),
     })
 }

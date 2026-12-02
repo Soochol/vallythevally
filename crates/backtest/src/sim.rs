@@ -25,6 +25,23 @@ pub struct Trade {
     pub received: f64,
     pub reason: Option<ExitReason>,
     pub bars_held: usize,
+    pub max_favorable: f64,
+    pub max_adverse: f64,
+}
+
+impl ExitReason {
+    pub const KINDS: usize = 6;
+
+    pub fn code(&self) -> u8 {
+        match self {
+            ExitReason::Signal(_) => 0,
+            ExitReason::StopLoss => 1,
+            ExitReason::TakeProfit => 2,
+            ExitReason::TrailingStop => 3,
+            ExitReason::TimeStop => 4,
+            ExitReason::Rebalance => 5,
+        }
+    }
 }
 
 impl Trade {
@@ -58,6 +75,7 @@ struct Position {
     entry: f64,
     quantity: u64,
     peak: f64,
+    trough: f64,
     bars_held: usize,
     pending: Option<ExitReason>,
     first_quantity: u64,
@@ -110,7 +128,7 @@ impl Book<'_> {
         let (price, quantity) = self.shares(open, order, volume)?;
         let paid = quantity as f64 * price * (1.0 + self.rules.costs.commission);
         self.cash -= paid;
-        self.trades.push(Trade { code: code.to_string(), entry_date: date, entry_price: price, quantity, paid, exit_date: None, exit_price: None, received: 0.0, reason: None, bars_held: 0 });
+        self.trades.push(Trade { code: code.to_string(), entry_date: date, entry_price: price, quantity, paid, exit_date: None, exit_price: None, received: 0.0, reason: None, bars_held: 0, max_favorable: 0.0, max_adverse: 0.0 });
         Some((self.trades.len() - 1, price, quantity))
     }
 
@@ -137,7 +155,8 @@ impl Book<'_> {
         let paid = open.paid * quantity as f64 / position.quantity as f64;
         open.paid -= paid;
         open.quantity -= quantity;
-        let part = Trade { code: open.code.clone(), entry_date: open.entry_date, entry_price: position.entry, quantity, paid, exit_date: Some(date), exit_price: Some(price), received, reason: Some(ExitReason::TakeProfit), bars_held };
+        let (max_favorable, max_adverse) = excursion(position, raw);
+        let part = Trade { code: open.code.clone(), entry_date: open.entry_date, entry_price: position.entry, quantity, paid, exit_date: Some(date), exit_price: Some(price), received, reason: Some(ExitReason::TakeProfit), bars_held, max_favorable, max_adverse };
         self.trades.push(part);
         position.quantity -= quantity;
     }
@@ -153,7 +172,15 @@ impl Book<'_> {
         trade.received = received;
         trade.reason = Some(reason);
         trade.bars_held = bars_held;
+        (trade.max_favorable, trade.max_adverse) = excursion(position, raw);
     }
+}
+
+fn excursion(position: &Position, last: f64) -> (f64, f64) {
+    if position.entry <= 0.0 {
+        return (0.0, 0.0);
+    }
+    (position.peak.max(last) / position.entry - 1.0, position.trough.min(last) / position.entry - 1.0)
 }
 
 fn protective(rules: &Rules, position: &Position) -> Option<(f64, ExitReason)> {
@@ -381,7 +408,7 @@ pub(crate) fn simulate<B: PriceBars>(rules: &Rules, calendar: &[Date], markets: 
                 }
             };
             let Some((trade, price, quantity)) = book.buy(stock.code(), date, stock.open(i), order, stock.volume(i)) else { continue };
-            let mut position = Position { stock: s, next: i, last_close: stock.close(i), trade, entry: price, quantity, peak: price, bars_held: 0, pending: None, first_quantity: quantity, adds: 0, pending_add: false, taken: vec![false; rules.take_profit.len()], taxed: stock.sale_taxed() };
+            let mut position = Position { stock: s, next: i, last_close: stock.close(i), trade, entry: price, quantity, peak: price, trough: price, bars_held: 0, pending: None, first_quantity: quantity, adds: 0, pending_add: false, taken: vec![false; rules.take_profit.len()], taxed: stock.sale_taxed() };
             let events = intrabar(rules, &position, stock.open(i), stock.high(i), stock.low(i), false);
             if settle(&mut book, rules, &mut position, date, events, 1) {
                 exited[s] = true;
@@ -395,6 +422,7 @@ pub(crate) fn simulate<B: PriceBars>(rules: &Rules, calendar: &[Date], markets: 
             let Some(i) = bar_today(position) else { continue };
             let market = &markets[position.stock];
             position.peak = position.peak.max(market.bars.high(i));
+            position.trough = position.trough.min(market.bars.low(i));
             position.bars_held += 1;
             position.last_close = market.bars.close(i);
             position.next = i + 1;
@@ -415,7 +443,9 @@ pub(crate) fn simulate<B: PriceBars>(rules: &Rules, calendar: &[Date], markets: 
             {
                 position.pending_add = true;
             }
-            book.trades[position.trade].bars_held = position.bars_held;
+            let trade = &mut book.trades[position.trade];
+            trade.bars_held = position.bars_held;
+            (trade.max_favorable, trade.max_adverse) = excursion(position, position.last_close);
         }
         equity = book.cash + positions.iter().map(|p| p.quantity as f64 * p.last_close).sum::<f64>();
         out.dates.push(date);
