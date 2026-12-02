@@ -178,12 +178,13 @@ impl Reads {
         Ok(Arc::new(Reads { shared, symbols, loaded_symbols: Mutex::new(None), financials, catalog, screener, etf, market, quotes, collected, shared_dir: config.shared_dir.clone(), quote_minutes: server::quote_minutes::QuoteCache::default(), clock, overview, overview_snapshots: MemorySnapshots::default() }))
     }
 
-    pub fn start(self: &Arc<Self>, config: &ReadsConfig) -> tokio::task::JoinHandle<()> {
+    pub fn start(self: &Arc<Self>, config: &ReadsConfig) -> Vec<tokio::task::JoinHandle<()>> {
+        let mut tasks = Vec::new();
         let settings = SharedDataSettings { dir: config.shared_dir.clone(), poll: config.poll };
         let reads = self.clone();
         if let (Some(screener), Some(path)) = (self.screener.clone(), config.screener_db.clone()) {
             screener.warm_memory();
-            tokio::spawn(async move {
+            tasks.push(tokio::spawn(async move {
                 let stamp = |path: &std::path::Path| std::fs::metadata(path).ok().map(|meta| (meta.len(), meta.modified().ok()));
                 let mut seen = stamp(&path);
                 let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + COPY_WATCH, COPY_WATCH);
@@ -205,29 +206,30 @@ impl Reads {
                         Err(error) => tracing::warn!(%error, "스크리너 저장소 사본을 다시 여는 작업이 멈췄다"),
                     }
                 }
-            });
+            }));
         }
         if let Some(market) = &self.market {
-            tokio::spawn(reads::keep_bars_fresh(market.bars(), self.clock.clone()));
+            tasks.push(tokio::spawn(reads::keep_bars_fresh(market.bars(), self.clock.clone())));
         }
         if let Some(etf) = self.etf.clone() {
-            tokio::spawn(async move {
+            tasks.push(tokio::spawn(async move {
                 let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + ETF_RELOAD, ETF_RELOAD);
                 tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
                 loop {
                     tick.tick().await;
                     etf.etf.read_folders(Some(&etf.folders.pdf_dir), Some(&etf.folders.shares_dir)).await;
                 }
-            });
+            }));
         }
-        tokio::spawn(async move {
+        tasks.push(tokio::spawn(async move {
             let mut tick = tokio::time::interval(settings.poll);
             tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
                 tick.tick().await;
                 reads.refresh(&settings.dir).await;
             }
-        })
+        }));
+        tasks
     }
 
     pub async fn refresh(&self, dir: &std::path::Path) {

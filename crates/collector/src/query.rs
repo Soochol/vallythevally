@@ -51,7 +51,7 @@ impl Answering {
         let reads = Reads::with_market(&config, clock.clone(), Some(market)).map_err(|error| error.to_string())?;
         let socket = StatusSocket::bind(&answer.socket).map_err(|error| format!("조회 소켓 {}을 열지 못했습니다: {error}", answer.socket.display()))?;
         let (listener, socket, lock) = socket.into_parts();
-        let refresh = reads.start(&config);
+        let mut tasks = reads.start(&config);
         let router = reads.router(None);
         let server = tokio::spawn(async move {
             if let Err(error) = axum::serve(listener, router).await {
@@ -59,7 +59,8 @@ impl Answering {
             }
         });
         tracing::info!(socket = %socket.display(), "조회 소켓에서 답합니다");
-        Ok(Answering { tasks: vec![refresh, server], socket, _lock: lock })
+        tasks.push(server);
+        Ok(Answering { tasks, socket, _lock: lock })
     }
 }
 
