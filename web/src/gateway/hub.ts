@@ -194,9 +194,13 @@ export class GatewayHub {
   }
 
   private enqueue(call: PendingCall): void {
-    if (this.link.kind === "no_keys") {
+    if (this.link.kind === "no_keys" && call.call.type !== "detach") {
       this.answer(call, NOT_CONNECTED);
       return;
+    }
+    if (this.link.kind === "no_keys") {
+      this.link.cancel();
+      this.link = { kind: "closed" };
     }
     this.calls.push(call);
     if (this.ready()) {

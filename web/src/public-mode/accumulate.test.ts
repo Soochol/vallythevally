@@ -19,10 +19,38 @@ test("임대 만료는 초 단위이고 규칙 id는 계약의 형식을 지킨�
 });
 
 test("입력에서 규칙을 만들고 계약 범위 밖은 사람이 읽을 문장으로 막는다", () => {
-  const draft = { symbol: "005930", account: "1234567890", basisKind: "amount" as const, basisValue: "100000", cycleKind: "weekly" as const, weekdays: 0b101, monthDay: "1", time: "09:30", orderKind: "limit_current" as const, cap: "80000", days: 30 };
+  const draft = { symbol: "005930", broker: "kiwoom" as "kiwoom" | "kis", account: "1234567890", basisKind: "amount" as const, basisValue: "100000", cycleKind: "weekly" as const, weekdays: 0b101, monthDay: "1", time: "09:30", orderKind: "limit_current" as const, cap: "80000", days: 30 };
   expect(ruleFromDraft(draft, "rule-00000001", 0)).toEqual({ id: "rule-00000001", target: { broker: "kiwoom", brokerAccount: "1234567890" }, symbol: "005930", basis: { kind: "amount", won: 100000 }, cycle: { kind: "weekly", weekdays: 5 }, atMinute: 570, orderKind: "limit_current", priceCapWon: 80000, expiresAtMs: 30 * 86_400_000 });
   expect(ruleFromDraft({ ...draft, cycleKind: "monthly", monthDay: "last", cap: "" }, "rule-00000001", 0)).toMatchObject({ cycle: { kind: "monthly", day: null }, priceCapWon: null });
   expect(ruleFromDraft({ ...draft, symbol: "5930" }, "rule-00000001", 0)).toBe("종목 코드는 숫자 6자리입니다");
   expect(ruleFromDraft({ ...draft, time: "15:30" }, "rule-00000001", 0)).toBe("실행 시각은 09:05~15:15입니다");
   expect(ruleFromDraft({ ...draft, weekdays: 0 }, "rule-00000001", 0)).toBe("요일을 하나 이상 고르세요");
+  expect(ruleFromDraft({ ...draft, basisValue: "999" }, "rule-00000001", 0)).toBe("회당 금액은 1,000원~1억 원입니다");
+  expect(ruleFromDraft({ ...draft, basisValue: "100000001" }, "rule-00000001", 0)).toBe("회당 금액은 1,000원~1억 원입니다");
+  expect(ruleFromDraft({ ...draft, basisKind: "quantity", basisValue: "100001" }, "rule-00000001", 0)).toBe("회당 수량은 1~100,000주입니다");
+  expect(ruleFromDraft({ ...draft, broker: "kis", account: "12345678-01" }, "rule-00000001", 0)).toMatchObject({ target: { broker: "kis", brokerAccount: "12345678-01" } });
+  expect(ruleFromDraft({ ...draft, broker: "kis", account: "1234567890" }, "rule-00000001", 0)).toBe("한국투자 계좌는 8자리-2자리입니다");
+});
+
+test("모으기 주문 방식 이름은 로컬 화면과 같다", async () => {
+  const { ORDER_KIND_LABEL } = await import("../features/accumulate-page/accumulateModel");
+  expect(ORDER_KIND_LABEL.best_limit).toBe("최유리 지정가");
+});
+
+test("규칙 저장은 먼저 기기 키를 묶고 읽은 판 번호로 쓴다", async () => {
+  const { saveRule } = await import("./accumulate");
+  const order: string[] = [];
+  const sent: RequestInit[] = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (_url: string, init: RequestInit) => (order.push("put"), sent.push(init), new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } }))) as unknown as typeof fetch;
+  try {
+    const signer = { publicKey: async () => new Uint8Array(65), sign: async () => new Uint8Array(64) };
+    const rule = ruleFromDraft({ symbol: "005930", broker: "kiwoom", account: "1234567890", basisKind: "amount", basisValue: "100000", cycleKind: "daily", weekdays: 1, monthDay: "1", time: "09:30", orderKind: "limit_current", cap: "", days: 30 }, "rule-00000002", 0);
+    if (typeof rule === "string") throw new Error(rule);
+    await saveRule(signer, rule, 5, 3, async () => void order.push("bind"));
+    expect(order).toEqual(["bind", "put"]);
+    expect(JSON.parse(String(sent[0]!.body))).toMatchObject({ readVersion: 3 });
+  } finally {
+    globalThis.fetch = original;
+  }
 });

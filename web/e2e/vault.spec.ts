@@ -53,7 +53,7 @@ test("금고에 넣은 키는 봉투로만 게이트웨이에 가고, 새 토큰
   expect(gateway.received).toHaveLength(1);
   const [first] = gateway.received;
   expect(first!.origin).toBe(VAULT_ORIGIN);
-  expect(gateway.sessionOrigins).toEqual([VAULT_ORIGIN]);
+  expect(gateway.sessionOrigins.filter((origin) => origin !== undefined)).toEqual([VAULT_ORIGIN]);
   expect(first!.bundle.keys).toEqual([{ broker: "kiwoom", label: "주계좌", appKey: APP_KEY, appSecret: SECRET }]);
   expect(first!.bundle.tokens).toEqual([]);
   expect(first!.body.length).toBeGreaterThan(105);
@@ -199,6 +199,7 @@ test("금고 동기화는 금고 창에서 받은 비밀번호로 암호화한 �
   await frame.getByLabel("동기화 비밀번호", { exact: true }).fill(password);
   await frame.getByRole("button", { name: "풀어서 되살리기" }).click();
   await expect(frame.getByText("키움 · 주계좌")).toBeVisible();
+  await expect(connectStatus(page)).toHaveText("저장된 키 1개 · 연결 안 됨");
   expect(gateway.blobRequests.slice(afterWrong).map((request) => request.method)).toEqual(["GET"]);
 
   await sync.getByRole("button", { name: "동기화 끄기" }).click();

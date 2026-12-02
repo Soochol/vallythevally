@@ -4,8 +4,8 @@ import type { AccumulateRunRecord } from "../api/generated/contract/AccumulateRu
 import type { AccumulateRunReply } from "../api/generated/contract/AccumulateRunReply";
 import type { SignedAccumulateRule } from "../api/generated/contract/SignedAccumulateRule";
 import type { StoredDocument } from "../api/generated/contract/StoredDocument";
-import { ApiRequestError } from "../api/http";
-import type { DeviceSigner } from "../feed/ticket";
+import { ApiRequestError, getJson, putJson, sendNoContent } from "../api/http";
+import { bindDeviceKey, type DeviceSigner } from "../feed/ticket";
 import { signAccumulateRule } from "../gateway/signing";
 
 export const LEASE_DAY_CHOICES = [7, 30, 90] as const;
@@ -25,18 +25,19 @@ export interface StoredRule {
   readonly signed: SignedAccumulateRule;
 }
 
-export async function fetchRules(fetcher: typeof fetch = fetch): Promise<StoredRule[]> {
-  const documents = await readJson<StoredDocument[]>(await fetcher("/v1/documents/accumulate_rules", { credentials: "include" }));
+export async function fetchRules(): Promise<StoredRule[]> {
+  const documents = await getJson<StoredDocument[]>("/v1/documents/accumulate_rules");
   return documents.filter((document) => !document.deleted && document.body !== null).map((document) => ({ version: Number(document.version), signed: document.body as SignedAccumulateRule }));
 }
 
-export async function saveRule(signer: DeviceSigner, rule: AccumulateRule, signedAtMs: number, fetcher: typeof fetch = fetch): Promise<void> {
+export async function saveRule(signer: DeviceSigner, rule: AccumulateRule, signedAtMs: number, readVersion = 0, bind: (signer: DeviceSigner) => Promise<void> = (device) => bindDeviceKey(device, fetch, Date.now)): Promise<void> {
+  await bind(signer);
   const signed = await signAccumulateRule(signer, rule, signedAtMs);
-  await readJson(await fetcher(`/v1/documents/accumulate_rules/${encodeURIComponent(rule.id)}`, { method: "PUT", credentials: "include", headers: json, body: JSON.stringify({ readVersion: 0, body: signed }) }));
+  await putJson(`/v1/documents/accumulate_rules/${encodeURIComponent(rule.id)}`, { readVersion, body: signed });
 }
 
-export async function deleteRule(rule: StoredRule, fetcher: typeof fetch = fetch): Promise<void> {
-  await readJson(await fetcher(`/v1/documents/accumulate_rules/${encodeURIComponent(rule.signed.rule.id)}`, { method: "DELETE", credentials: "include", headers: json, body: JSON.stringify({ readVersion: rule.version }) }));
+export async function deleteRule(rule: StoredRule): Promise<void> {
+  await sendNoContent("DELETE", `/v1/documents/accumulate_rules/${encodeURIComponent(rule.signed.rule.id)}`, JSON.stringify({ readVersion: rule.version }));
 }
 
 export async function fetchLease(fetcher: typeof fetch = fetch): Promise<AccumulateLeaseView | null> {

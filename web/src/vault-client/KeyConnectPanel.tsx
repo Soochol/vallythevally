@@ -10,9 +10,19 @@ import { LEASE_QUERY_KEY, LeaseControls } from "./LeaseControls";
 import { VaultSyncControls } from "./VaultSyncControls";
 import { endLease } from "../public-mode/accumulate";
 
-export async function endActorAndLease(): Promise<void> {
+export const END_LEASE_ATTEMPTS = 3;
+
+export async function endActorAndLease(end: () => Promise<void> = () => endLease(), pause: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms))): Promise<boolean> {
   await gatewayRuntime()?.client.call({ type: "detach" }).catch(() => undefined);
-  await endLease().catch(() => undefined);
+  for (let attempt = 1; attempt <= END_LEASE_ATTEMPTS; attempt++) {
+    try {
+      await end();
+      return true;
+    } catch {
+      if (attempt < END_LEASE_ATTEMPTS) await pause(attempt * 1000);
+    }
+  }
+  return false;
 }
 import type { VaultLocation } from "./config";
 
@@ -58,7 +68,10 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
     const stop = client.onReady(setStatus);
     const stopRemoved = client.onKeyRemoved((next) => {
       setStatus(next);
-      void endActorAndLease().then(() => queryClient.invalidateQueries({ queryKey: LEASE_QUERY_KEY }));
+      void endActorAndLease().then((ended) => {
+        if (!ended) setProblem("키를 지웠지만 서버의 모으기 임대를 끝내지 못했습니다. 모으기 임대의 '임대 끄기'를 다시 눌러 주세요.");
+        return queryClient.invalidateQueries({ queryKey: LEASE_QUERY_KEY });
+      });
     });
     return () => {
       window.removeEventListener("message", onMessage);
@@ -104,7 +117,7 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
       ) : null}
       {gatewayRuntime() ? <GatewayOrderSwitch /> : null}
       <LeaseControls client={client} signer={signer} ready={status !== null} />
-      <VaultSyncControls client={client} signer={signer} ready={status !== null} />
+      <VaultSyncControls client={client} signer={signer} ready={status !== null} onStatus={setStatus} />
     </div>
   );
 }

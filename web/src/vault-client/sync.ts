@@ -7,6 +7,7 @@ import { kdfText } from "../vault/sync";
 const CONTEXT = "tikk-vault-blob-v1";
 const PATH = "/v1/vault-blob";
 const VERSION_KEY = "tikk.vault-sync.version";
+const versionKey = (account: string) => `${VERSION_KEY}.${account}`;
 
 export type BlobWrite = { readonly ok: true; readonly view: VaultBlobView | null } | { readonly ok: false; readonly latest: VaultBlobView | null };
 
@@ -76,19 +77,20 @@ export async function deleteBlob(signer: DeviceSigner, readVersion: number, fetc
   return { ok: true, view: null };
 }
 
-export function rememberedVersion(): number | null {
+export function rememberedVersion(account: string): number | null {
   try {
-    const value = Number(localStorage.getItem(VERSION_KEY));
+    const value = Number(localStorage.getItem(versionKey(account)));
     return Number.isSafeInteger(value) && value > 0 ? value : null;
   } catch {
     return null;
   }
 }
 
-export function rememberVersion(version: number | null): void {
+export function rememberVersion(account: string, version: number | null): void {
   try {
-    if (version === null) localStorage.removeItem(VERSION_KEY);
-    else localStorage.setItem(VERSION_KEY, String(version));
+    localStorage.removeItem(VERSION_KEY);
+    if (version === null) localStorage.removeItem(versionKey(account));
+    else localStorage.setItem(versionKey(account), String(version));
   } catch {
     return;
   }

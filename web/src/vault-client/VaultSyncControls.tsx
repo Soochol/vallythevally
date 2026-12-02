@@ -1,23 +1,35 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { AuditEntry } from "../api/generated/contract/AuditEntry";
 import type { AuditPage } from "../api/generated/contract/AuditPage";
 import type { DeviceSigner } from "../feed/ticket";
+import { readSession } from "../public-mode/session";
 import { deviceKeyFingerprint } from "../gateway/signing";
+import type { VaultStatus } from "../vault/protocol";
 import type { VaultClient } from "./client";
 import { FAILURE_TEXT } from "./KeyConnectPanel";
 import { deleteBlob, fetchBlob, putBlob, rememberedVersion, rememberVersion, VaultSyncError } from "./sync";
 
 export const VAULT_SYNC_AUDIT_KEY = ["vault-sync", "downloads"] as const;
+const VAULT_SYNC_SESSION_KEY = ["vault-sync", "session"] as const;
+export const MAX_AUDIT_PAGE = 500;
 
 const timeText = (ms: number) => new Date(ms).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
 
-async function otherDeviceDownload(signer: DeviceSigner): Promise<AuditEntry | null> {
-  const response = await fetch("/v1/audit", { credentials: "include" });
-  if (!response.ok) return null;
-  const page = (await response.json()) as AuditPage;
+async function auditPage(after: number | null, limit: number): Promise<AuditPage | null> {
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (after !== null) query.set("after", String(after));
+  const response = await fetch(`/v1/audit?${query}`, { credentials: "include" });
+  return response.ok ? ((await response.json()) as AuditPage) : null;
+}
+
+export async function otherDeviceDownload(signer: DeviceSigner, page: (after: number | null, limit: number) => Promise<AuditPage | null> = auditPage): Promise<AuditEntry | null> {
+  const head = await page(null, 1);
+  if (head === null) return null;
+  const latest = await page(Math.max(0, head.headSeq - MAX_AUDIT_PAGE), MAX_AUDIT_PAGE);
+  if (latest === null) return null;
   const own = await deviceKeyFingerprint(new Uint8Array(await signer.publicKey()));
-  const downloads = page.records
+  const downloads = latest.records
     .map((record) => JSON.parse(record.entry) as AuditEntry)
     .filter((entry) => entry.event.type === "vault_sync" && entry.event.action === "downloaded" && entry.deviceKey !== undefined && entry.deviceKey !== own);
   return downloads.at(-1) ?? null;
@@ -29,15 +41,18 @@ function problemText(error: unknown): string {
   return "금고 동기화 요청이 실패했습니다.";
 }
 
-export function VaultSyncControls({ client, signer, ready }: { client: VaultClient; signer: DeviceSigner; ready: boolean }) {
-  const [version, setVersion] = useState<number | null>(() => rememberedVersion());
+export function VaultSyncControls({ client, signer, ready, onStatus }: { client: VaultClient; signer: DeviceSigner; ready: boolean; onStatus: (status: VaultStatus) => void }) {
+  const session = useQuery({ queryKey: VAULT_SYNC_SESSION_KEY, queryFn: () => readSession(), retry: false });
+  const account = session.data?.state === "signed_in" && session.data.accountId !== "" ? session.data.accountId : null;
+  const [version, setVersion] = useState<number | null>(null);
+  useEffect(() => setVersion(account === null ? null : rememberedVersion(account)), [account]);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const download = useQuery({ queryKey: VAULT_SYNC_AUDIT_KEY, queryFn: () => otherDeviceDownload(signer), retry: false, enabled: version !== null });
 
   const remember = (next: number | null) => {
-    rememberVersion(next);
+    if (account !== null) rememberVersion(account, next);
     setVersion(next);
   };
 
@@ -74,6 +89,7 @@ export function VaultSyncControls({ client, signer, ready }: { client: VaultClie
       const view = await fetchBlob(signer);
       if (view === null) return setProblem("올려 둔 금고 묶음이 없습니다.");
       const reply = await client.request({ type: "sync_open", blob: view.blob });
+      onStatus(reply.status);
       if (reply.type === "failed") return setProblem(FAILURE_TEXT[reply.code]);
       remember(view.blob.version);
       setNote("이 기기 금고에 키를 되살렸습니다.");
@@ -83,6 +99,7 @@ export function VaultSyncControls({ client, signer, ready }: { client: VaultClie
     run(async () => {
       let written = await deleteBlob(signer, version ?? 0);
       if (!written.ok && written.latest !== null) written = await deleteBlob(signer, written.latest.blob.version);
+      if (!written.ok && written.latest !== null) return setProblem("다른 기기가 막 올려서 지우지 못했습니다. 다시 눌러 주세요.");
       remember(null);
       setNote("동기화를 껐습니다. 서버의 암호문을 지웠습니다.");
     });

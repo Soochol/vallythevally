@@ -10,12 +10,16 @@ import { LEASE_QUERY_KEY } from "../../vault-client/LeaseControls";
 import { useSelectionStore } from "../../stores/selection";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { openSystemSettings } from "../system-settings/open";
+import { MAX_AT_MINUTE, MIN_AMOUNT_WON, MIN_AT_MINUTE, ORDER_KIND_LABEL, parsePriceCap, parseTimeToMinute, WEEKDAY_LABEL, WEEKDAY_ORDER } from "./accumulateModel";
 
 const RULES_QUERY_KEY = ["accumulate", "rules"] as const;
 const RUNS_QUERY_KEY = ["accumulate", "runs"] as const;
 const DAY_MS = 86_400_000;
-const WEEKDAY_LABELS = ["월", "화", "수", "목", "금"] as const;
-const ORDER_KIND_LABEL: Record<AccumulateOrderKind, string> = { market: "시장가", limit_current: "현재가 지정가", best_limit: "최우선 지정가" };
+const WEEKDAY_LABELS = WEEKDAY_ORDER.map((day) => WEEKDAY_LABEL[day]);
+export const MAX_RULE_AMOUNT_WON = 100_000_000;
+export const MAX_RULE_SHARES = 100_000;
+const KIS_ACCOUNT = /^\d{8}-\d{2}$/;
+const KIWOOM_ACCOUNT = /^\d{8,11}$/;
 
 const minuteText = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 
@@ -36,6 +40,7 @@ const dateText = (ms: number) => new Date(ms).toLocaleDateString("ko-KR", { time
 
 interface Draft {
   symbol: string;
+  broker: "kiwoom" | "kis";
   account: string;
   basisKind: "amount" | "quantity";
   basisValue: string;
@@ -48,23 +53,24 @@ interface Draft {
   days: number;
 }
 
-const EMPTY_DRAFT: Draft = { symbol: "", account: "", basisKind: "amount", basisValue: "100000", cycleKind: "daily", weekdays: 1, monthDay: "1", time: "09:30", orderKind: "limit_current", cap: "", days: RULE_DAY_CHOICES[1] };
+const EMPTY_DRAFT: Draft = { symbol: "", broker: "kiwoom", account: "", basisKind: "amount", basisValue: "100000", cycleKind: "daily", weekdays: 1, monthDay: "1", time: "09:30", orderKind: "limit_current", cap: "", days: RULE_DAY_CHOICES[1] };
 
 export function ruleFromDraft(draft: Draft, id: string, nowMs: number): AccumulateRule | string {
   if (!/^\d{6}$/.test(draft.symbol)) return "종목 코드는 숫자 6자리입니다";
-  if (!/^[\d-]{1,20}$/.test(draft.account)) return "계좌 번호를 확인하세요";
+  if (!(draft.broker === "kis" ? KIS_ACCOUNT : KIWOOM_ACCOUNT).test(draft.account)) return draft.broker === "kis" ? "한국투자 계좌는 8자리-2자리입니다" : "키움 계좌는 숫자 8~11자리입니다";
   const value = Number(draft.basisValue);
-  if (!Number.isSafeInteger(value) || value <= 0) return "회당 금액·수량을 확인하세요";
-  const [hour, minute] = draft.time.split(":").map(Number);
-  const atMinute = (hour ?? 0) * 60 + (minute ?? 0);
-  if (!Number.isInteger(atMinute) || atMinute < 9 * 60 + 5 || atMinute > 15 * 60 + 15) return "실행 시각은 09:05~15:15입니다";
-  const cap = draft.cap === "" ? null : Number(draft.cap);
-  if (cap !== null && (!Number.isSafeInteger(cap) || cap <= 0)) return "상한가를 확인하세요";
+  if (draft.basisKind === "amount" && (!Number.isSafeInteger(value) || value < MIN_AMOUNT_WON || value > MAX_RULE_AMOUNT_WON)) return "회당 금액은 1,000원~1억 원입니다";
+  if (draft.basisKind === "quantity" && (!Number.isSafeInteger(value) || value < 1 || value > MAX_RULE_SHARES)) return "회당 수량은 1~100,000주입니다";
+  const atMinute = parseTimeToMinute(draft.time);
+  if (atMinute === null || atMinute < MIN_AT_MINUTE || atMinute > MAX_AT_MINUTE) return "실행 시각은 09:05~15:15입니다";
+  const parsedCap = parsePriceCap(draft.cap);
+  if (!parsedCap.ok) return "상한가를 확인하세요";
+  const cap = parsedCap.value;
   const cycle: AccumulateCycle = draft.cycleKind === "daily" ? { kind: "daily" } : draft.cycleKind === "weekly" ? { kind: "weekly", weekdays: draft.weekdays } : { kind: "monthly", day: draft.monthDay === "last" ? null : Number(draft.monthDay) };
   if (cycle.kind === "weekly" && cycle.weekdays === 0) return "요일을 하나 이상 고르세요";
   return {
     id,
-    target: { broker: "kiwoom", brokerAccount: draft.account },
+    target: { broker: draft.broker, brokerAccount: draft.account },
     symbol: draft.symbol,
     basis: draft.basisKind === "amount" ? { kind: "amount", won: value } : { kind: "quantity", shares: value },
     cycle,
@@ -107,7 +113,14 @@ function RuleForm({ onSaved }: { onSaved: () => void }) {
         <input aria-label="종목 코드" value={draft.symbol} inputMode="numeric" maxLength={6} onChange={(event) => set({ symbol: event.target.value.trim() })} />
       </label>
       <label className="flex flex-col text-s">
-        키움 계좌
+        증권사
+        <select aria-label="증권사" value={draft.broker} onChange={(event) => set({ broker: event.target.value === "kis" ? "kis" : "kiwoom" })}>
+          <option value="kiwoom">키움</option>
+          <option value="kis">한국투자</option>
+        </select>
+      </label>
+      <label className="flex flex-col text-s">
+        계좌
         <input aria-label="계좌 번호" value={draft.account} onChange={(event) => set({ account: event.target.value.trim() })} />
       </label>
       <label className="flex flex-col text-s">

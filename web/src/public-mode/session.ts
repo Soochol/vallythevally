@@ -15,9 +15,9 @@ const isProvider = (value: unknown): value is AccountProvider => value === "goog
 
 export function statusOfSession(body: unknown): AccountStatus | null {
   if (typeof body !== "object" || body === null) return null;
-  const { provider, createdAt } = body as { provider?: unknown; createdAt?: unknown };
+  const { provider, createdAt, account } = body as { provider?: unknown; createdAt?: unknown; account?: unknown };
   if (!isProvider(provider) || typeof createdAt !== "number" || !Number.isFinite(createdAt)) return null;
-  return { state: "signed_in", provider, accountId: "", signedInAt: createdAt, sync: NO_SYNC };
+  return { state: "signed_in", provider, accountId: typeof account === "string" ? account : "", signedInAt: createdAt, sync: NO_SYNC };
 }
 
 export async function readSession(fetcher: typeof fetch = fetch): Promise<AccountStatus> {

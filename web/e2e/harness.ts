@@ -18,6 +18,7 @@ export const test = base.extend<{ scenario: Scenario; clockStart: string | null 
     scenario.on("/api/book-replay/access", () => ({ body: { available: false } }));
     scenario.on("/v1/accumulate/lease", () => ({ status: 404, body: { code: "not_found", message: "임대가 없습니다" } }));
     scenario.on("/v1/accumulate/runs", () => ({ body: [] }));
+    scenario.on("/v1/device-key", () => ({ body: {} }));
     scenario.on("/api/book-replay/catalog", () => ({ body: { items: [] } }));
     scenario.on(
       (url) => /^\/api\/symbols\/[^/]+\/book-replay\/days$/.test(url.pathname),

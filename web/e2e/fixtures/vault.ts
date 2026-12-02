@@ -80,7 +80,7 @@ export class SyntheticGateway {
     await context.route(`${appOrigin}/v1/session`, (route) => gateway.serveSession(route));
     await context.route(`${appOrigin}/v1/accumulate/lease`, (route) => gateway.serveLease(route));
     await context.route(`${appOrigin}/v1/vault-blob`, (route) => gateway.serveVaultBlob(route));
-    await context.route(`${appOrigin}/v1/audit`, (route) => gateway.serveAudit(route));
+    await context.route(new RegExp(`^${appOrigin.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/v1/audit(\\?.*)?$`), (route) => gateway.serveAudit(route));
     return gateway;
   }
 
@@ -133,7 +133,7 @@ export class SyntheticGateway {
   private async serveAudit(route: Route): Promise<void> {
     const entries = this.otherDeviceDownloadAtMs === null ? [] : [{ seq: 1, atMs: this.otherDeviceDownloadAtMs, deviceKey: "OTHER-DEVICE-FINGERPRINT", event: { type: "vault_sync", action: "downloaded" } }];
     const records = entries.map((entry) => ({ seq: entry.seq, prevHash: "", hash: "", entry: JSON.stringify(entry) }));
-    return json(route, 200, { records, cursor: 0, more: false, headSeq: records.length, headHash: "" });
+    return json(route, 200, { records, cursor: records.length, more: false, headSeq: records.length, headHash: "" });
   }
 
   private async serveVaultBlob(route: Route): Promise<void> {

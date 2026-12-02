@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { DeviceSigner } from "../feed/ticket";
 import { deleteSigningInput, fetchBlob, putBlob, putSigningInput, readSigningInput } from "./sync";
 
@@ -25,5 +25,37 @@ describe("금고 동기화 요청", () => {
     expect(await fetchBlob(signer, fetcher, () => 200)).toBeNull();
     expect(sent[2]!.init.headers).toMatchObject({ "x-tikk-signed-at": "200" });
     expect(JSON.stringify(sent.map((call) => call.init.body ?? ""))).not.toMatch(/password/i);
+  });
+});
+
+describe("동기화 판 번호와 다른 기기 알림", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  test("판 번호는 계정마다 따로 남고 예전 공용 키는 지운다", async () => {
+    const values = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => void values.set(key, value), removeItem: (key: string) => void values.delete(key) });
+    const { rememberVersion, rememberedVersion } = await import("./sync");
+    localStorage.setItem("tikk.vault-sync.version", "9");
+    rememberVersion("account-a", 3);
+    expect(rememberedVersion("account-a")).toBe(3);
+    expect(rememberedVersion("account-b")).toBeNull();
+    expect(localStorage.getItem("tikk.vault-sync.version")).toBeNull();
+    rememberVersion("account-a", null);
+    expect(rememberedVersion("account-a")).toBeNull();
+  });
+
+  test("다른 기기 내려받기는 감사 기록의 마지막 쪽에서 찾는다", async () => {
+    const { otherDeviceDownload, MAX_AUDIT_PAGE } = await import("./VaultSyncControls");
+    const { deviceKeyFingerprint } = await import("../gateway/signing");
+    const own = await deviceKeyFingerprint(new Uint8Array(65));
+    const asked: (number | null)[] = [];
+    const entry = (seq: number, deviceKey: string) => ({ seq, prevHash: "", hash: "", entry: JSON.stringify({ seq, atMs: seq, deviceKey, event: { type: "vault_sync", action: "downloaded" } }) });
+    const page = async (after: number | null, limit: number) => {
+      asked.push(after);
+      return limit === 1 ? { records: [entry(1, "x")], cursor: 1, more: true, headSeq: 1200, headHash: "" } : { records: [entry(1100, "other-device"), entry(1150, own)], cursor: 1200, more: false, headSeq: 1200, headHash: "" };
+    };
+    const found = await otherDeviceDownload(signer, page);
+    expect(asked).toEqual([null, 1200 - MAX_AUDIT_PAGE]);
+    expect(found?.seq).toBe(1100);
   });
 });

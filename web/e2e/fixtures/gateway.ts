@@ -149,6 +149,7 @@ export class FakeGateway {
 
   async routeApi(context: BrowserContext): Promise<void> {
     const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    await context.route(/\/v1\/session$/, (route) => json(route, 200, { account: "AAAAAAAAAAAAAAAAAAAAAA", provider: "google", createdAt: 1, deviceKeyBound: this.boundKey !== null }));
     await context.route(/\/v1\/(device-key|tickets)$/, async (route) => {
       const request = route.request();
       const body = request.postDataJSON() as { publicKey?: string; audience?: string; signedAtMs: number; signature: string };

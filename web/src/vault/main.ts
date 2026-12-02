@@ -31,6 +31,7 @@ class Vault {
   private readonly list = element("ul", { className: "vault-keys" });
   private readonly note = element("p", { className: "vault-note", role: "status" });
   private readonly prompt = element("section", { className: "vault-sync", hidden: true });
+  private cancelPrompt: (() => void) | null = null;
 
   constructor(
     private readonly config: VaultConfig,
@@ -104,6 +105,8 @@ class Vault {
         const stored = await this.store.keys();
         const restored = new Set(opened.keys.map((key) => `${key.broker}|${key.appKey}`));
         await this.store.saveKeys([...stored.filter((key) => !restored.has(`${key.broker}|${key.appKey}`)), ...opened.keys].slice(-MAX_KEYS));
+        this.connected = false;
+        this.brokers = [];
         await this.refresh();
         this.note.textContent = `키 ${opened.keys.length}개를 이 기기 금고에 되살렸습니다.`;
         return this.reply({ type: "result", id: command.id, status: this.status() });
@@ -122,6 +125,7 @@ class Vault {
   }
 
   private askPassword(mode: "seal" | "open", account: string): Promise<string | null> {
+    this.cancelPrompt?.();
     return new Promise((resolve) => {
       const password = element("input", { type: "password", autocomplete: "new-password", spellcheck: false, ariaLabel: "동기화 비밀번호" });
       const confirm = element("input", { type: "password", autocomplete: "new-password", spellcheck: false, ariaLabel: "동기화 비밀번호 확인" });
@@ -131,8 +135,10 @@ class Vault {
         confirm.value = "";
         this.prompt.hidden = true;
         this.prompt.replaceChildren();
+        this.cancelPrompt = null;
         resolve(value);
       };
+      this.cancelPrompt = () => finish(null);
       const submit = element("button", { type: "submit" }, mode === "seal" ? "암호화해 올리기" : "풀어서 되살리기");
       const cancel = element("button", { type: "button", onclick: () => finish(null) }, "취소");
       const form = element("form", { className: "vault-form" }, element("label", {}, "동기화 비밀번호", password));
