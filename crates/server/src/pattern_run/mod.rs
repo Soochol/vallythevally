@@ -140,20 +140,28 @@ impl PatternService {
         request: PatternSimilarRequest,
         owner: &str,
     ) -> Result<PatternSimilarResponse, ApiFailure> {
-        self.search_with(request, owner, move || {
-            let current = edition.clone();
-            async move { Ok(current) }
-        })
+        let generation = edition.generation();
+        self.search_with(
+            request,
+            owner,
+            move || generation,
+            move || {
+                let current = edition.clone();
+                async move { Ok(current) }
+            },
+        )
         .await
     }
 
-    pub async fn search_with<F, Fut>(
+    pub async fn search_with<G, F, Fut>(
         &self,
         request: PatternSimilarRequest,
         owner: &str,
+        latest_generation: G,
         mut load_edition: F,
     ) -> Result<PatternSimilarResponse, ApiFailure>
     where
+        G: Fn() -> u64,
         F: FnMut() -> Fut,
         Fut: Future<Output = Result<Arc<Edition>, ApiFailure>>,
     {
@@ -190,40 +198,27 @@ impl PatternService {
                     return Err(stopped(Stop::Cancelled, self.time_limit));
                 }
 
-                let permit = match self.permits.try_acquire() {
-                    Ok(permit) => permit,
-                    Err(_) => {
-                        let waited = self
-                            .permits
-                            .acquire()
-                            .await
-                            .map_err(|_| ApiFailure::new(api::ApiErrorCode::Internal, "유사 패턴 실행 자리를 얻지 못했습니다"))?;
-                        if ticket.is_cancelled() {
-                            return Err(stopped(Stop::Cancelled, self.time_limit));
-                        }
-                        if retries < MAX_EDITION_RETRIES && Instant::now() < deadline {
-                            drop(waited);
-                            let latest = load_edition().await?;
-                            if ticket.is_cancelled() {
-                                return Err(stopped(Stop::Cancelled, self.time_limit));
-                            }
-                            if latest.generation() != edition.generation() {
-                                edition = latest;
-                                retries += 1;
-                                continue;
-                            }
-                            match self.permits.try_acquire() {
-                                Ok(reacquired) => reacquired,
-                                Err(_) => {
-                                    retries += 1;
-                                    continue;
-                                }
-                            }
-                        } else {
-                            waited
-                        }
+                let permit = self
+                    .permits
+                    .acquire()
+                    .await
+                    .map_err(|_| ApiFailure::new(api::ApiErrorCode::Internal, "유사 패턴 실행 자리를 얻지 못했습니다"))?;
+                if ticket.is_cancelled() {
+                    return Err(stopped(Stop::Cancelled, self.time_limit));
+                }
+
+                if retries < MAX_EDITION_RETRIES
+                    && Instant::now() < deadline
+                    && latest_generation() > edition.generation()
+                {
+                    drop(permit);
+                    edition = load_edition().await?;
+                    if ticket.is_cancelled() {
+                        return Err(stopped(Stop::Cancelled, self.time_limit));
                     }
-                };
+                    retries += 1;
+                    continue;
+                }
                 break (edition, index, permit);
             }
         };
@@ -291,13 +286,19 @@ async fn run_similar(
         request.session.as_deref(),
         "로그인한 뒤 유사 패턴을 검색할 수 있습니다",
     )?;
-    let screener = st.screener.clone();
+    let screener_gen = st.screener.clone();
+    let screener_load = st.screener.clone();
     Ok(Json(
         st.pattern
-            .search_with(request, &owner, move || {
-                let screener = screener.clone();
-                async move { screener.current_edition().await }
-            })
+            .search_with(
+                request,
+                &owner,
+                move || screener_gen.generation_hint(),
+                move || {
+                    let screener = screener_load.clone();
+                    async move { screener.current_edition().await }
+                },
+            )
             .await?,
     ))
 }

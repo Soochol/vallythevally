@@ -296,6 +296,10 @@ impl Store {
         self.generation.load(Ordering::SeqCst)
     }
 
+    pub fn generation_hint(&self) -> u64 {
+        self.generation.load(Ordering::SeqCst)
+    }
+
     pub(super) fn collection_targets(&self) -> Result<(u64, Vec<StockCode>), StoreError> {
         let conn = self.conn();
         let mut stmt = conn.prepare("SELECT code FROM listed ORDER BY code")?;

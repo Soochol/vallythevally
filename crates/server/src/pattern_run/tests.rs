@@ -435,11 +435,17 @@ async fn each_edition_owns_its_single_pattern_index_and_queued_request_switches_
         let mut q_req = req.clone();
         q_req.max_results = Some(10);
         async move {
+            let gen_ref = current.clone();
             service
-                .search_with(q_req, "queued", move || {
-                    let ed = locked(&current).clone();
-                    async move { Ok(ed) }
-                })
+                .search_with(
+                    q_req,
+                    "queued",
+                    move || locked(&gen_ref).generation(),
+                    move || {
+                        let ed = locked(&current).clone();
+                        async move { Ok(ed) }
+                    },
+                )
                 .await
         }
     });
@@ -494,20 +500,26 @@ async fn cancelled_during_edition_reload_returns_conflict_even_when_cached() {
         let release = release.clone();
         let calls = calls.clone();
         async move {
+            let generation = edition.generation();
             service
-                .search_with(req, "same", move || {
-                    let n = calls.fetch_add(1, Ordering::SeqCst);
-                    let edition = edition.clone();
-                    let entered = entered.clone();
-                    let release = release.clone();
-                    async move {
-                        if n == 1 {
-                            entered.notify_one();
-                            release.notified().await;
+                .search_with(
+                    req,
+                    "same",
+                    move || generation,
+                    move || {
+                        let n = calls.fetch_add(1, Ordering::SeqCst);
+                        let edition = edition.clone();
+                        let entered = entered.clone();
+                        let release = release.clone();
+                        async move {
+                            if n == 1 {
+                                entered.notify_one();
+                                release.notified().await;
+                            }
+                            Ok(edition)
                         }
-                        Ok(edition)
-                    }
-                })
+                    },
+                )
                 .await
         }
     });
@@ -524,7 +536,7 @@ async fn cancelled_during_edition_reload_returns_conflict_even_when_cached() {
 }
 
 #[tokio::test]
-async fn stolen_permit_during_edition_recheck_still_switches_to_newer_edition() {
+async fn two_queued_requests_never_ping_pong_and_switch_to_newer_edition() {
     let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 140);
     let (_dir, store) = market(6, &days);
     let older = load_edition(&store);
@@ -532,56 +544,126 @@ async fn stolen_permit_during_edition_recheck_still_switches_to_newer_edition() 
     assert!(newer.generation() > older.generation());
 
     let service = Arc::new(PatternService::new(1, TIME_LIMIT));
-    let mut req = bars_request("300000", days[100], days[104]);
-    filters_mut(&mut req).align = false;
-    filters_mut(&mut req).dir = SimilarDirectionFilter::Any;
+    let mut req1 = bars_request("300000", days[100], days[104]);
+    filters_mut(&mut req1).align = false;
+    filters_mut(&mut req1).dir = SimilarDirectionFilter::Any;
+    req1.max_results = Some(10);
+    let mut req2 = req1.clone();
+    req2.max_results = Some(11);
 
     let current = Arc::new(Mutex::new(older.clone()));
-    let reload_entered = Arc::new(tokio::sync::Notify::new());
-    let reload_release = Arc::new(tokio::sync::Notify::new());
-    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let q1_loads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let q2_loads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
 
     let held = service.permits.acquire().await.unwrap();
-    let queued = tokio::spawn({
+    let q1 = tokio::spawn({
         let service = service.clone();
         let current = current.clone();
-        let reload_entered = reload_entered.clone();
-        let reload_release = reload_release.clone();
-        let calls = calls.clone();
-        let req = req.clone();
+        let loads = q1_loads.clone();
         async move {
+            let gen_ref = current.clone();
             service
-                .search_with(req, "queued", move || {
-                    let n = calls.fetch_add(1, Ordering::SeqCst);
-                    let current = current.clone();
-                    let reload_entered = reload_entered.clone();
-                    let reload_release = reload_release.clone();
-                    async move {
-                        if n == 2 {
-                            reload_entered.notify_one();
-                            reload_release.notified().await;
-                        }
-                        Ok(locked(&current).clone())
-                    }
-                })
+                .search_with(
+                    req1,
+                    "q1",
+                    move || locked(&gen_ref).generation(),
+                    move || {
+                        loads.fetch_add(1, Ordering::SeqCst);
+                        let ed = locked(&current).clone();
+                        async move { Ok(ed) }
+                    },
+                )
+                .await
+        }
+    });
+    let q2 = tokio::spawn({
+        let service = service.clone();
+        let current = current.clone();
+        let loads = q2_loads.clone();
+        async move {
+            let gen_ref = current.clone();
+            service
+                .search_with(
+                    req2,
+                    "q2",
+                    move || locked(&gen_ref).generation(),
+                    move || {
+                        loads.fetch_add(1, Ordering::SeqCst);
+                        let ed = locked(&current).clone();
+                        async move { Ok(ed) }
+                    },
+                )
                 .await
         }
     });
 
-    while older.pattern_index_cell().get().is_none() {
+    while older.pattern_index_cell().get().is_none() || q1_loads.load(Ordering::SeqCst) < 2 || q2_loads.load(Ordering::SeqCst) < 2 {
         tokio::task::yield_now().await;
     }
     drop(held);
-    reload_entered.notified().await;
 
-    let thief = service.permits.acquire().await.unwrap();
-    reload_release.notify_one();
+    let r1 = q1.await.unwrap().unwrap();
+    assert_eq!(r1.generation, older.generation());
+    assert_eq!(q1_loads.load(Ordering::SeqCst), 2);
+    assert_eq!(q2_loads.load(Ordering::SeqCst), 2);
+
+    let r2 = q2.await.unwrap().unwrap();
+    assert_eq!(r2.generation, older.generation());
+    assert_eq!(q2_loads.load(Ordering::SeqCst), 2);
+
+    let mut req3 = bars_request("300000", days[100], days[104]);
+    filters_mut(&mut req3).align = false;
+    filters_mut(&mut req3).dir = SimilarDirectionFilter::Any;
+    req3.max_results = Some(12);
+    let mut req4 = req3.clone();
+    req4.max_results = Some(13);
+
+    let held2 = service.permits.acquire().await.unwrap();
+    let q3 = tokio::spawn({
+        let service = service.clone();
+        let current = current.clone();
+        async move {
+            let gen_ref = current.clone();
+            service
+                .search_with(
+                    req3,
+                    "q3",
+                    move || locked(&gen_ref).generation(),
+                    move || {
+                        let ed = locked(&current).clone();
+                        async move { Ok(ed) }
+                    },
+                )
+                .await
+        }
+    });
+    let q4 = tokio::spawn({
+        let service = service.clone();
+        let current = current.clone();
+        async move {
+            let gen_ref = current.clone();
+            service
+                .search_with(
+                    req4,
+                    "q4",
+                    move || locked(&gen_ref).generation(),
+                    move || {
+                        let ed = locked(&current).clone();
+                        async move { Ok(ed) }
+                    },
+                )
+                .await
+        }
+    });
+    tokio::task::yield_now().await;
     tokio::task::yield_now().await;
     *locked(&current) = newer.clone();
-    drop(thief);
+    drop(held2);
 
-    let resp = queued.await.unwrap().unwrap();
-    assert_eq!(resp.generation, newer.generation());
+    let r3 = q3.await.unwrap().unwrap();
+    let r4 = q4.await.unwrap().unwrap();
+    assert_eq!(r3.generation, newer.generation());
+    assert_eq!(r4.generation, newer.generation());
 }
 
 #[tokio::test]
