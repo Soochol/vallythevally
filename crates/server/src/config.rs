@@ -342,7 +342,9 @@ fn watchdog_config(vars: &BTreeMap<String, String>, db_path: &Path) -> Result<Op
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| db_path.with_file_name(crate::watchdog::DEFAULT_DUMP_DIR_NAME));
-    Ok(timeout.map(|timeout| crate::watchdog::WatchdogConfig { interval, timeout, dump_dir }))
+    timeout
+        .map(|timeout| crate::watchdog::WatchdogConfig::new(interval, timeout, dump_dir).map_err(|err| ConfigError(err.to_string())))
+        .transpose()
 }
 
 const RETIRED_FINANCIAL_KEYS: &[&str] = &["OPENDART_API_KEY", "VALLY_FINANCIAL_AUTOMATIC", "VALLY_DART_BASE_URL", "VALLY_KIND_BASE_URL"];
@@ -1599,11 +1601,14 @@ mod tests {
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(
             config.watchdog,
-            Some(crate::watchdog::WatchdogConfig {
-                interval: crate::watchdog::DEFAULT_INTERVAL,
-                timeout: crate::watchdog::DEFAULT_TIMEOUT,
-                dump_dir: PathBuf::from("/srv/vally/watchdog-dumps"),
-            })
+            Some(
+                crate::watchdog::WatchdogConfig::new(
+                    crate::watchdog::DEFAULT_INTERVAL,
+                    crate::watchdog::DEFAULT_TIMEOUT,
+                    PathBuf::from("/srv/vally/watchdog-dumps"),
+                )
+                .unwrap()
+            )
         );
 
         let mut custom = vars(&REAL);
@@ -1616,11 +1621,14 @@ mod tests {
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(
             config.watchdog,
-            Some(crate::watchdog::WatchdogConfig {
-                interval: Duration::from_secs(3),
-                timeout: Duration::from_secs(45),
-                dump_dir: PathBuf::from("/tmp/custom-dumps"),
-            })
+            Some(
+                crate::watchdog::WatchdogConfig::new(
+                    Duration::from_secs(3),
+                    Duration::from_secs(45),
+                    PathBuf::from("/tmp/custom-dumps"),
+                )
+                .unwrap()
+            )
         );
 
         for disabled in ["0", "off"] {
@@ -1662,11 +1670,14 @@ mod tests {
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(
             config.watchdog,
-            Some(crate::watchdog::WatchdogConfig {
-                interval: Duration::from_secs(crate::watchdog::MAX_INTERVAL_SECS),
-                timeout: Duration::from_secs(crate::watchdog::MAX_TIMEOUT_SECS),
-                dump_dir: PathBuf::from("/srv/vally/watchdog-dumps"),
-            })
+            Some(
+                crate::watchdog::WatchdogConfig::new(
+                    Duration::from_secs(crate::watchdog::MAX_INTERVAL_SECS),
+                    Duration::from_secs(crate::watchdog::MAX_TIMEOUT_SECS),
+                    PathBuf::from("/srv/vally/watchdog-dumps"),
+                )
+                .unwrap()
+            )
         );
 
         let mut off_with_bad_interval = vars(&REAL);

@@ -21,6 +21,7 @@ use crate::market::{ConnId, SubId};
 /// 구독 하나에 `bar`는 초당 10회까지다.
 pub const BAR_FLUSH: Duration = Duration::from_millis(100);
 const WS_CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
+const WS_PEER_CLOSE_TIMEOUT: Duration = Duration::from_millis(250);
 pub(crate) const WS_DRAIN_TIMEOUT: Duration = Duration::from_secs(3);
 
 enum WriterState {
@@ -124,8 +125,20 @@ async fn serve(mut socket: WebSocket, st: Arc<AppState>, hub: HubHandle, _guard:
     };
     hub.disconnect(conn);
     outbox.close();
-    if matches!(writer_state, WriterState::Running) && tokio::time::timeout(WS_CLOSE_TIMEOUT, &mut writer).await.is_err() {
-        writer.abort();
+    if matches!(writer_state, WriterState::Running) {
+        if tokio::time::timeout(WS_CLOSE_TIMEOUT, &mut writer).await.is_err() {
+            writer.abort();
+        } else {
+            let _ = tokio::time::timeout(WS_PEER_CLOSE_TIMEOUT, drain_incoming(&mut incoming)).await;
+        }
+    }
+}
+
+async fn drain_incoming(incoming: &mut futures::stream::SplitStream<WebSocket>) {
+    while let Some(Ok(msg)) = incoming.next().await {
+        if matches!(msg, Message::Close(_)) {
+            break;
+        }
     }
 }
 
@@ -170,6 +183,7 @@ async fn write(mut sink: SplitSink<WebSocket, Message>, outbox: Arc<Outbox>) {
         }
         if batch.closed {
             let _ = sink.send(Message::Close(None)).await;
+            let _ = sink.close().await;
             return;
         }
     }
