@@ -46,4 +46,8 @@ test("본인 창이 속한 빈 색과 개별 고정만 있는 빈 색을 오표�
     .toBe("C · 비어 있음 · NAVER 유지");
   expect(describeLinkSwatch({ window: LINKED_WATCHLIST, link: "d", count: 0, locked: false, groupSymbolName: null, seedSymbolName: null }))
     .toBe("D · 이 창만 사용");
+  expect(describeLinkSwatch({ window: WATCHLIST, link: "b", count: 1, locked: false, groupSymbolName: null, seedSymbolName: null }))
+    .toBe("B · 창 1개 · 종목 없음");
+  expect(describeLinkSwatch({ window: ORDER, link: "b", count: 1, locked: false, groupSymbolName: null, seedSymbolName: null }))
+    .toBe("B · 창 1개 · 종목 없음");
 });

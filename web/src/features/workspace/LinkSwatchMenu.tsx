@@ -59,7 +59,7 @@ export function describeLinkSwatch({
   if (seedSymbolName !== null) {
     return count === 0 ? `${label} · 비어 있음 · ${seedSymbolName} 유지` : `${label} · 창 ${count}개 · ${seedSymbolName} 유지`;
   }
-  return count === 0 ? `${label} · 아직 이 색을 쓰는 창이 없습니다` : `${label} · 창 ${count}개와 종목을 맞춥니다`;
+  return count === 0 ? `${label} · 아직 이 색을 쓰는 창이 없습니다` : `${label} · 창 ${count}개 · 종목 없음`;
 }
 
 export function LinkSwatchMenu({ window, dot, onClose }: { window: WindowState; dot: RefObject<HTMLElement | null>; onClose(): void }) {
