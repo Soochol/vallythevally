@@ -65,7 +65,7 @@
 - `TIKK_API_HOGA_DIR`(절대 경로, 선택): 기존 서버의 `VALLY_HOGA_DATA_DIR`. 수집 저장소 읽기가 마감한 날 자료를 읽는다. 읽기 전용으로 붙인다.
 - `TIKK_API_HOGA_ARCHIVE_DIR`(절대 경로, 선택): 기존 서버의 `VALLY_HOGA_ARCHIVE_DIR`(보관소).
 - `TIKK_API_KIWOOM_APP_KEY`·`TIKK_API_KIWOOM_APP_SECRET`(함께, 선택): 운영자 키움 REST 키. 봉 경로를 켠다. 값은 env 파일(권한 600)로 준다. 접속처는 실제 키움(`https://api.kiwoom.com`)으로 고정이다.
-- `TIKK_API_QUERY_SOCKET`(절대 경로, 선택): 수집 데몬 조회 풀(`collector supervise --query-pool`)의 소켓(`<상태 소켓 폴더>/query.sock`). 주면 봉·바로가기·현재가·당일 요약·기본정보·호가·체결·키움 테마 경로(`shared_reads::QUERY_PATHS`)를 그 소켓에 그대로 묻고 상태와 본문을 돌려준다. 수집 키 10개의 REST 차선이 답하고, 같은 시리즈를 동시에 묻는 요청은 조회 풀 안에서 합친다. 운영자 키(`TIKK_API_KIWOOM_APP_KEY`)와 함께 주면 설정 오류다. 소켓이 없거나 30초 안에 답하지 않으면 `503 kiwoom_unavailable`(`kiwoom_unreachable`, 3초 뒤 `retryAt`)이다.
+- `TIKK_API_QUERY_SOCKET`(절대 경로, 선택): 수집 데몬 조회 풀(`collector supervise --query-pool`)의 소켓(`<상태 소켓 폴더>/query.sock`). 주면 봉·바로가기·현재가·당일 요약·기본정보·호가·체결·이전 체결·프로그램매매·투자자별·외국인 보유·키움 테마 경로(`shared_reads::QUERY_PATHS`)를 그 소켓에 그대로 묻고 상태와 본문을 돌려준다. 수집 키 10개의 REST 차선이 답하고, 같은 시리즈를 동시에 묻는 요청은 조회 풀 안에서 합친다. 운영자 키(`TIKK_API_KIWOOM_APP_KEY`)와 함께 주면 설정 오류다. 소켓이 없거나 30초 안에 답하지 않으면 `503 kiwoom_unavailable`(`kiwoom_unreachable`, 3초 뒤 `retryAt`)이다.
 - `TIKK_API_QUERY_PER_SECOND`(기본 5)·`TIKK_API_QUERY_BURST`(기본 20): 위 경로의 계정별 요청 한도(토큰 버킷). 넘치면 조회 풀에 묻지 않고 `429 kiwoom_unavailable`(`rate_limited`, `Retry-After`와 `retryAt`)이다. `TIKK_API_QUERY_SOCKET` 없이 주면 설정 오류다.
 - 위 선택값을 `TIKK_API_SHARED_DIR` 없이 주면 설정 오류다.
 - 모든 경로는 `api` 세션이 있어야 한다. 세션이 없으면 `api`의 `401`이다.

@@ -491,18 +491,21 @@ impl CollectedReads {
     }
 
     pub fn routes(&self) -> axum::Router<std::sync::Arc<CollectedReads>> {
-        let routes = axum::Router::new()
-            .merge(crate::brokers::routes_for())
-            .merge(crate::intraday_feed::routes_for())
-            .merge(crate::book_replay::routes_for())
-            .merge(crate::micro_events::routes_for())
-            .merge(crate::fresh_walls::routes_for())
-            .merge(crate::micro_series::routes_for())
-            .merge(crate::premarket::routes_for());
+        let routes = self.file_routes().merge(crate::intraday_feed::routes_for());
         match self.overview {
             Some(_) => routes.merge(crate::investors::routes_for()),
             None => routes,
         }
+    }
+
+    pub fn file_routes(&self) -> axum::Router<std::sync::Arc<CollectedReads>> {
+        axum::Router::new()
+            .merge(crate::brokers::routes_for())
+            .merge(crate::book_replay::routes_for())
+            .merge(crate::micro_events::routes_for())
+            .merge(crate::fresh_walls::routes_for())
+            .merge(crate::micro_series::routes_for())
+            .merge(crate::premarket::routes_for())
     }
 }
 

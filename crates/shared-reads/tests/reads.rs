@@ -1211,9 +1211,12 @@ async fn market_reads_go_to_the_query_pool_socket_with_their_status_and_body() {
     assert_eq!(h.get("/api/symbols/005930/fundamentals").await.0, 200);
     let (status, failure) = h.get("/api/symbols/999999/trades").await;
     assert_eq!((status, failure["error"]["code"].as_str()), (404, Some("unknown_symbol")), "조회 풀의 오류도 그대로 전한다");
-    assert_eq!(query.asked.lock().unwrap().len(), 4);
+    for path in ["/api/symbols/005930/program-trades", "/api/symbols/005930/trades/older?until=0930", "/api/symbols/005930/investor-net-shares", "/api/symbols/005930/foreign-holdings"] {
+        assert_eq!(h.get(path).await.0, 200, "운영자 키 대신 조회 풀이 답한다: {path}");
+    }
+    assert_eq!(query.asked.lock().unwrap().len(), 8);
     assert!(not_prepared(&h.get("/api/symbols/005930").await), "종목 사전은 공용 자료에서 읽는다");
-    assert_eq!(query.asked.lock().unwrap().len(), 4);
+    assert_eq!(query.asked.lock().unwrap().len(), 8);
 }
 
 #[tokio::test]

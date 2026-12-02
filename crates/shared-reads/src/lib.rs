@@ -293,7 +293,11 @@ impl Reads {
             .route("/api/market-overview/pro", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_pro(r.as_ref(), &q).await }))
             .route("/api/market-overview/flow/intraday", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_intraday_flow(r.as_ref(), &q).await }))
             .with_state(self.clone())
-            .merge(self.collected.routes().with_state(self.collected.clone()));
+            .merge(match self.query {
+                Some(_) => self.collected.file_routes(),
+                None => self.collected.routes(),
+            }
+            .with_state(self.collected.clone()));
         match &self.query {
             Some(query) => {
                 let forwarded = QUERY_PATHS.iter().fold(Router::new(), |routes, path| routes.route(path, get(forward_query)));

@@ -15,7 +15,7 @@ use server::clock::Clock;
 use tokio::net::UnixStream;
 use tokio::time::Instant;
 
-pub const QUERY_PATHS: [&str; 9] = [
+pub const QUERY_PATHS: [&str; 13] = [
     "/api/bars",
     "/api/bars/jump",
     "/api/quotes",
@@ -23,6 +23,10 @@ pub const QUERY_PATHS: [&str; 9] = [
     "/api/symbols/{code}/fundamentals",
     "/api/symbols/{code}/order-book",
     "/api/symbols/{code}/trades",
+    "/api/symbols/{code}/trades/older",
+    "/api/symbols/{code}/program-trades",
+    "/api/symbols/{code}/foreign-holdings",
+    "/api/symbols/{code}/investor-net-shares",
     "/api/kiwoom-themes",
     "/api/kiwoom-themes/{code}",
 ];
