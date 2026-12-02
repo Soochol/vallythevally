@@ -43,7 +43,7 @@ export function ArrangeMenu() {
         {mode === "canvas" && overlaps > 0 && <Badge tone="warning">겹침 {overlaps}</Badge>}
       </button>
       {open && <Menu label="배치" root={root} items={items} className="topbar-popover" onClose={() => setOpen(false)}>
-        <div className="layout-mode-control" onKeyDown={(event) => event.stopPropagation()}>
+        <div className="layout-mode-control">
           <span id="layout-mode-label">창 배치 방식</span>
           <div role="group" aria-labelledby="layout-mode-label" className="ui-seg layout-mode-segments" data-size="sm">
             <button type="button" className="ui-seg-item" aria-pressed={mode === "dock"} onClick={() => setLayoutMode("dock")}>도킹</button>
