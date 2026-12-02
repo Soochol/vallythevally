@@ -87,6 +87,7 @@ pub fn router_with_gateway(config: ApiConfig, store: Store, signer: TicketSigner
         .route("/v1/device-key", post(bind_device_key))
         .route("/v1/tickets", post(issue_ticket))
         .route("/v1/ticket-key", get(ticket_key))
+        .route("/internal/v1/health", get(health))
         .route("/v1/audit", get(audit))
         .route("/internal/v1/audit", post(gateway_audit))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
@@ -139,6 +140,10 @@ fn read_limited(class: crate::read_limit::ReadClass, now_ms: i64, retry_at_ms: i
         response.headers_mut().insert(RETRY_AFTER, value);
     }
     response
+}
+
+async fn health(State(state): Shared) -> Response {
+    Json(serde_json::json!({ "gatewayScheduler": state.gateway.is_some(), "cells": state.cells().cells() })).into_response()
 }
 
 async fn no_store(response: Response) -> Response {

@@ -51,7 +51,10 @@ async fn run() -> Result<(), String> {
     });
     let listener = tokio::net::TcpListener::bind(settings.bind).await.map_err(|error| format!("{}에 묶지 못했다: {error}", settings.bind))?;
     tracing::info!(bind = %settings.bind, hub = settings.hub.0, keys = settings.keys.len(), "시세 노드를 열었다");
-    axum::serve(listener, router(hub, settings.ticket_key, SystemNow)).await.map_err(|error| format!("시세 노드가 멈췄다: {error}"))
+    let hub_number = settings.hub.0;
+    let keys = settings.keys.len();
+    let health = axum::Router::new().route("/internal/v1/health", axum::routing::get(move || async move { axum::Json(serde_json::json!({ "hub": hub_number, "keys": keys })) }));
+    axum::serve(listener, router(hub, settings.ticket_key, SystemNow).merge(health)).await.map_err(|error| format!("시세 노드가 멈췄다: {error}"))
 }
 
 fn main() -> ExitCode {

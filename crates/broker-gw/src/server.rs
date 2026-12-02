@@ -141,6 +141,14 @@ async fn certificate<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'sta
     with_vault_cors(axum::Json(gateway.config.certificate).into_response(), &gateway.config.vault_origin)
 }
 
+async fn health<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N: Now>(State(gateway): State<Arc<Gateway<L, B, N>>>) -> Response {
+    let (config, actors) = {
+        let cell = gateway.cell.lock().expect("셀 잠금");
+        (cell.config(), cell.len())
+    };
+    axum::Json(serde_json::json!({ "cell": config.id.0, "actors": actors, "capacity": config.capacity, "lease": gateway.lease_runner.is_some() })).into_response()
+}
+
 async fn lease_certificate<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N: Now>(State(gateway): State<Arc<Gateway<L, B, N>>>) -> Response {
     match gateway.lease_runner.as_ref() {
         Some(runner) => with_vault_cors(axum::Json(runner.certificate).into_response(), &gateway.config.vault_origin),
@@ -355,6 +363,7 @@ pub fn router<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N:
         .route("/internal/v1/accumulate/run", post(accumulate_run::<L, B, N>))
         .route("/v1/gateway-lease-key", get(lease_certificate::<L, B, N>))
         .route("/internal/v1/revoke", post(revoke::<L, B, N>))
+        .route("/internal/v1/health", get(health::<L, B, N>))
         .layer(DefaultBodyLimit::max(MAX_ENVELOPE_BODY_BYTES))
         .with_state(gateway)
 }
