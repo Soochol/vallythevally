@@ -125,8 +125,8 @@ fn reason(reason: &Option<ExitReason>) -> (Value, Value) {
     }
 }
 
-fn points_at(picked: &[usize], dates: &[Date], equity: &[f64], drawdown: &[f64]) -> Vec<Value> {
-    picked.iter().map(|&i| json!({"date": dates[i].to_string(), "equity": equity[i], "drawdown": drawdown[i]})).collect()
+fn points_at(picked: &[usize], dates: &[Date], equity: &[f64], drawdown: Option<&[f64]>) -> Vec<Value> {
+    picked.iter().map(|&i| json!({"date": dates[i].to_string(), "equity": equity[i], "drawdown": drawdown.map_or(0.0, |d| d[i])})).collect()
 }
 
 fn result_of(strategy: &Strategy, report: &backtest::Report, ghost: &backtest::Simulation, stocks: u32) -> Value {
@@ -149,8 +149,6 @@ fn result_of(strategy: &Strategy, report: &backtest::Report, ghost: &backtest::S
         })
         .collect();
     let picked = thinned(&simulation.dates, &report.drawdown);
-    let flat = vec![0.0; ghost.equity.len()];
-    let ghost_picked = if ghost.dates == simulation.dates { picked.clone() } else { thinned(&ghost.dates, &flat) };
     json!({
         "generation": 0,
         "name": rules.name,
@@ -172,8 +170,8 @@ fn result_of(strategy: &Strategy, report: &backtest::Report, ghost: &backtest::S
             "maxConsecutiveLosses": m.max_consecutive_losses as u32, "longestDrawdownBars": m.longest_drawdown_bars as u32,
             "recoveryBars": m.recovery_bars.map(|b| b as u32), "monthlyWinRate": m.monthly_win_rate,
         },
-        "equity": points_at(&picked, &simulation.dates, &simulation.equity, &report.drawdown),
-        "ghost": points_at(&ghost_picked, &ghost.dates, &ghost.equity, &flat),
+        "equity": points_at(&picked, &simulation.dates, &simulation.equity, Some(&report.drawdown)),
+        "ghost": points_at(&picked, &ghost.dates, &ghost.equity, None),
         "monthly": report.monthly.iter().map(|r| json!({"year": r.year, "month": r.month, "value": r.value})).collect::<Vec<_>>(),
         "trades": trades,
         "tradeCount": simulation.trades.len() as u32,

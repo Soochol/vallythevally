@@ -69,10 +69,11 @@ fn closes_month(dates: &[Date], i: usize) -> bool {
 }
 
 pub fn thinned(dates: &[Date], drawdown: &[f64]) -> Vec<usize> {
-    let len = drawdown.len();
+    let len = dates.len().min(drawdown.len());
     if len <= EQUITY_POINTS {
         return (0..len).collect();
     }
+    let dates = &dates[..len];
     let month_ends: Vec<usize> = (0..len).filter(|&i| closes_month(dates, i)).collect();
     let kept = if month_ends.len() <= EQUITY_POINTS / 4 { month_ends } else { Vec::new() };
     let deepest = (0..len).max_by(|&a, &b| drawdown[a].total_cmp(&drawdown[b])).unwrap_or(0);

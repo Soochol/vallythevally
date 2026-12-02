@@ -8,8 +8,9 @@ import { highlightLine, locate, periodIn, PERIODS, setParamValue, setPeriod, typ
 import { accept, caretPosition, nameAt, prefixAt } from "./completion";
 import { useLanguageService, type LanguageService } from "./languageService";
 import { TracePanel, TradesTable, useTradeSelection } from "./BacktestDetails";
-import { EquityChart, MonthlyHeatmap } from "./Overview";
-import { inMonth, monthKey, NO_FOCUS, type Focus } from "./curves";
+import { ALL, focusFits, inMonth, monthOf, type Focus } from "./curves";
+import { EquityChart } from "./EquityChart";
+import { MonthlyHeatmap } from "./MonthlyHeatmap";
 import { claimIncoming } from "./fromScreen";
 import { readDraft, writeDraft } from "./draft";
 import { SpeechPanel } from "./SpeechPanel";
@@ -453,7 +454,7 @@ export function BacktestPage() {
   const stale = run.phase === "invalid" && run.result !== null;
   const { selected, select } = useTradeSelection(run.result);
   const [pinned, setPinned] = useState<Pinned | null>(null);
-  const [focus, setFocus] = useState<Focus>(NO_FOCUS);
+  const [focus, setFocus] = useState<Focus>(ALL);
   const pinnable = run.result !== null && run.resultSource === source;
   const [layout, setLayout] = useState<Layout>(readLayout);
   const [view, setView] = useState<NarrowView>("result");
@@ -491,7 +492,9 @@ export function BacktestPage() {
     { id: "help", label: "도움" },
   ];
   const result = run.result;
-  const shownFocus = result && focus.month !== null && !result.monthly.some((m) => monthKey(m.year, m.month) === focus.month) ? NO_FOCUS : focus;
+  useEffect(() => {
+    if (result) setFocus((now) => (focusFits(now, result) ? now : ALL));
+  }, [result]);
   return (
     <PageFrame title="백테스트" fullWidth>
       <div className="bt-shell" ref={shell}>
@@ -570,15 +573,15 @@ export function BacktestPage() {
                     {result ? (
                       <>
                         {pinned && <ComparePanel pinned={pinned} result={result} onUnpin={() => setPinned(null)} />}
-                        <EquityChart result={result} pinned={pinned} focus={shownFocus} onFocus={setFocus} />
-                        <MonthlyHeatmap months={result.monthly} dates={result.equity.map((p) => p.date)} focus={shownFocus} onFocus={setFocus} />
+                        <EquityChart result={result} pinned={pinned} focus={focus} onFocus={setFocus} />
+                        <MonthlyHeatmap months={result.monthly} focus={focus} onFocus={setFocus} />
                       </>
                     ) : (
                       <Waiting minute={minute} />
                     )}
                   </TabPanel>
                   <TabPanel idPrefix="bt-result" id="trades" active={resultTab === "trades"} className="bt-trades-split">
-                    {result ? <TradesTab result={result} minute={minute} source={run.resultSource} selected={selected} onSelect={select} month={shownFocus.month} onClearMonth={() => setFocus(NO_FOCUS)} /> : <Waiting minute={minute} />}
+                    {result ? <TradesTab result={result} minute={minute} source={run.resultSource} selected={selected} onSelect={select} month={monthOf(focus)} onClearMonth={() => setFocus(ALL)} /> : <Waiting minute={minute} />}
                   </TabPanel>
                   <TabPanel idPrefix="bt-result" id="analysis" active={resultTab === "analysis"}>
                     {result ? <MetricSheet metrics={result.metrics} benchmark={result.benchmark} /> : <Waiting minute={minute} />}

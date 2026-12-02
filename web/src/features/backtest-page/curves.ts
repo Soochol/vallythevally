@@ -17,22 +17,16 @@ export interface Curves {
   lines: Line[];
 }
 
-export interface Range {
-  from: string;
-  to: string;
-}
-
 export interface Span {
   from: number;
   to: number;
 }
 
-export interface Focus {
-  range: Range | null;
-  month: string | null;
-}
+export type Focus = { kind: "all" } | { kind: "range"; from: string; to: string } | { kind: "month"; month: string };
 
-export const NO_FOCUS: Focus = { range: null, month: null };
+export const ALL: Focus = { kind: "all" };
+
+export const monthOf = (focus: Focus) => (focus.kind === "month" ? focus.month : null);
 
 export function curvesOf(result: BacktestResult, pinned: Pinned | null): Curves {
   const start = result.metrics.startEquity;
@@ -69,32 +63,45 @@ export function curvesOf(result: BacktestResult, pinned: Pinned | null): Curves 
   };
 }
 
-export function spanOf(dates: string[], range: Range | null): Span {
-  const whole = { from: 0, to: dates.length - 1 };
-  if (!range) return whole;
-  const from = dates.findIndex((d) => d >= range.from);
-  let to = from;
-  while (to + 1 < dates.length && dates[to + 1]! <= range.to) to++;
-  return from < 0 || to - from < 1 ? whole : { from, to };
-}
+const atMost = (date: string, bound: string) => date.slice(0, bound.length) <= bound;
 
-export function rangeOf(dates: string[], a: number, b: number): Range | null {
-  const [from, to] = a < b ? [a, b] : [b, a];
-  return to - from < 1 ? null : { from: dates[from]!, to: dates[to]! };
-}
+const spanWithin = (from: number, to: number): Span | null => (from < 0 || to - from < 1 ? null : { from, to });
 
-export function monthRange(dates: string[], month: string): Range | null {
-  const first = dates.findIndex((d) => d.startsWith(month));
-  if (first < 0) return null;
+function rangeSpan(dates: string[], from: string, to: string): Span | null {
+  const first = dates.findIndex((d) => d >= from);
   let last = first;
-  while (last + 1 < dates.length && dates[last + 1]!.startsWith(month)) last++;
-  return rangeOf(dates, Math.max(0, first - 1), last);
+  while (first >= 0 && last + 1 < dates.length && atMost(dates[last + 1]!, to)) last++;
+  return spanWithin(first, last);
+}
+
+function monthSpan(dates: string[], month: string): Span | null {
+  const first = dates.findIndex((d) => d.startsWith(month));
+  let last = first;
+  while (first >= 0 && last + 1 < dates.length && dates[last + 1]!.startsWith(month)) last++;
+  return spanWithin(Math.max(0, first - 1), last);
+}
+
+export function narrowedSpan(dates: string[], focus: Focus): Span | null {
+  if (focus.kind === "range") return rangeSpan(dates, focus.from, focus.to);
+  if (focus.kind === "month") return monthSpan(dates, focus.month);
+  return null;
+}
+
+export function rangeOf(dates: string[], a: number, b: number): Focus | null {
+  const [from, to] = a < b ? [a, b] : [b, a];
+  return to - from < 1 ? null : { kind: "range", from: dates[from]!, to: dates[to]! };
+}
+
+export function focusFits(focus: Focus, result: BacktestResult): boolean {
+  if (focus.kind === "month") return result.monthly.some((m) => monthKey(m.year, m.month) === focus.month);
+  if (focus.kind === "range") return rangeSpan(result.equity.map((p) => p.date), focus.from, focus.to) !== null;
+  return true;
 }
 
 export function rebased(values: Array<number | null>, span: Span): Array<number | null> {
   const window = values.slice(span.from, span.to + 1);
-  const base = window.find((v) => v !== null);
-  return base === undefined || base === null ? window.map(() => null) : window.map((v) => (v === null ? null : (v / base) * 100));
+  const base = window.find((v): v is number => v !== null && v > 0);
+  return base === undefined ? window.map(() => null) : window.map((v) => (v === null ? null : (v / base) * 100));
 }
 
 export function niceTicks(lo: number, hi: number, count: number): number[] {
@@ -200,35 +207,23 @@ export function lengthBetween(a: string, b: string): string {
 
 export function episodes(dates: string[], drawdown: Array<number | null>, span: Span, count: number): Episode[] {
   const found: Array<Omit<Episode, "rank">> = [];
+  const spell = (start: number, trough: number, depth: number, end: number, recovered: boolean) => found.push({ start, trough, end, depth, recovered, length: lengthBetween(dates[start]!, dates[end]!) });
+  let previous = -1;
   let start = -1;
   let trough = -1;
   let deepest = 0;
   for (let i = span.from; i <= span.to; i++) {
     const depth = drawdown[i];
     if (depth === null || depth === undefined) continue;
-    if (depth > 0 && start < 0) [start, trough, deepest] = [Math.max(span.from, i - 1), i, depth];
+    if (depth > 0 && start < 0) [start, trough, deepest] = [previous < 0 ? i : previous, i, depth];
     else if (depth > deepest && start >= 0) [trough, deepest] = [i, depth];
     else if (depth === 0 && start >= 0) {
-      found.push({
-        start,
-        trough,
-        end: i,
-        depth: deepest,
-        length: lengthBetween(dates[start]!, dates[i]!),
-        recovered: true,
-      });
+      spell(start, trough, deepest, i, true);
       [start, deepest] = [-1, 0];
     }
+    previous = i;
   }
-  if (start >= 0)
-    found.push({
-      start,
-      trough,
-      end: span.to,
-      depth: deepest,
-      length: lengthBetween(dates[start]!, dates[span.to]!),
-      recovered: false,
-    });
+  if (start >= 0) spell(start, trough, deepest, previous, false);
   return found
     .sort((x, y) => y.depth - x.depth)
     .slice(0, count)

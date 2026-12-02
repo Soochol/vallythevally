@@ -545,8 +545,7 @@ pub fn compute(edition: &Edition, strategy: &Strategy, should_stop: &(dyn Fn() -
         Err(_) => return Err(Stop::Cancelled),
     };
     let picked = thinned(&report.simulation.dates, &report.drawdown);
-    let flat = vec![0.0; ghost.equity.len()];
-    let ghost_points = if ghost.dates == report.simulation.dates { points_at(&picked, &ghost.dates, &ghost.equity, &flat) } else { thin(&ghost.dates, &ghost.equity, &flat) };
+    let ghost_points = points_at(&picked, &ghost.dates, &ghost.equity, None);
     let benchmark = crate::backtest_benchmark::benchmark_of(&prepared, rules, &report.simulation, &picked);
     let mut result = result_of(edition.generation(), strategy, report, Curves { picked, ghost: ghost_points, benchmark }, stock_count, &names, started.elapsed());
     result.delisted = edition.delisted_count(&used);
@@ -607,7 +606,7 @@ fn result_of(generation: u64, strategy: &Strategy, report: backtest::Report, cur
         badges: Vec::new(),
         params: strategy.param_values(),
         metrics: metrics_of(m),
-        equity: points_at(&curves.picked, &simulation.dates, &simulation.equity, &report.drawdown),
+        equity: points_at(&curves.picked, &simulation.dates, &simulation.equity, Some(&report.drawdown)),
         ghost: curves.ghost,
         monthly: report.monthly.iter().map(|r| BacktestMonth { year: r.year, month: r.month, value: r.value }).collect(),
         trades: shown,
@@ -652,12 +651,8 @@ pub(crate) fn metrics_of(m: &backtest::Metrics) -> BacktestMetrics {
     }
 }
 
-pub(crate) fn points_at(picked: &[usize], dates: &[backtest::Date], equity: &[f64], drawdown: &[f64]) -> Vec<BacktestEquityPoint> {
-    picked.iter().map(|&i| BacktestEquityPoint { date: dates[i].to_string(), equity: equity[i], drawdown: drawdown[i] }).collect()
-}
-
-pub fn thin(dates: &[backtest::Date], equity: &[f64], drawdown: &[f64]) -> Vec<BacktestEquityPoint> {
-    points_at(&thinned(dates, drawdown), dates, equity, drawdown)
+pub(crate) fn points_at(picked: &[usize], dates: &[backtest::Date], equity: &[f64], drawdown: Option<&[f64]>) -> Vec<BacktestEquityPoint> {
+    picked.iter().map(|&i| BacktestEquityPoint { date: dates[i].to_string(), equity: equity[i], drawdown: drawdown.map_or(0.0, |d| d[i]) }).collect()
 }
 
 #[derive(Debug, Clone, Deserialize, TS)]
@@ -1262,12 +1257,13 @@ pub(crate) mod tests {
         let equity: Vec<f64> = (0..9_000).map(|i| 100.0 + (i as f64 * 0.01).sin()).collect();
         let mut drawdown = vec![0.0; 9_000];
         drawdown[4_321] = 0.5;
-        let points = thin(&dates, &equity, &drawdown);
+        let points = points_at(&thinned(&dates, &drawdown), &dates, &equity, Some(&drawdown));
         assert!(points.len() <= EQUITY_POINTS, "{}", points.len());
         assert_eq!(points.first().unwrap().date, dates[0].to_string());
         assert_eq!(points.last().unwrap().date, dates[8_999].to_string());
         assert!(points.iter().any(|p| p.drawdown == 0.5));
-        assert_eq!(thin(&dates[..10], &equity[..10], &drawdown[..10]).len(), 10);
+        assert_eq!(thinned(&dates[..10], &drawdown[..10]).len(), 10);
+        assert!(thinned(&dates[..2_500], &drawdown).iter().all(|&i| i < 2_500));
     }
 
     #[test]

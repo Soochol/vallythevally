@@ -834,6 +834,12 @@ test("개요는 수익곡선과 Underwater가 십자선을 나누고 로그·곡
   await expect(plot.locator(".bt-crosshair")).toHaveCount(2);
   await page.keyboard.press("Escape");
   await expect(readout).toHaveCount(0);
+  const edge = (await chart.boundingBox())!;
+  await page.mouse.move(edge.x + edge.width - 1, edge.y + edge.height / 2);
+  await expect(readout).toContainText("2025-12-10");
+  await page.mouse.move(edge.x + 1, edge.y + edge.height / 2);
+  await expect(readout).toContainText("2025-01-01");
+  await page.mouse.move(0, 0);
 
   await page.getByLabel("곡선 범례").getByRole("checkbox", { name: "코스피" }).uncheck();
   await expect(page.locator(".bt-equity-bench")).toHaveCount(0);
@@ -894,6 +900,35 @@ test("고른 달이 새 결과에 없으면 달 거르기와 구간 좁히기를
   await expect(page.getByRole("region", { name: "월별 수익률" }).locator('tr[data-year="2027"]')).toHaveCount(1);
   await expect(chart).toHaveAttribute("data-from", "2025-01-01");
   await expect(page.getByRole("button", { name: "전체 보기" })).toHaveCount(0);
+  await code(page).fill((await code(page).inputValue()).replace("\nlater = 1\n", ""));
+  await expect(page.getByRole("region", { name: "월별 수익률" }).locator('tr[data-year="2025"]')).toHaveCount(1);
+  await expect(page.getByRole("region", { name: "월별 수익률" }).getByRole("button", { name: /^2025-03 / })).toHaveAttribute("aria-pressed", "false");
+  await expect(chart).toHaveAttribute("data-from", "2025-01-01");
   await resultTab(page, "거래").click();
   await expect(page.getByRole("region", { name: "거래 내역" }).locator("tbody tr")).toHaveCount(50);
+});
+
+test("A를 고정한 뒤 B의 봉이 성기게 바뀌어도 B 곡선과 Underwater를 A 전용 날짜를 건너 이어 그린다", async ({ page, scenario }) => {
+  scenario.on("/api/backtest/run", (request: Request) => {
+    const body = request.postDataJSON() as BacktestRequest;
+    const done = answer(body.source);
+    if (done.kind !== "done" || !body.source.includes("sparse")) return { body: done };
+    const keep = <T,>(points: T[]) => points.filter((_, i) => i % 2 === 0);
+    return { body: { ...done, result: { ...done.result, equity: keep(done.result.equity), ghost: keep(done.result.ghost), benchmark: done.result.benchmark && { ...done.result.benchmark, equity: keep(done.result.benchmark.equity) } } } };
+  });
+  await page.goto("/backtest");
+  await expect(page.getByRole("img", { name: "수익곡선" })).toHaveAttribute("data-points", "120");
+  await page.getByRole("button", { name: "A로 고정" }).click();
+  await code(page).fill(`${await code(page).inputValue()}\nsparse = 1\n`);
+  const chart = page.getByRole("img", { name: "수익곡선" });
+  await expect(chart).toHaveAttribute("data-points", "60");
+  for (const line of [".bt-equity-line", ".bt-equity-pin", ".bt-equity-ghost", ".bt-equity-bench"]) await expect(page.locator(line)).toHaveCount(1);
+  await expect(page.locator(".bt-drawdown-area")).toHaveCount(1);
+  const plot = page.getByRole("group", { name: /^곡선 읽기/ });
+  await plot.focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await expect(plot.getByRole("status")).toContainText("2025-01-02");
+  await expect(plot.getByRole("status")).toContainText("B 지금 —");
+  await expect(plot.getByRole("status")).toContainText("낙폭 —");
 });

@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import type { BacktestTrade } from "../../api/generated/BacktestTrade";
-import { curvesOf, dateTicks, episodes, episodeText, heatOf, heightOf, inMonth, lengthBetween, monthRange, niceTicks, rebased, spanOf, valueScale, valueTicks } from "./curves";
+import { ALL, curvesOf, dateTicks, episodes, episodeText, focusFits, heatOf, heightOf, inMonth, lengthBetween, narrowedSpan, niceTicks, rangeOf, rebased, valueScale, valueTicks } from "./curves";
 
 const point = (date: string, equity: number, drawdown = 0) => ({ date, equity, drawdown });
 
@@ -47,17 +47,36 @@ test("곡선은 시작 자산 = 100으로 맞추고, 자료가 없는 환상·�
 
 test("보이는 구간은 날짜로 기억해 결과가 바뀌어도 같은 날을 가리키고, 달 칸은 앞달 마지막 봉부터 그 달 끝까지다", () => {
   const dates = ["2024-01-30", "2024-01-31", "2024-02-01", "2024-02-02", "2024-03-04"];
-  expect(spanOf(dates, null)).toEqual({ from: 0, to: 4 });
-  expect(spanOf(dates, { from: "2024-01-31", to: "2024-02-03" })).toEqual({ from: 1, to: 3 });
-  expect(spanOf(dates, { from: "2024-05-01", to: "2024-06-01" })).toEqual({ from: 0, to: 4 });
-  expect(monthRange(dates, "2024-02")).toEqual({ from: "2024-01-31", to: "2024-02-02" });
-  expect(monthRange(dates, "2024-01")).toEqual({ from: "2024-01-30", to: "2024-01-31" });
-  expect(monthRange(dates, "2024-07")).toBeNull();
+  expect(narrowedSpan(dates, ALL)).toBeNull();
+  expect(narrowedSpan(dates, { kind: "range", from: "2024-01-31", to: "2024-02-03" })).toEqual({ from: 1, to: 3 });
+  expect(narrowedSpan(dates, { kind: "range", from: "2024-05-01", to: "2024-06-01" })).toBeNull();
+  expect(narrowedSpan(dates, { kind: "month", month: "2024-02" })).toEqual({ from: 1, to: 3 });
+  expect(narrowedSpan(dates, { kind: "month", month: "2024-01" })).toEqual({ from: 0, to: 1 });
+  expect(narrowedSpan(dates, { kind: "month", month: "2024-07" })).toBeNull();
+  expect(narrowedSpan(["2024-01-31", "2024-02-29", "2024-03-29"], { kind: "month", month: "2024-01" })).toBeNull();
+  expect(rangeOf(dates, 3, 1)).toEqual({ kind: "range", from: "2024-01-31", to: "2024-02-02" });
+  expect(rangeOf(dates, 2, 2)).toBeNull();
+});
+
+test("일봉에서 고른 구간은 분봉에서 그 마지막 날 전체를 담는다", () => {
+  const minutes = ["2025-03-28 15:20", "2025-03-31 09:00", "2025-03-31 15:20", "2025-04-01 09:00"];
+  expect(narrowedSpan(minutes, { kind: "range", from: "2025-03-28", to: "2025-03-31" })).toEqual({ from: 0, to: 2 });
+  expect(narrowedSpan(minutes, { kind: "month", month: "2025-03" })).toEqual({ from: 0, to: 2 });
+});
+
+test("결과가 바뀌면 그 결과에 없는 달이나 겹치지 않는 구간은 맞지 않는다", () => {
+  const run = result({ monthly: [{ year: 2024, month: 1, value: 0.1 }] });
+  expect(focusFits(ALL, run)).toBe(true);
+  expect(focusFits({ kind: "month", month: "2024-01" }, run)).toBe(true);
+  expect(focusFits({ kind: "month", month: "2024-02" }, run)).toBe(false);
+  expect(focusFits({ kind: "range", from: "2024-01-02", to: "2024-01-03" }, run)).toBe(true);
+  expect(focusFits({ kind: "range", from: "2025-01-02", to: "2025-01-03" }, run)).toBe(false);
 });
 
 test("보이는 구간의 첫 값을 100으로 다시 맞추고 값 축은 100을 늘 담는다", () => {
   expect(rebased([null, 50, 100, null, 75], { from: 1, to: 4 })).toEqual([100, 200, null, 150]);
   expect(rebased([null, null], { from: 0, to: 1 })).toEqual([null, null]);
+  expect(rebased([0, 50, 100], { from: 0, to: 2 })).toEqual([0, 100, 200]);
   const linear = valueScale([[120, 140]], false);
   expect(linear.lo).toBeLessThan(100);
   expect(heightOf(linear, linear.hi)).toBe(0);
@@ -100,6 +119,11 @@ test("깊은 낙폭은 고점에서 회복까지를 한 번으로 세고 깊은 
   expect(episodeText(found[1]!)).toBe("−12.0% · 31일");
   expect(episodes(dates, drawdown, { from: 1, to: 3 }, 5).map((e) => [e.start, e.end])).toEqual([[1, 3]]);
   expect(episodes(dates, drawdown, { from: 0, to: 6 }, 1)).toHaveLength(1);
+  const gappy = [0, null, 0.1, null, 0, 0.05, null];
+  expect(episodes(dates, gappy, { from: 0, to: 6 }, 5).map((e) => [e.start, e.trough, e.end, e.recovered])).toEqual([
+    [0, 2, 4, true],
+    [4, 5, 5, false],
+  ]);
   expect(lengthBetween("2024-03-04 09:01", "2024-03-04 15:20")).toBe("6시간 19분");
   expect(lengthBetween("2024-03-04 09:01", "2024-03-04 09:40")).toBe("39분");
   expect(lengthBetween("2024-03-04 15:00", "2024-03-06 09:10")).toBe("2일");

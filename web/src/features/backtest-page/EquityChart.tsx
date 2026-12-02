@@ -1,0 +1,283 @@
+import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import type { BacktestResult } from "../../api/generated/BacktestResult";
+import { formatPercent, type Pinned } from "./compare";
+import { ALL, curvesOf, dateTicks, episodes, episodeText, heightOf, narrowedSpan, niceTicks, rangeOf, rebased, valueScale, valueTicks, type Episode, type Focus, type LineKey, type Span } from "./curves";
+import { illusionGap } from "./workbench";
+import "./equityChart.css";
+
+const W = 1000;
+const EQUITY_H = 220;
+const UNDERWATER_H = 96;
+const DEEPEST_SHOWN = 5;
+
+const LINE_CLASS: Record<LineKey, string> = { b: "bt-equity-line", a: "bt-equity-pin", ghost: "bt-equity-ghost", bench: "bt-equity-bench" };
+const DRAW_ORDER: LineKey[] = ["ghost", "bench", "a", "b"];
+
+type Point = [string, string];
+
+function pointsOf(values: Array<number | null>, y: (v: number) => number, drawable: (v: number) => boolean): Point[] {
+  const x = (i: number) => ((i / Math.max(values.length - 1, 1)) * W).toFixed(1);
+  return values.flatMap((v, i) => (v === null || !drawable(v) ? [] : [[x(i), y(v).toFixed(1)] as Point]));
+}
+
+const lineOf = (points: Point[]) => points.map(([x, y]) => `${x},${y}`).join(" ");
+
+const areaOf = (points: Point[]) => `${points[0]![0]},0 ${lineOf(points)} ${points.at(-1)![0]},0`;
+
+const share = (at: number, span: Span) => (span.to === span.from ? 0 : (at - span.from) / (span.to - span.from));
+const percentOf = (fraction: number) => `${(fraction * 100).toFixed(3)}%`;
+const edgeOf = (at: number) => (at < 0.08 ? "top" : at > 0.92 ? "bottom" : undefined);
+
+interface EquityChartProps {
+  result: BacktestResult;
+  pinned: Pinned | null;
+  focus: Focus;
+  onFocus: (focus: Focus) => void;
+}
+
+export function EquityChart({ result, pinned, focus, onFocus }: EquityChartProps) {
+  const curves = useMemo(() => curvesOf(result, pinned), [result, pinned]);
+  const [hidden, setHidden] = useState<ReadonlySet<LineKey>>(new Set());
+  const [log, setLog] = useState(false);
+  const [hover, setHover] = useState<number | null>(null);
+  const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
+  const area = useRef<HTMLDivElement>(null);
+  const narrowed = narrowedSpan(curves.dates, focus);
+  const span = narrowed ?? { from: 0, to: curves.dates.length - 1 };
+  const { from, to } = span;
+  const drawn = useMemo(() => {
+    const series = curves.lines.filter((line) => !hidden.has(line.key)).map((line) => ({ line, values: rebased(line.values, { from, to }) }));
+    const scale = valueScale(
+      series.map((s) => s.values),
+      log,
+    );
+    const drawable = (v: number) => !log || v > 0;
+    const depth = curves.drawdown.slice(from, to + 1);
+    const deepest = Math.max(0.01, ...depth.map((d) => d ?? 0));
+    const water = pointsOf(depth, (d) => (d / deepest) * UNDERWATER_H, () => true);
+    return {
+      series: series.map((s) => ({ ...s, points: pointsOf(s.values, (v) => heightOf(scale, v) * EQUITY_H, drawable) })),
+      ticks: valueTicks(scale, 5).map((t) => ({ value: t, at: heightOf(scale, t) })),
+      base: heightOf(scale, 100),
+      water: water.length > 1 ? areaOf(water) : null,
+      depthTicks: niceTicks(0, deepest * 100, 3)
+        .filter((t) => t <= deepest * 100)
+        .map((t) => ({ value: t, at: t / 100 / deepest })),
+      deepest,
+      episodes: episodes(curves.dates, curves.drawdown, { from, to }, DEEPEST_SHOWN),
+      dateTicks: dateTicks(curves.dates, { from, to }, 6),
+    };
+  }, [curves, from, to, hidden, log]);
+  if (curves.dates.length < 2) return <p className="bt-muted">수익곡선을 그릴 봉이 모자랍니다.</p>;
+  const indexAt = (clientX: number) => {
+    const box = area.current?.getBoundingClientRect();
+    if (!box || box.width <= 0) return from;
+    const fraction = Math.min(1, Math.max(0, (clientX - box.left) / box.width));
+    return from + Math.round(fraction * (to - from));
+  };
+  const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const at = indexAt(event.clientX);
+    setDrag({ from: at, to: at });
+  };
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    const at = indexAt(event.clientX);
+    setHover(at);
+    if (drag) setDrag({ ...drag, to: at });
+  };
+  const onPointerUp = () => {
+    if (!drag) return;
+    const range = Math.abs(drag.to - drag.from) >= 2 ? rangeOf(curves.dates, drag.from, drag.to) : null;
+    setDrag(null);
+    if (range) onFocus(range);
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape") {
+      if (hover === null && focus.kind !== "all") onFocus(ALL);
+      setHover(null);
+      return;
+    }
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const step = event.shiftKey ? Math.max(1, Math.round((to - from) / 20)) : 1;
+    const start = hover ?? (event.key === "ArrowLeft" ? to + 1 : from - 1);
+    setHover(Math.min(to, Math.max(from, start + (event.key === "ArrowLeft" ? -step : step))));
+  };
+  const at = hover !== null && hover >= from && hover <= to ? hover : null;
+  const atX = at === null ? null : share(at, span);
+  const toggle = (key: LineKey) =>
+    setHidden((now) => {
+      const next = new Set(now);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  const illusion = illusionGap(result);
+  const dragged = drag && drag.from !== drag.to ? { left: share(Math.min(drag.from, drag.to), span), right: share(Math.max(drag.from, drag.to), span) } : null;
+  const crosshair = atX === null ? null : <line x1={atX * W} x2={atX * W} y1="0" y2="100%" className="bt-crosshair" vectorEffect="non-scaling-stroke" />;
+  const depthAt = at === null ? null : curves.drawdown[at];
+  return (
+    <figure className="bt-chart" aria-label="수익곡선과 낙폭">
+      <figcaption className="bt-chart-caption">
+        <span>수익곡선 (보이는 구간의 시작 = 100)</span>
+        <span className="bt-legend" aria-label="곡선 범례">
+          {curves.lines.map((line) =>
+            line.key === "b" ? (
+              <span key={line.key} data-line="b">
+                {line.label}
+              </span>
+            ) : (
+              <label key={line.key} data-line={line.key}>
+                <input type="checkbox" checked={!hidden.has(line.key)} onChange={() => toggle(line.key)} />
+                {line.label}
+              </label>
+            ),
+          )}
+        </span>
+        <span className="bt-chart-tools">
+          <span className="bt-num">
+            {narrowed && focus.kind === "month" ? `${focus.month}만 보는 중` : `${curves.dates[from]} ~ ${curves.dates[to]}`}
+          </span>
+          {narrowed && (
+            <button type="button" className="bt-tool" onClick={() => onFocus(ALL)}>
+              전체 보기
+            </button>
+          )}
+          <button type="button" className="bt-tool" aria-pressed={log} onClick={() => setLog(!log)} title="값 축을 로그 눈금으로">
+            로그
+          </button>
+        </span>
+      </figcaption>
+      <div
+        className="bt-plot"
+        tabIndex={0}
+        role="group"
+        aria-label="곡선 읽기 — 끌어서 구간을 고르고, 좌우 화살표로 날짜를 옮기고, 두 번 눌러 전체로 돌아갑니다"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={() => setDrag(null)}
+        onPointerLeave={() => {
+          if (!drag) setHover(null);
+        }}
+        onDoubleClick={() => onFocus(ALL)}
+        onKeyDown={onKeyDown}
+        onBlur={() => setHover(null)}
+      >
+        <div className="bt-plot-row">
+          <div className="bt-plot-area" ref={area}>
+            <svg
+              className="bt-equity"
+              viewBox={`0 0 ${W} ${EQUITY_H}`}
+              preserveAspectRatio="none"
+              role="img"
+              aria-label="수익곡선"
+              data-points={result.equity.length}
+              data-pinned={pinned ? (curves.lines.find((line) => line.key === "a")?.values.filter((v) => v !== null).length ?? 0) : undefined}
+              data-from={curves.dates[from]}
+              data-to={curves.dates[to]}
+              data-scale={log ? "log" : "linear"}
+            >
+              {drawn.ticks.map((tick) => (
+                <line key={tick.value} x1="0" x2={W} y1={tick.at * EQUITY_H} y2={tick.at * EQUITY_H} className="bt-gridline" vectorEffect="non-scaling-stroke" />
+              ))}
+              <line x1="0" x2={W} y1={drawn.base * EQUITY_H} y2={drawn.base * EQUITY_H} className="bt-baseline" />
+              {DRAW_ORDER.flatMap((key) => drawn.series.filter((s) => s.line.key === key && s.points.length > 1).map((s) => <polyline key={key} points={lineOf(s.points)} className={LINE_CLASS[key]} vectorEffect="non-scaling-stroke" />))}
+              {dragged && <rect x={dragged.left * W} width={(dragged.right - dragged.left) * W} y="0" height={EQUITY_H} className="bt-brush" />}
+              {crosshair}
+            </svg>
+            {at !== null && atX !== null && (
+              <div className="bt-readout" role="status" style={atX > 0.6 ? { right: percentOf(1 - atX) } : { left: percentOf(atX) }}>
+                <b className="bt-num">{curves.dates[at]}</b>
+                {drawn.series.map((s) => {
+                  const value = s.values[at - from];
+                  return (
+                    <span key={s.line.key} data-line={s.line.key}>
+                      {s.line.label} <b className="bt-num">{value === null || value === undefined ? "—" : value.toFixed(1)}</b>
+                    </span>
+                  );
+                })}
+                <span data-line="drawdown">
+                  낙폭 <b className="bt-num">{formatPercent(depthAt === null || depthAt === undefined ? null : -depthAt)}</b>
+                </span>
+              </div>
+            )}
+          </div>
+          <Axis ticks={drawn.ticks} label={(value) => value.toLocaleString("ko-KR")} />
+        </div>
+        <div className="bt-plot-row">
+          <div className="bt-plot-area">
+            <svg className="bt-drawdown" viewBox={`0 0 ${W} ${UNDERWATER_H}`} preserveAspectRatio="none" role="img" aria-label="Underwater — 고점 대비 낙폭">
+              {drawn.depthTicks.map((tick) => (
+                <line key={tick.value} x1="0" x2={W} y1={tick.at * UNDERWATER_H} y2={tick.at * UNDERWATER_H} className="bt-gridline" vectorEffect="non-scaling-stroke" />
+              ))}
+              {drawn.water && <polygon points={drawn.water} className="bt-drawdown-area" />}
+              {crosshair}
+            </svg>
+            {drawn.episodes.map((episode) => (
+              <span key={episode.rank} className="bt-episode-rank bt-num" data-mark="" style={{ left: percentOf(share(episode.trough, span)), top: percentOf(episode.depth / drawn.deepest) }} aria-hidden="true">
+                {episode.rank}
+              </span>
+            ))}
+          </div>
+          <Axis ticks={drawn.depthTicks} label={(value) => (value === 0 ? "0%" : `−${value}%`)} />
+        </div>
+        <div className="bt-plot-row">
+          <div className="bt-axis-x" aria-hidden="true">
+            {drawn.dateTicks.map((tick) => (
+              <span key={tick.at} className="bt-num" style={{ left: percentOf(share(tick.at, span)) }}>
+                {tick.label}
+              </span>
+            ))}
+          </div>
+        </div>
+      </div>
+      <Episodes
+        episodes={drawn.episodes}
+        dates={curves.dates}
+        onPick={(episode) => {
+          const range = rangeOf(curves.dates, episode.start, episode.end);
+          if (range) onFocus(range);
+        }}
+      />
+      {illusion !== null && (
+        <p className="bt-muted bt-num" aria-label="환상 곡선과의 차이">
+          비용·체결 제약을 끈 환상 곡선보다 {Math.abs(illusion).toFixed(1)}%p {illusion >= 0 ? "낮습니다" : "높습니다"}
+        </p>
+      )}
+    </figure>
+  );
+}
+
+function Axis({ ticks, label }: { ticks: Array<{ value: number; at: number }>; label: (value: number) => string }) {
+  return (
+    <div className="bt-axis-y" aria-hidden="true">
+      {ticks.map((tick) => (
+        <span key={tick.value} className="bt-num" data-edge={edgeOf(tick.at)} style={{ top: percentOf(tick.at) }}>
+          {label(tick.value)}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function Episodes({ episodes, dates, onPick }: { episodes: Episode[]; dates: string[]; onPick: (episode: Episode) => void }) {
+  if (episodes.length === 0) return <p className="bt-muted">보이는 구간에 낙폭이 없습니다.</p>;
+  return (
+    <ol className="bt-episodes" aria-label="깊은 낙폭">
+      {episodes.map((episode) => (
+        <li key={episode.rank} data-rank={episode.rank}>
+          <button type="button" className="bt-episode" onClick={() => onPick(episode)} title="이 낙폭 구간으로 좁힙니다">
+            <span className="bt-episode-rank bt-num">{episode.rank}</span>
+            <span className="bt-num" data-dir="down">
+              {episodeText(episode)}
+            </span>
+            <span className="bt-muted bt-num">
+              {dates[episode.start]} ~ {dates[episode.end]}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ol>
+  );
+}
