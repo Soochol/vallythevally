@@ -949,7 +949,7 @@
 
 [data-style="forest"] .dock-tab-group {
   margin-top: var(--size-4);
-  padding-inline: 0;
+  padding-inline: var(--size-8) 0;
   border-radius: var(--r-m) var(--r-m) 0 0;
   background: color-mix(in srgb, var(--raised) 45%, transparent);
   color: var(--text-2);
@@ -968,7 +968,7 @@
 }
 
 [data-style="forest"] .dock-tab {
-  padding: 0 var(--size-4) 0 var(--size-10);
+  padding: 0 var(--size-4) 0 var(--size-2);
   border-radius: var(--r-m) var(--r-m) 0 0;
 }
 
