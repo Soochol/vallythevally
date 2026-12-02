@@ -12,16 +12,8 @@ import type { TradeUnit } from "../../api/generated/TradeUnit";
 import type { TradingSession } from "../../api/generated/TradingSession";
 import type { Venue } from "../../api/generated/Venue";
 import type { ViewSpan } from "../../api/generated/ViewSpan";
+import { isBoolean, isRecord, oneOf, type Check } from "../../lib/shape";
 import type { RankingKind } from "./rankingKinds";
-
-type Check = (value: unknown) => boolean;
-
-const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
-const isBoolean: Check = (x) => typeof x === "boolean";
-const oneOf =
-  (allowed: Readonly<Record<string, true>>): Check =>
-  (x) =>
-    typeof x === "string" && Object.hasOwn(allowed, x);
 
 const rankingMarket = oneOf({ all: true, kospi: true, kosdaq: true } satisfies Record<RankingMarket, true>);
 const market = oneOf({ kospi: true, kosdaq: true } satisfies Record<Market, true>);

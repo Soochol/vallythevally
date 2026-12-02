@@ -1,4 +1,4 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -17,6 +17,7 @@ use ts_rs::TS;
 
 use crate::api::{self, BarField};
 use crate::backtest_benchmark::BacktestBenchmark;
+use crate::compute_gate::{LruCache, MAX_IDLE_LANES, OwnerLanes, Stop, locked, resolve_owner};
 use crate::http::{ApiFailure, AppState, PublicRoute};
 use crate::screener::memory::{Edition, PeriodBars};
 use crate::user_routes::read_json;
@@ -26,7 +27,6 @@ pub const CONCURRENT_RUNS: usize = 2;
 pub const TIME_LIMIT: Duration = Duration::from_secs(10);
 pub const CACHED_RESULTS: usize = 64;
 pub const TRADES_SHOWN: usize = 500;
-pub(crate) const OPERATOR_LANE: &str = "operator";
 
 #[derive(Debug, Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -290,23 +290,12 @@ pub enum BacktestExitReason {
     Rebalance,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Stop {
-    Cancelled,
-    TimeLimit,
-}
-
 type Key = ([u8; 32], u64);
-
-struct Lane {
-    gate: tokio::sync::Mutex<()>,
-    current: Mutex<Option<Arc<AtomicBool>>>,
-}
 
 pub struct BacktestService {
     pub(crate) permits: tokio::sync::Semaphore,
-    cache: Mutex<VecDeque<(Key, Arc<BacktestResult>)>>,
-    lanes: Mutex<HashMap<String, Arc<Lane>>>,
+    cache: LruCache<Key, Arc<BacktestResult>>,
+    lanes: OwnerLanes,
     pub(crate) sweeps: Mutex<HashMap<String, Arc<AtomicBool>>>,
     time_limit: Duration,
 }
@@ -317,45 +306,18 @@ impl Default for BacktestService {
     }
 }
 
-pub(crate) struct CancelOnDrop(pub(crate) Arc<AtomicBool>);
-
-impl Drop for CancelOnDrop {
-    fn drop(&mut self) {
-        self.0.store(true, Ordering::SeqCst);
-    }
-}
-
-pub(crate) fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
 impl BacktestService {
     pub fn new(concurrent: usize, time_limit: Duration) -> Self {
-        BacktestService { permits: tokio::sync::Semaphore::new(concurrent.max(1)), cache: Mutex::new(VecDeque::new()), lanes: Mutex::new(HashMap::new()), sweeps: Mutex::new(HashMap::new()), time_limit }
-    }
-
-    fn cached(&self, key: &Key) -> Option<Arc<BacktestResult>> {
-        let mut cache = locked(&self.cache);
-        let at = cache.iter().position(|(k, _)| k == key)?;
-        let hit = cache.remove(at)?;
-        let result = hit.1.clone();
-        cache.push_front(hit);
-        Some(result)
-    }
-
-    fn remember(&self, key: Key, result: Arc<BacktestResult>) {
-        let mut cache = locked(&self.cache);
-        cache.retain(|(k, _)| *k != key);
-        cache.push_front((key, result));
-        cache.truncate(CACHED_RESULTS);
+        BacktestService { permits: tokio::sync::Semaphore::new(concurrent.max(1)), cache: LruCache::new(CACHED_RESULTS), lanes: OwnerLanes::new(MAX_IDLE_LANES), sweeps: Mutex::new(HashMap::new()), time_limit }
     }
 
     pub fn cached_count(&self) -> usize {
-        locked(&self.cache).len()
+        self.cache.len()
     }
 
-    fn lane(&self, owner: &str) -> Arc<Lane> {
-        locked(&self.lanes).entry(owner.to_string()).or_insert_with(|| Arc::new(Lane { gate: tokio::sync::Mutex::new(()), current: Mutex::new(None) })).clone()
+    #[cfg(test)]
+    fn lane(&self, owner: &str) -> Arc<crate::compute_gate::Lane> {
+        self.lanes.lane(owner)
     }
 
     pub async fn run(&self, edition: Arc<Edition>, request: BacktestRequest, owner: &str) -> Result<BacktestResponse, ApiFailure> {
@@ -368,32 +330,29 @@ impl BacktestService {
         let strategy = Strategy::with_params(program, &overrides).map_err(|e| ApiFailure::bad_request(e.to_string()))?;
         refuse_minute(&strategy)?;
         let key = (fingerprint(&strategy), edition.generation());
-        if let Some(result) = self.cached(&key) {
+        if let Some(result) = self.cache.get(&key) {
+            self.lanes.cancel_if_present(owner);
             return Ok(BacktestResponse::Done { result, cached: true, source });
         }
-        let lane = self.lane(owner);
-        let cancel = Arc::new(AtomicBool::new(false));
-        if let Some(previous) = locked(&lane.current).replace(cancel.clone()) {
-            previous.store(true, Ordering::SeqCst);
-        }
-        let _cancel_on_drop = CancelOnDrop(cancel.clone());
-        let _turn = lane.gate.lock().await;
-        if cancel.load(Ordering::SeqCst) {
+        let ticket = self.lanes.enter(owner);
+        let _turn = ticket.wait_turn().await;
+        if ticket.is_cancelled() {
             return Err(stopped(Stop::Cancelled, self.time_limit));
         }
+        if let Some(result) = self.cache.get(&key) {
+            return Ok(BacktestResponse::Done { result, cached: true, source });
+        }
         let _permit = self.permits.acquire().await.map_err(|_| ApiFailure::new(api::ApiErrorCode::Internal, "백테스트 실행 자리를 얻지 못했습니다"))?;
+        if ticket.is_cancelled() {
+            return Err(stopped(Stop::Cancelled, self.time_limit));
+        }
         let deadline = Instant::now() + self.time_limit;
-        let flag = cancel.clone();
+        let flag = ticket.cancel_flag().clone();
         let outcome = tokio::task::spawn_blocking(move || compute(&edition, &strategy, &|| if flag.load(Ordering::SeqCst) { Some(Stop::Cancelled) } else if Instant::now() >= deadline { Some(Stop::TimeLimit) } else { None }))
             .await
             .map_err(|e| ApiFailure::new(api::ApiErrorCode::Internal, format!("백테스트 작업이 끝나지 못했습니다: {e}")))?;
-        let mut current = locked(&lane.current);
-        if current.as_ref().is_some_and(|c| Arc::ptr_eq(c, &cancel)) {
-            *current = None;
-        }
-        drop(current);
         let result = Arc::new(outcome.map_err(|stop| stopped(stop, self.time_limit))?);
-        self.remember(key, result.clone());
+        self.cache.insert(key, result.clone());
         Ok(BacktestResponse::Done { result, cached: false, source })
     }
 }
@@ -811,11 +770,7 @@ async fn run_trace(State(st): State<Arc<AppState>>, public: Option<Extension<Pub
 
 async fn run(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>, body: Body) -> Result<Json<BacktestResponse>, ApiFailure> {
     let request: BacktestRequest = read_json(body, BODY_LIMIT, "백테스트 본문").await?;
-    let owner = match (public, principal) {
-        (Some(_), Some(Extension(principal))) => format!("account:{}", principal.key),
-        (Some(_), None) => return Err(ApiFailure::new(api::ApiErrorCode::SignedOut, "로그인한 뒤 백테스트를 실행할 수 있습니다")),
-        (None, _) => request.session.as_deref().filter(|s| !s.is_empty() && s.len() <= 64).map_or_else(|| OPERATOR_LANE.to_string(), |s| format!("session:{s}")),
-    };
+    let owner = resolve_owner(public, principal, request.session.as_deref(), "로그인한 뒤 백테스트를 실행할 수 있습니다")?;
     if let Err(diagnostics) = script::compile(&request.source) {
         return Ok(Json(BacktestResponse::Invalid { diagnostics: diagnostics.iter().map(diagnostic).collect() }));
     }

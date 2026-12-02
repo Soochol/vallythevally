@@ -15,8 +15,8 @@ use script::program::{Param, Program};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::api;
-use crate::backtest_run::{BODY_LIMIT, BacktestMetrics, BacktestService, CancelOnDrop, EditionBars, OPERATOR_LANE, Stop, locked, metrics_of};
+use crate::backtest_run::{BODY_LIMIT, BacktestMetrics, BacktestService, EditionBars, metrics_of};
+use crate::compute_gate::{CancelOnDrop, Stop, locked, resolve_owner};
 use crate::http::{ApiFailure, AppState, PublicRoute};
 use crate::screener::memory::Edition;
 use crate::user_routes::read_json;
@@ -285,11 +285,7 @@ fn stopped(stop: Stop, cells: u32, limit: Duration) -> SweepEvent {
 
 pub async fn sweep(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>, body: Body) -> Result<Response, ApiFailure> {
     let request: SweepRequest = read_json(body, BODY_LIMIT, "스윕 본문").await?;
-    let owner = match (public, principal) {
-        (Some(_), Some(Extension(principal))) => format!("account:{}", principal.key),
-        (Some(_), None) => return Err(ApiFailure::new(api::ApiErrorCode::SignedOut, "로그인한 뒤 스윕을 실행할 수 있습니다")),
-        (None, _) => request.session.as_deref().filter(|s| !s.is_empty() && s.len() <= 64).map_or_else(|| OPERATOR_LANE.to_string(), |s| format!("session:{s}")),
-    };
+    let owner = resolve_owner(public, principal, request.session.as_deref(), "로그인한 뒤 스윕을 실행할 수 있습니다")?;
     let program = script::compile(&request.source).map_err(|d| ApiFailure::bad_request(d.first().map_or_else(|| "코드에 오류가 있습니다".to_string(), |d| d.to_string())))?;
     let (x, y, cells) = cells(&program, request.x, request.y).map_err(ApiFailure::bad_request)?;
     crate::backtest_run::refuse_minute(&Strategy::with_params(program.clone(), &[]).map_err(|e| ApiFailure::bad_request(e.to_string()))?)?;

@@ -257,6 +257,10 @@ impl Screener {
         self.with_store(|store| Ok(store.generation())).await
     }
 
+    pub(crate) fn generation_hint(&self) -> u64 {
+        self.store.generation_hint()
+    }
+
     pub async fn warm_calendar(&self) {
         if let Err(e) = self.calendar(CalendarUse::Update).await {
             tracing::warn!(error = %e, "거래일 달력을 새로 받지 못했습니다");
