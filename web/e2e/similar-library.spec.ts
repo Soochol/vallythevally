@@ -149,6 +149,7 @@ async function openSimilarWindow(page: Page) {
 
 function installLibraryMock(scenario: Scenario) {
   const store = new Map<string, SimilarPattern>();
+  const tombstones = new Map<string, number>();
   let putCount = 0;
   let deleteCount = 0;
 
@@ -163,17 +164,33 @@ function installLibraryMock(scenario: Scenario) {
     const id = decodeURIComponent(new URL(req.url()).pathname.split("/").pop()!);
     if (req.method() === "GET") {
       const found = store.get(id);
-      if (!found) return { status: 404, body: { code: "not_found", message: "not found" } };
+      if (!found) return { status: 404, body: { error: { code: "not_found", message: "not found", reason: null, retryAt: null, manualActionRequired: false } } };
       return { body: found };
     }
     if (req.method() === "PUT") {
-      putCount += 1;
       const body = req.postDataJSON() as SimilarPatternInput;
       const existing = store.get(id);
+      const knownRev = Math.max(existing?.revision ?? -1, tombstones.get(id) ?? -1);
+      if (knownRev >= 0 && body.revision <= knownRev) {
+        return {
+          status: 409,
+          body: {
+            error: {
+              code: "stale_revision",
+              message: `더 새 편집(revision ${knownRev})이 이미 저장돼 있습니다`,
+              reason: null,
+              retryAt: null,
+              manualActionRequired: false,
+            },
+          },
+        };
+      }
+      putCount += 1;
+      tombstones.delete(id);
       const saved: SimilarPattern = {
         ...body,
         id,
-        revision: (existing?.revision ?? 0) + 1,
+        revision: body.revision,
         updatedAt: 1794200000 + putCount,
       };
       store.set(id, saved);
@@ -181,10 +198,12 @@ function installLibraryMock(scenario: Scenario) {
     }
     if (req.method() === "DELETE") {
       deleteCount += 1;
+      const existing = store.get(id);
+      tombstones.set(id, Math.max((existing?.revision ?? 0) + 1, Date.now()));
       store.delete(id);
       return { status: 204, body: "" };
     }
-    return { status: 405, body: { code: "method_not_allowed", message: "method not allowed" } };
+    return { status: 405, body: { error: { code: "method_not_allowed", message: "method not allowed", reason: null, retryAt: null, manualActionRequired: false } } };
   });
 
   return {
@@ -238,6 +257,14 @@ test("패턴 저장·스냅숏 불러오기·오늘 시장에서 다시 찾기(N
   await expect(page.getByTestId("similar-snapshot-banner")).toContainText("저장 당시 결과예요");
   expect(searches).toHaveLength(1);
 
+  await page.getByTestId("similar-save-btn").click();
+  await expect(page.getByTestId("similar-save-overwrite")).toBeVisible();
+  await page.getByTestId("similar-save-name").fill("정배열 20선 눌림 v2");
+  await page.getByTestId("similar-save-overwrite").click();
+  await expect(page.getByTestId("similar-save-modal")).toHaveCount(0);
+  expect(lib.counts().putCount).toBe(2);
+  expect(lib.store.get(savedId)?.name).toBe("정배열 20선 눌림 v2");
+
   await page.getByTestId("similar-research-today").click();
   await expect.poll(() => searches.length).toBe(2);
   expect(searches[1]?.ref.kind).toBe("features");
@@ -246,12 +273,13 @@ test("패턴 저장·스냅숏 불러오기·오늘 시장에서 다시 찾기(N
   await expect(page.locator('[data-case-key="000660@2026-09-11"]')).toContainText("저장 당시");
 
   await page.getByTestId("similar-library-trigger").click();
+  await page.getByRole("button", { name: "#눌림목" }).click();
   await page.getByTestId(`similar-lib-delete-${savedId}`).click();
   await expect.poll(() => lib.counts().deleteCount).toBe(1);
   await expect(page.getByTestId(`similar-lib-card-${savedId}`)).toHaveCount(0);
 
   await page.getByRole("button", { name: "되돌리기" }).click();
-  await expect.poll(() => lib.counts().putCount).toBe(2);
+  await expect.poll(() => lib.counts().putCount).toBe(3);
   await expect(page.getByTestId(`similar-lib-card-${savedId}`)).toBeVisible();
 });
 

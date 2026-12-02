@@ -61,9 +61,15 @@ export function SimilarSaveModal({ open, winId, session, onClose }: SimilarSaveM
   const [target, setTarget] = useState<PatternStorageSource>(canSync ? "account" : "local");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
     setName(existingEntry?.summary.name ?? session.libName ?? defaultPatternName(session.reference));
     setMemo(existingEntry?.summary.memo ?? "");
     setTags(existingEntry ? [...existingEntry.summary.tags] : suggestedTags.slice(0, 3));
@@ -86,17 +92,23 @@ export function SimilarSaveModal({ open, winId, session, onClose }: SimilarSaveM
         input.select();
       }
     });
-  }, [open, session.id, existingEntry?.id]);
+  }, [open, session.id]);
 
   if (!open) return null;
 
-  const canOverwrite = existingEntry !== null && (existingEntry.source === "local" || canSync);
+  const canOverwrite =
+    existingEntry !== null &&
+    existingEntry.source === target &&
+    (existingEntry.source === "local" || canSync);
 
-  const addTag = (raw: string) => {
-    const cleaned = raw.trim().slice(0, MAX_TAG_LENGTH);
-    if (!cleaned) return;
-    setTags((prev) => normalizeTags([...prev, cleaned]));
+  const commitTagDraft = (raw: string) => {
+    const parts = raw.split(",");
+    setTags((prev) => normalizeTags([...prev, ...parts]));
     setTagDraft("");
+  };
+
+  const addSuggestedTag = (chip: string) => {
+    setTags((prev) => normalizeTags([...prev, chip]));
   };
 
   const removeTag = (tag: string) => {
@@ -104,9 +116,10 @@ export function SimilarSaveModal({ open, winId, session, onClose }: SimilarSaveM
   };
 
   const handleTagKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.key === "Enter" || e.key === ",") {
       e.preventDefault();
-      addTag(tagDraft);
+      commitTagDraft(tagDraft);
     } else if (e.key === "Backspace" && tagDraft === "" && tags.length > 0) {
       e.preventDefault();
       setTags((prev) => prev.slice(0, -1));
@@ -120,7 +133,7 @@ export function SimilarSaveModal({ open, winId, session, onClose }: SimilarSaveM
       nameInputRef.current?.focus();
       return;
     }
-    const finalTags = tagDraft.trim() ? normalizeTags([...tags, tagDraft]) : tags;
+    const finalTags = tagDraft.trim() ? normalizeTags([...tags, ...tagDraft.split(",")]) : tags;
     setSaving(true);
     setError(null);
     try {
@@ -133,7 +146,7 @@ export function SimilarSaveModal({ open, winId, session, onClose }: SimilarSaveM
         tags: finalTags,
         target,
       });
-      useSimilarStore.getState().markSaved(winId, saved.id, saved.name, saved.savedLastDay);
+      useSimilarStore.getState().markSaved(winId, saved.id, saved.name, saved.savedLastDay, saved.updatedAt);
       const where = target === "account" ? "계정 동기화" : "이 브라우저 저장";
       useSelectionStore.getState().showToast(`‘${saved.name}’ 저장했어요 · ${where}`);
       onClose();
@@ -246,7 +259,7 @@ export function SimilarSaveModal({ open, winId, session, onClose }: SimilarSaveM
                     key={chip}
                     type="button"
                     className="sim-tag-suggest-btn"
-                    onClick={() => addTag(chip)}
+                    onClick={() => addSuggestedTag(chip)}
                   >
                     +{chip}
                   </button>

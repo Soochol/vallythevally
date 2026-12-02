@@ -6,12 +6,13 @@ import { kstIsoDate } from "../../lib/kst";
 import { chartWindows, useLayoutStore, type ChartWindowState } from "../../stores/layout";
 import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";
+import { useSetupChangeStore } from "../../stores/setupChange";
 import { useSimilarEntry, useSimilarStore, visibleMatchesOf, type VisibleMatchRow } from "../../stores/similar";
 import { DEFAULT_SIMILAR_FILTERS } from "./explain";
-import { useSimilarLibraryStore } from "./libraryStore";
+import { buildSavedSnapshotFromSession, useSimilarLibraryStore } from "./libraryStore";
 import { navigateStepCase, navigateToCase, navigateToRef, restoreHydratedCaseNav } from "./navigate";
 import { SimilarFilters } from "./SimilarFilters";
-import { researchPatternToday, SimilarLibraryPopover } from "./SimilarLibraryPopover";
+import { SimilarLibraryPopover } from "./SimilarLibraryPopover";
 import { SimilarMatchList } from "./SimilarMatchList";
 import { SimilarRefCard } from "./SimilarRefCard";
 import { SimilarSaveModal } from "./SimilarSaveModal";
@@ -79,6 +80,8 @@ export function SimilarWindow({ id }: { id: WindowId }) {
   const toggleStarredOnly = useSimilarStore((s) => s.toggleStarredOnly);
   const swapWithPreviousHistory = useSimilarStore((s) => s.swapWithPreviousHistory);
   const accountState = useAccountStore((s) => s.status?.state);
+  const syncState = useAccountStore((s) => (s.status?.state === "signed_in" ? s.status.sync.state : null));
+  const setupHasSimilarChange = useSetupChangeStore((s) => s.kinds.includes("similar_pattern"));
   const libraryCount = useSimilarLibraryStore((s) => s.accountItems.length + s.localItems.length);
   const refreshLibrary = useSimilarLibraryStore((s) => s.refresh);
   const loadFullPattern = useSimilarLibraryStore((s) => s.loadFull);
@@ -92,7 +95,7 @@ export function SimilarWindow({ id }: { id: WindowId }) {
 
   useEffect(() => {
     void refreshLibrary();
-  }, [refreshLibrary, accountState]);
+  }, [refreshLibrary, accountState, syncState, setupHasSimilarChange]);
 
   useEffect(() => {
     if (restoredNavRef.current) return;
@@ -125,7 +128,9 @@ export function SimilarWindow({ id }: { id: WindowId }) {
   );
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.nativeEvent.isComposing || saveOpen || libraryOpen || helpOpen) return;
     const target = e.target as HTMLElement | null;
+    if (target?.closest("[popover]:popover-open, [role='dialog']")) return;
     if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
 
@@ -157,11 +162,12 @@ export function SimilarWindow({ id }: { id: WindowId }) {
     } else if (key === "l" || key === "L") {
       e.preventDefault();
       setSaveOpen(false);
-      setLibraryOpen((prev) => !prev);
+      void refreshLibrary();
+      setLibraryOpen(true);
     } else if (key === "?") {
       e.preventDefault();
       e.stopPropagation();
-      setHelpOpen((prev) => !prev);
+      setHelpOpen(true);
     }
   };
 
@@ -173,13 +179,41 @@ export function SimilarWindow({ id }: { id: WindowId }) {
     const found =
       libState.accountItems.find((e) => e.id === session.snapshotOf?.id) ??
       libState.localItems.find((e) => e.id === session.snapshotOf?.id);
+    let fullSnapshot = null;
     if (found) {
-      const full = await loadFullPattern(found.id, found.source);
-      if (full) {
-        await researchPatternToday(id, full);
-        return;
+      try {
+        fullSnapshot = await loadFullPattern(found.id, found.source);
+      } catch {
+        fullSnapshot = null;
       }
     }
+    if (fullSnapshot) {
+      await useSimilarStore.getState().searchByFeatures(
+        id,
+        {
+          code: fullSnapshot.ref.code,
+          name: fullSnapshot.ref.name,
+          start: fullSnapshot.ref.start,
+          end: fullSnapshot.ref.end,
+          market: fullSnapshot.ref.market,
+          bars: fullSnapshot.ref.features,
+          frame: fullSnapshot.ref.frame,
+          previewBars: fullSnapshot.ref.bars,
+          coreStartIndex: fullSnapshot.ref.coreStartIndex,
+        },
+        {
+          filters: session.filters,
+          libId: session.libId ?? fullSnapshot.id,
+          libName: session.libName ?? fullSnapshot.name,
+          newAfterDay: session.snapshotOf.savedLastDay,
+          savedBookmarks: session.bookmarks,
+          savedSnapshot: fullSnapshot.snapshot,
+        },
+      );
+      navigateToRef(id);
+      return;
+    }
+    const fallbackSnapshot = buildSavedSnapshotFromSession(session);
     await useSimilarStore.getState().searchByFeatures(
       id,
       {
@@ -199,8 +233,10 @@ export function SimilarWindow({ id }: { id: WindowId }) {
         libName: session.libName,
         newAfterDay: session.snapshotOf.savedLastDay,
         savedBookmarks: session.bookmarks,
+        savedSnapshot: fallbackSnapshot,
       },
     );
+    navigateToRef(id);
   }, [id, loadFullPattern, session]);
 
   return (

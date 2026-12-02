@@ -4,10 +4,12 @@ import type { SearchSession } from "../../stores/similar";
 import { DEFAULT_SIMILAR_FILTERS } from "./explain";
 import {
   buildSimilarPatternInput,
+  nextPatternRevision,
   normalizeTags,
   similarPatternToSummary,
   sortLibraryEntries,
   suggestTagsForSession,
+  trimClamped,
   type LibraryPatternEntry,
 } from "./libraryStore";
 
@@ -134,5 +136,38 @@ describe("similar libraryStore helpers", () => {
       { a: 9999 },
     );
     expect(sorted.map((e) => e.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("trims trailing spaces after slicing, prioritizes bookmarked extras in snapshot, caps bookmarks at 30, and increments revisions", () => {
+    expect(trimClamped(`${"가".repeat(39)} 나`, 40)).toBe("가".repeat(39));
+    expect(normalizeTags([`${"가".repeat(15)} 나`])).toEqual(["가".repeat(15)]);
+
+    const session = makeSession();
+    const manyMatches = Array.from({ length: 30 }, (_, i) => ({
+      ...session.matches[0]!,
+      code: String(100000 + i),
+      name: `종목${i}`,
+      end: "2026-09-10",
+    }));
+    const bookmarkedExtra = {
+      ...session.matches[0]!,
+      code: "999999",
+      name: "저장당시종목",
+      end: "2026-08-01",
+    };
+    const manyBookmarks = [
+      "999999@2026-08-01" as const,
+      ...Array.from({ length: 34 }, (_, i) => `${100000 + i}@2026-09-10` as const),
+    ];
+    const input = buildSimilarPatternInput(
+      { ...session, matches: manyMatches, savedExtras: [bookmarkedExtra], bookmarks: manyBookmarks },
+      { id: "pat-cap", name: `${"가".repeat(39)} 나`, memo: "메모", tags: [`${"가".repeat(15)} 나`], revision: nextPatternRevision(100) },
+    );
+    expect(input.name.endsWith(" ")).toBe(false);
+    expect(input.tags[0]?.endsWith(" ")).toBe(false);
+    expect(input.bookmarks).toHaveLength(30);
+    expect(input.snapshot).toHaveLength(30);
+    expect(input.snapshot.some((s) => s.code === "999999")).toBe(true);
+    expect(input.revision).toBeGreaterThan(100);
   });
 });

@@ -341,7 +341,8 @@ interface SimilarStoreState {
     opts?: SearchFeaturesOptions,
   ): Promise<SearchSession | null>;
   loadSavedPattern(winId: WindowId, pattern: SimilarPattern): SearchSession;
-  markSaved(winId: WindowId, libId: string, libName: string, savedLastDay: KstDate | null): void;
+  markSaved(winId: WindowId, libId: string, libName: string, savedLastDay: KstDate | null, savedAt?: number): void;
+  detachDeletedLibraryPattern(libId: string): void;
   updateFilters(winId: WindowId, patch: Partial<SimilarWindowFilters>): Promise<SearchSession | null>;
   selectCase(winId: WindowId, key: CaseKey | null, cellId?: WindowId): void;
   stepCase(winId: WindowId, delta: 1 | -1, cellId?: WindowId): VisibleMatchRow | null;
@@ -638,9 +639,16 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
       return session;
     },
 
-    markSaved: (winId, libId, libName, savedLastDay) => {
+    markSaved: (winId, libId, libName, savedLastDay, savedAt) => {
       commit(winId, (prev) => {
         if (!prev.session) return prev;
+        const nextSnapshotOf = prev.session.snapshotOf
+          ? {
+              id: libId,
+              savedLastDay: savedLastDay ?? prev.session.snapshotOf.savedLastDay,
+              savedAt: savedAt ?? prev.session.snapshotOf.savedAt,
+            }
+          : null;
         return {
           ...prev,
           session: {
@@ -649,8 +657,33 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
             libName,
             dirty: false,
             lastDay: savedLastDay ?? prev.session.lastDay,
+            snapshotOf: nextSnapshotOf,
+            newAfterDay: null,
           },
         };
+      });
+    },
+
+    detachDeletedLibraryPattern: (libId) => {
+      set((s) => {
+        let changed = false;
+        const nextWindows: Record<WindowId, SimilarWindowEntry> = { ...s.windows };
+        for (const [id, entry] of Object.entries(s.windows) as [WindowId, SimilarWindowEntry][]) {
+          if (!entry.session || entry.session.libId !== libId) continue;
+          nextWindows[id] = {
+            ...entry,
+            session: {
+              ...entry.session,
+              libId: null,
+              libName: null,
+              dirty: false,
+            },
+          };
+          changed = true;
+        }
+        if (!changed) return s;
+        scheduleMirrorWrite(nextWindows);
+        return { windows: nextWindows };
       });
     },
 
@@ -727,6 +760,9 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
       commit(winId, (prev) => {
         if (!prev.session) return prev;
         const exists = prev.session.bookmarks.includes(key);
+        if (!exists && prev.session.bookmarks.length >= 30) {
+          return prev;
+        }
         added = !exists;
         const bookmarks = exists
           ? prev.session.bookmarks.filter((k) => k !== key)

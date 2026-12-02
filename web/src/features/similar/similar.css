@@ -1327,11 +1327,17 @@
 .sim-save-modal {
   display: flex;
   flex-direction: column;
+  min-height: 0;
+  max-height: 100%;
+  overflow: hidden;
   color: var(--text);
 }
 
 .sim-save-body {
   display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   flex-direction: column;
   gap: var(--s3);
   padding: var(--s4);
@@ -1512,6 +1518,7 @@
 }
 
 .sim-save-foot {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1568,6 +1575,9 @@
 }
 
 .sim-lib-tags {
+  flex: none;
+  max-height: 76px;
+  overflow-y: auto;
   display: flex;
   flex-wrap: wrap;
   gap: var(--s1);

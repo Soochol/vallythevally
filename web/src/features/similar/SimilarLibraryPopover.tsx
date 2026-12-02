@@ -1,4 +1,4 @@
-import { useMemo, useState, type RefObject } from "react";
+import { useEffect, useMemo, useState, type RefObject } from "react";
 import type { SimilarPattern } from "../../api/generated/SimilarPattern";
 import type { WindowId } from "../../layout/kinds";
 import { isPublicMode } from "../../public-mode/serverMode";
@@ -66,6 +66,7 @@ export function SimilarLibraryPopover({
   const accountItems = useSimilarLibraryStore((s) => s.accountItems);
   const localItems = useSimilarLibraryStore((s) => s.localItems);
   const lastOpened = useSimilarLibraryStore((s) => s.lastOpened);
+  const deletingKeys = useSimilarLibraryStore((s) => s.deletingKeys);
   const loading = useSimilarLibraryStore((s) => s.loading);
   const migrating = useSimilarLibraryStore((s) => s.migrating);
   const loadFull = useSimilarLibraryStore((s) => s.loadFull);
@@ -90,6 +91,19 @@ export function SimilarLibraryPopover({
     }
     return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([tag]) => tag);
   }, [allEntries]);
+
+  useEffect(() => {
+    if (activeTag !== null && !allTags.includes(activeTag)) {
+      setActiveTag(null);
+    }
+  }, [activeTag, allTags]);
+
+  useEffect(() => {
+    if (!open) {
+      setQuery("");
+      setActiveTag(null);
+    }
+  }, [open]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -252,7 +266,8 @@ export function SimilarLibraryPopover({
         ) : (
           filtered.map((entry) => {
             const isOpen = session?.libId === entry.id;
-            const disabled = busyId === entry.id;
+            const deleting = deletingKeys.includes(`${entry.source}:${entry.id}`);
+            const disabled = busyId === entry.id || deleting;
             return (
               <div
                 key={`${entry.source}:${entry.id}`}
