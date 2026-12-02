@@ -1,6 +1,6 @@
 import type { VaultCommand, VaultReply, VaultStatus } from "../vault/protocol";
 
-type Pending = (reply: Extract<VaultReply, { type: "result" | "failed" }>) => void;
+type Pending = (reply: Extract<VaultReply, { type: "result" | "failed" | "leased" }>) => void;
 
 export interface VaultWindow {
   postMessage(message: unknown, targetOrigin: string): void;
@@ -25,7 +25,7 @@ export class VaultClient {
       for (const watcher of this.readyWatchers) watcher(reply.status);
       return;
     }
-    if (reply.type !== "result" && reply.type !== "failed") return;
+    if (reply.type !== "result" && reply.type !== "failed" && reply.type !== "leased") return;
     const pending = this.pending.get(reply.id);
     if (!pending) return;
     this.pending.delete(reply.id);
@@ -37,7 +37,7 @@ export class VaultClient {
     return () => this.readyWatchers.delete(watcher);
   }
 
-  request(command: VaultCommand extends infer C ? (C extends { id: number } ? Omit<C, "id"> : never) : never): Promise<Extract<VaultReply, { type: "result" | "failed" }>> {
+  request(command: VaultCommand extends infer C ? (C extends { id: number } ? Omit<C, "id"> : never) : never): Promise<Extract<VaultReply, { type: "result" | "failed" | "leased" }>> {
     const target = this.target();
     if (!target) return Promise.reject(new Error("금고 창이 없다"));
     const id = this.next++;

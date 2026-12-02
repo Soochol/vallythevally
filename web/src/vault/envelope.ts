@@ -7,13 +7,16 @@ export const VAULT_RECIPIENT = 0;
 const AAD_CONTEXT = utf8("tikk-envelope-aad-v1\0");
 const SUITE = [0x0010, 0x0001, 0x0002] as const;
 
-export type SealPurpose = "keys_to_gateway" | "tokens_to_vault";
+export type SealPurpose = "keys_to_gateway" | "tokens_to_vault" | "lease_to_gateway";
 
-const PURPOSE_WIRE: Record<SealPurpose, number> = { keys_to_gateway: 1, tokens_to_vault: 2 };
+const PURPOSE_WIRE: Record<SealPurpose, number> = { keys_to_gateway: 1, tokens_to_vault: 2, lease_to_gateway: 3 };
+
+export const LEASE_MAX_LIFETIME_SECS = 90 * 24 * 60 * 60;
 
 export const HPKE_INFO: Record<SealPurpose, Uint8Array> = {
   keys_to_gateway: utf8("tikk-envelope-v1 keys-to-gateway"),
   tokens_to_vault: utf8("tikk-envelope-v1 tokens-to-vault"),
+  lease_to_gateway: utf8("tikk-envelope-v1 lease-to-gateway"),
 };
 
 export interface SealedEnvelope {

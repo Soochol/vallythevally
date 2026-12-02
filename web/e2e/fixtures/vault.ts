@@ -39,6 +39,9 @@ export class SyntheticGateway {
   refuseWith: { status: number; code: string } | null = null;
   ticketAccount = 1;
   readonly sessionOrigins: (string | undefined)[] = [];
+  readonly leases: { body: Buffer; envelope: string; bundle: unknown }[] = [];
+  private lastGwTicket = "";
+  private leaseExpiresAtMs: number | null = null;
   private boundKey: string | null = null;
   private issued = 0;
   private gateway!: CryptoKeyPair;
@@ -72,6 +75,7 @@ export class SyntheticGateway {
     await context.route(`${GATEWAY_ORIGIN}/**`, (route) => gateway.serveGateway(route));
     await context.route(/\/v1\/(device-key|tickets)$/, (route) => gateway.serveTickets(route));
     await context.route(`${appOrigin}/v1/session`, (route) => gateway.serveSession(route));
+    await context.route(`${appOrigin}/v1/accumulate/lease`, (route) => gateway.serveLease(route));
     return gateway;
   }
 
@@ -96,6 +100,11 @@ export class SyntheticGateway {
       const signature = sign("sha256", Buffer.from(certificateSigningInput(7, this.gatewayPublic, notAfter)), { key: this.root.privateKey, dsaEncoding: "ieee-p1363" });
       return json(route, 200, { recipient: 7, publicKey: toBase64url(this.gatewayPublic), notAfter, signature: toBase64url(new Uint8Array(signature)) }, cors);
     }
+    if (url.pathname === "/v1/gateway-lease-key") {
+      const notAfter = Math.floor(Date.now() / 1000) + 600;
+      const signature = sign("sha256", Buffer.from(certificateSigningInput(77, this.gatewayPublic, notAfter)), { key: this.root.privateKey, dsaEncoding: "ieee-p1363" });
+      return json(route, 200, { recipient: 77, publicKey: toBase64url(this.gatewayPublic), notAfter, signature: toBase64url(new Uint8Array(signature)) }, cors);
+    }
     if (url.pathname !== "/v1/keys") return route.fulfill({ status: 404 });
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: { ...cors, "access-control-allow-methods": "POST", "access-control-allow-headers": "authorization, content-type" } });
     const body = request.postDataBuffer() ?? Buffer.alloc(0);
@@ -112,6 +121,23 @@ export class SyntheticGateway {
     const sealed = await seal(fromBase64url(bundle.tokenReturnKey), HPKE_INFO.tokens_to_vault, envelopeAad(head, party), utf8(JSON.stringify({ tokens })));
     const brokers = [...new Set(bundle.keys.map((key) => key.broker))];
     return json(route, 200, { reply: { brokers, orderSwitch: false, lease: "grace_period" }, sealedTokens: toBase64url(encodeEnvelope({ ...head, ...sealed })) }, cors);
+  }
+
+  private async serveLease(route: Route): Promise<void> {
+    const request = route.request();
+    const view = () => ({ expiresAtMs: this.leaseExpiresAtMs, deviceKey: "AAAA", grantedAtMs: Date.now() });
+    if (request.method() === "GET") return this.leaseExpiresAtMs === null ? json(route, 404, { code: "not_found", message: "" }) : json(route, 200, view());
+    if (request.method() === "DELETE") {
+      this.leaseExpiresAtMs = null;
+      return route.fulfill({ status: 204 });
+    }
+    const body = request.postDataBuffer() ?? Buffer.alloc(0);
+    const grant = JSON.parse(body.toString("utf8")) as { envelope: string; expiresAtMs: number };
+    const envelope = decodeEnvelope(fromBase64url(grant.envelope));
+    const plain = await open(this.gateway.privateKey, this.gatewayPublic, HPKE_INFO.lease_to_gateway, envelopeAad(envelope, ticketParty(this.lastGwTicket)), envelope);
+    this.leases.push({ body, envelope: grant.envelope, bundle: JSON.parse(new TextDecoder().decode(plain)) });
+    this.leaseExpiresAtMs = grant.expiresAtMs;
+    return json(route, 200, view());
   }
 
   private async serveSession(route: Route): Promise<void> {
@@ -137,6 +163,8 @@ export class SyntheticGateway {
     const fingerprint = new Uint8Array(createHash("sha256").update(fromBase64url(this.boundKey)).digest());
     const cell = audience === 2 ? Uint8Array.of(1, 3, 0) : Uint8Array.of(0, 0, 0);
     const claims = concat(Uint8Array.of(1, audience), cell, new Uint8Array(16).fill(this.ticketAccount), fingerprint, new Uint8Array(16).fill(++this.issued), i64le(issuedAt), i64le(issuedAt + 60));
-    return json(route, 200, { ticket: `${toBase64url(claims)}.${toBase64url(new Uint8Array(64))}`, audience: body.audience, expiresAt: issuedAt + 60, cell: audience === 2 ? 3 : null });
+    const ticket = `${toBase64url(claims)}.${toBase64url(new Uint8Array(64))}`;
+    if (audience === 2) this.lastGwTicket = ticket;
+    return json(route, 200, { ticket, audience: body.audience, expiresAt: issuedAt + 60, cell: audience === 2 ? 3 : null });
   }
 }

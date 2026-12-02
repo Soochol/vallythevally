@@ -14,6 +14,7 @@ use crate::tenant::TenantCtx;
 
 pub struct LeaseRunner {
     pub key: GatewayKey,
+    pub certificate: contract::envelope::GatewayKeyCertificate,
     pub internal_token: String,
 }
 

@@ -1,6 +1,5 @@
 import { Link } from "react-router";
-import { usePublicMode } from "../../public-mode/serverMode";
-import { SHORTCUT_PAGES, visibleShortcutPages } from "../page-rail/pages";
+import { SHORTCUT_PAGES } from "../page-rail/pages";
 import "./pageShortcuts.css";
 
 const SUMMARIES: Record<(typeof SHORTCUT_PAGES)[number]["id"], string> = {
@@ -13,11 +12,10 @@ const SUMMARIES: Record<(typeof SHORTCUT_PAGES)[number]["id"], string> = {
 };
 
 export function PageShortcuts() {
-  const publicMode = usePublicMode();
   return (
     <section aria-label="페이지 바로가기" className="landing-shortcuts-wrap">
       <ul className="landing-shortcuts">
-        {visibleShortcutPages(publicMode).map(({ id, path, label }) => (
+        {SHORTCUT_PAGES.map(({ id, path, label }) => (
           <li key={id}>
             <Link to={path} className="landing-shortcut">
               <strong>{label}</strong>

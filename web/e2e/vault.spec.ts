@@ -132,3 +132,19 @@ test("앱 화면이 다른 계정의 입장권을 넘기면 금고는 키를 보
   expect(gateway.received).toEqual([]);
   expect(gateway.bodies).toEqual([]);
 });
+
+test("모으기 임대를 켜면 금고가 키와 주문 허용을 임대 키 봉투로 봉해 api에 맡기고, 끄면 지운다", async ({ page, gateway, sentBodies }) => {
+  await openKeyConnect(page);
+  await saveKey(page, "주계좌");
+  const lease = page.getByTestId("accumulate-lease");
+  await expect(lease.getByTestId("accumulate-lease-status")).toHaveText("꺼짐");
+  await lease.getByLabel("임대 기간").selectOption("7");
+  await lease.getByRole("button", { name: "임대 켜기" }).click();
+  await expect(lease.getByTestId("accumulate-lease-status")).toContainText("까지 켜짐");
+  expect(gateway.leases).toHaveLength(1);
+  expect(gateway.leases[0]!.bundle).toEqual({ keys: [{ broker: "kiwoom", label: "주계좌", appKey: APP_KEY, appSecret: SECRET }], orderAllowed: true });
+  expect(gateway.received).toHaveLength(0);
+  for (const body of sentBodies) for (const secret of [SECRET, APP_KEY]) expect(body.toString("latin1")).not.toContain(secret);
+  await lease.getByRole("button", { name: "임대 끄기" }).click();
+  await expect(lease.getByTestId("accumulate-lease-status")).toHaveText("꺼짐");
+});

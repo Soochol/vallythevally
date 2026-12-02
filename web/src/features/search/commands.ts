@@ -7,9 +7,8 @@ import { WINDOW_KIND_LIST, WINDOW_KINDS, type WindowKind } from "../../layout/ki
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import type { CommandIcon, SearchCommand } from "../commands/registry";
-import { isPublicMode } from "../../public-mode/serverMode";
 import { AccumulateIcon, BacktestIcon, BookIcon, BrokersIcon, CameraIcon, ChartIcon, CopyIcon, EtfIcon, FunnelIcon, GearIcon, HeatmapIcon, IndicatorIcon, KeyboardIcon, ListIcon, LogScaleIcon, MarketIcon, OrderIcon, PreMarketIcon, ProgramIcon, RankingIcon, TradesIcon, UndoIcon, WhaleIcon, WorkspaceIcon } from "../icons";
-import { visibleRailPages } from "../page-rail/pages";
+import { RAIL_PAGES } from "../page-rail/pages";
 import { CHART_LIMIT_REASON, WINDOW_LIMIT_REASON, addWindow, workspaceRoom } from "../workspace/manage";
 import { openIndicatorAdd } from "../indicator-command/open";
 import { pressScale } from "../indicator-dialog/compareForm";
@@ -74,7 +73,7 @@ const undoLayoutCommand: SearchCommand = {
   },
 };
 
-const pageCommands = (): readonly SearchCommand[] => visibleRailPages(isPublicMode()).map(({ id, path, label }): SearchCommand => ({
+const pageCommands = (): readonly SearchCommand[] => RAIL_PAGES.map(({ id, path, label }): SearchCommand => ({
   id: `page-${id}`,
   label: `${label} 열기`,
   keywords: `페이지 이동 ${id}`,

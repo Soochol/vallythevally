@@ -157,7 +157,7 @@
 
 [ADR 0065](adr/0065-multi-day-lease-keeps-a-sealed-broker-key-that-only-gateway-cells-open-for-signed-accumulate-rules.md)의 여러 날 임대를 받는 내부 경로다. 브라우저 없이 `api` 예약기가 부른다.
 
-- `POST /internal/v1/accumulate/run`은 `Authorization: Bearer <내부 토큰>`이 맞아야 한다. 임대 수신 키와 내부 토큰을 `Gateway::with_lease_runner`로 줄 때만 열리고, 아니면 `404`다.
+- `POST /internal/v1/accumulate/run`은 `Authorization: Bearer <내부 토큰>`이 맞아야 한다. 임대 수신 키·그 인증서·내부 토큰을 `Gateway::with_lease_runner`로 줄 때만 열리고, 아니면 `404`다. 금고는 `GET /v1/gateway-lease-key`(금고 출처 CORS)로 임대 수신 키 인증서를 받는다. `api` 예약기는 `TIKK_API_GATEWAY_INTERNAL_URL`(`{cell}` 자리)로 이 경로를 부른다.
 - 본문은 `AccumulateRunRequest`(계정, 셀, 기기 공개키, 임대 봉투, 서명된 규칙, 실행 계획, 실행일)다. 처리 순서:
   1. 규칙 서명을 기기 공개키로 검증하고 키 지문이 규칙의 것과 같은지 본다(`bad_rule`). 만료됐으면 `rule_expired`.
   2. 실행 계획이 규칙 범위 안인지 본다(`AccumulateRule::order_for`). 주문 방식이 맞고, 지정가와 기준가가 상한가 이하이고, 금액 기준이면 수량×단가가 회당 금액 이하, 수량 기준이면 회당 수량 이하다(`out_of_range`).

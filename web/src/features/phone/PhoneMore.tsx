@@ -1,6 +1,5 @@
 import { useId } from "react";
 import { useNavigate } from "react-router";
-import { usePublicMode } from "../../public-mode/serverMode";
 import { useSelectionStore } from "../../stores/selection";
 import { DialogFrame } from "../dialog/DialogParts";
 import { AccumulateIcon, BacktestIcon, CameraIcon, CloseIcon, EtfIcon, FunnelIcon, GearIcon, HeatmapIcon, JournalIcon } from "../icons";
@@ -20,7 +19,6 @@ export function PhoneMore({ page }: { page: PageId }) {
 function PhoneMoreSheet({ page }: { page: PageId }) {
   const titleId = useId();
   const navigate = useNavigate();
-  const publicMode = usePublicMode();
   const phoneTab = useSelectionStore((s) => s.phoneTab);
   const cellId = useSelectionStore((s) => s.activeCell);
   const { closeDialog, setPhoneTab } = useSelectionStore.getState();
@@ -71,12 +69,10 @@ function PhoneMoreSheet({ page }: { page: PageId }) {
           <BacktestIcon size={20} />
           <span>백테스트</span>
         </button>
-        {!publicMode && (
-          <button type="button" className={MORE_ROW} aria-current={page === "accumulate" ? "page" : undefined} onClick={() => goPage("accumulate")}>
-            <AccumulateIcon size={20} />
-            <span>모으기</span>
-          </button>
-        )}
+        <button type="button" className={MORE_ROW} aria-current={page === "accumulate" ? "page" : undefined} onClick={() => goPage("accumulate")}>
+          <AccumulateIcon size={20} />
+          <span>모으기</span>
+        </button>
         <div className="my-1 border-t border-line" />
         <button type="button" className={MORE_ROW} onClick={() => openSystemSettings()}>
           <GearIcon size={20} />

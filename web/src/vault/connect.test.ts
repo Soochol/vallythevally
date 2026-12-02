@@ -2,8 +2,8 @@ import { describe, expect, test } from "vitest";
 import fixture from "./hpke.fixture.json";
 import { buffer, fromBase64url, toBase64url, utf8 } from "./bytes";
 import { certificateSigningInput } from "./certificate";
-import { connectKeys, type Keyring, parseConfig, type VaultConfig } from "./connect";
-import { decodeEnvelope, envelopeAad, encodeEnvelope, HPKE_INFO, ticketParty } from "./envelope";
+import { connectKeys, type Keyring, parseConfig, sealLease, type VaultConfig } from "./connect";
+import { decodeEnvelope, envelopeAad, encodeEnvelope, envelopeFromBase64url, HPKE_INFO, LEASE_MAX_LIFETIME_SECS, ticketParty } from "./envelope";
 import { open, seal } from "./hpke";
 import { parseCommand, VAULT_COMMANDS } from "./protocol";
 import { keyFingerprint, type StoredKey, type StoredToken } from "./store";
@@ -33,7 +33,7 @@ async function setup(keys: StoredKey[] = [KEY], tokens: StoredToken[] = []) {
       sessionCalls.push(init ?? {});
       return sessionAccount === null ? Response.json({ code: "unauthorized" }, { status: 401 }) : Response.json({ account: sessionAccount, provider: "google", createdAt: 1, deviceKeyBound: true });
     }
-    if (url === `${GW}/v1/gateway-key`) return Response.json({ recipient: 9, publicKey: toBase64url(gatewayPublic), notAfter: NOW + 600, signature: toBase64url(signature) });
+    if (url === `${GW}/v1/gateway-key` || url === `${GW}/v1/gateway-lease-key`) return Response.json({ recipient: 9, publicKey: toBase64url(gatewayPublic), notAfter: NOW + 600, signature: toBase64url(signature) });
     const body = new Uint8Array(init!.body as ArrayBuffer);
     const headers = init!.headers as Record<string, string>;
     const party = ticketParty(headers.Authorization!.slice("Bearer ".length));
@@ -46,7 +46,7 @@ async function setup(keys: StoredKey[] = [KEY], tokens: StoredToken[] = []) {
     const returned = await seal(fromBase64url(bundle.tokenReturnKey), HPKE_INFO.tokens_to_vault, envelopeAad(tokensHead, party), utf8(JSON.stringify({ tokens: returnedTokens ?? [await token(bundle.keys[0])] })));
     return Response.json({ reply: { brokers: ["kiwoom"], orderSwitch: false, lease: "grace_period" }, sealedTokens: toBase64url(encodeEnvelope({ ...tokensHead, ...returned })) });
   }) as unknown as typeof fetch;
-  return { config, keyring, fetcher, seen, saved, sessionCalls, setStatus: (next: number) => (status = next), setSession: (next: string | null) => (sessionAccount = next), setReturned: (next: unknown[]) => (returnedTokens = next), token };
+  return { gateway, gatewayPublic, config, keyring, fetcher, seen, saved, sessionCalls, setStatus: (next: number) => (status = next), setSession: (next: string | null) => (sessionAccount = next), setReturned: (next: unknown[]) => (returnedTokens = next), token };
 }
 
 describe("금고 연결", () => {
@@ -109,9 +109,34 @@ describe("금고 연결", () => {
   });
 });
 
+describe("모으기 임대 봉투", () => {
+  test("키와 주문 허용을 게이트웨이 임대 키로만 열리는 봉투에 봉하고, 키는 평문으로 나가지 않는다", async () => {
+    const env = await setup();
+    const outcome = await sealLease(env.config, env.keyring, fixture.ticket, NOW + 30 * 86_400, true, env.fetcher, () => NOW);
+    if (!outcome.ok) throw new Error(outcome.code);
+    const envelope = envelopeFromBase64url(outcome.envelope);
+    expect([envelope.purpose, envelope.recipient, envelope.expiresAt]).toEqual(["lease_to_gateway", 9, NOW + 30 * 86_400]);
+    expect(outcome.envelope).not.toMatch(/SYNTH/);
+    const plain = await open(env.gateway.privateKey, env.gatewayPublic, HPKE_INFO.lease_to_gateway, envelopeAad(envelope, ticketParty(fixture.ticket)), envelope);
+    expect(JSON.parse(new TextDecoder().decode(plain))).toEqual({ keys: [KEY], orderAllowed: true });
+  });
+
+  test("90일을 넘거나 지난 만료, 다른 계정, 빈 금고는 봉하지 않는다", async () => {
+    const env = await setup();
+    expect(await sealLease(env.config, env.keyring, fixture.ticket, NOW + LEASE_MAX_LIFETIME_SECS + 1, true, env.fetcher, () => NOW)).toEqual({ ok: false, code: "bad_lease" });
+    expect(await sealLease(env.config, env.keyring, fixture.ticket, NOW, true, env.fetcher, () => NOW)).toEqual({ ok: false, code: "bad_lease" });
+    env.setSession(toBase64url(new Uint8Array(16).fill(2)));
+    expect(await sealLease(env.config, env.keyring, fixture.ticket, NOW + 86_400, true, env.fetcher, () => NOW)).toEqual({ ok: false, code: "account_mismatch" });
+    const empty = await setup([]);
+    expect(await sealLease(empty.config, empty.keyring, fixture.ticket, NOW + 86_400, true, empty.fetcher, () => NOW)).toEqual({ ok: false, code: "no_keys" });
+  });
+});
+
 describe("금고 메시지", () => {
-  test("명령은 연결·해제·잠금·상태 넷이고, 키나 토큰을 돌려주는 명령은 없다", () => {
-    expect([...VAULT_COMMANDS].sort()).toEqual(["connect", "disconnect", "lock", "status"]);
+  test("명령은 연결·해제·잠금·상태·임대 다섯이고, 키나 토큰을 평문으로 돌려주는 명령은 없다", () => {
+    expect([...VAULT_COMMANDS].sort()).toEqual(["connect", "disconnect", "lease", "lock", "status"]);
+    expect(parseCommand({ type: "lease", id: 4, ticket: "t", expiresAt: 5, orderAllowed: true })).toEqual({ type: "lease", id: 4, ticket: "t", expiresAt: 5, orderAllowed: true });
+    expect(parseCommand({ type: "lease", id: 5, ticket: "t", expiresAt: 1.5, orderAllowed: true })).toEqual({ type: "unknown", id: 5 });
     for (const type of ["export", "keys", "tokens", "get", "read", "dump"]) expect(parseCommand({ type, id: 1 })).toEqual({ type: "unknown", id: 1 });
     expect(parseCommand({ type: "connect", id: 2, ticket: "t" })).toEqual({ type: "connect", id: 2, ticket: "t" });
     expect(parseCommand({ type: "connect", id: 3 })).toEqual({ type: "unknown", id: 3 });

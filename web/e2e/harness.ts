@@ -16,6 +16,8 @@ export const test = base.extend<{ scenario: Scenario; clockStart: string | null 
     const now = clockStart ? Date.parse(`${clockStart.slice(0,4)}-${clockStart.slice(4,6)}-${clockStart.slice(6,8)}T${clockStart.slice(8,10)}:${clockStart.slice(10,12)}:${clockStart.slice(12,14)}+09:00`) : undefined;
     const scenario = new Scenario(now);
     scenario.on("/api/book-replay/access", () => ({ body: { available: false } }));
+    scenario.on("/v1/accumulate/lease", () => ({ status: 404, body: { code: "not_found", message: "임대가 없습니다" } }));
+    scenario.on("/v1/accumulate/runs", () => ({ body: [] }));
     scenario.on("/api/book-replay/catalog", () => ({ body: { items: [] } }));
     scenario.on(
       (url) => /^\/api\/symbols\/[^/]+\/book-replay\/days$/.test(url.pathname),

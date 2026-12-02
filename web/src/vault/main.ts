@@ -1,5 +1,5 @@
 import "./vault.css";
-import { connectKeys, parseConfig, type VaultConfig } from "./connect";
+import { connectKeys, sealLease, parseConfig, type VaultConfig } from "./connect";
 import { parseCommand, type VaultBroker, type VaultReply, type VaultStatus } from "./protocol";
 import { HTS_ID_MAX, type StoredKey, validAccountNo, validHtsId, VaultStore } from "./store";
 
@@ -65,6 +65,15 @@ class Vault {
           return this.reply({ type: "result", id: command.id, status: this.status() });
         }
         this.note.textContent = outcome.code === "key_in_use" ? "이 키는 다른 곳에서 쓰고 있습니다." : outcome.code === "account_mismatch" ? "로그인한 계정과 다른 계정으로 온 요청이라 키를 보내지 않았습니다." : "연결하지 못했습니다.";
+        return this.reply({ type: "failed", id: command.id, code: outcome.code, status: this.status() });
+      }
+      case "lease": {
+        const outcome = await sealLease(this.config, this.store, command.ticket, command.expiresAt, command.orderAllowed).catch(() => ({ ok: false as const, code: "rejected" as const }));
+        if (outcome.ok) {
+          this.note.textContent = "모으기 임대용 키 봉투를 만들었습니다.";
+          return this.reply({ type: "leased", id: command.id, envelope: outcome.envelope, expiresAt: command.expiresAt, status: this.status() });
+        }
+        this.note.textContent = "모으기 임대 봉투를 만들지 못했습니다.";
         return this.reply({ type: "failed", id: command.id, code: outcome.code, status: this.status() });
       }
       case "disconnect":

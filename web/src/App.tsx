@@ -71,7 +71,7 @@ const isAnySoundEnabled = (): boolean => {
 export function ChartRoute() {
   const publicMode = usePublicMode();
   const rawPage = pageOfPath(useLocation().pathname) ?? "workspace";
-  const page: PageId = publicMode && rawPage === "accumulate" ? "workspace" : rawPage;
+  const page: PageId = rawPage;
   const restoring = usePersistStore((s) => s.phase.kind === "restoring");
   const account = useAccountStore((s) => s.status);
   const wizardOpen = useWizardStore((s) => s.open);

@@ -6,11 +6,13 @@ import { gatewayRuntime } from "../gateway/start";
 import type { VaultFailure, VaultStatus } from "../vault/protocol";
 import { VaultClient } from "./client";
 import { GatewayOrderSwitch } from "./GatewayOrderSwitch";
+import { LeaseControls } from "./LeaseControls";
 import type { VaultLocation } from "./config";
 
 const BROKER_LABEL = { kiwoom: "키움", kis: "한국투자" } as const;
 
 const FAILURE_TEXT: Record<VaultFailure | "ticket", string> = {
+  bad_lease: "임대 기간이 맞지 않습니다.",
   no_keys: "금고에 저장된 키가 없습니다. 먼저 키를 저장하세요.",
   bad_ticket: "입장권을 읽지 못했습니다. 다시 시도하세요.",
   not_signed_in: "금고가 로그인 상태를 확인하지 못해 키를 보내지 않았습니다.",
@@ -85,6 +87,7 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
         </p>
       ) : null}
       {gatewayRuntime() ? <GatewayOrderSwitch /> : null}
+      <LeaseControls client={client} signer={signer} ready={status !== null} />
     </div>
   );
 }

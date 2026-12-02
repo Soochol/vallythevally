@@ -27,7 +27,11 @@
 - 앱 화면과 금고는 `postMessage`로만 말한다.
   - 금고는 설정의 앱 출처에서, 그리고 부모 창에서 온 메시지만 받는다. 답은 그 출처로만 보낸다.
   - 앱 화면은 금고 출처의 그 iframe에서 온 답만 받는다.
-- 명령은 `connect`, `disconnect`, `lock`, `status` 넷이다. 답은 키 수, 증권사, 연결 여부뿐이고, 키나 토큰을 돌려주는 명령은 없다. 모르는 명령은 `unknown_command`다.
+- 명령은 `connect`, `disconnect`, `lock`, `status`, `lease` 다섯이다. 답은 키 수, 증권사, 연결 여부와 `lease`의 임대 봉투(게이트웨이 임대 키로만 열린다)뿐이고, 키나 토큰을 평문으로 돌려주는 명령은 없다. 모르는 명령은 `unknown_command`다.
+
+## 모으기 임대
+
+[ADR 0065](adr/0065-multi-day-lease-keeps-a-sealed-broker-key-that-only-gateway-cells-open-for-signed-accumulate-rules.md)의 여러 날 임대다. 앱 화면이 `lease` 명령(입장권, 만료 초, 주문 허용)을 보내면 금고는 연결 때와 같이 로그인 계정과 입장권 계정이 같은지 보고, `GET {gw}/v1/gateway-lease-key` 인증서를 루트 키로 검증한 뒤 `{keys, orderAllowed}`를 `lease_to_gateway` 봉투로 봉해 `leased` 답에 싣는다. 만료는 지금부터 90일 안이어야 한다(`bad_lease`). 앱은 봉투를 `PUT /v1/accumulate/lease`로 api에 맡긴다. api에는 임대 개인키가 없어 열 수 없고, 게이트웨이 셀만 매일 실행 때 연다.
 
 ## 배포 설정
 

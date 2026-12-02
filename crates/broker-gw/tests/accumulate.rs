@@ -102,7 +102,7 @@ fn setup() -> Setup {
     let audit = Arc::new(MemoryAudit::default());
     let gateway = Gateway::new(cell, transports, connect_key, config, Fixed)
         .with_audit(audit.clone())
-        .with_lease_runner(LeaseRunner { key: GatewayKey::derive(RecipientKeyId(77), &[61; 32]), internal_token: TOKEN.to_owned() });
+        .with_lease_runner(LeaseRunner { key: GatewayKey::derive(RecipientKeyId(77), &[61; 32]), certificate: certificate(&GatewayKey::derive(RecipientKeyId(77), &[61; 32])), internal_token: TOKEN.to_owned() });
     Setup { gateway, kiwoom, audit, lease_key: GatewayKey::derive(RecipientKeyId(77), &[61; 32]) }
 }
 
@@ -179,6 +179,9 @@ async fn the_internal_run_route_needs_the_internal_token_and_a_lease_runner() {
     assert_eq!(post("wrong-token").await.unwrap().status(), 401);
     let reply: AccumulateRunReply = post(TOKEN).await.unwrap().json().await.unwrap();
     assert_eq!(reply, AccumulateRunReply::Skipped { reason: AccumulateSkip::NoLease });
+    let lease_key = http.get(format!("{base}/v1/gateway-lease-key")).send().await.unwrap();
+    assert_eq!(lease_key.headers()["access-control-allow-origin"], "https://vault.tikk.example");
+    assert_eq!(lease_key.json::<GatewayKeyCertificate>().await.unwrap().recipient, RecipientKeyId(77));
 
     let transports = Transports { kiwoom: Arc::new(SyntheticKiwoom::default()), kis: Arc::new(SyntheticKis::default()) };
     let plain = Gateway::new(Cell::new(CellConfig::new(CELL), MemoryLeases::default(), gateway_secret()), transports, GatewayKey::derive(RecipientKeyId(9), &[30; 32]), GatewayConfig { app_origin: String::new(), vault_origin: String::new(), ticket_key: signer().public_key(), certificate: certificate(&GatewayKey::derive(RecipientKeyId(9), &[30; 32])) }, Fixed);

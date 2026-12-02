@@ -141,6 +141,13 @@ async fn certificate<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'sta
     with_vault_cors(axum::Json(gateway.config.certificate).into_response(), &gateway.config.vault_origin)
 }
 
+async fn lease_certificate<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N: Now>(State(gateway): State<Arc<Gateway<L, B, N>>>) -> Response {
+    match gateway.lease_runner.as_ref() {
+        Some(runner) => with_vault_cors(axum::Json(runner.certificate).into_response(), &gateway.config.vault_origin),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
 async fn preflight<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N: Now>(State(gateway): State<Arc<Gateway<L, B, N>>>, headers: HeaderMap) -> Response {
     if !origin_is(&headers, &gateway.config.vault_origin) {
         return StatusCode::FORBIDDEN.into_response();
@@ -333,6 +340,7 @@ pub fn router<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N:
         .route("/v1/keys", post(accept_keys::<L, B, N>).options(preflight::<L, B, N>))
         .route("/v1/gateway", get(account_socket::<L, B, N>))
         .route("/internal/v1/accumulate/run", post(accumulate_run::<L, B, N>))
+        .route("/v1/gateway-lease-key", get(lease_certificate::<L, B, N>))
         .layer(DefaultBodyLimit::max(MAX_ENVELOPE_BODY_BYTES))
         .with_state(gateway)
 }

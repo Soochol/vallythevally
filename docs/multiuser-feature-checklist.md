@@ -191,10 +191,10 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 
 | 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
 |---|---|---|---|
-| 적립 규칙·설정·실행 기록 | `/api/accumulate*` | 없음. 서버가 때맞춰 주문해야 해서 키·임대를 서버가 쥐어야 함 | 빈 칸 |
+| 적립 규칙·설정·실행 기록 | `/api/accumulate*` | DOC `accumulate_rules`(기기 서명 규칙), API `/v1/accumulate/{lease,runs}`, api 예약기 → GW `/internal/v1/accumulate/run`(ADR 0065) | 연결됨 (공개 모드 모으기 화면, 일일 한도·이월·모의 실행은 없음) |
 | 자동주문 규칙·마스터 | `/api/trading/auto-orders*`, ws `auto_order_*` | 없음 | 빈 칸 |
 | 알림·토스트 | 클라이언트, ws 이벤트 | GW 계좌 이벤트는 오지만 자동주문 이벤트 없음 | 부분 |
-| 임대(장 마감까지 유지) | (없음) | GW `lease` (`LeaseUntil`) — 웹 UI 연결 확인 필요 | 부분 (확인 필요) |
+| 임대(장 마감까지 유지) | (없음) | 여러 날 모으기 임대: 금고가 `LeaseToGateway` 봉투를 봉하고 api가 보관(ADR 0065), 키 연결 패널의 임대 켜기·끄기 | 부분 (모으기만, 자동 감시 임대는 없음) |
 
 ## 16. 복기·수집(`book-replay`, `tick-replay`, `replay-core`, `premarket`, `collector-board`)
 
@@ -227,7 +227,7 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 
 ### C. 사용자 문서 종류와 웹 어댑터
 - 웹 어댑터: `watchlists`, `screens`, `layouts`, `drawings`, `settings`(ui-state), `heatmap_themes` 여섯 종류를 공개 모드에서 `web/src/public-mode/documents.ts`가 연결한다. 드로잉은 종목 문서(id=종목코드)의 `items`에 항목 PATCH로 저장한다. 옛 `stale_revision`은 문서 버전 충돌(`version_conflict`)과 본문 `revision` 비교로 흉내 낸다. 남은 일: 변경 알림(`document-events`) 연결, 기본 레이아웃 시드(문서가 비면 웹 기본 화면)
-- 새 종류: `strategy`(ADR 0062), 적립 규칙, 일지 메모(확인 필요)
+- 새 종류: `strategy`(ADR 0062), 일지 메모(확인 필요). 적립 규칙은 `accumulate_rules`로 연결
 - 변경 알림(`document-events`)을 `setup_changed` 자리에 연결
 
 ### D. 게이트웨이 호출 추가
@@ -247,4 +247,4 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 ## 집계(대략)
 
 - 표의 행 115개: 연결됨 34, 부분 21, 빈 칸 51, 운영자·해당 없음 9 (스크립트로 센 값).  행을 묶거나 쪼개는 방식에 따라 달라질 수 있다.
-- 확인 필요 행: 계정 삭제 웹 호출처, 호가 REST 스냅샷 필요 여부, 스캐너, 일지 메모 저장, 임대 UI, 마법사, 사용량·IP 확인.
+- 확인 필요 행: 계정 삭제 웹 호출처, 호가 REST 스냅샷 필요 여부, 스캐너, 일지 메모 저장, 마법사, 사용량·IP 확인.

@@ -1,7 +1,7 @@
 import type { KeysAccepted } from "../api/generated/contract/KeysAccepted";
 import { buffer, fromBase64url, toBase64url, utf8 } from "./bytes";
 import { type GatewayKeyCertificate, verifyGatewayKey } from "./certificate";
-import { ENVELOPE_MAX_LIFETIME_SECS, envelopeAad, envelopeFromBase64url, encodeEnvelope, HPKE_INFO, ticketParty, type TicketParty } from "./envelope";
+import { ENVELOPE_MAX_LIFETIME_SECS, envelopeAad, envelopeToBase64url, LEASE_MAX_LIFETIME_SECS, envelopeFromBase64url, encodeEnvelope, HPKE_INFO, ticketParty, type TicketParty } from "./envelope";
 import { open, seal } from "./hpke";
 import type { VaultBroker, VaultFailure } from "./protocol";
 import { keyFingerprint, type StoredKey, type StoredToken } from "./store";
@@ -122,4 +122,37 @@ export async function connectKeys(config: VaultConfig, keyring: Keyring, ticket:
     }
   }
   return { ok: true, brokers: accepted.reply.brokers };
+}
+
+export type LeaseOutcome = { readonly ok: true; readonly envelope: string } | { readonly ok: false; readonly code: VaultFailure };
+
+export async function sealLease(config: VaultConfig, keyring: Keyring, ticket: string, expiresAt: number, orderAllowed: boolean, fetcher: typeof fetch = fetch, nowSecs: () => number = () => Math.floor(Date.now() / 1000)): Promise<LeaseOutcome> {
+  let party: TicketParty;
+  try {
+    party = ticketParty(ticket);
+  } catch {
+    return { ok: false, code: "bad_ticket" };
+  }
+  const now = nowSecs();
+  if (expiresAt <= now || expiresAt - now > LEASE_MAX_LIFETIME_SECS) return { ok: false, code: "bad_lease" };
+  const keys = await keyring.keys();
+  if (keys.length === 0) return { ok: false, code: "no_keys" };
+  const account = await sessionAccount(config, fetcher);
+  if (account === null) return { ok: false, code: "not_signed_in" };
+  if (account !== toBase64url(party.account)) return { ok: false, code: "account_mismatch" };
+  let certificate: GatewayKeyCertificate;
+  try {
+    const response = await fetcher(`${config.gatewayUrl}/v1/gateway-lease-key`, { credentials: "omit" });
+    if (!response.ok) return { ok: false, code: "gateway_unreachable" };
+    certificate = (await response.json()) as GatewayKeyCertificate;
+  } catch {
+    return { ok: false, code: "gateway_unreachable" };
+  }
+  const lease = await verifyGatewayKey(certificate, fromBase64url(config.rootPublicKey), now);
+  if (!lease) return { ok: false, code: "gateway_key_untrusted" };
+  const head = { purpose: "lease_to_gateway" as const, recipient: lease.recipient, expiresAt, nonce: crypto.getRandomValues(new Uint8Array(16)) };
+  const plain = utf8(JSON.stringify({ keys, orderAllowed }));
+  const sealed = await seal(lease.publicKey, HPKE_INFO.lease_to_gateway, envelopeAad(head, party), plain);
+  plain.fill(0);
+  return { ok: true, envelope: envelopeToBase64url({ ...head, ...sealed }) };
 }
