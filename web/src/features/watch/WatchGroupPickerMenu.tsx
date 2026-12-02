@@ -180,7 +180,7 @@ export function WatchGroupPickerMenu({
         value: g.id,
         hint: `${g.symbols.length}`,
         checked: included,
-        onSelect: () => toggleWatchGroup(targetList.id, g.id, g.name, code, name, included),
+        onSelect: () => toggleWatchGroup(targetList.id, g.id, code, name),
       };
     }),
     ...(showUngrouped ? [
@@ -192,7 +192,7 @@ export function WatchGroupPickerMenu({
         checked: isUngrouped,
         disabled: inAnyGroup,
         hint: inAnyGroup ? "다른 그룹에 속함" : `${ungrouped(targetList).length}`,
-        onSelect: () => toggleWatchUngrouped(targetList.id, targetList.name, code, name, isUngrouped),
+        onSelect: () => toggleWatchUngrouped(targetList.id, code, name),
       } satisfies MenuItem,
     ] : []),
     ...(offersNewGroup ? [
@@ -215,7 +215,7 @@ export function WatchGroupPickerMenu({
         label: `${targetList.name}에서 완전히 빼기`,
         danger: true,
         keepOpen: true,
-        onSelect: () => removeSymbolFromWatchlist(targetList.id, targetList.name, code, name),
+        onSelect: () => removeSymbolFromWatchlist(targetList.id, code, name),
       } satisfies MenuItem,
     ] : []),
   ];

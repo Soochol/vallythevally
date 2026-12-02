@@ -5,37 +5,45 @@ import { useWatchlistStore } from "../../stores/watchlist";
 import { setCollapsed } from "./groupActions";
 import { removalUndo } from "./removalUndo";
 
-export function toggleWatchGroup(listId: string, groupId: string, groupName: string, code: SymbolCode, symbolName: string, included: boolean) {
+export function toggleWatchGroup(listId: string, groupId: string, code: SymbolCode, symbolName: string) {
   const store = useWatchlistStore.getState();
+  const list = store.lists.find((l) => l.id === listId);
+  const group = list?.groups.find((g) => g.id === groupId);
+  if (!list || !group) return;
   const selection = useSelectionStore.getState();
-  if (included) {
+  if (group.symbols.includes(code)) {
     const undo = removalUndo(store.removeRowWithUndo(listId, { code, groupId }));
+    if (!undo) return;
     const updated = useWatchlistStore.getState().lists.find((l) => l.id === listId);
     const stillInGroup = updated?.groups.some((g) => g.symbols.includes(code)) ?? false;
     selection.showToast(
-      stillInGroup ? `${groupName}에서 뺐습니다: ${symbolName}` : `${groupName}에서 뺐습니다 (그룹 없음에 유지): ${symbolName}`,
-      undo ?? undefined,
+      stillInGroup ? `${group.name}에서 뺐습니다: ${symbolName}` : `${group.name}에서 뺐습니다 (그룹 없음에 유지): ${symbolName}`,
+      undo,
     );
     return;
   }
   const { outcome, undo } = store.put(listId, code, groupId);
   if (outcome === "added" || outcome === "joined") {
     setCollapsed(groupId, false);
-    selection.showToast(`${symbolName} · ${groupName}에 넣었습니다`, removalUndo(undo) ?? undefined);
+    selection.showToast(`${symbolName} · ${group.name}에 넣었습니다`, removalUndo(undo) ?? undefined);
   }
 }
 
-export function toggleWatchUngrouped(listId: string, listName: string, code: SymbolCode, symbolName: string, currentlyUngrouped: boolean) {
+export function toggleWatchUngrouped(listId: string, code: SymbolCode, symbolName: string) {
   const store = useWatchlistStore.getState();
+  const list = store.lists.find((l) => l.id === listId);
+  if (!list) return;
+  const inAnyGroup = list.groups.some((g) => g.symbols.includes(code));
+  if (inAnyGroup) return;
   const selection = useSelectionStore.getState();
-  if (currentlyUngrouped) {
+  if (list.symbols.includes(code)) {
     const undo = removalUndo(store.removeFromListWithUndo(listId, code));
-    selection.showToast(`${listName}에서 뺐습니다: ${symbolName}`, undo ?? undefined);
+    if (undo) selection.showToast(`${list.name}에서 뺐습니다: ${symbolName}`, undo);
     return;
   }
   const { outcome, undo } = store.put(listId, code, null);
   if (outcome === "added") {
-    selection.showToast(`${listName}에 넣었습니다: ${symbolName}`, removalUndo(undo) ?? undefined);
+    selection.showToast(`${list.name}에 넣었습니다: ${symbolName}`, removalUndo(undo) ?? undefined);
   }
 }
 
@@ -48,19 +56,23 @@ export function createWatchGroupWithSymbol(listId: string, groupName: string, co
   return true;
 }
 
-export function removeSymbolFromWatchlist(listId: string, listName: string, code: SymbolCode, symbolName: string) {
-  const undo = removalUndo(useWatchlistStore.getState().removeFromListWithUndo(listId, code));
-  if (undo) useSelectionStore.getState().showToast(`${listName}에서 뺐습니다: ${symbolName}`, undo);
+export function removeSymbolFromWatchlist(listId: string, code: SymbolCode, symbolName: string) {
+  const store = useWatchlistStore.getState();
+  const list = store.lists.find((l) => l.id === listId);
+  if (!list) return;
+  const undo = removalUndo(store.removeFromListWithUndo(listId, code));
+  if (undo) useSelectionStore.getState().showToast(`${list.name}에서 뺐습니다: ${symbolName}`, undo);
 }
 
 export function sendSymbolsToWatchGroup(listId: string, groupId: string | null, codes: readonly SymbolCode[]) {
+  const uniqueCodes = [...new Set(codes)];
   const store = useWatchlistStore.getState();
   const list = store.lists.find((candidate) => candidate.id === listId);
   if (!list) return;
   const targetName = groupId === null ? list.name : list.groups.find((g) => g.id === groupId)?.name;
   if (!targetName) return;
-  const { added, undo } = store.putAll(listId, codes, groupId);
-  const skipped = codes.length - added;
+  const { added, undo } = store.putAll(listId, uniqueCodes, groupId);
+  const skipped = uniqueCodes.length - added;
   if (added === 0) return useSelectionStore.getState().showToast(`${targetName}에 이미 모두 있습니다`);
   if (groupId !== null) setCollapsed(groupId, false);
   useSelectionStore.getState().showToast(
@@ -70,22 +82,28 @@ export function sendSymbolsToWatchGroup(listId: string, groupId: string | null, 
 }
 
 export function sendSymbolsToNewWatchGroup(listId: string, name: string, codes: readonly SymbolCode[]) {
+  const uniqueCodes = [...new Set(codes)];
   const store = useWatchlistStore.getState();
   const list = store.lists.find((candidate) => candidate.id === listId);
   if (!list) return;
   const id = crypto.randomUUID();
-  const { created, undo } = store.createGroupWithSymbols(listId, id, name, codes);
+  const { created, undo } = store.createGroupWithSymbols(listId, id, name, uniqueCodes);
   if (!created) return;
   setCollapsed(id, false);
   useSelectionStore.getState().showToast(
-    `'${name}' 그룹을 만들고 ${codes.length.toLocaleString("ko-KR")}종목을 넣었습니다`,
+    `'${name}' 그룹을 만들고 ${uniqueCodes.length.toLocaleString("ko-KR")}종목을 넣었습니다`,
     removalUndo(undo) ?? undefined,
   );
 }
 
 export function sendSymbolsToNewWatchlist(name: string, codes: readonly SymbolCode[]) {
+  const uniqueCodes = [...new Set(codes)];
   const id = crypto.randomUUID();
-  useWatchlistStore.getState().create(id, name);
+  const store = useWatchlistStore.getState();
+  store.create(id, name);
+  const created = useWatchlistStore.getState().lists.find((candidate) => candidate.id === id);
+  if (!created) return;
+  useWatchlistStore.getState().addAll(id, uniqueCodes);
   useUiStore.getState().setActiveWatchlist(id);
-  sendSymbolsToWatchGroup(id, null, codes);
+  useSelectionStore.getState().showToast(`${created.name}에 ${uniqueCodes.length.toLocaleString("ko-KR")}종목을 넣었습니다`);
 }

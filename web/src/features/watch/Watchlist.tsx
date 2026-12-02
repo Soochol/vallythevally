@@ -17,6 +17,7 @@ import {
   nameProblem,
   nextGroupName,
   nextListName,
+  ungrouped,
   WATCH_COLUMN_LABEL,
   WATCH_COLUMNS,
   type WatchColumn,
@@ -300,29 +301,40 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
   const [focusRow, setFocusRow] = useState<WatchRowRef | null>(null);
   const [menu, setMenu] = useState<WatchRowMenuState | null>(null);
   const menuFocusRef = useRef<HTMLElement | null>(null);
+  const pendingMenuCloseRef = useRef<WatchRowRef | null>(null);
   useEffect(() => {
     if (menu && menu.kind !== "addGroup" && !rowExists(list, menu.row)) setMenu(null);
   }, [list, menu]);
+  useEffect(() => {
+    if (menu !== null || pendingMenuCloseRef.current === null) return;
+    const closingRow = pendingMenuCloseRef.current;
+    pendingMenuCloseRef.current = null;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body && active !== scroller.current) return;
+    const isExpandedRow = (row: WatchRowRef) => rowExists(list, row) && (row.groupId === null || !collapsed.includes(row.groupId));
+    if (isExpandedRow(closingRow)) {
+      setFocusRow(closingRow);
+      return;
+    }
+    const visibleGroup = list.groups.find((g) => !collapsed.includes(g.id) && g.symbols.includes(closingRow.code));
+    if (visibleGroup) {
+      setFocusRow({ code: closingRow.code, groupId: visibleGroup.id });
+    } else if (ungrouped(list).includes(closingRow.code)) {
+      setFocusRow({ code: closingRow.code, groupId: null });
+    } else {
+      const first = scroller.current?.querySelector<HTMLElement>("[data-main]");
+      (first ?? scroller.current)?.focus({ preventScroll: true });
+    }
+  }, [menu, list, collapsed, scroller]);
   const openRowMenu = useCallback((row: WatchRowRef, name: string, x: number, y: number, trigger: HTMLElement | null) => {
+    pendingMenuCloseRef.current = null;
     menuFocusRef.current = trigger;
     setMenu({ row, name, kind: "actions", x, y });
   }, []);
   const closeRowMenu = useCallback((restoreFocus: boolean) => {
-    const closing = menu;
+    pendingMenuCloseRef.current = restoreFocus && menu ? menu.row : null;
     setMenu(null);
-    if (!restoreFocus || !closing || menuFocusRef.current?.isConnected) return;
-    const fallbackGroup = list.groups.find((g) => g.symbols.includes(closing.row.code));
-    if (fallbackGroup) {
-      setFocusRow({ code: closing.row.code, groupId: fallbackGroup.id });
-    } else if (list.symbols.includes(closing.row.code)) {
-      setFocusRow({ code: closing.row.code, groupId: null });
-    } else {
-      requestAnimationFrame(() => {
-        const first = scroller.current?.querySelector<HTMLElement>("[data-main]");
-        (first ?? scroller.current)?.focus({ preventScroll: true });
-      });
-    }
-  }, [list, menu, scroller]);
+  }, [menu]);
   const preview = useMemo(() => createRowPreviewStore(), []);
   const selection = useMemo(() => createRowSelectionStore(), []);
   const activePreview = variant === "desktop" ? preview : null;

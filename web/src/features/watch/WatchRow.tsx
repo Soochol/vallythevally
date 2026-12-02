@@ -14,6 +14,7 @@ import { addRowToCompare, symbolRowMenuItems } from "../list/symbolRowMenu";
 import { LIST_ROW_HEIGHT, SymbolName, listRowFill } from "../list/listRow";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { type GroupNaming, setCollapsed } from "./groupActions";
+import { removeSymbolFromWatchlist } from "./membershipActions";
 import { QuoteCells, quoteCellIds } from "./QuoteCells";
 import { WatchGroupPickerMenu } from "./WatchGroupPickerMenu";
 import { WatchViBadge } from "./WatchViBadge";
@@ -67,6 +68,33 @@ function useIsActiveRow(activeRow: ActiveRowStore, code: SymbolCode, key: string
 const SWIPE_REVEAL_WIDTH = 80;
 const SWIPE_START_PX = 8;
 const SWIPE_SNAP_PX = 40;
+
+function moveWatchRowBy(listId: string, row: WatchRowRef, step: -1 | 1, onMoved: (row: WatchRowRef) => void) {
+  useWatchlistStore.getState().moveBy(listId, row, step);
+  onMoved(row);
+}
+
+function moveWatchRowToTop(listId: string, row: WatchRowRef, onMoved: (row: WatchRowRef) => void) {
+  useWatchlistStore.getState().move(listId, row, 0);
+  onMoved(row);
+}
+
+function compareWatchSymbol(code: SymbolCode, name: string) {
+  const cellId = useSelectionStore.getState().activeCell;
+  addRowToCompare(cellId, chartWindow(useLayoutStore.getState().layout, cellId), code, name);
+}
+
+function removeWatchRow(list: Watchlist, row: WatchRowRef, name: string, wholeList = false) {
+  if (wholeList) {
+    removeSymbolFromWatchlist(list.id, row.code, name);
+    return;
+  }
+  const undo = removalUndo(useWatchlistStore.getState().removeRowWithUndo(list.id, row));
+  if (undo) {
+    const scopeName = row.groupId !== null ? list.groups.find((g) => g.id === row.groupId)?.name ?? list.name : list.name;
+    useSelectionStore.getState().showToast(`${scopeName}에서 뺐습니다: ${name}`, undo);
+  }
+}
 
 interface SwipeGesture {
   id: number;
@@ -168,20 +196,10 @@ function WatchRowFrame({ list, code, groupId, index, columns, template, variant,
     if (notice) useSelectionStore.getState().showToast(notice);
     if (variant === "phone") useSelectionStore.getState().setPhoneTab("chart");
   };
-  const move = (step: -1 | 1) => {
-    useWatchlistStore.getState().moveBy(list.id, row, step);
-    onMoved(row);
-  };
-  const remove = (wholeList = false) => {
-    const store = useWatchlistStore.getState();
-    const undo = removalUndo(wholeList ? store.removeFromListWithUndo(list.id, code) : store.removeRowWithUndo(list.id, row));
-    if (undo) useSelectionStore.getState().showToast(`${!wholeList && row.groupId !== null ? list.groups.find((g) => g.id === row.groupId)?.name ?? list.name : list.name}에서 뺐습니다: ${name}`, undo);
-  };
-  const top = () => { useWatchlistStore.getState().move(list.id, row, 0); onMoved(row); };
-  const compare = () => {
-    const cellId = useSelectionStore.getState().activeCell;
-    addRowToCompare(cellId, chartWindow(useLayoutStore.getState().layout, cellId), code, name);
-  };
+  const move = (step: -1 | 1) => moveWatchRowBy(list.id, row, step, onMoved);
+  const remove = (wholeList = false) => removeWatchRow(list, row, name, wholeList);
+  const top = () => moveWatchRowToTop(list.id, row, onMoved);
+  const compare = () => compareWatchSymbol(code, name);
   const context = (x: number, y: number, trigger: HTMLElement | null) => { trigger?.focus(); onOpenMenu(row, name, x, y, trigger); };
   const focusNeighbor = (button: HTMLButtonElement, step: -1 | 1) => {
     const all = Array.from(button.closest("aside, section")?.querySelectorAll<HTMLElement>("[data-main]") ?? []);
@@ -406,23 +424,10 @@ export function WatchRowMenu({ list, menu, variant, sender, selection, root, foc
     if (notice) useSelectionStore.getState().showToast(notice);
     if (variant === "phone") useSelectionStore.getState().setPhoneTab("chart");
   };
-  const compare = () => {
-    const cellId = useSelectionStore.getState().activeCell;
-    addRowToCompare(cellId, chartWindow(useLayoutStore.getState().layout, cellId), code, name);
-  };
-  const move = (step: -1 | 1) => {
-    useWatchlistStore.getState().moveBy(list.id, row, step);
-    onMoved(row);
-  };
-  const top = () => {
-    useWatchlistStore.getState().move(list.id, row, 0);
-    onMoved(row);
-  };
-  const remove = (wholeList = false) => {
-    const store = useWatchlistStore.getState();
-    const undo = removalUndo(wholeList ? store.removeFromListWithUndo(list.id, code) : store.removeRowWithUndo(list.id, row));
-    if (undo) useSelectionStore.getState().showToast(`${!wholeList && row.groupId !== null ? list.groups.find((g) => g.id === row.groupId)?.name ?? list.name : list.name}에서 뺐습니다: ${name}`, undo);
-  };
+  const compare = () => compareWatchSymbol(code, name);
+  const move = (step: -1 | 1) => moveWatchRowBy(list.id, row, step, onMoved);
+  const top = () => moveWatchRowToTop(list.id, row, onMoved);
+  const remove = (wholeList = false) => removeWatchRow(list, row, name, wholeList);
   const actionItems = (): MenuItem[] => {
     const common = symbolRowMenuItems({ name, code, onOpen: openInCell, onCompare: compare });
     return [

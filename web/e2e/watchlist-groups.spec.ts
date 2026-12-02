@@ -290,6 +290,29 @@ test("그룹 없음 행에서 첫 그룹을 체크하거나 본인 그룹을 해
   await expect(membership(page, "둘째", "086520").locator("[data-main]")).toBeFocused();
 });
 
+test("B 그룹 해제 후 재체크 시 원래 B 행으로 복귀하고, 접힌 그룹을 건너뛰어 이 그룹에서 빼기 뒤 살아있는 행에 초점을 둔다", async ({ scenario, page }) => {
+  await seed(scenario, [
+    { id: "A", name: "첫째", symbols: ["086520", "005935"] },
+    { id: "B", name: "둘째", symbols: ["086520"] },
+  ]);
+  await page.goto("/?symbol=005930");
+  await expect(membership(page, "둘째", "086520")).toContainText("에코프로");
+  await membershipAction(page, "둘째", "086520", "그룹에 추가");
+  const picker = page.getByRole("menu", { name: /그룹에 추가$/ });
+  await picker.getByRole("menuitemcheckbox", { name: /^둘째/ }).click();
+  await picker.getByRole("menuitemcheckbox", { name: /^둘째/ }).click();
+  await page.keyboard.press("Escape");
+  await expect(picker).toHaveCount(0);
+  await expect(membership(page, "둘째", "086520").locator("[data-main]")).toBeFocused();
+
+  await groupHead(page, "첫째").click();
+  await expect(groupHead(page, "첫째")).toHaveAttribute("aria-expanded", "false");
+  await membership(page, "둘째", "086520").locator("[data-main]").click({ button: "right" });
+  await page.getByRole("menu", { name: /행 동작$/ }).getByRole("menuitem", { name: /^이 그룹에서 빼기/ }).click();
+  await expect(membership(page, "둘째", "086520")).toHaveCount(0);
+  await expect(ungroupedRow(page, "005930").locator("[data-main]")).toBeFocused();
+});
+
 test("다른 목록으로 공유 행을 옮기고 목록을 복제해도 다른 소속과 순서는 남는다", async ({ scenario, page }) => {
   await seed(scenario, [{ id: "A", name: "첫째", symbols: ["005935", "086520"] }, { id: "B", name: "둘째", symbols: ["086520", "005935", "000660"] }]);
   await page.goto("/?symbol=005930");
