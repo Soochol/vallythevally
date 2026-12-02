@@ -398,16 +398,12 @@ export const ResultTable = memo(function ResultTable({ windowId = null, screen, 
     ref={table}
     aria-label={`${screen.name} 결과`}
     className="w-full table-fixed border-collapse text-row tabular-nums"
-    onPointerDown={(e) => {
-      pointerClickPending.current = e.button === 0;
-      lastPointerPos.current = { x: e.clientX, y: e.clientY };
-      blurRowFocus();
-    }}
     onKeyDownCapture={() => {
       pointerClickPending.current = false;
     }}
     onDragStartCapture={() => {
       pointerClickPending.current = false;
+      blurRowFocus();
     }}
     onPointerMove={(e) => {
       if (e.pointerType !== "mouse") return;
@@ -443,7 +439,13 @@ export const ResultTable = memo(function ResultTable({ windowId = null, screen, 
         </th>
       ))}
     </tr></thead>
-    <tbody>
+    <tbody
+      onPointerDown={(e) => {
+        pointerClickPending.current = e.button === 0;
+        lastPointerPos.current = { x: e.clientX, y: e.clientY };
+        blurRowFocus();
+      }}
+    >
       {topSpacerHeight > 0 && <tr aria-hidden="true" style={{ height: topSpacerHeight }}><td colSpan={columns.length} className="p-0" /></tr>}
       {visibleRows.map((row, offset) => {
         const rowIndex = range.start + offset;

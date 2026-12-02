@@ -154,3 +154,41 @@ test("빈 관심종목과 목록 영역에 외부 종목을 드롭하면 목록�
   expect(saved.groups[0]!.symbols).toEqual(["000660"]);
   expect(screen.getByRole("textbox", { name: "그룹 이름" })).toBeTruthy();
 });
+
+test("이미 그룹에 있는 종목을 올린 채 드래그를 취소해도 추가 배지나 삽입선이 번쩍이지 않고 즉시 정리된다", () => {
+  seedWatchlist({
+    id: "L",
+    name: "기본",
+    symbols: ["005930"],
+    groups: [{ id: "g1", name: "반도체", symbols: ["005930"] }],
+  });
+  renderWithProviders(<WatchPanel id={windowId("watch-1")} />);
+
+  const payload: SymbolDragPayload = { code: "005930", name: "삼성전자", sourceWindow: windowId("ranking-1") };
+  const dataTransfer = makeTransfer(payload);
+  act(() => { useSymbolDragStore.getState().start(payload); });
+
+  const row = document.querySelector<HTMLLIElement>('[data-watch-group="g1"] li[data-code="005930"]')!;
+  const headBar = screen.getByRole("button", { name: "반도체 1종목" }).parentElement!;
+  fireEvent.dragOver(row, { dataTransfer });
+  expect(headBar.getAttribute("data-drop-state")).toBe("accept");
+  expect(headBar.textContent).toContain("이미 있음");
+  expect(row.className).not.toContain("shadow-[inset_0_2px_0_var(--accent)]");
+
+  let sawAddFlash = false;
+  let sawDropLineFlash = false;
+  const observer = new MutationObserver(() => {
+    if (headBar.textContent?.includes("추가")) sawAddFlash = true;
+    if (row.className.includes("shadow-[inset_0_2px_0_var(--accent)]")) sawDropLineFlash = true;
+  });
+  observer.observe(headBar, { childList: true, subtree: true, characterData: true, attributes: true });
+  observer.observe(row, { attributes: true, attributeFilter: ["class"] });
+
+  act(() => { useSymbolDragStore.getState().end(); });
+  observer.disconnect();
+
+  expect(sawAddFlash).toBe(false);
+  expect(sawDropLineFlash).toBe(false);
+  expect(headBar.hasAttribute("data-drop-state")).toBe(false);
+  expect(headBar.textContent).not.toContain("이미 있음");
+});

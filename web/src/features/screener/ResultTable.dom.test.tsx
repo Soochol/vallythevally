@@ -108,6 +108,26 @@ test("데스크톱 결과 행은 종목 드래그 payload를 설정하고 드래
   expect(useSymbolDragStore.getState().payload).toBeNull();
 });
 
+test("정렬 헤더 클릭은 본문 포인터 클릭 상태를 남기지 않아 이후 키보드 활성화에서 행 포커스를 유지하고, 드래그 시작은 행 포커스를 해제한다", () => {
+  renderTable({ selected: "005930" });
+  const sortButton = screen.getByRole("button", { name: "종목 순으로 정렬" });
+  const secondButton = screen.getByRole("button", { name: "SK하이닉스" });
+  const secondRow = document.querySelector<HTMLTableRowElement>('tr[data-code="000660"]')!;
+
+  fireEvent.pointerDown(sortButton, { pointerType: "mouse", clientX: 10, clientY: 10, button: 0 });
+  fireEvent.click(sortButton, { detail: 1 });
+
+  secondButton.focus();
+  expect(document.activeElement).toBe(secondButton);
+  fireEvent.click(secondButton, { detail: 0 });
+  expect(document.activeElement).toBe(secondButton);
+
+  const dataTransfer = { effectAllowed: "", setData: vi.fn(), setDragImage: vi.fn() };
+  fireEvent.dragStart(secondRow, { dataTransfer });
+  expect(document.activeElement).not.toBe(secondButton);
+  fireEvent.dragEnd(secondRow);
+});
+
 test("마우스 포인터 이동은 행 버튼의 키 포커스를 해제하되 같은 좌표 이동과 외부 입력 초점은 유지한다", () => {
   renderTable({ selected: "005930" });
   const table = screen.getByRole("table", { name: "신고가 결과" });

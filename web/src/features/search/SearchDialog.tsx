@@ -13,7 +13,7 @@ import { chartWindows, DEFAULT_LINK_COLOR, isFollowsWindow, isWindowLocked, link
 import { type SearchPurpose, useSelectionStore } from "../../stores/selection";
 import { useActionKeys, useUiStore } from "../../stores/ui";
 import { useActiveWatchlist, useWatchlistStore } from "../../stores/watchlist";
-import { removalUndo } from "../watch/removalUndo";
+import { putSymbolWithToast } from "../watch/groupActions";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { PutTargetPill } from "./PutTargetPill";
 import { COMMAND_GROUPS, COMMAND_GROUP_LABEL, type CommandGroup, type SearchCommand, searchCommandsSnapshot, subscribeSearchCommands } from "../commands/registry";
@@ -135,10 +135,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
   }, [activeIndex, ids, contents]);
 
   const put = (info: SymbolInfo) => {
-    const selection = useSelectionStore.getState();
-    const { outcome, undo } = useWatchlistStore.getState().put(watchlist.id, info.code, putGroup?.id ?? null);
-    if (outcome === "already") selection.showToast(`이미 ${putName}에 있습니다`);
-    else if (outcome === "added" || outcome === "joined") selection.showToast(`${info.name} · ${putName}에 넣었습니다`, removalUndo(undo) ?? undefined);
+    putSymbolWithToast(watchlist, info, putGroup?.id ?? null);
   };
   const toggleOrAdd = (info: SymbolInfo, toggle: boolean) => {
     if (toggle && watchlist.symbols.includes(info.code)) {

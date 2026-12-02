@@ -154,9 +154,8 @@ export function createGroup(list: Watchlist, id: string, name: string, codes: re
 }
 
 export function addSymbolToNewGroup(list: Watchlist, code: SymbolCode, id: string, name: string): Watchlist {
-  if (list.groups.length >= MAX_WATCH_GROUPS || list.groups.some((g) => g.id === id || g.name === name)) return list;
-  const symbols = addSymbol(list.symbols, code);
-  return { ...list, symbols: symbols === list.symbols ? list.symbols : [...symbols], groups: [...list.groups, { id, name, symbols: [code] }] };
+  const created = createGroup(list, id, name);
+  return created === list ? list : putSymbol(created, code, id).list;
 }
 
 export function renameGroup(list: Watchlist, id: string, name: string): Watchlist {
@@ -213,8 +212,7 @@ export function dropRow(list: Watchlist, row: WatchRowRef, target: DropTarget, h
   if (!group) return { refusal: "missing" };
   const leaving = leavingRow(list, row, how);
   if (group.symbols.includes(row.code)) return how === "move-merging" ? { list: leaving } : { refusal: "already-in-group" };
-  const at = target.before === null ? -1 : group.symbols.indexOf(target.before);
-  const joined = at < 0 ? [...group.symbols, row.code] : [...group.symbols.slice(0, at), row.code, ...group.symbols.slice(at)];
+  const joined = insertBefore(group.symbols, row.code, target.before);
   return { list: withGroups(leaving, (gs) => gs.map((g) => g.id === group.id ? { ...g, symbols: joined } : g)) };
 }
 

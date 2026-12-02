@@ -18,25 +18,31 @@ const HEAD_FILL: Record<HeadDropState, string> = {
 };
 export const REFUSAL_NOTE: Partial<Record<DropRefusal, string>> = { "already-in-group": "이미 있음", "in-other-group": "다른 그룹에도 있음" };
 
+export type DropNoteTone = "danger" | "accent" | "muted";
+
+export interface HeadDropNote {
+  readonly text: string;
+  readonly tone: DropNoteTone;
+}
+
 export interface HeadDrop {
   state: HeadDropState;
-  note: string | null;
-  noteTone?: "danger" | "accent" | "muted";
+  note: HeadDropNote | null;
   over(e: React.DragEvent): void;
   leave(e: React.DragEvent): void;
   drop(e: React.DragEvent): void;
 }
 
 const COUNT_BADGE = "flex-none rounded-s bg-[var(--hover)] px-1.5 text-xs font-[600] leading-4 text-text-2";
-const DROP_NOTE_TONE = {
+const DROP_NOTE_TONE: Record<DropNoteTone, string> = {
   danger: "text-danger",
   accent: "text-accent",
   muted: "text-text-2",
-} as const;
+};
 
-function DropNote({ drop }: { drop: HeadDrop }) {
-  if (drop.note === null) return null;
-  return <span className={`flex-none text-xs font-[600] ${DROP_NOTE_TONE[drop.noteTone ?? "danger"]}`}>{drop.note}</span>;
+function DropNote({ note }: { note: HeadDropNote | null }) {
+  if (note === null) return null;
+  return <span className={`flex-none text-xs font-[600] ${DROP_NOTE_TONE[note.tone]}`}>{note.text}</span>;
 }
 
 export function UngroupedHead({ count, drop }: { count: number; drop: HeadDrop }) {
@@ -45,7 +51,7 @@ export function UngroupedHead({ count, drop }: { count: number; drop: HeadDrop }
       <span>그룹 없음</span>
       <span className={COUNT_BADGE}>{count}<span className="sr-only">종목</span></span>
       <span className="flex-1" />
-      <DropNote drop={drop} />
+      <DropNote note={drop.note} />
     </div>
   );
 }
@@ -66,7 +72,7 @@ export function GroupHead({ list, group, collapsed, naming, onNaming, drop, pane
         <span className="truncate">{group.name}</span>
         <span className={COUNT_BADGE}>{group.symbols.length}</span>
       </button>
-      <DropNote drop={drop} />
+      <DropNote note={drop.note} />
       <button
         type="button"
         className="icon-btn h-6 w-6 flex-none text-accent hover:text-accent opacity-0 group-focus-within/head:opacity-100 group-hover/head:opacity-100 [@media(hover:none)]:opacity-100 phone:h-11 phone:w-11 phone:opacity-100"
