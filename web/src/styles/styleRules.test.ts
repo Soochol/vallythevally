@@ -293,18 +293,6 @@ const KIND_CONTAINERS: Readonly<Record<string, WindowKind>> = {
 };
 const KIND_MIN_SIZES = new Map(Object.entries(KIND_CONTAINERS).map(([name, kind]) => [name, contentMinSize(kind)]));
 const UNREACHABLE_BEFORE_NARROW_LADDERS = [
-  "od (width < 410px) · 최소 420px",
-  "od (width < 360px) · 최소 420px",
-  "od (width < 320px) · 최소 420px",
-  "od-account (width < 410px) · 최소 420px",
-  "od-account (width < 350px) · 최소 420px",
-  "od-summary (width < 410px) · 최소 420px",
-  "od-summary (width < 360px) · 최소 420px",
-  "od-summary (width < 330px) · 최소 420px",
-  "od (width < 410px) · 최소 420px",
-  "od (width < 360px) · 최소 420px",
-  "od (width < 320px) · 최소 420px",
-  "od (width < 272px) · 최소 420px",
   "book (width < 272px) · 최소 280px",
   "book (width < 220px) · 최소 280px",
 ];
@@ -343,7 +331,7 @@ describe("창 폭·높이 단계 규칙", () => {
     expect(findWindowStepViolations([{ path: "/src/a.css", text: "@container od (width < 410px), win (width < 320px) { .a { gap:0; } }" }], WINDOW_CONTAINER, WINDOW_STEPS).map((violation) => violation.detail)).toEqual(["win (width < 320px)"]);
   });
 
-  it("기본 설정의 최소 크기에서 닿지 않는 창 규칙은 좁은 호가 배치 전까지의 호가주문·10호가 목록뿐이다", () => {
+  it("기본 설정의 최소 크기에서 닿지 않는 창 규칙은 좁은 10호가 배치 전까지의 10호가 목록뿐이다", () => {
     expect(findUnreachableContainerQueries(sources, KIND_MIN_SIZES).map((violation) => violation.detail).sort()).toEqual([...UNREACHABLE_BEFORE_NARROW_LADDERS].sort());
   });
 

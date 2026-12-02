@@ -3,10 +3,12 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { LinkColor } from "../src/api/generated/LinkColor";
 import type { TradingExecution } from "../src/api/generated/TradingExecution";
 import type { TradingHolding } from "../src/api/generated/TradingHolding";
+import type { TradingOpenOrder } from "../src/api/generated/TradingOpenOrder";
 import { DEFAULT_ORDER_SETTINGS } from "../src/features/order/orderSettings";
+import type { Density } from "../src/persist/density";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, windowTabs } from "./harness";
-import { accountData, ACCOUNT, askAtLastSnapshot, SETTINGS, BASE, CODE, cellAt, center, chipAt, commandOf, dragChip, INFO_PAGE_1, INFO_PAGE_2, infoCard, infoLabels, infoTab, infoValues, KIS_ACCOUNT, kisAccount, nxtTraded, openOrder, openOrderWindow, ordersOn, otherAccount, pickLadderSpacing, pinQuote, FUNDAMENTAL_FIGURES, SECOND_ACCOUNT, status, tradingApi, win, writesTo } from "./order-window";
+import { type Api, accountData, ACCOUNT, askAtLastSnapshot, SETTINGS, BASE, CODE, cellAt, center, chipAt, commandOf, dragChip, INFO_PAGE_1, INFO_PAGE_2, infoCard, infoLabels, infoTab, infoValues, KIS_ACCOUNT, kisAccount, nxtTraded, openOrder, openOrderWindow, ordersOn, otherAccount, pickLadderSpacing, pinQuote, FUNDAMENTAL_FIGURES, SECOND_ACCOUNT, status, tradingApi, win, writesTo } from "./order-window";
 
 const HOLDING: TradingHolding = { code: CODE, name: "삼성전자", quantity: 120, sellableQuantity: 100, averagePrice: 70_040, currentPrice: BASE, evaluationProfit: -4_800, profitRateCenti: -57 };
 const FILL: TradingExecution = { orderNo: "0000010", code: CODE, name: "삼성전자", side: "buy", quantity: 5, price: 70_000, time: "093015", venue: "krx" };
@@ -324,6 +326,7 @@ async function cutTexts(area: Locator): Promise<string[]> {
       range.selectNodeContents(node);
       const text = range.getBoundingClientRect();
       if (!node.textContent?.trim() || text.width === 0 || node.parentElement?.closest(".sr-only")) continue;
+      if (getComputedStyle(node.parentElement!).textOverflow === "ellipsis" && node.parentElement!.closest("[title]")) continue;
       for (let box: Element | null = node.parentElement; box && root.contains(box); box = box.parentElement) {
         const edge = box.getBoundingClientRect();
         if (getComputedStyle(box).overflowX !== "visible" && (text.right > edge.right + 1 || text.left < edge.left - 1)) cut.push(`${node.textContent} < ${box.className}`);
@@ -340,15 +343,34 @@ async function overlappingChildren(row: Locator): Promise<string[]> {
   });
 }
 
-async function openNarrowest(page: Page, scenario: Scenario): Promise<void> {
+async function overlappingTexts(area: Locator): Promise<string[]> {
+  return area.evaluate((root) => {
+    const texts: { text: string; box: DOMRect }[] = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.textContent?.trim() || node.parentElement?.closest(".sr-only")) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const clip = node.parentElement!.getBoundingClientRect();
+      const raw = range.getBoundingClientRect();
+      const box = new DOMRect(Math.max(raw.left, clip.left), raw.top, Math.min(raw.right, clip.right) - Math.max(raw.left, clip.left), raw.height);
+      if (box.width > 0) texts.push({ text: node.textContent, box });
+    }
+    return texts.flatMap((a, i) => texts.slice(i + 1).filter((b) => Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left) > 1 && Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top) > 1).map((b) => `${a.text} | ${b.text}`));
+  });
+}
+
+type Narrowest = { readonly rate?: boolean; readonly ladderDensity?: Density; readonly levelQuantity?: number; readonly openOrders?: readonly TradingOpenOrder[] };
+
+async function openNarrowest(page: Page, scenario: Scenario, { rate = false, ladderDensity = "normal", levelQuantity = 1_234_567, openOrders = [openOrder("0000001", "buy", 69_900, 10)] }: Narrowest = {}): Promise<Api> {
   const LARGE = 1_234_567;
   ordersOn(scenario);
-  const api = tradingApi(scenario, [openOrder("0000001", "buy", 69_900, 10)]);
+  const api = tradingApi(scenario, [...openOrders]);
   api.holdings = [{ ...HOLDING, quantity: LARGE, sellableQuantity: LARGE, evaluationProfit: -123_456_789, profitRateCenti: -1234 }];
   scenario.reply("/api/trading/balance", { body: { accountRef: ACCOUNT, holdings: api.holdings, creditHoldings: [], totalPurchase: 1_000_000_000, totalEvaluation: 876_543_211, totalProfit: -123_456_789 } });
   nxtTraded(scenario, true);
   pinQuote(scenario, CODE, BASE);
-  const large = <T extends object>(levels: T[]): T[] => levels.map((level) => ({ ...level, quantity: LARGE }));
+  const large = <T extends object>(levels: T[]): T[] => levels.map((level) => ({ ...level, quantity: levelQuantity }));
   const { asks, bids, ...rest } = askAtLastSnapshot();
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/fundamentals`, { body: { symbol: CODE, upperLimit: 91_000, lowerLimit: 49_000, ...FUNDAMENTAL_FIGURES } });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: { ...rest, asks: large(asks), bids: large(bids), totalAskQuantity: 12_345_678, totalBidQuantity: 12_345_678 } });
@@ -361,7 +383,7 @@ async function openNarrowest(page: Page, scenario: Scenario): Promise<void> {
   ];
   const canvas = { rects: { "cell-0": { x: 0.8, y: 0, w: 0.2, h: 0.2 }, order: { x: 0.01, y: 0.01, w: 0.1, h: 0.95 }, book: { x: 0.45, y: 0.01, w: 0.1, h: 0.95 } }, order: ["cell-0", "order", "book"] };
   scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
-  scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas", orderSettings: { ...DEFAULT_ORDER_SETTINGS, ladderDensity: "normal", rate: false } });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas", orderSettings: { ...DEFAULT_ORDER_SETTINGS, ladderDensity, rate } });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(page.getByTestId("ladder-strength")).toHaveCount(2);
@@ -369,15 +391,148 @@ async function openNarrowest(page: Page, scenario: Scenario): Promise<void> {
   await expect(page.getByTestId("summary-buyable")).toContainText("500,000,000원");
   lastTrade(scenario, 70_000, 1, 123_456);
   for (const strength of await page.getByTestId("ladder-strength").all()) await expect(strength).toContainText("101.50%");
+  return api;
 }
 
-test("등락률을 끈 호가주문 창을 최소 폭 372px로 줄여도 글자가 잘리거나 겹치지 않고 금액 프리셋이 한 줄이다", async ({ page, scenario }) => {
+test("등락률을 끈 호가주문 창을 최소 폭 280px로 줄여도 7자리 잔량·글자가 잘리거나 겹치지 않고 금액 프리셋이 한 줄이다", async ({ page, scenario }) => {
   await openNarrowest(page, scenario);
   const quantityRow = page.getByTestId("order-quantity-row");
-  expect((await page.locator('[data-canvas-window="order"]').boundingBox())!.width).toBeCloseTo(372, 0);
-  expect(new Set(await quantityRow.locator(".od-presets, .od-qty-input, .od-preset-mode").evaluateAll((parts) => parts.map((part) => Math.round(part.getBoundingClientRect().top)))).size).toBe(1);
+  expect((await page.locator('[data-canvas-window="order"]').boundingBox())!.width).toBeCloseTo(280, 0);
+  expect(new Set(await quantityRow.locator(".od-presets, .od-qty-input, .od-preset-cycle").evaluateAll((parts) => parts.map((part) => Math.round(part.getBoundingClientRect().top)))).size).toBe(1);
   expect(await cutTexts(win(page))).toEqual([]);
   for (const row of [quantityRow, page.getByTestId("order-summary"), page.locator(".od-account-bar")]) expect(await overlappingChildren(row)).toEqual([]);
+});
+
+test("등락률을 켠 280px 호가주문 창은 좁은 폭에서 등락률을 스스로 숨겨 7자리 잔량을 다 보이고 매도·매수 주문 칸·수량이 색을 지킨 채 보이며 더블클릭으로 주문한다", async ({ page, scenario }) => {
+  const api = await openNarrowest(page, scenario, { rate: true });
+  const order = win(page);
+  expect((await page.locator('[data-canvas-window="order"]').boundingBox())!.width).toBeCloseTo(280, 0);
+  await expect(order.locator(".mw-px small").first()).toBeHidden();
+  expect(await cutTexts(order)).toEqual([]);
+  await expect(page.getByTestId("order-quantity-row").locator(".od-qty-input")).toBeVisible();
+  const sell = cellAt(page, "sell", 70_100);
+  const buy = cellAt(page, "buy", 69_800);
+  for (const target of [sell, buy]) {
+    await expect(target).toBeVisible();
+    expect((await target.boundingBox())!.width).toBeGreaterThanOrEqual(32);
+  }
+  const tint = (target: typeof sell) => target.evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(await tint(sell)).not.toBe(await tint(buy));
+  await sell.dblclick();
+  await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
+  expect(writesTo(api, "place")[0]!.body).toMatchObject({ code: CODE, side: "sell", price: 70_100 });
+});
+
+for (const ladderDensity of ["micro", "ultra", "max"] as const) test(`${ladderDensity} 간격 호가주문 창은 280·300·320px에서도 8자리 잔량·1억 넘는 손익 요약·미체결 합계 단추 글자가 잘리거나 겹치지 않는다`, async ({ page, scenario }) => {
+  await openNarrowest(page, scenario, { rate: true, ladderDensity, levelQuantity: 12_345_678 });
+  const frame = page.locator('[data-canvas-window="order"]');
+  for (const width of [280, 300, 320]) {
+    await frame.evaluate((element, w) => { (element as HTMLElement).style.width = `${w}px`; }, width);
+    await expect.poll(async () => Math.round((await frame.boundingBox())!.width)).toBe(width);
+    expect(await cutTexts(win(page)), `${width}`).toEqual([]);
+    expect(await overlappingTexts(page.getByTestId("order-summary")), `${width}`).toEqual([]);
+    expect(await win(page).locator(".mw-qty-value").first().evaluate((value) => getComputedStyle(value).paddingLeft), `${width}`).toBe("0px");
+    await expect(page.getByTestId("summary-quantity"), `${width}`).toContainText("1,234,567");
+    for (const total of await win(page).locator(".od-total").all()) {
+      expect(await total.evaluate((button) => button.scrollWidth <= button.clientWidth), `${width}`).toBe(true);
+    }
+  }
+});
+
+test("합계 줄은 320–400px에서 양쪽 여러 건 큰 미체결 단추와 8자리 총잔량이 함께 있어도 단추가 줄지 않고 창 안에 다 보인다", async ({ page, scenario }) => {
+  const sells = [70_100, 70_200, 70_300].map((price, index) => openOrder(`000010${index}`, "sell", price, 4_115_226));
+  const buys = [69_900, 69_800, 69_700].map((price, index) => openOrder(`000020${index}`, "buy", price, 4_115_226));
+  await openNarrowest(page, scenario, { rate: true, openOrders: [...sells, ...buys] });
+  const frame = page.locator('[data-canvas-window="order"]');
+  for (const width of [320, 340, 359, 361, 362, 380, 392, 396, 400]) {
+    await frame.evaluate((element, w) => { (element as HTMLElement).style.width = `${w}px`; }, width);
+    await expect.poll(async () => Math.round((await frame.boundingBox())!.width)).toBe(width);
+    const fit = await win(page).evaluate((order) => {
+      const edge = order.getBoundingClientRect();
+      return [...order.querySelectorAll<HTMLElement>(".od-total")].map((button) => {
+        const box = button.getBoundingClientRect();
+        return { text: button.textContent, inside: box.left >= edge.left - 1 && box.right <= edge.right + 1, whole: button.scrollWidth <= button.clientWidth };
+      });
+    });
+    expect(fit, `${width}`).toEqual([{ text: "1,234.6만 (3)", inside: true, whole: true }, { text: "1,234.6만 (3)", inside: true, whole: true }]);
+    expect(await cutTexts(win(page).locator(".od-footer")), `${width}`).toEqual([]);
+  }
+});
+
+test("등락률을 켠 체결 상자 가격은 창 폭을 480px에서 줄여 갈 때 한 번 숨으면 다시 나타나지 않는다", async ({ page, scenario }) => {
+  await openNarrowest(page, scenario, { rate: true });
+  const frame = page.locator('[data-canvas-window="order"]');
+  const shown: boolean[] = [];
+  for (let width = 480; width >= 280; width -= 2) {
+    await frame.evaluate((element, w) => { (element as HTMLElement).style.width = `${w}px`; }, width);
+    await expect.poll(async () => Math.round((await frame.boundingBox())!.width)).toBe(width);
+    shown.push(await win(page).locator(".mw-trade-price").first().isVisible());
+  }
+  const firstHidden = shown.indexOf(false);
+  expect(firstHidden).toBeGreaterThanOrEqual(0);
+  expect(shown.slice(firstHidden)).toEqual(shown.slice(firstHidden).map(() => false));
+});
+
+test("높이 440px 아래에서 펼친 보유 요약은 연동 종목이 바뀌어도 펼친 채로 남고 자금 팝오버는 요약이 접히면 닫힌다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario).holdings = [HOLDING];
+  await openOrderWindow(page, scenario, true);
+  const host = () => win(page).evaluate((order) => order.closest<HTMLElement>(".dock-window-host")!.style.cssText);
+  const setHostHeight = (height: string) => win(page).evaluate((order, h) => {
+    const box = order.closest<HTMLElement>(".dock-window-host")!;
+    box.style.flex = h === "" ? "" : "none";
+    box.style.height = h;
+  }, height);
+  const summary = page.getByTestId("order-summary");
+  const toggle = page.getByTestId("order-summary-toggle");
+
+  await setHostHeight("600px");
+  await expect(summary).toBeVisible();
+  await page.getByTestId("summary-buyable").click();
+  await expect(page.getByTestId("funds-panel")).toBeVisible();
+  await setHostHeight("400px");
+  await expect(summary).toBeHidden();
+  await expect(page.getByTestId("funds-panel")).toHaveCount(0);
+
+  await toggle.click();
+  await expect(summary).toBeVisible();
+  await cell(page, 2).click();
+  await expect(win(page)).toHaveAttribute("data-symbol", "000660");
+  expect(await host()).toContain("height: 400px");
+  await expect(summary).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await setHostHeight("");
+});
+
+
+test("높이 440px 아래 호가주문 창은 빈 상태 줄과 보유 요약을 접고 펼침 단추로 요약을 다시 보이며 주문 결과가 오면 상태 줄이 돌아온다", async ({ page, scenario }) => {
+  const api = await openNarrowest(page, scenario, { rate: true });
+  const frame = page.locator('[data-canvas-window="order"]');
+  const summary = page.getByTestId("order-summary");
+  const toggle = page.getByTestId("order-summary-toggle");
+  const slotHeight = () => page.getByTestId("order-status-slot").evaluate((slot) => Math.round(slot.getBoundingClientRect().height));
+  await expect(summary).toBeVisible();
+  await expect(toggle).toBeHidden();
+  expect(await slotHeight()).toBe(24);
+
+  await frame.evaluate((element) => { (element as HTMLElement).style.height = "394px"; });
+  await expect(summary).toBeHidden();
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect.poll(slotHeight).toBe(0);
+  expect(await cutTexts(win(page))).toEqual([]);
+
+  await toggle.click();
+  await expect(summary).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(toggle).toHaveAccessibleName("보유 요약 접기");
+  await toggle.click();
+  await expect(summary).toBeHidden();
+
+  await cellAt(page, "sell", 70_100).dblclick();
+  await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
+  await expect(page.getByTestId("order-status")).toBeVisible();
+  expect(await slotHeight()).toBe(24);
 });
 
 test("등락률을 끈 10호가 창을 최소 폭 232px로 줄여도 잔량·체결·총잔량 글자가 잘리지 않는다", async ({ page, scenario }) => {
@@ -387,7 +542,7 @@ test("등락률을 끈 10호가 창을 최소 폭 232px로 줄여도 잔량·체
   expect(await cutTexts(book)).toEqual([]);
 });
 
-test("초촘촘 호가주문 창은 340×394와 등락률 숨김 292×394까지 줄어들고 좁은 폭에서도 정보 카드·체결강도와 프리셋이 잘리지 않는다", async ({ page, scenario }) => {
+test("호가주문 창은 호가 간격·등락률 설정과 무관하게 280×394까지 줄어들고 300px 아래에서는 정보 카드를 숨기며 체결강도와 프리셋이 잘리지 않는다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario, [openOrder("0000001", "buy", 69_900, 10)]);
   api.holdings = [HOLDING];
@@ -418,25 +573,29 @@ test("초촘촘 호가주문 창은 340×394와 등락률 숨김 292×394까지 
     const box = (await orderFrame.boundingBox())!;
     return { w: Math.round(box.width), h: Math.round(box.height) };
   };
-  await expect.poll(frameSize).toEqual({ w: 420, h: 554 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 394 });
 
   await openSettings(page);
   await pickLadderSpacing(page.getByTestId("order-settings"), "ultra");
   await page.keyboard.press("Escape");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "ultra");
-  await expect.poll(frameSize).toEqual({ w: 340, h: 394 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 394 });
 
   const assertCompactLayout = async (label: string) => {
     const ladderBox = (await page.getByTestId("price-ladder").boundingBox())!;
     const priceBox = (await ladderRows(page).first().locator(".mw-px").boundingBox())!;
     const card = infoCard(page);
     const strength = page.getByTestId("ladder-strength");
-    await expect(card, label).toBeVisible();
     await expect(strength, label).toBeVisible();
-    const cardBox = (await card.boundingBox())!;
+    if ((await win(page).boundingBox())!.width < 300) {
+      await expect(card, label).toBeHidden();
+    } else {
+      await expect(card, label).toBeVisible();
+      const cardBox = (await card.boundingBox())!;
+      expect(cardBox.x, label).toBeGreaterThanOrEqual(priceBox.x + priceBox.width - 1);
+      expect(cardBox.x + cardBox.width, label).toBeLessThanOrEqual(ladderBox.x + ladderBox.width + 1);
+    }
     const strengthBox = (await strength.boundingBox())!;
-    expect(cardBox.x, label).toBeGreaterThanOrEqual(priceBox.x + priceBox.width - 1);
-    expect(cardBox.x + cardBox.width, label).toBeLessThanOrEqual(ladderBox.x + ladderBox.width + 1);
     expect(strengthBox.x + strengthBox.width, label).toBeLessThanOrEqual(priceBox.x + 1);
     expect(strengthBox.x, label).toBeGreaterThanOrEqual(ladderBox.x - 1);
 
@@ -460,7 +619,7 @@ test("초촘촘 호가주문 창은 340×394와 등락률 숨김 292×394까지 
     expect(presetFit, label).toEqual({ noHorizontalOverflow: true, count: 4, inside: true });
   };
 
-  await assertCompactLayout("ultra 340px rate on");
+  await assertCompactLayout("ultra 280px rate on");
 
   const cycle = page.locator(".od-preset-cycle");
   await expect(cycle).toBeVisible();
@@ -475,13 +634,13 @@ test("초촘촘 호가주문 창은 340×394와 등락률 숨김 292×394까지 
   await openSettings(page);
   await page.getByRole("checkbox", { name: "등락률 표시" }).uncheck();
   await page.keyboard.press("Escape");
-  await expect.poll(frameSize).toEqual({ w: 292, h: 394 });
-  await assertCompactLayout("ultra 292px rate off");
+  await expect.poll(frameSize).toEqual({ w: 280, h: 394 });
+  await assertCompactLayout("ultra 280px rate off");
 
   await openSettings(page);
   await page.getByRole("checkbox", { name: "등락률 표시" }).check();
   await page.keyboard.press("Escape");
-  await expect.poll(frameSize).toEqual({ w: 340, h: 394 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 394 });
   await orderFrame.evaluate((element) => { element.style.width = "420px"; });
   await expect.poll(async () => Math.round((await orderFrame.boundingBox())!.width)).toBe(420);
   await assertCompactLayout("ultra 420px rate on");
@@ -681,7 +840,7 @@ test("주문 입력은 한 줄로 사다리 위에, 총잔량 띠와 그 위 접
   ordersOn(scenario);
   tradingApi(scenario);
   await openOrderWindow(page, scenario);
-  await win(page).evaluate((element) => { element.style.flex = "none"; element.style.width = "421px"; });
+  await win(page).evaluate((element) => { element.style.width = "421px"; });
   const ladder = page.getByTestId("order-ladder");
   const ladderTop = await topOf(ladder);
   const ladderBottom = ladderTop + (await ladder.boundingBox())!.height;
@@ -708,7 +867,7 @@ test("기본 프리셋은 같은 줄에 100만·500만·1000만·5000만이다",
   ordersOn(scenario);
   tradingApi(scenario);
   await openOrderWindow(page, scenario);
-  await win(page).evaluate((element) => { element.style.flex = "none"; element.style.width = "421px"; });
+  await win(page).evaluate((element) => { element.style.width = "421px"; });
   const presets = page.getByRole("group", { name: "금액 프리셋" }).getByRole("button");
   await expect(presets).toHaveText(["100만", "500만", "1,000만", "5,000만"]);
   const input = Math.round(await topOf(page.getByRole("textbox", { name: "수량" })));
@@ -719,7 +878,7 @@ test("금액 프리셋 4개는 모두 5,000만이 들어가는 최소 48px이고
   ordersOn(scenario);
   tradingApi(scenario);
   await openOrderWindow(page, scenario);
-  await win(page).evaluate((element) => { element.style.flex = "none"; element.style.width = "421px"; });
+  await win(page).evaluate((element) => { element.style.width = "421px"; });
   const row = page.getByTestId("order-quantity-row");
   const presets = row.getByRole("group", { name: "금액 프리셋" }).getByRole("button");
   const sizes = () => presets.evaluateAll((buttons) => buttons.map((button) => { const box = button.getBoundingClientRect(); return { width: Math.round(box.width * 2) / 2, height: Math.round(box.height), cut: button.scrollWidth > button.clientWidth }; }));
@@ -768,7 +927,7 @@ test("폭 420px에서 6·7자리 수량이 잘리지 않고 창이 넓으면 수
   tradingApi(scenario);
   await openOrderWindow(page, scenario);
   const field = quantityField(page);
-  await win(page).evaluate((element) => { element.style.flex = "none"; element.style.width = "420px"; });
+  await win(page).evaluate((element) => { element.style.width = "420px"; });
   const width = (await field.boundingBox())!.width;
   expect(width).toBeGreaterThanOrEqual(60);
   expect(width).toBeLessThanOrEqual(84);
@@ -924,7 +1083,7 @@ test("470px 호가주문창에서 수량은 쉼표 숫자 그대로 끝까지 �
   ordersOn(scenario);
   tradingApi(scenario);
   await openOrderWindow(page, scenario);
-  await win(page).evaluate((element) => { element.style.flex = "none"; element.style.width = "470px"; });
+  await win(page).evaluate((element) => { element.style.width = "470px"; });
   OVERLAP_TRADES.forEach(([price, qty], index) => lastTrade(scenario, price, index + 1, qty));
   await expect(page.getByTestId("ladder-trade")).toHaveCount(OVERLAP_TRADES.length);
   const parts = await readTradeParts(page);
@@ -950,7 +1109,7 @@ test("421px 호가주문창에서는 체결 상자가 가격을 빼고 수량만
   ordersOn(scenario);
   tradingApi(scenario);
   await openOrderWindow(page, scenario);
-  await win(page).evaluate((element) => { element.style.flex = "none"; element.style.width = "421px"; });
+  await win(page).evaluate((element) => { element.style.width = "421px"; });
   OVERLAP_TRADES.forEach(([price, qty], index) => lastTrade(scenario, price, index + 1, qty));
   await expect(page.getByTestId("ladder-trade")).toHaveCount(OVERLAP_TRADES.length);
   await expect(page.locator(".mw-trade-price").first()).toBeHidden();
@@ -998,7 +1157,7 @@ test("체결 상자 아래 10행에서도 매도 주문 칸 더블클릭은 주�
   ordersOn(scenario);
   const api = tradingApi(scenario);
   await openOrderWindow(page, scenario);
-  await win(page).evaluate((element) => { element.style.flex = "none"; element.style.width = "421px"; });
+  await win(page).evaluate((element) => { element.style.width = "421px"; });
   lastTrade(scenario, 70_000, 1, 3);
   await expect(page.getByTestId("ladder-trade")).toHaveCount(1);
   const lowest = ladderRows(page).nth(19).locator('[data-order-cell][data-side="sell"]');
@@ -1012,7 +1171,7 @@ test("호가주문창이 넓으면 가격과 수량이 겹치지 않고 둘 다 
   ordersOn(scenario);
   tradingApi(scenario);
   await openOrderWindow(page, scenario);
-  await win(page).evaluate((element) => { element.style.flex = "none"; element.style.width = "900px"; });
+  await win(page).evaluate((element) => { element.style.width = "900px"; });
   lastTrade(scenario, 70_000, 1, 999_999);
   lastTrade(scenario, 70_100, 2, 12_345);
   await expect(page.getByTestId("ladder-trade")).toHaveCount(2);

@@ -32,7 +32,6 @@ const centerY = (box: Box): number => box.y + box.height / 2;
 const sizeWindow = (page: Page, width: number): Promise<void> =>
   win(page).evaluate((element, size) => {
     const window = element as HTMLElement;
-    window.style.flex = "none";
     window.style.width = `${size}px`;
   }, width);
 

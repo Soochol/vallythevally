@@ -29,13 +29,14 @@ export function AccountLabel({ choice, maskAccount, onPick }: Props) {
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const number = useAccountNumberText(choice, maskAccount);
-  if (!canPick(choice.accounts)) return <span className="od-account-label" data-testid="account-label" title={number.failure}>{number.text}</span>;
+  if (!canPick(choice.accounts)) return <span className="od-account-label" data-testid="account-label" title={number.failure ?? number.text}>{number.text}</span>;
   const alias = selectedKeyAlias(choice);
+  const labelText = alias === null ? number.text : `${alias} · ${number.text}`;
   const window = listWindowOf(opener.current);
   return (
     <>
-      <button type="button" ref={opener} className="od-account-label od-account-pick" data-testid="account-label" title={number.failure} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((was) => !was)}>
-        <span className="od-account-text">{alias === null ? number.text : `${alias} · ${number.text}`}</span>
+      <button type="button" ref={opener} className="od-account-label od-account-pick" data-testid="account-label" title={number.failure ?? labelText} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((was) => !was)}>
+        <span className="od-account-text">{labelText}</span>
         <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
       </button>
       {open && (
