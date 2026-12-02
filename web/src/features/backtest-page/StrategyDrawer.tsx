@@ -32,6 +32,7 @@ export function StrategyDrawer({ source, result, onOpen, onPin, onRunning, saver
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [armed, setArmed] = useState<string | null>(null);
+  const [pinning, setPinning] = useState(false);
   const remember = (next: Opened | null) => {
     setOpened(next);
     writeOpened(next);
@@ -58,6 +59,9 @@ export function StrategyDrawer({ source, result, onOpen, onPin, onRunning, saver
   };
   useEffect(() => {
     saver.current = () => void save();
+    return () => {
+      saver.current = null;
+    };
   });
   const toggleList = () => {
     const next = !listing;
@@ -87,7 +91,9 @@ export function StrategyDrawer({ source, result, onOpen, onPin, onRunning, saver
     }
   };
   const pin = async (summary: StrategySummary) => {
+    if (pinning) return;
     setNote({ tone: "ok", text: `「${summary.name}」을 돌려 A로 고정하는 중…` });
+    setPinning(true);
     onRunning(true);
     try {
       const strategy = await fetchStrategy(summary.id);
@@ -101,6 +107,7 @@ export function StrategyDrawer({ source, result, onOpen, onPin, onRunning, saver
     } catch (error: unknown) {
       setNote({ tone: "error", text: reasonOf(error, "A로 고정하지 못했습니다") });
     } finally {
+      setPinning(false);
       onRunning(false);
     }
   };
@@ -157,7 +164,7 @@ export function StrategyDrawer({ source, result, onOpen, onPin, onRunning, saver
                     <button type="button" className="bt-tool" onClick={() => void open(summary.id)} aria-label={`${summary.name} 열기`}>
                       열기
                     </button>
-                    <button type="button" className="bt-tool" disabled={!summary.compiles} onClick={() => void pin(summary)} aria-label={`${summary.name} A로 고정`}>
+                    <button type="button" className="bt-tool" disabled={!summary.compiles || pinning} onClick={() => void pin(summary)} aria-label={`${summary.name} A로 고정`}>
                       A
                     </button>
                     <button type="button" className="bt-tool" onClick={() => void duplicate(summary.id)} aria-label={`${summary.name} 복제`}>

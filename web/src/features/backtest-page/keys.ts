@@ -47,5 +47,5 @@ export function keyAction(press: KeyPress, typing: boolean): KeyAction | null {
 }
 
 export function keysBlocked(event: KeyboardEvent): boolean {
-  return event.defaultPrevented || event.isComposing || hasBlockingLayer() || document.querySelector("[role=dialog], [popover]:popover-open") !== null;
+  return event.defaultPrevented || event.isComposing || hasBlockingLayer() || document.querySelector("[role=dialog], [role=alertdialog]") !== null;
 }

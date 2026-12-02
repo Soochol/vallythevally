@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type UIEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject, type UIEvent } from "react";
 import type { BacktestTrade } from "../../api/generated/BacktestTrade";
 import type { BacktestDiagnostic } from "../../api/generated/BacktestDiagnostic";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
@@ -276,22 +276,6 @@ function PeriodButtons({ located, current, onSet }: { located: Located | null; c
   );
 }
 
-function FormatButton({ service, source, onFormat }: { service: LanguageService | null; source: string; onFormat: (text: string) => void }) {
-  return (
-    <button
-      type="button"
-      className="bt-tool"
-      disabled={!service}
-      onClick={() => {
-        const formatted = service?.format(source);
-        if (formatted?.ok && formatted.text !== source) onFormat(formatted.text);
-      }}
-    >
-      서식 맞추기
-    </button>
-  );
-}
-
 function Kpis({ result }: { result: BacktestResult }) {
   const items = kpis(result.metrics);
   return (
@@ -495,6 +479,7 @@ export function BacktestPage() {
   const [dialog, setDialog] = useState<"templates" | "trust" | "keys" | null>(null);
   const [drawerRunning, setDrawerRunning] = useState(false);
   const saver = useRef<(() => void) | null>(null);
+  const tradeStepper = useRef<((by: 1 | -1) => void) | null>(null);
   const goGuide = (step: number) => {
     setGuideStep(step);
     if (GUIDE_STEPS[step]?.target === "code") {
@@ -521,8 +506,10 @@ export function BacktestPage() {
     onKey.current = (event) => {
       if (keysBlocked(event)) return;
       const action = keyAction(event, isTypingTarget(event.target));
-      if (!action || action.kind === "trade") return;
-      if (action.kind === "mode" && (shell.current?.clientWidth ?? 0) < WIDE_MIN) return;
+      if (!action) return;
+      const wide = (shell.current?.clientWidth ?? 0) >= WIDE_MIN;
+      if (action.kind === "mode" && !wide) return;
+      if (action.kind === "trade" && (resultTab !== "trades" || !(wide || view === "result") || !tradeStepper.current)) return;
       event.preventDefault();
       switch (action.kind) {
         case "run":
@@ -543,6 +530,8 @@ export function BacktestPage() {
           return pin();
         case "save":
           return saver.current?.();
+        case "trade":
+          return tradeStepper.current?.(action.by);
         case "keys":
           return setDialog("keys");
       }
@@ -608,7 +597,9 @@ export function BacktestPage() {
               <div className="bt-editor-foot">
                 <div className="bt-editor-tabs">
                   <TabBar label="편집기 아래" idPrefix="bt-editor" tabs={editorTabs} active={editorTab} onPick={setEditorTab} />
-                  <FormatButton service={service} source={source} onFormat={replace} />
+                  <button type="button" className="bt-tool" disabled={!service} onClick={format}>
+                    서식 맞추기
+                  </button>
                 </div>
                 <TabPanel idPrefix="bt-editor" id="readback" active={editorTab === "readback"}>
                   <ReadBack analysis={analysis} />
@@ -660,7 +651,7 @@ export function BacktestPage() {
                     )}
                   </TabPanel>
                   <TabPanel idPrefix="bt-result" id="trades" active={resultTab === "trades"} className="bt-trades-split">
-                    {result ? <TradesTab result={result} minute={minute} source={run.resultSource} selected={selected} onSelect={select} month={monthOf(focus)} onClearMonth={() => setFocus(ALL)} keysLive={() => resultTab === "trades" && (view === "result" || (shell.current?.clientWidth ?? 0) >= WIDE_MIN)} /> : <Waiting minute={minute} />}
+                    {result ? <TradesTab result={result} minute={minute} source={run.resultSource} selected={selected} onSelect={select} month={monthOf(focus)} onClearMonth={() => setFocus(ALL)} stepper={tradeStepper} /> : <Waiting minute={minute} />}
                   </TabPanel>
                   <TabPanel idPrefix="bt-result" id="analysis" active={resultTab === "analysis"}>
                     {result ? <MetricSheet metrics={result.metrics} benchmark={result.benchmark} /> : <Waiting minute={minute} />}
@@ -703,7 +694,7 @@ export function BacktestPage() {
       </div>
       {dialog === "templates" && (
         <TemplateGallery
-          busy={drawerRunning || (!minute && (run.phase === "running" || (run.phase === "done" && run.resultSource !== source) || run.phase === "idle"))}
+          busy={drawerRunning || (!minute && server.pending)}
           generation={minute ? null : (run.result?.generation ?? null)}
           onPick={(template) => {
             replace(template.source);
@@ -734,7 +725,7 @@ function Waiting({ minute }: { minute: boolean }) {
   return <p className="bt-muted">{minute ? "분봉 전략은 자료 탭에서 분봉을 받으면 돌아갑니다." : "결과가 나오면 여기에 보입니다."}</p>;
 }
 
-function TradesTab({ result, minute, source, selected, onSelect, month, onClearMonth, keysLive }: { result: BacktestResult; minute: boolean; source: string | null; selected: BacktestTrade | null; onSelect: (trade: BacktestTrade) => void; month: string | null; onClearMonth: () => void; keysLive: () => boolean }) {
+function TradesTab({ result, minute, source, selected, onSelect, month, onClearMonth, stepper }: { result: BacktestResult; minute: boolean; source: string | null; selected: BacktestTrade | null; onSelect: (trade: BacktestTrade) => void; month: string | null; onClearMonth: () => void; stepper: RefObject<((by: 1 | -1) => void) | null> }) {
   const noParams = useMemo(() => [], []);
   const [view, setView] = useState<TradeView>(DEFAULT_VIEW);
   const counts = useMemo(() => reasonCounts(result.trades.filter((t) => inMonth(t, month))), [result.trades, month]);
@@ -743,7 +734,7 @@ function TradesTab({ result, minute, source, selected, onSelect, month, onClearM
   const shown = selected && listed.some((t) => tradeKey(t) === tradeKey(selected)) ? selected : null;
   return (
     <>
-      <TradesTable result={result} listed={listed} counts={counts} view={view} onView={setView} selected={shown} onSelect={onSelect} month={month} onClearMonth={onClearMonth} keysLive={keysLive} />
+      <TradesTable result={result} listed={listed} counts={counts} view={view} onView={setView} selected={shown} onSelect={onSelect} month={month} onClearMonth={onClearMonth} stepper={stepper} />
       {!minute && (shown && source !== null ? <TracePanel source={source} params={noParams} trade={shown} trades={result.trades} /> : <p className="bt-muted bt-trace-empty">거래 줄을 고르면 이 자리에 타점 차트가 나옵니다.</p>)}
     </>
   );

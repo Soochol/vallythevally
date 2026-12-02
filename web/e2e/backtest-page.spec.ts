@@ -1258,3 +1258,31 @@ test("분석 모드를 기억한 채 처음 안내가 뜨면 작성 모드로 �
   await expect(page.locator(".bt-bench")).toHaveAttribute("data-mode", "write");
   await expect(code(page)).toBeVisible();
 });
+
+test("풍선 도움말이 떠 있어도 Ctrl+S로 저장하고 브라우저 저장 창을 띄우지 않는다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  const { puts } = serveStrategies(scenario);
+  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
+  await page.goto("/backtest");
+  await expect(page.getByRole("img", { name: "수익곡선" })).toBeVisible();
+  await page.getByRole("button", { name: /^신뢰도/ }).hover();
+  await expect(page.locator("[popover]:popover-open")).not.toHaveCount(0);
+  await page.keyboard.press("Control+KeyS");
+  await expect.poll(() => puts.length).toBe(1);
+});
+
+test("오류를 고친 직후 갤러리를 열어도 고친 코드의 계산이 끝난 뒤에 미리 돌린다", async ({ page, scenario }) => {
+  const seen = serveBacktest(scenario);
+  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
+  await page.goto("/backtest");
+  await expect(page.getByRole("img", { name: "수익곡선" })).toBeVisible();
+  const good = await code(page).inputValue();
+  await code(page).fill(`import os\n${good}`);
+  await expect.poll(() => seen.at(-1)).toContain("import os");
+  await expect(editorTab(page, "오류 1")).toBeVisible();
+  const runs = seen.length;
+  await code(page).fill(`${good}fixed = 1\n`);
+  await page.getByRole("button", { name: "템플릿", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "템플릿" }).locator(".bt-template-spark")).toHaveCount(10);
+  expect(seen[runs]).toContain("fixed = 1");
+});

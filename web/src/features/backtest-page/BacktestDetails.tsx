@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { fetchBacktestTrace } from "../../api/backtest";
 import type { BacktestParamValue } from "../../api/generated/BacktestParamValue";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
@@ -7,8 +7,6 @@ import type { BacktestTrade } from "../../api/generated/BacktestTrade";
 import { ApiRequestError } from "../../api/http";
 import { useLinkSymbol, useSendSymbol } from "../pages/sendSymbol";
 import { direction } from "./compare";
-import { isTypingTarget } from "../../lib/typingTarget";
-import { keyAction, keysBlocked } from "./keys";
 import { pageOf, reasonText, sortedBy, tradeKey, type ReasonCount, type SortKey, type TradeView } from "./trades";
 import { TraceChart } from "./TraceChart";
 
@@ -37,10 +35,10 @@ interface TradesTableProps {
   onSelect: (trade: BacktestTrade) => void;
   month: string | null;
   onClearMonth: () => void;
-  keysLive: () => boolean;
+  stepper: RefObject<((by: 1 | -1) => void) | null>;
 }
 
-export function TradesTable({ result, listed, counts, view, onView, selected, onSelect, month, onClearMonth, keysLive }: TradesTableProps) {
+export function TradesTable({ result, listed, counts, view, onView, selected, onSelect, month, onClearMonth, stepper }: TradesTableProps) {
   const [page, setPage] = useState(0);
   const [pagedFor, setPagedFor] = useState(listed);
   if (pagedFor !== listed) {
@@ -64,21 +62,12 @@ export function TradesTable({ result, listed, counts, view, onView, selected, on
     onSelect(next);
     requestAnimationFrame(() => body.current?.querySelector<HTMLElement>('tr[aria-selected="true"]')?.focus());
   };
-  const onTradeKey = useRef<(event: KeyboardEvent) => void>(() => undefined);
   useEffect(() => {
-    onTradeKey.current = (event) => {
-      if (keysBlocked(event) || !keysLive()) return;
-      const action = keyAction(event, isTypingTarget(event.target));
-      if (action?.kind !== "trade") return;
-      event.preventDefault();
-      move(selectedKey === null ? -1 : listed.findIndex((row) => tradeKey(row) === selectedKey), action.by);
+    stepper.current = (by) => move(selectedKey === null ? -1 : listed.findIndex((row) => tradeKey(row) === selectedKey), by);
+    return () => {
+      stepper.current = null;
     };
   });
-  useEffect(() => {
-    const listen = (event: KeyboardEvent) => onTradeKey.current(event);
-    window.addEventListener("keydown", listen, true);
-    return () => window.removeEventListener("keydown", listen, true);
-  }, []);
   if (result.trades.length === 0) return <p className="bt-muted">거래가 없습니다.</p>;
   const loaded = result.tradeCount > result.trades.length ? `불러온 최근 ${result.trades.length.toLocaleString("ko-KR")}건 가운데 ` : "";
   return (

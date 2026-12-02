@@ -26,8 +26,17 @@ const freshFor = (id: string, generation: number | null) => {
   return preview !== undefined && (generation === null || preview.generation >= generation) ? preview : undefined;
 };
 
+const NOTHING: ReadonlySet<string> = new Set();
+
 function usePreviews(busy: boolean, generation: number | null): ReadonlySet<string> {
-  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
+  const [wasBusy, setWasBusy] = useState(busy);
+  const [epoch, setEpoch] = useState(0);
+  if (wasBusy !== busy) {
+    setWasBusy(busy);
+    setEpoch((n) => n + 1);
+  }
+  const round = `${epoch}|${generation}`;
+  const [failed, setFailed] = useState<{ round: string; ids: ReadonlySet<string> }>({ round, ids: NOTHING });
   const [, setTick] = useState(0);
   useEffect(() => {
     if (busy) return;
@@ -43,13 +52,13 @@ function usePreviews(busy: boolean, generation: number | null): ReadonlySet<stri
           setTick((n) => n + 1);
         } catch {
           if (controller.signal.aborted) return;
-          setFailed((now) => new Set(now).add(template.id));
+          setFailed((now) => ({ round, ids: new Set(now.round === round ? now.ids : NOTHING).add(template.id) }));
         }
       }
     })();
     return () => controller.abort();
-  }, [busy, generation]);
-  return failed;
+  }, [busy, generation, round]);
+  return failed.round === round ? failed.ids : NOTHING;
 }
 
 function Sparkline({ points }: { points: BacktestEquityPoint[] }) {
