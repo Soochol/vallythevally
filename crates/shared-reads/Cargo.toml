@@ -7,13 +7,13 @@ publish.workspace = true
 [dependencies]
 axum = "0.8"
 contract = { path = "../contract" }
+domain = { path = "../domain" }
 server = { path = "../server", default-features = false }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
 serde_json = "1"
 tracing = "0.1"
 
 [dev-dependencies]
-domain = { path = "../domain" }
 duckdb = { version = "~1.20000.1", default-features = false }
 futures = "0.3"
 tempfile = "3"

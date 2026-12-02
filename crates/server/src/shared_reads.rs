@@ -362,6 +362,10 @@ impl MarketReads {
         MarketReads { operator: OperatorReads { trade_tapes: std::sync::Mutex::new(HashMap::new()), source, rest, overview, partial_quotes, bars, quotes, themes: crate::kiwoom_themes::ThemeCache::default(), shared, symbols, clock } }
     }
 
+    pub async fn quotes(&self, query: &HashMap<String, String>) -> Result<Vec<crate::api::Quote>, ApiFailure> {
+        self.operator.quotes(query).await
+    }
+
     pub fn bars(&self) -> std::sync::Arc<BarService> {
         self.operator.bars.clone()
     }

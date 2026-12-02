@@ -44,6 +44,17 @@ async fn run() -> Result<(), String> {
             Some(reads)
         }
     };
+    if let (Some(url), Some(token), Some(reads)) = (settings.gateway_internal_url.clone(), settings.config.internal_token.as_ref(), reads.clone()) {
+        let scheduler = api::accumulate::AccumulateScheduler {
+            store: store.clone(),
+            market: Arc::new(api::accumulate::ReadsMarket(reads)),
+            gateway: Arc::new(api::accumulate::HttpGateway::new(url, token.expose().to_owned())),
+            clock: Arc::new(SystemClock),
+            cells: settings.config.cells,
+        };
+        api::accumulate::spawn(Arc::new(scheduler));
+        tracing::info!("모으기 예약 실행을 켰다");
+    }
     let app = api::router_with_reads(settings.config.clone(), store, signer, Arc::new(SystemClock), reads);
     let listener = tokio::net::TcpListener::bind(settings.bind).await.map_err(|error| format!("{}에 묶지 못했다: {error}", settings.bind))?;
     tracing::info!(bind = %settings.bind, "api 시작");

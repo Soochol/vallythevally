@@ -1,7 +1,8 @@
-use super::{audit_page_of, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_IDLE_SECONDS, SESSION_ABSOLUTE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use super::{StoredLease, audit_page_of, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_IDLE_SECONDS, SESSION_ABSOLUTE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide};
 use crate::secrets::{Secret, random_bytes, sha256};
+use contract::accumulate::AccumulateRunRecord;
 use contract::audit::{AuditEntry, AuditEvent, AuditHash, AuditPage, AuditRecord};
 use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::documents::{ACCOUNT_DOCUMENT_BYTES, MAX_ACCOUNT_DOCUMENTS, DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
@@ -269,6 +270,77 @@ impl PgStore {
             .fetch_optional(&self.pool)
             .await?;
         Ok(stored.and_then(|bytes| DevicePublicKey::parse(&bytes)))
+    }
+
+    pub async fn put_lease(&self, account: AccountId, lease: StoredLease) -> Result<(), sqlx::Error> {
+        sqlx::query("INSERT INTO accumulate_leases (account_id, device_key, envelope, expires_at_ms, granted_at_ms) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (account_id) DO UPDATE SET device_key = EXCLUDED.device_key, envelope = EXCLUDED.envelope, expires_at_ms = EXCLUDED.expires_at_ms, granted_at_ms = EXCLUDED.granted_at_ms")
+            .bind(account.as_bytes().as_slice())
+            .bind(lease.device_key.as_bytes().as_slice())
+            .bind(&lease.envelope)
+            .bind(lease.expires_at_ms)
+            .bind(lease.granted_at_ms)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn lease(&self, account: AccountId) -> Result<Option<StoredLease>, sqlx::Error> {
+        let row = sqlx::query("SELECT device_key, envelope, expires_at_ms, granted_at_ms FROM accumulate_leases WHERE account_id = $1").bind(account.as_bytes().as_slice()).fetch_optional(&self.pool).await?;
+        Ok(row.and_then(|row| {
+            let device_key: Vec<u8> = row.get("device_key");
+            Some(StoredLease { device_key: DeviceKeyFingerprint::from_bytes(device_key.try_into().ok()?), envelope: row.get("envelope"), expires_at_ms: row.get("expires_at_ms"), granted_at_ms: row.get("granted_at_ms") })
+        }))
+    }
+
+    pub async fn delete_lease(&self, account: AccountId) -> Result<bool, sqlx::Error> {
+        Ok(sqlx::query("DELETE FROM accumulate_leases WHERE account_id = $1").bind(account.as_bytes().as_slice()).execute(&self.pool).await?.rows_affected() == 1)
+    }
+
+    pub async fn record_accumulate_run(&self, account: AccountId, record: AccumulateRunRecord) -> Result<bool, sqlx::Error> {
+        let reply = serde_json::to_value(&record.reply).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+        let inserted = sqlx::query("INSERT INTO accumulate_runs (account_id, rule_id, run_date, at_ms, reply) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING")
+            .bind(account.as_bytes().as_slice())
+            .bind(record.rule_id.as_str())
+            .bind(&record.run_date)
+            .bind(record.at_ms)
+            .bind(reply)
+            .execute(&self.pool)
+            .await?
+            .rows_affected();
+        Ok(inserted == 1)
+    }
+
+    pub async fn accumulate_run_recorded(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<bool, sqlx::Error> {
+        let found: Option<i64> = sqlx::query_scalar("SELECT at_ms FROM accumulate_runs WHERE account_id = $1 AND rule_id = $2 AND run_date = $3").bind(account.as_bytes().as_slice()).bind(rule_id).bind(run_date).fetch_optional(&self.pool).await?;
+        Ok(found.is_some())
+    }
+
+    pub async fn accumulate_runs(&self, account: AccountId, limit: usize) -> Result<Vec<AccumulateRunRecord>, sqlx::Error> {
+        let rows = sqlx::query("SELECT rule_id, run_date, at_ms, reply FROM accumulate_runs WHERE account_id = $1 ORDER BY at_ms DESC, rule_id DESC LIMIT $2")
+            .bind(account.as_bytes().as_slice())
+            .bind(i64::try_from(limit).unwrap_or(i64::MAX))
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows
+            .iter()
+            .filter_map(|row| {
+                let rule_id: String = row.get("rule_id");
+                let reply: serde_json::Value = row.get("reply");
+                Some(AccumulateRunRecord { rule_id: contract::accumulate::AccumulateRuleId::parse(&rule_id).ok()?, run_date: row.get("run_date"), at_ms: row.get("at_ms"), reply: serde_json::from_value(reply).ok()? })
+            })
+            .collect())
+    }
+
+    pub async fn documents_of_kind(&self, kind: DocumentKind) -> Result<Vec<(AccountId, StoredDocument)>, sqlx::Error> {
+        let query = format!("SELECT account_id, {DOCUMENT_COLUMNS} FROM documents WHERE kind = $1 AND NOT deleted ORDER BY account_id, id");
+        let rows = sqlx::query(sqlx::AssertSqlSafe(query)).bind(kind.wire_name()).fetch_all(&self.pool).await?;
+        Ok(rows
+            .iter()
+            .filter_map(|row| {
+                let owner: Vec<u8> = row.get("account_id");
+                Some((AccountId::from_bytes(owner.try_into().ok()?), loaded(row)?.stored()))
+            })
+            .collect())
     }
 
     pub async fn advance_ticket_mark(&self, session: &str, signed_at_ms: i64) -> Result<bool, sqlx::Error> {

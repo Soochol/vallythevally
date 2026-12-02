@@ -224,6 +224,8 @@ pub struct AccumulatePlan {
 #[ts(export, export_to = "contract/")]
 pub enum AccumulateSkip {
     NoLease,
+    NoQuote,
+    Missed,
     OrderSwitchOff,
     RuleExpired,
     BadRule,
@@ -295,4 +297,36 @@ pub enum AccumulateRunReply {
     Accepted { order_no: OrderNo, duplicate: bool },
     Skipped { reason: AccumulateSkip },
     Refused { error: GatewayError },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "contract/")]
+pub struct AccumulateLeaseGrant {
+    pub envelope: String,
+    #[ts(type = "number")]
+    pub expires_at_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct AccumulateLeaseView {
+    #[ts(type = "number")]
+    pub expires_at_ms: i64,
+    #[ts(type = "string")]
+    pub device_key: DeviceKeyFingerprint,
+    #[ts(type = "number")]
+    pub granted_at_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct AccumulateRunRecord {
+    pub rule_id: AccumulateRuleId,
+    pub run_date: String,
+    #[ts(type = "number")]
+    pub at_ms: i64,
+    pub reply: AccumulateRunReply,
 }

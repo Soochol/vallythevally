@@ -77,6 +77,7 @@ pub fn router_with_reads(config: ApiConfig, store: Store, signer: TicketSigner, 
         .route("/internal/v1/audit", post(gateway_audit))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .merge(crate::documents::routes())
+        .merge(crate::accumulate::routes())
         .fallback(|| async { ApiError::not_found() })
         .method_not_allowed_fallback(|| async { ApiError::method_not_allowed() })
         .layer(axum::middleware::map_response(no_store))

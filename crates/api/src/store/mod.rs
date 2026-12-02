@@ -4,6 +4,7 @@ mod postgres;
 use crate::config::CellPlan;
 use crate::documents::{DocumentRow, Mutation};
 use crate::secrets::Secret;
+use contract::accumulate::AccumulateRunRecord;
 use contract::audit::{AuditEvent, AuditPage};
 use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::documents::{DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
@@ -51,6 +52,14 @@ pub struct SessionRecord {
     pub provider: LoginProvider,
     pub created_at: i64,
     pub device_key: Option<DevicePublicKey>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredLease {
+    pub device_key: DeviceKeyFingerprint,
+    pub envelope: String,
+    pub expires_at_ms: i64,
+    pub granted_at_ms: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -174,6 +183,34 @@ impl Store {
 
     pub async fn device_key(&self, account: AccountId, fingerprint: DeviceKeyFingerprint) -> Result<Option<DevicePublicKey>, sqlx::Error> {
         dispatch!(self.device_key(account, fingerprint))
+    }
+
+    pub async fn put_lease(&self, account: AccountId, lease: StoredLease) -> Result<(), sqlx::Error> {
+        dispatch!(self.put_lease(account, lease))
+    }
+
+    pub async fn lease(&self, account: AccountId) -> Result<Option<StoredLease>, sqlx::Error> {
+        dispatch!(self.lease(account))
+    }
+
+    pub async fn delete_lease(&self, account: AccountId) -> Result<bool, sqlx::Error> {
+        dispatch!(self.delete_lease(account))
+    }
+
+    pub async fn record_accumulate_run(&self, account: AccountId, record: AccumulateRunRecord) -> Result<bool, sqlx::Error> {
+        dispatch!(self.record_accumulate_run(account, record))
+    }
+
+    pub async fn accumulate_run_recorded(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<bool, sqlx::Error> {
+        dispatch!(self.accumulate_run_recorded(account, rule_id, run_date))
+    }
+
+    pub async fn accumulate_runs(&self, account: AccountId, limit: usize) -> Result<Vec<AccumulateRunRecord>, sqlx::Error> {
+        dispatch!(self.accumulate_runs(account, limit))
+    }
+
+    pub async fn documents_of_kind(&self, kind: DocumentKind) -> Result<Vec<(AccountId, StoredDocument)>, sqlx::Error> {
+        dispatch!(self.documents_of_kind(kind))
     }
 
     pub async fn advance_ticket_mark(&self, session: &str, signed_at_ms: i64) -> Result<bool, sqlx::Error> {

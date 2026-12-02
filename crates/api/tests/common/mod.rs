@@ -39,8 +39,8 @@ pub struct Harness {
     pub idp: FakeIdp,
     pub base: String,
     pub ticket_key: TicketPublicKey,
-    config: ApiConfig,
-    store: Store,
+    pub config: ApiConfig,
+    pub store: Store,
     pub store_url: Option<String>,
 }
 

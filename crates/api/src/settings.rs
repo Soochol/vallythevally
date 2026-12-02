@@ -17,6 +17,7 @@ pub struct Settings {
     pub config: ApiConfig,
     pub shared_reads: Option<shared_reads::ReadsConfig>,
     pub operator_kiwoom: Option<OperatorKiwoomKey>,
+    pub gateway_internal_url: Option<String>,
 }
 
 pub struct OperatorKiwoomKey {
@@ -149,6 +150,13 @@ impl Settings {
             }
         };
         let operator_kiwoom = optional_pair("TIKK_API_KIWOOM_APP_KEY", "TIKK_API_KIWOOM_APP_SECRET")?.map(|(app_key, app_secret)| OperatorKiwoomKey { app_key: Secret::new(app_key), app_secret });
-        Ok(Self { bind, store, ticket_seed, config, shared_reads, operator_kiwoom })
+        let gateway_internal_url = get("TIKK_API_GATEWAY_INTERNAL_URL").cloned();
+        if gateway_internal_url.is_some() && (config.internal_token.is_none() || shared_reads.is_none()) {
+            return Err(ConfigError("TIKK_API_GATEWAY_INTERNAL_URL은 TIKK_API_INTERNAL_TOKEN·TIKK_API_SHARED_DIR와 함께 줍니다".into()));
+        }
+        if gateway_internal_url.as_deref().is_some_and(|url| !(url.starts_with("http://") || url.starts_with("https://"))) {
+            return Err(ConfigError("TIKK_API_GATEWAY_INTERNAL_URL은 http(s) 주소여야 합니다".into()));
+        }
+        Ok(Self { bind, store, ticket_seed, config, shared_reads, operator_kiwoom, gateway_internal_url })
     }
 }

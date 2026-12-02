@@ -235,6 +235,17 @@ impl Reads {
         self.sync_symbols();
     }
 
+    pub async fn latest_price(&self, symbol: &str) -> Option<u64> {
+        let query = HashMap::from([("symbols".to_owned(), symbol.to_owned())]);
+        let quotes = self.quotes.quotes(&query).await.ok()?;
+        let quote = quotes.into_iter().find(|quote| quote.symbol.0 == symbol)?;
+        (quote.price.is_finite() && quote.price >= 1.0).then(|| quote.price.round() as u64)
+    }
+
+    pub fn is_trading_day(&self, day: domain::KstDate) -> bool {
+        server::calendar::is_trading_day(&CollectorPaths::new(None, Some(self.shared_dir.clone())), day)
+    }
+
     pub async fn reload_etf(&self) {
         if let Some(etf) = &self.etf {
             etf.etf.read_folders(Some(&etf.folders.pdf_dir), Some(&etf.folders.shares_dir)).await;

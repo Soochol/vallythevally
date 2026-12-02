@@ -1,7 +1,8 @@
-use super::{audit_page_of, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use super::{StoredLease, audit_page_of, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide};
 use crate::secrets::{Secret, random_bytes, sha256};
+use contract::accumulate::AccumulateRunRecord;
 use contract::audit::{AuditEntry, AuditEvent, AuditHash, AuditPage, AuditRecord};
 use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::documents::{ACCOUNT_DOCUMENT_BYTES, MAX_ACCOUNT_DOCUMENTS, DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
@@ -51,6 +52,8 @@ struct Tables {
     documents: HashMap<(AccountId, DocumentKind, String), DocumentRecord>,
     audit: HashMap<AccountId, Vec<AuditRecord>>,
     device_keys: HashMap<(AccountId, DeviceKeyFingerprint), DevicePublicKey>,
+    leases: HashMap<AccountId, StoredLease>,
+    runs: HashMap<(AccountId, String, String), AccumulateRunRecord>,
 }
 
 #[derive(Clone)]
@@ -165,6 +168,58 @@ impl MemoryStore {
         self.tables().device_keys.get(&(account, fingerprint)).copied()
     }
 
+    pub fn put_lease(&self, account: AccountId, lease: StoredLease) {
+        let mut tables = self.tables();
+        if tables.accounts.contains_key(&account) {
+            tables.leases.insert(account, lease);
+        }
+    }
+
+    pub fn lease(&self, account: AccountId) -> Option<StoredLease> {
+        self.tables().leases.get(&account).cloned()
+    }
+
+    pub fn delete_lease(&self, account: AccountId) -> bool {
+        self.tables().leases.remove(&account).is_some()
+    }
+
+    pub fn record_accumulate_run(&self, account: AccountId, record: AccumulateRunRecord) -> bool {
+        let mut tables = self.tables();
+        if !tables.accounts.contains_key(&account) {
+            return false;
+        }
+        let key = (account, record.rule_id.as_str().to_owned(), record.run_date.clone());
+        if tables.runs.contains_key(&key) {
+            return false;
+        }
+        tables.runs.insert(key, record);
+        true
+    }
+
+    pub fn accumulate_run_recorded(&self, account: AccountId, rule_id: &str, run_date: &str) -> bool {
+        self.tables().runs.contains_key(&(account, rule_id.to_owned(), run_date.to_owned()))
+    }
+
+    pub fn accumulate_runs(&self, account: AccountId, limit: usize) -> Vec<AccumulateRunRecord> {
+        let tables = self.tables();
+        let mut runs: Vec<AccumulateRunRecord> = tables.runs.iter().filter(|((owner, _, _), _)| *owner == account).map(|(_, record)| record.clone()).collect();
+        runs.sort_by(|a, b| b.at_ms.cmp(&a.at_ms).then_with(|| b.rule_id.as_str().cmp(a.rule_id.as_str())));
+        runs.truncate(limit);
+        runs
+    }
+
+    pub fn documents_of_kind(&self, kind: DocumentKind) -> Vec<(AccountId, StoredDocument)> {
+        let tables = self.tables();
+        let mut documents: Vec<(AccountId, StoredDocument)> = tables
+            .documents
+            .iter()
+            .filter(|((_, owner_kind, _), record)| *owner_kind == kind && !record.row.deleted)
+            .map(|((owner, _, id), record)| (*owner, stored(kind, id, &record.row, record.updated_at_ms)))
+            .collect();
+        documents.sort_by(|a, b| (a.0.as_bytes(), &a.1.id).cmp(&(b.0.as_bytes(), &b.1.id)));
+        documents
+    }
+
     pub fn advance_ticket_mark(&self, session: &str, signed_at_ms: i64) -> bool {
         let mut tables = self.tables();
         match tables.sessions.get_mut(&sha256(session)) {
@@ -189,6 +244,8 @@ impl MemoryStore {
         tables.documents.retain(|(owner, _, _), _| *owner != account);
         tables.audit.remove(&account);
         tables.device_keys.retain(|(owner, _), _| *owner != account);
+        tables.leases.remove(&account);
+        tables.runs.retain(|(owner, _, _), _| *owner != account);
     }
 
     pub fn assign_cell(&self, account: AccountId, plan: CellPlan) -> CellSlot {
