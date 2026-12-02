@@ -1,3 +1,5 @@
+import type { FillDay } from "../api/generated/contract/FillDay";
+import type { BuyingPower } from "../api/generated/contract/BuyingPower";
 import type { TradingExecutionHistory } from "../api/generated/TradingExecutionHistory";
 import type { MarginPolicy } from "../api/generated/MarginPolicy";
 import type { OrdersMargin } from "../api/generated/OrdersMargin";
@@ -164,6 +166,8 @@ export function rejectReasonOf(error: GatewayError): OrderRejectReason {
       return "kiwoom_rejected";
     case "broker_unavailable":
       return "kiwoom_unavailable";
+    case "over_cash_limit":
+      return "buy_over_buying_power";
     default:
       return "not_sent";
   }
@@ -180,6 +184,8 @@ function kstClock(atMs: number): string {
 }
 
 const kstDay = (atMs: number): string => new Date(atMs + KST_OFFSET_MS).toISOString().slice(0, 10);
+
+const addDays = (day: string, count: number): string => new Date(Date.parse(`${day}T00:00:00Z`) + count * DAY_MS).toISOString().slice(0, 10);
 
 function profitRateCenti(holding: Holding): number | null {
   const cost = holding.averagePrice * holding.quantity;
@@ -330,10 +336,17 @@ export class GatewayOrders {
     const today = kstDay(this.deps.now());
     const [from, to] = range ?? [kstDay(this.deps.now() - (MAX_FILL_RANGE_DAYS - 1) * DAY_MS), today];
     const compact = (day: string) => day.replaceAll("-", "");
-    const reply = await this.askOrNetwork({ type: "fills_range", target, from: compact(from), to: compact(to) });
-    if (reply.type !== "fills_range") throw new ApiRequestError("internal", "게이트웨이 답이 기간 체결 내역이 아니다");
+    const last = to < today ? to : today;
+    const fills: FillDay[] = [];
+    for (let start = from; start <= last; start = addDays(start, MAX_FILL_RANGE_DAYS)) {
+      const chunkEnd = addDays(start, MAX_FILL_RANGE_DAYS - 1);
+      const end = chunkEnd < last ? chunkEnd : last;
+      const reply = await this.askOrNetwork({ type: "fills_range", target, from: compact(start), to: compact(end) });
+      if (reply.type !== "fills_range") throw new ApiRequestError("internal", "게이트웨이 답이 기간 체결 내역이 아니다");
+      fills.push(...reply.days);
+    }
     const days = await Promise.all(
-      reply.days.map(async (day) => ({
+      fills.map(async (day) => ({
         day: `${day.day.slice(0, 4)}-${day.day.slice(4, 6)}-${day.day.slice(6, 8)}`,
         executions: await Promise.all(
           day.items.map(async (fill) => ({ orderNo: fill.orderNo, code: fill.symbol, name: await this.deps.nameOf(fill.symbol), side: fill.side, quantity: fill.quantity, price: fill.price, time: kstClock(fill.filledAtMs), venue: fill.venue === "sor" ? ("combined" as const) : fill.venue })),
@@ -397,6 +410,12 @@ export class GatewayOrders {
     return { policy };
   }
 
+  private async overCash(target: BrokerAccountRef, symbol: string, price: number, over: (power: BuyingPower) => boolean): Promise<boolean> {
+    if (this.margins().load(accountRefOf(target)) !== "cash_only") return false;
+    const reply = await this.askOrNetwork({ type: "buying_power", target, symbol, price });
+    return reply.type !== "buying_power" || over(reply.power);
+  }
+
   private margins(): MarginStore {
     return this.deps.margins ?? this.fallbackMargins;
   }
@@ -426,7 +445,8 @@ export class GatewayOrders {
     this.signed.set(commandId, first);
     let outcome;
     try {
-      outcome = await this.deps.gateway.call({ type: "order", order: await signOrder(this.deps.signer, first, commandId, this.deps.now()) });
+      const cashOnly = this.margins().load(accountRefOf(target)) === "cash_only";
+      outcome = await this.deps.gateway.call({ type: "order", order: await signOrder(this.deps.signer, first, commandId, this.deps.now()), cashOnly });
     } catch (error) {
       if (error instanceof GatewayUnanswered) {
         if (error.sent) record("unknown", null, null);
@@ -466,6 +486,8 @@ export class GatewayOrders {
     const base = { kind: "modify", code: order?.symbol ?? null, venue: null, quantity: order?.remainingQuantity ?? null, price: input.price, targetOrderNo: input.orderNo } as const;
     if (this.blocked(accountRefOf(target), input.commandId)) return this.rejectNow(input.commandId, target, base, "unknown_pending");
     if (!order) return this.rejectNow(input.commandId, target, base, "order_not_found");
+    const raised = order.side === "buy" ? (input.price - limitPrice(order.price)) * order.remainingQuantity : 0;
+    if (raised > 0 && (await this.overCash(target, order.symbol, input.price, (power) => raised > power.cashWon))) return this.rejectNow(input.commandId, target, base, "buy_over_buying_power");
     return this.send(input.commandId, target, { type: "amend", target, symbol: order.symbol, originalOrderNo: order.orderNo, price: { kind: "limit", price: input.price }, quantity: order.remainingQuantity }, base);
   }
 

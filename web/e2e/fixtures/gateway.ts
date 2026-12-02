@@ -180,7 +180,7 @@ export class FakeGateway {
         return { status: "ok", reply: { type: "fills", items: this.fills } };
       case "bars": {
         const bars = this.bars.filter((bar) => call.cursor === null || bar.t < Number(call.cursor));
-        return { status: "ok", reply: { type: "bars", bars, next: null, unknownSymbol: false } };
+        return { status: "ok", reply: { type: "bars", bars, current: null, next: null, unknownSymbol: false } };
       }
       case "buying_power":
         return { status: "ok", reply: { type: "buying_power", power: this.buyingPower } };

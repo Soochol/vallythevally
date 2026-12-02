@@ -76,7 +76,7 @@ async fn the_order_switch_starts_off_and_nothing_reaches_the_broker() {
     desk.connect(&ctx, vec![key(Broker::Kiwoom, "kw")]).await;
     assert!(!desk.cell.lock().unwrap().actor(&ctx).unwrap().order_switch());
     let order = device.order("order-key-000000001", buy(1), desk.now());
-    assert_eq!(desk.call(&ctx, GatewayCall::Order { order }).await.unwrap_err().code, GatewayErrorCode::OrderSwitchOff);
+    assert_eq!(desk.call(&ctx, GatewayCall::Order { order, cash_only: false }).await.unwrap_err().code, GatewayErrorCode::OrderSwitchOff);
     assert!(desk.kiwoom.sent("kt10000").is_empty());
     assert_eq!(intents(&desk), 0);
 }
@@ -97,7 +97,7 @@ async fn unsigned_forged_foreign_or_stale_orders_never_reach_the_broker() {
     foreign_key_own_signature.device_key = stranger.public_key();
     let stale = device.order("order-key-000000006", buy(1), now - 31_000);
     for (order, code) in [(unsigned, GatewayErrorCode::BadSignature), (tampered, GatewayErrorCode::BadSignature), (foreign, GatewayErrorCode::BadSignature), (foreign_key_own_signature, GatewayErrorCode::BadSignature), (stale, GatewayErrorCode::StaleSignature)] {
-        assert_eq!(desk.call(&ctx, GatewayCall::Order { order }).await.unwrap_err().code, code);
+        assert_eq!(desk.call(&ctx, GatewayCall::Order { order, cash_only: false }).await.unwrap_err().code, code);
     }
     assert!(desk.kiwoom.sent("kt10000").is_empty());
     assert_eq!(intents(&desk), 0);
@@ -110,16 +110,16 @@ async fn one_idempotency_key_reaches_the_broker_once() {
     let ctx = ready(&desk, &device, 1, vec![key(Broker::Kiwoom, "kw")]).await;
     desk.kiwoom.queue("kt10000", accepted("0000123"));
     let order = device.order("order-key-000000010", buy(3), desk.now());
-    assert_eq!(desk.call(&ctx, GatewayCall::Order { order: order.clone() }).await.unwrap(), GatewayReply::OrderAccepted { order_no: OrderNo::parse("0000123").unwrap(), duplicate: false });
+    assert_eq!(desk.call(&ctx, GatewayCall::Order { order: order.clone(), cash_only: false }).await.unwrap(), GatewayReply::OrderAccepted { order_no: OrderNo::parse("0000123").unwrap(), duplicate: false });
     let sent = desk.kiwoom.sent("kt10000");
     assert_eq!(sent.len(), 1);
     assert_eq!(serde_json::from_str::<serde_json::Value>(&sent[0].body).unwrap(), serde_json::json!({ "dmst_stex_tp": "KRX", "stk_cd": "005930", "ord_qty": "3", "ord_uv": "71000", "trde_tp": "0" }));
     assert_eq!(sent[0].token.as_deref(), Some("SYNTH-KIWOOM-TOKEN"));
 
     let again = device.order("order-key-000000010", buy(3), desk.now());
-    assert_eq!(desk.call(&ctx, GatewayCall::Order { order: again }).await.unwrap(), GatewayReply::OrderAccepted { order_no: OrderNo::parse("0000123").unwrap(), duplicate: true });
+    assert_eq!(desk.call(&ctx, GatewayCall::Order { order: again, cash_only: false }).await.unwrap(), GatewayReply::OrderAccepted { order_no: OrderNo::parse("0000123").unwrap(), duplicate: true });
     let changed = device.order("order-key-000000010", buy(4), desk.now());
-    assert_eq!(desk.call(&ctx, GatewayCall::Order { order: changed }).await.unwrap_err().code, GatewayErrorCode::IdempotencyConflict);
+    assert_eq!(desk.call(&ctx, GatewayCall::Order { order: changed, cash_only: false }).await.unwrap_err().code, GatewayErrorCode::IdempotencyConflict);
     assert_eq!(desk.kiwoom.sent("kt10000").len(), 1);
 
     let events: Vec<_> = desk.audit.records().into_iter().map(|record| record.event).filter(|event| !matches!(event, AuditEvent::OrderSwitch { .. })).collect();
@@ -141,9 +141,9 @@ async fn concurrent_copies_of_one_order_wait_for_the_single_send() {
     desk.kiwoom.queue("kt10000", (429, None, RATE_LIMITED.to_owned()));
     desk.kiwoom.queue("kt10000", accepted("0000124"));
     let order = device.order("order-key-000000020", buy(1), desk.now());
-    let (first, second) = tokio::join!(desk.call(&ctx, GatewayCall::Order { order: order.clone() }), async {
+    let (first, second) = tokio::join!(desk.call(&ctx, GatewayCall::Order { order: order.clone(), cash_only: false }), async {
         tokio::task::yield_now().await;
-        desk.call(&ctx, GatewayCall::Order { order: order.clone() }).await
+        desk.call(&ctx, GatewayCall::Order { order: order.clone(), cash_only: false }).await
     });
     let replies = [first.unwrap(), second.unwrap()];
     assert!(replies.contains(&GatewayReply::OrderAccepted { order_no: OrderNo::parse("0000124").unwrap(), duplicate: false }));
@@ -162,16 +162,16 @@ async fn a_rate_limited_order_is_resent_at_most_twice_and_a_lost_one_is_never_re
         desk.kiwoom.queue("kt10000", (429, None, RATE_LIMITED.to_owned()));
     }
     let limited = device.order("order-key-000000030", buy(1), desk.now());
-    assert_eq!(desk.call(&ctx, GatewayCall::Order { order: limited }).await.unwrap_err().code, GatewayErrorCode::RateLimited);
+    assert_eq!(desk.call(&ctx, GatewayCall::Order { order: limited, cash_only: false }).await.unwrap_err().code, GatewayErrorCode::RateLimited);
     assert_eq!(desk.kiwoom.sent("kt10000").len(), 1 + usize::from(ORDER_RATE_LIMIT_RESENDS));
 
     desk.kiwoom.lost.lock().unwrap().insert("kt10000".to_owned(), 1);
     let lost = device.order("order-key-000000031", buy(1), desk.now());
-    let error = desk.call(&ctx, GatewayCall::Order { order: lost.clone() }).await.unwrap_err();
+    let error = desk.call(&ctx, GatewayCall::Order { order: lost.clone(), cash_only: false }).await.unwrap_err();
     assert_eq!((error.code, error.manual_action_required), (GatewayErrorCode::Unknown, true));
     assert_eq!(desk.kiwoom.sent("kt10000").len(), 4);
     let again = device.order("order-key-000000031", buy(1), desk.now());
-    assert_eq!(desk.call(&ctx, GatewayCall::Order { order: again }).await.unwrap_err().code, GatewayErrorCode::Unknown);
+    assert_eq!(desk.call(&ctx, GatewayCall::Order { order: again, cash_only: false }).await.unwrap_err().code, GatewayErrorCode::Unknown);
     assert_eq!(desk.kiwoom.sent("kt10000").len(), 4);
     assert!(desk.audit.records().iter().any(|record| matches!(&record.event, AuditEvent::OrderResult { result: OrderAuditResult::Unknown, .. })));
 }
@@ -183,12 +183,12 @@ async fn without_an_intent_record_nothing_is_sent_and_the_key_stays_usable() {
     let ctx = ready(&desk, &device, 1, vec![key(Broker::Kiwoom, "kw")]).await;
     desk.audit.refuse(true);
     let order = device.order("order-key-000000040", buy(1), desk.now());
-    assert_eq!(desk.call(&ctx, GatewayCall::Order { order: order.clone() }).await.unwrap_err().code, GatewayErrorCode::BrokerUnavailable);
+    assert_eq!(desk.call(&ctx, GatewayCall::Order { order: order.clone(), cash_only: false }).await.unwrap_err().code, GatewayErrorCode::BrokerUnavailable);
     assert!(desk.kiwoom.sent("kt10000").is_empty());
     desk.audit.refuse(false);
     desk.kiwoom.queue("kt10000", accepted("0000400"));
     let retry = device.order("order-key-000000040", buy(1), desk.now());
-    assert!(desk.call(&ctx, GatewayCall::Order { order: retry }).await.is_ok());
+    assert!(desk.call(&ctx, GatewayCall::Order { order: retry, cash_only: false }).await.is_ok());
     assert_eq!(desk.kiwoom.sent("kt10000").len(), 1);
 }
 
@@ -222,20 +222,20 @@ async fn kiwoom_amend_and_cancel_find_the_original_route_and_remaining_quantity(
     desk.kiwoom.queue("ka10075", open());
     desk.kiwoom.queue("kt10002", accepted("0000556"));
     let amend = OrderCommand::Amend { target: kiwoom_target(ACCOUNT), symbol: symbol("005930"), original_order_no: OrderNo::parse("0000555").unwrap(), price: OrderPrice::Limit { price: 70_500 }, quantity: 6 };
-    assert!(desk.call(&ctx, GatewayCall::Order { order: device.order("order-key-000000050", amend, desk.now()) }).await.is_ok());
+    assert!(desk.call(&ctx, GatewayCall::Order { order: device.order("order-key-000000050", amend, desk.now()), cash_only: false }).await.is_ok());
     assert_eq!(serde_json::from_str::<serde_json::Value>(&desk.kiwoom.sent("kt10002")[0].body).unwrap(), serde_json::json!({ "dmst_stex_tp": "NXT", "orig_ord_no": "0000555", "stk_cd": "005930", "mdfy_qty": "6", "mdfy_uv": "70500" }));
 
     desk.kiwoom.queue("ka10075", open());
     desk.kiwoom.queue("kt10003", accepted("0000557"));
     let cancel = OrderCommand::Cancel { target: kiwoom_target(ACCOUNT), symbol: symbol("005930"), original_order_no: OrderNo::parse("0000555").unwrap(), quantity: None };
-    assert!(desk.call(&ctx, GatewayCall::Order { order: device.order("order-key-000000051", cancel, desk.now()) }).await.is_ok());
+    assert!(desk.call(&ctx, GatewayCall::Order { order: device.order("order-key-000000051", cancel, desk.now()), cash_only: false }).await.is_ok());
     assert_eq!(serde_json::from_str::<serde_json::Value>(&desk.kiwoom.sent("kt10003")[0].body).unwrap()["cncl_qty"], "6");
 
     desk.kiwoom.queue("ka10075", open());
     let missing = OrderCommand::Cancel { target: kiwoom_target(ACCOUNT), symbol: symbol("005930"), original_order_no: OrderNo::parse("0000999").unwrap(), quantity: None };
-    assert_eq!(desk.call(&ctx, GatewayCall::Order { order: device.order("order-key-000000052", missing, desk.now()) }).await.unwrap_err().code, GatewayErrorCode::BusinessRejected);
+    assert_eq!(desk.call(&ctx, GatewayCall::Order { order: device.order("order-key-000000052", missing, desk.now()), cash_only: false }).await.unwrap_err().code, GatewayErrorCode::BusinessRejected);
     let market_amend = OrderCommand::Amend { target: kiwoom_target(ACCOUNT), symbol: symbol("005930"), original_order_no: OrderNo::parse("0000555").unwrap(), price: OrderPrice::Market, quantity: 1 };
-    assert_eq!(desk.call(&ctx, GatewayCall::Order { order: device.order("order-key-000000053", market_amend, desk.now()) }).await.unwrap_err().code, GatewayErrorCode::Unsupported);
+    assert_eq!(desk.call(&ctx, GatewayCall::Order { order: device.order("order-key-000000053", market_amend, desk.now()), cash_only: false }).await.unwrap_err().code, GatewayErrorCode::Unsupported);
     assert_eq!(desk.kiwoom.sent("kt10003").len(), 1);
 }
 
@@ -252,7 +252,7 @@ async fn kis_orders_carry_the_account_parts_and_revise_with_the_original_branch(
     };
     desk.kis.queued.lock().unwrap().push_back((200, None, ok(serde_json::json!({ "output": { "KRX_FWDG_ORD_ORGNO": "91252", "ODNO": "0000700" } }))));
     let sell = OrderCommand::Place { target: kis_target("1234567801"), symbol: symbol("000660"), side: OrderSide::Sell, venue: OrderVenue::Sor, price: OrderPrice::Market, quantity: 2 };
-    assert_eq!(desk.call(&ctx, GatewayCall::Order { order: device.order("order-key-000000060", sell, desk.now()) }).await.unwrap(), GatewayReply::OrderAccepted { order_no: OrderNo::parse("0000700").unwrap(), duplicate: false });
+    assert_eq!(desk.call(&ctx, GatewayCall::Order { order: device.order("order-key-000000060", sell, desk.now()), cash_only: false }).await.unwrap(), GatewayReply::OrderAccepted { order_no: OrderNo::parse("0000700").unwrap(), duplicate: false });
     let writes: Vec<KisSent> = desk.kis.sent.lock().unwrap().iter().filter(|sent| sent.body.is_some() && !sent.path.starts_with("/oauth2")).cloned().collect();
     assert_eq!(writes[0].path, "/uapi/domestic-stock/v1/trading/order-cash");
     assert_eq!(writes[0].headers["tr_id"], "TTTC0011U");
@@ -263,7 +263,7 @@ async fn kis_orders_carry_the_account_parts_and_revise_with_the_original_branch(
         (200, None, ok(serde_json::json!({ "output": { "ODNO": "0000701" } }))),
     ]);
     let cancel = OrderCommand::Cancel { target: kis_target("1234567801"), symbol: symbol("000660"), original_order_no: OrderNo::parse("0000700").unwrap(), quantity: Some(1) };
-    assert!(desk.call(&ctx, GatewayCall::Order { order: device.order("order-key-000000061", cancel, desk.now()) }).await.is_ok());
+    assert!(desk.call(&ctx, GatewayCall::Order { order: device.order("order-key-000000061", cancel, desk.now()), cash_only: false }).await.is_ok());
     let writes: Vec<KisSent> = desk.kis.sent.lock().unwrap().iter().filter(|sent| sent.body.is_some() && !sent.path.starts_with("/oauth2")).cloned().collect();
     assert_eq!(writes[1].headers["tr_id"], "TTTC0013U");
     assert_eq!(serde_json::from_str::<serde_json::Value>(writes[1].body.as_deref().unwrap()).unwrap(), serde_json::json!({ "CANO": "12345678", "ACNT_PRDT_CD": "01", "KRX_FWDG_ORD_ORGNO": "91252", "ORGN_ODNO": "0000700", "ORD_DVSN": "00", "RVSE_CNCL_DVSN_CD": "02", "ORD_QTY": "1", "ORD_UNPR": "0", "QTY_ALL_ORD_YN": "N", "EXCG_ID_DVSN_CD": "NXT" }));
@@ -277,9 +277,9 @@ async fn another_tenant_cannot_reuse_or_see_an_order_key() {
     let b = ready(&desk, &bob, 2, vec![key(Broker::Kiwoom, "b")]).await;
     desk.kiwoom.queue("kt10000", accepted("0000801"));
     desk.kiwoom.queue("kt10000", accepted("0000802"));
-    assert!(desk.call(&a, GatewayCall::Order { order: alice.order("shared-order-key-01", buy(1), desk.now()) }).await.is_ok());
-    assert_eq!(desk.call(&b, GatewayCall::Order { order: bob.order("shared-order-key-01", buy(1), desk.now()) }).await.unwrap(), GatewayReply::OrderAccepted { order_no: OrderNo::parse("0000802").unwrap(), duplicate: false });
-    assert_eq!(desk.call(&b, GatewayCall::Order { order: alice.order("other-order-key-01", buy(1), desk.now()) }).await.unwrap_err().code, GatewayErrorCode::BadSignature);
+    assert!(desk.call(&a, GatewayCall::Order { order: alice.order("shared-order-key-01", buy(1), desk.now()), cash_only: false }).await.is_ok());
+    assert_eq!(desk.call(&b, GatewayCall::Order { order: bob.order("shared-order-key-01", buy(1), desk.now()), cash_only: false }).await.unwrap(), GatewayReply::OrderAccepted { order_no: OrderNo::parse("0000802").unwrap(), duplicate: false });
+    assert_eq!(desk.call(&b, GatewayCall::Order { order: alice.order("other-order-key-01", buy(1), desk.now()), cash_only: false }).await.unwrap_err().code, GatewayErrorCode::BadSignature);
     assert_eq!(desk.cell.lock().unwrap().order_book(&a).unwrap().len(), 1);
 }
 
@@ -293,7 +293,7 @@ async fn an_order_key_outlives_the_actor_and_an_old_switch_cannot_be_replayed() 
     desk.call(&ctx, first_switch.clone()).await.unwrap();
     desk.kiwoom.queue("kt10000", accepted("0000900"));
     let order = device.order("survives-actor-0001", buy(1), desk.now());
-    desk.call(&ctx, GatewayCall::Order { order: order.clone() }).await.unwrap();
+    desk.call(&ctx, GatewayCall::Order { order: order.clone(), cash_only: false }).await.unwrap();
 
     assert!(desk.cell.lock().unwrap().revoke(ctx.account()));
     desk.connect(&ctx, vec![key(Broker::Kiwoom, "kw")]).await;
@@ -303,7 +303,7 @@ async fn an_order_key_outlives_the_actor_and_an_old_switch_cannot_be_replayed() 
     assert_eq!(switches, 1);
     tokio::time::advance(std::time::Duration::from_millis(5)).await;
     desk.call(&ctx, device.switch(true, desk.now())).await.unwrap();
-    assert_eq!(desk.call(&ctx, GatewayCall::Order { order }).await.unwrap(), GatewayReply::OrderAccepted { order_no: OrderNo::parse("0000900").unwrap(), duplicate: true });
+    assert_eq!(desk.call(&ctx, GatewayCall::Order { order, cash_only: false }).await.unwrap(), GatewayReply::OrderAccepted { order_no: OrderNo::parse("0000900").unwrap(), duplicate: true });
     assert_eq!(desk.kiwoom.sent("kt10000").len(), 1);
 }
 
@@ -315,11 +315,11 @@ async fn an_order_dropped_while_sending_becomes_unknown_and_is_never_sent_again(
     desk.call(&ctx, GatewayCall::Balance { target: kiwoom_target(ACCOUNT) }).await.unwrap();
     desk.kiwoom.hang.lock().unwrap().insert("kt10000".to_owned());
     let order = device.order("dropped-order-0001", buy(1), desk.now());
-    let dropped = tokio::time::timeout(std::time::Duration::from_secs(5), desk.call(&ctx, GatewayCall::Order { order: order.clone() })).await;
+    let dropped = tokio::time::timeout(std::time::Duration::from_secs(5), desk.call(&ctx, GatewayCall::Order { order: order.clone(), cash_only: false })).await;
     assert!(dropped.is_err());
     assert_eq!(desk.cell.lock().unwrap().order_book(&ctx).unwrap().settled(&IdempotencyKey::parse("dropped-order-0001").unwrap()), Some(true));
     desk.kiwoom.hang.lock().unwrap().clear();
-    let error = desk.call(&ctx, GatewayCall::Order { order }).await.unwrap_err();
+    let error = desk.call(&ctx, GatewayCall::Order { order, cash_only: false }).await.unwrap_err();
     assert_eq!((error.code, error.manual_action_required), (GatewayErrorCode::Unknown, true));
     assert_eq!(desk.kiwoom.sent("kt10000").len(), 1);
 }
@@ -330,7 +330,7 @@ async fn an_unclear_broker_answer_is_unknown_not_refused() {
     let device = Device::new();
     let ctx = ready(&desk, &device, 1, vec![key(Broker::Kiwoom, "kw")]).await;
     desk.kiwoom.queue("kt10000", (502, None, "<html>bad gateway</html>".to_owned()));
-    let error = desk.call(&ctx, GatewayCall::Order { order: device.order("unclear-order-0001", buy(1), desk.now()) }).await.unwrap_err();
+    let error = desk.call(&ctx, GatewayCall::Order { order: device.order("unclear-order-0001", buy(1), desk.now()), cash_only: false }).await.unwrap_err();
     assert_eq!((error.code, error.manual_action_required), (GatewayErrorCode::Unknown, true));
     assert!(desk.audit.records().iter().any(|record| matches!(&record.event, AuditEvent::OrderResult { result: OrderAuditResult::Unknown, .. })));
 }
@@ -341,6 +341,25 @@ async fn with_two_unverified_kis_keys_an_order_waits_for_a_verified_one() {
     let device = Device::new();
     let ctx = ready(&desk, &device, 1, vec![key(Broker::Kis, "one"), key(Broker::Kis, "two")]).await;
     let sell = OrderCommand::Place { target: kis_target("1234567801"), symbol: symbol("000660"), side: OrderSide::Sell, venue: OrderVenue::Krx, price: OrderPrice::Market, quantity: 1 };
-    assert_eq!(desk.call(&ctx, GatewayCall::Order { order: device.order("two-kis-keys-0001", sell, desk.now()) }).await.unwrap_err().code, GatewayErrorCode::UnknownBrokerAccount);
+    assert_eq!(desk.call(&ctx, GatewayCall::Order { order: device.order("two-kis-keys-0001", sell, desk.now()), cash_only: false }).await.unwrap_err().code, GatewayErrorCode::UnknownBrokerAccount);
     assert!(desk.kis.sent.lock().unwrap().iter().all(|sent| sent.body.is_none() || sent.path.starts_with("/oauth2")));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cash_only_buy_over_the_cash_orderable_quantity_never_reaches_the_broker() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let device = Device::new();
+    let ctx = ready(&desk, &device, 1, vec![key(Broker::Kiwoom, "kw")]).await;
+    let power = |quantity: &str| (200, Some("N".to_owned()), ok(serde_json::json!({ "aplc_rt": "100.00", "min_ord_alow_amt": "213000", "min_ord_alowq": quantity, "entr": "213000", "uncla": "0" })));
+    desk.kiwoom.queue("kt00011", power("2"));
+    let over = device.order("order-key-000000060", buy(3), desk.now());
+    assert_eq!(desk.call(&ctx, GatewayCall::Order { order: over, cash_only: true }).await.unwrap_err().code, GatewayErrorCode::OverCashLimit);
+    assert!(desk.kiwoom.sent("kt10000").is_empty());
+    assert_eq!(intents(&desk), 0);
+
+    desk.kiwoom.queue("kt00011", power("3"));
+    desk.kiwoom.queue("kt10000", accepted("0000610"));
+    let within = device.order("order-key-000000061", buy(3), desk.now());
+    assert!(matches!(desk.call(&ctx, GatewayCall::Order { order: within, cash_only: true }).await.unwrap(), GatewayReply::OrderAccepted { .. }));
+    assert_eq!(desk.kiwoom.sent("kt10000").len(), 1);
 }

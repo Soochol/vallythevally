@@ -48,6 +48,8 @@ function harness(answer: (call: GatewayCall) => GatewayOutcome | "unanswered" | 
   return { orders, calls, sentOrders };
 }
 
+const cash = (won: number): GatewayReply => ({ type: "buying_power", power: { cashWon: won, cashQuantity: Math.floor(won / 71_000), depositWon: won, unpaidWon: 0 } });
+
 const place = { account: KIWOOM_REF, commandId: "cmd-00000000-0000-0000-0000-000000000001", code: "005930", side: "buy", quantity: 3, price: 71500, venue: "combined", confirmHighValue: false } as const;
 
 describe("게이트웨이 주문 어댑터", () => {
@@ -120,7 +122,7 @@ describe("게이트웨이 주문 어댑터", () => {
 
   test("정정·취소는 미체결의 종목과 남은 수량으로 원주문을 가리킨다", async () => {
     const open: GatewayReply = { type: "open_orders", items: [{ orderNo: "0000555", symbol: "005930", side: "buy", price: { kind: "limit", price: 70000 }, quantity: 10, remainingQuantity: 4, placedAtMs: Date.UTC(2026, 11, 1, 0, 5, 9) }] };
-    const { orders, sentOrders } = harness((call) => (call.type === "open_orders" ? ok(open) : ok({ type: "order_accepted", orderNo: "0000556", duplicate: false })));
+    const { orders, sentOrders } = harness((call) => (call.type === "open_orders" ? ok(open) : call.type === "buying_power" ? ok(cash(10_000_000)) : ok({ type: "order_accepted", orderNo: "0000556", duplicate: false })));
     const listed = await orders.openOrders(KIWOOM_REF);
     expect(listed.orders[0]).toMatchObject({ orderNo: "0000555", name: "삼성전자", openQuantity: 4, price: 70000, orderedAt: "09:05:09" });
     await orders.modify({ account: KIWOOM_REF, commandId: "cmd-modify-000000001", orderNo: "0000555", price: 70500, confirmHighValue: false });
@@ -132,6 +134,38 @@ describe("게이트웨이 주문 어댑터", () => {
     const missing = await orders.cancel({ account: KIWOOM_REF, commandId: "cmd-cancel-000000002", orderNo: "9999999" });
     expect(missing.reason).toBe("order_not_found");
     expect(sentOrders()).toHaveLength(2);
+  });
+
+  test("미수를 막은 계좌에서 현금을 넘게 매수 가격을 올리는 정정은 보내지 않고, 신규 매수는 게이트웨이에 현금 확인을 맡긴다", async () => {
+    const items = [{ orderNo: "0000555", symbol: "005930", side: "buy" as const, price: { kind: "limit" as const, price: 70000 }, quantity: 10, remainingQuantity: 4, placedAtMs: 0 }];
+    const { orders, calls, sentOrders } = harness((call) => (call.type === "open_orders" ? ok({ type: "open_orders", items }) : call.type === "buying_power" ? ok(cash(1_000)) : ok({ type: "order_accepted", orderNo: "0000557", duplicate: false })));
+    await orders.openOrders(KIWOOM_REF);
+    const raised = await orders.modify({ account: KIWOOM_REF, commandId: "cmd-modify-cash-0001", orderNo: "0000555", price: 71000, confirmHighValue: false });
+    expect(raised).toMatchObject({ state: "rejected", reason: "buy_over_buying_power" });
+    expect(sentOrders()).toHaveLength(0);
+    await orders.place({ ...place, commandId: "cmd-00000000-0000-0000-0000-00000000c001" });
+    expect(calls.filter((call) => call.type === "order").map((call) => (call.type === "order" ? call.cashOnly : null))).toEqual([true]);
+    await orders.setMarginPolicy("allow_margin", KIWOOM_REF);
+    expect((await orders.modify({ account: KIWOOM_REF, commandId: "cmd-modify-cash-0002", orderNo: "0000555", price: 71000, confirmHighValue: false })).state).toBe("accepted");
+    expect(calls.filter((call) => call.type === "order").map((call) => (call.type === "order" ? call.cashOnly : null))).toEqual([true, false]);
+  });
+
+  test("게이트웨이의 현금 한도 거절은 주문 가능 금액 초과로 보인다", async () => {
+    const { orders } = harness(() => ({ status: "err", error: { code: "over_cash_limit", manualActionRequired: false } }));
+    expect(await orders.place({ ...place, commandId: "cmd-00000000-0000-0000-0000-00000000c002" })).toMatchObject({ state: "rejected", reason: "buy_over_buying_power" });
+  });
+
+  test("매매일지의 월 범위는 오늘까지로 자르고 31일씩 나눠 묻는다", async () => {
+    const { orders, calls } = harness(() => ok({ type: "fills_range", days: [] }));
+    const history = await orders.executionHistory(KIWOOM_REF, ["2025-10-18", "2025-12-31"]);
+    expect(calls.map((call) => (call.type === "fills_range" ? [call.from, call.to] : null))).toEqual([
+      ["20251018", "20251117"],
+      ["20251118", "20251130"],
+    ]);
+    expect(history).toMatchObject({ from: "2025-10-18", to: "2025-12-31", today: "2025-11-30" });
+    const future = harness(() => ok({ type: "fills_range", days: [] }));
+    await future.orders.executionHistory(KIWOOM_REF, ["2025-12-01", "2025-12-31"]);
+    expect(future.calls.filter((call) => call.type === "fills_range")).toEqual([]);
   });
 
   test("잔고는 보유·신용을 나누고 합계와 수익률을 옮긴다", async () => {
@@ -239,7 +273,7 @@ describe("게이트웨이 주문 어댑터", () => {
   test("다시 보내기는 처음 서명한 명령을 그대로 싣고, 멱등 키 충돌은 unknown이다", async () => {
     const items = [{ orderNo: "0000555", symbol: "005930", side: "buy" as const, price: { kind: "limit" as const, price: 70000 }, quantity: 10, remainingQuantity: 4, placedAtMs: 0 }];
     const replies: (GatewayOutcome | "unanswered")[] = ["unanswered", err("idempotency_conflict")];
-    const { orders, sentOrders } = harness((call) => (call.type === "open_orders" ? ok({ type: "open_orders", items }) : replies.shift()!));
+    const { orders, sentOrders } = harness((call) => (call.type === "open_orders" ? ok({ type: "open_orders", items }) : call.type === "buying_power" ? ok(cash(10_000_000)) : replies.shift()!));
     await orders.openOrders(KIWOOM_REF);
     const modify = { account: KIWOOM_REF, commandId: "cmd-modify-retry-001", orderNo: "0000555", price: 70500, confirmHighValue: false };
     await orders.modify(modify).catch(() => null);

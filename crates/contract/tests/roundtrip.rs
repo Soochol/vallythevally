@@ -320,7 +320,7 @@ fn ticket_requests_and_switches_have_fixed_signing_text() {
 
 #[test]
 fn gateway_messages_round_trip_as_json() {
-    let request = GatewayRequest { id: RequestId(4), call: GatewayCall::Order { order: place_order() } };
+    let request = GatewayRequest { id: RequestId(4), call: GatewayCall::Order { order: place_order(), cash_only: false } };
     let text = serde_json::to_string(&request).unwrap();
     assert_eq!(serde_json::from_str::<GatewayRequest>(&text).unwrap(), request);
     let calls = [

@@ -21,7 +21,7 @@
 - [ ] `TIKK_API_GATEWAY_INTERNAL_URL`이 루프백 셀 주소(`http://127.0.0.1:8791`)다.
 - [ ] `caddy validate --config deploy/multiuser/Caddyfile`이 통과한다(개발 PC에는 Caddy가 없어 아직 돌리지 않았다).
 - [ ] `systemd-analyze verify`로 세 유닛을 확인했다.
-- [ ] 실제 브라우저로 앱 화면을 열어 CSP(`require-trusted-types-for 'script'` 포함) 위반 보고가 0이다.
+- [ ] 실제 브라우저로 앱 화면을 열어 CSP 위반 보고가 0이다(e2e `public-csp`가 같은 정책으로 확인한다).
 - [ ] 운영자 키움 키에 호스트 고정 IP를 등록했다.
 - [ ] 사용자 안내에 "키움·한투 앱 설정에 게이트웨이 IP를 등록해야 한다"는 문장과 그 IP가 있다.
 - [ ] Postgres 매일 백업과 되살리기 연습을 한 번 했다. 감사 해시 사슬이 되살린 뒤에도 이어진다.

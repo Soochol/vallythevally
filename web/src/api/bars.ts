@@ -37,7 +37,8 @@ export async function fetchBarsPage(q: BarsQuery, signal?: AbortSignal): Promise
   try {
     return await getJson<BarsPage>(`/api/bars?${params}`, signal);
   } catch (error) {
-    const fallback = error instanceof ApiRequestError && error.code === "kiwoom_unavailable" ? userKeyBars?.(q) : null;
+    const operatorDown = error instanceof ApiRequestError && error.code === "kiwoom_unavailable" && error.reason !== "rate_limited";
+    const fallback = operatorDown ? userKeyBars?.(q) : null;
     if (!fallback) throw error;
     return fallback;
   }

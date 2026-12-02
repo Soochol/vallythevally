@@ -219,7 +219,11 @@ pub enum GatewayCall {
     OpenOrders { target: BrokerAccountRef },
     WatchAccount { target: BrokerAccountRef },
     UnwatchAccount { target: BrokerAccountRef },
-    Order { order: SignedOrder },
+    Order {
+        order: SignedOrder,
+        #[serde(default)]
+        cash_only: bool,
+    },
     OrderSwitch { switch: SignedOrderSwitch },
     Lease { until: LeaseUntil },
     Accounts,
@@ -410,6 +414,7 @@ pub enum GatewayErrorCode {
     EnvelopeRejected,
     InvalidKeys,
     CellFull,
+    OverCashLimit,
     Unknown,
 }
 

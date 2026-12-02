@@ -92,6 +92,16 @@ async fn bars<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, symbo
     Ok(GatewayReply::Bars { bars, current, next: page.next, unknown_symbol })
 }
 
+async fn within_cash<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, command: &contract::gateway::OrderCommand) -> Result<(), GatewayError> {
+    let contract::gateway::OrderCommand::Place { target, symbol, side: contract::gateway::OrderSide::Buy, price, quantity, .. } = command else { return Ok(()) };
+    let contract::gateway::OrderPrice::Limit { price } = price else { return Err(error(GatewayErrorCode::OverCashLimit)) };
+    match account_query(call, port, target, Query::BuyingPower { symbol: symbol.clone(), price: *price }).await? {
+        GatewayReply::BuyingPower { power } if u64::from(*quantity) <= power.cash_quantity => Ok(()),
+        GatewayReply::BuyingPower { .. } => Err(error(GatewayErrorCode::OverCashLimit)),
+        _ => Err(error(GatewayErrorCode::Unknown)),
+    }
+}
+
 fn fill_range(from: &str, to: &str, now_ms: i64) -> Option<(domain::KstDate, domain::KstDate)> {
     let (from, to) = (domain::KstDate::parse_yyyymmdd(from)?, domain::KstDate::parse_yyyymmdd(to)?);
     let today = domain::KstTime::from_unix(now_ms.div_euclid(1000)).kst_date();
@@ -485,7 +495,12 @@ pub async fn handle<L: LeaseTable, P: AccountPort>(cell: &Mutex<Cell<L>>, port: 
         Err(error) => GatewayOutcome::Err { error },
     };
     match &request.call {
-        GatewayCall::Order { order } => return GatewayResponse { id, outcome: outcome(crate::order::place(&call, port, audit, order).await) },
+        GatewayCall::Order { order, cash_only } => {
+            if *cash_only && let Err(failure) = within_cash(&call, port, &order.command).await {
+                return GatewayResponse { id, outcome: outcome(Err(failure)) };
+            }
+            return GatewayResponse { id, outcome: outcome(crate::order::place(&call, port, audit, order).await) };
+        }
         GatewayCall::Accounts => return GatewayResponse { id, outcome: outcome(accounts(&call, port).await) },
         GatewayCall::Bars { symbol, venue, period, cursor } => return GatewayResponse { id, outcome: outcome(bars(&call, port, symbol, *venue, period, cursor.as_deref()).await) },
         GatewayCall::OrderSwitch { switch } => return GatewayResponse { id, outcome: outcome(crate::order::switch(&call, audit, switch).await) },

@@ -62,7 +62,7 @@
 ### 웹 앱과 데스크톱 앱
 
 - 연결 워커(SharedWorker)가 탭 수와 무관하게 시세 WSS 1개와 계좌 WSS 1개를 연다. 가려진 창과 뒤로 간 탭의 구독을 내린다.
-- 앱 화면 CSP는 `script-src 'self'`, `connect-src 'self' wss://rt.tikk.trading https://gw.tikk.trading wss://gw.tikk.trading`, `frame-src https://vault.tikk.trading`, `require-trusted-types-for 'script'`다. 제3자 스크립트는 없다.
+- 앱 화면 CSP는 공개 서버 정책(`crates/server/src/public/csp.txt`, WASM 때문에 `script-src 'self' 'wasm-unsafe-eval'`)에 `connect-src`의 `wss://rt.tikk.trading https://gw.tikk.trading wss://gw.tikk.trading`와 `frame-src https://vault.tikk.trading`를 더한 것이다(`web/src/vault/headers.ts`). 제3자 스크립트는 없다. `require-trusted-types-for 'script'`는 번들에 Trusted Types 정책이 없고 Worker·`innerHTML`을 쓰므로 걸지 않는다(2026-12-03 리뷰 F42).
 - 데스크톱 앱은 같은 화면이 `rt.`·`gw.`에 붙는 얇은 껍데기다(D7). 개인 엔진은 이 구조의 대상이 아니다.
 
 ### 들이는 순서
