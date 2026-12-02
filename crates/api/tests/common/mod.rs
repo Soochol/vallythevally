@@ -200,6 +200,17 @@ impl Browser {
         response
     }
 
+    pub async fn get_signed(&mut self, path: &str, headers: &[(&str, String)]) -> reqwest::Response {
+        let mut request = self.http.get(format!("{}{path}", self.base));
+        for (name, value) in headers {
+            request = request.header(*name, value);
+        }
+        if !self.cookies.is_empty() {
+            request = request.header("cookie", self.cookie_line());
+        }
+        request.send().await.unwrap()
+    }
+
     pub async fn send(&mut self, method: reqwest::Method, path: &str, body: &str) -> reqwest::Response {
         let origin = self.base.clone();
         self.send_from(method, path, body, &origin).await

@@ -1,4 +1,4 @@
-use super::{StoredLease, audit_page_of, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use super::{StoredLease, VaultBlobWrite, audit_page_of, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide};
 use crate::secrets::{Secret, random_bytes, sha256};
@@ -53,6 +53,7 @@ struct Tables {
     audit: HashMap<AccountId, Vec<AuditRecord>>,
     device_keys: HashMap<(AccountId, DeviceKeyFingerprint), DevicePublicKey>,
     leases: HashMap<AccountId, StoredLease>,
+    vault_blobs: HashMap<AccountId, contract::vault_blob::VaultBlobView>,
     runs: HashMap<(AccountId, String, String), AccumulateRunRecord>,
 }
 
@@ -175,6 +176,36 @@ impl MemoryStore {
         }
     }
 
+    pub fn vault_blob(&self, account: AccountId) -> Option<contract::vault_blob::VaultBlobView> {
+        self.tables().vault_blobs.get(&account).cloned()
+    }
+
+    pub fn put_vault_blob(&self, account: AccountId, read_version: u64, blob: contract::vault_blob::VaultBlob, at_ms: i64) -> VaultBlobWrite {
+        let mut tables = self.tables();
+        let current = tables.vault_blobs.get(&account).cloned();
+        if !tables.accounts.contains_key(&account) || current.as_ref().map_or(0, |view| view.blob.version) != read_version {
+            return VaultBlobWrite::Conflict(current);
+        }
+        tables.vault_blobs.insert(account, contract::vault_blob::VaultBlobView { blob, updated_at_ms: at_ms });
+        VaultBlobWrite::Written
+    }
+
+    pub fn delete_vault_blob(&self, account: AccountId, read_version: u64) -> VaultBlobWrite {
+        let mut tables = self.tables();
+        let current = tables.vault_blobs.get(&account).cloned();
+        match current {
+            Some(view) if view.blob.version == read_version => {
+                tables.vault_blobs.remove(&account);
+                VaultBlobWrite::Written
+            }
+            other => VaultBlobWrite::Conflict(other),
+        }
+    }
+
+    pub fn vault_blob_rows(&self) -> i64 {
+        i64::try_from(self.tables().vault_blobs.len()).unwrap_or(i64::MAX)
+    }
+
     pub fn lease(&self, account: AccountId) -> Option<StoredLease> {
         self.tables().leases.get(&account).cloned()
     }
@@ -245,6 +276,7 @@ impl MemoryStore {
         tables.audit.remove(&account);
         tables.device_keys.retain(|(owner, _), _| *owner != account);
         tables.leases.remove(&account);
+        tables.vault_blobs.remove(&account);
         tables.runs.retain(|(owner, _, _), _| *owner != account);
     }
 

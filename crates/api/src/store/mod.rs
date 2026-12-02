@@ -11,6 +11,7 @@ use contract::documents::{DocumentChange, DocumentChanges, DocumentKind, StoredD
 use tokio::sync::broadcast;
 use contract::session::LoginProvider;
 use contract::ticket::{AccountId, CellId};
+use contract::vault_blob::{VaultBlob, VaultBlobView};
 
 pub use memory::MemoryStore;
 pub use postgres::PgStore;
@@ -52,6 +53,12 @@ pub struct SessionRecord {
     pub provider: LoginProvider,
     pub created_at: i64,
     pub device_key: Option<DevicePublicKey>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VaultBlobWrite {
+    Written,
+    Conflict(Option<VaultBlobView>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -187,6 +194,22 @@ impl Store {
 
     pub async fn put_lease(&self, account: AccountId, lease: StoredLease) -> Result<(), sqlx::Error> {
         dispatch!(self.put_lease(account, lease))
+    }
+
+    pub async fn vault_blob(&self, account: AccountId) -> Result<Option<VaultBlobView>, sqlx::Error> {
+        dispatch!(self.vault_blob(account))
+    }
+
+    pub async fn put_vault_blob(&self, account: AccountId, read_version: u64, blob: VaultBlob, at_ms: i64) -> Result<VaultBlobWrite, sqlx::Error> {
+        dispatch!(self.put_vault_blob(account, read_version, blob, at_ms))
+    }
+
+    pub async fn delete_vault_blob(&self, account: AccountId, read_version: u64) -> Result<VaultBlobWrite, sqlx::Error> {
+        dispatch!(self.delete_vault_blob(account, read_version))
+    }
+
+    pub async fn vault_blob_rows(&self) -> Result<i64, sqlx::Error> {
+        dispatch!(self.vault_blob_rows())
     }
 
     pub async fn lease(&self, account: AccountId) -> Result<Option<StoredLease>, sqlx::Error> {

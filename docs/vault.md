@@ -52,6 +52,18 @@
   e2e(`web/e2e/vault.spec.ts`)는 이 헤더를 그대로 건 채 금고를 띄운다. 앱 화면 CSP의 `frame-src`에 금고 출처가 있어야 한다.
 - 번들은 Vite의 둘째 입구(`vault.html`)다. 금고 청크는 앱 코드를 import하지 않는다(생성 타입은 타입 전용 import).
 
+## 금고 동기화(기본 꺼짐)
+
+[ADR 0066](adr/0066-vault-sync-stores-only-a-password-encrypted-blob-the-server-cannot-open.md). `api`의 `/v1/vault-blob`은 세션과 기기 서명이 필요하다.
+
+| 요청 | 서명 입력 | 답 |
+|---|---|---|
+| `GET` | `tikk-vault-blob-v1\nget\n{서명 시각}`을 `x-tikk-signed-at`·`x-tikk-signature` 헤더로 | `VaultBlobView`, 없으면 `404`, 한 시간 20번을 넘으면 `429` |
+| `PUT` `VaultBlobPut` | `…\nput\n{읽은 판}\n{판}\n{형식}\n{KDF}\n{salt}\n{iv}\n{암호문 SHA-256 base64url}\n{서명 시각}` | `VaultBlobView`, 판이 다르면 `409 VaultBlobConflict` |
+| `DELETE` `VaultBlobDelete` | `…\ndelete\n{읽은 판}\n{서명 시각}` | `204`, 판이 다르면 `409` |
+
+서명 시각은 30초 안이고 세션마다 늘어나야 한다(입장권 요청과 같은 표시를 쓴다). 본문은 16KB까지다.
+
 ## 시험
 
 | 단정 | 시험 |

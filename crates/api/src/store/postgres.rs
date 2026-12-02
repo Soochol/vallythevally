@@ -1,4 +1,4 @@
-use super::{StoredLease, audit_page_of, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_IDLE_SECONDS, SESSION_ABSOLUTE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use super::{StoredLease, VaultBlobWrite, audit_page_of, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_IDLE_SECONDS, SESSION_ABSOLUTE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide};
 use crate::secrets::{Secret, random_bytes, sha256};
@@ -282,6 +282,53 @@ impl PgStore {
             .execute(&self.pool)
             .await?;
         Ok(())
+    }
+
+    pub async fn vault_blob(&self, account: AccountId) -> Result<Option<contract::vault_blob::VaultBlobView>, sqlx::Error> {
+        let row = sqlx::query("SELECT blob, updated_at_ms FROM vault_blobs WHERE account_id = $1").bind(account.as_bytes().as_slice()).fetch_optional(&self.pool).await?;
+        row.map(|row| {
+            let blob: serde_json::Value = row.get("blob");
+            let blob = serde_json::from_value(blob).map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
+            Ok(contract::vault_blob::VaultBlobView { blob, updated_at_ms: row.get("updated_at_ms") })
+        })
+        .transpose()
+    }
+
+    pub async fn put_vault_blob(&self, account: AccountId, read_version: u64, blob: contract::vault_blob::VaultBlob, at_ms: i64) -> Result<VaultBlobWrite, sqlx::Error> {
+        let version = i64::try_from(blob.version).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+        let read = i64::try_from(read_version).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+        let body = serde_json::to_value(&blob).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+        let written = if read_version == 0 {
+            sqlx::query("INSERT INTO vault_blobs (account_id, version, blob, updated_at_ms) SELECT $1, $2, $3, $4 WHERE EXISTS (SELECT 1 FROM accounts WHERE id = $1) ON CONFLICT (account_id) DO NOTHING")
+                .bind(account.as_bytes().as_slice())
+                .bind(version)
+                .bind(body)
+                .bind(at_ms)
+                .execute(&self.pool)
+                .await?
+                .rows_affected()
+        } else {
+            sqlx::query("UPDATE vault_blobs SET version = $2, blob = $3, updated_at_ms = $4 WHERE account_id = $1 AND version = $5")
+                .bind(account.as_bytes().as_slice())
+                .bind(version)
+                .bind(body)
+                .bind(at_ms)
+                .bind(read)
+                .execute(&self.pool)
+                .await?
+                .rows_affected()
+        };
+        if written == 1 { Ok(VaultBlobWrite::Written) } else { Ok(VaultBlobWrite::Conflict(self.vault_blob(account).await?)) }
+    }
+
+    pub async fn delete_vault_blob(&self, account: AccountId, read_version: u64) -> Result<VaultBlobWrite, sqlx::Error> {
+        let read = i64::try_from(read_version).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+        let deleted = sqlx::query("DELETE FROM vault_blobs WHERE account_id = $1 AND version = $2").bind(account.as_bytes().as_slice()).bind(read).execute(&self.pool).await?.rows_affected();
+        if deleted == 1 { Ok(VaultBlobWrite::Written) } else { Ok(VaultBlobWrite::Conflict(self.vault_blob(account).await?)) }
+    }
+
+    pub async fn vault_blob_rows(&self) -> Result<i64, sqlx::Error> {
+        Ok(sqlx::query("SELECT count(*) AS rows FROM vault_blobs").fetch_one(&self.pool).await?.get("rows"))
     }
 
     pub async fn lease(&self, account: AccountId) -> Result<Option<StoredLease>, sqlx::Error> {

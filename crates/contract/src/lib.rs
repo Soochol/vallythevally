@@ -9,6 +9,7 @@ pub mod ingest;
 pub mod secret;
 pub mod session;
 pub mod ticket;
+pub mod vault_blob;
 mod wire;
 
 pub use wire::{DecodeError, EncodeError};

@@ -11,6 +11,7 @@ use contract::device::DeviceKeyBinding;
 use contract::secret::SecretText;
 use contract::session::{ApiErrorBody, LoginProvider, SessionView};
 use contract::ticket::*;
+use contract::vault_blob::{VaultBlob, VaultBlobConflict, VaultBlobDelete, VaultBlobPut, VaultBlobView, VaultKdf};
 use contract::{Broker, SymbolCode};
 use ts_rs::TS;
 
@@ -133,6 +134,12 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<AccumulateLeaseView>(),
         generated::<AccumulateRunRecord>(),
         generated::<FillDay>(),
+        generated::<VaultKdf>(),
+        generated::<VaultBlob>(),
+        generated::<VaultBlobView>(),
+        generated::<VaultBlobConflict>(),
+        generated::<VaultBlobPut>(),
+        generated::<VaultBlobDelete>(),
         generated::<BarVenue>(),
         generated::<GatewayBar>(),
     ]

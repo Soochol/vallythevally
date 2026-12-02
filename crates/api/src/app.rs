@@ -34,6 +34,7 @@ pub(crate) struct AppState {
     login_cookie_prefix: &'static str,
     pub(crate) gateway: Option<Arc<dyn crate::accumulate::AccumulateGateway>>,
     read_limits: crate::read_limit::ReadLimits,
+    pub(crate) vault_reads: crate::vault_blob::VaultReads,
 }
 
 impl AppState {
@@ -76,6 +77,7 @@ pub fn router_with_gateway(config: ApiConfig, store: Store, signer: TicketSigner
         login_cookie_prefix: if secure { "__Host-tikk_login_" } else { "tikk_login_" },
         gateway,
         read_limits: crate::read_limit::ReadLimits::default(),
+        vault_reads: crate::vault_blob::VaultReads::default(),
     });
     let signed_in_reads = reads.map(|reads| reads.route_layer(axum::middleware::from_fn_with_state(state.clone(), signed_in)));
     let app = Router::new()
@@ -93,6 +95,7 @@ pub fn router_with_gateway(config: ApiConfig, store: Store, signer: TicketSigner
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .merge(crate::documents::routes())
         .merge(crate::accumulate::routes())
+        .merge(crate::vault_blob::routes())
         .fallback(|| async { ApiError::not_found() })
         .method_not_allowed_fallback(|| async { ApiError::method_not_allowed() })
         .layer(axum::middleware::map_response(no_store))

@@ -75,6 +75,10 @@ impl ApiError {
         Self::new(StatusCode::CONFLICT, "device_key_bound", "세션에 다른 기기 서명 키가 묶여 있습니다")
     }
 
+    pub const fn vault_reads_exhausted() -> Self {
+        Self::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "금고 묶음 내려받기가 한 시간 한도를 넘었습니다")
+    }
+
     pub const fn cells_full() -> Self {
         Self::new(StatusCode::SERVICE_UNAVAILABLE, "cells_full", "게이트웨이 셀에 자리가 없습니다")
     }

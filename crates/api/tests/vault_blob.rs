@@ -1,0 +1,145 @@
+mod common;
+
+use common::{Browser, Device, Harness};
+use contract::vault_blob::{VAULT_BLOB_READS_PER_HOUR, VAULT_BLOB_SIGNATURE_HEADER, VAULT_BLOB_SIGNED_AT_HEADER, VaultBlob, VaultBlobDelete, VaultBlobPut, VaultKdf, vault_blob_read_signing_input};
+use reqwest::Method;
+
+const SALT: &str = "AAAAAAAAAAAAAAAAAAAAAA";
+const IV: &str = "AAAAAAAAAAAAAAAA";
+
+fn blob(version: u64, ciphertext: &str) -> VaultBlob {
+    VaultBlob { format: 1, version, kdf: VaultKdf::Argon2id { memory_kib: 65_536, iterations: 3, parallelism: 1 }, salt: SALT.into(), iv: IV.into(), ciphertext: ciphertext.into() }
+}
+
+struct Signed {
+    browser: Browser,
+    device: Device,
+}
+
+impl Signed {
+    async fn new(harness: &Harness, provider: &str, subject: &str) -> Signed {
+        let mut browser = harness.login(provider, subject).await;
+        let device = Device::new();
+        assert_eq!(browser.post("/v1/device-key", &device.binding(harness.now_ms())).await.status(), 200);
+        Signed { browser, device }
+    }
+
+    async fn put(&mut self, at_ms: i64, read_version: u64, blob: VaultBlob) -> reqwest::Response {
+        let signature = self.device.sign(&VaultBlobPut::signing_input(read_version, &blob, at_ms));
+        let body = VaultBlobPut { read_version, blob, signed_at_ms: at_ms, signature };
+        self.browser.send(Method::PUT, "/v1/vault-blob", &serde_json::to_string(&body).unwrap()).await
+    }
+
+    async fn delete(&mut self, at_ms: i64, read_version: u64) -> reqwest::Response {
+        let body = VaultBlobDelete { read_version, signed_at_ms: at_ms, signature: self.device.sign(&VaultBlobDelete::signing_input(read_version, at_ms)) };
+        self.browser.send(Method::DELETE, "/v1/vault-blob", &serde_json::to_string(&body).unwrap()).await
+    }
+
+    async fn get(&mut self, at_ms: i64) -> reqwest::Response {
+        let signature = self.device.sign(&vault_blob_read_signing_input(at_ms)).to_base64url();
+        self.browser.get_signed("/v1/vault-blob", &[(VAULT_BLOB_SIGNED_AT_HEADER, at_ms.to_string()), (VAULT_BLOB_SIGNATURE_HEADER, signature)]).await
+    }
+}
+
+async fn audit_actions(browser: &mut Browser, base: &str) -> Vec<String> {
+    let page: serde_json::Value = browser.get(&format!("{base}/v1/audit")).await.json().await.unwrap();
+    page["records"].as_array().unwrap().iter().filter_map(|record| {
+        let entry: serde_json::Value = serde_json::from_str(record["entry"].as_str()?).ok()?;
+        (entry["event"]["type"] == "vault_sync").then(|| entry["event"]["action"].as_str().unwrap().to_owned())
+    }).collect()
+}
+
+#[tokio::test]
+async fn a_blob_is_one_row_per_account_overwritten_in_place_and_gone_when_turned_off() {
+    let harness = Harness::start().await;
+    let mut alice = Signed::new(&harness, "google", "alice").await;
+    let now = harness.now_ms();
+    assert_eq!(alice.get(now).await.status(), 404);
+    assert_eq!(harness.store.vault_blob_rows().await.unwrap(), 0, "켜지 않은 계정은 행이 없다");
+
+    assert_eq!(alice.put(now + 1, 0, blob(1, "Zmlyc3Q")).await.status(), 200);
+    assert_eq!(harness.store.vault_blob_rows().await.unwrap(), 1);
+    let stale = alice.put(now + 2, 0, blob(1, "c2Vjb25k")).await;
+    assert_eq!(stale.status(), 409);
+    let stale: serde_json::Value = stale.json().await.unwrap();
+    assert_eq!((stale["code"].as_str(), stale["latest"]["blob"]["version"].as_u64()), (Some("version_conflict"), Some(1)));
+
+    assert_eq!(alice.put(now + 3, 1, blob(2, "c2Vjb25k")).await.status(), 200);
+    assert_eq!(harness.store.vault_blob_rows().await.unwrap(), 1, "덮어써도 계정당 한 행이다");
+    let served: serde_json::Value = alice.get(now + 4).await.json().await.unwrap();
+    assert_eq!((served["blob"]["version"].as_u64(), served["blob"]["ciphertext"].as_str()), (Some(2), Some("c2Vjb25k")));
+    assert!(!serde_json::to_string(&harness.store.vault_blob(served_account(&harness, &mut alice).await).await.unwrap()).unwrap().contains("Zmlyc3Q"), "옛 암호문이 남지 않는다");
+
+    let mut bob = Signed::new(&harness, "naver", "bob").await;
+    assert_eq!(bob.get(now + 5).await.status(), 404, "다른 계정의 묶음은 보이지 않는다");
+
+    assert_eq!(alice.delete(now + 6, 1).await.status(), 409);
+    assert_eq!(alice.delete(now + 7, 2).await.status(), 204);
+    assert_eq!(harness.store.vault_blob_rows().await.unwrap(), 0, "끄면 행이 없다");
+    assert_eq!(audit_actions(&mut alice.browser, &harness.base).await, vec!["enabled", "uploaded", "downloaded", "disabled"]);
+}
+
+async fn served_account(harness: &Harness, signed: &mut Signed) -> contract::ticket::AccountId {
+    let session: serde_json::Value = signed.browser.get(&format!("{}/v1/session", harness.base)).await.json().await.unwrap();
+    contract::ticket::AccountId::from_base64url(session["account"].as_str().unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn weak_or_malformed_blobs_and_unsigned_requests_are_refused() {
+    let harness = Harness::start().await;
+    let mut alice = Signed::new(&harness, "google", "alice").await;
+    let now = harness.now_ms();
+    let weak = VaultBlob { kdf: VaultKdf::Pbkdf2Sha256 { iterations: 599_999 }, ..blob(1, "eA") };
+    let thin = VaultBlob { kdf: VaultKdf::Argon2id { memory_kib: 65_535, iterations: 3, parallelism: 1 }, ..blob(1, "eA") };
+    let short_salt = VaultBlob { salt: "AAAA".into(), ..blob(1, "eA") };
+    for (offset, bad) in [weak, thin, short_salt, blob(2, "eA"), blob(1, "")].into_iter().enumerate() {
+        assert_eq!(alice.put(now + offset as i64, 0, bad).await.status(), 400);
+    }
+    let forged = VaultBlobPut { read_version: 0, blob: blob(1, "eA"), signed_at_ms: now + 10, signature: alice.device.sign("다른 글") };
+    assert_eq!(alice.browser.send(Method::PUT, "/v1/vault-blob", &serde_json::to_string(&forged).unwrap()).await.status(), 401);
+    assert_eq!(alice.put(now + 11, 0, blob(1, &"A".repeat(20_000))).await.status(), 413);
+    assert_eq!(alice.browser.get_signed("/v1/vault-blob", &[]).await.status(), 401);
+    assert_eq!(alice.put(now + 12, 0, blob(1, "eA")).await.status(), 200);
+    let replayed = alice.put(now + 12, 1, blob(2, "eA")).await;
+    assert_eq!(replayed.status(), 409);
+    let replayed: serde_json::Value = replayed.json().await.unwrap();
+    assert_eq!(replayed["code"], "replayed_signature", "같은 서명 시각은 다시 쓰지 못한다");
+    assert_eq!(harness.store.vault_blob_rows().await.unwrap(), 1);
+}
+
+#[tokio::test]
+async fn downloads_are_limited_per_account_per_hour_and_rows_go_with_the_account() {
+    let harness = Harness::start().await;
+    let mut alice = Signed::new(&harness, "google", "alice").await;
+    let start = harness.now_ms();
+    assert_eq!(alice.put(start, 0, blob(1, "eA")).await.status(), 200);
+    for index in 0..VAULT_BLOB_READS_PER_HOUR {
+        harness.clock.advance_ms(10);
+        assert_eq!(alice.get(harness.now_ms()).await.status(), 200, "{index}");
+    }
+    harness.clock.advance_ms(10);
+    let limited = alice.get(harness.now_ms()).await;
+    assert_eq!(limited.status(), 429);
+    harness.clock.advance_ms(3_600_000);
+    assert_eq!(alice.get(harness.now_ms()).await.status(), 200);
+    assert_eq!(alice.browser.send(Method::DELETE, "/v1/account", "{}").await.status(), 204);
+    assert_eq!(harness.store.vault_blob_rows().await.unwrap(), 0, "계정을 지우면 묶음도 지운다");
+}
+
+#[test]
+fn request_types_have_no_password_or_verifier_field() {
+    let put = serde_json::to_value(VaultBlobPut { read_version: 0, blob: blob(1, "eA"), signed_at_ms: 0, signature: Device::new().sign("x") }).unwrap();
+    let delete = serde_json::to_value(VaultBlobDelete { read_version: 0, signed_at_ms: 0, signature: Device::new().sign("x") }).unwrap();
+    fn names(value: &serde_json::Value, out: &mut Vec<String>) {
+        if let Some(map) = value.as_object() {
+            for (name, inner) in map {
+                out.push(name.to_lowercase());
+                names(inner, out);
+            }
+        }
+    }
+    let mut fields = Vec::new();
+    names(&put, &mut fields);
+    names(&delete, &mut fields);
+    assert!(fields.iter().all(|name| !["password", "passphrase", "verifier", "hash", "key"].iter().any(|banned| name.contains(banned))), "{fields:?}");
+}

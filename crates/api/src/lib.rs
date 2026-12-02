@@ -9,6 +9,7 @@ mod idp;
 mod secrets;
 pub mod settings;
 pub mod store;
+mod vault_blob;
 
 pub use app::{router, router_with_gateway, router_with_reads};
 pub use error::ApiError;
