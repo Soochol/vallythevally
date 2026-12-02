@@ -7,6 +7,7 @@ use axum::body::Body;
 use axum::extract::State;
 use axum::routing::post;
 use axum::{Extension, Json, Router};
+use backtest::metrics::thinned;
 use backtest::{BacktestError, Market, PriceBars, Strategy};
 use domain::{KstDate, Period};
 use script::graph::ParamId;
@@ -24,7 +25,6 @@ pub const BODY_LIMIT: usize = 2 * setup::JSON_LIMIT + 16 * 1024;
 pub const CONCURRENT_RUNS: usize = 2;
 pub const TIME_LIMIT: Duration = Duration::from_secs(10);
 pub const CACHED_RESULTS: usize = 64;
-pub const EQUITY_POINTS: usize = 2_000;
 pub const TRADES_SHOWN: usize = 500;
 pub(crate) const OPERATOR_LANE: &str = "operator";
 
@@ -544,9 +544,8 @@ pub fn compute(edition: &Edition, strategy: &Strategy, should_stop: &(dyn Fn() -
         Err(BacktestError::Stopped) => return Err(locked(&stop_reason).unwrap_or(Stop::Cancelled)),
         Err(_) => return Err(Stop::Cancelled),
     };
-    let picked = thinned(&report.drawdown);
-    let flat = vec![0.0; ghost.equity.len()];
-    let ghost_points = if ghost.dates == report.simulation.dates { points_at(&picked, &ghost.dates, &ghost.equity, &flat) } else { thin(&ghost.dates, &ghost.equity, &flat) };
+    let picked = thinned(&report.simulation.dates, &report.drawdown);
+    let ghost_points = points_at(&picked, &ghost.dates, &ghost.equity, None);
     let benchmark = crate::backtest_benchmark::benchmark_of(&prepared, rules, &report.simulation, &picked);
     let mut result = result_of(edition.generation(), strategy, report, Curves { picked, ghost: ghost_points, benchmark }, stock_count, &names, started.elapsed());
     result.delisted = edition.delisted_count(&used);
@@ -607,7 +606,7 @@ fn result_of(generation: u64, strategy: &Strategy, report: backtest::Report, cur
         badges: Vec::new(),
         params: strategy.param_values(),
         metrics: metrics_of(m),
-        equity: points_at(&curves.picked, &simulation.dates, &simulation.equity, &report.drawdown),
+        equity: points_at(&curves.picked, &simulation.dates, &simulation.equity, Some(&report.drawdown)),
         ghost: curves.ghost,
         monthly: report.monthly.iter().map(|r| BacktestMonth { year: r.year, month: r.month, value: r.value }).collect(),
         trades: shown,
@@ -652,27 +651,8 @@ pub(crate) fn metrics_of(m: &backtest::Metrics) -> BacktestMetrics {
     }
 }
 
-pub(crate) fn thinned(drawdown: &[f64]) -> Vec<usize> {
-    let len = drawdown.len();
-    if len <= EQUITY_POINTS {
-        return (0..len).collect();
-    }
-    let deepest = (0..len).max_by(|&a, &b| drawdown[a].total_cmp(&drawdown[b])).unwrap_or(0);
-    let stride = len.div_ceil(EQUITY_POINTS - 2);
-    let mut picked: Vec<usize> = (0..len).step_by(stride).collect();
-    picked.push(len - 1);
-    picked.push(deepest);
-    picked.sort_unstable();
-    picked.dedup();
-    picked
-}
-
-pub(crate) fn points_at(picked: &[usize], dates: &[backtest::Date], equity: &[f64], drawdown: &[f64]) -> Vec<BacktestEquityPoint> {
-    picked.iter().map(|&i| BacktestEquityPoint { date: dates[i].to_string(), equity: equity[i], drawdown: drawdown[i] }).collect()
-}
-
-pub fn thin(dates: &[backtest::Date], equity: &[f64], drawdown: &[f64]) -> Vec<BacktestEquityPoint> {
-    points_at(&thinned(drawdown), dates, equity, drawdown)
+pub(crate) fn points_at(picked: &[usize], dates: &[backtest::Date], equity: &[f64], drawdown: Option<&[f64]>) -> Vec<BacktestEquityPoint> {
+    picked.iter().map(|&i| BacktestEquityPoint { date: dates[i].to_string(), equity: equity[i], drawdown: drawdown.map_or(0.0, |d| d[i]) }).collect()
 }
 
 #[derive(Debug, Clone, Deserialize, TS)]
@@ -850,6 +830,7 @@ pub(crate) mod tests {
     use domain::{Ohlcv, Price, StockCode, Volume, Weekday};
 
     use super::*;
+    use backtest::metrics::EQUITY_POINTS;
     use crate::api::Market as Board;
     use crate::kiwoom::wire::{MillionWon, ScreenerListing};
     use crate::screener::store::{DayBar, Store, Write};
@@ -1276,12 +1257,13 @@ pub(crate) mod tests {
         let equity: Vec<f64> = (0..9_000).map(|i| 100.0 + (i as f64 * 0.01).sin()).collect();
         let mut drawdown = vec![0.0; 9_000];
         drawdown[4_321] = 0.5;
-        let points = thin(&dates, &equity, &drawdown);
+        let points = points_at(&thinned(&dates, &drawdown), &dates, &equity, Some(&drawdown));
         assert!(points.len() <= EQUITY_POINTS, "{}", points.len());
         assert_eq!(points.first().unwrap().date, dates[0].to_string());
         assert_eq!(points.last().unwrap().date, dates[8_999].to_string());
         assert!(points.iter().any(|p| p.drawdown == 0.5));
-        assert_eq!(thin(&dates[..10], &equity[..10], &drawdown[..10]).len(), 10);
+        assert_eq!(thinned(&dates[..10], &drawdown[..10]).len(), 10);
+        assert!(thinned(&dates[..2_500], &drawdown).iter().all(|&i| i < 2_500));
     }
 
     #[test]

@@ -50,7 +50,7 @@ import { readDockOrigins, writeDockOrigins } from "../persist/dockOrigins";
 import { readGroupSymbols, writeGroupSymbols, type GroupSymbols } from "../persist/groupSymbols";
 import { activeWindowId, onWindowTouch } from "./activeWindow";
 import { usePersistStore } from "./persist";
-import { ladderDensity, ladderRateHidden, useUiStore } from "./ui";
+import { ladderDensity, useUiStore } from "./ui";
 import { reclaimWindow, swapReclaimedWindow, type ReclaimedWindow } from "./windowReclaim";
 
 export type { GroupSymbols, ReclaimedWindow };
@@ -125,8 +125,8 @@ export function windowName(windows: readonly WindowIdentity[], window: WindowIde
 
 export const useWindowName = (window: WindowIdentity): string => useLayoutStore((s) => windowName(s.layout.windows, window));
 
-export function windowRefs(windows: readonly WindowState[], rateHidden = ladderRateHidden(), density: Density = ladderDensity()): WindowList {
-  const [first, ...rest] = windows.map(({ id, kind }): WindowRef => ({ id, kind, rateHidden: rateHidden && isLadderKind(kind), ladderDensity: isLadderKind(kind) ? density : undefined }));
+export function windowRefs(windows: readonly WindowState[], density: Density = ladderDensity()): WindowList {
+  const [first, ...rest] = windows.map(({ id, kind }): WindowRef => ({ id, kind, ladderDensity: isLadderKind(kind) ? density : undefined }));
   if (!first) throw new Error("창이 없는 레이아웃은 배치할 수 없습니다");
   return [first, ...rest];
 }

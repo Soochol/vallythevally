@@ -146,7 +146,7 @@ impl DiskUsage {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ReplyBody {
-    Status { sent_at: String, status: DaemonStatus },
+    Status { sent_at: String, status: Box<DaemonStatus> },
     Heartbeat { sent_at: String, sequence: u64, phase: DayPhase },
     Coverage { sent_at: String, days: Vec<CoverageDay> },
     Disk { sent_at: String, disk: DiskUsage },

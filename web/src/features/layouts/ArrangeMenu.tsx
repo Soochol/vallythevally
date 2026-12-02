@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { fitCanvas, rectsForArea } from "../../layout/canvas/arrange";
 import { countOverlaps } from "../../layout/canvas/geometry";
-import { useLadderDensity, useLadderRateShown, useUiStore } from "../../stores/ui";
+import { useLadderDensity, useUiStore } from "../../stores/ui";
 import { useLayoutStore, windowRefs } from "../../stores/layout";
 import { equalizeDockSizes, setLayoutMode } from "../workspace/canvasCommands";
 import { DockIcon } from "../icons";
@@ -13,7 +13,6 @@ export function ArrangeMenu() {
   const root = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const mode = useUiStore((s) => s.prefs.layoutMode);
-  const rateShown = useLadderRateShown();
   const density = useLadderDensity();
   const hasDock = useLayoutStore((s) => !!s.layout.placement.dock);
   const canvasPlacement = useLayoutStore((s) => s.layout.placement.canvas);
@@ -23,10 +22,10 @@ export function ArrangeMenu() {
   const canRedo = useLayoutStore((s) => s.redos.length > 0);
   const overlaps = useMemo(() => {
     if (mode !== "canvas" || !canvasArea) return 0;
-    const refs = windowRefs(windows, !rateShown, density);
+    const refs = windowRefs(windows, density);
     const fitted = fitCanvas(canvasPlacement, refs, canvasArea);
     return countOverlaps(Object.values(rectsForArea(fitted, refs, canvasArea)));
-  }, [mode, canvasArea, canvasPlacement, windows, rateShown, density]);
+  }, [mode, canvasArea, canvasPlacement, windows, density]);
   const items: MenuItem[] = [
     mode === "canvas"
       ? { kind: "action", label: "가지런히", hint: overlaps > 0 ? `겹침 ${overlaps}` : undefined, onSelect: layoutCommands.resetPlacement }
@@ -42,7 +41,7 @@ export function ArrangeMenu() {
         <DockIcon />
         {mode === "canvas" && overlaps > 0 && <Badge tone="warning">겹침 {overlaps}</Badge>}
       </button>
-      {open && <Menu label="배치" root={root} items={items} className="topbar-popover" onClose={() => setOpen(false)}>
+      {open && <Menu label="배치" root={root} items={items} onClose={() => setOpen(false)}>
         <div className="layout-mode-control" onKeyDown={(event) => event.stopPropagation()}>
           <span id="layout-mode-label">창 배치 방식</span>
           <div role="group" aria-labelledby="layout-mode-label" className="ui-seg layout-mode-segments" data-size="sm">

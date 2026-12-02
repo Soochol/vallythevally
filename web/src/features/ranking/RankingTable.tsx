@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExterna
 import type { Ranking } from "../../api/generated/Ranking";
 import type { RankingRow } from "../../api/generated/RankingRow";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { WindowId } from "../../layout/kinds";
 import { LIST_COLUMN_GAP, LIST_EDGE, RateBadge, listRowFill } from "../list/listRow";
 import { NarrowHiddenNote } from "../list/NarrowHidden";
 import { useFitted } from "../list/useFitted";
@@ -12,6 +13,7 @@ import { RankingRowMenu, type RankingMenuState } from "./RankingRowMenu";
 import { symbolDragProps } from "../../stores/symbolDrag";
 
 interface Props {
+  windowId?: WindowId | null;
   ranking: Ranking;
   rows: readonly RankingRow[];
   activeRow: RankingActiveRowStore;
@@ -38,6 +40,7 @@ function useIsActiveRankingRow(activeRow: RankingActiveRowStore, code: SymbolCod
 }
 
 interface RowProps {
+  windowId: WindowId | null;
   row: RankingRow;
   columns: readonly Column[];
   hidden: readonly Column[];
@@ -46,7 +49,7 @@ interface RowProps {
   onOpenMenu(code: SymbolCode, x: number, y: number): void;
 }
 
-function RankingTableRowFrame({ row, columns, hidden, activeRow, onChoose, onOpenMenu }: RowProps) {
+function RankingTableRowFrame({ windowId, row, columns, hidden, activeRow, onChoose, onOpenMenu }: RowProps) {
   const active = useIsActiveRankingRow(activeRow, row.code);
   const places = placesOf(row);
   return (
@@ -58,7 +61,7 @@ function RankingTableRowFrame({ row, columns, hidden, activeRow, onChoose, onOpe
       data-active={active || undefined}
       aria-current={active ? "true" : undefined}
       className={`rk-line ${listRowFill(active)} ${row.listed ? "" : "rk-unlisted"}`}
-      {...symbolDragProps({ code: row.code, name: row.name, sourceWindow: null })}
+      {...symbolDragProps({ code: row.code, name: row.name, sourceWindow: windowId })}
       onClick={() => onChoose(row)}
       onContextMenu={(e) => { e.preventDefault(); onOpenMenu(row.code, e.clientX, e.clientY); }}
     >
@@ -80,7 +83,7 @@ function RankingTableRowFrame({ row, columns, hidden, activeRow, onChoose, onOpe
 
 const RankingTableRow = memo(RankingTableRowFrame);
 
-export function RankingTable({ ranking, rows, activeRow, onChoose, onOpenInCell, onNearEnd, scroller }: Props) {
+export function RankingTable({ windowId = null, ranking, rows, activeRow, onChoose, onOpenInCell, onNearEnd, scroller }: Props) {
   const all = useMemo(() => columnsFor(ranking), [ranking]);
   const fit = useCallback((chosen: readonly Column[], width: number) => fitRankingColumns(ranking.kind, chosen, width), [ranking.kind]);
   const { shown: columns, hidden } = useFitted(scroller, all, fit);
@@ -154,6 +157,7 @@ export function RankingTable({ ranking, rows, activeRow, onChoose, onOpenInCell,
           {rows.map((row) => (
             <RankingTableRow
               key={row.code}
+              windowId={windowId}
               row={row}
               columns={columns}
               hidden={hidden}

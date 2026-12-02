@@ -33,7 +33,7 @@ export function setLadderRate(show: boolean) {
   const docks = new Map<string, DockPlacement>();
   if (room) {
     reshapePlacements(({ windows, placement }) => {
-      const shifted = shiftForLadderRate(placement, { show, windows: { hidden: windowRefs(windows, true), shown: windowRefs(windows, false) }, mode: prefs.layoutMode, room }, memory);
+      const shifted = shiftForLadderRate(placement, { show, windows: windowRefs(windows), mode: prefs.layoutMode, room }, memory);
       if (shifted.remembered && !docks.has(shifted.remembered[0])) docks.set(...shifted.remembered);
       return shifted.placement;
     });

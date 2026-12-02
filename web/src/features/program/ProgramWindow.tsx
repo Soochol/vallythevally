@@ -162,14 +162,14 @@ const Table = memo(function Table({
   const style = { "--pg-time": `${widths[0]}ch`, "--pg-price": `${widths[1]}ch` } as CSSProperties;
   return (
     <div className="pg-table" role="table" aria-label="프로그램 체결" style={style}>
-      <div className="pg-tr pg-th" role="row"><span role="columnheader">시각</span><span role="columnheader" className="pg-num">현재가</span><span role="columnheader" className="pg-num">순매수 증감</span></div>
+      <div className="pg-tr pg-th" role="row"><span role="columnheader">시각</span><span role="columnheader" className="pg-price pg-num">현재가</span><span role="columnheader" className="pg-num">순매수 증감</span></div>
       <div ref={windowed.scroller} className="pg-body" onScroll={windowed.onScroll}>
         <div ref={windowed.list} className="pg-rows" style={windowed.spacing}>
           {visible.slice(windowed.range.start, windowed.range.end).map((line) =>
             line.kind === "gap" ? (
               <div key={line.key} className="pg-gap" role="row" data-testid="program-gap" title="연결이 끊겼다 이어진 사이는 비어 있습니다">{line.time} 끊김 · 이 사이 비어 있음</div>
             ) : (
-              <div key={line.row.key} className="pg-tr" role="row" data-testid="program-row" data-source={line.row.source} data-bold={bold.has(line.row.key) ? "" : undefined}>
+              <div key={line.row.key} className="pg-tr" role="row" data-testid="program-row" data-source={line.row.source} data-bold={bold.has(line.row.key) ? "" : undefined} title={`${line.row.time} · 현재가 ${priceText(line.row)}`}>
                 <span role="cell" className="pg-time">{line.row.time}</span>
                 <span role="cell" className={`pg-price pg-num ${line.row.price === null ? "" : TONE_CLASS[priceTone(line.row.price, previousClose)] ?? ""}`}>{priceText(line.row)}</span>
                 <span role="cell" className="pg-change pg-num" data-testid="program-change">

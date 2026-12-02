@@ -265,7 +265,7 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
         </div>
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           {screen ? (
-            <Results screen={screen} run={run} rows={rows} filteredRows={filteredRows} filter={resultFilter} status={status} block={block} onRun={execute} onEdit={desktop ? () => setEditing(true) : () => openDialog(id)} selected={active} keyboardFocus={keyboardFocus} onSelect={select} onOpenInCell={openInCell} />
+            <Results windowId={id} screen={screen} run={run} rows={rows} filteredRows={filteredRows} filter={resultFilter} status={status} block={block} onRun={execute} onEdit={desktop ? () => setEditing(true) : () => openDialog(id)} selected={active} keyboardFocus={keyboardFocus} onSelect={select} onOpenInCell={openInCell} />
           ) : (
             <div className="min-h-0 flex-1 overflow-y-auto">
               <NoScreen query={screens} onCreate={createScreen} onPreset={createPreset} />
@@ -544,6 +544,7 @@ interface ResultFilterState {
 }
 
 interface ResultsProps {
+  windowId: WindowId | null;
   screen: Screen;
   run: ScreenRun | null;
   rows: readonly ScreenerRow[];
@@ -559,7 +560,7 @@ interface ResultsProps {
   onOpenInCell(code: SymbolCode): void;
 }
 
-function Results({ screen, run, rows, filteredRows, filter, status, block, onRun, onEdit, selected, keyboardFocus, onSelect, onOpenInCell }: ResultsProps) {
+function Results({ windowId, screen, run, rows, filteredRows, filter, status, block, onRun, onEdit, selected, keyboardFocus, onSelect, onOpenInCell }: ResultsProps) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const { start } = useUpdateCommands();
   const offline = useFeedBeforeConnect() !== null;
@@ -633,7 +634,7 @@ function Results({ screen, run, rows, filteredRows, filter, status, block, onRun
   if (result) return (
     <>
       {renderFailureBanner()}
-      <ResultList screen={screen} result={result} rows={rows} filteredRows={filteredRows} filter={filter} status={status} running={run?.kind === "running"} rerun={rerun} onRun={onRun} onEdit={onEdit} selected={selected} keyboardFocus={keyboardFocus} onSelect={onSelect} onOpenInCell={onOpenInCell} />
+      <ResultList windowId={windowId} screen={screen} result={result} rows={rows} filteredRows={filteredRows} filter={filter} status={status} running={run?.kind === "running"} rerun={rerun} onRun={onRun} onEdit={onEdit} selected={selected} keyboardFocus={keyboardFocus} onSelect={onSelect} onOpenInCell={onOpenInCell} />
     </>
   );
   if (failure) {
@@ -760,7 +761,7 @@ function ResultInfo({ result, refetch }: { result: ScreenerResult; refetch: Refe
   );
 }
 
-function ResultList({ screen, result, rows, filteredRows, filter, status, running, rerun, onRun, onEdit, selected, keyboardFocus, onSelect, onOpenInCell }: ResultListProps) {
+function ResultList({ windowId, screen, result, rows, filteredRows, filter, status, running, rerun, onRun, onEdit, selected, keyboardFocus, onSelect, onOpenInCell }: ResultListProps) {
   const { start } = useUpdateCommands();
   const offline = useFeedBeforeConnect() !== null;
   const needsKiwoom = useScreenerRefreshNeedsKiwoom();
@@ -904,7 +905,7 @@ function ResultList({ screen, result, rows, filteredRows, filter, status, runnin
         </div>
       ) : (
         <div ref={scrollRef} data-screener-scroll className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]">
-          <ResultTable screen={screen} asOf={result.asOf} rows={filteredRows} selected={selected} keyboardFocus={keyboardFocus} fittedExtra={fittedExtra} scrollerRef={scrollRef} sort={sort} onSort={setSort} onSelect={onSelect} onOpenInCell={onOpenInCell} />
+          <ResultTable windowId={windowId} screen={screen} asOf={result.asOf} rows={filteredRows} selected={selected} keyboardFocus={keyboardFocus} fittedExtra={fittedExtra} scrollerRef={scrollRef} sort={sort} onSort={setSort} onSelect={onSelect} onOpenInCell={onOpenInCell} />
         </div>
       )}
     </section>

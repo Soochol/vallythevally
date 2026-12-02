@@ -19,6 +19,7 @@ use crate::clock::kst;
 use crate::collected::Collected;
 use crate::collected::kind::{CollectedExpectedTrade, CollectedKind, CollectedTradeTick, ExpectedTrades, FidValues};
 use crate::collected_store::{DayIndexState, FileStamp, StampLru, open_connection, path_str, read_path_stamp, read_stamp};
+use crate::collected_host::CollectedHost;
 use crate::http::{ApiFailure, AppState};
 use crate::shared_data::{CollectorPaths, FlowCursor, SYMBOL_FLOW_FOLDER};
 use crate::symbols::Directory;
@@ -512,10 +513,14 @@ fn append_pending_today(paths: &CollectorPaths, now: KstTime, days: &mut Vec<Str
 }
 
 pub fn routes() -> Router<Arc<AppState>> {
+    routes_for()
+}
+
+pub fn routes_for<H: CollectedHost>() -> Router<Arc<H>> {
     Router::new()
-        .route("/api/symbols/{code}/premarket/days", get(premarket_days))
-        .route("/api/symbols/{code}/premarket/compare", get(premarket_compare))
-        .route("/api/premarket/snapshot", get(premarket_snapshot))
+        .route("/api/symbols/{code}/premarket/days", get(premarket_days::<H>))
+        .route("/api/symbols/{code}/premarket/compare", get(premarket_compare::<H>))
+        .route("/api/premarket/snapshot", get(premarket_snapshot::<H>))
 }
 
 fn parse_stock(code: &str) -> Result<StockCode, ApiFailure> {
@@ -552,50 +557,55 @@ fn parse_days_query(raw: Option<&str>) -> Result<Option<Vec<(KstDate, String)>>,
     Ok(Some(parsed))
 }
 
-async fn premarket_days(State(st): State<Arc<AppState>>, AxumPath(code): AxumPath<String>) -> Result<Json<PreMarketDays>, ApiFailure> {
-    let stock = parse_stock(&code)?;
-    let days = st
-        .premarket
-        .days(st.collector_paths.snapshot(), stock, st.clock.now())
-        .await
-        .map_err(|e| internal_error("장전 날짜 목록을 읽지 못했습니다", e))?;
-    Ok(Json(days))
+async fn premarket_days<H: CollectedHost>(State(st): State<Arc<H>>, AxumPath(code): AxumPath<String>) -> Result<Json<PreMarketDays>, H::Failure> {
+    st.answer(async {
+        let st = st.as_ref();
+        let stock = parse_stock(&code)?;
+        let days = st.services()
+            .premarket
+            .days(st.collector_paths(), stock, st.clock().now())
+            .await
+            .map_err(|e| internal_error("장전 날짜 목록을 읽지 못했습니다", e))?;
+        Ok(Json(days))
+    })
+    .await
 }
 
-async fn premarket_compare(
-    State(st): State<Arc<AppState>>,
-    AxumPath(code): AxumPath<String>,
-    Query(q): Query<HashMap<String, String>>,
-) -> Result<Json<PreMarketCompare>, ApiFailure> {
-    let stock = parse_stock(&code)?;
-    let requested_days = parse_days_query(q.get("days").map(String::as_str))?;
-    let compare = st
-        .premarket
-        .compare(st.collector_paths.snapshot(), stock, requested_days, st.clock.now())
-        .await
-        .map_err(|e| internal_error("장전 날짜 비교 자료를 읽지 못했습니다", e))?;
-    Ok(Json(compare))
+async fn premarket_compare<H: CollectedHost>(State(st): State<Arc<H>>, AxumPath(code): AxumPath<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<PreMarketCompare>, H::Failure> {
+    st.answer(async {
+        let st = st.as_ref();
+        let stock = parse_stock(&code)?;
+        let requested_days = parse_days_query(q.get("days").map(String::as_str))?;
+        let compare = st.services()
+            .premarket
+            .compare(st.collector_paths(), stock, requested_days, st.clock().now())
+            .await
+            .map_err(|e| internal_error("장전 날짜 비교 자료를 읽지 못했습니다", e))?;
+        Ok(Json(compare))
+    })
+    .await
 }
 
-async fn premarket_snapshot(
-    State(st): State<Arc<AppState>>,
-    Query(q): Query<HashMap<String, String>>,
-) -> Result<Response, ApiFailure> {
-    let requested_date = match q.get("date").map(|s| s.trim()).filter(|s| !s.is_empty()) {
-        Some(raw) => {
-            let date = KstDate::parse_yyyymmdd(raw)
-                .ok_or_else(|| ApiFailure::bad_request(format!("date는 YYYYMMDD 형식입니다: {raw}")))?;
-            Some((date, raw.to_owned()))
-        }
-        None => None,
-    };
-    let directory = st.symbols.updates().borrow().clone();
-    let bytes = st
-        .premarket
-        .snapshot_bytes(st.collector_paths.snapshot(), requested_date, directory, st.clock.now())
-        .await
-        .map_err(|e| internal_error("장전 전 종목 스냅샷을 읽지 못했습니다", e))?;
-    Ok((StatusCode::OK, [(header::CONTENT_TYPE, "application/json")], bytes).into_response())
+async fn premarket_snapshot<H: CollectedHost>(State(st): State<Arc<H>>, Query(q): Query<HashMap<String, String>>) -> Result<Response, H::Failure> {
+    st.answer(async {
+        let st = st.as_ref();
+        let requested_date = match q.get("date").map(|s| s.trim()).filter(|s| !s.is_empty()) {
+            Some(raw) => {
+                let date = KstDate::parse_yyyymmdd(raw)
+                    .ok_or_else(|| ApiFailure::bad_request(format!("date는 YYYYMMDD 형식입니다: {raw}")))?;
+                Some((date, raw.to_owned()))
+            }
+            None => None,
+        };
+        let directory = st.listing();
+        let bytes = st.services()
+            .premarket
+            .snapshot_bytes(st.collector_paths(), requested_date, directory, st.clock().now())
+            .await
+            .map_err(|e| internal_error("장전 전 종목 스냅샷을 읽지 못했습니다", e))?;
+        Ok((StatusCode::OK, [(header::CONTENT_TYPE, "application/json")], bytes).into_response())
+    })
+    .await
 }
 
 fn internal_error(context: &str, detail: String) -> ApiFailure {

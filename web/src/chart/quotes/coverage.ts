@@ -11,10 +11,10 @@ const toDay = (date: string): number => Date.parse(`${date}T00:00:00Z`) / DAY_MS
 
 const fromDay = (day: number): string => new Date(day * DAY_MS).toISOString().slice(0, 10);
 
-function splitNewest(fromDayNum: number, toDayNum: number): DateRange[] {
+function splitNewest(fromDayNum: number, toDayNum: number, maxDays: number): DateRange[] {
   const out: DateRange[] = [];
   for (let end = toDayNum; end >= fromDayNum; ) {
-    const start = Math.max(fromDayNum, end - (MAX_RANGE_DAYS - 1));
+    const start = Math.max(fromDayNum, end - (maxDays - 1));
     out.push({ from: fromDay(start), to: fromDay(end) });
     end = start - 1;
   }
@@ -41,11 +41,11 @@ export function mergeRanges(ranges: readonly DateRange[], added: DateRange): Dat
   return merged.map((r) => ({ from: fromDay(r.from), to: fromDay(r.to) }));
 }
 
-export function missingFromRanges(need: DateRange, haves: readonly DateRange[]): DateRange[] {
+export function missingFromRanges(need: DateRange, haves: readonly DateRange[], maxDays: number = MAX_RANGE_DAYS): DateRange[] {
   const nFrom = toDay(need.from);
   const nTo = toDay(need.to);
   if (nFrom > nTo) return [];
-  if (haves.length === 0) return splitNewest(nFrom, nTo);
+  if (haves.length === 0) return splitNewest(nFrom, nTo, maxDays);
   const gaps: { from: number; to: number }[] = [];
   let cursor = nFrom;
   for (const h of haves) {
@@ -60,7 +60,7 @@ export function missingFromRanges(need: DateRange, haves: readonly DateRange[]):
   if (cursor <= nTo) gaps.push({ from: cursor, to: nTo });
   const out: DateRange[] = [];
   for (let i = gaps.length - 1; i >= 0; i--) {
-    out.push(...splitNewest(gaps[i]!.from, gaps[i]!.to));
+    out.push(...splitNewest(gaps[i]!.from, gaps[i]!.to, maxDays));
   }
   return out;
 }

@@ -24,6 +24,7 @@ mod files;
 mod handoff;
 mod journal;
 mod process;
+mod query;
 mod restart_window;
 mod schedule;
 mod settings;
@@ -38,6 +39,7 @@ pub use daemon::{Control, Injected, Inputs, StartError, Supervisor, load_plan};
 pub use handoff::{STOCK_TYPES, effective_plan, registrations_of};
 pub use journal::{JOURNAL_VERSION, JournalEvent, journal_path, kst_stamp, read_lossy};
 pub use process::{ChildMessage, ChildProcess, FORWARDED_VARIABLES, Launcher, SharedLaunch, Spawned, TokioLauncher};
+pub use query::{QueryReport, QueryState};
 pub use shared::{SharedInjected, SharedInputs, SharedReport, SharedStartError, SharedSupervisor};
 pub use schedule::{Daemon, SharedJobs, DaemonInjected, DaemonInputs, DaemonStartError, DayTimes, FinalizeRunner, ProcessFinalizeRunner, ScheduleSettings, finalize_arguments, parse_clock_time};
 pub use settings::{MarketOpenCheck, Settings, SocketSetting};
@@ -73,7 +75,7 @@ const SPEC: ArgSpec = ArgSpec {
         "shared-config",
         "shared",
     ],
-    flag_options: &[],
+    flag_options: &["query-pool"],
 };
 
 const DAEMON_ONLY_OPTIONS: [&str; 14] = [
@@ -339,7 +341,8 @@ fn run_daemon(arguments: &Arguments, keys_path: &std::path::Path) -> ExitCode {
             Ok(daemon) => daemon
                 .with_shared_dir(shared_dir)
                 .with_shared_jobs(SharedJobs { assignment_path: shared_config, kis_transport })
-                .with_telegram(telegram.map(|telegram| AlertTelegram::spawn(telegram, &state_folder))),
+                .with_telegram(telegram.map(|telegram| AlertTelegram::spawn(telegram, &state_folder)))
+                .with_query_pool(arguments.flag("query-pool")),
             Err(error) => {
                 eprintln!("supervise: 시작하지 못했습니다: {error}");
                 return ExitCode::FAILURE;
@@ -357,6 +360,9 @@ fn run_daemon(arguments: &Arguments, keys_path: &std::path::Path) -> ExitCode {
 fn run_single_day(arguments: &Arguments, keys_path: &std::path::Path, date: &str) -> ExitCode {
     if let Some(option) = DAEMON_ONLY_OPTIONS.iter().find(|option| arguments.value(option).is_some()) {
         return usage_error(format_args!("--{option}은 --date 없이 도는 데몬에서만 씁니다"));
+    }
+    if arguments.flag("query-pool") {
+        return usage_error("--query-pool은 --date 없이 도는 데몬에서만 씁니다");
     }
     let Some(date) = date.parse::<u32>().ok().filter(|date| (10_000_101..=99_991_231).contains(date)) else {
         return usage_error("--date YYYYMMDD가 필요합니다");

@@ -295,7 +295,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       tabIndex={0}
       aria-label={`칸 ${cellNumber}: ${[name, venueLabel(cell.symbol, venue), PERIOD_LABEL[cell.period]].filter(Boolean).join(" ")}`}
       aria-busy={showLoading}
-      className="relative min-h-0 min-w-0 flex-1 bg-chart-bg focus-visible:outline-offset-[-2px]"
+      className="relative min-h-0 min-w-0 flex-1 bg-chart-bg outline-none"
     >
       <div ref={chartEl} className={chartBoxClass} />
       {status.kind === "ready" && <AxisMode cellId={cellId} corner={corner} />}

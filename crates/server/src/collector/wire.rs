@@ -160,6 +160,53 @@ pub struct CollectorStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub shared_jobs: Option<CollectorSharedJobs>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub query_pool: Option<CollectorQueryPool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct CollectorQueryPool {
+    pub state: CollectorQueryState,
+    pub restarts: u32,
+    pub lanes: Vec<CollectorLane>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum CollectorQueryState {
+    Starting,
+    Serving,
+    Restarting,
+    Stopped,
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct CollectorLane {
+    pub name: String,
+    pub health: CollectorLaneHealth,
+    pub in_flight: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "state", rename_all = "snake_case")]
+#[ts(export)]
+pub enum CollectorLaneHealth {
+    Open,
+    Cooling {
+        #[ts(type = "number")]
+        until: i64,
+    },
+    Probing,
+    NoToken,
+    Halted,
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

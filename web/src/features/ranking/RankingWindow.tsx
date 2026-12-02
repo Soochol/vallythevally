@@ -120,7 +120,7 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
         ) : page.rows.length === 0 ? (
           <EmptyState title="순위가 비어 있습니다" />
         ) : (
-          <RankingTable ranking={ranking} rows={page.rows} activeRow={activeRow} onChoose={choose} onOpenInCell={openInCell} onNearEnd={feed.more} scroller={scroller} />
+          <RankingTable windowId={id} ranking={ranking} rows={page.rows} activeRow={activeRow} onChoose={choose} onOpenInCell={openInCell} onNearEnd={feed.more} scroller={scroller} />
         )}
       </div>
       {feedActive && page !== null && (

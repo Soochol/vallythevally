@@ -354,7 +354,7 @@ async function assertSlotNoOverflowOrOverlap(locator: ReturnType<Page["locator"]
 test.describe("좁은 폭 축약 규칙과 4개 테마 대비", () => {
   test.use({ clockStart: "20261118085800" });
 
-  test("호가주문창과 10호가창은 480·410·360·320·272 폭에서 넘침과 겹침이 0이고 4개 테마 색 대비가 유지된다", async ({ page, scenario }) => {
+  test("호가주문창과 10호가창은 480·410·360·320·272 폭과 10호가 최소 폭 220px에서 넘침과 겹침이 0이고 4개 테마 색 대비가 유지된다", async ({ page, scenario }) => {
     await page.clock.install({ time: scenario.now });
     await openOrderAndBook(page, scenario);
 
@@ -388,7 +388,7 @@ test.describe("좁은 폭 축약 규칙과 4개 테마 대비", () => {
       if (group) group.style.width = "220px";
     });
     await assertSlotNoOverflowOrOverlap(bookAuction);
-    await expect(bookAuction.locator(".od-xbar-rate")).toBeHidden();
+    await expect(bookAuction.locator(".od-xbar-rate")).toBeVisible();
 
     await page.evaluate(() => {
       for (const sel of ['[data-testid="order-window"]', '[data-testid="book-window"]']) {

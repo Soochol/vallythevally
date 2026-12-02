@@ -9,7 +9,6 @@ import { useSymbolInfo } from "../../api/queries";
 import { fetchQuoteTotals } from "../../api/quoteMinutes";
 import { daySummaryQuery } from "../../api/userData";
 import { isIndexCode } from "../../lib/symbol";
-import { usePublicMode } from "../../public-mode/serverMode";
 import { serverNow, useServerClock } from "../../stores/serverClock";
 import { dayBars, kstDateOf } from "../brokers/history";
 import {
@@ -27,9 +26,8 @@ const GC_TIME_MS = 5 * 60 * 1000;
 const EMPTY_BARS: readonly Bar[] = [];
 
 export function useReplayData(code: SymbolCode, requestedDate: string | null) {
-  const publicMode = usePublicMode();
   const accessQuery = useBookReplayAccess();
-  const available = !publicMode && accessQuery.data?.available === true;
+  const available = accessQuery.data?.available === true;
   const stockCode = isIndexCode(code) ? null : code;
 
   const daysQuery = useBookReplayDays(code, available);
@@ -175,7 +173,6 @@ export function useReplayData(code: SymbolCode, requestedDate: string | null) {
   const replayFailed = metaQuery.isError || (needsMinuteFallback && replayDayQuery.isError);
 
   return {
-    publicMode,
     accessPending: accessQuery.isPending,
     available,
     days,

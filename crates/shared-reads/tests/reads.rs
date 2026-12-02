@@ -28,7 +28,7 @@ struct Harness {
 }
 
 fn config(dir: &Path) -> ReadsConfig {
-    ReadsConfig { shared_dir: dir.to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: None, snapshot_stale_limit: Duration::from_secs(120), etf: None }
+    ReadsConfig { shared_dir: dir.to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: None, snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None }
 }
 
 fn clock() -> Clock {
@@ -332,6 +332,7 @@ struct FakeBroker {
     rows: Vec<(domain::Period, KstTime, u64)>,
     page_size: usize,
     auth_broken: std::sync::atomic::AtomicBool,
+    program_empty: std::sync::atomic::AtomicBool,
 }
 
 impl FakeBroker {
@@ -340,7 +341,7 @@ impl FakeBroker {
     }
 
     fn paged(rows: Vec<(domain::Period, KstTime, u64)>, page_size: usize) -> Arc<FakeBroker> {
-        Arc::new(FakeBroker { calls: std::sync::Mutex::new(Vec::new()), rows, page_size, auth_broken: std::sync::atomic::AtomicBool::new(false) })
+        Arc::new(FakeBroker { calls: std::sync::Mutex::new(Vec::new()), rows, page_size, auth_broken: std::sync::atomic::AtomicBool::new(false), program_empty: std::sync::atomic::AtomicBool::new(false) })
     }
 
     fn calls(&self) -> Vec<(domain::Period, String, Option<String>)> {
@@ -459,8 +460,24 @@ impl server::market_source::MarketSource for FakeBroker {
         Box::pin(async move { Ok(server::market_source::TapePage { rows: vec![row], skipped: 0, next: Some(server::market_source::Cursor::new((page + 1).to_string())) }) })
     }
 
-    fn program_trades_page(&self, _: domain::StockCode, _: KstDate, _: Option<server::market_source::Cursor>, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::market_source::TapePage<server::api::ProgramTradePoint>, server::market_source::SourceError>> {
-        refused()
+    fn program_trades_page(&self, code: domain::StockCode, _: KstDate, cursor: Option<server::market_source::Cursor>, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::market_source::TapePage<server::api::ProgramTradePoint>, server::market_source::SourceError>> {
+        let page: u32 = cursor.as_ref().map_or(0, |cursor| cursor.as_str().parse().unwrap());
+        self.calls.lock().unwrap().push((domain::Period::Day, format!("program {} {page}", code.as_str()), None));
+        if self.auth_broken.load(std::sync::atomic::Ordering::SeqCst) {
+            let failure = server::market_source::SourceFailure {
+                code: server::api::ApiErrorCode::KiwoomAuthFailed,
+                reason: server::api::ApiErrorReason::NotConnected,
+                message: "운영자 앱키 설정 진단: 토큰 발급 거절".to_owned(),
+                retry_at: None,
+                manual_action_required: true,
+            };
+            return Box::pin(async move { Err(server::market_source::SourceError::Failed(failure)) });
+        }
+        if self.program_empty.load(std::sync::atomic::Ordering::SeqCst) {
+            return Box::pin(async { Ok(server::market_source::TapePage { rows: Vec::new(), skipped: 0, next: None }) });
+        }
+        let point = server::api::ProgramTradePoint { time: format!("09:{:02}:00", 59 - page), price: Some(71_000), buy_quantity: 3, sell_quantity: 1, net_quantity: 2, buy_amount: 300, sell_amount: 100, net_amount: 200 };
+        Box::pin(async move { Ok(server::market_source::TapePage { rows: vec![point], skipped: 0, next: Some(server::market_source::Cursor::new((page + 1).to_string())) }) })
     }
 }
 
@@ -848,4 +865,291 @@ async fn operator_key_failures_reach_users_without_operator_details() {
     }
     let (status, unknown) = h.get("/api/symbols/999999/order-book").await;
     assert_eq!((status, unknown["error"]["code"].as_str(), unknown["error"]["manualActionRequired"].as_bool()), (404, Some("unknown_symbol"), Some(false)));
+}
+
+fn broker_flow_row(recv_s: i64, buy_qty: &str) -> server::shared_data::FlowRow {
+    let values = (141..=180)
+        .map(|fid| match fid {
+            141 => Some("삼  성 ".to_owned()),
+            146 => Some("030".to_owned()),
+            151 => Some(" 키움증권".to_owned()),
+            156 => Some("050".to_owned()),
+            161 => Some("90".to_owned()),
+            166 => Some("-5".to_owned()),
+            171 => Some(buy_qty.to_owned()),
+            176 => Some("+7".to_owned()),
+            _ => None,
+        })
+        .collect();
+    server::shared_data::FlowRow { recv_ms: recv_s * 1000 + 250, values }
+}
+
+fn write_broker_flow(dir: &Path, rows: &[server::shared_data::FlowRow]) {
+    let path = server::shared_data::flow_path(dir, DAY, "0F", "005930", "collect-01");
+    let fids: Vec<u32> = (141..=180).collect();
+    server::shared_data::FlowWriter::open(&path, server::shared_data::FlowDescription::new("0F", "005930", DAY, "collect-01", &fids)).unwrap().append(rows).unwrap();
+    let links = server::shared_data::flow_links_path(dir, DAY, "collect-01");
+    std::fs::create_dir_all(links.parent().unwrap()).unwrap();
+    std::fs::write(links, format!("{}\n{}\n", json!({"t": at(DAY, 8, 0).unix() * 1000, "event": "live"}), json!({"t": at(DAY, 9, 59).unix() * 1000, "event": "alive"}))).unwrap();
+}
+
+#[tokio::test]
+async fn keyless_users_read_collected_brokers_from_the_shared_folder() {
+    let h = Harness::start();
+    write_symbols(h.shared());
+    write_broker_flow(h.shared(), &[broker_flow_row(at(DAY, 9, 1).unix(), "100"), broker_flow_row(at(DAY, 9, 30).unix(), "200")]);
+    h.refresh().await;
+    let (status, day) = h.get(&format!("/api/symbols/005930/brokers?date={DAY}")).await;
+    assert_eq!(status, 200, "{day}");
+    assert_eq!((day["source"].as_str(), day["live"].as_bool()), (Some("flow"), Some(true)));
+    assert_eq!(day["snapshots"].as_array().unwrap().iter().map(|snapshot| snapshot["buys"][0]["qty"].as_i64().unwrap()).collect::<Vec<_>>(), vec![100, 200]);
+    let (status, days) = h.get("/api/symbols/005930/brokers/days").await;
+    assert_eq!((status, days["days"].clone()), (200, json!([DAY])));
+    assert_eq!(h.get("/api/symbols/IDX:001/brokers/days").await.0, 400);
+    let (status, access) = h.get("/api/book-replay/access").await;
+    assert_eq!((status, access["available"].clone()), (200, json!(false)));
+    let (status, older) = h.get("/api/symbols/005930/trades/older?untilSec=36000").await;
+    assert_eq!((status, older["trades"].clone()), (200, json!([])), "{older}");
+    let (status, program) = h.get("/api/symbols/005930/program-trades").await;
+    assert!((400..500).contains(&status), "{status} {program}");
+    assert_eq!(program["error"]["manualActionRequired"], false);
+    let (status, watch) = h.get("/api/watch/micro?symbols=005930").await;
+    assert_eq!(status, 200, "{watch}");
+    assert_eq!(h.get("/api/symbols/005930/investor-net-shares?from=2026-11-01&to=2026-11-09").await.0, 404);
+}
+
+#[tokio::test]
+async fn the_operator_key_walks_at_most_three_pages_for_older_trades_and_program_trades() {
+    let broker = FakeBroker::with(Vec::new());
+    let h = with_broker(broker.clone());
+    write_symbols(h.shared());
+    h.refresh().await;
+    let (status, older) = h.get("/api/symbols/005930/trades/older?untilSec=36000&limit=500").await;
+    assert_eq!(status, 200, "{older}");
+    assert_eq!(older["source"], "api");
+    let (status, program) = h.get("/api/symbols/005930/program-trades?pages=30").await;
+    assert_eq!(status, 200, "{program}");
+    assert_eq!(program["points"].as_array().unwrap().len(), 3);
+    assert_eq!(h.get("/api/symbols/005930/program-trades").await.0, 200);
+    let calls: Vec<String> = broker.calls().into_iter().map(|(_, what, _)| what).collect();
+    assert_eq!(calls, vec!["trades 005930 0", "trades 005930 1", "trades 005930 2", "program 005930 0", "program 005930 1", "program 005930 2"]);
+}
+
+#[tokio::test]
+async fn operator_key_failures_on_collected_routes_reach_users_without_operator_details() {
+    let broker = FakeBroker::with(Vec::new());
+    broker.auth_broken.store(true, std::sync::atomic::Ordering::SeqCst);
+    let h = with_broker(broker);
+    write_symbols(h.shared());
+    h.refresh().await;
+    let (status, body) = h.get("/api/symbols/005930/program-trades").await;
+    assert_eq!(status, 503, "{body}");
+    assert_eq!(body["error"]["code"], "kiwoom_unavailable");
+    assert_eq!(body["error"]["message"], server::http::SHARED_SOURCE_FAILURE);
+    assert_eq!(body["error"]["manualActionRequired"], false);
+}
+
+#[tokio::test]
+async fn an_empty_program_day_is_cached() {
+    let broker = FakeBroker::with(Vec::new());
+    broker.program_empty.store(true, std::sync::atomic::Ordering::SeqCst);
+    let h = with_broker(broker.clone());
+    write_symbols(h.shared());
+    h.refresh().await;
+    for _ in 0..3 {
+        let (status, program) = h.get("/api/symbols/005930/program-trades").await;
+        assert_eq!((status, program["points"].clone()), (200, json!([])), "{program}");
+    }
+    let calls: Vec<String> = broker.calls().into_iter().map(|(_, what, _)| what).collect();
+    assert_eq!(calls, vec!["program 005930 0"]);
+}
+
+struct FakeOverview {
+    calls: std::sync::Mutex<Vec<(String, KstDate, KstDate)>>,
+}
+
+impl FakeOverview {
+    fn record<T: Send + 'static>(&self, what: &str, range: server::market_source::DayRange) -> futures::future::BoxFuture<'static, Result<T, server::market_source::SourceError>> {
+        self.calls.lock().unwrap().push((what.to_owned(), range.from(), range.to()));
+        refused()
+    }
+
+    fn calls(&self) -> Vec<(String, KstDate, KstDate)> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+impl server::market_source::OverviewSource for FakeOverview {
+    fn broker(&self) -> server::api::Broker {
+        server::api::Broker::Kiwoom
+    }
+
+    fn features(&self) -> server::market_source::OverviewFeatures {
+        server::market_source::OverviewFeatures::of(server::market_source::OverviewFeature::ALL)
+    }
+
+    fn is_open(&self) -> bool {
+        true
+    }
+
+    fn index(&self, _: server::api::Market, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::market_source::MarketIndexSnapshot, server::market_source::SourceError>> {
+        refused()
+    }
+
+    fn sector_levels(&self, _: server::api::Market, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Vec<server::market_source::IndexLevel>, server::market_source::SourceError>> {
+        refused()
+    }
+
+    fn sector_flows(&self, _: server::api::Market, _: KstDate, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Vec<server::market_source::SectorFlow>, server::market_source::SourceError>> {
+        refused()
+    }
+
+    fn trading_days(&self, _: server::api::Market, _: KstDate, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Vec<server::market_source::TradingDay>, server::market_source::SourceError>> {
+        refused()
+    }
+
+    fn investor_day(&self, _: server::api::Market, _: KstDate, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::market_source::InvestorNetEok, server::market_source::SourceError>> {
+        refused()
+    }
+
+    fn program_days(&self, _: server::api::Market, _: KstDate, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Vec<server::market_source::ProgramDay>, server::market_source::SourceError>> {
+        refused()
+    }
+
+    fn intraday_investors(&self, _: server::api::Market, _: KstTime, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Option<server::market_source::InvestorNetEok>, server::market_source::SourceError>> {
+        refused()
+    }
+
+    fn intraday_program(&self, _: server::api::Market, _: KstTime, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Option<server::market_source::IntradayProgram>, server::market_source::SourceError>> {
+        refused()
+    }
+
+    fn streaks(&self, _: server::market_source::StreakSide, _: server::api::Market, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Vec<server::market_source::StreakRow>, server::market_source::SourceError>> {
+        refused()
+    }
+
+    fn stock_investors(&self, _: domain::StockCode, range: server::market_source::DayRange, _: KstTime, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::api::DayHistory<server::api::InvestorNetSharesDay>, server::market_source::SourceError>> {
+        self.record("investors", range)
+    }
+
+    fn foreign_holdings(&self, _: domain::StockCode, range: server::market_source::DayRange, _: KstTime, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::api::DayHistory<server::api::ForeignHoldingDay>, server::market_source::SourceError>> {
+        self.record("foreign", range)
+    }
+
+    fn stock_program_daily(&self, _: domain::StockCode, range: server::market_source::DayRange, _: KstTime, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::api::DayHistory<server::api::StockProgramDailyDay>, server::market_source::SourceError>> {
+        self.record("program-daily", range)
+    }
+}
+
+fn with_overview(overview: Arc<FakeOverview>) -> Harness {
+    let dir = work_dir();
+    let market = server::shared_reads::OperatorMarket::Sources { market: FakeBroker::with(Vec::new()), overview };
+    let reads = Reads::with_market(&config(dir.path()), clock(), Some(market)).unwrap();
+    let app = reads.router(None);
+    Harness { reads, app, dir }
+}
+
+#[tokio::test]
+async fn the_operator_key_reads_investors_and_daily_program_only_for_the_last_366_days_of_listed_stocks() {
+    let overview = Arc::new(FakeOverview { calls: std::sync::Mutex::new(Vec::new()) });
+    let h = with_overview(overview.clone());
+    h.refresh().await;
+    assert!(not_prepared(&h.get("/api/symbols/005930/program-series?period=D").await));
+    write_symbols(h.shared());
+    h.refresh().await;
+    let today = KstDate::parse_yyyymmdd(DAY).unwrap();
+    let earliest = today.add_days(-server::collected_host::SHARED_HISTORY_DAYS);
+    for kind in ["investor-net-shares", "foreign-holdings"] {
+        let (status, refused) = h.get(&format!("/api/symbols/005930/{kind}?from=1990-01-01&to=1990-01-02")).await;
+        assert_eq!((status, refused["error"]["code"].as_str()), (400, Some("bad_request")), "{kind}: {refused}");
+        assert_eq!(h.get(&format!("/api/symbols/005930/{kind}?from={}&to={}", earliest.add_days(-1), earliest)).await.0, 400, "{kind}");
+        h.get(&format!("/api/symbols/005930/{kind}?from={earliest}&to={today}")).await;
+    }
+    let old = at("19900101", 0, 0).unix();
+    assert_eq!(h.get(&format!("/api/symbols/005930/program-series?period=D&from={old}&to={}", old + 86_400)).await.0, 200);
+    assert_eq!(h.get("/api/symbols/999999/program-series?period=D").await.0, 200);
+    assert_eq!(h.get(&format!("/api/symbols/005930/program-series?period=D&from={old}")).await.0, 200);
+    assert_eq!(overview.calls(), vec![("investors".to_owned(), earliest, today), ("foreign".to_owned(), earliest, today), ("program-daily".to_owned(), earliest, today)]);
+    assert_eq!(h.get(&format!("/api/symbols/005930/program-series?period=D&from={}", i64::MAX)).await.1["error"]["code"], "bad_request");
+}
+
+#[tokio::test]
+async fn shared_collected_reads_cap_their_day_span_and_watched_symbols() {
+    let h = Harness::start();
+    write_symbols(h.shared());
+    h.refresh().await;
+    let from = at(DAY, 9, 0).unix() - server::collected_host::SHARED_COLLECTED_DAYS * 86_400;
+    for route in ["volume-profile", "tick-cvd?period=1m&", "tape-velocity?period=1m&"] {
+        let separator = if route.ends_with('&') { "" } else { "?" };
+        let (status, body) = h.get(&format!("/api/symbols/005930/{route}{separator}from={from}&to={}", at(DAY, 9, 0).unix())).await;
+        assert_eq!((status, body["error"]["code"].as_str()), (400, Some("bad_request")), "{route}: {body}");
+    }
+    let (status, body) = h.get(&format!("/api/symbols/005930/volume-profile?from={}&to={}", from + 86_400, at(DAY, 9, 0).unix())).await;
+    assert_eq!(status, 200, "{body}");
+    let watched = (0..=server::collected_host::SHARED_WATCH_SYMBOLS).map(|n| format!("{:06}", 100_000 + n)).collect::<Vec<_>>().join(",");
+    assert_eq!(h.get(&format!("/api/watch/micro?symbols={watched}")).await.0, 400);
+    let (status, body) = h.get(&format!("/api/symbols/005930/volume-profile?from={}", i64::MAX)).await;
+    assert_eq!((status, body["error"]["code"].as_str()), (400, Some("bad_request")), "{body}");
+}
+
+const CLOSED: &str = "20261106";
+
+fn store_sql(recv_s: i64, buy_qty: i64) -> String {
+    let mut columns = vec!["'005930_AL' AS symbol".to_owned(), format!("{}::BIGINT AS recv_ms", recv_s * 1000 + 250)];
+    for fid in 141..=180 {
+        let value = match fid {
+            141 => "'삼  성 '".to_owned(),
+            146 => "'030'".to_owned(),
+            151 => "' 키움증권'".to_owned(),
+            156 => "'050'".to_owned(),
+            161 => "90::BIGINT".to_owned(),
+            166 => "(-5)::BIGINT".to_owned(),
+            171 => format!("{buy_qty}::BIGINT"),
+            176 => "7::BIGINT".to_owned(),
+            142..=145 | 147..=150 | 152..=155 | 157..=160 => "''".to_owned(),
+            _ => "NULL::BIGINT".to_owned(),
+        };
+        columns.push(format!("{value} AS f{fid}"));
+    }
+    format!("SELECT {}", columns.join(", "))
+}
+
+fn write_hoga_store(hoga: &Path, rows: &[String]) {
+    let folder = hoga.join("store").join(CLOSED);
+    let parquet = folder.join("0F").join("056.parquet");
+    std::fs::create_dir_all(parquet.parent().unwrap()).unwrap();
+    let connection = duckdb::Connection::open_in_memory().unwrap();
+    connection.execute_batch(&format!("SET threads = 1; COPY ({}) TO '{}' (FORMAT parquet)", rows.join(" UNION ALL "), parquet.display())).unwrap();
+    let complete = json!({
+        "format_version": 1,
+        "verify": {"passed": true, "buckets": 64},
+        "raw_files": {"collect-01/0900-000.jsonl.zst": 10, "collect-01/2000-000.jsonl.zst": 10},
+        "stocks": [{"code": "005930", "key": "collect-01", "registered": true, "received": true, "gaps": [], "handoff": null}],
+    });
+    std::fs::write(folder.join("complete.json"), complete.to_string()).unwrap();
+}
+
+fn write_archive_brokers(archive: &Path, date: &str, qty: i64) {
+    let dir = archive.join(date).join("005930").join("hogaplay");
+    std::fs::create_dir_all(&dir).unwrap();
+    let sql = format!("SELECT 90500100::BIGINT AS ts_ms, 1::INTEGER AS seq, 'buy' AS side, 1::TINYINT AS rank, '키움증권' AS broker, {qty}::INTEGER AS qty_today, 12::INTEGER AS qty_delta");
+    duckdb::Connection::open_in_memory().unwrap().execute_batch(&format!("SET threads = 1; COPY ({sql}) TO '{}' (FORMAT parquet)", dir.join("brokers.parquet").display())).unwrap();
+}
+
+#[tokio::test]
+async fn keyless_users_read_the_hoga_store_and_the_hoga_archive() {
+    let h = Harness::with(|dir| ReadsConfig { hoga_dir: Some(dir.join("hoga")), archive_dir: Some(dir.join("parquet")), ..config(dir) }, None);
+    write_symbols(h.shared());
+    write_hoga_store(&h.shared().join("hoga"), &[store_sql(at(CLOSED, 9, 0).unix() + 10, 100)]);
+    write_archive_brokers(&h.shared().join("parquet"), "20240827", 420);
+    h.refresh().await;
+    let (status, days) = h.get("/api/symbols/005930/brokers/days").await;
+    assert_eq!((status, days["days"].clone(), days["archiveDays"].clone()), (200, json!(["20240827", CLOSED]), json!(["20240827"])), "{days}");
+    let (status, closed) = h.get(&format!("/api/symbols/005930/brokers?date={CLOSED}")).await;
+    assert_eq!((status, closed["source"].as_str()), (200, Some("store")), "{closed}");
+    assert_eq!(closed["snapshots"][0]["buys"][0]["qty"], 100);
+    let (status, archived) = h.get("/api/symbols/005930/brokers?date=20240827").await;
+    assert_eq!((status, archived["venueScope"].as_str()), (200, Some("krx_archive")), "{archived}");
+    assert_eq!(archived["snapshots"][0]["buys"][0]["qty"], 420);
+    assert_eq!(h.get("/api/book-replay/access").await.1["available"], true);
 }

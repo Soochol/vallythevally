@@ -1,7 +1,7 @@
+use backtest::metrics::thinned;
 use backtest::{Date, ExitReason, Market, Stock, Strategy};
 use serde_json::{Value, json};
 
-pub const EQUITY_POINTS: usize = 2_000;
 pub const TRADES_SHOWN: usize = 500;
 
 pub struct Columns<'a> {
@@ -125,20 +125,8 @@ fn reason(reason: &Option<ExitReason>) -> (Value, Value) {
     }
 }
 
-pub fn thin(dates: &[Date], equity: &[f64], drawdown: &[f64]) -> Vec<Value> {
-    let len = equity.len();
-    let point = |i: usize| json!({"date": dates[i].to_string(), "equity": equity[i], "drawdown": drawdown[i]});
-    if len <= EQUITY_POINTS {
-        return (0..len).map(point).collect();
-    }
-    let deepest = (0..len).max_by(|&a, &b| drawdown[a].total_cmp(&drawdown[b])).unwrap_or(0);
-    let stride = len.div_ceil(EQUITY_POINTS - 2);
-    let mut picked: Vec<usize> = (0..len).step_by(stride).collect();
-    picked.push(len - 1);
-    picked.push(deepest);
-    picked.sort_unstable();
-    picked.dedup();
-    picked.into_iter().map(point).collect()
+fn points_at(picked: &[usize], dates: &[Date], equity: &[f64], drawdown: Option<&[f64]>) -> Vec<Value> {
+    picked.iter().map(|&i| json!({"date": dates[i].to_string(), "equity": equity[i], "drawdown": drawdown.map_or(0.0, |d| d[i])})).collect()
 }
 
 fn result_of(strategy: &Strategy, report: &backtest::Report, ghost: &backtest::Simulation, stocks: u32) -> Value {
@@ -160,7 +148,7 @@ fn result_of(strategy: &Strategy, report: &backtest::Report, ghost: &backtest::S
             })
         })
         .collect();
-    let ghost_drawdown = vec![0.0; ghost.equity.len()];
+    let picked = thinned(&simulation.dates, &report.drawdown);
     json!({
         "generation": 0,
         "name": rules.name,
@@ -182,8 +170,8 @@ fn result_of(strategy: &Strategy, report: &backtest::Report, ghost: &backtest::S
             "maxConsecutiveLosses": m.max_consecutive_losses as u32, "longestDrawdownBars": m.longest_drawdown_bars as u32,
             "recoveryBars": m.recovery_bars.map(|b| b as u32), "monthlyWinRate": m.monthly_win_rate,
         },
-        "equity": thin(&simulation.dates, &simulation.equity, &report.drawdown),
-        "ghost": thin(&ghost.dates, &ghost.equity, &ghost_drawdown),
+        "equity": points_at(&picked, &simulation.dates, &simulation.equity, Some(&report.drawdown)),
+        "ghost": points_at(&picked, &ghost.dates, &ghost.equity, None),
         "monthly": report.monthly.iter().map(|r| json!({"year": r.year, "month": r.month, "value": r.value})).collect::<Vec<_>>(),
         "trades": trades,
         "tradeCount": simulation.trades.len() as u32,

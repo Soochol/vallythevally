@@ -12,7 +12,7 @@ import { installBrowserContextMenuGuard } from "./features/shell/browserContextM
 import { ShellErrorBoundary } from "./features/shell/ShellErrorBoundary";
 import { start } from "./persist/start";
 import { useAccountStore } from "./stores/account";
-import { marketSocket } from "./stores/realtime";
+import { startRealtime } from "./stores/realtime";
 import "./styles/index.css";
 
 const queryClient = new QueryClient({
@@ -37,7 +37,7 @@ installBrowserContextMenuGuard();
 
 // React 밖에서 한 번만 되살린다. StrictMode가 효과를 두 번 부르더라도 복원은 한 번이다.
 void start();
-if (serverMode === "local") marketSocket.start();
+startRealtime(serverMode);
 
 const registeredPages = serverMode === "public" ? ALL_PAGES.filter((page) => page.id !== "accumulate") : ALL_PAGES;
 

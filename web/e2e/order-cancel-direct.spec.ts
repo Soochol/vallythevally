@@ -47,6 +47,18 @@ test("빈 곳 우클릭의 전체 모두 취소는 한 번 눌러 가격과 방�
   const api = await open(page, scenario, ACROSS_PRICES());
   await page.getByTestId("price-ladder").locator(".mw-px").first().click({ button: "right" });
   const menu = page.getByRole("menu", { name: "주문 취소" });
+  await expect(menu).toBeVisible();
+  const menuStyle = await menu.evaluate((el) => {
+    const probe = document.createElement("div");
+    probe.style.backgroundColor = "var(--raised)";
+    document.body.append(probe);
+    const raised = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    const computed = getComputedStyle(el);
+    return { backgroundColor: computed.backgroundColor, raised, backdropFilter: computed.backdropFilter };
+  });
+  expect(menuStyle.backgroundColor).toBe(menuStyle.raised);
+  expect(menuStyle.backdropFilter).toBe("none");
   await menu.getByRole("menuitem", { name: "전체 모두 취소" }).click();
   await pollSaved(() => batchesOf(api)).toEqual([`buy:${LOWER}`, `buy:${BASE}`, `sell:${UPPER}`]);
   await expect(menu).toHaveCount(0);

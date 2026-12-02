@@ -1239,6 +1239,11 @@
   background: var(--raised);
 }
 
+[data-style="forest"] [role="menu"] kbd:not(.ui-mode-bar-kbd) {
+  background: var(--overlay);
+  color: var(--text-2);
+}
+
 [data-style="forest"][data-theme="light"] .desktop-topbar,
 [data-style="forest"][data-theme="light"] .drawing-toolbar,
 [data-style="forest"][data-theme="light"] .page-rail,

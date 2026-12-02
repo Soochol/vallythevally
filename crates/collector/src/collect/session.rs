@@ -635,7 +635,7 @@ impl Session {
                     *slot = Some(Credential { token, generation });
                 }
             }
-            Command::Assign { .. } => {}
+            Command::Assign { .. } | Command::Lanes { .. } => {}
             Command::Register(registration) => {
                 let chunks = self.registry.add(Chunk::split(&registration));
                 self.queue_ops(OpKind::Register, chunks);

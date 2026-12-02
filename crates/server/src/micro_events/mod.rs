@@ -13,6 +13,7 @@ use crate::api;
 use crate::clock::kst;
 use crate::collected::Collected;
 use crate::collected_store::{CollectedStore, DayIndexState, StampLru, bucket_file_name, file_exists, open_connection, path_str, read_stamp};
+use crate::collected_host::CollectedHost;
 use crate::http::{ApiFailure, AppState};
 use crate::shared_data::CollectorPaths;
 
@@ -301,7 +302,11 @@ fn format_yyyymmdd(date: KstDate) -> String {
 }
 
 pub fn routes() -> Router<Arc<AppState>> {
-    Router::new().route("/api/symbols/{code}/micro-events", get(symbol_micro_events))
+    routes_for()
+}
+
+pub fn routes_for<H: CollectedHost>() -> Router<Arc<H>> {
+    Router::new().route("/api/symbols/{code}/micro-events", get(symbol_micro_events::<H>))
 }
 
 fn parse_stock(code: &str) -> Result<StockCode, ApiFailure> {
@@ -311,35 +316,35 @@ fn parse_stock(code: &str) -> Result<StockCode, ApiFailure> {
     }
 }
 
-async fn symbol_micro_events(
-    State(st): State<Arc<AppState>>,
-    AxumPath(code): AxumPath<String>,
-    Query(q): Query<HashMap<String, String>>,
-) -> Result<Json<api::MicroEventsPage>, ApiFailure> {
-    let stock = parse_stock(&code)?;
-    let now = st.clock.now();
-    let (date, date_str) = match q.get("date").map(String::as_str).filter(|s| !s.is_empty()) {
-        Some(raw) => {
-            let parsed = KstDate::parse_yyyymmdd(raw).ok_or_else(|| ApiFailure::bad_request(format!("date는 YYYYMMDD 형식입니다: {raw}")))?;
-            (parsed, raw.to_owned())
-        }
-        None => {
-            let today = now.kst_date();
-            (today, format_yyyymmdd(today))
-        }
-    };
-    let (source, events) = st
-        .micro_events
-        .day_events(&st.collected, st.collector_paths.snapshot(), stock, date, now)
-        .await
-        .map_err(|detail| {
-            tracing::error!(reason = %detail, "미시 이벤트 자료를 읽지 못했습니다");
-            ApiFailure::new(api::ApiErrorCode::Internal, "미시 이벤트 자료를 읽지 못했습니다")
-        })?;
-    Ok(Json(api::MicroEventsPage {
-        symbol: api::SymbolCode(Symbol::Stock(stock).as_wire()),
-        date: date_str,
-        source,
-        events: events.into_iter().map(Into::into).collect(),
-    }))
+async fn symbol_micro_events<H: CollectedHost>(State(st): State<Arc<H>>, AxumPath(code): AxumPath<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::MicroEventsPage>, H::Failure> {
+    st.answer(async {
+        let st = st.as_ref();
+        let stock = parse_stock(&code)?;
+        let now = st.clock().now();
+        let (date, date_str) = match q.get("date").map(String::as_str).filter(|s| !s.is_empty()) {
+            Some(raw) => {
+                let parsed = KstDate::parse_yyyymmdd(raw).ok_or_else(|| ApiFailure::bad_request(format!("date는 YYYYMMDD 형식입니다: {raw}")))?;
+                (parsed, raw.to_owned())
+            }
+            None => {
+                let today = now.kst_date();
+                (today, format_yyyymmdd(today))
+            }
+        };
+        let (source, events) = st.services()
+            .micro_events
+            .day_events(st.services().collected, st.collector_paths(), stock, date, now)
+            .await
+            .map_err(|detail| {
+                tracing::error!(reason = %detail, "미시 이벤트 자료를 읽지 못했습니다");
+                ApiFailure::new(api::ApiErrorCode::Internal, "미시 이벤트 자료를 읽지 못했습니다")
+            })?;
+        Ok(Json(api::MicroEventsPage {
+            symbol: api::SymbolCode(Symbol::Stock(stock).as_wire()),
+            date: date_str,
+            source,
+            events: events.into_iter().map(Into::into).collect(),
+        }))
+    })
+    .await
 }
