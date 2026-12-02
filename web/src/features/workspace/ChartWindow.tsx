@@ -1,7 +1,7 @@
 import { type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CellStatus } from "../../chart/ChartController";
 import type { WindowId } from "../../layout/kinds";
-import { hoverChartActivate, hoverChartLeave, hoverChartMove } from "../../stores/chartHover";
+import { hoverChartLeave, hoverChartMove } from "../../stores/chartHover";
 import { useSelectionStore } from "../../stores/selection";
 import { ChartCell } from "../grid/ChartCell";
 import { CHART_RIGHT_PANEL_DOCK_MIN_WIDTH, ChartRightPanel } from "../indicator-command/ChartRightPanel";
@@ -15,10 +15,6 @@ export function ChartWindow({ id }: { id: WindowId }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [hostWidth, setHostWidth] = useState(0);
   const choose = () => useSelectionStore.getState().setActiveCell(id);
-  const pointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.pointerType !== "touch") hoverChartActivate(id, event.clientY);
-    choose();
-  };
   const hover = (event: PointerEvent<HTMLDivElement>) => {
     if (!visible || event.pointerType === "touch" || event.buttons !== 0 || hasBlockingLayer()) return;
     if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
@@ -58,7 +54,7 @@ export function ChartWindow({ id }: { id: WindowId }) {
       ref={hostRef}
       data-chart-overlay-host
       className="relative flex min-h-0 min-w-0 flex-1"
-      onPointerDownCapture={pointerDown}
+      onPointerDownCapture={choose}
       onFocusCapture={choose}
       onPointerMoveCapture={hover}
       onPointerLeave={leave}

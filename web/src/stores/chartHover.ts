@@ -7,9 +7,16 @@ export const HOVER_TRANSIT_MS = 350;
 export const POST_CLICK_GUARD_MS = 1200;
 const DOWNWARD_JITTER_PX = 4;
 
+interface UpwardMotion {
+  readonly at: number;
+  readonly peakY: number;
+  readonly seq: number;
+}
+
 interface PendingHover {
   readonly cellId: WindowId;
   readonly minY: number;
+  readonly upwardSeq: number;
   readonly timer: ReturnType<typeof setTimeout>;
 }
 
@@ -20,8 +27,8 @@ interface ActivateGuard {
 }
 
 let lastY: number | null = null;
-let lastUpAt: number | null = null;
-let upwardPeakY: number | null = null;
+let upwardSeq = 0;
+let upward: UpwardMotion | null = null;
 let guard: ActivateGuard | null = null;
 let pending: PendingHover | null = null;
 
@@ -39,19 +46,21 @@ function trackPointerY(clientY: number, now: number) {
   }
   if (prevY === null) return;
   if (clientY < prevY) {
-    lastUpAt = now;
-    upwardPeakY = upwardPeakY === null ? clientY : Math.min(upwardPeakY, clientY);
-  } else if (clientY > prevY && (upwardPeakY === null || clientY > upwardPeakY + DOWNWARD_JITTER_PX)) {
-    lastUpAt = null;
-    upwardPeakY = null;
+    upwardSeq += 1;
+    upward = {
+      at: now,
+      peakY: upward === null ? clientY : Math.min(upward.peakY, clientY),
+      seq: upwardSeq,
+    };
+  } else if (clientY > prevY && (upward === null || clientY > upward.peakY + DOWNWARD_JITTER_PX)) {
+    upward = null;
   }
 }
 
 function isMovingUp(clientY: number, now: number): boolean {
-  return lastUpAt !== null
-    && now - lastUpAt < HOVER_TRANSIT_MS
-    && upwardPeakY !== null
-    && clientY <= upwardPeakY + DOWNWARD_JITTER_PX;
+  return upward !== null
+    && now - upward.at < HOVER_TRANSIT_MS
+    && clientY <= upward.peakY + DOWNWARD_JITTER_PX;
 }
 
 function scheduleHover(cellId: WindowId, minY: number) {
@@ -59,6 +68,7 @@ function scheduleHover(cellId: WindowId, minY: number) {
   pending = {
     cellId,
     minY,
+    upwardSeq: upward?.seq ?? 0,
     timer: setTimeout(() => {
       pending = null;
       guard = null;
@@ -102,7 +112,7 @@ export function hoverChartMove(cellId: WindowId, clientY: number) {
   }
   if (pending === null || pending.cellId !== cellId) {
     scheduleHover(cellId, clientY);
-  } else if (clientY < pending.minY || lastUpAt === now) {
+  } else if (clientY < pending.minY || (upward !== null && upward.seq > pending.upwardSeq)) {
     scheduleHover(cellId, Math.min(pending.minY, clientY));
   }
 }
@@ -111,31 +121,21 @@ export function hoverChartLeave(cellId: WindowId) {
   if (pending?.cellId === cellId) cancelPending();
 }
 
-export function hoverChartActivate(cellId: WindowId, clientY?: number) {
-  const now = Date.now();
-  cancelPending();
-  lastUpAt = null;
-  upwardPeakY = null;
-  const y = clientY ?? lastY;
-  if (y !== null) {
-    lastY = y;
-    guard = { cellId, until: now + POST_CLICK_GUARD_MS, y };
-  }
-}
-
-export function hoverTopbarEnter(clientY: number) {
-  cancelPending();
-  guard = null;
-  lastUpAt = null;
-  upwardPeakY = null;
-  lastY = clientY;
-}
-
 export function cancelChartHover() {
   cancelPending();
   guard = null;
-  lastUpAt = null;
-  upwardPeakY = null;
+  upward = null;
+}
+
+export function hoverChartActivate(cellId: WindowId, clientY: number) {
+  cancelChartHover();
+  lastY = clientY;
+  guard = { cellId, until: Date.now() + POST_CLICK_GUARD_MS, y: clientY };
+}
+
+export function hoverTopbarEnter(clientY: number) {
+  cancelChartHover();
+  lastY = clientY;
 }
 
 export function resetChartHover() {
@@ -146,6 +146,7 @@ export function resetChartHover() {
 useSelectionStore.subscribe((state, previous) => {
   if (state.activeCell !== previous.activeCell) {
     cancelPending();
+    upward = null;
     if (guard !== null && guard.cellId !== state.activeCell) guard = null;
   } else if (state.hoveredCell === null && previous.hoveredCell !== null) {
     cancelPending();

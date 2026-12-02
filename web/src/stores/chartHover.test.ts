@@ -138,14 +138,24 @@ test("호버 전용 상향·대각선 통과 중 1~4px 하향 흔들림 뒤 상�
 
   vi.advanceTimersByTime(80);
   trackGlobalPointer(291);
+  vi.advanceTimersByTime(5);
   hoverChartMove(CELL_1, 291);
 
-  vi.advanceTimersByTime(80);
+  vi.advanceTimersByTime(120);
   expect(target()).toBe(CELL_2);
 
   hoverChartLeave(CELL_1);
   hoverTopbarEnter(24);
   vi.advanceTimersByTime(HOVER_TRANSIT_MS * 2);
+  expect(target()).toBe(CELL_2);
+});
+
+test("상향 이동 직후 키보드 등으로 activeCell이 바뀌면 이전 상향 상태가 비워져 다음 가로 호버가 즉시 전환된다", () => {
+  trackGlobalPointer(300);
+  trackGlobalPointer(295);
+  useSelectionStore.getState().setActiveCell(CELL_3);
+
+  hoverChartMove(CELL_2, 295);
   expect(target()).toBe(CELL_2);
 });
 
