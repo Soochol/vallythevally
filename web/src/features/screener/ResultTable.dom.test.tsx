@@ -9,6 +9,7 @@ import { DEFAULT_SORT } from "../../lib/screener";
 import { windowId } from "../../layout/kinds";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
+import { SYMBOL_DRAG_MIME, useSymbolDragStore } from "../../stores/symbolDrag";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import componentsCss from "../../styles/components.css?raw";
@@ -23,6 +24,7 @@ const ROWS: ScreenerRow[] = [
 
 beforeEach(() => {
   useSelectionStore.setState({ dialog: null, activeCell: windowId("cell-0"), toasts: [], toast: null });
+  useSymbolDragStore.getState().end();
 });
 
 resetDomAfterEach();
@@ -59,12 +61,51 @@ test("마우스 클릭은 행을 선택하되 행 버튼에 키 포커스를 남
   fireEvent.pointerDown(secondButton, { pointerType: "mouse", clientX: 40, clientY: 60, button: 0 });
   const mouseDown = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 });
   secondButton.dispatchEvent(mouseDown);
-  expect(mouseDown.defaultPrevented).toBe(true);
+  expect(mouseDown.defaultPrevented).toBe(false);
+  secondButton.focus();
+  fireEvent.pointerUp(secondButton, { pointerType: "mouse", clientX: 40, clientY: 60, button: 0 });
   fireEvent.click(secondButton);
 
   expect(onSelect).toHaveBeenCalledWith("000660");
   expect(document.activeElement).not.toBe(firstButton);
   expect(document.activeElement).not.toBe(secondButton);
+});
+
+test("데스크톱 결과 행은 종목 드래그 payload를 설정하고 드래그 종료 시 상태를 비운다", () => {
+  renderWithProviders(
+    <ResultTable
+      windowId={windowId("screener-1")}
+      screen={SCREEN}
+      asOf="2026-11-12"
+      rows={ROWS}
+      selected={null}
+      sort={DEFAULT_SORT}
+      onSort={vi.fn()}
+      onSelect={vi.fn()}
+      onOpenInCell={vi.fn()}
+    />,
+  );
+  const row = document.querySelector<HTMLTableRowElement>('tr[data-code="000660"]')!;
+  expect(row.getAttribute("draggable")).toBe("true");
+  const stored = new Map<string, string>();
+  const dataTransfer = {
+    effectAllowed: "",
+    setData: (type: string, value: string) => { stored.set(type, value); },
+    setDragImage: vi.fn(),
+  };
+  fireEvent.dragStart(row, { dataTransfer });
+  expect(JSON.parse(stored.get(SYMBOL_DRAG_MIME) ?? "null")).toEqual({
+    code: "000660",
+    name: "SK하이닉스",
+    sourceWindow: windowId("screener-1"),
+  });
+  expect(useSymbolDragStore.getState().payload).toEqual({
+    code: "000660",
+    name: "SK하이닉스",
+    sourceWindow: windowId("screener-1"),
+  });
+  fireEvent.dragEnd(row);
+  expect(useSymbolDragStore.getState().payload).toBeNull();
 });
 
 test("마우스 포인터 이동은 행 버튼의 키 포커스를 해제하되 같은 좌표 이동과 외부 입력 초점은 유지한다", () => {

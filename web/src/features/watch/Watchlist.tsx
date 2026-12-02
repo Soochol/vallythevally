@@ -1,6 +1,7 @@
 import { EmptyState } from "../overlay/State";
 import { confirmAction } from "../overlay/Confirm";
 import { type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import {
@@ -26,6 +27,7 @@ import type { WindowId } from "../../layout/kinds";
 import { densitySpec, listRowHeightPx } from "../../persist/density";
 import { quoteBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
+import { hasDraggedSymbol, readDraggedSymbol, useSymbolDragStore } from "../../stores/symbolDrag";
 import { useDensity, useUiStore } from "../../stores/ui";
 import { watchMicroBook } from "../../stores/watchMicro";
 import { chooseWatchlist, useWatchlistStore, useWindowWatchlist } from "../../stores/watchlist";
@@ -37,6 +39,7 @@ import { ListHead } from "../list/ListHead";
 import { columnTemplate, fitColumnsAt, type WatchVariant } from "./columns";
 import { GroupHead, type HeadDrop, REFUSAL_NOTE, UngroupedHead } from "./GroupHead";
 import { type GroupNaming, setCollapsed, startGroup } from "./groupActions";
+import { removalUndo } from "./removalUndo";
 import { WatchColumnPicker } from "./WatchColumnPicker";
 import { type RowDrag, WatchRow } from "./WatchRow";
 import { createActiveRowStore, createRowPreviewStore, createRowSelectionStore, syncWatchActiveRows, useWatchKeys, watchActiveTarget } from "./watchKeys";
@@ -64,9 +67,20 @@ const NO_COLUMNS: readonly WatchColumn[] = [];
 const NEW_GROUP_SLOT = "flex h-[34px] w-full items-center gap-1.5 rounded-m px-2.5 text-s text-text-2 hover:bg-[var(--hover)] hover:text-text disabled:cursor-not-allowed disabled:text-text-3 disabled:hover:bg-transparent disabled:hover:text-text-3 phone:h-11";
 const NEW_GROUP_SLOT_REST = "border border-dashed border-[var(--line-strong)]";
 const NEW_GROUP_SLOT_OVER = "border border-[var(--accent)] bg-accent-soft text-accent hover:bg-accent-soft hover:text-accent";
-const NEW_GROUP_SLOT_VERB: Record<"move" | "copy", string> = { move: "옮김", copy: "복사" };
+const NEW_GROUP_SLOT_VERB: Record<"move" | "copy" | "add", string> = { move: "옮김", copy: "복사", add: "추가" };
 
 const GROUP_SPACING = "[&:not(:first-child)]:mt-1.5";
+const GROUP_DROP_ACTIVE = "rounded-s bg-[color-mix(in_srgb,var(--accent)_7%,transparent)] shadow-[inset_0_0_0_1px_var(--accent)]";
+const LIST_DROP_ACTIVE = "bg-[color-mix(in_srgb,var(--accent)_6%,transparent)] shadow-[inset_0_0_0_2px_var(--accent)]";
+
+type ExternalHover =
+  | { kind: "section"; groupId: string | null; before: SymbolCode | null }
+  | { kind: "new-group" };
+
+function sameExternalHover(a: ExternalHover | null, b: ExternalHover): boolean {
+  if (a === null || a.kind !== b.kind) return false;
+  return a.kind === "new-group" || (b.kind === "section" && a.groupId === b.groupId && a.before === b.before);
+}
 
 export function WatchPanel({ id }: { id: WindowId }) {
   const [naming, onNaming] = useState<string | null>(null);
@@ -287,7 +301,19 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
   const onScreen = windowVisible && (variant === "desktop" ? desktop : !desktop);
   const [hover, setHover] = useState<{ target: DropTarget; how: DropHow } | null>(null);
   const [dragged, setDragged] = useState<WatchRowRef | null>(null);
+  const draggedRef = useRef<WatchRowRef | null>(null);
   const [slotHover, setSlotHover] = useState<"move" | "copy" | null>(null);
+  const [externalHover, setExternalHover] = useState<ExternalHover | null>(null);
+  const externalPayload = useSymbolDragStore((s) => (s.payload !== null && s.payload.sourceWindow !== sender ? s.payload : null));
+  const hadExternalPayload = useRef(false);
+  useEffect(() => {
+    if (externalPayload !== null) {
+      hadExternalPayload.current = true;
+    } else if (hadExternalPayload.current) {
+      hadExternalPayload.current = false;
+      setExternalHover(null);
+    }
+  }, [externalPayload]);
   const [swipedRow, setSwipedRow] = useState<string | null>(null);
   const swipedRowRef = useRef<string | null>(null);
   swipedRowRef.current = swipedRow;
@@ -411,13 +437,68 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
     if (targetSection) revealOffscreen(rowKey({ code: lastAdded, groupId: targetSection.group?.id ?? null }));
   }, [list.id, symbols, sections, revealOffscreen]);
 
+  const startDrag = (row: WatchRowRef) => {
+    draggedRef.current = row;
+    setDragged(row);
+    setExternalHover(null);
+  };
   const endDrag = () => {
+    draggedRef.current = null;
     setDragged(null);
     setHover(null);
     setSlotHover(null);
+    setExternalHover(null);
+  };
+  const isExternalSymbolDrag = (e: React.DragEvent): boolean =>
+    variant === "desktop" && draggedRef.current === null && dragged === null && hasDraggedSymbol(e.dataTransfer);
+  const hoverExternal = (e: React.DragEvent, next: ExternalHover) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    if (useSymbolDragStore.getState().target !== null) useSymbolDragStore.getState().setTarget(null);
+    setExternalHover((now) => (sameExternalHover(now, next) ? now : next));
+  };
+  const dropExternal = (e: React.DragEvent, groupId: string | null, before: SymbolCode | null) => {
+    const payload = readDraggedSymbol(e.dataTransfer);
+    if (!payload) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const targetGroup = groupId === null ? null : list.groups.find((g) => g.id === groupId) ?? null;
+    if (groupId !== null && targetGroup === null) {
+      setExternalHover(null);
+      useSymbolDragStore.getState().end();
+      return;
+    }
+    const targetName = targetGroup ? targetGroup.name : list.name;
+    const { outcome, undo } = useWatchlistStore.getState().put(list.id, payload.code, groupId, before);
+    if (outcome === "added" || outcome === "joined") {
+      if (groupId !== null) setCollapsed(groupId, false);
+      useSelectionStore.getState().showToast(`${payload.name} · ${targetName}에 넣었습니다`, removalUndo(undo) ?? undefined);
+    } else if (outcome === "already") {
+      useSelectionStore.getState().showToast(`이미 ${targetName}에 있습니다`);
+    }
+    setExternalHover(null);
+    useSymbolDragStore.getState().end();
+  };
+  const dropExternalNewGroup = (e: React.DragEvent) => {
+    const payload = readDraggedSymbol(e.dataTransfer);
+    if (!payload) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!slotFull) {
+      const id = crypto.randomUUID();
+      useWatchlistStore.getState().addToNewGroup(list.id, payload.code, id, nextGroupName(list));
+      onNaming(id);
+    }
+    setExternalHover(null);
+    useSymbolDragStore.getState().end();
   };
   const howFor = (e: React.DragEvent, target: DropTarget): "move" | "copy" => (dragged?.groupId != null && target.groupId !== null && dragged.groupId !== target.groupId && copyKeyHeld(e) ? "copy" : "move");
   const hoverOver = (e: React.DragEvent, target: DropTarget) => {
+    if (isExternalSymbolDrag(e)) {
+      hoverExternal(e, { kind: "section", groupId: target.groupId, before: target.before });
+      return;
+    }
     if (dragged === null) return;
     setSlotHover(null);
     const how = howFor(e, target);
@@ -433,6 +514,10 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
     setHover((now) => (now !== null && now.how === how && now.target.groupId === target.groupId && now.target.before === target.before ? now : { target, how }));
   };
   const dropOn = (e: React.DragEvent, target: DropTarget, sameSectionIndex: number | null) => {
+    if (isExternalSymbolDrag(e)) {
+      dropExternal(e, target.groupId, target.before);
+      return;
+    }
     e.preventDefault();
     const store = useWatchlistStore.getState();
     if (dragged !== null && dragged.groupId === target.groupId) {
@@ -451,7 +536,7 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
     if (e.button > 0) return;
     e.preventDefault();
     setSwipedRow(null);
-    setDragged(row);
+    startDrag(row);
     const pointerId = e.pointerId;
     let raf: number | null = null;
     let lastY = e.clientY;
@@ -531,7 +616,7 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
   };
   const latest = useRef<DragState & { pointerStart(e: React.PointerEvent<HTMLButtonElement>, row: WatchRowRef): void }>(null as unknown as DragState & { pointerStart(e: React.PointerEvent<HTMLButtonElement>, row: WatchRowRef): void });
   useLayoutEffect(() => {
-    latest.current = { list, dragged, hover, hoverOver, dropOn, start: setDragged, end: endDrag, pointerStart };
+    latest.current = { list, dragged, hover, hoverOver, dropOn, start: startDrag, end: endDrag, pointerStart };
   });
   const rowDrag = useMemo<RowDrag>(() => ({
     start: (row) => latest.current.start(row),
@@ -545,9 +630,19 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
   const newGroupSlot: NewGroupSlotProps | null = symbols.length === 0 ? null : {
     full: slotFull,
     desktop: variant === "desktop",
-    over: slotFull || dragged === null ? null : slotHover,
+    over: slotFull ? null : dragged !== null ? slotHover : externalHover?.kind === "new-group" ? "add" : null,
     create: () => startGroup(list, onNaming),
     dragOver: (e) => {
+      if (isExternalSymbolDrag(e)) {
+        e.stopPropagation();
+        if (slotFull) {
+          e.dataTransfer.dropEffect = "none";
+          setExternalHover(null);
+          return;
+        }
+        hoverExternal(e, { kind: "new-group" });
+        return;
+      }
       if (dragged === null) return;
       setHover(null);
       if (slotFull) {
@@ -560,9 +655,16 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
       setSlotHover(how);
     },
     dragLeave: (e) => {
-      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setSlotHover(null);
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+        setSlotHover(null);
+        setExternalHover((now) => (now?.kind === "new-group" ? null : now));
+      }
     },
     drop: (e) => {
+      if (isExternalSymbolDrag(e)) {
+        dropExternalNewGroup(e);
+        return;
+      }
       e.preventDefault();
       if (dragged !== null && !slotFull) {
         if (slotHowFor(e) === "copy") startGroup(list, onNaming, [dragged.code]);
@@ -576,7 +678,25 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
     },
   };
   const hoverVerdict = hover === null || dragged === null ? null : dropRow(list, dragged, hover.target, hover.how);
+  const externalAlreadyIn = (groupId: string | null): boolean => {
+    if (externalPayload === null) return false;
+    return groupId === null
+      ? list.symbols.includes(externalPayload.code)
+      : list.groups.some((g) => g.id === groupId && g.symbols.includes(externalPayload.code));
+  };
   const headDrop = (groupId: string | null): HeadDrop => {
+    const externalHere = externalHover?.kind === "section" && externalHover.groupId === groupId;
+    if (externalHere) {
+      const already = externalAlreadyIn(groupId);
+      return {
+        state: "accept",
+        note: already ? "이미 있음" : "추가",
+        noteTone: already ? "muted" : "accent",
+        over: (e) => hoverOver(e, { groupId, before: null }),
+        leave: () => {},
+        drop: (e) => dropOn(e, { groupId, before: null }, null),
+      };
+    }
     const mine = hover !== null && hover.target.groupId === groupId && hoverVerdict !== null && dragged?.groupId !== groupId ? hover : null;
     const refusal = mine !== null && hoverVerdict !== null && "refusal" in hoverVerdict ? hoverVerdict.refusal : null;
     const accepts = mine !== null && refusal === null && (mine.target.before === null || groupId === null);
@@ -593,11 +713,13 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
   const rows = (section: WatchSection, slice: WatchSectionSlice) => {
     const sectionId = section.group?.id ?? null;
     const sameSection = dragged !== null && dragged.groupId === sectionId;
+    const externalAlready = externalAlreadyIn(sectionId);
     const visibleCodes = section.symbols.slice(slice.start, slice.end);
     return visibleCodes.map((code, offset) => {
       const i = slice.start + offset;
       const here = hover !== null && hover.target.groupId === sectionId && hover.target.before === code;
       const joins = here && sectionId !== null && hoverVerdict !== null && "list" in hoverVerdict;
+      const externalJoins = !externalAlready && externalHover?.kind === "section" && externalHover.groupId === sectionId && externalHover.before === code;
       const key = rowKey({ code, groupId: sectionId });
       return (
         <WatchRow
@@ -616,7 +738,7 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
           editing={editing}
           swipeOpen={swipedRow === key}
           onSwipeOpen={setSwipedRow}
-          dropBefore={sameSection ? here : joins}
+          dropBefore={sameSection ? here : joins || externalJoins}
           dragging={dragged !== null && dragged.code === code && dragged.groupId === sectionId}
           onMoved={setFocusRow}
           onNaming={onNaming}
@@ -630,6 +752,8 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
       ? { paddingTop: slice.paddingTop, paddingBottom: slice.paddingBottom }
       : undefined;
   const leave = (e: React.DragEvent) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setHover(null);
+  const hasUngroupedSection = grouped && sections.some((section) => section.group === null && section.symbols.length > 0);
+  const listDropActive = externalHover?.kind === "section" && externalHover.groupId === null && !hasUngroupedSection;
   const scrollClass = "relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]";
   const putSymbols = () => useSelectionStore.getState().openSearch("watch", { listId: list.id, groupId: putGroupIn(list) });
 
@@ -643,44 +767,90 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
           </span>
         ))}
       </ListHead>
-      {symbols.length === 0 && (
-        <EmptyState title={`${list.name}에 종목이 없습니다`}>
-          <p>
-            <Kbd>/</Kbd> 또는 <Kbd>Ctrl</Kbd> <Kbd>K</Kbd>로 종목을 찾을 수 있습니다
-          </p>
-          <button type="button" className="btn-primary mt-3" onClick={putSymbols}>종목 넣기</button>
-        </EmptyState>
-      )}
       <div
-        ref={scroller}
-        role={grouped ? "group" : undefined}
-        aria-label={grouped ? list.name : undefined}
-        className={scrollClass}
-        onScroll={() => {
-          if (swipedRowRef.current !== null) setSwipedRow(null);
-          measureViewport();
+        data-watch-drop-area=""
+        data-symbol-drop-target={listDropActive ? "list" : undefined}
+        className={`flex min-h-0 flex-1 flex-col ${listDropActive ? LIST_DROP_ACTIVE : ""}`}
+        onDragOver={(e) => {
+          if (isExternalSymbolDrag(e)) hoverExternal(e, { kind: "section", groupId: null, before: null });
         }}
-        onDragLeave={leave}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            setHover(null);
+            setExternalHover(null);
+          }
+        }}
+        onDrop={(e) => {
+          if (isExternalSymbolDrag(e)) dropExternal(e, null, null);
+        }}
       >
-        {!grouped ? (
-          <ul aria-label={list.name} style={sliceStyle(virtualPlan.slices[0]!)}>{rows(sections[0]!, virtualPlan.slices[0]!)}</ul>
-        ) : (
-          sections.map(({ group, symbols: codes }, i) => {
-            const slice = virtualPlan.slices[i]!;
-            return group ? (
-              <div key={group.id} className={GROUP_SPACING}>
-                <GroupHead list={list} group={group} collapsed={collapsed.includes(group.id)} naming={naming === group.id} onNaming={onNaming} drop={headDrop(group.id)} panelId={`${panelPrefix}-${group.id}`} />
-                {!collapsed.includes(group.id) && codes.length > 0 && <ul id={`${panelPrefix}-${group.id}`} aria-label={group.name} style={sliceStyle(slice)}>{rows(sections[i]!, slice)}</ul>}
-              </div>
-            ) : codes.length > 0 && (
-              <div key="ungrouped" className={GROUP_SPACING}>
-                <UngroupedHead count={codes.length} drop={headDrop(null)} />
-                <ul aria-label="그룹 없음" style={sliceStyle(slice)}>{rows(sections[i]!, slice)}</ul>
-              </div>
-            );
-          })
+        {symbols.length === 0 && (
+          <EmptyState title={`${list.name}에 종목이 없습니다`}>
+            <p>
+              <Kbd>/</Kbd> 또는 <Kbd>Ctrl</Kbd> <Kbd>K</Kbd>로 종목을 찾을 수 있습니다
+            </p>
+            <button type="button" className="btn-primary mt-3" onClick={putSymbols}>종목 넣기</button>
+          </EmptyState>
         )}
-        {newGroupSlot && <NewGroupSlot {...newGroupSlot} />}
+        <div
+          ref={scroller}
+          role={grouped ? "group" : undefined}
+          aria-label={grouped ? list.name : undefined}
+          className={scrollClass}
+          onScroll={() => {
+            if (swipedRowRef.current !== null) setSwipedRow(null);
+            measureViewport();
+          }}
+          onDragLeave={leave}
+        >
+          {!grouped ? (
+            <ul aria-label={list.name} style={sliceStyle(virtualPlan.slices[0]!)}>{rows(sections[0]!, virtualPlan.slices[0]!)}</ul>
+          ) : (
+            sections.map(({ group, symbols: codes }, i) => {
+              const slice = virtualPlan.slices[i]!;
+              if (group) {
+                const groupDropActive = externalHover?.kind === "section" && externalHover.groupId === group.id;
+                return (
+                  <div
+                    key={group.id}
+                    data-watch-group={group.id}
+                    data-symbol-drop-target={groupDropActive ? "group" : undefined}
+                    className={`${GROUP_SPACING} ${groupDropActive ? GROUP_DROP_ACTIVE : ""}`}
+                    onDragOver={(e) => {
+                      if (isExternalSymbolDrag(e)) hoverExternal(e, { kind: "section", groupId: group.id, before: null });
+                    }}
+                    onDrop={(e) => {
+                      if (isExternalSymbolDrag(e)) dropExternal(e, group.id, null);
+                    }}
+                  >
+                    <GroupHead list={list} group={group} collapsed={collapsed.includes(group.id)} naming={naming === group.id} onNaming={onNaming} drop={headDrop(group.id)} panelId={`${panelPrefix}-${group.id}`} />
+                    {!collapsed.includes(group.id) && codes.length > 0 && <ul id={`${panelPrefix}-${group.id}`} aria-label={group.name} style={sliceStyle(slice)}>{rows(sections[i]!, slice)}</ul>}
+                  </div>
+                );
+              }
+              if (codes.length === 0) return false;
+              const ungroupedDropActive = externalHover?.kind === "section" && externalHover.groupId === null;
+              return (
+                <div
+                  key="ungrouped"
+                  data-watch-ungrouped=""
+                  data-symbol-drop-target={ungroupedDropActive ? "ungrouped" : undefined}
+                  className={`${GROUP_SPACING} ${ungroupedDropActive ? GROUP_DROP_ACTIVE : ""}`}
+                  onDragOver={(e) => {
+                    if (isExternalSymbolDrag(e)) hoverExternal(e, { kind: "section", groupId: null, before: null });
+                  }}
+                  onDrop={(e) => {
+                    if (isExternalSymbolDrag(e)) dropExternal(e, null, null);
+                  }}
+                >
+                  <UngroupedHead count={codes.length} drop={headDrop(null)} />
+                  <ul aria-label="그룹 없음" style={sliceStyle(slice)}>{rows(sections[i]!, slice)}</ul>
+                </div>
+              );
+            })
+          )}
+          {newGroupSlot && <NewGroupSlot {...newGroupSlot} />}
+        </div>
       </div>
     </>
   );
@@ -689,7 +859,7 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
 interface NewGroupSlotProps {
   full: boolean;
   desktop: boolean;
-  over: "move" | "copy" | null;
+  over: "move" | "copy" | "add" | null;
   create(): void;
   dragOver(e: React.DragEvent): void;
   dragLeave(e: React.DragEvent): void;

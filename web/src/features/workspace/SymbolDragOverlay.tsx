@@ -14,11 +14,8 @@ export function SymbolDragOverlay() {
     const onDragOver = (event: DragEvent) => {
       const target = event.target;
       const source = payload.sourceWindow;
-      const insideSource = target instanceof Element && (
-        source !== null
-          ? target.closest(`[data-window-id="${source}"], [data-canvas-window="${source}"]`) !== null
-          : target.closest("[data-kind='watchlist']") !== null
-      );
+      const insideSource = target instanceof Element && source !== null
+        && target.closest(`[data-window-id="${source}"], [data-canvas-window="${source}"], [data-dock-float="${source}"]`) !== null;
       useSymbolDragStore.getState().move({ x: event.clientX, y: event.clientY }, !insideSource);
     };
     const onFinish = () => useSymbolDragStore.getState().end();

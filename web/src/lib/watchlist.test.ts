@@ -3,6 +3,7 @@ import type { Watchlist } from "../api/generated/Watchlist";
 import {
   addSymbol,
   addSymbols,
+  addSymbolToNewGroup,
   dropRow,
   type DropHow,
   type DropTarget,
@@ -376,4 +377,37 @@ test("이미 그 그룹에 있거나 그룹이 지워졌으면 목록을 바꾸�
   const before = withGroups();
   expect(putSymbol(before, "1", "g")).toEqual({ list: before, outcome: "already" });
   expect(putSymbol(before, "3", "gone")).toEqual({ list: before, outcome: "missing" });
+});
+
+test("putSymbol은 before 위치 앞에 삽입하고 이미 다른 그룹에 있어도 겹쳐 넣는다", () => {
+  const base: Watchlist = { id: "L", name: "기본", symbols: ["1", "2", "3"], groups: [{ id: "g", name: "반도체", symbols: ["1", "3"] }, { id: "h", name: "2차전지", symbols: ["2"] }] };
+  const added = putSymbol(base, "4", "g", "3");
+  expect(added.outcome).toBe("added");
+  expect(added.list.symbols).toEqual(["1", "2", "3", "4"]);
+  expect(added.list.groups[0]!.symbols).toEqual(["1", "4", "3"]);
+
+  const joined = putSymbol(base, "2", "g", "1");
+  expect(joined.outcome).toBe("joined");
+  expect(joined.list.symbols).toEqual(["1", "2", "3"]);
+  expect(joined.list.groups.map((g) => g.symbols)).toEqual([["2", "1", "3"], ["2"]]);
+
+  const ungroupedInsert = putSymbol({ id: "L", name: "기본", symbols: ["1", "2"], groups: [] }, "3", null, "1");
+  expect(ungroupedInsert.outcome).toBe("added");
+  expect(ungroupedInsert.list.symbols).toEqual(["3", "1", "2"]);
+
+  expect(putSymbol(base, "1", "g", "3")).toEqual({ list: base, outcome: "already" });
+});
+
+test("addSymbolToNewGroup은 새 종목을 목록과 새 그룹에 함께 넣고 기존 그룹 소속도 유지한다", () => {
+  const base = withGroups();
+  const added = addSymbolToNewGroup(base, "3", "k", "새그룹");
+  expect(added.symbols).toEqual(["1", "2", "3"]);
+  expect(added.groups.map((g) => [g.id, g.symbols])).toEqual([["g", ["1"]], ["h", ["2"]], ["k", ["3"]]]);
+
+  const overlapped = addSymbolToNewGroup(base, "2", "k", "새그룹");
+  expect(overlapped.symbols).toEqual(["1", "2"]);
+  expect(overlapped.groups.map((g) => [g.id, g.symbols])).toEqual([["g", ["1"]], ["h", ["2"]], ["k", ["2"]]]);
+
+  expect(addSymbolToNewGroup(base, "3", "g", "겹침")).toBe(base);
+  expect(addSymbolToNewGroup(base, "3", "k", "반도체")).toBe(base);
 });

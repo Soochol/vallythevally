@@ -18,7 +18,9 @@ import { listRowHeightPx } from "../../persist/density";
 import { chartWindow, useLayoutStore } from "../../stores/layout";
 import { useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
+import { symbolDragProps } from "../../stores/symbolDrag";
 import { useDensity } from "../../stores/ui";
+import type { WindowId } from "../../layout/kinds";
 import { addRowToCompare } from "../list/symbolRowMenu";
 import { ClockIcon, SortIcon } from "../icons";
 import { visibleRowRange } from "../order/priceRange";
@@ -84,6 +86,7 @@ interface ColumnMaxes {
 }
 
 interface ResultRowProps {
+  readonly windowId: WindowId | null;
   readonly row: ScreenerRow;
   readonly rowIndex: number;
   readonly active: boolean;
@@ -97,9 +100,11 @@ interface ResultRowProps {
   readonly maxes: ColumnMaxes;
   readonly onSelect: (code: SymbolCode) => void;
   readonly onOpenMenu: (code: SymbolCode, x: number, y: number, restoreFocus: boolean) => void;
+  readonly onRowClick: (detail: number) => void;
 }
 
 const ResultRow = memo(function ResultRow({
+  windowId,
   row,
   rowIndex,
   active,
@@ -113,6 +118,7 @@ const ResultRow = memo(function ResultRow({
   maxes,
   onSelect,
   onOpenMenu,
+  onRowClick,
 }: ResultRowProps) {
   const rowShadow = rowIndex > 0 ? "shadow-[inset_0_1px_0_var(--line-subtle)]" : "";
   return (
@@ -120,7 +126,11 @@ const ResultRow = memo(function ResultRow({
       data-code={row.symbol}
       data-active={active || undefined}
       aria-selected={active}
-      onClick={() => onSelect(row.symbol)}
+      {...(desktop ? symbolDragProps({ code: row.symbol, name: row.name, sourceWindow: windowId }) : {})}
+      onClick={(e) => {
+        onRowClick(e.detail);
+        onSelect(row.symbol);
+      }}
       onContextMenu={desktop ? (e) => { e.preventDefault(); onOpenMenu(row.symbol, e.clientX, e.clientY, false); } : undefined}
       className={`${LIST_ROW_HEIGHT} scroll-mt-7 cursor-pointer phone:h-12 ${listRowFill(active)} ${rowShadow} has-[[data-result-row]:focus-visible]:shadow-[inset_0_0_0_2px_var(--accent)]`}
     >
@@ -131,11 +141,6 @@ const ResultRow = memo(function ResultRow({
           data-result-row
           aria-current={active || undefined}
           className="block w-full min-w-0 text-left outline-none"
-          onMouseDown={(e) => {
-            if (e.button !== 0) return;
-            e.preventDefault();
-            if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-          }}
           aria-haspopup={desktop ? "menu" : undefined}
           aria-expanded={desktop ? menuOpen : undefined}
           aria-keyshortcuts={desktop ? "Shift+Enter Shift+F10" : undefined}
@@ -238,6 +243,7 @@ const ResultRow = memo(function ResultRow({
 });
 
 interface Props {
+  windowId?: WindowId | null;
   screen: Screen;
   asOf: ScreenerResult["asOf"];
   rows: readonly ScreenerRow[];
@@ -251,9 +257,10 @@ interface Props {
   onOpenInCell(code: SymbolCode): void;
 }
 
-export const ResultTable = memo(function ResultTable({ screen, asOf, rows, selected, keyboardFocus = null, fittedExtra, scrollerRef, sort, onSort, onSelect, onOpenInCell }: Props) {
+export const ResultTable = memo(function ResultTable({ windowId = null, screen, asOf, rows, selected, keyboardFocus = null, fittedExtra, scrollerRef, sort, onSort, onSelect, onOpenInCell }: Props) {
   const table = useRef<HTMLTableElement>(null);
   const lastPointerPos = useRef<{ x: number; y: number } | null>(null);
+  const pointerClickPending = useRef(false);
   const handledKeyboardSeq = useRef(keyboardFocus?.seq ?? 0);
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const density = useDensity();
@@ -307,6 +314,11 @@ export const ResultTable = memo(function ResultTable({ screen, asOf, rows, selec
       activeEl.blur();
     }
   }, []);
+  const handleRowClick = useCallback((detail: number) => {
+    const fromPointer = detail > 0 || pointerClickPending.current;
+    pointerClickPending.current = false;
+    if (fromPointer) blurRowFocus();
+  }, [blurRowFocus]);
   const openMenu = useCallback((code: SymbolCode, x: number, y: number, restoreFocus: boolean) => {
     if (restoreFocus) table.current?.querySelector<HTMLButtonElement>(`tr[data-code="${code}"] button`)?.focus();
     else blurRowFocus();
@@ -387,8 +399,15 @@ export const ResultTable = memo(function ResultTable({ screen, asOf, rows, selec
     aria-label={`${screen.name} 결과`}
     className="w-full table-fixed border-collapse text-row tabular-nums"
     onPointerDown={(e) => {
+      pointerClickPending.current = e.button === 0;
       lastPointerPos.current = { x: e.clientX, y: e.clientY };
       blurRowFocus();
+    }}
+    onKeyDownCapture={() => {
+      pointerClickPending.current = false;
+    }}
+    onDragStartCapture={() => {
+      pointerClickPending.current = false;
     }}
     onPointerMove={(e) => {
       if (e.pointerType !== "mouse") return;
@@ -431,6 +450,7 @@ export const ResultTable = memo(function ResultTable({ screen, asOf, rows, selec
         return (
           <ResultRow
             key={row.symbol}
+            windowId={windowId}
             row={row}
             rowIndex={rowIndex}
             active={row.symbol === selected}
@@ -444,6 +464,7 @@ export const ResultTable = memo(function ResultTable({ screen, asOf, rows, selec
             maxes={maxes}
             onSelect={onSelect}
             onOpenMenu={openMenu}
+            onRowClick={handleRowClick}
           />
         );
       })}

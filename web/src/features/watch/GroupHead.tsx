@@ -21,20 +21,27 @@ export const REFUSAL_NOTE: Partial<Record<DropRefusal, string>> = { "already-in-
 export interface HeadDrop {
   state: HeadDropState;
   note: string | null;
+  noteTone?: "danger" | "accent" | "muted";
   over(e: React.DragEvent): void;
   leave(e: React.DragEvent): void;
   drop(e: React.DragEvent): void;
 }
 
 const COUNT_BADGE = "flex-none rounded-s bg-[var(--hover)] px-1.5 text-xs font-[600] leading-4 text-text-2";
+const DROP_NOTE_TONE = {
+  danger: "text-danger",
+  accent: "text-accent",
+  muted: "text-text-2",
+} as const;
 
 function DropNote({ drop }: { drop: HeadDrop }) {
-  return drop.note === null ? null : <span className="flex-none text-xs font-[600] text-danger">{drop.note}</span>;
+  if (drop.note === null) return null;
+  return <span className={`flex-none text-xs font-[600] ${DROP_NOTE_TONE[drop.noteTone ?? "danger"]}`}>{drop.note}</span>;
 }
 
 export function UngroupedHead({ count, drop }: { count: number; drop: HeadDrop }) {
   return (
-    <div className={`${GROUP_HEAD} ${HEAD_FILL[drop.state]} pl-5`} onDragOver={drop.over} onDragLeave={drop.leave} onDrop={drop.drop}>
+    <div data-drop-state={drop.state !== "idle" ? drop.state : undefined} className={`${GROUP_HEAD} ${HEAD_FILL[drop.state]} pl-5`} onDragOver={drop.over} onDragLeave={drop.leave} onDrop={drop.drop}>
       <span>그룹 없음</span>
       <span className={COUNT_BADGE}>{count}<span className="sr-only">종목</span></span>
       <span className="flex-1" />
@@ -46,7 +53,7 @@ export function UngroupedHead({ count, drop }: { count: number; drop: HeadDrop }
 export function GroupHead({ list, group, collapsed, naming, onNaming, drop, panelId }: { list: Watchlist; group: WatchGroup; collapsed: boolean; naming: boolean; onNaming: GroupNaming["onNaming"]; drop: HeadDrop; panelId: string }) {
   if (naming) return <div className={`${GROUP_HEAD} ${HEAD_FILL.idle}`}><GroupNameInput list={list} group={group} onDone={() => onNaming(null)} /></div>;
   return (
-    <div className={`group/head ${GROUP_HEAD} ${HEAD_FILL[drop.state]}`} onDragOver={drop.over} onDragLeave={drop.leave} onDrop={drop.drop}>
+    <div data-drop-state={drop.state !== "idle" ? drop.state : undefined} className={`group/head ${GROUP_HEAD} ${HEAD_FILL[drop.state]}`} onDragOver={drop.over} onDragLeave={drop.leave} onDrop={drop.drop}>
       <button
         type="button"
         className="flex h-full min-w-0 flex-1 items-center gap-1 text-left"
