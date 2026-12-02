@@ -287,15 +287,15 @@ impl Reads {
         if let Some(market) = &self.market {
             router = router.merge(
                 Router::new()
-                    .route("/api/bars", get(|State(m): State<Arc<MarketReads>>, Query(q): Query<HashMap<String, String>>| async move { m.bars_page(&q).await }))
-                    .route("/api/bars/jump", get(|State(m): State<Arc<MarketReads>>, Query(q): Query<HashMap<String, String>>| async move { m.jump_bars_page(&q).await }))
-                    .route("/api/quotes", get(|State(m): State<Arc<MarketReads>>, Query(q): Query<HashMap<String, String>>| async move { m.quotes(&q).await }))
-                    .route("/api/symbols/{code}/day-summary", get(|State(m): State<Arc<MarketReads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { m.day_summary(&code, &q).await }))
-                    .route("/api/symbols/{code}/fundamentals", get(|State(m): State<Arc<MarketReads>>, Path(code): Path<String>| async move { m.fundamentals(&code).await }))
-                    .route("/api/symbols/{code}/order-book", get(|State(m): State<Arc<MarketReads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { m.order_book(&code, &q).await }))
-                    .route("/api/symbols/{code}/trades", get(|State(m): State<Arc<MarketReads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { m.trades(&code, &q).await }))
-                    .route("/api/kiwoom-themes", get(|State(m): State<Arc<MarketReads>>, Query(q): Query<HashMap<String, String>>| async move { m.theme_list(&q).await }))
-                    .route("/api/kiwoom-themes/{code}", get(|State(m): State<Arc<MarketReads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { m.theme_members(&code, &q).await }))
+                    .route("/api/bars", get(|State(m): State<Arc<MarketReads>>, Query(q): Query<HashMap<String, String>>| async move { m.shown(|reads| reads.bars_page(&q)).await }))
+                    .route("/api/bars/jump", get(|State(m): State<Arc<MarketReads>>, Query(q): Query<HashMap<String, String>>| async move { m.shown(|reads| reads.jump_bars_page(&q)).await }))
+                    .route("/api/quotes", get(|State(m): State<Arc<MarketReads>>, Query(q): Query<HashMap<String, String>>| async move { m.shown(|reads| reads.quotes(&q)).await }))
+                    .route("/api/symbols/{code}/day-summary", get(|State(m): State<Arc<MarketReads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { m.shown(|reads| reads.day_summary(&code, &q)).await }))
+                    .route("/api/symbols/{code}/fundamentals", get(|State(m): State<Arc<MarketReads>>, Path(code): Path<String>| async move { m.shown(|reads| reads.fundamentals(&code)).await }))
+                    .route("/api/symbols/{code}/order-book", get(|State(m): State<Arc<MarketReads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { m.shown(|reads| reads.order_book(&code, &q)).await }))
+                    .route("/api/symbols/{code}/trades", get(|State(m): State<Arc<MarketReads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { m.shown(|reads| reads.trades(&code, &q)).await }))
+                    .route("/api/kiwoom-themes", get(|State(m): State<Arc<MarketReads>>, Query(q): Query<HashMap<String, String>>| async move { m.shown(|reads| reads.theme_list(&q)).await }))
+                    .route("/api/kiwoom-themes/{code}", get(|State(m): State<Arc<MarketReads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { m.shown(|reads| reads.theme_members(&code, &q)).await }))
                     .with_state(market.clone()),
             );
         }

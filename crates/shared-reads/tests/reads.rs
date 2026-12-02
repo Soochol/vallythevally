@@ -843,7 +843,8 @@ async fn operator_key_failures_reach_users_without_operator_details() {
         assert_eq!(body["error"]["manualActionRequired"], false, "{path}");
         assert_eq!(body["error"]["reason"], Value::Null, "{path}");
         assert_eq!(body["error"]["message"], server::http::SHARED_SOURCE_FAILURE, "{path}");
-        assert!(body["error"]["retryAt"].as_i64().is_some(), "{path}");
+        let wait = body["error"]["retryAt"].as_i64().unwrap() - clock().now().unix();
+        assert!((server::http::SHARED_RETRY_MIN_SECS..=server::http::SHARED_RETRY_SECS).contains(&wait), "{path}: {wait}");
     }
     let (status, unknown) = h.get("/api/symbols/999999/order-book").await;
     assert_eq!((status, unknown["error"]["code"].as_str(), unknown["error"]["manualActionRequired"].as_bool()), (404, Some("unknown_symbol"), Some(false)));

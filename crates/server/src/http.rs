@@ -226,20 +226,21 @@ pub fn status_of(code: api::ApiErrorCode) -> StatusCode {
 
 pub const SHARED_SOURCE_FAILURE: &str = "시세를 지금 받지 못합니다. 잠시 뒤 다시 시도하세요";
 pub const SHARED_RETRY_SECS: i64 = 5;
+pub const SHARED_RETRY_MIN_SECS: i64 = 1;
 
 impl ApiFailure {
-    pub fn for_shared_users(self, now: KstTime) -> ApiFailure {
+    pub fn for_shared_users(self, now: KstTime) -> SharedFailure {
         if !status_of(self.code).is_server_error() {
-            return ApiFailure { manual_action_required: false, ..self };
+            return SharedFailure(ApiFailure { manual_action_required: false, ..self });
         }
-        let soonest = now.plus_secs(SHARED_RETRY_SECS);
-        ApiFailure {
+        let (earliest, latest) = (now.plus_secs(SHARED_RETRY_MIN_SECS), now.plus_secs(SHARED_RETRY_SECS));
+        SharedFailure(ApiFailure {
             code: api::ApiErrorCode::KiwoomUnavailable,
             message: SHARED_SOURCE_FAILURE.to_owned(),
             reason: self.reason.filter(|reason| matches!(reason, api::ApiErrorReason::SymbolListLoading | api::ApiErrorReason::RateLimited)),
-            retry_at: Some(self.retry_at.map_or(soonest, |at| at.min(soonest))),
+            retry_at: Some(self.retry_at.map_or(latest, |at| at.min(latest).max(earliest))),
             manual_action_required: false,
-        }
+        })
     }
 
     pub(crate) fn into_body(self) -> api::ApiErrorBody {
@@ -257,6 +258,14 @@ impl IntoResponse for ApiFailure {
     fn into_response(self) -> Response {
         let status = status_of(self.code);
         (status, Json(api::ApiError { error: self.into_body() })).into_response()
+    }
+}
+
+pub struct SharedFailure(ApiFailure);
+
+impl IntoResponse for SharedFailure {
+    fn into_response(self) -> Response {
+        self.0.into_response()
     }
 }
 
@@ -881,6 +890,17 @@ mod tests {
 
     fn chart_window(id: &str) -> Value {
         json!({"id": id, "link": null, "kind": "chart", "symbol": "IDX:001", "venue": null, "period": "D", "chartSettings": {}})
+    }
+
+    #[test]
+    fn shared_users_retry_no_sooner_than_a_second_and_no_later_than_five_seconds() {
+        let now = KstTime::from_kst_civil(KstDate::new(2026, 11, 9).unwrap(), domain::TimeOfDay::hms(10, 0, 0).unwrap());
+        let retry_of = |failure: ApiFailure| failure.for_shared_users(now).0.retry_at;
+        assert_eq!(retry_of(ApiFailure::list_not_ready(now)), Some(now.plus_secs(SHARED_RETRY_MIN_SECS)));
+        assert_eq!(retry_of(ApiFailure { retry_at: Some(now.plus_secs(-30)), ..ApiFailure::kiwoom_protocol("x") }), Some(now.plus_secs(SHARED_RETRY_MIN_SECS)));
+        assert_eq!(retry_of(ApiFailure { retry_at: Some(now.plus_secs(3)), ..ApiFailure::kiwoom_protocol("x") }), Some(now.plus_secs(3)));
+        assert_eq!(retry_of(ApiFailure { retry_at: Some(now.plus_secs(600)), ..ApiFailure::kiwoom_protocol("x") }), Some(now.plus_secs(SHARED_RETRY_SECS)));
+        assert_eq!(retry_of(ApiFailure::kiwoom_protocol("x")), Some(now.plus_secs(SHARED_RETRY_SECS)));
     }
 
     #[tokio::test(start_paused = true)]
