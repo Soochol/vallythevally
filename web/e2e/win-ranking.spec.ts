@@ -701,6 +701,7 @@ test("순위 머리나 탭을 누른 뒤 방향키는 관심종목과 같은 활
   await expect(rowOf(page, "000660")).toHaveAttribute("data-active", "true");
   await expect(rowOf(page, "000660")).toBeFocused();
   await expect(rowOf(page, "000660")).toHaveCSS("outline-style", "none");
+  await expect(rowOf(page, "000660")).toHaveCSS("box-shadow", "none");
   const activeStyle = await rowOf(page, "000660").evaluate((el) => ({
     bg: getComputedStyle(el).backgroundColor,
     beforeContent: getComputedStyle(el, "::before").content,

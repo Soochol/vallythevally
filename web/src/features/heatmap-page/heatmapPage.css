@@ -246,7 +246,7 @@
 
 .hm-list-row { position: relative; contain: layout style; display: grid; grid-template-columns: var(--size-10) minmax(var(--size-48), 1fr) var(--size-60) var(--size-60) var(--size-42); column-gap: var(--size-4); align-items: center; width: 100%; height: max(var(--size-22), var(--row-h-sm)); padding: 0; border-radius: var(--r-s); text-align: left; cursor: pointer; user-select: none; }
 .hm-list-row > span { pointer-events: none; }
-.hm-list-row:hover { background: var(--hover); }
+.hm-list-row:hover, .hm-list-row:focus-visible { background: var(--hover); outline: none; }
 .hm-list-row[data-dragging] { opacity: 0.32; }
 .hm-list-row-grip { display: inline-grid; place-items: center; width: var(--size-10); height: var(--size-16); color: var(--text-3); opacity: 0; cursor: grab; transition: opacity var(--dur-fast), color var(--dur-fast); }
 .hm-list-row:hover .hm-list-row-grip, .hm-list-row:focus-within .hm-list-row-grip { opacity: 0.55; }
@@ -297,7 +297,7 @@
 .hm-list-add-drop { position: absolute; top: calc(100% + var(--size-4)); right: 0; left: 0; z-index: 30; max-height: var(--size-240); overflow-y: auto; padding: var(--size-4); border-radius: var(--r-m); background: var(--overlay); box-shadow: var(--shadow-s); }
 .hm-list-add-results { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .hm-list-add-results button { display: flex; align-items: center; gap: var(--size-6); width: 100%; height: var(--size-26); padding: 0 var(--size-6); border-radius: var(--r-s); text-align: left; font-size: var(--fs-s); }
-.hm-list-add-results button:hover:not(:disabled), .hm-list-add-results button:focus-visible { background: var(--hover); }
+.hm-list-add-results button:hover:not(:disabled), .hm-list-add-results button:focus-visible { background: var(--hover); outline: none; }
 .hm-list-add-results button:disabled { color: var(--text-3); cursor: default; }
 .hm-list-add-results b { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .hm-list-add-results small { flex: none; color: var(--text-2); font-family: var(--font-mono); font-size: var(--fs-xs); }

@@ -435,7 +435,8 @@
   transition: background 100ms;
 }
 
-.jrn-row:hover { background: var(--hover); }
+.jrn-row:hover,
+.jrn-row:focus-visible { background: var(--hover); outline: none; }
 .jrn-row[aria-selected="true"] { background: var(--raised); }
 
 .jrn-r-title { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
@@ -1230,7 +1231,8 @@
   box-shadow: inset 0 -1px 0 var(--line);
 }
 .jrn-tbl tbody tr { cursor: pointer; }
-.jrn-tbl tbody tr:hover { background: var(--hover); }
+.jrn-tbl tbody tr:hover,
+.jrn-tbl tbody tr:focus-visible { background: var(--hover); outline: none; }
 .jrn-tbl tbody td { border-bottom: 1px solid var(--line-subtle); }
 .jrn-tbl tfoot td {
   position: sticky;
@@ -1250,7 +1252,8 @@
   font-size: var(--fs-xs);
   font-weight: 600;
 }
-.jrn-tbl tbody tr:hover .jrn-row-jump { opacity: 1; }
+.jrn-tbl tbody tr:hover .jrn-row-jump,
+.jrn-tbl tbody tr:focus-visible .jrn-row-jump { opacity: 1; }
 
 .jrn-psec {
   border: 1px solid var(--line);
@@ -1406,13 +1409,10 @@
   cursor: pointer;
 }
 
-.jrn-psec-tbl tbody tr:hover {
-  background: var(--hover);
-}
-
+.jrn-psec-tbl tbody tr:hover,
 .jrn-psec-tbl tbody tr:focus-visible {
-  outline: 2px solid var(--line-strong);
-  outline-offset: -2px;
+  background: var(--hover);
+  outline: none;
 }
 
 .jrn-psec-tbl tbody td {

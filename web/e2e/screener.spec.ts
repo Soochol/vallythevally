@@ -95,7 +95,7 @@ test("업데이트 상태와 조건식 결과를 표시하고 종목을 칸의 �
     await expectSentences(panel(page), ["신고가 일봉 최근 20일 이내에 고가가 60일 최고인 봉이 있다"]);
     await expect(panel(page).getByText("ETF", { exact: true })).toBeVisible();
     for (const label of ["ETN", "인프라", "뮤추얼펀드"]) await expect(panel(page).getByText(label, { exact: true })).toBeVisible();
-    await expect(panel(page).locator("[data-screen-summary]")).toHaveText("두 시장 · ETF·ETN·인프라·뮤추얼펀드 제외 · 조건 1개: 일봉 최근 20일 이내 고가가 60일 신고가인 봉이 있다");
+    await expect(panel(page).locator("[data-screen-summary]")).toHaveCount(0);
   });
 
   await test.step("실행", async () => {

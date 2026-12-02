@@ -633,8 +633,10 @@ button.acc-badge:hover:not(:disabled) {
   text-align: left;
 }
 
-.acc-symbol-option:hover {
+.acc-symbol-option:hover,
+.acc-symbol-option:focus-visible {
   background: var(--hover);
+  outline: none;
 }
 
 .acc-preview {

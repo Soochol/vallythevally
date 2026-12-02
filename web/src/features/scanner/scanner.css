@@ -111,8 +111,10 @@
 .scn-row strong {
   font-weight: 600;
 }
-.scn-row:hover {
+.scn-row:hover,
+.scn-row:focus-visible {
   background: var(--hover);
+  outline: none;
 }
 .scn-row[data-active] {
   background: var(--accent-soft);
