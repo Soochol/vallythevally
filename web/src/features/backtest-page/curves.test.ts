@@ -66,13 +66,22 @@ test("일봉에서 고른 구간은 분봉에서 그 마지막 날 전체를 담
   expect(narrowedSpan(daily, { kind: "range", from: "2025-03-28 15:20", to: "2025-03-31 09:00" })).toEqual({ from: 1, to: 2 });
 });
 
-test("결과가 바뀌면 그 결과에 없는 달이나 겹치지 않는 구간은 맞지 않는다", () => {
-  const run = result({ monthly: [{ year: 2024, month: 1, value: 0.1 }] });
-  expect(focusFits(ALL, run)).toBe(true);
-  expect(focusFits({ kind: "month", month: "2024-01" }, run)).toBe(true);
-  expect(focusFits({ kind: "month", month: "2024-02" }, run)).toBe(false);
-  expect(focusFits({ kind: "range", from: "2024-01-02", to: "2024-01-03" }, run)).toBe(true);
-  expect(focusFits({ kind: "range", from: "2025-01-02", to: "2025-01-03" }, run)).toBe(false);
+test("보는 범위는 수익곡선에 그리는 날짜(고정한 A 포함)에서 좁힐 수 있을 때만 맞는다", () => {
+  const run = result();
+  const alone = curvesOf(run, null).dates;
+  const months = [{ year: 2024, month: 1, value: 0.1 }];
+  expect(focusFits(ALL, alone, months)).toBe(true);
+  expect(focusFits({ kind: "month", month: "2024-01" }, alone, months)).toBe(true);
+  expect(focusFits({ kind: "month", month: "2024-02" }, alone, months)).toBe(false);
+  expect(focusFits({ kind: "range", from: "2024-01-02", to: "2024-01-03" }, alone, months)).toBe(true);
+  const onlyA = { kind: "range", from: "2023-12-01", to: "2023-12-02" } as const;
+  expect(focusFits(onlyA, alone, months)).toBe(false);
+  const withA = curvesOf(run, { name: "A", result: result({ equity: [point("2023-12-01", 1_000), point("2023-12-02", 1_010)] }) }).dates;
+  expect(focusFits(onlyA, withA, months)).toBe(true);
+  expect(focusFits({ kind: "month", month: "2024-01" }, ["2024-01-31", "2024-02-29"], months)).toBe(false);
+  expect(focusFits({ kind: "month", month: "2024-01" }, alone, [])).toBe(false);
+  expect(rangeOf(alone, 1, 7)).toBeNull();
+  expect(rangeOf(alone, -1, 1)).toBeNull();
 });
 
 test("보이는 구간의 첫 값을 100으로 다시 맞추고 값 축은 100을 늘 담는다", () => {

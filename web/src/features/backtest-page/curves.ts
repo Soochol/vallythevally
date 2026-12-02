@@ -102,13 +102,13 @@ export function narrowedSpan(dates: string[], focus: Focus): Span | null {
 
 export function rangeOf(dates: string[], a: number, b: number): Focus | null {
   const [from, to] = a < b ? [a, b] : [b, a];
-  return to - from < 1 ? null : { kind: "range", from: dates[from]!, to: dates[to]! };
+  return from < 0 || to >= dates.length || to - from < 1 ? null : { kind: "range", from: dates[from]!, to: dates[to]! };
 }
 
-export function focusFits(focus: Focus, result: BacktestResult): boolean {
-  if (focus.kind === "month") return result.monthly.some((m) => monthKey(m.year, m.month) === focus.month);
-  if (focus.kind === "range") return rangeSpan(result.equity.map((p) => p.date), focus.from, focus.to) !== null;
-  return true;
+export function focusFits(focus: Focus, dates: string[], months: BacktestMonth[]): boolean {
+  if (focus.kind === "all") return true;
+  const listed = focus.kind !== "month" || months.some((m) => monthKey(m.year, m.month) === focus.month);
+  return listed && narrowedSpan(dates, focus) !== null;
 }
 
 export function rebased(values: Array<number | null>, span: Span): Array<number | null> {

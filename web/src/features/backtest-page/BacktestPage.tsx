@@ -8,7 +8,7 @@ import { highlightLine, locate, periodIn, PERIODS, setParamValue, setPeriod, typ
 import { accept, caretPosition, nameAt, prefixAt } from "./completion";
 import { useLanguageService, type LanguageService } from "./languageService";
 import { TracePanel, TradesTable, useTradeSelection } from "./BacktestDetails";
-import { ALL, focusFits, inMonth, monthOf, type Focus } from "./curves";
+import { ALL, curvesOf, focusFits, inMonth, monthOf, type Focus } from "./curves";
 import { EquityChart } from "./EquityChart";
 import { MonthlyHeatmap } from "./MonthlyHeatmap";
 import { claimIncoming } from "./fromScreen";
@@ -492,9 +492,12 @@ export function BacktestPage() {
     { id: "help", label: "도움" },
   ];
   const result = run.result;
-  useEffect(() => {
-    if (result) setFocus((now) => (focusFits(now, result) ? now : ALL));
-  }, [result]);
+  const curves = useMemo(() => (result ? curvesOf(result, pinned) : null), [result, pinned]);
+  const [fitted, setFitted] = useState(curves);
+  if (fitted !== curves) {
+    setFitted(curves);
+    if (result && curves && !focusFits(focus, curves.dates, result.monthly)) setFocus(ALL);
+  }
   return (
     <PageFrame title="백테스트" fullWidth>
       <div className="bt-shell" ref={shell}>
@@ -573,8 +576,8 @@ export function BacktestPage() {
                     {result ? (
                       <>
                         {pinned && <ComparePanel pinned={pinned} result={result} onUnpin={() => setPinned(null)} />}
-                        <EquityChart result={result} pinned={pinned} focus={focus} onFocus={setFocus} />
-                        <MonthlyHeatmap months={result.monthly} focus={focus} onFocus={setFocus} />
+                        {curves && <EquityChart result={result} curves={curves} pinned={pinned} focus={focus} onFocus={setFocus} />}
+                        {curves && <MonthlyHeatmap months={result.monthly} dates={curves.dates} focus={focus} onFocus={setFocus} />}
                       </>
                     ) : (
                       <Waiting minute={minute} />

@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import type { BacktestMonth } from "../../api/generated/BacktestMonth";
 import { direction, formatPercent } from "./compare";
-import { ALL, heatOf, monthKey, monthOf, type Focus } from "./curves";
+import { ALL, heatOf, monthKey, monthOf, narrowedSpan, type Focus } from "./curves";
 
 function level(value: number): number {
   const size = Math.abs(value);
@@ -30,11 +30,12 @@ function HeatCell({ value, month, picked, onPick }: { value: number | null; mont
 
 const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
 
-export function MonthlyHeatmap({ months, focus, onFocus }: { months: BacktestMonth[]; focus: Focus; onFocus: (focus: Focus) => void }) {
+export function MonthlyHeatmap({ months, dates, focus, onFocus }: { months: BacktestMonth[]; dates: string[]; focus: Focus; onFocus: (focus: Focus) => void }) {
   const heat = useMemo(() => heatOf(months), [months]);
   if (heat.rows.length === 0) return null;
   const chosen = monthOf(focus);
   const pick = (month: string) => onFocus(chosen === month ? ALL : { kind: "month", month });
+  const pickable = (month: string) => narrowedSpan(dates, { kind: "month", month }) !== null;
   return (
     <section className="bt-section" aria-label="월별 수익률">
       <h2 className="bt-section-title">
@@ -61,7 +62,7 @@ export function MonthlyHeatmap({ months, focus, onFocus }: { months: BacktestMon
                 </th>
                 {row.cells.map((value, k) => {
                   const month = monthKey(row.year, k + 1);
-                  return <HeatCell key={k} value={value} month={month} picked={chosen === month} onPick={pick} />;
+                  return <HeatCell key={k} value={value} month={month} picked={chosen === month} onPick={pickable(month) ? pick : undefined} />;
                 })}
                 <HeatCell value={row.total} />
               </tr>

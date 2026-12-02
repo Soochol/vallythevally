@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import { formatPercent, type Pinned } from "./compare";
-import { ALL, curvesOf, dateTicks, episodes, episodeText, heightOf, narrowedSpan, niceTicks, rangeOf, rebased, valueScale, valueTicks, type Episode, type Focus, type LineKey, type Span } from "./curves";
+import { ALL, dateTicks, episodes, episodeText, heightOf, narrowedSpan, niceTicks, rangeOf, rebased, valueScale, valueTicks, type Curves, type Episode, type Focus, type LineKey, type Span } from "./curves";
 import { illusionGap } from "./workbench";
 import "./equityChart.css";
 
@@ -13,16 +13,18 @@ const DEEPEST_SHOWN = 5;
 const LINE_CLASS: Record<LineKey, string> = { b: "bt-equity-line", a: "bt-equity-pin", ghost: "bt-equity-ghost", bench: "bt-equity-bench" };
 const DRAW_ORDER: LineKey[] = ["ghost", "bench", "a", "b"];
 
-type Point = [string, string];
-
-function pointsOf(values: Array<number | null>, y: (v: number) => number, drawable: (v: number) => boolean): Point[] {
-  const x = (i: number) => ((i / Math.max(values.length - 1, 1)) * W).toFixed(1);
-  return values.flatMap((v, i) => (v === null || !drawable(v) ? [] : [[x(i), y(v).toFixed(1)] as Point]));
+interface Path {
+  points: string;
+  left: string;
+  right: string;
 }
 
-const lineOf = (points: Point[]) => points.map(([x, y]) => `${x},${y}`).join(" ");
-
-const areaOf = (points: Point[]) => `${points[0]![0]},0 ${lineOf(points)} ${points.at(-1)![0]},0`;
+function pathOf(values: Array<number | null>, y: (v: number) => number, drawable: (v: number) => boolean): Path | null {
+  const x = (i: number) => ((i / Math.max(values.length - 1, 1)) * W).toFixed(1);
+  const kept = values.flatMap((v, i) => (v === null || !drawable(v) ? [] : [i]));
+  if (kept.length < 2) return null;
+  return { points: kept.map((i) => `${x(i)},${y(values[i]!).toFixed(1)}`).join(" "), left: x(kept[0]!), right: x(kept.at(-1)!) };
+}
 
 const share = (at: number, span: Span) => (span.to === span.from ? 0 : (at - span.from) / (span.to - span.from));
 const percentOf = (fraction: number) => `${(fraction * 100).toFixed(3)}%`;
@@ -30,17 +32,18 @@ const edgeOf = (at: number) => (at < 0.08 ? "top" : at > 0.92 ? "bottom" : undef
 
 interface EquityChartProps {
   result: BacktestResult;
+  curves: Curves;
   pinned: Pinned | null;
   focus: Focus;
   onFocus: (focus: Focus) => void;
 }
 
-export function EquityChart({ result, pinned, focus, onFocus }: EquityChartProps) {
-  const curves = useMemo(() => curvesOf(result, pinned), [result, pinned]);
+export function EquityChart({ result, curves, pinned, focus, onFocus }: EquityChartProps) {
   const [hidden, setHidden] = useState<ReadonlySet<LineKey>>(new Set());
   const [log, setLog] = useState(false);
   const [hover, setHover] = useState<number | null>(null);
-  const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
+  const [dragging, setDrag] = useState<{ dates: string[]; from: number; to: number } | null>(null);
+  const drag = dragging?.dates === curves.dates ? dragging : null;
   const area = useRef<HTMLDivElement>(null);
   const narrowed = narrowedSpan(curves.dates, focus);
   const span = narrowed ?? { from: 0, to: curves.dates.length - 1 };
@@ -54,12 +57,17 @@ export function EquityChart({ result, pinned, focus, onFocus }: EquityChartProps
     const drawable = (v: number) => !log || v > 0;
     const depth = curves.drawdown.slice(from, to + 1);
     const deepest = Math.max(0.01, ...depth.map((d) => d ?? 0));
-    const water = pointsOf(depth, (d) => (d / deepest) * UNDERWATER_H, () => true);
+    const water = pathOf(depth, (d) => (d / deepest) * UNDERWATER_H, () => true);
+    const paths = DRAW_ORDER.flatMap((key) => series.filter((s) => s.line.key === key).flatMap((s) => {
+      const path = pathOf(s.values, (v) => heightOf(scale, v) * EQUITY_H, drawable);
+      return path ? [{ key, points: path.points }] : [];
+    }));
     return {
-      series: series.map((s) => ({ ...s, points: pointsOf(s.values, (v) => heightOf(scale, v) * EQUITY_H, drawable) })),
+      series,
+      paths,
       ticks: valueTicks(scale, 5).map((t) => ({ value: t, at: heightOf(scale, t) })),
       base: heightOf(scale, 100),
-      water: water.length > 1 ? areaOf(water) : null,
+      water: water && `${water.left},0 ${water.points} ${water.right},0`,
       depthTicks: niceTicks(0, deepest * 100, 3)
         .filter((t) => t <= deepest * 100)
         .map((t) => ({ value: t, at: t / 100 / deepest })),
@@ -79,7 +87,7 @@ export function EquityChart({ result, pinned, focus, onFocus }: EquityChartProps
     if (event.button !== 0) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     const at = indexAt(event.clientX);
-    setDrag({ from: at, to: at });
+    setDrag({ dates: curves.dates, from: at, to: at });
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const at = indexAt(event.clientX);
@@ -182,7 +190,9 @@ export function EquityChart({ result, pinned, focus, onFocus }: EquityChartProps
                 <line key={tick.value} x1="0" x2={W} y1={tick.at * EQUITY_H} y2={tick.at * EQUITY_H} className="bt-gridline" vectorEffect="non-scaling-stroke" />
               ))}
               <line x1="0" x2={W} y1={drawn.base * EQUITY_H} y2={drawn.base * EQUITY_H} className="bt-baseline" />
-              {DRAW_ORDER.flatMap((key) => drawn.series.filter((s) => s.line.key === key && s.points.length > 1).map((s) => <polyline key={key} points={lineOf(s.points)} className={LINE_CLASS[key]} vectorEffect="non-scaling-stroke" />))}
+              {drawn.paths.map((path) => (
+                <polyline key={path.key} points={path.points} className={LINE_CLASS[path.key]} vectorEffect="non-scaling-stroke" />
+              ))}
               {dragged && <rect x={dragged.left * W} width={(dragged.right - dragged.left) * W} y="0" height={EQUITY_H} className="bt-brush" />}
               {crosshair}
             </svg>

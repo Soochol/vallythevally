@@ -931,4 +931,22 @@ test("A를 고정한 뒤 B의 봉이 성기게 바뀌어도 B 곡선과 Underwat
   await expect(plot.getByRole("status")).toContainText("2025-01-02");
   await expect(plot.getByRole("status")).toContainText("B 지금 —");
   await expect(plot.getByRole("status")).toContainText("낙폭 —");
+  await page.keyboard.press("Escape");
+
+  const box = (await chart.boundingBox())!;
+  const at = (i: number) => box.x + (box.width * i) / 119;
+  await page.mouse.move(at(1), box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(at(3), box.y + box.height / 2, { steps: 4 });
+  await page.mouse.up();
+  await expect(chart).toHaveAttribute("data-from", "2025-01-02");
+  await expect(chart).toHaveAttribute("data-to", "2025-01-04");
+  await code(page).fill(`${await code(page).inputValue()}\nagain = 1\n`);
+  await expect(page.getByRole("button", { name: "전체 보기" })).toBeVisible();
+  await expect(chart).toHaveAttribute("data-from", "2025-01-02");
+  await page.getByRole("button", { name: "고정 풀기" }).click();
+  await expect(chart).toHaveAttribute("data-from", "2025-01-01");
+  await page.getByRole("button", { name: "A로 고정" }).click();
+  await expect(page.locator(".bt-equity-pin")).toHaveCount(1);
+  await expect(chart).toHaveAttribute("data-from", "2025-01-01");
 });
