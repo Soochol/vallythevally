@@ -15,7 +15,8 @@ import {
   syncPrefsFromMode,
   useTickReplayStore,
 } from "../../stores/tickReplay";
-import { CloseIcon, PauseIcon, PlayIcon, StepNextIcon, StepPrevIcon, TargetIcon } from "../icons";
+import { CloseIcon, MoreIcon, PauseIcon, PlayIcon, StepNextIcon, StepPrevIcon, TargetIcon } from "../icons";
+import { Popover } from "../overlay/Popover";
 import {
   type PlaybackMode,
   type ReplayEngineFrame,
@@ -370,7 +371,9 @@ function ReplaySpeedStepper({
   canStepDown,
   canStepUp,
   onStep,
+  testId = "tick-replay-speed",
 }: {
+  readonly testId?: string;
   readonly mode: PlaybackMode;
   readonly canStepDown: boolean;
   readonly canStepUp: boolean;
@@ -393,10 +396,10 @@ function ReplaySpeedStepper({
   }, []);
 
   return (
-    <div ref={stepperRef} className="replay-stepper" data-testid="tick-replay-speed-stepper">
+    <div ref={stepperRef} className="replay-stepper" data-testid={`${testId}-stepper`}>
       <button
         type="button"
-        data-testid="tick-replay-speed-down"
+        data-testid={`${testId}-down`}
         aria-label="배속 낮추기"
         title="배속 낮추기 (↓)"
         disabled={!canStepDown}
@@ -404,10 +407,10 @@ function ReplaySpeedStepper({
       >
         ‹
       </button>
-      <output data-testid="tick-replay-speed-value">{speedChipLabel(mode)}</output>
+      <output data-testid={`${testId}-value`}>{speedChipLabel(mode)}</output>
       <button
         type="button"
-        data-testid="tick-replay-speed-up"
+        data-testid={`${testId}-up`}
         aria-label="배속 높이기"
         title="배속 높이기 (↑)"
         disabled={!canStepUp}
@@ -476,6 +479,8 @@ export function ReplayDesktopBar({
   const [editingClock, setEditingClock] = useState(false);
   const [jumpInput, setJumpInput] = useState("");
   const jumpInputRef = useRef<HTMLInputElement>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (engine === null) setEditingClock(false);
@@ -533,180 +538,111 @@ export function ReplayDesktopBar({
 
   return (
     <>
-      <div className="replay-zone-play">
-        <button
-          type="button"
-          className="replay-btn replay-btn-icon replay-explore-switch"
-          data-testid="replay-mode-explore"
-          aria-label="포인터 탐색"
-          aria-pressed={!isTick}
-          title={isTick ? "틱 재생을 멈추고 포인터 탐색으로 전환" : "포인터 탐색"}
-          onClick={() => {
-            if (isTick) onSwitchToExplore();
-          }}
-        >
-          <TargetIcon size={13} />
-        </button>
-        <button
-          type="button"
-          className="replay-btn replay-btn-icon replay-step"
-          data-testid="tick-replay-step-prev"
-          aria-label="이전 틱"
-          title="이전 틱 (←)"
-          disabled={engine === null}
-          onClick={() => engine?.stepTick(-1)}
-        >
-          <StepPrevIcon size={10} />
-        </button>
-        <button
-          type="button"
-          className="replay-btn replay-play"
-          data-testid="tick-replay-play"
-          data-playing={playing ? "true" : "false"}
-          aria-label={playLabel}
-          title={playTitle}
-          disabled={playDisabled}
-          onClick={onPlayClick}
-        >
-          {playing ? <PauseIcon size={11} /> : <PlayIcon size={10} />}
-        </button>
-        <button
-          type="button"
-          className="replay-btn replay-btn-icon replay-step"
-          data-testid="tick-replay-step-next"
-          aria-label="다음 틱"
-          title="다음 틱 (→)"
-          disabled={engine === null}
-          onClick={() => engine?.stepTick(1)}
-        >
-          <StepNextIcon size={10} />
-        </button>
-        <div
-          className="replay-stack"
-          data-editable={isTick && engine !== null ? "true" : undefined}
-          title={stackTitle}
-          onClick={openClockJump}
-        >
-          <span className="replay-stack-l1" data-testid="tick-replay-clock">
-            <span ref={scrubber.clockMainRef} />
-            <span ref={scrubber.clockMsRef} className="replay-clock-ms" />
-          </span>
-          <span className="replay-stack-l2">
-            <span
-              ref={scrubber.sessionPillRef}
-              className="replay-session-txt"
-              data-testid="tick-replay-session"
-              data-kind="explore"
-              data-tone="neutral"
-            />
-            <span className="replay-stack-date" data-testid="tick-replay-date">{dateText}</span>
-            {isArchive && (
-              <span
-                className="replay-stack-arch"
-                data-testid="tick-replay-archive-badge"
-                title={REPLAY_ARCHIVE_TITLE}
-              >
-                KRX 단독
-              </span>
-            )}
-          </span>
-          {editingClock && (
-            <input
-              ref={jumpInputRef}
-              type="text"
-              className="replay-clock-input"
-              aria-label="시각 점프 (HH:MM:SS)"
-              value={jumpInput}
-              onChange={(event) => setJumpInput(event.target.value)}
-              onKeyDown={onJumpKeyDown}
-              onBlur={() => setEditingClock(false)}
-              onClick={(event) => event.stopPropagation()}
-            />
-          )}
-        </div>
-        <span className="replay-edge replay-w-xl" data-testid="tick-replay-start-edge">
-          {formatReplayHM(scrubber.startSec)}
+      <button
+        type="button"
+        className="replay-btn replay-btn-icon replay-explore-switch"
+        data-testid="replay-mode-explore"
+        aria-label="포인터 탐색"
+        aria-pressed={!isTick}
+        title={isTick ? "틱 재생을 멈추고 포인터 탐색으로 전환" : "포인터 탐색"}
+        onClick={() => {
+          if (isTick) onSwitchToExplore();
+        }}
+      >
+        <TargetIcon size={13} />
+      </button>
+      <button
+        type="button"
+        className="replay-btn replay-play"
+        data-testid="tick-replay-play"
+        data-playing={playing ? "true" : "false"}
+        aria-label={playLabel}
+        title={playTitle}
+        disabled={playDisabled}
+        onClick={onPlayClick}
+      >
+        {playing ? <PauseIcon size={11} /> : <PlayIcon size={10} />}
+      </button>
+      <div
+        className="replay-stack"
+        data-editable={isTick && engine !== null ? "true" : undefined}
+        title={stackTitle}
+        onClick={openClockJump}
+      >
+        <span className="replay-stack-l1" data-testid="tick-replay-clock">
+          <span ref={scrubber.clockMainRef} />
+          <span ref={scrubber.clockMsRef} className="replay-clock-ms" />
         </span>
-        <div
-          ref={scrubber.scrubberRef}
-          className="replay-scrub"
-          role="slider"
-          tabIndex={0}
-          aria-label="재생 시각 스크러버"
-          aria-valuemin={scrubber.startSec}
-          aria-valuemax={scrubber.endSec}
-          aria-valuenow={isTick ? state.active.control.activeSecond : (state.target.barSec ?? scrubber.startSec)}
-          aria-disabled={engine === null ? "true" : undefined}
-          data-testid="tick-replay-scrubber"
-          onPointerDown={scrubber.onScrubDown}
-          onPointerMove={scrubber.onScrubMove}
-          onPointerUp={scrubber.onScrubUp}
-          onPointerCancel={scrubber.onScrubUp}
-        >
-          <div className="replay-rail">
-            <div ref={scrubber.fillRef} className="replay-rail-fill" />
-          </div>
-          <div ref={scrubber.thumbRef} className="replay-thumb" />
-          {overlay !== null && (
-            <span
-              className="replay-scrub-ovl"
-              data-testid={overlay.testId}
-              data-tone={overlay.tone}
-            >
-              {overlay.text}
-            </span>
-          )}
-        </div>
-        <span className="replay-edge replay-w-xl" data-testid="tick-replay-end-edge">
-          {formatReplayHM(scrubber.endSec)}
-        </span>
-      </div>
-      <div className="replay-zone-set">
-        <div
-          className="replay-seg replay-seg-soft replay-mode-seg"
-          role="group"
-          aria-label="재생 방식"
-          data-testid="tick-replay-mode-switch"
-        >
-          <button
-            type="button"
-            aria-pressed={controls.prefs.kind === "time"}
-            onClick={() => controls.setKind("time")}
-          >
-            시간
-          </button>
-          <button
-            type="button"
-            aria-pressed={controls.prefs.kind === "tick"}
-            onClick={() => controls.setKind("tick")}
-          >
-            틱
-          </button>
-        </div>
-        <button
-          type="button"
-          className="replay-btn replay-mode-toggle"
-          data-testid="tick-replay-mode-toggle"
-          aria-label="재생 방식 전환"
-          title="시간↔틱 (M)"
-          onClick={controls.toggleKind}
-        >
-          {controls.prefs.kind === "time" ? "시" : "틱"}
-        </button>
-        <ReplaySpeedStepper
-          mode={controls.mode}
-          canStepDown={controls.canStepDown}
-          canStepUp={controls.canStepUp}
-          onStep={controls.stepSpeed}
+        <span
+          ref={scrubber.sessionPillRef}
+          className="replay-session-txt"
+          data-testid="tick-replay-session"
+          data-kind="explore"
+          data-tone="neutral"
         />
-        <div className="replay-extra">
-          <ReplayExtraControl
-            prefs={controls.prefs}
-            onSetFilter={controls.setFilter}
-            onToggleSkip={controls.toggleSkip}
+        {editingClock && (
+          <input
+            ref={jumpInputRef}
+            type="text"
+            className="replay-clock-input"
+            aria-label="시각 점프 (HH:MM:SS)"
+            value={jumpInput}
+            onChange={(event) => setJumpInput(event.target.value)}
+            onKeyDown={onJumpKeyDown}
+            onBlur={() => setEditingClock(false)}
+            onClick={(event) => event.stopPropagation()}
           />
-        </div>
+        )}
       </div>
+      <div
+        ref={scrubber.scrubberRef}
+        className="replay-scrub"
+        role="slider"
+        tabIndex={0}
+        aria-label="재생 시각 스크러버"
+        aria-valuemin={scrubber.startSec}
+        aria-valuemax={scrubber.endSec}
+        aria-valuenow={isTick ? state.active.control.activeSecond : (state.target.barSec ?? scrubber.startSec)}
+        aria-disabled={engine === null ? "true" : undefined}
+        data-testid="tick-replay-scrubber"
+        onPointerDown={scrubber.onScrubDown}
+        onPointerMove={scrubber.onScrubMove}
+        onPointerUp={scrubber.onScrubUp}
+        onPointerCancel={scrubber.onScrubUp}
+      >
+        <div className="replay-rail">
+          <div ref={scrubber.fillRef} className="replay-rail-fill" />
+        </div>
+        <div ref={scrubber.thumbRef} className="replay-thumb" />
+        {overlay !== null && (
+          <span
+            className="replay-scrub-ovl"
+            data-testid={overlay.testId}
+            data-tone={overlay.tone}
+          >
+            {overlay.text}
+          </span>
+        )}
+      </div>
+      <ReplaySpeedStepper
+        mode={controls.mode}
+        canStepDown={controls.canStepDown}
+        canStepUp={controls.canStepUp}
+        onStep={controls.stepSpeed}
+      />
+      <button
+        ref={moreRef}
+        type="button"
+        className="replay-btn replay-btn-icon replay-more"
+        data-testid="tick-replay-more"
+        aria-label="복기 설정 더 보기"
+        aria-haspopup="dialog"
+        aria-expanded={moreOpen}
+        title="복기 설정 더 보기"
+        onClick={() => setMoreOpen((open) => !open)}
+      >
+        <MoreIcon size={14} />
+      </button>
       <button
         type="button"
         className="replay-btn replay-btn-icon replay-exit"
@@ -717,6 +653,101 @@ export function ReplayDesktopBar({
       >
         <CloseIcon size={13} />
       </button>
+      {moreOpen && (
+        <Popover
+          anchor={moreRef}
+          placement="bottom"
+          solid
+          role="dialog"
+          aria-label="복기 설정"
+          className="replay-more-panel"
+          data-testid="tick-replay-more-panel"
+          onClose={() => setMoreOpen(false)}
+        >
+          <div className="replay-more-row">
+            <button
+              type="button"
+              className="replay-btn replay-more-step"
+              data-testid="tick-replay-step-prev"
+              disabled={engine === null}
+              onClick={() => engine?.stepTick(-1)}
+            >
+              <StepPrevIcon size={10} />
+              이전 틱
+              <kbd>←</kbd>
+            </button>
+            <button
+              type="button"
+              className="replay-btn replay-more-step"
+              data-testid="tick-replay-step-next"
+              disabled={engine === null}
+              onClick={() => engine?.stepTick(1)}
+            >
+              다음 틱
+              <StepNextIcon size={10} />
+              <kbd>→</kbd>
+            </button>
+          </div>
+          <div className="replay-more-row replay-more-speed">
+            <span>속도</span>
+            <ReplaySpeedStepper
+              testId="tick-replay-panel-speed"
+              mode={controls.mode}
+              canStepDown={controls.canStepDown}
+              canStepUp={controls.canStepUp}
+              onStep={controls.stepSpeed}
+            />
+          </div>
+          <div className="replay-more-row">
+            <div
+              className="replay-seg replay-seg-soft replay-mode-seg"
+              role="group"
+              aria-label="재생 방식"
+              data-testid="tick-replay-mode-switch"
+            >
+              <button
+                type="button"
+                aria-pressed={controls.prefs.kind === "time"}
+                onClick={() => controls.setKind("time")}
+              >
+                시간
+              </button>
+              <button
+                type="button"
+                aria-pressed={controls.prefs.kind === "tick"}
+                onClick={() => controls.setKind("tick")}
+              >
+                틱
+              </button>
+            </div>
+            <kbd title="재생 방식 전환">M</kbd>
+          </div>
+          <div className="replay-more-row">
+            <ReplayExtraControl
+              prefs={controls.prefs}
+              onSetFilter={controls.setFilter}
+              onToggleSkip={controls.toggleSkip}
+            />
+          </div>
+          <p className="replay-more-info">
+            <span data-testid="tick-replay-date">{dateText}</span>
+            <span>
+              <span data-testid="tick-replay-start-edge">{formatReplayHM(scrubber.startSec)}</span>
+              {" ~ "}
+              <span data-testid="tick-replay-end-edge">{formatReplayHM(scrubber.endSec)}</span>
+            </span>
+            {isArchive && (
+              <span
+                className="replay-stack-arch"
+                data-testid="tick-replay-archive-badge"
+                title={REPLAY_ARCHIVE_TITLE}
+              >
+                KRX 단독
+              </span>
+            )}
+          </p>
+        </Popover>
+      )}
     </>
   );
 }
