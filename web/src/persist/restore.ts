@@ -63,15 +63,43 @@ const isId = (v: unknown, maxBytes: number): v is string => typeof v === "string
 const isPin = (v: unknown): boolean => absent(v) || isStockCode(v);
 const PINNABLE_KINDS: readonly WindowKind[] = ["trades", "book", "program", "brokers", "order", "premarket"];
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const SIMILAR_VOL_FILTERS: readonly unknown[] = ["off", "similar", "spike"];
+const SIMILAR_SLOPE_FILTERS: readonly unknown[] = ["off", "same"];
+const SIMILAR_DIR_FILTERS: readonly unknown[] = ["all", "most", "any"];
+const SIMILAR_PERIOD_FILTERS: readonly unknown[] = ["all", "3y", "1y", "6m"];
+const SIMILAR_SCOPE_FILTERS: readonly unknown[] = ["all", "market", "self"];
+
+function isValidIsoDate(v: unknown): v is string {
+  if (typeof v !== "string") return false;
+  const m = ISO_DATE.exec(v);
+  if (!m) return false;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return dt.getUTCFullYear() === year && dt.getUTCMonth() === month - 1 && dt.getUTCDate() === day;
+}
+
 const isSimilarLastRef = (v: unknown): boolean =>
   isFields(v)
   && isStockCode(v.code)
-  && typeof v.start === "string"
-  && ISO_DATE.test(v.start)
-  && typeof v.end === "string"
-  && ISO_DATE.test(v.end)
+  && isValidIsoDate(v.start)
+  && isValidIsoDate(v.end)
   && v.start <= v.end;
+
+const isSimilarWindowFilters = (v: unknown): boolean =>
+  isFields(v)
+  && typeof v.align === "boolean"
+  && typeof v.pos === "boolean"
+  && typeof v.dtw === "boolean"
+  && SIMILAR_VOL_FILTERS.includes(v.vol)
+  && SIMILAR_SLOPE_FILTERS.includes(v.slope)
+  && typeof v.slope60 === "boolean"
+  && typeof v.barPosition === "boolean"
+  && SIMILAR_DIR_FILTERS.includes(v.dir)
+  && SIMILAR_PERIOD_FILTERS.includes(v.period)
+  && SIMILAR_SCOPE_FILTERS.includes(v.scope);
 
 function isDraftWindow(w: unknown): w is LayoutWindow {
   if (!isFields(w) || typeof w.id !== "string" || !WINDOW_ID.test(w.id) || !DRAFT_LINKS.includes(w.link) || !isWindowKind(w.kind)) return false;
@@ -86,7 +114,7 @@ function isDraftWindow(w: unknown): w is LayoutWindow {
     );
   }
   if (w.kind === "similar") {
-    return (absent(w.lastRef) || isSimilarLastRef(w.lastRef)) && (absent(w.filters) || isFields(w.filters));
+    return (absent(w.lastRef) || isSimilarLastRef(w.lastRef)) && (absent(w.filters) || isSimilarWindowFilters(w.filters));
   }
   if (w.kind === "ranking") return isRanking(w.ranking);
   if (w.kind === "order") return w.venue === "combined" || w.venue === "krx" || w.venue === "nxt";

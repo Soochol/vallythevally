@@ -2,4 +2,4 @@
 import type { PatternReferenceInput } from "./PatternReferenceInput";
 import type { SimilarWindowFilters } from "./SimilarWindowFilters";
 
-export type PatternSimilarRequest = { ref: PatternReferenceInput, filters: SimilarWindowFilters, untilDate?: string, minScore?: number, maxResults?: number, session?: string, };
+export type PatternSimilarRequest = { ref: PatternReferenceInput, filters?: SimilarWindowFilters, untilDate?: string, minScore?: number, maxResults?: number, session?: string, };

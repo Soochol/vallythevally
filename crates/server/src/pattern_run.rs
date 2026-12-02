@@ -298,7 +298,8 @@ pub struct PatternSimilarRequest {
     #[serde(rename = "ref")]
     pub reference: PatternReferenceInput,
     #[serde(default)]
-    pub filters: SimilarWindowFilters,
+    #[ts(optional)]
+    pub filters: Option<SimilarWindowFilters>,
     #[serde(default)]
     #[ts(optional)]
     pub until_date: Option<String>,
@@ -495,6 +496,10 @@ impl PatternService {
         cache.truncate(CACHED_RESULTS);
     }
 
+    fn existing_lane(&self, owner: &str) -> Option<Arc<Lane>> {
+        locked(&self.lanes).get(owner).cloned()
+    }
+
     fn lane(&self, owner: &str) -> Arc<Lane> {
         let mut lanes = locked(&self.lanes);
         if lanes.len() >= MAX_IDLE_LANES {
@@ -554,6 +559,11 @@ impl PatternService {
         let parsed = parse_request(request)?;
         let key = (fingerprint(&parsed), edition.generation());
         if let Some(hit) = self.cached(&key) {
+            if let Some(lane) = self.existing_lane(owner)
+                && let Some(previous) = locked(&lane.current).take()
+            {
+                previous.store(true, Ordering::SeqCst);
+            }
             return Ok(hit.to_response(true));
         }
 
@@ -723,7 +733,7 @@ fn parse_request(request: PatternSimilarRequest) -> Result<ParsedRequest, ApiFai
         }
     };
 
-    Ok(ParsedRequest { reference, filters: request.filters, until_date, min_score, max_results })
+    Ok(ParsedRequest { reference, filters: request.filters.unwrap_or_default(), until_date, min_score, max_results })
 }
 
 fn normalize_f32(value: f32) -> u32 {
@@ -1363,12 +1373,16 @@ mod tests {
                 start: start.to_string(),
                 end: end.to_string(),
             },
-            filters: SimilarWindowFilters::default(),
+            filters: Some(SimilarWindowFilters::default()),
             until_date: None,
             min_score: Some(0.0),
             max_results: None,
             session: None,
         }
+    }
+
+    fn filters_mut(req: &mut PatternSimilarRequest) -> &mut SimilarWindowFilters {
+        req.filters.get_or_insert_with(SimilarWindowFilters::default)
     }
 
     fn walk_mixed_markets(stocks: usize, days: &[KstDate]) -> (tempfile::TempDir, Store) {
@@ -1423,8 +1437,8 @@ mod tests {
         let service = PatternService::default();
 
         let mut req = bars_request("300000", days[100], days[104]);
-        req.filters.align = false;
-        req.filters.dir = SimilarDirectionFilter::Any;
+        filters_mut(&mut req).align = false;
+        filters_mut(&mut req).dir = SimilarDirectionFilter::Any;
         req.min_score = Some(10.0);
         req.max_results = Some(10);
 
@@ -1466,8 +1480,8 @@ mod tests {
         let service = PatternService::default();
 
         let mut seed_req = bars_request("300000", days[100], days[104]);
-        seed_req.filters.align = false;
-        seed_req.filters.dir = SimilarDirectionFilter::Any;
+        filters_mut(&mut seed_req).align = false;
+        filters_mut(&mut seed_req).dir = SimilarDirectionFilter::Any;
         seed_req.min_score = Some(0.0);
         let seed = service.search(edition.clone(), seed_req, "op").await.unwrap();
 
@@ -1482,12 +1496,12 @@ mod tests {
                 bars: seed.reference.features.clone(),
                 frame: seed.reference.frame,
             },
-            filters: SimilarWindowFilters {
+            filters: Some(SimilarWindowFilters {
                 align: false,
                 dir: SimilarDirectionFilter::Any,
                 scope: SimilarScopeFilter::SelfOnly,
                 ..SimilarWindowFilters::default()
-            },
+            }),
             until_date: None,
             min_score: Some(0.0),
             max_results: Some(20),
@@ -1508,12 +1522,12 @@ mod tests {
                 bars: seed.reference.features.clone(),
                 frame: seed.reference.frame,
             },
-            filters: SimilarWindowFilters {
+            filters: Some(SimilarWindowFilters {
                 align: false,
                 dir: SimilarDirectionFilter::Any,
                 scope: SimilarScopeFilter::SelfOnly,
                 ..SimilarWindowFilters::default()
-            },
+            }),
             until_date: None,
             min_score: Some(99.0),
             max_results: Some(5),
@@ -1533,12 +1547,12 @@ mod tests {
                 bars: seed.reference.features.clone(),
                 frame: seed.reference.frame,
             },
-            filters: SimilarWindowFilters {
+            filters: Some(SimilarWindowFilters {
                 align: false,
                 dir: SimilarDirectionFilter::Any,
                 scope: SimilarScopeFilter::Market,
                 ..SimilarWindowFilters::default()
-            },
+            }),
             until_date: None,
             min_score: Some(0.0),
             max_results: Some(10),
@@ -1562,11 +1576,11 @@ mod tests {
                 bars: seed.reference.features.clone(),
                 frame: seed.reference.frame,
             },
-            filters: SimilarWindowFilters {
+            filters: Some(SimilarWindowFilters {
                 align: false,
                 dir: SimilarDirectionFilter::Any,
                 ..SimilarWindowFilters::default()
-            },
+            }),
             until_date: None,
             min_score: Some(0.0),
             max_results: Some(10),
@@ -1587,8 +1601,8 @@ mod tests {
 
         let mut early = bars_request("300000", days[280], days[284]);
         early.until_date = Some("2020-01-01".into());
-        early.filters.align = false;
-        early.filters.dir = SimilarDirectionFilter::Any;
+        filters_mut(&mut early).align = false;
+        filters_mut(&mut early).dir = SimilarDirectionFilter::Any;
         let early_resp = service.search(edition.clone(), early, "op").await.unwrap();
         assert_eq!(early_resp.scanned.total, 0);
         assert!(early_resp.matches.is_empty());
@@ -1596,45 +1610,45 @@ mod tests {
         let cutoff = days[200];
         let mut bounded = bars_request("300000", days[280], days[284]);
         bounded.until_date = Some(cutoff.to_string());
-        bounded.filters.align = false;
-        bounded.filters.dir = SimilarDirectionFilter::Any;
+        filters_mut(&mut bounded).align = false;
+        filters_mut(&mut bounded).dir = SimilarDirectionFilter::Any;
         let bounded_resp = service.search(edition.clone(), bounded, "op").await.unwrap();
         assert!(!bounded_resp.matches.is_empty());
         assert!(bounded_resp.matches.iter().all(|m| m.end <= cutoff.to_string()));
 
         let mut short_period = bars_request("300000", days[280], days[284]);
-        short_period.filters.align = false;
-        short_period.filters.dir = SimilarDirectionFilter::Any;
-        short_period.filters.period = SimilarPeriodFilter::SixMonths;
+        filters_mut(&mut short_period).align = false;
+        filters_mut(&mut short_period).dir = SimilarDirectionFilter::Any;
+        filters_mut(&mut short_period).period = SimilarPeriodFilter::SixMonths;
         let short_resp = service.search(edition.clone(), short_period, "op").await.unwrap();
         let min_six_months = days[319 - SIX_MONTHS_BARS].to_string();
         assert!(short_resp.matches.iter().all(|m| m.end >= min_six_months));
 
         let mut all_period = bars_request("300000", days[280], days[284]);
-        all_period.filters.align = false;
-        all_period.filters.dir = SimilarDirectionFilter::Any;
-        all_period.filters.period = SimilarPeriodFilter::All;
+        filters_mut(&mut all_period).align = false;
+        filters_mut(&mut all_period).dir = SimilarDirectionFilter::Any;
+        filters_mut(&mut all_period).period = SimilarPeriodFilter::All;
         let all_resp = service.search(edition.clone(), all_period, "op").await.unwrap();
         assert!(all_resp.scanned.total > short_resp.scanned.total);
 
         let mut one_year = bars_request("300000", days[280], days[284]);
-        one_year.filters.align = false;
-        one_year.filters.dir = SimilarDirectionFilter::Any;
-        one_year.filters.period = SimilarPeriodFilter::OneYear;
+        filters_mut(&mut one_year).align = false;
+        filters_mut(&mut one_year).dir = SimilarDirectionFilter::Any;
+        filters_mut(&mut one_year).period = SimilarPeriodFilter::OneYear;
         let one_year_resp = service.search(edition.clone(), one_year, "op").await.unwrap();
         assert!(one_year_resp.scanned.total >= short_resp.scanned.total);
 
         let mut three_years = bars_request("300000", days[280], days[284]);
-        three_years.filters.align = false;
-        three_years.filters.dir = SimilarDirectionFilter::Any;
-        three_years.filters.period = SimilarPeriodFilter::ThreeYears;
+        filters_mut(&mut three_years).align = false;
+        filters_mut(&mut three_years).dir = SimilarDirectionFilter::Any;
+        filters_mut(&mut three_years).period = SimilarPeriodFilter::ThreeYears;
         let three_years_resp = service.search(edition.clone(), three_years, "op").await.unwrap();
         assert_eq!(three_years_resp.scanned.total, all_resp.scanned.total);
 
         let mut market_scope = bars_request("300000", days[280], days[284]);
-        market_scope.filters.align = false;
-        market_scope.filters.dir = SimilarDirectionFilter::Any;
-        market_scope.filters.scope = SimilarScopeFilter::Market;
+        filters_mut(&mut market_scope).align = false;
+        filters_mut(&mut market_scope).dir = SimilarDirectionFilter::Any;
+        filters_mut(&mut market_scope).scope = SimilarScopeFilter::Market;
         let market_resp = service.search(edition.clone(), market_scope, "op").await.unwrap();
         assert!(!market_resp.matches.is_empty());
         for m in market_resp.matches.iter() {
@@ -1643,9 +1657,9 @@ mod tests {
         }
 
         let mut self_scope = bars_request("300000", days[280], days[284]);
-        self_scope.filters.align = false;
-        self_scope.filters.dir = SimilarDirectionFilter::Any;
-        self_scope.filters.scope = SimilarScopeFilter::SelfOnly;
+        filters_mut(&mut self_scope).align = false;
+        filters_mut(&mut self_scope).dir = SimilarDirectionFilter::Any;
+        filters_mut(&mut self_scope).scope = SimilarScopeFilter::SelfOnly;
         let self_resp = service.search(edition.clone(), self_scope, "op").await.unwrap();
         assert!(self_resp.matches.iter().all(|m| m.code == "300000"));
 
@@ -1663,10 +1677,10 @@ mod tests {
                         bars: all_resp.reference.features.clone(),
                         frame: all_resp.reference.frame,
                     },
-                    filters: SimilarWindowFilters {
+                    filters: Some(SimilarWindowFilters {
                         scope: SimilarScopeFilter::SelfOnly,
                         ..SimilarWindowFilters::default()
-                    },
+                    }),
                     until_date: None,
                     min_score: None,
                     max_results: None,
@@ -1688,19 +1702,19 @@ mod tests {
         let service = PatternService::default();
 
         let mut base = bars_request("300000", days[100], days[104]);
-        base.filters.align = false;
-        base.filters.dir = SimilarDirectionFilter::Any;
-        base.filters.pos = true;
-        base.filters.vol = SimilarVolumeFilter::Similar;
-        base.filters.dtw = true;
+        filters_mut(&mut base).align = false;
+        filters_mut(&mut base).dir = SimilarDirectionFilter::Any;
+        filters_mut(&mut base).pos = true;
+        filters_mut(&mut base).vol = SimilarVolumeFilter::Similar;
+        filters_mut(&mut base).dtw = true;
         base.min_score = Some(0.0);
         let resp = service.search(edition.clone(), base, "op").await.unwrap();
         assert!(!resp.matches.is_empty());
         assert!(resp.matches.iter().all(|m| m.components.ma_position.is_some() && m.components.volume.is_some()));
 
         let mut strict_dir = bars_request("300000", days[100], days[104]);
-        strict_dir.filters.align = false;
-        strict_dir.filters.dir = SimilarDirectionFilter::All;
+        filters_mut(&mut strict_dir).align = false;
+        filters_mut(&mut strict_dir).dir = SimilarDirectionFilter::All;
         strict_dir.min_score = Some(0.0);
         let strict_resp = service.search(edition, strict_dir, "op").await.unwrap();
         assert!(strict_resp.matches.iter().all(|m| m.dir_mismatches == 0));
@@ -1715,8 +1729,8 @@ mod tests {
 
         let mut req_a = bars_request("300000", days[100], days[104]);
         req_a.session = Some("tab-a".into());
-        req_a.filters.align = false;
-        req_a.filters.dir = SimilarDirectionFilter::Any;
+        filters_mut(&mut req_a).align = false;
+        filters_mut(&mut req_a).dir = SimilarDirectionFilter::Any;
         let first = service.search(before.clone(), req_a.clone(), "session:tab-a").await.unwrap();
         assert!(!first.cached);
         assert_eq!(service.cached_count(), 1);
@@ -1750,8 +1764,8 @@ mod tests {
 
         let strict = PatternService::new(1, Duration::ZERO);
         let mut req = bars_request("300000", days[100], days[104]);
-        req.filters.align = false;
-        req.filters.dir = SimilarDirectionFilter::Any;
+        filters_mut(&mut req).align = false;
+        filters_mut(&mut req).dir = SimilarDirectionFilter::Any;
         let err = strict.search(edition.clone(), req.clone(), "op").await.unwrap_err().into_body();
         assert_eq!(err.code, api::ApiErrorCode::BadRequest);
         assert!(err.message.contains("검색 시간 한도"));
@@ -1786,8 +1800,28 @@ mod tests {
         let newer_resp = newer.await.unwrap().unwrap();
         assert!(!newer_resp.cached);
         assert_eq!(service.cached_count(), 1);
-        let retry_old = service.search(edition, req, "other").await.unwrap();
+        let retry_old = service.search(edition.clone(), req.clone(), "other").await.unwrap();
         assert!(!retry_old.cached);
+
+        let held_again = service.permits.acquire().await.unwrap();
+        let mut slow_req = req.clone();
+        slow_req.max_results = Some(12);
+        let slow = tokio::spawn({
+            let (service, edition) = (service.clone(), edition.clone());
+            async move { service.search(edition, slow_req, "same").await }
+        });
+        let slow_flag = loop {
+            if let Some(flag) = locked(&lane.current).clone() {
+                break flag;
+            }
+            tokio::task::yield_now().await;
+        };
+        let cached_hit = service.search(edition, req, "same").await.unwrap();
+        assert!(cached_hit.cached);
+        assert!(slow_flag.load(Ordering::SeqCst));
+        drop(held_again);
+        let slow_err = slow.await.unwrap().unwrap_err().into_body();
+        assert_eq!(slow_err.code, api::ApiErrorCode::Conflict);
     }
 
     #[tokio::test]
@@ -1903,6 +1937,81 @@ mod tests {
         assert_eq!(empty.status(), StatusCode::CONFLICT);
         let empty_json: serde_json::Value = serde_json::from_slice(&empty.into_body().collect().await.unwrap().to_bytes()).unwrap();
         assert_eq!(empty_json["error"]["code"], "screener_not_ready");
+
+        let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 140);
+        let (_market_dir, populated) = market(4, &days);
+        let db2 = crate::db::AppDb::open(&dir.path().join("vally2.db")).await.unwrap();
+        let clock2 = crate::clock::Clock::system();
+        let transport2: Arc<dyn crate::kiwoom::transport::Transport> = Arc::new(DummyTransport);
+        let auth2 = crate::kiwoom::auth::KiwoomAuth::new(
+            crate::config::Secret::new("k".into()),
+            crate::config::Secret::new("s".into()),
+            None,
+        );
+        let rest2 = crate::kiwoom::rest::KiwoomRest::new(transport2, auth2, clock2.clone());
+        let (stream2, _desired2) = crate::kiwoom::stream::KiwoomStream::detached();
+        let (_events_tx2, events_rx2) = tokio::sync::mpsc::channel(8);
+        let ready_state = crate::app::application(crate::app::ApplicationInputs {
+            rest: rest2,
+            clock: clock2,
+            symbols: Arc::new(crate::symbols::SymbolDirectory::default()),
+            db: db2,
+            screener_store: populated,
+            stream: (stream2, events_rx2),
+            static_dir: dir.path().to_path_buf(),
+            screener_update_on_connect: false,
+        });
+        let ready_app = routes().with_state(ready_state);
+
+        let omitted_filters = serde_json::json!({
+            "ref": {
+                "kind": "bars",
+                "code": "300000",
+                "start": days[100].to_string(),
+                "end": days[104].to_string()
+            }
+        })
+        .to_string();
+        let ok_omitted = ready_app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/patterns/similar")
+                    .header("content-type", "application/json")
+                    .body(Body::from(omitted_filters))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ok_omitted.status(), StatusCode::OK);
+        let omitted_json: serde_json::Value = serde_json::from_slice(&ok_omitted.into_body().collect().await.unwrap().to_bytes()).unwrap();
+        assert_eq!(omitted_json["cached"], false);
+
+        let null_filters = serde_json::json!({
+            "ref": {
+                "kind": "bars",
+                "code": "300000",
+                "start": days[100].to_string(),
+                "end": days[104].to_string()
+            },
+            "filters": null
+        })
+        .to_string();
+        let ok_null = ready_app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/patterns/similar")
+                    .header("content-type", "application/json")
+                    .body(Body::from(null_filters))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ok_null.status(), StatusCode::OK);
+        let null_json: serde_json::Value = serde_json::from_slice(&ok_null.into_body().collect().await.unwrap().to_bytes()).unwrap();
+        assert_eq!(null_json["cached"], true);
     }
 
     struct DummyTransport;
