@@ -209,7 +209,7 @@ test("차트 없는 연동 색에 묶인 관심종목의 방향키 이동은 gro
   useLayoutStore.getState().load(structuredClone(DEFAULT_LAYOUT));
   useLayoutStore.getState().setSymbol(cell, { code: "005930" });
   useLayoutStore.getState().openWindow("program", undefined, { link: "c" });
-  useLayoutStore.getState().setLink(watchlist, "c");
+  useLayoutStore.getState().setLink(watchlist, "c", cell);
   useLayoutStore.getState().sendSymbol(watchlist, cell, { code: "086520" });
   useSelectionStore.setState({ activeCell: cell });
 
@@ -247,8 +247,8 @@ test("showToast 같은 무관한 selection 변경 뒤 ActiveRowStore 줄 스냅�
   const cell = windowId("cell-0");
   const watchlist = windowId("watchlist");
   useLayoutStore.getState().load(structuredClone(DEFAULT_LAYOUT));
-  useLayoutStore.getState().setLink(cell, "a");
-  useLayoutStore.getState().setLink(watchlist, "a");
+  useLayoutStore.getState().setLink(cell, "a", cell);
+  useLayoutStore.getState().setLink(watchlist, "a", cell);
   useLayoutStore.getState().setSymbol(cell, { code: "005930" });
   useSelectionStore.setState({ activeCell: cell });
 
