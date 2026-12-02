@@ -134,20 +134,23 @@ enum Start {
 
 pub(crate) async fn place<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, audit: &dyn AuditSink, order: &SignedOrder) -> Result<GatewayReply, GatewayError> {
     verify_device(call.ctx, &order.device_key, &order.signing_input(), &order.signature, order.signed_at_ms, (call.now)())?;
-    let key = order.idempotency_key.clone();
+    place_command(call, port, audit, order.idempotency_key.clone(), &order.command).await
+}
+
+pub(crate) async fn place_command<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, audit: &dyn AuditSink, key: contract::gateway::IdempotencyKey, command: &OrderCommand) -> Result<GatewayReply, GatewayError> {
     let start = {
         let now = (call.now)();
         let mut cell = call.cell.lock().expect("셀 잠금");
         let switch_on = cell.actor(call.ctx).ok_or_else(|| error(GatewayErrorCode::NotConnected))?.order_switch();
         let book = cell.book(call.ctx, now).ok_or_else(|| error(GatewayErrorCode::NotConnected))?;
         match book.record(&key) {
-            Some(record) if record.command != order.command => return Err(error(GatewayErrorCode::IdempotencyConflict)),
+            Some(record) if record.command != *command => return Err(error(GatewayErrorCode::IdempotencyConflict)),
             Some(record) => match &record.state {
                 OrderState::InFlight(waiting) => Start::Wait(waiting.clone()),
                 OrderState::Done(outcome) => Start::Done(outcome.clone()),
             },
             None if !switch_on => return Err(error(GatewayErrorCode::OrderSwitchOff)),
-            None => Start::Fresh(book.begin(key.clone(), order.command.clone())),
+            None => Start::Fresh(book.begin(key.clone(), command.clone())),
         }
     };
     let done = match start {
@@ -159,12 +162,12 @@ pub(crate) async fn place<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, por
         Start::Fresh(done) => done,
     };
     let mut guard = InFlightGuard { cell: call.cell, ctx: *call.ctx, now: call.now, key: key.clone(), done: Some(done), sending: false };
-    if !audit_event(call, audit, AuditEvent::OrderIntent { idempotency_key: key.clone(), command: order.command.clone() }).await {
+    if !audit_event(call, audit, AuditEvent::OrderIntent { idempotency_key: key.clone(), command: command.clone() }).await {
         tracing::warn!("주문 의도 감사 기록을 남기지 못해 주문을 보내지 않았다");
         return Err(error(GatewayErrorCode::BrokerUnavailable));
     }
     guard.sending = true;
-    let sent = execute(call, port, &order.command).await;
+    let sent = execute(call, port, command).await;
     let (outcome, result) = match sent {
         Sent::Accepted(order_no) => (GatewayOutcome::Ok { reply: GatewayReply::OrderAccepted { order_no: order_no.clone(), duplicate: false } }, OrderAuditResult::Accepted { order_no }),
         Sent::Refused(failure) => {

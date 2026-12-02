@@ -16,6 +16,10 @@ impl TenantCtx {
         Ok(TenantCtx { account: claims.account(), device_key: claims.device_key(), cell, ticket_id: claims.ticket_id(), expires_at: claims.expires_at() })
     }
 
+    pub(crate) const fn for_lease(account: AccountId, device_key: DeviceKeyFingerprint, cell: CellId, expires_at: i64) -> TenantCtx {
+        TenantCtx { account, device_key, cell, ticket_id: TicketId::from_bytes([0; 16]), expires_at }
+    }
+
     pub const fn account(&self) -> AccountId {
         self.account
     }

@@ -1,0 +1,186 @@
+mod common;
+
+use std::sync::Arc;
+
+use broker_gw::*;
+use common::synthetic::*;
+use common::*;
+use contract::Broker;
+use contract::accumulate::{AccumulateBasis, AccumulateCycle, AccumulateOrderKind, AccumulatePlan, AccumulateRule, AccumulateRuleId, AccumulateRunReply, AccumulateRunRequest, AccumulateSkip, LeaseBundle, SignedAccumulateRule};
+use contract::audit::AuditEvent;
+use contract::device::{DevicePublicKey, DeviceSignature};
+use contract::envelope::{BrokerKey, EnvelopeNonce, GatewayKeyCertificate, HPKE_ENC_BYTES, RecipientKeyId, RootSignature, SealPurpose, SealedEnvelope};
+use contract::gateway::{OrderNo, OrderPrice, OrderVenue};
+use contract::ticket::AccountId;
+use hpke::aead::AesGcm256;
+use hpke::kdf::HkdfSha256;
+use hpke::kem::DhP256HkdfSha256;
+use hpke::{Deserializable, Kem, OpModeS, Serializable};
+use ring::rand::SystemRandom;
+use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
+
+const ACCOUNT_ID: AccountId = AccountId::from_bytes([7; 16]);
+const TOKEN: &str = "internal-token-for-tests";
+const RUN_DATE: &str = "20261118";
+
+struct Fixed;
+
+impl Now for Fixed {
+    fn now_ms(&self) -> i64 {
+        NOW_MS
+    }
+}
+
+struct Device {
+    pair: EcdsaKeyPair,
+    rng: SystemRandom,
+}
+
+impl Device {
+    fn new() -> Device {
+        let rng = SystemRandom::new();
+        let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
+        Device { pair: EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng).unwrap(), rng }
+    }
+
+    fn public_key(&self) -> DevicePublicKey {
+        DevicePublicKey::parse(self.pair.public_key().as_ref()).unwrap()
+    }
+
+    fn signed(&self, rule: AccumulateRule) -> SignedAccumulateRule {
+        let signature = self.pair.sign(&self.rng, rule.signing_input(NOW_MS - 1_000).as_bytes()).unwrap();
+        SignedAccumulateRule { rule, device_key: self.public_key().fingerprint(), signed_at_ms: NOW_MS - 1_000, signature: DeviceSignature::from_bytes(signature.as_ref().try_into().unwrap()) }
+    }
+}
+
+fn rule(won: u64, cap: Option<u64>) -> AccumulateRule {
+    AccumulateRule {
+        id: AccumulateRuleId::parse("rule-0001").unwrap(),
+        target: kiwoom_target(ACCOUNT),
+        symbol: symbol("005930"),
+        basis: AccumulateBasis::Amount { won },
+        cycle: AccumulateCycle::Daily,
+        at_minute: 9 * 60 + 30,
+        order_kind: AccumulateOrderKind::LimitCurrent,
+        price_cap_won: cap,
+        expires_at_ms: NOW_MS + 86_400_000,
+    }
+}
+
+fn plan(quantity: u32, price: u32) -> AccumulatePlan {
+    AccumulatePlan { quantity, price: OrderPrice::Limit { price }, reference_price_won: u64::from(price), venue: OrderVenue::Krx }
+}
+
+fn lease(to: &GatewayKey, device: &Device, keys: Vec<BrokerKey>, order_allowed: bool, expires_at: i64) -> String {
+    let public = <DhP256HkdfSha256 as Kem>::PublicKey::from_bytes(to.public_key().as_bytes()).unwrap();
+    let mut envelope = SealedEnvelope { purpose: SealPurpose::LeaseToGateway, recipient: to.recipient(), expires_at, nonce: EnvelopeNonce::from_bytes([5; 16]), enc: [0; HPKE_ENC_BYTES], ciphertext: Vec::new() };
+    let aad = envelope.aad(ACCOUNT_ID, device.public_key().fingerprint());
+    let plaintext = serde_json::to_vec(&LeaseBundle { keys, order_allowed }).unwrap();
+    let (encapped, ciphertext) = hpke::single_shot_seal::<AesGcm256, HkdfSha256, DhP256HkdfSha256>(&OpModeS::Base, &public, SealPurpose::LeaseToGateway.hpke_info(), &plaintext, &aad).unwrap();
+    envelope.enc.copy_from_slice(&encapped.to_bytes());
+    envelope.ciphertext = ciphertext;
+    envelope.to_base64url().unwrap()
+}
+
+fn certificate(key: &GatewayKey) -> GatewayKeyCertificate {
+    GatewayKeyCertificate { recipient: key.recipient(), public_key: key.public_key(), not_after: NOW_SECS + 86_400, signature: RootSignature::from_bytes([0; 64]) }
+}
+
+struct Setup {
+    gateway: Gateway<MemoryLeases, Transports, Fixed>,
+    kiwoom: Arc<SyntheticKiwoom>,
+    audit: Arc<MemoryAudit>,
+    lease_key: GatewayKey,
+}
+
+fn setup() -> Setup {
+    let kiwoom = Arc::new(SyntheticKiwoom::default());
+    let transports = Transports { kiwoom: kiwoom.clone(), kis: Arc::new(SyntheticKis::default()) };
+    let connect_key = GatewayKey::derive(RecipientKeyId(9), &[30; 32]);
+    let config = GatewayConfig { app_origin: "https://tikk.example".to_owned(), vault_origin: "https://vault.tikk.example".to_owned(), ticket_key: signer().public_key(), certificate: certificate(&connect_key) };
+    let cell = Cell::new(CellConfig::new(CELL), MemoryLeases::default(), gateway_secret());
+    let audit = Arc::new(MemoryAudit::default());
+    let gateway = Gateway::new(cell, transports, connect_key, config, Fixed)
+        .with_audit(audit.clone())
+        .with_lease_runner(LeaseRunner { key: GatewayKey::derive(RecipientKeyId(77), &[61; 32]), internal_token: TOKEN.to_owned() });
+    Setup { gateway, kiwoom, audit, lease_key: GatewayKey::derive(RecipientKeyId(77), &[61; 32]) }
+}
+
+fn request(setup: &Setup, device: &Device, signed: SignedAccumulateRule, plan: AccumulatePlan, order_allowed: bool) -> AccumulateRunRequest {
+    AccumulateRunRequest { account: ACCOUNT_ID, cell: CELL, device_key: device.public_key(), lease: lease(&setup.lease_key, device, vec![key(Broker::Kiwoom, "kw")], order_allowed, NOW_SECS + 30 * 86_400), rule: signed, plan, run_date: RUN_DATE.to_owned() }
+}
+
+fn accepted(order_no: &str) -> Reply {
+    (200, None, ok(serde_json::json!({ "ord_no": order_no, "dmst_stex_tp": "KRX" })))
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_signed_rule_with_a_lease_places_one_order_per_run_date_without_a_browser() {
+    let setup = setup();
+    let device = Device::new();
+    setup.kiwoom.queue("kt10000", accepted("0000777"));
+    let run = request(&setup, &device, device.signed(rule(150_000, Some(80_000))), plan(2, 71_000), true);
+    assert_eq!(setup.gateway.run_accumulate(&run).await, Some(AccumulateRunReply::Accepted { order_no: OrderNo::parse("0000777").unwrap(), duplicate: false }));
+    assert_eq!(setup.gateway.run_accumulate(&run).await, Some(AccumulateRunReply::Accepted { order_no: OrderNo::parse("0000777").unwrap(), duplicate: true }));
+    let sent = setup.kiwoom.sent("kt10000");
+    assert_eq!(sent.len(), 1);
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&sent[0].body).unwrap(), serde_json::json!({ "dmst_stex_tp": "KRX", "stk_cd": "005930", "ord_qty": "2", "ord_uv": "71000", "trde_tp": "0" }));
+    let intents: Vec<_> = setup.audit.records().into_iter().filter(|record| matches!(record.event, AuditEvent::OrderIntent { .. })).collect();
+    assert_eq!(intents.len(), 1);
+    assert_eq!(intents[0].device_key, Some(device.public_key().fingerprint()));
+    let cell = setup.gateway.cell.lock().unwrap();
+    assert_eq!(cell.len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn runs_outside_the_signed_rule_or_without_a_lease_never_reach_the_broker() {
+    let setup = setup();
+    let device = Device::new();
+    let stranger = Device::new();
+    let good = device.signed(rule(150_000, Some(80_000)));
+    let mut raised = good.clone();
+    raised.rule.basis = AccumulateBasis::Amount { won: 9_000_000 };
+    let expired = device.signed(AccumulateRule { expires_at_ms: NOW_MS - 1, ..rule(150_000, None) });
+    let mut no_lease = request(&setup, &device, good.clone(), plan(1, 71_000), true);
+    no_lease.lease = "not-an-envelope".to_owned();
+    let mut foreign_lease = request(&setup, &device, good.clone(), plan(1, 71_000), true);
+    foreign_lease.lease = lease(&setup.lease_key, &stranger, vec![key(Broker::Kiwoom, "kw")], true, NOW_SECS + 86_400);
+    let mut stranger_rule = request(&setup, &stranger, stranger.signed(rule(150_000, None)), plan(1, 71_000), true);
+    stranger_rule.lease = lease(&setup.lease_key, &device, vec![key(Broker::Kiwoom, "kw")], true, NOW_SECS + 86_400);
+    let cases = [
+        (request(&setup, &device, good.clone(), plan(3, 71_000), true), AccumulateSkip::OutOfRange),
+        (request(&setup, &device, good.clone(), plan(1, 81_000), true), AccumulateSkip::OutOfRange),
+        (request(&setup, &device, good.clone(), AccumulatePlan { price: OrderPrice::Market, ..plan(1, 71_000) }, true), AccumulateSkip::OutOfRange),
+        (request(&setup, &device, raised, plan(1, 71_000), true), AccumulateSkip::BadRule),
+        (request(&setup, &device, expired, plan(1, 71_000), true), AccumulateSkip::RuleExpired),
+        (no_lease, AccumulateSkip::NoLease),
+        (foreign_lease, AccumulateSkip::NoLease),
+        (stranger_rule, AccumulateSkip::NoLease),
+        (request(&setup, &device, good, plan(1, 71_000), false), AccumulateSkip::OrderSwitchOff),
+    ];
+    for (run, reason) in cases {
+        assert_eq!(setup.gateway.run_accumulate(&run).await, Some(AccumulateRunReply::Skipped { reason }), "{reason:?}");
+    }
+    assert!(setup.kiwoom.sent("kt10000").is_empty());
+    assert!(!setup.audit.records().iter().any(|record| matches!(record.event, AuditEvent::OrderIntent { .. })));
+}
+
+#[tokio::test]
+async fn the_internal_run_route_needs_the_internal_token_and_a_lease_runner() {
+    let setup = setup();
+    let gateway = Arc::new(setup.gateway);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(listener, router(gateway)).await.unwrap() });
+    let device = Device::new();
+    let run = AccumulateRunRequest { account: ACCOUNT_ID, cell: CELL, device_key: device.public_key(), lease: "x".to_owned(), rule: device.signed(rule(150_000, None)), plan: plan(1, 71_000), run_date: RUN_DATE.to_owned() };
+    let http = reqwest::Client::new();
+    let post = |token: &'static str| http.post(format!("{base}/internal/v1/accumulate/run")).header("Authorization", format!("Bearer {token}")).json(&run).send();
+    assert_eq!(post("wrong-token").await.unwrap().status(), 401);
+    let reply: AccumulateRunReply = post(TOKEN).await.unwrap().json().await.unwrap();
+    assert_eq!(reply, AccumulateRunReply::Skipped { reason: AccumulateSkip::NoLease });
+
+    let transports = Transports { kiwoom: Arc::new(SyntheticKiwoom::default()), kis: Arc::new(SyntheticKis::default()) };
+    let plain = Gateway::new(Cell::new(CellConfig::new(CELL), MemoryLeases::default(), gateway_secret()), transports, GatewayKey::derive(RecipientKeyId(9), &[30; 32]), GatewayConfig { app_origin: String::new(), vault_origin: String::new(), ticket_key: signer().public_key(), certificate: certificate(&GatewayKey::derive(RecipientKeyId(9), &[30; 32])) }, Fixed);
+    assert_eq!(plain.run_accumulate(&run).await, None);
+}

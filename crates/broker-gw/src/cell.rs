@@ -367,7 +367,11 @@ impl<L: LeaseTable> Drop for PendingGuard<'_, L> {
 
 pub async fn connect<L: LeaseTable, B: BrokerPort>(cell: &Mutex<Cell<L>>, broker: &B, ctx: &TenantCtx, bundle: KeyBundle, now_ms: i64) -> Result<Connected, ConnectError> {
     bundle.validate().map_err(|_| ConnectError::InvalidKeys)?;
-    let KeyBundle { keys, mut tokens, .. } = bundle;
+    let KeyBundle { keys, tokens, .. } = bundle;
+    connect_keys(cell, broker, ctx, keys, tokens, now_ms).await
+}
+
+pub async fn connect_keys<L: LeaseTable, B: BrokerPort>(cell: &Mutex<Cell<L>>, broker: &B, ctx: &TenantCtx, keys: Vec<BrokerKey>, mut tokens: Vec<BrokerToken>, now_ms: i64) -> Result<Connected, ConnectError> {
     let account = ctx.account();
     let fingerprints: Vec<BrokerKeyFingerprint> = keys.iter().map(BrokerKey::fingerprint).collect();
     let (secret, reservation) = {

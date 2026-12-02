@@ -4,7 +4,9 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::device::{DeviceKeyFingerprint, DevicePublicKey, DeviceSignature};
-use crate::gateway::BrokerAccountRef;
+use crate::envelope::{BrokerKey, MAX_BROKER_KEYS};
+use crate::gateway::{BrokerAccountRef, GatewayError, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue};
+use crate::ticket::{AccountId, CellId};
 use crate::{DecodeError, SymbolCode};
 
 pub const ACCUMULATE_RULE_ID_BYTES: std::ops::RangeInclusive<usize> = 8..=40;
@@ -204,4 +206,93 @@ impl SignedAccumulateRule {
         }
         Ok(())
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "contract/")]
+pub struct AccumulatePlan {
+    pub quantity: u32,
+    pub price: OrderPrice,
+    #[ts(type = "number")]
+    pub reference_price_won: u64,
+    pub venue: OrderVenue,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "contract/")]
+pub enum AccumulateSkip {
+    NoLease,
+    OrderSwitchOff,
+    RuleExpired,
+    BadRule,
+    OutOfRange,
+}
+
+impl AccumulateRule {
+    pub fn order_for(&self, plan: &AccumulatePlan) -> Result<OrderCommand, AccumulateSkip> {
+        let limit = match (self.order_kind, plan.price) {
+            (AccumulateOrderKind::Market, OrderPrice::Market) => None,
+            (AccumulateOrderKind::LimitCurrent | AccumulateOrderKind::BestLimit, OrderPrice::Limit { price }) if price > 0 => Some(u64::from(price)),
+            _ => return Err(AccumulateSkip::OutOfRange),
+        };
+        let unit = limit.unwrap_or(0).max(plan.reference_price_won);
+        let capped = self.price_cap_won.is_none_or(|cap| unit <= cap);
+        let within = match self.basis {
+            AccumulateBasis::Amount { won } => u64::from(plan.quantity).checked_mul(unit).is_some_and(|cost| cost <= won),
+            AccumulateBasis::Quantity { shares } => plan.quantity <= shares,
+        };
+        if plan.quantity == 0 || plan.reference_price_won == 0 || !capped || !within {
+            return Err(AccumulateSkip::OutOfRange);
+        }
+        Ok(OrderCommand::Place { target: self.target.clone(), symbol: self.symbol.clone(), side: OrderSide::Buy, venue: plan.venue, price: plan.price, quantity: plan.quantity })
+    }
+
+    pub fn run_key(&self, run_date: &str) -> Option<IdempotencyKey> {
+        IdempotencyKey::parse(&format!("acc-{}-{run_date}", self.id.as_str())).ok()
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LeaseBundle {
+    pub keys: Vec<BrokerKey>,
+    pub order_allowed: bool,
+}
+
+impl std::fmt::Debug for LeaseBundle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LeaseBundle").field("keys", &self.keys.len()).field("order_allowed", &self.order_allowed).finish()
+    }
+}
+
+impl LeaseBundle {
+    pub fn valid(&self) -> bool {
+        !self.keys.is_empty() && self.keys.len() <= MAX_BROKER_KEYS
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "contract/")]
+pub struct AccumulateRunRequest {
+    #[ts(type = "string")]
+    pub account: AccountId,
+    pub cell: CellId,
+    #[ts(type = "string")]
+    pub device_key: DevicePublicKey,
+    pub lease: String,
+    pub rule: SignedAccumulateRule,
+    pub plan: AccumulatePlan,
+    pub run_date: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub enum AccumulateRunReply {
+    Accepted { order_no: OrderNo, duplicate: bool },
+    Skipped { reason: AccumulateSkip },
+    Refused { error: GatewayError },
 }

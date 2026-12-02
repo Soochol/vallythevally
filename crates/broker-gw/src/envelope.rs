@@ -1,6 +1,9 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Mutex;
 
+use contract::accumulate::LeaseBundle;
+use contract::device::DeviceKeyFingerprint;
+use contract::ticket::AccountId;
 use contract::envelope::{ENVELOPE_MAX_LIFETIME_SECS, EnvelopeError, EnvelopeNonce, GatewayPublicKey, HPKE_ENC_BYTES, KeyBundle, RecipientKeyId, SealPurpose, SealedEnvelope, TokenReturn, VAULT_RECIPIENT, VaultReturnKey};
 use hpke::aead::AesGcm256;
 use hpke::kdf::HkdfSha256;
@@ -113,6 +116,19 @@ pub fn open_keys(key: &GatewayKey, guard: &ReplayGuard, bytes: &[u8], ctx: &Tena
     let bundle = bundle.map_err(|_| EnvelopeRejection::InvalidKeys)?;
     bundle.validate().map_err(|_| EnvelopeRejection::InvalidKeys)?;
     Ok(bundle)
+}
+
+pub fn open_lease(key: &GatewayKey, envelope: &SealedEnvelope, account: AccountId, device_key: DeviceKeyFingerprint, now_secs: i64) -> Result<LeaseBundle, EnvelopeRejection> {
+    envelope.check(SealPurpose::LeaseToGateway, now_secs).map_err(EnvelopeRejection::Envelope)?;
+    if envelope.recipient != key.recipient {
+        return Err(EnvelopeRejection::WrongRecipient);
+    }
+    let encapped = <Suite as Kem>::EncappedKey::from_bytes(&envelope.enc).map_err(|_| EnvelopeRejection::Undecryptable)?;
+    let aad = envelope.aad(account, device_key);
+    let mut plaintext = hpke::single_shot_open::<AesGcm256, HkdfSha256, Suite>(&OpModeR::Base, &key.private, &encapped, SealPurpose::LeaseToGateway.hpke_info(), &envelope.ciphertext, &aad).map_err(|_| EnvelopeRejection::Undecryptable)?;
+    let bundle = serde_json::from_slice::<LeaseBundle>(&plaintext);
+    plaintext.zeroize();
+    bundle.ok().filter(LeaseBundle::valid).ok_or(EnvelopeRejection::InvalidKeys)
 }
 
 pub fn seal_tokens(tokens: &TokenReturn, to: &VaultReturnKey, ctx: &TenantCtx, now_secs: i64) -> Option<SealedEnvelope> {

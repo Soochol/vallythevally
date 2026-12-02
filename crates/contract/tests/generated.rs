@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use contract::accumulate::{AccumulateBasis, AccumulateCycle, AccumulateOrderKind, AccumulateRule, AccumulateRuleId, SignedAccumulateRule};
+use contract::accumulate::{AccumulateBasis, AccumulateCycle, AccumulateOrderKind, AccumulatePlan, AccumulateRule, AccumulateRuleId, AccumulateRunReply, AccumulateRunRequest, AccumulateSkip, SignedAccumulateRule};
 use contract::audit::*;
 use contract::documents::*;
 use contract::envelope::*;
@@ -125,6 +125,10 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<AccumulateOrderKind>(),
         generated::<AccumulateRule>(),
         generated::<SignedAccumulateRule>(),
+        generated::<AccumulatePlan>(),
+        generated::<AccumulateSkip>(),
+        generated::<AccumulateRunRequest>(),
+        generated::<AccumulateRunReply>(),
     ]
 }
 

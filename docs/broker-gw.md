@@ -153,6 +153,19 @@
 - **한투 키 고르기**: 키가 여럿이면 그 계좌로 조회에 성공해 확인된 키에만 주문과 체결통보 구독을 보낸다. 한투 키가 하나면 그 키로 보낸다.
 - **운영 연결**: `Gateway`의 기본 감사 저장소는 `NoAudit`(늘 실패)이다. 그래서 바이너리가 `with_audit(HttpAudit)`를 연결하기 전에는 스위치를 켤 수 없다(PR 15).
 
+## 모으기 임대 실행(`accumulate.rs`)
+
+[ADR 0065](adr/0065-multi-day-lease-keeps-a-sealed-broker-key-that-only-gateway-cells-open-for-signed-accumulate-rules.md)의 여러 날 임대를 받는 내부 경로다. 브라우저 없이 `api` 예약기가 부른다.
+
+- `POST /internal/v1/accumulate/run`은 `Authorization: Bearer <내부 토큰>`이 맞아야 한다. 임대 수신 키와 내부 토큰을 `Gateway::with_lease_runner`로 줄 때만 열리고, 아니면 `404`다.
+- 본문은 `AccumulateRunRequest`(계정, 셀, 기기 공개키, 임대 봉투, 서명된 규칙, 실행 계획, 실행일)다. 처리 순서:
+  1. 규칙 서명을 기기 공개키로 검증하고 키 지문이 규칙의 것과 같은지 본다(`bad_rule`). 만료됐으면 `rule_expired`.
+  2. 실행 계획이 규칙 범위 안인지 본다(`AccumulateRule::order_for`). 주문 방식이 맞고, 지정가와 기준가가 상한가 이하이고, 금액 기준이면 수량×단가가 회당 금액 이하, 수량 기준이면 회당 수량 이하다(`out_of_range`).
+  3. 임대 봉투(`LeaseToGateway`, 최대 90일)를 임대 수신 키로 연다. AAD는 요청의 계정과 **규칙에 서명한 기기 키 지문**이다. 그래서 다른 기기나 다른 계정의 봉투로는 열리지 않는다(`no_lease`). 봉투는 날마다 다시 열므로 재전송 표를 쓰지 않는다.
+  4. 그 계정의 Actor가 없으면 봉투의 키로 만들고 임대를 `MarketClose`, 주문 스위치를 봉투의 `orderAllowed`로 둔다. 있으면(브라우저가 붙어 있음) 그대로 쓴다.
+  5. 멱등 키 `acc-<규칙 id>-<실행일>`로 기존 주문 경로(스위치, 멱등 장부, 감사 의도·결과, 한도 창)를 탄다. 스위치가 꺼져 있으면 `order_switch_off`로 건너뛴다.
+- 답은 `AccumulateRunReply`(`accepted`, `skipped`, `refused`)다. 건너뛰면 증권사로 아무것도 보내지 않고 주문 의도 감사도 남기지 않는다.
+
 ## 앱 화면 쪽 연결(`web/src/gateway/`)
 
 - 문서에 `<meta name="tikk-gw" content="wss://gw.tikk.trading/v1/gateway">`가 있을 때만 쓴다. 없으면 주문·계좌 창은 지금처럼 `/api/trading/*`·`/api/system/orders`를 쓴다.

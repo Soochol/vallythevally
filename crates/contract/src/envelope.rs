@@ -17,6 +17,7 @@ pub const HPKE_KDF_HKDF_SHA256: u16 = 0x0001;
 pub const HPKE_AEAD_AES_256_GCM: u16 = 0x0002;
 pub const HPKE_ENC_BYTES: usize = 65;
 pub const ENVELOPE_MAX_LIFETIME_SECS: i64 = 120;
+pub const LEASE_MAX_LIFETIME_SECS: i64 = 90 * 24 * 60 * 60;
 pub const ENVELOPE_MAX_CIPHERTEXT_BYTES: usize = 16 * 1024;
 pub const ENVELOPE_HEADER_BYTES: usize = 1 + 1 + 2 + 2 + 2 + 4 + 8 + 16 + HPKE_ENC_BYTES + 4;
 pub const MAX_BROKER_KEYS: usize = 10;
@@ -29,6 +30,7 @@ const BROKER_KEY_CONTEXT: &[u8] = b"tikk-broker-key-v1\0";
 pub enum SealPurpose {
     KeysToGateway,
     TokensToVault,
+    LeaseToGateway,
 }
 
 impl SealPurpose {
@@ -36,6 +38,14 @@ impl SealPurpose {
         match self {
             SealPurpose::KeysToGateway => 1,
             SealPurpose::TokensToVault => 2,
+            SealPurpose::LeaseToGateway => 3,
+        }
+    }
+
+    pub const fn max_lifetime_secs(self) -> i64 {
+        match self {
+            SealPurpose::LeaseToGateway => LEASE_MAX_LIFETIME_SECS,
+            SealPurpose::KeysToGateway | SealPurpose::TokensToVault => ENVELOPE_MAX_LIFETIME_SECS,
         }
     }
 
@@ -43,6 +53,7 @@ impl SealPurpose {
         match self {
             SealPurpose::KeysToGateway => b"tikk-envelope-v1 keys-to-gateway",
             SealPurpose::TokensToVault => b"tikk-envelope-v1 tokens-to-vault",
+            SealPurpose::LeaseToGateway => b"tikk-envelope-v1 lease-to-gateway",
         }
     }
 
@@ -50,6 +61,7 @@ impl SealPurpose {
         match value {
             1 => Ok(SealPurpose::KeysToGateway),
             2 => Ok(SealPurpose::TokensToVault),
+            3 => Ok(SealPurpose::LeaseToGateway),
             _ => Err(DecodeError::UnknownTag { field: "purpose", value }),
         }
     }
@@ -224,7 +236,7 @@ impl SealedEnvelope {
         if now >= self.expires_at {
             return Err(EnvelopeError::Expired);
         }
-        if self.expires_at - now > ENVELOPE_MAX_LIFETIME_SECS {
+        if self.expires_at - now > self.purpose.max_lifetime_secs() {
             return Err(EnvelopeError::LifetimeTooLong);
         }
         Ok(())

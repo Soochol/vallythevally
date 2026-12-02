@@ -670,3 +670,25 @@ fn accumulate_rules_are_documents_keyed_by_rule_id() {
     assert!(kind.accepts_id("rule-0001") && !kind.accepts_id("main") && !kind.accepts_id("bad id!"));
     assert!(kind.body_limit() >= 2 * 1024);
 }
+
+#[test]
+fn a_lease_envelope_lives_up_to_ninety_days_and_a_rule_bounds_the_order_it_allows() {
+    use contract::accumulate::{AccumulateBasis, AccumulateOrderKind, AccumulatePlan, AccumulateSkip};
+    use contract::envelope::LEASE_MAX_LIFETIME_SECS;
+    let lease = SealedEnvelope { purpose: SealPurpose::LeaseToGateway, recipient: RecipientKeyId(1), expires_at: 1_000 + LEASE_MAX_LIFETIME_SECS, nonce: EnvelopeNonce::from_bytes([1; 16]), enc: [0; contract::envelope::HPKE_ENC_BYTES], ciphertext: vec![1] };
+    assert_eq!(lease.check(SealPurpose::LeaseToGateway, 1_000), Ok(()));
+    assert_eq!(SealedEnvelope { expires_at: 1_001 + LEASE_MAX_LIFETIME_SECS, ..lease.clone() }.check(SealPurpose::LeaseToGateway, 1_000), Err(EnvelopeError::LifetimeTooLong));
+    assert_eq!(SealedEnvelope { purpose: SealPurpose::KeysToGateway, expires_at: 1_000 + ENVELOPE_MAX_LIFETIME_SECS + 1, ..lease.clone() }.check(SealPurpose::KeysToGateway, 1_000), Err(EnvelopeError::LifetimeTooLong));
+    assert_eq!(SealedEnvelope::from_bytes(&lease.to_bytes().unwrap()).unwrap().purpose, SealPurpose::LeaseToGateway);
+
+    let rule = accumulate_rule("rule-0001");
+    let plan = |quantity: u32, price: u32| AccumulatePlan { quantity, price: OrderPrice::Limit { price }, reference_price_won: u64::from(price), venue: OrderVenue::Krx };
+    assert!(matches!(rule.order_for(&plan(1, 80_000)), Ok(OrderCommand::Place { quantity: 1, side: OrderSide::Buy, .. })));
+    for bad in [plan(2, 60_000), plan(1, 80_001), plan(0, 70_000), AccumulatePlan { price: OrderPrice::Market, ..plan(1, 70_000) }, AccumulatePlan { reference_price_won: 90_000, ..plan(1, 70_000) }] {
+        assert_eq!(rule.order_for(&bad), Err(AccumulateSkip::OutOfRange), "{bad:?}");
+    }
+    let market = contract::accumulate::AccumulateRule { order_kind: AccumulateOrderKind::Market, basis: AccumulateBasis::Quantity { shares: 3 }, price_cap_won: None, ..rule.clone() };
+    assert!(market.order_for(&AccumulatePlan { price: OrderPrice::Market, ..plan(3, 70_000) }).is_ok());
+    assert_eq!(market.order_for(&AccumulatePlan { price: OrderPrice::Market, ..plan(4, 70_000) }), Err(AccumulateSkip::OutOfRange));
+    assert_eq!(rule.run_key("20261118").unwrap().as_str(), "acc-rule-0001-20261118");
+}

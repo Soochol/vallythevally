@@ -18,6 +18,7 @@ use crate::cell::{Cell, ConnectError, connect};
 use crate::envelope::{EnvelopeRejection, GatewayKey, OnceSet, ReplayGuard, open_keys, seal_tokens};
 use crate::lease::LeaseTable;
 use crate::tenant::TenantCtx;
+use crate::accumulate::LeaseRunner;
 use crate::audit::{AuditSink, NoAudit};
 use crate::watch::{AccountSocket, NoAccountSocket};
 
@@ -59,15 +60,21 @@ pub struct Gateway<L: LeaseTable, B: BrokerPort, N: Now> {
     audit: Arc<dyn AuditSink>,
     config: GatewayConfig,
     now: N,
+    lease_runner: Option<LeaseRunner>,
 }
 
 impl<L: LeaseTable, B: BrokerPort, N: Now> Gateway<L, B, N> {
     pub fn new(cell: Cell<L>, broker: B, key: GatewayKey, config: GatewayConfig, now: N) -> Gateway<L, B, N> {
-        Gateway { cell: Arc::new(Mutex::new(cell)), broker, key, replay: ReplayGuard::default(), tickets: OnceSet::default(), socket: Arc::new(NoAccountSocket), audit: Arc::new(NoAudit), config, now }
+        Gateway { cell: Arc::new(Mutex::new(cell)), broker, key, replay: ReplayGuard::default(), tickets: OnceSet::default(), socket: Arc::new(NoAccountSocket), audit: Arc::new(NoAudit), config, now, lease_runner: None }
     }
 
     pub fn with_account_socket(mut self, socket: Arc<dyn AccountSocket>) -> Gateway<L, B, N> {
         self.socket = socket;
+        self
+    }
+
+    pub fn with_lease_runner(mut self, runner: LeaseRunner) -> Gateway<L, B, N> {
+        self.lease_runner = Some(runner);
         self
     }
 
@@ -89,6 +96,14 @@ impl<L: LeaseTable, B: BrokerPort, N: Now> Gateway<L, B, N> {
 
     pub fn tick(&self) -> usize {
         self.cell.lock().expect("셀 잠금").tick(self.now.now_ms()).len()
+    }
+}
+
+impl<L: LeaseTable, B: BrokerPort + AccountPort, N: Now> Gateway<L, B, N> {
+    pub async fn run_accumulate(&self, request: &contract::accumulate::AccumulateRunRequest) -> Option<contract::accumulate::AccumulateRunReply> {
+        let runner = self.lease_runner.as_ref()?;
+        let now = || self.now.now_ms();
+        Some(crate::accumulate::run(&self.cell, &self.broker, self.audit.as_ref(), runner, request, &now).await)
     }
 }
 
@@ -192,6 +207,23 @@ async fn accept_keys_inner<L: LeaseTable + 'static, B: BrokerPort + AccountPort 
             tracing::info!(?code, "키 연결을 거절했다");
             rejected(status, code).into_response()
         }
+    }
+}
+
+fn same_secret(given: &[u8], expected: &[u8]) -> bool {
+    given.len() == expected.len() && given.iter().zip(expected).fold(0u8, |diff, (a, b)| diff | (a ^ b)) == 0
+}
+
+async fn accumulate_run<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N: Now>(State(gateway): State<Arc<Gateway<L, B, N>>>, headers: HeaderMap, body: Bytes) -> Response {
+    let Some(runner) = gateway.lease_runner.as_ref() else { return StatusCode::NOT_FOUND.into_response() };
+    let given = headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()).and_then(|value| value.strip_prefix("Bearer ")).unwrap_or("");
+    if !same_secret(given.as_bytes(), runner.internal_token.as_bytes()) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let Ok(request) = serde_json::from_slice::<contract::accumulate::AccumulateRunRequest>(&body) else { return StatusCode::BAD_REQUEST.into_response() };
+    match gateway.run_accumulate(&request).await {
+        Some(reply) => (StatusCode::OK, axum::Json(reply)).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
     }
 }
 
@@ -300,6 +332,7 @@ pub fn router<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N:
         .route("/v1/gateway-key", get(certificate::<L, B, N>))
         .route("/v1/keys", post(accept_keys::<L, B, N>).options(preflight::<L, B, N>))
         .route("/v1/gateway", get(account_socket::<L, B, N>))
+        .route("/internal/v1/accumulate/run", post(accumulate_run::<L, B, N>))
         .layer(DefaultBodyLimit::max(MAX_ENVELOPE_BODY_BYTES))
         .with_state(gateway)
 }
