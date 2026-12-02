@@ -25,7 +25,7 @@ function result(overrides: Partial<BacktestResult> = {}): BacktestResult {
     trades: [],
     tradeCount: 0,
     elapsedMs: 0,
-    benchmark: null, columns: { reasons: [], returnPct: [], profit: [], barsHeld: [], mfePct: [], maePct: [], reason: [], entryYear: [], regime: [], codes: [], code: [], entryDay: [], entryMinute: [], stopLossPct: null, takeProfitPct: null, closed: 0 },
+    benchmark: null, columns: { reasons: [], returnPct: [], profit: [], barsHeld: [], mfePct: [], maePct: [], reason: [], regime: [], codes: [], code: [], entryDay: [], entryMinute: [], stopLossPct: null, closed: 0 },
     ...overrides,
   };
 }

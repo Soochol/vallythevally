@@ -47,19 +47,23 @@ export function useBacktestRun(source: string, enabled = true, auto = true): Bac
   const nudged = useRef(0);
   const current = useRef<AbortController | null>(null);
   const [startedAt, setStartedAt] = useState<number | null>(null);
-  const [cancelled, setCancelled] = useState(false);
+  const [cancelledFor, setCancelledFor] = useState<string | null>(null);
+  const autoRef = useRef(auto);
+  useEffect(() => {
+    autoRef.current = auto;
+  });
 
   useEffect(() => {
     const ticket = ++sequence.current;
     if (!enabled) return;
     const now = nudge !== nudged.current;
     nudged.current = nudge;
-    if (!auto && !now) return;
+    if (!autoRef.current && !now) return;
     const controller = new AbortController();
     current.current = controller;
     const timer = window.setTimeout(() => {
       setState((s) => ({ ...s, phase: "running" }));
-      setCancelled(false);
+      setCancelledFor(null);
       setStartedAt(performance.now());
       runBacktest({ source, params: [], session }, controller.signal)
         .then((response) => {
@@ -81,15 +85,15 @@ export function useBacktestRun(source: string, enabled = true, auto = true): Bac
       controller.abort();
       setState((s) => (s.phase === "running" ? { ...s, phase: s.result ? "done" : "idle" } : s));
     };
-  }, [source, session, enabled, nudge, auto]);
+  }, [source, session, enabled, nudge]);
 
   const adopt = (located: Located) => setState((s) => ({ ...s, located }));
   const runNow = () => setNudge((n) => n + 1);
   const cancel = () => {
     sequence.current += 1;
     current.current?.abort();
-    setCancelled(true);
+    setCancelledFor(source);
     setState((s) => (s.phase === "running" ? { ...s, phase: s.result ? "done" : "idle" } : s));
   };
-  return { ...state, adopt, runNow, cancel, startedAt, cancelled, pending: enabled && (state.phase === "running" || state.settledFor !== source) };
+  return { ...state, adopt, runNow, cancel, startedAt, cancelled: cancelledFor === source, pending: enabled && (state.phase === "running" || state.settledFor !== source) };
 }

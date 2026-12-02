@@ -64,6 +64,9 @@ pub fn run(source: &str, params: &[(u16, f64)], columns: &Columns) -> Value {
     }
     let mut markets = Vec::with_capacity(owned_stocks.len());
     for stock in &owned_stocks {
+        if let Err(e) = stock.stock().validate(calendar.len()) {
+            return failure(e.to_string());
+        }
         match strategy.signals(&stock.stock()) {
             Ok(signals) => markets.push(Market { bars: stock.stock(), signals }),
             Err(e) => return failure(format!("{}: {e}", stock.code)),
@@ -135,9 +138,9 @@ fn columns_of(rules: &backtest::Rules, simulation: &backtest::Simulation) -> Val
     let c = backtest::metrics::trade_columns(simulation, &[]);
     json!({
         "reasons": REASON_NAMES, "returnPct": c.return_pct, "profit": c.profit, "barsHeld": c.bars_held,
-        "mfePct": c.mfe_pct, "maePct": c.mae_pct, "reason": c.reason, "entryYear": c.entry_year, "regime": c.regime,
+        "mfePct": c.mfe_pct, "maePct": c.mae_pct, "reason": c.reason, "regime": c.regime,
         "codes": c.codes, "code": c.code, "entryDay": c.entry_day, "entryMinute": c.entry_minute,
-        "stopLossPct": rules.stop_loss.map(|f| f * 100.0), "takeProfitPct": rules.take_profit.first().map(|level| level.pct * 100.0),
+        "stopLossPct": rules.stop_loss.map(|f| f * 100.0),
         "closed": c.closed as u32,
     })
 }

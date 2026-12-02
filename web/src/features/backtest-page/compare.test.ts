@@ -6,7 +6,7 @@ import { alignEquity, kpiChanges, metricRows } from "./compare";
 const METRICS: BacktestMetrics = { startEquity: 1_000, endEquity: 1_200, totalReturn: 0.2, cagr: 0.1, maxDrawdown: 0.2, sharpe: 1, sortino: 1.5, trades: 100, openTrades: 0, winRate: 0.5, payoffRatio: 1.2, profitFactor: 1.3, averageBarsHeld: 5, calmar: 0.5, volatility: 0.2, exposure: 0.6, turnover: 4, positions: 90, positionWinRate: 0.45, expectancy: 2, averageReturn: 0.01, sqn: 1.1, averageWin: 10, averageLoss: 6, bestTrade: 0.3, worstTrade: -0.1, maxConsecutiveLosses: 4, longestDrawdownBars: 30, recoveryBars: 12, monthlyWinRate: 0.6 };
 
 function result(points: Array<[string, number]>, metrics: Partial<BacktestMetrics> = {}): BacktestResult {
-  return { generation: 1, name: "", period: "1D", firstDay: null, lastDay: null, stocks: 1, survivorsOnly: false, delisted: 0, badges: [], params: [], metrics: { ...METRICS, ...metrics }, equity: points.map(([date, equity]) => ({ date, equity, drawdown: 0 })), ghost: [], monthly: [], trades: [], tradeCount: 0, elapsedMs: 0, benchmark: null, columns: { reasons: [], returnPct: [], profit: [], barsHeld: [], mfePct: [], maePct: [], reason: [], entryYear: [], regime: [], codes: [], code: [], entryDay: [], entryMinute: [], stopLossPct: null, takeProfitPct: null, closed: 0 } };
+  return { generation: 1, name: "", period: "1D", firstDay: null, lastDay: null, stocks: 1, survivorsOnly: false, delisted: 0, badges: [], params: [], metrics: { ...METRICS, ...metrics }, equity: points.map(([date, equity]) => ({ date, equity, drawdown: 0 })), ghost: [], monthly: [], trades: [], tradeCount: 0, elapsedMs: 0, benchmark: null, columns: { reasons: [], returnPct: [], profit: [], barsHeld: [], mfePct: [], maePct: [], reason: [], regime: [], codes: [], code: [], entryDay: [], entryMinute: [], stopLossPct: null, closed: 0 } };
 }
 
 test("두 수익곡선은 날짜를 합친 축에 시작 = 100으로 맞추고 없는 날은 비운다", () => {
@@ -36,4 +36,9 @@ test("조절기로 바뀐 KPI는 화면에 보이는 값 기준 화살표와 좋
   expect(changes.get("total")).toEqual({ text: "▲ +5.0%p", verdict: "better" });
   expect(changes.get("mdd")).toEqual({ text: "▼ −2.0%p", verdict: "worse" });
   expect(changes.has("sharpe")).toBe(false);
+});
+
+test("표시 자리수에서 같아지는 작은 변화에는 KPI 변화 표시를 붙이지 않는다", () => {
+  const changes = kpiChanges(METRICS, { ...METRICS, totalReturn: METRICS.totalReturn + 0.00001, sharpe: (METRICS.sharpe ?? 0) + 0.001 });
+  expect(changes.size).toBe(0);
 });

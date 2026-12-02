@@ -124,13 +124,14 @@ export function holdByReason(columns: BacktestTradeColumns): Grid {
 export const REGIME_LABEL = ["지수 120일선 위", "지수 120일선 아래", "판단 못 함"] as const;
 
 export function yearByRegime(columns: BacktestTradeColumns): Grid {
-  const years = [...new Set(columns.entryYear)].sort((a, b) => a - b);
+  const yearOf = (i: number) => Math.floor(columns.entryDay[i]! / 10_000);
+  const years = [...new Set(columns.entryDay.map((_, i) => yearOf(i)))].sort((a, b) => a - b);
   const regimeCol = (r: number) => (r > 0 ? 0 : r < 0 ? 1 : 2);
   const usedCols = [0, 1, 2].filter((c) => columns.regime.some((r) => regimeCol(r) === c));
   return gridOf(
     years.map(String),
     usedCols.map((c) => REGIME_LABEL[c]!),
-    (i) => [years.indexOf(columns.entryYear[i]!), usedCols.indexOf(regimeCol(columns.regime[i]!))],
+    (i) => [years.indexOf(yearOf(i)), usedCols.indexOf(regimeCol(columns.regime[i]!))],
     columns.returnPct.length,
     (i) => columns.profit[i]!,
   );
@@ -143,3 +144,7 @@ export function tradeAt(columns: BacktestTradeColumns, index: number): { code: s
   const time = minute > 0 ? ` ${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}` : "";
   return { code: columns.codes[columns.code[index]!]!, entryDate: `${day}${time}` };
 }
+
+export const wholePercent = (v: number) => `${Math.round(v) || 0}%`;
+
+export const tenThousands = (won: number) => (Math.round(won / 10_000) || 0).toLocaleString("ko-KR");

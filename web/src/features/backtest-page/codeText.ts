@@ -149,67 +149,124 @@ export function periodIn(located: Located | null): PeriodCode | null {
   return PERIODS.some((p) => p.code === text) ? (text as PeriodCode) : null;
 }
 
-const START_ARG = /(,\s*)?\bstart\s*=\s*"([^"]*)"(\s*,\s*)?/;
+interface CallArg {
+  start: number;
+  end: number;
+  name: string | null;
+  valueStart: number;
+}
 
-function withoutComments(text: string): string {
+interface Call {
+  open: number;
+  close: number;
+  args: CallArg[];
+  commas: number[];
+}
+
+const OPENERS = "([{";
+const CLOSERS = ")]}";
+
+function scanCall(source: string, from: number, to: number): Call | null {
+  const open = source.indexOf("(", from);
+  if (open < 0 || open >= to) return null;
+  const args: CallArg[] = [];
+  const commas: number[] = [];
+  let depth = 1;
   let quote: string | null = null;
-  let out = "";
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i]!;
+  let start = -1;
+  let end = -1;
+  const finish = () => {
+    if (start < 0) return;
+    const text = source.slice(start, end);
+    const named = /^([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)\s*/.exec(text);
+    args.push({ start, end, name: named ? named[1]! : null, valueStart: start + (named ? named[0].length : 0) });
+    start = -1;
+  };
+  for (let i = open + 1; i < source.length; i++) {
+    const ch = source[i]!;
     if (quote) {
-      if (ch === quote) quote = null;
-      out += ch;
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-      out += ch;
-    } else if (ch === "#") {
-      const end = text.indexOf("\n", i);
-      const stop = end < 0 ? text.length : end;
-      out += " ".repeat(stop - i);
-      i = stop - 1;
-    } else out += ch;
+      if (ch === "\\") i++;
+      else if (ch === quote) quote = null;
+      end = i + 1;
+      continue;
+    }
+    if (ch === "#") {
+      const stop = source.indexOf("\n", i);
+      i = stop < 0 ? source.length : stop - 1;
+      continue;
+    }
+    if (/\s/.test(ch)) continue;
+    if (depth === 1 && ch === ",") {
+      finish();
+      commas.push(i);
+      continue;
+    }
+    if (CLOSERS.includes(ch)) {
+      depth -= 1;
+      if (depth === 0) {
+        finish();
+        return { open, close: i, args, commas };
+      }
+    } else if (OPENERS.includes(ch)) depth += 1;
+    else if (ch === '"' || ch === "'") quote = ch;
+    if (start < 0) start = i;
+    end = i + 1;
   }
-  return out;
+  return null;
 }
 
-function startArg(located: Located): { match: RegExpExecArray; at: number } | null {
-  if (!located.strategy) return null;
-  const inside = withoutComments(located.source.slice(located.strategy.start, located.strategy.end));
-  const match = START_ARG.exec(inside);
-  return match ? { match, at: located.strategy.start + match.index } : null;
+function strategyCall(located: Located): Call | null {
+  return located.strategy ? scanCall(located.source, located.strategy.start, located.strategy.end) : null;
 }
+
+const literalOf = (text: string) => (/^(["'])(.*)\1$/s.exec(text.trim())?.[2] ?? null);
 
 export function startIn(located: Located | null): string | null {
-  return located ? (startArg(located)?.match[2] ?? null) : null;
+  if (!located) return null;
+  const call = strategyCall(located);
+  const arg = call?.args.find((a) => a.name === "start");
+  return arg ? literalOf(located.source.slice(arg.valueStart, arg.end)) : null;
 }
 
+const lineStartOf = (source: string, at: number) => source.lastIndexOf("\n", at - 1) + 1;
+
 export function setStart(located: Located, date: string | null): Located {
-  const found = startArg(located);
-  const resize = (next: Located, delta: number): Located => (located.strategy ? { ...next, strategy: { start: located.strategy.start, end: located.strategy.end + delta } } : next);
-  if (found) {
-    const [whole, before = "", , after = ""] = found.match;
-    const text = date === null ? (before && after ? ", " : "") : `${before}start="${date}"${after}`;
-    const next = applyEdit(located, { start: found.at, end: found.at + whole.length }, text);
-    return resize(next, text.length - whole.length);
-  }
-  if (date === null) return located;
-  if (!located.strategy) {
+  const call = strategyCall(located);
+  const shift = (next: Located, edit: Range, text: string): Located => {
+    const delta = text.length - (edit.end - edit.start);
+    return { ...next, period: located.period && located.period.end <= edit.start ? located.period : next.period, strategy: located.strategy ? { start: located.strategy.start, end: located.strategy.end + delta } : null };
+  };
+  const apply = (edit: Range, text: string) => shift(applyEdit(located, edit, text), edit, text);
+  if (!call) {
+    if (date === null) return located;
     const line = `strategy("내 전략", start="${date}")\n`;
     const next = applyEdit(located, { start: 0, end: 0 }, line);
     return { ...next, strategy: { start: 0, end: line.length - 1 } };
   }
-  const close = located.strategy.end - 1;
-  const head = withoutComments(located.source.slice(located.strategy.start, close)).trimEnd();
-  if (head.endsWith(",")) {
-    const comma = located.strategy.start + head.length - 1;
-    const lineStart = located.source.lastIndexOf("\n", comma) + 1;
-    const indent = /^[ \t]*/.exec(located.source.slice(lineStart))![0];
-    const trailing = located.source.slice(comma + 1, close).includes("\n") ? `\n${indent}start="${date}",` : ` start="${date}",`;
-    return { ...resize(applyEdit(located, { start: comma + 1, end: comma + 1 }, trailing), trailing.length), period: located.period };
+  const index = call.args.findIndex((a) => a.name === "start");
+  const literal = `"${date}"`;
+  if (index >= 0) {
+    const arg = call.args[index]!;
+    if (date !== null) return apply({ start: arg.valueStart, end: arg.end }, literal);
+    const after = call.commas.find((c) => c >= arg.end);
+    if (after !== undefined) {
+      const ownLine = located.source.slice(lineStartOf(located.source, arg.start), arg.start).trim() === "";
+      const rest = located.source.slice(after + 1, located.source.indexOf("\n", after + 1) < 0 ? located.source.length : located.source.indexOf("\n", after + 1));
+      if (ownLine && rest.trim() === "") return apply({ start: lineStartOf(located.source, arg.start), end: after + 1 + rest.length + 1 }, "");
+      const gap = /^[ \t]*/.exec(located.source.slice(after + 1))![0].length;
+      return apply({ start: arg.start, end: after + 1 + gap }, "");
+    }
+    const before = [...call.commas].reverse().find((c) => c < arg.start);
+    return before === undefined ? apply({ start: arg.start, end: arg.end }, "") : apply({ start: before, end: arg.end }, "");
   }
-  const inserted = `, start="${date}"`;
-  const at = located.strategy.start + head.length;
-  return { ...resize(applyEdit(located, { start: at, end: at }, inserted), inserted.length), period: located.period };
+  if (date === null) return located;
+  const last = call.args.at(-1);
+  if (!last) return apply({ start: call.open + 1, end: call.open + 1 }, `start=${literal}`);
+  const trailing = call.commas.find((c) => c >= last.end);
+  if (trailing === undefined) return apply({ start: last.end, end: last.end }, `, start=${literal}`);
+  const multiline = located.source.slice(trailing + 1, call.close).includes("\n");
+  const indent = /^[ \t]*/.exec(located.source.slice(lineStartOf(located.source, last.start)))![0];
+  return apply({ start: trailing + 1, end: trailing + 1 }, multiline ? `\n${indent}start=${literal},` : ` start=${literal},`);
 }
 
 export const SPANS: ReadonlyArray<{ years: number | null; label: string }> = [

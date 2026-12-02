@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, type CSSProperties, type MouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
+import { subscribeTheme } from "../../persist/theme";
 import type { BacktestExitReason } from "../../api/generated/BacktestExitReason";
 import type { BacktestTradeColumns } from "../../api/generated/BacktestTradeColumns";
 import { direction } from "./compare";
-import { dotsOf, findings, histogramOf, holdByReason, yearByRegime, type Dot, type Grid } from "./diagnostics";
+import { dotsOf, findings, histogramOf, holdByReason, tenThousands, wholePercent, yearByRegime, type Dot, type Grid } from "./diagnostics";
 import { REASON_LABEL } from "./trades";
 import "./diagnostics.css";
 
@@ -30,11 +31,14 @@ interface Frame {
 }
 
 function frameOf(dots: Dot[], stop: number | null): Frame {
-  const maes = dots.map((d) => d.mae);
-  const rets = dots.map((d) => d.ret);
-  const xLo = Math.min(-1, ...maes, stop === null ? 0 : -stop * 1.1);
-  const yLo = Math.min(-1, ...rets);
-  const yHi = Math.max(1, ...rets);
+  let xLo = Math.min(-1, stop === null ? 0 : -stop * 1.1);
+  let yLo = -1;
+  let yHi = 1;
+  for (const dot of dots) {
+    xLo = Math.min(xLo, dot.mae);
+    yLo = Math.min(yLo, dot.ret);
+    yHi = Math.max(yHi, dot.ret);
+  }
   return { xLo, yLo, yHi, x: (mae) => PAD + ((mae - xLo) / (0 - xLo || 1)) * (W - PAD * 1.5), y: (ret) => H - PAD - ((ret - yLo) / (yHi - yLo || 1)) * (H - PAD * 1.5) };
 }
 
@@ -77,6 +81,8 @@ function Scatter({ columns, onPick }: { columns: BacktestTradeColumns; onPick: (
   const dots = useMemo(() => dotsOf(columns), [columns]);
   const frame = useMemo(() => frameOf(dots, columns.stopLossPct), [dots, columns.stopLossPct]);
   const reasons = useMemo(() => [...new Set(dots.map((d) => d.reason))], [dots]);
+  const [theme, setTheme] = useState(0);
+  useEffect(() => subscribeTheme(() => setTheme((n) => n + 1)), []);
   useEffect(() => {
     const element = canvas.current;
     const ctx = element?.getContext("2d");
@@ -111,16 +117,17 @@ function Scatter({ columns, onPick }: { columns: BacktestTradeColumns; onPick: (
     ctx.fillText(`${frame.xLo.toFixed(0)}%`, frame.x(frame.xLo), H - PAD / 3);
     ctx.fillText("0%", frame.x(0) - 16, H - PAD / 3);
     if (columns.stopLossPct !== null) ctx.fillText(`손절 −${columns.stopLossPct.toFixed(1)}%`, frame.x(-columns.stopLossPct) + 4, PAD / 2 + 10);
+    const tones = { up: color("--up"), down: color("--down"), flat: color("--text-3") };
     const radius = Math.max(1.5, Math.min(3, 400 / Math.sqrt(dots.length + 1)));
     ctx.globalAlpha = dots.length > 2000 ? 0.45 : 0.8;
     for (const dot of dots) {
-      const tone = dot.ret > 0 ? color("--up") : dot.ret < 0 ? color("--down") : color("--text-3");
+      const tone = dot.ret > 0 ? tones.up : dot.ret < 0 ? tones.down : tones.flat;
       ctx.fillStyle = tone;
       ctx.strokeStyle = tone;
       drawShape(ctx, SHAPE[dot.reason], frame.x(dot.mae), frame.y(dot.ret), radius + Math.min(2, Math.log2(dot.bars + 1) / 3));
     }
     ctx.globalAlpha = 1;
-  }, [dots, frame, columns.stopLossPct]);
+  }, [dots, frame, columns.stopLossPct, theme]);
   const pick = (event: MouseEvent<HTMLCanvasElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
     const px = ((event.clientX - box.left) / box.width) * W;
@@ -156,7 +163,7 @@ function Scatter({ columns, onPick }: { columns: BacktestTradeColumns; onPick: (
 function Distribution({ columns }: { columns: BacktestTradeColumns }) {
   const h = useMemo(() => histogramOf(columns), [columns]);
   if (!h) return null;
-  const peak = Math.max(...h.bins.map((b) => b.count), 1);
+  const peak = h.bins.reduce((most, b) => Math.max(most, b.count), 1);
   const lo = h.bins[0]!.from;
   const hi = h.bins.at(-1)!.to;
   const x = (v: number) => ((Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo || 1)) * 100;
@@ -173,9 +180,9 @@ function Distribution({ columns }: { columns: BacktestTradeColumns }) {
         <line x1={x(h.median)} x2={x(h.median)} y1="0" y2="40" className="bt-diag-median" vectorEffect="non-scaling-stroke" />
       </svg>
       <div className="bt-diag-axis bt-num" aria-hidden="true">
-        <span style={{ left: "0%" }}>{lo.toFixed(0)}%</span>
+        <span style={{ left: "0%" }}>{wholePercent(lo)}</span>
         {lo < 0 && hi > 0 && <span style={{ left: `${x(0)}%` }}>0%</span>}
-        <span style={{ left: "100%" }}>{hi.toFixed(0)}%</span>
+        <span style={{ left: "100%" }}>{wholePercent(hi)}</span>
       </div>
       <p className="bt-diag-say" data-say="top">
         수익 상위 5%({h.topCount.toLocaleString("ko-KR")}건)를 빼면 총손익 <b data-dir={direction(h.withoutTop)}>{Math.round(h.withoutTop).toLocaleString("ko-KR")}원</b>, 전체는 {Math.round(h.total).toLocaleString("ko-KR")}원입니다.
@@ -185,7 +192,7 @@ function Distribution({ columns }: { columns: BacktestTradeColumns }) {
 }
 
 function GridTable({ grid, label, rowsLabel }: { grid: Grid; label: string; rowsLabel: string }) {
-  const most = Math.max(1, ...grid.cells.flat().map((c) => Math.abs(c.profit)));
+  const most = grid.cells.flat().reduce((top, c) => Math.max(top, Math.abs(c.profit)), 1);
   return (
     <div className="bt-scroll">
       <table className="bt-diag-grid" aria-label={label}>
@@ -207,7 +214,7 @@ function GridTable({ grid, label, rowsLabel }: { grid: Grid; label: string; rows
                 <td key={grid.cols[c]} className="bt-num" data-dir={cell.count === 0 ? undefined : direction(cell.profit)} style={{ "--bt-cell": `${Math.round((Math.abs(cell.profit) / most) * 40)}%` } as CSSProperties}>
                   {cell.count === 0 ? "" : (
                     <>
-                      <b>{Math.round(cell.profit / 10_000).toLocaleString("ko-KR")}</b>
+                      <b>{tenThousands(cell.profit)}</b>
                       <span>{cell.count.toLocaleString("ko-KR")}건</span>
                     </>
                   )}

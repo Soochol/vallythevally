@@ -17,6 +17,7 @@ use ts_rs::TS;
 
 use crate::api::{self, BarField};
 use crate::backtest_benchmark::BacktestBenchmark;
+pub use crate::backtest_trades::BacktestExitReason;
 use crate::backtest_trades::{exit_reason, trade_columns, BacktestTradeColumns};
 use backtest::metrics::hundredths;
 use crate::compute_gate::{LruCache, MAX_IDLE_LANES, OwnerLanes, Stop, locked, resolve_owner};
@@ -283,18 +284,6 @@ pub struct BacktestTrade {
     pub mae_pct: f64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export)]
-pub enum BacktestExitReason {
-    Signal,
-    StopLoss,
-    TakeProfit,
-    TrailingStop,
-    TimeStop,
-    Rebalance,
-}
-
 type Key = ([u8; 32], u64);
 
 pub struct BacktestService {
@@ -512,7 +501,7 @@ pub fn compute(edition: &Edition, strategy: &Strategy, should_stop: &(dyn Fn() -
     let ghost_points = points_at(&picked, &ghost.dates, &ghost.equity, None);
     let closes = crate::backtest_benchmark::index_closes_of(&prepared, rules, &report.simulation);
     let benchmark = crate::backtest_benchmark::benchmark_of(rules, &report.simulation, &picked, &closes);
-    let regimes = backtest::metrics::regimes(&closes, backtest::metrics::regime_window(rules.periods_per_year()));
+    let regimes = crate::backtest_benchmark::regimes_of(&prepared, rules, &report.simulation);
     let mut result = result_of(edition.generation(), strategy, report, Curves { picked, ghost: ghost_points, benchmark, regimes }, stock_count, &names, started.elapsed());
     result.delisted = edition.delisted_count(&used);
     result.badges = badges_of(edition, &series_used);
@@ -978,6 +967,20 @@ pub(crate) mod tests {
         assert!(result.equity.len() < days.len(), "솎는 길이여야 한다");
         let dates = |points: &[BacktestEquityPoint]| points.iter().map(|p| p.date.clone()).collect::<Vec<_>>();
         assert_eq!(dates(&result.benchmark.expect("벤치마크").equity), dates(&result.equity));
+    }
+
+    #[test]
+    fn a_strategy_that_starts_late_still_judges_the_regime_from_its_first_day_with_earlier_index_history() {
+        let days = open_days(KstDate::new(2020, 1, 2).unwrap(), 400);
+        let (_dir, store) = market(2, &days);
+        let kospi: Vec<(KstDate, u64)> = days.iter().enumerate().map(|(i, &d)| (d, 250_000 + i as u64 * 100)).collect();
+        store.write_index_days("001", &kospi).unwrap();
+        let edition = edition(&store);
+        let source = format!("strategy(\"t\", start=\"{}\")\nbuy(when=close > open)\nsell(when=close < open)\n", days[300]);
+        let result = compute(&edition, &strategy_of(&source), &|| None).unwrap();
+        assert_eq!(result.first_day.as_deref(), Some(days[300].to_string().as_str()));
+        assert!(!result.columns.regime.is_empty(), "닫힌 거래가 있어야 한다");
+        assert!(result.columns.regime.iter().all(|&r| r == 1), "시작 전 지수 이력으로 첫날부터 120일선 위를 판단한다: {:?}", result.columns.regime);
     }
 
     #[test]

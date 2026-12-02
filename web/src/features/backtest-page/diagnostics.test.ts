@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { BacktestTradeColumns } from "../../api/generated/BacktestTradeColumns";
-import { dotsOf, findings, histogramOf, holdByReason, tradeAt, yearByRegime } from "./diagnostics";
+import { dotsOf, findings, histogramOf, holdByReason, tenThousands, tradeAt, wholePercent, yearByRegime } from "./diagnostics";
 
 const COLUMNS: BacktestTradeColumns = {
   reasons: ["signal", "stop_loss", "take_profit", "trailing_stop", "time_stop", "rebalance"],
@@ -10,14 +10,12 @@ const COLUMNS: BacktestTradeColumns = {
   mfePct: [12, 1, 9, 2, 0],
   maePct: [-7, -8, -1, -0.5, -3],
   reason: [0, 1, 0, 4, 1],
-  entryYear: [2023, 2023, 2024, 2024, 2024],
   regime: [1, -1, 1, 0, -1],
   codes: ["005930", "000660"],
   code: [0, 1, 0, 1, 0],
   entryDay: [20230105, 20230210, 20240301, 20240401, 20240502],
   entryMinute: [0, 0, 0, 0, 601],
   stopLossPct: 8,
-  takeProfitPct: null,
   closed: 5,
 };
 
@@ -54,4 +52,9 @@ test("보유 기간 × 청산 사유와 연도 × 장세 격자는 손익 합과
   const regime = yearByRegime(COLUMNS);
   expect([regime.rows, regime.cols]).toEqual([["2023", "2024"], ["지수 120일선 위", "지수 120일선 아래", "판단 못 함"]]);
   expect(regime.cells[1]![1]).toEqual({ profit: -2_000, count: 1 });
+});
+
+test("만원·퍼센트 표시는 반올림해 0이 되면 −0이 아니라 0으로 쓴다", () => {
+  expect([tenThousands(-4_999), tenThousands(-1), tenThousands(-15_000), tenThousands(25_000)]).toEqual(["0", "0", "-1", "3"]);
+  expect([wholePercent(-0.4), wholePercent(-0.6), wholePercent(8.5)]).toEqual(["0%", "-1%", "9%"]);
 });

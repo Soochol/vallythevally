@@ -1,7 +1,17 @@
 use serde::Serialize;
 use ts_rs::TS;
 
-use crate::backtest_run::BacktestExitReason;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum BacktestExitReason {
+    Signal,
+    StopLoss,
+    TakeProfit,
+    TrailingStop,
+    TimeStop,
+    Rebalance,
+}
 
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -14,14 +24,12 @@ pub struct BacktestTradeColumns {
     pub mfe_pct: Vec<f64>,
     pub mae_pct: Vec<f64>,
     pub reason: Vec<u8>,
-    pub entry_year: Vec<u16>,
     pub regime: Vec<i8>,
     pub codes: Vec<String>,
     pub code: Vec<u32>,
     pub entry_day: Vec<u32>,
     pub entry_minute: Vec<u16>,
     pub stop_loss_pct: Option<f64>,
-    pub take_profit_pct: Option<f64>,
     pub closed: u32,
 }
 
@@ -55,14 +63,12 @@ pub(crate) fn trade_columns(rules: &backtest::Rules, simulation: &backtest::Simu
         mfe_pct: c.mfe_pct,
         mae_pct: c.mae_pct,
         reason: c.reason,
-        entry_year: c.entry_year,
         regime: c.regime,
         codes: c.codes,
         code: c.code,
         entry_day: c.entry_day,
         entry_minute: c.entry_minute,
         stop_loss_pct: rules.stop_loss.map(|f| f * 100.0),
-        take_profit_pct: rules.take_profit.first().map(|level| level.pct * 100.0),
         closed: c.closed as u32,
     }
 }

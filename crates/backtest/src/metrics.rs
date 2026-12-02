@@ -350,7 +350,6 @@ pub struct TradeColumns {
     pub mfe_pct: Vec<f64>,
     pub mae_pct: Vec<f64>,
     pub reason: Vec<u8>,
-    pub entry_year: Vec<u16>,
     pub regime: Vec<i8>,
     pub codes: Vec<String>,
     pub code: Vec<u32>,
@@ -364,7 +363,8 @@ pub fn hundredths(value: f64) -> f64 {
 }
 
 pub fn trade_columns(simulation: &Simulation, regimes: &[i8]) -> TradeColumns {
-    let closed: Vec<&Trade> = simulation.trades.iter().filter(|t| t.is_closed()).collect();
+    let mut closed: Vec<&Trade> = simulation.trades.iter().filter(|t| t.is_closed()).collect();
+    closed.sort_by_key(|t| t.exit_date);
     let kept = &closed[closed.len().saturating_sub(TRADE_COLUMNS)..];
     let mut columns = TradeColumns { closed: closed.len(), ..TradeColumns::default() };
     let mut seen: HashMap<&str, u32> = HashMap::new();
@@ -383,7 +383,6 @@ pub fn trade_columns(simulation: &Simulation, regimes: &[i8]) -> TradeColumns {
         columns.mfe_pct.push(hundredths(trade.max_favorable * 100.0));
         columns.mae_pct.push(hundredths(trade.max_adverse * 100.0));
         columns.reason.push(trade.reason.as_ref().map_or(0, ExitReason::code));
-        columns.entry_year.push(trade.entry_date.year() as u16);
         columns.regime.push(regimes.get(entry).copied().unwrap_or(0));
     }
     columns

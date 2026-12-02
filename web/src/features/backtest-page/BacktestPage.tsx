@@ -234,7 +234,9 @@ function ParamNumber({ name, value, low, high, step, disabled, onCommit }: { nam
   const [draft, setDraft] = useState<string | null>(null);
   const commit = (text: string | null) => {
     const typed = Number(text);
-    if (text !== null && text.trim() !== "" && Number.isFinite(typed)) onCommit(Math.min(high, Math.max(low, typed)));
+    if (text === null || text.trim() === "" || !Number.isFinite(typed)) return;
+    const next = Math.min(high, Math.max(low, typed));
+    if (next !== value) onCommit(next);
   };
   return (
     <input
@@ -257,7 +259,7 @@ function ParamNumber({ name, value, low, high, step, disabled, onCommit }: { nam
           event.preventDefault();
           commit(draft);
           setDraft(null);
-        } else if (event.key === "Escape") setDraft(formatNumber(value));
+        } else if (event.key === "Escape") setDraft(null);
       }}
     />
   );
@@ -438,7 +440,7 @@ function RunPill({ run, auto, minute, onAuto, onRun, onCancel }: { run: RunView;
     return () => window.clearInterval(timer);
   }, [run.phase]);
   const elapsed = run.phase === "running" && run.startedAt !== null ? Math.max(0, now - run.startedAt) : 0;
-  const state = run.phase === "running" ? "running" : run.phase === "invalid" ? "invalid" : run.phase === "failed" ? "failed" : run.pending ? (run.cancelled ? "cancelled" : auto ? "waiting" : "manual") : run.result ? (run.cached ? "cached" : "done") : "idle";
+  const state = run.phase === "running" ? "running" : run.pending ? (run.cancelled ? "cancelled" : auto ? "waiting" : "manual") : run.phase === "invalid" ? "invalid" : run.phase === "failed" ? "failed" : run.result ? (run.cached ? "cached" : "done") : "idle";
   const text = {
     running: "계산 중",
     invalid: "코드 오류",
@@ -483,8 +485,8 @@ function RunPill({ run, auto, minute, onAuto, onRun, onCancel }: { run: RunView;
 function SpanPicker({ located, current, today, onSet }: { located: Located | null; current: boolean; today: string; onSet: (start: string | null) => void }) {
   const start = startIn(located);
   const preset = SPANS.find(({ years }) => startFor(years, today) === start);
-  const [picking, setPicking] = useState(false);
-  const custom = picking || preset === undefined;
+  const [pickingFor, setPickingFor] = useState<string | null>(null);
+  const custom = (located !== null && pickingFor === located.source) || preset === undefined;
   return (
     <div className="bt-span" role="group" aria-label="기간">
       <select
@@ -493,7 +495,7 @@ function SpanPicker({ located, current, today, onSet }: { located: Located | nul
         disabled={!current}
         onChange={(event) => {
           const chosen = SPANS.find(({ label }) => label === event.target.value);
-          setPicking(chosen === undefined);
+          setPickingFor(chosen === undefined ? (located?.source ?? null) : null);
           if (chosen) onSet(startFor(chosen.years, today));
         }}
       >
@@ -540,7 +542,7 @@ export function BacktestPage() {
   const [history, setHistory] = useState<string[]>(() => (fresh ? [claim.previous] : []));
   const replace = (next: string) => {
     if (next === source) return;
-    setKpiBase(null);
+    forgetTuning();
     setHistory((h) => [...h, source].slice(-HISTORY));
     setSource(next);
   };
@@ -548,7 +550,7 @@ export function BacktestPage() {
     const previous = history.at(-1);
     if (previous === undefined) return;
     setHistory((h) => h.slice(0, -1));
-    setKpiBase(null);
+    forgetTuning();
     setSource(previous);
   };
   const service = useLanguageService();
@@ -577,35 +579,38 @@ export function BacktestPage() {
   }, [completion, source, caret, service]);
   const current = run.located !== null && run.located.source === source;
   const [kpiBase, setKpiBase] = useState<BacktestMetrics | null>(null);
+  const [tuning, setTuning] = useState(0);
+  const forgetTuning = () => {
+    setKpiBase(null);
+    setTuning((n) => n + 1);
+  };
   const [pickNote, setPickNote] = useState<{ result: BacktestResult; text: string } | null>(null);
-  const [reveal, setReveal] = useState(0);
   const pickFromChart = (shown: BacktestResult, index: number) => {
     const { code, entryDate } = tradeAt(shown.columns, index);
-    const wanted = shown.columns.returnPct[index]!;
-    const candidates = shown.trades.filter((t) => t.code === code && t.entryDate === entryDate && t.returnPct !== null);
-    const trade = candidates.sort((a, b) => Math.abs(a.returnPct! - wanted) - Math.abs(b.returnPct! - wanted))[0];
+    const reason = shown.columns.reasons[shown.columns.reason[index]!];
+    const trade = shown.trades.find((t) => t.code === code && t.entryDate === entryDate && t.reason === reason && t.barsHeld === shown.columns.barsHeld[index] && t.returnPct !== null && Math.abs(t.returnPct - shown.columns.returnPct[index]!) <= 0.006);
     if (!trade) {
       setPickNote({ result: shown, text: `${code} ${entryDate} 거래는 거래 표에 실은 최근 ${shown.trades.length.toLocaleString("ko-KR")}건 밖이라 타점을 열 수 없습니다.` });
       return;
     }
     setPickNote(null);
     if (!inMonth(trade, monthOf(focus))) setFocus(ALL);
-    setReveal((n) => n + 1);
+    tradeRevealer.current?.();
     select(trade);
     setResultTab("trades");
   };
   const edit = (next: Located) => {
-    setKpiBase(null);
+    forgetTuning();
     run.adopt(next);
     setSource(next.source);
   };
   const tune = (next: Located) => {
-    const base = kpiBase ?? run.result?.metrics ?? null;
-    edit(next);
-    setKpiBase(base);
+    setKpiBase(kpiBase ?? run.result?.metrics ?? null);
+    run.adopt(next);
+    setSource(next.source);
   };
   const diagnostics = analysis ? analysis.diagnostics : run.phase === "invalid" ? run.diagnostics : [];
-  const stale = run.phase === "invalid" && run.result !== null;
+  const stale = run.phase === "invalid" && run.result !== null && (minute || !server.pending);
   const { selected, select } = useTradeSelection(run.result);
   const [pinned, setPinned] = useState<Pinned | null>(null);
   const [focus, setFocus] = useState<Focus>(ALL);
@@ -644,6 +649,7 @@ export function BacktestPage() {
   const [dialog, setDialog] = useState<"templates" | "trust" | "keys" | null>(null);
   const saver = useRef<(() => void) | null>(null);
   const tradeStepper = useRef<((by: 1 | -1) => void) | null>(null);
+  const tradeRevealer = useRef<(() => void) | null>(null);
   const goGuide = (step: number) => {
     setGuideStep(step);
     if (GUIDE_STEPS[step]?.target === "code") {
@@ -731,7 +737,10 @@ export function BacktestPage() {
             <PeriodButtons located={run.located} current={current} onSet={(code) => run.located && edit(setPeriod(run.located, code))} />
             <SpanPicker located={run.located} current={current} today={kstToday(Date.now())} onSet={(start) => run.located && edit(setStart(run.located, start))} />
             <div className="bt-command-status">
-              <RunPill run={minute ? { phase: run.phase, result: run.result, cached: false, pending: false, cancelled: false, startedAt: null } : server} auto={auto} minute={minute} onAuto={setAuto} onRun={server.runNow} onCancel={server.cancel} />
+              <RunPill run={minute ? { phase: run.phase, result: run.result, cached: false, pending: false, cancelled: false, startedAt: null } : server} auto={auto} minute={minute} onAuto={(next) => {
+                  setAuto(next);
+                  if (next && server.pending && server.phase !== "running") server.runNow();
+                }} onRun={server.runNow} onCancel={server.cancel} />
               <Status phase={run.phase} result={run.result} failure={run.failure} />
             </div>
             {checks && <TrustButton checks={checks} onOpen={() => setDialog("trust")} />}
@@ -753,7 +762,7 @@ export function BacktestPage() {
               <CodeEditor
                 source={source}
                 onChange={(text) => {
-                  setKpiBase(null);
+                  forgetTuning();
                   setSource(text);
                 }}
                 diagnostics={diagnostics}
@@ -798,7 +807,7 @@ export function BacktestPage() {
                   </div>
                 )}
                 {result?.benchmark && <Versus benchmark={result.benchmark} stale={stale} />}
-                <ParamStrip located={run.located} current={current} onSet={(id, value) => run.located && tune(setParamValue(run.located, id, value))} />
+                <ParamStrip key={tuning} located={run.located} current={current} onSet={(id, value) => run.located && tune(setParamValue(run.located, id, value))} />
               </div>
               <div className="bt-result-body">
                 {stale && (
@@ -820,7 +829,7 @@ export function BacktestPage() {
                     )}
                   </TabPanel>
                   <TabPanel idPrefix="bt-result" id="trades" active={resultTab === "trades"} className="bt-trades-split">
-                    {result ? <TradesTab result={result} minute={minute} source={run.resultSource} selected={selected} onSelect={select} month={monthOf(focus)} onClearMonth={() => setFocus(ALL)} stepper={tradeStepper} reveal={reveal} /> : <Waiting minute={minute} />}
+                    {result ? <TradesTab result={result} minute={minute} source={run.resultSource} selected={selected} onSelect={select} month={monthOf(focus)} onClearMonth={() => setFocus(ALL)} stepper={tradeStepper} revealer={tradeRevealer} /> : <Waiting minute={minute} />}
                   </TabPanel>
                   <TabPanel idPrefix="bt-result" id="analysis" active={resultTab === "analysis"}>
                     {result ? (
@@ -875,7 +884,7 @@ export function BacktestPage() {
       </div>
       {dialog === "templates" && (
         <TemplateGallery
-          busy={drawerRunning || (!minute && server.pending)}
+          busy={drawerRunning || (!minute && (server.phase === "running" || (auto && server.pending)))}
           generation={minute ? null : (run.result?.generation ?? null)}
           onPick={(template) => {
             replace(template.source);
@@ -906,14 +915,15 @@ function Waiting({ minute }: { minute: boolean }) {
   return <p className="bt-muted">{minute ? "분봉 전략은 자료 탭에서 분봉을 받으면 돌아갑니다." : "결과가 나오면 여기에 보입니다."}</p>;
 }
 
-function TradesTab({ result, minute, source, selected, onSelect, month, onClearMonth, stepper, reveal }: { result: BacktestResult; minute: boolean; source: string | null; selected: BacktestTrade | null; onSelect: (trade: BacktestTrade) => void; month: string | null; onClearMonth: () => void; stepper: RefObject<((by: 1 | -1) => void) | null>; reveal: number }) {
+function TradesTab({ result, minute, source, selected, onSelect, month, onClearMonth, stepper, revealer }: { result: BacktestResult; minute: boolean; source: string | null; selected: BacktestTrade | null; onSelect: (trade: BacktestTrade) => void; month: string | null; onClearMonth: () => void; stepper: RefObject<((by: 1 | -1) => void) | null>; revealer: RefObject<(() => void) | null> }) {
   const noParams = useMemo(() => [], []);
   const [view, setView] = useState<TradeView>(DEFAULT_VIEW);
-  const [revealed, setRevealed] = useState(reveal);
-  if (revealed !== reveal) {
-    setRevealed(reveal);
-    if (view.reason !== null) setView({ ...view, reason: null });
-  }
+  useEffect(() => {
+    revealer.current = () => setView((now) => (now.reason === null ? now : { ...now, reason: null }));
+    return () => {
+      revealer.current = null;
+    };
+  });
   const counts = useMemo(() => reasonCounts(result.trades.filter((t) => inMonth(t, month))), [result.trades, month]);
   if (view.reason !== null && !counts.some((c) => c.key === view.reason)) setView({ ...view, reason: null });
   const listed = useMemo(() => viewTrades(result.trades, month, view), [result.trades, month, view]);

@@ -70,3 +70,12 @@ fn a_long_ghost_curve_is_thinned_on_the_same_bars_as_the_equity_curve() {
     assert!(equity.len() <= 2_000, "{}", equity.len());
     assert_eq!(dates("ghost"), equity);
 }
+
+#[test]
+fn a_bar_with_a_zero_price_is_refused_instead_of_returning_null_returns() {
+    let codes = vec!["000010".to_string()];
+    let t: Vec<f64> = (0..6).map(|i| BASE + f64::from(i) * 60.0).collect();
+    let close = vec![100.0, 101.0, 0.0, 103.0, 104.0, 105.0];
+    let out = run("strategy(\"분\", period=\"1m\", capital=1000000)\nbuy(when=close > shift(close, 1))\nsell(when=close < shift(close, 1))\n", &[], &columns(&codes, &[0, 6], &t, &close));
+    assert_eq!(out["kind"], "failed", "{out}");
+}

@@ -165,7 +165,7 @@ export function kpiChanges(before: BacktestMetrics, after: BacktestMetrics): Map
     const metric = metricOf(key);
     const x = metric.read(before);
     const y = metric.read(after);
-    if (!finite(x) || !finite(y) || Math.abs(y - x) < 1e-12) continue;
+    if (!finite(x) || !finite(y) || shown(key, before) === shown(key, after)) continue;
     const verdict = metric.better === null ? null : (metric.better === "higher") === y > x ? "better" : "worse";
     const shownRise = key === "mdd" ? y < x : y > x;
     changes.set(key, { text: `${shownRise ? "▲" : "▼"} ${difference(metric.kind, key, x, y)}`, verdict });

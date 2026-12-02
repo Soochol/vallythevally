@@ -75,7 +75,8 @@ struct Position {
     entry: f64,
     quantity: u64,
     peak: f64,
-    trough: f64,
+    favorable: f64,
+    adverse: f64,
     bars_held: usize,
     pending: Option<ExitReason>,
     first_quantity: u64,
@@ -178,9 +179,10 @@ impl Book<'_> {
 
 fn excursion(position: &Position, last: f64) -> (f64, f64) {
     if position.entry <= 0.0 {
-        return (0.0, 0.0);
+        return (position.favorable, position.adverse);
     }
-    (position.peak.max(last) / position.entry - 1.0, position.trough.min(last) / position.entry - 1.0)
+    let now = last / position.entry - 1.0;
+    (position.favorable.max(now), position.adverse.min(now))
 }
 
 fn protective(rules: &Rules, position: &Position) -> Option<(f64, ExitReason)> {
@@ -408,7 +410,7 @@ pub(crate) fn simulate<B: PriceBars>(rules: &Rules, calendar: &[Date], markets: 
                 }
             };
             let Some((trade, price, quantity)) = book.buy(stock.code(), date, stock.open(i), order, stock.volume(i)) else { continue };
-            let mut position = Position { stock: s, next: i, last_close: stock.close(i), trade, entry: price, quantity, peak: price, trough: price, bars_held: 0, pending: None, first_quantity: quantity, adds: 0, pending_add: false, taken: vec![false; rules.take_profit.len()], taxed: stock.sale_taxed() };
+            let mut position = Position { stock: s, next: i, last_close: stock.close(i), trade, entry: price, quantity, peak: price, favorable: 0.0, adverse: 0.0, bars_held: 0, pending: None, first_quantity: quantity, adds: 0, pending_add: false, taken: vec![false; rules.take_profit.len()], taxed: stock.sale_taxed() };
             let events = intrabar(rules, &position, stock.open(i), stock.high(i), stock.low(i), false);
             if settle(&mut book, rules, &mut position, date, events, 1) {
                 exited[s] = true;
@@ -422,7 +424,10 @@ pub(crate) fn simulate<B: PriceBars>(rules: &Rules, calendar: &[Date], markets: 
             let Some(i) = bar_today(position) else { continue };
             let market = &markets[position.stock];
             position.peak = position.peak.max(market.bars.high(i));
-            position.trough = position.trough.min(market.bars.low(i));
+            if position.entry > 0.0 {
+                position.favorable = position.favorable.max(market.bars.high(i) / position.entry - 1.0);
+                position.adverse = position.adverse.min(market.bars.low(i) / position.entry - 1.0);
+            }
             position.bars_held += 1;
             position.last_close = market.bars.close(i);
             position.next = i + 1;
