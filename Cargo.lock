@@ -3251,6 +3251,7 @@ dependencies = [
  "http-body-util",
  "indicators",
  "openssl",
+ "pattern",
  "reqwest",
  "roxmltree",
  "scraper",

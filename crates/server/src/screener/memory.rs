@@ -518,6 +518,14 @@ impl Edition {
         &self.calendar_days
     }
 
+    pub(crate) fn stock_count(&self) -> usize {
+        self.stocks.len()
+    }
+
+    pub(crate) fn stock_info(&self, stock: usize) -> Option<(&StockCode, &str, Market)> {
+        self.stocks.get(stock).map(|s| (&s.code, s.name.as_str(), s.market))
+    }
+
     pub(crate) fn stock_position(&self, code: &StockCode) -> Option<usize> {
         self.index.get(code).copied()
     }
