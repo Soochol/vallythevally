@@ -62,7 +62,7 @@ const key = (patch: Partial<ListKeyEvent> = {}): ListKeyEvent => ({
 function setupLayoutWithRanking(link: "a" | "b" | "c" | null = "a") {
   const cell = windowId("cell-0");
   useLayoutStore.getState().load(structuredClone(DEFAULT_LAYOUT));
-  useLayoutStore.getState().setLink(cell, "a");
+  useLayoutStore.getState().setLink(cell, "a", cell);
   useLayoutStore.getState().setSymbol(cell, { code: "005930" });
   const ranking = useLayoutStore.getState().openWindow("ranking", undefined, { link })!;
   useSelectionStore.setState({ activeCell: cell, toast: null, dialog: null });
@@ -306,9 +306,9 @@ test("미연결 또는 따라가는 창 없는 연동 색에서 다른 연동 �
   unlinkedStore.commit(queryClient, kiaRow, UNLISTED_NOTICE);
   expect(unlinkedStore.get()).toBe("000270");
 
-  useLayoutStore.getState().setLink(unlinked.ranking, "a");
+  useLayoutStore.getState().setLink(unlinked.ranking, "a", unlinked.cell);
   expect(unlinkedStore.get()).toBe("005930");
-  useLayoutStore.getState().setLink(unlinked.ranking, null);
+  useLayoutStore.getState().setLink(unlinked.ranking, null, unlinked.cell);
   expect(unlinkedStore.get()).toBeNull();
   stopUnlinked();
 
@@ -318,9 +318,9 @@ test("미연결 또는 따라가는 창 없는 연동 색에서 다른 연동 �
   noFollowerStore.commit(queryClient, kiaRow, UNLISTED_NOTICE);
   expect(noFollowerStore.get()).toBe("000270");
 
-  useLayoutStore.getState().setLink(noFollower.ranking, "a");
+  useLayoutStore.getState().setLink(noFollower.ranking, "a", noFollower.cell);
   expect(noFollowerStore.get()).toBe("005930");
-  useLayoutStore.getState().setLink(noFollower.ranking, "b");
+  useLayoutStore.getState().setLink(noFollower.ranking, "b", noFollower.cell);
   expect(noFollowerStore.get()).toBeNull();
   stopNoFollower();
 });

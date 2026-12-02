@@ -173,7 +173,7 @@ function RankingTableKeysHarness({
 function setupLinkedRanking() {
   const cell = windowId("cell-0");
   useLayoutStore.getState().load(structuredClone(DEFAULT_LAYOUT));
-  useLayoutStore.getState().setLink(cell, "a");
+  useLayoutStore.getState().setLink(cell, "a", cell);
   useLayoutStore.getState().setSymbol(cell, { code: "005930" });
   const ranking = useLayoutStore.getState().openWindow("ranking", undefined, { link: "a" })!;
   useSelectionStore.setState({ activeCell: cell, toast: null, toasts: [], dialog: null });
