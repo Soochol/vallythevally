@@ -568,17 +568,105 @@ test("시장을 공용 콤보박스로 바꾸면 저장된 순위 설정이 바�
   await expect(field(page, "시장")).toHaveAttribute("data-value", "kosdaq");
 });
 
-test("줄을 우클릭하면 관심종목에 넣기가 있는 메뉴가 열리고 눌러 목록을 고를 수 있다", async ({ page, scenario }) => {
+test("줄을 우클릭하면 그룹 체크리스트에서 이미 다른 그룹에 든 종목도 중복 추가·해제하고 새 그룹을 바로 만들 수 있다", async ({ page, scenario }) => {
+  scenario.documents.saveWatchlists({
+    revision: 100,
+    lists: [
+      {
+        id: "base",
+        name: "기본",
+        symbols: ["005930"],
+        groups: [
+          { id: "g1", name: "반도체", symbols: ["005930"] },
+          { id: "g2", name: "AI", symbols: [] },
+        ],
+      },
+      {
+        id: "day",
+        name: "단타",
+        symbols: [],
+        groups: [{ id: "d1", name: "오전돌파", symbols: [] }],
+      },
+    ],
+  });
   serveRankings(scenario);
   openLayout(scenario);
   await open(page);
-  await rowOf(page, "035420").click({ button: "right" });
-  const menu = page.getByRole("menu", { name: "NAVER 행 동작" });
+
+  await rowOf(page, "005930").click({ button: "right" });
+  const menu = page.getByRole("menu", { name: "삼성전자 행 동작" });
   await expect(menu.getByRole("menuitem", { name: "이 칸에 열기" })).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "관심종목에 넣기" })).toBeVisible();
-  await menu.getByRole("menuitem", { name: "관심종목에 넣기" }).click();
-  await expect(page.getByRole("menu", { name: "NAVER 관심종목에 넣기" }).getByRole("menuitem").first()).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: /관심종목에 넣기/ })).toContainText("반도체");
+  await menu.getByRole("menuitem", { name: /관심종목에 넣기/ }).click();
+
+  const picker = page.getByRole("menu", { name: "삼성전자 관심종목에 넣기" });
+  await expect(picker.getByRole("menuitemcheckbox", { name: /^반도체/ })).toHaveAttribute("aria-checked", "true");
+  await expect(picker.getByRole("menuitemcheckbox", { name: /^AI/ })).toHaveAttribute("aria-checked", "false");
+  await expect(picker.getByRole("menuitemcheckbox", { name: /^그룹 없음/ })).toBeDisabled();
+
+  await picker.getByRole("menuitemcheckbox", { name: /^AI/ }).click();
+  await expect(picker).toBeVisible();
+  await expect(picker.getByRole("menuitemcheckbox", { name: /^AI/ })).toHaveAttribute("aria-checked", "true");
+  await pollSaved(() => scenario.documents.watchlists().lists[0]!.groups.map((g) => [g.name, g.symbols])).toEqual([
+    ["반도체", ["005930"]],
+    ["AI", ["005930"]],
+  ]);
+
+  const filter = picker.getByRole("textbox", { name: "그룹 찾기" });
+  await filter.fill("주도주");
+  await picker.getByRole("menuitem", { name: "'주도주' 새 그룹 만들고 넣기" }).click();
+  await expect(picker).toBeVisible();
+  await expect(picker.getByRole("menuitemcheckbox", { name: /^주도주/ })).toHaveAttribute("aria-checked", "true");
+  await pollSaved(() => scenario.documents.watchlists().lists[0]!.groups.map((g) => [g.name, g.symbols])).toEqual([
+    ["반도체", ["005930"]],
+    ["AI", ["005930"]],
+    ["주도주", ["005930"]],
+  ]);
+
+  await picker.getByRole("tab", { name: /^단타/ }).click();
+  await picker.getByRole("menuitemcheckbox", { name: /^오전돌파/ }).click();
+  await pollSaved(() => scenario.documents.watchlists().lists[1]!.groups.map((g) => [g.name, g.symbols])).toEqual([
+    ["오전돌파", ["005930"]],
+  ]);
+  await picker.getByRole("menuitemcheckbox", { name: /^오전돌파/ }).click();
+  await expect(picker.getByRole("menuitemcheckbox", { name: /^그룹 없음/ })).toHaveAttribute("aria-checked", "true");
+  await pollSaved(() => scenario.documents.watchlists().lists[1]!).toMatchObject({
+    symbols: ["005930"],
+    groups: [{ name: "오전돌파", symbols: [] }],
+  });
+  await picker.getByRole("menuitem", { name: "단타에서 완전히 빼기" }).click();
+  await expect(picker).toBeVisible();
+  await expect(picker.getByRole("textbox", { name: "그룹 찾기" })).toBeFocused();
+  await pollSaved(() => scenario.documents.watchlists().lists[1]!.symbols).toEqual([]);
+
+  await page.keyboard.press("Shift+Tab");
+  await expect(picker.getByRole("tab", { name: /^단타/ })).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(picker.getByRole("tab", { name: /^기본/ })).toBeFocused();
+  await expect(picker.getByRole("tab", { name: /^기본/ })).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Shift+Tab");
+  await expect(picker.getByRole("button", { name: "뒤로" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menu", { name: "삼성전자 행 동작" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu", { name: "삼성전자 행 동작" })).toHaveCount(0);
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 /);
+});
+
+test("키보드 Shift+F10으로 연 순위 그룹 피커에서 Esc로 닫으면 해당 순위 줄로 초점이 돌아간다", async ({ page, scenario }) => {
+  serveRankings(scenario);
+  openLayout(scenario);
+  await open(page);
+  await scroller(page).focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(rowOf(page, "000660")).toBeFocused();
+  await page.keyboard.press("Shift+F10");
+  await page.getByRole("menu", { name: "SK하이닉스 행 동작" }).getByRole("menuitem", { name: /관심종목에 넣기/ }).click();
+  const picker = page.getByRole("menu", { name: "SK하이닉스 관심종목에 넣기" });
+  await expect(picker).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(picker).toHaveCount(0);
+  await expect(rowOf(page, "000660")).toBeFocused();
 });
 
 test("10초 갱신 응답에서 값의 자릿수가 바뀌어도 열의 x 좌표는 변하지 않는다", async ({ page, scenario }) => {

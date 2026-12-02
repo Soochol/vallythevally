@@ -88,13 +88,16 @@ export function RankingTable({ windowId = null, ranking, rows, activeRow, onChoo
   const fit = useCallback((chosen: readonly Column[], width: number) => fitRankingColumns(ranking.kind, chosen, width), [ranking.kind]);
   const { shown: columns, hidden } = useFitted(scroller, all, fit);
   const table = useRef<HTMLTableElement>(null);
+  const menuFocusRef = useRef<HTMLElement | null>(null);
   const [menu, setMenu] = useState<RankingMenuState | null>(null);
   const menuRow = menu && rows.find((row) => row.code === menu.code);
   useEffect(() => { if (menu && !menuRow) setMenu(null); }, [menu, menuRow]);
   const openMenu = useCallback((code: SymbolCode, x: number, y: number) => {
-    findRankingRowElement(table.current, code)?.focus({ preventScroll: true });
+    const rowElement = findRankingRowElement(table.current, code);
+    rowElement?.focus({ preventScroll: true });
+    menuFocusRef.current = rowElement ?? scroller.current;
     setMenu({ code, kind: "actions", x, y });
-  }, []);
+  }, [scroller]);
   return (
     <div
       ref={scroller}
@@ -173,10 +176,15 @@ export function RankingTable({ windowId = null, ranking, rows, activeRow, onChoo
           row={menuRow}
           menu={menu}
           root={table}
+          focusTarget={menuFocusRef}
           onOpen={() => onOpenInCell(menuRow)}
           onWatchlists={() => {
-            findRankingRowElement(table.current, menu.code)?.focus({ preventScroll: true });
+            menuFocusRef.current = findRankingRowElement(table.current, menu.code) ?? scroller.current;
             setMenu({ ...menu, kind: "watchlists" });
+          }}
+          onBack={() => {
+            menuFocusRef.current = findRankingRowElement(table.current, menu.code) ?? scroller.current;
+            setMenu({ ...menu, kind: "actions" });
           }}
           onClose={() => setMenu((current) => current === menu ? null : current)}
         />

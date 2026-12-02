@@ -1,11 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { symbolInfoQuery } from "../../api/queries";
-import { addSymbols } from "../../lib/watchlist";
 import { type SymbolTarget, useLayoutStore, watchedSymbol } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { useUiStore } from "../../stores/ui";
-import { useWatchlistStore } from "../../stores/watchlist";
 import type { WindowId } from "../../layout/kinds";
 
 interface ResultOpen {
@@ -55,31 +52,4 @@ export function openResultInCell(queryClient: QueryClient, code: SymbolCode, sen
   const layout = useLayoutStore.getState().layout;
   const senderWindow = sender === null ? undefined : layout.windows.find((w) => w.id === sender);
   return openResult(queryClient, code, senderWindow && senderWindow.link === null ? null : sender);
-}
-
-export function sendToWatchlist(listId: string, codes: readonly SymbolCode[]) {
-  const store = useWatchlistStore.getState();
-  const list = store.lists.find((list) => list.id === listId);
-  if (!list) return;
-  const added = addSymbols(list.symbols, codes).length - list.symbols.length;
-  store.addAll(listId, codes);
-  const skipped = codes.length - added;
-  if (added === 0) return toast(`${list.name}에 이미 모두 있습니다`);
-  toast(`${list.name}에 ${added.toLocaleString("ko-KR")}종목을 넣었습니다${skipped > 0 ? ` (이미 있던 ${skipped.toLocaleString("ko-KR")}종목은 건너뜀)` : ""}`);
-}
-
-export function sendToNewWatchlist(name: string, codes: readonly SymbolCode[]) {
-  const id = crypto.randomUUID();
-  useWatchlistStore.getState().create(id, name);
-  useUiStore.getState().setActiveWatchlist(id);
-  sendToWatchlist(id, codes);
-}
-
-export function addResultToWatchlist(listId: string, code: SymbolCode, name: string) {
-  const store = useWatchlistStore.getState();
-  const list = store.lists.find((list) => list.id === listId);
-  if (!list) return;
-  if (list.symbols.includes(code)) return toast(`${list.name}에 이미 있습니다: ${name}`);
-  store.addAll(listId, [code]);
-  toast(`${list.name}에 넣었습니다: ${name}`);
 }
