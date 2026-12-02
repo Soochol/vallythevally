@@ -352,7 +352,7 @@ interface SimilarStoreState {
   swapWithPreviousHistory(winId: WindowId): SearchSession | null;
   restoreHistoryAt(winId: WindowId, index: number): SearchSession | null;
   setNav(winId: WindowId, nav: SimilarNav): void;
-  markCellFree(cellId: WindowId): void;
+  markCellFree(cellId: WindowId, prevSymbol?: string): void;
   dismissFreeBar(winId: WindowId): void;
   setSelectMode(cellId: WindowId, active: boolean): void;
   toggleSelectMode(cellId: WindowId): boolean;
@@ -368,6 +368,24 @@ function persistLayoutWindowState(winId: WindowId, ref: SimilarLastRef | null, f
   const win = layoutState.layout.windows.find((w) => w.id === winId);
   if (!win || win.kind !== "similar") return;
   layoutState.setWindowSimilar(winId, { ...(ref ? { lastRef: ref } : {}), filters });
+}
+
+function resolveRefinedNav(
+  prevNav: SimilarNav,
+  matches: readonly PatternMatchItem[],
+  savedExtras: readonly PatternMatchItem[],
+): { readonly nav: SimilarNav; readonly cursorKey: CaseKey | null } {
+  if (prevNav.kind !== "case") return { nav: { kind: "ref" }, cursorKey: null };
+  const stillPresent =
+    matches.some((m) => caseKeyOf(m.code, m.end) === prevNav.key) ||
+    savedExtras.some((m) => caseKeyOf(m.code, m.end) === prevNav.key);
+  if (stillPresent) {
+    return { nav: prevNav, cursorKey: prevNav.key };
+  }
+  return {
+    nav: { kind: "free", resume: { kind: "ref" }, cellId: prevNav.cellId },
+    cursorKey: null,
+  };
 }
 
 export const useSimilarStore = create<SimilarStoreState>((set, get) => {
@@ -386,7 +404,10 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
     winId: WindowId,
     referenceInput: PatternReferenceInput,
     filters: SimilarWindowFilters,
-    onResult: (prev: SimilarWindowEntry, res: Awaited<ReturnType<typeof searchSimilarPatterns>>) => { session: SearchSession; history: readonly SearchSession[] },
+    onResult: (
+      prev: SimilarWindowEntry,
+      res: Awaited<ReturnType<typeof searchSimilarPatterns>>,
+    ) => { session: SearchSession; history: readonly SearchSession[]; nav?: SimilarNav },
   ): Promise<SearchSession | null> => {
     const seq = cancelInFlight(winId);
     const controller = new AbortController();
@@ -402,12 +423,12 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
       if (controller.signal.aborted || requestSeq.get(winId) !== seq) return null;
       let created: SearchSession | null = null;
       commit(winId, (prev) => {
-        const { session, history } = onResult(prev, res);
+        const { session, history, nav } = onResult(prev, res);
         created = session;
         return {
           session,
           history,
-          nav: { kind: "ref" },
+          nav: nav ?? { kind: "ref" },
           status: "idle",
           error: null,
         };
@@ -448,6 +469,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
         (prev, res) => {
           const prior = prev.session;
           const history = refine ? prev.history : pushHistory(prev.history, prior);
+          const refined = refine ? resolveRefinedNav(prev.nav, res.matches, []) : { nav: { kind: "ref" } as SimilarNav, cursorKey: null };
           const session: SearchSession = {
             id: refine && prior ? prior.id : nextSessionId(),
             reference: res.reference,
@@ -459,7 +481,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
             lastDay: res.lastDay,
             elapsedMs: res.elapsedMs,
             cached: res.cached,
-            cursorKey: null,
+            cursorKey: refined.cursorKey,
             scrollTop: 0,
             bookmarks: keepBookmarks && prior ? [...prior.bookmarks] : [],
             sort: prior?.sort ?? "score",
@@ -472,7 +494,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
             savedExtras: [],
             extraMeta: {},
           };
-          return { session, history };
+          return { session, history, nav: refined.nav };
         },
       );
     },
@@ -528,6 +550,9 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
         const libId = opts.libId !== undefined ? opts.libId : refine && prior ? prior.libId : null;
         const libName = opts.libName !== undefined ? opts.libName : refine && prior ? prior.libName : null;
         const newAfterDay = opts.newAfterDay !== undefined ? opts.newAfterDay : refine && prior ? prior.newAfterDay : null;
+        const refined = refine
+          ? resolveRefinedNav(prev.nav, res.matches, savedExtras)
+          : { nav: { kind: "ref" } as SimilarNav, cursorKey: null };
         const session: SearchSession = {
           id: refine && prior ? prior.id : nextSessionId(),
           reference,
@@ -539,7 +564,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
           lastDay: res.lastDay,
           elapsedMs: res.elapsedMs,
           cached: res.cached,
-          cursorKey: null,
+          cursorKey: refined.cursorKey,
           scrollTop: 0,
           bookmarks,
           sort: prior?.sort ?? "score",
@@ -552,7 +577,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
           savedExtras,
           extraMeta,
         };
-        return { session, history };
+        return { session, history, nav: refined.nav };
       });
     },
 
@@ -778,7 +803,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
       commit(winId, (prev) => ({ ...prev, nav }));
     },
 
-    markCellFree: (cellId) => {
+    markCellFree: (cellId, prevSymbol) => {
       set((s) => {
         let changed = false;
         const nextWindows: Record<WindowId, SimilarWindowEntry> = { ...s.windows };
@@ -794,7 +819,14 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
             const layout = useLayoutStore.getState().layout;
             const simWin = layout.windows.find((w) => w.id === id);
             const chartWin = layout.windows.find((w) => w.id === cellId);
-            if (simWin && chartWin && ((chartWin.link !== null && simWin.link === chartWin.link) || simWin.link === null)) {
+            if (!simWin || !chartWin) continue;
+            const sameLink = chartWin.link !== null && simWin.link === chartWin.link;
+            const unlinkedRefChart =
+              simWin.link === null &&
+              (prevSymbol === undefined
+                ? chartWin.link === null
+                : prevSymbol === entry.session.reference.code);
+            if (sameLink || unlinkedRefChart) {
               nextWindows[id] = {
                 ...entry,
                 nav: { kind: "free", resume: { kind: "ref" }, cellId },
@@ -832,11 +864,32 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
     clearWindow: (winId) => {
       cancelInFlight(winId);
       set((s) => {
-        if (!(winId in s.windows)) return s;
-        const windows = { ...s.windows };
-        delete windows[winId];
-        scheduleMirrorWrite(windows);
-        return { windows };
+        const hadWindow = winId in s.windows;
+        const windows = hadWindow ? { ...s.windows } : s.windows;
+        if (hadWindow) {
+          delete windows[winId];
+          scheduleMirrorWrite(windows);
+        }
+        const layout = useLayoutStore.getState().layout;
+        const remainingSimilars = layout.windows.filter((w) => w.kind === "similar" && w.id !== winId);
+        let selectChanged = false;
+        const nextSelect = { ...s.selectModeByCell };
+        for (const [cellId, active] of Object.entries(nextSelect) as [WindowId, boolean][]) {
+          if (!active) continue;
+          const chart = layout.windows.find((w) => w.id === cellId && w.kind === "chart");
+          const hasLink =
+            chart !== undefined &&
+            remainingSimilars.some((sim) => (chart.link !== null && sim.link === chart.link) || sim.link === null);
+          if (!hasLink) {
+            nextSelect[cellId] = false;
+            selectChanged = true;
+          }
+        }
+        if (!hadWindow && !selectChanged) return s;
+        return {
+          ...(hadWindow ? { windows } : {}),
+          ...(selectChanged ? { selectModeByCell: nextSelect } : {}),
+        };
       });
     },
   };

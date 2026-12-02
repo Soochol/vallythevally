@@ -1,4 +1,6 @@
-import { useEffect } from "react";
+import { useId } from "react";
+import { DialogFrame } from "../dialog/DialogParts";
+import { CloseIcon } from "../icons";
 import "./similar.css";
 
 interface SimilarShortcutHelpProps {
@@ -13,42 +15,27 @@ const SHORTCUTS: readonly { readonly keys: string; readonly label: string; reado
   { keys: "Esc", label: "팝오버 닫기 → 둘러보기 복귀 → 기준 패턴", scope: "전역" },
   { keys: "B", label: "커서 사례 북마크 (★)", scope: "창 · 사례 차트" },
   { keys: "Shift + 끌기", label: "언제든 차트 구간 선택 (3~15봉)", scope: "연동 차트" },
-  { keys: "S / L / R", label: "저장 / 저장된 패턴 / 최근 5봉", scope: "유사 패턴 창" },
+  { keys: "R", label: "최근 5봉으로 찾기", scope: "유사 패턴 창" },
   { keys: "?", label: "유사 패턴 단축키 도움말", scope: "유사 패턴 창" },
 ];
 
 export function SimilarShortcutHelp({ open, onClose }: SimilarShortcutHelpProps) {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [open, onClose]);
-
+  const titleId = useId();
   if (!open) return null;
 
   return (
-    <div
-      className="sim-modal-backdrop"
-      data-testid="similar-shortcut-help"
-      role="dialog"
-      aria-modal="true"
-      aria-label="유사 패턴 단축키"
-      onPointerDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <DialogFrame
+      solid
+      panelClassName="dialog-raised"
+      labelledBy={titleId}
+      onClose={onClose}
+      width="w-[min(420px,calc(100vw-32px))]"
     >
-      <div className="sim-modal sim-modal-sm">
+      <div data-testid="similar-shortcut-help">
         <div className="sim-modal-head">
-          <h3 className="sim-modal-title">유사 패턴 단축키</h3>
-          <button type="button" className="sim-nav-icon-btn" aria-label="닫기" onClick={onClose}>
-            ×
+          <h3 id={titleId} className="sim-modal-title">유사 패턴 단축키</h3>
+          <button type="button" className="icon-btn" aria-label="닫기" onClick={onClose}>
+            <CloseIcon />
           </button>
         </div>
         <div className="sim-shortcut-list">
@@ -61,6 +48,6 @@ export function SimilarShortcutHelp({ open, onClose }: SimilarShortcutHelpProps)
           ))}
         </div>
       </div>
-    </div>
+    </DialogFrame>
   );
 }

@@ -7,7 +7,7 @@ import { chartWindows, useLayoutStore, type ChartWindowState } from "../../store
 import { useSelectionStore } from "../../stores/selection";
 import { useSimilarEntry, useSimilarStore, visibleMatchesOf, type VisibleMatchRow } from "../../stores/similar";
 import { DEFAULT_SIMILAR_FILTERS } from "./explain";
-import { navigateStepCase, navigateToCase, navigateToRef } from "./navigate";
+import { navigateStepCase, navigateToCase, navigateToRef, restoreHydratedCaseNav } from "./navigate";
 import { SimilarFilters } from "./SimilarFilters";
 import { SimilarMatchList } from "./SimilarMatchList";
 import { SimilarRefCard } from "./SimilarRefCard";
@@ -77,6 +77,15 @@ export function SimilarWindow({ id }: { id: WindowId }) {
   const [helpOpen, setHelpOpen] = useState(false);
 
   const restoredRefKey = useRef<string | null>(null);
+  const restoredNavRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (restoredNavRef.current) return;
+    if (entry.session && entry.nav.kind === "case") {
+      restoredNavRef.current = true;
+      restoreHydratedCaseNav(id);
+    }
+  }, [entry.session, entry.nav.kind, id]);
 
   useEffect(() => {
     if (entry.session || entry.status === "loading") return;
@@ -113,6 +122,7 @@ export function SimilarWindow({ id }: { id: WindowId }) {
       e.preventDefault();
       navigateStepCase(id, -1);
     } else if (key === "Enter") {
+      if (target?.closest("button, a, select, [role='button']")) return;
       if (entry.session?.cursorKey) {
         e.preventDefault();
         navigateToCase(id, entry.session.cursorKey);

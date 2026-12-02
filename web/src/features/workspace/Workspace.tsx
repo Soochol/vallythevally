@@ -29,7 +29,6 @@ import { floatPanelId, useDockInteraction } from "./dockInteraction";
 import { useDockMaximize } from "./useDockMaximize";
 import { WindowHost } from "./WindowHost";
 import { dockGapForStyle, useElementSize } from "./size";
-import { useSimilarHotkeys } from "../similar/useSimilarHotkeys";
 
 const FOLD_NOTICE = "자리가 좁아 창 묶음 일부를 탭으로 접었습니다 · 창을 넓히면 돌아옵니다";
 
@@ -42,7 +41,6 @@ function isChartActivationPointer(event: PointerEvent, targetId: WindowId | null
 }
 
 export function Workspace() {
-  useSimilarHotkeys();
   const root = useRef<HTMLElement>(null);
   const parking = useRef<HTMLDivElement>(null);
   const area = useElementSize(root);

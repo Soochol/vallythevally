@@ -891,6 +891,12 @@
   overflow: hidden;
 }
 
+.sim-plot-clip {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+}
+
 [data-similar-selecting="true"] canvas {
   cursor: crosshair;
 }
@@ -1046,12 +1052,20 @@
   white-space: nowrap;
 }
 
+.sim-nav-bar-host {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-chart-quickbar);
+  pointer-events: none;
+  container-type: inline-size;
+  container-name: sim-chart-nav;
+}
+
 .sim-nav-bar {
   position: absolute;
   top: var(--s3);
   left: 50%;
   transform: translateX(-50%);
-  z-index: var(--z-chart-quickbar);
   display: inline-flex;
   align-items: center;
   gap: var(--s2);
@@ -1068,6 +1082,10 @@
   white-space: nowrap;
 }
 
+.sim-nav-bar[data-below-hud="true"] {
+  top: calc(var(--s3) + var(--ctl-l));
+}
+
 .sim-nav-bar-case {
   border-color: color-mix(in srgb, var(--case) 55%, var(--line-strong));
 }
@@ -1080,6 +1098,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--s1);
+  flex-shrink: 0;
 }
 
 .sim-nav-pos {
@@ -1151,6 +1170,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   min-width: var(--ctl-xs);
   height: var(--ctl-xs);
   padding: 0 var(--s1);
@@ -1180,6 +1200,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--s1);
+  flex-shrink: 0;
   height: var(--ctl-xs);
   padding: 0 var(--s2);
   border: 1px solid var(--line);
@@ -1252,32 +1273,6 @@
   color: var(--text);
 }
 
-.sim-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-modal);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--s4);
-  background: var(--scrim);
-}
-
-.sim-modal {
-  width: min(460px, 100%);
-  max-height: 85vh;
-  overflow-y: auto;
-  border-radius: var(--r-m);
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  box-shadow: var(--shadow);
-  color: var(--text);
-}
-
-.sim-modal-sm {
-  width: min(380px, 100%);
-}
-
 .sim-modal-head {
   display: flex;
   align-items: center;
@@ -1315,7 +1310,7 @@
   color: var(--text-3);
 }
 
-@media (max-width: 560px) {
+@container sim-chart-nav (max-width: 560px) {
   .sim-nav-info,
   .sim-nav-free-msg {
     display: none;

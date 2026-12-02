@@ -1,7 +1,9 @@
 import { useMemo } from "react";
 import type { WindowId } from "../../layout/kinds";
+import { useDrawingSession } from "../../stores/drawingSession";
 import { useLayoutStore } from "../../stores/layout";
 import { useSimilarStore, visibleMatchesOf, type SimilarWindowEntry } from "../../stores/similar";
+import { useUiStore } from "../../stores/ui";
 import { formatCompactRange } from "./explain";
 import { findMatchByKey, navigateStepCase, navigateToRef, resumeFromFree } from "./navigate";
 import "./similar.css";
@@ -40,6 +42,10 @@ export function SimilarNavBar({ cellId }: { cellId: WindowId }) {
   const similarWindows = useSimilarStore((s) => s.windows);
   const toggleBookmark = useSimilarStore((s) => s.toggleBookmark);
   const dismissFreeBar = useSimilarStore((s) => s.dismissFreeBar);
+  const keepDrawing = useUiStore((s) => s.prefs.drawing.keepDrawing);
+  const drawingActive = useDrawingSession(
+    (s) => s.pinnedTool !== null || (keepDrawing && (s.tool !== null || s.mode !== null)),
+  );
 
   const layoutIds = useMemo(() => new Set(layoutWindows.map((w) => w.id)), [layoutWindows]);
   const target = useMemo(
@@ -66,13 +72,15 @@ export function SimilarNavBar({ cellId }: { cellId: WindowId }) {
     const canNext = (rowIdx >= 0 && rowIdx < total - 1) || (rowIdx === -1 && total > 0);
 
     return (
-      <div
-        className="sim-nav-bar sim-nav-bar-case"
-        data-testid="similar-nav-bar"
-        data-nav-kind="case"
-        data-chart-control=""
-        onPointerDown={(e) => e.stopPropagation()}
-      >
+      <div className="sim-nav-bar-host">
+        <div
+          className="sim-nav-bar sim-nav-bar-case"
+          data-testid="similar-nav-bar"
+          data-nav-kind="case"
+          data-below-hud={drawingActive ? "true" : undefined}
+          data-chart-control=""
+          onPointerDown={(e) => e.stopPropagation()}
+        >
         <div className="sim-nav-stepper">
           <button
             type="button"
@@ -130,6 +138,7 @@ export function SimilarNavBar({ cellId }: { cellId: WindowId }) {
           <span>↶ 기준 패턴</span>
           <kbd className="sim-kbd">Esc</kbd>
         </button>
+        </div>
       </div>
     );
   }
@@ -147,13 +156,15 @@ export function SimilarNavBar({ cellId }: { cellId: WindowId }) {
     }
 
     return (
-      <div
-        className="sim-nav-bar sim-nav-bar-free"
-        data-testid="similar-nav-bar"
-        data-nav-kind="free"
-        data-chart-control=""
-        onPointerDown={(e) => e.stopPropagation()}
-      >
+      <div className="sim-nav-bar-host">
+        <div
+          className="sim-nav-bar sim-nav-bar-free"
+          data-testid="similar-nav-bar"
+          data-nav-kind="free"
+          data-below-hud={drawingActive ? "true" : undefined}
+          data-chart-control=""
+          onPointerDown={(e) => e.stopPropagation()}
+        >
         <span className="sim-nav-free-msg">
           <span className="sim-nav-dot" aria-hidden="true" />
           <span className="sim-nav-free-text">유사 패턴 검색이 그대로 있어요 · {resumeDesc}</span>
@@ -191,6 +202,7 @@ export function SimilarNavBar({ cellId }: { cellId: WindowId }) {
         >
           ×
         </button>
+        </div>
       </div>
     );
   }

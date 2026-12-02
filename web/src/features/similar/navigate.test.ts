@@ -126,4 +126,45 @@ describe("similar navigate state machine", () => {
     expect(useSimilarStore.getState().windows[simId]?.nav).toEqual({ kind: "ref" });
     expect(chartWindows(useLayoutStore.getState().layout).find((c) => c.id === firstChart.id)?.symbol).toBe("005930");
   });
+
+  it("refuses case jump on locked chart and preserves or transitions nav during filter refine", async () => {
+    const layout = useLayoutStore.getState();
+    const firstChart = chartWindows(layout.layout)[0]!;
+    layout.setSymbol(firstChart.id, { code: "005930" });
+    layout.setPeriod(firstChart.id, "D");
+    useSelectionStore.getState().setActiveCell(firstChart.id);
+    const simId = layout.openWindow("similar")!;
+
+    await useSimilarStore.getState().searchByBars(simId, {
+      code: "005930",
+      start: "2026-11-02",
+      end: "2026-11-06",
+    });
+
+    useLayoutStore.setState({ lockedWindows: [firstChart.id] });
+    expect(navigateToCase(simId, "000660@2026-09-11", firstChart.id)).toBe(false);
+    expect(useSimilarStore.getState().windows[simId]?.nav).toEqual({ kind: "ref" });
+    expect(chartWindows(useLayoutStore.getState().layout).find((c) => c.id === firstChart.id)?.symbol).toBe("005930");
+
+    useLayoutStore.setState({ lockedWindows: [] });
+    expect(navigateToCase(simId, "000660@2026-09-11", firstChart.id)).toBe(true);
+
+    await useSimilarStore.getState().updateFilters(simId, { pos: true });
+    expect(useSimilarStore.getState().windows[simId]?.nav).toEqual({
+      kind: "case",
+      key: "000660@2026-09-11",
+      cellId: firstChart.id,
+    });
+
+    vi.spyOn(api, "searchSimilarPatterns").mockResolvedValueOnce({
+      ...sampleResponse(),
+      matches: [sampleResponse().matches[1]!],
+    });
+    await useSimilarStore.getState().updateFilters(simId, { dtw: true });
+    expect(useSimilarStore.getState().windows[simId]?.nav).toEqual({
+      kind: "free",
+      resume: { kind: "ref" },
+      cellId: firstChart.id,
+    });
+  });
 });

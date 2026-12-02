@@ -186,6 +186,8 @@ test("새로고침 뒤에도 커서·스크롤 위치·북마크·사례 막대 
   await expect(page.getByTestId("similar-nav-bar")).toHaveAttribute("data-nav-kind", "case");
   await expect(page.getByTestId("similar-nav-pos")).toHaveText("4 / 8");
   await expect(page.getByTestId("similar-nav-star")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("similar-case-band")).toBeVisible();
+  await expect(page.getByTestId("similar-after-flow")).toBeVisible();
   await expect
     .poll(() => page.getByTestId("similar-match-list").evaluate((el) => el.scrollTop))
     .toBeGreaterThan(0);

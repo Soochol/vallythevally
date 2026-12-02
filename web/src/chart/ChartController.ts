@@ -1060,6 +1060,11 @@ export class ChartController {
       if (d <= endDate) endIdx = i;
     }
     if (startIdx < 0 || endIdx < startIdx) return false;
+    this.jumpToken += 1;
+    this.pendingKeep = null;
+    this.settlingKeep = false;
+    this.extendingJump = false;
+    this.initialRange.release();
     const span = Math.max(55, (endIdx - startIdx + 1) + rightPadBars + 32);
     const to = endIdx + rightPadBars + 2;
     const from = to - span;

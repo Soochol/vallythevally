@@ -79,15 +79,15 @@ function computeBox(controller: ChartController, startIdx: number, endIdx: numbe
   if (plot.width <= 0 || plot.height <= 0) return null;
   const spacing = controller.barSpacing();
   const half = Math.max(3, spacing * 0.45);
-  const rawLeft = Math.min(x1, x2) - half;
-  const rawRight = Math.max(x1, x2) + half;
-  const left = Math.max(plot.left, rawLeft);
-  const right = Math.min(plot.left + plot.width, rawRight);
+  const rawLeft = Math.min(x1, x2) - half - plot.left;
+  const rawRight = Math.max(x1, x2) + half - plot.left;
+  const left = Math.max(0, rawLeft);
+  const right = Math.min(plot.width, rawRight);
   if (right <= left) return null;
   return {
     left,
-    width: Math.max(6, right - left),
-    top: plot.top + 4,
+    width: Math.min(plot.width - left, Math.max(6, right - left)),
+    top: 4,
     height: Math.max(24, plot.height - 8),
   };
 }
@@ -115,8 +115,9 @@ function isPointInsidePlot(
 
 function computeAfterFlowBox(
   controller: ChartController,
-  caseRightEdge: number,
+  afterStartIdx: number,
   afterEndIdx: number,
+  caseRightEdge: number | null,
 ): BoxGeometry | null {
   const xEnd = controller.xForLogicalIndex(afterEndIdx);
   if (xEnd === null) return null;
@@ -124,13 +125,20 @@ function computeAfterFlowBox(
   if (plot.width <= 0 || plot.height <= 0) return null;
   const spacing = controller.barSpacing();
   const half = Math.max(3, spacing * 0.45);
-  const left = Math.max(plot.left, caseRightEdge);
-  const right = Math.min(plot.left + plot.width, xEnd + half);
+  let rawLeft: number;
+  if (caseRightEdge !== null) {
+    rawLeft = caseRightEdge;
+  } else {
+    const xStart = controller.xForLogicalIndex(afterStartIdx);
+    rawLeft = xStart !== null ? xStart - half - plot.left : 0;
+  }
+  const left = Math.max(0, rawLeft);
+  const right = Math.min(plot.width, xEnd + half - plot.left);
   if (right - left < 8) return null;
   return {
     left,
     width: right - left,
-    top: plot.top + 4,
+    top: 4,
     height: Math.max(24, plot.height - 8),
   };
 }
@@ -408,6 +416,7 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
 
   const ctl = controllerRef.current;
   const bars = ctl ? ctl.barsSnapshot() : [];
+  const plot = ctl ? ctl.pricePlotRect() : null;
 
   const activeCaseOverlay = (() => {
     if (!ctl || !caseEntry?.session || caseEntry.nav.kind !== "case" || cell.period !== "D") return null;
@@ -419,11 +428,13 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
     const indices = findDateIndices(bars, match.start, match.end);
     if (!indices) return null;
     const caseBox = computeBox(ctl, indices.startIdx, indices.endIdx);
-    if (!caseBox) return null;
     const afterStart = indices.endIdx + 1;
     const afterEnd = Math.min(bars.length - 1, indices.endIdx + AFTER_FLOW_BARS);
     const afterBox =
-      afterStart <= afterEnd ? computeAfterFlowBox(ctl, caseBox.left + caseBox.width, afterEnd) : null;
+      afterStart <= afterEnd
+        ? computeAfterFlowBox(ctl, afterStart, afterEnd, caseBox ? caseBox.left + caseBox.width : null)
+        : null;
+    if (!caseBox && !afterBox) return null;
     const posText = rowIdx >= 0 ? `사례 ${rowIdx + 1}/${rows.length}` : "사례";
     const label = `${posText} · 일치 ${Math.round(match.score)}`;
     return { caseBox, afterBox, label };
@@ -514,81 +525,90 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
       data-testid="similar-chart-overlay"
       data-select-mode={selectMode ? "true" : "false"}
     >
-      {activeCaseOverlay && !draft && (
-        <>
-          <div
-            className="sim-case-band"
-            data-testid="similar-case-band"
-            style={{
-              left: activeCaseOverlay.caseBox.left,
-              top: activeCaseOverlay.caseBox.top,
-              width: activeCaseOverlay.caseBox.width,
-              height: activeCaseOverlay.caseBox.height,
-            }}
-          >
-            <div className="sim-case-tag" data-testid="similar-case-tag">
-              {activeCaseOverlay.label}
-            </div>
-          </div>
-          {activeCaseOverlay.afterBox && (
+      {plot && plot.width > 0 && plot.height > 0 && (
+        <div
+          className="sim-plot-clip"
+          style={{ left: plot.left, top: plot.top, width: plot.width, height: plot.height }}
+        >
+          {activeCaseOverlay && !draft && (
+            <>
+              {activeCaseOverlay.caseBox && (
+                <div
+                  className="sim-case-band"
+                  data-testid="similar-case-band"
+                  style={{
+                    left: activeCaseOverlay.caseBox.left,
+                    top: activeCaseOverlay.caseBox.top,
+                    width: activeCaseOverlay.caseBox.width,
+                    height: activeCaseOverlay.caseBox.height,
+                  }}
+                >
+                  <div className="sim-case-tag" data-testid="similar-case-tag">
+                    {activeCaseOverlay.label}
+                  </div>
+                </div>
+              )}
+              {activeCaseOverlay.afterBox && (
+                <div
+                  className="sim-after-flow"
+                  data-testid="similar-after-flow"
+                  style={{
+                    left: activeCaseOverlay.afterBox.left,
+                    top: activeCaseOverlay.afterBox.top,
+                    width: activeCaseOverlay.afterBox.width,
+                    height: activeCaseOverlay.afterBox.height,
+                  }}
+                >
+                  <span className="sim-after-flow-label">이후 흐름 →</span>
+                </div>
+              )}
+            </>
+          )}
+
+          {box && shownRange && (
             <div
-              className="sim-after-flow"
-              data-testid="similar-after-flow"
-              style={{
-                left: activeCaseOverlay.afterBox.left,
-                top: activeCaseOverlay.afterBox.top,
-                width: activeCaseOverlay.afterBox.width,
-                height: activeCaseOverlay.afterBox.height,
+              className={shownRange.clamped !== null ? "sim-sel-box sim-sel-box-clamped" : "sim-sel-box"}
+              data-testid={shownRange.isDraft ? "similar-draft-box" : "similar-ref-box"}
+              data-similar-interactive="true"
+              data-clamped={shownRange.clamped ?? undefined}
+              style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
+              onPointerDown={(e) => {
+                if (!shownRange.isDraft) {
+                  startBoxEdit(e, "move", shownRange.startIdx, shownRange.endIdx);
+                }
               }}
             >
-              <span className="sim-after-flow-label">이후 흐름 →</span>
+              {tagText && (
+                <div
+                  className={shownRange.clamped !== null ? "sim-sel-tag sim-sel-tag-clamped" : "sim-sel-tag"}
+                  data-testid="similar-sel-tag"
+                >
+                  {tagText}
+                </div>
+              )}
+              {!shownRange.isDraft && (
+                <>
+                  <div
+                    className="sim-sel-handle sim-sel-handle-left"
+                    data-testid="similar-handle-left"
+                    data-similar-interactive="true"
+                    role="slider"
+                    aria-label="구간 시작 조정"
+                    aria-valuenow={shownRange.endIdx - shownRange.startIdx + 1}
+                    onPointerDown={(e) => startBoxEdit(e, "resize-left", shownRange.startIdx, shownRange.endIdx)}
+                  />
+                  <div
+                    className="sim-sel-handle sim-sel-handle-right"
+                    data-testid="similar-handle-right"
+                    data-similar-interactive="true"
+                    role="slider"
+                    aria-label="구간 끝 조정"
+                    aria-valuenow={shownRange.endIdx - shownRange.startIdx + 1}
+                    onPointerDown={(e) => startBoxEdit(e, "resize-right", shownRange.startIdx, shownRange.endIdx)}
+                  />
+                </>
+              )}
             </div>
-          )}
-        </>
-      )}
-
-      {box && shownRange && (
-        <div
-          className={shownRange.clamped !== null ? "sim-sel-box sim-sel-box-clamped" : "sim-sel-box"}
-          data-testid={shownRange.isDraft ? "similar-draft-box" : "similar-ref-box"}
-          data-similar-interactive="true"
-          data-clamped={shownRange.clamped ?? undefined}
-          style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
-          onPointerDown={(e) => {
-            if (!shownRange.isDraft) {
-              startBoxEdit(e, "move", shownRange.startIdx, shownRange.endIdx);
-            }
-          }}
-        >
-          {tagText && (
-            <div
-              className={shownRange.clamped !== null ? "sim-sel-tag sim-sel-tag-clamped" : "sim-sel-tag"}
-              data-testid="similar-sel-tag"
-            >
-              {tagText}
-            </div>
-          )}
-          {!shownRange.isDraft && (
-            <>
-              <div
-                className="sim-sel-handle sim-sel-handle-left"
-                data-testid="similar-handle-left"
-                data-similar-interactive="true"
-                role="slider"
-                aria-label="구간 시작 조정"
-                aria-valuenow={shownRange.endIdx - shownRange.startIdx + 1}
-                onPointerDown={(e) => startBoxEdit(e, "resize-left", shownRange.startIdx, shownRange.endIdx)}
-              />
-              <div
-                className="sim-sel-handle sim-sel-handle-right"
-                data-testid="similar-handle-right"
-                data-similar-interactive="true"
-                role="slider"
-                aria-label="구간 끝 조정"
-                aria-valuenow={shownRange.endIdx - shownRange.startIdx + 1}
-                onPointerDown={(e) => startBoxEdit(e, "resize-right", shownRange.startIdx, shownRange.endIdx)}
-              />
-            </>
           )}
         </div>
       )}

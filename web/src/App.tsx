@@ -39,6 +39,7 @@ import { Toast } from "./features/toast/Toast";
 import { TickReplayHost } from "./features/tick-replay/TickReplayHost";
 import { Topbar } from "./features/topbar/Topbar";
 import { useHotkeys } from "./features/useHotkeys";
+import { useSimilarHotkeys } from "./features/similar/useSimilarHotkeys";
 import { useArrangementKeys } from "./features/workspace/useArrangementKeys";
 import { useWorkspaceTabGuard } from "./features/workspace/useWorkspaceTabGuard";
 import { useOpenFromAddress } from "./features/useOpenFromAddress";
@@ -102,6 +103,7 @@ function ChartScreen({ page }: { page: PageId }) {
 
   useHiddenWorkspaceKeys(!onWorkspace);
   useHotkeys(onWorkspace);
+  useSimilarHotkeys(onWorkspace);
   useArrangementKeys(onWorkspace);
   useWorkspaceTabGuard(onWorkspace && desktop);
   useEffect(() => {
