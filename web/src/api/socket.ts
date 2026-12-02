@@ -52,6 +52,10 @@ export interface MarketSocketLike {
   onQuotes(handler: (e: QuoteEvent) => void): () => void;
 }
 
+export interface WatchRoute {
+  watch(symbols: readonly SymbolCode[], venue: Venue, emit: (event: QuoteEvent) => void): void;
+}
+
 export interface Transport {
   send(text: string): void;
   close(): void;
@@ -120,6 +124,7 @@ export class MarketSocket implements MarketSocketLike {
   private readonly feedTaps = new Set<(request: FeedRequest, event: FeedEvent, sub: string) => void>();
   private readonly tradingAccountHandlers = new Set<(change: TradingAccountChange) => void>();
   private feedRoute: FeedRoute | null = null;
+  private watchRoute: WatchRoute | null = null;
   private barRoute: BarRoute | null = null;
   private readonly routedBars = new Set<string>();
   private readonly routedFeeds = new Set<string>();
@@ -171,6 +176,11 @@ export class MarketSocket implements MarketSocketLike {
     this.barRoute = route;
   }
 
+  routeWatch(route: WatchRoute | null): void {
+    this.watchRoute = route;
+    route?.watch(this.watchSymbols, this.watchVenue, (event) => this.emitQuotes(event));
+  }
+
   subscribeFeed(request: FeedRequest, handler: (m: FeedEvent) => void): () => void {
     const sub = `s${this.nextSub++}`;
     if (this.feedRoute?.handles(request)) {
@@ -199,6 +209,7 @@ export class MarketSocket implements MarketSocketLike {
   setWatch(symbols: readonly SymbolCode[], venue: Venue): void {
     this.watchSymbols = [...symbols];
     this.watchVenue = venue;
+    if (this.watchRoute) return this.watchRoute.watch(this.watchSymbols, venue, (event) => this.emitQuotes(event));
     if (this.connection.socket === "open") this.sendWatch();
   }
 

@@ -5,9 +5,9 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { TradePrint } from "../api/generated/TradePrint";
 import type { SeriesKey } from "../api/bars";
 import { ApiRequestError } from "../api/http";
-import type { FeedEvent, SubEvent } from "../api/socket";
+import type { FeedEvent, QuoteEvent, SubEvent } from "../api/socket";
 import type { BarRoute, FeedRoute } from "../feed/legacy";
-import { barRouteWithFallback, feedRouteWithFallback, PUBLIC_DAY_BAR_POLL_MS, PUBLIC_MINUTE_BAR_POLL_MS, PUBLIC_RETRY_MS, PUBLIC_TRADES_POLL_MS, restBarRoute, restFeedRoute, type PollDeps } from "./restFeeds";
+import { barRouteWithFallback, feedRouteWithFallback, PUBLIC_DAY_BAR_POLL_MS, PUBLIC_MINUTE_BAR_POLL_MS, PUBLIC_RETRY_MS, PUBLIC_QUOTES_POLL_MS, PUBLIC_TRADES_POLL_MS, restBarRoute, restFeedRoute, restWatchRoute, type PollDeps } from "./restFeeds";
 import type { ProgramTradePoint } from "../api/generated/ProgramTradePoint";
 
 const SAMSUNG = "005930" as SymbolCode;
@@ -207,4 +207,24 @@ test("허브가 맡는 구독은 허브로, 나머지는 대신 경로로 보내
   expect(used.at(-1)).toBe("hub book");
   expect(events).toEqual([{ type: "feed_subscribed", sub: "f2", kind: "micro" }]);
   expect(asked).toEqual([]);
+});
+
+test("관심종목 현재가는 보이는 목록을 200종목씩 나눠 되풀이해 읽고, 목록이 바뀌면 옛 조회를 멈춘다", async () => {
+  const quote = (symbol: string) => ({ symbol, price: 1, change: 0, changeRate: 0, volume: 0, t: 0, source: "realtime", venue: "combined" });
+  const { deps, pending, asked, next } = polled([[quote("005930")], [quote("005930")]]);
+  const route = restWatchRoute(deps);
+  const events: QuoteEvent[] = [];
+  route.watch([SAMSUNG], "combined", (event) => events.push(event));
+  route.watch([SAMSUNG], "combined", (event) => events.push(event));
+  await flush();
+  expect(pending.map((entry) => entry.delayMs)).toEqual([PUBLIC_QUOTES_POLL_MS]);
+  await next();
+  expect(events).toEqual([{ type: "quotes", venue: "combined", quotes: [quote("005930")] }, { type: "quotes", venue: "combined", quotes: [quote("005930")] }]);
+  expect(asked).toEqual(["/api/quotes?symbols=005930&venue=combined", "/api/quotes?symbols=005930&venue=combined"]);
+  route.watch([], "combined", () => {});
+  expect(pending).toEqual([]);
+  const many = polled([]);
+  restWatchRoute(many.deps).watch(Array.from({ length: 201 }, (_, i) => String(100_000 + i) as SymbolCode), "krx", () => {});
+  await flush();
+  expect(many.asked.map((path) => path.split("symbols=")[1]!.split("&")[0]!.split(",").length)).toEqual([200, 1]);
 });

@@ -6,7 +6,7 @@ import { readFeedHubUrl } from "../feed/config";
 import { hubBarRoute, hubFeedRoute } from "../feed/legacy";
 import { startHubFeed } from "../feed/start";
 import type { ServerModeKind } from "../api/generated/ServerModeKind";
-import { barRouteWithFallback, feedRouteWithFallback, restBarRoute, restFeedRoute } from "../public-mode/restFeeds";
+import { barRouteWithFallback, feedRouteWithFallback, restBarRoute, restFeedRoute, restWatchRoute } from "../public-mode/restFeeds";
 import { serverNow, useServerClock } from "./serverClock";
 import { receiveAccountPush } from "./account";
 import { receiveKiwoomLinkPush, receiveMarketSourcePush } from "./kiwoomLink";
@@ -30,6 +30,7 @@ export function startRealtime(mode: ServerModeKind): void {
   if (mode === "local") return marketSocket.start();
   marketSocket.routeBars(barRouteWithFallback(hubBars, restBarRoute()));
   marketSocket.routeFeeds(feedRouteWithFallback(hubFeeds, restFeedRoute()));
+  marketSocket.routeWatch(restWatchRoute());
   marketSocket.serveWithoutSocket(Math.floor(serverNow(useServerClock.getState().serverTimeOrigin) / 1000));
 }
 

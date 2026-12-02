@@ -319,6 +319,7 @@ pub struct OperatorReads {
     source: std::sync::Arc<dyn crate::market_source::MarketSource>,
     rest: Option<crate::kiwoom::rest::KiwoomRest>,
     overview: Option<std::sync::Arc<dyn crate::market_source::OverviewSource>>,
+    partial_quotes: crate::quotes::PartialQuotes,
     bars: std::sync::Arc<BarService>,
     quotes: crate::heatmap_board::QuoteCache,
     themes: crate::kiwoom_themes::ThemeCache,
@@ -337,10 +338,15 @@ pub enum OperatorMarket {
     Kiwoom(KiwoomRest),
     Source(std::sync::Arc<dyn crate::market_source::MarketSource>),
     Sources { market: std::sync::Arc<dyn crate::market_source::MarketSource>, overview: std::sync::Arc<dyn crate::market_source::OverviewSource> },
+    SnapshotOnly,
 }
 
 impl MarketReads {
     pub fn new(market: OperatorMarket, shared: std::sync::Arc<SharedData>, symbols: std::sync::Arc<crate::symbols::SymbolDirectory>, clock: crate::clock::Clock) -> MarketReads {
+        let partial_quotes = match market {
+            OperatorMarket::SnapshotOnly => crate::quotes::PartialQuotes::SnapshotOnly,
+            _ => crate::quotes::PartialQuotes::WhenAnyFound,
+        };
         let (source, rest, overview): (std::sync::Arc<dyn crate::market_source::MarketSource>, _, _) = match market {
             OperatorMarket::Kiwoom(rest) => {
                 let overview: std::sync::Arc<dyn crate::market_source::OverviewSource> = std::sync::Arc::new(crate::market_overview::KiwoomOverview::new(crate::market_source::KiwoomHandle::connected(rest.clone())));
@@ -348,11 +354,12 @@ impl MarketReads {
             }
             OperatorMarket::Source(source) => (source, None, None),
             OperatorMarket::Sources { market, overview } => (market, None, Some(overview)),
+            OperatorMarket::SnapshotOnly => (std::sync::Arc::new(NoBroker) as std::sync::Arc<dyn crate::market_source::MarketSource>, None, None),
         };
         let collected_first: std::sync::Arc<dyn crate::market_source::MarketSource> = std::sync::Arc::new(CollectedFirst::new(source.clone(), shared.clone(), clock.clone()));
         let bars = std::sync::Arc::new(BarService::new(collected_first, symbols.clone(), clock.clone()));
         let quotes = crate::heatmap_board::QuoteCache::with_generation(crate::market_source::SourceGeneration::default());
-        MarketReads { operator: OperatorReads { trade_tapes: std::sync::Mutex::new(HashMap::new()), source, rest, overview, bars, quotes, themes: crate::kiwoom_themes::ThemeCache::default(), shared, symbols, clock } }
+        MarketReads { operator: OperatorReads { trade_tapes: std::sync::Mutex::new(HashMap::new()), source, rest, overview, partial_quotes, bars, quotes, themes: crate::kiwoom_themes::ThemeCache::default(), shared, symbols, clock } }
     }
 
     pub fn bars(&self) -> std::sync::Arc<BarService> {
@@ -391,7 +398,7 @@ impl OperatorReads {
     }
 
     pub async fn quotes(&self, query: &HashMap<String, String>) -> Result<Vec<crate::api::Quote>, ApiFailure> {
-        let book = crate::quotes::QuoteBook { shared: &self.shared, bars: &self.bars, cache: &self.quotes, partial: crate::quotes::PartialQuotes::WhenAnyFound };
+        let book = crate::quotes::QuoteBook { shared: &self.shared, bars: &self.bars, cache: &self.quotes, partial: self.partial_quotes };
         crate::http::quotes_from(&self.reads(), &book, query).await
     }
 
