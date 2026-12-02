@@ -346,3 +346,48 @@ test("byPeriod가 담긴 차트 설정을 복원하고 toWireWindow로 손실 �
   expect(wire).not.toHaveProperty("settingsByPeriod");
   expect(wire.kind === "chart" ? wire.chartSettings : null).toEqual({ ...dailySettings, byPeriod: { minute: minuteSlot } });
 });
+
+test("similar 창의 미저장 초안에 달력에 없는 날짜나 잘못된 filters가 있으면 서버 레이아웃으로 되돌린다", async () => {
+  const validFilters = {
+    align: true,
+    pos: false,
+    dtw: false,
+    vol: "off",
+    slope: "off",
+    slope60: false,
+    barPosition: false,
+    dir: "all",
+    period: "all",
+    scope: "all",
+  };
+  const validDraft = {
+    ...layout("L1", cell({})),
+    windows: [
+      cell({}),
+      {
+        id: "similar",
+        link: null,
+        kind: "similar",
+        lastRef: { code: "005930", start: "2024-02-26", end: "2024-02-29" },
+        filters: validFilters,
+      },
+    ],
+  };
+  const accepted = await restore(sources({ unsaved: { layout: unsaved("/api/layouts/L1", 11, validDraft) } }));
+  expect(accepted.layoutDirty).toBe(true);
+  expect(accepted.layout.windows.some((w) => w.kind === "similar")).toBe(true);
+
+  const invalidCases = [
+    { id: "similar", link: null, kind: "similar", lastRef: { code: "005930", start: "2024-02-26", end: "2024-02-30" }, filters: validFilters },
+    { id: "similar", link: null, kind: "similar", lastRef: { code: "005930", start: "2024-03-05", end: "2024-03-01" }, filters: validFilters },
+    { id: "similar", link: null, kind: "similar", filters: {} },
+    { id: "similar", link: null, kind: "similar", filters: { ...validFilters, vol: "invalid" } },
+    { id: "similar", link: null, kind: "similar", filters: { ...validFilters, align: "yes" } },
+  ];
+  for (const badWindow of invalidCases) {
+    const badDraft = { ...layout("L1", cell({})), windows: [cell({}), badWindow] };
+    const rejected = await restore(sources({ unsaved: { layout: unsaved("/api/layouts/L1", 11, badDraft) } }));
+    expect(rejected.layoutDirty).toBe(false);
+    expect(rejected.layout.windows.some((w) => w.kind === "similar")).toBe(false);
+  }
+});

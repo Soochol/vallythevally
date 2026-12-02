@@ -23,6 +23,7 @@ use server::heatmap_board::{HeatmapBoard, HeatmapBoardMember, HeatmapBoardTheme,
 use server::heatmap_flow::{HeatmapFlowPoint, HeatmapFlowSeries};
 use server::kiwoom_themes::{KiwoomLimitMove, KiwoomTheme, KiwoomThemeList, KiwoomThemeMember, KiwoomThemeMembers};
 use server::micro_series::{ForeignBrokerSeriesPage, ForeignBrokerSeriesPoint, MicroSeriesState, ProgramSeriesPage, ProgramSeriesPoint, TapeVelocityPage, TapeVelocityPoint, TickCvdPage, TickCvdPoint, VolumeProfileBin, VolumeProfilePage, WatchMicroPage, WatchMicroRow};
+use server::pattern_run::{PatternAlignment, PatternBar, PatternBarFeature, PatternBarPosition, PatternCandleDirection, PatternComponentScores, PatternMatchItem, PatternReferenceInput, PatternReferenceSummary, PatternSearchStats, PatternSimilarRequest, PatternSimilarResponse, PatternSlope, PatternTrendFrame};
 use server::premarket::{PreMarketCompare, PreMarketDaySeries, PreMarketDays, PreMarketPoint, PreMarketSignal, PreMarketSnapshot, PreMarketSnapshotRow};
 use server::quote_minutes::{QuoteDayInfo, QuoteDayState, QuoteDepthPage, QuoteDepthPoint, QuoteDepthSource, QuoteTotalPoint, QuoteTotalsPage};
 use ts_rs::TS;
@@ -540,6 +541,27 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<ScriptAssistRequest>(),
         generated::<ScriptAssistResponse>(),
         generated::<ScriptAssistStatus>(),
+        generated::<SimilarDirectionFilter>(),
+        generated::<SimilarLastRef>(),
+        generated::<SimilarPeriodFilter>(),
+        generated::<SimilarScopeFilter>(),
+        generated::<SimilarSlopeFilter>(),
+        generated::<SimilarVolumeFilter>(),
+        generated::<SimilarWindowFilters>(),
+        generated::<PatternAlignment>(),
+        generated::<PatternBar>(),
+        generated::<PatternBarFeature>(),
+        generated::<PatternBarPosition>(),
+        generated::<PatternCandleDirection>(),
+        generated::<PatternComponentScores>(),
+        generated::<PatternMatchItem>(),
+        generated::<PatternReferenceInput>(),
+        generated::<PatternReferenceSummary>(),
+        generated::<PatternSearchStats>(),
+        generated::<PatternSimilarRequest>(),
+        generated::<PatternSimilarResponse>(),
+        generated::<PatternSlope>(),
+        generated::<PatternTrendFrame>(),
     ];
     let mut committed: Vec<String> = git(&["ls-tree", "--name-only", "HEAD", &format!("{DIR}/")])
         .lines()

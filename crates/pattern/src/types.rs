@@ -13,6 +13,12 @@ pub const VOL_SPIKE_THRESHOLD: f32 = 0.6;
 
 #[repr(i8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "wire",
+    derive(serde::Serialize, serde::Deserialize, ts_rs::TS),
+    serde(rename_all = "snake_case"),
+    ts(export, rename = "PatternCandleDirection")
+)]
 pub enum CandleDirection {
     Down = -1,
     Flat = 0,
@@ -21,6 +27,12 @@ pub enum CandleDirection {
 
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "wire",
+    derive(serde::Serialize, serde::Deserialize, ts_rs::TS),
+    serde(rename_all = "snake_case"),
+    ts(export, rename = "PatternAlignment")
+)]
 pub enum Alignment {
     Converging = 0,
     FullBullish = 1,
@@ -37,6 +49,12 @@ impl Alignment {
 
 #[repr(i8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "wire",
+    derive(serde::Serialize, serde::Deserialize, ts_rs::TS),
+    serde(rename_all = "snake_case"),
+    ts(export, rename = "PatternSlope")
+)]
 pub enum Slope {
     Down = -1,
     Flat = 0,
@@ -45,6 +63,12 @@ pub enum Slope {
 
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "wire",
+    derive(serde::Serialize, serde::Deserialize, ts_rs::TS),
+    serde(rename_all = "snake_case"),
+    ts(export, rename = "PatternBarPosition")
+)]
 pub enum BarPosition {
     Support60 = 0,
     Cross20 = 1,
@@ -71,6 +95,12 @@ pub enum VolumeFilter {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "wire",
+    derive(serde::Serialize, serde::Deserialize, ts_rs::TS),
+    serde(rename_all = "camelCase"),
+    ts(export, rename = "PatternTrendFrame")
+)]
 pub struct TrendFrame {
     pub alignment: Alignment,
     pub slope20: Slope,
@@ -79,6 +109,12 @@ pub struct TrendFrame {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(
+    feature = "wire",
+    derive(serde::Serialize, serde::Deserialize, ts_rs::TS),
+    serde(rename_all = "camelCase"),
+    ts(export, rename = "PatternBarFeature")
+)]
 pub struct BarFeatures {
     pub body: f32,
     pub upper_tail: f32,
@@ -151,6 +187,11 @@ impl PatternRef {
 
     pub fn location(&self) -> Option<ReferenceLocation> {
         self.location
+    }
+
+    pub fn with_location(mut self, location: Option<ReferenceLocation>) -> Self {
+        self.location = location;
+        self
     }
 }
 
@@ -255,6 +296,12 @@ impl Default for ScoringConfig {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(
+    feature = "wire",
+    derive(serde::Serialize, ts_rs::TS),
+    serde(rename_all = "camelCase"),
+    ts(export, rename = "PatternComponentScores")
+)]
 pub struct ComponentScores {
     pub body: f32,
     pub tail: f32,

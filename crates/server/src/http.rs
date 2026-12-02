@@ -35,6 +35,7 @@ pub struct AppState {
     pub hub: HubHandle,
     pub screener: Arc<Screener>,
     pub backtest: Arc<crate::backtest_run::BacktestService>,
+    pub pattern: Arc<crate::pattern_run::PatternService>,
     pub assist: Arc<crate::script_assist::AssistSlot>,
     pub link: Link,
     pub keys: Arc<crate::kiwoom::keys::KeyRing>,
@@ -83,6 +84,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(crate::setup_bundle::routes(state.clone()))
         .merge(crate::screener::routes())
         .merge(crate::backtest_run::routes())
+        .merge(crate::pattern_run::routes())
         .merge(crate::script_assist::routes())
         .merge(crate::investors::routes())
         .merge(crate::intraday_feed::routes())
