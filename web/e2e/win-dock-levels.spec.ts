@@ -123,7 +123,7 @@ test("작업 영역 아래 가장자리 5px 안은 화면 전체 아래다", asy
 });
 
 test("바깥 단계가 들어가지 않는 자리는 경고 미리 보기로 거절하고 배치를 바꾸지 않는다", async ({ page, scenario }) => {
-  await page.setViewportSize({ width: 1300, height: 900 });
+  await page.setViewportSize({ width: 900, height: 900 });
   leftSplitRightTabs(scenario, ORDER);
   await open(page);
   const before = saved(scenario);
