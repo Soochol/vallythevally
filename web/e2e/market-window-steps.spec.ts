@@ -196,11 +196,19 @@ test("차트 창 머리는 W1에서 날짜 칩과 설정을 ⋯ 하나로 접고
   expect(toolsBox.y).toBeGreaterThanOrEqual(headBox.y + headBox.height - 1);
   expect(toolsBox.x).toBeGreaterThanOrEqual(headBox.x - 1);
   await info.attach("chart-head-open", { body: await page.screenshot(), contentType: "image/png" });
+  const before = (await frame(page, "cell-0").boundingBox())!;
+  await page.mouse.move(toolsBox.x + 2, toolsBox.y + 2);
+  await page.mouse.down();
+  await page.mouse.move(toolsBox.x + 82, toolsBox.y + 82, { steps: 5 });
+  await page.mouse.up();
+  expect(await frame(page, "cell-0").boundingBox()).toEqual(before);
   await settings.click();
   await expect(settings).toHaveAttribute("aria-pressed", "true");
   await expect(tools).toBeVisible();
+  await settings.focus();
   await page.keyboard.press("Escape");
   await expect(tools).toBeHidden();
+  await expect(more).toBeFocused();
 
   await more.click();
   await expect(tools).toBeVisible();
@@ -210,6 +218,22 @@ test("차트 창 머리는 W1에서 날짜 칩과 설정을 ⋯ 하나로 접고
   await resize(page, "cell-0", { w: 420 });
   await expect(more).toBeHidden();
   await expect(tools).toBeVisible();
+});
+
+test("접힌 분봉 차트 머리에서도 과거 날짜 단축키가 달력을 연다", async ({ page, scenario }) => {
+  seed(scenario, SPREAD);
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  scenario.documents.saveLayout({ ...layout, windows: layout.windows.map((window) => (window.kind === "chart" ? { ...window, period: "5m" } : window)), revision: layout.revision + 1 });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  const head = frame(page, "cell-0").locator(".window-head");
+  await resize(page, "cell-0", { w: 340 });
+  await expect(head.getByTestId("chart-head-more")).toBeVisible();
+  await expect(head.getByTestId("chart-head-tools")).toBeHidden();
+  await cell(page).click();
+  await page.keyboard.press("Alt+Shift+KeyG");
+  await expect(page.getByRole("dialog", { name: "과거 날짜 선택", exact: true })).toBeVisible();
+  await expect(head.getByTestId("chart-head-more")).toHaveAttribute("aria-expanded", "true");
 });
 
 test("도킹 탭 줄도 차트 묶음이 W1보다 좁으면 날짜 칩과 설정을 ⋯로 접는다", async ({ page, scenario }) => {
