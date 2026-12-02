@@ -1,6 +1,7 @@
 import type { Locator } from "@playwright/test";
 import { expect, fixedWait, test, type Scenario } from "./harness";
 import { expectInputsReadable, expectNoHorizontalScroll, expectTouchTargets, PHONE, PHONE_LANDSCAPE } from "./phone";
+import { PATTERN_AXES } from "../src/features/journal-page/journalPatternConditions";
 
 interface HistoryDayFixture {
   readonly day: string;
@@ -902,6 +903,8 @@ function seedEntryContexts(scenario: Scenario, entries: readonly EntryFixture[])
   );
 }
 
+const PATTERN_AXIS_COUNT = PATTERN_AXES.length;
+
 const contextRequests = (scenario: Scenario) => scenario.requests.filter((r) => new URL(r.url()).pathname === "/api/trading/executions/context").length;
 
 test("내 매매패턴 분석은 화면에 들어올 때 진입 자리를 받아 축 카드를 그리고, 구간 줄로 위쪽 목록까지 거른다", async ({ page, scenario }) => {
@@ -1052,13 +1055,15 @@ for (const [name, device] of [["390×844", PHONE], ["844×390 가로", PHONE_LAN
       };
       await page.goto("/journal");
       await page.getByTestId("journal-pattern-section").scrollIntoViewIfNeeded();
-      await expectPhoneRulesAt(page.getByTestId("journal-pattern-axis-market").getByRole("button").first());
+      const axisCards = page.locator("[data-testid^='journal-pattern-axis-']");
+      await expect(axisCards).toHaveCount(PATTERN_AXIS_COUNT);
+      for (let k = 0; k < PATTERN_AXIS_COUNT; k += 1) await expectPhoneRulesAt(axisCards.nth(k).getByRole("button").first());
       await expectPhoneRulesAt(page.getByTestId("journal-pattern-cross-rows"));
       await expectPhoneRulesAt(page.getByTestId("journal-pattern-cross-0-0"));
       await page.getByTestId("journal-trade-row-000660").click();
-      const entryTag = page.getByTestId("journal-entry-card").locator("[data-testid^='journal-entry-tag-']").first();
-      await expect(entryTag).toBeVisible();
-      await expectPhoneRulesAt(entryTag);
+      const entryAxes = page.locator("[data-testid^='journal-entry-axis-']");
+      await expect(entryAxes).toHaveCount(PATTERN_AXIS_COUNT);
+      for (let k = 0; k < PATTERN_AXIS_COUNT; k += 1) await expectPhoneRulesAt(entryAxes.nth(k));
       await expectPhoneRulesAt(page.getByTestId("journal-entry-book"));
     });
   });
