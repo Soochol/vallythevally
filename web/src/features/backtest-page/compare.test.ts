@@ -3,7 +3,7 @@ import type { BacktestMetrics } from "../../api/generated/BacktestMetrics";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import { alignEquity, metricRows } from "./compare";
 
-const METRICS: BacktestMetrics = { startEquity: 1_000, endEquity: 1_200, totalReturn: 0.2, cagr: 0.1, maxDrawdown: 0.2, sharpe: 1, sortino: 1.5, trades: 100, openTrades: 0, winRate: 0.5, payoffRatio: 1.2, profitFactor: 1.3, averageBarsHeld: 5 };
+const METRICS: BacktestMetrics = { startEquity: 1_000, endEquity: 1_200, totalReturn: 0.2, cagr: 0.1, maxDrawdown: 0.2, sharpe: 1, sortino: 1.5, trades: 100, openTrades: 0, winRate: 0.5, payoffRatio: 1.2, profitFactor: 1.3, averageBarsHeld: 5, calmar: 0.5, volatility: 0.2, exposure: 0.6, turnover: 4, positions: 90, positionWinRate: 0.45, expectancy: 2, averageReturn: 0.01, sqn: 1.1, averageWin: 10, averageLoss: 6, bestTrade: 0.3, worstTrade: -0.1, maxConsecutiveLosses: 4, longestDrawdownBars: 30, recoveryBars: 12, monthlyWinRate: 0.6 };
 
 function result(points: Array<[string, number]>, metrics: Partial<BacktestMetrics> = {}): BacktestResult {
   return { generation: 1, name: "", period: "1D", firstDay: null, lastDay: null, stocks: 1, survivorsOnly: false, delisted: 0, badges: [], params: [], metrics: { ...METRICS, ...metrics }, equity: points.map(([date, equity]) => ({ date, equity, drawdown: 0 })), ghost: [], monthly: [], trades: [], tradeCount: 0, elapsedMs: 0 };
@@ -16,7 +16,7 @@ test("두 수익곡선은 날짜를 합친 축에 시작 = 100으로 맞추고 �
 });
 
 test("지표 차이 표는 A·B 값과 B − A를 보이고 MDD는 작을수록, 거래 수는 판정 없이 보인다", () => {
-  const rows = metricRows(METRICS, { ...METRICS, totalReturn: 0.25, cagr: 0.08, maxDrawdown: 0.15, sharpe: 1.25, sortino: null, winRate: 0.5, trades: 1_340 });
+  const rows = metricRows(METRICS, { ...METRICS, totalReturn: 0.25, cagr: 0.08, maxDrawdown: 0.15, sharpe: 1.25, sortino: null, winRate: 0.5, positions: 1_340 });
   const by = Object.fromEntries(rows.map((row) => [row.key, row]));
   expect(by.total).toEqual({ key: "total", label: "총수익률", a: "20.0%", b: "25.0%", diff: "+5.0%p", verdict: "better" });
   expect(by.cagr).toMatchObject({ a: "10.0%", b: "8.0%", diff: "−2.0%p", verdict: "worse" });
@@ -24,6 +24,7 @@ test("지표 차이 표는 A·B 값과 B − A를 보이고 MDD는 작을수록,
   expect(by.sharpe).toMatchObject({ a: "1.00", b: "1.25", diff: "+0.25", verdict: "better" });
   expect(by.sortino).toMatchObject({ a: "1.50", b: "—", diff: "—", verdict: null });
   expect(by.win).toMatchObject({ diff: "±0.0%p", verdict: null });
-  expect(by.trades).toMatchObject({ a: "100", b: "1,340", diff: "+1,240", verdict: null });
-  expect(rows.map((row) => row.label)).toEqual(["총수익률", "CAGR", "MDD", "샤프", "소르티노", "승률", "손익비", "수익 팩터", "거래 수"]);
+  expect(by.trades).toMatchObject({ a: "90", b: "1,340", diff: "+1,250", verdict: null });
+  expect(by.expectancy).toMatchObject({ a: "2원", b: "2원", diff: "±0원", verdict: null });
+  expect(rows.map((row) => row.label)).toEqual(["총수익률", "CAGR", "MDD", "샤프", "소르티노", "Calmar", "연 변동성", "승률", "손익비", "수익 팩터", "기대값", "거래 수"]);
 });

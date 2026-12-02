@@ -1,4 +1,4 @@
-import { memo, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import { formatPrice } from "../../lib/format";
@@ -8,6 +8,7 @@ import { buyableName, POLICY_LABEL } from "./funds";
 import { ALL_SELLING_TEXT, costTitle, type ProfitUnit, profitDisplay, remainingToSell, sellableFill } from "./holdingSummary";
 
 interface Props {
+  readonly id: string;
   readonly account: string | null;
   readonly holding: TradingHolding | null;
   readonly orderable: TradingOrderable | null;
@@ -18,23 +19,33 @@ interface Props {
   readonly onFill: (input: string) => void;
 }
 
-export const HoldingSummary = memo(function HoldingSummary({ account, holding, orderable, buyableProblem, sellOrdered, unit, onUnit, onFill }: Props) {
+export const HoldingSummary = memo(function HoldingSummary({ id, account, holding, orderable, buyableProblem, sellOrdered, unit, onUnit, onFill }: Props) {
   const fill = sellableFill(holding, sellOrdered);
   const allSelling = holding !== null && sellOrdered > 0 && fill === null;
   const [funds, setFunds] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const summary = root.current;
+    if (!funds || !summary) return;
+    const observer = new ResizeObserver(() => {
+      if (summary.getClientRects().length === 0) setFunds(false);
+    });
+    observer.observe(summary);
+    return () => observer.disconnect();
+  }, [funds]);
   const policy = orderable?.policy ?? null;
   const tone = holding === null ? undefined : holding.evaluationProfit > 0 ? "up" : holding.evaluationProfit < 0 ? "down" : undefined;
   const profit = profitDisplay(holding, unit);
   return (
-    <div className="od-summary" data-testid="order-summary">
+    <div ref={root} id={id} className="od-summary" data-testid="order-summary">
       <div className="od-summary-holding">
-        <button type="button" className="od-kv" data-testid="summary-quantity" disabled={fill === null} title={allSelling ? ALL_SELLING_TEXT : costTitle(holding)} onClick={() => fill && onFill(fill)}>
+        <button type="button" className="od-kv od-held" data-testid="summary-quantity" disabled={fill === null} title={allSelling ? ALL_SELLING_TEXT : costTitle(holding)} onClick={() => fill && onFill(fill)}>
           <span className="od-kv-label">보유</span>
           <b>{holding === null ? "-" : formatQuantity(holding.quantity)}</b>
           {holding !== null && sellOrdered > 0 && <i className="od-remaining" data-testid="summary-remaining">남은 {formatQuantity(Math.max(0, remainingToSell(holding, sellOrdered)))}</i>}
         </button>
-        <div className="od-kv" data-testid="summary-average">
+        <div className="od-kv od-average" data-testid="summary-average">
           <span className="od-kv-label">평단</span>
           <b title={holding === null ? undefined : formatPrice(holding.averagePrice, false)}>{holding === null ? "-" : formatPrice(holding.averagePrice, false)}</b>
         </div>

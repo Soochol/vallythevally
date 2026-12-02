@@ -38,14 +38,15 @@ async function dragBy(page: Page, from: { x: number; y: number }, by: { x: numbe
   await page.mouse.up();
 }
 
-test("등락률을 끈 캔버스에서 호가주문과 10호가 창을 옮겨도 줄어든 폭이 그대로다", async ({ page, scenario }) => {
+test("등락률을 끈 캔버스에서 호가주문과 10호가 창을 옮겨도 폭이 그대로다", async ({ page, scenario }) => {
   await openCanvas(page, scenario);
   const order = frame(page, "order");
   const book = frame(page, "book");
   await page.getByTestId("order-settings-button").click();
   await page.getByRole("checkbox", { name: "등락률 표시" }).uncheck();
   await page.keyboard.press("Escape");
-  await expect.poll(async () => (await boxOf(order)).width).toBeCloseTo(372, 0);
+  await expect.poll(async () => (await boxOf(book)).width).toBeLessThan(280);
+  await expect.poll(async () => (await boxOf(order)).width).toBeCloseTo(280, 0);
   const [orderBefore, bookBefore] = [await boxOf(order), await boxOf(book)];
   expect(bookBefore.width).toBeLessThan(280);
   const expectWidths = async () => {

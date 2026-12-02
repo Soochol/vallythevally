@@ -47,7 +47,7 @@
 :is(.bk, .od):is([data-ladder-density=micro], [data-ladder-density=ultra]) :is(.mw-lr, .mw-card-row, .mw-slot) { line-height:1; }
 :is(.bk, .od):is([data-ladder-density=micro], [data-ladder-density=ultra]) .mw-px { padding:0 var(--size-2); }
 :is(.bk, .od):is([data-ladder-density=micro], [data-ladder-density=ultra]) .mw-px-tag { height:var(--size-12); }
-:is(.bk, .od):is([data-ladder-density=micro], [data-ladder-density=ultra]) .mw-qty-value { padding:0 var(--size-4); }
+:is(.bk, .od):where([data-ladder-density=micro], [data-ladder-density=ultra]) .mw-qty-value { padding:0 var(--size-4); }
 :is(.bk, .od):is([data-ladder-density=micro], [data-ladder-density=ultra]) .mw-qty[data-side=ask] .mw-qty-change { padding-left:var(--size-4); }
 :is(.bk, .od):is([data-ladder-density=micro], [data-ladder-density=ultra]) .mw-qty[data-side=bid] .mw-qty-change { padding-right:var(--size-4); }
 
@@ -92,7 +92,6 @@
   .mw-card-row > span[data-short] > i { display:none; }
   .mw-card-row > span[data-short]::before { content:attr(data-short); }
 }
-@container (width < 58px) { .od-ladder .mw-card { display:none; } }
 .mw-card-dots { display:flex; align-items:center; justify-content:center; gap:var(--size-2); margin-top:auto; min-height:0; cursor:pointer; transition:background-color var(--dur-fast) var(--ease); }
 .mw-card-dots:hover { background:var(--hover); }
 .mw-card-dots button { display:inline-flex; align-items:center; justify-content:center; width:var(--size-14); height:var(--mw-dot-h, var(--size-20)); padding:0; border-radius:var(--r-s); cursor:pointer; }
@@ -128,9 +127,9 @@ button.mw-card-row:focus-visible { outline:var(--size-1) solid var(--accent); ou
   .od-ladder .mw-strength-name[data-short]::before { content:attr(data-short); }
   .od-ladder .mw-trade-price { margin-left:var(--size-2); }
 }
-@container (width < 76px) {
+@container (width < 80px) {
   .od-ladder .mw-strength-name { display:none; }
-  .od-ladder .mw-tbox > .mw-strength { grid-template-columns:minmax(0, 1fr); }
+  .od-ladder .mw-tbox > .mw-strength { grid-template-columns:minmax(0, 1fr); padding:var(--size-1) var(--size-2) 0; }
 }
 @container (width < 72px) {
   .od-ladder .mw-trade-price { display:none; }

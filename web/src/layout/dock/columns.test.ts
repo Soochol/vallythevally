@@ -15,8 +15,7 @@ const dockOf = (root: DockNode): DockPlacement => ({ root, floats: [] });
 const widths = (dock: DockPlacement, rateHidden = false) => Object.fromEntries(layoutDock(drawDock(dock, { area: AREA, gap: GAP, windows: refs(rateHidden) }).dock.root, AREA, GAP).groups.map(({ group: { id }, rect }) => [id, rect.w]));
 const shift = (dock: DockPlacement, show: boolean): DockPlacement =>
   shiftColumns(dock, {
-    targets: new Set([windowId("order"), windowId("book")]),
-    change: show ? 48 : -48,
+    changeFor: (tabs) => (tabs.some((tab) => tab === "order" || tab === "book") ? (show ? 48 : -48) : 0),
     before: { area: AREA, gap: GAP, windows: refs(show) },
     after: { area: AREA, gap: GAP, windows: refs(!show) },
   });

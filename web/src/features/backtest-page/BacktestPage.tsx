@@ -13,7 +13,7 @@ import { readDraft, writeDraft } from "./draft";
 import { SpeechPanel } from "./SpeechPanel";
 import { StrategyDrawer } from "./StrategyDrawer";
 import { SweepPanel } from "./SweepPanel";
-import { alignEquity, metricRows, type Pinned } from "./compare";
+import { alignEquity, kpis, metricRows, type Pinned } from "./compare";
 import { nameOf } from "./drawer";
 import { useBacktestRun } from "./useBacktestRun";
 import { MinutePanel } from "./minute/MinutePanel";
@@ -24,8 +24,6 @@ import { BADGE_LABEL, checksOf, illusionGap, isModeToggle, PARAMS_IN_STRIP, WIDE
 import "./backtestPage.css";
 
 const percent = (value: number | null | undefined, digits = 1) => (value === null || value === undefined || !Number.isFinite(value) ? "—" : `${(value * 100).toFixed(digits)}%`);
-const ratio = (value: number | null | undefined) => (value === null || value === undefined || !Number.isFinite(value) ? "—" : value.toFixed(2));
-const direction = (value: number | null | undefined) => (value === null || value === undefined || value === 0 ? undefined : value > 0 ? "up" : "down");
 
 const CATEGORY_LABEL: Record<BacktestDiagnostic["category"], string> = {
   blocked: "막힘",
@@ -285,17 +283,7 @@ function FormatButton({ service, source, onFormat }: { service: LanguageService 
 }
 
 function Kpis({ result }: { result: BacktestResult }) {
-  const m = result.metrics;
-  const items: Array<{ key: string; label: string; text: string; value: number | null; dir?: "up" | "down" }> = [
-    { key: "total", label: "총수익률", text: percent(m.totalReturn), value: m.totalReturn, dir: direction(m.totalReturn) },
-    { key: "cagr", label: "CAGR", text: percent(m.cagr), value: m.cagr, dir: direction(m.cagr) },
-    { key: "mdd", label: "MDD", text: percent(-m.maxDrawdown), value: m.maxDrawdown, dir: m.maxDrawdown > 0 ? "down" : undefined },
-    { key: "sharpe", label: "샤프", text: ratio(m.sharpe), value: m.sharpe },
-    { key: "sortino", label: "소르티노", text: ratio(m.sortino), value: m.sortino },
-    { key: "pf", label: "수익 팩터", text: ratio(m.profitFactor), value: m.profitFactor },
-    { key: "win", label: "승률", text: percent(m.winRate, 0), value: m.winRate },
-    { key: "trades", label: "거래 수", text: m.trades.toLocaleString("ko-KR"), value: m.trades },
-  ];
+  const items = kpis(result.metrics);
   return (
     <dl className="bt-kpis">
       {items.map((item) => (
@@ -627,9 +615,14 @@ export function BacktestPage() {
                 {result && (
                   <div className="bt-pin-row" data-stale={stale ? "" : undefined}>
                     <Kpis result={result} />
-                    <button type="button" className="bt-tool" disabled={!pinnable} onClick={() => setPinned({ name: nameOf(source), result })} title="지금 결과를 A로 고정하고 이후 편집과 비교">
-                      A로 고정
-                    </button>
+                    <div className="bt-pin-actions">
+                      <button type="button" className="bt-tool" aria-controls="bt-result-panel-analysis" onClick={() => setResultTab("analysis")}>
+                        지표 더 보기
+                      </button>
+                      <button type="button" className="bt-tool" disabled={!pinnable} onClick={() => setPinned({ name: nameOf(source), result })} title="지금 결과를 A로 고정하고 이후 편집과 비교">
+                        A로 고정
+                      </button>
+                    </div>
                   </div>
                 )}
                 <ParamStrip located={run.located} current={current} onSet={(id, value) => run.located && edit(setParamValue(run.located, id, value))} />

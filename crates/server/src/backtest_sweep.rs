@@ -54,7 +54,7 @@ pub struct SweepAxis {
 #[ts(export)]
 pub enum SweepEvent {
     Started { x: SweepAxis, y: Option<SweepAxis>, cells: u32, generation: u32 },
-    Cell { x: u32, y: u32, metrics: Option<BacktestMetrics>, error: Option<String> },
+    Cell { x: u32, y: u32, metrics: Option<Box<BacktestMetrics>>, error: Option<String> },
     Done { cells: u32, elapsed_ms: u32 },
     Stopped { reason: String, cells: u32 },
 }
@@ -262,7 +262,7 @@ pub async fn drive(service: Arc<BacktestService>, edition: Arc<Edition>, program
         };
         for (cell, outcome) in batch.iter().zip(outcomes) {
             let (metrics, error) = match outcome {
-                Ok(metrics) => (Some(metrics), None),
+                Ok(metrics) => (Some(Box::new(metrics)), None),
                 Err(why) => (None, Some(why)),
             };
             done += 1;

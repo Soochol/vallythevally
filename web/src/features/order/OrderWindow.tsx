@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Venue } from "../../api/generated/Venue";
 import { useSymbolInfo } from "../../api/queries";
@@ -27,6 +27,7 @@ import { AccountBand, type AccountPanelKind } from "./AccountBand";
 import { DragGhost } from "./DragGhost";
 import { HighValueConfirm } from "./HighValueConfirm";
 import { atLivePrice, averageRowPrice, holdingOf, type ProfitUnit, remainingToSell, sellOrderQuantity, toggledUnit } from "./holdingSummary";
+import { ChevronIcon } from "../icons";
 import { HoldingSummary } from "./HoldingSummary";
 import { FALLBACK_NOTICE, type OrderAccountChoice } from "./orderAccount";
 import { orderEntryKey } from "./orderEntries";
@@ -95,6 +96,15 @@ const OrderFooter = memo(function OrderFooter({ ask, bid, afterHours, descriptio
   );
 });
 
+function SummaryToggle({ summaryId, open, onToggle }: { summaryId: string; open: boolean; onToggle: (open: boolean) => void }) {
+  const label = open ? "보유 요약 접기" : "보유 요약 펼치기";
+  return (
+    <button type="button" className="od-summary-toggle" aria-controls={summaryId} aria-expanded={open} aria-label={label} title={label} data-testid="order-summary-toggle" onClick={() => onToggle(!open)}>
+      <ChevronIcon size={14} />
+    </button>
+  );
+}
+
 function OrderBody({
   id,
   code,
@@ -105,6 +115,8 @@ function OrderBody({
   writes,
   accountPanel,
   onAccountPanelChange,
+  summaryOpen,
+  onSummaryOpenChange,
 }: {
   id: WindowId;
   code: SymbolCode;
@@ -115,6 +127,8 @@ function OrderBody({
   writes: OrderWrites;
   accountPanel: AccountPanelKind | null;
   onAccountPanelChange: (next: AccountPanelKind | null) => void;
+  summaryOpen: boolean;
+  onSummaryOpenChange: (open: boolean) => void;
 }) {
   const windowVisible = useWindowVisible();
   const mock = useMockEnvironment();
@@ -244,9 +258,15 @@ function OrderBody({
     [commands.cancelOne, commands.cancelGroups],
   );
   const hasHolding = holding !== null;
-  const settingsPopover = useMemo(
-    () => <OrderSettingsPopover settings={settings} venue={orderVenue} mock={mock} nxtNotTraded={nxtNotTraded} holding={hasHolding} onChange={setSettings} />,
-    [settings, orderVenue, mock, nxtNotTraded, hasHolding, setSettings],
+  const summaryId = useId();
+  const bandTrailing = useMemo(
+    () => (
+      <>
+        <SummaryToggle summaryId={summaryId} open={summaryOpen} onToggle={onSummaryOpenChange} />
+        <OrderSettingsPopover settings={settings} venue={orderVenue} mock={mock} nxtNotTraded={nxtNotTraded} holding={hasHolding} onChange={setSettings} />
+      </>
+    ),
+    [summaryId, summaryOpen, onSummaryOpenChange, settings, orderVenue, mock, nxtNotTraded, hasHolding, setSettings],
   );
   const sellOrdered = sellOrderQuantity(data.groups, data.pending, code, data.openOrdersListedAt);
   const sellableRemaining = holding === null ? null : Math.max(0, remainingToSell(holding, sellOrdered));
@@ -262,7 +282,7 @@ function OrderBody({
   );
 
   return (
-    <div className="od" data-testid="order-window" data-symbol={code} data-venue={orderVenue} data-quote-venue={market.venue} data-writable={canOrder ? "" : undefined} data-replay-locked={replayLocked ? "" : undefined} data-rate-hidden={settings.rate ? undefined : ""} data-ladder-density={resolvedLadderDensity} data-replay={replay.kind === "live" ? undefined : replay.kind}>
+    <div className="od" data-testid="order-window" data-symbol={code} data-venue={orderVenue} data-quote-venue={market.venue} data-writable={canOrder ? "" : undefined} data-replay-locked={replayLocked ? "" : undefined} data-rate-hidden={settings.rate ? undefined : ""} data-ladder-density={resolvedLadderDensity} data-replay={replay.kind === "live" ? undefined : replay.kind} data-summary-open={summaryOpen ? "" : undefined}>
       {access.reason && (
         <div className="od-gate" role="status" data-testid="order-gate">
           <span>{access.reason}</span>
@@ -287,9 +307,9 @@ function OrderBody({
         onCancel={commands.cancelOne}
         panel={accountPanel}
         onPanelChange={onAccountPanelChange}
-        trailing={settingsPopover}
+        trailing={bandTrailing}
       />
-      <HoldingSummary account={accountRef} holding={holding} orderable={data.orderable} buyableProblem={data.buyableProblem} sellOrdered={sellOrdered} unit={profitUnit} onUnit={toggleProfitUnit} onFill={changeInput} />
+      <HoldingSummary id={summaryId} account={accountRef} holding={holding} orderable={data.orderable} buyableProblem={data.buyableProblem} sellOrdered={sellOrdered} unit={profitUnit} onUnit={toggleProfitUnit} onFill={changeInput} />
       <QuantityRow
         input={input}
         mode={settings.presetMode}
@@ -356,6 +376,7 @@ function OrderStockWindow({ id, code, infoPager }: { id: WindowId; code: SymbolC
     symbolName,
   );
   const [accountPanel, setAccountPanel] = useState<AccountPanelKind | null>(null);
+  const [summaryOpen, setSummaryOpen] = useState(false);
   return (
     <OrderBody
       key={code}
@@ -368,6 +389,8 @@ function OrderStockWindow({ id, code, infoPager }: { id: WindowId; code: SymbolC
       writes={writes}
       accountPanel={accountPanel}
       onAccountPanelChange={setAccountPanel}
+      summaryOpen={summaryOpen}
+      onSummaryOpenChange={setSummaryOpen}
     />
   );
 }

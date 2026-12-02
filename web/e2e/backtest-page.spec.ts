@@ -81,7 +81,7 @@ function answer(source: string): BacktestResponse {
       { kind: "range", series: "program_net", message: "`program_net`는 수집을 시작한 2025-06-02부터 있어 실행 범위를 그날부터로 줄였습니다." },
     ],
     params: params.map((p) => p.value),
-    metrics: { startEquity: 1e8, endEquity: 1e8 * (1 + total), totalReturn: total, cagr: total / 2, maxDrawdown: 0.12, sharpe: 1.1, sortino: 1.4, trades: 321, openTrades: 3, winRate: 0.48, payoffRatio: 1.7, profitFactor: 1.3, averageBarsHeld: 9.5 },
+    metrics: { startEquity: 1e8, endEquity: 1e8 * (1 + total), totalReturn: total, cagr: total / 2, maxDrawdown: 0.12, sharpe: 1.1, sortino: 1.4, trades: 321, openTrades: 3, winRate: 0.48, payoffRatio: 1.7, profitFactor: 1.3, averageBarsHeld: 9.5, calmar: total / 2 / 0.12, volatility: 0.21, exposure: 0.63, turnover: 5.5, positions: 300, positionWinRate: 0.44, expectancy: 12_345, averageReturn: 0.008, sqn: 1.8, averageWin: 410_000, averageLoss: 230_000, bestTrade: 0.42, worstTrade: -0.15, maxConsecutiveLosses: 6, longestDrawdownBars: 48, recoveryBars: 21, monthlyWinRate: 0.57 },
     equity,
     ghost: equity.map((p, i) => ({ date: p.date, equity: p.equity * (1 + 0.0005 * i), drawdown: 0 })),
     monthly: Array.from({ length: 14 }, (_, i) => ({ year: 2025 + Math.floor(i / 12), month: (i % 12) + 1, value: Math.round(Math.sin(i + total * 10) * 600) / 10_000 })),
@@ -204,7 +204,7 @@ test("작업대는 KPI·파라미터 띠를 결과 탭 위에 붙박이로 두�
   await expect(kpi(page, "total")).toBeVisible();
   await expect(slider).toBeVisible();
   await resultTab(page, "분석").click();
-  await expect(page.getByRole("region", { name: "지표 전체" }).locator('[data-metric="sharpe"]')).toHaveText("샤프(무위험 0%)1.10");
+  await expect(page.getByRole("region", { name: "지표 전체" })).toBeVisible();
   const split = page.getByRole("separator", { name: "코드와 결과 경계" });
   await expect(split).toHaveAttribute("aria-valuenow", "44");
   await split.focus();
@@ -264,6 +264,27 @@ test("좁은 화면에서는 KPI 띠를 둔 채 코드와 결과를 전환한다
   await page.keyboard.press("Control+Backslash");
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(page.getByRole("group", { name: "화면 모드" }).getByRole("button", { name: "작성" })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("KPI 띠는 승률·거래 수를 포지션 기준으로 보이고, 지표 더 보기는 수익·위험·포지션·체결·운용으로 묶은 지표 전체를 연다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  await page.goto("/backtest");
+  await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
+  await expect(page.locator("[data-kpi] dt")).toHaveText(["총수익률", "CAGR", "MDD", "샤프 · 무위험 0%", "Calmar", "수익 팩터", "승률", "거래 수"]);
+  await expect(kpi(page, "win").locator("dd")).toHaveText("44%");
+  await expect(kpi(page, "trades").locator("dd")).toHaveText("300");
+  await page.getByRole("button", { name: "지표 더 보기" }).click();
+  await expect(resultTab(page, "분석")).toHaveAttribute("aria-selected", "true");
+  const sheet = page.getByRole("region", { name: "지표 전체" });
+  await expect(sheet.locator("[data-group] h3")).toHaveText(["수익", "위험 · 무위험 수익률 0%", "거래 · 포지션 기준", "체결 기준", "운용"]);
+  const risk = sheet.getByRole("region", { name: "위험 · 무위험 수익률 0%" });
+  await expect(risk.locator('[data-metric="sharpe"]')).toHaveText("샤프1.10");
+  await expect(risk.locator('[data-metric="recovery"]')).toHaveText("MDD 회복 기간21봉");
+  await expect(sheet.getByRole("region", { name: "거래 · 포지션 기준" }).locator('[data-metric="expectancy"]')).toHaveText("기대값12,345원");
+  const fills = sheet.getByRole("region", { name: "체결 기준" });
+  await expect(fills.locator('[data-metric="fills"]')).toHaveText("체결 수321");
+  await expect(fills.locator('[data-metric="fillWin"]')).toHaveText("체결 승률48.0%");
+  await expect(sheet.getByRole("region", { name: "운용" }).locator('[data-metric="turnover"]')).toHaveText("회전율(연)5.5회");
 });
 
 test("읽은 대로 요약이 코드 문장을 따라 바뀐다", async ({ page, scenario }) => {
@@ -651,7 +672,7 @@ function sweepReply(lines: unknown[]): { body: Uint8Array; headers: Record<strin
   return { body: new TextEncoder().encode(lines.map((line) => JSON.stringify(line)).join("\n") + "\n"), headers: { "content-type": "application/x-ndjson" } };
 }
 
-const sweepMetrics = (cagr: number) => ({ startEquity: 1e8, endEquity: 1e8 * (1 + cagr), totalReturn: cagr * 2, cagr, maxDrawdown: 0.2 - cagr / 2, sharpe: cagr * 10, sortino: null, trades: 10, openTrades: 0, winRate: 0.5, payoffRatio: 1, profitFactor: 1.2, averageBarsHeld: 4 });
+const sweepMetrics = (cagr: number) => ({ startEquity: 1e8, endEquity: 1e8 * (1 + cagr), totalReturn: cagr * 2, cagr, maxDrawdown: 0.2 - cagr / 2, sharpe: cagr * 10, sortino: null, trades: 10, openTrades: 0, winRate: 0.5, payoffRatio: 1, profitFactor: 1.2, averageBarsHeld: 4, calmar: null, volatility: null, exposure: null, turnover: null, positions: 10, positionWinRate: 0.5, expectancy: null, averageReturn: null, sqn: null, averageWin: null, averageLoss: null, bestTrade: null, worstTrade: null, maxConsecutiveLosses: 0, longestDrawdownBars: 0, recoveryBars: null, monthlyWinRate: null });
 const sweepGrid = (page: Page) => page.getByRole("region", { name: "감도 지도" });
 
 test("감도 지도는 두 param 축의 칸을 흘려 받아 칠하고 고원·봉우리를 말하며, 칸을 누르면 코드의 두 param 값이 바뀐다", async ({ page, scenario }) => {

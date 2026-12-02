@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { BacktestMetrics } from "../../api/generated/BacktestMetrics";
 import { emptyGrid, metricText, shades, verdict, type Grid } from "./sensitivity";
 
-const base: BacktestMetrics = { startEquity: 1, endEquity: 1, totalReturn: 0, cagr: 0, maxDrawdown: 0.1, sharpe: 0, sortino: null, trades: 1, openTrades: 0, winRate: null, payoffRatio: null, profitFactor: null, averageBarsHeld: null };
+const base: BacktestMetrics = { startEquity: 1, endEquity: 1, totalReturn: 0, cagr: 0, maxDrawdown: 0.1, sharpe: 0, sortino: null, trades: 1, openTrades: 0, winRate: null, payoffRatio: null, profitFactor: null, averageBarsHeld: null, calmar: null, volatility: null, exposure: null, turnover: null, positions: 1, positionWinRate: null, expectancy: null, averageReturn: null, sqn: null, averageWin: null, averageLoss: null, bestTrade: null, worstTrade: null, maxConsecutiveLosses: 0, longestDrawdownBars: 0, recoveryBars: null, monthlyWinRate: null };
 const at = (cagr: number): BacktestMetrics => ({ ...base, cagr });
 const X = { id: 0, label: "빠른 선", values: [3, 5, 7] };
 const Y = { id: 1, label: "손절", values: [4, 8, 12] };

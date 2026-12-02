@@ -241,7 +241,7 @@ test("비율만 눌린 동안 탭 메뉴로 탭 순서를 바꾸면 저장 비�
   seed(scenario, [CHART, WATCH, ORDER], row(0.6, group("g1", ["cell-0", "watchlist"]), group("g2", ["order"])));
   await open(page);
   const wideOrder = (await boxOf(groupHolding(page, "order"))).width;
-  await page.setViewportSize({ width: 1024, height: 900 });
+  await page.setViewportSize({ width: 780, height: 900 });
   await expect.poll(async () => (await boxOf(groupHolding(page, "order"))).width).toBe(WINDOW_KINDS.order.minSize.w);
 
   await tabOf(page, "cell-0").click({ button: "right" });

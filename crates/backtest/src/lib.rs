@@ -62,23 +62,24 @@ pub fn ghost_rules(rules: &Rules) -> Rules {
     Rules { costs: Costs::NONE, fills: Fills::NONE, ..rules.clone() }
 }
 
+fn report(simulation: Simulation, rules: &Rules) -> Report {
+    let drawdown = metrics::drawdown(&simulation.equity);
+    let monthly = metrics::monthly(&simulation.dates, &simulation.equity, rules.capital);
+    let metrics = metrics::metrics(&simulation, rules.capital, rules.periods_per_year(), &drawdown, &monthly);
+    Report { simulation, drawdown, metrics, monthly }
+}
+
 pub fn simulate_with_ghost<B: PriceBars>(rules: &Rules, calendar: &[Date], mut markets: Vec<Market<B>>, should_stop: &dyn Fn() -> bool) -> Result<(Report, Simulation), BacktestError> {
     input::validate_calendar(calendar).map_err(BacktestError::Input)?;
     markets.sort_by(|a, b| a.bars.code().cmp(b.bars.code()));
     let ghost = sim::simulate(&ghost_rules(rules), calendar, &markets, should_stop).ok_or(BacktestError::Stopped)?;
     let simulation = sim::simulate(rules, calendar, &markets, should_stop).ok_or(BacktestError::Stopped)?;
-    let drawdown = metrics::drawdown(&simulation.equity);
-    let metrics = metrics::metrics(&simulation, rules.capital, rules.periods_per_year());
-    let monthly = metrics::monthly(&simulation.dates, &simulation.equity, rules.capital);
-    Ok((Report { simulation, drawdown, metrics, monthly }, ghost))
+    Ok((report(simulation, rules), ghost))
 }
 
 pub fn simulate_markets<B: PriceBars>(rules: &Rules, calendar: &[Date], mut markets: Vec<Market<B>>, should_stop: &dyn Fn() -> bool) -> Result<Report, BacktestError> {
     input::validate_calendar(calendar).map_err(BacktestError::Input)?;
     markets.sort_by(|a, b| a.bars.code().cmp(b.bars.code()));
     let simulation = sim::simulate(rules, calendar, &markets, should_stop).ok_or(BacktestError::Stopped)?;
-    let drawdown = metrics::drawdown(&simulation.equity);
-    let metrics = metrics::metrics(&simulation, rules.capital, rules.periods_per_year());
-    let monthly = metrics::monthly(&simulation.dates, &simulation.equity, rules.capital);
-    Ok(Report { simulation, drawdown, metrics, monthly })
+    Ok(report(simulation, rules))
 }
