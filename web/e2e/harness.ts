@@ -184,6 +184,9 @@ export const test = base.extend<{ scenario: Scenario; clockStart: string | null 
     scenario.on(
       (url) => url.pathname === "/api/accumulate",
       () => {
+        if (scenario.publicMode.kind === "public") {
+          return { status: 404, body: { error: { code: "not_found", message: "공개 리스너에 없는 경로입니다", reason: null, retryAt: null, manualActionRequired: false } } };
+        }
         return {
           body: {
             settings: { paused: false, dailyLimitWon: 1_000_000, updatedAt: 1700000000 },
@@ -198,6 +201,9 @@ export const test = base.extend<{ scenario: Scenario; clockStart: string | null 
     scenario.on(
       (url) => url.pathname === "/api/accumulate/runs",
       () => {
+        if (scenario.publicMode.kind === "public") {
+          return { status: 404, body: { error: { code: "not_found", message: "공개 리스너에 없는 경로입니다", reason: null, retryAt: null, manualActionRequired: false } } };
+        }
         return { body: { runs: [], nextBeforeId: null } };
       },
     );

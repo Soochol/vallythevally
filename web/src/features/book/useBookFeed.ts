@@ -6,9 +6,6 @@ import type { SubErrorCode } from "../../api/generated/SubErrorCode";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Venue } from "../../api/generated/Venue";
 import { daySummaryQuery } from "../../api/userData";
-import { PUBLIC_BOOK_POLL_MS } from "../../public-mode/restFeeds";
-import { hasFeedHub } from "../../public-mode/feedHub";
-import { usePublicMode } from "../../public-mode/serverMode";
 import { useFrameFold } from "../../lib/useFrameFold";
 import { marketSocket } from "../../stores/realtime";
 import type { DayPrices } from "../market-window/PriceLadder";
@@ -59,7 +56,6 @@ export function useBookFeed(code: SymbolCode, venue: Venue, lastTrade: LastTrade
   const [live, fold] = useFrameFold<Live>(() => fresh(code, venue, resumeEpoch, true));
   const current = isCurrent(live, code, venue, resumeEpoch) ? live : fresh(code, venue, resumeEpoch, live.socketOpen);
   const lastShown = useRef<Shown | null>(null);
-  const publicMode = usePublicMode();
 
   useEffect(() => {
     if (!enabled) return;
@@ -86,7 +82,6 @@ export function useBookFeed(code: SymbolCode, venue: Venue, lastTrade: LastTrade
     staleTime: 0,
     gcTime: 0,
     retry: false,
-    refetchInterval: enabled && publicMode && !hasFeedHub() ? PUBLIC_BOOK_POLL_MS : false,
   });
   const summary = useQuery({ ...daySummaryQuery(code, venue), enabled });
   const open = summary.data?.open ?? null;
@@ -110,7 +105,7 @@ export function useBookFeed(code: SymbolCode, venue: Venue, lastTrade: LastTrade
     lastPrice: laterPrice(lastTrade, quoted),
     previousClose: summary.data?.previousClose ?? null,
     dayPrices,
-    connected: (current.socketOpen || publicMode) && current.linkLive,
+    connected: current.socketOpen && current.linkLive,
     rejected: current.rejected,
     snapshotFailed: snapshot.isError && current.book.phase === "empty",
     retry: () => { void snapshot.refetch(); },

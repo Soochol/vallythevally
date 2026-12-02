@@ -1,3 +1,4 @@
+import { kstIsoDate } from "../chart/time";
 import { serverNow, useServerClock } from "../stores/serverClock";
 import { isPublicMode } from "./serverMode";
 
@@ -10,13 +11,9 @@ export const microRangeDays = (): number => (isPublicMode() ? PUBLIC_MICRO_RANGE
 
 export const watchMicroChunk = (): number => (isPublicMode() ? PUBLIC_WATCH_MICRO_CHUNK : LOCAL_WATCH_MICRO_CHUNK);
 
-export const PUBLIC_HISTORY_DAYS = 366;
-
-const KST_OFFSET_MS = 9 * 3_600_000;
-const DAY_MS = 86_400_000;
+export const PUBLIC_HISTORY_DAYS = 365;
 
 export function earliestHistoryDay(nowMs: number = serverNow(useServerClock.getState().serverTimeOrigin)): string | null {
   if (!isPublicMode()) return null;
-  const day = Math.floor((nowMs + KST_OFFSET_MS) / DAY_MS) - PUBLIC_HISTORY_DAYS;
-  return new Date(day * DAY_MS).toISOString().slice(0, 10);
+  return kstIsoDate(Math.floor(nowMs / 1000) - PUBLIC_HISTORY_DAYS * 86_400);
 }

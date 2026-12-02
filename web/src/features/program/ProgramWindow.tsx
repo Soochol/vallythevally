@@ -8,8 +8,6 @@ import type { WindowId } from "../../layout/kinds";
 import { formatPrice } from "../../lib/format";
 import { useFrameFold } from "../../lib/useFrameFold";
 import { useMarketSourceRevision } from "../../stores/kiwoomLink";
-import { PUBLIC_PROGRAM_POLL_MS } from "../../public-mode/restFeeds";
-import { usePublicMode } from "../../public-mode/serverMode";
 import { marketSocket } from "../../stores/realtime";
 import { serverNow, useServerClock } from "../../stores/serverClock";
 import { resolveReplayPreviousClose } from "../book-replay/replay";
@@ -48,7 +46,6 @@ function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number,
   const [rejected, setRejected] = useState<SubErrorCode | null>(null);
   const [linkLive, setLinkLive] = useState(true);
   const [socketOpen, setSocketOpen] = useState(true);
-  const publicMode = usePublicMode();
   const resetKey = useRef(`${code}:${today}:${sourceRevision}`);
   const wasActive = useRef(active);
   useEffect(() => {
@@ -95,7 +92,7 @@ function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number,
       stopFeed();
     };
   }, [code, today, sourceRevision, active, fold, foldHeld]);
-  const connected = linkLive && (socketOpen || publicMode);
+  const connected = linkLive && socketOpen;
   const downSince = useFeedDownSince(connected);
   return { live: held.shownUntilHistory ?? held.live, connected, rejected, downSince, showFreshLive };
 }
@@ -209,7 +206,6 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
   const today = useMemo(() => kstDateOf(serverNow(serverTimeOrigin)), [serverTimeOrigin, clockTick, liveActive]);
   const sourceRevision = useMarketSourceRevision();
 
-  const publicMode = usePublicMode();
   const history = useQuery({
     queryKey: ["program-trades", code, today, sourceRevision],
     queryFn: ({ signal }) => getJson<ProgramTradeTimeline>(`/api/symbols/${encodeURIComponent(code)}/program-trades`, signal),
@@ -222,7 +218,6 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     },
     gcTime: PROGRAM_HISTORY_GC_MS,
     refetchOnWindowFocus: false,
-    refetchInterval: liveActive && publicMode ? PUBLIC_PROGRAM_POLL_MS : false,
   });
 
   const { live, connected, rejected, downSince, showFreshLive } = useLiveProgram(code, today, sourceRevision, liveActive);

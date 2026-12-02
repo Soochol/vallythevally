@@ -6,8 +6,8 @@ import { readFeedHubUrl } from "../feed/config";
 import { hubBarRoute, hubFeedRoute } from "../feed/legacy";
 import { startHubFeed } from "../feed/start";
 import type { ServerModeKind } from "../api/generated/ServerModeKind";
-import { markFeedHub } from "../public-mode/feedHub";
-import { barRouteWithFallback, feedRouteWithFallback, restBarRoute, settledFeedRoute } from "../public-mode/restFeeds";
+import { barRouteWithFallback, feedRouteWithFallback, restBarRoute, restFeedRoute } from "../public-mode/restFeeds";
+import { serverNow, useServerClock } from "./serverClock";
 import { receiveAccountPush } from "./account";
 import { receiveKiwoomLinkPush, receiveMarketSourcePush } from "./kiwoomLink";
 import { QuoteBook } from "./quoteBook";
@@ -21,7 +21,6 @@ export const marketSocket = new MarketSocket({ url: () => sameOriginWsUrl(locati
 
 const feedHubUrl = readFeedHubUrl();
 const hubFeed = feedHubUrl ? startHubFeed(feedHubUrl) : null;
-markFeedHub(hubFeed !== null);
 const hubFeeds = hubFeed ? hubFeedRoute(hubFeed) : null;
 const hubBars = hubFeed ? hubBarRoute(hubFeed) : null;
 marketSocket.routeFeeds(hubFeeds);
@@ -30,7 +29,8 @@ marketSocket.routeBars(hubBars);
 export function startRealtime(mode: ServerModeKind): void {
   if (mode === "local") return marketSocket.start();
   marketSocket.routeBars(barRouteWithFallback(hubBars, restBarRoute()));
-  marketSocket.routeFeeds(feedRouteWithFallback(hubFeeds, settledFeedRoute()));
+  marketSocket.routeFeeds(feedRouteWithFallback(hubFeeds, restFeedRoute()));
+  marketSocket.serveWithoutSocket(Math.floor(serverNow(useServerClock.getState().serverTimeOrigin) / 1000));
 }
 
 export const quoteBook = new QuoteBook({ socket: marketSocket, fetchQuotePages });

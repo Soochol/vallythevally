@@ -6,12 +6,7 @@ import type { Venue } from "../../api/generated/Venue";
 import { getJson } from "../../api/http";
 import type { MarketSocketLike } from "../../api/socket";
 import { useFrameFold } from "../../lib/useFrameFold";
-import { PUBLIC_TRADES_POLL_MS } from "../../public-mode/restFeeds";
-import { hasFeedHub } from "../../public-mode/feedHub";
-import { usePublicMode } from "../../public-mode/serverMode";
-import { serverNow, useServerClock } from "../../stores/serverClock";
 import { useFeedDownSince } from "../market-window/feedStatus";
-import { feedTradesOf, freshPrints, kstDayStart, laterMark, printMark, type PrintMark } from "./tapePoll";
 import { emptyTape, MAX_TAPE_ROWS, type TapeAction, type TapeState, tapeReducer } from "./tape";
 
 export type HistoryStatus = "loading" | "ready" | "failed";
@@ -68,9 +63,6 @@ export function useTradeTape(
   const [linkLive, setLinkLive] = useState(true);
   const [socketOpen, setSocketOpen] = useState(true);
   const [attempt, setAttempt] = useState(0);
-  const publicMode = usePublicMode();
-  const restPolling = publicMode && !hasFeedHub();
-  const printMarkRef = useRef<PrintMark | null>(null);
   const wasEnabled = useRef(enabled);
   const minWonRef = useRef(minWon);
   minWonRef.current = minWon;
@@ -130,9 +122,7 @@ export function useTradeTape(
     if (!enabled) return;
     const floorWon = minWonRef.current;
     const controller = new AbortController();
-    printMarkRef.current = null;
     const settle = (tape: TradeTape) => {
-      printMarkRef.current = laterMark(printMarkRef.current, printMark(tape.trades));
       dispatch({ type: "history", tape, floorWon });
       setHistory("ready");
     };
@@ -178,32 +168,7 @@ export function useTradeTape(
     return () => controller.abort();
   }, [code, venue, historyPages, dispatch, showFreshTape, attempt, enabled]);
 
-  useEffect(() => {
-    if (!enabled || !restPolling || history !== "ready") return;
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const poll = async () => {
-      timer = null;
-      if (document.visibilityState === "visible") {
-        try {
-          const tape = await getJson<TradeTape>(tradeHistoryPath(code, venue, 1), controller.signal);
-          const { fresh, mark } = freshPrints(tape.trades, printMarkRef.current);
-          printMarkRef.current = mark;
-          if (fresh.length > 0) dispatch({ type: "live", trades: feedTradesOf(fresh, kstDayStart(serverNow(useServerClock.getState().serverTimeOrigin))), receivedAt: Date.now() });
-        } catch {
-          if (controller.signal.aborted) return;
-        }
-      }
-      if (!controller.signal.aborted) timer = setTimeout(() => void poll(), PUBLIC_TRADES_POLL_MS);
-    };
-    timer = setTimeout(() => void poll(), PUBLIC_TRADES_POLL_MS);
-    return () => {
-      if (timer !== null) clearTimeout(timer);
-      controller.abort();
-    };
-  }, [code, venue, dispatch, enabled, restPolling, history]);
-
-  const connected = linkLive && (socketOpen || publicMode);
+  const connected = linkLive && socketOpen;
   const downSince = useFeedDownSince(connected);
   return { state, dispatch, history, historyDone, rejected, connected, downSince, retry };
 }

@@ -1,6 +1,5 @@
 import { useSymbolInfo } from "../../api/queries";
 import { PERIOD_LABEL } from "../../lib/symbol";
-import { useIsPublicUnavailable } from "../../public-mode/PublicUnavailable";
 import { chartWindows, type ChartWindowState, useLayoutStore, useWindowName, type WindowState } from "../../stores/layout";
 import { CloseIcon, CollapseIcon, DockIcon, ExpandIcon } from "../icons";
 import { IntegratedBadge } from "../market-window/parts";
@@ -20,8 +19,7 @@ type HeaderProps = { window: WindowState } & ({ action: { kind: "attach"; run():
 export function WindowHeader({ window, maximized, onMaximize, action }: HeaderProps) {
   const alone = useLayoutStore((s) => window.kind === "chart" && chartWindows(s.layout).length <= 1);
   const name = useWindowName(window);
-  const unavailable = useIsPublicUnavailable(window.kind);
-  const showChartControls = window.kind === "chart" && !unavailable;
+  const showChartControls = window.kind === "chart";
   return (
     <>
       {window.kind === "chart" ? <ChartTitle window={window} /> : <span className="window-title">{name}</span>}

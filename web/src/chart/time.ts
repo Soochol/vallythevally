@@ -41,6 +41,10 @@ const REGULAR_START_SECONDS = 9 * 3600;
 const REGULAR_END_SECONDS = 15 * 3600 + 30 * 60;
 export const kstDay = (t: UnixSeconds) => Math.floor((t + KST_OFFSET) / DAY_SECONDS);
 
+export const kstDayStart = (t: UnixSeconds): UnixSeconds => kstDay(t) * DAY_SECONDS - KST_OFFSET;
+
+export const kstIsoDate = (t: UnixSeconds): string => new Date((kstDay(t) * DAY_SECONDS) * 1000).toISOString().slice(0, 10);
+
 export function isRegularHours(t: UnixSeconds): boolean {
   const tod = ((t + KST_OFFSET) % DAY_SECONDS + DAY_SECONDS) % DAY_SECONDS;
   return tod >= REGULAR_START_SECONDS && tod <= REGULAR_END_SECONDS;
