@@ -1,10 +1,10 @@
 import { useRef, type ReactNode } from "react";
 import type { EntryContext } from "../../api/generated/EntryContext";
-import { clamp, formatPct, formatWon, MINUS, toneClass, tradePnl, tradeRetPct } from "./journalEngine";
+import { formatEokAmount } from "../../lib/format";
+import { clamp, formatPct, formatWon, toneClass, tradePnl, tradeRetPct } from "./journalEngine";
 import { PATTERN_AXES, PATTERN_CONDITIONS, patternFilterKey, type PatternAxisId } from "./journalPatternConditions";
-import { entryAxisNote, NOTE_LABELS, readEntry, usable, wallLevels, type PatternReading, type PatternStatus } from "./journalPatternModel";
+import { entryAxisNote, NOTE_LABELS, readEntry, wallLevels, type PatternReading, type PatternStatus } from "./journalPatternModel";
 import type { JournalTrade } from "./journalTypes";
-import { formatWhereWon } from "./journalWhereModel";
 import { usePlotWidth } from "./usePlotWidth";
 
 interface Props {
@@ -123,22 +123,11 @@ function pctOf(value: number | null, base: number | null, digits = 1): string | 
 }
 
 function flow(value: number | null): string | null {
-  if (value === null || !Number.isFinite(value)) return null;
-  const text = formatWhereWon(value);
-  return text.endsWith("원") ? text : `${text}원`;
+  return value === null || !Number.isFinite(value) ? null : formatEokAmount(value, { signed: true });
 }
 
 function amount(value: number | null): string | null {
-  if (value === null || !Number.isFinite(value)) return null;
-  const abs = Math.abs(value);
-  const won = Math.round(abs);
-  const sign = value < 0 && won > 0 ? MINUS : "";
-  const eok = Math.round(abs / 1e8);
-  const man = Math.round(abs / 1e4);
-  if (eok >= 1e4) return `${sign}${(abs / 1e12).toFixed(1)}조원`;
-  if (man >= 1e4) return `${sign}${eok.toLocaleString("ko-KR")}억원`;
-  if (won >= 1e4) return `${sign}${man.toLocaleString("ko-KR")}만원`;
-  return `${sign}${won.toLocaleString("ko-KR")}원`;
+  return value === null || !Number.isFinite(value) ? null : formatEokAmount(value);
 }
 
 function times(value: number | null): string | null {
@@ -174,12 +163,11 @@ function axisBody(axis: PatternAxisId, ctx: EntryContext): ReactNode {
     }
     case "intra": {
       const i = ctx.intraday;
-      const sameBasis = usable(d.state);
       const markers = present([
         marker("진입", ctx.price, "entry"),
         marker("VWAP", i.vwapToEntry),
-        sameBasis ? marker("시가", d.dayOpen, "soft") : null,
-        sameBasis ? marker("전일 종가", d.prevClose, "soft") : null,
+        marker("시가", read.dayOpen, "soft"),
+        marker("전일 종가", read.prevClose, "soft"),
       ]);
       const band = i.lowToEntry !== null && i.highToEntry !== null ? ([i.lowToEntry, i.highToEntry] as const) : null;
       return (

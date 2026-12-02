@@ -40,7 +40,7 @@ export function entryKeyOf(day: string, orderNo: string, code: string): string {
   return `${day}|${orderNo}|${code}`;
 }
 
-export function usable(state: EntryContextState): boolean {
+function usable(state: EntryContextState): boolean {
   return state === "measured" || state === "insufficient_history";
 }
 
@@ -122,6 +122,8 @@ function indexTrend(ctx: EntryContext): string | null {
 }
 
 export interface EntryReadings {
+  readonly dayOpen: number | null;
+  readonly prevClose: number | null;
   readonly lowSeen: number;
   readonly position: number | null;
   readonly change: number | null;
@@ -152,6 +154,9 @@ export function readEntry(ctx: EntryContext): EntryReadings {
   const intraday = ctx.intraday.state === "measured" ? ctx.intraday : null;
   const high = intraday?.highToEntry ?? null;
   const low = intraday?.lowToEntry ?? null;
+  const sameBasis = usable(ctx.daily.state);
+  const dayOpen = sameBasis ? ctx.daily.dayOpen : null;
+  const prevClose = sameBasis && ctx.daily.prevClose !== null && ctx.daily.prevClose > 0 ? ctx.daily.prevClose : null;
   const programShare =
     ctx.flow.state === "measured"
       ? ratio(ctx.flow.programNetWonToEntry, intraday?.valueWonToEntry ?? null)
@@ -159,9 +164,11 @@ export function readEntry(ctx: EntryContext): EntryReadings {
         ? ratio(ctx.flow.programNetWonDay, ctx.flow.valueWonDay)
         : null;
   return {
-    lowSeen: low ?? Math.min(p, ctx.daily.dayOpen ?? p),
+    dayOpen,
+    prevClose,
+    lowSeen: low ?? Math.min(p, dayOpen ?? p),
     position: high !== null && low !== null ? (high > low ? ((p - low) / (high - low)) * 100 : 50) : null,
-    change: usable(ctx.daily.state) && ctx.daily.prevClose !== null && ctx.daily.prevClose > 0 ? steady(((p - ctx.daily.prevClose) / ctx.daily.prevClose) * 100) : null,
+    change: prevClose === null ? null : steady(((p - prevClose) / prevClose) * 100),
     programShare: programShare === null ? null : steady(programShare * 100),
     volumeRatio: ctx.volume.intradayState === "measured" ? ratio(ctx.volume.volumeToEntry, ctx.volume.prevVolumeToSameTime) : null,
     prevVolumeRatio: ctx.volume.state === "measured" ? ratio(ctx.volume.prevVolume, ctx.volume.avgVolume20d) : null,
@@ -213,8 +220,7 @@ function positionBin(position: number | null): string | null {
   return ["저점권 0–20", "20–40", "중단 40–60", "60–80", "고점권 80–100"][Math.min(4, Math.max(0, Math.floor(position / 20)))] ?? null;
 }
 
-function vwapBin(ctx: EntryContext): string | null {
-  const open = usable(ctx.daily.state) ? ctx.daily.dayOpen : null;
+function vwapBin(ctx: EntryContext, open: number | null): string | null {
   const vwap = ctx.intraday.state === "measured" ? ctx.intraday.vwapToEntry : null;
   if (open === null || vwap === null) return null;
   return `시가${ctx.price >= open ? "↑" : "↓"} · VWAP${ctx.price >= vwap ? "↑" : "↓"}`;
@@ -281,7 +287,7 @@ export function classifyEntry(ctx: EntryContext): PatternBins {
     put("pat", candlePattern(ctx));
   }
   put("pos", positionBin(read.position));
-  put("vwap", vwapBin(ctx));
+  put("vwap", vwapBin(ctx, read.dayOpen));
   put("chg", changeBin(read.change));
   put("prog", programBin(read.programShare));
   put("accel", accelerationBin(ctx));

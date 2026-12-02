@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test";
 import { expect, fixedWait, test, type Scenario } from "./harness";
 import { expectInputsReadable, expectNoHorizontalScroll, expectTouchTargets, PHONE, PHONE_LANDSCAPE } from "./phone";
 
@@ -1042,16 +1043,23 @@ for (const [name, device] of [["390×844", PHONE], ["844×390 가로", PHONE_LAN
     test(`${name}에서 축 카드·구간 표·겹쳐 보기·진입 자리 카드가 터치 대상·넘침·입력 글자 기준을 지킨다`, async ({ page, scenario }) => {
       seedJournalHistory(scenario, RICH_DAYS);
       seedEntryContexts(scenario, RICH_ENTRIES);
+      const expectPhoneRulesAt = async (target: Locator) => {
+        await target.scrollIntoViewIfNeeded();
+        await expect(target).toBeInViewport();
+        await expectTouchTargets(page);
+        await expectNoHorizontalScroll(page);
+        await expectInputsReadable(page);
+      };
       await page.goto("/journal");
       await page.getByTestId("journal-pattern-section").scrollIntoViewIfNeeded();
-      await expect(page.getByTestId("journal-pattern-axis-market")).toBeVisible();
-      await page.getByTestId("journal-pattern-cross").scrollIntoViewIfNeeded();
-      await expect(page.getByTestId("journal-pattern-cross-0-0")).toBeVisible();
+      await expectPhoneRulesAt(page.getByTestId("journal-pattern-axis-market").getByRole("button").first());
+      await expectPhoneRulesAt(page.getByTestId("journal-pattern-cross-rows"));
+      await expectPhoneRulesAt(page.getByTestId("journal-pattern-cross-0-0"));
       await page.getByTestId("journal-trade-row-000660").click();
-      await expect(page.getByTestId("journal-entry-axis-book")).toBeVisible();
-      await expectTouchTargets(page);
-      await expectNoHorizontalScroll(page);
-      await expectInputsReadable(page);
+      const entryTag = page.getByTestId("journal-entry-card").locator("[data-testid^='journal-entry-tag-']").first();
+      await expect(entryTag).toBeVisible();
+      await expectPhoneRulesAt(entryTag);
+      await expectPhoneRulesAt(page.getByTestId("journal-entry-book"));
     });
   });
 }

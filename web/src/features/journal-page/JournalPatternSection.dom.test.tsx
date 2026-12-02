@@ -134,13 +134,14 @@ describe("JournalPatternSection", () => {
     const card = screen.getByTestId("journal-entry-card");
     expect(card.textContent).toContain("+5,000원");
     expect(card.textContent).not.toContain("원원");
-    expect(card.textContent).toContain("3,000만원");
-    expect(card.textContent).toContain("−2.50억원");
+    expect(card.textContent).toContain("3,000만");
+    expect(card.textContent).toContain("−2.50억");
     cleanup();
-    const edge: EntryContext = { ...context, intraday: { ...context.intraday, valueWonToEntry: 99_999_999.6 } };
+    const edge: EntryContext = { ...context, intraday: { ...context.intraday, valueWonToEntry: 150_000_000 }, flow: { ...context.flow, programNetWonToEntry: 99_999_999.6 } };
     render(<JournalEntryCard trade={trade} reading={{ context: edge, bins: classifyEntry(edge) }} status="ready" requested afterCost activeKey={null} onRequest={vi.fn()} onRetry={vi.fn()} onToggle={vi.fn()} />);
-    expect(screen.getByTestId("journal-entry-card").textContent).toContain("1억원");
-    expect(screen.getByTestId("journal-entry-card").textContent).not.toContain("10,000만원");
+    expect(screen.getByTestId("journal-entry-card").textContent).toContain("1.50억");
+    expect(screen.getByTestId("journal-entry-card").textContent).toContain("+1.00억");
+    expect(screen.getByTestId("journal-entry-card").textContent).not.toContain("10,000만");
     expect(reading.bins.has("vwap")).toBe(false);
   });
 
