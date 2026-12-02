@@ -6,7 +6,7 @@ import { LIST_COLUMN_GAP, LIST_EDGE, RateBadge, listRowFill } from "../list/list
 import { NarrowHiddenNote } from "../list/NarrowHidden";
 import { useFitted } from "../list/useFitted";
 import { type Column, RANK_WIDTH, columnsFor, fitRankingColumns, placesOf } from "./rankingColumns";
-import type { ActiveRankingRowStore } from "./rankingKeys";
+import { findRankingRowElement, type RankingActiveRowStore } from "./rankingKeys";
 import { RANKING_NAME } from "./rankingKinds";
 import { RankingRowMenu, type RankingMenuState } from "./RankingRowMenu";
 import { symbolDragProps } from "../../stores/symbolDrag";
@@ -14,7 +14,7 @@ import { symbolDragProps } from "../../stores/symbolDrag";
 interface Props {
   ranking: Ranking;
   rows: readonly RankingRow[];
-  activeRow: ActiveRankingRowStore;
+  activeRow: RankingActiveRowStore;
   onChoose(row: RankingRow): void;
   onOpenInCell(row: RankingRow): void;
   onNearEnd(): void;
@@ -32,7 +32,7 @@ function ValueCell({ column, row }: { column: Column; row: RankingRow }) {
   return <>{cell.text}</>;
 }
 
-function useIsActiveRankingRow(activeRow: ActiveRankingRowStore, code: SymbolCode): boolean {
+function useIsActiveRankingRow(activeRow: RankingActiveRowStore, code: SymbolCode): boolean {
   const subscribe = useCallback((listener: () => void) => activeRow.subscribe(code, listener), [activeRow, code]);
   return useSyncExternalStore(subscribe, () => activeRow.isActive(code));
 }
@@ -41,7 +41,7 @@ interface RowProps {
   row: RankingRow;
   columns: readonly Column[];
   hidden: readonly Column[];
-  activeRow: ActiveRankingRowStore;
+  activeRow: RankingActiveRowStore;
   onChoose(row: RankingRow): void;
   onOpenMenu(code: SymbolCode, x: number, y: number): void;
 }
@@ -61,19 +61,6 @@ function RankingTableRowFrame({ row, columns, hidden, activeRow, onChoose, onOpe
       {...symbolDragProps({ code: row.code, name: row.name, sourceWindow: null })}
       onClick={() => onChoose(row)}
       onContextMenu={(e) => { e.preventDefault(); onOpenMenu(row.code, e.clientX, e.clientY); }}
-      onKeyDown={(e) => {
-        if (e.nativeEvent.isComposing) return;
-        if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
-          e.preventDefault();
-          const box = e.currentTarget.getBoundingClientRect();
-          onOpenMenu(row.code, box.x, box.bottom);
-          return;
-        }
-        if (e.key === "Enter" && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
-          e.preventDefault();
-          onChoose(row);
-        }
-      }}
     >
       <td className="rk-rank">
         <span>{row.rank}</span>
@@ -101,7 +88,10 @@ export function RankingTable({ ranking, rows, activeRow, onChoose, onOpenInCell,
   const [menu, setMenu] = useState<RankingMenuState | null>(null);
   const menuRow = menu && rows.find((row) => row.code === menu.code);
   useEffect(() => { if (menu && !menuRow) setMenu(null); }, [menu, menuRow]);
-  const openMenu = useCallback((code: SymbolCode, x: number, y: number) => setMenu({ code, kind: "actions", x, y }), []);
+  const openMenu = useCallback((code: SymbolCode, x: number, y: number) => {
+    findRankingRowElement(table.current, code)?.focus({ preventScroll: true });
+    setMenu({ code, kind: "actions", x, y });
+  }, []);
   return (
     <div
       ref={scroller}
@@ -112,13 +102,23 @@ export function RankingTable({ ranking, rows, activeRow, onChoose, onOpenInCell,
       aria-keyshortcuts={KEY_SHORTCUTS}
       data-testid="ranking-scroll"
       onKeyDown={(e) => {
-        if (e.target !== e.currentTarget || e.nativeEvent.isComposing) return;
-        const code = activeRow.get();
+        if (e.defaultPrevented || e.nativeEvent.isComposing) return;
+        const targetRow = e.target instanceof Element ? e.target.closest<HTMLElement>("tbody tr[data-code]") : null;
+        let code: SymbolCode | null = null;
+        let line: HTMLElement | null = null;
+        if (targetRow && table.current?.contains(targetRow)) {
+          code = targetRow.dataset.code ?? null;
+          line = targetRow;
+        } else if (e.target === e.currentTarget) {
+          code = activeRow.get();
+          line = code === null ? null : findRankingRowElement(table.current, code);
+        } else {
+          return;
+        }
         if (code === null) return;
         const row = rows.find((candidate) => candidate.code === code);
         if (!row) return;
         if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
-          const line = table.current?.querySelector<HTMLElement>(`tbody tr[data-code="${CSS.escape(code)}"]`);
           if (!line) return;
           e.preventDefault();
           const box = line.getBoundingClientRect();
@@ -164,9 +164,19 @@ export function RankingTable({ ranking, rows, activeRow, onChoose, onOpenInCell,
           ))}
         </tbody>
       </table>
-      {menu && menuRow && <RankingRowMenu row={menuRow} menu={menu} root={table} onOpen={() => onOpenInCell(menuRow)}
-        onWatchlists={() => setMenu({ ...menu, kind: "watchlists" })}
-        onClose={() => setMenu((current) => current === menu ? null : current)} />}
+      {menu && menuRow && (
+        <RankingRowMenu
+          row={menuRow}
+          menu={menu}
+          root={table}
+          onOpen={() => onOpenInCell(menuRow)}
+          onWatchlists={() => {
+            findRankingRowElement(table.current, menu.code)?.focus({ preventScroll: true });
+            setMenu({ ...menu, kind: "watchlists" });
+          }}
+          onClose={() => setMenu((current) => current === menu ? null : current)}
+        />
+      )}
     </div>
   );
 }

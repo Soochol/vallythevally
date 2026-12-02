@@ -849,3 +849,29 @@ test("다른 창이나 관심종목으로 옮기면 방향키 소유권이 전�
   await expect(rowOf(page, "000660")).toHaveAttribute("aria-current", "true");
   await page.keyboard.press("Escape");
 });
+
+test("우클릭과 관심종목 하위 메뉴를 닫으면 해당 줄로 초점이 돌아와 Shift+F10과 Enter가 바로 동작한다", async ({ page, scenario }) => {
+  serveRankings(scenario, { rows: () => rankingRows(4) });
+  openLayout(scenario, "a");
+  await open(page);
+  await expect(rows(page)).toHaveCount(4);
+
+  await rowOf(page, "035420").click({ button: "right" });
+  const actionsMenu = page.getByRole("menu", { name: "NAVER 행 동작" });
+  await expect(actionsMenu).toBeVisible();
+  await actionsMenu.getByRole("menuitem", { name: "관심종목에 넣기" }).click();
+  await expect(page.getByRole("menu", { name: "NAVER 관심종목에 넣기" })).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu", { name: "NAVER 관심종목에 넣기" })).toHaveCount(0);
+  await expect(rowOf(page, "035420")).toBeFocused();
+
+  await page.keyboard.press("Shift+F10");
+  await expect(page.getByRole("menu", { name: "NAVER 행 동작" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu", { name: "NAVER 행 동작" })).toHaveCount(0);
+  await expect(rowOf(page, "035420")).toBeFocused();
+
+  await page.keyboard.press("Enter");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: NAVER /);
+});

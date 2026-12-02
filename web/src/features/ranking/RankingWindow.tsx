@@ -7,7 +7,6 @@ import { touchWindow } from "../../stores/activeWindow";
 import { useFeedLink, useMarketSource } from "../../stores/kiwoomLink";
 import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { createRowPreviewStore } from "../list/listKeys";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { LiveStatus } from "../ui/LiveStatus";
 import { adaptRanking, brokerShortName, FEED_UNAVAILABLE_TEXT, feedMarkOf, rankingKindOn } from "../status/marketFeed";
@@ -16,15 +15,7 @@ import { useWindowVisible } from "../workspace/windowVisibility";
 import { RankingHead } from "./RankingConditions";
 import { RankingTable } from "./RankingTable";
 import { choiceLabel, KIWOOM_TR, VENUE_LABEL } from "./rankingChoices";
-import {
-  commitRankingRow,
-  createActiveRankingRowStore,
-  createLocalRankingSelectionStore,
-  openRankingRowInCell,
-  rankingActiveCode,
-  syncRankingActiveRows,
-  useRankingKeys,
-} from "./rankingKeys";
+import { createRankingActiveRowStore, useRankingKeys } from "./rankingKeys";
 import { FeedConnectGate } from "../market-window/MarketWindowGate";
 import { useDocumentVisible, useRankingFeed } from "./useRankingFeed";
 import "./ranking.css";
@@ -57,24 +48,20 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
   const [stopped, setStopped] = useState(false);
   const visible = useDocumentVisible();
   const scroller = useRef<HTMLDivElement>(null);
-  const preview = useMemo(() => createRowPreviewStore(), []);
-  const selection = useMemo(() => createLocalRankingSelectionStore(), []);
-  const activeRow = useMemo(() => createActiveRankingRowStore(rankingActiveCode(id, preview.get(), selection.get())), []);
-  useLayoutEffect(() => syncRankingActiveRows(activeRow, id, preview, selection), [activeRow, id, preview, selection]);
+  const activeRow = useMemo(() => createRankingActiveRowStore(id), [id]);
+  useLayoutEffect(() => activeRow.connect(), [activeRow]);
   const resetKey = useMemo(() => JSON.stringify(ranking), [ranking]);
   const feed = useRankingFeed(ranking, connected && kindOn, !stopped, () => {
-    preview.set(null);
-    selection.set(null);
+    activeRow.reset();
     if (scroller.current) scroller.current.scrollTop = 0;
   });
   const rows = feed.page?.rows ?? EMPTY_ROWS;
   useRankingKeys({
-    enabled: windowVisible,
+    enabled: windowVisible && connected && kindOn,
     sender: id,
     rows,
     scroller,
-    preview,
-    selection,
+    activeRow,
     resetKey,
     unlistedNotice: UNLISTED_NOTICE,
   });
@@ -87,11 +74,11 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
     useSelectionStore.getState().showToast(`한투로 받을 때는 고를 수 없는 값이라 ${adapted.changes.join(", ")}`);
   }, [source, ranking, kindOn, id]);
   const choose = useCallback((row: RankingRow) => {
-    commitRankingRow(queryClient, id, row, selection, UNLISTED_NOTICE);
-  }, [queryClient, id, selection]);
+    activeRow.commit(queryClient, row, UNLISTED_NOTICE);
+  }, [queryClient, activeRow]);
   const openInCell = useCallback((row: RankingRow) => {
-    openRankingRowInCell(queryClient, id, row, selection, UNLISTED_NOTICE);
-  }, [queryClient, id, selection]);
+    activeRow.openInCell(queryClient, row, UNLISTED_NOTICE);
+  }, [queryClient, activeRow]);
   const { page } = feed;
   const mark = page === null ? null : feedMarkOf(source, page.source);
   return (

@@ -1,5 +1,7 @@
+import { type RefObject, useEffect, useRef } from "react";
 import type { WindowId } from "../../layout/kinds";
 import { isTypingTarget } from "../../lib/typingTarget";
+import { activeListWindow, registerListWindow } from "../../stores/activeWindow";
 import { useAccountStore } from "../../stores/account";
 import type { EditableLayout } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
@@ -13,56 +15,22 @@ export type ListKeyEvent = Pick<
   "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "isComposing" | "defaultPrevented" | "repeat" | "target" | "preventDefault"
 >;
 
-export interface RowPreviewStore {
-  get(): string | null;
-  set(key: string | null): void;
-  subscribe(key: string, listener: () => void): () => void;
-  subscribeAny(listener: () => void): () => void;
+export interface ListKeyNavResolution<T> {
+  readonly hasRows: boolean;
+  readonly next: T | null;
+  readonly repeatable: boolean;
 }
 
-export function createRowPreviewStore(): RowPreviewStore {
-  let current: string | null = null;
-  const listeners = new Map<string, Set<() => void>>();
-  const anyListeners = new Set<() => void>();
-  const notifyKey = (key: string) => {
-    const bucket = listeners.get(key);
-    if (bucket) for (const listener of bucket) listener();
-  };
-  const notifyAll = () => {
-    for (const bucket of listeners.values()) for (const listener of bucket) listener();
-  };
-  return {
-    get: () => current,
-    set: (next) => {
-      if (next === current) return;
-      const previous = current;
-      current = next;
-      if (previous === null || next === null) notifyAll();
-      else {
-        notifyKey(previous);
-        notifyKey(next);
-      }
-      for (const listener of anyListeners) listener();
-    },
-    subscribe: (key, listener) => {
-      let bucket = listeners.get(key);
-      if (!bucket) {
-        bucket = new Set();
-        listeners.set(key, bucket);
-      }
-      bucket.add(listener);
-      return () => {
-        bucket.delete(listener);
-        if (bucket.size === 0) listeners.delete(key);
-      };
-    },
-    subscribeAny: (listener) => {
-      anyListeners.add(listener);
-      return () => {
-        anyListeners.delete(listener);
-      };
-    },
-  };
+export interface UseListKeyNavOptions<T, A> {
+  enabled: boolean;
+  sender: WindowId | null;
+  scroller: RefObject<HTMLElement | null>;
+  resetKey?: string;
+  parseEvent(event: KeyboardEvent): A | null;
+  resolve(action: A): ListKeyNavResolution<T>;
+  onPreview(target: T): void;
+  onCommit(target: T, fromRepeat: boolean): void;
+  onCancelPreview(): void;
 }
 
 export function isUnlinkedSender(layout: EditableLayout, sender: WindowId | null): boolean {
@@ -82,4 +50,88 @@ export function revealElementInScroller(scroller: HTMLElement, element: HTMLElem
   const topBound = room.top + topInset;
   if (at.bottom > room.bottom) scroller.scrollTop += at.bottom - room.bottom;
   else if (at.top < topBound) scroller.scrollTop -= topBound - at.top;
+}
+
+export function useListKeyNav<T, A>({
+  enabled,
+  sender,
+  scroller,
+  resetKey,
+  parseEvent,
+  resolve,
+  onPreview,
+  onCommit,
+  onCancelPreview,
+}: UseListKeyNavOptions<T, A>): void {
+  const latest = useRef({ parseEvent, resolve, onPreview, onCommit, onCancelPreview });
+  latest.current = { parseEvent, resolve, onPreview, onCommit, onCancelPreview };
+
+  useEffect(() => {
+    if (!enabled || sender === null) return;
+    const unregister = registerListWindow(sender);
+    let pending: T | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const clearTimer = () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+
+    const commitPending = () => {
+      if (pending === null) return;
+      const target = pending;
+      pending = null;
+      clearTimer();
+      latest.current.onCommit(target, true);
+    };
+
+    const cancelPending = () => {
+      if (pending === null && timer === null) return;
+      pending = null;
+      clearTimer();
+      latest.current.onCancelPreview();
+    };
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (activeListWindow() !== sender) return;
+      if (scroller.current?.closest("[inert]") != null) return;
+      const action = latest.current.parseEvent(event);
+      if (action === null) return;
+      const result = latest.current.resolve(action);
+      if (result.hasRows) event.preventDefault();
+      if (result.next === null) return;
+      if (event.repeat && result.repeatable) {
+        pending = result.next;
+        latest.current.onPreview(result.next);
+        clearTimer();
+        timer = setTimeout(commitPending, LIST_REPEAT_COMMIT_MS);
+        return;
+      }
+      pending = null;
+      clearTimer();
+      latest.current.onCommit(result.next, false);
+    };
+
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+      commitPending();
+    };
+
+    const onPointerDown = () => cancelPending();
+
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", commitPending);
+    window.addEventListener("pointerdown", onPointerDown, true);
+    return () => {
+      unregister();
+      cancelPending();
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", commitPending);
+      window.removeEventListener("pointerdown", onPointerDown, true);
+    };
+  }, [enabled, sender, scroller, resetKey]);
 }

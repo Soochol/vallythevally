@@ -1,29 +1,77 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type RefObject, useEffect, useRef } from "react";
+import type { RefObject } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { symbolInfoQuery } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { rowKey, type WatchRowRef, watchSections } from "../../lib/watchlist";
-import { activeListWindow, registerListWindow } from "../../stores/activeWindow";
 import { useLayoutStore, watchedSymbol } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import {
-  createRowPreviewStore,
   isListKeyBlocked,
   isUnlinkedSender,
   LIST_REPEAT_COMMIT_MS,
   type ListKeyEvent,
   revealElementInScroller,
-  type RowPreviewStore,
+  useListKeyNav,
 } from "../list/listKeys";
 
 export const WATCH_REPEAT_COMMIT_MS = LIST_REPEAT_COMMIT_MS;
 
 export type WatchKeyEvent = ListKeyEvent;
 
-export { createRowPreviewStore, type RowPreviewStore };
+export interface RowPreviewStore {
+  get(): string | null;
+  set(key: string | null): void;
+  subscribe(key: string, listener: () => void): () => void;
+  subscribeAny(listener: () => void): () => void;
+}
+
+export function createRowPreviewStore(): RowPreviewStore {
+  let current: string | null = null;
+  const listeners = new Map<string, Set<() => void>>();
+  const anyListeners = new Set<() => void>();
+  const notifyKey = (key: string) => {
+    const bucket = listeners.get(key);
+    if (bucket) for (const listener of bucket) listener();
+  };
+  const notifyAll = () => {
+    for (const bucket of listeners.values()) for (const listener of bucket) listener();
+  };
+  return {
+    get: () => current,
+    set: (next) => {
+      if (next === current) return;
+      const previous = current;
+      current = next;
+      if (previous === null || next === null) notifyAll();
+      else {
+        notifyKey(previous);
+        notifyKey(next);
+      }
+      for (const listener of anyListeners) listener();
+    },
+    subscribe: (key, listener) => {
+      let bucket = listeners.get(key);
+      if (!bucket) {
+        bucket = new Set();
+        listeners.set(key, bucket);
+      }
+      bucket.add(listener);
+      return () => {
+        bucket.delete(listener);
+        if (bucket.size === 0) listeners.delete(key);
+      };
+    },
+    subscribeAny: (listener) => {
+      anyListeners.add(listener);
+      return () => {
+        anyListeners.delete(listener);
+      };
+    },
+  };
+}
 
 export type ActiveWatchTarget =
   | { readonly kind: "none" }
@@ -261,97 +309,50 @@ interface UseWatchKeysOptions {
 
 export function useWatchKeys({ enabled, sender, list, collapsed, scroller, preview, selection, revealOffscreen }: UseWatchKeysOptions) {
   const queryClient = useQueryClient();
-  const latest = useRef({ list, collapsed, revealOffscreen });
-  latest.current = { list, collapsed, revealOffscreen };
 
-  useEffect(() => {
-    if (!enabled || sender === null) return;
-    const unregister = registerListWindow(sender);
-    let pending: WatchRowRef | null = null;
-    let timer: ReturnType<typeof setTimeout> | null = null;
+  const commitRow = (activeSender: WindowId, row: WatchRowRef) => {
+    const layoutStore = useLayoutStore.getState();
+    if (isUnlinkedSender(layoutStore.layout, activeSender)) {
+      selection.set(rowKey(row));
+      return;
+    }
+    const cellId = useSelectionStore.getState().activeCell;
+    const info = queryClient.getQueryData<SymbolInfo>(symbolInfoQuery(row.code).queryKey);
+    const { notice } = layoutStore.sendSymbol(activeSender, cellId, info ?? { code: row.code });
+    if (notice) useSelectionStore.getState().showToast(notice);
+  };
 
-    const clearTimer = () => {
-      if (timer !== null) {
-        clearTimeout(timer);
-        timer = null;
-      }
-    };
-
-    const commitRow = (row: WatchRowRef) => {
-      const layoutStore = useLayoutStore.getState();
-      if (isUnlinkedSender(layoutStore.layout, sender)) {
-        selection.set(rowKey(row));
-        return;
-      }
-      const cellId = useSelectionStore.getState().activeCell;
-      const info = queryClient.getQueryData<SymbolInfo>(symbolInfoQuery(row.code).queryKey);
-      const { notice } = layoutStore.sendSymbol(sender, cellId, info ?? { code: row.code });
-      if (notice) useSelectionStore.getState().showToast(notice);
-    };
-
-    const commitPending = () => {
-      if (pending === null) return;
-      const target = pending;
-      pending = null;
-      clearTimer();
-      commitRow(target);
+  useListKeyNav<WatchRowRef, -1 | 1>({
+    enabled,
+    sender,
+    scroller,
+    parseEvent: watchKeyStep,
+    resolve: (step) => {
+      const rows = visibleWatchRows(list, collapsed);
+      return {
+        hasRows: rows.length > 0,
+        next: sender === null
+          ? null
+          : resolveWatchRow(sender, rows, step, {
+            previewKey: preview.get(),
+            selectedKey: selection.get(),
+            focusedKey: focusedRowKey(scroller.current),
+          }),
+        repeatable: true,
+      };
+    },
+    onPreview: (row) => {
+      const key = rowKey(row);
+      preview.set(key);
+      focusAndRevealRow(scroller.current, key, revealOffscreen);
+    },
+    onCommit: (row, fromRepeat) => {
+      if (sender !== null) commitRow(sender, row);
       preview.set(null);
-    };
-
-    const cancelPending = () => {
-      if (pending === null && timer === null) return;
-      pending = null;
-      clearTimer();
+      if (!fromRepeat) focusAndRevealRow(scroller.current, rowKey(row), revealOffscreen);
+    },
+    onCancelPreview: () => {
       preview.set(null);
-    };
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (activeListWindow() !== sender) return;
-      if (scroller.current?.closest("[inert]") != null) return;
-      const step = watchKeyStep(event);
-      if (step === null) return;
-      const rows = visibleWatchRows(latest.current.list, latest.current.collapsed);
-      if (rows.length > 0) event.preventDefault();
-      const next = resolveWatchRow(sender, rows, step, {
-        previewKey: preview.get(),
-        selectedKey: selection.get(),
-        focusedKey: focusedRowKey(scroller.current),
-      });
-      if (next === null) return;
-      const key = rowKey(next);
-      if (event.repeat) {
-        pending = next;
-        preview.set(key);
-        focusAndRevealRow(scroller.current, key, latest.current.revealOffscreen);
-        clearTimer();
-        timer = setTimeout(commitPending, WATCH_REPEAT_COMMIT_MS);
-        return;
-      }
-      pending = null;
-      clearTimer();
-      commitRow(next);
-      preview.set(null);
-      focusAndRevealRow(scroller.current, key, latest.current.revealOffscreen);
-    };
-
-    const onKeyUp = (event: KeyboardEvent) => {
-      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-      commitPending();
-    };
-
-    const onPointerDown = () => cancelPending();
-
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("keyup", onKeyUp);
-    window.addEventListener("blur", commitPending);
-    window.addEventListener("pointerdown", onPointerDown, true);
-    return () => {
-      unregister();
-      cancelPending();
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keyup", onKeyUp);
-      window.removeEventListener("blur", commitPending);
-      window.removeEventListener("pointerdown", onPointerDown, true);
-    };
-  }, [enabled, sender, scroller, queryClient, preview, selection]);
+    },
+  });
 }
