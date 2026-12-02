@@ -10,7 +10,7 @@ test("창 종류는 열여섯 가지이고 지표만 하나이며 차트는 8개
   expect(WINDOW_KIND_LIST.filter((kind) => kind !== "chart" && kind !== "indicators").map((kind) => WINDOW_KINDS[kind].maxCount)).toEqual(Array(14).fill(MAX_WINDOWS));
 });
 
-test("차트와 시세·유사 패턴 창은 연동 색을 따르고 관심종목·스크리너·순위·스캐너·테마·그리드·고래 체결은 보낸다", () => {
+test("차트와 시세 창은 연동 색을 따르고 관심종목·스크리너·순위·스캐너·테마·그리드·고래 체결·유사 패턴은 보낸다", () => {
   expect(WINDOW_KIND_LIST.map((kind) => [kind, WINDOW_KINDS[kind].home, WINDOW_KINDS[kind].link])).toEqual([
     ["chart", "wide", "follows"],
     ["watchlist", "side", "sends"],
@@ -27,7 +27,7 @@ test("차트와 시세·유사 패턴 창은 연동 색을 따르고 관심종�
     ["themes", "side", "sends"],
     ["tape_matrix", "wide", "sends"],
     ["whale", "side", "sends"],
-    ["similar", "side", "follows"],
+    ["similar", "side", "sends"],
   ]);
 });
 

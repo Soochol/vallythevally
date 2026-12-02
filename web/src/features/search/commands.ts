@@ -3,7 +3,7 @@ import { FIX_INVALID, type RunOutcome, type ScreenEditing } from "../screener/sc
 import { firstScreenerWindow, screenEditingFor } from "../screener/useScreenEditing";
 import { HOTKEY_ACTIONS, shortcutOf, type ActionKeys } from "../../lib/hotkeys";
 import { DESKTOP_QUERY } from "../../lib/media";
-import { WINDOW_KIND_LIST, WINDOW_KINDS, type WindowKind } from "../../layout/kinds";
+import { CREATABLE_WINDOW_KINDS, WINDOW_KINDS, type WindowKind } from "../../layout/kinds";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import type { CommandIcon, SearchCommand } from "../commands/registry";
@@ -49,7 +49,7 @@ const WINDOW_ICONS: Record<WindowKind, CommandIcon> = {
 
 const PAGE_ICONS = { workspace: WorkspaceIcon, market: MarketIcon, heatmap: HeatmapIcon, etf: EtfIcon, journal: TradesIcon, backtest: BacktestIcon, accumulate: AccumulateIcon } as const;
 
-const addWindowCommands = (): readonly SearchCommand[] => WINDOW_KIND_LIST.map((kind): SearchCommand => ({
+const addWindowCommands = (): readonly SearchCommand[] => CREATABLE_WINDOW_KINDS.map((kind): SearchCommand => ({
   id: `add-window-${kind}`,
   label: `${WINDOW_KINDS[kind].name} 창 더하기`,
   keywords: `창 추가 add ${kind}`,
