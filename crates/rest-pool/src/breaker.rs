@@ -18,6 +18,15 @@ pub enum Health {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Admission {
+    Room,
+    Full,
+    Cooling { until: KstTime },
+    NoToken,
+    Halted,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Outcome {
     Answered,
     RequestFault,
@@ -67,20 +76,21 @@ impl Breaker {
         Breaker { health: Health::NoToken, transient_streak: 0, rate_limited: VecDeque::new() }
     }
 
-    pub(crate) fn health(&self) -> Health {
-        self.health
+    pub(crate) fn health_at(&self, now: KstTime) -> Health {
+        match self.health {
+            Health::Cooling { until } if now >= until => Health::Probing,
+            health => health,
+        }
     }
 
-    pub(crate) fn admits(&mut self, now: KstTime, in_flight: usize) -> bool {
-        if let Health::Cooling { until } = self.health
-            && now >= until
-        {
-            self.health = Health::Probing;
-        }
-        match self.health {
-            Health::Open => true,
-            Health::Probing => in_flight == 0,
-            Health::Cooling { .. } | Health::NoToken | Health::Halted => false,
+    pub(crate) fn admission(&self, now: KstTime, in_flight: usize, max_in_flight: usize) -> Admission {
+        match self.health_at(now) {
+            Health::Open if in_flight < max_in_flight => Admission::Room,
+            Health::Probing if in_flight == 0 => Admission::Room,
+            Health::Open | Health::Probing => Admission::Full,
+            Health::Cooling { until } => Admission::Cooling { until },
+            Health::NoToken => Admission::NoToken,
+            Health::Halted => Admission::Halted,
         }
     }
 
@@ -94,6 +104,7 @@ impl Breaker {
     }
 
     pub(crate) fn record(&mut self, outcome: Outcome, now: KstTime) {
+        self.health = self.health_at(now);
         match (self.health, outcome) {
             (Health::Halted, _) => return,
             (Health::NoToken, outcome) if outcome != Outcome::Halted => return,
@@ -146,14 +157,19 @@ mod tests {
         breaker
     }
 
+    fn admits(breaker: &Breaker, now: KstTime, in_flight: usize) -> bool {
+        breaker.admission(now, in_flight, 8) == Admission::Room
+    }
+
     #[test]
     fn a_lane_without_a_token_is_never_chosen_until_one_arrives() {
         let mut breaker = Breaker::new();
-        assert!(!breaker.admits(at(0), 0));
+        assert_eq!(breaker.admission(at(0), 0, 8), Admission::NoToken);
         breaker.token_present(true);
-        assert!(breaker.admits(at(0), 5));
+        assert!(admits(&breaker, at(0), 5));
+        assert_eq!(breaker.admission(at(0), 8, 8), Admission::Full);
         breaker.token_present(false);
-        assert_eq!(breaker.health(), Health::NoToken);
+        assert_eq!(breaker.health_at(at(0)), Health::NoToken);
     }
 
     #[test]
@@ -163,24 +179,25 @@ mod tests {
         breaker.record(Outcome::Answered, at(1));
         breaker.record(Outcome::Transient, at(2));
         breaker.record(Outcome::Transient, at(3));
-        assert_eq!(breaker.health(), Health::Open, "성공이 끼면 연속이 끊긴다");
+        assert_eq!(breaker.health_at(at(3)), Health::Open, "성공이 끼면 연속이 끊긴다");
         breaker.record(Outcome::Transient, at(4));
-        assert_eq!(breaker.health(), Health::Cooling { until: at(4 + COOL_DOWN_SECS) });
-        assert!(!breaker.admits(at(63), 0));
-        assert!(breaker.admits(at(64), 0));
-        assert_eq!(breaker.health(), Health::Probing);
-        assert!(!breaker.admits(at(64), 1), "반열림은 한 번에 하나만 보낸다");
+        let until = at(4 + COOL_DOWN_SECS);
+        assert_eq!(breaker.health_at(at(4)), Health::Cooling { until });
+        assert_eq!(breaker.admission(at(63), 0, 8), Admission::Cooling { until });
+        assert!(admits(&breaker, at(64), 0));
+        assert_eq!(breaker.health_at(at(64)), Health::Probing);
+        assert_eq!(breaker.admission(at(64), 1, 8), Admission::Full, "반열림은 한 번에 하나만 보내고 나머지는 바쁨으로 본다");
         breaker.record(Outcome::Answered, at(65));
-        assert_eq!(breaker.health(), Health::Open);
+        assert_eq!(breaker.health_at(at(65)), Health::Open);
     }
 
     #[test]
     fn a_failed_probe_cools_the_lane_again() {
         let mut breaker = open();
         breaker.record(Outcome::Gated { until: at(30) }, at(0));
-        assert!(breaker.admits(at(30), 0));
+        assert!(admits(&breaker, at(30), 0));
         breaker.record(Outcome::Transient, at(31));
-        assert_eq!(breaker.health(), Health::Cooling { until: at(31 + COOL_DOWN_SECS) });
+        assert_eq!(breaker.health_at(at(31)), Health::Cooling { until: at(31 + COOL_DOWN_SECS) });
     }
 
     #[test]
@@ -189,13 +206,13 @@ mod tests {
         for second in 0..10 {
             breaker.record(Outcome::RateLimited, at(second * 5));
         }
-        assert_eq!(breaker.health(), Health::Open);
+        assert_eq!(breaker.health_at(at(45)), Health::Open);
         breaker.record(Outcome::RateLimited, at(70));
-        assert_eq!(breaker.health(), Health::Open, "1분이 지난 제한 응답은 세지 않는다");
+        assert_eq!(breaker.health_at(at(70)), Health::Open, "1분이 지난 제한 응답은 세지 않는다");
         for second in 71..80 {
             breaker.record(Outcome::RateLimited, at(second));
         }
-        assert!(matches!(breaker.health(), Health::Cooling { .. }));
+        assert!(matches!(breaker.health_at(at(79)), Health::Cooling { .. }));
     }
 
     #[test]
@@ -204,8 +221,8 @@ mod tests {
         breaker.record(Outcome::Halted, at(0));
         breaker.token_present(true);
         breaker.record(Outcome::Answered, at(1));
-        assert_eq!(breaker.health(), Health::Halted);
-        assert!(!breaker.admits(at(10_000), 0));
+        assert_eq!(breaker.health_at(at(1)), Health::Halted);
+        assert_eq!(breaker.admission(at(10_000), 0, 8), Admission::Halted);
     }
 
     #[test]
@@ -215,18 +232,18 @@ mod tests {
         for outcome in [Outcome::Answered, Outcome::Gated { until: at(5) }, Outcome::Transient, Outcome::Transient, Outcome::Transient] {
             breaker.record(outcome, at(1));
         }
-        assert_eq!(breaker.health(), Health::NoToken);
-        assert!(!breaker.admits(at(1_000), 0));
+        assert_eq!(breaker.health_at(at(1)), Health::NoToken);
+        assert!(!admits(&breaker, at(1_000), 0));
         breaker.record(Outcome::Halted, at(2));
-        assert_eq!(breaker.health(), Health::Halted);
+        assert_eq!(breaker.health_at(at(2)), Health::Halted);
     }
 
     #[test]
     fn a_lost_token_closes_the_lane_until_the_token_file_changes() {
         let mut breaker = open();
         breaker.record(Outcome::TokenLost, at(0));
-        assert!(!breaker.admits(at(1_000), 0));
+        assert!(!admits(&breaker, at(1_000), 0));
         breaker.token_present(true);
-        assert_eq!(breaker.health(), Health::Open);
+        assert_eq!(breaker.health_at(at(1_000)), Health::Open);
     }
 }
