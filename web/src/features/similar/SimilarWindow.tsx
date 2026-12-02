@@ -4,13 +4,17 @@ import type { KstDate } from "../../api/generated/KstDate";
 import type { WindowId } from "../../layout/kinds";
 import { kstIsoDate } from "../../lib/kst";
 import { chartWindows, useLayoutStore, type ChartWindowState } from "../../stores/layout";
+import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";
 import { useSimilarEntry, useSimilarStore, visibleMatchesOf, type VisibleMatchRow } from "../../stores/similar";
 import { DEFAULT_SIMILAR_FILTERS } from "./explain";
+import { useSimilarLibraryStore } from "./libraryStore";
 import { navigateStepCase, navigateToCase, navigateToRef, restoreHydratedCaseNav } from "./navigate";
 import { SimilarFilters } from "./SimilarFilters";
+import { researchPatternToday, SimilarLibraryPopover } from "./SimilarLibraryPopover";
 import { SimilarMatchList } from "./SimilarMatchList";
 import { SimilarRefCard } from "./SimilarRefCard";
+import { SimilarSaveModal } from "./SimilarSaveModal";
 import { SimilarShortcutHelp } from "./SimilarShortcutHelp";
 import "./similar.css";
 
@@ -74,10 +78,21 @@ export function SimilarWindow({ id }: { id: WindowId }) {
   const setSort = useSimilarStore((s) => s.setSort);
   const toggleStarredOnly = useSimilarStore((s) => s.toggleStarredOnly);
   const swapWithPreviousHistory = useSimilarStore((s) => s.swapWithPreviousHistory);
+  const accountState = useAccountStore((s) => s.status?.state);
+  const libraryCount = useSimilarLibraryStore((s) => s.accountItems.length + s.localItems.length);
+  const refreshLibrary = useSimilarLibraryStore((s) => s.refresh);
+  const loadFullPattern = useSimilarLibraryStore((s) => s.loadFull);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const libraryTriggerRef = useRef<HTMLButtonElement>(null);
 
   const restoredRefKey = useRef<string | null>(null);
   const restoredNavRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    void refreshLibrary();
+  }, [refreshLibrary, accountState]);
 
   useEffect(() => {
     if (restoredNavRef.current) return;
@@ -133,6 +148,16 @@ export function SimilarWindow({ id }: { id: WindowId }) {
     } else if (key === "r" || key === "R") {
       e.preventDefault();
       void runRecentFiveSearch(id);
+    } else if (key === "s" || key === "S") {
+      if (entry.session) {
+        e.preventDefault();
+        setLibraryOpen(false);
+        setSaveOpen(true);
+      }
+    } else if (key === "l" || key === "L") {
+      e.preventDefault();
+      setSaveOpen(false);
+      setLibraryOpen((prev) => !prev);
     } else if (key === "?") {
       e.preventDefault();
       e.stopPropagation();
@@ -141,6 +166,42 @@ export function SimilarWindow({ id }: { id: WindowId }) {
   };
 
   const session = entry.session;
+
+  const handleResearchSnapshot = useCallback(async () => {
+    if (!session?.snapshotOf) return;
+    const libState = useSimilarLibraryStore.getState();
+    const found =
+      libState.accountItems.find((e) => e.id === session.snapshotOf?.id) ??
+      libState.localItems.find((e) => e.id === session.snapshotOf?.id);
+    if (found) {
+      const full = await loadFullPattern(found.id, found.source);
+      if (full) {
+        await researchPatternToday(id, full);
+        return;
+      }
+    }
+    await useSimilarStore.getState().searchByFeatures(
+      id,
+      {
+        code: session.reference.code,
+        name: session.reference.name,
+        start: session.reference.start,
+        end: session.reference.end,
+        market: session.market,
+        bars: session.reference.features,
+        frame: session.reference.frame,
+        previewBars: session.reference.bars,
+        coreStartIndex: session.reference.coreStartIndex,
+      },
+      {
+        filters: session.filters,
+        libId: session.libId,
+        libName: session.libName,
+        newAfterDay: session.snapshotOf.savedLastDay,
+        savedBookmarks: session.bookmarks,
+      },
+    );
+  }, [id, loadFullPattern, session]);
 
   return (
     <div
@@ -163,6 +224,21 @@ export function SimilarWindow({ id }: { id: WindowId }) {
             title="연동 차트 종목의 최근 5봉으로 찾기 (R)"
           >
             최근 5봉
+          </button>
+          <button
+            ref={libraryTriggerRef}
+            type="button"
+            className="sim-btn-ghost"
+            data-testid="similar-library-trigger"
+            aria-haspopup="dialog"
+            aria-expanded={libraryOpen}
+            onClick={() => {
+              if (!libraryOpen) void refreshLibrary();
+              setLibraryOpen((prev) => !prev);
+            }}
+            title="저장된 패턴 목록 열기 (L)"
+          >
+            저장된 패턴 {libraryCount} ▾
           </button>
         </div>
       </div>
@@ -205,7 +281,8 @@ export function SimilarWindow({ id }: { id: WindowId }) {
                 }
               }}
               onOpenSave={() => {
-                useSelectionStore.getState().showToast("패턴 저장은 다음 단계에서 열립니다");
+                setLibraryOpen(false);
+                setSaveOpen(true);
               }}
               onFocusRef={() => navigateToRef(id)}
             />
@@ -233,10 +310,13 @@ export function SimilarWindow({ id }: { id: WindowId }) {
               void updateFilters(id, patch);
             }}
             onScrollChange={(top) => setScrollTop(id, top)}
+            onResearchToday={() => {
+              void handleResearchSnapshot();
+            }}
           />
 
           <div className="sim-footer">
-            <span>↑↓ 훑기 · [ ] 사례 · B ★ · Esc 복귀</span>
+            <span>↑↓ 훑기 · [ ] 사례 · B ★ · S 저장 · L 목록</span>
             <div className="sim-footer-right">
               <button
                 type="button"
@@ -254,6 +334,25 @@ export function SimilarWindow({ id }: { id: WindowId }) {
           </div>
         </>
       )}
+
+      {session && (
+        <SimilarSaveModal
+          open={saveOpen}
+          winId={id}
+          session={session}
+          onClose={() => setSaveOpen(false)}
+        />
+      )}
+
+      <SimilarLibraryPopover
+        open={libraryOpen}
+        anchorRef={libraryTriggerRef}
+        winId={id}
+        session={session}
+        history={entry.history}
+        onClose={() => setLibraryOpen(false)}
+        onOpenSave={() => setSaveOpen(true)}
+      />
 
       <SimilarShortcutHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
     </div>

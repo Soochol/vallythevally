@@ -15,7 +15,7 @@ const SHORTCUTS: readonly { readonly keys: string; readonly label: string; reado
   { keys: "Esc", label: "팝오버 닫기 → 둘러보기 복귀 → 기준 패턴", scope: "전역" },
   { keys: "B", label: "커서 사례 북마크 (★)", scope: "창 · 사례 차트" },
   { keys: "Shift + 끌기", label: "언제든 차트 구간 선택 (3~15봉)", scope: "연동 차트" },
-  { keys: "R", label: "최근 5봉으로 찾기", scope: "유사 패턴 창" },
+  { keys: "S / L / R", label: "저장 / 저장된 패턴 / 최근 5봉", scope: "유사 패턴 창" },
   { keys: "?", label: "유사 패턴 단축키 도움말", scope: "유사 패턴 창" },
 ];
 
