@@ -16,31 +16,33 @@ interface Preview {
   total: number;
 }
 
-const previews = new Map<string, Preview | "failed">();
+const settled = new Map<string, Preview | "invalid">();
 
 const PREVIEW_SESSION = "template-gallery";
 
-function usePreviews(): ReadonlyMap<string, Preview | "failed"> {
+function usePreviews(busy: boolean): { settled: ReadonlyMap<string, Preview | "invalid">; failed: ReadonlySet<string> } {
+  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const [, setTick] = useState(0);
   useEffect(() => {
+    if (busy) return;
     const controller = new AbortController();
-    const pending = TEMPLATES.filter((t) => !isMinute(t) && !previews.has(t.id));
+    const pending = TEMPLATES.filter((t) => !isMinute(t) && !settled.has(t.id));
     void (async () => {
       for (const template of pending) {
         if (controller.signal.aborted) return;
         try {
           const response = await runBacktest({ source: template.source, params: [], session: PREVIEW_SESSION }, controller.signal);
-          previews.set(template.id, response.kind === "done" ? { equity: response.result.equity, total: response.result.metrics.totalReturn } : "failed");
+          settled.set(template.id, response.kind === "done" ? { equity: response.result.equity, total: response.result.metrics.totalReturn } : "invalid");
+          setTick((n) => n + 1);
         } catch {
           if (controller.signal.aborted) return;
-          previews.set(template.id, "failed");
+          setFailed((now) => new Set(now).add(template.id));
         }
-        setTick((n) => n + 1);
       }
     })();
     return () => controller.abort();
-  }, []);
-  return previews;
+  }, [busy]);
+  return { settled, failed };
 }
 
 function Sparkline({ points }: { points: BacktestEquityPoint[] }) {
@@ -55,10 +57,10 @@ function Sparkline({ points }: { points: BacktestEquityPoint[] }) {
   );
 }
 
-function PreviewOf({ template, preview }: { template: Template; preview: Preview | "failed" | undefined }) {
+function PreviewOf({ template, preview, failed, busy }: { template: Template; preview: Preview | "invalid" | undefined; failed: boolean; busy: boolean }) {
   if (isMinute(template)) return <span className="bt-muted">분봉은 고른 뒤 자료 탭에서 분봉을 받아 돌립니다.</span>;
-  if (preview === undefined) return <span className="bt-muted">미리 돌리는 중…</span>;
-  if (preview === "failed") return <span className="bt-muted">미리 돌리지 못했습니다.</span>;
+  if (preview === "invalid" || (preview === undefined && failed)) return <span className="bt-muted">미리 돌리지 못했습니다. 다시 열면 다시 돌립니다.</span>;
+  if (preview === undefined) return <span className="bt-muted">{busy ? "지금 코드의 계산이 끝나면 미리 돌립니다…" : "미리 돌리는 중…"}</span>;
   return (
     <>
       <Sparkline points={preview.equity} />
@@ -69,9 +71,9 @@ function PreviewOf({ template, preview }: { template: Template; preview: Preview
   );
 }
 
-export function TemplateGallery({ onPick, onClose }: { onPick: (template: Template) => void; onClose: () => void }) {
+export function TemplateGallery({ busy, onPick, onClose }: { busy: boolean; onPick: (template: Template) => void; onClose: () => void }) {
   const titleId = useId();
-  const shown = usePreviews();
+  const { settled: shown, failed } = usePreviews(busy);
   const groups = Object.keys(GROUP_LABEL) as TemplateGroup[];
   return (
     <DialogFrame solid panelClassName="dialog-raised bt-dialog" labelledBy={titleId} onClose={onClose} width="w-[min(960px,calc(100vw-32px))] h-[min(760px,88dvh)]">
@@ -98,7 +100,7 @@ export function TemplateGallery({ onPick, onClose }: { onPick: (template: Templa
                       ))}
                     </span>
                     <span className="bt-template-preview">
-                      <PreviewOf template={template} preview={shown.get(template.id)} />
+                      <PreviewOf template={template} preview={shown.get(template.id)} failed={failed.has(template.id)} busy={busy} />
                     </span>
                   </button>
                 </li>

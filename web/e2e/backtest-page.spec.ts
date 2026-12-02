@@ -1101,3 +1101,40 @@ test("단축키로 결과 탭·지금 계산·말로 쓰기·A로 고정·서식
   await page.keyboard.press("k");
   await expect(trades.locator("tbody tr").first()).toHaveAttribute("aria-selected", "true");
 });
+
+test("미리 돌리기가 한 번 실패한 템플릿은 갤러리를 다시 열면 다시 돌린다", async ({ page, scenario }) => {
+  let refused = 0;
+  scenario.on("/api/backtest/run", (request: Request) => {
+    const body = request.postDataJSON() as BacktestRequest;
+    if (body.source.includes('strategy("이동평균 골든크로스"') && refused === 0) {
+      refused += 1;
+      return { status: 409, body: { error: { code: "conflict", message: "새 실행이 들어와 이 실행을 멈췄습니다", reason: null, retryAt: null, manualActionRequired: false } } };
+    }
+    return { body: answer(body.source) };
+  });
+  await page.goto("/backtest");
+  await expect(page.getByRole("img", { name: "수익곡선" })).toBeVisible();
+  const open = page.getByRole("button", { name: "템플릿", exact: true });
+  await open.click();
+  const gallery = page.getByRole("dialog", { name: "템플릿" });
+  await expect(gallery.locator(".bt-template-spark")).toHaveCount(9);
+  await expect(gallery.locator('[data-template="golden-cross"]')).toContainText("미리 돌리지 못했습니다");
+  await gallery.getByRole("button", { name: "닫기" }).click();
+  await open.click();
+  await expect(gallery.locator(".bt-template-spark")).toHaveCount(10);
+});
+
+test("자동 완성 목록이 열린 채 Ctrl+Enter를 누르면 코드는 그대로 두고 바로 계산만 한다", async ({ page, scenario }) => {
+  const seen = serveBacktest(scenario);
+  await page.goto("/backtest");
+  await expect(page.getByRole("img", { name: "수익곡선" })).toBeVisible();
+  const editor = code(page);
+  await editor.click();
+  await editor.press("Control+End");
+  await page.keyboard.type("\nx = sm");
+  await expect(page.getByRole("listbox")).toBeVisible();
+  const before = await editor.inputValue();
+  await editor.press("Control+Enter");
+  await expect.poll(() => seen.at(-1)).toBe(before);
+  await expect(editor).toHaveValue(before);
+});

@@ -124,6 +124,7 @@ function CodeEditor({ source, onChange, diagnostics, service, onCaret, completio
         onBlur={() => onCompletions([], 0)}
         onScroll={sync}
         onKeyDown={(event) => {
+          if (event.defaultPrevented) return;
           if (open) {
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
               event.preventDefault();
@@ -703,6 +704,7 @@ export function BacktestPage() {
       </div>
       {dialog === "templates" && (
         <TemplateGallery
+          busy={run.phase === "running"}
           onPick={(template) => {
             replace(template.source);
             setDialog(null);
