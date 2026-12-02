@@ -1,36 +1,40 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use domain::{KstDate, SeriesKey, StockCode, Venue};
+use domain::{StockCode, Venue};
 use futures::future::BoxFuture;
-use server::api::{self, ApiErrorCode, ApiErrorReason};
+use server::api::{ApiErrorCode, ApiErrorReason};
 use server::kiwoom::api::{MarketRequest, StockQuotes};
-use server::kiwoom::market_source::{self as kiwoom, KiwoomPages, Paged};
+use server::kiwoom::market_source::{KiwoomPages, KiwoomSource, Paged};
 use server::kiwoom::rest::ContKey;
 use server::kiwoom::wire::parse_day_summary;
-use server::market_source::{
-    ChartPage, Cursor, DaySummary, MarketFeatures, MarketSource, MergeScope, OrderBookSnapshot, Priority, QuoteRow, SourceError, SourceFailure, StockFundamentals, TapePage,
-};
-use server::symbols::Directory;
+use server::market_source::{Cursor, DaySummary, MergeScope, Priority, SourceError, SourceFailure};
 use tokio::sync::oneshot;
+use tokio::task::AbortHandle;
 
 use crate::lane::LaneId;
 use crate::pool::{PoolError, RestPool};
 
 pub const QUOTE_BATCH_WINDOW: Duration = Duration::from_millis(10);
 
-fn failure(reason: ApiErrorReason, message: &str) -> SourceError {
-    SourceError::Failed(SourceFailure { code: ApiErrorCode::KiwoomUnavailable, reason, message: message.to_owned(), retry_at: None, manual_action_required: false })
+fn failure(code: ApiErrorCode, reason: ApiErrorReason, message: &str) -> SourceFailure {
+    SourceFailure { code, reason, message: message.to_owned(), retry_at: None, manual_action_required: false }
 }
 
 impl From<PoolError> for SourceError {
     fn from(error: PoolError) -> SourceError {
-        match error {
-            PoolError::Kiwoom(error) => error.into(),
-            PoolError::Busy => failure(ApiErrorReason::RateLimited, "조회 풀의 차선이 모두 바쁩니다. 잠시 뒤 다시 시도하세요"),
-            PoolError::Unavailable => failure(ApiErrorReason::NotConnected, "조회 풀에 열린 차선이 없습니다"),
-            PoolError::LaneLost => failure(ApiErrorReason::KiwoomUnreachable, "연속조회를 잇던 차선이 닫혔습니다. 처음부터 다시 받으세요"),
-        }
+        let unavailable = |reason, message| failure(ApiErrorCode::KiwoomUnavailable, reason, message);
+        SourceError::Failed(match error {
+            PoolError::Kiwoom(error) => return error.into(),
+            PoolError::Busy => unavailable(ApiErrorReason::RateLimited, "조회 풀의 차선이 모두 바쁩니다. 잠시 뒤 다시 시도하세요"),
+            PoolError::Cooling { until } => SourceFailure { retry_at: Some(until), ..unavailable(ApiErrorReason::KiwoomUnreachable, "조회 풀의 차선이 모두 잠시 쉬는 중입니다") },
+            PoolError::NoToken => unavailable(ApiErrorReason::NotConnected, "조회 풀에 토큰을 받은 차선이 없습니다"),
+            PoolError::Halted => SourceFailure {
+                manual_action_required: true,
+                ..failure(ApiErrorCode::KiwoomAuthFailed, ApiErrorReason::AuthBlocked, "조회 풀의 차선이 모두 인증 차단으로 멈췄습니다. 운영자가 원인을 고쳐야 합니다")
+            },
+            PoolError::LaneLost => unavailable(ApiErrorReason::InvalidRequest, "연속조회를 이을 수 없는 커서입니다. 처음부터 다시 받으세요"),
+        })
     }
 }
 
@@ -40,7 +44,8 @@ fn cursor_of(lane: LaneId, cont: &ContKey) -> Cursor {
 
 fn continuation_of(cursor: &Cursor) -> Option<(LaneId, ContKey)> {
     let (lane, key) = cursor.as_str().split_once(':')?;
-    Some((LaneId(lane.parse().ok()?), ContKey::new(key)))
+    let digits = !lane.is_empty() && lane.bytes().all(|byte| byte.is_ascii_digit());
+    (digits && !key.is_empty()).then(|| Some((LaneId(lane.parse().ok()?), ContKey::new(key)))).flatten()
 }
 
 impl KiwoomPages for RestPool {
@@ -68,8 +73,28 @@ type SummaryReply = oneshot::Sender<Result<DaySummary, SourceError>>;
 struct Batch {
     id: u64,
     priority: Priority,
-    rows: Vec<(StockCode, Venue)>,
-    waiting: Vec<((StockCode, Venue), SummaryReply)>,
+    rows: Vec<((StockCode, Venue), Vec<SummaryReply>)>,
+    timer: Option<AbortHandle>,
+}
+
+impl Batch {
+    fn join(&mut self, row: (StockCode, Venue), priority: Priority, reply: SummaryReply) {
+        self.priority = self.priority.min(priority);
+        match self.rows.iter_mut().find(|(asked, _)| *asked == row) {
+            Some((_, replies)) => replies.push(reply),
+            None => self.rows.push((row, vec![reply])),
+        }
+    }
+
+    fn is_full(&self) -> bool {
+        self.rows.len() >= StockQuotes::MAX
+    }
+
+    fn stop_timer(&mut self) {
+        if let Some(timer) = self.timer.take() {
+            timer.abort();
+        }
+    }
 }
 
 #[derive(Default)]
@@ -84,14 +109,28 @@ pub struct PooledSource {
 }
 
 async fn send_batch(pool: Arc<RestPool>, batch: Batch) {
-    let req = StockQuotes::of_venues(&batch.rows).expect("묶음은 1~MAX개다");
+    let waiting: Vec<_> = batch
+        .rows
+        .into_iter()
+        .filter_map(|(row, replies)| {
+            let replies: Vec<SummaryReply> = replies.into_iter().filter(|reply| !reply.is_closed()).collect();
+            (!replies.is_empty()).then_some((row, replies))
+        })
+        .collect();
+    if waiting.is_empty() {
+        return;
+    }
+    let rows: Vec<(StockCode, Venue)> = waiting.iter().map(|(row, _)| *row).collect();
+    let req = StockQuotes::of_venues(&rows).expect("묶음은 1~MAX개다");
     let result = pool.page(&req, None, batch.priority, MergeScope::default()).await;
-    for ((code, venue), reply) in batch.waiting {
+    for ((code, venue), replies) in waiting {
         let answer = match &result {
             Ok(page) => Ok(parse_day_summary(&page.body, code, venue)),
-            Err(error) => Err(error.clone().into()),
+            Err(error) => Err(SourceError::from(error.clone())),
         };
-        let _ = reply.send(answer);
+        for reply in replies {
+            let _ = reply.send(answer.clone());
+        }
     }
 }
 
@@ -104,7 +143,11 @@ impl PooledSource {
         &self.pool
     }
 
-    fn close_later(&self, id: u64) {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Batches> {
+        self.batches.lock().expect("현재가 묶음 잠금")
+    }
+
+    fn close_later(&self, id: u64) -> AbortHandle {
         let (pool, batches) = (self.pool.clone(), self.batches.clone());
         tokio::spawn(async move {
             tokio::time::sleep(QUOTE_BATCH_WINDOW).await;
@@ -115,88 +158,108 @@ impl PooledSource {
             if let Some(batch) = due {
                 send_batch(pool, batch).await;
             }
-        });
+        })
+        .abort_handle()
     }
 
     async fn batched_day_summary(&self, code: StockCode, venue: Venue, priority: Priority) -> Result<DaySummary, SourceError> {
         let (reply, answer) = oneshot::channel();
-        let full = {
-            let mut batches = self.batches.lock().expect("현재가 묶음 잠금");
-            if batches.open.is_none() {
+        let (opened, full) = {
+            let mut batches = self.lock();
+            let opened = if batches.open.is_none() {
                 batches.opened += 1;
                 let id = batches.opened;
-                batches.open = Some(Batch { id, priority, rows: Vec::new(), waiting: Vec::new() });
-                self.close_later(id);
-            }
-            let batch = batches.open.as_mut().expect("방금 열었다");
-            batch.priority = batch.priority.min(priority);
-            if !batch.rows.contains(&(code, venue)) {
-                batch.rows.push((code, venue));
-            }
-            batch.waiting.push(((code, venue), reply));
-            if batch.rows.len() >= StockQuotes::MAX { batches.open.take() } else { None }
+                batches.open = Some(Batch { id, priority, rows: Vec::new(), timer: None });
+                Some(id)
+            } else {
+                None
+            };
+            let batch = batches.open.as_mut().expect("방금 열었거나 열려 있다");
+            batch.join((code, venue), priority, reply);
+            let full = if batch.is_full() { batches.open.take() } else { None };
+            (opened, full)
         };
-        if let Some(batch) = full {
+        if let Some(id) = opened {
+            let timer = self.close_later(id);
+            match self.lock().open.as_mut().filter(|batch| batch.id == id) {
+                Some(batch) => batch.timer = Some(timer),
+                None => timer.abort(),
+            }
+        }
+        if let Some(mut batch) = full {
+            batch.stop_timer();
             tokio::spawn(send_batch(self.pool.clone(), batch));
         }
-        answer.await.unwrap_or_else(|_| Err(PoolError::Unavailable.into()))
+        answer.await.unwrap_or_else(|_| {
+            Err(SourceError::Failed(failure(ApiErrorCode::Internal, ApiErrorReason::UnknownFailure, "현재가 묶음 작업이 답하지 못하고 끝났습니다")))
+        })
     }
 }
 
-impl MarketSource for PooledSource {
-    fn features(&self) -> MarketFeatures {
-        MarketFeatures::ALL
-    }
+impl KiwoomPages for PooledSource {
+    type Error = PoolError;
 
-    fn outage(&self) -> Option<SourceError> {
+    async fn page<'a, R>(&'a self, req: &'a R, cursor: Option<Cursor>, priority: Priority, scope: MergeScope) -> Result<Paged<R::Response>, PoolError>
+    where
+        R: MarketRequest,
+        R::Response: Send,
+    {
+        self.pool.page(req, cursor, priority, scope).await
+    }
+}
+
+impl KiwoomSource for PooledSource {
+    fn kiwoom_outage(&self) -> Option<SourceError> {
         self.pool.outage().map(SourceError::from)
     }
 
-    fn list_outage(&self) -> Option<SourceError> {
+    fn kiwoom_list_outage(&self) -> Option<SourceError> {
         None
     }
 
-    fn until_outage(&self) -> BoxFuture<'_, SourceError> {
+    fn until_kiwoom_outage(&self) -> BoxFuture<'_, SourceError> {
+        Box::pin(async move {
+            self.pool.until_halted().await;
+            PoolError::Halted.into()
+        })
+    }
+
+    fn until_kiwoom_list_outage(&self) -> BoxFuture<'_, SourceError> {
         Box::pin(std::future::pending())
     }
 
-    fn until_list_outage(&self) -> BoxFuture<'_, SourceError> {
-        Box::pin(std::future::pending())
-    }
-
-    fn directory(&self, priority: Priority) -> BoxFuture<'_, Result<Directory, SourceError>> {
-        Box::pin(kiwoom::directory(&*self.pool, priority))
-    }
-
-    fn fundamentals(&self, code: StockCode, priority: Priority) -> BoxFuture<'_, Result<Option<StockFundamentals>, SourceError>> {
-        Box::pin(kiwoom::fundamentals(&*self.pool, code, priority))
-    }
-
-    fn quotes(&self, rows: Vec<(StockCode, Venue)>, priority: Priority) -> BoxFuture<'_, Result<Vec<QuoteRow>, SourceError>> {
-        Box::pin(kiwoom::quotes(&*self.pool, rows, priority))
-    }
-
-    fn day_summary(&self, code: StockCode, venue: Venue, priority: Priority) -> BoxFuture<'_, Result<DaySummary, SourceError>> {
+    fn kiwoom_day_summary(&self, code: StockCode, venue: Venue, priority: Priority) -> BoxFuture<'_, Result<DaySummary, SourceError>> {
         Box::pin(self.batched_day_summary(code, venue, priority))
     }
+}
 
-    fn chart_page(&self, key: SeriesKey, base: KstDate, cursor: Option<Cursor>, priority: Priority, scope: MergeScope) -> BoxFuture<'_, Result<ChartPage, SourceError>> {
-        Box::pin(kiwoom::chart_page(&*self.pool, key, base, cursor, priority, scope))
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(text: &str) -> (StockCode, Venue) {
+        (StockCode::parse(text).unwrap(), Venue::Combined)
     }
 
-    fn order_book(&self, code: StockCode, venue: Venue, priority: Priority) -> BoxFuture<'_, Result<OrderBookSnapshot, SourceError>> {
-        Box::pin(kiwoom::order_book(&*self.pool, code, venue, priority))
+    #[test]
+    fn a_batch_takes_the_most_urgent_priority_and_keeps_one_row_per_code_and_venue() {
+        let mut batch = Batch { id: 1, priority: Priority::Background, rows: Vec::new(), timer: None };
+        batch.join(row("005930"), Priority::Background, oneshot::channel().0);
+        assert_eq!(batch.priority, Priority::Background);
+        batch.join(row("000660"), Priority::Screen, oneshot::channel().0);
+        batch.join(row("005930"), Priority::ScreenBulk, oneshot::channel().0);
+        batch.join((StockCode::parse("005930").unwrap(), Venue::Krx), Priority::Recovery, oneshot::channel().0);
+        assert_eq!(batch.priority, Priority::Screen, "더 급한 요청이 들어오면 묶음이 그 단계로 오른다");
+        let rows: Vec<_> = batch.rows.iter().map(|(row, replies)| (*row, replies.len())).collect();
+        assert_eq!(rows, [(row("005930"), 2), (row("000660"), 1), ((StockCode::parse("005930").unwrap(), Venue::Krx), 1)]);
     }
 
-    fn trades_page(&self, code: StockCode, venue: Venue, cursor: Option<Cursor>, priority: Priority) -> BoxFuture<'_, Result<TapePage<api::TradePrint>, SourceError>> {
-        Box::pin(kiwoom::trades_page(&*self.pool, code, venue, cursor, priority))
-    }
-
-    fn program_trades_page(&self, code: StockCode, today: KstDate, cursor: Option<Cursor>, priority: Priority) -> BoxFuture<'_, Result<TapePage<api::ProgramTradePoint>, SourceError>> {
-        Box::pin(kiwoom::program_trades_page(&*self.pool, code, today, cursor, priority))
-    }
-
-    fn supports_past_program_trades(&self) -> bool {
-        true
+    #[test]
+    fn a_cursor_needs_a_lane_number_and_a_key() {
+        assert_eq!(continuation_of(&Cursor::new("2:A005930")), Some((LaneId(2), ContKey::new("A005930"))));
+        assert_eq!(continuation_of(&Cursor::new("2:a:b")), Some((LaneId(2), ContKey::new("a:b"))));
+        for forged in ["0:", ":key", "+0:key", "x:key", "key", "", "99999999999999999999999:key"] {
+            assert_eq!(continuation_of(&Cursor::new(forged)), None, "{forged:?}");
+        }
     }
 }

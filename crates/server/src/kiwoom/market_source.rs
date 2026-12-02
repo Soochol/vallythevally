@@ -55,7 +55,7 @@ pub struct Paged<T> {
 }
 
 pub trait KiwoomPages: Send + Sync {
-    type Error: Send;
+    type Error: Send + Into<SourceError>;
 
     fn page<'a, R>(&'a self, req: &'a R, cursor: Option<Cursor>, priority: Priority, scope: MergeScope) -> impl Future<Output = Result<Paged<R::Response>, Self::Error>> + Send + 'a
     where
@@ -115,11 +115,10 @@ pub async fn refresh_symbols(symbols: &SymbolDirectory, rest: &KiwoomRest, prior
 async fn chart<P, R>(pages: &P, req: &R, cursor: Option<Cursor>, period: Period, priority: Priority, scope: MergeScope) -> Result<ChartPage, SourceError>
 where
     P: KiwoomPages,
-    SourceError: From<P::Error>,
     R: MarketRequest,
     R::Response: ChartBody + Send,
 {
-    let page = pages.page(req, cursor, priority, scope).await?;
+    let page = pages.page(req, cursor, priority, scope).await.map_err(Into::into)?;
     match parse_chart(page.body, period) {
         Ok(ChartRows::Rows(bars)) => Ok(ChartPage { bars, next: page.next }),
         Ok(ChartRows::UnknownSymbol) => Err(SourceError::UnknownSymbol),
@@ -130,25 +129,21 @@ where
     }
 }
 
-pub async fn directory<P: KiwoomPages>(pages: &P, priority: Priority) -> Result<Directory, SourceError>
-where
-    SourceError: From<P::Error>,
+async fn directory<P: KiwoomPages>(pages: &P, priority: Priority) -> Result<Directory, SourceError>
 {
-    Ok(fetch_directory(pages, priority).await?)
+    fetch_directory(pages, priority).await.map_err(Into::into)
 }
 
-pub async fn fundamentals<P: KiwoomPages>(pages: &P, code: StockCode, priority: Priority) -> Result<Option<StockFundamentals>, SourceError>
-where
-    SourceError: From<P::Error>,
+async fn fundamentals<P: KiwoomPages>(pages: &P, code: StockCode, priority: Priority) -> Result<Option<StockFundamentals>, SourceError>
 {
-    let page = pages.page(&StockBasicInfo::new(code), None, priority, MergeScope::default()).await?;
+    let page = pages.page(&StockBasicInfo::new(code), None, priority, MergeScope::default()).await.map_err(Into::into)?;
     Ok(match page.body {
         StockBasicInfoResponse::UnknownSymbol => None,
         StockBasicInfoResponse::Found { fundamentals, .. } => Some(*fundamentals),
     })
 }
 
-pub fn quote_rows(body: StockQuotesResponse) -> impl Iterator<Item = QuoteRow> {
+fn quote_rows(body: StockQuotesResponse) -> impl Iterator<Item = QuoteRow> {
     parse_quotes(body).into_iter().map(|q| QuoteRow {
         code: q.code,
         venue: q.venue,
@@ -160,31 +155,25 @@ pub fn quote_rows(body: StockQuotesResponse) -> impl Iterator<Item = QuoteRow> {
     })
 }
 
-pub async fn quotes<P: KiwoomPages>(pages: &P, rows: Vec<(StockCode, Venue)>, priority: Priority) -> Result<Vec<QuoteRow>, SourceError>
-where
-    SourceError: From<P::Error>,
+async fn quotes<P: KiwoomPages>(pages: &P, rows: Vec<(StockCode, Venue)>, priority: Priority) -> Result<Vec<QuoteRow>, SourceError>
 {
     let mut out = Vec::new();
     for chunk in rows.chunks(StockQuotes::MAX) {
         let req = StockQuotes::of_venues(chunk).expect("chunks는 1~MAX개다");
-        let page = pages.page(&req, None, priority, MergeScope::default()).await?;
+        let page = pages.page(&req, None, priority, MergeScope::default()).await.map_err(Into::into)?;
         out.extend(quote_rows(page.body));
     }
     Ok(out)
 }
 
-pub async fn day_summary<P: KiwoomPages>(pages: &P, code: StockCode, venue: Venue, priority: Priority) -> Result<DaySummary, SourceError>
-where
-    SourceError: From<P::Error>,
+async fn day_summary<P: KiwoomPages>(pages: &P, code: StockCode, venue: Venue, priority: Priority) -> Result<DaySummary, SourceError>
 {
     let req = StockQuotes::of_venues(&[(code, venue)]).expect("종목 하나다");
-    let page = pages.page(&req, None, priority, MergeScope::default()).await?;
+    let page = pages.page(&req, None, priority, MergeScope::default()).await.map_err(Into::into)?;
     Ok(parse_day_summary(&page.body, code, venue))
 }
 
-pub async fn chart_page<P: KiwoomPages>(pages: &P, key: SeriesKey, base: KstDate, cursor: Option<Cursor>, priority: Priority, scope: MergeScope) -> Result<ChartPage, SourceError>
-where
-    SourceError: From<P::Error>,
+async fn chart_page<P: KiwoomPages>(pages: &P, key: SeriesKey, base: KstDate, cursor: Option<Cursor>, priority: Priority, scope: MergeScope) -> Result<ChartPage, SourceError>
 {
     const MINUTE: &str = "달력 봉이 아니면 분봉이다";
     let p = key.period;
@@ -206,11 +195,9 @@ where
     }
 }
 
-pub async fn order_book<P: KiwoomPages>(pages: &P, code: StockCode, venue: Venue, priority: Priority) -> Result<OrderBookSnapshot, SourceError>
-where
-    SourceError: From<P::Error>,
+async fn order_book<P: KiwoomPages>(pages: &P, code: StockCode, venue: Venue, priority: Priority) -> Result<OrderBookSnapshot, SourceError>
 {
-    let book = pages.page(&StockOrderBook::new(code, venue), None, priority, MergeScope::default()).await?.body;
+    let book = pages.page(&StockOrderBook::new(code, venue), None, priority, MergeScope::default()).await.map_err(Into::into)?.body;
     Ok(OrderBookSnapshot {
         asks: book.asks,
         bids: book.bids,
@@ -223,43 +210,68 @@ where
     })
 }
 
-pub async fn trades_page<P: KiwoomPages>(pages: &P, code: StockCode, venue: Venue, cursor: Option<Cursor>, priority: Priority) -> Result<TapePage<api::TradePrint>, SourceError>
-where
-    SourceError: From<P::Error>,
+async fn trades_page<P: KiwoomPages>(pages: &P, code: StockCode, venue: Venue, cursor: Option<Cursor>, priority: Priority) -> Result<TapePage<api::TradePrint>, SourceError>
 {
-    let page = pages.page(&StockTrades::new(code, venue), cursor, priority, MergeScope::default()).await?;
+    let page = pages.page(&StockTrades::new(code, venue), cursor, priority, MergeScope::default()).await.map_err(Into::into)?;
     let parsed = page.body.trades();
     Ok(TapePage { rows: parsed.rows, skipped: parsed.skipped, next: page.next })
 }
 
-pub async fn program_trades_page<P: KiwoomPages>(pages: &P, code: StockCode, today: KstDate, cursor: Option<Cursor>, priority: Priority) -> Result<TapePage<api::ProgramTradePoint>, SourceError>
-where
-    SourceError: From<P::Error>,
+async fn program_trades_page<P: KiwoomPages>(pages: &P, code: StockCode, today: KstDate, cursor: Option<Cursor>, priority: Priority) -> Result<TapePage<api::ProgramTradePoint>, SourceError>
 {
-    let page = pages.page(&StockProgramTrades::new(code, today), cursor, priority, MergeScope::default()).await?;
+    let page = pages.page(&StockProgramTrades::new(code, today), cursor, priority, MergeScope::default()).await.map_err(Into::into)?;
     let parsed = page.body.points();
     Ok(TapePage { rows: parsed.rows, skipped: parsed.skipped, next: page.next })
 }
 
-impl MarketSource for KiwoomRest {
+pub trait KiwoomSource: KiwoomPages + Sized + 'static {
+    fn kiwoom_outage(&self) -> Option<SourceError>;
+    fn kiwoom_list_outage(&self) -> Option<SourceError>;
+    fn until_kiwoom_outage(&self) -> BoxFuture<'_, SourceError>;
+    fn until_kiwoom_list_outage(&self) -> BoxFuture<'_, SourceError>;
+
+    fn kiwoom_day_summary(&self, code: StockCode, venue: Venue, priority: Priority) -> BoxFuture<'_, Result<DaySummary, SourceError>> {
+        Box::pin(day_summary(self, code, venue, priority))
+    }
+}
+
+impl KiwoomSource for KiwoomRest {
+    fn kiwoom_outage(&self) -> Option<SourceError> {
+        self.blocked().as_ref().map(SourceError::from)
+    }
+
+    fn kiwoom_list_outage(&self) -> Option<SourceError> {
+        self.stopped(super::api::ApiId::Ka10099).as_ref().map(SourceError::from)
+    }
+
+    fn until_kiwoom_outage(&self) -> BoxFuture<'_, SourceError> {
+        Box::pin(async move { self.until_halted().await.into() })
+    }
+
+    fn until_kiwoom_list_outage(&self) -> BoxFuture<'_, SourceError> {
+        Box::pin(async move { self.until_stopped(super::api::ApiId::Ka10099).await.into() })
+    }
+}
+
+impl<S: KiwoomSource> MarketSource for S {
     fn features(&self) -> MarketFeatures {
         MarketFeatures::ALL
     }
 
     fn outage(&self) -> Option<SourceError> {
-        self.blocked().as_ref().map(SourceError::from)
+        self.kiwoom_outage()
     }
 
     fn list_outage(&self) -> Option<SourceError> {
-        self.stopped(super::api::ApiId::Ka10099).as_ref().map(SourceError::from)
+        self.kiwoom_list_outage()
     }
 
     fn until_outage(&self) -> BoxFuture<'_, SourceError> {
-        Box::pin(async move { self.until_halted().await.into() })
+        self.until_kiwoom_outage()
     }
 
     fn until_list_outage(&self) -> BoxFuture<'_, SourceError> {
-        Box::pin(async move { self.until_stopped(super::api::ApiId::Ka10099).await.into() })
+        self.until_kiwoom_list_outage()
     }
 
     fn directory(&self, priority: Priority) -> BoxFuture<'_, Result<Directory, SourceError>> {
@@ -275,7 +287,7 @@ impl MarketSource for KiwoomRest {
     }
 
     fn day_summary(&self, code: StockCode, venue: Venue, priority: Priority) -> BoxFuture<'_, Result<DaySummary, SourceError>> {
-        Box::pin(day_summary(self, code, venue, priority))
+        self.kiwoom_day_summary(code, venue, priority)
     }
 
     fn chart_page(&self, key: SeriesKey, base: KstDate, cursor: Option<Cursor>, priority: Priority, scope: MergeScope) -> BoxFuture<'_, Result<ChartPage, SourceError>> {

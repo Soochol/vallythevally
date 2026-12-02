@@ -1,12 +1,14 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use domain::KstTime;
 use server::clock::Clock;
 use server::kiwoom::api::MarketRequest;
 use server::kiwoom::rest::{ContKey, KiwoomError, MergeScope, Page, Priority};
 use server::kiwoom::transport::Transport;
+use tokio::sync::watch;
 
-use crate::breaker::{Breaker, Health, Outcome};
+use crate::breaker::{Admission, Breaker, Health, Outcome};
 use crate::lane::{Lane, LaneId, LaneSpec};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,9 +32,28 @@ pub struct Pooled<T> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PoolError {
     Busy,
-    Unavailable,
+    Cooling { until: KstTime },
+    NoToken,
+    Halted,
     LaneLost,
     Kiwoom(KiwoomError),
+}
+
+fn refusal(admissions: &[Admission]) -> PoolError {
+    if admissions.iter().any(|admission| matches!(admission, Admission::Room | Admission::Full)) {
+        return PoolError::Busy;
+    }
+    let cooling_until = admissions.iter().filter_map(|admission| match admission {
+        Admission::Cooling { until } => Some(*until),
+        _ => None,
+    });
+    if let Some(until) = cooling_until.min() {
+        return PoolError::Cooling { until };
+    }
+    if !admissions.is_empty() && admissions.iter().all(|admission| *admission == Admission::Halted) {
+        return PoolError::Halted;
+    }
+    PoolError::NoToken
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,6 +78,7 @@ pub struct RestPool {
     shared: Mutex<Lanes>,
     clock: Clock,
     max_in_flight: usize,
+    halted: watch::Sender<bool>,
 }
 
 struct Reservation<'a> {
@@ -80,7 +102,7 @@ impl RestPool {
     pub fn new(specs: Vec<LaneSpec>, transport: Arc<dyn Transport>, clock: Clock, settings: PoolSettings) -> RestPool {
         let lanes: Vec<Lane> = specs.into_iter().map(|spec| Lane::new(spec, transport.clone(), clock.clone(), settings.total_per_second)).collect();
         let states = lanes.iter().map(|_| LaneState { in_flight: 0, breaker: Breaker::new() }).collect();
-        RestPool { lanes, shared: Mutex::new(Lanes { states, cursor: 0 }), clock, max_in_flight: settings.max_in_flight_per_lane.max(1) }
+        RestPool { lanes, shared: Mutex::new(Lanes { states, cursor: 0 }), clock, max_in_flight: settings.max_in_flight_per_lane.max(1), halted: watch::channel(false).0 }
     }
 
     fn lock(&self) -> MutexGuard<'_, Lanes> {
@@ -88,25 +110,37 @@ impl RestPool {
     }
 
     pub fn report(&self) -> Vec<LaneReport> {
+        let now = self.clock.now();
         let lanes = self.lock();
-        self.lanes.iter().zip(&lanes.states).map(|(lane, state)| LaneReport { name: lane.name.clone(), health: state.breaker.health(), in_flight: state.in_flight }).collect()
+        self.lanes.iter().zip(&lanes.states).map(|(lane, state)| LaneReport { name: lane.name.clone(), health: state.breaker.health_at(now), in_flight: state.in_flight }).collect()
     }
 
     pub fn outage(&self) -> Option<PoolError> {
         let now = self.clock.now();
-        let serving = self.lock().states.iter().any(|state| match state.breaker.health() {
-            Health::Open | Health::Probing => true,
-            Health::Cooling { until } => until <= now,
-            Health::NoToken | Health::Halted => false,
-        });
-        (!serving).then_some(PoolError::Unavailable)
+        let admissions: Vec<Admission> = self.lock().states.iter().map(|state| state.breaker.admission(now, 0, usize::MAX)).collect();
+        match refusal(&admissions) {
+            PoolError::Busy => None,
+            outage => Some(outage),
+        }
+    }
+
+    pub async fn until_halted(&self) {
+        let mut halted = self.halted.subscribe();
+        let _ = halted.wait_for(|halted| *halted).await;
+    }
+
+    fn update_breaker(&self, index: usize, change: impl FnOnce(&mut Breaker)) {
+        let mut lanes = self.lock();
+        change(&mut lanes.states[index].breaker);
+        let all_halted = !lanes.states.is_empty() && lanes.states.iter().all(|state| state.breaker.health_at(self.clock.now()) == Health::Halted);
+        self.halted.send_if_modified(|halted| std::mem::replace(halted, all_halted) != all_halted);
     }
 
     pub fn refresh_tokens(&self) {
         let now = self.clock.now();
         for (index, lane) in self.lanes.iter().enumerate() {
             if let Some(present) = lane.refresh(now) {
-                self.lock().states[index].breaker.token_present(present);
+                self.update_breaker(index, |breaker| breaker.token_present(present));
             }
         }
     }
@@ -124,22 +158,22 @@ impl RestPool {
         let now = self.clock.now();
         let mut lanes = self.lock();
         let count = lanes.states.len();
-        let mut admitted = false;
+        let mut admissions = Vec::with_capacity(count);
         let mut chosen: Option<usize> = None;
         for offset in 0..count {
             let index = (lanes.cursor + offset) % count;
-            let state = &mut lanes.states[index];
-            if Some(index) == skip || !state.breaker.admits(now, state.in_flight) {
+            if Some(index) == skip {
                 continue;
             }
-            admitted = true;
-            let in_flight = state.in_flight;
-            if in_flight < self.max_in_flight && chosen.is_none_or(|best| in_flight < lanes.states[best].in_flight) {
+            let state = &lanes.states[index];
+            let admission = state.breaker.admission(now, state.in_flight, self.max_in_flight);
+            if admission == Admission::Room && chosen.is_none_or(|best| state.in_flight < lanes.states[best].in_flight) {
                 chosen = Some(index);
             }
+            admissions.push(admission);
         }
         let Some(index) = chosen else {
-            return Err(if admitted { PoolError::Busy } else { PoolError::Unavailable });
+            return Err(refusal(&admissions));
         };
         lanes.cursor = (index + 1) % count;
         lanes.states[index].in_flight += 1;
@@ -150,7 +184,7 @@ impl RestPool {
         let now = self.clock.now();
         let mut lanes = self.lock();
         let state = lanes.states.get_mut(lane.0)?;
-        if !state.breaker.admits(now, state.in_flight) {
+        if state.breaker.admission(now, state.in_flight, usize::MAX) != Admission::Room {
             return None;
         }
         state.in_flight += 1;
@@ -161,7 +195,8 @@ impl RestPool {
         let lane = &self.lanes[reservation.index];
         let result = lane.rest.call(req, cont, priority, scope).await;
         let outcome = Outcome::of(result.as_ref().map(|_| ()));
-        self.lock().states[reservation.index].breaker.record(outcome, self.clock.now());
+        let now = self.clock.now();
+        self.update_breaker(reservation.index, |breaker| breaker.record(outcome, now));
         let id = LaneId(reservation.index);
         drop(reservation);
         match result {

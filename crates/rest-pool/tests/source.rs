@@ -1,20 +1,22 @@
-use std::path::{Path, PathBuf};
+use std::collections::HashSet;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use domain::{Feed, KstDate, Period, SeriesKey, StockCode, Venue};
 use futures::future::{BoxFuture, join_all};
-use rest_pool::{LaneSpec, PoolSettings, PooledSource, QUOTE_BATCH_WINDOW, RestPool};
+use rest_pool::{PoolSettings, PooledSource, QUOTE_BATCH_WINDOW};
 use serde_json::Value;
-use server::clock::{Clock, kst};
-use server::instance::InstanceLock;
+use server::api::ApiErrorReason;
 use server::kiwoom::auth::KiwoomAuth;
 use server::kiwoom::rest::KiwoomRest;
-use server::kiwoom::token_file::{Saved, SavedToken, TokenFile, credential_id};
 use server::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
 use server::kiwoom::wire::TokenResponse;
 use server::market_source::{Cursor, MarketSource, MergeScope, Priority, SourceError};
+use support::{clock_on, pool_of, token_of};
 use tokio::time::{Instant, sleep};
+
+mod support;
 
 #[derive(Debug, Clone)]
 struct Sent {
@@ -28,6 +30,7 @@ struct Sent {
 #[derive(Default)]
 struct FixtureKiwoom {
     sent: Mutex<Vec<Sent>>,
+    blocked: Mutex<HashSet<String>>,
 }
 
 fn fixture(name: &str) -> Value {
@@ -63,6 +66,10 @@ fn respond(mut body: Value, continued: bool) -> HttpResponse {
 }
 
 impl FixtureKiwoom {
+    fn block(&self, token: String) {
+        self.blocked.lock().unwrap().insert(token);
+    }
+
     fn sent_of(&self, api_id: &str) -> Vec<Sent> {
         self.sent.lock().unwrap().iter().filter(|sent| sent.api_id == api_id).cloned().collect()
     }
@@ -74,8 +81,11 @@ impl Transport for FixtureKiwoom {
         let body = req.body.expose().clone();
         let cont = req.cont.map(|cont| cont.as_str().to_owned());
         let token = req.token.map(|token| token.expose().clone()).unwrap_or_default();
-        let name = fixture_name(&api_id, &body, cont.is_some());
-        let response = respond(fixture(name), cont.is_some());
+        let response = if self.blocked.lock().unwrap().contains(&token) {
+            HttpResponse { status: 200, next_key: None, body: serde_json::json!({"return_code": 3, "return_msg": "인증에 실패했습니다[8050:지정단말기 인증에 실패했습니다]"}).to_string() }
+        } else {
+            respond(fixture(fixture_name(&api_id, &body, cont.is_some())), cont.is_some())
+        };
         self.sent.lock().unwrap().push(Sent { api_id, token, cont, body, at: Instant::now() });
         Box::pin(async move {
             sleep(Duration::from_millis(5)).await;
@@ -88,43 +98,15 @@ fn today() -> KstDate {
     KstDate::new(2026, 11, 6).unwrap()
 }
 
-fn clock() -> Clock {
-    Clock::fake(kst(today(), 20, 0, 0))
-}
-
 fn single(kiwoom: Arc<FixtureKiwoom>) -> KiwoomRest {
-    let clock = clock();
+    let clock = clock_on(today());
     let auth = KiwoomAuth::keyless(None);
     auth.record_issued(TokenResponse { token: "FAKE-TOKEN-single".to_owned(), expires_dt: "20991231000000".to_owned() }, clock.now()).unwrap();
     KiwoomRest::new(kiwoom, auth, clock)
 }
 
-fn token_path(root: &Path, lane: usize) -> PathBuf {
-    root.join(format!("lane-{lane}")).join("token.json")
-}
-
-fn write_token(root: &Path, lane: usize) {
-    let path = token_path(root, lane);
-    let lock = InstanceLock::acquire(&path.with_file_name("collector.lock")).unwrap();
-    let saved = Saved {
-        credential: Some(credential_id(&format!("FAKE-APPKEY-lane-{lane}"))),
-        token: Some(SavedToken { value: format!("FAKE-TOKEN-lane-{lane}"), expires_dt: "20991231000000".to_owned(), issued_at: 1_796_000_000 }),
-        last_request_at: 1_796_000_000,
-        ..Saved::default()
-    };
-    TokenFile::new(path, &lock).save(&saved).unwrap();
-}
-
 fn pooled(kiwoom: Arc<FixtureKiwoom>, root: &Path, lanes: usize, with_tokens: bool) -> PooledSource {
-    let specs = (0..lanes)
-        .map(|lane| {
-            if with_tokens {
-                write_token(root, lane);
-            }
-            LaneSpec { name: format!("collect-{lane:02}"), token_path: token_path(root, lane), credential: credential_id(&format!("FAKE-APPKEY-lane-{lane}")) }
-        })
-        .collect();
-    let pool = Arc::new(RestPool::new(specs, kiwoom, clock(), PoolSettings::default()));
+    let pool = Arc::new(pool_of(root, lanes, with_tokens, kiwoom, clock_on(today()), PoolSettings::default()));
     pool.refresh_tokens();
     PooledSource::new(pool)
 }
@@ -230,8 +212,13 @@ async fn a_continuation_cursor_goes_back_to_the_lane_that_gave_it() {
         assert_eq!(tail.token, head.token);
         assert!(next.as_str().starts_with(&format!("{}:", cursor_lane(&head.token))), "{next:?}");
     }
-    let lost = pool.trades_page(code("005930"), Venue::Combined, Some(Cursor::new("TRADES2")), Priority::ScreenBulk).await;
-    assert!(matches!(lost, Err(SourceError::Failed(_))), "차선을 모르는 커서는 잇지 않는다: {lost:?}");
+    for forged in ["TRADES2", "0:", "+0:TRADES2", "7:TRADES2"] {
+        let lost = pool.trades_page(code("005930"), Venue::Combined, Some(Cursor::new(forged)), Priority::ScreenBulk).await;
+        assert!(
+            matches!(&lost, Err(SourceError::Failed(failure)) if failure.reason == ApiErrorReason::InvalidRequest),
+            "잇지 못하는 커서는 첫 쪽부터 다시 받을 수 있게 요청 오류로 돌려준다: {forged:?} {lost:?}"
+        );
+    }
     assert_eq!(kiwoom.sent_of("ka10003").len(), 10);
 }
 
@@ -287,7 +274,8 @@ async fn every_waiter_of_a_batch_gets_the_pool_failure_and_the_outage_is_reporte
     let root = tempfile::tempdir().unwrap();
     let kiwoom = Arc::new(FixtureKiwoom::default());
     let pool = Arc::new(pooled(kiwoom.clone(), root.path(), 2, false));
-    assert!(pool.outage().is_some(), "열린 차선이 없으면 장애로 보인다");
+    let outage = pool.outage();
+    assert!(matches!(&outage, Some(SourceError::Failed(failure)) if failure.reason == ApiErrorReason::NotConnected), "{outage:?}");
     let asked = ["005930", "000660"].map(|text| {
         let pool = pool.clone();
         tokio::spawn(async move { pool.day_summary(code(text), Venue::Combined, Priority::Screen).await })
@@ -296,4 +284,69 @@ async fn every_waiter_of_a_batch_gets_the_pool_failure_and_the_outage_is_reporte
         assert!(matches!(answer.unwrap(), Err(SourceError::Failed(_))));
     }
     assert!(kiwoom.sent_of("ka10095").is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_same_code_on_two_venues_goes_out_once_each_and_matches_the_single_key_source() {
+    let root = tempfile::tempdir().unwrap();
+    let kiwoom = Arc::new(FixtureKiwoom::default());
+    let pool = Arc::new(pooled(kiwoom.clone(), root.path(), 2, true));
+    let alone = single(Arc::new(FixtureKiwoom::default()));
+    let asked = [Venue::Combined, Venue::Krx, Venue::Combined].map(|venue| {
+        let pool = pool.clone();
+        tokio::spawn(async move { (venue, pool.day_summary(code("005930"), venue, Priority::Screen).await.unwrap()) })
+    });
+    for answer in join_all(asked).await {
+        let (venue, summary) = answer.unwrap();
+        assert_eq!(summary, alone.day_summary(code("005930"), venue, Priority::Screen).await.unwrap(), "{venue:?}");
+    }
+    let sent = kiwoom.sent_of("ka10095");
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].body.contains("\"005930_AL|005930\""), "{}", sent[0].body);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_waiter_that_leaves_before_the_window_closes_is_not_sent_and_a_batch_nobody_waits_for_is_not_sent() {
+    let root = tempfile::tempdir().unwrap();
+    let kiwoom = Arc::new(FixtureKiwoom::default());
+    let pool = Arc::new(pooled(kiwoom.clone(), root.path(), 2, true));
+    let ask = |text: &'static str| {
+        let pool = pool.clone();
+        tokio::spawn(async move { pool.day_summary(code(text), Venue::Combined, Priority::Screen).await })
+    };
+    let (leaving, staying) = (ask("000660"), ask("005930"));
+    sleep(QUOTE_BATCH_WINDOW / 2).await;
+    leaving.abort();
+    staying.await.unwrap().unwrap();
+    let sent = kiwoom.sent_of("ka10095");
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].body.contains("\"005930_AL\""), "떠난 쪽의 종목은 보내지 않는다: {}", sent[0].body);
+
+    let alone = ask("035720");
+    sleep(QUOTE_BATCH_WINDOW / 2).await;
+    alone.abort();
+    sleep(QUOTE_BATCH_WINDOW * 3).await;
+    assert_eq!(kiwoom.sent_of("ka10095").len(), 1, "아무도 기다리지 않는 묶음은 한도를 쓰지 않는다");
+}
+
+#[tokio::test(start_paused = true)]
+async fn when_every_lane_is_auth_blocked_the_source_asks_for_an_operator_and_wakes_its_outage_watchers() {
+    let root = tempfile::tempdir().unwrap();
+    let kiwoom = Arc::new(FixtureKiwoom::default());
+    let pool = Arc::new(pooled(kiwoom.clone(), root.path(), 2, true));
+    let watcher = {
+        let pool = pool.clone();
+        tokio::spawn(async move { pool.until_outage().await })
+    };
+    for lane in 0..2 {
+        kiwoom.block(token_of(lane));
+    }
+    assert!(pool.fundamentals(code("005930"), Priority::Screen).await.is_err());
+    let woken = tokio::time::timeout(Duration::from_secs(1), watcher).await.expect("모든 차선이 멈추면 깨운다").unwrap();
+    for outage in [Some(woken), pool.outage()] {
+        assert!(
+            matches!(&outage, Some(SourceError::Failed(failure)) if failure.manual_action_required && failure.reason == ApiErrorReason::AuthBlocked),
+            "{outage:?}"
+        );
+    }
 }
