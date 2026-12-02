@@ -239,13 +239,13 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
                       event.stopPropagation();
                       applySymbolDrop(tab, window.kind, payload, "tab");
                     } : undefined}>
+                    <LinkDot window={window} selected={selected} />
                     <button id={tabId(tab)} type="button" role="tab" data-window-id={tab} data-active-cell={tab === activeCell ? "" : undefined}
                       aria-selected={selected} aria-controls={selected ? panelId(group.id) : undefined} tabIndex={selected ? 0 : -1}
                       className="dock-tab" onClick={() => select(tab)} onKeyDown={(event) => move(event, tab)}
                       onPointerDown={(event) => interaction.pressTab(event, tab)} onContextMenu={(event) => interaction.contextTab(event, tab)} onDragStart={(event) => event.preventDefault()}>
                       <TabLabel window={window} />
                     </button>
-                    <LinkDot window={window} selected={selected} />
                     <CloseTab window={window} selected={selected} onClosed={() => focusShownTab(group.id)} />
                   </span>
                 );
