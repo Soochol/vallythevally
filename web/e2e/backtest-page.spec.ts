@@ -954,3 +954,63 @@ test("A를 고정한 뒤 B의 봉이 성기게 바뀌어도 B 곡선과 Underwat
   await expect(page.locator(".bt-equity-pin")).toHaveCount(1);
   await expect(chart).toHaveAttribute("data-from", "2025-01-01");
 });
+
+test("거래 탭은 표와 타점 차트를 나란히 두고, 사유 칩으로 거르고 열 머리로 정렬하며, 화살표로 고른 거래를 옮기고 쪽이 고른 거래를 따라간다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto("/backtest");
+  await page.getByRole("group", { name: "화면 모드" }).getByRole("button", { name: "분석" }).click();
+  await resultTab(page, "거래").click();
+  const trades = page.getByRole("region", { name: "거래 내역" });
+  const chips = trades.getByRole("group", { name: "청산 사유로 거르기" });
+  await expect(chips.getByRole("button")).toHaveText(["전체 120", "신호 80", "손절 39", "보유 중 1"]);
+  await chips.getByRole("button", { name: /^손절/ }).click();
+  await expect(chips.getByRole("button", { name: /^손절/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(trades.locator("tbody tr")).toHaveCount(39);
+  await expect(trades.getByRole("navigation", { name: "거래 내역 쪽" })).toHaveCount(0);
+  for (const reason of await trades.locator("tbody tr td:nth-child(7)").allTextContents()) expect(reason).toBe("손절");
+
+  const header = trades.getByRole("columnheader", { name: /수익률/ });
+  await header.getByRole("button").click();
+  await expect(header).toHaveAttribute("aria-sort", "descending");
+  const returns = (await trades.locator("tbody tr td:nth-child(6)").allTextContents()).map((text) => Number.parseFloat(text));
+  expect(returns).toEqual([...returns].sort((a, b) => b - a));
+  await header.getByRole("button").click();
+  await expect(header).toHaveAttribute("aria-sort", "ascending");
+
+  const first = trades.locator("tbody tr").first();
+  await first.click();
+  const trace = page.getByRole("region", { name: "타점 차트" });
+  await expect(trace).toBeVisible();
+  await expect(trace.getByRole("img")).toHaveAttribute("data-lines", "진입가|청산가");
+  await expect(trace.locator(".bt-trace-summary")).toContainText("손절");
+  const [tableBox, traceBox] = [(await trades.boundingBox())!, (await trace.boundingBox())!];
+  expect(traceBox.x).toBeGreaterThan(tableBox.x + tableBox.width - 1);
+  await page.keyboard.press("ArrowDown");
+  const second = trades.locator("tbody tr").nth(1);
+  await expect(second).toHaveAttribute("aria-selected", "true");
+  await expect(second).toBeFocused();
+  const chosen = await second.getAttribute("data-code");
+
+  await chips.getByRole("button", { name: /^전체/ }).click();
+  await expect(trades.locator("tbody tr")).toHaveCount(50);
+  const selected = trades.locator('tbody tr[aria-selected="true"]');
+  await expect(selected).toHaveCount(1);
+  await expect(selected).toHaveAttribute("data-code", chosen!);
+  const pane = page.locator(".bt-result-pane");
+  await pane.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+  await expect.poll(() => pane.evaluate((element) => element.scrollTop)).toBeGreaterThan(200);
+  const head = (await page.locator(".bt-result-head").boundingBox())!;
+  await expect.poll(async () => (await trace.boundingBox())!.y).toBeGreaterThanOrEqual(head.y + head.height - 1);
+  await expect(trace.getByRole("button", { name: "차트에서 열기" })).toBeInViewport();
+  await pane.evaluate((element) => element.scrollTo(0, 0));
+  await chips.getByRole("button", { name: /^보유 중/ }).click();
+  await expect(trades.locator("tbody tr")).toHaveCount(1);
+  await expect(trace).toHaveCount(0);
+  await resultTab(page, "개요").click();
+  await page.getByRole("region", { name: "월별 수익률" }).getByRole("button", { name: /^2025-03 / }).click();
+  await resultTab(page, "거래").click();
+  await expect(chips.getByRole("button", { name: /^전체/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(trades.locator("tbody tr")).toHaveCount(14);
+
+});
