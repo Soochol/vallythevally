@@ -2,6 +2,7 @@ import { type HTMLAttributes, type RefObject, useLayoutEffect, useRef } from "re
 import { mountLayer } from "./topLayer";
 import type { Placement, Rect } from "./position";
 interface Props extends HTMLAttributes<HTMLDivElement> {
+  panelRef?: RefObject<HTMLDivElement | null>;
   isInside?(target: Node): boolean;
   releasesClick?(target: Node): boolean;
   anchor?: RefObject<HTMLElement | null>;
@@ -19,8 +20,9 @@ interface Props extends HTMLAttributes<HTMLDivElement> {
   solid?: boolean;
   onClose(reason: "escape" | "outside"): void;
 }
-export function Popover({ isInside, releasesClick, anchor, focusTarget, point, anchorRect, placement, focus, restoreFocus, dismiss, follow, minTop, backdrop, blockChartKeys, solid, onClose, className = "", ...props }: Props) {
-  const panel = useRef<HTMLDivElement>(null);
+export function Popover({ panelRef, isInside, releasesClick, anchor, focusTarget, point, anchorRect, placement, focus, restoreFocus, dismiss, follow, minTop, backdrop, blockChartKeys, solid, onClose, className = "", ...props }: Props) {
+  const localPanel = useRef<HTMLDivElement>(null);
+  const panel = panelRef ?? localPanel;
   const opener = useRef(typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null);
   const close = useRef(onClose); close.current = onClose;
   const initial = useRef({ isInside, releasesClick, anchor, focusTarget, point, anchorRect, placement, focus, restoreFocus, dismiss, follow, minTop, backdrop, blockChartKeys });

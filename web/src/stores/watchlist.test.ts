@@ -276,6 +276,55 @@ test("창의 목록이 있으면 그 목록을, 없거나 지워졌으면 앱 �
   expect(windowWatchlist(lists, "gone", "alsoGone").id).toBe(FIRST_WATCHLIST_ID);
 });
 
+test("여러 종목을 그룹에 한 번에 넣으면 중복은 건너뛰고 목록에 없던 종목도 함께 넣으며 되돌릴 수 있다", () => {
+  seedGroups();
+  const s = useWatchlistStore.getState();
+  const r0 = s.revision;
+  const { added, undo } = s.putAll(FIRST_WATCHLIST_ID, ["000660", "005930", "035420"], "g");
+  expect(added).toBe(2);
+  expect(useWatchlistStore.getState().revision).toBe(r0 + 1);
+  expect(useWatchlistStore.getState().lists[0]).toEqual({
+    id: FIRST_WATCHLIST_ID,
+    name: "기본",
+    symbols: ["000660", "005930", "035420"],
+    groups: [{ id: "g", name: "반도체", symbols: ["000660", "005930", "035420"] }],
+  });
+  expect(useWatchlistStore.getState().putAll(FIRST_WATCHLIST_ID, ["000660", "035420"], "g")).toEqual({ added: 0, undo: null });
+  commit(undo!);
+  expect(useWatchlistStore.getState().lists[0]).toEqual({
+    id: FIRST_WATCHLIST_ID,
+    name: "기본",
+    symbols: ["000660", "005930"],
+    groups: [{ id: "g", name: "반도체", symbols: ["000660"] }],
+  });
+});
+
+test("새 그룹을 만들며 목록에 없던 종목까지 한 번에 넣고 되돌리면 모두 원상 복구한다", () => {
+  seedGroups();
+  const s = useWatchlistStore.getState();
+  const r0 = s.revision;
+  const { created, undo } = s.createGroupWithSymbols(FIRST_WATCHLIST_ID, "ai", "AI", ["000660", "035420", "035420"]);
+  expect(created).toBe(true);
+  expect(useWatchlistStore.getState().revision).toBe(r0 + 1);
+  expect(useWatchlistStore.getState().lists[0]).toEqual({
+    id: FIRST_WATCHLIST_ID,
+    name: "기본",
+    symbols: ["000660", "005930", "035420"],
+    groups: [
+      { id: "g", name: "반도체", symbols: ["000660"] },
+      { id: "ai", name: "AI", symbols: ["000660", "035420"] },
+    ],
+  });
+  expect(useWatchlistStore.getState().createGroupWithSymbols(FIRST_WATCHLIST_ID, "dup", "AI", ["005930"])).toEqual({ created: false, undo: null });
+  commit(undo!);
+  expect(useWatchlistStore.getState().lists[0]).toEqual({
+    id: FIRST_WATCHLIST_ID,
+    name: "기본",
+    symbols: ["000660", "005930"],
+    groups: [{ id: "g", name: "반도체", symbols: ["000660"] }],
+  });
+});
+
 test("before를 넘긴 put은 지정 위치 앞에 넣고 되돌리기가 원래 목록을 복원한다", () => {
   seedGroups();
   const s = useWatchlistStore.getState();

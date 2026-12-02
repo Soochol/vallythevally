@@ -46,7 +46,7 @@ import {
 import { draftOf } from "../screen-dialog/screenForm";
 import { listNameFrom, MAX_WATCHLISTS } from "../../lib/watchlist";
 import { useLayoutStore, watchedSymbol } from "../../stores/layout";
-import { activeWatchWindow } from "../../stores/activeWindow";
+import { activeListWindow } from "../../stores/activeWindow";
 import type { WindowId } from "../../layout/kinds";
 import { type Rerun, rerunReason, type ScreenRun, shownResult, useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
@@ -62,7 +62,9 @@ import { DataAgeNote } from "../data-age/DataAgeNote";
 import { type KeyboardFocusRequest, RESULT_KEYS_HINT, ResultTable } from "./ResultTable";
 import { activeScreenerColumns, fitScreenerColumns, ScreenerColumnPicker } from "./ScreenerColumnPicker";
 import { useFitted } from "../list/useFitted";
-import { dropPendingOpen, openResult, openResultInCell, pendingResultCode, sendToNewWatchlist, sendToWatchlist } from "./resultActions";
+import { dropPendingOpen, openResult, openResultInCell, pendingResultCode } from "./resultActions";
+import { sendSymbolsToNewWatchlist } from "../watch/membershipActions";
+import { WatchBulkGroupMenu } from "../watch/WatchGroupPickerMenu";
 import { nextResult, resultKeyAction } from "./results";
 
 const PANEL_POLL_MS = 1_000;
@@ -296,7 +298,7 @@ export function handleResultKey(event: ScreenerKeyEvent, { rows, active, onSelec
     onRun();
     return;
   }
-  if (activeWatchWindow() !== null) return;
+  if (activeListWindow() !== null) return;
   const code = nextResult(rows, pendingResultCode() ?? active, action.step);
   if (rows.length) event.preventDefault();
   if (code) onSelect(code);
@@ -402,7 +404,13 @@ function ScreenPicker({ windowId, screenEditing, entries, chosen }: { windowId: 
 }
 
 function PanelMenu({ screen, rows, status, lead = [] }: { screen: Screen | null; rows: readonly ScreenerRow[]; status: ScreenerStatus | undefined; lead?: readonly MenuItem[] }) {
-  const menu = useMenuToggle();
+  const [step, setStep] = useState<null | "main" | "groups">(null);
+  const root = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const close = useCallback((restoreFocus: boolean) => {
+    setStep(null);
+    if (restoreFocus) button.current?.focus();
+  }, []);
   const lists = useWatchlistStore((s) => s.lists);
   const { start } = useUpdateCommands();
   const retry = useUpdateRetry(status?.update?.error ?? null);
@@ -413,7 +421,7 @@ function PanelMenu({ screen, rows, status, lead = [] }: { screen: Screen | null;
   const newList: MenuItem[] =
     fresh === null
       ? []
-      : [{ kind: "action", label: `새 목록 "${fresh}"`, disabled: nothing || lists.length >= MAX_WATCHLISTS, onSelect: () => sendToNewWatchlist(fresh, codes) }];
+      : [{ kind: "action", label: `새 목록 "${fresh}"`, disabled: nothing || lists.length >= MAX_WATCHLISTS, onSelect: () => sendSymbolsToNewWatchlist(fresh, codes) }];
   const offline = useFeedBeforeConnect() !== null;
   const needsKiwoom = useScreenerRefreshNeedsKiwoom();
   const reload = async () => {
@@ -422,27 +430,38 @@ function PanelMenu({ screen, rows, status, lead = [] }: { screen: Screen | null;
   const items: MenuItem[] = [
     ...(lead.length ? [...lead, { kind: "separator" } satisfies MenuItem] : []),
     { kind: "heading", label: nothing ? "결과를 관심종목으로 보내기" : `결과 ${count(codes.length)}종목을 관심종목으로 보내기` },
-    ...lists.map((l): MenuItem => ({ kind: "action", label: l.name, disabled: nothing, onSelect: () => sendToWatchlist(l.id, codes) })),
+    { kind: "action", label: "그룹 선택해 보내기…", icon: <PlusIcon />, hint: "▸", disabled: nothing, keepOpen: true, onSelect: () => setStep("groups") },
     ...newList,
     { kind: "separator" },
     { kind: "action", label: "전체 다시 받기…", hint: waiting?.from ?? (needsKiwoom ? SCREENER_REFRESH_TOOLTIP : undefined), disabled: isUpdating(status) || waiting !== null || offline || needsKiwoom, onSelect: reload },
   ];
   return (
-    <div ref={menu.root} className="relative flex-none">
+    <div ref={root} className="relative flex-none">
       <button
-        ref={menu.button}
+        ref={button}
         type="button"
         className="icon-btn phone:h-11 phone:w-11"
         title={lead.length ? "조건식 저장·이름 바꾸기, 관심종목으로 보내기, 전체 다시 받기" : "관심종목으로 보내기, 전체 다시 받기"}
         aria-label={PANEL_MENU}
         aria-haspopup="menu"
-        aria-expanded={menu.open}
-        onClick={menu.toggle}
+        aria-expanded={step !== null}
+        onClick={() => setStep((current) => (current === null ? "main" : null))}
       >
         <MoreIcon />
       </button>
-      {menu.open && (
-        <Menu label={PANEL_MENU} items={items} onClose={menu.close} root={menu.root} className="absolute right-0 top-[calc(100%+4px)] max-h-[60vh] min-w-[220px] overflow-auto" />
+      {step === "main" && (
+        <Menu key="main" label={PANEL_MENU} items={items} onClose={close} root={root} className="absolute right-0 top-[calc(100%+4px)] max-h-[60vh] min-w-[220px] overflow-auto" />
+      )}
+      {step === "groups" && (
+        <WatchBulkGroupMenu
+          key="groups"
+          codes={codes}
+          suggestedGroupName={screen?.name ?? null}
+          root={root}
+          className="absolute right-0 top-[calc(100%+4px)]"
+          onBack={() => setStep("main")}
+          onClose={close}
+        />
       )}
     </div>
   );
