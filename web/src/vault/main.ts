@@ -112,6 +112,7 @@ class Vault {
     this.connected = false;
     await this.refresh();
     this.note.textContent = "키를 지웠습니다. 다시 연결하면 남은 키만 씁니다.";
+    this.reply({ type: "changed", reason: "key_removed", status: this.status() });
   }
 
   private render(): void {

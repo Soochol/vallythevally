@@ -6,7 +6,13 @@ import { gatewayRuntime } from "../gateway/start";
 import type { VaultFailure, VaultStatus } from "../vault/protocol";
 import { VaultClient } from "./client";
 import { GatewayOrderSwitch } from "./GatewayOrderSwitch";
-import { LeaseControls } from "./LeaseControls";
+import { LEASE_QUERY_KEY, LeaseControls } from "./LeaseControls";
+import { endLease } from "../public-mode/accumulate";
+
+export async function endActorAndLease(): Promise<void> {
+  await gatewayRuntime()?.client.call({ type: "detach" }).catch(() => undefined);
+  await endLease().catch(() => undefined);
+}
 import type { VaultLocation } from "./config";
 
 const BROKER_LABEL = { kiwoom: "키움", kis: "한국투자" } as const;
@@ -45,11 +51,16 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
     const onMessage = (event: MessageEvent) => client.receive(event);
     window.addEventListener("message", onMessage);
     const stop = client.onReady(setStatus);
+    const stopRemoved = client.onKeyRemoved((next) => {
+      setStatus(next);
+      void endActorAndLease().then(() => queryClient.invalidateQueries({ queryKey: LEASE_QUERY_KEY }));
+    });
     return () => {
       window.removeEventListener("message", onMessage);
       stop();
+      stopRemoved();
     };
-  }, [client]);
+  }, [client, queryClient]);
 
   const connect = async () => {
     setBusy(true);

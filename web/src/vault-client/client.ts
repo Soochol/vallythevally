@@ -10,6 +10,7 @@ export class VaultClient {
   private next = 1;
   private readonly pending = new Map<number, Pending>();
   private readonly readyWatchers = new Set<(status: VaultStatus) => void>();
+  private readonly changeWatchers = new Set<(status: VaultStatus) => void>();
 
   constructor(
     private readonly target: () => VaultWindow | null,
@@ -25,11 +26,20 @@ export class VaultClient {
       for (const watcher of this.readyWatchers) watcher(reply.status);
       return;
     }
+    if (reply.type === "changed") {
+      for (const watcher of this.changeWatchers) watcher(reply.status);
+      return;
+    }
     if (reply.type !== "result" && reply.type !== "failed" && reply.type !== "leased") return;
     const pending = this.pending.get(reply.id);
     if (!pending) return;
     this.pending.delete(reply.id);
     pending(reply);
+  }
+
+  onKeyRemoved(watcher: (status: VaultStatus) => void): () => void {
+    this.changeWatchers.add(watcher);
+    return () => this.changeWatchers.delete(watcher);
   }
 
   onReady(watcher: (status: VaultStatus) => void): () => void {

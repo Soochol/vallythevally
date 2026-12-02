@@ -48,5 +48,5 @@ fn the_hoga_folders_are_absolute_and_come_with_the_shared_folder() {
 #[test]
 fn the_gateway_internal_url_needs_the_internal_token_and_the_shared_folder() {
     assert!(Settings::from_values(&values(&[])).unwrap().gateway_internal_url.is_none());
-    assert!(refusal(&[("TIKK_API_GATEWAY_INTERNAL_URL", "http://gw-{cell}:8443/internal/v1/accumulate/run")]).contains("TIKK_API_GATEWAY_INTERNAL_URL"));
+    assert!(refusal(&[("TIKK_API_GATEWAY_INTERNAL_URL", "http://gw-{cell}:8443")]).contains("TIKK_API_GATEWAY_INTERNAL_URL"));
 }

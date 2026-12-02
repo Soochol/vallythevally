@@ -179,6 +179,9 @@ async fn the_internal_run_route_needs_the_internal_token_and_a_lease_runner() {
     assert_eq!(post("wrong-token").await.unwrap().status(), 401);
     let reply: AccumulateRunReply = post(TOKEN).await.unwrap().json().await.unwrap();
     assert_eq!(reply, AccumulateRunReply::Skipped { reason: AccumulateSkip::NoLease });
+    let revoke = |token: &'static str| http.post(format!("{base}/internal/v1/revoke")).header("Authorization", format!("Bearer {token}")).json(&serde_json::json!({ "account": ACCOUNT_ID })).send();
+    assert_eq!(revoke("wrong-token").await.unwrap().status(), 401);
+    assert_eq!(revoke(TOKEN).await.unwrap().status(), 204);
     let lease_key = http.get(format!("{base}/v1/gateway-lease-key")).send().await.unwrap();
     assert_eq!(lease_key.headers()["access-control-allow-origin"], "https://vault.tikk.example");
     assert_eq!(lease_key.json::<GatewayKeyCertificate>().await.unwrap().recipient, RecipientKeyId(77));

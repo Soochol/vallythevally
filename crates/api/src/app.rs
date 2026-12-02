@@ -32,6 +32,13 @@ pub(crate) struct AppState {
     signer: TicketSigner,
     session_cookie_name: &'static str,
     login_cookie_prefix: &'static str,
+    pub(crate) gateway: Option<Arc<dyn crate::accumulate::AccumulateGateway>>,
+}
+
+impl AppState {
+    pub(crate) fn cells(&self) -> crate::config::CellPlan {
+        self.config.cells
+    }
 }
 
 pub(crate) type Shared = State<Arc<AppState>>;
@@ -52,6 +59,10 @@ impl shared_reads::AccountDocuments for StoreDocuments {
 }
 
 pub fn router_with_reads(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, reads: Option<Arc<shared_reads::Reads>>) -> Router {
+    router_with_gateway(config, store, signer, clock, reads, None)
+}
+
+pub fn router_with_gateway(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, reads: Option<Arc<shared_reads::Reads>>, gateway: Option<Arc<dyn crate::accumulate::AccumulateGateway>>) -> Router {
     let reads = reads.map(|reads| reads.router(Some(Arc::new(StoreDocuments(store.clone())))));
     let secure = config.public_url.is_secure();
     let state = Arc::new(AppState {
@@ -62,6 +73,7 @@ pub fn router_with_reads(config: ApiConfig, store: Store, signer: TicketSigner, 
         signer,
         session_cookie_name: if secure { "__Host-tikk_session" } else { "tikk_session" },
         login_cookie_prefix: if secure { "__Host-tikk_login_" } else { "tikk_login_" },
+        gateway,
     });
     let signed_in_reads = reads.map(|reads| reads.route_layer(axum::middleware::from_fn_with_state(state.clone(), signed_in)));
     let app = Router::new()
@@ -320,6 +332,7 @@ async fn logout(State(state): Shared, headers: HeaderMap) -> Result<Response, Ap
 async fn delete_account(State(state): Shared, headers: HeaderMap) -> Result<Response, ApiError> {
     state.require_same_origin_json(&headers)?;
     let (_, record) = state.session(&headers).await?;
+    crate::accumulate::revoke_actor(&state, record.account).await;
     state.store.delete_account(record.account).await?;
     tracing::info!(account = %record.account.to_base64url(), "계정 삭제");
     Ok(clearing(&state))

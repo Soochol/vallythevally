@@ -64,8 +64,21 @@ async fn end_lease(State(state): Shared, headers: HeaderMap) -> Result<StatusCod
     if state.store.delete_lease(session.account).await? {
         let device_key = session.device_key.map(|key| key.fingerprint());
         state.store.append_audit(session.account, state.clock.now_ms(), device_key, AuditEvent::AccumulateLease { expires_at_ms: None }).await?;
+        revoke_actor(&state, session.account).await;
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn revoke_actor(state: &AppState, account: AccountId) {
+    let Some(gateway) = state.gateway.as_ref() else { return };
+    let cell = match state.store.assign_cell(account, state.cells()).await {
+        Ok(CellSlot::Assigned(cell)) => cell,
+        Ok(CellSlot::Full) => return,
+        Err(error) => return tracing::warn!(%error, "Actor를 끊을 셀을 찾지 못했다"),
+    };
+    if let Err(error) = gateway.revoke(account, cell).await {
+        tracing::warn!(%error, "게이트웨이에 Actor 종료를 알리지 못했다");
+    }
 }
 
 async fn runs(State(state): Shared, headers: HeaderMap) -> Result<Json<Vec<AccumulateRunRecord>>, ApiError> {
@@ -80,6 +93,7 @@ pub trait AccumulateMarket: Send + Sync {
 
 pub trait AccumulateGateway: Send + Sync {
     fn run(&self, request: AccumulateRunRequest) -> BoxFuture<'_, Result<AccumulateRunReply, String>>;
+    fn revoke(&self, account: AccountId, cell: CellId) -> BoxFuture<'_, Result<(), String>>;
 }
 
 pub struct ReadsMarket(pub Arc<shared_reads::Reads>);
@@ -109,12 +123,20 @@ impl HttpGateway {
 impl AccumulateGateway for HttpGateway {
     fn run(&self, request: AccumulateRunRequest) -> BoxFuture<'_, Result<AccumulateRunReply, String>> {
         Box::pin(async move {
-            let url = self.url.replace("{cell}", &request.cell.0.to_string());
+            let url = format!("{}/internal/v1/accumulate/run", self.url.replace("{cell}", &request.cell.0.to_string()));
             let response = self.client.post(url).bearer_auth(&self.token).json(&request).send().await.map_err(|error| error.to_string())?;
             if !response.status().is_success() {
                 return Err(format!("게이트웨이가 {}로 답했다", response.status()));
             }
             response.json().await.map_err(|error| error.to_string())
+        })
+    }
+
+    fn revoke(&self, account: AccountId, cell: CellId) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async move {
+            let url = format!("{}/internal/v1/revoke", self.url.replace("{cell}", &cell.0.to_string()));
+            let response = self.client.post(url).bearer_auth(&self.token).json(&contract::accumulate::GatewayRevoke { account }).send().await.map_err(|error| error.to_string())?;
+            if response.status().is_success() { Ok(()) } else { Err(format!("게이트웨이가 {}로 답했다", response.status())) }
         })
     }
 }

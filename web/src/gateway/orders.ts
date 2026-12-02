@@ -1,3 +1,6 @@
+import type { MarginPolicy } from "../api/generated/MarginPolicy";
+import type { OrdersMargin } from "../api/generated/OrdersMargin";
+import { marginLocked } from "../features/order/funds";
 import type { BrokerAccountRef } from "../api/generated/contract/BrokerAccountRef";
 import type { GatewayAccount } from "../api/generated/contract/GatewayAccount";
 import type { GatewayCall } from "../api/generated/contract/GatewayCall";
@@ -72,9 +75,43 @@ export function browserCommands(): CommandStore {
   };
 }
 
+export interface MarginStore {
+  load(accountRef: string): MarginPolicy;
+  save(accountRef: string, policy: MarginPolicy): void;
+}
+
+export function memoryMargins(): MarginStore {
+  const policies = new Map<string, MarginPolicy>();
+  return { load: (ref) => policies.get(ref) ?? "cash_only", save: (ref, policy) => void policies.set(ref, policy) };
+}
+
+const MARGIN_KEY = "tikk-gw-margin:";
+
+export function browserMargins(): MarginStore {
+  const fallback = memoryMargins();
+  return {
+    load: (ref) => {
+      try {
+        return localStorage.getItem(MARGIN_KEY + ref) === "allow_margin" ? "allow_margin" : fallback.load(ref);
+      } catch {
+        return fallback.load(ref);
+      }
+    },
+    save: (ref, policy) => {
+      fallback.save(ref, policy);
+      try {
+        localStorage.setItem(MARGIN_KEY + ref, policy);
+      } catch {
+        return;
+      }
+    },
+  };
+}
+
 export interface GatewayOrderDeps {
   readonly gateway: GatewayCaller;
   readonly commands: CommandStore;
+  readonly margins?: MarginStore;
   readonly signer: DeviceSigner;
   readonly now: () => number;
   readonly nameOf: (code: string) => Promise<string>;
@@ -155,6 +192,7 @@ export class GatewayOrders {
   private readonly signed = new Map<string, GatewayCommand>();
   private readonly openCache = new Map<string, OpenOrder[]>();
   private accounts: GatewayAccount[] = [];
+  private readonly fallbackMargins = memoryMargins();
 
   constructor(private readonly deps: GatewayOrderDeps) {}
 
@@ -310,14 +348,16 @@ export class GatewayOrders {
     if (reply.type !== "buying_power") throw new ApiRequestError("internal", "게이트웨이 답이 주문 가능 금액이 아니다");
     const power = reply.power;
     const rate = (centi: number | undefined) => (centi === undefined ? null : centi / 100);
+    const policy = this.margins().load(accountRefOf(target));
+    const margin = policy === "allow_margin" && power.marginWon !== undefined && power.marginQuantity !== undefined && !marginLocked(rate(power.accountRateCenti));
     return {
       accountRef: accountRefOf(target),
       code,
       side,
       price,
-      amount: power.cashWon,
-      quantity: power.cashQuantity,
-      policy: "cash_only",
+      amount: margin ? power.marginWon! : power.cashWon,
+      quantity: margin ? power.marginQuantity! : power.cashQuantity,
+      policy,
       cashAmount: power.cashWon,
       cashQuantity: power.cashQuantity,
       marginAmount: power.marginWon ?? null,
@@ -328,6 +368,16 @@ export class GatewayOrders {
       accountRate: rate(power.accountRateCenti),
       appliedRate: rate(power.appliedRateCenti),
     };
+  }
+
+  async setMarginPolicy(policy: MarginPolicy, account: string | null): Promise<OrdersMargin> {
+    const target = await this.target(account);
+    this.margins().save(accountRefOf(target), policy);
+    return { policy };
+  }
+
+  private margins(): MarginStore {
+    return this.deps.margins ?? this.fallbackMargins;
   }
 
   async commands(account: string | null): Promise<OrderCommands> {

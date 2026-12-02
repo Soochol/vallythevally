@@ -51,11 +51,12 @@ pub struct Options {
     pub cells: CellPlan,
     pub max_accounts: u32,
     pub reads: Option<std::sync::Arc<shared_reads::Reads>>,
+    pub gateway: Option<std::sync::Arc<dyn api::accumulate::AccumulateGateway>>,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { cells: CellPlan::new(2, 250).unwrap(), max_accounts: 100, reads: None }
+        Options { cells: CellPlan::new(2, 250).unwrap(), max_accounts: 100, reads: None, gateway: None }
     }
 }
 
@@ -99,7 +100,7 @@ impl Harness {
         let signer = TicketSigner::from_seed(&TICKET_SEED).unwrap();
         let ticket_key = signer.public_key();
         let (store, store_url) = fresh_store_with_url().await;
-        let app = api::router_with_reads(config.clone(), store.clone(), signer, clock.clone(), options.reads);
+        let app = api::router_with_gateway(config.clone(), store.clone(), signer, clock.clone(), options.reads, options.gateway);
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         Harness { clock, idp, base, ticket_key, config, store, store_url }
     }

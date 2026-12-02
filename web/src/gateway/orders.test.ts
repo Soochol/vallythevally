@@ -174,6 +174,18 @@ describe("게이트웨이 주문 어댑터", () => {
     expect(calls).toHaveLength(1);
   });
 
+  test("미수 허용을 고르면 그 계좌는 증거금 기준으로 답하고, 계좌 증거금률 100%면 현금 기준으로 남는다", async () => {
+    const power = { cashWon: 1_000_000, cashQuantity: 14, marginWon: 3_000_000, marginQuantity: 42, depositWon: 1_500_000, unpaidWon: 0, appliedRateCenti: 3000 };
+    let accountRateCenti: number | undefined;
+    const { orders, calls } = harness((call) => (call.type === "buying_power" ? ok({ type: "buying_power", power: accountRateCenti === undefined ? power : { ...power, accountRateCenti } }) : ok({ type: "done" })));
+    expect(await orders.setMarginPolicy("allow_margin", KIWOOM_REF)).toEqual({ policy: "allow_margin" });
+    expect(await orders.orderable(KIWOOM_REF, "005930", "buy", 71000)).toMatchObject({ amount: 3_000_000, quantity: 42, policy: "allow_margin" });
+    accountRateCenti = 10_000;
+    expect(await orders.orderable(KIWOOM_REF, "005930", "buy", 71000)).toMatchObject({ amount: 1_000_000, quantity: 14, policy: "allow_margin" });
+    expect(await orders.orderable(KIS_REF, "005930", "buy", 71000)).toMatchObject({ policy: "cash_only", amount: 1_000_000 });
+    expect(calls.every((call) => call.type === "buying_power")).toBe(true);
+  });
+
   test("체결·주문 가능 금액 자리에 다른 답이 오면 내부 오류로 알린다", async () => {
     const { orders } = harness(() => ok({ type: "done" }));
     await expect(orders.executions(KIWOOM_REF)).rejects.toMatchObject({ code: "internal" });

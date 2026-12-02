@@ -148,9 +148,9 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 | 주문 가능 금액 | `/api/trading/orderable` | GW `buying_power` (`orders.ts:309`) | 연결됨 (`docs/broker-gw.md`는 아직 "거절"이라고 적혀 있어 문서가 뒤처짐) |
 | 당일 체결 | `/api/trading/executions` | GW `fills` (`orders.ts:289`) | 연결됨 |
 | 계좌 실시간 알림 | ws `trading_account_changed` | GW `watch_account` | 연결됨 |
-| 미수 정책 | `PUT /api/system/orders/margin` | 없음, 웹이 "지원 안 함"으로 거절(`orderApi.ts`) | 빈 칸 |
+| 미수 정책 | `PUT /api/system/orders/margin` | 웹 `GatewayOrders.setMarginPolicy`(계좌별, 이 기기 저장). 주문 가능 금액을 GW `buying_power` 증거금 값으로 표시, 계좌 증거금률 100%면 현금 기준 | 부분 (기기마다 따로) |
 | 증권사 키 연결 | `/api/system/kiwoom/*` | 금고 출처 `web/src/vault/*` + `POST /v1/keys` (`docs/vault.md`) | 연결됨 (잠금 비밀번호는 아직 `unsupported`) |
-| 키 삭제 시 Actor 즉시 종료 | `/api/system/kiwoom/keys/{id}` | `docs/vault.md`: 아직 없음 | 빈 칸 |
+| 키 삭제 시 Actor 즉시 종료 | `/api/system/kiwoom/keys/{id}` | 금고 `changed` 알림 → 앱이 GW `detach`와 임대 끄기, api가 임대 종료·계정 삭제 때 GW `/internal/v1/revoke` | 연결됨 (앱이 열려 있어야 금고 삭제가 즉시 반영) |
 | 사용량·IP 확인·등록 IP | `/api/system/kiwoom/usage`, `ip-check`, `registered-ip` | 없음 | 빈 칸 (사용자 키 기준 필요, 확인 필요) |
 | 시세 출처(마켓 키) | `/api/system/market-source`, `market-key` | 공용 수집으로 대체 | 운영자·해당 없음 |
 | 실시간 재시작 | `/api/system/realtime/restart` | 해당 없음 | 운영자·해당 없음 |

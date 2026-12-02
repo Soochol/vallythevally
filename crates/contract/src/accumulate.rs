@@ -330,3 +330,9 @@ pub struct AccumulateRunRecord {
     pub at_ms: i64,
     pub reply: AccumulateRunReply,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GatewayRevoke {
+    pub account: AccountId,
+}

@@ -19,6 +19,7 @@ export type VaultFailure = "bad_lease" | "no_keys" | "bad_ticket" | "not_signed_
 
 export type VaultReply =
   | { readonly type: "ready"; readonly status: VaultStatus }
+  | { readonly type: "changed"; readonly reason: "key_removed"; readonly status: VaultStatus }
   | { readonly type: "result"; readonly id: number; readonly status: VaultStatus }
   | { readonly type: "leased"; readonly id: number; readonly envelope: string; readonly expiresAt: number; readonly status: VaultStatus }
   | { readonly type: "failed"; readonly id: number; readonly code: VaultFailure; readonly status: VaultStatus };

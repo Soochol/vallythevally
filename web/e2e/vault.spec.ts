@@ -148,3 +148,14 @@ test("모으기 임대를 켜면 금고가 키와 주문 허용을 임대 키 �
   await lease.getByRole("button", { name: "임대 끄기" }).click();
   await expect(lease.getByTestId("accumulate-lease-status")).toHaveText("꺼짐");
 });
+
+test("금고에서 키를 지우면 앱이 모으기 임대를 끈다", async ({ page, gateway }) => {
+  await openKeyConnect(page);
+  await saveKey(page, "주계좌");
+  const lease = page.getByTestId("accumulate-lease");
+  await lease.getByRole("button", { name: "임대 켜기" }).click();
+  await expect(lease.getByTestId("accumulate-lease-status")).toContainText("까지 켜짐");
+  await vault(page).getByRole("button", { name: "삭제" }).click();
+  await expect(lease.getByTestId("accumulate-lease-status")).toHaveText("꺼짐");
+  expect(gateway.leases).toHaveLength(1);
+});

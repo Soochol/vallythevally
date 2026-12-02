@@ -34,12 +34,18 @@ impl AccumulateMarket for Market {
 #[derive(Default)]
 struct Gateway {
     seen: Mutex<Vec<AccumulateRunRequest>>,
+    revoked: Mutex<Vec<contract::ticket::AccountId>>,
 }
 
 impl AccumulateGateway for Gateway {
     fn run(&self, request: AccumulateRunRequest) -> BoxFuture<'_, Result<AccumulateRunReply, String>> {
         self.seen.lock().unwrap().push(request);
         Box::pin(async { Ok(AccumulateRunReply::Accepted { order_no: OrderNo::parse("0000777").unwrap(), duplicate: false }) })
+    }
+
+    fn revoke(&self, account: contract::ticket::AccountId, _: contract::ticket::CellId) -> BoxFuture<'_, Result<(), String>> {
+        self.revoked.lock().unwrap().push(account);
+        Box::pin(async { Ok(()) })
     }
 }
 
@@ -131,7 +137,8 @@ async fn without_a_lease_or_a_quote_or_after_the_cutoff_a_run_is_recorded_as_ski
 
 #[tokio::test]
 async fn a_lease_needs_a_bound_device_key_and_an_envelope_that_matches_its_expiry_within_ninety_days() {
-    let harness = Harness::start().await;
+    let gateway = Arc::new(Gateway::default());
+    let harness = Harness::start_with(common::Options { gateway: Some(gateway.clone()), ..common::Options::default() }).await;
     let mut unbound = harness.login("naver", "bob").await;
     let expires_secs = harness.now_ms() / 1000 + 86_400;
     let body = |envelope: String, expires_ms: i64| json!({"envelope": envelope, "expiresAtMs": expires_ms}).to_string();
@@ -144,6 +151,10 @@ async fn a_lease_needs_a_bound_device_key_and_an_envelope_that_matches_its_expir
     }
     assert_eq!(browser.get(&format!("{}/v1/accumulate/lease", browser.base)).await.status(), 404);
     assert_eq!(browser.send(Method::PUT, "/v1/accumulate/lease", &body(lease_envelope(expires_secs), expires_secs * 1000)).await.status(), 200);
+    assert!(gateway.revoked.lock().unwrap().is_empty());
     assert_eq!(browser.send(Method::DELETE, "/v1/accumulate/lease", "{}").await.status(), 204);
     assert_eq!(browser.get(&format!("{}/v1/accumulate/lease", browser.base)).await.status(), 404);
+    assert_eq!(gateway.revoked.lock().unwrap().len(), 1);
+    assert_eq!(browser.send(Method::DELETE, "/v1/account", "{}").await.status(), 204);
+    assert_eq!(gateway.revoked.lock().unwrap().len(), 2);
 }
