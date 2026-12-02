@@ -214,7 +214,7 @@ function positionBin(position: number | null): string | null {
 }
 
 function vwapBin(ctx: EntryContext): string | null {
-  const open = ctx.daily.dayOpen;
+  const open = usable(ctx.daily.state) ? ctx.daily.dayOpen : null;
   const vwap = ctx.intraday.state === "measured" ? ctx.intraday.vwapToEntry : null;
   if (open === null || vwap === null) return null;
   return `시가${ctx.price >= open ? "↑" : "↓"} · VWAP${ctx.price >= vwap ? "↑" : "↓"}`;

@@ -1,6 +1,6 @@
 import { useRef, type ReactNode } from "react";
 import type { EntryContext } from "../../api/generated/EntryContext";
-import { clamp, formatPct, formatWon, toneClass, tradePnl, tradeRetPct } from "./journalEngine";
+import { clamp, formatPct, formatWon, MINUS, toneClass, tradePnl, tradeRetPct } from "./journalEngine";
 import { PATTERN_AXES, PATTERN_CONDITIONS, patternFilterKey, type PatternAxisId } from "./journalPatternConditions";
 import { entryAxisNote, NOTE_LABELS, readEntry, usable, wallLevels, type PatternReading, type PatternStatus } from "./journalPatternModel";
 import type { JournalTrade } from "./journalTypes";
@@ -130,10 +130,15 @@ function flow(value: number | null): string | null {
 
 function amount(value: number | null): string | null {
   if (value === null || !Number.isFinite(value)) return null;
-  if (value >= 1e12) return `${(value / 1e12).toFixed(1)}조원`;
-  if (value >= 1e8) return `${Math.round(value / 1e8).toLocaleString("ko-KR")}억원`;
-  if (value >= 1e4) return `${Math.round(value / 1e4).toLocaleString("ko-KR")}만원`;
-  return `${Math.round(value).toLocaleString("ko-KR")}원`;
+  const abs = Math.abs(value);
+  const won = Math.round(abs);
+  const sign = value < 0 && won > 0 ? MINUS : "";
+  const eok = Math.round(abs / 1e8);
+  const man = Math.round(abs / 1e4);
+  if (eok >= 1e4) return `${sign}${(abs / 1e12).toFixed(1)}조원`;
+  if (man >= 1e4) return `${sign}${eok.toLocaleString("ko-KR")}억원`;
+  if (won >= 1e4) return `${sign}${man.toLocaleString("ko-KR")}만원`;
+  return `${sign}${won.toLocaleString("ko-KR")}원`;
 }
 
 function times(value: number | null): string | null {

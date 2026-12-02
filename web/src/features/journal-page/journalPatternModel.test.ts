@@ -202,7 +202,7 @@ describe("classifyEntry", () => {
 
   it("수정주가가 어긋난 일봉 축과 값이 빈 조건은 재지 않는다", () => {
     const held = classifyEntry(context({ daily: { state: "price_basis_mismatch" } }));
-    expect(["align", "maPos", "vp", "high", "pat"].some((id) => held.has(id as never))).toBe(false);
+    expect(["align", "maPos", "vp", "high", "pat", "vwap"].some((id) => held.has(id as never))).toBe(false);
     expect(held.get("cap")).toBe("중대형 1~10조");
     const young = classifyEntry(context({ daily: { state: "insufficient_history", ma120: null, vah: null, val: null } }));
     expect(young.has("align")).toBe(false);
