@@ -6,7 +6,7 @@ import type { SimilarScopeFilter } from "../../api/generated/SimilarScopeFilter"
 import type { SimilarSlopeFilter } from "../../api/generated/SimilarSlopeFilter";
 import type { SimilarVolumeFilter } from "../../api/generated/SimilarVolumeFilter";
 import type { SimilarWindowFilters } from "../../api/generated/SimilarWindowFilters";
-import { parseKstDate } from "../../chart/jumpDate";
+import { parseKstDate } from "../../lib/kstDate";
 import { isBoolean, isRecord, oneOf, type Check } from "../../lib/shape";
 import { isStockCode } from "../../lib/symbol";
 

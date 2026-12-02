@@ -444,22 +444,31 @@ async fn each_edition_owns_its_single_pattern_index_and_queued_request_switches_
         }
     });
 
-    while older.pattern_index_ready().is_none() {
+    while older.pattern_index_cell().get().is_none() {
         tokio::task::yield_now().await;
     }
+    let permits_seen_during_newer_build = Arc::new(std::sync::atomic::AtomicUsize::new(usize::MAX));
+    service.set_build_hook(Some(Arc::new({
+        let service = service.clone();
+        let seen = permits_seen_during_newer_build.clone();
+        move || {
+            seen.store(service.permits.available_permits(), Ordering::SeqCst);
+        }
+    })));
     *locked(&current) = newer.clone();
     drop(held);
 
     let queued_resp = queued.await.unwrap().unwrap();
     assert_eq!(queued_resp.generation, newer.generation());
-    let newer_index = newer.pattern_index_ready().unwrap();
-    let older_index = older.pattern_index_ready().unwrap();
+    assert_eq!(permits_seen_during_newer_build.load(Ordering::SeqCst), 1);
+    let newer_index = newer.pattern_index_cell().get().unwrap();
+    let older_index = older.pattern_index_cell().get().unwrap();
     assert_eq!(service.index_build_count(), 2);
 
     let stale_resp = service.search(older.clone(), req, "stale").await.unwrap();
     assert_eq!(stale_resp.generation, older.generation());
-    assert!(Arc::ptr_eq(&older.pattern_index_ready().unwrap(), &older_index));
-    assert!(Arc::ptr_eq(&newer.pattern_index_ready().unwrap(), &newer_index));
+    assert!(Arc::ptr_eq(&older.pattern_index_cell().get().unwrap(), &older_index));
+    assert!(Arc::ptr_eq(&newer.pattern_index_cell().get().unwrap(), &newer_index));
     assert_eq!(service.index_build_count(), 2);
 }
 
@@ -516,7 +525,7 @@ async fn dropped_cold_caller_keeps_single_detached_index_build_for_followers() {
     let resp = second.await.unwrap().unwrap();
     assert_eq!(resp.generation, edition.generation());
     assert_eq!(service.index_build_count(), 1);
-    assert!(edition.pattern_index_ready().is_some());
+    assert!(edition.pattern_index_cell().get().is_some());
 }
 
 #[tokio::test]

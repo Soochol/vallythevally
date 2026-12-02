@@ -1,19 +1,18 @@
 use std::collections::HashMap;
 use std::num::NonZeroU64;
 use std::ops::Range;
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::sync::{Arc, RwLock};
 
 use domain::{KstDate, Period, StockCode};
 use duckdb::arrow::array::{AsArray, RecordBatch};
 use duckdb::arrow::datatypes::{ArrowPrimitiveType, Date32Type, UInt32Type, UInt64Type};
 use duckdb::params;
-use futures::FutureExt;
-use futures::future::{BoxFuture, Shared};
 use pattern::PatternIndex;
 
 use super::engine::Cells;
 use super::store::{BOARD, LISTING_LOST, RefetchMismatchRecord, Store, StoreError, date_of, date_value, load_mismatches, market_of, stock_code};
 use crate::api::{BarField, Market, ScreenPeriod};
+use crate::compute_gate::DetachedOnce;
 
 const BAR_COLUMNS: usize = 6;
 
@@ -249,14 +248,6 @@ pub(super) struct StoredStock {
     pub(super) delisted_on: Option<KstDate>,
 }
 
-type SharedPatternIndexBuild = Shared<BoxFuture<'static, Result<Arc<PatternIndex>, String>>>;
-
-#[derive(Default)]
-struct PatternIndexSlot {
-    ready: OnceLock<Arc<PatternIndex>>,
-    in_flight: Mutex<Option<SharedPatternIndexBuild>>,
-}
-
 pub struct Edition {
     generation: u64,
     pub(super) last_day: Option<KstDate>,
@@ -276,7 +267,7 @@ pub struct Edition {
     index_closes: HashMap<(String, KstDate), f64>,
     micro: Vec<MicroDays>,
     micro_since: Option<KstDate>,
-    pattern_index: PatternIndexSlot,
+    pattern_index: Arc<DetachedOnce<PatternIndex>>,
 }
 
 type MicroDays = Vec<(KstDate, [f64; 3])>;
@@ -339,7 +330,7 @@ impl Edition {
         let [day, week, month, quarter, year] = bars;
         let index_closes = Self::load_index_closes(&tx)?;
         let (micro, micro_since) = Self::load_micro(&tx, &index, stocks.len(), last_day)?;
-        Ok(Edition { generation, last_day, listing_lost, full_refetch, pending_refetch, persistent_mismatches, mismatch_index, calendar_days, stocks, index, day, week, month, quarter, year, index_closes, micro, micro_since, pattern_index: PatternIndexSlot::default() })
+        Ok(Edition { generation, last_day, listing_lost, full_refetch, pending_refetch, persistent_mismatches, mismatch_index, calendar_days, stocks, index, day, week, month, quarter, year, index_closes, micro, micro_since, pattern_index: Arc::new(DetachedOnce::default()) })
     }
 
     fn load_index_closes(tx: &duckdb::Transaction) -> Result<HashMap<(String, KstDate), f64>, StoreError> {
@@ -586,85 +577,8 @@ impl Edition {
         self.mismatch_index.get(code).map(|&idx| &self.persistent_mismatches[idx])
     }
 
-    #[cfg(test)]
-    pub(crate) fn pattern_index_ready(&self) -> Option<Arc<PatternIndex>> {
-        self.pattern_index.ready.get().cloned()
-    }
-
-    pub(crate) async fn pattern_index<F>(
-        self: &Arc<Self>,
-        build_gate: &Arc<tokio::sync::Semaphore>,
-        build: F,
-    ) -> Result<Arc<PatternIndex>, crate::http::ApiFailure>
-    where
-        F: FnOnce(&Edition) -> PatternIndex + Send + 'static,
-    {
-        if let Some(index) = self.pattern_index.ready.get() {
-            return Ok(index.clone());
-        }
-
-        let shared = {
-            let mut active = crate::compute_gate::locked(&self.pattern_index.in_flight);
-            if let Some(index) = self.pattern_index.ready.get() {
-                return Ok(index.clone());
-            }
-            if let Some(existing) = active.as_ref() {
-                existing.clone()
-            } else {
-                let (tx, rx) = tokio::sync::oneshot::channel();
-                let edition = self.clone();
-                let gate = build_gate.clone();
-                tokio::spawn(async move {
-                    let _permit = match gate.acquire_owned().await {
-                        Ok(permit) => permit,
-                        Err(_) => {
-                            *crate::compute_gate::locked(&edition.pattern_index.in_flight) = None;
-                            let _ = tx.send(Err("패턴 인덱스 생성 자리를 얻지 못했습니다".to_string()));
-                            return;
-                        }
-                    };
-                    if let Some(index) = edition.pattern_index.ready.get() {
-                        *crate::compute_gate::locked(&edition.pattern_index.in_flight) = None;
-                        let _ = tx.send(Ok(index.clone()));
-                        return;
-                    }
-                    let source = edition.clone();
-                    let started = std::time::Instant::now();
-                    let outcome = tokio::task::spawn_blocking(move || Arc::new(build(&source))).await;
-                    match outcome {
-                        Ok(built) => {
-                            tracing::info!(
-                                generation = edition.generation,
-                                stocks = built.stocks().len(),
-                                bars = built.total_bars(),
-                                bytes = built.memory_bytes(),
-                                took_ms = started.elapsed().as_millis() as u64,
-                                "유사 패턴 파생 인덱스를 생성했습니다"
-                            );
-                            let _ = edition.pattern_index.ready.set(built.clone());
-                            *crate::compute_gate::locked(&edition.pattern_index.in_flight) = None;
-                            let _ = tx.send(Ok(built));
-                        }
-                        Err(error) => {
-                            *crate::compute_gate::locked(&edition.pattern_index.in_flight) = None;
-                            let _ = tx.send(Err(format!("패턴 인덱스 생성 작업이 끝나지 못했습니다: {error}")));
-                        }
-                    }
-                });
-                let future: SharedPatternIndexBuild = async move {
-                    rx.await
-                        .map_err(|_| "패턴 인덱스 생성 작업이 중단되었습니다".to_string())?
-                }
-                .boxed()
-                .shared();
-                *active = Some(future.clone());
-                future
-            }
-        };
-
-        shared
-            .await
-            .map_err(|msg| crate::http::ApiFailure::new(crate::api::ApiErrorCode::Internal, msg))
+    pub(crate) fn pattern_index_cell(&self) -> &Arc<DetachedOnce<PatternIndex>> {
+        &self.pattern_index
     }
 }
 

@@ -94,13 +94,15 @@ impl PatternService {
     }
 
     async fn index_for(&self, edition: &Arc<Edition>) -> Result<Arc<PatternIndex>, ApiFailure> {
+        let source = edition.clone();
         #[cfg(test)]
         let build_count = self.build_count.clone();
         #[cfg(test)]
         let build_hook = crate::compute_gate::locked(&self.build_hook).clone();
 
         edition
-            .pattern_index(&self.index_builds, move |ed| {
+            .pattern_index_cell()
+            .get_or_init(&self.index_builds, move || {
                 #[cfg(test)]
                 {
                     build_count.fetch_add(1, Ordering::SeqCst);
@@ -108,9 +110,20 @@ impl PatternService {
                         hook();
                     }
                 }
-                build_index(ed)
+                let started = Instant::now();
+                let built = build_index(&source);
+                tracing::info!(
+                    generation = source.generation(),
+                    stocks = built.stocks().len(),
+                    bars = built.total_bars(),
+                    bytes = built.memory_bytes(),
+                    took_ms = started.elapsed().as_millis() as u64,
+                    "유사 패턴 파생 인덱스를 생성했습니다"
+                );
+                built
             })
             .await
+            .map_err(|msg| ApiFailure::new(api::ApiErrorCode::Internal, msg))
     }
 
     pub async fn search(
@@ -151,38 +164,33 @@ impl PatternService {
             return Err(stopped(Stop::Cancelled, self.time_limit));
         }
 
-        let edition = load_edition().await?;
-        let key = (fp, edition.generation());
-        if let Some(hit) = self.cache.get(&key) {
-            return Ok(hit.to_response(true));
-        }
-        let mut edition = edition;
-        let mut index = self.index_for(&edition).await?;
-        if ticket.is_cancelled() {
-            return Err(stopped(Stop::Cancelled, self.time_limit));
-        }
-
-        let _permit = self
-            .permits
-            .acquire()
-            .await
-            .map_err(|_| ApiFailure::new(api::ApiErrorCode::Internal, "유사 패턴 실행 자리를 얻지 못했습니다"))?;
-        if ticket.is_cancelled() {
-            return Err(stopped(Stop::Cancelled, self.time_limit));
-        }
-
-        let latest = load_edition().await?;
-        if latest.generation() != edition.generation() {
-            edition = latest;
-            let refreshed_key = (fp, edition.generation());
-            if let Some(hit) = self.cache.get(&refreshed_key) {
+        let (edition, index, _permit) = loop {
+            let edition = load_edition().await?;
+            if let Some(hit) = self.cache.get(&(fp, edition.generation())) {
                 return Ok(hit.to_response(true));
             }
-            index = self.index_for(&edition).await?;
+
+            let index = self.index_for(&edition).await?;
             if ticket.is_cancelled() {
                 return Err(stopped(Stop::Cancelled, self.time_limit));
             }
-        }
+
+            let permit = self
+                .permits
+                .acquire()
+                .await
+                .map_err(|_| ApiFailure::new(api::ApiErrorCode::Internal, "유사 패턴 실행 자리를 얻지 못했습니다"))?;
+            if ticket.is_cancelled() {
+                return Err(stopped(Stop::Cancelled, self.time_limit));
+            }
+
+            let latest = load_edition().await?;
+            if latest.generation() != edition.generation() {
+                drop(permit);
+                continue;
+            }
+            break (edition, index, permit);
+        };
 
         let key = (fp, edition.generation());
         if let Some(hit) = self.cache.get(&key) {
