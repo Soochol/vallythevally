@@ -287,7 +287,7 @@ test("차트가 연동 끔 상태인 레이아웃에서 프로그램 체결 창�
   await expect(page.getByText("연동된 종목이 없습니다")).toHaveCount(0);
   await expect(program).toHaveAttribute("data-symbol", CODE);
   await expect(program.getByTestId("market-symbol-name")).toHaveText(NAME);
-  await expect(windowTabs(page).locator('[role=tab][data-window-id="program"] + .link-dot')).toHaveAccessibleName("연동 색: 끔");
+  await expect(windowTabs(page).locator('.dock-tab-group:has([role=tab][data-window-id="program"]) .link-dot')).toHaveAccessibleName("연동 색: 끔");
   await pollSaved(() => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.filter((w) => w.kind === "program")).toEqual([{ id: "program", link: null, kind: "program" }]);
 });
 
@@ -296,7 +296,7 @@ test("연동 차트를 끔으로 바꾼 뒤 프로그램 체결 창을 열고 �
   serve(scenario);
   await start(page);
 
-  await windowTabs(page).locator('[role=tab][data-window-id="cell-0"] + .link-dot').click();
+  await windowTabs(page).locator('.dock-tab-group:has([role=tab][data-window-id="cell-0"]) .link-dot').click();
   await page.getByRole("menu", { name: "연동 색" }).getByRole("menuitemradio", { name: /^끔/ }).click();
   await addWindow(page, "program");
 

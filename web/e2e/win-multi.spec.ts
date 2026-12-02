@@ -14,7 +14,7 @@ const WINDOW_LIMIT = "창은 50개까지 둘 수 있습니다";
 const groups = (page: Page) => page.locator("[data-dock-group]");
 const allTabs = (page: Page) => groups(page).locator(".dock-tabs").getByRole("tab");
 const tabOf = (page: Page, id: string) => page.locator(`[role=tab][data-window-id="${id}"]`);
-const dotOf = (page: Page, id: string) => page.locator(`[role=tab][data-window-id="${id}"] + .link-dot`);
+const dotOf = (page: Page, id: string) => page.locator(`.dock-tab-group:has([role=tab][data-window-id="${id}"]) .link-dot`);
 const addButton = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" });
 const menu = (page: Page) => page.getByRole("menu", { name: "창 더하기" });
 const kindItem = (page: Page, name: string) => menu(page).getByRole("menuitem", { name: new RegExp(`^${name}`) });
