@@ -886,12 +886,12 @@
 .sim-chart-overlay {
   position: absolute;
   inset: 0;
-  z-index: var(--z-chart-panel);
+  z-index: var(--z-chart-hud);
   pointer-events: none;
   overflow: hidden;
 }
 
-.sim-chart-overlay-selecting {
+[data-similar-selecting="true"] canvas {
   cursor: crosshair;
 }
 

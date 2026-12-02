@@ -28,8 +28,11 @@ export function findLinkedChart(winId: WindowId): ChartWindowState | null {
   return active ?? charts[0] ?? null;
 }
 
-export async function runRecentFiveSearch(winId: WindowId): Promise<void> {
-  const chart = findLinkedChart(winId);
+export async function runRecentFiveSearch(winId: WindowId, preferredCellId?: WindowId): Promise<void> {
+  const layout = useLayoutStore.getState().layout;
+  const chart =
+    (preferredCellId ? chartWindows(layout).find((c) => c.id === preferredCellId) : undefined) ??
+    findLinkedChart(winId);
   if (!chart) {
     useSelectionStore.getState().showToast("연동된 차트 창이 없습니다");
     return;

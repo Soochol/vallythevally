@@ -15,10 +15,18 @@ function setSamsungChart(scenario: Scenario, period: "D" | "W" = "D") {
   });
 }
 
+function addDays(iso: string, delta: number): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(Date.UTC(y!, m! - 1, d! + delta));
+  return dt.toISOString().slice(0, 10);
+}
+
 function makeBarsFor(start: string, end: string): PatternBar[] {
+  const mid = start < end ? addDays(start, 1) : start;
+  const third = mid < end ? mid : start;
   return [
     { date: start, open: 59000, high: 59800, low: 58700, close: 59500, volume: 1200000, ma5: 59100, ma20: 57500, ma60: 55000, atr20: 1100, vma20: 1000000 },
-    { date: start, open: 59500, high: 60400, low: 59300, close: 60200, volume: 1300000, ma5: 59400, ma20: 57700, ma60: 55200, atr20: 1100, vma20: 1020000 },
+    { date: third, open: 59500, high: 60400, low: 59300, close: 60200, volume: 1300000, ma5: 59400, ma20: 57700, ma60: 55200, atr20: 1100, vma20: 1020000 },
     { date: end, open: 60200, high: 61000, low: 60000, close: 60800, volume: 1400000, ma5: 59800, ma20: 58000, ma60: 55400, atr20: 1100, vma20: 1050000 },
   ];
 }
@@ -35,15 +43,18 @@ function makeResponse(req: PatternSimilarRequest): PatternSimilarResponse {
       name: "삼성전자",
       start,
       end,
-      barCount: 5,
+      barCount: bars.length,
       frame: { alignment: "full_bullish", slope20: "up", slope60: "up", position: "above5" },
-      features: [
-        { body: 0.5, upperTail: 0.1, lowerTail: 0.1, gap: 0, volRatio: 0.2, ma5Dist: 0.3, ma20Dist: 1.5, dir: "up" },
-        { body: 0.6, upperTail: 0.1, lowerTail: 0.1, gap: 0, volRatio: 0.2, ma5Dist: 0.4, ma20Dist: 1.7, dir: "up" },
-        { body: 0.5, upperTail: 0.1, lowerTail: 0.1, gap: 0, volRatio: 0.2, ma5Dist: 0.5, ma20Dist: 1.8, dir: "up" },
-        { body: 0.4, upperTail: 0.1, lowerTail: 0.1, gap: 0, volRatio: 0.2, ma5Dist: 0.6, ma20Dist: 1.9, dir: "up" },
-        { body: 0.5, upperTail: 0.1, lowerTail: 0.1, gap: 0, volRatio: 0.2, ma5Dist: 0.7, ma20Dist: 2.0, dir: "up" },
-      ],
+      features: bars.map((_, i) => ({
+        body: 0.5,
+        upperTail: 0.1,
+        lowerTail: 0.1,
+        gap: 0,
+        volRatio: 0.2,
+        ma5Dist: 0.3 + i * 0.1,
+        ma20Dist: 1.5 + i * 0.1,
+        dir: "up" as const,
+      })),
       bars,
       coreStartIndex: 0,
     },
@@ -111,6 +122,11 @@ test("구간 선택 모드와 Shift+끌기로 검색하고 일반 끌기는 차�
   await page.mouse.up();
 
   await expect.poll(() => seen.length).toBe(1);
+  expect(seen[0]?.ref.kind).toBe("bars");
+  if (seen[0]?.ref.kind === "bars") {
+    expect(seen[0].ref.code).toBe("005930");
+    expect(seen[0].ref.start < seen[0].ref.end).toBe(true);
+  }
   await expect(page.getByTestId("similar-ref-box")).toBeVisible();
   await expect(page.getByTestId("similar-handle-left")).toBeVisible();
   await expect(page.getByTestId("similar-handle-right")).toBeVisible();
@@ -123,6 +139,10 @@ test("구간 선택 모드와 Shift+끌기로 검색하고 일반 끌기는 차�
   await page.mouse.up();
 
   await expect.poll(() => seen.length).toBe(2);
+  if (seen[0]?.ref.kind === "bars" && seen[1]?.ref.kind === "bars") {
+    expect(seen[1].ref.start).toBe(seen[0].ref.start);
+    expect(seen[1].ref.end > seen[0].ref.end).toBe(true);
+  }
   await expect(page.getByTestId("similar-prev-search")).toHaveCount(0);
 
   const refBox = await page.getByTestId("similar-ref-box").boundingBox();
@@ -133,6 +153,10 @@ test("구간 선택 모드와 Shift+끌기로 검색하고 일반 끌기는 차�
   await page.mouse.up();
 
   await expect.poll(() => seen.length).toBe(3);
+  if (seen[1]?.ref.kind === "bars" && seen[2]?.ref.kind === "bars") {
+    expect(seen[2].ref.start < seen[1].ref.start).toBe(true);
+    expect(seen[2].ref.end < seen[1].ref.end).toBe(true);
+  }
   await expect(page.getByTestId("similar-prev-search")).toHaveCount(0);
 
   await page.getByTestId("chart-similar-select-toggle").click();

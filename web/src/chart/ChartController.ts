@@ -6,6 +6,7 @@ import {
   type IChartApi,
   type IRange,
   LineStyle,
+  type Logical,
   MismatchDirection,
   PriceScaleMode,
   type TickMarkType,
@@ -937,6 +938,7 @@ export class ChartController {
     this.extensions.forEach((ext) => ext.dispose());
     this.extensions.clear();
     this.drawingTargetListeners.clear();
+    this.viewportListeners.clear();
     if (this.frame !== null) cancelAnimationFrame(this.frame);
     this.cancelLegendFrame();
     if (this.statusTimer !== null) clearTimeout(this.statusTimer);
@@ -981,10 +983,12 @@ export class ChartController {
   }
 
   private notifyViewport(): void {
+    if (this.disposed) return;
     for (const listener of this.viewportListeners) listener();
   }
 
   subscribeViewport(listener: () => void): () => void {
+    if (this.disposed) return () => {};
     this.viewportListeners.add(listener);
     return () => {
       this.viewportListeners.delete(listener);
@@ -999,29 +1003,43 @@ export class ChartController {
     return this.history?.nextBefore !== null && this.history?.nextBefore !== undefined;
   }
 
+  activeVenue(): ShownVenue | null {
+    return this.view?.venue ?? null;
+  }
+
   pricePaneBounds(): { readonly top: number; readonly height: number } {
     return this.paneBounds()[0] ?? { top: 0, height: this.el.clientHeight };
   }
 
+  pricePlotRect(): { readonly left: number; readonly top: number; readonly width: number; readonly height: number } {
+    const pane = this.pricePaneBounds();
+    const left = this.plotLeftOffset();
+    const width = Math.max(0, this.chart.timeScale().width());
+    return { left, top: pane.top, width, height: pane.height };
+  }
+
   logicalIndexAtX(localX: number): number | null {
-    if (this.bars.length === 0) return null;
-    const logical = this.chart.timeScale().coordinateToLogical(localX);
+    if (this.disposed || this.bars.length === 0) return null;
+    const plotX = localX - this.plotLeftOffset();
+    const logical = this.chart.timeScale().coordinateToLogical(plotX);
     if (logical === null || !Number.isFinite(logical)) return null;
     return Math.max(0, Math.min(this.bars.length - 1, Math.round(logical)));
   }
 
   xForLogicalIndex(index: number): number | null {
-    const coord = this.chart.timeScale().logicalToCoordinate(index as unknown as Parameters<ReturnType<IChartApi["timeScale"]>["logicalToCoordinate"]>[0]);
-    return coord !== null && Number.isFinite(coord) ? coord : null;
+    if (this.disposed) return null;
+    const coord = this.chart.timeScale().logicalToCoordinate(index as Logical);
+    return coord !== null && Number.isFinite(coord) ? coord + this.plotLeftOffset() : null;
   }
 
   barSpacing(): number {
+    if (this.disposed) return 8;
     const spacing = this.chart.timeScale().options().barSpacing;
     return Number.isFinite(spacing) && spacing > 0 ? spacing : 8;
   }
 
   focusDateRange(startDate: KstDate, endDate: KstDate, rightPadBars: number): boolean {
-    if (this.bars.length === 0) return false;
+    if (this.disposed || this.bars.length === 0 || startDate > endDate) return false;
     let startIdx = -1;
     let endIdx = -1;
     for (let i = 0; i < this.bars.length; i += 1) {
@@ -1029,9 +1047,8 @@ export class ChartController {
       if (startIdx === -1 && d >= startDate) startIdx = i;
       if (d <= endDate) endIdx = i;
     }
-    if (endIdx < 0) return false;
-    const clampedStart = startIdx >= 0 && startIdx <= endIdx ? startIdx : Math.max(0, endIdx - 4);
-    const span = Math.max(55, (endIdx - clampedStart + 1) + rightPadBars + 32);
+    if (startIdx < 0 || endIdx < startIdx) return false;
+    const span = Math.max(55, (endIdx - startIdx + 1) + rightPadBars + 32);
     const to = endIdx + rightPadBars + 2;
     const from = to - span;
     this.chart.timeScale().setVisibleLogicalRange({ from, to });

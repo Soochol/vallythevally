@@ -41,7 +41,7 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
   if (!folded && open) setOpen(false);
   const tools = (
     <>
-      <SimilarChartHeadTools cellId={cellId} variant={variant} />
+      <SimilarChartHeadTools cellId={cellId} />
       <ChartJumpChip cellId={cellId} variant={variant} />
       <ChartSettingsButton cellId={cellId} variant={variant} />
     </>

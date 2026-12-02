@@ -12,9 +12,7 @@ export function findSimilarWindowForCell(layout: WorkspaceLayout, cellId: Window
     const exact = similars.find((w) => w.link === chart.link);
     if (exact) return exact;
   }
-  const unlinked = similars.find((w) => w.link === null);
-  if (unlinked) return unlinked;
-  return chart.link === null ? similars[0] ?? null : null;
+  return similars.find((w) => w.link === null) ?? null;
 }
 
 export function useSimilarWindowForCell(cellId: WindowId): SimilarWindowState | null {

@@ -6,17 +6,16 @@ import "./similar.css";
 
 interface SimilarChartHeadToolsProps {
   cellId: WindowId;
-  variant: "dock" | "window";
 }
 
-export function SimilarChartHeadTools({ cellId, variant }: SimilarChartHeadToolsProps) {
+export function SimilarChartHeadTools({ cellId }: SimilarChartHeadToolsProps) {
   const simWin = useSimilarWindowForCell(cellId);
   const selectMode = useSimilarStore((s) => s.selectModeByCell[cellId] ?? false);
   const toggleSelectMode = useSimilarStore((s) => s.toggleSelectMode);
 
   if (!simWin) return null;
 
-  const baseClass = variant === "dock" ? "sim-head-btn phone:hidden" : "sim-head-btn phone:hidden";
+  const baseClass = "sim-head-btn phone:hidden";
 
   return (
     <span className="sim-head-tools" data-chart-control="">
@@ -37,7 +36,7 @@ export function SimilarChartHeadTools({ cellId, variant }: SimilarChartHeadTools
         data-testid="chart-similar-recent-5"
         title="이 종목 최근 5봉으로 닮은 패턴 찾기 (R)"
         onPointerDown={(e) => e.stopPropagation()}
-        onClick={() => void runRecentFiveSearch(simWin.id)}
+        onClick={() => void runRecentFiveSearch(simWin.id, cellId)}
       >
         최근 5봉
       </button>

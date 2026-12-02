@@ -50,23 +50,27 @@ export function clampResizeRange(
     const minLeft = Math.max(0, e - (MAX_SELECT_BARS - 1));
     const maxLeft = Math.max(0, e - (MIN_SELECT_BARS - 1));
     if (t < minLeft) {
-      return { start: minLeft, end: e, count: e - minLeft + 1, clamped: "max" };
+      const count = e - minLeft + 1;
+      return { start: minLeft, end: e, count, clamped: count < MIN_SELECT_BARS ? "min" : "max" };
     }
     if (t > maxLeft) {
       return { start: maxLeft, end: e, count: e - maxLeft + 1, clamped: "min" };
     }
-    return { start: t, end: e, count: e - t + 1, clamped: null };
+    const count = e - t + 1;
+    return { start: t, end: e, count, clamped: count < MIN_SELECT_BARS ? "min" : null };
   }
 
   const minRight = Math.min(maxIdx, s + (MIN_SELECT_BARS - 1));
   const maxRight = Math.min(maxIdx, s + (MAX_SELECT_BARS - 1));
   if (t > maxRight) {
-    return { start: s, end: maxRight, count: maxRight - s + 1, clamped: "max" };
+    const count = maxRight - s + 1;
+    return { start: s, end: maxRight, count, clamped: count < MIN_SELECT_BARS ? "min" : "max" };
   }
   if (t < minRight) {
     return { start: s, end: minRight, count: minRight - s + 1, clamped: "min" };
   }
-  return { start: s, end: t, count: t - s + 1, clamped: null };
+  const count = t - s + 1;
+  return { start: s, end: t, count, clamped: count < MIN_SELECT_BARS ? "min" : null };
 }
 
 export function shiftIndexRange(
@@ -90,6 +94,11 @@ export function formatRangeTag(startDate: KstDate, endDate: KstDate, count: numb
   return clamped !== null ? `${base} · 3~15봉` : base;
 }
 
-export function isEarlyListingIndex(endIndex: number, hasOlderBars: boolean): boolean {
+export function isEarlyListingIndex(
+  endIndex: number,
+  hasOlderBars: boolean,
+  venue?: string | null,
+): boolean {
+  if (venue === "nxt") return false;
   return !hasOlderBars && endIndex < MIN_FRAME_BAR_INDEX;
 }
