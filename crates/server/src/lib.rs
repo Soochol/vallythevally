@@ -20,6 +20,7 @@ pub mod collected;
 pub mod collected_host;
 pub mod collected_store;
 pub mod collector;
+pub mod compute_gate;
 pub mod config;
 pub mod db;
 pub mod drawing_api;

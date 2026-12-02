@@ -24,7 +24,7 @@ backtest = { path = "../backtest" }
 domain = { path = "../domain" }
 hoga-format = { path = "../hoga-format" }
 indicators = { path = "../indicators" }
-pattern = { path = "../pattern" }
+pattern = { path = "../pattern", features = ["wire"] }
 script = { path = "../script" }
 setup = { path = "../setup" }
 axum = { version = "0.8", features = ["ws"] }

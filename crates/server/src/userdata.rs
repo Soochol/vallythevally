@@ -331,6 +331,74 @@ pub async fn put_layout(db: &AppDb, input: &LayoutInput, now: UnixSeconds) -> Re
     })
 }
 
+#[derive(Default)]
+struct WindowRowColumns {
+    symbol: Option<String>,
+    venue: Option<String>,
+    period: Option<String>,
+    chart_settings: Option<String>,
+    list: Option<String>,
+    screen: Option<String>,
+    ranking: Option<String>,
+    broker_view: Option<String>,
+    broker_cards: Option<String>,
+    similar: Option<String>,
+}
+
+impl WindowRowColumns {
+    fn from_content(content: &WindowContent) -> Self {
+        match content {
+            WindowContent::Chart { feed, period, chart_settings } => Self {
+                symbol: Some(feed.0.symbol().as_wire()),
+                venue: feed.0.venue().map(|v| v.as_wire().to_owned()),
+                period: Some(wire_name(period)),
+                chart_settings: Some(chart_settings.to_string()),
+                ..Self::default()
+            },
+            WindowContent::Order { venue, symbol } => Self {
+                symbol: symbol.as_ref().map(|s| s.0.clone()),
+                venue: Some(wire_name(venue)),
+                ..Self::default()
+            },
+            WindowContent::Watchlist { list } => Self { list: list.clone(), ..Self::default() },
+            WindowContent::Screener { screen } => Self { screen: screen.clone(), ..Self::default() },
+            WindowContent::Ranking { ranking } => Self {
+                ranking: Some(serde_json::to_string(ranking).expect("Ranking은 언제나 직렬화된다")),
+                ..Self::default()
+            },
+            WindowContent::Brokers { symbol, view, cards } => Self {
+                symbol: symbol.as_ref().map(|s| s.0.clone()),
+                broker_view: view.as_ref().map(wire_name),
+                broker_cards: cards.as_ref().map(wire_name),
+                ..Self::default()
+            },
+            WindowContent::Similar { last_ref, filters } => Self {
+                similar: if last_ref.is_none() && filters.is_none() {
+                    None
+                } else {
+                    Some(
+                        serde_json::to_string(&StoredSimilarWindow { last_ref: last_ref.clone(), filters: *filters })
+                            .expect("StoredSimilarWindow는 언제나 직렬화된다"),
+                    )
+                },
+                ..Self::default()
+            },
+            WindowContent::Trades { symbol }
+            | WindowContent::Book { symbol }
+            | WindowContent::Program { symbol }
+            | WindowContent::PreMarket { symbol } => Self {
+                symbol: symbol.as_ref().map(|s| s.0.clone()),
+                ..Self::default()
+            },
+            WindowContent::Indicators
+            | WindowContent::Scanner
+            | WindowContent::Themes
+            | WindowContent::TapeMatrix
+            | WindowContent::Whale => Self::default(),
+        }
+    }
+}
+
 pub(crate) async fn store_layout(tx: &mut SqliteConnection, input: &LayoutInput, now: UnixSeconds) -> Result<(), StoreError> {
     let taken: Option<String> = sqlx::query_scalar("SELECT id FROM layouts WHERE name = ? AND id <> ?")
         .bind(&input.name)
@@ -359,58 +427,7 @@ pub(crate) async fn store_layout(tx: &mut SqliteConnection, input: &LayoutInput,
     sync_log::saved(tx, DocumentKind::Layout, &input.id, input.revision.0).await?;
     sqlx::query("DELETE FROM layout_windows WHERE layout_id = ?").bind(&input.id).execute(&mut *tx).await?;
     for (position, w) in input.windows.iter().enumerate() {
-        let (symbol, venue, period, chart_settings, list, screen, ranking, broker_view, broker_cards, similar) = match &w.content {
-            WindowContent::Chart { feed, period, chart_settings } => (
-                Some(feed.0.symbol().as_wire()),
-                feed.0.venue().map(|v| v.as_wire().to_owned()),
-                Some(wire_name(period)),
-                Some(chart_settings.to_string()),
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-            ),
-            WindowContent::Order { venue, symbol } => (symbol.as_ref().map(|s| s.0.clone()), Some(wire_name(venue)), None, None, None, None, None, None, None, None),
-            WindowContent::Watchlist { list } => (None, None, None, None, list.clone(), None, None, None, None, None),
-            WindowContent::Screener { screen } => (None, None, None, None, None, screen.clone(), None, None, None, None),
-            WindowContent::Ranking { ranking } => (None, None, None, None, None, None, Some(serde_json::to_string(ranking).expect("Ranking은 언제나 직렬화된다")), None, None, None),
-            WindowContent::Brokers { symbol, view, cards } => (
-                symbol.as_ref().map(|s| s.0.clone()),
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                view.as_ref().map(wire_name),
-                cards.as_ref().map(wire_name),
-                None,
-            ),
-            WindowContent::Similar { last_ref, filters } => {
-                let stored = if last_ref.is_none() && filters.is_none() {
-                    None
-                } else {
-                    Some(
-                        serde_json::to_string(&StoredSimilarWindow { last_ref: last_ref.clone(), filters: *filters })
-                            .expect("StoredSimilarWindow는 언제나 직렬화된다"),
-                    )
-                };
-                (None, None, None, None, None, None, None, None, None, stored)
-            }
-            WindowContent::Trades { symbol }
-            | WindowContent::Book { symbol }
-            | WindowContent::Program { symbol }
-            | WindowContent::PreMarket { symbol } => {
-                (symbol.as_ref().map(|s| s.0.clone()), None, None, None, None, None, None, None, None, None)
-            }
-            WindowContent::Indicators
-            | WindowContent::Scanner
-            | WindowContent::Themes
-            | WindowContent::TapeMatrix
-            | WindowContent::Whale => (None, None, None, None, None, None, None, None, None, None),
-        };
+        let cols = WindowRowColumns::from_content(&w.content);
         sqlx::query(
             "INSERT INTO layout_windows (layout_id, id, position, kind, link, symbol, venue, period, chart_settings, list, screen, ranking, broker_view, broker_cards, similar) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
@@ -419,16 +436,16 @@ pub(crate) async fn store_layout(tx: &mut SqliteConnection, input: &LayoutInput,
         .bind(position as i64)
         .bind(window_kind(&w.content))
         .bind(w.link.as_ref().map(wire_name))
-        .bind(symbol)
-        .bind(venue)
-        .bind(period)
-        .bind(chart_settings)
-        .bind(list)
-        .bind(screen)
-        .bind(ranking)
-        .bind(broker_view)
-        .bind(broker_cards)
-        .bind(similar)
+        .bind(cols.symbol)
+        .bind(cols.venue)
+        .bind(cols.period)
+        .bind(cols.chart_settings)
+        .bind(cols.list)
+        .bind(cols.screen)
+        .bind(cols.ranking)
+        .bind(cols.broker_view)
+        .bind(cols.broker_cards)
+        .bind(cols.similar)
         .execute(&mut *tx)
         .await?;
     }

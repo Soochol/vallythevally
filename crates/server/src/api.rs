@@ -2402,7 +2402,7 @@ pub enum BrokerCards {
     Numbers,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum SimilarVolumeFilter {
@@ -2412,7 +2412,7 @@ pub enum SimilarVolumeFilter {
     Spike,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum SimilarSlopeFilter {
@@ -2421,7 +2421,7 @@ pub enum SimilarSlopeFilter {
     Same,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum SimilarDirectionFilter {
@@ -2431,7 +2431,7 @@ pub enum SimilarDirectionFilter {
     Any,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub enum SimilarPeriodFilter {
     #[default]
@@ -2445,7 +2445,7 @@ pub enum SimilarPeriodFilter {
     SixMonths,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub enum SimilarScopeFilter {
     #[default]
@@ -2466,29 +2466,19 @@ pub struct SimilarLastRef {
     pub end: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct SimilarWindowFilters {
-    #[serde(default = "default_true")]
     pub align: bool,
-    #[serde(default)]
     pub pos: bool,
-    #[serde(default)]
     pub dtw: bool,
-    #[serde(default)]
     pub vol: SimilarVolumeFilter,
-    #[serde(default)]
     pub slope: SimilarSlopeFilter,
-    #[serde(default)]
     pub slope60: bool,
-    #[serde(default)]
     pub bar_position: bool,
-    #[serde(default)]
     pub dir: SimilarDirectionFilter,
-    #[serde(default)]
     pub period: SimilarPeriodFilter,
-    #[serde(default)]
     pub scope: SimilarScopeFilter,
 }
 
@@ -2507,10 +2497,6 @@ impl Default for SimilarWindowFilters {
             scope: SimilarScopeFilter::All,
         }
     }
-}
-
-fn default_true() -> bool {
-    true
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

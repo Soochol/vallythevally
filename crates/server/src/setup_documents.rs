@@ -244,7 +244,7 @@ pub(crate) fn check_layout(path_id: &str, input: &LayoutInput) -> Result<Vec<Sym
     Ok(nxt)
 }
 
-fn parse_iso_date(text: &str) -> Option<domain::KstDate> {
+pub(crate) fn parse_iso_date(text: &str) -> Option<domain::KstDate> {
     let b = text.as_bytes();
     if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
         return None;
@@ -254,53 +254,59 @@ fn parse_iso_date(text: &str) -> Option<domain::KstDate> {
     domain::KstDate::parse_yyyymmdd(digits)
 }
 
+fn check_pinned_symbol(window_id: &str, symbol: &Option<api::SymbolCode>) -> Result<(), Refusal> {
+    if let Some(symbol) = symbol.as_ref().filter(|s| domain::StockCode::parse(&s.0).is_err()) {
+        return Err(invalid(format!("창 {window_id}의 고정 종목은 주식 코드여야 합니다: {}", symbol.0)));
+    }
+    Ok(())
+}
+
+fn check_id_len(window_id: &str, label: &str, value: Option<&str>, max_bytes: usize) -> Result<(), Refusal> {
+    if let Some(id) = value.filter(|v| v.is_empty() || v.len() > max_bytes) {
+        return Err(invalid(format!("창 {window_id}의 {label}는 1~{max_bytes}바이트여야 합니다: {id}")));
+    }
+    Ok(())
+}
+
+fn check_similar_ref(window_id: &str, last_ref: &Option<api::SimilarLastRef>) -> Result<(), Refusal> {
+    let Some(last) = last_ref else {
+        return Ok(());
+    };
+    if domain::StockCode::parse(&last.code.0).is_err() {
+        return Err(invalid(format!("창 {window_id}의 기준 종목은 주식 코드여야 합니다: {}", last.code.0)));
+    }
+    let Some(start) = parse_iso_date(&last.start) else {
+        return Err(invalid(format!("창 {window_id}의 기준 시작일은 YYYY-MM-DD 형식이어야 합니다: {}", last.start)));
+    };
+    let Some(end) = parse_iso_date(&last.end) else {
+        return Err(invalid(format!("창 {window_id}의 기준 종료일은 YYYY-MM-DD 형식이어야 합니다: {}", last.end)));
+    };
+    if start > end {
+        return Err(invalid(format!("창 {window_id}의 기준 시작일({})이 종료일({})보다 늦습니다", last.start, last.end)));
+    }
+    Ok(())
+}
+
 fn check_window_state(w: &api::LayoutWindow) -> Result<(), Refusal> {
-    let (symbol, list, screen) = match &w.content {
+    let id = w.id.as_str();
+    match &w.content {
         WindowContent::Trades { symbol }
         | WindowContent::Book { symbol }
         | WindowContent::Program { symbol }
         | WindowContent::Brokers { symbol, .. }
         | WindowContent::Order { symbol, .. }
-        | WindowContent::PreMarket { symbol } => {
-            (symbol.as_ref(), None, None)
-        }
-        WindowContent::Watchlist { list } => (None, list.as_deref(), None),
-        WindowContent::Screener { screen } => (None, None, screen.as_deref()),
-        WindowContent::Similar { last_ref, .. } => {
-            if let Some(last) = last_ref {
-                if domain::StockCode::parse(&last.code.0).is_err() {
-                    return Err(invalid(format!("창 {}의 기준 종목은 주식 코드여야 합니다: {}", w.id.as_str(), last.code.0)));
-                }
-                let Some(start) = parse_iso_date(&last.start) else {
-                    return Err(invalid(format!("창 {}의 기준 시작일은 YYYY-MM-DD 형식이어야 합니다: {}", w.id.as_str(), last.start)));
-                };
-                let Some(end) = parse_iso_date(&last.end) else {
-                    return Err(invalid(format!("창 {}의 기준 종료일은 YYYY-MM-DD 형식이어야 합니다: {}", w.id.as_str(), last.end)));
-                };
-                if start > end {
-                    return Err(invalid(format!("창 {}의 기준 시작일({})이 종료일({})보다 늦습니다", w.id.as_str(), last.start, last.end)));
-                }
-            }
-            return Ok(());
-        }
+        | WindowContent::PreMarket { symbol } => check_pinned_symbol(id, symbol),
+        WindowContent::Watchlist { list } => check_id_len(id, "관심종목 목록 id", list.as_deref(), MAX_WATCHLIST_ID_BYTES),
+        WindowContent::Screener { screen } => check_id_len(id, "조건식 id", screen.as_deref(), MAX_SCREEN_ID_BYTES),
+        WindowContent::Similar { last_ref, .. } => check_similar_ref(id, last_ref),
         WindowContent::Chart { .. }
         | WindowContent::Indicators
         | WindowContent::Ranking { .. }
         | WindowContent::Scanner
         | WindowContent::Themes
         | WindowContent::TapeMatrix
-        | WindowContent::Whale => return Ok(()),
-    };
-    if let Some(symbol) = symbol.filter(|s| domain::StockCode::parse(&s.0).is_err()) {
-        return Err(invalid(format!("창 {}의 고정 종목은 주식 코드여야 합니다: {}", w.id.as_str(), symbol.0)));
+        | WindowContent::Whale => Ok(()),
     }
-    if let Some(list) = list.filter(|l| l.is_empty() || l.len() > MAX_WATCHLIST_ID_BYTES) {
-        return Err(invalid(format!("창 {}의 관심종목 목록 id는 1~{MAX_WATCHLIST_ID_BYTES}바이트여야 합니다: {list}", w.id.as_str())));
-    }
-    if let Some(screen) = screen.filter(|s| s.is_empty() || s.len() > MAX_SCREEN_ID_BYTES) {
-        return Err(invalid(format!("창 {}의 조건식 id는 1~{MAX_SCREEN_ID_BYTES}바이트여야 합니다: {screen}", w.id.as_str())));
-    }
-    Ok(())
 }
 
 const GROUP_CHARS: std::ops::RangeInclusive<usize> = 1..=100;

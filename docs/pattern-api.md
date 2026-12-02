@@ -1,6 +1,6 @@
 # 유사 패턴 검색 경로 `POST /api/patterns/similar`
 
-스크리너 메모리 판(`Edition`)의 확정 일봉에서 기준 구간과 모양이 닮은 과거 구간을 찾는다. 탐색 엔진은 `crates/pattern`, 서버 경로와 캐시는 `crates/server/src/pattern_run.rs`에 있다. 타입은 `Pattern*`·`Similar*`이며 `web/src/api/generated/`에 생성된다. 구조체 필드는 camelCase, 열거 값은 snake_case다.
+스크리너 메모리 판(`Edition`)의 확정 일봉에서 기준 구간과 모양이 닮은 과거 구간을 찾는다. 탐색 엔진은 `crates/pattern`, 서버 경로와 캐시는 `crates/server/src/pattern_run/`에 있다. 타입은 `Pattern*`·`Similar*`이며 `web/src/api/generated/`에 생성된다. 구조체 필드는 camelCase, 열거 값은 snake_case다.
 
 ## 요청
 
@@ -108,6 +108,7 @@ HTTP 200으로 `PatternSimilarResponse`를 돌려준다.
 | `ref.kind = "bars"`의 종목 또는 시작·종료일 일봉이 판에 없음 | 404 | `not_found` |
 | 같은 실행 주체의 새 요청이 이 실행을 취소함 | 409 | `conflict` |
 | 스크리너 저장소가 비어 있음 | 409 | `screener_not_ready` |
+| 요청 본문이 64KB(`setup::JSON_LIMIT`)를 넘음 | 413 | `payload_too_large` |
 
 ## 공개 리스너
 
