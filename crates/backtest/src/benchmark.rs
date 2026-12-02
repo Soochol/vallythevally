@@ -50,10 +50,11 @@ fn spread(pairs: &[(f64, f64)]) -> Spread {
         aa += da * da;
     }
     let beta = (bb > 0.0).then(|| rb / bb);
+    let deviation = (aa / (n - 1.0)).sqrt();
     Spread {
         beta,
         correlation: (bb > 0.0 && rr > 0.0).then(|| rb / (rr * bb).sqrt()),
-        tracking: Some((aa / (n - 1.0)).sqrt()).map(|d| if d <= ROUNDING_NOISE { 0.0 } else { d }),
+        tracking: Some(if deviation <= ROUNDING_NOISE { 0.0 } else { deviation }),
         active_mean,
         alpha_per_bar: beta.map(|beta| mean_r - beta * mean_b),
     }

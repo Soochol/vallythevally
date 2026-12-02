@@ -545,9 +545,10 @@ pub fn compute(edition: &Edition, strategy: &Strategy, should_stop: &(dyn Fn() -
         Err(_) => return Err(Stop::Cancelled),
     };
     let picked = thinned(&report.drawdown);
-    let ghost = if ghost.dates == report.simulation.dates { points_at(&picked, &ghost.dates, &ghost.equity, &vec![0.0; ghost.equity.len()]) } else { thin(&ghost.dates, &ghost.equity, &vec![0.0; ghost.equity.len()]) };
+    let flat = vec![0.0; ghost.equity.len()];
+    let ghost_points = if ghost.dates == report.simulation.dates { points_at(&picked, &ghost.dates, &ghost.equity, &flat) } else { thin(&ghost.dates, &ghost.equity, &flat) };
     let benchmark = crate::backtest_benchmark::benchmark_of(&prepared, rules, &report.simulation, &picked);
-    let mut result = result_of(edition.generation(), strategy, report, Curves { picked, ghost, benchmark }, stock_count, &names, started.elapsed());
+    let mut result = result_of(edition.generation(), strategy, report, Curves { picked, ghost: ghost_points, benchmark }, stock_count, &names, started.elapsed());
     result.delisted = edition.delisted_count(&used);
     result.badges = badges_of(edition, &series_used);
     Ok(result)
