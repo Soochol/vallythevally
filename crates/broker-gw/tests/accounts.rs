@@ -570,3 +570,25 @@ async fn kis_fills_over_a_range_come_in_one_query_and_split_by_order_date() {
     let query = |name: &str| sent[0].query.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()).unwrap_or_default();
     assert_eq!((query("INQR_STRT_DT"), query("INQR_END_DT")), (today.add_days(-5).yyyymmdd(), today.yyyymmdd()));
 }
+
+#[tokio::test(start_paused = true)]
+async fn bars_read_one_kiwoom_chart_page_with_the_users_key_and_return_the_continuation() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let a = tenant(1, CELL);
+    desk.connect(&a, vec![key(Broker::Kiwoom, "kw")]).await;
+    let row = |dt: &str, close: &str| serde_json::json!({ "dt": dt, "open_pric": "70000", "high_pric": "72000", "low_pric": "69000", "cur_prc": close, "trde_qty": "1000" });
+    desk.kiwoom.queue("ka10081", (200, Some("next-1".to_owned()), ok(serde_json::json!({ "stk_dt_pole_chart_qry": [row("20251128", "71000"), row("20251127", "70500")] }))));
+    let call = |cursor: Option<&str>| GatewayCall::Bars { symbol: symbol("005930"), venue: contract::gateway::BarVenue::Combined, period: "D".to_owned(), cursor: cursor.map(str::to_owned) };
+    let GatewayReply::Bars { bars, next, unknown_symbol } = desk.call(&a, call(None)).await.unwrap() else { panic!() };
+    assert_eq!(bars.iter().map(|bar| (bar.close_centi, bar.volume)).collect::<Vec<_>>(), vec![(7_050_000, 1000), (7_100_000, 1000)]);
+    assert!(bars[0].t < bars[1].t);
+    assert_eq!((next.as_deref(), unknown_symbol), (Some("next-1"), false));
+    let sent = desk.kiwoom.sent("ka10081");
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&sent[0].body).unwrap()["stk_cd"], "005930_AL");
+    assert_eq!(sent[0].cont, None);
+    desk.kiwoom.queue("ka10081", (200, None, ok(serde_json::json!({ "stk_dt_pole_chart_qry": [{ "dt": "", "cntr_tm": "", "open_pric": "", "high_pric": "", "low_pric": "", "cur_prc": "", "trde_qty": "" }] }))));
+    let GatewayReply::Bars { unknown_symbol, .. } = desk.call(&a, call(Some("next-1"))).await.unwrap() else { panic!() };
+    assert!(unknown_symbol);
+    assert_eq!(desk.kiwoom.sent("ka10081")[1].cont.as_deref(), Some("next-1"));
+    assert_eq!(desk.call(&a, GatewayCall::Bars { symbol: symbol("005930"), venue: contract::gateway::BarVenue::Krx, period: "Q".to_owned(), cursor: None }).await.unwrap_err().code, GatewayErrorCode::Unsupported);
+}

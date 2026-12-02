@@ -224,6 +224,7 @@ pub enum GatewayCall {
     BuyingPower { target: BrokerAccountRef, symbol: SymbolCode, price: u32 },
     Fills { target: BrokerAccountRef },
     FillsRange { target: BrokerAccountRef, from: String, to: String },
+    Bars { symbol: SymbolCode, venue: BarVenue, period: String, cursor: Option<String> },
     Detach,
 }
 
@@ -257,6 +258,33 @@ pub struct BuyingPower {
 }
 
 pub const MAX_FILL_RANGE_DAYS: i64 = 31;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "contract/")]
+pub enum BarVenue {
+    Combined,
+    Krx,
+    Nxt,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct GatewayBar {
+    #[ts(type = "number")]
+    pub t: i64,
+    #[ts(type = "number")]
+    pub open_centi: u64,
+    #[ts(type = "number")]
+    pub high_centi: u64,
+    #[ts(type = "number")]
+    pub low_centi: u64,
+    #[ts(type = "number")]
+    pub close_centi: u64,
+    #[ts(type = "number")]
+    pub volume: u64,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -355,6 +383,7 @@ pub enum GatewayReply {
     BuyingPower { power: BuyingPower },
     Fills { items: Vec<Fill> },
     FillsRange { days: Vec<FillDay> },
+    Bars { bars: Vec<GatewayBar>, next: Option<String>, unknown_symbol: bool },
     Done,
 }
 

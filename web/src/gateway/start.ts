@@ -4,12 +4,15 @@ import { browserDeviceSigner, fetchTicket } from "../feed/ticket";
 import { GatewayClient, type GatewayWorkerLink } from "./client";
 import { readGatewaySocketUrl } from "./config";
 import { GatewayHub } from "./hub";
+import { setUserKeyBars } from "../api/bars";
+import { GatewayBars } from "./bars";
 import { browserCommands, browserMargins, GatewayOrders } from "./orders";
 import { type GatewayTabMessage, type GatewayWorkerMessage, TAB_HEARTBEAT_MS } from "./protocol";
 import { browserGatewayDeps } from "./socket";
 
 export interface GatewayRuntime {
   readonly client: GatewayClient;
+  readonly bars: GatewayBars;
   readonly orders: GatewayOrders;
 }
 
@@ -60,10 +63,12 @@ export function startGateway(url: string): GatewayRuntime {
   const signer = browserDeviceSigner();
   const link = typeof SharedWorker === "function" ? sharedWorkerLink() : inPageLink();
   const client = new GatewayClient(link, async () => ({ url, ticket: (await fetchTicket(signer, "gw")).ticket }), browserPageLife());
-  return { client, orders: new GatewayOrders({ gateway: client, commands: browserCommands(), margins: browserMargins(), signer, now: () => Date.now(), nameOf: cachedNames() }) };
+  return { client, bars: new GatewayBars(client), orders: new GatewayOrders({ gateway: client, commands: browserCommands(), margins: browserMargins(), signer, now: () => Date.now(), nameOf: cachedNames() }) };
 }
 
 let runtime: GatewayRuntime | null | undefined;
+
+setUserKeyBars((query) => gatewayRuntime()?.bars.page(query) ?? null);
 
 export function gatewayRuntime(): GatewayRuntime | null {
   if (runtime === undefined) {

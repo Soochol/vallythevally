@@ -35,6 +35,57 @@ enum Query {
     FillsRange { from: domain::KstDate, to: domain::KstDate },
 }
 
+fn chart_request(code: domain::StockCode, venue: domain::Venue, period: domain::Period, today: domain::KstDate) -> Option<(TradingApiId, String)> {
+    use server::kiwoom::api::{DailyChart, MinuteChart, MonthlyChart, WeeklyChart, YearlyChart};
+    let body = |value: Result<String, serde_json::Error>| value.ok();
+    Some(match period {
+        domain::Period::Day => (TradingApiId::Ka10081, body(serde_json::to_string(&DailyChart::new(code, venue, today)))?),
+        domain::Period::Week => (TradingApiId::Ka10082, body(serde_json::to_string(&WeeklyChart::new(code, venue, today)))?),
+        domain::Period::Month => (TradingApiId::Ka10083, body(serde_json::to_string(&MonthlyChart::new(code, venue, today)))?),
+        domain::Period::Year => (TradingApiId::Ka10094, body(serde_json::to_string(&YearlyChart::new(code, venue, today)))?),
+        domain::Period::Quarter => return None,
+        minute => (TradingApiId::Ka10080, body(serde_json::to_string(&MinuteChart::new(code, venue, minute, today)?))?),
+    })
+}
+
+fn chart_rows(tr: TradingApiId, body: &str, period: domain::Period) -> Result<server::kiwoom::wire::ChartRows, Unreadable> {
+    use server::kiwoom::wire::{DailyChartResponse, MinuteChartResponse, MonthlyChartResponse, WeeklyChartResponse, YearlyChartResponse, parse_chart};
+    let shape = |_| Unreadable("키움 봉 응답 형식");
+    match tr {
+        TradingApiId::Ka10081 => parse_chart(serde_json::from_str::<DailyChartResponse>(body).map_err(shape)?, period),
+        TradingApiId::Ka10082 => parse_chart(serde_json::from_str::<WeeklyChartResponse>(body).map_err(shape)?, period),
+        TradingApiId::Ka10083 => parse_chart(serde_json::from_str::<MonthlyChartResponse>(body).map_err(shape)?, period),
+        TradingApiId::Ka10094 => parse_chart(serde_json::from_str::<YearlyChartResponse>(body).map_err(shape)?, period),
+        _ => parse_chart(serde_json::from_str::<MinuteChartResponse>(body).map_err(shape)?, period),
+    }
+    .map_err(|_| Unreadable("키움 봉 값"))
+}
+
+async fn bars<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, symbol: &contract::SymbolCode, venue: contract::gateway::BarVenue, period: &str, cursor: Option<&str>) -> Result<GatewayReply, GatewayError> {
+    let code = domain::StockCode::parse(symbol.as_str()).map_err(|_| error(GatewayErrorCode::Unsupported))?;
+    let period = domain::Period::parse(period).map_err(|_| error(GatewayErrorCode::Unsupported))?;
+    let venue = match venue {
+        contract::gateway::BarVenue::Combined => domain::Venue::Combined,
+        contract::gateway::BarVenue::Krx => domain::Venue::Krx,
+        contract::gateway::BarVenue::Nxt => domain::Venue::Nxt,
+    };
+    let today = domain::KstTime::from_unix((call.now)().div_euclid(1000)).kst_date();
+    let (tr, body) = chart_request(code, venue, period, today).ok_or_else(|| error(GatewayErrorCode::Unsupported))?;
+    let route = {
+        let cell = call.cell.lock().expect("셀 잠금");
+        let actor = cell.actor(call.ctx).ok_or_else(|| error(GatewayErrorCode::NotConnected))?;
+        actor.key_routes().into_iter().find(|(broker, ..)| *broker == contract::Broker::Kiwoom).map(|(_, _, route, _)| route).ok_or_else(|| error(GatewayErrorCode::Unsupported))?
+    };
+    let CallCredential::Kiwoom { access_token } = &route.credential else { return Err(error(GatewayErrorCode::Unsupported)) };
+    let page = call.send_at(&route.fingerprint, tr.as_str(), Priority::Background, || port.kiwoom_call(tr, access_token, &body, cursor)).await?;
+    let rows = chart_rows(tr, &page.body, period).map_err(unreadable)?;
+    let (bars, unknown_symbol) = match rows {
+        server::kiwoom::wire::ChartRows::UnknownSymbol => (Vec::new(), true),
+        server::kiwoom::wire::ChartRows::Rows(rows) => (rows.into_iter().map(|bar| contract::gateway::GatewayBar { t: bar.bucket.start().unix(), open_centi: bar.ohlcv.open().centi(), high_centi: bar.ohlcv.high().centi(), low_centi: bar.ohlcv.low().centi(), close_centi: bar.ohlcv.close().centi(), volume: bar.ohlcv.volume().0 }).collect(), false),
+    };
+    Ok(GatewayReply::Bars { bars, next: page.next, unknown_symbol })
+}
+
 fn fill_range(from: &str, to: &str, now_ms: i64) -> Option<(domain::KstDate, domain::KstDate)> {
     let (from, to) = (domain::KstDate::parse_yyyymmdd(from)?, domain::KstDate::parse_yyyymmdd(to)?);
     let today = domain::KstTime::from_unix(now_ms.div_euclid(1000)).kst_date();
@@ -85,14 +136,22 @@ impl<L: LeaseTable> Call<'_, L> {
         }
     }
 
-    async fn send<F, Fut>(&self, fingerprint: &BrokerKeyFingerprint, window: &str, mut send: F) -> Result<Page, GatewayError>
+    async fn send<F, Fut>(&self, fingerprint: &BrokerKeyFingerprint, window: &str, send: F) -> Result<Page, GatewayError>
+    where
+        F: FnMut() -> Fut,
+        Fut: Future<Output = Result<Page, CallFailure>>,
+    {
+        self.send_at(fingerprint, window, Priority::Screen, send).await
+    }
+
+    async fn send_at<F, Fut>(&self, fingerprint: &BrokerKeyFingerprint, window: &str, priority: Priority, mut send: F) -> Result<Page, GatewayError>
     where
         F: FnMut() -> Fut,
         Fut: Future<Output = Result<Page, CallFailure>>,
     {
         let mut limited = 0u8;
         loop {
-            self.admit(fingerprint, window, Priority::Screen).await?;
+            self.admit(fingerprint, window, priority).await?;
             match send().await {
                 Ok(page) => return Ok(page),
                 Err(CallFailure::RateLimited { allowance }) => {
@@ -413,6 +472,7 @@ pub async fn handle<L: LeaseTable, P: AccountPort>(cell: &Mutex<Cell<L>>, port: 
     match &request.call {
         GatewayCall::Order { order } => return GatewayResponse { id, outcome: outcome(crate::order::place(&call, port, audit, order).await) },
         GatewayCall::Accounts => return GatewayResponse { id, outcome: outcome(accounts(&call, port).await) },
+        GatewayCall::Bars { symbol, venue, period, cursor } => return GatewayResponse { id, outcome: outcome(bars(&call, port, symbol, *venue, period, cursor.as_deref()).await) },
         GatewayCall::OrderSwitch { switch } => return GatewayResponse { id, outcome: outcome(crate::order::switch(&call, audit, switch).await) },
         GatewayCall::WatchAccount { target } => {
             let outcome = match watch(&call, port, socket, target).await {

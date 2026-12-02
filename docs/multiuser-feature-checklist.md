@@ -32,7 +32,7 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 | 실시간 봉(통합 거래소, 1~60분) | `/api/ws` `subscribe`(bar/confirmed) | HUB 분봉 채널 + `hubBarRoute` (`web/src/feed/legacy.ts`) | 연결됨 |
 | 실시간 일·주·월·분기·년봉 | `/api/ws` `subscribe` | HUB 분봉으로 합침, 시드는 SR `/api/bars?limit=1` | 연결됨 |
 | 거래소별(KRX/NXT) 실시간 봉 | `/api/ws` `subscribe` venue | 없음(`docs/feed-hub.md`: 한투 수집은 거래소별 체결 없음) | 빈 칸 |
-| 과거 봉 페이지 | `GET /api/bars` | SR `/api/bars`(오늘 분봉=수집 파일, 과거=운영자 키+캐시) | 연결됨 |
+| 과거 봉 페이지 | `GET /api/bars` | SR `/api/bars`(오늘 분봉=수집 파일, 과거=운영자 키+캐시). SR이 `kiwoom_unavailable`(503)이면 게이트웨이 `bars`로 사용자 키움 키에서 한 쪽씩(낮은 우선순위, 키움만·지수 제외) | 연결됨 |
 | 날짜 점프 | `GET /api/bars/jump` | SR `/api/bars/jump`(운영자 키+캐시) | 연결됨 |
 | 재무 지표 오버레이 | `/api/symbols/{code}/financials`, `financial-source` | SR 재무(`TIKK_API_FINANCIAL_DB` 켰을 때) | 연결됨 |
 | 투자자 순매수 지표 | `/api/symbols/{code}/investor-net-shares` | SR `investor-net-shares`(운영자 키) | 연결됨 (웹 공개 모드는 REST 주기 조회) |

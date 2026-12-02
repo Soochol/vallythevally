@@ -1,5 +1,6 @@
 const ACCOUNT_PATH: &str = "/api/dostk/acnt";
 const ORDER_PATH: &str = "/api/dostk/ordr";
+const CHART_PATH: &str = "/api/dostk/chart";
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum TradingApiId {
@@ -12,6 +13,11 @@ pub enum TradingApiId {
     Kt10001,
     Kt10002,
     Kt10003,
+    Ka10080,
+    Ka10081,
+    Ka10082,
+    Ka10083,
+    Ka10094,
 }
 
 impl TradingApiId {
@@ -25,6 +31,7 @@ impl TradingApiId {
         match self {
             TradingApiId::Ka00001 | TradingApiId::Kt00018 | TradingApiId::Ka10075 | TradingApiId::Kt00011 | TradingApiId::Kt00007 => ACCOUNT_PATH,
             TradingApiId::Kt10000 | TradingApiId::Kt10001 | TradingApiId::Kt10002 | TradingApiId::Kt10003 => ORDER_PATH,
+            TradingApiId::Ka10080 | TradingApiId::Ka10081 | TradingApiId::Ka10082 | TradingApiId::Ka10083 | TradingApiId::Ka10094 => CHART_PATH,
         }
     }
 
@@ -39,6 +46,11 @@ impl TradingApiId {
             TradingApiId::Kt10001 => "kt10001",
             TradingApiId::Kt10002 => "kt10002",
             TradingApiId::Kt10003 => "kt10003",
+            TradingApiId::Ka10080 => "ka10080",
+            TradingApiId::Ka10081 => "ka10081",
+            TradingApiId::Ka10082 => "ka10082",
+            TradingApiId::Ka10083 => "ka10083",
+            TradingApiId::Ka10094 => "ka10094",
         }
     }
 }

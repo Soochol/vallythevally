@@ -194,6 +194,7 @@ pub(super) fn reply(sent: &Sent, account: &str, rows_account: &str) -> Result<cr
             None,
         ),
         TradingApiId::Kt10000 | TradingApiId::Kt10001 | TradingApiId::Kt10002 | TradingApiId::Kt10003 => unreachable!("쓰기 응답은 fixture가 WriteMode로 만든다"),
+        TradingApiId::Ka10080 | TradingApiId::Ka10081 | TradingApiId::Ka10082 | TradingApiId::Ka10083 | TradingApiId::Ka10094 => unreachable!("단일 사용자 주문 시험은 차트 TR을 계좌 경로로 부르지 않는다"),
     }
 }
 

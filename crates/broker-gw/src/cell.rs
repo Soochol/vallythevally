@@ -313,7 +313,7 @@ impl<L: LeaseTable> Cell<L> {
                 actor.set_lease(until);
                 GatewayReply::Lease { until }
             }
-            GatewayCall::Accounts | GatewayCall::BuyingPower { .. } | GatewayCall::Fills { .. } | GatewayCall::FillsRange { .. } => return failure(id, GatewayErrorCode::Unsupported),
+            GatewayCall::Accounts | GatewayCall::BuyingPower { .. } | GatewayCall::Fills { .. } | GatewayCall::FillsRange { .. } | GatewayCall::Bars { .. } => return failure(id, GatewayErrorCode::Unsupported),
             GatewayCall::Detach => {
                 self.remove(ctx.account());
                 GatewayReply::Done

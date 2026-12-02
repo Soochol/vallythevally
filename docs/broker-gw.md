@@ -106,6 +106,8 @@
 
 - `fills_range { target, from, to }`(YYYYMMDD)는 최대 31일, 오늘까지다. 키움은 평일마다 `kt00007`을 하루씩 부르고, 한투는 `inquire-daily-ccld`를 기간으로 한 번 불러 `ord_dt`로 나눈다. 답은 체결이 있는 날만 `FillDay`로 준다. 범위가 틀리면 `unsupported`다.
 
+- `bars { symbol, venue, period, cursor }`는 운영자 키 봉 조회가 막혔을 때만 웹이 부르는 폴백이다. 연결된 키움 키로 `ka10080`·`ka10081`·`ka10082`·`ka10083`·`ka10094`를 한 쪽만 `Background` 우선순위로 부르고, 서버와 같은 `parse_chart`로 읽어 오름차순 `GatewayBar`와 연속조회 키 `next`를 준다. 분기봉·한투 키만 있는 계좌는 `unsupported`다.
+
 ## 계좌 실시간(`watch.rs`)
 
 - `watch_account`는 키움 계좌 웹소켓에 붙는다. 순서는 `LOGIN`(토큰), `REG`(`00` 주문체결, `04` 잔고), `REAL`이다. 그 계좌(`9201`)의 이벤트만 `GatewayEvent::Account`로 그 계정의 모든 계좌 WSS 연결에 보낸다.
