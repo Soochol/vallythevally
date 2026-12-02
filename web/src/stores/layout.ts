@@ -252,6 +252,7 @@ interface LayoutState {
   setWindowList(window: WindowId, list: string | null): void;
   setWindowScreen(window: WindowId, screen: string | null): void;
   setWindowRanking(window: WindowId, ranking: Ranking): void;
+  setWindowSimilar(window: WindowId, patch: { lastRef?: SimilarLastRef | null; filters?: SimilarWindowFilters | null }): void;
   setBrokersView(window: WindowId, view: BrokerView): void;
   setBrokersCards(window: WindowId, cards: BrokerCards): void;
   setBrokersBoardScope(window: WindowId, scope: BrokerBoardScope): void;
@@ -750,6 +751,16 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     setWindowList: (id, list) => patchWindows((w) => (w.id === id && w.kind === "watchlist" ? withOptional(w, "list", list) : w)),
     setWindowScreen: (id, screen) => patchWindows((w) => (w.id === id && w.kind === "screener" ? withOptional(w, "screen", screen) : w)),
     setWindowRanking: (id, ranking) => patchWindows((w) => (w.id === id && w.kind === "ranking" ? { ...w, ranking } : w)),
+    setWindowSimilar: (id, patch) =>
+      patchWindows((w) => {
+        if (w.id !== id || w.kind !== "similar") return w;
+        const next: SimilarWindowState = { ...w };
+        if (patch.lastRef === null) delete next.lastRef;
+        else if (patch.lastRef !== undefined) next.lastRef = patch.lastRef;
+        if (patch.filters === null) delete next.filters;
+        else if (patch.filters !== undefined) next.filters = patch.filters;
+        return next;
+      }),
     setBrokersView: (id, view) => patchWindows((w) => (w.id === id && w.kind === "brokers" ? withOptional(w, "view", view === "board" ? null : view) : w)),
     setBrokersCards: (id, cards) => patchWindows((w) => (w.id === id && w.kind === "brokers" ? withOptional(w, "cards", cards === "both" ? null : cards) : w)),
     setBrokersBoardScope: (id, scope) => patchWindows((w) => (w.id === id && w.kind === "brokers" ? withOptional(w, "boardScope", scope === "top" ? null : scope) : w)),

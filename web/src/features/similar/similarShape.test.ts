@@ -27,13 +27,13 @@ test("similarShape은 실존 날짜와 전체 필터 필드를 검증한다", ()
   expect(isSimilarWindowFilters({ ...VALID_FILTERS, vol: "invalid" })).toBe(false);
 });
 
-test("자리표시자 similar 창은 생성·복제·종목 드롭·공개 모드에 열리지 않는다", () => {
+test("similar 창은 생성·복제·공개 모드에 열리고 종목 드롭은 받지 않는다", () => {
   expect(WINDOW_KINDS.similar.link).toBe("sends");
-  expect(canCreateWindow("similar")).toBe(false);
-  expect(CREATABLE_WINDOW_KINDS).not.toContain("similar");
+  expect(canCreateWindow("similar")).toBe(true);
+  expect(CREATABLE_WINDOW_KINDS).toContain("similar");
   expect(isSymbolDropKind("similar")).toBe(false);
   expect(PUBLIC_UNAVAILABLE_KINDS.has("similar")).toBe(false);
-  expect(isPublicUnavailable("similar", true)).toBe(true);
+  expect(isPublicUnavailable("similar", true)).toBe(false);
 
   const simId = windowId("sim-restored");
   const base = structuredClone(DEFAULT_LAYOUT);
@@ -41,6 +41,6 @@ test("자리표시자 similar 창은 생성·복제·종목 드롭·공개 모�
     layout: { ...base, windows: [...base.windows, { id: simId, link: null, kind: "similar" }] },
     canvasArea: null,
   });
-  expect(useLayoutStore.getState().openWindow("similar")).toBeNull();
-  expect(useLayoutStore.getState().duplicateWindow(simId)).toBeNull();
+  expect(useLayoutStore.getState().openWindow("similar")).not.toBeNull();
+  expect(useLayoutStore.getState().duplicateWindow(simId)).not.toBeNull();
 });
