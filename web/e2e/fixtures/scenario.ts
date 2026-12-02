@@ -370,6 +370,7 @@ export class Scenario {
       if (method === "GET") return { body: this.documents.uiState() };
       if (method === "PUT") { const value: UiState = request.postDataJSON(); return value.revision <= this.documents.uiState().revision ? stale() : { body: this.documents.saveUiState(value) }; }
     }
+    if (path === "/api/setup/similar-patterns" && method === "GET") return { body: [] };
     if (path === "/api/drawings" && method === "GET") return { body: this.documents.drawings(url.searchParams.get("symbol") ?? "") };
     if (path.startsWith("/api/drawings/")) {
       const id = decodeURIComponent(path.slice("/api/drawings/".length));
