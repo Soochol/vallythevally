@@ -1592,6 +1592,34 @@ class CommittedModeTest(unittest.TestCase):
         self.assertEqual(server_dir, collector_dir)
 
 
+class ServerUnitTemplateTest(unittest.TestCase):
+    def service_entries(self, unit_name):
+        entries = {}
+        in_service = False
+        for raw in (DEPLOY / "systemd" / unit_name).read_text().splitlines():
+            line = raw.strip()
+            if not line or line.startswith(("#", ";")):
+                continue
+            if line.startswith("[") and line.endswith("]"):
+                in_service = line == "[Service]"
+                continue
+            if in_service and "=" in line:
+                key, value = line.split("=", 1)
+                entries.setdefault(key, []).append(value)
+        return entries
+
+    def test_server_and_dev_units_set_nofile_limit_and_rollback_safe_restart(self):
+        for unit_name in ("vally-server.service", "vally-dev.service"):
+            with self.subTest(unit=unit_name):
+                entries = self.service_entries(unit_name)
+                self.assertEqual(entries.get("Type"), ["simple"])
+                self.assertEqual(entries.get("Restart"), ["on-failure"])
+                self.assertEqual(entries.get("RestartSec"), ["10"])
+                self.assertEqual(entries.get("TimeoutStopSec"), ["60"])
+                self.assertEqual(entries.get("LimitNOFILE"), ["65536"])
+                self.assertNotIn("WatchdogSec", entries)
+
+
 class DevUnitTemplateTest(unittest.TestCase):
     def parse_unit_env(self, unit_name):
         values = {}
