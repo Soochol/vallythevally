@@ -114,7 +114,7 @@ impl Launcher for TokioLauncher {
 
     fn launch_query(&self) -> io::Result<Spawned> {
         let mut command = OsCommand::new(&self.executable);
-        command.args(["query", "--child", "--data"]).arg(&self.data_dir);
+        command.args(["query", "--child", "--data"]).arg(&self.data_dir).arg("--shared").arg(&self.shared_dir);
         self.spawn(&crate::query::pool_name(), command)
     }
 }

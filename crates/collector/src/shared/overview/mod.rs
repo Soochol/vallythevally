@@ -92,6 +92,7 @@ fn source_of(market: &Market<'_>) -> Result<(Box<dyn OverviewSource>, Broker), J
         Market::Kiwoom(rest) => Ok((Box::new(KiwoomOverview::new(KiwoomHandle::connected((*rest).clone()))), Broker::Kiwoom)),
         Market::Kis(Some(rest)) => Ok((Box::new(KisOverview::new((*rest).clone())), Broker::Kis)),
         Market::Kis(None) => Err(JobError("이 한투 키의 공용 자료 자식에는 한투 세션이 없습니다".to_owned())),
+        Market::Pool(_) => Err(JobError("시장 개요는 아직 조회 풀에서 돌지 않습니다".to_owned())),
     }
 }
 

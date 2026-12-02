@@ -5,10 +5,12 @@ use domain::{KstDate, TimeOfDay};
 use serde_json::Value;
 use server::api::Market as ApiMarket;
 use server::kiwoom::api::ViTriggeredStocks;
-use server::kiwoom::rest::{ContKey, MergeScope, Priority};
+use server::kiwoom::market_source::KiwoomPages;
+use server::kiwoom::rest::{MergeScope, Priority};
+use server::market_source::Cursor;
 use server::shared_data::{Broker, DataKind, Header, SourceKey, ViEventRow, ViEventsBody, write_snapshot};
 
-use super::job::{JobCall, JobError, JobFuture, JobWindow, Market, SharedJob};
+use super::job::{JobCall, JobError, JobFuture, JobWindow, SharedJob};
 use crate::universe::{MarketName, read_universe_if_present};
 
 const MAX_VI_PAGES: usize = 20;
@@ -68,20 +70,24 @@ impl SharedJob for ViEventsJob {
         }
     }
 
+    fn runs_in_pool(&self) -> bool {
+        true
+    }
+
     fn run<'a>(&'a self, call: JobCall<'a>) -> JobFuture<'a> {
         Box::pin(async move {
-            let Market::Kiwoom(rest) = call.market else {
+            let Some(kiwoom) = call.market.kiwoom() else {
                 return Err(JobError("vi_events는 키움 키만 받습니다".to_owned()));
             };
             if !call.slice.owns(0) {
                 return Ok(());
             }
             let mut rows = Vec::new();
-            let mut used: Vec<ContKey> = Vec::new();
-            let mut cont: Option<ContKey> = None;
+            let mut used: Vec<Cursor> = Vec::new();
+            let mut cont: Option<Cursor> = None;
             for _ in 0..MAX_VI_PAGES {
-                let page = rest
-                    .call(&ViTriggeredStocks::KRX_TODAY, cont.as_ref(), Priority::Background, MergeScope::default())
+                let page = kiwoom
+                    .page(&ViTriggeredStocks::KRX_TODAY, cont.clone(), Priority::Background, MergeScope::default())
                     .await
                     .map_err(|error| JobError(format!("VI 발동 목록을 받지 못했습니다: {error}")))?;
                 rows.extend(page.body.events().rows);

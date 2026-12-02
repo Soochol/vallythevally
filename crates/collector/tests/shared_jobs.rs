@@ -233,6 +233,27 @@ fn the_assignment_file_is_checked_for_unknown_fields_keys_and_roles() {
 }
 
 #[test]
+fn a_job_can_target_the_query_pool_as_one_whole_slice_but_not_mixed_with_rest_keys() {
+    let folder = tempfile::tempdir().unwrap();
+    let keys = rest_keys(folder.path());
+    let text = json!({"version": 1, "jobs": {"probe": {"keys": ["pool"], "period_secs": 20, "options": {"calls_per_tr": 2}}, "vi_events": {"keys": ["rest-01"]}}}).to_string();
+    let assignment = parse(&text, &keys).unwrap();
+    let pool_jobs = assignment.pool_jobs();
+    assert_eq!(pool_jobs.len(), 1);
+    assert_eq!((pool_jobs[0].job, pool_jobs[0].slice_index, pool_jobs[0].slice_count, pool_jobs[0].period_secs), (JobName::Probe, 0, 1, 20));
+    assert_eq!(pool_jobs[0].options, json!({"calls_per_tr": 2}));
+    assert_eq!(assignment.keys_in_use(), BTreeSet::from([name_of("rest-01")]), "조회 풀은 rest 키가 아니다");
+    assert!(assignment.jobs_of(&BTreeSet::new()).values().flatten().all(|job| job.job == JobName::ViEvents));
+
+    let only_pool = parse(&json!({"version": 1, "jobs": {"snapshot": {"keys": ["pool"]}}}).to_string(), &keys).unwrap();
+    assert!(!only_pool.is_empty(), "조회 풀 일만 있어도 비지 않았다");
+    assert!(only_pool.keys_in_use().is_empty());
+
+    assert!(matches!(parse(&json!({"version": 1, "jobs": {"probe": {"keys": ["pool", "rest-01"]}}}).to_string(), &keys), Err(AssignmentError::PoolMixed(_))));
+    assert!(matches!(parse(&json!({"version": 1, "jobs": {"rankings": {"keys": ["pool"]}}}).to_string(), &keys), Err(AssignmentError::NotForPool(_))), "순위는 아직 조회 풀에서 돌지 않는다");
+}
+
+#[test]
 fn the_order_of_keys_slices_a_job_and_a_stopped_key_hands_its_slice_to_the_rest() {
     let folder = tempfile::tempdir().unwrap();
     let keys = rest_keys(folder.path());
@@ -568,11 +589,12 @@ struct FakeLauncher {
     failing: Mutex<BTreeSet<String>>,
     shared: Mutex<Vec<(String, SharedLaunch, Arc<Received>)>>,
     collect: Mutex<Vec<String>>,
+    query: Mutex<Vec<Arc<Received>>>,
 }
 
 impl FakeLauncher {
     fn new(kiwoom: Arc<FakeKiwoom>, clock: Clock, shared_dir: PathBuf) -> Arc<FakeLauncher> {
-        Arc::new(FakeLauncher { kiwoom, clock, shared_dir, failing: Mutex::default(), shared: Mutex::default(), collect: Mutex::default() })
+        Arc::new(FakeLauncher { kiwoom, clock, shared_dir, failing: Mutex::default(), shared: Mutex::default(), collect: Mutex::default(), query: Mutex::default() })
     }
 
     fn fail(&self, key: &str) {
@@ -593,6 +615,24 @@ impl FakeLauncher {
 }
 
 impl Launcher for FakeLauncher {
+    fn launch_query(&self) -> io::Result<Spawned> {
+        let received = Arc::new(Received::default());
+        self.query.lock().unwrap().push(received.clone());
+        let (messages_tx, messages) = mpsc::unbounded_channel();
+        let alive = Arc::new(AtomicBool::new(true));
+        let (stop, _) = watch::channel(false);
+        let (commands, _) = mpsc::unbounded_channel();
+        let handle = FakeHandle { received, commands, stop, messages: messages_tx.clone(), alive: alive.clone() };
+        let _ = messages_tx.send(ChildMessage::Event(Event::Hello { key: KeyName::parse("query-pool").unwrap(), pid: 7000 }));
+        tokio::spawn(async move {
+            while alive.load(Ordering::SeqCst) {
+                sleep(Duration::from_secs(5)).await;
+                let _ = messages_tx.send(ChildMessage::Event(Event::Lanes { lanes: Vec::new() }));
+            }
+        });
+        Ok(Spawned { pid: Some(7000), process: Box::new(handle), messages })
+    }
+
     fn launch(&self, key: &KeyName) -> io::Result<Spawned> {
         self.collect.lock().unwrap().push(key.as_str().to_owned());
         let (messages_tx, messages) = mpsc::unbounded_channel();
@@ -1174,6 +1214,10 @@ fn start_day(with_shared: bool, prepare: impl FnOnce(&Path, &Path)) -> DayHarnes
 }
 
 fn start_day_with(shared_path: Option<fn(PathBuf) -> AssignmentPath>, prepare: impl FnOnce(&Path, &Path)) -> DayHarness {
+    start_day_full(shared_path, false, prepare)
+}
+
+fn start_day_full(shared_path: Option<fn(PathBuf) -> AssignmentPath>, query_pool: bool, prepare: impl FnOnce(&Path, &Path)) -> DayHarness {
     let folder = tempfile::tempdir().unwrap();
     let data = folder.path().join("data");
     std::fs::create_dir_all(data.join("universe")).unwrap();
@@ -1196,10 +1240,40 @@ fn start_day_with(shared_path: Option<fn(PathBuf) -> AssignmentPath>, prepare: i
         Some(path_of) => daemon.with_shared_jobs(SharedJobs { assignment_path: path_of(config), kis_transport: None }),
         None => daemon,
     };
+    let daemon = daemon.with_query_pool(query_pool);
     let status = daemon.status();
     let (stop, shutdown) = watch::channel(false);
     let done = tokio::spawn(daemon.run(shutdown));
     DayHarness { folder, clock, launcher, status, stop, done }
+}
+
+fn write_pool_assignment(path: &Path) {
+    std::fs::write(path, json!({"version": 1, "jobs": {"probe": {"keys": ["pool"], "period_secs": 40, "options": {"calls_per_tr": 2}}, "vi_events": {"keys": ["rest-01"]}}}).to_string()).unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_days_pool_jobs_go_to_the_query_pool_child_at_launch_and_rest_jobs_still_go_to_rest_keys() {
+    let day = start_day_full(Some(AssignmentPath::Given), true, |config, _| write_pool_assignment(config));
+    day.until(at(7, 54, 0)).await;
+    let query = day.launcher.query.lock().unwrap()[0].clone();
+    assert!(query.assigned().is_empty(), "조회 풀 일도 07:55에 넘어간다");
+    day.until(at(7, 58, 0)).await;
+    let assigned = query.assigned();
+    assert_eq!(assigned.len(), 1, "{assigned:?}");
+    let (date, jobs) = &assigned[0];
+    assert_eq!((*date, jobs.len(), jobs[0].job, jobs[0].slice_count, jobs[0].period_secs), (DATE, 1, JobName::Probe, 1, 40));
+    assert_eq!(day.launcher.shared_keys(), ["rest-01"], "rest 키 일은 그대로 공용 자료 자식이 맡는다");
+    day.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn pool_jobs_without_the_query_pool_are_not_run_and_alert() {
+    let day = start_day_full(Some(AssignmentPath::Given), false, |config, _| write_pool_assignment(config));
+    day.until(at(7, 58, 0)).await;
+    assert!(day.launcher.query.lock().unwrap().is_empty());
+    let alert = day.status_now().alerts.into_iter().find(|alert| alert.kind == AlertKind::StageFailed && alert.message.contains("--query-pool"));
+    assert!(alert.is_some(), "조회 풀이 꺼져 있다고 알린다");
+    day.finish().await;
 }
 
 fn write_assignment(path: &Path, key: &str, period: u64) {

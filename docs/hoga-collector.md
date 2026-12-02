@@ -745,7 +745,9 @@ SIGTERM·SIGINT나 종료 시각(`end_at`, 기본 20:05 KST, 계획 파일의 �
 - 자식은 `rest-pool`의 `RestPool`을 만들고 토큰 파일을 1초마다 잠금 없이 읽어 따라간다. 발급하지 않으므로 조회 풀의 8005는 데몬의 발급으로 이어지지 않는다. 데몬 쪽 자리는 `lanes` 말고는 자식에게 보내는 것이 없고 자식의 `token_invalid`도 듣지 않는다.
 - 자식은 5초마다 `lanes` 사건(차선마다 `name`, `health`, `in_flight`)을 보내고 이것이 하트비트다. 데몬은 하트비트를 잃거나 자식이 끝나면 `collect` 자식과 같은 간격(1·2·5·10·30초)으로 다시 띄우되, 종일 도는 일이라 재시작 한도는 두지 않는다. 자식에는 `PR_SET_PDEATHSIG`를 건다.
 - 상태 API `status.query_pool`과 `collector status` 표에 자식 상태와 차선마다 건강 상태가 나온다([상태 API](collector-status-api.md)).
-- 이 단계의 자식은 아직 조회를 받지 않는다. unix socket 서빙은 다음 단계다.
+- 배정표에서 `keys: ["pool"]`인 공용 자료 일은 데몬이 07:55에 `assign` 명령으로 넘기고, 자식이 그 일을 `Market::Pool`로 돌린다([공용 자료](collector-shared-data.md#키-배정표)). 다시 띄운 자식에도 그날 배정을 다시 보낸다. 자식은 1분마다 `job_stats`를 보낸다.
+- 풀은 `Background` 요청을 공용 몫으로 보고 전체 동시 칸(차선 수 × 8)의 15%(올림)를 보장한다. 몫 안의 공용 요청은 차선 한도를 넘어 받고 `ScreenBulk`로 올려 보내며, 몫을 넘는 공용 요청은 빈 칸만 쓴다. 공용 일이 없으면 화면 요청이 모든 칸을 쓴다. 차선별 화면 예약 2칸은 그대로다.
+- 자식은 아직 화면 조회를 받지 않는다. unix socket 서빙은 다음 단계다.
 - 시험: `src/query.rs`의 단위 시험이 합성 토큰 파일로 차선 보고와 새 토큰 파일 따라가기를, `src/supervise/query.rs`가 가짜 띄우개로 `lanes` 전달·재시작·하트비트 잃음을, `tests/supervise_day.rs`가 데몬이 장 밖에도 조회 풀을 띄우고 예비 키를 빼며 상태 응답에 차선을 싣는 것을 확인한다.
 
 ## 감독 데몬

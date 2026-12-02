@@ -52,6 +52,7 @@ fn cont_key_of(cursor: Option<Cursor>) -> Option<ContKey> {
 pub struct Paged<T> {
     pub body: T,
     pub next: Option<Cursor>,
+    pub continues_without_cursor: bool,
 }
 
 pub trait KiwoomPages: Send + Sync {
@@ -72,7 +73,7 @@ impl KiwoomPages for KiwoomRest {
         R::Response: Send,
     {
         let page = self.call(req, cont_key_of(cursor).as_ref(), priority, scope).await?;
-        Ok(Paged { body: page.body, next: page.next.map(cursor_of) })
+        Ok(Paged { body: page.body, next: page.next.map(cursor_of), continues_without_cursor: page.continues_without_key })
     }
 }
 

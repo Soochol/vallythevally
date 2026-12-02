@@ -3,9 +3,13 @@ use std::path::Path;
 use domain::{KstDate, TimeOfDay};
 use futures::future::BoxFuture;
 use serde_json::Value;
+use rest_pool::RestPool;
 use server::clock::Clock;
-use server::kiwoom::rest::KiwoomRest;
+use server::kiwoom::api::MarketRequest;
+use server::kiwoom::market_source::{KiwoomPages, Paged};
+use server::kiwoom::rest::{KiwoomRest, MergeScope, Priority};
 use server::kis::rest::KisRest;
+use server::market_source::{Cursor, SourceError};
 use server::shared_data::Broker;
 
 use crate::protocol::KeyName;
@@ -45,7 +49,49 @@ impl Slice {
 
 pub enum Market<'a> {
     Kiwoom(&'a KiwoomRest),
+    Pool(&'a RestPool),
     Kis(Option<&'a KisRest>),
+}
+
+impl<'a> Market<'a> {
+    pub fn kiwoom(&self) -> Option<KiwoomLink<'a>> {
+        match self {
+            Market::Kiwoom(rest) => Some(KiwoomLink::Rest(rest)),
+            Market::Pool(pool) => Some(KiwoomLink::Pool(pool)),
+            Market::Kis(_) => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum KiwoomLink<'a> {
+    Rest(&'a KiwoomRest),
+    Pool(&'a RestPool),
+}
+
+impl KiwoomPages for KiwoomLink<'_> {
+    type Error = SourceError;
+
+    async fn page<'a, R>(&'a self, req: &'a R, cursor: Option<Cursor>, priority: Priority, scope: MergeScope) -> Result<Paged<R::Response>, SourceError>
+    where
+        R: MarketRequest,
+        R::Response: Send,
+    {
+        match self {
+            KiwoomLink::Rest(rest) => rest.page(req, cursor, priority, scope).await.map_err(SourceError::from),
+            KiwoomLink::Pool(pool) => pool.page(req, cursor, priority, scope).await.map_err(SourceError::from),
+        }
+    }
+}
+
+impl KiwoomLink<'_> {
+    pub async fn background<R>(&self, req: &R) -> Result<R::Response, SourceError>
+    where
+        R: MarketRequest,
+        R::Response: Send,
+    {
+        self.page(req, None, Priority::Background, MergeScope::default()).await.map(|page| page.body)
+    }
 }
 
 pub struct JobCall<'a> {
@@ -67,5 +113,8 @@ pub trait SharedJob: Send + Sync {
         DEFAULT_PERIOD_SECS
     }
     fn check_options(&self, options: &Value) -> Result<(), String>;
+    fn runs_in_pool(&self) -> bool {
+        false
+    }
     fn run<'a>(&'a self, call: JobCall<'a>) -> JobFuture<'a>;
 }

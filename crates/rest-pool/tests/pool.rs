@@ -375,6 +375,39 @@ async fn a_path_stop_on_the_first_lane_outlives_a_lost_token_on_the_retry_lane()
     assert!(matches!(error, PoolError::Kiwoom(KiwoomError::Stopped(_))), "{error:?}");
 }
 
+fn spawn_shared(pool: &Arc<RestPool>, code: usize) -> tokio::task::JoinHandle<Result<LaneId, PoolError>> {
+    let pool = pool.clone();
+    tokio::spawn(async move { pool.call(&request_for(code), Priority::Background, MergeScope::default()).await.map(|page| page.lane) })
+}
+
+#[tokio::test(start_paused = true)]
+async fn shared_work_gets_its_guaranteed_share_even_when_screen_requests_fill_every_lane() {
+    let harness = Harness::opened(2, Duration::from_secs(5), PoolSettings { max_in_flight_per_lane: 1, ..PoolSettings::default() });
+    let screens = spawn_calls(&harness.pool, 2);
+    sleep(Duration::from_millis(10)).await;
+    assert_eq!(harness.call().await, Err(PoolError::Busy), "화면 요청은 차선 한도까지만 받는다");
+    let guaranteed = spawn_shared(&harness.pool, 300);
+    sleep(Duration::from_millis(10)).await;
+    assert_eq!(harness.kiwoom.sent().len(), 3, "보장된 공용 몫은 꽉 찬 차선에도 들어간다");
+    let beyond = harness.pool.call(&request_for(301), Priority::Background, MergeScope::default()).await.map(|page| page.lane);
+    assert_eq!(beyond, Err(PoolError::Busy), "보장을 넘는 공용 요청은 빈 칸만 쓴다");
+    for call in join_all(screens).await {
+        call.unwrap().unwrap();
+    }
+    guaranteed.await.unwrap().unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn without_shared_work_screen_requests_use_every_slot() {
+    let harness = Harness::opened(2, Duration::from_secs(5), PoolSettings { max_in_flight_per_lane: 2, ..PoolSettings::default() });
+    let screens = spawn_calls(&harness.pool, 4);
+    sleep(Duration::from_millis(10)).await;
+    assert_eq!(harness.kiwoom.sent().len(), 4, "공용 몫이 쉬면 화면이 그 칸을 쓴다");
+    for call in join_all(screens).await {
+        call.unwrap().unwrap();
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_probing_lane_with_its_probe_in_flight_is_busy_and_not_an_outage() {
     let harness = Harness::opened(1, Duration::from_secs(2), PoolSettings::default());

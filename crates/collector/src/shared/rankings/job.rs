@@ -39,7 +39,7 @@ fn row_of(row: RankedRow) -> SharedRankingRow {
 
 fn broker_of(market: &Market<'_>) -> Broker {
     match market {
-        Market::Kiwoom(_) => Broker::Kiwoom,
+        Market::Kiwoom(_) | Market::Pool(_) => Broker::Kiwoom,
         Market::Kis(_) => Broker::Kis,
     }
 }
@@ -49,6 +49,7 @@ fn source_of(call: &JobCall<'_>) -> Result<Arc<dyn RankingSource>, JobError> {
         Market::Kiwoom(rest) => Ok(Arc::new(KiwoomRankings::new((*rest).clone()))),
         Market::Kis(Some(rest)) => Ok(Arc::new(KisRankings::new((*rest).clone(), call.clock.clone()))),
         Market::Kis(None) => Err(JobError("이 한투 키에는 아직 순위를 받을 연결이 없습니다".to_owned())),
+        Market::Pool(_) => Err(JobError("순위는 아직 조회 풀에서 돌지 않습니다".to_owned())),
     }
 }
 

@@ -5,13 +5,12 @@ use futures::future::join_all;
 use serde::{Deserialize, Serialize};
 use server::clock::Clock;
 use server::kiwoom::api::{AllIndices, ListedMarket, StockQuotes};
-use server::kiwoom::rest::{KiwoomRest, MergeScope, Priority};
 use server::kiwoom::wire::{QuoteRow, parse_kst_datetime};
 use server::shared_data::{IndexRow, SnapshotRow};
 
 use super::{Tick, VenueName};
 use crate::protocol::KeyName;
-use crate::shared::job::Slice;
+use crate::shared::job::{KiwoomLink, Slice};
 use crate::universe::ListedStock;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -54,9 +53,9 @@ pub(super) fn units_of(listed: &[ListedStock], venues: &[VenueName]) -> Vec<Unit
     units
 }
 
-pub(super) async fn fetch_slice(rest: &KiwoomRest, units: &[Unit], venues: &[VenueName], slice: Slice, tick: Tick, key: &KeyName, clock: &Clock) -> Result<Part, String> {
+pub(super) async fn fetch_slice(kiwoom: KiwoomLink<'_>, units: &[Unit], venues: &[VenueName], slice: Slice, tick: Tick, key: &KeyName, clock: &Clock) -> Result<Part, String> {
     let mine = units.iter().enumerate().filter(|(position, _)| slice.owns(*position as u32)).map(|(_, unit)| unit);
-    let outcomes = join_all(mine.map(|unit| fetch_unit(rest, unit))).await;
+    let outcomes = join_all(mine.map(|unit| fetch_unit(kiwoom, unit))).await;
     let mut by_venue: BTreeMap<VenueName, VenuePart> = venues.iter().map(|venue| (*venue, VenuePart { venue: *venue, requested: 0, rows: Vec::new() })).collect();
     let mut indices = Vec::new();
     let mut failures = Vec::new();
@@ -86,17 +85,17 @@ pub(super) async fn fetch_slice(rest: &KiwoomRest, units: &[Unit], venues: &[Ven
     })
 }
 
-async fn fetch_unit(rest: &KiwoomRest, unit: &Unit) -> Result<Fetched, String> {
+async fn fetch_unit(kiwoom: KiwoomLink<'_>, unit: &Unit) -> Result<Fetched, String> {
     match unit {
         Unit::Quotes { venue, codes } => {
             let request = StockQuotes::new(codes, venue.venue()).expect("묶음은 1~MAX개다");
-            let page = rest.call(&request, None, Priority::Background, MergeScope::default()).await.map_err(|error| error.to_string())?;
-            Ok(Fetched::Quotes { venue: *venue, requested: codes.len() as u32, rows: rows_of(page.body.atn_stk_infr, *venue, codes) })
+            let body = kiwoom.background(&request).await.map_err(|error| error.to_string())?;
+            Ok(Fetched::Quotes { venue: *venue, requested: codes.len() as u32, rows: rows_of(body.atn_stk_infr, *venue, codes) })
         }
         Unit::Index(market) => {
-            let page = rest.call(&AllIndices::new(*market), None, Priority::Background, MergeScope::default()).await.map_err(|error| error.to_string())?;
+            let body = kiwoom.background(&AllIndices::new(*market)).await.map_err(|error| error.to_string())?;
             let whole = market.index_code();
-            let row = page.body.rows().rows.into_iter().find(|row| row.code == whole.as_str()).ok_or_else(|| format!("ka20003 응답에 종합지수 {} 행이 없습니다", whole.as_str()))?;
+            let row = body.rows().rows.into_iter().find(|row| row.code == whole.as_str()).ok_or_else(|| format!("ka20003 응답에 종합지수 {} 행이 없습니다", whole.as_str()))?;
             Ok(Fetched::Index(vec![IndexRow { code: row.code, name: row.name, level: row.level, change_rate: row.change_rate, trade_million_won: row.trade_million_won }]))
         }
     }

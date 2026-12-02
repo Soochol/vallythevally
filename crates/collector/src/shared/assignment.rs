@@ -12,6 +12,7 @@ use crate::keys::{ActiveKey, KeyRole};
 use crate::protocol::KeyName;
 
 pub const ASSIGNMENT_VERSION: u32 = 1;
+pub const POOL_TARGET: &str = "pool";
 const LAST_GOOD_FILE: &str = "shared-assignment.last.json";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
@@ -60,8 +61,15 @@ struct JobPlan {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+struct PoolPlan {
+    period: Duration,
+    options: Value,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Assignment {
     jobs: BTreeMap<JobName, JobPlan>,
+    pool_jobs: BTreeMap<JobName, PoolPlan>,
     key_options: BTreeMap<KeyName, KeyOptions>,
 }
 
@@ -78,6 +86,8 @@ pub enum AssignmentError {
     BadPeriod(JobName),
     BadOptions { job: JobName, detail: String },
     BadTotalPerSecond(KeyName),
+    PoolMixed(JobName),
+    NotForPool(JobName),
 }
 
 impl std::fmt::Display for AssignmentError {
@@ -94,6 +104,8 @@ impl std::fmt::Display for AssignmentError {
             AssignmentError::BadPeriod(job) => write!(formatter, "일 {job:?}의 period_secs는 1 이상이어야 합니다"),
             AssignmentError::BadOptions { job, detail } => write!(formatter, "일 {job:?}의 options가 틀렸습니다: {detail}"),
             AssignmentError::BadTotalPerSecond(key) => write!(formatter, "키 {key}의 total_per_second는 1 이상이어야 합니다"),
+            AssignmentError::PoolMixed(job) => write!(formatter, "일 {job:?}의 keys에 \"{POOL_TARGET}\"와 rest 키를 함께 적을 수 없습니다"),
+            AssignmentError::NotForPool(job) => write!(formatter, "일 {job:?}은 아직 조회 풀에서 돌지 않습니다. rest 키를 적으세요"),
         }
     }
 }
@@ -122,6 +134,7 @@ impl Assignment {
             key_options.insert(key.identity.name.clone(), *options);
         }
         let mut jobs = BTreeMap::new();
+        let mut pool_jobs = BTreeMap::new();
         for (job, entry) in file.jobs {
             if entry.keys.is_empty() {
                 return Err(AssignmentError::NoKeys(job));
@@ -132,6 +145,16 @@ impl Assignment {
                 return Err(AssignmentError::BadPeriod(job));
             }
             shared_job.check_options(&entry.options).map_err(|detail| AssignmentError::BadOptions { job, detail })?;
+            if entry.keys.iter().any(|name| name == POOL_TARGET) {
+                if entry.keys.len() > 1 {
+                    return Err(AssignmentError::PoolMixed(job));
+                }
+                if !shared_job.runs_in_pool() {
+                    return Err(AssignmentError::NotForPool(job));
+                }
+                pool_jobs.insert(job, PoolPlan { period: Duration::from_secs(period_secs), options: entry.options });
+                continue;
+            }
             let mut names: Vec<KeyName> = Vec::new();
             let mut brokers: Vec<Broker> = Vec::new();
             for name in &entry.keys {
@@ -147,7 +170,14 @@ impl Assignment {
             }
             jobs.insert(job, JobPlan { keys: names, brokers, period: Duration::from_secs(period_secs), options: entry.options });
         }
-        Ok(Assignment { jobs, key_options })
+        Ok(Assignment { jobs, pool_jobs, key_options })
+    }
+
+    pub fn pool_jobs(&self) -> Vec<AssignedJob> {
+        self.pool_jobs
+            .iter()
+            .map(|(job, plan)| AssignedJob { job: *job, slice_index: 0, slice_count: 1, period_secs: plan.period.as_secs(), options: plan.options.clone(), peers: vec![Broker::Kiwoom] })
+            .collect()
     }
 
     pub fn total_per_second(&self, key: &KeyName) -> Option<u32> {
@@ -155,7 +185,7 @@ impl Assignment {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.jobs.is_empty()
+        self.jobs.is_empty() && self.pool_jobs.is_empty()
     }
 
     pub fn keys_in_use(&self) -> BTreeSet<KeyName> {
@@ -296,7 +326,7 @@ impl AssignmentStore {
             (Reload::NoFile, AssignmentPath::Default(_), _) => off(SharedJobsOff::NoFile, None),
             (Reload::Unusable(error), _, _) if !has_rest_keys => off(SharedJobsOff::NoRestKeys, Some(format!("rest 역할 키가 없어 공용 자료 일을 돌리지 않습니다: {error}"))),
             (Reload::Unusable(error), _, _) => off(SharedJobsOff::Unusable, Some(format!("키 배정표를 읽지 못해 공용 자료 일을 돌리지 않습니다: {error}"))),
-            (_, _, Some(assignment)) if !assignment.is_empty() => SharedJobsCheck { state: SharedJobsState::On { jobs: assignment.jobs.len() }, warning: None },
+            (_, _, Some(assignment)) if !assignment.is_empty() => SharedJobsCheck { state: SharedJobsState::On { jobs: assignment.jobs.len() + assignment.pool_jobs.len() }, warning: None },
             (_, _, _) => off(SharedJobsOff::NoJobs, None),
         }
     }

@@ -63,7 +63,7 @@ impl KiwoomPages for RestPool {
             }
         };
         let lane = pooled.lane;
-        Ok(Paged { body: pooled.value.body, next: pooled.value.next.map(|cont| cursor_of(lane, &cont)) })
+        Ok(Paged { body: pooled.value.body, next: pooled.value.next.map(|cont| cursor_of(lane, &cont)), continues_without_cursor: pooled.value.continues_without_key })
     }
 }
 

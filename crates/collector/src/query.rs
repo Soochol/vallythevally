@@ -1,10 +1,13 @@
 use std::io;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+use domain::KstDate;
 use rest_pool::{Health, LaneSpec, PoolSettings, RestPool};
 use server::clock::Clock;
+use server::shared_data::Broker;
 use server::kiwoom::transport::{ReqwestTransport, Transport};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
@@ -16,10 +19,12 @@ use crate::collect::config::process_variables;
 use crate::collect::link::{Commands, Events, Incoming};
 use crate::collect::start::{forward_termination_signals, init_logging};
 use crate::protocol::{Command, Event, HEARTBEAT_EVERY, KeyName, LaneHealth, LaneLine, QueryLane};
+use crate::shared::{AssignedJob, JobLoop, JobName, LoopStats, Market, Slice};
 use crate::supervise::rest_base_url;
 
 pub const QUERY_POOL_NAME: &str = "query-pool";
 const TOKEN_FILE_POLL: Duration = Duration::from_secs(1);
+const STATS_EVERY: Duration = Duration::from_secs(60);
 
 pub fn pool_name() -> KeyName {
     KeyName::parse(QUERY_POOL_NAME).expect("조회 풀 이름은 키 이름 규칙을 지킨다")
@@ -29,6 +34,7 @@ pub struct QueryParts {
     pub transport: Arc<dyn Transport>,
     pub clock: Clock,
     pub settings: PoolSettings,
+    pub shared_dir: PathBuf,
     pub commands: Commands,
     pub events: Events,
     pub shutdown: watch::Receiver<bool>,
@@ -77,16 +83,65 @@ fn lane_health(health: Health) -> LaneHealth {
     }
 }
 
+struct Jobs {
+    date: u32,
+    assigned: Vec<AssignedJob>,
+    running: Vec<JoinHandle<()>>,
+    stats: Vec<(JobName, Arc<LoopStats>)>,
+}
+
+impl Jobs {
+    fn new(date: u32, assigned: Vec<AssignedJob>) -> Jobs {
+        Jobs { date, assigned, running: Vec::new(), stats: Vec::new() }
+    }
+
+    fn stop(&mut self) {
+        for task in self.running.drain(..) {
+            task.abort();
+        }
+        self.stats.clear();
+    }
+
+    fn start(&mut self, pool: &Arc<RestPool>, shared_dir: &Path, clock: &Clock) {
+        self.stop();
+        let Some(day) = KstDate::parse_yyyymmdd(&self.date.to_string()) else {
+            tracing::error!(date = self.date, "배정의 날짜를 읽지 못해 공용 일을 돌리지 않습니다");
+            return;
+        };
+        for assigned in &self.assigned {
+            let stats = Arc::new(LoopStats::default());
+            self.stats.push((assigned.job, stats.clone()));
+            let job_loop = JobLoop { job: assigned.job.job(), observation_date: day, period: Duration::from_secs(assigned.period_secs), slice: Slice::WHOLE, peers: vec![Broker::Kiwoom], options: assigned.options.clone() };
+            let (pool, shared_dir, clock) = (pool.clone(), shared_dir.to_owned(), clock.clone());
+            self.running.push(tokio::spawn(async move { job_loop.run(Market::Pool(&pool), &pool_name(), &shared_dir, &clock, &stats).await }));
+        }
+    }
+
+    fn stats_event(&self) -> Option<Event> {
+        (!self.stats.is_empty()).then(|| Event::JobStats { jobs: self.stats.iter().map(|(job, stats)| stats.report(*job)).collect() })
+    }
+}
+
+impl Drop for Jobs {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
 fn lanes_event(serving: Option<&Serving>) -> Event {
     Event::Lanes { lanes: serving.map(Serving::lines).unwrap_or_default() }
 }
 
 pub async fn run_query(parts: QueryParts) {
-    let QueryParts { transport, clock, settings, mut commands, events, mut shutdown } = parts;
+    let QueryParts { transport, clock, settings, shared_dir, mut commands, events, mut shutdown } = parts;
     events.emit(Event::Hello { key: pool_name(), pid: std::process::id() });
     let mut heartbeat = interval_at(Instant::now() + HEARTBEAT_EVERY, HEARTBEAT_EVERY);
-    heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut stats_tick = interval_at(Instant::now() + STATS_EVERY, STATS_EVERY);
+    for tick in [&mut heartbeat, &mut stats_tick] {
+        tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    }
     let mut serving: Option<Serving> = None;
+    let mut jobs: Option<Jobs> = None;
     loop {
         tokio::select! {
             _ = shutdown.wait_for(|stop| *stop) => break,
@@ -95,20 +150,36 @@ pub async fn run_query(parts: QueryParts) {
                 Some(Err(error)) => tracing::warn!(%error, "읽을 수 없는 명령을 건너뜁니다"),
                 Some(Ok(Command::Lanes { lanes })) => {
                     if serving.as_ref().is_none_or(|serving| serving.lanes != lanes) {
-                        serving = Some(Serving::start(lanes, transport.clone(), clock.clone(), settings));
+                        let started = Serving::start(lanes, transport.clone(), clock.clone(), settings);
+                        if let Some(jobs) = jobs.as_mut() {
+                            jobs.start(&started.pool, &shared_dir, &clock);
+                        }
+                        serving = Some(started);
                     }
                     events.emit(lanes_event(serving.as_ref()));
                 }
-                Some(Ok(Command::Token { .. } | Command::Assign { .. } | Command::Register(_) | Command::Unregister(_))) => {
-                    tracing::warn!("조회 풀 자식은 차선 명령만 받습니다");
+                Some(Ok(Command::Assign { date, jobs: assigned })) => {
+                    let mut assignment = Jobs::new(date, assigned);
+                    if let Some(serving) = serving.as_ref() {
+                        assignment.start(&serving.pool, &shared_dir, &clock);
+                    }
+                    jobs = Some(assignment);
+                }
+                Some(Ok(Command::Token { .. } | Command::Register(_) | Command::Unregister(_))) => {
+                    tracing::warn!("조회 풀 자식은 차선과 배정 명령만 받습니다");
                 }
             },
             _ = heartbeat.tick() => events.emit(lanes_event(serving.as_ref())),
+            _ = stats_tick.tick() => {
+                if let Some(event) = jobs.as_ref().and_then(Jobs::stats_event) {
+                    events.emit(event);
+                }
+            }
         }
     }
 }
 
-const SPEC: ArgSpec = ArgSpec { value_options: &[], flag_options: &["child"] };
+const SPEC: ArgSpec = ArgSpec { value_options: &["shared"], flag_options: &["child"] };
 
 fn fail(message: impl std::fmt::Display) -> ExitCode {
     eprintln!("query: {message}");
@@ -123,6 +194,7 @@ pub fn run(raw_arguments: &[String]) -> ExitCode {
     if !arguments.flag("child") {
         return fail("query는 --child로만 뜹니다. 데몬이 띄웁니다");
     }
+    let shared_dir = arguments.value("shared").map_or_else(|| arguments.data_dir().join("shared"), PathBuf::from);
     init_logging();
     match die_with_parent() {
         Ok(ParentWatch::Armed) => {}
@@ -155,7 +227,7 @@ pub fn run(raw_arguments: &[String]) -> ExitCode {
     let (stop, shutdown) = watch::channel(false);
     runtime.block_on(async {
         tokio::spawn(forward_termination_signals(stop));
-        run_query(QueryParts { transport: Arc::new(transport), clock: Clock::system(), settings: PoolSettings::default(), commands, events: events.clone(), shutdown }).await;
+        run_query(QueryParts { transport: Arc::new(transport), clock: Clock::system(), settings: PoolSettings::default(), shared_dir, commands, events: events.clone(), shutdown }).await;
     });
     drop(events);
     runtime.shutdown_background();
@@ -171,6 +243,7 @@ mod tests {
     use server::instance::InstanceLock;
     use server::kiwoom::token_file::{Saved, SavedToken, TokenFile, credential_id};
     use server::kiwoom::transport::{HttpRequest, HttpResponse, TransportError};
+    use server::shared_data::Broker;
 
     use super::*;
 
@@ -211,7 +284,7 @@ mod tests {
         let (command_sink, commands) = mpsc::unbounded_channel();
         let (stop, shutdown) = watch::channel(false);
         let clock = Clock::fake(server::clock::kst(domain::KstDate::new(2026, 12, 2).unwrap(), 10, 0, 0));
-        let child = tokio::spawn(run_query(QueryParts { transport: Arc::new(NoKiwoom), clock, settings: PoolSettings::default(), commands, events: Events::to(event_sink), shutdown }));
+        let child = tokio::spawn(run_query(QueryParts { transport: Arc::new(NoKiwoom), clock, settings: PoolSettings::default(), shared_dir: PathBuf::from("/nonexistent-shared"), commands, events: Events::to(event_sink), shutdown }));
         tokio::time::sleep(Duration::from_millis(10)).await;
         assert!(matches!(event_source.try_recv().unwrap(), Event::Hello { key, .. } if key == pool_name()));
         command_sink.send(Ok(Command::Lanes { lanes: vec![first.clone(), second.clone()] })).unwrap();
@@ -226,12 +299,55 @@ mod tests {
         child.await.unwrap();
     }
 
+    struct Answering(std::sync::Mutex<Vec<String>>);
+
+    impl Transport for Answering {
+        fn send(&self, request: HttpRequest) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
+            self.0.lock().unwrap().push(request.token.map(|token| token.expose().clone()).unwrap_or_default());
+            Box::pin(async { Ok(HttpResponse { status: 200, next_key: None, body: r#"{"return_code":0,"return_msg":"정상"}"#.to_owned() }) })
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn assigned_jobs_wait_for_the_lanes_then_run_on_the_pool_and_report_their_stats() {
+        let root = tempfile::tempdir().unwrap();
+        let only = lane(root.path(), "collect-01");
+        write_token(&only);
+        let shared_dir = root.path().join("shared");
+        let transport = Arc::new(Answering(std::sync::Mutex::default()));
+        let (event_sink, event_source) = std::sync::mpsc::channel();
+        let (command_sink, commands) = mpsc::unbounded_channel();
+        let (stop, shutdown) = watch::channel(false);
+        let clock = Clock::fake(server::clock::kst(domain::KstDate::new(2026, 12, 2).unwrap(), 10, 0, 0));
+        let parts = QueryParts { transport: transport.clone(), clock, settings: PoolSettings::default(), shared_dir: shared_dir.clone(), commands, events: Events::to(event_sink), shutdown };
+        let child = tokio::spawn(run_query(parts));
+        let probe = AssignedJob { job: JobName::Probe, slice_index: 0, slice_count: 1, period_secs: 30, options: serde_json::json!({"calls_per_tr": 2}), peers: vec![Broker::Kiwoom] };
+        command_sink.send(Ok(Command::Assign { date: 20261202, jobs: vec![probe] })).unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(transport.0.lock().unwrap().is_empty(), "차선이 오기 전에는 일을 돌리지 않는다");
+        command_sink.send(Ok(Command::Lanes { lanes: vec![only.clone()] })).unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let sent = transport.0.lock().unwrap().clone();
+        assert_eq!(sent.len(), 4, "probe는 두 TR을 calls_per_tr번씩 부른다: {sent:?}");
+        assert!(sent.iter().all(|token| token == "FAKE-TOKEN-collect-01"), "차선의 토큰으로 나간다");
+        let written = server::shared_data::data_path(&shared_dir, server::shared_data::DataKind::Probe, "20261202", server::shared_data::SNAPSHOT_EXTENSION);
+        assert!(written.exists(), "{}", written.display());
+        tokio::time::sleep(STATS_EVERY).await;
+        let stats = event_source.try_iter().find_map(|event| match event {
+            Event::JobStats { jobs } => Some(jobs),
+            _ => None,
+        });
+        assert!(stats.is_some_and(|jobs| jobs.iter().any(|stat| stat.job == JobName::Probe && stat.runs >= 1)));
+        stop.send(true).unwrap();
+        child.await.unwrap();
+    }
+
     #[tokio::test(start_paused = true)]
     async fn the_child_reports_no_lanes_until_the_daemon_hands_them_over_and_ignores_other_commands() {
         let (event_sink, event_source) = std::sync::mpsc::channel();
         let (command_sink, commands) = mpsc::unbounded_channel();
         let (_stop, shutdown) = watch::channel(false);
-        let child = tokio::spawn(run_query(QueryParts { transport: Arc::new(NoKiwoom), clock: Clock::system(), settings: PoolSettings::default(), commands, events: Events::to(event_sink), shutdown }));
+        let child = tokio::spawn(run_query(QueryParts { transport: Arc::new(NoKiwoom), clock: Clock::system(), settings: PoolSettings::default(), shared_dir: PathBuf::from("/nonexistent-shared"), commands, events: Events::to(event_sink), shutdown }));
         command_sink.send(Ok(Command::Assign { date: 20261202, jobs: Vec::new() })).unwrap();
         tokio::time::sleep(HEARTBEAT_EVERY + Duration::from_millis(10)).await;
         let events: Vec<Event> = event_source.try_iter().collect();
