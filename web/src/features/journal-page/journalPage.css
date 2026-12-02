@@ -1856,8 +1856,6 @@
   .jrn-list-col, .jrn-detail-col { padding: 14px 16px 24px; }
   .jrn-where { padding: 28px 16px 48px; }
   .jrn-ec { padding: 18px 16px; }
-  .jrn-ec-tag { min-height: 44px; align-items: center; }
-  .jrn-pt-mx-ctl select { min-height: 44px; }
   .jrn-v2-card-hd { padding: 16px 16px 14px; }
   .jrn-v2-card-body { padding: 14px 16px 16px; }
   .jrn-v2-tail-card { padding: 16px; }
@@ -1918,13 +1916,16 @@
   .jrn-psec-chip,
   .jrn-psec-jump,
   .jrn-pt-row,
-  .jrn-pt-sum-row { min-height: var(--touch-min); min-width: var(--touch-min); }
+  .jrn-pt-sum-row,
+  .jrn-ec-tag,
+  .jrn-pt-mx-ctl select { min-height: var(--touch-min); min-width: var(--touch-min); }
   .jrn-ledger-row { min-height: var(--touch-min); height: auto; }
   .jrn-psec-card { min-height: var(--touch-min); }
   .jrn-seg button { height: var(--touch-min); padding: 0 var(--size-10); }
   .jrn-icon-btn { width: var(--touch-min); height: var(--touch-min); }
   .jrn-txt-btn, .jrn-select, .jrn-route-btn, .jrn-tok, .jrn-rt-tab { height: var(--touch-min); padding: 0 var(--size-10); }
-  .jrn-memo-area textarea, .jrn-select { font-size: var(--fs-l); }
+  .jrn-memo-area textarea, .jrn-select, .jrn-pt-mx-ctl select { font-size: var(--fs-l); }
   .jrn-row-jump { display: inline-flex; align-items: center; justify-content: center; padding: 0 var(--size-10); opacity: 1; }
   .jrn-cal-c { min-height: var(--touch-min); }
+  .jrn-ec-tag { align-items: center; }
 }

@@ -1,5 +1,5 @@
 import { expect, fixedWait, test, type Scenario } from "./harness";
-import { expectInputsReadable, expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
+import { expectInputsReadable, expectNoHorizontalScroll, expectTouchTargets, PHONE, PHONE_LANDSCAPE } from "./phone";
 
 interface HistoryDayFixture {
   readonly day: string;
@@ -1035,20 +1035,23 @@ test("진입 자리를 받지 못하면 섹션에 다시 시도를 띄운다", a
   await expect(page.getByTestId("journal-list-count")).toHaveText("거래 2건");
 });
 
-test.describe("휴대폰 매매패턴 분석", () => {
-  test.use(PHONE);
+for (const [name, device] of [["390×844", PHONE], ["844×390 가로", PHONE_LANDSCAPE]] as const) {
+  test.describe(`휴대폰 ${name} 매매패턴 분석`, () => {
+    test.use(device);
 
-  test("390×844에서 축 카드와 구간 표가 터치 대상과 넘침 기준을 지킨다", async ({ page, scenario }) => {
-    seedJournalHistory(scenario, RICH_DAYS);
-    seedEntryContexts(scenario, RICH_ENTRIES);
-    await page.goto("/journal");
-    await page.getByTestId("journal-pattern-section").scrollIntoViewIfNeeded();
-    await expect(page.getByTestId("journal-pattern-axis-market")).toBeVisible();
-    await page.getByTestId("journal-pattern-cross").scrollIntoViewIfNeeded();
-    await expect(page.getByTestId("journal-pattern-cross-0-0")).toBeVisible();
-    await page.getByTestId("journal-trade-row-000660").click();
-    await expect(page.getByTestId("journal-entry-axis-book")).toBeVisible();
-    await expectTouchTargets(page);
-    await expectNoHorizontalScroll(page);
+    test(`${name}에서 축 카드·구간 표·겹쳐 보기·진입 자리 카드가 터치 대상·넘침·입력 글자 기준을 지킨다`, async ({ page, scenario }) => {
+      seedJournalHistory(scenario, RICH_DAYS);
+      seedEntryContexts(scenario, RICH_ENTRIES);
+      await page.goto("/journal");
+      await page.getByTestId("journal-pattern-section").scrollIntoViewIfNeeded();
+      await expect(page.getByTestId("journal-pattern-axis-market")).toBeVisible();
+      await page.getByTestId("journal-pattern-cross").scrollIntoViewIfNeeded();
+      await expect(page.getByTestId("journal-pattern-cross-0-0")).toBeVisible();
+      await page.getByTestId("journal-trade-row-000660").click();
+      await expect(page.getByTestId("journal-entry-axis-book")).toBeVisible();
+      await expectTouchTargets(page);
+      await expectNoHorizontalScroll(page);
+      await expectInputsReadable(page);
+    });
   });
-});
+}

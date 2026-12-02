@@ -16,6 +16,7 @@ import {
   type PatternTerm,
 } from "./journalPatternConditions";
 import {
+  NOTE_LABELS,
   PATTERN_MIN_TRADES,
   PATTERN_STRIPS,
   axisCoverage,
@@ -31,13 +32,13 @@ import {
   type PatternConditionTable,
   type PatternCross,
   type PatternReading,
+  type PatternStatus,
 } from "./journalPatternModel";
 import { useJournalStore } from "./journalStore";
 import type { JournalTrade } from "./journalTypes";
 import { aggregateWhere, formatWhereWon, formatWinRate } from "./journalWhereModel";
-import { ConclusionText, usePlotWidth } from "./JournalWhereSection";
-
-export type PatternStatus = "loading" | "error" | "ready" | "demo";
+import { ConclusionText } from "./JournalWhereSection";
+import { usePlotWidth } from "./usePlotWidth";
 
 export interface JournalPatternData {
   readonly readings: ReadonlyMap<string, PatternReading>;
@@ -56,18 +57,6 @@ interface Props {
 const STRIP_MIN_WIDTH = 280;
 const STRIP_HEIGHT = 64;
 const STRIP_PAD = 22;
-
-export const NOTE_LABELS: Readonly<Record<CoverageNote, string>> = {
-  broker: "증권사 분봉으로 채움",
-  daily: "일 단위로 대신",
-  young: "상장 초기·자료 부족",
-  held: "수정주가 불일치로 보류",
-  retention: "분봉 보관 기간 밖",
-  before: "수집 전",
-  gap: "수집 끊김",
-  notCollected: "수집 대상 아님",
-  pending: "계산 대기",
-};
 
 function coverageText(axis: PatternAxis, coverage: AxisCoverage): string {
   const parts = [`측정 ${coverage.measured} / ${coverage.total}건`];

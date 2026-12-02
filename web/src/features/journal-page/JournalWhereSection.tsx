@@ -1,4 +1,4 @@
-import { type MouseEvent, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Segmented } from "../ui/Segmented";
 import {
   formatCompactWon,
@@ -9,6 +9,7 @@ import {
 } from "./journalEngine";
 import type { PatternIndex } from "./journalPatternConditions";
 import { useJournalStore } from "./journalStore";
+import { usePlotWidth } from "./usePlotWidth";
 import { DEFAULT_TAGS, type JournalFilterKey, type JournalTrade } from "./journalTypes";
 import {
   HoldMirrorChart,
@@ -64,26 +65,6 @@ export function ConclusionText({
       })}
     </p>
   );
-}
-
-export function usePlotWidth(ref: RefObject<HTMLDivElement | null>, minWidth = 660): number {
-  const [width, setWidth] = useState(minWidth);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (el === null) return;
-    const sync = () => {
-      const next = Math.max(minWidth, Math.floor(el.clientWidth));
-      setWidth((prev) => (prev === next ? prev : next));
-    };
-    sync();
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(sync);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [ref, minWidth]);
-
-  return width;
 }
 
 export function JournalWhereSection({ periodTrades, patternIndex, filteredListCount, onScrollTop }: Props) {

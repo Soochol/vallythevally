@@ -2,11 +2,10 @@ import { useRef, type ReactNode } from "react";
 import type { EntryContext } from "../../api/generated/EntryContext";
 import { clamp, formatPct, formatWon, toneClass, tradePnl, tradeRetPct } from "./journalEngine";
 import { PATTERN_AXES, PATTERN_CONDITIONS, patternFilterKey, type PatternAxisId } from "./journalPatternConditions";
-import { entryAxisNote, readEntry, wallLevels, type PatternReading } from "./journalPatternModel";
-import { NOTE_LABELS, type PatternStatus } from "./JournalPatternSection";
+import { entryAxisNote, NOTE_LABELS, readEntry, usable, wallLevels, type PatternReading, type PatternStatus } from "./journalPatternModel";
 import type { JournalTrade } from "./journalTypes";
 import { formatWhereWon } from "./journalWhereModel";
-import { usePlotWidth } from "./JournalWhereSection";
+import { usePlotWidth } from "./usePlotWidth";
 
 interface Props {
   readonly trade: JournalTrade;
@@ -124,13 +123,17 @@ function pctOf(value: number | null, base: number | null, digits = 1): string | 
 }
 
 function flow(value: number | null): string | null {
-  return value === null ? null : `${formatWhereWon(value)}원`;
+  if (value === null || !Number.isFinite(value)) return null;
+  const text = formatWhereWon(value);
+  return text.endsWith("원") ? text : `${text}원`;
 }
 
 function amount(value: number | null): string | null {
-  if (value === null) return null;
+  if (value === null || !Number.isFinite(value)) return null;
   if (value >= 1e12) return `${(value / 1e12).toFixed(1)}조원`;
-  return `${Math.round(value / 1e8).toLocaleString("ko-KR")}억원`;
+  if (value >= 1e8) return `${Math.round(value / 1e8).toLocaleString("ko-KR")}억원`;
+  if (value >= 1e4) return `${Math.round(value / 1e4).toLocaleString("ko-KR")}만원`;
+  return `${Math.round(value).toLocaleString("ko-KR")}원`;
 }
 
 function times(value: number | null): string | null {
@@ -166,11 +169,12 @@ function axisBody(axis: PatternAxisId, ctx: EntryContext): ReactNode {
     }
     case "intra": {
       const i = ctx.intraday;
+      const sameBasis = usable(d.state);
       const markers = present([
         marker("진입", ctx.price, "entry"),
         marker("VWAP", i.vwapToEntry),
-        marker("시가", d.dayOpen, "soft"),
-        marker("전일 종가", d.prevClose, "soft"),
+        sameBasis ? marker("시가", d.dayOpen, "soft") : null,
+        sameBasis ? marker("전일 종가", d.prevClose, "soft") : null,
       ]);
       const band = i.lowToEntry !== null && i.highToEntry !== null ? ([i.lowToEntry, i.highToEntry] as const) : null;
       return (

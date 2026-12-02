@@ -115,6 +115,29 @@ describe("JournalPatternSection", () => {
     expect(screen.getByTestId("journal-entry-book").querySelectorAll("[data-wall]")).toHaveLength(0);
   });
 
+  it("진입 자리 카드는 원 단위를 한 번만 붙이고, 수정주가가 어긋난 날의 시가·전일 종가는 분차트 가격선에 올리지 않는다", () => {
+    const pattern = data("ready");
+    const trade = TRADES[0]!;
+    const base = pattern.readings.get(trade.id)!.context;
+    const context: EntryContext = {
+      ...base,
+      daily: { ...base.daily, state: "price_basis_mismatch", dayOpen: 35_000, prevClose: 34_500 },
+      intraday: { state: "measured", source: "collected", highToEntry: 71_000, lowToEntry: 69_000, vwapToEntry: 70_000, valueWonToEntry: 30_000_000 },
+      flow: { state: "measured", source: "collected", programNetWonToEntry: 5_000, programNetWonLast10m: -250_000_000, programNetWonPrev30m: 0, programNetWonDay: null, valueWonDay: null },
+    };
+    const reading = { context, bins: classifyEntry(context) };
+    render(<JournalEntryCard trade={trade} reading={reading} status="ready" requested afterCost activeKey={null} onRequest={vi.fn()} onRetry={vi.fn()} onToggle={vi.fn()} />);
+    const intra = screen.getByTestId("journal-entry-intra");
+    expect(intra.textContent).toContain("VWAP");
+    expect(intra.textContent).not.toContain("시가");
+    expect(intra.textContent).not.toContain("전일 종가");
+    const card = screen.getByTestId("journal-entry-card");
+    expect(card.textContent).toContain("+5,000원");
+    expect(card.textContent).not.toContain("원원");
+    expect(card.textContent).toContain("3,000만원");
+    expect(card.textContent).toContain("−2.50억원");
+  });
+
   it("데모·불러오는 중에는 표 대신 상태를 적는다", () => {
     const { rerender } = render(<JournalPatternSection periodTrades={TRADES} pattern={data("demo")} filteredListCount={2} onScrollTop={vi.fn()} />);
     expect(screen.getByTestId("journal-pattern-state").textContent).toContain("데모 매매에는 진입 자리 자료가 없습니다");

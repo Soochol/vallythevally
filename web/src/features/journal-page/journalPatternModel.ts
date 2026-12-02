@@ -40,7 +40,7 @@ export function entryKeyOf(day: string, orderNo: string, code: string): string {
   return `${day}|${orderNo}|${code}`;
 }
 
-function usable(state: EntryContextState): boolean {
+export function usable(state: EntryContextState): boolean {
   return state === "measured" || state === "insufficient_history";
 }
 
@@ -466,6 +466,20 @@ export function buildCrossConclusion(cross: PatternCross): readonly WhereConclus
 }
 
 export type CoverageNote = "young" | "held" | "broker" | "daily" | "retention" | "before" | "gap" | "notCollected" | "pending";
+
+export const NOTE_LABELS: Readonly<Record<CoverageNote, string>> = {
+  broker: "증권사 분봉으로 채움",
+  daily: "일 단위로 대신",
+  young: "상장 초기·자료 부족",
+  held: "수정주가 불일치로 보류",
+  retention: "분봉 보관 기간 밖",
+  before: "수집 전",
+  gap: "수집 끊김",
+  notCollected: "수집 대상 아님",
+  pending: "계산 대기",
+};
+
+export type PatternStatus = "loading" | "error" | "ready" | "demo";
 
 export interface AxisCoverage {
   readonly total: number;
