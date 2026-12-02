@@ -44,6 +44,8 @@ test("신뢰도 점검은 생존 편향·계열 배지·거래 수·환상 차�
   expect(trustGrade(checks)).toBe("약함");
   expect(trustGrade(checks.slice(1))).toBe("주의");
   expect(trustGrade(checksOf(result({ ghost: [] })))).toBe("좋음");
+  const better = checksOf(result({ ghost: [{ date: "2024-01-02", equity: 1_000, drawdown: 0 }, { date: "2024-01-03", equity: 1_150, drawdown: 0 }] })).find((check) => check.key === "illusion")!;
+  expect([better.text, better.lean]).toEqual(["비용·체결 제약을 끈 곡선보다 5.0%p 높습니다.", "비용을 끈 곡선보다 높게"]);
   expect(checksOf(result({ ghost: [] })).map((check) => [check.key, check.tone])).toEqual([["survivors", "ok"], ["trades", "ok"]]);
   const benchmark = { index: "kospi", name: "코스피", fromDay: "2024-01-03", equity: [], totalReturn: 0, cagr: null, excessReturn: 0, alpha: null, beta: null, correlation: null, trackingError: null, informationRatio: null, upCapture: null, downCapture: null };
   const late = checksOf(result({ ghost: [], firstDay: "2024-01-02", benchmark }));

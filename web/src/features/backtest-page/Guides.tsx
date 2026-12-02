@@ -12,27 +12,34 @@ import { CheckList } from "./Workbench";
 import "./guides.css";
 
 interface Preview {
+  generation: number;
   equity: BacktestEquityPoint[];
   total: number;
 }
 
-const settled = new Map<string, Preview | "invalid">();
+const settled = new Map<string, Preview>();
 
 const PREVIEW_SESSION = "template-gallery";
 
-function usePreviews(busy: boolean): { settled: ReadonlyMap<string, Preview | "invalid">; failed: ReadonlySet<string> } {
+const freshFor = (id: string, generation: number | null) => {
+  const preview = settled.get(id);
+  return preview !== undefined && (generation === null || preview.generation === generation) ? preview : undefined;
+};
+
+function usePreviews(busy: boolean, generation: number | null): ReadonlySet<string> {
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const [, setTick] = useState(0);
   useEffect(() => {
     if (busy) return;
     const controller = new AbortController();
-    const pending = TEMPLATES.filter((t) => !isMinute(t) && !settled.has(t.id));
+    const pending = TEMPLATES.filter((t) => !isMinute(t) && freshFor(t.id, generation) === undefined);
     void (async () => {
       for (const template of pending) {
         if (controller.signal.aborted) return;
         try {
           const response = await runBacktest({ source: template.source, params: [], session: PREVIEW_SESSION }, controller.signal);
-          settled.set(template.id, response.kind === "done" ? { equity: response.result.equity, total: response.result.metrics.totalReturn } : "invalid");
+          if (response.kind !== "done") throw new Error(template.id);
+          settled.set(template.id, { generation: response.result.generation, equity: response.result.equity, total: response.result.metrics.totalReturn });
           setTick((n) => n + 1);
         } catch {
           if (controller.signal.aborted) return;
@@ -41,11 +48,12 @@ function usePreviews(busy: boolean): { settled: ReadonlyMap<string, Preview | "i
       }
     })();
     return () => controller.abort();
-  }, [busy]);
-  return { settled, failed };
+  }, [busy, generation]);
+  return failed;
 }
 
 function Sparkline({ points }: { points: BacktestEquityPoint[] }) {
+  if (points.length < 2) return null;
   const values = points.map((p) => p.equity);
   const low = Math.min(...values);
   const span = Math.max(...values) - low || 1;
@@ -57,9 +65,9 @@ function Sparkline({ points }: { points: BacktestEquityPoint[] }) {
   );
 }
 
-function PreviewOf({ template, preview, failed, busy }: { template: Template; preview: Preview | "invalid" | undefined; failed: boolean; busy: boolean }) {
+function PreviewOf({ template, preview, failed, busy }: { template: Template; preview: Preview | undefined; failed: boolean; busy: boolean }) {
   if (isMinute(template)) return <span className="bt-muted">분봉은 고른 뒤 자료 탭에서 분봉을 받아 돌립니다.</span>;
-  if (preview === "invalid" || (preview === undefined && failed)) return <span className="bt-muted">미리 돌리지 못했습니다. 다시 열면 다시 돌립니다.</span>;
+  if (preview === undefined && failed) return <span className="bt-muted">미리 돌리지 못했습니다. 다시 열면 다시 돌립니다.</span>;
   if (preview === undefined) return <span className="bt-muted">{busy ? "지금 코드의 계산이 끝나면 미리 돌립니다…" : "미리 돌리는 중…"}</span>;
   return (
     <>
@@ -71,9 +79,9 @@ function PreviewOf({ template, preview, failed, busy }: { template: Template; pr
   );
 }
 
-export function TemplateGallery({ busy, onPick, onClose }: { busy: boolean; onPick: (template: Template) => void; onClose: () => void }) {
+export function TemplateGallery({ busy, generation, onPick, onClose }: { busy: boolean; generation: number | null; onPick: (template: Template) => void; onClose: () => void }) {
   const titleId = useId();
-  const { settled: shown, failed } = usePreviews(busy);
+  const failed = usePreviews(busy, generation);
   const groups = Object.keys(GROUP_LABEL) as TemplateGroup[];
   return (
     <DialogFrame solid panelClassName="dialog-raised bt-dialog" labelledBy={titleId} onClose={onClose} width="w-[min(960px,calc(100vw-32px))] h-[min(760px,88dvh)]">
@@ -100,7 +108,7 @@ export function TemplateGallery({ busy, onPick, onClose }: { busy: boolean; onPi
                       ))}
                     </span>
                     <span className="bt-template-preview">
-                      <PreviewOf template={template} preview={shown.get(template.id)} failed={failed.has(template.id)} busy={busy} />
+                      <PreviewOf template={template} preview={freshFor(template.id, generation)} failed={failed.has(template.id)} busy={busy} />
                     </span>
                   </button>
                 </li>

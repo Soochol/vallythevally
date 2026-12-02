@@ -9,7 +9,7 @@ import { accept, caretPosition, nameAt, prefixAt } from "./completion";
 import { useLanguageService, type LanguageService } from "./languageService";
 import { TracePanel, TradesTable, useTradeSelection } from "./BacktestDetails";
 import { ALL, curvesOf, focusFits, inMonth, monthOf, type Focus } from "./curves";
-import { DEFAULT_VIEW, reasonCounts, tradeKey, viewTrades, type ReasonCount, type TradeView } from "./trades";
+import { DEFAULT_VIEW, reasonCounts, tradeKey, viewTrades, type TradeView } from "./trades";
 import { EquityChart } from "./EquityChart";
 import { MonthlyHeatmap } from "./MonthlyHeatmap";
 import { claimIncoming } from "./fromScreen";
@@ -30,7 +30,7 @@ import { BADGE_LABEL, checksOf, GUIDE_STEPS, PARAMS_IN_STRIP, WIDE_MIN, readGuid
 import { isTypingTarget } from "../../lib/typingTarget";
 import { useSelectionStore } from "../../stores/selection";
 import { FirstGuide, KeySheet, TemplateGallery, TrustButton, TrustDialog } from "./Guides";
-import { keyAction } from "./keys";
+import { keyAction, keysBlocked } from "./keys";
 import "./backtestPage.css";
 
 
@@ -463,7 +463,8 @@ export function BacktestPage() {
   const [focus, setFocus] = useState<Focus>(ALL);
   const pinnable = run.result !== null && run.resultSource === source;
   const [layout, setLayout] = useState<Layout>(readLayout);
-  const [view, setView] = useState<NarrowView>("result");
+  const [guideStep, setGuideStep] = useState<number | null>(() => (readGuideDone() ? null : 0));
+  const [view, setView] = useState<NarrowView>(() => (readGuideDone() ? "result" : "code"));
   const [resultTab, setResultTab] = useState<ResultTab>("overview");
   const [editorTab, setEditorTab] = useState<EditorTab>("readback");
   const hasErrors = diagnostics.length > 0;
@@ -492,16 +493,14 @@ export function BacktestPage() {
     if (target?.isConnected && document.activeElement === document.body) target.focus();
   }, [layout.mode]);
   const [dialog, setDialog] = useState<"templates" | "trust" | "keys" | null>(null);
-  const [guideStep, setGuideStep] = useState<number | null>(() => (readGuideDone() ? null : 0));
-  const [tradeView, setTradeView] = useState<TradeView>(DEFAULT_VIEW);
-  const month = monthOf(focus);
-  const counts = useMemo(() => (run.result ? reasonCounts(run.result.trades.filter((t) => inMonth(t, month))) : []), [run.result, month]);
-  if (tradeView.reason !== null && !counts.some((c) => c.key === tradeView.reason)) setTradeView({ ...tradeView, reason: null });
-  const listed = useMemo(() => (run.result ? viewTrades(run.result.trades, month, tradeView) : []), [run.result, month, tradeView]);
-  const shownTrade = selected && listed.some((t) => tradeKey(t) === tradeKey(selected)) ? selected : null;
-  const stepTrade = (by: 1 | -1) => {
-    const next = listed[shownTrade ? listed.findIndex((t) => tradeKey(t) === tradeKey(shownTrade)) + by : 0];
-    if (next) select(next);
+  const [drawerRunning, setDrawerRunning] = useState(false);
+  const saver = useRef<(() => void) | null>(null);
+  const goGuide = (step: number) => {
+    setGuideStep(step);
+    if (GUIDE_STEPS[step]?.target === "code") {
+      setLayout((now) => ({ ...now, mode: "write" }));
+      setView("code");
+    } else setView("result");
   };
   const openHotkeySheet = useSelectionStore((s) => s.openHotkeySheet);
   const closeGuide = () => {
@@ -513,17 +512,17 @@ export function BacktestPage() {
   };
   const format = () => {
     const formatted = service?.format(source);
-    if (formatted?.ok && formatted.text !== source) replace(formatted.text);
+    if (!formatted?.ok || formatted.text === source) return;
+    setCompletion({ items: [], active: 0 });
+    replace(formatted.text);
   };
   const onKey = useRef<(event: KeyboardEvent) => void>(() => undefined);
   useEffect(() => {
     onKey.current = (event) => {
-      if (event.defaultPrevented || document.querySelector("[role=dialog]")) return;
+      if (keysBlocked(event)) return;
       const action = keyAction(event, isTypingTarget(event.target));
-      if (!action) return;
-      const wide = (shell.current?.clientWidth ?? 0) >= WIDE_MIN;
-      if (action.kind === "mode" && !wide) return;
-      if (action.kind === "trade" && resultTab !== "trades") return;
+      if (!action || action.kind === "trade") return;
+      if (action.kind === "mode" && (shell.current?.clientWidth ?? 0) < WIDE_MIN) return;
       event.preventDefault();
       switch (action.kind) {
         case "run":
@@ -542,8 +541,8 @@ export function BacktestPage() {
           return format();
         case "pin":
           return pin();
-        case "trade":
-          return stepTrade(action.by);
+        case "save":
+          return saver.current?.();
         case "keys":
           return setDialog("keys");
       }
@@ -575,7 +574,7 @@ export function BacktestPage() {
             <button type="button" className="bt-tool" onClick={() => setDialog("templates")}>
               템플릿
             </button>
-            <StrategyDrawer source={source} result={run.resultSource === source ? run.result : null} onOpen={replace} onPin={(name, pinnedResult) => setPinned({ name, result: pinnedResult })} />
+            <StrategyDrawer source={source} result={run.resultSource === source ? run.result : null} onOpen={replace} onPin={(name, pinnedResult) => setPinned({ name, result: pinnedResult })} onRunning={setDrawerRunning} saver={saver} />
             <PeriodButtons located={run.located} current={current} onSet={(code) => run.located && edit(setPeriod(run.located, code))} />
             <div className="bt-command-status">
               <Status phase={run.phase} result={run.result} cached={run.cached} failure={run.failure} />
@@ -587,7 +586,7 @@ export function BacktestPage() {
             <ModeSwitch mode={layout.mode} onMode={(mode) => setLayout((now) => ({ ...now, mode }))} />
             <ViewSwitch view={view} onView={setView} />
           </div>
-          {guideStep !== null && <FirstGuide step={guideStep} onStep={setGuideStep} onClose={closeGuide} />}
+          {guideStep !== null && <FirstGuide step={guideStep} onStep={goGuide} onClose={closeGuide} />}
           <div className="bt-page" ref={bench}>
             <section className="bt-code-pane" aria-label="전략 코드 편집">
               {incoming && (
@@ -661,7 +660,7 @@ export function BacktestPage() {
                     )}
                   </TabPanel>
                   <TabPanel idPrefix="bt-result" id="trades" active={resultTab === "trades"} className="bt-trades-split">
-                    {result ? <TradesTab result={result} minute={minute} source={run.resultSource} selected={shownTrade} onSelect={select} listed={listed} counts={counts} view={tradeView} onView={setTradeView} month={month} onClearMonth={() => setFocus(ALL)} /> : <Waiting minute={minute} />}
+                    {result ? <TradesTab result={result} minute={minute} source={run.resultSource} selected={selected} onSelect={select} month={monthOf(focus)} onClearMonth={() => setFocus(ALL)} keysLive={() => resultTab === "trades" && (view === "result" || (shell.current?.clientWidth ?? 0) >= WIDE_MIN)} /> : <Waiting minute={minute} />}
                   </TabPanel>
                   <TabPanel idPrefix="bt-result" id="analysis" active={resultTab === "analysis"}>
                     {result ? <MetricSheet metrics={result.metrics} benchmark={result.benchmark} /> : <Waiting minute={minute} />}
@@ -704,7 +703,8 @@ export function BacktestPage() {
       </div>
       {dialog === "templates" && (
         <TemplateGallery
-          busy={run.phase === "running"}
+          busy={drawerRunning || (!minute && (run.phase === "running" || (run.phase === "done" && run.resultSource !== source) || run.phase === "idle"))}
+          generation={run.result?.generation ?? null}
           onPick={(template) => {
             replace(template.source);
             setDialog(null);
@@ -717,7 +717,7 @@ export function BacktestPage() {
         <KeySheet
           onGuide={() => {
             setDialog(null);
-            setGuideStep(0);
+            goGuide(0);
           }}
           onAllKeys={() => {
             setDialog(null);
@@ -734,12 +734,17 @@ function Waiting({ minute }: { minute: boolean }) {
   return <p className="bt-muted">{minute ? "분봉 전략은 자료 탭에서 분봉을 받으면 돌아갑니다." : "결과가 나오면 여기에 보입니다."}</p>;
 }
 
-function TradesTab({ result, minute, source, selected, onSelect, listed, counts, view, onView, month, onClearMonth }: { result: BacktestResult; minute: boolean; source: string | null; selected: BacktestTrade | null; onSelect: (trade: BacktestTrade) => void; listed: BacktestTrade[]; counts: ReasonCount[]; view: TradeView; onView: (view: TradeView) => void; month: string | null; onClearMonth: () => void }) {
+function TradesTab({ result, minute, source, selected, onSelect, month, onClearMonth, keysLive }: { result: BacktestResult; minute: boolean; source: string | null; selected: BacktestTrade | null; onSelect: (trade: BacktestTrade) => void; month: string | null; onClearMonth: () => void; keysLive: () => boolean }) {
   const noParams = useMemo(() => [], []);
+  const [view, setView] = useState<TradeView>(DEFAULT_VIEW);
+  const counts = useMemo(() => reasonCounts(result.trades.filter((t) => inMonth(t, month))), [result.trades, month]);
+  if (view.reason !== null && !counts.some((c) => c.key === view.reason)) setView({ ...view, reason: null });
+  const listed = useMemo(() => viewTrades(result.trades, month, view), [result.trades, month, view]);
+  const shown = selected && listed.some((t) => tradeKey(t) === tradeKey(selected)) ? selected : null;
   return (
     <>
-      <TradesTable result={result} listed={listed} counts={counts} view={view} onView={onView} selected={selected} onSelect={onSelect} month={month} onClearMonth={onClearMonth} />
-      {!minute && (selected && source !== null ? <TracePanel source={source} params={noParams} trade={selected} trades={result.trades} /> : <p className="bt-muted bt-trace-empty">거래 줄을 고르면 이 자리에 타점 차트가 나옵니다.</p>)}
+      <TradesTable result={result} listed={listed} counts={counts} view={view} onView={setView} selected={shown} onSelect={onSelect} month={month} onClearMonth={onClearMonth} keysLive={keysLive} />
+      {!minute && (shown && source !== null ? <TracePanel source={source} params={noParams} trade={shown} trades={result.trades} /> : <p className="bt-muted bt-trace-empty">거래 줄을 고르면 이 자리에 타점 차트가 나옵니다.</p>)}
     </>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import type { StrategySummary } from "../../api/generated/StrategySummary";
 import { ApiRequestError } from "../../api/http";
@@ -11,6 +11,8 @@ interface Props {
   result: BacktestResult | null;
   onOpen: (source: string) => void;
   onPin: (name: string, result: BacktestResult) => void;
+  onRunning: (running: boolean) => void;
+  saver: RefObject<(() => void) | null>;
 }
 
 const reasonOf = (error: unknown, fallback: string) => (error instanceof ApiRequestError ? error.message : fallback);
@@ -22,7 +24,7 @@ function savedLabel(summary: StrategySummary): string {
   return run ? `연 ${percent(run.cagr)} · 낙폭 ${percent(-run.maxDrawdown)} · 거래 ${run.trades.toLocaleString("ko-KR")}건` : "실행 기록 없음";
 }
 
-export function StrategyDrawer({ source, result, onOpen, onPin }: Props) {
+export function StrategyDrawer({ source, result, onOpen, onPin, onRunning, saver }: Props) {
   const [pinSession] = useState(newId);
   const [opened, setOpened] = useState<Opened | null>(readOpened);
   const [list, setList] = useState<StrategySummary[] | null>(null);
@@ -54,18 +56,9 @@ export function StrategyDrawer({ source, result, onOpen, onPin }: Props) {
       setBusy(false);
     }
   };
-  const saveRef = useRef(save);
-  saveRef.current = save;
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "s") {
-        event.preventDefault();
-        void saveRef.current();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+    saver.current = () => void save();
+  });
   const toggleList = () => {
     const next = !listing;
     setListing(next);
@@ -95,6 +88,7 @@ export function StrategyDrawer({ source, result, onOpen, onPin }: Props) {
   };
   const pin = async (summary: StrategySummary) => {
     setNote({ tone: "ok", text: `「${summary.name}」을 돌려 A로 고정하는 중…` });
+    onRunning(true);
     try {
       const strategy = await fetchStrategy(summary.id);
       const response = await runBacktest({ source: strategy.source, params: [], session: pinSession }, new AbortController().signal);
@@ -106,6 +100,8 @@ export function StrategyDrawer({ source, result, onOpen, onPin }: Props) {
       setNote({ tone: "ok", text: `「${strategy.name}」을 A로 고정했습니다` });
     } catch (error: unknown) {
       setNote({ tone: "error", text: reasonOf(error, "A로 고정하지 못했습니다") });
+    } finally {
+      onRunning(false);
     }
   };
   const remove = async (summary: StrategySummary) => {

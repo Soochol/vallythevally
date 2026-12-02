@@ -1,4 +1,6 @@
-export type KeyAction = { kind: "run" | "speak" | "mode" | "format" | "pin" | "keys" } | { kind: "tab"; index: number } | { kind: "trade"; by: 1 | -1 };
+import { hasBlockingLayer } from "../overlay/topLayer";
+
+export type KeyAction = { kind: "run" | "speak" | "mode" | "format" | "pin" | "save" | "keys" } | { kind: "tab"; index: number } | { kind: "trade"; by: 1 | -1 };
 
 export interface KeyPress {
   key: string;
@@ -25,6 +27,7 @@ export function keyAction(press: KeyPress, typing: boolean): KeyAction | null {
   const command = press.ctrlKey || press.metaKey;
   if (command && !press.altKey) {
     if (press.key === "Enter" && !press.shiftKey) return { kind: "run" };
+    if (press.code === "KeyS" && !press.shiftKey) return { kind: "save" };
     if (press.key === "\\" && !press.shiftKey) return { kind: "mode" };
     if (press.code === "KeyK" && !press.shiftKey) return { kind: "speak" };
     if (press.code === "KeyF" && press.shiftKey) return { kind: "format" };
@@ -41,4 +44,8 @@ export function keyAction(press: KeyPress, typing: boolean): KeyAction | null {
   if (press.code === "KeyJ") return { kind: "trade", by: 1 };
   if (press.code === "KeyK") return { kind: "trade", by: -1 };
   return null;
+}
+
+export function keysBlocked(event: KeyboardEvent): boolean {
+  return event.defaultPrevented || event.isComposing || hasBlockingLayer() || document.querySelector("[role=dialog], [popover]:popover-open") !== null;
 }

@@ -7,6 +7,8 @@ import type { BacktestTrade } from "../../api/generated/BacktestTrade";
 import { ApiRequestError } from "../../api/http";
 import { useLinkSymbol, useSendSymbol } from "../pages/sendSymbol";
 import { direction } from "./compare";
+import { isTypingTarget } from "../../lib/typingTarget";
+import { keyAction, keysBlocked } from "./keys";
 import { pageOf, reasonText, sortedBy, tradeKey, type ReasonCount, type SortKey, type TradeView } from "./trades";
 import { TraceChart } from "./TraceChart";
 
@@ -35,9 +37,10 @@ interface TradesTableProps {
   onSelect: (trade: BacktestTrade) => void;
   month: string | null;
   onClearMonth: () => void;
+  keysLive: () => boolean;
 }
 
-export function TradesTable({ result, listed, counts, view, onView, selected, onSelect, month, onClearMonth }: TradesTableProps) {
+export function TradesTable({ result, listed, counts, view, onView, selected, onSelect, month, onClearMonth, keysLive }: TradesTableProps) {
   const [page, setPage] = useState(0);
   const [pagedFor, setPagedFor] = useState(listed);
   if (pagedFor !== listed) {
@@ -56,12 +59,27 @@ export function TradesTable({ result, listed, counts, view, onView, selected, on
   if (result.trades.length === 0) return <p className="bt-muted">거래가 없습니다.</p>;
   const pages = Math.max(1, Math.ceil(listed.length / TRADES_PER_PAGE));
   const shown = listed.slice(page * TRADES_PER_PAGE, (page + 1) * TRADES_PER_PAGE);
-  const step = (trade: BacktestTrade, by: number) => {
-    const next = listed[listed.findIndex((t) => tradeKey(t) === tradeKey(trade)) + by];
+  const move = (from: number, by: number) => {
+    const next = listed[from + by];
     if (!next) return;
     onSelect(next);
     requestAnimationFrame(() => body.current?.querySelector<HTMLElement>('tr[aria-selected="true"]')?.focus());
   };
+  const onTradeKey = useRef<(event: KeyboardEvent) => void>(() => undefined);
+  useEffect(() => {
+    onTradeKey.current = (event) => {
+      if (keysBlocked(event) || !keysLive()) return;
+      const action = keyAction(event, isTypingTarget(event.target));
+      if (action?.kind !== "trade") return;
+      event.preventDefault();
+      move(selectedKey === null ? -1 : listed.findIndex((row) => tradeKey(row) === selectedKey), action.by);
+    };
+  });
+  useEffect(() => {
+    const listen = (event: KeyboardEvent) => onTradeKey.current(event);
+    window.addEventListener("keydown", listen, true);
+    return () => window.removeEventListener("keydown", listen, true);
+  }, []);
   const loaded = result.tradeCount > result.trades.length ? `불러온 최근 ${result.trades.length.toLocaleString("ko-KR")}건 가운데 ` : "";
   return (
     <section className="bt-section" aria-label="거래 내역">
@@ -121,7 +139,7 @@ export function TradesTable({ result, listed, counts, view, onView, selected, on
                   onKeyDown={(event) => {
                     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                       event.preventDefault();
-                      step(t, event.key === "ArrowDown" ? 1 : -1);
+                      move(listed.findIndex((row) => tradeKey(row) === key), event.key === "ArrowDown" ? 1 : -1);
                       return;
                     }
                     if (event.key !== "Enter" && event.key !== " ") return;

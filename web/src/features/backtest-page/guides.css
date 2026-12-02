@@ -175,6 +175,7 @@
 
 .bt-bench[data-guide="code"] .bt-editor,
 .bt-bench[data-guide="params"] .bt-params,
+.bt-bench[data-guide="params"] .bt-params-empty,
 .bt-bench[data-guide="tabs"] .bt-result-body > .bt-tabs {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
