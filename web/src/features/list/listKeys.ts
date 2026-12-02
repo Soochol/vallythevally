@@ -5,7 +5,7 @@ import { activeListWindow, registerListWindow } from "../../stores/activeWindow"
 import { useAccountStore } from "../../stores/account";
 import type { EditableLayout } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { ownsChartKeyboard } from "../overlay/topLayer";
+import { hasBlockingLayer, ownsChartKeyboard } from "../overlay/topLayer";
 import { useWizardStore, wizardVisible } from "../setup-wizard/wizardOpen";
 
 export const LIST_REPEAT_COMMIT_MS = 150;
@@ -44,6 +44,17 @@ export function isListKeyBlocked(event: ListKeyEvent): boolean {
   return event.target instanceof Element && event.target.closest("[role=dialog], [role=alertdialog], [role=menu]") !== null;
 }
 
+const MODAL_OR_MENU_SELECTOR = '[role="menu"], [role="alertdialog"], [role="dialog"][aria-modal="true"]';
+const ACTIVE_OVERLAY_SELECTOR = "[popover]:popover-open, [role=dialog], [role=alertdialog], [role=menu]";
+const MODIFIER_KEYS: ReadonlySet<string> = new Set(["Shift", "Control", "Alt", "Meta"]);
+
+function hasBlockingOverlayForCommit(): boolean {
+  if (wizardVisible(useAccountStore.getState().status, useWizardStore.getState().open)) return true;
+  if (useSelectionStore.getState().dialog !== null || hasBlockingLayer()) return true;
+  if (document.activeElement instanceof Element && document.activeElement.closest(ACTIVE_OVERLAY_SELECTOR) !== null) return true;
+  return document.querySelector(MODAL_OR_MENU_SELECTOR) !== null;
+}
+
 export function revealElementInScroller(scroller: HTMLElement, element: HTMLElement, topInset = 0): void {
   const room = scroller.getBoundingClientRect();
   const at = element.getBoundingClientRect();
@@ -65,11 +76,13 @@ export function useListKeyNav<T, A>({
 }: UseListKeyNavOptions<T, A>): void {
   const latest = useRef({ parseEvent, resolve, onPreview, onCommit, onCancelPreview });
   latest.current = { parseEvent, resolve, onPreview, onCommit, onCancelPreview };
+  const cancelRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     if (!enabled || sender === null) return;
     const unregister = registerListWindow(sender);
     let pending: T | null = null;
+    let pendingKey: string | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
 
     const clearTimer = () => {
@@ -79,43 +92,62 @@ export function useListKeyNav<T, A>({
       }
     };
 
-    const commitPending = () => {
-      if (pending === null) return;
-      const target = pending;
-      pending = null;
-      clearTimer();
-      latest.current.onCommit(target, true);
-    };
-
     const cancelPending = () => {
-      if (pending === null && timer === null) return;
+      if (pending === null && pendingKey === null && timer === null) return;
       pending = null;
+      pendingKey = null;
       clearTimer();
       latest.current.onCancelPreview();
     };
 
+    const commitPending = () => {
+      if (pending === null) return;
+      const canCommit =
+        activeListWindow() === sender
+        && scroller.current?.closest("[inert]") == null
+        && !hasBlockingOverlayForCommit();
+      if (!canCommit) {
+        cancelPending();
+        return;
+      }
+      const target = pending;
+      pending = null;
+      pendingKey = null;
+      clearTimer();
+      latest.current.onCommit(target, true);
+    };
+
+    cancelRef.current = cancelPending;
+
     const onKeyDown = (event: KeyboardEvent) => {
-      if (activeListWindow() !== sender) return;
-      if (scroller.current?.closest("[inert]") != null) return;
+      if (activeListWindow() !== sender || scroller.current?.closest("[inert]") != null) {
+        cancelPending();
+        return;
+      }
       const action = latest.current.parseEvent(event);
-      if (action === null) return;
+      if (action === null) {
+        if (pending !== null && !MODIFIER_KEYS.has(event.key)) cancelPending();
+        return;
+      }
       const result = latest.current.resolve(action);
       if (result.hasRows) event.preventDefault();
       if (result.next === null) return;
       if (event.repeat && result.repeatable) {
         pending = result.next;
+        pendingKey = event.key;
         latest.current.onPreview(result.next);
         clearTimer();
         timer = setTimeout(commitPending, LIST_REPEAT_COMMIT_MS);
         return;
       }
       pending = null;
+      pendingKey = null;
       clearTimer();
       latest.current.onCommit(result.next, false);
     };
 
     const onKeyUp = (event: KeyboardEvent) => {
-      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+      if (pendingKey === null || event.key !== pendingKey) return;
       commitPending();
     };
 
@@ -126,6 +158,7 @@ export function useListKeyNav<T, A>({
     window.addEventListener("blur", commitPending);
     window.addEventListener("pointerdown", onPointerDown, true);
     return () => {
+      cancelRef.current = () => {};
       unregister();
       cancelPending();
       window.removeEventListener("keydown", onKeyDown);
@@ -133,5 +166,9 @@ export function useListKeyNav<T, A>({
       window.removeEventListener("blur", commitPending);
       window.removeEventListener("pointerdown", onPointerDown, true);
     };
-  }, [enabled, sender, scroller, resetKey]);
+  }, [enabled, sender, scroller]);
+
+  useEffect(() => {
+    cancelRef.current();
+  }, [resetKey]);
 }

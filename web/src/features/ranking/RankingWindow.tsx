@@ -44,20 +44,21 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
   const connected = link === null || link.state === "connected";
   const source = useMarketSource();
   const kindOn = rankingKindOn(source, ranking.kind);
+  const feedActive = connected && kindOn;
   const windowVisible = useWindowVisible();
   const [stopped, setStopped] = useState(false);
   const visible = useDocumentVisible();
   const scroller = useRef<HTMLDivElement>(null);
   const activeRow = useMemo(() => createRankingActiveRowStore(id), [id]);
   useLayoutEffect(() => activeRow.connect(), [activeRow]);
-  const resetKey = useMemo(() => JSON.stringify(ranking), [ranking]);
-  const feed = useRankingFeed(ranking, connected && kindOn, !stopped, () => {
+  const resetKey = useMemo(() => `${feedActive ? "1" : "0"}:${JSON.stringify(ranking)}`, [feedActive, ranking]);
+  const feed = useRankingFeed(ranking, feedActive, !stopped, () => {
     activeRow.reset();
     if (scroller.current) scroller.current.scrollTop = 0;
   });
-  const rows = feed.page?.rows ?? EMPTY_ROWS;
+  const rows = feedActive ? (feed.page?.rows ?? EMPTY_ROWS) : EMPTY_ROWS;
   useRankingKeys({
-    enabled: windowVisible && connected && kindOn,
+    enabled: windowVisible,
     sender: id,
     rows,
     scroller,
@@ -92,7 +93,7 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
             fetchedAt={page?.fetchedAt ?? null}
             cadence="ranking"
             failure={feed.failure}
-            loading={connected && kindOn && ((page === null && feed.error === null && !feed.notPrepared) || feed.loadingMore)}
+            loading={feedActive && ((page === null && feed.error === null && !feed.notPrepared) || feed.loadingMore)}
             live={connected && !stopped && visible}
             stopped={stopped}
             loadingLabel="순위를 받는 중"
@@ -122,7 +123,7 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
           <RankingTable ranking={ranking} rows={page.rows} activeRow={activeRow} onChoose={choose} onOpenInCell={openInCell} onNearEnd={feed.more} scroller={scroller} />
         )}
       </div>
-      {connected && kindOn && page !== null && (
+      {feedActive && page !== null && (
         <footer className="rk-foot" data-testid="ranking-foot">
           <span className="rk-source" title={`${page.source === "kiwoom" ? `키움 ${KIWOOM_TR[ranking.kind]}` : brokerShortName(page.source)}${"venue" in ranking ? ` · ${VENUE_LABEL[ranking.venue]}` : ""}`}>
             {`${page.rows[page.rows.length - 1]?.rank ?? 0}위까지`}
