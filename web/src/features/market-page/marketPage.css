@@ -230,8 +230,7 @@
 .mk-panel-rrg-btn { margin-left: auto; }
 .mk-sector-quick { display: flex; flex-direction: column; gap: var(--size-4); margin: 0; padding: 0; list-style: none; }
 .mk-sector-quick-row { display: grid; grid-template-columns: minmax(0, 1fr) var(--size-60) var(--size-72); align-items: center; gap: var(--size-8); width: 100%; min-height: var(--size-30); padding: var(--size-5) var(--size-8); border-radius: var(--r-s); background: transparent; color: var(--text); font-size: var(--fs-s); text-align: left; cursor: pointer; }
-.mk-sector-quick-row:hover { background: var(--hover); }
-.mk-sector-quick-row:focus-visible { outline: var(--size-2) solid var(--accent); outline-offset: var(--size-1); }
+.mk-sector-quick-row:hover, .mk-sector-quick-row:focus-visible { background: var(--hover); outline: none; }
 .mk-sector-quick-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .mk-sector-quick-rate { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
 .mk-sector-quick-val { text-align: right; color: var(--text-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
