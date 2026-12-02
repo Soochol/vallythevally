@@ -2,6 +2,7 @@ import type { BacktestMonth } from "../../api/generated/BacktestMonth";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import type { BacktestTrade } from "../../api/generated/BacktestTrade";
 import { alignEquity, indexedByDate, type Pinned } from "./compare";
+import { illusionGap } from "./workbench";
 
 export type LineKey = "b" | "a" | "ghost" | "bench";
 
@@ -15,6 +16,9 @@ export interface Curves {
   dates: string[];
   drawdown: Array<number | null>;
   lines: Line[];
+  bars: number;
+  pinned: boolean;
+  illusion: number | null;
 }
 
 export interface Span {
@@ -60,6 +64,9 @@ export function curvesOf(result: BacktestResult, pinned: Pinned | null): Curves 
     dates,
     drawdown: dates.map((d) => depth.get(d) ?? null),
     lines: lines.filter((line) => line.values.some((v) => v !== null)),
+    bars: result.equity.length,
+    pinned: pinned !== null,
+    illusion: illusionGap(result),
   };
 }
 
@@ -92,6 +99,14 @@ function monthSpan(dates: string[], month: string): Span | null {
   let last = first;
   while (first >= 0 && last + 1 < dates.length && dates[last + 1]!.startsWith(month)) last++;
   return spanWithin(Math.max(0, first - 1), last);
+}
+
+export function pickableMonths(dates: string[]): Set<string> {
+  const pickable = new Set<string>();
+  dates.forEach((date, i) => {
+    if (i > 0) pickable.add(date.slice(0, 7));
+  });
+  return pickable;
 }
 
 export function narrowedSpan(dates: string[], focus: Focus): Span | null {

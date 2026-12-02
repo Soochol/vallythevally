@@ -493,9 +493,9 @@ export function BacktestPage() {
   ];
   const result = run.result;
   const curves = useMemo(() => (result ? curvesOf(result, pinned) : null), [result, pinned]);
-  const [fitted, setFitted] = useState(curves);
-  if (fitted !== curves) {
-    setFitted(curves);
+  const [fittedFor, setFittedFor] = useState({ result, pinned });
+  if (fittedFor.result !== result || fittedFor.pinned !== pinned) {
+    setFittedFor({ result, pinned });
     if (result && curves && !focusFits(focus, curves.dates, result.monthly)) setFocus(ALL);
   }
   return (
@@ -573,11 +573,11 @@ export function BacktestPage() {
                 <TabBar label="결과 보기" idPrefix="bt-result" tabs={resultTabs(minute)} active={resultTab} onPick={setResultTab} />
                 <div className="bt-result" data-stale={stale ? "" : undefined}>
                   <TabPanel idPrefix="bt-result" id="overview" active={resultTab === "overview"}>
-                    {result ? (
+                    {result && curves ? (
                       <>
                         {pinned && <ComparePanel pinned={pinned} result={result} onUnpin={() => setPinned(null)} />}
-                        {curves && <EquityChart result={result} curves={curves} pinned={pinned} focus={focus} onFocus={setFocus} />}
-                        {curves && <MonthlyHeatmap months={result.monthly} dates={curves.dates} focus={focus} onFocus={setFocus} />}
+                        <EquityChart curves={curves} focus={focus} onFocus={setFocus} />
+                        <MonthlyHeatmap months={result.monthly} dates={curves.dates} focus={focus} onFocus={setFocus} />
                       </>
                     ) : (
                       <Waiting minute={minute} />

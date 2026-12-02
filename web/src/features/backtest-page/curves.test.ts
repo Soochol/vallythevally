@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import type { BacktestTrade } from "../../api/generated/BacktestTrade";
-import { ALL, curvesOf, dateTicks, episodes, episodeText, focusFits, heatOf, heightOf, inMonth, lengthBetween, narrowedSpan, niceTicks, rangeOf, rebased, valueScale, valueTicks } from "./curves";
+import { ALL, curvesOf, dateTicks, episodes, episodeText, focusFits, heatOf, pickableMonths, heightOf, inMonth, lengthBetween, narrowedSpan, niceTicks, rangeOf, rebased, valueScale, valueTicks } from "./curves";
 
 const point = (date: string, equity: number, drawdown = 0) => ({ date, equity, drawdown });
 
@@ -34,6 +34,7 @@ test("곡선은 시작 자산 = 100으로 맞추고, 자료가 없는 환상·�
   const alone = curvesOf(result(), null);
   expect(alone.lines.map((line) => [line.key, line.label])).toEqual([["b", "수익곡선"]]);
   expect(alone.lines[0]!.values).toEqual([100, 125, 99]);
+  expect([alone.bars, alone.pinned, alone.illusion]).toEqual([3, false, null]);
   expect(alone.drawdown).toEqual([0, 0, 0.1]);
   const pinned = curvesOf(result({ ghost: [point("2024-01-03", 1_200)] }), { name: "기준", result: result({ equity: [point("2024-01-01", 1_000), point("2024-01-03", 1_000)] }) });
   expect(pinned.dates).toEqual(["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04"]);
@@ -82,6 +83,14 @@ test("보는 범위는 수익곡선에 그리는 날짜(고정한 A 포함)에�
   expect(focusFits({ kind: "month", month: "2024-01" }, alone, [])).toBe(false);
   expect(rangeOf(alone, 1, 7)).toBeNull();
   expect(rangeOf(alone, -1, 1)).toBeNull();
+});
+
+test("고를 수 있는 달은 수익곡선을 그 달로 좁힐 수 있는 달과 같다", () => {
+  const dates = ["2024-01-31", "2024-02-29", "2024-03-28", "2024-03-29", "2024-04-30 09:00", "2024-04-30 09:01"];
+  const months = ["2024-01", "2024-02", "2024-03", "2024-04", "2024-05"];
+  expect([...pickableMonths(dates)]).toEqual(["2024-02", "2024-03", "2024-04"]);
+  expect(months.filter((month) => narrowedSpan(dates, { kind: "month", month }) !== null)).toEqual(["2024-02", "2024-03", "2024-04"]);
+  expect([...pickableMonths(["2024-01-02", "2024-01-03"])]).toEqual(["2024-01"]);
 });
 
 test("보이는 구간의 첫 값을 100으로 다시 맞추고 값 축은 100을 늘 담는다", () => {

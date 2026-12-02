@@ -1,8 +1,6 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import type { BacktestResult } from "../../api/generated/BacktestResult";
-import { formatPercent, type Pinned } from "./compare";
+import { formatPercent } from "./compare";
 import { ALL, dateTicks, episodes, episodeText, heightOf, narrowedSpan, niceTicks, rangeOf, rebased, valueScale, valueTicks, type Curves, type Episode, type Focus, type LineKey, type Span } from "./curves";
-import { illusionGap } from "./workbench";
 import "./equityChart.css";
 
 const W = 1000;
@@ -31,14 +29,12 @@ const percentOf = (fraction: number) => `${(fraction * 100).toFixed(3)}%`;
 const edgeOf = (at: number) => (at < 0.08 ? "top" : at > 0.92 ? "bottom" : undefined);
 
 interface EquityChartProps {
-  result: BacktestResult;
   curves: Curves;
-  pinned: Pinned | null;
   focus: Focus;
   onFocus: (focus: Focus) => void;
 }
 
-export function EquityChart({ result, curves, pinned, focus, onFocus }: EquityChartProps) {
+export function EquityChart({ curves, focus, onFocus }: EquityChartProps) {
   const [hidden, setHidden] = useState<ReadonlySet<LineKey>>(new Set());
   const [log, setLog] = useState(false);
   const [hover, setHover] = useState<number | null>(null);
@@ -95,9 +91,10 @@ export function EquityChart({ result, curves, pinned, focus, onFocus }: EquityCh
     if (drag) setDrag({ ...drag, to: at });
   };
   const onPointerUp = () => {
+    if (!dragging) return;
+    setDrag(null);
     if (!drag) return;
     const range = Math.abs(drag.to - drag.from) >= 2 ? rangeOf(curves.dates, drag.from, drag.to) : null;
-    setDrag(null);
     if (range) onFocus(range);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -120,7 +117,7 @@ export function EquityChart({ result, curves, pinned, focus, onFocus }: EquityCh
       if (!next.delete(key)) next.add(key);
       return next;
     });
-  const illusion = illusionGap(result);
+  const illusion = curves.illusion;
   const dragged = drag && drag.from !== drag.to ? { left: share(Math.min(drag.from, drag.to), span), right: share(Math.max(drag.from, drag.to), span) } : null;
   const crosshair = atX === null ? null : <line x1={atX * W} x2={atX * W} y1="0" y2="100%" className="bt-crosshair" vectorEffect="non-scaling-stroke" />;
   const depthAt = at === null ? null : curves.drawdown[at];
@@ -180,8 +177,8 @@ export function EquityChart({ result, curves, pinned, focus, onFocus }: EquityCh
               preserveAspectRatio="none"
               role="img"
               aria-label="수익곡선"
-              data-points={result.equity.length}
-              data-pinned={pinned ? (curves.lines.find((line) => line.key === "a")?.values.filter((v) => v !== null).length ?? 0) : undefined}
+              data-points={curves.bars}
+              data-pinned={curves.pinned ? (curves.lines.find((line) => line.key === "a")?.values.filter((v) => v !== null).length ?? 0) : undefined}
               data-from={curves.dates[from]}
               data-to={curves.dates[to]}
               data-scale={log ? "log" : "linear"}

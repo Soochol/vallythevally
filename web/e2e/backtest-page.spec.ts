@@ -909,8 +909,10 @@ test("고른 달이 새 결과에 없으면 달 거르기와 구간 좁히기를
 });
 
 test("A를 고정한 뒤 B의 봉이 성기게 바뀌어도 B 곡선과 Underwater를 A 전용 날짜를 건너 이어 그린다", async ({ page, scenario }) => {
+  const served: string[] = [];
   scenario.on("/api/backtest/run", (request: Request) => {
     const body = request.postDataJSON() as BacktestRequest;
+    served.push(body.source);
     const done = answer(body.source);
     if (done.kind !== "done" || !body.source.includes("sparse")) return { body: done };
     const keep = <T,>(points: T[]) => points.filter((_, i) => i % 2 === 0);
@@ -942,6 +944,8 @@ test("A를 고정한 뒤 B의 봉이 성기게 바뀌어도 B 곡선과 Underwat
   await expect(chart).toHaveAttribute("data-from", "2025-01-02");
   await expect(chart).toHaveAttribute("data-to", "2025-01-04");
   await code(page).fill(`${await code(page).inputValue()}\nagain = 1\n`);
+  await expect.poll(() => served.at(-1)).toContain("again = 1");
+  await expect(page.getByRole("button", { name: "A로 고정" })).toBeEnabled();
   await expect(page.getByRole("button", { name: "전체 보기" })).toBeVisible();
   await expect(chart).toHaveAttribute("data-from", "2025-01-02");
   await page.getByRole("button", { name: "고정 풀기" }).click();
