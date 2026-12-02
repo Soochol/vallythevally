@@ -218,7 +218,7 @@ pub fn summarize(program: &Program) -> Vec<SummaryLine> {
     for at in &program.actions {
         let line = at.span.start.line;
         let text = match &at.action {
-            Action::Strategy { name, period, start, end, capital } => {
+            Action::Strategy { name, period, start, end, capital, benchmark } => {
                 let range = match (start, end) {
                     (Some(s), Some(e)) => format!(", {s} ~ {e}"),
                     (Some(s), None) => format!(", {s}부터"),
@@ -226,7 +226,11 @@ pub fn summarize(program: &Program) -> Vec<SummaryLine> {
                     (None, None) => String::new(),
                 };
                 let capital = phrases.graph.constant(*capital).map_or_else(|| "?".into(), won);
-                format!("「{name}」 {} 전략{range}, 시작 자산 {capital}.", period_name(*period))
+                let compared = match benchmark {
+                    Some(index) if !period.is_minute() => format!(", {}{} 비교", index.korean(), if has_batchim(index.korean()) { "과" } else { "와" }),
+                    _ => String::new(),
+                };
+                format!("「{name}」 {} 전략{range}, 시작 자산 {capital}{compared}.", period_name(*period))
             }
             Action::Buy { when, rank, max_positions, size } => {
                 let size = match size {

@@ -4,7 +4,7 @@ use std::fmt;
 use script::exec::{Bars, Column, Evaluation, ExecError};
 use script::graph::{ExprId, ParamId};
 use script::plan::{CrossKind, CrossNode, Plan};
-use script::program::{Action, Every, Period, Program, Sizing};
+use script::program::{Action, Benchmark, Every, Period, Program, Sizing};
 
 use crate::input::{Date, Stock};
 
@@ -77,6 +77,7 @@ pub struct Rules {
     pub add: Option<AddRule>,
     pub rebalance: Option<Every>,
     pub fills: Fills,
+    pub benchmark: Option<Benchmark>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -114,6 +115,13 @@ impl Rules {
             Period::Year => 1.0,
             minute => 252.0 * (390.0 / f64::from(minute.minutes().unwrap_or(1))).ceil(),
         }
+    }
+
+    pub fn benchmark_index(&self) -> Benchmark {
+        self.benchmark.unwrap_or(match &self.universe {
+            Some(universe) if !universe.markets.is_empty() && universe.markets.iter().all(|m| m == "kosdaq") => Benchmark::Kosdaq,
+            _ => Benchmark::Kospi,
+        })
     }
 }
 
@@ -228,6 +236,7 @@ impl Strategy {
             add: None,
             rebalance: None,
             fills: Fills::DEFAULT,
+            benchmark: None,
         };
         let mut filter = None;
         let (mut add_when, mut sizing, mut hold) = (None, None, None);
@@ -237,7 +246,8 @@ impl Strategy {
         let percent = |what: &'static str, value: f64| if value.is_finite() && value > 0.0 && value <= 100.0 { Ok(value / 100.0) } else { Err(StrategyError::BadValue { what, value }) };
         for at in &program.actions {
             match &at.action {
-                Action::Strategy { name, period, start, end, capital } => {
+                Action::Strategy { name, period, start, end, capital, benchmark } => {
+                    rules.benchmark = *benchmark;
                     rules.name = name.clone();
                     rules.period = *period;
                     rules.start = start.as_deref().and_then(Date::parse);
