@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import type { WindowKind } from "../../layout/kinds";
+import { windowIdFromTarget } from "../../stores/activeWindow";
 import { symbolDropBadgeText, useSymbolDragStore, type SymbolDragPayload } from "../../stores/symbolDrag";
 
 const CHIP_OFFSET = 14;
@@ -12,13 +13,8 @@ export function SymbolDragOverlay() {
   useEffect(() => {
     if (payload === null) return;
     const onDragOver = (event: DragEvent) => {
-      const target = event.target;
       const source = payload.sourceWindow;
-      const insideSource = target instanceof Element && (
-        source !== null
-          ? target.closest(`[data-window-id="${source}"], [data-canvas-window="${source}"]`) !== null
-          : target.closest("[data-kind='watchlist']") !== null
-      );
+      const insideSource = source !== null && windowIdFromTarget(event.target) === source;
       useSymbolDragStore.getState().move({ x: event.clientX, y: event.clientY }, !insideSource);
     };
     const onFinish = () => useSymbolDragStore.getState().end();

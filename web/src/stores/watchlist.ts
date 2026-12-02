@@ -4,6 +4,7 @@ import type { Watchlist } from "../api/generated/Watchlist";
 import {
   addSymbol,
   addSymbols,
+  addSymbolToNewGroup,
   dropRow,
   type DropHow,
   type DropResult,
@@ -52,13 +53,14 @@ interface WatchlistState {
   add(list: string, code: SymbolCode): void;
   addAll(list: string, codes: readonly SymbolCode[]): void;
   remove(list: string, code: SymbolCode): void;
-  put(list: string, code: SymbolCode, groupId: string | null): { outcome: PutOutcome; undo: WatchlistRemoval | null };
+  put(list: string, code: SymbolCode, groupId: string | null, before?: SymbolCode | null): { outcome: PutOutcome; undo: WatchlistRemoval | null };
   removeFromListWithUndo(list: string, code: SymbolCode): WatchlistRemoval | null;
   removeRowWithUndo(list: string, row: WatchRowRef): WatchlistRemoval | null;
   move(list: string, row: WatchRowRef, to: number): void;
   moveBy(list: string, row: WatchRowRef, step: -1 | 1): void;
   transfer(from: string, to: string, row: WatchRowRef, how: Transfer): void;
   createGroup(list: string, id: string, name: string, codes?: readonly SymbolCode[]): void;
+  addToNewGroup(list: string, code: SymbolCode, id: string, name: string): void;
   moveToNewGroup(list: string, row: WatchRowRef, id: string, name: string): void;
   renameGroup(list: string, id: string, name: string): void;
   moveGroupBy(list: string, id: string, step: -1 | 1): void;
@@ -129,10 +131,10 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
     add: (list, code) => editSymbols(list, (l) => addSymbol(l, code)),
     addAll: (list, codes) => editSymbols(list, (l) => addSymbols(l, codes)),
     remove: (list, code) => editList(list, (l) => removeSymbol(l, code)),
-    put: (list, code, groupId) => {
+    put: (list, code, groupId, before = null) => {
       const source = get().lists.find((l) => l.id === list);
-      const { outcome } = source ? putSymbol(source, code, groupId) : { outcome: "missing" as const };
-      return { outcome, undo: outcome === "added" || outcome === "joined" ? editWithUndo(list, (l) => putSymbol(l, code, groupId).list) : null };
+      const { outcome } = source ? putSymbol(source, code, groupId, before) : { outcome: "missing" as const };
+      return { outcome, undo: outcome === "added" || outcome === "joined" ? editWithUndo(list, (l) => putSymbol(l, code, groupId, before).list) : null };
     },
     removeFromListWithUndo: (list, code) => editWithUndo(list, (l) => removeSymbol(l, code)),
     removeRowWithUndo: (list, row) => editWithUndo(list, (l) => removeRow(l, row)),
@@ -140,6 +142,7 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
     moveBy: (list, row, step) => editList(list, (l) => moveSymbolBy(l, row, step)),
     transfer: (from, to, row, how) => edit((lists) => transferSymbol(lists, from, to, row, how)),
     createGroup: (list, id, name, codes) => editList(list, (l) => createGroup(l, id, name, codes)),
+    addToNewGroup: (list, code, id, name) => editList(list, (l) => addSymbolToNewGroup(l, code, id, name)),
     moveToNewGroup: (list, row, id, name) => editList(list, (l) => {
       if (!rowExists(l, row)) return l;
       const created = createGroup(l, id, name);
